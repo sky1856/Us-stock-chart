@@ -1064,6 +1064,8 @@ export function createBlobShadowPool(THREE, opts) {
     vertexShader: BLOB_VERTEX_SHADER,
     fragmentShader: BLOB_FRAGMENT_SHADER,
     transparent: true, depthWrite: false, depthTest: true,
+    // 핫픽스 — 바닥과의 깊이 비교 안정화(polygonOffset)로 원거리 뷰 z-fighting 방지
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   });
   const mesh = new THREE.InstancedMesh(geo, mat, O.max);
   mesh.name = O.name;

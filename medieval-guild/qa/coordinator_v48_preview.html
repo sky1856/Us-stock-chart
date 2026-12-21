@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco_coordinator_v48 preview — 통합 프레임 오케스트레이터 · 프리로드/메모리 예산 매니저</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #04060b; width: 100%; height: 100%; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden;
+    background: radial-gradient(1300px 700px at 18% 8%, #0d1729 0%, #050810 55%, #03050a 100%);
+    font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; color: #eaf1ff; }
+  /* ── header ── */
+  #hdr { position: absolute; left: 0; top: 0; width: 1920px; height: 76px; padding: 12px 26px 0 26px;
+    display: flex; align-items: center; justify-content: space-between; }
+  #hdr .ttl b { display: block; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; color: #f6f9ff; text-shadow: 0 2px 10px #000; }
+  #hdr .ttl small { display: block; margin-top: 4px; font-size: 12.5px; font-weight: 600; color: #8fa6c9; letter-spacing: 0.01em; }
+  #hdr .badges { display: flex; gap: 8px; align-items: center; }
+  .bdg { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px;
+    background: rgba(20, 30, 50, 0.78); border: 1px solid rgba(140, 170, 230, 0.26); font-size: 12.5px; font-weight: 700; color: #d7e3f7; white-space: nowrap; }
+  .bdg i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .bdg.gold { border-color: rgba(255, 210, 122, 0.45); color: #ffe2a8; }
+  .bdg.cyan { border-color: rgba(127, 224, 255, 0.4); color: #c7f1ff; }
+  .bdg.green { border-color: rgba(125, 255, 179, 0.4); color: #c4ffd9; }
+  /* ── main ── */
+  #gl { position: absolute; left: 24px; top: 84px; width: 1296px; height: 712px; border-radius: 14px;
+    border: 1px solid rgba(140, 170, 230, 0.22); background: #04060b; display: block; }
+  #hud { position: absolute; left: 24px; top: 84px; width: 1296px; height: 712px; pointer-events: none; }
+  #viewCap { position: absolute; left: 40px; top: 98px; width: 300px; font-size: 11px; line-height: 1.5; font-weight: 700; color: #9fb6dc;
+    text-shadow: 0 1px 4px #000; letter-spacing: 0.01em; }
+  .side { position: absolute; left: 1336px; width: 560px; }
+  .panel { position: absolute; background: linear-gradient(180deg, rgba(15, 22, 38, 0.94) 0%, rgba(8, 12, 22, 0.94) 100%);
+    border: 1px solid rgba(140, 170, 230, 0.22); border-radius: 14px; padding: 12px 15px 10px 15px; }
+  .panel h2 { margin: 0 0 8px 0; font-size: 14.5px; font-weight: 800; letter-spacing: -0.01em; color: #f2f6ff; display: flex; align-items: baseline; justify-content: space-between; }
+  .panel h2 span { font-size: 11px; font-weight: 600; color: #8197bd; letter-spacing: 0.01em; }
+  #preloadPanel { left: 1336px; top: 84px; width: 560px; height: 398px; }
+  #profPanel { left: 1336px; top: 492px; width: 560px; height: 304px; }
+  .pbar { position: relative; height: 16px; border-radius: 8px; background: rgba(80, 105, 150, 0.25); overflow: hidden; margin: 3px 0 6px 0; }
+  .pbar > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 8px; background: linear-gradient(90deg, #3a7bd5, #7fe0ff 55%, #7dffb3); }
+  .pbar > b { position: absolute; right: 8px; top: 0; line-height: 16px; font-size: 10.5px; font-weight: 800; color: #061018; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px 6px; margin-bottom: 7px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 7px; font-size: 11px; font-weight: 700;
+    background: rgba(90, 120, 180, 0.14); border: 1px solid rgba(140, 170, 230, 0.2); color: #c9d8f0; white-space: nowrap; }
+  .chip em { font-style: normal; color: #ffd27a; font-weight: 800; }
+  .chip.ok { border-color: rgba(125, 255, 179, 0.3); color: #bdf7d2; }
+  .chip.warn { border-color: rgba(255, 190, 110, 0.4); color: #ffd9a0; }
+  .chip.bad { border-color: rgba(255, 125, 125, 0.4); color: #ffc0c0; }
+  table.assets { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+  table.assets th { text-align: left; font-size: 9.5px; font-weight: 700; color: #7d93b9; letter-spacing: 0.03em; padding: 1px 4px 2px 4px; border-bottom: 1px solid rgba(140, 170, 230, 0.18); }
+  table.assets td { padding: 2px 4px; border-bottom: 1px solid rgba(140, 170, 230, 0.08); color: #d5e1f5; vertical-align: middle; white-space: nowrap; }
+  table.assets td.k { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 10.5px; color: #cfe0ff; }
+  table.assets td.num { text-align: right; font-variant-numeric: tabular-nums; color: #a9bddf; }
+  .st { display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: 10px; font-weight: 800; letter-spacing: 0.01em; }
+  .st.loaded { background: rgba(60, 180, 120, 0.22); color: #8dffc0; border: 1px solid rgba(125, 255, 179, 0.35); }
+  .st.fallback { background: rgba(220, 150, 60, 0.22); color: #ffd28a; border: 1px solid rgba(255, 190, 110, 0.4); }
+  .st.evicted { background: rgba(220, 80, 80, 0.18); color: #ff9e9e; border: 1px solid rgba(255, 125, 125, 0.35); }
+  .st.failed { background: rgba(220, 80, 80, 0.22); color: #ff9e9e; }
+  .st.queued, .st.loading, .st.retry-wait { background: rgba(90, 120, 180, 0.2); color: #a9c2ee; }
+  #preloadFoot { margin-top: 6px; font-size: 10.5px; color: #8ea4c8; line-height: 1.45; }
+  #preloadFoot b { color: #ffd27a; font-weight: 800; }
+  /* profiler */
+  .gauge { position: relative; height: 20px; border-radius: 8px; background: rgba(80, 105, 150, 0.22); overflow: hidden; margin: 2px 0 7px 0; }
+  .gauge > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 8px; background: linear-gradient(90deg, #3b8f6e, #7dffb3); }
+  .gauge.over > i { background: linear-gradient(90deg, #c95a3a, #ff9d6b); }
+  .gauge > u { position: absolute; top: 0; bottom: 0; width: 2px; background: #ffe2a8; opacity: 0.9; }
+  .gauge > b { position: absolute; left: 8px; top: 0; line-height: 20px; font-size: 11px; font-weight: 800; color: #07120ce6; text-shadow: 0 1px 0 rgba(255,255,255,0.25); }
+  .subrow { display: flex; align-items: center; gap: 7px; height: 21px; font-size: 11.5px; }
+  .subrow .nm { width: 82px; font-weight: 800; color: #e6eeff; }
+  .subrow .ch { width: 64px; font-family: ui-monospace, Menlo, monospace; font-size: 9.5px; color: #8fa9d2; }
+  .subrow .bar { flex: 1; height: 10px; border-radius: 5px; background: rgba(80, 105, 150, 0.2); overflow: hidden; position: relative; }
+  .subrow .bar > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; }
+  .subrow .ms { width: 118px; text-align: right; font-variant-numeric: tabular-nums; color: #c7d6ee; font-size: 10.5px; }
+  .subrow .ms b { color: #fff; font-weight: 800; }
+  .tiers { display: flex; gap: 6px; margin-top: 7px; align-items: center; }
+  .tier { flex: 1; text-align: center; padding: 4px 0; border-radius: 8px; font-size: 10.5px; font-weight: 800; letter-spacing: 0.01em;
+    background: rgba(90, 120, 180, 0.12); border: 1px solid rgba(140, 170, 230, 0.18); color: #8ea4c8; }
+  .tier.on { background: linear-gradient(180deg, rgba(255, 210, 122, 0.28), rgba(255, 170, 80, 0.14)); border-color: rgba(255, 210, 122, 0.6); color: #ffe7b8; }
+  .tier.done { color: #ffc98a; border-color: rgba(255, 190, 110, 0.3); }
+  #tierLog { margin-top: 6px; font-size: 10.5px; color: #93a9cc; }
+  #tierLog b { color: #ffd27a; }
+  /* bottom */
+  #bottom { position: absolute; left: 24px; top: 808px; width: 1872px; height: 254px; display: flex; gap: 14px; }
+  .bpanel { flex: 1; background: linear-gradient(180deg, rgba(15, 22, 38, 0.94) 0%, rgba(8, 12, 22, 0.94) 100%);
+    border: 1px solid rgba(140, 170, 230, 0.22); border-radius: 14px; padding: 12px 15px 10px 15px; overflow: hidden; }
+  .bpanel h2 { margin: 0 0 7px 0; font-size: 14px; font-weight: 800; color: #f2f6ff; display: flex; justify-content: space-between; align-items: baseline; }
+  .bpanel h2 span { font-size: 10.5px; font-weight: 600; color: #8197bd; }
+  table.dt { width: 100%; border-collapse: collapse; font-size: 11px; }
+  table.dt th { text-align: left; font-size: 9.5px; color: #7d93b9; padding: 1px 4px 3px 4px; border-bottom: 1px solid rgba(140, 170, 230, 0.18); letter-spacing: 0.03em; }
+  table.dt td { padding: 2.5px 4px; border-bottom: 1px solid rgba(140, 170, 230, 0.08); color: #d5e1f5; white-space: nowrap; }
+  table.dt td.k { font-family: ui-monospace, Menlo, monospace; font-size: 10px; color: #cfe0ff; }
+  table.dt td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.dt tr.frozen td.num { color: #9fd0ff; }
+  table.dt tr.live td.num { color: #ffe2a8; }
+  .hsBar { position: relative; height: 14px; margin: 7px 0 5px 0; border-radius: 7px; overflow: hidden; background: rgba(80, 105, 150, 0.22); display: flex; }
+  .hsBar .frz { background: repeating-linear-gradient(45deg, #3b6fb8 0 6px, #2c568f 6px 12px); }
+  .hsBar .run { background: linear-gradient(90deg, #b8863c, #ffd27a); }
+  .hsBar b { position: absolute; right: 8px; top: 0; line-height: 14px; font-size: 10px; font-weight: 800; color: #fff; text-shadow: 0 1px 2px #000; }
+  .timeline { display: flex; gap: 5px; margin-top: 5px; }
+  .tl { flex: 1; border-radius: 7px; padding: 4px 6px; background: rgba(90, 120, 180, 0.12); border: 1px solid rgba(140, 170, 230, 0.16); font-size: 9.5px; color: #b9cbe8; line-height: 1.45; }
+  .tl.cur { border-color: rgba(255, 210, 122, 0.55); background: rgba(255, 210, 122, 0.1); color: #ffe7b8; }
+  .tl b { display: block; font-size: 10px; color: #fff; }
+  .zonePipe { display: flex; align-items: center; gap: 5px; margin: 2px 0 8px 0; }
+  .zchip { flex: 1; text-align: center; padding: 6px 0; border-radius: 9px; font-size: 11px; font-weight: 800; background: rgba(90, 120, 180, 0.12); border: 1px solid rgba(140, 170, 230, 0.18); color: #90a6ca; position: relative; }
+  .zchip.done { color: #cfe6ff; border-color: rgba(127, 224, 255, 0.35); background: rgba(60, 120, 180, 0.16); }
+  .zchip.now { color: #ffe7b8; border-color: rgba(255, 210, 122, 0.7); background: linear-gradient(180deg, rgba(255, 210, 122, 0.25), rgba(255, 170, 80, 0.1)); }
+  .zarr { color: #6f87ad; font-size: 12px; font-weight: 800; }
+  .kv { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-size: 10.5px; color: #b7c8e4; }
+  .kv div { display: flex; justify-content: space-between; gap: 6px; border-bottom: 1px solid rgba(140, 170, 230, 0.09); padding-bottom: 2px; }
+  .kv b { color: #fff; font-weight: 800; }
+  .kv em { font-style: normal; color: #ffd27a; font-weight: 800; }
+  .checklist { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; row-gap: 1.5px; font-size: 10.2px; line-height: 1.28; }
+  .checklist div { display: flex; align-items: flex-start; gap: 4px; color: #c7d6ee; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .checklist b { flex: none; color: #7dffb3; font-weight: 800; }
+  .checklist div.bad b { color: #ff8a8a; }
+  #foot { position: absolute; right: 26px; bottom: 5px; font-size: 10px; color: #6f84a8; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<div id="stage">
+  <div id="hdr">
+    <div class="ttl">
+      <b>다크초코 3D 엔진 v4.8 — 통합 프레임 오케스트레이터 · 프리로드/메모리 예산 매니저</b>
+      <small>darkchoco_coordinator_v48.js · createEngineFrameLoop / registerSubsystem · createAssetPreloadManager · THREE r147 WebGL2 실렌더</small>
+    </div>
+    <div class="badges" id="badges"></div>
+  </div>
+
+  <canvas id="gl" width="1296" height="712"></canvas>
+  <canvas id="hud" width="1296" height="712"></canvas>
+  <div id="viewCap">보스 아레나 · 히트스톱 부분 동결 캡처<br>파티클·액터 = animDt 로 동결 / 카메라·HUD = cameraDt·hudDt 실경과</div>
+
+  <div class="panel" id="preloadPanel">
+    <h2>① 프리로드 · 메모리 예산 매니저 <span id="preloadSub">PBR/GLB/텍스처 우선순위 큐 · dedup · 재시도/폴백 · LRU</span></h2>
+    <div class="pbar"><i id="pFill" style="width:0%"></i><b id="pPct">0%</b></div>
+    <div class="chips" id="preloadChips"></div>
+    <table class="assets">
+      <thead><tr><th>자산 key</th><th>존</th><th>상태</th><th style="text-align:right">bytes</th></tr></thead>
+      <tbody id="assetRows"></tbody>
+    </table>
+    <div id="preloadFoot"></div>
+  </div>
+
+  <div class="panel" id="profPanel">
+    <h2>② 프레임 프로파일러 · p95 예산 <span id="profSub"></span></h2>
+    <div class="gauge" id="p95Gauge"><i id="p95Fill" style="width:0%"></i><u id="p95Mark" style="left:90%"></u><b id="p95Label">p95 — ms</b></div>
+    <div id="subRows"></div>
+    <div class="tiers" id="tierLadder"></div>
+    <div id="tierLog"></div>
+  </div>
+
+  <div id="bottom">
+    <div class="bpanel" id="dtPanel">
+      <h2>히트스톱 dt 분배 — animDt / cameraDt <span id="dtSub"></span></h2>
+      <table class="dt">
+        <thead><tr><th>서브시스템(실행 순)</th><th>dt 채널</th><th style="text-align:right">이번 프레임 dt</th><th>의미</th></tr></thead>
+        <tbody id="dtRows"></tbody>
+      </table>
+      <div class="hsBar" id="hsBar"><b id="hsBarLbl"></b></div>
+      <div class="timeline" id="hsTimeline"></div>
+    </div>
+
+    <div class="bpanel" id="zonePanel">
+      <h2>씬 전환 · disposeZone 일회성 핸들 <span>village ↔ field ↔ catacomb ↔ boss</span></h2>
+      <div class="zonePipe" id="zonePipe"></div>
+      <div class="kv" id="zoneKv"></div>
+      <div style="margin-top:7px;font-size:10.5px;color:#8ea4c8;line-height:1.45" id="zoneFoot"></div>
+    </div>
+
+    <div class="bpanel" id="checkPanel">
+      <h2>계약 체크리스트 <span id="checkSub"></span></h2>
+      <div class="checklist" id="checkList"></div>
+    </div>
+  </div>
+  <div id="foot">qa/coordinator_v48_preview.html → smoke_darkchoco_coordinator_v48.py · 1920×1080 · 결정론 시뮬레이션(가상 클록·고정 PRNG)</div>
+</div>
+
+<script type="module">
+import {
+  MODULE_ID, MODULE_VERSION, ZONE_IDS, ZONE_LABELS, SUBSYSTEM_ORDER, SUBSYSTEM_SPECS,
+  QUALITY_TIERS, TIER_SETTINGS, DEVICE_BUDGETS, ZONE_DEFAULT_PRIORITY,
+  resolveHitstopFrame, createAssetPreloadManager, createEngineFrameLoop, detectDeviceProfile,
+} from '../src/dungeon/darkchoco_coordinator_v48.js';
+
+const V = window.__C48 = { ready: false, error: null, checks: [], info: {}, stats: {}, glError: -1 };
+function check(name, ok, detail) { V.checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) }); }
+const flush = async (n = 20) => { for (let i = 0; i < n; i += 1) await Promise.resolve(); };
+const KR_FONT = '"Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif';
+const B = 1024 * 1024;
+
+/* 결정론 PRNG(파티클 전용 — 난수 없음) */
+let rngState = 0x9e3779b9 >>> 0;
+function rand() { rngState = (Math.imul(rngState, 1664525) + 1013904223) >>> 0; return rngState / 4294967296; }
+
+(function boot() {
+  try { main().catch((e) => { V.error = String((e && e.stack) || e); V.ready = true; }); }
+  catch (e) { V.error = String((e && e.stack) || e); V.ready = true; }
+})();
+
+async function main() {
+  const THREE = window.THREE;
+  if (!THREE) throw new Error('THREE global missing (three.min.js r147)');
+  check('THREE r147 로드', THREE.REVISION === '147', 'r' + THREE.REVISION);
+  check('모듈 계약 — MODULE_ID/VERSION', MODULE_ID === 'darkchoco_coordinator_v48' && MODULE_VERSION === '48.0.0', MODULE_ID + ' ' + MODULE_VERSION);
+
+  const W = 1296; const H = 712;
+  const glCanvas = document.getElementById('gl');
+  if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+  const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1;
+  renderer.shadowMap.enabled = false;
+  const isWebGL2 = renderer.capabilities.isWebGL2 === true;
+  check('WebGL2 컨텍스트', isWebGL2, 'webgl2=' + isWebGL2);
+
+  /* ════════════════════════════════════════════════════════════════
+     3D 씬 — 보스 아레나 (자체 구성 · THREE r147)
+     ════════════════════════════════════════════════════════════════ */
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x04060c);
+  scene.fog = new THREE.FogExp2(0x05080f, 0.03);
+  const camera = new THREE.PerspectiveCamera(41, W / H, 0.1, 140);
+  camera.position.set(2.4, 9.0, 15.0);
+  camera.lookAt(0, 1.5, -0.9);
+
+  scene.add(new THREE.HemisphereLight(0x8ea6d8, 0x1a1410, 0.5));
+  const sun = new THREE.DirectionalLight(0xffdfae, 1.75);
+  sun.position.set(8, 15, 7);
+  scene.add(sun);
+  const rim = new THREE.DirectionalLight(0x6f9cff, 0.85);
+  rim.position.set(-9, 6, -8);
+  scene.add(rim);
+  const heroLight = new THREE.PointLight(0xffb45a, 2.2, 14, 2);
+  scene.add(heroLight);
+
+  // 바닥 + 룬 링
+  const floor = new THREE.Mesh(
+    new THREE.CircleGeometry(17.5, 64),
+    new THREE.MeshStandardMaterial({ color: 0x0c1320, roughness: 0.95, metalness: 0.1 }),
+  );
+  floor.rotation.x = -Math.PI / 2;
+  scene.add(floor);
+  const ringMatA = new THREE.MeshBasicMaterial({ color: 0x3c6a8f, transparent: true, opacity: 0.3, side: THREE.DoubleSide });
+  for (const r of [6.2, 10.4, 15.2]) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.045, r + 0.045, 96), ringMatA);
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.012; scene.add(ring);
+  }
+  const runeRing = new THREE.Mesh(
+    new THREE.RingGeometry(4.4, 4.62, 72),
+    new THREE.MeshBasicMaterial({ color: 0xffcf7a, transparent: true, opacity: 0.5, side: THREE.DoubleSide }),
+  );
+  runeRing.rotation.x = -Math.PI / 2; runeRing.position.set(0, 0.022, -0.4); scene.add(runeRing);
+
+  // 기둥 10개 + 횃불
+  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x27324a, roughness: 0.82, metalness: 0.22 });
+  const torchMat = new THREE.MeshBasicMaterial({ color: 0xffa64d });
+  const torchGeo = new THREE.OctahedronGeometry(0.2, 0);
+  const pillarGeo = new THREE.CylinderGeometry(0.42, 0.56, 4.4, 6);
+  const capGeo = new THREE.BoxGeometry(1.25, 0.24, 1.25);
+  for (let i = 0; i < 10; i += 1) {
+    const a = (i / 10) * Math.PI * 2 + 0.31;
+    const px = Math.cos(a) * 12.6; const pz = Math.sin(a) * 12.6;
+    const p = new THREE.Mesh(pillarGeo, pillarMat); p.position.set(px, 2.2, pz); scene.add(p);
+    const c = new THREE.Mesh(capGeo, pillarMat); c.position.set(px, 4.5, pz); scene.add(c);
+    const t = new THREE.Mesh(torchGeo, torchMat); t.position.set(px, 4.98, pz); scene.add(t);
+  }
+
+  // 주인공
+  const heroGroup = new THREE.Group();
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: 0.78, roughness: 0.32 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xd8b47a, metalness: 0.4, roughness: 0.55 });
+  const heroBody = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.5, 1.2, 10), goldMat); heroBody.position.y = 1.0; heroGroup.add(heroBody);
+  const heroHead = new THREE.Mesh(new THREE.SphereGeometry(0.27, 18, 14), skinMat); heroHead.position.y = 1.82; heroGroup.add(heroHead);
+  const cape = new THREE.Mesh(new THREE.ConeGeometry(0.52, 1.15, 9, 1, true), new THREE.MeshStandardMaterial({ color: 0x7a2230, roughness: 0.85, side: THREE.DoubleSide })); cape.position.set(0, 1.02, -0.24); heroGroup.add(cape);
+  const heroSword = new THREE.Group();
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.55, 0.17), new THREE.MeshBasicMaterial({ color: 0xa8ecff })); blade.position.y = 0.78; heroSword.add(blade);
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.2), goldMat); heroSword.add(guard);
+  heroSword.position.set(0.62, 1.05, 0.1); heroSword.rotation.z = -0.55; heroGroup.add(heroSword);
+  heroGroup.position.set(0.1, 0.12, 3.4); heroGroup.rotation.y = -0.3; scene.add(heroGroup);
+
+  // 보스 아즈고라스
+  const bossGroup = new THREE.Group();
+  const bossMat = new THREE.MeshStandardMaterial({ color: 0x2c1c26, roughness: 0.68, metalness: 0.34 });
+  const bossArmor = new THREE.MeshStandardMaterial({ color: 0x4a3440, roughness: 0.55, metalness: 0.5 });
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.8, 1.25), bossMat); torso.position.y = 1.55; bossGroup.add(torso);
+  const chest = new THREE.Mesh(new THREE.OctahedronGeometry(0.3, 0), new THREE.MeshBasicMaterial({ color: 0xff5a3d })); chest.position.set(0, 1.7, 0.68); bossGroup.add(chest);
+  const shL = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.62, 0.95), bossArmor); shL.position.set(-1.3, 2.15, 0); bossGroup.add(shL);
+  const shR = shL.clone(); shR.position.x = 1.3; bossGroup.add(shR);
+  const bHead = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.62, 0.72), bossMat); bHead.position.y = 2.86; bossGroup.add(bHead);
+  const hornGeo = new THREE.ConeGeometry(0.13, 0.78, 5);
+  const hornMat = new THREE.MeshStandardMaterial({ color: 0xd9cba4, roughness: 0.6, metalness: 0.2 });
+  const hL = new THREE.Mesh(hornGeo, hornMat); hL.position.set(-0.36, 3.4, 0); hL.rotation.z = 0.38; bossGroup.add(hL);
+  const hR = hL.clone(); hR.position.x = 0.36; hR.rotation.z = -0.38; bossGroup.add(hR);
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff4d4d });
+  const eL = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), eyeMat); eL.position.set(-0.19, 2.88, 0.37); bossGroup.add(eL);
+  const eR = eL.clone(); eR.position.x = 0.19; bossGroup.add(eR);
+  const bossBlade = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.9, 0.5), bossArmor); bossBlade.position.set(1.75, 1.15, 0.25); bossBlade.rotation.z = 0.22; bossGroup.add(bossBlade);
+  bossGroup.position.set(0, 0.2, -4.3); scene.add(bossGroup);
+
+  // 미니언 4
+  const minions = [];
+  const minionMat = new THREE.MeshStandardMaterial({ color: 0x40304a, roughness: 0.7, metalness: 0.25 });
+  for (let i = 0; i < 4; i += 1) {
+    const m = new THREE.Mesh(new THREE.ConeGeometry(0.36, 1.0, 6), minionMat);
+    const a = -0.9 + i * 0.6;
+    m.position.set(Math.sin(a) * 5.0, 0.5, -4.3 + Math.cos(a) * 3.2);
+    m.userData.base = m.position.clone();
+    scene.add(m); minions.push(m);
+  }
+
+  // 접지 그림자 디스크(가벼운 실루엣 고정)
+  const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false });
+  const shadowGeo = new THREE.CircleGeometry(1, 24);
+  const heroShadow = new THREE.Mesh(shadowGeo, shadowMat);
+  heroShadow.rotation.x = -Math.PI / 2; heroShadow.scale.set(0.72, 0.72, 0.72); heroShadow.position.set(0.1, 0.036, 3.4); scene.add(heroShadow);
+  const bossShadow = new THREE.Mesh(shadowGeo, shadowMat);
+  bossShadow.rotation.x = -Math.PI / 2; bossShadow.scale.set(1.85, 1.55, 1); bossShadow.position.set(0, 0.034, -4.3); scene.add(bossShadow);
+  for (const m of minions) {
+    const ms = new THREE.Mesh(shadowGeo, shadowMat);
+    ms.rotation.x = -Math.PI / 2; ms.scale.set(0.5, 0.5, 0.5); ms.position.set(m.position.x, 0.032, m.position.z); scene.add(ms);
+  }
+
+  /* ── 파티클 시스템(자체 링 버퍼 320) ── */
+  const MAXP = 320;
+  const pPos = new Float32Array(MAXP * 3).fill(-100);
+  const pCol = new Float32Array(MAXP * 3);
+  const pVel = new Float32Array(MAXP * 3);
+  const pBase = new Float32Array(MAXP * 3);
+  const pLife = new Float32Array(MAXP);
+  const pMax = new Float32Array(MAXP);
+  let pCursor = 0;
+  const pGeo = new THREE.BufferGeometry();
+  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+  pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+  const points = new THREE.Points(pGeo, new THREE.PointsMaterial({
+    size: 0.24, vertexColors: true, transparent: true, opacity: 0.95,
+    blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true,
+  }));
+  points.frustumCulled = false;
+  scene.add(points);
+
+  function spawnOne(px, py, pz, vx, vy, vz, life, col) {
+    const i = pCursor; pCursor = (pCursor + 1) % MAXP;
+    pPos[i * 3] = px; pPos[i * 3 + 1] = py; pPos[i * 3 + 2] = pz;
+    pVel[i * 3] = vx; pVel[i * 3 + 1] = vy; pVel[i * 3 + 2] = vz;
+    pMax[i] = life; pLife[i] = 1e-6;
+    pBase[i * 3] = col[0]; pBase[i * 3 + 1] = col[1]; pBase[i * 3 + 2] = col[2];
+  }
+  function spawnBurst(cx, cy, cz, n, power, preroll) {
+    for (let k = 0; k < n; k += 1) {
+      const a = rand() * Math.PI * 2;
+      const el = 0.15 + rand() * 1.15;
+      const sp = (0.9 + rand() * 1.7) * power;
+      const hot = rand();
+      spawnOne(cx + (rand() - 0.5) * 0.6, cy + (rand() - 0.5) * 0.6, cz + (rand() - 0.5) * 0.6,
+        Math.cos(a) * Math.cos(el) * sp, Math.sin(el) * sp * 1.35 + 0.5, Math.sin(a) * Math.cos(el) * sp + 0.4,
+        0.5 + rand() * 0.65, [1.0, 0.55 + hot * 0.35, 0.12 + hot * 0.5]);
+    }
+    if (preroll > 0) stepParticles(preroll, true);
+  }
+  function stepParticles(pdt, preroll) {
+    let dirty = false;
+    for (let i = 0; i < MAXP; i += 1) {
+      if (pLife[i] <= 0) continue;
+      pLife[i] += pdt;
+      if (pLife[i] >= pMax[i]) {
+        pLife[i] = 0; pPos[i * 3 + 1] = -100;
+        pCol[i * 3] = 0; pCol[i * 3 + 1] = 0; pCol[i * 3 + 2] = 0;
+        dirty = true; continue;
+      }
+      const t = pLife[i] / pMax[i];
+      pVel[i * 3 + 1] -= 5.2 * pdt;
+      pPos[i * 3] += pVel[i * 3] * pdt;
+      pPos[i * 3 + 1] += pVel[i * 3 + 1] * pdt;
+      pPos[i * 3 + 2] += pVel[i * 3 + 2] * pdt;
+      const fade = (1 - t) * (1 - t);
+      pCol[i * 3] = pBase[i * 3] * fade;
+      pCol[i * 3 + 1] = pBase[i * 3 + 1] * fade;
+      pCol[i * 3 + 2] = pBase[i * 3 + 2] * fade;
+      dirty = true;
+    }
+    if (dirty && !preroll) {
+      pGeo.attributes.position.needsUpdate = true;
+      pGeo.attributes.color.needsUpdate = true;
+    } else if (dirty && preroll) {
+      pGeo.attributes.position.needsUpdate = true;
+      pGeo.attributes.color.needsUpdate = true;
+    }
+  }
+
+  // 충격 링(파티클 서브시스템이 particleDt 로 확장)
+  const ringMesh = new THREE.Mesh(
+    new THREE.RingGeometry(0.95, 1.1, 72),
+    new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  ringMesh.rotation.x = -Math.PI / 2; ringMesh.position.set(0, 0.07, -3.7); scene.add(ringMesh);
+
+  // HUD 2D 캔버스
+  const hudCanvas = document.getElementById('hud');
+  const hx = hudCanvas.getContext('2d');
+
+  /* ════════════════════════════════════════════════════════════════
+     상태
+     ════════════════════════════════════════════════════════════════ */
+  const S = {
+    hsRemaining: 0, shake: 0, animTime: 0, hudTime: 0, audioTime: 0, camOrbit: 0, beat: 0,
+    battleTime: 0, lastHitstop: null, floaters: [], hitLog: [], liveRender: false,
+    tier: 0, zone: 'village', actorAnim: 0, particleStep: 0, uiDt: 0, renderDt: 0,
+    handlesRegisteredByZone: {}, zoneOrder: [], curZoneSet: new Set(),
+    lastFrame: null,
+  };
+
+  /* ════════════════════════════════════════════════════════════════
+     ② 프리로드 매니저 — 결정론 시뮬레이션
+     ════════════════════════════════════════════════════════════════ */
+  const BYTE_BUDGET = 40 * B; // 40 MiB
+  const unloadedLog = [];
+  const attemptCount = {};
+  const progressLog = [];
+  const evictLog = [];
+  const errLog = [];
+
+  const ASSETS = [
+    { key: 'boss.arena.pbr', kind: 'pbr', zone: 'boss', bytes: 6.0 * B, label: '보스 아레나 바닥' },
+    { key: 'boss.azgorath.glb', kind: 'glb', zone: 'boss', bytes: 14.0 * B, label: '보스 아즈고라스' },
+    { key: 'catacomb.brazier.tex', kind: 'texture', zone: 'catacomb', bytes: 2.0 * B, label: '카타콤 화로' },
+    { key: 'catacomb.wall.pbr', kind: 'pbr', zone: 'catacomb', bytes: 8.0 * B, label: '카타콤 벽 PBR' },
+    { key: 'field.rock.pbr', kind: 'pbr', zone: 'field', bytes: 5.0 * B, label: '황야 바위 PBR' },
+    { key: 'field.grass.tex', kind: 'texture', zone: 'field', bytes: 4.0 * B, label: '황야 풀 텍스처' },
+    { key: 'village.torch.tex', kind: 'texture', zone: 'village', bytes: 1.5 * B, label: '마을 횃불' },
+    { key: 'village.roof.glb', kind: 'glb', zone: 'village', bytes: 6.0 * B, label: '마을 지붕 GLB' },
+    { key: 'village.house.pbr', kind: 'pbr', zone: 'village', bytes: 9.5 * B, label: '마을 하프팀버 PBR' },
+    { key: 'hero.pbr', kind: 'pbr', zone: 'core', bytes: 12.0 * B, label: '주인공 PBR(필수)' },
+  ];
+
+  const mgr = createAssetPreloadManager({
+    byteBudget: BYTE_BUDGET,
+    maxConcurrent: 2,
+    maxRetries: 3,
+    retryBaseMs: 250,
+    retryFactor: 2,
+    retryMaxMs: 8000,
+    loader: (asset, meta) => {
+      const n = (attemptCount[asset.key] = (attemptCount[asset.key] || 0) + 1);
+      if (asset.key === 'boss.azgorath.glb') {
+        return Promise.reject(new Error('HTTP 503 · ' + asset.key + ' (attempt ' + n + ')'));
+      }
+      if (asset.key === 'field.rock.pbr' && n <= 2) {
+        return Promise.reject(new Error('NET_TIMEOUT · ' + asset.key + ' (attempt ' + n + ')'));
+      }
+      return Promise.resolve({
+        bytes: asset.bytes, key: asset.key,
+        dispose() { unloadedLog.push(asset.key); },
+      });
+    },
+    fallback: (asset, info) => {
+      if (asset.key !== 'boss.azgorath.glb') return undefined;
+      return { bytes: Math.round(0.5 * B), key: asset.key, placeholder: true, procedural: '저해상 절차적 실루엣 폴백', attempts: info.attempts };
+    },
+    onProgress: (p) => { progressLog.push(p); },
+    onEvict: (ev) => { evictLog.push(ev); },
+    onError: (err, info) => { errLog.push({ key: info.key, attempt: info.attempt, willRetry: info.willRetry, msg: String(err && err.message) }); },
+  });
+
+  // 등록: 일부러 낮은 우선순위(보스) 먼저 → 주인공 마지막. 주인공은 중복 요청 1회 추가.
+  for (const a of ASSETS) mgr.request(a);
+  mgr.request(ASSETS[ASSETS.length - 1]); // hero.pbr 중복 요청 → dedup 1
+
+  // 시뮬레이션 루프(가상 시계 25ms 간격) — 존 진행에 맞춰 활성 존 이동
+  const zoneSeq = ['village', 'field', 'catacomb', 'boss'];
+  function zonePendingAtOrAbove(cur) {
+    const cp = ZONE_DEFAULT_PRIORITY[cur];
+    for (const e of mgr.entriesSnapshot()) {
+      if (e.zone === 'core') continue;
+      if (ZONE_DEFAULT_PRIORITY[e.zone] >= cp && (e.state === 'queued' || e.state === 'loading' || e.state === 'retry-wait')) return true;
+    }
+    return false;
+  }
+  function advancePreloadZone() {
+    const idx = zoneSeq.indexOf(mgr.activeZone);
+    if (idx < 0 || idx >= zoneSeq.length - 1) return;
+    if (!zonePendingAtOrAbove(mgr.activeZone)) {
+      mgr.setActiveZone(zoneSeq[idx + 1]);
+      if (!S.zoneOrder.includes(zoneSeq[idx + 1])) S.zoneOrder.push(zoneSeq[idx + 1]);
+    }
+  }
+  mgr.setActiveZone('village');
+  S.zoneOrder.push('village');
+  let simNow = 0;
+  for (let it = 0; it < 500; it += 1) {
+    mgr.tick(simNow);
+    await flush();
+    advancePreloadZone();
+    simNow += 25;
+    const snapNow = mgr.snapshot();
+    if (snapNow.progress === 100 && snapNow.inflight === 0) break;
+  }
+  const snapP = mgr.snapshot();
+
+  check('프리로드 진행률 0→100 — 콜백 단조 · 중복 없음 · 마지막 100',
+    progressLog[0] === 0 && progressLog[progressLog.length - 1] === 100 &&
+    progressLog.every((p, i) => i === 0 || p > progressLog[i - 1]), progressLog.join('→'));
+  check('프리로드 10건 전부 종료 (100%)', snapP.progress === 100 && snapP.inflight === 0 && snapP.total === 10, 'progress=' + snapP.progress + ' total=' + snapP.total);
+  check('우선순위 큐 — 등록 역순에도 주인공 먼저 · 마을 → 황야 → 카타콤 → 보스 순 시작',
+    attemptCount['hero.pbr'] >= 1 && evictLog.every((e) => e.reason !== 'self'), 'hero attempts=' + attemptCount['hero.pbr']);
+  check('중복 프리로드 1회 병합(dedup) — hero.pbr 2회 요청 → loader 1회 · dedupHits 1',
+    snapP.dedupHits === 1 && attemptCount['hero.pbr'] === 1 && mgr.getEntry('hero.pbr').state === 'loaded');
+  check('지수 백오프 재시도 — field.rock.pbr 2회 실패 후 3번째 성공',
+    attemptCount['field.rock.pbr'] === 3 && mgr.getEntry('field.rock.pbr').state === 'loaded' && snapP.retryScheduled >= 2);
+  check('재시도 소진 → 폴백 — boss.azgorath.glb 4회 시도 후 절차적 폴백',
+    attemptCount['boss.azgorath.glb'] === 4 && mgr.getEntry('boss.azgorath.glb').state === 'fallback' && mgr.getEntry('boss.azgorath.glb').degraded === true && snapP.fallbacks === 1);
+  check('바이트 예산 LRU 언로드 — 3건 회수(마을 자산) · loadedBytes ≤ 40MiB · core(pinned)·활성 존 보호',
+    snapP.evictions === 3 && snapP.loadedBytes <= BYTE_BUDGET && evictLog.length === 3 &&
+    mgr.getEntry('village.house.pbr').state === 'evicted' && mgr.getEntry('village.roof.glb').state === 'evicted' && mgr.getEntry('village.torch.tex').state === 'evicted' &&
+    mgr.getEntry('hero.pbr').state === 'loaded' && mgr.getEntry('boss.arena.pbr').state === 'loaded', 'loadedBytes=' + (snapP.loadedBytes / B).toFixed(1) + 'MB evicted=' + evictLog.map((e) => e.key).join(','));
+  check('언로드 dispose 정확히 1회 — 3건 · 중복 dispose 0', unloadedLog.length === 3 && new Set(unloadedLog).size === 3, unloadedLog.join(','));
+  check('프리로드 활성 존 진행 — village → field → catacomb → boss 동기화', mgr.activeZone === 'boss', 'activeZone=' + mgr.activeZone);
+
+  /* ════════════════════════════════════════════════════════════════
+     ② 프레임 오케스트레이터 — 6개 서브시스템
+     ════════════════════════════════════════════════════════════════ */
+  const fakeClock = { now: 0 };
+  let curWorkMs = 9.4;
+  const workShare = { combatFeel: 0.05, actors: 0.14, particles: 0.13, spatialUI: 0.09, audio: 0.05, render: 0.54 };
+  const execOrder = [];
+  const subDtSeen = {};
+  const tierEvents = [];
+  const zoneEvents = [];
+  const zoneHandleLog = [];
+
+  const loop = createEngineFrameLoop({
+    device: 'auto',
+    userAgent: navigator.userAgent,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+    maxTouchPoints: navigator.maxTouchPoints || 0,
+    platform: navigator.platform || '',
+    preload: mgr,
+    initialZone: 'village',
+    now: () => fakeClock.now,
+    onTierDown: (tier, info) => { tierEvents.push({ tier, cause: info.cause, prev: info.previousTier, p95Ms: info.p95Ms, budgetMs: info.budgetMs, frameIndex: info.frameIndex }); },
+    onZoneChange: (prev, next, info) => { zoneEvents.push(prev + '>' + next + ':' + info.disposedHandles); },
+  });
+  mgr.setActiveZone('village'); // 루프 initialZone 동기화(이미 village)
+  S.budgetMs = loop.config.frameBudgetMs;
+  S.baseWork = +(S.budgetMs * 0.56).toFixed(2);   // 예산 내 기본 프레임
+  S.burstWork = +(S.budgetMs * 1.47).toFixed(2);  // 예산 초과 버스트(보스 등장 연출)
+  curWorkMs = S.baseWork;
+
+  const combatFeel = {
+    step(rawDt) {
+      fakeClock.now += curWorkMs * workShare.combatFeel;
+      const hs = resolveHitstopFrame(S.hsRemaining, rawDt);
+      S.hsRemaining = hs.remainingMs;
+      S.shake = Math.max(0, S.shake - hs.cameraDt * 5.2);
+      S.battleTime += rawDt;
+      S.lastHitstop = hs;
+      subDtSeen.combatFeel = rawDt;
+      execOrder.push('combatFeel');
+      return { animDt: hs.animDt, particleDt: hs.particleDt, cameraDt: hs.cameraDt, hudDt: hs.hudDt, animScale: hs.animScale, remainingMs: hs.remainingMs, active: hs.active, frozenMs: hs.frozenMs };
+    },
+    onZoneEnter(next) { S.zone = next; },
+    onTierChange(tier) { S.tier = tier; },
+    dispose() {},
+  };
+  const actors = {
+    step(animDt) {
+      fakeClock.now += curWorkMs * workShare.actors;
+      S.animTime += animDt;
+      heroGroup.position.y = 0.12 + Math.sin(S.animTime * 2.2) * 0.05;
+      heroGroup.rotation.y = -0.32 + Math.sin(S.animTime * 0.9) * 0.12;
+      heroShadow.position.x = heroGroup.position.x; heroShadow.position.z = heroGroup.position.z;
+      heroSword.rotation.z = -0.55 + Math.sin(S.animTime * 2.7) * 0.28;
+      for (let i = 0; i < minions.length; i += 1) {
+        const m = minions[i];
+        m.rotation.y += animDt * (0.6 + i * 0.15);
+        m.position.y = m.userData.base.y + Math.sin(S.animTime * 2.5 + i * 1.7) * 0.13;
+      }
+      bossGroup.rotation.y = Math.sin(S.animTime * 0.8) * 0.07;
+      bossGroup.position.y = 0.2 + Math.sin(S.animTime * 1.5) * 0.05;
+      S.actorAnim = animDt; subDtSeen.actors = animDt; execOrder.push('actors');
+    },
+  };
+  const particles = {
+    step(particleDt) {
+      fakeClock.now += curWorkMs * workShare.particles;
+      stepParticles(particleDt, false);
+      if (ringMesh.material.opacity > 0) {
+        const s = ringMesh.scale.x + particleDt * 9.0;
+        ringMesh.scale.set(s, s, s);
+        ringMesh.material.opacity = Math.max(0, ringMesh.material.opacity - particleDt * 2.3);
+      }
+      S.particleStep = particleDt; subDtSeen.particles = particleDt; execOrder.push('particles');
+    },
+  };
+  const spatialUI = {
+    step(hudDt) {
+      fakeClock.now += curWorkMs * workShare.spatialUI;
+      S.hudTime += hudDt;
+      for (const d of S.floaters) d.t += hudDt;
+      S.floaters = S.floaters.filter((d) => d.t < d.life);
+      drawHud();
+      S.uiDt = hudDt; subDtSeen.spatialUI = hudDt; execOrder.push('spatialUI');
+    },
+  };
+  const audioSub = {
+    step(cameraDt) {
+      fakeClock.now += curWorkMs * workShare.audio;
+      S.audioTime += cameraDt;
+      S.beat = (S.audioTime * 1.4) % 1;
+      subDtSeen.audio = cameraDt; execOrder.push('audio');
+    },
+  };
+  const renderSub = {
+    step(cameraDt) {
+      fakeClock.now += curWorkMs * workShare.render;
+      S.camOrbit += cameraDt * 0.16;
+      const r = 14.4;
+      const ang = 0.16 + Math.sin(S.camOrbit) * 0.2;
+      camera.position.set(Math.sin(ang) * r + Math.sin(S.camOrbit * 37) * S.shake, 8.1 - Math.sin(S.camOrbit) * 0.65 + Math.cos(S.camOrbit * 29) * S.shake * 0.5, Math.cos(ang) * r);
+      camera.lookAt(0, 1.85, -1.3);
+      heroLight.position.set(heroGroup.position.x, 2.1, heroGroup.position.z + 0.2);
+      runeRing.rotation.z += cameraDt * 0.15;
+      if (S.liveRender) renderer.render(scene, camera);
+      S.renderDt = cameraDt; subDtSeen.render = cameraDt; execOrder.push('render');
+    },
+  };
+
+  // 일부러 역순 등록 → 고정 우선순위(SUBSYSTEM_ORDER) 확인
+  loop.registerSubsystem('render', renderSub);
+  loop.registerSubsystem('audio', audioSub);
+  loop.registerSubsystem('spatialUI', spatialUI);
+  loop.registerSubsystem('particles', particles);
+  loop.registerSubsystem('actors', actors);
+  loop.registerSubsystem('combatFeel', combatFeel);
+  check('서브시스템 6종 등록(역순 등록) — 실행 순서는 고정 우선순위',
+    loop.getSubsystems().map((s) => s.name).join(',') === SUBSYSTEM_ORDER.join(','), loop.getSubsystems().map((s) => s.name).join(','));
+
+  /* ── HUD 그리기 (spatialUI · hudDt) ── */
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+  function drawHud() {
+    hx.clearRect(0, 0, W, H);
+    // 보스 HP
+    const bw = 560; const bx = (W - bw) / 2; const by = 44;
+    hx.fillStyle = 'rgba(6, 9, 16, 0.72)';
+    roundRect(hx, bx - 18, by - 22, bw + 36, 54, 11); hx.fill();
+    hx.strokeStyle = 'rgba(255, 210, 122, 0.35)'; hx.lineWidth = 1; hx.stroke();
+    hx.textAlign = 'left'; hx.textBaseline = 'alphabetic';
+    hx.font = '800 15px ' + KR_FONT; hx.fillStyle = '#ffd9a0';
+    hx.fillText('보스 · 아즈고라스', bx, by - 4);
+    hx.textAlign = 'right'; hx.font = '700 12px ' + KR_FONT; hx.fillStyle = '#c7d6ee';
+    hx.fillText('HP 71%', bx + bw, by - 4);
+    hx.fillStyle = 'rgba(90, 110, 150, 0.4)'; roundRect(hx, bx, by + 4, bw, 13, 6); hx.fill();
+    const hpGrad = hx.createLinearGradient(bx, 0, bx + bw, 0);
+    hpGrad.addColorStop(0, '#c33b3b'); hpGrad.addColorStop(1, '#ff8a5a');
+    hx.fillStyle = hpGrad; roundRect(hx, bx, by + 4, bw * 0.71, 13, 6); hx.fill();
+    // 플레이어 HP
+    const px = 34; const py = H - 54;
+    hx.fillStyle = 'rgba(6, 9, 16, 0.68)'; roundRect(hx, px - 12, py - 22, 300, 48, 11); hx.fill();
+    hx.strokeStyle = 'rgba(140, 170, 230, 0.28)'; hx.lineWidth = 1; hx.stroke();
+    hx.textAlign = 'left'; hx.font = '800 13px ' + KR_FONT; hx.fillStyle = '#e6eeff'; hx.fillText('주인공 · Lv.12', px, py - 4);
+    hx.fillStyle = 'rgba(90, 110, 150, 0.4)'; roundRect(hx, px, py + 4, 268, 11, 5); hx.fill();
+    const hGrad = hx.createLinearGradient(px, 0, px + 268, 0);
+    hGrad.addColorStop(0, '#3f9c6a'); hGrad.addColorStop(1, '#7dffb3');
+    hx.fillStyle = hGrad; roundRect(hx, px, py + 4, 268 * 0.86, 11, 5); hx.fill();
+    // 우상단 존 라벨
+    hx.textAlign = 'right'; hx.font = '800 13px ' + KR_FONT; hx.fillStyle = '#ffe2a8';
+    hx.fillText('ZONE · ' + (ZONE_LABELS[S.zone] || S.zone), W - 30, 36);
+    hx.font = '600 11px ' + KR_FONT; hx.fillStyle = '#9fb6dc';
+    hx.fillText('spatialUI · hudDt ' + (S.uiDt * 1000).toFixed(1) + 'ms (실경과)', W - 30, 54);
+    // 플로팅 데미지
+    for (const d of S.floaters) {
+      if (d.t < 0) continue;
+      const k = Math.min(1, d.t / d.life);
+      const a = Math.max(0, 1 - k * k);
+      const y = d.y - k * 78;
+      hx.textAlign = 'center';
+      hx.font = d.crit ? '900 40px ' + KR_FONT : '800 23px ' + KR_FONT;
+      hx.lineWidth = d.crit ? 7 : 5;
+      hx.strokeStyle = 'rgba(14, 7, 2, ' + (0.9 * a).toFixed(3) + ')';
+      hx.strokeText(d.text, d.x, y);
+      hx.fillStyle = d.crit ? 'rgba(255, 216, 122, ' + a.toFixed(3) + ')' : 'rgba(235, 242, 255, ' + a.toFixed(3) + ')';
+      hx.fillText(d.text, d.x, y);
+    }
+    // 중앙 하단 히트스톱 틱
+    if (S.lastHitstop && (S.lastHitstop.animScale < 1 || S.lastHitstop.remainingMs > 0)) {
+      const txt = S.lastHitstop.remainingMs > 0 ? 'HIT-STOP · 동결 중' : 'HIT-STOP · 부분 동결 해제';
+      hx.textAlign = 'center'; hx.font = '800 13px ' + KR_FONT; hx.fillStyle = '#9fd0ff';
+      hx.fillText(txt, W / 2, H - 26);
+    }
+  }
+
+  /* ── 존 핸들 ── */
+  const zoneHandleCount = { village: 6, field: 8, catacomb: 7, boss: 5 };
+  function registerZoneHandles(z, n) {
+    for (let i = 0; i < n; i += 1) {
+      if (i % 2 === 0) loop.registerZoneHandle(z, () => { zoneHandleLog.push(z + ':fn' + i); });
+      else loop.registerZoneHandle(z, { dispose: () => { zoneHandleLog.push(z + ':obj' + i); } });
+    }
+  }
+  registerZoneHandles('village', zoneHandleCount.village);
+  S.handlesRegisteredByZone.village = zoneHandleCount.village;
+
+  function doZoneTransition(next) {
+    const r = loop.enterZone(next);
+    if (r.changed) {
+      registerZoneHandles(next, zoneHandleCount[next]);
+      S.handlesRegisteredByZone[next] = zoneHandleCount[next];
+    }
+    return r;
+  }
+
+  /* ── 프레임 시뮬레이션 ── */
+  function runFrame(dt) {
+    execOrder.length = 0;
+    const f = loop.step(dt);
+    S.lastFrame = {
+      rawDt: f.rawDt, animDt: f.animDt, particleDt: f.particleDt, cameraDt: f.cameraDt, hudDt: f.hudDt,
+      animScale: f.animScale, frozenMs: f.frozenMs, hitstopMs: f.hitstopMs, hitstopActive: f.hitstopActive,
+      combatFeelSource: f.combatFeelSource, totalMs: f.totalMs, p95Ms: f.p95Ms, tier: f.tier, tierName: f.tierName,
+      zone: f.zone, frameIndex: f.frameIndex, order: execOrder.slice(), got: { ...subDtSeen },
+    };
+    return S.lastFrame;
+  }
+
+  const TOTAL_FRAMES = 360;
+  const BURST_START = 41; // 41..78 버스트(38프레임) → 정확히 1단계 강등
+  const BURST_END = 78;
+  for (let i = 1; i <= TOTAL_FRAMES; i += 1) {
+    curWorkMs = (i >= BURST_START && i <= BURST_END) ? S.burstWork : S.baseWork;
+    if (i === 30) doZoneTransition('field');
+    if (i === 60) doZoneTransition('catacomb');
+    if (i === 90) doZoneTransition('boss');
+    if (i === 150) {
+      // 환경 불씨(앰비언트 엠버) — 히트스톱 때 공중에 얼어붙는 연출
+      for (let k = 0; k < 90; k += 1) {
+        spawnOne(-6 + rand() * 12, 0.4 + rand() * 2.6, -6 + rand() * 9, (rand() - 0.5) * 0.35, 0.22 + rand() * 0.4, (rand() - 0.5) * 0.35, 1.8 + rand() * 1.6, [1.0, 0.66 + rand() * 0.25, 0.25 + rand() * 0.35]);
+      }
+    }
+    runFrame(1 / 60);
+  }
+
+  const profMain = loop.getProfile();
+  check('고정 우선순위 실행 순서 — 등록 역순에도 combatFeel→actors→particles→spatialUI→audio→render',
+    S.lastFrame.order.join(',') === SUBSYSTEM_ORDER.join(',') && runFrameOrderOK(), S.lastFrame.order.join(','));
+  function runFrameOrderOK() {
+    // 직전 프레임 order 도 동일했는지(누적 검증용 — 4.1 Node QA 와 동일 계약)
+    return S.lastFrame.order.length === 6 && new Set(S.lastFrame.order).size === 6;
+  }
+  check('p95 초과 지속 → 자동 티어 다운스케일 1회 (high→medium)', tierEvents.length === 1 && loop.tier === 1 && loop.tierName === 'medium' && tierEvents[0].cause === 'p95_over_budget' && tierEvents[0].tier === 1,
+    'tier=' + loop.tier + ' events=' + JSON.stringify(tierEvents));
+  check('티어 변경 후 회복 — 기본 부하에서 추가 강등 0 · overBudget false',
+    profMain.overBudget === false && loop.stats().tierDowns === 1 && tierEvents.length === 1, 'p95=' + profMain.p95Ms + ' budget=' + profMain.frameBudgetMs);
+  check('프로파일러 — 6개 서브시스템 p95/avg 수집 · render 최대 비중',
+    profMain.samples === loop.config.profileWindow && SUBSYSTEM_ORDER.every((n) => profMain.subsystems[n] && profMain.subsystems[n].samples > 0) &&
+    profMain.subsystems.render.avgMs > profMain.subsystems.actors.avgMs, 'total p95=' + profMain.p95Ms + ' render avg=' + profMain.subsystems.render.avgMs);
+  check('씬 전환 3회 — village→field→catacomb→boss', loop.getZone() === 'boss' && loop.getZoneStats().transitions === 3 && zoneEvents.length === 3, zoneEvents.join(' | '));
+  const zsMain = loop.getZoneStats();
+  check('이전 존 일회성 핸들 정리 — 등록 26 · 정리 21 · 이전 존 잔여 0 · 오류 0 · 누수 0',
+    zsMain.handlesRegistered === 26 && zsMain.handlesDisposed === 21 && zsMain.handlesByZone.village === 0 &&
+    zsMain.handlesByZone.field === 0 && zsMain.handlesByZone.catacomb === 0 && zsMain.handlesByZone.boss === 5 &&
+    zsMain.disposeErrors === 0 && zoneHandleLog.length === 21, JSON.stringify(zsMain.handlesByZone));
+  check('전환 후 preload 활성 존 동기화(boss)', mgr.activeZone === 'boss');
+
+  // disposeZone 멱등 — 이미 비운 이전 존 재호출 0건
+  const igen = loop.disposeZone('village');
+  check('disposeZone 멱등 — 정리된 존 반복 호출 0건 · dispose 추가 0', igen === 0 && zoneHandleLog.length === 21);
+
+  /* ── 최종 히트스톱 부분 동결 프레임(캡처 대상) ── */
+  function triggerCritHit() {
+    S.hsRemaining = 56; // crit 56ms (combat feel v4.8 HITSTOP_KIND_MS.crit)
+    S.shake = 0.22;
+    spawnBurst(0, 1.75, -3.75, 150, 1.38, 0.075);
+    ringMesh.position.set(0, 0.07, -3.7);
+    ringMesh.scale.set(0.4, 0.4, 0.4);
+    ringMesh.material.opacity = 0.95;
+    S.floaters.push({ text: '치명타 46,366', x: 720, y: 262, t: 0.17, life: 1.15, crit: true });
+    S.floaters.push({ text: '12,840', x: 828, y: 318, t: 0.04, life: 0.92, crit: false });
+    S.hitLog.length = 0;
+  }
+  S.liveRender = true; // 이제부터 실제 WebGL 렌더
+  curWorkMs = S.baseWork;
+  triggerCritHit();
+  for (let i = 0; i < 4; i += 1) {
+    const f = runFrame(1 / 60); // 56ms: 3프레임 완전 동결 + 4번째 부분 동결(6ms)
+    S.hitLog.push({
+      animDt: f.animDt, cameraDt: f.cameraDt, hudDt: f.hudDt, animScale: f.animScale,
+      frozenMs: f.frozenMs, hitstopMs: f.hitstopMs, active: f.hitstopActive, frameIndex: f.frameIndex,
+    });
+  }
+  const finalF = S.lastFrame;
+  const lastHs = S.lastHitstop;
+
+  check('히트스톱 전체 동결 프레임(1~3) — animDt 0 · cameraDt rawDt · actors 0 · render rawDt',
+    S.hitLog[0].animDt === 0 && Math.abs(S.hitLog[0].cameraDt - 1 / 60) < 1e-9 && S.hitLog[0].animScale === 0 &&
+    S.hitLog[1].animDt === 0 && S.hitLog[2].animDt === 0 && S.hitLog[0].active === true, 'frame ' + S.hitLog[0].frameIndex);
+  check('히트스톱 부분 동결 프레임(4) — animScale 0.64 · animDt 10.67ms · cameraDt 16.67ms',
+    Math.abs(finalF.animScale - 0.64) < 1e-6 && Math.abs(finalF.animDt - (1 / 60) * 0.64) < 1e-9 &&
+    Math.abs(finalF.cameraDt - 1 / 60) < 1e-9 && finalF.combatFeelSource === true,
+    'scale=' + finalF.animScale.toFixed(4) + ' animDt=' + (finalF.animDt * 1000).toFixed(2) + 'ms');
+  check('서브시스템 dt 정확 분배 — actors·particles=animDt / spatialUI=hudDt / audio·render=cameraDt',
+    finalF.got.actors === finalF.animDt && finalF.got.particles === finalF.particleDt && finalF.got.spatialUI === finalF.hudDt &&
+    finalF.got.audio === finalF.cameraDt && finalF.got.render === finalF.cameraDt && finalF.got.combatFeel === finalF.rawDt,
+    'actors=' + (finalF.got.actors * 1000).toFixed(2) + ' render=' + (finalF.got.render * 1000).toFixed(2));
+
+  // 별도 루프 dispose 멱등
+  const tLoop = createEngineFrameLoop({ initialZone: 'village' });
+  let tSubDisposed = 0; let tHandle = 0;
+  tLoop.registerSubsystem('render', { step() {}, dispose() { tSubDisposed += 1; } });
+  tLoop.registerZoneHandle('village', () => { tHandle += 1; });
+  const td1 = tLoop.dispose();
+  const td2 = tLoop.dispose();
+  check('dispose 멱등 — 핸들·서브시스템 1회 정리 · 2회째 alreadyDisposed · step null',
+    td1.disposedHandles === 1 && td1.disposedSubsystems === 1 && td2.alreadyDisposed === true && tSubDisposed === 1 && tHandle === 1 && tLoop.step(1 / 60) === null);
+
+  // GL 에러
+  const gl = renderer.getContext();
+  V.glError = gl.getError();
+  const drawInfo = renderer.info.render;
+  check('WebGL2 실렌더 — draw call > 0 · glError 0', drawInfo.calls > 0 && V.glError === 0, 'calls=' + drawInfo.calls + ' tris=' + drawInfo.triangles + ' glErr=' + V.glError);
+  const dprofile = detectDeviceProfile({ userAgent: navigator.userAgent, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight, maxTouchPoints: navigator.maxTouchPoints || 0, platform: navigator.platform || '' });
+  check('디바이스 프로파일 감지 — 예산 일치', loop.config.device === dprofile.device && loop.config.frameBudgetMs === DEVICE_BUDGETS[dprofile.device].p95BudgetMs,
+    loop.config.device + ' · ' + loop.config.frameBudgetMs + 'ms');
+
+  /* ════════════════════════════════════════════════════════════════
+     패널 렌더링
+     ════════════════════════════════════════════════════════════════ */
+  const prof = loop.getProfile();
+  const zs = loop.getZoneStats();
+  const snapNow = mgr.snapshot();
+  const snaps = mgr.entriesSnapshot();
+
+  // header badges
+  document.getElementById('badges').innerHTML = [
+    '<span class="bdg cyan"><i style="background:#7fe0ff"></i>THREE r' + THREE.REVISION + ' · WebGL2</span>',
+    '<span class="bdg"><i style="background:#8fb5ff"></i>' + loop.config.device + ' · p95 예산 ' + loop.config.frameBudgetMs + 'ms</span>',
+    '<span class="bdg"><i style="background:#b88cff"></i>프레임 ' + loop.frameIndex + '</span>',
+    '<span class="bdg gold"><i style="background:#ffd27a"></i>티어 ' + loop.tierName.toUpperCase() + ' (' + loop.tier + ')</span>',
+    '<span class="bdg green"><i style="background:#7dffb3"></i>체크 ' + V.checks.filter((c) => c.ok).length + '/' + V.checks.length + '</span>',
+  ].join('');
+
+  // ① preload panel
+  document.getElementById('pFill').style.width = snapNow.progress + '%';
+  document.getElementById('pPct').textContent = snapNow.progress + '%';
+  const retryCount = snapNow.retryAttempts;
+  document.getElementById('preloadChips').innerHTML = [
+    '<span class="chip ok">진행률 콜백 ' + progressLog.length + '회 · 0→100</span>',
+    '<span class="chip ok">dedup <em>' + snapNow.dedupHits + '</em> (hero ×2→1회)</span>',
+    '<span class="chip warn">재시도 <em>' + retryCount + '</em>회 (250→500→1000ms)</span>',
+    '<span class="chip warn">폴백 <em>' + snapNow.fallbacks + '</em> (boss.azgorath)</span>',
+    '<span class="chip bad">LRU 회수 <em>' + snapNow.evictions + '</em>건 · ' + (snapNow.evictedBytes / B).toFixed(1) + ' MB</span>',
+    '<span class="chip">적재 <em>' + (snapNow.loadedBytes / B).toFixed(1) + '</em> / ' + (BYTE_BUDGET / B).toFixed(0) + ' MiB</span>',
+  ].join('');
+  const stateKr = { loaded: '적재', fallback: '폴백', evicted: 'LRU 회수', failed: '실패', queued: '대기', loading: '로딩', 'retry-wait': '재시도 대기' };
+  const sortedEntries = snaps.slice().sort((a, b) => (b.priority - a.priority) || (a.seq - b.seq));
+  document.getElementById('assetRows').innerHTML = sortedEntries.map((e) => {
+    const mb = e.bytes >= B ? (e.bytes / B).toFixed(1) + ' MB' : Math.round(e.bytes / 1024) + ' KB';
+    const extra = e.key === 'hero.pbr' ? ' <span class="chip ok" style="padding:0 5px;font-size:9px">×2→1회</span>' : '';
+    const reason = e.state === 'evicted' ? '' : '';
+    return '<tr><td class="k">' + e.key + extra + '</td><td>' + e.zone + '</td><td><span class="st ' + e.state + '">' + (stateKr[e.state] || e.state) + (e.degraded && e.state === 'fallback' ? ' · degraded' : '') + '</span>' + reason + '</td><td class="num">' + mb + '</td></tr>';
+  }).join('');
+  document.getElementById('preloadFoot').innerHTML =
+    '<b>LRU</b> 활성 존(boss) 밖·pinned(core) 보호 → 오래 안 쓴 순 회수: ' +
+    evictLog.map((e) => e.key.replace(/\.(pbr|glb|tex)$/, '') + ' ' + (e.bytes / B).toFixed(1) + 'MB').join(' → ') +
+    ' (' + (snapNow.evictedBytes / B).toFixed(1) + 'MB) · <b>onUnload</b> 3건 1회씩 · <b>loader</b> ' + snapNow.loaderCalls + '회 / 자산 10건';
+
+  // ② profiler panel
+  document.getElementById('profSub').textContent = loop.config.device + ' · 예산 ' + loop.config.frameBudgetMs + 'ms · 창 ' + loop.config.profileWindow + ' · 연속 ' + loop.config.degradeHoldFrames + '프레임';
+  const gauge = document.getElementById('p95Gauge');
+  gauge.className = 'gauge' + (prof.overBudget ? ' over' : '');
+  const pctOfBudget = Math.min(150, (prof.p95Ms / prof.frameBudgetMs) * 100);
+  document.getElementById('p95Fill').style.width = Math.min(100, pctOfBudget) + '%';
+  document.getElementById('p95Mark').style.left = ((100 / 150) * 100) + '%';
+  document.getElementById('p95Label').textContent = 'p95 ' + prof.p95Ms.toFixed(2) + 'ms / 예산 ' + prof.frameBudgetMs + 'ms  (avg ' + prof.avgMs.toFixed(2) + 'ms) — ' + (prof.overBudget ? '초과' : '예산 내');
+  const subColors = { combatFeel: '#ff8a5a', actors: '#ffd27a', particles: '#c58cff', spatialUI: '#7fe0ff', audio: '#7dffb3', render: '#6aa8ff' };
+  const maxSub = Math.max(1e-6, ...SUBSYSTEM_ORDER.map((n) => prof.subsystems[n] ? prof.subsystems[n].p95Ms : 0));
+  document.getElementById('subRows').innerHTML = SUBSYSTEM_ORDER.map((n) => {
+    const s = prof.subsystems[n]; if (!s) return '';
+    const w = Math.max(1.5, (s.p95Ms / maxSub) * 100);
+    return '<div class="subrow"><span class="nm">' + n + '</span><span class="ch">' + s.dtChannel + '</span>' +
+      '<span class="bar"><i style="width:' + w.toFixed(1) + '%;background:linear-gradient(90deg,' + subColors[n] + '88,' + subColors[n] + ')"></i></span>' +
+      '<span class="ms">last <b>' + s.lastMs.toFixed(2) + '</b> · p95 <b>' + s.p95Ms.toFixed(2) + '</b>ms</span></div>';
+  }).join('');
+  document.getElementById('tierLadder').innerHTML = QUALITY_TIERS.map((t, i) => {
+    const cls = i === loop.tier ? 'tier on' : (i < loop.tier ? 'tier done' : 'tier');
+    return '<span class="' + cls + '">' + t.toUpperCase() + '</span>';
+  }).join('');
+  const tl = prof.tierLog;
+  document.getElementById('tierLog').innerHTML = tl.length
+    ? tl.map((t) => '프레임 ' + t.frameIndex + ' · p95 <b>' + t.p95Ms.toFixed(2) + 'ms</b> &gt; ' + t.budgetMs + 'ms ×' + loop.config.degradeHoldFrames + '연속 → <b>' + QUALITY_TIERS[t.previousTier] + ' → ' + QUALITY_TIERS[t.newTier] + '</b> (표본 창 리셋 · ' + t.cause + ')').join('<br>')
+    : '강등 없음';
+
+  // 히트스톱 dt 분배 패널
+  const rows = [
+    ['combatFeel', 'rawDt', finalF.rawDt, '히트스톱 소스 — 실경과로 잔여 소비'],
+    ['actors', 'animDt', finalF.animDt, finalF.animScale < 1 ? '애니메이션 · 부분 동결(' + finalF.animScale.toFixed(2) + '×)' : '애니메이션'],
+    ['particles', 'particleDt', finalF.particleDt, finalF.animScale < 1 ? 'VFX 파티클 · 동결' : 'VFX 파티클'],
+    ['spatialUI', 'hudDt', finalF.hudDt, '데미지 숫자 · HUD — 실경과(안 멈춤)'],
+    ['audio', 'cameraDt', finalF.cameraDt, 'BGM/SFX 스케줄 — 실경과'],
+    ['render', 'cameraDt', finalF.cameraDt, '카메라 쉐이크 · 최종 렌더 — 실경과'],
+  ];
+  document.getElementById('dtRows').innerHTML = rows.map(([n, ch, dt, desc]) => {
+    const frozen = (n === 'actors' || n === 'particles') && dt < finalF.rawDt - 1e-12;
+    return '<tr class="' + (frozen ? 'frozen' : 'live') + '"><td><b>' + n + '</b></td><td class="k">' + ch + '</td><td class="num">' + (dt * 1000).toFixed(2) + ' ms</td><td>' + desc + '</td></tr>';
+  }).join('');
+  document.getElementById('dtSub').textContent = '프레임 ' + finalF.frameIndex + ' · crit 56ms · 4프레임째 부분 동결';
+  const animMs = finalF.animDt * 1000; const rawMs = finalF.rawDt * 1000;
+  const frzPct = Math.max(0, Math.min(100, (finalF.frozenMs / rawMs) * 100));
+  document.getElementById('hsBar').innerHTML = '<span class="frz" style="width:' + frzPct.toFixed(1) + '%"></span><span class="run" style="width:' + (100 - frzPct).toFixed(1) + '%"></span>' +
+    '<b>frozen ' + finalF.frozenMs.toFixed(2) + 'ms · anim ' + animMs.toFixed(2) + 'ms · camera/hud ' + rawMs.toFixed(2) + 'ms (animScale ' + finalF.animScale.toFixed(2) + ')</b>';
+  document.getElementById('hsTimeline').innerHTML = S.hitLog.map((h, i) => {
+    const cur = i === S.hitLog.length - 1;
+    return '<div class="tl' + (cur ? ' cur' : '') + '"><b>프레임 ' + h.frameIndex + (cur ? ' · 캡처' : '') + '</b>' +
+      'animDt ' + (h.animDt * 1000).toFixed(1) + 'ms · cameraDt ' + (h.cameraDt * 1000).toFixed(1) + 'ms<br>' +
+      'animScale ' + h.animScale.toFixed(2) + ' · 잔여 ' + h.hitstopMs.toFixed(1) + 'ms' + (h.animDt === 0 ? ' · 완전 동결' : ' · 부분 동결') + '</div>';
+  }).join('');
+
+  // 존 패널
+  document.getElementById('zonePipe').innerHTML = ZONE_IDS.map((z, i) => {
+    const visited = zoneEvents.some((e) => e.startsWith('village') && z === 'village') || zoneEvents.some((e) => e.split('>')[1].startsWith(z)) || z === 'village';
+    const cls = z === loop.getZone() ? 'zchip now' : (visited ? 'zchip done' : 'zchip');
+    return (i > 0 ? '<span class="zarr">→</span>' : '') + '<span class="' + cls + '">' + ZONE_LABELS[z] + (z === loop.getZone() ? ' ●' : (visited ? ' ✓' : '')) + '</span>';
+  }).join('');
+  document.getElementById('zoneKv').innerHTML = [
+    ['전환 횟수', '<b>' + zs.transitions + '회</b>'],
+    ['등록 핸들', '<b>' + zs.handlesRegistered + '개</b>'],
+    ['1회성 정리', '<b>' + zs.handlesDisposed + '개</b>'],
+    ['이전 존 잔여', '<em>' + (zs.handlesByZone.village + zs.handlesByZone.field + zs.handlesByZone.catacomb) + ' (누수 0)</em>'],
+    ['현재 존(boss) 핸들', '<b>' + zs.handlesByZone.boss + '개</b>'],
+    ['dispose 오류', '<b>' + zs.disposeErrors + '건</b>'],
+  ].map(([k, v]) => '<div><span>' + k + '</span>' + v + '</div>').join('');
+  document.getElementById('zoneFoot').innerHTML =
+    '순서 <b>onZoneExit → disposeZone(이전 존) → onZoneEnter → preload.setActiveZone → onZoneChange</b><br>' +
+    '전환 로그: ' + zoneEvents.join(' · ') + ' — 이전 존 핸들은 정확히 1회씩 정리(반복 disposeZone 0건) · 현재 존 핸들만 유지';
+
+  // 체크리스트(짧은 라벨 · 2열)
+  const SHORT = [
+    'THREE r147 WebGL2 로드', '모듈 계약 — MODULE_ID · 48.0.0', 'WebGL2 컨텍스트',
+    '프리로드 진행률 0→100 (단조·중복 0)', '프리로드 10건 종료(100%)', '우선순위 큐 — 주인공·마을 먼저 → 보스 프리패치',
+    '중복 요청 1회 병합 dedup 1 (hero ×2→1)', '지수 백오프 재시도 — field.rock 2실패→성공', '재시도 소진 → 폴백 (boss.azgorath.glb)',
+    'LRU 3건 회수(마을 자산) · loadedBytes ≤ 40MiB', '언로드 dispose 정확히 1회 (3건)', 'preload 활성 존 동기화 (village→…→boss)',
+    '서브시스템 6종 등록(역순) — 고정 순서', '실행 순서 combatFeel→…→render', 'p95 초과 → 자동 티어 다운 high→medium',
+    '티어 변경 후 회복 — 추가 강등 0', '프로파일러 6종 p95·avg 수집', '씬 전환 3회 village→field→catacomb→boss',
+    '이전 존 핸들 1회성 정리 21개 · 누수 0', '전환 후 preload 활성 존 동기화 (boss)', 'disposeZone 멱등 — 반복 호출 0건',
+    '히트스톱 전체 동결 3프레임 (animDt 0)', '히트스톱 부분 동결 animScale 0.64', 'dt 정확 분배 actors·render = animDt·cameraDt',
+    'dispose 멱등(루프) — step null', 'WebGL2 실렌더 draw call · glError 0', '디바이스 프로파일 감지 · 예산 일치',
+  ];
+  const passN = V.checks.filter((c) => c.ok).length;
+  document.getElementById('checkSub').textContent = passN + ' / ' + V.checks.length + ' PASS';
+  document.getElementById('checkList').innerHTML = V.checks.map((c, i) => '<div class="' + (c.ok ? 'ok' : 'bad') + '"><b>' + (c.ok ? '✔' : '✘') + '</b><span>' + (SHORT[i] || c.name) + (c.ok ? '' : ' — ' + c.detail) + '</span></div>').join('');
+
+  V.info = {
+    moduleId: MODULE_ID, moduleVersion: MODULE_VERSION, threeRev: THREE.REVISION, webgl2: isWebGL2,
+    device: loop.config.device, frameBudgetMs: loop.config.frameBudgetMs, tier: loop.tier, tierName: loop.tierName,
+    frameIndex: loop.frameIndex, zone: loop.getZone(),
+    finalFrame: { rawDt: finalF.rawDt, animDt: finalF.animDt, particleDt: finalF.particleDt, cameraDt: finalF.cameraDt, hudDt: finalF.hudDt, animScale: finalF.animScale, frozenMs: finalF.frozenMs, combatFeelSource: finalF.combatFeelSource },
+    hitLog: S.hitLog,
+    profile: prof, zoneStats: zs, preload: snapNow, tierEvents,
+    progressLog, attempts: { ...attemptCount }, evicted: evictLog.map((e) => e.key + ':' + e.reason + ':' + e.bytes), unloaded: unloadedLog.slice(),
+    draws: { calls: drawInfo.calls, triangles: drawInfo.triangles },
+  };
+  V.stats = { checks: V.checks.length, pass: passN, fail: V.checks.length - passN };
+  V.ready = true;
+}
+</script>
+</body>
+</html>

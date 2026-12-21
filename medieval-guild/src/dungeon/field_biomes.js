@@ -1207,7 +1207,7 @@ function buildMoor(THREE, kit, root, rng, seedBase) {
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.left = -26; sun.shadow.camera.right = 26; sun.shadow.camera.top = 26; sun.shadow.camera.bottom = -26;
   sun.shadow.camera.near = 1; sun.shadow.camera.far = 80;
-  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
+  sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.05;
   root.add(sun);
   lights.hemisphere = hemi; lights.sun = sun;
 
@@ -1778,7 +1778,7 @@ function buildForest(THREE, kit, root, rng) {
   moon.shadow.mapSize.set(1024, 1024);
   moon.shadow.camera.left = -26; moon.shadow.camera.right = 26; moon.shadow.camera.top = 26; moon.shadow.camera.bottom = -26;
   moon.shadow.camera.near = 1; moon.shadow.camera.far = 80;
-  moon.shadow.bias = -0.0006; moon.shadow.normalBias = 0.03;
+  moon.shadow.bias = -0.0008; moon.shadow.normalBias = 0.05;
   root.add(moon);
   const fill = new THREE.PointLight(0x4a9aba, 50, 42, 2);
   fill.position.set(0, 8, 2);
@@ -2371,7 +2371,7 @@ function buildAbyss(THREE, kit, root, rng) {
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.left = -26; sun.shadow.camera.right = 26; sun.shadow.camera.top = 26; sun.shadow.camera.bottom = -26;
   sun.shadow.camera.near = 1; sun.shadow.camera.far = 80;
-  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
+  sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.05;
   root.add(sun);
   const fill = new THREE.DirectionalLight(0xff5a2a, 0.36);
   fill.position.set(10, 10, 16);
