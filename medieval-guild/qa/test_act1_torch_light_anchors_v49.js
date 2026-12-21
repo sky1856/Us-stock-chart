@@ -98,6 +98,10 @@ eq('pool intensity flickers', bossGate.slots.every((s) => Number.isInteger(s.int
 eq('pool bad zone', !planLightPool({ zone: 'harbor', camera: townCam }).ok);
 eq('pool bad quality', !planLightPool({ zone: 'arden_town', camera: townCam, quality: 'ultra' }).ok);
 eq('pool huge camera', !planLightPool({ zone: 'arden_town', camera: { x: 1e250, y: 2, z: 0 } }).ok);
+// 닷 보완: 실제 카메라 연속 좌표(y=12.601 등)도 정상 입력이다.
+eq('pool continuous camera y', planLightPool({ zone: 'arden_town', camera: { x: 0.123, y: 12.601, z: 9.987 }, quality: 'low' }).ok);
+eq('pool continuous camera xyz', planLightPool({ zone: 'catacombs', camera: { x: -3.14159, y: 2.71828, z: -80.001 }, quality: 'medium' }).ok);
+eq('pool camera out of range still rejected', !planLightPool({ zone: 'arden_town', camera: { x: 0, y: 100.001, z: 0 } }).ok);
 eq('pool bad maxLights', !planLightPool({ zone: 'arden_town', camera: townCam, maxLights: 0 }).ok);
 eq('pool flag type', !planLightPool({ zone: 'arden_town', camera: townCam, reducedMotion: 'yes' }).ok);
 for (const zone of ZONES) {

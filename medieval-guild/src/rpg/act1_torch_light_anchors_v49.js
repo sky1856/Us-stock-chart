@@ -227,9 +227,10 @@ export function planLightPool(input) {
   const quality = req.quality === undefined ? 'medium' : req.quality;
   if (!QUALITY_SET.has(quality)) return fail('pool-quality');
   const cam = snapshotObject(req.camera, ['x', 'y', 'z']);
-  if (!cam || !isCoord(cam.x, -500, 500) || !isCoord(cam.z, -500, 500)
-    || typeof cam.y !== 'number' || !Number.isFinite(cam.y) || cam.y < 0 || cam.y > 100
-    || Math.abs(cam.y * 10 - Math.round(cam.y * 10)) >= 1e-9) return fail('pool-camera');
+  // 실제 카메라는 연속 좌표로 움직인다: 앵커 좌표의 0.1 양자화를 카메라에 강제하지 않는다(닷 검수).
+  const isCameraCoord = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+  if (!cam || !isCameraCoord(cam.x, -500, 500) || !isCameraCoord(cam.z, -500, 500)
+    || !isCameraCoord(cam.y, 0, 100)) return fail('pool-camera');
   const cap = POOL_CAPS[quality];
   const requested = req.maxLights === undefined ? cap.maxLights : req.maxLights;
   if (!isInt(requested, 1, POOL_CAPS.high.maxLights)) return fail('pool-max-lights');
