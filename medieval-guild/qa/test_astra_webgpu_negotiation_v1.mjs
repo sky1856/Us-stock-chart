@@ -19,4 +19,14 @@ for(let i=0;i<200;i++){
 }
 await assert.rejects(()=>run({webgl,requiredFeatures:Array(2)}),TypeError);
 await assert.rejects(()=>run({webgl,requiredLimits:{x:NaN}}),TypeError);
-console.log('212 assertions passed');
+for(const key of ['minUniformBufferOffsetAlignment','minStorageBufferOffsetAlignment']){
+ const g={requestAdapter:async()=>({...adapter,limits:{[key]:64}})};
+ assert.equal((await run({gpu:g,webgl,requiredLimits:{[key]:256}})).kind,'webgpu');
+ assert.equal((await run({gpu:g,webgl,requiredLimits:{[key]:32}})).reason,'missing-limit');
+}
+for(const factory of [()=>{throw Error()},async()=>{throw Error()}]){
+ const r=await run({webgl:factory});
+ assert.equal(r.kind,'unavailable');
+ assert.equal(r.fallbackError,'webgl-init-failed');
+}
+console.log('220 assertions passed');
