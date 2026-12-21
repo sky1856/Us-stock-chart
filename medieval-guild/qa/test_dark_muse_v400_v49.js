@@ -1,8 +1,8 @@
-// QA for Dark Muse Engine v4.0.1 unified completion layer.
+// QA for Dark Muse Engine v4.0.2 unified completion layer.
 import assert from 'node:assert/strict';
 import {
   ENGINE_VERSION, BLOCK_META, LAYER_MANIFEST, ASTRA_REVIEW_ITEMS,
-  validateManifest, planActivation, checkAstraItems, verifyApprovalTrust,
+  COMMON_VERIFICATION_CONTRACT, validateManifest, planActivation, checkAstraItems, verifyApprovalTrust,
   planRunLock, planBridge, evaluateFinalApproval, planMergeOrder, guardCommercialClaim, auditEngine,
 } from '../src/rpg/dark_muse_v400_v49.js';
 
@@ -11,7 +11,7 @@ const t = (name, fn) => { fn(); pass++; console.log(`ok ${pass} - ${name}`); };
 const SHA = 'a'.repeat(40);
 
 t('version + BLOCK_META frozen', () => {
-  assert.equal(ENGINE_VERSION, '4.0.1');
+  assert.equal(ENGINE_VERSION, '4.0.2');
   assert.equal(BLOCK_META.id, 'dark_muse_v400');
   assert.equal(Object.isFrozen(BLOCK_META), true);
 });
@@ -70,15 +70,20 @@ const GOOD = {
   approvers: ['DOT', 'ASTRA-GPT'], githubReviewRef: 'pr1-comment-1',
   testEvidence: { commit: SHA, testId: 'qa-v400', passed: true },
 };
-const DEPS = { fetchVerifiedRecords: () => [
+const APPROVALS = [
   { reviewer: 'DOT', decision: 'approve', commentId: 101, commit: SHA },
   { reviewer: 'ASTRA-GPT', decision: 'approve', commentId: 102, commit: SHA },
-] };
+];
+const TESTREC = { kind: 'test', testId: 'qa-v400', commit: SHA, status: 'pass', passedCount: 20, totalCount: 20, commentId: 103 };
+const DEPS = { fetchVerifiedRecords: () => [...APPROVALS, TESTREC] };
+const FULL_DEPS = { fetchVerifiedRecords: () => [...APPROVALS, TESTREC,
+  { kind: 'verification', scope: 'integration', status: 'verified', commit: SHA, commentId: 104 },
+  { kind: 'verification', scope: 'device', status: 'verified', commit: SHA, commentId: 105 }] };
 t('fake approvers/evidence in input never trusted (Astra v4)', () => {
   assert.equal(verifyApprovalTrust(GOOD).trusted, false);
   assert.equal(verifyApprovalTrust(GOOD).consistent, true);
   assert.equal(evaluateFinalApproval(GOOD).trusted, false);
-  assert.equal(evaluateFinalApproval({ ...GOOD, approvers: ['fake-dot', 'fake-astra'] }, DEPS).trusted, true);
+  assert.equal(evaluateFinalApproval({ ...GOOD, approvers: ['fake-dot', 'fake-astra'] }, DEPS).trusted, false);
   assert.equal(evaluateFinalApproval(GOOD, { fetchVerifiedRecords: () => [] }).trusted, false);
   assert.equal(evaluateFinalApproval(GOOD, { fetchVerifiedRecords: () => [
     { reviewer: 'DOT', decision: 'approve', commentId: 1, commit: SHA },
@@ -91,7 +96,7 @@ t('fake approvers/evidence in input never trusted (Astra v4)', () => {
 t('manifest latest reviewed versions', () => {
   const v = Object.fromEntries(LAYER_MANIFEST.map((e) => [e.id, e.version]));
   assert.equal(v.dark_muse_standalone_runner, '2.9.4');
-  assert.equal(v.dark_muse_knowledge, '3.0.4');
+  assert.equal(v.dark_muse_knowledge, '3.0.5');
   assert.equal(v.dark_muse_unified, '1.8.1');
 });
 t('approval consistency needs review ref + full SHA test evidence', () => {
@@ -130,12 +135,13 @@ t('commercial claim blocked while unverified', () => {
   }).claimAllowed, false);
   assert.equal(guardCommercialClaim({
     integrationVerified: true, deviceVerified: true, approval: GOOD,
-  }, DEPS).claimAllowed, true);
+  }, DEPS).claimAllowed, false); // input flags + approval, no verification records
+  assert.equal(guardCommercialClaim({ approval: GOOD }, FULL_DEPS).claimAllowed, true);
 });
 t('audit summary never allows merge by itself', () => {
   const r = auditEngine({});
   assert.equal(r.ok, true);
-  assert.equal(r.version, '4.0.1');
+  assert.equal(r.version, '4.0.2');
   assert.equal(r.mergeAllowed, false);
   assert.equal(r.commercialClaimAllowed, false);
 });
@@ -153,6 +159,37 @@ t('determinism: same input same order', () => {
   assert.deepEqual(planActivation({ enabled: ['dark_muse_v400'] }).initOrder,
     planActivation({ enabled: ['dark_muse_v400'] }).initOrder);
   assert.equal(LAYER_MANIFEST.length, validateManifest().layerCount);
+});
+
+t('combined DOT+ASTRA name cannot satisfy joint approval (Astra)', () => {
+  assert.equal(verifyApprovalTrust({ ...GOOD, approvers: ['DOT+ASTRA'] }).ok, false);
+  assert.equal(evaluateFinalApproval(GOOD, { fetchVerifiedRecords: () => [
+    { reviewer: 'DOT+ASTRA', decision: 'approve', commentId: 201, commit: SHA }, TESTREC] }).trusted, false);
+  assert.equal(evaluateFinalApproval(GOOD, { fetchVerifiedRecords: () => [
+    { reviewer: 'DOT / ASTRA-GPT', decision: 'approve', commentId: 201, commit: SHA }, TESTREC] }).trusted, false);
+});
+t('no real test record = no merge; partial counts blocked (Astra)', () => {
+  assert.equal(evaluateFinalApproval(GOOD, { fetchVerifiedRecords: () => APPROVALS }).trusted, false);
+  assert.equal(planMergeOrder({ bridgeChecked: true, approval: GOOD },
+    { fetchVerifiedRecords: () => APPROVALS }).mergeAllowed, false);
+  assert.equal(evaluateFinalApproval(GOOD, { fetchVerifiedRecords: () => [...APPROVALS,
+    { ...TESTREC, passedCount: 1, totalCount: 2 }] }).trusted, false);
+  assert.equal(evaluateFinalApproval(GOOD, { fetchVerifiedRecords: () => [...APPROVALS, TESTREC,
+    { ...TESTREC, status: 'fail', passedCount: 19, commentId: 106 }] }).trusted, false);
+});
+t('changes-requested after approval blocks until re-approval (Astra)', () => {
+  assert.equal(evaluateFinalApproval(GOOD, { fetchVerifiedRecords: () => [...APPROVALS, TESTREC,
+    { reviewer: 'DOT', decision: 'changes-requested', commentId: 107, commit: SHA }] }).trusted, false);
+  assert.equal(evaluateFinalApproval(GOOD, { fetchVerifiedRecords: () => [...APPROVALS, TESTREC,
+    { reviewer: 'DOT', decision: 'changes-requested', commentId: 107, commit: SHA },
+    { reviewer: 'DOT', decision: 'approve', commentId: 108, commit: SHA }] }).trusted, true);
+});
+t('integration/device need real records, not input flags (Astra)', () => {
+  const r = guardCommercialClaim({ integrationVerified: true, deviceVerified: true, approval: GOOD }, DEPS);
+  assert.equal(r.claimAllowed, false);
+  assert.deepEqual(r.missing, ['integration', 'device']);
+  assert.equal(COMMON_VERIFICATION_CONTRACT.inputStatusFlagsTrusted, false);
+  assert.equal(COMMON_VERIFICATION_CONTRACT.separateRecordPerReviewer, true);
 });
 
 console.log(`\n${pass}/${pass} PASS`);

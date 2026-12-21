@@ -1,4 +1,4 @@
-// Dark Muse Engine v4.0.1 — unified completion layer (v49 naming per
+// Dark Muse Engine v4.0.2 — unified completion layer (v49 naming per
 // DarkChoco integration spec). Integrates the v0.3~v3.5 layer manifest
 // (version/dependency/conflict checks), tracks the three AstraGPT review
 // items (approval trustworthiness, concurrent-run locking, dependency
@@ -8,7 +8,7 @@
 // verification is missing. Pure logic, import 0, fail-closed, no
 // Math.random: merging changes no game behavior until staged wiring.
 // No auto-merge, no approval bypass, no self-approval.
-export const ENGINE_VERSION = '4.0.1';
+export const ENGINE_VERSION = '4.0.2';
 export const MODULE_ID = 'dark_muse_v400';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -56,13 +56,13 @@ export const LAYER_MANIFEST = Object.freeze([
   L('dark_muse_benchmark', '2.7.0', 'pure', []),
   L('dark_muse_autobuild', '2.8.0', 'pure', ['block_factory_generator', 'dark_muse_autoreview']),
   L('dark_muse_standalone_runner', '2.9.4', 'lifecycle', ['dark_muse_autobuild']),
-  L('dark_muse_knowledge', '3.0.4', 'pure', []),
+  L('dark_muse_knowledge', '3.0.5', 'pure', []),
   L('dark_muse_evolution', '3.1.0', 'pure', ['dark_muse_knowledge', 'dark_muse_intelligence']),
   L('dark_muse_world', '3.2.0', 'pure', []),
   L('dark_muse_combat', '3.3.0', 'pure', ['dark_muse_ai']),
   L('dark_muse_narrative', '3.4.0', 'pure', []),
   L('dark_muse_commercial', '3.5.0', 'pure', []),
-  L('dark_muse_v400', '4.0.1', 'pure', ['dark_muse_unified', 'dark_muse_knowledge']),
+  L('dark_muse_v400', '4.0.2', 'pure', ['dark_muse_unified', 'dark_muse_knowledge']),
 ]);
 
 export const ASTRA_REVIEW_ITEMS = Object.freeze([
@@ -87,6 +87,23 @@ export const BRIDGE_POINTS = Object.freeze([
   'registry-register', 'lifecycle-init', 'lifecycle-update',
   'lifecycle-dispose', 'fail-closed-adapter', 'budget-meta',
 ]);
+
+// Common verification contract (Astra 2026-12-22): knowledge engine and
+// unified engine share ONE verification schema/logic direction — separate
+// reviewer records, latest decision wins, real test/verification records
+// from the trusted lookup only. Input status flags never grant trust.
+export const COMMON_VERIFICATION_CONTRACT = Object.freeze({
+  id: 'dark-muse-common-verification', version: '1.0.0',
+  reviewerGroups: Object.freeze(['dot', 'astra']),
+  separateRecordPerReviewer: true,
+  combinedReviewerNameRejected: true,
+  latestDecisionPerReviewerWins: true,
+  changeRequestBlocks: true,
+  testRecordRequired: true,
+  integrationDeviceRecordsRequired: true,
+  inputStatusFlagsTrusted: false,
+  trustedLookupOnly: true,
+});
 
 const BAD_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9:_./-]{0,255}$/;
@@ -249,6 +266,19 @@ export function checkAstraItems(input) {
   });
 }
 
+// One record = one reviewer group. A name mentioning both DOT and ASTRA
+// is ambiguous and can never satisfy joint approval by itself.
+function reviewerGroup(name) {
+  if (typeof name !== 'string') return null;
+  const n = name.trim().toLowerCase().replace(/[\s_]+/g, '-');
+  const hasDot = /(^|[^a-z])dot([^a-z]|$)/.test(n);
+  const hasAstra = /(^|[^a-z])astra([^a-z]|$)/.test(n);
+  if (hasDot && hasAstra) return 'ambiguous';
+  if (n === 'dot') return 'dot';
+  if (n === 'astra' || n === 'astra-gpt') return 'astra';
+  return null;
+}
+
 // Approval trust (Astra item 1): final approval requires a GitHub review
 // record reference AND test-run evidence bound to a full commit SHA.
 // Self-declared approver names alone are rejected.
@@ -258,10 +288,13 @@ export function verifyApprovalTrust(input) {
   const { approvers, githubReviewRef, testEvidence } = s;
   if (!Array.isArray(approvers) || approvers.length === 0) return fail('no-approvers');
   for (const a of approvers) if (!isId(a)) return fail('invalid-approver');
-  const names = new Set(approvers.map((a) => a.toLowerCase()));
-  const hasDot = [...names].some((n) => n.includes('dot'));
-  const hasAstra = [...names].some((n) => n.includes('astra'));
-  if (!hasDot || !hasAstra) return fail('joint-approval-required', { trusted: false });
+  const groups = approvers.map(reviewerGroup);
+  if (groups.includes('ambiguous')) {
+    return fail('combined-reviewer-name-rejected', { trusted: false, separateRecordPerReviewer: true });
+  }
+  if (!groups.includes('dot') || !groups.includes('astra')) {
+    return fail('joint-approval-required', { trusted: false, separateRecordPerReviewer: true });
+  }
   if (typeof githubReviewRef !== 'string' || githubReviewRef.trim().length === 0) {
     return fail('github-review-record-required', { trusted: false, selfDeclaredOnly: true });
   }
@@ -283,40 +316,90 @@ export function verifyApprovalTrust(input) {
 // trusted lookup deps.fetchVerifiedRecords (real GitHub query done by
 // caller) count. Fake reviewer names / arbitrary evidence in input,
 // duplicate comment ids, reject/revoke records, async results: hold.
-export function evaluateFinalApproval(input, deps) {
+function fetchTrustBundle(input, deps) {
   const base = verifyApprovalTrust(input);
-  if (!base.ok) return base;
+  if (!base.ok) return { error: base };
   const d = deps && typeof deps === 'object'
     ? Object.getOwnPropertyDescriptor(deps, 'fetchVerifiedRecords') : undefined;
   if (!d || !('value' in d) || typeof d.value !== 'function') {
-    return fail('trusted-lookup-required', { trusted: false, finalPass: false });
+    return { error: fail('trusted-lookup-required', { trusted: false, finalPass: false }) };
   }
-  let records;
-  try { records = d.value(); } catch { return fail('trusted-lookup-failed', { trusted: false }); }
-  if (records && typeof records.then === 'function') {
-    return fail('async-lookup-not-supported', { trusted: false, finalPass: false });
+  let raw;
+  try { raw = d.value(); } catch { return { error: fail('trusted-lookup-failed', { trusted: false }) }; }
+  if (raw && typeof raw.then === 'function') {
+    return { error: fail('async-lookup-not-supported', { trusted: false, finalPass: false }) };
   }
-  const list = Array.isArray(records) ? records
-    : (records && Array.isArray(records.approvals) ? records.approvals : null);
-  if (!list) return fail('trusted-records-required', { trusted: false });
-  const seenComments = new Set(); let dot = false; let astra = false;
-  for (const r of list) {
-    if (!r || typeof r !== 'object') return fail('invalid-trusted-record', { trusted: false });
-    const name = typeof r.reviewer === 'string' ? r.reviewer.toLowerCase() : '';
-    const isDot = name.includes('dot'); const isAstra = name.includes('astra');
-    if (!isDot && !isAstra) continue;
-    if (r.decision === 'reject' || r.decision === 'revoke' || r.decision === 'hold') {
-      return fail('approval-not-current', { trusted: false, finalPass: false });
+  const records = snapshot(raw);
+  if (records === undefined || records === null) {
+    return { error: fail('trusted-records-required', { trusted: false }) };
+  }
+  const approvals = Array.isArray(records) ? records.filter((r) => r && (r.kind === undefined || r.kind === 'approval'))
+    : (Array.isArray(records.approvals) ? records.approvals : null);
+  const tests = Array.isArray(records) ? records.filter((r) => r && r.kind === 'test')
+    : (Array.isArray(records.tests) ? records.tests : []);
+  const verifications = Array.isArray(records) ? records.filter((r) => r && r.kind === 'verification')
+    : (Array.isArray(records.verifications) ? records.verifications : []);
+  if (!approvals) return { error: fail('trusted-records-required', { trusted: false }) };
+  const seen = new Set();
+  const claimComment = (r) => {
+    if (!Number.isSafeInteger(r.commentId) || r.commentId <= 0) return 'comment-id-required';
+    if (seen.has(r.commentId)) return 'duplicate-comment-id';
+    seen.add(r.commentId); return null;
+  };
+  // Latest decision per reviewer group wins; change-request/reject/
+  // revoke/hold after an approval blocks until a later re-approval.
+  const latest = { dot: null, astra: null };
+  for (const r of approvals) {
+    if (!r || typeof r !== 'object' || Array.isArray(r)) return { error: fail('invalid-trusted-record', { trusted: false }) };
+    const group = reviewerGroup(r.reviewer);
+    if (group === 'ambiguous') {
+      return { error: fail('combined-reviewer-name-rejected', { trusted: false, separateRecordPerReviewer: true }) };
     }
-    if (r.decision !== 'approve') continue;
-    if (!Number.isSafeInteger(r.commentId) || r.commentId <= 0) return fail('comment-id-required', { trusted: false });
-    if (seenComments.has(r.commentId)) return fail('duplicate-comment-id', { trusted: false });
-    seenComments.add(r.commentId);
-    if (r.commit !== base.commit) return fail('commit-mismatch', { trusted: false });
-    if (isDot) dot = true; if (isAstra) astra = true;
+    if (!group) continue;
+    const err = claimComment(r);
+    if (err) return { error: fail(err, { trusted: false }) };
+    if (r.commit !== base.commit) return { error: fail('commit-mismatch', { trusted: false }) };
+    if (!['approve', 'reject', 'revoke', 'hold', 'changes-requested', 'request-changes', 'change-request'].includes(r.decision)) {
+      return { error: fail('unknown-decision', { trusted: false }) };
+    }
+    latest[group] = r.decision;
   }
-  if (!dot || !astra) return fail('joint-approval-unverified', { trusted: false, finalPass: false });
-  return ok({ trusted: true, finalPass: true, commit: base.commit });
+  if (latest.dot !== 'approve' || latest.astra !== 'approve') {
+    return { error: fail('joint-approval-unverified', { trusted: false, finalPass: false, latest: Object.freeze({ ...latest }) }) };
+  }
+  // Real test execution record required: latest record for the bound
+  // testId+commit must show every test passed (counts, not just status).
+  const testId = snapshot(input).testEvidence.testId;
+  let latestTest = null;
+  for (const r of tests) {
+    if (!r || typeof r !== 'object' || Array.isArray(r)) return { error: fail('invalid-test-record', { trusted: false }) };
+    const err = claimComment(r);
+    if (err) return { error: fail(err, { trusted: false }) };
+    if (r.testId === testId && r.commit === base.commit) latestTest = r;
+  }
+  if (!latestTest) return { error: fail('test-record-required', { trusted: false, finalPass: false }) };
+  const countsOk = Number.isSafeInteger(latestTest.totalCount) && latestTest.totalCount > 0
+    && latestTest.passedCount === latestTest.totalCount;
+  if (latestTest.status !== 'pass' || !countsOk) {
+    return { error: fail('test-record-not-passing', { trusted: false, finalPass: false }) };
+  }
+  // Integration/device: actual verification records only, latest wins.
+  const verified = { integration: false, device: false };
+  for (const r of verifications) {
+    if (!r || typeof r !== 'object' || Array.isArray(r)) return { error: fail('invalid-verification-record', { trusted: false }) };
+    const err = claimComment(r);
+    if (err) return { error: fail(err, { trusted: false }) };
+    if (r.scope !== 'integration' && r.scope !== 'device') continue;
+    if (r.commit !== base.commit) return { error: fail('commit-mismatch', { trusted: false }) };
+    verified[r.scope] = r.status === 'verified' || r.status === 'pass';
+  }
+  return { base, verified };
+}
+
+export function evaluateFinalApproval(input, deps) {
+  const bundle = fetchTrustBundle(input, deps);
+  if (bundle.error) return bundle.error;
+  return ok({ trusted: true, finalPass: true, commit: bundle.base.commit, testRecordVerified: true });
 }
 
 // Concurrent-run lock plan (Astra item 2): lock lives outside the output
@@ -389,11 +472,13 @@ export function planMergeOrder(input, deps) {
 export function guardCommercialClaim(input, deps) {
   const s = snapshot(input);
   if (!s || typeof s !== 'object' || Array.isArray(s)) return fail('invalid-input');
+  // Input status flags (integrationVerified/deviceVerified) are NOT
+  // trusted: only actual verification records from the trusted lookup.
+  const bundle = fetchTrustBundle(s.approval === undefined ? {} : s.approval, deps);
   const missing = [];
-  if (s.integrationVerified !== true) missing.push('integration');
-  if (s.deviceVerified !== true) missing.push('device');
-  const fin = evaluateFinalApproval(s.approval === undefined ? {} : s.approval, deps);
-  if (!(fin.ok && fin.trusted)) missing.push('joint-approval');
+  if (bundle.error || !bundle.verified.integration) missing.push('integration');
+  if (bundle.error || !bundle.verified.device) missing.push('device');
+  if (bundle.error) missing.push('joint-approval');
   return ok({
     claimAllowed: missing.length === 0,
     missing: Object.freeze(missing),
