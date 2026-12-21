@@ -1,4 +1,4 @@
-// Dark Muse Engine v1.8.0 — unified version layer (v49 naming per
+// Dark Muse Engine v1.8.1 — unified version layer (v49 naming per
 // DarkChoco integration spec). One entry-point contract over every layer
 // built so far (PR #438~#470): unified manifest, version compatibility,
 // init/shutdown ordering (pure vs lifecycle, reverse idempotent dispose),
@@ -7,7 +7,7 @@
 // import here; the caller injects implementations via deps (import 0), so
 // merging these files changes no game behavior until staged wiring.
 // Pure deterministic planning/validation. No DOM, no Math.random.
-export const ENGINE_VERSION = '1.8.0';
+export const ENGINE_VERSION = '1.8.1';
 export const MODULE_ID = 'dark_muse_unified';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -49,7 +49,7 @@ export const UNIFIED_MANIFEST = Object.freeze([
   L('dark_muse_save_sync_v49', '1.5.0', 468, 'pure', ['common_module_core'], 'save', 'dark_muse_save_sync_v49', '1.5.0'),
   L('dark_muse_accessibility', '1.6.0', 469, 'pure', [], 'a11y', 'dark_muse_accessibility', '1.6.0'),
   L('dark_muse_quality_gate', '1.7.0', 467, 'pure', [], 'quality', 'dark_muse_quality_gate', '1.7.0'),
-  L('dark_muse_unified', '1.8.0', 472, 'pure', ['common_module_core'], 'unified', 'dark_muse_unified', '1.8.0'),
+  L('dark_muse_unified', '1.8.1', 472, 'pure', ['common_module_core'], 'unified', 'dark_muse_unified', '1.8.1'),
 ]);
 
 // Raw exported version -> bridge semver string. Integer 49 -> '49.0.0';
@@ -218,24 +218,80 @@ export function planActivation(flagsInput, manifestInput) {
   });
 }
 
-// Init: pure layers register first (no resources), lifecycle layers init in
-// dependency order. Shutdown is the exact reverse; dispose is idempotent,
-// so replaying the shutdown plan is safe.
+// Init follows dependency (topological) order strictly, regardless of
+// kind: a pure layer depending on a lifecycle layer registers only after
+// that lifecycle layer inits, and vice versa (AstraGPT review item 3 —
+// grouping pure-first broke dependency order). Shutdown is the exact
+// reverse, so dependents (children) dispose/unregister before the layers
+// they depend on (parents); a parent is never released first. Dispose is
+// idempotent, so replaying the shutdown plan is safe.
 export function planInitShutdown(flagsInput, manifestInput) {
   const layers = readManifest(manifestInput);
   if (!layers) return fail('manifest-shape');
   const act = planActivation(flagsInput, layers);
   if (!act.ok) return act;
   const byId = new Map(layers.map(l => [l.id, l]));
-  const active = act.active.map(id => byId.get(id));
-  const init = Object.freeze([
-    ...active.filter(l => l.kind === 'pure').map(l => Object.freeze({ id: l.id, step: 'register' })),
-    ...active.filter(l => l.kind === 'lifecycle').map(l => Object.freeze({ id: l.id, step: 'init' })),
-  ]);
+  const active = act.active.map(id => byId.get(id)); // already topo-sorted
+  const init = Object.freeze(active.map(l => Object.freeze({
+    id: l.id, step: l.kind === 'lifecycle' ? 'init' : 'register',
+  })));
   const shutdown = Object.freeze([...init].reverse().map(s => Object.freeze({
     id: s.id, step: s.step === 'init' ? 'dispose' : 'unregister', idempotent: true,
   })));
   return ok({ init, shutdown, active: act.active });
+}
+
+// Validate a caller-supplied init/shutdown sequence against the manifest
+// dependency graph: every dependency must init before its dependents and
+// shut down after them (children first, parents never first), with no
+// duplicates, unknowns, or missing active layers. Fail-closed.
+export function validateInitShutdownOrder(initInput, shutdownInput, manifestInput) {
+  const layers = readManifest(manifestInput);
+  if (!layers) return fail('manifest-shape');
+  const v = validateManifest(layers);
+  if (!v.ok) return v;
+  const readSeq = input => {
+    const raw = snapshot(input);
+    if (!Array.isArray(raw) || raw.length > LIMITS.layers) return null;
+    const ids = [];
+    for (const s of raw) {
+      const id = typeof s === 'string' ? s : (s && typeof s === 'object' ? s.id : null);
+      if (typeof id !== 'string' || !ID_RE.test(id)) return null;
+      ids.push(id);
+    }
+    return ids;
+  };
+  const initIds = readSeq(initInput), shutdownIds = readSeq(shutdownInput);
+  if (!initIds || !shutdownIds) return fail('sequence-shape');
+  const byId = new Map(layers.map(l => [l.id, l]));
+  const problems = [];
+  const checkSet = (ids, label) => {
+    const seen = new Set();
+    for (const id of ids) {
+      if (!byId.has(id)) problems.push(`unknown-${label}:${id}`);
+      else if (byId.get(id).kind === 'doc') problems.push(`doc-${label}:${id}`);
+      if (seen.has(id)) problems.push(`duplicate-${label}:${id}`);
+      seen.add(id);
+    }
+    return seen;
+  };
+  const initSet = checkSet(initIds, 'init');
+  const shutdownSet = checkSet(shutdownIds, 'shutdown');
+  for (const id of initSet) if (!shutdownSet.has(id)) problems.push(`missing-shutdown:${id}`);
+  for (const id of shutdownSet) if (!initSet.has(id)) problems.push(`missing-init:${id}`);
+  const initPos = new Map(initIds.map((id, i) => [id, i]));
+  const shutdownPos = new Map(shutdownIds.map((id, i) => [id, i]));
+  for (const l of layers) {
+    if (!initSet.has(l.id)) continue;
+    for (const d of l.deps) {
+      if (!initSet.has(d)) { problems.push(`dep-not-active:${l.id}->${d}`); continue; }
+      if (initPos.get(d) > initPos.get(l.id)) problems.push(`init-order:${l.id}-before-dep-${d}`);
+      // Child (dependent) must release before its parent (dependency).
+      if (shutdownPos.get(l.id) > shutdownPos.get(d)) problems.push(`parent-released-first:${d}-before-${l.id}`);
+    }
+  }
+  if (problems.length) return fail('order-invalid', { problems: Object.freeze(problems) });
+  return ok({ checked: initIds.length });
 }
 
 // Provided implementations must match the manifest version exactly for

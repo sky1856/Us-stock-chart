@@ -1,8 +1,8 @@
-// QA for Dark Muse Engine v1.8.0 unified layer. Run: node <this file>
+// QA for Dark Muse Engine v1.8.1 unified layer. Run: node <this file>
 import assert from 'node:assert/strict';
 import {
   ENGINE_VERSION, BLOCK_META, UNIFIED_MANIFEST, BRIDGE_POINTS,
-  detectConflicts, validateManifest, planActivation, planInitShutdown,
+  detectConflicts, validateManifest, planActivation, planInitShutdown, validateInitShutdownOrder,
   checkVersionCompat, bridgePoints, planMergeOrder, unifiedStatus,
   normalizeExportVersion, adaptPureBlock, adaptLifecycleBlock, planBridgeDef,
 } from '../src/rpg/dark_muse_unified_v49.js';
@@ -11,7 +11,7 @@ let n = 0;
 const t = (name, fn) => { fn(); n++; console.log('ok', n, name); };
 
 t('meta', () => {
-  assert.equal(ENGINE_VERSION, '1.8.0');
+  assert.equal(ENGINE_VERSION, '1.8.1');
   assert.equal(BLOCK_META.kind, 'pure');
   assert.deepEqual([...BLOCK_META.deps], []);
   assert.ok(Object.isFrozen(BLOCK_META));
@@ -77,7 +77,7 @@ t('init/shutdown reverse + idempotent', () => {
   assert.deepEqual(r.shutdown.map(s => s.id), [...r.init.map(s => s.id)].reverse());
   assert.ok(r.shutdown.every(s => s.idempotent === true));
 });
-t('lifecycle layers init after pure register, dispose first', () => {
+t('dependency order: lifecycle dep inits before pure register, child releases first', () => {
   const m = [
     { id: 'p', version: '1.0.0', pr: 1, kind: 'pure', deps: [], flag: 'p' },
     { id: 'l', version: '1.0.0', pr: 2, kind: 'lifecycle', deps: ['p'], flag: 'l' },
@@ -133,7 +133,7 @@ t('sparse / prototype / huge inputs rejected', () => {
 t('unified status', () => {
   const r = unifiedStatus(['ai', 'save']);
   assert.equal(r.ok, true);
-  assert.equal(r.engineVersion, '1.8.0');
+  assert.equal(r.engineVersion, '1.8.1');
   assert.ok(r.active.includes('common_module_core')); // pulled by save
   assert.equal(r.versionCompat, 'not-checked');
 });
@@ -265,6 +265,51 @@ t(`pure+lifecycle adapters register on bridge (${bridgeSource})`, () => {
   bridge.dispose(); // idempotent
   assert.equal(lifeDisposed, 1);
   assert.equal(pure.def.update(0.016, {}).ok, false); // after dispose
+});
+
+t('mixed kinds follow dependency order, parents never released first (Astra item 3)', () => {
+  // pure child depends on lifecycle parent; lifecycle child depends on pure parent.
+  const m = [
+    { id: 'life_parent', version: '1.0.0', pr: 1, kind: 'lifecycle', deps: [], flag: 'lp' },
+    { id: 'pure_child', version: '1.0.0', pr: 2, kind: 'pure', deps: ['life_parent'], flag: 'pc' },
+    { id: 'pure_parent', version: '1.0.0', pr: 3, kind: 'pure', deps: [], flag: 'pp' },
+    { id: 'life_child', version: '1.0.0', pr: 4, kind: 'lifecycle', deps: ['pure_parent', 'pure_child'], flag: 'lc' },
+  ];
+  const r = planInitShutdown(undefined, m);
+  assert.equal(r.ok, true);
+  const ip = new Map(r.init.map((s, i) => [s.id, i]));
+  const sp = new Map(r.shutdown.map((s, i) => [s.id, i]));
+  for (const l of m) for (const d of l.deps) {
+    assert.ok(ip.get(d) < ip.get(l.id), `init ${d} before ${l.id}`);
+    assert.ok(sp.get(l.id) < sp.get(d), `shutdown child ${l.id} before parent ${d}`);
+  }
+  assert.equal(validateInitShutdownOrder(r.init, r.shutdown, m).ok, true);
+  // Old pure-first grouping would init pure_child before life_parent: rejected.
+  const badInit = ['pure_child', 'pure_parent', 'life_parent', 'life_child'];
+  assert.equal(validateInitShutdownOrder(badInit, [...badInit].reverse(), m).ok, false);
+  // Parent released before child: rejected.
+  const goodInit = r.init.map(s => s.id);
+  const badShutdown = [...goodInit];
+  const v = validateInitShutdownOrder(goodInit, badShutdown, m);
+  assert.equal(v.ok, false);
+  assert.ok(v.problems.some(x => x.startsWith('parent-released-first')));
+  // Duplicate / missing / unknown sequences fail closed.
+  assert.equal(validateInitShutdownOrder([...goodInit, goodInit[0]], r.shutdown, m).ok, false);
+  assert.equal(validateInitShutdownOrder(goodInit, r.shutdown.slice(1), m).ok, false);
+  assert.equal(validateInitShutdownOrder(['ghost'], ['ghost'], m).ok, false);
+  assert.equal(validateInitShutdownOrder(null, r.shutdown, m).ok, false);
+});
+t('default manifest init/shutdown respect every dependency', () => {
+  const r = planInitShutdown();
+  assert.equal(r.ok, true);
+  assert.equal(validateInitShutdownOrder(r.init, r.shutdown).ok, true);
+  const ip = new Map(r.init.map((s, i) => [s.id, i]));
+  const sp = new Map(r.shutdown.map((s, i) => [s.id, i]));
+  for (const l of UNIFIED_MANIFEST) for (const d of l.deps) {
+    if (!ip.has(l.id) || !ip.has(d)) continue;
+    assert.ok(ip.get(d) < ip.get(l.id), `init ${d} before ${l.id}`);
+    assert.ok(sp.get(l.id) < sp.get(d), `shutdown ${l.id} before parent ${d}`);
+  }
 });
 
 console.log(`\n${n}/${n} PASS`);
