@@ -7,7 +7,7 @@ import {
 let pass = 0; let failCount = 0;
 const eq = (name, cond) => { if (cond) { pass += 1; } else { failCount += 1; console.log('FAIL', name); } };
 
-eq('meta', ENGINE_VERSION === '2.7.0' && BLOCK_META.kind === 'pure' && Object.isFrozen(BLOCK_META));
+eq('meta', ENGINE_VERSION === '2.7.1' && BLOCK_META.kind === 'pure' && Object.isFrozen(BLOCK_META));
 
 // Module budget: ops estimate + explicit ms, exact totals, sorted desc.
 const budget = planModuleBudget({ modules: [
@@ -63,6 +63,19 @@ eq('cmp-improvement', cmp.improvements.length === 1 && cmp.improvements[0].delta
 eq('cmp-add-remove', cmp.added.join() === 'new' && cmp.removed.join() === 'gone');
 eq('cmp-within-tolerance', compareBenchmarks({ baseline: [{ id: 'a', ms: 100 }], current: [{ id: 'a', ms: 104 }] }).unchanged.join() === 'a');
 eq('cmp-duplicate', !compareBenchmarks({ baseline: [{ id: 'a', ms: 1 }, { id: 'a', ms: 2 }], current: [] }).ok);
+
+// DOT 7917760685: required missing = hold, identical conditions only.
+const gap = compareBenchmarks({ baseline: [{ id: 'render', ms: 18, required: true }], current: [] });
+eq('cmp-required-gap-hold', gap.ok && gap.verdict === 'hold' && gap.measurementGap && gap.missingRequired.join() === 'render' && gap.removed.join() === 'render');
+const gap2 = compareBenchmarks({ baseline: [{ id: 'render', ms: 18 }], current: [], requiredIds: ['render'] });
+eq('cmp-required-ids-gap', gap2.verdict === 'hold' && gap2.missingRequired.join() === 'render');
+const cond = { device: 'iphone16', scene: 'town', quality: 'mobile-lite' };
+const same = compareBenchmarks({ baseline: [{ id: 'render', ms: 18, required: true }], current: [{ id: 'render', ms: 18 }], baselineConditions: cond, currentConditions: { ...cond } });
+eq('cmp-same-conditions-pass', same.ok && same.comparable && same.verdict === 'pass');
+const diff = compareBenchmarks({ baseline: [{ id: 'render', ms: 18 }], current: [{ id: 'render', ms: 10 }], baselineConditions: cond, currentConditions: { ...cond, device: 'desktop' } });
+eq('cmp-diff-conditions-hold', diff.ok && !diff.comparable && diff.verdict === 'hold' && diff.conditionMismatches.join() === 'device');
+eq('cmp-conditions-incomplete', !compareBenchmarks({ baseline: [], current: [], baselineConditions: cond }).ok);
+eq('cmp-required-invalid', !compareBenchmarks({ baseline: [], current: [], requiredIds: ['a', 'a'] }).ok);
 
 // Benchmark run plan fits / does not fit.
 const plan = planBenchmarkRun({ msPerIteration: 2, timeBudgetMs: 1000 });

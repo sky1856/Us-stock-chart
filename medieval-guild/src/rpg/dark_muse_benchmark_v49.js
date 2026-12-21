@@ -1,4 +1,4 @@
-// Dark Muse Engine v2.7.0 — performance benchmark / budget verification
+// Dark Muse Engine v2.7.1 — performance benchmark / budget verification
 // layer (v49 naming per DarkChoco integration spec). Per-module execution
 // budget measurement plans (operation counts, memory estimates), hot-path
 // detection, cache hit-rate simulation, mobile budget alerts (16.6ms
@@ -7,7 +7,7 @@
 // these files changes no game behavior until staged wiring. Every result
 // is a plan/estimate; actual timing measurement stays with the caller on
 // a real device, so estimates never masquerade as measured performance.
-export const ENGINE_VERSION = '2.7.0';
+export const ENGINE_VERSION = '2.7.1';
 export const MODULE_ID = 'dark_muse_benchmark';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -247,16 +247,26 @@ export function compareBenchmarks(input) {
     || s.baseline.length > LIMITS.modules || s.current.length > LIMITS.modules) return fail('invalid-input');
   const tolerancePct = s.tolerancePct === undefined ? LIMITS.regressionTolerancePctDefault : s.tolerancePct;
   if (!isNonNeg(tolerancePct) || tolerancePct > 1000) return fail('invalid-threshold');
-  const read = (list) => {
+  const required = new Set();
+  if (s.requiredIds !== undefined) {
+    if (!Array.isArray(s.requiredIds) || s.requiredIds.length > LIMITS.modules) return fail('invalid-required');
+    for (const id of s.requiredIds) {
+      if (!isId(id) || required.has(id)) return fail('invalid-required');
+      required.add(id);
+    }
+  }
+  const read = (list, collectRequired) => {
     const map = new Map();
     for (const row of list) {
       if (!isObj(row) || !isId(row.id) || !isNonNeg(row.ms) || map.has(row.id)) return null;
+      if (row.required !== undefined && typeof row.required !== 'boolean') return null;
+      if (collectRequired && row.required) required.add(row.id);
       map.set(row.id, row.ms);
     }
     return map;
   };
-  const base = read(s.baseline);
-  const cur = read(s.current);
+  const base = read(s.baseline, true);
+  const cur = read(s.current, false);
   if (!base || !cur) return fail('invalid-benchmark');
   const regressions = [];
   const improvements = [];
@@ -277,11 +287,36 @@ export function compareBenchmarks(input) {
     else unchanged.push(id);
   }
   for (const id of base.keys()) if (!cur.has(id)) removed.push(id);
+  // DOT 7917760685: a required benchmark missing from current is a
+  // measurement gap / hold, never a silent pass (baseline render 18ms,
+  // current [] must not read as hasRegression:false normal).
+  const missingRequired = [...required].filter((id) => !cur.has(id)).sort();
+  // Compare only under identical conditions when conditions are given:
+  // device, scene and quality must all match, else hold.
+  const condKeys = ['device', 'scene', 'quality'];
+  const conditionMismatches = [];
+  let comparable = true;
+  if (s.baselineConditions !== undefined || s.currentConditions !== undefined) {
+    if (!isObj(s.baselineConditions) || !isObj(s.currentConditions)) return fail('invalid-conditions');
+    for (const key of condKeys) {
+      const b = s.baselineConditions[key];
+      const c = s.currentConditions[key];
+      if (!isId(b) || !isId(c)) return fail('invalid-conditions');
+      if (b !== c) conditionMismatches.push(key);
+    }
+    comparable = conditionMismatches.length === 0;
+  }
   const byDelta = (a, b) => (b.deltaPct ?? Infinity) - (a.deltaPct ?? Infinity) || (a.id < b.id ? -1 : 1);
   regressions.sort(byDelta);
   improvements.sort((a, b) => a.deltaPct - b.deltaPct || (a.id < b.id ? -1 : 1));
+  const verdict = (missingRequired.length > 0 || !comparable) ? 'hold'
+    : (regressions.length > 0 ? 'regression' : 'pass');
   return ok({
-    tolerancePct, hasRegression: regressions.length > 0,
+    tolerancePct, verdict, comparable,
+    conditionMismatches: Object.freeze(conditionMismatches),
+    missingRequired: Object.freeze(missingRequired),
+    measurementGap: missingRequired.length > 0,
+    hasRegression: regressions.length > 0,
     regressions: Object.freeze(regressions),
     improvements: Object.freeze(improvements),
     unchanged: Object.freeze(unchanged.sort()),
