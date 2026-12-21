@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { BLOCK_META, auditQuestBranches, auditDialogue, trackForeshadowing,
   planChoiceReflection, auditNarrative } from '../src/rpg/dark_muse_narrative_v49.js';
 let pass = 0; const t = (name, fn) => { fn(); pass++; console.log('ok', name); };
-t('meta', () => { assert.equal(BLOCK_META.version, '3.4.0'); assert.ok(Object.isFrozen(BLOCK_META)); });
+t('meta', () => { assert.equal(BLOCK_META.version, '3.4.1'); assert.ok(Object.isFrozen(BLOCK_META)); });
 const quest = { start: 'a', nodes: [
   { id: 'a', sets: ['met'], choices: [{ to: 'b' }, { to: 'c', requires: ['met'] }] },
   { id: 'b', choices: [{ to: 'd' }] }, { id: 'c', choices: [{ to: 'd' }] },
@@ -59,4 +59,87 @@ t('getter not executed', () => {
 });
 t('sparse rejected', () => { const a = []; a[2] = { id: 'a', choices: [] }; assert.equal(auditQuestBranches({ start: 'a', nodes: a }).ok, false); });
 t('proto rejected', () => assert.equal(auditNarrative(JSON.parse('{"__proto__":{}}')).ok, false));
+// DOT regression: a key gained on one branch must not leak into a sibling
+// branch, and flipping choice order must not flip the verdict.
+const crossBranch = (choices, flipNodes = false) => {
+  const nodes = [
+    { id: 's', choices },
+    { id: 'a', sets: ['key'], choices: [{ to: 'endA' }] },
+    { id: 'b', choices: [{ to: 'vault', requires: ['key'] }] },
+    { id: 'endA', ending: true, choices: [] },
+    { id: 'vault', ending: true, choices: [] }];
+  return { start: 's', nodes: flipNodes ? [...nodes].reverse() : nodes };
+};
+t('quest key does not leak across branches', () => {
+  const r = auditQuestBranches(crossBranch([{ to: 'b' }, { to: 'a' }]));
+  assert.equal(r.ok, true); assert.equal(r.consistent, false);
+  assert.ok(r.issues.some((i) => i.code === 'requires-not-held' && i.node === 'b' && i.to === 'vault'));
+  assert.ok(!r.issues.some((i) => i.code === 'flag-never-set')); // key is set, just not on b's path
+  assert.ok(r.issues.some((i) => i.code === 'unreachable' && i.node === 'vault'));
+  assert.ok(r.issues.some((i) => i.code === 'dead-end' && i.node === 'b'));
+  assert.deepEqual(r.endings, ['endA']); assert.equal(r.reachable, 4);
+});
+t('quest verdict independent of choice/node order', () => {
+  const r1 = auditQuestBranches(crossBranch([{ to: 'b' }, { to: 'a' }]));
+  const r2 = auditQuestBranches(crossBranch([{ to: 'a' }, { to: 'b' }]));
+  const r3 = auditQuestBranches(crossBranch([{ to: 'a' }, { to: 'b' }], true));
+  assert.deepEqual(r2, r1); assert.deepEqual(r3, r1);
+});
+t('quest converging branch without key is a soft-lock', () => {
+  const mk = (choices) => ({ start: 's', nodes: [
+    { id: 's', choices },
+    { id: 'left', sets: ['key'], choices: [{ to: 'door' }] },
+    { id: 'right', choices: [{ to: 'door' }] },
+    { id: 'door', choices: [{ to: 'treasure', requires: ['key'] }] },
+    { id: 'treasure', ending: true, choices: [] }] });
+  const r1 = auditQuestBranches(mk([{ to: 'left' }, { to: 'right' }]));
+  const r2 = auditQuestBranches(mk([{ to: 'right' }, { to: 'left' }]));
+  assert.deepEqual(r2, r1);
+  assert.equal(r1.consistent, false);
+  assert.ok(r1.issues.some((i) => i.code === 'dead-end' && i.node === 'door'));
+  assert.deepEqual(r1.endings, ['treasure']); // reachable via left, stuck via right
+});
+t('quest optional gated choice with alternative is consistent', () => {
+  const r = auditQuestBranches({ start: 's', nodes: [
+    { id: 's', choices: [{ to: 'left' }, { to: 'right' }] },
+    { id: 'left', sets: ['key'], choices: [{ to: 'door' }] },
+    { id: 'right', choices: [{ to: 'door' }] },
+    { id: 'door', choices: [{ to: 'vault', requires: ['key'] }, { to: 'exit' }] },
+    { id: 'vault', ending: true, choices: [] },
+    { id: 'exit', ending: true, choices: [] }] });
+  assert.equal(r.consistent, true); assert.deepEqual(r.endings, ['exit', 'vault']);
+});
+t('quest flags never held together on one path', () => {
+  const r = auditQuestBranches({ start: 's', nodes: [
+    { id: 's', choices: [{ to: 'a' }, { to: 'b' }] },
+    { id: 'a', sets: ['key'], choices: [{ to: 'merge' }] },
+    { id: 'b', sets: ['sword'], choices: [{ to: 'merge' }] },
+    { id: 'merge', choices: [{ to: 'vault', requires: ['sword', 'key'] }, { to: 'exit' }] },
+    { id: 'vault', ending: true, choices: [] },
+    { id: 'exit', ending: true, choices: [] }] });
+  assert.equal(r.consistent, false);
+  assert.ok(r.issues.some((i) => i.code === 'requires-not-held' && i.node === 'merge'
+    && JSON.stringify(i.requires) === JSON.stringify(['key', 'sword'])));
+  assert.ok(r.issues.some((i) => i.code === 'unreachable' && i.node === 'vault'));
+});
+t('quest same-path key, initial flag, and cycle terminate', () => {
+  const cyc = auditQuestBranches({ start: 's', nodes: [
+    { id: 's', choices: [{ to: 'a' }] },
+    { id: 'a', sets: ['key'], choices: [{ to: 's' }, { to: 'vault', requires: ['key'] }] },
+    { id: 'vault', ending: true, choices: [] }] });
+  assert.equal(cyc.consistent, true);
+  const init = auditQuestBranches({ start: 's', initialFlags: ['key'], nodes: [
+    { id: 's', choices: [{ to: 'vault', requires: ['key'] }] },
+    { id: 'vault', ending: true, choices: [] }] });
+  assert.equal(init.consistent, true);
+});
+t('quest invalid flag containers fail closed', () => {
+  assert.equal(auditQuestBranches({ start: 's', initialFlags: 'key', nodes: [{ id: 's', ending: true, choices: [] }] }).ok, false);
+  assert.equal(auditQuestBranches({ start: 's', nodes: [{ id: 's', sets: 'key', ending: true, choices: [] }] }).ok, false);
+  assert.equal(auditQuestBranches({ start: 's', nodes: [
+    { id: 's', choices: [{ to: 'e', requires: 'key' }] }, { id: 'e', ending: true, choices: [] }] }).ok, false);
+  // Invalid data inside an unreachable node is still rejected.
+  assert.equal(auditQuestBranches({ start: 's', nodes: [
+    { id: 's', ending: true, choices: [] }, { id: 'x', choices: [{ to: 'e', requires: [42] }] }] }).ok, false);
+});
 console.log(`PASS ${pass}/${pass}`);

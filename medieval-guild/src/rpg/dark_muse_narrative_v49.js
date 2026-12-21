@@ -1,8 +1,8 @@
-// Dark Muse Engine v3.4.0 — Narrative Intelligence
+// Dark Muse Engine v3.4.1 — Narrative Intelligence
 // Quest branch consistency, dialogue tone/honorific rules, foreshadow payoff
 // tracking, choice-consequence reflection plans. Pure logic, import 0.
 export const BLOCK_META = Object.freeze({
-  id: 'dark_muse_narrative_v49', version: '3.4.0', kind: 'pure', deps: Object.freeze([]),
+  id: 'dark_muse_narrative_v49', version: '3.4.1', kind: 'pure', deps: Object.freeze([]),
 });
 const MAX = 500, MAXSTR = 2000;
 const bad = (reason) => Object.freeze({ ok: false, reason });
@@ -39,6 +39,15 @@ function snap(v, depth = 0) {
 const isId = (s) => typeof s === 'string' && s.length > 0 && s.length <= 128 && !/[\s]/.test(s);
 
 // Quest branch graph consistency: reachability, dead ends, flag conflicts.
+// Path-sensitive (v3.4.1): a state is (node, flags held on that path), so a
+// flag set on one branch never leaks into a sibling branch, and the verdict
+// does not depend on choice/node order. A node is reachable only via a path
+// whose choices' requires were all held along that same path. A choice that
+// no arrival path can satisfy is flagged; a reachable non-ending state with
+// no traversable choice is a dead end (soft-lock), while an optional gated
+// choice stays legal when another choice remains traversable. Exact state
+// exploration is capped fail-closed instead of returning a wrong verdict.
+const MAX_QUEST_STATES = 20000;
 export function auditQuestBranches(input) {
   const q = snap(input); if (!q || !Array.isArray(q.nodes) || !isId(q.start)) return bad('invalid-quest');
   const byId = new Map();
@@ -47,32 +56,87 @@ export function auditQuestBranches(input) {
     byId.set(n.id, n);
   }
   if (!byId.has(q.start)) return bad('start-missing');
-  const issues = [], seen = new Set([q.start]), stack = [q.start];
-  const flagSets = new Map();
-  while (stack.length) {
-    const id = stack.pop(), n = byId.get(id);
-    for (const f of (Array.isArray(n.sets) ? n.sets : [])) {
-      if (!isId(f)) return bad('invalid-flag');
-      if (!flagSets.has(f)) flagSets.set(f, []);
-      flagSets.get(f).push(id);
-    }
-    if (n.choices.length === 0 && n.ending !== true) issues.push({ code: 'dead-end', node: id });
+  if (q.initialFlags !== undefined && !Array.isArray(q.initialFlags)) return bad('invalid-flag');
+  const initial = new Set();
+  for (const f of (q.initialFlags || [])) { if (!isId(f)) return bad('invalid-flag'); initial.add(f); }
+  // Validate the whole graph fail-closed, including unreachable nodes.
+  // knownFlags = initial flags plus every flag set by any node; it only
+  // distinguishes "never set anywhere" from "set, but not held on this path".
+  const knownFlags = new Set(initial);
+  for (const n of q.nodes) {
+    if (n.sets !== undefined && !Array.isArray(n.sets)) return bad('invalid-flag');
+    for (const f of (n.sets || [])) { if (!isId(f)) return bad('invalid-flag'); knownFlags.add(f); }
     for (const c of n.choices) {
       if (!c || !isId(c.to)) return bad('invalid-choice');
-      if (!byId.has(c.to)) { issues.push({ code: 'missing-target', node: id, to: c.to }); continue; }
-      for (const f of (Array.isArray(c.requires) ? c.requires : [])) {
-        if (!isId(f)) return bad('invalid-flag');
-        if (!flagSets.has(f) && !(Array.isArray(q.initialFlags) && q.initialFlags.includes(f)))
-          issues.push({ code: 'flag-never-set', node: id, flag: f });
-      }
-      if (!seen.has(c.to)) { seen.add(c.to); stack.push(c.to); }
+      if (c.requires !== undefined && !Array.isArray(c.requires)) return bad('invalid-flag');
+      for (const f of (c.requires || [])) if (!isId(f)) return bad('invalid-flag');
     }
   }
-  for (const id of byId.keys()) if (!seen.has(id)) issues.push({ code: 'unreachable', node: id });
-  const endings = [...seen].filter((id) => byId.get(id).ending === true);
+  const holds = (held, req) => req.every((f) => held.has(f));
+  // arrivals: node id -> every distinct effective flag set held on arrival
+  // (initial/path flags plus the node's own sets). No dominance pruning:
+  // a subset arrival can be a soft-lock even when a superset arrival is not.
+  const arrivals = new Map(), seenStates = new Set(), stack = [];
+  const pushState = (id, heldBefore) => {
+    const held = new Set(heldBefore);
+    for (const f of (byId.get(id).sets || [])) held.add(f);
+    const key = JSON.stringify([id, [...held].sort()]);
+    if (seenStates.has(key)) return true;
+    if (seenStates.size >= MAX_QUEST_STATES) return false;
+    seenStates.add(key);
+    if (!arrivals.has(id)) arrivals.set(id, []);
+    arrivals.get(id).push(held);
+    stack.push({ id, held });
+    return true;
+  };
+  if (!pushState(q.start, initial)) return bad('quest-state-space-too-large');
+  while (stack.length) {
+    const { id, held } = stack.pop();
+    for (const c of byId.get(id).choices) {
+      if (!byId.has(c.to)) continue;
+      if (holds(held, c.requires || []) && !pushState(c.to, held))
+        return bad('quest-state-space-too-large');
+    }
+  }
+  const issues = [];
+  for (const [id, heldSets] of arrivals) {
+    const n = byId.get(id);
+    const traversable = (held) => n.choices.some((c) => byId.has(c.to) && holds(held, c.requires || []));
+    if (n.ending !== true && heldSets.some((held) => !traversable(held)))
+      issues.push({ code: 'dead-end', node: id });
+    const missingSeen = new Set(), neverSeen = new Set(), notHeldSeen = new Set();
+    for (const c of n.choices) {
+      if (!byId.has(c.to)) {
+        if (!missingSeen.has(c.to)) { missingSeen.add(c.to); issues.push({ code: 'missing-target', node: id, to: c.to }); }
+        continue;
+      }
+      const req = c.requires || [];
+      for (const f of req) {
+        if (!knownFlags.has(f) && !neverSeen.has(f)) {
+          neverSeen.add(f); issues.push({ code: 'flag-never-set', node: id, flag: f });
+        }
+      }
+      // Set somewhere (or initial) yet no single arrival path holds them all
+      // together: e.g. the key exists only on a sibling branch.
+      if (req.length > 0 && req.every((f) => knownFlags.has(f))
+          && !heldSets.some((held) => holds(held, req))) {
+        const requires = Object.freeze([...new Set(req)].sort());
+        const key = JSON.stringify([c.to, requires]);
+        if (!notHeldSeen.has(key)) {
+          notHeldSeen.add(key);
+          issues.push({ code: 'requires-not-held', node: id, to: c.to, requires });
+        }
+      }
+    }
+  }
+  for (const id of byId.keys()) if (!arrivals.has(id)) issues.push({ code: 'unreachable', node: id });
+  const endings = [...arrivals.keys()].filter((id) => byId.get(id).ending === true).sort();
   if (endings.length === 0) issues.push({ code: 'no-reachable-ending' });
+  // Deterministic output: identical verdict/issues for any choice/node order.
+  const issueKey = (i) => JSON.stringify([i.code, i.node || '', i.to || '', i.flag || '', i.requires || []]);
+  issues.sort((a, b) => (issueKey(a) < issueKey(b) ? -1 : issueKey(a) > issueKey(b) ? 1 : 0));
   return Object.freeze({ ok: true, consistent: issues.length === 0, issues: Object.freeze(issues),
-    reachable: seen.size, endings: Object.freeze(endings) });
+    reachable: arrivals.size, endings: Object.freeze(endings) });
 }
 
 // Dialogue tone & honorific rules per speaker relationship.
