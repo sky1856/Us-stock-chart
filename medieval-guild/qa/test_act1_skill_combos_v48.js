@@ -131,7 +131,7 @@ check('궁수·마법사 콤보 발동', () => {
   assert.equal(mage.effectiveCooldownSec, 6); // 8초의 25% 단축
   const arcane = planComboTrigger({
     classId: 'mage', level: 10, openerSkillId: 'mage_arcane_shield',
-    finisherSkillId: 'mage_fireball', openerHit: true, secondsSinceOpener: 3,
+    finisherSkillId: 'mage_fireball', openerHit: false, openerBuffApplied: true, secondsSinceOpener: 3,
     targetStatuses: ['shield'], baseDamage: 100, eventId: 'evt-m2',
   });
   assert.equal(arcane.triggered, true);
@@ -293,11 +293,41 @@ check('도적 콤보 발동·class-unknown 회귀', () => {
   }).reason, 'level-locked');
   const smoke = planComboTrigger({
     classId: 'rogue', level: 13, openerSkillId: 'rogue_smoke_screen',
-    finisherSkillId: 'rogue_shadow_strike', openerHit: true, secondsSinceOpener: 3,
+    finisherSkillId: 'rogue_shadow_strike', openerHit: false, openerCastSuccess: true, secondsSinceOpener: 3,
     targetStatuses: ['buff'], baseDamage: 200, eventId: 'evt-g4',
   });
   assert.equal(smoke.triggered, true);
   assert.equal(smoke.bonusDamage, 70); // 200의 35%
+  // 닷 보완: 연막은 공격 명중이 없으므로 시전 성공/버프 적용 신호로 발동한다.
+  const smokeCast = planComboTrigger({
+    classId: 'rogue', level: 13, openerSkillId: 'rogue_smoke_screen',
+    finisherSkillId: 'rogue_shadow_strike', openerHit: false, openerCastSuccess: true,
+    secondsSinceOpener: 3, targetStatuses: ['buff'], baseDamage: 200, eventId: 'evt-g4b',
+  });
+  assert.equal(smokeCast.triggered, true);
+  assert.equal(smokeCast.openerSignal, 'cast-success');
+  const smokeBuff = planComboTrigger({
+    classId: 'rogue', level: 13, openerSkillId: 'rogue_smoke_screen',
+    finisherSkillId: 'rogue_shadow_strike', openerHit: false, openerBuffApplied: true,
+    secondsSinceOpener: 3, targetStatuses: ['buff'], baseDamage: 200, eventId: 'evt-g4c',
+  });
+  assert.equal(smokeBuff.triggered, true);
+  assert.equal(smokeBuff.openerSignal, 'buff-applied');
+  // 신호가 없으면 명중=true로 위장해도 발동하지 않는다.
+  assert.equal(planComboTrigger({
+    classId: 'rogue', level: 13, openerSkillId: 'rogue_smoke_screen',
+    finisherSkillId: 'rogue_shadow_strike', openerHit: true,
+    secondsSinceOpener: 3, targetStatuses: ['buff'], eventId: 'evt-g4d',
+  }).reason, 'opener-cast-not-confirmed');
+  // 시퀀스에서도 연막 시전 성공 신호가 전달된다.
+  const smokeSeq = planComboSequence({
+    classId: 'rogue', level: 13,
+    casts: [
+      { skillId: 'rogue_smoke_screen', atSec: 0, hit: false, castSuccess: true, buffApplied: true, eventId: 'cast-g3' },
+      { skillId: 'rogue_shadow_strike', atSec: 2, hit: true, targetStatuses: ['buff'], baseDamage: 100, eventId: 'cast-g4' },
+    ],
+  });
+  assert.equal(smokeSeq.triggeredCount, 1);
   const fan = planComboTrigger({
     classId: 'rogue', level: 13, openerSkillId: 'rogue_dagger_strike',
     finisherSkillId: 'rogue_fan_of_knives', openerHit: true, secondsSinceOpener: 1,

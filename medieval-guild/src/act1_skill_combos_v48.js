@@ -295,7 +295,9 @@ function validateTargetStatuses(value) {
   return value.slice();
 }
 
-// 콤보 발동 판정: 선행 명중 + 시간창 이내 + 요구 상태 + 레벨을 모두 만족해야 보너스가 붙는다.
+// 콤보 발동 판정: 선행 신호 + 시간창 이내 + 요구 상태 + 레벨을 모두 만족해야 보너스가 붙는다.
+// 공격형 선행은 openerHit(명중), 연막·함성·보호막 같은 비공격 선행은 공격 명중이 없으므로
+// openerCastSuccess(시전 성공) 또는 openerBuffApplied(버프/보호막 적용) 신호로 판정한다(닷 검수).
 // eventId는 후속 스킬 시전 이벤트의 발급 ID로, 같은 이벤트 재전송은 보너스 0(중복 지급 차단).
 // 보너스+eventId 기록은 한 번의 저장으로 원자 반영해야 한다(atomicSave).
 export function planComboTrigger(input) {
@@ -312,6 +314,12 @@ export function planComboTrigger(input) {
   const processed = validateProcessedIds(s.processedEventIds);
   if (processed === null) return fail('processed-shape');
   if (typeof s.openerHit !== 'boolean') return fail('opener-hit-shape');
+  if (s.openerCastSuccess !== undefined && typeof s.openerCastSuccess !== 'boolean') return fail('opener-cast-shape');
+  if (s.openerBuffApplied !== undefined && typeof s.openerBuffApplied !== 'boolean') return fail('opener-buff-shape');
+  const nonAttackOpener = comboDef.requiredStatus === 'buff' || comboDef.requiredStatus === 'shield';
+  const openerSignal = nonAttackOpener
+    ? (s.openerBuffApplied === true ? 'buff-applied' : (s.openerCastSuccess === true ? 'cast-success' : null))
+    : (s.openerHit ? 'hit' : null);
   if (!isNum(s.secondsSinceOpener) || s.secondsSinceOpener < 0 || s.secondsSinceOpener > 3600) {
     return fail('elapsed-range');
   }
@@ -346,7 +354,8 @@ export function planComboTrigger(input) {
   // 성공·실패 모두 eventId를 기록하므로, 반환 전에 기록 용량을 선검사한다.
   if (processed.length >= MAX_PROCESSED_EVENTS) return fail('save-capacity');
   if (s.level < comboDef.unlockLevel) return noBonus('level-locked');
-  if (!s.openerHit) return noBonus('opener-missed');
+  if (nonAttackOpener && openerSignal === null) return noBonus('opener-cast-not-confirmed');
+  if (!nonAttackOpener && !s.openerHit) return noBonus('opener-missed');
   if (s.secondsSinceOpener > comboDef.windowSec) return noBonus('window-expired');
   if (comboDef.requiredStatus !== 'none' && !targetStatuses.includes(comboDef.requiredStatus)) {
     return noBonus('status-missing');
@@ -359,6 +368,7 @@ export function planComboTrigger(input) {
     ok: true,
     triggered: true,
     duplicate: false,
+    openerSignal,
     comboId: comboDef.id,
     nameKo: comboDef.nameKo,
     damageBonusPct: comboDef.damageBonusPct,
@@ -396,6 +406,8 @@ export function planComboSequence(input) {
     if (prevAt !== null && cast.atSec < prevAt) return fail('cast-time-order');
     prevAt = cast.atSec;
     if (typeof cast.hit !== 'boolean') return fail('cast-hit-shape');
+    if (cast.castSuccess !== undefined && typeof cast.castSuccess !== 'boolean') return fail('cast-success-shape');
+    if (cast.buffApplied !== undefined && typeof cast.buffApplied !== 'boolean') return fail('cast-buff-shape');
     if (typeof cast.eventId !== 'string' || !EVENT_ID.test(cast.eventId)) return fail('event-id');
     if (eventIds.has(cast.eventId)) return fail('event-duplicate-in-sequence');
     eventIds.add(cast.eventId);
@@ -420,6 +432,8 @@ export function planComboSequence(input) {
       openerSkillId: opener.skillId,
       finisherSkillId: finisher.skillId,
       openerHit: opener.hit,
+      ...(opener.castSuccess !== undefined ? { openerCastSuccess: opener.castSuccess } : {}),
+      ...(opener.buffApplied !== undefined ? { openerBuffApplied: opener.buffApplied } : {}),
       secondsSinceOpener: round2(finisher.atSec - opener.atSec),
       targetStatuses: finisher.targetStatuses,
       baseDamage: finisher.baseDamage,
