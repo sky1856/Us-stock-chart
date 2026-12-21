@@ -1,4 +1,9 @@
 import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   BLOCK_META, CHOCO_RUN_GUIDE, ENGINE_VERSION, PIPELINE_STAGES, SAFETY_RULES,
   auditSources, buildBlueprint, buildRunReport, generateArtifacts,
@@ -8,7 +13,7 @@ import {
 let n = 0; const t = (name, fn) => { fn(); n += 1; console.log(`ok ${n} ${name}`); };
 
 t('meta', () => {
-  assert.equal(ENGINE_VERSION, '2.9.0');
+  assert.equal(ENGINE_VERSION, '2.9.1');
   assert.equal(BLOCK_META.kind, 'pure');
   assert.equal(Object.isFrozen(BLOCK_META), true);
   assert.equal(SAFETY_RULES.autoMerge, false);
@@ -85,7 +90,7 @@ t('run ok end to end', () => {
   assert.equal(r.status, 'ok'); assert.equal(r.files.length, 2);
   const report = JSON.parse(r.reportJson);
   assert.equal(report.mergeAllowed, false);
-  assert.equal(report.engineVersion, '2.9.0');
+  assert.equal(report.engineVersion, '2.9.1');
 });
 t('run hold on bad instruction', () => {
   const r = runStandalone({ instructionText: 'hello' });
@@ -118,4 +123,36 @@ t('huge number rejected', () => {
   assert.equal(buildRunReport({ status: 'ok', blockId: 1e400 }).ok, false);
 });
 
+
+t('generated plan is skeleton', () => {
+  const b = buildBlueprint(parseInstruction('block: reward_ledger'));
+  const a = generateArtifacts(b);
+  assert.ok(a.files[0].content.includes('skeleton-not-implemented'));
+  assert.ok(a.files[0].content.includes('NOT implemented'));
+  const r = runStandalone({ instructionText: 'block: reward_ledger' });
+  const report = JSON.parse(r.reportJson);
+  assert.equal(report.implementation, 'skeleton');
+  assert.equal(report.rulesImplemented, false);
+});
+t('cli e2e writes files and dry-run writes nothing', () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const cli = path.join(here, '..', 'tools', 'dark_muse_runner_v49.mjs');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dark-muse-'));
+  try {
+    const out = path.join(tmp, 'out');
+    execFileSync(process.execPath, [cli, '--text', 'block: reward_ledger pure', '--out', 'out'], { cwd: tmp, encoding: 'utf8' });
+    assert.ok(fs.existsSync(path.join(out, 'medieval-guild/src/rpg/reward_ledger_v49.js')));
+    assert.ok(fs.existsSync(path.join(out, 'medieval-guild/qa/test_reward_ledger_v49.js')));
+    const report = JSON.parse(fs.readFileSync(path.join(out, 'dark_muse_run_report.json'), 'utf8'));
+    assert.equal(report.status, 'ok');
+    assert.equal(report.rulesImplemented, false);
+    const dry = execFileSync(process.execPath, [cli, '--text', 'block: other_block', '--out', 'dry', '--dry-run'], { cwd: tmp, encoding: 'utf8' });
+    assert.equal(fs.existsSync(path.join(tmp, 'dry')), false);
+    assert.equal(JSON.parse(dry).status, 'ok');
+    const inst = path.join(tmp, 'instruction.txt');
+    fs.writeFileSync(inst, 'block: file_block pure');
+    execFileSync(process.execPath, [cli, '--instruction', 'instruction.txt', '--out', 'out2'], { cwd: tmp, encoding: 'utf8' });
+    assert.ok(fs.existsSync(path.join(tmp, 'out2/medieval-guild/src/rpg/file_block_v49.js')));
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
 console.log(`PASS ${n}/${n}`);
