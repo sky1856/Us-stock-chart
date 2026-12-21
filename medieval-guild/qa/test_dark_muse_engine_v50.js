@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  MODULE_ID, MODULE_VERSION, BLOCK_META,
   DARK_MUSE_ENGINE, stableHash, compileGraph, planIncremental, runIncremental,
   createArchetypeTable, planArchetypeRemove, planGeneratedFiles,
 } from '../src/rpg/dark_muse_engine_v50.js';
@@ -7,9 +8,13 @@ import {
 let pass = 0;
 const check = (name, fn) => { fn(); pass += 1; console.log(`ok ${pass} - ${name}`); };
 
-check('버전 명시', () => {
+check('버전 명시·BLOCK_META freeze', () => {
   assert.equal(DARK_MUSE_ENGINE.name, '다크뮤즈엔진');
-  assert.equal(DARK_MUSE_ENGINE.version, '0.3.0');
+  assert.equal(DARK_MUSE_ENGINE.version, '0.3.1');
+  assert.equal(MODULE_VERSION, '0.3.1');
+  assert.equal(BLOCK_META.moduleId, MODULE_ID);
+  assert.deepEqual(BLOCK_META.kinds, ['pure', 'lifecycle']);
+  assert.ok(Object.isFrozen(BLOCK_META) && Object.isFrozen(BLOCK_META.cacheScope));
 });
 check('해시 결정론·키 순서 무관', () => {
   assert.equal(stableHash({ b: 1, a: [2] }).hash, stableHash({ a: [2], b: 1 }).hash);
@@ -83,6 +88,57 @@ check('위조 캐시 거부(해시 불일치 시 재계산)', () => {
   const forged = structuredClone(first.cache); forged.a.output = 999;
   const r = runIncremental(graph, executors, { a: 1, c: 10 }, forged);
   assert.equal(r.outputs.a, 2); assert.ok(r.computed.includes('a'));
+});
+check('DOT 반례: 같은 입력·로직만 10→20이면 캐시 재사용 금지', () => {
+  const g = compileGraph([{ id: 'a' }, { id: 'b', deps: ['a'] }]);
+  const r1 = runIncremental(g, { a: () => 10, b: ({ deps }) => deps.a + 1 }, { a: 1 });
+  assert.equal(r1.outputs.b, 11);
+  const r2 = runIncremental(g, { a: () => 20, b: ({ deps }) => deps.a + 1 }, { a: 1 }, r1.cache);
+  assert.equal(r2.outputs.a, 20); assert.equal(r2.outputs.b, 21);
+  assert.deepEqual(r2.computed, ['a', 'b']); assert.deepEqual(r2.reused, []);
+});
+check('implVersion 상향: 같은 소스·클로저 변경도 재평가', () => {
+  const g = compileGraph([{ id: 'a', implVersion: 1 }, { id: 'b', deps: ['a'] }]);
+  let k = 10;
+  const r1 = runIncremental(g, { a: { implVersion: 1, run: () => k }, b: ({ deps }) => deps.a + 1 }, {});
+  k = 20;
+  const r2 = runIncremental(g, { a: { implVersion: 2, run: () => k }, b: ({ deps }) => deps.a + 1 }, {}, r1.cache);
+  assert.equal(r2.outputs.b, 21); assert.deepEqual(r2.computed, ['a', 'b']);
+  // 그래프 재컴파일로 버전 올리는 경로도 동일
+  const g2 = compileGraph([{ id: 'a', implVersion: 2 }, { id: 'b', deps: ['a'] }]);
+  const r3 = runIncremental(g2, { a: () => 20, b: ({ deps }) => deps.a + 1 }, {}, r1.cache);
+  assert.equal(r3.outputs.b, 21); assert.ok(r3.computed.includes('a'));
+});
+check('schemaVersion 상향: 해당 노드 재평가, 출력 같으면 하위 cutoff', () => {
+  const mk = (s) => compileGraph([{ id: 'a', schemaVersion: s }, { id: 'b', deps: ['a'] }]);
+  const exec = { a: () => 10, b: ({ deps }) => deps.a + 1 };
+  const r1 = runIncremental(mk(1), exec, {});
+  const r2 = runIncremental(mk(2), exec, {}, r1.cache);
+  assert.deepEqual(r2.computed, ['a']); assert.deepEqual(r2.reused, ['b']);
+  assert.equal(r1.cache.a.scope.schemaVersion, '1');
+  assert.equal(r2.cache.a.scope.schemaVersion, '2');
+});
+check('scope 없는 구 캐시는 재사용하지 않음', () => {
+  const g = compileGraph([{ id: 'a' }]);
+  const r1 = runIncremental(g, { a: () => 10 }, { a: 1 });
+  const legacy = structuredClone(r1.cache); delete legacy.a.scope;
+  const r2 = runIncremental(g, { a: () => 10 }, { a: 1 }, legacy);
+  assert.deepEqual(r2.computed, ['a']); assert.equal(r2.outputs.a, 10);
+});
+check('kind lifecycle·충돌/불량 버전·주입 불일치 fail-closed', () => {
+  let runs = 0;
+  const g = compileGraph([{ id: 'a', kind: 'lifecycle' }]);
+  const exec = { a: () => { runs += 1; return 1; } };
+  const r1 = runIncremental(g, exec, {});
+  runIncremental(g, exec, {}, r1.cache);
+  assert.equal(runs, 2);
+  assert.equal(compileGraph([{ id: 'a', kind: 'pure', effect: 'effect' }]).ok, false);
+  assert.equal(compileGraph([{ id: 'a', implVersion: 'bad version!' }]).ok, false);
+  assert.equal(compileGraph([{ id: 'a', bogus: 1 }]).ok, false);
+  const gp = compileGraph([{ id: 'a', blockId: 'blk_a' }]);
+  assert.equal(runIncremental(gp, { a: { blockId: 'other', run: () => 1 } }, {}).reason, 'executor-mismatch');
+  assert.equal(runIncremental(gp, { a: { kind: 'lifecycle', run: () => 1 } }, {}).reason, 'executor-mismatch');
+  assert.equal(runIncremental(gp, { a: { implVersion: 'bad version!', run: () => 1 } }, {}).ok, false);
 });
 check('실행기 없음·예외 fail-closed', () => {
   assert.equal(runIncremental(graph, {}, { a: 1, c: 1 }).ok, false);
