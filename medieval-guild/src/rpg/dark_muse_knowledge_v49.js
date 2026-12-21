@@ -1,4 +1,4 @@
-// Dark Muse Engine v3.0.6 — knowledge distillation layer (v49 naming per
+// Dark Muse Engine v3.0.7 — knowledge distillation layer (v49 naming per
 // DarkChoco integration spec). Everything learned building this engine and
 // the game modules, distilled into structured knowledge the engine itself
 // can apply: each entry is rule + counterexample/example + check plan.
@@ -12,7 +12,7 @@
 // New work gets an auto-applied checklist generated from this knowledge.
 // Pure logic, no DOM, no Math.random, import 0: merging changes no game
 // behavior until staged wiring. Knowledge proposes; approval rules decide.
-export const ENGINE_VERSION = '3.0.6';
+export const ENGINE_VERSION = '3.0.7';
 export const CATALOG_VERSION = ENGINE_VERSION;
 export const MODULE_ID = 'dark_muse_knowledge';
 export const MODULE_VERSION = ENGINE_VERSION;
@@ -666,4 +666,72 @@ export function auditKnowledge() {
       portraitWidthPx: LIMITS.portraitWidthPx,
     }),
   });
+}
+
+// Common verification adapter (Astra item 3): duplicate verification logic
+// is replaced by delegation to the shared v4.1.1 common verification
+// module (dark_muse_verification), injected via deps per import-0 spec.
+// Same verification data must yield the same verdict in every consumer.
+export const COMMON_VERIFICATION_ADAPTER = Object.freeze({
+  contractId: 'dark-muse-common-verification',
+  contractVersion: '4.1.1',
+  moduleId: 'dark_muse_verification',
+  entrypoints: Object.freeze(['evaluateCommonVerification', 'evaluateFinalApproval']),
+  delegation: 'deps.verification',
+  internalFinalPass: false,
+});
+function resolveCommonVerification(deps) {
+  if (!deps || typeof deps !== 'object' || Array.isArray(deps)) return null;
+  const d = Object.getOwnPropertyDescriptor(deps, 'verification');
+  if (!d || !('value' in d)) return null; // getter never runs
+  const v = d.value;
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {};
+  for (const k of ['evaluateCommonVerification', 'evaluateFinalApproval']) {
+    const fd = Object.getOwnPropertyDescriptor(v, k);
+    if (!fd || !('value' in fd) || typeof fd.value !== 'function') return null;
+    out[k] = fd.value;
+  }
+  return out;
+}
+function normalizeCommonVerdict(raw, finalAuthority) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const s = {};
+  for (const k of ['ok', 'consistent', 'finalPass', 'mergeAllowed', 'reason', 'reasons', 'contract', 'contractVersion']) {
+    const d = Object.getOwnPropertyDescriptor(raw, k);
+    if (d && !('value' in d)) return null;
+    s[k] = d ? d.value : undefined;
+  }
+  if (typeof s.ok !== 'boolean') return null;
+  if (s.ok && s.contract !== COMMON_VERIFICATION_ADAPTER.contractId) return null;
+  return Object.freeze({
+    ok: s.ok,
+    consistent: s.consistent === true,
+    // Internal delegation never grants final authority by itself.
+    finalPass: finalAuthority === true && s.finalPass === true,
+    mergeAllowed: finalAuthority === true && s.mergeAllowed === true,
+    reason: typeof s.reason === 'string' ? s.reason : undefined,
+    reasons: Array.isArray(s.reasons) ? Object.freeze([...s.reasons]) : Object.freeze([]),
+    contract: COMMON_VERIFICATION_ADAPTER.contractId,
+    contractVersion: COMMON_VERIFICATION_ADAPTER.contractVersion,
+    via: 'common-verification-v4.1.1',
+  });
+}
+export function evaluateViaCommonVerification(input, deps) {
+  const v = resolveCommonVerification(deps);
+  if (!v) return Object.freeze({ ok: false, reason: 'common-verification-missing', consistent: false, finalPass: false, mergeAllowed: false });
+  let raw;
+  try { raw = v.evaluateCommonVerification(input); } catch { return Object.freeze({ ok: false, reason: 'common-verification-failed', consistent: false, finalPass: false, mergeAllowed: false }); }
+  const verdict = normalizeCommonVerdict(raw, false);
+  if (!verdict) return Object.freeze({ ok: false, reason: 'common-verification-malformed-verdict', consistent: false, finalPass: false, mergeAllowed: false });
+  return verdict;
+}
+export function evaluateFinalViaCommonVerification(input, deps) {
+  const v = resolveCommonVerification(deps);
+  if (!v) return Object.freeze({ ok: false, reason: 'common-verification-missing', consistent: false, finalPass: false, mergeAllowed: false });
+  let raw;
+  try { raw = v.evaluateFinalApproval(input, deps); } catch { return Object.freeze({ ok: false, reason: 'common-verification-failed', consistent: false, finalPass: false, mergeAllowed: false }); }
+  const verdict = normalizeCommonVerdict(raw, true);
+  if (!verdict) return Object.freeze({ ok: false, reason: 'common-verification-malformed-verdict', consistent: false, finalPass: false, mergeAllowed: false });
+  return verdict;
 }
