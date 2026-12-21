@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9 모바일 경량엔진 preview — VRAM 캡 · DPR 스케일러 · 거리 LOD · 안전 렌더패스 (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas#gl { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 11px; color: #f2f5ff; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 39px; color: #a9b8d4; font-size: 12.5px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 94%; line-height: 1.45; }
+  .cell .b { position: absolute; left: 14px; bottom: 10px; color: #c4cfe6; font-size: 12px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.66); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 6px 9px; max-width: 94%; line-height: 1.5; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .tag2 { position: absolute; color: #e8eefc; font-size: 12px; font-weight: 700; text-shadow: 0 1px 5px #000;
+          background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 3px 7px; white-space: nowrap; text-align: center; }
+  .tag2.gold { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag2.blue { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag2.green { color: #7dffb0; border-color: rgba(125, 255, 176, 0.35); }
+  .tag2.gray { color: #a9b8d4; }
+  #vramBar { position: absolute; left: 30px; top: 424px; width: 900px; height: 30px; box-sizing: border-box; border-radius: 8px;
+             background: rgba(8, 12, 20, 0.85); border: 1px solid rgba(150, 170, 230, 0.28); overflow: hidden; }
+  #vramFill { position: absolute; left: 0; top: 0; height: 100%; width: 0%; background: linear-gradient(90deg, #3e6ea8, #ffd27a); opacity: 0.85; }
+  #vramText { position: absolute; left: 0; top: 0; width: 900px; line-height: 30px; text-align: center; color: #f4f7ff; font-size: 12.5px; font-weight: 700; text-shadow: 0 1px 4px #000; }
+  #scalerChart { position: absolute; left: 984px; top: 96px; width: 912px; height: 372px; box-sizing: border-box; border-radius: 8px;
+                 background: rgba(5, 9, 16, 0.94); border: 1px solid rgba(150, 170, 230, 0.2); }
+  #foot { position: absolute; right: 14px; bottom: 6px; color: #55607a; font-size: 11px; letter-spacing: 0.02em; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9 모바일 경량 상용화급 엔진 (1920×1080)
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     · 좌상 texture : MobileTextureBudgetV49 — 1024² DataTexture 등록 즉시 알베도 512 · 노멀/러프니스 256 자동 다운스케일 + VRAM 예산 바
+     · 우상 scaler  : AdaptiveResolutionScalerV49 — 30프레임 p95 프레임타임 · DPR 1.5→1.25→1.0→0.85 · 히스테리시스 · 30fps 모드 시뮬레이션 차트
+     · 좌하 lod     : MobileLODControllerV49 — 50명 거리 3단계 LOD(14/26m) · 애니메이션 60/30/15Hz · 드로우콜 35 / 트라이앵글 65k 예산 가드
+     · 우하 safe    : MobileSafeRenderPassV49 — 단일 패스 블룸프리 글로우 · 저비용 접촉 그림자 · InstancedMesh 배칭 (HalfFloat 0 · MRT 0)
+     qa/smoke_darkchoco_v49_mobile_lite.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-mobile-lite.png 저장 -->
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as V49 from '../src/dungeon/darkchoco_mobile_lite_v49.js';
+
+const THREE = window.THREE;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const W = 1920; const H = 1080;
+
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function hash2(x, y) {
+  let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+try {
+  /* ════════════ 셀 사양 · 라벨 ════════════ */
+  const CELL_SPECS = {
+    texture: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① VRAM 하드캡 & 텍스처 다운샘플러 — MobileTextureBudgetV49',
+      sub: 'DataTexture 등록 시 role 상한(알베도 512 · 노멀·러프니스 256)으로 즉시 박스필터 다운스케일 · 예산 96MB(128MB 선택) · DataTexture·캔버스 리샘플 + LRU 자동 해제',
+      bottom: '<b>원본 1024²</b> → <i>알베도 512²</i>(1.0MB) · <i>노멀 256²</i>(256KB) · <i>러프니스 256²</i>(256KB) — 같은 텍스처가 GPU 에는 role 상한으로 올라간다',
+      roi: { x: 30, y: 110, w: 900, h: 330 },
+    },
+    scaler: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 동적 DPR 스케일러 & 프레임 방어기 — AdaptiveResolutionScalerV49',
+      sub: '최근 30프레임 p95 프레임타임 감시 → 16.6ms 초과 지속 시 pixelRatio 1.5 → 1.25 → 1.0 → 0.85 · 13.2ms 미만 회복 시 단계 복귀(히스테리시스) · 바닥에서도 과부하면 30fps 페이싱',
+      bottom: '<b>막대</b> = 프레임타임(ms) · <i>금색 계단선</i> = pixelRatio · <em>초록 구간</em> = 여유 프레임 — 시나리오: 여유 11ms → 과부하 20ms → 회복 11ms → 스파이크 40ms → 회복 10ms',
+      roi: { x: 0, y: 0, w: 10, h: 10 },
+    },
+    lod: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '③ 거리 3단계 LOD & 드로우콜 버짓 — MobileLODControllerV49',
+      sub: 'high <14m · mid <26m · low ≥26m(경계 히스테리시스) · 그림자·세부 장식 high 전용 · 애니메이션 60/30/15Hz 스로틀 · 프레임당 드로우콜 ≤35 · 트라이앵글 ≤65k 예산 가드',
+      bottom: '<b id="lodHud">LOD 계산 중…</b>',
+      roi: { x: 40, y: 120, w: 880, h: 330 },
+    },
+    safe: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '④ iOS Safari WebGL2 안전 렌더패스 & 배칭 — MobileSafeRenderPassV49',
+      sub: 'HalfFloat·MRT 미사용 · 단일 패스 블룸프리 가산 글로우(1드로우콜) · 저비용 접촉 그림자(1드로우콜) · InstancedMesh 상자 배칭(1드로우콜) · sRGB + PCF 그림자',
+      bottom: '<b id="safeHud">안전 렌더패스 준비 중…</b>',
+      roi: { x: 40, y: 120, w: 880, h: 330 },
+    },
+  };
+
+  {
+    const root = document.getElementById('labels');
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.id = 'bottom-' + key; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+    const foot = document.createElement('div'); foot.id = 'foot';
+    foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.9 모바일 경량 상용화급 — darkchoco_mobile_lite_v49 · three.js r147 · WebGL2';
+    root.appendChild(foot);
+  }
+
+  /* ════════════ 렌더러 ════════════ */
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.domElement.id = 'gl';
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+
+  /* ════════════ 절차 텍스처(외부 파일 0) ════════════ */
+  const TEX_SIZE = 1024;
+  function plateInfo(x, y) {
+    const u = x / TEX_SIZE; const v = y / TEX_SIZE;
+    const rowF = v * 8; const row = Math.floor(rowF); const fy = rowF - row;
+    const seam = fy < 0.07 || fy > 0.93;
+    const cellF = (u + (row % 2 ? 0.5 : 0)) * 4; const fx = cellF - Math.floor(cellF);
+    const rivet = Math.hypot((fx - 0.5) * 2.2, (fy - 0.5) * 0.55) < 0.11;
+    const crest = Math.abs(u - 0.5) < 0.032;
+    return { row, fy, seam, rivet, crest, fx };
+  }
+  function buildTextures() {
+    const n = TEX_SIZE * TEX_SIZE;
+    const albedo = new Uint8Array(n * 4);
+    const normal = new Uint8Array(n * 4);
+    const rough = new Uint8Array(n * 4);
+    // normal 용 높이 함수(연속)
+    const heightAt = (x, y) => {
+      const p = plateInfo(x, y);
+      let h = 0;
+      if (p.seam) h += 0.55;
+      const cellF = ((x / TEX_SIZE) + (p.row % 2 ? 0.5 : 0)) * 4; const fx = cellF - Math.floor(cellF);
+      const rd = Math.hypot((fx - 0.5) * 2.2, (p.fy - 0.5) * 0.55);
+      if (rd < 0.14) h += 0.35 * (1 - rd / 0.14);
+      if (p.crest) h += 0.45;
+      h += 0.08 * Math.sin((x / TEX_SIZE) * 70) * Math.sin((y / TEX_SIZE) * 70);
+      return h;
+    };
+    for (let y = 0; y < TEX_SIZE; y += 1) {
+      for (let x = 0; x < TEX_SIZE; x += 1) {
+        const i = (y * TEX_SIZE + x) * 4;
+        const p = plateInfo(x, y);
+        // ── 알베도: 어두운 강철 판금 + 금색 이음새/리벳/문장
+        const gr = 0.82 + 0.18 * Math.sin((x / TEX_SIZE + p.row * 0.31) * 24);
+        let r = 52 * gr; let g = 57 * gr; let b = 69 * gr;
+        let gold = 0;
+        if (p.seam) gold = 0.92;
+        if (p.rivet) gold = 1.0;
+        if (p.crest) gold = 0.85;
+        if (gold > 0) {
+          r = r * (1 - gold) + 205 * gold; g = g * (1 - gold) + 158 * gold; b = b * (1 - gold) + 68 * gold;
+        }
+        const grain = (hash2(x >> 1, y >> 1) - 0.5) * 18;
+        albedo[i] = clamp(Math.round(r + grain), 0, 255);
+        albedo[i + 1] = clamp(Math.round(g + grain), 0, 255);
+        albedo[i + 2] = clamp(Math.round(b + grain * 0.7), 0, 255);
+        albedo[i + 3] = 255;
+        // ── 노멀: 높이 함수 유한 차분 → 탄젠트 공간 노멀
+        const e = 1.5;
+        const hx = (heightAt(x + e, y) - heightAt(x - e, y)) * 9.0;
+        const hy = (heightAt(x, y + e) - heightAt(x, y - e)) * 9.0;
+        let nx = -hx; let ny = -hy; let nz = 1.0;
+        const len = Math.hypot(nx, ny, nz);
+        nx /= len; ny /= len; nz /= len;
+        normal[i] = Math.round((nx * 0.5 + 0.5) * 255);
+        normal[i + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+        normal[i + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+        normal[i + 3] = 255;
+        // ── 러프니스: 금속 판 0.62 · 금 장식 0.28
+        const rv = 160 - gold * 90 + (hash2(x, y) - 0.5) * 26;
+        const rc = clamp(Math.round(rv), 0, 255);
+        rough[i] = rc; rough[i + 1] = rc; rough[i + 2] = rc; rough[i + 3] = 255;
+      }
+    }
+    return { albedo, normal, rough };
+  }
+  function dataTexture(data, srgb) {
+    const t = new THREE.DataTexture(data, TEX_SIZE, TEX_SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
+    t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
+    t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+    t.encoding = srgb ? THREE.sRGBEncoding : THREE.LinearEncoding;
+    t.needsUpdate = true;
+    return t;
+  }
+
+  /* ════════════ ① 텍스처 예산 셀 ════════════ */
+  const texCell = (() => {
+    const spec = CELL_SPECS.texture;
+    const scene = new THREE.Scene();
+    const camera = new THREE.OrthographicCamera(-480, 480, 270, -270, 0.1, 100);
+    camera.position.set(0, 0, 50);
+    const src = buildTextures();
+    const origTex = dataTexture(src.albedo.slice(), true); // 미등록 원본(비교용)
+    const albedoSrc = dataTexture(src.albedo, true);
+    const normalSrc = dataTexture(src.normal, false);
+    const roughSrc = dataTexture(src.rough, true);
+
+    const budget = V49.createMobileTextureBudget(THREE, { budgetMB: 96 });
+    budget.register(albedoSrc, { key: 'hero_albedo', role: 'albedo' });   // 1024 → 512
+    budget.register(normalSrc, { key: 'hero_normal', role: 'normal' });   // 1024 → 256
+    budget.register(roughSrc, { key: 'hero_rough', role: 'roughness' });  // 1024 → 256
+    // 예산 바가 보이도록 임시 소품 텍스처 24장(512² 알베도 = 1MB × 24) 등록 — 화면에 그리지는 않음
+    for (let i = 0; i < 24; i += 1) {
+      const dummy = new THREE.DataTexture(new Uint8Array(512 * 512 * 4), 512, 512, THREE.RGBAFormat, THREE.UnsignedByteType);
+      budget.register(dummy, { key: 'prop_' + i, role: 'albedo' });
+    }
+
+    function addQuad(tex, cx, cy, size) {
+      const frame = new THREE.Mesh(new THREE.PlaneGeometry(size + 8, size + 8), new THREE.MeshBasicMaterial({ color: 0x1a2330, toneMapped: false }));
+      frame.position.set(cx - 480, 270 - cy, -1);
+      scene.add(frame);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+      m.position.set(cx - 480, 270 - cy, 0);
+      scene.add(m);
+      return m;
+    }
+    const QY = 268; const QS = 196;
+    addQuad(origTex, 142, QY, QS);
+    addQuad(albedoSrc, 367, QY, QS);
+    addQuad(normalSrc, 592, QY, QS);
+    addQuad(roughSrc, 817, QY, QS);
+
+    const tagDefs = [
+      ['tag-orig', 'gray', 142, '원본 1024² · 4.0MB (미등록)'],
+      ['tag-albedo', 'gold', 367, '알베도 512² · 1.0MB'],
+      ['tag-normal', 'blue', 592, '노멀 256² · 256KB'],
+      ['tag-rough', 'green', 817, '러프니스 256² · 256KB'],
+    ];
+    const root = document.getElementById('labels');
+    for (const [id, cls, cx, text] of tagDefs) {
+      const el = document.createElement('div'); el.id = id; el.className = 'tag2 ' + cls;
+      el.textContent = text;
+      el.style.left = (spec.x + cx - 96) + 'px'; el.style.top = (spec.y + 378) + 'px'; el.style.width = '192px';
+      root.appendChild(el);
+    }
+    const bar = document.createElement('div'); bar.id = 'vramBar';
+    const fill = document.createElement('div'); fill.id = 'vramFill';
+    const txt = document.createElement('div'); txt.id = 'vramText';
+    bar.appendChild(fill); bar.appendChild(txt); root.appendChild(bar);
+    const st = budget.stats();
+    const pct = clamp((st.usedBytes / st.budgetBytes) * 100, 0, 100);
+    fill.style.width = pct.toFixed(1) + '%';
+    txt.textContent = 'VRAM ' + (st.usedBytes / 1048576).toFixed(1) + 'MB / ' + st.budgetMB + 'MB (' + pct.toFixed(1) + '%) · 등록 '
+      + st.registerCount + ' · 자동 다운스케일 ' + st.downscales + '회 (1024→512 / 1024→256 / 1024→256)';
+    return { key: 'texture', spec, scene, camera, budget, st, entries: budget.getEntries() };
+  })();
+
+  /* ════════════ ② DPR 스케일러 셀 — 시뮬레이션 + 2D 차트 ════════════ */
+  const scalerCell = (() => {
+    const spec = CELL_SPECS.scaler;
+    const phases = [
+      { ms: 11, n: 45, label: '여유 11ms' },
+      { ms: 20, n: 150, label: '과부하 20ms' },
+      { ms: 11, n: 90, label: '회복 11ms' },
+      { ms: 40, n: 150, label: '스파이크 40ms' },
+      { ms: 10, n: 120, label: '회복 10ms' },
+    ];
+    const ratioEvents = []; const fpsEvents = [];
+    const scaler = V49.createAdaptiveResolutionScaler({
+      onChange: (ratio, prev, st) => ratioEvents.push([st.frame, prev, ratio]),
+      onFpsChange: (fps, prev, st) => fpsEvents.push([st.frame, prev, fps]),
+    });
+    const points = [];
+    const ranges = [];
+    let frame = 0;
+    for (const ph of phases) {
+      const start = frame;
+      for (let i = 0; i < ph.n; i += 1) {
+        const snap = scaler.record(ph.ms);
+        frame += 1;
+        points.push({ f: frame, ms: ph.ms, p95: snap.p95Ms, ratio: snap.pixelRatio, fps: snap.targetFps, level: snap.level });
+      }
+      ranges.push({ from: start, to: frame, ...ph });
+    }
+    const final = scaler.getState();
+    const canvas = document.createElement('canvas'); canvas.id = 'scalerChart'; canvas.width = 912; canvas.height = 372;
+    const ctx = canvas.getContext('2d');
+    drawScalerChart(ctx, canvas.width, canvas.height, { points, ranges, ratioEvents, fpsEvents, final, scaler });
+    document.getElementById('labels').appendChild(canvas);
+    // 2D 차트 픽셀 통계(DOM 캔버스)
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    let sum = 0; let sum2 = 0; let n = 0; let colored = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const l = 0.2126 * img[i] + 0.7152 * img[i + 1] + 0.0722 * img[i + 2];
+      sum += l; sum2 += l * l; n += 1;
+      if (Math.max(img[i], img[i + 1], img[i + 2]) - Math.min(img[i], img[i + 1], img[i + 2]) > 40) colored += 1;
+    }
+    const mean = sum / n;
+    const chartStats = { mean: +mean.toFixed(2), std: +Math.sqrt(Math.max(0, sum2 / n - mean * mean)).toFixed(2), coloredFrac: +(colored / n).toFixed(4), w: canvas.width, h: canvas.height };
+    return { key: 'scaler', spec, chart: canvas, chartStats, points, ranges, ratioEvents, fpsEvents, final, scaler };
+  })();
+
+  function drawScalerChart(ctx, w, h, sim) {
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#070b13'; ctx.fillRect(0, 0, w, h);
+    const padL = 46; const padR = 58; const padT = 64; const padB = 30;
+    const pw = w - padL - padR; const ph = h - padT - padB;
+    const N = sim.points.length;
+    const MAX_MS = 45;
+    const xOf = (f) => padL + ((f - 1) / Math.max(1, N - 1)) * pw;
+    const yMs = (ms) => padT + (1 - clamp(ms, 0, MAX_MS) / MAX_MS) * ph;
+    const yRatio = (r) => padT + (1 - (r - 0.85) / (1.5 - 0.85)) * ph;
+    // 배경 격자 + 구간 라벨
+    ctx.font = '11px "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+    for (let ms = 0; ms <= MAX_MS; ms += 15) {
+      ctx.strokeStyle = 'rgba(120,140,180,0.13)'; ctx.beginPath(); ctx.moveTo(padL, yMs(ms)); ctx.lineTo(padL + pw, yMs(ms)); ctx.stroke();
+      ctx.fillStyle = '#7f8da8'; ctx.textAlign = 'right'; ctx.fillText(ms + 'ms', padL - 6, yMs(ms) + 4);
+    }
+    const ratioTicks = [0.85, 1.0, 1.25, 1.5];
+    for (const r of ratioTicks) {
+      ctx.strokeStyle = 'rgba(255,210,122,0.08)'; ctx.beginPath(); ctx.moveTo(padL, yRatio(r)); ctx.lineTo(padL + pw, yRatio(r)); ctx.stroke();
+      ctx.fillStyle = '#c9a354'; ctx.textAlign = 'left'; ctx.fillText('×' + r.toFixed(2), padL + pw + 6, yRatio(r) + 4);
+    }
+    // 구간 배경 밴드
+    const bandColors = ['rgba(125,255,176,0.05)', 'rgba(255,110,90,0.07)', 'rgba(125,255,176,0.05)', 'rgba(255,90,70,0.12)', 'rgba(125,255,176,0.06)'];
+    sim.ranges.forEach((rg, i) => {
+      const x0 = xOf(rg.from + 1); const x1 = xOf(rg.to);
+      ctx.fillStyle = bandColors[i % bandColors.length];
+      ctx.fillRect(x0, padT, Math.max(1, x1 - x0), ph);
+      ctx.fillStyle = 'rgba(190,205,230,0.62)'; ctx.textAlign = 'center';
+      ctx.fillText(rg.label, (x0 + x1) / 2, padT - 8);
+    });
+    // 임계선
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = 'rgba(255,120,100,0.75)'; ctx.beginPath(); ctx.moveTo(padL, yMs(16.6)); ctx.lineTo(padL + pw, yMs(16.6)); ctx.stroke();
+    ctx.strokeStyle = 'rgba(130,200,255,0.6)'; ctx.beginPath(); ctx.moveTo(padL, yMs(13.2)); ctx.lineTo(padL + pw, yMs(13.2)); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,140,120,0.95)'; ctx.fillText('down 16.6ms', padL + 8, yMs(16.6) - 4);
+    ctx.fillStyle = 'rgba(140,205,255,0.9)'; ctx.fillText('up 13.2ms', padL + 96, yMs(13.2) + 12);
+    // 프레임타임 막대
+    const barW = Math.max(1, pw / N - 0.4);
+    for (let i = 0; i < N; i += 1) {
+      const p = sim.points[i];
+      const x = padL + (i / Math.max(1, N - 1)) * pw;
+      ctx.fillStyle = p.ms > 30 ? 'rgba(255,104,84,0.92)' : (p.ms > 16.6 ? 'rgba(255,196,104,0.9)' : 'rgba(110,220,150,0.82)');
+      const y = yMs(p.ms);
+      ctx.fillRect(x, y, barW, (padT + ph) - y);
+    }
+    // pixelRatio 계단선
+    ctx.strokeStyle = '#ffd27a'; ctx.lineWidth = 2.6; ctx.beginPath();
+    for (let i = 0; i < N; i += 1) {
+      const p = sim.points[i];
+      const x = padL + (i / Math.max(1, N - 1)) * pw; const y = yRatio(p.ratio);
+      if (i === 0) ctx.moveTo(x, y); else { ctx.lineTo(x, yRatio(sim.points[i - 1].ratio)); ctx.lineTo(x, y); }
+    }
+    ctx.stroke(); ctx.lineWidth = 1;
+    // 변경 지점 마커
+    for (const [f, prev, ratio] of sim.ratioEvents) {
+      const x = xOf(f); const y = yRatio(ratio);
+      ctx.fillStyle = ratio > prev ? '#7dffb0' : '#ff9a6a';
+      ctx.beginPath(); ctx.arc(x, y, 4.2, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.beginPath(); ctx.arc(x, y, 7.2, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#f2f5ff'; ctx.textAlign = 'center'; ctx.font = 'bold 10px "Apple SD Gothic Neo", sans-serif';
+      const label = 'f' + f + ' ' + prev.toFixed(2) + '→' + ratio.toFixed(2);
+      const ly = Math.max(padT + 12, y - 11);
+      ctx.fillText(label, clamp(x, padL + 34, padL + pw - 34), ly);
+      ctx.font = '11px "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+    }
+    // 상단 헤더(현재 상태)
+    ctx.textAlign = 'left'; ctx.fillStyle = '#f2f5ff'; ctx.font = 'bold 13px "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+    const visited = [...new Set(sim.points.map((p) => p.ratio))];
+    const f0 = sim.final;
+    ctx.fillText('시뮬레이션 ' + N + '프레임 · 방문 DPR ' + visited.map((r) => r.toFixed(2) + '→').join('') + ' · 변경 ' + f0.changes + '회 · fps ' + f0.targetFps
+      + ' (fps 변경 ' + f0.fpsChanges + '회) · 최종 p95 ' + f0.p95Ms + 'ms', padL, 19);
+    ctx.fillStyle = '#8fa1c0'; ctx.font = '11px "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+    ctx.fillText('■ 프레임타임(ms)  ● 변경 지점(초록=복구 · 주황=하향)  — 금색 계단선: pixelRatio', padL, 34);
+  }
+
+  /* ════════════ 영웅 빌더(6.5~7등신) — LOD 셀 · 안전 렌더패스 셀 공용 ════════════ */
+  const HERO_GEO = {
+    body: new THREE.CapsuleGeometry(0.24, 0.86, 5, 10),
+    head: new THREE.SphereGeometry(0.16, 12, 10),
+    legs: new THREE.CylinderGeometry(0.19, 0.22, 0.72, 10),
+    crest: new THREE.ConeGeometry(0.15, 0.4, 8),
+    sword: new THREE.BoxGeometry(0.07, 1.05, 0.07),
+    shield: new THREE.CylinderGeometry(0.26, 0.26, 0.06, 12),
+    baseMat: new THREE.MeshLambertMaterial({ color: 0x9aa3b5 }),
+    goldMat: new THREE.MeshLambertMaterial({ color: 0xd9a85a, emissive: 0x3a2408 }),
+  };
+  function makeHero(color) {
+    const g = new THREE.Group();
+    const bodyMat = new THREE.MeshLambertMaterial({ color: color || 0x9aa3b5 });
+    const body = new THREE.Mesh(HERO_GEO.body, bodyMat); body.position.y = 1.22; body.castShadow = true;
+    const head = new THREE.Mesh(HERO_GEO.head, bodyMat); head.position.y = 1.96; head.castShadow = true;
+    const legs = new THREE.Mesh(HERO_GEO.legs, bodyMat); legs.position.y = 0.38; legs.castShadow = true;
+    const crest = new THREE.Mesh(HERO_GEO.crest, HERO_GEO.goldMat); crest.position.y = 2.24;
+    const sword = new THREE.Mesh(HERO_GEO.sword, HERO_GEO.goldMat); sword.position.set(0.42, 1.25, 0.06); sword.rotation.z = -0.32;
+    const shield = new THREE.Mesh(HERO_GEO.shield, HERO_GEO.goldMat); shield.position.set(-0.36, 1.18, 0.1); shield.rotation.x = Math.PI / 2;
+    g.add(body, head, legs, crest, sword, shield);
+    g.userData = { bodyMat, detail: [crest, sword, shield], phase: 0 };
+    return g;
+  }
+
+  /* ════════════ ③ LOD 셀 ════════════ */
+  const lodCell = (() => {
+    const spec = CELL_SPECS.lod;
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0x070b13, 34, 82);
+    const camera = new THREE.PerspectiveCamera(46, spec.w / spec.h, 0.1, 220);
+    camera.position.set(0, 6.2, -3);
+    camera.lookAt(0, 0.4, 22);
+    scene.add(new THREE.HemisphereLight(0xbcd2ff, 0x1a1410, 0.85));
+    const sun = new THREE.DirectionalLight(0xffe2b0, 1.35);
+    sun.position.set(7, 16, 6); sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.left = -16; sun.shadow.camera.right = 16; sun.shadow.camera.top = 20; sun.shadow.camera.bottom = -6;
+    sun.shadow.camera.near = 1; sun.shadow.camera.far = 60;
+    scene.add(sun);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 74), new THREE.MeshStandardMaterial({ color: 0x18202a, roughness: 0.95, metalness: 0.05 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 28);
+    floor.receiveShadow = true;
+    scene.add(floor);
+    // 길 안내 스트립(거리 표시)
+    for (let k = 0; k < 5; k += 1) {
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 70), new THREE.MeshBasicMaterial({ color: k % 2 ? 0x3a4a66 : 0x223047 }));
+      strip.rotation.x = -Math.PI / 2; strip.position.set(-9.2 + k * 0.0, 0.01, 28); scene.add(strip);
+      break;
+    }
+    const ctrl = V49.createMobileLODController();
+    const heroes = [];
+    const LEVEL_COLOR = { high: 0xd9a85a, mid: 0x6fa8d8, low: 0x808a9b };
+    let updateCount = 0;
+    let lastSummary = null;
+    const ROWS = 10; const COLS = 5;
+    for (let r = 0; r < ROWS; r += 1) {
+      for (let c = 0; c < COLS; c += 1) {
+        const x = -7.2 + c * 3.6 + (r % 2 ? 1.8 : 0);
+        const z = 6 + r * 4.0;
+        const hero = makeHero(0x9aa3b5);
+        hero.position.set(x, 0, z);
+        scene.add(hero);
+        const id = 'h' + r + '_' + c;
+        ctrl.addTarget({
+          id, name: id, position: [x, 0.9, z], radius: 0.35, priority: r === 0 ? 10 : 0,
+          drawCalls: 1, triangles: 1200, object: hero, detailNodes: hero.userData.detail,
+          onLod: (state, profile, rec) => {
+            const hm = hero.userData.bodyMat;
+            if (state === 'hidden') { hm.color.setHex(0x30363f); }
+            else hm.color.setHex(LEVEL_COLOR[state] || 0x808a9b);
+            hero.userData.state = state;
+          },
+          onAnimation: (stepMs) => {
+            const ph = hero.userData.phase + (stepMs / 1000) * 3.1;
+            hero.userData.phase = ph;
+            hero.userData.detail[1].rotation.z = -0.32 + 0.55 * Math.sin(ph);
+            hero.position.y = 0.05 * Math.sin(ph * 2);
+          },
+        });
+        heroes.push({ id, hero, x, z });
+      }
+    }
+    function update() {
+      lastSummary = ctrl.update(camera.position, 16.67, updateCount);
+      updateCount += 1;
+      const s = lastSummary;
+      const hud = document.getElementById('lodHud');
+      if (hud) {
+        hud.innerHTML = '보임 <b>' + (s.counts.high + s.counts.mid + s.counts.low) + '</b>/50 (high <b>' + s.counts.high + '</b> · mid <i>' + s.counts.mid
+          + '</i> · low <em>' + s.counts.low + '</em>) · 컬링 <b>' + s.counts.hidden + '</b> · 드로우콜 <b>' + s.drawCalls + '</b>/' + s.maxDrawCalls
+          + ' · 트라이앵글 ' + s.triangles.toLocaleString() + '/' + s.maxTriangles.toLocaleString() + ' · 애니메이션 스텝 ' + s.animSteps + '/프레임';
+      }
+      return s;
+    }
+    return { key: 'lod', spec, scene, camera, ctrl, heroes, update, get lastSummary() { return lastSummary; }, get updateCount() { return updateCount; } };
+  })();
+
+  /* ════════════ ④ 안전 렌더패스 셀 ════════════ */
+  const safeCell = (() => {
+    const spec = CELL_SPECS.safe;
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0x060a11, 22, 46);
+    const camera = new THREE.PerspectiveCamera(50, spec.w / spec.h, 0.1, 160);
+    camera.position.set(0, 6.4, -9.5);
+    camera.lookAt(0, 1.3, 3.2);
+    scene.add(new THREE.HemisphereLight(0xa9c4ff, 0x1a120c, 0.6));
+    const sun = new THREE.DirectionalLight(0xffd9a0, 1.15);
+    sun.position.set(-5, 12, -3); scene.add(sun);
+    const warm = new THREE.PointLight(0xffb060, 1.5, 18, 2); warm.position.set(-5.6, 2.6, 0.4); scene.add(warm);
+    const cool = new THREE.PointLight(0x6fc8ff, 1.4, 20, 2); cool.position.set(4.8, 3.6, 5.6); scene.add(cool);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(42, 36), new THREE.MeshStandardMaterial({ color: 0x141a22, roughness: 0.92, metalness: 0.06 }));
+    ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0, 3); scene.add(ground);
+
+    const pass = V49.createMobileSafeRenderPass(THREE, { parent: scene, glowCapacity: 32, contactCapacity: 32, maxBatchInstances: 128 });
+    const configured = pass.configureRenderer(renderer);
+
+    // InstancedMesh 상자 120개 — 1드로우콜
+    const crateMat = new THREE.MeshStandardMaterial({ color: 0x9a7a4c, roughness: 0.82, metalness: 0.08 });
+    const crateGeo = new THREE.BoxGeometry(0.62, 0.62, 0.62);
+    const batch = pass.createInstanceBatch(crateGeo, crateMat, { capacity: 128, castShadow: false, receiveShadow: true });
+    const R = rng(4901);
+    let crateN = 0;
+    for (let i = 0; i < 120; i += 1) {
+      const col = i % 12; const row = Math.floor(i / 12);
+      const x = -8.0 + col * 1.46 + (R() - 0.5) * 0.35;
+      const z = -1.6 + row * 1.25 + (R() - 0.5) * 0.3;
+      const sc = 0.82 + R() * 0.42;
+      const ok = batch.add({ position: [x, 0.31 * sc, z], rotationY: R() * Math.PI, scale: sc });
+      if (ok >= 0) crateN += 1;
+      if (i % 5 === 0 && i < 60) {
+        const sc2 = 0.7 + R() * 0.3;
+        batch.add({ position: [x + 0.06, 0.62 + 0.31 * sc2, z], rotationY: R() * Math.PI, scale: sc2 });
+      }
+    }
+    batch.finalize();
+    crateN = batch.getCount();
+
+    // 영웅 6명 + 접촉 그림자 1드로우콜
+    const contact = pass.createContactShadowBatch();
+    const heroes = [];
+    for (let i = 0; i < 6; i += 1) {
+      const h = makeHero(i % 2 ? 0x8fa8c8 : 0xc8a878);
+      const x = -5.4 + i * 2.16; const z = 0.9 + (i % 2) * 1.9;
+      h.position.set(x, 0, z); h.scale.setScalar(1.45); h.rotation.y = (i - 2.5) * -0.22;
+      scene.add(h); heroes.push(h);
+      contact.addShadow({ x, y: 0, z, radius: 1.35, opacity: 0.62 });
+    }
+
+    // 단일 패스 블룸프리 글로우 — 화톳불 · 냉기 오브 · 무기 광채
+    const glow = pass.createGlowBatch();
+    glow.add({ position: [-5.8, 2.5, 0.5], color: '#ffc070', size: 3.4, intensity: 0.85 });
+    glow.add({ position: [5.8, 2.5, 0.8], color: '#ffc070', size: 3.4, intensity: 0.85 });
+    glow.add({ position: [0, 4.6, 7.4], color: '#7fd2ff', size: 5.2, intensity: 0.75 });
+    glow.add({ position: [-3.4, 3.9, 5.8], color: '#7fd2ff', size: 3.0, intensity: 0.75 });
+    glow.add({ position: [3.6, 4.2, 6.4], color: '#7fd2ff', size: 3.0, intensity: 0.75 });
+    for (let i = 0; i < 6; i += 1) {
+      glow.add({ position: [-5.4 + i * 2.16 + 0.24, 1.35, 0.9 + (i % 2) * 1.9 + 0.3], color: i % 2 ? '#ffd27a' : '#9fe0ff', size: 1.0, intensity: 0.9 });
+    }
+    // 중앙 석탑(액센트)
+    const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.85, 3.2, 6), new THREE.MeshStandardMaterial({ color: 0x2a3340, roughness: 0.6, metalness: 0.35, emissive: 0x0b2a34, emissiveIntensity: 0.8 }));
+    obelisk.position.set(0, 1.6, 5.6); scene.add(obelisk);
+    const obeliskGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.6, 6), new THREE.MeshBasicMaterial({ color: 0x7fe6ff }));
+    obeliskGlow.position.set(0, 2.2, 5.6); scene.add(obeliskGlow);
+
+    const hud = document.getElementById('safeHud');
+    if (hud) {
+      hud.innerHTML = '글로우 <b>' + glow.getCount() + '</b>개 · 1드로우콜 · 접촉 그림자 <b>' + contact.getCount() + '</b>개 · 1드로우콜 · 상자 인스턴스 <b>' + batch.getCount()
+        + '</b>개 · 1드로우콜 · <em>HalfFloat 0 · MRT 0 · 렌더타깃 0</em> · sRGB + PCFShadowMap';
+    }
+    return { key: 'safe', spec, scene, camera, pass, configured, glow, contact, batch, obelisk, obeliskGlow, crateCount: crateN };
+  })();
+
+  /* ════════════ 셀 렌더 ════════════ */
+  const cells = [texCell, scalerCell, lodCell, safeCell];
+  function renderCell(c) {
+    const s = c.spec;
+    const gy = H - s.y - s.h;
+    renderer.setViewport(s.x, gy, s.w, s.h);
+    renderer.setScissor(s.x, gy, s.w, s.h);
+    renderer.setClearColor(0x05080d, 1);
+    renderer.clear(true, true, true);
+    if (c.scene) renderer.render(c.scene, c.camera);
+  }
+  function renderAt(t) {
+    for (const c of cells) {
+      if (c.update) c.update(t);
+      if (c.key === 'safe') {
+        const k = Math.sin(t * 2.2) * 0.04 + 1;
+        c.obeliskGlow.scale.y = 0.92 + 0.08 * Math.sin(t * 3.1);
+        c.obeliskGlow.material.color.setRGB(0.35 * k, 0.78 * k, 0.92 * k);
+      }
+      renderCell(c);
+    }
+  }
+
+  /* ════════════ 픽셀 계측 ════════════ */
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function statsIn(rx, ry, rw, rh) {
+    const img = g2d.getImageData(rx, ry, rw, rh).data;
+    let n = 0; let sum = 0; let sum2 = 0; let bright = 0; let warm = 0; let cool = 0; let dark = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1;
+      if (l > 130) bright += 1;
+      if (r > g + 24 && g > b + 8 && r > 110) warm += 1;
+      if (b > r + 22 && b > 100) cool += 1;
+      if (l < 24) dark += 1;
+    }
+    const mean = sum / n;
+    return { mean: +mean.toFixed(2), std: +Math.sqrt(Math.max(0, sum2 / n - mean * mean)).toFixed(2), bright: +(bright / n).toFixed(4), warm: +(warm / n).toFixed(4), cool: +(cool / n).toFixed(4), dark: +(dark / n).toFixed(4) };
+  }
+
+  renderAt(2.35);
+  captureAll();
+
+  const info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    programDiagnostics: findProgramDiagnostics(),
+    cells: {},
+  };
+  {
+    const c = texCell;
+    info.cells.texture = {
+      roi: statsIn(c.spec.x + c.spec.roi.x, c.spec.y + c.spec.roi.y, c.spec.roi.w, c.spec.roi.h),
+      stats: c.budget.stats(),
+      sizes: { orig: 1024, albedo: c.entries.find((e) => e.id === 'hero_albedo').width, normal: c.entries.find((e) => e.id === 'hero_normal').width, rough: c.entries.find((e) => e.id === 'hero_rough').width },
+      bars: { fill: document.getElementById('vramFill').style.width, text: document.getElementById('vramText').textContent },
+    };
+    info.cells.scaler = { chartStats: scalerCell.chartStats, final: scalerCell.final, ratioEvents: scalerCell.ratioEvents, fpsEvents: scalerCell.fpsEvents, points: scalerCell.points.length };
+    info.cells.lod = { roi: statsIn(c.spec.x + lodCell.spec.roi.x, c.spec.y + lodCell.spec.roi.y, lodCell.spec.roi.w, lodCell.spec.roi.h), summary: lodCell.lastSummary };
+    info.cells.safe = { roi: statsIn(safeCell.spec.x + safeCell.spec.roi.x, safeCell.spec.y + safeCell.spec.roi.y, safeCell.spec.roi.w, safeCell.spec.roi.h), stats: safeCell.pass.stats() };
+  }
+
+  /* ════════════ 프로브(스모크용) ════════════ */
+  V.probeTexture = function probeTexture() {
+    const st = texCell.budget.stats();
+    const out = { stats: st, entries: texCell.budget.getEntries().filter((e) => !e.id.startsWith('prop_')).map((e) => ({ id: e.id, role: e.role, width: e.width, height: e.height, bytes: e.bytes, downscales: e.downscales })) };
+    // LRU idle 해제 스트레스(48MB · lruIdleFrames 50)
+    const bLru = V49.createMobileTextureBudget(THREE, { budgetMB: 48, maxTextureSize: 2048, lruIdleFrames: 50 });
+    const evicted = [];
+    bLru.config; // noop
+    const mk = (key, frame, kind) => {
+      bLru.beginFrame(frame);
+      let t;
+      if (kind === 'float') t = new THREE.DataTexture(new Float32Array(1024 * 1024 * 4), 1024, 1024, THREE.RGBAFormat, THREE.FloatType);
+      else t = new THREE.DataTexture(new Uint8Array(kind === 'big' ? 2048 * 2048 * 4 : 1024 * 1024 * 4), kind === 'big' ? 2048 : 1024, kind === 'big' ? 2048 : 1024, THREE.RGBAFormat, THREE.UnsignedByteType);
+      bLru.register(t, { key, role: 'albedo' });
+    };
+    mk('f0', 0, 'float'); mk('f1', 100, 'float'); mk('f2', 200, 'float');
+    bLru.beginFrame(400); bLru.touch('f0', 400);
+    mk('f3', 400, 'float'); // 64MB > 48MB · f1·f2 idle → LRU idle f1 해제
+    const lruSum = bLru.gc(400);
+    out.lru = { sum: lruSum, remain: bLru.getEntries().map((e) => e.id).sort(), usedAfter: bLru.getUsedBytes() };
+    bLru.disposeAll();
+    // 다운스케일 스트레스(48MB · 4 × 2048² Uint8 = 64MB → 2회 절반 다운스케일 → 40MB)
+    const bDs = V49.createMobileTextureBudget(THREE, { budgetMB: 48, maxTextureSize: 2048 });
+    for (let i = 0; i < 4; i += 1) {
+      bDs.register(new THREE.DataTexture(new Uint8Array(2048 * 2048 * 4), 2048, 2048, THREE.RGBAFormat, THREE.UnsignedByteType), { key: 'u' + i, role: 'albedo' });
+    }
+    const usedBefore = bDs.getUsedBytes();
+    const dsSum = bDs.enforceBudget(5);
+    out.downscaleStress = { usedBefore, sum: dsSum, widths: bDs.getEntries().map((e) => e.width) };
+    bDs.disposeAll();
+    // 예산 이내 ZERO
+    const z = texCell.budget.enforceBudget(texCell.budget.getFrame() + 1);
+    out.zeroEnforced = { skipped: z.skipped === true, usedBytes: z.usedBytes };
+    return out;
+  };
+  V.probeScaler = function probeScaler() {
+    const visited = []; for (const p of scalerCell.points) if (visited.indexOf(p.ratio) < 0) visited.push(p.ratio);
+    return {
+      points: scalerCell.points.length, visited, ratioEvents: scalerCell.ratioEvents, fpsEvents: scalerCell.fpsEvents,
+      final: scalerCell.final, chartStats: scalerCell.chartStats,
+      p95Max: Math.max(...scalerCell.points.map((p) => p.p95)),
+    };
+  };
+  V.probeLOD = function probeLOD() {
+    const c = lodCell;
+    let high = 0; let mid = 0; let low = 0; let hidden = 0; let shadowOn = 0; let detailOn = 0; let hiddenInvisible = 0; let hiddenVisible = 0; let animSteps = 0;
+    for (const h of c.heroes) {
+      const st = c.ctrl.getTargetState(h.id);
+      if (st.state === 'high') high += 1; else if (st.state === 'mid') mid += 1; else if (st.state === 'low') low += 1; else hidden += 1;
+      let anyShadow = false; let anyDetail = false;
+      h.hero.traverse((o) => { if (o.isMesh && o.castShadow && !o.isInstancedMesh) { /* main + detail both castShadow true */ } });
+      if (h.hero.children[0].castShadow) anyShadow = true;
+      if (h.hero.children[3].visible) anyDetail = true;
+      if (anyShadow) shadowOn += 1;
+      if (anyDetail) detailOn += 1;
+      if (st.hidden) { if (h.hero.visible === false) hiddenInvisible += 1; else hiddenVisible += 1; }
+      animSteps += st.animStepped;
+    }
+    return {
+      summary: c.lastSummary, updates: c.updateCount,
+      states: { high, mid, low, hidden }, shadowOn, detailOn, hiddenInvisible, hiddenVisible, animSteps,
+      budget: c.ctrl.getBudget(), stats: c.ctrl.getStats(), fixed: { heroCount: c.heroes.length, colors: { high: 0xd9a85a, mid: 0x6fa8d8, low: 0x808a9b } },
+    };
+  };
+  V.probeSafe = function probeSafe() {
+    const c = safeCell;
+    return {
+      stats: c.pass.stats(), configured: c.configured, capabilities: c.pass.getCapabilityReport(renderer),
+      glow: c.glow.stats(), contact: c.contact.stats(), batch: c.batch.stats(), crateCount: c.crateCount,
+      hud: document.getElementById('safeHud') ? document.getElementById('safeHud').textContent : null,
+      programs: renderer.info.programs ? renderer.info.programs.length : 0,
+      diagnostics: findProgramDiagnostics(),
+    };
+  };
+  V.disposeAll = function disposeAll() {
+    V.freeze = true;
+    const out = { reports: [], secondIdentical: true, allDisposed: true };
+    {
+      const rep = texCell.budget.disposeAll(); const rep2 = texCell.budget.disposeAll();
+      out.reports.push({ kind: 'texture_budget', report: rep, same: rep === rep2 });
+      if (rep2 !== rep) out.secondIdentical = false;
+      if (!texCell.budget.isDisposed()) out.allDisposed = false;
+    }
+    {
+      const rep = safeCell.pass.dispose(); const rep2 = safeCell.pass.dispose();
+      out.reports.push({ kind: 'mobile_safe_render_pass', report: rep, same: rep === rep2 });
+      if (rep2 !== rep) out.secondIdentical = false;
+      if (!safeCell.pass.isDisposed()) out.allDisposed = false;
+    }
+    {
+      const rep = lodCell.ctrl.dispose(); const rep2 = lodCell.ctrl.dispose();
+      out.reports.push({ kind: 'mobile_lod_controller', report: rep, same: rep === rep2 });
+      if (rep2 !== rep) out.secondIdentical = false;
+      if (!lodCell.ctrl.isDisposed()) out.allDisposed = false;
+    }
+    {
+      const rep = scalerCell.scaler.dispose(); const rep2 = scalerCell.scaler.dispose();
+      out.reports.push({ kind: 'adaptive_resolution_scaler', report: rep, same: rep === rep2 });
+      if (rep2 !== rep) out.secondIdentical = false;
+      if (!scalerCell.scaler.isDisposed()) out.allDisposed = false;
+    }
+    return out;
+  };
+
+  V.renderAt = renderAt;
+  V.info = info;
+  V._debug = { renderer, cells, cellByKey: (k) => cells.find((c) => c.key === k), renderCell, renderAt, statsIn, captureAll };
+  V.stage = 'ready';
+  V.ready = true;
+
+  /* ════════════ 실시간 루프 ════════════ */
+  function tick() {
+    if (V.ready && !V.freeze) {
+      const t = 1.7 + (((performance.now() / 1000) * 0.6) % 2.0);
+      renderAt(t);
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+  const el = document.getElementById('err');
+  if (el) el.textContent = V.error;
+  console.error(e);
+}
+</script>
+</body>
+</html>
