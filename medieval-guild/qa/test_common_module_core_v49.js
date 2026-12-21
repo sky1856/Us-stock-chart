@@ -37,6 +37,8 @@ import {
   rotationIndex,
   silverDisplay,
   silverToCents,
+  silverToUnits,
+  unitsToSilver,
   snapshotData,
   snapshotOrUndefined,
   validateMobileWithinDesktop,
@@ -155,6 +157,27 @@ check('소수 은화는 센트 정밀도를 보존하고 화면만 정수다', (
   assert.equal(plan.ok, true);
   assert.equal(plan.nextSilver, 1200.1);
   assert.equal(plan.nextSilverDisplay, 1200);
+});
+
+check('기존 소수 5자리 잔액은 장부 정밀도 보존·화면만 정수다 (DOT 반례)', () => {
+  // 기존 저장 287.20896: 센트 변환은 null이어도 표시·장부는 살아 있어야 한다.
+  assert.equal(silverToCents(287.20896), null);
+  assert.equal(silverDisplay(287.20896), 287);
+  assert.equal(unitsToSilver(silverToUnits(287.20896)), 287.20896);
+  // 보상 → 차감 → 저장 직렬화 → 재접속 복원을 거쳐도 잔액이 보존된다.
+  const rewarded = planSilverDelta({ silver: 287.20896, deltaSilver: 10 });
+  assert.equal(rewarded.ok, true);
+  assert.equal(rewarded.nextSilver, 297.20896);
+  assert.equal(rewarded.nextSilverDisplay, 297);
+  const deducted = planSilverDelta({ silver: rewarded.nextSilver, deltaSilver: -0.25 });
+  assert.equal(deducted.nextSilver, 296.95896);
+  const restored = JSON.parse(JSON.stringify({ silver: deducted.nextSilver })).silver;
+  assert.equal(restored, 296.95896);
+  const again = planSilverDelta({ silver: restored, deltaSilver: 0 });
+  assert.equal(again.nextSilver, 296.95896);
+  assert.equal(silverDisplay(restored), 296);
+  assert.equal(silverDisplay(-0.5), null);
+  assert.equal(silverToUnits(0.000000001), null); // 소수 9자리는 장부 초과
 });
 
 check('은화 차감 부족·센트 미만·거대 잔액을 구분한다', () => {
