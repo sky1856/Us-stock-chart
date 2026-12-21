@@ -39,6 +39,11 @@ ok(receiptIdFor('arden_gate') === 'waypoint_discovery:arden_gate' && receiptIdFo
 ok(planDiscovery(base({ player: { x: 0, z: 200, zoneId: 'arden' } })).reason === 'too-far', '거리 밖 거부');
 ok(planDiscovery(base({ player: { x: 0, z: 138, zoneId: 'arden' } })).ok, '반경 경계(18m) 허용');
 ok(planDiscovery(base({ player: { x: 0, z: 120, zoneId: 'forest' } })).reason === 'wrong-zone', '구역 불일치 거부');
+ok(planDiscovery(base({ player: { x: 0, z: 120 } })).reason === 'zone-required', '지역 ID 필수(닷 보완)');
+{ const r = planDiscovery(base({ waypointId: 'arden_market', player: { x: 52, z: 24, zoneId: 'arden' }, silver: 100.25 }));
+  ok(r.ok && r.nextSilver === 115.25 && r.silverDisplay === 115, '소수점 은화 센트 보존·정수 표시'); }
+ok(planDiscovery(base({ silver: 100.001 })).reason === 'wallet-shape', '센트 미만 잔액 거부');
+ok(planDiscovery(base({ silver: -0.5 })).reason === 'wallet-shape', '음수 잔액 거부');
 ok(planDiscovery(base({ waypointId: 'catacombs_entrance', player: { x: 40, z: -320, zoneId: 'catacombs' }, level: 9 })).reason === 'level-gate', '레벨 게이트');
 ok(planDiscovery(base({ waypointId: 'catacombs_entrance', player: { x: 40, z: -320, zoneId: 'catacombs' }, level: 10 })).xp === 180, '카타콤 발견 보상');
 ok(planDiscovery(base({ waypointId: 'azgorath' })).reason === 'unknown-waypoint', '미등록 거점 거부');

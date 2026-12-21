@@ -68,6 +68,20 @@ function snapshot(value, depth = 0, seen = new Set()) {
 }
 
 const isInt = (n, lo, hi) => Number.isSafeInteger(n) && n >= lo && n <= hi;
+
+// 공통 은화 처리(닷 검수): 기존 소수점 잔액을 wallet-shape로 거부하지 않는다.
+// 저장은 센트 정수 연산으로 정밀도를 보존하고 화면 표시는 정수(내림)만 쓴다.
+export function silverToCents(silver) {
+  if (typeof silver !== 'number' || !Number.isFinite(silver) || silver < 0) return null;
+  const cents = Math.round(silver * 100);
+  if (!Number.isSafeInteger(cents) || Math.abs(silver * 100 - cents) > 1e-6) return null;
+  return cents;
+}
+export const centsToSilver = (cents) => cents / 100;
+export function silverDisplay(silver) {
+  const cents = silverToCents(silver);
+  return cents === null ? null : Math.floor(cents / 100);
+}
 const isCoord = (n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 100000;
 
 export function receiptIdFor(waypointId) {
@@ -157,28 +171,37 @@ export function planDiscovery(input) {
   const player = parsePlayer(s.player);
   if (!player) return fail('player-shape');
   if (!isInt(s.level, 1, 999)) return fail('level-shape');
-  if (!isInt(s.silver, 0, Number.MAX_SAFE_INTEGER) || !isInt(s.xp, 0, Number.MAX_SAFE_INTEGER)) return fail('wallet-shape');
+  const silverCents = silverToCents(s.silver);
+  if (silverCents === null) {
+    const huge = typeof s.silver === 'number' && Number.isFinite(s.silver)
+      && s.silver > Number.MAX_SAFE_INTEGER / 100;
+    return fail(huge ? 'save-capacity' : 'wallet-shape');
+  }
+  if (!isInt(s.xp, 0, Number.MAX_SAFE_INTEGER)) return fail('wallet-shape');
   const discovered = parseDiscovered(s.discoveredIds);
   if (!discovered) return fail('discovered-shape');
   const receipts = parseReceipts(s.receipts);
   if (!receipts) return fail('receipts-shape');
   if (s.receipts.length > LEDGER_CAP) return fail('save-capacity');
 
+  // 실제 지역 ID 필수(닷 검수): 좌표만으로 다른 지역 거점을 발견 처리하지 않는다.
+  if (player.zoneId === undefined) return fail('zone-required', { requiredZoneId: wp.zoneId });
+  if (player.zoneId !== wp.zoneId) return fail('wrong-zone');
   const receiptId = receiptIdFor(wp.id);
   const already = discovered.has(wp.id);
   const receipted = receipts.has(receiptId);
   if (already || receipted) {
     // 부분 상태(목록만/영수증만)도 재지급 0. 목록 누락분은 정합화해 반환.
     const next = new Set(discovered); next.add(wp.id);
-    return fail('duplicate', { duplicate: true, nextDiscoveredIds: [...next], receiptId });
+    return fail('duplicate', { duplicate: true, nextDiscoveredIds: [...next], receiptId,
+      nextSilver: centsToSilver(silverCents), silverDisplay: silverDisplay(s.silver), nextXp: s.xp });
   }
-  if (player.zoneId !== undefined && player.zoneId !== wp.zoneId) return fail('wrong-zone');
   if (s.level < wp.minLevel) return fail('level-gate', { minLevel: wp.minLevel });
   const dist = distance(player, wp);
   if (dist > wp.discoverRadiusM) return fail('too-far', { distanceM: Math.round(dist), discoverRadiusM: wp.discoverRadiusM });
   // 저장 용량·안전 정수 선검사: 성공 반환 후 저장 불가 상태 금지
   if (s.receipts.length >= LEDGER_CAP) return fail('save-capacity');
-  if (s.silver > Number.MAX_SAFE_INTEGER - wp.silver || s.xp > Number.MAX_SAFE_INTEGER - wp.xp) return fail('save-capacity');
+  if (silverCents > Number.MAX_SAFE_INTEGER - wp.silver * 100 || s.xp > Number.MAX_SAFE_INTEGER - wp.xp) return fail('save-capacity');
 
   const next = new Set(discovered); next.add(wp.id);
   return {
@@ -189,7 +212,8 @@ export function planDiscovery(input) {
     silver: wp.silver,
     receiptId,
     nextDiscoveredIds: WAYPOINTS.filter((w) => next.has(w.id)).map((w) => w.id),
-    nextSilver: s.silver + wp.silver,
+    nextSilver: centsToSilver(silverCents + wp.silver * 100),
+    silverDisplay: Math.floor((silverCents + wp.silver * 100) / 100),
     nextXp: s.xp + wp.xp,
     fastTravelUnlocked: true,
     atomicSaveSpec: ATOMIC_SAVE_SPEC,
