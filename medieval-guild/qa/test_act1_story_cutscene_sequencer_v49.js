@@ -20,7 +20,7 @@ eq('컷 순서', CUT_IDS.join(',') === 'arden_departure,wasteland_encounter,cata
 eq('구역 흐름', ACT1_STORY_CUTS.map((c) => c.zoneId).join(',')
   === 'arden_castle,wasteland,catacombs,boss_arena,boss_arena,arden_castle');
 eq('시퀀스 검증 ok', validateSequence().ok && validateSequence().count === 6);
-eq('총 시간 예산 내', validateSequence().totalMs === 52000 && validateSequence().totalMs <= TOTAL_BUDGET_MS);
+eq('총 시간 예산 내', validateSequence().totalMs === 54800 && validateSequence().cutDurationMs === 52000 && validateSequence().fadeMs === 2800 && validateSequence().totalMs <= TOTAL_BUDGET_MS);
 eq('listCuts 순서', listCuts().map((c) => c.id).join() === CUT_IDS.join());
 eq('getCut 미등록/constructor', getCut('nope') === null && getCut('constructor') === null && getCut(null) === null);
 eq('컷 데이터 freeze', Object.isFrozen(ACT1_STORY_CUTS[0]) && Object.isFrozen(ACT1_STORY_CUTS[0].camera));
@@ -50,7 +50,7 @@ eq('연결 체인', ACT1_STORY_CUTS.slice(0, 5).every((c, i) => c.nextCutId === 
 const plan = planSequence({ viewportWidthPx: 390, viewCount: 0 });
 eq('plan ok/조회전용/payout0', plan.ok && plan.readOnly === true && plan.payout === 0 && plan.grantsReward === false);
 eq('plan 타임라인 6컷 연속', plan.timeline.length === 6
-  && plan.timeline.every((t, i) => i === 0 ? t.startMs === 0 : t.startMs === plan.timeline[i - 1].endMs)
+  && plan.timeline.every((t, i) => i === 0 ? t.startMs === 0 : t.startMs === plan.timeline[i - 1].endMs + (plan.timeline[i-1].transitionToNext?.fadeMs ?? 0))
   && plan.timeline[5].endMs === plan.totalMs);
 eq('plan 별칭 bossId 허용', planSequence({ bossId: 'azgorath' }).ok && planSequence({ bossId: '아즈고라스' }).bossId === 'blood_lord');
 eq('plan 위조 bossId 거부', !planSequence({ bossId: 'fallen_archbishop' }).ok);
@@ -164,6 +164,13 @@ eq('프로토타입 오염 키 거부', !validateCut({ ...clone()[0], ...protoCu
 class FakeCut {}
 eq('클래스 인스턴스 거부', !validateCut(Object.assign(new FakeCut(), clone()[0])).ok);
 eq('null/배열 입력 거부', !validateCut(null).ok && !validateSequence(null).ok && !planSequence([]).ok);
+
+
+// DOT 회귀: 전체 계획은 미리보기 전용, 페이드는 컷 시간과 별도 합산.
+const dotPlan = planSequence({});
+eq('DOT 전체 계획 미리보기·에필로그 기록 필요 명시', dotPlan.previewOnly === true && !!dotPlan.epilogueRequiresRecord);
+eq('DOT 페이드 2.8초 포함 총시간', dotPlan.cutDurationMs === 52000 && dotPlan.fadeMs === 2800 && dotPlan.totalMs === 54800);
+eq('DOT 페이드 포함 예산 이내', dotPlan.totalMs <= dotPlan.budgetMs);
 
 console.log(`QA ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

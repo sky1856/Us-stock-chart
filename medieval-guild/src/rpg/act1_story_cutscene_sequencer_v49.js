@@ -316,14 +316,14 @@ export function validateSequence(cuts = ACT1_STORY_CUTS, options) {
   }
   if (visited.size !== CUT_IDS.length) return fail('unreachable-cut', { visited: visited.size });
   // 순서·구역 흐름·직후 연결·전환/카메라 연속성
-  let totalMs = 0;
+  let totalMs = 0; let cutDurationMs = 0; let fadeMs = 0;
   for (let i = 0; i < validated.length; i++) {
     const c = validated[i];
     if (c.id !== CUT_IDS[i] || c.order !== i + 1) return fail('order-mismatch', { index: i, id: c.id });
     if (c.zoneId !== EXPECTED_ZONE_ORDER[i]) return fail('zone-flow-mismatch', { id: c.id });
     const expectedNext = i + 1 < validated.length ? CUT_IDS[i + 1] : null;
     if (c.nextCutId !== expectedNext) return fail('link-mismatch', { id: c.id });
-    totalMs += c.durationMs;
+    cutDurationMs += c.durationMs; fadeMs += c.transitionToNext?.fadeMs ?? 0; totalMs += c.durationMs + (c.transitionToNext?.fadeMs ?? 0);
     if (expectedNext) {
       const next = validated[i + 1];
       if (c.zoneId === next.zoneId) {
@@ -336,7 +336,7 @@ export function validateSequence(cuts = ACT1_STORY_CUTS, options) {
     }
   }
   if (totalMs > budgetMs) return fail('total-duration-over-budget', { totalMs, budgetMs });
-  return { ok: true, count: validated.length, totalMs, budgetMs, cutIds: [...CUT_IDS] };
+  return { ok: true, count: validated.length, totalMs, cutDurationMs, fadeMs, fadeContract: 'fade-separate-from-cut-duration', budgetMs, cutIds: [...CUT_IDS] };
 }
 
 export function getCut(id) {
@@ -398,12 +398,12 @@ export function planSequence(input, options) {
       canSkip: viewCount > 0 || c.skippableFirstView,
       payout: 0,
     };
-    startMs += c.durationMs;
+    startMs += c.durationMs + (c.transitionToNext?.fadeMs ?? 0);
     return entry;
   });
   return {
-    ok: true, readOnly: true, payout: 0, grantsReward: false,
-    bossId: BOSS_CANONICAL_ID, totalMs: v.totalMs, budgetMs: v.budgetMs,
+    ok: true, readOnly: true, previewOnly: true, epilogueRequiresRecord: BOSS_DEFEAT_RECORD, payout: 0, grantsReward: false,
+    bossId: BOSS_CANONICAL_ID, totalMs: v.totalMs, cutDurationMs: v.cutDurationMs, fadeMs: v.fadeMs, fadeContract: v.fadeContract, budgetMs: v.budgetMs,
     mobileGuard: guard, timeline,
   };
 }
