@@ -501,7 +501,7 @@ const CSS = `
 .a1v48-cut{position:absolute;inset:0;pointer-events:none;z-index:42;}
 .a1v48-cut[hidden]{display:none;}
 /* v4.9 — 컷신 중 전투 조작 UI(조이스틱·스킬바·회피·벨트) 숨김 — 모바일 844×390 자막·스킵 버튼과 겹침 0 */
-#dungeon.a1v48-cine .dg-joy,#dungeon.a1v48-cine .dg-skillbar,#dungeon.a1v48-cine .dg-dodge,#dungeon.a1v48-cine .dg-belt,#dungeon.a1v48-cine .dg-attack{opacity:0 !important;pointer-events:none !important;}
+#dungeon.a1v48-cine .dg-joy,#dungeon.a1v48-cine .dg-skillbar,#dungeon.a1v48-cine .dg-dodge,#dungeon.a1v48-cine .dg-belt,#dungeon.a1v48-cine .dg-attack,#dungeon.a1v48-cine .dg-vact,#dungeon.a1v48-cine .dg-interact,#dungeon.a1v48-cine .dg-vlabels,#dungeon.a1v48-cine .dg-tut,#dungeon.a1v48-cine .dg-tut-reopen,#dungeon.a1v48-cine .dg-boss-clear{opacity:0 !important;pointer-events:none !important;}
 .a1v48-cut i.bar{position:absolute;left:0;right:0;height:11%;background:#000;opacity:.92;}
 .a1v48-cut i.bar.t{top:0;} .a1v48-cut i.bar.b{bottom:0;}
 .a1v48-sub{position:absolute;left:50%;bottom:13.5%;transform:translateX(-50%);width:min(720px,84vw);text-align:center;background:linear-gradient(180deg,rgba(6,6,8,.78),rgba(4,4,6,.86));border:1px solid rgba(201,165,74,.45);border-radius:4px;padding:8px 16px 9px;box-shadow:0 6px 22px rgba(0,0,0,.6);}
