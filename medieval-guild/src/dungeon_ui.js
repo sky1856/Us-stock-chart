@@ -1635,8 +1635,9 @@ function equipTab(st, dg) {
   };
   const sh = shieldStyleOf(gearSummary, heroCls);
   const shGr = normalizeGrade(sh.grade);
+  const shStats = sh.stats ? Object.entries(sh.stats).map(([k, v]) => `${({ def: '방어', hp: '생명력', mp: '마나', atk: '공격력', crit: '치명타', speed: '이동' }[k] || k)} +${k === 'crit' ? Math.round(v * 100) + '%' : v}`).join(' · ') : '';
   const shieldPlate = sh.active && heroCls === 'warrior'
-    ? `<div class="dg-eq-slot gbag-slot gbag-auto g-${shGr}" title="${esc(sh.name)} — 직업·등급 연동 3D 자동 방패(장착 조작 없음)">
+    ? `<div class="dg-eq-slot gbag-slot gbag-auto g-${shGr}" data-shield-shape="${esc(sh.shapeId || '')}" title="${esc(sh.name)} — ${esc(shStats)} · 직업·등급 연동 3D 자동 방패(장착 조작 없음)">
         <span class="plate"><span class="plate-in"><img src="./assets/icons/shield.png" alt=""></span></span>
         <span class="lbl"><b>방패</b> · <span class="gc-${shGr}">${GRADE_LABEL[sh.grade] || '일반'}</span></span></div>`
     : `<div class="dg-eq-slot gbag-slot gbag-locked empty" title="방패 — 이 직업은 방패를 들지 않습니다">

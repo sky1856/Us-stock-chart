@@ -1343,8 +1343,9 @@ export function registerGear(ctxKit) {
       items.push({ geo: G.box(0.44, 0.040, 0.010), mat: mats_.steelEdge, pre: [0, 0.10, 0.022] });
       // 팔 걸이 가죽 (뒤쪽)
       for (const yy of [0.02, -0.14]) { const st = G.box(0.20, 0.035, 0.012); G.trs(st, [0, yy, -0.024]); items.push({ geo: st, mat: mats_.leatherDark }); }
-      // 방패 평면 XY(법선 +Z) → 왼팔 T포즈 바깥(+Y) 향하도록: local Z→world +Y, local Y→world +X
-      const M = new THREE.Matrix4().makeBasis(V(THREE, 0, 0, 1), V(THREE, 1, 0, 0), V(THREE, 0, 1, 0));
+      // 방패 평면 XY(법선 +Z) → 왼팔 T포즈 바깥(+Y) 향하도록. v83 상하 180° 보정:
+      // 로컬 +Y(넓은 윗변)→모델 -X, 로컬 -Y(뾰족한 끝)→모델 +X(Idle 포즈에서 아래) — gear_detail_v2 GD2_shield_v2 와 동일 행렬.
+      const M = new THREE.Matrix4().makeBasis(V(THREE, 0, 0, -1), V(THREE, -1, 0, 0), V(THREE, 0, 1, 0));
       M.setPosition(0.585, L.e[1] + 0.082, L.e[2] - 0.02);
       for (const it of items) { if (it.pre) { G.trs(it.geo, it.pre); delete it.pre; } it.geo.applyMatrix4(M); }
       return block(ctx, items, 'DEF-handL');
