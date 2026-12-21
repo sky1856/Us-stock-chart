@@ -1,7 +1,9 @@
 // CCC4 — 1막 드롭 밸런스(출처별 확률·등급 가중치·천장·기대값) 순수 로직 팩
 // 순수 ES module. DOM/Math.random 없음. 숫자는 테스트 가설이며 본편 통합·실기기 검증을 대체하지 않는다.
 // 추첨은 주입된 rng(함수 또는 {next()})만 사용하고, 잘못된 rng 출력에서는 대체 지급하지 않는다.
-// 영수증 키는 외부 receiptId를 받지 않고 runId+출처로 내부 생성해 재전송 중복 지급을 막는다.
+// 영수증 키는 외부 receiptId를 받지 않고, 전투 시스템이 발급한 처치 이벤트 ID(defeatEventId)+출처로
+// 내부 생성한다. 같은 회차·같은 출처의 두 번째 처치도 이벤트가 다르면 정상 지급하고,
+// 같은 처치 이벤트의 재전송만 중복으로 막는다. 발급 이벤트 ID가 없으면 지급하지 않는다(fail-closed).
 export const VERIFICATION_LEVELS = Object.freeze({
   data: 'module-qa-only', integration: 'not-verified', device: 'not-verified',
 });
@@ -187,9 +189,19 @@ function roll(next) {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1 ? v : null;
 }
 
+const EVENT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{2,79}$/;
+const OWN_RECEIPT_RE = /^act1_drop:([A-Za-z0-9][A-Za-z0-9_-]{2,79}):([a-z][a-z0-9_]{2,47})$/;
+// 정본 영수증 키: 발급된 처치 이벤트 1건당 정확히 1개. runId는 키에 넣지 않는다
+// (재접속으로 회차가 바뀌어도 같은 처치 이벤트는 같은 키로 중복 차단되어야 한다).
+export function receiptIdFor(defeatEventId, sourceId) {
+  if (typeof defeatEventId !== 'string' || !EVENT_ID_RE.test(defeatEventId)) return null;
+  if (!getProfile(sourceId)) return null;
+  return `act1_drop:${defeatEventId}:${sourceId}`;
+}
+
 export function planDrop(input) {
   const req = snapshotObject(input, ['sourceId', 'zoneId', 'playerLevel', 'enemyLevel',
-    'magicFindPct', 'partySize', 'pityCount', 'runId', 'claimedReceiptIds', 'rng']);
+    'magicFindPct', 'partySize', 'pityCount', 'runId', 'defeatEventId', 'claimedReceiptIds', 'rng']);
   if (!req) return fail('request-shape');
   const profile = getProfile(req.sourceId);
   if (!profile) return fail('source-unknown');
@@ -202,16 +214,21 @@ export function planDrop(input) {
   if (!isNum(mf, 0, CAPS.magicFindPct) || !isInt(party, 1, CAPS.partySize)
     || !isInt(pity, 0, CAPS.pityCount)) return fail('request-range');
   if (typeof req.runId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/.test(req.runId)) return fail('run-id');
-  const receiptId = `act1_drop:${req.runId}:${profile.id}`;
+  // 발급된 처치 이벤트 ID가 없거나 형식이 틀리면 중복 여부를 판정할 수 없으므로 지급하지 않는다.
+  const receiptId = receiptIdFor(req.defeatEventId, profile.id);
+  if (!receiptId) return fail('defeat-event-id');
   const claimed = req.claimedReceiptIds === undefined ? [] : snapshotArray(req.claimedReceiptIds, 10000);
   if (!claimed) return fail('claimed-shape');
   const own = claimed.filter((c) => typeof c === 'string' && c.startsWith('act1_drop:'));
   if (claimed.some((c) => typeof c !== 'string' || c.length === 0)) return fail('claimed-entry');
-  if (own.some((c) => !/^act1_drop:[A-Za-z0-9][A-Za-z0-9_-]{2,63}:[a-z][a-z0-9_]{2,47}$/.test(c))) return fail('claimed-forged');
+  if (own.some((c) => !OWN_RECEIPT_RE.test(c))) return fail('claimed-forged');
   if (new Set(own).size !== own.length) return fail('claimed-duplicate');
+  // 같은 처치 이벤트가 다른 출처로 이미 정산됐으면 이벤트 재사용이므로 지급하지 않는다.
+  const sameEvent = own.filter((c) => OWN_RECEIPT_RE.exec(c)[1] === req.defeatEventId);
+  if (sameEvent.some((c) => c !== receiptId)) return fail('defeat-event-source-mismatch');
   if (own.includes(receiptId)) {
     return Object.freeze({ ok: true, reason: 'already-claimed', duplicate: true, gear: null,
-      silver: 0, xp: 0, receiptId, pityCount: pity });
+      silver: 0, xp: 0, receiptId, defeatEventId: req.defeatEventId, pityCount: pity });
   }
   const next = readRng(req.rng);
   if (!next) return fail('rng-shape');
@@ -243,8 +260,9 @@ export function planDrop(input) {
   const rarePlus = gear && GRADES.indexOf(gear.grade) >= GRADES.indexOf('rare');
   return Object.freeze({
     ok: true, reason: null, duplicate: false, gear, silver, xp, receiptId,
+    defeatEventId: req.defeatEventId,
     gearChancePct, pityCount: rarePlus ? 0 : pity + 1,
-    // 통합 조건: 장비·은화·경험치·영수증·천장 카운터를 한 번에 저장해야 한다.
-    atomicSave: Object.freeze(['gear', 'silver', 'xp', 'receiptId', 'pityCount']),
+    // 통합 조건: 장비·은화·경험치·영수증(처치 이벤트 키)·천장 카운터를 한 번에 저장해야 한다.
+    atomicSave: Object.freeze(['gear', 'silver', 'xp', 'receiptId', 'defeatEventId', 'pityCount']),
   });
 }
