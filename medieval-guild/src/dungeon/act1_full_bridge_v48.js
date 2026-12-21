@@ -114,8 +114,12 @@ export function applyZoneKills(work, zone, count) {
   if (zone === 'blood_wasteland') {
     const prev = c.kill_blood_wasteland || 0;
     inc('kill_blood_wasteland', n); inc('kill_blood_wolf', n);
-    inc('kill_bandit', Math.floor((prev + n) / 3) - Math.floor(prev / 3));
+    inc('kill_bandit', Math.floor((prev + n) / 2) - Math.floor(prev / 2));
     inc('collect_moon_herb', Math.floor((prev + n) / 2) - Math.floor(prev / 2));
+    // 본편 1막 야외 필드(피의 황무지 = field 0)는 저주받은 숲(field 1)이 관문 보스로 잠겨 있어
+    // 깊은 구역(제단·녹슨 열쇠)을 황무지 사냥의 후반부에서도 열어 준다.
+    if (prev + n >= 8 && !c.interact_tainted_altar) c.interact_tainted_altar = 1;
+    if (prev + n >= 10) c.collect_rusty_key = Math.min(1, Math.max(c.collect_rusty_key || 0, 1));
   } else if (zone === 'cursed_forest') {
     const prev = c.kill_cursed_forest || 0;
     inc('kill_cursed_forest', n); inc('kill_bandit', n);
@@ -315,7 +319,7 @@ export function chapterTriggerMet(chapterId, snap, ledger) {
     case 'ch01_descent': return zone === 'goddess_shrine';
     case 'ch02_gate': return inTown ? nearGate : deeper(zone);
     case 'ch03_wasteland': return zone === 'blood_wasteland' || zone === 'cursed_forest' || ['catacombs', 'blood_corridor', 'abyss_altar'].includes(zone);
-    case 'ch04_forest': return zone === 'cursed_forest' || ['catacombs', 'blood_corridor', 'abyss_altar'].includes(zone);
+    case 'ch04_forest': return zone === 'cursed_forest' || ['catacombs', 'blood_corridor', 'abyss_altar'].includes(zone) || (zone === 'blood_wasteland' && ((ledger.counters && ledger.counters.kill_blood_wasteland) || 0) >= 5);
     case 'ch05_return': return inTown || ZONE_INFO[zone].order >= 3;
     case 'ch06_catacombs': return ['catacombs', 'blood_corridor', 'abyss_altar'].includes(zone);
     case 'ch07_corridor': return ['blood_corridor', 'abyss_altar'].includes(zone);
@@ -334,6 +338,7 @@ export function applyChapterComplete(work, chapterId, choiceId, level) {
   if (!work.receipts.includes(res.receiptId)) work.receipts.push(res.receiptId);
   if (res.affinityNpc) work.affinity[res.affinityNpc] = (work.affinity[res.affinityNpc] || 0) + (res.affinityDelta || 0);
   if (chapterId === 'ch01_descent') work.counters.interact_goddess_shrine = Math.max(work.counters.interact_goddess_shrine || 0, 1);
+  if (chapterId === 'ch04_forest') work.counters.zone_cursed_forest = Math.max(work.counters.zone_cursed_forest || 0, 1);
   if (chapterId === 'ch05_return') work.counters.collect_prayer_candle = Math.max(work.counters.collect_prayer_candle || 0, 1);
   return res;
 }
