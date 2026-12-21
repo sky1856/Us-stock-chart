@@ -74,6 +74,129 @@ check('merge proto key reject', planConflictMerge({
   local: { versionVector: JSON.parse('{"__proto__":1}'), receiptIds: [], silverText: '1' },
   remote: { versionVector: {}, receiptIds: [], silverText: '1' },
 }).ok === false);
+check('merge dominance no review', mergeLocal.needsReview === false);
+
+// DOT 반례: 두 기기가 각각 다른 보상으로 100→110. 같은 잔액이라도 거래가
+// 다르면 자동 확정 금지 — 영수증 2개인데 잔액 110이면 한 보상분이 없다.
+const dotCounter = planConflictMerge({
+  local: { versionVector: { phone: 2, pc: 1 }, receiptIds: ['reward-a'], silverText: '110' },
+  remote: { versionVector: { phone: 1, pc: 2 }, receiptIds: ['reward-b'], silverText: '110' },
+});
+check('DOT counterexample unverified review', dotCounter.ok && dotCounter.receiptIds.length === 2
+  && dotCounter.silverText === '110' && dotCounter.needsReview === true
+  && dotCounter.settlementIssues.includes('unverified-settlement-divergence'));
+const dotCounterTx = planConflictMerge({
+  local: {
+    versionVector: { phone: 2, pc: 1 }, receiptIds: ['reward-a'], silverText: '110',
+    baseSilverText: '100', settlements: [{ receiptId: 'reward-a', amountText: '10' }],
+  },
+  remote: {
+    versionVector: { phone: 1, pc: 2 }, receiptIds: ['reward-b'], silverText: '110',
+    baseSilverText: '100', settlements: [{ receiptId: 'reward-b', amountText: '10' }],
+  },
+});
+check('DOT counterexample tx sum mismatch', dotCounterTx.ok && dotCounterTx.needsReview === true
+  && dotCounterTx.expectedSilverText === '120' && dotCounterTx.silverText === '110'
+  && dotCounterTx.settlementVerified === false
+  && dotCounterTx.settlementIssues.includes('merged-balance-mismatch'));
+
+// 거래 합계·영수증·잔액이 정합하면 동시 변경이어도 자동 확정 가능
+const mergeVerified = planConflictMerge({
+  local: {
+    versionVector: { phone: 3, pc: 1 }, receiptIds: ['reward-a', 'reward-b'], silverText: '109.95896',
+    baseSilverText: '100',
+    settlements: [
+      { receiptId: 'reward-a', amountText: '9.75' },
+      { receiptId: 'reward-b', amountText: '0.20896' },
+    ],
+  },
+  remote: {
+    versionVector: { phone: 2, pc: 2 }, receiptIds: ['reward-b'], silverText: '100.20896',
+    baseSilverText: '100',
+    settlements: [{ receiptId: 'reward-b', amountText: '0.20896' }],
+  },
+});
+check('merge tx verified precision', mergeVerified.ok && mergeVerified.needsReview === false
+  && mergeVerified.settlementVerified === true && mergeVerified.silverText === '109.95896'
+  && mergeVerified.expectedSilverText === '109.95896');
+
+// 같은 영수증인데 거래 금액이 다르면 합계가 같아도 검토
+const amountConflict = planConflictMerge({
+  local: {
+    versionVector: { phone: 2, pc: 1 }, receiptIds: ['a', 'b'], silverText: '120', baseSilverText: '100',
+    settlements: [{ receiptId: 'a', amountText: '10' }, { receiptId: 'b', amountText: '10' }],
+  },
+  remote: {
+    versionVector: { phone: 1, pc: 2 }, receiptIds: ['a', 'b'], silverText: '120', baseSilverText: '100',
+    settlements: [{ receiptId: 'a', amountText: '15' }, { receiptId: 'b', amountText: '5' }],
+  },
+});
+check('merge amount conflict review', amountConflict.needsReview === true
+  && amountConflict.settlementIssues.includes('settlement-amount-conflict'));
+
+// 기기 내부 정합 위반(base+합계≠잔액), 영수증-거래 집합 불일치도 검토
+const sideMismatch = planConflictMerge({
+  local: {
+    versionVector: { phone: 3 }, receiptIds: ['a'], silverText: '999', baseSilverText: '100',
+    settlements: [{ receiptId: 'a', amountText: '10' }],
+  },
+  remote: { versionVector: { phone: 2 }, receiptIds: [], silverText: '100' },
+});
+check('merge side balance mismatch review', sideMismatch.needsReview === true
+  && sideMismatch.settlementIssues.includes('local-balance-mismatch'));
+const receiptMismatch = planConflictMerge({
+  local: {
+    versionVector: { phone: 3 }, receiptIds: ['a'], silverText: '110', baseSilverText: '100',
+    settlements: [{ receiptId: 'a', amountText: '10' }, { receiptId: 'ghost', amountText: '5' }],
+  },
+  remote: { versionVector: { phone: 2 }, receiptIds: [], silverText: '100' },
+});
+check('merge settlement receipt mismatch review', receiptMismatch.needsReview === true
+  && receiptMismatch.settlementIssues.includes('local-settlement-receipt-mismatch'));
+
+// 한쪽만 거래 내역이 있고 반대쪽 잔액이 설명되지 않으면 검토
+const oneSided = planConflictMerge({
+  local: {
+    versionVector: { phone: 2, pc: 1 }, receiptIds: ['a', 'b'], silverText: '120', baseSilverText: '100',
+    settlements: [{ receiptId: 'a', amountText: '10' }, { receiptId: 'b', amountText: '10' }],
+  },
+  remote: { versionVector: { phone: 1, pc: 2 }, receiptIds: ['b'], silverText: '115' },
+});
+check('merge one-sided unexplained balance review', oneSided.needsReview === true
+  && oneSided.settlementIssues.includes('remote-balance-mismatch'));
+
+// 인과 관계와 상태 불일치: equal 벡터인데 영수증 다름 / 우세 쪽 영수증 누락
+check('merge equal vector diff receipts review', planConflictMerge({
+  local: { versionVector: { phone: 2 }, receiptIds: ['a'], silverText: '110' },
+  remote: { versionVector: { phone: 2 }, receiptIds: ['b'], silverText: '110' },
+}).needsReview === true);
+check('merge dominant missing receipt review', planConflictMerge({
+  local: { versionVector: { phone: 3 }, receiptIds: ['a'], silverText: '110' },
+  remote: { versionVector: { phone: 2 }, receiptIds: ['a', 'b'], silverText: '120' },
+}).needsReview === true);
+
+// 정산 거래 입력 fail-closed: 중복 receiptId, 0원, getter 미실행
+check('merge duplicate settlement reject', planConflictMerge({
+  local: {
+    versionVector: { phone: 2 }, receiptIds: ['a'], silverText: '110',
+    settlements: [{ receiptId: 'a', amountText: '10' }, { receiptId: 'a', amountText: '10' }],
+  },
+  remote: { versionVector: { phone: 1 }, receiptIds: [], silverText: '100' },
+}).ok === false);
+check('merge zero settlement reject', planConflictMerge({
+  local: {
+    versionVector: { phone: 2 }, receiptIds: ['a'], silverText: '100',
+    settlements: [{ receiptId: 'a', amountText: '0' }],
+  },
+  remote: { versionVector: { phone: 1 }, receiptIds: [], silverText: '100' },
+}).ok === false);
+let txGetterRan = false;
+const evilTx = { receiptId: 'a' };
+Object.defineProperty(evilTx, 'amountText', { get() { txGetterRan = true; throw new Error('boom'); } });
+check('merge settlement getter not executed', planConflictMerge({
+  local: { versionVector: { phone: 2 }, receiptIds: ['a'], silverText: '110', settlements: [evilTx] },
+  remote: { versionVector: { phone: 1 }, receiptIds: [], silverText: '100' },
+}).ok === false && txGetterRan === false);
 
 // 오프라인 큐 멱등
 const queue = planOfflineQueue({

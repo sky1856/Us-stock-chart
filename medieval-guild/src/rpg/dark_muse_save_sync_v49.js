@@ -4,6 +4,9 @@
 // 실제 저장소(localStorage/서버) 접근은 호출자 몫이며, 이 모듈은 계획만 반환한다.
 // 은화는 십진 문자열 정본으로 다루어 287.20896 같은 기존 정밀도를 보존하고,
 // 중복 영수증 재실행은 paid "0"·잔액 불변 계약을 유지한다.
+// 충돌 병합은 잔액만으로 자동 확정하지 않는다: 양쪽 정산 거래(receiptId별
+// 금액) 합계와 영수증 집합, 기준 잔액(baseSilverText)이 병합 잔액과
+// 정합할 때만 자동 확정하고, 검증 불가·불일치면 needsReview로 돌린다.
 
 export const MODULE_ID = 'dark_muse_save_sync_v49';
 export const MODULE_VERSION = '1.5.0';
@@ -235,14 +238,40 @@ function snapshotReceipts(input) {
   return arr;
 }
 
+// 정산 거래 목록 스냅샷: undefined면 "거래 내역 미제공"(검증 불가),
+// 배열이면 receiptId별 금액 맵. 중복 receiptId·0원·getter는 fail-closed.
+function snapshotSettlements(input) {
+  if (input === undefined) return null;
+  const arr = snapshotArray(input);
+  if (!arr || arr.length > LEDGER_MAX_ENTRIES) return undefined;
+  const byId = new Map();
+  for (const item of arr) {
+    const ss = snapshotObject(item, ['receiptId', 'amountText']);
+    if (!ss || !isIdString(ss.receiptId) || byId.has(ss.receiptId)) return undefined;
+    const amount = silverToUnits(ss.amountText);
+    if (amount === null || amount === 0n) return undefined;
+    byId.set(ss.receiptId, amount);
+  }
+  return byId;
+}
+
 function snapshotSide(input) {
-  const s = snapshotObject(input, ['versionVector', 'receiptIds', 'silverText']);
+  const s = snapshotObject(input, ['versionVector', 'receiptIds', 'silverText', 'baseSilverText', 'settlements']);
   if (!s) return null;
   const vv = snapshotVector(s.versionVector);
   const receipts = snapshotReceipts(s.receiptIds);
   const silver = silverToUnits(s.silverText);
   if (!vv || !receipts || silver === null || silver < 0n) return null;
-  return { vv, receipts, silver, silverText: unitsToSilver(silver) };
+  // baseSilverText: 정산 거래 이전의 공통 기준 잔액(선택). settlements와
+  // 함께 오면 base + 거래 합계 === silverText 여야 정합이다.
+  let base = null;
+  if (s.baseSilverText !== undefined) {
+    base = silverToUnits(s.baseSilverText);
+    if (base === null || base < 0n) return null;
+  }
+  const settlements = snapshotSettlements(s.settlements);
+  if (settlements === undefined) return null;
+  return { vv, receipts, silver, silverText: unitsToSilver(silver), base, settlements };
 }
 
 export function planConflictMerge(input) {
@@ -260,7 +289,6 @@ export function planConflictMerge(input) {
   }
   let winner;
   let silverUnits;
-  let needsReview = false;
   if (relation === 'local' || relation === 'equal') {
     winner = relation === 'equal' && remote.silver > local.silver ? 'remote' : 'local';
     silverUnits = winner === 'local' ? local.silver : remote.silver;
@@ -268,17 +296,97 @@ export function planConflictMerge(input) {
     winner = 'remote';
     silverUnits = remote.silver;
   } else {
-    // 동시 변경: 영수증은 합집합(CRDT), 은화는 큰 쪽을 택하되 검토 플래그.
-    // 양쪽 모두 지출했을 수 있어 자동 확정하지 않는다.
+    // 동시 변경: 영수증은 합집합(CRDT), 은화는 큰 쪽을 후보로 둔다.
+    // 자동 확정 여부는 아래 거래 합계·영수증 정합 검증이 결정한다.
     winner = 'merged';
     silverUnits = local.silver > remote.silver ? local.silver : remote.silver;
-    needsReview = local.silver !== remote.silver;
   }
+
+  // --- 정산 거래·영수증·잔액 정합 검증 (fail-closed) ---
+  // 같은 잔액이라도 거래가 다르면 자동 확정하지 않는다. 예: 두 기기가
+  // 각각 다른 보상으로 100→110이 되면 영수증 합집합 2개의 기대 잔액은
+  // 120이라 110과 불일치하므로 needsReview다(한 보상분이 잔액에 없는데
+  // 지급 완료로 남는 것을 막는다).
+  const issues = [];
+  const localSet = new Set(local.receipts);
+  const remoteSet = new Set(remote.receipts);
+  const localOnly = local.receipts.filter((id) => !remoteSet.has(id));
+  const remoteOnly = remote.receipts.filter((id) => !localSet.has(id));
+  // 버전 벡터가 말하는 인과 관계와 상태가 어긋나면 금액이 맞아도 검토.
+  if (relation === 'equal' && (localOnly.length > 0 || remoteOnly.length > 0 || local.silver !== remote.silver)) {
+    issues.push('equal-vector-state-mismatch');
+  }
+  if (relation === 'local' && remoteOnly.length > 0) issues.push('dominant-missing-receipts');
+  if (relation === 'remote' && localOnly.length > 0) issues.push('dominant-missing-receipts');
+
+  const sides = [['local', local], ['remote', remote]];
+  const baseCandidates = new Set(); // 명시 base 또는 silver-거래합계로 역산한 base
+  const unionSettlements = new Map();
+  let amountConflict = false;
+  for (const [name, side] of sides) {
+    if (side.base !== null) baseCandidates.add(side.base);
+    if (side.settlements === null) continue;
+    const receiptSet = name === 'local' ? localSet : remoteSet;
+    if (side.settlements.size !== receiptSet.size
+      || [...side.settlements.keys()].some((id) => !receiptSet.has(id))) {
+      issues.push(name + '-settlement-receipt-mismatch');
+    }
+    let sum = 0n;
+    for (const [id, amount] of side.settlements) {
+      sum += amount;
+      if (unionSettlements.has(id) && unionSettlements.get(id) !== amount) amountConflict = true;
+      else unionSettlements.set(id, amount);
+    }
+    const derivedBase = side.silver - sum;
+    if (derivedBase < 0n) issues.push(name + '-negative-base');
+    if (side.base !== null && side.base !== derivedBase) issues.push(name + '-balance-mismatch');
+    baseCandidates.add(derivedBase);
+  }
+  if (amountConflict) issues.push('settlement-amount-conflict');
+  if (baseCandidates.size > 1) issues.push('base-mismatch');
+  // 거래 내역이 한쪽에만 있어도, 금액을 아는 영수증만으로 각 기기 잔액이
+  // base + 자기 영수증 합계와 맞는지 확인한다(설명 안 되는 잔액 차이 차단).
+  if (baseCandidates.size === 1 && !amountConflict) {
+    const base = [...baseCandidates][0];
+    for (const [name, side] of sides) {
+      if (!side.receipts.every((id) => unionSettlements.has(id))) continue;
+      let expectedSide = base;
+      for (const id of side.receipts) expectedSide += unionSettlements.get(id);
+      if (expectedSide !== side.silver && !issues.includes(name + '-balance-mismatch')) {
+        issues.push(name + '-balance-mismatch');
+      }
+    }
+  }
+
+  // 병합 기대 잔액 = 공통 base + 합집합 영수증의 거래 합계.
+  // 모든 영수증의 금액을 알고 base가 하나로 특정될 때만 계산 가능하다.
+  const coverageComplete = mergedReceipts.every((id) => unionSettlements.has(id));
+  let expectedUnits = null;
+  if (coverageComplete && baseCandidates.size === 1 && !amountConflict) {
+    expectedUnits = [...baseCandidates][0];
+    for (const id of mergedReceipts) expectedUnits += unionSettlements.get(id);
+    if (expectedUnits !== silverUnits) issues.push('merged-balance-mismatch');
+  }
+  const settlementVerified = expectedUnits !== null
+    && expectedUnits === silverUnits
+    && !issues.some((i) => i.includes('settlement') || i.includes('balance') || i.includes('base'));
+
+  // 동시 변경에서 거래가 갈렸거나 잔액이 갈렸는데 합계로 증명되지 않으면
+  // (거래 내역 미제공 포함) 자동 확정 금지.
+  if (relation === 'concurrent' && !settlementVerified
+    && (localOnly.length > 0 || remoteOnly.length > 0 || local.silver !== remote.silver)
+    && issues.length === 0) {
+    issues.push('unverified-settlement-divergence');
+  }
+
   return {
     ok: true,
     relation,
     winner,
-    needsReview,
+    needsReview: issues.length > 0,
+    settlementVerified,
+    settlementIssues: issues,
+    expectedSilverText: expectedUnits === null ? null : unitsToSilver(expectedUnits),
     mergedVector,
     receiptIds: mergedReceipts,
     silverText: unitsToSilver(silverUnits),
