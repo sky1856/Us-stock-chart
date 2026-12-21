@@ -13,6 +13,7 @@ export const TRIGGER_KINDS = Object.freeze(['arena_enter', 'hp_threshold', 'enra
 export const MAX_ELAPSED_SEC = 3600;
 
 // 순서(order)가 곧 발동 순서다. hpThreshold는 단조 감소, 격노는 시간 또는 HP 조건.
+// 단 격노는 선택 트리거다: 격노 전에 처치하면 격노 컷신 없이 격파(엔딩) 컷신이 발동해야 한다.
 export const ACT1_BOSS_CUTSCENE_TRIGGERS = Object.freeze([
   Object.freeze({ id: 'boss_intro', order: 1, kind: 'arena_enter', hpThreshold: 100, cutsceneId: 'act1_boss_intro', label: '아즈고라스 등장', skippableFirstView: false, priority: 90 }),
   Object.freeze({ id: 'boss_phase2', order: 2, kind: 'hp_threshold', hpThreshold: 70, cutsceneId: 'act1_boss_phase2', label: '피의 각성', skippableFirstView: false, priority: 80 }),
@@ -115,21 +116,26 @@ export function planTriggerCheck(input) {
   if (!seen || !records) return { ok: false, reason: 'invalid-ledger', fired: [] };
   if (new Set(seen).size !== seen.length) return { ok: false, reason: 'duplicate-seen', fired: [] };
   for (const id of seen) if (!getTrigger(id)) return { ok: false, reason: 'unknown-seen-trigger', fired: [] };
-  // 접두사 강제: 뒤 트리거를 봤는데 앞 트리거 기록이 없으면 위조 상태로 거부
+  // 접두사 강제: 뒤 트리거를 봤는데 앞 트리거 기록이 없으면 위조 상태로 거부.
+  // 예외: 격노 없이 처치한 경우 boss_defeat만 있고 boss_enrage가 없는 상태는 정상이다.
   const seenSet = new Set(seen);
   for (const t of ACT1_BOSS_CUTSCENE_TRIGGERS)
     if (seenSet.has(t.id))
       for (const u of ACT1_BOSS_CUTSCENE_TRIGGERS)
-        if (u.order < t.order && !seenSet.has(u.id)) return { ok: false, reason: 'seen-not-prefix', fired: [] };
+        if (u.order < t.order && !seenSet.has(u.id) && !(t.id === 'boss_defeat' && u.id === 'boss_enrage'))
+          return { ok: false, reason: 'seen-not-prefix', fired: [] };
 
   const fired = [];
+  const defeatDue = s.hpPct === 0 && records.includes(ACT1_BOSS_DEFEAT_RECORD);
   for (const t of ACT1_BOSS_CUTSCENE_TRIGGERS) {
     if (seenSet.has(t.id)) continue;
     let due = false;
     if (t.kind === 'arena_enter') due = s.inArena;
     else if (t.kind === 'hp_threshold') due = s.inArena && s.hpPct <= t.hpThreshold;
-    else if (t.kind === 'enrage') due = s.inArena && s.hpPct > 0 && (s.hpPct <= t.hpThreshold || elapsed >= t.enrageAfterSec);
-    else if (t.kind === 'defeat') due = s.hpPct === 0 && records.includes(ACT1_BOSS_DEFEAT_RECORD);
+    else if (t.kind === 'enrage') due = !seenSet.has('boss_defeat') && s.inArena && s.hpPct > 0 && (s.hpPct <= t.hpThreshold || elapsed >= t.enrageAfterSec);
+    else if (t.kind === 'defeat') due = defeatDue;
+    // 격노 전에 처치: 격노는 건너뛰고 격파(엔딩) 컷신으로 진행한다 (격노 미발동이 엔딩을 막으면 안 됨)
+    if (!due && t.kind === 'enrage' && defeatDue) continue;
     if (!due) break; // 순서 보장: 앞 트리거가 아직이면 뒤도 발동하지 않는다
     fired.push({ triggerId: t.id, cutsceneId: t.cutsceneId, order: t.order, priority: t.priority, receiptId: receiptIdFor(t.id) });
   }
@@ -153,10 +159,14 @@ export function planMarkSeen(input) {
   const receiptId = receiptIdFor(s.triggerId);
   if (seen.includes(s.triggerId))
     return { ok: true, duplicate: true, triggerId: s.triggerId, receiptId, nextSeenTriggerIds: seen, atomicSave: ['seenTriggerIds'] };
-  // 앞 트리거를 건너뛴 기록은 거부 (순서 위조 방지)
+  // 격파를 이미 본 뒤 격노를 기록하는 것은 거부 (처치 후 격노 없음)
+  if (s.triggerId === 'boss_enrage' && seen.includes('boss_defeat')) return { ok: false, reason: 'defeat-already-seen' };
+  // 앞 트리거를 건너뛴 기록은 거부 (순서 위조 방지).
+  // 예외: 격노 없이 처치하면 boss_enrage 없이 boss_defeat 기록이 가능하다.
   const t = getTrigger(s.triggerId);
   for (const u of ACT1_BOSS_CUTSCENE_TRIGGERS)
-    if (u.order < t.order && !seen.includes(u.id)) return { ok: false, reason: 'seen-not-prefix' };
+    if (u.order < t.order && !seen.includes(u.id) && !(t.id === 'boss_defeat' && u.id === 'boss_enrage'))
+      return { ok: false, reason: 'seen-not-prefix' };
   return { ok: true, duplicate: false, triggerId: s.triggerId, receiptId, nextSeenTriggerIds: [...seen, s.triggerId], atomicSave: ['seenTriggerIds'] };
 }
 

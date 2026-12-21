@@ -99,5 +99,26 @@ eq('enrage 첫 시청 스킵 가능', planSkip({ triggerId: 'boss_enrage', viewC
 eq('재시청 스킵 가능', planSkip({ triggerId: 'boss_intro', viewCount: 1 }).canSkip === true);
 eq('거대 viewCount 거부', !planSkip({ triggerId: 'boss_intro', viewCount: 1e250 }).ok);
 
+// 격노 없이 격파 (닷 보완): 격노 전 처치해도 엔딩 컷신이 빠지면 안 된다
+const seen3 = ['boss_intro', 'boss_phase2', 'boss_phase3'];
+const noEnrageKill = planTriggerCheck({ ...base, hpPct: 0, elapsedSec: 120, seenTriggerIds: seen3, records: [ACT1_BOSS_DEFEAT_RECORD] });
+eq('격노 없이 격파 엔딩 발동', noEnrageKill.ok && noEnrageKill.fired.map((f) => f.triggerId).join() === 'boss_defeat');
+eq('격노 없이 격파 nextSeen', noEnrageKill.nextSeenTriggerIds.join() === 'boss_intro,boss_phase2,boss_phase3,boss_defeat');
+// 한 프레임 전멸(미시청→격파): 격노만 건너뛰고 나머지 순서대로
+const oneFrameKill = planTriggerCheck({ ...base, hpPct: 0, elapsedSec: 60, records: [ACT1_BOSS_DEFEAT_RECORD] });
+eq('한 프레임 격파 격노만 스킵', oneFrameKill.fired.map((f) => f.triggerId).join() === 'boss_intro,boss_phase2,boss_phase3,boss_defeat');
+// 격노 없이 격파 후 저장→재접속: 상태 정상 인정, 중복 발동 0
+const restoredNoEnrage = JSON.parse(JSON.stringify(noEnrageKill.nextSeenTriggerIds));
+const recheck = planTriggerCheck({ ...base, hpPct: 0, elapsedSec: 120, seenTriggerIds: restoredNoEnrage, records: [ACT1_BOSS_DEFEAT_RECORD] });
+eq('격노 없는 격파 재접속 중복 0', recheck.ok && recheck.fired.length === 0);
+// 기록 없으면 격노 스킵으로 엔딩이 열리지도 않는다
+eq('기록 없으면 격노 스킵해도 엔딩 없음', planTriggerCheck({ ...base, hpPct: 0, elapsedSec: 120, seenTriggerIds: seen3, records: [] }).fired.length === 0);
+// 격파 seen인데 phase3까지 없으면 여전히 위조
+eq('격파만 있는 seen 위조 거부', !planTriggerCheck({ ...base, hpPct: 0, seenTriggerIds: ['boss_intro', 'boss_defeat'], records: [ACT1_BOSS_DEFEAT_RECORD] }).ok);
+// markSeen: 격노 없이 격파 기록 가능, 격파 후 격노 기록 거부
+eq('markSeen 격노 없이 격파', planMarkSeen({ triggerId: 'boss_defeat', seenTriggerIds: seen3 }).duplicate === false);
+eq('markSeen 격파 후 격노 거부', !planMarkSeen({ triggerId: 'boss_enrage', seenTriggerIds: restoredNoEnrage }).ok);
+eq('markSeen 격파 중복 0', planMarkSeen({ triggerId: 'boss_defeat', seenTriggerIds: restoredNoEnrage }).duplicate === true);
+
 console.log(`QA ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
