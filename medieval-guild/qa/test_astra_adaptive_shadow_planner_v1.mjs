@@ -17,4 +17,7 @@ for(let i=0;i<500;i++){
 const a=plan({...base,count:1,bounds:[{x:0,y:0,radius:10}]}).cascades[0];
 const b=plan({...base,count:1,bounds:[{x:a.texel*.4,y:-a.texel*.4,radius:10}]}).cascades[0];
 assert.equal(a.x,b.x);assert.equal(a.y,b.y);
-console.log('1507 assertions passed');
+assert.throws(()=>plan({...base,near:1,far:1+Number.EPSILON,count:4,bounds:Array(4).fill(base.bounds[0])}),RangeError);
+assert.equal(Object.is(b.y,0),true);
+assert.equal(Object.is(plan({...base,count:1,bounds:[{x:-0,y:-0,radius:10}]}).cascades[0].x,0),true);
+console.log('1510 assertions passed');
