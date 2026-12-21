@@ -159,6 +159,100 @@ export function planAuditRun(input, deps) {
   return ok({ steps: Object.freeze(steps), checkCount: steps.length * AUDIT_CHECKS.length });
 }
 
+// Conversion contract between the v1.1.0 audit output (#464:
+// { ok, pass, findings: [{ severity: 'error'|'warn', code, detail }] })
+// and this layer's finding input ({ check, severity, evidence,
+// suggestion }). Every #464 code is mapped explicitly; an unknown code
+// fails closed instead of being silently dropped or mis-graded.
+export const AUDIT_CONVERSION = Object.freeze({
+  'module-id-missing': Object.freeze({ check: 'block-meta', severity: 'blocker', suggestion: 'export MODULE_ID' }),
+  'module-id-mismatch': Object.freeze({ check: 'block-meta', severity: 'blocker', suggestion: 'align MODULE_ID with manifest id' }),
+  'module-version-missing': Object.freeze({ check: 'version-conflict', severity: 'blocker', suggestion: 'export MODULE_VERSION' }),
+  'block-meta-missing': Object.freeze({ check: 'block-meta', severity: 'minor', suggestion: 'add BLOCK_META with deps' }),
+  'direct-import': Object.freeze({ check: 'hidden-import', severity: 'major', suggestion: 'inject via deps (import 0)' }),
+  'hidden-import': Object.freeze({ check: 'hidden-import', severity: 'major', suggestion: 'inject via deps (import 0)' }),
+  'math-random': Object.freeze({ check: 'math-random', severity: 'blocker', suggestion: 'use seeded deterministic RNG' }),
+  'dom-global': Object.freeze({ check: 'fail-closed', severity: 'blocker', suggestion: 'remove DOM global from pure module' }),
+  'throw-only-errors': Object.freeze({ check: 'throw-convention', severity: 'minor', suggestion: 'return { ok:false, reason }' }),
+  'dispose-missing': Object.freeze({ check: 'dispose-idempotent', severity: 'blocker', suggestion: 'add idempotent dispose()' }),
+  'update-missing': Object.freeze({ check: 'dispose-idempotent', severity: 'minor', suggestion: 'add update/step for lifecycle block' }),
+  'duplicate-module-id': Object.freeze({ check: 'block-meta', severity: 'blocker', suggestion: 'make MODULE_ID unique' }),
+  'factory-naming': Object.freeze({ check: 'block-meta', severity: 'info', suggestion: 'name factories createXxx' }),
+  'version-collision': Object.freeze({ check: 'version-conflict', severity: 'major', suggestion: 'give each module a distinct MODULE_VERSION' }),
+  'pipeline-unregistered': Object.freeze({ check: 'unregistered-subsystem', severity: 'blocker', suggestion: 'register in pipeline stages' }),
+});
+
+// Adapt one #464 audit result. Three states stay distinct and are never
+// collapsed into "pass": audit not run (no result), audit failed
+// (ok:false), audit completed (ok:true, findings converted — possibly
+// empty, which only then means "no findings").
+export function adaptAuditResult(input) {
+  const s = snapInput(input);
+  if (!s) return fail('audit-shape');
+  if (s.audit === undefined || s.audit === null)
+    return ok({ auditStatus: 'not-run', findings: Object.freeze([]), verdict: null });
+  const a = s.audit;
+  if (typeof a !== 'object' || Array.isArray(a) || typeof a.ok !== 'boolean') return fail('audit-shape');
+  if (a.ok === false)
+    return ok({ auditStatus: 'failed', findings: Object.freeze([]), verdict: null, reason: typeof a.reason === 'string' ? a.reason : 'audit-failed' });
+  if (!Array.isArray(a.findings) || a.findings.length > LIMITS.findings) return fail('audit-shape');
+  const findings = [];
+  for (const f of a.findings) {
+    if (!f || (f.severity !== 'error' && f.severity !== 'warn')
+      || typeof f.code !== 'string' || typeof f.detail !== 'string'
+      || f.detail.length === 0 || f.detail.length > 500) return fail('audit-finding-shape');
+    const conv = AUDIT_CONVERSION[f.code];
+    if (!conv) return fail('audit-code-unknown', { code: f.code });
+    findings.push(Object.freeze({
+      check: conv.check, severity: conv.severity,
+      evidence: `${f.code}: ${f.detail}`.slice(0, 500), suggestion: conv.suggestion,
+    }));
+  }
+  const graded = gradeFindings({ findings });
+  if (!graded.ok) return graded;
+  return ok({
+    auditStatus: 'completed', findings: graded.findings, counts: graded.counts,
+    verdict: graded.verdict, auditPass: a.pass === true,
+  });
+}
+
+// Run the injected #464 audits and adapt their output in one step, so the
+// two modules are actually connected: missing deps = not-run, a throwing
+// or ok:false audit = failed, converted findings = completed.
+export function runAuditReview(input, deps) {
+  const s = snapInput(input);
+  if (!s || !isPr(s.pr) || !isHead(s.head)) return fail('review-shape');
+  const d = deps && typeof deps === 'object' ? deps : {};
+  const srcDesc = Object.getOwnPropertyDescriptor(d, 'auditModuleSource');
+  const manDesc = Object.getOwnPropertyDescriptor(d, 'auditManifest');
+  if (!srcDesc || typeof srcDesc.value !== 'function'
+    || !manDesc || typeof manDesc.value !== 'function')
+    return ok({ auditStatus: 'not-run', findings: Object.freeze([]), verdict: null, reason: 'deps-missing' });
+  let results;
+  try {
+    results = [];
+    if (s.module !== undefined) results.push(srcDesc.value(s.module));
+    if (s.manifest !== undefined) results.push(manDesc.value({ manifest: s.manifest }));
+  } catch {
+    return ok({ auditStatus: 'failed', findings: Object.freeze([]), verdict: null, reason: 'audit-threw' });
+  }
+  if (results.length === 0)
+    return ok({ auditStatus: 'not-run', findings: Object.freeze([]), verdict: null, reason: 'nothing-to-audit' });
+  const all = [];
+  for (const r of results) {
+    const adapted = adaptAuditResult({ audit: r });
+    if (!adapted.ok) return adapted;
+    if (adapted.auditStatus !== 'completed') return adapted;
+    all.push(...adapted.findings);
+  }
+  const graded = gradeFindings({ findings: all });
+  if (!graded.ok) return graded;
+  return ok({
+    auditStatus: 'completed', findings: graded.findings, counts: graded.counts,
+    verdict: graded.verdict, key: reviewKey(s.pr, s.head),
+  });
+}
+
 // Grade and dedupe findings from an audit run. Unknown severities and
 // malformed findings fail closed; duplicates collapse by fingerprint.
 export function gradeFindings(input) {
@@ -190,6 +284,11 @@ export function planReviewComment(input) {
   const s = snapInput(input);
   if (!s || !isPr(s.pr) || !isHead(s.head) || !Array.isArray(s.findings)
     || s.findings.length > LIMITS.findings) return fail('comment-shape');
+  // An empty finding list may only be posted as "pass" after a completed
+  // audit is confirmed. Not-run / failed / unconfirmed audits hold the
+  // comment instead of publishing a false pass.
+  if (s.auditStatus !== 'completed')
+    return ok({ action: 'hold-audit-unconfirmed', auditStatus: s.auditStatus ?? 'not-run', key: reviewKey(s.pr, s.head) });
   const graded = gradeFindings({ findings: s.findings });
   if (!graded.ok) return graded;
   const key = reviewKey(s.pr, s.head);

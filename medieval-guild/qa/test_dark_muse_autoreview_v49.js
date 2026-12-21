@@ -4,6 +4,7 @@ import {
   ENGINE_VERSION, BLOCK_META, AUDIT_CHECKS, fingerprint, reviewKey,
   planChangeDetection, planAuditRun, gradeFindings, planReviewComment,
   planManifestUpdate, planFailureHandling, appendReviewLedger, planAutoReviewCycle,
+  AUDIT_CONVERSION, adaptAuditResult, runAuditReview,
 } from '../src/rpg/dark_muse_autoreview_v49.js';
 
 let n = 0;
@@ -80,14 +81,75 @@ t('findings graded, deduped, verdict by severity', () => {
 });
 t('review comment starts with MUSE, duplicate suppressed', () => {
   const findings = [{ check: 'hidden-import', severity: 'major', evidence: '#364 imports v47 directly', suggestion: 'inject via deps' }];
-  const r = planReviewComment({ pr: 364, head: 'abcdef1', findings });
+  const r = planReviewComment({ pr: 364, head: 'abcdef1', findings, auditStatus: 'completed' });
   assert.equal(r.action, 'post');
   assert.ok(r.body.startsWith('MUSE 자동 검토'));
   assert.ok(r.body.includes('hidden-import'));
-  const dup = planReviewComment({ pr: 364, head: 'abcdef1', findings, postedFingerprints: [r.bodyFingerprint] });
+  const dup = planReviewComment({ pr: 364, head: 'abcdef1', findings, auditStatus: 'completed', postedFingerprints: [r.bodyFingerprint] });
   assert.equal(dup.action, 'skip-duplicate');
-  const clean = planReviewComment({ pr: 364, head: 'abcdef1', findings: [] });
+  const clean = planReviewComment({ pr: 364, head: 'abcdef1', findings: [], auditStatus: 'completed' });
   assert.ok(clean.body.includes('발견 없음'));
+});
+t('#464 audit output converts via explicit contract', () => {
+  // Exact #464 shape: error/warn + code/detail, pass flag.
+  const audit = {
+    ok: true, pass: false,
+    findings: [
+      { severity: 'error', code: 'pipeline-unregistered', detail: '7개 모듈 미등록' },
+      { severity: 'warn', code: 'direct-import', detail: '../v47.js 직접 import' },
+      { severity: 'warn', code: 'block-meta-missing', detail: 'BLOCK_META 없음' },
+    ],
+  };
+  const r = adaptAuditResult({ audit });
+  assert.equal(r.ok, true);
+  assert.equal(r.auditStatus, 'completed');
+  assert.equal(r.verdict, 'changes-requested');
+  assert.deepEqual(r.findings.map(f => [f.check, f.severity]), [
+    ['unregistered-subsystem', 'blocker'],
+    ['hidden-import', 'major'],
+    ['block-meta', 'minor'],
+  ]);
+  assert.ok(r.findings.every(f => f.evidence.includes(': ') && f.suggestion.length > 0));
+  assert.equal(adaptAuditResult({ audit: { ok: true, pass: true, findings: [{ severity: 'error', code: 'nope', detail: 'x' }] } }).reason, 'audit-code-unknown');
+  assert.ok(Object.keys(AUDIT_CONVERSION).length >= 15);
+});
+t('not-run / failed / no-findings stay distinct, empty pass held', () => {
+  assert.equal(adaptAuditResult({}).auditStatus, 'not-run');
+  assert.equal(adaptAuditResult({ audit: null }).auditStatus, 'not-run');
+  const failed = adaptAuditResult({ audit: { ok: false, reason: 'source-required' } });
+  assert.equal(failed.auditStatus, 'failed');
+  assert.equal(failed.verdict, null);
+  const clean = adaptAuditResult({ audit: { ok: true, pass: true, findings: [] } });
+  assert.equal(clean.auditStatus, 'completed');
+  assert.equal(clean.verdict, 'pass');
+  // Empty findings without a confirmed completed audit never post as pass.
+  for (const auditStatus of [undefined, 'not-run', 'failed']) {
+    const held = planReviewComment({ pr: 364, head: 'abcdef1', findings: [], auditStatus });
+    assert.equal(held.action, 'hold-audit-unconfirmed');
+    assert.equal(held.body, undefined);
+  }
+});
+t('runAuditReview connects injected #464 audits end to end', () => {
+  const auditDeps = {
+    auditModuleSource: ({ id }) => ({ ok: true, id, pass: false, findings: [{ severity: 'warn', code: 'throw-only-errors', detail: 'throw 3개' }] }),
+    auditManifest: () => ({ ok: true, pass: true, findings: [] }),
+  };
+  const r = runAuditReview({ pr: 378, head: 'abcdef1', module: { id: 'darkchoco_x', source: '...' }, manifest: [] }, auditDeps);
+  assert.equal(r.auditStatus, 'completed');
+  assert.equal(r.findings.length, 1);
+  assert.equal(r.findings[0].check, 'throw-convention');
+  assert.equal(runAuditReview({ pr: 378, head: 'abcdef1', module: { id: 'x', source: '' } }, {}).auditStatus, 'not-run');
+  assert.equal(runAuditReview({ pr: 378, head: 'abcdef1' }, auditDeps).auditStatus, 'not-run');
+  const throwing = { auditModuleSource: () => { throw new Error('boom'); }, auditManifest: () => ({ ok: true, findings: [] }) };
+  assert.equal(runAuditReview({ pr: 378, head: 'abcdef1', module: { id: 'x', source: '' } }, throwing).auditStatus, 'failed');
+  const failing = { auditModuleSource: () => ({ ok: false, reason: 'source-too-large' }), auditManifest: () => ({ ok: true, findings: [] }) };
+  assert.equal(runAuditReview({ pr: 378, head: 'abcdef1', module: { id: 'x', source: '' } }, failing).auditStatus, 'failed');
+  const cleanDeps = { auditModuleSource: () => ({ ok: true, pass: true, findings: [] }), auditManifest: () => ({ ok: true, pass: true, findings: [] }) };
+  const cleanRun = runAuditReview({ pr: 378, head: 'abcdef1', module: { id: 'x', source: '' }, manifest: [] }, cleanDeps);
+  assert.equal(cleanRun.verdict, 'pass');
+  const comment = planReviewComment({ pr: 378, head: 'abcdef1', findings: cleanRun.findings, auditStatus: cleanRun.auditStatus });
+  assert.equal(comment.action, 'post');
+  assert.ok(comment.body.includes('발견 없음'));
 });
 t('manifest update candidates + drift, no silent overwrite', () => {
   const r = planManifestUpdate({
