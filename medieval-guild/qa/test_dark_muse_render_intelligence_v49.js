@@ -1,4 +1,4 @@
-// Dark Muse Engine v2.4.0 rendering intelligence QA (independent Node).
+// Dark Muse Engine v2.4.1 rendering intelligence QA (independent Node).
 import assert from 'node:assert/strict';
 import {
   ENGINE_VERSION, BLOCK_META, BUDGET_META, DEGRADATION_LADDER,
@@ -11,7 +11,7 @@ let pass = 0;
 const t = (name, fn) => { fn(); pass++; console.log(`ok ${pass} - ${name}`); };
 
 t('version and meta contract', () => {
-  assert.equal(ENGINE_VERSION, '2.4.0');
+  assert.equal(ENGINE_VERSION, '2.4.1');
   assert.equal(BLOCK_META.kind, 'pure');
   assert.ok(Object.isFrozen(BLOCK_META) && Object.isFrozen(BUDGET_META));
   const a = auditBudgetMeta({ blockMeta: BLOCK_META, budgetMeta: BUDGET_META });
@@ -176,6 +176,53 @@ t('determinism: same input same plan', () => {
     ],
   };
   assert.deepEqual(planVisibilityCulling(input), planVisibilityCulling(input));
+});
+
+t('DOT 7917612651: critical textures never break VRAM hard cap', () => {
+  const tx = planTextureStreaming({ budgetMB: 96, textures: [
+    { id: 'a', sizeMB: 64, critical: true, priority: 1 },
+    { id: 'b', sizeMB: 64, critical: true, priority: 1 },
+  ] });
+  assert.equal(tx.ok, true); assert.equal(tx.overBudget, false);
+  assert.ok(tx.usedMB <= 96);
+  assert.ok(!(tx.stream.length === 2 && tx.stream.every((x) => x.mipDrop === 0)));
+  // No room even at mip3 and no approved fallback -> load hold, not stream.
+  const hold = planTextureStreaming({ budgetMB: 96, textures: [
+    { id: 'a', sizeMB: 96, critical: true, priority: 1 },
+    { id: 'b', sizeMB: 64, critical: true, priority: 0.9 },
+  ] });
+  assert.equal(hold.stream.length, 1); assert.ok(hold.usedMB <= 96);
+  assert.deepEqual(hold.deferred[0].reason, 'critical-load-hold');
+  assert.equal(hold.deferred[0].loadHold, true);
+  // Approved low-res substitute is used instead of holding.
+  const sub = planTextureStreaming({ budgetMB: 96, textures: [
+    { id: 'a', sizeMB: 90, critical: true, priority: 1 },
+    { id: 'b', sizeMB: 64, critical: true, priority: 0.9, fallbackSizeMB: 4, fallbackApproved: true },
+  ] });
+  assert.equal(sub.stream.length, 2); assert.equal(sub.stream[1].substitute, true);
+  assert.ok(sub.usedMB <= 96);
+  // Unapproved fallback must not be used.
+  const un = planTextureStreaming({ budgetMB: 96, textures: [
+    { id: 'a', sizeMB: 96, critical: true, priority: 1 },
+    { id: 'b', sizeMB: 64, critical: true, priority: 0.9, fallbackSizeMB: 0.5 },
+  ] });
+  assert.equal(un.stream.length, 1); assert.equal(un.deferred[0].loadHold, true);
+});
+
+t('integration regression: combined plan validated before renderer call', () => {
+  const r = planRenderIntelligence({
+    quality: { frameP95Ms: 10, vramUsedMB: 30, currentTier: 'high' },
+    textures: { budgetMB: 96, textures: [
+      { id: 'a', sizeMB: 64, critical: true, priority: 1 },
+      { id: 'b', sizeMB: 64, critical: true, priority: 1 },
+    ] },
+  });
+  assert.equal(r.ok, true);
+  // Pre-render gate: every streamed texture fits the hard cap in total.
+  const total = r.textures.stream.reduce((a, x) => a + x.sizeMB, 0);
+  assert.ok(total <= r.textures.budgetMB + 1e-9);
+  assert.equal(r.textures.overBudget, false);
+  assert.ok(r.textures.stream.every((x) => x.loadHold === false));
 });
 
 console.log(`\n${pass}/${pass} PASS`);

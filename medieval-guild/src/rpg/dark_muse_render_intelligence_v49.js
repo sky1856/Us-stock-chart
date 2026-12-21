@@ -1,4 +1,4 @@
-// Dark Muse Engine v2.4.0 — rendering intelligence layer (v49 naming per
+// Dark Muse Engine v2.4.1 — rendering intelligence layer (v49 naming per
 // DarkChoco integration spec). Adaptive quality scaling from frame time,
 // VRAM and battery; visibility/occlusion culling plans; shader variant
 // budgets; texture streaming priorities; and an ordered shadow/postfx
@@ -8,7 +8,7 @@
 // (mobile-lite 96MB / mobile 128MB VRAM). Pure logic, no DOM, no
 // Math.random, import 0: every output is a plan object; applying it to
 // a renderer stays with the caller. Merging changes no game behavior.
-export const ENGINE_VERSION = '2.4.0';
+export const ENGINE_VERSION = '2.4.1';
 export const MODULE_ID = 'dark_muse_render_intelligence';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -280,7 +280,10 @@ export function planTextureStreaming(input) {
     const priority = t.priority === undefined ? 0.5 : t.priority;
     const distance = t.distance === undefined ? 0 : t.distance;
     if (!isScore(priority) || !isNonNeg(distance, 1e6)) return fail('texture-metrics');
-    items.push({ id: t.id, sizeMB: t.sizeMB, priority, distance, critical: t.critical === true });
+    const fallbackSizeMB = t.fallbackSizeMB === undefined ? undefined : t.fallbackSizeMB;
+    if (fallbackSizeMB !== undefined && (!isNonNeg(fallbackSizeMB, LIMITS.vramCapMB) || fallbackSizeMB === 0 || fallbackSizeMB >= t.sizeMB)) return fail('texture-fallback');
+    items.push({ id: t.id, sizeMB: t.sizeMB, priority, distance, critical: t.critical === true,
+      fallbackSizeMB, fallbackApproved: t.fallbackApproved === true });
   }
   items.sort((a, b) => {
     if (a.critical !== b.critical) return a.critical ? -1 : 1;
@@ -292,16 +295,26 @@ export function planTextureStreaming(input) {
   const deferred = [];
   let used = 0;
   for (const t of items) {
-    // mip drop quarters the footprint each level, max 3 levels down.
+    // 'critical' is priority only, never a hard-cap exemption (DOT
+    // 7917612651): over the cap, use an approved low-res substitute or
+    // hold the load. usedMB therefore never exceeds budgetMB.
     let placed = false;
     for (let mip = 0; mip <= 3; mip++) {
       const size = t.sizeMB / (4 ** mip);
-      if (t.critical || used + size <= budget) {
-        stream.push(Object.freeze({ id: t.id, mipDrop: mip, sizeMB: round4(size) }));
+      if (used + size <= budget) {
+        stream.push(Object.freeze({ id: t.id, mipDrop: mip, sizeMB: round4(size),
+          substitute: mip > 0, loadHold: false }));
         used += size; placed = true; break;
       }
     }
-    if (!placed) deferred.push(Object.freeze({ id: t.id, reason: 'vram-budget' }));
+    if (!placed && t.fallbackApproved && t.fallbackSizeMB !== undefined
+        && used + t.fallbackSizeMB <= budget) {
+      stream.push(Object.freeze({ id: t.id, mipDrop: null, sizeMB: round4(t.fallbackSizeMB),
+        substitute: true, loadHold: false }));
+      used += t.fallbackSizeMB; placed = true;
+    }
+    if (!placed) deferred.push(Object.freeze({ id: t.id,
+      reason: t.critical ? 'critical-load-hold' : 'vram-hard-cap', loadHold: true }));
   }
   return ok({
     stream: Object.freeze(stream), deferred: Object.freeze(deferred),
