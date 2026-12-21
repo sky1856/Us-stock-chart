@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9 4탄 preview — 포그-오브-워 · 전투 지면 데칼 · 군집 회피 스티어링 (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 11px; color: #f2f5ff; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 39px; color: #a9b8d4; font-size: 12.5px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 92%; line-height: 1.45; }
+  .cell .b { position: absolute; left: 14px; bottom: 10px; color: #c4cfe6; font-size: 12px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.62); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 6px 9px; max-width: 94%; line-height: 1.5; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .tag { position: absolute; color: #e8eefc; font-size: 13px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.66); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+  .tag.off { color: #ff9a8a; border-color: rgba(255, 130, 110, 0.35); }
+  .tag.on { color: #8fffb4; border-color: rgba(110, 255, 150, 0.35); }
+  .tag.n { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  #foot { position: absolute; right: 14px; bottom: 6px; color: #55607a; font-size: 11px; letter-spacing: 0.02em; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9 4탄 — 포그-오브-워 · 전투 지면 데칼 · 군집 회피 스티어링 (1920×1080)
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     · 좌상 fog     : FogOfWarV49 — DataTexture 탐험 마스크 + 1드로우콜 오버레이 (미탐험 어둠 · 탐험 반음영 · 현재 시야 밝음)
+     · 우상 minimap : getMinimapBitmap() RGBA 비트맵 · minimapTexture (NearestFilter DataTexture · 행 0 = 북)
+     · 좌하 decals  : CombatGroundDecalsV49 — 혈흔 · 화염 그을림 · 서리 절차 데칼 3종 1드로우콜 128슬롯 + 15초 유지 → 페이드 타임라인
+     · 우하 crowd   : CrowdRVO2DV49 — 44마리 몰림 회피 OFF(한 덩어리) vs ON(ORCA + 분리 반발 팩)
+     qa/smoke_darkchoco_v49_part4.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part4.png 저장 -->
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as V49 from '../src/dungeon/darkchoco_fogofwar_decals_rvo_v49.js';
+
+const THREE = window.THREE;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const C = (hex) => new THREE.Color(hex).convertSRGBToLinear();
+
+try {
+  const W = 1920; const H = 1080;
+
+  const CELL_SPECS = {
+    fog: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① 던전 탐험 시야 · 포그-오브-워 — FogOfWarV49',
+      sub: '실시간 DataTexture 탐험 마스크(R=탐험 · G=현재 시야 · B=밝기 · 128²) · 원형 시야 감쇠 + 분리형 박스 블러 + 5탭 셰이더 블러 · 1드로우콜 오버레이',
+      bottom: '<b>미탐험=어둠</b> · <b>탐험 완료=반음영</b> · <i>현재 시야=밝음</i> — 플레이어가 지나온 자리는 반음영으로 남고 지금 보이는 원 안만 환하다',
+      roi: { x: 80, y: 82, w: 800, h: 400 },
+    },
+    minimap: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '① 미니맵 비트맵 연동 — getMinimapBitmap() · minimapTexture',
+      sub: 'putImageData 용 RGBA 비트맵(행 0 = 북) + 포그 평면과 같은 UV 규약의 DataTexture(NearestFilter) · 3색 팔레트(미탐험 / 탐험 / 현재 시야)',
+      bottom: '<b>미탐험</b> [4,6,12] · <b>탐험 완료</b> [70,88,118] · <i>현재 시야</i> [238,224,178] — 같은 마스크에서 실시간 갱신',
+      roi: { x: 270, y: 70, w: 420, h: 420 },
+    },
+    decals: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '② 전투 지면 데칼 풀 — CombatGroundDecalsV49',
+      sub: '혈흔(blood) · 화염 그을림(scorch) · 얼음 서리(frost) 절차 DataTexture 3종 · InstancedMesh 1드로우콜 128슬롯 링버퍼 · 15초 유지 → 페이드',
+      bottom: '<b>혈흔</b> · <b>화염 그을림</b> · <i>서리</i> — 아래 줄: 같은 혈흔 데칼의 <em>수명 타임라인</em>(0.3초 · 8초 · 14.6초 유지 → 16.5초 반투명 → 17.4초 소멸 직전)',
+      roi: { x: 40, y: 150, w: 880, h: 330 },
+    },
+    crowd: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '③ 군집 회피 스티어링 — CrowdRVO2DV49 (ORCA + 분리 반발)',
+      sub: '2D SoA TypedArray · 최근접 이웃 8 · ORCA 반평면 + 선형계획(LP1/2/3) · 위치 분리 반발 · Zero-alloc step · O(N²) 50마리 < 0.1ms',
+      bottom: '<b>회피 OFF</b>(왼쪽) 44마리가 한 점에 겹쳐 한 덩어리 · <em>회피 ON</em>(오른쪽) ORCA 로 비켜서고 분리 반발로 겹침 0 — 목표 주위에 촘촘히 둘러선다',
+      roi: { x: 40, y: 150, w: 880, h: 340 },
+    },
+  };
+
+  /* ════════════ 라벨 오버레이 ════════════ */
+  {
+    const root = document.getElementById('labels');
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.id = 'bottom-' + key; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+    const mk = (id, cls, text) => { const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text; root.appendChild(e); return e; };
+    mk('tag-off', 'off', '회피 OFF'); mk('tag-on', 'on', '회피 ON'); mk('tag-n', 'n', 'N ↑ · 북쪽 = 위');
+    const foot = document.createElement('div'); foot.id = 'foot';
+    foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.9 4탄 — darkchoco_fogofwar_decals_rvo_v49 · three.js r147 · WebGL2';
+    root.appendChild(foot);
+  }
+
+  /* ════════════ 렌더러 ════════════ */
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+
+  /* ════════════ 결정론 PRNG · 캔버스 텍스처(외부 파일 0) ════════════ */
+  function rng(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function rr(g, x, y, w, h, r) {
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r);
+    g.closePath();
+  }
+  function makeTex(kind, seed) {
+    const c = document.createElement('canvas'); c.width = c.height = 512;
+    const g = c.getContext('2d'); const R = rng(seed);
+    if (kind === 'cobble') {
+      g.fillStyle = '#191512'; g.fillRect(0, 0, 512, 512);
+      const cols = 7; const rows = 9; const cw = 512 / cols; const ch = 512 / rows;
+      for (let r = 0; r < rows; r += 1) for (let i = 0; i < cols; i += 1) {
+        const x = i * cw + cw * 0.5 + (r % 2 ? cw * 0.42 : 0) + (R() - 0.5) * cw * 0.16;
+        const y = r * ch + ch * 0.5 + (R() - 0.5) * ch * 0.14;
+        const w = cw * (0.74 + R() * 0.16); const h = ch * (0.70 + R() * 0.16);
+        const base = 92 + R() * 54; const warm = 8 + R() * 16;
+        const jx = (R() - 0.5) * 4; const jy = (R() - 0.5) * 4;
+        g.fillStyle = 'rgb(' + ((base + warm) | 0) + ',' + ((base + warm * 0.5) | 0) + ',' + ((base - warm * 0.4) | 0) + ')';
+        rr(g, x - w / 2 + jx, y - h / 2 + jy, w, h, Math.min(w, h) * 0.16); g.fill();
+        g.strokeStyle = 'rgba(8,6,5,0.62)'; g.lineWidth = 2.5; g.stroke();
+        g.fillStyle = 'rgba(255,240,220,0.06)'; rr(g, x - w / 2 + jx + 3, y - h / 2 + jy + 3, w * 0.55, h * 0.28, 4); g.fill();
+      }
+    } else if (kind === 'slate') {
+      g.fillStyle = '#15171f'; g.fillRect(0, 0, 512, 512);
+      const n = 4; const s = 512 / n;
+      for (let r = 0; r < n; r += 1) for (let i = 0; i < n; i += 1) {
+        const v = 40 + R() * 26;
+        g.fillStyle = 'rgb(' + (v | 0) + ',' + ((v + 3) | 0) + ',' + ((v + 12) | 0) + ')';
+        g.fillRect(i * s + 3, r * s + 3, s - 6, s - 6);
+        for (let k = 0; k < 70; k += 1) {
+          const q = R() * 30; g.fillStyle = 'rgba(' + ((v + q) | 0) + ',' + ((v + q + 3) | 0) + ',' + ((v + q + 12) | 0) + ',0.35)';
+          g.fillRect(i * s + 4 + R() * (s - 8), r * s + 4 + R() * (s - 8), 1 + R() * 3, 1 + R() * 3);
+        }
+      }
+      g.strokeStyle = 'rgba(4,5,8,0.85)'; g.lineWidth = 4;
+      for (let r = 0; r <= n; r += 1) { g.beginPath(); g.moveTo(0, r * s); g.lineTo(512, r * s); g.stroke(); g.beginPath(); g.moveTo(r * s, 0); g.lineTo(r * s, 512); g.stroke(); }
+    } else {
+      g.fillStyle = '#1c2029'; g.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 900; i += 1) {
+        const x = R() * 512; const y = R() * 512; const rad = 4 + R() * 22; const l = 34 + R() * 40;
+        g.fillStyle = 'rgba(' + (l | 0) + ',' + ((l + 4) | 0) + ',' + ((l + 14) | 0) + ',0.26)';
+        g.beginPath(); g.ellipse(x, y, rad, rad * (0.4 + R() * 0.5), R() * 3, 0, Math.PI * 2); g.fill();
+      }
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.encoding = THREE.sRGBEncoding;
+    t.anisotropy = 4; t.needsUpdate = true;
+    return t;
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+  function projectToCell(spec, camera, x, y, z) {
+    if (typeof camera.updateMatrixWorld === 'function') camera.updateMatrixWorld(true);
+    if (camera.matrixWorldInverse && typeof camera.matrixWorldInverse.copy === 'function') camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    return [Math.round((v.x * 0.5 + 0.5) * spec.w), Math.round((-v.y * 0.5 + 0.5) * spec.h)];
+  }
+  function placeTag(id, spec, camera, wx, wy, wz) {
+    const [px, py] = projectToCell(spec, camera, wx, wy, wz);
+    const el = document.getElementById(id);
+    if (el) { el.style.left = Math.round(spec.x + px - 44) + 'px'; el.style.top = Math.round(spec.y + py) + 'px'; }
+  }
+
+  /* ════════════ 셀 1) fog — FogOfWarV49 던전 탐험 시야 ════════════ */
+  const FOG_WORLD = 40;
+  const FOG_PATH = [[-14, -12], [-9, -8], [-2, -10], [2, -4], [-3, 1], [4, 4], [8, 10]];
+  const FOG_PATH_T = 7.0;
+  function fogPathAt(t) {
+    const tt = clamp(t, 0, FOG_PATH_T);
+    const seg = FOG_PATH_T / (FOG_PATH.length - 1);
+    const i = Math.min(FOG_PATH.length - 2, Math.floor(tt / seg));
+    const f = (tt - i * seg) / seg;
+    const a = FOG_PATH[i]; const b = FOG_PATH[i + 1];
+    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+  }
+  const fogSim = { fog: null, simT: null };
+  function fogSetTo(t) {
+    const tt = clamp(t, 0, FOG_PATH_T);
+    const fog = fogSim.fog;
+    if (fogSim.simT === null || tt < fogSim.simT - 1e-9) {
+      fog.reset();
+      const p0 = fogPathAt(0);
+      fog.update(0, p0[0], p0[1]);
+      fogSim.simT = 0;
+    }
+    const step = 0.05;
+    let guard = 0;
+    while (fogSim.simT < tt - 1e-9 && guard < 400) {
+      const nt = Math.min(tt, fogSim.simT + step);
+      const p = fogPathAt(nt);
+      fog.update(nt - fogSim.simT, p[0], p[1]);
+      fogSim.simT = nt;
+      guard += 1;
+    }
+  }
+
+  function buildFogCell() {
+    const spec = CELL_SPECS.fog;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x04060c);
+    const camera = new THREE.PerspectiveCamera(42, spec.w / spec.h, 0.1, 200);
+    camera.position.set(0, 23, 18); camera.lookAt(0, 0, -2);
+
+    scene.add(new THREE.HemisphereLight(C(0x8aa6cc), C(0x1c1814), 0.55));
+    const moon = new THREE.DirectionalLight(C(0xbfd4ff), 0.9); moon.position.set(-12, 24, 8); scene.add(moon);
+    const torch = new THREE.PointLight(C(0xffc98a), 1.7, 16, 2); torch.position.set(0, 1.8, 0); scene.add(torch);
+
+    const floorTex = makeTex('cobble', 1101); floorTex.repeat.set(5, 5);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(FOG_WORLD, FOG_WORLD), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.92, metalness: 0.03 }));
+    floor.rotation.x = -Math.PI / 2; scene.add(floor);
+
+    // 바닥 평면 소품(y ≤ 0.04) — 포그 아래에 깔려 미탐험에서는 가려진다
+    const matBone = new THREE.MeshStandardMaterial({ color: C(0xb9b2a0), roughness: 0.85 });
+    const matRubble = new THREE.MeshStandardMaterial({ color: C(0x4a4d58), roughness: 0.95 });
+    const matChest = new THREE.MeshStandardMaterial({ color: C(0x9a7332), roughness: 0.5, metalness: 0.35 });
+    const matEnemy = new THREE.MeshBasicMaterial({ color: C(0xc4402f), side: THREE.DoubleSide });
+    const matRune = new THREE.MeshBasicMaterial({ color: C(0x3f6fb8), side: THREE.DoubleSide });
+    const R = rng(7711);
+    const propGroup = new THREE.Group(); scene.add(propGroup);
+    // 잔해 원반
+    for (let i = 0; i < 26; i += 1) {
+      const rad = 0.35 + R() * 0.75;
+      const m = new THREE.Mesh(new THREE.CircleGeometry(rad, 12), matRubble);
+      m.rotation.x = -Math.PI / 2; m.position.set((R() - 0.5) * 35, 0.02, (R() - 0.5) * 35);
+      propGroup.add(m);
+    }
+    // 뼈 무더기
+    const bonePts = [[-11.5, -6.5], [-5.8, -12.5], [1.6, -8.2], [3.8, -1.5], [-1.2, 3.2], [5.2, 7.5], [-8.6, 6.0], [10.5, 5.0], [8.4, -6.4], [-13.0, 2.5]];
+    for (const [bx, bz] of bonePts) {
+      for (let k = 0; k < 3; k += 1) {
+        const m = new THREE.Mesh(new THREE.CircleGeometry(0.16 + R() * 0.1, 10), matBone);
+        m.rotation.x = -Math.PI / 2; m.position.set(bx + (R() - 0.5) * 1.2, 0.03, bz + (R() - 0.5) * 1.2);
+        propGroup.add(m);
+      }
+    }
+    // 적 표식(붉은 고리) · 마름 돌(보라/청색 룬)
+    const enemyPts = [[-10.5, -10.5], [-4.0, -7.0], [1.8, -6.0], [-6.6, 2.4], [3.4, 2.6], [7.6, 8.0], [-1.5, -13.2], [10.8, 0.5], [-11.8, 8.6], [5.8, -10.8]];
+    for (const [ex, ez] of enemyPts) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.52, 22), matEnemy);
+      ring.rotation.x = -Math.PI / 2; ring.position.set(ex, 0.028, ez); propGroup.add(ring);
+      const dot = new THREE.Mesh(new THREE.CircleGeometry(0.14, 12), matEnemy);
+      dot.rotation.x = -Math.PI / 2; dot.position.set(ex, 0.027, ez); propGroup.add(dot);
+    }
+    const runePts = [[-8.0, -5.0], [0.6, -1.2], [6.4, 3.2], [9.5, -3.0], [-3.2, 7.6]];
+    for (const [rx, rz] of runePts) {
+      const rr2 = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.66, 6), matRune);
+      rr2.rotation.x = -Math.PI / 2; rr2.position.set(rx, 0.026, rz); propGroup.add(rr2);
+    }
+    // 보물상자(납작한 바닥 그림자 + 황금 상판)
+    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.035, 0.62), matChest);
+    chest.position.set(5.4, 0.022, 9.2); propGroup.add(chest);
+
+    // 플레이어 표식(포그 위 — y > overlayY)
+    const playerGroup = new THREE.Group(); scene.add(playerGroup);
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12), new THREE.MeshBasicMaterial({ color: C(0xffd27a) }));
+    orb.position.y = 0.86; playerGroup.add(orb);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.62, 12), new THREE.MeshStandardMaterial({ color: C(0x2f3f66), roughness: 0.7 }));
+    body.position.y = 0.42; playerGroup.add(body);
+    const pring = new THREE.Mesh(new THREE.RingGeometry(0.52, 0.68, 32), new THREE.MeshBasicMaterial({ color: C(0x8fd2ff), side: THREE.DoubleSide, transparent: true, opacity: 0.85 }));
+    pring.rotation.x = -Math.PI / 2; pring.position.y = 0.07; playerGroup.add(pring);
+
+    const fog = V49.createFogOfWar(THREE, {
+      resolution: 128, worldSize: FOG_WORLD, center: [0, 0], visionRadius: 7.5, exploredShade: 0.5,
+      blurRadius: 2, edgeSoftness: 0.35, minimapSize: 64, overlayY: 0.05, opacity: 0.96, parent: scene,
+    });
+    fogSim.fog = fog;
+
+    return {
+      key: 'fog', spec, scene, camera, fog, torch, playerGroup, propGroup,
+      update(t) {
+        fogSetTo(t);
+        const p = fogPathAt(t);
+        playerGroup.position.set(p[0], 0, p[1]);
+        torch.position.set(p[0], 1.8, p[1]);
+      },
+    };
+  }
+
+  /* ════════════ 셀 2) minimap — getMinimapBitmap() · minimapTexture ════════════ */
+  const MINIMAP_PLANE = 7.0;
+  function buildMinimapCell() {
+    const spec = CELL_SPECS.minimap;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x070a11);
+    const camera = new THREE.OrthographicCamera(-8, 8, 4.5, -4.5, 0.1, 30);
+    camera.position.set(0, 0, 10); camera.lookAt(0, 0, 0);
+    const fog = fogSim.fog;
+    // minimapTexture 의 바이트는 표시용 sRGB 값 — r147 기본 재질에서 원색 그대로 보이도록 sRGB 인코딩으로 샘플
+    fog.minimapTexture.encoding = THREE.sRGBEncoding;
+    fog.minimapTexture.needsUpdate = true;
+
+    const frame = new THREE.Mesh(new THREE.PlaneGeometry(MINIMAP_PLANE + 0.42, MINIMAP_PLANE + 0.42), new THREE.MeshBasicMaterial({ color: C(0x27344d), toneMapped: false }));
+    frame.position.z = -0.3; scene.add(frame);
+    const frameIn = new THREE.Mesh(new THREE.PlaneGeometry(MINIMAP_PLANE + 0.12, MINIMAP_PLANE + 0.12), new THREE.MeshBasicMaterial({ color: C(0x04060b), toneMapped: false }));
+    frameIn.position.z = -0.2; scene.add(frameIn);
+    const mapMat = new THREE.MeshBasicMaterial({ map: fog.minimapTexture, toneMapped: false });
+    const map = new THREE.Mesh(new THREE.PlaneGeometry(MINIMAP_PLANE, MINIMAP_PLANE), mapMat);
+    map.position.z = 0; scene.add(map);
+    // 외곽선
+    const edgeMat = new THREE.MeshBasicMaterial({ color: C(0x5a7096), toneMapped: false });
+    for (const [x, y, w, h] of [[0, MINIMAP_PLANE / 2 + 0.07, MINIMAP_PLANE + 0.28, 0.07], [0, -MINIMAP_PLANE / 2 - 0.07, MINIMAP_PLANE + 0.28, 0.07],
+      [MINIMAP_PLANE / 2 + 0.07, 0, 0.07, MINIMAP_PLANE + 0.2], [-MINIMAP_PLANE / 2 - 0.07, 0, 0.07, MINIMAP_PLANE + 0.2]]) {
+      const e = new THREE.Mesh(new THREE.PlaneGeometry(w, h), edgeMat); e.position.set(x, y, 0.05); scene.add(e);
+    }
+    // 플레이어 점 + 링
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.11, 20), new THREE.MeshBasicMaterial({ color: C(0xffb347), toneMapped: false }));
+    dot.position.z = 0.2; scene.add(dot);
+    const dotRing = new THREE.Mesh(new THREE.RingGeometry(0.19, 0.25, 28), new THREE.MeshBasicMaterial({ color: C(0xff7a36), toneMapped: false, side: THREE.DoubleSide }));
+    dotRing.position.z = 0.18; scene.add(dotRing);
+
+    return {
+      key: 'minimap', spec, scene, camera, fog,
+      update(t) {
+        fogSetTo(t);
+        const p = fogPathAt(t);
+        const u = (p[0] + FOG_WORLD / 2) / FOG_WORLD; const v = (p[1] + FOG_WORLD / 2) / FOG_WORLD;
+        dot.position.set((u - 0.5) * MINIMAP_PLANE, (0.5 - v) * MINIMAP_PLANE, 0.2);
+        dotRing.position.set((u - 0.5) * MINIMAP_PLANE, (0.5 - v) * MINIMAP_PLANE, 0.18);
+        const breathe = 1 + 0.18 * Math.sin(t * 5.0);
+        dotRing.scale.set(breathe, breathe, 1);
+      },
+    };
+  }
+
+  /* ════════════ 셀 3) decals — CombatGroundDecalsV49 ════════════ */
+  const DECAL_T_EPOCH = 16.15; // preview time = EPOCH + t → t=2.35 → 18.5
+  const DECAL_TL_X = [-6.4, -3.2, 0, 3.2, 6.4];
+  const DECAL_TL_BIRTH = [18.2, 10.5, 3.9, 2.0, 1.1]; // 시각 x 순서: 0.3s · 8s · 14.6s · 16.5s · 17.4s (at 18.5)
+  function buildDecalsCell() {
+    const spec = CELL_SPECS.decals;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0a0d14);
+    const camera = new THREE.PerspectiveCamera(40, spec.w / spec.h, 0.1, 200);
+    camera.position.set(0, 9.9, 11.0); camera.lookAt(0, 0, 1.15);
+
+    scene.add(new THREE.HemisphereLight(C(0x9aa8c8), C(0x1a1512), 0.42));
+    const key = new THREE.DirectionalLight(C(0xdfe8ff), 0.66); key.position.set(-9, 20, 8); scene.add(key);
+    const warm = new THREE.PointLight(C(0xffb070), 0.5, 24, 2); warm.position.set(-3, 4.5, 5); scene.add(warm);
+
+    const floorTex = makeTex('cobble', 3307); floorTex.repeat.set(5.5, 5.5);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(36, 36), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.93, metalness: 0.02 }));
+    floor.rotation.x = -Math.PI / 2; scene.add(floor);
+
+    const decals = V49.createCombatGroundDecals(THREE, { capacity: 128, seed: 4904, textureSize: 96, parent: scene });
+
+    const timelineSlots = [];
+    // 타임라인 — 생성 시각(birth) 순으로 스탬프 (시각 순서는 DECAL_TL_X 기준)
+    const order = [4, 3, 2, 1, 0];
+    for (const idx of order) {
+      decals.seek(DECAL_TL_BIRTH[idx]);
+      timelineSlots[idx] = decals.stamp('blood', DECAL_TL_X[idx], 0, 3.05, { size: 1.75, yaw: idx * 0.9 + 0.3, hold: 15, fade: 3 });
+    }
+    // 전투 클러스터 3종 (born 10.9 → at 18.5 age 7.6)
+    decals.seek(10.9);
+    const clusterSlots = { blood: [], scorch: [], frost: [] };
+    const BLOOD = [[-6.6, -0.9, 1.95], [-5.4, -0.2, 1.55], [-7.4, 0.1, 1.25], [-6.0, -1.8, 1.15], [-7.9, -1.1, 0.95], [-4.8, -1.0, 0.8]];
+    for (const [x, z, s] of BLOOD) clusterSlots.blood.push(decals.stamp('blood', x, 0, z, { size: s }));
+    const SCORCH = [[0.1, -0.75, 3.5], [2.0, -0.1, 2.45], [-1.65, 0.25, 2.0], [0.55, 0.85, 1.55]];
+    for (const [x, z, s] of SCORCH) clusterSlots.scorch.push(decals.stamp('scorch', x, 0, z, { size: s }));
+    const FROST = [[6.2, -0.8, 2.75], [4.75, -0.15, 1.9], [7.45, -0.15, 1.8], [6.35, 0.75, 1.5]];
+    for (const [x, z, s] of FROST) clusterSlots.frost.push(decals.stamp('frost', x, 0, z, { size: s }));
+    decals.seek(DECAL_T_EPOCH + 2.35);
+
+    return {
+      key: 'decals', spec, scene, camera, decals, timelineSlots, clusterSlots,
+      update(t) { decals.seek(DECAL_T_EPOCH + t); },
+    };
+  }
+
+  /* ════════════ 셀 4) crowd — CrowdRVO2DV49 ════════════ */
+  const CROWD_N = 44;
+  const CROWD_OFF_C = [-8.7, 0.6];
+  const CROWD_ON_C = [8.7, 0.6];
+  function crowdSemicircle(n) {
+    const out = [];
+    const rows = n === 44 ? [{ r: 4.9, c: 15 }, { r: 5.85, c: 15 }, { r: 6.8, c: 14 }]
+      : [{ r: 4.9, c: 17 }, { r: 5.85, c: 17 }, { r: 6.8, c: 16 }];
+    for (const row of rows) for (let j = 0; j < row.c; j += 1) {
+      const a = (j + 0.5) / row.c * Math.PI;
+      out.push([Math.cos(a) * row.r, Math.sin(a) * row.r]);
+    }
+    return out.slice(0, n);
+  }
+  function buildCrowdSolver(n, opts) {
+    const s = V49.createCrowdRVO(Object.assign({ capacity: 64 }, opts));
+    for (const p of crowdSemicircle(n)) s.addAgent(p[0], p[1], { radius: 0.42, maxSpeed: 3.2, prefSpeed: 2.2, goalX: 0, goalZ: 0 });
+    return s;
+  }
+  function buildCrowdCell() {
+    const spec = CELL_SPECS.crowd;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0a0e16);
+    const camera = new THREE.PerspectiveCamera(40, spec.w / spec.h, 0.1, 200);
+    camera.position.set(0, 25.5, 13.5); camera.lookAt(0, 0, 0.6);
+
+    scene.add(new THREE.HemisphereLight(C(0x9fb6e0), C(0x151310), 0.8));
+    const dir = new THREE.DirectionalLight(C(0xe6eeff), 0.95); dir.position.set(-8, 22, 10); scene.add(dir);
+
+    const floorTex = makeTex('slate', 9301); floorTex.repeat.set(8, 6);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(46, 28), new THREE.MeshStandardMaterial({ map: floorTex, color: C(0xa8b2c8), roughness: 0.9 }));
+    floor.rotation.x = -Math.PI / 2; scene.add(floor);
+
+    const offSolver = buildCrowdSolver(CROWD_N, { avoidance: 0 });
+    const onSolver = buildCrowdSolver(CROWD_N, {});
+    for (let k = 0; k < 420; k += 1) { offSolver.step(1 / 60); onSolver.step(1 / 60); }
+
+    const agentGeo = new THREE.SphereGeometry(0.42, 14, 10);
+    const agentMat = new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.12 });
+    const mesh = new THREE.InstancedMesh(agentGeo, agentMat, CROWD_N * 2);
+    mesh.name = 'v49_crowd_markers';
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    const m4 = new THREE.Matrix4();
+    const colMonster = new THREE.Color(0xe2503f).convertSRGBToLinear();
+    const colAlly = new THREE.Color(0x49b6ff).convertSRGBToLinear();
+    for (let i = 0; i < CROWD_N; i += 1) {
+      const isAlly = i % 3 === 0;
+      m4.makeTranslation(CROWD_OFF_C[0] + offSolver.positionsX[i], 0.34, CROWD_OFF_C[1] + offSolver.positionsZ[i]);
+      mesh.setMatrixAt(i, m4);
+      mesh.setColorAt(i, isAlly ? colAlly : colMonster);
+      m4.makeTranslation(CROWD_ON_C[0] + onSolver.positionsX[i], 0.34, CROWD_ON_C[1] + onSolver.positionsZ[i]);
+      mesh.setMatrixAt(CROWD_N + i, m4);
+      mesh.setColorAt(CROWD_N + i, isAlly ? colAlly : colMonster);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+
+    // 목표(플레이어) 고리 — OFF 는 붉은 고리, ON 은 금빛 고리
+    const goalOff = new THREE.Mesh(new THREE.RingGeometry(0.78, 1.0, 40), new THREE.MeshBasicMaterial({ color: C(0xd05548), side: THREE.DoubleSide, toneMapped: false }));
+    goalOff.rotation.x = -Math.PI / 2; goalOff.position.set(CROWD_OFF_C[0], 0.06, CROWD_OFF_C[1]); scene.add(goalOff);
+    const goalOn = new THREE.Mesh(new THREE.RingGeometry(0.78, 1.0, 40), new THREE.MeshBasicMaterial({ color: C(0xffc45c), side: THREE.DoubleSide, toneMapped: false }));
+    goalOn.rotation.x = -Math.PI / 2; goalOn.position.set(CROWD_ON_C[0], 0.06, CROWD_ON_C[1]); scene.add(goalOn);
+    // 시작 자리 반투명 흰 점(스폰 반원) — 어디서 몰려왔는지
+    const spawnMat = new THREE.MeshBasicMaterial({ color: C(0x5b6b8a), transparent: true, opacity: 0.4, side: THREE.DoubleSide, toneMapped: false });
+    for (const [cx, z] of [[CROWD_OFF_C[0], CROWD_OFF_C[1]], [CROWD_ON_C[0], CROWD_ON_C[1]]]) {
+      for (const p of crowdSemicircle(CROWD_N)) {
+        const d = new THREE.Mesh(new THREE.CircleGeometry(0.12, 10), spawnMat);
+        d.rotation.x = -Math.PI / 2; d.position.set(cx + p[0], 0.02, z + p[1]); scene.add(d);
+      }
+    }
+
+    const offRoi = (() => { const [px, py] = projectToCell(spec, camera, CROWD_OFF_C[0], 0.3, CROWD_OFF_C[1] + 1.6); return { x: clamp(Math.round(px) - 220, 0, spec.w - 440), y: clamp(Math.round(py) - 130, 72, spec.h - 272), w: 440, h: 260 }; })();
+    const onRoi = (() => { const [px, py] = projectToCell(spec, camera, CROWD_ON_C[0], 0.3, CROWD_ON_C[1] + 1.6); return { x: clamp(Math.round(px) - 220, 0, spec.w - 440), y: clamp(Math.round(py) - 130, 72, spec.h - 272), w: 440, h: 260 }; })();
+
+    return { key: 'crowd', spec, scene, camera, offSolver, onSolver, mesh, offRoi, onRoi, update(t) { /* 정착 상태 정지 데모 */ void t; } };
+  }
+
+  /* ════════════ 셀 구성 · 렌더 ════════════ */
+  const fogCell = buildFogCell();
+  const minimapCell = buildMinimapCell();
+  const decalsCell = buildDecalsCell();
+  const crowdCell = buildCrowdCell();
+  const cells = [fogCell, minimapCell, decalsCell, crowdCell];
+  const cellByKey = {}; for (const c of cells) cellByKey[c.key] = c;
+
+  // 군집 셀 태그 자리
+  placeTag('tag-off', crowdCell.spec, crowdCell.camera, CROWD_OFF_C[0], 0, CROWD_OFF_C[1] - 5.4);
+  placeTag('tag-on', crowdCell.spec, crowdCell.camera, CROWD_ON_C[0], 0, CROWD_ON_C[1] - 5.4);
+  placeTag('tag-n', minimapCell.spec, minimapCell.camera, -3.12, 3.12, 0.2);
+
+  function renderCell(c) {
+    const s = c.spec;
+    const gy = H - s.y - s.h;
+    renderer.setViewport(s.x, gy, s.w, s.h);
+    renderer.setScissor(s.x, gy, s.w, s.h);
+    renderer.setClearColor(0x05080d, 1);
+    renderer.clear(true, true, true);
+    renderer.render(c.scene, c.camera);
+  }
+  function renderAt(t) {
+    for (const c of cells) {
+      if (c.update) c.update(t);
+      renderCell(c);
+    }
+  }
+
+  /* ════════════ 픽셀 계측 ════════════ */
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabROI(c, roi) {
+    const d = g2d.getImageData(c.spec.x + roi.x, c.spec.y + roi.y, roi.w, roi.h).data;
+    return new Uint8ClampedArray(d);
+  }
+  function statsIn(c, rx, ry, rw, rh) {
+    const img = g2d.getImageData(c.spec.x + rx, c.spec.y + ry, rw, rh).data;
+    let n = 0; let sum = 0; let sum2 = 0; let sat = 0; let bright = 0; let white = 0; let warm = 0; let green = 0; let red = 0; let blue = 0; let dark = 0; let parchment = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1;
+      const mx = Math.max(r, g, b); const mn = Math.min(r, g, b);
+      sat += mx > 0 ? (mx - mn) / mx : 0;
+      if (l > 150) bright += 1;
+      if (l > 165 && mx - mn < 46) white += 1;
+      if (r > g + 24 && g >= b - 6 && r > 110) warm += 1;
+      if (g > r + 24 && g > b + 8 && g > 110) green += 1;
+      if (r > 80 && r > g + 26 && r > b + 22) red += 1;
+      if (b > 90 && b > r + 18 && b > g + 4) blue += 1;
+      if (l < 30) dark += 1;
+      if (r > 170 && g > 140 && b < 175 && r > b + 25) parchment += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), sat: +(sat / n).toFixed(3), bright: +(bright / n).toFixed(4), white: +(white / n).toFixed(4), warm: +(warm / n).toFixed(4), green: +(green / n).toFixed(4), red: +(red / n).toFixed(4), blue: +(blue / n).toFixed(4), dark: +(dark / n).toFixed(4), parchment: +(parchment / n).toFixed(4) };
+  }
+  function diffPixels(a, b) {
+    let sum = 0; let changed = 0; let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      sum += d; n += 1;
+      if (d > 6) changed += 1;
+    }
+    return { meanAbs: +(sum / n).toFixed(3), changedFrac: +(changed / n).toFixed(4) };
+  }
+  /** 군집 마커(붉은 괴물 / 푸른 동료) 픽셀의 분포 — 겹침 OFF 는 한 점, ON 은 목표 주위로 퍼짐 */
+  function agentPixelsIn(c, roi) {
+    const img = g2d.getImageData(c.spec.x + roi.x, c.spec.y + roi.y, roi.w, roi.h).data;
+    let count = 0; let sx = 0; let sy = 0; let sx2 = 0; let sy2 = 0;
+    for (let y = 0; y < roi.h; y += 1) for (let x = 0; x < roi.w; x += 1) {
+      const i = (y * roi.w + x) * 4;
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const isRed = r > 115 && r > g * 1.45 && r > b * 1.35;
+      const isBlue = b > 125 && b > r * 1.45 && b > g * 1.12;
+      if (isRed || isBlue) { count += 1; sx += x; sy += y; sx2 += x * x; sy2 += y * y; }
+    }
+    const mx = count > 0 ? sx / count : 0; const my = count > 0 ? sy / count : 0;
+    const xStd = count > 0 ? Math.sqrt(Math.max(0, sx2 / count - mx * mx)) : 0;
+    const yStd = count > 0 ? Math.sqrt(Math.max(0, sy2 / count - my * my)) : 0;
+    return { count, cx: +mx.toFixed(1), cy: +my.toFixed(1), xStd: +xStd.toFixed(1), yStd: +yStd.toFixed(1), spread: +Math.hypot(xStd, yStd).toFixed(1) };
+  }
+
+  /* ════════════ 첫 렌더 + 정보 ════════════ */
+  renderAt(2.35);
+  captureAll();
+
+  const info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    programDiagnostics: findProgramDiagnostics(),
+    cells: {},
+    handles: [],
+  };
+  {
+    // fog
+    const c = fogCell; const s = c.spec;
+    const p = fogPathAt(2.35);
+    const bmp = c.fog.getMinimapBitmap();
+    const mpix = (mx, my) => { const i = (my * bmp.width + mx) * 4; return [bmp.data[i], bmp.data[i + 1], bmp.data[i + 2], bmp.data[i + 3]]; };
+    const mIdx = (wx, wz) => [Math.floor(((wx + FOG_WORLD / 2) / FOG_WORLD) * bmp.width), Math.floor(((wz + FOG_WORLD / 2) / FOG_WORLD) * bmp.height)];
+    const curM = mIdx(p[0], p[1]); const startM = mIdx(FOG_PATH[0][0], FOG_PATH[0][1]); const corM = mIdx(-19, -19);
+    info.cells.fog = {
+      full: statsIn(c, 0, 0, s.w, s.h), roi: statsIn(c, s.roi.x, s.roi.y, s.roi.w, s.roi.h),
+      fog: {
+        stats: c.fog.stats, revision: c.fog.getState().revision, exploredRatio: +c.fog.getExploredRatio().toFixed(4),
+        player: [+p[0].toFixed(2), +p[1].toFixed(2)],
+        atPlayer: c.fog.getStateAt(p[0], p[1]), atStart: c.fog.getStateAt(FOG_PATH[0][0], FOG_PATH[0][1]),
+        atCorner: c.fog.getStateAt(-19, 19), atFar: c.fog.getStateAt(19, -19),
+        shaders: c.fog.material.vertexShader === V49.FOG_VERTEX_SHADER && c.fog.material.fragmentShader === V49.FOG_FRAGMENT_SHADER.replace(/#include <encodings_fragment>/g, THREE.ShaderChunk.colorspace_fragment && !THREE.ShaderChunk.encodings_fragment ? '#include <colorspace_fragment>' : '#include <encodings_fragment>'),
+        transparent: c.fog.material.transparent === true && c.fog.material.depthWrite === false,
+        texSize: c.fog.texture.image.width, texChannels: [c.fog.texture.image.data[0], c.fog.texture.image.data[1], c.fog.texture.image.data[2], c.fog.texture.image.data[3]],
+        minimap: { width: bmp.width, height: bmp.height, revision: bmp.revision, visiblePixels: bmp.visiblePixels, exploredPixels: bmp.exploredPixels,
+          pxVisible: mpix(curM[0], curM[1]), pxExplored: mpix(startM[0], startM[1]), pxCorner: mpix(corM[0], corM[1]) },
+        overlayVisible: c.fog.overlay.visible, visionRadius: c.fog.getVisionRadius(), opacity: c.fog.uniforms.uOpacity.value,
+      },
+    };
+    info.handles.push({ kind: 'fog_of_war', stats: c.fog.stats });
+    // minimap
+    const mc = minimapCell; const ms = mc.spec;
+    info.cells.minimap = {
+      full: statsIn(mc, 0, 0, ms.w, ms.h), roi: statsIn(mc, ms.roi.x, ms.roi.y, ms.roi.w, ms.roi.h),
+      pix: { map: statsIn(mc, 300, 96, 360, 360) },
+      minimap: { revision: bmp.revision, width: bmp.width, height: bmp.height, visiblePixels: bmp.visiblePixels, exploredPixels: bmp.exploredPixels },
+    };
+    // decals
+    const dc = decalsCell; const ds = dc.spec;
+    info.cells.decals = {
+      full: statsIn(dc, 0, 0, ds.w, ds.h), roi: statsIn(dc, ds.roi.x, ds.roi.y, ds.roi.w, ds.roi.h),
+      decal: {
+        stats: dc.decals.stats, getStats: dc.decals.getStats(), meshCount: dc.decals.mesh.count, instanced: dc.decals.mesh.isInstancedMesh === true,
+        textures: V49.DECAL_TYPES.map((k) => ({ kind: k, size: dc.decals.textures[k].image.width, bytes: dc.decals.textures[k].image.data.length })),
+        shaders: dc.decals.material.vertexShader === V49.DECAL_VERTEX_SHADER && dc.decals.material.fragmentShader === V49.DECAL_FRAGMENT_SHADER.replace(/#include <encodings_fragment>/g, THREE.ShaderChunk.colorspace_fragment && !THREE.ShaderChunk.encodings_fragment ? '#include <colorspace_fragment>' : '#include <encodings_fragment>'),
+        transparent: dc.decals.material.transparent === true && dc.decals.material.depthWrite === false,
+        time: +dc.decals.getTime().toFixed(2), alive: dc.decals.getAliveCount(), timelineSlots: dc.timelineSlots.slice(),
+      },
+    };
+    info.handles.push({ kind: 'combat_ground_decals', stats: dc.decals.stats });
+    // crowd
+    const cc = crowdCell; const cs = cc.spec;
+    info.cells.crowd = {
+      full: statsIn(cc, 0, 0, cs.w, cs.h), roi: statsIn(cc, cs.roi.x, cs.roi.y, cs.roi.w, cs.roi.h),
+      crowd: { on: cc.onSolver.measure(), off: cc.offSolver.measure(), onStats: cc.onSolver.getStats(), offStats: cc.offSolver.getStats(),
+        markerCount: cc.mesh.count, offRoi: cc.offRoi, onRoi: cc.onRoi, agentPxOff: null, agentPxOn: null },
+    };
+    info.cells.crowd.crowd.agentPxOff = agentPixelsIn(cc, cc.offRoi);
+    info.cells.crowd.crowd.agentPxOn = agentPixelsIn(cc, cc.onRoi);
+    // 하단 라벨 실수치 갱신
+    const bf = document.getElementById('bottom-fog');
+    if (bf) bf.innerHTML = '플레이어 (' + p[0].toFixed(1) + ', ' + p[1].toFixed(1) + ') · 시야 반경 ' + c.fog.getVisionRadius() + 'm · 탐험 <b>' + (c.fog.getExploredRatio() * 100).toFixed(1) + '%</b> · '
+      + '지금 보이는 곳 <i>밝기 ' + (c.fog.getStateAt(p[0], p[1]).light * 100).toFixed(0) + '%</i> · 지나온 자리 <b>밝기 ' + (c.fog.getStateAt(FOG_PATH[0][0], FOG_PATH[0][1]).light * 100).toFixed(0) + '%</b> · 미탐험 <b>0%</b>';
+    const bm = document.getElementById('bottom-minimap');
+    if (bm) bm.innerHTML = '비트맵 <b>' + bmp.width + '×' + bmp.height + '</b> RGBA · 현재 시야 <i>' + bmp.visiblePixels + 'px</i> · 탐험 완료 <b>' + bmp.exploredPixels + 'px</b> · 미탐험 ' + (bmp.width * bmp.height - bmp.visiblePixels - bmp.exploredPixels) + 'px · revision ' + bmp.revision;
+    const bd = document.getElementById('bottom-decals');
+    if (bd) {
+      const ages = dc.timelineSlots.map((sl) => { const i = dc.decals.getSlotInfo(sl); return i.age.toFixed(1) + 's ' + Math.round(i.alpha * 100) + '%'; });
+      bd.innerHTML = '타임라인(나이·알파): <b>' + ages.join(' → ') + '</b> · 활성 데칼 <i>' + dc.decals.getAliveCount() + '</i> · 1드로우콜 InstancedMesh ' + dc.decals.mesh.count + '슬롯';
+    }
+    const bc = document.getElementById('bottom-crowd');
+    const mOn = cc.onSolver.measure(); const mOff = cc.offSolver.measure();
+    if (bc) bc.innerHTML = '44마리 7초 추격 — <b>OFF</b> 겹침 <b>' + mOff.overlaps + '쌍</b> · 거리비 ' + mOff.minDistRatio + ' → <em>ON</em> 겹침 <i>' + mOn.overlaps + '쌍</i> · 최소거리비 ' + mOn.minDistRatio + ' · 목표까지 평균 ' + mOn.meanGoalDist + 'm';
+    const to = document.getElementById('tag-off'); if (to) to.textContent = '회피 OFF · 겹침 ' + mOff.overlaps + '쌍';
+    const tn = document.getElementById('tag-on'); if (tn) tn.textContent = '회피 ON · 겹침 ' + mOn.overlaps + '쌍 · 최소거리비 ' + mOn.minDistRatio;
+  }
+
+  /* ════════════ 프로브 ════════════ */
+  V.probeFog = function probeFog() {
+    V.freeze = true;
+    const c = fogCell; const fog = c.fog; const spec = c.spec;
+    // 모션: t 2.0 → 2.65 이동 시 화면 픽셀 차
+    const roiF = { x: 150, y: 110, w: 660, h: 350 };
+    fogSetTo(2.0); c.update(2.0); renderCell(c); captureAll(); const a = grabROI(c, roiF); const stA = statsIn(c, roiF.x, roiF.y, roiF.w, roiF.h);
+    const p2 = fogPathAt(2.0); const s2 = fog.getStateAt(p2[0], p2[1]);
+    fogSetTo(2.65); c.update(2.65); renderCell(c); captureAll(); const b = grabROI(c, roiF); const stB = statsIn(c, roiF.x, roiF.y, roiF.w, roiF.h);
+    const motion = diffPixels(a, b);
+    // 오버레이 ON/OFF: fog.setVisible(false) 로 지면이 그대로 보이는지
+    fogSetTo(2.35); c.update(2.35); renderCell(c); captureAll(); const onPx = grabROI(c, roiF); const stOn = statsIn(c, roiF.x, roiF.y, roiF.w, roiF.h);
+    fog.setVisible(false); renderCell(c); captureAll(); const offPx = grabROI(c, roiF); const stOff = statsIn(c, roiF.x, roiF.y, roiF.w, roiF.h);
+    fog.setVisible(true); c.update(2.35); renderCell(c); captureAll();
+    // 지금 보이는 원(플레이어 주변) vs 미탐험 구석 — 화면 픽셀 밝기
+    const p = fogPathAt(2.35);
+    const [px, py] = projectToCell(spec, c.camera, p[0], 0, p[1]);
+    const visBox = { x: clamp(px - 55, 0, spec.w - 110), y: clamp(py - 40, 0, spec.h - 80), w: 110, h: 80 };
+    const stVis = statsIn(c, visBox.x, visBox.y, visBox.w, visBox.h);
+    const stFogCorner = statsIn(c, 30, 420, 150, 90); // 남서 구석 미탐험
+    // 폭탄 revealAt — 시야 밖 룬 근처를 드러냄
+    const before = fog.getStateAt(12, -12).explored;
+    const revealed = fog.revealAt(12, -12, 2.2);
+    const after = fog.getStateAt(12, -12);
+    // reset 후 복원
+    fogSetTo(1e-9); fog.reset(); fogSim.simT = null; fogSetTo(2.35); c.update(2.35); renderCell(c); captureAll();
+    V.freeze = false;
+    return {
+      motion, overlayOnOff: diffPixels(onPx, offPx),
+      statsOn: stOn, statsOff: stOff, statsVis: stVis, statsCorner: stFogCorner,
+      playerState: fog.getStateAt(p[0], p[1]), startState: fog.getStateAt(FOG_PATH[0][0], FOG_PATH[0][1]), cornerState: fog.getStateAt(-19, 19),
+      farState: fog.getStateAt(19, -19),
+      at20: { vis: +s2.visibility.toFixed(3), light: +s2.light.toFixed(3), x: +p2[0].toFixed(2), z: +p2[1].toFixed(2) },
+      motionStats: { aMean: stA.mean, bMean: stB.mean },
+      reveal: { before: +before.toFixed(3), revealed, afterExplored: +after.explored.toFixed(3), afterLight: +after.light.toFixed(3), afterVis: +after.visibility.toFixed(3) },
+      exploredRatio: +fog.getExploredRatio().toFixed(4),
+    };
+  };
+
+  V.probeMinimap = function probeMinimap() {
+    V.freeze = true;
+    const mc = minimapCell; const c = fogCell;
+    fogSetTo(2.35); c.update(2.35); mc.update(2.35); renderCell(c); renderCell(mc); captureAll();
+    const bmp = c.fog.getMinimapBitmap();
+    const mpix = (mx, my) => { const i = (my * bmp.width + mx) * 4; return [bmp.data[i], bmp.data[i + 1], bmp.data[i + 2], bmp.data[i + 3]]; };
+    const p = fogPathAt(2.35);
+    const mIdx = (wx, wz) => [clamp(Math.floor(((wx + FOG_WORLD / 2) / FOG_WORLD) * bmp.width), 0, bmp.width - 1), clamp(Math.floor(((wz + FOG_WORLD / 2) / FOG_WORLD) * bmp.height), 0, bmp.height - 1)];
+    const curM = mIdx(p[0], p[1]); const startM = mIdx(FOG_PATH[0][0], FOG_PATH[0][1]);
+    const roi = { x: 300, y: 96, w: 360, h: 360 };
+    const st = statsIn(mc, roi.x, roi.y, roi.w, roi.h);
+    // 모션: t 2.0 vs 2.65 → 비트맵 픽셀 차 (데이터) + 화면 차
+    fogSetTo(2.0); mc.update(2.0); renderCell(mc); captureAll(); const a = grabROI(mc, roi); const bA = new Uint8ClampedArray(bmp.data);
+    fogSetTo(2.65); mc.update(2.65); renderCell(mc); captureAll(); const b = grabROI(mc, roi); const bB = new Uint8ClampedArray(bmp.data);
+    let dataDiff = 0; for (let i = 0; i < bA.length; i += 1) if (bA[i] !== bB[i]) dataDiff += 1;
+    fogSetTo(2.35); c.update(2.35); mc.update(2.35); renderCell(c); renderCell(mc); captureAll();
+    const bmpNow = c.fog.getMinimapBitmap();
+    V.freeze = false;
+    return {
+      width: bmpNow.width, height: bmpNow.height, revision: bmpNow.revision, visiblePixels: bmpNow.visiblePixels, exploredPixels: bmpNow.exploredPixels,
+      totalPixels: bmpNow.totalPixels,
+      pxVisible: mpix(curM[0], curM[1]), pxExplored: mpix(startM[0], startM[1]), pxCorner: mpix(1, 1), pxCorner2: mpix(62, 62),
+      roiStats: st, screenDiff: diffPixels(a, b), dataChangedBytes: dataDiff,
+      texSize: bmpNow.texture.image.width, texEncoding: bmpNow.texture.encoding === THREE.sRGBEncoding ? 'sRGB' : String(bmpNow.texture.encoding),
+      mapIsMinimapTexture: mc.scene.children.some((o) => o.material && o.material.map === c.fog.minimapTexture),
+    };
+  };
+
+  V.probeDecals = function probeDecals() {
+    V.freeze = true;
+    const c = decalsCell; const d = c.decals; const spec = c.spec;
+    const tl = c.timelineSlots;
+    const infoAt = (time) => { d.seek(time); return tl.map((sl) => { const i = d.getSlotInfo(sl); return { age: +i.age.toFixed(2), alpha: +i.alpha.toFixed(3), active: i.active }; }); };
+    const T = DECAL_T_EPOCH + 2.35; // 18.5
+    // 페이드 타임라인: 4번째(3.2, 3.05) 데칼은 age 15(완전) at 17.0 → 16.5(반투명) at 18.5 → 17.9(거의 소멸) at 19.9
+    const [fx, fy] = projectToCell(spec, c.camera, DECAL_TL_X[3], 0, 3.05);
+    const fadeRoi = { x: clamp(Math.round(fx - 88), 0, spec.w - 176), y: clamp(Math.round(fy - 62), 0, spec.h - 124), w: 176, h: 124 };
+    const snap = (time) => {
+      d.seek(time); renderCell(c); captureAll();
+      return { px: grabROI(c, fadeRoi), st: statsIn(c, fadeRoi.x, fadeRoi.y, fadeRoi.w, fadeRoi.h), alive: d.getAliveCount() };
+    };
+    const full = snap(17.0); const half = snap(18.5); const gone = snap(19.9);
+    const nowInfo = infoAt(T); const fullInfo = infoAt(17.0); const halfInfo = infoAt(18.5); const goneInfo = infoAt(19.9);
+    // 타입별 클러스터 ROI (화면 투영 중심 ±110px)
+    const cluster = {};
+    const clusterDefs = { blood: [-6.2, -0.9], scorch: [0.2, -0.4], frost: [6.2, -0.3] };
+    d.seek(T); renderCell(c); captureAll();
+    const onPx = grabROI(c, spec.roi); const onSt = statsIn(c, spec.roi.x, spec.roi.y, spec.roi.w, spec.roi.h);
+    for (const k of Object.keys(clusterDefs)) {
+      const [wx, wz] = clusterDefs[k];
+      const [sx, sy] = projectToCell(spec, c.camera, wx, 0, wz);
+      const r = { x: clamp(Math.round(sx - 105), 0, spec.w - 210), y: clamp(Math.round(sy - 70), 0, spec.h - 140), w: 210, h: 140 };
+      cluster[k] = { roi: r, on: statsIn(c, r.x, r.y, r.w, r.h) };
+    }
+    // 토글: 데칼 visible=false → 지면만
+    d.setVisible(false); renderCell(c); captureAll(); const offPx = grabROI(c, spec.roi); const offSt = statsIn(c, spec.roi.x, spec.roi.y, spec.roi.w, spec.roi.h);
+    for (const k of Object.keys(clusterDefs)) { const r = cluster[k].roi; cluster[k].off = statsIn(c, r.x, r.y, r.w, r.h); }
+    d.setVisible(true); d.seek(T); renderCell(c); captureAll();
+    V.freeze = false;
+    return {
+      at: T, timeline: nowInfo, timelineFull: fullInfo, timelineHalf: halfInfo, timelineGone: goneInfo,
+      alive: { at17: full.alive, at185: half.alive, at199: gone.alive },
+      fadeRoi,
+      fadeDiffFullVsHalf: diffPixels(full.px, half.px), fadeDiffHalfVsGone: diffPixels(half.px, gone.px), fadeDiffFullVsGone: diffPixels(full.px, gone.px),
+      fadeRed: { full: full.st.red, half: half.st.red, gone: gone.st.red }, fadeMean: { full: full.st.mean, half: half.st.mean, gone: gone.st.mean },
+      toggleDiff: diffPixels(onPx, offPx), statsOn: onSt, statsOff: offSt, cluster,
+    };
+  };
+
+  V.probeCrowd = function probeCrowd() {
+    V.freeze = true;
+    const c = crowdCell; const spec = c.spec;
+    renderCell(c); captureAll();
+    const on = c.onSolver.measure(); const off = c.offSolver.measure();
+    const pxOff = agentPixelsIn(c, c.offRoi); const pxOn = agentPixelsIn(c, c.onRoi);
+    // 결정론: 같은 초기 조건 재시뮬레이션 → 비트 일치
+    const again = buildCrowdSolver(CROWD_N, {});
+    for (let k = 0; k < 420; k += 1) again.step(1 / 60);
+    let det = true;
+    for (let i = 0; i < CROWD_N; i += 1) if (again.positionsX[i] !== c.onSolver.positionsX[i] || again.positionsZ[i] !== c.onSolver.positionsZ[i]) det = false;
+    // 50마리 성능 (브라우저 V8)
+    const p50 = buildCrowdSolver(50, {});
+    for (let k = 0; k < 40; k += 1) p50.step(1 / 60);
+    const t0 = performance.now();
+    for (let k = 0; k < 200; k += 1) p50.step(1 / 60);
+    const perf50 = (performance.now() - t0) / 200;
+    const p50m = p50.measure();
+    // 분포(스프레드) — 모듈 좌표 기준
+    const spreadOf = (solver) => { const n = solver.getCount(); let mx = 0; let mz = 0; for (let i = 0; i < n; i += 1) { mx += solver.positionsX[i]; mz += solver.positionsZ[i]; } mx /= n; mz /= n; let v = 0; for (let i = 0; i < n; i += 1) { v += (solver.positionsX[i] - mx) ** 2 + (solver.positionsZ[i] - mz) ** 2; } return +Math.sqrt(v / n).toFixed(3); };
+    V.freeze = false;
+    return {
+      on, off, pxOn, pxOff, determinism: det, perf50: +perf50.toFixed(4), perf50Measure: p50m,
+      spreadOn: spreadOf(c.onSolver), spreadOff: spreadOf(c.offSolver),
+      rois: { off: c.offRoi, on: c.onRoi },
+      solverVsPixelsMatch: c.onSolver.getCount() === CROWD_N && c.offSolver.getCount() === CROWD_N,
+    };
+  };
+
+  V.disposeAll = function disposeAll() {
+    V.freeze = true;
+    const out = { reports: [], secondIdentical: true, allDisposed: true };
+    {
+      const h = fogCell.fog; const rep = h.dispose(); const rep2 = h.dispose();
+      out.reports.push({ kind: 'fog_of_war', key: 'fog', report: rep, same: rep === rep2, children: h.overlay.parent ? h.overlay.parent.children.length : 0, isDisposed: h.isDisposed(), stats: h.stats });
+      if (rep2 !== rep) out.secondIdentical = false;
+      if (!h.isDisposed()) out.allDisposed = false;
+    }
+    {
+      const h = decalsCell.decals; const rep = h.dispose(); const rep2 = h.dispose();
+      out.reports.push({ kind: 'combat_ground_decals', key: 'decals', report: rep, same: rep === rep2, isDisposed: h.isDisposed(), stats: h.stats });
+      if (rep2 !== rep) out.secondIdentical = false;
+      if (!h.isDisposed()) out.allDisposed = false;
+    }
+    for (const [key, h] of [['on', crowdCell.onSolver], ['off', crowdCell.offSolver]]) {
+      const rep = h.dispose(); const rep2 = h.dispose();
+      out.reports.push({ kind: 'crowd_rvo', key, report: rep, same: rep === rep2, isDisposed: h.isDisposed(), stats: h.stats });
+      if (rep2 !== rep) out.secondIdentical = false;
+      if (!h.isDisposed()) out.allDisposed = false;
+    }
+    return out;
+  };
+
+  V.renderAt = renderAt;
+  V._debug = { cells, cellByKey, renderCell, renderAt, statsIn, captureAll, grabROI, diffPixels, agentPixelsIn, renderer, fogPathAt, fogSetTo };
+  V.info = info;
+  V.stage = 'ready';
+  V.ready = true;
+
+  /* ════════════ 실시간 루프 ════════════ */
+  function tick() {
+    if (V.ready && !V.freeze) {
+      const t = 1.7 + (((performance.now() / 1000) * 0.55) % 1.3);
+      renderAt(t);
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+  const el = document.getElementById('err');
+  if (el) el.textContent = V.error;
+  console.error(e);
+}
+</script>
+</body>
+</html>
