@@ -312,16 +312,21 @@ export function planGradeFeedback(input) {
   const sound = prefs.prefs.muted
     ? Object.freeze({ bus: base.soundBus, gainDb: base.soundGainDb, linear: 0, muted: true })
     : Object.freeze({ bus: base.soundBus, gainDb: base.soundGainDb, linear: round4(dbToLinear(base.soundGainDb)), muted: false });
-  // Accessibility: every disabled channel promotes the visual cue one step.
-  const flashSteps = ['none', 'small', 'medium', 'large'];
-  let flashIdx = flashSteps.indexOf(base.flash);
-  if (prefs.prefs.muted && base.soundGainDb > -14) flashIdx += 1;
-  if (haptics.visualFallback) flashIdx += 1;
-  if (prefs.prefs.reducedMotion && base.shakePx > 0) flashIdx += 1;
+  // Accessibility: flash size is capped at the grade's base level and is
+  // never promoted when sound/haptics/motion are off (photosensitivity).
+  // Disabled channels are compensated by a fixed outline+icon+text cue.
+  const disabledChannels = [];
+  if (prefs.prefs.muted && base.soundGainDb > -14) disabledChannels.push('sound');
+  if (haptics.visualFallback) disabledChannels.push('haptics');
+  if (prefs.prefs.reducedMotion && base.shakePx > 0) disabledChannels.push('motion');
+  const visualFallback = disabledChannels.length > 0;
   return ok({
     grade: p.grade, hitstop, shake, haptics, sound,
-    flash: flashSteps[Math.min(flashIdx, flashSteps.length - 1)],
-    visualFallback: flashIdx > flashSteps.indexOf(base.flash),
+    flash: base.flash,
+    visualFallback,
+    cue: visualFallback
+      ? Object.freeze({ type: 'outline-icon-text', flashCapped: true, channels: Object.freeze(disabledChannels) })
+      : Object.freeze({ type: 'none', flashCapped: true, channels: Object.freeze([]) }),
   });
 }
 

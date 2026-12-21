@@ -120,12 +120,18 @@ t('grade feedback combo', () => {
   assert.equal(r.haptics.grantedMs, 55);
   assert.equal(r.flash, 'large'); assert.equal(r.visualFallback, false);
 });
-t('grade feedback accessibility promotion', () => {
+t('grade feedback accessibility: flash capped, outline cue instead', () => {
   const r = F.planGradeFeedback({ grade: 'light', prefs: { muted: true, haptics: false, reducedMotion: true } });
   assert.equal(r.sound.linear, 0);
   assert.equal(r.shake.magnitudePx, 0);
-  assert.equal(r.flash, 'large'); // small + mute + haptic + motion, capped
+  assert.equal(r.flash, 'small'); // never promoted past base (DOT)
   assert.equal(r.visualFallback, true);
+  assert.equal(r.cue.type, 'outline-icon-text');
+  assert.deepEqual([...r.cue.channels], ['sound', 'haptics', 'motion']);
+  // DOT counterexample: heavy base medium must stay medium with all off.
+  const h = F.planGradeFeedback({ grade: 'heavy', prefs: { muted: true, haptics: false, reducedMotion: true } });
+  assert.equal(h.flash, 'medium');
+  assert.equal(h.cue.type, 'outline-icon-text');
 });
 t('feedback budget aggregate', () => {
   const events = Array.from({ length: 10 }, () => ({ grade: 'critical' }));
