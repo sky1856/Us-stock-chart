@@ -11,7 +11,8 @@
 //      maxConcurrent 한도 안에서 tick(nowMs) 이 가장 높은 우선순위부터 시작한다 →
 //      "필수 주인공/마을 먼저 → 던전/보스는 백그라운드 프리패치".
 //    · 중복 요청 병합(dedup): 같은 key 를 여러 번 request/register 하면 loader 는 정확히 1회만 호출되고
-//      같은 Promise 핸들(동일 객체)을 돌려준다. dedupHits 카운트.
+//      같은 Promise 핸들(동일 객체)을 돌려준다. dedupHits 카운트. dedup 은 대기/로딩/재시도 대기/유효(loaded·fallback) 상태에만
+//      적용하고, 회수(evicted) 또는 실패(failed) 뒤 재요청은 새 로드 세대(새 Promise)로 다시 로드한다.
 //    · 실패 시 지수 백오프 재시도: 실패 k번째(1-based) 뒤 notBefore = now + min(retryMaxMs, retryBaseMs * retryFactor^(k-1))
 //      (기본 250 → 500 → 1000ms), maxRetries 회 재시도 후에는 폴백(fallback 함수/전역) 호출.
 //      폴백도 없거나 실패하면 state='failed'. 모든 종료 상태(loaded/fallback/failed)가 진행률에 반영된다.
@@ -22,7 +23,8 @@
 //      비활성 존 백그라운드 프리패치가 예산 밖으로 밀려 스스로 회수되면 selfEvictions.
 //      활성 존 자산만 남아 상한을 넘기면 예산을 지키기 위해 아무것도 쫓아내지 않고 budgetOverflows 만 기록.
 //      unload 처리는 asset.unload(value, asset) → value.dispose() → opts.onUnload 순 단일 경로 · 자산당 정확히 1회.
-//    · dispose() 멱등 · 대기 중 Promise 전부 종료(disposed).
+//    · dispose() 멱등 · 대기 중 Promise 전부 종료(disposed). 비동기 로딩 중 dispose/회수된 뒤 loader 가 뒤늦게 성공하면
+//      그 값도 unload 체인(asset.unload → value.dispose → onUnload)으로 정리한다(누수 0).
 //
 //  ■ ② 통합 프레임 오케스트레이터 — createEngineFrameLoop(opts) / loop.registerSubsystem(name, module)
 //    · 서브시스템 6종과 고정 실행 우선순위(등록 순서 무관 — SUBSYSTEM_SPECS.priority):
@@ -262,6 +264,8 @@ export function createAssetPreloadManager(options) {
   const onError = fnOpt(o, 'onError', null, L);
 
   const config = Object.freeze({ byteBudget, maxConcurrent, maxRetries, retryBaseMs, retryFactor, retryMaxMs });
+  // dedup 허용 상태 — 대기/로딩/재시도 대기/'유효(적재·폴백)'. 회수(evicted)·실패(failed)는 새 로드 세대를 시작한다.
+  const DEDUP_STATES = Object.freeze({ queued: 1, loading: 1, 'retry-wait': 1, loaded: 1, fallback: 1 });
 
   const entries = new Map();
   let seqCounter = 0;
@@ -349,17 +353,27 @@ export function createAssetPreloadManager(options) {
     settledWeight += entry.weight;
   }
 
-  function disposeValue(entry) {
-    if (entry.unloaded) return;
-    entry.unloaded = true;
+  function runUnloadChain(entry, value) {
     try {
-      if (isFn(entry.unload)) entry.unload(entry.value, publicAsset(entry));
-      else if (entry.value && isFn(entry.value.dispose)) entry.value.dispose();
-      else if (onUnload) onUnload(entry.value, publicAsset(entry));
+      if (isFn(entry.unload)) entry.unload(value, publicAsset(entry));
+      else if (value && isFn(value.dispose)) value.dispose();
+      else if (onUnload) onUnload(value, publicAsset(entry));
     } catch (err) {
       stats.unloadErrors += 1;
       notifyError(err, entry, false);
     }
+  }
+
+  function disposeValue(entry) {
+    if (entry.unloaded) return;
+    entry.unloaded = true;
+    runUnloadChain(entry, entry.value);
+  }
+
+  // 회수/중단 뒤 뒤늦게 도착한 자산 정리 — 같은 unload 체인으로 1회(누수 0).
+  function disposeLateValue(entry, value) {
+    if (value === undefined || value === null) return;
+    if (isFn(entry.unload) || (value && isFn(value.dispose)) || onUnload) runUnloadChain(entry, value);
   }
 
   function evictEntry(entry, reason) {
@@ -369,6 +383,9 @@ export function createAssetPreloadManager(options) {
     entry.state = 'evicted';
     entry.evictReason = reason;
     entry.value = undefined; // 참조 해제 → GC 허용(누수 0)
+    // 이미 결과를 실어 보낸 Promise 는 회수된 객체를 계속 붙잡는다 → 매니저 참조를 끊는다.
+    // (onResolve 자가 회수처럼 아직 resolve 전이면 onResolve 가 null 결과로 마무리한 뒤 해제된다.)
+    if (entry._resolve === null) entry.promise = null;
     loadedBytes = Math.max(0, loadedBytes - b);
     stats.evictedBytes += b;
     if (reason === 'lru') stats.evictions += 1;
@@ -406,7 +423,12 @@ export function createAssetPreloadManager(options) {
 
   function onResolve(entry, value) {
     inflight = Math.max(0, inflight - 1);
-    if (disposed || entry.state !== 'loading') return;
+    if (disposed || entry.state !== 'loading') {
+      // 중단(dispose)/회수 뒤 뒤늦은 성공 — 호출자 Promise 는 이미 종료됐고,
+      // 중단 불가한 loader 가 만든 자산은 정리 경로로 보내 누수 0.
+      disposeLateValue(entry, value);
+      return;
+    }
     entry.value = value;
     entry.loadedAtMs = lastTickNow;
     entry.lastUsedSeq = ++useSeq;
@@ -420,8 +442,10 @@ export function createAssetPreloadManager(options) {
     settle(entry);
     enforceBudget(entry);
     emitProgress();
-    if (entry._resolve) {
-      entry._resolve({
+    const resolveFn = entry._resolve;
+    entry._resolve = null;
+    if (resolveFn) {
+      resolveFn({
         key: entry.key, status: entry.state,
         value: entry.value === undefined ? null : entry.value,
         degraded: entry.state !== 'loaded',
@@ -461,7 +485,9 @@ export function createAssetPreloadManager(options) {
           enforceBudget(entry);
           emitProgress();
           notifyError(entry.error, entry, false);
-          if (entry._resolve) entry._resolve({ key: entry.key, status: entry.state, value: entry.value, degraded: true });
+          const resolveFb = entry._resolve;
+          entry._resolve = null;
+          if (resolveFb) resolveFb({ key: entry.key, status: entry.state, value: entry.value === undefined ? null : entry.value, degraded: true });
           return;
         }
       } catch (fbErr) {
@@ -474,8 +500,10 @@ export function createAssetPreloadManager(options) {
     settle(entry);
     emitProgress();
     notifyError(entry.error, entry, false);
-    if (entry._resolve) {
-      entry._resolve({
+    const resolveFail = entry._resolve;
+    entry._resolve = null;
+    if (resolveFail) {
+      resolveFail({
         key: entry.key, status: 'failed', value: null, degraded: true,
         error: String((entry.error && entry.error.message) || entry.error),
       });
@@ -493,37 +521,72 @@ export function createAssetPreloadManager(options) {
       return;
     }
     stats.loaderCalls += 1;
+    const gen = entry.generation; // 로드 세대 — 회수 뒤 재요청으로 세대가 바뀌면 이 세대의 늦은 결과는 정리 경로로
     let result;
     try {
       result = loader(publicAsset(entry), { attempt: entry.attempts, key: entry.key, kind: entry.kind, zone: entry.zone });
     } catch (err) {
       result = Promise.reject(err);
     }
-    Promise.resolve(result).then((value) => onResolve(entry, value), (err) => onReject(entry, err));
+    Promise.resolve(result).then(
+      (value) => {
+        if (entry.generation !== gen) disposeLateValue(entry, value);
+        else onResolve(entry, value);
+      },
+      (err) => { if (entry.generation === gen) onReject(entry, err); },
+    );
   }
 
   function makeHandle(entry) {
+    const promise = entry.promise;
+    const generation = entry.generation;
     return {
       key: entry.key,
-      get promise() { return entry.promise; },
-      get state() { return entry.state; },
-      get value() { return entry.value; },
+      get promise() { return promise; },
+      get generation() { return generation; },
+      get state() { return entry.generation === generation ? entry.state : 'evicted'; },
+      get value() { return entry.generation === generation ? entry.value : undefined; },
     };
+  }
+
+  // 회수(evicted)/실패(failed) 자산을 새 로드 세대로 재등록 — 새 Promise · 이전 세대의 늦은 콜백은 무시·정리.
+  function reopenEntry(entry, a) {
+    if (entry.settled) { settledWeight -= entry.weight; entry.settled = false; }
+    totalWeight -= entry.weight;
+    entry.kind = a.kind; entry.zone = a.zone; entry.label = a.label;
+    entry.bytes = a.bytes; entry.weight = a.bytes > 0 ? a.bytes : 1;
+    entry.priority = a.priority; entry.pinned = a.pinned; entry.required = a.required;
+    entry.loader = a.loader; entry.fallback = a.fallback; entry.unload = a.unload;
+    entry.seq = ++seqCounter;
+    entry.generation += 1;
+    entry.state = 'queued'; entry.attempts = 0; entry.nextAttemptAt = 0; entry.backoffMs = 0;
+    entry.value = undefined; entry.error = null; entry.degraded = false;
+    entry.lastUsedSeq = 0; entry.loadedAtMs = 0;
+    entry.unloaded = false; entry.evictReason = null;
+    totalWeight += entry.weight;
+    entry.promise = new Promise((res) => { entry._resolve = res; });
   }
 
   function register(desc) {
     assertAlive('register');
     const a = normalizeAssetDesc(desc, L + '.register');
-    if (entries.has(a.key)) {
-      stats.dedupHits += 1;
-      return entries.get(a.key);
+    const existing = entries.get(a.key);
+    if (existing) {
+      if (DEDUP_STATES[existing.state]) {
+        stats.dedupHits += 1;
+        return existing;
+      }
+      // 회수/실패 뒤 재등록 — 새 Promise·새 로드 세대
+      reopenEntry(existing, a);
+      emitProgress();
+      return existing;
     }
     const entry = {
       key: a.key, kind: a.kind, zone: a.zone, label: a.label,
       bytes: a.bytes, weight: a.bytes > 0 ? a.bytes : 1,
       priority: a.priority, pinned: a.pinned, required: a.required,
       loader: a.loader, fallback: a.fallback, unload: a.unload,
-      seq: ++seqCounter, state: 'queued', attempts: 0, nextAttemptAt: 0, backoffMs: 0,
+      seq: ++seqCounter, generation: 1, state: 'queued', attempts: 0, nextAttemptAt: 0, backoffMs: 0,
       value: undefined, error: null, degraded: false, lastUsedSeq: 0, loadedAtMs: 0,
       unloaded: false, evictReason: null, settled: false, promise: null, _resolve: null,
     };
@@ -534,13 +597,21 @@ export function createAssetPreloadManager(options) {
     return entry;
   }
 
-  /** 등록 + 요청 핸들 반환(중복 key → 기존 핸들과 "같은 Promise" 반환 · dedup). */
+  /** 등록 + 요청 핸들 반환(중복 key → 기존 핸들과 "같은 Promise" 반환 · dedup). 회수/실패 뒤에는 새 로드 세대. */
   function request(desc) {
     assertAlive('request');
     const key = isPlainObject(desc) ? desc.key : null;
     if (typeof key === 'string' && entries.has(key)) {
-      stats.dedupHits += 1;
-      return makeHandle(entries.get(key));
+      const existing = entries.get(key);
+      if (DEDUP_STATES[existing.state]) {
+        stats.dedupHits += 1;
+        return makeHandle(existing);
+      }
+      // 회수/실패 뒤 재요청 — 새 Promise·새 로드 세대(신규 로드 필요)
+      const a = normalizeAssetDesc(desc, L + '.request');
+      reopenEntry(existing, a);
+      emitProgress();
+      return makeHandle(existing);
     }
     return makeHandle(register(desc));
   }
@@ -632,7 +703,10 @@ export function createAssetPreloadManager(options) {
       if (!e.settled) {
         e.settled = true;
         if (e.state === 'queued' || e.state === 'loading' || e.state === 'retry-wait') e.state = 'evicted';
-        if (e._resolve) e._resolve({ key: e.key, status: 'disposed', value: null, degraded: true });
+        const resolveFn = e._resolve;
+        e._resolve = null;
+        e.promise = null;
+        if (resolveFn) resolveFn({ key: e.key, status: 'disposed', value: null, degraded: true });
       }
     }
     return { disposed: true, alreadyDisposed: false, unloaded };

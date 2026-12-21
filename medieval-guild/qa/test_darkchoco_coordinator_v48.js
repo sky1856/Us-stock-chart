@@ -522,6 +522,131 @@ const fieldDesc = (key, bytes = 250) => ({ key, kind: 'texture', zone: 'field', 
   throws(() => mgr2.request(villageDesc('village.c', 10)), Error, 'dispose 후 request 예외');
 }
 
+/* 3.9 회귀(Dot #352) — 회수 뒤 재요청 새 로드 세대 · 로딩 중 dispose 뒤늦은 성공 정리 */
+{
+  // ① 자산 로드 → unloadZone('field') → 같은 키 재요청: 새 Promise·새 로드 세대(폐기된 원래 객체 재사용 0)
+  let calls = 0;
+  const disposed = [];
+  const resolver = {};
+  const mgr = createAssetPreloadManager({
+    byteBudget: 10000, maxConcurrent: 4,
+    loader: (asset) => { calls += 1; return new Promise((resolve) => { resolver[asset.key] = resolve; }); },
+  });
+  mgr.setActiveZone('village');
+  const desc = fieldDesc('field.rock.pbr', 250);
+  const h1 = mgr.request(desc);
+  mgr.tick(0);
+  await flush();
+  const v1 = { bytes: 250, id: 'field.rock.v1', dispose() { disposed.push('field.rock.v1'); } };
+  resolver['field.rock.pbr'](v1);
+  await flush();
+  const r1 = await h1.promise;
+  check('회수 전 — loaded · v1 반환 · dispose 0', r1.status === 'loaded' && r1.value === v1 && mgr.getEntry('field.rock.pbr').state === 'loaded' && disposed.length === 0);
+  const unloaded = mgr.unloadZone('field');
+  check('unloadZone(field) — 1건 회수 · v1 dispose 1회 · evicted', unloaded === 1 && disposed.join(',') === 'field.rock.v1' && mgr.getEntry('field.rock.pbr').state === 'evicted' && mgr.loadedBytes === 0);
+  check('회수 후 — 매니저가 기존 Promise/값 참조 해제(누수 0)', mgr.getEntry('field.rock.pbr').value === undefined && mgr.getEntry('field.rock.pbr').promise === null);
+  const h2 = mgr.request(desc);
+  check('회수 뒤 재요청 — 새 핸들 · 새 Promise(기존 Promise 재사용 0) · state queued · dedup 아님',
+    h2 !== h1 && h1.promise !== h2.promise && h2.state === 'queued' && mgr.getEntry('field.rock.pbr').state === 'queued' && mgr.snapshot().dedupHits === 0);
+  mgr.tick(10);
+  await flush();
+  check('회수 뒤 재요청 — loader 다시 호출(2회) · loading', calls === 2 && mgr.getEntry('field.rock.pbr').state === 'loading');
+  const h2dup = mgr.request(desc);
+  check('로딩 중 같은 키 dedup 유지 — 같은 Promise · dedupHits 1', h2dup.promise === h2.promise && mgr.snapshot().dedupHits === 1 && calls === 2);
+  const v2 = { bytes: 250, id: 'field.rock.v2', dispose() { disposed.push('field.rock.v2'); } };
+  resolver['field.rock.pbr'](v2);
+  await flush();
+  const r2 = await h2.promise;
+  check('재요청 결과 — status loaded · 새 객체 v2(폐기된 v1 아님) · v1 dispose 는 1회만',
+    r2.status === 'loaded' && r2.value === v2 && r2.value !== v1 && mgr.getEntry('field.rock.pbr').value === v2 && disposed.join(',') === 'field.rock.v1');
+  check('재요청 후 — 적재 1건 · evicted 0 · loadedBytes 250 · progress 100',
+    mgr.snapshot().loaded === 1 && mgr.snapshot().evicted === 0 && mgr.loadedBytes === 250 && mgr.progress === 100);
+  check('이전 세대 핸들 — 새 세대 상태/값을 물려받지 않는다(evicted · value undefined)', h1.state === 'evicted' && h1.value === undefined);
+
+  // ② LRU 회수 뒤에도 같은 규칙
+  let lruCalls = 0;
+  const lruDisposed = [];
+  const lruResolvers = {};
+  const mgrLru = createAssetPreloadManager({
+    byteBudget: 400, maxConcurrent: 4,
+    loader: (asset) => { lruCalls += 1; return new Promise((resolve) => { lruResolvers[asset.key] = resolve; }); },
+  });
+  mgrLru.setActiveZone('village');
+  mgrLru.request(heroDesc(100));
+  mgrLru.request(villageDesc('village.a', 100));
+  mgrLru.request(fieldDesc('field.rock.pbr', 150));
+  mgrLru.tick(0);
+  await flush();
+  lruResolvers['hero.pbr']({ bytes: 100 });
+  lruResolvers['village.a']({ bytes: 100 });
+  lruResolvers['field.rock.pbr']({ bytes: 150, id: 'rock-old', dispose() { lruDisposed.push('rock-old'); } });
+  await flush();
+  check('LRU 전 — 350 적재', mgrLru.loadedBytes === 350 && mgrLru.getEntry('field.rock.pbr').state === 'loaded');
+  mgrLru.request(fieldDesc('field.grass.tex', 150));
+  mgrLru.tick(10);
+  await flush();
+  lruResolvers['field.grass.tex']({ bytes: 150 });
+  await flush();
+  check('LRU 회수 — field.rock evicted · dispose 1회 · 매니저 promise/value 참조 null',
+    mgrLru.getEntry('field.rock.pbr').state === 'evicted' && lruDisposed.join(',') === 'rock-old' &&
+    mgrLru.getEntry('field.rock.pbr').value === undefined && mgrLru.getEntry('field.rock.pbr').promise === null && mgrLru.snapshot().evictions === 1);
+  const hl = mgrLru.request(fieldDesc('field.rock.pbr', 150));
+  check('LRU 회수 뒤 재요청 — 새 Promise · queued(dedup 아님)', hl.promise !== null && hl.state === 'queued' && mgrLru.getEntry('field.rock.pbr').state === 'queued');
+  mgrLru.tick(20);
+  await flush();
+  lruResolvers['field.rock.pbr']({ bytes: 150, id: 'rock-new' });
+  await flush();
+  const rl = await hl.promise;
+  check('LRU 회수 뒤 재요청 — loader 5회 · 새 객체 rock-new 로드', lruCalls === 5 && rl.status === 'loaded' && rl.value.id === 'rock-new' && mgrLru.getEntry('field.rock.pbr').value.id === 'rock-new');
+
+  // ③ 실패(failed) 뒤 재요청도 새 세대(dedup 은 대기/로딩/유효 자산에만)
+  let failCalls = 0;
+  const mgrF = createAssetPreloadManager({
+    maxConcurrent: 1, maxRetries: 0,
+    loader: () => { failCalls += 1; return failCalls === 1 ? Promise.reject(new Error('net')) : Promise.resolve({ bytes: 50, id: 'retry-ok' }); },
+  });
+  const hf1 = mgrF.request(fieldDesc('field.fail.tex', 50));
+  mgrF.tick(0);
+  await flush();
+  const rf1 = await hf1.promise;
+  check('실패 자산 — failed · Promise status failed', rf1.status === 'failed' && mgrF.getEntry('field.fail.tex').state === 'failed');
+  const hf2 = mgrF.request(fieldDesc('field.fail.tex', 50));
+  check('실패 뒤 재요청 — 새 Promise · queued(dedup 아님) · dedupHits 0', hf2.promise !== hf1.promise && hf2.state === 'queued' && mgrF.snapshot().dedupHits === 0);
+  mgrF.tick(10);
+  await flush();
+  const rf2 = await hf2.promise;
+  check('실패 뒤 재요청 — 새 세대로 재시도 성공(loader 2회)', failCalls === 2 && rf2.status === 'loaded' && rf2.value.id === 'retry-ok' && mgrF.getEntry('field.fail.tex').state === 'loaded');
+
+  // ④ 비동기 로딩 중 dispose() → loader 가 뒤늦게 성공: 호출자 Promise 는 disposed, 자산은 정리 경로로 1회
+  const lateLog = [];
+  const lateResolvers = {};
+  const mgrLate = createAssetPreloadManager({
+    byteBudget: 10000, maxConcurrent: 4,
+    loader: (asset) => new Promise((resolve) => { lateResolvers[asset.key] = resolve; }),
+    onUnload: (v, a) => lateLog.push('onUnload:' + a.key),
+  });
+  const hA = mgrLate.request(fieldDesc('field.late.tex', 100));
+  const hB = mgrLate.request({ key: 'field.late.hook', kind: 'pbr', zone: 'field', bytes: 100, unload: (v, a) => lateLog.push('assetUnload:' + a.key) });
+  const hC = mgrLate.request(fieldDesc('field.late.plain', 100));
+  mgrLate.tick(0);
+  await flush();
+  check('로딩 중 — 3건 loading', mgrLate.snapshot().loading === 3 && Object.keys(lateResolvers).length === 3);
+  const dl = mgrLate.dispose();
+  check('로딩 중 dispose() — 적재 0건 · disposed', dl.disposed === true && dl.alreadyDisposed === false && dl.unloaded === 0);
+  const [ra, rb, rc] = await Promise.all([hA.promise, hB.promise, hC.promise]);
+  check('dispose 직후 호출자 Promise — status disposed · value null', [ra, rb, rc].every((r) => r.status === 'disposed' && r.value === null && r.degraded === true));
+  check('뒤늦은 성공 전 — 정리 호출 0', lateLog.length === 0);
+  lateResolvers['field.late.tex']({ bytes: 100, id: 'late-a', dispose() { lateLog.push('dispose:late-a'); } });
+  lateResolvers['field.late.hook']({ bytes: 100, id: 'late-b', dispose() { lateLog.push('WRONG:late-b'); } });
+  lateResolvers['field.late.plain']({ bytes: 100, id: 'late-c' });
+  await flush(20);
+  check('dispose 뒤 늦은 성공 — 정리 경로로 각 1회(value.dispose · asset.unload · onUnload)',
+    lateLog.join(',') === 'dispose:late-a,assetUnload:field.late.hook,onUnload:field.late.plain', lateLog.join(','));
+  check('늦은 성공 후 — evicted 유지 · loadedBytes 0 · loaded 0 (누수 0)',
+    mgrLate.getEntry('field.late.tex').state === 'evicted' && mgrLate.getEntry('field.late.hook').state === 'evicted' &&
+    mgrLate.loadedBytes === 0 && mgrLate.snapshot().loaded === 0);
+}
+
 /* ════════════════════════════════════════════════════════════════════════════
    4. 프레임 오케스트레이터
    ════════════════════════════════════════════════════════════════════════════ */
