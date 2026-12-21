@@ -1,0 +1,96 @@
+// Dark Muse Engine v3.0.0 knowledge distillation QA. Run: node this file.
+import {
+  ENGINE_VERSION, BLOCK_META, KNOWLEDGE, KNOWLEDGE_CATEGORIES, LIMITS,
+  queryKnowledge, planChecklist, evaluateChecklist, planKnowledgeAdd, auditKnowledge,
+} from '../src/rpg/dark_muse_knowledge_v49.js';
+
+let pass = 0; let failCount = 0;
+const t = (name, cond) => { if (cond) { pass++; } else { failCount++; console.log('FAIL', name); } };
+
+t('version 3.0.0', ENGINE_VERSION === '3.0.0');
+t('BLOCK_META frozen pure', Object.isFrozen(BLOCK_META) && BLOCK_META.kind === 'pure' && BLOCK_META.id === 'dark_muse_knowledge');
+t('knowledge non-empty', KNOWLEDGE.length >= 40);
+t('categories cover core', ['payout', 'economy', 'save', 'input-safety', 'mobile', 'spec', 'process', 'failure']
+  .every((c) => KNOWLEDGE_CATEGORIES.includes(c)));
+t('every entry complete', KNOWLEDGE.every((e) => e.rule && e.example && e.check && e.appliesTo.length > 0));
+t('ids unique', new Set(KNOWLEDGE.map((e) => e.id)).size === KNOWLEDGE.length);
+t('silver example distilled', KNOWLEDGE.some((e) => e.example.includes('287.20896')));
+t('save cap constant', LIMITS.saveMaxChars === 100000 && LIMITS.ledgerMaxEntries === 1000);
+t('mobile constants', LIMITS.mobileLiteVramMb === 96 && LIMITS.mobileVramMb === 128 && LIMITS.portraitWidthPx === 390);
+
+const audit = auditKnowledge();
+t('self audit ok', audit.ok && audit.entries === KNOWLEDGE.length);
+
+const q1 = queryKnowledge({ category: 'payout' });
+t('query payout', q1.ok && q1.entries.includes('pay-exactly-once'));
+const q2 = queryKnowledge({ tag: 'reward' });
+t('query tag reward', q2.ok && q2.count >= 5);
+t('query invalid category type', queryKnowledge({ category: 42 }).ok === false);
+t('query empty ok', queryKnowledge({}).ok && queryKnowledge({}).count === KNOWLEDGE.length);
+
+const cl = planChecklist({ tags: ['reward', 'save'] });
+t('checklist generated', cl.ok && cl.count > 0);
+t('checklist includes exactly-once', cl.items.some((i) => i.id === 'pay-exactly-once'));
+t('checklist always includes merge gate', cl.items.some((i) => i.id === 'process-merge-gate'));
+t('checklist always includes 429 rule', cl.items.some((i) => i.id === 'fail-429-stop'));
+t('checklist no duplicates', new Set(cl.items.map((i) => i.id)).size === cl.items.length);
+t('unknown tag fails closed', planChecklist({ tags: ['no-such-tag'] }).ok === false);
+t('empty tags fail closed', planChecklist({ tags: [] }).ok === false);
+
+const items = cl.items.slice(0, 3);
+const allPass = evaluateChecklist({
+  items,
+  results: items.map((i) => ({ id: i.id, status: 'pass', evidence: 'qa output' })),
+});
+t('all pass with evidence', allPass.ok && allPass.verdict === 'pass');
+const noEvidence = evaluateChecklist({
+  items,
+  results: items.map((i) => ({ id: i.id, status: 'pass' })),
+});
+t('pass without evidence is hold', noEvidence.ok && noEvidence.verdict === 'hold');
+const missing = evaluateChecklist({ items, results: [] });
+t('missing results hold, never pass', missing.ok && missing.verdict === 'hold');
+const oneFail = evaluateChecklist({
+  items,
+  results: [
+    { id: items[0].id, status: 'fail' },
+    { id: items[1].id, status: 'pass', evidence: 'x' },
+    { id: items[2].id, status: 'pass', evidence: 'x' },
+  ],
+});
+t('one fail -> fail verdict', oneFail.ok && oneFail.verdict === 'fail');
+t('duplicate result rejected', evaluateChecklist({
+  items, results: [{ id: items[0].id, status: 'pass', evidence: 'x' }, { id: items[0].id, status: 'pass', evidence: 'y' }],
+}).ok === false);
+
+const add = planKnowledgeAdd({
+  id: 'new-lesson', category: 'process', rule: 'r', example: 'e', check: 'c', appliesTo: ['process'],
+});
+t('knowledge add proposal', add.ok && add.entry.id === 'new-lesson');
+t('duplicate knowledge id rejected', planKnowledgeAdd({
+  id: 'pay-exactly-once', category: 'payout', rule: 'r', example: 'e', check: 'c', appliesTo: ['reward'],
+}).ok === false);
+t('invalid category rejected', planKnowledgeAdd({
+  id: 'x-1', category: 'nope', rule: 'r', example: 'e', check: 'c', appliesTo: ['reward'],
+}).ok === false);
+
+// Input safety: throwing getter never runs, sparse/prototype/huge rejected.
+let getterRan = false;
+const evil = {};
+Object.defineProperty(evil, 'tags', { get() { getterRan = true; throw new Error('boom'); } });
+t('throwing getter rejected', planChecklist(evil).ok === false);
+t('getter never executed', getterRan === false);
+const sparse = ['reward', , 'save']; // eslint-disable-line no-sparse-arrays
+t('sparse tags rejected', planChecklist({ tags: sparse }).ok === false);
+t('prototype key rejected', queryKnowledge(JSON.parse('{"__proto__":{"x":1}}')).ok === false);
+t('huge number rejected', planKnowledgeAdd({
+  id: 'x-2', category: 'process', rule: 'r', example: 'e', check: 'c', appliesTo: [1e308],
+}).ok === false);
+t('null input rejected', planChecklist(null).ok === false);
+
+// Determinism: same input -> identical output.
+t('deterministic checklist', JSON.stringify(planChecklist({ tags: ['render', 'mobile'] }))
+  === JSON.stringify(planChecklist({ tags: ['render', 'mobile'] })));
+
+console.log(`QA ${pass}/${pass + failCount} PASS`);
+if (failCount > 0) process.exit(1);
