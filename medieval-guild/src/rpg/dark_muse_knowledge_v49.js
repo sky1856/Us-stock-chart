@@ -1,4 +1,4 @@
-// Dark Muse Engine v3.0.4 — knowledge distillation layer (v49 naming per
+// Dark Muse Engine v3.0.5 — knowledge distillation layer (v49 naming per
 // DarkChoco integration spec). Everything learned building this engine and
 // the game modules, distilled into structured knowledge the engine itself
 // can apply: each entry is rule + counterexample/example + check plan.
@@ -12,7 +12,7 @@
 // New work gets an auto-applied checklist generated from this knowledge.
 // Pure logic, no DOM, no Math.random, import 0: merging changes no game
 // behavior until staged wiring. Knowledge proposes; approval rules decide.
-export const ENGINE_VERSION = '3.0.4';
+export const ENGINE_VERSION = '3.0.5';
 export const CATALOG_VERSION = ENGINE_VERSION;
 export const MODULE_ID = 'dark_muse_knowledge';
 export const MODULE_VERSION = ENGINE_VERSION;
@@ -362,7 +362,7 @@ export function planChecklist(input) {
   return ok({ catalogVersion: CATALOG_VERSION, tags: Object.freeze([...tags]), requiredIds: Object.freeze(items.map((i) => i.id)), count: items.length, items: Object.freeze(items) });
 }
 
-// Evaluate checklist evidence (v3.0.4, AstraGPT #486 review):
+// Evaluate checklist evidence (v3.0.5, AstraGPT #486 review):
 // self-reported evidence alone NEVER yields verdict 'pass'. All-pass with
 // well-formed evidenceRef but no verified gate is 'self-reported'.
 // Final 'pass' requires a gate object pinning catalogVersion, tags and the
@@ -505,41 +505,102 @@ export function evaluateChecklist(input) {
 // The engine never trusts records carried in the evaluated input, and a
 // missing/throwing lookup fails closed. Whoever injects the lookup owns
 // its trustworthiness -- that responsibility cannot live inside pure logic.
-export function evaluateFinalPass(input, deps) {
-  const base = evaluateChecklist(input);
-  if (!base.ok || base.verdict !== 'consistent') return base;
-  const hold = (reason) => ok({ verdict: 'hold', finalPass: false, authority: 'external-trust-layer', holds: Object.freeze([]), warnings: Object.freeze([]), reasons: Object.freeze([reason]) });
-  let fetchRecords;
+// AstraGPT review (2026-12-22): the lookup may be async (real GitHub
+// reads are), and approval state is the LATEST record per reviewer group:
+// a later opposition/revocation record blocks finalPass even when an
+// earlier approval exists. Use evaluateFinalPassAsync for async lookups;
+// the sync entry holds (never passes) if handed a thenable.
+const OPPOSING_DECISIONS = new Set(['reject', 'revoke', 'revoked', 'hold', 'request-changes', 'oppose']);
+function trustHold(reason) {
+  return ok({ verdict: 'hold', finalPass: false, authority: 'external-trust-layer', holds: Object.freeze([]), warnings: Object.freeze([]), reasons: Object.freeze([reason]) });
+}
+function resolveTrustLookup(deps) {
   try {
     const d = deps && typeof deps === 'object' ? Object.getOwnPropertyDescriptor(deps, 'fetchVerifiedRecords') : undefined;
-    fetchRecords = d && 'value' in d ? d.value : undefined;
-  } catch { return hold('invalid-trust-layer'); }
-  if (typeof fetchRecords !== 'function') return hold('no-trust-layer');
-  const s = snapshot(input);
-  const gate = s.gate;
-  let raw;
+    const fn = d && 'value' in d ? d.value : undefined;
+    return typeof fn === 'function' ? fn : undefined;
+  } catch { return undefined; }
+}
+function isThenable(v) {
   try {
-    raw = fetchRecords(Object.freeze({ pr: gate.pr, commit: gate.commit, testId: gate.testId, catalogVersion: CATALOG_VERSION }));
-  } catch { return hold('trust-lookup-failed'); }
+    return !!v && (typeof v === 'object' || typeof v === 'function')
+      && typeof Object.getOwnPropertyDescriptor(v, 'then')?.value === 'function';
+  } catch { return false; }
+}
+function finalizeWithRecords(base, gate, raw) {
   const records = snapshot(raw);
-  if (!Array.isArray(records) || records.length === 0) return hold('unverified-records');
+  if (!Array.isArray(records) || records.length === 0) return trustHold('unverified-records');
   const ids = records.map((r) => (r && Number.isSafeInteger(r.commentId) ? r.commentId : -1));
-  if (ids.includes(-1) || new Set(ids).size !== ids.length) return hold('duplicate-record-comment-id');
+  if (ids.includes(-1) || new Set(ids).size !== ids.length) return trustHold('duplicate-record-comment-id');
   const valid = (r) => r && typeof r === 'object' && !Array.isArray(r)
     && r.pr === gate.pr && r.commit === gate.commit && r.testId === gate.testId;
+  // Latest-state rule: per reviewer group, the record with the greatest
+  // commentId decides. A later reject/revoke/hold/request-changes (kind
+  // 'approval' with opposing decision, or kind 'revocation') supersedes
+  // any earlier approval; an approval after an opposition restores it.
+  const groups = [['dot', ['DOT']], ['gpt', ['GPT', 'ASTRA', 'ASTRAGPT']]];
+  for (const [label, names] of groups) {
+    const relevant = records.filter((r) => valid(r) && names.includes(r.reviewer)
+      && (r.kind === 'approval' || r.kind === 'revocation'));
+    for (const r of relevant) {
+      const known = r.kind === 'revocation' || r.decision === 'approve' || OPPOSING_DECISIONS.has(r.decision);
+      if (!known) return trustHold(`unknown-approval-decision:${label}`);
+      if (r.kind === 'approval' && r.catalogVersion !== CATALOG_VERSION && r.decision === 'approve') {
+        return trustHold(`approval-version-mismatch:${label}`);
+      }
+    }
+    if (relevant.length > 0) {
+      const latest = relevant.reduce((a, b) => (b.commentId > a.commentId ? b : a));
+      if (latest.kind === 'revocation' || OPPOSING_DECISIONS.has(latest.decision)) {
+        return trustHold(`approval-revoked-or-opposed:${label}`);
+      }
+    }
+  }
   const recorded = (a) => records.some((r) => valid(r) && r.kind === 'approval'
     && r.commentId === a.commentId && r.reviewer === a.reviewer
     && r.decision === 'approve' && r.catalogVersion === CATALOG_VERSION);
   const approvals = Array.isArray(gate.approvals) ? gate.approvals : [];
   const has = (names) => approvals.some((a) => a && names.includes(a.reviewer) && recorded(a));
-  if (!has(['DOT'])) return hold('unverified-dot-approval');
-  if (!has(['GPT', 'ASTRA', 'ASTRAGPT'])) return hold('unverified-gpt-approval');
+  if (!has(['DOT'])) return trustHold('unverified-dot-approval');
+  if (!has(['GPT', 'ASTRA', 'ASTRAGPT'])) return trustHold('unverified-gpt-approval');
   const tr = gate.testResult;
-  const testRecorded = records.some((r) => valid(r) && r.kind === 'test-result'
-    && r.commentId === tr.commentId && r.status === 'pass'
+  // A later failing test record for the same testId supersedes the pass.
+  const testRecords = records.filter((r) => valid(r) && r.kind === 'test-result');
+  if (testRecords.length > 0) {
+    const latestTest = testRecords.reduce((a, b) => (b.commentId > a.commentId ? b : a));
+    if (latestTest.status !== 'pass') return trustHold('test-result-superseded-by-failure');
+  }
+  const testRecorded = testRecords.some((r) => r.commentId === tr.commentId && r.status === 'pass'
     && r.passed === tr.passed && r.total === tr.total);
-  if (!testRecorded) return hold('unverified-test-result');
+  if (!testRecorded) return trustHold('unverified-test-result');
   return ok({ verdict: 'pass', finalPass: true, authority: 'external-trust-layer', count: base.count, warnings: Object.freeze([]), reasons: Object.freeze([]) });
+}
+function finalPassSetup(input, deps) {
+  const base = evaluateChecklist(input);
+  if (!base.ok || base.verdict !== 'consistent') return { early: base };
+  const fetchRecords = resolveTrustLookup(deps);
+  if (!fetchRecords) return { early: trustHold('no-trust-layer') };
+  const gate = snapshot(input).gate;
+  return { base, gate, fetchRecords };
+}
+export function evaluateFinalPass(input, deps) {
+  const ctx = finalPassSetup(input, deps);
+  if (ctx.early) return ctx.early;
+  let raw;
+  try {
+    raw = ctx.fetchRecords(Object.freeze({ pr: ctx.gate.pr, commit: ctx.gate.commit, testId: ctx.gate.testId, catalogVersion: CATALOG_VERSION }));
+  } catch { return trustHold('trust-lookup-failed'); }
+  if (isThenable(raw)) return trustHold('async-trust-lookup-use-async-entry');
+  return finalizeWithRecords(ctx.base, ctx.gate, raw);
+}
+export async function evaluateFinalPassAsync(input, deps) {
+  const ctx = finalPassSetup(input, deps);
+  if (ctx.early) return ctx.early;
+  let raw;
+  try {
+    raw = await ctx.fetchRecords(Object.freeze({ pr: ctx.gate.pr, commit: ctx.gate.commit, testId: ctx.gate.testId, catalogVersion: CATALOG_VERSION }));
+  } catch { return trustHold('trust-lookup-failed'); }
+  return finalizeWithRecords(ctx.base, ctx.gate, raw);
 }
 
 // Add a newly learned rule: structured, deduplicated, capped. Learning

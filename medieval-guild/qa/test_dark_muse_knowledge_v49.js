@@ -1,13 +1,13 @@
-// Dark Muse Engine v3.0.2 knowledge distillation QA. Run: node this file.
+// Dark Muse Engine v3.0.5 knowledge distillation QA. Run: node this file.
 import {
   ENGINE_VERSION, BLOCK_META, KNOWLEDGE, KNOWLEDGE_CATEGORIES, LIMITS,
-  queryKnowledge, planChecklist, evaluateChecklist, evaluateFinalPass, planKnowledgeAdd, auditKnowledge,
+  queryKnowledge, planChecklist, evaluateChecklist, evaluateFinalPass, evaluateFinalPassAsync, planKnowledgeAdd, auditKnowledge,
 } from '../src/rpg/dark_muse_knowledge_v49.js';
 
 let pass = 0; let failCount = 0;
 const t = (name, cond) => { if (cond) { pass++; } else { failCount++; console.log('FAIL', name); } };
 
-t('version 3.0.2', ENGINE_VERSION === '3.0.4');
+t('version 3.0.2', ENGINE_VERSION === '3.0.5');
 t('BLOCK_META frozen pure', Object.isFrozen(BLOCK_META) && BLOCK_META.kind === 'pure' && BLOCK_META.id === 'dark_muse_knowledge');
 t('knowledge non-empty', KNOWLEDGE.length >= 40);
 t('categories cover core', ['payout', 'economy', 'save', 'input-safety', 'mobile', 'spec', 'process', 'failure']
@@ -78,7 +78,7 @@ const noRef = evaluateChecklist({ items: cl.items, results: cl.items.map((i) => 
 t('evidenceRef omitted is hold', noRef.verdict === 'hold');
 const forged = evaluateChecklist({ items: [{ id: 'not-in-catalog' }], results: [{ id: 'not-in-catalog', status: 'pass', evidence: 'x', evidenceRef: ref }] });
 t('non-catalog checklist id is hold', forged.ok && forged.verdict === 'hold' && forged.reasons.some((r) => r.startsWith('unknown-catalog-id')));
-t('checklist carries catalog meta', cl.catalogVersion === '3.0.4' && cl.requiredIds.length === cl.count);
+t('checklist carries catalog meta', cl.catalogVersion === '3.0.5' && cl.requiredIds.length === cl.count);
 
 // Verified final gate: pinned PR/full SHA/testId/result + DOT & GPT approvals.
 const gate = {
@@ -86,13 +86,13 @@ const gate = {
   pr: 486, commit: FULL, testId: 'knowledge-qa',
   testResult: { status: 'pass', passed: 50, total: 50, commentId: 9003 },
   approvals: [
-    { reviewer: 'DOT', decision: 'approve', commentId: 9001, pr: 486, commit: FULL, catalogVersion: '3.0.4', testId: 'knowledge-qa' },
-    { reviewer: 'ASTRA', decision: 'approve', commentId: 9002, pr: 486, commit: FULL, catalogVersion: '3.0.4', testId: 'knowledge-qa' },
+    { reviewer: 'DOT', decision: 'approve', commentId: 9001, pr: 486, commit: FULL, catalogVersion: '3.0.5', testId: 'knowledge-qa' },
+    { reviewer: 'ASTRA', decision: 'approve', commentId: 9002, pr: 486, commit: FULL, catalogVersion: '3.0.5', testId: 'knowledge-qa' },
   ],
 };
 const trustedRecords = [
-  { kind: 'approval', commentId: 9001, reviewer: 'DOT', decision: 'approve', pr: 486, commit: FULL, catalogVersion: '3.0.4', testId: 'knowledge-qa' },
-  { kind: 'approval', commentId: 9002, reviewer: 'ASTRA', decision: 'approve', pr: 486, commit: FULL, catalogVersion: '3.0.4', testId: 'knowledge-qa' },
+  { kind: 'approval', commentId: 9001, reviewer: 'DOT', decision: 'approve', pr: 486, commit: FULL, catalogVersion: '3.0.5', testId: 'knowledge-qa' },
+  { kind: 'approval', commentId: 9002, reviewer: 'ASTRA', decision: 'approve', pr: 486, commit: FULL, catalogVersion: '3.0.5', testId: 'knowledge-qa' },
   { kind: 'test-result', commentId: 9003, pr: 486, commit: FULL, testId: 'knowledge-qa', status: 'pass', passed: 50, total: 50 },
 ];
 const verified = evaluateChecklist({ items: cl.items, results: passRes(cl.items), gate });
@@ -187,6 +187,39 @@ t('null input rejected', planChecklist(null).ok === false);
 // Determinism: same input -> identical output.
 t('deterministic checklist', JSON.stringify(planChecklist({ tags: ['render', 'mobile'] }))
   === JSON.stringify(planChecklist({ tags: ['render', 'mobile'] })));
+
+
+// AstraGPT 2026-12-22: async lookup + latest approval state.
+const finalInput = { items: cl.items, results: passRes(cl.items), gate };
+const asyncOk = await evaluateFinalPassAsync(finalInput, { fetchVerifiedRecords: async () => trustedRecords });
+t('async trusted lookup final pass', asyncOk.verdict === 'pass' && asyncOk.finalPass === true);
+t('sync entry holds on thenable', evaluateFinalPass(finalInput,
+  { fetchVerifiedRecords: async () => trustedRecords }).finalPass === false);
+const asyncReject = await evaluateFinalPassAsync(finalInput,
+  { fetchVerifiedRecords: async () => { throw new Error('down'); } });
+t('async lookup rejection holds', asyncReject.verdict === 'hold' && asyncReject.finalPass === false);
+const revokedDot = [...trustedRecords,
+  { kind: 'approval', commentId: 9010, reviewer: 'DOT', decision: 'revoke', pr: 486, commit: FULL, catalogVersion: '3.0.5', testId: 'knowledge-qa' }];
+t('later DOT revocation blocks', evaluateFinalPass(finalInput,
+  { fetchVerifiedRecords: () => revokedDot }).reasons.includes('approval-revoked-or-opposed:dot'));
+const opposedGpt = [...trustedRecords,
+  { kind: 'revocation', commentId: 9011, reviewer: 'ASTRA', pr: 486, commit: FULL, testId: 'knowledge-qa' }];
+const opposedAsync = await evaluateFinalPassAsync(finalInput, { fetchVerifiedRecords: async () => opposedGpt });
+t('later GPT opposition blocks (async)', opposedAsync.finalPass === false
+  && opposedAsync.reasons.includes('approval-revoked-or-opposed:gpt'));
+const reapproved = [...revokedDot,
+  { kind: 'approval', commentId: 9020, reviewer: 'DOT', decision: 'approve', pr: 486, commit: FULL, catalogVersion: '3.0.5', testId: 'knowledge-qa' }];
+t('approval after revocation restores', evaluateFinalPass(
+  { ...finalInput, gate: { ...gate, approvals: gate.approvals.map((a) => (a.reviewer === 'DOT' ? { ...a, commentId: 9020 } : a)) } },
+  { fetchVerifiedRecords: () => reapproved }).finalPass === true);
+const laterTestFail = [...trustedRecords,
+  { kind: 'test-result', commentId: 9030, pr: 486, commit: FULL, testId: 'knowledge-qa', status: 'fail', passed: 49, total: 50 }];
+t('later test failure supersedes pass', evaluateFinalPass(finalInput,
+  { fetchVerifiedRecords: () => laterTestFail }).finalPass === false);
+const unknownDecision = [...trustedRecords,
+  { kind: 'approval', commentId: 9040, reviewer: 'DOT', decision: 'maybe', pr: 486, commit: FULL, catalogVersion: '3.0.5', testId: 'knowledge-qa' }];
+t('unknown approval decision holds', evaluateFinalPass(finalInput,
+  { fetchVerifiedRecords: () => unknownDecision }).finalPass === false);
 
 console.log(`QA ${pass}/${pass + failCount} PASS`);
 if (failCount > 0) process.exit(1);
