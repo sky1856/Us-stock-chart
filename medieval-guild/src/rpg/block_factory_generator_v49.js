@@ -5,11 +5,16 @@
 // 템플릿에 규약을 박아둔다:
 // - 입력은 descriptor 스냅샷으로만 읽고 getter를 실행하지 않는다.
 // - 보상 중복 재실행은 paid:0 (+requested 별도), 잔액 불변.
-// - 소수 은화 잔액은 센트로 자르지 않고 기존 정밀도를 그대로 보존하고,
-//   화면 표시는 정수 내림만 따로 낸다. (DOT #438/#442 지적 반영)
+// - 은화 장부 정본은 정수 단위·십진 문자열이며, 보상 템플릿은 자체
+//   연산 복제 없이 공용 코어 planSilverLedgerCommit 한 경로만 쓴다.
+//   화면 표시는 정수 내림으로 분리한다. (DOT #438/#442/#449 지적 반영)
 // - 영수증 키는 내부 고정 생성, 외부 receiptId 주입 거부, 타 시스템 영수증
 //   무시·자기 네임스페이스 위조 거부, 장부 상한 선검사.
-// - 조립형은 찍기 전에 조립 엔진으로 바인딩을 실제로 검증한다.
+// - 조립형은 찍기 전에 deps로 주입된 조립 엔진으로 바인딩을 검증한다.
+//   블록 간 직접 import 대신 common_module_core_v49 import 또는
+//   deps 주입만 쓴다(CHOCO 규격). deps가 없으면 fail-closed.
+// - 찍힌 모듈은 BLOCK_META freeze(id·version·deps·kind)를 선언하고,
+//   카탈로그·보상·조립 템플릿 모두 같은 잔액·재시도 계약 QA를 가진다.
 // 순수 ES module: DOM/Math.random/네트워크/파일시스템 접근 없음.
 // 파일 쓰기는 호출 측(통합자) 몫이며, 이 모듈은 파일 내용만 반환한다.
 
@@ -17,9 +22,16 @@ import {
   VERIFICATION_LEVELS, snapshotData, isPlainObject, isId, isInt,
   isFiniteNumber, isKoreanLabel, fail, validateUniqueCatalog,
 } from './common_module_core_v49.js';
-import { createBuiltinRegistry, planAssembly } from './block_assembly_engine_v49.js';
 
 export { VERIFICATION_LEVELS };
+export const MODULE_ID = 'block_factory_generator';
+export const MODULE_VERSION = 49;
+export const BLOCK_META = Object.freeze({
+  id: MODULE_ID,
+  version: MODULE_VERSION,
+  deps: Object.freeze(['common_module_core']),
+  kind: 'pure',
+});
 export const FACTORY_VERSION = 'block-factory-v49';
 export const BLUEPRINT_KINDS = Object.freeze(['catalog', 'reward', 'assembly']);
 export const MAX_BATCH = 50;
@@ -68,18 +80,34 @@ function validateRewardBlueprint(bp) {
   return { ok: true };
 }
 
-function validateAssemblyBlueprint(bp) {
+// 조립 엔진은 직접 import하지 않고 deps로 주입받는다.
+// deps = { createBuiltinRegistry, planAssembly } (조립 엔진 모듈).
+function assemblyDeps(deps) {
+  if (!deps || typeof deps !== 'object') return null;
+  const read = (key) => {
+    const d = Object.getOwnPropertyDescriptor(deps, key);
+    return d && 'value' in d && typeof d.value === 'function' ? d.value : null;
+  };
+  const createBuiltinRegistry = read('createBuiltinRegistry');
+  const planAssembly = read('planAssembly');
+  return createBuiltinRegistry && planAssembly
+    ? { createBuiltinRegistry, planAssembly } : null;
+}
+
+function validateAssemblyBlueprint(bp, deps) {
   if (!Array.isArray(bp.steps) || bp.steps.length === 0 || bp.steps.length > 64) {
     return fail('blueprint-steps');
   }
-  const registry = createBuiltinRegistry();
+  const engine = assemblyDeps(deps);
+  if (!engine) return fail('deps-missing');
+  const registry = engine.createBuiltinRegistry();
   if (!registry.ok) return fail('factory-registry');
-  const planned = planAssembly(registry, bp.steps);
+  const planned = engine.planAssembly(registry, bp.steps);
   if (!planned.ok) return fail('blueprint-assembly', { inner: planned.reason });
   return { ok: true };
 }
 
-export function validateBlueprint(raw) {
+export function validateBlueprint(raw, deps) {
   const snap = snapshotData(raw, { maxArrayLength: 1000, maxDepth: 8 });
   if (!snap.ok || !isPlainObject(snap.value)) return fail('blueprint-shape');
   const bp = snap.value;
@@ -93,7 +121,7 @@ export function validateBlueprint(raw) {
   const normalized = { ...bp, fileBase };
   const checked = bp.kind === 'catalog' ? validateCatalogBlueprint(normalized)
     : bp.kind === 'reward' ? validateRewardBlueprint(normalized)
-      : validateAssemblyBlueprint(normalized);
+      : validateAssemblyBlueprint(normalized, deps);
   if (!checked.ok) return checked;
   return { ok: true, blueprint: normalized };
 }
@@ -102,11 +130,16 @@ function catalogModule(bp) {
   return `${header(bp, '카탈로그')}
 import {
   VERIFICATION_LEVELS, snapshotData, isPlainObject, isId, isKoreanLabel, fail,
-  validateUniqueCatalog,
+  validateUniqueCatalog, parseSilverBalance,
 } from './common_module_core_v49.js';
 
 export { VERIFICATION_LEVELS };
 export const MODULE_ID = ${JSON.stringify(bp.id)};
+export const MODULE_VERSION = 49;
+export const BLOCK_META = Object.freeze({
+  id: MODULE_ID, version: MODULE_VERSION,
+  deps: Object.freeze(['common_module_core']), kind: 'pure',
+});
 export const LABEL_KO = ${JSON.stringify(bp.labelKo)};
 export const CATALOG = Object.freeze(${JSON.stringify(bp.items, null, 2)}.map((item) => Object.freeze(item)));
 
@@ -128,11 +161,25 @@ export function listItems() {
   return CATALOG.slice();
 }
 
+// 조회(query) 전용: 잔액을 받아도 상태변경 없이 그대로 돌려준다.
+// silverDelta 같은 상태변경 입력은 거부한다.
 export function planLookup(raw) {
   const snap = snapshotData(raw);
   if (!snap.ok || !isPlainObject(snap.value)) return fail('lookup-shape');
+  if (snap.value.silverDelta !== undefined || snap.value.deltaUnits !== undefined
+    || snap.value.effect !== undefined) return fail('effect-not-allowed');
   const item = getItem(snap.value.id);
-  return item ? { ok: true, item } : fail('unknown-id');
+  if (!item) return fail('unknown-id');
+  const result = { ok: true, item, paid: 0 };
+  if (snap.value.silver !== undefined || snap.value.silverText !== undefined
+    || snap.value.silverUnits !== undefined) {
+    const balance = parseSilverBalance(snap.value);
+    if (!balance.ok) return balance;
+    result.silverUnits = balance.silverUnits;
+    result.silverText = balance.silverText;
+    result.silverDisplay = balance.silverDisplay;
+  }
+  return result;
 }
 `;
 }
@@ -140,11 +187,16 @@ export function planLookup(raw) {
 function catalogQa(bp) {
   const first = bp.items[0];
   return `import assert from 'node:assert/strict';
-import { CATALOG, validateCatalog, getItem, listItems, planLookup } from '../src/rpg/${bp.fileBase}.js';
+import { BLOCK_META, CATALOG, validateCatalog, getItem, listItems, planLookup } from '../src/rpg/${bp.fileBase}.js';
+import { validateMobileWithinDesktop, validateSaveCapacity } from '../src/rpg/common_module_core_v49.js';
 
 let pass = 0;
 const t = (name, fn) => { fn(); pass += 1; console.log(\`ok \${pass} - \${name}\`); };
 
+t('BLOCK_META 규격', () => {
+  assert.equal(Object.isFrozen(BLOCK_META), true);
+  assert.equal(BLOCK_META.kind, 'pure');
+});
 t('카탈로그 검증', () => {
   assert.equal(validateCatalog().ok, true);
   assert.equal(validateCatalog().count, ${bp.items.length});
@@ -155,6 +207,16 @@ t('조회', () => {
   assert.equal(getItem('no_such_item'), null);
   assert.equal(planLookup({ id: ${JSON.stringify(first.id)} }).ok, true);
   assert.equal(planLookup({ id: 'constructor' }).ok, false);
+});
+t('잔액·재시도 계약: 조회는 잔액 불변, 반복 조회 결정론', () => {
+  const input = { id: ${JSON.stringify(first.id)}, silverText: '287.20896' };
+  const a = planLookup(input);
+  const b = planLookup(input);
+  assert.deepEqual(a, b);
+  assert.equal(a.paid, 0);
+  assert.equal(a.silverText, '287.20896');
+  assert.equal(a.silverDisplay, 287);
+  assert.equal(planLookup({ ...input, silverDelta: 10 }).reason, 'effect-not-allowed');
 });
 t('중복·위조 거부', () => {
   assert.equal(validateCatalog([CATALOG[0], CATALOG[0]]).ok, false);
@@ -168,6 +230,11 @@ t('던지는 getter 미실행', () => {
   assert.equal(planLookup(evil).ok, false);
   assert.equal(called, 0);
 });
+t('저장·모바일 예산', () => {
+  assert.equal(validateSaveCapacity({ serialized: JSON.stringify(CATALOG), receiptIds: [] }).ok, true);
+  assert.equal(validateMobileWithinDesktop({ meshes: 3 }, { meshes: 10 }, ['meshes']).ok, true);
+  assert.equal(validateMobileWithinDesktop({ meshes: 11 }, { meshes: 10 }, ['meshes']).ok, false);
+});
 console.log(\`PASS \${pass}\`);
 `;
 }
@@ -176,62 +243,50 @@ function rewardModule(bp) {
   return `${header(bp, '보상')}
 import {
   VERIFICATION_LEVELS, LEDGER_CAP, snapshotData, isPlainObject, fail,
-  receiptKey, planLedgerAppend, hasExternalReceiptId,
+  planSilverLedgerCommit, hasExternalReceiptId,
 } from './common_module_core_v49.js';
 
 export { VERIFICATION_LEVELS };
 export const MODULE_ID = ${JSON.stringify(bp.id)};
+export const MODULE_VERSION = 49;
+export const BLOCK_META = Object.freeze({
+  id: MODULE_ID, version: MODULE_VERSION,
+  deps: Object.freeze(['common_module_core']), kind: 'pure',
+});
 export const LABEL_KO = ${JSON.stringify(bp.labelKo)};
 export const SILVER_AMOUNT = ${bp.silverAmount};
 export const RECEIPT_PREFIX = ${JSON.stringify(bp.receiptPrefix)};
 export const REQUIRED_RECORD = ${JSON.stringify(bp.requiredRecord ?? null)};
 
-// 소수 잔액을 센트로 자르지 않는다. 십진 문자열을 BigInt로 올려
-// 기존 정밀도(예: 287.20896)를 그대로 보존한 채 정수 보상만 더한다.
-function addSilverExact(balance, amount) {
-  if (typeof balance !== 'number' || !Number.isFinite(balance) || balance < 0 || balance > 1e12) return null;
-  const match = /^(\\d+)(?:\\.(\\d+))?(?:e([+-]?\\d+))?$/.exec(String(balance));
-  if (!match) return null;
-  const frac = match[2] ?? '';
-  const exp = Number(match[3] ?? 0);
-  let digits = BigInt(match[1] + frac);
-  let scale = frac.length - exp; // 소수 자릿수
-  if (scale < 0) { digits *= 10n ** BigInt(-scale); scale = 0; }
-  if (scale > 12) return null;
-  const next = digits + BigInt(amount) * (10n ** BigInt(scale));
-  const text = next.toString().padStart(scale + 1, '0');
-  const rendered = scale === 0 ? text : \`\${text.slice(0, -scale)}.\${text.slice(-scale)}\`;
-  return { nextSilver: Number(rendered), nextSilverDisplay: Math.floor(Number(rendered)) };
-}
-
-// planClaim({silver, receiptIds, records?, eventId})
-// 중복 재실행: paid 0, requested는 별도 표기, 잔액·장부 불변.
+// planClaim({silver|silverText|silverUnits, receiptIds, records?, eventId})
+// 은화·장부 연산은 복제하지 않고 공용 코어 planSilverLedgerCommit
+// 한 경로만 쓴다. 중복 재실행: paid 0, requested 별도, 잔액·장부 불변.
+// commit을 실제 저장 한 번으로 원자 반영하고, 저장 실패 시 옛 상태가
+// 정본이며 같은 eventId 재시도는 같은 커밋, 저장 후 재시도는 중복이다.
 export function planClaim(raw) {
   if (hasExternalReceiptId(raw)) return fail('external-receipt-id');
   const snap = snapshotData(raw, { maxArrayLength: 100000 });
   if (!snap.ok || !isPlainObject(snap.value)) return fail('claim-shape');
-  const { silver, receiptIds, records = [], eventId } = snap.value;
+  const { receiptIds, records = [], eventId } = snap.value;
   if (!Array.isArray(receiptIds) || !Array.isArray(records)) return fail('claim-shape');
   if (REQUIRED_RECORD && !records.includes(REQUIRED_RECORD)) {
-    return fail('required-record-missing', { paid: 0, requested: SILVER_AMOUNT, silver });
+    return fail('required-record-missing', { paid: 0, requested: SILVER_AMOUNT });
   }
-  const key = receiptKey(RECEIPT_PREFIX, eventId);
-  if (!key) return fail('event-id-shape', { paid: 0, requested: SILVER_AMOUNT, silver });
-  const appended = planLedgerAppend({ receiptIds, receiptId: key, prefix: RECEIPT_PREFIX, cap: LEDGER_CAP });
-  if (!appended.ok) return { ...appended, paid: 0, requested: SILVER_AMOUNT, silver };
-  if (appended.duplicate) {
-    return {
-      ok: true, duplicate: true, paid: 0, requested: SILVER_AMOUNT,
-      silver, nextSilver: silver, nextSilverDisplay: Math.floor(silver),
-      receiptId: key, nextReceiptIds: appended.nextReceiptIds,
-    };
-  }
-  const moved = addSilverExact(silver, SILVER_AMOUNT);
-  if (!moved) return fail('wallet-shape', { paid: 0, requested: SILVER_AMOUNT, silver });
+  const committed = planSilverLedgerCommit({
+    silver: snap.value.silver,
+    silverText: snap.value.silverText,
+    silverUnits: snap.value.silverUnits,
+    deltaSilver: SILVER_AMOUNT,
+    receiptIds,
+    receipt: { prefix: RECEIPT_PREFIX, parts: [eventId] },
+    cap: LEDGER_CAP,
+  });
+  if (!committed.ok) return { ...committed, paid: 0, requested: SILVER_AMOUNT };
   return {
-    ok: true, duplicate: false, paid: SILVER_AMOUNT, requested: SILVER_AMOUNT,
-    silver, ...moved, receiptId: key, nextReceiptIds: appended.nextReceiptIds,
-    atomicSave: 'nextSilver+nextReceiptIds를 한 번의 저장으로 원자 반영한다.',
+    ...committed,
+    requested: SILVER_AMOUNT,
+    receiptId: committed.transactionId,
+    atomicSave: 'commit(silverUnits+silverText+nextReceiptIds)를 한 번의 저장으로 원자 반영한다.',
   };
 }
 `;
@@ -240,11 +295,16 @@ export function planClaim(raw) {
 function rewardQa(bp) {
   const records = bp.requiredRecord ? `, records: [${JSON.stringify(bp.requiredRecord)}]` : '';
   return `import assert from 'node:assert/strict';
-import { planClaim, SILVER_AMOUNT } from '../src/rpg/${bp.fileBase}.js';
+import { BLOCK_META, planClaim, SILVER_AMOUNT } from '../src/rpg/${bp.fileBase}.js';
+import { validateMobileWithinDesktop, validateSaveCapacity } from '../src/rpg/common_module_core_v49.js';
 
 let pass = 0;
 const t = (name, fn) => { fn(); pass += 1; console.log(\`ok \${pass} - \${name}\`); };
 
+t('BLOCK_META 규격', () => {
+  assert.equal(Object.isFrozen(BLOCK_META), true);
+  assert.equal(BLOCK_META.kind, 'pure');
+});
 t('정상 지급', () => {
   const r = planClaim({ silver: 100, receiptIds: [], eventId: 'evt_1'${records} });
   assert.equal(r.ok, true);
@@ -259,11 +319,18 @@ t('중복은 paid 0·잔액 불변', () => {
   assert.equal(again.requested, SILVER_AMOUNT);
   assert.equal(again.nextSilver, first.nextSilver);
 });
-t('소수 잔액 정밀도 보존', () => {
-  const r = planClaim({ silver: 287.20896, receiptIds: [], eventId: 'evt_2'${records} });
+t('잔액·재시도 계약: 소수 정본 보존·저장 실패 재시도 동일 커밋', () => {
+  const r = planClaim({ silverText: '287.20896', receiptIds: [], eventId: 'evt_2'${records} });
   assert.equal(r.ok, true);
-  assert.equal(r.nextSilver, Number((287.20896 + SILVER_AMOUNT).toFixed(5)));
+  assert.equal(r.nextSilverText, String(287.20896 + SILVER_AMOUNT));
   assert.equal(r.nextSilverDisplay, Math.floor(287.20896 + SILVER_AMOUNT));
+  const retry = planClaim({ silverText: '287.20896', receiptIds: [], eventId: 'evt_2'${records} });
+  assert.deepEqual(retry.commit, r.commit);
+  const saved = JSON.parse(JSON.stringify({ silverText: r.commit.silverText, receiptIds: r.commit.receiptIds }));
+  const again = planClaim({ ...saved, eventId: 'evt_2'${records} });
+  assert.equal(again.duplicate, true);
+  assert.equal(again.paid, 0);
+  assert.equal(again.nextSilverText, r.nextSilverText);
 });
 t('외부 영수증·위조 거부, 타 시스템 영수증 무시', () => {
   assert.equal(planClaim({ silver: 0, receiptIds: [], eventId: 'evt_3', receiptId: 'x:y'${records} }).ok, false);
@@ -277,62 +344,136 @@ t('던지는 getter 미실행', () => {
   assert.equal(planClaim(evil).ok, false);
   assert.equal(called, 0);
 });
+t('저장·모바일 예산', () => {
+  const r = planClaim({ silverText: '287.20896', receiptIds: [], eventId: 'evt_5'${records} });
+  assert.equal(validateSaveCapacity({ serialized: JSON.stringify(r.commit), receiptIds: r.nextReceiptIds }).ok, true);
+  assert.equal(validateMobileWithinDesktop({ meshes: 3 }, { meshes: 10 }, ['meshes']).ok, true);
+});
 console.log(\`PASS \${pass}\`);
 `;
 }
 
 function assemblyModule(bp) {
   return `${header(bp, '조립')}
-import { VERIFICATION_LEVELS, fail } from './common_module_core_v49.js';
 import {
-  createBuiltinRegistry, planAssembly, runAssembly, describeAssembly,
-} from './block_assembly_engine_v49.js';
+  VERIFICATION_LEVELS, fail, createLifecycleBlock,
+} from './common_module_core_v49.js';
 
 export { VERIFICATION_LEVELS };
 export const MODULE_ID = ${JSON.stringify(bp.id)};
+export const MODULE_VERSION = 49;
+export const BLOCK_META = Object.freeze({
+  id: MODULE_ID, version: MODULE_VERSION,
+  deps: Object.freeze(['common_module_core', 'block_assembly_engine']),
+  kind: 'lifecycle',
+});
 export const LABEL_KO = ${JSON.stringify(bp.labelKo)};
 export const STEPS = Object.freeze(${JSON.stringify(bp.steps, null, 2)});
 
-function registry() {
-  const built = createBuiltinRegistry();
+// 조립 엔진은 직접 import하지 않고 deps로 주입받는다.
+// deps = { createBuiltinRegistry, planAssembly, runAssembly, describeAssembly }
+function engineOf(deps) {
+  if (!deps || typeof deps !== 'object') return null;
+  const read = (key) => {
+    const d = Object.getOwnPropertyDescriptor(deps, key);
+    return d && 'value' in d && typeof d.value === 'function' ? d.value : null;
+  };
+  const engine = {
+    createBuiltinRegistry: read('createBuiltinRegistry'),
+    planAssembly: read('planAssembly'),
+    runAssembly: read('runAssembly'),
+    describeAssembly: read('describeAssembly'),
+  };
+  return Object.values(engine).every(Boolean) ? engine : null;
+}
+
+function registryOf(engine) {
+  const built = engine.createBuiltinRegistry();
   return built.ok ? built.registry : null;
 }
 
-export function plan() {
-  const reg = registry();
-  return reg ? planAssembly(reg, STEPS) : fail('registry-shape');
+export function plan(deps) {
+  const engine = engineOf(deps);
+  if (!engine) return fail('deps-missing');
+  const reg = registryOf(engine);
+  return reg ? engine.planAssembly(reg, STEPS) : fail('registry-shape');
 }
 
-export function describe() {
-  const reg = registry();
-  return reg ? describeAssembly(reg, { steps: STEPS }) : fail('registry-shape');
+export function describe(deps) {
+  const engine = engineOf(deps);
+  if (!engine) return fail('deps-missing');
+  const reg = registryOf(engine);
+  return reg ? engine.describeAssembly(reg, { steps: STEPS }) : fail('registry-shape');
 }
 
-// run(input, context): 단계 실패 시 은화·영수증 원자 롤백은 엔진이 보장한다.
-export function run(input, context) {
-  const reg = registry();
+// run(input, context, deps): 단계 실패 시 은화·영수증 원자 롤백,
+// 중복 거래 paid 0, 정본 잔액 커밋은 엔진+공용 코어가 보장한다.
+export function run(input, context, deps) {
+  const engine = engineOf(deps);
+  if (!engine) return fail('deps-missing');
+  const reg = registryOf(engine);
   if (!reg) return fail('registry-shape');
-  const planned = planAssembly(reg, STEPS);
+  const planned = engine.planAssembly(reg, STEPS);
   if (!planned.ok) return planned;
-  return runAssembly(reg, planned.plan, input ?? {}, context ?? {});
+  return engine.runAssembly(reg, planned.plan, input ?? {}, context ?? {});
+}
+
+// 생명주기 래퍼: init/update/dispose 멱등, dispose 누수 0.
+export function createAssembly(deps) {
+  return createLifecycleBlock(
+    { id: MODULE_ID, version: MODULE_VERSION, deps: [...BLOCK_META.deps], kind: 'lifecycle' },
+    {
+      init(ctx) {
+        if (!engineOf(deps)) return fail('deps-missing');
+        ctx.onDispose(() => {});
+        return { ok: true };
+      },
+      update(raw) {
+        const input = raw && typeof raw === 'object' ? raw : {};
+        return run(input.input ?? {}, input.context ?? {}, deps);
+      },
+    },
+  );
 }
 `;
 }
 
 function assemblyQa(bp) {
   return `import assert from 'node:assert/strict';
-import { plan, describe, run, STEPS } from '../src/rpg/${bp.fileBase}.js';
+import { BLOCK_META, plan, describe, run, createAssembly, STEPS } from '../src/rpg/${bp.fileBase}.js';
+import * as engine from '../src/rpg/block_assembly_engine_v49.js';
+import { validateMobileWithinDesktop, validateSaveCapacity } from '../src/rpg/common_module_core_v49.js';
 
 let pass = 0;
 const t = (name, fn) => { fn(); pass += 1; console.log(\`ok \${pass} - \${name}\`); };
 
+t('BLOCK_META·deps 없으면 fail-closed', () => {
+  assert.equal(Object.isFrozen(BLOCK_META), true);
+  assert.equal(BLOCK_META.kind, 'lifecycle');
+  assert.equal(plan().reason, 'deps-missing');
+  assert.equal(run({}, {}).reason, 'deps-missing');
+});
 t('조립 계획 검증', () => {
-  assert.equal(plan().ok, true);
-  assert.equal(describe().lines.length, STEPS.length);
+  assert.equal(plan(engine).ok, true);
+  assert.equal(describe(engine).lines.length, STEPS.length);
 });
 t('입력 없으면 실패해도 잔액 불변', () => {
-  const r = run({}, { silver: 50, receiptIds: [] });
-  if (!r.ok) assert.equal(r.silver, 50);
+  const r = run({}, { silverText: '287.20896', receiptIds: [] }, engine);
+  if (!r.ok) assert.equal(r.silverText, '287.20896');
+});
+t('생명주기 멱등·dispose 누수 0', () => {
+  const made = createAssembly(engine);
+  assert.equal(made.ok, true);
+  const life = made.block;
+  assert.equal(life.init({}).ok, true);
+  assert.equal(life.init({}).already, true);
+  assert.equal(life.dispose().ok, true);
+  assert.equal(life.resourceCount(), 0);
+  assert.equal(life.dispose().already, true);
+});
+t('저장·모바일 예산', () => {
+  assert.equal(validateSaveCapacity({ serialized: JSON.stringify(STEPS), receiptIds: [] }).ok, true);
+  assert.equal(validateMobileWithinDesktop({ meshes: 3 }, { meshes: 10 }, ['meshes']).ok, true);
 });
 console.log(\`PASS \${pass}\`);
 `;
@@ -345,8 +486,8 @@ const BUILDERS = {
 };
 
 // 설계도 1건 -> 모듈+QA 2파일. 파일 내용은 반환만 하고 쓰지 않는다.
-export function generateBlockModule(rawBlueprint) {
-  const checked = validateBlueprint(rawBlueprint);
+export function generateBlockModule(rawBlueprint, deps) {
+  const checked = validateBlueprint(rawBlueprint, deps);
   if (!checked.ok) return checked;
   const bp = checked.blueprint;
   const [buildModule, buildQa] = BUILDERS[bp.kind];
@@ -367,7 +508,7 @@ export function generateBlockModule(rawBlueprint) {
 }
 
 // 배치 찍기: 하나라도 불량이거나 id·파일이 겹치면 전부 거부(all-or-nothing).
-export function generateBatch(rawBlueprints) {
+export function generateBatch(rawBlueprints, deps) {
   const snap = snapshotData(rawBlueprints, { maxArrayLength: MAX_BATCH, maxDepth: 8 });
   if (!snap.ok || !Array.isArray(snap.value) || snap.value.length === 0) {
     return fail('batch-shape');
@@ -376,7 +517,7 @@ export function generateBatch(rawBlueprints) {
   const ids = new Set();
   const paths = new Set();
   for (const raw of snap.value) {
-    const generated = generateBlockModule(raw);
+    const generated = generateBlockModule(raw, deps);
     if (!generated.ok) return generated;
     if (ids.has(generated.manifest.id)) return fail('duplicate-blueprint', { id: generated.manifest.id });
     ids.add(generated.manifest.id);
@@ -403,7 +544,7 @@ export function describeFactory() {
     lines: [
       'catalog: 설계도 items -> 카탈로그 모듈+QA',
       'reward: silverAmount+receiptPrefix(+requiredRecord) -> 멱등 보상 모듈+QA',
-      'assembly: 엔진 기본 블록 steps -> 조립 모듈+QA (찍기 전 바인딩 검증)',
+      'assembly: 엔진 기본 블록 steps -> 조립 모듈+QA (deps 주입 엔진으로 찍기 전 바인딩 검증)',
       '배치는 all-or-nothing, 파일 쓰기는 호출 측 몫',
     ],
   };

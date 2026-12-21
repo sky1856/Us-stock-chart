@@ -4,12 +4,38 @@
 // 은화 센트 연산, 영수증 장부, 카탈로그 중복 검사, RNG 정규화, ISO 주차,
 // 직업·보스 정본, 모바일 상한, 저장 용량 검사를 한곳에서 제공한다.
 //
-// 사용 원칙:
+// 사용 원칙 (CHOCO 규격 확정 반영):
+// - 순수 ES module, 위치는 medieval-guild/src/rpg/*_v49.js 를 유지한다.
+// - 모든 블록은 BLOCK_META(freeze: id·version·deps·kind)를 선언한다.
+//   kind='pure'는 상태 없는 순수 함수, kind='lifecycle'만
+//   init/update/dispose(멱등)를 가진다.
+// - 블록 간 직접 import 대신 이 공용 코어 import 또는 deps 주입만 쓴다.
+// - 실패는 throw 없이 fail-closed { ok:false, reason } 로 반환한다.
 // - 새 모듈은 입력을 먼저 snapshotData()로 복사한 뒤 검증한다. getter는 실행하지 않는다.
 // - 보상 영수증 키는 receiptKey()로 내부 생성하고 외부 receiptId 주입은 거부한다.
 // - 공유 장부에서는 타 시스템 영수증을 무시하되, 자기 네임스페이스 위조는 fail-closed 한다.
+// - 은화 장부 정본은 정수 단위(silverUnits)·십진 문자열(silverText)이다.
+//   Number 은화는 왕복이 증명되는 범위에서만 레거시 입력으로 받고,
+//   화면 표시는 정수 내림으로 분리한다.
 // - 성공 계획은 planLedgerAppend()/validateSaveCapacity()로 저장 가능 여부를 먼저 확인한다.
 // - 이 파일은 DOM/Math.random/네트워크/저장소에 접근하지 않는 순수 ES module이다.
+// - 신규 블록부터 이 규격을 적용하고, 기존 모듈은 통합 시 일괄 이관한다.
+
+export const MODULE_ID = 'common_module_core';
+export const MODULE_VERSION = 49;
+export const BLOCK_META = Object.freeze({
+  id: MODULE_ID,
+  version: MODULE_VERSION,
+  deps: Object.freeze([]),
+  kind: 'pure',
+});
+// 블록당 예산 계약: 저장 직렬화·장부 상한, 모바일은 전 축 데스크톱 이하.
+export const BLOCK_BUDGET = Object.freeze({
+  saveMaxChars: 100000,
+  ledgerCap: 1000,
+  mobileWithinDesktop: true,
+  disposeLeak: 0,
+});
 
 export const VERIFICATION_LEVELS = Object.freeze({
   module: 'module-qa-only',
@@ -30,8 +56,10 @@ export const BOSS_ALIASES = Object.freeze({ azgorath: 'blood_lord' });
 export const REPEATED_PATTERN_MAP = Object.freeze([
   Object.freeze({ pattern: 'descriptor-snapshot', api: 'snapshotData' }),
   Object.freeze({ pattern: 'basic-validation', api: 'isInt/isId/isKoreanLabel/isOneOf' }),
-  Object.freeze({ pattern: 'silver-cents', api: 'silverToCents/planSilverDelta' }),
+  Object.freeze({ pattern: 'silver-canonical-units', api: 'parseSilverBalance/planSilverDelta' }),
   Object.freeze({ pattern: 'receipt-ledger', api: 'parseReceiptLedger/planLedgerAppend' }),
+  Object.freeze({ pattern: 'atomic-commit', api: 'planSilverLedgerCommit' }),
+  Object.freeze({ pattern: 'block-meta-lifecycle', api: 'defineBlockMeta/createLifecycleBlock' }),
   Object.freeze({ pattern: 'catalog-uniqueness', api: 'validateUniqueCatalog' }),
   Object.freeze({ pattern: 'rng-dual-format', api: 'drawRng' }),
   Object.freeze({ pattern: 'iso-week', api: 'isValidIsoWeekKey/kstIsoWeekKey' }),
@@ -218,8 +246,222 @@ export function atomicSaveSpec(fields) {
   return `${snap.value.join('+')}를 한 번의 저장으로 원자 반영하고, 저장 성공 전에는 확정으로 표시하지 않는다.`;
 }
 
-// 은화: 기존 소수 잔액을 거부하지 않고 센트 정수 연산으로 정확히 보존한다.
-// 화면 표시는 정수 내림만 사용한다.
+// 블록 메타 규격: BLOCK_META = freeze({id, version, deps, kind}).
+// kind 'pure' = 상태 없는 순수 함수 블록, 'lifecycle' = init/update/dispose 보유.
+export function defineBlockMeta(raw) {
+  const snap = snapshotData(raw);
+  if (!snap.ok || !isPlainObject(snap.value)) return fail('block-meta-shape');
+  const { id, version = 49, deps = [], kind = 'pure' } = snap.value;
+  if (!isId(id) || !isInt(version, 1, 999)
+    || !Array.isArray(deps) || !deps.every((d) => isId(d))
+    || new Set(deps).size !== deps.length || deps.includes(id)
+    || !['pure', 'lifecycle'].includes(kind)) return fail('block-meta-shape');
+  return {
+    ok: true,
+    meta: Object.freeze({
+      id, version, deps: Object.freeze(deps.slice()), kind,
+    }),
+  };
+}
+
+// 생명주기 블록 래퍼: init/update/dispose 모두 멱등이다.
+// - init 재호출은 no-op 성공, dispose 재호출도 no-op 성공.
+// - init 전·dispose 후 update는 fail-closed.
+// - init 중 ctx.onDispose(fn)로 등록한 자원은 dispose에서 역순 해제되고,
+//   dispose 후 resourceCount()는 0이어야 한다(누수 0 계약).
+// - init hook이 throw하면 등록된 자원을 롤백하고 실패를 반환한다.
+export function createLifecycleBlock(rawMeta, rawHooks) {
+  const defined = defineBlockMeta(rawMeta);
+  if (!defined.ok) return defined;
+  if (defined.meta.kind !== 'lifecycle') return fail('block-meta-kind');
+  const hooks = {};
+  for (const name of ['init', 'update', 'dispose']) {
+    const d = rawHooks && typeof rawHooks === 'object'
+      ? Object.getOwnPropertyDescriptor(rawHooks, name) : undefined;
+    if (d && (!('value' in d) || typeof d.value !== 'function')) return fail('lifecycle-shape');
+    hooks[name] = d ? d.value : null;
+  }
+  let state = 'created'; // created | initialized | disposed
+  let disposers = [];
+  const runDisposers = () => {
+    const pending = disposers;
+    disposers = [];
+    let failed = false;
+    for (let i = pending.length - 1; i >= 0; i -= 1) {
+      try { pending[i](); } catch { failed = true; }
+    }
+    return !failed;
+  };
+  const block = {
+    meta: defined.meta,
+    state: () => state,
+    resourceCount: () => disposers.length,
+    init(rawDeps) {
+      if (state === 'initialized') return { ok: true, already: true, state };
+      if (state === 'disposed') return fail('lifecycle-disposed');
+      const ctx = Object.freeze({
+        deps: rawDeps ?? Object.freeze({}),
+        onDispose(fn) {
+          if (typeof fn !== 'function') return fail('lifecycle-shape');
+          disposers.push(fn);
+          return { ok: true, resourceCount: disposers.length };
+        },
+      });
+      try {
+        const result = hooks.init ? hooks.init(ctx) : { ok: true };
+        if (result && result.ok === false) {
+          runDisposers();
+          return fail(typeof result.reason === 'string' ? result.reason : 'lifecycle-init');
+        }
+      } catch {
+        runDisposers();
+        return fail('lifecycle-init-threw');
+      }
+      state = 'initialized';
+      return { ok: true, already: false, state, resourceCount: disposers.length };
+    },
+    update(rawInput) {
+      if (state === 'created') return fail('lifecycle-not-initialized');
+      if (state === 'disposed') return fail('lifecycle-disposed');
+      try {
+        const result = hooks.update ? hooks.update(rawInput) : { ok: true };
+        if (result && result.ok === false) {
+          return fail(typeof result.reason === 'string' ? result.reason : 'lifecycle-update');
+        }
+        return { ok: true, state, ...(isPlainObject(result) ? result : {}) };
+      } catch {
+        return fail('lifecycle-update-threw');
+      }
+    },
+    dispose() {
+      if (state === 'disposed') return { ok: true, already: true, state, resourceCount: 0 };
+      let hookFailed = false;
+      try {
+        if (hooks.dispose) hooks.dispose();
+      } catch { hookFailed = true; }
+      const released = runDisposers();
+      state = 'disposed';
+      if (hookFailed || !released) return fail('lifecycle-dispose-threw');
+      return { ok: true, already: false, state, resourceCount: 0 };
+    },
+  };
+  return { ok: true, block: Object.freeze(block) };
+}
+
+// 은화 장부 정본 (DOT 지적 반영):
+// - 정본은 정수 단위 silverUnits(1은화 = 10^8 단위, 최대 소수 8자리,
+//   예: 287.20896 = 28720896000 단위)와 그 십진 문자열 silverText다.
+//   두 표현은 SILVER_MAX_UNITS까지 왕복이 정확하다.
+// - Number 은화는 정본이 아니다. ±1 단위를 Number로 구분할 수 없는
+//   구간(예: 90071992.54740990과 ...991 단위는 같은 Number)에서는
+//   레거시 Number 입력을 fail-closed로 거부한다. 반례:
+//   Number 9007199254740991을 은화로 저장·복원하면 ...990으로 깨진다.
+// - 화면 표시는 정수 내림(silverDisplay)으로 분리한다.
+export const SILVER_DECIMAL_PLACES = 8;
+export const SILVER_UNITS_PER_SILVER = 10 ** SILVER_DECIMAL_PLACES;
+export const SILVER_MAX_UNITS = Number.MAX_SAFE_INTEGER;
+export const SILVER_MAX_TEXT = '90071992.54740991';
+
+// 십진 문자열(정본) -> 단위 정수. 소수 8자리 초과·상한 초과는 null.
+export function silverTextToUnits(text) {
+  if (typeof text !== 'string' || text.length > 32) return null;
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(text);
+  if (!match) return null;
+  const frac = match[2] ?? '';
+  if (frac.length > SILVER_DECIMAL_PLACES) return null;
+  const unitsText = (match[1] + frac.padEnd(SILVER_DECIMAL_PLACES, '0'))
+    .replace(/^0+(?=\d)/, '');
+  if (unitsText.length > 16) return null;
+  const units = Number(unitsText);
+  return Number.isSafeInteger(units) && units <= SILVER_MAX_UNITS ? units : null;
+}
+
+// 단위 정수 -> 십진 문자열(정본). 뒤 0은 잘라 정규형으로 만든다.
+export function unitsToSilverText(units) {
+  if (!isInt(units, 0, SILVER_MAX_UNITS)) return null;
+  const digits = String(units).padStart(SILVER_DECIMAL_PLACES + 1, '0');
+  const whole = digits.slice(0, -SILVER_DECIMAL_PLACES);
+  const frac = digits.slice(-SILVER_DECIMAL_PLACES).replace(/0+$/, '');
+  return frac ? `${whole}.${frac}` : whole;
+}
+
+// 레거시 Number 은화 -> 단위 정수. 왕복이 증명될 때만 허용한다:
+// 파싱한 단위의 정규 문자열이 같은 Number로 돌아오고, ±1 단위가
+// 다른 Number로 구분되어야 한다. 구분 불가 구간은 null(fail-closed).
+export function silverToUnits(silver) {
+  if (!isFiniteNumber(silver, 0)) return null;
+  const text = String(silver);
+  const match = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(text);
+  if (!match) return null;
+  const digits = match[1] + (match[2] ?? '');
+  const exponent = Number(match[3] ?? 0) - (match[2] ?? '').length + SILVER_DECIMAL_PLACES;
+  if (exponent < 0) return null; // 소수 8자리 초과 정밀도는 장부에 담을 수 없다
+  const unitsText = digits.replace(/^0+(?=\d)/, '') + '0'.repeat(exponent);
+  if (unitsText.length > 16) return null;
+  const units = Number(unitsText);
+  if (!Number.isSafeInteger(units) || units > SILVER_MAX_UNITS) return null;
+  if (Number(unitsToSilverText(units)) !== silver) return null;
+  const asNumber = (u) => Number(unitsToSilverText(u));
+  if (units > 0 && asNumber(units - 1) === silver) return null;
+  if (units < SILVER_MAX_UNITS && asNumber(units + 1) === silver) return null;
+  return units;
+}
+
+// Number 은화는 표시·호환용 파생값일 뿐 정본이 아니다. 상한 근처에서는
+// ±1 단위가 같은 Number가 될 수 있으므로 저장에는 silverUnits/Text를 쓴다.
+export function unitsToSilver(units) {
+  const text = unitsToSilverText(units);
+  return text === null ? null : Number(text);
+}
+
+// Number 파생값이 단위를 정확히 구분하는지 여부.
+export function silverNumberIsExact(units) {
+  if (!isInt(units, 0, SILVER_MAX_UNITS)) return false;
+  return silverToUnits(unitsToSilver(units)) === units;
+}
+
+// 잔액 입력 정규화: silverUnits(정수) | silverText(십진 문자열) |
+// silver(레거시 Number, 왕복 가능 범위만). 여럿이 오면 서로 일치해야 한다.
+export function parseSilverBalance(raw) {
+  const snap = snapshotData(raw);
+  if (!snap.ok || !isPlainObject(snap.value)) return fail('wallet-shape');
+  const { silver, silverText, silverUnits } = snap.value;
+  const candidates = [];
+  if (silverUnits !== undefined) {
+    if (!isInt(silverUnits, 0, SILVER_MAX_UNITS)) return fail('wallet-shape');
+    candidates.push(silverUnits);
+  }
+  if (silverText !== undefined) {
+    const units = silverTextToUnits(silverText);
+    if (units === null) {
+      const huge = typeof silverText === 'string' && /^\d{9,}/.test(silverText);
+      return fail(huge ? 'save-capacity' : 'wallet-shape');
+    }
+    candidates.push(units);
+  }
+  if (silver !== undefined) {
+    const units = silverToUnits(silver);
+    if (units === null) {
+      const huge = isFiniteNumber(silver, 0)
+        && silver > SILVER_MAX_UNITS / SILVER_UNITS_PER_SILVER;
+      return fail(huge ? 'save-capacity' : 'wallet-shape');
+    }
+    candidates.push(units);
+  }
+  if (candidates.length === 0) return fail('wallet-shape');
+  if (!candidates.every((u) => u === candidates[0])) return fail('wallet-shape');
+  const units = candidates[0];
+  return {
+    ok: true,
+    silverUnits: units,
+    silverText: unitsToSilverText(units),
+    silver: unitsToSilver(units),
+    silverDisplay: Math.floor(units / SILVER_UNITS_PER_SILVER),
+    silverNumberExact: silverNumberIsExact(units),
+  };
+}
+
+// 센트 단위로 정확히 떨어지는 값만 변환한다(하위 정밀도 잔액은 null).
 export function silverToCents(silver, maxSilver = Number.MAX_SAFE_INTEGER / 100) {
   if (!isFiniteNumber(silver, 0, maxSilver)) return null;
   const scaled = silver * 100;
@@ -232,34 +474,79 @@ export function centsToSilver(cents) {
   return isInt(cents, 0) ? cents / 100 : null;
 }
 
+// 화면 표시 전용: 장부 정밀도와 무관하게 정수 내림만 반환한다.
+// Number·십진 문자열·단위 정수 어느 정본 입력이든 표시값은 같다.
 export function silverDisplay(silver) {
-  const cents = silverToCents(silver);
-  return cents === null ? null : Math.floor(cents / 100);
+  if (typeof silver === 'string') {
+    const units = silverTextToUnits(silver);
+    return units === null ? null : Math.floor(units / SILVER_UNITS_PER_SILVER);
+  }
+  return isFiniteNumber(silver, 0) ? Math.floor(silver) : null;
 }
 
+// 레거시 Number 증감 -> 단위 정수. 센트(소수 2자리)까지만 허용.
+function deltaSilverToUnits(deltaSilver) {
+  if (!isFiniteNumber(deltaSilver)) return null;
+  const match = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(String(deltaSilver));
+  if (!match) return null;
+  const frac = match[3] ?? '';
+  const exponent = Number(match[4] ?? 0) - frac.length + SILVER_DECIMAL_PLACES;
+  if (exponent < SILVER_DECIMAL_PLACES - 2) return null; // 센트 미만
+  const unitsText = (match[2] + frac).replace(/^0+(?=\d)/, '') + '0'.repeat(exponent);
+  if (unitsText.length > 16) return null;
+  const units = Number(unitsText);
+  if (!Number.isSafeInteger(units)) return null;
+  return match[1] === '-' ? -units : units;
+}
+
+// 증감 계획. 잔액은 silverUnits/silverText/silver(레거시) 중 하나,
+// 증감은 deltaUnits(정수 단위, 1단위=10^-8은화까지 정확) 또는
+// deltaSilver(센트 단위로 떨어지는 레거시 Number) 중 하나다.
+// 둘 다 오면 일치해야 한다. 성공해도 잔액이 그대로인 경우는
+// delta 0뿐이며, 상한 초과는 잔액 불변 실패로 끝난다(조용한 무변화 금지).
 export function planSilverDelta(raw) {
   const snap = snapshotData(raw);
   if (!snap.ok || !isPlainObject(snap.value)) return fail('wallet-shape');
-  const { silver, deltaSilver } = snap.value;
-  const cents = silverToCents(silver);
-  if (cents === null) {
-    const huge = isFiniteNumber(silver) && silver > Number.MAX_SAFE_INTEGER / 100;
-    return fail(huge ? 'save-capacity' : 'wallet-shape');
+  const balance = parseSilverBalance(snap.value);
+  if (!balance.ok) return balance;
+  const { deltaSilver, deltaUnits } = snap.value;
+  const candidates = [];
+  if (deltaUnits !== undefined) {
+    if (!isInt(deltaUnits)) return fail('wallet-shape');
+    candidates.push(deltaUnits);
   }
-  if (!isFiniteNumber(deltaSilver)) return fail('wallet-shape');
-  const deltaCents = Math.round(deltaSilver * 100);
-  if (!Number.isSafeInteger(deltaCents)
-    || Math.abs(deltaSilver * 100 - deltaCents) > 1e-6) return fail('wallet-shape');
-  const nextCents = cents + deltaCents;
-  if (!Number.isSafeInteger(nextCents)) return fail('save-capacity');
-  if (nextCents < 0) return fail('insufficient-silver', { silver, silverDisplay: silverDisplay(silver) });
-  const nextSilver = centsToSilver(nextCents);
+  if (deltaSilver !== undefined) {
+    // 레거시 Number 증감은 센트 단위로 정확히 떨어질 때만 허용한다.
+    // 십진 문자열로 판정해 0.00000001 같은 센트 미만이 허용 오차로
+    // 새어 성공+잔액 무변화가 되는 일을 막는다.
+    const deltaUnitsFromSilver = deltaSilverToUnits(deltaSilver);
+    if (deltaUnitsFromSilver === null) return fail('wallet-shape');
+    candidates.push(deltaUnitsFromSilver);
+  }
+  if (candidates.length === 0) return fail('wallet-shape');
+  if (!candidates.every((u) => u === candidates[0])) return fail('wallet-shape');
+  const delta = candidates[0];
+  const unchanged = {
+    silver: balance.silver,
+    silverUnits: balance.silverUnits,
+    silverText: balance.silverText,
+    silverDisplay: balance.silverDisplay,
+  };
+  const nextUnits = balance.silverUnits + delta;
+  if (!Number.isSafeInteger(nextUnits) || nextUnits > SILVER_MAX_UNITS) {
+    return fail('save-capacity', unchanged);
+  }
+  if (nextUnits < 0) return fail('insufficient-silver', unchanged);
   return {
     ok: true,
-    silver,
-    deltaSilver: deltaCents / 100,
-    nextSilver,
-    nextSilverDisplay: Math.floor(nextCents / 100),
+    ...unchanged,
+    deltaUnits: delta,
+    deltaSilver: delta / SILVER_UNITS_PER_SILVER,
+    nextSilverUnits: nextUnits,
+    nextSilverText: unitsToSilverText(nextUnits),
+    nextSilver: unitsToSilver(nextUnits),
+    nextSilverDisplay: Math.floor(nextUnits / SILVER_UNITS_PER_SILVER),
+    nextSilverNumberExact: silverNumberIsExact(nextUnits),
   };
 }
 
@@ -359,6 +646,118 @@ export function planLedgerAppend(raw) {
     receiptId,
     nextReceiptIds: [...parsed.receipts, receiptId],
   };
+}
+
+// 원자 커밋 계약 (DOT 지적 반영): 잔액과 영수증은 실제 저장 한 번으로
+// 함께 커밋한다. 저장 실패 시 옛 상태가 정본이며, 같은 거래ID로
+// 재접속·재시도하면 같은 커밋이 다시 계획된다. 저장 성공 후 재시도는
+// 중복(지급 0)으로 끝난다. 어느 쪽이든 이중 지급은 없다.
+export const COMMIT_CONTRACT = Object.freeze({
+  commitOnce: 'silverUnits+silverText+receiptIds를 한 번의 저장으로 원자 반영',
+  onSaveFailure: '옛 상태가 정본, 확정 표시 금지, 같은 거래ID로 재시도',
+  onRetryAfterSave: '중복으로 판정해 지급 0, 잔액·장부 불변',
+  transactionIdRequired: true,
+});
+
+// 은화 변경의 유일한 공용 경로. 거래ID(내부 생성 영수증 키)가 없으면
+// 거부한다. 조회(query) 경로는 이 함수를 호출하지 않는다.
+// 입력: {silver|silverText|silverUnits, deltaSilver|deltaUnits,
+//        receiptIds, receipt:{prefix,parts} | transactionId+prefix,
+//        cap?, validSuffixes?}
+export function planSilverLedgerCommit(raw) {
+  if (hasExternalReceiptId(raw)) return fail('external-receipt-id');
+  const snap = snapshotData(raw, { maxArrayLength: 100000 });
+  if (!snap.ok || !isPlainObject(snap.value)) return fail('commit-shape');
+  const input = snap.value;
+  let transactionId = null;
+  let prefix = null;
+  if (isPlainObject(input.receipt)) {
+    prefix = input.receipt.prefix;
+    if (!Array.isArray(input.receipt.parts)) return fail('commit-shape');
+    transactionId = receiptKey(prefix, ...input.receipt.parts);
+    if (!transactionId) return fail('receipt-forged');
+  }
+  if (input.transactionId !== undefined) {
+    if (typeof input.transactionId !== 'string'
+      || typeof input.prefix !== 'string'
+      || !input.transactionId.startsWith(input.prefix)) {
+      return fail('transaction-id-required');
+    }
+    if (transactionId !== null && transactionId !== input.transactionId) {
+      return fail('transaction-id-required');
+    }
+    transactionId = input.transactionId;
+    prefix = input.prefix;
+  }
+  if (!transactionId || !prefix) return fail('transaction-id-required');
+  if (!Array.isArray(input.receiptIds)) return fail('ledger-shape');
+  const balance = parseSilverBalance(input);
+  if (!balance.ok) return balance;
+  const appended = planLedgerAppend({
+    receiptIds: input.receiptIds,
+    receiptId: transactionId,
+    prefix,
+    cap: input.cap ?? LEDGER_CAP,
+    validSuffixes: input.validSuffixes ?? null,
+  });
+  if (!appended.ok) {
+    return { ...appended, paidUnits: 0, transactionId, ...balanceFields(balance) };
+  }
+  if (appended.duplicate) {
+    return {
+      ok: true,
+      duplicate: true,
+      paidUnits: 0,
+      paid: 0,
+      transactionId,
+      ...balanceFields(balance),
+      nextSilverUnits: balance.silverUnits,
+      nextSilverText: balance.silverText,
+      nextSilver: balance.silver,
+      nextSilverDisplay: balance.silverDisplay,
+      nextReceiptIds: appended.nextReceiptIds,
+      commit: commitOf(balance.silverUnits, appended.nextReceiptIds, transactionId),
+      contract: COMMIT_CONTRACT,
+    };
+  }
+  const moved = planSilverDelta(input);
+  if (!moved.ok) return { ...moved, paidUnits: 0, transactionId };
+  const commit = commitOf(moved.nextSilverUnits, appended.nextReceiptIds, transactionId);
+  const capacity = validateSaveCapacity({
+    serialized: JSON.stringify(commit),
+    receiptIds: appended.nextReceiptIds,
+  });
+  if (!capacity.ok) return { ...capacity, paidUnits: 0, transactionId, ...balanceFields(balance) };
+  return {
+    ok: true,
+    duplicate: false,
+    paidUnits: moved.deltaUnits,
+    paid: moved.deltaSilver,
+    transactionId,
+    ...moved,
+    nextReceiptIds: appended.nextReceiptIds,
+    commit,
+    contract: COMMIT_CONTRACT,
+  };
+}
+
+function balanceFields(balance) {
+  return {
+    silver: balance.silver,
+    silverUnits: balance.silverUnits,
+    silverText: balance.silverText,
+    silverDisplay: balance.silverDisplay,
+  };
+}
+
+function commitOf(silverUnits, receiptIds, transactionId) {
+  return Object.freeze({
+    silverUnits,
+    silverText: unitsToSilverText(silverUnits),
+    silverDisplay: Math.floor(silverUnits / SILVER_UNITS_PER_SILVER),
+    receiptIds: Object.freeze(receiptIds.slice()),
+    transactionId,
+  });
 }
 
 export function validateUniqueCatalog(raw, rawOptions) {

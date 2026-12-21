@@ -14,6 +14,11 @@
 // 재개 시 pending분은 already-completed로 건너뛰지 않고 다시 생성한다.
 // 순수 ES module: DOM/Math.random/네트워크/파일시스템 접근 없음.
 // 파일 쓰기·QA 실행은 deps로 주입받는 executeAutomationRun 러너 몫이다.
+// 조립형 설계도 의존성(DOT 통합 보완): 조립 엔진은 직접 import하지 않고
+// deps({createBuiltinRegistry, planAssembly} 또는 deps.assembly)로 주입받아
+// 큐 검증(validateBlueprint)과 배치 생성(generateBatch) 양쪽에 같은
+// 의존성을 그대로 전달한다. 한쪽에만 넘기면 정상 조립 설계도가 큐에서
+// deps-missing으로 빠지므로, 두 경로가 같은 추출 결과를 공유한다.
 
 import {
   VERIFICATION_LEVELS, snapshotData, isPlainObject, isId, isInt,
@@ -27,7 +32,7 @@ import {
 export { VERIFICATION_LEVELS };
 export const ENGINE_NAME_KO = '다크뮤즈엔진';
 export const MODULE_ID = 'dark_muse_engine_automation_v50';
-export const MODULE_VERSION = '0.5.1';
+export const MODULE_VERSION = '0.5.2';
 export const BLOCK_META = Object.freeze({
   moduleId: MODULE_ID,
   version: MODULE_VERSION,
@@ -35,6 +40,7 @@ export const BLOCK_META = Object.freeze({
   purity: 'pure-plan+injected-lifecycle',
   lifecycle: 'plan-write-verify-qa-confirm',
   dependencies: Object.freeze(['common_module_core_v49', 'block_factory_generator_v49']),
+  assemblyDeps: 'injected-same-to-queue-validate-and-batch-generate',
   completionRule: 'completed-only-after-write-verify-qa-receipt',
 });
 export const AUTOMATION_VERSION = `dark-muse-engine-v${MODULE_VERSION}`;
@@ -118,9 +124,31 @@ function normalizeOptions(raw) {
   return { ok: true, options: { maxRetries, batchSize } };
 }
 
+// 조립 엔진 의존성 추출: deps 자체가 엔진이거나 deps.assembly /
+// deps.assemblyDeps / deps.engine에 담긴 형태를 모두 받는다. descriptor로만
+// 읽어 던지는 getter를 실행하지 않고, 필요한 두 함수가 있을 때만 통과시킨다.
+// 없으면 undefined를 반환해 공장이 조립형만 deps-missing으로 fail-closed한다.
+function assemblyDepsOf(rawDeps) {
+  const candidates = [
+    rawDeps,
+    ownData(rawDeps, 'assembly'),
+    ownData(rawDeps, 'assemblyDeps'),
+    ownData(rawDeps, 'engine'),
+  ];
+  for (const candidate of candidates) {
+    const createBuiltinRegistry = ownData(candidate, 'createBuiltinRegistry');
+    const planAssembly = ownData(candidate, 'planAssembly');
+    if (typeof createBuiltinRegistry === 'function'
+      && typeof planAssembly === 'function') {
+      return { createBuiltinRegistry, planAssembly };
+    }
+  }
+  return undefined;
+}
+
 // 큐 항목: {blueprint, priority?(정수 -100..100)} 또는 설계도 자체.
 // 우선순위 점수 = priority + 종류 가중치*10. 동점이면 id 오름차순(결정론).
-function normalizeQueue(rawQueue, state, options) {
+function normalizeQueue(rawQueue, state, options, assemblyDeps) {
   const snap = snapshotData(rawQueue, { maxArrayLength: MAX_QUEUE, maxDepth: 10 });
   if (!snap.ok || !Array.isArray(snap.value) || snap.value.length === 0) {
     return fail('automation-queue-shape');
@@ -140,7 +168,7 @@ function normalizeQueue(rawQueue, state, options) {
       invalid.push({ id: null, reason: 'automation-priority-shape' });
       continue;
     }
-    const checked = validateBlueprint(blueprint);
+    const checked = validateBlueprint(blueprint, assemblyDeps);
     if (!checked.ok) {
       const id = isPlainObject(blueprint) && isId(blueprint.id) ? blueprint.id : null;
       invalid.push({ id, reason: checked.reason });
@@ -174,12 +202,14 @@ function normalizeQueue(rawQueue, state, options) {
 }
 
 // 실행 계획만 세운다(생성 없음): 배치 분할·건너뜀·데드레터·무효 격리 확인용.
-export function planAutomationRun(rawQueue, rawState, rawOptions) {
+export function planAutomationRun(rawQueue, rawState, rawOptions, rawDeps) {
   const stateResult = normalizeState(rawState);
   if (!stateResult.ok) return stateResult;
   const optionsResult = normalizeOptions(rawOptions);
   if (!optionsResult.ok) return optionsResult;
-  const queue = normalizeQueue(rawQueue, stateResult.state, optionsResult.options);
+  const queue = normalizeQueue(
+    rawQueue, stateResult.state, optionsResult.options, assemblyDepsOf(rawDeps),
+  );
   if (!queue.ok) return queue;
   const batches = [];
   for (let i = 0; i < queue.ready.length; i += optionsResult.options.batchSize) {
@@ -245,14 +275,16 @@ function ownData(obj, key) {
 // 자동 실행 1회(생성 계획): 준비된 설계도를 배치로 찍어 파일 내용과
 // pending 영수증 틀을 반환한다. 이 단계에서는 아무것도 완료로 기록하지
 // 않는다. 반환 체크포인트로 재개하면 pending분은 다시 생성된다.
-export function runAutomation(rawQueue, rawState, rawOptions) {
+export function runAutomation(rawQueue, rawState, rawOptions, rawDeps) {
   const stateResult = normalizeState(rawState);
   if (!stateResult.ok) return stateResult;
   const optionsResult = normalizeOptions(rawOptions);
   if (!optionsResult.ok) return optionsResult;
   const { state } = stateResult;
   const { options } = optionsResult;
-  const queue = normalizeQueue(rawQueue, state, options);
+  // 큐 검증과 배치 생성이 같은 조립 의존성을 공유한다(DOT 통합 보완).
+  const assemblyDeps = assemblyDepsOf(rawDeps);
+  const queue = normalizeQueue(rawQueue, state, options, assemblyDeps);
   if (!queue.ok) return queue;
 
   const files = [];
@@ -261,11 +293,11 @@ export function runAutomation(rawQueue, rawState, rawOptions) {
   const batchFailures = [];
   for (let i = 0; i < queue.ready.length; i += options.batchSize) {
     const chunk = queue.ready.slice(i, i + options.batchSize);
-    const generated = generateBatch(chunk.map((item) => item.blueprint));
+    const generated = generateBatch(chunk.map((item) => item.blueprint), assemblyDeps);
     if (!generated.ok) {
       // 배치 전체 실패 시 건별로 격리해 성공 가능한 것만 살린다.
       for (const item of chunk) {
-        const single = generateBatch([item.blueprint]);
+        const single = generateBatch([item.blueprint], assemblyDeps);
         if (single.ok) {
           files.push(...single.files);
           manifests.push(...single.manifests);
@@ -466,7 +498,8 @@ export function executeAutomationRun(rawQueue, rawState, rawOptions, rawDeps) {
     || typeof runQa !== 'function') {
     return fail('automation-deps-shape');
   }
-  const plan = runAutomation(rawQueue, rawState, rawOptions);
+  // 러너 deps에 조립 엔진이 함께 실려 있으면 큐 검증·배치 생성까지 전달한다.
+  const plan = runAutomation(rawQueue, rawState, rawOptions, rawDeps);
   if (!plan.ok) return plan;
   const contentByPath = new Map(plan.files.map((f) => [f.path, f.content]));
   const receipts = [];
@@ -551,6 +584,7 @@ export function describeAutomation() {
     blockMeta: BLOCK_META,
     lines: [
       '큐 입력 -> 완료 체크포인트 건너뜀(재개) -> 무효 설계도 격리',
+      '조립형은 주입된 조립 엔진 deps를 큐 검증·배치 생성 양쪽에 동일 전달',
       '우선순위+학습 가중치 정렬 -> 최대 50건 자동 배치 생성(pending)',
       '두 파일 저장+지문 검증+QA 통과 영수증 확인 뒤에만 완료 기록',
       '쓰기 전/도중 중단 시 pending분은 재개에서 다시 생성(건너뜀 없음)',

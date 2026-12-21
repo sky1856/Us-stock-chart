@@ -1,4 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as engine from '../src/rpg/block_assembly_engine_v49.js';
 import {
   MODULE_ID, MODULE_VERSION, BLOCK_META,
   AUTOMATION_VERSION, createAutomationState, planAutomationRun,
@@ -19,10 +25,10 @@ const rewardBp = (id) => ({
 });
 
 t('버전 명시', () => {
-  assert.equal(AUTOMATION_VERSION, 'dark-muse-engine-v0.5.1');
+  assert.equal(AUTOMATION_VERSION, 'dark-muse-engine-v0.5.2');
   assert.equal(describeAutomation().version, AUTOMATION_VERSION);
   assert.equal(MODULE_ID, 'dark_muse_engine_automation_v50');
-  assert.equal(MODULE_VERSION, '0.5.1');
+  assert.equal(MODULE_VERSION, '0.5.2');
   assert.equal(Object.isFrozen(BLOCK_META), true);
   assert.equal(BLOCK_META.lifecycle, 'plan-write-verify-qa-confirm');
   assert.deepEqual(createAutomationState().pendingIds, []);
@@ -263,6 +269,70 @@ t('검증 불일치·QA 실패·deps 누락은 완료로 기록하지 않음', (
   assert.equal(r2.nextState.failures[0].attempts, 1);
   assert.equal(executeAutomationRun([catalogBp('auto_cat')], null, null, null).reason, 'automation-deps-shape');
   assert.equal(executeAutomationRun([catalogBp('auto_cat')], null, null, { writeFile: () => {} }).ok, false);
+});
+
+const assemblyBp = {
+  id: 'auto_reward_assembly', labelKo: '자동 보상 조립', kind: 'assembly',
+  steps: [
+    { step: 'pay', block: 'silver_reward', bind: { amount: { value: 30 }, event_id: '$input.event_id' } },
+  ],
+};
+
+t('조립형: deps 없으면 큐에서 deps-missing, 같은 deps를 주면 검증·생성 통과', () => {
+  const noDeps = runAutomation([assemblyBp]);
+  assert.equal(noDeps.ok, true);
+  assert.deepEqual(noDeps.generatedIds, []);
+  assert.deepEqual(noDeps.invalid, [{ id: 'auto_reward_assembly', reason: 'deps-missing' }]);
+  const plan = planAutomationRun([assemblyBp], null, null, engine);
+  assert.deepEqual(plan.ready.map((r) => r.id), ['auto_reward_assembly']);
+  assert.deepEqual(plan.invalid, []);
+  const nested = runAutomation([assemblyBp], null, null, { assembly: engine });
+  assert.equal(nested.ok, true);
+  assert.deepEqual(nested.generatedIds, ['auto_reward_assembly']);
+  assert.equal(nested.files.length, 2);
+  assert.deepEqual(nested.invalid, []);
+  assert.deepEqual(nested.batchFailures, []);
+});
+
+t('스택 고정: 조립형 생성->저장->생성 QA 실제 실행->완료 확인', () => {
+  const root = mkdtempSync(join(tmpdir(), 'darkmuse-stack-'));
+  try {
+    // 생성 모듈/QA가 상대 import하는 스택 파일(코어·조립 엔진)을 같은 구조로 둔다.
+    const here = dirname(fileURLToPath(import.meta.url));
+    for (const name of ['common_module_core_v49.js', 'block_assembly_engine_v49.js']) {
+      const dest = join(root, 'medieval-guild/src/rpg', name);
+      mkdirSync(dirname(dest), { recursive: true });
+      copyFileSync(join(here, '../src/rpg', name), dest);
+    }
+    const deps = {
+      ...engine,
+      writeFile: (path, content) => {
+        const dest = join(root, path);
+        mkdirSync(dirname(dest), { recursive: true });
+        writeFileSync(dest, content);
+      },
+      verifyFile: (path) => readFileSync(join(root, path), 'utf8'),
+      runQa: (command) => {
+        const qaPath = command.replace(/^node /, '');
+        execFileSync(process.execPath, [join(root, qaPath)], { stdio: 'pipe' });
+        return true;
+      },
+    };
+    const r = executeAutomationRun([assemblyBp], null, null, deps);
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.generatedIds, ['auto_reward_assembly']);
+    assert.deepEqual(r.confirmedIds, ['auto_reward_assembly']);
+    assert.deepEqual(r.stillPendingIds, []);
+    assert.deepEqual(r.executionFailures, []);
+    assert.deepEqual(JSON.parse(r.checkpoint).completedIds, ['auto_reward_assembly']);
+    const resumed = executeAutomationRun(
+      [assemblyBp], JSON.parse(r.checkpoint), null, deps,
+    );
+    assert.deepEqual(resumed.skipped, [{ id: 'auto_reward_assembly', reason: 'already-completed' }]);
+    assert.deepEqual(resumed.confirmedIds, []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 console.log(`PASS ${pass}`);
