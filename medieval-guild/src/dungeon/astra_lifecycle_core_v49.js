@@ -42,23 +42,33 @@ export function createLifecycleCore() {
     }
     for(const id of blocks.keys()) visit(id); return out;
   }
-  function available(r) {
-    return r.ready&&!r.failed&&r.enabled&&!r.disposed&&r.deps.every(d=>available(blocks.get(d)));
+  function locallyReady(r) { return r.ready&&!r.failed&&r.enabled&&!r.disposed; }
+  // Topological memoization: one pass even for wide/diamond dependency graphs.
+  function availability() {
+    const active=new Map();
+    for(const id of order) {
+      const r=blocks.get(id);
+      active.set(id,locallyReady(r)&&r.deps.every(d=>active.get(d)===true));
+    }
+    return active;
   }
   function summary() {
+    const active=availability();
     return Object.freeze({phase,order:Object.freeze(order.slice()),errors:Object.freeze(errors.slice()),
       blocks:Object.freeze([...blocks.values()].map(r=>Object.freeze({id:r.id,ready:r.ready,enabled:r.enabled,
-        failed:r.failed,disposed:r.disposed,active:available(r)})))});
+        failed:r.failed,disposed:r.disposed,active:active.get(r.id)===true})))});
   }
   function start(ctx) {
     guard(); if(phase!=='register') throw new Error('already started or stopped');
     order=topo(); phase='running'; busy=true;
     try {
+      const active=new Map();
       for(const id of order) {
         const r=blocks.get(id);
-        if (!r.deps.every(d=>available(blocks.get(d)))) continue;
+        if (!r.deps.every(d=>active.get(d)===true)) {active.set(id,false);continue;}
         attempted.push(id);
         try {r.state=invoke(r,'init',ctx);r.ready=true;}catch(e){error(r,'init',e);}
+        active.set(id,locallyReady(r));
       }
     } finally {busy=false;}
     return summary();
@@ -69,10 +79,13 @@ export function createLifecycleCore() {
     const ran=[];busy=true;
     try {
       // Topological traversal: a failure blocks descendants in the same frame.
+      const active=new Map();
       for(const id of order) {
-        const r=blocks.get(id);if(!available(r)) continue;
+        const r=blocks.get(id);
+        if(!locallyReady(r)||!r.deps.every(d=>active.get(d)===true)){active.set(id,false);continue;}
         try {const next=invoke(r,'update',dt,r.state,ctx);if(next!==undefined)r.state=next;ran.push(id);}
         catch(e){error(r,'update',e);}
+        active.set(id,locallyReady(r));
       }
     } finally {busy=false;}
     return Object.freeze({ran:Object.freeze(ran),...summary()});
