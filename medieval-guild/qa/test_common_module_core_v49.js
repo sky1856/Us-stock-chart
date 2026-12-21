@@ -2,10 +2,17 @@
 import assert from 'node:assert/strict';
 import {
   ACT_BOSS_IDS,
+  BLOCK_BUDGET,
+  BLOCK_META,
   CLASS_IDS,
+  COMMIT_CONTRACT,
   LEDGER_CAP,
+  MODULE_ID,
+  MODULE_VERSION,
   REPEATED_PATTERN_MAP,
   SAVE_MAX_CHARS,
+  SILVER_MAX_TEXT,
+  SILVER_MAX_UNITS,
   VERIFICATION_LEVELS,
   atomicSaveSpec,
   bossDefeatRecord,
@@ -14,7 +21,9 @@ import {
   centsToSilver,
   clampInt,
   clampNumber,
+  createLifecycleBlock,
   deepFreezeData,
+  defineBlockMeta,
   drawRng,
   fail,
   hasCanonicalBossDefeat,
@@ -30,15 +39,20 @@ import {
   isoWeeksInYear,
   kstIsoWeekKey,
   parseReceiptLedger,
+  parseSilverBalance,
   pickBySeed,
   planLedgerAppend,
   planSilverDelta,
+  planSilverLedgerCommit,
   receiptKey,
   rotationIndex,
   silverDisplay,
+  silverNumberIsExact,
+  silverTextToUnits,
   silverToCents,
   silverToUnits,
   unitsToSilver,
+  unitsToSilverText,
   snapshotData,
   snapshotOrUndefined,
   validateMobileWithinDesktop,
@@ -314,6 +328,121 @@ check('저장 용량은 직렬화 길이와 장부 상한을 함께 본다', () 
   assert.equal(validateSaveCapacity({
     receiptIds: Array.from({ length: LEDGER_CAP + 1 }, (_, i) => `x:${i}`),
   }).reason, 'save-capacity');
+});
+
+check('CHOCO 규격: BLOCK_META freeze·예산 계약', () => {
+  assert.equal(MODULE_ID, 'common_module_core');
+  assert.equal(MODULE_VERSION, 49);
+  assert.equal(Object.isFrozen(BLOCK_META), true);
+  assert.equal(Object.isFrozen(BLOCK_META.deps), true);
+  assert.equal(BLOCK_META.kind, 'pure');
+  assert.equal(BLOCK_BUDGET.disposeLeak, 0);
+  assert.equal(BLOCK_BUDGET.mobileWithinDesktop, true);
+  assert.equal(defineBlockMeta({ id: 'x_block', version: 49, deps: ['common_module_core'], kind: 'pure' }).ok, true);
+  assert.equal(defineBlockMeta({ id: 'x_block', deps: ['x_block'] }).ok, false);
+  assert.equal(defineBlockMeta({ id: 'x_block', kind: 'weird' }).ok, false);
+});
+
+check('생명주기 init/update/dispose 멱등·dispose 누수 0', () => {
+  let released = 0;
+  const made = createLifecycleBlock(
+    { id: 'life_block', version: 49, deps: ['common_module_core'], kind: 'lifecycle' },
+    {
+      init(ctx) { ctx.onDispose(() => { released += 1; }); ctx.onDispose(() => { released += 1; }); return { ok: true }; },
+      update(input) { return { ok: true, echo: input }; },
+    },
+  );
+  assert.equal(made.ok, true);
+  const block = made.block;
+  assert.equal(block.update(1).ok, false); // init 전 update 거부
+  assert.equal(block.init({}).ok, true);
+  assert.equal(block.init({}).already, true); // 멱등
+  assert.equal(block.resourceCount(), 2);
+  assert.equal(block.update(7).echo, 7);
+  assert.equal(block.dispose().ok, true);
+  assert.equal(block.resourceCount(), 0);
+  assert.equal(released, 2);
+  assert.equal(block.dispose().already, true); // 멱등
+  assert.equal(block.update(1).ok, false); // dispose 후 거부
+  assert.equal(createLifecycleBlock({ id: 'pure_block', kind: 'pure' }, {}).ok, false);
+});
+
+check('장부 정본 왕복: 정수 단위·십진 문자열은 상한까지 정확하다', () => {
+  assert.equal(silverTextToUnits('287.20896'), 28720896000);
+  assert.equal(unitsToSilverText(28720896000), '287.20896');
+  assert.equal(silverTextToUnits(SILVER_MAX_TEXT), SILVER_MAX_UNITS);
+  assert.equal(unitsToSilverText(SILVER_MAX_UNITS), SILVER_MAX_TEXT);
+  assert.equal(unitsToSilverText(SILVER_MAX_UNITS - 1), '90071992.5474099');
+  const restored = JSON.parse(JSON.stringify({ silverText: SILVER_MAX_TEXT, silverUnits: SILVER_MAX_UNITS }));
+  assert.equal(parseSilverBalance(restored).silverUnits, SILVER_MAX_UNITS);
+  assert.equal(silverDisplay(SILVER_MAX_TEXT), 90071992);
+});
+
+check('DOT 반례: Number 왕복 불가 구간은 fail-closed다', () => {
+  // 9007199254740991을 Number 은화로 넣으면 ...990으로 깨지는 구간이라 거부.
+  assert.equal(silverToUnits(9007199254740991), null);
+  assert.equal(planSilverDelta({ silver: 9007199254740991, deltaSilver: 0 }).ok, false);
+  // 90071992.5474099(Number)는 ±1 단위를 구분 못 해 레거시 입력 거부.
+  assert.equal(silverToUnits(90071992.5474099), null);
+  assert.equal(silverNumberIsExact(SILVER_MAX_UNITS), false);
+  assert.equal(silverNumberIsExact(28720896000), true);
+  // 정본 입력으로는 +1단위(10^-8)가 정확히 반영되고, 상한 초과는
+  // 성공인데 잔액 불변이 아니라 잔액 불변 실패로 끝난다.
+  const plusOne = planSilverDelta({ silverText: '90071992.5474099', deltaUnits: 1 });
+  assert.equal(plusOne.ok, true);
+  assert.equal(plusOne.nextSilverUnits, SILVER_MAX_UNITS);
+  assert.equal(plusOne.nextSilverText, SILVER_MAX_TEXT);
+  const over = planSilverDelta({ silverUnits: SILVER_MAX_UNITS, deltaUnits: 1 });
+  assert.equal(over.ok, false);
+  assert.equal(over.reason, 'save-capacity');
+  assert.equal(over.silverUnits, SILVER_MAX_UNITS);
+  // 센트 미만 레거시 증감(0.00000001)은 성공+무변화가 아니라 거부다.
+  assert.equal(planSilverDelta({ silver: 90071992.5474099, deltaSilver: 0.00000001 }).ok, false);
+  assert.equal(planSilverDelta({ silver: 10, deltaSilver: 0.00000001 }).reason, 'wallet-shape');
+  const tiny = planSilverDelta({ silverText: '10', deltaUnits: 1 });
+  assert.equal(tiny.nextSilverText, '10.00000001');
+});
+
+check('원자 커밋: 거래ID 필수·중복 지급 0·저장 실패 재시도 동일 계약', () => {
+  assert.equal(COMMIT_CONTRACT.transactionIdRequired, true);
+  const base = { silverText: '287.20896', deltaSilver: 10, receiptIds: [] };
+  assert.equal(planSilverLedgerCommit(base).reason, 'transaction-id-required');
+  assert.equal(planSilverLedgerCommit({ ...base, receiptId: 'x:y' }).reason, 'external-receipt-id');
+  const planned = planSilverLedgerCommit({
+    ...base, receipt: { prefix: 'block_reward:', parts: ['evt_1'] },
+  });
+  assert.equal(planned.ok, true);
+  assert.equal(planned.paid, 10);
+  assert.equal(planned.commit.silverText, '297.20896');
+  assert.deepEqual([...planned.commit.receiptIds], ['block_reward:evt_1']);
+  // 저장 실패 -> 옛 상태가 정본 -> 재접속 -> 같은 거래ID 재시도 = 같은 커밋.
+  let saved = { silverText: '287.20896', receiptIds: [] };
+  const retry = planSilverLedgerCommit({
+    silverText: saved.silverText, deltaSilver: 10, receiptIds: saved.receiptIds,
+    receipt: { prefix: 'block_reward:', parts: ['evt_1'] },
+  });
+  assert.deepEqual(retry.commit, planned.commit);
+  // 저장 성공 -> 재접속 복원 -> 재시도는 중복 지급 0, 잔액·장부 불변.
+  saved = JSON.parse(JSON.stringify({
+    silverText: planned.commit.silverText, receiptIds: planned.commit.receiptIds,
+  }));
+  const again = planSilverLedgerCommit({
+    silverText: saved.silverText, deltaSilver: 10, receiptIds: saved.receiptIds,
+    receipt: { prefix: 'block_reward:', parts: ['evt_1'] },
+  });
+  assert.equal(again.duplicate, true);
+  assert.equal(again.paid, 0);
+  assert.equal(again.paidUnits, 0);
+  assert.equal(again.commit.silverText, '297.20896');
+  assert.deepEqual([...again.commit.receiptIds], ['block_reward:evt_1']);
+});
+
+check('결정론: 같은 커밋 입력은 같은 결과다', () => {
+  const input = {
+    silver: 287.20896, deltaSilver: 10, receiptIds: ['other_system:evt_9'],
+    receipt: { prefix: 'block_reward:', parts: ['evt_1'] },
+  };
+  assert.deepEqual(planSilverLedgerCommit(input), planSilverLedgerCommit(input));
 });
 
 console.log(`\n${passed} pass, 0 fail`);
