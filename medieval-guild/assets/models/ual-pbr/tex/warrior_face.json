@@ -1,0 +1,35 @@
+{
+ "crop": [
+  0.12,
+  0.11,
+  0.88,
+  0.95
+ ],
+ "eyeL": [
+  0.2526,
+  0.5893
+ ],
+ "eyeR": [
+  0.7342,
+  0.5893
+ ],
+ "eyeHalfU": 0.1026,
+ "eyeHalfV": 0.0476,
+ "browY": 0.6881,
+ "noseTipY": 0.3869,
+ "alarY": 0.369,
+ "noseBaseY": 0.3452,
+ "mouthY": 0.244,
+ "mouthHalfU": 0.1553,
+ "chinY": 0.0179,
+ "hairlineY": 0.9643,
+ "skin": [
+  138,
+  96,
+  73
+ ],
+ "skinHex": "#8a6049",
+ "beard": "stubble",
+ "hairColor": "#1b1714",
+ "hairHighlight": "#4a3a2c"
+}

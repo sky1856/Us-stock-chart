@@ -1,0 +1,430 @@
+{
+ "ok": true,
+ "checks": [
+  {
+   "name": "warrior: showHelm true → hairGroup.visible=false",
+   "ok": true,
+   "detail": "hair=false helm=true"
+  },
+  {
+   "name": "warrior: showHelm false → hairGroup.visible=true · helmGroup.visible=false",
+   "ok": true,
+   "detail": "hair=true helm=false"
+  },
+  {
+   "name": "warrior: 헤어 메시 4개 그룹 단위 숨김",
+   "ok": true,
+   "detail": "meshes=4"
+  },
+  {
+   "name": "warrior: 반복 탈착 후 지오메트리 누수 0",
+   "ok": true,
+   "detail": "built=95 disposed=21 live=74 leak=0"
+  },
+  {
+   "name": "warrior: 14슬롯 모두 장착 상태",
+   "ok": true,
+   "detail": "{\"face\":\"warrior_face_mask\",\"hair\":\"warrior_hair_3d\",\"helm\":\"warrior_helm\",\"chest\":\"steel_cuirass\",\"shoulderL\":\"steel_pauldron_L\",\"shoulderR\":\"steel_pauldron_R\",\"gauntletL\":\"steel_gauntlet_L\",\"gauntletR\":\"steel_gauntlet_R\",\"belt\":\"war_belt\",\"greaveL\":\"plate_greaves_L\",\"greaveR\":\"plate_greaves_R\",\"cape\":\"crimson_halfcape\",\"weaponR\":\"longsword\",\"offhandL\":\"kite_shield\"}"
+  },
+  {
+   "name": "warrior: detachBlock(weaponR) 해제",
+   "ok": true,
+   "detail": "disposed=4"
+  },
+  {
+   "name": "warrior: 재부착 weaponR",
+   "ok": true,
+   "detail": "longsword"
+  },
+  {
+   "name": "warrior: listBlocks 슬롯 14종",
+   "ok": true,
+   "detail": "face,hair,helm,chest,shoulderL,gauntletL,greaveL,shoulderR,gauntletR,greaveR,belt,cape,weaponR,offhandL"
+  },
+  {
+   "name": "archer: showHelm true → hairGroup.visible=false",
+   "ok": true,
+   "detail": "hair=false helm=true"
+  },
+  {
+   "name": "archer: showHelm false → hairGroup.visible=true · helmGroup.visible=false",
+   "ok": true,
+   "detail": "hair=true helm=false"
+  },
+  {
+   "name": "archer: 헤어 메시 3개 그룹 단위 숨김",
+   "ok": true,
+   "detail": "meshes=3"
+  },
+  {
+   "name": "archer: 반복 탈착 후 지오메트리 누수 0",
+   "ok": true,
+   "detail": "built=79 disposed=18 live=61 leak=0"
+  },
+  {
+   "name": "archer: 14슬롯 모두 장착 상태",
+   "ok": true,
+   "detail": "{\"face\":\"archer_face_mask\",\"hair\":\"archer_hair_3d\",\"helm\":\"archer_helm\",\"chest\":\"leather_jerkin\",\"shoulderL\":\"leather_spaulder_L\",\"shoulderR\":\"leather_spaulder_R\",\"gauntletL\":\"leather_bracer_L\",\"gauntletR\":\"leather_bracer_R\",\"belt\":\"hunter_belt\",\"greaveL\":\"ranger_boots_L\",\"greaveR\":\"ranger_boots_R\",\"cape\":\"forest_mantle\",\"weaponR\":\"recurve_bow\",\"offhandL\":\"hunting_dagger\"}"
+  },
+  {
+   "name": "archer: detachBlock(weaponR) 해제",
+   "ok": true,
+   "detail": "disposed=4"
+  },
+  {
+   "name": "archer: 재부착 weaponR",
+   "ok": true,
+   "detail": "recurve_bow"
+  },
+  {
+   "name": "archer: listBlocks 슬롯 14종",
+   "ok": true,
+   "detail": "face,hair,helm,chest,shoulderL,gauntletL,greaveL,shoulderR,gauntletR,greaveR,belt,cape,weaponR,offhandL"
+  },
+  {
+   "name": "mage: showHelm true → hairGroup.visible=false",
+   "ok": true,
+   "detail": "hair=false helm=true"
+  },
+  {
+   "name": "mage: showHelm false → hairGroup.visible=true · helmGroup.visible=false",
+   "ok": true,
+   "detail": "hair=true helm=false"
+  },
+  {
+   "name": "mage: 헤어 메시 4개 그룹 단위 숨김",
+   "ok": true,
+   "detail": "meshes=4"
+  },
+  {
+   "name": "mage: 반복 탈착 후 지오메트리 누수 0",
+   "ok": true,
+   "detail": "built=115 disposed=24 live=91 leak=0"
+  },
+  {
+   "name": "mage: 14슬롯 모두 장착 상태",
+   "ok": true,
+   "detail": "{\"face\":\"mage_face_mask\",\"hair\":\"mage_hair_3d\",\"helm\":\"mage_helm\",\"chest\":\"arcane_robe\",\"shoulderL\":\"arcane_mantle_L\",\"shoulderR\":\"arcane_mantle_R\",\"gauntletL\":\"rune_bracer_L\",\"gauntletR\":\"rune_bracer_R\",\"belt\":\"sash_grimoire\",\"greaveL\":\"wrapped_boots_L\",\"greaveR\":\"wrapped_boots_R\",\"cape\":\"midnight_cloak\",\"weaponR\":\"orb_staff\",\"offhandL\":\"rune_tome\"}"
+  },
+  {
+   "name": "mage: detachBlock(weaponR) 해제",
+   "ok": true,
+   "detail": "disposed=6"
+  },
+  {
+   "name": "mage: 재부착 weaponR",
+   "ok": true,
+   "detail": "orb_staff"
+  },
+  {
+   "name": "mage: listBlocks 슬롯 14종",
+   "ok": true,
+   "detail": "face,hair,helm,chest,shoulderL,gauntletL,greaveL,shoulderR,gauntletR,greaveR,belt,cape,weaponR,offhandL"
+  }
+ ],
+ "errors": [],
+ "errorsCount": 0,
+ "bootSec": 6.64,
+ "clips": [
+  {
+   "name": "A_TPose",
+   "duration": 0.1666666716337204
+  },
+  {
+   "name": "Crouch_Fwd_Loop",
+   "duration": 2
+  },
+  {
+   "name": "Crouch_Idle_Loop",
+   "duration": 2.933333396911621
+  },
+  {
+   "name": "Dance_Loop",
+   "duration": 1
+  },
+  {
+   "name": "Death01",
+   "duration": 2.4000000953674316
+  },
+  {
+   "name": "Driving_Loop",
+   "duration": 1.6666666269302368
+  },
+  {
+   "name": "Fixing_Kneeling",
+   "duration": 5.199999809265137
+  },
+  {
+   "name": "Hit_Chest",
+   "duration": 0.3333333432674408
+  },
+  {
+   "name": "Hit_Head",
+   "duration": 0.4333333373069763
+  },
+  {
+   "name": "Idle_Loop",
+   "duration": 2.5
+  },
+  {
+   "name": "Idle_Talking_Loop",
+   "duration": 2.933333396911621
+  },
+  {
+   "name": "Idle_Torch_Loop",
+   "duration": 1.2666666507720947
+  },
+  {
+   "name": "Interact",
+   "duration": 2
+  },
+  {
+   "name": "Jog_Fwd_Loop",
+   "duration": 0.9333333373069763
+  },
+  {
+   "name": "Jump_Land",
+   "duration": 1.2666666507720947
+  },
+  {
+   "name": "Jump_Loop",
+   "duration": 2.5
+  },
+  {
+   "name": "Jump_Start",
+   "duration": 1.3333333730697632
+  },
+  {
+   "name": "PickUp_Table",
+   "duration": 0.8333333134651184
+  },
+  {
+   "name": "Pistol_Aim_Down",
+   "duration": 0.1666666716337204
+  },
+  {
+   "name": "Pistol_Aim_Neutral",
+   "duration": 0.1666666716337204
+  },
+  {
+   "name": "Pistol_Aim_Up",
+   "duration": 0.1666666716337204
+  },
+  {
+   "name": "Pistol_Idle_Loop",
+   "duration": 1.6666666269302368
+  },
+  {
+   "name": "Pistol_Reload",
+   "duration": 1.6666666269302368
+  },
+  {
+   "name": "Pistol_Shoot",
+   "duration": 0.6333333253860474
+  },
+  {
+   "name": "Punch_Cross",
+   "duration": 1
+  },
+  {
+   "name": "Punch_Enter",
+   "duration": 0.8666666746139526
+  },
+  {
+   "name": "Punch_Jab",
+   "duration": 0.8666666746139526
+  },
+  {
+   "name": "Push_Loop",
+   "duration": 2.6666667461395264
+  },
+  {
+   "name": "Roll",
+   "duration": 1.4666666984558105
+  },
+  {
+   "name": "Roll_RM",
+   "duration": 1.4666666984558105
+  },
+  {
+   "name": "Sitting_Enter",
+   "duration": 1.2999999523162842
+  },
+  {
+   "name": "Sitting_Exit",
+   "duration": 1.0333333015441895
+  },
+  {
+   "name": "Sitting_Idle_Loop",
+   "duration": 1.6666666269302368
+  },
+  {
+   "name": "Sitting_Talking_Loop",
+   "duration": 2.933333396911621
+  },
+  {
+   "name": "Spell_Simple_Enter",
+   "duration": 0.5333333611488342
+  },
+  {
+   "name": "Spell_Simple_Exit",
+   "duration": 0.4333333373069763
+  },
+  {
+   "name": "Spell_Simple_Idle_Loop",
+   "duration": 2.0999999046325684
+  },
+  {
+   "name": "Spell_Simple_Shoot",
+   "duration": 0.5
+  },
+  {
+   "name": "Sprint_Loop",
+   "duration": 0.6666666865348816
+  },
+  {
+   "name": "Swim_Fwd_Loop",
+   "duration": 1.3333333730697632
+  },
+  {
+   "name": "Swim_Idle_Loop",
+   "duration": 3.3333332538604736
+  },
+  {
+   "name": "Sword_Attack",
+   "duration": 1.5333333015441895
+  },
+  {
+   "name": "Sword_Attack_RM",
+   "duration": 1.5333333015441895
+  },
+  {
+   "name": "Sword_Idle",
+   "duration": 1.6666666269302368
+  },
+  {
+   "name": "Walk_Formal_Loop",
+   "duration": 1.3333333730697632
+  },
+  {
+   "name": "Walk_Loop",
+   "duration": 1.3333333730697632
+  }
+ ],
+ "gl": {
+  "rev": "147",
+  "webgl2": true,
+  "outputEncoding": 3001,
+  "toneMapping": 4
+ },
+ "blockTestOk": true,
+ "heroStats": {
+  "warrior": {
+   "cls": "warrior",
+   "showHelm": false,
+   "slots": {
+    "face": "warrior_face_mask",
+    "hair": "warrior_hair_3d",
+    "helm": "warrior_helm",
+    "chest": "steel_cuirass",
+    "shoulderL": "steel_pauldron_L",
+    "shoulderR": "steel_pauldron_R",
+    "gauntletL": "steel_gauntlet_L",
+    "gauntletR": "steel_gauntlet_R",
+    "belt": "war_belt",
+    "greaveL": "plate_greaves_L",
+    "greaveR": "plate_greaves_R",
+    "cape": "crimson_halfcape",
+    "weaponR": "longsword",
+    "offhandL": "kite_shield"
+   },
+   "hairGroupVisible": true,
+   "helmGroupVisible": false,
+   "blocks": 14,
+   "liveBlockMeshes": 74,
+   "liveBlockGeometries": 74,
+   "geometriesBuilt": 99,
+   "geometriesDisposed": 25,
+   "blocksBuilt": 21,
+   "blocksDetached": 7,
+   "attachCalls": 21,
+   "detachCalls": 7,
+   "leak": 0
+  },
+  "archer": {
+   "cls": "archer",
+   "showHelm": false,
+   "slots": {
+    "face": "archer_face_mask",
+    "hair": "archer_hair_3d",
+    "helm": "archer_helm",
+    "chest": "leather_jerkin",
+    "shoulderL": "leather_spaulder_L",
+    "shoulderR": "leather_spaulder_R",
+    "gauntletL": "leather_bracer_L",
+    "gauntletR": "leather_bracer_R",
+    "belt": "hunter_belt",
+    "greaveL": "ranger_boots_L",
+    "greaveR": "ranger_boots_R",
+    "cape": "forest_mantle",
+    "weaponR": "recurve_bow",
+    "offhandL": "hunting_dagger"
+   },
+   "hairGroupVisible": true,
+   "helmGroupVisible": false,
+   "blocks": 14,
+   "liveBlockMeshes": 61,
+   "liveBlockGeometries": 61,
+   "geometriesBuilt": 83,
+   "geometriesDisposed": 22,
+   "blocksBuilt": 21,
+   "blocksDetached": 7,
+   "attachCalls": 21,
+   "detachCalls": 7,
+   "leak": 0
+  },
+  "mage": {
+   "cls": "mage",
+   "showHelm": false,
+   "slots": {
+    "face": "mage_face_mask",
+    "hair": "mage_hair_3d",
+    "helm": "mage_helm",
+    "chest": "arcane_robe",
+    "shoulderL": "arcane_mantle_L",
+    "shoulderR": "arcane_mantle_R",
+    "gauntletL": "rune_bracer_L",
+    "gauntletR": "rune_bracer_R",
+    "belt": "sash_grimoire",
+    "greaveL": "wrapped_boots_L",
+    "greaveR": "wrapped_boots_R",
+    "cape": "midnight_cloak",
+    "weaponR": "orb_staff",
+    "offhandL": "rune_tome"
+   },
+   "hairGroupVisible": true,
+   "helmGroupVisible": false,
+   "blocks": 14,
+   "liveBlockMeshes": 91,
+   "liveBlockGeometries": 91,
+   "geometriesBuilt": 121,
+   "geometriesDisposed": 30,
+   "blocksBuilt": 21,
+   "blocksDetached": 7,
+   "attachCalls": 21,
+   "detachCalls": 7,
+   "leak": 0
+  }
+ },
+ "shots": {
+  "preview": {
+   "path": "/workspace/downloads/ual-pbr-hero-preview.png",
+   "bytes": 732678
+  },
+  "closeup": {
+   "path": "/workspace/downloads/ual-pbr-hero-closeup.png",
+   "bytes": 1119570
+  }
+ },
+ "totalSec": 12.71
+}
