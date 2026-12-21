@@ -25,4 +25,12 @@ const broken=createProfiler({clock:()=>{throw Error('start')}});
 assert.equal(broken.measure('frame',()=>++calls),3);
 const original=new Error('game failure');
 assert.throws(()=>broken.measure('frame',()=>{throw original}),e=>e===original);
-console.log('16 assertions passed');
+for(const end of [null,'12',NaN,Infinity,undefined]){
+  let i=0;
+  const q=createProfiler({clock:()=>i++===0?0:end});
+  q.record('frame',7);
+  const before=q.snapshot();
+  assert.equal(q.measure('frame',()=>42),42);
+  assert.deepEqual(q.snapshot(),before);
+}
+console.log('26 assertions passed');
