@@ -1,35 +1,35 @@
 {
  "crop": [
-  0.13,
-  0.06,
-  0.87,
-  0.97
+  0.15,
+  0.18,
+  0.85,
+  0.705
  ],
  "eyeL": [
-  0.277,
-  0.6099
+  0.3143,
+  0.6095
  ],
  "eyeR": [
-  0.723,
-  0.6099
+  0.6829,
+  0.6095
  ],
- "eyeHalfU": 0.0973,
- "eyeHalfV": 0.0418,
- "browY": 0.7275,
- "noseTipY": 0.3901,
- "alarY": 0.3736,
- "noseBaseY": 0.3495,
- "mouthY": 0.1868,
- "mouthHalfU": 0.1324,
- "chinY": 0.0275,
- "hairlineY": 0.9835,
+ "eyeHalfU": 0.0686,
+ "eyeHalfV": 0.0381,
+ "browY": 0.6857,
+ "noseTipY": 0.4038,
+ "alarY": 0.3771,
+ "noseBaseY": 0.3562,
+ "mouthY": 0.28,
+ "mouthHalfU": 0.0957,
+ "chinY": 0.0552,
+ "hairlineY": 0.9333,
  "skin": [
-  142,
-  109,
-  92
+  131,
+  99,
+  83
  ],
- "skinHex": "#8e6d5c",
- "beard": "long",
- "hairColor": "#c9c7c1",
- "hairHighlight": "#f4f1e8"
+ "skinHex": "#836353",
+ "beard": "none",
+ "hairColor": "#c4cad6",
+ "hairHighlight": "#f6f8fc"
 }

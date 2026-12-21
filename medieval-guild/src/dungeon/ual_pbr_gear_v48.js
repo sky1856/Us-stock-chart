@@ -1378,8 +1378,15 @@ export function registerGear(ctxKit) {
     registry[cls][slot][blockId] = { blockId, slot, cls, label, build: fn };
   };
   for (const cls of ['warrior', 'archer', 'mage']) {
-    reg(cls, 'face', cls + '_face_mask', cls === 'warrior' ? '전사 실사 가면' : cls === 'archer' ? '궁수 실사 가면' : '마법사 실사 가면', (ctx) => buildFaceBlock(ctx));
-    reg(cls, 'hair', cls + '_hair_3d', cls === 'warrior' ? '전사 3D 흑발' : cls === 'archer' ? '궁수 3D 땋은머리' : '마법사 3D 장백발', (ctx) => buildHairBlock(ctx, cls));
+    reg(cls, 'face', cls + '_face_mask', cls === 'warrior' ? '전사 20대 실사 가면' : cls === 'archer' ? '궁수 20대 실사 가면' : '마법사 20대 실사 가면', (ctx) => buildFaceBlock(ctx));
+    // 마을 NPC·장로용 보존 블록 — 기존 중년/할아버지 실사 얼굴(장로는 장백수염 포함)을 별도 블록 ID 로 유지
+    const VET = {
+      warrior: ['warrior_veteran', '전사 중년 실사 가면(마을 NPC)'],
+      archer: ['archer_veteran', '궁수 중년 실사 가면(마을 NPC)'],
+      mage: ['mage_elder', '마법사 장로 실사 가면·장백수염(마을 장로)'],
+    }[cls];
+    reg(cls, 'face', VET[0], VET[1], (ctx) => buildFaceBlock({ ...ctx, meta: kit.metas[VET[0]], faceKey: VET[0] }));
+    reg(cls, 'hair', cls + '_hair_3d', cls === 'warrior' ? '전사 3D 흑발' : cls === 'archer' ? '궁수 3D 땋은머리' : '마법사 3D 은발 장발', (ctx) => buildHairBlock(ctx, cls));
     reg(cls, 'helm', cls + '_helm', cls === 'warrior' ? '개방형 단조강 투구' : cls === 'archer' ? '가죽 후드' : '심야 룬 후드', (ctx) => buildHelm(ctx));
     reg(cls, 'chest', { warrior: 'steel_cuirass', archer: 'leather_jerkin', mage: 'arcane_robe' }[cls],
       { warrior: '단조강 흉갑', archer: '가죽 제킨', mage: '심야 로브' }[cls], (ctx) => buildChest(ctx));

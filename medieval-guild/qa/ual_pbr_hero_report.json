@@ -19,7 +19,7 @@
   {
    "name": "warrior: 반복 탈착 후 지오메트리 누수 0",
    "ok": true,
-   "detail": "built=89 disposed=21 live=68 leak=0"
+   "detail": "built=88 disposed=21 live=67 leak=0"
   },
   {
    "name": "warrior: 14슬롯 모두 장착 상태",
@@ -99,7 +99,7 @@
   {
    "name": "mage: 반복 탈착 후 지오메트리 누수 0",
    "ok": true,
-   "detail": "built=109 disposed=24 live=85 leak=0"
+   "detail": "built=103 disposed=24 live=79 leak=0"
   },
   {
    "name": "mage: 14슬롯 모두 장착 상태",
@@ -124,7 +124,7 @@
  ],
  "errors": [],
  "errorsCount": 0,
- "bootSec": 8.09,
+ "bootSec": 6.65,
  "clips": [
   {
    "name": "A_TPose",
@@ -341,9 +341,9 @@
    "hairGroupVisible": true,
    "helmGroupVisible": false,
    "blocks": 14,
-   "liveBlockMeshes": 68,
-   "liveBlockGeometries": 68,
-   "geometriesBuilt": 93,
+   "liveBlockMeshes": 67,
+   "liveBlockGeometries": 67,
+   "geometriesBuilt": 92,
    "geometriesDisposed": 25,
    "blocksBuilt": 21,
    "blocksDetached": 7,
@@ -405,9 +405,9 @@
    "hairGroupVisible": true,
    "helmGroupVisible": false,
    "blocks": 14,
-   "liveBlockMeshes": 85,
-   "liveBlockGeometries": 85,
-   "geometriesBuilt": 115,
+   "liveBlockMeshes": 79,
+   "liveBlockGeometries": 79,
+   "geometriesBuilt": 109,
    "geometriesDisposed": 30,
    "blocksBuilt": 21,
    "blocksDetached": 7,
@@ -419,12 +419,12 @@
  "shots": {
   "preview": {
    "path": "/workspace/downloads/ual-pbr-hero-preview.png",
-   "bytes": 741723
+   "bytes": 738641
   },
   "closeup": {
    "path": "/workspace/downloads/ual-pbr-hero-closeup.png",
-   "bytes": 1170481
+   "bytes": 1090746
   }
  },
- "totalSec": 19.0
+ "totalSec": 12.68
 }

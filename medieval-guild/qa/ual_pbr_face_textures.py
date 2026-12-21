@@ -17,22 +17,50 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TEX = os.path.abspath(os.path.join(HERE, '..', 'assets', 'models', 'ual-pbr', 'tex'))
 
 # 크롭 박스(원본 정규화 x0,y0,x1,y1) · 랜드마크(원본 정규화 x,y) · 스킨 색
+# 2026-12-21: 기본 3직업을 20대 세련된 훈남·미녀 영웅 얼굴로 교체, 기존 중년/할아버지 얼굴은
+#   마을 NPC·장로용 블록(warrior_veteran · archer_veteran · mage_elder)으로 그대로 보존.
 SPEC = {
-    'warrior': {
+    # ── 기본 주인공 (20대) ──
+    'warrior': {  # 20대 중반 카리스마 훈남 검사 · 수염 없음
+        'crop': (0.15, 0.205, 0.85, 0.765),
+        'eyeL': (0.370, 0.432), 'eyeR': (0.628, 0.432), 'eyeHalfU': 0.047, 'eyeHalfV': 0.021,
+        'browY': 0.375, 'noseTipY': 0.532, 'alarY': 0.548, 'noseBaseY': 0.562,
+        'mouthY': 0.637, 'mouthHalfU': 0.072, 'chinY': 0.730, 'hairlineY': 0.245,
+        'beard': 'none', 'hairColor': '#1b1714', 'hairHighlight': '#4a3a2c',
+        'skinBox': (0.285, 0.530, 0.335, 0.610),
+    },
+    'archer': {  # 20대 초반 세련된 미녀 여궁수
+        'crop': (0.15, 0.170, 0.85, 0.760),
+        'eyeL': (0.372, 0.428), 'eyeR': (0.625, 0.428), 'eyeHalfU': 0.048, 'eyeHalfV': 0.021,
+        'browY': 0.372, 'noseTipY': 0.522, 'alarY': 0.546, 'noseBaseY': 0.560,
+        'mouthY': 0.636, 'mouthHalfU': 0.075, 'chinY': 0.728, 'hairlineY': 0.208,
+        'beard': 'none', 'hairColor': '#231a13', 'hairHighlight': '#6a4a2e',
+        'skinBox': (0.285, 0.510, 0.335, 0.590),
+    },
+    'mage': {  # 20대 중반 냉철한 미남 마법사 · 수염 없음 · 은발
+        'crop': (0.15, 0.180, 0.85, 0.705),
+        'eyeL': (0.370, 0.385), 'eyeR': (0.628, 0.385), 'eyeHalfU': 0.048, 'eyeHalfV': 0.020,
+        'browY': 0.345, 'noseTipY': 0.493, 'alarY': 0.507, 'noseBaseY': 0.518,
+        'mouthY': 0.558, 'mouthHalfU': 0.067, 'chinY': 0.676, 'hairlineY': 0.215,
+        'beard': 'none', 'hairColor': '#c4cad6', 'hairHighlight': '#f6f8fc',
+        'skinBox': (0.285, 0.455, 0.335, 0.530),
+    },
+    # ── 마을 NPC·장로 보존 블록 (기존 중년/할아버지 얼굴) ──
+    'warrior_veteran': {  # 중년 노련한 검사 · 짧은 수염
         'crop': (0.12, 0.11, 0.88, 0.95),
         'eyeL': (0.312, 0.455), 'eyeR': (0.678, 0.455), 'eyeHalfU': 0.078, 'eyeHalfV': 0.040,
         'browY': 0.372, 'noseTipY': 0.625, 'alarY': 0.640, 'noseBaseY': 0.660,
         'mouthY': 0.745, 'mouthHalfU': 0.118, 'chinY': 0.935, 'hairlineY': 0.14,
         'beard': 'stubble', 'hairColor': '#1b1714', 'hairHighlight': '#4a3a2c',
     },
-    'archer': {
+    'archer_veteran': {  # 중년 베테랑 여궁수
         'crop': (0.10, 0.12, 0.90, 0.96),
         'eyeL': (0.305, 0.455), 'eyeR': (0.675, 0.455), 'eyeHalfU': 0.076, 'eyeHalfV': 0.042,
         'browY': 0.368, 'noseTipY': 0.638, 'alarY': 0.652, 'noseBaseY': 0.672,
         'mouthY': 0.752, 'mouthHalfU': 0.105, 'chinY': 0.945, 'hairlineY': 0.155,
         'beard': 'none', 'hairColor': '#231a13', 'hairHighlight': '#6a4a2e',
     },
-    'mage': {
+    'mage_elder': {  # 장로 대마법사 · 장백수염
         'crop': (0.13, 0.06, 0.87, 0.97),
         'eyeL': (0.335, 0.415), 'eyeR': (0.665, 0.415), 'eyeHalfU': 0.072, 'eyeHalfV': 0.038,
         'browY': 0.308, 'noseTipY': 0.615, 'alarY': 0.630, 'noseBaseY': 0.652,
@@ -111,7 +139,17 @@ def process(name, sp):
     Image.fromarray((rough * 255).astype(np.uint8)).save(os.path.join(TEX, name + '_face_rough.png'))
 
     # 스킨 색(측면·뒤통수·목·눈꺼풀): 볼 가장자리 샘플
-    cheek = arr[int(0.62 * 1024):int(0.72 * 1024), int(0.06 * 1024):int(0.16 * 1024)].reshape(-1, 3).mean(0)
+    #  새 20대 원본은 얼굴이 프레임 안에서 작아진 만큼, 피부색을 뺨(광대 아래) 실측 박스에서 샘플한다.
+    sb = sp.get('skinBox')
+    if sb:
+        # 좌우 뺨 박스를 모두 샘플해 조명 기울기(밝은 쪽·그늘 쪽)를 평균낸 실제 피부톤을 얻는다
+        ch = []
+        for bx in (sb, (1 - sb[2], sb[1], 1 - sb[0], sb[3])):
+            patch = raw.crop((int(bx[0] * W0), int(bx[1] * H0), int(bx[2] * W0), int(bx[3] * H0))).resize((64, 64), Image.BILINEAR)
+            ch.append(np.array(patch).reshape(-1, 3).mean(0))
+        cheek = (ch[0] + ch[1]) * 0.5
+    else:
+        cheek = arr[int(0.62 * 1024):int(0.72 * 1024), int(0.06 * 1024):int(0.16 * 1024)].reshape(-1, 3).mean(0)
     skin = [int(cheek[0]), int(cheek[1]), int(cheek[2])]
     meta = {
         'crop': sp['crop'], 'eyeL': [round(v, 4) for v in eyeL], 'eyeR': [round(v, 4) for v in eyeR],
@@ -136,7 +174,7 @@ def make_hair_textures():
     xx = np.linspace(0, 1, W)[None, :]
     for name, base, hi in (('dark', (28, 22, 18), (120, 92, 66)), ('brown', (46, 32, 22), (150, 104, 62)),
                            ('white', (176, 174, 168), (250, 248, 240)), ('grey', (96, 94, 92), (190, 188, 182)),
-                           ('black', (18, 17, 17), (84, 78, 74))):
+                           ('black', (18, 17, 17), (84, 78, 74)), ('silver', (158, 166, 182), (248, 250, 255))):
         img = np.zeros((H, W, 4), np.float32)
         alpha = np.zeros((H, W), np.float32)
         tone = np.zeros((H, W), np.float32)

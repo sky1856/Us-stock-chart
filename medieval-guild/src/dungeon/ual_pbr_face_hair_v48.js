@@ -51,11 +51,14 @@ export async function createUALAssetKit(THREE, texBase) {
   req('hair_brown', 'tex/hair_brown.png', { srgb: true, clamp: true });
   req('hair_white', 'tex/hair_white.png', { srgb: true, clamp: true });
   req('hair_grey', 'tex/hair_grey.png', { srgb: true, clamp: true });
+  req('hair_silver', 'tex/hair_silver.png', { srgb: true, clamp: true });
 
   const metals = { warrior: 'brown', archer: 'darkbrown', mage: 'bluegrey' };
   const classes = ['warrior', 'archer', 'mage'];
+  // 기본 3직업(20대 영웅) + 마을 NPC·장로 보존 블록(기존 중년/할아버지 얼굴)
+  const FACE_KEYS = ['warrior', 'archer', 'mage', 'warrior_veteran', 'archer_veteran', 'mage_elder'];
   const metas = {};
-  for (const c of classes) {
+  for (const c of FACE_KEYS) {
     req(c + '_face', 'tex/' + c + '_face.png', { srgb: true, clamp: true });
     req(c + '_face_nor', 'tex/' + c + '_face_nor.png', { clamp: true });
     req(c + '_face_rough', 'tex/' + c + '_face_rough.png', { clamp: true });
@@ -63,7 +66,7 @@ export async function createUALAssetKit(THREE, texBase) {
   }
   await Promise.all(Object.values(files));
   // 헤어 텍스처: 가로(U)는 반복 허용 — 스칼프 셸이 폭 방향으로 여러 타일(결)을 쓴다. 세로(V)는 끝단 페이드 유지를 위해 클램프 유지
-  for (const hn of ['dark', 'black', 'brown', 'white', 'grey']) {
+  for (const hn of ['dark', 'black', 'brown', 'white', 'grey', 'silver']) {
     T['hair_' + hn].wrapS = THREE.RepeatWrapping;
     T['hair_' + hn].needsUpdate = true;
   }
@@ -109,20 +112,21 @@ export async function createUALAssetKit(THREE, texBase) {
 
   // 범용 헤어 재질 (텍스처별, 알파 컷아웃 + 솔리드 튜브용)
   kit.hairMats = {};
-  for (const hn of ['dark', 'black', 'brown', 'white', 'grey']) {
+  for (const hn of ['dark', 'black', 'brown', 'white', 'grey', 'silver']) {
     kit.hairMats[hn + '_cut'] = std({ map: T['hair_' + hn], alphaTest: 0.16, side: THREE.DoubleSide, roughness: 0.42, metalness: 0.05, color: 0xffffff, envMapIntensity: 0.7 });
     kit.hairMats[hn + '_solid'] = std({ map: T['hair_' + hn], side: THREE.DoubleSide, roughness: 0.38, metalness: 0.08, color: 0xffffff, envMapIntensity: 0.85 });
     kit.hairMats[hn + '_wisp'] = std({ map: T['hair_' + hn], alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.42, metalness: 0.05, color: 0xffffff, envMapIntensity: 0.7 });
   }
 
-  // 직업별 얼굴 재질
-  for (const c of classes) {
+  // 직업별 얼굴 재질 (기본 20대 영웅 3종 + 마을 NPC·장로 보존 3종)
+  for (const c of FACE_KEYS) {
+    const base = c.split('_')[0];
     const skinC = new THREE.Color().setRGB(metas[c].skin[0] / 255, metas[c].skin[1] / 255, metas[c].skin[2] / 255);
     // sRGB → linear 보정 (r147: setRGB 는 linear 로 간주)
     skinC.convertSRGBToLinear();
     kit.mats[c + '_face'] = std({
       map: T[c + '_face'], normalMap: T[c + '_face_nor'], roughnessMap: T[c + '_face_rough'],
-      color: c === 'archer' ? 0xcfc0b2 : (c === 'warrior' ? 0xf0e4d6 : 0xe4dbd0),
+      color: base === 'archer' ? 0xcfc0b2 : (base === 'warrior' ? 0xf0e4d6 : 0xe4dbd0),
       roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(0.9, 0.9), envMapIntensity: 0.55,
     });
     kit.mats[c + '_skin'] = std({ color: skinC.clone().multiplyScalar(1.0), roughness: 0.58, metalness: 0.0, envMapIntensity: 0.45, side: THREE.DoubleSide });
@@ -141,6 +145,7 @@ export async function createUALAssetKit(THREE, texBase) {
 // ctx: { THREE, G, kit, mats, meta, anchors, cls, rnd }
 export function buildFaceBlock(ctx) {
   const { THREE, G, mats, meta, anchors, cls } = ctx;
+  const FK = ctx.faceKey || cls;          // 얼굴 재질 키(기본 직업 또는 보존 변형: warrior_veteran · archer_veteran · mage_elder)
   const items = [];
   const add = (geo, mat) => items.push({ geo, mat });
   const H = anchors.head;                    // { c:[x,y,z], hx, hy, hz, minY }
@@ -266,7 +271,7 @@ export function buildFaceBlock(ctx) {
       const u = (rx * Math.sin(lon)) / FW + 0.5, v = (y - Y_CHIN) / FH;
       return [Math.max(0.006, Math.min(0.994, u)), Math.max(0.006, Math.min(0.994, v))];
     };
-    add(G.gridGeo(NU, NV, fn, uvFn, { flip: false }), mats[cls + '_face']);
+    add(G.gridGeo(NU, NV, fn, uvFn, { flip: false }), mats[FK + '_face']);
   }
 
   // ── 2. 뒤통수·측두 두상 캡(피부 톤) + 목
@@ -278,14 +283,14 @@ export function buildFaceBlock(ctx) {
       const cp = Math.cos(phi);
       return [(H.hx + 0.0040) * cp * Math.sin(lam), C[1] + (H.hy + 0.0040) * Math.sin(phi), C[2] + (H.hz + 0.0044) * cp * Math.cos(lam)];
     };
-    add(G.gridGeo(NU, NV, fn, null, { flip: false }), mats[cls + '_skin']);
+    add(G.gridGeo(NU, NV, fn, null, { flip: false }), mats[FK + '_skin']);
     const neckY0 = H.minY - 0.085, neckY1 = H.minY + 0.032;
     const rings = [
       { y: neckY0, rx: 0.054, rz: 0.050, cz: 0.0 },
       { y: neckY0 + (neckY1 - neckY0) * 0.55, rx: 0.049, rz: 0.046, cz: 0.002 },
       { y: neckY1, rx: 0.047, rz: 0.044, cz: 0.004 },
     ];
-    add(G.loftY(rings, 22), mats[cls + '_skin']);
+    add(G.loftY(rings, 22), mats[FK + '_skin']);
   }
 
   // ── 3. 귀
@@ -293,10 +298,10 @@ export function buildFaceBlock(ctx) {
     for (const s of [-1, 1]) {
       const ear = G.sphere(1, 14, 10);
       G.trs(ear, [s * (H.hx - 0.0045), C[1] - 0.006, C[2] - 0.012], [0.05, s * -0.28, s * 0.10], [0.0092, 0.026, 0.0175]);
-      add(ear, mats[cls + '_skin']);
+      add(ear, mats[FK + '_skin']);
       const lobe = G.sphere(1, 10, 8);
       G.trs(lobe, [s * (H.hx - 0.002), C[1] - 0.030, C[2] - 0.006], [0, 0, 0], [0.0068, 0.011, 0.010]);
-      add(lobe, mats[cls + '_skin']);
+      add(lobe, mats[FK + '_skin']);
     }
   }
 
@@ -315,7 +320,7 @@ export function buildFaceBlock(ctx) {
       const p0 = facePointUV(u, v); p0.z += 0.0006;
       const p1 = p0.clone().add(new THREE.Vector3((u - 0.5) * 0.02, -len, 0.0012));
       const p2 = p0.clone().add(new THREE.Vector3((u - 0.5) * 0.05, -len * 1.9, 0.0005));
-      add(G.tube([p0, p1, p2], (tt) => 0.00034 * (1 - tt * 0.8), 4, 3), mats[cls + '_stubble']);
+      add(G.tube([p0, p1, p2], (tt) => 0.00034 * (1 - tt * 0.8), 4, 3), mats[FK + '_stubble']);
     }
   } else if (meta.beard === 'long') {
     // 마법사 장백수염:
@@ -488,10 +493,11 @@ export function buildHairBlock(ctx, variant) {
   const r = ctx.rnd;
 
   // 두피 곡률(타원체 반지름) — 직업별. 전사는 머리카락층을 낮춰 정수리가 솟지 않게 한다
+  // 마법사(20대 기본): 세련된 플래티넘 실버 장발(딥 그레이 언더). 장로 블록(mage_elder)도 같은 장발을 쓴다.
   const CFG = {
     warrior: { tex: 'black', under: 'dark', rx: H.hx + 0.0085, ry: H.hy + 0.0095, rz: H.hz + 0.0105 },
     archer: { tex: 'brown', under: 'brown', rx: H.hx + 0.0105, ry: H.hy + 0.0155, rz: H.hz + 0.0125 },
-    mage: { tex: 'white', under: 'grey', rx: H.hx + 0.0105, ry: H.hy + 0.0155, rz: H.hz + 0.0125 },
+    mage: { tex: 'silver', under: 'grey', rx: H.hx + 0.0105, ry: H.hy + 0.0155, rz: H.hz + 0.0125 },
   }[cls];
   const RX = CFG.rx, RY = CFG.ry, RZ = CFG.rz;
   const hairCut = kit.hairMats[CFG.tex + '_cut'];
