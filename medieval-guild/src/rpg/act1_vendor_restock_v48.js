@@ -94,6 +94,20 @@ const isKo = s => typeof s === 'string' && s.length >= 1 && s.length <= 30 && /[
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const vendorById = id => VENDORS.find(v => v.id === id) || null;
 
+// 공통 은화 처리(닷 검수): 기존 소수점 잔액을 거부하지 않는다.
+// 저장은 센트(1/100) 정수 연산으로 정밀도를 보존하고, 화면 표시는 정수(내림)만 쓴다.
+export function silverToCents(silver) {
+  if (typeof silver !== 'number' || !Number.isFinite(silver) || silver < 0 || silver > MAX_SILVER) return null;
+  const cents = Math.round(silver * 100);
+  if (!Number.isSafeInteger(cents) || Math.abs(silver * 100 - cents) > 1e-6) return null; // 센트 미만 거부
+  return cents;
+}
+export const centsToSilver = cents => cents / 100;
+export function silverDisplay(silver) {
+  const cents = silverToCents(silver);
+  return cents === null ? null : Math.floor(cents / 100);
+}
+
 export function validateItem(raw, vendorId) {
   const it = snap(raw); if (!isObj(it)) return { ok: false, reason: 'shape' };
   if (!isId(it.id) || !isKo(it.name)) return { ok: false, reason: 'id-name' };
@@ -254,7 +268,8 @@ export function planPurchase(raw) {
   if (!vendor || !isInt(dayIndex, 0, MAX_DAY) || !isInt(playerLevel, 1, 60) || !isId(eventId)) return { ok: false, reason: 'vendor-day-event' };
   const it = vendor.items.find(x => x.id === itemId);
   if (!it) return { ok: false, reason: 'unknown-item' };
-  if (!isInt(qty, 1, MAX_STOCK) || !isInt(silver, 0, MAX_SILVER)) return { ok: false, reason: 'qty-silver' };
+  const silverCents = silverToCents(silver);
+  if (!isInt(qty, 1, MAX_STOCK) || silverCents === null) return { ok: false, reason: 'qty-silver' };
   if (!reputationDiscountBp(reputation).ok) return { ok: false, reason: 'reputation' };
   if (!Array.isArray(claimedReceiptIds) || claimedReceiptIds.length > LEDGER_CAP) return { ok: false, reason: 'ledger' };
   const seen = new Set();
@@ -265,7 +280,8 @@ export function planPurchase(raw) {
     seen.add(r);
   }
   const receiptId = receiptIdFor(eventId, vendorId, itemId);
-  if (seen.has(receiptId)) return { ok: true, duplicate: true, charged: 0, qty: 0, receiptId };
+  if (seen.has(receiptId)) return { ok: true, duplicate: true, charged: 0, qty: 0, receiptId,
+    silverAfter: centsToSilver(silverCents), silverDisplayAfter: silverDisplay(silver) };
   if (claimedReceiptIds.some(r => r.startsWith(`vendor_buy:${eventId}:`))) return { ok: false, reason: 'event-reuse' };
   if (!inRotation(it, dayIndex)) return { ok: false, reason: 'not-in-rotation' };
   if (playerLevel < it.levelReq) return { ok: false, reason: 'level-gate' };
@@ -281,9 +297,11 @@ export function planPurchase(raw) {
   if (qty > remaining) return { ok: false, reason: 'out-of-stock' };
   const q = quotePrice({ vendorId, itemId, dayIndex, reputation });
   const total = q.unitPrice * qty;
-  if (!Number.isSafeInteger(total) || total > silver) return { ok: false, reason: 'insufficient-silver' };
+  if (!Number.isSafeInteger(total) || total * 100 > silverCents) return { ok: false, reason: 'insufficient-silver' };
   if (claimedReceiptIds.length >= LEDGER_CAP) return { ok: false, reason: 'save-capacity', charged: 0 };
   return { ok: true, duplicate: false, vendorId, itemId, qty, unitPrice: q.unitPrice, discountBp: q.discountBp,
-    charged: total, silverAfter: silver - total, stockAfter: remaining - qty, receiptId,
+    charged: total, silverAfter: centsToSilver(silverCents - total * 100),
+    silverDisplayAfter: Math.floor((silverCents - total * 100) / 100),
+    stockAfter: remaining - qty, receiptId,
     atomicSave: { fields: ['silver', 'inventory', 'vendorStock', 'claimedReceiptIds'], note: '청구·지급·재고·영수증 원자 저장' } };
 }

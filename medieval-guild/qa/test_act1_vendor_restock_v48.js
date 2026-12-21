@@ -147,7 +147,13 @@ t('purchase forged inputs', () => {
   const base = { vendorId: 'merchant', itemId: 'potion_hp', dayIndex: 1, silver: 200, eventId: 'ev_8' };
   assert.equal(planPurchase({ ...base, qty: 0 }).ok, false);
   assert.equal(planPurchase({ ...base, qty: 1.5 }).ok, false);
-  assert.equal(planPurchase({ ...base, silver: 200.5 }).ok, false);
+  // 닷 보완: 기존 소수점 잔액은 거부하지 않고 센트 정밀도를 보존한다(표시는 정수).
+  const dec = planPurchase({ ...base, silver: 200.5 });
+  assert.equal(dec.ok, true); assert.equal(dec.silverAfter, 160.5); assert.equal(dec.silverDisplayAfter, 160);
+  assert.equal(planPurchase({ ...base, silver: 40.25 }).silverAfter, 0.25);
+  assert.equal(planPurchase({ ...base, silver: 39.99 }).reason, 'insufficient-silver');
+  assert.equal(planPurchase({ ...base, silver: 200.001 }).ok, false); // 센트 미만 거부
+  assert.equal(planPurchase({ ...base, silver: -0.5 }).ok, false);
   assert.equal(planPurchase({ ...base, silver: 1e250 }).ok, false);
   assert.equal(planPurchase({ ...base, dayIndex: -1 }).ok, false);
   assert.equal(planPurchase({ ...base, receiptId: 'vendor_buy:ev_8:merchant:potion_hp' }).reason, 'external-receipt');
