@@ -1204,6 +1204,27 @@ function renderBelt(st, h) {
 }
 
 function updateVillageLabels(h) {
+  // v4.8.3 (?v=79) — 아이폰 가로 좌측 잘림·UI 겹침 정리:
+  //   세이프에어리어(노치·다이내믹 아일랜드) 안으로 클램프 · 화면 밖 앵커는 숨김 ·
+  //   튜토리얼 카드·ACT I 칩과 겹치는 라벨은 잠시 숨김.
+  const vw = (typeof window !== 'undefined' ? window.innerWidth : 1280) || 1280;
+  const vh = (typeof window !== 'undefined' ? window.innerHeight : 800) || 800;
+  let padL = 10, padR = 10, padT = 44;
+  try {
+    const tb = document.querySelector && document.querySelector('.dg-topbar');
+    if (tb) { const cs = getComputedStyle(tb); padL = (parseFloat(cs.paddingLeft) || 8) + 4; padR = (parseFloat(cs.paddingRight) || 8) + 4; padT = (parseFloat(cs.paddingTop) || 4) + 34; }
+  } catch (e) { /* noop */ }
+  let tutR = null, chipR = null;
+  const hideRects = [];
+  try {
+    const te = document.getElementById('dgTut'); if (te && !te.hidden) { const r = te.getBoundingClientRect(); if (r.width > 2 && r.height > 2) tutR = r; }
+    const ce = document.getElementById('a1v48Chip'); if (ce) { const r = ce.getBoundingClientRect(); if (r.width > 2 && r.height > 2) chipR = r; }
+    // v4.8.3 — 우상단 안내박스(dgQuest)·미니맵·영웅 HUD·오브 위로 라벨이 비치지 않게 가림
+    for (const sel of ['#dgQuest', '.dg-minimap', '#dgMHud', '#dgParty', '#dgHpOrb', '#dgMpOrb']) {
+      const n = document.querySelector(sel); if (!n) continue;
+      const r = n.getBoundingClientRect(); if (r.width > 2 && r.height > 2) hideRects.push(r);
+    }
+  } catch (e) { /* noop */ }
   for (const f of h.village) {
     let el = villageLabels.get(f.id);
     if (!el) {
@@ -1216,11 +1237,23 @@ function updateVillageLabels(h) {
       villageLabels.set(f.id, el);
     }
     const sc = engine.project(f.x, f.y, f.z);
-    el.style.transform = `translate(-50%,-100%) translate(${sc.x.toFixed(0)}px, ${sc.y.toFixed(0)}px)`;
-    el.style.opacity = sc.visible ? '1' : '0';
+    const elW = el.offsetWidth || 72, elH = el.offsetHeight || 34;
+    const cx = Math.min(Math.max(sc.x, padL + elW * 0.5), Math.max(padL + elW * 0.5, vw - padR - elW * 0.5));
+    const cy = Math.min(Math.max(sc.y, padT + elH), Math.max(padT + elH, vh - 6));
+    const inside = sc.visible && sc.x >= padL + elW * 0.5 && sc.x <= vw - padR - elW * 0.5 && sc.y >= padT + elH * 0.6 && sc.y <= vh - 4;
+    let overlapPanel = false;
+    if (inside) {
+      const l = cx - elW / 2, r = cx + elW / 2, t = cy - elH, b = cy;
+      const hit = (R) => R && (r > R.left - 4 && l < R.right + 4 && b > R.top - 4 && t < R.bottom + 4);
+      if (hit(tutR) || hit(chipR)) overlapPanel = true;
+      for (let hi = 0; hi < hideRects.length && !overlapPanel; hi++) if (hit(hideRects[hi])) overlapPanel = true;
+    }
+    const show = inside && !overlapPanel;
+    el.style.transform = `translate(-50%,-100%) translate(${cx.toFixed(0)}px, ${cy.toFixed(0)}px)`;
+    el.style.opacity = show ? '1' : '0';
     el.classList.toggle('near', !!f.near);
     el.classList.toggle('talk', !!(f.near && TALK_FACILITY_IDS[f.id]));
-    el.style.pointerEvents = sc.visible ? 'auto' : 'none';
+    el.style.pointerEvents = show ? 'auto' : 'none';
   }
 }
 

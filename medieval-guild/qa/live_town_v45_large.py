@@ -171,10 +171,11 @@ def run_view(p, base, name, vw, vh, mobile):
         and abs((shr.get('pos') or [99, 99])[0]) < 0.01 and abs((shr.get('pos') or [99, 99])[1]) < 0.01 and (shr.get('stats') or {}).get('tris', 99999) <= 12000, shr)
     t43 = d.get('townV43') or {}
     chk('C 히어로 글로우 표시 · shadowMap OFF · 마을 광장 보임', t43.get('heroGlow') is True and t43.get('shadowMap') is False and t43.get('townVisible') is True, t43)
-    chk('C 픽셀비 상한 — 데스크톱 1.5 / 모바일 1.25', abs((t43.get('pixelRatioCap') or 0) - (1.25 if mobile else 1.5)) < 0.001 and (t43.get('dpr') or 0) <= (t43.get('pixelRatioCap') or 0) + 0.001, t43)
+    # v4.8.3 (?v=79) — 모바일 DPR 상한 1.25 → 1.5(발열 억제 선 · 1.35~1.5 유지)
+    chk('C 픽셀비 상한 — 데스크톱 1.5 / 모바일 1.5', abs((t43.get('pixelRatioCap') or 0) - 1.5) < 0.001 and (t43.get('dpr') or 0) <= (t43.get('pixelRatioCap') or 0) + 0.001, t43)
     if mobile:
         br = t43.get('bloomRes') or [0, 0]
-        halfW = vw * 1.25 / 2
+        halfW = vw * 1.5 / 2
         chk('C-2 모바일 iOS 안전모드 — antialias OFF · preserveDrawingBuffer OFF · HalfFloat 합성 RT · 블룸 1/2 해상도',
             t43.get('glAntialias') is False and t43.get('glPreserve') is False and t43.get('rtHalfFloat') is True and t43.get('rtComplete') is True and t43.get('bloomActive') is True and br[0] <= halfW + 2 and br[0] > 0, {'t43': t43, 'halfW': halfW})
     else:

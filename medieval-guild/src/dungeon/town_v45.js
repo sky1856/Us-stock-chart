@@ -20,6 +20,8 @@ import {
   wetPuddleCanvas, leafClumpCanvas
 } from './town_core_v4.js';
 import { makeArdenPBRMat, ardenTile, createArdenTrees, loadArdenPBR, createFarMountainRange } from './town_v48_arden_kit.js';
+// v4.8.3 (?v=79) — 아트 폴리시: 절차 이끼 블렌딩(추가 드로우콜 0) · GPU 풀 1드로우콜 · 모서리 곡률 림
+import { buildMossMask, patchMossBlend, createCornerRimUniforms, patchCornerSoft, createTownGrass, setActiveTownMoss } from './town_art_polish_v48.js';
 
 /* ── 마을 배치 기준표(v4.5) — rules.js VILLAGE_FACILITIES·VILLAGE.obstacles 와 같은 수치 ──
    좌표: x 동(+)/서(−), z 남(+)/북(−). 카메라가 남동에서 북서를 바라보므로
@@ -331,6 +333,18 @@ export function createLargeTown(opts = {}) {
   const pending = []; // PBR 로드 등 비동기 준비
   let forestStats = null, forestHandle = null;
   let leafCpuUpdate = true; // v4.8 — GPU 잎 바람(adoptLeafInstancedMesh) 채택 시 CPU 행렬 갱신 중지
+  // v4.8.3 — 절차 이끼 마스크(DataTexture, 1회 생성) · 패치된 지면 재질 참조
+  // (?art=0 QA 스위치 — 아트 폴리시 비교용)
+  // (?art=0 전체 끔 · ?moss=0 / ?rim=0 / ?grass=0 개별 QA 스위치)
+  const _artQ = (function () { try { return new URLSearchParams(location.search); } catch (e) { return null; } })();
+  const _artOff = !_artQ || _artQ.get('art') === '0';
+  const _noMoss = _artOff || (_artQ && _artQ.get('moss') === '0');
+  const _noRim = _artOff || (_artQ && _artQ.get('rim') === '0');
+  const _noGrass = _artOff || (_artQ && _artQ.get('grass') === '0');
+  const mossMask = buildMossMask(LAY);
+  // 실제로 보이는 마을 바닥(SplatIBL 스플랫 재질)에도 같은 이끼 마스크 적용 예약
+  try { setActiveTownMoss(_noMoss ? null : mossMask, { rootInv: 1 / 1.5, strength: 1.7, tint: [0.92, 1.06, 0.56], mossColor: [0.085, 0.125, 0.032] }); } catch (e) { /* noop */ }
+  let groundMatRef = null, slabMatRef = null;
 
   /* ── 공유 재질(캐시 PBR + 이번 마을 전용 PBR/own 재질) ── */
   const M = {
@@ -347,14 +361,15 @@ export function createLargeTown(opts = {}) {
     water: getTownMaterial('water', { name: 'v48FountainWater', env: 1.0, ns: 1.1, transparent: true, opacity: 0.92, color: 0x4f86aa, emissive: 0x0f3044, emissiveBoost: 0.55 }),
 
     // CC0 PBR(tex-v46) — 마을 인스턴스 소유 재질(ownMaterial) · 어스름한 밤 톤에 맞춘 감쇠 색
-    rubble: makeArdenPBRMat('v48_rubble', 'rock_wall_broken', { color: 0x6f6c69, roughness: 0.96, normalScale: 1.25, envMapIntensity: 0.16 }, pending),
-    rubbleDark: makeArdenPBRMat('v48_rubbleDark', 'rock_wall_broken', { color: 0x4d4c4d, roughness: 0.96, normalScale: 1.2, envMapIntensity: 0.14 }, pending),
-    rubbleWarm: makeArdenPBRMat('v48_rubbleWarm', 'rock_wall_broken', { color: 0x7f7466, roughness: 0.95, normalScale: 1.2, envMapIntensity: 0.16 }, pending),
-    stoneCool: makeArdenPBRMat('v48_stoneCool', 'rock_wall_broken', { color: 0x6b737f, roughness: 0.9, normalScale: 1.25, envMapIntensity: 0.2 }, pending),
-    stoneCoolDark: makeArdenPBRMat('v48_stoneCoolDark', 'rock_wall_broken', { color: 0x4c535e, roughness: 0.92, normalScale: 1.2, envMapIntensity: 0.18 }, pending),
-    cobble: makeArdenPBRMat('v48_cobble', 'cobble_moss_ruin', { color: 0x525c4c, roughness: 0.9, normalScale: 1.2, envMapIntensity: 0.14 }, pending),
-    darkStone: makeArdenPBRMat('v48_darkStone', 'dark_rock_volcanic', { color: 0x8c98ac, roughness: 0.94, normalScale: 1.25, envMapIntensity: 0.16 }, pending),
-    rock: makeArdenPBRMat('v48_rock', 'dark_rock_volcanic', { color: 0x5e6a7c, roughness: 0.95, normalScale: 1.3, envMapIntensity: 0.12 }, pending),
+    // v4.8.3 — 부드러운 노멀: 돌 법선강도 1.2~1.3 → 1.08~1.12 (칼각·거친 셰이딩 완화)
+    rubble: makeArdenPBRMat('v48_rubble', 'rock_wall_broken', { color: 0x6f6c69, roughness: 0.96, normalScale: 1.10, envMapIntensity: 0.16 }, pending),
+    rubbleDark: makeArdenPBRMat('v48_rubbleDark', 'rock_wall_broken', { color: 0x4d4c4d, roughness: 0.96, normalScale: 1.08, envMapIntensity: 0.14 }, pending),
+    rubbleWarm: makeArdenPBRMat('v48_rubbleWarm', 'rock_wall_broken', { color: 0x7f7466, roughness: 0.95, normalScale: 1.08, envMapIntensity: 0.16 }, pending),
+    stoneCool: makeArdenPBRMat('v48_stoneCool', 'rock_wall_broken', { color: 0x6b737f, roughness: 0.9, normalScale: 1.10, envMapIntensity: 0.2 }, pending),
+    stoneCoolDark: makeArdenPBRMat('v48_stoneCoolDark', 'rock_wall_broken', { color: 0x4c535e, roughness: 0.92, normalScale: 1.08, envMapIntensity: 0.18 }, pending),
+    cobble: makeArdenPBRMat('v48_cobble', 'cobble_moss_ruin', { color: 0x525c4c, roughness: 0.9, normalScale: 1.08, envMapIntensity: 0.14 }, pending),
+    darkStone: makeArdenPBRMat('v48_darkStone', 'dark_rock_volcanic', { color: 0x8c98ac, roughness: 0.94, normalScale: 1.12, envMapIntensity: 0.16 }, pending),
+    rock: makeArdenPBRMat('v48_rock', 'dark_rock_volcanic', { color: 0x5e6a7c, roughness: 0.95, normalScale: 1.12, envMapIntensity: 0.12 }, pending),
     roofSlate: makeArdenPBRMat('v48_roofSlate', 'roof_slate_medieval', { color: 0x5f6878, roughness: 0.84, normalScale: 1.2, envMapIntensity: 0.2 }, pending),
     roofSlateDark: makeArdenPBRMat('v48_roofSlateDark', 'roof_slate_medieval', { color: 0x4a5262, roughness: 0.82, normalScale: 1.2, envMapIntensity: 0.22 }, pending),
     roofSlateWarm: makeArdenPBRMat('v48_roofSlateWarm', 'roof_slate_medieval', { color: 0x68605a, roughness: 0.84, normalScale: 1.2, envMapIntensity: 0.2 }, pending),
@@ -367,16 +382,18 @@ export function createLargeTown(opts = {}) {
 
     // own 재질(캔버스/단색)
     tentDark: ownMat({ name: 'v48_tentDark', color: 0x150f0a, roughness: 1.0, metalness: 0.0 }),
-    coal: ownMat({ name: 'v48_coal', color: 0x2a1206, emissive: 0xff6a1a, emissiveIntensity: 1.25, roughness: 0.9, metalness: 0.0 }),
-    forgeGlow: ownBasic({ name: 'v48_forgeGlow', color: 0xff8a2a, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })
+    coal: ownMat({ name: 'v48_coal', color: 0x2a1206, emissive: 0xff8a3c, emissiveIntensity: 1.15, roughness: 0.9, metalness: 0.0 }),
+    forgeGlow: ownBasic({ name: 'v48_forgeGlow', color: 0xff9a4a, transparent: true, opacity: 0.30, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })
   };
+  // ── v4.8.3 (?v=79) 감성 빛 톤: 채도 한 톤 눌린 샴페인 골드·은은한 호박빛(과포화·뭉침 0) ──
+  //    (재질 생성 뒤 applyChampagneTone 에서 색·세기를 한 번에 조정한다)
   // 창문 불빛 3종 — 호박색 납유리(창틀 내장) 를 발광 맵으로
   const winMats = [];
   for (let v = 0; v < 3; v++) {
     const wt = ownedCanvasTexture(ardenWindowCanvas(v), true);
     wt.wrapS = wt.wrapT = THREE.ClampToEdgeWrapping;
-    const base = [1.12, 0.98, 0.86][v]; // v4.8.2 — 블룸 임계 아래로: 창문 주변 하얀 번짐 제거
-    const wm = ownMat({ name: 'v48_window_' + v, map: wt, emissiveMap: wt, emissive: 0xffd49a, emissiveIntensity: base, roughness: 0.5, metalness: 0.0, color: 0xffffff });
+    const base = [1.04, 0.91, 0.80][v]; // v4.8.3 — 샴페인 호박빛 + 블룸 임계 아래
+    const wm = ownMat({ name: 'v48_window_' + v, map: wt, emissiveMap: wt, emissive: 0xffdcae, emissiveIntensity: base, roughness: 0.5, metalness: 0.0, color: 0xffffff });
     wm.userData.winBase = base;
     winMats.push(wm);
   }
@@ -389,22 +406,22 @@ export function createLargeTown(opts = {}) {
   M.shrubLeaf = ownMat({ name: 'v48_shrubLeaf', map: shrubTex, alphaTest: 0.40, side: THREE.DoubleSide, roughness: 0.92, metalness: 0.0, color: 0x77856c });
   const signTex = ownedCanvasTexture(ardenSignCanvas(), true); signTex.wrapS = signTex.wrapT = THREE.ClampToEdgeWrapping;
   M.signboard = ownMat({ name: 'v48_signboard', map: signTex, roughness: 0.8, metalness: 0.0, color: 0xffffff, emissive: 0x2a1a08, emissiveMap: signTex, emissiveIntensity: 0.35 });
-  // v4.8.2 — 등갓 유리: 하얗게 뭉개지지 않는 호박빛 유리(발광 1.15) + 안쪽 불꽃 심지 코어를 따로 둔다
-  const lampGlassMat = ownMat({ name: 'v48_lampGlass', color: 0xffb85e, emissive: 0xff8f24, emissiveIntensity: 1.15, roughness: 0.3, metalness: 0.0 });
+  // v4.8.3 — 등갓 유리: 샴페인 골드 호박빛 유리 + 안쪽 불꽃 심지 코어
+  const lampGlassMat = ownMat({ name: 'v48_lampGlass', color: 0xffcf94, emissive: 0xffb057, emissiveIntensity: 1.0, roughness: 0.3, metalness: 0.0 });
   M.lampGlass = lampGlassMat;
-  M.lampCore = ownMat({ name: 'v48_lampCore', color: 0xffd58a, emissive: 0xffa030, emissiveIntensity: 1.35, roughness: 0.5, metalness: 0.0 });
+  M.lampCore = ownMat({ name: 'v48_lampCore', color: 0xffe0a8, emissive: 0xffc270, emissiveIntensity: 1.15, roughness: 0.5, metalness: 0.0 });
   const flameTex = ownedCanvasTexture(flameCardCanvas(), true);
-  const flameMatA = ownBasic({ name: 'v48_flameA', map: flameTex, color: 0xff9a36, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-  const flameMatB = ownBasic({ name: 'v48_flameB', map: flameTex, color: 0xff6418, transparent: true, opacity: 0.70, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  const flameMatA = ownBasic({ name: 'v48_flameA', map: flameTex, color: 0xffb65e, transparent: true, opacity: 0.74, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  const flameMatB = ownBasic({ name: 'v48_flameB', map: flameTex, color: 0xff8a3e, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
   M.flameA = flameMatA; M.flameB = flameMatB;
   // 글로우 스프라이트(창 호박빛 · 가로등 금빛 · 포탈/분수 푸른빛 · 원경 안개)
-  // v4.8.2 — 등불 글로우: 흰 코어가 없던 호박색 방사 그라디언트로 교체 + 강도/반경 대폭 축소(하얀 뿌옇 빛 제거)
-  const AMBER_GLOW_STOPS = [[0, 'rgba(255,206,120,0.85)'], [0.30, 'rgba(255,156,62,0.50)'], [0.64, 'rgba(255,104,26,0.12)'], [1, 'rgba(255,80,0,0)']];
+  // v4.8.3 — 등불 글로우: 샴페인 골드 그라디언트(흰 코어 없음) + 강도/반경 축소 유지
+  const AMBER_GLOW_STOPS = [[0, 'rgba(255,224,168,0.82)'], [0.30, 'rgba(255,182,104,0.46)'], [0.64, 'rgba(255,140,66,0.10)'], [1, 'rgba(255,110,40,0)']];
   const glowTex = ownedCanvasTexture(radialGlowCanvas(128, AMBER_GLOW_STOPS), true);
-  const glowWarmMat = ownSpriteMat({ name: 'v48_glowWarm', map: glowTex, color: 0xffa040, transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  const glowGoldMat = ownSpriteMat({ name: 'v48_glowGold', map: glowTex, color: 0xffb35c, transparent: true, opacity: 0.17, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const glowWarmMat = ownSpriteMat({ name: 'v48_glowWarm', map: glowTex, color: 0xffbf7a, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const glowGoldMat = ownSpriteMat({ name: 'v48_glowGold', map: glowTex, color: 0xffcd8c, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   const glowBlueMat = ownSpriteMat({ name: 'v48_glowBlue', map: glowTex, color: 0x86c8ff, transparent: true, opacity: 0.30, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  const glowForgeMat = ownSpriteMat({ name: 'v48_glowForge', map: glowTex, color: 0xff8428, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const glowForgeMat = ownSpriteMat({ name: 'v48_glowForge', map: glowTex, color: 0xff9a4e, transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   const hazeMat = ownSpriteMat({ name: 'v48_haze', map: glowTex, color: 0xa8cce8, transparent: true, opacity: 0.085, depthWrite: false, toneMapped: false });
   const smokeTex = ownedCanvasTexture(smokePuffCanvas(128, 133), true);
   const smokeMat = ownSpriteMat({ name: 'v48_smoke', map: smokeTex, color: 0x9aa4b8, transparent: true, opacity: 0.30, depthWrite: false });
@@ -435,6 +452,9 @@ export function createLargeTown(opts = {}) {
     }
     geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
     const gMat = makeArdenPBRMat('v48_ground', 'forest_floor_leaves', { color: 0x6b7864, roughness: 0.95, metalness: 0.0, normalScale: 1.0, vertexColors: true, envMapIntensity: 0.10 }, pending);
+    // v4.8.3 — 절차 이끼 블렌딩(나무 뿌리·성벽 밑·건물 뒤뜰 흙바닥에 은은한 올리브 이끼)
+    if (!_noMoss) patchMossBlend(gMat, { texture: mossMask.texture, bounds: mossMask.bounds, rootInv: 1 / 1.5, strength: 0.9, tint: [0.92, 1.04, 0.60], mossColor: [0.085, 0.125, 0.034] });
+    groundMatRef = gMat;
     const mesh = new THREE.Mesh(geo, gMat);
     mesh.rotation.x = -Math.PI / 2; mesh.position.set(0, 0.006, 0); mesh.name = 'TownV48_Ground'; mesh.receiveShadow = true; mesh.renderOrder = 0;
     group.add(mesh);
@@ -456,7 +476,6 @@ export function createLargeTown(opts = {}) {
       cols[i * 3] = m * 0.96; cols[i * 3 + 1] = m * 1.0; cols[i * 3 + 2] = m * 1.05; // 차가운 젖은 청회색
     }
     geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-    // 알파 마스크 — 지오메트리 uv(0..tu)×repeat(1/tu) 로 0..1 정규화(three r169 alphaMapTransform)
     const maskTex = ownedCanvasTexture(ardenPlazaMaskCanvas(512, 384, 4701), false);
     maskTex.wrapS = maskTex.wrapT = THREE.ClampToEdgeWrapping;
     maskTex.repeat.set(1 / tu, 1 / tv);
@@ -465,6 +484,9 @@ export function createLargeTown(opts = {}) {
       transparent: true, depthWrite: false, alphaMap: maskTex, envMapIntensity: 0.30,
       polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2
     }, pending);
+    // v4.8.3 — 절차 이끼 블렌딩: 광장 석판 드로우콜 그대로, 분수 주변·담장/건물 밑·석판 틈새에만 은은한 올리브 이끼
+    if (!_noMoss) patchMossBlend(sMat, { texture: mossMask.texture, bounds: mossMask.bounds, rootInv: 1 / 1.5, strength: 1.7, tint: [0.92, 1.06, 0.56], mossColor: [0.085, 0.125, 0.032] });
+    slabMatRef = sMat;
     const mesh = new THREE.Mesh(geo, sMat);
     mesh.rotation.x = -Math.PI / 2; mesh.position.set(0.4, 0.018, 0.4); mesh.name = 'TownV48_PlazaSlab'; mesh.renderOrder = 2; mesh.receiveShadow = true;
     group.add(mesh);
@@ -1067,10 +1089,10 @@ export function createLargeTown(opts = {}) {
     buildInto(pa, lg, 'TownLamp' + i);
     const gs = new THREE.Sprite(glowWarmMat); gs.position.set(0, 3.06, 0.72); gs.scale.set(1.15, 1.15, 1); gs.renderOrder = 9; gs.name = 'TownLampGlow_' + i; lg.add(gs);
     windowSprites.push({ spr: gs, baseScale: 1.15, ph: i * 1.37 });
-    const light = new THREE.PointLight(0xffb062, 5.5, 8.5, 1.9);
+    const light = new THREE.PointLight(0xffc47e, 4.6, 8.2, 1.9);
     light.position.set(0, 3.02, 0.72); light.name = 'TownLampLight_' + i; lg.add(light);
-    lights.push({ light: light, base: 5.5, kind: lp.kind });
-    lampsAnim.push({ light: light, base: 5.5, ph: i * 1.37, glass: lampGlassMat, glow: gs });
+    lights.push({ light: light, base: 4.6, kind: lp.kind });
+    lampsAnim.push({ light: light, base: 4.6, ph: i * 1.37, glass: lampGlassMat, glow: gs });
   }
 
   /* ═══ 8. 천막 + 모닥불 쉼터 (anchor: campfire) ═══ */
@@ -1145,9 +1167,9 @@ export function createLargeTown(opts = {}) {
     }
     const cglow = new THREE.Sprite(glowWarmMat); cglow.position.set(0, 0.72, 0); cglow.scale.set(1.45, 1.45, 1); cglow.renderOrder = 9; cglow.name = 'TownCampGlow'; cg.add(cglow);
     windowSprites.push({ spr: cglow, baseScale: 1.45, ph: 0.7 });
-    const cl = new THREE.PointLight(0xff8a38, 9, 10.5, 1.8); cl.position.set(0, 1.05, 0.1); cl.name = 'TownCampLight'; cg.add(cl);
-    lights.push({ light: cl, base: 9, kind: 'campfire' });
-    lampsAnim.push({ light: cl, base: 9, ph: 2.3, glass: null, glow: cglow, fire: true });
+    const cl = new THREE.PointLight(0xffa25c, 7.2, 10.0, 1.8); cl.position.set(0, 1.05, 0.1); cl.name = 'TownCampLight'; cg.add(cl);
+    lights.push({ light: cl, base: 7.2, kind: 'campfire' });
+    lampsAnim.push({ light: cl, base: 7.2, ph: 2.3, glass: null, glow: cglow, fire: true });
   }
 
   /* ═══ 9. 나무 수레 3(박리 바퀴) · 통/상자/자루 소품 ═══ */
@@ -1476,6 +1498,17 @@ export function createLargeTown(opts = {}) {
     }
   }
 
+  /* ═══ 14b. v4.8.3 아트 폴리시 — 모서리 곡률 림(쿨 블루-바이올렛) + GPU 풀 1드로우콜 ═══ */
+  const rimU = createCornerRimUniforms({ colorHex: 0x9aa6dd, intensity: 0.13, power: 2.6 });
+  if (!_noRim) {
+    for (const k of ['rubble', 'rubbleDark', 'rubbleWarm', 'stoneCool', 'stoneCoolDark', 'cobble', 'darkStone', 'rock', 'roofSlate', 'roofSlateDark', 'roofSlateWarm', 'roofMoss', 'roofRidge', 'planks', 'planksDark', 'iron', 'ironDark']) {
+      try { patchCornerSoft(M[k], rimU); } catch (e) { /* noop */ }
+    }
+  }
+  const grass = createTownGrass(LAY);
+  grass.mesh.visible = !_noGrass;
+  group.add(grass.mesh);
+
   /* ═══ 14. 애니메이션 · 주야 · 어스름 하늘/안개 정합 ═══ */
   const state = { night: 1 };
   let disposed = false;
@@ -1532,8 +1565,9 @@ export function createLargeTown(opts = {}) {
     syncAtmosphere();
     const n = state.night;
     smokeMat.opacity = (0.15 + 0.20 * n);
-    glowWarmMat.opacity = 0.10 + 0.14 * n; glowGoldMat.opacity = 0.06 + 0.09 * n;
-    glowForgeMat.opacity = 0.16 + 0.14 * n; glowBlueMat.opacity = 0.16 + 0.10 * n;
+    glowWarmMat.opacity = 0.08 + 0.12 * n; glowGoldMat.opacity = 0.05 + 0.08 * n;
+    glowForgeMat.opacity = 0.12 + 0.12 * n; glowBlueMat.opacity = 0.16 + 0.10 * n;
+    grass.update(t);
     hazeMat.opacity = 0.05 + 0.055 * n;
     for (let i = 0; i < smokeSprites.length; i++) {
       const sp = smokeSprites[i], u = sp.userData;
@@ -1554,8 +1588,8 @@ export function createLargeTown(opts = {}) {
         if (l.glow) l.glow.scale.set(1.15 * (0.94 + 0.08 * fl), 1.15 * (0.94 + 0.08 * fl), 1);
       }
     }
-    lampGlassMat.emissiveIntensity = (0.82 + 0.30 * n) * (0.90 + 0.10 * Math.sin(t * 7.1));
-    if (M.lampCore) M.lampCore.emissiveIntensity = (1.05 + 0.35 * n) * (0.86 + 0.14 * Math.sin(t * 9.3));
+    lampGlassMat.emissiveIntensity = (0.72 + 0.26 * n) * (0.90 + 0.10 * Math.sin(t * 7.1));
+    if (M.lampCore) M.lampCore.emissiveIntensity = (0.92 + 0.30 * n) * (0.86 + 0.14 * Math.sin(t * 9.3));
     for (let v = 0; v < winMats.length; v++) {
       const b = winMats[v].userData.winBase;
       winMats[v].emissiveIntensity = b * (0.78 + 0.22 * n) * (0.94 + 0.06 * Math.sin(t * (1.3 + v * 0.4) + v * 2.1));
@@ -1596,6 +1630,8 @@ export function createLargeTown(opts = {}) {
     parts: { portal: portalGroup, gate: gateWaypointGroup, well: wellGroup },
     smokeSprites: smokeSprites, windowSprites: windowSprites,
     forest: forestStats || null,
+    artPolish: { mossCoverage: mossMask.coverage, grassCount: grass.count, grassTris: grass.tris, grassDrawCalls: grass.drawCalls, rim: true,
+      mossDebug: { slabPatched: !!(slabMatRef && String(slabMatRef.onBeforeCompile).includes('uTapMossMask')), groundPatched: !!(groundMatRef && String(groundMatRef.onBeforeCompile).includes('uTapMossMask')), slabKey: slabMatRef ? String(slabMatRef.customProgramCacheKey()).slice(-24) : null, slabVersion: slabMatRef ? slabMatRef.version : 0, slabVisible: !!(slabMatRef && slabMatRef.userData) } },
     update: function (t, dt) { update(t, dt); },
     /** v4.8 — 잎 InstancedMesh 를 GPU 바람(adoptLeafInstancedMesh)으로 전환한 뒤 CPU 행렬 갱신을 끈다. */
     disableLeafCpuUpdate: function () { leafCpuUpdate = false; },
@@ -1605,6 +1641,7 @@ export function createLargeTown(opts = {}) {
       if (disposed) return;
       disposed = true;
       disposeObject(group);
+      try { if (mossMask && mossMask.texture) mossMask.texture.dispose(); } catch (e) { /* noop */ }
       for (const m of Object.values(M)) { if (m && m.userData && m.userData.ownMaterial) m.userData.ownDisposed = true; }
     }
   };
