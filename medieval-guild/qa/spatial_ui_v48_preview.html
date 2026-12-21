@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco_spatial_ui_v48 preview — 1드로우콜 GPU 데미지 아틀라스 · 3D 거리 마커 · 미니맵 레이더</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #04060b; overflow: hidden; width: 100%; height: 100%; }
+  #gl, #overlay { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; display: block; }
+  #overlay { pointer-events: none; }
+  #ui { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+    font-family: "Noto Sans CJK KR", "NanumGothic", -apple-system, "Apple SD Gothic Neo", sans-serif; color: #eaf1ff; }
+  #mainlabel { position: absolute; left: 344px; top: 24px; text-shadow: 0 2px 8px #000, 0 0 20px rgba(0,0,0,0.9); }
+  #mainlabel b { font-size: 25px; font-weight: 900; letter-spacing: -0.02em; }
+  #mainlabel small { display: block; margin-top: 5px; font-size: 13px; font-weight: 600; color: #c8d6ef; }
+  #panel { position: absolute; left: 0; top: 842px; width: 1920px; height: 238px; box-sizing: border-box; padding: 15px 26px 12px 26px;
+    background: linear-gradient(180deg, rgba(10,16,28,0.94) 0%, rgba(5,8,15,0.98) 100%); border-top: 1px solid rgba(140,170,230,0.24); }
+  #panel h1 { margin: 0 0 9px 0; font-size: 20px; font-weight: 900; letter-spacing: -0.02em; color: #f2f6ff; }
+  #panel h1 span { font-size: 12.5px; font-weight: 600; color: #8fa5cc; margin-left: 10px; letter-spacing: 0; }
+  .cols { display: flex; gap: 26px; }
+  .col { flex: 1; }
+  .col h2 { margin: 0 0 6px 0; font-size: 14px; font-weight: 800; color: #ffd27a; letter-spacing: -0.01em; }
+  .chip { display: flex; align-items: baseline; gap: 8px; margin: 0 0 5px 0; font-size: 13.5px; line-height: 1.42; color: #d5e1f5; }
+  .chip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; flex: none; transform: translateY(-1px); }
+  .chip b { color: #ffffff; font-weight: 800; }
+  .chip em { font-style: normal; color: #ffd27a; font-weight: 800; }
+  .chip code { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 12px; color: #a8c4ef; background: rgba(80,120,200,0.16); padding: 1px 6px; border-radius: 4px; }
+  #foot { position: absolute; right: 26px; bottom: 8px; font-size: 11.5px; color: #7f93b8; }
+  #checks { position: absolute; left: 344px; top: 814px; font-size: 12px; color: #9fe6a8; text-shadow: 0 1px 4px #000; }
+  #mobsum { display: none; }
+  @media (max-width: 600px) {
+    #ui { width: 100vw; height: 100vh; }
+    #mainlabel { left: 10px; right: 10px; top: 148px; }
+    #mainlabel b { font-size: 13.5px; line-height: 1.25; display: block; }
+    #mainlabel small { font-size: 8px; margin-top: 3px; line-height: 1.3; display: block; }
+    #checks { left: 10px; top: 220px; font-size: 9px; }
+    #panel { display: none; }
+    #mobsum { display: block; position: absolute; left: 0; bottom: 0; width: 100vw; box-sizing: border-box; padding: 7px 10px 8px 10px;
+      background: linear-gradient(180deg, rgba(10,16,28,0.92), rgba(5,8,15,0.98)); border-top: 1px solid rgba(140,170,230,0.24);
+      font-size: 10.5px; line-height: 1.45; color: #d5e1f5; }
+    #mobsum b { color: #ffd27a; }
+    #foot { display: none; }
+  }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="overlay" width="1920" height="1080"></canvas>
+<div id="ui">
+  <div id="mainlabel"><b>다크초코 3D 엔진 v4.8 — 1드로우콜 GPU 데미지 아틀라스 · 3D 거리 마커 · 미니맵 레이더</b>
+    <small id="mainlabel-sub">실제 Three.js r147 WebGL2 · darkchoco_spatial_ui_v48.js 실렌더 · 《템빨》 14장 기준 "거리•아이콘 크기•화면 가림 최소"</small></div>
+  <div id="checks"></div>
+  <div id="panel">
+    <h1>v4.8 공간 UI 모듈 실렌더 검수<span>한글·숫자·크리티컬 아이콘 아틀라스 1장 + InstancedBufferGeometry 1메시(1드로우콜) · 거리 마커 투영 · 10Hz 미니맵 레이더</span></h1>
+    <div class="cols">
+      <div class="col" id="col1"></div>
+      <div class="col" id="col2"></div>
+      <div class="col" id="col3"></div>
+    </div>
+  </div>
+  <div id="mobsum"></div>
+  <div id="foot">qa/spatial_ui_v48_preview.html → smoke_darkchoco_spatial_ui_v48.py · 1920×1080</div>
+</div>
+<script type="module">
+import {
+  MODULE_ID, MODULE_VERSION, ATLAS_SIZE_PX, GLYPH_TABLE, GLYPH_COUNT, ATLAS_COLS, ATLAS_ROWS,
+  MAX_DAMAGE_SLOTS, MAX_GLYPHS_PER_TEXT, DAMAGE_TEXT_KINDS, DAMAGE_TEXT_PRESETS,
+  createDamageTextSystem, createSpatialMarkerBridge, createMinimapRadar, drawRadar2D,
+  MARKER_SIZE_PRESETS, FACILITY_CATALOG, evaluateDamageTextMotion,
+} from '../src/dungeon/darkchoco_spatial_ui_v48.js';
+
+const V = window.__S48 = { ready: false, error: null, info: null, checks: [], post: null };
+function check(name, ok, detail) { V.checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) }); }
+
+try {
+  const THREE = window.THREE;
+  if (!THREE) throw new Error('THREE global missing (three.min.js r147)');
+  if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+
+  const MOBILE = window.innerWidth < 600;
+  const W = window.innerWidth, H = window.innerHeight;
+  const overlay = document.getElementById('overlay');
+  overlay.width = W; overlay.height = H;
+  const octx = overlay.getContext('2d');
+
+  /* ════════════════ 렌더러 ════════════════ */
+  const canvas = document.getElementById('gl');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.debug.checkShaderErrors = true;
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  const gl = renderer.getContext();
+  const webgl2 = renderer.capabilities.isWebGL2 === true;
+
+  /* ════════════════ 장면 ════════════════ */
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x070a12);
+  scene.fog = new THREE.FogExp2(0x0a0f1a, 0.013);
+
+  const camera = new THREE.PerspectiveCamera(40, W / H, 0.1, 400);
+  const IS_MOBILE = MOBILE;
+  camera.position.set(0, IS_MOBILE ? 27 : 22, IS_MOBILE ? 42 : 30);
+  camera.lookAt(0, IS_MOBILE ? 1.5 : 3.0, IS_MOBILE ? -5 : -3);
+  camera.fov = IS_MOBILE ? 58 : 40;
+  camera.updateMatrixWorld(true);
+  camera.updateProjectionMatrix();
+
+  scene.add(new THREE.HemisphereLight(0x9db6e6, 0x1a1d25, 0.85));
+  const sun = new THREE.DirectionalLight(0xffd9a8, 1.4);
+  sun.position.set(-18, 30, 16);
+  scene.add(sun);
+  const rim = new THREE.DirectionalLight(0x4f6fd0, 0.5);
+  rim.position.set(20, 14, -24);
+  scene.add(rim);
+
+  const mat = (color, rough = 0.85, metal = 0.05, emissive = 0x000000, ei = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, emissive, emissiveIntensity: ei });
+
+  // 바닥: 원형 석판 + 금빛 의식 링
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(70, 64), mat(0x262b35, 0.96, 0.04));
+  ground.rotation.x = -Math.PI / 2;
+  scene.add(ground);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xc9a24c, transparent: true, opacity: 0.5 });
+  for (const [r0, r1] of [[8.2, 8.55], [15.6, 15.8], [24.5, 24.62]]) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 96), ringMat);
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; scene.add(ring);
+  }
+  const tiles = new THREE.InstancedMesh(new THREE.BoxGeometry(1.6, 0.18, 1.6), mat(0x30363f, 0.9, 0.06), 140);
+  {
+    const m = new THREE.Matrix4(); let k = 0;
+    for (let r = 0; r < 14 && k < 140; r++) for (let c = 0; c < 14 && k < 140; c++) {
+      const x = (c - 6.5) * 2.05 + (r % 2 ? 1.02 : 0); const z = (r - 6.5) * 2.05;
+      if (Math.hypot(x, z) < 7.4 || Math.hypot(x, z) > 23.5) { k++; continue; }
+      m.makeRotationY(((r * 7 + c * 13) % 9 - 4) * 0.03);
+      m.setPosition(x, 0.03 + ((r * 3 + c) % 3) * 0.012, z);
+      tiles.setMatrixAt(k++, m);
+    }
+    tiles.count = k;
+    scene.add(tiles);
+  }
+
+  // 돌기둥 10개
+  const pillarMat = mat(0x3a404b, 0.92, 0.03);
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + 0.31;
+    const R = 30;
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.05, 9.5, 10), pillarMat);
+    p.position.set(Math.cos(a) * R, 4.75, Math.sin(a) * R);
+    p.rotation.z = ((i * 3) % 5 - 2) * 0.018;
+    scene.add(p);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 2.2), pillarMat);
+    cap.position.set(p.position.x, 9.8, p.position.z);
+    scene.add(cap);
+  }
+
+  /* ── 시설·인물 배치(마커와 동일 월드 좌표) ── */
+  const WORLD = {
+    player: { x: 0, y: 0, z: 0 },
+    blacksmith: { x: -20, y: 0, z: -15 },     // 플레이어와 정확히 25m (20-15-25)
+    goddess_shrine: { x: 16, y: 0, z: -30 },  // ≈34m
+    town_gate: { x: -20, y: 0, z: -40 },      // ≈45m
+    portal: { x: 46, y: 0, z: -30 },          // ≈55m · 화면 밖(오른쪽) 클램프
+    boss: { x: 0, y: 0, z: -15 },             // 15m
+    npc: { x: 5, y: 0, z: -5 },               // ≈7m
+  };
+
+  // 플레이어
+  const player = new THREE.Group();
+  {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.52, 1.55, 12), mat(0x2c3f63, 0.6, 0.35));
+    body.position.y = 0.95; player.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 12), mat(0xd7b193, 0.7, 0.05));
+    head.position.y = 2.0; player.add(head);
+    const cloak = new THREE.Mesh(new THREE.ConeGeometry(0.72, 1.35, 12, 1, true), mat(0x1c2944, 0.8, 0.1));
+    cloak.position.set(0, 1.05, -0.18); player.add(cloak);
+    const sword = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.5, 0.09), mat(0xa9b6c9, 0.3, 0.9));
+    sword.position.set(0.56, 1.25, 0.05); sword.rotation.z = -0.35; player.add(sword);
+    const auraRing = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.02, 40), new THREE.MeshBasicMaterial({ color: 0x63d7ff, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
+    auraRing.rotation.x = -Math.PI / 2; auraRing.position.y = 0.04; player.add(auraRing);
+    player.position.set(WORLD.player.x, 0, WORLD.player.z);
+    scene.add(player);
+  }
+
+  // 적·동료·정예·보스 (레이더 블립과 동일 좌표)
+  const enemies = [
+    { x: -3.4, z: -3.8, type: 'enemy' }, { x: 3.2, z: -5.0, type: 'enemy' }, { x: -2.4, z: -9.4, type: 'enemy' },
+    { x: 2.8, z: -11.2, type: 'enemy' }, { x: 6.2, z: 1.6, type: 'enemy' }, { x: -8.5, z: 6.0, type: 'enemy' },
+    { x: 4.2, z: -10.2, type: 'elite' }, { x: -11.5, z: -12.5, type: 'elite' },
+    { x: WORLD.boss.x, z: WORLD.boss.z, type: 'boss' },
+  ];
+  const allies = [{ x: -1.6, z: 2.2 }, { x: 2.0, z: 2.6 }, { x: -13, z: -1.5 }];
+  const enemyMat = mat(0x7c2d2a, 0.75, 0.08);
+  const eliteMat = mat(0xb3591f, 0.65, 0.15, 0x401400, 0.4);
+  const bossMat = mat(0x3a2350, 0.6, 0.2, 0x24093f, 0.55);
+  const allyMat = mat(0x2f6a4a, 0.7, 0.1);
+  function figure(x, z, type) {
+    const g = new THREE.Group();
+    if (type === 'boss') {
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.5, 3.4, 10), bossMat); body.position.y = 1.9; g.add(body);
+      const head = new THREE.Mesh(new THREE.ConeGeometry(0.72, 1.1, 8), bossMat); head.position.y = 4.15; g.add(head);
+      for (const sx of [-1, 1]) { const horn = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1.25, 6), mat(0x1b1029, 0.5, 0.3)); horn.position.set(sx * 0.52, 4.75, 0); horn.rotation.z = sx * -0.5; g.add(horn); }
+      const ring2 = new THREE.Mesh(new THREE.RingGeometry(2.6, 2.85, 48), new THREE.MeshBasicMaterial({ color: 0xc46bff, transparent: true, opacity: 0.6, side: THREE.DoubleSide }));
+      ring2.rotation.x = -Math.PI / 2; ring2.position.y = 0.05; g.add(ring2);
+    } else {
+      const sc = type === 'elite' ? 1.3 : 1.0;
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.34 * sc, 0.5 * sc, 1.5 * sc, 10), type === 'elite' ? eliteMat : (type === 'ally' ? allyMat : enemyMat));
+      body.position.y = 0.9 * sc; g.add(body);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.27 * sc, 12, 10), type === 'elite' ? eliteMat : (type === 'ally' ? allyMat : enemyMat));
+      head.position.y = 1.9 * sc; g.add(head);
+      if (type === 'elite') {
+        const ring3 = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.08, 32), new THREE.MeshBasicMaterial({ color: 0xffa22e, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
+        ring3.rotation.x = -Math.PI / 2; ring3.position.y = 0.04; g.add(ring3);
+      }
+    }
+    g.position.set(x, 0, z);
+    scene.add(g);
+    return g;
+  }
+  enemies.forEach((e) => figure(e.x, e.z, e.type));
+  allies.forEach((a) => figure(a.x, a.z, 'ally'));
+  // NPC 촌장
+  figure(WORLD.npc.x, WORLD.npc.z, 'ally');
+
+  // 대장간 — 모루·화덕
+  {
+    const g = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.0, 1.8), mat(0x4a4f5a, 0.8, 0.3)); base.position.y = 0.5; g.add(base);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.45, 1.2), mat(0x6a707c, 0.5, 0.65)); top.position.y = 1.22; g.add(top);
+    const forge = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 1.4), mat(0x2a2320, 0.9, 0.05, 0xff7a1a, 0.9)); forge.position.set(1.9, 0.75, -0.4); g.add(forge);
+    g.position.set(WORLD.blacksmith.x, 0, WORLD.blacksmith.z); g.rotation.y = 0.5; scene.add(g);
+  }
+  // 여신 성소 — 금빛 오벨리스크
+  {
+    const g = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.3, 0.6, 12), mat(0x555b66, 0.85, 0.08)); base.position.y = 0.3; g.add(base);
+    const ob = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 1.0, 5.2, 8), mat(0xd8d2c0, 0.6, 0.15, 0xffd94a, 0.45)); ob.position.y = 3.2; g.add(ob);
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.55, 14, 12), new THREE.MeshBasicMaterial({ color: 0xffe38a, transparent: true, opacity: 0.85 })); glow.position.y = 6.2; g.add(glow);
+    g.position.set(WORLD.goddess_shrine.x, 0, WORLD.goddess_shrine.z); scene.add(g);
+  }
+  // 성문 — 쌍탑 + 상인방
+  {
+    const g = new THREE.Group();
+    for (const sx of [-2.3, 2.3]) { const t = new THREE.Mesh(new THREE.BoxGeometry(1.7, 7.2, 1.7), mat(0x3d434e, 0.92, 0.04)); t.position.set(sx, 3.6, 0); g.add(t); }
+    const lin = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1.2, 1.9), mat(0x333943, 0.92, 0.04)); lin.position.y = 7.6; g.add(lin);
+    g.position.set(WORLD.town_gate.x, 0, WORLD.town_gate.z); g.rotation.y = 0.65; scene.add(g);
+  }
+  // 포탈 — 보랏빛 고리
+  {
+    const g = new THREE.Group();
+    const ringP = new THREE.Mesh(new THREE.TorusGeometry(1.8, 0.30, 12, 40), new THREE.MeshBasicMaterial({ color: 0x8f9bff })); ringP.position.y = 2.4; g.add(ringP);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(1.55, 32), new THREE.MeshBasicMaterial({ color: 0x5a66e8, transparent: true, opacity: 0.5, side: THREE.DoubleSide })); disc.position.y = 2.4; g.add(disc);
+    g.position.set(WORLD.portal.x, 0, WORLD.portal.z); g.rotation.y = -0.5; scene.add(g);
+  }
+
+  /* ════════════════ ① 데미지 텍스트 시스템 ════════════════ */
+  const T = 1.37;
+  const sys = createDamageTextSystem(THREE, { capacity: MAX_DAMAGE_SLOTS, lineHeight: 0.5, time: T });
+  scene.add(sys.mesh);
+  const atlasCanvas = sys.atlasCanvas;
+
+  // 스트레스: 10,000발 · 256 링버퍼(별도 시스템 · 씬 미추가) → 동시 활성 상한·오버플로·업로드 0 검증
+  const stress = createDamageTextSystem(THREE, { capacity: MAX_DAMAGE_SLOTS, lineHeight: 0.5, time: 0 });
+  let st = 0.5; let stressMax = 0; let stressOverflow = 0; let stressRejected = 0;
+  for (let i = 0; i < 10000; i++) {
+    st += 0.021;
+    stress.step(st);
+    const kind = DAMAGE_TEXT_KINDS[i % 10];
+    if (stress.spawn({ kind, value: (i * 91) % 99999, position: { x: (i % 9) - 4, y: 0, z: Math.floor(i / 9) % 9 - 4 } }) < 0) stressRejected += 1;
+    const a = stress.activeCount(st);
+    if (a > 256) stressOverflow += 1;
+    if (a > stressMax) stressMax = a;
+  }
+  stress.step(st + 5);
+  const stressEndActive = stress.activeCount();
+  const stressStats = stress.stats();
+  stress.dispose();
+
+  // 업로드 계약: 스텝 600프레임 동안 속성 업로드 0회
+  const upBefore = sys.stats().uploads;
+  for (let f = 0; f < 600; f++) sys.step(T + f * 0.016);
+  const stepUploads = sys.stats().uploads - upBefore;
+  sys.setTime(T);
+
+  // 쇼케이스 — 다양한 종류·단계(펀치 초반/중반/페이드)로 배치
+  const showcase = [];
+  function pop(kind, value, x, y, z, age, seed) {
+    const slot = sys.spawn({ kind, value, position: { x, y, z }, at: T - age, seed });
+    showcase.push({ kind, value, slot, age });
+  }
+  // 보스 위: 치명타 46,366 · 펀치 중반
+  pop('critical', 46366, 1.2, 4.3, -14.4, 0.30, 0.35);
+  // 정예 위: 치명타 12,840 · 펀치 초반(큰 크기)
+  pop('critical', 12840, 4.2, 2.9, -10.2, 0.08, -0.45);
+  // 일반 타격 숫자 스택(템빨처럼 43·30·44·27 — 나이를 달리해 자연스럽게 쌓임)
+  pop('normal', 44, 3.0, 2.95, -5.2, 0.13, 0.1);
+  pop('normal', 43, 3.7, 2.6, -4.5, 0.42, -0.25);
+  pop('normal', 30, 2.3, 2.4, -4.4, 0.26, 0.3);
+  pop('normal', 27, -2.7, 2.4, -3.8, 0.5, 0.4);
+  pop('normal', 1, -2.2, 2.3, -9.4, 0.2, -0.3);
+  pop('normal', 128, 6.4, 2.3, 1.8, 0.55, 0.2);
+  // 회복(+175) 플레이어 위
+  pop('heal', 175, -0.9, 2.5, 0, 0.24, -0.3);
+  // 막기·면역·회피
+  pop('block', undefined, 0.6, 3.1, 0, 0.36, 0.25);
+  pop('immune', undefined, -2.3, 4.0, -14.8, 0.5, -0.2);
+  pop('dodge', undefined, 0.9, 2.4, 1.4, 0.3, 0.3);
+  // 상태이상 4종
+  pop('bleed', undefined, 4.4, 3.9, -10.2, 0.46, 0.35);
+  pop('burn', undefined, -3.2, 3.1, -3.8, 0.62, -0.3);
+  pop('freeze', undefined, 2.6, 3.7, -14.4, 0.24, 0.3);
+  pop('stun', undefined, -4.5, 3.4, -3.8, 0.14, -0.4);
+  pop('bleed', undefined, -3.4, 3.0, -9.4, 0.2, 0.1);
+  pop('burn', undefined, 2.6, 2.9, -11.4, 0.55, 0.3);
+  pop('freeze', undefined, 3.2, 3.2, -5.0, 0.75, 0.2);
+  const activeAtT = sys.activeCount(T);
+
+  /* ════════════════ ② 공간 거리 마커 브리지 ════════════════ */
+  const bridge = createSpatialMarkerBridge(THREE, { preset: 'auto', maxRangeMeters: 80, labelMaxMeters: 70, safeArea: IS_MOBILE ? { top: 262, right: 8, bottom: 78, left: 8 } : { top: 74, right: 24, bottom: 250, left: 344 } });
+  bridge.setPlayer(WORLD.player);
+  bridge.registerFacilities([
+    { id: 'forge_arden', type: 'blacksmith', position: WORLD.blacksmith },
+    { id: 'shrine_choko', type: 'goddess_shrine', position: WORLD.goddess_shrine },
+    { id: 'gate_arden', type: 'town_gate', position: WORLD.town_gate },
+    { id: 'portal_act2', type: 'portal', position: WORLD.portal },
+    { id: 'boss_bloodlord', type: 'boss', position: WORLD.boss },
+    { id: 'npc_elder', type: 'npc', position: WORLD.npc, label: '촌장' },
+  ]);
+  const view = bridge.project(camera, { width: W, height: H });
+
+  /* ════════════════ ③ 미니맵 레이더 (10Hz) ════════════════ */
+  const radar = createMinimapRadar({ capacity: 128, rangeMeters: 40, updateHz: 10, radiusPx: IS_MOBILE ? 52 : 68 });
+  radar.setPlayer({ x: WORLD.player.x, z: WORLD.player.z, yaw: 0 });
+  radar.setEntities([
+    ...allies.map((a) => ({ type: 'ally', x: a.x, z: a.z })),
+    ...enemies.map((e) => ({ type: e.type, x: e.x, z: e.z })),
+    { type: 'facility', x: WORLD.blacksmith.x, z: WORLD.blacksmith.z },
+    { type: 'facility', x: WORLD.goddess_shrine.x, z: WORLD.goddess_shrine.z },
+    { type: 'facility', x: WORLD.town_gate.x, z: WORLD.town_gate.z },
+    { type: 'facility', x: WORLD.portal.x, z: WORLD.portal.z },
+    { type: 'facility', x: WORLD.npc.x, z: WORLD.npc.z },
+  ]);
+  // 10Hz 스로틀 실측: 600콜(@60fps 10초) → ~100회만 재계산
+  let radarUpdates = 0;
+  for (let f = 0; f < 600; f++) if (radar.update(f * 1000 / 60)) radarUpdates += 1;
+  radar.forceUpdate(10000);
+  const radarBlips = radar.blips().count;
+  radar.setPlayer({ x: WORLD.player.x, z: WORLD.player.z, yaw: 0 });
+  radar.forceUpdate(10001);
+
+  /* ════════════════ 렌더 1: 전체 장면 ════════════════ */
+  sys.step(T);
+  renderer.info.reset();
+  renderer.render(scene, camera);
+  const sceneCalls = renderer.info.render.calls;
+
+  // 1드로우콜 증명: 데미지 텍스트 메시만 단독 씬에서 렌더
+  const textScene = new THREE.Scene();
+  textScene.add(sys.mesh);
+  renderer.info.reset();
+  renderer.render(textScene, camera);
+  const textDrawCalls = renderer.info.render.calls;
+  const textTriangles = renderer.info.render.triangles;
+  scene.add(sys.mesh); // 원래 씬으로 복원
+  renderer.render(scene, camera);
+
+  // 셰이더 프로그램 진단
+  let linkOk = true; let diagCount = 0; const programInfo = [];
+  for (const p of renderer.info.programs || []) {
+    const prog = p.program;
+    if (!prog) continue;
+    try {
+      const linked = gl.getProgramParameter(prog, gl.LINK_STATUS);
+      // 우리 데미지 텍스트 프로그램: 셰이더 소스에 uAtlas 포함
+      const src = (p.vertexShader && typeof p.vertexShader === 'object') ? '' : '';
+      diagCount += 1;
+      if (!linked) linkOk = false;
+      programInfo.push({ linked: !!linked, hasDiagnostics: !!p.diagnostics });
+      if (p.diagnostics) linkOk = false;
+    } catch (e) { programInfo.push({ err: String(e) }); }
+  }
+
+  /* ════════════════ 오버레이 2D: 거리 마커 + 미니맵 ════════════════ */
+  const FONT = '"Noto Sans CJK KR", "NanumGothic", "Apple SD Gothic Neo", sans-serif';
+  const P = MARKER_SIZE_PRESETS[view.resolvedPreset];
+  function drawMarker(m) {
+    const px = m.screenX, py = m.screenY;
+    const cat = FACILITY_CATALOG[m.type];
+    const col = m.color;
+    if (m.onScreen) {
+      octx.save();
+      octx.font = '800 ' + m.labelPx + 'px ' + FONT;
+      const label = m.showLabel ? m.label : '';
+      const distText = m.distanceText;
+      octx.font = '700 ' + m.distancePx + 'px ' + FONT;
+      const dw = octx.measureText(distText).width;
+      octx.font = '800 ' + m.labelPx + 'px ' + FONT;
+      const lw = label ? octx.measureText(label).width : 0;
+      const iconBox = m.sizePx;
+      const gap = P.gapPx;
+      const padX = P.pillPadX, padY = P.pillPadY;
+      const totalW = padX * 2 + iconBox + (label ? gap + lw : 0) + gap + dw;
+      const totalH = Math.max(iconBox, m.labelPx) + padY * 2;
+      const x0 = Math.min(Math.max(px - totalW / 2, 6), W - totalW - 6);
+      const y0 = py - totalH - 6;
+      // 연결선 + 앵커 점
+      octx.strokeStyle = 'rgba(255,255,255,0.42)';
+      octx.lineWidth = 1;
+      octx.beginPath(); octx.moveTo(px, py); octx.lineTo(px, y0 + totalH); octx.stroke();
+      octx.fillStyle = col;
+      octx.beginPath(); octx.arc(px, py, 2.2, 0, Math.PI * 2); octx.fill();
+      // 알약
+      const rr = totalH / 2;
+      octx.beginPath();
+      octx.moveTo(x0 + rr, y0); octx.lineTo(x0 + totalW - rr, y0); octx.arc(x0 + totalW - rr, y0 + rr, rr, -Math.PI / 2, Math.PI / 2);
+      octx.lineTo(x0 + rr, y0 + totalH); octx.arc(x0 + rr, y0 + rr, rr, Math.PI / 2, Math.PI * 1.5); octx.closePath();
+      octx.fillStyle = 'rgba(6,10,18,0.72)'; octx.fill();
+      octx.strokeStyle = 'rgba(150,178,232,0.36)'; octx.lineWidth = 1; octx.stroke();
+      // 아이콘: 작은 마름모(시설 색)
+      const ix = x0 + padX + iconBox / 2, iy = y0 + totalH / 2, ir = iconBox * 0.36;
+      octx.beginPath(); octx.moveTo(ix, iy - ir); octx.lineTo(ix + ir, iy); octx.lineTo(ix, iy + ir); octx.lineTo(ix - ir, iy); octx.closePath();
+      octx.fillStyle = col; octx.fill();
+      octx.strokeStyle = 'rgba(0,0,0,0.55)'; octx.stroke();
+      let tx = x0 + padX + iconBox + gap;
+      octx.textAlign = 'left'; octx.textBaseline = 'middle';
+      if (label) {
+        octx.font = '800 ' + m.labelPx + 'px ' + FONT;
+        octx.fillStyle = '#f2f6ff';
+        octx.fillText(label, tx, y0 + totalH / 2 + 0.5);
+        tx += lw + gap;
+      }
+      octx.font = '700 ' + m.distancePx + 'px ' + FONT;
+      octx.fillStyle = col;
+      octx.fillText(distText, tx, y0 + totalH / 2 + 0.5);
+      octx.restore();
+    } else if (m.clamped) {
+      // 화면 밖: 원형 칩 + 방향 화살표(+거리)
+      octx.save();
+      const r = m.arrowPx * 0.92;
+      octx.globalAlpha = m.opacity;
+      octx.beginPath(); octx.arc(px, py, r + 3, 0, Math.PI * 2);
+      octx.fillStyle = 'rgba(6,10,18,0.72)'; octx.fill();
+      octx.strokeStyle = col; octx.lineWidth = 1.4; octx.stroke();
+      // 방향 화살표
+      octx.save();
+      octx.translate(px, py); octx.rotate(m.arrowAngle);
+      octx.beginPath(); octx.moveTo(r * 0.62, 0); octx.lineTo(-r * 0.22, -r * 0.46); octx.lineTo(-r * 0.22, r * 0.46); octx.closePath();
+      octx.fillStyle = col; octx.fill();
+      octx.restore();
+      octx.globalAlpha = 1;
+      octx.font = '700 ' + m.distancePx + 'px ' + FONT;
+      octx.textAlign = 'center'; octx.textBaseline = 'middle';
+      const txt = m.label + ' ' + m.distanceText;
+      const tw = octx.measureText(txt).width;
+      const lx = px + (px > W / 2 ? -(r + 8 + tw) : (r + 8));
+      octx.fillStyle = 'rgba(6,10,18,0.6)';
+      octx.fillRect(lx - 3, py - m.distancePx - 3, tw + 6, m.distancePx * 2 + 4);
+      octx.fillStyle = col;
+      octx.textAlign = 'left';
+      octx.fillText(txt, lx, py);
+      octx.restore();
+    }
+  }
+  // 미니맵 배경 패널 + drawRadar2D
+  const radarLayout = { cx: IS_MOBILE ? 74 : 128, cy: IS_MOBILE ? 76 : 132, radiusPx: radar.options.radiusPx, showSweep: true };
+  // 미니맵 뒤 어두운 사각 라운드 패널(템빨식 좌상단)
+  {
+    const pad = 12;
+    const rr0 = radarLayout.radiusPx;
+    const x0 = radarLayout.cx - rr0 - pad, y0 = radarLayout.cy - rr0 - pad;
+    const w = (rr0 + pad) * 2 + 86, h = (rr0 + pad) * 2;
+    const tx0 = x0 + pad + rr0 * 2 + 12;
+    octx.save();
+    octx.fillStyle = 'rgba(5,8,14,0.72)';
+    octx.fillRect(x0, y0, w, h);
+    octx.strokeStyle = 'rgba(150,178,232,0.30)'; octx.lineWidth = 1;
+    octx.strokeRect(x0, y0, w, h);
+    octx.font = '800 13px ' + FONT; octx.fillStyle = '#ffd27a'; octx.textAlign = 'left'; octx.textBaseline = 'middle';
+    octx.fillText('아르덴 성', tx0, y0 + 22);
+    octx.font = '700 11.5px ' + FONT; octx.fillStyle = '#cfdcf3';
+    octx.fillText('반경 40m', tx0, y0 + 42);
+    octx.fillText(radarBlips + ' 블립', tx0, y0 + 60);
+    octx.fillStyle = '#8fe0ff'; octx.fillText('10Hz', tx0, y0 + 78);
+    octx.fillStyle = '#ffd94a'; octx.fillText('북쪽↑', tx0, y0 + 96);
+    octx.restore();
+  }
+  // drawRadar2D 는 원점(0,0) 기준이므로 translate 로 위치 지정
+  octx.save();
+  octx.translate(radarLayout.cx, radarLayout.cy);
+  const radarDraw = drawRadar2D(octx, radar, { cx: 0, cy: 0, radiusPx: radarLayout.radiusPx, showSweep: true });
+  octx.restore();
+  // 마커는 우선순위 오름차순(뒤→앞) 순서로 그린다
+  for (const m of view.markers) if (m.visible) drawMarker(m);
+
+  /* ════════════════ 체크 ════════════════ */
+  check('THREE r147 · WebGL2', THREE.REVISION === '147' && webgl2 === true, 'r' + THREE.REVISION + ' webgl2=' + webgl2);
+  check('module loaded', MODULE_ID === 'darkchoco_spatial_ui_v48' && MODULE_VERSION === '48.0.0');
+  check('1 draw call for all damage texts (single Mesh + InstancedBufferGeometry)', textDrawCalls === 1, 'calls=' + textDrawCalls + ' tris=' + textTriangles);
+  check('shader programs linked · no diagnostics', linkOk && diagCount >= 1, 'programs=' + diagCount);
+  check('instanced attributes 8 × vec4 @256', ['iGlyphA', 'iGlyphB', 'iGlyphC', 'iAnchor', 'iTiming', 'iMotion', 'iColor', 'iMeta'].every((k) => sys.geometry.attributes[k] && sys.geometry.attributes[k].isInstancedBufferAttribute));
+  check('base geometry 12 glyph quads (48 verts · 72 idx)', sys.geometry.attributes.position.count === 48 && sys.geometry.index.count === 72);
+  check('step 600 frames → 0 attribute uploads', stepUploads === 0, 'uploads=' + stepUploads);
+  check('active texts at capture T', activeAtT === showcase.length && activeAtT > 0, activeAtT + '/' + MAX_DAMAGE_SLOTS);
+  check('stress 10,000 hits: maxActive ≤ 256 · overflow 0 · rejected 0', stressMax <= 256 && stressOverflow === 0 && stressRejected === 0 && stressStats.spawns === 10000, 'max=' + stressMax + ' overwrites=' + stressStats.overwrites);
+  check('after quiet 5s all expired (no leak)', stressEndActive === 0, 'active=' + stressEndActive);
+  // 아틀라스 픽셀: 한글 17자 모두 비어있지 않고 서로 다른 모양(두부 박스 아님)
+  const actx = atlasCanvas.getContext('2d');
+  const img = actx.getImageData(0, 0, ATLAS_SIZE_PX, ATLAS_SIZE_PX).data;
+  function cellStats(cell) {
+    const col = cell % ATLAS_COLS, row = Math.floor(cell / ATLAS_COLS);
+    let n = 0, hash = 0;
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+      const idx = (((row * 64 + y) * ATLAS_SIZE_PX) + (col * 64 + x)) * 4;
+      const a = img[idx + 3];
+      if (a > 40) { n += 1; hash = (hash * 31 + x * 7 + y * 13 + (img[idx] > 200 ? 3 : 1)) >>> 0; }
+    }
+    return { n, hash };
+  }
+  const hangulCells = GLYPH_TABLE.filter((g) => g.type === 'hangul').map((g) => g.cell);
+  const hStats = hangulCells.map(cellStats);
+  const hHashes = new Set(hStats.map((s) => s.hash));
+  check('atlas: 17 hangul glyphs drawn · all distinct shapes', hStats.every((s) => s.n > 80) && hHashes.size === hangulCells.length, 'minPx=' + Math.min(...hStats.map((s) => s.n)) + ' distinct=' + hHashes.size);
+  const digitStats = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(cellStats);
+  check('atlas: 10 digits drawn · distinct', digitStats.every((s) => s.n > 40) && new Set(digitStats.map((s) => s.hash)).size === 10, 'minPx=' + Math.min(...digitStats.map((s) => s.n)));
+  const critStat = cellStats(13);
+  check('atlas: crit icon drawn', critStat.n > 150, 'px=' + critStat.n);
+  check('atlas: single 512px canvas texture', atlasCanvas.width === 512 && atlasCanvas.height === 512 && sys.texture.isCanvasTexture === true);
+  // 마커
+  const mById = (id) => view.markers.find((m) => m.id === id);
+  const gauge = mById('forge_arden');
+  const portalM = mById('portal_act2');
+  const bossM = mById('boss_bloodlord');
+  check('markers: 6 registered · preset resolved', view.counts.total === 6 && view.resolvedPreset === (IS_MOBILE ? 'compact' : 'standard'), view.resolvedPreset + ' ' + JSON.stringify(view.counts));
+  check('marker forge = 25m with hangul label 대장간 (desktop on-screen+label)', gauge.visible && gauge.distanceText === '25m' && gauge.label === '대장간' && (IS_MOBILE || (gauge.onScreen && gauge.showLabel)), gauge.distanceText + ' on=' + gauge.onScreen);
+  check('marker boss 15m on-screen · 보스', bossM.visible && bossM.onScreen && bossM.distanceText === '15m' && bossM.label === '보스', bossM.distanceText);
+  check('hangul-only labels on all registered markers', view.markers.every((m) => /^[가-힣]+(?: [가-힣]+)*$/.test(m.label)), view.markers.map((m) => m.label).join(' '));
+  check('out-of-view marker clamped with arrow (portal)', portalM.visible && portalM.clamped === true && portalM.showLabel === false, 'screen=' + Math.round(portalM.screenX) + ',' + Math.round(portalM.screenY) + ' ang=' + portalM.arrowAngle.toFixed(2));
+  check('compact/standard preset px applied', gauge.sizePx === P.iconPx && gauge.labelPx === P.labelPx, gauge.sizePx + 'px/' + gauge.labelPx + 'px');
+  // 레이더
+  check('radar 10Hz: 600 calls @60fps → ~100 recomputes', radarUpdates >= 100 && radarUpdates <= 101, 'updates=' + radarUpdates);
+  check('radar blips = 17 entities + player', radarBlips === 18, 'blips=' + radarBlips);
+  check('radar paint: single layer · ≤8 fills · 2+ strokes', radarDraw.fills <= 8 && radarDraw.strokes >= 2 && radarDraw.blips === radarBlips, 'fills=' + radarDraw.fills + ' strokes=' + radarDraw.strokes);
+
+  /* ════════════════ 패널 ════════════════ */
+  const col1 = document.getElementById('col1');
+  const col2 = document.getElementById('col2');
+  const col3 = document.getElementById('col3');
+  const chip = (color, html) => '<div class="chip"><i style="background:' + color + '"></i><span>' + html + '</span></div>';
+  col1.innerHTML = '<h2>① 1드로우콜 GPU 데미지 아틀라스</h2>'
+    + chip('#ffd24a', '아틀라스 <b>8×8 · 512px 1장</b> — 한글 17 · 숫자 10 · 기호 3 · 크리티컬 아이콘 (라틴 0자)')
+    + chip('#f4f1e6', '종류 <b>10</b>: 일반 · 치명타(✦) · 회복(+) · 막기 · 면역 · 출혈 · 화상 · 빙결 · 기절 · 회피')
+    + chip('#63d7ff', '이번 프레임 활성 <b>' + activeAtT + ' / 256</b> 슬롯 · <b>Mesh 1개 = ' + textDrawCalls + ' 드로우콜</b> · ' + textTriangles.toLocaleString() + ' 트라이앵글')
+    + chip('#74e58f', '스텝 600프레임 <b>업로드 ' + stepUploads + '회</b> (uTime 만 갱신 · GPU 0 B/frame)');
+  col2.innerHTML = '<h2>② 3D 공간 거리 마커 · 시설 투영</h2>'
+    + chip('#a9c8ea', '프리셋 <b>' + view.resolvedPreset + '</b> (아이콘 ' + P.iconPx + 'px · 라벨 ' + P.labelPx + 'px · 거리 ' + P.distancePx + 'px) — 화면 가림 최소 <b>compact</b> → 모바일 390px 자동')
+    + chip('#ffb057', view.markers.filter((m) => m.visible).map((m) => m.label + ' <b>' + m.distanceText + '</b>' + (m.clamped ? ' <em>↗밖</em>' : '')).join(' · '))
+    + chip('#c98aff', '유클리드 3D 거리 · 화면 밖은 안전영역 클램프 + 방향 화살표 · 라벨은 화면 안에서만(화면 밖 라벨 숨김)');
+  col3.innerHTML = '<h2>③ 고정밀 미니맵 레이더 (10Hz)</h2>'
+    + chip('#ff5b4c', '단일 2D 레이어 · 종류별 묶음 <b>fill ' + radarDraw.fills + '회</b> · stroke ' + radarDraw.strokes + '회 · 블립 <b>' + radarBlips + '</b> (반경 40m)')
+    + chip('#c46bff', '10Hz 스로틀: 600콜(10초@60fps) → 재계산 <b>' + radarUpdates + '회</b> · 나머지 즉시 반환')
+    + chip('#8fe0ff', '고정 슬롯 128 · TypedArray 재사용(갱신당 할당 0) · 북쪽(−z)=위 · yaw 회전 지원 · 원형 클램프');
+  document.getElementById('checks').textContent = '실렌더 체크 ' + V.checks.filter((c) => c.ok).length + '/' + V.checks.length + ' PASS';
+  document.getElementById('mobsum').innerHTML = '<b>' + view.resolvedPreset + ' 프리셋</b> 아이콘 ' + P.iconPx + 'px · 라벨 ' + P.labelPx + 'px · 거리 ' + P.distancePx + 'px — 화면 가림 최소<br><b>데미지 숫자</b> ' + activeAtT + '/256 활성 · Mesh 1개 = ' + textDrawCalls + ' 드로우콜 · 한글 아틀라스 512px 1장<br><b>거리 마커</b> ' + view.markers.filter((m) => m.visible).map((m) => m.label + ' ' + m.distanceText).join(' · ') + '<br><b>미니맵 레이더</b> 10Hz(600콜→' + radarUpdates + '회) · 블립 ' + radarBlips + ' · fill ' + radarDraw.fills + '회';
+
+  // dispose 멱등 계약(별도 인스턴스로 검증 — 화면 인스턴스는 스크린샷 후 정리)
+  {
+    const tmpCanvas = document.createElement('canvas');
+    const tD = createDamageTextSystem(THREE, { atlasCanvas: tmpCanvas, capacity: 8 });
+    tD.spawn({ kind: 'normal', value: 7, position: { x: 0, y: 0, z: 0 } });
+    const d1 = tD.dispose(); const d2 = tD.dispose();
+    const tB = createSpatialMarkerBridge(THREE); const bd1 = tB.dispose(); const bd2 = tB.dispose();
+    const tR = createMinimapRadar(); const rd1 = tR.dispose(); const rd2 = tR.dispose();
+    check('dispose idempotent (damage/bridge/radar)', d1.disposed && d1 === d2 && d1.textureDisposed && bd1 === bd2 && rd1 === rd2 && tD.spawn({ kind: 'normal', value: 1, position: { x: 0, y: 0, z: 0 } }) === -1, 'textureDisposed=' + d1.textureDisposed);
+  }
+  // GL 에러 · dispose
+  V.info = {
+    moduleId: MODULE_ID, moduleVersion: MODULE_VERSION, threeRev: THREE.REVISION, webgl2,
+    viewport: { width: W, height: H, mobile: IS_MOBILE },
+    atlas: { cols: ATLAS_COLS, rows: ATLAS_ROWS, size: ATLAS_SIZE_PX, glyphs: GLYPH_COUNT },
+    damageText: { capacity: MAX_DAMAGE_SLOTS, activeAtT, showcase: showcase.length, drawCalls: textDrawCalls, triangles: textTriangles, stepUploads, stressMax, stressOverflow, stressRejected, stressSpawns: stressStats.spawns, stressOverwrites: stressStats.overwrites, stressEndActive },
+    markers: { resolvedPreset: view.resolvedPreset, counts: view.counts, list: view.markers.map((m) => ({ id: m.id, label: m.label, distanceText: m.distanceText, onScreen: m.onScreen, clamped: m.clamped, screenX: Math.round(m.screenX), screenY: Math.round(m.screenY), arrowAngle: +m.arrowAngle.toFixed(3), showLabel: m.showLabel })) },
+    radar: { blips: radarBlips, updates: radarUpdates, draw: radarDraw, options: radar.options },
+    sceneCalls, programInfo,
+  };
+  V.glError = gl.getError();
+  check('GL error 0 after render', V.glError === 0, 'glErr=' + V.glError);
+  document.getElementById('checks').textContent = '실렌더 체크 ' + V.checks.filter((c) => c.ok).length + '/' + V.checks.length + ' PASS';
+
+  V.postChecks = () => {
+    const out = V.checks.slice();
+    // 실화면 인스턴스 정리 + 추가 GL 에러 0
+    const d1 = sys.dispose(); const d2 = sys.dispose();
+    const bd1 = bridge.dispose(); const bd2 = bridge.dispose();
+    const rd1 = radar.dispose(); const rd2 = radar.dispose();
+    out.push({ name: 'dispose idempotent (main damage/bridge/radar)', ok: d1.disposed && d1 === d2 && d1.textureDisposed && bd1 === bd2 && rd1 === rd2, detail: 'textureDisposed=' + d1.textureDisposed });
+    out.push({ name: 'GL error 0 after dispose', ok: gl.getError() === 0, detail: '' });
+    return { checks: out };
+  };
+  V.ready = true;
+  window.__spatialPreview = { view, radar, showcase, radarLayout, P };
+} catch (err) {
+  V.error = String(err && err.stack ? err.stack : err);
+  console.error('PREVIEW BOOT ERROR', err);
+}
+</script>
+</body>
+</html>
