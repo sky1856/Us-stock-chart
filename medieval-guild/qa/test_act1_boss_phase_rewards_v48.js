@@ -3,7 +3,7 @@ import {
   PART_REWARDS, CONDITIONAL_BONUSES, DEFEAT_RECORD,
   validateCatalog, validatePartReward, validateBonus,
   getPartReward, listPartRewards, listBonuses, previewPartReward,
-  partReceiptId, bonusReceiptId, partBreakRecord,
+  partReceiptId, bonusReceiptId, partBreakRecord, defeatRecordForRun,
   planPartBreakReward, planConditionalBonuses, resolveBossId,
 } from '../src/rpg/act1_boss_phase_rewards_v48.js';
 
@@ -178,7 +178,7 @@ check('sparse receipts rejected', (() => {
 
 // 조건부 보너스
 const baseBonus = {
-  runId: 'run_1', records: [DEFEAT_RECORD, ...allBreakRecords('run_1')], receipts: [],
+  runId: 'run_1', records: [DEFEAT_RECORD, defeatRecordForRun('run_1'), ...allBreakRecords('run_1')], receipts: [],
   clearTimeSec: 240, deaths: 0, potionsUsed: 0, brokenPartIds: allPartIds, enrageSeen: false,
 };
 check('all bonuses granted', (() => {
@@ -189,7 +189,15 @@ check('all bonuses granted', (() => {
 check('no defeat record, no bonus', (() => {
   const r = planConditionalBonuses({ ...baseBonus, records: allBreakRecords('run_1') });
   return !r.ok && r.reason === 'defeat-record-missing' && r.silver === 0
-    && r.requiresRecord === DEFEAT_RECORD;
+    && r.requiresRecord === defeatRecordForRun('run_1');
+})());
+check('global defeat flag alone does not open bonus', (() => {
+  const r = planConditionalBonuses({ ...baseBonus, records: [DEFEAT_RECORD, ...allBreakRecords('run_1')] });
+  return !r.ok && r.reason === 'defeat-record-missing' && r.silver === 0;
+})());
+check('other run defeat record does not open bonus', (() => {
+  const r = planConditionalBonuses({ ...baseBonus, records: [defeatRecordForRun('run_2'), ...allBreakRecords('run_1')] });
+  return !r.ok && r.reason === 'defeat-record-missing' && r.silver === 0;
 })());
 check('conditions filter bonuses', (() => {
   const r = planConditionalBonuses({
@@ -203,7 +211,7 @@ check('swift boundary 300', (() => {
   return r.bonuses.some((b) => b.bonusId === 'swift_clear');
 })());
 check('all-parts claim needs break records', (() => {
-  const r = planConditionalBonuses({ ...baseBonus, records: [DEFEAT_RECORD] });
+  const r = planConditionalBonuses({ ...baseBonus, records: [defeatRecordForRun('run_1')] });
   return r.ok && !r.bonuses.some((b) => b.bonusId === 'all_parts_broken') && r.bonuses.length === 4;
 })());
 check('duplicate bonuses pay 0', (() => {

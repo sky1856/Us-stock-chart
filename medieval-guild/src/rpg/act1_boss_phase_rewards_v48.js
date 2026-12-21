@@ -3,7 +3,8 @@
 // 정본 보스 ID는 blood_lord이며 azgorath는 표시/별칭 매핑에만 쓴다.
 // 이 모듈은 격파/부위파괴 기록을 만들지 않는다(grantsRecord: null).
 // 부위 보상은 본편이 발급한 boss_part_break:<runId>:<partId> 기록이,
-// 조건부 보너스는 정본 boss_defeat:blood_lord 기록이 있을 때만 계획한다.
+// 조건부 보너스는 전역 격파 플래그가 아니라 해당 회차의 정본 격파 기록
+// boss_defeat:blood_lord:<runId>가 있을 때만 계획한다(닷 검수).
 // 영수증 키는 내부에서 고정 생성하며 외부 receiptId 주입은 받지 않는다.
 
 export const VERIFICATION_LEVELS = Object.freeze({
@@ -176,6 +177,12 @@ export function bonusReceiptId(runId, bonusId) {
   return `act1_boss_bonus:${runId}:${bonusId}`;
 }
 
+// 회차별 정본 격파 기록. 전역 DEFEAT_RECORD(해금용)만으로는 보너스가 열리지 않는다.
+export function defeatRecordForRun(runId) {
+  if (typeof runId !== 'string' || !RUN_ID_PATTERN.test(runId)) return null;
+  return `${DEFEAT_RECORD}:${runId}`;
+}
+
 export function partBreakRecord(runId, partId) {
   if (typeof runId !== 'string' || !RUN_ID_PATTERN.test(runId)) return null;
   if (!PART_REWARDS.some((p) => p.partId === partId)) return null;
@@ -310,7 +317,8 @@ function parseRecords(raw) {
       const m = PART_RECORD_PATTERN.exec(record);
       if (!m || !PART_REWARDS.some((p) => p.partId === m[2])) return null;
     }
-    if (record.startsWith('boss_defeat:') && record !== DEFEAT_RECORD) return null;
+    if (record.startsWith('boss_defeat:') && record !== DEFEAT_RECORD
+      && !/^boss_defeat:blood_lord:[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(record)) return null;
   }
   return records;
 }
@@ -427,8 +435,9 @@ export function planConditionalBonuses(rawInput) {
   }
   const records = parseRecords(input.records);
   if (!records) return fail('invalid-records');
-  if (!records.includes(DEFEAT_RECORD)) {
-    return fail('defeat-record-missing', { requiresRecord: DEFEAT_RECORD });
+  const requiredDefeatRecord = defeatRecordForRun(input.runId);
+  if (!records.includes(requiredDefeatRecord)) {
+    return fail('defeat-record-missing', { requiresRecord: requiredDefeatRecord });
   }
   // 전 부위 파괴 보너스는 주장만으로 열리지 않는다: 회차별 파괴 기록 대조.
   const eligibility = bonusEligibility({ ...input, brokenPartIds });
