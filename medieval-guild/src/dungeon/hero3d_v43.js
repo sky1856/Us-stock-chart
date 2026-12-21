@@ -15,7 +15,7 @@ const DEG = Math.PI / 180;
 let MOBILE_TIER = false;
 function setHeroTier(mobile) { MOBILE_TIER = !!mobile; }
 const DPR = { max: MOBILE_TIER ? 1.5 : 2, min: 0.75, cur: Math.min(window.devicePixelRatio || 1, MOBILE_TIER ? 1.5 : 2) };
-const TQ = function (n) { return (MOBILE_TIER && n >= 1024) ? n / 2 : n; };   // 1024² hero maps → 512² on mobile
+const TQ = function (n) { return n; };   // v4.8.3 (?v=79) — 모바일에서도 히어로 1024² 텍스처 유지(512² 반감 → 캐릭터 픽셀레이션 제거 · LinearFilter+밉맵)
 const V4 = { ready: true, error: null, progress: 100, version: '4.3', tier: MOBILE_TIER ? 'mobile' : 'desktop' };
 
 function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }

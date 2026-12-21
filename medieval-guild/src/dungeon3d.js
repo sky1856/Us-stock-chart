@@ -8,6 +8,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+// v4.8.3 (?v=79) — 아트 폴리시: 이끼·GPU풀·모서리 림·FXAA+감성 그레이드 · iOS LDR FXAA 파이프라인
+import * as TownArtV48 from './dungeon/town_art_polish_v48.js';
 import * as Rules from './dungeon/rules.js';
 import * as Physics from './dungeon/physics3d.js';
 import * as ShaderFx from './dungeon/shader_fx.js';
@@ -73,10 +76,11 @@ const V47_LAYER_Y = Object.freeze({ blob: 0.055, waterVillage: 0.080, waterField
 //   천정 깊은 코발트/세룰리안(#1a5bc4) → 중간 하늘(#4b96e0) → 지평선 밝은 스카이 블루·따뜻한 안개(#b4dced).
 //   field2(지옥 성채·아즈고라스 보스 아레나)는 어둡고 붉은 하늘 그대로 유지.
 //   cloud = 구름 레이어 차단 임계값(작을수록 구름 많음, 0 = 끔) · cloudLit/cloudShade = 구름 밝은/그늘 색(블룸 임계 0.72 미만 휘도)
+// v4.8.3 (?v=79) — 감성·서정 회화 톤: 채도 한 톤 눌린 푸른 하늘(코발트 원색 → 차분한 세룰리안·스카이) + 샴페인 햇살·구름
 const V47_SKY_PALETTES = Object.freeze({
-  village: Object.freeze({ zenith: 0x234691, mid: 0x026af1, horizon: 0x0295ff, ground: 0x627d9b, sun: 0xffe6c0, sunDir: [-0.35, 0.52, 0.78], glow: 0.35, cloud: 0.47, cloudOpacity: 0.95, cloudLit: 0xbcd7f4, cloudShade: 0x8199b5 }),
-  field0: Object.freeze({ zenith: 0x234691, mid: 0x026af1, horizon: 0x0295ff, ground: 0x627d9b, sun: 0xffe6c0, sunDir: [-0.35, 0.52, 0.78], glow: 0.35, cloud: 0.47, cloudOpacity: 0.93, cloudLit: 0xbcd7f4, cloudShade: 0x8199b5 }),
-  field1: Object.freeze({ zenith: 0x234691, mid: 0x026af1, horizon: 0x0295ff, ground: 0x627d9b, sun: 0xffe6c0, sunDir: [-0.35, 0.52, 0.78], glow: 0.35, cloud: 0.49, cloudOpacity: 0.90, cloudLit: 0xbcd7f4, cloudShade: 0x8199b5 }),
+  village: Object.freeze({ zenith: 0x2a4278, mid: 0x2f68bc, horizon: 0x66a0d4, ground: 0x627b92, sun: 0xffe4c4, sunDir: [-0.35, 0.52, 0.78], glow: 0.32, cloud: 0.47, cloudOpacity: 0.92, cloudLit: 0xc4d7ea, cloudShade: 0x8899b2 }),
+  field0: Object.freeze({ zenith: 0x2a4278, mid: 0x2f68bc, horizon: 0x66a0d4, ground: 0x627b92, sun: 0xffe4c4, sunDir: [-0.35, 0.52, 0.78], glow: 0.32, cloud: 0.47, cloudOpacity: 0.91, cloudLit: 0xc4d7ea, cloudShade: 0x8899b2 }),
+  field1: Object.freeze({ zenith: 0x2a4278, mid: 0x2f68bc, horizon: 0x66a0d4, ground: 0x627b92, sun: 0xffe4c4, sunDir: [-0.35, 0.52, 0.78], glow: 0.32, cloud: 0.49, cloudOpacity: 0.88, cloudLit: 0xc4d7ea, cloudShade: 0x8899b2 }),
   field2: Object.freeze({ zenith: 0x22100f, mid: 0x62281d, horizon: 0xb0693e, ground: 0x2a100b, sun: 0xffa25e, sunDir: [-0.40, 0.22, -0.89], glow: 0.55, cloud: 0, cloudOpacity: 0, cloudLit: 0x000000, cloudShade: 0x000000 }),
 });
 // v4.8 — 실사 나무 3종(참나무·소나무·자작나무) 마을 외곽 고리 배치(기존 arden 숲 17그루와 겹치지 않는 바깥 좌표)
@@ -378,6 +382,9 @@ export function createDungeon(canvas, opts = {}) {
     return false;
   })();
   const VILLAGE_V4_NIGHT = 0.62; // 거점 마을 밤 톤(0=낮, 1=밤) — v4.1 에셋 setNight 값
+  // v4.8.3 (?v=79) — 픽셀비 상한: 핸드폰 발열 억제를 위해 1.5 상한 유지(1.35~1.5 사이),
+  //   대신 FXAA + 풀 텍스처(LinearFilter·밉맵)로 계단·픽셀레이션을 잡는다.
+  const PIXEL_RATIO_CAP = 1.5;
   // Batch 2(비율 조화) — 세계(건물·문·바닥 타일·시설·캐릭터·몬스터·이펙트)를 하나로 묶어 1.5배.
   // 상대 비율은 그대로라 어색하지 않고, 카메라를 0.62~0.69배로 당겨 캐릭터가 화면 중앙에서 크게 보인다.
   const WORLD_SCALE = 1.5;
@@ -400,8 +407,9 @@ export function createDungeon(canvas, opts = {}) {
   } catch (e) {
     return null;
   }
-  // v4.3 — 모바일은 렌더 해상도 상한을 1.25 로 낮춰 큰 프레임버퍼+블룸 비용을 덜어낸다(데스크톱 1.5 유지)
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MOBILE_TIER ? 1.25 : 1.5));
+  // v4.3 — 모바일은 렌더 해상도 상한을 낮춰 프레임버퍼·블룸 비용을 덜어낸다.
+  // v4.8.3 — 아이폰 '네모칸' 제보: 1.25 → 1.5 상한(발열 억제 선)으로 올려 선명도 확보(모바일 1.35~1.5 · 데스크톱 1.5).
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, PIXEL_RATIO_CAP));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.55;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -414,12 +422,18 @@ export function createDungeon(canvas, opts = {}) {
   camera.position.set(0, 15.5, 12.5);
 
   let composer = null, bloom = null, basicFallback = false, composerRT = null;
+  // v4.8.3 (?v=79) — 안티앨리어싱·감성 그레이드 · iOS LDR FXAA
+  let fxaaPass = null;                 // 컴포저 끝 FXAA+그레이드 ShaderPass(데스크톱·모바일 안드로이드)
+  let composerSamples = 0;             // 데스크톱 WebGL2 MSAA samples(4) — 미지원/불가 시 0
+  let msaaAvailable = 0;               // 이론 지원 상한(gl.MAX_SAMPLES·WebGL2)
+  let postGrade = 1.0;                 // 테마별 감성 그레이드 강도(마을 1.0 · 필드 0.85 · 던전 0.4)
+  let iosFxaa = null;                  // iOS 전용 RGBA8 LDR FXAA+ACES 파이프라인(HalfFloat·Bloom 미사용)
   // v4.3c — 합성 타깃 검증 상태(실패 원인·마지막 FBO 완결성 코드) — rtHalfFloat 플래그만으로 안전을 판정하지 않는다.
   let rtProbe = 'unchecked';     // unchecked | complete | incomplete | error | no-composer
   let rtProbeStatus = 0;         // gl.checkFramebufferStatus 반환값
   let rtWasIncomplete = false;   // RT 미완결로 블룸을 내렸는지(webglcontextrestored 시 재시도 대상)
   function disposeComposer() {
-    const c = composer; composer = null; bloom = null;
+    const c = composer; composer = null; bloom = null; fxaaPass = null;
     try { if (c && c.dispose) c.dispose(); } catch (e) { /* */ }
   }
   function disableBloom(reason) {
@@ -429,10 +443,10 @@ export function createDungeon(canvas, opts = {}) {
     if (rtProbe === 'incomplete') rtWasIncomplete = true;
     disposeComposer();
   }
-  function buildComposer() {
+  function buildComposer(samples) {
     // 핫픽스 — IS_IOS 에서는 EffectComposer·UnrealBloomPass·OutputPass 를 아예 생성하지 않는다.
     if (IS_IOS) {
-      composer = null; bloom = null; composerRT = null;
+      composer = null; bloom = null; composerRT = null; fxaaPass = null; composerSamples = 0;
       basicFallback = true; rtProbe = 'ios-bypass'; rtProbeStatus = 0;
       return false;
     }
@@ -440,21 +454,35 @@ export function createDungeon(canvas, opts = {}) {
       // v4.3 — iOS Safari 검은 프레임 깜박임 차단:
       //  ① 합성 렌더타겟을 명시적 HalfFloat(RGBA · 선형 필터 · 깊이 유지 · 스텐실 없음)로 고정(NaN/대역 깨짐 방지)
       //  ② 모바일은 블룸 시작 강도를 낮추고, resize()에서 블룸 해상도를 1/2 로 경량화한다.
-      composerRT = new THREE.WebGLRenderTarget(1, 1, {
+      // v4.8.3 — 데스크톱 WebGL2 는 samples:4 MSAA 적용(계단 제거) · 모바일은 MSAA 없이 FXAA 패스로만(발열 억제)
+      const useSamples = (samples > 0) ? Math.min(samples, msaaAvailable) : 0;
+      const rtOpt = {
         type: THREE.HalfFloatType, format: THREE.RGBAFormat,
         minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true, stencilBuffer: false
-      });
+      };
+      if (useSamples > 0) rtOpt.samples = useSamples;
+      composerRT = new THREE.WebGLRenderTarget(1, 1, rtOpt);
       composerRT.texture.name = 'dg_composer_rt1';
       composer = new EffectComposer(renderer, composerRT);
+      composerSamples = useSamples;
       composer.addPass(new RenderPass(scene, camera));
       bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), MOBILE_TIER ? 0.38 : 0.46, 0.44, 0.80);
       composer.addPass(bloom);
       composer.addPass(new OutputPass());
+      // 초경량 FXAA + 감성 그레이드 1패스(컴포저 끝) — OutputPass(톤맵+sRGB) 뒤에 붙여 계단 현상 제거
+      // (?fxaa=0 QA 스위치로 끌 수 있음)
+      let _fxaaOn = true; try { _fxaaOn = new URLSearchParams(location.search).get('fxaa') !== '0'; } catch (e) { /* noop */ }
+      if (_fxaaOn) {
+        fxaaPass = new ShaderPass(TownArtV48.FXAA_GRADE_SHADER);
+        fxaaPass.uniforms.uGrade.value = postGrade;
+        fxaaPass.uniforms.uFxaa.value = 1.0;
+        composer.addPass(fxaaPass);
+      } else fxaaPass = null;
       basicFallback = false;
       rtProbe = 'unchecked'; rtProbeStatus = 0;
       return true;
     } catch (e) {
-      composer = null; bloom = null; basicFallback = true;
+      composer = null; bloom = null; fxaaPass = null; composerSamples = 0; basicFallback = true;
       rtProbe = 'error'; rtProbeStatus = -1;
       return false;
     }
@@ -463,11 +491,11 @@ export function createDungeon(canvas, opts = {}) {
      FRAMEBUFFER_INCOMPLETE 이면 JS 예외 없이 검은 화면만 그린다.
      그래서 합성 타깃을 실제로 바인딩한 뒤 checkFramebufferStatus 로 사용 가능 여부를 확인하고,
      미지원·불완전이면 예외를 기다리지 않고 즉시 블룸 없는 기본 렌더 경로로 전환한다. */
-  function probeComposerRT() {
+  function probeComposerRT(soft) {
     if (!composer) { rtProbe = 'no-composer'; return false; }
     let gl = null;
     try { gl = renderer.getContext(); } catch (e) { gl = null; }
-    if (!gl || typeof gl.checkFramebufferStatus !== 'function') { rtProbeStatus = -1; disableBloom('error'); return false; }
+    if (!gl || typeof gl.checkFramebufferStatus !== 'function') { rtProbeStatus = -1; if (!soft) disableBloom('error'); return false; }
     const targets = [];
     const addTarget = (rt) => { if (rt && targets.indexOf(rt) < 0) targets.push(rt); };
     try {
@@ -498,14 +526,35 @@ export function createDungeon(canvas, opts = {}) {
     } catch (e) { ok = false; status = -1; }
     try { renderer.setRenderTarget(prev || null); } catch (e) { /* */ }
     rtProbeStatus = status;
-    if (!ok) { disableBloom(status === -1 ? 'error' : 'incomplete'); return false; }
+    if (!ok) { if (!soft) disableBloom(status === -1 ? 'error' : 'incomplete'); else rtProbe = (status === -1 ? 'error' : 'incomplete'); return false; }
     rtProbe = 'complete';
     return true;
   }
+  // MSAA 지원 여부 확인 — WebGL2 + gl.MAX_SAMPLES >= 4 (데스크톱만 사용 · 모바일은 발열 억제를 위해 FXAA 만)
+  try {
+    if (!MOBILE_TIER && renderer.capabilities && renderer.capabilities.isWebGL2) {
+      const gl0 = renderer.getContext();
+      const maxS = gl0 && typeof gl0.MAX_SAMPLES !== 'undefined' ? (gl0.getParameter(gl0.MAX_SAMPLES) || 0) : 0;
+      msaaAvailable = maxS >= 4 ? 4 : 0;
+      try { const qp = new URLSearchParams(location.search); if (qp.get('msaa') === '0') msaaAvailable = 0; } catch (e) { /* noop */ }
+    }
+  } catch (e) { msaaAvailable = 0; }
   if (IS_IOS) {
     // 핫픽스 — iOS 는 블룸 합성 없이 renderer.render(scene, camera) 직결 경로(기본 톤매핑·sRGB 출력 유지)
-    composer = null; bloom = null; composerRT = null; basicFallback = true; rtProbe = 'ios-bypass'; rtProbeStatus = 0;
-  } else if (buildComposer()) probeComposerRT();
+    composer = null; bloom = null; composerRT = null; fxaaPass = null; basicFallback = true; rtProbe = 'ios-bypass'; rtProbeStatus = 0;
+    // v4.8.3 — iOS 는 대신 RGBA8 LDR RT 1장 + ACES/sRGB/FXAA/그레이드 1패스(HalfFloat·Bloom 미사용 → 발열·깜박임 안전)
+    try { iosFxaa = TownArtV48.createLdrFxaaPipeline(renderer, { scene: scene, camera: camera, clearColor: 0x06070b }); } catch (e) { iosFxaa = null; }
+  } else if (buildComposer(msaaAvailable)) {
+    // MSAA samples:4 로 합성 RT 완결성 확인 → 불완결이면 samples 0 으로 재시도(FXAA 는 항상 켜짐) → 그것도 안 되면 기본 렌더 폴백
+    if (!probeComposerRT(true)) {
+      const failedSamples = composerSamples;
+      if (failedSamples > 0) {
+        disposeComposer(); msaaAvailable = 0;
+        if (buildComposer(0) && probeComposerRT(true)) { /* samples 0 + FXAA 로 계속 */ }
+        else { probeComposerRT(); }
+      } else { probeComposerRT(); }
+    }
+  }
   // v4.7 — 적응형 FPS 품질 방어기(createAdaptiveQualityGovernor)의 블룸 배율 반영용
   let qualityBloomMult = 1, bloomBaseStrength = MOBILE_TIER ? 0.38 : 0.46;
   function applyBloomStrength() { if (!IS_IOS && bloom) bloom.strength = (MOBILE_TIER ? bloomBaseStrength * 0.86 : bloomBaseStrength) * qualityBloomMult; }
@@ -521,6 +570,10 @@ export function createDungeon(canvas, opts = {}) {
         return;
       } catch (e) { disableBloom('error'); }
     }
+    // v4.8.3 — iOS: RGBA8 LDR + ACES/sRGB/FXAA/그레이드 1패스(실패 시 아래 직접 렌더로 폴백)
+    if (IS_IOS && iosFxaa && iosFxaa.active) {
+      try { if (iosFxaa.render(renderer.toneMappingExposure)) return; } catch (e) { /* 폴백 */ }
+    }
     try { renderer.setRenderTarget(null); renderer.setClearColor(baseClear, 1); renderer.clear(); } catch (e) { /* */ }
     renderer.render(scene, camera);
   }
@@ -529,9 +582,9 @@ export function createDungeon(canvas, opts = {}) {
     // v4.3c — 컨텍스트 복구 후에는 합성 타깃을 새로 만들고 FBO 완결성을 다시 확인한다.
     //   이전에 RT 불완전으로 블룸을 내렸다면 여기서 재시도해 가능하면 블룸을 되살린다. (IS_IOS 는 항상 직결 경로 유지)
     try {
-      if (IS_IOS) { composer = null; bloom = null; basicFallback = true; rtProbe = 'ios-bypass'; }
+      if (IS_IOS) { composer = null; bloom = null; fxaaPass = null; basicFallback = true; rtProbe = 'ios-bypass'; }
       else if (composer && composer.reset) composer.reset();
-      else if (basicFallback && rtWasIncomplete) { rtWasIncomplete = false; buildComposer(); }
+      else if (basicFallback && rtWasIncomplete) { rtWasIncomplete = false; buildComposer(msaaAvailable); }
     } catch (e) { /* */ }
     try { resize(); } catch (e) { /* */ }
     if (active && !raf) { lastT = performance.now(); raf = requestAnimationFrame(frame); }
@@ -1148,6 +1201,13 @@ export function createDungeon(canvas, opts = {}) {
         splatTint: info.kind === 'village' ? [0.55, 0.52, 0.48] : [0.17, 0.18, 0.24],
         envTier: 'wet_ground', envMapIntensity: 0.55, anisotropy: MOBILE_TIER ? 1 : 4, time: animTime, name: 'v47_terrain_splat_' + info.kind,
       });
+      // v4.8.3 (?v=79) — 마을 스플랫 바닥에 절차 이끼 마스크 주입(분수 주변·담장/건물 밑·석판 틈 · 추가 드로우콜 0)
+      try {
+        if (info.kind === 'village') {
+          const mm = TownArtV48.getActiveTownMoss ? TownArtV48.getActiveTownMoss() : null;
+          if (mm && mm.texture) TownArtV48.patchSplatMoss(mat, mm);
+        }
+      } catch (e) { /* noop */ }
       const prev = target.material;
       target.material = mat;
       target.userData = target.userData && typeof target.userData === 'object' ? target.userData : {};
@@ -1268,6 +1328,12 @@ export function createDungeon(canvas, opts = {}) {
 
   /** 테마별 IBL · 날씨/환경음 · 은은한 빛내림 설정 */
   function applyThemeEnvV47(theme, cfg2) {
+    // v4.8.3 — 테마별 감성 그레이드 강도(FXAA 패스의 스플릿 톤·채도)·iOS LDR 파이프라인에도 동일 적용
+    try {
+      postGrade = theme === 'village' ? 1.0 : theme === 'field' ? 0.85 : (theme === 'abyss' ? 0.35 : 0.42);
+      if (fxaaPass) fxaaPass.uniforms.uGrade.value = postGrade;
+      if (iosFxaa) iosFxaa.setGrade(postGrade);
+    } catch (e) { /* noop */ }
     try {
       if (theme === 'village') {
         V47.iblPreset = null; // 마을은 v4.1 스튜디오 환경맵(townEnvRT) 유지
@@ -1345,10 +1411,17 @@ export function createDungeon(canvas, opts = {}) {
   /** 적응형 FPS 품질 방어기 — 3단(HIGH/MEDIUM/LOW) 예산 반영 */
   function applyQualityTier(tier) {
     V47.tier = tier;
-    const baseCap = MOBILE_TIER ? 1.25 : 1.5;
+    const baseCap = PIXEL_RATIO_CAP; // v4.8.3 — 데스크톱·모바일 공통 1.5 상한(발열 억제)
     const budgets = PostFxV47.QUALITY_BUDGETS;
     const b = budgets[tier] || budgets.HIGH;
-    try { renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, baseCap) * clamp(b.pixelRatio, 0.66, 1)); resize(); } catch (e) { /* noop */ }
+    try {
+      // v4.8.3 — 모바일은 품질 강등 시에도 픽셀비를 1.35 밑으로 내리지 않는다(네모칸·도트 계단 방지, 1.35~1.5 유지)
+      const dev = Math.min(window.devicePixelRatio || 1, baseCap);
+      let pr = dev * clamp(b.pixelRatio, 0.66, 1);
+      if (MOBILE_TIER) pr = Math.max(Math.min(1.35, dev), pr);
+      pr = Math.max(0.5, Math.min(baseCap, pr));
+      renderer.setPixelRatio(pr); resize();
+    } catch (e) { /* noop */ }
     qualityBloomMult = tier === 'LOW' ? 0.5 : tier === 'MEDIUM' ? 0.8 : 1;
     applyBloomStrength();
     V47.particleScale = clamp(b.particleDensity, 0.32, 1);
@@ -1603,10 +1676,17 @@ export function createDungeon(canvas, opts = {}) {
       }
     } catch (e) { V48.lastErr = 'markerUpd:' + String(e && e.message || e); }
   }
-  /** v4.8 — 미니맵 레이더(10Hz 스로틀·2D 캔버스 페인트) */
+  /** v4.8 — 미니맵 레이더(10Hz 스로틀·2D 캔버스 페인트)
+   *  v4.8.3 (?v=79) — 마을에서는 숨김: 모바일 우측 ACT I 칩·미니맵·마을 창고 라벨과 겹쳐 시인성 저해(미니맵이 시설을 대신 표시) */
   function v48UpdateRadar(nowMs) {
     if (!V48.radar) return;
     try {
+      if (V48.radarEl) {
+        const wantHide = !!(cfg && cfg.isVillage);
+        const disp = wantHide ? 'none' : 'block';
+        if (V48.radarEl.style.display !== disp) V48.radarEl.style.display = disp;
+        if (wantHide) return;
+      }
       V48.radar.setPlayer({ x: playerObj.x * WORLD_SCALE, z: playerObj.z * WORLD_SCALE, yaw: 0 });
       const ents = V48.radarTmp || (V48.radarTmp = []);
       ents.length = 0;
@@ -1638,6 +1718,7 @@ export function createDungeon(canvas, opts = {}) {
     try { if (V48.footprints && V48.footprints.clear) V48.footprints.clear(); } catch (e) { /* noop */ }
     try { if (V48.damage && V48.damage.clear) V48.damage.clear(); } catch (e) { /* noop */ }
     try { if (V48.radar && V48.radar.reset) V48.radar.reset(); } catch (e) { /* noop */ }
+    V48.mossSplatDone = false; V48.mossFloorDone = false;
     try { if (V48.picker) { V48.picker.clearCandidates(); V48.picker.releaseLock(); } } catch (e) { /* noop */ }
   }
   /** v4.8 — 바닥 구축 완료 직후: 실사 나무·마을 잎 GPU 바람 채택·오클루전 등록·거리 마커 */
@@ -1654,6 +1735,11 @@ export function createDungeon(canvas, opts = {}) {
           if (V48.townLeafWind.length) { V48.townLeafAdopted = true; try { if (villageAssets.town.disableLeafCpuUpdate) villageAssets.town.disableLeafCpuUpdate(); } catch (e) { /* noop */ } }
         }
       } catch (e) { /* noop */ }
+      // v4.8.3 — 층 구축 직후 현재 스플랫 바닥 재질에 이끼 마스크 주입(생성 순서와 무관하게 보장)
+      try {
+        const mm = TownArtV48.getActiveTownMoss ? TownArtV48.getActiveTownMoss() : null;
+        if (mm && mm.texture && V47.splat) TownArtV48.patchSplatMoss(V47.splat, mm);
+      } catch (e) { /* noop */ }
     }
     v48RegisterOccluders();
     v48RegisterMarkers(theme);
@@ -1661,6 +1747,26 @@ export function createDungeon(canvas, opts = {}) {
   }
   /** v4.7/v4.8 매 프레임 갱신(v4.8 보강분) */
   function updateV48(dt) {
+    // v4.8.3 — 마을 스플랫 바닥 이끼 패치 보장(재질이 언제 생기든 1회 적용 후 중단)
+    if (!V48.mossSplatDone && cfg && cfg.theme === 'village' && V47.splat && V47.splat.isMaterial) {
+      try {
+        if (!V47.splat.userData.tapSplatMoss) {
+          const mm = TownArtV48.getActiveTownMoss ? TownArtV48.getActiveTownMoss() : null;
+          if (mm && mm.texture) TownArtV48.patchSplatMoss(V47.splat, mm);
+        }
+        V48.mossSplatDone = !!(V47.splat.userData && V47.splat.userData.tapSplatMoss);
+      } catch (e) { /* noop */ }
+    }
+    // v4.8.3 — v4.7 스플랫이 비활성인 마을(현재 기본 경로)에서는 기본 바닥이 보이므로 그 재질에도 같은 이끼를 1회 주입
+    if (!V48.mossFloorDone && cfg && cfg.theme === 'village' && floorMeshRef && floorMeshRef.material && floorMeshRef.material.isMeshStandardMaterial) {
+      try {
+        const mm = TownArtV48.getActiveTownMoss ? TownArtV48.getActiveTownMoss() : null;
+        if (mm && mm.texture) {
+          if (!floorMeshRef.material.userData.tapMoss) TownArtV48.patchMossBlend(floorMeshRef.material, { texture: mm.texture, bounds: mm.bounds, rootInv: mm.rootInv, strength: mm.strength, tint: mm.tint, mossColor: mm.mossColor });
+          V48.mossFloorDone = !!(floorMeshRef.material.userData && floorMeshRef.material.userData.tapMoss);
+        }
+      } catch (e) { /* noop */ }
+    }
     if (V48.trees && V48.trees.group && V48.trees.group.visible) { try { V48.trees.update(animTime); } catch (e) { /* noop */ } }
     for (const h of V48.townLeafWind) { try { h.update(animTime); } catch (e) { /* noop */ } }
     if (V48.atmo) { try { V48.atmo.update(dt); } catch (e) { /* noop */ } }
@@ -2846,15 +2952,16 @@ export function createDungeon(canvas, opts = {}) {
     } else if (theme === 'village') {
       // v4.3 — 캐릭터/NPC 시인성 + 원화풍 빛 대비:
       //   달빛(쿨 블루)은 뒤쪽 원경 성벽·인물 윤곽의 림라이트, 따뜻한 보조광은 카메라 쪽(남동)에서 얼굴·전신을 비추는 키라이트.
-      ambient.color.setHex(0x78829e); ambient.intensity = 1.24;
-      hemi.color.setHex(0xa9b6cf); hemi.groundColor.setHex(0x5a4634); hemi.intensity = 1.22;
-      moon.color.setHex(0xbcd2ff); moon.intensity = 2.35; moon.position.set(-9, 21, -13);
-      floorFill.color.setHex(0xffcf96); floorFill.intensity = 1.18; floorFill.position.set(7, 15, 15);
-      playerLight.color.setHex(0xffd2a0); playerLight.distance = 16; playerLight.intensity = 2.35;
-      scene.fog.color.setHex(0xa4d2ea); scene.fog.density = 0.0024;
+      // v4.8.3 — 감성적 화법: 그림자는 쿨 블루-바이올렛으로 한 톤 깊게, 키라이트·햇살은 샴페인 웜으로 부드럽게(채도·과포화 절제)
+      ambient.color.setHex(0x6f79a4); ambient.intensity = 1.26;
+      hemi.color.setHex(0xa6b2d6); hemi.groundColor.setHex(0x4f4242); hemi.intensity = 1.22;
+      moon.color.setHex(0xb6c0f2); moon.intensity = 2.28; moon.position.set(-9, 21, -13);
+      floorFill.color.setHex(0xffd9b6); floorFill.intensity = 1.28; floorFill.position.set(7, 15, 15);
+      playerLight.color.setHex(0xffdcb8); playerLight.distance = 16; playerLight.intensity = 2.25;
+      scene.fog.color.setHex(0xa6cfe6); scene.fog.density = 0.0024;
       scene.background.setHex(0x8fc2e8);
-      // v4.8.2 — 마을 등불 주변 하얀 뿌옇 번짐 제거: 임계 0.72→0.86, 강도·반경 축소(따뜻한 호박 불빛 코어만 남게)
-      bloomCtl.strength = 0.40; bloomCtl.radius = 0.34; bloomCtl.threshold = 0.86;
+      // v4.8.3 — 등불·화로·창문 빛이 뭉치지 않게: 임계 0.88 · 강도/반경 축소 유지(샴페인·호박 코어만)
+      bloomCtl.strength = 0.36; bloomCtl.radius = 0.30; bloomCtl.threshold = 0.88;
       // 화면 전체를 덮던 Batch 4 볼류메트릭 안개 2장은 마을에서 끈다 — 원경 성벽 안개는 plaza 모듈이 얇게 담당
       if (shaderFx.fogGroup) shaderFx.fogGroup.visible = false;
       // 마을은 그림자 캐스터가 없어 shadowMap 패스를 끈다(필드에서 켜 둔 상태가 넘어오는 것도 정리)
@@ -3350,6 +3457,11 @@ export function createDungeon(canvas, opts = {}) {
   }
   function showAiBubble(u, text, ttl = 3.4) {
     if (!fxEl || !text) return;
+    // v4.8.3 (?v=79) — 마을 말풍선 겹침 정리: 한 번에 1개만 · 플레이어 근처(7.5m) NPC만(시설 라벨 가림 방지)
+    if (cfg && cfg.isVillage) {
+      if (aiBubbles.length >= 1 && !aiBubbles.some((b) => b.uid === u.id)) return;
+      if (Math.hypot((u.x || 0) - playerObj.x, (u.z || 0) - playerObj.z) > 7.5) return;
+    }
     let bub = aiBubbles.find((b) => b.uid === u.id);
     if (bub) { bub.el.textContent = text; bub.t = 0; bub.ttl = ttl; return; }
     const el = document.createElement('div');
@@ -3489,7 +3601,25 @@ export function createDungeon(canvas, opts = {}) {
       const hitsTopBar = by0 < (compact ? 30 : 38);
       const hitsQuestChip = compact && bx1 > vw * 0.5 - 120 && bx0 < vw * 0.5 + 120 && by0 < 62;
       const hitsJoy = compact && bx0 < 140 && by1 > vh - 136;
-      const hiddenByHud = hitsLeftHud || hitsMinimap || hitsTopBar || hitsQuestChip || hitsJoy;
+      // v4.8.3 (?v=79) — 튜토리얼 카드·ACT I 칩·시설 라벨과 겹치는 말풍선은 숨김(라벨 가림 방지)
+      let hitsPanel = false;
+      try {
+        const pids = ['dgTut', 'a1v48Chip', 'dgVillageAct'];
+        for (let pi = 0; pi < pids.length && !hitsPanel; pi++) {
+          const pe = document.getElementById(pids[pi]);
+          if (!pe || pe.hidden) continue;
+          const pr = pe.getBoundingClientRect();
+          if (pr.width > 2 && pr.height > 2 && bx1 > pr.left - 4 && bx0 < pr.right + 4 && by1 > pr.top - 4 && by0 < pr.bottom + 4) hitsPanel = true;
+        }
+        if (!hitsPanel) {
+          const vls = document.querySelectorAll('.dg-vlabel');
+          for (let vi = 0; vi < vls.length; vi++) {
+            const vr2 = vls[vi].getBoundingClientRect();
+            if (vr2.width > 2 && bx1 > vr2.left - 4 && bx0 < vr2.right + 4 && by1 > vr2.top - 4 && by0 < vr2.bottom + 4) { hitsPanel = true; break; }
+          }
+        }
+      } catch (e) { /* noop */ }
+      const hiddenByHud = hitsLeftHud || hitsMinimap || hitsTopBar || hitsQuestChip || hitsJoy || hitsPanel;
       b.el.style.opacity = (sc.visible && !hiddenByHud) ? String(b.t < 0.2 ? b.t / 0.2 : (b.t > b.ttl - 0.5 ? Math.max(0, (b.ttl - b.t) / 0.5) : 1)) : '0';
     }
   }
@@ -3548,6 +3678,14 @@ export function createDungeon(canvas, opts = {}) {
   const telemetry = { baseTime: 0, runId: null, realAccum: 0, active: false };
   let comboSeq = 0;
 
+  /* ── v4.8.3 (?v=79) 카메라 시점 상태 — 빈 화면 드래그 회전(360°) · 피치 클램프 · 핀치/휠 줌 ── */
+  const CAM_YAW0 = Math.atan2(0.68, 1);   // 기본 쿼터뷰 카메라 방위(≈34.2°)
+  const CAM_ZOOM_MIN = 9.0, CAM_ZOOM_MAX = 30.0;
+  const camView = { yaw: 0, pitch: 0, distM: 1.0, yawVel: 0, pitchVel: 0, smYaw: 0, smPitch: 0, dragging: false, outdoor: true };
+  function resetCameraView(instant) {
+    camView.yaw = 0; camView.pitch = 0; camView.distM = 1.0; camView.yawVel = 0; camView.pitchVel = 0;
+    if (instant !== false) { camView.smYaw = 0; camView.smPitch = 0; }
+  }
   /* ── 입력 ───────────────────────────────────────────── */
   const keys = new Set();
   let joy = { x: 0, z: 0 };
@@ -3558,14 +3696,19 @@ export function createDungeon(canvas, opts = {}) {
   const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
   function inputVec() {
-    let x = 0, z = 0;
-    if (keys.has('KeyW') || keys.has('ArrowUp')) z -= 1;
-    if (keys.has('KeyS') || keys.has('ArrowDown')) z += 1;
-    if (keys.has('KeyA') || keys.has('ArrowLeft')) x -= 1;
-    if (keys.has('KeyD') || keys.has('ArrowRight')) x += 1;
-    x += joy.x; z += joy.z;
-    const n = Math.hypot(x, z);
-    if (n > 1) { x /= n; z /= n; }
+    let rx = 0, rz = 0;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) rz -= 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) rz += 1;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) rx -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) rx += 1;
+    rx += joy.x; rz += joy.z;
+    const n = Math.hypot(rx, rz);
+    if (n > 1) { rx /= n; rz /= n; }
+    // v4.8.3 — 조이스틱·키보드 이동을 현재 카메라 방위 기준(화면 앞·뒤·좌·우)으로 회전
+    const yaw = CAM_YAW0 + camView.smYaw;
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const x = c * rx + s * rz;
+    const z = -s * rx + c * rz;
     return { x, z, mag: Math.min(1, n) };
   }
 
@@ -3617,19 +3760,23 @@ export function createDungeon(canvas, opts = {}) {
     if (composer) {
       try {
         composer.setSize(w, h);
+        const _dpr = renderer.getPixelRatio();
+        if (fxaaPass) fxaaPass.uniforms.uResolution.value.set(1 / Math.max(1, Math.round(w * _dpr)), 1 / Math.max(1, Math.round(h * _dpr)));
         // v4.3 — 모바일은 블룸 패스 해상도를 1/2 로 낮춰 프레임버퍼 부담·iOS 깜박임을 줄인다
         if (MOBILE_TIER && bloom) { const dpr = renderer.getPixelRatio(); bloom.setSize(Math.max(1, Math.round(w * dpr * 0.5)), Math.max(1, Math.round(h * dpr * 0.5))); }
       } catch (e) { disableBloom('error'); renderer.setSize(w, h, false); }
       // v4.3c — 실제 해상도로 재생성된 합성 타깃의 FBO 완결성을 다시 확인한다(불완전하면 즉시 기본 렌더로 전환).
       try { if (composer && !basicFallback) probeComposerRT(); } catch (e) { /* */ }
     }
+    // v4.8.3 — iOS LDR FXAA 파이프라인 해상도 동기화(픽셀비 1.5 기준 실제 픽셀)
+    if (IS_IOS && iosFxaa && iosFxaa.active) { try { const _idpr = renderer.getPixelRatio(); iosFxaa.setSize(Math.max(1, Math.round(w * _idpr)), Math.max(1, Math.round(h * _idpr))); } catch (e) { /* noop */ } }
     syncCameraAspect();
     if (impactFx) impactFx.setViewScale(canvas.height || h || 900, camera.fov);
     if (V47.sparks) { try { const dpr = renderer.getPixelRatio(); V47.sparks.setViewport(Math.max(1, Math.round(w * dpr)), Math.max(1, Math.round(h * dpr))); } catch (e) { /* noop */ } }
   }
 
-  // 캔버스 클릭 — 땅이면 이동, 적이면 추적·공격
-  canvas.addEventListener('pointerdown', (e) => {
+  // 캔버스 탭 — 땅이면 이동, 적이면 추적·공격 (v4.8.3: 드래그·핀치와 분리해 탭이 확정된 때만 호출)
+  function handleCanvasTap(e) {
     if (!active || frozen) return;
     const rect = canvas.getBoundingClientRect();
     // v4.8 — 390px 모바일 28px 확대 히트버스 터치 피킹(보스>정예>적>NPC>드롭 우선순위 + 락온·지면 추적)
@@ -3679,7 +3826,185 @@ export function createDungeon(canvas, opts = {}) {
       clickTarget = null; navTarget = null;
       moveTarget = { x: clamp(hit.x / WORLD_SCALE, -cfg.bounds.x + 0.6, cfg.bounds.x - 0.6), z: clamp(hit.z / WORLD_SCALE, -cfg.bounds.z + 0.6, cfg.bounds.z - 0.6) };
     }
+  }
+
+  /* ── v4.8.3 (?v=79) 카메라 조작 — 빈 화면 드래그 회전 · 두 손가락 핀치/휠 줌 · 더블탭 리셋 ──
+     · 왼손 조이스틱(#dgJoy)·버튼·HUD 는 각자 DOM 이벤트를 잡으므로 캔버스에는 빈 영역 터치만 들어온다.
+     · 터치는 touch.identifier 로 개별 추적: 캐버스 위 첫 손가락 = 회전 / 둘 다 캔버스에서 시작한 두 손가락 쌍 = 핀치 줌.
+     · 작은 떨림 데드존(터치 12px·마우스 5px) · 관성 감쇠 · 컷신(frozen) 중 잠금 · UI 영역 터치 차단. */
+  const CAM_ROT_TOUCH = 0.0072, CAM_PITCH_TOUCH = 0.0046, CAM_ROT_MOUSE = 0.0056, CAM_PITCH_MOUSE = 0.0036;
+  const CAM_TOUCH_DEAD = 12, CAM_MOUSE_DEAD = 5;
+  const CAM_BLOCK_SEL = '.dg-topbar, .dg-tut, .dg-bossbar, .dg-targetbar, .dg-mhud, .dg-party, .dg-quest, .dg-minimap, .dg-orb, .dg-skillbar, .dg-joy, .dg-attack, .dg-dodge, .dg-vact, .dg-vlabel, .dg-rotate, .dg-belt, .dg-interact, .dg-sheet, .dg-drawer, .dg-modal, .a1v48-chip, .a1v48-banner, .a1v48-modal';
+  // 피치 한계(라디안·기본 피치 기준 상대값): 야외 10~56° · 실내 22~58°
+  function camPitchLimits(outdoor) { const baseDeg = outdoor ? 18 : 30; const D = Math.PI / 180; return { baseDeg: baseDeg, min: ((outdoor ? 10 : 22) - baseDeg) * D, max: ((outdoor ? 56 : 58) - baseDeg) * D }; }
+  function isPointerOnUi(x, y) {
+    try {
+      if (typeof document === 'undefined') return false;
+      const el = document.elementFromPoint(x, y);
+      if (el && el !== canvas && !(el.closest && el.closest('#dungeonCanvas'))) return true;
+      const nodes = document.querySelectorAll(CAM_BLOCK_SEL);
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        if (!n || n.hidden) continue;
+        const r = n.getBoundingClientRect();
+        if (r.width > 2 && r.height > 2 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
+      }
+    } catch (e) { /* noop */ }
+    return false;
+  }
+  function camApplyOrbit(dYaw, dPitch, dtMove) {
+    const lim = camPitchLimits(camView.outdoor !== false);
+    camView.yaw += dYaw;
+    camView.pitch = clamp(camView.pitch + dPitch, lim.min, lim.max);
+    const inv = 1 / Math.max(0.008, dtMove);
+    camView.yawVel = clamp(camView.yawVel * 0.55 + (dYaw * inv) * 0.45, -6, 6);
+    camView.pitchVel = clamp(camView.pitchVel * 0.55 + (dPitch * inv) * 0.45, -4, 4);
+  }
+  function camApplyZoom(factor) {
+    if (!(factor > 0) || !isFinite(factor)) return;
+    camView.distM = clamp(camView.distM * factor, 0.24, 2.2);
+  }
+  function camReset(userInitiated) {
+    resetCameraView(false);
+    if (userInitiated && typeof onSfx === 'function') { try { onSfx('ui'); } catch (e) { /* noop */ } }
+  }
+
+  /* ── 마우스(포인터) 드래그 회전 · 휠 줌 · 더블클릭 리셋 ── */
+  const mDrag = { id: null, x: 0, y: 0, sx: 0, sy: 0, moved: false, t: 0, onUi: false };
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') return; // 터치는 touch.identifier 기반 핸들러가 전담
+    if (e.button !== undefined && e.button !== 0) return;
+    const onUi = isPointerOnUi(e.clientX, e.clientY);
+    mDrag.id = e.pointerId; mDrag.x = mDrag.sx = e.clientX; mDrag.y = mDrag.sy = e.clientY; mDrag.moved = false;
+    mDrag.t = (typeof performance !== 'undefined' ? performance.now() : Date.now()); mDrag.onUi = onUi || frozen;
+    if (mDrag.onUi) return;
+    try { canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
   });
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch' || mDrag.id !== e.pointerId || mDrag.onUi) return;
+    if (!active || frozen) return;
+    if (!mDrag.moved) {
+      if (Math.hypot(e.clientX - mDrag.sx, e.clientY - mDrag.sy) < CAM_MOUSE_DEAD) return;
+      mDrag.moved = true; camView.dragging = true;
+      mDrag.x = mDrag.sx; mDrag.y = mDrag.sy;
+      return;
+    }
+    const dx = e.clientX - mDrag.x, dy = e.clientY - mDrag.y;
+    if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
+    const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const dtMove = Math.max(0.008, (now - mDrag.t) / 1000);
+    mDrag.t = now; mDrag.x = e.clientX; mDrag.y = e.clientY;
+    camApplyOrbit(-dx * CAM_ROT_MOUSE, dy * CAM_PITCH_MOUSE, dtMove);
+    e.preventDefault();
+  });
+  const mDragEnd = (e) => {
+    if (e.pointerType === 'touch' || mDrag.id !== e.pointerId) return;
+    const wasDrag = mDrag.moved, onUi = mDrag.onUi;
+    mDrag.id = null; mDrag.moved = false; camView.dragging = false;
+    try { canvas.releasePointerCapture && canvas.releasePointerCapture(e.pointerId); } catch (err) { /* noop */ }
+    if (!wasDrag && !onUi && e.type === 'pointerup') handleCanvasTap(e);
+  };
+  canvas.addEventListener('pointerup', mDragEnd);
+  canvas.addEventListener('pointercancel', mDragEnd);
+  canvas.addEventListener('wheel', (e) => {
+    if (!active || frozen) return;
+    if (isPointerOnUi(e.clientX, e.clientY)) return;
+    e.preventDefault();
+    const k = Math.exp(clamp(e.deltaY, -240, 240) * 0.0016);
+    camApplyZoom(k); // 휠 업(deltaY<0) → 확대(가깝게)
+  }, { passive: false });
+  canvas.addEventListener('dblclick', (e) => { if (!active || frozen) return; if (isPointerOnUi(e.clientX, e.clientY)) return; camReset(true); });
+
+  /* ── 터치(멀티터치 identifier 분리) — 한 손가락 회전 · 두 손가락 핀치 줌 · 더블탭 리셋 ── */
+  const camTouches = new Map(); // identifier → { x, y, sx, sy, moved, t }
+  const camPinch = { active: false, dist: 0, idA: null, idB: null };
+  const camTap = { lastT: 0, lastX: 0, lastY: 0 };
+  canvas.addEventListener('gesturestart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+  function touchTime() { return (typeof performance !== 'undefined' ? performance.now() : Date.now()); }
+  canvas.addEventListener('touchstart', (e) => {
+    if (e.cancelable) e.preventDefault(); // iOS 페이지 핀치 확대·스크롤 차단
+    if (!active || frozen) return;
+    const ch = e.changedTouches || [];
+    for (let i = 0; i < ch.length; i++) {
+      const t = ch[i];
+      if (isPointerOnUi(t.clientX, t.clientY)) continue; // 버튼·패널·미니맵 위 터치는 회전 시작 안 함
+      camTouches.set(t.identifier, { x: t.clientX, y: t.clientY, sx: t.clientX, sy: t.clientY, moved: false, t: touchTime() });
+    }
+    if (camTouches.size >= 2) {
+      const ids = Array.from(camTouches.keys());
+      camPinch.idA = ids[0]; camPinch.idB = ids[1];
+      const a = camTouches.get(ids[0]), b = camTouches.get(ids[1]);
+      camPinch.dist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+      camPinch.active = true; camView.dragging = false; camView.yawVel = 0; camView.pitchVel = 0;
+    }
+  }, { passive: false });
+  canvas.addEventListener('touchmove', (e) => {
+    if (e.cancelable) e.preventDefault();
+    if (!active || frozen) { camTouches.clear(); camPinch.active = false; camView.dragging = false; return; }
+    const ch = e.changedTouches || [];
+    for (let i = 0; i < ch.length; i++) {
+      const t = ch[i];
+      const cur = camTouches.get(t.identifier);
+      if (!cur) continue;
+      const now = touchTime();
+      if (camPinch.active) {
+        cur.x = t.clientX; cur.y = t.clientY;
+        const a = camTouches.get(camPinch.idA), b = camTouches.get(camPinch.idB);
+        if (a && b && (t.identifier === camPinch.idA || t.identifier === camPinch.idB)) {
+          const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+          const ratio = camPinch.dist / d;
+          camPinch.dist = d;
+          if (ratio > 0.5 && ratio < 2) camApplyZoom(clamp(ratio, 0.86, 1.16)); // 손가락 벌리면 확대(가까이)
+          cur.moved = true;
+        }
+        continue;
+      }
+      const dx = t.clientX - cur.x, dy = t.clientY - cur.y;
+      const tot = Math.hypot(t.clientX - cur.sx, t.clientY - cur.sy);
+      if (!cur.moved) {
+        if (tot < CAM_TOUCH_DEAD) continue; // 작은 손가락 떨림 무시(데드존)
+        cur.moved = true; camView.dragging = true;
+        cur.x = cur.sx; cur.y = cur.sy; cur.t = now;
+        continue;
+      }
+      if (Math.abs(dx) < 0.4 && Math.abs(dy) < 0.4) continue;
+      const dtMove = Math.max(0.008, (now - (cur.t || now)) / 1000);
+      cur.t = now; cur.x = t.clientX; cur.y = t.clientY;
+      camApplyOrbit(-dx * CAM_ROT_TOUCH, dy * CAM_PITCH_TOUCH, dtMove);
+    }
+  }, { passive: false });
+  function camTouchEnd(e) {
+    if (e.cancelable) e.preventDefault();
+    const ch = e.changedTouches || [];
+    let tapTouch = null, hadPinch = camPinch.active;
+    for (let i = 0; i < ch.length; i++) {
+      const t = ch[i];
+      const cur = camTouches.get(t.identifier);
+      if (!cur) continue;
+      if (!cur.moved && !hadPinch) tapTouch = { x: t.clientX, y: t.clientY };
+      camTouches.delete(t.identifier);
+    }
+    if (camTouches.size < 2) camPinch.active = false;
+    if (camTouches.size === 1) {
+      // 핀치에서 한 손가락이 떨어지면 남은 손가락으로 바로 회전 이어가기
+      const rem = camTouches.values().next().value;
+      rem.sx = rem.x; rem.sy = rem.y; rem.moved = false; rem.t = touchTime();
+    }
+    if (camTouches.size === 0) camView.dragging = false;
+    if (e.type === 'touchend' && tapTouch && active && !frozen) {
+      const now = touchTime();
+      // 더블탭 → 기본 쿼터뷰 리셋 (두 번째 탭은 이동/공격으로 소비하지 않는다)
+      if (now - camTap.lastT < 320 && Math.hypot(tapTouch.x - camTap.lastX, tapTouch.y - camTap.lastY) < 36) {
+        camTap.lastT = 0; camReset(true); return;
+      }
+      camTap.lastT = now; camTap.lastX = tapTouch.x; camTap.lastY = tapTouch.y;
+      handleCanvasTap({ clientX: tapTouch.x, clientY: tapTouch.y, pointerType: 'touch' });
+    } else if (e.type === 'touchcancel' && camTouches.size === 0) {
+      camView.dragging = false; camPinch.active = false;
+    }
+  }
+  canvas.addEventListener('touchend', camTouchEnd, { passive: false });
+  canvas.addEventListener('touchcancel', camTouchEnd, { passive: false });
 
   window.addEventListener('resize', () => { if (active) resize(); });
   document.addEventListener('visibilitychange', () => {
@@ -4290,6 +4615,7 @@ export function createDungeon(canvas, opts = {}) {
     }
     camTarget.set(playerObj.x * 0.55, 0, playerObj.z * 0.42 - 0.8);
     camPos.set(playerObj.x, 21.5, playerObj.z + 18.0);
+    resetCameraView(true); camView.outdoor = !!(nextCfg && (nextCfg.isVillage || nextCfg.isField));
     frozen = false; died = false; victoryFxDone = false;
     teleRoot.visible = true;
   }
@@ -6134,21 +6460,37 @@ export function createDungeon(canvas, opts = {}) {
     const wantFov = OUTDOOR_VIEW ? 48 : 40;
     if (Math.abs(camera.fov - wantFov) > 0.01) { camera.fov = wantFov; camera.updateProjectionMatrix(); }
     const PORTRAIT_VIEW = camera.aspect < 0.8;
-    const CAM_PITCH_DEG = OUTDOOR_VIEW ? 18 : 30;
-    const CAM_PITCH = CAM_PITCH_DEG * Math.PI / 180; const CAM_LOOK_Y = OUTDOOR_VIEW ? 6.0 : 2.5;
-    const CAM_YAW_RATIO = 0.68; // X/Z 오프셋 비율(대각선 요 ≈ 34.2°)
+    // v4.8.3 (?v=79) — 사용자 회전(요 360° · 피치 클램프) + 관성 감쇠 + 핀치/휠 줌
+    camView.outdoor = OUTDOOR_VIEW;
+    const _lim = camPitchLimits(OUTDOOR_VIEW);
+    if (!camView.dragging) {
+      if (Math.abs(camView.yawVel) > 0.0006 || Math.abs(camView.pitchVel) > 0.0006) {
+        camView.yaw += camView.yawVel * dt; camView.pitch = clamp(camView.pitch + camView.pitchVel * dt, _lim.min, _lim.max);
+        const damp = Math.exp(-dt * 5.2);
+        camView.yawVel *= damp; camView.pitchVel *= damp;
+      }
+    } else { camView.pitch = clamp(camView.pitch, _lim.min, _lim.max); }
+    const kView = 1 - Math.exp(-dt * (camView.dragging ? 18 : 9));
+    camView.smYaw += (camView.yaw - camView.smYaw) * kView;
+    camView.smPitch += (camView.pitch - camView.smPitch) * kView;
+    const CAM_PITCH_DEG = clamp(_lim.baseDeg + camView.smPitch * 180 / Math.PI, _lim.baseDeg + _lim.min * 180 / Math.PI, _lim.baseDeg + _lim.max * 180 / Math.PI);
+    const CAM_PITCH = CAM_PITCH_DEG * Math.PI / 180;
+    const CAM_YAW_RATIO = 0.68; // 기본 쿼터뷰 비율(참고값 — 실제 카메라 방위는 CAM_YAW0 + camView.smYaw)
     const camZoomMult = CAM_ZOOM_MULT[camZoomLevel] || 1.0;
     // 핫픽스 — 캐릭터가 답답하게 꽉 차지 않게 거리 확대 + 모바일 세로 화면은 +2.25m 여유
     const NARROW_VIEW = MOBILE_TIER || camera.aspect < 0.8;
     const CAM_DIST_EXTRA = NARROW_VIEW ? 2.25 : 0;
     const CAM_DIST_BASE = (cfg.isBoss ? 22.5 : cfg.isVillage ? 21.5 : 20.5) + CAM_DIST_EXTRA;
-    const CAM_DIST = CAM_DIST_BASE * camZoomMult;
+    const CAM_DIST = clamp(CAM_DIST_BASE * camZoomMult * camView.distM, CAM_ZOOM_MIN, CAM_ZOOM_MAX);
+    // 가까이 줌인하면 시선 고도를 낮춰 영웅을 화면 중앙에 둔다(기본 거리 21.5 → 6.0 유지)
+    const CAM_LOOK_Y = OUTDOOR_VIEW ? clamp(2.4 + (CAM_DIST - CAM_ZOOM_MIN) * 0.28, 2.4, 6.0) : 2.5;
     const lookX = camTarget.x * WORLD_SCALE, lookY = CAM_LOOK_Y, lookZ = camTarget.z * WORLD_SCALE - 0.8;
     const camHoriz = CAM_DIST * Math.cos(CAM_PITCH), camVert = CAM_DIST * Math.sin(CAM_PITCH);
-    const yawNorm = Math.sqrt(1 + CAM_YAW_RATIO * CAM_YAW_RATIO);
-    camPos.x = lerp(camPos.x, lookX + camHoriz * (CAM_YAW_RATIO / yawNorm), Math.min(1, dt * 3.2));
-    camPos.z = lerp(camPos.z, lookZ + camHoriz * (1 / yawNorm), Math.min(1, dt * 3.2));
-    camPos.y = lerp(camPos.y, lookY + camVert, Math.min(1, dt * 2.5));
+    const _yaw = CAM_YAW0 + camView.smYaw, _yux = Math.sin(_yaw), _yuz = Math.cos(_yaw);
+    const _followK = Math.min(1, dt * (camView.dragging ? 9.0 : 3.2));
+    camPos.x = lerp(camPos.x, lookX + camHoriz * _yux, _followK);
+    camPos.z = lerp(camPos.z, lookZ + camHoriz * _yuz, _followK);
+    camPos.y = lerp(camPos.y, Math.max(1.2, lookY + camVert), Math.min(1, dt * 2.5));
     if (shake > 0) {
       shake = Math.max(0, shake - vfxStep * 1.8);
       const s = reduced ? 0 : shake * 0.35;
@@ -6171,8 +6513,9 @@ export function createDungeon(canvas, opts = {}) {
     V48.camDesired = { x: camera.position.x, y: camera.position.y, z: camera.position.z };
     camInfo.dist = CAM_DIST; camInfo.pitchDeg = CAM_PITCH_DEG; camInfo.yawRatio = CAM_YAW_RATIO; camInfo.zoom = camZoomLevel; camInfo.distBase = CAM_DIST_BASE; camInfo.zoomMult = camZoomMult;
     camInfo.distExtra = CAM_DIST_EXTRA; camInfo.narrowView = NARROW_VIEW; camInfo.portraitView = PORTRAIT_VIEW; camInfo.outdoorView = OUTDOOR_VIEW; camInfo.fov = camera.fov;
+    camInfo.yawDeg = +((_yaw * 180 / Math.PI + 360) % 360).toFixed(1); camInfo.userYawDeg = +(camView.yaw * 180 / Math.PI).toFixed(1); camInfo.userPitchDeg = +(camView.pitch * 180 / Math.PI).toFixed(2); camInfo.distM = +camView.distM.toFixed(3); camInfo.pitchMin = +(_lim.baseDeg + _lim.min * 180 / Math.PI).toFixed(1); camInfo.pitchMax = +(_lim.baseDeg + _lim.max * 180 / Math.PI).toFixed(1); camInfo.rotating = !!camView.dragging;
   }
-  const camInfo = { dist: 21.5, pitchDeg: 18, yawRatio: 0.68, zoom: 2, distBase: 21.5, zoomMult: 1.0, distExtra: 0, narrowView: false, portraitView: false, outdoorView: false, fov: 40 };
+  const camInfo = { dist: 21.5, pitchDeg: 18, yawRatio: 0.68, zoom: 2, distBase: 21.5, zoomMult: 1.0, distExtra: 0, narrowView: false, portraitView: false, outdoorView: false, fov: 40, yawDeg: 34.2, userYawDeg: 0, userPitchDeg: 0, distM: 1, pitchMin: 10, pitchMax: 56, rotating: false };
 
   function telemetryRealSec() {
     return Math.max(0, telemetry.realAccum || 0);
@@ -6373,7 +6716,7 @@ export function createDungeon(canvas, opts = {}) {
   function debug() {
     return {
       active, frozen, died, floor: cfg.floor, floorId: cfg.id, theme: cfg.theme, mem: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries },
-      townV43: { heroGlow: !!(heroGlow && heroGlow.group && heroGlow.group.visible), heroHalo: !!(heroGlow && heroGlow.halo && heroGlow.halo.visible), shadowMap: !!renderer.shadowMap.enabled, dpr: renderer.getPixelRatio(), pixelRatioCap: MOBILE_TIER ? 1.25 : 1.5, glAntialias: !!(renderer.getContext().getContextAttributes() || {}).antialias, glPreserve: !!(renderer.getContext().getContextAttributes() || {}).preserveDrawingBuffer, rtHalfFloat: !!(composerRT && composerRT.texture && composerRT.texture.type === THREE.HalfFloatType), rtProbe, rtComplete: rtProbe === 'complete', rtProbeStatus, bloomActive: !!(composer && bloom && !basicFallback), bloomRes: bloom && bloom.renderTargetBright ? [bloom.renderTargetBright.width, bloom.renderTargetBright.height] : null, shaderFogVis: !!(shaderFx.fogGroup && shaderFx.fogGroup.visible), mistVisible: !!(villageAssets && villageAssets.plaza && villageAssets.plaza.parts && villageAssets.plaza.parts.fog && villageAssets.plaza.parts.fog.visible), townVisible: !!(villageAssets && villageAssets.town && villageAssets.town.group && villageAssets.town.group.visible) }, heroClass: curHeroClass, heroGender: curHeroGender, classSkills: classList.map((s) => s.id), fallbackBasic: basicFallback, invuln: +(Math.max(0, (playerObj.invuln || 0) - time)).toFixed(2), rolling: !!roll, dodgeReady: +(Math.max(0, dodgeReadyAt - time)).toFixed(2),
+      townV43: { heroGlow: !!(heroGlow && heroGlow.group && heroGlow.group.visible), heroHalo: !!(heroGlow && heroGlow.halo && heroGlow.halo.visible), shadowMap: !!renderer.shadowMap.enabled, dpr: renderer.getPixelRatio(), pixelRatioCap: PIXEL_RATIO_CAP, glAntialias: !!(renderer.getContext().getContextAttributes() || {}).antialias, glPreserve: !!(renderer.getContext().getContextAttributes() || {}).preserveDrawingBuffer, rtHalfFloat: !!(composerRT && composerRT.texture && composerRT.texture.type === THREE.HalfFloatType), rtSamples: composerSamples, rtProbe, rtComplete: rtProbe === 'complete', rtProbeStatus, bloomActive: !!(composer && bloom && !basicFallback), bloomRes: bloom && bloom.renderTargetBright ? [bloom.renderTargetBright.width, bloom.renderTargetBright.height] : null, shaderFogVis: !!(shaderFx.fogGroup && shaderFx.fogGroup.visible), mistVisible: !!(villageAssets && villageAssets.plaza && villageAssets.plaza.parts && villageAssets.plaza.parts.fog && villageAssets.plaza.parts.fog.visible), townVisible: !!(villageAssets && villageAssets.town && villageAssets.town.group && villageAssets.town.group.visible) }, heroClass: curHeroClass, heroGender: curHeroGender, classSkills: classList.map((s) => s.id), fallbackBasic: basicFallback, invuln: +(Math.max(0, (playerObj.invuln || 0) - time)).toFixed(2), rolling: !!roll, dodgeReady: +(Math.max(0, dodgeReadyAt - time)).toFixed(2),
       // Batch 3 — 2.5D 스프라이트 빌보드 · 경량 3D 물리 · AI 모험가 · 시련 계측
       sprites: { player: player.spriteKey, playerBillboard: !!player.billboard && !player.hero3d, hero3d: player.hero ? player.hero.debug() : null, allies: allies.map((a) => a.model.spriteKey), enemies: [...new Set(enemies.map((e) => e.model.spriteKey))], npcs: villageNpcs.length, aiUsers: [...new Set(aiUsers.map((u) => u.model.spriteKey))] },
       // v4.7.1 — 전 액터 3D 교체 검증: 2D 빌보드가 한 명도 남지 않았는지(spriteMesh 없는 isActor3D) + 종류별 통계
@@ -6398,8 +6741,11 @@ export function createDungeon(canvas, opts = {}) {
       gateAuto: { armed: gateAutoArmed, cd: +gateAutoCd.toFixed(2), trigR: 2.95 },
       bossLoot: { phase: !!(lastState && lastState.rpg && lastState.rpg.dungeon && lastState.rpg.dungeon.activeRun && lastState.rpg.dungeon.activeRun.bossDefeated && !lastState.rpg.dungeon.activeRun.victory), suctionLeft: +Math.max(0, bossSuctionT).toFixed(2), drops: dropObjs.size },
       batch5: { field: cfg.isField ? cfg.fieldBiome : null, biome: fieldBiome ? fieldBiome.key : null, fieldLayer: !!(fieldBiome && fieldBiome.ground && fieldBiome.ground.material && fieldBiome.ground.material.userData && fieldBiome.ground.material.userData.fieldState), villageAssets: villageAssets ? Object.keys(villageAssets) : [], projectilePool: projPool ? projPool.stats() : null, telemetry: { active: telemetry.active, runId: telemetry.runId, elapsedSec: +telemetryRealSec().toFixed(2) } },
+      // v4.8.3 (?v=79) — 안티앨리어싱·감성 그레이드·아트 폴리시 상태
+      postFx: { msaaAvailable, msaaActive: composerSamples, fxaaPass: !!(fxaaPass && composer && !basicFallback), fxaaLastPass: !!(composer && fxaaPass && composer.passes && composer.passes[composer.passes.length - 1] === fxaaPass), iosLdrFxaa: !!(iosFxaa && iosFxaa.active), iosFxaa: iosFxaa ? iosFxaa.getStats() : null, grade: postGrade, pixelRatio: +renderer.getPixelRatio().toFixed(3), pixelRatioCap: PIXEL_RATIO_CAP, mobileDprFloor: 1.35, mossSplat: !!(V47.splat && V47.splat.userData && V47.splat.userData.tapSplatMoss), splatDbg: { kind: V47.splatKind, active: !!V47.splat, ready: !!(V47.splatTextures && V47.splatTextures.ready), matName: V47.splat ? V47.splat.name : null, townMoss: !!(TownArtV48.getActiveTownMoss && TownArtV48.getActiveTownMoss()), splatMats: (V47.splatMats || []).length } },
+      artPolish: (villageAssets && villageAssets.town && villageAssets.town.artPolish) ? villageAssets.town.artPolish : null,
       lights: { amb: ambient.intensity, hemi: hemi.intensity, moon: moon.intensity, fog: scene.fog.density, exp: renderer.toneMappingExposure, torches: torchLights.length },
-      camera: { x: +camera.position.x.toFixed(2), y: +camera.position.y.toFixed(2), z: +camera.position.z.toFixed(2), fov: camera.fov, near: camera.near, far: camera.far, dist: camInfo.dist, pitchDeg: camInfo.pitchDeg, yawRatio: camInfo.yawRatio, zoom: camZoomLevel, zoomMult: camInfo.zoomMult || 1.0, distBase: camInfo.distBase || camInfo.dist, distExtra: camInfo.distExtra || 0, narrowView: !!camInfo.narrowView,
+      camera: { x: +camera.position.x.toFixed(2), y: +camera.position.y.toFixed(2), z: +camera.position.z.toFixed(2), fov: camera.fov, near: camera.near, far: camera.far, dist: camInfo.dist, pitchDeg: camInfo.pitchDeg, yawRatio: camInfo.yawRatio, zoom: camZoomLevel, zoomMult: camInfo.zoomMult || 1.0, distBase: camInfo.distBase || camInfo.dist, distExtra: camInfo.distExtra || 0, narrowView: !!camInfo.narrowView, yawDeg: camInfo.yawDeg, userYawDeg: camInfo.userYawDeg, userPitchDeg: camInfo.userPitchDeg, distM: camInfo.distM, pitchMin: camInfo.pitchMin, pitchMax: camInfo.pitchMax, rotating: !!camInfo.rotating, distMin: CAM_ZOOM_MIN, distMax: CAM_ZOOM_MAX,
         aspect: +camera.aspect.toFixed(3), viewOffset: camera.view ? { enabled: !!camera.view.enabled, x: camera.view.offsetX, y: camera.view.offsetY, w: camera.view.width, h: camera.view.height } : null,
         viewport: (() => { try { const v = new THREE.Vector4(); renderer.getViewport(v); return v.toArray().map((n) => +n.toFixed(1)); } catch (e) { return null; } })(), scissorTest: !!(renderer.getScissorTest && renderer.getScissorTest()), scissor: (() => { try { const v = new THREE.Vector4(); renderer.getScissor(v); return v.toArray().map((n) => +n.toFixed(1)); } catch (e) { return null; } })(), canvas: [canvas.width, canvas.height], dpr: renderer.getPixelRatio() },
       nav: navTarget ? { active: true, x: +navTarget.x.toFixed(2), z: +navTarget.z.toFixed(2), dist: +Math.hypot(playerObj.x - navTarget.x, playerObj.z - navTarget.z).toFixed(2), ringVisible: !!(navGroup && navGroup.visible) } : { active: false },
@@ -6541,8 +6887,12 @@ export function createDungeon(canvas, opts = {}) {
     /** Batch 3 — AI 모험가 말풍선 교체(Gemini BYOK 응답 도착 시). */
     aiUserSay(id, text) { const u = aiUsers.find((x) => x.id === id); if (u && text) { showAiBubble(u, String(text).slice(0, 160)); return true; } return false; },
     /** 핫픽스 — 3단계 카메라 줌(1 근접 · 2 표준 · 3 광각). 부드러운 lerp 로 전환된다. */
-    setCameraZoom(level) { const lv = Number(level); camZoomLevel = (lv === 1 || lv === 2 || lv === 3) ? lv : 2; return camZoomLevel; },
+    setCameraZoom(level) { const lv = Number(level); camZoomLevel = (lv === 1 || lv === 2 || lv === 3) ? lv : 2; camView.distM = 1.0; return camZoomLevel; },
     getCameraZoom() { return camZoomLevel; },
+    /** v4.8.3 — 카메라 회전·줌 상태 조회/리셋/배율(핀치·휠·QA용) */
+    getCameraView() { return { yawDeg: camInfo.yawDeg, userYawDeg: +(camView.yaw * 180 / Math.PI).toFixed(2), userPitchDeg: +(camView.pitch * 180 / Math.PI).toFixed(2), pitchDeg: camInfo.pitchDeg, dist: +camInfo.dist.toFixed(2), distM: +camView.distM.toFixed(3), rotating: !!camView.dragging, yawVel: +camView.yawVel.toFixed(3) }; },
+    resetCameraView() { camReset(false); return true; },
+    zoomCamera(factor) { camApplyZoom(+factor || 1); return camView.distM; },
     setFrozen(v) { frozen = !!v; },
     /** Batch 5 — 🤖 자동 사냥 토글. 마을에서는 무시된다. */
     setAutoHunt(v) { autoHunt = !!v && !(cfg && cfg.isVillage); return autoHunt; },

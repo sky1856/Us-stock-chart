@@ -870,12 +870,14 @@ export function createGoddessShrine(opts = {}) {
   ba.build(group, { prefix: 'ShrineBrazier', castShadow: false, receiveShadow: false });
 
   // 불꽃 카드(브레이저당 2장 × 3교차) + 글로우 스프라이트 — 화로 불빛은 포인트라이트 없이 emissive·additive 로
+  // v4.8.3 (?v=79) — 성소 화로: 흰 코어 없는 샴페인 골드 글로우 + 절제된 불꽃 불투명도(뭉침·과포화 0)
   const flameTex = ownedCanvasTexture(flameCardCanvas(), true);
-  const glowTex = ownedCanvasTexture(radialGlowCanvas(128), true);
-  const flameMatA = new THREE.MeshBasicMaterial({ name: 'shrine_flame_a', map: flameTex, color: 0xffc070, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-  const flameMatB = new THREE.MeshBasicMaterial({ name: 'shrine_flame_b', map: flameTex, color: 0xff8a34, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  const SHINE_GLOW_STOPS = [[0, 'rgba(255,226,172,0.80)'], [0.30, 'rgba(255,188,112,0.44)'], [0.64, 'rgba(255,146,70,0.10)'], [1, 'rgba(255,116,44,0)']];
+  const glowTex = ownedCanvasTexture(radialGlowCanvas(128, SHINE_GLOW_STOPS), true);
+  const flameMatA = new THREE.MeshBasicMaterial({ name: 'shrine_flame_a', map: flameTex, color: 0xffcb84, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  const flameMatB = new THREE.MeshBasicMaterial({ name: 'shrine_flame_b', map: flameTex, color: 0xff9a4e, transparent: true, opacity: 0.68, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
   flameMatA.userData.ownMaterial = true; flameMatB.userData.ownMaterial = true;
-  const glowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xffa850, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const glowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xffbf76, transparent: true, opacity: 0.30, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   const flames = [], glows = [];
   for (let bi = 0; bi < brazierPos.length; bi++) {
     const bp = brazierPos[bi];
@@ -906,12 +908,12 @@ export function createGoddessShrine(opts = {}) {
     for (let i = 0; i < glows.length; i++) {
       const g = glows[i];
       const fl = 0.86 + 0.12 * Math.sin(t * 8.2 + g.ph) + 0.06 * Math.sin(t * 14.3 + g.ph);
-      g.spr.scale.set(2.0 + 0.3 * fl, 2.0 + 0.3 * fl, 1);
-      g.spr.material.opacity = (0.28 + 0.22 * fl) * (0.55 + 0.45 * n);
+      g.spr.scale.set(1.85 + 0.26 * fl, 1.85 + 0.26 * fl, 1);
+      g.spr.material.opacity = (0.20 + 0.16 * fl) * (0.55 + 0.45 * n);
     }
-    mCoal.emissiveIntensity = (1.4 + 0.9 * (0.8 + 0.15 * Math.sin(t * 8.8))) * (0.55 + 0.45 * n);
+    mCoal.emissiveIntensity = (1.15 + 0.7 * (0.8 + 0.15 * Math.sin(t * 8.8))) * (0.55 + 0.45 * n);
     mRune.emissiveIntensity = (0.75 + 1.5 * n) * (0.82 + 0.18 * Math.sin(t * 1.35)) + 0.35;
-    flameMatA.opacity = 0.80 + 0.14 * Math.sin(t * 9.1 + 0.3);
+    flameMatA.opacity = 0.68 + 0.12 * Math.sin(t * 9.1 + 0.3);
   }
   update(0, 1 / 60);
 
