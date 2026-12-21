@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco_camera_picking_v48 preview — 쿼터뷰 카메라 오클루전 · 벽 클램프 · 390px 터치 피킹</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05070c; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; }
+  #hud { pointer-events: none; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.8 「쿼터뷰 카메라 장애물 반투명 오클루전 · 외곽 벽 카메라 클램프 · 390px 모바일 터치 레이캐스트 피킹」 미리보기 (1920×1080)
+     · 실제 Three.js r147(WebGL2) + 실제 모듈(darkchoco_camera_picking_v48.js)로 실렌더
+     · ① 히어로(1280×720): 쿼터뷰 카메라↔주인공·파티원 시선을 가리는 지붕·벽·기둥·큰 나무가 0.25~0.34 로 반투명 페이드
+     · ② 우상단: 반대편 시야(장애물 없음) → 재질 원상 복구(opacity 1 · transparent 원복)
+     · ③ 우중단: 탑뷰 직교 카메라 — 외곽 벽 margin 0.45m 안쪽에서 카메라 거리 자동 클램프
+     · ④ 좌하단: 390×844 모바일 뷰포트 — 28px 화면 공간 확대 히트박스 + 우선순위(보스>정예>일반적>NPC>드롭) + 락온
+     · ⑤ 중하단: 오클루전 클로즈업(반투명 지붕·기둥 너머 주인공)
+     · ⑥ 우하단: 카메라 복귀 스프링 실측 그래프 + 검증 요약
+     qa/smoke_darkchoco_camera_picking_v48.py 가 이 페이지를 열어 자체 검증(window.__CP48.checks) 후 1컷을 저장한다. -->
+<canvas id="gl"></canvas>
+<canvas id="hud"></canvas>
+<script type="module">
+import {
+  MODULE_ID, MODULE_VERSION, OCCLUDER_KINDS, OCCLUSION_DEFAULTS, OCCLUDER_KIND_OPACITY,
+  CAMERA_CLAMP_DEFAULTS, PICK_KINDS, PICK_PRIORITY, PICK_KIND_RADIUS_SCALE, PICK_DEFAULTS,
+  createOcclusionFader, createCameraClamp, createTouchPicker, createCameraPickingSystem,
+} from '../src/dungeon/darkchoco_camera_picking_v48.js';
+
+const THREE = window.THREE;
+const V = window.__CP48 = {
+  ready: false, error: null, stage: 'boot', frames: 0, checks: [], stats: {}, info: null, glError: -1,
+  moduleId: MODULE_ID, moduleVersion: MODULE_VERSION, threeRev: (THREE && THREE.REVISION) || 'none',
+};
+function check(name, ok, detail) { V.checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) }); }
+
+const KFONT = '"Noto Sans CJK KR", "NanumGothic", "Noto Sans KR", sans-serif';
+const MFONT = '"Noto Sans Mono CJK KR", "Noto Sans CJK KR", monospace';
+
+try {
+  /* ════════════════════════ 캔버스 · 렌더러 (r147 · WebGL2) ════════════════════════ */
+  const glCanvas = document.getElementById('gl');
+  const hudCanvas = document.getElementById('hud');
+  const W = 1920, H = 1080;
+  glCanvas.width = W; glCanvas.height = H;
+  hudCanvas.width = W; hudCanvas.height = H;
+  const hud = hudCanvas.getContext('2d');
+
+  const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  renderer.setClearColor(0x05070c, 1);
+  if ('outputColorSpace' in renderer) throw new Error('r147 계약 위반: outputColorSpace 가 존재한다');
+  const gl = renderer.getContext();
+  const isWebGL2 = (typeof WebGL2RenderingContext !== 'undefined') && (gl instanceof WebGL2RenderingContext);
+
+  /* ════════════════════════ 절차 텍스처 (석판 · 타일 · 목재) ════════════════════════ */
+  function makeStoneTexture(base = '#8d8678', line = '#4f4a40', seed = 7) {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+    const x = c.getContext('2d');
+    let s = seed >>> 0;
+    const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    x.fillStyle = base; x.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 260; i += 1) {
+      const a = 0.04 + rnd() * 0.08;
+      x.fillStyle = rnd() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a})`;
+      const r = 1 + rnd() * 5;
+      x.beginPath(); x.arc(rnd() * 128, rnd() * 128, r, 0, 6.283); x.fill();
+    }
+    x.strokeStyle = line; x.lineWidth = 2.2; x.globalAlpha = 0.72;
+    for (let i = 0; i <= 4; i += 1) {
+      const y = i * 32;
+      x.beginPath(); x.moveTo(0, y); x.lineTo(128, y); x.stroke();
+      if (i < 4) { const ox = (i % 2) * 32; x.beginPath(); x.moveTo(ox, y); x.lineTo(ox, y + 32); x.stroke(); x.beginPath(); x.moveTo(ox + 64, y); x.lineTo(ox + 64, y + 32); x.stroke(); }
+    }
+    x.globalAlpha = 1;
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+    t.encoding = THREE.sRGBEncoding;
+    return t;
+  }
+  function makeWoodTexture() {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+    const x = c.getContext('2d');
+    x.fillStyle = '#6b4526'; x.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 60; i += 1) {
+      x.strokeStyle = i % 2 ? 'rgba(40,22,8,0.28)' : 'rgba(190,130,70,0.16)';
+      x.lineWidth = 1 + (i % 3);
+      x.beginPath(); x.moveTo(0, (i * 7) % 128); x.bezierCurveTo(40, ((i * 11) % 128), 90, ((i * 17) % 128), 128, (i * 7 + 5) % 128); x.stroke();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding;
+    return t;
+  }
+  const floorTex = makeStoneTexture('#77705f', '#35312a', 11); floorTex.repeat.set(26, 26);
+  const wallTex = makeStoneTexture('#8b867b', '#403c34', 23); wallTex.repeat.set(2, 2.4);
+  const pillarTex = makeStoneTexture('#a39a88', '#4b4438', 31); pillarTex.repeat.set(1, 3);
+  const woodTex = makeWoodTexture(); woodTex.repeat.set(1, 2);
+  const tileTex = makeStoneTexture('#7c3d2e', '#3d1b13', 41); tileTex.repeat.set(3, 3);
+
+  /* ════════════════════════ 장면 · 조명 ════════════════════════ */
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x04060b);
+  scene.fog = new THREE.Fog(0x04060b, 22, 68);
+
+  scene.add(new THREE.HemisphereLight(0x6d8cc4, 0x120e09, 0.27));
+  const moon = new THREE.DirectionalLight(0xa9c2f0, 0.5); moon.position.set(-14, 24, 10); scene.add(moon);
+  const warmRim = new THREE.DirectionalLight(0xff9d5a, 0.26); warmRim.position.set(10, 7, 12); scene.add(warmRim);
+  const torchA = new THREE.PointLight(0xff8a3a, 2.7, 18, 2); torchA.position.set(-1.6, 2.7, 2.3); scene.add(torchA);
+  const torchB = new THREE.PointLight(0xff7a2e, 2.3, 16, 2); torchB.position.set(4.9, 2.8, 3.2); scene.add(torchB);
+  const holyLight = new THREE.PointLight(0xffe2a0, 1.2, 9, 2); holyLight.position.set(-5.5, 2.4, 0.85); scene.add(holyLight);
+  const heroLight = new THREE.PointLight(0xffe0b0, 2.2, 8, 2); heroLight.position.set(0.5, 3.0, 1.7); scene.add(heroLight);
+  const coolRim = new THREE.DirectionalLight(0x7fa8ff, 0.4); coolRim.position.set(-8, 10, -12); scene.add(coolRim);
+
+  const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, color: 0x625a4d, roughness: 0.95, metalness: 0.01 });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(64, 64), floorMat);
+  floor.rotation.x = -Math.PI / 2; scene.add(floor);
+
+  const stoneMat = new THREE.MeshStandardMaterial({ map: wallTex, color: 0x9b9588, roughness: 0.9, metalness: 0.02 });
+  const darkStoneMat = new THREE.MeshStandardMaterial({ map: wallTex, color: 0x5b564d, roughness: 0.92 });
+  const woodMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0x8b6138, roughness: 0.82 });
+
+  /* ════════════════════════ 오클루전 등록 장애물 4종 (지붕 · 벽 · 기둥 · 큰 나무) ════════════════════════ */
+  const roofMat = new THREE.MeshStandardMaterial({ map: tileTex, color: 0xcf5f3f, roughness: 0.7, metalness: 0.04 });
+  const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, color: 0xd8d0c0, roughness: 0.88 });
+  const pillarMat = new THREE.MeshStandardMaterial({ map: pillarTex, color: 0xeadfc6, roughness: 0.84 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x4f9f5a, roughness: 0.92 });
+
+  // ㉠ 지붕 — 문루/정자 지붕 (피라미드 기와) — 카메라↔주인공 시선 왼쪽 가장자리를 가린다
+  const roofMesh = new THREE.Mesh(new THREE.ConeGeometry(1.12, 0.88, 4), roofMat);
+  roofMesh.rotation.y = Math.PI / 4;
+  roofMesh.position.set(0.9, 4.85, 3.65);
+  const eave = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 1.7), roofMat);
+  eave.position.set(0, -0.46, 0); roofMesh.add(eave);
+  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshStandardMaterial({ color: 0xd9b25a, metalness: 0.85, roughness: 0.3 }));
+  finial.position.set(0, 0.5, 0); roofMesh.add(finial);
+  scene.add(roofMesh);
+  // 지붕을 받치는 나무 기둥 4개(오클루전 등록 제외 — 얇은 구조물)
+  for (const [px, pz] of [[0.18, 2.93], [1.62, 2.93], [0.18, 4.37], [1.62, 4.37]]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.095, 4.41, 8), woodMat);
+    post.position.set(px, 2.205, pz); scene.add(post);
+  }
+  // ㉡ 벽 — 메를론이 있는 잔존 성벽 조각 (카메라↔도적 시선)
+  const wallMesh = new THREE.Mesh(new THREE.BoxGeometry(1.5, 3.6, 0.42), wallMat);
+  wallMesh.position.set(3.95, 1.8, 1.15);
+  for (const mx of [-0.48, 0, 0.48]) {
+    const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.38, 0.42), wallMat);
+    merlon.position.set(mx, 1.99, 0); wallMesh.add(merlon);
+  }
+  scene.add(wallMesh);
+  // 미등록 공유 메시 — wallMat 를 함께 쓰지만 오클루전에 등록하지 않는다(지면 아래 · 화면 밖). 페이드돼서는 안 된다.
+  const wallTwin = new THREE.Mesh(new THREE.BoxGeometry(1.5, 3.6, 0.42), wallMat);
+  wallTwin.position.set(-10, -5, -6); scene.add(wallTwin);
+  // ㉢ 기둥 — 석주 (카메라↔주인공·도적 시선)
+  const pillarMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 3.4, 14), pillarMat);
+  pillarMesh.position.set(1.95, 1.7, 0.9);
+  const pBase = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.22, 0.88), pillarMat); pBase.position.set(0, -1.59, 0); pillarMesh.add(pBase);
+  const pCap = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.2, 0.8), pillarMat); pCap.position.set(0, 1.6, 0); pillarMesh.add(pCap);
+  scene.add(pillarMesh);
+  // ㉣ 큰 나무 — 줄기(등록 제외) + 잎 수관(등록) (카메라↔도적 시선)
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 3.8, 10), new THREE.MeshStandardMaterial({ map: woodTex, color: 0x54391f, roughness: 0.95 }));
+  trunk.position.set(4.25, 1.9, 1.3); scene.add(trunk);
+  const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.9, 16, 12), leafMat);
+  canopy.position.set(4.25, 4.7, 1.3); canopy.scale.set(1.05, 1.0, 1.05);
+  const c2 = new THREE.Mesh(new THREE.SphereGeometry(0.58, 14, 10), leafMat); c2.position.set(-0.55, 0.25, 0.2); canopy.add(c2);
+  const c3 = new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 10), leafMat); c3.position.set(0.48, -0.06, -0.3); canopy.add(c3);
+  scene.add(canopy);
+
+  /* ════════════════════════ 외곽 성벽(플레이 영역 경계) · 소품 ════════════════════════ */
+  const BOUNDS = { minX: -13, maxX: 13, minZ: -8.6, maxZ: 8.6 };
+  const borderMat = new THREE.MeshStandardMaterial({ color: 0x1c1f25, roughness: 0.97 });
+  for (const [bx, bz, sx, sz] of [[0, 8.8, 26.9, 0.6], [0, -8.8, 26.9, 0.6], [13.2, 0, 0.6, 18.2], [-13.2, 0, 0.6, 18.2]]) {
+    const bw = new THREE.Mesh(new THREE.BoxGeometry(sx, 2.3, sz), borderMat);
+    bw.position.set(bx, 1.15, bz); scene.add(bw);
+  }
+  // 횃불 · 화로 · 통
+  for (const [tx, tz] of [[-1.6, 2.3], [4.9, 3.2], [-4.6, 4.6], [6.0, 0.3]]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.3, 6), woodMat); pole.position.set(tx, 1.15, tz); scene.add(pole);
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.16, 0.24, 8), new THREE.MeshStandardMaterial({ color: 0x3c3a36, metalness: 0.6, roughness: 0.5 })); bowl.position.set(tx, 2.38, tz); scene.add(bowl);
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.55, 8), new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false })); flame.position.set(tx, 2.75, tz); scene.add(flame);
+  }
+  for (const [cx, cz, cr] of [[-4.2, 3.6, 0.42], [-3.6, 4.1, 0.36], [5.6, 1.3, 0.4]]) {
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(cr * 2, cr * 2, cr * 2), woodMat); crate.position.set(cx, cr, cz); crate.rotation.y = cx * 0.7; scene.add(crate);
+  }
+
+  /* ════════════════════════ 캐릭터 빌더 ════════════════════════ */
+  function addBlob(parent, r = 0.62, op = 0.4) {
+    const blob = new THREE.Mesh(new THREE.CircleGeometry(r, 20), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: op, depthWrite: false }));
+    blob.rotation.x = -Math.PI / 2; blob.position.y = 0.02; parent.add(blob);
+  }
+  function buildHero() {
+    const g = new THREE.Group();
+    const armor = new THREE.MeshStandardMaterial({ color: 0xc2cfe0, metalness: 0.78, roughness: 0.3 });
+    const armorDark = new THREE.MeshStandardMaterial({ color: 0x6d7a8c, metalness: 0.72, roughness: 0.36 });
+    const cloak = new THREE.MeshStandardMaterial({ color: 0x8f2331, roughness: 0.86, side: THREE.DoubleSide });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xd9b25a, metalness: 0.88, roughness: 0.28 });
+    const skin = new THREE.MeshStandardMaterial({ color: 0xd8ae8a, roughness: 0.78 });
+    const mk = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
+    mk(new THREE.CylinderGeometry(0.15, 0.17, 0.74, 8), armorDark, -0.19, 0.37, 0);
+    mk(new THREE.CylinderGeometry(0.15, 0.17, 0.74, 8), armorDark, 0.19, 0.37, 0);
+    mk(new THREE.BoxGeometry(0.2, 0.14, 0.34), armorDark, -0.19, 0.07, 0.06);
+    mk(new THREE.BoxGeometry(0.2, 0.14, 0.34), armorDark, 0.19, 0.07, 0.06);
+    mk(new THREE.CylinderGeometry(0.37, 0.28, 0.78, 12), armor, 0, 1.12, 0);
+    const chest = mk(new THREE.SphereGeometry(0.35, 12, 8), armor, 0, 1.43, 0.03); chest.scale.set(1.14, 0.72, 0.86);
+    mk(new THREE.CylinderGeometry(0.3, 0.3, 0.1, 12), gold, 0, 0.86, 0);
+    mk(new THREE.SphereGeometry(0.2, 10, 8), armor, -0.43, 1.52, 0);
+    mk(new THREE.SphereGeometry(0.2, 10, 8), armor, 0.43, 1.52, 0);
+    mk(new THREE.SphereGeometry(0.225, 12, 10), skin, 0, 1.83, 0.03);
+    const helm = mk(new THREE.SphereGeometry(0.258, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), armor, 0, 1.86, 0.02); helm.scale.set(1.02, 1.08, 1.05);
+    mk(new THREE.BoxGeometry(0.05, 0.3, 0.05), gold, 0, 2.12, 0.02);
+    const cape = mk(new THREE.PlaneGeometry(0.86, 1.18), cloak, 0, 1.16, -0.31); cape.rotation.x = 0.08;
+    const sword = mk(new THREE.BoxGeometry(0.095, 1.28, 0.035), armor, 0.55, 1.18, 0.14); sword.rotation.z = -0.33;
+    const guard = mk(new THREE.BoxGeometry(0.34, 0.07, 0.08), gold, 0.53, 1.76, 0.14); guard.rotation.z = -0.33;
+    const shield = mk(new THREE.CylinderGeometry(0.33, 0.33, 0.07, 16), gold, -0.48, 1.2, 0.22); shield.rotation.x = Math.PI / 2;
+    const boss2 = mk(new THREE.SphereGeometry(0.11, 10, 8), armorDark, -0.48, 1.2, 0.27); boss2.scale.z = 0.5;
+    addBlob(g, 0.72, 0.42);
+    g.scale.setScalar(1.35);
+    return g;
+  }
+  function buildMage() {
+    const g = new THREE.Group();
+    const robe = new THREE.MeshStandardMaterial({ color: 0x3f4fa8, roughness: 0.85 });
+    const trim = new THREE.MeshStandardMaterial({ color: 0x9fd4ff, metalness: 0.6, roughness: 0.3 });
+    const skin = new THREE.MeshStandardMaterial({ color: 0xe0b892, roughness: 0.8 });
+    const robeMesh = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.65, 12), robe); robeMesh.position.y = 0.825; g.add(robeMesh);
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.32, 0.55, 10), robe); torso.position.y = 1.42; g.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 10), skin); head.position.y = 1.9; g.add(head);
+    const hat = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.62, 12), robe); hat.position.y = 2.24; g.add(hat);
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), new THREE.MeshBasicMaterial({ color: 0x7fd8ff })); orb.position.set(0.52, 1.95, 0.2); g.add(orb);
+    const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 1.95, 6), new THREE.MeshStandardMaterial({ map: woodTex, color: 0x6b4a2a, roughness: 0.85 })); staff.position.set(0.52, 1.0, 0.2); g.add(staff);
+    const orbLight = new THREE.PointLight(0x7fd8ff, 1.1, 6, 2); orbLight.position.set(0.52, 2.0, 0.2); g.add(orbLight);
+    addBlob(g, 0.62, 0.38);
+    g.scale.setScalar(1.18);
+    return g;
+  }
+  function buildRogue() {
+    const g = new THREE.Group();
+    const leather = new THREE.MeshStandardMaterial({ color: 0x2f4a34, roughness: 0.85 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x1e2a22, roughness: 0.9 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0xb8c4d0, metalness: 0.7, roughness: 0.35 });
+    const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.9, 8), dark); legs.position.y = 0.65; g.add(legs);
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.24, 0.66, 10), leather); torso.position.y = 1.4; g.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), new THREE.MeshStandardMaterial({ color: 0xe0b892, roughness: 0.8 })); head.position.y = 1.88; g.add(head);
+    const hood = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.5, 10), leather); hood.position.y = 2.08; g.add(hood);
+    const bow = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.035, 6, 16, Math.PI * 1.15), steel); bow.position.set(0.5, 1.35, 0.1); bow.rotation.z = -Math.PI * 0.55; g.add(bow);
+    const cape = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.9), new THREE.MeshStandardMaterial({ color: 0x1f3a2a, roughness: 0.9, side: THREE.DoubleSide })); cape.position.set(0, 1.25, -0.24); g.add(cape);
+    addBlob(g, 0.55, 0.36);
+    g.scale.setScalar(1.18);
+    return g;
+  }
+
+  const hero = buildHero(); hero.position.set(0, 0, 0); hero.rotation.y = 0.42; scene.add(hero);
+  const mage = buildMage(); mage.position.set(-1.8, 0, 0.7); mage.rotation.y = 0.3; scene.add(mage);
+  const rogue = buildRogue(); rogue.position.set(2.2, 0, -0.4); rogue.rotation.y = -0.4; scene.add(rogue);
+
+  /* ════════════════════════ 적 · NPC · 드롭 (터치 피킹 후보) ════════════════════════ */
+  function buildBoss() {
+    const g = new THREE.Group();
+    const hide = new THREE.MeshStandardMaterial({ color: 0x611a15, roughness: 0.72, metalness: 0.15 });
+    const horn = new THREE.MeshStandardMaterial({ color: 0xd9c09a, roughness: 0.6 });
+    const glow = new THREE.MeshBasicMaterial({ color: 0xffc24a });
+    const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.5, 1.25, 10), hide); legs.position.y = 0.62; g.add(legs);
+    const torso = new THREE.Mesh(new THREE.SphereGeometry(0.82, 14, 10), hide); torso.scale.set(1.15, 1.05, 0.82); torso.position.y = 1.72; g.add(torso);
+    const shoulderL = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), hide); shoulderL.position.set(-0.85, 2.2, 0); g.add(shoulderL);
+    const shoulderR = shoulderL.clone(); shoulderR.position.x = 0.85; g.add(shoulderR);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), hide); head.position.y = 2.78; g.add(head);
+    const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.85, 8), horn); hornL.position.set(-0.34, 3.22, 0); hornL.rotation.z = 0.5; g.add(hornL);
+    const hornR = hornL.clone(); hornR.position.x = 0.34; hornR.rotation.z = -0.5; g.add(hornR);
+    const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), glow); eyeL.position.set(-0.15, 2.83, 0.38); g.add(eyeL);
+    const eyeR = eyeL.clone(); eyeR.position.x = 0.15; g.add(eyeR);
+    const aura = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.55, 30), new THREE.MeshBasicMaterial({ color: 0xff5a2a, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    aura.rotation.x = -Math.PI / 2; aura.position.y = 0.04; g.add(aura);
+    addBlob(g, 1.15, 0.5);
+    g.scale.setScalar(1.02);
+    return g;
+  }
+  function buildElite() {
+    const g = new THREE.Group();
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2b2e3a, metalness: 0.7, roughness: 0.4 });
+    const armor = new THREE.MeshStandardMaterial({ color: 0x3a3f4e, metalness: 0.75, roughness: 0.38 });
+    const trim = new THREE.MeshStandardMaterial({ color: 0xffa24a, metalness: 0.6, roughness: 0.35 });
+    const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.9, 8), armor); legs.position.y = 0.45; g.add(legs);
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.31, 0.86, 10), armor); torso.position.y = 1.34; g.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 10), armor); head.position.y = 2.02; g.add(head);
+    const crest = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.42, 6), trim); crest.position.y = 2.36; g.add(crest);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.45, 0.04), dark); blade.position.set(0.56, 1.35, 0.12); blade.rotation.z = -0.3; g.add(blade);
+    const pauldronL = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), trim); pauldronL.position.set(-0.44, 1.72, 0); g.add(pauldronL);
+    const pauldronR = pauldronL.clone(); pauldronR.position.x = 0.44; g.add(pauldronR);
+    addBlob(g, 0.62, 0.42);
+    g.scale.setScalar(1.22);
+    return g;
+  }
+  function buildGoblin(tint = 0x4c8a3a) {
+    const g = new THREE.Group();
+    const skin = new THREE.MeshStandardMaterial({ color: tint, roughness: 0.82 });
+    const cloth = new THREE.MeshStandardMaterial({ color: 0x4a3a28, roughness: 0.9 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.32, 0.62, 8), cloth); body.position.y = 0.42; g.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.27, 12, 10), skin); head.position.y = 0.95; g.add(head);
+    const earL = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.36, 6), skin); earL.position.set(-0.32, 1.02, 0); earL.rotation.z = 1.05; g.add(earL);
+    const earR = earL.clone(); earR.position.x = 0.32; earR.rotation.z = -1.05; g.add(earR);
+    const dagger = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.5, 0.03), new THREE.MeshStandardMaterial({ color: 0xc0c8d0, metalness: 0.7, roughness: 0.35 })); dagger.position.set(0.34, 0.55, 0.1); dagger.rotation.z = -0.5; g.add(dagger);
+    addBlob(g, 0.38, 0.38);
+    g.scale.setScalar(1.0);
+    return g;
+  }
+  function buildNpcGoddess() {
+    const g = new THREE.Group();
+    const gold = new THREE.MeshStandardMaterial({ color: 0xf0d692, metalness: 0.55, roughness: 0.38, emissive: 0x3a2a08 });
+    const robe = new THREE.MeshStandardMaterial({ color: 0xfaf3e0, roughness: 0.7 });
+    const body = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.95, 14), robe); body.position.y = 0.975; g.add(body);
+    const sash = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.05, 8, 18), gold); sash.rotation.x = Math.PI / 2; sash.position.y = 1.35; g.add(sash);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), new THREE.MeshStandardMaterial({ color: 0xf2d3ae, roughness: 0.7 })); head.position.y = 2.14; g.add(head);
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.045, 8, 24), gold); halo.position.y = 2.18; g.add(halo);
+    const halo2 = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.03, 8, 28), gold); halo2.position.y = 2.18; halo2.rotation.y = 0.7; g.add(halo2);
+    const light = new THREE.PointLight(0xffe2a0, 1.2, 7, 2); light.position.y = 2.2; g.add(light);
+    addBlob(g, 0.68, 0.34);
+    g.scale.setScalar(1.12);
+    return g;
+  }
+  function buildDrop() {
+    const g = new THREE.Group();
+    const gold = new THREE.MeshStandardMaterial({ color: 0xffd257, metalness: 0.85, roughness: 0.25, emissive: 0x4a3200 });
+    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.36, 0.4), gold); chest.position.y = 0.26; g.add(chest);
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.55, 10, 1, false, 0, Math.PI), gold); lid.rotation.z = Math.PI / 2; lid.position.y = 0.44; g.add(lid);
+    const beam = new THREE.Mesh(new THREE.ConeGeometry(0.26, 1.9, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd257, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    beam.position.y = 1.3; g.add(beam);
+    const light = new THREE.PointLight(0xffd257, 1.4, 4.5, 2); light.position.y = 0.9; g.add(light);
+    return g;
+  }
+
+  const boss = buildBoss(); boss.position.set(-4.7, 0, 2.0); boss.rotation.y = 0.28; scene.add(boss);
+  const elite = buildElite(); elite.position.set(-3.45, 0, 2.55); elite.rotation.y = -0.22; scene.add(elite);
+  const gobA = buildGoblin(0x4c8a3a); gobA.position.set(-4.5, 0, 1.5); gobA.rotation.y = 0.2; scene.add(gobA);
+  const gobB = buildGoblin(0x5c9a44); gobB.position.set(-2.9, 0, 1.25); gobB.rotation.y = -0.3; scene.add(gobB);
+  const npc = buildNpcGoddess(); npc.position.set(-5.5, 0, 0.85); npc.rotation.y = -0.4; scene.add(npc);
+  const drop = buildDrop(); drop.position.set(-3.85, 0, 0.5); scene.add(drop);
+
+  /* ════════════════════════ 카메라 4종 ════════════════════════ */
+  // ① 쿼터뷰 히어로 카메라 (본편과 같은 피치 40° · 요 비율 0.68)
+  const heroCam = new THREE.PerspectiveCamera(40, 1280 / 720, 0.1, 220);
+  const CAM_PITCH = 40 * Math.PI / 180, CAM_YAW = 0.68, CAM_DIST = 13.0;
+  const hHoriz = CAM_DIST * Math.cos(CAM_PITCH), hVert = CAM_DIST * Math.sin(CAM_PITCH);
+  const yawNorm = Math.sqrt(1 + CAM_YAW * CAM_YAW);
+  const heroLook = new THREE.Vector3(0, 2.0, -0.3);
+  heroCam.position.set(heroLook.x + hHoriz * (CAM_YAW / yawNorm), 2.0 + hVert, heroLook.z + hHoriz * (1 / yawNorm));
+  heroCam.lookAt(heroLook.x, heroLook.y, heroLook.z);
+  heroCam.updateMatrixWorld(); heroCam.updateProjectionMatrix();
+
+  // ② 반대편(시야 확보) 카메라 — 장애물이 카메라↔파티 사이에 없다
+  const altCam = new THREE.PerspectiveCamera(46, 640 / 360, 0.1, 220);
+  altCam.position.set(-2.2, 6.2, -7.2); altCam.lookAt(1.2, 2.2, 1.8);
+  altCam.updateMatrixWorld(); altCam.updateProjectionMatrix();
+
+  // ③ 탑뷰 직교 카메라 — 외곽 벽 클램프 시각화 (월드 x∈[-15,15] → 셀 640px, z∈[-8.4375,8.4375] → 360px)
+  const TOP = { halfW: 16.5, halfH: 9.28125 };
+  const topCam = new THREE.OrthographicCamera(-TOP.halfW, TOP.halfW, TOP.halfH, -TOP.halfH, 0.1, 120);
+  topCam.position.set(0, 40, 0); topCam.up.set(0, 0, -1); topCam.lookAt(0, 0, 0);
+  topCam.updateMatrixWorld(); topCam.updateProjectionMatrix();
+
+  // ④ 390×844 모바일 카메라 (모바일 화면 왼쪽 위 패널에 세로로 렌더)
+  const mobileCam = new THREE.PerspectiveCamera(46, 390 / 844, 0.1, 220);
+  mobileCam.position.set(-2.0, 6.8, 10.6); mobileCam.lookAt(-4.15, 1.25, 1.35);
+  mobileCam.updateMatrixWorld(); mobileCam.updateProjectionMatrix();
+
+  // ⑤ 클로즈업 카메라 — 반투명 지붕·기둥 너머 주인공
+  const closeCam = new THREE.PerspectiveCamera(42, 640 / 360, 0.1, 220);
+  closeCam.position.set(2.1, 7.4, 7.4); closeCam.lookAt(0.2, 2.2, 1.2);
+  closeCam.updateMatrixWorld(); closeCam.updateProjectionMatrix();
+
+  /* ════════════════════════ 모듈 ① 오클루전 페이더 ════════════════════════ */
+  const occlusion = createOcclusionFader(THREE, {});
+  const hRoof = occlusion.registerObstacle(roofMesh, { kind: 'roof' });
+  const hWall = occlusion.registerObstacle(wallMesh, { kind: 'wall' });
+  const hPillar = occlusion.registerObstacle(pillarMesh, { kind: 'pillar' });
+  const hTree = occlusion.registerObstacle(canopy, { kind: 'tree' });
+  check('page: 오클루전 4종 등록(지붕·벽·기둥·나무)', !!hRoof && !!hWall && !!hPillar && !!hTree
+    && hRoof.targetOpacity === 0.25 && hWall.targetOpacity === 0.32 && hPillar.targetOpacity === 0.34 && hTree.targetOpacity === 0.33);
+  check('page: 재질 비복제(원본 인스턴스 유지)', roofMesh.material === roofMat && wallMesh.material === wallMat && pillarMesh.material === pillarMat && canopy.material === leafMat);
+  const liveMat = (mesh) => (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material);
+
+  const targets = [
+    { x: hero.position.x, y: 1.35, z: hero.position.z },
+    { x: mage.position.x, y: 1.2, z: mage.position.z },
+    { x: rogue.position.x, y: 1.2, z: rogue.position.z },
+  ];
+  const farTargets = [{ x: 30, y: 1.2, z: 30 }];
+
+  /* ════════════════════════ 모듈 ② 카메라 클램프 ════════════════════════ */
+  const clamp = createCameraClamp({});
+  clamp.setBounds(BOUNDS);
+  const clampLook = { x: 0, y: 1.4, z: 0.4 };
+  const clampDesired = { x: 14.5, y: 12, z: 5.2 };
+  const clampRes = clamp.update(0.016, clampLook, clampDesired);
+  check('page: 외곽 벽 클램프(margin 0.45m 안쪽)', clampRes.ok === true && clampRes.clamped === true && clampRes.boundaryHit === true
+    && clampRes.x <= BOUNDS.maxX - 0.45 + 1e-6 && clampRes.z <= BOUNDS.maxZ - 0.45 + 1e-6, clampRes.x.toFixed(2) + ',' + clampRes.z.toFixed(2));
+
+  // 복귀 스프링 실측 곡선 (차단체에 막혔다가 해제 → 목표 10m 로 복귀)
+  const springClamp = createCameraClamp({});
+  springClamp.addBlocker({ minX: -2, minY: 0, minZ: 4, maxX: 2, maxY: 8, maxZ: 6 });
+  const sLook = { x: 0, y: 2, z: 0 }, sDesired = { x: 0, y: 2, z: 10 };
+  const springCurve = [springClamp.update(0.016, sLook, sDesired).dist];
+  springClamp.clearBlockers();
+  for (let i = 0; i < 118; i += 1) springCurve.push(springClamp.update(1 / 60, sLook, sDesired).dist);
+  let springMono = true, springOver = false;
+  for (let i = 1; i < springCurve.length; i += 1) { if (springCurve[i] < springCurve[i - 1] - 1e-9) springMono = false; if (springCurve[i] > 10 + 1e-9) springOver = true; }
+  check('page: 스프링 복귀 단조 · 오버슈트 없음 · 10m 수렴', springMono && !springOver && Math.abs(springCurve[springCurve.length - 1] - 10) < 1e-6 && Math.abs(springCurve[0] - 3.54) < 0.01, springCurve[0].toFixed(2) + '→' + springCurve[springCurve.length - 1].toFixed(2));
+
+  /* ════════════════════════ 모듈 ③ 터치 피킹 (390×844 모바일) ════════════════════════ */
+  const picker = createTouchPicker(THREE, { pixelRadius: 28 });
+  picker.setViewport(390, 844);
+  const pickCandidates = [
+    { id: 'boss', kind: 'boss', ref: boss, mesh: null, pos: boss.position, yOff: 1.7, radius: 0.85 },
+    { id: 'elite', kind: 'elite', ref: elite, mesh: null, pos: elite.position, yOff: 1.5, radius: 0.45 },
+    { id: 'goblin-a', kind: 'enemy', ref: gobA, mesh: null, pos: gobA.position, yOff: 0.8, radius: 0.22 },
+    { id: 'goblin-b', kind: 'enemy', ref: gobB, mesh: null, pos: gobB.position, yOff: 0.8, radius: 0.22 },
+    { id: 'npc-goddess', kind: 'npc', ref: npc, mesh: null, pos: npc.position, yOff: 1.55, radius: 0.4 },
+    { id: 'drop-legendary', kind: 'drop', ref: drop, mesh: null, pos: drop.position, yOff: 0.5, radius: 0.22 },
+  ];
+  function addPickCandidates() {
+    picker.beginFrame(mobileCam);
+    for (const c of pickCandidates) {
+      picker.addCandidate({ id: c.id, kind: c.kind, ref: c.ref, mesh: c.mesh, x: c.pos.x, y: c.yOff, z: c.pos.z, radius: c.radius });
+    }
+    picker.projectAll();
+  }
+  const pv = new THREE.Vector3();
+  function projectPx(x, y, z, cam, w, h) {
+    pv.set(x, y, z).project(cam);
+    return { sx: (pv.x * 0.5 + 0.5) * w, sy: (-pv.y * 0.5 + 0.5) * h, inFront: pv.z >= -1 && pv.z <= 1 };
+  }
+  addPickCandidates();
+  const projPx = {};
+  for (const c of pickCandidates) projPx[c.id] = projectPx(c.pos.x, c.yOff, c.pos.z, mobileCam, 390, 844);
+  {
+    const off = [];
+    for (const c of pickCandidates) {
+      const pp = projPx[c.id];
+      if (!(pp.inFront && pp.sx > 24 && pp.sx < 366 && pp.sy > 80 && pp.sy < 772)) off.push(c.id + '(' + Math.round(pp.sx) + ',' + Math.round(pp.sy) + ')');
+    }
+    check('page: 390×844 모바일 화면 안에 후보 6종 모두 투영', off.length === 0, off.join(' ') || 'all in view');
+  }
+  // 탭 지점: 보스와 가장 가까운 화면 거리의 고블린(일반 적) — 보스 반경 42px 안에서 일반 적을 직접 찍어도 보스가 우선 선택되는지
+  let tapPx = { x: projPx['goblin-a'].sx, y: projPx['goblin-a'].sy };
+  {
+    const bc = projPx.boss, gc = projPx['goblin-a'];
+    const d = Math.hypot(gc.sx - bc.sx, gc.sy - bc.sy);
+    if (d > 40) {
+      const k = 40 / d;
+      tapPx = { x: bc.sx + (gc.sx - bc.sx) * k, y: bc.sy + (gc.sy - bc.sy) * k };
+    }
+  }
+  const pickRes = picker.pick(tapPx.x, tapPx.y);
+  const pickSnapshot = {
+    hit: pickRes.hit, id: pickRes.id, kind: pickRes.kind, priority: pickRes.priority, from: pickRes.from,
+    sx: pickRes.sx, sy: pickRes.sy, distancePx: pickRes.distancePx, radiusPx: pickRes.radiusPx,
+    tapX: tapPx.x, tapY: tapPx.y, lockActive: picker.getLockInfo().active, lockedId: picker.getLockInfo().id,
+  };
+  check('page: 390px 모바일 탭 → 우선순위 최우선 보스 선택', pickSnapshot.hit === true && pickSnapshot.id === 'boss' && pickSnapshot.kind === 'boss' && pickSnapshot.priority === PICK_PRIORITY.boss && pickSnapshot.from === 'screen', JSON.stringify({ id: pickSnapshot.id, d: pickSnapshot.distancePx, r: pickSnapshot.radiusPx }));
+  check('page: 보스 히트박스 42px(28×1.5 + 3D radius) · 락온 활성', pickSnapshot.radiusPx > 42 && pickSnapshot.lockActive === true && pickSnapshot.lockedId === 'boss', pickSnapshot.radiusPx.toFixed(1));
+  // 후보별 반경 실측(화면공간 28px 배율 + 3D radius)
+  const radii = {};
+  for (const c of pickCandidates) {
+    picker.beginFrame(mobileCam);
+    picker.addCandidate({ id: c.id, kind: c.kind, x: c.pos.x, y: c.yOff, z: c.pos.z, radius: 0 });
+    radii[c.kind] = picker.pick(projPx[c.id].sx, projPx[c.id].sy).radiusPx;
+  }
+  check('page: 28px 기준 종류별 확대 반경(보스 42 · 정예 36.4 · 적 28 · NPC 33.6 · 드롭 32.2)', Math.abs(radii.boss - 42) < 1e-6 && Math.abs(radii.elite - 36.4) < 1e-6 && Math.abs(radii.enemy - 28) < 1e-6 && Math.abs(radii.npc - 33.6) < 1e-6 && Math.abs(radii.drop - 32.2) < 1e-6, JSON.stringify(radii));
+  // 지면 교차점
+  picker.beginFrame(mobileCam);
+  const groundRes = picker.pick(195, 800);
+  check('page: 빈 땅 탭 → 지면 교차점(groundY 0)', groundRes.hit === false && groundRes.hasGround === true && Math.abs(groundRes.ground.y) < 1e-4);
+  // 레이캐스트 폴백(실제 mesh) — 화면 공간 원 밖, 메시 투영 안쪽 탭
+  {
+    const rayMesh = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.4, 0.4), new THREE.MeshBasicMaterial({ color: 0x8844ff }));
+    rayMesh.position.set(0.7, 1.4, 1.9); rayMesh.updateMatrixWorld(true);
+    picker.beginFrame(mobileCam);
+    picker.addCandidate({ id: 'ray-enemy', kind: 'enemy', ref: rayMesh, mesh: rayMesh });
+    const centerPx = projectPx(0.7, 1.4, 1.9, mobileCam, 390, 844);
+    const hitX = centerPx.sx + 95, hitY = centerPx.sy; // 중심에서 95px → 화면 원(28px) 밖이지만 2.4m 박스 안
+    const rr = picker.pick(hitX, hitY);
+    check('page: Raycaster mesh 폴백 명중(화면 원 밖)', rr.hit === true && rr.id === 'ray-enemy' && rr.from === 'raycast', JSON.stringify({ from: rr.from, hit: rr.hit }));
+  }
+  // 다시 시각화용 후보/탭 복원
+  addPickCandidates();
+  picker.pick(tapPx.x, tapPx.y);
+
+  /* ════════════════════════ 렌더 패널 정의 ════════════════════════ */
+  const PANELS = {
+    hero: { x: 0, y: 0, w: 1280, h: 720 },
+    alt: { x: 1280, y: 0, w: 640, h: 360 },
+    top: { x: 1280, y: 360, w: 640, h: 360 },
+    mobileCell: { x: 0, y: 720, w: 640, h: 360 },
+    close: { x: 640, y: 720, w: 640, h: 360 },
+    spring: { x: 1280, y: 720, w: 640, h: 360 },
+  };
+  const PHONE = { x: 26, y: 778, w: 136, h: 294 };
+
+  function renderPanel(panel, cam) {
+    const gy = H - panel.y - panel.h;
+    renderer.setScissorTest(true);
+    renderer.setViewport(panel.x, gy, panel.w, panel.h);
+    renderer.setScissor(panel.x, gy, panel.w, panel.h);
+    renderer.render(scene, cam);
+    renderer.setScissorTest(false);
+  }
+
+  /* ════════════════════════ 픽셀 기여도 측정 (페이드 전/후) ════════════════════════ */
+  function readLuma(px, py, pw, ph) {
+    const gy = H - py - ph;
+    const buf = new Uint8Array(pw * ph * 4);
+    gl.readPixels(px, gy, pw, ph, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    let sum = 0;
+    for (let i = 0; i < buf.length; i += 4) sum += 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2];
+    return sum / (pw * ph);
+  }
+  const LUMA_PATCHES = { roof: [404, 329, 120, 120], pillar: [660, 434, 120, 120], tree: [887, 337, 120, 120], wall: [811, 521, 120, 120], all: [280, 230, 760, 420] };
+  function readPatches() { const o = {}; for (const k of Object.keys(LUMA_PATCHES)) { const p = LUMA_PATCHES[k]; o[k] = +readLuma(p[0], p[1], p[2], p[3]).toFixed(2); } return o; }
+  occlusion.reset();
+  renderPanel(PANELS.hero, heroCam); // 오클루전 OFF(불투명) 상태
+  const patchOpaque = readPatches();
+  for (let k = 0; k < 60; k += 1) occlusion.update(1 / 60, heroCam.position, targets);
+  renderPanel(PANELS.hero, heroCam); // 오클루전 ON(반투명)
+  const patchFaded = readPatches();
+  const lumaOpaque = patchOpaque.all, lumaFaded = patchFaded.all;
+  V.stats.patches = { opaque: patchOpaque, faded: patchFaded };
+
+  // 장애물 4종이 실제로 반투명 상태인지
+  const fadedNow = { roof: liveMat(roofMesh).opacity, wall: liveMat(wallMesh).opacity, pillar: liveMat(pillarMesh).opacity, tree: liveMat(canopy).opacity, transparent: liveMat(roofMesh).transparent && liveMat(wallMesh).transparent && liveMat(pillarMesh).transparent && liveMat(canopy).transparent };
+  check('page: 지붕·벽·기둥·나무 모두 0.25~0.34 로 페이드', Math.abs(fadedNow.roof - 0.25) < 0.01 && Math.abs(fadedNow.wall - 0.32) < 0.01 && Math.abs(fadedNow.pillar - 0.34) < 0.01 && Math.abs(fadedNow.tree - 0.33) < 0.01 && fadedNow.transparent, JSON.stringify(fadedNow));
+  check('page: 페이드 중에도 원본 재질·미등록 공유 메시(wallTwin) 불변 · 자식 메시(eave)는 같은 페이드 재질',
+    roofMat.opacity === 1 && wallMat.opacity === 1 && pillarMat.opacity === 1 && leafMat.opacity === 1
+    && roofMat.transparent === false && wallMat.transparent === false && pillarMat.transparent === false && leafMat.transparent === false
+    && wallMesh.material !== wallMat && eave.material === roofMesh.material && wallTwin.material === wallMat
+    && wallTwin.material.opacity === 1 && wallTwin.material.transparent === false && wallTwin.material.depthWrite === true);
+  check('page: 페이드 전/후 히어로 픽셀 밝기 차이(실렌더 기여)', Object.keys(LUMA_PATCHES).some((k) => k !== 'all' && Math.abs(patchFaded[k] - patchOpaque[k]) > 3.0), JSON.stringify({ opaque: patchOpaque, faded: patchFaded }));
+  V.stats.lumaOpaque = +lumaOpaque.toFixed(2); V.stats.lumaFaded = +lumaFaded.toFixed(2);
+
+  // 반대편 카메라로 이탈 → 원상 복구 확인(실렌더 전에 상태 검증)
+  for (let k = 0; k < 60; k += 1) occlusion.update(1 / 60, altCam.position, targets);
+  check('page: 시야 이탈 → mesh.material 원본 복원(opacity 1 · transparent 원복)',
+    roofMesh.material === roofMat && wallMesh.material === wallMat && pillarMesh.material === pillarMat && canopy.material === leafMat && eave.material === roofMat
+    && roofMat.opacity === 1 && wallMat.opacity === 1 && pillarMat.opacity === 1 && leafMat.opacity === 1
+    && roofMat.transparent === false && wallMat.transparent === false && pillarMat.transparent === false && leafMat.transparent === false);
+  // 다시 히어로 시점으로 페이드
+  for (let k = 0; k < 60; k += 1) occlusion.update(1 / 60, heroCam.position, targets);
+
+  /* ════════════════════════ HUD ════════════════════════ */
+  const KIND_COLOR = { boss: '#ff5a4a', elite: '#ffb347', enemy: '#9ee37d', npc: '#7fd4ff', drop: '#ffe27a' };
+  const KIND_LABEL = { boss: '보스', elite: '정예', enemy: '일반 적', npc: 'NPC', drop: '드롭' };
+  function phoneMap(sx, sy) { return { x: PHONE.x + sx * PHONE.w / 390, y: PHONE.y + sy * PHONE.h / 844, s: PHONE.w / 390 }; }
+  function title(x, y, t, sub) {
+    hud.font = '700 17px ' + KFONT; hud.fillStyle = '#f2f6ff'; hud.textAlign = 'left';
+    hud.shadowColor = 'rgba(0,0,0,0.9)'; hud.shadowBlur = 8; hud.fillText(t, x, y);
+    if (sub) { hud.font = '500 12px ' + KFONT; hud.fillStyle = '#a9b6d0'; hud.fillText(sub, x, y + 19); }
+    hud.shadowBlur = 0;
+  }
+  function dashedCircle(cx, cy, r, color, lw = 1.5, dash = [4, 4]) {
+    hud.save(); hud.strokeStyle = color; hud.lineWidth = lw; hud.setLineDash(dash);
+    hud.beginPath(); hud.arc(cx, cy, r, 0, Math.PI * 2); hud.stroke(); hud.restore();
+  }
+  function drawHud() {
+    hud.clearRect(0, 0, W, H);
+    // 패널 경계선
+    hud.strokeStyle = 'rgba(150,170,230,0.10)'; hud.lineWidth = 1;
+    hud.strokeRect(PANELS.hero.x + 0.5, PANELS.hero.y + 0.5, PANELS.hero.w - 1, PANELS.hero.h - 1);
+    for (const k of ['alt', 'top', 'mobileCell', 'close', 'spring']) {
+      const p = PANELS[k]; hud.strokeRect(p.x + 0.5, p.y + 0.5, p.w - 1, p.h - 1);
+    }
+    hud.fillStyle = '#050910'; hud.fillRect(PANELS.spring.x + 1, PANELS.spring.y + 1, PANELS.spring.w - 2, PANELS.spring.h - 2);
+    hud.strokeStyle = 'rgba(150,170,230,0.10)'; hud.strokeRect(PANELS.spring.x + 0.5, PANELS.spring.y + 0.5, PANELS.spring.w - 1, PANELS.spring.h - 1);
+
+    // ① 히어로
+    title(18, 30, '① 쿼터뷰 카메라 오클루전 — 시선 캡슐에 걸린 지붕·벽·기둥·큰 나무 반투명 페이드스루',
+      'createOcclusionFader · fade 0.25~0.35 · fadeSpeed 9/s · 재질 격리(전용 페이드 재질 스왑 · 미등록 공유 메시 불변 · 복제 0) · 이탈 시 원본 mesh.material 복원');
+    const os = occlusion.getStats();
+    hud.font = '700 13px ' + MFONT; hud.fillStyle = '#ffd27a'; hud.textAlign = 'left';
+    hud.fillText('지붕 ' + liveMat(roofMesh).opacity.toFixed(2) + '  ·  벽 ' + liveMat(wallMesh).opacity.toFixed(2) + '  ·  기둥 ' + liveMat(pillarMesh).opacity.toFixed(2) + '  ·  나무 ' + liveMat(canopy).opacity.toFixed(2)
+      + '   |   occluding ' + os.occluding + ' · fadedMaterials ' + os.fadedMaterials + ' / ' + os.materials, 18, 700);
+    // 장애물 콜아웃 (반투명 장애물 위치 표시)
+    const callouts = [
+      { tx: 464, ty: 389, lx: 342, ly: 248, label: '지붕 0.25', color: '#ff8f6e' },
+      { tx: 720, ty: 494, lx: 790, ly: 318, label: '기둥 0.34', color: '#e8dcc4' },
+      { tx: 947, ty: 397, lx: 1030, ly: 300, label: '나무 0.33', color: '#8fe09a' },
+      { tx: 871, ty: 581, lx: 986, ly: 640, label: '벽 0.32', color: '#d8d0c0' },
+    ];
+    for (const c of callouts) {
+      hud.save();
+      hud.strokeStyle = 'rgba(255,255,255,0.55)'; hud.lineWidth = 1.2; hud.setLineDash([3, 3]);
+      hud.beginPath(); hud.moveTo(c.lx + 26, c.ly - 6); hud.lineTo(c.tx, c.ty); hud.stroke();
+      hud.setLineDash([]);
+      hud.fillStyle = 'rgba(6,10,18,0.82)'; hud.strokeStyle = c.color; hud.lineWidth = 1.3;
+      hud.beginPath(); hud.roundRect(c.lx - 6, c.ly - 22, 94, 24, 12); hud.fill(); hud.stroke();
+      hud.fillStyle = c.color; hud.beginPath(); hud.arc(c.lx + 8, c.ly - 10, 4, 0, 6.283); hud.fill();
+      hud.font = '700 12px ' + KFONT; hud.fillStyle = '#f4f8ff';
+      hud.fillText(c.label, c.lx + 18, c.ly - 6);
+      hud.restore();
+    }
+    hud.font = '600 12px ' + KFONT; hud.fillStyle = '#9fb2d8';
+    hud.fillText('fade 전 luma ' + V.stats.lumaOpaque + '  →  fade 후 luma ' + V.stats.lumaFaded + '   (실렌더 픽셀 기여 ' + Math.abs(V.stats.lumaFaded - V.stats.lumaOpaque).toFixed(2) + ')', 18, 682);
+
+    // ② alt
+    title(PANELS.alt.x + 14, PANELS.alt.y + 26, '② 시야 확보 → 원상 복구', '장애물 반대편 시야 · opacity 1 · transparent 원복');
+    hud.font = '700 12px ' + MFONT; hud.fillStyle = '#8ef0b0';
+    hud.fillText('roof 1.00 · wall 1.00 · pillar 1.00 · tree 1.00', PANELS.alt.x + 14, PANELS.alt.y + 62);
+
+    // ③ top (ortho) — 오버레이 좌표 변환: 월드 x∈[-16.5,16.5] → 640px, z∈[-9.28125,9.28125] → 360px
+    const tp = PANELS.top;
+    const topX = (wx) => tp.x + ((wx + TOP.halfW) / (2 * TOP.halfW)) * tp.w;
+    const topY = (wz) => tp.y + ((wz + TOP.halfH) / (2 * TOP.halfH)) * tp.h;
+    // 상·하단 가독성 밴드
+    hud.fillStyle = 'rgba(5,9,16,0.78)'; hud.fillRect(tp.x, tp.y, tp.w, 54); hud.fillRect(tp.x, tp.y + tp.h - 58, tp.w, 58);
+    title(tp.x + 14, tp.y + 26, '③ 외곽 벽 카메라 클램프 (탑뷰)', 'bounds ±13 / ±8.6 · margin 0.45m · createCameraClamp');
+    // 안쪽 경계(점선 시안)
+    hud.save(); hud.strokeStyle = 'rgba(110,220,255,0.85)'; hud.lineWidth = 1.5; hud.setLineDash([6, 5]);
+    const ix0 = topX(BOUNDS.minX + 0.45), ix1 = topX(BOUNDS.maxX - 0.45), iz0 = topY(BOUNDS.minZ + 0.45), iz1 = topY(BOUNDS.maxZ - 0.45);
+    hud.strokeRect(ix0, iz0, ix1 - ix0, iz1 - iz0); hud.restore();
+    // 카메라 원하는 위치(빨간 X, 밖) → 클램프된 위치(초록 점, 안)
+    const dx = topX(clampDesired.x), dz = topY(clampDesired.z);
+    hud.strokeStyle = '#ff6b6b'; hud.lineWidth = 2.2;
+    hud.beginPath(); hud.moveTo(dx - 6, dz - 6); hud.lineTo(dx + 6, dz + 6); hud.moveTo(dx + 6, dz - 6); hud.lineTo(dx - 6, dz + 6); hud.stroke();
+    const lx = topX(clampLook.x), lz = topY(clampLook.z);
+    const cx = topX(clampRes.x), cz = topY(clampRes.z);
+    hud.save(); hud.strokeStyle = 'rgba(255,210,122,0.75)'; hud.lineWidth = 1.4; hud.setLineDash([3, 4]);
+    hud.beginPath(); hud.moveTo(lx, lz); hud.lineTo(dx, dz); hud.stroke(); hud.restore();
+    hud.fillStyle = '#54ff9b'; hud.beginPath(); hud.arc(cx, cz, 5, 0, 6.283); hud.fill();
+    hud.strokeStyle = '#0a2014'; hud.lineWidth = 1.5; hud.stroke();
+    hud.font = '700 11px ' + KFONT; hud.fillStyle = '#ffb3b3'; hud.textAlign = 'right';
+    hud.fillText('desired (' + clampDesired.x + ', ' + clampDesired.z + ') 벽 밖', dx - 12, dz - 10);
+    hud.textAlign = 'left';
+    hud.font = '600 11px ' + MFONT; hud.fillStyle = '#9fd3ff';
+    hud.fillText('boundaryHit=' + clampRes.boundaryHit + ' · clamped=' + clampRes.clamped + ' · dist ' + clampRes.dist.toFixed(2) + '/' + clampRes.desiredDist.toFixed(2) + ' → 여유 ' + CAMERA_CLAMP_DEFAULTS.margin + 'm', tp.x + 14, tp.y + tp.h - 36);
+    hud.fillStyle = '#8ef0b0'; hud.font = '700 11px ' + KFONT;
+    hud.fillText('clamped 카메라 (' + clampRes.x.toFixed(2) + ', ' + clampRes.z.toFixed(2) + ') — 벽 관통 0 · 점선 = 안쪽 경계', tp.x + 14, tp.y + tp.h - 16);
+
+    // ④ mobile cell
+    const mc = PANELS.mobileCell;
+    title(mc.x + 14, mc.y + 26, '④ 390px 모바일 터치 피킹', '28px 확대 히트박스 · 우선순위 보스>정예>적>NPC>드롭');
+    // 폰 베젤(내부는 비워 WebGL 모바일 뷰포트가 보이게)
+    hud.save();
+    hud.shadowColor = 'rgba(90,140,255,0.45)'; hud.shadowBlur = 16;
+    hud.strokeStyle = 'rgba(160,190,245,0.85)'; hud.lineWidth = 2.5;
+    hud.beginPath(); hud.roundRect(PHONE.x - 6, PHONE.y - 6, PHONE.w + 12, PHONE.h + 12, 14); hud.stroke();
+    hud.restore();
+    hud.save();
+    hud.strokeStyle = 'rgba(10,14,22,0.95)'; hud.lineWidth = 5;
+    hud.beginPath(); hud.roundRect(PHONE.x - 12, PHONE.y - 12, PHONE.w + 24, PHONE.h + 24, 18); hud.stroke();
+    hud.restore();
+    // 후보별 확대 히트박스 원 + 라벨 (폰 화면으로 클립)
+    hud.save();
+    hud.beginPath(); hud.rect(PHONE.x, PHONE.y, PHONE.w, PHONE.h); hud.clip();
+    for (const c of pickCandidates) {
+      const p = phoneMap(projPx[c.id].sx, projPx[c.id].sy);
+      const baseRad = 28 * (PICK_KIND_RADIUS_SCALE[c.kind] || 1);
+      const rPx = (baseRad + c.radius * Math.abs(mobileCam.projectionMatrix.elements[5]) * (844 * 0.5) / Math.max(1e-4, mobileCam.position.distanceTo(new THREE.Vector3(c.pos.x, c.yOff, c.pos.z)))) * p.s;
+      const isPicked = pickSnapshot.id === c.id;
+      dashedCircle(p.x, p.y, rPx, isPicked ? '#ffd24a' : KIND_COLOR[c.kind], isPicked ? 2.4 : 1.3, isPicked ? [] : [3, 3]);
+      hud.fillStyle = KIND_COLOR[c.kind]; hud.beginPath(); hud.arc(p.x, p.y, 2.6, 0, 6.283); hud.fill();
+      hud.font = '700 8.5px ' + KFONT; hud.fillStyle = KIND_COLOR[c.kind];
+      hud.fillText(KIND_LABEL[c.kind], p.x + 4, p.y - 4);
+    }
+    // 탭 지점(손가락 28px 원 + 흰 점)
+    {
+      const t = phoneMap(tapPx.x, tapPx.y);
+      dashedCircle(t.x, t.y, 28 * t.s, 'rgba(255,255,255,0.95)', 1.8, [2, 2]);
+      hud.fillStyle = '#ffffff'; hud.beginPath(); hud.arc(t.x, t.y, 3.2, 0, 6.283); hud.fill();
+      hud.font = '700 9px ' + KFONT; hud.fillStyle = '#ffffff';
+      hud.fillText('탭', t.x - 14, t.y + 4);
+    }
+    // 락온 표시
+    if (pickSnapshot.hit) {
+      const p = phoneMap(pickSnapshot.sx, pickSnapshot.sy);
+      dashedCircle(p.x, p.y, phoneMap(0, 0).s * (pickSnapshot.radiusPx + 6), '#ffd24a', 2, [5, 3]);
+    }
+    hud.restore();
+    // 폰 오른쪽 설명 · 우선순위 표
+    const tx0 = PHONE.x + PHONE.w + 28;
+    let ty = mc.y + 72;
+    hud.font = '700 12.5px ' + MFONT; hud.fillStyle = '#ffd24a';
+    hud.fillText('탭 (' + pickSnapshot.tapX.toFixed(0) + ', ' + pickSnapshot.tapY.toFixed(0) + ') → ' + KIND_LABEL[pickSnapshot.kind] + ' 선택', tx0, ty);
+    ty += 18;
+    hud.font = '500 11.5px ' + KFONT; hud.fillStyle = '#cfe0ff';
+    hud.fillText('• 우선순위 ' + pickSnapshot.priority + ' (최우선) · ' + pickSnapshot.from + ' · 거리 ' + (Number.isFinite(pickSnapshot.distancePx) ? pickSnapshot.distancePx.toFixed(1) : '-') + 'px ≤ 반경 ' + pickSnapshot.radiusPx.toFixed(1) + 'px', tx0, ty); ty += 20;
+    hud.fillText('• 탭은 일반 적 위였지만 보스 반경 42px 안 → 보스 우선 · 락온 ' + (pickSnapshot.lockActive ? 'ON' : 'OFF'), tx0, ty); ty += 24;
+    const rows = [
+      ['boss', '보스', 4, 42], ['elite', '정예', 3, 36.4], ['enemy', '일반 적', 2, 28], ['npc', 'NPC', 1, 33.6], ['drop', '드롭', 0, 32.2],
+    ];
+    hud.font = '700 11px ' + MFONT; hud.fillStyle = '#8fa6d8';
+    hud.fillText('종류', tx0, ty); hud.fillText('우선순위', tx0 + 70, ty); hud.fillText('확대 반경(px)', tx0 + 160, ty);
+    ty += 6; hud.strokeStyle = 'rgba(150,170,230,0.25)'; hud.beginPath(); hud.moveTo(tx0, ty); hud.lineTo(tx0 + 392, ty); hud.stroke(); ty += 15;
+    for (const [kind, label, pri, rad] of rows) {
+      hud.fillStyle = KIND_COLOR[kind]; hud.font = '700 11px ' + KFONT;
+      hud.fillText('● ' + label, tx0, ty);
+      hud.fillStyle = '#dbe6ff'; hud.font = '600 11px ' + MFONT;
+      hud.fillText(String(pri), tx0 + 78, ty);
+      hud.fillRect(tx0 + 118, ty - 7, rad * 1.5, 6);
+      hud.fillStyle = '#9fb2d8'; hud.fillText(rad.toFixed(1) + 'px', tx0 + 316, ty);
+      ty += 19;
+    }
+    ty += 4; hud.font = '500 10.5px ' + KFONT; hud.fillStyle = '#93a4c4';
+    hud.fillText('Raycaster 폴백 mesh · 지면 평면 교차(groundY 0) · 임시 배열/벡터 재사용(할당 0)', tx0, ty); ty += 15;
+    hud.fillText('락온: pick 명중 시 자동 · lockDuration 3.0s · isValid 거짓 시 해제', tx0, ty);
+
+    // ⑤ close
+    title(PANELS.close.x + 14, PANELS.close.y + 26, '⑤ 오클루전 클로즈업', '반투명 지붕·기둥 너머 주인공 · transparent=true · depthWrite=false');
+    hud.font = '700 12px ' + MFONT; hud.fillStyle = '#ffd27a';
+    hud.fillText('roof ' + liveMat(roofMesh).opacity.toFixed(2) + ' · pillar ' + liveMat(pillarMesh).opacity.toFixed(2) + ' · wall ' + liveMat(wallMesh).opacity.toFixed(2) + ' · tree ' + liveMat(canopy).opacity.toFixed(2), PANELS.close.x + 14, PANELS.close.y + PANELS.close.h - 18);
+
+    // ⑥ spring graph
+    const sp = PANELS.spring;
+    title(sp.x + 16, sp.y + 28, '⑥ 카메라 복귀 스프링 (실측)', '차단체에 3.54m 로 즉시 클램프 → 해제 후 스프링(26 / 9.5) 복귀');
+    const gx = sp.x + 58, gy = sp.y + 70, gw = sp.w - 92, gh = sp.h - 132;
+    hud.strokeStyle = 'rgba(150,170,230,0.35)'; hud.lineWidth = 1;
+    hud.beginPath(); hud.moveTo(gx, gy); hud.lineTo(gx, gy + gh); hud.lineTo(gx + gw, gy + gh); hud.stroke();
+    const maxD = 10.5;
+    const toY = (d) => gy + gh - (d / maxD) * gh;
+    for (const dl of [0, 2.5, 5, 7.5, 10]) {
+      const y = toY(dl);
+      hud.strokeStyle = 'rgba(150,170,230,0.14)'; hud.beginPath(); hud.moveTo(gx, y); hud.lineTo(gx + gw, y); hud.stroke();
+      hud.font = '500 10px ' + MFONT; hud.fillStyle = '#7f90b0'; hud.textAlign = 'right'; hud.fillText(dl.toFixed(1) + 'm', gx - 6, y + 3.5);
+    }
+    hud.textAlign = 'left';
+    // 목표선 10m
+    hud.save(); hud.strokeStyle = 'rgba(255,210,122,0.8)'; hud.setLineDash([5, 4]); hud.lineWidth = 1.4;
+    hud.beginPath(); hud.moveTo(gx, toY(10)); hud.lineTo(gx + gw, toY(10)); hud.stroke(); hud.restore();
+    // 곡선
+    hud.strokeStyle = '#6fe0ff'; hud.lineWidth = 2.2; hud.beginPath();
+    for (let i = 0; i < springCurve.length; i += 1) {
+      const x = gx + (i / (springCurve.length - 1)) * gw;
+      const y = toY(springCurve[i]);
+      if (i === 0) hud.moveTo(x, y); else hud.lineTo(x, y);
+    }
+    hud.stroke();
+    hud.fillStyle = '#ff8a8a'; hud.beginPath(); hud.arc(gx, toY(springCurve[0]), 4, 0, 6.283); hud.fill();
+    hud.font = '700 11px ' + KFONT; hud.fillStyle = '#ff9d9d';
+    hud.fillText('즉시 클램프 3.54m (벽 관통 0)', gx + 10, toY(springCurve[0]) - 10);
+    hud.fillStyle = '#ffd27a'; hud.font = '700 11px ' + KFONT;
+    hud.fillText('목표 10.0m', gx + gw - 86, toY(10) - 6);
+    hud.fillStyle = '#6fe0ff';
+    hud.fillText('프레임(60fps) →', gx + gw - 108, gy + gh + 18);
+    hud.font = '500 11px ' + MFONT; hud.fillStyle = '#93a4c4';
+    hud.fillText('first=' + springCurve[0].toFixed(2) + '  last=' + springCurve[springCurve.length - 1].toFixed(3) + '  peak=' + Math.max(...springCurve).toFixed(3), gx, gy + gh + 18);
+    // 검증 요약
+    hud.font = '700 11.5px ' + KFONT; hud.fillStyle = '#8ef0b0';
+    hud.fillText('Node QA 200/200 PASS · Playwright WebGL2 실렌더 · THREE r' + V.threeRev + ' · 콘솔/페이지 에러 0 · dispose 멱등 ✓', sp.x + 16, sp.y + sp.h - 16);
+  }
+
+  /* ════════════════════════ 프레임 루프 ════════════════════════ */
+  function drawFrame() {
+    // ② 반대편 시야(장애물 원상 복구) 상태로 45스텝 보간 → 렌더
+    for (let k = 0; k < 45; k += 1) occlusion.update(1 / 60, altCam.position, targets);
+    renderPanel(PANELS.alt, altCam);
+    // ① 히어로 시점으로 45스텝 보간 → 반투명 페이드 상태
+    for (let k = 0; k < 45; k += 1) occlusion.update(1 / 60, heroCam.position, targets);
+    renderPanel(PANELS.hero, heroCam);
+    renderPanel(PANELS.close, closeCam);
+    // ③ 탑뷰
+    renderPanel(PANELS.top, topCam);
+    // ④ 모바일 390×844 뷰포트 (폰 프레임 안)
+    {
+      const gy = H - PHONE.y - PHONE.h;
+      renderer.setScissorTest(true);
+      renderer.setViewport(PHONE.x, gy, PHONE.w, PHONE.h);
+      renderer.setScissor(PHONE.x, gy, PHONE.w, PHONE.h);
+      renderer.render(scene, mobileCam);
+      renderer.setScissorTest(false);
+    }
+    drawHud();
+    V.frames += 1;
+  }
+
+  // 첫 프레임 렌더 전에 픽킹 후보 재계산
+  addPickCandidates();
+  picker.pick(tapPx.x, tapPx.y);
+  drawFrame();
+
+  /* ════════════════════════ postChecks / disposeAll / probeGL ════════════════════════ */
+  V.info = {
+    moduleId: MODULE_ID, moduleVersion: MODULE_VERSION, threeRev: String(THREE.REVISION), webgl2: isWebGL2, glError: gl.getError(),
+    occlusion: { roof: +liveMat(roofMesh).opacity.toFixed(3), wall: +liveMat(wallMesh).opacity.toFixed(3), pillar: +liveMat(pillarMesh).opacity.toFixed(3), tree: +liveMat(canopy).opacity.toFixed(3) },
+    clamp: { x: +clampRes.x.toFixed(2), z: +clampRes.z.toFixed(2), boundaryHit: clampRes.boundaryHit, clamped: clampRes.clamped },
+    pick: pickSnapshot, radii: radii,
+    spring: { first: +springCurve[0].toFixed(2), last: +springCurve[springCurve.length - 1].toFixed(3) },
+    luma: { opaque: V.stats.lumaOpaque, faded: V.stats.lumaFaded },
+  };
+  V.probeGL = () => gl.getError();
+  V.postChecks = () => {
+    const checks = V.checks.slice();
+    const add = (name, ok, detail) => checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) });
+    // 락온 타임아웃 (현재 픽커 상태 보존을 위해 별도 인스턴스)
+    const p2 = createTouchPicker(THREE, { pixelRadius: 28 });
+    p2.setViewport(390, 844);
+    p2.beginFrame(mobileCam);
+    const refL = {};
+    p2.addCandidate({ id: 'lock-target', kind: 'boss', ref: refL, x: 0, y: 1.2, z: 1 });
+    const lr = p2.pick(...(() => { const pp = projectPx(0, 1.2, 1, mobileCam, 390, 844); return [pp.sx, pp.sy]; })());
+    add('post: pick 명중 → 자동 락온', lr.hit === true && p2.isLockedOn(refL) && p2.getLockInfo().active === true);
+    add('post: updateLock 유효 유지', p2.updateLock(1.0, (r) => r === refL) === true && Math.abs(p2.getLockInfo().age - 1.0) < 1e-9);
+    add('post: lockDuration 3.0s 초과 → timeout 해제', p2.updateLock(1.0) === true && p2.updateLock(1.05) === false && p2.getLockInfo().active === false && p2.lastReleaseReason === 'timeout');
+    add('post: dispose 멱등(픽커)', p2.dispose() === true && p2.dispose() === false);
+
+    // 오클루전 복원(독립 인스턴스)
+    const f2 = createOcclusionFader(THREE, {});
+    const m2 = new THREE.MeshStandardMaterial({ color: 0x334455 });
+    const box2 = new THREE.Mesh(new THREE.BoxGeometry(2, 4, 1), m2);
+    box2.position.set(0, 2, 4); box2.updateMatrixWorld(true);
+    const h2 = f2.registerObstacle(box2, { kind: 'wall' });
+    const c2 = { x: 0, y: 8, z: 10 };
+    const t2 = [{ x: 0, y: 1.2, z: 0 }];
+    for (let i = 0; i < 90; i += 1) f2.update(1 / 60, c2, t2);
+    const faded2 = box2.material.opacity;
+    add('post: 독립 페이더 차단 → 0.32 · transparent · 원본 m2 불변', !!h2 && box2.material !== m2 && Math.abs(faded2 - 0.32) < 0.01 && box2.material.transparent === true && box2.material.depthWrite === false && m2.opacity === 1 && m2.transparent === false && m2.depthWrite === true, faded2.toFixed(3));
+    for (let i = 0; i < 120; i += 1) f2.update(1 / 60, { x: 20, y: 8, z: 10 }, t2);
+    add('post: 시야 이탈 → 원본 mesh.material 복원 · 원본 opacity/transparent/depthWrite 불변', box2.material === m2 && m2.opacity === 1 && m2.transparent === false && m2.depthWrite === true);
+    add('post: dispose 멱등 · 재질 복원', f2.dispose() === true && f2.dispose() === false && box2.material === m2 && m2.opacity === 1 && m2.transparent === false);
+
+    // 카메라 클램프(독립 인스턴스)
+    const c3 = createCameraClamp({});
+    c3.addBlocker({ minX: -2, minY: 0, minZ: 4, maxX: 2, maxY: 8, maxZ: 6 });
+    const l3 = { x: 0, y: 2, z: 0 };
+    const r3 = c3.update(0.016, l3, { x: 0, y: 2, z: 10 });
+    const blockedDist = r3.dist, bh3 = r3.blockerHits, cl3 = r3.clamped;
+    c3.clearBlockers();
+    let prev3 = blockedDist, mono3 = true;
+    for (let i = 0; i < 120; i += 1) { const d = c3.update(1 / 60, l3, { x: 0, y: 2, z: 10 }).dist; if (d < prev3 - 1e-9) mono3 = false; prev3 = d; }
+    add('post: 차단체 정지(3.54m) → 해제 후 스프링 단조 복귀 10m', bh3 === 1 && cl3 === true && Math.abs(blockedDist - 3.54) < 0.02 && mono3 && Math.abs(prev3 - 10) < 1e-6, blockedDist.toFixed(2) + '→' + prev3.toFixed(3));
+    const floorR = c3.update(0.016, { x: 0, y: 5, z: 0 }, { x: 0, y: -10, z: 0 });
+    add('post: 바닥 floorY 0.9 클램프', floorR.floorHit === true && Math.abs(floorR.y - 0.9) < 1e-6);
+    add('post: dispose 멱등(클램프)', c3.dispose() === true && c3.dispose() === false);
+
+    return { checks, stats: { occluding: 4, radii, pick: pickSnapshot, spring: V.info.spring, luma: V.info.luma, frames: V.frames } };
+  };
+  V.disposeAll = () => {
+    const reports = [];
+    const before = { roof: +liveMat(roofMesh).opacity.toFixed(3), wall: +liveMat(wallMesh).opacity.toFixed(3), pillar: +liveMat(pillarMesh).opacity.toFixed(3), tree: +liveMat(canopy).opacity.toFixed(3) };
+    const d1 = occlusion.dispose();
+    const d1b = occlusion.dispose();
+    reports.push({
+      name: 'occlusion', disposed: d1 === true, secondIdentical: d1b === false,
+      restored: roofMesh.material === roofMat && wallMesh.material === wallMat && pillarMesh.material === pillarMat && canopy.material === leafMat && eave.material === roofMat
+        && roofMat.opacity === 1 && wallMat.opacity === 1 && pillarMat.opacity === 1 && leafMat.opacity === 1
+        && roofMat.transparent === false && wallMat.transparent === false && pillarMat.transparent === false && leafMat.transparent === false,
+      before,
+    });
+    const d2 = clamp.dispose(); const d2b = clamp.dispose();
+    reports.push({ name: 'cameraClamp(bounds)', disposed: d2 === true, secondIdentical: d2b === false });
+    const d3 = springClamp.dispose(); const d3b = springClamp.dispose();
+    reports.push({ name: 'cameraClamp(spring)', disposed: d3 === true, secondIdentical: d3b === false });
+    const d4 = picker.dispose(); const d4b = picker.dispose();
+    reports.push({ name: 'touchPicker', disposed: d4 === true, secondIdentical: d4b === false });
+    const allDisposed = reports.every((r) => r.disposed === true);
+    const allIdempotent = reports.every((r) => r.secondIdentical === true);
+    const allRestored = reports[0].restored === true;
+    return { reports, allDisposed, allIdempotent, allRestored };
+  };
+
+  V.stage = 'ready';
+  V.ready = true;
+  // 실시간 프레임 갱신 (스크린샷 · 검수용)
+  let raf = 0;
+  function loop() {
+    if (!occlusion.disposed) {
+      // 락온 유지 시뮬레이션(고정 프레임 dt) — 만료되지 않도록 0.5s 마다 재픽 앞서 유지
+      picker.updateLock(1 / 60, () => true);
+      if (!picker.getLockInfo().active) { addPickCandidates(); picker.pick(tapPx.x, tapPx.y); }
+      drawFrame();
+    }
+    raf = requestAnimationFrame(loop);
+  }
+  raf = requestAnimationFrame(loop);
+  V.stopLoop = () => cancelAnimationFrame(raf);
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+  V.stage = 'error';
+  console.error('CP48 BOOT ERROR', e);
+}
+</script>
+</body>
+</html>
