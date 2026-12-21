@@ -241,20 +241,26 @@ export function createHeadMaterialsV49(THREE, kit, cls, opts) {
   }
   faceMat.onBeforeCompile = function v49FaceSkinBlend(shader) {
     shader.uniforms.uV49Skin = { value: skin };
-    shader.fragmentShader = 'uniform vec3 uV49Skin;\n' + shader.fragmentShader.replace(
+    // r169(본편 벤더)에서는 기본 varying `vUv` 가 사라지고 vMapUv 등으로 분리되어 있다 —
+    // 자체 varying(v49FaceUv)을 버텍스에서 넘겨 r147/r169 모두에서 같은 UV 로 블렌드한다.
+    shader.vertexShader = 'varying vec2 v49FaceUv;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\n  v49FaceUv = uv;'
+    );
+    shader.fragmentShader = 'uniform vec3 uV49Skin;\nvarying vec2 v49FaceUv;\n' + shader.fragmentShader.replace(
       '#include <map_fragment>',
       `#include <map_fragment>
       {
         // 타원 페이스 마스크 — 이목구비 타원 밖(관자·턱밑·목 경계)은 피부색으로 부드럽게 블렌드
-        float eU = (vUv.x - 0.5) / 0.352;
-        float eV = (vUv.y - 0.545) / 0.470;
+        float eU = (v49FaceUv.x - 0.5) / 0.352;
+        float eV = (v49FaceUv.y - 0.545) / 0.470;
         float ee = length(vec2(eU, eV));
         float sb = smoothstep(0.84, 1.02, ee);
         diffuseColor.rgb = mix(diffuseColor.rgb, uV49Skin, sb);
       }`
     );
   };
-  faceMat.customProgramCacheKey = function () { return 'ual_v49_face_skin_blend_v2'; };
+  faceMat.customProgramCacheKey = function () { return 'ual_v49_face_skin_blend_v3'; };
   faceMat.needsUpdate = true;
   const skinMat = new THREE.MeshStandardMaterial({ color: skin.clone(), roughness: 0.60, metalness: 0.0, envMapIntensity: 0.45, side: THREE.DoubleSide, name: 'ual_v49_skin_' + cls });
   const hairKey = { warrior: 'black', archer: 'brown', mage: 'silver' }[cls];

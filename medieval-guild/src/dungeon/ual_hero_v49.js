@@ -12,8 +12,8 @@
 // · 세부 장비(투구·흉갑·견갑·팔목·허리·각반·보조무기)는 v48 gear 레지스트리를 그대로 재사용한다(기존 파일 무수정).
 // · THREE·lib·clips·kit 를 인자로 주입받는다(순수 import 는 같은 폴더 v48/v49 모듈만) · Math.random 없음 · DOM 없음.
 
-import { createGeomKit } from '../../src/dungeon/ual_pbr_geometry_v48.js';
-import { registerGear, DEFAULT_EQUIP } from '../../src/dungeon/ual_pbr_gear_v48.js';
+import { createGeomKit } from './ual_pbr_geometry_v48.js';
+import { registerGear, DEFAULT_EQUIP } from './ual_pbr_gear_v48.js';
 import { createHeadMaterialsV49, buildHeadBlockV49, buildHairBlockV49, buildUnifiedHeadHairBlockV49, createHeadShape } from './ual_head_hair_v49.js';
 import { buildLegendBlockV49, createLegendMaterialsV49 } from './ual_legend_gear_v49.js';
 import {
@@ -330,17 +330,17 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
     const chainFactory = (v49 && v49.createClothChainV49) || createClothChainFallbackV49;
     const meshFactory = (v49 && v49.createSkinnedClothMeshV49) || createSkinnedClothMeshFallbackV49;
     const chain = chainFactory(THREE, {
-      anchor, name: cls + '_cape', segments: 4, segmentLength: 0.185, stiffness: 16, damping: 3.2,
-      gravityScale: 1.0, windScale: 1.0, maxBackAngle: 84, maxForwardAngle: 12, maxSideAngle: 46,
-      bodyRadius: 0.13, capsuleTop: 0.05, capsuleBottom: -0.95,
-      anchorOffset: [0, 1.470, -0.118], restLocalDir: [0, -1, -0.15], capsuleOffset: [0, 0, 0.085],
+      anchor, name: cls + '_cape', segments: 5, segmentLength: 0.236, stiffness: 13, damping: 3.0,
+      gravityScale: 1.0, windScale: 1.0, maxBackAngle: 84, maxForwardAngle: 10, maxSideAngle: 42,
+      bodyRadius: 0.155, capsuleTop: 0.05, capsuleBottom: -1.32,
+      anchorOffset: [0, 1.478, -0.152], restLocalDir: [0, -1, -0.26], capsuleOffset: [0, 0, 0.085],
       groundY: 0.02, seed: { warrior: 0xca9e01, archer: 0x51eeae, mage: 0x6d00a1 }[cls],
     });
     root.updateMatrixWorld(true);
     chain.reset();
     const clothMat = makeCapeMaterial(THREE, grade);
     const mesh = meshFactory(THREE, chain, {
-      parent: root, across: 10, widthTop: 0.30, widthBottom: 0.50, bulge: 0.055,
+      parent: root, across: 10, widthTop: 0.32, widthBottom: 0.58, bulge: 0.055,
       transparent: false, side: 'double', material: clothMat, name: cls + '_cape_v49_mesh',
     });
     return { anchor, chain, mesh: mesh.mesh || mesh, meshHandle: mesh, material: clothMat, ownsMaterial: true, clothMatKey: grade };

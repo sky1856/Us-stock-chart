@@ -3,7 +3,7 @@
  "checks": [],
  "errors": [],
  "errorsCount": 0,
- "bootSec": 183.02,
+ "bootSec": 10.38,
  "gl": {
   "rev": "147",
   "webgl2": true,
@@ -14,13 +14,13 @@
   "path": "/workspace/downloads/gear-detail-v2-compare-fixed.png",
   "ok": true,
   "exists": true,
-  "bytes": 2264031
+  "bytes": 2374603
  },
  "closeup": {
   "path": "/workspace/downloads/gear-detail-v2-closeup-fixed.png",
   "ok": true,
   "exists": true,
-  "bytes": 2989041
+  "bytes": 3042382
  },
  "contract": {
   "ok": true,
@@ -88,7 +88,7 @@
    {
     "name": "천 물리 망토(ClothChainV49) 연결 · 금실 망토 텍스처",
     "ok": true,
-    "detail": "bones=4"
+    "detail": "bones=5"
    },
    {
     "name": "무기 인챈트/궤적 OFF (검 자체 디테일 확인용)",
