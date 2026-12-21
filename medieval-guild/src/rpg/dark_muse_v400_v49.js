@@ -1,4 +1,4 @@
-// Dark Muse Engine v4.0.0 — unified completion layer (v49 naming per
+// Dark Muse Engine v4.0.1 — unified completion layer (v49 naming per
 // DarkChoco integration spec). Integrates the v0.3~v3.5 layer manifest
 // (version/dependency/conflict checks), tracks the three AstraGPT review
 // items (approval trustworthiness, concurrent-run locking, dependency
@@ -8,7 +8,7 @@
 // verification is missing. Pure logic, import 0, fail-closed, no
 // Math.random: merging changes no game behavior until staged wiring.
 // No auto-merge, no approval bypass, no self-approval.
-export const ENGINE_VERSION = '4.0.0';
+export const ENGINE_VERSION = '4.0.1';
 export const MODULE_ID = 'dark_muse_v400';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -44,7 +44,7 @@ export const LAYER_MANIFEST = Object.freeze([
   L('dark_muse_save_sync', '1.5.0', 'pure', ['common_module_core']),
   L('dark_muse_accessibility', '1.6.0', 'pure', []),
   L('dark_muse_quality_gate', '1.7.0', 'pure', []),
-  L('dark_muse_unified', '1.8.0', 'pure', ['common_module_core']),
+  L('dark_muse_unified', '1.8.1', 'pure', ['common_module_core']),
   L('dark_muse_autoreview', '1.9.0', 'pure', ['dark_muse_devsupport']),
   L('dark_muse_intelligence', '2.0.0', 'pure', ['dark_muse_autoreview']),
   L('dark_muse_realtime', '2.1.0', 'lifecycle', []),
@@ -55,14 +55,14 @@ export const LAYER_MANIFEST = Object.freeze([
   L('dark_muse_integration_rehearsal', '2.6.0', 'pure', ['dark_muse_unified']),
   L('dark_muse_benchmark', '2.7.0', 'pure', []),
   L('dark_muse_autobuild', '2.8.0', 'pure', ['block_factory_generator', 'dark_muse_autoreview']),
-  L('dark_muse_standalone_runner', '2.9.0', 'lifecycle', ['dark_muse_autobuild']),
-  L('dark_muse_knowledge', '3.0.0', 'pure', []),
+  L('dark_muse_standalone_runner', '2.9.4', 'lifecycle', ['dark_muse_autobuild']),
+  L('dark_muse_knowledge', '3.0.4', 'pure', []),
   L('dark_muse_evolution', '3.1.0', 'pure', ['dark_muse_knowledge', 'dark_muse_intelligence']),
   L('dark_muse_world', '3.2.0', 'pure', []),
   L('dark_muse_combat', '3.3.0', 'pure', ['dark_muse_ai']),
   L('dark_muse_narrative', '3.4.0', 'pure', []),
   L('dark_muse_commercial', '3.5.0', 'pure', []),
-  L('dark_muse_v400', '4.0.0', 'pure', ['dark_muse_unified', 'dark_muse_knowledge']),
+  L('dark_muse_v400', '4.0.1', 'pure', ['dark_muse_unified', 'dark_muse_knowledge']),
 ]);
 
 export const ASTRA_REVIEW_ITEMS = Object.freeze([
@@ -274,7 +274,49 @@ export function verifyApprovalTrust(input) {
   if (!isId(testEvidence.testId) || testEvidence.passed !== true) {
     return fail('passing-test-evidence-required', { trusted: false });
   }
-  return ok({ trusted: true, commit: testEvidence.commit });
+  return ok({ trusted: false, consistent: true, finalPass: false, commit: testEvidence.commit, reason: 'external-verification-required' });
+}
+
+
+// Final approval authority (Astra v4 review, shared with v3.0.4): input
+// alone NEVER grants trust. Only records returned by the injected
+// trusted lookup deps.fetchVerifiedRecords (real GitHub query done by
+// caller) count. Fake reviewer names / arbitrary evidence in input,
+// duplicate comment ids, reject/revoke records, async results: hold.
+export function evaluateFinalApproval(input, deps) {
+  const base = verifyApprovalTrust(input);
+  if (!base.ok) return base;
+  const d = deps && typeof deps === 'object'
+    ? Object.getOwnPropertyDescriptor(deps, 'fetchVerifiedRecords') : undefined;
+  if (!d || !('value' in d) || typeof d.value !== 'function') {
+    return fail('trusted-lookup-required', { trusted: false, finalPass: false });
+  }
+  let records;
+  try { records = d.value(); } catch { return fail('trusted-lookup-failed', { trusted: false }); }
+  if (records && typeof records.then === 'function') {
+    return fail('async-lookup-not-supported', { trusted: false, finalPass: false });
+  }
+  const list = Array.isArray(records) ? records
+    : (records && Array.isArray(records.approvals) ? records.approvals : null);
+  if (!list) return fail('trusted-records-required', { trusted: false });
+  const seenComments = new Set(); let dot = false; let astra = false;
+  for (const r of list) {
+    if (!r || typeof r !== 'object') return fail('invalid-trusted-record', { trusted: false });
+    const name = typeof r.reviewer === 'string' ? r.reviewer.toLowerCase() : '';
+    const isDot = name.includes('dot'); const isAstra = name.includes('astra');
+    if (!isDot && !isAstra) continue;
+    if (r.decision === 'reject' || r.decision === 'revoke' || r.decision === 'hold') {
+      return fail('approval-not-current', { trusted: false, finalPass: false });
+    }
+    if (r.decision !== 'approve') continue;
+    if (!Number.isSafeInteger(r.commentId) || r.commentId <= 0) return fail('comment-id-required', { trusted: false });
+    if (seenComments.has(r.commentId)) return fail('duplicate-comment-id', { trusted: false });
+    seenComments.add(r.commentId);
+    if (r.commit !== base.commit) return fail('commit-mismatch', { trusted: false });
+    if (isDot) dot = true; if (isAstra) astra = true;
+  }
+  if (!dot || !astra) return fail('joint-approval-unverified', { trusted: false, finalPass: false });
+  return ok({ trusted: true, finalPass: true, commit: base.commit });
 }
 
 // Concurrent-run lock plan (Astra item 2): lock lives outside the output
@@ -321,10 +363,10 @@ export function planBridge(input) {
 // Batch merge order: joint explicit approval -> bridge check -> common
 // core first -> staged adapters. Without trusted approval, mergeAllowed
 // stays false.
-export function planMergeOrder(input) {
+export function planMergeOrder(input, deps) {
   const s = snapshot(input);
   if (!s || typeof s !== 'object' || Array.isArray(s)) return fail('invalid-input');
-  const trust = verifyApprovalTrust(s.approval === undefined ? {} : s.approval);
+  const trust = evaluateFinalApproval(s.approval === undefined ? {} : s.approval, deps);
   const m = parseManifest(LAYER_MANIFEST);
   const order = topoOrder(m.entries, m.byId, null);
   return ok({
@@ -344,13 +386,14 @@ export function planMergeOrder(input) {
 
 // Commercial-claim guard: no commercial/readiness claim while integration
 // or device verification is missing.
-export function guardCommercialClaim(input) {
+export function guardCommercialClaim(input, deps) {
   const s = snapshot(input);
   if (!s || typeof s !== 'object' || Array.isArray(s)) return fail('invalid-input');
   const missing = [];
   if (s.integrationVerified !== true) missing.push('integration');
   if (s.deviceVerified !== true) missing.push('device');
-  if (s.approvalTrusted !== true) missing.push('joint-approval');
+  const fin = evaluateFinalApproval(s.approval === undefined ? {} : s.approval, deps);
+  if (!(fin.ok && fin.trusted)) missing.push('joint-approval');
   return ok({
     claimAllowed: missing.length === 0,
     missing: Object.freeze(missing),
