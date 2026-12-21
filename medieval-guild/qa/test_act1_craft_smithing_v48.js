@@ -125,5 +125,30 @@ t('huge enhance level', !enh({ equipment: eq({ enhanceLevel: 1e250 }) }).ok);
 t('non-string ledger', !dis({ wallet: wallet({ claimedReceiptIds: [42] }) }).ok);
 t('atomic spec', craft.atomicSave.receiptKey === craft.receiptKey && craft.atomicSave.saveTogether.includes('equipment'));
 
+// 장부 용량 선검사: 가득 찬 장부에서 성공을 반환하면 다음 요청이 wallet-shape로 깨진다.
+const fullLedger = Array.from({ length: 1000 }, (_, i) => `other:${i}`);
+t('craft ledger full rejected', (() => {
+  const r = planCraft({ recipeId: 'iron_sword', runId: 'run_1', playerLevel: 1, smithLevel: 1, wallet: wallet({ claimedReceiptIds: fullLedger }) });
+  return !r.ok && r.reason === 'save-capacity' && r.silverCost === 0 && r.receiptKey === 'craft:run_1:iron_sword';
+})());
+t('enhance ledger full rejected rng untouched', (() => {
+  let calls = 0;
+  const r = enh({ wallet: wallet({ claimedReceiptIds: fullLedger }), rng: () => { calls++; return 0; } });
+  return !r.ok && r.reason === 'save-capacity' && r.silverCost === 0 && calls === 0;
+})());
+t('dismantle ledger full rejected', (() => {
+  const r = dis({ wallet: wallet({ claimedReceiptIds: fullLedger }) });
+  return !r.ok && r.reason === 'save-capacity' && Object.keys(r.materialGains).length === 0;
+})());
+t('ledger 999 craft succeeds and next state valid', (() => {
+  const before = fullLedger.slice(0, 999);
+  const r = planCraft({ recipeId: 'iron_sword', runId: 'run_1', playerLevel: 1, smithLevel: 1, wallet: wallet({ claimedReceiptIds: before }) });
+  if (!r.ok) return false;
+  const after = [...before, r.receiptKey];
+  const dup = planCraft({ recipeId: 'iron_sword', runId: 'run_1', playerLevel: 1, smithLevel: 1, wallet: wallet({ claimedReceiptIds: after }) });
+  const next = planCraft({ recipeId: 'iron_sword', runId: 'run_2', playerLevel: 1, smithLevel: 1, wallet: wallet({ claimedReceiptIds: after }) });
+  return after.length === 1000 && dup.duplicate && next.reason === 'save-capacity';
+})());
+
 console.log(`QA ${pass} pass, ${failCount} fail`);
 if (failCount) process.exit(1);

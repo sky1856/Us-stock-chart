@@ -161,6 +161,9 @@ function planSpend(wallet, silverCost, costs) {
   }
   return { nextSilver: wallet.silver - silverCost, nextMaterials: next };
 }
+// 새 영수증을 추가할 자리가 있는지 성공 반환 전에 검사한다.
+// 장부가 가득 찬 상태에서 성공을 반환하면 다음 요청이 wallet-shape로 깨진다.
+const ledgerFull = (wallet) => wallet.ledger.length >= CAPS.ledger;
 const atomic = (receiptKey) => Object.freeze({
   receiptKey, saveTogether: Object.freeze(['silver', 'materials', 'equipment', 'receiptKey']),
   note: '은화·재료·장비 상태·영수증 키를 한 번에 저장해야 하며, 부분 저장은 금지한다.',
@@ -246,6 +249,7 @@ export function planCraft(input) {
   if (wallet.ledger.includes(receiptKey)) {
     return Object.freeze({ ...fail('already-crafted'), duplicate: true, receiptKey });
   }
+  if (ledgerFull(wallet)) return Object.freeze({ ...fail('save-capacity'), receiptKey });
   const spend = planSpend(wallet, recipe.silver, recipe.materials);
   if (spend.error) return Object.freeze({ ...fail(spend.error), receiptKey, materialId: spend.materialId ?? null });
   return Object.freeze({
@@ -293,6 +297,7 @@ export function planEnhance(input) {
   if (wallet.ledger.includes(receiptKey)) {
     return Object.freeze({ ...fail('already-attempted'), duplicate: true, receiptKey, enhanceLevel: eq.enhanceLevel });
   }
+  if (ledgerFull(wallet)) return Object.freeze({ ...fail('save-capacity'), receiptKey });
   // rng는 descriptor 값으로만 취득한다(위 스냅샷에서 getter는 이미 거부됨).
   let roll;
   try {
@@ -337,6 +342,7 @@ export function planDismantle(input) {
   if (wallet.ledger.includes(receiptKey)) {
     return Object.freeze({ ...fail('already-dismantled'), duplicate: true, receiptKey });
   }
+  if (ledgerFull(wallet)) return Object.freeze({ ...fail('save-capacity'), receiptKey });
   const gains = { ...DISMANTLE_YIELDS[eq.grade] };
   // 강화 보너스: +3마다 강철 1, +8 이상이면 피의 결정 1 추가(결정론).
   const bonusSteel = Math.floor(eq.enhanceLevel / 3);
