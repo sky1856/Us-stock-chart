@@ -256,19 +256,95 @@ export function planMotionReduction(input) {
   if (typeof s.prefersReducedMotion !== 'boolean') return fail('preference-shape');
   if (!Array.isArray(s.effects) || s.effects.length > LIMITS.effects) return fail('effects-shape');
   const seen = new Set();
-  const plan = [];
-  const blocked = [];
+  const effects = [];
   for (const e of s.effects) {
     if (!e || typeof e !== 'object' || !isId(e.id) || seen.has(e.id)) return fail('effects-shape');
     seen.add(e.id);
     if (!MOTION_KINDS.has(e.kind)) return fail('effect-kind');
     if (!finite(e.durationMs) || e.durationMs < 0 || e.durationMs > 60000) return fail('effect-shape');
     if (e.flashesPerSecond !== undefined && (!finite(e.flashesPerSecond) || e.flashesPerSecond < 0 || e.flashesPerSecond > 60)) return fail('effect-shape');
-    // WCAG 2.3.1: more than 3 flashes/second is blocked for everyone,
-    // regardless of the reduced-motion preference.
-    if ((e.flashesPerSecond ?? 0) > LIMITS.flashesPerSecondMax) {
-      blocked.push(Object.freeze({ id: e.id, kind: e.kind, reason: 'flash-rate' }));
-      plan.push(Object.freeze({ id: e.id, kind: e.kind, action: 'block', durationMs: 0 }));
+    // Optional startMs pins an effect on the shared timeline. Absent means
+    // the start is unknown — not "starts at 0" (see combined check below).
+    if (e.startMs !== undefined && (!finite(e.startMs) || e.startMs < 0 || e.startMs > 3600000)) return fail('effect-shape');
+    effects.push(e);
+  }
+  // WCAG 2.3.1 (three flashes or below threshold): the limit applies to
+  // what the viewer sees, so per-effect rates are not enough — two
+  // simultaneous 3/s effects are 6/s on screen. Check the summed rate
+  // over the whole overlapping timeline, fail-closed:
+  //  - a 'flash' effect with no flashesPerSecond, or a positive rate
+  //    with zero duration, cannot be verified -> static replacement;
+  //  - an effect with unknown startMs may overlap any other, so its
+  //    rate is added to the worst known instant (and if that overloads,
+  //    every flashing effect is replaced, since none can be proven to
+  //    be the non-overlapping one);
+  //  - with all starts known, only effects active during an overloaded
+  //    interval are replaced; provably sequential effects stay allowed.
+  const EPS = 1e-9;
+  const rateOf = e => e.flashesPerSecond ?? 0;
+  const unverified = new Set(effects.filter(e =>
+    (e.kind === 'flash' && e.flashesPerSecond === undefined)
+    || (rateOf(e) > 0 && e.durationMs === 0)).map(e => e.id));
+  const flashing = effects.filter(e => rateOf(e) > 0 && e.durationMs > 0);
+  const known = flashing.filter(e => e.startMs !== undefined);
+  const unknownStart = flashing.filter(e => e.startMs === undefined);
+  // Sweep known intervals [startMs, startMs+durationMs); an effect ending
+  // exactly when another starts does not overlap it.
+  const events = [];
+  for (const e of known) {
+    events.push({ t: e.startMs, delta: rateOf(e), e, start: true });
+    events.push({ t: e.startMs + e.durationMs, delta: -rateOf(e), e, start: false });
+  }
+  events.sort((a, b) => a.t - b.t || (a.start === b.start ? 0 : a.start ? 1 : -1));
+  let current = 0, knownPeak = 0;
+  const active = new Set();
+  const overloadedKnown = new Set();
+  for (let i = 0; i < events.length;) {
+    const t = events[i].t;
+    // Apply all ends and starts at t before measuring the next segment.
+    while (i < events.length && events[i].t === t) {
+      const ev = events[i++];
+      current += ev.delta;
+      if (ev.start) active.add(ev.e); else active.delete(ev.e);
+    }
+    if (current > knownPeak) knownPeak = current;
+    if (current > LIMITS.flashesPerSecondMax + EPS)
+      for (const e of active) overloadedKnown.add(e.id);
+  }
+  const unknownRate = unknownStart.reduce((sum, e) => sum + rateOf(e), 0);
+  const combinedMax = knownPeak + unknownRate;
+  const combinedOverloaded = combinedMax > LIMITS.flashesPerSecondMax + EPS;
+  const combinedOffenders = new Set();
+  if (combinedOverloaded) {
+    if (unknownStart.length > 0) {
+      // Worst case alignment cannot be ruled out for any flashing effect.
+      for (const e of flashing) combinedOffenders.add(e.id);
+    } else {
+      for (const id of overloadedKnown) combinedOffenders.add(id);
+    }
+  }
+  const plan = [];
+  const blocked = [];
+  for (const e of effects) {
+    // More than 3 flashes/second is blocked for everyone, regardless of
+    // the reduced-motion preference; static display is the replacement.
+    if (rateOf(e) > LIMITS.flashesPerSecondMax) {
+      blocked.push(Object.freeze({ id: e.id, kind: e.kind, reason: 'flash-rate', recommendation: 'replace-with-static' }));
+      plan.push(Object.freeze({ id: e.id, kind: e.kind, action: 'block', durationMs: 0, replacement: 'static' }));
+      continue;
+    }
+    if (unverified.has(e.id)) {
+      blocked.push(Object.freeze({ id: e.id, kind: e.kind, reason: 'flash-timeline-unverified', recommendation: 'replace-with-static' }));
+      plan.push(Object.freeze({ id: e.id, kind: e.kind, action: 'replace-with-static', durationMs: 0, replacement: 'static' }));
+      continue;
+    }
+    if (combinedOffenders.has(e.id)) {
+      blocked.push(Object.freeze({
+        id: e.id, kind: e.kind, reason: 'flash-rate-combined',
+        combinedFlashesPerSecond: Math.round(combinedMax * 1000) / 1000,
+        recommendation: 'replace-with-static',
+      }));
+      plan.push(Object.freeze({ id: e.id, kind: e.kind, action: 'replace-with-static', durationMs: 0, replacement: 'static' }));
       continue;
     }
     if (!s.prefersReducedMotion) {
@@ -281,7 +357,16 @@ export function planMotionReduction(input) {
       plan.push(Object.freeze({ id: e.id, kind: e.kind, action: 'keep', durationMs: Math.min(e.durationMs, 200) }));
     }
   }
-  return ok({ reducedMotion: s.prefersReducedMotion, plan: Object.freeze(plan), blocked: Object.freeze(blocked), flashSafe: blocked.length === 0 });
+  const flashSafe = blocked.length === 0;
+  return ok({
+    reducedMotion: s.prefersReducedMotion,
+    plan: Object.freeze(plan), blocked: Object.freeze(blocked), flashSafe,
+    // Worst simultaneous summed rate; null when a flash rate is unknown
+    // and the timeline therefore cannot be verified at all.
+    combinedFlashesPerSecondMax: unverified.size > 0 ? null : Math.round(combinedMax * 1000) / 1000,
+    flashTimelineVerified: unverified.size === 0,
+    recommendation: flashSafe ? null : 'replace-with-static',
+  });
 }
 
 /* ---------------- one-hand reach ---------------- */

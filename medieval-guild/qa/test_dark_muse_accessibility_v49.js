@@ -78,6 +78,70 @@ const motionFull = planMotionReduction({ prefersReducedMotion: false, effects: [
 t('motion flash blocked for all', motionFull.ok && motionFull.plan[0].action === 'keep' && motionFull.plan[1].action === 'block');
 t('motion bad kind', !planMotionReduction({ prefersReducedMotion: true, effects: [{ id: 'a', kind: 'explode', durationMs: 1 }] }).ok);
 
+// DOT counterexample regression (WCAG 2.3.1 combined timeline): two
+// distinct effects at 3 flashes/s in the same second are each legal
+// alone but 6/s together — must not return flashSafe:true.
+const dualFlash = planMotionReduction({ prefersReducedMotion: false, effects: [
+  { id: 'flashA', kind: 'flash', durationMs: 1000, flashesPerSecond: 3 },
+  { id: 'flashB', kind: 'flash', durationMs: 1000, flashesPerSecond: 3 }] });
+t('combined dual 3/s unsafe', dualFlash.ok && !dualFlash.flashSafe
+  && dualFlash.combinedFlashesPerSecondMax === 6
+  && dualFlash.recommendation === 'replace-with-static'
+  && dualFlash.blocked.length === 2
+  && dualFlash.blocked.every(b => b.reason === 'flash-rate-combined' && b.recommendation === 'replace-with-static')
+  && dualFlash.plan.every(p => p.action === 'replace-with-static' && p.durationMs === 0 && p.replacement === 'static'));
+const dualFlashReduced = planMotionReduction({ prefersReducedMotion: true, effects: [
+  { id: 'flashA', kind: 'flash', durationMs: 1000, flashesPerSecond: 3 },
+  { id: 'flashB', kind: 'flash', durationMs: 1000, flashesPerSecond: 3 }] });
+t('combined dual 3/s unsafe reduced too', dualFlashReduced.ok && !dualFlashReduced.flashSafe
+  && dualFlashReduced.plan.every(p => p.action === 'replace-with-static'));
+const dualTwo = planMotionReduction({ prefersReducedMotion: false, effects: [
+  { id: 'a', kind: 'flash', durationMs: 1000, flashesPerSecond: 2 },
+  { id: 'b', kind: 'fade', durationMs: 1000, flashesPerSecond: 2 }] });
+t('combined 2+2/s unsafe', dualTwo.ok && !dualTwo.flashSafe && dualTwo.combinedFlashesPerSecondMax === 4);
+const dualBoundary = planMotionReduction({ prefersReducedMotion: false, effects: [
+  { id: 'a', kind: 'flash', durationMs: 1000, flashesPerSecond: 1.5 },
+  { id: 'b', kind: 'flash', durationMs: 1000, flashesPerSecond: 1.5 }] });
+t('combined exactly 3/s safe', dualBoundary.ok && dualBoundary.flashSafe
+  && dualBoundary.combinedFlashesPerSecondMax === 3 && dualBoundary.recommendation === null
+  && dualBoundary.plan.every(p => p.action === 'keep'));
+// Provably sequential (known starts, end == next start) stays allowed.
+const sequential = planMotionReduction({ prefersReducedMotion: false, effects: [
+  { id: 'a', kind: 'flash', durationMs: 1000, flashesPerSecond: 3, startMs: 0 },
+  { id: 'b', kind: 'flash', durationMs: 1000, flashesPerSecond: 3, startMs: 1000 }] });
+t('combined sequential 3/s safe', sequential.ok && sequential.flashSafe
+  && sequential.combinedFlashesPerSecondMax === 3 && sequential.plan.every(p => p.action === 'keep'));
+// Known overlap: only the overlapping pair is replaced, a later
+// sequential effect is untouched.
+const overlapKnown = planMotionReduction({ prefersReducedMotion: false, effects: [
+  { id: 'a', kind: 'flash', durationMs: 1000, flashesPerSecond: 3, startMs: 0 },
+  { id: 'b', kind: 'flash', durationMs: 1000, flashesPerSecond: 3, startMs: 500 },
+  { id: 'c', kind: 'flash', durationMs: 1000, flashesPerSecond: 3, startMs: 2000 }] });
+t('combined known overlap selective', overlapKnown.ok && !overlapKnown.flashSafe
+  && overlapKnown.combinedFlashesPerSecondMax === 6
+  && overlapKnown.plan[0].action === 'replace-with-static'
+  && overlapKnown.plan[1].action === 'replace-with-static'
+  && overlapKnown.plan[2].action === 'keep');
+// Unknown start cannot prove separation from a pinned effect.
+const unknownStart = planMotionReduction({ prefersReducedMotion: false, effects: [
+  { id: 'pinned', kind: 'flash', durationMs: 1000, flashesPerSecond: 3, startMs: 5000 },
+  { id: 'floating', kind: 'flash', durationMs: 1000, flashesPerSecond: 3 }] });
+t('combined unknown start fail-closed', unknownStart.ok && !unknownStart.flashSafe
+  && unknownStart.plan.every(p => p.action === 'replace-with-static'));
+// Unverifiable flash (no rate, or rate with zero duration) -> static.
+const unknownRate = planMotionReduction({ prefersReducedMotion: false, effects: [
+  { id: 'mystery', kind: 'flash', durationMs: 1000 }] });
+t('flash unknown rate static', unknownRate.ok && !unknownRate.flashSafe
+  && unknownRate.flashTimelineVerified === false && unknownRate.combinedFlashesPerSecondMax === null
+  && unknownRate.blocked[0].reason === 'flash-timeline-unverified'
+  && unknownRate.plan[0].action === 'replace-with-static');
+const zeroDuration = planMotionReduction({ prefersReducedMotion: false, effects: [
+  { id: 'instant', kind: 'flash', durationMs: 0, flashesPerSecond: 3 }] });
+t('flash zero duration static', zeroDuration.ok && !zeroDuration.flashSafe
+  && zeroDuration.plan[0].action === 'replace-with-static');
+t('motion bad startMs', !planMotionReduction({ prefersReducedMotion: false, effects: [
+  { id: 'a', kind: 'flash', durationMs: 1000, flashesPerSecond: 1, startMs: -1 }] }).ok);
+
 const reach = scoreOneHandReach({ viewport: vp390, hand: 'right', targets: goodTargets });
 t('reach bottom good', reach.ok && reach.pass && reach.score > 80);
 const reachTop = scoreOneHandReach({ viewport: vp390, hand: 'right', targets: [
@@ -121,6 +185,10 @@ const audit = auditMobileUx({
 });
 t('audit all pass', audit.ok && audit.pass && audit.sectionsRun === 5 && audit.sectionsPassed === 5);
 t('audit empty rejected', !auditMobileUx({}).ok);
+const auditDualFlash = auditMobileUx({ motion: { prefersReducedMotion: false, effects: [
+  { id: 'a', kind: 'flash', durationMs: 1000, flashesPerSecond: 3 },
+  { id: 'b', kind: 'flash', durationMs: 1000, flashesPerSecond: 3 }] } });
+t('audit combined flash fails', auditDualFlash.ok && !auditDualFlash.pass && auditDualFlash.sections.motion.flashSafe === false);
 
 // Input safety: throwing getter never runs, sparse array, prototype keys.
 let getterRan = false;
