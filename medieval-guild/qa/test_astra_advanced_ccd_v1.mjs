@@ -20,4 +20,10 @@ for(let i=0;i<200;i++){
   const r=sweep({p0:p,p1:p,a0,a1,b0,b1,radius:.01});
   assert.equal(r.kind!=='clear'&&r.lo<=t,true);
 }
-console.log('209 assertions passed');
+for(const key of ['p0','p1','a0','a1','b0','b1']){
+  for(let i=0;i<3;i++){
+    const v=[0,0,0];delete v[i];
+    assert.throws(()=>sweep({...base,[key]:v}),TypeError);
+  }
+}
+console.log('227 assertions passed');
