@@ -1,4 +1,4 @@
-// Dark Muse Engine v3.0.0 — knowledge distillation layer (v49 naming per
+// Dark Muse Engine v3.0.2 — knowledge distillation layer (v49 naming per
 // DarkChoco integration spec). Everything learned building this engine and
 // the game modules, distilled into structured knowledge the engine itself
 // can apply: each entry is rule + counterexample/example + check plan.
@@ -12,7 +12,8 @@
 // New work gets an auto-applied checklist generated from this knowledge.
 // Pure logic, no DOM, no Math.random, import 0: merging changes no game
 // behavior until staged wiring. Knowledge proposes; approval rules decide.
-export const ENGINE_VERSION = '3.0.1';
+export const ENGINE_VERSION = '3.0.2';
+export const CATALOG_VERSION = ENGINE_VERSION;
 export const MODULE_ID = 'dark_muse_knowledge';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -358,11 +359,23 @@ export function planChecklist(input) {
     items.push(Object.freeze({ id: e.id, category: e.category, rule: e.rule, check: e.check }));
     if (items.length > LIMITS.checklist) return fail('checklist-too-large');
   }
-  return ok({ tags: Object.freeze([...tags]), count: items.length, items: Object.freeze(items) });
+  return ok({ catalogVersion: CATALOG_VERSION, tags: Object.freeze([...tags]), requiredIds: Object.freeze(items.map((i) => i.id)), count: items.length, items: Object.freeze(items) });
 }
 
-// Evaluate checklist evidence: every item needs an explicit pass with
-// evidence; missing/skipped/unrun is hold, never pass (distilled rule).
+// Evaluate checklist evidence (v3.0.2, AstraGPT #486 counterexample):
+// self-reported evidence alone NEVER yields verdict 'pass'. All-pass with
+// well-formed evidenceRef but no verified gate is 'self-reported'.
+// Final 'pass' requires a gate object pinning catalogVersion, tags and the
+// canonical required-ID set (recomputed from tags), PR number, full 40-hex
+// commit SHA and testId + passing test result, plus explicit DOT and
+// GPT/ASTRA approvals each bound to that same PR/commit/version/testId.
+// Every evidenceRef must match the pinned PR/commit/testId, so invented
+// evidence, short/old commits, deleted required items and forged IDs hold.
+const FULL_SHA_RE = /^[0-9a-f]{40}$/;
+const CATALOG_IDS = new Set(KNOWLEDGE.map((e) => e.id));
+export const KNOWLEDGE_IDS = Object.freeze([...CATALOG_IDS]);
+const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+
 export function evaluateChecklist(input) {
   const s = snapshot(input);
   if (s === undefined || s === null || typeof s !== 'object' || Array.isArray(s)) return fail('invalid-input');
@@ -377,42 +390,92 @@ export function evaluateChecklist(input) {
   }
   const holds = [];
   const failures = [];
+  const reasons = [];
   const itemIds = new Set();
   for (const item of items) {
     if (!item || typeof item !== 'object' || !isId(item.id)) return fail('invalid-item');
+    if (itemIds.has(item.id)) return fail('duplicate-item', { id: item.id });
     itemIds.add(item.id);
+    if (!CATALOG_IDS.has(item.id)) { holds.push(item.id); reasons.push(`unknown-catalog-id:${item.id}`); continue; }
     const r = byId.get(item.id);
-    if (!r || r.status === 'not-run' || r.status === 'skipped') { holds.push(item.id); continue; }
+    if (!r || r.status === 'not-run' || r.status === 'skipped') { holds.push(item.id); reasons.push(`not-run:${item.id}`); continue; }
     if (r.status === 'pass') {
-      // Whitespace-only evidence is no evidence (DOT #486 counterexample).
-      // Evidence should link the PR/commit/test result it came from:
-      // evidenceRef {pr, commit, test} is validated when present.
       const ev = typeof r.evidence === 'string' ? r.evidence.trim() : '';
-      if (ev.length === 0 || r.evidence.length > LIMITS.textChars) { holds.push(item.id); continue; }
-      if (r.evidenceRef !== undefined) {
-        const ref = r.evidenceRef;
-        const validRef = ref && typeof ref === 'object' && !Array.isArray(ref)
-          && Number.isSafeInteger(ref.pr) && ref.pr > 0
-          && typeof ref.commit === 'string' && /^[0-9a-f]{7,40}$/.test(ref.commit)
-          && typeof ref.test === 'string' && ref.test.trim().length > 0 && ref.test.length <= LIMITS.textChars;
-        if (!validRef) holds.push(item.id);
-      }
+      if (ev.length === 0 || r.evidence.length > LIMITS.textChars) { holds.push(item.id); reasons.push(`missing-evidence:${item.id}`); continue; }
+      const ref = r.evidenceRef;
+      const validRef = ref && typeof ref === 'object' && !Array.isArray(ref)
+        && Number.isSafeInteger(ref.pr) && ref.pr > 0
+        && typeof ref.commit === 'string' && FULL_SHA_RE.test(ref.commit)
+        && isId(ref.testId);
+      if (!validRef) { holds.push(item.id); reasons.push(`invalid-evidence-ref:${item.id}`); }
       continue;
     }
     if (r.status === 'fail') { failures.push(item.id); continue; }
     return fail('invalid-status', { id: item.id });
   }
-  // Results outside the checklist (e.g. save/reconnect failures) must
-  // surface as warnings and hold the verdict, never silently pass.
   const warnings = [];
   for (const r of results) {
     if (itemIds.has(r.id)) continue;
     if (!['pass', 'fail', 'not-run', 'skipped'].includes(r.status)) return fail('invalid-status', { id: r.id });
     warnings.push(Object.freeze({ id: r.id, status: r.status, reason: 'unexpected-result' }));
   }
-  if (failures.length > 0) return ok({ verdict: 'fail', failures: Object.freeze(failures), holds: Object.freeze(holds), warnings: Object.freeze(warnings) });
-  if (holds.length > 0 || warnings.length > 0) return ok({ verdict: 'hold', holds: Object.freeze(holds), warnings: Object.freeze(warnings) });
-  return ok({ verdict: 'pass', count: items.length, warnings: Object.freeze([]) });
+  if (warnings.length > 0) reasons.push('unexpected-result');
+  if (failures.length > 0) return ok({ verdict: 'fail', finalPass: false, failures: Object.freeze(failures), holds: Object.freeze(holds), warnings: Object.freeze(warnings), reasons: Object.freeze(reasons) });
+  if (holds.length > 0 || warnings.length > 0) return ok({ verdict: 'hold', finalPass: false, holds: Object.freeze(holds), warnings: Object.freeze(warnings), reasons: Object.freeze(reasons) });
+
+  // All submitted items pass with well-formed refs. Without a verified
+  // gate this is only self-reported, however convincing the strings look.
+  const gate = s.gate;
+  const meta = gate ?? s.checklist;
+  if (meta === undefined) {
+    return ok({ verdict: 'self-reported', finalPass: false, count: items.length, warnings: Object.freeze([]), reasons: Object.freeze(['no-verified-gate']) });
+  }
+  const gateReasons = [];
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) gateReasons.push('invalid-gate');
+  else {
+    if (meta.catalogVersion !== CATALOG_VERSION) gateReasons.push('catalog-version-mismatch');
+    const planned = Array.isArray(meta.tags) ? planChecklist({ tags: meta.tags }) : fail('invalid-tags');
+    if (!planned.ok) gateReasons.push('invalid-gate-tags');
+    else {
+      if (!Array.isArray(meta.requiredIds) || !meta.requiredIds.every(isId)
+        || new Set(meta.requiredIds).size !== meta.requiredIds.length
+        || !sameSet([...meta.requiredIds], [...planned.requiredIds])) gateReasons.push('required-ids-mismatch');
+      const missing = planned.requiredIds.filter((id) => !itemIds.has(id));
+      if (missing.length > 0) gateReasons.push(`missing-required:${missing.join(',')}`);
+      const extra = [...itemIds].filter((id) => !planned.requiredIds.includes(id));
+      if (extra.length > 0) gateReasons.push(`extra-items:${extra.join(',')}`);
+    }
+  }
+  if (gate === undefined) {
+    // Canonical checklist supplied but no reviewer gate: deletion/forgery
+    // above holds; a clean set is still only self-reported.
+    if (gateReasons.length > 0) return ok({ verdict: 'hold', finalPass: false, holds: Object.freeze([]), warnings: Object.freeze([]), reasons: Object.freeze(gateReasons) });
+    return ok({ verdict: 'self-reported', finalPass: false, count: items.length, warnings: Object.freeze([]), reasons: Object.freeze(['no-verified-gate']) });
+  }
+  if (gate && typeof gate === 'object' && !Array.isArray(gate)) {
+    if (!Number.isSafeInteger(gate.pr) || gate.pr <= 0) gateReasons.push('invalid-gate-pr');
+    if (typeof gate.commit !== 'string' || !FULL_SHA_RE.test(gate.commit)) gateReasons.push('invalid-gate-commit');
+    if (!isId(gate.testId)) gateReasons.push('invalid-gate-test-id');
+    const tr = gate.testResult;
+    if (!tr || typeof tr !== 'object' || tr.status !== 'pass'
+      || !Number.isSafeInteger(tr.passed) || !Number.isSafeInteger(tr.total)
+      || tr.total <= 0 || tr.passed !== tr.total) gateReasons.push('test-result-not-pass');
+    for (const item of items) {
+      const ref = byId.get(item.id).evidenceRef;
+      if (ref.pr !== gate.pr || ref.commit !== gate.commit || ref.testId !== gate.testId) {
+        gateReasons.push(`evidence-ref-mismatch:${item.id}`);
+      }
+    }
+    const approvals = Array.isArray(gate.approvals) ? gate.approvals : [];
+    const approvedBy = (names) => approvals.some((a) => a && typeof a === 'object'
+      && names.includes(a.reviewer) && a.decision === 'approve'
+      && a.pr === gate.pr && a.commit === gate.commit
+      && a.catalogVersion === CATALOG_VERSION && a.testId === gate.testId);
+    if (!approvedBy(['DOT'])) gateReasons.push('missing-dot-approval');
+    if (!approvedBy(['GPT', 'ASTRA', 'ASTRAGPT'])) gateReasons.push('missing-gpt-approval');
+  }
+  if (gateReasons.length > 0) return ok({ verdict: 'hold', finalPass: false, holds: Object.freeze([]), warnings: Object.freeze([]), reasons: Object.freeze(gateReasons) });
+  return ok({ verdict: 'pass', finalPass: true, count: items.length, warnings: Object.freeze([]), reasons: Object.freeze([]) });
 }
 
 // Add a newly learned rule: structured, deduplicated, capped. Learning
