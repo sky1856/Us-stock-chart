@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {validateCatalog,planUnlockCosmetic,planApplyTransmog,planDye,DYE_PALETTES} from '../src/rpg/cosmetic_transmog_wardrobe_v49.js';
+let n=0;const t=(a,f)=>{f();n++;};
+t('catalog 24 palettes',()=>{assert.equal(validateCatalog().ok,true);assert.equal(DYE_PALETTES.length,24);});
+t('unlock',()=>{const r=planUnlockCosmetic({cosmeticId:'helm_ash',level:1,ownedCosmeticIds:[]});assert.equal(r.ok,true);assert.deepEqual(r.nextOwnedCosmeticIds,['helm_ash']);});
+t('unlock gate/duplicate',()=>{assert.equal(planUnlockCosmetic({cosmeticId:'helm_crown',level:1,ownedCosmeticIds:[]}).reason,'level-locked');assert.equal(planUnlockCosmetic({cosmeticId:'helm_ash',level:1,ownedCosmeticIds:['helm_ash']}).duplicate,true);});
+t('apply cape cosmetic only',()=>{const r=planApplyTransmog({slot:'cape',cosmeticId:'cape_blood',paletteId:'dye_01',ownedCosmeticIds:['cape_blood'],ownedPaletteIds:['dye_01']});assert.equal(r.ok,true);assert.equal(r.affectsStats,false);assert.match(r.note,/cosmetic-only/);});
+t('slot mismatch/not owned',()=>{assert.equal(planApplyTransmog({slot:'helm',cosmeticId:'cape_blood',paletteId:null,ownedCosmeticIds:['cape_blood'],ownedPaletteIds:[]}).reason,'slot-mismatch');assert.equal(planApplyTransmog({slot:'helm',cosmeticId:'helm_ash',paletteId:null,ownedCosmeticIds:[],ownedPaletteIds:[]}).reason,'not-owned');});
+const dye={cosmeticId:'helm_ash',paletteId:'dye_01',level:1,silver:100,eventId:'evt-1',ownedCosmeticIds:['helm_ash'],receipts:[]};
+t('dye',()=>{const r=planDye(dye);assert.equal(r.ok,true);assert.equal(r.nextSilver,80);});
+t('dye duplicate zero',()=>assert.equal(planDye({...dye,receipts:['wardrobe_dye:evt-1:helm_ash:dye_01']}).silverCost,0));
+t('dye event reuse',()=>assert.equal(planDye({...dye,receipts:['wardrobe_dye:evt-1:helm_ash:dye_02']}).reason,'event-reuse'));
+t('getter',()=>{let c=0;const o={...dye};Object.defineProperty(o,'silver',{get(){c++;throw 0;}});assert.equal(planDye(o).ok,false);assert.equal(c,0);});
+t('sparse/proto/huge',()=>{const a=[];a.length=1;assert.equal(planDye({...dye,receipts:a}).ok,false);assert.equal(planUnlockCosmetic({cosmeticId:'constructor',level:1,ownedCosmeticIds:[]}).ok,false);assert.equal(planDye({...dye,silver:1e250}).ok,false);});
+t('ledger cap',()=>assert.equal(planDye({...dye,receipts:Array.from({length:1000},(_,i)=>'o:'+i)}).reason,'save-capacity'));
+console.log(`NNN5 QA ${n} pass, 0 fail`);
