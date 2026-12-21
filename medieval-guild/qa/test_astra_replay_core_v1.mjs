@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {recordReplay,verifyReplay,checksum} from '../src/dungeon/astra_replay_core_v1.mjs';
+const config={initialState:{x:0},seed:0,stepMs:16,inputs:Array.from({length:1000},(_,i)=>i)};
+const step=(s,i,c)=>({x:s.x+i+c.random()});
+const tape=recordReplay(config,step);
+assert.deepEqual(tape,recordReplay(config,step));
+assert.equal(verifyReplay(JSON.parse(JSON.stringify(tape)),step).ok,true);
+assert.equal(verifyReplay(tape,(s,i,c)=>({x:step(s,i,c).x+(i===50?1:0)})).tick,50);
+assert.equal(config.initialState.x,0);
+assert.equal(checksum({a:1,b:2}),checksum({b:2,a:1}));
+assert.throws(()=>recordReplay({...config,seed:-1},step));
+assert.throws(()=>recordReplay({...config,stepMs:0},step));
+assert.throws(()=>recordReplay(config,()=>NaN));
+assert.throws(()=>verifyReplay({...tape,frames:[]},step));
+assert.equal(verifyReplay(recordReplay({...config,inputs:[]},step),step).ok,true);
+console.log('10 assertions passed; 1000 fixed ticks');
