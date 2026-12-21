@@ -218,8 +218,32 @@ export function atomicSaveSpec(fields) {
   return `${snap.value.join('+')}를 한 번의 저장으로 원자 반영하고, 저장 성공 전에는 확정으로 표시하지 않는다.`;
 }
 
-// 은화: 기존 소수 잔액을 거부하지 않고 센트 정수 연산으로 정확히 보존한다.
-// 화면 표시는 정수 내림만 사용한다.
+// 은화: 장부는 기존 저장 정밀도(최대 소수 8자리, 예: 287.20896)를 그대로
+// 보존하고, 화면 표시만 정수 내림으로 분리한다. 신규 증감(delta)은 센트
+// 단위만 허용해 새 소수 잔여를 만들지 않는다.
+export const SILVER_DECIMAL_PLACES = 8;
+export const SILVER_UNITS_PER_SILVER = 10 ** SILVER_DECIMAL_PLACES;
+
+// 십진 문자열 기준으로 파싱해 부동소수 오차 없이 단위 정수로 바꾼다.
+export function silverToUnits(silver) {
+  if (!isFiniteNumber(silver, 0)) return null;
+  const text = String(silver);
+  const match = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(text);
+  if (!match) return null;
+  const digits = match[1] + (match[2] ?? '');
+  const exponent = Number(match[3] ?? 0) - (match[2] ?? '').length + SILVER_DECIMAL_PLACES;
+  if (exponent < 0) return null; // 소수 8자리 초과 정밀도는 장부에 담을 수 없다
+  const unitsText = digits.replace(/^0+(?=\d)/, '') + '0'.repeat(exponent);
+  if (unitsText.length > 16) return null;
+  const units = Number(unitsText);
+  return Number.isSafeInteger(units) ? units : null;
+}
+
+export function unitsToSilver(units) {
+  return isInt(units, 0) ? units / SILVER_UNITS_PER_SILVER : null;
+}
+
+// 센트 단위로 정확히 떨어지는 값만 변환한다(하위 정밀도 잔액은 null).
 export function silverToCents(silver, maxSilver = Number.MAX_SAFE_INTEGER / 100) {
   if (!isFiniteNumber(silver, 0, maxSilver)) return null;
   const scaled = silver * 100;
@@ -232,34 +256,35 @@ export function centsToSilver(cents) {
   return isInt(cents, 0) ? cents / 100 : null;
 }
 
+// 화면 표시 전용: 장부 정밀도와 무관하게 정수 내림만 반환한다.
 export function silverDisplay(silver) {
-  const cents = silverToCents(silver);
-  return cents === null ? null : Math.floor(cents / 100);
+  return isFiniteNumber(silver, 0) ? Math.floor(silver) : null;
 }
 
 export function planSilverDelta(raw) {
   const snap = snapshotData(raw);
   if (!snap.ok || !isPlainObject(snap.value)) return fail('wallet-shape');
   const { silver, deltaSilver } = snap.value;
-  const cents = silverToCents(silver);
-  if (cents === null) {
-    const huge = isFiniteNumber(silver) && silver > Number.MAX_SAFE_INTEGER / 100;
+  const units = silverToUnits(silver);
+  if (units === null) {
+    const huge = isFiniteNumber(silver, 0)
+      && silver > Number.MAX_SAFE_INTEGER / SILVER_UNITS_PER_SILVER;
     return fail(huge ? 'save-capacity' : 'wallet-shape');
   }
   if (!isFiniteNumber(deltaSilver)) return fail('wallet-shape');
   const deltaCents = Math.round(deltaSilver * 100);
   if (!Number.isSafeInteger(deltaCents)
     || Math.abs(deltaSilver * 100 - deltaCents) > 1e-6) return fail('wallet-shape');
-  const nextCents = cents + deltaCents;
-  if (!Number.isSafeInteger(nextCents)) return fail('save-capacity');
-  if (nextCents < 0) return fail('insufficient-silver', { silver, silverDisplay: silverDisplay(silver) });
-  const nextSilver = centsToSilver(nextCents);
+  const nextUnits = units + deltaCents * (SILVER_UNITS_PER_SILVER / 100);
+  if (!Number.isSafeInteger(nextUnits)) return fail('save-capacity');
+  if (nextUnits < 0) return fail('insufficient-silver', { silver, silverDisplay: silverDisplay(silver) });
+  const nextSilver = unitsToSilver(nextUnits);
   return {
     ok: true,
     silver,
     deltaSilver: deltaCents / 100,
     nextSilver,
-    nextSilverDisplay: Math.floor(nextCents / 100),
+    nextSilverDisplay: Math.floor(nextUnits / SILVER_UNITS_PER_SILVER),
   };
 }
 

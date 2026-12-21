@@ -62,11 +62,41 @@ t('실행+보상 원자 누적', () => {
   assert.equal(r.outputs.boss.record, 'boss_defeat:blood_lord');
 });
 t('중복 영수증 지급 0', () => {
-  const r = runAssembly(reg, plan, { amount: 10, event_id: 'evt_1' },
+  const r = runAssembly(reg, plan, { amount: 5, event_id: 'evt_1' },
     { silver: 121, receiptIds: ['block_reward:evt_1'] });
   assert.equal(r.ok, true);
   assert.equal(r.silver, 121);
   assert.equal(r.trace[1].duplicate, true);
+  // DOT 반례: 잔액은 그대로인데 paid가 요청액(10)으로 나가면 안 된다.
+  assert.equal(r.outputs.pay.paid, 0);
+  assert.equal(r.outputs.pay.requested, 10);
+});
+t('pay.paid를 다음 블록에 연결해도 중복 지급으로 오해하지 않는다', () => {
+  const echo = defineBlock(
+    { id: 'echo_paid', labelKo: '지급 확인', inputs: { amount: 'silver' }, outputs: { amount: 'silver' } },
+    ({ amount }) => ({ ok: true, outputs: { amount } }),
+  ).block;
+  const reg3 = createBuiltinRegistry([echo]);
+  const p3 = planAssembly(reg3, [
+    { step: 'pay', block: 'silver_reward', bind: { amount: { value: 10 }, event_id: { value: 'evt_1' } } },
+    { step: 'echo', block: 'echo_paid', bind: { amount: 'pay.paid' } },
+  ]).plan;
+  const dup = runAssembly(reg3, p3, {}, { silver: 121, receiptIds: ['block_reward:evt_1'] });
+  assert.equal(dup.outputs.echo.amount, 0);
+  assert.equal(dup.silver, 121);
+  const fresh = runAssembly(reg3, p3, {}, { silver: 121, receiptIds: [] });
+  assert.equal(fresh.outputs.echo.amount, 10);
+  assert.equal(fresh.silver, 131);
+});
+t('기존 소수 5자리 잔액도 엔진 보상에서 정밀도 보존 (#438 연동)', () => {
+  const r = runAssembly(reg, plan, { amount: 5, event_id: 'evt_precise' },
+    { silver: 287.20896, receiptIds: [] });
+  assert.equal(r.ok, true);
+  assert.equal(r.silver, 297.20896);
+  const restored = JSON.parse(JSON.stringify({ silver: r.silver, receiptIds: r.receiptIds }));
+  const again = runAssembly(reg, plan, { amount: 5, event_id: 'evt_precise' }, restored);
+  assert.equal(again.silver, 297.20896);
+  assert.equal(again.outputs.pay.paid, 0);
 });
 t('단계 실패 시 원자 롤백', () => {
   const boom = defineBlock(
