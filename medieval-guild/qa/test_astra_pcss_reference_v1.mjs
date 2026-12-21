@@ -14,4 +14,7 @@ for(let i=1;i<=500;i++){
  assert.equal(p.radius>=0&&p.radius<=10,true);
  assert.equal(p.radius>=shadowPenumbra({...b,receiver:5+(i-1)/10,searchDepths:[5]}).radius,true);
 }
-console.log('1008 assertions passed');
+assert.throws(()=>shadowPenumbra({receiver:1e160,searchDepths:[1e-160],lightRadius:1e-160,maxRadius:1e200}),TypeError);
+assert.throws(()=>filterShadow({receiver:1e-13,depths:[1]}),TypeError);
+assert.equal(shadowPenumbra({receiver:1e12,searchDepths:[1e-12],lightRadius:1e12,maxRadius:1e12}).radius,1e12);
+console.log('1011 assertions passed');
