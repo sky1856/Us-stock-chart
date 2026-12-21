@@ -1,4 +1,4 @@
-// Dark Muse Engine v2.8.0 autonomous build QA (independent Node).
+// Dark Muse Engine v2.8.1 autonomous build QA (independent Node).
 import {
   ENGINE_VERSION, BLOCK_META, AUTO_SCOPE, APPROVAL_REQUIRED,
   parseInstruction, planBlueprint, planGeneration, planSelfReview,
@@ -8,7 +8,7 @@ import {
 let pass = 0; let failCount = 0;
 const check = (name, cond) => { if (cond) pass++; else { failCount++; console.log('FAIL', name); } };
 
-check('version', ENGINE_VERSION === '2.8.0' && BLOCK_META.kind === 'pure' && Object.isFrozen(BLOCK_META));
+check('version', ENGINE_VERSION === '2.8.1' && BLOCK_META.kind === 'pure' && Object.isFrozen(BLOCK_META));
 
 // Parsing: block, files, rules, prohibitions extracted deterministically.
 const parsed = parseInstruction({
@@ -87,6 +87,17 @@ check('sparse rejected', !recordRun({ fingerprint: 'abcd1234', status: 'x', hist
 check('proto key rejected', !approvalGate(JSON.parse('{"action":"merge","__proto__":{}}')).ok
   || approvalGate({ action: 'merge' }).decision === 'needs-approval');
 check('huge number rejected', !recordRun({ fingerprint: 'abcd1234', status: 'x', history: [{ n: Number.MAX_VALUE }] }).ok);
+
+// DOT 7917824607 contract: actual #473 finding shape must hold next stage.
+const dot473 = planSelfReview({ rounds: [{ source: 'x' }] },
+  { audit: () => ({ completed: true, findings: [{ check: 'block-meta', severity: 'blocker', evidence: 'MODULE_ID missing', suggestion: 'export MODULE_ID' }] }) });
+check('dot473 blocker not clean', dot473.status === 'escalate' && dot473.next === 'human-review');
+check('dot473 major blocks', planSelfReview({ rounds: [{ source: 'x' }] },
+  { audit: () => ({ completed: true, findings: [{ check: 'hidden-import', severity: 'major', evidence: 'import', suggestion: 'deps' }] }) }).status === 'escalate');
+check('unknown severity held', !planSelfReview({ rounds: [{ source: 'x' }] },
+  { audit: () => ({ completed: true, findings: [{ check: 'x', severity: 'critical-ish', evidence: 'e', suggestion: 's' }] }) }).ok);
+check('minor info clean', planSelfReview({ rounds: [{ source: 'x' }] },
+  { audit: () => ({ completed: true, findings: [{ check: 'a', severity: 'minor' }, { check: 'b', severity: 'info' }] }) }).status === 'clean');
 
 console.log(`QA ${pass}/${pass + failCount} PASS`);
 if (failCount) process.exit(1);

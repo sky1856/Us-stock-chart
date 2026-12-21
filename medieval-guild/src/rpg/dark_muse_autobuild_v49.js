@@ -1,4 +1,4 @@
-// Dark Muse Engine v2.8.0 — autonomous build layer (v49 naming per
+// Dark Muse Engine v2.8.1 — autonomous build layer (v49 naming per
 // DarkChoco integration spec). Goal (user directive 2026-12-22): the engine
 // itself turns CHOCO's assignment text into a build plan, without Muse in
 // the loop for each step: instruction parsing (block name, files, rules,
@@ -12,7 +12,7 @@
 // import 0 (deps injected): merging changes no game behavior until staged
 // wiring. Every output is a plan object; executing writes stays with the
 // caller under the existing approval rules.
-export const ENGINE_VERSION = '2.8.0';
+export const ENGINE_VERSION = '2.8.1';
 export const MODULE_ID = 'dark_muse_autobuild';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -31,6 +31,11 @@ export const APPROVAL_REQUIRED = Object.freeze([
   'spend-money', 'publish', 'change-economy-rules', 'external-send',
   'bypass-approval-card',
 ]);
+// Common severity/audit spec shared with #473 autoreview (DOT 7917824607):
+// blocker/major block, minor/info do not; legacy error/high map to
+// blocker/major. An unregistered severity never auto-passes: it holds.
+export const SEVERITIES = Object.freeze(['blocker', 'major', 'minor', 'info']);
+export const LEGACY_SEVERITY = Object.freeze({ error: 'blocker', high: 'major', warn: 'minor', low: 'info' });
 export const TEMPLATES = Object.freeze(['catalog', 'reward', 'assembly', 'pure-logic', 'lifecycle']);
 const STOP_WORDS = Object.freeze(['중단', '빼', '그만해도 되겠다', 'stop', 'halt']);
 
@@ -200,7 +205,12 @@ export function planSelfReview(input, deps) {
     if (!result || result.completed !== true || !Array.isArray(result.findings)) {
       return fail('audit-unconfirmed', { round: i, status: 'hold-audit-unconfirmed' });
     }
-    const blocking = result.findings.filter((f) => f && (f.severity === 'error' || f.severity === 'high'));
+    const graded = result.findings.map((f) => (f && typeof f === 'object'
+      ? (SEVERITIES.includes(f.severity) ? f.severity : LEGACY_SEVERITY[f.severity] || null) : null));
+    if (graded.includes(null)) {
+      return fail('unknown-severity', { round: i, status: 'hold-unknown-severity', next: 'human-review' });
+    }
+    const blocking = result.findings.filter((f, j) => graded[j] === 'blocker' || graded[j] === 'major');
     history.push(Object.freeze({ round: i, findings: result.findings.length, blocking: blocking.length }));
     if (blocking.length === 0) {
       return ok({ status: 'clean', roundsUsed: i + 1, history: Object.freeze(history), next: 'request-dot-review' });
