@@ -249,7 +249,7 @@ export function runAssembly(rawRegistry, rawPlan, rawInput, rawContext) {
         ? resultSnap.value.reason : 'block-failed';
       return { ok: false, reason, step: step.step, ...original, trace };
     }
-    const outputs = resultSnap.value.outputs ?? {};
+    let outputs = resultSnap.value.outputs ?? {};
     if (!isPlainObject(outputs)) return { ok: false, reason: 'output-shape', step: step.step, ...original, trace };
     for (const [port, type] of Object.entries(block.outputs)) {
       if (!Object.prototype.hasOwnProperty.call(outputs, port) || !checkPortValue(type, outputs[port])) {
@@ -282,6 +282,12 @@ export function runAssembly(rawRegistry, rawPlan, rawInput, rawContext) {
         if (!moved.ok) return { ok: false, reason: moved.reason, step: step.step, ...original, trace };
         silver = moved.nextSilver;
       }
+      // 중복 영수증이면 실제 지급은 0이다. 다음 블록이 outputs.paid를 실제
+      // 지급으로 오해하지 않도록 엔진이 paid를 0으로 확정한다(요청액은
+      // 블록이 requested 포트로 따로 노출한다).
+      if (duplicate && Object.prototype.hasOwnProperty.call(outputs, 'paid')) {
+        outputs = { ...outputs, paid: 0 };
+      }
     }
     outputsByStep[step.step] = outputs;
     trace.push(Object.freeze({ step: step.step, block: step.block, duplicate }));
@@ -311,9 +317,10 @@ export function describeAssembly(rawRegistry, rawPlan) {
 export function builtinBlocks() {
   const defs = [
     defineBlock({ id: 'silver_reward', labelKo: '은화 보상', effect: 'reward',
-      inputs: { amount: 'silver', event_id: 'string' }, outputs: { paid: 'silver' } },
+      inputs: { amount: 'silver', event_id: 'string' },
+      outputs: { paid: 'silver', requested: 'silver' } },
     ({ amount, event_id }) => ({
-      ok: true, outputs: { paid: amount },
+      ok: true, outputs: { paid: amount, requested: amount },
       effect: { silverDelta: amount, receipt: { prefix: 'block_reward:', parts: [event_id] } },
     })),
     defineBlock({ id: 'catalog_check', labelKo: '카탈로그 검사', effect: 'query',
