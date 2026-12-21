@@ -174,3 +174,34 @@ export function planChoice(rawState,choiceId){
   const s=snap(rawState);
   return planShrineDialogue({...s,requestedContext:c.nextContext});
 }
+
+// v77 성소 버튼 연결 계약(닷 검수): 본편 버튼은 이 상태를 그대로 써서
+// disabled/aria-disabled와 안내 문구를 표시해야 한다. 잠긴 버튼을 눌러도 대사가 열리지 않는다.
+export const SHRINE_BUTTON_CONTRACT =
+  'v77 성소 버튼은 planShrineButtonState의 disabled를 버튼 disabled·aria-disabled에, messageKo를 안내 문구에 그대로 연결한다';
+export function planShrineButtonState(rawState){
+  const s=snap(rawState);
+  if(!s||typeof s!=='object'||Array.isArray(s)) return {ok:false,reason:'shape',buttons:[]};
+  if(!isInt(s.level,1,99)) return {ok:false,reason:'level',buttons:[]};
+  const records=s.records===undefined?[]:s.records;
+  if(!Array.isArray(records)||records.some(r=>typeof r!=='string'||r.length>80))
+    return {ok:false,reason:'records',buttons:[]};
+  const hasBoss=records.includes(BOSS_RECORD);
+  const buttons=SHRINE_DIALOGUES.map(d=>{
+    const ui=levelGateUi(s.level,d.minLevel);
+    const recordLocked=!!d.requiresRecord&&!hasBoss;
+    const disabled=ui.locked||recordLocked;
+    return {
+      context:d.context, dialogueId:d.id, minLevel:d.minLevel, level:s.level,
+      locked:disabled, disabled, ariaDisabled:disabled,
+      levelsNeeded:ui.levelsNeeded,
+      requiresRecord:d.requiresRecord, hasRecord:d.requiresRecord?hasBoss:true,
+      labelKo:recordLocked?'아즈고라스 격파 후 열립니다':ui.labelKo,
+      messageKo:recordLocked
+        ? '아즈고라스 격파 기록이 있어야 열립니다'
+        : ui.messageKo,
+    };
+  });
+  return {ok:true,level:s.level,buttons,contract:SHRINE_BUTTON_CONTRACT,
+    verification:VERIFICATION_LEVELS.module};
+}
