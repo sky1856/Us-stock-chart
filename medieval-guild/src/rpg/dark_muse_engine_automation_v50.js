@@ -6,13 +6,18 @@
 // 5) 실행 결과(성공/실패)를 온라인 학습해 종류별 우선순위 가중치를 조정한다.
 // 학습은 가벼운 온라인 로지스틱식 가중치 갱신이다. 외부 모델·네트워크 없이
 // 결정론적으로 동작하며, 같은 큐+상태는 항상 같은 계획을 낸다.
+// 완료 기록 계약(DOT #453 보완): 파일 생성(계획)만으로는 완료가 아니다.
+// runAutomation이 반환하는 체크포인트는 생성분을 pendingIds로만 기록하고
+// completedIds에는 넣지 않는다. 두 파일이 실제로 저장되고 내용 지문이
+// 검증되고 QA가 통과했다는 영수증(receipt)을 confirmAutomationCompletion이
+// 확인한 뒤에만 completedIds에 기록한다. 쓰기 직전/도중 중단돼도 체크포인트
+// 재개 시 pending분은 already-completed로 건너뛰지 않고 다시 생성한다.
 // 순수 ES module: DOM/Math.random/네트워크/파일시스템 접근 없음.
-// 파일 쓰기·QA 실행·PR 생성은 호출 측(자동화 러너) 몫이고, 이 모듈은 계획과
-// 생성 결과·다음 체크포인트만 반환한다.
+// 파일 쓰기·QA 실행은 deps로 주입받는 executeAutomationRun 러너 몫이다.
 
 import {
   VERIFICATION_LEVELS, snapshotData, isPlainObject, isId, isInt,
-  isFiniteNumber, fail, clampNumber,
+  isFiniteNumber, fail, clampNumber, hashString32,
 } from './common_module_core_v49.js';
 import {
   FACTORY_VERSION, BLUEPRINT_KINDS, MAX_BATCH,
@@ -21,7 +26,18 @@ import {
 
 export { VERIFICATION_LEVELS };
 export const ENGINE_NAME_KO = '다크뮤즈엔진';
-export const AUTOMATION_VERSION = 'dark-muse-engine-v0.5.0';
+export const MODULE_ID = 'dark_muse_engine_automation_v50';
+export const MODULE_VERSION = '0.5.1';
+export const BLOCK_META = Object.freeze({
+  moduleId: MODULE_ID,
+  version: MODULE_VERSION,
+  kind: 'automation',
+  purity: 'pure-plan+injected-lifecycle',
+  lifecycle: 'plan-write-verify-qa-confirm',
+  dependencies: Object.freeze(['common_module_core_v49', 'block_factory_generator_v49']),
+  completionRule: 'completed-only-after-write-verify-qa-receipt',
+});
+export const AUTOMATION_VERSION = `dark-muse-engine-v${MODULE_VERSION}`;
 export const MAX_QUEUE = 500;
 export const DEFAULT_MAX_RETRIES = 2;
 const WEIGHT_MIN = 0.5;
@@ -36,6 +52,7 @@ export function createAutomationState() {
   return Object.freeze({
     version: AUTOMATION_VERSION,
     completedIds: Object.freeze([]),
+    pendingIds: Object.freeze([]), // 생성됐지만 쓰기·검증·QA 미확인 (완료 아님)
     failures: Object.freeze([]), // [{id, reason, attempts}]
     weights: Object.freeze(defaultWeights()),
     runs: 0,
@@ -48,10 +65,14 @@ function normalizeState(raw) {
   if (!snap.ok || !isPlainObject(snap.value)) return fail('automation-state-shape');
   const s = snap.value;
   const completedIds = s.completedIds ?? [];
+  const pendingIds = s.pendingIds ?? [];
   const failures = s.failures ?? [];
   const weightsIn = s.weights ?? {};
   if (!Array.isArray(completedIds) || !completedIds.every((id) => isId(id))
     || new Set(completedIds).size !== completedIds.length
+    || !Array.isArray(pendingIds) || !pendingIds.every((id) => isId(id))
+    || new Set(pendingIds).size !== pendingIds.length
+    || pendingIds.some((id) => completedIds.includes(id))
     || !Array.isArray(failures) || !isPlainObject(weightsIn)
     || !isInt(s.runs ?? 0, 0, 1000000)) return fail('automation-state-shape');
   const weights = defaultWeights();
@@ -75,6 +96,7 @@ function normalizeState(raw) {
     state: {
       version: AUTOMATION_VERSION,
       completedIds: completedIds.slice(),
+      pendingIds: pendingIds.slice(),
       failures: cleanFailures,
       weights,
       runs: s.runs ?? 0,
@@ -169,9 +191,11 @@ export function planAutomationRun(rawQueue, rawState, rawOptions) {
     version: AUTOMATION_VERSION,
     factory: FACTORY_VERSION,
     batches,
+    pendingIds: stateResult.state.pendingIds.slice(),
     ready: queue.ready.map((item) => ({
       id: item.blueprint.id, kind: item.blueprint.kind,
       score: item.score, attempts: item.attempts,
+      resumed: stateResult.state.pendingIds.includes(item.blueprint.id),
     })),
     skipped: queue.skipped,
     deadLetter: queue.deadLetter,
@@ -201,9 +225,26 @@ export function learnFromOutcomes(rawState, rawOutcomes) {
   };
 }
 
-// 자동 실행 1회: 준비된 설계도를 배치로 찍고, 다음 체크포인트를 반환한다.
-// 무효 설계도는 격리(invalid)되고 나머지는 계속 진행한다. 같은 체크포인트로
-// 다시 실행하면 완료분은 건너뛰므로 중단 후 재개해도 중복 생성하지 않는다.
+// 파일 내용 지문: 러너가 저장 후 다시 읽은 내용이 생성 내용과 같은지
+// 영수증으로 대조하는 데 쓴다. 내용이 문자열이 아니면 null(fail-closed).
+export function fingerprintFileContent(content) {
+  if (typeof content !== 'string') return null;
+  let acc = 'darkmuse-automation';
+  for (let i = 0; i < content.length; i += 8000) {
+    acc = hashString32(`${acc}|${content.slice(i, i + 8000)}`).toString(16);
+  }
+  return `${content.length}:${acc.padStart(8, '0')}`;
+}
+
+function ownData(obj, key) {
+  if (!obj || typeof obj !== 'object') return undefined;
+  const d = Object.getOwnPropertyDescriptor(obj, key);
+  return d && 'value' in d ? d.value : undefined;
+}
+
+// 자동 실행 1회(생성 계획): 준비된 설계도를 배치로 찍어 파일 내용과
+// pending 영수증 틀을 반환한다. 이 단계에서는 아무것도 완료로 기록하지
+// 않는다. 반환 체크포인트로 재개하면 pending분은 다시 생성된다.
 export function runAutomation(rawQueue, rawState, rawOptions) {
   const stateResult = normalizeState(rawState);
   if (!stateResult.ok) return stateResult;
@@ -240,19 +281,15 @@ export function runAutomation(rawQueue, rawState, rawOptions) {
     generatedIds.push(...chunk.map((item) => item.blueprint.id));
   }
 
-  const kindById = new Map(queue.ready.map((item) => [item.blueprint.id, item.blueprint.kind]));
-  const outcomes = [
-    ...generatedIds.map((id) => ({ kind: kindById.get(id), ok: true })),
-    ...batchFailures.map((f) => ({ kind: f.kind, ok: false })),
-    ...queue.invalid
-      .filter((entry) => entry.id && kindById.has(entry.id))
-      .map((entry) => ({ kind: kindById.get(entry.id), ok: false })),
-  ];
-  const learned = learnFromOutcomes(state, outcomes);
+  // 성공 학습은 쓰기·검증·QA 확인(confirm) 뒤로 미룬다. 여기서는
+  // 생성 자체가 실패한 건만 학습한다.
+  const learned = learnFromOutcomes(
+    state,
+    batchFailures.map((f) => ({ kind: f.kind, ok: false })),
+  );
   if (!learned.ok) return learned;
 
   const failureById = new Map(state.failures.map((f) => [f.id, { ...f }]));
-  for (const id of generatedIds) failureById.delete(id);
   for (const failure of batchFailures) {
     const prior = failureById.get(failure.id);
     failureById.set(failure.id, {
@@ -261,21 +298,41 @@ export function runAutomation(rawQueue, rawState, rawOptions) {
       attempts: (prior ? prior.attempts : 0) + 1,
     });
   }
+  const pendingIds = [...new Set([
+    ...state.pendingIds.filter((id) => !state.completedIds.includes(id)),
+    ...generatedIds,
+  ])];
   const nextState = {
     version: AUTOMATION_VERSION,
-    completedIds: [...state.completedIds, ...generatedIds],
+    completedIds: state.completedIds.slice(),
+    pendingIds,
     failures: [...failureById.values()],
     weights: learned.weights,
     runs: state.runs + 1,
   };
-  const qaCommands = manifests.map(
-    (m) => `node ${m.files[1]}`,
-  );
+  const qaCommands = manifests.map((m) => `node ${m.files[1]}`);
+  const fileByPath = new Map(files.map((f) => [f.path, f]));
+  const pending = {
+    version: AUTOMATION_VERSION,
+    ids: generatedIds.slice(),
+    items: manifests.map((m, i) => ({
+      id: m.id,
+      kind: m.kind,
+      files: m.files.map((path) => ({
+        path,
+        fingerprint: fingerprintFileContent(fileByPath.get(path)?.content),
+      })),
+      qaCommand: qaCommands[i],
+    })),
+    state: nextState,
+  };
   return {
     ok: true,
     version: AUTOMATION_VERSION,
     factory: FACTORY_VERSION,
     generatedIds,
+    pendingIds: generatedIds.slice(),
+    completion: 'pending-write-verify-qa',
     files,
     manifests,
     qaCommands,
@@ -283,6 +340,201 @@ export function runAutomation(rawQueue, rawState, rawOptions) {
     deadLetter: queue.deadLetter,
     invalid: queue.invalid,
     batchFailures: batchFailures.map(({ id, reason }) => ({ id, reason })),
+    pending,
+    nextState,
+    checkpoint: JSON.stringify(nextState),
+    verification: VERIFICATION_LEVELS,
+  };
+}
+
+function normalizePending(rawPending) {
+  const snap = snapshotData(rawPending, { maxArrayLength: MAX_QUEUE, maxDepth: 8 });
+  if (!snap.ok || !isPlainObject(snap.value)
+    || snap.value.version !== AUTOMATION_VERSION
+    || !Array.isArray(snap.value.items)) return fail('automation-pending-shape');
+  const items = [];
+  const seen = new Set();
+  for (const item of snap.value.items) {
+    if (!isPlainObject(item) || !isId(item.id) || seen.has(item.id)
+      || !BLUEPRINT_KINDS.includes(item.kind)
+      || !Array.isArray(item.files) || item.files.length !== 2
+      || typeof item.qaCommand !== 'string' || item.qaCommand.length === 0) {
+      return fail('automation-pending-shape');
+    }
+    seen.add(item.id);
+    const paths = new Set();
+    for (const file of item.files) {
+      if (!isPlainObject(file) || typeof file.path !== 'string'
+        || !/^medieval-guild\/(src\/rpg|qa)\/[a-z0-9_]+\.js$/.test(file.path)
+        || paths.has(file.path)
+        || typeof file.fingerprint !== 'string' || file.fingerprint.length === 0) {
+        return fail('automation-pending-shape');
+      }
+      paths.add(file.path);
+    }
+    items.push(item);
+  }
+  const stateResult = normalizeState(snap.value.state);
+  if (!stateResult.ok) return stateResult;
+  return { ok: true, items, state: stateResult.state };
+}
+
+// 완료 확인: 두 파일 저장(saved)+내용 지문 검증(verified)+QA 통과(qaOk)
+// 영수증이 pending 항목과 정확히 일치하는 건만 completedIds에 기록한다.
+// 영수증이 없거나 어긋난 건은 pending으로 남아 재개 시 다시 생성된다.
+// 위조·불일치 영수증이 하나라도 있으면 전체를 fail-closed로 거부하고
+// 상태는 바꾸지 않는다.
+export function confirmAutomationCompletion(rawPending, rawReceipts) {
+  const pending = normalizePending(rawPending);
+  if (!pending.ok) return pending;
+  const unchanged = {
+    state: pending.state,
+    nextState: pending.state,
+    checkpoint: JSON.stringify(pending.state),
+  };
+  const snap = snapshotData(rawReceipts, { maxArrayLength: MAX_QUEUE, maxDepth: 8 });
+  if (!snap.ok || !Array.isArray(snap.value)) {
+    return { ...fail('automation-receipt-shape'), ...unchanged };
+  }
+  const itemById = new Map(pending.items.map((item) => [item.id, item]));
+  const confirmedIds = [];
+  for (const receipt of snap.value) {
+    if (!isPlainObject(receipt) || !isId(receipt.id)
+      || confirmedIds.includes(receipt.id) || !itemById.has(receipt.id)
+      || !Array.isArray(receipt.files) || receipt.files.length !== 2) {
+      return { ...fail('automation-receipt-shape'), ...unchanged };
+    }
+    const qaOk = receipt.qaOk === true
+      || (isPlainObject(receipt.qa) && receipt.qa.ok === true);
+    const expected = new Map(itemById.get(receipt.id).files.map((f) => [f.path, f.fingerprint]));
+    const seenPaths = new Set();
+    let matches = qaOk;
+    for (const file of receipt.files) {
+      if (!isPlainObject(file) || typeof file.path !== 'string'
+        || seenPaths.has(file.path) || !expected.has(file.path)
+        || file.fingerprint !== expected.get(file.path)
+        || file.saved !== true || file.verified !== true) {
+        matches = false;
+        break;
+      }
+      seenPaths.add(file.path);
+    }
+    if (!matches || seenPaths.size !== 2) {
+      return { ...fail('automation-receipt-mismatch', { id: receipt.id }), ...unchanged };
+    }
+    confirmedIds.push(receipt.id);
+  }
+  const stillPendingIds = pending.items
+    .map((item) => item.id)
+    .filter((id) => !confirmedIds.includes(id));
+  const learned = learnFromOutcomes(
+    pending.state,
+    confirmedIds.map((id) => ({ kind: itemById.get(id).kind, ok: true })),
+  );
+  if (!learned.ok) return { ...learned, ...unchanged };
+  const nextState = {
+    version: AUTOMATION_VERSION,
+    completedIds: [...new Set([...pending.state.completedIds, ...confirmedIds])],
+    pendingIds: [...new Set([
+      ...pending.state.pendingIds.filter((id) => !confirmedIds.includes(id)),
+      ...stillPendingIds,
+    ])].filter((id) => !confirmedIds.includes(id)
+      && !pending.state.completedIds.includes(id)),
+    failures: pending.state.failures.filter((f) => !confirmedIds.includes(f.id)),
+    weights: learned.weights,
+    runs: pending.state.runs,
+  };
+  return {
+    ok: true,
+    version: AUTOMATION_VERSION,
+    confirmedIds,
+    stillPendingIds,
+    nextState,
+    checkpoint: JSON.stringify(nextState),
+  };
+}
+
+// 생명주기 실행: 생성 계획 -> 파일 쓰기 -> 내용 검증 -> QA -> 완료 확인.
+// deps(writeFile/verifyFile/runQa)는 주입받으며, 없으면 시작 전에
+// fail-closed로 거부한다. 어느 단계든 실패·중단된 건은 완료로 기록되지
+// 않고 pending으로 남아 다음 재개에서 두 파일 모두 다시 생성·쓰기된다.
+export function executeAutomationRun(rawQueue, rawState, rawOptions, rawDeps) {
+  const writeFile = ownData(rawDeps, 'writeFile');
+  const verifyFile = ownData(rawDeps, 'verifyFile');
+  const runQa = ownData(rawDeps, 'runQa');
+  if (typeof writeFile !== 'function' || typeof verifyFile !== 'function'
+    || typeof runQa !== 'function') {
+    return fail('automation-deps-shape');
+  }
+  const plan = runAutomation(rawQueue, rawState, rawOptions);
+  if (!plan.ok) return plan;
+  const contentByPath = new Map(plan.files.map((f) => [f.path, f.content]));
+  const receipts = [];
+  const executionFailures = [];
+  for (const item of plan.pending.items) {
+    try {
+      for (const file of item.files) writeFile(file.path, contentByPath.get(file.path));
+      for (const file of item.files) {
+        const verified = verifyFile(file.path, contentByPath.get(file.path));
+        const ok = verified === true
+          || (verified !== null && typeof verified === 'object' && ownData(verified, 'ok') === true)
+          || (typeof verified === 'string'
+            && fingerprintFileContent(verified) === file.fingerprint);
+        if (!ok) throw new Error('verify');
+      }
+      const qa = runQa(item.qaCommand);
+      const qaOk = qa === true
+        || (qa !== null && typeof qa === 'object' && ownData(qa, 'ok') === true);
+      if (!qaOk) throw new Error('qa');
+      receipts.push({
+        id: item.id,
+        files: item.files.map((f) => ({
+          path: f.path, fingerprint: f.fingerprint, saved: true, verified: true,
+        })),
+        qaOk: true,
+      });
+    } catch (error) {
+      const reason = error && error.message === 'verify'
+        ? 'write-verify-failed'
+        : error && error.message === 'qa' ? 'qa-failed' : 'write-interrupted';
+      executionFailures.push({ id: item.id, kind: item.kind, reason });
+    }
+  }
+  const confirmed = confirmAutomationCompletion(plan.pending, receipts);
+  if (!confirmed.ok) return confirmed;
+  let nextState = confirmed.nextState;
+  if (executionFailures.length > 0) {
+    const learned = learnFromOutcomes(
+      nextState,
+      executionFailures.map((f) => ({ kind: f.kind, ok: false })),
+    );
+    if (!learned.ok) return learned;
+    const failureById = new Map(nextState.failures.map((f) => [f.id, { ...f }]));
+    for (const failure of executionFailures) {
+      const prior = failureById.get(failure.id);
+      failureById.set(failure.id, {
+        id: failure.id,
+        reason: failure.reason,
+        attempts: (prior ? prior.attempts : 0) + 1,
+      });
+    }
+    nextState = { ...nextState, failures: [...failureById.values()], weights: learned.weights };
+  }
+  return {
+    ok: true,
+    version: AUTOMATION_VERSION,
+    factory: FACTORY_VERSION,
+    generatedIds: plan.generatedIds,
+    confirmedIds: confirmed.confirmedIds,
+    stillPendingIds: confirmed.stillPendingIds,
+    executionFailures: executionFailures.map(({ id, reason }) => ({ id, reason })),
+    files: plan.files,
+    manifests: plan.manifests,
+    qaCommands: plan.qaCommands,
+    skipped: plan.skipped,
+    deadLetter: plan.deadLetter,
+    invalid: plan.invalid,
+    batchFailures: plan.batchFailures,
     nextState,
     checkpoint: JSON.stringify(nextState),
     verification: VERIFICATION_LEVELS,
@@ -295,10 +547,13 @@ export function describeAutomation() {
     engine: ENGINE_NAME_KO,
     version: AUTOMATION_VERSION,
     factory: FACTORY_VERSION,
+    moduleId: MODULE_ID,
+    blockMeta: BLOCK_META,
     lines: [
       '큐 입력 -> 완료 체크포인트 건너뜀(재개) -> 무효 설계도 격리',
-      '우선순위+학습 가중치 정렬 -> 최대 50건 자동 배치 생성',
-      'QA 명령 매니페스트 + 다음 체크포인트 반환(파일 쓰기는 러너 몫)',
+      '우선순위+학습 가중치 정렬 -> 최대 50건 자동 배치 생성(pending)',
+      '두 파일 저장+지문 검증+QA 통과 영수증 확인 뒤에만 완료 기록',
+      '쓰기 전/도중 중단 시 pending분은 재개에서 다시 생성(건너뜀 없음)',
       '성공/실패 결과로 종류별 가중치 온라인 학습(0.5..2)',
       '재시도 상한 초과분은 데드레터로 분리',
     ],
