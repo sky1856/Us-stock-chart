@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import { resolveAct1BossId, planAct1BossDefeat, planAct1BossConsumer,
-  serializeSave, deserializeSave, ACT1_BOSS_DEFEAT_RECORD, ACT1_BOSS_CONSUMERS }
+  serializeSave, deserializeSave, ACT1_BOSS_DEFEAT_RECORD, ACT1_BOSS_CONSUMERS, ACT1_SAVE_MAX_CHARS }
   from '../src/rpg/act1_boss_integration_v48.js';
 let pass = 0; const t = (name, fn) => { fn(); pass++; };
 // 단일 매핑
@@ -72,5 +72,28 @@ t('save capacity checked before success', () => { // 닷 7897941194
     silver: Number.MAX_SAFE_INTEGER - 1500, xp: Number.MAX_SAFE_INTEGER - 3000 } });
   assert.equal(fit.ok, true); assert.ok(serializeSave(fit.nextState));
   assert.deepEqual(deserializeSave(serializeSave(fit.nextState)), fit.nextState);
+});
+t('save restore size limit match', () => { // 닷: 105,004자 저장본이 복원에서 거부되던 문제
+  // 장부 건수는 상한 이내지만 긴 문자열로 직렬화 크기가 한도를 넘는 상태
+  const long = Array.from({ length: 999 }, (_, i) => 'r' + i + 'x'.repeat(100));
+  const big = { records: long, claimedReceiptIds: [], silver: 0, xp: 0 };
+  assert.ok(JSON.stringify({ ...big }).length > ACT1_SAVE_MAX_CHARS);
+  assert.equal(serializeSave(big), null); // 만들 수 없는 저장본은 성공으로 반환 금지
+  const r = planAct1BossDefeat({ bossId: 'azgorath', runId: 'r', state: big });
+  assert.equal(r.ok, false); assert.equal(r.reason, 'save-capacity');
+  assert.equal(r.silver, 0); assert.equal(r.xp, 0);
+  // 부분 상태 정합화 경로도 크기 초과면 거부
+  const partial = { records: [ACT1_BOSS_DEFEAT_RECORD, ...long.slice(0, 998)], silver: 0, xp: 0 };
+  const rp = planAct1BossDefeat({ bossId: 'blood_lord', runId: 'r', state: partial });
+  assert.equal(rp.ok, false); assert.equal(rp.reason, 'save-capacity'); assert.equal(rp.silver, 0);
+  // 정확히 한도인 저장본은 직렬화·복원 모두 성공, 한도+1은 양쪽 모두 거부
+  const mk = (pad) => ({ records: ['x'.repeat(pad)], claimedReceiptIds: [], silver: 0, xp: 0 });
+  const baseLen = JSON.stringify(mk(0)).length;
+  const exact = mk(ACT1_SAVE_MAX_CHARS - baseLen);
+  const saved = serializeSave(exact);
+  assert.equal(saved.length, ACT1_SAVE_MAX_CHARS);
+  assert.deepEqual(deserializeSave(saved), exact);
+  assert.equal(serializeSave(mk(ACT1_SAVE_MAX_CHARS - baseLen + 1)), null);
+  assert.equal(deserializeSave(saved + ' '), null);
 });
 console.log(`QA ${pass} pass, 0 fail`);

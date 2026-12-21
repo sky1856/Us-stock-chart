@@ -13,6 +13,8 @@ export const ACT1_BOSS_CONSUMERS = Object.freeze({
   boss_patterns_307: ACT1_BOSS_DEFEAT_RECORD,
 });
 const REWARD = Object.freeze({ silver: 1500, xp: 3000 });
+// 저장·복원 공통 크기 한도: serialize가 만든 문자열은 deserialize가 항상 받아야 한다.
+export const ACT1_SAVE_MAX_CHARS = 100000;
 function snap(obj, keys) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
   const out = {};
@@ -63,7 +65,7 @@ export function planAct1BossDefeat(input) {
   const receiptId = `act1_boss_defeat:${canonical}`; // runId 무관 고정키: 새 run으로 우회 불가
   // 성공 반환 전 저장 가능 여부 검사: 장부 상한(1000) 초과·잔액 안전정수 초과면
   // ok:true인데 serializeSave가 null이 되는 상태를 만들지 않는다 (닷 7897941194).
-  const checked = (result) => validateSaveState(result.nextState).ok ? result
+  const checked = (result) => serializeSave(result.nextState) !== null ? result
     : { ok: false, reason: 'save-capacity', canonicalId: canonical, silver: 0, xp: 0 };
   const already = v.records.includes(ACT1_BOSS_DEFEAT_RECORD) || v.claimedReceiptIds.includes(receiptId);
   if (already) {
@@ -93,10 +95,12 @@ export function planAct1BossConsumer(input) {
 }
 export function serializeSave(state) {
   const v = validateSaveState(state);
-  return v.ok ? JSON.stringify({ records: v.records, claimedReceiptIds: v.claimedReceiptIds, silver: v.silver, xp: v.xp }) : null;
+  if (!v.ok) return null;
+  const json = JSON.stringify({ records: v.records, claimedReceiptIds: v.claimedReceiptIds, silver: v.silver, xp: v.xp });
+  return json.length <= ACT1_SAVE_MAX_CHARS ? json : null;
 }
 export function deserializeSave(json) {
-  if (typeof json !== 'string' || json.length > 100000) return null;
+  if (typeof json !== 'string' || json.length > ACT1_SAVE_MAX_CHARS) return null;
   let parsed; try { parsed = JSON.parse(json); } catch { return null; }
   const v = validateSaveState(parsed);
   return v.ok ? { records: v.records, claimedReceiptIds: v.claimedReceiptIds, silver: v.silver, xp: v.xp } : null;
