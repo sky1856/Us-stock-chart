@@ -3,7 +3,9 @@ import {
   defineBlock, createBuiltinRegistry, planAssembly,
 } from '../src/rpg/block_assembly_engine_v49.js';
 import {
-  DARK_MUSE_ENGINE, ENGINE_VERSION, ENGINE_FEATURES,
+  MODULE_ID, MODULE_VERSION, BLOCK_META,
+  DARK_MUSE_ENGINE, ENGINE_VERSION, ENGINE_FEATURES, EFFECT_WRITE_TARGETS,
+  writeTargetsForEffect, validateExecutionWaves,
   checkEngineCompatibility, compileAssembly, pruneAssembly,
   fingerprintAssembly, planIncrementalRun, runAssemblyWithBudget,
   planCheckpoint, restoreCheckpoint,
@@ -36,9 +38,19 @@ const input = { amount: 10, event_id: 'evt_1' };
 
 t('버전 명시', () => {
   assert.equal(DARK_MUSE_ENGINE.name, '다크뮤즈엔진');
-  assert.equal(DARK_MUSE_ENGINE.version, '49.2.0');
-  assert.equal(ENGINE_VERSION, 'darkmuse-engine-v49.2.0');
+  assert.equal(DARK_MUSE_ENGINE.version, '49.2.1');
+  assert.equal(ENGINE_VERSION, 'darkmuse-engine-v49.2.1');
   assert.ok(ENGINE_FEATURES.includes('parallel-waves'));
+  assert.equal(MODULE_ID, 'dark_muse_engine_v49');
+  assert.equal(MODULE_VERSION, '49.2.1');
+  assert.equal(Object.isFrozen(BLOCK_META), true);
+  assert.equal(BLOCK_META.moduleId, MODULE_ID);
+  assert.equal(BLOCK_META.purity, 'pure');
+  assert.deepEqual(writeTargetsForEffect('reward'), ['silver', 'receiptIds']);
+  assert.deepEqual(writeTargetsForEffect('state'), ['state']);
+  assert.deepEqual(writeTargetsForEffect('pure'), []);
+  assert.equal(writeTargetsForEffect('bogus'), null);
+  assert.equal(Object.isFrozen(EFFECT_WRITE_TARGETS.reward), true);
 });
 t('버전 호환', () => {
   assert.equal(checkEngineCompatibility('49.0.0').ok, true);
@@ -121,6 +133,101 @@ t('던지는 getter 미실행·위조 입력 거부', () => {
   assert.equal(typeof r.ok, 'boolean');
   assert.equal(compileAssembly(null, plan).ok, false);
   assert.equal(compileAssembly(reg, null).ok, false);
+});
+
+// DOT #452: 값 바인딩이 독립인 은화 보상 두 건은 같은 잔액·장부를 쓰므로
+// 같은 웨이브에 배치되면 안 되고, 실행도 순차 커밋으로 확정돼야 한다.
+const twoPaySteps = [
+  { step: 'calc', block: 'double_amount', bind: { amount: '$input.amount' } },
+  { step: 'pay_a', block: 'silver_reward', bind: { amount: { value: 10 }, event_id: { value: 'evt_a' } } },
+  { step: 'pay_b', block: 'silver_reward', bind: { amount: { value: 15 }, event_id: { value: 'evt_b' } } },
+];
+const twoPayPlan = planAssembly(reg, twoPaySteps);
+assert.equal(twoPayPlan.ok, true);
+
+t('독립 보상 두 건은 같은 웨이브에 배치되지 않음(순차 커밋)', () => {
+  const c = compileAssembly(reg, twoPayPlan);
+  assert.equal(c.ok, true);
+  assert.equal(c.parallelSafe, true);
+  assert.deepEqual(c.commitOrder, ['pay_a', 'pay_b']);
+  assert.deepEqual(c.writeTargets.pay_a, ['silver', 'receiptIds']);
+  assert.deepEqual(c.writeTargets.pay_b, ['silver', 'receiptIds']);
+  const waveOf = (name) => c.waves.findIndex((w) => w.includes(name));
+  assert.notEqual(waveOf('pay_a'), waveOf('pay_b'));
+  assert.ok(waveOf('pay_a') < waveOf('pay_b'));
+  assert.equal(validateExecutionWaves(reg, twoPayPlan, c.waves).ok, true);
+});
+
+t('외부 웨이브 계획의 쓰기 충돌·의존 역전·중복/누락 거부', () => {
+  const conflict = validateExecutionWaves(reg, twoPayPlan, [['calc', 'pay_a', 'pay_b']]);
+  assert.equal(conflict.ok, false);
+  assert.equal(conflict.reason, 'wave-write-conflict');
+  assert.equal(conflict.target, 'silver');
+  assert.deepEqual(conflict.steps, ['pay_a', 'pay_b']);
+  assert.equal(validateExecutionWaves(reg, twoPayPlan, [['pay_a'], ['calc', 'pay_b']]).ok, true);
+  assert.equal(validateExecutionWaves(reg, plan, [['pay', 'calc', 'side', 'unused']]).reason, 'wave-dependency-order');
+  assert.equal(validateExecutionWaves(reg, twoPayPlan, [['calc', 'calc'], ['pay_a'], ['pay_b']]).reason, 'wave-plan-duplicate-step');
+  assert.equal(validateExecutionWaves(reg, twoPayPlan, [['calc'], ['pay_a']]).reason, 'wave-plan-missing-step');
+  assert.equal(validateExecutionWaves(reg, twoPayPlan, [['calc'], ['pay_a'], ['nope']]).reason, 'wave-plan-unknown-step');
+  assert.equal(validateExecutionWaves(reg, twoPayPlan, 'nope').ok, false);
+});
+
+t('보상 두 건 실행: 순차 커밋으로 합산, 재실행 시 중복 지급 0', () => {
+  const r = runAssemblyWithBudget(reg, twoPayPlan, { amount: 1 }, { silver: 100, receiptIds: [] }, {});
+  assert.equal(r.ok, true);
+  assert.equal(r.silver, 125);
+  assert.equal(r.receiptIds.length, 2);
+  assert.deepEqual(r.execution.commitOrder, ['pay_a', 'pay_b']);
+  assert.equal(r.execution.parallelSafe, true);
+  assert.deepEqual(r.trace.map((e) => e.step), ['calc', 'pay_a', 'pay_b']);
+  const again = runAssemblyWithBudget(reg, twoPayPlan, { amount: 1 },
+    { silver: r.silver, receiptIds: r.receiptIds }, {});
+  assert.equal(again.ok, true);
+  assert.equal(again.silver, 125);
+  assert.equal(again.outputs.pay_a.paid, 0);
+  assert.equal(again.outputs.pay_b.paid, 0);
+});
+
+t('state 단계도 보상과 직렬화, 알 수 없는 효과·중복 블록은 fail-closed', () => {
+  const mark = defineBlock(
+    { id: 'mark_state', labelKo: '상태 표시', effect: 'state', inputs: { amount: 'silver' }, outputs: { done: 'boolean' } },
+    () => ({ ok: true, outputs: { done: true } }),
+  ).block;
+  const reg2 = createBuiltinRegistry([double, mark]);
+  const mixed = planAssembly(reg2, [
+    { step: 'mark', block: 'mark_state', bind: { amount: { value: 1 } } },
+    { step: 'pay', block: 'silver_reward', bind: { amount: { value: 5 }, event_id: { value: 'evt_m' } } },
+  ]);
+  assert.equal(mixed.ok, true);
+  const c = compileAssembly(reg2, mixed);
+  assert.deepEqual(c.commitOrder, ['mark', 'pay']);
+  assert.notEqual(
+    c.waves.findIndex((w) => w.includes('mark')),
+    c.waves.findIndex((w) => w.includes('pay')),
+  );
+  const bogus = { blocks: [{ id: 'x_block', labelKo: '엑스', effect: 'bogus', inputs: {}, outputs: { v: 'integer' }, run: () => ({ ok: true, outputs: { v: 1 } }) }] };
+  assert.equal(compileAssembly(bogus, [{ step: 'x', block: 'x_block', bind: {} }]).ok, false);
+  const dup = { blocks: [bogus.blocks[0], { ...bogus.blocks[0], effect: 'pure' }] };
+  assert.equal(compileAssembly(dup, [{ step: 'x', block: 'x_block', bind: {} }]).ok, false);
+});
+
+t('deps 주입 실행기가 커밋 순서를 어기면 잔액·장부 원복(fail-closed)', () => {
+  const outOfOrder = () => ({
+    ok: true, outputs: {}, silver: 999, receiptIds: ['forged'],
+    trace: [{ step: 'pay_b' }, { step: 'pay_a' }, { step: 'calc' }],
+  });
+  const r = runAssemblyWithBudget(reg, twoPayPlan, { amount: 1 },
+    { silver: 100, receiptIds: ['keep'] }, {}, { runAssembly: outOfOrder });
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'wave-commit-order-violation');
+  assert.equal(r.silver, 100);
+  assert.deepEqual(r.receiptIds, ['keep']);
+  const throwing = () => { throw new Error('boom'); };
+  const r2 = runAssemblyWithBudget(reg, twoPayPlan, { amount: 1 },
+    { silver: 100, receiptIds: [] }, {}, { runAssembly: throwing });
+  assert.equal(r2.ok, false);
+  assert.equal(r2.silver, 100);
+  assert.equal(runAssemblyWithBudget(reg, twoPayPlan, { amount: 1 }, {}, {}, { runAssembly: 42 }).reason, 'deps-shape');
 });
 
 console.log(`\n다크뮤즈엔진 v${DARK_MUSE_ENGINE.version} QA ${pass}/${pass} PASS`);
