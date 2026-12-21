@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9.10 (12탄) preview — 목재·기와·패브릭 마이크로 디테일 · 소프트 섀도우 반음영 · 거리 페이드 디더 LOD (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 10px; color: #f2f5ff; font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 37px; color: #a9b8d4; font-size: 12px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 93%; line-height: 1.42; }
+  .cell .b { position: absolute; left: 14px; bottom: 9px; color: #c4cfe6; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 5px 9px; max-width: 94%; line-height: 1.48; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .tag { position: absolute; color: #e8eefc; font-size: 12.5px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+  .tag.off { color: #ff9a8a; border-color: rgba(255, 130, 110, 0.35); }
+  .tag.on { color: #8fffb4; border-color: rgba(110, 255, 150, 0.35); }
+  .tag.n { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag.b { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag.v { color: #d7a8ff; border-color: rgba(200, 150, 255, 0.38); }
+  #foot { position: absolute; right: 14px; bottom: 3px; color: #55607a; font-size: 10px; letter-spacing: 0.02em; opacity: 0.85; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9.10 (차기 12탄) — 1920×1080
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     · 좌상 surface : WoodRoofFabricMicroV49 — 일반 대조군 vs wood(대들보 목재 결)·roof_tile(기와 겹침)·fabric(직물 직조 + 은은한 림라이트) 절차적 노멀·거칠기·색상
+     · 우상 shadow  : SoftShadowPenumbraV49 — 왼쪽 원본 섀도우맵(1탭 하드) vs 오른쪽 4탭 회전 포아송 디스크 반음영 + 거리 페이드 (긴 건물/등불 그림자)
+     · 좌하 lod     : DistanceFadeLODV49 — 왼쪽 LOD 없음 vs 오른쪽 IGN 알파-해시 디더 페이드 + 거리 컬 (원경 소품·풀·파티클 팝인 제거)
+     · 우하 combined: 통합 — 목재·기와·패브릭 마이크로 디테일 + 소프트 페넘브라 그림자 + 원경 디더 LOD (아르덴 마을 모퉁이)
+     qa/smoke_darkchoco_v49_part12.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part12.png 저장 -->
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as V49 from '../src/dungeon/darkchoco_surface_shadow_lod_v49.js';
+const THREE = window.THREE;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const W = 1920; const H = 1080;
+const TAU = Math.PI * 2;
+
+try {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.82;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.BasicShadowMap; // 왼쪽(원본) 하드 1탭 vs 오른쪽 V49 페넘브라를 극명하게 비교
+  renderer.shadowMap.autoUpdate = false;
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+
+  /* ════════════ 라벨 오버레이 ════════════ */
+  const CELL_SPECS = {
+    surface: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① 목재·기와·패브릭 마이크로 디테일 — WoodRoofFabricMicroV49 (1드로우콜 onBeforeCompile · 텍스처 0MB)',
+      sub: 'UV·텍스처 없이 로컬 공간 절차 패턴 — wood(나이테+섬유+옹이, 메시 최장축 따라 결) · roof_tile(엇갈린 기와 행 · 배럴 곡률 · 겹침 입술) · fabric(경/위사 직조 + 주름 + 프레넬 림라이트) · 노멀·거칠기·색상 변조',
+      bottom: '<b>왼쪽</b> 일반 재질(대조군) · <i>wood</i> 대들보·기둥·상자 · <b>roof_tile</b> 지붕 기와 · <em>fabric</em> 천막·깃발 — 프레넬 림라이트가 천천히 숨 쉰다 · 지오메트리 0 · 드로우콜 0 · 텍스처 메모리 0MB',
+    },
+    shadow: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 소프트 섀도우 반음영 페넘브라 — SoftShadowPenumbraV49 (4탭 회전 포아송 디스크 · 드로우콜 0 · 라이트 0)',
+      sub: '기존 섀도우맵 getShadow 래핑 — 픽셀마다 IGN 해시 회전 4탭 포아송 디스크 + softnessContrast · 페넘브라 반경 = shadowRadius·scale + 거리·grow · fadeStart~fadeEnd 거리 페이드 · 뉴 트리스트람식 긴 건물/등불 그림자',
+      bottom: '<b>왼쪽</b> 원본 WebGL2 섀도우맵(Basic 1탭 · 512맵 계단) · <em>오른쪽</em> V49 4탭 회전 포아송 반음영 + 거리 페이드 — 그림자 경계가 톱니 없이 부드럽고, 먼 그림자는 부드럽게 옅어진다',
+    },
+    lod: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '③ 거리 페이드 디더 LOD — DistanceFadeLODV49 (Alpha-Hash/Dither · 드로우콜 0 · 텍스처 0)',
+      sub: '카메라 거리 smoothstep(fadeStart→fadeEnd) → IGN 해시 디더 discard(alpha-hash) · register/update(camera) 제로 할당 거리 컬 + levels 거리 전환 — 원경 소품·풀·파티클 팝인 제거 · 모바일 발열 절약',
+      bottom: '<b>왼쪽</b> LOD 없음(모든 원경 소품·풀·파티클 선명) · <em>오른쪽</em> V49 디더 페이드 LOD — 가까운 것은 그대로, 페이드 밴드는 점점 성기게 녹고, 컬 거리 너머는 그리지 않는다(분홍 기둥 = 컬 시연)',
+    },
+    combined: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '④ 통합 — 마이크로 디테일 + 소프트 페넘브라 그림자 + 디더 LOD (아르덴 마을 모퉁이)',
+      sub: 'WoodRoofFabricMicroV49(wood/roof_tile/fabric) + SoftShadowPenumbraV49(tristram) + DistanceFadeLODV49(foliage) — 세 매니저가 같은 재질 위에서 함께 동작',
+      bottom: '<b>wood</b> 기둥·대들보·상자 · <i>roof_tile</i> 기와 지붕 · <em>fabric</em> 깃발 림라이트 · 소프트 페넘브라 긴 그림자 · 원경 풀·소품 디더 페이드 — 아르덴 마을 모퉁이',
+    },
+  };
+  const root = document.getElementById('labels');
+  {
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+    const foot = document.createElement('div'); foot.id = 'foot';
+    foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.9.10 (12탄) — darkchoco_surface_shadow_lod_v49 · three.js r147 · WebGL2';
+    root.appendChild(foot);
+  }
+  const tagEls = {};
+  function mkTag(id, cls, text, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); tagEls[id] = e; return e;
+  }
+
+  /* ════════════ 공용 헬퍼 ════════════ */
+  function setView(x, y, w, h) { renderer.setViewport(x, H - (y + h), w, h); renderer.setScissor(x, H - (y + h), w, h); }
+  function renderView(x, y, w, h, scene, camera, clearHex) {
+    setView(x, y, w, h);
+    renderer.setClearColor(clearHex === undefined ? 0x070b12 : clearHex, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+  function projectIn(camera, w, h, x, y, z) {
+    if (typeof camera.updateMatrixWorld === 'function') camera.updateMatrixWorld(true);
+    if (camera.matrixWorldInverse && typeof camera.matrixWorldInverse.copy === 'function') camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    return [Math.round((v.x * 0.5 + 0.5) * w), Math.round((-v.y * 0.5 + 0.5) * h)];
+  }
+  function worldRectIn(camera, w, h, xs, ys, zs) {
+    let minx = 1e9; let miny = 1e9; let maxx = -1e9; let maxy = -1e9;
+    for (const x of xs) for (const y of ys) for (const z of zs) {
+      const p = projectIn(camera, w, h, x, y, z);
+      minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); miny = Math.min(miny, p[1]); maxy = Math.max(maxy, p[1]);
+    }
+    return { x: minx, y: miny, w: Math.max(4, maxx - minx), h: Math.max(4, maxy - miny) };
+  }
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabROI(spec, rx, ry, rw, rh) {
+    const d = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    return new Uint8ClampedArray(d);
+  }
+  function statsIn(spec, rx, ry, rw, rh) {
+    const img = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    let n = 0; let sum = 0; let sum2 = 0; let bright = 0; let warm = 0; let blue = 0; let dark = 0; let sat = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1;
+      const mx = Math.max(r, g, b); const mn = Math.min(r, g, b);
+      sat += mx > 0 ? (mx - mn) / mx : 0;
+      if (l > 195) bright += 1;
+      if (r > g + 18 && r > b + 45 && r > 100) warm += 1;
+      if (b > r + 18 && b > g - 6 && b > 110) blue += 1;
+      if (l < 30) dark += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), sat: +(sat / n).toFixed(3), bright: +(bright / n).toFixed(4), warm: +(warm / n).toFixed(4), blue: +(blue / n).toFixed(4), dark: +(dark / n).toFixed(4) };
+  }
+  function diffPixels(a, b) {
+    let sum = 0; let changed = 0; let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      sum += d; n += 1;
+      if (d > 6) changed += 1;
+    }
+    return { meanAbs: +(sum / n).toFixed(3), changedFrac: +(changed / n).toFixed(4) };
+  }
+  function detailEnergyIn(spec, rx, ry, rw, rh) {
+    const img = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    const Wd = rw; const Hd = rh;
+    const lum = (x, y) => { const i = (y * Wd + x) * 4; return 0.2126 * img[i] + 0.7152 * img[i + 1] + 0.0722 * img[i + 2]; };
+    let sum = 0; let n = 0;
+    for (let y = 1; y < Hd - 1; y += 1) {
+      for (let x = 1; x < Wd - 1; x += 1) {
+        sum += Math.abs(lum(x + 1, y) - lum(x - 1, y)) + Math.abs(lum(x, y + 1) - lum(x, y - 1));
+        n += 1;
+      }
+    }
+    return +(sum / Math.max(1, n)).toFixed(3);
+  }
+  function aliasStatsIn(spec, rx, ry, rw, rh) {
+    const img = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    const Wd = rw; const Hd = rh;
+    const lum = (x, y) => { const i = (y * Wd + x) * 4; return 0.2126 * img[i] + 0.7152 * img[i + 1] + 0.0722 * img[i + 2]; };
+    let alias = 0; let aliasN = 0; let edgeSum = 0; let edgeN = 0; let hardSteps = 0;
+    for (let y = 1; y < Hd - 1; y += 1) {
+      for (let x = 1; x < Wd - 1; x += 1) {
+        const l0 = lum(x - 1, y); const l1 = lum(x, y); const l2 = lum(x + 1, y);
+        alias += Math.abs(2 * l1 - l0 - l2); aliasN += 1;
+        const d1 = Math.abs(l2 - l0) * 0.5;
+        if (d1 > 16) { edgeSum += d1; edgeN += 1; }
+        if (Math.abs(l1 - l0) > 45) hardSteps += 1;
+      }
+    }
+    return { alias: +(alias / Math.max(1, aliasN)).toFixed(3), edgeContrast: +(edgeSum / Math.max(1, edgeN)).toFixed(2), edgePixels: edgeN, hardSteps };
+  }
+  function coverageIn(spec, rx, ry, rw, rh, thr) {
+    const img = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    let hit = 0; let n = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const l = 0.2126 * img[i] + 0.7152 * img[i + 1] + 0.0722 * img[i + 2];
+      if (l > thr) hit += 1;
+      n += 1;
+    }
+    return +(hit / Math.max(1, n)).toFixed(4);
+  }
+  const cacheKeyHasMarker = (m, key) => String(m.customProgramCacheKey() || '').indexOf(key || 'v49_') >= 0;
+  const noMarker = (m) => String(m.customProgramCacheKey() || '').indexOf('v49_') < 0;
+
+  /* ════════════ 셀 1) surface — WoodRoofFabricMicroV49 ════════════ */
+  const surfScene = new THREE.Scene();
+  surfScene.background = new THREE.Color(0x080b12);
+  const SURF_BAYS = [
+    { id: 'plain', x: -5.05, tex: '일반 재질 (대조군)', cls: 'off', preset: null },
+    { id: 'wood', x: -1.68, tex: 'wood · 대들보 목재 결', cls: 'n', preset: 'wood' },
+    { id: 'roof_tile', x: 1.68, tex: 'roof_tile · 기와 겹침', cls: 'b', preset: 'roof_tile' },
+    { id: 'fabric', x: 5.05, tex: 'fabric · 직조 + 림라이트', cls: 'v', preset: 'fabric' },
+  ];
+  const SURF_MATS = {};
+  const SURF_MGRS = {};
+  const SURF_MESH_REF = {};
+  const SURF_T = 0.8;
+  {
+    for (const bay of SURF_BAYS) {
+      const bayGroup = new THREE.Group(); surfScene.add(bayGroup);
+      const x = bay.x;
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0x464a52, roughness: 0.88, metalness: 0.02 });
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.82, metalness: 0.02 });
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0x7a3a28, roughness: 0.78, metalness: 0.03 });
+      const fabricMat = new THREE.MeshStandardMaterial({ color: 0x7d7059, roughness: 0.86, metalness: 0.01 });
+      const doorMat = new THREE.MeshStandardMaterial({ color: 0x241d17, roughness: 0.9 });
+      const woodGroup = new THREE.Group(); const roofGroup = new THREE.Group(); const fabricGroup = new THREE.Group();
+      bayGroup.add(woodGroup, roofGroup, fabricGroup);
+      // 벽체(패치 대상 아님 — 대조 기준)
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.9, 0.85), wallMat); wall.position.set(x, 0.45, 0); bayGroup.add(wall);
+      const door = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.64, 0.06), doorMat); door.position.set(x - 0.3, 0.32, 0.445); bayGroup.add(door);
+      // woodGroup — 세로 기둥(최장축 Y) + 가로 대들보(최장축 X) + 상자(공유 재질 → 메시별 축 클론)
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.36, 0.24), woodMat); post.position.set(x - 0.62, 0.68, 0.5); woodGroup.add(post);
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.18, 0.22), woodMat); lintel.position.set(x, 1.4, 0.5); woodGroup.add(lintel);
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), woodMat); crate.position.set(x + 0.58, 0.21, 0.56); woodGroup.add(crate);
+      // roofGroup — 박공 지붕 두 장 (경사진 기와 면이 대들보 위로 크게 보인다)
+      const roofL = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.11, 1.16), roofMat); roofL.position.set(x - 0.4, 1.8, 0); roofL.rotation.z = 0.62; roofGroup.add(roofL);
+      const roofR = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.11, 1.16), roofMat); roofR.position.set(x + 0.4, 1.8, 0); roofR.rotation.z = -0.62; roofGroup.add(roofR);
+      // fabricGroup — 매달린 깃발 + 작은 천막(캐노피)
+      const banner = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.86, 0.035), fabricMat); banner.position.set(x + 0.52, 0.92, 0.58); banner.rotation.z = 0.045; fabricGroup.add(banner);
+      const awning = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.05, 0.66), fabricMat); awning.position.set(x - 0.34, 1.12, 0.58); awning.rotation.x = -0.3; fabricGroup.add(awning);
+      SURF_MATS[bay.id] = { wall: wallMat, wood: woodMat, roof: roofMat, fabric: fabricMat };
+      SURF_MESH_REF[bay.id] = { woodGroup, roofGroup, fabricGroup };
+      if (bay.preset === 'wood') {
+        const mgr = V49.createSurfaceMicroDetail(THREE, { preset: 'wood' });
+        mgr.attach(woodGroup); mgr.seek(SURF_T); SURF_MGRS[bay.id] = mgr;
+      } else if (bay.preset === 'roof_tile') {
+        const mgr = V49.createSurfaceMicroDetail(THREE, { preset: 'roof_tile' });
+        mgr.attach(roofGroup); mgr.seek(SURF_T); SURF_MGRS[bay.id] = mgr;
+      } else if (bay.preset === 'fabric') {
+        const mgr = V49.createSurfaceMicroDetail(THREE, { preset: 'fabric' });
+        mgr.attach(fabricGroup); mgr.seek(SURF_T); SURF_MGRS[bay.id] = mgr;
+      }
+    }
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(17, 4.4), new THREE.MeshStandardMaterial({ color: 0x0c0f16, roughness: 0.92, metalness: 0.04 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -0.01; surfScene.add(floor);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(17, 6.5, 0.4), new THREE.MeshStandardMaterial({ color: 0x070a10, roughness: 0.96 }));
+    backWall.position.set(0, 3.0, -2.0); surfScene.add(backWall);
+    surfScene.add(new THREE.HemisphereLight(0x93a8d6, 0x15120e, 0.18));
+    const key = new THREE.DirectionalLight(0xffdca8, 0.95); key.position.set(3.6, 6.2, 7.2); surfScene.add(key);
+    const fill = new THREE.DirectionalLight(0x7f9fe0, 0.24); fill.position.set(-4.6, 3.0, 4.2); surfScene.add(fill);
+  }
+  const surfCam = new THREE.PerspectiveCamera(36, 960 / 540, 0.1, 90);
+  surfCam.position.set(0, 3.4, 10.4); surfCam.lookAt(0, 1.05, 0);
+  function renderSurface() { renderView(0, 0, 960, 540, surfScene, surfCam, 0x080b12); }
+  const SURF_ROIS = {};
+  {
+    const spec = CELL_SPECS.surface;
+    for (const bay of SURF_BAYS) {
+      const [px, py] = projectIn(surfCam, spec.w, spec.h, bay.x, 1.28, 0.35);
+      SURF_ROIS[bay.id] = { x: clamp(Math.round(px - 100), 4, spec.w - 204), y: clamp(Math.round(py - 178), 86, spec.h - 334), w: 200, h: 334 };
+      mkTag('tag-s-' + bay.id, bay.cls, bay.tex, 0, 0);
+      const r = SURF_ROIS[bay.id]; const e = tagEls['tag-s-' + bay.id];
+      const estW = bay.tex.length * 10.8 + 20;
+      e.style.left = Math.round(spec.x + clamp(r.x + r.w / 2 - estW / 2, 6, spec.w - estW - 6)) + 'px';
+      e.style.top = Math.round(spec.y + 86) + 'px';
+    }
+  }
+
+  /* ════════════ 셀 2) shadow — SoftShadowPenumbraV49 ════════════ */
+  const shadowScene = new THREE.Scene();
+  shadowScene.background = new THREE.Color(0x070a12);
+  const shadowGroup = new THREE.Group(); shadowScene.add(shadowGroup);
+  const SHADOW_CELL_MATS = {};
+  let shadowSun = null;
+  {
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x332f29, roughness: 0.95, metalness: 0.02 });
+    const wallMatA = new THREE.MeshStandardMaterial({ color: 0x5a5449, roughness: 0.9, metalness: 0.02 });
+    const wallMatB = new THREE.MeshStandardMaterial({ color: 0x464d58, roughness: 0.88, metalness: 0.03 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x4d271d, roughness: 0.82, metalness: 0.03 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x33281f, roughness: 0.88, metalness: 0.02 });
+    const lampMat = new THREE.MeshStandardMaterial({ color: 0xffc878, roughness: 0.4, metalness: 0.05, emissive: 0x7a440f, emissiveIntensity: 1.05 });
+    SHADOW_CELL_MATS.ground = groundMat; SHADOW_CELL_MATS.wallA = wallMatA; SHADOW_CELL_MATS.wallB = wallMatB;
+    SHADOW_CELL_MATS.roof = roofMat; SHADOW_CELL_MATS.wood = woodMat; SHADOW_CELL_MATS.lamp = lampMat;
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(24, 46), groundMat);
+    ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0, -11); ground.receiveShadow = true; shadowGroup.add(ground);
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 44), new THREE.MeshStandardMaterial({ color: 0x3d372d, roughness: 0.96 }));
+    road.rotation.x = -Math.PI / 2; road.position.set(0, 0.005, -11); road.receiveShadow = true; shadowGroup.add(road);
+    function addHouse(px, pz, w, h, d, wallMat, rot) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat); body.position.y = h / 2; body.castShadow = true; body.receiveShadow = true; g.add(body);
+      const roofL = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, 0.12, d * 1.14), roofMat); roofL.position.set(-w * 0.24, h + w * 0.16, 0); roofL.rotation.z = 0.58; roofL.castShadow = true; g.add(roofL);
+      const roofR = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, 0.12, d * 1.14), roofMat); roofR.position.set(w * 0.24, h + w * 0.16, 0); roofR.rotation.z = -0.58; roofR.castShadow = true; g.add(roofR);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(w * 1.02, 0.14, 0.16), woodMat); beam.position.set(0, h * 0.62, d / 2 + 0.02); beam.castShadow = true; g.add(beam);
+      g.position.set(px, 0, pz); if (rot) g.rotation.y = rot; shadowGroup.add(g);
+      return g;
+    }
+    addHouse(-4.1, 4.0, 2.4, 2.4, 3.0, wallMatA);
+    addHouse(-3.9, -1.4, 2.1, 1.8, 2.6, wallMatB);
+    addHouse(-4.2, -7.0, 2.5, 2.9, 2.9, wallMatA);
+    addHouse(-4.0, -13.0, 2.2, 2.0, 2.7, wallMatB);
+    addHouse(4.1, 2.4, 2.3, 2.2, 2.8, wallMatB);
+    addHouse(4.0, -4.2, 2.5, 2.6, 3.0, wallMatA);
+    addHouse(4.2, -10.2, 2.2, 2.1, 2.7, wallMatB);
+    addHouse(4.1, -16.2, 2.4, 2.4, 2.8, wallMatA);
+    function addLantern(px, pz, hgt) {
+      const g = new THREE.Group();
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.15, hgt, 0.15), woodMat); post.position.y = hgt / 2; post.castShadow = true; g.add(post);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 0.1), woodMat); arm.position.set(0.24, hgt - 0.12, 0); arm.castShadow = true; g.add(arm);
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, 0.24), lampMat); lamp.position.set(0.46, hgt - 0.36, 0); lamp.castShadow = true; g.add(lamp);
+      g.position.set(px, 0, pz); shadowGroup.add(g);
+    }
+    addLantern(-1.75, 4.6, 2.5); addLantern(1.85, -0.6, 2.7); addLantern(-1.65, -5.4, 2.6); addLantern(1.75, -11.0, 2.5); addLantern(-1.6, -16.5, 2.4);
+    for (let i = 0; i < 5; i += 1) {
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.55), woodMat);
+      crate.position.set(-2.4 + (i % 2) * 0.5, 0.28, 1.6 - i * 4.4); crate.rotation.y = i * 0.5; crate.castShadow = true; crate.receiveShadow = true; shadowGroup.add(crate);
+    }
+    shadowScene.add(new THREE.HemisphereLight(0x8ea6d2, 0x1a1510, 0.20));
+    shadowSun = new THREE.DirectionalLight(0xffc98a, 1.35);
+    shadowSun.position.set(-10.0, 3.9, 5.5); shadowSun.target.position.set(0, 0, -5); shadowScene.add(shadowSun); shadowScene.add(shadowSun.target);
+    shadowSun.shadow.camera.left = -16; shadowSun.shadow.camera.right = 16;
+    shadowSun.shadow.camera.top = 20; shadowSun.shadow.camera.bottom = -20;
+    shadowSun.shadow.camera.near = 0.5; shadowSun.shadow.camera.far = 60;
+    shadowSun.shadow.camera.updateProjectionMatrix();
+    const fill = new THREE.DirectionalLight(0x7f9fe0, 0.18); fill.position.set(4, 3, 5); shadowScene.add(fill);
+  }
+  const shadowCam = new THREE.PerspectiveCamera(38, 480 / 540, 0.1, 200);
+  shadowCam.position.set(0.4, 3.5, 10.4); shadowCam.lookAt(0, 1.0, -5.5);
+  const shadowCellMgr = V49.createSoftShadowPenumbra(THREE, { preset: 'tristram', fadeStart: 22, fadeEnd: 46 });
+  shadowCellMgr.attach(shadowGroup);
+  shadowCellMgr.attachLight(shadowSun, { mapSize: 512 });
+  function renderShadowLeftHalf() {
+    shadowCellMgr.setEnabled(false);
+    renderView(960, 0, 480, 540, shadowScene, shadowCam, 0x070a12);
+  }
+  function renderShadowRightHalf() {
+    shadowCellMgr.setEnabled(true);
+    renderer.shadowMap.needsUpdate = true;
+    setView(960 + 480, 0, 480, 540);
+    renderer.setClearColor(0x070a12, 1); renderer.clear(true, true, true);
+    renderer.render(shadowScene, shadowCam);
+  }
+  function renderShadow() { renderShadowLeftHalf(); renderShadowRightHalf(); }
+  const SHADOW_ROIS = {};
+  {
+    const spec = CELL_SPECS.shadow;
+    const nearRect = worldRectIn(shadowCam, spec.w, spec.h, [-4.6, 4.6], [0], [-3.5, 6.5]);
+    const farRect = worldRectIn(shadowCam, spec.w, spec.h, [-4.0, 4.0], [0], [-24, -13]);
+    SHADOW_ROIS.leftNear = { x: clamp(Math.round(nearRect.x), 8, 472), y: clamp(Math.round(nearRect.y), 100, 480), w: 444, h: clamp(Math.round(nearRect.h), 40, 520 - clamp(Math.round(nearRect.y), 100, 480) - 4) };
+    SHADOW_ROIS.rightNear = Object.assign({}, SHADOW_ROIS.leftNear, { x: SHADOW_ROIS.leftNear.x + 480 });
+    SHADOW_ROIS.leftFar = { x: clamp(Math.round(farRect.x), 8, 472), y: clamp(Math.round(farRect.y), 100, 480), w: 444, h: clamp(Math.round(farRect.h), 24, 520 - clamp(Math.round(farRect.y), 100, 480) - 4) };
+    SHADOW_ROIS.rightFar = Object.assign({}, SHADOW_ROIS.leftFar, { x: SHADOW_ROIS.leftFar.x + 480 });
+    mkTag('tag-sh-left', 'off', '원본 섀도우맵 (Basic 1탭 · 512맵)', spec.x + 14, spec.y + 94);
+    mkTag('tag-sh-right', 'on', 'V49 4탭 회전 포아송 반음영 + 거리 페이드', spec.x + 494, spec.y + 94);
+  }
+
+  /* ════════════ 셀 3) lod — DistanceFadeLODV49 ════════════ */
+  const lodScene = new THREE.Scene();
+  lodScene.background = new THREE.Color(0x05070d);
+  const LOD_CELL_MATS = {};
+  const LOD_CELL_OBJECTS = { props: [], grass: [], farPost: null, points: null };
+  let lodCellMgr = null;
+  {
+    const propMats = [
+      new THREE.MeshStandardMaterial({ color: 0x74562f, roughness: 0.86, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({ color: 0x5a606b, roughness: 0.82, metalness: 0.04 }),
+      new THREE.MeshStandardMaterial({ color: 0x8a3f28, roughness: 0.82, metalness: 0.02 }),
+    ];
+    const grassMat = new THREE.MeshStandardMaterial({ color: 0x3f6633, roughness: 0.9, metalness: 0.0 });
+    LOD_CELL_MATS.prop0 = propMats[0]; LOD_CELL_MATS.prop1 = propMats[1]; LOD_CELL_MATS.prop2 = propMats[2]; LOD_CELL_MATS.grass = grassMat;
+    const boxGeo = new THREE.BoxGeometry(0.72, 0.72, 0.72);
+    const barrelGeo = new THREE.CylinderGeometry(0.32, 0.37, 0.82, 12);
+    const bannerGeo = new THREE.BoxGeometry(0.46, 0.92, 0.06);
+    const geos = [boxGeo, barrelGeo, bannerGeo];
+    for (let i = 0; i < 13; i += 1) {
+      const z = 2 - i * 3; const x = (i % 2 === 0 ? 1.65 : -1.65);
+      const mesh = new THREE.Mesh(geos[i % 3], propMats[i % 3]);
+      mesh.position.set(x, 0.41, z); mesh.rotation.y = i * 0.52;
+      lodScene.add(mesh); LOD_CELL_OBJECTS.props.push(mesh);
+    }
+    // 컬 시연용 원경 기둥 (카메라 거리 ~50 > cullDistance 32 → 오른쪽에서 update 가 숨긴다)
+    const farMat = new THREE.MeshStandardMaterial({ color: 0xd06a8a, roughness: 0.7, emissive: 0x3a1420, emissiveIntensity: 0.5 });
+    LOD_CELL_MATS.farMat = farMat;
+    const farPost = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.8, 0.9), farMat);
+    farPost.position.set(0, 0.9, -38); lodScene.add(farPost); LOD_CELL_OBJECTS.farPost = farPost;
+
+    // 인스턴스드 풀 패치 (원근별 거리 페이드 — 정점 월드 위치 기반)
+    const grassGeo = new THREE.ConeGeometry(0.15, 0.56, 5);
+    const patchZ = [-6, -11, -16, -21, -26, -31];
+    patchZ.forEach((pz, pi) => {
+      const count = 26;
+      const inst = new THREE.InstancedMesh(grassGeo, grassMat, count);
+      inst.position.set((pi % 2 === 0 ? -2.45 : 2.45), 0, pz);
+      const dummy = new THREE.Object3D();
+      for (let k = 0; k < count; k += 1) {
+        const h1 = fractJS(k * 12.9898 + pi * 78.233); const h2 = fractJS(k * 39.3467 + pi * 11.135);
+        dummy.position.set((h1 - 0.5) * 3.4, 0.28 + h2 * 0.12, (h2 - 0.5) * 3.4);
+        dummy.rotation.y = h1 * TAU; const s = 0.7 + h2 * 0.7; dummy.scale.set(s, s, s);
+        dummy.updateMatrix(); inst.setMatrixAt(k, dummy.matrix);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      lodScene.add(inst); LOD_CELL_OBJECTS.grass.push(inst);
+      if (pi === 0) LOD_CELL_MATS.grassPatch = grassMat;
+    });
+    // 반딧불/먼지 파티클 (PointsMaterial) — 정점별 월드 거리 페이드
+    const pcount = 200;
+    const pos = new Float32Array(pcount * 3);
+    for (let i = 0; i < pcount; i += 1) {
+      const h1 = fractJS(i * 12.9898 + 4.1); const h2 = fractJS(i * 78.233 + 9.7); const h3 = fractJS(i * 39.3467 + 2.3);
+      pos[i * 3] = (h1 - 0.5) * 5.6; pos[i * 3 + 1] = 0.35 + h2 * 2.0; pos[i * 3 + 2] = 4.0 - h3 * 40;
+    }
+    const pgeo = new THREE.BufferGeometry(); pgeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const pmat = new THREE.PointsMaterial({ color: 0xffb05a, size: 0.12, sizeAttenuation: true });
+    const points = new THREE.Points(pgeo, pmat); lodScene.add(points);
+    LOD_CELL_OBJECTS.points = points; LOD_CELL_MATS.points = pmat;
+
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 58), new THREE.MeshStandardMaterial({ color: 0x0d1015, roughness: 0.96 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, -0.01, -16); lodScene.add(floor);
+    lodScene.add(new THREE.HemisphereLight(0x8ea6d2, 0x101420, 0.22));
+    const key = new THREE.DirectionalLight(0xffe0b0, 0.9); key.position.set(3.2, 6.5, 6.2); lodScene.add(key);
+    const fill = new THREE.DirectionalLight(0x7f9fe0, 0.2); fill.position.set(-4.2, 3.0, 4.2); lodScene.add(fill);
+  }
+  const lodCam = new THREE.PerspectiveCamera(38, 480 / 540, 0.1, 300);
+  lodCam.position.set(0, 2.8, 11.0); lodCam.lookAt(0, 0.6, -13);
+  lodCellMgr = V49.createDistanceFadeLOD(THREE, { preset: 'balanced', fadeStart: 15, fadeEnd: 29 });
+  lodCellMgr.register(LOD_CELL_OBJECTS.props);
+  lodCellMgr.register(LOD_CELL_OBJECTS.grass, { cullDistance: 300 });
+  lodCellMgr.register(LOD_CELL_OBJECTS.points, { cullDistance: 300 });
+  lodCellMgr.register(LOD_CELL_OBJECTS.farPost);
+  function setLodCellAllVisible() {
+    for (const o of LOD_CELL_OBJECTS.props) o.visible = true;
+    for (const o of LOD_CELL_OBJECTS.grass) o.visible = true;
+    LOD_CELL_OBJECTS.points.visible = true;
+    LOD_CELL_OBJECTS.farPost.visible = true;
+  }
+  function renderLodLeftHalf() {
+    lodCellMgr.setEnabled(false);
+    setLodCellAllVisible();
+    renderView(0, 540, 480, 540, lodScene, lodCam, 0x060911);
+  }
+  function renderLodRightHalf() {
+    lodCellMgr.setEnabled(true);
+    lodCellMgr.update(lodCam);
+    setView(480, 540, 480, 540);
+    renderer.setClearColor(0x060911, 1); renderer.clear(true, true, true);
+    renderer.render(lodScene, lodCam);
+  }
+  function renderLod() { renderLodLeftHalf(); renderLodRightHalf(); }
+  function halfRectIn(cam, specW, specH, xs, ys, zs) {
+    const r = worldRectIn(cam, specW, specH, xs, ys, zs);
+    const w = clamp(Math.round(r.w), 30, 462);
+    const x = clamp(Math.round(r.x), 6, 480 - w - 6);
+    const h = clamp(Math.round(r.h), 18, 420);
+    const y = clamp(Math.round(r.y), 92, 524 - h);
+    return { x, y, w, h };
+  }
+  const LOD_ROIS = {};
+  {
+    const spec = CELL_SPECS.lod;
+    LOD_ROIS.near = halfRectIn(lodCam, spec.w, spec.h, [0.8, 2.5], [0, 1.0], [1.2, 2.8]);
+    LOD_ROIS.fade = halfRectIn(lodCam, spec.w, spec.h, [-4.4, 4.4], [0, 2.8], [-18, -3]);
+    LOD_ROIS.far = halfRectIn(lodCam, spec.w, spec.h, [-4.4, 4.4], [0, 3.4], [-40, -22]);
+    LOD_ROIS.nearR = Object.assign({}, LOD_ROIS.near, { x: LOD_ROIS.near.x + 480 });
+    LOD_ROIS.fadeR = Object.assign({}, LOD_ROIS.fade, { x: LOD_ROIS.fade.x + 480 });
+    LOD_ROIS.farR = Object.assign({}, LOD_ROIS.far, { x: LOD_ROIS.far.x + 480 });
+    mkTag('tag-lod-left', 'off', 'LOD 없음 (모든 원경 선명)', spec.x + 14, spec.y + 94);
+    mkTag('tag-lod-right', 'on', 'V49 디더 페이드 LOD + 거리 컬', spec.x + 494, spec.y + 94);
+  }
+
+  /* ════════════ 셀 4) combined — 세 모듈 통합 ════════════ */
+  const combinedScene = new THREE.Scene();
+  combinedScene.background = new THREE.Color(0x080b13);
+  const COMBINED_MATS = {};
+  const combinedSurfaceManagers = [];
+  let combinedShadow = null; let combinedLod = null; let combinedSun = null;
+  const COMBINED_FAR = [];
+  {
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x504c45, roughness: 0.87, metalness: 0.02 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.84, metalness: 0.02 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x7a3a28, roughness: 0.8, metalness: 0.03 });
+    const fabricMat = new THREE.MeshStandardMaterial({ color: 0x7d7059, roughness: 0.86, metalness: 0.01 });
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x352f27, roughness: 0.95, metalness: 0.02 });
+    const lampMat = new THREE.MeshStandardMaterial({ color: 0xffc878, roughness: 0.42, metalness: 0.05, emissive: 0x7a440f, emissiveIntensity: 1.05 });
+    const grassMat = new THREE.MeshStandardMaterial({ color: 0x3f6633, roughness: 0.9, metalness: 0.0 });
+    COMBINED_MATS.stone = stoneMat; COMBINED_MATS.wood = woodMat; COMBINED_MATS.roof = roofMat;
+    COMBINED_MATS.fabric = fabricMat; COMBINED_MATS.ground = groundMat; COMBINED_MATS.lamp = lampMat; COMBINED_MATS.grass = grassMat;
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(24, 34), groundMat);
+    ground.rotation.x = -Math.PI / 2; ground.position.set(0, -0.01, -7); ground.receiveShadow = true; combinedScene.add(ground);
+    const woodGroup = new THREE.Group(); const roofGroup = new THREE.Group(); const fabricGroup = new THREE.Group(); const stoneGroup = new THREE.Group();
+    combinedScene.add(woodGroup, roofGroup, fabricGroup, stoneGroup);
+    const add = (grp, geo, mat, x, y, z, rx, ry, rz, cast) => {
+      const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z);
+      if (rx) m.rotation.x = rx; if (ry) m.rotation.y = ry; if (rz) m.rotation.z = rz;
+      if (cast !== false) { m.castShadow = true; m.receiveShadow = true; }
+      grp.add(m); return m;
+    };
+    // 본채 — 석조 하부 + 목재 골조 + 기와 박공지붕 + 깃발
+    const hx = -1.1; const hz = -3.2;
+    add(stoneGroup, new THREE.BoxGeometry(2.7, 1.35, 1.9), stoneMat, hx, 0.67, hz);
+    add(woodGroup, new THREE.BoxGeometry(2.9, 0.18, 2.05), woodMat, hx, 1.44, hz);
+    add(woodGroup, new THREE.BoxGeometry(0.22, 1.6, 0.24), woodMat, hx - 1.25, 1.5, hz + 0.92);
+    add(woodGroup, new THREE.BoxGeometry(0.22, 1.6, 0.24), woodMat, hx, 1.5, hz + 0.92);
+    add(woodGroup, new THREE.BoxGeometry(0.22, 1.6, 0.24), woodMat, hx + 1.25, 1.5, hz + 0.92);
+    add(woodGroup, new THREE.BoxGeometry(3.0, 0.18, 2.1), woodMat, hx, 2.28, hz);
+    add(roofGroup, new THREE.BoxGeometry(1.75, 0.11, 2.3), roofMat, hx - 0.62, 2.95, hz, 0, 0, 0.6);
+    add(roofGroup, new THREE.BoxGeometry(1.75, 0.11, 2.3), roofMat, hx + 0.62, 2.95, hz, 0, 0, -0.6);
+    add(roofGroup, new THREE.BoxGeometry(0.22, 0.16, 2.36), roofMat, hx, 3.6, hz);
+    add(woodGroup, new THREE.BoxGeometry(0.8, 0.9, 0.1), woodMat, hx + 0.45, 0.62, hz + 0.98);
+    add(stoneGroup, new THREE.BoxGeometry(0.5, 0.5, 0.14), stoneMat, hx - 0.65, 0.95, hz + 0.97, 0, 0, 0, false).material = lampMat;
+    add(fabricGroup, new THREE.BoxGeometry(0.66, 0.98, 0.035), fabricMat, hx + 1.0, 1.78, hz + 1.06, 0, 0, 0.05);
+    add(woodGroup, new THREE.BoxGeometry(0.52, 0.52, 0.52), woodMat, 0.85, 0.26, 0.2, 0, 0.4, 0, true);
+    add(woodGroup, new THREE.CylinderGeometry(0.3, 0.36, 0.8, 12), woodMat, 1.35, 0.4, -0.35, 0, 0, 0, true);
+    // 망루 — 석조 + 슬레이트 첨탑
+    add(stoneGroup, new THREE.BoxGeometry(1.25, 3.0, 1.25), stoneMat, 2.55, 1.5, -5.2);
+    add(roofGroup, new THREE.ConeGeometry(1.02, 1.8, 4), roofMat, 2.55, 3.9, -5.2, 0, Math.PI / 4, 0);
+    add(stoneGroup, new THREE.BoxGeometry(0.32, 0.52, 0.1), stoneMat, 2.55, 2.2, -4.55, 0, 0, 0, false).material = lampMat;
+    // 등불 기둥
+    add(woodGroup, new THREE.BoxGeometry(0.16, 1.95, 0.16), woodMat, 0.5, 0.98, 0.9);
+    add(woodGroup, new THREE.BoxGeometry(0.56, 0.11, 0.12), woodMat, 0.76, 1.9, 0.9);
+    add(stoneGroup, new THREE.BoxGeometry(0.26, 0.32, 0.26), stoneMat, 1.0, 1.68, 0.9, 0, 0, 0, true).material = lampMat;
+    // 원경 풀 패치 + 원경 소품 (LOD 디더 페이드)
+    const grassGeo = new THREE.ConeGeometry(0.16, 0.55, 5);
+    [-11, -15, -19].forEach((pz, pi) => {
+      const inst = new THREE.InstancedMesh(grassGeo, grassMat, 24);
+      inst.position.set((pi % 2 === 0 ? -2.35 : 2.35), 0, pz);
+      inst.castShadow = false; inst.receiveShadow = false;
+      const dummy = new THREE.Object3D();
+      for (let k = 0; k < 24; k += 1) {
+        const h1 = fractJS(k * 12.9898 + pi * 33.1); const h2 = fractJS(k * 39.3467 + pi * 7.7);
+        dummy.position.set((h1 - 0.5) * 3.0, 0.28, (h2 - 0.5) * 3.0);
+        dummy.rotation.y = h1 * TAU; const s = 0.75 + h2 * 0.6; dummy.scale.set(s, s, s);
+        dummy.updateMatrix(); inst.setMatrixAt(k, dummy.matrix);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      combinedScene.add(inst); COMBINED_FAR.push(inst);
+    });
+    const farPost = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.7, 0.8), woodMat);
+    farPost.position.set(1.6, 0.85, -22); farPost.castShadow = true; combinedScene.add(farPost); COMBINED_FAR.push(farPost);
+    combinedScene.add(new THREE.HemisphereLight(0x8ea4d4, 0x120f0a, 0.20));
+    combinedSun = new THREE.DirectionalLight(0xffc98a, 1.35);
+    combinedSun.position.set(-9.0, 4.2, 4.0); combinedSun.target.position.set(0, 0, -4); combinedScene.add(combinedSun); combinedScene.add(combinedSun.target);
+    combinedSun.shadow.camera.left = -12; combinedSun.shadow.camera.right = 12;
+    combinedSun.shadow.camera.top = 14; combinedSun.shadow.camera.bottom = -14;
+    combinedSun.shadow.camera.near = 0.5; combinedSun.shadow.camera.far = 50;
+    combinedSun.shadow.camera.updateProjectionMatrix();
+    const fill = new THREE.DirectionalLight(0x7f9fe0, 0.20); fill.position.set(-4, 3, 5); combinedScene.add(fill);
+
+    const woodMgr = V49.createSurfaceMicroDetail(THREE, { preset: 'wood' });
+    woodMgr.attach(woodGroup); woodMgr.seek(0.9);
+    const roofMgr = V49.createSurfaceMicroDetail(THREE, { preset: 'roof_tile', slate: 0.3 });
+    roofMgr.attach(roofGroup); roofMgr.seek(0.9);
+    const fabricMgr = V49.createSurfaceMicroDetail(THREE, { preset: 'fabric' });
+    fabricMgr.attach(fabricGroup); fabricMgr.seek(0.9);
+    combinedSurfaceManagers.push(woodMgr, roofMgr, fabricMgr);
+    combinedShadow = V49.createSoftShadowPenumbra(THREE, { preset: 'tristram', fadeStart: 22, fadeEnd: 46 });
+    combinedShadow.attach(combinedScene);
+    combinedShadow.attachLight(combinedSun, { mapSize: 512 });
+    combinedLod = V49.createDistanceFadeLOD(THREE, { preset: 'foliage' });
+    combinedLod.register(COMBINED_FAR, { cullDistance: 300 });
+  }
+  const combinedCam = new THREE.PerspectiveCamera(36, 960 / 540, 0.1, 200);
+  combinedCam.position.set(0.35, 4.1, 10.6); combinedCam.lookAt(0, 1.2, -4.6);
+  function setCombinedFarVisible() { for (const o of COMBINED_FAR) o.visible = true; }
+  function renderCombined() {
+    if (combinedLod.getState().enabled) combinedLod.update(combinedCam); else setCombinedFarVisible();
+    renderer.shadowMap.needsUpdate = true;
+    renderView(960, 540, 960, 540, combinedScene, combinedCam, 0x080b13);
+  }
+  const COMBINED_ROI = { x: 16, y: 96, w: 928, h: 400 };
+  const COMBINED_FAR_ROI = (() => {
+    const r = worldRectIn(combinedCam, 960, 540, [-5.2, 5.2], [0, 3.0], [-24, -8]);
+    const w = clamp(Math.round(r.w), 60, 760); const x = clamp(Math.round(r.x), 10, 950 - w);
+    const h = clamp(Math.round(r.h), 30, 260); const y = clamp(Math.round(r.y), 120, 500 - h);
+    return { x, y, w, h };
+  })();
+  {
+    const spec = CELL_SPECS.combined;
+    mkTag('tag-c-note', 'n', 'wood + roof_tile + fabric · tristram 페넘브라 · foliage 디더 LOD', spec.x + 16, spec.y + 94);
+  }
+
+  /* ════════════ renderAll ════════════ */
+  function renderAll() {
+    renderSurface();
+    renderShadow();
+    renderLod();
+    renderCombined();
+  }
+  renderer.shadowMap.needsUpdate = true;
+  renderAll();
+  captureAll();
+
+  /* ════════════ 정보 수집 ════════════ */
+  const info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    programDiagnostics: findProgramDiagnostics(),
+    cells: {},
+  };
+  {
+    const c = CELL_SPECS.surface;
+    const rois = {};
+    for (const k of Object.keys(SURF_ROIS)) {
+      const r = SURF_ROIS[k];
+      rois[k] = { roi: r, stats: statsIn(c, r.x, r.y, r.w, r.h), detail: detailEnergyIn(c, r.x, r.y, r.w, r.h) };
+    }
+    const mgrs = {};
+    for (const bay of SURF_BAYS) {
+      if (SURF_MGRS[bay.id]) mgrs[bay.id] = { state: SURF_MGRS[bay.id].getState(), stats: SURF_MGRS[bay.id].getStats() };
+    }
+    info.cells.surface = {
+      full: statsIn(c, 0, 0, 960, 540), rois, managers: mgrs,
+      matKeys: Object.fromEntries(SURF_BAYS.map((b) => {
+        const mm = SURF_MATS[b.id];
+        return [b.id, { wall: cacheKeyHasMarker(mm.wall, 'v49_surface_micro_detail_v1'), wood: cacheKeyHasMarker(mm.wood, 'v49_surface_micro_detail_v1'),
+          roof: cacheKeyHasMarker(mm.roof, 'v49_surface_micro_detail_v1'), fabric: cacheKeyHasMarker(mm.fabric, 'v49_surface_micro_detail_v1') }];
+      })),
+    };
+  }
+  {
+    const c = CELL_SPECS.shadow;
+    info.cells.shadow = {
+      full: statsIn(c, 0, 0, 960, 540),
+      left: { roi: SHADOW_ROIS.leftNear, stats: statsIn(c, SHADOW_ROIS.leftNear.x, SHADOW_ROIS.leftNear.y, SHADOW_ROIS.leftNear.w, SHADOW_ROIS.leftNear.h), alias: aliasStatsIn(c, SHADOW_ROIS.leftNear.x, SHADOW_ROIS.leftNear.y, SHADOW_ROIS.leftNear.w, SHADOW_ROIS.leftNear.h) },
+      right: { roi: SHADOW_ROIS.rightNear, stats: statsIn(c, SHADOW_ROIS.rightNear.x, SHADOW_ROIS.rightNear.y, SHADOW_ROIS.rightNear.w, SHADOW_ROIS.rightNear.h), alias: aliasStatsIn(c, SHADOW_ROIS.rightNear.x, SHADOW_ROIS.rightNear.y, SHADOW_ROIS.rightNear.w, SHADOW_ROIS.rightNear.h) },
+      leftFar: { roi: SHADOW_ROIS.leftFar, stats: statsIn(c, SHADOW_ROIS.leftFar.x, SHADOW_ROIS.leftFar.y, SHADOW_ROIS.leftFar.w, SHADOW_ROIS.leftFar.h) },
+      rightFar: { roi: SHADOW_ROIS.rightFar, stats: statsIn(c, SHADOW_ROIS.rightFar.x, SHADOW_ROIS.rightFar.y, SHADOW_ROIS.rightFar.w, SHADOW_ROIS.rightFar.h) },
+      state: shadowCellMgr.getState(), stats: shadowCellMgr.getStats(),
+      light: { castShadow: shadowSun.castShadow, mapSize: [shadowSun.shadow.mapSize.width, shadowSun.shadow.mapSize.height], radius: shadowSun.shadow.radius, bias: shadowSun.shadow.bias, normalBias: shadowSun.shadow.normalBias },
+      matKeys: Object.fromEntries(Object.keys(SHADOW_CELL_MATS).map((k) => [k, cacheKeyHasMarker(SHADOW_CELL_MATS[k], 'v49_soft_shadow_penumbra_v1')])),
+    };
+  }
+  {
+    const c = CELL_SPECS.lod;
+    info.cells.lod = {
+      full: statsIn(c, 0, 0, 960, 540),
+      left: { roi: LOD_ROIS.near, stats: statsIn(c, LOD_ROIS.near.x, LOD_ROIS.near.y, LOD_ROIS.near.w, LOD_ROIS.near.h), cov: coverageIn(c, LOD_ROIS.near.x, LOD_ROIS.near.y, LOD_ROIS.near.w, LOD_ROIS.near.h, 75) },
+      right: { roi: LOD_ROIS.nearR, stats: statsIn(c, LOD_ROIS.nearR.x, LOD_ROIS.nearR.y, LOD_ROIS.nearR.w, LOD_ROIS.nearR.h), cov: coverageIn(c, LOD_ROIS.nearR.x, LOD_ROIS.nearR.y, LOD_ROIS.nearR.w, LOD_ROIS.nearR.h, 75) },
+      leftFadeCov: coverageIn(c, LOD_ROIS.fade.x, LOD_ROIS.fade.y, LOD_ROIS.fade.w, LOD_ROIS.fade.h, 75),
+      rightFadeCov: coverageIn(c, LOD_ROIS.fadeR.x, LOD_ROIS.fadeR.y, LOD_ROIS.fadeR.w, LOD_ROIS.fadeR.h, 75),
+      leftFarCov: coverageIn(c, LOD_ROIS.far.x, LOD_ROIS.far.y, LOD_ROIS.far.w, LOD_ROIS.far.h, 75),
+      rightFarCov: coverageIn(c, LOD_ROIS.farR.x, LOD_ROIS.farR.y, LOD_ROIS.farR.w, LOD_ROIS.farR.h, 75),
+      rois: LOD_ROIS,
+      state: lodCellMgr.getState(), stats: lodCellMgr.getStats(),
+      matKeys: {
+        prop0: cacheKeyHasMarker(LOD_CELL_MATS.prop0, 'v49_distance_fade_lod_v1'), prop1: cacheKeyHasMarker(LOD_CELL_MATS.prop1, 'v49_distance_fade_lod_v1'),
+        prop2: cacheKeyHasMarker(LOD_CELL_MATS.prop2, 'v49_distance_fade_lod_v1'), grass: cacheKeyHasMarker(LOD_CELL_MATS.grass, 'v49_distance_fade_lod_v1'),
+        farMat: cacheKeyHasMarker(LOD_CELL_MATS.farMat, 'v49_distance_fade_lod_v1'), points: cacheKeyHasMarker(LOD_CELL_MATS.points, 'v49_distance_fade_lod_v1'),
+      },
+      farPostVisible: LOD_CELL_OBJECTS.farPost.visible,
+    };
+  }
+  {
+    const c = CELL_SPECS.combined;
+    info.cells.combined = {
+      full: statsIn(c, 0, 0, 960, 540), roi: { roi: COMBINED_ROI, stats: statsIn(c, COMBINED_ROI.x, COMBINED_ROI.y, COMBINED_ROI.w, COMBINED_ROI.h) },
+      surface: combinedSurfaceManagers.map((m) => ({ state: m.getState(), stats: m.getStats() })),
+      shadow: { state: combinedShadow.getState(), stats: combinedShadow.getStats() },
+      lod: { state: combinedLod.getState(), stats: combinedLod.getStats() },
+      matKeys: Object.fromEntries(Object.keys(COMBINED_MATS).map((k) => [k, { surface: cacheKeyHasMarker(COMBINED_MATS[k], 'v49_surface_micro_detail_v1'), shadow: cacheKeyHasMarker(COMBINED_MATS[k], 'v49_soft_shadow_penumbra_v1'), lod: cacheKeyHasMarker(COMBINED_MATS[k], 'v49_distance_fade_lod_v1') }])),
+      light: { castShadow: combinedSun.castShadow, mapSize: [combinedSun.shadow.mapSize.width, combinedSun.shadow.mapSize.height] },
+    };
+  }
+
+  /* ════════════ 프로브 ════════════ */
+  V.probeSurface = function probeSurface() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const c = CELL_SPECS.surface;
+    const onPx = {}; const onStats = {}; const onDetail = {};
+    for (const k of Object.keys(SURF_ROIS)) {
+      const r = SURF_ROIS[k];
+      onPx[k] = grabROI(c, r.x, r.y, r.w, r.h); onStats[k] = statsIn(c, r.x, r.y, r.w, r.h); onDetail[k] = detailEnergyIn(c, r.x, r.y, r.w, r.h);
+    }
+    const mgrs = Object.values(SURF_MGRS);
+    for (const m of mgrs) m.setEnabled(false);
+    renderAll(); captureAll();
+    const offPx = {}; const offStats = {}; const offDetail = {};
+    for (const k of Object.keys(SURF_ROIS)) {
+      const r = SURF_ROIS[k];
+      offPx[k] = grabROI(c, r.x, r.y, r.w, r.h); offStats[k] = statsIn(c, r.x, r.y, r.w, r.h); offDetail[k] = detailEnergyIn(c, r.x, r.y, r.w, r.h);
+    }
+    const baseDiff = {}; const detailGain = {};
+    for (const k of Object.keys(SURF_ROIS)) { baseDiff[k] = diffPixels(offPx[k], onPx[k]); detailGain[k] = +(onDetail[k] / Math.max(0.001, offDetail[k])).toFixed(3); }
+    for (const m of mgrs) m.setEnabled(true);
+    // fabric 숨쉬는 림라이트 모션
+    if (SURF_MGRS.fabric) SURF_MGRS.fabric.seek(SURF_T + 1.4);
+    renderAll(); captureAll();
+    const motion = diffPixels(onPx.fabric, grabROI(c, SURF_ROIS.fabric.x, SURF_ROIS.fabric.y, SURF_ROIS.fabric.w, SURF_ROIS.fabric.h));
+    if (SURF_MGRS.fabric) SURF_MGRS.fabric.seek(SURF_T);
+    // 프리셋 교체 시험: wood → roof_tile
+    SURF_MGRS.wood.setPreset('roof_tile');
+    renderAll(); captureAll();
+    const woodSwap = { diff: diffPixels(onPx.wood, grabROI(c, SURF_ROIS.wood.x, SURF_ROIS.wood.y, SURF_ROIS.wood.w, SURF_ROIS.wood.h)), state: SURF_MGRS.wood.getState() };
+    SURF_MGRS.wood.setPreset('wood');
+    renderAll(); captureAll();
+    return {
+      baseDiff, detailGain, onDetail, offDetail, motion, woodSwap, onStats, offStats,
+      states: Object.fromEntries(Object.keys(SURF_MGRS).map((k) => [k, SURF_MGRS[k].getState()])),
+      stats: Object.fromEntries(Object.keys(SURF_MGRS).map((k) => [k, SURF_MGRS[k].getStats()])),
+    };
+  };
+  V.probeShadow = function probeShadow() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const c = CELL_SPECS.shadow;
+    const offPx = grabROI(c, SHADOW_ROIS.leftNear.x, SHADOW_ROIS.leftNear.y, SHADOW_ROIS.leftNear.w, SHADOW_ROIS.leftNear.h);
+    const onPx = grabROI(c, SHADOW_ROIS.rightNear.x, SHADOW_ROIS.rightNear.y, SHADOW_ROIS.rightNear.w, SHADOW_ROIS.rightNear.h);
+    const offAlias = aliasStatsIn(c, SHADOW_ROIS.leftNear.x, SHADOW_ROIS.leftNear.y, SHADOW_ROIS.leftNear.w, SHADOW_ROIS.leftNear.h);
+    const onAlias = aliasStatsIn(c, SHADOW_ROIS.rightNear.x, SHADOW_ROIS.rightNear.y, SHADOW_ROIS.rightNear.w, SHADOW_ROIS.rightNear.h);
+    const diff = diffPixels(offPx, onPx);
+    const offFar = statsIn(c, SHADOW_ROIS.leftFar.x, SHADOW_ROIS.leftFar.y, SHADOW_ROIS.leftFar.w, SHADOW_ROIS.leftFar.h);
+    const onFar = statsIn(c, SHADOW_ROIS.rightFar.x, SHADOW_ROIS.rightFar.y, SHADOW_ROIS.rightFar.w, SHADOW_ROIS.rightFar.h);
+    const onFarPx = grabROI(c, SHADOW_ROIS.rightFar.x, SHADOW_ROIS.rightFar.y, SHADOW_ROIS.rightFar.w, SHADOW_ROIS.rightFar.h);
+    // 거리 페이드 시험: 페이드 구간을 200~400 으로 밀어 먼 그림자를 그대로 남긴 ON 과 비교 (페이드가 먼 그림자를 옅게 하는지)
+    shadowCellMgr.setFadeStart(200); shadowCellMgr.setFadeEnd(400);
+    renderShadowRightHalf(); captureAll();
+    const farNoFade = statsIn(c, SHADOW_ROIS.rightFar.x, SHADOW_ROIS.rightFar.y, SHADOW_ROIS.rightFar.w, SHADOW_ROIS.rightFar.h);
+    const farNoFadeDiff = diffPixels(onFarPx, grabROI(c, SHADOW_ROIS.rightFar.x, SHADOW_ROIS.rightFar.y, SHADOW_ROIS.rightFar.w, SHADOW_ROIS.rightFar.h));
+    shadowCellMgr.setFadeStart(22); shadowCellMgr.setFadeEnd(46);
+    // disabled → 오른쪽을 원본 폴백으로 따로 렌더해 왼쪽과 비교
+    shadowCellMgr.setEnabled(false);
+    setView(960 + 480, 0, 480, 540);
+    renderer.setClearColor(0x070a12, 1); renderer.clear(true, true, true);
+    renderer.render(shadowScene, shadowCam);
+    captureAll();
+    const disPx = grabROI(c, SHADOW_ROIS.rightNear.x, SHADOW_ROIS.rightNear.y, SHADOW_ROIS.rightNear.w, SHADOW_ROIS.rightNear.h);
+    const disabledDiff = diffPixels(offPx, disPx);
+    shadowCellMgr.setEnabled(true);
+    // 프리셋 교체: moonlit(넓은 페넘브라)
+    shadowCellMgr.setPreset('moonlit');
+    renderAll(); captureAll();
+    const moonPx = grabROI(c, SHADOW_ROIS.rightNear.x, SHADOW_ROIS.rightNear.y, SHADOW_ROIS.rightNear.w, SHADOW_ROIS.rightNear.h);
+    const moonDiff = diffPixels(onPx, moonPx);
+    shadowCellMgr.setPreset('tristram');
+    shadowCellMgr.setFadeStart(22); shadowCellMgr.setFadeEnd(46);
+    renderAll(); captureAll();
+    return {
+      diff, offAlias, onAlias, offFar, onFar, farNoFade, farNoFadeDiff, disabledDiff, moonDiff,
+      state: shadowCellMgr.getState(), stats: shadowCellMgr.getStats(),
+      light: { castShadow: shadowSun.castShadow, mapSize: [shadowSun.shadow.mapSize.width, shadowSun.shadow.mapSize.height], radius: shadowSun.shadow.radius },
+    };
+  };
+  V.probeLod = function probeLod() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const c = CELL_SPECS.lod;
+    const offNear = grabROI(c, LOD_ROIS.near.x, LOD_ROIS.near.y, LOD_ROIS.near.w, LOD_ROIS.near.h);
+    const onNear = grabROI(c, LOD_ROIS.nearR.x, LOD_ROIS.nearR.y, LOD_ROIS.nearR.w, LOD_ROIS.nearR.h);
+    const offFade = grabROI(c, LOD_ROIS.fade.x, LOD_ROIS.fade.y, LOD_ROIS.fade.w, LOD_ROIS.fade.h);
+    const onFade = grabROI(c, LOD_ROIS.fadeR.x, LOD_ROIS.fadeR.y, LOD_ROIS.fadeR.w, LOD_ROIS.fadeR.h);
+    const nearDiff = diffPixels(offNear, onNear);
+    const fadeDiff = diffPixels(offFade, onFade);
+    const cov = {
+      offFade: coverageIn(c, LOD_ROIS.fade.x, LOD_ROIS.fade.y, LOD_ROIS.fade.w, LOD_ROIS.fade.h, 75),
+      onFade: coverageIn(c, LOD_ROIS.fadeR.x, LOD_ROIS.fadeR.y, LOD_ROIS.fadeR.w, LOD_ROIS.fadeR.h, 75),
+      offFar: coverageIn(c, LOD_ROIS.far.x, LOD_ROIS.far.y, LOD_ROIS.far.w, LOD_ROIS.far.h, 75),
+      onFar: coverageIn(c, LOD_ROIS.farR.x, LOD_ROIS.farR.y, LOD_ROIS.farR.w, LOD_ROIS.farR.h, 75),
+    };
+    // disabled → 오른쪽을 디더 없이(원본과 동일 조건) 따로 렌더해 왼쪽과 비교
+    lodCellMgr.setEnabled(false);
+    setLodCellAllVisible();
+    setView(480, 540, 480, 540); renderer.setClearColor(0x060911, 1); renderer.clear(true, true, true); renderer.render(lodScene, lodCam);
+    captureAll();
+    const disPx = grabROI(c, LOD_ROIS.fadeR.x, LOD_ROIS.fadeR.y, LOD_ROIS.fadeR.w, LOD_ROIS.fadeR.h);
+    const disabledDiff = diffPixels(offFade, disPx);
+    lodCellMgr.setEnabled(true);
+    // 프리셋 교체: mobile(짧은 밴드)
+    lodCellMgr.setPreset('mobile');
+    renderAll(); captureAll();
+    const mobPx = grabROI(c, LOD_ROIS.fadeR.x, LOD_ROIS.fadeR.y, LOD_ROIS.fadeR.w, LOD_ROIS.fadeR.h);
+    const mobileDiff = diffPixels(onFade, mobPx);
+    lodCellMgr.setPreset('balanced');
+    lodCellMgr.setFadeStart(15); lodCellMgr.setFadeEnd(29);
+    renderAll(); captureAll();
+    // levels 거리 전환 시험 (임시 레벨 그룹 + 카메라 이동, 원래 카메라 복귀)
+    const parent = new THREE.Object3D(); parent.position.set(0, 1, 4);
+    const hiMat = new THREE.MeshBasicMaterial({ color: 0x88ffaa }); const loMat = new THREE.MeshBasicMaterial({ color: 0xffaa66 });
+    const hi = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), hiMat); const lo = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), loMat);
+    parent.add(hi, lo); parent.visible = false; lodScene.add(parent);
+    hi.visible = true; lo.visible = false;
+    lodCellMgr.register(parent, { levels: [{ object: lo, maxDistance: 30 }, { object: hi, maxDistance: 12 }] });
+    const testCam = new THREE.PerspectiveCamera(38, 1, 0.1, 300);
+    const levelTest = {};
+    testCam.position.set(0, 2, 10); lodCellMgr.update(testCam); levelTest.near12 = { hi: hi.visible, lo: lo.visible };
+    testCam.position.set(0, 2, -10); lodCellMgr.update(testCam); levelTest.mid20 = { hi: hi.visible, lo: lo.visible };
+    testCam.position.set(0, 2, -60); lodCellMgr.update(testCam); levelTest.far74 = { hi: hi.visible, lo: lo.visible };
+    lodCellMgr.unregister(parent); lodScene.remove(parent);
+    parent.remove(hi, lo); hiMat.dispose(); loMat.dispose(); hi.geometry.dispose(); lo.geometry.dispose();
+    lodCellMgr.update(lodCam);
+    renderAll(); captureAll();
+    return {
+      nearDiff, fadeDiff, cov, disabledDiff, mobileDiff, levelTest,
+      state: lodCellMgr.getState(), stats: lodCellMgr.getStats(),
+      farPost: { visible: LOD_CELL_OBJECTS.farPost.visible },
+      states: { enabled: lodCellMgr.getState().enabled, preset: lodCellMgr.getState().preset },
+    };
+  };
+  V.probeCombined = function probeCombined() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const c = CELL_SPECS.combined;
+    const onPx = grabROI(c, COMBINED_ROI.x, COMBINED_ROI.y, COMBINED_ROI.w, COMBINED_ROI.h);
+    const onFarPx = grabROI(c, COMBINED_FAR_ROI.x, COMBINED_FAR_ROI.y, COMBINED_FAR_ROI.w, COMBINED_FAR_ROI.h);
+    const onStats = statsIn(c, COMBINED_ROI.x, COMBINED_ROI.y, COMBINED_ROI.w, COMBINED_ROI.h);
+    // shadow OFF
+    combinedShadow.setEnabled(false);
+    renderAll(); captureAll();
+    const shadowOff = diffPixels(onPx, grabROI(c, COMBINED_ROI.x, COMBINED_ROI.y, COMBINED_ROI.w, COMBINED_ROI.h));
+    combinedShadow.setEnabled(true);
+    // surface 3 managers OFF
+    for (const m of combinedSurfaceManagers) m.setEnabled(false);
+    renderAll(); captureAll();
+    const surfaceOff = diffPixels(onPx, grabROI(c, COMBINED_ROI.x, COMBINED_ROI.y, COMBINED_ROI.w, COMBINED_ROI.h));
+    for (const m of combinedSurfaceManagers) m.setEnabled(true);
+    // lod OFF
+    combinedLod.setEnabled(false);
+    renderAll(); captureAll();
+    const lodOffFar = diffPixels(onFarPx, grabROI(c, COMBINED_FAR_ROI.x, COMBINED_FAR_ROI.y, COMBINED_FAR_ROI.w, COMBINED_FAR_ROI.h));
+    combinedLod.setEnabled(true);
+    renderAll(); captureAll();
+    return {
+      onStats, shadowOff, surfaceOff, lodOffFar,
+      states: { surface: combinedSurfaceManagers.map((m) => ({ preset: m.getState().preset, enabled: m.getState().enabled })),
+        shadow: { preset: combinedShadow.getState().preset, enabled: combinedShadow.getState().enabled },
+        lod: { preset: combinedLod.getState().preset, enabled: combinedLod.getState().enabled } },
+      stats: { surface: combinedSurfaceManagers.map((m) => m.getStats()), shadow: combinedShadow.getStats(), lod: combinedLod.getStats() },
+      light: { castShadow: combinedSun.castShadow, mapSize: [combinedSun.shadow.mapSize.width, combinedSun.shadow.mapSize.height] },
+    };
+  };
+  V.disposeAll = function disposeAll() {
+    V.freeze = true;
+    const out = { reports: [], secondIdentical: true, allDisposed: true };
+    const push = (kind, h) => {
+      const r = h.dispose(); const r2 = h.dispose();
+      out.reports.push({ kind, report: r, same: r === r2 });
+      if (r2 !== r) out.secondIdentical = false;
+      if (r.disposed !== true) out.allDisposed = false;
+    };
+    // LIFO: combined lod(나중 패치) → combined shadow → combined surface → 셀별
+    push('combined_lod', combinedLod);
+    push('combined_shadow', combinedShadow);
+    push('combined_surface_wood', combinedSurfaceManagers[0]);
+    push('combined_surface_roof', combinedSurfaceManagers[1]);
+    push('combined_surface_fabric', combinedSurfaceManagers[2]);
+    push('surface_wood', SURF_MGRS.wood);
+    push('surface_roof', SURF_MGRS.roof_tile);
+    push('surface_fabric', SURF_MGRS.fabric);
+    push('shadow_cell', shadowCellMgr);
+    push('lod_cell', lodCellMgr);
+    out.surfaceRestored = ['plain', 'wood', 'roof_tile', 'fabric'].every((k) => {
+      const mm = SURF_MATS[k];
+      return noMarker(mm.wall) && noMarker(mm.wood) && noMarker(mm.roof) && noMarker(mm.fabric);
+    });
+    out.surfacePlainNeverPatched = noMarker(SURF_MATS.plain.wood) && noMarker(SURF_MATS.plain.roof) && noMarker(SURF_MATS.plain.fabric);
+    out.shadowCellRestored = Object.keys(SHADOW_CELL_MATS).every((k) => noMarker(SHADOW_CELL_MATS[k]));
+    out.lodCellRestored = Object.keys(LOD_CELL_MATS).every((k) => noMarker(LOD_CELL_MATS[k]));
+    out.combinedRestored = Object.keys(COMBINED_MATS).every((k) => noMarker(COMBINED_MATS[k]));
+    out.shadowLightsRestored = shadowSun.castShadow === false && shadowSun.shadow.mapSize.width === 512 && shadowSun.shadow.mapSize.height === 512
+      && combinedSun.castShadow === false && combinedSun.shadow.mapSize.width === 512 && combinedSun.shadow.mapSize.height === 512;
+    out.lodFarPostRestored = LOD_CELL_OBJECTS.farPost.visible === true;
+    return out;
+  };
+  V.renderAll = renderAll;
+  V._debug = { renderer, shadowCam, shadowScene, shadowSun, surfCam, surfScene, lodCam, lodScene, combinedCam, combinedScene, combinedSun, SURF_MGRS, SURF_ROIS, CELL_SPECS, statsIn, diffPixels, captureAll, grabROI, aliasStatsIn, detailEnergyIn, coverageIn };
+  V.info = info;
+  V.stage = 'ready';
+  V.ready = true;
+
+  /* ════════════ 실시간 루프 ════════════ */
+  function tick() {
+    if (V.ready && !V.freeze) renderAll();
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+  const el = document.getElementById('err');
+  if (el) el.textContent = V.error;
+  console.error(e);
+}
+
+function fractJS(x) { return x - Math.floor(x); }
+</script>
+</body>
+</html>
