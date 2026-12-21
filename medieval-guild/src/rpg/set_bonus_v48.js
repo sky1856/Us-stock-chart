@@ -9,6 +9,9 @@ export const VERIFICATION_LEVELS = Object.freeze({
 });
 
 export const SET_CLASSES = Object.freeze(['warrior', 'mage', 'rogue', 'ranger']);
+// 정본 단계는 2/3/5 고정 (GGG10 계약과 일치). 임의 단계 세트는 거부한다.
+export const SET_TIER_PIECES = Object.freeze([2, 3, 5]);
+export const SET_PIECE_COUNT = 5;
 // UAL 14슬롯 중 cape(외형 전용)를 뺀 세트 조각 가능 슬롯
 export const SET_PIECE_SLOTS = Object.freeze([
   'face', 'hair', 'helm', 'chest', 'shoulderL', 'shoulderR', 'gauntletL', 'gauntletR',
@@ -83,13 +86,14 @@ export function validateSet(raw) {
   if (!ID_RE.test(s.id || '') || typeof s.nameKo !== 'string' || !KO_RE.test(s.nameKo)) return fail('set-identity');
   if (!SET_CLASSES.includes(s.classId)) return fail('set-class'); // archer/paladin 거부
   if (!isInt(s.minLevel, 1, 60)) return fail('set-level');
-  if (!Array.isArray(s.pieces) || s.pieces.length < 3 || s.pieces.length > 6) return fail('set-pieces');
+  if (!Array.isArray(s.pieces) || s.pieces.length !== SET_PIECE_COUNT) return fail('set-pieces');
   if (new Set(s.pieces).size !== s.pieces.length) return fail('set-pieces-duplicate');
   if (!s.pieces.every((p) => SET_PIECE_SLOTS.includes(p))) return fail('set-piece-slot'); // cape 포함 거부
-  if (!Array.isArray(s.tiers) || s.tiers.length < 1 || s.tiers.length > 3) return fail('set-tiers');
+  if (!Array.isArray(s.tiers) || s.tiers.length !== SET_TIER_PIECES.length) return fail('set-tiers');
   let prev = 1;
-  for (const t of s.tiers) {
-    if (!t || typeof t !== 'object' || !isInt(t.pieces, 2, s.pieces.length) || t.pieces <= prev) return fail('set-tier-order');
+  for (let i = 0; i < s.tiers.length; i++) {
+    const t = s.tiers[i];
+    if (!t || typeof t !== 'object' || t.pieces !== SET_TIER_PIECES[i] || t.pieces <= prev) return fail('set-tier-order');
     if (typeof t.labelKo !== 'string' || !KO_RE.test(t.labelKo) || !validBonus(t.bonus)) return fail('set-tier-bonus');
     prev = t.pieces;
   }
@@ -159,6 +163,14 @@ export const SET_CATALOG = Object.freeze(SETS.map((s) => Object.freeze({
   tiers: Object.freeze(s.tiers.map((t) => Object.freeze({ ...t, bonus: Object.freeze({ ...t.bonus }) }))),
 })));
 const BY_ID = new Map(SET_CATALOG.map((s) => [s.id, s]));
+// 세트 조각 정본 itemId 등록부: 미등록 itemId는 setId를 붙여도 조각으로 세지 않고 거부한다.
+export function setItemIdFor(setId, slot) {
+  const set = BY_ID.get(setId);
+  if (!set || !set.pieces.includes(slot)) return null;
+  return `${setId}_${slot.toLowerCase()}`;
+}
+export const SET_ITEM_IDS = Object.freeze(SET_CATALOG.flatMap((s) => s.pieces.map((slot) => setItemIdFor(s.id, slot))));
+const SET_ITEM_ID_SET = new Set(SET_ITEM_IDS);
 
 export function validateCatalog(raw = SET_CATALOG) {
   const list = snapshot(raw);
@@ -205,6 +217,9 @@ function parseEquipped(equipped) {
       if (typeof item.setId !== 'string' || !BY_ID.has(item.setId)) return null; // constructor 등 거부
       if (item.slot === 'cape') return null; // 망토는 세트 조각 불가
       if (!BY_ID.get(item.setId).pieces.includes(item.slot)) return null; // 위조 조각 거부
+      if (item.itemId !== setItemIdFor(item.setId, item.slot)) return null; // 미등록 itemId 거부
+    } else if (SET_ITEM_ID_SET.has(item.itemId)) {
+      return null; // 정본 세트 아이템은 setId 없이 장착 불가 (조각 누락 위장 방지)
     }
     items.push({ slot: item.slot, itemId: item.itemId, setId: item.setId ?? null });
   }

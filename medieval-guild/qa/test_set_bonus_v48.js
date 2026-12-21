@@ -1,6 +1,6 @@
 // GGG8 세트 보너스 QA — node medieval-guild/qa/test_set_bonus_v48.js
 import {
-  SET_CATALOG, validateCatalog, validateSet, getSet, listSets, planSetBonus, planSwap,
+  SET_CATALOG, SET_TIER_PIECES, SET_ITEM_IDS, setItemIdFor, validateCatalog, validateSet, getSet, listSets, planSetBonus, planSwap,
 } from '../src/rpg/set_bonus_v48.js';
 
 let pass = 0; let failCount = 0;
@@ -82,6 +82,18 @@ check('swap bad slot', !planSwap({ classId: 'warrior', level: 20, equipped: [], 
 const input = { classId: 'ranger', level: 20, equipped: ['hair', 'chest', 'belt'].map((s) => piece(s, 'wind_ranger')) };
 const beforeJson = JSON.stringify(input);
 check('deterministic+immutable', eq(planSetBonus(input), planSetBonus(input)) && JSON.stringify(input) === beforeJson);
+
+// 닷 보완: 단계 2/3/5 고정 + 미등록 itemId 거부
+check('tier pieces canonical', eq([...SET_TIER_PIECES], [2, 3, 5]) && SET_CATALOG.every((x) => eq(x.tiers.map((t) => t.pieces), [2, 3, 5]) && x.pieces.length === 5));
+check('validateSet tier 2/4/5 rejected', !validateSet({ ...SET_CATALOG[0], tiers: SET_CATALOG[0].tiers.map((t, i) => (i === 1 ? { ...t, pieces: 4 } : t)) }).ok);
+check('validateSet tier missing rejected', !validateSet({ ...SET_CATALOG[0], tiers: SET_CATALOG[0].tiers.slice(0, 2) }).ok);
+check('validateSet 6 pieces rejected', !validateSet({ ...SET_CATALOG[0], pieces: [...SET_CATALOG[0].pieces, 'belt'] }).ok);
+check('set item registry', SET_ITEM_IDS.length === 40 && setItemIdFor('ashen_knight', 'shoulderL') === 'ashen_knight_shoulderl' && setItemIdFor('ashen_knight', 'belt') === null && setItemIdFor('constructor', 'helm') === null);
+check('unregistered itemId rejected', !planSetBonus({ classId: 'warrior', level: 20, equipped: [{ slot: 'helm', itemId: 'foo_bar', setId: 'ashen_knight' }, piece('chest', 'ashen_knight')] }).ok);
+check('other set itemId rejected', !planSetBonus({ classId: 'warrior', level: 20, equipped: [{ slot: 'chest', itemId: 'blood_warden_chest', setId: 'ashen_knight' }] }).ok);
+check('canonical item without setId rejected', !planSetBonus({ classId: 'warrior', level: 20, equipped: [{ slot: 'helm', itemId: 'ashen_knight_helm', setId: null }] }).ok);
+check('swap unregistered itemId rejected', !planSwap({ classId: 'warrior', level: 20, equipped: [], slot: 'helm', item: { itemId: 'foo_bar', setId: 'ashen_knight' } }).ok);
+check('non-set plain item ok', planSetBonus({ classId: 'warrior', level: 20, equipped: [{ slot: 'helm', itemId: 'plain_helm', setId: null }] }).ok);
 
 console.log(`QA ${pass} pass, ${failCount} fail`);
 if (failCount) process.exit(1);
