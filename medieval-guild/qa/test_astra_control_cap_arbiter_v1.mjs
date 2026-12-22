@@ -20,4 +20,9 @@ for(let seed=0;seed<100;seed++){
   const removed=ls.filter(x=>x.id!=='c0');eq(p(removed,opts).fallback,true);eq(p(removed,opts).cap,0);
  }
 }
+for(const id of ['gpu','thermal','memory']){
+ const ls=[l('gpu',80),l('thermal',60),l('memory',70),l(id,20,{epoch:1})];
+ const a=p(ls),b=p([...ls].reverse());
+ deep(a,b);eq(a.cap,0);eq(a.fallback,true);deep(a.applied,[]);
+}
 console.log('ASTRA control cap checks: '+checks);
