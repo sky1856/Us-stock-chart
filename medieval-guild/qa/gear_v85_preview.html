@@ -52,7 +52,7 @@ import { createUALAssetKit } from '../src/dungeon/ual_pbr_face_hair_v48.js';
 import { createGeomKit } from '../src/dungeon/ual_pbr_geometry_v48.js';
 import { createUALHeroV49, createLegendCapeTextureV49 } from '../src/dungeon/ual_hero_v49.js';
 import { registerGearDetailV2 } from '../src/dungeon/gear_detail_v2.js';
-import { registerGearVarietyV83, V83_BLOCK } from '../src/dungeon/gear_variety_v83.js';
+import { registerGearVarietyV83, V83_BLOCK, GEAR_V85_RENDER_BUDGET } from '../src/dungeon/gear_variety_v83.js';
 import { registerGearVarietyV83 as registerBeforeV83, V83_BLOCK as V83_BLOCK_BEFORE } from './gear_v85_ref/gear_variety_v83_before.js';
 
 const D85 = window.__D85 = {
@@ -308,7 +308,7 @@ window.addEventListener('unhandledrejection', (e) => { D85.consoleErrors.push('R
         ['갑옷', '원통 → 다층 곡면 흉갑', '한 덩어리 배럴(둥근 원통+원판 엠블럼) → <b>흉판 → 복판 → 폴드 라메 3겹</b> 겹침.<br>중심 능선·<b>금속 림 2단</b>·리벳·<b>사자/태양 메달리온</b>·고르제 목판금.<br>실루엣별 천 주름·가죽 끈·사슬 결·룬 셰브런·황금 필리그리.'],
         ['두건', '반구 → 아치 개구부·천 주름', '매끈한 반구 돔 → <b>이마 위 아치로 닫히는 개구부</b>·뒤통수 피크.<br><b>롤 바인딩 + 놋쇠 리벳</b>·정수리→뒷목 중심 솔기·고인 천 주름선.<br><b>2겹 어깨 카울</b>(DEF-spine003 분리) + 브로치, 턱 밑으로 내린 턱끈.'],
         ['견갑', '구형 캡 → 겹침 라메', '반구 캡+링 → <b>겹침 라메 2~3겹(폴드런)</b> + 캡 돔.<br>실루엣별 재질·능선·리벳·룬선·금빛 날개 크레스트.<br>캡 쪽은 어깨 관절 토러스로 경계 마감.'],
-        ['경량', '삼각형·재질 공유', '셸 30~40×6~16 · 림/리벳 5~6각·8×6 구체 · 재질은 kit 캐시 공유.<br>gd2 흉갑(17.7k+폴드 6.1k tris) 대비 <b>1/2~1/3 삼각형</b>.<br>방패 180° 행렬·종아리 망토는 무수정.'],
+        ['경량', '렌더 예산 재정의·모바일 LOD', 'desktop: gd2 실측(흉갑 23.9k·견갑 10.4k/쪽·투구 21k) 기준 <b>1/2·1/3·1/4</b> 예산.<br><b>mobile LOD</b>(셸·장식 세그먼트 축소) 별도 — desktop 대비 <b>≈40%</b>.<br>rimQuad 중복·seam 림 제거 · 법선 불일치 0 · 방패/망토 무수정.'],
       ];
       const cw = (B.w - 24) / 4;
       for (let i = 0; i < 4; i++) {
@@ -383,6 +383,81 @@ window.addEventListener('unhandledrejection', (e) => { D85.consoleErrors.push('R
       return true;
     };
 
+    /* ══════════ DOT 리뷰 #7957511458 보완 시트 — downloads/v85-gear-detail-fixed.png ══════════ */
+    D85.renderFixed = function () {
+      hudClear(); heroA.root.visible = false; heroB.root.visible = false; daisG.visible = true; ground.visible = true;
+      renderer.setScissorTest(false); renderer.setViewport(0, 0, W(), H()); renderer.setClearColor(0x05060a, 1); renderer.clear();
+      const lodT = D85.lodTable();
+      const audit = D85.geomAudit();
+      const B = GEAR_V85_RENDER_BUDGET;
+      const prevK = kit.__gearLod, prevW = window.__V85_GEAR_LOD__;
+      const LAF = { cols: [20, 650, 1280], w: 610, rows: [84, 478], h: 382, band: { x: 20, y: 874, w: 1880, h: 150 } };
+      addEl('sheetTitle', '◆ ?v=85 DOT 리뷰 보완 — BEFORE(v83) / AFTER desktop / AFTER mobile LOD<span><small>rimQuad 2중 삼각형·seam 림 제거 · 림 법선 정면 보정 · 실측 gd2 기준 렌더 예산 재정의 + 모바일 LOD 분리</small></span>', 22, 12, 1860);
+      const rows = [
+        { setKey: 'cloth', title: '① 일반 — 여행자 천옷 · 가죽 두건' },
+        { setKey: 'gold', title: '② 전설 — 성소 황금 흉갑 · 전설 왕관' },
+      ];
+      const labels = [
+        { who: 'B', tag: 'BEFORE · ?v=83', cls: 'before' },
+        { who: 'A', tag: 'AFTER · ?v=85 desktop', cls: 'after' },
+        { who: 'M', tag: 'AFTER · ?v=85 mobile LOD', cls: 'after' },
+      ];
+      for (let r = 0; r < rows.length; r++) {
+        const row = rows[r], set = SETS[row.setKey], yRow = LAF.rows[r];
+        setGearLod('desktop');
+        heroA.root.visible = false; heroB.root.visible = false;
+        applySet(heroA, V83_BLOCK, set); applySet(heroB, V83_BLOCK_BEFORE, set);
+        const cam = frameFull(heroA, { w: LAF.w, h: LAF.h }, -0.50, new THREE.PerspectiveCamera(22, 1, 0.03, 80));
+        heroA.root.visible = false;
+        for (let c = 0; c < 3; c++) {
+          const lb = labels[c], x = LAF.cols[c];
+          heroA.root.visible = false; heroB.root.visible = false;
+          if (lb.who === 'B') {
+            setGearLod('desktop');
+            applySet(heroB, V83_BLOCK_BEFORE, set);
+            heroB.root.visible = true; poseHero(heroB, -0.50);
+          } else {
+            setGearLod(lb.who === 'M' ? 'mobile' : 'desktop');
+            applySet(heroA, V83_BLOCK, set);
+            heroA.root.visible = true; poseHero(heroA, -0.50);
+          }
+          scissorRender(cam, x, yRow, LAF.w, LAF.h, 0x06070c);
+          addFrame(x, yRow, LAF.w, LAF.h, lb.cls);
+          addEl('tileHead ' + lb.cls, lb.tag + '<small>' + row.title + '</small>', x + 8, yRow + 8, LAF.w - 60);
+        }
+        addEl('kpi', '<b>' + row.title + '</b>', 26, yRow - 24, 1700);
+      }
+      kit.__gearLod = prevK; if (prevW === undefined) delete window.__V85_GEAR_LOD__; else window.__V85_GEAR_LOD__ = prevW;
+      setGearLod('desktop'); applySet(heroA, V83_BLOCK, SETS.cloth); applySet(heroB, V83_BLOCK_BEFORE, SETS.cloth);
+      const BND = LAF.band;
+      addEl('bandBox', '', BND.x, BND.y, BND.w).style.height = (BND.h - 2) + 'px';
+      let dSumChest = 0, mSumChest = 0, dSumSet = 0, mSumSet = 0;
+      const maxDeskChest = Math.max(...ARMOR_KEYS.map((k) => lodT.desktop.armors[k].chest.tris));
+      const maxDeskSh = Math.max(...ARMOR_KEYS.map((k) => lodT.desktop.armors[k].shoulderL.tris));
+      for (const key of ARMOR_KEYS) {
+        const d = lodT.desktop.armors[key], m = lodT.mobile.armors[key];
+        const dS = d.chest.tris + d.shoulderL.tris + d.shoulderR.tris + d.hood.tris;
+        const mS = m.chest.tris + m.shoulderL.tris + m.shoulderR.tris + m.hood.tris;
+        dSumChest += d.chest.tris; mSumChest += m.chest.tris; dSumSet += dS; mSumSet += mS;
+      }
+      const aud = audit.total;
+      const colsTxt = [
+        ['rimQuad 보완', '법선 불일치 <b>' + aud.desktop.mismatch + ' / ' + aud.mobile.mismatch + '</b> · 중복 삼각형 <b>' + aud.desktop.dup + ' / ' + aud.mobile.dup + '</b><br>desktop / mobile · 6종 흉갑·견갑·두건 전체 감사'],
+        ['desktop 예산(실측 gd2 기준)', '흉갑 ≤ ' + B.desktop.chest + ' · 견갑/쪽 ≤ ' + B.desktop.shoulder + ' · 두건 ≤ ' + B.desktop.hood + ' · 세트 ≤ ' + B.desktop.set + '<br>실측 최대 흉갑 ' + maxDeskChest + ' · 견갑 ' + maxDeskSh + ' · 두건 ' + lodT.desktop.helms.leather_hood.tris],
+        ['mobile LOD 예산', '흉갑 ≤ ' + B.mobile.chest + ' · 견갑/쪽 ≤ ' + B.mobile.shoulder + ' · 두건 ≤ ' + B.mobile.hood + ' · 세트 ≤ ' + B.mobile.set + '<br>실측 비율 세트 ' + Math.round((mSumSet / dSumSet) * 100) + '% · 흉갑 ' + Math.round((mSumChest / dSumChest) * 100) + '% (desktop 대비)'],
+      ];
+      const cw = (BND.w - 24) / 3;
+      for (let i = 0; i < 3; i++) {
+        const cx = BND.x + 14 + i * cw;
+        addEl('colTitle', '<span class="n">' + (i + 1) + '</span>' + colsTxt[i][0], cx, BND.y + 12, cw - 16);
+        addEl('colBody', colsTxt[i][1], cx, BND.y + 40, cw - 18);
+        if (i > 0) { const sep = document.createElement('div'); sep.style.cssText = 'position:absolute;left:' + (cx - 8) + 'px;top:' + (BND.y + 14) + 'px;width:1px;height:' + (BND.h - 30) + 'px;background:rgba(214,176,96,.22)'; hud.appendChild(sep); }
+      }
+      addEl('foot', '《다크 솔트》 ?v=85 DOT 리뷰 #7957511458 보완 비교 · BEFORE ?v=83 gear_variety_v83 · AFTER ?v=85 desktop / mobile LOD · 실측 카운트 · three.js r147 · 1920×1080 @2x', 0, 0).style.top = (H() - 22) + 'px';
+      D85.shots += 1;
+      return true;
+    };
+
     /* ══════════ 측정·계약 검증 ══════════ */
     function slotTris(hero, slot) {
       let meshes = 0, tris = 0, mats = new Set();
@@ -424,6 +499,77 @@ window.addEventListener('unhandledrejection', (e) => { D85.consoleErrors.push('R
         heightTop: heroA.anchors.head.maxY, heightMin: heroA.anchors.head.minY, body,
       };
     };
+    const ARMOR_KEYS = ['traveler_cloth', 'leather_vest', 'chainmail', 'arden_plate', 'rune_light', 'sanctuary_gold'];
+    const HELM_KEYS = ['leather_hood', 'iron_pot_helm', 'viking_horn_helm', 'sanctuary_visor_helm', 'rune_circlet', 'legendary_crown'];
+    function setGearLod(lod) {
+      kit.__gearLod = lod;
+      window.__V85_GEAR_LOD__ = lod;
+      return lod;
+    }
+    D85.setGearLod = setGearLod;
+    D85.lodTable = function () {
+      const out = { desktop: { armors: {}, helms: {} }, mobile: { armors: {}, helms: {} } };
+      const prevK = kit.__gearLod, prevW = window.__V85_GEAR_LOD__;
+      for (const lod of ['desktop', 'mobile']) {
+        setGearLod(lod);
+        for (const key of ARMOR_KEYS) {
+          applySet(heroA, V83_BLOCK, { armor: key, helm: 'leather_hood', shield: 'round_wooden', weapon: null, gloves: 'gloves_cloth', boots: 'boots_cloth' });
+          out[lod].armors[key] = { chest: slotTris(heroA, 'chest'), shoulderL: slotTris(heroA, 'shoulderL'), shoulderR: slotTris(heroA, 'shoulderR'), hood: slotTris(heroA, 'helm') };
+        }
+        for (const hid of HELM_KEYS) {
+          applySet(heroA, V83_BLOCK, Object.assign({}, SETS.cloth, { helm: hid }));
+          out[lod].helms[hid] = slotTris(heroA, 'helm');
+        }
+      }
+      kit.__gearLod = prevK; if (prevW === undefined) delete window.__V85_GEAR_LOD__; else window.__V85_GEAR_LOD__ = prevW;
+      applySet(heroA, V83_BLOCK, SETS.cloth);
+      return out;
+    };
+    D85.auditSlot = function (hero, slot) {
+      const out = { meshes: 0, tris: 0, mismatch: 0, dup: 0, degen: 0 };
+      const groups = [];
+      hero.root.traverse((n) => { if (n.isGroup && n.userData && n.userData.slot === slot && n.userData.blockId) groups.push(n); });
+      const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), ab = new THREE.Vector3(), ac = new THREE.Vector3(), fn = new THREE.Vector3(), vn = new THREE.Vector3();
+      const seen = new Map();
+      for (const g0 of groups) g0.traverse((m) => {
+        if (!m.isMesh) return;
+        const geo = m.geometry, pa = geo.attributes.position, na = geo.attributes.normal, idx = geo.index;
+        const nTri = Math.round((idx ? idx.count : pa.count) / 3);
+        out.meshes += 1; out.tris += nTri;
+        for (let t = 0; t < nTri; t++) {
+          const i0 = idx ? idx.getX(t * 3) : t * 3, i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+          a.fromBufferAttribute(pa, i0); b.fromBufferAttribute(pa, i1); c.fromBufferAttribute(pa, i2);
+          ab.subVectors(b, a); ac.subVectors(c, a); fn.crossVectors(ab, ac);
+          if (fn.lengthSq() < 1e-20) { out.degen += 1; continue; }
+          fn.normalize();
+          if (na) {
+            let bad = false;
+            for (const ii of [i0, i1, i2]) { vn.fromBufferAttribute(na, ii); if (vn.lengthSq() > 1e-12 && fn.dot(vn) < -0.01) { bad = true; break; } }
+            if (bad) out.mismatch += 1;
+          }
+          const key = [[a.x, a.y, a.z], [b.x, b.y, b.z], [c.x, c.y, c.z]].map((p) => p.map((v) => Math.round(v * 20000) / 20000).join(',')).sort().join('|');
+          seen.set(key, (seen.get(key) || 0) + 1);
+        }
+      });
+      for (const v of seen.values()) if (v > 1) out.dup += (v - 1);
+      return out;
+    };
+    D85.geomAudit = function () {
+      const out = { desktop: { armors: {}, helms: {} }, mobile: { armors: {}, helms: {} }, total: { desktop: { tris: 0, mismatch: 0, dup: 0, degen: 0 }, mobile: { tris: 0, mismatch: 0, dup: 0, degen: 0 } } };
+      const prevK = kit.__gearLod, prevW = window.__V85_GEAR_LOD__;
+      for (const lod of ['desktop', 'mobile']) {
+        setGearLod(lod);
+        for (const key of ARMOR_KEYS) {
+          applySet(heroA, V83_BLOCK, { armor: key, helm: 'leather_hood', shield: 'round_wooden', weapon: null, gloves: 'gloves_cloth', boots: 'boots_cloth' });
+          const row = { chest: D85.auditSlot(heroA, 'chest'), shoulderL: D85.auditSlot(heroA, 'shoulderL'), shoulderR: D85.auditSlot(heroA, 'shoulderR'), hood: D85.auditSlot(heroA, 'helm') };
+          out[lod].armors[key] = row;
+          for (const k of Object.keys(row)) { out.total[lod].tris += row[k].tris; out.total[lod].mismatch += row[k].mismatch; out.total[lod].dup += row[k].dup; out.total[lod].degen += row[k].degen; }
+        }
+      }
+      kit.__gearLod = prevK; if (prevW === undefined) delete window.__V85_GEAR_LOD__; else window.__V85_GEAR_LOD__ = prevW;
+      applySet(heroA, V83_BLOCK, SETS.cloth);
+      return out;
+    };
     D85.triTable = function () {
       const out = { after: {}, before: {} };
       for (const key of ['traveler_cloth', 'leather_vest', 'chainmail', 'arden_plate', 'rune_light', 'sanctuary_gold']) {
@@ -442,6 +588,7 @@ window.addEventListener('unhandledrejection', (e) => { D85.consoleErrors.push('R
     };
 
     D85.testContract = function () {
+      setGearLod('desktop');
       const out = { ok: true, checks: [] };
       const add = (name, ok, detail) => { out.checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : (typeof detail === 'string' ? detail : JSON.stringify(detail)) }); if (!ok) out.ok = false; };
       // 1) 6종 갑옷 + 견갑 + 두건 전부 attach 성공 (AFTER)
@@ -455,18 +602,36 @@ window.addEventListener('unhandledrejection', (e) => { D85.consoleErrors.push('R
         } catch (e) { attachOk = false; perSet[key] = 'ERR ' + String(e && e.message || e); }
       }
       add('v85: 6종 갑옷(흉갑+견갑 L/R+두건) 전부 attach 성공', attachOk, perSet);
-      // 2) 삼각형 예산 — 이전 대비 어느 정도인지 표로, 폭주 금지(흉갑 ≤ 9k, 견갑 ≤ 4.5k, 두건 ≤ 5k)
+      // 2) 삼각형 예산 — QQQ2 가설 예산(900/600 등) 대신 실제 gd2 장비 실측 기준으로 재정의한
+      //    GEAR_V85_RENDER_BUDGET(desktop) + 별도 mobile LOD 를 LOD 별 실측으로 회귀 검증한다.
       const tt = D85.triTable();
-      let triOk = true, triRows = {};
-      for (const key of Object.keys(tt.after)) {
-        const a = tt.after[key], b = tt.before[key];
-        triRows[key] = { chest: a.chest.tris + '/' + b.chest.tris, shL: a.shoulderL.tris + '/' + b.shoulderL.tris, helm: a.helm_hood.tris + '/' + b.helm_hood.tris, mats: a.chest.mats };
-        if (a.chest.tris > 9500 || a.shoulderL.tris > 4500 || a.helm_hood.tris > 5000) triOk = false;
+      const lodT = D85.lodTable();
+      const audit = D85.geomAudit();
+      const B = GEAR_V85_RENDER_BUDGET;
+      let deskOk = true, mobOk = true, lodOrderOk = true; const budgetRows = {};
+      for (const key of ARMOR_KEYS) {
+        const d = lodT.desktop.armors[key], m = lodT.mobile.armors[key];
+        const dSet = d.chest.tris + d.shoulderL.tris + d.shoulderR.tris + d.hood.tris;
+        const mSet = m.chest.tris + m.shoulderL.tris + m.shoulderR.tris + m.hood.tris;
+        if (d.chest.tris > B.desktop.chest || d.shoulderL.tris > B.desktop.shoulder || d.shoulderR.tris > B.desktop.shoulder || d.hood.tris > B.desktop.hood || dSet > B.desktop.set) deskOk = false;
+        if (m.chest.tris > B.mobile.chest || m.shoulderL.tris > B.mobile.shoulder || m.shoulderR.tris > B.mobile.shoulder || m.hood.tris > B.mobile.hood || mSet > B.mobile.set) mobOk = false;
+        if (!['chest', 'shoulderL', 'shoulderR', 'hood'].every((s) => m[s].tris < d[s].tris)) lodOrderOk = false;
+        budgetRows[key] = {
+          desktop: 'chest ' + d.chest.tris + ' / sh ' + d.shoulderL.tris + ' / hood ' + d.hood.tris + ' / set ' + dSet,
+          mobile: 'chest ' + m.chest.tris + ' / sh ' + m.shoulderL.tris + ' / hood ' + m.hood.tris + ' / set ' + mSet,
+          mobilePct: Math.round((mSet / dSet) * 100) + '%',
+        };
       }
-      add('v85: 삼각형 예산(흉갑≤9.5k·견갑≤4.5k·두건≤5k) · AFTER/BEFORE', triOk, triRows);
+      add('v85: 렌더 예산(desktop) — 실측 gd2 기준(흉갑≤' + B.desktop.chest + '·견갑≤' + B.desktop.shoulder + '·두건≤' + B.desktop.hood + '·세트≤' + B.desktop.set + ')', deskOk, budgetRows);
+      add('v85: 렌더 예산(mobile LOD) — 흉갑≤' + B.mobile.chest + '·견갑≤' + B.mobile.shoulder + '·두건≤' + B.mobile.hood + '·세트≤' + B.mobile.set, mobOk, budgetRows);
+      add('v85: LOD 분리 — 모든 세트에서 mobile < desktop (흉갑·견갑·두건)', lodOrderOk, budgetRows);
+      add('v85: 법선 불일치 0 (rimQuad 포함 전 삼각형, desktop+mobile)', audit.total.desktop.mismatch === 0 && audit.total.mobile.mismatch === 0, audit.total);
+      add('v85: 중복 삼각형 0 (rimQuad 2중 생성·wrapU/닫힌 seam 림 제거)', audit.total.desktop.dup === 0 && audit.total.mobile.dup === 0, audit.total);
+      add('v85: 퇴화 삼각형 0 (desktop+mobile)', audit.total.desktop.degen === 0 && audit.total.mobile.degen === 0, audit.total);
       let sumA = 0, sumB = 0; for (const k of Object.keys(tt.after)) { sumA += tt.after[k].chest.tris; sumB += tt.before[k].chest.tris; }
-      add('v85: AFTER 흉갑 6종 모두 BEFORE(원통) 이상 + 합계 디테일 증가(≥1.3×)', Object.keys(tt.after).every((k) => tt.after[k].chest.tris >= tt.before[k].chest.tris) && sumA >= sumB * 1.3, { sumAfter: sumA, sumBefore: sumB, ratio: +(sumA / sumB).toFixed(2) });
-      add('v85: 두건이 이전 대비 디테일 증가(삼각형 > 2×)', tt.helms.leather_hood.after.tris > tt.helms.leather_hood.before.tris * 2, tt.helms.leather_hood);
+      // 중복 림 삼각형 제거로 정직한 삼각형 수가 줄어든 만큼(체인 6580 vs 6608 등) BEFORE 대비 ≥95% 허용
+      add('v85: AFTER 흉갑 6종 모두 BEFORE(원통)의 ≥95% + 합계 디테일 증가(≥1.3×)', Object.keys(tt.after).every((k) => tt.after[k].chest.tris >= tt.before[k].chest.tris * 0.95) && sumA >= sumB * 1.3, { sumAfter: sumA, sumBefore: sumB, ratio: +(sumA / sumB).toFixed(2) });
+      add('v85: 두건이 이전 대비 디테일 증가(삼각형 ≥ 1.9× — 중복 림 제거 후)', tt.helms.leather_hood.after.tris >= tt.helms.leather_hood.before.tris * 1.9, tt.helms.leather_hood);
       // 3) 모든 투구 6종 attach + 리벳/촛같은 extras — helm block 모두 정상
       let allHelm = true; const helmRows = {};
       for (const hid of Object.keys(tt.helms)) {
@@ -480,6 +645,9 @@ window.addEventListener('unhandledrejection', (e) => { D85.consoleErrors.push('R
       const regClasses = ['warrior', 'archer', 'mage'].every((c) => kit.__gearRegistry[c] && kit.__gearRegistry[c].chest && kit.__gearRegistry[c].chest['v83_armor_arden_plate'] && kit.__gearRegistry[c].helm && kit.__gearRegistry[c].helm['v83_helm_leather_hood']);
       add('v85: warrior·archer·mage 레지스트리 전부 등록', regClasses, {});
       out.tris = tt;
+      out.lod = lodT;
+      out.audit = audit;
+      out.budgets = GEAR_V85_RENDER_BUDGET;
       return out;
     };
 

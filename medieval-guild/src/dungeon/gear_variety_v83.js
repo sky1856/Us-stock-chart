@@ -44,6 +44,44 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const lerp = (a, b, t) => a + (b - a) * t;
 
 
+/* 면 와인딩 ↔ 정점 법선 정렬(법선 불일치 0) — 지오메트리 생성 직후 1회 적용한다.
+ *  · 셸 첨두·좁은 능선·2점 튜브(꼭지점 부족)·급회전 튜브에서 computeVertexNormals/유한차분 법선과
+ *    와인딩이 엇갈리는 삼각형만 골라 정점 1↔2를 교환한다(정점 법선은 그대로 둠). */
+function reconcileWindingV85(geo) {
+  const pos = geo.attributes && geo.attributes.position;
+  const nor = geo.attributes && geo.attributes.normal;
+  if (!pos || !nor) return geo;
+  const idx = geo.index;
+  const triCount = Math.floor((idx ? idx.count : pos.count) / 3);
+  const pa = pos.array, na = nor.array;
+  const ix = idx ? idx.array : null;
+  let swapped = 0;
+  for (let t = 0; t < triCount; t++) {
+    const o = t * 3;
+    const i0 = ix ? ix[o] : o, i1 = ix ? ix[o + 1] : o + 1, i2 = ix ? ix[o + 2] : o + 2;
+    const p0 = i0 * 3, p1 = i1 * 3, p2 = i2 * 3;
+    const e1x = pa[p1] - pa[p0], e1y = pa[p1 + 1] - pa[p0 + 1], e1z = pa[p1 + 2] - pa[p0 + 2];
+    const e2x = pa[p2] - pa[p0], e2y = pa[p2 + 1] - pa[p0 + 1], e2z = pa[p2 + 2] - pa[p0 + 2];
+    const fx = e1y * e2z - e1z * e2y, fy = e1z * e2x - e1x * e2z, fz = e1x * e2y - e1y * e2x;
+    if (fx * fx + fy * fy + fz * fz < 1e-20) continue;
+    const sx = na[p0] + na[p1] + na[p2], sy = na[p0 + 1] + na[p1 + 1] + na[p2 + 1], sz = na[p0 + 2] + na[p1 + 2] + na[p2 + 2];
+    if (fx * sx + fy * sy + fz * sz < 0) {
+      if (ix) { const tmp = ix[o + 1]; ix[o + 1] = ix[o + 2]; ix[o + 2] = tmp; }
+      else {
+        for (let k = 0; k < 3; k++) {
+          const a = p1 + k, b = p2 + k;
+          let tmp = na[a]; na[a] = na[b]; na[b] = tmp;
+          tmp = pa[a]; pa[a] = pa[b]; pa[b] = tmp;
+        }
+        if (geo.attributes.uv) { const ua = geo.attributes.uv.array; for (let k = 0; k < 2; k++) { const a = i1 * 2 + k, b = i2 * 2 + k; const tmp = ua[a]; ua[a] = ua[b]; ua[b] = tmp; } }
+      }
+      swapped++;
+    }
+  }
+  if (swapped) { pos.needsUpdate = true; nor.needsUpdate = true; if (idx) idx.needsUpdate = true; }
+  return geo;
+}
+
 /* ── ?v=85 shellGeo 대체: 강건한 유한차분 법선·와인딩 ─────────────────────────────
  *  G.shellGeo 는 du=1e-4/nu 로 접선을 구해 cross 길이² 가 1e-18 미만이면 법선을 (0,1,0)으로
  *  퇴화시킨다. 우리 패널(torsoV85/카울/견갑)은 좌표 크기가 ~1e-6 이라 전 정점이 퇴화해
@@ -54,7 +92,7 @@ function shellGeoV85(nu, nv, fn, thickness, opts) {
   const THREE = _V85_THREE;
   const o = opts || {};
   const row = nu + 1, cnt = row * (nv + 1);
-  const P = [], N = [], U = [], FL = [];
+  const P = [], N = [], U = [];
   const du = 2.5e-3, dv = 2.5e-3;
   const getP = (u, v) => { const r = fn(u, v); return (r && r.isVector3) ? [r.x, r.y, r.z] : [r[0], r[1], r[2]]; };
   const c = o.centerFn ? null : (Array.isArray(o.center) ? o.center : (o.center ? [o.center.x, o.center.y, o.center.z] : null));
@@ -72,12 +110,11 @@ function shellGeoV85(nu, nv, fn, thickness, opts) {
       const cen = o.centerFn ? o.centerFn(u, v) : c;
       if (l < 1e-14) { nx = p[0] - (cen ? cen[0] : 0); ny = 0; nz = p[2] - (cen ? cen[2] : 0); l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny = 0; nz /= l; }
       else { nx /= l; ny /= l; nz /= l; }
-      let flipped = !!o.flipNormal;
       if (cen) {
         const dot = nx * (p[0] - cen[0]) + ny * (p[1] - cen[1]) + nz * (p[2] - cen[2]);
-        if (dot < 0) { nx = -nx; ny = -ny; nz = -nz; flipped = !flipped; }
+        if (dot < 0) { nx = -nx; ny = -ny; nz = -nz; }
       }
-      P.push(p); N.push([nx, ny, nz]); FL.push(flipped);
+      P.push(p); N.push([nx, ny, nz]);
       U.push(o.uvFn ? o.uvFn(u, v) : [u, v]);
     }
   }
@@ -92,22 +129,64 @@ function shellGeoV85(nu, nv, fn, thickness, opts) {
     }
   }
   const off = cnt;
+  /* 쿼드별 와인딩 — 기존엔 첫 정점의 FL 하나로 결정해 첨두·능선에서 이웃과 부호가 엇갈리면
+   * 반대 와인딩 삼각형이 생겼다(법선 불일치). 쿼드의 기하 면 법선과 네 정점 법선 평균의
+   * 내적으로 쿼드마다 결정한다. */
+  const quadOutward = (a, b, c2, d) => {
+    const e1x = P[b][0] - P[a][0], e1y = P[b][1] - P[a][1], e1z = P[b][2] - P[a][2];
+    const e2x = P[c2][0] - P[a][0], e2y = P[c2][1] - P[a][1], e2z = P[c2][2] - P[a][2];
+    const fx = e1y * e2z - e1z * e2y, fy = e1z * e2x - e1x * e2z, fz = e1x * e2y - e1y * e2x;
+    const sx = N[a][0] + N[b][0] + N[c2][0] + N[d][0], sy = N[a][1] + N[b][1] + N[c2][1] + N[d][1], sz = N[a][2] + N[b][2] + N[c2][2] + N[d][2];
+    return (fx * sx + fy * sy + fz * sz) >= 0;
+  };
   for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
     const a = j * row + i, b = a + 1, c2 = a + row, d = c2 + 1;
-    if (!FL[a]) { idx.push(a, b, c2, b, d, c2); idx.push(off + a, off + c2, off + b, off + b, off + c2, off + d); }
+    if (quadOutward(a, b, c2, d)) { idx.push(a, b, c2, b, d, c2); idx.push(off + a, off + c2, off + b, off + b, off + c2, off + d); }
     else { idx.push(a, c2, b, b, c2, d); idx.push(off + a, off + b, off + c2, off + b, off + d, off + c2); }
   }
-  const rimQuad = (o0, o1) => {
-    const k0 = o0, k1 = o1;
+  /* 림(경계 띠) — DOT 리뷰 #7957511458 보완:
+   *  · 같은 사각형을 정·역방향으로 2중 생성하던 것을 사각형당 삼각형 2개로 줄였다(중복 0).
+   *  · 정점 법선으로 셸 법선(N)을 쓰던 것을 지오메트리 면 법선으로 바꾸고, 안쪽 기준점(ik)에서
+   *    림 중심으로 향하는 방향과 부호가 맞도록 와인딩·법선을 정렬했다(법선 불일치 0).
+   *  · wrapU(폐곡면)는 u=0/u=nu 가 같은 seam 이므로 세로 seam 림을 만들지 않는다. */
+  const rimQuad = (k0, k1, ik0, ik1) => {
     const pp = (k, s) => { const t = th((k % row) / nu, Math.floor(k / row) / nv) * 0.5 * s; return [P[k][0] + N[k][0] * t, P[k][1] + N[k][1] * t, P[k][2] + N[k][2] * t]; };
     const c0 = pp(k0, 1), c1 = pp(k1, 1), c2 = pp(k0, -1), c3 = pp(k1, -1);
+    const ex = c1[0] - c0[0], ey = c1[1] - c0[1], ez = c1[2] - c0[2];
+    const tx = c2[0] - c0[0], ty = c2[1] - c0[1], tz = c2[2] - c0[2];
+    let nx = ey * tz - ez * ty, ny = ez * tx - ex * tz, nz = ex * ty - ey * tx;
+    const nl = Math.hypot(nx, ny, nz);
+    if (nl < 1e-12) return; // 퇴화 경계(길이 0) — 림 생략
+    nx /= nl; ny /= nl; nz /= nl;
+    const mx = (c0[0] + c1[0] + c2[0] + c3[0]) * 0.25, my = (c0[1] + c1[1] + c2[1] + c3[1]) * 0.25, mz = (c0[2] + c1[2] + c2[2] + c3[2]) * 0.25;
+    const inx = (P[ik0][0] + P[ik1][0]) * 0.5, iny = (P[ik0][1] + P[ik1][1]) * 0.5, inz = (P[ik0][2] + P[ik1][2]) * 0.5;
+    const flip = (nx * (mx - inx) + ny * (my - iny) + nz * (mz - inz)) < 0;
+    const sn = flip ? -1 : 1;
     const base = pos.length / 3;
-    for (const q of [c0, c1, c2, c3]) { pos.push(q[0], q[1], q[2]); nor.push(N[k0][0], N[k0][1], N[k0][2]); uv.push(U[k0][0], U[k0][1]); }
-    idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
-    idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+    pos.push(c0[0], c0[1], c0[2], c1[0], c1[1], c1[2], c2[0], c2[1], c2[2], c3[0], c3[1], c3[2]);
+    for (let q = 0; q < 4; q++) nor.push(nx * sn, ny * sn, nz * sn);
+    uv.push(U[k0][0], U[k0][1], U[k1][0], U[k1][1], U[k0][0], U[k0][1], U[k1][0], U[k1][1]);
+    if (!flip) idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+    else idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
   };
-  for (let i = 0; i < nu; i++) { rimQuad(i, i + 1); rimQuad(nv * row + i, nv * row + i + 1); }
-  for (let j = 0; j < nv; j++) { rimQuad(j * row, (j + 1) * row); rimQuad(j * row + nu, (j + 1) * row + nu); }
+  for (let i = 0; i < nu; i++) {
+    rimQuad(i, i + 1, i + row, i + 1 + row); // 아래 경계 v=0 (안쪽 행 v=1)
+    rimQuad(nv * row + i, nv * row + i + 1, (nv - 1) * row + i, (nv - 1) * row + i + 1); // 위 경계 v=1 (안쪽 행 v=nv-1)
+  }
+  if (!o.wrapU) {
+    /* 닫힌 seam 행(예: 두건 상단처럼 파라미터가 스스로 닫히는 구간)은 u=0/u=nu 가 같은 점이므로
+     * 왼쪽·오른쪽 세로 림이 겹친다(중복 삼각형) → 그 행의 세로 림을 건너뛴다. */
+    const samePt = (a, b) => {
+      const dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+      return dx * dx + dy * dy + dz * dz < 1e-12;
+    };
+    for (let j = 0; j < nv; j++) {
+      const kL0 = j * row, kL1 = (j + 1) * row, kR0 = j * row + nu, kR1 = (j + 1) * row + nu;
+      if (samePt(P[kL0], P[kR0]) && samePt(P[kL1], P[kR1])) continue;
+      rimQuad(kL0, kL1, kL0 + 1, kL1 + 1); // 왼쪽 경계 u=0 (안쪽 열 u=1)
+      rimQuad(kR0, kR1, kR0 - 1, kR1 - 1); // 오른쪽 경계 u=1 (안쪽 열 u=nu-1)
+    }
+  }
   if (o.wrapU) {
     const av = (arr, k0, k1) => {
       const x = arr[k0 * 3] + arr[k1 * 3], y = arr[k0 * 3 + 1] + arr[k1 * 3 + 1], z = arr[k0 * 3 + 2] + arr[k1 * 3 + 2];
@@ -121,7 +200,86 @@ function shellGeoV85(nu, nv, fn, thickness, opts) {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
-  return g;
+  return reconcileWindingV85(g);
+}
+
+/* ── ?v=85 렌더 LOD·예산 (DOT 리뷰 #7957511458 대응) ─────────────────────────────
+ *  · QQQ2 armor_shapes_v49 의 budget 은 데이터 정의용 가설 수치(여행자 흉갑 900 tris 등)로,
+ *    실제 렌더 기준인 ?v=81 gd2 장비 실측과는 다른 계약이다.
+ *    GD2 실측(gear_detail_v2_report.json): cuirass 17,708 + fauld 6,144 = 23,852 ·
+ *    pauldron 10,440/쪽 · helmet 20,980 · 3슬롯 합 65,712.
+ *  · v85 는 이 실측을 기준으로 렌더 예산을 다시 정의한다(desktop: gd2 의 1/2·1/3·1/4,
+ *    3슬롯 ≤ gd2 3슬롯의 30%). 모바일은 별도 LOD 로 셸 세그먼트·장식 프리미티브를 줄여
+ *    desktop 예산의 45% 이하로 낸다. 게임 능력치(stats)·블록 ID 는 불변이다.
+ *  · 이 예산은 qa/gear_v85_preview.html testContract + qa/smoke_gear_v85.py 가
+ *    LOD 별 실측 삼각형으로 회귀 검증한다(초과 시 FAIL). */
+export const GEAR_V85_RENDER_BUDGET = Object.freeze({
+  reference: Object.freeze({
+    source: 'medieval-guild/qa/gear_detail_v2_report.json (GD2 실측)',
+    chest: 23852, shoulder: 10440, helm: 20980, set: 65712,
+    derivation: Object.freeze({
+      desktopChest: 'gd2 chest 23,852 × 1/2 = 11,926 → 11,900',
+      desktopShoulder: 'gd2 pauldron/쪽 10,440 × 1/3 = 3,480',
+      desktopHood: 'gd2 helmet 20,980 × 1/4 = 5,245 → 5,200',
+      desktopSet: 'gd2 3슬롯 65,712 × 0.30 = 19,713 → 19,700',
+      mobileRatio: 'desktop 예산 × 0.45 이하',
+    }),
+  }),
+  desktop: Object.freeze({ chest: 11900, shoulder: 3480, shouldersBoth: 6960, hood: 5200, set: 19700 }),
+  mobile: Object.freeze({ chest: 5300, shoulder: 1560, shouldersBoth: 3120, hood: 2300, set: 9000 }),
+});
+
+export const GEAR_V85_LOD = Object.freeze({ desktop: 'desktop', mobile: 'mobile' });
+
+/* LOD 선택 우선순위: ctx.lod/ctx.tier → kit.__gearLod → globalThis.__V85_GEAR_LOD__ → 기기 감지.
+ *  기기 감지는 equip_viewer_3d.js 의 detectTier 와 같은 기준(pointer: coarse + 작은 화면/저사양). */
+export function resolveGearLodV85(ctx) {
+  const c = ctx && (ctx.lod || ctx.tier);
+  if (c === 'mobile' || c === 'desktop') return c;
+  const k = ctx && ctx.kit;
+  if (k && (k.__gearLod === 'mobile' || k.__gearLod === 'desktop')) return k.__gearLod;
+  if (typeof globalThis !== 'undefined') {
+    const g = globalThis.__V85_GEAR_LOD__;
+    if (g === 'mobile' || g === 'desktop') return g;
+  }
+  try {
+    if (typeof window === 'undefined') return 'desktop';
+    const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const small = Math.min(window.innerWidth || 1280, window.innerHeight || 800) <= 520;
+    const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 8;
+    const mem = (typeof navigator !== 'undefined' && navigator.deviceMemory) || 8;
+    if (coarse && (small || cores <= 4 || mem <= 4)) return 'mobile';
+  } catch (e) { /* noop */ }
+  return 'desktop';
+}
+
+const lodSeg = (n, lod, min) => lod === 'mobile' ? Math.max(min || 1, Math.round(n * 0.55)) : n;
+
+/* mobile LOD + 2점 튜브 보정: G(지오메트리 킷)를 감싼다(모양·재질·UV 동일).
+ *  · 모든 LOD 공통: 제어점이 2개뿐인 튜브(가죽 끈·교차 끈)는 중간점을 1개 넣어 3점으로 만든다.
+ *    (G.tube 의 CatmullRomCurve3 이 2점에서 2개 삼각형의 법선을 뒤집는 문제 — 2점 끈의 법선 불일치 0)
+ *    + 생성 튜브 와인딩을 정점 법선에 맞춰 정렬한다(급회전 바인딩 대응).
+ *  · mobile: 장식 프리미티브 세그먼트를 줄이고 shellGeo 도 nu/nv×0.55 로 생성한다. */
+function gearGeomLodV85(G, lod) {
+  const mobile = lod === 'mobile';
+  const tube0 = G.tube, sphere0 = G.sphere, torus0 = G.torus, cyl0 = G.cyl, loft0 = G.loftY, shell0 = G.shellGeo;
+  const fixPts = (pts) => {
+    if (pts && pts.length === 2 && pts[0] && pts[0].clone && pts[1]) return [pts[0], pts[0].clone().lerp(pts[1], 0.5), pts[1]];
+    return pts;
+  };
+  const out = Object.assign({}, G, {
+    tube: (pts, r, ts, rs, o) => reconcileWindingV85(tube0(fixPts(pts), r,
+      mobile ? Math.max(4, Math.round((ts || 8) * 0.5)) : (ts || 8),
+      mobile ? Math.max(4, Math.round((rs || 4) * 0.75)) : (rs || 4), o)),
+  });
+  if (!mobile) return out;
+  return Object.assign(out, {
+    sphere: (r, ws, hs) => sphere0(r, Math.max(4, Math.round((ws || 16) * 0.65)), Math.max(2, Math.round((hs || 12) * 0.55))),
+    torus: (R, tb, rs, ts, arc) => torus0(R, tb, Math.max(4, Math.round((rs || 8) * 0.55)), Math.max(6, Math.round((ts || 24) * 0.5)), arc),
+    cyl: (rt, rb, h, seg, open) => cyl0(rt, rb, h, Math.max(6, Math.round((seg || 16) * 0.55)), open),
+    loftY: (rings, seg, o) => loft0(rings, Math.max(6, Math.round((seg || 24) * 0.55)), o),
+    shellGeo: (nu, nv, fn, th, o) => reconcileWindingV85(shell0(Math.max(4, Math.round(nu * 0.55)), Math.max(2, Math.round(nv * 0.55)), fn, th, o)),
+  });
 }
 
 function packItems(THREE, G, items) {
@@ -331,7 +489,9 @@ function helmCurvedPlate(THREE, G, part, offsetMm, sx, sy, sz) {
  *  · 두건에서 이어지는 어깨 카울(2겹 천 주름 망토)은 머리 회전과 분리되도록 DEF-spine003 에 붙인다. */
 function buildHoodV85(ctx, shape) {
   _V85_THREE = ctx.THREE;
-  const { THREE, G, anchors, kit } = ctx;
+  const { THREE, anchors, kit } = ctx;
+  const lod = resolveGearLodV85(ctx);
+  const G = gearGeomLodV85(ctx.G, lod);
   const M = matsOf(THREE, kit);
   const H = anchors.head;
   const hc0 = [0, H.minY + H.hy, (H.minZ + H.maxZ) * 0.5];
@@ -366,7 +526,7 @@ function buildHoodV85(ctx, shape) {
     return [(RX + o) * cp * Math.sin(la), HC[1] + (RY + o) * Math.sin(ph) + peak * 0.55, HC[2] + (RZ + o) * cp * Math.cos(la) - peak * 0.55];
   };
   const shellFn = (u, v) => { const latDeg = lerp(-60, 86, v); const eL = edgeLon(latDeg); return surf(lerp(eL, 360 - eL, u), latDeg, 0.0); };
-  add(shellGeoV85(28, 10, shellFn, 0.011, { center: [0, HC[1], HC[2]], uvFn: (a, b) => [a * 5, b * 2.4] }), leather);
+  add(shellGeoV85(lodSeg(28, lod, 8), lodSeg(10, lod, 3), shellFn, 0.011, { center: [0, HC[1], HC[2]], uvFn: (a, b) => [a * 5, b * 2.4] }), leather);
 
   // ③ 얼굴 개구부 롤 바인딩 (왼쪽 턱 → 이마 아치 정점 → 오른쪽 턱)
   {
@@ -423,7 +583,7 @@ function buildHoodV85(ctx, shape) {
         const rx = lerp(opt.rxB, opt.rxT, Math.pow(v, 0.85)) + fold, rz = lerp(opt.rzB, opt.rzT, Math.pow(v, 0.85)) + fold;
         return [rx * Math.sign(sn) * Math.pow(Math.abs(sn), 0.88), y, opt.cz + rz * Math.sign(cs) * Math.pow(Math.abs(cs), 0.88)];
       };
-      addC(shellGeoV85(opt.nu, opt.nv, fn, opt.th, { center: [0, opt.cy, 0], uvFn: (a, b) => [a * 4, b * 1.5] }), leather);
+      addC(shellGeoV85(lodSeg(opt.nu, lod, 5), lodSeg(opt.nv, lod, 2), fn, opt.th, { center: [0, opt.cy, 0], uvFn: (a, b) => [a * 4, b * 1.5] }), leather);
       const hem = [];
       for (let i = 0; i <= opt.nu; i++) { const p = fn(i / opt.nu, 0.02); hem.push(V(p[0] * 1.008, p[1], p[2] * 1.008)); }
       addC(G.tube(hem, 0.0060, opt.nu, 4), leatherDk);
@@ -513,7 +673,9 @@ function helmExtrasV85(ctx, shapeId, base, items) {
 
 function buildHelmV83(ctx, shapeId) {
   _V85_THREE = ctx.THREE;
-  const { THREE, G, anchors, kit } = ctx;
+  const { THREE, anchors, kit } = ctx;
+  const lod = resolveGearLodV85(ctx);
+  const G = gearGeomLodV85(ctx.G, lod);
   const M = matsOf(THREE, kit);
   const shape = HELM_SHAPES_V49.find((h) => h.id === shapeId);
   if (!shape) throw new Error('buildHelmV83: unknown helm shape ' + shapeId);
@@ -543,7 +705,7 @@ function buildHelmV83(ctx, shapeId) {
       items.push({ geo, mat: helmMat(THREE, kit, part.material) });
     }
   }
-  helmExtrasV85(ctx, shapeId, base, items);
+  helmExtrasV85(Object.assign({}, ctx, { G }), shapeId, base, items);
   const group = packItems(THREE, G, items);
   group.name = 'V83_helm_' + shapeId;
   return [{ bone: 'DEF-head', group }];
@@ -637,14 +799,15 @@ function armorMatsV85(THREE, kit, M, sil, comp) {
 }
 
 /* v85 갑옷 빌더 공용 키트 — 곡면 패널·림 튜브·장식선·리벳·원통 랩·메달리온·고르제. */
-function armorKitV85(THREE, G, kit, def, comp) {
+function armorKitV85(THREE, G, kit, def, comp, lod) {
+  const LOD = lod === 'mobile' ? 'mobile' : 'desktop';
   const M = matsOf(THREE, kit);
   const K = armorFitV85(comp);
   const mats = armorMatsV85(THREE, kit, M, comp.silhouette, comp);
   const main = [], lower = [];
   const V = G.V3;
   const tp = (y, th, out) => torsoV85(G, K, y, th, out);
-  const B = Object.assign({ THREE, G, kit, M, K, main, lower, V, tp, sil: comp.silhouette, def, comp }, mats);
+  const B = Object.assign({ THREE, G, kit, M, K, main, lower, V, tp, sil: comp.silhouette, def, comp, lod: LOD }, mats);
   B.panel = (list, thHalf, botFn, topFn, out, ridgeFn, o) => {
     const opts = o || {};
     const fn = (u, v) => {
@@ -655,7 +818,8 @@ function armorKitV85(THREE, G, kit, def, comp) {
       const oo = (typeof out === 'function' ? out(u, v) : out) + (ridgeFn ? ridgeFn(u, v) : 0);
       return tp(y, th, oo);
     };
-    const geo = shellGeoV85(opts.nu || 36, opts.nv || 12, fn, opts.th || 0.008, { center: [0, opts.cy === undefined ? 1.35 : opts.cy, 0], uvFn: (a, b) => [a * (opts.tu || 2.6), b * (opts.tv || 1.6)] });
+    const nu = lodSeg(opts.nu || 36, LOD, 4), nv = lodSeg(opts.nv || 12, LOD, 2);
+    const geo = shellGeoV85(nu, nv, fn, opts.th || 0.008, { center: [0, opts.cy === undefined ? 1.35 : opts.cy, 0], uvFn: (a, b) => [a * (opts.tu || 2.6), b * (opts.tv || 1.6)] });
     list.push({ geo, mat: opts.mat || mats.bodyMat });
     return fn;
   };
@@ -669,17 +833,18 @@ function armorKitV85(THREE, G, kit, def, comp) {
       const oo = typeof outFn === 'function' ? outFn(u, v, th) : outFn;
       return tp(y, th, oo);
     };
-    list.push({ geo: shellGeoV85(opts.nu || 32, opts.nv || 10, fn, opts.th || 0.007, { center: [0, opts.cy === undefined ? 1.3 : opts.cy, 0], wrapU: true, uvFn: (a, b) => [a * (opts.tu || 4), b * (opts.tv || 2)] }), mat });
+    const nu = lodSeg(opts.nu || 32, LOD, 4), nv = lodSeg(opts.nv || 10, LOD, 1);
+    list.push({ geo: shellGeoV85(nu, nv, fn, opts.th || 0.007, { center: [0, opts.cy === undefined ? 1.3 : opts.cy, 0], wrapU: true, uvFn: (a, b) => [a * (opts.tu || 4), b * (opts.tv || 2)] }), mat });
     return fn;
   };
   B.rim = (list, fn, vv, r, mat, n, k) => {
-    const N = n || 34, sk = k || 1.012, pts = [];
+    const N = lodSeg(n || 34, LOD, 5), sk = k || 1.012, pts = [];
     for (let i = 0; i <= N; i++) { const p = fn(i / N, vv); pts.push(V(p[0] * sk, p[1], p[2] * sk)); }
     list.push({ geo: G.tube(pts, r, Math.max(10, Math.min(26, N)), 4), mat });
     return pts;
   };
   B.line = (list, fn, u0, v0, u1, v1, r, mat, n) => {
-    const N = n || 12, pts = [];
+    const N = lodSeg(n || 12, LOD, 3), pts = [];
     for (let i = 0; i <= N; i++) { const t = i / N; const p = fn(lerp(u0, u1, t), lerp(v0, v1, t)); pts.push(V(p[0] * 1.012, p[1], p[2] * 1.012)); }
     list.push({ geo: G.tube(pts, r, Math.max(6, Math.min(12, N)), 4), mat });
     return pts;
@@ -1097,11 +1262,13 @@ function chestCeremonialV85(B) {
 
 function buildArmorChestV83(ctx, armorId) {
   _V85_THREE = ctx.THREE;
-  const { THREE, G, kit } = ctx;
+  const { THREE, kit } = ctx;
+  const lod = resolveGearLodV85(ctx);
+  const G = gearGeomLodV85(ctx.G, lod);
   const def = ARMOR_BY_ID.get(armorId);
   if (!def) throw new Error('buildArmorChestV83: unknown armor ' + armorId);
   const comp = def.components[0];
-  const B = armorKitV85(THREE, G, kit, def, comp);
+  const B = armorKitV85(THREE, G, kit, def, comp, lod);
   if (comp.silhouette === 'slim') chestSlimV85(B);
   else if (comp.silhouette === 'fitted') chestFittedV85(B);
   else if (comp.silhouette === 'layered') chestLayeredV85(B);
@@ -1122,7 +1289,9 @@ function buildArmorChestV83(ctx, armorId) {
 /* ═══════════════════════ 견갑 6종 — 실루엣별 겹침 라메(폴드런) ═══════════════════════ */
 function buildArmorShoulderV83(ctx, armorId, side) {
   _V85_THREE = ctx.THREE;
-  const { THREE, G, anchors, kit } = ctx;
+  const { THREE, anchors, kit } = ctx;
+  const lod = resolveGearLodV85(ctx);
+  const G = gearGeomLodV85(ctx.G, lod);
   const def = ARMOR_BY_ID.get(armorId);
   if (!def) throw new Error('buildArmorShoulderV83: unknown armor ' + armorId);
   const comp = def.components[1];
@@ -1144,6 +1313,7 @@ function buildArmorShoulderV83(ctx, armorId, side) {
     const rr = capR * (1.05 - 0.12 * b);
     return [-topSign * rr * Math.cos(po) * Math.cos(az) * 1.03, -0.020 + rr * Math.sin(po) * 0.95 + 0.015 * Math.cos(po), rr * Math.cos(po) * Math.sin(az) * 1.07];
   };
+  const capGeo = (nu, nv, tu, tv) => shellGeoV85(lodSeg(nu, lod, 5), lodSeg(nv, lod, 2), capFn, 0.009, { center: [0, 0.02, 0], uvFn: (a, b) => [a * tu, b * tv] });
   const lame = (o) => {
     const fn = (a, b) => {
       const psi = (a - 0.5) * 2 * o.psi * DEG;
@@ -1151,9 +1321,10 @@ function buildArmorShoulderV83(ctx, armorId, side) {
       const rr = o.r * (0.90 + (o.grow === undefined ? 0.13 : o.grow) * b) + (o.ridge || 0) * Math.cos(psi) * 0.85;
       return [-topSign * rr * Math.cos(psi), y, rr * Math.sin(psi) * 1.04];
     };
-    addArm(shellGeoV85(o.nu ? Math.min(o.nu, 14) : 14, o.nv ? Math.min(o.nv, 4) : 4, fn, o.th || 0.008, { center: [0, (o.y0 + o.y1) / 2, 0], uvFn: (a, b) => [a * 2.2, b * 1.3] }), o.mat || bodyDark);
+    const lnu = lodSeg(o.nu ? Math.min(o.nu, 14) : 14, lod, 5), lnv = lodSeg(o.nv ? Math.min(o.nv, 4) : 4, lod, 2);
+    addArm(shellGeoV85(lnu, lnv, fn, o.th || 0.008, { center: [0, (o.y0 + o.y1) / 2, 0], uvFn: (a, b) => [a * 2.2, b * 1.3] }), o.mat || bodyDark);
     if (o.edgeMat) {
-      const edge = [], N = Math.min(o.nu || 14, 14);
+      const edge = [], N = lnu;
       for (let i = 0; i <= N; i++) { const p = fn(i / N, 0.97); edge.push(V(p[0] * 1.03, p[1] + 0.001, p[2] * 1.03)); }
       addArm(G.tube(edge, o.edgeR || 0.006, N, 4), o.edgeMat);
     }
@@ -1180,7 +1351,7 @@ function buildArmorShoulderV83(ctx, armorId, side) {
   // ── 실루엣별 겹침 라메 구성 ──
   if (sil === 'slim') {
     // 천 어깨 덧댐 — 부드러운 패드 2겹 + 가죽 파이핑
-    addArm(shellGeoV85(14, 5, capFn, 0.009, { center: [0, 0.02, 0], uvFn: (a, b) => [a * 2.2, b * 1.2] }), bodyMat);
+    addArm(capGeo(14, 5, 2.2, 1.2), bodyMat);
     {
       const rimP = []; for (let i = 0; i <= 14; i++) { const p = capFn(i / 14, 0.96); rimP.push(V(p[0] * 1.035, p[1] + 0.002, p[2] * 1.035)); }
       addArm(G.tube(rimP, 0.0056, 16, 4), trimMat);
@@ -1189,7 +1360,7 @@ function buildArmorShoulderV83(ctx, armorId, side) {
     lame({ y0: 0.082, y1: 0.150, r: 0.090, psi: 102, ridge: 0.003, mat: bodyMat, edgeMat: trimMat, edgeR: 0.0046, droop: 0.010, nu: 12, nv: 4 });
   } else if (sil === 'fitted') {
     // 가죽 견갑 — 캡 + 겹침 라메 2겹 + 놋쇠 스터드
-    addArm(shellGeoV85(14, 5, capFn, 0.009, { center: [0, 0.02, 0], uvFn: (a, b) => [a * 2.2, b * 1.2] }), bodyMat);
+    addArm(capGeo(14, 5, 2.2, 1.2), bodyMat);
     {
       const rimP = []; for (let i = 0; i <= 14; i++) { const p = capFn(i / 14, 0.96); rimP.push(V(p[0] * 1.035, p[1] + 0.002, p[2] * 1.035)); }
       addArm(G.tube(rimP, 0.0064, 16, 4), trimMat);
@@ -1200,7 +1371,7 @@ function buildArmorShoulderV83(ctx, armorId, side) {
     lame({ y0: 0.084, y1: 0.160, r: 0.104, psi: 106, ridge: 0.004, mat: bodyMat, edgeMat: trimMat, edgeR: 0.0056, studMat: trimHi, nu: 14, nv: 4 });
   } else if (sil === 'layered') {
     // 사슬 견갑 — 캡 + 겹침 라메 3겹 + 강철 림·리벳
-    addArm(shellGeoV85(14, 5, capFn, 0.009, { center: [0, 0.02, 0], uvFn: (a, b) => [a * 2.2, b * 1.2] }), bodyDark);
+    addArm(capGeo(14, 5, 2.2, 1.2), bodyDark);
     {
       const rimP = []; for (let i = 0; i <= 14; i++) { const p = capFn(i / 14, 0.96); rimP.push(V(p[0] * 1.035, p[1] + 0.002, p[2] * 1.035)); }
       addArm(G.tube(rimP, 0.0062, 16, 4), trimHi);
@@ -1210,7 +1381,7 @@ function buildArmorShoulderV83(ctx, armorId, side) {
     lame({ y0: 0.122, y1: 0.196, r: 0.110, psi: 102, ridge: 0.005, mat: bodyDark, edgeMat: trimHi, edgeR: 0.0050, studMat: trimHi, nu: 14, nv: 4 });
   } else if (sil === 'angular') {
     // 룬 경갑 — 각진 판 2겹 + 청록 룬 선 + 다이아 룬석 스파이크
-    addArm(shellGeoV85(12, 4, capFn, 0.009, { center: [0, 0.02, 0], uvFn: (a, b) => [a * 2.0, b * 1.2] }), bodyMat);
+    addArm(capGeo(12, 4, 2.0, 1.2), bodyMat);
     {
       const rimP = []; for (let i = 0; i <= 12; i++) { const p = capFn(i / 12, 0.96); rimP.push(V(p[0] * 1.035, p[1] + 0.002, p[2] * 1.035)); }
       addArm(G.tube(rimP, 0.0058, 14, 4), trimMat);
@@ -1222,7 +1393,7 @@ function buildArmorShoulderV83(ctx, armorId, side) {
     addArm(spike, gemMat);
   } else if (sil === 'bulky') {
     // 아르덴 판금 견갑 — 캡 + 겹침 라메 3겹 + 황동 림·능선·리벳 + 낮은 황동 볏
-    addArm(shellGeoV85(14, 5, capFn, 0.009, { center: [0, 0.02, 0], uvFn: (a, b) => [a * 2.4, b * 1.3] }), bodyDark);
+    addArm(capGeo(14, 5, 2.4, 1.3), bodyDark);
     {
       const rimP = []; for (let i = 0; i <= 16; i++) { const p = capFn(i / 16, 0.96); rimP.push(V(p[0] * 1.035, p[1] + 0.002, p[2] * 1.035)); }
       addArm(G.tube(rimP, 0.0068, 18, 4), trimMat);
@@ -1238,7 +1409,7 @@ function buildArmorShoulderV83(ctx, armorId, side) {
     lame({ y0: 0.108, y1: 0.186, r: 0.114, psi: 104, ridge: 0.007, mat: bodyDark, edgeMat: trimMat, edgeR: 0.0056, studMat: trimMat, nu: 14, nv: 4 });
   } else {
     // 성소 황금 견갑 — 캡 + 겹침 라메 3겹 + 밝은 금테·루비 스터드 + 금빛 날개 크레스트
-    addArm(shellGeoV85(14, 5, capFn, 0.009, { center: [0, 0.02, 0], uvFn: (a, b) => [a * 2.4, b * 1.3] }), bodyMat);
+    addArm(capGeo(14, 5, 2.4, 1.3), bodyMat);
     {
       const rimP = []; for (let i = 0; i <= 16; i++) { const p = capFn(i / 16, 0.96); rimP.push(V(p[0] * 1.035, p[1] + 0.002, p[2] * 1.035)); }
       addArm(G.tube(rimP, 0.0070, 18, 4), trimHi);

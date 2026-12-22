@@ -3,14 +3,17 @@
 
   python3 medieval-guild/qa/smoke_gear_v85.py \
       [--compare /workspace/downloads/v85-gear-detail-compare.png] \
-      [--closeup /workspace/downloads/v85-gear-detail-closeup.png] [--out report.json]
+      [--closeup /workspace/downloads/v85-gear-detail-closeup.png] \
+      [--fixed /workspace/downloads/v85-gear-detail-fixed.png] [--out report.json]
 
 · qa/gear_v85_preview.html 을 three.js r147 전역빌드 + GLTFLoader 로 열어
   BEFORE(?v=83 gear_variety_v83_before.js) 와 AFTER(?v=85 src/dungeon/gear_variety_v83.js) 를
   같은 UAL 7등신 · 같은 카메라로 실렌더 비교한다.
   - v85-gear-detail-compare.png  : 일반(두건+천옷)·희귀 판금 세트 앞·뒤 BEFORE/AFTER + 설명 밴드
   - v85-gear-detail-closeup.png  : 두건 + 6종 갑옷 흉갑 클로즈업 BEFORE(위)/AFTER(아래)
-  계약: 6종 갑옷 attach · 삼각형 예산 · BEFORE 대비 증가 · 투구 6종 · 방패/망토 경로 · 3직업 등록 · 에러 0.
+  - v85-gear-detail-fixed.png    : DOT 리뷰 #7957511458 보완 시트 — BEFORE(v83) / AFTER desktop / AFTER mobile LOD + 실측 수치 밴드
+  계약: 6종 갑옷 attach · 실측 gd2 기준 desktop/mobile 렌더 예산(회귀) · LOD 분리 · 법선 불일치 0 · 중복 삼각형 0 ·
+        BEFORE 대비 증가 · 투구 6종 · 방패/망토 경로 · 3직업 등록 · 에러 0.
 """
 import argparse
 import functools
@@ -51,9 +54,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--compare', default='/workspace/downloads/v85-gear-detail-compare.png')
     ap.add_argument('--closeup', default='/workspace/downloads/v85-gear-detail-closeup.png')
+    ap.add_argument('--fixed', default='/workspace/downloads/v85-gear-detail-fixed.png')
     ap.add_argument('--out', default=os.path.join(HERE, 'gear_v85_report.json'))
     ap.add_argument('--dsf', type=float, default=2.0)
-    ap.add_argument('--only', choices=['all', 'measure', 'compare', 'closeup'], default='all')
+    ap.add_argument('--only', choices=['all', 'measure', 'compare', 'closeup', 'fixed'], default='all')
     args = ap.parse_args()
     srv, port = start_server()
     base = 'http://127.0.0.1:%d' % port
@@ -87,6 +91,15 @@ def main():
         for c in contract['checks']:
             print(('  [ok] ' if c['ok'] else '  [FAIL] ') + c['name'] + ((' — ' + c['detail'][:700]) if c['ok'] else (' — ' + c['detail'][:1200])))
         print('TRI TABLE', json.dumps(contract.get('tris', {}).get('helms', {}), ensure_ascii=False))
+        lod = contract.get('lod') or {}
+        budget = contract.get('budgets') or {}
+        print('BUDGET', json.dumps(budget, ensure_ascii=False))
+        print('LOD TABLE', json.dumps({
+            lod_name: {k: {s: v[s]['tris'] for s in ('chest', 'shoulderL', 'shoulderR', 'hood')} for k, v in (lod.get(lod_name, {}).get('armors') or {}).items()}
+            for lod_name in ('desktop', 'mobile')
+        }, ensure_ascii=False))
+        audit = contract.get('audit') or {}
+        print('AUDIT', json.dumps(audit.get('total', {}), ensure_ascii=False))
 
         def shot(fn, path, tries=2):
             last = ''
@@ -110,9 +123,14 @@ def main():
             ok2 = shot('renderCloseup', args.closeup)
             report['closeup'] = {'path': args.closeup, 'ok': ok2, 'exists': os.path.exists(args.closeup), 'bytes': os.path.getsize(args.closeup) if os.path.exists(args.closeup) else 0}
             print('SHOT closeup', report['closeup'])
+        if args.only in ('all', 'fixed'):
+            ok3 = shot('renderFixed', args.fixed)
+            report['fixed'] = {'path': args.fixed, 'ok': ok3, 'exists': os.path.exists(args.fixed), 'bytes': os.path.getsize(args.fixed) if os.path.exists(args.fixed) else 0}
+            print('SHOT fixed', report['fixed'])
         report['errors'] = report['errors'] + errors
         report['errorsCount'] = len(report['errors'])
-        report['ok'] = bool(contract.get('ok') and report['errorsCount'] == 0 and (args.only == 'measure' or report.get('compare', {}).get('ok', True) and report.get('closeup', {}).get('ok', True)))
+        shots_ok = all(report.get(k, {}).get('ok', True) for k in ('compare', 'closeup', 'fixed') if k in report)
+        report['ok'] = bool(contract.get('ok') and report['errorsCount'] == 0 and (args.only == 'measure' or shots_ok))
         pg.wait_for_timeout(150)
         browser.close()
     srv.shutdown()
