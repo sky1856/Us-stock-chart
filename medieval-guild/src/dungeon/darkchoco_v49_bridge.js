@@ -49,6 +49,12 @@
 //      'bridgeCpu'(브리지 update 내부 CPU only) 라벨로 나눠 계측. frame-budget lease/cap 은 hostFrame p95 만 보고 판단한다.
 //   ③ #543 lastRefresh 는 refreshIndirect()/rescanFootprint() 가 실제 성공({ok:true})했을 때만 갱신(실패 시 deadline 미연장 → 다음 주기 재시도).
 //      footprint 64개 스캔에는 partialSample:true · sampleLimit:64 로 «부분 표본»임을 반환값·리포트에 명시.
+//
+// ?v=85 DOT RECHECK #7960158592 보완 2건
+//   ① refreshIndirect(): updateAllMaterials() 의 throw·비정상 반환을 ok:false(reason='update-mats-throw:…' / 'update-mats-abnormal:…')로 전파.
+//      정상 계약은 업데이트 레코드 배열(id·emissive 3수)이며 classifyIndirectUpdateAllResult() 로 검증한다. 실패 시 lastRefresh 미연장 → 다음 프레임 재시도.
+//   ② footprint: budget() 의 withinBudget 은 admit 된 텍스처만 합산한 admitted-only 판정이므로,
+//      표본 내 rejected 수와 별도로 sampleWithinBudget(rejected === 0) · withinBudgetScope:'admitted-only' 를 반환값·리포트에 분리 노출.
 // ════════════════════════════════════════════════════════════════════════════
 
 import * as LocoPuddleHaze from './darkchoco_locomotion_puddle_haze_v49.js';
@@ -120,6 +126,30 @@ const FOOTPRINT_SAMPLE_LIMIT = 64;
 /** #549 frame-budget lease 판단 최소 표본 수 — host frame p95 가 이만큼 쌓였을 때만 70 으로 낮춘다. */
 const FRAME_BUDGET_MIN_SAMPLES = 12;
 const HOST_FRAME_BUDGET_MS = 16.667;
+
+/**
+ * #543 DOT RECHECK #7960158592 — astra.indirect.updateAllMaterials() 반환 계약 검증.
+ * 정상 계약: 업데이트 레코드 배열(등록 머티리얼 0개면 빈 배열)이고, 각 레코드는 id(string) · emissive(유한수 3배열)를 가진다.
+ * 배열이 아니거나(예: dispose 후 DISPOSED_RESULT { ok:false, reason:'disposed' }) 원소가 비정상이면 ok:false 로 분류해
+ * refreshIndirect() 가 ok:true 로 덮지 않게 한다. 실패는 reason 으로 전파된다.
+ */
+export function classifyIndirectUpdateAllResult(result) {
+  if (!Array.isArray(result)) {
+    const why = result && typeof result === 'object' && typeof result.reason === 'string' && result.reason
+      ? String(result.reason).slice(0, 80)
+      : 'non-array';
+    return Object.freeze({ ok: false, count: 0, reason: ('update-mats-abnormal:' + why).slice(0, 120) });
+  }
+  for (let i = 0; i < result.length; i += 1) {
+    const u = result[i];
+    const emissiveOk = u && Array.isArray(u.emissive) && u.emissive.length === 3
+      && u.emissive.every((v) => typeof v === 'number' && Number.isFinite(v));
+    if (!u || typeof u !== 'object' || typeof u.id !== 'string' || !emissiveOk) {
+      return Object.freeze({ ok: false, count: 0, reason: ('update-mats-abnormal:entry-' + i).slice(0, 120) });
+    }
+  }
+  return Object.freeze({ ok: true, count: result.length, reason: null });
+}
 
 /**
  * @param {object} THREE three.js r147+ (본편 import 그대로)
@@ -271,6 +301,9 @@ export function createV49Bridge(THREE, renderer, hooks) {
     footprint: {
       scans: 0, scanned: 0, admitted: 0, rejected: 0, usedMB: 0, withinBudget: null, negotiated: null,
       partialSample: false, sampleLimit: FOOTPRINT_SAMPLE_LIMIT, candidates: 0,
+      // DOT RECHECK #7960158592 — withinBudget 는 admitted-only(어댑터 budget 합산)라 reject 가 있어도 true 가 될 수 있다.
+      // 표본 전체가 예산 안이었는지는 sampleWithinBudget(rejected === 0)으로 따로 진단한다.
+      sampleWithinBudget: null,
     },
     cap: {
       calls: 0, periodicCalls: 0, cap: 100, effectiveCap: 100, fallback: false, applied: false, fallbackCount: 0, last: null,
@@ -964,9 +997,26 @@ export function createV49Bridge(THREE, renderer, hooks) {
         const smp = astra.indirect.diffuse({ probe: INDIRECT_PROBE_ID, normal: [0, 1, 0], albedo: [1, 1, 1], ao: 1, metalness: 0 });
         if (smp && smp.rgb) wire.indirect.lastSample = smp.rgb.slice();
       } catch (e) { /* 진단용 샘플 실패는 무시 */ }
-      try { astra.indirect.updateAllMaterials(); } catch (e) { mark('indirect.updateMats', e); }
+      // DOT RECHECK #7960158592 — updateAllMaterials() 의 throw·비정상 반환을 성공으로 덮지 않는다.
+      //   ok:false 로 전파 → runImportanceFrame/applyV85Floor 가 lastRefresh 를 연장하지 않아 다음 프레임에 재시도한다.
+      let matRes = null;
+      try { matRes = astra.indirect.updateAllMaterials(); }
+      catch (e) {
+        mark('indirect.updateMats', e);
+        mark('indirect.refresh', e);
+        return Object.freeze({ ok: false, reason: ('update-mats-throw:' + String((e && e.message) || e)).slice(0, 120), lobes: lobes.length, probeSets: wire.indirect.probeSets });
+      }
+      const upd = classifyIndirectUpdateAllResult(matRes);
+      if (!upd.ok) {
+        const err = new Error(upd.reason);
+        mark('indirect.updateMats', err);
+        mark('indirect.refresh', err);
+        return Object.freeze({ ok: false, reason: upd.reason, lobes: lobes.length, probeSets: wire.indirect.probeSets });
+      }
+      wire.indirect.materialUpdates += upd.count;
+      mark('indirect.updateMats', null);
       mark('indirect.refresh', null);
-      return Object.freeze({ ok: true, lobes: lobes.length, probeSets: wire.indirect.probeSets });
+      return Object.freeze({ ok: true, lobes: lobes.length, probeSets: wire.indirect.probeSets, updated: upd.count });
     } catch (e) { mark('indirect.refresh', e); return Object.freeze({ ok: false, reason: 'error:' + String((e && e.message) || e).slice(0, 120) }); }
   }
   function syncIndirectMaterials() {
@@ -1032,12 +1082,18 @@ export function createV49Bridge(THREE, renderer, hooks) {
       wire.footprint.candidates = candidates;
       wire.footprint.sampleLimit = FOOTPRINT_SAMPLE_LIMIT;
       wire.footprint.partialSample = truncated;
+      // DOT RECHECK #7960158592 — withinBudget(admitted-only) 와 분리: 표본 내 reject 가 하나라도 있으면 sampleWithinBudget=false.
+      const sampleWithinBudget = rejected === 0;
+      wire.footprint.sampleWithinBudget = sampleWithinBudget;
       try {
         const b = astra.gpuFootprint.budget();
         if (b) { wire.footprint.usedMB = b.usedMB; wire.footprint.withinBudget = b.withinBudget; }
       } catch (e) { /* noop */ }
       mark('footprint.scan', null);
-      return Object.freeze({ ok: true, partialSample: truncated, sampleLimit: FOOTPRINT_SAMPLE_LIMIT, scanned, admitted, rejected, candidates });
+      return Object.freeze({
+        ok: true, partialSample: truncated, sampleLimit: FOOTPRINT_SAMPLE_LIMIT, scanned, admitted, rejected, candidates,
+        sampleWithinBudget, admittedWithinBudget: wire.footprint.withinBudget,
+      });
     } catch (e) {
       mark('footprint.scan', e);
       return Object.freeze({ ok: false, reason: 'error:' + String((e && e.message) || e).slice(0, 120), partialSample: false, sampleLimit: FOOTPRINT_SAMPLE_LIMIT });
@@ -1698,6 +1754,9 @@ export function createV49Bridge(THREE, renderer, hooks) {
         footprint: Object.freeze({
           scans: wire.footprint.scans, scanned: wire.footprint.scanned, admitted: wire.footprint.admitted, rejected: wire.footprint.rejected,
           usedMB: wire.footprint.usedMB, withinBudget: wire.footprint.withinBudget, negotiated: wire.footprint.negotiated,
+          // DOT RECHECK #7960158592 — withinBudget 는 admit 된 텍스처만 합산한 어댑터 예산 판정(admitted-only)이다.
+          // 표본 내 reject 수(rejected)와 표본 전체가 예산 안이었는지(sampleWithinBudget: rejected === 0)를 별도 진단으로 노출한다.
+          withinBudgetScope: 'admitted-only', sampleWithinBudget: wire.footprint.sampleWithinBudget,
           // 64개 상한은 전체 VRAM 판정이 아닌 «부분 표본» — partialSample:true · sampleLimit:64 로 명시한다.
           partialSample: wire.footprint.partialSample === true, sampleLimit: wire.footprint.sampleLimit, candidates: wire.footprint.candidates,
           scope: wire.footprint.partialSample === true ? 'partial-sample' : 'full-scene-sample',

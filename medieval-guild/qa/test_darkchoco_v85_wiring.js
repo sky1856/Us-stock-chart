@@ -20,7 +20,7 @@
 //      7) #549/#550 fallback: 누락 lease → fallback=true · applied:[] 규약(cap 미적용·직전 cap 유지) · 진단 기록
 //      8) dispose: 부착 패치 전량 원복 · 씬 소유권 0 · 라이트 스왑 원복 · features ok · 멱등 · 씬 왕복(새 브리지) 정상
 import { createRequire } from 'node:module';
-import { createV49Bridge, V49_BRIDGE_VERSION } from '../src/dungeon/darkchoco_v49_bridge.js';
+import { createV49Bridge, V49_BRIDGE_VERSION, classifyIndirectUpdateAllResult } from '../src/dungeon/darkchoco_v49_bridge.js';
 import { CAUSTICS_PATCH_KEY, CAUSTICS_PROGRAM_KEY } from '../src/dungeon/darkchoco_caustics_embers_barrier_v49.js';
 
 const require = createRequire(import.meta.url);
@@ -367,7 +367,7 @@ function makeIsolatedBridge() {
       return null;
     },
   };
-  return { bridge: createV49Bridge(THREE, rendererS, hk), state, clockState, scene: sc };
+  return { bridge: createV49Bridge(THREE, rendererS, hk), state, clockState, scene: sc, heroMat: heroM };
 }
 function stepIso(B, n, dtMs = 16) {
   for (let i = 0; i < n; i += 1) { B.clockState.t += dtMs; B.bridge.update(dtMs / 1000); }
@@ -573,6 +573,74 @@ function runPolls(B, n, dtMs = 16) {
     w.footprint.partialSample === true && w.footprint.sampleLimit === 64 && w.footprint.scanned === 64 && w.footprint.candidates === 70
     && w.footprint.admitted === 64 && w.footprint.scope === 'partial-sample');
   E.bridge.dispose();
+}
+
+/* 8-6. ③ DOT RECHECK #7960158592 — updateAllMaterials() throw → ok:false 전파 · lastRefresh 미연장 · 다음 프레임 재시도 · 복구 */
+{
+  const F = makeIsolatedBridge();
+  F.bridge.onFloorBuilt('village');
+  stepIso(F, 1); // frame 1 — syncIndirectMaterials 가 영웅 재질 등록(정상 등록 후에 실패 주입)
+  let w = F.bridge.debug().wiring;
+  const base = { last: w.importance.lastRefresh.indirect, succ: w.importance.successes.indirect, regs: w.indirect.materialRegs, mats: w.indirect.materials };
+  // 영웅 재질 emissive.setRGB 를 throw → updateAllMaterials() 가 throw
+  const origSetRGB = F.heroMat.emissive.setRGB;
+  F.heroMat.emissive.setRGB = () => { throw new Error('emissive-boom'); };
+  stepIso(F, 89); // frames 2..90 — 90번째 due 에서 실패
+  w = F.bridge.debug().wiring;
+  const fail1 = {
+    last: w.importance.lastRefresh.indirect, failures: w.importance.failures.indirect, attempts: w.importance.attempts.indirect,
+    success: w.importance.successes.indirect, frame: w.importance.lastFailure.indirect && w.importance.lastFailure.indirect.frame,
+    reason: w.importance.lastFailure.indirect && w.importance.lastFailure.indirect.reason,
+    matErr: F.bridge.debug().features['indirect.updateMats'] && F.bridge.debug().features['indirect.updateMats'].ok === false,
+  };
+  stepIso(F, 1); // frame 91 — lastRefresh 미연장 → 다음 프레임 재시도(또 실패)
+  w = F.bridge.debug().wiring;
+  const fail2 = { failures: w.importance.failures.indirect, attempts: w.importance.attempts.indirect, last: w.importance.lastRefresh.indirect };
+  F.heroMat.emissive.setRGB = origSetRGB; // 재질 복구
+  stepIso(F, 1); // frame 92 — 성공 → lastRefresh 92
+  w = F.bridge.debug().wiring;
+  check('회귀③-d updateAllMaterials throw: ok:false(reason update-mats-throw) 전파 · lastRefresh 미연장(0) → 다음 프레임 재시도 → 복구 성공 시에만 갱신(92)',
+    base.last === 0 && base.succ === 1 && base.regs === 1 && base.mats === 1
+    && fail1.last === 0 && fail1.failures === 1 && fail1.attempts === 2 && fail1.success === 1 && fail1.frame === 90
+    && /^update-mats-throw:emissive-boom/.test(String(fail1.reason || '')) && fail1.matErr === true
+    && fail2.failures === 2 && fail2.attempts === 3 && fail2.last === 0
+    && w.importance.lastRefresh.indirect === 92 && w.importance.successes.indirect === 2 && w.importance.failures.indirect === 2
+    && F.bridge.debug().features['indirect.updateMats'].ok === true);
+  // 비정상 반환 계약(throw 외): 비배열/배열 원소 손상 → ok:false · 정상 배열(빈 배열 포함) → ok:true
+  const ab1 = classifyIndirectUpdateAllResult(null);
+  const ab2 = classifyIndirectUpdateAllResult({ ok: false, reason: 'disposed' });
+  const ab3 = classifyIndirectUpdateAllResult([{ id: 'a', emissive: [0.1, 0.2, 0.3] }]);
+  const ab4 = classifyIndirectUpdateAllResult([]);
+  const ab5 = classifyIndirectUpdateAllResult([{ id: 'a', emissive: 'bad' }]);
+  const ab6 = classifyIndirectUpdateAllResult([null]);
+  check('회귀③-e updateAllMaterials 비정상 반환 분류: 비배열(null/DISPOSED_RESULT)·원소 손상 → ok:false(reason) · 정상 배열/빈 배열 → ok:true',
+    ab1.ok === false && /^update-mats-abnormal:non-array/.test(ab1.reason)
+    && ab2.ok === false && ab2.reason === 'update-mats-abnormal:disposed'
+    && ab3.ok === true && ab3.count === 1 && ab4.ok === true && ab4.count === 0
+    && ab5.ok === false && ab5.reason === 'update-mats-abnormal:entry-0'
+    && ab6.ok === false && /^update-mats-abnormal:entry-0/.test(ab6.reason));
+  F.bridge.dispose();
+}
+
+/* 8-7. ③ DOT RECHECK #7960158592 — footprint 예산 reject 와 admitted-only withinBudget 분리 */
+{
+  const G = makeIsolatedBridge();
+  const okMat = new THREE.MeshStandardMaterial({ color: 0x4f86aa });
+  okMat.map = new THREE.DataTexture(new Uint8Array(16), 2, 2); okMat.map.needsUpdate = true;
+  G.scene.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), okMat));
+  const hugeMat = new THREE.MeshStandardMaterial({ color: 0x335577 });
+  const hugeTex = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  hugeTex.image = { width: 16384, height: 16384 }; // 16384² × 4B = 1024MiB > 데스크톱 예산 512MB → budget-exceeded reject
+  hugeMat.map = hugeTex;
+  G.scene.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), hugeMat));
+  G.bridge.onFloorBuilt('village');
+  const w = G.bridge.debug().wiring;
+  check('회귀③-f footprint reject 진단 분리: rejected 1 · admitted 1 · sampleWithinBudget false · withinBudget(admitted-only) true · withinBudgetScope admitted-only',
+    w.footprint.candidates === 2 && w.footprint.scanned === 2 && w.footprint.admitted === 1 && w.footprint.rejected === 1
+    && w.footprint.withinBudget === true && w.footprint.withinBudgetScope === 'admitted-only'
+    && w.footprint.sampleWithinBudget === false && w.footprint.partialSample === false
+    && w.importance.failures.footprint === 0);
+  G.bridge.dispose();
 }
 
 console.log('\n' + (fail === 0 ? 'ALL PASS' : 'FAILED') + ' — PASS ' + pass + ' / FAIL ' + fail);
