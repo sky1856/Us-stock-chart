@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {validateCatalog,masteryTierForKills,planRecordKill,planMastery,planNextThreshold} from '../src/rpg/monster_bestiary_mastery_v49.js';
+let n=0;const t=(a,f)=>{f();n++;};
+t('catalog',()=>assert.equal(validateCatalog().ok,true));
+t('tiers',()=>{assert.equal(masteryTierForKills(9),0);assert.equal(masteryTierForKills(10),1);assert.equal(masteryTierForKills(50),2);assert.equal(masteryTierForKills(200),3);});
+const base={monsterId:'ash_wolf',currentKills:9,defeatEventId:'evt-1',receipts:[]};
+t('record tier up',()=>{const r=planRecordKill(base);assert.equal(r.nextKills,10);assert.equal(r.tierUp,true);});
+t('duplicate no increment',()=>{const r=planRecordKill({...base,currentKills:10,receipts:['bestiary_kill:evt-1:ash_wolf']});assert.equal(r.duplicate,true);assert.equal(r.nextKills,10);});
+t('event reuse',()=>assert.equal(planRecordKill({...base,receipts:['bestiary_kill:evt-1:void_hound']}).reason,'event-reuse'));
+t('mastery sums',()=>{const r=planMastery({ash_wolf:200,void_hound:50});assert.equal(r.perMonster.ash_wolf.bonusBps,120);assert.equal(r.perSpecies.demon,120);assert.equal(r.totalBonusBps,240);});
+t('mastery cap',()=>{const all={};for(const id of ['ash_wolf','blood_bandit','fallen_guard','grave_skeleton','crypt_wraith','sand_scorpion','dune_raider','relic_golem','abyss_acolyte','void_hound','obsidian_knight','soul_eater'])all[id]=200;const r=planMastery(all);assert.equal(r.totalBonusBps,1500);assert.equal(r.capped,true);});
+t('next threshold',()=>{assert.equal(planNextThreshold({monsterId:'ash_wolf',currentKills:10}).killsToNext,40);assert.equal(planNextThreshold({monsterId:'ash_wolf',currentKills:200}).nextThreshold,null);});
+t('unknown/proto',()=>{assert.equal(planMastery({constructor:10}).ok,false);assert.equal(planRecordKill({...base,monsterId:'blood_lord'}).ok,false);});
+t('getter',()=>{let c=0;const o={...base};Object.defineProperty(o,'currentKills',{get(){c++;throw 0;}});assert.equal(planRecordKill(o).ok,false);assert.equal(c,0);});
+t('sparse/huge',()=>{const a=[];a.length=1;assert.equal(planRecordKill({...base,receipts:a}).ok,false);assert.equal(masteryTierForKills(1e250),null);});
+t('ledger cap',()=>assert.equal(planRecordKill({...base,receipts:Array.from({length:1000},(_,i)=>'o:'+i)}).reason,'save-capacity'));
+console.log(`NNN4 QA ${n} pass, 0 fail`);
