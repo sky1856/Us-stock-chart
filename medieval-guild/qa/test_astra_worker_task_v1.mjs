@@ -33,4 +33,15 @@ for(let seed=0;seed<100;seed++){
  for(let i=0;i<16;i++){eq(results[i].ok,true);eq(results[i].value,i);}
  eq(x.snapshot().running,0);eq(x.snapshot().queued,0);x.close();
 }
+
+// Factory reentrancy: the in-construction job consumes capacity and can be cancelled.
+let nested, during;const re=createWorkerTasks({slots:1,maxPending:1,createWorker:()=>{during=re.snapshot();nested=re.submit('inner');return {postMessage(){},terminate(){}}}});
+const outer=re.submit('outer');re.pump(0);eq(nested.ok,false);eq(during.running,1);eq(re.snapshot().queued,0);re.close();eq((await outer.result).reason,'closed');
+let cancelled, dead=0,sent=0;const cancelFactory=createWorkerTasks({slots:1,maxPending:1,createWorker:()=>{cancelled=cancelFactory.cancel(1);return {postMessage(){sent++},terminate(){dead++}}}});
+const cf=cancelFactory.submit(0);cancelFactory.pump(0);eq(cancelled,true);eq((await cf.result).reason,'cancelled');eq(dead,1);eq(sent,0);eq(cancelFactory.snapshot().running,0);
+let closedDead=0;const closeFactory=createWorkerTasks({slots:1,maxPending:2,createWorker:()=>{closeFactory.close();return {postMessage(){sent++},terminate(){closedDead++}}}});
+const ca=closeFactory.submit(0),cb=closeFactory.submit(1);closeFactory.pump(0);eq((await ca.result).reason,'closed');eq((await cb.result).reason,'closed');eq(closedDead,1);eq(sent,0);eq(closeFactory.snapshot().running,0);
+const throwingClose=createWorkerTasks({createWorker:()=>{throwingClose.close();throw Error('factory')}});
+const tc=throwingClose.submit(0);throwingClose.pump(0);eq((await tc.result).reason,'closed');eq(throwingClose.snapshot().running,0);
+
 console.log('ASTRA worker checks: '+checks);
