@@ -1040,7 +1040,8 @@ export function createShaderPrewarm(THREE, renderer, opts) {
   warmMesh.frustumCulled = false;
   warmScene.add(warmMesh);
 
-  const jobs = new Map(); // id → record
+  const jobs = new Map(); // id → record (대기 중 + 유한 완료 이력; maxJobs 상한)
+  let completedOrder = []; // 완료(성공·실패)된 잡 id FIFO — 오래된 것부터 정리/참조 해제
   let queue = [];
   let seq = 0;
   let frames = 0;
@@ -1068,6 +1069,33 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     queue.sort((a, b) => (b.priority - a.priority) || (a.seq - b.seq));
   }
   function reject(reason) { rejects += 1; return Object.freeze({ ok: false, reason }); }
+  // 완료된 잡 레코드의 중량 참조(재질·노드·카메라·콜백)를 즉시 놓아준다. isWarm/id 이력만 남긴다.
+  function releaseJobRefs(job) {
+    if (!job) return;
+    job.material = null; job.root = null; job.camera = null; job.run = null;
+  }
+  function evictOldestCompleted() {
+    while (completedOrder.length > 0) {
+      const id = completedOrder.shift();
+      const j = jobs.get(id);
+      if (j && j.done) { jobs.delete(id); return true; }
+    }
+    return false;
+  }
+  /** 완료된 잡 이력 정리 — 최근 keepLast 개만 남기고 오래된 완료 레코드를 제거한다(반환: 제거 수). */
+  function pruneCompleted(keepLast) {
+    const keep = isFiniteNum(keepLast) ? clamp(Math.floor(keepLast), 0, cur.maxJobs) : 0;
+    let removed = 0;
+    const survivors = [];
+    for (let i = 0; i < completedOrder.length; i += 1) {
+      const id = completedOrder[i];
+      const j = jobs.get(id);
+      if (!j || !j.done) continue;
+      if (i < completedOrder.length - keep) { jobs.delete(id); removed += 1; } else survivors.push(id);
+    }
+    completedOrder = survivors;
+    return removed;
+  }
 
   function enqueue(spec) {
     if (state.disposed) return reject('disposed');
@@ -1076,7 +1104,7 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     const id = spec.id;
     if (typeof id !== 'string' || !id.length || id.length > 64 || FORBIDDEN_KEYS.indexOf(id) >= 0) throw new TypeError(label + '.enqueue: id 는 1~64자 문자열이어야 합니다');
     if (jobs.has(id)) return reject('duplicate');
-    if (jobs.size >= cur.maxJobs) return reject('full');
+    if (queue.length >= cur.maxJobs) return reject('full');
     let kind = spec.kind;
     if (kind === undefined) {
       if (spec.material !== undefined) kind = 'material';
@@ -1091,6 +1119,11 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     if (kind === 'object' && spec.camera !== undefined && (!spec.camera || spec.camera.isCamera !== true)) throw new TypeError(label + '.enqueue: camera 는 Camera 여야 합니다');
     const costMs = spec.costMs === undefined ? cur.defaultCostMs : readNumRange(spec.costMs, PREWARM_COST_RANGE, 'costMs', label + '.enqueue');
     const priority = spec.priority === undefined ? 0 : readNumRange(spec.priority, PREWARM_PRIORITY_RANGE, 'priority', label + '.enqueue');
+    // 완료 이력이 상한을 채웠으면 오래된 완료 기록부터 FIFO 로 비워 새 잡을 받는다(층 전환 누적 방지).
+    while (jobs.size >= cur.maxJobs && completedOrder.length > 0) {
+      if (!evictOldestCompleted()) break;
+    }
+    if (jobs.size >= cur.maxJobs) return reject('full');
     const rec = {
       id, kind, material: spec.material || null, root: spec.root || null, camera: spec.camera || null, run: spec.run || null,
       estMs: costMs, priority, seq: seq++, done: false, attempts: 0, actualMs: null,
@@ -1147,8 +1180,19 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     }
     job.done = true;
     jobsDone += failed ? 0 : 1;
+    releaseJobRefs(job);
+    completedOrder.push(job.id);
     queue = queue.filter((q) => q !== job);
     return !failed;
+  }
+  /** 대기 중인 잡 하나를 취소한다(층 전환 등에서 이전 큐 정리). 반환: 취소 여부. */
+  function cancel(id) {
+    const j = jobs.get(id);
+    if (!j || j.done) return false;
+    jobs.delete(id);
+    queue = queue.filter((q) => q !== j);
+    releaseJobRefs(j);
+    return true;
   }
 
   function tickFrame() {
@@ -1198,7 +1242,7 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     return Object.freeze({ ran, done: jobsDone, errors: errs, complete: queue.length === 0 });
   }
   function reset() {
-    jobs.clear(); queue = [];
+    jobs.clear(); queue = []; completedOrder = [];
     seq = 0; frames = 0; framesWithWork = 0; jobsAdded = 0; jobsDone = 0; rejects = 0; compileCalls = 0; overflowRuns = 0;
     lastFrameUsedMs = 0; lastFrameJobs = 0; lastFrameJobsIds = Object.freeze([]); maxFrameUsedMs = 0; totalMeasuredMs = 0;
     errors.length = 0; history.length = 0;
@@ -1220,6 +1264,7 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     return Object.freeze({
       frames, framesWithWork, jobs: jobs.size, jobsAdded, done: jobsDone, remaining: queue.length, rejects,
       compileCalls, errors: errors.length, overflowRuns, maxFrameUsedMs, lastFrameUsedMs, lastFrameJobs, totalMeasuredMs: round4(totalMeasuredMs),
+      completed: completedOrder.length,
       costEma: Object.freeze({
         material: costEma.material === null ? null : round4(costEma.material),
         object: costEma.object === null ? null : round4(costEma.object),
@@ -1241,7 +1286,7 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     try { warmGeometry.dispose(); } catch (e) { errs += 1; }
     try { warmBaseMat.dispose(); } catch (e) { errs += 1; }
     queue = [];
-    const seen = jobs.size; jobs.clear();
+    const seen = jobs.size; jobs.clear(); completedOrder = [];
     report = Object.freeze({
       disposed: true, kind: 'shader_prewarm', jobs: seen, jobsAdded, done: jobsDone, frames, compileCalls, errors: errs, history: history.length,
     });
@@ -1250,7 +1295,7 @@ export function createShaderPrewarm(THREE, renderer, opts) {
   return {
     kind: 'shader_prewarm', name: o.name, options: o, renderer, warmScene, warmCamera,
     enqueue, enqueueMaterial, enqueueObject, enqueueCallback,
-    tickFrame, update() { return tickFrame(); }, drainAll, reset, getState, getStats, dispose,
+    tickFrame, update() { return tickFrame(); }, drainAll, reset, pruneCompleted, cancel, getState, getStats, dispose,
     ...setters,
     isWarm(id) { const j = jobs.get(id); return !!(j && j.done); },
     pending() { return queue.length; },

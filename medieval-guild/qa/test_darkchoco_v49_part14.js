@@ -65,7 +65,8 @@ check('zero imports / zero require (pure injected module)', !/^\s*import\s/m.tes
 check('zero RenderTarget / Texture / HalfFloat (texture memory 0MB)',
   !/WebGLRenderTarget/.test(SRC) && !/DataTexture/.test(SRC) && !/CanvasTexture/.test(SRC) && !/new THREE\.Texture\s*\(/.test(SRC) && !/HalfFloatType/.test(SRC));
 check('no geometry/light/mesh creation by module', !/new THREE\.(Mesh|BoxGeometry|PlaneGeometry|SphereGeometry|CylinderGeometry|ConeGeometry|Points|InstancedMesh|DirectionalLight|PointLight|SpotLight|AmbientLight|HemisphereLight)\s*\(/.test(SRC));
-check('no addEventListener / requestAnimationFrame / setTimeout / Date.now / performance.now', !/addEventListener\s*\(/.test(SRC) && !/requestAnimationFrame\s*\(/.test(SRC) && !/setTimeout\s*\(/.test(SRC) && !/Date\.now\s*\(/.test(SRC) && !/performance\.now\s*\(/.test(SRC));
+check('no window/document listeners (material dispose 구독만 허용) / no requestAnimationFrame / setTimeout / Date.now / performance.now', (SRC.match(/addEventListener\s*\(/g) || []).length === 1 && /addEventListener\s*\(\s*'dispose'/.test(SRC)
+  && !/requestAnimationFrame\s*\(/.test(SRC) && !/setTimeout\s*\(/.test(SRC) && !/Date\.now\s*\(/.test(SRC) && !/performance\.now\s*\(/.test(SRC));
 check('module id/version', MODULE_ID === 'darkchoco_dust_hitstop_bridge_v49' && MODULE_VERSION === '49.12.0');
 check('default export carries all three builders + handles + mirrors', V49
   && V49.createDustMotesLight === createDustMotesLight && V49.createCombatHitFeel === createCombatHitFeel && V49.createMuseBlockBridge === createMuseBlockBridge
@@ -414,6 +415,18 @@ check('hitfeel stats: drawCalls 0 · lightsAdded 0 · textures 0 · mappedUnifor
 check('detach restores material hooks (customProgramCacheKey & onBeforeCompile)', feel.detach(matA) === 1 && matA.onBeforeCompile === prevOB && matA.customProgramCacheKey === prevKey && !hasMarker(matA) && feel.detach(matA) === 0 && feel.getStats().attachedMaterials === 2);
 const dispFeel = feel.dispose(); const dispFeel2 = feel.dispose();
 check('hitfeel dispose report: materials 2 · textures 0 · drawCalls 0 · errors 0 · idempotent', dispFeel.disposed === true && dispFeel === dispFeel2 && dispFeel.materials === 2 && dispFeel.textures === 0 && dispFeel.drawCallsAdded === 0 && dispFeel.lightsAdded === 0 && dispFeel.errors === 0);
+// DOT 반례① — 순차 새 재질 100개 attach→material.dispose(): 자동 해제되어 attachedMaterials 가 누적되지 않는다
+const feelLeak = createCombatHitFeel(THREE, { preset: 'default' });
+let leakHooksRestored = true;
+for (let i = 0; i < 100; i += 1) {
+  const lm = new THREE.MeshStandardMaterial({ color: 0x101010 + i });
+  if (feelLeak.attach(lm) !== 1) leakHooksRestored = false;
+  lm.dispose();
+  if (lm.onBeforeCompile !== THREE.MeshStandardMaterial.prototype.onBeforeCompile) leakHooksRestored = false;
+}
+check('hitfeel 순차 100재질 attach→dispose 자동 해제: attachedMaterials 0 · autoDetached 100 · 훅 원복', feelLeak.getStats().attachedMaterials === 0 && feelLeak.getStats().autoDetached === 100 && leakHooksRestored
+  && feelLeak.hasMaterial(new THREE.MeshStandardMaterial()) === false);
+feelLeak.dispose();
 check('after dispose: all materials restored & no marker (plain untouched) · hit → ok false disposed · attach 0', [matA, physMat, matChain].every((m) => !hasMarker(m)) && !hasMarker(basicMat)
   && feel.hit({ dir: [1, 0] }).ok === false && feel.hit({ dir: [1, 0] }).reason === 'disposed' && feel.attach(new THREE.MeshStandardMaterial()) === 0 && feel.getState().enabled === false);
 

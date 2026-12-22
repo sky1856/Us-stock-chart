@@ -1120,6 +1120,7 @@ export function createDungeon(canvas, opts = {}) {
       getHeroRoot: () => (player && player.hero && player.hero.group) ? player.hero.group : null,
       getVillageLights: () => (villageAssets && villageAssets.town && Array.isArray(villageAssets.town.lights)) ? villageAssets.town.lights : [],
       getPlayer: () => ({ x: playerObj.x, z: playerObj.z }),
+      getActiveEnemyRoots: () => enemies.filter((e) => e && e.alive && e.model && e.model.group).map((e) => e.model.group),
       getHpRatio: () => (rt && rt.maxHp > 0 ? rt.hp / rt.maxHp : 1),
       getBossActive: () => !!(boss && boss.alive && cfg && cfg.isBoss),
     });
@@ -4544,7 +4545,7 @@ export function createDungeon(canvas, opts = {}) {
 
   /* ── 층 시작/리셋 ──────────────────────────────────── */
   function clearActors() {
-    for (const en of enemies) { if (en.model && en.model.dispose) en.model.dispose(); else actorRoot.remove(en.model.group); }
+    for (const en of enemies) { if (V49.bridge) { try { V49.bridge.onEnemyRemoved(en.model && en.model.group); } catch (e) { /* noop */ } } if (en.model && en.model.dispose) en.model.dispose(); else actorRoot.remove(en.model.group); }
     enemies.length = 0; boss = null; enemySeq = 0;
     for (const a of allies) { if (a.model && a.model.dispose) a.model.dispose(); else actorRoot.remove(a.model.group); }
     allies.length = 0;
@@ -5282,6 +5283,8 @@ export function createDungeon(canvas, opts = {}) {
     if (!en.alive) return;
     en.alive = false;
     en.deathT = 0;
+    // v4.9 (?v=84) — 적 퇴장 알림: 붙여 둔 hitFeel 재질 패치를 해제한다(DOT 반례① 자원 수명).
+    if (V49.bridge) { try { V49.bridge.onEnemyRemoved(en.model && en.model.group); } catch (e) { /* noop */ } }
     // v4.8 — 처지: 타겟 외곽선 해제 · 사망 파티클 · 공간 SFX
     if (V48.outline) { try { V48.outline.clearTarget(); V48.outlineTarget = null; } catch (e) { /* noop */ } }
     if (V48.particles) { try { V48.particles.emit('flameEmbers', en.x, (en.height || 1) * 0.55, en.z, { count: en.def.boss ? 28 : 10, radius: 0.25 }); } catch (e) { /* noop */ } }

@@ -190,42 +190,130 @@ function collectTargetMaterials(target, out) {
 function isSupportedStandardMaterial(mat) {
   return !!mat && !Array.isArray(mat) && (mat.isMeshStandardMaterial === true || mat.isMeshPhysicalMaterial === true) && typeof mat.onBeforeCompile === 'function';
 }
+/* ── 공유 재질 패치 스택 — glint · hitFeel 등 여러 패치 키트가 같은 재질에 겹쳐 붙어도
+   붙인 순서와 무관하게 안전하게 해제(역순 detach 포함)하고, material.dispose() 이벤트에서 자동 해제한다.
+   모듈 간 공유는 Symbol.for 키를 재질 객체에 두고, 원본 onBeforeCompile/customProgramCacheKey 는 첫 패치 시 보관한다. */
+const PATCH_STACK_KEY = typeof Symbol === 'function' && typeof Symbol.for === 'function'
+  ? Symbol.for('v49.material.patchStack')
+  : '__v49MaterialPatchStack';
+const patchStackFallback = new WeakMap();
+function readPatchStack(mat) {
+  const own = mat[PATCH_STACK_KEY];
+  if (own) return own;
+  return patchStackFallback.get(mat) || null;
+}
+function clearPatchStackKey(mat) {
+  try { delete mat[PATCH_STACK_KEY]; } catch (e) { try { mat[PATCH_STACK_KEY] = undefined; } catch (e2) { /* noop */ } }
+  patchStackFallback.delete(mat);
+}
+function restoreMaterialHook(mat, key, value, hadOwn) {
+  try {
+    if (hadOwn) mat[key] = value;
+    else delete mat[key];
+  } catch (e) { try { mat[key] = value; } catch (e2) { /* noop */ } }
+  if (!hadOwn && mat[key] !== value) { try { mat[key] = value; } catch (e) { /* noop */ } }
+}
 function createPatchKit(cfg) {
-  const records = new Map(); // material → { onBeforeCompile, customProgramCacheKey }
+  const records = new Map(); // material → { patchId, entry }
   const isSupported = typeof cfg.isSupported === 'function' ? cfg.isSupported : isSupportedStandardMaterial;
   let patchSeq = 0;
   let compileCount = 0;
+  let autoDetached = 0;
+
+  function releaseStack(mat, st) {
+    if (st.disposeHandler && typeof mat.removeEventListener === 'function') {
+      try { mat.removeEventListener('dispose', st.disposeHandler); } catch (e) { /* noop */ }
+    }
+    st.disposeHandler = null;
+    restoreMaterialHook(mat, 'onBeforeCompile', st.baseOB, st.hadOwnOB);
+    restoreMaterialHook(mat, 'customProgramCacheKey', st.baseKey, st.hadOwnKey);
+    clearPatchStackKey(mat);
+  }
+  function installStack(mat) {
+    const st = {
+      baseOB: mat.onBeforeCompile, baseKey: mat.customProgramCacheKey,
+      hadOwnOB: Object.prototype.hasOwnProperty.call(mat, 'onBeforeCompile'),
+      hadOwnKey: Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey'),
+      entries: [], disposeHandler: null, wrapperOB: null, wrapperKey: null,
+    };
+    st.wrapperOB = function v49PatchStackOnBeforeCompile(shader) {
+      if (typeof st.baseOB === 'function') st.baseOB.call(this, shader);
+      if (!shader) return;
+      for (let i = 0; i < st.entries.length; i += 1) {
+        const entry = st.entries[i];
+        if (!entry || shader[entry.shaderFlag] === entry.patchId) continue;
+        shader[entry.shaderFlag] = entry.patchId;
+        entry.inject(shader);
+      }
+    };
+    st.wrapperKey = function v49PatchStackCacheKey() {
+      const base = typeof st.baseKey === 'function' ? String(st.baseKey.call(this) || '') : '';
+      let out = base;
+      for (let i = 0; i < st.entries.length; i += 1) out += '|' + st.entries[i].patchKey;
+      return out;
+    };
+    st.disposeHandler = function v49PatchStackMaterialDisposed() {
+      const list = st.entries.slice();
+      st.entries.length = 0;
+      for (let i = list.length - 1; i >= 0; i -= 1) {
+        const entry = list[i];
+        if (entry && typeof entry.onDetach === 'function') { try { entry.onDetach(true); } catch (e) { /* noop */ } }
+      }
+      releaseStack(mat, st);
+    };
+    if (typeof mat.addEventListener === 'function') {
+      try { mat.addEventListener('dispose', st.disposeHandler); } catch (e) { st.disposeHandler = null; }
+    }
+    try {
+      Object.defineProperty(mat, PATCH_STACK_KEY, { value: st, configurable: true, writable: true, enumerable: false });
+    } catch (e) {
+      try { mat[PATCH_STACK_KEY] = st; } catch (e2) { patchStackFallback.set(mat, st); }
+    }
+    mat.onBeforeCompile = st.wrapperOB;
+    mat.customProgramCacheKey = st.wrapperKey;
+    return st;
+  }
   function patchMaterial(mat) {
     if (records.has(mat)) return false;
     if (!isSupported(mat)) return false;
-    const prevOB = mat.onBeforeCompile;
-    const prevKey = mat.customProgramCacheKey;
-    records.set(mat, { onBeforeCompile: prevOB, customProgramCacheKey: prevKey });
+    let st = readPatchStack(mat);
+    if (!st) st = installStack(mat);
     const patchId = ++patchSeq;
-    mat.onBeforeCompile = function v49PatchKitOnBeforeCompile(shader) {
-      if (typeof prevOB === 'function') prevOB.call(this, shader);
-      if (!shader) return;
-      if (shader[cfg.shaderFlag] === patchId) return;
-      shader[cfg.shaderFlag] = patchId;
-      if (typeof cfg.injectVertex === 'function' && typeof shader.vertexShader === 'string') shader.vertexShader = cfg.injectVertex(shader.vertexShader);
-      if (typeof cfg.injectFragment === 'function' && typeof shader.fragmentShader === 'string') shader.fragmentShader = cfg.injectFragment(shader.fragmentShader);
-      if (!shader.uniforms) shader.uniforms = {};
-      for (const n of cfg.uniformNames) shader.uniforms[n] = cfg.uniforms[n];
-      compileCount += 1;
+    const rec = { patchId, entry: null };
+    const entry = {
+      patchId, patchKey: cfg.patchKey, shaderFlag: cfg.shaderFlag,
+      inject(shader) {
+        if (typeof cfg.injectVertex === 'function' && typeof shader.vertexShader === 'string') shader.vertexShader = cfg.injectVertex(shader.vertexShader);
+        if (typeof cfg.injectFragment === 'function' && typeof shader.fragmentShader === 'string') shader.fragmentShader = cfg.injectFragment(shader.fragmentShader);
+        if (!shader.uniforms) shader.uniforms = {};
+        for (const n of cfg.uniformNames) shader.uniforms[n] = cfg.uniforms[n];
+        compileCount += 1;
+      },
+      onDetach(auto) {
+        if (records.get(mat) === rec) {
+          records.delete(mat);
+          if (auto) autoDetached += 1;
+        }
+      },
     };
-    mat.customProgramCacheKey = function v49PatchKitCacheKey() {
-      const base = typeof prevKey === 'function' ? String(prevKey.call(this) || '') : '';
-      return base + '|' + cfg.patchKey;
-    };
+    rec.entry = entry;
+    records.set(mat, rec);
+    st.entries.push(entry);
     mat.needsUpdate = true;
     return true;
   }
   function unpatchMaterial(mat) {
     const rec = records.get(mat);
     if (!rec) return false;
-    mat.onBeforeCompile = rec.onBeforeCompile;
-    mat.customProgramCacheKey = rec.customProgramCacheKey;
-    records.delete(mat);
+    const st = readPatchStack(mat);
+    if (st) {
+      const idx = st.entries.indexOf(rec.entry);
+      if (idx >= 0) st.entries.splice(idx, 1);
+      records.delete(mat);
+      if (st.entries.length === 0) releaseStack(mat, st);
+    } else {
+      records.delete(mat);
+    }
     mat.needsUpdate = true;
     return true;
   }
@@ -250,8 +338,10 @@ function createPatchKit(cfg) {
   }
   return {
     attach, detach, patchMaterial, unpatchMaterial, removeAll, records,
+    hasMaterial(mat) { return records.has(mat); },
     get attachedCount() { return records.size; },
     get compiledCount() { return compileCount; },
+    get autoDetachedCount() { return autoDetached; },
   };
 }
 
@@ -804,7 +894,7 @@ export function createGemArmorGlint(THREE, opts) {
   }
   function getStats() {
     return Object.freeze({
-      mappedUniforms: GLINT_UNIFORM_NAMES.length, attachedMaterials: kit.attachedCount, compiled: kit.compiledCount,
+      mappedUniforms: GLINT_UNIFORM_NAMES.length, attachedMaterials: kit.attachedCount, compiled: kit.compiledCount, autoDetached: kit.autoDetachedCount,
       drawCallsAdded: 0, lightsAdded: 0, meshesAdded: 0, geometries: 0, textures: 0, textureMemoryMB: 0, updates, disposed: state.disposed,
     });
   }
@@ -823,6 +913,7 @@ export function createGemArmorGlint(THREE, opts) {
     kind: 'gem_armor_glint', name: o.name, options: o, uniforms: U,
     attach(target) { if (state.disposed) return 0; return kit.attach(target); },
     detach(target) { if (state.disposed) return 0; return kit.detach(target); },
+    hasMaterial(mat) { return kit.hasMaterial(mat); },
     setPreset: applyPreset, ...setters, update, seek, getState, getStats, dispose,
     get stats() { return getStats(); },
   };

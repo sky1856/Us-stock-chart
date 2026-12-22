@@ -58,7 +58,8 @@ check('no Math.random', !/Math\.random\s*\(/.test(SRC));
 check('no window/document/eval/new Function', !/\bwindow\./.test(SRC) && !/\bdocument\./.test(SRC) && !/\beval\s*\(/.test(SRC) && !/new Function\s*\(/.test(SRC));
 check('zero imports / zero require (pure injected module)', !/^\s*import\s/m.test(SRC) && !/\brequire\s*\(/.test(SRC));
 check('zero RenderTarget / Texture / HalfFloat (texture memory 0MB)', !/WebGLRenderTarget/.test(SRC) && !/DataTexture/.test(SRC) && !/CanvasTexture/.test(SRC) && !/new THREE\.Texture\s*\(/.test(SRC) && !/HalfFloatType/.test(SRC));
-check('no addEventListener / requestAnimationFrame / setTimeout / Date.now / performance.now', !/addEventListener\s*\(/.test(SRC) && !/requestAnimationFrame\s*\(/.test(SRC) && !/setTimeout\s*\(/.test(SRC) && !/Date\.now\s*\(/.test(SRC) && !/performance\.now\s*\(/.test(SRC));
+check('no window/document listeners (material dispose 구독만 허용) / no requestAnimationFrame / setTimeout / Date.now / performance.now', (SRC.match(/addEventListener\s*\(/g) || []).length === 1 && /addEventListener\s*\(\s*'dispose'/.test(SRC)
+  && !/requestAnimationFrame\s*\(/.test(SRC) && !/setTimeout\s*\(/.test(SRC) && !/Date\.now\s*\(/.test(SRC) && !/performance\.now\s*\(/.test(SRC));
 check('module id/version', MODULE_ID === 'darkchoco_flicker_glint_cast_v49' && MODULE_VERSION === '49.14.0');
 check('default export carries all three builders + handles + mirrors', V49
   && V49.createTorchFlicker === createTorchFlicker && V49.createGemArmorGlint === createGemArmorGlint && V49.createCastProgressRing === createCastProgressRing
@@ -401,6 +402,18 @@ check('glint dispose: 멱등 · 전 재질 원복 · 보고(gem_armor_glint · m
   && gRep.materials === 2 && gRep.textures === 0 && gRep.drawCallsAdded === 0 && gRep.errors === 0
   && armorMat.onBeforeCompile === glintOrigOB && !hasMarker(armorMat, GLINT_PATCH_KEY) && !hasMarker(armorPhys, GLINT_PATCH_KEY)
   && glint.getStats().disposed === true && glint.attach(armorMat) === 0 && glint.update(0.1) === null);
+// DOT 반례① — 순차 새 재질 100개 attach→material.dispose(): 자동 해제되어 attachedMaterials 가 누적되지 않는다
+const glintLeak = createGemArmorGlint(THREE, { preset: 'armor' });
+let glintLeakHooks = true;
+for (let i = 0; i < 100; i += 1) {
+  const lm = new THREE.MeshStandardMaterial({ color: 0x202020 + i });
+  if (glintLeak.attach(lm) !== 1) glintLeakHooks = false;
+  lm.dispose();
+  if (lm.onBeforeCompile !== THREE.MeshStandardMaterial.prototype.onBeforeCompile || hasMarker(lm, GLINT_PATCH_KEY)) glintLeakHooks = false;
+}
+check('glint 순차 100재질 attach→dispose 자동 해제: attachedMaterials 0 · autoDetached 100 · 훅 원복', glintLeak.getStats().attachedMaterials === 0 && glintLeak.getStats().autoDetached === 100 && glintLeakHooks
+  && glintLeak.hasMaterial(new THREE.MeshStandardMaterial()) === false);
+glintLeak.dispose();
 
 /* ════════════════════ 4. ③ BossCastTelegraphRingV49 ════════════════════ */
 const C = normalizeCastRingOptions();

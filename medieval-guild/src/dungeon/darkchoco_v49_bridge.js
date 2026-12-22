@@ -147,19 +147,35 @@ export function createV49Bridge(THREE, renderer, hooks) {
   astra.gpuFootprint = attempt('astra.gfx.footprint', () => AstraAdaptiveGfxAdapter.createAstraGpuFootprintAndBackendAdapter(FpCore, WgCore, { name: 'v49_main_gpu_adapter' }));
 
   /* ── 상태 ─────────────────────────────────────────────────────────────── */
-  const attached = { flickerLights: new WeakSet(), glintMats: new WeakSet(), hitMats: new WeakSet(), enemyRoots: new WeakSet() };
+  const attached = { flickerLights: new WeakSet() };
   let floorState = { mat: null, puddleAttached: false };
   let lastHeroRoot = null;
   let locoMoved = false;
   let prewarmSeq = 0;
   let prewarmJobId = null;
+  let prewarmQueueId = null;
+  let prewarmJobPending = false;
   let prewarmDone = 0;
   let prewarmRuns = 0;
+  let prewarmEnqueued = 0;
+  let prewarmEnqueueRejects = 0;
+  let prewarmLastEnqueue = null;
   let prewarmFloorTag = null;
   let lastPlayer = null;
   let vignettePulses = 0;
   let hitCount = 0;
   let flickerAttached = 0;
+  /* DOT 반례① — 재질 부착 수명 추적: 영웅 재질 교체 · 적 퇴장 · material.dispose() · bridge.dispose()
+     때 glint/hitFeel 패치를 부착의 역순(hitFeel → glint)으로 해제해 강한 Map 참조·패치 누적을 막는다. */
+  const matOwners = new Map(); // material → { glint, hitFeel, hero, enemyRoots:Set, order:[], seq, attachedAny }
+  let matOwnerSeq = 0;
+  let heroMats = new Set();
+  const enemyRootMats = new Map(); // Object3D root → Set<material>
+  const skippedDisposed = new WeakSet(); // material.dispose() 로 자동 해제된 재질 — 다시 패치하지 않는다
+  const MAX_ENEMY_ROOTS = 32;
+  let matAttachOps = 0;
+  let matDetachOps = 0;
+  let enemyReleases = 0;
 
   function floorMaterial() {
     try { return (typeof H.getFloorMaterial === 'function' && H.getFloorMaterial()) || null; } catch (e) { return null; }
@@ -175,6 +191,111 @@ export function createV49Bridge(THREE, renderer, hooks) {
       if (Array.isArray(mat)) { for (const mm of mat) if (mm && mm.isMeshStandardMaterial) out.push(mm); }
       else if (mat && mat.isMeshStandardMaterial) out.push(mat);
     });
+  }
+
+  function removeOrderKind(st, kind) {
+    const idx = st.order.indexOf(kind);
+    if (idx >= 0) st.order.splice(idx, 1);
+  }
+  function ensureMatOwner(mat) {
+    let st = matOwners.get(mat);
+    if (!st) {
+      st = { glint: false, hitFeel: false, hero: false, enemyRoots: new Set(), order: [], seq: ++matOwnerSeq, attachedAny: false };
+      matOwners.set(mat, st);
+    }
+    return st;
+  }
+  function attachTrackedMaterial(mat, kind) {
+    const st = ensureMatOwner(mat);
+    const mod = kind === 'glint' ? m.glint : m.hitFeel;
+    if (!mod || st[kind]) return st;
+    try {
+      const n = mod.attach(mat);
+      if (n > 0) { st[kind] = true; st.order.push(kind); st.attachedAny = true; matAttachOps += 1; }
+    } catch (e) { /* noop */ }
+    return st;
+  }
+  function detachTrackedMaterial(mat) {
+    const st = matOwners.get(mat);
+    if (!st) return 0;
+    let removed = 0;
+    for (let i = st.order.length - 1; i >= 0; i -= 1) {
+      const kind = st.order[i];
+      if (kind === 'hitFeel' && m.hitFeel) { try { removed += m.hitFeel.detach(mat) || 0; } catch (e) { /* noop */ } }
+      else if (kind === 'glint' && m.glint) { try { removed += m.glint.detach(mat) || 0; } catch (e) { /* noop */ } }
+    }
+    st.order.length = 0; st.glint = false; st.hitFeel = false;
+    matOwners.delete(mat);
+    matDetachOps += 1;
+    return removed;
+  }
+  function releaseMatOwner(mat, kind, root) {
+    const st = matOwners.get(mat);
+    if (!st) return;
+    if (kind === 'hero') st.hero = false;
+    else if (kind === 'enemy' && root) st.enemyRoots.delete(root);
+    if (!st.hero && st.enemyRoots.size === 0) detachTrackedMaterial(mat);
+  }
+  function releaseEnemyRoot(root) {
+    const mats = enemyRootMats.get(root);
+    if (!mats) return false;
+    enemyRootMats.delete(root);
+    for (const mat of mats) releaseMatOwner(mat, 'enemy', root);
+    enemyReleases += 1;
+    return true;
+  }
+  function syncHeroMaterials(hr) {
+    const mats = [];
+    if (hr) collectStandardMats(hr, mats);
+    const cur = new Set();
+    for (const mat of mats) if (!skippedDisposed.has(mat)) cur.add(mat);
+    for (const old of heroMats) if (!cur.has(old)) releaseMatOwner(old, 'hero', null);
+    for (const mat of cur) {
+      const st = ensureMatOwner(mat);
+      st.hero = true;
+      if (m.glint && !st.glint) attachTrackedMaterial(mat, 'glint');
+      if (m.hitFeel && !st.hitFeel) attachTrackedMaterial(mat, 'hitFeel');
+    }
+    heroMats = cur;
+  }
+  function isEnemyRootActive(root, activeSet) {
+    if (activeSet) return activeSet.has(root);
+    if (!root) return false;
+    if (root.visible === false) return false;
+    if (Object.prototype.hasOwnProperty.call(root, 'parent') && root.parent === null) return false;
+    return true;
+  }
+  /** 적 퇴장(사망/씬 정리)과 외부 material.dispose() 로 어댑터에서 빠진 재질을 정리한다. */
+  function reconcileTrackedMaterials() {
+    if (enemyRootMats.size > 0) {
+      let activeSet = null;
+      if (typeof H.getActiveEnemyRoots === 'function') {
+        try { activeSet = new Set(H.getActiveEnemyRoots() || []); } catch (e) { activeSet = null; }
+      }
+      for (const root of Array.from(enemyRootMats.keys())) {
+        if (!isEnemyRootActive(root, activeSet)) releaseEnemyRoot(root);
+      }
+    }
+    for (const [mat, st] of Array.from(matOwners.entries())) {
+      if (!st.attachedAny) continue;
+      if (st.glint && m.glint && typeof m.glint.hasMaterial === 'function' && !m.glint.hasMaterial(mat)) { st.glint = false; removeOrderKind(st, 'glint'); matDetachOps += 1; }
+      if (st.hitFeel && m.hitFeel && typeof m.hitFeel.hasMaterial === 'function' && !m.hitFeel.hasMaterial(mat)) { st.hitFeel = false; removeOrderKind(st, 'hitFeel'); matDetachOps += 1; }
+      if (!st.glint && !st.hitFeel) {
+        // 어댑터가 모두 놓친 재질 = material.dispose() 등으로 자동 해제됨 → 추적·소유자 집합에서 제거(강한 참조 누수 방지)
+        skippedDisposed.add(mat);
+        heroMats.delete(mat);
+        for (const root of st.enemyRoots) {
+          const set = enemyRootMats.get(root);
+          if (set) { set.delete(mat); if (set.size === 0) enemyRootMats.delete(root); }
+        }
+        matOwners.delete(mat);
+      }
+    }
+  }
+  function detachAllTracked() {
+    const entries = Array.from(matOwners.entries()).sort((a, b) => b[1].seq - a[1].seq);
+    for (const [mat] of entries) { try { detachTrackedMaterial(mat); } catch (e) { mark('dispose.mats', e); } }
+    matOwners.clear(); heroMats.clear(); enemyRootMats.clear();
   }
 
   /** 층 구축 직후 — 바닥 재질 패치(물웅덩이) · 마을 등불 플리커 · 바닥 셰이더 프리워밍 등록. */
@@ -218,15 +339,35 @@ export function createV49Bridge(THREE, renderer, hooks) {
         } catch (e) { mark('flicker.attach', e); }
       }
       // 바닥 재질 셰이더 프리워밍 — ASTRA #507 스케줄러 + #511 프레임 예산 어댑터 경유(데스크톱만).
+      // DOT 반례② — 층 전환 시 이전 층 프리워밍 잡 취소·완료 이력 정리 + enqueue 반환값 확인·기록.
       if (m.prewarm && astra.frameBudget && mat && !H.isMobile) {
         const tag = String(theme || 'floor') + ':' + (++prewarmSeq);
         try {
-          if (prewarmJobId && astra.frameBudget.cancel) { try { astra.frameBudget.cancel(prewarmJobId); } catch (e) { /* noop */ } }
-          m.prewarm.enqueueMaterial('v49_floor_' + tag, mat, { costMs: 0.5 });
-          prewarmJobId = 'v49pre_' + tag;
-          prewarmFloorTag = tag;
-          const sub = astra.frameBudget.submitPrewarm(m.prewarm, { id: prewarmJobId, estimateMs: 0.5, priority: 0 });
-          mark('prewarm.submit', sub && sub.ok ? null : new Error(sub && sub.reason ? sub.reason : 'submit-rejected'));
+          if (prewarmJobId) {
+            if (astra.frameBudget.cancel) { try { astra.frameBudget.cancel(prewarmJobId); } catch (e) { /* noop */ } }
+            if (typeof astra.frameBudget.forget === 'function') { try { astra.frameBudget.forget(prewarmJobId); } catch (e) { /* noop */ } }
+            prewarmJobId = null; prewarmJobPending = false;
+          }
+          if (prewarmQueueId && typeof m.prewarm.cancel === 'function') { try { m.prewarm.cancel(prewarmQueueId); } catch (e) { /* noop */ } }
+          prewarmQueueId = null;
+          if (typeof m.prewarm.pruneCompleted === 'function') { try { m.prewarm.pruneCompleted(0); } catch (e) { /* noop */ } }
+          const qid = 'v49_floor_' + tag;
+          const enq = m.prewarm.enqueueMaterial(qid, mat, { costMs: 0.5 });
+          if (enq && enq.ok === true) {
+            prewarmLastEnqueue = Object.freeze({ ok: true, reason: null, id: qid });
+            prewarmEnqueued += 1;
+            prewarmQueueId = qid;
+            prewarmJobId = 'v49pre_' + tag;
+            prewarmFloorTag = tag;
+            const sub = astra.frameBudget.submitPrewarm(m.prewarm, { id: prewarmJobId, estimateMs: 0.5, priority: 0 });
+            if (sub && sub.ok) { prewarmJobPending = true; mark('prewarm.submit', null); mark('prewarm.enqueue', null); }
+            else { prewarmJobId = null; prewarmQueueId = null; mark('prewarm.submit', new Error(sub && sub.reason ? sub.reason : 'submit-rejected')); }
+          } else {
+            const reason = (enq && enq.reason) || 'rejected';
+            prewarmLastEnqueue = Object.freeze({ ok: false, reason, id: qid });
+            prewarmEnqueueRejects += 1;
+            mark('prewarm.enqueue', new Error(reason));
+          }
         } catch (e) { mark('prewarm.submit', e); }
       }
     } catch (e) { mark('onFloorBuilt', e); }
@@ -237,18 +378,12 @@ export function createV49Bridge(THREE, renderer, hooks) {
     if (disposed) return;
     const d = clamp(num(dt) || 0.016, 0, 0.05);
     updates += 1;
-    // 영웅 재질(글린트·림 플래시) — 영웅 핸들이 바뀌면 새 재질을 부착한다.
+    // 영웅 재질(글린트·림 플래시) — 매 프레임 현재 영웅 재질과 대조해 교체·퇴장 재질을 역순 해제한다.
     try {
       const hr = typeof H.getHeroRoot === 'function' ? H.getHeroRoot() : null;
-      if (hr && hr !== lastHeroRoot) lastHeroRoot = hr;
-      if (hr) {
-        const mats = [];
-        collectStandardMats(hr, mats);
-        for (const mat of mats) {
-          if (m.glint && !attached.glintMats.has(mat)) { try { m.glint.attach(mat); attached.glintMats.add(mat); } catch (e) { /* noop */ } }
-          if (m.hitFeel && !attached.hitMats.has(mat)) { try { m.hitFeel.attach(mat); attached.hitMats.add(mat); } catch (e) { /* noop */ } }
-        }
-      }
+      if (hr !== lastHeroRoot) lastHeroRoot = hr;
+      syncHeroMaterials(hr);
+      reconcileTrackedMaterials();
     } catch (e) { mark('hero.mats', e); }
     if (m.flicker) { try { m.flicker.update(d); } catch (e) { mark('flicker.update', e); } }
     if (m.glint) { try { m.glint.update(d); } catch (e) { mark('glint.update', e); } }
@@ -282,6 +417,14 @@ export function createV49Bridge(THREE, renderer, hooks) {
         const rep = astra.frameBudget.runFrame({ budgetMs: 2, maxSlices: 1 });
         prewarmRuns += 1;
         if (rep && rep.ran > 0) prewarmDone += rep.ran;
+        // 완료된 프리워밍 잡은 스케줄러 기록에서 제거(forget)해 고유 층 ID 가 누적되지 않게 한다.
+        if (prewarmJobPending && prewarmJobId && m.prewarm) {
+          const pst = m.prewarm.getState ? m.prewarm.getState() : null;
+          if (pst && pst.remaining === 0) {
+            if (typeof astra.frameBudget.forget === 'function') { try { astra.frameBudget.forget(prewarmJobId); } catch (e) { /* noop */ } }
+            prewarmJobId = null; prewarmQueueId = null; prewarmJobPending = false;
+          }
+        }
       } catch (e) { mark('frameBudget.runFrame', e); }
     }
   }
@@ -299,11 +442,25 @@ export function createV49Bridge(THREE, renderer, hooks) {
     const dir = s.dir && Number.isFinite(s.dir.x) && Number.isFinite(s.dir.z) ? { x: s.dir.x, z: s.dir.z } : { x: 0, z: -1 };
     let out = null;
     try {
-      if (s.targetRoot && m.hitFeel && !attached.enemyRoots.has(s.targetRoot)) {
+      if (s.targetRoot && m.hitFeel) {
+        let rootSet = enemyRootMats.get(s.targetRoot);
+        if (!rootSet) {
+          if (enemyRootMats.size >= MAX_ENEMY_ROOTS) {
+            const oldest = enemyRootMats.keys().next().value;
+            if (oldest !== undefined) releaseEnemyRoot(oldest);
+          }
+          rootSet = new Set();
+          enemyRootMats.set(s.targetRoot, rootSet);
+        }
         const mats = [];
         collectStandardMats(s.targetRoot, mats);
-        for (const mat of mats) if (!attached.hitMats.has(mat)) { try { m.hitFeel.attach(mat); attached.hitMats.add(mat); } catch (e) { /* noop */ } }
-        attached.enemyRoots.add(s.targetRoot);
+        for (const mat of mats) {
+          if (skippedDisposed.has(mat)) continue;
+          rootSet.add(mat);
+          const st = ensureMatOwner(mat);
+          st.enemyRoots.add(s.targetRoot);
+          if (m.hitFeel && !st.hitFeel) attachTrackedMaterial(mat, 'hitFeel');
+        }
       }
       if (m.hitFeel) {
         out = m.hitFeel.hit({ dir, power: clamp(num(s.power) || 0.5, 0, 1), heavy: !!s.heavy, targetId: s.targetId ? String(s.targetId).slice(0, 64) : undefined });
@@ -317,6 +474,12 @@ export function createV49Bridge(THREE, renderer, hooks) {
   function pulseVignette(strength, duration) {
     if (disposed || !m.vignette) return false;
     try { const ok = m.vignette.pulse(strength === undefined ? 0.8 : clamp(num(strength), 0, 1.5), duration); if (ok) vignettePulses += 1; return ok; } catch (e) { mark('vignette.pulse', e); return false; }
+  }
+
+  /** 적 모델 퇴장(사망/제거) 알림 — 해당 루트에 붙인 hitFeel 재질 패치를 해제한다. */
+  function onEnemyRemoved(root) {
+    if (disposed) return false;
+    return releaseEnemyRoot(root);
   }
 
   function astraSummary() {
@@ -339,16 +502,29 @@ export function createV49Bridge(THREE, renderer, hooks) {
     try { locoState = m.loco && m.loco.getState ? m.loco.getState() : null; } catch (e) { /* noop */ }
     let prewarmState = null;
     try { prewarmState = m.prewarm && m.prewarm.getState ? m.prewarm.getState() : null; } catch (e) { /* noop */ }
+    let prewarmStats = null;
+    try { prewarmStats = m.prewarm && m.prewarm.getStats ? m.prewarm.getStats() : null; } catch (e) { /* noop */ }
+    let glintAttached = 0;
+    let hitFeelAttached = 0;
+    try { glintAttached = m.glint && m.glint.getStats ? m.glint.getStats().attachedMaterials : 0; } catch (e) { /* noop */ }
+    try { hitFeelAttached = m.hitFeel && m.hitFeel.getStats ? m.hitFeel.getStats().attachedMaterials : 0; } catch (e) { /* noop */ }
     const puddleCount = (() => { try { return m.puddle ? m.puddle.getPuddleCount() : 0; } catch (e) { return 0; } })();
     return Object.freeze({
       id: V49_BRIDGE_ID, version: V49_BRIDGE_VERSION, disposed, updates,
       features: Object.freeze({ ...features }),
       lastErr, errs: Object.freeze(errs.slice()),
-      flickerAttached, puddleCount, prewarmDone, prewarmRuns, vignettePulses, hitCount,
+      flickerAttached, puddleCount, prewarmDone, prewarmRuns, prewarmEnqueued, prewarmEnqueueRejects, vignettePulses, hitCount,
+      prewarmLastEnqueue: prewarmLastEnqueue || null,
       locoMoving: locoMoved,
       weather: weatherState ? Object.freeze({ state: weatherState.state, time: weatherState.time }) : null,
       loco: locoState ? Object.freeze({ mode: locoState.mode, speed: locoState.speed, runBlend: locoState.runBlend }) : null,
-      prewarm: prewarmState ? Object.freeze({ pending: prewarmState.pending, done: prewarmState.done, errors: prewarmState.errors }) : null,
+      prewarm: prewarmState ? Object.freeze({
+        pending: prewarmState.remaining, done: prewarmState.done, errors: prewarmStats ? prewarmStats.errors : 0,
+        jobs: prewarmStats ? prewarmStats.jobs : 0, rejects: prewarmStats ? prewarmStats.rejects : 0,
+        enqueued: prewarmEnqueued, enqueueRejects: prewarmEnqueueRejects,
+      }) : null,
+      attachedMaterials: Object.freeze({ glint: glintAttached, hitFeel: hitFeelAttached }),
+      mats: Object.freeze({ tracked: matOwners.size, hero: heroMats.size, enemyRoots: enemyRootMats.size, attachOps: matAttachOps, detachOps: matDetachOps, enemyReleases }),
       astra: astraSummary(),
     });
   }
@@ -356,6 +532,13 @@ export function createV49Bridge(THREE, renderer, hooks) {
   function dispose() {
     if (disposed) return Object.freeze({ disposed: true, already: true });
     disposed = true;
+    // 부착 재질 전량 역순 해제(글린트·림 플래시 패치 원복) — 모듈 dispose 전에 먼저 정리한다.
+    try { detachAllTracked(); } catch (e) { mark('dispose.mats', e); }
+    if (prewarmJobId && astra.frameBudget) {
+      try { if (astra.frameBudget.cancel) astra.frameBudget.cancel(prewarmJobId); } catch (e) { /* noop */ }
+      try { if (typeof astra.frameBudget.forget === 'function') astra.frameBudget.forget(prewarmJobId); } catch (e) { /* noop */ }
+      prewarmJobId = null; prewarmJobPending = false;
+    }
     const done = [];
     const tryDispose = (name, fn) => { try { if (fn && typeof fn === 'function') fn(); done.push(name); } catch (e) { mark('dispose.' + name, e); } };
     for (const key of ['flicker', 'glint', 'hitFeel', 'vignette', 'puddle', 'weather', 'loco', 'prewarm']) {
@@ -369,7 +552,7 @@ export function createV49Bridge(THREE, renderer, hooks) {
 
   return Object.freeze({
     id: V49_BRIDGE_ID, version: V49_BRIDGE_VERSION,
-    onFloorBuilt, update, render, onCombatHit, pulseVignette, debug, dispose,
+    onFloorBuilt, update, render, onCombatHit, onEnemyRemoved, pulseVignette, debug, dispose,
     get disposed() { return disposed; },
     get modules() { return V49_BRIDGE_MODULES; },
   });

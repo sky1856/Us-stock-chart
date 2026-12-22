@@ -415,6 +415,19 @@ const pRep = pre5.dispose();
 const pRep2 = pre5.dispose();
 check('prewarm dispose: 멱등 · disposed · 이후 tick 0 · enqueue 거부', pRep === pRep2 && pRep.disposed === true && pRep.kind === 'shader_prewarm' && pRep.frames >= 0 && pre5.getStats().disposed === true
   && pre5.tickFrame().ran === 0 && pre5.enqueueCallback('z', () => {}).reason === 'disposed');
+// DOT 반례② — 128개 완료 후에도 129~200번째 enqueue 가 full 로 막히지 않고 FIFO 로 정리된다
+const pre6 = createShaderPrewarm(THREE, makeMockRenderer(), { budgetMs: 4, defaultCostMs: 1, maxJobs: 128, now: () => 0 });
+let pre6ok = 0; let pre6full = 0;
+for (let i = 0; i < 200; i += 1) {
+  const m6 = new THREE.MeshStandardMaterial();
+  const r6 = pre6.enqueueMaterial('f' + i, m6);
+  if (r6.ok) pre6ok += 1; else if (r6.reason === 'full') pre6full += 1;
+  pre6.tickFrame();
+  m6.dispose();
+}
+check('prewarm 128 완료 후 129~200 연속: full 0 · ok 200 · jobs ≤ 128 · 최근 isWarm · 오래된 이력 정리', pre6ok === 200 && pre6full === 0 && pre6.getStats().done === 200
+  && pre6.getStats().jobs <= 128 && pre6.getStats().completed <= 128 && pre6.isWarm('f199') === true && pre6.isWarm('f0') === false && pre6.pending() === 0);
+pre6.dispose();
 pre2.dispose(); pre3.dispose(); pre.dispose();
 throwsType(() => createShaderPrewarm(THREE, null), TypeError, 'prewarm renderer 없음 → TypeError');
 throwsType(() => createShaderPrewarm(THREE, {}), TypeError, 'prewarm renderer.compile 없음 → TypeError');
