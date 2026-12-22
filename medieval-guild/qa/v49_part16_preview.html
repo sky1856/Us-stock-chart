@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9.14 (16탄) preview — 불빛 3옥타브 플리커 · 보석/갑주 글린트 · 시전 진행 게이지 링 (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas#gl { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  canvas.chart { position: absolute; border-radius: 10px;
+                 border: 1px solid rgba(150, 170, 230, 0.22); background: rgba(5, 9, 16, 0.84); }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 10px; color: #f2f5ff; font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 37px; color: #a9b8d4; font-size: 12px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 93%; line-height: 1.42; }
+  .cell .b { position: absolute; left: 14px; bottom: 9px; color: #c4cfe6; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 5px 9px; max-width: 94%; line-height: 1.48; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .tag { position: absolute; color: #e8eefc; font-size: 12.5px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+  .tag.off { color: #ff9a8a; border-color: rgba(255, 130, 110, 0.35); }
+  .tag.on { color: #8fffb4; border-color: rgba(110, 255, 150, 0.35); }
+  .tag.n { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag.b { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag.v { color: #d7a8ff; border-color: rgba(200, 150, 255, 0.38); }
+  .tag.r { color: #ff8f8a; border-color: rgba(255, 130, 120, 0.4); }
+  .hud { position: absolute; color: #dbe5fa; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+         background: rgba(4, 8, 14, 0.66); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 6px; padding: 4px 8px; line-height: 1.5; white-space: pre; }
+  .hud b { color: #ffd27a; } .hud i { color: #8fd2ff; font-style: normal; } .hud em { color: #7dffb0; font-style: normal; } .hud u { color: #ff9a8a; text-decoration: none; }
+  #foot { position: absolute; right: 14px; bottom: 3px; color: #55607a; font-size: 10px; letter-spacing: 0.02em; opacity: 0.85; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9.14 (차기 16탄) — 1920×1080
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     · 좌상 flicker : TorchCandleFlickerV49 — 던전 횃불·성소 촛대·모닥불 세 스테이션 + 3옥타브 파형 차트
+     · 우상 glint   : HeroArmorGemGlintV49 — 대조군(무패치) · armor(갑주 금장) · gem(반지 보석) + ndv 셰넌 곡선 차트
+     · 좌하 cast    : BossCastTelegraphRingV49 — 보스 진행 62% · 영웅 진행 35% · 완료 플래시 · 취소 플래시(점선) + 원거리 페이드
+     · 우하 combined: 통합 — 횃불이 흔들리는 홀에서 전설의 기사(글린트)가 시전 중인 보스(게이지 링)와 대치
+     qa/smoke_darkchoco_v49_part16.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part16.png 저장 -->
+<canvas id="gl"></canvas>
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as V49 from '../src/dungeon/darkchoco_flicker_glint_cast_v49.js';
+const THREE = window.THREE;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const W = 1920; const H = 1080;
+
+try {
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.92;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+  const BASE_EXPOSURE = 0.92;
+
+  /* ════════════ 라벨 오버레이 ════════════ */
+  const CELL_SPECS = {
+    flicker: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① 던전 불빛 3옥타브 플리커 — TorchCandleFlickerV49 (torch · candle · campfire)',
+      sub: '기존 PointLight·발광 머티리얼을 제자리 갱신(새 라이트·메시 0 · 드로우콜 0) — 서로 비공약(1 · 2.37 · 4.13배) 주파수 사인 3합으로 강도(intensityMul)·색온도(colorMix)·미세 위치 떨림(jitter)을 결정론적으로 흔든다',
+      bottom: '<b>왼쪽</b> 횃불 torch(depth 0.20 · jitter 0.012) · <i>가운데</i> 성소 촛대 candle(0.11 · 0.004) · <em>오른쪽</em> 모닥불 campfire(0.28 · 0.020) — 최초값 기준선 고정 · update(dt≤0.25) · detach/dispose 시 정확히 원복',
+    },
+    glint: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 전설 장비 스펙큘러 글린트 — HeroArmorGemGlintV49',
+      sub: 'MeshStandardMaterial onBeforeCompile 인플레이스 패치(재질 복제 0 · 드로우콜 0 · 텍스처 0MB) — 시선 각도 ndv 밴드를 시간에 따라 스쳐 보내는 셰넌 + 객체 격자 해시 반짝임을 totalEmissiveRadiance 에 가산(exp 없음 · 절제된 톤)',
+      bottom: '<b>왼쪽</b> 대조군(무패치) · <i>가운데</i> armor(갑주 금장 #ffe2a0 · 0.50) · <em>오른쪽</em> gem(반지 보석 #9fe8ff · 0.85) — uniform 5 · 캐시 키 v49_gem_armor_glint_v1',
+    },
+    cast: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '③ 시전 진행 게이지 링 — BossCastTelegraphRingV49 (1드로우콜 ShaderMaterial)',
+      sub: '발밑에서 시계방향으로 차오르는 방사형 게이지(atan(p.x,p.y)) · 트랙 밴드 + tickCount 눈금 + 선두 글로우 + 맥동 · 완료/취소 확산 플래시(취소는 점선) · cameraPosition 거리 페이드(1 − smoothstep(fadeNear, fadeFar, dist))',
+      bottom: '<b>보스</b> 진행 62% · <i>영웅</i> 진행 35% · <em>arcane 완료 플래시</em>(flashAge 0.66) · <b>boss 취소 플래시</b>(붉은 점선 · flashAge 0.71) · <i>원거리 링</i> fade≈0.28 — 5링 5드로우콜 · 공유 PlaneGeometry 1 · uniform 9',
+    },
+    combined: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '④ 통합 — 횃불이 흔들리는 홀 · 전설의 기사(글린트) vs 시전 중인 보스(게이지 링)',
+      sub: 'TorchCandleFlickerV49(횃불 2 + 화로) + HeroArmorGemGlintV49(기사 갑주 armor · 전설의 검 gem) + BossCastTelegraphRingV49(보스 72% · 영웅 45%) — 세 매니저가 한 장면에서 구동, 상태 복원·dispose 멱등',
+      bottom: '<b>횃불/화로</b> 플리커 · <i>기사</i> armor 글린트 + <em>검 gem 글린트</em> · <b>보스</b> 72% 게이지 링 · 영웅 45% 링 — drawCalls +0/+0/+2',
+    },
+  };
+  const root = document.getElementById('labels');
+  {
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+    const foot = document.createElement('div'); foot.id = 'foot';
+    foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.9.14 (16탄) — darkchoco_flicker_glint_cast_v49 · three.js r147 · WebGL2';
+    root.appendChild(foot);
+    for (const [id, cellKey, ox, oy] of [['chart1', 'flicker', 646, 246], ['chart2', 'glint', 646, 246]]) {
+      const ch = document.createElement('canvas'); ch.id = id; ch.className = 'chart'; ch.width = 900; ch.height = 570;
+      ch.style.width = '300px'; ch.style.height = '190px';
+      ch.style.left = (CELL_SPECS[cellKey].x + ox) + 'px'; ch.style.top = (CELL_SPECS[cellKey].y + oy) + 'px';
+      root.appendChild(ch);
+    }
+  }
+  const tagEls = {};
+  function mkTag(id, cls, text, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); tagEls[id] = e; return e;
+  }
+  function mkHud(id, html, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'hud'; e.innerHTML = html;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); return e;
+  }
+
+  /* ════════════ 공용 헬퍼 ════════════ */
+  function setView(x, y, w, h) { renderer.setViewport(x, H - (y + h), w, h); renderer.setScissor(x, H - (y + h), w, h); }
+  function renderView(x, y, w, h, scene, camera, clearHex) {
+    setView(x, y, w, h);
+    renderer.setClearColor(clearHex === undefined ? 0x05070c : clearHex, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+  function projectIn(camera, w, h, x, y, z) {
+    if (typeof camera.updateMatrixWorld === 'function') camera.updateMatrixWorld(true);
+    if (camera.matrixWorldInverse && typeof camera.matrixWorldInverse.copy === 'function') camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    return [Math.round((v.x * 0.5 + 0.5) * w), Math.round((-v.y * 0.5 + 0.5) * h)];
+  }
+  function worldRectIn(camera, w, h, xs, ys, zs) {
+    let minx = 1e9; let miny = 1e9; let maxx = -1e9; let maxy = -1e9;
+    for (const x of xs) for (const y of ys) for (const z of zs) {
+      const p = projectIn(camera, w, h, x, y, z);
+      minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); miny = Math.min(miny, p[1]); maxy = Math.max(maxy, p[1]);
+    }
+    return { x: minx, y: miny, w: Math.max(4, maxx - minx), h: Math.max(4, maxy - miny) };
+  }
+  function rectFor(camera, spec, xs, ys, zs, padX = 10, padY = 10) {
+    const r = worldRectIn(camera, spec.w, spec.h, xs, ys, zs);
+    const x0 = clamp(Math.round(r.x) - padX, 8, spec.w - 24);
+    const y0 = clamp(Math.round(r.y) - padY, 96, spec.h - 70);
+    const x1 = clamp(Math.round(r.x + r.w) + padX, 8, spec.w - 8);
+    const y1 = clamp(Math.round(r.y + r.h) + padY, 96, spec.h - 54);
+    return { x: x0, y: y0, w: Math.max(24, x1 - x0), h: Math.max(24, y1 - y0) };
+  }
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabRect(x, y, w, h) { return new Uint8ClampedArray(g2d.getImageData(x, y, w, h).data); }
+  function statsRect(x, y, w, h) {
+    const img = g2d.getImageData(x, y, w, h).data;
+    let n = 0; let sum = 0; let sum2 = 0; let bright = 0; let warm = 0; let blue = 0; let dark = 0; let sat = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1;
+      const mx = Math.max(r, g, b); const mn = Math.min(r, g, b);
+      sat += mx > 0 ? (mx - mn) / mx : 0;
+      if (l > 195) bright += 1;
+      if (r > g + 18 && r > b + 45 && r > 100) warm += 1;
+      if (b > r + 18 && b > g - 6 && b > 110) blue += 1;
+      if (l < 30) dark += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), sat: +(sat / n).toFixed(3), bright: +(bright / n).toFixed(4), warm: +(warm / n).toFixed(4), blue: +(blue / n).toFixed(4), dark: +(dark / n).toFixed(4) };
+  }
+  function diffPixels(a, b) {
+    let sum = 0; let changed = 0; let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      sum += d; n += 1;
+      if (d > 6) changed += 1;
+    }
+    return { meanAbs: +(sum / n).toFixed(3), changedFrac: +(changed / n).toFixed(4) };
+  }
+  const keyHasMarker = (m, key) => String(m.customProgramCacheKey() || '').indexOf(key || 'v49_') >= 0;
+
+  function buildKnight(mat, opts) {
+    const o = opts || {};
+    const g = new THREE.Group();
+    function part(w, h, d, px, py, pz) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(px, py, pz); m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+    }
+    part(0.27, 0.62, 0.34, -0.19, 0.31, 0); part(0.27, 0.62, 0.34, 0.19, 0.31, 0);
+    part(0.8, 0.8, 0.46, 0, 1.02, 0); part(1.1, 0.26, 0.5, 0, 1.5, 0);
+    part(0.38, 0.36, 0.4, 0, 1.86, 0); part(0.24, 0.78, 0.3, -0.68, 1.02, 0); part(0.24, 0.78, 0.3, 0.68, 1.02, 0);
+    part(0.34, 0.1, 0.4, 0, 2.08, 0);
+    if (o.cape) { const cape = part(0.72, 1.25, 0.05, 0, 0.98, -0.28); cape.rotation.x = 0.08; }
+    part(0.1, 1.5, 0.12, 0.95, 1.05, 0.05);
+    return g;
+  }
+  function buildBoss(mat) {
+    const g = new THREE.Group();
+    function part(w, h, d, px, py, pz) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(px, py, pz); m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+    }
+    part(0.34, 0.8, 0.4, -0.28, 0.4, 0); part(0.34, 0.8, 0.4, 0.28, 0.4, 0);
+    part(1.15, 1.05, 0.62, 0, 1.32, 0); part(1.55, 0.34, 0.68, 0, 1.9, 0);
+    part(0.5, 0.46, 0.5, 0, 2.36, 0);
+    const h1 = part(0.14, 0.36, 0.14, -0.24, 2.66, 0); h1.rotation.z = 0.35;
+    const h2 = part(0.14, 0.36, 0.14, 0.24, 2.66, 0); h2.rotation.z = -0.35;
+    part(0.3, 1.0, 0.34, -0.95, 1.35, 0); part(0.3, 1.0, 0.34, 0.95, 1.35, 0);
+    const staff = part(0.14, 2.0, 0.14, 1.22, 1.35, 0.08); staff.rotation.z = -0.08;
+    return g;
+  }
+
+  /* ════════════ 셀 1) flicker — TorchCandleFlickerV49 ════════════ */
+  const flickScene = new THREE.Scene();
+  flickScene.background = new THREE.Color(0x07090d);
+  const flickMats = {};
+  const FLICK_T0 = (() => {
+    const opt = V49.normalizeTorchFlickerOptions({ preset: 'torch' });
+    for (let t = 0.8; t < 10; t += 0.05) {
+      const s = V49.flickerSampleCPU(t, opt, 0);
+      const jm = Math.max(Math.abs(s.jx), Math.abs(s.jy), Math.abs(s.jz));
+      if (s.intensityMul > 1.02 && s.colorMix > 0.03 && jm > 0.002) return +t.toFixed(2);
+    }
+    return 0.55;
+  })();
+  let torchLight = null; let candleLight = null; let campLight = null;
+  const FLICK_BASE = {};
+  const flickTorch = V49.createTorchFlicker(THREE, { preset: 'torch' });
+  const flickCandle = V49.createTorchFlicker(THREE, { preset: 'candle' });
+  const flickCamp = V49.createTorchFlicker(THREE, { preset: 'campfire' });
+  {
+    flickMats.floor = new THREE.MeshStandardMaterial({ color: 0x2b2723, roughness: 0.95, metalness: 0.02 });
+    flickMats.wall = new THREE.MeshStandardMaterial({ color: 0x34302b, roughness: 0.93, metalness: 0.02 });
+    flickMats.pillar = new THREE.MeshStandardMaterial({ color: 0x4a443c, roughness: 0.9, metalness: 0.03 });
+    flickMats.altar = new THREE.MeshStandardMaterial({ color: 0x4c4740, roughness: 0.88, metalness: 0.03 });
+    flickMats.dummy = new THREE.MeshStandardMaterial({ color: 0x8a857c, roughness: 0.82, metalness: 0.05 });
+    flickMats.wax = new THREE.MeshStandardMaterial({ color: 0xcfc4a8, roughness: 0.75, metalness: 0.0 });
+    flickMats.wood = new THREE.MeshStandardMaterial({ color: 0x3a2a1c, roughness: 0.9, metalness: 0.02 });
+    flickMats.torchFlame = new THREE.MeshStandardMaterial({ color: 0x3a2410, emissive: 0xff9a48, emissiveIntensity: 1.5, roughness: 0.6 });
+    flickMats.candleFlame = new THREE.MeshStandardMaterial({ color: 0x3a3018, emissive: 0xffc988, emissiveIntensity: 1.25, roughness: 0.6 });
+    flickMats.campFlame = new THREE.MeshStandardMaterial({ color: 0x3a1e10, emissive: 0xff7a30, emissiveIntensity: 1.8, roughness: 0.6 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(17, 11), flickMats.floor);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 0.6); floor.receiveShadow = true; flickScene.add(floor);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(17, 6.4, 0.5), flickMats.wall); wall.position.set(0, 3.2, -2.35); wall.receiveShadow = true; flickScene.add(wall);
+    for (const px of [-5.9, -2.7, 2.2, 5.1]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.6, 6.2, 0.6), flickMats.pillar); p.position.set(px, 3.1, -1.75); p.castShadow = true; p.receiveShadow = true; flickScene.add(p);
+    }
+    // ── torch 스테이션 (x −3.9)
+    const tx = -3.9;
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.1, 0.24, 8), flickMats.pillar); cup.position.set(tx, 2.3, -1.35); flickScene.add(cup);
+    const tfl = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.46, 7), flickMats.torchFlame); tfl.position.set(tx, 2.62, -1.35); flickScene.add(tfl);
+    const tfl2 = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.3, 6), flickMats.torchFlame); tfl2.position.set(tx + 0.1, 2.58, -1.32); tfl2.rotation.z = -0.2; flickScene.add(tfl2);
+    torchLight = new THREE.PointLight(0xff9a48, 1.35, 8.0, 2.0); torchLight.position.set(tx, 2.7, -1.05); flickScene.add(torchLight);
+    const tDummy = buildKnight(flickMats.dummy); tDummy.scale.setScalar(0.78); tDummy.position.set(tx, 0.0, -0.55); flickScene.add(tDummy);
+    // ── candle 스테이션 (x −1.5)
+    const cx = -1.5;
+    const altar = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.86, 0.9), flickMats.altar); altar.position.set(cx, 0.43, -1.0); altar.castShadow = true; altar.receiveShadow = true; flickScene.add(altar);
+    const candleDefs = [[-0.48, 1.02, -1.03, 0.34], [0.0, 1.12, -1.08, 0.42], [0.46, 1.0, -0.98, 0.3]];
+    for (const [dx, by, cz, ch] of candleDefs) {
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.085, ch, 8), flickMats.wax); c.position.set(cx + dx, 0.86 + ch / 2, cz); flickScene.add(c);
+      const f = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.2, 6), flickMats.candleFlame); f.position.set(cx + dx, 0.86 + ch + 0.1, cz); flickScene.add(f);
+    }
+    candleLight = new THREE.PointLight(0xffc988, 0.95, 5.2, 2.0); candleLight.position.set(cx, 1.55, -0.5); flickScene.add(candleLight);
+    const cDummy = buildKnight(flickMats.dummy); cDummy.scale.setScalar(0.62); cDummy.position.set(cx, 0.0, -0.12); flickScene.add(cDummy);
+    // ── campfire 스테이션 (x 0.9)
+    const fx = 0.9;
+    for (let i = 0; i < 5; i += 1) {
+      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.95, 7), flickMats.wood);
+      log.position.set(fx, 0.11 + (i % 2) * 0.06, -0.55); log.rotation.z = Math.PI / 2; log.rotation.y = i * 0.63; flickScene.add(log);
+    }
+    const stoneRing = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.09, 7, 16), flickMats.pillar); stoneRing.rotation.x = Math.PI / 2; stoneRing.position.set(fx, 0.07, -0.55); flickScene.add(stoneRing);
+    const fc1 = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.68, 7), flickMats.campFlame); fc1.position.set(fx, 0.52, -0.55); flickScene.add(fc1);
+    const fc2 = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.46, 6), flickMats.campFlame); fc2.position.set(fx - 0.17, 0.42, -0.5); fc2.rotation.z = 0.22; flickScene.add(fc2);
+    const fc3 = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.4, 6), flickMats.campFlame); fc3.position.set(fx + 0.16, 0.4, -0.58); fc3.rotation.z = -0.2; flickScene.add(fc3);
+    campLight = new THREE.PointLight(0xff8a3c, 1.7, 9.0, 2.0); campLight.position.set(fx, 0.8, -0.38); flickScene.add(campLight);
+    const fDummy = buildKnight(flickMats.dummy); fDummy.scale.setScalar(0.72); fDummy.position.set(fx, 0.0, -1.28); flickScene.add(fDummy);
+    flickScene.add(new THREE.HemisphereLight(0x39435a, 0x0c0a08, 0.3));
+    const moon = new THREE.DirectionalLight(0x8fa4d8, 0.22); moon.position.set(-3.5, 7.0, 5.5); flickScene.add(moon);
+    FLICK_BASE.torch = { i: torchLight.intensity, r: torchLight.color.r, g: torchLight.color.g, b: torchLight.color.b, x: torchLight.position.x, y: torchLight.position.y, z: torchLight.position.z };
+    FLICK_BASE.candle = { i: candleLight.intensity, g: candleLight.color.g };
+    FLICK_BASE.camp = { i: campLight.intensity, g: campLight.color.g };
+    flickTorch.attach(torchLight, { seedOffset: 0 }); flickTorch.attach(flickMats.torchFlame, { seedOffset: 0.7 });
+    flickCandle.attach(candleLight, { seedOffset: 0 }); flickCandle.attach(flickMats.candleFlame, { seedOffset: 0.4 });
+    flickCamp.attach(campLight, { seedOffset: 0 }); flickCamp.attach(flickMats.campFlame, { seedOffset: 0.9 });
+    for (const mgr of [flickTorch, flickCandle, flickCamp]) mgr.seek(FLICK_T0);
+  }
+  const flickCam = new THREE.PerspectiveCamera(38, 960 / 540, 0.1, 90);
+  flickCam.position.set(0, 2.65, 8.6); flickCam.lookAt(0, 1.42, -0.2);
+  flickCam.updateMatrixWorld(true);
+  function renderFlickerCell() {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    renderView(0, 0, 960, 540, flickScene, flickCam, 0x07090d);
+  }
+  const F_ROIS = {};
+  {
+    const spec = CELL_SPECS.flicker;
+    F_ROIS.torch = rectFor(flickCam, spec, [-4.9, -2.9], [0.05, 2.95], [-1.7, 0.0], 8, 8);
+    F_ROIS.candle = rectFor(flickCam, spec, [-2.45, -0.55], [0.05, 1.95], [-1.5, 0.05], 8, 8);
+    F_ROIS.campfire = rectFor(flickCam, spec, [0.0, 1.8], [0.05, 1.55], [-1.7, 0.05], 8, 8);
+    mkTag('tag-f-torch', 'r', 'torch · 횃불 · depth 0.20 · jitter 0.012', spec.x + F_ROIS.torch.x, spec.y + 92);
+    mkTag('tag-f-candle', 'n', 'candle · 성소 촛대 · 0.11 · 0.004', spec.x + F_ROIS.candle.x + 6, spec.y + 92);
+    mkTag('tag-f-camp', 'r', 'campfire · 모닥불 · 0.28 · 0.020', spec.x + F_ROIS.campfire.x + 4, spec.y + 92);
+    mkHud('hud-flicker',
+      'octaves <b>3</b> (1 · 2.37 · 4.13×) · lights 3 · emissive mats 3 · drawCalls <em>+0</em> · textures <i>0</i>\n'
+      + 't <b>' + FLICK_T0 + 's</b> · update(dt≤0.25) · base 기준선 고정(누적 없음) · Math.random 0', spec.x + 16, spec.y + 124);
+  }
+  // 파형 차트 (3옥타브)
+  {
+    const cv = document.getElementById('chart1'); const c = cv.getContext('2d');
+    const Wc = cv.width; const Hc = cv.height;
+    const x0 = 86; const x1 = Wc - 34; const y0 = Hc - 74; const y1 = 104; const midY = (y0 + y1) / 2; const ampY = (y0 - y1) / 2;
+    c.fillStyle = 'rgba(6,10,18,0)'; c.fillRect(0, 0, Wc, Hc);
+    c.font = '800 28px -apple-system, "Noto Sans KR", sans-serif'; c.fillStyle = '#f2f5ff'; c.fillText('3옥타브 사인 플리커 파형 (t 0~4s)', 28, 46);
+    c.font = '600 18px -apple-system, "Noto Sans KR", sans-serif'; c.fillStyle = '#9fb2d0'; c.fillText('기본 1× · 2.37× · 4.13× · 진폭 0.55/0.30/0.15 합성', 28, 76);
+    c.strokeStyle = 'rgba(150,170,230,0.2)'; c.lineWidth = 2;
+    for (const g of [-1, 0, 1]) { c.beginPath(); c.moveTo(x0, midY - g * ampY); c.lineTo(x1, midY - g * ampY); c.stroke(); c.fillStyle = '#8fa0bd'; c.font = '600 20px -apple-system, sans-serif'; c.fillText(g > 0 ? '+1' : g < 0 ? '−1' : '0', 30, midY - g * ampY + 7); }
+    c.fillText('0s', x0 - 8, y0 + 34); c.fillText('4s', x1 - 22, y0 + 34);
+    const curves = [['torch', '#ffb066'], ['candle', '#ffd98a'], ['campfire', '#ff7a45']];
+    for (const [p, col] of curves) {
+      const sp = V49.FLICKER_PRESETS[p].speed;
+      c.strokeStyle = col; c.lineWidth = 3.4; c.beginPath();
+      for (let i = 0; i <= 200; i += 1) {
+        const t = (i / 200) * 4;
+        const w = V49.flickerOctaveCPU(t, sp, 0);
+        const px = x0 + (i / 200) * (x1 - x0); const py = midY - w * ampY * 0.9;
+        if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+      }
+      c.stroke();
+    }
+    const mx = x0 + clamp(FLICK_T0 / 4, 0, 1) * (x1 - x0);
+    c.strokeStyle = 'rgba(255,255,255,0.75)'; c.lineWidth = 2; c.setLineDash([7, 6]); c.beginPath(); c.moveTo(mx, y1 - 8); c.lineTo(mx, y0 + 8); c.stroke(); c.setLineDash([]);
+    c.fillStyle = '#ffffff'; c.font = '700 19px -apple-system, "Noto Sans KR", sans-serif'; c.fillText('t=' + FLICK_T0 + 's', mx + 8, y1 + 8);
+    c.fillStyle = '#ffb066'; c.fillText('■ torch', 28, Hc - 14); c.fillStyle = '#ffd98a'; c.fillText('■ candle', 148, Hc - 14); c.fillStyle = '#ff7a45'; c.fillText('■ campfire', 282, Hc - 14);
+  }
+
+  /* ════════════ 셀 2) glint — HeroArmorGemGlintV49 ════════════ */
+  const glintScene = new THREE.Scene();
+  glintScene.background = new THREE.Color(0x080b12);
+  const glintMats = {};
+  const GLINT_T0 = 1.1;
+  const glintArmor = V49.createGemArmorGlint(THREE, { preset: 'armor' });
+  const glintGem = V49.createGemArmorGlint(THREE, { preset: 'gem' });
+  const GLINT_X = { ctrl: -3.7, armor: -1.3, gem: 1.0 };
+  let glintCtrlGroup = null; let glintArmorGroup = null; let glintGemGroup = null;
+  {
+    glintMats.floor = new THREE.MeshStandardMaterial({ color: 0x10131a, roughness: 0.94, metalness: 0.04 });
+    glintMats.wall = new THREE.MeshStandardMaterial({ color: 0x181c26, roughness: 0.93, metalness: 0.02 });
+    glintMats.pedestal = new THREE.MeshStandardMaterial({ color: 0x2c313d, roughness: 0.86, metalness: 0.08 });
+    glintMats.ctrl = new THREE.MeshStandardMaterial({ color: 0x5a6274, roughness: 0.34, metalness: 0.74 });
+    glintMats.armor = new THREE.MeshStandardMaterial({ color: 0x6a7187, roughness: 0.3, metalness: 0.8 });
+    glintMats.gem = new THREE.MeshStandardMaterial({ color: 0x1c3a4a, roughness: 0.14, metalness: 0.9 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(16, 10), glintMats.floor);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 0.9); floor.receiveShadow = true; glintScene.add(floor);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(16, 6.4, 0.4), glintMats.wall); wall.position.set(0, 3.2, -2.1); glintScene.add(wall);
+    for (const px of Object.values(GLINT_X)) {
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.78, 0.22, 22), glintMats.pedestal);
+      ped.position.set(px, 0.11, 0.25); ped.castShadow = true; ped.receiveShadow = true; glintScene.add(ped);
+    }
+    glintCtrlGroup = buildKnight(glintMats.ctrl); glintCtrlGroup.position.set(GLINT_X.ctrl, 0.22, 0.25); glintScene.add(glintCtrlGroup);
+    glintArmorGroup = buildKnight(glintMats.armor, { cape: true }); glintArmorGroup.position.set(GLINT_X.armor, 0.22, 0.25); glintScene.add(glintArmorGroup);
+    {
+      const cuirass = new THREE.Mesh(new THREE.SphereGeometry(0.5, 22, 16), glintMats.armor); cuirass.scale.set(0.86, 1.05, 0.62); cuirass.position.set(0, 1.08, 0.17); cuirass.castShadow = true; glintArmorGroup.add(cuirass);
+      for (const sx of [-1, 1]) {
+        const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.23, 18, 12), glintMats.armor); pauldron.position.set(sx * 0.62, 1.56, 0.04); pauldron.castShadow = true; glintArmorGroup.add(pauldron);
+      }
+      const crest = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.055, 12, 24), glintMats.armor); crest.position.set(0, 2.04, 0.02); crest.rotation.x = Math.PI / 2; glintArmorGroup.add(crest);
+    }
+    glintGemGroup = new THREE.Group(); glintGemGroup.position.set(GLINT_X.gem, 0.22, 0.25); glintScene.add(glintGemGroup);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.13, 14, 40), glintMats.gem); band.rotation.x = Math.PI / 2.25; band.position.y = 0.78; band.castShadow = true; glintGemGroup.add(band);
+    const gemStone = new THREE.Mesh(new THREE.IcosahedronGeometry(0.36, 1), glintMats.gem); gemStone.position.y = 1.48; gemStone.castShadow = true; glintGemGroup.add(gemStone);
+    const gemCrown = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.045, 10, 26), glintMats.gem); gemCrown.position.y = 1.48; gemCrown.rotation.x = Math.PI / 2; glintGemGroup.add(gemCrown);
+    glintArmor.attach(glintMats.armor); glintArmor.seek(GLINT_T0);
+    glintGem.attach(glintMats.gem); glintGem.seek(GLINT_T0);
+    glintScene.add(new THREE.HemisphereLight(0x9fb4e0, 0x1a1612, 0.36));
+    const key = new THREE.DirectionalLight(0xffe6c8, 1.05); key.position.set(-3.4, 6.4, 7.2); key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024); key.shadow.camera.left = -7; key.shadow.camera.right = 7; key.shadow.camera.top = 7; key.shadow.camera.bottom = -3; key.shadow.camera.far = 30;
+    glintScene.add(key);
+    const back = new THREE.DirectionalLight(0x88a6e6, 0.5); back.position.set(3.4, 3.2, -3.6); glintScene.add(back);
+  }
+  const glintCam = new THREE.PerspectiveCamera(34, 960 / 540, 0.1, 90);
+  glintCam.position.set(0, 2.75, 10.6); glintCam.lookAt(0, 1.34, 0.2);
+  glintCam.updateMatrixWorld(true);
+  function renderGlintCell() {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    renderView(960, 0, 960, 540, glintScene, glintCam, 0x080b12);
+  }
+  const G_ROIS = {};
+  {
+    const spec = CELL_SPECS.glint;
+    const mkBody = (x) => rectFor(glintCam, spec, [x - 1.0, x + 1.0], [0.22, 2.5], [-0.35, 0.65], 8, 8);
+    G_ROIS.ctrl = mkBody(GLINT_X.ctrl);
+    G_ROIS.armor = mkBody(GLINT_X.armor);
+    G_ROIS.gem = rectFor(glintCam, spec, [GLINT_X.gem - 0.9, GLINT_X.gem + 0.9], [0.25, 2.0], [-0.5, 0.9], 8, 8);
+    mkTag('tag-g-ctrl', 'off', '대조군 · 무패치', spec.x + G_ROIS.ctrl.x + 8, spec.y + 92);
+    mkTag('tag-g-armor', 'n', 'armor · 갑주 금장 글린트', spec.x + G_ROIS.armor.x + 10, spec.y + 92);
+    mkTag('tag-g-gem', 'b', 'gem · 반지 보석 글린트', spec.x + G_ROIS.gem.x + 4, spec.y + 92);
+    mkHud('hud-glint',
+      'uniform <b>5</b> · mapped mats 2 · drawCalls <em>+0</em> · textures <i>0MB</i>\n'
+      + 'cacheKey <b>v49_gem_armor_glint_v1</b> · t <i>' + GLINT_T0 + 's</i> · exp( 없음 · totalEmissiveRadiance 가산', spec.x + 16, spec.y + 124);
+  }
+  // ndv 셰넌 곡선 차트
+  {
+    const cv = document.getElementById('chart2'); const c = cv.getContext('2d');
+    const Wc = cv.width; const Hc = cv.height;
+    const x0 = 86; const x1 = Wc - 34; const y0 = Hc - 74; const y1 = 104;
+    c.font = '800 28px -apple-system, "Noto Sans KR", sans-serif'; c.fillStyle = '#f2f5ff'; c.fillText('시선 각도 ndv별 셰넌 (스쳐가는 밴드)', 28, 46);
+    c.font = '600 18px -apple-system, "Noto Sans KR", sans-serif'; c.fillStyle = '#9fb2d0'; c.fillText('band = pow(1 − smoothstep(0, sweepWidth, |ndv − sweepCenter|), glintPower)', 28, 76);
+    c.strokeStyle = 'rgba(150,170,230,0.2)'; c.lineWidth = 2;
+    const maxY = 0.9;
+    for (const g of [0, 0.3, 0.6, 0.9]) { const yy = y0 - (g / maxY) * (y0 - y1); c.beginPath(); c.moveTo(x0, yy); c.lineTo(x1, yy); c.stroke(); c.fillStyle = '#8fa0bd'; c.font = '600 20px -apple-system, sans-serif'; c.fillText(g.toFixed(1), 26, yy + 7); }
+    c.fillText('ndv 0', x0 - 6, y0 + 34); c.fillText('1.0', x1 - 26, y0 + 34);
+    const curves = [['armor', '#ffe2a0'], ['gem', '#9fe8ff'], ['eye', '#fff0c8']];
+    for (const [p, col] of curves) {
+      const opt = V49.normalizeGemGlintOptions({ preset: p });
+      c.strokeStyle = col; c.lineWidth = 3.4; c.beginPath();
+      for (let i = 0; i <= 200; i += 1) {
+        const ndv = i / 200;
+        const v = V49.glintSheenCPU(ndv, GLINT_T0, opt);
+        const px = x0 + ndv * (x1 - x0); const py = y0 - clamp(v / maxY, 0, 1) * (y0 - y1);
+        if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+      }
+      c.stroke();
+      const cen = V49.glintSweepCenterCPU(GLINT_T0, opt);
+      const cx = x0 + cen * (x1 - x0);
+      c.strokeStyle = col; c.globalAlpha = 0.55; c.lineWidth = 2; c.setLineDash([6, 6]); c.beginPath(); c.moveTo(cx, y1); c.lineTo(cx, y0); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
+    }
+    c.fillStyle = '#ffe2a0'; c.fillText('■ armor', 28, Hc - 14); c.fillStyle = '#9fe8ff'; c.fillText('■ gem', 158, Hc - 14); c.fillStyle = '#fff0c8'; c.fillText('■ eye', 264, Hc - 14);
+  }
+
+  /* ════════════ 셀 3) cast — BossCastTelegraphRingV49 ════════════ */
+  const castScene = new THREE.Scene();
+  castScene.background = new THREE.Color(0x07090e);
+  const castMats = {};
+  const CAST_X = { boss: -4.05, hero: -1.55, complete: 1.0, cancel: 3.45 };
+  const castBoss = V49.createCastProgressRing(THREE, { preset: 'boss', fadeNear: 12.0, fadeFar: 15.5 });
+  const castHero = V49.createCastProgressRing(THREE, { preset: 'hero', fadeNear: 12.0, fadeFar: 15.5 });
+  const castArcane = V49.createCastProgressRing(THREE, { preset: 'arcane', fadeNear: 12.0, fadeFar: 15.5 });
+  let castBossGroup = null; let castHeroGroup = null; let castCompleteGroup = null; let castCancelGroup = null; let castFarGroup = null;
+  let ringBoss = null; let ringHero = null; let ringComplete = null; let ringCancel = null; let ringFar = null;
+  {
+    castMats.floor = new THREE.MeshStandardMaterial({ color: 0x1b1d24, roughness: 0.94, metalness: 0.03 });
+    castMats.wall = new THREE.MeshStandardMaterial({ color: 0x121419, roughness: 0.93, metalness: 0.02 });
+    castMats.pillar = new THREE.MeshStandardMaterial({ color: 0x262a36, roughness: 0.88, metalness: 0.05 });
+    castMats.boss = new THREE.MeshStandardMaterial({ color: 0x38323e, roughness: 0.68, metalness: 0.25 });
+    castMats.hero = new THREE.MeshStandardMaterial({ color: 0x5c6a80, roughness: 0.46, metalness: 0.5 });
+    castMats.arcane = new THREE.MeshStandardMaterial({ color: 0x3a2e56, roughness: 0.62, metalness: 0.2 });
+    castMats.cancel = new THREE.MeshStandardMaterial({ color: 0x3a2f2f, roughness: 0.7, metalness: 0.2 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(23, 17), castMats.floor);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 2.5); floor.receiveShadow = true; castScene.add(floor);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(23, 8.2, 0.5), castMats.wall); wall.position.set(0, 4.1, -5.2); wall.receiveShadow = true; castScene.add(wall);
+    for (const px of [-7.2, -3.6, 0.0, 3.6, 7.2]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.66, 8.0, 0.66), castMats.pillar); p.position.set(px, 4.0, -4.55); p.castShadow = true; p.receiveShadow = true; castScene.add(p);
+    }
+    castBossGroup = new THREE.Group(); castBossGroup.position.set(CAST_X.boss, 0, 0.3); castScene.add(castBossGroup);
+    const bossFig = buildBoss(castMats.boss); bossFig.scale.setScalar(0.82); castBossGroup.add(bossFig);
+    castHeroGroup = new THREE.Group(); castHeroGroup.position.set(CAST_X.hero, 0, 0.3); castScene.add(castHeroGroup);
+    castHeroGroup.add(buildKnight(castMats.hero, { cape: true }));
+    castCompleteGroup = new THREE.Group(); castCompleteGroup.position.set(CAST_X.complete, 0, 0.3); castScene.add(castCompleteGroup);
+    {
+      const robe = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.62, 1.45, 10), castMats.arcane); robe.position.y = 0.725; robe.castShadow = true; castCompleteGroup.add(robe);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 10), castMats.arcane); head.position.y = 1.6; castCompleteGroup.add(head);
+      const hat = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.55, 10), castMats.arcane); hat.position.y = 2.02; castCompleteGroup.add(hat);
+      const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.9, 7), castMats.arcane); staff.position.set(0.56, 1.05, 0.05); castCompleteGroup.add(staff);
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 8), new THREE.MeshStandardMaterial({ color: 0x8a6ed6, emissive: 0x7a5cff, emissiveIntensity: 1.1, roughness: 0.4 })); orb.position.set(0.56, 2.06, 0.05); castCompleteGroup.add(orb);
+    }
+    castCancelGroup = new THREE.Group(); castCancelGroup.position.set(CAST_X.cancel, 0, 0.3); castScene.add(castCancelGroup);
+    const cancelFig = buildBoss(castMats.cancel); cancelFig.scale.setScalar(0.72); castCancelGroup.add(cancelFig);
+    castFarGroup = new THREE.Group(); castFarGroup.position.set(1.9, 0, -3.5); castScene.add(castFarGroup);
+    const farFig = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.5, 1.3, 8), castMats.arcane); farFig.position.y = 0.65; castFarGroup.add(farFig);
+    ringBoss = castBoss.attachRing(castBossGroup, { radius: 1.55, footY: 0.03 });
+    ringHero = castHero.attachRing(castHeroGroup, { radius: 1.05, footY: 0.03 });
+    ringComplete = castArcane.attachRing(castCompleteGroup, { radius: 1.2, footY: 0.03 });
+    ringCancel = castBoss.attachRing(castCancelGroup, { radius: 1.05, footY: 0.03 });
+    ringFar = castArcane.attachRing(castFarGroup, { radius: 1.1, footY: 0.03 });
+    castScene.add(new THREE.HemisphereLight(0x7f93c8, 0x0b0c12, 0.52));
+    const key = new THREE.DirectionalLight(0xdfe8ff, 0.95); key.position.set(-3.5, 7.5, 6.5); key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024); key.shadow.camera.left = -9; key.shadow.camera.right = 9; key.shadow.camera.top = 9; key.shadow.camera.bottom = -3; key.shadow.camera.far = 30;
+    castScene.add(key);
+    const rim = new THREE.DirectionalLight(0x9fb4ff, 0.35); rim.position.set(4.0, 3.5, -3.0); castScene.add(rim);
+  }
+  const castCam = new THREE.PerspectiveCamera(40, 960 / 540, 0.1, 90);
+  castCam.position.set(0, 4.3, 9.9); castCam.lookAt(0, 0.9, 0.1);
+  castCam.updateMatrixWorld(true);
+  function resetCastScene() {
+    castBoss.setCastProgress(ringBoss, 0.62);
+    castHero.setCastProgress(ringHero, 0.35);
+    castArcane.setCastProgress(ringComplete, 1);
+    ringComplete.material.uniforms.uCastFlashColor.value.set(...hexLin('#f0e0ff'), 1);
+    castArcane.completeCast(ringComplete);
+    castArcane.update(0.22);
+    castArcane.setCastProgress(ringFar, 0.8);
+    castBoss.setCastProgress(ringCancel, 0.45);
+    castBoss.cancelCast(ringCancel);
+    castBoss.update(0.16);
+  }
+  function hexLin(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    const s2l = (c2) => (c2 <= 0.04045 ? c2 / 12.92 : Math.pow((c2 + 0.055) / 1.055, 2.4));
+    return [s2l(((n >> 16) & 255) / 255), s2l(((n >> 8) & 255) / 255), s2l((n & 255) / 255)];
+  }
+  resetCastScene();
+  function renderCastCell() {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    renderView(0, 540, 960, 540, castScene, castCam, 0x07090e);
+  }
+  const C_ROIS = {};
+  {
+    const spec = CELL_SPECS.cast;
+    C_ROIS.boss = rectFor(castCam, spec, [CAST_X.boss - 1.8, CAST_X.boss + 1.8], [0.03, 2.5], [-1.3, 1.65], 6, 6);
+    C_ROIS.hero = rectFor(castCam, spec, [CAST_X.hero - 1.3, CAST_X.hero + 1.3], [0.03, 2.15], [-0.9, 1.25], 6, 6);
+    C_ROIS.complete = rectFor(castCam, spec, [CAST_X.complete - 1.55, CAST_X.complete + 1.55], [0.03, 2.3], [-1.2, 1.55], 6, 6);
+    C_ROIS.cancel = rectFor(castCam, spec, [CAST_X.cancel - 1.35, CAST_X.cancel + 1.35], [0.03, 2.0], [-0.95, 1.35], 6, 6);
+    C_ROIS.far = rectFor(castCam, spec, [1.9 - 1.35, 1.9 + 1.35], [0.03], [-3.5 - 1.3, -3.5 + 1.3], 4, 4);
+    mkTag('tag-c-boss', 'r', 'boss · 진행 62%', spec.x + C_ROIS.boss.x + 8, spec.y + 92);
+    mkTag('tag-c-hero', 'b', 'hero · 진행 35%', spec.x + C_ROIS.hero.x + 6, spec.y + 122);
+    mkTag('tag-c-comp', 'n', 'arcane · 완료 플래시', spec.x + C_ROIS.complete.x + 6, spec.y + 92);
+    mkTag('tag-c-cancel', 'r', 'boss · 취소 플래시(점선)', spec.x + C_ROIS.cancel.x - 20, spec.y + 122);
+    mkTag('tag-c-far', 'v', '원거리 fade≈0.28', spec.x + clamp(C_ROIS.far.x, 40, 880), spec.y + 152);
+    mkHud('hud-cast',
+      'rings <b>5</b> · ringDrawCalls <em>5</em> · shared geometry <i>1</i> · uniform <b>9</b> · textures <i>0</i>\n'
+      + 'fadeNear <b>12.0</b> · fadeFar <i>15.5</i> · flashDuration 0.55/0.65 · textures 0MB', spec.x + 16, spec.y + 178);
+  }
+
+  /* ════════════ 셀 4) combined ════════════ */
+  const combScene = new THREE.Scene();
+  combScene.background = new THREE.Color(0x090b10);
+  const combMats = {};
+  const COMB_T0 = 1.2;
+  const combFlicker = V49.createTorchFlicker(THREE, { preset: 'torch' });
+  const combGlintArmor = V49.createGemArmorGlint(THREE, { preset: 'armor' });
+  const combGlintGem = V49.createGemArmorGlint(THREE, { preset: 'gem' });
+  const combCastBoss = V49.createCastProgressRing(THREE, { preset: 'boss', fadeNear: 10, fadeFar: 20 });
+  const combCastHero = V49.createCastProgressRing(THREE, { preset: 'hero', fadeNear: 10, fadeFar: 20 });
+  let combTorchL = null; let combTorchR = null; let combCampL = null;
+  let combHeroGroup = null; let combBossGroup = null;
+  let combRingBoss = null; let combRingHero = null;
+  const COMB_BASE = {};
+  {
+    combMats.floor = new THREE.MeshStandardMaterial({ color: 0x2a2825, roughness: 0.95, metalness: 0.02 });
+    combMats.wall = new THREE.MeshStandardMaterial({ color: 0x33302b, roughness: 0.93, metalness: 0.02 });
+    combMats.pillar = new THREE.MeshStandardMaterial({ color: 0x46423a, roughness: 0.9, metalness: 0.03 });
+    combMats.stone = new THREE.MeshStandardMaterial({ color: 0x4c4840, roughness: 0.88, metalness: 0.03 });
+    combMats.boss = new THREE.MeshStandardMaterial({ color: 0x35303c, roughness: 0.66, metalness: 0.28 });
+    combMats.hero = new THREE.MeshStandardMaterial({ color: 0x707a92, roughness: 0.28, metalness: 0.82 });
+    combMats.sword = new THREE.MeshStandardMaterial({ color: 0x355a6e, roughness: 0.16, metalness: 0.92 });
+    combMats.torchFlame = new THREE.MeshStandardMaterial({ color: 0x3a2410, emissive: 0xff9a48, emissiveIntensity: 1.5, roughness: 0.6 });
+    combMats.campFlame = new THREE.MeshStandardMaterial({ color: 0x3a1e10, emissive: 0xff7a30, emissiveIntensity: 1.7, roughness: 0.6 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(21, 14), combMats.floor);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 0.5); floor.receiveShadow = true; combScene.add(floor);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(21, 7.2, 0.5), combMats.wall); wall.position.set(0, 3.6, -3.0); wall.receiveShadow = true; combScene.add(wall);
+    for (const px of [-6.6, -3.3, 3.3, 6.6]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.7, 7.0, 0.7), combMats.pillar); p.position.set(px, 3.5, -2.35); p.castShadow = true; p.receiveShadow = true; combScene.add(p);
+    }
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(14, 0.56, 0.7), combMats.stone); beam.position.set(0, 6.4, -2.35); combScene.add(beam);
+    // 벽 횃불 2개
+    for (const [tx, side] of [[-4.8, 'L'], [4.8, 'R']]) {
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.1, 0.26, 8), combMats.pillar); cup.position.set(tx, 2.65, -2.05); combScene.add(cup);
+      const fl = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.48, 7), combMats.torchFlame); fl.position.set(tx, 3.0, -2.05); combScene.add(fl);
+      const l = new THREE.PointLight(0xff9a48, 1.45, 9.5, 2.0); l.position.set(tx, 3.05, -1.75); combScene.add(l);
+      if (side === 'L') combTorchL = l; else combTorchR = l;
+    }
+    // 화로
+    const brazier = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.3, 0.36, 10), combMats.stone); brazier.position.set(0.2, 0.78, -2.15); combScene.add(brazier);
+    const bpillar = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.62, 8), combMats.stone); bpillar.position.set(0.2, 0.31, -2.15); combScene.add(bpillar);
+    const bflame = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.55, 7), combMats.campFlame); bflame.position.set(0.2, 1.2, -2.15); combScene.add(bflame);
+    combCampL = new THREE.PointLight(0xff8a3c, 1.25, 8.0, 2.0); combCampL.position.set(0.2, 1.35, -1.85); combScene.add(combCampL);
+    // 전설의 기사 + 전설의 검
+    combHeroGroup = new THREE.Group(); combHeroGroup.position.set(-1.85, 0, 0.5); combScene.add(combHeroGroup);
+    combHeroGroup.add(buildKnight(combMats.hero, { cape: true }));
+    const sword = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.65, 0.13), combMats.sword); sword.position.set(0.98, 1.15, 0.08); sword.rotation.z = -0.1; combHeroGroup.add(sword);
+    const pommel = new THREE.Mesh(new THREE.IcosahedronGeometry(0.1, 0), combMats.sword); pommel.position.set(1.06, 0.32, 0.08); combHeroGroup.add(pommel);
+    {
+      const cuirass = new THREE.Mesh(new THREE.SphereGeometry(0.5, 22, 16), combMats.hero); cuirass.scale.set(0.86, 1.05, 0.62); cuirass.position.set(0, 1.08, 0.17); cuirass.castShadow = true; combHeroGroup.add(cuirass);
+      for (const sx of [-1, 1]) {
+        const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.23, 18, 12), combMats.hero); pauldron.position.set(sx * 0.62, 1.56, 0.04); pauldron.castShadow = true; combHeroGroup.add(pauldron);
+      }
+    }
+    // 보스
+    combBossGroup = new THREE.Group(); combBossGroup.position.set(1.9, 0, 0.25); combScene.add(combBossGroup);
+    const cBoss = buildBoss(combMats.boss); cBoss.scale.setScalar(0.86); combBossGroup.add(cBoss);
+    combRingBoss = combCastBoss.attachRing(combBossGroup, { radius: 1.85, footY: 0.03 });
+    combRingHero = combCastHero.attachRing(combHeroGroup, { radius: 1.1, footY: 0.03 });
+    // COMB_BASE 는 attach 전에 최초값을 잡는다 (attach 즉시 apply 되므로)
+    COMB_BASE.l = { i: combTorchL.intensity, g: combTorchL.color.g, x: combTorchL.position.x };
+    COMB_BASE.r = { i: combTorchR.intensity };
+    COMB_BASE.camp = { i: combCampL.intensity };
+    COMB_BASE.torchFlame = combMats.torchFlame.emissiveIntensity;
+    COMB_BASE.campFlame = combMats.campFlame.emissiveIntensity;
+    combFlicker.attach(combTorchL, { seedOffset: 0 }); combFlicker.attach(combTorchR, { seedOffset: 2.2 });
+    combFlicker.attach(combCampL, { seedOffset: 4.4 }); combFlicker.attach(combMats.torchFlame, { seedOffset: 0.7 }); combFlicker.attach(combMats.campFlame, { seedOffset: 1.3 });
+    combGlintArmor.attach(combMats.hero); combGlintGem.attach(combMats.sword);
+    combScene.add(new THREE.HemisphereLight(0x3c4860, 0x0d0c0b, 0.34));
+    const moon = new THREE.DirectionalLight(0x9fb0d8, 0.42); moon.position.set(-4.0, 7.2, 5.8); moon.castShadow = true;
+    moon.shadow.mapSize.set(1024, 1024); moon.shadow.camera.left = -10; moon.shadow.camera.right = 10; moon.shadow.camera.top = 10; moon.shadow.camera.bottom = -4; moon.shadow.camera.far = 40;
+    combScene.add(moon);
+    combFlicker.seek(COMB_T0); combGlintArmor.seek(COMB_T0); combGlintGem.seek(COMB_T0);
+    combCastBoss.seek(COMB_T0); combCastHero.seek(COMB_T0);
+  }
+  const combCam = new THREE.PerspectiveCamera(37, 960 / 540, 0.1, 90);
+  combCam.position.set(0, 3.25, 9.5); combCam.lookAt(0, 1.35, 0.05);
+  combCam.updateMatrixWorld(true);
+  function resetCombinedScene() {
+    combFlicker.setEnabled(true); combGlintArmor.setEnabled(true); combGlintGem.setEnabled(true);
+    combCastBoss.setEnabled(true); combCastHero.setEnabled(true);
+    combFlicker.seek(COMB_T0); combGlintArmor.seek(COMB_T0); combGlintGem.seek(COMB_T0);
+    combCastBoss.setCastProgress(combRingBoss, 0.72);
+    combCastHero.setCastProgress(combRingHero, 0.45);
+    combCastBoss.seek(COMB_T0); combCastHero.seek(COMB_T0);
+  }
+  resetCombinedScene();
+  function renderCombined() {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    renderView(960, 540, 960, 540, combScene, combCam, 0x090b10);
+  }
+  const COMB_ROIS = {};
+  {
+    const spec = CELL_SPECS.combined;
+    COMB_ROIS.hero = rectFor(combCam, spec, [-2.9, -0.75], [0.05, 2.4], [-0.4, 1.2], 8, 8);
+    COMB_ROIS.bossRing = rectFor(combCam, spec, [1.9 - 2.05, 1.9 + 2.05], [0.03, 2.6], [-1.75, 2.15], 6, 6);
+    COMB_ROIS.torch = rectFor(combCam, spec, [-5.6, -3.9], [1.8, 3.5], [-2.3, -1.4], 8, 8);
+    mkTag('tag-comb-hero', 'n', '전설의 기사 · armor + gem 글린트 · hero 45%', spec.x + COMB_ROIS.hero.x + 4, spec.y + 92);
+    mkTag('tag-comb-boss', 'r', '보스 시전 72% · boss 게이지 링', spec.x + COMB_ROIS.bossRing.x + 4, spec.y + 122);
+    mkTag('tag-comb-torch', 'n', '횃불 플리커 · 강도·색온도·위치', spec.x + COMB_ROIS.torch.x + 4, spec.y + 152);
+    mkHud('hud-comb',
+      'flicker <b>3</b> lights + 2 emissive · glint <b>2</b> mats · cast <b>2</b> rings · drawCalls <em>+0/+0/+2</em>\n'
+      + 't <i>' + COMB_T0 + 's</i> · textures 0MB · dispose 시 전부 원복', spec.x + 16, spec.y + 182);
+  }
+
+  /* ════════════ renderAll ════════════ */
+  function renderAll() {
+    renderFlickerCell();
+    renderGlintCell();
+    renderCastCell();
+    renderCombined();
+  }
+  renderAll();
+  captureAll();
+
+  /* ════════════ 정보 수집 ════════════ */
+  const info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    programDiagnostics: findProgramDiagnostics(),
+    cells: {},
+  };
+  {
+    const c = CELL_SPECS.flicker;
+    info.cells.flicker = {
+      full: statsRect(c.x, c.y, 960, 540),
+      rois: F_ROIS,
+      stations: {
+        torch: statsRect(c.x + F_ROIS.torch.x, c.y + F_ROIS.torch.y, F_ROIS.torch.w, F_ROIS.torch.h),
+        candle: statsRect(c.x + F_ROIS.candle.x, c.y + F_ROIS.candle.y, F_ROIS.candle.w, F_ROIS.candle.h),
+        campfire: statsRect(c.x + F_ROIS.campfire.x, c.y + F_ROIS.campfire.y, F_ROIS.campfire.w, F_ROIS.campfire.h),
+      },
+      states: { torch: flickTorch.getState(), candle: flickCandle.getState(), campfire: flickCamp.getState() },
+      stats: { torch: flickTorch.getStats(), candle: flickCandle.getStats(), campfire: flickCamp.getStats() },
+      bases: { torch: FLICK_BASE.torch.i, candle: FLICK_BASE.candle.i, camp: FLICK_BASE.camp.i },
+      lights: { torch: torchLight.intensity, candle: candleLight.intensity, camp: campLight.intensity },
+      positions: { x: torchLight.position.x, g: torchLight.color.g },
+      octaves: V49.FLICKER_OCTAVES.length, t0: FLICK_T0,
+    };
+  }
+  {
+    const c = CELL_SPECS.glint;
+    info.cells.glint = {
+      full: statsRect(c.x, c.y, 960, 540),
+      rois: G_ROIS,
+      stats: {
+        ctrl: statsRect(c.x + G_ROIS.ctrl.x, c.y + G_ROIS.ctrl.y, G_ROIS.ctrl.w, G_ROIS.ctrl.h),
+        armor: statsRect(c.x + G_ROIS.armor.x, c.y + G_ROIS.armor.y, G_ROIS.armor.w, G_ROIS.armor.h),
+        gem: statsRect(c.x + G_ROIS.gem.x, c.y + G_ROIS.gem.y, G_ROIS.gem.w, G_ROIS.gem.h),
+      },
+      armorState: glintArmor.getState(), armorStats: glintArmor.getStats(),
+      gemState: glintGem.getState(), gemStats: glintGem.getStats(),
+      matKeys: { ctrl: keyHasMarker(glintMats.ctrl), armor: keyHasMarker(glintMats.armor, 'v49_gem_armor_glint_v1'), gem: keyHasMarker(glintMats.gem, 'v49_gem_armor_glint_v1') },
+      uniforms: {
+        armor: { time: glintArmor.uniforms.uGlintTime.value, a: glintArmor.uniforms.uGlintA.value.toArray(), b: glintArmor.uniforms.uGlintB.value.toArray(), c: glintArmor.uniforms.uGlintC.value.toArray(), color: glintArmor.uniforms.uGlintColor.value.toArray() },
+        gem: { time: glintGem.uniforms.uGlintTime.value, a: glintGem.uniforms.uGlintA.value.toArray(), b: glintGem.uniforms.uGlintB.value.toArray(), color: glintGem.uniforms.uGlintColor.value.toArray() },
+      },
+      t0: GLINT_T0,
+    };
+  }
+  {
+    const c = CELL_SPECS.cast;
+    info.cells.cast = {
+      full: statsRect(c.x, c.y, 960, 540),
+      rois: C_ROIS,
+      stats: {
+        boss: statsRect(c.x + C_ROIS.boss.x, c.y + C_ROIS.boss.y, C_ROIS.boss.w, C_ROIS.boss.h),
+        hero: statsRect(c.x + C_ROIS.hero.x, c.y + C_ROIS.hero.y, C_ROIS.hero.w, C_ROIS.hero.h),
+        complete: statsRect(c.x + C_ROIS.complete.x, c.y + C_ROIS.complete.y, C_ROIS.complete.w, C_ROIS.complete.h),
+        cancel: statsRect(c.x + C_ROIS.cancel.x, c.y + C_ROIS.cancel.y, C_ROIS.cancel.w, C_ROIS.cancel.h),
+        far: statsRect(c.x + C_ROIS.far.x, c.y + C_ROIS.far.y, C_ROIS.far.w, C_ROIS.far.h),
+      },
+      states: {
+        boss: castBoss.getRingState(ringBoss), hero: castHero.getRingState(ringHero), complete: castArcane.getRingState(ringComplete),
+        cancel: castBoss.getRingState(ringCancel), far: castArcane.getRingState(ringFar),
+      },
+      managers: { boss: castBoss.getStats(), hero: castHero.getStats(), arcane: castArcane.getStats() },
+      ringCount: 5,
+    };
+  }
+  {
+    const c = CELL_SPECS.combined;
+    info.cells.combined = {
+      full: statsRect(c.x, c.y, 960, 540),
+      rois: COMB_ROIS,
+      roiStats: {
+        hero: statsRect(c.x + COMB_ROIS.hero.x, c.y + COMB_ROIS.hero.y, COMB_ROIS.hero.w, COMB_ROIS.hero.h),
+        bossRing: statsRect(c.x + COMB_ROIS.bossRing.x, c.y + COMB_ROIS.bossRing.y, COMB_ROIS.bossRing.w, COMB_ROIS.bossRing.h),
+        torch: statsRect(c.x + COMB_ROIS.torch.x, c.y + COMB_ROIS.torch.y, COMB_ROIS.torch.w, COMB_ROIS.torch.h),
+      },
+      states: {
+        flicker: combFlicker.getState(), glintArmor: combGlintArmor.getState(), glintGem: combGlintGem.getState(),
+        castBoss: combCastBoss.getRingState(combRingBoss), castHero: combCastHero.getRingState(combRingHero),
+      },
+      stats: { flicker: combFlicker.getStats(), glintArmor: combGlintArmor.getStats(), glintGem: combGlintGem.getStats(), castBoss: combCastBoss.getStats(), castHero: combCastHero.getStats() },
+      matKeys: { hero: keyHasMarker(combMats.hero, 'v49_gem_armor_glint_v1'), sword: keyHasMarker(combMats.sword, 'v49_gem_armor_glint_v1'), wall: keyHasMarker(combMats.wall, 'v49_gem_armor_glint_v1'), boss: keyHasMarker(combMats.boss, 'v49_gem_armor_glint_v1') },
+      torches: { left: combTorchL.intensity, right: combTorchR.intensity, camp: combCampL.intensity },
+      t0: COMB_T0,
+    };
+  }
+
+  /* ════════════ 프로브 ════════════ */
+  V.probeFlicker = function probeFlicker() {
+    V.freeze = true;
+    for (const mgr of [flickTorch, flickCandle, flickCamp]) { mgr.setEnabled(true); mgr.seek(FLICK_T0); }
+    renderAll(); captureAll();
+    const c = CELL_SPECS.flicker;
+    const grabRoi = (r) => grabRect(c.x + r.x, c.y + r.y, r.w, r.h);
+    const on = { torch: grabRoi(F_ROIS.torch), candle: grabRoi(F_ROIS.candle), campfire: grabRoi(F_ROIS.campfire) };
+    const mgrs = { torch: flickTorch, candle: flickCandle, campfire: flickCamp };
+    const diffs = {};
+    for (const key of ['torch', 'candle', 'campfire']) {
+      mgrs[key].setEnabled(false);
+      renderFlickerCell(); captureAll();
+      diffs[key] = diffPixels(on[key], grabRoi(F_ROIS[key]));
+      mgrs[key].setEnabled(true);
+    }
+    // 최초값 복원 확인 (torch disable 상태에서 잰 값)
+    flickTorch.setEnabled(false);
+    const baseRestored = Math.abs(torchLight.intensity - FLICK_BASE.torch.i) < 1e-9 && Math.abs(torchLight.color.g - FLICK_BASE.torch.g) < 1e-9
+      && Math.abs(torchLight.position.x - FLICK_BASE.torch.x) < 1e-9;
+    flickTorch.setEnabled(true);
+    flickTorch.seek(FLICK_T0);
+    // 모션: 세 매니저 0.22s
+    flickTorch.update(0.22); flickCandle.update(0.22); flickCamp.update(0.22);
+    renderFlickerCell(); captureAll();
+    const motion = { torch: diffPixels(on.torch, grabRoi(F_ROIS.torch)), candle: diffPixels(on.candle, grabRoi(F_ROIS.candle)), campfire: diffPixels(on.campfire, grabRoi(F_ROIS.campfire)) };
+    const timeAfterMotion = flickTorch.getState().time;
+    for (const mgr of [flickTorch, flickCandle, flickCamp]) mgr.seek(FLICK_T0);
+    renderAll(); captureAll();
+    const st = flickTorch.getState();
+    const optT = V49.normalizeTorchFlickerOptions({ preset: 'torch' });
+    const optC = V49.normalizeTorchFlickerOptions({ preset: 'candle' });
+    const optF = V49.normalizeTorchFlickerOptions({ preset: 'campfire' });
+    const ranges = {};
+    for (const [rk, opt] of [['torch', optT], ['candle', optC], ['campfire', optF]]) {
+      let lo = 9; let hi = -9;
+      for (let i = 0; i < 240; i += 1) { const v = V49.flickerSampleCPU(i * 0.025, opt, 0).intensityMul; lo = Math.min(lo, v); hi = Math.max(hi, v); }
+      ranges[rk] = +(hi - lo).toFixed(4);
+    }
+    return {
+      ranges,
+      diffs, motion, baseRestored, timeAfterMotion,
+      jitter: { dx: torchLight.position.x - FLICK_BASE.torch.x, dy: torchLight.position.y - FLICK_BASE.torch.y, dz: torchLight.position.z - FLICK_BASE.torch.z },
+      colorShift: torchLight.color.g - FLICK_BASE.torch.g,
+      intensity: { now: torchLight.intensity, base: FLICK_BASE.torch.i },
+      states: { torch: flickTorch.getState(), candle: flickCandle.getState(), campfire: flickCamp.getState() },
+      stats: { torch: flickTorch.getStats(), candle: flickCandle.getStats(), campfire: flickCamp.getStats() },
+      cpu: {
+        torch: V49.flickerSampleCPU(FLICK_T0, optT, 0), candle: V49.flickerSampleCPU(FLICK_T0, optC, 0), campfire: V49.flickerSampleCPU(FLICK_T0, optF, 0),
+        octaves: V49.FLICKER_OCTAVES.length,
+      },
+    };
+  };
+  V.probeGlint = function probeGlint() {
+    V.freeze = true;
+    glintArmor.setEnabled(true); glintGem.setEnabled(true); glintArmor.seek(GLINT_T0); glintGem.seek(GLINT_T0);
+    glintArmor.setPreset('armor');
+    renderAll(); captureAll();
+    const c = CELL_SPECS.glint;
+    const grabRoi = (r) => grabRect(c.x + r.x, c.y + r.y, r.w, r.h);
+    const on = { ctrl: grabRoi(G_ROIS.ctrl), armor: grabRoi(G_ROIS.armor), gem: grabRoi(G_ROIS.gem) };
+    const aU = glintArmor.uniforms.uGlintA.value; const aY = aU.y; const aZ = aU.z;
+    aU.y = 0; aU.z = 0;
+    renderGlintCell(); captureAll();
+    const armorOff = grabRoi(G_ROIS.armor); const ctrlOffA = grabRoi(G_ROIS.ctrl);
+    aU.y = aY; aU.z = aZ;
+    const gU = glintGem.uniforms.uGlintA.value; const gY = gU.y; const gZ = gU.z;
+    gU.y = 0; gU.z = 0;
+    renderGlintCell(); captureAll();
+    const gemOff = grabRoi(G_ROIS.gem); const ctrlOffG = grabRoi(G_ROIS.ctrl);
+    gU.y = gY; gU.z = gZ;
+    // 시간 모션 0.5s (0.25 × 2)
+    glintArmor.update(0.25); glintArmor.update(0.25); glintGem.update(0.25); glintGem.update(0.25);
+    renderGlintCell(); captureAll();
+    const movedArmor = grabRoi(G_ROIS.armor); const movedGem = grabRoi(G_ROIS.gem);
+    const timeAfterMotion = glintArmor.getState().time;
+    // 프리셋 교체 armor → eye
+    glintArmor.setPreset('eye'); renderGlintCell(); captureAll(); const eyeArmor = grabRoi(G_ROIS.armor);
+    glintArmor.setPreset('armor'); glintArmor.seek(GLINT_T0); glintGem.seek(GLINT_T0);
+    renderAll(); captureAll();
+    const optA = V49.normalizeGemGlintOptions({ preset: 'armor' });
+    const optG = V49.normalizeGemGlintOptions({ preset: 'gem' });
+    const centerA = V49.glintSweepCenterCPU(GLINT_T0, optA);
+    const sheenCenterA = V49.glintSheenCPU(centerA, GLINT_T0, optA);
+    const sheenOffA = V49.glintSheenCPU(clamp(centerA - 0.35, 0, 1), GLINT_T0, optA);
+    return {
+      armorOffDiff: diffPixels(on.armor, armorOff), gemOffDiff: diffPixels(on.gem, gemOff),
+      ctrlUnchanged: diffPixels(on.ctrl, ctrlOffA), ctrlGemUnchanged: diffPixels(on.ctrl, ctrlOffG),
+      armorMotionDiff: diffPixels(on.armor, movedArmor), gemMotionDiff: diffPixels(on.gem, movedGem),
+      presetDiff: diffPixels(on.armor, eyeArmor), timeAfterMotion,
+      armorState: glintArmor.getState(), gemState: glintGem.getState(), armorStats: glintArmor.getStats(), gemStats: glintGem.getStats(),
+      uniforms: {
+        armor: { time: glintArmor.uniforms.uGlintTime.value, a: glintArmor.uniforms.uGlintA.value.toArray(), color: glintArmor.uniforms.uGlintColor.value.toArray() },
+        gem: { time: glintGem.uniforms.uGlintTime.value, a: glintGem.uniforms.uGlintA.value.toArray(), color: glintGem.uniforms.uGlintColor.value.toArray() },
+      },
+      cpu: {
+        center: +centerA.toFixed(4), sheenCenter: +sheenCenterA.toFixed(4), sheenOff: +sheenOffA.toFixed(5),
+        sample: V49.glintSampleCPU(centerA, GLINT_T0, optA, 0.99), sweepSpeed: optA.sweepSpeed,
+        gemCenter: +V49.glintSweepCenterCPU(GLINT_T0, optG).toFixed(4),
+      },
+    };
+  };
+  V.probeCast = function probeCast() {
+    V.freeze = true;
+    resetCastScene(); renderAll(); captureAll();
+    const c = CELL_SPECS.cast;
+    const grabRoi = (r) => grabRect(c.x + r.x, c.y + r.y, r.w, r.h);
+    const on = { boss: grabRoi(C_ROIS.boss), hero: grabRoi(C_ROIS.hero), complete: grabRoi(C_ROIS.complete), cancel: grabRoi(C_ROIS.cancel), far: grabRoi(C_ROIS.far) };
+    // 진행률 변화 diff (0.62 → 0.2)
+    castBoss.setCastProgress(ringBoss, 0.2); renderCastCell(); captureAll();
+    const bossLow = grabRoi(C_ROIS.boss);
+    castBoss.setCastProgress(ringBoss, 0.62); renderCastCell(); captureAll();
+    const fillDiff = diffPixels(on.boss, bossLow);
+    // 완료 플래시 diff
+    const fz = ringComplete.material.uniforms.uCastRingB.value.z;
+    ringComplete.material.uniforms.uCastRingB.value.z = 0; renderCastCell(); captureAll();
+    const completeNoFlash = grabRoi(C_ROIS.complete);
+    ringComplete.material.uniforms.uCastRingB.value.z = fz;
+    // 취소 플래시 diff
+    const cz = ringCancel.material.uniforms.uCastRingB.value.z;
+    ringCancel.material.uniforms.uCastRingB.value.z = 0; renderCastCell(); captureAll();
+    const cancelNoFlash = grabRoi(C_ROIS.cancel);
+    ringCancel.material.uniforms.uCastRingB.value.z = cz;
+    // 원거리 페이드 diff — fade 해제(fadeNear 40, fadeFar 60)
+    castArcane.setFadeFar(60); castArcane.setFadeNear(40); renderCastCell(); captureAll();
+    const farNoFade = grabRoi(C_ROIS.far);
+    const farNoFadeStats = statsRect(c.x + C_ROIS.far.x, c.y + C_ROIS.far.y, C_ROIS.far.w, C_ROIS.far.h);
+    castArcane.setFadeNear(12.0); castArcane.setFadeFar(15.5);
+    // 거리 계산 + CPU 미러 (현재 매니저 fade 설정 사용)
+    const arcCfg = castArcane.getState(); const bossCfg = castBoss.getState();
+    const farWorld = new THREE.Vector3(); ringFar.getWorldPosition(farWorld);
+    const nearWorld = new THREE.Vector3(); ringBoss.getWorldPosition(nearWorld);
+    const farDist = farWorld.distanceTo(castCam.position);
+    const nearDist = nearWorld.distanceTo(castCam.position);
+    const optBoss = V49.normalizeCastRingOptions({ preset: 'boss', fadeNear: bossCfg.fadeNear, fadeFar: bossCfg.fadeFar });
+    const optArc = V49.normalizeCastRingOptions({ preset: 'arcane', fadeNear: arcCfg.fadeNear, fadeFar: arcCfg.fadeFar });
+    const farCpu = V49.castRingSampleCPU(0.84, 0.1 * Math.PI * 2, castArcane.getState().time, optArc, { progress: 0.8, stateCode: 0, enabled: true }, farDist);
+    const nearCpu = V49.castRingSampleCPU(0.84, 0.1 * Math.PI * 2, castBoss.getState().time, optBoss, { progress: 0.62, stateCode: 0, enabled: true }, nearDist);
+    // 자동 진행 → 자동 완료 → flash 감쇠 → idle (임시 매니저)
+    const tmp = V49.createCastProgressRing(THREE, { preset: 'hero', flashDuration: 0.4 });
+    const tmpRing = tmp.createRing();
+    tmp.beginCast(tmpRing, 0.5);
+    tmp.update(0.25);
+    const flowMid = { state: tmp.getRingState(tmpRing).state, progress: tmp.getRingState(tmpRing).progress };
+    tmp.update(0.25);
+    const flowComplete = { state: tmp.getRingState(tmpRing).state, flashMode: tmp.getRingState(tmpRing).flashMode, flashAge: tmp.getRingState(tmpRing).flashAge };
+    tmp.update(0.2);
+    const flowHalf = { state: tmp.getRingState(tmpRing).state, flashAge: tmp.getRingState(tmpRing).flashAge };
+    tmp.update(0.21);
+    const flowIdle = { state: tmp.getRingState(tmpRing).state, flashMode: tmp.getRingState(tmpRing).flashMode, stateCode: tmp.getRingState(tmpRing).stateCode };
+    tmp.dispose();
+    // 복원
+    resetCastScene(); renderAll(); captureAll();
+    const st = (m, r) => m.getRingState(r);
+    return {
+      fillDiff, completeDiff: diffPixels(on.complete, completeNoFlash), cancelDiff: diffPixels(on.cancel, cancelNoFlash), fadeDiff: diffPixels(on.far, farNoFade),
+      farNoFadeStats, farDist: +farDist.toFixed(2), nearDist: +nearDist.toFixed(2),
+      farFade: farCpu.fade, nearFade: nearCpu.fade, farAlpha: farCpu.alpha, nearAlpha: nearCpu.alpha,
+      flow: { mid: flowMid, complete: flowComplete, half: flowHalf, idle: flowIdle },
+      states: { boss: st(castBoss, ringBoss), hero: st(castHero, ringHero), complete: st(castArcane, ringComplete), cancel: st(castBoss, ringCancel), far: st(castArcane, ringFar) },
+      managers: { boss: castBoss.getStats(), hero: castHero.getStats(), arcane: castArcane.getStats() },
+      cpu: { far: farCpu, near: nearCpu },
+    };
+  };
+  V.probeCombined = function probeCombined() {
+    V.freeze = true;
+    resetCombinedScene(); renderAll(); captureAll();
+    const c = CELL_SPECS.combined;
+    const grabRoi = (r) => grabRect(c.x + r.x, c.y + r.y, r.w, r.h);
+    const onFull = grabRect(c.x, c.y, 960, 540);
+    const onTorch = grabRoi(COMB_ROIS.torch); const onHero = grabRoi(COMB_ROIS.hero); const onRing = grabRoi(COMB_ROIS.bossRing);
+    const onStats = statsRect(c.x, c.y, 960, 540);
+    // 플리커 OFF
+    combFlicker.setEnabled(false); renderCombined(); captureAll();
+    const flickerOffDiff = diffPixels(onTorch, grabRoi(COMB_ROIS.torch));
+    const flickerOffFull = statsRect(c.x, c.y, 960, 540);
+    combFlicker.setEnabled(true); combFlicker.seek(COMB_T0);
+    // 글린트 OFF (armor + gem)
+    const aU = combGlintArmor.uniforms.uGlintA.value; const aY = aU.y; const aZ = aU.z; aU.y = 0; aU.z = 0;
+    const gU = combGlintGem.uniforms.uGlintA.value; const gY = gU.y; const gZ = gU.z; gU.y = 0; gU.z = 0;
+    renderCombined(); captureAll();
+    const glintOffHeroDiff = diffPixels(onHero, grabRoi(COMB_ROIS.hero));
+    aU.y = aY; aU.z = aZ; gU.y = gY; gU.z = gZ;
+    // 시전 링 OFF
+    combCastBoss.setEnabled(false); combCastHero.setEnabled(false);
+    renderCombined(); captureAll();
+    const ringOffDiff = diffPixels(onRing, grabRoi(COMB_ROIS.bossRing));
+    combCastBoss.setEnabled(true); combCastHero.setEnabled(true);
+    resetCombinedScene(); renderAll(); captureAll();
+    return {
+      onStats, flickerOffFull, flickerOffDiff, glintOffHeroDiff, ringOffDiff,
+      states: { flicker: combFlicker.getState(), glintArmor: combGlintArmor.getState(), glintGem: combGlintGem.getState(), castBoss: combCastBoss.getRingState(combRingBoss), castHero: combCastHero.getRingState(combRingHero) },
+      stats: { flicker: combFlicker.getStats(), glintArmor: combGlintArmor.getStats(), glintGem: combGlintGem.getStats(), castBoss: combCastBoss.getStats(), castHero: combCastHero.getStats() },
+      torches: { left: combTorchL.intensity, right: combTorchR.intensity, camp: combCampL.intensity },
+      bases: { left: COMB_BASE.l.i, right: COMB_BASE.r.i, camp: COMB_BASE.camp.i },
+      deltaTorch: { leftDx: combTorchL.position.x - COMB_BASE.l.x, leftDg: combTorchL.color.g - COMB_BASE.l.g },
+    };
+  };
+  V.disposeAll = function disposeAll() {
+    V.freeze = true;
+    const out = { reports: [], secondIdentical: true, allDisposed: true };
+    const push = (kind, h) => {
+      const r = h.dispose(); const r2 = h.dispose();
+      out.reports.push({ kind, report: r, same: r === r2 });
+      if (r2 !== r) out.secondIdentical = false;
+      if (!r || r.disposed !== true) out.allDisposed = false;
+    };
+    push('flicker_torch', flickTorch); push('flicker_candle', flickCandle); push('flicker_campfire', flickCamp);
+    push('glint_armor', glintArmor); push('glint_gem', glintGem);
+    push('cast_boss', castBoss); push('cast_hero', castHero); push('cast_arcane', castArcane);
+    push('comb_flicker', combFlicker); push('comb_glint_armor', combGlintArmor); push('comb_glint_gem', combGlintGem);
+    push('comb_cast_boss', combCastBoss); push('comb_cast_hero', combCastHero);
+    out.allRestored = keyHasMarker(glintMats.ctrl) === false && keyHasMarker(glintMats.armor, 'v49_gem_armor_glint_v1') === false
+      && keyHasMarker(glintMats.gem, 'v49_gem_armor_glint_v1') === false && keyHasMarker(combMats.hero, 'v49_gem_armor_glint_v1') === false
+      && keyHasMarker(combMats.sword, 'v49_gem_armor_glint_v1') === false && keyHasMarker(combMats.wall, 'v49_gem_armor_glint_v1') === false;
+    out.lightsRestored = Math.abs(torchLight.intensity - FLICK_BASE.torch.i) < 1e-9 && Math.abs(candleLight.intensity - FLICK_BASE.candle.i) < 1e-9
+      && Math.abs(campLight.intensity - FLICK_BASE.camp.i) < 1e-9 && Math.abs(combTorchL.intensity - COMB_BASE.l.i) < 1e-9
+      && Math.abs(combTorchR.intensity - COMB_BASE.r.i) < 1e-9 && Math.abs(combCampL.intensity - COMB_BASE.camp.i) < 1e-9;
+    out.emissiveRestored = Math.abs(flickMats.torchFlame.emissiveIntensity - 1.5) < 1e-9 && Math.abs(flickMats.campFlame.emissiveIntensity - 1.8) < 1e-9
+      && Math.abs(flickMats.candleFlame.emissiveIntensity - 1.25) < 1e-9 && Math.abs(combMats.torchFlame.emissiveIntensity - COMB_BASE.torchFlame) < 1e-9
+      && Math.abs(combMats.campFlame.emissiveIntensity - COMB_BASE.campFlame) < 1e-9;
+    out.ringsRemoved = [castBossGroup, castHeroGroup, castCompleteGroup, castCancelGroup, castFarGroup, combBossGroup, combHeroGroup]
+      .every((g) => g.children.every((ch) => ch.name !== 'v49_cast_progress_ring'))
+      && castBoss.getStats().rings === 0 && castHero.getStats().rings === 0 && castArcane.getStats().rings === 0
+      && combCastBoss.getStats().rings === 0 && combCastHero.getStats().rings === 0;
+    out.managersDisposed = [flickTorch, flickCandle, flickCamp, glintArmor, glintGem, castBoss, castHero, castArcane, combFlicker, combGlintArmor, combGlintGem, combCastBoss, combCastHero]
+      .every((m) => m.getStats().disposed === true);
+    return out;
+  };
+  V.renderAll = renderAll;
+  V._debug = { renderer, flickTorch, flickCandle, flickCamp, glintArmor, glintGem, castBoss, castHero, castArcane, combFlicker, combGlintArmor, combGlintGem, combCastBoss, combCastHero, ringBoss, ringHero, ringComplete, ringCancel, ringFar, combRingBoss, combRingHero, torchLight, candleLight, campLight, F_ROIS, G_ROIS, C_ROIS, COMB_ROIS, CELL_SPECS, statsRect, diffPixels, captureAll, grabRect, renderAll, resetCastScene, resetCombinedScene, FLICK_T0, GLINT_T0, COMB_T0 };
+  V.info = info;
+  V.stage = 'ready';
+  V.ready = true;
+
+  /* ════════════ 실시간 루프 ════════════ */
+  function tick() {
+    if (V.ready && !V.freeze) renderAll();
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+  const el = document.getElementById('err');
+  if (el) el.textContent = V.error;
+  console.error(e);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9.11 (13탄) preview — 걷기→뛰기 가속 블렌딩 · 돌판 물웅덩이 반사 · 모닥불 열기 아지랑이+불티 (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas#gl { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  #chart { position: absolute; left: 16px; top: 100px; width: 430px; height: 252px; border-radius: 10px;
+           border: 1px solid rgba(150, 170, 230, 0.22); background: rgba(5, 9, 16, 0.78); }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 10px; color: #f2f5ff; font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 37px; color: #a9b8d4; font-size: 12px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 93%; line-height: 1.42; }
+  .cell .b { position: absolute; left: 14px; bottom: 9px; color: #c4cfe6; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 5px 9px; max-width: 94%; line-height: 1.48; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .tag { position: absolute; color: #e8eefc; font-size: 12.5px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+  .tag.off { color: #ff9a8a; border-color: rgba(255, 130, 110, 0.35); }
+  .tag.on { color: #8fffb4; border-color: rgba(110, 255, 150, 0.35); }
+  .tag.n { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag.b { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag.v { color: #d7a8ff; border-color: rgba(200, 150, 255, 0.38); }
+  .hud { position: absolute; color: #dbe5fa; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+         background: rgba(4, 8, 14, 0.66); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 6px; padding: 4px 8px; line-height: 1.5; white-space: pre; }
+  .hud b { color: #ffd27a; } .hud i { color: #8fd2ff; font-style: normal; } .hud em { color: #7dffb0; font-style: normal; }
+  #foot { position: absolute; right: 14px; bottom: 3px; color: #55607a; font-size: 10px; letter-spacing: 0.02em; opacity: 0.85; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9.11 (차기 13탄) — 1920×1080
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     · 좌상 loco   : LocomotionAccelBlendV49 — 걷기→뛰기 S커브 가속 커브(차트) & 본 포즈 비교(왼쪽 0.36s 걷기 vs 오른쪽 1.05s 뛰기)
+     · 우상 puddle : StonePuddleMicroV49 — 왼쪽 마른 돌판 vs 오른쪽 V49 물웅덩이 반사 + 젖은 가장자리(1드로우콜 onBeforeCompile)
+     · 좌하 haze   : CampfireHeatHazeV49 — 왼쪽 불꽃만 vs 오른쪽 V49 열기 아지랑이 + 상승 불티
+     · 우하 combined: 통합 — 물웅덩이 돌길 · 모닥불 아지랑이+불티 · 뛰어가는 주인공 로코모션 블렌딩 포즈 (마을 모퉁이)
+     qa/smoke_darkchoco_v49_part13.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part13.png 저장 -->
+<canvas id="gl"></canvas>
+<canvas id="chart" width="860" height="504"></canvas>
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as V49 from '../src/dungeon/darkchoco_locomotion_puddle_haze_v49.js';
+const THREE = window.THREE;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const W = 1920; const H = 1080;
+const TAU = Math.PI * 2;
+const fractJS = (x) => x - Math.floor(x);
+
+try {
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.9;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+
+  /* ════════════ 라벨 오버레이 ════════════ */
+  const CELL_SPECS = {
+    loco: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① 걷기→뛰기 가속 블렌딩 — LocomotionAccelBlendV49 (S커브 · 감속 관성 · 턴 리닝)',
+      sub: '입력 시작 → walkHoldSec 0.28s 동안 걷기로 출발 → 계속 밀면 smoothstep S커브로 뛰기 크로스페이드 · 저입력(<0.55)은 계속 걷기 · 정지 시 감속 관성 · AnimationMixer/커스텀 본 포즈 어댑터',
+      bottom: '<b>왼쪽 차트</b> 속도(speed · 노랑) · runBlend(파랑) · curve S커브 · walkWeight(초록)/runWeight(분홍) · <i>세로선</i> 0.28s 걷기 선행 종료 · 1.3s 입력 해제 후 감속 관성 · <em>오른쪽 본 포즈</em> 0.36s 걷기 자세 vs 1.05s 뛰기 자세(전진 리닝·큰 보폭)',
+    },
+    puddle: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 돌판 물웅덩이 반사 — StonePuddleMicroV49 (onBeforeCompile 1드로우콜 · 텍스처 0MB)',
+      sub: '비 온 뒤 고인 물웅덩이 — 매끈한 거울면(거칠기 0.06 · 노멀 위쪽 블렌드) + 프레넬 하늘 반사(horizon→zenith) + 태양 글로즈 + 가장자리 젖은 어두워짐(Porosity Wetting) · 리플 법선으로 일렁이는 반사 · 월드 XZ 원판 최대 8개',
+      bottom: '<b>왼쪽</b> 마른 돌판(대조군 · V49 꺼짐) · <em>오른쪽</em> V49 물웅덩이 4개 — 하늘 반사·프레넬·잔물결 글로즈, 가장자리 돌판이 젖어 어두워지고 거칠기가 낮아진다 · 드로우콜 0 · 텍스처 0MB',
+    },
+    haze: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '③ 모닥불 열기 아지랑이 + 상승 불티 — CampfireHeatHazeV49 (ShaderMaterial 2종 · 텍스처 0 · RT 0)',
+      sub: '절제된 《디아블로 2 레저렉션》 모닥불/화로 감성 — 위로 흐르는 FBM·사인 띠의 엷은 열기 아지랑이(빌보드) + 수명·난류·깜빡임·hot→cool 색으로 식는 상승 불티(Points) · 뭉툭한 안개등 글로우 금지 · 공유 시간 uniform',
+      bottom: '<b>왼쪽</b> 불꽃만 있는 모닥불(대조군) · <em>오른쪽</em> V49 열기 아지랑이(엷은 웜 화이트 띠) + 상승 불티(노랑→붉게 식음) — 둘 다 가산 합성 · 드로우콜 추가 0 · 라이트 0 · 텍스처 0',
+    },
+    combined: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '④ 통합 — 물웅덩이 돌길 + 모닥불 아지랑이·불티 + 뛰는 주인공 (마을 모퉁이)',
+      sub: 'StonePuddleMicroV49(rainy) + CampfireHeatHazeV49(campfire) + LocomotionAccelBlendV49(1.15s 질주 포즈 · bindPose) — 세 서브시스템이 한 장면에서 함께 동작',
+      bottom: '<b>돌길 물웅덩이</b> 하늘 반사 · <i>모닥불</i> 열기 아지랑이 + 상승 불티 · <em>주인공</em> 1.15s 걷기→뛰기 블렌딩 포즈(전진 리닝·보폭 확대) — 마을 모퉁이',
+    },
+  };
+  const root = document.getElementById('labels');
+  {
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+    const foot = document.createElement('div'); foot.id = 'foot';
+    foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.9.11 (13탄) — darkchoco_locomotion_puddle_haze_v49 · three.js r147 · WebGL2';
+    root.appendChild(foot);
+  }
+  const tagEls = {};
+  function mkTag(id, cls, text, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); tagEls[id] = e; return e;
+  }
+  function mkHud(id, html, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'hud'; e.innerHTML = html;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); return e;
+  }
+
+  /* ════════════ 공용 헬퍼 ════════════ */
+  function setView(x, y, w, h) { renderer.setViewport(x, H - (y + h), w, h); renderer.setScissor(x, H - (y + h), w, h); }
+  function renderView(x, y, w, h, scene, camera, clearHex) {
+    setView(x, y, w, h);
+    renderer.setClearColor(clearHex === undefined ? 0x070b12 : clearHex, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+  function projectIn(camera, w, h, x, y, z) {
+    if (typeof camera.updateMatrixWorld === 'function') camera.updateMatrixWorld(true);
+    if (camera.matrixWorldInverse && typeof camera.matrixWorldInverse.copy === 'function') camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    return [Math.round((v.x * 0.5 + 0.5) * w), Math.round((-v.y * 0.5 + 0.5) * h)];
+  }
+  function worldRectIn(camera, w, h, xs, ys, zs) {
+    let minx = 1e9; let miny = 1e9; let maxx = -1e9; let maxy = -1e9;
+    for (const x of xs) for (const y of ys) for (const z of zs) {
+      const p = projectIn(camera, w, h, x, y, z);
+      minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); miny = Math.min(miny, p[1]); maxy = Math.max(maxy, p[1]);
+    }
+    return { x: minx, y: miny, w: Math.max(4, maxx - minx), h: Math.max(4, maxy - miny) };
+  }
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabROI(spec, rx, ry, rw, rh) {
+    const d = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    return new Uint8ClampedArray(d);
+  }
+  function statsIn(spec, rx, ry, rw, rh) {
+    const img = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    let n = 0; let sum = 0; let sum2 = 0; let bright = 0; let warm = 0; let blue = 0; let dark = 0; let sat = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1;
+      const mx = Math.max(r, g, b); const mn = Math.min(r, g, b);
+      sat += mx > 0 ? (mx - mn) / mx : 0;
+      if (l > 195) bright += 1;
+      if (r > g + 18 && r > b + 45 && r > 100) warm += 1;
+      if (b > r + 18 && b > g - 6 && b > 110) blue += 1;
+      if (l < 30) dark += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), sat: +(sat / n).toFixed(3), bright: +(bright / n).toFixed(4), warm: +(warm / n).toFixed(4), blue: +(blue / n).toFixed(4), dark: +(dark / n).toFixed(4) };
+  }
+  function diffPixels(a, b) {
+    let sum = 0; let changed = 0; let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      sum += d; n += 1;
+      if (d > 6) changed += 1;
+    }
+    return { meanAbs: +(sum / n).toFixed(3), changedFrac: +(changed / n).toFixed(4) };
+  }
+  function coverageIn(spec, rx, ry, rw, rh, thr) {
+    const img = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    let hit = 0; let n = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const l = 0.2126 * img[i] + 0.7152 * img[i + 1] + 0.0722 * img[i + 2];
+      if (l > thr) hit += 1;
+      n += 1;
+    }
+    return +(hit / Math.max(1, n)).toFixed(4);
+  }
+  function warmCoverageIn(spec, rx, ry, rw, rh, thr) {
+    const img = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    let hit = 0; let n = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      if (l > thr && r > g + 10 && r > b + 26) hit += 1;
+      n += 1;
+    }
+    return +(hit / Math.max(1, n)).toFixed(4);
+  }
+  const cacheKeyHasMarker = (m, key) => String(m.customProgramCacheKey() || '').indexOf(key || 'v49_') >= 0;
+  const noMarker = (m) => String(m.customProgramCacheKey() || '').indexOf('v49_') < 0;
+
+  /* ════════════ 관절 마네킹 (bindPose 어댑터 시연) ════════════ */
+  function buildMannequin(bodyColor, limbColor) {
+    const rootG = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.55, metalness: 0.12 });
+    const dark = new THREE.MeshStandardMaterial({ color: limbColor, roughness: 0.72, metalness: 0.08 });
+    const pelvis = new THREE.Group(); pelvis.position.y = 0.94; rootG.add(pelvis);
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, 0.24), mat); torso.position.y = 0.27; torso.castShadow = true; pelvis.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 16, 12), mat); head.position.y = 0.66; head.castShadow = true; pelvis.add(head);
+    function arm(side) {
+      const g = new THREE.Group(); g.position.set(side * 0.255, 0.48, 0); pelvis.add(g);
+      const up = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.44, 0.105), dark); up.position.y = -0.22; up.castShadow = true; g.add(up);
+      return g;
+    }
+    function leg(side) {
+      const g = new THREE.Group(); g.position.set(side * 0.115, 0, 0); pelvis.add(g);
+      const up = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.5, 0.15), dark); up.position.y = -0.25; up.castShadow = true; g.add(up);
+      const knee = new THREE.Group(); knee.position.y = -0.5; g.add(knee);
+      const shin = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.46, 0.125), mat); shin.position.y = -0.23; shin.castShadow = true; knee.add(shin);
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.08, 0.24), dark); foot.position.set(0, -0.46, 0.05); knee.add(foot);
+      return { hip: g, knee };
+    }
+    const armL = arm(-1); const armR = arm(1);
+    const legL = leg(-1); const legR = leg(1);
+    return { root: rootG, pelvis, torso, head, armL, armR, legL, legR, mats: [mat, dark] };
+  }
+  /** LocomotionAccelBlendV49 상태 → 관절 포즈 (걷기 0 ↔ 뛰기 1 S커브 블렌드 · 전진 리닝 · 턴 롤). */
+  function poseMannequin(mq, s) {
+    const ph = s.phase;
+    const c = s.curve;
+    const sw = Math.sin(ph);
+    const amp = 0.42 + 0.55 * c;
+    mq.legL.hip.rotation.x = sw * amp;
+    mq.legR.hip.rotation.x = -sw * amp;
+    mq.legL.knee.rotation.x = -Math.max(0, Math.sin(ph + 2.2)) * (0.35 + 0.75 * c);
+    mq.legR.knee.rotation.x = -Math.max(0, Math.sin(ph + 2.2 + Math.PI)) * (0.35 + 0.75 * c);
+    mq.armL.rotation.x = -sw * (0.42 + 0.5 * c);
+    mq.armR.rotation.x = sw * (0.42 + 0.5 * c);
+    mq.armL.rotation.z = -0.07 - 0.06 * c; mq.armR.rotation.z = 0.07 + 0.06 * c;
+    mq.pelvis.position.y = 0.94 + Math.abs(sw) * (0.025 + 0.05 * c) - 0.03 * c;
+    mq.pelvis.rotation.x = (s.leanPitch * Math.PI / 180) * 1.35 + c * 0.13;
+    mq.pelvis.rotation.z = -(s.leanRoll * Math.PI / 180) * 0.8;
+    mq.torso.rotation.y = sw * 0.14 * c;
+    mq.head.rotation.x = -c * 0.10;
+  }
+
+  /* ════════════ 셀 1) loco — LocomotionAccelBlendV49 ════════════ */
+  const locoScene = new THREE.Scene();
+  locoScene.background = new THREE.Color(0x080b12);
+  const locoWalkMgr = V49.createLocomotionBlend(THREE, { preset: 'default' });
+  const locoRunMgr = V49.createLocomotionBlend(THREE, { preset: 'default' });
+  const mqWalk = buildMannequin(0x8a9ab8, 0x4e5a70);
+  const mqRun = buildMannequin(0xc79a5c, 0x5c4630);
+  let locoStateWalk = null; let locoStateRun = null;
+  {
+    mqWalk.root.position.set(4.25, 0, 0); locoScene.add(mqWalk.root);
+    mqRun.root.position.set(5.12, 0, 0); locoScene.add(mqRun.root);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(9, 5), new THREE.MeshStandardMaterial({ color: 0x151a24, roughness: 0.94, metalness: 0.02 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.set(3.4, -0.005, 0); floor.receiveShadow = true; locoScene.add(floor);
+    // 이동 경로 안내선
+    for (let i = 0; i < 7; i += 1) {
+      const dash = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.012, 0.06), new THREE.MeshBasicMaterial({ color: 0x2e3c58 }));
+      dash.position.set(3.1 + i * 0.42, 0.006, -0.62); locoScene.add(dash);
+    }
+    locoScene.add(new THREE.HemisphereLight(0x93a8d6, 0x15120e, 0.34));
+    const key = new THREE.DirectionalLight(0xffe0b8, 1.15); key.position.set(3.2, 5.4, 6.0); key.castShadow = true;
+    key.shadow.camera.left = -4; key.shadow.camera.right = 4; key.shadow.camera.top = 4; key.shadow.camera.bottom = -3; key.shadow.mapSize.set(1024, 1024);
+    locoScene.add(key);
+    const fill = new THREE.DirectionalLight(0x7f9fe0, 0.35); fill.position.set(-3.0, 3.0, 4.0); locoScene.add(fill);
+    // bindPose 어댑터 — 매니저 상태 스냅샷으로 마네킹 포즈 갱신
+    locoWalkMgr.bindPose((s) => poseMannequin(mqWalk, s));
+    locoRunMgr.bindPose((s) => poseMannequin(mqRun, s));
+    // 걷기 출발 직후 0.36s (walkHold 0.28s 직후 · 아직 걷기)
+    for (let i = 0; i < 18; i += 1) locoStateWalk = locoWalkMgr.update(0.02, { x: 0, y: 1 });
+    // 계속 밀고 1.05s (뛰기 전환 완료)
+    for (let i = 0; i < 52; i += 1) locoStateRun = locoRunMgr.update(0.02, { x: 0, y: 1 });
+    poseMannequin(mqWalk, locoStateWalk); poseMannequin(mqRun, locoStateRun);
+  }
+  const locoCam = new THREE.PerspectiveCamera(34, 960 / 540, 0.1, 60);
+  locoCam.position.set(3.55, 1.25, 5.4); locoCam.lookAt(3.95, 0.9, 0);
+  function renderLoco() { renderView(0, 0, 960, 540, locoScene, locoCam, 0x080b12); }
+
+  // 가속 커브 트레이스 (순수 미러 · 0.01s 스텝: 0~1.3s 입력 · 1.3~2.0s 해제)
+  const LOCO_TRACE = [];
+  {
+    const opt = V49.normalizeLocomotionOptions({ preset: 'default' });
+    const st = { time: 0, speed: 0, runBlend: 0, phase: 0, holdTime: 0, runEngaged: false, yaw: 0, leanRoll: 0, leanPitch: 0 };
+    for (let i = 0; i <= 200; i += 1) {
+      const t = i * 0.01;
+      if (i > 0) V49.locomotionStepCPU(st, 0.01, t <= 1.30 ? { x: 0, y: 1 } : { x: 0, y: 0 }, opt);
+      LOCO_TRACE.push({ t: +t.toFixed(2), speed: st.speed, runBlend: st.runBlend, curve: st.curve, walkWeight: st.walkWeight, runWeight: st.runWeight, idleWeight: st.idleWeight, mode: st.mode, holdTime: st.holdTime, runEngaged: st.runEngaged, leanPitch: st.leanPitch });
+    }
+  }
+  function traceAt(t) { return LOCO_TRACE[Math.min(LOCO_TRACE.length - 1, Math.max(0, Math.round(t * 100)))]; }
+  // 차트 그리기 (DOM canvas 2x 해상도)
+  {
+    const cv = document.getElementById('chart'); const c = cv.getContext('2d');
+    const Wc = cv.width; const Hc = cv.height;
+    c.clearRect(0, 0, Wc, Hc);
+    const padL = 58; const padR = 16; const padT = 34; const padB = 46;
+    const x0 = padL; const x1 = Wc - padR; const y0 = Hc - padB; const y1 = padT;
+    const TX = (t) => x0 + (t / 2.0) * (x1 - x0);
+    const TY = (v) => y0 - v * (y0 - y1);
+    c.font = '600 22px -apple-system, "Noto Sans KR", sans-serif'; c.fillStyle = '#e8eefc'; c.textBaseline = 'alphabetic';
+    c.fillText('걷기→뛰기 가속 커브 (입력 {x:0,y:1} · 1.30s 해제)', 18, 30);
+    c.font = '500 18px -apple-system, "Noto Sans KR", sans-serif'; c.fillStyle = '#8fa0bd';
+    c.fillText('0', x0 - 24, y0 + 7); c.fillText('1.0', x0 - 36, TY(1) + 7); c.fillText('0.5', x0 - 36, TY(0.5) + 7);
+    c.fillText('0.28s', TX(0.28) - 22, y0 + 32); c.fillText('0.36s', TX(0.36) - 22, y0 + 32); c.fillText('1.05s', TX(1.05) - 22, y0 + 32); c.fillText('1.3s 해제', TX(1.3) - 34, y0 + 32);
+    c.strokeStyle = 'rgba(150,170,230,0.22)'; c.lineWidth = 2;
+    for (const g of [0, 0.25, 0.5, 0.75, 1.0]) { c.beginPath(); c.moveTo(x0, TY(g)); c.lineTo(x1, TY(g)); c.stroke(); }
+    c.beginPath(); c.moveTo(x0, y1); c.lineTo(x0, y0); c.lineTo(x1, y0); c.stroke();
+    // 0.28s 걷기 선행 종료 마커
+    c.strokeStyle = 'rgba(255,210,122,0.85)'; c.lineWidth = 2.5; c.setLineDash([8, 6]);
+    c.beginPath(); c.moveTo(TX(0.28), y1); c.lineTo(TX(0.28), y0); c.stroke(); c.setLineDash([]);
+    c.strokeStyle = 'rgba(143,255,180,0.55)'; c.beginPath(); c.moveTo(TX(0.36), y1); c.lineTo(TX(0.36), y0); c.stroke();
+    c.strokeStyle = 'rgba(215,168,255,0.55)'; c.beginPath(); c.moveTo(TX(1.05), y1); c.lineTo(TX(1.05), y0); c.stroke();
+    c.strokeStyle = 'rgba(255,130,110,0.55)'; c.beginPath(); c.moveTo(TX(1.3), y1); c.lineTo(TX(1.3), y0); c.stroke();
+    function line(key, color, width, scale) {
+      c.strokeStyle = color; c.lineWidth = width; c.beginPath();
+      for (let i = 0; i < LOCO_TRACE.length; i += 1) {
+        const p = LOCO_TRACE[i]; const yv = clamp(p[key] * (scale || 1), 0, 1);
+        if (i === 0) c.moveTo(TX(p.t), TY(yv)); else c.lineTo(TX(p.t), TY(yv));
+      }
+      c.stroke();
+    }
+    line('walkWeight', '#7dffb0', 3.5);
+    line('runWeight', '#ff8fd0', 3.5);
+    line('runBlend', '#8fd2ff', 4.5);
+    line('speed', '#ffd27a', 5.0, 1 / 4.2);
+    // 범례
+    c.font = '600 16px -apple-system, "Noto Sans KR", sans-serif';
+    const leg = [['#ffd27a', 'speed/4.2'], ['#8fd2ff', 'runBlend'], ['#7dffb0', 'walkW'], ['#ff8fd0', 'runW']];
+    let lx = x0 + 4;
+    for (const [col, txt] of leg) { c.fillStyle = col; c.fillRect(lx, Hc - 21, 16, 7); c.fillStyle = '#c4cfe6'; c.fillText(txt, lx + 22, Hc - 9); lx += 100; }
+  }
+  {
+    const spec = CELL_SPECS.loco;
+    mkTag('tag-l-walk', 'on', '0.36s · 걷기 자세 (runBlend 0)', spec.x + 468, spec.y + 94);
+    mkTag('tag-l-run', 'n', '1.05s · 뛰기 자세 (S커브 전환)', spec.x + 680, spec.y + 94);
+    const w = locoStateWalk; const r = locoStateRun;
+    mkHud('hud-loco', '0.36s  <b>speed ' + w.speed.toFixed(2) + ' m/s</b> · <i>runBlend ' + w.runBlend.toFixed(2) + '</i> · mode ' + w.mode + ' · walkW ' + w.walkWeight.toFixed(2) + ' · runW ' + w.runWeight.toFixed(2) + ' · pitch ' + w.leanPitch.toFixed(1) + '°\n1.05s  <b>speed ' + r.speed.toFixed(2) + ' m/s</b> · <i>runBlend ' + r.runBlend.toFixed(2) + '</i> · mode ' + r.mode + ' · walkW ' + r.walkWeight.toFixed(2) + ' · runW ' + r.runWeight.toFixed(2) + ' · pitch ' + r.leanPitch.toFixed(1) + '°', 30, 362);
+  }
+  const LOCO_ROIS = {};
+  {
+    const spec = CELL_SPECS.loco;
+    const r1 = worldRectIn(locoCam, spec.w, spec.h, [3.9, 4.6], [0.0, 1.8], [-0.3, 0.3]);
+    LOCO_ROIS.walk = { x: clamp(Math.round(r1.x) - 26, 452, spec.w - 210), y: clamp(Math.round(r1.y) - 12, 118, spec.h - 250), w: clamp(Math.round(r1.w) + 52, 130, 200), h: clamp(Math.round(r1.h) + 24, 170, 300) };
+    const r2 = worldRectIn(locoCam, spec.w, spec.h, [4.78, 5.46], [0.0, 1.8], [-0.3, 0.3]);
+    LOCO_ROIS.run = { x: clamp(Math.round(r2.x) - 26, 656, spec.w - 210), y: clamp(Math.round(r2.y) - 12, 118, spec.h - 250), w: clamp(Math.round(r2.w) + 52, 130, 200), h: clamp(Math.round(r2.h) + 24, 170, 300) };
+  }
+
+  /* ════════════ 셀 2) puddle — StonePuddleMicroV49 ════════════ */
+  const puddleScene = new THREE.Scene();
+  puddleScene.background = new THREE.Color(0x0a0e16);
+  const PUDDLE_MATS = {};
+  let puddleCell = null;
+  const PUDDLE_DISCS = [
+    { x: -1.95, z: 0.55, radius: 0.86, seed: 1.3 }, { x: -0.72, z: -0.35, radius: 0.74, seed: 2.9 },
+    { x: 0.72, z: 0.42, radius: 0.82, seed: 4.4 }, { x: 1.92, z: -0.5, radius: 0.9, seed: 6.1 },
+  ];
+  {
+    PUDDLE_MATS.ground = new THREE.MeshStandardMaterial({ color: 0x3d3832, roughness: 0.93, metalness: 0.02 });
+    PUDDLE_MATS.slab = new THREE.MeshStandardMaterial({ color: 0x4a443c, roughness: 0.9, metalness: 0.02 });
+    PUDDLE_MATS.wall = new THREE.MeshStandardMaterial({ color: 0x34302a, roughness: 0.92, metalness: 0.02 });
+    PUDDLE_MATS.wood = new THREE.MeshStandardMaterial({ color: 0x3a2a1a, roughness: 0.86, metalness: 0.02 });
+    PUDDLE_MATS.lamp = new THREE.MeshStandardMaterial({ color: 0xffc878, roughness: 0.42, metalness: 0.05, emissive: 0x8a4c12, emissiveIntensity: 1.1 });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(16, 10), PUDDLE_MATS.ground);
+    ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0, -0.4); ground.receiveShadow = true; puddleScene.add(ground);
+    // 돌판 슬래브 격자 (작은 높이차 · 살짝 기울임)
+    const slabGeo = new THREE.BoxGeometry(0.92, 0.045, 0.62);
+    for (let r = 0; r < 7; r += 1) {
+      for (let col = 0; col < 12; col += 1) {
+        const h1 = fractJS(col * 12.9898 + r * 78.233); const h2 = fractJS(col * 39.3467 + r * 11.135);
+        const bx = -4.95 + col * 0.9 + (r % 2) * 0.45;
+        if (bx > 5.2) continue;
+        const slab = new THREE.Mesh(slabGeo, PUDDLE_MATS.slab);
+        slab.position.set(bx, 0.018 + (h1 - 0.5) * 0.012, 1.75 - r * 0.66);
+        slab.rotation.y = (h2 - 0.5) * 0.05; slab.rotation.x = (h1 - 0.5) * 0.02;
+        slab.receiveShadow = true; puddleScene.add(slab);
+      }
+    }
+    // 좌우 담장 + 등불 기둥
+    for (const sx of [-1, 1]) {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.5, 9.2), PUDDLE_MATS.wall);
+      wall.position.set(sx * 5.4, 0.75, -1.2); wall.castShadow = true; wall.receiveShadow = true; puddleScene.add(wall);
+      for (let k = 0; k < 3; k += 1) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.9, 0.16), PUDDLE_MATS.wood);
+        post.position.set(sx * 3.55, 0.95, 1.5 - k * 2.6); post.castShadow = true; puddleScene.add(post);
+        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, 0.24), PUDDLE_MATS.lamp);
+        lamp.position.set(sx * 3.55, 1.96, 1.5 - k * 2.6); puddleScene.add(lamp);
+        const pl = new THREE.PointLight(0xffb45a, 0.35, 5.5, 2.0); pl.position.set(sx * 3.55, 2.0, 1.5 - k * 2.6); puddleScene.add(pl);
+      }
+    }
+    puddleScene.add(new THREE.HemisphereLight(0x9fb4e0, 0x1a1612, 0.26));
+    const key = new THREE.DirectionalLight(0xffd9a8, 0.8); key.position.set(-3.6, 6.0, 3.8); puddleScene.add(key);
+    const rim = new THREE.DirectionalLight(0x88a6e6, 0.24); rim.position.set(4.2, 2.4, 5.0); puddleScene.add(rim);
+    puddleCell = V49.createStonePuddles(THREE, { preset: 'rainy' });
+    puddleCell.attach(puddleScene);
+    puddleCell.setPuddles(PUDDLE_DISCS);
+    puddleCell.seek(0.85);
+  }
+  const puddleCam = new THREE.PerspectiveCamera(34, 480 / 540, 0.1, 80);
+  puddleCam.position.set(0, 2.55, 6.1); puddleCam.lookAt(0, 0.1, -0.55);
+  function renderPuddleHalf(side) {
+    if (side === 'left') {
+      puddleCell.setEnabled(false);
+      renderView(960, 0, 480, 540, puddleScene, puddleCam, 0x0a0e16);
+    } else {
+      puddleCell.setEnabled(true);
+      setView(960 + 480, 0, 480, 540);
+      renderer.setClearColor(0x0a0e16, 1); renderer.clear(true, true, true);
+      renderer.render(puddleScene, puddleCam);
+    }
+  }
+  function renderPuddle() { renderPuddleHalf('left'); renderPuddleHalf('right'); }
+  function halfROI(cam, specW, specH, xs, ys, zs, x0, x1, yMin, yMax) {
+    const r = worldRectIn(cam, specW, specH, xs, ys, zs);
+    const w = clamp(Math.round(r.w), 30, 440);
+    const x = clamp(Math.round(r.x), x0 + 6, x1 - w - 6);
+    const h = clamp(Math.round(r.h), 24, 400);
+    const y = clamp(Math.round(r.y), yMin, yMax - h);
+    return { x, y, w, h };
+  }
+  const PUDDLE_ROIS = {};
+  {
+    const spec = CELL_SPECS.puddle;
+    PUDDLE_ROIS.rightA = halfROI(puddleCam, 480, 540, [-0.1, 2.4], [0], [-1.4, 1.2], 480, 960, 96, 520);
+    PUDDLE_ROIS.leftA = Object.assign({}, PUDDLE_ROIS.rightA, { x: PUDDLE_ROIS.rightA.x - 480 });
+    mkTag('tag-p-left', 'off', '마른 돌판 (V49 꺼짐)', spec.x + 14, spec.y + 94);
+    mkTag('tag-p-right', 'on', 'V49 물웅덩이 반사 + 젖은 가장자리', spec.x + 494, spec.y + 94);
+  }
+
+  /* ════════════ 셀 3) haze — CampfireHeatHazeV49 ════════════ */
+  const hazeScene = new THREE.Scene();
+  hazeScene.background = new THREE.Color(0x05070c);
+  let hazeCell = null;
+  let hazeMaterialMesh = null; let emberPoints = null;
+  const HAZE_MATS = {};
+  {
+    HAZE_MATS.ground = new THREE.MeshStandardMaterial({ color: 0x221d17, roughness: 0.96, metalness: 0.0 });
+    HAZE_MATS.stone = new THREE.MeshStandardMaterial({ color: 0x45413a, roughness: 0.92, metalness: 0.02 });
+    HAZE_MATS.log = new THREE.MeshStandardMaterial({ color: 0x3a2a1c, roughness: 0.9, metalness: 0.01 });
+    HAZE_MATS.emberBed = new THREE.MeshStandardMaterial({ color: 0xff8a3a, roughness: 0.6, metalness: 0.0, emissive: 0xd2480c, emissiveIntensity: 1.5 });
+    HAZE_MATS.flame = new THREE.MeshBasicMaterial({ color: 0xe06a1c, transparent: true, opacity: 0.82, depthWrite: false });
+    HAZE_MATS.flameCore = new THREE.MeshBasicMaterial({ color: 0xffc95a, transparent: true, opacity: 0.9, depthWrite: false });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(12, 8), HAZE_MATS.ground);
+    ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0, 0); ground.receiveShadow = true; hazeScene.add(ground);
+    function buildFire(fx, fz) {
+      const g = new THREE.Group(); g.position.set(fx, 0, fz); hazeScene.add(g);
+      for (let i = 0; i < 7; i += 1) {
+        const a = (i / 7) * TAU + 0.3;
+        const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.13 + (i % 3) * 0.02, 0), HAZE_MATS.stone);
+        st.position.set(Math.cos(a) * 0.52, 0.08, Math.sin(a) * 0.52); st.rotation.set(i * 0.7, i * 1.3, i * 0.4); g.add(st);
+      }
+      for (let i = 0; i < 3; i += 1) {
+        const log = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.78, 8), HAZE_MATS.log);
+        log.rotation.z = Math.PI / 2; log.rotation.y = (i / 3) * Math.PI + 0.25; log.position.set(0, 0.1 + i * 0.035, 0); g.add(log);
+      }
+      const bed = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.05, 12), HAZE_MATS.emberBed); bed.position.y = 0.06; g.add(bed);
+      const flameGeos = [[0.125, 0.46, 0.0, 0.31], [0.085, 0.31, 0.065, 0.25], [0.075, 0.27, -0.07, 0.24], [0.055, 0.2, 0.02, 0.22]];
+      for (const [r, h, dx, dy] of flameGeos) {
+        const fl = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7, 1, true), HAZE_MATS.flame);
+        fl.position.set(dx, dy, dx * 0.5); fl.rotation.y = dx * 9; g.add(fl);
+      }
+      const core = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.2, 6, 1, true), HAZE_MATS.flameCore); core.position.y = 0.2; g.add(core);
+      const pl = new THREE.PointLight(0xff8a3a, 1.7, 6.5, 2.0); pl.position.set(0, 0.55, 0); g.add(pl);
+      return g;
+    }
+    buildFire(-1.32, 0.0); // 왼쪽 — 불꽃만 (대조군)
+    buildFire(1.32, 0.0);  // 오른쪽 — V49 아지랑이 + 불티
+    // 오른쪽 모닥불 V49 이펙트
+    hazeCell = V49.createHeatHaze(THREE, { preset: 'campfire' });
+    const hMat = hazeCell.createHazeMaterial();
+    const hw = hazeCell.getState().plumeRadius * 2 * 1.65; const hh = hazeCell.getState().plumeHeight;
+    const hMesh = new THREE.Mesh(new THREE.PlaneGeometry(hw, hh), hMat);
+    hMesh.position.set(1.32, 0.28 + hh / 2, 0.05); hazeScene.add(hMesh); hazeMaterialMesh = hMesh;
+    const COUNT = 150;
+    const pos = new Float32Array(COUNT * 3); const seeds = new Float32Array(COUNT * 2);
+    for (let i = 0; i < COUNT; i += 1) {
+      const sd = V49.emberSeedCPU(i);
+      const ang = sd[0] * TAU; const rr = 0.06 + (sd[1] * 0.3) * 0.55;
+      pos[i * 3] = 1.32 + Math.cos(ang) * rr; pos[i * 3 + 1] = 0.22 + sd[1] * 0.3; pos[i * 3 + 2] = 0.02 + Math.sin(ang) * rr * 0.7;
+      seeds[i * 2] = sd[0]; seeds[i * 2 + 1] = sd[1];
+    }
+    const pg = new THREE.BufferGeometry();
+    pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    pg.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 2));
+    const eMat = hazeCell.createEmberMaterial();
+    emberPoints = new THREE.Points(pg, eMat); hazeScene.add(emberPoints);
+    HAZE_MATS.hazeShader = hMat; HAZE_MATS.emberShader = eMat;
+    hazeCell.seek(0.85);
+    hazeScene.add(new THREE.HemisphereLight(0x66789a, 0x120d08, 0.22));
+    const moon = new THREE.DirectionalLight(0x8fa6d6, 0.35); moon.position.set(3.5, 6.0, 4.0); hazeScene.add(moon);
+  }
+  const hazeCam = new THREE.PerspectiveCamera(35, 960 / 540, 0.1, 80);
+  hazeCam.position.set(0, 2.1, 5.6); hazeCam.lookAt(0, 0.95, 0);
+  function renderHaze() { renderView(0, 540, 960, 540, hazeScene, hazeCam, 0x05070c); }
+  const HAZE_ROIS = {};
+  {
+    const spec = CELL_SPECS.haze;
+    const pr = worldRectIn(hazeCam, spec.w, spec.h, [0.25, 2.4], [0.25, 2.5], [-0.35, 0.4]);
+    HAZE_ROIS.rightPlume = { x: clamp(Math.round(pr.x), 490, 950 - 300), y: clamp(Math.round(pr.y), 100, 520 - 220), w: clamp(Math.round(pr.w), 220, 440), h: clamp(Math.round(pr.h), 180, 400) };
+    HAZE_ROIS.rightPlume.x = Math.min(HAZE_ROIS.rightPlume.x, spec.w - HAZE_ROIS.rightPlume.w - 8);
+    HAZE_ROIS.rightPlume.y = Math.min(HAZE_ROIS.rightPlume.y, spec.h - HAZE_ROIS.rightPlume.h - 10);
+    const lr = worldRectIn(hazeCam, spec.w, spec.h, [-2.4, -0.25], [0.25, 2.5], [-0.35, 0.4]);
+    HAZE_ROIS.leftPlume = { x: clamp(Math.round(lr.x), 8, 470 - 220), y: clamp(Math.round(lr.y), 100, 520 - 220), w: clamp(Math.round(lr.w), 220, 440), h: clamp(Math.round(lr.h), 180, 400) };
+    // 불꽃 위(불티 영역) 작은 ROI
+    const er = worldRectIn(hazeCam, spec.w, spec.h, [0.7, 1.95], [0.95, 2.35], [0, 0.2]);
+    HAZE_ROIS.rightEmber = { x: clamp(Math.round(er.x), 500, spec.w - 120), y: clamp(Math.round(er.y), 96, spec.h - 120), w: clamp(Math.round(er.w), 60, 220), h: clamp(Math.round(er.h), 40, 140) };
+    mkTag('tag-h-left', 'off', '불꽃만 (V49 꺼짐)', spec.x + 14, spec.y + 94);
+    mkTag('tag-h-right', 'on', 'V49 열기 아지랑이 + 상승 불티', spec.x + 494, spec.y + 94);
+  }
+
+  /* ════════════ 셀 4) combined — 세 서브시스템 통합 (마을 모퉁이) ════════════ */
+  const combinedScene = new THREE.Scene();
+  combinedScene.background = new THREE.Color(0x090d15);
+  const COMBINED_MATS = {};
+  let combinedPuddle = null; let combinedHaze = null; let combinedLoco = null;
+  let combinedHazeMesh = null; let combinedEmbers = null;
+  const combinedHero = buildMannequin(0xd0a86a, 0x4d586c);
+  let combinedHeroState = null;
+  {
+    COMBINED_MATS.ground = new THREE.MeshStandardMaterial({ color: 0x3d3832, roughness: 0.92, metalness: 0.02 });
+    COMBINED_MATS.slab = new THREE.MeshStandardMaterial({ color: 0x4a443c, roughness: 0.9, metalness: 0.02 });
+    COMBINED_MATS.stone = new THREE.MeshStandardMaterial({ color: 0x38342f, roughness: 0.92, metalness: 0.02 });
+    COMBINED_MATS.wood = new THREE.MeshStandardMaterial({ color: 0x3f2d1c, roughness: 0.86, metalness: 0.02 });
+    COMBINED_MATS.roof = new THREE.MeshStandardMaterial({ color: 0x4a261d, roughness: 0.84, metalness: 0.03 });
+    COMBINED_MATS.lamp = new THREE.MeshStandardMaterial({ color: 0xffc878, roughness: 0.42, metalness: 0.05, emissive: 0x8a4c12, emissiveIntensity: 1.1 });
+    COMBINED_MATS.log = new THREE.MeshStandardMaterial({ color: 0x2c2016, roughness: 0.9, metalness: 0.01 });
+    COMBINED_MATS.emberBed = new THREE.MeshStandardMaterial({ color: 0xff8a3a, roughness: 0.6, emissive: 0xd2480c, emissiveIntensity: 1.5 });
+    COMBINED_MATS.flame = new THREE.MeshBasicMaterial({ color: 0xe06a1c, transparent: true, opacity: 0.82, depthWrite: false });
+    COMBINED_MATS.flameCore = new THREE.MeshBasicMaterial({ color: 0xffc95a, transparent: true, opacity: 0.9, depthWrite: false });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(22, 22), COMBINED_MATS.ground);
+    ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0, -2); ground.receiveShadow = true; combinedScene.add(ground);
+    const slabGeo = new THREE.BoxGeometry(0.92, 0.045, 0.62);
+    for (let r = 0; r < 8; r += 1) {
+      for (let col = 0; col < 10; col += 1) {
+        const h1 = fractJS(col * 12.9898 + r * 78.233); const h2 = fractJS(col * 39.3467 + r * 11.135);
+        const slab = new THREE.Mesh(slabGeo, COMBINED_MATS.slab);
+        slab.position.set(-4.2 + col * 0.92 + (r % 2) * 0.42, 0.018 + (h1 - 0.5) * 0.01, 2.2 - r * 0.66);
+        slab.rotation.y = (h2 - 0.5) * 0.05; slab.receiveShadow = true; combinedScene.add(slab);
+      }
+    }
+    function addBox(geo, mat, x, y, z, rx, ry, rz) {
+      const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z);
+      if (rx) m.rotation.x = rx; if (ry) m.rotation.y = ry; if (rz) m.rotation.z = rz;
+      m.castShadow = true; m.receiveShadow = true; combinedScene.add(m); return m;
+    }
+    // 왼쪽 집 — 석조 + 목재 골조 + 기와 지붕 + 창불
+    addBox(new THREE.BoxGeometry(2.8, 1.7, 2.2), COMBINED_MATS.stone, -2.9, 0.85, -1.6);
+    addBox(new THREE.BoxGeometry(3.1, 0.2, 2.5), COMBINED_MATS.wood, -2.9, 1.78, -1.6);
+    addBox(new THREE.BoxGeometry(1.8, 0.12, 2.6), COMBINED_MATS.roof, -3.55, 2.35, -1.6, 0, 0, 0.6);
+    addBox(new THREE.BoxGeometry(1.8, 0.12, 2.6), COMBINED_MATS.roof, -2.25, 2.35, -1.6, 0, 0, -0.6);
+    addBox(new THREE.BoxGeometry(0.5, 0.5, 0.12), COMBINED_MATS.lamp, -2.9, 1.1, -0.47, 0, 0, 0).castShadow = false;
+    addBox(new THREE.BoxGeometry(0.75, 1.25, 0.1), COMBINED_MATS.wood, -3.75, 0.63, -0.47);
+    // 오른쪽 망루
+    addBox(new THREE.BoxGeometry(1.4, 3.1, 1.4), COMBINED_MATS.stone, 3.5, 1.55, -2.4);
+    addBox(new THREE.ConeGeometry(1.15, 1.8, 4), COMBINED_MATS.roof, 3.5, 4.0, -2.4, 0, Math.PI / 4, 0);
+    addBox(new THREE.BoxGeometry(0.34, 0.52, 0.1), COMBINED_MATS.lamp, 3.5, 2.3, -1.68, 0, 0, 0).castShadow = false;
+    // 등불 기둥
+    addBox(new THREE.BoxGeometry(0.16, 2.0, 0.16), COMBINED_MATS.wood, -0.75, 1.0, -0.4);
+    addBox(new THREE.BoxGeometry(0.56, 0.11, 0.12), COMBINED_MATS.wood, -0.5, 1.95, -0.4);
+    addBox(new THREE.BoxGeometry(0.26, 0.32, 0.26), COMBINED_MATS.lamp, -0.26, 1.74, -0.4, 0, 0, 0).castShadow = false;
+    const lampLight = new THREE.PointLight(0xffb45a, 0.55, 6.0, 2.0); lampLight.position.set(-0.26, 1.7, -0.3); combinedScene.add(lampLight);
+    // 모닥불 (오른쪽 앞)
+    const fireG = new THREE.Group(); fireG.position.set(0.95, 0, 0.55); combinedScene.add(fireG);
+    for (let i = 0; i < 7; i += 1) {
+      const a = (i / 7) * TAU + 0.3;
+      const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.125, 0), COMBINED_MATS.stone);
+      st.position.set(Math.cos(a) * 0.5, 0.08, Math.sin(a) * 0.5); st.rotation.set(i * 0.7, i * 1.3, i * 0.4); fireG.add(st);
+    }
+    for (let i = 0; i < 3; i += 1) {
+      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.085, 0.76, 8), COMBINED_MATS.log);
+      log.rotation.z = Math.PI / 2; log.rotation.y = (i / 3) * Math.PI + 0.25; log.position.set(0, 0.1 + i * 0.035, 0); fireG.add(log);
+    }
+    const bed = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.29, 0.05, 12), COMBINED_MATS.emberBed); bed.position.y = 0.06; fireG.add(bed);
+    for (const [r, h, dx, dy] of [[0.12, 0.42, 0.0, 0.3], [0.08, 0.29, 0.065, 0.24], [0.072, 0.25, -0.07, 0.23]]) {
+      const fl = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7, 1, true), COMBINED_MATS.flame);
+      fl.position.set(dx, dy, dx * 0.5); fireG.add(fl);
+    }
+    const core = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.2, 6, 1, true), COMBINED_MATS.flameCore); core.position.y = 0.2; fireG.add(core);
+    const fireLight = new THREE.PointLight(0xff8a3a, 1.3, 7.5, 2.0); fireLight.position.set(0.95, 0.6, 0.6); combinedScene.add(fireLight);
+
+    combinedScene.add(new THREE.HemisphereLight(0x9fb4e0, 0x1a1612, 0.26));
+    const sun = new THREE.DirectionalLight(0xffd9a8, 0.8); sun.position.set(-5.0, 6.5, 3.6); sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.left = -7; sun.shadow.camera.right = 7; sun.shadow.camera.top = 7; sun.shadow.camera.bottom = -5; sun.shadow.camera.near = 0.5; sun.shadow.camera.far = 30;
+    combinedScene.add(sun);
+    const rim = new THREE.DirectionalLight(0x88a6e6, 0.22); rim.position.set(4.5, 3.0, 5.0); combinedScene.add(rim);
+
+    // ① StonePuddleMicroV49 — 돌길 물웅덩이
+    combinedPuddle = V49.createStonePuddles(THREE, { preset: 'dusk' });
+    combinedPuddle.attach(combinedScene);
+    combinedPuddle.setPuddles([
+      { x: -2.05, z: 1.45, radius: 0.78, seed: 1.7 }, { x: -0.55, z: 1.0, radius: 0.66, seed: 3.2 },
+      { x: -1.35, z: -0.15, radius: 0.7, seed: 5.4 }, { x: 2.25, z: 0.9, radius: 0.74, seed: 8.8 },
+    ]);
+    combinedPuddle.seek(1.1);
+    // ② CampfireHeatHazeV49 — 모닥불 아지랑이 + 불티
+    combinedHaze = V49.createHeatHaze(THREE, { preset: 'campfire' });
+    const chMat = combinedHaze.createHazeMaterial();
+    const chw = combinedHaze.getState().plumeRadius * 2 * 1.65; const chh = combinedHaze.getState().plumeHeight;
+    combinedHazeMesh = new THREE.Mesh(new THREE.PlaneGeometry(chw, chh), chMat);
+    combinedHazeMesh.position.set(0.95, 0.26 + chh / 2, 0.55); combinedScene.add(combinedHazeMesh);
+    {
+      const COUNT = 120; const pos = new Float32Array(COUNT * 3); const seeds = new Float32Array(COUNT * 2);
+      for (let i = 0; i < COUNT; i += 1) {
+        const sd = V49.emberSeedCPU(i + 400);
+        const ang = sd[0] * TAU; const rr = 0.05 + sd[1] * 0.17;
+        pos[i * 3] = 0.95 + Math.cos(ang) * rr; pos[i * 3 + 1] = 0.2 + sd[1] * 0.28; pos[i * 3 + 2] = 0.55 + Math.sin(ang) * rr * 0.7;
+        seeds[i * 2] = sd[0]; seeds[i * 2 + 1] = sd[1];
+      }
+      const pg = new THREE.BufferGeometry();
+      pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      pg.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 2));
+      combinedEmbers = new THREE.Points(pg, combinedHaze.createEmberMaterial()); combinedScene.add(combinedEmbers);
+    }
+    combinedHaze.seek(1.15);
+    // ③ LocomotionAccelBlendV49 — 뛰어가는 주인공
+    combinedHero.root.position.set(-0.1, 0, 1.55); combinedScene.add(combinedHero.root);
+    combinedLoco = V49.createLocomotionBlend(THREE, { preset: 'default' });
+    combinedLoco.bindPose((s) => poseMannequin(combinedHero, s));
+    for (let i = 0; i < 58; i += 1) combinedHeroState = combinedLoco.update(0.02, { x: 0.22, y: 1 });
+    for (let i = 0; i < 30 && Math.abs(Math.sin(combinedLoco.getState().phase)) < 0.94; i += 1) combinedHeroState = combinedLoco.update(0.02, { x: 0.22, y: 1 });
+    combinedHeroState = combinedLoco.getState();
+    poseMannequin(combinedHero, combinedHeroState);
+  }
+  const combinedCam = new THREE.PerspectiveCamera(35, 960 / 540, 0.1, 90);
+  combinedCam.position.set(0.1, 3.05, 7.6); combinedCam.lookAt(0.0, 1.15, -1.2);
+  function renderCombined() {
+    renderer.shadowMap.needsUpdate = true;
+    renderView(960, 540, 960, 540, combinedScene, combinedCam, 0x090d15);
+  }
+  const COMBINED_ROIS = {};
+  {
+    const spec = CELL_SPECS.combined;
+    const hr = worldRectIn(combinedCam, spec.w, spec.h, [-0.55, 0.35], [0.0, 1.9], [1.3, 1.8]);
+    COMBINED_ROIS.hero = { x: clamp(Math.round(hr.x), 16, spec.w - 180), y: clamp(Math.round(hr.y), 96, spec.h - 220), w: clamp(Math.round(hr.w), 90, 200), h: clamp(Math.round(hr.h), 170, 320) };
+    const fr = worldRectIn(combinedCam, spec.w, spec.h, [0.25, 1.7], [0.2, 2.5], [0.2, 0.95]);
+    COMBINED_ROIS.fire = { x: clamp(Math.round(fr.x), 16, spec.w - 220), y: clamp(Math.round(fr.y), 96, spec.h - 200), w: clamp(Math.round(fr.w), 140, 320), h: clamp(Math.round(fr.h), 150, 360) };
+    const pr = worldRectIn(combinedCam, spec.w, spec.h, [-2.9, 0.5], [0], [0.2, 2.3]);
+    COMBINED_ROIS.path = { x: clamp(Math.round(pr.x), 16, spec.w - 400), y: clamp(Math.round(pr.y), 200, spec.h - 180), w: clamp(Math.round(pr.w), 260, 560), h: clamp(Math.round(pr.h), 100, 240) };
+    mkTag('tag-c-note', 'n', '물웅덩이 반사 + 모닥불 아지랑이·불티 + 1.15s 질주 포즈', spec.x + 16, spec.y + 94);
+  }
+
+  /* ════════════ renderAll ════════════ */
+  function renderAll() {
+    renderLoco();
+    renderPuddle();
+    renderHaze();
+    renderCombined();
+  }
+  renderAll();
+  captureAll();
+
+  /* ════════════ 정보 수집 ════════════ */
+  const info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    programDiagnostics: findProgramDiagnostics(),
+    cells: {},
+  };
+  {
+    const c = CELL_SPECS.loco;
+    info.cells.loco = {
+      walk: { state: locoStateWalk, stats: locoWalkMgr.getStats() },
+      run: { state: locoStateRun, stats: locoRunMgr.getStats() },
+      trace: { samples: LOCO_TRACE.length, at028: traceAt(0.28), at036: traceAt(0.36), at060: traceAt(0.60), at105: traceAt(1.05), at130: traceAt(1.30), at140: traceAt(1.40), at200: traceAt(2.0) },
+      rois: {
+        walk: { roi: LOCO_ROIS.walk, stats: statsIn(c, LOCO_ROIS.walk.x, LOCO_ROIS.walk.y, LOCO_ROIS.walk.w, LOCO_ROIS.walk.h) },
+        run: { roi: LOCO_ROIS.run, stats: statsIn(c, LOCO_ROIS.run.x, LOCO_ROIS.run.y, LOCO_ROIS.run.w, LOCO_ROIS.run.h) },
+      },
+      full: statsIn(c, 0, 0, 960, 540),
+    };
+  }
+  {
+    const c = CELL_SPECS.puddle;
+    info.cells.puddle = {
+      full: statsIn(c, 0, 0, 960, 540),
+      left: { roi: PUDDLE_ROIS.leftA, stats: statsIn(c, PUDDLE_ROIS.leftA.x, PUDDLE_ROIS.leftA.y, PUDDLE_ROIS.leftA.w, PUDDLE_ROIS.leftA.h) },
+      right: { roi: PUDDLE_ROIS.rightA, stats: statsIn(c, PUDDLE_ROIS.rightA.x, PUDDLE_ROIS.rightA.y, PUDDLE_ROIS.rightA.w, PUDDLE_ROIS.rightA.h) },
+      state: puddleCell.getState(), stats: puddleCell.getStats(),
+      matKeys: Object.fromEntries(Object.keys(PUDDLE_MATS).map((k) => [k, cacheKeyHasMarker(PUDDLE_MATS[k], 'v49_stone_puddle_micro_v1')])),
+    };
+  }
+  {
+    const c = CELL_SPECS.haze;
+    info.cells.haze = {
+      full: statsIn(c, 0, 0, 960, 540),
+      rightPlume: { roi: HAZE_ROIS.rightPlume, stats: statsIn(c, HAZE_ROIS.rightPlume.x, HAZE_ROIS.rightPlume.y, HAZE_ROIS.rightPlume.w, HAZE_ROIS.rightPlume.h), warm: warmCoverageIn(c, HAZE_ROIS.rightPlume.x, HAZE_ROIS.rightPlume.y, HAZE_ROIS.rightPlume.w, HAZE_ROIS.rightPlume.h, 42) },
+      leftPlume: { roi: HAZE_ROIS.leftPlume, stats: statsIn(c, HAZE_ROIS.leftPlume.x, HAZE_ROIS.leftPlume.y, HAZE_ROIS.leftPlume.w, HAZE_ROIS.leftPlume.h) },
+      rightEmber: { roi: HAZE_ROIS.rightEmber, stats: statsIn(c, HAZE_ROIS.rightEmber.x, HAZE_ROIS.rightEmber.y, HAZE_ROIS.rightEmber.w, HAZE_ROIS.rightEmber.h), warm: warmCoverageIn(c, HAZE_ROIS.rightEmber.x, HAZE_ROIS.rightEmber.y, HAZE_ROIS.rightEmber.w, HAZE_ROIS.rightEmber.h, 60) },
+      state: hazeCell.getState(), stats: hazeCell.getStats(),
+      matKeys: { haze: hazeMaterialMesh.material === HAZE_MATS.hazeShader, ember: emberPoints.material === HAZE_MATS.emberShader, hazeShader: true, emberShader: true },
+    };
+  }
+  {
+    const c = CELL_SPECS.combined;
+    info.cells.combined = {
+      full: statsIn(c, 0, 0, 960, 540),
+      hero: { roi: COMBINED_ROIS.hero, stats: statsIn(c, COMBINED_ROIS.hero.x, COMBINED_ROIS.hero.y, COMBINED_ROIS.hero.w, COMBINED_ROIS.hero.h) },
+      fire: { roi: COMBINED_ROIS.fire, stats: statsIn(c, COMBINED_ROIS.fire.x, COMBINED_ROIS.fire.y, COMBINED_ROIS.fire.w, COMBINED_ROIS.fire.h) },
+      path: { roi: COMBINED_ROIS.path, stats: statsIn(c, COMBINED_ROIS.path.x, COMBINED_ROIS.path.y, COMBINED_ROIS.path.w, COMBINED_ROIS.path.h) },
+      puddle: { state: combinedPuddle.getState(), stats: combinedPuddle.getStats() },
+      haze: { state: combinedHaze.getState(), stats: combinedHaze.getStats() },
+      loco: { state: combinedHeroState, stats: combinedLoco.getStats() },
+      matKeys: Object.fromEntries(Object.keys(COMBINED_MATS).map((k) => [k, cacheKeyHasMarker(COMBINED_MATS[k], 'v49_stone_puddle_micro_v1')])),
+    };
+  }
+
+  /* ════════════ 프로브 ════════════ */
+  V.probeLoco = function probeLoco() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const origWalk = locoWalkMgr.getState(); const origRun = locoRunMgr.getState();
+    const c = CELL_SPECS.loco;
+    const walkPx = grabROI(c, LOCO_ROIS.walk.x, LOCO_ROIS.walk.y, LOCO_ROIS.walk.w, LOCO_ROIS.walk.h);
+    const runPx = grabROI(c, LOCO_ROIS.run.x, LOCO_ROIS.run.y, LOCO_ROIS.run.w, LOCO_ROIS.run.h);
+    const poseDiff = diffPixels(walkPx, runPx);
+    // 포즈 어댑터 시험: 걷기 매니저를 1.05s 상태로 몰아 같은 마네킹을 뛰기 자세로 → ROI 변화 = bindPose 가 실제로 반영되는지
+    for (let i = 0; i < 35; i += 1) locoWalkMgr.update(0.02, { x: 0, y: 1 });
+    poseMannequin(mqWalk, locoWalkMgr.getState());
+    renderLoco(); captureAll();
+    const runPosePx = grabROI(c, LOCO_ROIS.walk.x, LOCO_ROIS.walk.y, LOCO_ROIS.walk.w, LOCO_ROIS.walk.h);
+    const adapterDiff = diffPixels(walkPx, runPosePx);
+    const adapterState = locoWalkMgr.getState();
+    // 원래 걷기 출발(0.36s) 상태로 되돌린다
+    locoWalkMgr.reset();
+    for (let i = 0; i < 18; i += 1) locoWalkMgr.update(0.02, { x: 0, y: 1 });
+    poseMannequin(mqWalk, locoWalkMgr.getState());
+    // 순수 미러 가속 커브 요약
+    const tr = LOCO_TRACE;
+    const firstRunBlendAt = (tr.find((p) => p.runBlend > 0.001) || {}).t;
+    const firstRunModeAt = (tr.find((p) => p.mode === 'run') || {}).t;
+    const speedAt = (t) => (tr[Math.round(t * 100)] || {}).speed || 0;
+    const peakSpeed = Math.max.apply(null, tr.map((p) => p.speed));
+    const endSpeed = tr[tr.length - 1].speed;
+    const monotonic = tr.filter((p) => p.t <= 1.30).every((p, i, a) => i === 0 || p.speed >= a[i - 1].speed - 1e-9);
+    const weightsAt = {};
+    for (const t of [0.15, 0.36, 0.60, 1.05]) { const p = (tr[Math.round(t * 100)] || {}); weightsAt[t] = { speed: +p.speed.toFixed(3), runBlend: +p.runBlend.toFixed(3), curve: +p.curve.toFixed(3), walkWeight: +p.walkWeight.toFixed(3), runWeight: +p.runWeight.toFixed(3), idleWeight: +p.idleWeight.toFixed(3), mode: p.mode }; }
+    // 저입력(0.3) 은 걷기 유지 시험
+    const lowSt = { time: 0, speed: 0, runBlend: 0, phase: 0, holdTime: 0, runEngaged: false, yaw: 0, leanRoll: 0, leanPitch: 0 };
+    const lowOpt = V49.normalizeLocomotionOptions({});
+    for (let i = 0; i < 120; i += 1) V49.locomotionStepCPU(lowSt, 0.01, { x: 0, y: 0.3 }, lowOpt);
+    // 턴 리닝 시험: 정면 → 우측 급전환
+    const turnSt = { time: 0, speed: 0, runBlend: 0, phase: 0, holdTime: 0, runEngaged: false, yaw: 0, leanRoll: 0, leanPitch: 0 };
+    let maxAbsLeanRoll = 0;
+    for (let i = 0; i < 120; i += 1) {
+      V49.locomotionStepCPU(turnSt, 0.01, i < 40 ? { x: 0, y: 1 } : { x: 1, y: 0 }, lowOpt);
+      maxAbsLeanRoll = Math.max(maxAbsLeanRoll, Math.abs(turnSt.leanRoll));
+    }
+    // Mixer 어댑터 계약 시험 (더미 액션)
+    const mkAction = () => { const a = { w: 1, ts: 1, played: false, setEffectiveWeight(v) { this.w = v; }, getEffectiveWeight() { return this.w; }, play() { this.played = true; } }; return a; };
+    const dummyMixer = { t: 0, update(dt) { this.t += dt; } };
+    const aW = mkAction(); const aR = mkAction(); const aI = mkAction();
+    const tmpMgr = V49.createLocomotionBlend(THREE, {});
+    const bnd = tmpMgr.bindMixer(dummyMixer, { walk: aW, run: aR, idle: aI }, { autoPlay: true });
+    for (let i = 0; i < 60; i += 1) tmpMgr.update(0.02, { x: 0, y: 1 });
+    const mixSnapshot = { walk: +aW.w.toFixed(3), run: +aR.w.toFixed(3), idle: +aI.w.toFixed(3), played: aW.played && aR.played && aI.played, mixerTime: +dummyMixer.t.toFixed(3) };
+    tmpMgr.unbindMixer(bnd);
+    const mixRestored = { walk: +aW.w.toFixed(3), run: +aR.w.toFixed(3), idle: +aI.w.toFixed(3) };
+    tmpMgr.dispose();
+    renderAll(); captureAll();
+    return {
+      poseDiff, adapterDiff, adapterState: { mode: adapterState.mode, speed: +adapterState.speed.toFixed(3), runBlend: +adapterState.runBlend.toFixed(3) },
+      walkStats: statsIn(c, LOCO_ROIS.walk.x, LOCO_ROIS.walk.y, LOCO_ROIS.walk.w, LOCO_ROIS.walk.h),
+      runStats: statsIn(c, LOCO_ROIS.run.x, LOCO_ROIS.run.y, LOCO_ROIS.run.w, LOCO_ROIS.run.h),
+      trace: { firstRunBlendAt, firstRunModeAt, speedAt028: +speedAt(0.28).toFixed(3), speedAt036: +speedAt(0.36).toFixed(3), speedAt040: +speedAt(0.40).toFixed(3), speedAt060: +speedAt(0.60).toFixed(3), speedAt105: +speedAt(1.05).toFixed(3), speedAt130: +speedAt(1.30).toFixed(3), speedAt140: +speedAt(1.40).toFixed(3), peakSpeed: +peakSpeed.toFixed(3), endSpeed: +endSpeed.toFixed(3), monotonic },
+      weightsAt,
+      lowInput: { mode: lowSt.mode, speed: +lowSt.speed.toFixed(3), runBlend: +lowSt.runBlend.toFixed(3), runEngaged: lowSt.runEngaged },
+      turn: { maxAbsLeanRoll: +maxAbsLeanRoll.toFixed(3), pitchWalk: +origWalk.leanPitch.toFixed(3), pitchRun: +origRun.leanPitch.toFixed(3) },
+      mixSnapshot, mixRestored,
+      states: { walk: origWalk, run: origRun },
+      stats: { walk: locoWalkMgr.getStats(), run: locoRunMgr.getStats() },
+    };
+  };
+  V.probePuddle = function probePuddle() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const c = CELL_SPECS.puddle;
+    const onRight = grabROI(c, PUDDLE_ROIS.rightA.x, PUDDLE_ROIS.rightA.y, PUDDLE_ROIS.rightA.w, PUDDLE_ROIS.rightA.h);
+    const onRightStats = statsIn(c, PUDDLE_ROIS.rightA.x, PUDDLE_ROIS.rightA.y, PUDDLE_ROIS.rightA.w, PUDDLE_ROIS.rightA.h);
+    const dryLeft = grabROI(c, PUDDLE_ROIS.leftA.x, PUDDLE_ROIS.leftA.y, PUDDLE_ROIS.leftA.w, PUDDLE_ROIS.leftA.h);
+    const dryLeftStats = statsIn(c, PUDDLE_ROIS.leftA.x, PUDDLE_ROIS.leftA.y, PUDDLE_ROIS.leftA.w, PUDDLE_ROIS.leftA.h);
+    const splitDiff = diffPixels(dryLeft, onRight);
+    function renderRightWith(flag) {
+      puddleCell.setEnabled(flag);
+      setView(960 + 480, 0, 480, 540);
+      renderer.setClearColor(0x0a0e16, 1); renderer.clear(true, true, true);
+      renderer.render(puddleScene, puddleCam);
+      captureAll();
+      return grabROI(c, PUDDLE_ROIS.rightA.x, PUDDLE_ROIS.rightA.y, PUDDLE_ROIS.rightA.w, PUDDLE_ROIS.rightA.h);
+    }
+    // disabled → 오른쪽도 마른 돌판 (왼쪽과 동일해야)
+    const disRight = renderRightWith(false);
+    const onOffDiff = diffPixels(onRight, disRight);
+    const disabledVsLeft = diffPixels(dryLeft, disRight);
+    // 프리셋 교체: rainy → moonlit
+    puddleCell.setPreset('moonlit');
+    const moonRight = renderRightWith(true);
+    const presetDiff = diffPixels(onRight, moonRight);
+    puddleCell.setPreset('rainy');
+    // 시간(리플) 모션
+    puddleCell.seek(1.6);
+    const laterRight = renderRightWith(true);
+    const rippleMotion = diffPixels(onRight, laterRight);
+    puddleCell.seek(0.85);
+    // 웅덩이 제거 → 마른 돌판
+    const savedDiscs = PUDDLE_DISCS.slice();
+    puddleCell.clearPuddles();
+    const clearedRight = renderRightWith(true);
+    const clearDiff = diffPixels(onRight, clearedRight);
+    puddleCell.setPuddles(savedDiscs);
+    puddleCell.setEnabled(true);
+    renderAll(); captureAll();
+    const st = puddleCell.getState();
+    const opt = V49.normalizePuddleOptions({ preset: 'rainy' });
+    const cpu = V49.puddleShadeCPU([0.72, 0, 0.42], [0, -0.45, -0.89], savedDiscs, opt, 0.85);
+    return {
+      splitDiff, onOffDiff, disabledVsLeft, presetDiff, rippleMotion, clearDiff,
+      onRightStats, dryLeftStats, state: st, stats: puddleCell.getStats(), cpu,
+    };
+  };
+  V.probeHaze = function probeHaze() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const c = CELL_SPECS.haze;
+    const r = HAZE_ROIS.rightPlume; const er = HAZE_ROIS.rightEmber;
+    const onPx = grabROI(c, r.x, r.y, r.w, r.h);
+    const onStats = statsIn(c, r.x, r.y, r.w, r.h);
+    const onWarm = warmCoverageIn(c, r.x, r.y, r.w, r.h, 42);
+    const onEmberWarm = warmCoverageIn(c, er.x, er.y, er.w, er.h, 60);
+    const topOn = statsIn(c, er.x, er.y, er.w, er.h);
+    const leftStats = statsIn(c, HAZE_ROIS.leftPlume.x, HAZE_ROIS.leftPlume.y, HAZE_ROIS.leftPlume.w, HAZE_ROIS.leftPlume.h);
+    // disabled → 아지랑이·불티 없음 (오른쪽 불꽃만 남는다)
+    hazeCell.setEnabled(false);
+    renderHaze(); captureAll();
+    const offPx = grabROI(c, r.x, r.y, r.w, r.h);
+    const offStats = statsIn(c, r.x, r.y, r.w, r.h);
+    const topOff = statsIn(c, er.x, er.y, er.w, er.h);
+    const offEmberWarm = warmCoverageIn(c, er.x, er.y, er.w, er.h, 60);
+    const offDiff = diffPixels(onPx, offPx);
+    hazeCell.setEnabled(true);
+    // 시간 모션(아지랑이 흐름 + 불티 상승)
+    hazeCell.seek(1.25);
+    renderHaze(); captureAll();
+    const laterPx = grabROI(c, r.x, r.y, r.w, r.h);
+    const motionDiff = diffPixels(onPx, laterPx);
+    const laterEmberWarm = warmCoverageIn(c, er.x, er.y, er.w, er.h, 60);
+    hazeCell.seek(0.85);
+    // 프리셋 교체: campfire → forge
+    hazeCell.setPreset('forge');
+    renderHaze(); captureAll();
+    const forgePx = grabROI(c, r.x, r.y, r.w, r.h);
+    const presetDiff = diffPixels(onPx, forgePx);
+    hazeCell.setPreset('campfire');
+    renderAll(); captureAll();
+    const opt = V49.normalizeHazeOptions({ preset: 'campfire' });
+    const grid = { max: 0, centerMean: 0, cn: 0, edgeMean: 0, en: 0, topMean: 0, tn: 0 };
+    for (let gy = 0; gy < 20; gy += 1) {
+      for (let gx = 0; gx < 16; gx += 1) {
+        const uu = (gx + 0.5) / 16; const vv = (gy + 0.5) / 20;
+        const a = V49.hazeShimmerCPU(uu, vv, 0.85, opt).alpha;
+        grid.max = Math.max(grid.max, a);
+        if (Math.abs(uu - 0.5) < 0.12 && vv > 0.2 && vv < 0.5) { grid.centerMean += a; grid.cn += 1; }
+        if ((uu < 0.06 || uu > 0.94) && vv > 0.2 && vv < 0.5) { grid.edgeMean += a; grid.en += 1; }
+        if (vv > 0.92) { grid.topMean += a; grid.tn += 1; }
+      }
+    }
+    const cpuCenter = { alpha: +(grid.centerMean / Math.max(1, grid.cn)).toFixed(4) };
+    const cpuTop = { alpha: +(grid.topMean / Math.max(1, grid.tn)).toFixed(4) };
+    const cpuEdge = { alpha: +(grid.edgeMean / Math.max(1, grid.en)).toFixed(4) };
+    const emberCpu = V49.emberParticleCPU([0, 0, 0], 0.3, 0.6, 0.85, opt);
+    return {
+      onStats, offStats, leftStats, topOn, topOff, onWarm, offDiff, motionDiff, presetDiff,
+      ember: { onWarm: onEmberWarm, offWarm: offEmberWarm, laterWarm: laterEmberWarm },
+      state: hazeCell.getState(), stats: hazeCell.getStats(),
+      cpu: { centerAlpha: cpuCenter.alpha, topAlpha: cpuTop.alpha, edgeAlpha: cpuEdge.alpha, gridMax: +grid.max.toFixed(4), ember: { y: +emberCpu.y.toFixed(3), alpha: +emberCpu.alpha.toFixed(3), life: +emberCpu.life.toFixed(3) } },
+    };
+  };
+  V.probeCombined = function probeCombined() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const c = CELL_SPECS.combined;
+    const heroROI = COMBINED_ROIS.hero; const fireROI = COMBINED_ROIS.fire; const pathROI = COMBINED_ROIS.path;
+    const heroOn = grabROI(c, heroROI.x, heroROI.y, heroROI.w, heroROI.h);
+    const fireOn = grabROI(c, fireROI.x, fireROI.y, fireROI.w, fireROI.h);
+    const pathOn = grabROI(c, pathROI.x, pathROI.y, pathROI.w, pathROI.h);
+    // ① 물웅덩이 OFF
+    combinedPuddle.setEnabled(false);
+    renderCombined(); captureAll();
+    const pathPuddleOff = diffPixels(pathOn, grabROI(c, pathROI.x, pathROI.y, pathROI.w, pathROI.h));
+    combinedPuddle.setEnabled(true);
+    // ② 모닥불 아지랑이·불티 OFF
+    combinedHaze.setEnabled(false);
+    renderCombined(); captureAll();
+    const fireHazeOff = diffPixels(fireOn, grabROI(c, fireROI.x, fireROI.y, fireROI.w, fireROI.h));
+    combinedHaze.setEnabled(true);
+    // ③ 주인공 로코모션 포즈: 질주 포즈 ↔ 정지 자세(관절 리셋)
+    const saved = { legL: combinedHero.legL.hip.rotation.x, legR: combinedHero.legR.hip.rotation.x, armL: combinedHero.armL.rotation.x, pitch: combinedHero.pelvis.rotation.x };
+    combinedHero.legL.hip.rotation.x = 0; combinedHero.legR.hip.rotation.x = 0; combinedHero.armL.rotation.x = 0; combinedHero.armR.rotation.x = 0;
+    combinedHero.legL.knee.rotation.x = 0; combinedHero.legR.knee.rotation.x = 0; combinedHero.pelvis.rotation.x = 0; combinedHero.pelvis.rotation.z = 0; combinedHero.torso.rotation.y = 0; combinedHero.pelvis.position.y = 0.94;
+    renderCombined(); captureAll();
+    const heroPoseOff = diffPixels(heroOn, grabROI(c, heroROI.x, heroROI.y, heroROI.w, heroROI.h));
+    combinedHero.legL.hip.rotation.x = saved.legL; combinedHero.legR.hip.rotation.x = saved.legR; combinedHero.armL.rotation.x = saved.armL; combinedHero.pelvis.rotation.x = saved.pitch;
+    poseMannequin(combinedHero, combinedHeroState);
+    renderAll(); captureAll();
+    return {
+      pathPuddleOff, fireHazeOff, heroPoseOff,
+      states: {
+        puddle: { preset: combinedPuddle.getState().preset, enabled: combinedPuddle.getState().enabled },
+        haze: { preset: combinedHaze.getState().preset, enabled: combinedHaze.getState().enabled },
+        loco: { preset: combinedLoco.getState().preset, enabled: combinedLoco.getState().enabled, mode: combinedLoco.getState().mode, speed: +combinedLoco.getState().speed.toFixed(3), runBlend: +combinedLoco.getState().runBlend.toFixed(3) },
+      },
+      stats: { puddle: combinedPuddle.getStats(), haze: combinedHaze.getStats(), loco: combinedLoco.getStats() },
+    };
+  };
+  V.disposeAll = function disposeAll() {
+    V.freeze = true;
+    const out = { reports: [], secondIdentical: true, allDisposed: true };
+    const push = (kind, h) => {
+      const r = h.dispose(); const r2 = h.dispose();
+      out.reports.push({ kind, report: r, same: r === r2 });
+      if (r2 !== r) out.secondIdentical = false;
+      if (r.disposed !== true) out.allDisposed = false;
+    };
+    push('combined_loco', combinedLoco);
+    push('combined_haze', combinedHaze);
+    push('combined_puddle', combinedPuddle);
+    push('loco_run', locoRunMgr);
+    push('loco_walk', locoWalkMgr);
+    push('puddle_cell', puddleCell);
+    push('haze_cell', hazeCell);
+    out.puddleRestored = Object.keys(PUDDLE_MATS).every((k) => noMarker(PUDDLE_MATS[k]));
+    out.combinedRestored = Object.keys(COMBINED_MATS).every((k) => noMarker(COMBINED_MATS[k]));
+    out.puddleCellPuddlesCleared = puddleCell.getState().puddles === 0 && combinedPuddle.getState().puddles === 0;
+    out.hazeStateDisabled = hazeCell.getState().enabled === false && combinedHaze.getState().enabled === false;
+    out.locoDisabled = locoWalkMgr.getState().enabled === false && locoRunMgr.getState().enabled === false && combinedLoco.getState().enabled === false;
+    return out;
+  };
+  V.renderAll = renderAll;
+  V._debug = { renderer, puddleCell, hazeCell, locoWalkMgr, locoRunMgr, LOCO_ROIS, PUDDLE_ROIS, HAZE_ROIS, COMBINED_ROIS, CELL_SPECS, statsIn, diffPixels, captureAll, grabROI };
+  V.info = info;
+  V.stage = 'ready';
+  V.ready = true;
+
+  /* ════════════ 실시간 루프 ════════════ */
+  function tick() {
+    if (V.ready && !V.freeze) renderAll();
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+  const el = document.getElementById('err');
+  if (el) el.textContent = V.error;
+  console.error(e);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9.17 (19탄) preview — 창살 빛줄기·부유 먼지 · 발밑 물결 링 · 보스 페이즈 분위기 (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas#gl { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  canvas.chart { position: absolute; border-radius: 10px;
+                 border: 1px solid rgba(150, 170, 230, 0.22); background: rgba(5, 9, 16, 0.84); }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 10px; color: #f2f5ff; font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 37px; color: #a9b8d4; font-size: 12px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 93%; line-height: 1.42; }
+  .cell .b { position: absolute; left: 14px; bottom: 9px; color: #c4cfe6; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 5px 9px; max-width: 94%; line-height: 1.48; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .tag { position: absolute; color: #e8eefc; font-size: 12.5px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+  .tag.off { color: #ff9a8a; border-color: rgba(255, 130, 110, 0.35); }
+  .tag.on { color: #8fffb4; border-color: rgba(110, 255, 150, 0.35); }
+  .tag.n { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag.b { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag.v { color: #d7a8ff; border-color: rgba(200, 150, 255, 0.38); }
+  .tag.r { color: #ff8f8a; border-color: rgba(255, 130, 120, 0.4); }
+  .hud { position: absolute; color: #dbe5fa; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+         background: rgba(4, 8, 14, 0.66); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 6px; padding: 4px 8px; line-height: 1.5; white-space: pre; }
+  .hud b { color: #ffd27a; } .hud i { color: #8fd2ff; font-style: normal; } .hud em { color: #7dffb0; font-style: normal; } .hud u { color: #ff9a8a; text-decoration: none; }
+  #foot { position: absolute; right: 14px; bottom: 3px; color: #55607a; font-size: 10px; letter-spacing: 0.02em; opacity: 0.85; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9.17 (차기 19탄) — 1920×1080
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     · 좌상 shafts : CatacombLightShaftsV49 — 창살 빛줄기 3스테이션(catacomb 웜 · sanctum 쿨 · crypt 바이올렛) + 부유 먼지
+     · 우상 ripple : WaterStepRippleV49 — 젖은 돌판 위 발밑 동심원 물결 링(최대 8링 풀 · 1드로우콜) + 반경/알파 커브
+     · 좌하 phase  : BossPhaseAtmosphereV49 — 보스 아레나 phase1 → phase2 → enrage 안개·하늘·키라이트 색온도 3스트립
+     · 우하 combined: 통합 — 빛줄기 성소 + 발밑 물결 + 보스 페이즈 분위기(phase1→phase2 50%)가 함께 구동
+     qa/smoke_darkchoco_v49_part19.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part19.png 저장 -->
+<canvas id="gl"></canvas>
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as V49 from '../src/dungeon/darkchoco_shafts_ripples_phasesky_v49.js';
+const THREE = window.THREE;
+if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const W = 1920; const H = 1080;
+
+try {
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.92;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+  const BASE_EXPOSURE = 0.92;
+
+  /* ════════════ 라벨 오버레이 ════════════ */
+  const CELL_SPECS = {
+    shafts: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① 성소 창살 빛줄기 + 부유 먼지 — CatacombLightShaftsV49 (catacomb · sanctum · crypt)',
+      sub: '교차 쿼드 빛줄기 1드로우콜 + 먼지 Points 1드로우콜(AdditiveBlending · depthWrite false · 텍스처 0MB) — 단면 가장자리·프레넬·상하 페이드 + 창살(bar) 그림자 + 미세 빛결, 절제된 톤(opacity 0.10 안팎)',
+      bottom: '<b>왼쪽</b> catacomb 웜 호박(#ffd9a0) · <i>가운데</i> sanctum 쿨 달빛(#cfe3ff) · <em>오른쪽</em> crypt 쿨 바이올렛(#d7c4ff) — 창살에서 비스듬히 떨어지는 빛기둥 + 내부 부유 먼지 · uniform 9 · programKey v49-catacomb-light-shafts-1',
+    },
+    ripples: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 발밑 동심원 물결 링 풀 — WaterStepRippleV49 (최대 8링 · 1드로우콜)',
+      sub: '8슬롯 풀을 단일 BufferGeometry 쿼드(8×6정점)로 미리 잡아두고 aRipple/aRippleMeta 속성만 갱신(GC 0 · rebuilds 0 · AdditiveBlending · depthWrite false · 텍스처 0MB) — 반경·알파·페이드 커브',
+      bottom: '젖은 돌판·물웅덩이 위 발걸음마다 <b>동심원 링 2겹</b>이 퍼지며 사라짐(최대 8링 풀 · 지연 겹 ×0.82/0.66 · 풀 full 시 가장 오래된 슬롯 재사용) · uniform 4 · programKey v49-water-step-ripple-1',
+    },
+    phase: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '③ 보스 페이즈 분위기 전환 — BossPhaseAtmosphereV49 (phase1 → phase2 → enrage)',
+      sub: '보스 아레나의 안개(FogExp2 color·density) · 하늘 틴트(background Color) · 키 라이트 색온도/강도를 smoothstep 으로 부드럽게 보간 — 드로우콜 0 · 라이트 0 · dispose 시 원본 정확 복원',
+      bottom: '<b>왼쪽</b> phase1 쿨 블루(#16202e / #dfe8ff) · <i>가운데</i> phase2 웜 엠버(#2a1d1c / #ffd9b0) · <em>오른쪽</em> enrage 진홍(#3a1212 / #ff8a6a · 키 ×1.15 · 안개밀도 ×1.58) — 같은 아레나, 다른 공기',
+    },
+    combined: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '④ 통합 — 창살 빛줄기 성소 + 발밑 물결 + 보스 페이즈 분위기',
+      sub: 'CatacombLightShaftsV49(catacomb) + WaterStepRippleV49(puddle) + BossPhaseAtmosphereV49(standard · phase1→phase2 50% 진행) — 세 매니저가 한 장면에서 구동 · 상태 복원·dispose 멱등',
+      bottom: '<b>빛줄기</b> (+2dc) · <i>발밑 물결</i> (+1dc) · <em>페이즈 분위기</em> (안개·하늘·키라이트 +0dc) · 통합 씬 최초값 원복 · drawCalls +2/+1/+0',
+    },
+  };
+  const root = document.getElementById('labels');
+  {
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+    const foot = document.createElement('div'); foot.id = 'foot';
+    foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.9.17 (19탄) — darkchoco_shafts_ripples_phasesky_v49 · three.js r147 · WebGL2';
+    root.appendChild(foot);
+    for (const [id, cellKey, leftOff] of [['chart1', 'shafts', 706], ['chart2', 'ripples', 706]]) {
+      const ch = document.createElement('canvas'); ch.id = id; ch.className = 'chart'; ch.width = 720; ch.height = 480;
+      ch.style.width = '230px'; ch.style.height = '153px';
+      ch.style.left = (CELL_SPECS[cellKey].x + leftOff) + 'px'; ch.style.top = (CELL_SPECS[cellKey].y + 300) + 'px';
+      root.appendChild(ch);
+    }
+  }
+  const tagEls = {};
+  function mkTag(id, cls, text, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); tagEls[id] = e; return e;
+  }
+  function mkHud(id, html, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'hud'; e.innerHTML = html;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); return e;
+  }
+
+  /* ════════════ 공용 헬퍼 ════════════ */
+  function setView(x, y, w, h) { renderer.setViewport(x, H - (y + h), w, h); renderer.setScissor(x, H - (y + h), w, h); }
+  function renderView(x, y, w, h, scene, camera, clearHex) {
+    setView(x, y, w, h);
+    renderer.setClearColor(clearHex === undefined ? 0x05070c : clearHex, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+  function projectIn(camera, w, h, x, y, z) {
+    if (typeof camera.updateMatrixWorld === 'function') camera.updateMatrixWorld(true);
+    if (camera.matrixWorldInverse && typeof camera.matrixWorldInverse.copy === 'function') camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    return [Math.round((v.x * 0.5 + 0.5) * w), Math.round((-v.y * 0.5 + 0.5) * h)];
+  }
+  function worldRectIn(camera, w, h, xs, ys, zs) {
+    let minx = 1e9; let miny = 1e9; let maxx = -1e9; let maxy = -1e9;
+    for (const x of xs) for (const y of ys) for (const z of zs) {
+      const p = projectIn(camera, w, h, x, y, z);
+      minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); miny = Math.min(miny, p[1]); maxy = Math.max(maxy, p[1]);
+    }
+    return { x: minx, y: miny, w: Math.max(4, maxx - minx), h: Math.max(4, maxy - miny) };
+  }
+  function rectFor(camera, spec, xs, ys, zs, padX = 10, padY = 10) {
+    const r = worldRectIn(camera, spec.w, spec.h, xs, ys, zs);
+    const x0 = clamp(Math.round(r.x) - padX, 8, spec.w - 24);
+    const y0 = clamp(Math.round(r.y) - padY, 92, spec.h - 70);
+    const x1 = clamp(Math.round(r.x + r.w) + padX, 8, spec.w - 8);
+    const y1 = clamp(Math.round(r.y + r.h) + padY, 92, spec.h - 54);
+    return { x: x0, y: y0, w: Math.max(24, x1 - x0), h: Math.max(24, y1 - y0) };
+  }
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabRect(x, y, w, h) { return new Uint8ClampedArray(g2d.getImageData(x, y, w, h).data); }
+  function statsRect(x, y, w, h) {
+    const img = g2d.getImageData(x, y, w, h).data;
+    let n = 0; let sum = 0; let sumR = 0; let sumG = 0; let sumB = 0; let sum2 = 0; let bright = 0; let warm = 0; let blue = 0; let dark = 0; let sat = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1; sumR += r; sumG += g; sumB += b;
+      const mx = Math.max(r, g, b); const mn = Math.min(r, g, b);
+      sat += mx > 0 ? (mx - mn) / mx : 0;
+      if (l > 195) bright += 1;
+      if (r > g + 18 && r > b + 45 && r > 100) warm += 1;
+      if (b > r + 18 && b > g - 6 && b > 110) blue += 1;
+      if (l < 30) dark += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), sat: +(sat / n).toFixed(3), bright: +(bright / n).toFixed(4), warm: +(warm / n).toFixed(4), blue: +(blue / n).toFixed(4), dark: +(dark / n).toFixed(4),
+      r: +(sumR / n).toFixed(2), g: +(sumG / n).toFixed(2), b: +(sumB / n).toFixed(2) };
+  }
+  function diffPixels(a, b) {
+    let sum = 0; let changed = 0; let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      sum += d; n += 1;
+      if (d > 6) changed += 1;
+    }
+    return { meanAbs: +(sum / n).toFixed(3), changedFrac: +(changed / n).toFixed(4) };
+  }
+  function hexLin(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    const s2l = (c2) => (c2 <= 0.04045 ? c2 / 12.92 : Math.pow((c2 + 0.055) / 1.055, 2.4));
+    return [s2l(((n >> 16) & 255) / 255), s2l(((n >> 8) & 255) / 255), s2l((n & 255) / 255)];
+  }
+  function buildKnight(mat, opts) {
+    const o = opts || {};
+    const g = new THREE.Group();
+    function part(w, h, d, px, py, pz) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(px, py, pz); m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+    }
+    part(0.27, 0.62, 0.34, -0.19, 0.31, 0); part(0.27, 0.62, 0.34, 0.19, 0.31, 0);
+    part(0.8, 0.8, 0.46, 0, 1.02, 0); part(1.1, 0.26, 0.5, 0, 1.5, 0);
+    part(0.38, 0.36, 0.4, 0, 1.86, 0); part(0.24, 0.78, 0.3, -0.68, 1.02, 0); part(0.24, 0.78, 0.3, 0.68, 1.02, 0);
+    part(0.34, 0.1, 0.4, 0, 2.08, 0);
+    if (o.cape) { const cape = part(0.72, 1.25, 0.05, 0, 0.98, -0.28); cape.rotation.x = 0.12; }
+    part(0.1, 1.5, 0.12, 0.95, 1.05, 0.05);
+    return g;
+  }
+  function buildBoss(mat) {
+    const g = new THREE.Group();
+    function part(w, h, d, px, py, pz) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(px, py, pz); m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+    }
+    part(0.34, 0.8, 0.4, -0.28, 0.4, 0); part(0.34, 0.8, 0.4, 0.28, 0.4, 0);
+    part(1.15, 1.05, 0.62, 0, 1.32, 0); part(1.55, 0.34, 0.68, 0, 1.9, 0);
+    part(0.5, 0.46, 0.5, 0, 2.36, 0);
+    const h1 = part(0.14, 0.36, 0.14, -0.24, 2.66, 0); h1.rotation.z = 0.35;
+    const h2 = part(0.14, 0.36, 0.14, 0.24, 2.66, 0); h2.rotation.z = -0.35;
+    part(0.3, 1.0, 0.34, -0.95, 1.35, 0); part(0.3, 1.0, 0.34, 0.95, 1.35, 0);
+    const staff = part(0.14, 2.0, 0.14, 1.22, 1.35, 0.08); staff.rotation.z = -0.08;
+    return g;
+  }
+  function buildRock(mat, r, detail, sx, sy, sz, px, py, pz) {
+    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(r, detail), mat);
+    m.scale.set(sx, sy, sz); m.position.set(px, py, pz); m.castShadow = true; m.receiveShadow = true; return m;
+  }
+
+  /* ════════════ 셀 1) shafts — CatacombLightShaftsV49 ════════════ */
+  const shScene = new THREE.Scene();
+  shScene.background = new THREE.Color(0x05070c);
+  const SH_KEYS = ['catacomb', 'sanctum', 'crypt'];
+  const SH_X = { catacomb: -3.6, sanctum: 0, crypt: 3.6 };
+  const SH_OVERRIDES = { catacomb: { originY: 5.2, length: 5.55 }, sanctum: { originY: 5.2, length: 5.44 }, crypt: { originY: 5.2, length: 5.69 } };
+  const SH_T0 = 1.6;
+  const shMats = {
+    floor: new THREE.MeshStandardMaterial({ color: 0x17161c, roughness: 0.95, metalness: 0.04 }),
+    wall: new THREE.MeshStandardMaterial({ color: 0x101118, roughness: 0.96, metalness: 0.02 }),
+    pillar: new THREE.MeshStandardMaterial({ color: 0x20222b, roughness: 0.92, metalness: 0.05 }),
+    altar: new THREE.MeshStandardMaterial({ color: 0x2c2f3a, roughness: 0.86, metalness: 0.06 }),
+    bar: new THREE.MeshStandardMaterial({ color: 0x04050a, roughness: 0.8, metalness: 0.1 }),
+  };
+  const shMgrs = {};
+  const shOpts = {};
+  const shStations = {};
+  {
+    for (const key of SH_KEYS) {
+      const raw = Object.assign({ preset: key }, SH_OVERRIDES[key]);
+      const opt = V49.normalizeLightShaftsOptions(raw);
+      shOpts[key] = opt;
+      const st = new THREE.Group(); st.name = 'v49_station_' + key; st.position.set(SH_X[key], 0, 0); shScene.add(st);
+      shStations[key] = st;
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 3.2), shMats.floor);
+      floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 0.05); floor.receiveShadow = true; st.add(floor);
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(3.3, 6.6, 0.35), shMats.wall);
+      wall.position.set(0, 3.3, -1.55); wall.receiveShadow = true; st.add(wall);
+      for (const px of [-1.45, 1.45]) {
+        const pil = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4.8, 0.4), shMats.pillar);
+        pil.position.set(px, 2.4, -0.7); pil.castShadow = true; pil.receiveShadow = true; st.add(pil);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.18, 0.58), shMats.pillar);
+        cap.position.set(px, 4.89, -0.7); st.add(cap);
+      }
+      const altar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.42, 0.66), shMats.altar);
+      altar.position.set(0.55, 0.21, -0.52); altar.castShadow = true; altar.receiveShadow = true; st.add(altar);
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.1, 0.8), shMats.altar);
+      slab.position.set(1.0, 0.05, 0.12); slab.receiveShadow = true; st.add(slab);
+      const mgr = V49.createLightShafts(THREE, raw);
+      mgr.attach(st);
+      const mid = V49.shaftLayoutCPU(Math.floor((opt.shafts - 1) / 2), opt);
+      const gx = -(mid.bottomX) * 0.5;
+      const gz = -(mid.bottomZ) * 0.5 - 0.06;
+      mgr.group.position.set(gx, 0, gz);
+      // 창살 창문(발광 유리 + 버팀대 창살)
+      const winGroup = new THREE.Group(); winGroup.position.set(gx, opt.originY - 0.04, -1.36); st.add(winGroup);
+      const glowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(opt.color).multiplyScalar(0.55), toneMapped: false });
+      const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.72, 0.62), glowMat); winGroup.add(glow);
+      for (let b = 0; b < 4; b += 1) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.76, 0.08), shMats.bar);
+        bar.position.set((b - 1.5) * 0.42, 0, 0.06); winGroup.add(bar);
+      }
+      mgr.seek(SH_T0);
+      shMgrs[key] = mgr;
+    }
+    shScene.add(new THREE.HemisphereLight(0x8ea6d6, 0x07080c, 0.55));
+    const shMoon = new THREE.DirectionalLight(0xbfd0ff, 0.38);
+    shMoon.position.set(-5, 8, 10); shScene.add(shMoon);
+  }
+  const shCam = new THREE.PerspectiveCamera(26, 960 / 540, 0.1, 80);
+  shCam.position.set(0, 5.2, 15.2); shCam.lookAt(0, 3.0, -0.5);
+  shCam.updateMatrixWorld(true);
+  function renderShaftsCell() {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    renderView(0, 0, 960, 540, shScene, shCam, 0x05070c);
+  }
+  const SH_ROIS = {};
+  {
+    const spec = CELL_SPECS.shafts;
+    for (const key of SH_KEYS) {
+      const x = SH_X[key];
+      SH_ROIS[key] = rectFor(shCam, spec, [x - 1.5, x + 1.72], [0.9, 5.4], [-1.0, 0.75], 3, 3);
+    }
+    mkTag('tag-s-cat', 'n', 'catacomb · 웜 호박 #ffd9a0 · opacity 0.10', spec.x + SH_ROIS.catacomb.x - 2, spec.y + 150);
+    mkTag('tag-s-san', 'b', 'sanctum · 쿨 달빛 #cfe3ff · 0.10', spec.x + SH_ROIS.sanctum.x + 2, spec.y + 150);
+    mkTag('tag-s-cry', 'v', 'crypt · 쿨 바이올렛 #d7c4ff · 0.09', spec.x + SH_ROIS.crypt.x + 2, spec.y + 150);
+    mkHud('hud-shafts',
+      '빛줄기 <b>1dc</b> + 먼지 Points <b>1dc</b> = 2dc · uniform <b>9</b> · textures <i>0MB</i> · AdditiveBlending\n'
+      + '단면 edge · 프레넬 · 상하 fade · 창살 bar · 먼지 64/72/56 · programKey <b>v49-catacomb-light-shafts-1</b>', spec.x + 16, spec.y + 428);
+  }
+  // 셀 1 차트: 빛줄기 단면 알파 (v −1..1)
+  {
+    const cv = document.getElementById('chart1'); const c = cv.getContext('2d');
+    const Wc = cv.width; const Hc = cv.height;
+    const x0 = 64; const x1 = Wc - 24; const y0 = Hc - 66; const y1 = 116;
+    c.font = '800 26px -apple-system, "Noto Sans KR", sans-serif'; c.fillStyle = '#f2f5ff'; c.fillText('빛줄기 단면 알파 (v −1..1)', 24, 42);
+    c.font = '600 16px -apple-system, "Noto Sans KR", sans-serif'; c.fillStyle = '#9fb2d0'; c.fillText('edge·fresnel·창살 bar · opacity 0.10 · u 0.42', 24, 70);
+    const cols = { catacomb: '#ffd9a0', sanctum: '#cfe3ff', crypt: '#d7c4ff' };
+    let maxA = 0.02;
+    const curves = {};
+    for (const key of SH_KEYS) {
+      const opt = shOpts[key]; const sd = V49.shaftHashCPU(1, opt.seed + 0.5);
+      const arr = [];
+      for (let i = 0; i <= 120; i += 1) {
+        const v = -1 + (i / 120) * 2;
+        const a = V49.shaftSampleCPU(0.42, v, 0.95, SH_T0, opt, sd).alpha;
+        arr.push(a); if (a > maxA) maxA = a;
+      }
+      curves[key] = arr;
+    }
+    c.strokeStyle = 'rgba(150,170,230,0.2)'; c.lineWidth = 2;
+    for (const g of [0, 0.5, 1]) { const yy = y0 - g * (y0 - y1); c.beginPath(); c.moveTo(x0, yy); c.lineTo(x1, yy); c.stroke(); c.fillStyle = '#8fa0bd'; c.font = '600 17px -apple-system, sans-serif'; c.fillText((g * maxA).toFixed(3), 14, yy + 5); }
+    c.fillText('−1', x0 - 10, y0 + 28); c.fillText('0', (x0 + x1) / 2 - 6, y0 + 28); c.fillText('+1', x1 - 18, y0 + 28);
+    for (const key of SH_KEYS) {
+      const arr = curves[key];
+      c.strokeStyle = cols[key]; c.lineWidth = 3.2; c.beginPath();
+      for (let i = 0; i < arr.length; i += 1) {
+        const px = x0 + (i / (arr.length - 1)) * (x1 - x0); const py = y0 - (arr[i] / maxA) * (y0 - y1);
+        if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+      }
+      c.stroke();
+    }
+    c.fillStyle = '#ffd9a0'; c.font = '700 16px -apple-system, "Noto Sans KR", sans-serif'; c.fillText('■ catacomb', 24, Hc - 14);
+    c.fillStyle = '#cfe3ff'; c.fillText('■ sanctum', 196, Hc - 14);
+    c.fillStyle = '#d7c4ff'; c.fillText('■ crypt', 356, Hc - 14);
+  }
+
+  /* ════════════ 셀 2) ripples — WaterStepRippleV49 ════════════ */
+  const rpScene = new THREE.Scene();
+  rpScene.background = new THREE.Color(0x06111a);
+  const rpMgr = V49.createStepRipples(THREE, { preset: 'puddle' });
+  rpMgr.attach(rpScene);
+  const rpMats = {
+    floor: new THREE.MeshStandardMaterial({ color: 0x0e1a22, roughness: 0.42, metalness: 0.35 }),
+    puddle: new THREE.MeshStandardMaterial({ color: 0x081018, roughness: 0.1, metalness: 0.62 }),
+    rock: new THREE.MeshStandardMaterial({ color: 0x1c2530, roughness: 0.9, metalness: 0.05, flatShading: true }),
+    hero: new THREE.MeshStandardMaterial({ color: 0x9aa6bc, roughness: 0.35, metalness: 0.55 }),
+  };
+  {
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(11, 7), rpMats.floor);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 0.2); floor.receiveShadow = true; rpScene.add(floor);
+    const puddle = new THREE.Mesh(new THREE.CircleGeometry(3.15, 56), rpMats.puddle);
+    puddle.rotation.x = -Math.PI / 2; puddle.position.set(0.15, 0.006, 0.35); puddle.receiveShadow = true; rpScene.add(puddle);
+    for (let i = 0; i < 10; i += 1) {
+      const a = (i / 10) * Math.PI * 2 + 0.35;
+      const rx = 4.5 + 0.35 * Math.sin(i * 2.1); const rz = 2.75 + 0.25 * Math.cos(i * 1.7);
+      const rock = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.26, 0.44), rpMats.rock);
+      rock.position.set(Math.cos(a) * rx, 0.13, 0.35 + Math.sin(a) * rz * 0.86);
+      rock.rotation.y = a * 0.7; rock.castShadow = true; rock.receiveShadow = true; rpScene.add(rock);
+    }
+    const hero = buildKnight(rpMats.hero, { cape: true });
+    hero.position.set(2.4, 0.02, 0.35); hero.rotation.y = Math.PI / 2; rpScene.add(hero);
+    rpScene.add(new THREE.HemisphereLight(0x6f8fb8, 0x05090d, 0.5));
+    const key = new THREE.DirectionalLight(0xffe2c0, 0.95); key.position.set(-3.5, 8.5, 6.5); key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024); key.shadow.camera.left = -8; key.shadow.camera.right = 8; key.shadow.camera.top = 8; key.shadow.camera.bottom = -8; key.shadow.camera.far = 32;
+    rpScene.add(key);
+    const glowL = new THREE.PointLight(0x6fd0ff, 0.85, 9, 2); glowL.position.set(0.3, 1.9, 1.5); rpScene.add(glowL);
+  }
+  function setupRippleTrail() {
+    rpMgr.clear();
+    rpMgr.spawn({ x: -2.4, z: 0.35 }); rpMgr.update(0.14);
+    rpMgr.spawn({ x: -0.8, z: 0.2 }); rpMgr.update(0.14);
+    rpMgr.spawn({ x: 0.8, z: 0.25 }); rpMgr.update(0.14);
+    rpMgr.spawn({ x: 2.4, z: 0.35 });
+  }
+  setupRippleTrail();
+  const rpCam = new THREE.PerspectiveCamera(36, 960 / 540, 0.1, 60);
+  rpCam.position.set(0, 3.6, 7.8); rpCam.lookAt(0, 0.1, 0.32);
+  rpCam.updateMatrixWorld(true);
+  function renderRipplesCell() {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    renderView(960, 0, 960, 540, rpScene, rpCam, 0x06111a);
+  }
+  const RP_ROIS = {};
+  {
+    const spec = CELL_SPECS.ripples;
+    RP_ROIS.trail = rectFor(rpCam, spec, [-3.5, 3.4], [0.0, 0.06], [-1.5, 2.1], 4, 4);
+    mkTag('tag-r-pool', 'b', '8링 풀 · 1드로우콜 · GC 0 · ringsPerStep 2 (지연 ×0.82)', spec.x + RP_ROIS.trail.x + 4, spec.y + 96);
+    mkTag('tag-r-old', 'off', '오래됨 α↓', spec.x + RP_ROIS.trail.x + 6, spec.y + 124);
+    mkTag('tag-r-new', 'on', '최신 α 최대', spec.x + RP_ROIS.trail.x + RP_ROIS.trail.w - 96, spec.y + 124);
+    mkHud('hud-ripple',
+      'ACTIVE <b>7/8</b> · rings <b>8</b> · uniforms <b>4</b> · vertices 48 · textures <i>0MB</i> · recycles 0\n'
+      + 'AdditiveBlending · depthWrite false · programKey <b>v49-water-step-ripple-1</b>', spec.x + 16, spec.y + 428);
+  }
+  // 셀 2 차트: 물결 반경·알파 커브
+  {
+    const cv = document.getElementById('chart2'); const c = cv.getContext('2d');
+    const Wc = cv.width; const Hc = cv.height;
+    const x0 = 66; const x1 = Wc - 24; const y0 = Hc - 66; const y1 = 116;
+    c.font = '800 26px -apple-system, "Noto Sans KR", sans-serif'; c.fillStyle = '#f2f5ff'; c.fillText('물결 반경·알파 커브', 24, 42);
+    c.font = '600 16px -apple-system, "Noto Sans KR", sans-serif'; c.fillStyle = '#9fb2d0'; c.fillText('radius = start→end ease · alpha = band·(1−age)^1.5', 24, 70);
+    const opt = V49.RIPPLE_DEFAULTS;
+    const radius = []; const alpha = [];
+    for (let i = 0; i <= 120; i += 1) {
+      const a = i / 120;
+      const rad = V49.rippleSampleCPU(a, 0, opt).radius;
+      radius.push(rad / opt.endRadius);
+      alpha.push(V49.rippleSampleCPU(a, rad, opt).alpha / opt.opacity);
+    }
+    c.strokeStyle = 'rgba(150,170,230,0.2)'; c.lineWidth = 2;
+    for (const g of [0, 0.5, 1]) { const yy = y0 - g * (y0 - y1); c.beginPath(); c.moveTo(x0, yy); c.lineTo(x1, yy); c.stroke(); c.fillStyle = '#8fa0bd'; c.font = '600 17px -apple-system, sans-serif'; c.fillText((g * 1).toFixed(1), 22, yy + 5); }
+    c.fillText('0s', x0 - 8, y0 + 28); c.fillText(opt.life.toFixed(2) + 's', x1 - 46, y0 + 28);
+    for (const [arr, col] of [[radius, '#8fd2ff'], [alpha, '#ffd27a']]) {
+      c.strokeStyle = col; c.lineWidth = 3.2; c.beginPath();
+      for (let i = 0; i < arr.length; i += 1) {
+        const px = x0 + (i / (arr.length - 1)) * (x1 - x0); const py = y0 - arr[i] * (y0 - y1);
+        if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+      }
+      c.stroke();
+    }
+    const agesPos = rpMgr.getState().ages.filter((a) => a >= 0);
+    for (const age of agesPos) {
+      const px = x0 + (age / opt.life) * (x1 - x0);
+      const py = y0 - (V49.rippleSampleCPU(age / opt.life, 0, opt).radius / opt.endRadius) * (y0 - y1);
+      c.fillStyle = '#ffd27a'; c.beginPath(); c.arc(px, py, 4, 0, Math.PI * 2); c.fill();
+    }
+    c.fillStyle = '#8fd2ff'; c.font = '700 16px -apple-system, "Noto Sans KR", sans-serif'; c.fillText('■ 반경/endRadius', 24, Hc - 14);
+    c.fillStyle = '#ffd27a'; c.fillText('■ alpha/opacity', 220, Hc - 14);
+  }
+
+  /* ════════════ 셀 3) phase — BossPhaseAtmosphereV49 ════════════ */
+  const PH_STRIP_W = 320;
+  function buildArena() {
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b0f18);
+    scene.fog = new THREE.FogExp2(0x0b0f18, 0.022);
+    const mats = {
+      floor: new THREE.MeshStandardMaterial({ color: 0x191b24, roughness: 0.95, metalness: 0.04 }),
+      rim: new THREE.MeshStandardMaterial({ color: 0x2a2d37, roughness: 0.9, metalness: 0.06 }),
+      pillar: new THREE.MeshStandardMaterial({ color: 0x26282c, roughness: 0.92, metalness: 0.04 }),
+      boss: new THREE.MeshStandardMaterial({ color: 0x3b3344, roughness: 0.66, metalness: 0.28 }),
+      hero: new THREE.MeshStandardMaterial({ color: 0x93a0ba, roughness: 0.36, metalness: 0.5 }),
+    };
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(6.6, 6.9, 0.36, 48), mats.floor);
+    disc.position.set(0, -0.18, 0); disc.receiveShadow = true; scene.add(disc);
+    const rimRing = new THREE.Mesh(new THREE.TorusGeometry(6.55, 0.16, 10, 56), mats.rim);
+    rimRing.rotation.x = Math.PI / 2; rimRing.position.set(0, 0.02, 0); scene.add(rimRing);
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i / 6) * Math.PI * 2 + 0.52;
+      const px = Math.sin(a) * 5.8; const pz = Math.cos(a) * 5.8;
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.62, 4.4, 0.62), mats.pillar);
+      pil.position.set(px, 2.2, pz); pil.castShadow = true; pil.receiveShadow = true; scene.add(pil);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.2, 0.82), mats.pillar);
+      cap.position.set(px, 4.5, pz); scene.add(cap);
+      if (i === 1 || i === 4) { const l = new THREE.PointLight(0xff9a58, 0.6, 9, 2); l.position.set(px * 0.9, 2.7, pz * 0.9); scene.add(l); }
+    }
+    const boss = buildBoss(mats.boss); boss.scale.setScalar(1.05); boss.position.set(0, 0, -1.0); scene.add(boss);
+    const hero = buildKnight(mats.hero, { cape: true }); hero.position.set(0, 0.02, 1.9); hero.rotation.y = Math.PI; scene.add(hero);
+    scene.add(new THREE.HemisphereLight(0x4c5c88, 0x08090d, 0.36));
+    const keyLight = new THREE.DirectionalLight(0xdfe8ff, 1.3);
+    keyLight.position.set(-4.5, 8.5, 6.5); keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024); keyLight.shadow.camera.left = -8; keyLight.shadow.camera.right = 8; keyLight.shadow.camera.top = 8; keyLight.shadow.camera.bottom = -8; keyLight.shadow.camera.far = 35;
+    scene.add(keyLight);
+    const rimL = new THREE.DirectionalLight(0x88a0e8, 0.34); rimL.position.set(5.0, 4.0, -4.5); scene.add(rimL);
+    return { scene, keyLight };
+  }
+  const ar1 = buildArena(); const ar2 = buildArena(); const ar3 = buildArena();
+  const AR_ORIG = {
+    fog: ar1.scene.fog.color.getHexString(), sky: ar1.scene.background.getHexString(), key: ar1.keyLight.color.getHexString(),
+    int: ar1.keyLight.intensity, dens: ar1.scene.fog.density,
+    rgb: {
+      fog: [ar1.scene.fog.color.r, ar1.scene.fog.color.g, ar1.scene.fog.color.b],
+      sky: [ar1.scene.background.r, ar1.scene.background.g, ar1.scene.background.b],
+      key: [ar1.keyLight.color.r, ar1.keyLight.color.g, ar1.keyLight.color.b],
+    },
+  };
+  const atm1 = V49.createPhaseAtmosphere(THREE, { preset: 'standard' });
+  const atm2 = V49.createPhaseAtmosphere(THREE, { preset: 'standard' });
+  const atm3 = V49.createPhaseAtmosphere(THREE, { preset: 'standard' });
+  atm1.attach({ scene: ar1.scene, keyLight: ar1.keyLight }); atm1.snap('phase1');
+  atm2.attach({ scene: ar2.scene, keyLight: ar2.keyLight }); atm2.snap('phase2');
+  atm3.attach({ scene: ar3.scene, keyLight: ar3.keyLight }); atm3.snap('enrage');
+  const AR_SCENES = [ar1.scene, ar2.scene, ar3.scene];
+  const atmCam = new THREE.PerspectiveCamera(40, PH_STRIP_W / 540, 0.1, 80);
+  atmCam.position.set(0, 3.8, 11.8); atmCam.lookAt(0, 1.5, 0.1);
+  atmCam.updateMatrixWorld(true);
+  function renderPhaseCell() {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    for (let i = 0; i < 3; i += 1) {
+      setView(i * PH_STRIP_W, 540, PH_STRIP_W, 540);
+      const bg = AR_SCENES[i].background;
+      renderer.setClearColor(bg, 1);
+      renderer.clear(true, true, true);
+      renderer.render(AR_SCENES[i], atmCam);
+    }
+  }
+  {
+    const spec = CELL_SPECS.phase;
+    mkTag('tag-p-1', 'b', 'phase1 · 쿨 블루 · #16202e · #dfe8ff', spec.x + 10, spec.y + 150);
+    mkTag('tag-p-2', 'n', 'phase2 · 웜 엠버 · #2a1d1c · #ffd9b0', spec.x + PH_STRIP_W + 10, spec.y + 150);
+    mkTag('tag-p-3', 'r', 'enrage · 진홍 · #3a1212 · #ff8a6a', spec.x + PH_STRIP_W * 2 + 10, spec.y + 150);
+    mkHud('hud-phase',
+      'FogExp2 color·density · background Color · keyLight color/intensity — 드로우콜 <b>0</b> · 라이트 <b>0</b>\n'
+      + 'smoothstep 보간(duration 1.8s) · 원본 clone 후 dispose/setEnabled(false) 정확 원복 · presets standard/sanctum/abyss', spec.x + 16, spec.y + 428);
+  }
+
+  /* ════════════ 셀 4) combined — 통합 ════════════ */
+  const cbScene = new THREE.Scene();
+  cbScene.background = new THREE.Color(0x0a0e16);
+  cbScene.fog = new THREE.FogExp2(0x0a0e16, 0.018);
+  const cbMats = {
+    floor: new THREE.MeshStandardMaterial({ color: 0x16222b, roughness: 0.4, metalness: 0.3 }),
+    wall: new THREE.MeshStandardMaterial({ color: 0x14161d, roughness: 0.95, metalness: 0.03 }),
+    pillar: new THREE.MeshStandardMaterial({ color: 0x242730, roughness: 0.92, metalness: 0.05 }),
+    altar: new THREE.MeshStandardMaterial({ color: 0x2a2e3a, roughness: 0.86, metalness: 0.08 }),
+    boss: new THREE.MeshStandardMaterial({ color: 0x3a3344, roughness: 0.66, metalness: 0.28 }),
+    hero: new THREE.MeshStandardMaterial({ color: 0x9aa6bc, roughness: 0.35, metalness: 0.55 }),
+    bar: new THREE.MeshStandardMaterial({ color: 0x04050a, roughness: 0.8, metalness: 0.1 }),
+  };
+  {
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(16, 11), cbMats.floor);
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; cbScene.add(floor);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(16, 8.5, 0.4), cbMats.wall);
+    wall.position.set(0, 4.25, -3.4); wall.receiveShadow = true; cbScene.add(wall);
+    for (const [px, pz] of [[-5.6, -2.6], [-2.0, -2.9], [2.0, -2.9]]) {
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.62, 5.4, 0.62), cbMats.pillar);
+      pil.position.set(px, 2.7, pz); pil.castShadow = true; pil.receiveShadow = true; cbScene.add(pil);
+    }
+    const altar = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.8, 0.9), cbMats.altar);
+    altar.position.set(1.6, 0.4, -1.4); altar.castShadow = true; altar.receiveShadow = true; cbScene.add(altar);
+    const boss = buildBoss(cbMats.boss); boss.scale.setScalar(1.05); boss.position.set(1.2, 0, -2.0); cbScene.add(boss);
+    const hero = buildKnight(cbMats.hero, { cape: true }); hero.position.set(-0.6, 0.02, 1.55); hero.rotation.y = Math.PI / 2; cbScene.add(hero);
+    cbScene.add(new THREE.HemisphereLight(0x7288b8, 0x080a10, 0.5));
+    const l1 = new THREE.PointLight(0xff9a48, 0.75, 12, 2); l1.position.set(-5.2, 2.9, -2.4); cbScene.add(l1);
+    const l2 = new THREE.PointLight(0xff9a48, 0.7, 12, 2); l2.position.set(5.2, 2.9, -2.2); cbScene.add(l2);
+    const glowL = new THREE.PointLight(0x8fd8ff, 0.6, 8, 2); glowL.position.set(0.8, 1.7, 1.8); cbScene.add(glowL);
+  }
+  const CB_ORIG = {
+    fog: cbScene.fog.color.getHexString(), sky: cbScene.background.getHexString(),
+  };
+  const cbKey = new THREE.DirectionalLight(0xdfe8ff, 1.25);
+  cbKey.position.set(-5, 9.5, 7.5); cbKey.castShadow = true;
+  cbKey.shadow.mapSize.set(1024, 1024); cbKey.shadow.camera.left = -10; cbKey.shadow.camera.right = 10; cbKey.shadow.camera.top = 9; cbKey.shadow.camera.bottom = -8; cbKey.shadow.camera.far = 40;
+  cbScene.add(cbKey);
+  const cbFill = new THREE.DirectionalLight(0x6f86c0, 0.3); cbFill.position.set(5, 4, -4); cbScene.add(cbFill);
+  CB_ORIG.key = cbKey.color.getHexString(); CB_ORIG.int = cbKey.intensity; CB_ORIG.dens = cbScene.fog.density;
+  const CB_SHAFT_OPT = { preset: 'catacomb', shafts: 3, originY: 4.8, length: 5.13 };
+  const cbShafts = V49.createLightShafts(THREE, CB_SHAFT_OPT);
+  const cbRipple = V49.createStepRipples(THREE, { preset: 'puddle' });
+  const cbAtm = V49.createPhaseAtmosphere(THREE, { preset: 'standard' });
+  cbShafts.attach(cbScene);
+  cbRipple.attach(cbScene);
+  cbAtm.attach({ scene: cbScene, keyLight: cbKey });
+  const CB_T0 = 1.6;
+  {
+    const opt = V49.normalizeLightShaftsOptions(CB_SHAFT_OPT);
+    const mid = V49.shaftLayoutCPU(1, opt);
+    const gx = -1.2 - mid.bottomX * 0.5;
+    const gz = -0.8 - mid.bottomZ * 0.5;
+    cbShafts.group.position.set(gx, 0, gz);
+    // 창살 창문
+    const winGroup = new THREE.Group(); winGroup.position.set(gx, opt.originY - 0.04, -3.18); cbScene.add(winGroup);
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.76), new THREE.MeshBasicMaterial({ color: new THREE.Color(opt.color), toneMapped: false }));
+    winGroup.add(glow);
+    for (let b = 0; b < 5; b += 1) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 0.08), cbMats.bar);
+      bar.position.set((b - 2) * 0.46, 0, 0.06); winGroup.add(bar);
+    }
+    cbShafts.seek(CB_T0);
+  }
+  function setupCombinedTrail() {
+    cbRipple.clear();
+    cbRipple.spawn({ x: -4.0, z: 1.95 }); cbRipple.update(0.14);
+    cbRipple.spawn({ x: -3.1, z: 1.8 }); cbRipple.update(0.14);
+    cbRipple.spawn({ x: -2.2, z: 1.7 }); cbRipple.update(0.14);
+    cbRipple.spawn({ x: -1.3, z: 1.6 });
+  }
+  function setupCombinedAtm() {
+    cbAtm.snap('phase1');
+    cbAtm.setPhase('phase2', 2.0);
+    cbAtm.update(0.25); cbAtm.update(0.25); cbAtm.update(0.25); cbAtm.update(0.25);
+  }
+  setupCombinedTrail();
+  setupCombinedAtm();
+  const cbCam = new THREE.PerspectiveCamera(38, 960 / 540, 0.1, 90);
+  cbCam.position.set(0.2, 4.9, 13.0); cbCam.lookAt(0.1, 1.7, 0.1);
+  cbCam.updateMatrixWorld(true);
+  function renderCombinedCell() {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    renderView(960, 540, 960, 540, cbScene, cbCam, 0x0a0e16);
+  }
+  const CB_ROIS = {};
+  {
+    const spec = CELL_SPECS.combined;
+    CB_ROIS.beam = rectFor(cbCam, spec, [-3.9, 1.0], [0.7, 5.5], [-3.1, 0.4], 4, 4);
+    CB_ROIS.ripple = rectFor(cbCam, spec, [-4.9, -0.4], [0.0, 0.06], [0.8, 2.5], 4, 4);
+    mkTag('tag-c-beams', 'n', '창살 빛줄기 + 먼지 (catacomb · +2dc)', spec.x + CB_ROIS.beam.x + 4, spec.y + 112);
+    mkTag('tag-c-ripple', 'b', '발밑 물결 링 8슬롯 (+1dc)', spec.x + CB_ROIS.ripple.x + 4, spec.y + 140);
+    mkTag('tag-c-atm', 'r', '페이즈 분위기 phase1→phase2 50% (+0dc)', spec.x + 14, spec.y + 168);
+    mkHud('hud-comb',
+      'shafts <b>+2dc</b> · ripple <b>+1dc</b> · atmosphere <b>+0dc</b> · textures <i>0MB</i> · fog/background/keyLight 보간\n'
+      + 't <i>' + CB_T0 + 's</i> · uniforms 9/4 · dispose 시 씬 원본 원복 · programKeys v49-catacomb-light-shafts-1 / v49-water-step-ripple-1', spec.x + 16, spec.y + 428);
+  }
+
+  /* ════════════ renderAll ════════════ */
+  function renderAll() {
+    renderShaftsCell();
+    renderRipplesCell();
+    renderPhaseCell();
+    renderCombinedCell();
+  }
+  renderAll();
+  captureAll();
+
+  function dumpShaftUniforms(m) {
+    return {
+      time: m.uniforms.uShaftTime.value, a: m.uniforms.uShaftA.value.toArray(), b: m.uniforms.uShaftB.value.toArray(),
+      c: m.uniforms.uShaftC.value.toArray(), d: m.uniforms.uShaftD.value.toArray(), color: m.uniforms.uShaftColor.value.toArray(),
+      dustA: m.uniforms.uDustA.value.toArray(), dustB: m.uniforms.uDustB.value.toArray(), dustColor: m.uniforms.uDustColor.value.toArray(),
+    };
+  }
+
+  /* ════════════ 정보 수집 ════════════ */
+  const info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    programDiagnostics: findProgramDiagnostics(),
+    cells: {},
+  };
+  {
+    const c = CELL_SPECS.shafts;
+    info.cells.shafts = {
+      full: statsRect(c.x, c.y, 960, 540), rois: SH_ROIS,
+      stations: Object.fromEntries(SH_KEYS.map((k) => [k, statsRect(c.x + SH_ROIS[k].x, c.y + SH_ROIS[k].y, SH_ROIS[k].w, SH_ROIS[k].h)])),
+      states: { catacomb: shMgrs.catacomb.getState(), sanctum: shMgrs.sanctum.getState(), crypt: shMgrs.crypt.getState() },
+      stats: { catacomb: shMgrs.catacomb.getStats(), sanctum: shMgrs.sanctum.getStats(), crypt: shMgrs.crypt.getStats() },
+      uniforms: { catacomb: dumpShaftUniforms(shMgrs.catacomb), sanctum: dumpShaftUniforms(shMgrs.sanctum), crypt: dumpShaftUniforms(shMgrs.crypt) },
+      stationX: SH_X, t0: SH_T0,
+    };
+  }
+  {
+    const c = CELL_SPECS.ripples;
+    info.cells.ripples = {
+      full: statsRect(c.x, c.y, 960, 540), rois: RP_ROIS,
+      roiStats: statsRect(c.x + RP_ROIS.trail.x, c.y + RP_ROIS.trail.y, RP_ROIS.trail.w, RP_ROIS.trail.h),
+      state: rpMgr.getState(), stats: rpMgr.getStats(),
+      uniforms: { a: rpMgr.uniforms.uRippleA.value.toArray(), b: rpMgr.uniforms.uRippleB.value.toArray(), c: rpMgr.uniforms.uRippleC.value.toArray(), color: rpMgr.uniforms.uRippleColor.value.toArray() },
+      life: rpMgr.getState().life,
+    };
+  }
+  {
+    const c = CELL_SPECS.phase;
+    info.cells.phase = {
+      full: statsRect(c.x, c.y, 960, 540),
+      strips: {
+        phase1: statsRect(0, c.y, PH_STRIP_W, 540), phase2: statsRect(PH_STRIP_W, c.y, PH_STRIP_W, 540), enrage: statsRect(PH_STRIP_W * 2, c.y, PH_STRIP_W, 540),
+      },
+      states: { phase1: atm1.getState(), phase2: atm2.getState(), enrage: atm3.getState() },
+      stats: { phase1: atm1.getStats(), phase2: atm2.getStats(), enrage: atm3.getStats() },
+      orig: { fog: AR_ORIG.fog, sky: AR_ORIG.sky, key: AR_ORIG.key, int: AR_ORIG.int, dens: AR_ORIG.dens },
+    };
+  }
+  {
+    const c = CELL_SPECS.combined;
+    info.cells.combined = {
+      full: statsRect(c.x, c.y, 960, 540), rois: CB_ROIS,
+      roiStats: {
+        beam: statsRect(c.x + CB_ROIS.beam.x, c.y + CB_ROIS.beam.y, CB_ROIS.beam.w, CB_ROIS.beam.h),
+        ripple: statsRect(c.x + CB_ROIS.ripple.x, c.y + CB_ROIS.ripple.y, CB_ROIS.ripple.w, CB_ROIS.ripple.h),
+      },
+      states: { shafts: cbShafts.getState(), ripple: cbRipple.getState(), atm: cbAtm.getState() },
+      stats: { shafts: cbShafts.getStats(), ripple: cbRipple.getStats(), atm: cbAtm.getStats() },
+      uniforms: { shaftA: cbShafts.uniforms.uShaftA.value.toArray(), shaftB: cbShafts.uniforms.uShaftB.value.toArray(), rippleA: cbRipple.uniforms.uRippleA.value.toArray(), rippleB: cbRipple.uniforms.uRippleB.value.toArray() },
+      t0: CB_T0,
+    };
+  }
+
+  /* ════════════ 프로브 ════════════ */
+  V.probeShafts = function probeShafts() {
+    V.freeze = true;
+    const c = CELL_SPECS.shafts;
+    for (const k of SH_KEYS) { shMgrs[k].setEnabled(true); shMgrs[k].seek(SH_T0); }
+    renderShaftsCell(); captureAll();
+    const grabRoi = (r) => grabRect(c.x + r.x, c.y + r.y, r.w, r.h);
+    const on = {}; for (const k of SH_KEYS) on[k] = grabRoi(SH_ROIS[k]);
+    const diffs = {};
+    for (const k of SH_KEYS) {
+      shMgrs[k].setEnabled(false); renderShaftsCell(); captureAll();
+      diffs[k] = diffPixels(on[k], grabRoi(SH_ROIS[k]));
+      shMgrs[k].setEnabled(true);
+    }
+    renderShaftsCell(); captureAll();
+    const motion = {};
+    for (const k of SH_KEYS) {
+      shMgrs[k].update(0.2); renderShaftsCell(); captureAll();
+      motion[k] = diffPixels(on[k], grabRoi(SH_ROIS[k]));
+      shMgrs[k].seek(SH_T0);
+    }
+    renderAll(); captureAll();
+    const cpu = {};
+    for (const k of SH_KEYS) {
+      const opt = shOpts[k]; const sd = V49.shaftHashCPU(1, opt.seed + 0.5);
+      cpu[k] = {
+        center: V49.shaftSampleCPU(0.42, 0, 0.92, SH_T0, opt, sd),
+        edge: V49.shaftSampleCPU(0.42, 0.95, 0.92, SH_T0, opt, sd),
+        grazing: V49.shaftSampleCPU(0.42, 0, 0.12, SH_T0, opt, sd),
+        top: V49.shaftSampleCPU(0, 0, 0.92, SH_T0, opt, sd),
+        bottom: V49.shaftSampleCPU(1, 0, 0.92, SH_T0, opt, sd),
+      };
+    }
+    return {
+      diffs, motion, cpu,
+      states: { catacomb: shMgrs.catacomb.getState(), sanctum: shMgrs.sanctum.getState(), crypt: shMgrs.crypt.getState() },
+      stats: { catacomb: shMgrs.catacomb.getStats(), sanctum: shMgrs.sanctum.getStats(), crypt: shMgrs.crypt.getStats() },
+      uniforms: { catacomb: dumpShaftUniforms(shMgrs.catacomb), sanctum: dumpShaftUniforms(shMgrs.sanctum), crypt: dumpShaftUniforms(shMgrs.crypt) },
+      t0: SH_T0,
+    };
+  };
+  V.probeRipples = function probeRipples() {
+    V.freeze = true;
+    const c = CELL_SPECS.ripples;
+    const grabRoi = (r) => grabRect(c.x + r.x, c.y + r.y, r.w, r.h);
+    rpMgr.setEnabled(true);
+    setupRippleTrail(); renderRipplesCell(); captureAll();
+    const onTrail = grabRoi(RP_ROIS.trail);
+    const st0 = rpMgr.getState();
+    // OFF (clear)
+    rpMgr.clear(); renderRipplesCell(); captureAll();
+    const offDiff = diffPixels(onTrail, grabRoi(RP_ROIS.trail));
+    // 모션 (0.14s 진행)
+    setupRippleTrail(); renderRipplesCell(); captureAll();
+    rpMgr.update(0.14); renderRipplesCell(); captureAll();
+    const motion = diffPixels(onTrail, grabRoi(RP_ROIS.trail));
+    const agesAfterMotion = rpMgr.getState().ages.slice();
+    // 풀 재사용: 8슬롯 가득 찬 상태에서 1회 더 spawn → 2링 recycle
+    const beforeRecycles = rpMgr.getStats().recycles;
+    rpMgr.spawn({ x: 0, z: 0.3 });
+    const afterSpawn = rpMgr.getStats();
+    const recycleDelta = afterSpawn.recycles - beforeRecycles;
+    const activeAfterRecycle = rpMgr.getState().activeRings;
+    // 복원
+    setupRippleTrail(); renderAll(); captureAll();
+    const st = rpMgr.getState();
+    const opt = { startRadius: st.startRadius, endRadius: st.endRadius, ringWidth: st.ringWidth, opacity: st.opacity, expandPower: st.expandPower, fadePower: st.fadePower, edgeSoftness: st.edgeSoftness, enabled: true };
+    const samples = [0, 0.25, 0.5, 0.75, 1].map((a) => V49.rippleSampleCPU(a, V49.rippleSampleCPU(a, 0, opt).radius, opt));
+    const far = V49.rippleSampleCPU(0.5, st.endRadius + 1, opt);
+    return {
+      offDiff, motion, agesAfterMotion, recycleDelta, activeAfterRecycle,
+      states: { initial: st0, final: st }, stats: rpMgr.getStats(),
+      uniforms: { a: rpMgr.uniforms.uRippleA.value.toArray(), b: rpMgr.uniforms.uRippleB.value.toArray(), c: rpMgr.uniforms.uRippleC.value.toArray(), color: rpMgr.uniforms.uRippleColor.value.toArray() },
+      cpu: { samples, far }, life: st.life,
+    };
+  };
+  V.probePhaseSky = function probePhaseSky() {
+    V.freeze = true;
+    const c = CELL_SPECS.phase;
+    const stripGrab = (i) => grabRect(i * PH_STRIP_W, c.y, PH_STRIP_W, 540);
+    const stripStat = (i) => statsRect(i * PH_STRIP_W, c.y, PH_STRIP_W, 540);
+    atm1.snap('phase1'); atm2.snap('phase2'); atm3.snap('enrage');
+    renderPhaseCell(); captureAll();
+    const s1 = stripGrab(0); const s2 = stripGrab(1); const s3 = stripGrab(2);
+    const stripStats = { phase1: stripStat(0), phase2: stripStat(1), enrage: stripStat(2) };
+    // 전환 보간: atm1 phase1 → phase2 (2.0s), 1.0s 시점(progress 0.5)
+    atm1.setPhase('phase2', 2.0);
+    atm1.update(0.25); atm1.update(0.25); atm1.update(0.25); atm1.update(0.25);
+    const midState = atm1.getState();
+    renderPhaseCell(); captureAll();
+    const midDiff = diffPixels(s1, stripGrab(0));
+    // 완료 → scene2 의 phase2 스트립과 일치하는지
+    atm1.update(0.25); atm1.update(0.25); atm1.update(0.25); atm1.update(0.25);
+    const endState = atm1.getState();
+    renderPhaseCell(); captureAll();
+    const endStrip = stripGrab(0);
+    const phase2MatchDiff = diffPixels(s2, endStrip);
+    const endVsStartDiff = diffPixels(s1, endStrip);
+    // 복원
+    atm1.snap('phase1'); renderAll(); captureAll();
+    const cpuMid = V49.phaseAtmosphereSampleCPU(0.5, 'standard', V49.normalizePhaseAtmosphereOptions(), 'phase1', 'phase2', { fog: AR_ORIG.rgb.fog, sky: AR_ORIG.rgb.sky, key: AR_ORIG.rgb.key });
+    const cpuEnd = V49.phaseAtmosphereSampleCPU(1, 'standard', V49.normalizePhaseAtmosphereOptions(), 'phase1', 'phase2', { fog: AR_ORIG.rgb.fog, sky: AR_ORIG.rgb.sky, key: AR_ORIG.rgb.key });
+    const cpuEnrage = V49.phaseAtmosphereSampleCPU(1, 'standard', V49.normalizePhaseAtmosphereOptions(), 'phase2', 'enrage', { fog: AR_ORIG.rgb.fog, sky: AR_ORIG.rgb.sky, key: AR_ORIG.rgb.key });
+    return {
+      stripStats, midDiff, phase2MatchDiff, endVsStartDiff, midState, endState, cpuMid, cpuEnd, cpuEnrage,
+      states: { phase1: atm1.getState(), phase2: atm2.getState(), enrage: atm3.getState() },
+      stats: { phase1: atm1.getStats(), phase2: atm2.getStats(), enrage: atm3.getStats() },
+    };
+  };
+  V.probeCombined = function probeCombined() {
+    V.freeze = true;
+    const c = CELL_SPECS.combined;
+    const grabRoi = (r) => grabRect(c.x + r.x, c.y + r.y, r.w, r.h);
+    cbShafts.setEnabled(true); cbRipple.setEnabled(true); cbAtm.setEnabled(true);
+    cbShafts.seek(CB_T0); setupCombinedTrail(); setupCombinedAtm();
+    renderCombinedCell(); captureAll();
+    const on = { beam: grabRoi(CB_ROIS.beam), ripple: grabRoi(CB_ROIS.ripple), whole: grabRect(c.x, c.y, 960, 540) };
+    // 빛줄기 OFF
+    cbShafts.setEnabled(false); renderCombinedCell(); captureAll();
+    const beamOffDiff = diffPixels(on.beam, grabRoi(CB_ROIS.beam));
+    cbShafts.setEnabled(true); cbShafts.seek(CB_T0);
+    // 물결 OFF
+    cbRipple.clear(); renderCombinedCell(); captureAll();
+    const rippleOffDiff = diffPixels(on.ripple, grabRoi(CB_ROIS.ripple));
+    setupCombinedTrail();
+    // 분위기 OFF (원본 복원)
+    cbAtm.setEnabled(false); renderCombinedCell(); captureAll();
+    const atmOffDiff = diffPixels(on.whole, grabRect(c.x, c.y, 960, 540));
+    // 복원
+    cbAtm.setEnabled(true); setupCombinedAtm(); renderAll(); captureAll();
+    return {
+      beamOffDiff, rippleOffDiff, atmOffDiff,
+      states: { shafts: cbShafts.getState(), ripple: cbRipple.getState(), atm: cbAtm.getState() },
+      stats: { shafts: cbShafts.getStats(), ripple: cbRipple.getStats(), atm: cbAtm.getStats() },
+      uniforms: { shaftA: cbShafts.uniforms.uShaftA.value.toArray(), shaftB: cbShafts.uniforms.uShaftB.value.toArray(), rippleA: cbRipple.uniforms.uRippleA.value.toArray(), rippleB: cbRipple.uniforms.uRippleB.value.toArray() },
+      t0: CB_T0,
+    };
+  };
+  V.disposeAll = function disposeAll() {
+    V.freeze = true;
+    const out = { reports: [], secondIdentical: true, allDisposed: true };
+    const push = (kind, h) => {
+      const r = h.dispose(); const r2 = h.dispose();
+      out.reports.push({ kind, report: r, same: r === r2 });
+      if (r2 !== r) out.secondIdentical = false;
+      if (!r || r.disposed !== true) out.allDisposed = false;
+    };
+    push('shafts_catacomb', shMgrs.catacomb); push('shafts_sanctum', shMgrs.sanctum); push('shafts_crypt', shMgrs.crypt);
+    push('ripple_puddle', rpMgr);
+    push('phase_1', atm1); push('phase_2', atm2); push('phase_3', atm3);
+    push('comb_shafts', cbShafts); push('comb_ripple', cbRipple); push('comb_phase', cbAtm);
+    out.groupsRemoved = SH_KEYS.every((k) => shMgrs[k].group.parent === null && shMgrs[k].group.children.length === 0)
+      && rpMgr.group.parent === null && rpMgr.group.children.length === 0
+      && cbShafts.group.parent === null && cbShafts.group.children.length === 0
+      && cbRipple.group.parent === null && cbRipple.group.children.length === 0;
+    const sceneRestored = (ar) => (ar.scene.fog.color.getHexString() === AR_ORIG.fog && ar.scene.background.getHexString() === AR_ORIG.sky
+      && ar.keyLight.color.getHexString() === AR_ORIG.key && Math.abs(ar.keyLight.intensity - AR_ORIG.int) < 1e-6 && Math.abs(ar.scene.fog.density - AR_ORIG.dens) < 1e-9);
+    out.atmospheresRestored = sceneRestored(ar1) && sceneRestored(ar2) && sceneRestored(ar3)
+      && cbScene.fog.color.getHexString() === CB_ORIG.fog && cbScene.background.getHexString() === CB_ORIG.sky
+      && cbKey.color.getHexString() === CB_ORIG.key && Math.abs(cbKey.intensity - CB_ORIG.int) < 1e-6 && Math.abs(cbScene.fog.density - CB_ORIG.dens) < 1e-9;
+    out.managersDisposed = [shMgrs.catacomb, shMgrs.sanctum, shMgrs.crypt, rpMgr, atm1, atm2, atm3, cbShafts, cbRipple, cbAtm].every((m) => m.getStats().disposed === true);
+    return out;
+  };
+  V.renderAll = renderAll;
+  V._debug = { renderer, shMgrs, rpMgr, atm1, atm2, atm3, cbShafts, cbRipple, cbAtm, shMats, rpMats, cbMats, SH_ROIS, RP_ROIS, CB_ROIS, CELL_SPECS, statsRect, diffPixels, captureAll, grabRect, renderAll, renderShaftsCell, renderRipplesCell, renderPhaseCell, renderCombinedCell, SH_T0, CB_T0, ORIG: { AR_ORIG, CB_ORIG } };
+  V.info = info;
+  V.stage = 'ready';
+  V.ready = true;
+
+  /* ════════════ 실시간 루프 ════════════ */
+  function tick() {
+    if (V.ready && !V.freeze) renderAll();
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+  const el = document.getElementById('err');
+  if (el) el.textContent = V.error;
+  console.error(e);
+}
+</script>
+</body>
+</html>

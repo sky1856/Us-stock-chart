@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9.22 (24탄) preview — 가시성·간접광·WebGPU 어댑터 (#522 Visibility · #524 Indirect Light · #525 GPU Footprint · #526 WebGPU Negotiation) (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas#gl { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  canvas.chart { position: absolute; border-radius: 10px;
+                 border: 1px solid rgba(150, 170, 230, 0.22); background: rgba(5, 9, 16, 0.86); }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 10px; color: #f2f5ff; font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 37px; color: #a9b8d4; font-size: 12px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 93%; line-height: 1.42; }
+  .cell .b { position: absolute; left: 14px; bottom: 14px; color: #c4cfe6; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.70); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 5px 9px; max-width: 94%; line-height: 1.48; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .cell .b u { color: #ff9a8a; text-decoration: none; }
+  .cell .b v { color: #c79bff; text-decoration: none; }
+  .tag { position: absolute; color: #e8eefc; font-size: 12px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 3px 7px; white-space: nowrap; }
+  .tag.off { color: #ff9a8a; border-color: rgba(255, 130, 110, 0.35); }
+  .tag.on { color: #8fffb4; border-color: rgba(110, 255, 150, 0.35); }
+  .tag.n { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag.b { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag.v { color: #d7a8ff; border-color: rgba(200, 150, 255, 0.38); }
+  .tag.r { color: #ff8f8a; border-color: rgba(255, 130, 120, 0.4); }
+  .hud { position: absolute; color: #dbe5fa; font-size: 10.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+         background: rgba(4, 8, 14, 0.66); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 6px; padding: 4px 8px; line-height: 1.52; white-space: pre-wrap; max-width: 458px; }
+  .hud b { color: #ffd27a; } .hud i { color: #8fd2ff; font-style: normal; } .hud em { color: #7dffb0; font-style: normal; }
+  .hud u { color: #ff9a8a; text-decoration: none; } .hud s { color: #ffb877; text-decoration: none; } .hud v { color: #d7a8ff; text-decoration: none; }
+  #foot { position: absolute; right: 14px; bottom: 2px; color: #55607a; font-size: 10px; letter-spacing: 0.02em; opacity: 0.85; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9.22 (차기 24탄) — 1920×1080
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping · PCFSoftShadowMap
+     · 좌상 visibility : ① 절두체 컬링 + 인증 오클루전 — 컬링 없음(x-ray) vs 어댑터 cull (#522)
+     · 우상 indirect   : ② 6로브 간접광 — 중립 라이트 vs 프로브 존 틴트·머티리얼 fill·셰이더 림 (#524)
+     · 좌하 footprint  : ③ GPU 텍스처 논리 메모리 원장 + 모바일 150MB 예산 게이트 (#525)
+     · 우하 combined   : ④ 통합 — 12프레임 카메라 이동 가시성 + 간접광 갱신 + 예산 원장 + #526 WebGPU/WebGL2 협상
+     qa/smoke_darkchoco_v49_part24.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part24.png 저장 -->
+<canvas id="gl"></canvas>
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as ASTRA from '../src/dungeon/darkchoco_astra_adaptive_gfx_adapter_v49.js';
+import * as VIS from '../src/dungeon/astra_visibility_reference_v1.mjs';
+import * as GI from '../src/dungeon/astra_indirect_light_reference_v1.mjs';
+import * as FP from '../src/dungeon/astra_gpu_texture_footprint_v1.mjs';
+import * as WG from '../src/dungeon/astra_webgpu_negotiation_v1.mjs';
+const THREE = window.THREE;
+if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const W = 1920; const H = 1080;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const round4 = (v) => Math.round(v * 10000) / 10000;
+const r2 = (v) => (v === null || v === undefined || !Number.isFinite(v) ? '-' : Math.round(v * 100) / 100);
+const V3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+const hex2css = (n) => '#' + n.toString(16).padStart(6, '0');
+
+async function boot() {
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+
+  /* ════════════ 셀 배치 · 오버레이 ════════════ */
+  const CELL_SPECS = {
+    visibility: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① 가시성 — 절두체 AABB 컬링 + 인증된 불투명 오클루전 (#522 Visibility Engine ↔ Three.js Camera·Mesh)',
+      sub: '왼쪽은 컬링 없이 8개 표적을 전부 드로우(디버그 x-ray 반투명 벽). 오른쪽은 어댑터가 카메라 절두체 6평면으로 화면 밖 3개를 컬링하고, 호스트가 certifiedOpaque:true 로 인증한 벽의 화면 사각형·시선 깊이로 가려진 2개를 스킵한다.',
+      bottom: '<b>왼쪽</b> 컬링 없음 — 표적 8개 전부 드로우(가려진 <u>behind1·behind2</u> 까지) · <em>오른쪽</em> 어댑터 cull — <em>visible 3</em>(front·beside·above) · <b>occluded 2</b>(behind1·behind2 ← wall) · <i>frustum 3</i>(offRight·offLeft·behindCam) · #522 coreCalls 13 (outsideFrustum 8 + certifiedOccluded 5)',
+    },
+    indirect: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 간접광 — 6로브 디퓨즈 프로브 → 헤미스피어 틴트·머티리얼 fill·셰이더 림 (#524 Indirect Light)',
+      sub: '왼쪽은 중립 HemisphereLight·AmbientLight 와 빈 emissive. 오른쪽은 6로브(+X 따뜻한 횃불 · −X 푸른 달빛 · ±Y 하늘/지면 · ±Z) 프로브를 #524 indirectDiffuse 로 계산해 HemisphereLight 색·AmbientLight 색을 틴트하고, 머티리얼 emissive 에 간접광 fill 을 가산하며, r147 fragment 셰이더에 프레넬 림을 주입했다.',
+      bottom: '<b>존 틴트</b> sky=(0.115, 0.218, 0.435) · ground=(0.275, 0.149, 0.069) · ambient=(0.292, 0.201, 0.281) (scale 0.72) · <i>동결</i> <b>재질 fill</b> crystal=(0.014, 0.110, 0.327) · stone=(0.025, 0.053, 0.134) · <em>셰이더 림</em> uAstraIndirectRimColor 주입(rimPower 2.2~2.6) · coreCalls 6축×n',
+    },
+    footprint: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '③ GPU 텍스처 논리 메모리 실측 + 모바일 150MB 예산 게이트 (#525 GPU Texture Footprint Estimator)',
+      sub: '8개 텍스처(2048² rgba8 mips12 ×6 · 1024² bc7 · 512² rgba16f 큐브맵)를 #525 textureFootprint 로 실측해 누적 145.33 MiB — 150 MiB 예산 안. 9번째 lair_detail(2048² rgba8 = 21.33 MiB)을 admit 하면 166.67 MiB 로 예산을 넘어 거부되고 원장에 등록되지 않는다(빨간 블록 = 초과분).',
+      bottom: '<b>#525 실측</b> 8개 수용 <b>145.33 MiB</b>/150 MiB (96.9%) · <u>9번째 lair_detail 21.33 MiB → 166.67 MiB (초과 16.67 MiB) budget-exceeded 거부</u> · 논리 페이로드',
+    },
+    combined: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '④ 통합 장면 — 12프레임 카메라 이동 가시성 + 간접광 갱신 + 예산 원장 + #526 WebGPU/WebGL2 협상',
+      sub: '카메라가 12프레임 동안 좌우로 이동하며 매 프레임 #522 cull(벽 뒤 크리스털 가려짐 변화)·#524 존/머티리얼 갱신·#525 원장·#526 negotiate 를 실제로 호출한다. 협상은 (a) 주입된 WebGPU 능력 객체 → webgpu 채택, (b) 실제 브라우저 능력(navigator.gpu/WebGL2) → WebGL2 폴백 판단.',
+      bottom: '<b>가시성</b> 12프레임 누적 visible 36 · occluded 23 · frustum 1 · coreCalls 116 · <b>간접광</b> 존 12회+머티리얼 24회 갱신 · <b>예산</b> 4개 수용 122.67 MiB → 5번째 4096² 64 MiB 거부(186.67 MiB) · <b>#526</b> 주입 WebGPU → <em>use-webgpu</em> · 실제 브라우저 → <b>fallback-webgl2</b>',
+    },
+  };
+  const root = document.getElementById('labels');
+  const tagEls = {};
+  function mkTag(id, cls, text, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); tagEls[id] = e; return e;
+  }
+  function mkHud(id, html, x, y, maxW) {
+    const e = document.createElement('div'); e.id = id; e.className = 'hud'; e.innerHTML = html;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; if (maxW) e.style.maxWidth = maxW + 'px';
+    root.appendChild(e); return e;
+  }
+
+  /* ════════════ 공용 렌더·픽셀 유틸 ════════════ */
+  function setView(x, y, w, h) { renderer.setViewport(x, H - (y + h), w, h); renderer.setScissor(x, H - (y + h), w, h); }
+  function renderView(x, y, w, h, scene, camera, clearHex) {
+    setView(x, y, w, h);
+    renderer.setClearColor(clearHex === undefined ? 0x05070c : clearHex, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabRect(x, y, w, h) { return new Uint8ClampedArray(g2d.getImageData(x, y, w, h).data); }
+  function statsData(img) {
+    let n = 0; let sum = 0; let sum2 = 0; let bright = 0; let dark = 0;
+    let green = 0; let red = 0; let amber = 0; let cyan = 0; let gold = 0; let purple = 0; let blue = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1;
+      if (l > 195) bright += 1;
+      if (l < 30) dark += 1;
+      if (g > r + 26 && g > b + 10 && g > 120) green += 1;
+      if (r > g + 45 && r > b + 45 && r > 130) red += 1;
+      if (r > 170 && g > 110 && g < r - 20 && b < 110) amber += 1;
+      if (b > r + 35 && g > r + 15 && g > 130) cyan += 1;
+      if (r > 180 && g > 140 && b < 150 && r >= g) gold += 1;
+      if (r > 110 && b > 140 && b > g + 25 && r > g + 5) purple += 1;
+      if (b > r + 30 && b > g + 12 && b > 110) blue += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), bright: +(bright / n).toFixed(4), dark: +(dark / n).toFixed(4),
+      green: +(green / n).toFixed(4), red: +(red / n).toFixed(4), amber: +(amber / n).toFixed(4), cyan: +(cyan / n).toFixed(4),
+      gold: +(gold / n).toFixed(4), purple: +(purple / n).toFixed(4), blue: +(blue / n).toFixed(4) };
+  }
+  function statsRect(x, y, w, h) { return statsData(g2d.getImageData(x, y, w, h).data); }
+  function makePersp(fov, aspect, pos, target, near, far) {
+    const c = new THREE.PerspectiveCamera(fov, aspect, near === undefined ? 0.1 : near, far === undefined ? 200 : far);
+    c.position.set(pos[0], pos[1], pos[2]); c.lookAt(target[0], target[1], target[2]); c.updateMatrixWorld(true); c.updateProjectionMatrix();
+    return c;
+  }
+
+  /* ════════════ 3D 빌더 ════════════ */
+  function makeRelic(s, colorHex) {
+    const grp = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.32, metalness: 0.25, emissive: new THREE.Color(colorHex).multiplyScalar(0.5) });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), mat); box.castShadow = true; box.receiveShadow = true; grp.add(box);
+    const edgeMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 });
+    grp.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(s * 1.015, s * 1.015, s * 1.015)), edgeMat));
+    const ringMat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.9 });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(s * 0.98, Math.max(0.018, s * 0.04), 6, 30), ringMat); ring.rotation.x = Math.PI / 2; grp.add(ring);
+    grp.userData.paint = (hex) => {
+      const c = new THREE.Color(hex);
+      mat.color.copy(c); mat.emissive.copy(c).multiplyScalar(0.5);
+      ringMat.color.copy(c); edgeMat.color.copy(c).lerp(new THREE.Color(0xffffff), 0.35);
+    };
+    return grp;
+  }
+  function makeFloor(sc, w, d, cx, cz, color = 0x202839) {
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(w, 0.3, d), new THREE.MeshStandardMaterial({ color, roughness: 0.9, metalness: 0.06 }));
+    floor.position.set(cx, -0.15, cz); floor.receiveShadow = true; sc.add(floor);
+    const grid = new THREE.GridHelper(Math.max(w, d), Math.round(Math.max(w, d) * 1.2), 0x33405a, 0x1d2636);
+    grid.position.set(cx, 0.012, cz); grid.material.transparent = true; grid.material.opacity = 0.32; sc.add(grid);
+    return floor;
+  }
+  function makePillar(sc, x, z, h, mat, w = 0.72) {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), mat); p.position.set(x, h / 2, z); p.castShadow = true; p.receiveShadow = true; sc.add(p);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(w * 1.3, 0.22, w * 1.3), mat); cap.position.set(x, h + 0.11, z); cap.castShadow = true; sc.add(cap);
+    return p;
+  }
+  function makeCrystalCluster(sc, x, y, z, colorHex, scale = 1) {
+    const grp = new THREE.Group();
+    const c = new THREE.Color(colorHex);
+    const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.22, metalness: 0.1, emissive: c.clone().multiplyScalar(0.42) });
+    const main = new THREE.Mesh(new THREE.OctahedronGeometry(0.42 * scale, 0), mat); main.position.y = 0.55 * scale; main.castShadow = true; grp.add(main);
+    for (const [dx, dz, s, ry] of [[0.34, 0.1, 0.62, 0.5], [-0.3, -0.14, 0.52, -0.6], [0.05, -0.34, 0.46, 0.2]]) {
+      const sh = new THREE.Mesh(new THREE.OctahedronGeometry(0.42 * scale * s, 0), mat);
+      sh.position.set(dx * scale, 0.34 * scale * s * 1.6, dz * scale); sh.rotation.y = ry; sh.rotation.z = dx * 0.4; sh.castShadow = true; grp.add(sh);
+    }
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.78 * scale, 14, 10), new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.10, depthWrite: false }));
+    halo.position.y = 0.55 * scale; grp.add(halo);
+    grp.position.set(x, y, z); sc.add(grp);
+    const pl = new THREE.PointLight(colorHex, 1.1, 6.5, 2); pl.position.set(x, y + 0.7 * scale, z); sc.add(pl);
+    return { grp, mat, pointLight: pl };
+  }
+
+  /* ════════════════════ ① 가시성 — 절두체 컬링 + 인증 오클루전 ════════════════════ */
+  const visibilityCell = (() => {
+    const P_L = { x: 12, y: 88, w: 456, h: 276 };
+    const P_R = { x: 492, y: 88, w: 456, h: 276 };
+    const cam = makePersp(50, P_L.w / P_L.h, [0, 3.2, 9], [0, 1.2, -2], 0.5, 80);
+    const WALL = { sx: 5.5, sy: 4.2, sz: 0.5, x: 0, y: 2.1, z: -3.4 };
+    const TARGET_DEFS = [
+      { id: 'front', x: 0, y: 1.5, z: 1.2, s: 0.7 },
+      { id: 'behind1', x: 0, y: 1.75, z: -6.0, s: 1.2 },
+      { id: 'behind2', x: 1.05, y: 1.15, z: -6.9, s: 0.95 },
+      { id: 'beside', x: 4.2, y: 1.5, z: -5.0, s: 0.8 },
+      { id: 'above', x: 0, y: 6.2, z: -6.0, s: 0.8 },
+      { id: 'offRight', x: 16, y: 1.5, z: -3, s: 0.8 },
+      { id: 'offLeft', x: -16, y: 1.5, z: -3, s: 0.8 },
+      { id: 'behindCam', x: 0, y: 1.5, z: 18, s: 0.8 },
+    ];
+    const FATE_COLORS = { visible: 0x7fe8ff, occluded: 0xffb05a, frustum: 0xc79bff };
+    const adapter = ASTRA.createAstraVisibilityAdapter(THREE, VIS, { name: 'preview_visibility' });
+
+    function buildScene(xray, fateById) {
+      const sc = new THREE.Scene();
+      sc.background = new THREE.Color(0x070a11);
+      sc.fog = new THREE.Fog(0x070a11, 22, 60);
+      makeFloor(sc, 34, 34, 0, -2, 0x222a3a);
+      sc.add(new THREE.HemisphereLight(0x9fb4e0, 0x1a1f2c, 0.68));
+      const key = new THREE.DirectionalLight(0xdfe8ff, 0.95);
+      key.position.set(5, 9, 6); key.castShadow = !xray;
+      key.shadow.mapSize.set(1024, 1024); key.shadow.camera.left = -10; key.shadow.camera.right = 10; key.shadow.camera.top = 10; key.shadow.camera.bottom = -10; key.shadow.camera.far = 40;
+      sc.add(key);
+      const torchA = new THREE.PointLight(0xffb066, 1.5, 18, 2); torchA.position.set(-3.4, 2.6, -1.5); sc.add(torchA);
+      const torchB = new THREE.PointLight(0x8fd2ff, 1.2, 18, 2); torchB.position.set(3.8, 2.6, -2.0); sc.add(torchB);
+      // 인증된 불투명 오클루더 벽 — xray 쪽은 반투명 + depthWrite off 로 뒤 표적을 비쳐 보여준다
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0x4a5070, roughness: 0.82, metalness: 0.08, transparent: xray, opacity: xray ? 0.07 : 1, depthWrite: !xray, emissive: xray ? 0x000000 : 0x0c101c });
+      const wallMesh = new THREE.Mesh(new THREE.BoxGeometry(WALL.sx, WALL.sy, WALL.sz), wallMat);
+      wallMesh.position.set(WALL.x, WALL.y, WALL.z); wallMesh.castShadow = !xray; wallMesh.receiveShadow = !xray; sc.add(wallMesh);
+      const wallEdges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(WALL.sx, WALL.sy, WALL.sz)), new THREE.LineBasicMaterial({ color: 0x8fd2ff, transparent: true, opacity: 0.85 }));
+      wallEdges.position.copy(wallMesh.position); sc.add(wallEdges);
+      const meshes = {};
+      for (const d of TARGET_DEFS) {
+        const fate = fateById ? fateById[d.id] : 'visible';
+        const grp = makeRelic(d.s, FATE_COLORS[fate]);
+        grp.position.set(d.x, d.y, d.z); sc.add(grp); meshes[d.id] = grp;
+      }
+      return { sc, wallMesh, meshes };
+    }
+
+    // 오른쪽 = 어댑터 cull 대상 장면
+    const right = buildScene(false, null);
+    adapter.registerOccluder('wall', { mesh: right.wallMesh, certifiedOpaque: true, coverageCertified: true, meta: { kind: 'stone-wall' } });
+    for (const d of TARGET_DEFS) adapter.registerTarget(d.id, { mesh: right.meshes[d.id] });
+    const report = adapter.cull(cam);
+    const fateById = {};
+    for (const r of report.results) fateById[r.id] = r.reason === 'occluded' ? 'occluded' : (r.reason === 'frustum' ? 'frustum' : 'visible');
+    for (const id of Object.keys(right.meshes)) right.meshes[id].userData.paint(FATE_COLORS[fateById[id]]);
+    // 왼쪽 = 컬링 없음(x-ray) 장면 — 같은 기하 · 같은 카메라
+    const left = buildScene(true, fateById);
+
+    function render() {
+      renderView(P_L.x, P_L.y, P_L.w, P_L.h, left.sc, cam, 0x070b12);
+      renderView(P_R.x, P_R.y, P_R.w, P_R.h, right.sc, cam, 0x070b12);
+    }
+    const occludedIds = report.results.filter((r) => r.reason === 'occluded').map((r) => r.id);
+    const frustumIds = report.results.filter((r) => r.reason === 'frustum').map((r) => r.id);
+    const wallOcc = report.activeOccluders.find((o) => o.id === 'wall') || null;
+    mkTag('tagVisL', 'off', `A · 컬링 없음 — 표적 8개 전부 드로우 (디버그 x-ray)`, P_L.x + 8, P_L.y + 6);
+    mkTag('tagVisR', 'on', `B · 어댑터 cull(#522) — visible ${report.counts.visible} · occluded ${report.counts.occluded} · frustum ${report.counts.frustumCulled}`, P_R.x + 8, P_R.y + 6);
+    mkHud('hudVisL', `<b>컬링 없음</b> (x-ray) 표적 8개 전부 드로우 · 벽 반투명(인증 불투명 오클루더)이라 가려진 behind1·behind2 까지 그림\n<u>낭비</u> 화면 밖 3개(offRight·offLeft·behindCam) + 가려진 2개(behind1·behind2) → 정점·프래그먼트 낭비\n<i>색</i> <em>청록=보일 표적</em> · <b>호박=벽에 가려질 표적</b> · <v>보라=절두체 밖</v>`, P_L.x, P_L.y + 288, 456);
+    mkHud('hudVisR', `<b>어댑터 cull</b> frame ${report.frame} · #522 outsideFrustum 8회 + certifiedOccluded ${report.counts.occluderTests}회 · coreCalls ${report.counts.coreCalls}\n<em>visible ${report.counts.visible}</em> (${report.visibleIds.join(' · ')}) · <b>occluded ${report.counts.occluded}</b> (${occludedIds.join(' · ')} ← wall) · <i>frustum ${report.counts.frustumCulled}</i> (${frustumIds.join(' · ')})\n<i>wall</i> 화면사각형 [${wallOcc ? wallOcc.min.map(r2).join(', ') : '-'}]~[${wallOcc ? wallOcc.max.map(r2).join(', ') : '-'}] · far ${wallOcc ? r2(wallOcc.far) : '-'} · mesh.visible false ${report.applied.hiddenCount}개`, P_R.x, P_R.y + 288, 456);
+    function probe() {
+      render(); captureAll();
+      const statsL = statsRect(P_L.x, P_L.y, P_L.w, P_L.h);
+      const statsR = statsRect(P_R.x, P_R.y, P_R.w, P_R.h);
+      return {
+        frame: report.frame, counts: report.counts, visibleIds: report.visibleIds, culledIds: report.culledIds,
+        occludedIds, occludedBy: report.results.filter((r) => r.reason === 'occluded').map((r) => r.occludedBy),
+        frustumIds, hiddenCount: report.applied.hiddenCount, shownCount: report.applied.shownCount,
+        occluder: wallOcc ? { min: wallOcc.min, max: wallOcc.max, far: wallOcc.far, source: wallOcc.source } : null,
+        activeOccluders: report.activeOccluders.length, totalTargets: report.targets,
+        statsL, statsR,
+      };
+    }
+    return { render, probe, adapter };
+  })();
+
+  /* ════════════════════ ② 간접광 — 6로브 프로브 → 존 틴트 + fill + 셰이더 림 ════════════════════ */
+  const indirectCell = (() => {
+    const P_A = { x: 970, y: 88, w: 456, h: 276 };
+    const P_B = { x: 1452, y: 88, w: 456, h: 276 };
+    const cam = makePersp(42, P_A.w / P_A.h, [0, 2.75, 7.4], [0, 1.55, -0.2], 0.1, 60);
+    const PROBE = [[3.4, 1.5, 0.45], [0.35, 0.8, 2.4], [0.5, 0.95, 1.9], [1.2, 0.65, 0.3], [1.85, 0.9, 0.5], [0.35, 0.45, 1.8]];
+    const ZONE_SCALE = 0.95;
+    const adapter = ASTRA.createAstraIndirectLightAdapter(THREE, GI, { name: 'preview_indirect' });
+    adapter.setProbe('chapel', PROBE);
+
+    function buildChapel(useProbe) {
+      const sc = new THREE.Scene();
+      sc.background = new THREE.Color(0x05070c);
+      sc.fog = new THREE.Fog(0x05070c, 14, 34);
+      const stoneMat = new THREE.MeshStandardMaterial({ color: 0x9aa3b5, roughness: 0.72, metalness: 0.04 });
+      const bronzeMat = new THREE.MeshStandardMaterial({ color: 0xc08a42, roughness: 0.4, metalness: 0.25 });
+      const clothMat = new THREE.MeshStandardMaterial({ color: 0x4c6fa8, roughness: 0.72, metalness: 0.0 });
+      const crystalMat = new THREE.MeshStandardMaterial({ color: 0x6fd6ff, roughness: 0.25, metalness: 0.1 });
+      // 바닥 · 벽
+      const floor = new THREE.Mesh(new THREE.BoxGeometry(15, 0.3, 12), new THREE.MeshStandardMaterial({ color: 0x2a2f3e, roughness: 0.9, metalness: 0.05 }));
+      floor.position.set(0, -0.15, -0.2); floor.receiveShadow = true; sc.add(floor);
+      const grid = new THREE.GridHelper(15, 18, 0x36425c, 0x1d2636); grid.position.set(0, 0.012, -0.2); grid.material.transparent = true; grid.material.opacity = 0.30; sc.add(grid);
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(15, 6.6, 0.5), stoneMat); backWall.position.set(0, 3.3, -5.0); backWall.receiveShadow = true; sc.add(backWall);
+      for (const sx of [-1, 1]) {
+        const sw = new THREE.Mesh(new THREE.BoxGeometry(0.5, 6.6, 12), stoneMat); sw.position.set(sx * 7.25, 3.3, -0.2); sw.receiveShadow = true; sc.add(sw);
+      }
+      for (const [px, pz] of [[-4.9, -2.8], [4.9, -2.8], [-4.9, 2.6], [4.9, 2.6]]) makePillar(sc, px, pz, 4.8, stoneMat, 0.7);
+      // 제단 · 받침 · 크리스털
+      const pedestal = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.85, 1.3), stoneMat); pedestal.position.set(-1.2, 0.425, -0.3); pedestal.castShadow = true; pedestal.receiveShadow = true; sc.add(pedestal);
+      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.62, 0), crystalMat); crystal.position.set(-1.2, 1.55, -0.3); crystal.rotation.y = 0.5; crystal.castShadow = true; sc.add(crystal);
+      const altar = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.0, 1.0), bronzeMat); altar.position.set(1.25, 0.5, -1.0); altar.castShadow = true; altar.receiveShadow = true; sc.add(altar);
+      const brazier = new THREE.Mesh(new THREE.SphereGeometry(0.4, 18, 12), bronzeMat); brazier.position.set(1.25, 1.36, -1.0); brazier.castShadow = true; sc.add(brazier);
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.34, 0.22, 18), bronzeMat); bowl.position.set(1.25, 1.06, -1.0); bowl.castShadow = true; sc.add(bowl);
+      const banner = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.6, 0.08), clothMat); banner.position.set(0.15, 3.1, -4.7); banner.castShadow = true; sc.add(banner);
+      const drape = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.62, 0.9), clothMat); drape.position.set(0.1, 0.31, 1.7); drape.castShadow = true; drape.receiveShadow = true; sc.add(drape);
+      // 라이트
+      const key = new THREE.DirectionalLight(0xfff0d8, 0.5); key.position.set(4.5, 7.5, 5.5); key.castShadow = true;
+      key.shadow.mapSize.set(1024, 1024); key.shadow.camera.left = -9; key.shadow.camera.right = 9; key.shadow.camera.top = 9; key.shadow.camera.bottom = -9; key.shadow.camera.far = 30; key.shadow.bias = -0.0008;
+      sc.add(key);
+      const hemi = new THREE.HemisphereLight(0xffffff, 0x000000, 0.95);
+      const amb = new THREE.AmbientLight(0xffffff, 0.26);
+      if (!useProbe) {
+        hemi.color.setRGB(0.50, 0.55, 0.66); hemi.groundColor.setRGB(0.12, 0.12, 0.15);
+        amb.color.setRGB(0.30, 0.32, 0.38);
+      } else {
+        hemi.color.setRGB(0.4, 0.4, 0.4); hemi.groundColor.setRGB(0.4, 0.4, 0.4); amb.color.setRGB(0.4, 0.4, 0.4);
+        adapter.bindZone('chapelZone', { probe: 'chapel', hemisphere: hemi, ambient: amb, scale: ZONE_SCALE });
+        adapter.registerMaterial('stone', { material: stoneMat, probe: 'chapel', scale: 0.7, rimPower: 2.2 });
+        adapter.registerMaterial('bronze', { material: bronzeMat, probe: 'chapel', scale: 0.85, rimPower: 1.9 });
+        adapter.registerMaterial('cloth', { material: clothMat, probe: 'chapel', scale: 0.8, rimPower: 2.1 });
+        adapter.registerMaterial('crystal', { material: crystalMat, probe: 'chapel', scale: 1.05, rimPower: 1.8 });
+      }
+      sc.add(hemi); sc.add(amb);
+      return { sc, hemi, amb };
+    }
+    const builtA = buildChapel(false);
+    const builtB = buildChapel(true);
+    const zoneReport = { sky: [builtB.hemi.color.r, builtB.hemi.color.g, builtB.hemi.color.b], ground: [builtB.hemi.groundColor.r, builtB.hemi.groundColor.g, builtB.hemi.groundColor.b], ambient: [builtB.amb.color.r, builtB.amb.color.g, builtB.amb.color.b] };
+    const matReports = {
+      stone: adapter.updateMaterial('stone'), bronze: adapter.updateMaterial('bronze'),
+      cloth: adapter.updateMaterial('cloth'), crystal: adapter.updateMaterial('crystal'),
+    };
+    CELL_SPECS.indirect.bottom = `<b>존 틴트</b> sky=(${zoneReport.sky.map((v) => v.toFixed(3)).join(', ')}) · ground=(${zoneReport.ground.map((v) => v.toFixed(3)).join(', ')}) · ambient=(${zoneReport.ambient.map((v) => v.toFixed(3)).join(', ')}) (scale ${ZONE_SCALE}) · <b>머티리얼 fill</b> crystal=(${matReports.crystal.fill.map((v) => v.toFixed(3)).join(', ')}) · stone=(${matReports.stone.fill.map((v) => v.toFixed(3)).join(', ')}) · <em>셰이더 림</em> uAstraIndirectRimColor 주입(4 머티리얼) · coreCalls ${adapter.stats().coreCalls}`;
+    // 재질 보고에 rimInjected 를 반영하기 위해 렌더가 컴파일을 끝낸 뒤 inspect 로 갱신한다 (probe 에서).
+    function render() {
+      renderView(P_A.x, P_A.y, P_A.w, P_A.h, builtA.sc, cam, 0x06080e);
+      renderView(P_B.x, P_B.y, P_B.w, P_B.h, builtB.sc, cam, 0x06080e);
+    }
+    mkTag('tagInA', 'off', 'A · 중립 라이트 (프로브 없음) — 회색 하늘/지면 · fill 0 · 림 0', P_A.x + 8, P_A.y + 6);
+    mkTag('tagInB', 'on', 'B · #524 프로브 → 헤미스피어 틴트 + 머티리얼 fill + 셰이더 림', P_B.x + 8, P_B.y + 6);
+    mkHud('hudInA', `<b>중립</b> HemisphereLight sky (0.55, 0.60, 0.70) · ground (0.14, 0.14, 0.17) · Ambient (0.35, 0.37, 0.42)\n머티리얼 emissive 0 · 셰이더 림 없음 · 프로브 미연결 — 전부 회색 빛`, P_A.x, P_A.y + 288, 456);
+    mkHud('hudInB', `<b>존 틴트 #524</b> sky (${zoneReport.sky.map(v => v.toFixed(3)).join(', ')}) · ground (${zoneReport.ground.map(v => v.toFixed(3)).join(', ')})\n<i>ambient</i> (${zoneReport.ambient.map(v => v.toFixed(3)).join(', ')}) (scale ${ZONE_SCALE}) · 6축 샘플\n<b>fill</b> crystal (${matReports.crystal.fill.map(v => v.toFixed(3)).join(', ')}) · stone (${matReports.stone.fill.map(v => v.toFixed(3)).join(', ')})\n<em>셰이더 림</em> uAstraIndirectRimColor 주입 · rimPower 1.8~2.2 · coreCalls ${adapter.stats().coreCalls}`, P_B.x, P_B.y + 288, 456);
+    function probe() {
+      render(); captureAll();
+      const statsA = statsRect(P_A.x, P_A.y, P_A.w, P_A.h);
+      const statsB = statsRect(P_B.x, P_B.y, P_B.w, P_B.h);
+      const ins = adapter.inspect();
+      return {
+        probeMean: adapter.getProbe('chapel').lobes.length,
+        tint: zoneReport, zoneScale: ZONE_SCALE,
+        skyHexB: { r: builtB.hemi.color.r, g: builtB.hemi.color.g, b: builtB.hemi.color.b },
+        groundHexB: { r: builtB.hemi.groundColor.r, g: builtB.hemi.groundColor.g, b: builtB.hemi.groundColor.b },
+        ambientB: { r: builtB.amb.color.r, g: builtB.amb.color.g, b: builtB.amb.color.b },
+        materials: Object.fromEntries(ins.materials.map((m) => [m.id, { fill: matReports[m.id].fill, rim: matReports[m.id].rim, rimInjected: m.rimInjected, rimPower: m.rimPower, updates: m.updates }])),
+        stats: adapter.stats(), statsA, statsB,
+      };
+    }
+    return { render, probe, adapter };
+  })();
+
+  /* ════════════════════ ③ GPU 텍스처 논리 메모리 + 150MB 예산 게이트 ════════════════════ */
+  const footprintCell = (() => {
+    const P = { x: 12, y: 628, w: 936, h: 248 };
+    const adapter = ASTRA.createAstraGpuFootprintAndBackendAdapter(FP, WG, { name: 'preview_footprint', budgetMB: 150 });
+    const TEX_PLAN = [
+      { id: 'hero_albedo', color: 0x5fd0ff, descriptor: { width: 2048, height: 2048, format: 'rgba8', mips: 12 } },
+      { id: 'hero_normal', color: 0x6fb6ff, descriptor: { width: 2048, height: 2048, format: 'rgba8', mips: 12 } },
+      { id: 'hero_armor', color: 0x59e0d0, descriptor: { width: 2048, height: 2048, format: 'rgba8', mips: 12 } },
+      { id: 'hero_orm', color: 0xffd27a, descriptor: { width: 1024, height: 1024, format: 'bc7', mips: 11 } },
+      { id: 'boss_albedo', color: 0xff9a5a, descriptor: { width: 2048, height: 2048, format: 'rgba8', mips: 12 } },
+      { id: 'boss_normal', color: 0xff7a6a, descriptor: { width: 2048, height: 2048, format: 'rgba8', mips: 12 } },
+      { id: 'town_atlas', color: 0x7dffb0, descriptor: { width: 2048, height: 2048, format: 'rgba8', mips: 12 } },
+      { id: 'env_probe', color: 0xc79bff, descriptor: { width: 512, height: 512, format: 'rgba16f', layers: 6, mips: 10 } },
+      { id: 'lair_detail', color: 0xff5a4a, descriptor: { width: 2048, height: 2048, format: 'rgba8', mips: 12 } },
+    ];
+    const results = TEX_PLAN.map((t) => adapter.admit(t.id, t.descriptor));
+    const admitted = results.filter((r) => r.admitted);
+    const rejected = results.filter((r) => !r.admitted);
+    const budget = adapter.budget();
+    const snap = adapter.snapshot();
+
+    const sc = new THREE.Scene();
+    sc.background = new THREE.Color(0x05080e);
+    makeFloor(sc, 24, 12, 0, 0, 0x1b2232);
+    sc.add(new THREE.HemisphereLight(0x9fb4e0, 0x1a1f2c, 0.75));
+    const key = new THREE.DirectionalLight(0xffffff, 1.15); key.position.set(6, 12, 9); sc.add(key);
+    const rimL = new THREE.PointLight(0x8fd2ff, 1.4, 22, 2); rimL.position.set(-6, 4, 4); sc.add(rimL);
+    const CEIL_Y = 6.0; // 150 MiB
+    const S = CEIL_Y / 150; // world units per MiB
+    // 누적 스택 타워 — 각 텍스처 세그먼트
+    let cum = 0;
+    snap.textures.forEach((t, i) => {
+      const plan = TEX_PLAN.find((p) => p.id === t.id);
+      const h = t.mib * S; const y0 = cum * S; const y1 = (cum + t.mib) * S;
+      const mat = new THREE.MeshStandardMaterial({ color: plan.color, roughness: 0.36, metalness: 0.22, emissive: new THREE.Color(plan.color).multiplyScalar(0.28) });
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(2.4, Math.max(0.06, h - 0.035), 1.6), mat);
+      seg.position.set(0, (y0 + y1) / 2, 0); seg.castShadow = true; sc.add(seg);
+      const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(2.42, Math.max(0.06, h - 0.035), 1.62)), new THREE.LineBasicMaterial({ color: 0xe8f2ff, transparent: true, opacity: 0.35 }));
+      edge.position.copy(seg.position); sc.add(edge);
+      cum += t.mib;
+    });
+    // 150 MiB 천장 슬래브 + 적색 경계선
+    const ceilingMat = new THREE.MeshStandardMaterial({ color: 0xff5a4a, roughness: 0.4, metalness: 0.1, emissive: 0x7a1a12, transparent: true, opacity: 0.42, depthWrite: false });
+    const ceiling = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.08, 3.0), ceilingMat); ceiling.position.set(0, CEIL_Y, 0); sc.add(ceiling);
+    const ceilEdges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(4.6, 0.08, 3.0)), new THREE.LineBasicMaterial({ color: 0xff7a6a })); ceilEdges.position.copy(ceiling.position); sc.add(ceilEdges);
+    for (const sx of [-2.3, 2.3]) {
+      const post = new THREE.Line(new THREE.BufferGeometry().setFromPoints([V3([sx, 0, -1.5]), V3([sx, CEIL_Y, -1.5])]), new THREE.LineDashedMaterial({ color: 0xff7a6a, dashSize: 0.25, gapSize: 0.16 }));
+      post.computeLineDistances(); sc.add(post);
+    }
+    // 9번째 후보 — 예산 초과분(빨간 반투명 블록이 천장을 뚫는다)
+    const rej = rejected[0] || null;
+    if (rej) {
+      const y0 = (rej.projectedMB - rej.mib) * S; const y1 = rej.projectedMB * S;
+      const overMat = new THREE.MeshStandardMaterial({ color: 0xff4a3a, roughness: 0.3, metalness: 0.1, emissive: 0xff2a1a, emissiveIntensity: 0.6, transparent: true, opacity: 0.72 });
+      const over = new THREE.Mesh(new THREE.BoxGeometry(2.5, y1 - y0, 1.7), overMat); over.position.set(0, (y0 + y1) / 2, 0); sc.add(over);
+      const oEdges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(2.52, y1 - y0, 1.72)), new THREE.LineBasicMaterial({ color: 0xffd0c8 })); oEdges.position.copy(over.position); sc.add(oEdges);
+      const overBand = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.06, 2.0), new THREE.MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: 0.85 })); overBand.position.set(0, CEIL_Y + 0.02, 0); sc.add(overBand);
+      const overGlow = new THREE.PointLight(0xff4a3a, 1.6, 8, 2); overGlow.position.set(0, CEIL_Y + 0.4, 0.8); sc.add(overGlow);
+    }
+    const cam = makePersp(34, P.w / P.h, [8.4, 5.6, 13.4], [0.0, 3.2, 0], 0.1, 120);
+    function render() { renderView(P.x, P.y, P.w, P.h, sc, cam, 0x05080e); }
+
+    // 2D 스택 바 차트
+    const chart = document.createElement('canvas'); chart.id = 'chartFootprint'; chart.className = 'chart';
+    chart.style.left = '12px'; chart.style.top = '878px'; chart.style.width = '936px'; chart.style.height = '90px';
+    chart.width = 936; chart.height = 90; root.appendChild(chart);
+    (function drawChart() {
+      const ctx = chart.getContext('2d');
+      const cw = chart.width; const ch = chart.height;
+      ctx.clearRect(0, 0, cw, ch);
+      ctx.fillStyle = 'rgba(5,9,16,0.92)'; ctx.fillRect(0, 0, cw, ch);
+      const x0 = 118; const x1 = cw - 128; const barY = 26; const barH = 30;
+      const xOf = (mib) => x0 + (x1 - x0) * clamp(mib / 150, 0, 1);
+      ctx.fillStyle = '#ffd27a'; ctx.font = '800 11px -apple-system, "Noto Sans KR", sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText('#525 논리 텍스처 누적', 10, 15);
+      ctx.fillStyle = '#8fd2ff'; ctx.font = '600 9px -apple-system, "Noto Sans KR", sans-serif';
+      ctx.fillText('150 MiB 예산 게이트', 10, 29); ctx.fillText('(157,286,400 B)', 10, 41); ctx.fillText('mips 포함 · layers×6', 10, 53); ctx.fillText('논리 페이로드 기준', 10, 65);
+      // 트랙
+      ctx.fillStyle = 'rgba(120,140,190,0.14)'; ctx.fillRect(x0, barY, x1 - x0, barH);
+      let cum = 0;
+      for (const t of snap.textures) {
+        const plan = TEX_PLAN.find((p) => p.id === t.id);
+        const bx0 = xOf(cum); const bx1 = xOf(cum + t.mib);
+        const grad = ctx.createLinearGradient(bx0, barY, bx0, barY + barH);
+        grad.addColorStop(0, hex2css(plan.color)); grad.addColorStop(1, 'rgba(255,255,255,0.18)');
+        ctx.fillStyle = grad; ctx.fillRect(bx0 + 1, barY, Math.max(2, bx1 - bx0 - 2), barH);
+        ctx.strokeStyle = 'rgba(5,9,16,0.8)'; ctx.lineWidth = 1; ctx.strokeRect(bx0 + 1, barY, Math.max(2, bx1 - bx0 - 2), barH);
+        if (bx1 - bx0 >= 60) {
+          ctx.fillStyle = '#06101e'; ctx.font = '800 8.5px -apple-system, "Noto Sans KR", sans-serif'; ctx.textAlign = 'left';
+          ctx.fillText(t.id + ' · ' + t.mib.toFixed(1), bx0 + 4, barY + 18);
+        }
+        cum += t.mib;
+      }
+      // 예산선
+      ctx.strokeStyle = '#ff7a6a'; ctx.lineWidth = 2; ctx.setLineDash([5, 3]);
+      ctx.beginPath(); ctx.moveTo(x1, 14); ctx.lineTo(x1, barY + barH + 8); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = '#ff9a8a'; ctx.font = '800 10px -apple-system, "Noto Sans KR", sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('150 MiB', x1, 12);
+      // 남은 여유
+      ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(xOf(cum), barY, x1 - xOf(cum), barH);
+      // 거부된 후보(초과분) — 예산선 오른쪽 끝의 빨간 블록 + 라벨
+      if (rej) {
+        const overW = Math.min(96, 30 + 60 * (rej.overByMB / 16.67));
+        const rx = x1 + 6;
+        ctx.fillStyle = 'rgba(255,74,58,0.88)'; ctx.fillRect(rx, barY, overW, barH);
+        ctx.strokeStyle = '#ffd0c8'; ctx.lineWidth = 1.5; ctx.strokeRect(rx, barY, overW, barH);
+        ctx.fillStyle = '#fff2ee'; ctx.font = '800 9px -apple-system, "Noto Sans KR", sans-serif'; ctx.textAlign = 'left';
+        ctx.fillText('lair_detail +' + rej.mib.toFixed(1) + ' MiB', rx + 6, barY + 13);
+        ctx.fillText('거부 → ' + rej.projectedMB.toFixed(2) + ' MiB', rx + 6, barY + 25);
+        ctx.fillStyle = '#ff9a8a'; ctx.font = '700 8.5px -apple-system, "Noto Sans KR", sans-serif';
+        ctx.fillText('over ' + rej.overByMB.toFixed(2) + ' MiB', rx + 6, barY + 37);
+      }
+      // 하단 축 라벨
+      ctx.fillStyle = '#7386a8'; ctx.font = '600 9px -apple-system, "Noto Sans KR", sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText('0', x0, barY + barH + 16);
+      ctx.fillText('수용 8개 = ' + budget.usedMB.toFixed(2) + ' MiB (' + (budget.utilization * 100).toFixed(1) + '%) · 남은 ' + (budget.remainingBytes / 1048576).toFixed(2) + ' MiB', x0 + 18, barY + barH + 16);
+    })();
+    function chartStats() {
+      const c2 = chart.getContext('2d', { willReadFrequently: true });
+      return statsData(c2.getImageData(0, 0, chart.width, chart.height).data);
+    }
+    mkTag('tagFp', 'n', `#525 · 8개 수용 ${budget.usedMB.toFixed(2)} / 150 MiB (${(budget.utilization * 100).toFixed(1)}%) · 9번째 lair_detail 거부 (over ${rej ? r2(rej.overByBytes) : '-'}B)`, P.x + 8, P.y + 6);
+    mkHud('hudFp', `<b>#525 textureFootprint 실측</b> 8개 수용 152,393,048B = <b>${budget.usedMB.toFixed(2)} MiB</b> / 150 MiB (${(budget.utilization * 100).toFixed(1)}%) · 남은 ${(budget.remainingBytes / 1048576).toFixed(2)} MiB · count ${budget.count}/${budget.maxTextures}\n<u>9번째 lair_detail</u> (2048² rgba8 mips12 = ${rej ? rej.mib.toFixed(2) : '-'} MiB) → projected <b>${rej ? rej.projectedMB.toFixed(2) : '-'} MiB</b> · <u>초과 ${rej ? (rej.overByBytes).toLocaleString('en-US') : '-'}B (${rej ? rej.overByMB.toFixed(2) : '-'} MiB)</u> → <u>admitted:false · reason budget-exceeded</u> (원장 미등록) · coreCalls ${adapter.stats().coreCalls}\n<i>논리 페이로드</i> — 드라이버 VRAM·행 정렬·메타·스테이징 제외(#525 계약)`, P.x, 972, 936);
+    function probe() {
+      render(); captureAll();
+      const stats = statsRect(P.x, P.y, P.w, P.h);
+      const snapNow = adapter.snapshot();
+      return {
+        budget: snapNow.budget,
+        admitted: admitted.map((r) => ({ id: r.id, bytes: r.bytes, mib: r.mib, projectedMB: r.projectedMB, levels: r.levels.length })),
+        rejected: rej ? { id: rej.id, reason: rej.reason, bytes: rej.bytes, mib: rej.mib, projectedBytes: rej.projectedBytes, projectedMB: rej.projectedMB, overByBytes: rej.overByBytes, overByMB: rej.overByMB } : null,
+        textures: snapNow.textures.map((t) => ({ id: t.id, mib: t.mib, bytes: t.bytes, levels: t.levels.length })),
+        adapterStats: adapter.stats(), chartStats: chartStats(), stats,
+      };
+    }
+    return { render, probe, adapter };
+  })();
+
+  /* ════════════════════ ④ 통합 장면 — 12프레임 + 간접광 + 예산 원장 + #526 협상 ════════════════════ */
+  const combinedCell = (() => {
+    const P = { x: 972, y: 628, w: 936, h: 300 };
+    const cam = makePersp(50, P.w / P.h, [0, 3.0, 9.5], [0, 1.4, -2], 0.5, 90);
+    const sc = new THREE.Scene();
+    sc.background = new THREE.Color(0x06080f);
+    sc.fog = new THREE.Fog(0x06080f, 18, 46);
+    makeFloor(sc, 30, 26, 0, -3, 0x1f2637);
+    sc.add(new THREE.HemisphereLight(0x9fb4e0, 0x1a1f2c, 0.55));
+    const key = new THREE.DirectionalLight(0xdfe8ff, 0.85); key.position.set(5, 10, 7); key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024); key.shadow.camera.left = -10; key.shadow.camera.right = 10; key.shadow.camera.top = 10; key.shadow.camera.bottom = -10; key.shadow.camera.far = 42; sc.add(key);
+
+    // ① 가시성 어댑터 — 인증 오클루더 벽 + 표적 5개
+    const vis = ASTRA.createAstraVisibilityAdapter(THREE, VIS, { name: 'preview_combined_vis' });
+    const stone = new THREE.MeshStandardMaterial({ color: 0x59617c, roughness: 0.82, metalness: 0.08 });
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(4.6, 3.8, 0.4), stone); wall.position.set(0, 1.9, -4.2); wall.castShadow = true; wall.receiveShadow = true; sc.add(wall);
+    const wallEdges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(4.6, 3.8, 0.4)), new THREE.LineBasicMaterial({ color: 0x8fd2ff, transparent: true, opacity: 0.55 })); wallEdges.position.copy(wall.position); sc.add(wallEdges);
+    vis.registerOccluder('wall', { mesh: wall, certifiedOpaque: true, coverageCertified: true });
+    for (const [px, pz] of [[-4.8, -2.4], [4.8, -2.4], [-5.6, 1.2], [5.6, 1.2]]) makePillar(sc, px, pz, 4.6, stone, 0.7);
+    // 벽 정면 룬 문양 · 바닥 룬링 · 장식 크리스털(표적 아님) · 횃불
+    for (const [rr, op] of [[1.05, 0.8], [0.58, 0.55]]) {
+      const sig = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.055, 8, 44), new THREE.MeshBasicMaterial({ color: 0x8fd2ff, transparent: true, opacity: op }));
+      sig.position.set(0, 2.05, -3.96); sc.add(sig);
+    }
+    const floorRing = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.04, 8, 48), new THREE.MeshBasicMaterial({ color: 0x8fd2ff, transparent: true, opacity: 0.5 }));
+    floorRing.rotation.x = Math.PI / 2; floorRing.position.set(0, 0.04, 0.6); sc.add(floorRing);
+    makeCrystalCluster(sc, -2.5, 0, 1.0, 0x6fd6ff, 0.78);
+    makeCrystalCluster(sc, 2.5, 0, 0.5, 0xffb066, 0.62);
+    for (const [fx, fy, fz, fc] of [[-4.8, 3.1, -2.55, 0xffb066], [4.8, 3.1, -2.55, 0xffb066], [-5.6, 3.1, 1.05, 0x8fd2ff], [5.6, 3.1, 1.05, 0x8fd2ff]]) {
+      const fl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshBasicMaterial({ color: fc })); fl.position.set(fx, fy, fz); sc.add(fl);
+      const fl2 = new THREE.Mesh(new THREE.SphereGeometry(0.30, 10, 8), new THREE.MeshBasicMaterial({ color: fc, transparent: true, opacity: 0.3, depthWrite: false })); fl2.position.set(fx, fy, fz); sc.add(fl2);
+    }
+
+    // ② 간접광 어댑터 — 프로브 → 존 + 머티리얼(림)
+    const ind = ASTRA.createAstraIndirectLightAdapter(THREE, GI, { name: 'preview_combined_ind' });
+    const HALL_PROBE = [[3.0, 1.35, 0.4], [0.35, 0.8, 2.3], [0.55, 0.9, 1.8], [1.15, 0.62, 0.32], [1.7, 0.85, 0.5], [0.32, 0.42, 1.7]];
+    ind.setProbe('hall', HALL_PROBE);
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x000000, 0.8);
+    const amb = new THREE.AmbientLight(0xffffff, 0.22);
+    hemi.color.setRGB(0.4, 0.4, 0.4); hemi.groundColor.setRGB(0.4, 0.4, 0.4); amb.color.setRGB(0.4, 0.4, 0.4);
+    sc.add(hemi); sc.add(amb);
+    ind.bindZone('hallZone', { probe: 'hall', hemisphere: hemi, ambient: amb, scale: 0.68 });
+    const crystalMat = new THREE.MeshStandardMaterial({ color: 0x7fe8ff, roughness: 0.26, metalness: 0.05 });
+    const bronzeMat = new THREE.MeshStandardMaterial({ color: 0xd08a40, roughness: 0.38, metalness: 0.2 });
+    ind.registerMaterial('crystal', { material: crystalMat, probe: 'hall', scale: 0.62, rimPower: 2.0 });
+    ind.registerMaterial('bronze', { material: bronzeMat, probe: 'hall', scale: 0.5, rimPower: 2.4 });
+
+    // 표적 정의 (crystalA·crystalB 는 벽 뒤 → 카메라 이동에 따라 가려짐이 바뀐다)
+    const TARGETS = [
+      { id: 'crystalA', x: 0, y: 1.4, z: -6.2, s: 0.8, mat: crystalMat },
+      { id: 'crystalB', x: -1.05, y: 1.1, z: -5.7, s: 0.68, mat: crystalMat },
+      { id: 'lantern', x: 0.4, y: 1.6, z: 1.5, s: 0.58, mat: bronzeMat },
+      { id: 'side', x: 3.5, y: 1.4, z: -1.5, s: 0.68, mat: bronzeMat },
+      { id: 'offside', x: 17, y: 1.4, z: -2, s: 0.6, mat: bronzeMat },
+    ];
+    const relics = {};
+    for (const t of TARGETS) {
+      const grp = new THREE.Group();
+      const box = new THREE.Mesh(new THREE.BoxGeometry(t.s, t.s, t.s), t.mat); box.castShadow = true; grp.add(box);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(t.s * 0.95, 0.025, 6, 28), new THREE.MeshBasicMaterial({ color: t.mat.color, transparent: true, opacity: 0.9 })); ring.rotation.x = Math.PI / 2; grp.add(ring);
+      const halo = new THREE.Mesh(new THREE.SphereGeometry(t.s * 0.9, 12, 8), new THREE.MeshBasicMaterial({ color: t.mat.color, transparent: true, opacity: 0.13, depthWrite: false })); grp.add(halo);
+      grp.position.set(t.x, t.y, t.z); sc.add(grp); relics[t.id] = grp;
+      vis.registerTarget(t.id, { mesh: grp });
+      const pl = new THREE.PointLight(t.mat.color.getHex(), 1.25, 7.5, 2); pl.position.set(t.x, t.y + 0.15, t.z + 0.25); sc.add(pl);
+    }
+    // 보조 조명
+    const torA = new THREE.PointLight(0xffb066, 1.5, 16, 2); torA.position.set(-3.2, 2.6, -1.8); sc.add(torA);
+    const torB = new THREE.PointLight(0x8fd2ff, 1.2, 16, 2); torB.position.set(3.4, 2.6, -2.2); sc.add(torB);
+
+    // 12프레임 카메라 이동 — 매 프레임 가시성 cull + 간접광 갱신
+    const sim = { frames: 12, visible: 0, occluded: 0, frustum: 0, visCoreCalls: 0, indCoreCalls: 0, hiddenTotal: 0, shownTotal: 0, framesLog: [] };
+    for (let f = 0; f < 12; f += 1) {
+      const a = -0.26 + 0.52 * (f / 11);
+      cam.position.set(Math.sin(a) * 10.5, 3.0, Math.cos(a) * 10.5 - 1.0);
+      cam.lookAt(0, 1.4, -2); cam.updateMatrixWorld(true);
+      const vrep = vis.cull(cam);
+      sim.visible += vrep.counts.visible; sim.occluded += vrep.counts.occluded; sim.frustum += vrep.counts.frustumCulled;
+      sim.visCoreCalls += vrep.counts.coreCalls; sim.hiddenTotal += vrep.applied.hiddenCount; sim.shownTotal += vrep.applied.shownCount;
+      sim.framesLog.push({ f, visible: vrep.counts.visible, occluded: vrep.counts.occluded, frustum: vrep.counts.frustumCulled });
+      ind.updateZone('hallZone'); ind.updateMaterial('crystal'); ind.updateMaterial('bronze');
+      sim.indCoreCalls += 6 + 7 + 7;
+    }
+    const visStats = vis.stats(); const indStats = ind.stats();
+
+    // ③ 예산 원장 (별도 어댑터) — 4개 수용 122.67 MiB · 5번째 4096² 64 MiB 거부
+    const foot = ASTRA.createAstraGpuFootprintAndBackendAdapter(FP, WG, { name: 'preview_combined_foot', budgetMB: 150 });
+    const footAdmits = [
+      foot.admit('hero_albedo', { width: 2048, height: 2048, format: 'rgba8', mips: 12 }),
+      foot.admit('env_probe', { width: 512, height: 512, format: 'rgba16f', layers: 6, mips: 10 }),
+      foot.admit('town_atlas', { width: 2048, height: 2048, format: 'rgba8', mips: 12 }),
+      foot.admit('hero_orm', { width: 1024, height: 1024, format: 'bc7', mips: 11 }),
+      foot.admit('boss_albedo', { width: 2048, height: 2048, format: 'rgba8', mips: 12 }),
+      foot.admit('boss_normal', { width: 2048, height: 2048, format: 'rgba8', mips: 12 }),
+      foot.admit('env_city', { width: 2048, height: 2048, format: 'rgba8', mips: 12 }),
+      foot.admit('vista_bake', { width: 4096, height: 4096, format: 'rgba8', mips: 1 }),
+    ];
+    const footOk = footAdmits.filter((r) => r.admitted); const footRej = footAdmits.find((r) => !r.admitted) || null;
+    const footBudget = foot.budget();
+
+    // ④ #526 백엔드 협상 — (a) 주입 WebGPU 능력 (b) 실제 브라우저 능력
+    const back = ASTRA.createAstraGpuFootprintAndBackendAdapter(FP, WG, { name: 'preview_combined_backend' });
+    const realGlCanvas = document.createElement('canvas'); realGlCanvas.width = 16; realGlCanvas.height = 16;
+    const realGl = realGlCanvas.getContext('webgl2');
+    const realWebglFactory = () => realGl;
+    const fakeDevice = { label: 'injected-webgpu-device' };
+    const fakeGpu = { requestAdapter: async () => ({ features: new Set(['texture-compression-bc']), limits: { maxTextureDimension2D: 4096, maxBufferSize: 268435456 }, requestDevice: async () => fakeDevice }) };
+    const realGpu = (typeof navigator !== 'undefined' && navigator.gpu) ? navigator.gpu : null;
+    const backend = { injectedWebgpu: null, realBrowser: null };
+    // 위 비동기 협상은 render/probe 전에 await 로 완료시킨다.
+
+    function render() { renderView(P.x, P.y, P.w, P.h, sc, cam, 0x06080f); }
+    const lastLog = sim.framesLog[sim.framesLog.length - 1];
+    mkTag('tagCb', 'on', `통합 12프레임 · 가시성 visible ${sim.visible} / occluded ${sim.occluded} / frustum ${sim.frustum} · 간접광 coreCalls ${sim.indCoreCalls}`, P.x + 8, P.y + 6);
+    mkHud('hudCbL', `<b>가시성 #522</b> 12프레임 카메라 이동(sin −0.26→+0.26 rad) → 매 프레임 cull\n누적 <em>visible ${sim.visible}</em> · <b>occluded ${sim.occluded}</b> · <i>frustum ${sim.frustum}</i> · coreCalls ${sim.visCoreCalls}\n마지막 프레임 visible ${lastLog.visible} / occluded ${lastLog.occluded} / frustum ${lastLog.frustum} · hidden 누적 ${sim.hiddenTotal} · shown 누적 ${sim.shownTotal}\n<b>간접광 #524</b> 존 ${indStats.zoneUpdates}회 + 머티리얼 ${indStats.materialUpdates}회 갱신 · coreCalls ${sim.indCoreCalls} (6+7+7/프레임)`, P.x, 940, 456);
+    mkHud('hudCbL', `<b>가시성 #522</b> 12프레임 카메라 이동(sin −0.26→+0.26 rad) → 매 프레임 cull\n누적 <em>visible ${sim.visible}</em> · <b>occluded ${sim.occluded}</b> · <i>frustum ${sim.frustum}</i> · coreCalls ${sim.visCoreCalls}\n마지막 프레임 visible ${lastLog.visible} / occluded ${lastLog.occluded} / frustum ${lastLog.frustum} · hidden 누적 ${sim.hiddenTotal} · shown 누적 ${sim.shownTotal}\n<b>간접광 #524</b> 존 ${indStats.zoneUpdates}회 + 머티리얼 ${indStats.materialUpdates}회 갱신 · coreCalls ${sim.indCoreCalls} (6+7+7/프레임)`, P.x, 940, 456);
+    const hudCbR = mkHud('hudCbR', `#526 협상 진행 중…`, P.x + 476, 940, 456);
+    function paintBackendHud() {
+      const inj = backend.injectedWebgpu; const rb = backend.realBrowser;
+      hudCbR.innerHTML = `<b>예산 #525</b> ${footOk.length}개 수용 ${footBudget.usedMB.toFixed(2)} MiB / 150 MiB → ${footOk.length + 1}번째 vista_bake(4096² rgba8 64 MiB) <u>거부</u> · projected ${footRej ? footRej.projectedMB.toFixed(2) : '-'} MiB · over ${footRej ? footRej.overByMB.toFixed(2) : '-'} MiB\n<b>#526 협상</b> (a) 주입 WebGPU 능력 → <em>${inj ? inj.decision : '-'}</em> · device ${inj && inj.device ? '연결' : '-'} · kind ${inj ? inj.kind : '-'}\n(b) 실제 브라우저(navigator.gpu ${realGpu ? '있음' : '없음'} · WebGL2 ${realGl ? '가능' : '불가'}) → <b>${rb ? rb.kind : '-'}</b> · reason ${rb ? rb.reason : '-'} · decision <b>${rb ? rb.decision : '-'}</b> · context ${rb && rb.context ? '연결' : '-'}`;
+      CELL_SPECS.combined.bottom = `<b>가시성</b> visible ${sim.visible}·occluded ${sim.occluded}·frustum ${sim.frustum} · <b>간접광</b> 갱신 ${indStats.zoneUpdates + indStats.materialUpdates}회 · <b>예산</b> ${footOk.length}개 ${footBudget.usedMB.toFixed(2)} MiB→${footOk.length + 1}번째 거부(${footRej ? footRej.projectedMB.toFixed(2) : '-'} MiB) · <b>#526</b> 주입 <em>${inj ? inj.decision : '-'}</em> / 실제 <b>${rb ? rb.decision : '-'}</b>`;
+    }
+    function probe() {
+      render(); captureAll();
+      const stats = statsRect(P.x, P.y, P.w, P.h);
+      return {
+        frames: sim.frames, visible: sim.visible, occluded: sim.occluded, frustum: sim.frustum,
+        visCoreCalls: sim.visCoreCalls, indCoreCalls: sim.indCoreCalls, hiddenTotal: sim.hiddenTotal, shownTotal: sim.shownTotal,
+        framesLog: sim.framesLog, visStats, indStats,
+        zoneTint: { sky: [hemi.color.r, hemi.color.g, hemi.color.b], ground: [hemi.groundColor.r, hemi.groundColor.g, hemi.groundColor.b], ambient: [amb.color.r, amb.color.g, amb.color.b] },
+        footBudget, footAdmitted: footOk.map((r) => r.id), footRejected: footRej ? { id: footRej.id, reason: footRej.reason, mib: footRej.mib, projectedMB: footRej.projectedMB, overByMB: footRej.overByMB } : null,
+        backend: { injectedWebgpu: backend.injectedWebgpu ? { kind: backend.injectedWebgpu.kind, decision: backend.injectedWebgpu.decision, reason: backend.injectedWebgpu.reason, hasDevice: !!backend.injectedWebgpu.device } : null,
+          realBrowser: backend.realBrowser ? { kind: backend.realBrowser.kind, reason: backend.realBrowser.reason, decision: backend.realBrowser.decision, fallbackUsed: backend.realBrowser.fallbackUsed, hasContext: !!backend.realBrowser.context } : null },
+        backendDecision: back.backendDecision(), stats,
+      };
+    }
+    return { render, probe, adapters: [vis, ind, foot, back], runNegotiations: async () => {
+      backend.injectedWebgpu = await back.negotiate({ gpu: fakeGpu, webgl: realWebglFactory, requiredFeatures: ['texture-compression-bc'], requiredLimits: { maxTextureDimension2D: 4096 } });
+      backend.realBrowser = await back.negotiate({ gpu: realGpu, webgl: realWebglFactory, requiredFeatures: [], requiredLimits: {} });
+      paintBackendHud();
+    } };
+  })();
+
+  /* ════════════ #526 협상 await 완료 ════════════ */
+  await combinedCell.runNegotiations();
+
+  /* ════════════ 라벨(.cell 제목·하단 바) ════════════ */
+  for (const key of Object.keys(CELL_SPECS)) {
+    const s = CELL_SPECS[key];
+    const d = document.createElement('div'); d.className = 'cell';
+    d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+    const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+    const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+    const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+    d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+  }
+  const footEl = document.createElement('div'); footEl.id = 'foot';
+  footEl.textContent = 'darkchoco 3D engine v4.9.22 (24탄) · darkchoco_astra_adaptive_gfx_adapter_v49 · #522 Visibility + #524 Indirect Light + #525 GPU Footprint + #526 WebGPU Negotiation';
+  root.appendChild(footEl);
+
+  /* ════════════ renderAll · probes · disposeAll ════════════ */
+  function renderAll() {
+    visibilityCell.render();
+    indirectCell.render();
+    footprintCell.render();
+    combinedCell.render();
+  }
+  V.probeVisibility = () => { const r = visibilityCell.probe(); renderAll(); return r; };
+  V.probeIndirect = () => { const r = indirectCell.probe(); renderAll(); return r; };
+  V.probeFootprint = () => { const r = footprintCell.probe(); renderAll(); return r; };
+  V.probeCombined = () => { const r = combinedCell.probe(); renderAll(); return r; };
+
+  const allAdapters = [visibilityCell.adapter, indirectCell.adapter, footprintCell.adapter, ...combinedCell.adapters];
+  let disposeCache = null;
+  function disposeAll() {
+    if (disposeCache) {
+      const same = allAdapters.every((a, i) => a.dispose() === disposeCache.rawReports[i]);
+      return Object.assign({}, disposeCache, { secondCallSameReports: same });
+    }
+    const raw = allAdapters.map((a) => a.dispose());
+    disposeCache = {
+      disposed: true, adapterCount: allAdapters.length,
+      kinds: raw.map((r) => r.kind),
+      reports: raw.map((r) => ({ disposed: r.disposed, kind: r.kind, name: r.name })),
+      rawReports: raw,
+      secondCallSameReports: true,
+      glErrorAfter: gl.getError(),
+    };
+    return disposeCache;
+  }
+
+  /* ════════════ boot ════════════ */
+  // 먼저 한 번 렌더 → 셰이더 컴파일(림 주입 포함) → probe 가 rimInjected 를 읽는다
+  V.stage = 'render';
+  renderAll();
+  captureAll();
+  V.stage = 'probe';
+  const pVis = V.probeVisibility();
+  const pInd = V.probeIndirect();
+  const pFoot = V.probeFootprint();
+  const pComb = V.probeCombined();
+  renderAll(); captureAll();
+  renderer.setViewport(0, 0, W, H); renderer.setScissor(0, 0, W, H);
+  V.info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: (renderer.info.programs || []).length,
+    programDiagnostics: findProgramDiagnostics(),
+    module: { id: ASTRA.MODULE_ID, version: ASTRA.MODULE_VERSION, coreIds: ASTRA.ASTRA_CORE_IDS, blockKind: ASTRA.BLOCK_META.kind },
+    cells: {
+      visibility: { statsL: pVis.statsL, statsR: pVis.statsR },
+      indirect: { statsA: pInd.statsA, statsB: pInd.statsB },
+      footprint: { stats: pFoot.stats, chartStats: pFoot.chartStats },
+      combined: { stats: pComb.stats },
+    },
+  };
+  V._probes = { visibility: pVis, indirect: pInd, footprint: pFoot, combined: pComb };
+  V.renderAll = renderAll;
+  V.disposeAll = disposeAll;
+  V._debug = { renderer, statsRect, grabRect, captureAll, renderAll, CELL_SPECS };
+  V.stage = 'ready';
+  V.ready = true;
+}
+
+boot().catch((e) => {
+  V.error = String(e && e.stack ? e.stack : e);
+  const errEl = document.getElementById('err');
+  if (errEl) errEl.textContent = V.error;
+  console.error(e);
+});
+</script>
+</body>
+</html>

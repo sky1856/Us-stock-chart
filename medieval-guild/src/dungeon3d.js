@@ -64,6 +64,8 @@ import { GLTFLoader as GLTFLoaderESM } from 'three/addons/loaders/GLTFLoader.js'
 import * as SkeletonUtilsESM from 'three/addons/utils/SkeletonUtils.js';
 // v4.8.2 — 1막 완전 통합 브리지(스토리 10챕터·의뢰 15종·주민 12명·성소 축복·3D 컷신 4종·아즈고라스 3페이즈·에필로그)
 import * as Act1BridgeV48 from './dungeon/act1_full_bridge_v48.js';
+// v4.9 (?v=84) — 다크초코 3D 엔진 v4.9(13~24탄) 12모듈 + ASTRA 어댑터 5종 안전 통합 브리지(기능별 try/catch · 실패 시 v83 경로 유지)
+import { createV49Bridge } from './dungeon/darkchoco_v49_bridge.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -1104,6 +1106,26 @@ export function createDungeon(canvas, opts = {}) {
     floorRoot.add(V48.trees.group);
   } catch (e) { V48.trees = null; V48.lastErr = 'trees:' + String(e && e.message || e); }
 
+  /* ══════════════════════════════════════════════════════════════════════
+     DARK ENGINE v4.9 (?v=84) 본편 통합 — 다크초코 v4.9 13~24탄 12모듈 + ASTRA 공통 코어 어댑터 5종.
+     브리지가 기능별 try/catch 로 격리한다 — 하나가 실패해도 그 기능만 꺼지고 v4.8(?v=83) 경로가 그대로 유지된다.
+     ══════════════════════════════════════════════════════════════════════ */
+  const V49 = { bridge: null, lastErr: null };
+  try {
+    V49.bridge = createV49Bridge(THREE, renderer, {
+      now: () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()),
+      isMobile: IS_IOS || MOBILE_TIER,
+      getTheme: () => (cfg ? cfg.theme : null),
+      getFloorMaterial: () => (floorMeshRef && floorMeshRef.material ? floorMeshRef.material : null),
+      getHeroRoot: () => (player && player.hero && player.hero.group) ? player.hero.group : null,
+      getVillageLights: () => (villageAssets && villageAssets.town && Array.isArray(villageAssets.town.lights)) ? villageAssets.town.lights : [],
+      getPlayer: () => ({ x: playerObj.x, z: playerObj.z }),
+      getActiveEnemyRoots: () => enemies.filter((e) => e && e.alive && e.model && e.model.group).map((e) => e.model.group),
+      getHpRatio: () => (rt && rt.maxHp > 0 ? rt.hp / rt.maxHp : 1),
+      getBossActive: () => !!(boss && boss.alive && cfg && cfg.isBoss),
+    });
+  } catch (e) { V49.bridge = null; V49.lastErr = 'init:' + String(e && e.message || e); }
+
   /* ── 4레이어 지형 스플랫 — 텍스처 팩(hd/albedo+height · nr/normal+rough+ao) 비동기 로드 ── */
   try {
     const loader = new THREE.TextureLoader();
@@ -1744,6 +1766,8 @@ export function createDungeon(canvas, opts = {}) {
     v48RegisterOccluders();
     v48RegisterMarkers(theme);
     try { if (V48.sunShadow) V48.sunShadow.follow({ x: playerObj.x * WORLD_SCALE, y: 1.5, z: playerObj.z * WORLD_SCALE }); } catch (e) { /* noop */ }
+    // v4.9 (?v=84) — 바닥 재질 패치(마을 물웅덩이) · 마을 등불 플리커 · ASTRA 프레임 예산 경유 셰이더 프리워밍
+    if (V49.bridge) { try { V49.bridge.onFloorBuilt(theme); } catch (e) { V49.lastErr = 'floorBuilt:' + String(e && e.message || e); } }
   }
   /** v4.7/v4.8 매 프레임 갱신(v4.8 보강분) */
   function updateV48(dt) {
@@ -1805,6 +1829,8 @@ export function createDungeon(canvas, opts = {}) {
         }
       } else V48.footT = 0;
     }
+    // v4.9 (?v=84) — 플리커·글린트·림 플래시·비네트·물웅덩이·날씨/이동 상태·프레임 예산 프리워밍 갱신(브리지가 try/catch 격리)
+    if (V49.bridge) { try { V49.bridge.update(dt); } catch (e) { V49.lastErr = 'upd:' + String(e && e.message || e); } }
   }
   /* ── v4.8 프레임 오케스트레이터 서브시스템 6종 ─────────────── */
   function v48SubCombatFeel(rawDt) {
@@ -1888,6 +1914,7 @@ export function createDungeon(canvas, opts = {}) {
     }
     renderFrame();
     renders += 1;
+    if (V49.bridge) { try { V49.bridge.render(renderer); } catch (e) { V49.lastErr = 'render:' + String(e && e.message || e); } }
     if (V47.vignette) {
       try { V47.vignette.render(renderer); } catch (e) { try { V47.vignette.dispose(); } catch (e2) { /* noop */ } V47.vignette = null; }
     }
@@ -4518,7 +4545,7 @@ export function createDungeon(canvas, opts = {}) {
 
   /* ── 층 시작/리셋 ──────────────────────────────────── */
   function clearActors() {
-    for (const en of enemies) { if (en.model && en.model.dispose) en.model.dispose(); else actorRoot.remove(en.model.group); }
+    for (const en of enemies) { if (V49.bridge) { try { V49.bridge.onEnemyRemoved(en.model && en.model.group); } catch (e) { /* noop */ } } if (en.model && en.model.dispose) en.model.dispose(); else actorRoot.remove(en.model.group); }
     enemies.length = 0; boss = null; enemySeq = 0;
     for (const a of allies) { if (a.model && a.model.dispose) a.model.dispose(); else actorRoot.remove(a.model.group); }
     allies.length = 0;
@@ -5195,6 +5222,7 @@ export function createDungeon(canvas, opts = {}) {
       const v48kind = roll.crit ? 'crit' : (en.def.boss ? 'boss' : ((source === 'smash' || source === 'meteor' || source === 'whirlwind' || source === 'pierce_shot') ? 'heavy' : 'light'));
       if (V48.feel) { try { V48.feel.onHit({ kind: v48kind, dir: { x: en.x - playerObj.x, z: en.z - playerObj.z }, power: roll.crit ? 1.25 : (v48kind === 'light' ? 0.55 : 0.9) }); V48.hitSeq = (V48.hitSeq || 0) + 1; } catch (e) { V48.lastErr = 'onHit:' + String(e && e.message || e); } }
       if (V48.fresnel) { try { V48.fresnel.triggerHit(); } catch (e) { /* noop */ } }
+      if (V49.bridge) { try { V49.bridge.onCombatHit({ dir: { x: en.x - playerObj.x, z: en.z - playerObj.z }, power: roll.crit ? 1 : (v48kind === 'light' ? 0.45 : 0.85), heavy: v48kind === 'heavy' || v48kind === 'crit' || v48kind === 'boss', targetRoot: en.model && en.model.group ? en.model.group : null, targetId: 'en' + (en.id != null ? en.id : (en.slot != null ? en.slot : 0)) }); } catch (e) { V49.lastErr = 'hit:' + String(e && e.message || e); } }
       if (V48.outline && en.model && en.model.group) { try { V48.outline.flash(en.model.group, time, 1); } catch (e) { /* noop */ } }
       if (V48.particles) {
         try {
@@ -5255,6 +5283,8 @@ export function createDungeon(canvas, opts = {}) {
     if (!en.alive) return;
     en.alive = false;
     en.deathT = 0;
+    // v4.9 (?v=84) — 적 퇴장 알림: 붙여 둔 hitFeel 재질 패치를 해제한다(DOT 반례① 자원 수명).
+    if (V49.bridge) { try { V49.bridge.onEnemyRemoved(en.model && en.model.group); } catch (e) { /* noop */ } }
     // v4.8 — 처지: 타겟 외곽선 해제 · 사망 파티클 · 공간 SFX
     if (V48.outline) { try { V48.outline.clearTarget(); V48.outlineTarget = null; } catch (e) { /* noop */ } }
     if (V48.particles) { try { V48.particles.emit('flameEmbers', en.x, (en.height || 1) * 0.55, en.z, { count: en.def.boss ? 28 : 10, radius: 0.25 }); } catch (e) { /* noop */ } }
@@ -5308,6 +5338,7 @@ export function createDungeon(canvas, opts = {}) {
     v47HurtFx(dmg);
     if (V48.fresnel) { try { V48.fresnel.triggerHit(); } catch (e) { /* noop */ } }
     if (V48.feel) { try { V48.feel.onHit({ kind: 'light', dir: { x: -(playerObj.x - (fromX != null ? fromX : playerObj.x)), z: -(playerObj.z - (fromZ != null ? fromZ : playerObj.z)) }, power: 0.45 }); } catch (e) { /* noop */ } }
+    if (V49.bridge) { try { V49.bridge.pulseVignette(clamp(0.55 + dmg / Math.max(1, rt.maxHp || 1) * 3, 0.55, 1.1), 0.42); } catch (e) { /* noop */ } }
     v48Sfx('hit', playerObj.x, playerObj.z, 0.8);
     onIntent({ type: 'DUNGEON_HIT' }); // Batch 3 시즌 시련 — 피격 직접 기록(보호막 흡수 0 피해는 위에서 반환)
     if (fromX != null) {
@@ -6583,6 +6614,7 @@ export function createDungeon(canvas, opts = {}) {
     }
     renderFrame();
     renders += 1;
+    if (V49.bridge) { try { V49.bridge.render(renderer); } catch (e) { V49.lastErr = 'render:' + String(e && e.message || e); } }
     if (V47.vignette) {
       try { V47.vignette.render(renderer); } catch (e) { try { V47.vignette.dispose(); } catch (e2) { /* noop */ } V47.vignette = null; }
     }
@@ -6831,6 +6863,11 @@ export function createDungeon(canvas, opts = {}) {
             subErrors: V48.subErrors, tierDowns: V48.tierDowns, lastErr: V48.lastErr || null,
           };
         } catch (e) { return { error: String(e && e.message || e) }; }
+      })(),
+      // v4.9 (?v=84) — 다크초코 3D 엔진 v4.9 13~24탄 + ASTRA 어댑터 연결 상태
+      v49: (() => {
+        try { return V49.bridge ? V49.bridge.debug() : { error: V49.lastErr || 'not-created' }; }
+        catch (e) { return { error: String(e && e.message || e) }; }
       })(),
       runId: currentRunId, time: +time.toFixed(2), frames, renders,
       player: { x: +playerObj.x.toFixed(2), z: +playerObj.z.toFixed(2), hp: rt ? rt.hp : 0, mp: rt ? Math.round(rt.mp) : 0, maxHp: rt ? rt.maxHp : 0, maxMp: rt ? rt.maxMp : 0, faceX: +playerObj.faceX.toFixed(2), faceZ: +playerObj.faceZ.toFixed(2) },
@@ -7084,6 +7121,7 @@ export function createDungeon(canvas, opts = {}) {
       try { if (V48.feel) V48.feel.dispose(); } catch (e) { /* noop */ }
       try { if (V48.guard) V48.guard.dispose(); } catch (e) { /* noop */ }
       try { if (V48.ual.lib) V48.ual.lib.dispose(); } catch (e) { /* noop */ }
+      try { if (V49.bridge) V49.bridge.dispose(); } catch (e) { /* noop */ }
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       composer?.dispose?.();
