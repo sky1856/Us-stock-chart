@@ -1,0 +1,18 @@
+import {ACT2_REGIONS,validateCatalog,getRegion,listRegions,planEnter,regionDistance} from '../src/rpg/act2_regions_worldmap_v49.js';
+let p=0,f=0; const t=(n,c)=>{c?p++:(f++,console.log('FAIL',n))};
+t('catalog',validateCatalog().ok&&ACT2_REGIONS.length===6);
+t('list-copy',listRegions().length===6&&listRegions()!==ACT2_REGIONS);
+t('get',getRegion('oasis_outpost').name.includes('오아시스'));
+t('unknown',getRegion('constructor')===null&&getRegion('nope')===null);
+t('gate-locked',planEnter({regionId:'sandstorm_gate',level:18,records:[]}).reason==='locked');
+t('gate-open',planEnter({regionId:'sandstorm_gate',level:18,records:['boss_defeat:blood_lord']}).ok);
+t('alias-record-no',!planEnter({regionId:'sandstorm_gate',level:18,records:['boss_defeat:azgorath']}).ok);
+t('region-unlock',planEnter({regionId:'oasis_outpost',level:10,visited:['sandstorm_gate']}).underLevel===true);
+t('arena-all',!planEnter({regionId:'titan_arena',level:32,visited:['sunken_temple']}).ok&&planEnter({regionId:'titan_arena',level:32,visited:['sunken_temple','scorpion_canyon']}).ok);
+t('distance',regionDistance('sandstorm_gate','oasis_outpost')>19&&regionDistance('x','oasis_outpost')===null);
+t('huge-level',!planEnter({regionId:'sandstorm_gate',level:1e250,records:['boss_defeat:blood_lord']}).ok);
+t('sparse',!planEnter({regionId:'sandstorm_gate',level:18,records:[,,]}).ok);
+let calls=0; const evil={regionId:'sandstorm_gate',level:18}; Object.defineProperty(evil,'records',{enumerable:true,get(){calls++;throw new Error('x')}});
+t('getter',!planEnter(evil).ok&&calls===0);
+const dup=structuredClone(ACT2_REGIONS); dup[1].id=dup[0].id; t('dup-catalog',!validateCatalog(dup).ok);
+console.log(`QA ${p} pass, ${f} fail`); if(f)process.exit(1);
