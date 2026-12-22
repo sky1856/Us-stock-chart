@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9.16 (18탄) preview — 눈/모래/화산재 덮임 · 대쉬 림 잔상 · 전투 비네트 (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas#gl { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  canvas.chart { position: absolute; border-radius: 10px;
+                 border: 1px solid rgba(150, 170, 230, 0.22); background: rgba(5, 9, 16, 0.84); }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 10px; color: #f2f5ff; font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 37px; color: #a9b8d4; font-size: 12px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 93%; line-height: 1.42; }
+  .cell .b { position: absolute; left: 14px; bottom: 9px; color: #c4cfe6; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 5px 9px; max-width: 94%; line-height: 1.48; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .tag { position: absolute; color: #e8eefc; font-size: 12.5px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+  .tag.off { color: #ff9a8a; border-color: rgba(255, 130, 110, 0.35); }
+  .tag.on { color: #8fffb4; border-color: rgba(110, 255, 150, 0.35); }
+  .tag.n { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag.b { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag.v { color: #d7a8ff; border-color: rgba(200, 150, 255, 0.38); }
+  .tag.r { color: #ff8f8a; border-color: rgba(255, 130, 120, 0.4); }
+  .hud { position: absolute; color: #dbe5fa; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+         background: rgba(4, 8, 14, 0.66); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 6px; padding: 4px 8px; line-height: 1.5; white-space: pre; }
+  .hud b { color: #ffd27a; } .hud i { color: #8fd2ff; font-style: normal; } .hud em { color: #7dffb0; font-style: normal; } .hud u { color: #ff9a8a; text-decoration: none; }
+  #foot { position: absolute; right: 14px; bottom: 3px; color: #55607a; font-size: 10px; letter-spacing: 0.02em; opacity: 0.85; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9.16 (차기 18탄) — 1920×1080
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     · 좌상 overlay  : SnowSandSlopeOverlayV49 — 상향 법선 눈/모래/화산재 덮임 3스테이션(snow · sand · ash)
+     · 우상 afterimage: HeroDashAfterimageV49 — 질주하는 기사 뒤 최대 4단 반투명 림 잔상 + 페이드 커브 차트
+     · 좌하 vignette : CombatPulseVignetteV49 — 피격 붉은 맥동 · 저체력(<30%) 심장박동 · 보스전 시네마틱 가장자리 어둠 3스트립
+     · 우하 combined : 통합 — 눈 덮인 성채 바위·지붕 + 대쉬 잔상 + 보스전 비네트가 함께 구동되는 2막·3막 확장 데모
+     qa/smoke_darkchoco_v49_part18.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part18.png 저장 -->
+<canvas id="gl"></canvas>
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as V49 from '../src/dungeon/darkchoco_snow_afterimage_vignette_v49.js';
+const THREE = window.THREE;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const W = 1920; const H = 1080;
+
+try {
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.92;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+  const BASE_EXPOSURE = 0.92;
+
+  /* ════════════ 라벨 오버레이 ════════════ */
+  const CELL_SPECS = {
+    overlay: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① 상향 법선 눈/모래/화산재 덮임 — SnowSandSlopeOverlayV49 (snow · sand · ash)',
+      sub: 'MeshStandardMaterial onBeforeCompile 인플레이스 패치(재질 복제 0 · 드로우콜 0 · 텍스처 0MB) — worldNormal.y 상향 마스크로 바위·지붕 윗면에만 덮임층이 패치며 쌓인다(수직 벽면 미덮임 · exp 없음 · r147 WebGL2)',
+      bottom: '<b>왼쪽</b> snow 눈(0.82 · 0.16 · 0.92) · <i>가운데</i> sand 모래(0.68 · 0.24) · <em>오른쪽</em> ash 화산재(0.74 · 0.20) — 윗면·경사면만 덮이고 <b>수직 벽면은 원재질</b> · uniform 5 · 캐시 키 v49_slope_overlay_v1',
+    },
+    afterimage: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 대쉬 림 잔상 풀 — HeroDashAfterimageV49 (최대 4단 · 수명 0.45s → 기본 0.35s)',
+      sub: '풀링된 CapsuleGeometry 1 + 슬롯별 ShaderMaterial(AdditiveBlending · depthWrite false · 1드로우콜/잔상 · 텍스처 0MB) — 프레넬 림(fres)이 실루엣 가장자리를 밝히고 age 가 커질수록 fade pow 로 사라진다',
+      bottom: '질주하는 기사 뒤 <b>최대 4단</b> 반투명 림 잔상 — <b>오른쪽(최신)</b>이 가장 밝고 <i>왼쪽(가장 오래됨)</i>으로 갈수록 페이드 · 잔상당 1드로우콜 · 풀링 <em>GC 0</em> · uniform 5 · programKey v49-dash-afterimage-1',
+    },
+    vignette: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '③ 전투 맥동 비네트 3모드 — CombatPulseVignetteV49 (피격 · 저체력 · 보스전)',
+      sub: '화면공간 전체화면 쿼드 1개 + ShaderMaterial(1패스 · RenderTarget 0 · NormalBlending · depthTest false) — innerRadius 안쪽은 alpha 0(중앙 시야 가림 0), 가장자리만 붉게 맥동하거나 어둡게 가라앉는다',
+      bottom: '<b>왼쪽</b> 피격 — 붉은 맥동(redAmt) · <i>가운데</i> 저체력(&lt;30%) — lub/dub 심장박동 · <em>오른쪽</em> 보스전 — 시네마틱 가장자리 어둠 · 중앙 시야 가림 0 · uniform 6 · programKey v49-combat-vignette-1',
+    },
+    combined: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '④ 통합 — 눈 덮인 성채 + 대쉬 잔상 + 보스전 비네트 (2막·3막 확장 데모)',
+      sub: 'SnowSandSlopeOverlayV49(snow) + HeroDashAfterimageV49(dash) + CombatPulseVignetteV49(cinematic · 저체력+피격+보스) — 세 매니저가 한 장면에서 구동, 상태 복원·dispose 멱등',
+      bottom: '<b>바위·지붕</b> 눈 덮임(overlay +0dc) · <i>기사 뒤</i> 대쉬 림 잔상(+1dc/ghost) · <em>가장자리</em> 보스전 비네트(+1dc) · <b>중앙 시야</b> 가림 0 — drawCalls +0/+1/+1',
+    },
+  };
+  const root = document.getElementById('labels');
+  {
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+    const foot = document.createElement('div'); foot.id = 'foot';
+    foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.9.16 (18탄) — darkchoco_snow_afterimage_vignette_v49 · three.js r147 · WebGL2';
+    root.appendChild(foot);
+    {
+      const ch = document.createElement('canvas'); ch.id = 'chart2'; ch.className = 'chart'; ch.width = 720; ch.height = 480;
+      ch.style.width = '230px'; ch.style.height = '153px';
+      ch.style.left = (CELL_SPECS.afterimage.x + 706) + 'px'; ch.style.top = (CELL_SPECS.afterimage.y + 300) + 'px';
+      root.appendChild(ch);
+    }
+  }
+  const tagEls = {};
+  function mkTag(id, cls, text, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); tagEls[id] = e; return e;
+  }
+  function mkHud(id, html, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'hud'; e.innerHTML = html;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); return e;
+  }
+
+  /* ════════════ 공용 헬퍼 ════════════ */
+  function setView(x, y, w, h) { renderer.setViewport(x, H - (y + h), w, h); renderer.setScissor(x, H - (y + h), w, h); }
+  function renderView(x, y, w, h, scene, camera, clearHex) {
+    setView(x, y, w, h);
+    renderer.setClearColor(clearHex === undefined ? 0x05070c : clearHex, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+  function projectIn(camera, w, h, x, y, z) {
+    if (typeof camera.updateMatrixWorld === 'function') camera.updateMatrixWorld(true);
+    if (camera.matrixWorldInverse && typeof camera.matrixWorldInverse.copy === 'function') camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    return [Math.round((v.x * 0.5 + 0.5) * w), Math.round((-v.y * 0.5 + 0.5) * h)];
+  }
+  function worldRectIn(camera, w, h, xs, ys, zs) {
+    let minx = 1e9; let miny = 1e9; let maxx = -1e9; let maxy = -1e9;
+    for (const x of xs) for (const y of ys) for (const z of zs) {
+      const p = projectIn(camera, w, h, x, y, z);
+      minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); miny = Math.min(miny, p[1]); maxy = Math.max(maxy, p[1]);
+    }
+    return { x: minx, y: miny, w: Math.max(4, maxx - minx), h: Math.max(4, maxy - miny) };
+  }
+  function rectFor(camera, spec, xs, ys, zs, padX = 10, padY = 10) {
+    const r = worldRectIn(camera, spec.w, spec.h, xs, ys, zs);
+    const x0 = clamp(Math.round(r.x) - padX, 8, spec.w - 24);
+    const y0 = clamp(Math.round(r.y) - padY, 92, spec.h - 70);
+    const x1 = clamp(Math.round(r.x + r.w) + padX, 8, spec.w - 8);
+    const y1 = clamp(Math.round(r.y + r.h) + padY, 92, spec.h - 54);
+    return { x: x0, y: y0, w: Math.max(24, x1 - x0), h: Math.max(24, y1 - y0) };
+  }
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabRect(x, y, w, h) { return new Uint8ClampedArray(g2d.getImageData(x, y, w, h).data); }
+  function statsRect(x, y, w, h) {
+    const img = g2d.getImageData(x, y, w, h).data;
+    let n = 0; let sum = 0; let sum2 = 0; let bright = 0; let warm = 0; let blue = 0; let dark = 0; let sat = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1;
+      const mx = Math.max(r, g, b); const mn = Math.min(r, g, b);
+      sat += mx > 0 ? (mx - mn) / mx : 0;
+      if (l > 195) bright += 1;
+      if (r > g + 18 && r > b + 45 && r > 100) warm += 1;
+      if (b > r + 18 && b > g - 6 && b > 110) blue += 1;
+      if (l < 30) dark += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), sat: +(sat / n).toFixed(3), bright: +(bright / n).toFixed(4), warm: +(warm / n).toFixed(4), blue: +(blue / n).toFixed(4), dark: +(dark / n).toFixed(4) };
+  }
+  function diffPixels(a, b) {
+    let sum = 0; let changed = 0; let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      sum += d; n += 1;
+      if (d > 6) changed += 1;
+    }
+    return { meanAbs: +(sum / n).toFixed(3), changedFrac: +(changed / n).toFixed(4) };
+  }
+  const keyHasMarker = (m, key) => String(m.customProgramCacheKey() || '').indexOf(key || 'v49_') >= 0;
+  function hexLin(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    const s2l = (c2) => (c2 <= 0.04045 ? c2 / 12.92 : Math.pow((c2 + 0.055) / 1.055, 2.4));
+    return [s2l(((n >> 16) & 255) / 255), s2l(((n >> 8) & 255) / 255), s2l((n & 255) / 255)];
+  }
+
+  function buildKnight(mat, opts) {
+    const o = opts || {};
+    const g = new THREE.Group();
+    function part(w, h, d, px, py, pz) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(px, py, pz); m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+    }
+    part(0.27, 0.62, 0.34, -0.19, 0.31, 0); part(0.27, 0.62, 0.34, 0.19, 0.31, 0);
+    part(0.8, 0.8, 0.46, 0, 1.02, 0); part(1.1, 0.26, 0.5, 0, 1.5, 0);
+    part(0.38, 0.36, 0.4, 0, 1.86, 0); part(0.24, 0.78, 0.3, -0.68, 1.02, 0); part(0.24, 0.78, 0.3, 0.68, 1.02, 0);
+    part(0.34, 0.1, 0.4, 0, 2.08, 0);
+    if (o.cape) { const cape = part(0.72, 1.25, 0.05, 0, 0.98, -0.28); cape.rotation.x = 0.12; }
+    part(0.1, 1.5, 0.12, 0.95, 1.05, 0.05);
+    return g;
+  }
+  function buildBoss(mat) {
+    const g = new THREE.Group();
+    function part(w, h, d, px, py, pz) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(px, py, pz); m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+    }
+    part(0.34, 0.8, 0.4, -0.28, 0.4, 0); part(0.34, 0.8, 0.4, 0.28, 0.4, 0);
+    part(1.15, 1.05, 0.62, 0, 1.32, 0); part(1.55, 0.34, 0.68, 0, 1.9, 0);
+    part(0.5, 0.46, 0.5, 0, 2.36, 0);
+    const h1 = part(0.14, 0.36, 0.14, -0.24, 2.66, 0); h1.rotation.z = 0.35;
+    const h2 = part(0.14, 0.36, 0.14, 0.24, 2.66, 0); h2.rotation.z = -0.35;
+    part(0.3, 1.0, 0.34, -0.95, 1.35, 0); part(0.3, 1.0, 0.34, 0.95, 1.35, 0);
+    const staff = part(0.14, 2.0, 0.14, 1.22, 1.35, 0.08); staff.rotation.z = -0.08;
+    return g;
+  }
+  function buildRock(mat, r, detail, sx, sy, sz, px, py, pz) {
+    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(r, detail), mat);
+    m.scale.set(sx, sy, sz); m.position.set(px, py, pz); m.castShadow = true; m.receiveShadow = true; return m;
+  }
+
+  /* ════════════ 셀 1) overlay — SnowSandSlopeOverlayV49 ════════════ */
+  const ovScene = new THREE.Scene();
+  ovScene.background = new THREE.Color(0x070b12);
+  const OV_X = { snow: -3.5, sand: 0.0, ash: 3.5 };
+  const ovMats = {};
+  const ovMgrs = {};
+  const OV_T0 = (() => {
+    const opt = V49.normalizeSlopeOverlayOptions({ preset: 'snow' });
+    let bestT = 0.9; let best = -1;
+    for (let i = 0; i <= 80; i += 1) {
+      const t = i * 0.05;
+      let s = 0;
+      for (const gx of [-0.6, 0, 0.6]) for (const gz of [-0.5, 0, 0.5]) s += V49.snowSampleCPU([0, 1, 0], [gx, 1.3, gz], t, opt).patch;
+      if (s > best) { best = s; bestT = +t.toFixed(2); }
+    }
+    return bestT;
+  })();
+  {
+    ovMats.base = new THREE.MeshStandardMaterial({ color: 0x0d121a, roughness: 0.96, metalness: 0.02 });
+    ovMats.snow = new THREE.MeshStandardMaterial({ color: 0x4d5568, roughness: 0.86, metalness: 0.04, flatShading: true });
+    ovMats.sand = new THREE.MeshStandardMaterial({ color: 0x4a3b2c, roughness: 0.9, metalness: 0.03, flatShading: true });
+    ovMats.ash = new THREE.MeshStandardMaterial({ color: 0x4b4646, roughness: 0.88, metalness: 0.04, flatShading: true });
+    ovMgrs.snow = V49.createSlopeOverlay(THREE, { preset: 'snow', noiseScale: 0.72, amount: 0.95 });
+    ovMgrs.sand = V49.createSlopeOverlay(THREE, { preset: 'sand', noiseScale: 0.58 });
+    ovMgrs.ash = V49.createSlopeOverlay(THREE, { preset: 'ash', noiseScale: 0.68 });
+    ovMgrs.snow.attach(ovMats.snow);
+    ovMgrs.sand.attach(ovMats.sand);
+    ovMgrs.ash.attach(ovMats.ash);
+    ovMgrs.snow.seek(OV_T0); ovMgrs.sand.seek(OV_T0); ovMgrs.ash.seek(OV_T0);
+    const keys = ['snow', 'sand', 'ash'];
+    for (const key of keys) {
+      const x = OV_X[key]; const mat = ovMats[key];
+      const base = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.24, 2.1), ovMats.base);
+      base.position.set(x, 0.12, 0.15); base.receiveShadow = true; ovScene.add(base);
+      // 성채 벽체(수직면 → 덮임 없음) · 박공 지붕(경사 윗면 → 덮임)
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.82, 1.0), mat);
+      wall.position.set(x + 0.35, 0.65, -0.35); wall.castShadow = true; wall.receiveShadow = true; ovScene.add(wall);
+      const roofF = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.13, 0.80), mat);
+      roofF.position.set(x + 0.35, 1.324, -0.05); roofF.rotation.x = 0.72; roofF.castShadow = true; roofF.receiveShadow = true; ovScene.add(roofF);
+      const roofB = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.13, 0.80), mat);
+      roofB.position.set(x + 0.35, 1.324, -0.65); roofB.rotation.x = -0.72; roofB.castShadow = true; roofB.receiveShadow = true; ovScene.add(roofB);
+      // 큰 바위(윗면 각진 면 → 덮임, 옆면 → 원재질)
+      ovScene.add(buildRock(mat, 0.62, 1, 1.05, 0.82, 0.9, x - 0.92, 0.62, 0.42));
+      // 수직 석주(옆면 미덮임 · 윗면만 작게 덮임)
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.35, 0.4), mat);
+      pil.position.set(x + 1.02, 0.915, -0.82); pil.castShadow = true; pil.receiveShadow = true; ovScene.add(pil);
+      // 가파른 판석(법선 up 0.5 → 부분 덮임)
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.09, 0.78), mat);
+      plank.position.set(x + 0.75, 0.62, 0.72); plank.rotation.x = 1.05; plank.castShadow = true; plank.receiveShadow = true; ovScene.add(plank);
+      // 앞쪽 수직 난간(수직면 → 덮임 없음 · 같은 패치 재질로 벽면 미덮임 대조)
+      const parapet = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.72, 0.14), mat);
+      parapet.position.set(x - 0.15, 0.6, 0.98); parapet.castShadow = true; parapet.receiveShadow = true; ovScene.add(parapet);
+    }
+    ovScene.add(new THREE.HemisphereLight(0x8fa8d8, 0x0a0c12, 0.55));
+    const key = new THREE.DirectionalLight(0xfff1dc, 1.08); key.position.set(-5.5, 9.5, 7.5); key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024); key.shadow.camera.left = -8; key.shadow.camera.right = 8; key.shadow.camera.top = 7; key.shadow.camera.bottom = -6; key.shadow.camera.far = 32;
+    ovScene.add(key);
+    const fill = new THREE.DirectionalLight(0x6f86c0, 0.35); fill.position.set(5, 4, -4); ovScene.add(fill);
+  }
+  const ovCam = new THREE.PerspectiveCamera(26, 960 / 540, 0.1, 70);
+  ovCam.position.set(0, 5.2, 14.2); ovCam.lookAt(0, 1.0, 0.1);
+  ovCam.updateMatrixWorld(true);
+  function renderOverlayCell() {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    renderView(0, 0, 960, 540, ovScene, ovCam, 0x070b12);
+  }
+  const C1_ROIS = {};
+  {
+    const spec = CELL_SPECS.overlay;
+    C1_ROIS.byKey = {};
+    for (const key of ['snow', 'sand', 'ash']) {
+      const x = OV_X[key];
+      C1_ROIS.byKey[key] = {
+        roof: rectFor(ovCam, spec, [x - 0.45, x + 1.15], [1.05, 1.62], [-0.95, 0.25], 4, 4),
+        rock: rectFor(ovCam, spec, [x - 1.5, x - 0.35], [0.3, 1.15], [0.0, 0.95], 4, 4),
+        wall: rectFor(ovCam, spec, [x - 0.42, x + 0.2], [0.32, 0.88], [1.05, 1.051], 0, 0),
+      };
+    }
+    mkTag('tag-o-snow', 'b', 'snow · 눈 · coverage 0.82', spec.x + C1_ROIS.byKey.snow.roof.x - 6, spec.y + 92);
+    mkTag('tag-o-sand', 'n', 'sand · 모래 · coverage 0.68', spec.x + C1_ROIS.byKey.sand.roof.x - 4, spec.y + 92);
+    mkTag('tag-o-ash', 'v', 'ash · 화산재 · coverage 0.74', spec.x + C1_ROIS.byKey.ash.roof.x - 4, spec.y + 92);
+    mkHud('hud-overlay',
+      'uniform <b>5</b> · mapped mats <em>3</em> · drawCalls <em>+0</em> · textures <i>0MB</i>\n'
+      + 'cacheKey <b>v49_slope_overlay_v1</b> · t <i>' + OV_T0 + 's</i> · 윗면 덮임 · 수직 벽면 미덮임 · sparkle 가산', spec.x + 16, spec.y + 124);
+  }
+
+  /* ════════════ 셀 2) afterimage — HeroDashAfterimageV49 ════════════ */
+  const aftScene = new THREE.Scene();
+  aftScene.background = new THREE.Color(0x07090f);
+  const AFTER_LIFE = 0.45;
+  const afterMgr = V49.createDashAfterimage(THREE, { preset: 'dash', life: AFTER_LIFE, opacity: 0.72, bodyAlpha: 0.3 });
+  const aftGroup = new THREE.Group(); aftGroup.name = 'v49_afterimage_attach'; aftScene.add(aftGroup);
+  afterMgr.attach(aftGroup);
+  const aftMats = {};
+  let aftHero = null;
+  {
+    aftMats.floor = new THREE.MeshStandardMaterial({ color: 0x161920, roughness: 0.95, metalness: 0.03 });
+    aftMats.wall = new THREE.MeshStandardMaterial({ color: 0x101319, roughness: 0.94, metalness: 0.02 });
+    aftMats.pillar = new THREE.MeshStandardMaterial({ color: 0x24272e, roughness: 0.92, metalness: 0.05 });
+    aftMats.hero = new THREE.MeshStandardMaterial({ color: 0x9aa6bc, roughness: 0.35, metalness: 0.55 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(16, 6), aftMats.floor);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 0.4); floor.receiveShadow = true; aftScene.add(floor);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(16, 5, 0.4), aftMats.wall);
+    back.position.set(0, 2.5, -2.0); back.receiveShadow = true; aftScene.add(back);
+    for (const px of [-4.7, -1.7, 1.7, 4.7]) {
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.62, 4.3, 0.62), aftMats.pillar);
+      pil.position.set(px, 2.15, -1.35); pil.castShadow = true; pil.receiveShadow = true; aftScene.add(pil);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.2, 0.82), aftMats.pillar);
+      cap.position.set(px, 4.4, -1.35); aftScene.add(cap);
+    }
+    const t1 = new THREE.PointLight(0xff9a48, 0.9, 11, 2); t1.position.set(-1.7, 2.8, -0.9); aftScene.add(t1);
+    const t2 = new THREE.PointLight(0xff9a48, 0.85, 11, 2); t2.position.set(3.3, 2.8, -0.9); aftScene.add(t2);
+    aftHero = buildKnight(aftMats.hero, { cape: true });
+    aftHero.position.set(1.55, 0.02, 0.15);
+    aftHero.rotation.y = Math.PI / 2;
+    aftScene.add(aftHero);
+    const dashGlow = new THREE.PointLight(0x7fd0ff, 0.9, 6.5, 2); dashGlow.position.set(0.6, 1.5, 0.8); aftScene.add(dashGlow);
+    aftScene.add(new THREE.HemisphereLight(0x506490, 0x08090c, 0.45));
+    const key = new THREE.DirectionalLight(0xdfe8ff, 0.72); key.position.set(-2.5, 7.5, 6.5); key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024); key.shadow.camera.left = -8; key.shadow.camera.right = 8; key.shadow.camera.top = 7; key.shadow.camera.bottom = -6; key.shadow.camera.far = 30;
+    aftScene.add(key);
+  }
+  function setupAfterTrail() {
+    afterMgr.clear();
+    afterMgr.trigger({ x: -2.25, y: 0, z: 0.15 });
+    afterMgr.update(0.11);
+    afterMgr.trigger({ x: -1.3, y: 0, z: 0.15 });
+    afterMgr.update(0.11);
+    afterMgr.trigger({ x: -0.35, y: 0, z: 0.15 });
+    afterMgr.update(0.11);
+    afterMgr.trigger({ x: 0.6, y: 0, z: 0.15 });
+  }
+  setupAfterTrail();
+  const aftCam = new THREE.PerspectiveCamera(36, 960 / 540, 0.1, 60);
+  aftCam.position.set(0.35, 2.75, 8.5); aftCam.lookAt(0.35, 1.25, 0.2);
+  aftCam.updateMatrixWorld(true);
+  function renderAfterimageCell() {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    renderView(960, 0, 960, 540, aftScene, aftCam, 0x07090f);
+  }
+  const C2_ROIS = {};
+  {
+    const spec = CELL_SPECS.afterimage;
+    C2_ROIS.trail = rectFor(aftCam, spec, [-2.75, 0.98], [0.25, 2.18], [-0.3, 0.65], 4, 4);
+    C2_ROIS.newest = rectFor(aftCam, spec, [0.15, 1.0], [0.25, 2.18], [-0.3, 0.65], 3, 3);
+    C2_ROIS.oldest = rectFor(aftCam, spec, [-2.7, -1.82], [0.25, 2.18], [-0.3, 0.65], 3, 3);
+    C2_ROIS.hero = rectFor(aftCam, spec, [1.05, 2.05], [0.05, 2.2], [-0.2, 0.5], 4, 4);
+    mkTag('tag-a-life', 'b', '수명 0.45s · fadePower 1.6 · 4단 풀', spec.x + C2_ROIS.trail.x + 6, spec.y + 92);
+    mkTag('tag-a-new', 'on', '최신 α 1.0', spec.x + C2_ROIS.newest.x - 4, spec.y + 122);
+    mkTag('tag-a-old', 'off', '가장 오래됨 α ↓', spec.x + C2_ROIS.oldest.x - 6, spec.y + 122);
+    mkHud('hud-afterimage',
+      'ghosts <b>4/4</b> · 잔상당 drawCalls <em>1</em> · uniform <b>5</b> · Capsule 1 · materials 4 · textures <i>0MB</i>\n'
+      + 'programKey <b>v49-dash-afterimage-1</b> · AdditiveBlending · depthWrite false · 프레넬 림', spec.x + 16, spec.y + 434);
+  }
+  // 잔상 페이드 커브 차트
+  {
+    const cv = document.getElementById('chart2'); const c = cv.getContext('2d');
+    const Wc = cv.width; const Hc = cv.height;
+    const x0 = 78; const x1 = Wc - 26; const y0 = Hc - 64; const y1 = 112;
+    c.font = '800 26px -apple-system, "Noto Sans KR", sans-serif'; c.fillStyle = '#f2f5ff'; c.fillText('림 잔상 페이드 커브', 24, 42);
+    c.font = '600 17px -apple-system, "Noto Sans KR", sans-serif'; c.fillStyle = '#9fb2d0'; c.fillText('alpha = (body + fres·…) · opacity · (1−age)^1.6', 24, 70);
+    const opt = { opacity: 0.72, bodyAlpha: 0.3, rimPower: 3.2, fadePower: 1.6 };
+    const rim = []; const body = [];
+    for (let i = 0; i <= 120; i += 1) {
+      const a = i / 120;
+      rim.push(V49.afterimageSampleCPU(a, 0.12, opt).alpha);
+      body.push(V49.afterimageSampleCPU(a, 0.92, opt).alpha);
+    }
+    const maxY = Math.max(...rim, 0.1);
+    c.strokeStyle = 'rgba(150,170,230,0.2)'; c.lineWidth = 2;
+    for (const g of [0, 0.5, 1]) { const yy = y0 - g * (y0 - y1); c.beginPath(); c.moveTo(x0, yy); c.lineTo(x1, yy); c.stroke(); c.fillStyle = '#8fa0bd'; c.font = '600 18px -apple-system, sans-serif'; c.fillText((g * maxY).toFixed(2), 16, yy + 6); }
+    c.fillText('0s', x0 - 8, y0 + 28); c.fillText(AFTER_LIFE.toFixed(2) + 's', x1 - 46, y0 + 28);
+    for (const [arr, col] of [[rim, '#c9ecff'], [body, '#4f9fe8']]) {
+      c.strokeStyle = col; c.lineWidth = 3.2; c.beginPath();
+      for (let i = 0; i < arr.length; i += 1) {
+        const px = x0 + (i / (arr.length - 1)) * (x1 - x0); const py = y0 - (arr[i] / maxY) * (y0 - y1);
+        if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+      }
+      c.stroke();
+    }
+    for (const age of [0.33, 0.22, 0.11, 0]) {
+      const px = x0 + (age / AFTER_LIFE) * (x1 - x0);
+      const py = y0 - (V49.afterimageSampleCPU(age / AFTER_LIFE, 0.12, opt).alpha / maxY) * (y0 - y1);
+      c.fillStyle = '#ffd27a'; c.beginPath(); c.arc(px, py, 5, 0, Math.PI * 2); c.fill();
+    }
+    c.fillStyle = '#c9ecff'; c.font = '700 17px -apple-system, "Noto Sans KR", sans-serif'; c.fillText('■ 림(ndotv 0.12)', 24, Hc - 14);
+    c.fillStyle = '#4f9fe8'; c.fillText('■ 중앙(0.92)', 190, Hc - 14);
+  }
+
+  /* ════════════ 셀 3) vignette — CombatPulseVignetteV49 ════════════ */
+  const vigScene = new THREE.Scene();
+  vigScene.background = new THREE.Color(0x07090e);
+  const VIG_HIT_T = 0.416;
+  const VIG_BOSS_T = 0.4;
+  const vigMats = {};
+  let vigLowT = 0.066;
+  const vigHit = V49.createCombatVignette(THREE, { preset: 'standard' });
+  const vigLow = V49.createCombatVignette(THREE, { preset: 'standard' });
+  const vigBoss = V49.createCombatVignette(THREE, { preset: 'cinematic' });
+  {
+    vigMats.floor = new THREE.MeshStandardMaterial({ color: 0x191a21, roughness: 0.95, metalness: 0.04 });
+    vigMats.rim = new THREE.MeshStandardMaterial({ color: 0x2a2d37, roughness: 0.9, metalness: 0.06 });
+    vigMats.pillar = new THREE.MeshStandardMaterial({ color: 0x26282c, roughness: 0.92, metalness: 0.04 });
+    vigMats.boss = new THREE.MeshStandardMaterial({ color: 0x3b3344, roughness: 0.66, metalness: 0.28 });
+    vigMats.hero = new THREE.MeshStandardMaterial({ color: 0x93a0ba, roughness: 0.36, metalness: 0.5 });
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(6.6, 6.9, 0.36, 48), vigMats.floor);
+    disc.position.set(0, -0.18, 0); disc.receiveShadow = true; vigScene.add(disc);
+    const rimRing = new THREE.Mesh(new THREE.TorusGeometry(6.55, 0.16, 10, 56), vigMats.rim);
+    rimRing.rotation.x = Math.PI / 2; rimRing.position.set(0, 0.02, 0); vigScene.add(rimRing);
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i / 6) * Math.PI * 2 + 0.52;
+      const px = Math.sin(a) * 6.0; const pz = Math.cos(a) * 6.0;
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.62, 4.4, 0.62), vigMats.pillar);
+      pil.position.set(px, 2.2, pz); pil.castShadow = true; pil.receiveShadow = true; vigScene.add(pil);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.2, 0.82), vigMats.pillar);
+      cap.position.set(px, 4.5, pz); vigScene.add(cap);
+      if (i === 1 || i === 4) { const l = new THREE.PointLight(0xff9a58, 0.9, 9, 2); l.position.set(px * 0.9, 2.7, pz * 0.9); vigScene.add(l); }
+    }
+    const boss = buildBoss(vigMats.boss); boss.scale.setScalar(1.05); boss.position.set(0, 0, -1.0); vigScene.add(boss);
+    const hero = buildKnight(vigMats.hero, { cape: true });
+    hero.position.set(0, 0.02, 1.9); hero.rotation.y = Math.PI; vigScene.add(hero);
+    vigScene.add(new THREE.HemisphereLight(0x4c5c88, 0x08090d, 0.38));
+    const moon = new THREE.DirectionalLight(0xbfd0ff, 0.82); moon.position.set(-4.5, 8.5, 6.5); moon.castShadow = true;
+    moon.shadow.mapSize.set(1024, 1024); moon.shadow.camera.left = -8; moon.shadow.camera.right = 8; moon.shadow.camera.top = 8; moon.shadow.camera.bottom = -8; moon.shadow.camera.far = 35;
+    vigScene.add(moon);
+    const rimL = new THREE.DirectionalLight(0x88a0e8, 0.34); rimL.position.set(5.0, 4.0, -4.5); vigScene.add(rimL);
+  }
+  vigHit.pulse(1, 0.5); vigHit.seek(VIG_HIT_T);
+  vigLow.setHealth(0.16); vigLow.seek(vigLowT);
+  vigBoss.setBossMode(true); vigBoss.seek(VIG_BOSS_T);
+  const VIG_STRIP_W = 320;
+  const vigCam = new THREE.PerspectiveCamera(40, VIG_STRIP_W / 540, 0.1, 60);
+  vigCam.position.set(0, 3.5, 10.8); vigCam.lookAt(0, 1.4, 0.2);
+  vigCam.updateMatrixWorld(true);
+  // 스트립(320×540) 뷰포트에 맞춰 aspect 를 320/540 으로 주입하는 프록시 렌더러
+  const stripProxy = {
+    get autoClear() { return renderer.autoClear; },
+    set autoClear(v) { renderer.autoClear = v; },
+    getSize(v) { v.set(VIG_STRIP_W, 540); return v; },
+    render(scene, cam) { renderer.render(scene, cam); },
+  };
+  const VIG_MGRS = [vigHit, vigLow, vigBoss];
+  function renderVignetteCell() {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    for (let i = 0; i < 3; i += 1) {
+      const sx = i * VIG_STRIP_W;
+      setView(sx, 540, VIG_STRIP_W, 540);
+      renderer.setClearColor(0x07090e, 1);
+      renderer.clear(true, true, true);
+      vigCam.aspect = VIG_STRIP_W / 540; vigCam.updateProjectionMatrix();
+      renderer.render(vigScene, vigCam);
+      VIG_MGRS[i].render(stripProxy);
+    }
+  }
+  const C3_ROIS = {
+    corner: [0, 0, 44, 72], center: [120, 230, 80, 80],
+  };
+  {
+    const spec = CELL_SPECS.vignette;
+    mkTag('tag-v-hit', 'r', '피격 · 붉은 맥동 (hitPulse 1)', spec.x + 12, spec.y + 92);
+    mkTag('tag-v-low', 'n', '저체력 <30% · 심장박동', spec.x + VIG_STRIP_W + 14, spec.y + 92);
+    mkTag('tag-v-boss', 'v', '보스전 · 시네마틱 가장자리 어둠', spec.x + VIG_STRIP_W * 2 + 12, spec.y + 92);
+    mkHud('hud-vignette',
+      '1패스 전체화면 쿼드 · uniform <b>6</b> · RenderTarget <i>0</i> · textures <i>0MB</i> · NormalBlending\n'
+      + '중앙 ROI alpha <em>0</em> · 가장자리만 맥동/어둠 · programKey <b>v49-combat-vignette-1</b>', spec.x + 16, spec.y + 434);
+  }
+
+  /* ════════════ 셀 4) combined — 통합 (2막·3막 확장 데모) ════════════ */
+  const combScene = new THREE.Scene();
+  combScene.background = new THREE.Color(0x080b12);
+  const COMB_T0 = OV_T0;
+  const combMats = {};
+  const combSnow = V49.createSlopeOverlay(THREE, { preset: 'snow', noiseScale: 0.8, amount: 0.95, coverage: 0.86 });
+  const combAfter = V49.createDashAfterimage(THREE, { preset: 'dash', life: AFTER_LIFE, opacity: 0.68, bodyAlpha: 0.28 });
+  const combVig = V49.createCombatVignette(THREE, { preset: 'cinematic', innerRadius: 0.58 });
+  const combGroup = new THREE.Group(); combGroup.name = 'v49_comb_afterimage_attach'; combScene.add(combGroup);
+  combAfter.attach(combGroup);
+  let combHero = null;
+  {
+    combMats.floor = new THREE.MeshStandardMaterial({ color: 0x20232c, roughness: 0.95, metalness: 0.03 });
+    combMats.rim = new THREE.MeshStandardMaterial({ color: 0x30333d, roughness: 0.9, metalness: 0.06 });
+    combMats.pillar = new THREE.MeshStandardMaterial({ color: 0x2b2d33, roughness: 0.92, metalness: 0.04 });
+    combMats.stone = new THREE.MeshStandardMaterial({ color: 0x525b70, roughness: 0.85, metalness: 0.05, flatShading: true });
+    combMats.boss = new THREE.MeshStandardMaterial({ color: 0x3a3344, roughness: 0.66, metalness: 0.28 });
+    combMats.hero = new THREE.MeshStandardMaterial({ color: 0x9aa6bc, roughness: 0.35, metalness: 0.55 });
+    combSnow.attach(combMats.stone);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(8.4, 8.7, 0.36, 56), combMats.floor);
+    disc.position.set(0, -0.18, 0); disc.receiveShadow = true; combScene.add(disc);
+    const ringRim = new THREE.Mesh(new THREE.TorusGeometry(8.35, 0.17, 10, 64), combMats.rim);
+    ringRim.rotation.x = Math.PI / 2; ringRim.position.set(0, 0.02, 0); combScene.add(ringRim);
+    // 눈 덮인 성채(안뜰 지붕 + 바위) — 수직 벽면은 원재질
+    const keepWall = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.7, 1.7), combMats.stone);
+    keepWall.position.set(-2.6, 0.85, -1.7); keepWall.castShadow = true; keepWall.receiveShadow = true; combScene.add(keepWall);
+    const roofF = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.2, 1.42), combMats.stone);
+    roofF.position.set(-2.6, 2.06, -1.2); roofF.rotation.x = 0.72; roofF.castShadow = true; roofF.receiveShadow = true; combScene.add(roofF);
+    const roofB = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.2, 1.42), combMats.stone);
+    roofB.position.set(-2.6, 2.06, -2.2); roofB.rotation.x = -0.72; roofB.castShadow = true; roofB.receiveShadow = true; combScene.add(roofB);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.6, 0.9), combMats.stone);
+    tower.position.set(-4.1, 1.3, -2.0); tower.castShadow = true; tower.receiveShadow = true; combScene.add(tower);
+    combScene.add(buildRock(combMats.stone, 0.78, 1, 1.1, 0.82, 0.95, -0.6, 0.66, -1.9));
+    combScene.add(buildRock(combMats.stone, 0.62, 1, 1.0, 0.8, 0.9, 3.1, 0.56, -1.8));
+    combScene.add(buildRock(combMats.stone, 0.5, 1, 1.0, 0.78, 0.9, -4.6, 0.44, -0.2));
+    // 기둥 + 횃불
+    for (const [px, pz] of [[-5.6, 1.2], [-3.4, 1.6], [4.8, 0.4], [5.8, -1.2]]) {
+      const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3.9, 0.5), combMats.pillar);
+      p1.position.set(px, 1.95, pz); p1.castShadow = true; p1.receiveShadow = true; combScene.add(p1);
+    }
+    const boss = buildBoss(combMats.boss); boss.scale.setScalar(1.0); boss.position.set(0.2, 0, -0.6); combScene.add(boss);
+    combHero = buildKnight(combMats.hero, { cape: true });
+    combHero.position.set(2.75, 0.02, 1.2); combHero.rotation.y = Math.PI / 2; combScene.add(combHero);
+    const l1 = new THREE.PointLight(0xff9a48, 1.0, 12, 2); l1.position.set(-3.4, 2.9, 1.4); combScene.add(l1);
+    const l2 = new THREE.PointLight(0xff9a48, 0.95, 12, 2); l2.position.set(4.8, 2.9, 0.3); combScene.add(l2);
+    const glow = new THREE.PointLight(0x8fd8ff, 0.8, 7.5, 2); glow.position.set(1.2, 1.6, 1.8); combScene.add(glow);
+    combScene.add(new THREE.HemisphereLight(0x7288b8, 0x0a0c12, 0.52));
+    const moon = new THREE.DirectionalLight(0xfff3e0, 1.05); moon.position.set(-5.5, 9.5, 7.5); moon.castShadow = true;
+    moon.shadow.mapSize.set(1024, 1024); moon.shadow.camera.left = -10; moon.shadow.camera.right = 10; moon.shadow.camera.top = 9; moon.shadow.camera.bottom = -8; moon.shadow.camera.far = 40;
+    combScene.add(moon);
+    const fill = new THREE.DirectionalLight(0x6f86c0, 0.34); fill.position.set(5, 4, -4); combScene.add(fill);
+  }
+  function setupCombinedTrail() {
+    combAfter.clear();
+    combAfter.trigger({ x: -1.3, y: 0, z: 1.2 });
+    combAfter.update(0.11);
+    combAfter.trigger({ x: -0.4, y: 0, z: 1.2 });
+    combAfter.update(0.11);
+    combAfter.trigger({ x: 0.5, y: 0, z: 1.2 });
+    combAfter.update(0.11);
+    combAfter.trigger({ x: 1.4, y: 0, z: 1.2 });
+  }
+  setupCombinedTrail();
+  combSnow.seek(COMB_T0);
+  combVig.pulse(0.45, 0.5); combVig.setHealth(0.25); combVig.setBossMode(true, 0.68); combVig.seek(0.09);
+  const combCam = new THREE.PerspectiveCamera(38, 960 / 540, 0.1, 80);
+  combCam.position.set(0.2, 4.4, 12.2); combCam.lookAt(0.2, 1.35, 0.2);
+  combCam.updateMatrixWorld(true);
+  function renderCombinedCell() {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    renderView(960, 540, 960, 540, combScene, combCam, 0x080b12);
+    combVig.render(renderer);
+  }
+  const C4_ROIS = {};
+  {
+    const spec = CELL_SPECS.combined;
+    C4_ROIS.roof = rectFor(combCam, spec, [-4.2, -0.9], [1.6, 2.85], [-3.1, -0.5], 4, 4);
+    C4_ROIS.trail = rectFor(combCam, spec, [-1.75, 1.95], [0.2, 2.2], [0.7, 1.75], 4, 4);
+    C4_ROIS.corner = { x: 30, y: 16, w: 70, h: 96 };
+    C4_ROIS.center = { x: 400, y: 200, w: 170, h: 140 };
+    mkTag('tag-c-roof', 'b', '눈 덮인 성채 지붕·바위 (snow)', spec.x + C4_ROIS.roof.x + 4, spec.y + 92);
+    mkTag('tag-c-trail', 'n', '대쉬 림 잔상 4단', spec.x + C4_ROIS.trail.x + 4, spec.y + 122);
+    mkTag('tag-c-vig', 'v', '보스전 비네트 + 저체력', spec.x + 14, spec.y + 152);
+    mkHud('hud-comb',
+      'overlay <b>1</b> mat (+0dc) · afterimage <b>4</b> ghosts (+1dc) · vignette <b>1</b> pass (+1dc) · textures <i>0MB</i>\n'
+      + 't <i>' + COMB_T0 + 's</i> · uniforms 5/5/6 · 중앙 시야 가림 0 · dispose 시 전부 원복', spec.x + 16, spec.y + 434);
+  }
+
+  /* ════════════ renderAll ════════════ */
+  function renderAll() {
+    renderOverlayCell();
+    renderAfterimageCell();
+    renderVignetteCell();
+    renderCombinedCell();
+  }
+  renderAll();
+  captureAll();
+
+  /* ════════════ 정보 수집 ════════════ */
+  const info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    programDiagnostics: findProgramDiagnostics(),
+    cells: {},
+  };
+  {
+    const c = CELL_SPECS.overlay;
+    info.cells.overlay = {
+      full: statsRect(c.x, c.y, 960, 540), rois: C1_ROIS.byKey,
+      stations: {
+        snow: { roof: statsRect(c.x + C1_ROIS.byKey.snow.roof.x, c.y + C1_ROIS.byKey.snow.roof.y, C1_ROIS.byKey.snow.roof.w, C1_ROIS.byKey.snow.roof.h),
+                rock: statsRect(c.x + C1_ROIS.byKey.snow.rock.x, c.y + C1_ROIS.byKey.snow.rock.y, C1_ROIS.byKey.snow.rock.w, C1_ROIS.byKey.snow.rock.h),
+                wall: statsRect(c.x + C1_ROIS.byKey.snow.wall.x, c.y + C1_ROIS.byKey.snow.wall.y, C1_ROIS.byKey.snow.wall.w, C1_ROIS.byKey.snow.wall.h) },
+        sand: { roof: statsRect(c.x + C1_ROIS.byKey.sand.roof.x, c.y + C1_ROIS.byKey.sand.roof.y, C1_ROIS.byKey.sand.roof.w, C1_ROIS.byKey.sand.roof.h),
+                rock: statsRect(c.x + C1_ROIS.byKey.sand.rock.x, c.y + C1_ROIS.byKey.sand.rock.y, C1_ROIS.byKey.sand.rock.w, C1_ROIS.byKey.sand.rock.h),
+                wall: statsRect(c.x + C1_ROIS.byKey.sand.wall.x, c.y + C1_ROIS.byKey.sand.wall.y, C1_ROIS.byKey.sand.wall.w, C1_ROIS.byKey.sand.wall.h) },
+        ash: { roof: statsRect(c.x + C1_ROIS.byKey.ash.roof.x, c.y + C1_ROIS.byKey.ash.roof.y, C1_ROIS.byKey.ash.roof.w, C1_ROIS.byKey.ash.roof.h),
+               rock: statsRect(c.x + C1_ROIS.byKey.ash.rock.x, c.y + C1_ROIS.byKey.ash.rock.y, C1_ROIS.byKey.ash.rock.w, C1_ROIS.byKey.ash.rock.h),
+               wall: statsRect(c.x + C1_ROIS.byKey.ash.wall.x, c.y + C1_ROIS.byKey.ash.wall.y, C1_ROIS.byKey.ash.wall.w, C1_ROIS.byKey.ash.wall.h) },
+      },
+      states: { snow: ovMgrs.snow.getState(), sand: ovMgrs.sand.getState(), ash: ovMgrs.ash.getState() },
+      stats: { snow: ovMgrs.snow.getStats(), sand: ovMgrs.sand.getStats(), ash: ovMgrs.ash.getStats() },
+      matKeys: { base: keyHasMarker(ovMats.base, 'v49_slope_overlay_v1'), snow: keyHasMarker(ovMats.snow, 'v49_slope_overlay_v1'),
+                 sand: keyHasMarker(ovMats.sand, 'v49_slope_overlay_v1'), ash: keyHasMarker(ovMats.ash, 'v49_slope_overlay_v1') },
+      uniforms: {
+        snow: { time: ovMgrs.snow.uniforms.uSnowTime.value, a: ovMgrs.snow.uniforms.uSnowA.value.toArray(), b: ovMgrs.snow.uniforms.uSnowB.value.toArray(), c: ovMgrs.snow.uniforms.uSnowC.value.toArray(), color: ovMgrs.snow.uniforms.uSnowColor.value.toArray() },
+        sand: { time: ovMgrs.sand.uniforms.uSnowTime.value, a: ovMgrs.sand.uniforms.uSnowA.value.toArray(), b: ovMgrs.sand.uniforms.uSnowB.value.toArray(), color: ovMgrs.sand.uniforms.uSnowColor.value.toArray() },
+        ash: { time: ovMgrs.ash.uniforms.uSnowTime.value, a: ovMgrs.ash.uniforms.uSnowA.value.toArray(), b: ovMgrs.ash.uniforms.uSnowB.value.toArray(), color: ovMgrs.ash.uniforms.uSnowColor.value.toArray() },
+      },
+      t0: OV_T0, stationX: OV_X,
+    };
+  }
+  {
+    const c = CELL_SPECS.afterimage;
+    info.cells.afterimage = {
+      full: statsRect(c.x, c.y, 960, 540), rois: C2_ROIS,
+      roisStats: {
+        trail: statsRect(c.x + C2_ROIS.trail.x, c.y + C2_ROIS.trail.y, C2_ROIS.trail.w, C2_ROIS.trail.h),
+        newest: statsRect(c.x + C2_ROIS.newest.x, c.y + C2_ROIS.newest.y, C2_ROIS.newest.w, C2_ROIS.newest.h),
+        oldest: statsRect(c.x + C2_ROIS.oldest.x, c.y + C2_ROIS.oldest.y, C2_ROIS.oldest.w, C2_ROIS.oldest.h),
+        hero: statsRect(c.x + C2_ROIS.hero.x, c.y + C2_ROIS.hero.y, C2_ROIS.hero.w, C2_ROIS.hero.h),
+      },
+      state: afterMgr.getState(), stats: afterMgr.getStats(),
+      uniforms: afterMgr.slots.map((s) => ({ age: s.uniforms.uGhostAge.value, a: s.uniforms.uGhostA.value.toArray(), b: s.uniforms.uGhostB.value.toArray(), color: s.uniforms.uGhostColor.value.toArray(), rimColor: s.uniforms.uGhostRimColor.value.toArray() })),
+      life: AFTER_LIFE,
+    };
+  }
+  {
+    const c = CELL_SPECS.vignette;
+    const stripStat = (i, r) => statsRect(i * VIG_STRIP_W + r[0], c.y + r[1], r[2], r[3]);
+    info.cells.vignette = {
+      full: statsRect(c.x, c.y, 960, 540),
+      roisStats: {
+        hitCorner: stripStat(0, C3_ROIS.corner), hitCenter: stripStat(0, C3_ROIS.center),
+        lowCorner: stripStat(1, C3_ROIS.corner), lowCenter: stripStat(1, C3_ROIS.center),
+        bossCorner: stripStat(2, C3_ROIS.corner), bossCenter: stripStat(2, C3_ROIS.center),
+      },
+      states: { hit: vigHit.getState(), low: vigLow.getState(), boss: vigBoss.getState() },
+      stats: { hit: vigHit.getStats(), low: vigLow.getStats(), boss: vigBoss.getStats() },
+      uniforms: {
+        hit: { time: vigHit.uniforms.uVigTime.value, a: vigHit.uniforms.uVigA.value.toArray(), b: vigHit.uniforms.uVigB.value.toArray(), c: vigHit.uniforms.uVigC.value.toArray() },
+        low: { time: vigLow.uniforms.uVigTime.value, a: vigLow.uniforms.uVigA.value.toArray(), b: vigLow.uniforms.uVigB.value.toArray(), c: vigLow.uniforms.uVigC.value.toArray() },
+        boss: { time: vigBoss.uniforms.uVigTime.value, a: vigBoss.uniforms.uVigA.value.toArray(), b: vigBoss.uniforms.uVigB.value.toArray(), c: vigBoss.uniforms.uVigC.value.toArray() },
+      },
+      t0: { hit: VIG_HIT_T, low: vigLowT, boss: VIG_BOSS_T },
+    };
+  }
+  {
+    const c = CELL_SPECS.combined;
+    info.cells.combined = {
+      full: statsRect(c.x, c.y, 960, 540), rois: C4_ROIS,
+      roiStats: {
+        roof: statsRect(c.x + C4_ROIS.roof.x, c.y + C4_ROIS.roof.y, C4_ROIS.roof.w, C4_ROIS.roof.h),
+        trail: statsRect(c.x + C4_ROIS.trail.x, c.y + C4_ROIS.trail.y, C4_ROIS.trail.w, C4_ROIS.trail.h),
+        corner: statsRect(c.x + C4_ROIS.corner.x, c.y + C4_ROIS.corner.y, C4_ROIS.corner.w, C4_ROIS.corner.h),
+        center: statsRect(c.x + C4_ROIS.center.x, c.y + C4_ROIS.center.y, C4_ROIS.center.w, C4_ROIS.center.h),
+      },
+      states: { snow: combSnow.getState(), after: combAfter.getState(), vig: combVig.getState() },
+      stats: { snow: combSnow.getStats(), after: combAfter.getStats(), vig: combVig.getStats() },
+      matKeys: { stone: keyHasMarker(combMats.stone, 'v49_slope_overlay_v1'), floor: keyHasMarker(combMats.floor, 'v49_slope_overlay_v1'), rim: keyHasMarker(combMats.rim, 'v49_slope_overlay_v1') },
+      uniforms: {
+        snowA: combSnow.uniforms.uSnowA.value.toArray(), snowB: combSnow.uniforms.uSnowB.value.toArray(),
+        vigA: combVig.uniforms.uVigA.value.toArray(), vigB: combVig.uniforms.uVigB.value.toArray(),
+      },
+      t0: COMB_T0,
+    };
+  }
+
+  /* ════════════ 프로브 ════════════ */
+  V.probeOverlay = function probeOverlay() {
+    V.freeze = true;
+    const c = CELL_SPECS.overlay;
+    const mgrs = { snow: ovMgrs.snow, sand: ovMgrs.sand, ash: ovMgrs.ash };
+    for (const k of ['snow', 'sand', 'ash']) mgrs[k].setEnabled(true);
+    for (const k of ['snow', 'sand', 'ash']) mgrs[k].seek(OV_T0);
+    renderOverlayCell(); captureAll();
+    const grabRoi = (r) => grabRect(c.x + r.x, c.y + r.y, r.w, r.h);
+    const on = {};
+    for (const k of ['snow', 'sand', 'ash']) {
+      const R = C1_ROIS.byKey[k];
+      on[k] = { roof: grabRoi(R.roof), rock: grabRoi(R.rock), wall: grabRoi(R.wall) };
+    }
+    const diffs = {};
+    for (const k of ['snow', 'sand', 'ash']) {
+      const R = C1_ROIS.byKey[k];
+      mgrs[k].setEnabled(false);
+      renderOverlayCell(); captureAll();
+      diffs[k] = { roof: diffPixels(on[k].roof, grabRoi(R.roof)), rock: diffPixels(on[k].rock, grabRoi(R.rock)), wall: diffPixels(on[k].wall, grabRoi(R.wall)) };
+      mgrs[k].setEnabled(true);
+    }
+    renderOverlayCell(); captureAll();
+    const motion = {};
+    for (const k of ['snow', 'sand', 'ash']) {
+      mgrs[k].update(0.2);
+      renderOverlayCell(); captureAll();
+      motion[k] = diffPixels(on[k].roof, grabRoi(C1_ROIS.byKey[k].roof));
+      mgrs[k].seek(OV_T0);
+    }
+    renderAll(); captureAll();
+    const opts = {
+      snow: V49.normalizeSlopeOverlayOptions({ preset: 'snow', noiseScale: 0.72, amount: 0.95 }),
+      sand: V49.normalizeSlopeOverlayOptions({ preset: 'sand', noiseScale: 0.58 }),
+      ash: V49.normalizeSlopeOverlayOptions({ preset: 'ash', noiseScale: 0.68 }),
+    };
+    const cpu = {
+      snow: { roof: V49.snowSampleCPU([0, 0.752, 0.659], [OV_X.snow + 0.35, 1.3, -0.35], OV_T0, opts.snow), rockTop: V49.snowSampleCPU([0, 0.92, 0.39], [OV_X.snow - 0.92, 1.1, 0.42], OV_T0, opts.snow), wall: V49.snowSampleCPU([0, 0, 1], [OV_X.snow + 0.35, 0.6, 0.15], OV_T0, opts.snow) },
+      sand: { roof: V49.snowSampleCPU([0, 0.752, 0.659], [OV_X.sand + 0.35, 1.3, -0.35], OV_T0, opts.sand), rockTop: V49.snowSampleCPU([0, 0.92, 0.39], [OV_X.sand - 0.92, 1.1, 0.42], OV_T0, opts.sand), wall: V49.snowSampleCPU([0, 0, 1], [OV_X.sand + 0.35, 0.6, 0.15], OV_T0, opts.sand) },
+      ash: { roof: V49.snowSampleCPU([0, 0.752, 0.659], [OV_X.ash + 0.35, 1.3, -0.35], OV_T0, opts.ash), rockTop: V49.snowSampleCPU([0, 0.92, 0.39], [OV_X.ash - 0.92, 1.1, 0.42], OV_T0, opts.ash), wall: V49.snowSampleCPU([0, 0, 1], [OV_X.ash + 0.35, 0.6, 0.15], OV_T0, opts.ash) },
+    };
+    return {
+      diffs, motion, cpu,
+      states: { snow: ovMgrs.snow.getState(), sand: ovMgrs.sand.getState(), ash: ovMgrs.ash.getState() },
+      stats: { snow: ovMgrs.snow.getStats(), sand: ovMgrs.sand.getStats(), ash: ovMgrs.ash.getStats() },
+      uniforms: {
+        snow: { time: ovMgrs.snow.uniforms.uSnowTime.value, a: ovMgrs.snow.uniforms.uSnowA.value.toArray(), b: ovMgrs.snow.uniforms.uSnowB.value.toArray(), c: ovMgrs.snow.uniforms.uSnowC.value.toArray(), color: ovMgrs.snow.uniforms.uSnowColor.value.toArray() },
+        sand: { time: ovMgrs.sand.uniforms.uSnowTime.value, a: ovMgrs.sand.uniforms.uSnowA.value.toArray(), b: ovMgrs.sand.uniforms.uSnowB.value.toArray(), color: ovMgrs.sand.uniforms.uSnowColor.value.toArray() },
+        ash: { time: ovMgrs.ash.uniforms.uSnowTime.value, a: ovMgrs.ash.uniforms.uSnowA.value.toArray(), b: ovMgrs.ash.uniforms.uSnowB.value.toArray(), color: ovMgrs.ash.uniforms.uSnowColor.value.toArray() },
+      },
+      matKeys: { base: keyHasMarker(ovMats.base, 'v49_slope_overlay_v1'), snow: keyHasMarker(ovMats.snow, 'v49_slope_overlay_v1'), sand: keyHasMarker(ovMats.sand, 'v49_slope_overlay_v1'), ash: keyHasMarker(ovMats.ash, 'v49_slope_overlay_v1') },
+      t0: OV_T0,
+    };
+  };
+  V.probeAfterimage = function probeAfterimage() {
+    V.freeze = true;
+    const c = CELL_SPECS.afterimage;
+    const grabRoi = (r) => grabRect(c.x + r.x, c.y + r.y, r.w, r.h);
+    afterMgr.setEnabled(true);
+    setupAfterTrail();
+    renderAfterimageCell(); captureAll();
+    const onTrail = grabRoi(C2_ROIS.trail);
+    const onNewest = grabRoi(C2_ROIS.newest);
+    const onOldest = grabRoi(C2_ROIS.oldest);
+    const newestStats = statsRect(c.x + C2_ROIS.newest.x, c.y + C2_ROIS.newest.y, C2_ROIS.newest.w, C2_ROIS.newest.h);
+    const oldestStats = statsRect(c.x + C2_ROIS.oldest.x, c.y + C2_ROIS.oldest.y, C2_ROIS.oldest.w, C2_ROIS.oldest.h);
+    // OFF (clear)
+    afterMgr.clear();
+    renderAfterimageCell(); captureAll();
+    const trailOffDiff = diffPixels(onTrail, grabRoi(C2_ROIS.trail));
+    // 모션 (0.11s 진행)
+    setupAfterTrail();
+    renderAfterimageCell(); captureAll();
+    afterMgr.update(0.11);
+    renderAfterimageCell(); captureAll();
+    const motion = diffPixels(onTrail, grabRoi(C2_ROIS.trail));
+    const agesAfterMotion = afterMgr.getState().ages.slice();
+    // 복원
+    setupAfterTrail();
+    renderAll(); captureAll();
+    const st = afterMgr.getState();
+    const opt = { opacity: st.opacity, bodyAlpha: st.bodyAlpha, rimPower: st.rimPower, fadePower: st.fadePower };
+    const agesNorm = st.ages.map((a) => +(a / AFTER_LIFE).toFixed(4));
+    const rimAlpha = agesNorm.map((n) => V49.afterimageSampleCPU(n, 0.12, opt).alpha);
+    const bodyAlpha = agesNorm.map((n) => V49.afterimageSampleCPU(n, 0.92, opt).alpha);
+    return {
+      trailOffDiff, motion, newestStats, oldestStats, agesAfterMotion,
+      states: afterMgr.getState(), stats: afterMgr.getStats(),
+      uniforms: afterMgr.slots.map((s) => ({ age: s.uniforms.uGhostAge.value, a: s.uniforms.uGhostA.value.toArray(), b: s.uniforms.uGhostB.value.toArray() })),
+      cpu: { agesNorm, rimAlpha, bodyAlpha }, life: AFTER_LIFE,
+    };
+  };
+  V.probeVignette = function probeVignette() {
+    V.freeze = true;
+    const c = CELL_SPECS.vignette;
+    const grabStrip = (i, r) => grabRect(i * VIG_STRIP_W + r[0], c.y + r[1], r[2], r[3]);
+    const mgrs = [vigHit, vigLow, vigBoss];
+    for (const m of mgrs) m.setEnabled(true);
+    vigHit.seek(VIG_HIT_T); vigLow.seek(vigLowT); vigBoss.seek(VIG_BOSS_T);
+    renderVignetteCell(); captureAll();
+    const on = {};
+    const keys = ['hit', 'low', 'boss'];
+    for (let i = 0; i < 3; i += 1) on[keys[i]] = { corner: grabStrip(i, C3_ROIS.corner), center: grabStrip(i, C3_ROIS.center) };
+    const off = {};
+    for (let i = 0; i < 3; i += 1) {
+      mgrs[i].setEnabled(false);
+      renderVignetteCell(); captureAll();
+      off[keys[i]] = {
+        corner: diffPixels(on[keys[i]].corner, grabStrip(i, C3_ROIS.corner)),
+        center: diffPixels(on[keys[i]].center, grabStrip(i, C3_ROIS.center)),
+      };
+      mgrs[i].setEnabled(true);
+    }
+    // 피격 맥동: sin(time·34)=+1(peak) vs −1(trough)
+    vigHit.seek(VIG_HIT_T); renderVignetteCell(); captureAll();
+    const hitPeak = grabStrip(0, C3_ROIS.corner);
+    vigHit.seek(0.508); renderVignetteCell(); captureAll();
+    const hitTroughDiff = diffPixels(hitPeak, grabStrip(0, C3_ROIS.corner));
+    vigHit.seek(VIG_HIT_T);
+    // 저체력 심박: hbPh 0.12(peak) vs 0.55(gap)
+    vigLow.seek(vigLowT); renderVignetteCell(); captureAll();
+    const lowPeak = grabStrip(1, C3_ROIS.corner);
+    const lowState0 = vigLow.getState();
+    const lowGapT = +(0.55 / lowState0.heartRate).toFixed(4);
+    vigLow.seek(lowGapT); renderVignetteCell(); captureAll();
+    const lowGapDiff = diffPixels(lowPeak, grabStrip(1, C3_ROIS.corner));
+    vigLow.seek(vigLowT);
+    renderAll(); captureAll();
+    const opts = {
+      hit: V49.normalizeCombatVignetteOptions({ preset: 'standard' }),
+      low: V49.normalizeCombatVignetteOptions({ preset: 'standard' }),
+      boss: V49.normalizeCombatVignetteOptions({ preset: 'cinematic' }),
+    };
+    const hitFrame = { hitPulse: 1, lowHealth: 0, boss: 0, enabled: true };
+    const lowSt = vigLow.getState();
+    const lowFrame = { hitPulse: 0, lowHealth: lowSt.lowHealthAmount, boss: 0, enabled: true, heartRate: lowSt.heartRate };
+    const bossSt = vigBoss.getState();
+    const bossFrame = { hitPulse: 0, lowHealth: 0, boss: bossSt.bossAmount, enabled: true };
+    const cpu = {
+      hitCenter: V49.vignetteSampleCPU(0.5, 0.5, VIG_HIT_T, opts.hit, hitFrame),
+      hitCorner: V49.vignetteSampleCPU(0.02, 0.98, VIG_HIT_T, opts.hit, hitFrame),
+      lowPeak: V49.vignetteSampleCPU(0.02, 0.98, vigLowT, opts.low, lowFrame),
+      lowGap: V49.vignetteSampleCPU(0.02, 0.98, lowGapT, opts.low, lowFrame),
+      lowCenter: V49.vignetteSampleCPU(0.5, 0.5, vigLowT, opts.low, lowFrame),
+      bossCorner: V49.vignetteSampleCPU(0.02, 0.98, VIG_BOSS_T, opts.boss, bossFrame),
+      bossCenter: V49.vignetteSampleCPU(0.5, 0.5, VIG_BOSS_T, opts.boss, bossFrame),
+    };
+    return {
+      off, hitTroughDiff, lowGapT, lowGapDiff, cpu,
+      states: { hit: vigHit.getState(), low: vigLow.getState(), boss: vigBoss.getState() },
+      stats: { hit: vigHit.getStats(), low: vigLow.getStats(), boss: vigBoss.getStats() },
+      uniforms: {
+        hit: { time: vigHit.uniforms.uVigTime.value, a: vigHit.uniforms.uVigA.value.toArray(), b: vigHit.uniforms.uVigB.value.toArray(), c: vigHit.uniforms.uVigC.value.toArray() },
+        low: { time: vigLow.uniforms.uVigTime.value, a: vigLow.uniforms.uVigA.value.toArray(), b: vigLow.uniforms.uVigB.value.toArray(), c: vigLow.uniforms.uVigC.value.toArray() },
+        boss: { time: vigBoss.uniforms.uVigTime.value, a: vigBoss.uniforms.uVigA.value.toArray(), b: vigBoss.uniforms.uVigB.value.toArray(), c: vigBoss.uniforms.uVigC.value.toArray() },
+      },
+      t0: { hit: VIG_HIT_T, low: vigLowT, boss: VIG_BOSS_T },
+    };
+  };
+  V.probeCombined = function probeCombined() {
+    V.freeze = true;
+    const c = CELL_SPECS.combined;
+    const grabRoi = (r) => grabRect(c.x + r.x, c.y + r.y, r.w, r.h);
+    combSnow.setEnabled(true); combAfter.setEnabled(true); combVig.setEnabled(true);
+    combSnow.seek(COMB_T0);
+    setupCombinedTrail();
+    combVig.seek(0.09);
+    renderCombinedCell(); captureAll();
+    const on = { roof: grabRoi(C4_ROIS.roof), trail: grabRoi(C4_ROIS.trail), corner: grabRoi(C4_ROIS.corner), center: grabRoi(C4_ROIS.center) };
+    // overlay OFF
+    combSnow.setEnabled(false); renderCombinedCell(); captureAll();
+    const roofOffDiff = diffPixels(on.roof, grabRoi(C4_ROIS.roof));
+    combSnow.setEnabled(true); combSnow.seek(COMB_T0);
+    // afterimage OFF
+    combAfter.clear(); renderCombinedCell(); captureAll();
+    const trailOffDiff = diffPixels(on.trail, grabRoi(C4_ROIS.trail));
+    setupCombinedTrail(); renderCombinedCell(); captureAll();
+    // vignette OFF
+    combVig.setEnabled(false); renderCombinedCell(); captureAll();
+    const cornerOffDiff = diffPixels(on.corner, grabRoi(C4_ROIS.corner));
+    const centerOffDiff = diffPixels(on.center, grabRoi(C4_ROIS.center));
+    combVig.setEnabled(true); combVig.seek(0.09);
+    renderAll(); captureAll();
+    const stV = combVig.getState();
+    const stS = combSnow.getState();
+    const cpuSnow = V49.snowSampleCPU([0, 0.752, 0.659], [-2.6, 2.2, -1.7], COMB_T0, V49.normalizeSlopeOverlayOptions({ preset: 'snow', noiseScale: 0.8, amount: 0.95, coverage: 0.86 }));
+    const cpuVigCenter = V49.vignetteSampleCPU(0.5, 0.5, 0.09, V49.normalizeCombatVignetteOptions({ preset: 'cinematic', innerRadius: 0.58 }), { hitPulse: stV.hitPulse, lowHealth: stV.lowHealthAmount, boss: stV.bossAmount, heartRate: stV.heartRate, enabled: true });
+    const cpuVigCorner = V49.vignetteSampleCPU(0.02, 0.98, 0.09, V49.normalizeCombatVignetteOptions({ preset: 'cinematic', innerRadius: 0.58 }), { hitPulse: stV.hitPulse, lowHealth: stV.lowHealthAmount, boss: stV.bossAmount, heartRate: stV.heartRate, enabled: true });
+    return {
+      roofOffDiff, trailOffDiff, cornerOffDiff, centerOffDiff, cpuSnow, cpuVigCenter, cpuVigCorner,
+      states: { snow: stS, after: combAfter.getState(), vig: stV },
+      stats: { snow: combSnow.getStats(), after: combAfter.getStats(), vig: combVig.getStats() },
+      uniforms: {
+        snowA: combSnow.uniforms.uSnowA.value.toArray(), snowB: combSnow.uniforms.uSnowB.value.toArray(),
+        vigA: combVig.uniforms.uVigA.value.toArray(), vigB: combVig.uniforms.uVigB.value.toArray(),
+      },
+      matKeys: { stone: keyHasMarker(combMats.stone, 'v49_slope_overlay_v1'), floor: keyHasMarker(combMats.floor, 'v49_slope_overlay_v1'), rim: keyHasMarker(combMats.rim, 'v49_slope_overlay_v1') },
+      t0: COMB_T0,
+    };
+  };
+  V.disposeAll = function disposeAll() {
+    V.freeze = true;
+    const out = { reports: [], secondIdentical: true, allDisposed: true };
+    const push = (kind, h) => {
+      const r = h.dispose(); const r2 = h.dispose();
+      out.reports.push({ kind, report: r, same: r === r2 });
+      if (r2 !== r) out.secondIdentical = false;
+      if (!r || r.disposed !== true) out.allDisposed = false;
+    };
+    push('overlay_snow', ovMgrs.snow); push('overlay_sand', ovMgrs.sand); push('overlay_ash', ovMgrs.ash);
+    push('afterimage_dash', afterMgr);
+    push('vignette_hit', vigHit); push('vignette_low', vigLow); push('vignette_boss', vigBoss);
+    push('comb_overlay', combSnow); push('comb_afterimage', combAfter); push('comb_vignette', combVig);
+    out.allRestored = !keyHasMarker(ovMats.snow, 'v49_slope_overlay_v1') && !keyHasMarker(ovMats.sand, 'v49_slope_overlay_v1')
+      && !keyHasMarker(ovMats.ash, 'v49_slope_overlay_v1') && !keyHasMarker(combMats.stone, 'v49_slope_overlay_v1')
+      && !keyHasMarker(ovMats.base, 'v49_slope_overlay_v1') && !keyHasMarker(combMats.floor, 'v49_slope_overlay_v1');
+    out.afterimagesRemoved = afterMgr.group.parent === null && aftGroup.children.length === 0 && afterMgr.group.children.length === 0
+      && combAfter.group.parent === null && combGroup.children.length === 0 && combAfter.group.children.length === 0
+      && afterMgr.getStats().disposed === true && combAfter.getStats().disposed === true;
+    out.vignettesEmpty = vigHit.scene.children.length === 0 && vigLow.scene.children.length === 0 && vigBoss.scene.children.length === 0
+      && combVig.scene.children.length === 0 && vigHit.getStats().disposed === true && vigLow.getStats().disposed === true
+      && vigBoss.getStats().disposed === true && combVig.getStats().disposed === true;
+    out.managersDisposed = [ovMgrs.snow, ovMgrs.sand, ovMgrs.ash, afterMgr, vigHit, vigLow, vigBoss, combSnow, combAfter, combVig]
+      .every((m) => m.getStats().disposed === true);
+    return out;
+  };
+  V.renderAll = renderAll;
+  V._debug = { renderer, ovMgrs, afterMgr, vigHit, vigLow, vigBoss, combSnow, combAfter, combVig, ovMats, aftMats, vigMats, combMats, C1_ROIS, C2_ROIS, C3_ROIS, C4_ROIS, CELL_SPECS, statsRect, diffPixels, captureAll, grabRect, renderAll, renderOverlayCell, renderAfterimageCell, renderVignetteCell, renderCombinedCell, OV_T0, AFTER_LIFE, VIG_HIT_T, vigLowT };
+  V.info = info;
+  V.stage = 'ready';
+  V.ready = true;
+
+  /* ════════════ 실시간 루프 ════════════ */
+  function tick() {
+    if (V.ready && !V.freeze) renderAll();
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+  const el = document.getElementById('err');
+  if (el) el.textContent = V.error;
+  console.error(e);
+}
+</script>
+</body>
+</html>
