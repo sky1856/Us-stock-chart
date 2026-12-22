@@ -1,4 +1,4 @@
-// Dark Muse Engine v4.2.0 — bridge verification layer.
+// Dark Muse Engine v4.2.1 — bridge verification layer.
 // Astra direction (2026-12-22): stop adding layers, verify real
 // connection. This module defines the evidence contract Muse checks
 // before any merge judgement routes through common verification
@@ -9,7 +9,7 @@
 // fail-closed, no Math.random, getters never executed. It never
 // grants finalPass/mergeAllowed: evidence completeness only, final
 // approval stays with DOT + AstraGPT explicit records.
-export const ENGINE_VERSION = '4.2.0';
+export const ENGINE_VERSION = '4.2.1';
 export const MODULE_ID = 'dark_muse_bridge_verification';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -73,7 +73,7 @@ function snapshotArray(arr, max) {
     return out;
   } catch { return null; }
 }
-const okText = (v) => typeof v === 'string' && v.length > 0 && v.length <= 2000;
+const okText = (v) => typeof v === 'string' && v.trim().length > 0 && v.length <= 2000;
 const okInt = (v, min) => Number.isSafeInteger(v) && v >= min;
 
 // Evaluate one stage evidence record against the fixed plan.
@@ -104,17 +104,23 @@ export function evaluateBridgeVerification(input) {
   const list = snapshotArray(inp.evidence, 64);
   if (!list) return fail('malformed-evidence-list');
   const byStage = new Map();
+  let invalidRecords = 0;
   for (const ev of list) {
     const r = evaluateStageEvidence(ev, inp);
     const id = snapshot(ev, ['stageId'])?.stageId;
-    if (typeof id === 'string') byStage.set(id, r); // last supplied wins per stage
+    // Null/malformed/unknown-stage records are never ignored: any
+    // abnormal record holds the whole judgement (DOT counterexample).
+    if (!BRIDGE_VERIFICATION_PLAN.stages.some((s) => s.id === id)) { invalidRecords++; continue; }
+    byStage.set(id, r); // last supplied wins per known stage
   }
   const stages = BRIDGE_VERIFICATION_PLAN.stages.map((s) =>
     byStage.get(s.id) || Object.freeze({ ...fail('stage-evidence-missing'), stageId: s.id }));
-  const complete = stages.every((s) => s.ok === true);
+  const complete = invalidRecords === 0 && stages.every((s) => s.ok === true);
   return Object.freeze({
     ok: complete, complete, finalPass: false, mergeAllowed: false,
-    reason: complete ? 'evidence-complete-awaiting-dot-astra-approval' : 'evidence-incomplete-hold',
+    reason: complete ? 'evidence-complete-awaiting-dot-astra-approval'
+      : invalidRecords ? 'abnormal-evidence-record-hold' : 'evidence-incomplete-hold',
+    invalidRecords,
     stages: Object.freeze(stages),
   });
 }

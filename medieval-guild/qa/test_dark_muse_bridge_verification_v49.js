@@ -1,4 +1,4 @@
-// QA — Dark Muse Engine v4.2.0 bridge verification. Node, no deps.
+// QA — Dark Muse Engine v4.2.1 bridge verification. Node, no deps.
 import assert from 'node:assert';
 import { ENGINE_VERSION, BLOCK_META, BRIDGE_VERIFICATION_PLAN,
   evaluateStageEvidence, evaluateBridgeVerification, planIsolation }
@@ -16,7 +16,7 @@ const full = {
   'mobile-long-run': { deviceRecord: true, frameBudgetHeld: true, vramCapHeld: true, leakZero: true },
 };
 
-t('version/meta', () => { assert.equal(ENGINE_VERSION, '4.2.0'); assert.equal(BLOCK_META.kind, 'pure'); });
+t('version/meta', () => { assert.equal(ENGINE_VERSION, '4.2.1'); assert.equal(BLOCK_META.kind, 'pure'); });
 t('plan 4 stages', () => assert.equal(BRIDGE_VERIFICATION_PLAN.stages.length, 4));
 t('stage complete', () => assert.equal(evaluateStageEvidence(ev('github-ci-records', full['github-ci-records']), exp).ok, true));
 t('stale head holds', () => assert.equal(evaluateStageEvidence(ev('github-ci-records', full['github-ci-records'], { headSha: SHA2 }), exp).ok, false));
@@ -57,4 +57,21 @@ t('dispose reverse of init', () => {
 });
 t('cycle fail-closed', () => assert.equal(planIsolation([{ id: 'a', deps: ['b'] }, { id: 'b', deps: ['a'] }], []).ok, false));
 t('unknown dep fail-closed', () => assert.equal(planIsolation([{ id: 'a', deps: ['ghost'] }], []).ok, false));
+
+t('blank sourceRef all stages holds', () => {
+  const list = Object.entries(full).map(([s, c]) => ev(s, c, { sourceRef: ' ' }));
+  const r = evaluateBridgeVerification({ ...exp, evidence: list });
+  assert.equal(r.complete, false); assert.equal(r.finalPass, false);
+});
+t('null extra record holds', () => {
+  const list = [...Object.entries(full).map(([s, c]) => ev(s, c)), null];
+  const r = evaluateBridgeVerification({ ...exp, evidence: list });
+  assert.equal(r.complete, false); assert.equal(r.invalidRecords, 1);
+});
+t('unknown stage extra record holds', () => {
+  const list = [...Object.entries(full).map(([s, c]) => ev(s, c)), ev('nope', {})];
+  const r = evaluateBridgeVerification({ ...exp, evidence: list });
+  assert.equal(r.complete, false); assert.equal(r.invalidRecords, 1);
+  assert.equal(r.mergeAllowed, false);
+});
 console.log(`PASS ${n}/${n}`);
