@@ -26,7 +26,7 @@ import * as PROFILER from '../src/dungeon/astra_profiling_core_v1.mjs';
 import * as RECOVERY from '../src/dungeon/astra_runtime_recovery_core_v1.mjs';
 import * as STREAM from '../src/dungeon/astra_stream_coordination_v1.mjs';
 import ADAPTER, {
-  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, BLOCK_META, BUDGET_META,
+  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, DISPOSED_RESULT, BLOCK_META, BUDGET_META,
   WEAPON_PRESETS, WEAPON_PRESET_NAMES,
   MELEE_ADAPTER_OPTION_KEYS, WEAPON_SPEC_KEYS, WEAPON_CAPSULE_KEYS, TARGET_REGISTER_KEYS, TARGET_INLINE_KEYS,
   TARGET_POSE_KEYS, CAPSULE_SPEC_KEYS, SWEEP_QUERY_KEYS, CAPSULE_SWEEP_OPTION_KEYS, REHEARSAL_OPTION_KEYS,
@@ -69,8 +69,9 @@ check('no timers / listeners / rAF / clock', !/addEventListener\s*\(/.test(SRC) 
 check('module id/version 49.21.0', MODULE_ID === 'darkchoco_astra_melee_ccd_adapter_v49' && MODULE_VERSION === '49.21.0');
 check('ASTRA_CORE_IDS 2종', ASTRA_CORE_IDS.advancedCcd === 'astra_advanced_ccd_v1' && ASTRA_CORE_IDS.engineIntegrationQa === 'astra_engine_integration_rehearsal_v1'
   && ADAPTER_DEPENDENCY_IDS.length === 2 && ADAPTER_DEPENDENCY_IDS[0] === ASTRA_CORE_IDS.advancedCcd && ADAPTER_DEPENDENCY_IDS[1] === ASTRA_CORE_IDS.engineIntegrationQa);
-check('BLOCK_META combat deps [] 동결', BLOCK_META.id === MODULE_ID && BLOCK_META.version === MODULE_VERSION && BLOCK_META.kind === 'combat'
-  && Array.isArray(BLOCK_META.deps) && BLOCK_META.deps.length === 0 && Object.isFrozen(BLOCK_META) && Object.isFrozen(BLOCK_META.deps));
+check('BLOCK_META combat deps = ADAPTER_DEPENDENCY_IDS(2종) 동결', BLOCK_META.id === MODULE_ID && BLOCK_META.version === MODULE_VERSION && BLOCK_META.kind === 'combat'
+  && Array.isArray(BLOCK_META.deps) && BLOCK_META.deps === ADAPTER_DEPENDENCY_IDS && BLOCK_META.deps.length === 2
+  && BLOCK_META.deps.join() === ASTRA_CORE_IDS.advancedCcd + ',' + ASTRA_CORE_IDS.engineIntegrationQa && Object.isFrozen(BLOCK_META) && Object.isFrozen(BLOCK_META.deps));
 check('BUDGET_META 예산 수치 · 동결', BUDGET_META.textureMemoryMB === 0 && BUDGET_META.renderTargetsAllocatedByAdapter === 0 && BUDGET_META.extraLights === 0
   && BUDGET_META.drawCallsAdded === 0 && BUDGET_META.maxWeapons === 64 && BUDGET_META.maxTargets === 128 && BUDGET_META.maxHitsDefault === 8
   && BUDGET_META.maxHitsLimit === 64 && BUDGET_META.defaultTolerance === 1e-5 && BUDGET_META.maxNodesDefault === 4096 && BUDGET_META.maxNodesCeiling === 100000
@@ -423,9 +424,10 @@ const CCD_PROXY = {
     && ad.disposed === true && Object.isFrozen(rep));
   check('dispose 멱등: 두 번째 호출 같은 보고 객체', ad.dispose() === rep);
   check('dispose 후 inspect 는 disposed 보고(던지지 않음)', ad.inspect().disposed === true);
-  throwsType(() => ad.captureFrame(), Error, 'dispose 후 captureFrame → Error');
-  throwsType(() => ad.registerWeapon('x', {}), Error, 'dispose 후 registerWeapon → Error');
-  throwsType(() => ad.sweepWeapon('sword', []), Error, 'dispose 후 sweepWeapon → Error');
+  check('dispose 후 captureFrame/registerWeapon/sweepWeapon 등 동작 메서드 모두 DISPOSED_RESULT 반환(예외 아님)', ad.captureFrame() === DISPOSED_RESULT
+    && ad.registerWeapon('x', {}) === DISPOSED_RESULT && ad.sweepWeapon('sword', []) === DISPOSED_RESULT
+    && ad.unregisterWeapon('x') === DISPOSED_RESULT && ad.setTargetActive('y', true) === DISPOSED_RESULT && ad.clearTargets() === DISPOSED_RESULT
+    && Object.isFrozen(DISPOSED_RESULT) && DISPOSED_RESULT.ok === false && DISPOSED_RESULT.reason === 'disposed' && ADAPTER.DISPOSED_RESULT === DISPOSED_RESULT);
 }
 
 /* ════════════════════ 6. runEngineRehearsalWithAdapters — #516 리허설 브리지 ════════════════════ */

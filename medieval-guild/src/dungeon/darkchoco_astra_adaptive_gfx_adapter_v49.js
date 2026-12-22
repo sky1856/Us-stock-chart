@@ -18,15 +18,23 @@
 //      등록한 Mesh/Object3D 의 «월드 AABB»(geometry.boundingBox × matrixWorld 8모서리 · 그룹은 Box3.setFromObject)를
 //      #522 outsideFrustum 에 그대로 넘겨 화면 밖 메시를 스킵한다.  코어 계약대로 «불확실/무효 입력은 가시 유지»
 //      (null·NaN·범위 초과 AABB, 무효 평면 → 컬링하지 않음 = fail-open).
-//    · 인증된 불투명 오클루전: 호스트가 certifiedOpaque:true 로 «인증» 한 오클루더만 등록할 수 있고(어댑터가 불투명도를
-//      추정하지 않는다), 매 프레임 오클루더의 월드 AABB 8모서리를 카메라로 투영해 화면 사각형 [0,1]²·시선 깊이(far)를
+//    · 인증된 불투명 오클루전: 호스트가 certifiedOpaque:true 로 «불투명 재질» 을 인증한 오클루더만 등록할 수 있고(어댑터가 불투명도를
+//      추정하지 않는다), #522 certifiedOccluded 계약은 그 위에 «화면 사각형 전체 피복 + 같은 프레임 깊이» 를 별도로 인증한다.
+//      → coverageCertified(화면 사각형 전체 피복 인증)를 구분한다(DOT #7936529041 반영):
+//        · 호스트가 screenRect(+far) 를 직접 줄 때만 기본 coverageCertified=true(호스트가 사각형 전체 피복을 인증한 것으로 본다).
+//        · mesh 만 준 경우 어댑터가 구할 수 있는 것은 월드 AABB 투영 사각형(외접 상자)뿐이므로 기본 coverageCertified=false —
+//          오클루전 판정에 쓰지 않고(가시 유지) activeOccluders·coverageUncertifiedOccluders 로 추적만 한다.
+//          예: r147 RingGeometry(1,2,64) z=-5 + 작은 표적 z=-10 → 중앙 raycast 고리 0/표적 2 교차(고리 구멍으로 보임)인데도
+//          AABB 사각형은 중앙을 덮어 오판했다. 호스트가 «실루엣이 AABB 사각형 전체를 불투명하게 덮는다» 고 인증할 때만
+//          coverageCertified:true 를 넘긴다(뚫린 고리·창살·격자 X).
+//      · coverageCertified 오클루더는 매 프레임 월드 AABB 8모서리(or screenRect)를 카메라로 투영해 화면 사각형 [0,1]²·시선 깊이(far)를
 //      구한 뒤, 같은 프레임의 target(화면 사각형 + near 깊이)에 대해 #522 certifiedOccluded 로 «엄격 포함 + 깊이 분리»를
 //      확인한다.  같은 프레임 정수(frame) · 같은 화면 사각형 계약을 어댑터가 보장한다.  화면 밖으로 걸친 사각형·
 //      카메라 뒤 모서리·유효하지 않은 사각형은 인증하지 않는다(가시 유지).
 //    · evaluate(camera) → 프레임 1회 평가(순수 — mesh 를 건드리지 않음) · cull(camera) → 평가 후 등록 mesh.visible 반영
 //      (어댑터가 숨긴 mesh 는 이전 visible 값을 기억해 unregister/dispose 시 복원).
 //    · 조작: registerTarget(id,{mesh?, bounds?, active?, meta?}) · unregisterTarget · clearTargets · setTargetActive ·
-//      registerOccluder(id,{mesh?, screenRect?, far?, certifiedOpaque:true, meta?}) · unregisterOccluder · clearOccluders ·
+//      registerOccluder(id,{mesh?, screenRect?, far?, certifiedOpaque:true, coverageCertified?, meta?}) · unregisterOccluder · clearOccluders ·
 //      evaluate(camera,{occlusion?}) · cull(camera,{occlusion?}) · stats() · inspect() · dispose() (멱등 — 숨긴 mesh 복원).
 //    · 기본값: cullPadding 0 · maxTargets 256 · maxOccluders 32 · occlusionEnabled true.  옵션은 fail-closed.
 //
@@ -63,7 +71,9 @@
 //    · 조작: measure · admit · admitBatch · checkBudget · budget · snapshot · getTexture · listTextures · unregister · clear ·
 //      negotiate · backendDecision · currentBackend · stats() · inspect() · dispose() (멱등 — 원장/참조 정리, 기기 미파괴).
 //
-//  ■ ④ 통합 메타: BLOCK_META { id, version, kind:'lighting', deps:[] } · BUDGET_META(어댑터 자체 부하 0 · 상한/기본값).
+//  ■ ④ 통합 메타: BLOCK_META { id, version, kind:'adaptive-graphics', deps: ADAPTER_DEPENDENCY_IDS(#522 Visibility · #524 Indirect Light · #525 GPU Texture Footprint · #526 WebGPU Negotiation) } ·
+//      BUDGET_META(어댑터 자체 부하 0 · 상한/기본값). kind 는 실제 범위(가시성 컬링·간접광·텍스처 예산·백엔드 협상)를 반영한다
+//      (MUSE REVIEW #7936312505 — 'lighting' 은 가시성·예산·협상까지 담지 못함). dispose 이후 「동작」 메서드는 모두 DISPOSED_RESULT 를 반환한다.
 //
 //  ■ 검증: qa/test_darkchoco_v49_part24.js (실제 r147 three.min.js + main 의 #522/#524/#525/#526 코어 실연동 계약 테스트) ·
 //          qa/v49_part24_preview.html + qa/smoke_darkchoco_v49_part24.py (Playwright WebGL2 실렌더 스모크) ·
@@ -83,6 +93,8 @@ export const ADAPTER_DEPENDENCY_IDS = Object.freeze([
   ASTRA_CORE_IDS.visibility, ASTRA_CORE_IDS.indirectLight,
   ASTRA_CORE_IDS.gpuTextureFootprint, ASTRA_CORE_IDS.webgpuNegotiation,
 ]);
+/** dispose 이후 「동작」 메서드가 공통으로 반환하는 동결 결과(다크초코 아스트라 어댑터 5종 공통 규약). */
+export const DISPOSED_RESULT = Object.freeze({ ok: false, reason: 'disposed' });
 
 /* ════════════════════════════════════════════════════════════════════════
    공용 검증·수학 유틸 (v4.9 모듈 규격과 동일 — fail-closed · 결정론)
@@ -350,7 +362,7 @@ const boxToCore = (box) => ({ min: [box.min[0], box.min[1], box.min[2]], max: [b
    ════════════════════════════════════════════════════════════════════════ */
 export const VISIBILITY_ADAPTER_OPTION_KEYS = Object.freeze(['name', 'cullPadding', 'maxTargets', 'maxOccluders', 'occlusionEnabled']);
 export const VISIBILITY_TARGET_SPEC_KEYS = Object.freeze(['mesh', 'bounds', 'active', 'meta']);
-export const VISIBILITY_OCCLUDER_SPEC_KEYS = Object.freeze(['mesh', 'screenRect', 'far', 'certifiedOpaque', 'meta']);
+export const VISIBILITY_OCCLUDER_SPEC_KEYS = Object.freeze(['mesh', 'screenRect', 'far', 'certifiedOpaque', 'coverageCertified', 'meta']);
 export const VISIBILITY_EVALUATE_OPTION_KEYS = Object.freeze(['occlusion']);
 
 export const INDIRECT_LIGHT_ADAPTER_OPTION_KEYS = Object.freeze(['name', 'defaultProbe', 'maxProbes', 'maxMaterials', 'maxZones', 'defaultScale', 'defaultRimPower']);
@@ -411,12 +423,11 @@ export function createAstraVisibilityAdapter(THREE, visRef, opts) {
   };
   let disposeReport = null;
 
-  function assertAlive(fnLabel) {
-    if (state.disposed) throw new Error(label + '.' + fnLabel + ': 이미 dispose 되었습니다');
-  }
+  /** dispose 이후 「동작」 메서드는 예외 대신 DISPOSED_RESULT({ ok:false, reason:'disposed' }) 를 반환한다(어댑터 5종 공통 규약). */
+  function isDisposed() { return state.disposed; }
 
   function registerTarget(id, spec) {
-    assertAlive('registerTarget');
+    if (isDisposed()) return DISPOSED_RESULT;
     const tid = requireId(id, label + '.registerTarget');
     if (targets.has(tid)) throw new TypeError(label + '.registerTarget: 이미 등록된 표적 ' + tid);
     if (targets.size >= defaults.maxTargets) throw new RangeError(label + '.registerTarget: 표적 상한 ' + defaults.maxTargets);
@@ -439,7 +450,7 @@ export function createAstraVisibilityAdapter(THREE, visRef, opts) {
     if (rec) rec.hiddenByAdapter = false;
   }
   function unregisterTarget(id) {
-    assertAlive('unregisterTarget');
+    if (isDisposed()) return DISPOSED_RESULT;
     const tid = requireId(id, label + '.unregisterTarget');
     const rec = targets.get(tid);
     if (!rec) return false;
@@ -447,14 +458,14 @@ export function createAstraVisibilityAdapter(THREE, visRef, opts) {
     return targets.delete(tid);
   }
   function clearTargets() {
-    assertAlive('clearTargets');
+    if (isDisposed()) return DISPOSED_RESULT;
     for (const rec of targets.values()) restoreHidden(rec);
     const n = targets.size;
     targets.clear();
     return n;
   }
   function setTargetActive(id, active) {
-    assertAlive('setTargetActive');
+    if (isDisposed()) return DISPOSED_RESULT;
     const tid = requireId(id, label + '.setTargetActive');
     const rec = targets.get(tid);
     if (!rec) throw new TypeError(label + '.setTargetActive: 등록되지 않은 표적 ' + tid);
@@ -464,12 +475,13 @@ export function createAstraVisibilityAdapter(THREE, visRef, opts) {
   }
 
   function registerOccluder(id, spec) {
-    assertAlive('registerOccluder');
+    if (isDisposed()) return DISPOSED_RESULT;
     const oid = requireId(id, label + '.registerOccluder');
     if (occluders.has(oid)) throw new TypeError(label + '.registerOccluder: 이미 등록된 오클루더 ' + oid);
     if (occluders.size >= defaults.maxOccluders) throw new RangeError(label + '.registerOccluder: 오클루더 상한 ' + defaults.maxOccluders);
     const s = assertOptionKeys(spec, VISIBILITY_OCCLUDER_SPEC_KEYS, label + '.registerOccluder');
     if (s.certifiedOpaque !== true) throw new TypeError(label + '.registerOccluder: #522 계약 — 호스트가 certifiedOpaque:true 로 인증한 불투명 오클루더만 등록합니다');
+    if (s.coverageCertified !== undefined && typeof s.coverageCertified !== 'boolean') throw new TypeError(label + '.registerOccluder: coverageCertified 는 boolean 이어야 합니다');
     const hasMesh = s.mesh !== undefined && s.mesh !== null;
     const hasRect = s.screenRect !== undefined && s.screenRect !== null;
     if (hasMesh && typeof s.mesh !== 'object') throw new TypeError(label + '.registerOccluder: mesh 는 Object3D 여야 합니다');
@@ -480,18 +492,23 @@ export function createAstraVisibilityAdapter(THREE, visRef, opts) {
       if (s.far === undefined) throw new TypeError(label + '.registerOccluder: screenRect 와 함께 far(시선 깊이)가 필요합니다');
       far = readNumRange(s.far, [1e-6, MAX_COORD], 'far', label + '.registerOccluder');
     }
-    const rec = { id: oid, mesh: hasMesh ? s.mesh : null, screenRect, far, certifiedOpaque: true, meta: s.meta === undefined ? null : s.meta };
+    // 불투명 재질 인증(certifiedOpaque) ≠ 화면 사각형 전체 피복 인증(coverageCertified) — DOT #7936529041(링 기하 반례) 반영.
+    //  · screenRect 를 호스트가 직접 준 경우: #522 계약대로 «호스트가 사각형 전체 피복을 인증» 한 것으로 본다(기본 true).
+    //  · mesh 만 준 경우: 어댑터가 얻는 것은 월드 AABB 투영 사각형(외접 상자)뿐 — 전체 피복 증명이 아니다 → 기본 false(오클루전에 쓰지 않음).
+    //    실루엣이 AABB 사각형 전체를 불투명하게 덮는다고 호스트가 인증할 때만 coverageCertified:true 를 넘긴다.
+    const coverageCertified = s.coverageCertified === undefined ? hasRect : s.coverageCertified === true;
+    const rec = { id: oid, mesh: hasMesh ? s.mesh : null, screenRect, far, certifiedOpaque: true, coverageCertified, meta: s.meta === undefined ? null : s.meta };
     occluders.set(oid, rec);
     const release = () => unregisterOccluder(oid);
     return Object.freeze({ kind: 'astra_visibility_occluder_handle', id: oid, unregister: release, release });
   }
   function unregisterOccluder(id) {
-    assertAlive('unregisterOccluder');
+    if (isDisposed()) return DISPOSED_RESULT;
     const oid = requireId(id, label + '.unregisterOccluder');
     return occluders.delete(oid);
   }
   function clearOccluders() {
-    assertAlive('clearOccluders');
+    if (isDisposed()) return DISPOSED_RESULT;
     const n = occluders.size;
     occluders.clear();
     return n;
@@ -507,7 +524,7 @@ export function createAstraVisibilityAdapter(THREE, visRef, opts) {
   }
 
   function evaluate(camera, queryOpts) {
-    assertAlive('evaluate');
+    if (isDisposed()) return DISPOSED_RESULT;
     const q = assertOptionKeys(queryOpts, VISIBILITY_EVALUATE_OPTION_KEYS, label + '.evaluate');
     const occlusionOn = readBool(q.occlusion, defaults.occlusionEnabled, 'occlusion', label + '.evaluate');
     const cam = readCamera(camera, 'evaluate');
@@ -518,17 +535,20 @@ export function createAstraVisibilityAdapter(THREE, visRef, opts) {
     const planes = computeFrustumPlanes(cam.proj, cam.view);
 
     // 오클루더 화면 사각형·far 를 «같은 프레임» 에 계산한다.
+    //  coverageCertified !== true 인 오클루더(AABB 외접 사각형만 있는 mesh 등)는 피복 인증이 없어 오클루전 판정에 쓰지 않는다(fail-open).
     const occluderFrames = [];
+    let coverageUncertified = 0;
     for (const oc of occluders.values()) {
+      if (oc.coverageCertified !== true) { coverageUncertified += 1; continue; }
       if (oc.screenRect) {
-        occluderFrames.push({ id: oc.id, min: oc.screenRect.min, max: oc.screenRect.max, far: oc.far, frame, source: 'screenRect' });
+        occluderFrames.push({ id: oc.id, min: oc.screenRect.min, max: oc.screenRect.max, far: oc.far, frame, source: 'screenRect', coverageCertified: true });
         continue;
       }
       const box = worldAabbOf(THREE, oc.mesh, 0, label + '.occluder[' + oc.id + ']');
       if (!box) continue;
       const proj = projectAabbToScreen(box, cam.proj, cam.view);
       if (!proj.onScreen || !(proj.far > 0)) continue;
-      occluderFrames.push({ id: oc.id, min: proj.rect.min, max: proj.rect.max, far: proj.far, frame, source: 'mesh' });
+      occluderFrames.push({ id: oc.id, min: proj.rect.min, max: proj.rect.max, far: proj.far, frame, source: 'mesh', coverageCertified: true });
     }
 
     const results = [];
@@ -606,12 +626,14 @@ export function createAstraVisibilityAdapter(THREE, visRef, opts) {
       counts: Object.freeze({
         visible: visibleCount, frustumCulled: frustumCount, occluded: occludedCount,
         skippedInactive: inactiveCount, invalidBounds: invalidCount, occluderTests, coreCalls: callCoreCalls,
+        coverageUncertified,
       }),
       visibleIds: Object.freeze(visibleIds),
       culledIds: Object.freeze(culledIds),
       results: Object.freeze(results),
+      coverageUncertifiedOccluders: coverageUncertified,
       activeOccluders: Object.freeze(occluderFrames.map((oc) => Object.freeze({
-        id: oc.id, min: oc.min, max: oc.max, far: round6(oc.far), source: oc.source,
+        id: oc.id, min: oc.min, max: oc.max, far: round6(oc.far), source: oc.source, coverageCertified: true,
       }))),
       occlusionEnabled: occlusionOn,
       config: Object.freeze({ cullPadding: defaults.cullPadding, occlusionEnabled: defaults.occlusionEnabled }),
@@ -621,7 +643,7 @@ export function createAstraVisibilityAdapter(THREE, visRef, opts) {
   }
 
   function cull(camera, queryOpts) {
-    assertAlive('cull');
+    if (isDisposed()) return DISPOSED_RESULT;
     const report = evaluate(camera, queryOpts);
     const hidden = []; const shown = [];
     for (const r of report.results) {
@@ -669,7 +691,7 @@ export function createAstraVisibilityAdapter(THREE, visRef, opts) {
     }
     const oList = [];
     for (const oc of occluders.values()) {
-      oList.push(Object.freeze({ id: oc.id, certifiedOpaque: oc.certifiedOpaque, hasMesh: !!oc.mesh, hasScreenRect: !!oc.screenRect, far: oc.far, meta: oc.meta }));
+      oList.push(Object.freeze({ id: oc.id, certifiedOpaque: oc.certifiedOpaque, coverageCertified: oc.coverageCertified, hasMesh: !!oc.mesh, hasScreenRect: !!oc.screenRect, far: oc.far, meta: oc.meta }));
     }
     return Object.freeze({
       kind: 'astra_visibility_adapter', id: MODULE_ID, version: MODULE_VERSION, name, disposed: state.disposed,
@@ -774,9 +796,8 @@ export function createAstraIndirectLightAdapter(THREE, giRef, opts) {
   const counters = { probes: 0, diffuseCalls: 0, zoneUpdates: 0, materialUpdates: 0, coreCalls: 0, probesRemoved: 0 };
   let disposeReport = null;
 
-  function assertAlive(fnLabel) {
-    if (state.disposed) throw new Error(label + '.' + fnLabel + ': 이미 dispose 되었습니다');
-  }
+  /** dispose 이후 「동작」 메서드는 예외 대신 DISPOSED_RESULT({ ok:false, reason:'disposed' }) 를 반환한다(어댑터 5종 공통 규약). */
+  function isDisposed() { return state.disposed; }
 
   /* ── #524 호출 (계수 포함) ── */
   function sample(lobes, normal, albedo, ao, metalness) {
@@ -793,7 +814,7 @@ export function createAstraIndirectLightAdapter(THREE, giRef, opts) {
 
   /* ── 프로브 ── */
   function setProbe(id, lobes) {
-    assertAlive('setProbe');
+    if (isDisposed()) return DISPOSED_RESULT;
     const pid = requireId(id, label + '.setProbe');
     if (!probes.has(pid) && probes.size >= defaults.maxProbes) throw new RangeError(label + '.setProbe: 프로브 상한 ' + defaults.maxProbes);
     const lb = readLobes(lobes, label + '.setProbe');
@@ -823,7 +844,7 @@ export function createAstraIndirectLightAdapter(THREE, giRef, opts) {
     return n;
   }
   function removeProbe(id) {
-    assertAlive('removeProbe');
+    if (isDisposed()) return DISPOSED_RESULT;
     const pid = requireId(id, label + '.removeProbe');
     if (!probes.has(pid)) return false;
     const refs = countProbeRefs(pid);
@@ -850,7 +871,7 @@ export function createAstraIndirectLightAdapter(THREE, giRef, opts) {
 
   /* ── 단일 디퓨즈 ── */
   function diffuse(query) {
-    assertAlive('diffuse');
+    if (isDisposed()) return DISPOSED_RESULT;
     const q = assertOptionKeys(query, INDIRECT_DIFFUSE_QUERY_KEYS, label + '.diffuse');
     const pr = resolveProbe(q.probe, 'diffuse');
     const normal = readNormal(q.normal, 'normal', label + '.diffuse');
@@ -868,7 +889,7 @@ export function createAstraIndirectLightAdapter(THREE, giRef, opts) {
 
   /* ── 존 틴트(6축 + sky/ground) ── */
   function zoneTint(query) {
-    assertAlive('zoneTint');
+    if (isDisposed()) return DISPOSED_RESULT;
     const q = assertOptionKeys(query, INDIRECT_ZONE_TINT_KEYS, label + '.zoneTint');
     const pr = resolveProbe(q.probe, 'zoneTint');
     const scale = q.scale === undefined ? defaults.defaultScale : readNumRange(q.scale, [0, 64], 'scale', label + '.zoneTint');
@@ -910,7 +931,7 @@ export function createAstraIndirectLightAdapter(THREE, giRef, opts) {
     return Object.freeze({ id: rec.id, probeId: tint.probeId, scale: tint.scale, sky: tint.sky, ground: tint.ground, ambient: tint.ambient, coreCalls: tint.coreCalls });
   }
   function bindZone(id, spec) {
-    assertAlive('bindZone');
+    if (isDisposed()) return DISPOSED_RESULT;
     const zid = requireId(id, label + '.bindZone');
     if (zones.has(zid)) throw new TypeError(label + '.bindZone: 이미 바인딩된 존 ' + zid);
     if (zones.size >= defaults.maxZones) throw new RangeError(label + '.bindZone: 존 상한 ' + defaults.maxZones);
@@ -941,20 +962,20 @@ export function createAstraIndirectLightAdapter(THREE, giRef, opts) {
     return Object.freeze({ kind: 'astra_indirect_zone_handle', id: zid, update, unbind, release: unbind });
   }
   function updateZone(id) {
-    assertAlive('updateZone');
+    if (isDisposed()) return DISPOSED_RESULT;
     const zid = requireId(id, label + '.updateZone');
     const rec = zones.get(zid);
     if (!rec) throw new TypeError(label + '.updateZone: 바인딩되지 않은 존 ' + zid);
     return applyZoneUpdate(rec);
   }
   function updateAllZones() {
-    assertAlive('updateAllZones');
+    if (isDisposed()) return DISPOSED_RESULT;
     const out = [];
     for (const id of zones.keys()) out.push(updateZone(id));
     return Object.freeze(out);
   }
   function unbindZone(id) {
-    assertAlive('unbindZone');
+    if (isDisposed()) return DISPOSED_RESULT;
     const zid = requireId(id, label + '.unbindZone');
     const rec = zones.get(zid);
     if (!rec) return false;
@@ -966,7 +987,7 @@ export function createAstraIndirectLightAdapter(THREE, giRef, opts) {
     return zones.delete(zid);
   }
   function clearZones() {
-    assertAlive('clearZones');
+    if (isDisposed()) return DISPOSED_RESULT;
     const ids = Array.from(zones.keys());
     for (const id of ids) unbindZone(id);
     return ids.length;
@@ -1070,7 +1091,7 @@ export function createAstraIndirectLightAdapter(THREE, giRef, opts) {
     });
   }
   function registerMaterial(id, spec) {
-    assertAlive('registerMaterial');
+    if (isDisposed()) return DISPOSED_RESULT;
     const mid = requireId(id, label + '.registerMaterial');
     if (materials.has(mid)) throw new TypeError(label + '.registerMaterial: 이미 등록된 머티리얼 ' + mid);
     if (materials.size >= defaults.maxMaterials) throw new RangeError(label + '.registerMaterial: 머티리얼 상한 ' + defaults.maxMaterials);
@@ -1102,20 +1123,20 @@ export function createAstraIndirectLightAdapter(THREE, giRef, opts) {
     return Object.freeze({ kind: 'astra_indirect_material_handle', id: mid, update, release });
   }
   function updateMaterial(id) {
-    assertAlive('updateMaterial');
+    if (isDisposed()) return DISPOSED_RESULT;
     const mid = requireId(id, label + '.updateMaterial');
     const rec = materials.get(mid);
     if (!rec) throw new TypeError(label + '.updateMaterial: 등록되지 않은 머티리얼 ' + mid);
     return applyMaterialUpdate(rec);
   }
   function updateAllMaterials() {
-    assertAlive('updateAllMaterials');
+    if (isDisposed()) return DISPOSED_RESULT;
     const out = [];
     for (const id of materials.keys()) out.push(updateMaterial(id));
     return Object.freeze(out);
   }
   function unregisterMaterial(id) {
-    assertAlive('unregisterMaterial');
+    if (isDisposed()) return DISPOSED_RESULT;
     const mid = requireId(id, label + '.unregisterMaterial');
     const rec = materials.get(mid);
     if (!rec) return false;
@@ -1124,7 +1145,7 @@ export function createAstraIndirectLightAdapter(THREE, giRef, opts) {
     return materials.delete(mid);
   }
   function clearMaterials() {
-    assertAlive('clearMaterials');
+    if (isDisposed()) return DISPOSED_RESULT;
     const ids = Array.from(materials.keys());
     for (const id of ids) unregisterMaterial(id);
     return ids.length;
@@ -1332,9 +1353,8 @@ export function createAstraGpuFootprintAndBackendAdapter(footprintRef, webgpuRef
   };
   let disposeReport = null;
 
-  function assertAlive(fnLabel) {
-    if (state.disposed) throw new Error(label + '.' + fnLabel + ': 이미 dispose 되었습니다');
-  }
+  /** dispose 이후 「동작」 메서드는 예외 대신 DISPOSED_RESULT({ ok:false, reason:'disposed' }) 를 반환한다(어댑터 5종 공통 규약). */
+  function isDisposed() { return state.disposed; }
   function usedBytes() {
     let sum = 0;
     for (const t of textures.values()) sum += t.bytes;
@@ -1353,14 +1373,14 @@ export function createAstraGpuFootprintAndBackendAdapter(footprintRef, webgpuRef
   }
 
   function measure(descriptor) {
-    assertAlive('measure');
+    if (isDisposed()) return DISPOSED_RESULT;
     const fp = callTextureFootprint(footprintRef, descriptor, label + '.measure');
     counters.measured += 1;
     counters.coreCalls += 1;
     return Object.freeze({ bytes: fp.bytes, levels: fp.levels, mib: round6(fp.bytes / MIB), descriptor: fp.descriptor });
   }
   function checkBudget(additionalBytes) {
-    assertAlive('checkBudget');
+    if (isDisposed()) return DISPOSED_RESULT;
     const add = additionalBytes === undefined ? 0 : (() => {
       if (!Number.isSafeInteger(additionalBytes) || additionalBytes < 0) throw new RangeError(label + '.checkBudget: additionalBytes 는 0 이상의 안전한 정수여야 합니다');
       return additionalBytes;
@@ -1377,7 +1397,7 @@ export function createAstraGpuFootprintAndBackendAdapter(footprintRef, webgpuRef
     });
   }
   function admit(id, descriptor) {
-    assertAlive('admit');
+    if (isDisposed()) return DISPOSED_RESULT;
     const tid = requireId(id, label + '.admit');
     if (textures.has(tid)) {
       counters.rejectedDuplicate += 1;
@@ -1413,7 +1433,7 @@ export function createAstraGpuFootprintAndBackendAdapter(footprintRef, webgpuRef
     });
   }
   function admitBatch(items) {
-    assertAlive('admitBatch');
+    if (isDisposed()) return DISPOSED_RESULT;
     if (!Array.isArray(items)) throw new TypeError(label + '.admitBatch: items 는 배열이어야 합니다');
     const results = []; const admitted = []; const rejected = [];
     for (let i = 0; i < items.length; i += 1) {
@@ -1442,14 +1462,14 @@ export function createAstraGpuFootprintAndBackendAdapter(footprintRef, webgpuRef
     return Object.freeze(Array.from(textures.values()));
   }
   function unregister(id) {
-    assertAlive('unregister');
+    if (isDisposed()) return DISPOSED_RESULT;
     const tid = requireId(id, label + '.unregister');
     const ok = textures.delete(tid);
     if (ok) counters.unregistered += 1;
     return ok;
   }
   function clear() {
-    assertAlive('clear');
+    if (isDisposed()) return DISPOSED_RESULT;
     const n = textures.size;
     textures.clear();
     return n;
@@ -1466,7 +1486,7 @@ export function createAstraGpuFootprintAndBackendAdapter(footprintRef, webgpuRef
   }
 
   async function negotiate(overrides) {
-    assertAlive('negotiate');
+    if (isDisposed()) return DISPOSED_RESULT;
     const ov = assertOptionKeys(overrides, NEGOTIATE_OVERRIDE_KEYS, label + '.negotiate');
     const gpu = hasOwn(ov, 'gpu') ? ov.gpu : defaults.gpu;
     const webgl = hasOwn(ov, 'webgl') ? ov.webgl : defaults.webgl;
@@ -1592,7 +1612,7 @@ export const AstraGpuFootprintAndBackendAdapterV49 = Object.freeze({
 /* ════════════════════════════════════════════════════════════════════════
    통합 편의 메타 (export 상수 2종)
    ════════════════════════════════════════════════════════════════════════ */
-export const BLOCK_META = Object.freeze({ id: MODULE_ID, version: MODULE_VERSION, kind: 'lighting', deps: Object.freeze([]) });
+export const BLOCK_META = Object.freeze({ id: MODULE_ID, version: MODULE_VERSION, kind: 'adaptive-graphics', deps: ADAPTER_DEPENDENCY_IDS });
 export const BUDGET_META = Object.freeze({
   textureMemoryMB: 0,
   renderTargetsAllocatedByAdapter: 0,
@@ -1619,7 +1639,7 @@ export const BUDGET_META = Object.freeze({
 });
 
 const DEFAULT_EXPORT = Object.freeze({
-  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, BLOCK_META, BUDGET_META,
+  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, DISPOSED_RESULT, BLOCK_META, BUDGET_META,
   MOBILE_TEXTURE_BUDGET_MB, MOBILE_TEXTURE_BUDGET_BYTES, INDIRECT_LIGHT_AXIS_NORMALS,
   VISIBILITY_ADAPTER_OPTION_KEYS, VISIBILITY_TARGET_SPEC_KEYS, VISIBILITY_OCCLUDER_SPEC_KEYS, VISIBILITY_EVALUATE_OPTION_KEYS,
   INDIRECT_LIGHT_ADAPTER_OPTION_KEYS, INDIRECT_DIFFUSE_QUERY_KEYS, INDIRECT_ZONE_TINT_KEYS, INDIRECT_ZONE_SPEC_KEYS, INDIRECT_MATERIAL_SPEC_KEYS,

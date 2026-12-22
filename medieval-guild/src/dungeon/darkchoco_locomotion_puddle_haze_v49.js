@@ -825,15 +825,26 @@ export function injectPuddleVertex(src) {
 export function injectPuddleFragment(src) {
   if (typeof src !== 'string' || !src) throw new TypeError('injectPuddleFragment: 소스 문자열이 필요합니다');
   if (src.indexOf('uPuddleA') >= 0) return src;
-  for (const anchor of ['#include <common>', '#include <color_fragment>', '#include <roughnessmap_fragment>', '#include <normal_fragment_begin>', '#include <output_fragment>']) {
+  for (const anchor of ['#include <common>', '#include <color_fragment>', '#include <roughnessmap_fragment>', '#include <normal_fragment_begin>']) {
     if (src.indexOf(anchor) < 0) throw new Error('injectPuddleFragment: ' + anchor + ' 앵커가 없습니다');
   }
+  // r147 은 `#include <output_fragment>`, r154+ · 본편 vendor three(?v=84) 는 `#include <opaque_fragment>` — 둘 다 지원한다.
+  const hasOutput = src.indexOf('#include <output_fragment>') >= 0;
+  const hasOpaque = src.indexOf('#include <opaque_fragment>') >= 0;
+  if (!hasOutput && !hasOpaque) throw new Error('injectPuddleFragment: #include <output_fragment> 앵커가 없습니다');
+  const outAnchor = hasOutput ? '#include <output_fragment>' : '#include <opaque_fragment>';
+  // r147 은 normal_fragment_begin 청크 끝에 `vec3 geometryNormal = normal;` 가 있어 같이 갱신해야 하지만, r154+ 본편 three 는
+  //   그 선언이 없고 geometryNormal 을 뒤의 lights_fragment_begin 에서 `normal` 로부터 복사하므로 normal 만 바꾸면 된다(미선언 참조 오류 방지).
+  //   onBeforeCompile 에 오는 소스는 #include 가 아직 펼쳐지지 않은 텍스트라, 앵커(output_fragment ↔ opaque_fragment)으로 구분한다.
+  const normalInject = (hasOpaque && !hasOutput)
+    ? PUDDLE_SHADER_SOURCES.fragmentNormalInject.replace('\n  geometryNormal = normal;', '')
+    : PUDDLE_SHADER_SOURCES.fragmentNormalInject;
   return src
     .replace('#include <common>', '#include <common>\n' + PUDDLE_SHADER_SOURCES.fragmentPars)
     .replace('#include <color_fragment>', '#include <color_fragment>\n' + PUDDLE_SHADER_SOURCES.fragmentColorInject)
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + PUDDLE_SHADER_SOURCES.fragmentRoughInject)
-    .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + PUDDLE_SHADER_SOURCES.fragmentNormalInject)
-    .replace('#include <output_fragment>', '#include <output_fragment>\n' + PUDDLE_SHADER_SOURCES.fragmentReflectInject);
+    .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + normalInject)
+    .replace(outAnchor, outAnchor + '\n' + PUDDLE_SHADER_SOURCES.fragmentReflectInject);
 }
 
 /** ② 옵션 정규화 — fail-closed. */

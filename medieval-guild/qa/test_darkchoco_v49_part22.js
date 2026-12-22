@@ -26,8 +26,9 @@ import * as STREAM from '../src/dungeon/astra_stream_coordination_v1.mjs';
 import * as RECOVERY from '../src/dungeon/astra_runtime_recovery_core_v1.mjs';
 import * as PROFILER from '../src/dungeon/astra_profiling_core_v1.mjs';
 import ADAPTER, {
-  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, BLOCK_META, BUDGET_META,
-  CSM_ADAPTER_OPTION_KEYS, SHADOW_SETTING_KEYS, SPLIT_CONFIG_KEYS, SNAP_CONFIG_KEYS,
+  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, DISPOSED_RESULT, BLOCK_META, BUDGET_META,
+  CSM_ADAPTER_OPTION_KEYS, SHADOW_SETTING_KEYS, SPLIT_CONFIG_KEYS, SNAP_CONFIG_KEYS, CSM_UPDATE_OPTION_KEYS,
+  CSM_CASCADE_LIGHT_MODES, CSM_MOBILE_MAX_SHADOW_RESOLUTION, CSM_DESKTOP_MAX_SHADOW_RESOLUTION,
   DEFAULT_LIGHT_DIRECTION, CSM_RESOLUTION_PRESETS,
   STREAM_ADAPTER_OPTION_KEYS, RESOURCE_SPEC_KEYS, REQUEST_OPTION_KEYS, RESOURCE_KINDS,
   computeCascadeSplits, snapShadowBoundsToTexel,
@@ -120,12 +121,23 @@ check('ASTRA_CORE_IDS 4종', ASTRA_CORE_IDS.shadowPlanner === 'astra_adaptive_sh
   && ASTRA_CORE_IDS.streamCoordination === 'astra_stream_coordination_v1'
   && ASTRA_CORE_IDS.runtimeRecovery === 'astra_runtime_recovery_core_v1'
   && ASTRA_CORE_IDS.profilingCore === 'astra_profiling_core_v1' && ADAPTER_DEPENDENCY_IDS.length === 4);
-check('BLOCK_META lighting deps []', BLOCK_META.id === MODULE_ID && BLOCK_META.version === MODULE_VERSION && BLOCK_META.kind === 'lighting'
-  && Array.isArray(BLOCK_META.deps) && BLOCK_META.deps.length === 0 && Object.isFrozen(BLOCK_META) && Object.isFrozen(BLOCK_META.deps));
+check('BLOCK_META lighting deps = ADAPTER_DEPENDENCY_IDS(4종)', BLOCK_META.id === MODULE_ID && BLOCK_META.version === MODULE_VERSION && BLOCK_META.kind === 'lighting'
+  && Array.isArray(BLOCK_META.deps) && BLOCK_META.deps === ADAPTER_DEPENDENCY_IDS && BLOCK_META.deps.length === 4
+  && BLOCK_META.deps.join() === [ASTRA_CORE_IDS.shadowPlanner, ASTRA_CORE_IDS.streamCoordination, ASTRA_CORE_IDS.runtimeRecovery, ASTRA_CORE_IDS.profilingCore].join()
+  && Object.isFrozen(BLOCK_META) && Object.isFrozen(BLOCK_META.deps));
+check('DISPOSED_RESULT 공통 규약(동결 · ok:false · reason disposed)', Object.isFrozen(DISPOSED_RESULT) && DISPOSED_RESULT.ok === false && DISPOSED_RESULT.reason === 'disposed' && ADAPTER.DISPOSED_RESULT === DISPOSED_RESULT);
 check('BUDGET_META 예산 수치 · 동결', BUDGET_META.textureMemoryMB === 0 && BUDGET_META.extraLights === 3 && BUDGET_META.shadowMaps === 3
   && BUDGET_META.cascadeResolutions.join() === '1024,512,256' && BUDGET_META.drawCallsAdded === 0 && BUDGET_META.maxCascades === 4
   && BUDGET_META.maxStreamConcurrency === 2 && BUDGET_META.maxPendingRequests === 128 && BUDGET_META.frameBudgetMs === 16.667
   && BUDGET_META.recoveryThreshold === 3 && BUDGET_META.recoveryCooldownMs === 1000 && Object.isFrozen(BUDGET_META) && Object.isFrozen(BUDGET_META.cascadeResolutions));
+check('BUDGET_META 섀도 패스 드로우콜 별도 표기 + 모바일 섀도 상한 2048 (MUSE #7936312505)', BUDGET_META.mainPassDrawCallsAdded === 0
+  && BUDGET_META.shadowPassCascades === 3 && BUDGET_META.shadowPassDrawCallsPerCasterPerCascade === 1
+  && BUDGET_META.defaultShadowPassDrawCallsPerCaster === 1 && BUDGET_META.maxShadowPassDrawCallsPerCaster === 3
+  && typeof BUDGET_META.shadowPassNote === 'string' && BUDGET_META.shadowPassNote.includes('캐스터당')
+  && BUDGET_META.desktopMaxShadowResolution === 8192 && BUDGET_META.mobileMaxShadowResolution === 2048
+  && BUDGET_META.mobileMaxShadowResolution === CSM_MOBILE_MAX_SHADOW_RESOLUTION && CSM_MOBILE_MAX_SHADOW_RESOLUTION === 2048
+  && CSM_DESKTOP_MAX_SHADOW_RESOLUTION === 8192 && BUDGET_META.mobileResolutionPreset === CSM_RESOLUTION_PRESETS.mobile
+  && CSM_CASCADE_LIGHT_MODES.join() === 'active,split,full' && Object.isFrozen(CSM_CASCADE_LIGHT_MODES));
 check('CSM_RESOLUTION_PRESETS 3종 동결', ['mobile', 'standard', 'high'].every((k) => CSM_RESOLUTION_PRESETS[k] && Object.isFrozen(CSM_RESOLUTION_PRESETS[k]) && Object.isFrozen(CSM_RESOLUTION_PRESETS[k].cascadeResolutions))
   && CSM_RESOLUTION_PRESETS.mobile.cascadeResolutions.join() === '512,256,128'
   && CSM_RESOLUTION_PRESETS.standard.cascadeResolutions.join() === '1024,512,256'
@@ -234,7 +246,10 @@ throwsType(() => createAstraCsmShadowAdapter(THREE, PLANNER, { boundsMargin: -1 
 {
   const ad = createAstraCsmShadowAdapter(THREE, PLANNER, { name: 'csm_defaults' });
   check('csm kind/name/disposed/frames · activated false', ad.kind === 'astra_csm_shadow_adapter' && ad.name === 'csm_defaults' && ad.disposed === false && ad.frames === 0 && ad.activated === false);
-  check('csm 기본 라이트 3개 · DirectionalLight · castShadow · group 이름', ad.lights.length === 3 && ad.lights.every((l) => l.isDirectionalLight === true && l.castShadow === true)
+  check('csm 기본 라이트 3개 · DirectionalLight · 기본 active 모드(라이트 0만 밝기·castShadow) · group 이름', ad.lights.length === 3 && ad.lights.every((l) => l.isDirectionalLight === true)
+    && ad.lights[0].intensity === 1 && ad.lights[1].intensity === 0 && ad.lights[2].intensity === 0
+    && ad.lights[0].castShadow === true && ad.lights[1].castShadow === false && ad.lights[2].castShadow === false
+    && ad.cascadeLightMode === 'active' && ad.activeCascade === 0
     && ad.group && ad.group.name === 'csm_defaults:csm' && ad.group.children.length === 6);
   check('csm 해상도 3단 [1024,512,256] · mapSize 반영', ad.lights[0].shadow.mapSize.x === 1024 && ad.lights[1].shadow.mapSize.x === 512 && ad.lights[2].shadow.mapSize.x === 256
     && ad.lights.every((l) => l.shadow.mapSize.x === l.shadow.mapSize.y));
@@ -454,10 +469,47 @@ throwsType(() => createAstraCsmShadowAdapter(THREE, PLANNER, { boundsMargin: -1 
   const rep = ad.dispose();
   check('dispose 보고: lightsCleared 3 · frames 누적 · 멱등 · group 분리', rep.disposed === true && rep.kind === 'astra_csm_shadow_adapter' && rep.lightsCleared === 3 && rep.frames >= 6 && rep.errors === 0
     && ad.dispose() === rep && ad.disposed === true && ad.group.parent === null && ad.lights.length === 0 && ad.group.children.length === 0);
-  throwsType(() => ad.update(cam), Error, 'dispose 후 update → Error');
-  throwsType(() => ad.setLightDirection([0, -1, 0]), Error, 'dispose 후 setLightDirection → Error');
-  throwsType(() => ad.setShadowSettings({ bias: -0.0005 }), Error, 'dispose 후 setShadowSettings → Error');
-  throwsType(() => ad.attachTo(scene), Error, 'dispose 후 attachTo → Error');
+  check('dispose 후 update/setLightDirection/setShadowSettings/attachTo/setActiveCascade/setCascadeLightMode 모두 DISPOSED_RESULT 반환(예외 아님)', ad.update(cam) === DISPOSED_RESULT
+    && ad.setLightDirection([0, -1, 0]) === DISPOSED_RESULT && ad.setShadowSettings({ bias: -0.0005 }) === DISPOSED_RESULT
+    && ad.attachTo(scene) === DISPOSED_RESULT && ad.setActiveCascade(1) === DISPOSED_RESULT && ad.setCascadeLightMode('split') === DISPOSED_RESULT);
+}
+
+/* ════════════════════ 6-b. ① CSM 라이트 밝기 합산 · 모바일 섀도 상한 (MUSE #7936312505 · DOT #7936529041) ════════════════════ */
+{
+  // 기본 active: 활성 캐스케이드 1개만 intensity(나머지 0) · castShadow 1개 → 단일 태양과 같은 노출 · 섀도 패스 1
+  const ad = createAstraCsmShadowAdapter(THREE, PLANNER, { name: 'csm_mode_active', intensity: 1.5 });
+  const cam = makeCamera(0, 12, 14, 0, 0, 0);
+  check('6-b: active 초기 합계 = intensity(1.5) · 라이트별 [1.5,0,0] · castShadow [true,false,false]', ad.lights.reduce((s, l) => s + l.intensity, 0) === 1.5 && ad.lights.map((l) => l.intensity).join() === '1.5,0,0' && ad.lights.map((l) => l.castShadow).join() === 'true,false,false');
+  const rep = ad.update(cam);
+  check('6-b: update 보고 lightIntensities·shadowCasting·totalLightIntensity·cascadeLightMode·activeCascade', rep.cascadeLightMode === 'active' && rep.activeCascade === 0 && rep.lightIntensities.join() === '1.5,0,0' && rep.shadowCasting.join() === 'true,false,false' && rep.totalLightIntensity === 1.5);
+  const s1 = ad.setActiveCascade(1);
+  check('6-b: setActiveCascade(1) → [0,1.5,0] · castShadow [false,true,false] · 합계 유지', s1.ok === true && s1.activeCascade === 1 && s1.intensities.join() === '0,1.5,0' && ad.lights.map((l) => l.castShadow).join() === 'false,true,false' && ad.lights.reduce((s, l) => s + l.intensity, 0) === 1.5);
+  const focus2 = (rep.splits[2] + rep.splits[3]) / 2;
+  const repFocus = ad.update(cam, { focusDepth: focus2 });
+  check('6-b: update(camera,{focusDepth}) → 해당 깊이 캐스케이드 활성(2) · sum = intensity', repFocus.activeCascade === 2 && repFocus.lightIntensities.join() === '0,0,1.5' && repFocus.totalLightIntensity === 1.5 && ad.lights[2].castShadow === true && ad.lights[0].castShadow === false);
+  const focus0 = (rep.splits[0] + rep.splits[1]) / 2;
+  const repFocus0 = ad.update(cam, { focusDepth: focus0 });
+  check('6-b: focusDepth 근거리 → 캐스케이드 0 · [1.5,0,0]', repFocus0.activeCascade === 0 && repFocus0.lightIntensities.join() === '1.5,0,0');
+  const mSplit = ad.setCascadeLightMode('split');
+  check('6-b: split → 각 0.5(합 1.5 = intensity · 3배 밝기 아님) · 전 캐스케이드 castShadow', mSplit.ok === true && mSplit.intensities.join() === '0.5,0.5,0.5' && ad.lights.every((l) => l.castShadow === true) && ad.lights.reduce((s, l) => s + l.intensity, 0) === 1.5);
+  const mFull = ad.setCascadeLightMode('full');
+  check('6-b: full(깊이별 셰이더 선택 호스트 전용) → 각 1.5 · 전 castShadow', mFull.intensities.join() === '1.5,1.5,1.5' && ad.lights.reduce((s, l) => s + l.intensity, 0) === 4.5 && ad.lights.every((l) => l.castShadow === true));
+  throwsType(() => ad.setCascadeLightMode('bogus'), TypeError, '6-b: setCascadeLightMode 알 수 없는 모드 → TypeError');
+  throwsType(() => ad.setActiveCascade(3), RangeError, '6-b: setActiveCascade 범위 초과 → RangeError');
+  throwsType(() => createAstraCsmShadowAdapter(THREE, PLANNER, { cascadeLightMode: 'x' }), TypeError, '6-b: 옵션 cascadeLightMode 잘못 → TypeError');
+  throwsType(() => createAstraCsmShadowAdapter(THREE, PLANNER, { activeCascade: 3 }), RangeError, '6-b: 옵션 activeCascade 범위 초과 → RangeError');
+  throwsType(() => createAstraCsmShadowAdapter(THREE, PLANNER, { mobile: 'yes' }), TypeError, '6-b: 옵션 mobile 비boolean → TypeError');
+  throwsType(() => ad.update(cam, { bogus: 1 }), TypeError, '6-b: update 알 수 없는 옵션 → TypeError');
+  ad.dispose();
+
+  // 모바일 상한 2048 — mobile:true 로 8192 요청해도 2048 로 상한 · 데스크톱 8192 허용
+  const mob = createAstraCsmShadowAdapter(THREE, PLANNER, { name: 'csm_mobile_cap', mobile: true, resolution: 8192 });
+  check('6-b: mobile:true resolution 8192 → 2048 상한 · cascade [2048,1024,512]', mob.inspect().config.mobile === true && mob.inspect().config.resolution === 2048 && mob.inspect().config.cascadeResolutions.join() === '2048,1024,512' && mob.lights[0].shadow.mapSize.x === 2048);
+  const mob2 = createAstraCsmShadowAdapter(THREE, PLANNER, { name: 'csm_mobile_cap2', mobile: true, cascadeResolutions: [4096, 2048, 1024] });
+  check('6-b: mobile:true 명시 cascadeResolutions 도 2048 상한', mob2.inspect().config.cascadeResolutions.join() === '2048,2048,1024');
+  const desk = createAstraCsmShadowAdapter(THREE, PLANNER, { name: 'csm_desk_high', resolution: 8192 });
+  check('6-b: 데스크톱 해상도 8192 허용', desk.inspect().config.cascadeResolutions.join() === '8192,4096,2048');
+  mob.dispose(); mob2.dispose(); desk.dispose();
 }
 
 /* ════════════════════ 7. ② 스트림 어댑터 — 생성자 검증 · 네임스페이스/인스턴스 모드 ════════════════════ */
@@ -727,11 +779,11 @@ throwsType(() => createAstraCsmShadowAdapter(THREE, PLANNER, { boundsMargin: -1 
   check('dispose: 대기 잡 취소 → cancelled 1 · coordinator closed', ad4.stats().cancelled === 1 && ad4.stats().coordinators.closed === true);
   gateResolve({ tag: 'late' });
   await flush();
-  throwsType(() => ad4.register('a', { kind: 'glb', loader: () => 1 }), Error, 'dispose 후 register → Error');
-  throwsType(() => ad4.request('glb:slow'), Error, 'dispose 후 request → Error');
-  throwsType(() => ad4.measureFrame(() => 1), Error, 'dispose 후 measureFrame → Error');
-  throwsType(() => ad4.recordFrame(1), Error, 'dispose 후 recordFrame → Error');
-  check('dispose 후 cancel false · resetCircuit false', ad4.cancel('glb:slow') === false && ad4.resetCircuit('glb') === false);
+  const dreg = await ad4.request('glb:slow');
+  check('dispose 후 register/unregister/request/load/requestMany/measureFrame/recordFrame/cancel/resetCircuit 모두 DISPOSED_RESULT (Promise API 는 resolve)', ad4.register('a', { kind: 'glb', loader: () => 1 }) === DISPOSED_RESULT
+    && ad4.unregister('glb:slow') === DISPOSED_RESULT && ad4.measureFrame(() => 1) === DISPOSED_RESULT && ad4.recordFrame(1) === DISPOSED_RESULT
+    && ad4.cancel('glb:slow') === DISPOSED_RESULT && ad4.resetCircuit('glb') === DISPOSED_RESULT && ad4.cancelAll() === DISPOSED_RESULT
+    && dreg === DISPOSED_RESULT && (await ad4.requestMany(['glb:slow'])) === DISPOSED_RESULT && (await ad4.load('glb:slow', { kind: 'glb', loader: () => 1 })) === DISPOSED_RESULT);
   ad.dispose(); ad2.dispose();
 }
 

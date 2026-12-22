@@ -26,7 +26,7 @@ import * as GI from '../src/dungeon/astra_indirect_light_reference_v1.mjs';
 import * as FP from '../src/dungeon/astra_gpu_texture_footprint_v1.mjs';
 import * as WG from '../src/dungeon/astra_webgpu_negotiation_v1.mjs';
 import ADAPTER, {
-  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, BLOCK_META, BUDGET_META,
+  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, DISPOSED_RESULT, BLOCK_META, BUDGET_META,
   MOBILE_TEXTURE_BUDGET_MB, MOBILE_TEXTURE_BUDGET_BYTES, INDIRECT_LIGHT_AXIS_NORMALS,
   VISIBILITY_ADAPTER_OPTION_KEYS, VISIBILITY_TARGET_SPEC_KEYS, VISIBILITY_OCCLUDER_SPEC_KEYS, VISIBILITY_EVALUATE_OPTION_KEYS,
   INDIRECT_LIGHT_ADAPTER_OPTION_KEYS, INDIRECT_DIFFUSE_QUERY_KEYS, INDIRECT_ZONE_TINT_KEYS, INDIRECT_ZONE_SPEC_KEYS, INDIRECT_MATERIAL_SPEC_KEYS,
@@ -78,8 +78,11 @@ check('module id/version 49.22.0', MODULE_ID === 'darkchoco_astra_adaptive_gfx_a
 check('ASTRA_CORE_IDS 4종 · 의존성 순서', ASTRA_CORE_IDS.visibility === 'astra_visibility_reference_v1' && ASTRA_CORE_IDS.indirectLight === 'astra_indirect_light_reference_v1'
   && ASTRA_CORE_IDS.gpuTextureFootprint === 'astra_gpu_texture_footprint_v1' && ASTRA_CORE_IDS.webgpuNegotiation === 'astra_webgpu_negotiation_v1'
   && ADAPTER_DEPENDENCY_IDS.length === 4 && ADAPTER_DEPENDENCY_IDS.join(',') === [ASTRA_CORE_IDS.visibility, ASTRA_CORE_IDS.indirectLight, ASTRA_CORE_IDS.gpuTextureFootprint, ASTRA_CORE_IDS.webgpuNegotiation].join(','));
-check('BLOCK_META lighting deps [] 동결', BLOCK_META.id === MODULE_ID && BLOCK_META.version === MODULE_VERSION && BLOCK_META.kind === 'lighting'
-  && Array.isArray(BLOCK_META.deps) && BLOCK_META.deps.length === 0 && Object.isFrozen(BLOCK_META) && Object.isFrozen(BLOCK_META.deps));
+check('BLOCK_META adaptive-graphics deps = ADAPTER_DEPENDENCY_IDS(4종) 동결', BLOCK_META.id === MODULE_ID && BLOCK_META.version === MODULE_VERSION && BLOCK_META.kind === 'adaptive-graphics'
+  && Array.isArray(BLOCK_META.deps) && BLOCK_META.deps === ADAPTER_DEPENDENCY_IDS && BLOCK_META.deps.length === 4
+  && BLOCK_META.deps.join() === [ASTRA_CORE_IDS.visibility, ASTRA_CORE_IDS.indirectLight, ASTRA_CORE_IDS.gpuTextureFootprint, ASTRA_CORE_IDS.webgpuNegotiation].join()
+  && Object.isFrozen(BLOCK_META) && Object.isFrozen(BLOCK_META.deps));
+check('DISPOSED_RESULT 공통 규약(동결 · ok:false · reason disposed)', Object.isFrozen(DISPOSED_RESULT) && DISPOSED_RESULT.ok === false && DISPOSED_RESULT.reason === 'disposed' && ADAPTER.DISPOSED_RESULT === DISPOSED_RESULT);
 check('BUDGET_META 예산 수치 · 동결', BUDGET_META.textureMemoryMB === 0 && BUDGET_META.renderTargetsAllocatedByAdapter === 0 && BUDGET_META.extraLights === 0
   && BUDGET_META.drawCallsAdded === 0 && BUDGET_META.mobileTextureBudgetMB === 150 && BUDGET_META.mobileTextureBudgetBytes === 157286400
   && BUDGET_META.maxTrackedTextures === 256 && BUDGET_META.maxVisibilityTargets === 256 && BUDGET_META.maxVisibilityOccluders === 32
@@ -207,7 +210,7 @@ function mkBox(x, y, z, sx = 0.4, sy = 0.4, sz = 0.4) {
   ad.registerTarget('beside', { mesh: tBeside });
   check('registerTarget: 핸들 동결·id·kind', Object.isFrozen(h1) && h1.id === 'center' && h1.kind === 'astra_visibility_target_handle' && typeof h1.unregister === 'function' && h1.release === h1.unregister);
   throwsType(() => ad.registerTarget('center', { mesh: mkBox(0, 0, 0) }), TypeError, 'registerTarget: 중복 id → TypeError');
-  const hWall = ad.registerOccluder('wall', { mesh: mkBox(0, 0, 5, 4, 4, 0.2), certifiedOpaque: true, meta: { opaque: 'stone' } });
+  const hWall = ad.registerOccluder('wall', { mesh: mkBox(0, 0, 5, 4, 4, 0.2), certifiedOpaque: true, coverageCertified: true, meta: { opaque: 'stone' } });
   check('registerOccluder: 핸들 동결·kind', Object.isFrozen(hWall) && hWall.id === 'wall' && hWall.kind === 'astra_visibility_occluder_handle');
   throwsType(() => ad.registerOccluder('wall', { mesh: mkBox(0, 0, 5, 4, 4, 0.2), certifiedOpaque: true }), TypeError, 'registerOccluder: 중복 id → TypeError');
 
@@ -273,17 +276,17 @@ function mkBox(x, y, z, sx = 0.4, sy = 0.4, sz = 0.4) {
   const r2a = ad2.evaluate(CAM);
   check('screenRect 오클루더(far 4): 중심 표적(near 9.8) → occluded by rect', r2a.results[0].reason === 'occluded' && r2a.results[0].occludedBy === 'rect');
   ad2.unregisterOccluder('rect');
-  const backWall = ad2.registerOccluder('backWall', { mesh: mkBox(0, 0, -1, 4, 4, 0.2), certifiedOpaque: true });
+  const backWall = ad2.registerOccluder('backWall', { mesh: mkBox(0, 0, -1, 4, 4, 0.2), certifiedOpaque: true, coverageCertified: true });
   const r2b = ad2.evaluate(CAM);
   check('표적보다 뒤의 오클루더(far 11.1 > near 9.8) → 가려지지 않음 (깊이 분리 실패 · 보수적 가시)', r2b.results[0].reason === 'visible' && backWall.id === 'backWall');
   ad2.unregisterOccluder('backWall');
   // 카메라 뒤로 걸친 오클루더 → 인증 불가(그래도 outsideFrustum 은 표적만)
-  ad2.registerOccluder('behindCam', { mesh: mkBox(0, 0, 25, 4, 4, 0.2), certifiedOpaque: true });
+  ad2.registerOccluder('behindCam', { mesh: mkBox(0, 0, 25, 4, 4, 0.2), certifiedOpaque: true, coverageCertified: true });
   const r2c = ad2.evaluate(CAM);
   check('카메라 뒤 오클루더 → activeOccluders 0 · 표적 visible', r2c.activeOccluders.length === 0 && r2c.results[0].reason === 'visible');
   ad2.clearOccluders();
   // 화면 밖으로 걸친 큰 오클루더(30×30 at z=5) → onScreen false → 인증 불가
-  ad2.registerOccluder('hugeWall', { mesh: mkBox(0, 0, 5, 30, 30, 0.2), certifiedOpaque: true });
+  ad2.registerOccluder('hugeWall', { mesh: mkBox(0, 0, 5, 30, 30, 0.2), certifiedOpaque: true, coverageCertified: true });
   const r2d = ad2.evaluate(CAM);
   check('화면 밖으로 걸친 오클루더 → 사각형 [0,1] 밖 → 인증 불가 (표적 visible)', r2d.activeOccluders.length === 0 && r2d.results[0].reason === 'visible');
   ad2.clearOccluders();
@@ -325,9 +328,10 @@ function mkBox(x, y, z, sx = 0.4, sy = 0.4, sz = 0.4) {
   check('dispose: 숨긴 mesh 전부 복원(visible true)', tCenter.visible === true && tBehind.visible === true && tRight.visible === true && tFront.visible === true);
   check('dispose 멱등: 두 번째 호출 같은 보고 객체', ad.dispose() === rep4);
   check('dispose 후 inspect 는 disposed 보고(던지지 않음)', ad.inspect().disposed === true);
-  throwsType(() => ad.evaluate(CAM), Error, 'dispose 후 evaluate → Error');
-  throwsType(() => ad.registerTarget('x', { mesh: mkBox(0, 0, 0) }), Error, 'dispose 후 registerTarget → Error');
-  throwsType(() => ad.registerOccluder('x', { certifiedOpaque: true, screenRect: { min: [0.2, 0.2], max: [0.8, 0.8] }, far: 1 }), Error, 'dispose 후 registerOccluder → Error');
+  check('dispose 후 evaluate/registerTarget/registerOccluder 등 동작 메서드 모두 DISPOSED_RESULT 반환(예외 아님)', ad.evaluate(CAM) === DISPOSED_RESULT
+    && ad.registerTarget('x', { mesh: mkBox(0, 0, 0) }) === DISPOSED_RESULT
+    && ad.registerOccluder('x', { certifiedOpaque: true, screenRect: { min: [0.2, 0.2], max: [0.8, 0.8] }, far: 1 }) === DISPOSED_RESULT
+    && ad.cull(CAM) === DISPOSED_RESULT && ad.unregisterTarget('x') === DISPOSED_RESULT && ad.clearTargets() === DISPOSED_RESULT && ad.setTargetActive('x', true) === DISPOSED_RESULT);
 
   // remove/unregister 반환값
   const ad4 = createAstraVisibilityAdapter(THREE, VIS, {});
@@ -336,6 +340,43 @@ function mkBox(x, y, z, sx = 0.4, sy = 0.4, sz = 0.4) {
   ad4.registerTarget('b', { mesh: mkBox(0, 0, 0) }); ad4.registerTarget('c', { mesh: mkBox(0, 0, 0) });
   check('clearTargets: 2개 제거', ad4.clearTargets() === 2 && ad4.stats().targets === 0);
   ad4.dispose();
+}
+
+/* ════════════════════ 3-b. 불투명 재질 인증 ≠ 화면 사각형 전체 피복 인증 — DOT #7936529041 반례 ════════════════════ */
+{
+  // r147 RingGeometry(1,2,64) z=-5 + 작은 표적 z=-10: 중앙 raycast는 고리 0 / 표적 교차(고리 구멍으로 보임).
+  //  AABB 사각형은 중앙을 덮지만 그 사각형 전체를 실루엣이 덮지 않는다 → 불투명 인증만으로는 오클루전으로 쓰지 않는다.
+  const ringAd = createAstraVisibilityAdapter(THREE, VIS, { name: 'qa_vis_ring' });
+  const ringMesh = new THREE.Mesh(new THREE.RingGeometry(1, 2, 64), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  ringMesh.position.set(0, 0, -5); ringMesh.updateMatrixWorld(true);
+  const holeTarget = mkBox(0, 0, -10, 0.2, 0.2, 0.2);
+  holeTarget.updateMatrixWorld(true);
+  const rc = new THREE.Raycaster(new THREE.Vector3(0, 0, 10), new THREE.Vector3(0, 0, -1), 0.1, 100);
+  const ringHits = rc.intersectObject(ringMesh, false).length;
+  const targetHits = rc.intersectObject(holeTarget, false).length;
+  check('3-b ring 반례: 중앙 raycast 고리 0 교차 / 표적 1회 이상 교차 (구멍으로 보임)', ringHits === 0 && targetHits >= 1);
+  ringAd.registerTarget('hole', { mesh: holeTarget });
+  ringAd.registerOccluder('ring', { mesh: ringMesh, certifiedOpaque: true });
+  const rr1 = ringAd.evaluate(CAM);
+  check('3-b: certifiedOpaque 만true 로 mesh 오클루더 등록해도 피복 미인증 → 표적 visible(occluded 아님) · occluderTests 0 · coverageUncertifiedOccluders 1 · activeOccluders 0',
+    rr1.results[0].reason === 'visible' && rr1.results[0].visible === true && rr1.counts.occluded === 0 && rr1.counts.occluderTests === 0
+    && rr1.coverageUncertifiedOccluders === 1 && rr1.activeOccluders.length === 0);
+  check('3-b: inspect — certifiedOpaque true · coverageCertified false (두 인증 구분)', ringAd.inspect().occluders.length === 1
+    && ringAd.inspect().occluders[0].certifiedOpaque === true && ringAd.inspect().occluders[0].coverageCertified === false);
+  throwsType(() => ringAd.registerOccluder('bad', { mesh: ringMesh, certifiedOpaque: true, coverageCertified: 'yes' }), TypeError, '3-b: coverageCertified 비boolean → TypeError');
+  // 호스트가 «실루엣이 사각형 전체를 덮는다» 고 명시 인증한 경우에만 AABB 사각형 오클루전을 쓴다.
+  ringAd.unregisterOccluder('ring');
+  ringAd.registerOccluder('ringCertified', { mesh: ringMesh, certifiedOpaque: true, coverageCertified: true });
+  const rr2 = ringAd.evaluate(CAM);
+  check('3-b: coverageCertified:true 명시 시에만 AABB 사각형 오클루전 사용(occluded) · coverageUncertifiedOccluders 0',
+    rr2.results[0].reason === 'occluded' && rr2.results[0].occludedBy === 'ringCertified' && rr2.counts.occluded === 1
+    && rr2.coverageUncertifiedOccluders === 0 && rr2.activeOccluders.length === 1 && rr2.activeOccluders[0].coverageCertified === true);
+  ringAd.clearOccluders();
+  ringAd.registerOccluder('rect', { certifiedOpaque: true, screenRect: { min: [0.3, 0.3], max: [0.7, 0.7] }, far: 5 });
+  check('3-b: screenRect 직접 제공 → 호스트 피복 인증으로 기본 coverageCertified true', ringAd.inspect().occluders[0].coverageCertified === true);
+  const rr3 = ringAd.evaluate(CAM);
+  check('3-b: screenRect 오클루더 → 표적 occluded', rr3.results[0].reason === 'occluded' && rr3.results[0].occludedBy === 'rect');
+  ringAd.dispose();
 }
 
 /* ════════════════════ 4. createAstraIndirectLightAdapter — #524 실연동 계약 ════════════════════ */
@@ -577,8 +618,8 @@ const PI = Math.PI;
     && mat.emissive.g !== matArmorBefore);
   check('dispose 멱등: 두 번째 호출 같은 보고 객체', ad.dispose() === disp);
   check('dispose 후 inspect 는 disposed 보고', ad.inspect().disposed === true);
-  throwsType(() => ad.diffuse({ probe: 'p', normal: [1, 0, 0], albedo: [1, 1, 1] }), Error, 'dispose 후 diffuse → Error');
-  throwsType(() => ad.setProbe('p', LOBES), Error, 'dispose 후 setProbe → Error');
+  check('dispose 후 diffuse/setProbe 등 동작 메서드 모두 DISPOSED_RESULT 반환(예외 아님)', ad.diffuse({ probe: 'p', normal: [1, 0, 0], albedo: [1, 1, 1] }) === DISPOSED_RESULT
+    && ad.setProbe('p', LOBES) === DISPOSED_RESULT && ad.removeProbe('p') === DISPOSED_RESULT && ad.clearZones() === DISPOSED_RESULT && ad.unbindZone('z') === DISPOSED_RESULT);
 
   // maxProbes / maxMaterials / maxZones 상한 + defaultProbe + removeProbe(미참조)
   const adSmall = createAstraIndirectLightAdapter(THREE, GI, { defaultProbe: 'def', maxProbes: 2, maxMaterials: 1, maxZones: 1 });
@@ -780,9 +821,9 @@ const WG_PROXY = { negotiateBackend(cfg) { wgCoreCalls += 1; return WG.negotiate
   const dispN = adN.dispose();
   check('dispose: 원장 1개(256B) 해제 · 기기 destroy 미호출(호스트 소유) · 멱등', dispN.disposed === true && dispN.texturesCleared === 1 && dispN.bytesReleased === 256
     && dispN.deviceDestroyedByAdapter === false && dispN.deviceOwnedByHost === true && deviceDestroyed === 0 && adN.dispose() === dispN && adN.disposed === true);
-  throwsType(() => adN.admit('x', { width: 1, height: 1, format: 'r8' }), Error, 'dispose 후 admit → Error');
-  throwsType(() => adN.measure({ width: 1, height: 1, format: 'r8' }), Error, 'dispose 후 measure → Error');
-  await rejectsType(() => adN.negotiate({}), Error, 'dispose 후 negotiate → Error');
+  check('dispose 후 admit/measure/negotiate 등 동작 메서드 모두 DISPOSED_RESULT 반환(Promise API 는 resolve)', adN.admit('x', { width: 1, height: 1, format: 'r8' }) === DISPOSED_RESULT
+    && adN.measure({ width: 1, height: 1, format: 'r8' }) === DISPOSED_RESULT && adN.clear() === DISPOSED_RESULT && adN.unregister('x') === DISPOSED_RESULT
+    && (await adN.negotiate({})) === DISPOSED_RESULT);
   check('dispose 후 inspect 는 disposed 보고', adN.inspect().disposed === true);
 
   // negotiateBackendWith 순수 위임 헬퍼

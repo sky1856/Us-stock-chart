@@ -59,7 +59,9 @@
 //    · cancel · forget · pending · inspect · dispose(진행 중 잡 취소 — 스케줄러 자체는 닫지 않음).
 //    · 잡 id 는 idPrefix(기본 'v49:') 를 붙여 공용 스케줄러의 다른 잡과 충돌하지 않게 한다(의존 id 도 같은 규칙으로 접두).
 //
-//  ■ ④ 통합 메타: BLOCK_META { kind:'lifecycle', deps:[] } · BUDGET_META(추가 드로우콜/텍스처/라이트 0 등).
+//  ■ ④ 통합 메타: BLOCK_META { kind:'lifecycle', deps: ADAPTER_DEPENDENCY_IDS(#501 셰이더 레지스트리 · #506 씬 소유권 · #507 프레임 스케줄러) } ·
+//      BUDGET_META(추가 드로우콜/텍스처/라이트 0 등). dispose 이후 «동작» 메서드는 모두 DISPOSED_RESULT({ ok:false, reason:'disposed' }) 를 반환한다
+//      (MUSE REVIEW #7936312505 반영: deps 정합 · dispose 호출 규약 통일).
 //
 //  ■ 검증: qa/test_darkchoco_v49_part20.js (실제 r147 three.min.js + main 의 astra_*.js 코어 연동 계약 테스트) ·
 //          qa/v49_part20_preview.html + qa/smoke_darkchoco_v49_part20.py (Playwright WebGL2 실렌더 스모크) ·
@@ -77,6 +79,8 @@ export const ASTRA_CORE_IDS = Object.freeze({
 export const ADAPTER_DEPENDENCY_IDS = Object.freeze([
   ASTRA_CORE_IDS.shaderRegistry, ASTRA_CORE_IDS.sceneStateOwnership, ASTRA_CORE_IDS.frameWorkScheduler,
 ]);
+/** dispose 이후 「동작」 메서드가 공통으로 반환하는 동결 결과(다크초코 아스트라 어댑터 5종 공통 규약). */
+export const DISPOSED_RESULT = Object.freeze({ ok: false, reason: 'disposed' });
 
 /* ════════════════════════════════════════════════════════════════════════
    공용 검증 유틸 (v4.9 모듈 규격과 동일 — fail-closed)
@@ -395,7 +399,7 @@ export function createAstraShaderAdapter(THREE, registry, opts) {
 
   /** 대상 재질에서 이펙트(없으면 어댑터가 건 모든 이펙트)를 탈부착한다. 반납 수를 반환. */
   function detach(target, effectId) {
-    if (state.disposed) return 0;
+    if (state.disposed) return DISPOSED_RESULT;
     const mats = [];
     collectTargetMaterials(target, mats);
     let removed = 0;
@@ -423,7 +427,7 @@ export function createAstraShaderAdapter(THREE, registry, opts) {
    * @returns {{ ok:boolean, time:number, effects:number, uniformsSynced:number }}
    */
   function seek(t) {
-    if (state.disposed) return Object.freeze({ ok: false, time: null, effects: 0, uniformsSynced: 0, disposed: true });
+    if (state.disposed) return Object.freeze({ ok: false, reason: 'disposed', time: null, effects: 0, uniformsSynced: 0, disposed: true });
     if (!isFiniteNum(t) || t < 0) return Object.freeze({ ok: false, time: null, effects: 0, uniformsSynced: 0 });
     let effects = 0, synced = 0;
     for (const def of definitions.values()) {
@@ -442,6 +446,7 @@ export function createAstraShaderAdapter(THREE, registry, opts) {
 
   /** 특정 이펙트(또는 전부)의 uniform 수치를 effect.uniforms → 어댑터 uniform 백으로 복사. */
   function syncUniformValues(effectId) {
+    if (state.disposed) return DISPOSED_RESULT;
     let n = 0;
     for (const def of definitions.values()) {
       if (effectId !== undefined && def.id !== effectId) continue;
@@ -899,7 +904,7 @@ export function createAstraFrameBudgetAdapter(scheduler, opts) {
   /** 안전 예산(max(0, budgetMs - reserveMs))으로 한 프레임 분만큼 순차 실행. */
   function runFrame(frameOpts) {
     if (state.disposed) {
-      return Object.freeze({ frame: frames, ran: 0, elapsedMs: 0, overrunMs: 0, maxSliceOverruns: 0, clockError: null, closed: true, disposed: true, requestedBudgetMs: 0, reserveMs, safeBudgetMs: 0 });
+      return Object.freeze({ ok: false, reason: 'disposed', frame: frames, ran: 0, elapsedMs: 0, overrunMs: 0, maxSliceOverruns: 0, clockError: null, closed: true, disposed: true, requestedBudgetMs: 0, reserveMs, safeBudgetMs: 0 });
     }
     const s = assertOptionKeys(frameOpts, ['budgetMs', 'reserveMs', 'maxSlices'], label + '.runFrame');
     const budgetMs = s.budgetMs === undefined ? defaultBudgetMs : readNumRange(s.budgetMs, FRAME_BUDGET_RANGE, 'budgetMs', label + '.runFrame');
@@ -921,14 +926,14 @@ export function createAstraFrameBudgetAdapter(scheduler, opts) {
   }
 
   function cancel(id) {
-    if (state.disposed) return false;
+    if (state.disposed) return DISPOSED_RESULT;
     const rid = resolveId(id);
     const ok = scheduler.cancel(rid);
     if (ok) cancelled += 1;
     return ok;
   }
   function forget(id) {
-    if (state.disposed) return false;
+    if (state.disposed) return DISPOSED_RESULT;
     const rid = resolveId(id);
     const ok = scheduler.forget(rid);
     if (ok) tracked.delete(rid);
@@ -1009,7 +1014,7 @@ export const AstraFrameBudgetAdapterV49 = Object.freeze({
 /* ════════════════════════════════════════════════════════════════════════
    통합 편의 메타 (다크뮤즈엔진 자동 검토 항목 반영 — export 상수 2종)
    ════════════════════════════════════════════════════════════════════════ */
-export const BLOCK_META = Object.freeze({ id: MODULE_ID, version: MODULE_VERSION, kind: 'lifecycle', deps: Object.freeze([]) });
+export const BLOCK_META = Object.freeze({ id: MODULE_ID, version: MODULE_VERSION, kind: 'lifecycle', deps: ADAPTER_DEPENDENCY_IDS });
 export const BUDGET_META = Object.freeze({
   textureMemoryMB: 0, renderTargets: 0, extraLights: 0,
   drawCallsAddedPerShaderAdapter: 0, drawCallsAddedPerSceneStateAdapter: 0, drawCallsAddedPerFrameBudgetAdapter: 0,
@@ -1018,7 +1023,7 @@ export const BUDGET_META = Object.freeze({
 });
 
 const DEFAULT_EXPORT = Object.freeze({
-  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, BLOCK_META, BUDGET_META,
+  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, DISPOSED_RESULT, BLOCK_META, BUDGET_META,
   SHADER_SLOT_PRESETS, SHADER_SLOT_NAMES, SHADER_PRIORITY_RANGE, shaderSlotPriority, normalizeShaderEffectSpec,
   createAstraShaderAdapter, AstraShaderAdapterV49,
   resolveAtmosphereTargets, createAstraSceneStateAdapter, AstraSceneStateAdapterV49,

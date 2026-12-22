@@ -254,7 +254,7 @@ async function boot() {
 
     // 오른쪽 = 어댑터 cull 대상 장면
     const right = buildScene(false, null);
-    adapter.registerOccluder('wall', { mesh: right.wallMesh, certifiedOpaque: true, meta: { kind: 'stone-wall' } });
+    adapter.registerOccluder('wall', { mesh: right.wallMesh, certifiedOpaque: true, coverageCertified: true, meta: { kind: 'stone-wall' } });
     for (const d of TARGET_DEFS) adapter.registerTarget(d.id, { mesh: right.meshes[d.id] });
     const report = adapter.cull(cam);
     const fateById = {};
@@ -535,7 +535,7 @@ async function boot() {
     const stone = new THREE.MeshStandardMaterial({ color: 0x59617c, roughness: 0.82, metalness: 0.08 });
     const wall = new THREE.Mesh(new THREE.BoxGeometry(4.6, 3.8, 0.4), stone); wall.position.set(0, 1.9, -4.2); wall.castShadow = true; wall.receiveShadow = true; sc.add(wall);
     const wallEdges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(4.6, 3.8, 0.4)), new THREE.LineBasicMaterial({ color: 0x8fd2ff, transparent: true, opacity: 0.55 })); wallEdges.position.copy(wall.position); sc.add(wallEdges);
-    vis.registerOccluder('wall', { mesh: wall, certifiedOpaque: true });
+    vis.registerOccluder('wall', { mesh: wall, certifiedOpaque: true, coverageCertified: true });
     for (const [px, pz] of [[-4.8, -2.4], [4.8, -2.4], [-5.6, 1.2], [5.6, 1.2]]) makePillar(sc, px, pz, 4.6, stone, 0.7);
     // 벽 정면 룬 문양 · 바닥 룬링 · 장식 크리스털(표적 아님) · 횃불
     for (const [rr, op] of [[1.05, 0.8], [0.58, 0.55]]) {

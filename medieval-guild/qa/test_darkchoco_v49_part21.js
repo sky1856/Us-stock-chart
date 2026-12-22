@@ -20,7 +20,7 @@ import * as BROADPHASE from '../src/dungeon/astra_dynamic_ccd_broadphase_v49.js'
 import * as PHYSICS from '../src/dungeon/astra_physics_ccd_v49.js';
 import * as REPLAY_CORE from '../src/dungeon/astra_replay_core_v1.mjs';
 import ADAPTER, {
-  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, BLOCK_META, BUDGET_META,
+  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, DISPOSED_RESULT, BLOCK_META, BUDGET_META,
   PROJECTILE_PRESETS, PROJECTILE_KINDS, COMBAT_ADAPTER_OPTION_KEYS, ACTOR_SPEC_KEYS, WALL_SPEC_KEYS,
   TRACE_QUERY_KEYS, COMMIT_OPTION_KEYS, REPLAY_ADAPTER_OPTION_KEYS, REPLAY_CONFIG_KEYS,
   normalizeZero,
@@ -65,7 +65,8 @@ check('zero RenderTarget / Texture / HalfFloat (texture memory 0MB)', !/WebGLRen
 check('no addEventListener / rAF / setTimeout / Date.now / performance.now', !/addEventListener\s*\(/.test(SRC) && !/requestAnimationFrame\s*\(/.test(SRC) && !/setTimeout\s*\(/.test(SRC) && !/Date\.now\s*\(/.test(SRC) && !/performance\.now\s*\(/.test(SRC));
 check('module id/version 49.19.0', MODULE_ID === 'darkchoco_astra_combat_adapter_v49' && MODULE_VERSION === '49.19.0');
 check('ASTRA_CORE_IDS 3종', ASTRA_CORE_IDS.physicsCcd === 'astra_physics_ccd_v49' && ASTRA_CORE_IDS.dynamicCcdBroadphase === 'astra_dynamic_ccd_broadphase_v49' && ASTRA_CORE_IDS.replayCore === 'astra_replay_core_v1' && ADAPTER_DEPENDENCY_IDS.length === 3);
-check('BLOCK_META combat deps []', BLOCK_META.id === MODULE_ID && BLOCK_META.version === MODULE_VERSION && BLOCK_META.kind === 'combat' && Array.isArray(BLOCK_META.deps) && BLOCK_META.deps.length === 0 && Object.isFrozen(BLOCK_META) && Object.isFrozen(BLOCK_META.deps));
+check('BLOCK_META combat deps = ADAPTER_DEPENDENCY_IDS(3종)', BLOCK_META.id === MODULE_ID && BLOCK_META.version === MODULE_VERSION && BLOCK_META.kind === 'combat' && Array.isArray(BLOCK_META.deps) && BLOCK_META.deps === ADAPTER_DEPENDENCY_IDS && BLOCK_META.deps.length === 3 && BLOCK_META.deps.join() === ASTRA_CORE_IDS.physicsCcd + ',' + ASTRA_CORE_IDS.dynamicCcdBroadphase + ',' + ASTRA_CORE_IDS.replayCore && Object.isFrozen(BLOCK_META) && Object.isFrozen(BLOCK_META.deps));
+check('DISPOSED_RESULT 공통 규약(동결 · ok:false · reason disposed)', Object.isFrozen(DISPOSED_RESULT) && DISPOSED_RESULT.ok === false && DISPOSED_RESULT.reason === 'disposed' && ADAPTER.DISPOSED_RESULT === DISPOSED_RESULT);
 check('BUDGET_META 추가 부하 0', BUDGET_META.textureMemoryMB === 0 && BUDGET_META.renderTargets === 0 && BUDGET_META.extraLights === 0 && BUDGET_META.drawCallsAddedPerCombatAdapter === 0 && BUDGET_META.drawCallsAddedPerReplayAdapter === 0 && BUDGET_META.maxActorsRecommended === 256 && BUDGET_META.maxPierce === 128 && Object.isFrozen(BUDGET_META));
 check('PROJECTILE_PRESETS 3종(arrow·fireball·dash) · 원뿔 사양', PROJECTILE_KINDS.join(',') === 'arrow,fireball,dash' && PROJECTILE_PRESETS.arrow.radius === 0.06 && PROJECTILE_PRESETS.arrow.pierce === 0 && PROJECTILE_PRESETS.fireball.radius === 0.28 && PROJECTILE_PRESETS.dash.radius === 0.45 && PROJECTILE_PRESETS.dash.pierce === 0 && Object.isFrozen(PROJECTILE_PRESETS) && Object.isFrozen(PROJECTILE_PRESETS.arrow) && Object.isFrozen(PROJECTILE_KINDS));
 check('옵션/스펙 키 목록 동결', Object.isFrozen(COMBAT_ADAPTER_OPTION_KEYS) && Object.isFrozen(ACTOR_SPEC_KEYS) && Object.isFrozen(WALL_SPEC_KEYS) && Object.isFrozen(TRACE_QUERY_KEYS) && Object.isFrozen(COMMIT_OPTION_KEYS) && Object.isFrozen(REPLAY_ADAPTER_OPTION_KEYS) && Object.isFrozen(REPLAY_CONFIG_KEYS));
@@ -127,10 +128,8 @@ throwsType(() => createAstraCombatBroadphaseAdapter(THREE, BROADPHASE, PHYSICS, 
   // dispose
   const rep = ad.dispose();
   check('dispose 보고: actorsCleared 3 · errors 0 · 멱등', rep.disposed === true && rep.kind === 'astra_combat_broadphase_adapter' && rep.actorsCleared === 3 && rep.errors === 0 && ad.dispose() === rep && ad.disposed === true);
-  throwsType(() => ad.registerActor(makeActor()), Error, 'dispose 후 registerActor → Error');
-  throwsType(() => ad.syncSnapshot(), Error, 'dispose 후 syncSnapshot → Error');
-  throwsType(() => ad.traceProjectile({ p0: [0, 0, 0], p1: [1, 0, 0], type: 'arrow' }), Error, 'dispose 후 traceProjectile → Error');
-  throwsType(() => ad.commitHits({ hits: [] }), Error, 'dispose 후 commitHits → Error');
+  check('dispose 후 성장·스냅샷·추적·커밋 모두 DISPOSED_RESULT 반환(예외 아님)', ad.registerActor(makeActor()) === DISPOSED_RESULT && ad.syncSnapshot() === DISPOSED_RESULT
+    && ad.traceProjectile({ p0: [0, 0, 0], p1: [1, 0, 0], type: 'arrow' }) === DISPOSED_RESULT && ad.commitHits({ hits: [] }) === DISPOSED_RESULT && ad.addWall({ center: [0, 0, 0], half: [1, 1, 1] }) === DISPOSED_RESULT);
 }
 
 /* ════════════════════ 4. ① 고속 투사체 Swept CCD 명중 · 법선 · 피격점 ════════════════════ */
@@ -329,6 +328,49 @@ throwsType(() => createAstraCombatBroadphaseAdapter(THREE, BROADPHASE, PHYSICS, 
   ad.dispose();
 }
 
+/* ════════════════════ 7-b. ① commitHits — 타격 콜백 실패와 완료 원장 순서 (DOT #7936529041) ════════════════════ */
+{
+  const ad = createAstraCombatBroadphaseAdapter(THREE, BROADPHASE, PHYSICS, { capacity: 8, cellSize: 2 });
+  ad.registerActor(makeActor(0, 0, 0), { slot: 0, meta: { hp: 30 } });
+  ad.registerActor(makeActor(3, 0, 0), { slot: 1, meta: { hp: 30 } });
+  ad.syncSnapshot();
+  const ledger = ad.createLedger();
+  const r = ad.traceProjectile({ p0: [-2, 0.9, 0], p1: [5, 0.9, 0], type: 'arrow', pierce: 1, ledger });
+  check('7-b: 추적 hits 2', r.hitCount === 2);
+
+  // (1) 첫 번째 onHit 콜백이 던져도 commitHits 는 던지지 않고 응결된 보고를 반환하며, 두 번째 타격도 계속 커밋한다.
+  const order = [];
+  let firstCall = true;
+  const cf = ad.commitHits(r, {
+    ledger,
+    onHit: (e, idx) => {
+      order.push('hit:' + e.slot + ':' + idx + ':ledger=' + ledger.has(e.slot, e.generation));
+      if (firstCall) { firstCall = false; throw new Error('damage callback boom'); }
+    },
+  });
+  check('7-b: 콜백 예외에도 commitHits 정상 반환 · committed 2 · callbackErrorCount 1', cf.committedCount === 2 && cf.callbackErrorCount === 1 && cf.callbackErrors.length === 1);
+  check('7-b: callbackErrors 내용 — onHit · slot 0 · index 0 · ledgerRecorded true · 오류 메시지 보존', cf.callbackErrors[0].callback === 'onHit' && cf.callbackErrors[0].slot === 0 && cf.callbackErrors[0].generation === 1 && cf.callbackErrors[0].index === 0 && cf.callbackErrors[0].ledgerRecorded === true && /damage callback boom/.test(cf.callbackErrors[0].error) && Object.isFrozen(cf.callbackErrors) && Object.isFrozen(cf.callbackErrors[0]));
+  check('7-b: 원장 기록 → committed → onHit 순서(콜백 시점에 이미 원장 기록 · 두 번째도 진행)', order.join() === 'hit:0:0:ledger=true,hit:1:1:ledger=true' && ledger.has(0, 1) === true && ledger.has(1, 1) === true);
+  check('7-b: 보고의 원장 계약 메타 — ledgerUsed true · ledgerOrder record-before-callback', cf.ledgerUsed === true && cf.ledgerOrder === 'record-before-callback');
+
+  // (2) 콜백이 실패해도 원장에 완료 기록이 남았으므로 같은 결과 재커밋 시 중복 커밋·중복 데미지 콜백이 없다.
+  let secondCalls = 0;
+  const cf2 = ad.commitHits(r, { ledger, onHit: () => { secondCalls += 1; } });
+  check('7-b: 재커밋 → committed 0 · skipped 2(ledger) · onHit 0회(중복 데미지 없음)', cf2.committedCount === 0 && cf2.skippedCount === 2 && cf2.skipped.every((s) => s.reason === 'ledger') && secondCalls === 0 && cf2.callbackErrorCount === 0);
+
+  // (3) onWall · onBoundary 콜백 예외도 callbackErrors 로 모아 보고한다.
+  const wall = ad.addWall({ id: 'blk_wall', center: [2, 1, 0], half: [0.2, 1, 1] });
+  const rw = ad.traceProjectile({ p0: [-1, 0.9, 0], p1: [5, 0.9, 0], type: 'arrow', pierce: 5 });
+  check('7-b: 벽 관통 추적 stop=wall', rw.stop && rw.stop.kind === 'wall' && rw.stop.id === 'blk_wall');
+  const cw = ad.commitHits(rw, { onWall: () => { throw new Error('wall cb boom'); } });
+  check('7-b: onWall 예외 → 보고 반환 · callbackErrors[0].callback onWall · wallHit 유지 · wallBlocks 증가', cw.callbackErrorCount === 1 && cw.callbackErrors[0].callback === 'onWall' && cw.callbackErrors[0].id === 'blk_wall' && /wall cb boom/.test(cw.callbackErrors[0].error) && cw.wallHit && cw.wallHit.kind === 'wall' && cw.stoppedBy === 'wall');
+  const cb = ad.commitHits({ hits: [], stop: { kind: 'boundary', id: null, t: 0.5, travel: 1, point: [0, 1, 0], normal: [-1, 0, 0] } }, { onBoundary: () => { throw new Error('boundary cb boom'); } });
+  check('7-b: onBoundary 예외 → 보고 반환 · callbackErrors[0].callback onBoundary · boundaryHit 유지', cb.callbackErrorCount === 1 && cb.callbackErrors[0].callback === 'onBoundary' && cb.boundaryHit.kind === 'boundary' && cb.stoppedBy === 'boundary');
+  check('7-b: stats.callbackErrors 누적 3', ad.stats().callbackErrors === 3);
+  wall.release();
+  ad.dispose();
+}
+
 /* ════════════════════ 8. ② 리플레이 어댑터 — normalizeZero · 생성자 검증 ════════════════════ */
 {
   const nz = normalizeZero({ a: -0, b: [-0, 1, -2.5], c: { d: -0, e: 'x', f: true, g: null } });
@@ -473,8 +515,8 @@ check('만료된 RNG 호출 → tick 6 step-or-state-error (expired RNG)', vr.ok
   check('기본값 있으면 seed/stepMs 생략 가능 · verify ok', raDef.verify(tDef, (s, i) => ({ x: s.x + i })).ok === true);
   check('raDef.inspect: config defaultSeed/defaultStepMs/maxTicks', raDef.inspect().config.defaultSeed === 7 && raDef.inspect().config.defaultStepMs === 16 && raDef.inspect().config.maxTicks === 100000);
   const raRep = raDef.dispose();
-  check('replayAdapter dispose: 보고 · 멱등 · 이후 차단', raRep.disposed === true && raRep.kind === 'astra_combat_replay_adapter' && raRep.records === 1 && raDef.dispose() === raRep
-    && throwsReplayDisposed(() => raDef.record({ initialState: { x: 0 }, inputs: [] }, (s) => s)) === true && throwsReplayDisposed(() => raDef.verify(tDef, (s) => s)) === true);
+  check('replayAdapter dispose: 보고 · 멱등 · 이후 DISPOSED_RESULT 반환', raRep.disposed === true && raRep.kind === 'astra_combat_replay_adapter' && raRep.records === 1 && raDef.dispose() === raRep
+    && raDef.record({ initialState: { x: 0 }, inputs: [] }, (s) => s) === DISPOSED_RESULT && raDef.tryRecord({ initialState: { x: 0 }, inputs: [] }, (s) => s) === DISPOSED_RESULT && raDef.verify(tDef, (s) => s) === DISPOSED_RESULT);
 }
 function throwsReplayDisposed(fn) { try { fn(); return false; } catch (e) { return /disposed/.test(e.message); } }
 {

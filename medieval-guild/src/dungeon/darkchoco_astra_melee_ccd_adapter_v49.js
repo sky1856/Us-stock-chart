@@ -45,7 +45,9 @@
 //      다중 적 우선순위 · Object3D 본 프레임 캡처 · 코어 실제 호출 횟수 · dispose 멱등.
 //    · 반환(동결): { ok, totalChecks, rehearsalChecks, adapterChecks, failed[], checks[], core, adapterCoreCalls, rehearsal, dispose }.
 //
-//  ■ ③ 통합 메타: BLOCK_META { id, version, kind:'combat', deps:[] } · BUDGET_META(어댑터 자체 부하 0 · 상한/기본값).
+//  ■ ③ 통합 메타: BLOCK_META { id, version, kind:'combat', deps: ADAPTER_DEPENDENCY_IDS(#514 Advanced CCD · #516 Engine Integration QA) } ·
+//      BUDGET_META(어댑터 자체 부하 0 · 상한/기본값). dispose 이후 「동작」 메서드는 모두 DISPOSED_RESULT({ ok:false, reason:'disposed' })
+//      를 반환한다(MUSE REVIEW #7936312505 반영: deps 정합 · dispose 호출 규약 통일).
 //
 //  ■ 검증: qa/test_darkchoco_v49_part23.js (실제 r147 three.min.js + main 의 #514/#516 코어 실연동 계약 테스트) ·
 //          qa/v49_part23_preview.html + qa/smoke_darkchoco_v49_part23.py (Playwright WebGL2 실렌더 스모크) ·
@@ -62,6 +64,8 @@ export const ASTRA_CORE_IDS = Object.freeze({
 export const ADAPTER_DEPENDENCY_IDS = Object.freeze([
   ASTRA_CORE_IDS.advancedCcd, ASTRA_CORE_IDS.engineIntegrationQa,
 ]);
+/** dispose 이후 「동작」 메서드가 공통으로 반환하는 동결 결과(다크초코 아스트라 어댑터 5종 공통 규약). */
+export const DISPOSED_RESULT = Object.freeze({ ok: false, reason: 'disposed' });
 
 /* ════════════════════════════════════════════════════════════════════════
    공용 검증·수학 유틸 (v4.9 모듈 규격과 동일 — fail-closed · 결정론)
@@ -709,9 +713,8 @@ export function createAstraMeleeSweepAdapter(THREE, advCcd, opts) {
   };
   let disposeReport = null;
 
-  function assertAlive(fnLabel) {
-    if (state.disposed) throw new Error(label + '.' + fnLabel + ': 이미 dispose 되었습니다');
-  }
+  /** dispose 이후 「동작」 메서드는 예외 대신 DISPOSED_RESULT({ ok:false, reason:'disposed' }) 를 반환한다(어댑터 5종 공통 규약). */
+  function isDisposed() { return state.disposed; }
   function readWeapon(query) {
     const q = assertOptionKeys(query, ['tolerance', 'maxNodes', 'autoRefine', 'maxRefineNodes', 'refineSamples', 'maxHits', 'includeMisses'], label + '.sweepWeapon');
     const cfg = readSweepConfig({
@@ -741,7 +744,7 @@ export function createAstraMeleeSweepAdapter(THREE, advCcd, opts) {
   }
 
   function registerWeapon(id, spec) {
-    assertAlive('registerWeapon');
+    if (isDisposed()) return DISPOSED_RESULT;
     const wid = requireId(id, label + '.registerWeapon');
     if (weapons.has(wid)) throw new TypeError(label + '.registerWeapon: 이미 등록된 무기 ' + wid);
     if (weapons.size >= defaults.maxWeapons) throw new RangeError(label + '.registerWeapon: 무기 상한 ' + defaults.maxWeapons);
@@ -760,12 +763,12 @@ export function createAstraMeleeSweepAdapter(THREE, advCcd, opts) {
     return Object.freeze({ kind: 'melee_weapon_handle', id: wid, unregister: release, release });
   }
   function unregisterWeapon(id) {
-    assertAlive('unregisterWeapon');
+    if (isDisposed()) return DISPOSED_RESULT;
     const wid = requireId(id, label + '.unregisterWeapon');
     return weapons.delete(wid);
   }
   function registerTarget(id, spec) {
-    assertAlive('registerTarget');
+    if (isDisposed()) return DISPOSED_RESULT;
     const tid = requireId(id, label + '.registerTarget');
     if (targets.has(tid)) throw new TypeError(label + '.registerTarget: 이미 등록된 표적 ' + tid);
     if (targets.size >= defaults.maxTargets) throw new RangeError(label + '.registerTarget: 표적 상한 ' + defaults.maxTargets);
@@ -787,18 +790,18 @@ export function createAstraMeleeSweepAdapter(THREE, advCcd, opts) {
     return Object.freeze({ kind: 'melee_target_handle', id: tid, unregister: release, release });
   }
   function unregisterTarget(id) {
-    assertAlive('unregisterTarget');
+    if (isDisposed()) return DISPOSED_RESULT;
     const tid = requireId(id, label + '.unregisterTarget');
     return targets.delete(tid);
   }
   function clearTargets() {
-    assertAlive('clearTargets');
+    if (isDisposed()) return DISPOSED_RESULT;
     const n = targets.size;
     targets.clear();
     return n;
   }
   function setTargetActive(id, active) {
-    assertAlive('setTargetActive');
+    if (isDisposed()) return DISPOSED_RESULT;
     const tid = requireId(id, label + '.setTargetActive');
     const t = targets.get(tid);
     if (!t) throw new TypeError(label + '.setTargetActive: 등록되지 않은 표적 ' + tid);
@@ -808,7 +811,7 @@ export function createAstraMeleeSweepAdapter(THREE, advCcd, opts) {
   }
 
   function setWeaponCapsule(id, capsule) {
-    assertAlive('setWeaponCapsule');
+    if (isDisposed()) return DISPOSED_RESULT;
     const wid = requireId(id, label + '.setWeaponCapsule');
     const w = weapons.get(wid);
     if (!w) throw new TypeError(label + '.setWeaponCapsule: 등록되지 않은 무기 ' + wid);
@@ -825,7 +828,7 @@ export function createAstraMeleeSweepAdapter(THREE, advCcd, opts) {
     return getWeaponPose(wid);
   }
   function getWeaponPose(id) {
-    assertAlive('getWeaponPose');
+    if (isDisposed()) return DISPOSED_RESULT;
     const wid = requireId(id, label + '.getWeaponPose');
     const p = weaponPose(wid);
     return Object.freeze({
@@ -835,7 +838,7 @@ export function createAstraMeleeSweepAdapter(THREE, advCcd, opts) {
     });
   }
   function setTargetPose(id, pose) {
-    assertAlive('setTargetPose');
+    if (isDisposed()) return DISPOSED_RESULT;
     const tid = requireId(id, label + '.setTargetPose');
     const t = targets.get(tid);
     if (!t) throw new TypeError(label + '.setTargetPose: 등록되지 않은 표적 ' + tid);
@@ -847,7 +850,7 @@ export function createAstraMeleeSweepAdapter(THREE, advCcd, opts) {
   }
 
   function captureFrame() {
-    assertAlive('captureFrame');
+    if (isDisposed()) return DISPOSED_RESULT;
     state.frame += 1;
     counters.frames += 1;
     const wSnaps = [];
@@ -914,7 +917,7 @@ export function createAstraMeleeSweepAdapter(THREE, advCcd, opts) {
   }
 
   function sweepWeapon(weaponId, targetsArg, queryOpts) {
-    assertAlive('sweepWeapon');
+    if (isDisposed()) return DISPOSED_RESULT;
     const wid = requireId(weaponId, label + '.sweepWeapon');
     const pose = weaponPose(wid);
     const q = readWeapon(queryOpts);
@@ -974,7 +977,7 @@ export function createAstraMeleeSweepAdapter(THREE, advCcd, opts) {
   }
 
   function sweepCapsuleVsCapsule(attacker, defender, capsuleOpts) {
-    assertAlive('sweepCapsuleVsCapsule');
+    if (isDisposed()) return DISPOSED_RESULT;
     const cfg = readCapsuleQuery(capsuleOpts);
     const r = sweepMeleeCapsuleVsCapsule(advCcd, attacker, defender, cfg);
     counters.capsuleSweeps += 1;
@@ -985,7 +988,7 @@ export function createAstraMeleeSweepAdapter(THREE, advCcd, opts) {
     return Object.freeze({ ...r, frame: state.frame });
   }
   function sweepWeaponVsCapsule(weaponId, defender, capsuleOpts) {
-    assertAlive('sweepWeaponVsCapsule');
+    if (isDisposed()) return DISPOSED_RESULT;
     const wid = requireId(weaponId, label + '.sweepWeaponVsCapsule');
     const pose = weaponPose(wid);
     const cfg = readCapsuleQuery(capsuleOpts);
@@ -1230,7 +1233,7 @@ export const EngineRehearsalBridgeV49 = Object.freeze({
 /* ════════════════════════════════════════════════════════════════════════
    통합 편의 메타 (export 상수 2종)
    ════════════════════════════════════════════════════════════════════════ */
-export const BLOCK_META = Object.freeze({ id: MODULE_ID, version: MODULE_VERSION, kind: 'combat', deps: Object.freeze([]) });
+export const BLOCK_META = Object.freeze({ id: MODULE_ID, version: MODULE_VERSION, kind: 'combat', deps: ADAPTER_DEPENDENCY_IDS });
 export const BUDGET_META = Object.freeze({
   textureMemoryMB: 0,
   renderTargetsAllocatedByAdapter: 0,
@@ -1254,7 +1257,7 @@ export const BUDGET_META = Object.freeze({
 });
 
 const DEFAULT_EXPORT = Object.freeze({
-  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, BLOCK_META, BUDGET_META,
+  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, DISPOSED_RESULT, BLOCK_META, BUDGET_META,
   WEAPON_PRESETS, WEAPON_PRESET_NAMES,
   MELEE_ADAPTER_OPTION_KEYS, WEAPON_SPEC_KEYS, WEAPON_CAPSULE_KEYS, TARGET_REGISTER_KEYS, TARGET_INLINE_KEYS,
   TARGET_POSE_KEYS, CAPSULE_SPEC_KEYS, SWEEP_QUERY_KEYS, CAPSULE_SWEEP_OPTION_KEYS, REHEARSAL_OPTION_KEYS,

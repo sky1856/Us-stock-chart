@@ -11,7 +11,7 @@ qa/v49_part24_preview.html 을 열어 r147(tools/darkchoco-v4/vendor/three.min.j
   · ④ 통합 — 12프레임 카메라 이동 가시성 + 간접광 갱신 + 예산 원장 + #526 WebGPU/WebGL2 협상
 을 1920×1080 한 장으로 렌더·저장하고 검증한다.
   · 콘솔/페이지 에러 0 · GL 에러 0 · 셰이더 프로그램 진단 0 · three REVISION "147" · WebGL2
-  · 모듈 id/version 49.22.0 · BLOCK_META kind lighting · 코어 id 4종
+  · 모듈 id/version 49.22.0 · BLOCK_META kind adaptive-graphics · 코어 id 4종
 """
 import argparse
 import functools
@@ -121,7 +121,7 @@ def main():
     want('programDiagnostics empty', info.get('programDiagnostics') == [], info.get('programDiagnostics'))
     want('programs >= 20', (info.get('programs') or 0) >= 20, info.get('programs'))
     mod = info.get('module') or {}
-    want('module id/version 49.22.0 · kind lighting', mod.get('id') == 'darkchoco_astra_adaptive_gfx_adapter_v49' and mod.get('version') == '49.22.0' and mod.get('blockKind') == 'lighting', mod)
+    want('module id/version 49.22.0 · kind adaptive-graphics', mod.get('id') == 'darkchoco_astra_adaptive_gfx_adapter_v49' and mod.get('version') == '49.22.0' and mod.get('blockKind') == 'adaptive-graphics', mod)
     cids = mod.get('coreIds') or {}
     want('coreIds #522/#524/#525/#526', cids.get('visibility') == 'astra_visibility_reference_v1' and cids.get('indirectLight') == 'astra_indirect_light_reference_v1'
          and cids.get('gpuTextureFootprint') == 'astra_gpu_texture_footprint_v1' and cids.get('webgpuNegotiation') == 'astra_webgpu_negotiation_v1', cids)

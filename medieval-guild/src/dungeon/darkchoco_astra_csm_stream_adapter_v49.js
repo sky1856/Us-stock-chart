@@ -60,8 +60,16 @@
 //    · 기본값: concurrency 2 · maxPending 128 · recoveryThreshold 3 · recoveryCooldownMs 1000 · profilerCapacity 240 ·
 //        frameBudgetMs 16.667 · maxProfilerLabels 64 · frameLabel 'frame'.  옵션 fail-closed.
 //
-//  ■ ③ 통합 메타: BLOCK_META { id, version, kind:'lighting', deps:[] } · BUDGET_META(캐스케이드 라이트 3 · 그림자 맵 3 ·
-//      텍스처 0MB · 추가 드로우콜 0 · 스트림 동시성/대기열 · 프로파일러/복구 기본값).
+//  ■ ③ 통합 메타: BLOCK_META { id, version, kind:'lighting', deps: ADAPTER_DEPENDENCY_IDS(#517 CSM 플래너 · #515 스트림 · #513 복구 · #512 프로파일링) } ·
+//      BUDGET_META(캐스케이드 라이트 3 · 그림자 맵 3 · 메인 패스 추가 드로우콜 0 · 섀도 패스 드로우콜(캐스터×활성 캐스케이드) 별도 표기 ·
+//      모바일 섀도 해상도 상한 2048 별도 표기 · 스트림 동시성/대기열 · 프로파일러/복구 기본값).
+//  ■ MUSE REVIEW #7936312505 · DOT #7936529041 반영:
+//      · deps = ADAPTER_DEPENDENCY_IDS · dispose 이후 동작 메서드는 DISPOSED_RESULT({ ok:false, reason:'disposed' }) 반환
+//      · DirectionalLight 3개 밝기 중접 보정 — cascadeLightMode 기본 'active': 한 번에 활성 캐스케이드 1개만 intensity 를 갖고(나머지 0·castShadow false)
+//        → 단일 태양과 같은 노출(3점 밝기·중복 그림자 없음). 호스트가 카메라 깊이에 따라 setActiveCascade(i) 또는 update(camera, { focusDepth })
+//        로 전환하거나, "깊이별 셰이더 캐스케이드 선택을 하는 호스트"는 'split'(합 = intensity) / 'full'(각 캐스케이드 = intensity) 을 고른다.
+//      · mobile:true 옵션 — 캐스케이드 해상도를 CSM_MOBILE_MAX_SHADOW_RESOLUTION(2048) 으로 상한한다.
+//      · dispose 이후 동작 메서드는 DISPOSED_RESULT 반환.
 //
 //  ■ 검증: qa/test_darkchoco_v49_part22.js (실제 r147 three.min.js + main 의 #517/#515/#513/#512 코어 실연동 계약 테스트) ·
 //          qa/v49_part22_preview.html + qa/smoke_darkchoco_v49_part22.py (Playwright WebGL2 실렌더 스모크) ·
@@ -81,6 +89,12 @@ export const ADAPTER_DEPENDENCY_IDS = Object.freeze([
   ASTRA_CORE_IDS.shadowPlanner, ASTRA_CORE_IDS.streamCoordination,
   ASTRA_CORE_IDS.runtimeRecovery, ASTRA_CORE_IDS.profilingCore,
 ]);
+/** dispose 이후 「동작」 메서드가 공통으로 반환하는 동결 결과(다크초코 아스트라 어댑터 5종 공통 규약). */
+export const DISPOSED_RESULT = Object.freeze({ ok: false, reason: 'disposed' });
+/** 초기 밀도: 'active'=(기본) 활성 캐스케이드 1개만 intensity(단일 태양 노출) · 'split'=각 intensity/cascades(합=단일 태양) · 'full'=각 intensity(전부 켜짼 — 깊이별 셰이더 선택 호스트 전용). */
+export const CSM_CASCADE_LIGHT_MODES = Object.freeze(['active', 'split', 'full']);
+export const CSM_MOBILE_MAX_SHADOW_RESOLUTION = 2048;
+export const CSM_DESKTOP_MAX_SHADOW_RESOLUTION = 8192;
 
 /* ════════════════════════════════════════════════════════════════════════
    공용 검증 유틸 (v4.9 모듈 규격과 동일 — fail-closed)
@@ -128,11 +142,12 @@ function assertCore(core, fns, label) {
 export const CSM_ADAPTER_OPTION_KEYS = Object.freeze([
   'name', 'cascades', 'near', 'far', 'lambda', 'resolution', 'cascadeResolutions',
   'lightDirection', 'color', 'intensity', 'shadowBias', 'shadowNormalBias', 'shadowRadius',
-  'depthMargin', 'boundsMargin',
+  'depthMargin', 'boundsMargin', 'cascadeLightMode', 'activeCascade', 'mobile',
 ]);
 export const SHADOW_SETTING_KEYS = Object.freeze(['bias', 'normalBias', 'radius']);
 export const SPLIT_CONFIG_KEYS = Object.freeze(['near', 'far', 'count', 'lambda', 'resolution']);
 export const SNAP_CONFIG_KEYS = Object.freeze(['near', 'far', 'resolution']);
+export const CSM_UPDATE_OPTION_KEYS = Object.freeze(['focusDepth']);
 export const DEFAULT_LIGHT_DIRECTION = Object.freeze([0.45, -1, 0.35]);
 /** 캐스케이드 해상도 프리셋 — 호주 품질 정책(mobile · standard · high)에 그대로 spread 해 쓴다. */
 export const CSM_RESOLUTION_PRESETS = Object.freeze({
@@ -231,17 +246,26 @@ export function createAstraCsmShadowAdapter(THREE, csmPlanner, opts) {
   const far = o.far === undefined ? 60 : readNumRange(o.far, [0.001, MAX_COORD], 'far', label);
   if (!(far > near)) throw new RangeError(label + ': far(' + far + ') 는 near(' + near + ') 보다 커야 합니다');
   const lambda = o.lambda === undefined ? 0.65 : readNumRange(o.lambda, [0, 1], 'lambda', label);
-  const resolution = o.resolution === undefined ? 1024 : readIntRange(o.resolution, [16, 8192], 'resolution', label);
+  if (o.mobile !== undefined && typeof o.mobile !== 'boolean') throw new TypeError(label + ': mobile 은 boolean 이어야 합니다');
+  const mobile = o.mobile === true;
+  const maxResolutionCap = mobile ? CSM_MOBILE_MAX_SHADOW_RESOLUTION : CSM_DESKTOP_MAX_SHADOW_RESOLUTION;
+  let resolution = o.resolution === undefined ? 1024 : readIntRange(o.resolution, [16, CSM_DESKTOP_MAX_SHADOW_RESOLUTION], 'resolution', label);
+  if (mobile && resolution > CSM_MOBILE_MAX_SHADOW_RESOLUTION) resolution = CSM_MOBILE_MAX_SHADOW_RESOLUTION;
   let cascadeResolutions;
   if (o.cascadeResolutions === undefined) {
     cascadeResolutions = [];
-    for (let i = 0; i < cascades; i += 1) cascadeResolutions.push(Math.max(16, Math.round(resolution / Math.pow(2, i))));
+    for (let i = 0; i < cascades; i += 1) cascadeResolutions.push(Math.min(maxResolutionCap, Math.max(16, Math.round(resolution / Math.pow(2, i)))));
   } else {
     if (!Array.isArray(o.cascadeResolutions) || o.cascadeResolutions.length !== cascades) {
       throw new TypeError(label + ': cascadeResolutions 는 길이 ' + cascades + ' 배열이어야 합니다');
     }
-    cascadeResolutions = o.cascadeResolutions.map((r, i) => readIntRange(r, [16, 8192], 'cascadeResolutions[' + i + ']', label));
+    cascadeResolutions = o.cascadeResolutions.map((r, i) => Math.min(maxResolutionCap, readIntRange(r, [16, CSM_DESKTOP_MAX_SHADOW_RESOLUTION], 'cascadeResolutions[' + i + ']', label)));
   }
+  let cascadeLightMode = o.cascadeLightMode === undefined ? 'active' : o.cascadeLightMode;
+  if (typeof cascadeLightMode !== 'string' || CSM_CASCADE_LIGHT_MODES.indexOf(cascadeLightMode) < 0) {
+    throw new TypeError(label + ': cascadeLightMode 는 active|split|full 중 하나여야 합니다');
+  }
+  let activeCascade = o.activeCascade === undefined ? 0 : readIntRange(o.activeCascade, [0, cascades - 1], 'activeCascade', label);
   let lightDirection = readDirection(o.lightDirection, DEFAULT_LIGHT_DIRECTION, 'lightDirection', label);
   let color = 0xffffff;
   if (o.color !== undefined) {
@@ -258,13 +282,26 @@ export function createAstraCsmShadowAdapter(THREE, csmPlanner, opts) {
 
   const state = { disposed: false };
   let basis = makeBasis(lightDirection);
+  /** 캐스케이드 i 라이트의 intensity — 총량 intensity 를 모드별로 배분해 단일 태양과 노출을 맞준다. */
+  function intensityFor(i) {
+    if (cascadeLightMode === 'active') return i === activeCascade ? intensity : 0;
+    if (cascadeLightMode === 'split') return intensity / cascades;
+    return intensity;
+  }
+  function applyLightIntensities() {
+    for (let i = 0; i < lights.length; i += 1) {
+      lights[i].intensity = intensityFor(i);
+      lights[i].castShadow = cascadeLightMode !== 'active' || i === activeCascade;
+    }
+    return lights.map((l) => round6(l.intensity));
+  }
   const group = new THREE.Group();
   group.name = name + ':csm';
   const lights = [];
   for (let i = 0; i < cascades; i += 1) {
-    const light = new THREE.DirectionalLight(color, intensity);
+    const light = new THREE.DirectionalLight(color, intensityFor(i));
     light.name = name + ':cascade' + i;
-    light.castShadow = true;
+    light.castShadow = cascadeLightMode !== 'active' || i === activeCascade;
     light.shadow.mapSize.set(cascadeResolutions[i], cascadeResolutions[i]);
     light.shadow.bias = shadowBias;
     light.shadow.normalBias = shadowNormalBias;
@@ -357,9 +394,11 @@ export function createAstraCsmShadowAdapter(THREE, csmPlanner, opts) {
     return pts;
   }
 
-  /** 매 프레임: 카메라 절두체 → 캐스케이드별 라이트 공간 경계 → #517 텍셀 스냅 → 3개 DirectionalLight 적용. */
-  function update(camera) {
-    if (state.disposed) throw new Error(label + ': disposed — 어댑터를 다시 만들 수 없습니다');
+  /** 매 프레임: 카메라 절두체 → 캐스케이드별 라이트 공간 경계 → #517 텍셀 스냅 → 3개 DirectionalLight 적용.
+   *  @param {object} camera  @param {{focusDepth?:number}} [updateOpts] focusDepth 가 주어지면 그 깊이를 품은 캐스케이드를 활성으로 고른다. */
+  function update(camera, updateOpts) {
+    if (state.disposed) return DISPOSED_RESULT;
+    const uo = assertOptionKeys(updateOpts === undefined ? {} : updateOpts, CSM_UPDATE_OPTION_KEYS, label + '.update');
     const cam = readCameraBasis(camera);
     const rL = basis.right, uL = basis.up, f = basis.forward;
     // 1) #517 로 분할점 획득(분할은 경계와 무관 — 더미 경계로 코어를 그대로 통과시킨다).
@@ -367,6 +406,15 @@ export function createAstraCsmShadowAdapter(THREE, csmPlanner, opts) {
     for (let i = 0; i < cascades; i += 1) dummyBounds.push({ x: 0, y: 0, radius: 1 });
     const splitPlan = csmPlanner.planShadowCascades({ near, far, count: cascades, lambda, resolution, bounds: dummyBounds });
     const splits = splitPlan.splits.slice();
+    // 1-b) focusDepth 가 주어지면 그 깊이 구간의 캐스케이드를 활성으로 전환(단일 태양 노출 유지).
+    if (uo.focusDepth !== undefined) {
+      const fd = readNumRange(uo.focusDepth, [0, MAX_COORD], 'focusDepth', label + '.update');
+      let pick = cascades - 1;
+      for (let i = 0; i < cascades; i += 1) {
+        if (fd >= splits[i] && fd < splits[i + 1]) { pick = i; break; }
+      }
+      activeCascade = pick;
+    }
     // 2) 캐스케이드별 경계·스냅·라이트 적용
     const entries = [];
     for (let i = 0; i < cascades; i += 1) {
@@ -427,6 +475,7 @@ export function createAstraCsmShadowAdapter(THREE, csmPlanner, opts) {
         depthRange: round6(depthRange),
       }));
     }
+    applyLightIntensities();
     frame += 1;
     lastReport = Object.freeze({
       frame,
@@ -435,6 +484,11 @@ export function createAstraCsmShadowAdapter(THREE, csmPlanner, opts) {
       cascades: Object.freeze(entries),
       cascadeCount: entries.length,
       resolutions: Object.freeze(cascadeResolutions.slice()),
+      cascadeLightMode,
+      activeCascade,
+      lightIntensities: Object.freeze(lights.map((l) => round6(l.intensity))),
+      shadowCasting: Object.freeze(lights.map((l) => l.castShadow)),
+      totalLightIntensity: round6(lights.reduce((s, l) => s + l.intensity, 0)),
       lightDirection: Object.freeze([lightDirection[0], lightDirection[1], lightDirection[2]]),
       basis: Object.freeze({
         right: Object.freeze(rL.slice()), up: Object.freeze(uL.slice()), forward: Object.freeze(f.slice()),
@@ -445,13 +499,31 @@ export function createAstraCsmShadowAdapter(THREE, csmPlanner, opts) {
   }
 
   function setLightDirection(dir) {
-    if (state.disposed) throw new Error(label + ': disposed — 어댑터를 다시 만들 수 없습니다');
+    if (state.disposed) return DISPOSED_RESULT;
     lightDirection = readDirection(dir, DEFAULT_LIGHT_DIRECTION, 'lightDirection', label);
     basis = makeBasis(lightDirection);
     return basis;
   }
+  /** 활성 캐스케이드 전환 — 'active' 모드에서 카메라 깊이에 맞는 라이트 1개만 켜 집중 조명·섀도 패스 1개를 유지한다. */
+  function setActiveCascade(index) {
+    if (state.disposed) return DISPOSED_RESULT;
+    const idx = readIntRange(index, [0, cascades - 1], 'activeCascade', label + '.setActiveCascade');
+    activeCascade = idx;
+    const intensities = applyLightIntensities();
+    return Object.freeze({ ok: true, activeCascade, cascadeLightMode, intensities: Object.freeze(intensities) });
+  }
+  /** 밝기 배분 모드 전환 — active(기본·단일 태양 노출) | split(합=단일 태양) | full(깊이별 쉐이더 선택 호스트 전용). */
+  function setCascadeLightMode(mode) {
+    if (state.disposed) return DISPOSED_RESULT;
+    if (typeof mode !== 'string' || CSM_CASCADE_LIGHT_MODES.indexOf(mode) < 0) {
+      throw new TypeError(label + '.setCascadeLightMode: active|split|full 중 하나여야 합니다');
+    }
+    cascadeLightMode = mode;
+    const intensities = applyLightIntensities();
+    return Object.freeze({ ok: true, cascadeLightMode, activeCascade, intensities: Object.freeze(intensities) });
+  }
   function setShadowSettings(settings) {
-    if (state.disposed) throw new Error(label + ': disposed — 어댑터를 다시 만들 수 없습니다');
+    if (state.disposed) return DISPOSED_RESULT;
     if (!isPlainObject(settings)) throw new TypeError(label + '.setShadowSettings: 객체가 필요합니다');
     const s = assertOptionKeys(settings, SHADOW_SETTING_KEYS, label + '.setShadowSettings');
     const nextBias = s.bias === undefined ? shadowBias : readNumRange(s.bias, [-1, 1], 'bias', label + '.setShadowSettings');
@@ -466,7 +538,7 @@ export function createAstraCsmShadowAdapter(THREE, csmPlanner, opts) {
     return Object.freeze({ bias: shadowBias, normalBias: shadowNormalBias, radius: shadowRadius });
   }
   function attachTo(parent) {
-    if (state.disposed) throw new Error(label + ': disposed — 어댑터를 다시 만들 수 없습니다');
+    if (state.disposed) return DISPOSED_RESULT;
     if (!parent || typeof parent.add !== 'function') throw new TypeError(label + '.attachTo: Scene/Group(add) 이 필요합니다');
     if (parentRef) detach();
     parent.add(group);
@@ -484,6 +556,8 @@ export function createAstraCsmShadowAdapter(THREE, csmPlanner, opts) {
     return Object.freeze({
       frames: frame, lights: lights.length, cascades,
       resolutions: Object.freeze(cascadeResolutions.slice()),
+      cascadeLightMode, activeCascade, mobile, intensity,
+      lightIntensities: Object.freeze(lights.map((l) => round6(l.intensity))),
       near, far, lambda, disposed: state.disposed, attached: parentRef !== null,
     });
   }
@@ -504,7 +578,7 @@ export function createAstraCsmShadowAdapter(THREE, csmPlanner, opts) {
         cascades, near, far, lambda, resolution,
         cascadeResolutions: Object.freeze(cascadeResolutions.slice()),
         lightDirection: Object.freeze([lightDirection[0], lightDirection[1], lightDirection[2]]),
-        color, intensity, shadowBias, shadowNormalBias, shadowRadius, depthMargin, boundsMargin,
+        color, intensity, cascadeLightMode, activeCascade, mobile, shadowBias, shadowNormalBias, shadowRadius, depthMargin, boundsMargin,
       }),
       basis, lights: Object.freeze(lightList), lastReport, stats: stats(),
     });
@@ -539,7 +613,10 @@ export function createAstraCsmShadowAdapter(THREE, csmPlanner, opts) {
     get activated() { return parentRef !== null; },
     get frames() { return frame; },
     get disposed() { return state.disposed; },
+    get cascadeLightMode() { return cascadeLightMode; },
+    get activeCascade() { return activeCascade; },
     update, setLightDirection, setShadowSettings, attachTo, detach,
+    setActiveCascade, setCascadeLightMode,
     stats, inspect, dispose,
   });
 }
@@ -717,7 +794,7 @@ export function createAstraResourceStreamAdapter(streamCoord, recoveryCore, prof
 
   /* ── 리소스 등록 ── */
   function register(key, spec) {
-    if (state.disposed) throw new Error(label + ': disposed — 어댑터를 다시 만들 수 없습니다');
+    if (state.disposed) return DISPOSED_RESULT;
     if (typeof key !== 'string' || !key.length || key.length > 256) throw new TypeError(label + '.register: key 는 1~256자 문자열이어야 합니다');
     if (resources.has(key)) throw new Error(label + '.register: 이미 등록된 리소스 키 ' + key);
     if (!isPlainObject(spec)) throw new TypeError(label + '.register: 리소스 스펙 객체가 필요합니다');
@@ -751,7 +828,7 @@ export function createAstraResourceStreamAdapter(streamCoord, recoveryCore, prof
     });
   }
   function unregister(key) {
-    if (state.disposed) return false;
+    if (state.disposed) return DISPOSED_RESULT;
     if (!resources.has(key)) return false;
     cancel(key);
     resources.delete(key);
@@ -764,7 +841,7 @@ export function createAstraResourceStreamAdapter(streamCoord, recoveryCore, prof
     return ro.priority === undefined ? fallback : readNumRange(ro.priority, [-1e9, 1e9], 'priority', fnLabel);
   }
   function request(key, options) {
-    if (state.disposed) throw new Error(label + ': disposed — 어댑터를 다시 만들 수 없습니다');
+    if (state.disposed) return Promise.resolve(DISPOSED_RESULT);
     const rec = resources.get(key);
     if (!rec) throw new TypeError(label + '.request: 등록되지 않은 리소스 키 ' + String(key));
     const priority = readPriority(options, rec.priority, label + '.request');
@@ -823,13 +900,13 @@ export function createAstraResourceStreamAdapter(streamCoord, recoveryCore, prof
     return wrapped;
   }
   function load(key, spec, options) {
-    if (state.disposed) throw new Error(label + ': disposed — 어댑터를 다시 만들 수 없습니다');
+    if (state.disposed) return Promise.resolve(DISPOSED_RESULT);
     if (typeof key !== 'string' || !key.length) throw new TypeError(label + '.load: key 가 필요합니다');
     if (!resources.has(key)) register(key, spec);
     return request(key, options);
   }
   function requestMany(keys, options) {
-    if (state.disposed) throw new Error(label + ': disposed — 어댑터를 다시 만들 수 없습니다');
+    if (state.disposed) return Promise.resolve(DISPOSED_RESULT);
     if (!Array.isArray(keys) || keys.length === 0) throw new TypeError(label + '.requestMany: 비어 있지 않은 key 배열이 필요합니다');
     if (keys.length > 10000) throw new RangeError(label + '.requestMany: key 가 너무 많습니다');
     const list = [];
@@ -838,14 +915,14 @@ export function createAstraResourceStreamAdapter(streamCoord, recoveryCore, prof
   }
 
   function cancel(key) {
-    if (state.disposed) return false;
+    if (state.disposed) return DISPOSED_RESULT;
     if (typeof key !== 'string' || !key.length) return false;
     const ok = coordinator.cancel(key);
     if (ok) counters.cancelCalls += 1;
     return ok;
   }
   function cancelIsolation(isolation) {
-    if (state.disposed) return 0;
+    if (state.disposed) return DISPOSED_RESULT;
     let n = 0;
     for (const key of Array.from(inflight.keys())) {
       const rec = resources.get(key);
@@ -857,7 +934,7 @@ export function createAstraResourceStreamAdapter(streamCoord, recoveryCore, prof
     return n;
   }
   function cancelAll() {
-    if (state.disposed) return 0;
+    if (state.disposed) return DISPOSED_RESULT;
     let n = 0;
     for (const key of Array.from(inflight.keys())) {
       if (coordinator.cancel(key)) { counters.cancelCalls += 1; n += 1; }
@@ -867,12 +944,12 @@ export function createAstraResourceStreamAdapter(streamCoord, recoveryCore, prof
 
   /* ── 프레임 예산 계측(#512) ── */
   function measureFrame(fn) {
-    if (state.disposed) throw new Error(label + ': disposed — 어댑터를 다시 만들 수 없습니다');
+    if (state.disposed) return DISPOSED_RESULT;
     if (typeof fn !== 'function') throw new TypeError(label + '.measureFrame: fn 함수가 필요합니다');
     return prof.measure(frameLabel, fn);
   }
   function recordFrame(ms) {
-    if (state.disposed) throw new Error(label + ': disposed — 어댑터를 다시 만들 수 없습니다');
+    if (state.disposed) return DISPOSED_RESULT;
     if (!isFiniteNum(ms) || ms < 0) throw new TypeError(label + '.recordFrame: ms 는 0 이상의 유한한 수여야 합니다');
     return recordSafe(frameLabel, ms);
   }
@@ -899,12 +976,12 @@ export function createAstraResourceStreamAdapter(streamCoord, recoveryCore, prof
     return Object.freeze(out);
   }
   function resetCircuit(isolation) {
-    if (state.disposed) return false;
+    if (state.disposed) return DISPOSED_RESULT;
     if (typeof isolation !== 'string' || !breakers.has(isolation)) return false;
     return getBreaker(isolation).reset() === true;
   }
   function resetAllCircuits() {
-    if (state.disposed) return 0;
+    if (state.disposed) return DISPOSED_RESULT;
     let n = 0;
     for (const iso of breakers.keys()) if (getBreaker(iso).reset() === true) n += 1;
     return n;
@@ -989,6 +1066,9 @@ export const AstraCsmShadowAdapterV49 = Object.freeze({
   id: 'AstraCsmShadowAdapterV49',
   create: createAstraCsmShadowAdapter,
   resolutionPresets: CSM_RESOLUTION_PRESETS,
+  cascadeLightModes: CSM_CASCADE_LIGHT_MODES,
+  mobileMaxShadowResolution: CSM_MOBILE_MAX_SHADOW_RESOLUTION,
+  desktopMaxShadowResolution: CSM_DESKTOP_MAX_SHADOW_RESOLUTION,
   computeCascadeSplits, snapShadowBoundsToTexel,
   coreId: ASTRA_CORE_IDS.shadowPlanner,
 });
@@ -1006,7 +1086,7 @@ export const AstraResourceStreamAdapterV49 = Object.freeze({
 /* ════════════════════════════════════════════════════════════════════════
    통합 편의 메타 (export 상수 2종)
    ════════════════════════════════════════════════════════════════════════ */
-export const BLOCK_META = Object.freeze({ id: MODULE_ID, version: MODULE_VERSION, kind: 'lighting', deps: Object.freeze([]) });
+export const BLOCK_META = Object.freeze({ id: MODULE_ID, version: MODULE_VERSION, kind: 'lighting', deps: ADAPTER_DEPENDENCY_IDS });
 export const BUDGET_META = Object.freeze({
   textureMemoryMB: 0,
   renderTargetsAllocatedByAdapter: 0,
@@ -1014,8 +1094,17 @@ export const BUDGET_META = Object.freeze({
   shadowMaps: 3,
   cascadeResolutions: Object.freeze([1024, 512, 256]),
   drawCallsAdded: 0,
+  mainPassDrawCallsAdded: 0,
+  shadowPassCascades: 3,
+  shadowPassDrawCallsPerCasterPerCascade: 1,
+  defaultShadowPassDrawCallsPerCaster: 1,
+  maxShadowPassDrawCallsPerCaster: 3,
+  shadowPassNote: '메인 패스 추가 드로우콜 0. 섀도 패스는 그림자 캐스터당 활성 캐스케이드 수만큼 드로우콜이 든다 — 기본 cascadeLightMode="active" 는 활성 캐스케이드 1개만 castShadow(캐스터당 1회), "split"/"full" 은 캐스케이드 수만큼(기본 3회, 최대 4회).',
   maxCascades: 4,
   maxShadowResolution: 8192,
+  desktopMaxShadowResolution: 8192,
+  mobileMaxShadowResolution: 2048,
+  mobileResolutionPreset: CSM_RESOLUTION_PRESETS.mobile,
   maxStreamConcurrency: 2,
   maxPendingRequests: 128,
   resourceKinds: 2,
@@ -1027,8 +1116,9 @@ export const BUDGET_META = Object.freeze({
 });
 
 const DEFAULT_EXPORT = Object.freeze({
-  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, BLOCK_META, BUDGET_META,
-  CSM_ADAPTER_OPTION_KEYS, SHADOW_SETTING_KEYS, SPLIT_CONFIG_KEYS, SNAP_CONFIG_KEYS,
+  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, DISPOSED_RESULT, BLOCK_META, BUDGET_META,
+  CSM_ADAPTER_OPTION_KEYS, SHADOW_SETTING_KEYS, SPLIT_CONFIG_KEYS, SNAP_CONFIG_KEYS, CSM_UPDATE_OPTION_KEYS,
+  CSM_CASCADE_LIGHT_MODES, CSM_MOBILE_MAX_SHADOW_RESOLUTION, CSM_DESKTOP_MAX_SHADOW_RESOLUTION,
   DEFAULT_LIGHT_DIRECTION, CSM_RESOLUTION_PRESETS,
   STREAM_ADAPTER_OPTION_KEYS, RESOURCE_SPEC_KEYS, REQUEST_OPTION_KEYS, RESOURCE_KINDS,
   computeCascadeSplits, snapShadowBoundsToTexel,

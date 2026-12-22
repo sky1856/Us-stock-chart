@@ -313,6 +313,17 @@ check('injectPuddleFragment idempotent', injectPuddleFragment(stdF) === stdF);
 const physF = injectPuddleFragment(THREE.ShaderLib.physical.fragmentShader);
 check('injectPuddleFragment works on physical shader', physF.indexOf('uPuddleA') >= 0 && physF.indexOf('#include <output_fragment>') >= 0);
 check('puddle shader anchors: all 5 include anchors still present after injection', ['#include <common>', '#include <color_fragment>', '#include <roughnessmap_fragment>', '#include <normal_fragment_begin>', '#include <output_fragment>'].every((a) => stdF.indexOf(a) >= 0));
+// ?v=84 본편 통합 호완 — 본편 vendor three(r154+)는 output_fragment 대신 opaque_fragment 를 쓴다(둘 다 지원해야 한다).
+const opaqueSrc = THREE.ShaderLib.standard.fragmentShader.replace('#include <output_fragment>', '#include <opaque_fragment>');
+const opaqueF = injectPuddleFragment(opaqueSrc);
+check('injectPuddleFragment: opaque_fragment 앵커(r154+ 본편 three) 지웑 — 반짝임 주입 · opaque_fragment 유지', opaqueF.indexOf('uPuddleA') >= 0 && opaqueF.indexOf('v49Preflect') >= 0 && opaqueF.indexOf('#include <opaque_fragment>') >= 0 && opaqueF.indexOf('#include <output_fragment>') < 0);
+check('injectPuddleFragment: opaque_fragment 버전도 멱등', injectPuddleFragment(opaqueF) === opaqueF);
+check('injectPuddleFragment: 두 앵커 다 없으면 Error', (() => { try { injectPuddleFragment(opaqueSrc.replace('#include <opaque_fragment>', '')); return false; } catch (e) { return /앵커가 없습니다/.test(e.message); } })());
+// r154+ 본편 three 는 geometryNormal 을 lights_fragment_begin 에서 선언한다 → normal_fragment_begin 끝에 geometryNormal 이 없으면 그 대입을 넣지 않는다.
+const modernSrc = opaqueSrc.replace('vec3 geometryNormal = normal;', '');
+const modernF = injectPuddleFragment(modernSrc);
+check('injectPuddleFragment: r154+ 본편 three(geometryNormal 미선언) — geometryNormal 대입 제거 · normal 갱신은 유지', modernF.indexOf('geometryNormal = normal;') < 0 && modernF.indexOf('normal = normalize( mix( normal, v49PNup, v49Ppud * v49Pact * 0.94 ) );') >= 0 && modernF.indexOf('v49Preflect') >= 0);
+check('injectPuddleFragment: r147 은 normal·geometryNormal 둘 다 갱신 유지', stdF.indexOf('geometryNormal = normal;') >= 0);
 check('puddle shader uses view-space up via viewMatrix & fresnel pow + glint pow', stdF.indexOf('viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 )') >= 0 && stdF.indexOf('pow( 1.0 - v49Pndv') >= 0 && stdF.indexOf('pow( max( dot( v49Prefl') >= 0);
 
 // CPU mirrors

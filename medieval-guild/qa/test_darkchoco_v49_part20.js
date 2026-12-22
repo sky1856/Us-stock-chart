@@ -21,7 +21,7 @@ import { createShaderPatchRegistry } from '../src/dungeon/astra_shader_patch_reg
 import { createSceneStateOwnership, atmosphereTargets } from '../src/dungeon/astra_scene_state_ownership_v49.js';
 import { createFrameWorkScheduler } from '../src/dungeon/astra_frame_work_scheduler_v49.js';
 import ADAPTER, {
-  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, BLOCK_META, BUDGET_META,
+  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, DISPOSED_RESULT, BLOCK_META, BUDGET_META,
   SHADER_SLOT_PRESETS, SHADER_SLOT_NAMES, SHADER_PRIORITY_RANGE, shaderSlotPriority, normalizeShaderEffectSpec,
   createAstraShaderAdapter, AstraShaderAdapterV49,
   resolveAtmosphereTargets, createAstraSceneStateAdapter, AstraSceneStateAdapterV49,
@@ -56,7 +56,8 @@ check('zero RenderTarget / Texture / HalfFloat (texture memory 0MB)', !/WebGLRen
 check('no addEventListener / rAF / setTimeout / Date.now / performance.now', !/addEventListener\s*\(/.test(SRC) && !/requestAnimationFrame\s*\(/.test(SRC) && !/setTimeout\s*\(/.test(SRC) && !/Date\.now\s*\(/.test(SRC) && !/performance\.now\s*\(/.test(SRC));
 check('module id/version 49.18.0', MODULE_ID === 'darkchoco_astra_core_adapter_v49' && MODULE_VERSION === '49.18.0');
 check('ASTRA_CORE_IDS 3종', ASTRA_CORE_IDS.shaderRegistry === 'astra_shader_patch_registry_v49' && ASTRA_CORE_IDS.sceneStateOwnership === 'astra_scene_state_ownership_v49' && ASTRA_CORE_IDS.frameWorkScheduler === 'astra_frame_work_scheduler_v49' && ADAPTER_DEPENDENCY_IDS.length === 3);
-check('BLOCK_META lifecycle deps []', BLOCK_META.id === MODULE_ID && BLOCK_META.version === MODULE_VERSION && BLOCK_META.kind === 'lifecycle' && Array.isArray(BLOCK_META.deps) && BLOCK_META.deps.length === 0 && Object.isFrozen(BLOCK_META) && Object.isFrozen(BLOCK_META.deps));
+check('BLOCK_META lifecycle deps = ADAPTER_DEPENDENCY_IDS(3종)', BLOCK_META.id === MODULE_ID && BLOCK_META.version === MODULE_VERSION && BLOCK_META.kind === 'lifecycle' && Array.isArray(BLOCK_META.deps) && BLOCK_META.deps === ADAPTER_DEPENDENCY_IDS && BLOCK_META.deps.length === 3 && BLOCK_META.deps.join() === ASTRA_CORE_IDS.shaderRegistry + ',' + ASTRA_CORE_IDS.sceneStateOwnership + ',' + ASTRA_CORE_IDS.frameWorkScheduler && Object.isFrozen(BLOCK_META) && Object.isFrozen(BLOCK_META.deps));
+check('DISPOSED_RESULT 공통 규약(동결 · ok:false · reason disposed)', Object.isFrozen(DISPOSED_RESULT) && DISPOSED_RESULT.ok === false && DISPOSED_RESULT.reason === 'disposed' && ADAPTER.DISPOSED_RESULT === DISPOSED_RESULT);
 check('BUDGET_META 추가 부하 0', BUDGET_META.textureMemoryMB === 0 && BUDGET_META.renderTargets === 0 && BUDGET_META.extraLights === 0 && BUDGET_META.drawCallsAddedPerShaderAdapter === 0 && BUDGET_META.drawCallsAddedPerSceneStateAdapter === 0 && BUDGET_META.drawCallsAddedPerFrameBudgetAdapter === 0 && BUDGET_META.defaultMaxSliceMs === 2 && Object.isFrozen(BUDGET_META));
 check('표준 슬롯 5종 · priority 단조(slope 100 < caustics 200 < glint 300 < aura 400 < custom 500)',
   SHADER_SLOT_NAMES.length === 5 && SHADER_SLOT_PRESETS.slope.priority === 100 && SHADER_SLOT_PRESETS.caustics.priority === 200
@@ -231,7 +232,7 @@ throwsType(() => createAstraShaderAdapter(THREE, createShaderPatchRegistry(THREE
   const rep = adapter.dispose();
   check('dispose 보고: disposed · released 0 · errors 0 · remaining 0', rep.disposed === true && rep.kind === 'astra_shader_adapter' && rep.errors === 0 && rep.remainingPatches === 0 && rep.remainingMaterials === 0);
   check('dispose 멱등(같은 보고 참조)', adapter.dispose() === rep);
-  check('dispose 후 attach/seek 차단', adapter.attach(mat, GLINT_SPEC).reason === 'disposed' && adapter.seek(1).ok === false && adapter.detach(mat) === 0);
+  check('dispose 후 attach/seek/detach/syncUniformValues 차단 — DISPOSED_RESULT 규약', adapter.attach(mat, GLINT_SPEC).reason === 'disposed' && adapter.seek(1).ok === false && adapter.seek(1).reason === 'disposed' && adapter.detach(mat) === DISPOSED_RESULT && adapter.syncUniformValues() === DISPOSED_RESULT);
 }
 
 /* ── 2-3b. 실행 순서 priority 준수 — 역순 attach 무관 (별도 registry/adapter 로 추적 주입) ── */
@@ -781,7 +782,7 @@ function makePrewarm(advance, opts = {}) {
   check('still 1회 실행 후 queued', c === 1 && fb2.pending() === 1);
   const rep = fb2.dispose();
   check('dispose: 진행 중 잡 취소 · 보고', rep.disposed === true && rep.kind === 'astra_frame_budget_adapter' && rep.cancelled === 1 && rep.errors === 0 && fb2.disposed === true);
-  check('dispose 후 pending 0 · runFrame disposed · submit 차단', fb2.pending() === 0 && fb2.runFrame({ budgetMs: 2 }).disposed === true && fb2.submitStep('z', () => true).reason === 'disposed' && fb2.cancel('still') === false && fb2.forget('a') === false);
+  check('dispose 후 pending 0 · runFrame disposed · submit 차단 · cancel/forget DISPOSED_RESULT', fb2.pending() === 0 && fb2.runFrame({ budgetMs: 2 }).disposed === true && fb2.runFrame({ budgetMs: 2 }).reason === 'disposed' && fb2.runFrame({ budgetMs: 2 }).ok === false && fb2.submitStep('z', () => true).reason === 'disposed' && fb2.cancel('still') === DISPOSED_RESULT && fb2.forget('a') === DISPOSED_RESULT);
   check('dispose 멱등(같은 보고 참조)', fb2.dispose() === rep);
   s2.close();
   check('스케줄러 close 후 closed 표시', fb2.inspect().scheduler.closed === true);
@@ -840,6 +841,40 @@ function makePrewarm(advance, opts = {}) {
   check('통합 정리: 프레임 어댑터 dispose', repFr.disposed === true && repFr.errors === 0);
   const closed = scheduler.close();
   check('통합 정리: 스케줄러 close · 전 잡 terminal · ownership closed', closed.closed === true && closed.jobs.every((j) => ['done', 'failed', 'cancelled', 'blocked'].includes(j.state)) && ownership.inspect().closed === true);
+}
+
+/* ════════════════════ 9. 공유 레지스트리 dispose 소유권 (DOT #7936529041) ════════════════════ */
+{
+  // (a) 같은 공유 레지스트리·같은 재질에 «다른 소유자(foreign)» 패치가 있어도 어댑터 dispose 는 자기 패치만 반납한다.
+  const registry = createShaderPatchRegistry(THREE);
+  const adapter = createAstraShaderAdapter(THREE, registry, { name: 'own_a' });
+  const mat = new THREE.MeshStandardMaterial();
+  const origHook = mat.onBeforeCompile;
+  let foreignApplies = 0;
+  const foreign = registry.register(mat, { id: 'foreign_owner_patch', programKey: 'foreign-pk', priority: 900, apply() { foreignApplies += 1; } });
+  check('소유권 ①: 외부 패치 등록됨 · 레지스트리 1패치', registry.stats().patches === 1 && registry.inspect(mat).ids.join() === 'foreign_owner_patch');
+  const lease = adapter.attach(mat, GLINT_SPEC);
+  check('소유권 ②: 어댑터 패치 추가(총 2패치) · 같은 재질 공유', lease.ok === true && registry.stats().patches === 2 && registry.inspect(mat).ids.includes('foreign_owner_patch') && registry.inspect(mat).ids.includes('v49_gem_glint_v1'));
+  const rep = adapter.dispose();
+  check('소유권 ③: 어댑터 dispose → 자기 패치 1건만 반납 · 외부 패치 존장(재질 훅 유지)', rep.released === 1 && rep.remainingPatches === 1 && rep.remainingMaterials === 1 && registry.stats().patches === 1 && registry.stats().materials === 1 && registry.inspect(mat).ids.join() === 'foreign_owner_patch' && registry.inspect(mat).owned === true && Object.hasOwn(mat, 'onBeforeCompile') && mat.onBeforeCompile !== origHook);
+  const sh = compileWithStandard(mat);
+  check('소유권 ④: 외부 패치의 apply 여전히 실행 · 어댑터 이펙트는 미주입', foreignApplies === 1 && !sh.fragmentShader.includes('v49Glint') && sh.uniforms.uGlintTime === undefined);
+  check('소유권 ⑤: 외부 소유자 release → 훅 원본 복원', foreign.release() === true && registry.stats().patches === 0 && registry.stats().materials === 0 && mat.onBeforeCompile === origHook && !Object.hasOwn(mat, 'onBeforeCompile'));
+
+  // (b) 두 어댑터가 같은 레지스트리·같은 재질을 공유해도 각자 dispose 는 자기 패치만 반납한다.
+  const reg2 = createShaderPatchRegistry(THREE);
+  const a1 = createAstraShaderAdapter(THREE, reg2, { name: 'iso_1' });
+  const a2 = createAstraShaderAdapter(THREE, reg2, { name: 'iso_2' });
+  const m2 = new THREE.MeshStandardMaterial();
+  a1.attach(m2, SLOPE_SPEC);
+  a2.attach(m2, GLINT_SPEC);
+  check('소유권 ⑥: 두 어댑터가 한 재질에 2패치', reg2.stats().patches === 2 && reg2.inspect(m2).ids.join() === 'v49_slope_overlay_v1,v49_gem_glint_v1');
+  const r1 = a1.dispose();
+  check('소유권 ⑦: a1 dispose → 자기 패치만 반납 · a2 패치 젂존(총 1패치)', r1.released === 1 && r1.remainingPatches === 1 && reg2.stats().patches === 1 && reg2.inspect(m2).ids.join() === 'v49_gem_glint_v1' && a2.stats().attachedPatches === 1 && a2.disposed === false);
+  const sh2 = compileWithStandard(m2);
+  check('소유권 ⑧: 남은 a2 이펙트는 정상 주입 · a1 이펙트 없음', sh2.fragmentShader.includes('v49Glint') && !sh2.fragmentShader.includes('v49SnowCover'));
+  const r2 = a2.dispose();
+  check('소유권 ⑨: a2 dispose → 훅 원본 복원 · 레지스트리 0', r2.released === 1 && r2.remainingPatches === 0 && reg2.stats().patches === 0 && reg2.stats().materials === 0 && m2.onBeforeCompile === THREE.Material.prototype.onBeforeCompile && !Object.hasOwn(m2, 'onBeforeCompile'));
 }
 
 /* ════════════════════ 결과 ════════════════════ */

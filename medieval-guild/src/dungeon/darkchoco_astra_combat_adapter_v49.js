@@ -45,7 +45,11 @@
 //    · compareTapes(a, b) → 두 테이프의 frames 해시를 tick 순으로 비교해 첫 불일치 tick 을 찾는다.
 //    · checksum(value) · stats() · inspect() · dispose() (멱등).
 //
-//  ■ ③ 통합 메타: BLOCK_META { kind:'combat', deps:[] } · BUDGET_META(추가 드로우콜/텍스처/라이트 0 등).
+//  ■ ③ 통합 메타: BLOCK_META { kind:'combat', deps: ADAPTER_DEPENDENCY_IDS(#502 물리 CCD · #508 Swept 브로드페이즈 · #509 Replay Core) } ·
+//      BUDGET_META(추가 드로우콜/텍스처/라이트 0 등). dispose 이후 「동작」 메서드는 모두 DISPOSED_RESULT({ ok:false, reason:'disposed' }) 를 반환한다
+//      (MUSE REVIEW #7936312505 반영). commitHits 는 원장 기록(ledger.record) → committed → onHit 순서를 유지하되,
+//      onHit·onWall·onBoundary 콜백이 던져도 커밋 보고를 잃지 않도록 try/catch 로 callbackErrors 에 모아 반환한다(원장에 이미 기록된
+//      타격은 완료로 남으므로 재커밋해도 ledger 스킵으로 중복 데미지가 없다 — DOT #7936529041 지적 반영).
 //
 //  ■ 검증: qa/test_darkchoco_v49_part21.js (실제 r147 three.min.js + main 의 #502/#508/#509 코어 실연동 계약 테스트) ·
 //          qa/v49_part21_preview.html + qa/smoke_darkchoco_v49_part21.py (Playwright WebGL2 실렌더 스모크) ·
@@ -63,6 +67,8 @@ export const ASTRA_CORE_IDS = Object.freeze({
 export const ADAPTER_DEPENDENCY_IDS = Object.freeze([
   ASTRA_CORE_IDS.physicsCcd, ASTRA_CORE_IDS.dynamicCcdBroadphase, ASTRA_CORE_IDS.replayCore,
 ]);
+/** dispose 이후 「동작」 메서드가 공통으로 반환하는 동결 결과(다크초코 아스트라 어댑터 5종 공통 규약). */
+export const DISPOSED_RESULT = Object.freeze({ ok: false, reason: 'disposed' });
 
 /* ════════════════════════════════════════════════════════════════════════
    공용 검증 유틸 (v4.9 모듈 규격과 동일 — fail-closed)
@@ -214,6 +220,7 @@ export function createAstraCombatBroadphaseAdapter(THREE, broadphase, physics, o
   let ledgerSkipped = 0;
   let wallBlocks = 0;
   let boundaryBlocks = 0;
+  let callbackErrorCount = 0;
   let actorsRegistered = 0;
   let actorsUnregistered = 0;
   let wallsAdded = 0;
@@ -226,7 +233,7 @@ export function createAstraCombatBroadphaseAdapter(THREE, broadphase, physics, o
 
   /* ── 액터 등록/해제 ── */
   function registerActor(object, spec) {
-    if (state.disposed) throw new Error(label + ': disposed — 어댑터를 다시 만들 수 없습니다');
+    if (state.disposed) return DISPOSED_RESULT;
     const sp = assertOptionKeys(spec, ACTOR_SPEC_KEYS, label + '.registerActor');
     if (!object || typeof object !== 'object') throw new TypeError(label + '.registerActor: Object3D(또는 {position}) 이 필요합니다');
     const probe = [0, 0, 0];
@@ -273,7 +280,7 @@ export function createAstraCombatBroadphaseAdapter(THREE, broadphase, physics, o
 
   /* ── 벽 OBB 등록/해제 ── */
   function addWall(wall) {
-    if (state.disposed) throw new Error(label + ': disposed — 어댑터를 다시 만들 수 없습니다');
+    if (state.disposed) return DISPOSED_RESULT;
     const w = assertOptionKeys(wall, WALL_SPEC_KEYS, label + '.addWall');
     if (!isPlainObject(w)) throw new TypeError(label + '.addWall: 벽 객체가 필요합니다');
     let id = w.id;
@@ -341,7 +348,7 @@ export function createAstraCombatBroadphaseAdapter(THREE, broadphase, physics, o
 
   /* ── 매 프레임 스냅샷 ── */
   function syncSnapshot() {
-    if (state.disposed) throw new Error(label + ': disposed — 어댑터를 다시 만들 수 없습니다');
+    if (state.disposed) return DISPOSED_RESULT;
     syncWalls();
     const targets = [];
     for (const rec of actors.values()) {
@@ -396,7 +403,7 @@ export function createAstraCombatBroadphaseAdapter(THREE, broadphase, physics, o
     return Object.freeze({ kind: h.kind, id: h.id === undefined ? null : h.id, t, travel, point, normal });
   }
   function traceProjectile(query) {
-    if (state.disposed) throw new Error(label + ': disposed — 어댑터를 다시 만들 수 없습니다');
+    if (state.disposed) return DISPOSED_RESULT;
     if (!snapshot) throw new Error(label + '.traceProjectile: 먼저 syncSnapshot() 으로 프레임 스냅샷을 만들어야 합니다');
     const q = assertOptionKeys(query, TRACE_QUERY_KEYS, label + '.traceProjectile');
     if (!isPlainObject(q)) throw new TypeError(label + '.traceProjectile: 질의 객체가 필요합니다');
@@ -460,9 +467,12 @@ export function createAstraCombatBroadphaseAdapter(THREE, broadphase, physics, o
     });
   }
 
-  /* ── 피격 커밋: 세대번호 라이브 확인 → 원장 기록(데미지 전) → onHit ── */
+  /* ── 피격 커밋: 세대번호 라이브 확인 → 원장 기록(데미지 전) → committed → onHit ──
+   *  콜백 실패 규약: onHit/onWall/onBoundary 가 던져도 commitHits 는 던지지 않고 콜백 오류를 callbackErrors 에 모아
+   *  동결 보고를 반환한다. 원장 기록이 콜백보다 먼저이므로 콜백이 실패해도 그 타격은 완료 원장에 남고(재커밋 시 ledger 스킵 → 중복 데미지 없음),
+   *  호스트는 보고의 committed/callbackErrors 로 보상을 결정한다. */
   function commitHits(result, options) {
-    if (state.disposed) throw new Error(label + ': disposed — 어댑터를 다시 만들 수 없습니다');
+    if (state.disposed) return DISPOSED_RESULT;
     if (!result || typeof result !== 'object' || !Array.isArray(result.hits)) throw new TypeError(label + '.commitHits: traceProjectile 결과가 필요합니다');
     const co = assertOptionKeys(options, COMMIT_OPTION_KEYS, label + '.commitHits');
     let ledger = null;
@@ -476,6 +486,7 @@ export function createAstraCombatBroadphaseAdapter(THREE, broadphase, physics, o
     commits += 1;
     const committed = [];
     const skipped = [];
+    const callbackErrors = [];
     for (let i = 0; i < result.hits.length; i += 1) {
       const h = result.hits[i];
       if (!h || h.kind !== 'actor') continue;
@@ -503,24 +514,50 @@ export function createAstraCombatBroadphaseAdapter(THREE, broadphase, physics, o
       });
       committed.push(entry);
       actorHitsCommitted += 1;
-      if (co.onHit) co.onHit(entry, committed.length - 1);
+      if (co.onHit) {
+        try {
+          co.onHit(entry, committed.length - 1);
+        } catch (e) {
+          callbackErrorCount += 1;
+          callbackErrors.push(Object.freeze({
+            callback: 'onHit', slot: entry.slot, generation: entry.generation, index: entry.index,
+            error: errMessage(e), ledgerRecorded: ledger !== null,
+          }));
+        }
+      }
     }
     let wallHit = null;
     let boundaryHit = null;
     if (result.stop && result.stop.kind === 'wall') {
       wallHit = result.stop;
       wallBlocks += 1;
-      if (co.onWall) co.onWall(wallHit);
+      if (co.onWall) {
+        try { co.onWall(wallHit); }
+        catch (e) {
+          callbackErrorCount += 1;
+          callbackErrors.push(Object.freeze({ callback: 'onWall', id: wallHit.id === undefined ? null : wallHit.id, error: errMessage(e) }));
+        }
+      }
     } else if (result.stop && result.stop.kind === 'boundary') {
       boundaryHit = result.stop;
       boundaryBlocks += 1;
-      if (co.onBoundary) co.onBoundary(boundaryHit);
+      if (co.onBoundary) {
+        try { co.onBoundary(boundaryHit); }
+        catch (e) {
+          callbackErrorCount += 1;
+          callbackErrors.push(Object.freeze({ callback: 'onBoundary', error: errMessage(e) }));
+        }
+      }
     }
     return Object.freeze({
       committed: Object.freeze(committed),
       skipped: Object.freeze(skipped),
       committedCount: committed.length,
       skippedCount: skipped.length,
+      callbackErrors: Object.freeze(callbackErrors),
+      callbackErrorCount: callbackErrors.length,
+      ledgerUsed: ledger !== null,
+      ledgerOrder: 'record-before-callback',
       wallHit, boundaryHit,
       stoppedBy: result.stop ? result.stop.kind : 'none',
       remainingPierce: result.remainingPierce,
@@ -532,6 +569,7 @@ export function createAstraCombatBroadphaseAdapter(THREE, broadphase, physics, o
   function stats() {
     return Object.freeze({
       frames: frame, traces, commits, actorHitsCommitted, staleSkipped, ledgerSkipped, wallBlocks, boundaryBlocks,
+      callbackErrors: callbackErrorCount,
       activeActors: actors.size, activeWalls: walls.size, actorsRegistered, actorsUnregistered, wallsAdded, wallsRemoved,
       snapshotReady: snapshot !== null, disposed: state.disposed,
     });
@@ -572,7 +610,7 @@ export function createAstraCombatBroadphaseAdapter(THREE, broadphase, physics, o
     disposeReport = Object.freeze({
       disposed: true, kind: 'astra_combat_broadphase_adapter', name,
       actorsCleared, wallsCleared, frames: frame, traces, commits, errors: 0,
-      actorHitsCommitted, staleSkipped, ledgerSkipped, wallBlocks, boundaryBlocks,
+      actorHitsCommitted, staleSkipped, ledgerSkipped, wallBlocks, boundaryBlocks, callbackErrors: callbackErrorCount,
     });
     return disposeReport;
   }
@@ -666,7 +704,7 @@ export function createAstraCombatReplayAdapter(replayCore, opts) {
     };
   }
   function record(config, step) {
-    if (state.disposed) throw new Error(label + ': disposed — 어댑터를 다시 만들 수 없습니다');
+    if (state.disposed) return DISPOSED_RESULT;
     const cfg = normalizeConfig(config);
     const stepFn = wrapStep(step);
     const tape = replayCore.recordReplay(cfg, stepFn);
@@ -675,9 +713,10 @@ export function createAstraCombatReplayAdapter(replayCore, opts) {
     return tape;
   }
   function tryRecord(config, step) {
-    if (state.disposed) throw new Error(label + ': disposed — 어댑터를 다시 만들 수 없습니다');
+    if (state.disposed) return DISPOSED_RESULT;
     try {
       const tape = record(config, step);
+      if (tape && tape.ok === false && tape.reason === 'disposed') return tape;
       return Object.freeze({ ok: true, tape, ticks: tape.frames.length });
     } catch (err) {
       if (err && typeof err.tick === 'number') {
@@ -689,7 +728,7 @@ export function createAstraCombatReplayAdapter(replayCore, opts) {
     }
   }
   function verify(tape, step) {
-    if (state.disposed) throw new Error(label + ': disposed — 어댑터를 다시 만들 수 없습니다');
+    if (state.disposed) return DISPOSED_RESULT;
     const stepFn = wrapStep(step);
     const res = replayCore.verifyReplay(tape, stepFn);
     verifies += 1;
@@ -795,7 +834,7 @@ export const AstraCombatReplayAdapterV49 = Object.freeze({
 /* ════════════════════════════════════════════════════════════════════════
    통합 편의 메타 (export 상수 2종)
    ════════════════════════════════════════════════════════════════════════ */
-export const BLOCK_META = Object.freeze({ id: MODULE_ID, version: MODULE_VERSION, kind: 'combat', deps: Object.freeze([]) });
+export const BLOCK_META = Object.freeze({ id: MODULE_ID, version: MODULE_VERSION, kind: 'combat', deps: ADAPTER_DEPENDENCY_IDS });
 export const BUDGET_META = Object.freeze({
   textureMemoryMB: 0, renderTargets: 0, extraLights: 0,
   drawCallsAddedPerCombatAdapter: 0, drawCallsAddedPerReplayAdapter: 0,
@@ -804,7 +843,7 @@ export const BUDGET_META = Object.freeze({
 });
 
 const DEFAULT_EXPORT = Object.freeze({
-  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, BLOCK_META, BUDGET_META,
+  MODULE_ID, MODULE_VERSION, ASTRA_CORE_IDS, ADAPTER_DEPENDENCY_IDS, DISPOSED_RESULT, BLOCK_META, BUDGET_META,
   PROJECTILE_PRESETS, PROJECTILE_KINDS,
   COMBAT_ADAPTER_OPTION_KEYS, ACTOR_SPEC_KEYS, WALL_SPEC_KEYS, TRACE_QUERY_KEYS, COMMIT_OPTION_KEYS,
   REPLAY_ADAPTER_OPTION_KEYS, REPLAY_CONFIG_KEYS,
