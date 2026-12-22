@@ -9,6 +9,9 @@ export const VERIFICATION_LEVELS = Object.freeze({
 });
 
 export const SET_CLASSES = Object.freeze(['warrior', 'mage', 'rogue', 'ranger']);
+// 정본 단계는 2/3/5 고정 (GGG10 계약과 일치). 임의 단계 세트는 거부한다.
+export const SET_TIER_PIECES = Object.freeze([2, 3, 5]);
+export const SET_PIECE_COUNT = 5;
 // UAL 14슬롯 중 cape(외형 전용)를 뺀 세트 조각 가능 슬롯
 export const SET_PIECE_SLOTS = Object.freeze([
   'face', 'hair', 'helm', 'chest', 'shoulderL', 'shoulderR', 'gauntletL', 'gauntletR',
@@ -83,13 +86,14 @@ export function validateSet(raw) {
   if (!ID_RE.test(s.id || '') || typeof s.nameKo !== 'string' || !KO_RE.test(s.nameKo)) return fail('set-identity');
   if (!SET_CLASSES.includes(s.classId)) return fail('set-class'); // archer/paladin 거부
   if (!isInt(s.minLevel, 1, 60)) return fail('set-level');
-  if (!Array.isArray(s.pieces) || s.pieces.length < 3 || s.pieces.length > 6) return fail('set-pieces');
+  if (!Array.isArray(s.pieces) || s.pieces.length !== SET_PIECE_COUNT) return fail('set-pieces');
   if (new Set(s.pieces).size !== s.pieces.length) return fail('set-pieces-duplicate');
   if (!s.pieces.every((p) => SET_PIECE_SLOTS.includes(p))) return fail('set-piece-slot'); // cape 포함 거부
-  if (!Array.isArray(s.tiers) || s.tiers.length < 1 || s.tiers.length > 3) return fail('set-tiers');
+  if (!Array.isArray(s.tiers) || s.tiers.length !== SET_TIER_PIECES.length) return fail('set-tiers');
   let prev = 1;
-  for (const t of s.tiers) {
-    if (!t || typeof t !== 'object' || !isInt(t.pieces, 2, s.pieces.length) || t.pieces <= prev) return fail('set-tier-order');
+  for (let i = 0; i < s.tiers.length; i++) {
+    const t = s.tiers[i];
+    if (!t || typeof t !== 'object' || t.pieces !== SET_TIER_PIECES[i] || t.pieces <= prev) return fail('set-tier-order');
     if (typeof t.labelKo !== 'string' || !KO_RE.test(t.labelKo) || !validBonus(t.bonus)) return fail('set-tier-bonus');
     prev = t.pieces;
   }
@@ -159,6 +163,14 @@ export const SET_CATALOG = Object.freeze(SETS.map((s) => Object.freeze({
   tiers: Object.freeze(s.tiers.map((t) => Object.freeze({ ...t, bonus: Object.freeze({ ...t.bonus }) }))),
 })));
 const BY_ID = new Map(SET_CATALOG.map((s) => [s.id, s]));
+// 세트 조각 정본 itemId 등록부: 미등록 itemId는 setId를 붙여도 조각으로 세지 않고 거부한다.
+export function setItemIdFor(setId, slot) {
+  const set = BY_ID.get(setId);
+  if (!set || !set.pieces.includes(slot)) return null;
+  return `${setId}_${slot.toLowerCase()}`;
+}
+export const SET_ITEM_IDS = Object.freeze(SET_CATALOG.flatMap((s) => s.pieces.map((slot) => setItemIdFor(s.id, slot))));
+const SET_ITEM_ID_SET = new Set(SET_ITEM_IDS);
 
 export function validateCatalog(raw = SET_CATALOG) {
   const list = snapshot(raw);
@@ -205,6 +217,9 @@ function parseEquipped(equipped) {
       if (typeof item.setId !== 'string' || !BY_ID.has(item.setId)) return null; // constructor 등 거부
       if (item.slot === 'cape') return null; // 망토는 세트 조각 불가
       if (!BY_ID.get(item.setId).pieces.includes(item.slot)) return null; // 위조 조각 거부
+      if (item.itemId !== setItemIdFor(item.setId, item.slot)) return null; // 미등록 itemId 거부
+    } else if (SET_ITEM_ID_SET.has(item.itemId)) {
+      return null; // 정본 세트 아이템은 setId 없이 장착 불가 (조각 누락 위장 방지)
     }
     items.push({ slot: item.slot, itemId: item.itemId, setId: item.setId ?? null });
   }
@@ -287,4 +302,62 @@ export function planSwap(raw) {
     before: before.bonus, after: after.bonus, sets: after.sets,
     verification: VERIFICATION_LEVELS.module,
   };
+}
+
+// --- 본편 장비 ID 매핑 계약(닷 검수: 통합 시 본편 장비 ID 매핑 확인) ---
+// 통합자는 정본 세트 itemId(40종) → 본편 장비 ID 매핑을 공급해야 한다.
+// 매핑이 없거나 중복·미등록이면 세트 조각으로 세지 않고 fail-closed로 거부한다.
+const CANONICAL_PIECE_BY_ITEM_ID = new Map(
+  SET_CATALOG.flatMap((s) => s.pieces.map((slot) => [setItemIdFor(s.id, slot), { setId: s.id, slot }])),
+);
+export const EQUIPMENT_ID_MAPPING_SPEC =
+  '정본 세트 itemId 40종 전체를 본편 장비 ID와 1:1로 매핑해야 하며, 누락·중복·미등록 키는 통합 거부';
+
+export function validateEquipmentIdMapping(raw, options) {
+  const mapping = snapInput(raw);
+  if (!mapping) return fail('mapping-shape');
+  const requireComplete = !options || options.requireComplete !== false;
+  const mainIds = new Set();
+  const mapped = [];
+  for (const [canonicalId, mainId] of Object.entries(mapping)) {
+    if (!SET_ITEM_ID_SET.has(canonicalId)) return fail('mapping-unknown-canonical');
+    if (typeof mainId !== 'string' || !ID_RE.test(mainId)) return fail('mapping-main-id');
+    if (mainIds.has(mainId)) return fail('mapping-duplicate-main-id');
+    mainIds.add(mainId);
+    mapped.push(canonicalId);
+  }
+  const unmapped = SET_ITEM_IDS.filter((id) => !mapped.includes(id));
+  if (requireComplete && unmapped.length > 0) {
+    return { ok: false, reason: 'mapping-incomplete', unmapped, mappedCount: mapped.length };
+  }
+  return { ok: true, mappedCount: mapped.length, unmapped, complete: unmapped.length === 0 };
+}
+
+// 본편 장비 ID → 정본 세트 조각. 매핑에 없으면 null(조각으로 세지 않음).
+export function resolveMainEquipmentId(mainId, rawMapping) {
+  const mapping = snapInput(rawMapping);
+  if (!mapping || typeof mainId !== 'string') return null;
+  for (const [canonicalId, mappedMainId] of Object.entries(mapping)) {
+    if (mappedMainId === mainId && SET_ITEM_ID_SET.has(canonicalId)) {
+      const pieceInfo = CANONICAL_PIECE_BY_ITEM_ID.get(canonicalId);
+      return { itemId: canonicalId, setId: pieceInfo.setId, slot: pieceInfo.slot, mainId };
+    }
+  }
+  return null;
+}
+
+// 본편 장착 목록(mainId 배열)을 정본 equipped 형태로 변환. 미매핑 ID가 하나라도 있으면 거부.
+export function mapMainEquippedToCanonical(rawMainIds, rawMapping) {
+  const mainIds = snapshot(rawMainIds);
+  if (!Array.isArray(mainIds) || mainIds.length > 14) return fail('main-equipped-shape');
+  const equipped = [];
+  const seenSlots = new Set();
+  for (const mainId of mainIds) {
+    const resolved = resolveMainEquipmentId(mainId, rawMapping);
+    if (!resolved) return fail('main-equipment-unmapped');
+    if (seenSlots.has(resolved.slot)) return fail('main-equipped-duplicate-slot');
+    seenSlots.add(resolved.slot);
+    equipped.push({ slot: resolved.slot, itemId: resolved.itemId, setId: resolved.setId });
+  }
+  return { ok: true, equipped };
 }
