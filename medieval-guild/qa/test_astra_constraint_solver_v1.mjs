@@ -33,4 +33,13 @@ for(let seed=0;seed<200;seed++){
  near(vel(result,3)/wa+vel(result,9)/wb,a/wa+b/wb,1e-9);
  deep(solve([...bodies].reverse(),contacts,{iterations:64,tolerance:1e-9}),result);
 }
+
+const tiny=[body(0,1e-5,1e6),body(1,2e-5,1e6)];
+const cold=solve(tiny,[contact(0,0,1)]);
+const huge=solve(tiny,[contact(0,0,1,0,1e6)]);
+eq(huge.converged,true);eq(huge.rejectedWarm,1);deep(huge.velocities,cold.velocities);eq(huge.impulses[0].impulse,0);
+const warm=solve([body(0,3),body(1,-1)],[contact(0,0,1,0,2)]);
+eq(warm.rejectedWarm,0);eq(warm.converged,true);near(warm.impulses[0].impulse,2);
+for(let i=0;i<100;i++){const v=10**(-9+i%8);const w=10**(i%7);const bodies=[body(0,v,w),body(1,2*v,w)];const r=solve(bodies,[contact(0,0,1,0,1e6)],{tolerance:0});eq(r.converged,true);deep(r.velocities,solve(bodies,[contact(0,0,1)],{tolerance:0}).velocities);eq(r.impulses[0].impulse,0);}
+
 console.log('ASTRA constraint solver checks: '+checks);
