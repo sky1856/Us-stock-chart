@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9.6 (8탄) preview — 구름 그림자·공기 산란 · 비 젖음/서리 표면 변조 · 보스 3D 장판/텔레그래프 3종 (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 10px; color: #f2f5ff; font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 37px; color: #a9b8d4; font-size: 12px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 93%; line-height: 1.42; }
+  .cell .b { position: absolute; left: 14px; bottom: 9px; color: #c4cfe6; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 5px 9px; max-width: 94%; line-height: 1.48; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .tag { position: absolute; color: #e8eefc; font-size: 12.5px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+  .tag.off { color: #ff9a8a; border-color: rgba(255, 130, 110, 0.35); }
+  .tag.on { color: #8fffb4; border-color: rgba(110, 255, 150, 0.35); }
+  .tag.n { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag.b { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag.v { color: #d7a8ff; border-color: rgba(200, 150, 255, 0.38); }
+  .subtag { position: absolute; color: #e8eefc; font-size: 11.5px; font-weight: 800; text-shadow: 0 1px 5px #000;
+            background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 3px 7px; white-space: nowrap; }
+  .subtag b { color: #ffd27a; }
+  .subtag i { color: #8fd2ff; font-style: normal; }
+  .subtag em { color: #7dffb0; font-style: normal; }
+  #foot { position: absolute; right: 14px; bottom: 3px; color: #55607a; font-size: 10px; letter-spacing: 0.02em; opacity: 0.85; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9.6 (차기 8탄) — 구름 그림자·공기 산란 · 비 젖음/서리 표면 변조 · 보스 3D 장판/텔레그래프 3종 (1920×1080)
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     · 좌상 cloud   : CloudShadowScatterV49 — 일반 재질 vs onBeforeCompile 구름 그림자 + 원경 햇살 공기 산란 (추가 드로우콜 0 · 텍스처 0)
+     · 우상 weather : WeatherSurfaceModulatorV49 — clear vs rain(젖음·wet sheen) vs freeze(서리) 3분할
+     · 좌하 boss    : BossTelegraph3DV49 — 부채꼴 브레스 · 도넛 안전지대 · 직선 돌진 레인 (각 1드로우콜 ShaderMaterial)
+     · 우하 stages  : BossTelegraph3DV49 — 부채꼴 브레스 충전 게이지 25→100% + 도넛/레인 폭발 프레임
+     qa/smoke_darkchoco_v49_part8.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part8.png 저장 -->
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as V49 from '../src/dungeon/darkchoco_atmosphere_wetness_boss_v49.js';
+const THREE = window.THREE;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const W = 1920; const H = 1080;
+
+try {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+
+  /* ════════════ 라벨 오버레이 ════════════ */
+  const CELL_SPECS = {
+    cloud: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① 구름 그림자 & 원경 햇살 공기 산란 — CloudShadowScatterV49 (1드로우콜 패치)',
+      sub: 'MeshStandardMaterial onBeforeCompile · 바람 따라 흐르는 절차 FBM 구름 그림자(uCloudTime) + 카메라→표면 시선·태양 내적 원경 공기 산란 · 추가 텍스처 0 · HalfFloat 0 · 추가 드로우콜 0',
+      bottom: '<b>왼쪽</b> 일반 재질 vs <em>오른쪽</em> + CloudShadowScatterV49 — 성벽·탑·건물 위로 <i>바람에 흐르는 구름 그늘</i> · 먼 벽면으로 갈수록 <i>따뜻한 원경 햇살 산란</i> 이 감김 · 절차 노이즈 · 텍스처 0 · 셰이더 1장 그대로',
+    },
+    weather: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 실시간 비 젖음 / 서리 표면 변조 — WeatherSurfaceModulatorV49 (1드로우콜 패치)',
+      sub: 'clear(왼) · rain(중 — roughness↓·albedo↓·wet sheen↑) · freeze(오 — 윗면·엣지 서리 프로스트 + roughness↑) · 바닥·돌·갑옷 3재질 동시 변조 · setWeather/update 블렌드',
+      bottom: '<b>왼쪽</b> clear(건조) vs <i>가운데</i> rain(젖은 바닥·돌·갑옷 — 매끈해지고 하늘 반사 sheen) vs <em>오른쪽</em> freeze(서리·눈 엣지 프로스트) — 재질 교체 없이 uniform 만으로 실시간 변조 · 추가 텍스처 0 · 드로우콜 0',
+    },
+    boss: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '③ 보스전 3D 다중 장판 & 텔레그래프 3종 — BossTelegraph3DV49 (각 1드로우콜)',
+      sub: '좌: 부채꼴 브레스(각도·중심→바깥 충전 게이지) · 중: 도넛 안전지대(안쪽 안전 쿨톤·바깥 폭발 링) · 우: 직선 돌진 레인(경고 화살표+화염 궤적) — ShaderMaterial · 텍스처 0',
+      bottom: '<b>부채꼴</b> spread 각도 + 반경 충전 게이지 · <i>도넛</i> innerRatio 안쪽 안전 / 바깥 링 게이지 · <b>레인</b> 셰브런 경고 화살표 스크롤 + 보스→전방 게이지 · 화염 궤적 — 전부 1드로우콜 Additive 셰이더',
+    },
+    stages: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '③ 텔레그래프 충전 게이지 25→100% & 폭발 프레임 — BossTelegraph3DV49',
+      sub: '위: 부채꼴 브레스 충전 4단(25% · 50% · 75% · 100%) — 중심에서 바깥으로 게이지가 차오르고 테두리 림이 맥동 · 아래: 도넛 링 폭발 · 레인 화염 폭발 프레임(flash)',
+      bottom: '<b>25% → 100%</b> 부채꼴 게이지가 중심에서 바깥으로 차오름(앞선 붉은 빛 + 흰 리딩 엣지) · <i>아래 왼쪽</i> 도넛 링 폭발 섬광 + 충격 링 · <i>아래 오른쪽</i> 레인 화염 궤적 폭발 — 결정론 seek(t) 프레임',
+    },
+  };
+  const root = document.getElementById('labels');
+  {
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+    const mk = (id, cls, text, x, y) => { const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text; e.style.left = x + 'px'; e.style.top = y + 'px'; root.appendChild(e); return e; };
+    mk('tag-c-off', 'off', '일반 재질', 16, 92);
+    mk('tag-c-on', 'on', 'CloudShadowScatterV49 · 구름 그림자 + 공기 산란', 496, 92);
+    mk('tag-c-note', 'n', 'uCloudTime 흐름 · 절차 FBM · 텍스처 0 · HalfFloat 0', 16, 122);
+    mk('tag-w-clear', 'off', 'clear · 건조', 990, 92);
+    mk('tag-w-rain', 'b', 'rain · 젖음 + wet sheen', 1290, 92);
+    mk('tag-w-freeze', 'n', 'freeze · 서리 프로스트', 1600, 92);
+    mk('tag-b-fan', 'n', '부채꼴 브레스 · 충전 72%', 16, 628);
+    mk('tag-b-donut', 'b', '도넛 안전지대 · 안전↔폭발', 330, 628);
+    mk('tag-b-lane', 'v', '직선 돌진 레인 · 화살표+화염', 660, 628);
+    mk('tag-s-fan', 'n', '부채꼴 브레스 — 충전 게이지 25 · 50 · 75 · 100%', 976, 628);
+    mk('tag-s-flash', 'v', '폭발 프레임 — 도넛 링 · 레인 화염', 976, 866);
+    for (let k = 0; k < 4; k += 1) { const e = document.createElement('div'); e.id = 'sub-stage-' + k; e.className = 'subtag'; root.appendChild(e); }
+    const foot = document.createElement('div'); foot.id = 'foot';
+    foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.9.6 (8탄) — darkchoco_atmosphere_wetness_boss_v49 · three.js r147 · WebGL2';
+    root.appendChild(foot);
+  }
+
+  /* ════════════ 공용 헬퍼 ════════════ */
+  function setView(x, y, w, h) { renderer.setViewport(x, H - (y + h), w, h); renderer.setScissor(x, H - (y + h), w, h); }
+  function renderView(x, y, w, h, scene, camera, clearHex) {
+    setView(x, y, w, h);
+    renderer.setClearColor(clearHex === undefined ? 0x070b12 : clearHex, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+  function projectIn(camera, w, h, x, y, z) {
+    if (typeof camera.updateMatrixWorld === 'function') camera.updateMatrixWorld(true);
+    if (camera.matrixWorldInverse && typeof camera.matrixWorldInverse.copy === 'function') camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    return [Math.round((v.x * 0.5 + 0.5) * w), Math.round((-v.y * 0.5 + 0.5) * h)];
+  }
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabROI(spec, rx, ry, rw, rh) {
+    const d = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    return new Uint8ClampedArray(d);
+  }
+  function statsIn(spec, rx, ry, rw, rh) {
+    const img = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    let n = 0; let sum = 0; let sum2 = 0; let bright = 0; let warm = 0; let blue = 0; let violet = 0; let red = 0; let dark = 0; let green = 0; let sat = 0; let rb = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1; rb += (r - b);
+      const mx = Math.max(r, g, b); const mn = Math.min(r, g, b);
+      sat += mx > 0 ? (mx - mn) / mx : 0;
+      if (l > 195) bright += 1;
+      if (r > g + 18 && r > b + 45 && r > 100) warm += 1;
+      if (b > r + 18 && b > g - 6 && b > 110) blue += 1;
+      if (b > g + 22 && r > g + 8 && b > 95) violet += 1;
+      if (r > g + 30 && r > b + 25 && r > 95) red += 1;
+      if (g > r + 8 && g > b + 8 && g > 50) green += 1;
+      if (l < 30) dark += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), sat: +(sat / n).toFixed(3), rb: +(rb / n).toFixed(2), bright: +(bright / n).toFixed(4), warm: +(warm / n).toFixed(4), blue: +(blue / n).toFixed(4), violet: +(violet / n).toFixed(4), red: +(red / n).toFixed(4), green: +(green / n).toFixed(4), dark: +(dark / n).toFixed(4) };
+  }
+  function diffPixels(a, b) {
+    let sum = 0; let changed = 0; let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      sum += d; n += 1;
+      if (d > 6) changed += 1;
+    }
+    return { meanAbs: +(sum / n).toFixed(3), changedFrac: +(changed / n).toFixed(4) };
+  }
+
+  /* ════════════ 셀 1) cloud — CloudShadowScatterV49 ════════════ */
+  const CLOUD_OPTS = {
+    coverage: 0.62, softness: 0.09, shadowStrength: 1.0, cloudScale: 0.04, cloudHeight: 13, windAngle: 15, windSpeed: 0.8,
+    sunDir: [-0.18, 0.45, -0.87], scatterStrength: 0.65, scatterPower: 3.0, scatterDensity: 0.012, scatterMax: 0.6,
+    shadowTint: '#42588a', scatterColor: '#ffb45c', seed: 49,
+  };
+  const cloud = V49.createCloudShadowScatter(THREE, CLOUD_OPTS);
+  const cloudMat = cloud.createMaterial({ color: 0x827e79, roughness: 0.88, metalness: 0.0 });
+  const plainMat = new THREE.MeshStandardMaterial({ color: 0x827e79, roughness: 0.88, metalness: 0.0 });
+  function buildCloudScene(material) {
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b1220);
+    const add = (geo, x, y, z, ry = 0) => { const m = new THREE.Mesh(geo, material); m.position.set(x, y, z); m.rotation.y = ry; scene.add(m); return m; };
+    const floorGeo = new THREE.PlaneGeometry(28, 26); floorGeo.rotateX(-Math.PI / 2); add(floorGeo, 0, 0, -2);
+    add(new THREE.BoxGeometry(14, 2.6, 1.0), 0, 1.3, -10.5);
+    for (let i = 0; i < 9; i += 1) add(new THREE.BoxGeometry(0.7, 0.5, 1.0), -6.4 + i * 1.6, 2.85, -10.5);
+    add(new THREE.CylinderGeometry(1.0, 1.25, 6.2, 14), -6.8, 3.1, -9.2);
+    add(new THREE.CylinderGeometry(0.9, 1.15, 5.2, 14), 6.9, 2.6, -9.0);
+    add(new THREE.BoxGeometry(3.4, 2.6, 2.6), -4.4, 1.3, -4.6, 0.12);
+    add(new THREE.BoxGeometry(2.6, 3.4, 2.4), -0.6, 1.7, -5.6, -0.08);
+    add(new THREE.BoxGeometry(3.0, 2.1, 2.2), 3.2, 1.05, -4.2, 0.2);
+    add(new THREE.BoxGeometry(1.7, 1.7, 1.7), 1.4, 0.85, -0.8, 0.3);
+    add(new THREE.CylinderGeometry(0.42, 0.55, 3.6, 12), 5.4, 1.8, -1.6);
+    add(new THREE.CylinderGeometry(0.42, 0.55, 3.2, 12), -5.6, 1.6, -0.4);
+    add(new THREE.BoxGeometry(2.2, 0.6, 1.6), 2.4, 0.3, 2.6, 0.4);
+    add(new THREE.BoxGeometry(1.4, 0.5, 1.2), -3.0, 0.25, 2.2, -0.3);
+    scene.add(new THREE.HemisphereLight(0x9db8e8, 0x2a2119, 0.4));
+    const sun = new THREE.DirectionalLight(0xffd9a8, 1.45); sun.position.set(-3.2, 8.5, -9.5); scene.add(sun);
+    const fill = new THREE.DirectionalLight(0x6f8fc8, 0.28); fill.position.set(6, 4, 6); scene.add(fill);
+    return scene;
+  }
+  const cloudPlain = buildCloudScene(plainMat);
+  const cloudOn = buildCloudScene(cloudMat);
+  const cloudCam = new THREE.PerspectiveCamera(44, 480 / 540, 0.1, 90);
+  cloudCam.position.set(1.6, 4.3, 9.4); cloudCam.lookAt(-0.3, 1.0, -2.8);
+  const CLOUD_T = 13.0;
+  function renderCloud(t) {
+    const tt = t === undefined ? CLOUD_T : t;
+    cloud.seek(tt);
+    renderView(0, 0, 480, 540, cloudPlain, cloudCam, 0x0b1220);
+    renderView(480, 0, 480, 540, cloudOn, cloudCam, 0x0b1220);
+  }
+
+  /* ════════════ 셀 2) weather — WeatherSurfaceModulatorV49 (clear · rain · freeze) ════════════ */
+  const wsmClear = V49.createWeatherSurfaceModulator(THREE, { weather: 'clear', seed: 46 });
+  const wsmRain = V49.createWeatherSurfaceModulator(THREE, {
+    weather: 'rain', seed: 46, wetRoughDrop: 0.7, wetDarken: 0.42, sheenStrength: 1.25, sheenPower: 2.0, frostAmount: 0.85,
+  });
+  const wsmFreeze = V49.createWeatherSurfaceModulator(THREE, {
+    weather: 'freeze', seed: 46, frostAmount: 1.0, noiseScale: 1.15, frostEdgeLo: 0.12, frostEdgeHi: 0.6, sheenStrength: 1.0,
+  });
+  const WSM_STATES_UI = [
+    { id: 'clear', x: -4.3, mod: wsmClear },
+    { id: 'rain', x: 0.0, mod: wsmRain },
+    { id: 'freeze', x: 4.3, mod: wsmFreeze },
+  ];
+  const weatherScene = new THREE.Scene();
+  weatherScene.background = new THREE.Color(0x0a0f19);
+  {
+    const floorGeo = new THREE.PlaneGeometry(3.5, 4.8); floorGeo.rotateX(-Math.PI / 2);
+    const stoneGeoA = new THREE.BoxGeometry(1.15, 0.95, 1.05);
+    const stoneGeoB = new THREE.BoxGeometry(0.85, 0.65, 0.85);
+    const pedGeo = new THREE.CylinderGeometry(0.62, 0.72, 0.36, 22);
+    const torsoGeo = new THREE.CylinderGeometry(0.34, 0.42, 1.05, 20);
+    const headGeo = new THREE.SphereGeometry(0.29, 20, 16);
+    const shoulderGeo = new THREE.BoxGeometry(1.15, 0.2, 0.36);
+    const rockGeo = new THREE.DodecahedronGeometry(0.42, 0);
+    for (const st of WSM_STATES_UI) {
+      const grp = new THREE.Group();
+      grp.position.x = st.x;
+      const floorMat = new THREE.MeshStandardMaterial({ color: 0x5f5d5a, roughness: 0.86, metalness: 0.02 });
+      const stoneMat = new THREE.MeshStandardMaterial({ color: 0x8f9197, roughness: 0.9, metalness: 0.02 });
+      const armorMat = new THREE.MeshStandardMaterial({ color: 0x9ea8b8, roughness: 0.42, metalness: 0.85 });
+      st.mod.attach(floorMat); st.mod.attach(stoneMat); st.mod.attach(armorMat);
+      st.mats = { floor: floorMat, stone: stoneMat, armor: armorMat };
+      const add = (geo, mat, x, y, z, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(0, ry, rz); grp.add(m); return m; };
+      add(floorGeo, floorMat, 0, 0, 0.25);
+      add(stoneGeoA, stoneMat, -1.05, 0.475, -0.75, 0.35);
+      add(stoneGeoB, stoneMat, 1.02, 0.325, -1.25, -0.28);
+      add(rockGeo, stoneMat, 1.18, 0.32, 0.9, 0.7);
+      add(pedGeo, stoneMat, 0.05, 0.18, 0.25);
+      add(torsoGeo, armorMat, 0.05, 1.14, 0.25);
+      add(headGeo, armorMat, 0.05, 1.92, 0.25);
+      add(shoulderGeo, armorMat, 0.05, 1.62, 0.25);
+      weatherScene.add(grp);
+    }
+    weatherScene.add(new THREE.HemisphereLight(0x8fa6d8, 0x1b1712, 0.32));
+    const sun = new THREE.DirectionalLight(0xfff0d8, 1.15); sun.position.set(2.5, 7, 6.5); weatherScene.add(sun);
+    const moon = new THREE.DirectionalLight(0x7f9cff, 0.35); moon.position.set(-4, 4, -3); weatherScene.add(moon);
+  }
+  const weatherCam = new THREE.PerspectiveCamera(40, 960 / 540, 0.1, 90);
+  weatherCam.position.set(0, 1.7, 8.4); weatherCam.lookAt(0, 0.95, 0);
+  function renderWeather(t) {
+    const tt = t === undefined ? 0 : t;
+    wsmClear.seek(tt); wsmRain.seek(tt); wsmFreeze.seek(tt);
+    renderView(960, 0, 960, 540, weatherScene, weatherCam, 0x0a0f19);
+  }
+  const WSM_ROIS = {};
+  {
+    const spec = CELL_SPECS.weather;
+    const cs = projectIn(weatherCam, spec.w, spec.h, 0, 0.5, 0.4);
+    const centers = [cs[0] - 380, cs[0], cs[0] + 380];
+    ['clear', 'rain', 'freeze'].forEach((id, i) => {
+      const cx = centers[i];
+      WSM_ROIS[id] = { x: clamp(cx - 148, 4, 960 - 300), y: 160, w: 296, h: 300 };
+    });
+  }
+
+  /* ════════════ 셀 3) boss — BossTelegraph3DV49 3종 ════════════ */
+  const teleScene = new THREE.Scene();
+  teleScene.background = new THREE.Color(0x070a10);
+  {
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(13.5, 72), new THREE.MeshStandardMaterial({ color: 0x15171f, roughness: 0.93, metalness: 0.03 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -0.02; teleScene.add(floor);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(5.05, 5.16, 64), new THREE.MeshStandardMaterial({ color: 0x252a38, roughness: 0.82 }));
+    ring.rotation.x = -Math.PI / 2; ring.position.set(0.2, 0.004, 0.2); teleScene.add(ring);
+    for (const [px, pz, hh] of [[-8.8, -4.4, 3.2], [8.6, -4.6, 3.6], [0.2, -7.8, 2.6], [-4.8, -6.8, 2.0], [6.2, -6.6, 2.3]]) {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.58, hh, 12), new THREE.MeshStandardMaterial({ color: 0x1b1e28, roughness: 0.95 }));
+      p.position.set(px, hh / 2, pz); teleScene.add(p);
+    }
+    teleScene.add(new THREE.HemisphereLight(0x8fa6d8, 0x12110f, 0.3));
+    const sun = new THREE.DirectionalLight(0xa9c4ff, 0.4); sun.position.set(3, 7, 5); teleScene.add(sun);
+    const l0 = new THREE.PointLight(0xff9a5a, 0.5, 14, 2); l0.position.set(-7.8, 2.4, 2.6); teleScene.add(l0);
+    const l1 = new THREE.PointLight(0x6fd0ff, 0.55, 15, 2); l1.position.set(0, 3.4, 1.2); teleScene.add(l1);
+    const l2 = new THREE.PointLight(0xa070ff, 0.55, 14, 2); l2.position.set(7.8, 2.8, 2.2); teleScene.add(l2);
+  }
+  const tele = V49.createBossTelegraph3D(THREE, { parent: teleScene, seed: 496 });
+  const TELE_PARAMS = {
+    fan_breath: { x: -5.6, y: 0.07, z: -0.5, facing: 150, radius: 3.9, spreadDeg: 72, duration: 2.1, chargeRatio: 0.62, intensity: 1.15 },
+    donut_ring: { x: 0.6, y: 0.07, z: 0.5, outerRadius: 4.15, innerRatio: 0.45, duration: 2.6, chargeRatio: 0.68, intensity: 1.1 },
+    charge_lane: { x: 5.6, y: 0.07, z: -2.8, facing: 200, length: 8.0, width: 2.0, duration: 1.9, chargeRatio: 0.58, intensity: 1.15 },
+  };
+  const TELE_BASE_T = { fan_breath: 2.1 * 0.62 * 0.72, donut_ring: 2.6 * 0.68 * 0.8, charge_lane: 1.9 * 0.58 * 0.65 };
+  for (const id of V49.TELEGRAPH_IDS) tele.play(id, TELE_PARAMS[id]);
+  const teleCam = new THREE.PerspectiveCamera(42, 960 / 540, 0.1, 100);
+  teleCam.position.set(0.4, 10.8, 12.2); teleCam.lookAt(0, 0.2, 0.6);
+  function renderBoss(tF, tD, tL) {
+    tele.seek('fan_breath', tF === undefined ? TELE_BASE_T.fan_breath : tF);
+    tele.seek('donut_ring', tD === undefined ? TELE_BASE_T.donut_ring : tD);
+    tele.seek('charge_lane', tL === undefined ? TELE_BASE_T.charge_lane : tL);
+    tele.update(0);
+    renderView(0, 540, 960, 540, teleScene, teleCam, 0x070a10);
+  }
+  const TELE_ROIS = {};
+  {
+    const spec = CELL_SPECS.boss;
+    const mkRoi = (wx, wz, ox, oy, rw, rh) => { const [px, py] = projectIn(teleCam, spec.w, spec.h, wx, 0.1, wz); return { x: clamp(px + ox, 4, 960 - rw - 4), y: clamp(py + oy, 86, 540 - rh - 4), w: rw, h: rh }; };
+    TELE_ROIS.fan_breath = mkRoi(-5.6, -0.5, -170, -150, 300, 280);
+    TELE_ROIS.donut_ring = mkRoi(0.6, 0.5, -160, -150, 320, 300);
+    TELE_ROIS.charge_lane = mkRoi(5.6, -2.8, -140, -150, 300, 300);
+  }
+
+  /* ════════════ 셀 4) stages — 충전 게이지 4단 + 폭발 프레임 ════════════ */
+  const stageScene = new THREE.Scene();
+  stageScene.background = new THREE.Color(0x070a10);
+  {
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(16, 72), new THREE.MeshStandardMaterial({ color: 0x1b1816, roughness: 0.93, metalness: 0.03 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -0.02; stageScene.add(floor);
+    for (const [px, pz, hh] of [[-9.2, -3.2, 3.0], [9.2, -3.4, 3.3], [0, -6.8, 2.4]]) {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.56, hh, 12), new THREE.MeshStandardMaterial({ color: 0x1e1c1a, roughness: 0.95 }));
+      p.position.set(px, hh / 2, pz); stageScene.add(p);
+    }
+    stageScene.add(new THREE.HemisphereLight(0xa8a29a, 0x141210, 0.32));
+    const sun = new THREE.DirectionalLight(0xffe2ba, 0.42); sun.position.set(3, 7, 5); stageScene.add(sun);
+    const l0 = new THREE.PointLight(0xff9a5a, 0.55, 15, 2); l0.position.set(-7.4, 2.6, 3.4); stageScene.add(l0);
+    const l1 = new THREE.PointLight(0xffb070, 0.5, 15, 2); l1.position.set(0, 3.2, 2.4); stageScene.add(l1);
+    const l2 = new THREE.PointLight(0xff8a50, 0.5, 14, 2); l2.position.set(7.4, 2.8, 3.0); stageScene.add(l2);
+  }
+  const stageInstances = [];
+  const STAGE_FANS = [
+    { x: -5.0, z: 1.1, charge: 0.25 }, { x: -1.67, z: 1.1, charge: 0.5 }, { x: 1.67, z: 1.1, charge: 0.75 }, { x: 5.0, z: 1.1, charge: 1.0 },
+  ];
+  const STAGE_DUR = 2.0; const STAGE_CR = 0.5;
+  for (let i = 0; i < STAGE_FANS.length; i += 1) {
+    const f = STAGE_FANS[i];
+    const inst = V49.createBossTelegraph3D(THREE, { parent: stageScene, seed: 500 + i });
+    inst.play('fan_breath', { x: f.x, y: 0.07, z: f.z, facing: 180, radius: 1.75, spreadDeg: 84, duration: STAGE_DUR, chargeRatio: STAGE_CR, intensity: 1.2 });
+    inst.seek('fan_breath', STAGE_DUR * STAGE_CR * f.charge);
+    stageInstances.push({ kind: 'stage_fan_' + Math.round(f.charge * 100), h: inst });
+  }
+  const stageDonut = V49.createBossTelegraph3D(THREE, { parent: stageScene, seed: 520 });
+  stageDonut.play('donut_ring', { x: -3.15, y: 0.07, z: 4.55, outerRadius: 1.95, innerRatio: 0.46, duration: STAGE_DUR, chargeRatio: STAGE_CR, intensity: 1.25 });
+  stageDonut.seek('donut_ring', STAGE_DUR * STAGE_CR + STAGE_DUR * (1 - STAGE_CR) * 0.2);
+  stageInstances.push({ kind: 'stage_donut_flash', h: stageDonut });
+  const stageLane = V49.createBossTelegraph3D(THREE, { parent: stageScene, seed: 521 });
+  stageLane.play('charge_lane', { x: 3.75, y: 0.07, z: 4.8, facing: 195, length: 4.4, width: 1.55, duration: STAGE_DUR, chargeRatio: STAGE_CR, intensity: 1.25 });
+  stageLane.seek('charge_lane', STAGE_DUR * STAGE_CR + STAGE_DUR * (1 - STAGE_CR) * 0.2);
+  stageInstances.push({ kind: 'stage_lane_flash', h: stageLane });
+  const stageCam = new THREE.PerspectiveCamera(44, 960 / 540, 0.1, 100);
+  stageCam.position.set(0, 10.2, 12.6); stageCam.lookAt(0, 0.2, 1.6);
+  function renderStages() { renderView(960, 540, 960, 540, stageScene, stageCam, 0x070a10); }
+  const STAGE_ROIS = {};
+  {
+    const spec = CELL_SPECS.stages;
+    for (let i = 0; i < STAGE_FANS.length; i += 1) {
+      const f = STAGE_FANS[i];
+      const [cx, cy] = projectIn(stageCam, spec.w, spec.h, f.x, 0.1, f.z);
+      const [fx, fy] = projectIn(stageCam, spec.w, spec.h, f.x, 0.1, f.z + 1.75);
+      const ry = Math.max(26, fy - cy);
+      const rx = Math.max(26, Math.round(ry * 0.92));
+      const roi = { x: clamp(Math.round(cx - rx), 4, 960 - 2 * rx - 4), y: clamp(Math.round(cy - ry * 0.92), 86, 540 - 2 * ry - 4), w: 2 * rx, h: Math.max(60, Math.round(ry * 1.84)) };
+      STAGE_ROIS['fan' + i] = roi;
+      const el = document.getElementById('sub-stage-' + i);
+      el.innerHTML = '<b>' + Math.round(f.charge * 100) + '%</b> · charge ' + f.charge.toFixed(2);
+      el.style.left = Math.round(spec.x + clamp(cx - 58, 6, 960 - 140)) + 'px';
+      el.style.top = Math.round(spec.y + clamp(roi.y - 34, 86, 540 - 220)) + 'px';
+    }
+    const dp = projectIn(stageCam, spec.w, spec.h, -3.15, 0.1, 4.55);
+    STAGE_ROIS.donutFlash = { x: clamp(dp[0] - 150, 4, 960 - 304), y: clamp(dp[1] - 105, 300, 540 - 190), w: 300, h: 180 };
+    const lp = projectIn(stageCam, spec.w, spec.h, 3.75, 0.1, 5.1);
+    STAGE_ROIS.laneFlash = { x: clamp(lp[0] - 150, 4, 960 - 304), y: clamp(lp[1] - 110, 300, 540 - 190), w: 300, h: 185 };
+  }
+
+  /* ════════════ renderAll ════════════ */
+  function renderAll(cloudT, weatherT) {
+    renderCloud(cloudT === undefined ? CLOUD_T : cloudT);
+    renderWeather(weatherT);
+    renderBoss();
+    renderStages();
+  }
+  renderAll(CLOUD_T, 0);
+  captureAll();
+
+  /* ════════════ 정보 수집 ════════════ */
+  const info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    programDiagnostics: findProgramDiagnostics(),
+    cells: {},
+  };
+  {
+    const c = CELL_SPECS.cloud;
+    info.cells.cloud = {
+      full: statsIn(c, 0, 0, 960, 540), left: statsIn(c, 0, 0, 480, 540), right: statsIn(c, 480, 0, 480, 540),
+      state: cloud.getState(), stats: cloud.getStats(),
+      material: { cloudMatKey: String(cloudMat.customProgramCacheKey()).indexOf('v49_cloud_shadow_scatter_v1') >= 0, plainKey: String(plainMat.customProgramCacheKey() || '').indexOf('v49_') >= 0 },
+    };
+  }
+  {
+    const c = CELL_SPECS.weather;
+    const cell = { full: statsIn(c, 0, 0, 960, 540), sub: {} };
+    for (const id of ['clear', 'rain', 'freeze']) {
+      const r = WSM_ROIS[id];
+      cell.sub[id] = statsIn(c, r.x, r.y, r.w, r.h);
+    }
+    cell.wsm = {
+      clear: { state: wsmClear.getState(), stats: wsmClear.getStats() },
+      rain: { state: wsmRain.getState(), stats: wsmRain.getStats(), patched: wsmRain.getStats().attachedMaterials === 3 && wsmRain.getStats().compiled >= 3 },
+      freeze: { state: wsmFreeze.getState(), stats: wsmFreeze.getStats() },
+    };
+    cell.rois = WSM_ROIS;
+    info.cells.weather = cell;
+  }
+  {
+    const c = CELL_SPECS.boss;
+    const cell = { full: statsIn(c, 0, 0, 960, 540), sub: {}, rois: TELE_ROIS, stats: tele.getStats(), state: { active: tele.getActive(), disposed: tele.getState().disposed }, geo: {} };
+    for (const id of V49.TELEGRAPH_IDS) {
+      const r = TELE_ROIS[id];
+      cell.sub[id] = statsIn(c, r.x, r.y, r.w, r.h);
+      cell.geo[id] = tele.skills[id].geometry.getAttribute('position').count;
+    }
+    info.cells.boss = cell;
+  }
+  {
+    const c = CELL_SPECS.stages;
+    const cell = { full: statsIn(c, 0, 0, 960, 540), fans: [], flash: {}, rois: STAGE_ROIS };
+    for (let i = 0; i < STAGE_FANS.length; i += 1) {
+      const r = STAGE_ROIS['fan' + i];
+      cell.fans.push({ charge: STAGE_FANS[i].charge, roi: r, stats: statsIn(c, r.x, r.y, r.w, r.h), frame: stageInstances[i].h.getFrame('fan_breath') });
+    }
+    cell.flash.donut = { stats: statsIn(c, STAGE_ROIS.donutFlash.x, STAGE_ROIS.donutFlash.y, STAGE_ROIS.donutFlash.w, STAGE_ROIS.donutFlash.h), frame: stageDonut.getFrame('donut_ring') };
+    cell.flash.lane = { stats: statsIn(c, STAGE_ROIS.laneFlash.x, STAGE_ROIS.laneFlash.y, STAGE_ROIS.laneFlash.w, STAGE_ROIS.laneFlash.h), frame: stageLane.getFrame('charge_lane') };
+    cell.activeCount = stageInstances.filter((s) => s.h.getActive().length === 1).length;
+    info.cells.stages = cell;
+  }
+
+  /* ════════════ 프로브 ════════════ */
+  V.probeCloud = function probeCloud() {
+    V.freeze = true;
+    renderCloud(CLOUD_T); captureAll();
+    const c = CELL_SPECS.cloud;
+    const left = grabROI(c, 0, 0, 480, 540); const right = grabROI(c, 480, 0, 480, 540);
+    const lrDiff = diffPixels(left, right);
+    cloud.setEnabled(false); renderCloud(CLOUD_T); captureAll();
+    const rightOff = grabROI(c, 480, 0, 480, 540);
+    const toggle = diffPixels(right, rightOff);
+    cloud.setEnabled(true); renderCloud(CLOUD_T); captureAll();
+    const rightOn = grabROI(c, 480, 0, 480, 540);
+    renderCloud(CLOUD_T + 3.5); captureAll();
+    const rightLater = grabROI(c, 480, 0, 480, 540);
+    const motion = diffPixels(rightOn, rightLater);
+    renderCloud(CLOUD_T); captureAll();
+    const leftStats = statsIn(c, 0, 0, 480, 540); const rightStats = statsIn(c, 480, 0, 480, 540);
+    // 원경 산란 — 상단 먼 성벽 띠 (위쪽 30% 영역) warm 비교
+    const leftFarStats = statsIn(c, 0, 120, 480, 170); const rightFarStats = statsIn(c, 480, 120, 480, 170);
+    return { lrDiff, toggle, motion, leftStats, rightStats, leftFarStats, rightFarStats, enabledAfter: cloud.getState().enabled, timeAfter: cloud.getState().time };
+  };
+  V.probeWeather = function probeWeather() {
+    V.freeze = true;
+    renderWeather(0); captureAll();
+    const c = CELL_SPECS.weather;
+    const roi = WSM_ROIS;
+    const clearPx = grabROI(c, roi.clear.x, roi.clear.y, roi.clear.w, roi.clear.h);
+    const rainPx = grabROI(c, roi.rain.x, roi.rain.y, roi.rain.w, roi.rain.h);
+    const freezePx = grabROI(c, roi.freeze.x, roi.freeze.y, roi.freeze.w, roi.freeze.h);
+    const rainVsClear = diffPixels(clearPx, rainPx);
+    const freezeVsClear = diffPixels(clearPx, freezePx);
+    const clearStats = statsIn(c, roi.clear.x, roi.clear.y, roi.clear.w, roi.clear.h);
+    const rainStats = statsIn(c, roi.rain.x, roi.rain.y, roi.rain.w, roi.rain.h);
+    const freezeStats = statsIn(c, roi.freeze.x, roi.freeze.y, roi.freeze.w, roi.freeze.h);
+    // 토글 — rain OFF
+    wsmRain.setEnabled(false); renderWeather(0); captureAll();
+    const rainOffPx = grabROI(c, roi.rain.x, roi.rain.y, roi.rain.w, roi.rain.h);
+    const rainToggle = diffPixels(rainPx, rainOffPx);
+    wsmRain.setEnabled(true);
+    // 토글 — freeze OFF
+    wsmFreeze.setEnabled(false); renderWeather(0); captureAll();
+    const freezeOffPx = grabROI(c, roi.freeze.x, roi.freeze.y, roi.freeze.w, roi.freeze.h);
+    const freezeToggle = diffPixels(freezePx, freezeOffPx);
+    wsmFreeze.setEnabled(true);
+    // 모션 — rain wet glint 시간 변화
+    renderWeather(3.2); captureAll();
+    const rainLaterPx = grabROI(c, roi.rain.x, roi.rain.y, roi.rain.w, roi.rain.h);
+    const rainMotion = diffPixels(rainPx, rainLaterPx);
+    renderWeather(0); captureAll();
+    return { rainVsClear, freezeVsClear, rainToggle, freezeToggle, rainMotion, clearStats, rainStats, freezeStats, rainEnabledAfter: wsmRain.getState().enabled, freezeEnabledAfter: wsmFreeze.getState().enabled };
+  };
+  V.probeBoss = function probeBoss() {
+    V.freeze = true;
+    const c = CELL_SPECS.boss;
+    const roi = TELE_ROIS;
+    const ids = ['fan_breath', 'donut_ring', 'charge_lane'];
+    tele.stopAll(); renderBoss(0, 0, 0); captureAll();
+    const base = ids.map((id) => grabROI(c, roi[id].x, roi[id].y, roi[id].w, roi[id].h));
+    renderBoss(); captureAll();
+    const on = ids.map((id) => grabROI(c, roi[id].x, roi[id].y, roi[id].w, roi[id].h));
+    const baseDiff = ids.map((id, i) => diffPixels(base[i], on[i]));
+    const stats = ids.map((id) => statsIn(c, roi[id].x, roi[id].y, roi[id].w, roi[id].h));
+    // 모션 — 각 타입 t+0.09
+    renderBoss(TELE_BASE_T.fan_breath + 0.09, TELE_BASE_T.donut_ring, TELE_BASE_T.charge_lane); captureAll();
+    const fan2 = grabROI(c, roi.fan_breath.x, roi.fan_breath.y, roi.fan_breath.w, roi.fan_breath.h);
+    renderBoss(TELE_BASE_T.fan_breath, TELE_BASE_T.donut_ring + 0.09, TELE_BASE_T.charge_lane); captureAll();
+    const donut2 = grabROI(c, roi.donut_ring.x, roi.donut_ring.y, roi.donut_ring.w, roi.donut_ring.h);
+    renderBoss(TELE_BASE_T.fan_breath, TELE_BASE_T.donut_ring, TELE_BASE_T.charge_lane + 0.09); captureAll();
+    const lane2 = grabROI(c, roi.charge_lane.x, roi.charge_lane.y, roi.charge_lane.w, roi.charge_lane.h);
+    const motion = [diffPixels(on[0], fan2), diffPixels(on[1], donut2), diffPixels(on[2], lane2)];
+    renderBoss(); captureAll();
+    const frames = { fan: tele.getFrame('fan_breath'), donut: tele.getFrame('donut_ring'), lane: tele.getFrame('charge_lane') };
+    return { baseDiff, stats, motion, frames, active: tele.getActive(), statsAll: tele.getStats() };
+  };
+  V.probeStages = function probeStages() {
+    V.freeze = true;
+    renderStages(); captureAll();
+    const c = CELL_SPECS.stages;
+    const fans = [];
+    for (let i = 0; i < STAGE_FANS.length; i += 1) {
+      const r = STAGE_ROIS['fan' + i];
+      fans.push({ charge: STAGE_FANS[i].charge, stats: statsIn(c, r.x, r.y, r.w, r.h), frame: stageInstances[i].h.getFrame('fan_breath') });
+    }
+    const donutStats = statsIn(c, STAGE_ROIS.donutFlash.x, STAGE_ROIS.donutFlash.y, STAGE_ROIS.donutFlash.w, STAGE_ROIS.donutFlash.h);
+    const laneStats = statsIn(c, STAGE_ROIS.laneFlash.x, STAGE_ROIS.laneFlash.y, STAGE_ROIS.laneFlash.w, STAGE_ROIS.laneFlash.h);
+    // 기준선(모두 OFF)
+    for (const s of stageInstances) s.h.stopAll();
+    renderStages(); captureAll();
+    const donutBase = statsIn(c, STAGE_ROIS.donutFlash.x, STAGE_ROIS.donutFlash.y, STAGE_ROIS.donutFlash.w, STAGE_ROIS.donutFlash.h);
+    const laneBase = statsIn(c, STAGE_ROIS.laneFlash.x, STAGE_ROIS.laneFlash.y, STAGE_ROIS.laneFlash.w, STAGE_ROIS.laneFlash.h);
+    const fanBase = [];
+    for (let i = 0; i < STAGE_FANS.length; i += 1) {
+      const r = STAGE_ROIS['fan' + i];
+      fanBase.push(statsIn(c, r.x, r.y, r.w, r.h));
+    }
+    // 복원
+    for (let i = 0; i < STAGE_FANS.length; i += 1) stageInstances[i].h.seek('fan_breath', STAGE_DUR * STAGE_CR * STAGE_FANS[i].charge);
+    stageDonut.seek('donut_ring', STAGE_DUR * STAGE_CR + STAGE_DUR * (1 - STAGE_CR) * 0.2);
+    stageLane.seek('charge_lane', STAGE_DUR * STAGE_CR + STAGE_DUR * (1 - STAGE_CR) * 0.2);
+    renderStages(); captureAll();
+    const flashFrames = { donut: stageDonut.getFrame('donut_ring'), lane: stageLane.getFrame('charge_lane') };
+    const activeCount = stageInstances.filter((s) => s.h.getActive().length === 1).length;
+    return { fans, deltas: fans.map((f, i) => +(f.stats.mean - fanBase[i].mean).toFixed(2)), donutStats, laneStats, donutBase, laneBase, fan0Base: fanBase[0], flashFrames, activeCount };
+  };
+  V.disposeAll = function disposeAll() {
+    V.freeze = true;
+    const out = { reports: [], secondIdentical: true, allDisposed: true };
+    const push = (kind, h) => {
+      const r = h.dispose(); const r2 = h.dispose();
+      out.reports.push({ kind, report: r, same: r === r2 });
+      if (r2 !== r) out.secondIdentical = false;
+      if (r.disposed !== true) out.allDisposed = false;
+    };
+    push('cloud_shadow_scatter', cloud);
+    push('weather_clear', wsmClear);
+    push('weather_rain', wsmRain);
+    push('weather_freeze', wsmFreeze);
+    push('boss_telegraph_3d', tele);
+    for (const s of stageInstances) push(s.kind, s.h);
+    out.cloudMatRestored = String(cloudMat.customProgramCacheKey()).indexOf('v49_cloud_shadow_scatter_v1') < 0;
+    out.weatherMatRestored = String(wsmRain.getStats().attachedMaterials) === '0';
+    out.teleGroupChildren = teleScene.children.indexOf(tele.group);
+    return out;
+  };
+  V.renderAll = renderAll;
+  V._debug = { renderer, cloud, cloudMat, plainMat, wsmClear, wsmRain, wsmFreeze, tele, stageInstances, WSM_ROIS, TELE_ROIS, STAGE_ROIS, CELL_SPECS, statsIn, diffPixels, captureAll, grabROI };
+  V.info = info;
+  V.stage = 'ready';
+  V.ready = true;
+
+  /* ════════════ 실시간 루프 ════════════ */
+  function tick() {
+    if (V.ready && !V.freeze) {
+      const p = performance.now() / 1000;
+      renderCloud(CLOUD_T + (p % 8));
+      renderWeather(p % 4);
+      renderBoss(TELE_BASE_T.fan_breath + ((p * 0.25) % 0.5), TELE_BASE_T.donut_ring + ((p * 0.22) % 0.6), TELE_BASE_T.charge_lane + ((p * 0.28) % 0.4));
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+  const el = document.getElementById('err');
+  if (el) el.textContent = V.error;
+  console.error(e);
+}
+</script>
+</body>
+</html>
