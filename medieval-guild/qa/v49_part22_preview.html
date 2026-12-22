@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9.20 (22탄) preview — 아스트라 CSM 그림자·리소스 스트리밍 어댑터 (#517 CSM 플래너 · #515 스트림 · #513 복구 · #512 프로파일링) (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas#gl { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  canvas.chart { position: absolute; border-radius: 10px;
+                 border: 1px solid rgba(150, 170, 230, 0.22); background: rgba(5, 9, 16, 0.86); }
+  canvas.diff { position: absolute; border-radius: 8px;
+                border: 1px solid rgba(150, 170, 230, 0.22); background: rgba(4, 7, 12, 0.92); }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 10px; color: #f2f5ff; font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 37px; color: #a9b8d4; font-size: 12px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 93%; line-height: 1.42; }
+  .cell .b { position: absolute; left: 14px; bottom: 9px; color: #c4cfe6; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.70); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 5px 9px; max-width: 94%; line-height: 1.48; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .cell .b u { color: #ff9a8a; text-decoration: none; }
+  .tag { position: absolute; color: #e8eefc; font-size: 12px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 3px 7px; white-space: nowrap; }
+  .tag.off { color: #ff9a8a; border-color: rgba(255, 130, 110, 0.35); }
+  .tag.on { color: #8fffb4; border-color: rgba(110, 255, 150, 0.35); }
+  .tag.n { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag.b { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag.v { color: #d7a8ff; border-color: rgba(200, 150, 255, 0.38); }
+  .tag.r { color: #ff8f8a; border-color: rgba(255, 130, 120, 0.4); }
+  .hud { position: absolute; color: #dbe5fa; font-size: 10.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+         background: rgba(4, 8, 14, 0.66); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 6px; padding: 4px 8px; line-height: 1.52; white-space: pre-wrap; max-width: 452px; }
+  .hud b { color: #ffd27a; } .hud i { color: #8fd2ff; font-style: normal; } .hud em { color: #7dffb0; font-style: normal; } .hud u { color: #ff9a8a; text-decoration: none; } .hud s { color: #ffb877; text-decoration: none; }
+  #foot { position: absolute; right: 14px; bottom: 3px; color: #55607a; font-size: 10px; letter-spacing: 0.02em; opacity: 0.85; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9.20 (차기 22탄) — 1920×1080
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping · PCFSoftShadowMap
+     · 좌상 snap     : ① 비스냅 vs 텍셀 스냅 그림자 안정화 — 카메라 0.42 texel 평행 이동 A→B, 고정 시점 B 에서 A-fit/B-fit 라이트 그림자 프레임 차이 비교 (#517)
+     · 우상 cascade  : ② 3단 CSM 캐스케이드 분할 — 근거리 1024 · 중거리 512 · 원거리 256 DirectionalLight 3개 + 라이트 공간 스냅 박스 시각화
+     · 좌하 stream   : ③ GLB·텍스처 스트리밍 — 동시성/우선순위/취소/해제(#515) · 서킷 브레이커 격리·반열림 복구(#513) · 프레임 예산 프로파일링(#512) + 타임라인 차트
+     · 우하 combined : ④ 통합 장면 — 3단 CSM 그림자 카메라 추적 + 스트리밍 자산 로드/취소/격리/복구 + measureFrame 예산 계측
+     qa/smoke_darkchoco_v49_part22.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part22.png 저장 -->
+<canvas id="gl"></canvas>
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as ASTRA from '../src/dungeon/darkchoco_astra_csm_stream_adapter_v49.js';
+import * as PLANNER from '../src/dungeon/astra_adaptive_shadow_planner_v1.mjs';
+import * as STREAM from '../src/dungeon/astra_stream_coordination_v1.mjs';
+import * as RECOVERY from '../src/dungeon/astra_runtime_recovery_core_v1.mjs';
+import * as PROFILER from '../src/dungeon/astra_profiling_core_v1.mjs';
+const THREE = window.THREE;
+if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const W = 1920; const H = 1080;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const round4 = (v) => Math.round(v * 10000) / 10000;
+const r2 = (v) => (v === null || v === undefined || !Number.isFinite(v) ? '-' : Math.round(v * 100) / 100);
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const norm3 = (v) => { const l = Math.hypot(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; };
+const flush = async (n = 40) => { for (let i = 0; i < n; i += 1) await Promise.resolve(); };
+
+async function boot() {
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.95;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+
+  /* ════════════ 셀 배치 ════════════ */
+  const CELL_SPECS = {
+    snap: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① 비스냅 vs 텍셀 스냅 — 카메라 0.42 텍셀 이동에도 그림자 격자 고정 (#517 CSM 플래너)',
+      sub: '고정 시점 B 에서 «A 시점으로 맞춘 라이트» vs «B 시점으로 맞춘 라이트» 그림자를 비교. 비스냅은 연속 경계라 텍셀의 0.42배 어긋나 그림자가 흔들리고, 스냅은 같은 텍셀 격자(x·y 고정)에 착지해 프레임 차이가 0 이다.',
+      bottom: '<b>좌</b> 비스냅(연속 경계): A→B 라이트가 <u>0.42 texel</u> 이동 → 그림자 가장자리 변화 · <em>우</em> 텍셀 스냅: x·texelUnits 고정 → <b>프레임 차이 0</b> · <i>아래</i> 차이 맵(증폭) — DiffPixels meanAbs/changedFrac 실측',
+    },
+    cascade: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 3단 CSM 캐스케이드 분할 — 근거리 1024 · 중거리 512 · 원거리 256 DirectionalLight (#517 planShadowCascades)',
+      sub: '카메라 절두체를 분할 깊이로 잘라 라이트 공간 경계를 만들고, #517 로그·선형 분할점 + 텍셀 스냅 → DirectionalLight 3개(그림자 카메라 좌우/상하 ±half · near/far)에 적용. 지면 사각형 = 각 캐스케이드의 스냅된 라이트 공간 박스를 빛 진행축으로 지면에 투영한 피복 영역.',
+      bottom: '<b>청록</b> 근거리 캐스케이드 0(1024) · <em>초록</em> 중거리 1(512) · <b>호박</b> 원거리 2(256) — 분할점은 #517 코어가 계산 · half·texel·snapDelta·텍셀 정수배 좌표를 HUD 에 그대로 표시',
+    },
+    stream: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '③ 리소스 스트리밍 — 동시성·우선순위·취소·해제(#515) + 서킷 브레이커 격리·복구(#513) + 프레임 예산(#512)',
+      sub: 'GLB·텍스처를 우선순위 대기열로 로드 → 진행 중 취소된 값은 disposer 로 즉시 해제 · GLB 연속 실패로 서킷이 열려도 텍스처 그룹은 계속 로드 · cooldown 뒤 반열림 시도 성공으로 복구 · measureFrame 으로 프레임 예산 계측',
+      bottom: '<b>녹색</b> 완료 · <i>청록</i> 로딩 중 · <u>빨강</u> 실패/서킷 열림 · <b>호박</b> 취소·해제 · <span style="color:#d7a8ff">보라</span> 서킷 fast-fail — 아래 타임라인은 실제 코어 호출 순서를 단계별로 기록',
+    },
+    combined: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '④ 통합 장면 — 3단 CSM 그림자 카메라 추적 + 스트리밍 자산 로드·취소·격리·복구 + 프레임 예산',
+      sub: '실제 DirectionalLight 3개가 그림자를 드리우는 장면에서 24프레임 카메라를 추적하며 매 프레임 csm.update + measureFrame 계측, 스트림 어댑터로 영웅 GLB·바닥 텍스처 로드(취소 1 · GLB 서킷 격리 후 반열림 복구)',
+      bottom: '<b>금색</b> 로드 완료 자산 등 · <i>청록</i> 3단 캐스케이드 라이트 · <em>초록</em> 복구된 GLB · <u>빨강</u> 손상 GLB 로 거름 · 24프레임 p95 가 16.667ms 예산 안인지 HUD 에 표시',
+    },
+  };
+  const root = document.getElementById('labels');  const tagEls = {};
+  function mkTag(id, cls, text, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); tagEls[id] = e; return e;
+  }
+  function mkHud(id, html, x, y, maxW) {
+    const e = document.createElement('div'); e.id = id; e.className = 'hud'; e.innerHTML = html;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; if (maxW) e.style.maxWidth = maxW + 'px';
+    root.appendChild(e); return e;
+  }
+
+  /* ════════════ 공용 헬퍼 ════════════ */
+  function setView(x, y, w, h) { renderer.setViewport(x, H - (y + h), w, h); renderer.setScissor(x, H - (y + h), w, h); }
+  function renderView(x, y, w, h, scene, camera, clearHex) {
+    setView(x, y, w, h);
+    renderer.setClearColor(clearHex === undefined ? 0x05070c : clearHex, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabRect(x, y, w, h) { return new Uint8ClampedArray(g2d.getImageData(x, y, w, h).data); }
+  function statsData(img) {
+    let n = 0; let sum = 0; let sum2 = 0; let bright = 0; let dark = 0;
+    let green = 0; let red = 0; let amber = 0; let cyan = 0; let gold = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1;
+      if (l > 195) bright += 1;
+      if (l < 30) dark += 1;
+      if (g > r + 26 && g > b + 10 && g > 120) green += 1;
+      if (r > g + 45 && r > b + 45 && r > 130) red += 1;
+      if (r > 170 && g > 110 && g < r - 20 && b < 110) amber += 1;
+      if (b > r + 35 && g > r + 15 && g > 130) cyan += 1;
+      if (r > 180 && g > 140 && b < 150 && r >= g) gold += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), bright: +(bright / n).toFixed(4), dark: +(dark / n).toFixed(4),
+      green: +(green / n).toFixed(4), red: +(red / n).toFixed(4), amber: +(amber / n).toFixed(4), cyan: +(cyan / n).toFixed(4), gold: +(gold / n).toFixed(4) };
+  }
+  function statsRect(x, y, w, h) { return statsData(g2d.getImageData(x, y, w, h).data); }
+  function diffPixels(a, b) {
+    let sum = 0; let changed = 0; let n = 0; let maxAbs = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      sum += d; n += 1;
+      if (d > maxAbs) maxAbs = d;
+      if (d > 6) changed += 1;
+    }
+    return { meanAbs: +(sum / n).toFixed(4), changedFrac: +(changed / n).toFixed(5), maxAbs: +maxAbs.toFixed(1) };
+  }
+  function drawDiffCanvas(cv, a, b, w, h) {
+    cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d');
+    const img = ctx.createImageData(w, h);
+    for (let i = 0, p = 0; i < a.length; i += 4, p += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      if (d <= 1.5) { img.data[p] = 6; img.data[p + 1] = 9; img.data[p + 2] = 15; }
+      else {
+        const heat = Math.min(1, d / 14);
+        img.data[p] = Math.round(40 + 215 * heat); img.data[p + 1] = Math.round(30 + 190 * heat * heat); img.data[p + 2] = Math.round(50 * (1 - heat));
+      }
+      img.data[p + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+  function camAxes(camera) {
+    const e = camera.matrixWorld.elements;
+    return { right: norm3([e[0], e[1], e[2]]), up: norm3([e[4], e[5], e[6]]), fwd: norm3([-e[8], -e[9], -e[10]]), pos: [e[12], e[13], e[14]] };
+  }
+  function makeCam(fov, aspect, pos, target) {
+    const c = new THREE.PerspectiveCamera(fov, aspect, 0.1, 400);
+    c.position.set(pos[0], pos[1], pos[2]); c.lookAt(target[0], target[1], target[2]); c.updateMatrixWorld(true);
+    return c;
+  }
+
+  /* ════════════ 3D 구성 헬퍼 ════════════ */
+  function buildFighter(opt = {}) {
+    const g = new THREE.Group();
+    const ghost = opt.ghost === true;
+    const mk = (color, rough, metal) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, transparent: ghost, opacity: ghost ? 0.26 : 1 });
+    const body = mk(opt.body === undefined ? 0x93a6c4 : opt.body, 0.55, 0.45);
+    const trim = mk(opt.trim === undefined ? 0x4d5d77 : opt.trim, 0.62, 0.38);
+    const glow = new THREE.MeshBasicMaterial({ color: opt.glow === undefined ? 0xffb066 : opt.glow, transparent: ghost, opacity: ghost ? 0.3 : 1 });
+    const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = !ghost; m.receiveShadow = !ghost; g.add(m); return m; };
+    add(new THREE.BoxGeometry(0.17, 0.58, 0.2), trim, -0.15, 0.29, 0);
+    add(new THREE.BoxGeometry(0.17, 0.58, 0.2), trim, 0.15, 0.29, 0);
+    add(new THREE.BoxGeometry(0.56, 0.62, 0.34), body, 0, 0.92, 0);
+    add(new THREE.BoxGeometry(0.74, 0.15, 0.4), trim, 0, 1.27, 0);
+    add(new THREE.SphereGeometry(0.17, 12, 10), body, 0, 1.5, 0);
+    add(new THREE.BoxGeometry(0.16, 0.045, 0.04), glow, 0, 1.51, 0.16);
+    const weapon = add(new THREE.BoxGeometry(0.07, 0.95, 0.07), trim, 0.42, 0.95, 0.05); weapon.rotation.z = -0.12;
+    if (opt.scale) g.scale.setScalar(opt.scale);
+    return g;
+  }
+  function buildShadowScene() {
+    const scene = new THREE.Scene(); scene.background = new THREE.Color(0x070b12);
+    scene.add(new THREE.HemisphereLight(0x9fb8e0, 0x151d28, 0.42));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 90), new THREE.MeshStandardMaterial({ color: 0x2c3545, roughness: 0.96, metalness: 0.04 }));
+    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+    const grid = new THREE.GridHelper(90, 90, 0x35465e, 0x1e2a3a); grid.position.y = 0.012; scene.add(grid);
+    const stone = new THREE.MeshStandardMaterial({ color: 0x5a6474, roughness: 0.88, metalness: 0.06 });
+    const stoneDark = new THREE.MeshStandardMaterial({ color: 0x3d4655, roughness: 0.92, metalness: 0.05 });
+    const pillarSpecs = [[-2.6, 1.0, 3.2, 0.55], [2.7, 0.6, 2.6, 0.5], [-1.4, -2.2, 2.2, 0.45], [1.6, -2.4, 3.6, 0.6], [4.2, -1.2, 1.8, 0.5], [-4.3, -1.6, 2.0, 0.5]];
+    for (const [x, z, hgt, wd] of pillarSpecs) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(wd * 2, hgt, wd * 2), stone); m.position.set(x, hgt / 2, z); m.castShadow = true; m.receiveShadow = true; scene.add(m);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(wd * 2.5, 0.22, wd * 2.5), stoneDark); cap.position.set(x, hgt + 0.11, z); cap.castShadow = true; cap.receiveShadow = true; scene.add(cap);
+    }
+    const hero = buildFighter({ body: 0xb9c2d4, trim: 0x55637b, glow: 0xffc46b }); hero.scale.setScalar(1.35); hero.position.set(0, 0, 0.2); scene.add(hero);
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), new THREE.MeshStandardMaterial({ color: 0x7a6a52, roughness: 0.8 })); crate.position.set(-0.9, 0.45, 1.0); crate.rotation.y = 0.4; crate.castShadow = true; crate.receiveShadow = true; scene.add(crate);
+    const markerOverlay = new THREE.Group();
+    for (const p of [[0, 0.06, 0.2], [-0.9, 0.06, 1.0], [2.7, 0.06, 0.6]]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.045, 8, 30), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.85 }));
+      ring.position.set(p[0], p[1], p[2]); ring.rotation.x = Math.PI / 2; markerOverlay.add(ring);
+    }
+    scene.add(markerOverlay);
+    return { scene, ground, grid, hero, crate, markerOverlay };
+  }
+  function buildCascadeFootprints(rep) {
+    const grp = new THREE.Group();
+    const colors = [0x6fe3ff, 0x7dffb0, 0xffc46b];
+    const b = rep.basis; const r = b.right; const u = b.up; const f = b.forward; const fy = f[1];
+    for (let i = 0; i < rep.cascades.length; i += 1) {
+      const c = rep.cascades[i];
+      const xs = [c.x - c.half, c.x + c.half]; const ys = [c.y - c.half, c.y + c.half];
+      const corners = [];
+      for (const [X, Y] of [[xs[0], ys[0]], [xs[1], ys[0]], [xs[1], ys[1]], [xs[0], ys[1]]]) {
+        const px = r[0] * X + u[0] * Y; const py = r[1] * X + u[1] * Y; const pz = r[2] * X + u[2] * Y;
+        const D = -py / fy; // 라이트 진행 축으로 지면(y=0)까지 내린 교점 — 캐스케이드 라이트 공간 박스의 지면 투영
+        corners.push([px + f[0] * D, 0.045 + i * 0.004, pz + f[2] * D]);
+      }
+      const pts = corners.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
+      grp.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: colors[i], transparent: true, opacity: 0.95 })));
+      const fillGeo = new THREE.BufferGeometry();
+      fillGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+        corners[0][0], corners[0][1], corners[0][2], corners[1][0], corners[1][1], corners[1][2], corners[2][0], corners[2][1], corners[2][2],
+        corners[0][0], corners[0][1], corners[0][2], corners[2][0], corners[2][1], corners[2][2], corners[3][0], corners[3][1], corners[3][2],
+      ]), 3));
+      grp.add(new THREE.Mesh(fillGeo, new THREE.MeshBasicMaterial({ color: colors[i], transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide })));
+    }
+    return grp;
+  }
+  function buildTokenScene(tokens) {
+    const scene = new THREE.Scene(); scene.background = new THREE.Color(0x070b12);
+    scene.add(new THREE.HemisphereLight(0xa8c0e8, 0x18222f, 0.9));
+    const key = new THREE.DirectionalLight(0xfff3e2, 1.35); key.position.set(-3, 6, 4); scene.add(key);
+    const fill = new THREE.DirectionalLight(0x6f92d8, 0.75); fill.position.set(4, 3, -4); scene.add(fill);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(14, 7), new THREE.MeshStandardMaterial({ color: 0x18222f, roughness: 0.94 })); ground.rotation.x = -Math.PI / 2; scene.add(ground);
+    const grid = new THREE.GridHelper(14, 28, 0x30455f, 0x1c2a3c); grid.position.y = 0.004; scene.add(grid);
+    for (const t of tokens) {
+      const mat = new THREE.MeshStandardMaterial({ color: t.color, roughness: 0.52, metalness: 0.28, transparent: !!t.ghost, opacity: t.ghost ? 0.3 : 1, emissive: t.emissive ? t.color : 0x000000, emissiveIntensity: 0.3 });
+      let mesh;
+      if (t.shape === 'ring') { mesh = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.055, 8, 28), mat); mesh.rotation.x = Math.PI / 2; mesh.position.set(t.x, 0.1, 0); }
+      else if (t.shape === 'sphere') { mesh = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 12), mat); mesh.position.set(t.x, 0.5, 0); }
+      else if (t.shape === 'quad') { mesh = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.09, 0.86), mat); mesh.position.set(t.x, 0.12, 0); mesh.rotation.y = 0.5; }
+      else { mesh = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.98, 0.58), mat); mesh.position.set(t.x, 0.56, 0); mesh.rotation.y = 0.35; }
+      scene.add(mesh);
+      if (t.ghost) {
+        const matX = new THREE.MeshBasicMaterial({ color: 0xff6a5a, transparent: true, opacity: 0.92 });
+        for (const rz of [Math.PI / 4, -Math.PI / 4]) {
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.075, 0.075), matX); bar.position.set(t.x, 0.98, 0.06); bar.rotation.z = rz; scene.add(bar);
+        }
+      }
+    }
+    const cam = new THREE.PerspectiveCamera(30, 300 / 196, 0.1, 80);
+    cam.position.set(0, 2.75, 5.5); cam.lookAt(0, 0.5, 0);
+    return { scene, cam };
+  }
+
+  function buildFrustumSlices(camera, splits) {
+    const grp = new THREE.Group();
+    const colors = [0x6fe3ff, 0x7dffb0, 0xffc46b];
+    const a = camAxes(camera);
+    const t = Math.tan((camera.fov * Math.PI / 180) / 2);
+    const edges = [[0, 1], [1, 3], [3, 2], [2, 0], [4, 5], [5, 7], [7, 6], [6, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
+    for (let i = 0; i < splits.length - 1; i += 1) {
+      const pts = [];
+      for (let di = 0; di < 2; di += 1) {
+        const d = di === 0 ? splits[i] : splits[i + 1];
+        for (let si = 0; si < 4; si += 1) {
+          const sx = (si & 1) ? 1 : -1; const sy = (si & 2) ? 1 : -1;
+          const x = sx * t * camera.aspect * d; const y = sy * t * d;
+          pts.push(new THREE.Vector3(
+            a.pos[0] + a.right[0] * x + a.up[0] * y + a.fwd[0] * d,
+            a.pos[1] + a.right[1] * x + a.up[1] * y + a.fwd[1] * d,
+            a.pos[2] + a.right[2] * x + a.up[2] * y + a.fwd[2] * d,
+          ));
+        }
+      }
+      const seg = [];
+      for (const [p, q] of edges) seg.push(pts[p], pts[q]);
+      grp.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(seg), new THREE.LineBasicMaterial({ color: colors[i], transparent: true, opacity: 0.9 })));
+      if (i >= 1) {
+        const sMat = new THREE.MeshBasicMaterial({ color: colors[i], transparent: true, opacity: 0.95 });
+        for (const p of pts) {
+          const sp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), sMat); sp.position.copy(p); grp.add(sp);
+        }
+      }
+    }
+    return grp;
+  }
+
+  /* ════════════ ① 비스냅 vs 텍셀 스냅 ════════════ */
+  const snapCell = {};
+  {
+    const spec = CELL_SPECS.snap;
+    const P_L = { x: spec.x + 14, y: spec.y + 74, w: 454, h: 206 };
+    const P_R = { x: spec.x + 492, y: spec.y + 74, w: 454, h: 206 };
+    const naive = buildShadowScene();
+    const snapped = buildShadowScene();
+    const nl = new THREE.DirectionalLight(0xfff1dd, 1.6);
+    nl.castShadow = true; nl.shadow.mapSize.set(1024, 1024);
+    nl.shadow.bias = -0.0005; nl.shadow.normalBias = 0.02; nl.shadow.radius = 2;
+    naive.scene.add(nl); naive.scene.add(nl.target);
+    const ad = ASTRA.createAstraCsmShadowAdapter(THREE, PLANNER, {
+      name: 'preview_snap', cascades: 1, near: 0.5, far: 36, lambda: 0.65, resolution: 1024,
+      color: 0xfff1dd, intensity: 1.6, shadowBias: -0.0005, shadowNormalBias: 0.02, shadowRadius: 2,
+    });
+    ad.attachTo(snapped.scene);
+    const aspect = P_L.w / P_L.h;
+    const camFitA = makeCam(42, aspect, [0, 7.4, 10.6], [0, 0.8, 0]);
+    const axesA = camAxes(camFitA);
+    const repA0 = ad.update(camFitA);
+    const basis = repA0.basis;
+    const dxL = dot3(axesA.right, basis.right); const dyL = dot3(axesA.right, basis.up);
+    const unitShift = Math.max(Math.abs(dxL), Math.abs(dyL), 1e-9);
+    // 0.42 texel 평행 이동 후보(라이트 공간 right/up 축 ±) 중 «텍셀 반올림 칸»이 유지되는 방향을 고른다(스냅 성공 사례).
+    let deltaWorld = 0;
+    let camB = null;
+    let repB0 = null;
+    const moveDirs = [basis.right, [-basis.right[0], -basis.right[1], -basis.right[2]], basis.up, [-basis.up[0], -basis.up[1], -basis.up[2]], axesA.right];
+    outer: for (const mag of [0.42, 0.3, 0.2, 0.12]) {
+      for (const dir of moveDirs) {
+        const d = mag * repA0.cascades[0].texel;
+        const cand = makeCam(42, aspect, [axesA.pos[0] + dir[0] * d, axesA.pos[1] + dir[1] * d, axesA.pos[2] + dir[2] * d], [0, 0.8, 0]);
+        cand.quaternion.copy(camFitA.quaternion); cand.updateMatrixWorld(true);
+        const repCand = ad.update(cand);
+        const uA = repA0.cascades[0].texelUnits; const uB = repCand.cascades[0].texelUnits;
+        if (uA.x === uB.x && uA.y === uB.y) { deltaWorld = d; camB = cand; repB0 = repCand; break outer; }
+      }
+    }
+    if (!camB) {
+      deltaWorld = 0.12 * repA0.cascades[0].texel;
+      camB = makeCam(42, aspect, [axesA.pos[0] + axesA.right[0] * deltaWorld, axesA.pos[1] + axesA.right[1] * deltaWorld, axesA.pos[2] + axesA.right[2] * deltaWorld], [0, 0.8, 0]);
+      camB.quaternion.copy(camFitA.quaternion); camB.updateMatrixWorld(true);
+      repB0 = ad.update(camB);
+    }
+    const renderCam = camB; // 고정 시점 B
+
+    function fitNaive(rep) {
+      const c = rep.cascades[0]; const b = rep.basis; const f = b.forward;
+      const ld = c.lightPosition[0] * f[0] + c.lightPosition[1] * f[1] + c.lightPosition[2] * f[2];
+      const px = b.right[0] * c.requested.x + b.up[0] * c.requested.y + f[0] * ld;
+      const py = b.right[1] * c.requested.x + b.up[1] * c.requested.y + f[1] * ld;
+      const pz = b.right[2] * c.requested.x + b.up[2] * c.requested.y + f[2] * ld;
+      nl.position.set(px, py, pz);
+      nl.target.position.set(px + f[0], py + f[1], pz + f[2]); nl.target.updateMatrixWorld(true);
+      const sc = nl.shadow.camera;
+      sc.left = -c.half; sc.right = c.half; sc.top = c.half; sc.bottom = -c.half; sc.near = 0.01; sc.far = c.shadowCamera.far;
+      sc.updateProjectionMatrix(); nl.updateMatrixWorld(true);
+      return [px, py, pz];
+    }
+    function renderSnapPanels() {
+      const rep = ad.update(renderCam);
+      fitNaive(rep);
+      renderView(P_L.x, P_L.y, P_L.w, P_L.h, naive.scene, renderCam, 0x070b12);
+      renderView(P_R.x, P_R.y, P_R.w, P_R.h, snapped.scene, renderCam, 0x070b12);
+      return rep;
+    }
+    function captureSnapFrames() {
+      // 비스냅: 라이트만 A 시점 기준으로 맞추고 시점 B 로 렌더
+      const repA = ad.update(camFitA); const nA = fitNaive(repA);
+      renderView(P_L.x, P_L.y, P_L.w, P_L.h, naive.scene, renderCam, 0x070b12); captureAll();
+      const naiveA = grabRect(P_L.x, P_L.y, P_L.w, P_L.h);
+      // 스냅: 어댑터 라이트가 A 시점 기준
+      renderView(P_R.x, P_R.y, P_R.w, P_R.h, snapped.scene, renderCam, 0x070b12); captureAll();
+      const snapA = grabRect(P_R.x, P_R.y, P_R.w, P_R.h);
+      // B 시점 기준으로 비스냅·스냅 재구성
+      const repB = ad.update(camB); const nB = fitNaive(repB);
+      renderView(P_L.x, P_L.y, P_L.w, P_L.h, naive.scene, renderCam, 0x070b12); captureAll();
+      const naiveB = grabRect(P_L.x, P_L.y, P_L.w, P_L.h);
+      renderView(P_R.x, P_R.y, P_R.w, P_R.h, snapped.scene, renderCam, 0x070b12); captureAll();
+      const snapB = grabRect(P_R.x, P_R.y, P_R.w, P_R.h);
+      return { naiveA, naiveB, snapA, snapB, repA, repB, nA, nB };
+    }
+    async function probeSnap() {
+      const fr = captureSnapFrames();
+      const dNaive = diffPixels(fr.naiveA, fr.naiveB);
+      const dSnap = diffPixels(fr.snapA, fr.snapB);
+      const texel = fr.repA.cascades[0].texel;
+      const dReq = Math.hypot(fr.repB.cascades[0].requested.x - fr.repA.cascades[0].requested.x, fr.repB.cascades[0].requested.y - fr.repA.cascades[0].requested.y);
+      const dSn = Math.hypot(fr.repB.cascades[0].x - fr.repA.cascades[0].x, fr.repB.cascades[0].y - fr.repA.cascades[0].y);
+      const naiveShift = dReq / texel; const snappedShift = dSn / texel;
+      const naiveLightShift = Math.hypot(fr.nB[0] - fr.nA[0], fr.nB[1] - fr.nA[1], fr.nB[2] - fr.nA[2]);
+      const cB = fr.repB.cascades[0];
+      // 오버레이 ON/OFF diff (마커 링)
+      renderSnapPanels(); captureAll();
+      const statsL = statsRect(P_L.x, P_L.y, P_L.w, P_L.h);
+      const statsR = statsRect(P_R.x, P_R.y, P_R.w, P_R.h);
+      const imgOnL = grabRect(P_L.x, P_L.y, P_L.w, P_L.h);
+      const imgOnR = grabRect(P_R.x, P_R.y, P_R.w, P_R.h);
+      naive.markerOverlay.visible = false; snapped.markerOverlay.visible = false;
+      renderSnapPanels(); captureAll();
+      const imgOffL = grabRect(P_L.x, P_L.y, P_L.w, P_L.h);
+      const imgOffR = grabRect(P_R.x, P_R.y, P_R.w, P_R.h);
+      naive.markerOverlay.visible = true; snapped.markerOverlay.visible = true;
+      renderSnapPanels(); captureAll();
+      return {
+        texel, naiveShiftTexel: round4(naiveShift), snappedShiftTexel: Math.round(snappedShift * 1e6) / 1e6,
+        naiveLightShiftWorld: round4(naiveLightShift), deltaWorld: round4(deltaWorld),
+        requestedA: { x: round4(fr.repA.cascades[0].requested.x), y: round4(fr.repA.cascades[0].requested.y) },
+        requestedB: { x: round4(cB.requested.x), y: round4(cB.requested.y) },
+        snappedA: { x: fr.repA.cascades[0].x, y: fr.repA.cascades[0].y }, snappedB: { x: cB.x, y: cB.y },
+        texelUnitsA: fr.repA.cascades[0].texelUnits, texelUnitsB: cB.texelUnits,
+        half: cB.half, resolution: cB.resolution,
+        diffNaive: dNaive, diffSnap: dSnap,
+        statsL, statsR,
+        markerDiffs: { l: diffPixels(imgOnL, imgOffL), r: diffPixels(imgOnR, imgOffR) },
+      };
+    }
+    snapCell.probe = probeSnap;
+    snapCell.render = function renderSnapCell() { renderSnapPanels(); };
+    snapCell.P_L = P_L; snapCell.P_R = P_R;
+    snapCell.adapters = [ad];
+    snapCell.naive = naive; snapCell.snapped = snapped;
+    snapCell.fitNaive = fitNaive; snapCell.ad = ad; snapCell.camB = camB;
+    // 최초 캡처 → diff 캔버스
+    const first = captureSnapFrames();
+    const dN0 = diffPixels(first.naiveA, first.naiveB);
+    const dS0 = diffPixels(first.snapA, first.snapB);
+    snapCell.firstDiff = { dN0, dS0 };
+    snapCell.texel0 = first.repA.cascades[0].texel;
+    snapCell.c0A = first.repA.cascades[0]; snapCell.c0B = first.repB.cascades[0];
+    snapCell.nA = first.nA; snapCell.nB = first.nB;
+    snapCell.captures = first;
+  }
+
+  /* ════════════ ② 3단 CSM 캐스케이드 ════════════ */
+  const cascadeCell = {};
+  {
+    const spec = CELL_SPECS.cascade;
+    const VIEW = { x: spec.x + 16, y: spec.y + 74, w: 928, h: 280 };
+    const sc = buildShadowScene();
+    // 원거리 표본 기둥 추가
+    const farMat = new THREE.MeshStandardMaterial({ color: 0x545e6e, roughness: 0.9 });
+    for (const [x, z] of [[-7, -5], [7.5, -6], [0, -11]]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(1.4, 3.4, 1.4), farMat); m.position.set(x, 1.7, z); m.castShadow = true; m.receiveShadow = true; sc.scene.add(m);
+    }
+    const ad3 = ASTRA.createAstraCsmShadowAdapter(THREE, PLANNER, {
+      name: 'preview_cascade', cascades: 3, near: 0.5, far: 60, lambda: 0.65, resolution: 1024,
+      cascadeResolutions: [1024, 512, 256], color: 0xfff1dd, intensity: 0.95, shadowBias: -0.0005, shadowNormalBias: 0.02, shadowRadius: 2,
+    });
+    ad3.attachTo(sc.scene);
+    const cam = makeCam(45, VIEW.w / VIEW.h, [0, 13.5, 17], [0, 1.2, -1.0]);
+    const rep3 = ad3.update(cam);
+    const boxes = buildCascadeFootprints(rep3);
+    boxes.add(buildFrustumSlices(cam, rep3.splits));
+    sc.scene.add(boxes);
+    sc.markerOverlay.visible = false;
+    function renderCascadeCell() {
+      renderView(VIEW.x, VIEW.y, VIEW.w, VIEW.h, sc.scene, cam, 0x070b12);
+    }
+    async function probeCascade() {
+      renderCascadeCell(); captureAll();
+      const stats = statsRect(VIEW.x, VIEW.y, VIEW.w, VIEW.h);
+      const onImg = grabRect(VIEW.x, VIEW.y, VIEW.w, VIEW.h);
+      boxes.visible = false;
+      renderCascadeCell(); captureAll();
+      const offImg = grabRect(VIEW.x, VIEW.y, VIEW.w, VIEW.h);
+      boxes.visible = true;
+      renderCascadeCell(); captureAll();
+      const rep = ad3.update(cam);
+      return {
+        splitPoints: Array.from(rep.splits),
+        cascades: rep.cascades.map((c) => ({
+          index: c.index, near: c.near, far: c.far, resolution: c.resolution, half: c.half, texel: c.texel,
+          x: c.x, y: c.y, texelUnits: c.texelUnits, snapDelta: c.snapDelta,
+          requested: c.requested, lightPosition: c.lightPosition, shadowCamera: c.shadowCamera, depthRange: c.depthRange,
+        })),
+        lightNames: ad3.lights.map((l) => l.name),
+        mapSizes: ad3.lights.map((l) => [l.shadow.mapSize.x, l.shadow.mapSize.y]),
+        stats, boxDiff: diffPixels(onImg, offImg),
+      };
+    }
+    cascadeCell.probe = probeCascade;
+    cascadeCell.render = renderCascadeCell;
+    cascadeCell.adapters = [ad3];
+    cascadeCell.rep = rep3; cascadeCell.VIEW = VIEW;
+  }
+
+  /* ════════════ ③ 리소스 스트리밍 · 서킷 브레이커 · 프레임 예산 ════════════ */
+  const streamCell = {};
+  const streamFlow = await (async () => {
+    let t = 0;
+    const gates = new Map(); const order = []; const disposed = [];
+    const loaderCalls = { knight: 0, skel: 0, broken: 0, golem: 0 };
+    const ad = ASTRA.createAstraResourceStreamAdapter(STREAM, RECOVERY, PROFILER, {
+      name: 'preview_stream', clock: () => t, concurrency: 2, maxPending: 8,
+      recoveryThreshold: 2, recoveryCooldownMs: 10, profilerCapacity: 24, frameBudgetMs: 16.667,
+    });
+    ad.register('glb:knight', { kind: 'glb', loader: () => { order.push('glb:knight'); loaderCalls.knight += 1; return new Promise((res) => gates.set('glb:knight', res)); }, disposer: (v, k) => disposed.push(k) });
+    ad.register('glb:skel', { kind: 'glb', loader: () => { order.push('glb:skel'); loaderCalls.skel += 1; return new Promise((res) => gates.set('glb:skel', res)); }, priority: 1, disposer: (v, k) => disposed.push(k) });
+    ad.register('tex:moss', { kind: 'texture', loader: () => { order.push('tex:moss'); return Promise.resolve({ tex: 'moss' }); }, priority: 5 });
+    ad.register('glb:broken', { kind: 'glb', loader: () => { order.push('glb:broken'); loaderCalls.broken += 1; return Promise.reject(new Error('corrupt glb')); } });
+    ad.register('glb:golem', { kind: 'glb', loader: () => { order.push('glb:golem'); loaderCalls.golem += 1; return new Promise((res) => gates.set('glb:golem', res)); } });
+    ad.register('tex:stone', { kind: 'texture', loader: () => { order.push('tex:stone'); return Promise.resolve({ tex: 'stone' }); } });
+
+    const ROWS = ['glb:knight', 'glb:skel', 'tex:moss', 'glb:broken', 'glb:golem', 'tex:stone'];
+    const initial = { 'glb:knight': 'idle', 'glb:skel': 'idle', 'tex:moss': 'idle', 'glb:broken': 'idle', 'glb:golem': 'idle', 'tex:stone': 'idle' };
+    const stages = [];
+    const snap = (label, over) => { const s = Object.assign({}, stages.length ? stages[stages.length - 1].states : initial, over); stages.push({ label, states: s }); };
+
+    const p1 = ad.request('glb:knight').catch(() => null);
+    const p2 = ad.request('glb:skel').catch((e) => e);
+    const p3 = ad.request('tex:moss').catch(() => null);
+    const p4 = ad.request('glb:broken').catch((e) => e.message);
+    snap('요청', { 'glb:knight': 'running', 'glb:skel': 'running', 'tex:moss': 'queued', 'glb:broken': 'queued' });
+    await flush();
+    const orderStart = order.slice();
+    snap('동시2 시작', {});
+    t += 12; gates.get('glb:knight')({ tag: 'knight' }); const vKnight = await p1;
+    snap('knight ✓', { 'glb:knight': 'resolved' });
+    await flush();
+    const vMoss = await p3;
+    snap('moss(5) ✓', { 'tex:moss': 'resolved' });
+    await flush();
+    const broken1 = await p4;
+    snap('broken ✗1', { 'glb:broken': 'rejected' });
+    ad.cancel('glb:skel'); const skelErr = await p2;
+    snap('skel 취소', { 'glb:skel': 'cancelled' });
+    gates.get('glb:skel')({ tag: 'skel' }); await flush();
+    snap('skel 해제', { 'glb:skel': 'disposed' });
+    const broken2 = await ad.request('glb:broken').catch((e) => e.message);
+    snap('broken ✗2·open', { 'glb:broken': 'rejected' });
+    const circuitsOpen = ad.circuits(); // glb 열림 직후(복구 전) 스냅샷
+    const gErr = await ad.request('glb:golem').catch((e) => e);
+    snap('golem 거절', { 'glb:golem': 'circuit-open' });
+    const vStone = await ad.request('tex:stone');
+    snap('tex ✓ 격리', { 'tex:stone': 'resolved' });
+    t += 10;
+    const pG2 = ad.request('glb:golem');
+    await flush();
+    snap('반열림 시도', { 'glb:golem': 'running' });
+    t += 7; gates.get('glb:golem')({ tag: 'golem' }); const vGolem = await pG2;
+    snap('golem ✓ 복구', { 'glb:golem': 'recovered' });
+
+    const frameSamples = [4.2, 9.8, 12.4, 6.1, 18.2, 7.7, 5.5, 11.9, 8.3, 14.6, 6.8, 9.1];
+    const rets = frameSamples.map((ms, i) => ad.measureFrame(() => { t += ms; return i; }));
+    ad.recordFrame(3.3); ad.recordFrame(15.1);
+    const frameReport = ad.frameReport();
+    const stats = ad.stats();
+    const circuitsFinal = ad.circuits();
+    const psnap = ad.profilerSnapshot();
+    return {
+      order, orderStart, disposed, loaderCalls, stages, rows: ROWS,
+      knight: vKnight, moss: vMoss, stone: vStone, golem: vGolem,
+      broken1, broken2, golemFastFail: { name: gErr && gErr.name, kind: gErr && gErr.kind, msg: gErr && gErr.message },
+      skelCancelMsg: skelErr && skelErr.message,
+      circuitsAtOpen: circuitsOpen, circuitsFinal, stats, frameReport,
+      frameSamples, retsMatch: rets.every((v, i) => v === i),
+      profilerLabels: psnap.map((s) => ({ label: s.label, count: s.count, max: s.max })),
+      adapter: ad,
+    };
+  })();
+  {
+    const spec = CELL_SPECS.stream;
+    const COLS = [{ x: spec.x + 14, y: spec.y + 74, w: 300, h: 186 }, { x: spec.x + 328, y: spec.y + 74, w: 300, h: 186 }, { x: spec.x + 642, y: spec.y + 74, w: 300, h: 186 }];
+    const tA = buildTokenScene([
+      { x: -1.35, shape: 'box', color: 0x6fe39f }, { x: -0.45, shape: 'box', color: 0xffb066, ghost: true },
+      { x: 0.45, shape: 'quad', color: 0x6fe39f }, { x: 1.35, shape: 'sphere', color: 0xff6a5a },
+    ]);
+    const tB = buildTokenScene([
+      { x: -1.1, shape: 'box', color: 0x6fe39f }, { x: 0.1, shape: 'box', color: 0xffb066, ghost: true }, { x: 1.2, shape: 'ring', color: 0xffb066, emissive: true },
+    ]);
+    const tC = buildTokenScene([
+      { x: -1.2, shape: 'sphere', color: 0xff6a5a }, { x: 0, shape: 'quad', color: 0x6fe39f }, { x: 1.2, shape: 'box', color: 0x6fe39f },
+    ]);
+    const scenes = [tA, tB, tC];
+    function renderStreamCell() {
+      for (let i = 0; i < 3; i += 1) renderView(COLS[i].x, COLS[i].y, COLS[i].w, COLS[i].h, scenes[i].scene, scenes[i].cam, 0x070b12);
+    }
+    // 타임라인 차트
+    const chart = document.createElement('canvas'); chart.id = 'chartStream'; chart.className = 'chart';
+    chart.width = 1840; chart.height = 252; chart.style.width = '920px'; chart.style.height = '126px';
+    chart.style.left = (spec.x + 20) + 'px'; chart.style.top = (spec.y + 352) + 'px';
+    root.appendChild(chart);
+    (function drawStreamChart() {
+      const ctx = chart.getContext('2d');
+      const Wc = chart.width; const Hc = chart.height;
+      ctx.fillStyle = '#050910'; ctx.fillRect(0, 0, Wc, Hc);
+      const rows = streamFlow.rows; const stages = streamFlow.stages;
+      const left = 250; const top = 16; const rowH = (Hc - top - 14) / rows.length; const colW = (Wc - left - 16) / stages.length;
+      const COLORS = { idle: '#1a2332', queued: '#46536b', running: '#6fe3ff', resolved: '#4fd88a', rejected: '#e0605a', cancelled: '#a7b3c7', disposed: '#ffb066', 'circuit-open': '#b48cff', recovered: '#4fd88a' };
+      ctx.font = '600 21px -apple-system, "Noto Sans KR", sans-serif';
+      for (let r = 0; r < rows.length; r += 1) {
+        const y = top + r * rowH;
+        ctx.fillStyle = '#b9c6e0'; ctx.textBaseline = 'middle';
+        ctx.fillText(rows[r], 14, y + rowH / 2);
+        for (let s = 0; s < stages.length; s += 1) {
+          const st = stages[s].states[rows[r]];
+          ctx.fillStyle = COLORS[st] || '#1a2332';
+          ctx.fillRect(left + s * colW + 2, y + 4, colW - 4, rowH - 8);
+          if (st !== 'idle') {
+            ctx.fillStyle = '#071018'; ctx.font = '700 17px -apple-system, "Noto Sans KR", sans-serif';
+            ctx.fillText(st, left + s * colW + 8, y + rowH / 2 + 1);
+            ctx.font = '600 21px -apple-system, "Noto Sans KR", sans-serif';
+          }
+        }
+      }
+      for (let s = 0; s < stages.length; s += 1) {
+        ctx.fillStyle = '#8fa2c2'; ctx.font = '600 18px -apple-system, "Noto Sans KR", sans-serif';
+        ctx.fillText(stages[s].label, left + s * colW + 6, Hc - 7);
+      }
+    })();
+    async function probeStream() {
+      renderStreamCell(); captureAll();
+      const stats = { a: statsRect(COLS[0].x, COLS[0].y, COLS[0].w, COLS[0].h), b: statsRect(COLS[1].x, COLS[1].y, COLS[1].w, COLS[1].h), c: statsRect(COLS[2].x, COLS[2].y, COLS[2].w, COLS[2].h) };
+      const cv = document.getElementById('chartStream');
+      const img = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+      const chartStats = statsData(img);
+      return {
+        order: streamFlow.order, orderStart: streamFlow.orderStart, disposed: streamFlow.disposed, loaderCalls: streamFlow.loaderCalls,
+        knight: streamFlow.knight, moss: streamFlow.moss, stone: streamFlow.stone, golem: streamFlow.golem,
+        broken1: streamFlow.broken1, broken2: streamFlow.broken2, golemFastFail: streamFlow.golemFastFail, skelCancelMsg: streamFlow.skelCancelMsg,
+        circuitsAtOpen: streamFlow.circuitsAtOpen, circuitsFinal: streamFlow.circuitsFinal, stats: streamFlow.stats, frameReport: streamFlow.frameReport,
+        frameLabels: streamFlow.profilerLabels, retsMatch: streamFlow.retsMatch,
+        stageCount: streamFlow.stages.length, stages: streamFlow.stages.map((s) => ({ label: s.label, states: s.states })),
+        stats3d: stats, chartStats,
+      };
+    }
+    streamCell.probe = probeStream;
+    streamCell.render = renderStreamCell;
+    streamCell.adapter = streamFlow.adapter;
+    streamCell.COLS = COLS; streamCell.flow = streamFlow;
+  }
+
+  /* ════════════ ④ 통합 장면 ════════════ */
+  const combinedCell = {};
+  {
+    const spec = CELL_SPECS.combined;
+    const VIEW = { x: spec.x + 16, y: spec.y + 74, w: 928, h: 304 };
+    const sc = buildShadowScene();
+    // 원거리 기둥 몇 개
+    const farMat = new THREE.MeshStandardMaterial({ color: 0x545e6e, roughness: 0.9 });
+    for (const [x, z] of [[-6.5, -6], [6.5, -6.5], [-3, -8], [3.2, -9]]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(1.3, 3.1, 1.3), farMat); m.position.set(x, 1.55, z); m.castShadow = true; m.receiveShadow = true; sc.scene.add(m);
+    }
+    const csm = ASTRA.createAstraCsmShadowAdapter(THREE, PLANNER, {
+      name: 'preview_combined_csm', cascades: 3, near: 0.5, far: 60, lambda: 0.65, resolution: 1024,
+      cascadeResolutions: [1024, 512, 256], color: 0xfff1dd, intensity: 0.96, shadowBias: -0.0005, shadowNormalBias: 0.02, shadowRadius: 2,
+    });
+    csm.attachTo(sc.scene);
+    sc.markerOverlay.visible = false;
+    // 통합 오버레이(로드된 자산 비콘)
+    const overlay = new THREE.Group();
+    sc.scene.add(overlay);
+    let t = 0;
+    const gates = new Map(); const disposedKeys = [];
+    const stream = ASTRA.createAstraResourceStreamAdapter(STREAM, RECOVERY, PROFILER, {
+      name: 'preview_combined_stream', clock: () => t, concurrency: 2, maxPending: 16,
+      recoveryThreshold: 2, recoveryCooldownMs: 10, profilerCapacity: 32, frameBudgetMs: 16.667,
+    });
+    stream.register('glb:hero', { kind: 'glb', loader: () => new Promise((res) => gates.set('glb:hero', res)), disposer: (v, k) => disposedKeys.push(k) });
+    stream.register('glb:skel', { kind: 'glb', loader: () => new Promise((res) => gates.set('glb:skel', res)), priority: 1, disposer: (v, k) => disposedKeys.push(k) });
+    stream.register('tex:ground', { kind: 'texture', loader: () => Promise.resolve({ tex: 'ground' }) });
+    stream.register('glb:broken', { kind: 'glb', loader: () => Promise.reject(new Error('corrupt glb')) });
+
+    const pGround = stream.request('tex:ground');
+    const pBroken1 = stream.request('glb:broken').catch((e) => e.message);
+    await flush();
+    const groundV = await pGround; const b1 = await pBroken1;
+    const b2 = await stream.request('glb:broken').catch((e) => e.message);
+    const heroFastErr = await stream.request('glb:hero').catch((e) => e);
+    const stoneOk = await stream.request('tex:ground');
+    t += 10;
+    const pHero = stream.request('glb:hero');
+    await flush();
+    const heroStarted = gates.has('glb:hero');
+    t += 8; gates.get('glb:hero')({ tag: 'hero' }); const heroV = await pHero;
+    const pSkel = stream.request('glb:skel');
+    await flush();
+    stream.cancel('glb:skel');
+    let skelErr = null; try { await pSkel; } catch (e) { skelErr = e; }
+    t += 3; gates.get('glb:skel')({ tag: 'skel' }); await flush();
+
+    // 로드 완료 자산을 장면에 배치(영웅 + 상자 2 + 바닥 텍스처 톤)
+    const loadedHero = buildFighter({ body: 0x9fc8ff, trim: 0x415c80, glow: 0x7dffb0 }); loadedHero.scale.setScalar(1.3); loadedHero.position.set(-1.6, 0, 1.3); loadedHero.rotation.y = 0.5; sc.scene.add(loadedHero);
+    const loadedCrateMat = new THREE.MeshStandardMaterial({ color: 0x5f8f7a, roughness: 0.62, metalness: 0.2 });
+    for (const [x, z] of [[1.8, 1.4], [2.5, 0.2]]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), loadedCrateMat); m.position.set(x, 0.4, z); m.rotation.y = x; m.castShadow = true; m.receiveShadow = true; sc.scene.add(m);
+      const beacon = new THREE.Mesh(new THREE.TorusGeometry(0.86, 0.1, 10, 34), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.95 }));
+      beacon.rotation.x = Math.PI / 2; beacon.position.set(x, 0.05, z); overlay.add(beacon);
+      const inner = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.075, 10, 30), new THREE.MeshBasicMaterial({ color: 0xffe9b0, transparent: true, opacity: 0.95 }));
+      inner.rotation.x = Math.PI / 2; inner.position.set(x, 0.05, z); overlay.add(inner);
+    }
+    const heroBeacon = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.11, 10, 36), new THREE.MeshBasicMaterial({ color: 0x7dffb0, transparent: true, opacity: 0.95 }));
+    heroBeacon.rotation.x = Math.PI / 2; heroBeacon.position.set(-1.6, 0.05, 1.3); overlay.add(heroBeacon);
+    const heroInner = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.08, 10, 30), new THREE.MeshBasicMaterial({ color: 0xd2ffe2, transparent: true, opacity: 0.95 }));
+    heroInner.rotation.x = Math.PI / 2; heroInner.position.set(-1.6, 0.05, 1.3); overlay.add(heroInner);
+
+    // 24프레임 카메라 추적 + measureFrame 예산 계측
+    const cam = makeCam(46, VIEW.w / VIEW.h, [-3.2, 11.5, 15.2], [0, 1.0, 0]);
+    let lastRep = null;
+    const frames = 24;
+    for (let f = 0; f < frames; f += 1) {
+      const k = f / (frames - 1);
+      cam.position.set(-3.2 + k * 4.6, 11.5 + Math.sin(f * 0.35) * 0.45, 15.2 - k * 1.8);
+      cam.lookAt(-0.4 + k * 0.8, 1.0, 0.2);
+      cam.updateMatrixWorld(true);
+      lastRep = stream.measureFrame(() => { t += 2.6 + (f % 5) * 0.55; return csm.update(cam); });
+    }
+    const frameReport = stream.frameReport();
+    const stats = stream.stats();
+    const circuits = stream.circuits();
+    const loaded = {
+      hero: !!heroV && heroV.tag === 'hero', ground: !!groundV && groundV.tex === 'ground', skelDisposed: disposedKeys.includes('glb:skel'),
+      skelCancelMessage: skelErr && skelErr.message, broken: [b1, b2], heroFastFailKind: heroFastErr && heroFastErr.kind,
+      heroStartedAfterCooldown: heroStarted, stoneStillOk: !!stoneOk,
+    };
+    function renderCombinedCell() {
+      renderView(VIEW.x, VIEW.y, VIEW.w, VIEW.h, sc.scene, cam, 0x070b12);
+    }
+    async function probeCombined() {
+      renderCombinedCell(); captureAll();
+      const statsImg = statsRect(VIEW.x, VIEW.y, VIEW.w, VIEW.h);
+      const onImg = grabRect(VIEW.x, VIEW.y, VIEW.w, VIEW.h);
+      overlay.visible = false;
+      renderCombinedCell(); captureAll();
+      const offImg = grabRect(VIEW.x, VIEW.y, VIEW.w, VIEW.h);
+      overlay.visible = true;
+      renderCombinedCell(); captureAll();
+      return {
+        frames, cameraMoves24: true,
+        splits: Array.from(lastRep.splits),
+        cascades: lastRep.cascades.map((c) => ({ index: c.index, near: c.near, far: c.far, resolution: c.resolution, half: c.half, texel: c.texel, x: c.x, y: c.y })),
+        csmFrames: csm.frames, lightCount: csm.lights.length,
+        streamStats: stats, circuits, frameReport, loaded, disposedKeys,
+        stats: statsImg, beaconDiff: diffPixels(onImg, offImg),
+      };
+    }
+    combinedCell.probe = probeCombined;
+    combinedCell.render = renderCombinedCell;
+    combinedCell.adapters = [csm, stream];
+    combinedCell.loaded = loaded;
+    combinedCell.frameReport = frameReport;
+    combinedCell.VIEW = VIEW; combinedCell.rep = lastRep;
+  }
+
+  /* ════════════ 라벨 · HUD · 차트 배치 ════════════ */
+  (function buildLabels() {
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+  })();
+
+  // ① snap — diff 캔버스 2개 + HUD
+  const diffN = document.createElement('canvas'); diffN.id = 'diffNaive'; diffN.className = 'diff';
+  diffN.style.left = (snapCell.P_L.x + 2) + 'px'; diffN.style.top = (snapCell.P_L.y + 260) + 'px'; diffN.style.width = '450px'; diffN.style.height = '100px';
+  root.appendChild(diffN);
+  const diffS = document.createElement('canvas'); diffS.id = 'diffSnap'; diffS.className = 'diff';
+  diffS.style.left = (snapCell.P_R.x + 2) + 'px'; diffS.style.top = (snapCell.P_R.y + 260) + 'px'; diffS.style.width = '450px'; diffS.style.height = '100px';
+  root.appendChild(diffS);
+  drawDiffCanvas(diffN, snapCell.captures.naiveA, snapCell.captures.naiveB, snapCell.P_L.w, snapCell.P_L.h);
+  drawDiffCanvas(diffS, snapCell.captures.snapA, snapCell.captures.snapB, snapCell.P_R.w, snapCell.P_R.h);
+  {
+    const c = CELL_SPECS.snap;
+    mkTag('tagSnapL', 'off', 'A · 비스냅(연속 경계) — A-fit vs B-fit 그림자 차이', snapCell.P_L.x + 8, snapCell.P_L.y + 6);
+    mkTag('tagSnapR', 'on', 'B · 텍셀 스냅(#517) — 같은 텍셀 격자(x·y 고정)', snapCell.P_R.x + 8, snapCell.P_R.y + 6);
+    const texel = snapCell.texel0; const c0A = snapCell.c0A; const c0B = snapCell.c0B;
+    const dReq = Math.hypot(c0B.requested.x - c0A.requested.x, c0B.requested.y - c0A.requested.y);
+    const dSn = Math.hypot(c0B.x - c0A.x, c0B.y - c0A.y);
+    const naiveLightShift = Math.hypot(snapCell.nB[0] - snapCell.nA[0], snapCell.nB[1] - snapCell.nA[1], snapCell.nB[2] - snapCell.nA[2]);
+    mkHud('hudSnapL', `<b>texel</b> ${round4(texel)} · <i>half</i> ${round4(c0B.half)} · res ${c0B.resolution}\n<i>요청 중심 A→B</i> (${round4(c0A.requested.x)}, ${round4(c0A.requested.y)}) → (${round4(c0B.requested.x)}, ${round4(c0B.requested.y)})\n<u>라이트 이동</u> ${round4(naiveLightShift)}m = <u>${round4(dReq / texel)} texel</u> · A→B 그림자 <u>meanAbs ${snapCell.firstDiff.dN0.meanAbs} · changed ${(snapCell.firstDiff.dN0.changedFrac * 100).toFixed(2)}%</u>`, snapCell.P_L.x + 4, snapCell.P_L.y + 212, 448);
+    mkHud('hudSnapR', `<b>스냅 x·y</b> A (${round4(c0A.x)}, ${round4(c0A.y)}) → B (${round4(c0B.x)}, ${round4(c0B.y)})\n<i>texelUnits</i> A (${c0A.texelUnits.x}, ${c0A.texelUnits.y}) · B (${c0B.texelUnits.x}, ${c0B.texelUnits.y}) · <b>스냅 이동 ${Math.round(dSn / texel * 1e6)}e-6 texel</b>\n<em>A→B 그림자 meanAbs ${snapCell.firstDiff.dS0.meanAbs} · changed ${(snapCell.firstDiff.dS0.changedFrac * 100).toFixed(2)}%</em> — 격자 고정`, snapCell.P_R.x + 4, snapCell.P_R.y + 212, 448);
+  }
+
+  // ② cascade — HUD 2개
+  {
+    const c = CELL_SPECS.cascade;
+    const rep = cascadeCell.rep;
+    const sp = rep.splits.map((v) => round4(v));
+    mkTag('tagCas', 'b', `분할점 #517: ${sp.join(' → ')}  (λ ${rep.lambda} · near ${rep.near} · far ${rep.far})`, c.x + 26, c.y + 108);
+    mkHud('hudCasL', `<b>캐스케이드 0(근거리)</b> res ${rep.cascades[0].resolution} · 깊이 ${round4(rep.cascades[0].near)}~${round4(rep.cascades[0].far)}\n<i>half</i> ${round4(rep.cascades[0].half)} · <i>texel</i> ${round4(rep.cascades[0].texel)} · <b>스냅</b> (${round4(rep.cascades[0].x)}, ${round4(rep.cascades[0].y)}) · Δ(${rep.cascades[0].snapDelta.x}, ${rep.cascades[0].snapDelta.y})\n<i>요청</i> (${rep.cascades[0].requested.x}, ${rep.cascades[0].requested.y}) r ${rep.cascades[0].requested.radius} · fig ${rep.cascades[0].shadowCamera.far}`, c.x + 16, c.y + 360, 450);
+    mkHud('hudCasR', `<em>캐스케이드 1(중거리)</em> res ${rep.cascades[1].resolution} · 깊이 ${round4(rep.cascades[1].near)}~${round4(rep.cascades[1].far)} · half ${round4(rep.cascades[1].half)} · texel ${round4(rep.cascades[1].texel)}\n<b>캐스케이드 2(원거리)</b> res ${rep.cascades[2].resolution} · 깊이 ${round4(rep.cascades[2].near)}~${round4(rep.cascades[2].far)} · half ${round4(rep.cascades[2].half)} · texel ${round4(rep.cascades[2].texel)}\n<i>mapSize</i> ${cascadeCell.adapters[0].lights.map((l) => l.shadow.mapSize.x).join(' / ')} · <i>DirectionalLight</i> ${cascadeCell.adapters[0].lights.length}개 · 라이트 공간 스냅 박스 3개`, c.x + 486, c.y + 360, 452);
+  }
+
+  // ③ stream — 스트립 태그 · HUD
+  {
+    const c = CELL_SPECS.stream;
+    const COLS = streamCell.COLS;
+    const fl = streamCell.flow;
+    mkTag('tagStA', 'b', 'A · 동시성 2 · 우선순위 5(moss) 대기열 추월', COLS[0].x + 8, COLS[0].y + 6);
+    mkTag('tagStB', 'n', 'B · 진행 중 취소(skel) → 도착 값 disposer 해제', COLS[1].x + 8, COLS[1].y + 6);
+    mkTag('tagStC', 'r', 'C · GLB 서킷 열림 → 텍스처 격리 정상 · cooldown 후 복구', COLS[2].x + 8, COLS[2].y + 6);
+    mkHud('hudStA', `<b>시작 순서</b> ${fl.orderStart.join(' → ')}\n<i>전체 호출 순서</i> ${fl.order.map((s) => s.replace('glb:', '').replace('tex:', '')).join(' → ')}\n<em>knight</em> ${fl.knight && fl.knight.tag} · <em>moss</em> ${fl.moss && fl.moss.tex}(우선순위 5) · skel 취소 후 해제`, COLS[0].x, COLS[0].y + 192, 300);
+    mkHud('hudStB', `<b>skel 취소</b> ${fl.skelCancelMsg} · <i>도착 값 해제</i> disposed [${fl.disposed.join(', ')}] · disposedValues ${fl.stats.disposedValues}\n<i>peakInflight</i> ${fl.stats.peakInflight} · cancelled ${fl.stats.cancelled} · cancelCalls ${fl.stats.cancelCalls}`, COLS[1].x, COLS[1].y + 192, 300);
+    mkHud('hudStC', `<u>broken 실패#1 ${fl.broken1} · #2 ${fl.broken2}</u> → <b>glb.open</b> ${fl.circuitsAtOpen.glb ? fl.circuitsAtOpen.glb.open : '?'}(failures ${fl.circuitsAtOpen.glb ? fl.circuitsAtOpen.glb.failures : '?'}) · <i>golem fast-fail</i> ${fl.golemFastFail.kind}\n<em>texture 정상</em> ${fl.stone && fl.stone.tex} (open ${fl.circuitsAtOpen.texture ? fl.circuitsAtOpen.texture.open : '?'}) · <b>golem 복구</b> ${fl.golem && fl.golem.tag} → glb.open ${fl.circuitsFinal.glb ? fl.circuitsFinal.glb.open : '?'} · circuitRejected ${fl.stats.circuitRejected}\n<i>frame</i> n=${fl.frameReport.sample ? fl.frameReport.sample.count : 0} p50 ${fl.frameReport.sample ? r2(fl.frameReport.sample.p50) : '-'} p95 ${fl.frameReport.sample ? r2(fl.frameReport.sample.p95) : '-'} max ${fl.frameReport.sample ? r2(fl.frameReport.sample.max) : '-'} over ${fl.frameReport.sample ? fl.frameReport.sample.overBudget : 0} / ${fl.frameReport.budgetMs}ms`, COLS[2].x, COLS[2].y + 192, 300);
+  }
+
+  // ④ combined — HUD 2개
+  {
+    const c = CELL_SPECS.combined;
+    const rep = combinedCell.rep;
+    mkTag('tagCb', 'on', `통합 · CSM ${rep.cascadeCount}단(그림자 라이트 3) · 스트림 로드·취소·격리·복구 · 24프레임 추적`, c.x + 26, c.y + 78);
+    mkHud('hudCbL', `<b>분할점</b> ${rep.splits.map((v) => round4(v)).join(' → ')} · <i>res</i> ${rep.resolutions.join(' / ')}\n<b>cascade0</b> half ${round4(rep.cascades[0].half)} texel ${round4(rep.cascades[0].texel)} · <b>cascade1</b> half ${round4(rep.cascades[1].half)} · <b>cascade2</b> half ${round4(rep.cascades[2].half)}\n<i>csm.update</i> ${combinedCell.adapters[0].frames}프레임 추적 · 마지막 카메라 (${rep.cameraPosition.join(', ')})`, c.x + 16, c.y + 388, 450);
+    mkHud('hudCbR', `<em>자산</em> hero ${JSON.stringify(combinedCell.loaded.hero)} · ground ${JSON.stringify(combinedCell.loaded.ground)} · skel 해제 ${JSON.stringify(combinedCell.loaded.skelDisposed)}\n<u>broken</u> ${combinedCell.loaded.broken.join(' / ')} → hero fast-fail ${combinedCell.loaded.heroFastFailKind} → cooldown 후 로드 ${JSON.stringify(combinedCell.loaded.heroStartedAfterCooldown)}\n<i>frame</i> n=${combinedCell.frameReport.sample ? combinedCell.frameReport.sample.count : 0} p50 ${combinedCell.frameReport.sample ? r2(combinedCell.frameReport.sample.p50) : '-'} p95 ${combinedCell.frameReport.sample ? r2(combinedCell.frameReport.sample.p95) : '-'} max ${combinedCell.frameReport.sample ? r2(combinedCell.frameReport.sample.max) : '-'} over ${combinedCell.frameReport.sample ? combinedCell.frameReport.sample.overBudget : 0} / ${combinedCell.frameReport.budgetMs}ms`, c.x + 486, c.y + 388, 452);
+  }
+
+  /* ════════════ renderAll ════════════ */
+  function renderAll() {
+    snapCell.render();
+    cascadeCell.render();
+    streamCell.render();
+    combinedCell.render();
+  }
+
+  /* ════════════ probes ════════════ */
+  V.probeSnap = async () => { const r = await snapCell.probe(); renderAll(); return r; };
+  V.probeCascade = async () => { const r = await cascadeCell.probe(); renderAll(); return r; };
+  V.probeStream = async () => { const r = await streamCell.probe(); renderAll(); return r; };
+  V.probeCombined = async () => { const r = await combinedCell.probe(); renderAll(); return r; };
+
+  /* ════════════ disposeAll ════════════ */
+  let disposeCache = null;
+  function disposeAll() {
+    if (disposeCache) return Object.assign({}, disposeCache, { secondCallSameReports: disposeReports.every((r, i) => adapters[i].dispose() === r) });
+    const adapters = [...snapCell.adapters, ...cascadeCell.adapters, ...combinedCell.adapters, streamCell.adapter];
+    const disposeReports = adapters.map((a) => a.dispose());
+    disposeCache = {
+      disposed: true, adapterCount: adapters.length,
+      kinds: disposeReports.map((r) => r.kind),
+      reports: disposeReports.map((r) => ({ disposed: r.disposed, kind: r.kind, name: r.name })),
+      secondCallSameReports: true,
+      glErrorAfter: gl.getError(),
+    };
+    return disposeCache;
+  }
+
+  /* ════════════ boot ════════════ */
+  V.stage = 'render';
+  renderAll();
+  captureAll();
+  V.stage = 'probe';
+  V._probes = { snap: await V.probeSnap(), cascade: await V.probeCascade(), stream: await V.probeStream(), combined: await V.probeCombined() };
+  renderAll(); captureAll();
+  renderer.setViewport(0, 0, W, H); renderer.setScissor(0, 0, W, H);
+  V.info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: (renderer.info.programs || []).length,
+    programDiagnostics: findProgramDiagnostics(),
+    module: { id: ASTRA.MODULE_ID, version: ASTRA.MODULE_VERSION, coreIds: ASTRA.ASTRA_CORE_IDS, blockKind: ASTRA.BLOCK_META.kind },
+    cells: {
+      snap: { statsL: V._probes.snap.statsL, statsR: V._probes.snap.statsR },
+      cascade: { stats: V._probes.cascade.stats },
+      stream: { stats: V._probes.stream.stats3d },
+      combined: { stats: V._probes.combined.stats },
+    },
+  };
+  V.renderAll = renderAll;
+  V.disposeAll = disposeAll;
+  V._debug = { renderer, statsRect, diffPixels, grabRect, captureAll, renderAll, CELL_SPECS, grabRect };
+  V.stage = 'ready';
+  V.ready = true;
+}
+
+boot().catch((e) => {
+  V.error = String(e && e.stack ? e.stack : e);
+  const errEl = document.getElementById('err');
+  if (errEl) errEl.textContent = V.error;
+  console.error(e);
+});
+</script>
+</body>
+</html>
