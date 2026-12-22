@@ -1,7 +1,7 @@
 // Worker-compatible dedicated ports, one active job per port. Host calls pump/tick.
 // No automatic retry: tasks must be pure; host owns payload/result size and worker script.
 export const MODULE_ID='astra_worker_task_v1';
-export const MODULE_VERSION='1.0.0';
+export const MODULE_VERSION='1.0.1';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 const int=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
 export function createWorkerTasks({createWorker,slots=2,maxPending=64,timeoutMs=5000}={}){
@@ -11,8 +11,8 @@ export function createWorkerTasks({createWorker,slots=2,maxPending=64,timeoutMs=
  function release(rec,ok,reason,value){
   if(active.get(rec.id)!==rec)return false;
   active.delete(rec.id);
-  try{rec.port.onmessage=null;rec.port.onerror=null;rec.port.onmessageerror=null;}catch{}
-  try{rec.port.terminate();}catch{}
+  if(rec.port){try{rec.port.onmessage=null;rec.port.onerror=null;rec.port.onmessageerror=null;}catch{}
+  try{rec.port.terminate();}catch{}}
   rec.resolve(Object.freeze({id:rec.id,ok,reason,value}));return true;
  }
  function submit(payload,priority=0){
@@ -35,12 +35,14 @@ export function createWorkerTasks({createWorker,slots=2,maxPending=64,timeoutMs=
    const limit=Math.min(slots-active.size,waiting.length);
    for(let i=0;i<limit&&!closed&&waiting.length;i++){
     const r=waiting.shift();let p;
+    // Reserve capacity before calling a potentially reentrant factory.
+    r.start=now;active.set(r.id,r);
     try{
      p=createWorker();
      if(!p||typeof p.postMessage!=='function'||typeof p.terminate!=='function'||used.has(p))throw Error('invalid port');
      used.add(p);
-     if(closed){try{p.terminate()}catch{};r.resolve(Object.freeze({id:r.id,ok:false,reason:'closed'}));break;}
-     r.port=p;r.start=now;active.set(r.id,r);
+     if(active.get(r.id)!==r){try{p.terminate()}catch{};continue;}
+     r.port=p;
      p.onmessage=e=>{
       if(active.get(r.id)!==r)return;
       const d=e?.data;
@@ -49,7 +51,7 @@ export function createWorkerTasks({createWorker,slots=2,maxPending=64,timeoutMs=
      };
      p.onerror=()=>release(r,false,'worker-error');
      p.onmessageerror=()=>release(r,false,'message-error');
-     p.postMessage({id:r.id,payload:r.payload});r.payload=undefined;
+     if(active.get(r.id)===r)p.postMessage({id:r.id,payload:r.payload});r.payload=undefined;
     }catch{
      if(!release(r,false,'dispatch-error'))r.resolve(Object.freeze({id:r.id,ok:false,reason:'dispatch-error'}));
     }
