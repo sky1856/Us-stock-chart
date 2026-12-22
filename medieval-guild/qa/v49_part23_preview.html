@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9.21 (23탄) preview — 이동 캡슐 CCD·근접 무기 스윕 어댑터 (#514 Advanced CCD · #516 Engine Integration QA) (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas#gl { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  canvas.chart { position: absolute; border-radius: 10px;
+                 border: 1px solid rgba(150, 170, 230, 0.22); background: rgba(5, 9, 16, 0.86); }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 10px; color: #f2f5ff; font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 37px; color: #a9b8d4; font-size: 12px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 93%; line-height: 1.42; }
+  .cell .b { position: absolute; left: 14px; bottom: 9px; color: #c4cfe6; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.70); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 5px 9px; max-width: 94%; line-height: 1.48; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .cell .b u { color: #ff9a8a; text-decoration: none; }
+  .tag { position: absolute; color: #e8eefc; font-size: 12px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 3px 7px; white-space: nowrap; }
+  .tag.off { color: #ff9a8a; border-color: rgba(255, 130, 110, 0.35); }
+  .tag.on { color: #8fffb4; border-color: rgba(110, 255, 150, 0.35); }
+  .tag.n { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag.b { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag.v { color: #d7a8ff; border-color: rgba(200, 150, 255, 0.38); }
+  .tag.r { color: #ff8f8a; border-color: rgba(255, 130, 120, 0.4); }
+  .hud { position: absolute; color: #dbe5fa; font-size: 10.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+         background: rgba(4, 8, 14, 0.66); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 6px; padding: 4px 8px; line-height: 1.52; white-space: pre-wrap; max-width: 458px; }
+  .hud b { color: #ffd27a; } .hud i { color: #8fd2ff; font-style: normal; } .hud em { color: #7dffb0; font-style: normal; }
+  .hud u { color: #ff9a8a; text-decoration: none; } .hud s { color: #ffb877; text-decoration: none; } .hud v { color: #d7a8ff; text-decoration: none; }
+  #foot { position: absolute; right: 14px; bottom: 3px; color: #55607a; font-size: 10px; letter-spacing: 0.02em; opacity: 0.85; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9.21 (차기 23탄) — 1920×1080
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping · PCFSoftShadowMap
+     · 좌상 sweep     : ① 고속 대검 휘두르기 — 정적 점 샘플(뚫림) vs 이동 캡슐 스윕 명중(#514 + 어댑터)
+     · 우상 mace      : ② 이동 보스 철퇴 vs 회피 구르기 캡슐 — 캡슐-캡슐 스윕(#514 피복 + 정밀 정련)
+     · 좌하 priority  : ③ 다중 적 스윕 우선순위 — 최초 접촉 t → priority → 거리 → id 정렬 + 타임라인
+     · 우하 combined  : ④ 통합 전투 장면 — Object3D 본 프레임 캡처 24프레임 + 보스 철퇴 vs 구르기
+     qa/smoke_darkchoco_v49_part23.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part23.png 저장 -->
+<canvas id="gl"></canvas>
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as ASTRA from '../src/dungeon/darkchoco_astra_melee_ccd_adapter_v49.js';
+import * as CCD from '../src/dungeon/astra_advanced_ccd_v1.mjs';
+const THREE = window.THREE;
+if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const W = 1920; const H = 1080;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const round4 = (v) => Math.round(v * 10000) / 10000;
+const r2 = (v) => (v === null || v === undefined || !Number.isFinite(v) ? '-' : Math.round(v * 100) / 100);
+const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const len3 = (v) => Math.hypot(v[0], v[1], v[2]);
+
+async function boot() {
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+
+  /* ════════════ 셀 배치 · 오버레이 ════════════ */
+  const CELL_SPECS = {
+    sweep: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① 고속 대검 휘두르기 — 정적 점 샘플 «뚫림» vs 이동 캡슐 스윕 «명중» (#514 Advanced CCD + 어댑터)',
+      sub: '60fps 미만·고속 휘두르기에서 프레임 끝 자세만 검사하면 검끝이 표적을 뚫고 지나가 명중을 놓친다(tunneling). #514 sweepMovingCapsule 보수 구간을 어댑터가 정밀화해 최초 접촉 t·접촉 구간·피격점을 정확히 잡는다.',
+      bottom: '<b>좌</b> 정적 점 샘플(끝 자세만) → 표적 거리 <u>2.10</u> &gt; 유효 반지름 <u>0.40</u> · <u>뚫림(miss)</u> · <em>우</em> 이동 캡슐 스윕 → <b>명중 t≈0.4318</b> · 구간 [0.4318, 0.6136] · <i>피격점</i> −0.24, 0.90, 0 · 1프레임 팁 이동 4.40m',
+    },
+    mace: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 이동 보스 철퇴 vs 회피 구르기 캡슐 — 캡슐-캡슐 스윕 (#514 보수 피복 + 선분-선분 정밀 정련)',
+      sub: '보스 철퇴(반지름 0.25)가 1프레임에 x −3→+3 을 쓸고, 구르기 캡슐(반지름 0.30)도 같은 프레임에 이동한다. 어댑터는 #514 로 방어 캡슐 중심선을 5개 구체로 보수 피복한 뒤 정밀 거리로 최초 접촉을 정련한다.',
+      bottom: '<b>좌</b> 정면 구르기 → <u>철퇴 캡슐 충돌 t≈0.4146</u> · 진입 거리 0.55 · 피격점 · <em>우</em> 측면 회피 구르기(z 1.2→3.0) → <em>clear 회피</em> · 구간 피복 패드 0.15 · coreRadius 0.70',
+    },
+    priority: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '③ 다중 적 스윕 우선순위 — 최초 접촉 t → priority → 거리 → id (동시 접촉은 priority)',
+      sub: '한 번의 대검 스윕이 3적과 겹칠 때: C(작은 적 · pri 9)와 B(pri 2)는 같은 t≈0.3409 에 접촉하고, A(pri 10)는 더 늦은 t≈0.6136 에 맞는다. 정렬은 «최초 접촉 t → priority 내림차순» — 늦게 맞는 높은 priority 가 먼저 맞는 적을 앞지르지 않는다.',
+      bottom: '<b>정렬</b> #1 <v>C (t 0.3409 · pri 9)</v> → #2 <i>B (t 0.3409 · pri 2)</i> → #3 <b>A (t 0.6136 · pri 10)</b> · best=C · <em>hitCount 3</em> · miss 0 · blocked false · 어댑터 sweepWeapon 실측',
+    },
+    combined: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '④ 통합 전투 장면 — Object3D 본 프레임 캡처 24프레임 스윙 + 보스 철퇴 vs 구르기 + 어댑터 통계',
+      sub: '영웅의 손목·검끝 두 Object3D 본을 armPivot 회전으로 24프레임 스윙시키며 매 프레임 captureFrame → sweepWeapon(등록 표적 Object3D) · 주기적으로 보스 철퇴 캡슐 vs 구르기 캡슐 검사. 모든 수치는 실제 #514 코어 호출 결과.',
+      bottom: '<b>금색</b> 영웅 검 스윕 리본 · <i>청록/보라/호박</i> 적 3종 (E1·E2·E3) · <u>주황</u> 보스 철퇴 · <em>초록</em> 회피 성공 링 · 피격 마커 · 24프레임 누적 hit·core 호출 수를 HUD 에 실측 표시',
+    },
+  };
+  const root = document.getElementById('labels');
+  const tagEls = {};
+  function mkTag(id, cls, text, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); tagEls[id] = e; return e;
+  }
+  function mkHud(id, html, x, y, maxW) {
+    const e = document.createElement('div'); e.id = id; e.className = 'hud'; e.innerHTML = html;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; if (maxW) e.style.maxWidth = maxW + 'px';
+    root.appendChild(e); return e;
+  }
+
+  /* ════════════ 공용 렌더·픽셀 유틸 ════════════ */
+  function setView(x, y, w, h) { renderer.setViewport(x, H - (y + h), w, h); renderer.setScissor(x, H - (y + h), w, h); }
+  function renderView(x, y, w, h, scene, camera, clearHex) {
+    setView(x, y, w, h);
+    renderer.setClearColor(clearHex === undefined ? 0x05070c : clearHex, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabRect(x, y, w, h) { return new Uint8ClampedArray(g2d.getImageData(x, y, w, h).data); }
+  function statsData(img) {
+    let n = 0; let sum = 0; let sum2 = 0; let bright = 0; let dark = 0;
+    let green = 0; let red = 0; let amber = 0; let cyan = 0; let gold = 0; let purple = 0; let blue = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1;
+      if (l > 195) bright += 1;
+      if (l < 30) dark += 1;
+      if (g > r + 26 && g > b + 10 && g > 120) green += 1;
+      if (r > g + 45 && r > b + 45 && r > 130) red += 1;
+      if (r > 170 && g > 110 && g < r - 20 && b < 110) amber += 1;
+      if (b > r + 35 && g > r + 15 && g > 130) cyan += 1;
+      if (r > 180 && g > 140 && b < 150 && r >= g) gold += 1;
+      if (r > 110 && b > 140 && b > g + 25 && r > g + 5) purple += 1;
+      if (b > r + 30 && b > g + 12 && b > 110) blue += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), bright: +(bright / n).toFixed(4), dark: +(dark / n).toFixed(4),
+      green: +(green / n).toFixed(4), red: +(red / n).toFixed(4), amber: +(amber / n).toFixed(4), cyan: +(cyan / n).toFixed(4),
+      gold: +(gold / n).toFixed(4), purple: +(purple / n).toFixed(4), blue: +(blue / n).toFixed(4) };
+  }
+  function statsRect(x, y, w, h) { return statsData(g2d.getImageData(x, y, w, h).data); }
+  function makeCam(fov, aspect, pos, target) {
+    const c = new THREE.PerspectiveCamera(fov, aspect, 0.1, 400);
+    c.position.set(pos[0], pos[1], pos[2]); c.lookAt(target[0], target[1], target[2]); c.updateMatrixWorld(true);
+    return c;
+  }
+  const V3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+
+  /* ════════════ 3D 빌더 ════════════ */
+  function orient(mesh, a, b) {
+    const d = sub3(b, a); const l = len3(d) || 1e-6;
+    mesh.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(d[0] / l, d[1] / l, d[2] / l));
+    return l;
+  }
+  function makeRibbon(a0, b0, a1, b1, color, opacity = 0.32, segments = 26) {
+    const pos = []; const idx = []; const col = [];
+    const c = new THREE.Color(color);
+    for (let i = 0; i <= segments; i += 1) {
+      const t = i / segments; const a = lerp3(a0, a1, t); const b = lerp3(b0, b1, t);
+      pos.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+      // v4 컬러(vertex alpha) — 손잡이 쪽은 투명, 검끝/철퇴 머리 쪽은 밝은 궤적 (슬래시 웨이브)
+      const fade = 1 - 0.55 * t;
+      col.push(c.r, c.g, c.b, 0.015);
+      col.push(c.r * 1.08, c.g * 1.06, c.b * 1.02, Math.min(1, opacity * 3.3 * fade));
+      if (i < segments) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+    g.setIndex(idx); g.computeVertexNormals();
+    const m = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, opacity: 1, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+    return new THREE.Mesh(g, m);
+  }
+  function makeTrajLine(a, b, color, opacity = 0.7) {
+    const g = new THREE.BufferGeometry().setFromPoints([V3(a), V3(b)]);
+    return new THREE.Line(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity }));
+  }
+  function makeBlade(a, b, width, color, opts = {}) {
+    const grp = new THREE.Group();
+    const gripFrac = opts.gripFrac === undefined ? 0.16 : opts.gripFrac;
+    const gripA = a; const gripB = lerp3(a, b, gripFrac);
+    const bladeA = lerp3(a, b, gripFrac); const bladeB = b;
+    const gripLen = len3(sub3(gripB, gripA)) || 0.01;
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(width * 0.42, width * 0.42, gripLen, 8),
+      new THREE.MeshStandardMaterial({ color: 0x3a2a1d, roughness: 0.8, metalness: 0.1 }));
+    orient(grip, gripA, gripB); grip.castShadow = true; grp.add(grip);
+    const bladeLen = len3(sub3(bladeB, bladeA)) || 0.01;
+    const bladeMat = new THREE.MeshStandardMaterial({ color: opts.color || color, metalness: 0.88, roughness: 0.24,
+      emissive: new THREE.Color(opts.emissive || color).multiplyScalar(opts.ghost ? 0.18 : 0.34),
+      transparent: !!opts.ghost, opacity: opts.opacity === undefined ? (opts.ghost ? 0.30 : 0.98) : opts.opacity });
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(width * 2.5, bladeLen, width * 0.55), bladeMat);
+    orient(blade, bladeA, bladeB); blade.castShadow = !opts.ghost; grp.add(blade);
+    const tipLen = Math.min(0.24, bladeLen * 0.15);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(width * 1.25, tipLen, 4), bladeMat);
+    const dir = sub3(b, a); const dl = len3(dir) || 1;
+    tip.position.set(b[0] + dir[0] / dl * tipLen * 0.35, b[1] + dir[1] / dl * tipLen * 0.35, b[2] + dir[2] / dl * tipLen * 0.35);
+    tip.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dir[0] / dl, dir[1] / dl, dir[2] / dl));
+    grp.add(tip);
+    grp.add(makeTrajLine(bladeA, bladeB, opts.edge || 0xffffff, opts.ghost ? 0.45 : 0.8));
+    return grp;
+  }
+  function makeCapsule(a, b, radius, color, opts = {}) {
+    const grp = new THREE.Group();
+    const d = sub3(b, a); const full = len3(d) || 1e-6;
+    const mid = lerp3(a, b, 0.5);
+    const cylLen = Math.max(0.001, full - 2 * radius);
+    const mat = new THREE.MeshStandardMaterial({ color, transparent: true, opacity: opts.opacity === undefined ? 0.32 : opts.opacity,
+      roughness: 0.45, metalness: 0.25, emissive: new THREE.Color(color).multiplyScalar(0.38), side: THREE.DoubleSide, depthWrite: false });
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(Math.max(0.02, radius), cylLen, 8, 20), mat);
+    body.position.set(mid[0], mid[1], mid[2]);
+    body.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(d[0] / full, d[1] / full, d[2] / full));
+    grp.add(body);
+    const lg = new THREE.BufferGeometry().setFromPoints([V3(a), V3(b)]);
+    grp.add(new THREE.Line(lg, new THREE.LineBasicMaterial({ color, transparent: true, opacity: opts.line === undefined ? 0.95 : opts.line })));
+    return grp;
+  }
+  function makeHitMarker(pos, color, scale = 1) {
+    const grp = new THREE.Group();
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.085 * scale, 14, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    core.position.set(pos[0], pos[1], pos[2]); grp.add(core);
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.18 * scale, 14, 12), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, depthWrite: false }));
+    glow.position.set(pos[0], pos[1], pos[2]); grp.add(glow);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.34 * scale, 0.035 * scale, 8, 36), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 }));
+    ring.position.set(pos[0], pos[1], pos[2]); ring.rotation.x = Math.PI / 2; grp.add(ring);
+    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.47 * scale, 0.02 * scale, 8, 36), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55 }));
+    ring2.position.set(pos[0], pos[1], pos[2]); ring2.rotation.x = Math.PI / 2; grp.add(ring2);
+    for (let i = 0; i < 4; i += 1) {
+      const a = i * Math.PI / 2 + Math.PI / 4;
+      const sp = new THREE.Mesh(new THREE.BoxGeometry(0.035 * scale, 0.4 * scale, 0.035 * scale), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85 }));
+      sp.position.set(pos[0] + Math.cos(a) * 0.34 * scale, pos[1] + Math.sin(a) * 0.34 * scale, pos[2]);
+      sp.rotation.z = a - Math.PI / 2; grp.add(sp);
+    }
+    return grp;
+  }
+  function makeEnemy(radius, color, opts = {}) {
+    const grp = new THREE.Group();
+    const h = opts.height || 1.75;
+    const bodyColor = opts.body || 0x283246;
+    const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.55, metalness: 0.35, emissive: new THREE.Color(color).multiplyScalar(0.16) });
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(Math.max(0.08, radius * 0.6), Math.max(0.2, h - radius * 1.5), 6, 18), bodyMat);
+    body.position.y = h * 0.48; body.castShadow = true; grp.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.08, radius * 0.4), 14, 12), bodyMat);
+    head.position.y = h + radius * 0.12; head.castShadow = true; grp.add(head);
+    const glowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: new THREE.Color(color), emissiveIntensity: 2.4, roughness: 0.3 });
+    for (const sx of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.022, radius * 0.075), 8, 8), glowMat);
+      eye.position.set(sx * radius * 0.16, h + radius * 0.16, radius * 0.36); grp.add(eye);
+    }
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(Math.max(0.24, radius * 1.08), Math.max(0.025, radius * 0.06), 8, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.92 }));
+    ring.rotation.x = Math.PI / 2; ring.position.y = 0.04; grp.add(ring);
+    if (opts.showHitSphere !== false) {
+      const hs = Math.max(0.1, radius);
+      const wire = new THREE.Mesh(new THREE.SphereGeometry(hs, 16, 12), new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.30 }));
+      wire.position.y = opts.hitY === undefined ? 0.9 : opts.hitY; grp.add(wire);
+    }
+    return grp;
+  }
+  function makeBoss() {
+    const grp = new THREE.Group();
+    const armor = new THREE.MeshStandardMaterial({ color: 0x2a2130, roughness: 0.5, metalness: 0.55, emissive: 0x1a0a10, emissiveIntensity: 0.8 });
+    const trim = new THREE.MeshStandardMaterial({ color: 0x8a2f2f, roughness: 0.4, metalness: 0.6, emissive: 0x431010, emissiveIntensity: 1.0 });
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.62, 1.35, 8, 20), armor); torso.position.y = 1.85; torso.castShadow = true; grp.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 18, 14), armor); head.position.y = 3.05; head.castShadow = true; grp.add(head);
+    const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xff5a3c, emissiveIntensity: 2.6 });
+    for (const sx of [-1, 1]) {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.62, 8), trim); horn.position.set(sx * 0.3, 3.48, 0); horn.rotation.z = -sx * 0.35; grp.add(horn);
+      const pad = new THREE.Mesh(new THREE.SphereGeometry(0.36, 14, 12), trim); pad.position.set(sx * 0.72, 2.52, 0); pad.castShadow = true; grp.add(pad);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), eyeMat); eye.position.set(sx * 0.15, 3.08, 0.34); grp.add(eye);
+    }
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.055, 8, 48), new THREE.MeshBasicMaterial({ color: 0xff9a6a, transparent: true, opacity: 0.85 }));
+    ring.rotation.x = Math.PI / 2; ring.position.y = 0.05; grp.add(ring);
+    return grp;
+  }
+  function makeMace(a, b, color) {
+    const grp = new THREE.Group();
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.095, len3(sub3(b, a)), 10),
+      new THREE.MeshStandardMaterial({ color: 0x3b3a44, metalness: 0.78, roughness: 0.34 }));
+    orient(shaft, a, b); shaft.castShadow = true; grp.add(shaft);
+    const headMat = new THREE.MeshStandardMaterial({ color: 0x5c5868, metalness: 0.86, roughness: 0.26, emissive: new THREE.Color(color).multiplyScalar(0.28) });
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 12), headMat); head.position.set(b[0], b[1], b[2]); head.castShadow = true; grp.add(head);
+    for (let i = 0; i < 6; i += 1) {
+      const ang = i * Math.PI / 3;
+      const sp = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.26, 6), headMat);
+      sp.position.set(b[0] + Math.cos(ang) * 0.42, b[1], b[2] + Math.sin(ang) * 0.42);
+      sp.rotation.z = -Math.PI / 2; sp.rotation.y = ang; grp.add(sp);
+    }
+    return grp;
+  }
+  function makeKnight() {
+    const grp = new THREE.Group();
+    const plate = new THREE.MeshStandardMaterial({ color: 0x9fb3d1, metalness: 0.8, roughness: 0.32, emissive: 0x0f1a2c, emissiveIntensity: 0.8 });
+    const cloth = new THREE.MeshStandardMaterial({ color: 0x2f4d7a, roughness: 0.7, metalness: 0.15, emissive: 0x0d1a30, emissiveIntensity: 0.75 });
+    for (const sx of [-1, 1]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.78, 10), cloth); leg.position.set(sx * 0.16, 0.39, 0); leg.castShadow = true; grp.add(leg);
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.32), plate); boot.position.set(sx * 0.16, 0.07, 0.04); boot.castShadow = true; grp.add(boot);
+      const sh = new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 10), plate); sh.position.set(sx * 0.36, 1.42, 0); sh.castShadow = true; grp.add(sh);
+    }
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.38, 6, 16), plate); torso.position.y = 1.14; torso.castShadow = true; grp.add(torso);
+    const tabard = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.5, 0.06), cloth); tabard.position.set(0, 0.95, 0.24); grp.add(tabard);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 14, 12), plate); head.position.y = 1.68; head.castShadow = true; grp.add(head);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.055, 0.06), new THREE.MeshStandardMaterial({ color: 0x0a0d14, emissive: 0x8fd2ff, emissiveIntensity: 0.7 }));
+    visor.position.set(0, 1.69, 0.19); grp.add(visor);
+    const cape = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.9, 0.05), cloth); cape.position.set(0, 1.2, -0.3); cape.rotation.x = 0.14; grp.add(cape);
+    return grp;
+  }
+  function makeTorch(scene, x, y, z, color = 0xffb066, intensity = 1.1) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 1.5, 8), new THREE.MeshStandardMaterial({ color: 0x3a2c22, roughness: 0.85 }));
+    pole.position.set(x, y - 0.75, z); scene.add(pole);
+    const flame = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), new THREE.MeshBasicMaterial({ color }));
+    flame.position.set(x, y + 0.12, z); scene.add(flame);
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.32, depthWrite: false }));
+    halo.position.set(x, y + 0.12, z); scene.add(halo);
+    const pl = new THREE.PointLight(color, intensity, 9, 2); pl.position.set(x, y + 0.25, z); scene.add(pl);
+  }
+  function makeArena(opts = {}) {
+    const scene = new THREE.Scene();
+    const bg = opts.bg === undefined ? 0x070a11 : opts.bg;
+    scene.background = new THREE.Color(bg);
+    scene.fog = new THREE.Fog(bg, 9.5, 27);
+    const fw = opts.w || 16; const fd = opts.d || 12;
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(fw, 0.2, fd), new THREE.MeshStandardMaterial({ color: opts.floor || 0x222c3f, roughness: 0.88, metalness: 0.08 }));
+    floor.position.y = -0.1; floor.receiveShadow = true; scene.add(floor);
+    const grid = new THREE.GridHelper(Math.max(fw, fd), Math.round(Math.max(fw, fd) * 2), 0x3a4760, 0x222b3b);
+    grid.position.y = 0.012; grid.material.transparent = true; grid.material.opacity = 0.34; scene.add(grid);
+    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x242c3c, roughness: 0.82, metalness: 0.1 });
+    for (const [px, pz] of [[-fw / 2 + 0.8, -fd / 2 + 0.8], [fw / 2 - 0.8, -fd / 2 + 0.8], [-fw / 2 + 0.8, fd / 2 - 0.8], [fw / 2 - 0.8, fd / 2 - 0.8]]) {
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.85, 3.4, 0.85), pillarMat);
+      pil.position.set(px, 1.7, pz); pil.castShadow = true; pil.receiveShadow = true; scene.add(pil);
+    }
+    scene.add(new THREE.HemisphereLight(0xb6c4e0, 0x1b1f2a, 0.82));
+    const key = new THREE.DirectionalLight(0xfff0d8, 1.65);
+    key.position.set(4.5, 8.5, 5.5); key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.camera.left = -8; key.shadow.camera.right = 8; key.shadow.camera.top = 8; key.shadow.camera.bottom = -8;
+    key.shadow.camera.near = 0.5; key.shadow.camera.far = 30; key.shadow.bias = -0.0008;
+    scene.add(key);
+    makeTorch(scene, opts.torchX === undefined ? -4.6 : opts.torchX, 2.2, -2.8, 0xffb066, 1.65);
+    makeTorch(scene, opts.torchX2 === undefined ? 4.6 : opts.torchX2, 2.2, -2.8, 0xff9a6a, 1.5);
+    return scene;
+  }
+
+  /* ════════════════════ ① 고속 대검 스윕 vs 정적 점 샘플 ════════════════════ */
+  const sweepCell = (() => {
+    const P_L = { x: 10, y: 88, w: 458, h: 276 };
+    const P_R = { x: 492, y: 88, w: 458, h: 276 };
+    const WPN = { a0: [-2.2, 0.45, 0], a1: [2.2, 0.45, 0], b0: [-2.2, 2.25, 0], b1: [2.2, 2.25, 0], radius: 0.06 };
+    const TGT = { id: 'skeleton', p0: [0.1, 0.9, 0], p1: [0.1, 0.9, 0], radius: 0.34, priority: 1 };
+    const res = ASTRA.sweepMeleeCapsuleVsSphere(CCD, WPN, TGT, {});
+    const staticPose = { a0: WPN.a1, a1: WPN.a1, b0: WPN.b1, b1: WPN.b1, radius: WPN.radius };
+    const staticRes = ASTRA.sweepMeleeCapsuleVsSphere(CCD, staticPose, TGT, {});
+    const staticDist = ASTRA.pointSegmentClosest(TGT.p0, WPN.a1, WPN.b1).distance;
+    const eff = res.effectiveRadius;
+    const weaponMaxSpeed = Math.max(len3(sub3(WPN.a1, WPN.a0)), len3(sub3(WPN.b1, WPN.b0)));
+    const cam = makeCam(40, P_L.w / P_L.h, [0.15, 2.6, 5.05], [0.16, 1.15, 0]);
+
+    function buildScene(showSweep) {
+      const sc = makeArena({ w: 14, d: 10, torchX: -4.4, torchX2: 4.4 });
+      const enemy = makeEnemy(TGT.radius, 0x8fd2ff, { height: 1.72, hitY: 0.9, body: 0x263348 });
+      enemy.position.set(0.1, 0, 0); sc.add(enemy);
+      // 검 궤적 안내선 (팁 이동 경로)
+      sc.add(makeTrajLine(WPN.b0, WPN.b1, 0x8fd2ff, showSweep ? 0.5 : 0.25));
+      sc.add(makeTrajLine(WPN.a0, WPN.a1, 0x5a6c86, 0.35));
+      if (!showSweep) {
+        // 정적 점 샘플: 프레임 끝 자세의 검만 검사 → 표적과 분리
+        sc.add(makeBlade(WPN.a1, WPN.b1, 0.075, 0xd7dbe4, { edge: 0xff8a7a, emissive: 0x7a2a22 }));
+        const miss = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.03, 8, 40), new THREE.MeshBasicMaterial({ color: 0xff6a5a, transparent: true, opacity: 0.85 }));
+        miss.rotation.x = Math.PI / 2; miss.position.set(WPN.b1[0], 0.5, 0); sc.add(miss);
+        // 검과 표적 사이 거리(뚫림) 표시선
+        sc.add(makeTrajLine([TGT.p0[0], 0.9, 0.42], [WPN.a1[0], 0.9, 0.42], 0xff6a5a, 0.9));
+        sc.add(makeTrajLine([TGT.p0[0], 0.9, 0.42], [WPN.a1[0], 0.9, 0.42], 0xffb0a0, 0.45));
+      } else {
+        sc.add(makeBlade(WPN.a0, WPN.b0, 0.075, 0x8f9bb0, { ghost: true, opacity: 0.26, edge: 0x8fd2ff }));
+        sc.add(makeBlade(WPN.a1, WPN.b1, 0.075, 0xe8edf5, { edge: 0xffd27a, emissive: 0xc98a2a }));
+        sc.add(makeRibbon(WPN.a0, WPN.b0, WPN.a1, WPN.b1, 0xffd27a, 0.30, 30));
+        sc.add(makeRibbon(WPN.a0, WPN.b0, WPN.a1, WPN.b1, 0xffb066, 0.10, 30));
+        if (res.status === 'hit') {
+          const hp = res.hitRaw.point;
+          sc.add(makeHitMarker(hp, 0xffd27a, 1.2));
+          const nm = new THREE.ArrowHelper(new THREE.Vector3(res.hitRaw.normal[0], res.hitRaw.normal[1], res.hitRaw.normal[2]), V3(hp), 0.9, 0x7dffb0, 0.22, 0.12);
+          sc.add(nm);
+        }
+      }
+      return sc;
+    }
+    const sceneL = buildScene(false);
+    const sceneR = buildScene(true);
+    function render() {
+      renderView(P_L.x, P_L.y, P_L.w, P_L.h, sceneL, cam, 0x070b12);
+      renderView(P_R.x, P_R.y, P_R.w, P_R.h, sceneR, cam, 0x070b12);
+    }
+    mkTag('tagSwL', 'off', `정적 점 샘플(t=1 끝 자세) — 거리 ${r2(staticDist)} > 유효 ${r2(eff)} · ${staticRes.status.toUpperCase()}`, P_L.x + 8, P_L.y + 6);
+    mkTag('tagSwR', 'on', `이동 캡슐 스윕(#514) — 명중 t=${round4(res.t)} · [${round4(res.tEnter)}, ${round4(res.tExit)}]`, P_R.x + 8, P_R.y + 6);
+    mkHud('hudSwL', `<b>정적 샘플</b> 검: 끝 자세 x=${WPN.a1[0]} (y ${WPN.a0[1]}~${WPN.b1[1]}) · 표적 중심 (0.1, 0.9, 0) r ${TGT.radius}\n<u>최단 거리</u> ${round4(staticDist)}m > 유효 반지름 <b>${r2(eff)}m</b> (blade ${WPN.radius} + target ${TGT.radius})\n→ #514 core <u>${staticRes.coreKind}</u> · 어댑터 <u>${staticRes.status}</u> — <u>표적을 뚫고 지나감(tunneling)</u>`, P_L.x, P_L.y + 288, 458);
+    mkHud('hudSwR', `<b>스윕(#514 + 어댑터)</b> 1프레임 팁 이동 <i>${round4(weaponMaxSpeed)}m</i> · core <b>${res.coreKind}</b> → <em>${res.status}</em> t=<b>${round4(res.t)}</b>\n<i>접촉 구간</i> [${round4(res.tEnter)}, ${round4(res.tExit)}] · span ${round4(res.contactSpan)} · 진입 거리 ${round4(res.distance)}\n<i>피격점</i> (${res.hitPoint.map(round4).join(', ')}) · 법선 (${res.normal.join(', ')}) · coreCalls ${res.coreCalls} · refined ${res.refined}`, P_R.x, P_R.y + 288, 458);
+    function probe() {
+      render(); captureAll();
+      const statsL = statsRect(P_L.x, P_L.y, P_L.w, P_L.h);
+      const statsR = statsRect(P_R.x, P_R.y, P_R.w, P_R.h);
+      return { hit: res.status === 'hit', status: res.status, coreKind: res.coreKind, coreCalls: res.coreCalls, refined: res.refined,
+        t: res.t, tEnter: res.tEnter, tExit: res.tExit, contactSpan: res.contactSpan, hitPoint: res.hitPoint, normal: res.normal,
+        distance: res.distance, effectiveRadius: res.effectiveRadius, bladeRadius: WPN.radius, targetRadius: TGT.radius,
+        staticStatus: staticRes.status, staticCoreKind: staticRes.coreKind, staticDist: round4(staticDist),
+        staticMiss: staticRes.status === 'miss' && staticDist > eff, weaponMaxSpeed: round4(weaponMaxSpeed),
+        overlay: { x: WPN.a1[0], y: WPN.b1[1] }, statsL, statsR };
+    }
+    return { render, probe, P_L, P_R };
+  })();
+
+  /* ════════════════════ ② 보스 철퇴 vs 회피 구르기 캡슐 ════════════════════ */
+  const maceCell = (() => {
+    const P_A = { x: 970, y: 88, w: 458, h: 276 };
+    const P_B = { x: 1452, y: 88, w: 458, h: 276 };
+    const MACE = { a0: [-3, 0.5, 0], a1: [3, 0.5, 0], b0: [-3, 2.2, 0], b1: [3, 2.2, 0], radius: 0.25 };
+    const ROLL_HIT = { a0: [0, 0.25, 0.2], a1: [0, 0.25, 0.2], b0: [0, 1.45, 0.2], b1: [0, 1.45, 0.2], radius: 0.3 };
+    const ROLL_DODGE = { a0: [0, 0.25, 1.2], a1: [0, 0.25, 3.0], b0: [0, 1.45, 1.2], b1: [0, 1.45, 3.0], radius: 0.3 };
+    const adapter = ASTRA.createAstraMeleeSweepAdapter(THREE, CCD, { name: 'preview_mace', capsuleSamples: 5 });
+    adapter.registerWeapon('bossMace', { bladeRadius: MACE.radius });
+    adapter.setWeaponCapsule('bossMace', { a0: MACE.a0, a1: MACE.a1, b0: MACE.b0, b1: MACE.b1 });
+    const resHit = adapter.sweepWeaponVsCapsule('bossMace', ROLL_HIT, { capsuleSamples: 5 });
+    const resDodge = adapter.sweepWeaponVsCapsule('bossMace', ROLL_DODGE, { capsuleSamples: 5 });
+    const cam = makeCam(42, P_A.w / P_A.h, [2.7, 4.25, 7.35], [0.0, 1.3, 0.95]);
+
+    function buildScene(dodge) {
+      const sc = makeArena({ w: 18, d: 13, torchX: -5.4, torchX2: 5.2 });
+      const boss = makeBoss(); boss.position.set(-2.6, 0, -1.15); boss.scale.setScalar(0.84); boss.rotation.y = 0.1; sc.add(boss);
+      sc.add(makeMace(MACE.a0, MACE.b0, 0xff9a6a)); // t=0 고스트 철퇴
+      const tHit = resHit.status === 'hit' ? resHit.hitRaw.t : 0.5;
+      const aT = lerp3(MACE.a0, MACE.a1, tHit); const bT = lerp3(MACE.b0, MACE.b1, tHit);
+      sc.add(makeMace(aT, bT, 0xffb066));
+      sc.add(makeRibbon(MACE.a0, MACE.b0, MACE.a1, MACE.b1, 0xff9a6a, 0.26, 30));
+      sc.add(makeTrajLine(MACE.b0, MACE.b1, 0xffd27a, 0.55));
+      if (!dodge) {
+        sc.add(makeCapsule(ROLL_HIT.a0, ROLL_HIT.b0, ROLL_HIT.radius, 0x8fd2ff, { opacity: 0.46 }));
+        if (resHit.status === 'hit') {
+          sc.add(makeHitMarker(resHit.hitRaw.point, 0xffd27a, 1.15));
+          sc.add(new THREE.ArrowHelper(new THREE.Vector3(resHit.hitRaw.normal[0], resHit.hitRaw.normal[1], resHit.hitRaw.normal[2]), V3(resHit.hitRaw.point), 1.0, 0x7dffb0, 0.24, 0.13));
+        }
+      } else {
+        sc.add(makeCapsule(ROLL_DODGE.a0, ROLL_DODGE.b0, ROLL_DODGE.radius, 0x8fd2ff, { opacity: 0.20, line: 0.5 }));
+        sc.add(makeCapsule(ROLL_DODGE.a1, ROLL_DODGE.b1, ROLL_DODGE.radius, 0x7dffb0, { opacity: 0.52 }));
+        sc.add(makeTrajLine([0, 0.06, 1.2], [0, 0.06, 3.0], 0x7dffb0, 0.85));
+        const safe = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.045, 8, 44), new THREE.MeshBasicMaterial({ color: 0x7dffb0, transparent: true, opacity: 0.95 }));
+        safe.rotation.x = Math.PI / 2; safe.position.set(0, 0.05, 3.0); sc.add(safe);
+      }
+      return sc;
+    }
+    const sceneA = buildScene(false); const sceneB = buildScene(true);
+    function render() {
+      renderView(P_A.x, P_A.y, P_A.w, P_A.h, sceneA, cam, 0x070b12);
+      renderView(P_B.x, P_B.y, P_B.w, P_B.h, sceneB, cam, 0x070b12);
+    }
+    mkTag('tagMcA', 'off', `A · 정면 구르기 — 캡슐 충돌 t=${round4(resHit.t)} · 거리 ${resHit.distance}`, P_A.x + 8, P_A.y + 6);
+    mkTag('tagMcB', 'on', `B · 측면 회피 구르기 — core clear · ${resDodge.status.toUpperCase()} (피격 없음)`, P_B.x + 8, P_B.y + 6);
+    mkHud('hudMcA', `<b>충돌</b> <u>hit t=${round4(resHit.t)}</u> · 구간 [${round4(resHit.tEnter)}, ${round4(resHit.tExit)}] · 진입 거리 <b>${resHit.distance}</b> (= r 0.25+0.30)\n<i>피격점</i> (${resHit.hitPoint.map(round4).join(', ')}) · 법선 (${resHit.normal.join(', ')})\n<i>#514 피복</i> samples ${resHit.samples} · 간격 ${resHit.sampleGap} · 패드 ${resHit.coveragePad} · coreRadius ${resHit.coreRadius} · coreCalls ${resHit.coreCalls} · exactNodes ${resHit.exactNodes}`, P_A.x, P_A.y + 288, 458);
+    mkHud('hudMcB', `<em>회피 성공</em> coreKind <b>${resDodge.coreKind}</b> · status <em>${resDodge.status}</em> · contact ${resDodge.contact}\n구르기 캡슐 z 1.2 → 3.0 이동 (1프레임) · 철퇴 x −3 → +3 스윕 · 유효 반지름 0.55\n→ <i>#514 보수 피복도 clear</i> · coreCalls ${resDodge.coreCalls} · t ${resDodge.t === null ? 'null' : resDodge.t} — <em>피격 없음</em>`, P_B.x, P_B.y + 288, 458);
+    function probe() {
+      render(); captureAll();
+      const statsA = statsRect(P_A.x, P_A.y, P_A.w, P_A.h);
+      const statsB = statsRect(P_B.x, P_B.y, P_B.w, P_B.h);
+      return { hitStatus: resHit.status, hitT: resHit.t, hitTExit: resHit.tExit, hitContactSpan: resHit.contactSpan,
+        hitDistance: resHit.distance, hitPoint: resHit.hitPoint, hitNormal: resHit.normal, hitCoreKind: resHit.coreKind,
+        coreCalls: resHit.coreCalls, exactNodes: resHit.exactNodes, coveragePad: resHit.coveragePad, coreRadius: resHit.coreRadius,
+        samples: resHit.samples, capsuleRadius: MACE.radius, rollRadius: ROLL_HIT.radius,
+        dodgeStatus: resDodge.status, dodgeCoreKind: resDodge.coreKind, dodgeContact: resDodge.contact, dodgeT: resDodge.t,
+        statsA, statsB };
+    }
+    return { render, probe, P_A, P_B, adapter };
+  })();
+
+  /* ════════════════════ ③ 다중 적 스윕 우선순위 ════════════════════ */
+  const priorityCell = (() => {
+    const P = { x: 12, y: 540 + 88, w: 936, h: 248 };
+    const WPN = { a0: [-2.2, 0.45, 0], a1: [2.2, 0.45, 0], b0: [-2.2, 2.25, 0], b1: [2.2, 2.25, 0], radius: 0.05 };
+    const TARGETS = [
+      { id: 'A', p0: [0.8, 0.9, 0], p1: [0.8, 0.9, 0], radius: 0.25, priority: 10 },
+      { id: 'B', p0: [-0.4, 0.9, 0], p1: [-0.4, 0.9, 0], radius: 0.25, priority: 2 },
+      { id: 'C', p0: [-0.5, 0.9, 0], p1: [-0.5, 0.9, 0], radius: 0.15, priority: 9 },
+    ];
+    const adapter = ASTRA.createAstraMeleeSweepAdapter(THREE, CCD, { name: 'preview_priority', maxHits: 0 });
+    adapter.registerWeapon('greatsword', { bladeRadius: WPN.radius });
+    adapter.setWeaponCapsule('greatsword', { a0: WPN.a0, a1: WPN.a1, b0: WPN.b0, b1: WPN.b1 });
+    const sw = adapter.sweepWeapon('greatsword', TARGETS, { maxHits: 0 });
+    const COLORS = { C: { ring: 0xd7a8ff, body: 0x322a44 }, B: { ring: 0x8fd2ff, body: 0x263348 }, A: { ring: 0xffd27a, body: 0x3d3324 } };
+    const cam = makeCam(30, P.w / P.h, [0.25, 2.15, 4.55], [0.28, 1.02, 0]);
+
+    const scene = makeArena({ w: 15, d: 8, torchX: -5.6, torchX2: 5.6 });
+    scene.add(makeBlade(WPN.a0, WPN.b0, 0.075, 0x8f9bb0, { ghost: true, opacity: 0.26, edge: 0x8fd2ff }));
+    scene.add(makeBlade(WPN.a1, WPN.b1, 0.075, 0xe8edf5, { edge: 0xffd27a, emissive: 0xc98a2a }));
+    scene.add(makeRibbon(WPN.a0, WPN.b0, WPN.a1, WPN.b1, 0xffd27a, 0.30, 30));
+    scene.add(makeRibbon(WPN.a0, WPN.b0, WPN.a1, WPN.b1, 0xffb066, 0.10, 30));
+    for (const t of TARGETS) {
+      const col = COLORS[t.id];
+      const en = makeEnemy(t.radius, col.ring, { height: t.id === 'C' ? 1.25 : 1.85, hitY: 0.9, body: col.body });
+      en.position.set(t.p0[0], 0, 0); scene.add(en);
+    }
+    const rankColor = { C: 0xd7a8ff, B: 0x8fd2ff, A: 0xffd27a };
+    sw.hits.forEach((h, i) => {
+      const hc = rankColor[h.targetId] || 0xffffff;
+      scene.add(makeHitMarker(h.hitRaw.point, hc, h.targetId === 'C' ? 0.78 : 1.0));
+      const tagY = 0.9 + (h.targetId === 'C' ? 0.42 : 0.62);
+      scene.add(new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.10, 0.05), new THREE.MeshBasicMaterial({ color: hc })));
+      const labelBar = scene.children[scene.children.length - 1];
+      labelBar.position.set(h.targetId === 'A' ? 0.8 : (h.targetId === 'C' ? -0.5 : -0.4), tagY + 0.05, 0.32);
+      // 순위 표시용 작은 구슬 체인
+      for (let k = 0; k <= i; k += 1) {
+        const bead = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), new THREE.MeshBasicMaterial({ color: hc }));
+        bead.position.set(h.targetId === 'A' ? 0.8 : (h.targetId === 'C' ? -0.5 : -0.4), tagY - k * 0.11, 0.34); scene.add(bead);
+      }
+    });
+    function render() { renderView(P.x, P.y, P.w, P.h, scene, cam, 0x070b12); }
+    // 2D 타임라인 차트
+    const chart = document.createElement('canvas'); chart.id = 'chartPriority'; chart.className = 'chart';
+    chart.style.left = '12px'; chart.style.top = (540 + 342) + 'px'; chart.style.width = '936px'; chart.style.height = '92px';
+    chart.width = 936; chart.height = 92;
+    root.appendChild(chart);
+    (function drawChart() {
+      const ctx = chart.getContext('2d');
+      const cw = chart.width; const ch = chart.height;
+      ctx.clearRect(0, 0, cw, ch);
+      ctx.fillStyle = 'rgba(5,9,16,0.92)'; ctx.fillRect(0, 0, cw, ch);
+      const x0 = 108; const x1 = cw - 24; const yMid = 16; const rowH = 19;
+      const tx = (t) => x0 + (x1 - x0) * clamp(t, 0, 1);
+      ctx.strokeStyle = 'rgba(150,170,230,0.28)'; ctx.lineWidth = 1;
+      for (let i = 0; i <= 10; i += 1) {
+        const t = i / 10; const x = tx(t);
+        ctx.beginPath(); ctx.moveTo(x, 6); ctx.lineTo(x, ch - 8); ctx.stroke();
+        ctx.fillStyle = '#7386a8'; ctx.font = '600 9.5px -apple-system, "Noto Sans KR", sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(t.toFixed(1), x, ch - 1);
+      }
+      ctx.fillStyle = '#ffd27a'; ctx.font = '800 11px -apple-system, "Noto Sans KR", sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText('대검 스윕 t 0 → 1', 12, 15);
+      ctx.fillStyle = '#8fd2ff'; ctx.font = '600 9px -apple-system, "Noto Sans KR", sans-serif';
+      ctx.fillText('검 x −2.2→2.2 ·', 12, 30); ctx.fillText('블레이드 r 0.05', 12, 42); ctx.fillText('최초 t → pri → 거리', 12, 54);
+      // 스윕 밴드
+      const band = ctx.createLinearGradient(tx(0), 0, tx(1), 0);
+      band.addColorStop(0, 'rgba(143,210,255,0.10)'); band.addColorStop(0.5, 'rgba(255,210,122,0.22)'); band.addColorStop(1, 'rgba(255,210,122,0.08)');
+      ctx.fillStyle = band; ctx.fillRect(x0, yMid - 4, x1 - x0, 8);
+      const rows = sw.hits.map((h, i) => ({ rank: i + 1, h }));
+      const rowColors = { C: '#d7a8ff', B: '#8fd2ff', A: '#ffd27a' };
+      rows.forEach(({ rank, h }, i) => {
+        const y = yMid + 14 + i * rowH;
+        const col = rowColors[h.targetId] || '#ffffff';
+        const bx0 = tx(h.tEnter); const bx1 = tx(h.tExit);
+        ctx.fillStyle = 'rgba(6,10,18,0.85)'; ctx.fillRect(x0, y - 7, x1 - x0, 15);
+        const grad = ctx.createLinearGradient(bx0, 0, bx1, 0);
+        grad.addColorStop(0, col); grad.addColorStop(1, 'rgba(255,255,255,0.35)');
+        ctx.fillStyle = grad; ctx.fillRect(bx0, y - 7, Math.max(3, bx1 - bx0), 15);
+        ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx0, y - 10); ctx.lineTo(bx0, y + 10); ctx.stroke();
+        ctx.fillStyle = '#eaf0fb'; ctx.font = '800 10.5px -apple-system, "Noto Sans KR", sans-serif'; ctx.textAlign = 'left';
+        ctx.fillText(`#${rank} ${h.targetId}`, Math.max(bx1 + 6, bx0 + 10), y + 4);
+        ctx.fillStyle = 'rgba(219,229,250,0.82)'; ctx.font = '600 9.5px -apple-system, "Noto Sans KR", sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(`pri ${h.priority} · t ${h.t.toFixed(4)}–${h.tExit.toFixed(4)}`, x1 - 4, y + 4);
+      });
+    })();
+    function chartStats() {
+      const c2 = chart.getContext('2d', { willReadFrequently: true });
+      return statsData(c2.getImageData(0, 0, chart.width, chart.height).data);
+    }
+    mkTag('tagPr', 'b', `greatsword 스윕 · 3적 · ${sw.hits.map((h, i) => `#${i + 1} ${h.targetId}(pri ${h.priority})`).join(' → ')}`, P.x + 8, P.y + 6);
+    mkHud('hudPr', `<b>정렬</b> ${sw.hits.map((h, i) => `#${i + 1} ${h.targetId} (t ${h.t} · pri ${h.priority} · 구간 [${h.tEnter}, ${h.tExit}])`).join('  →  ')}  · best <b>${sw.best ? sw.best.targetId : '-'}</b> · hitCount ${sw.hitCount} · miss ${sw.missCount} · blocked ${sw.blocked} · coreCalls ${sw.coreCalls}`, P.x, 540 + 440, 936);
+    function probe() {
+      render(); captureAll();
+      const stats = statsRect(P.x, P.y, P.w, P.h);
+      return { order: sw.hits.map((h, i) => ({ rank: i + 1, id: h.targetId, t: h.t, tEnter: h.tEnter, tExit: h.tExit, priority: h.priority,
+        distance: h.distance, contactSpan: h.contactSpan, hitPoint: h.hitPoint })),
+        best: sw.best ? sw.best.targetId : null, evaluated: sw.evaluated, hitCount: sw.hitCount, missCount: sw.missCount,
+        blocked: sw.blocked, coreCalls: sw.coreCalls, tieCB: sw.hits.length >= 2 && sw.hits[0].t === sw.hits[1].t,
+        overlap: { x0: WPN.a0[0], x1: WPN.a1[0], y0: WPN.a0[1], y1: WPN.b1[1] }, chartStats: chartStats(), stats };
+    }
+    return { render, probe, P, adapter };
+  })();
+
+  /* ════════════════════ ④ 통합 전투 장면 ════════════════════ */
+  const combinedCell = (() => {
+    const P = { x: 972, y: 540 + 88, w: 936, h: 300 };
+    const adapter = ASTRA.createAstraMeleeSweepAdapter(THREE, CCD, { name: 'preview_combined', maxHits: 0 });
+    // 영웅: Object3D 본 계층 (armPivot → wristBone → tipBone)
+    const heroPos = [-2.8, 0, 0.8];
+    const pivotY = 1.05;
+    const heroRig = new THREE.Group(); heroRig.position.set(heroPos[0], 0, heroPos[2]);
+    const armPivot = new THREE.Object3D(); armPivot.position.set(0, pivotY, 0); heroRig.add(armPivot);
+    const wristBone = new THREE.Object3D(); wristBone.position.set(0, 0, -0.1); armPivot.add(wristBone);
+    const tipBone = new THREE.Object3D(); tipBone.position.set(0, 0, -1.8); wristBone.add(tipBone);
+    heroRig.updateMatrixWorld(true);
+    adapter.registerWeapon('heroSword', { wrist: wristBone, tip: tipBone, bladeRadius: 0.07 });
+    // 적 3종 (표적 Object3D 는 torso 높이 y=pivotY 에 둔다 · 시각체는 지면 y=0)
+    const enemyDefs = [
+      { id: 'E1', angle: -0.95, r: 1.52, radius: 0.35, priority: 2, color: 0x8fd2ff, body: 0x263348, height: 1.78 },
+      { id: 'E2', angle: -0.62, r: 1.60, radius: 0.35, priority: 9, color: 0xd7a8ff, body: 0x322a44, height: 1.86 },
+      { id: 'E3', angle: -0.33, r: 1.55, radius: 0.35, priority: 5, color: 0x7dffb0, body: 0x243a2f, height: 1.72 },
+    ];
+    for (const e of enemyDefs) {
+      e.x = heroPos[0] - Math.sin(e.angle) * e.r;
+      e.z = heroPos[2] - Math.cos(e.angle) * e.r;
+      const anchor = new THREE.Object3D(); anchor.position.set(e.x, pivotY, e.z);
+      adapter.registerTarget(e.id, { object: anchor, radius: e.radius, priority: e.priority });
+    }
+    // 보스 철퇴(캡슐) — 통합 검사용 무기 등록
+    const MACE = { a0: [-3, 0.5, 0], a1: [3, 0.5, 0], b0: [-3, 2.2, 0], b1: [3, 2.2, 0], radius: 0.25 };
+    adapter.registerWeapon('bossMace', { bladeRadius: MACE.radius });
+    const ROLL_HIT = { a0: [0, 0.25, 0.2], a1: [0, 0.25, 0.2], b0: [0, 1.45, 0.2], b1: [0, 1.45, 0.2], radius: 0.3 };
+    const ROLL_DODGE = { a0: [0, 0.25, 1.2], a1: [0, 0.25, 3.5], b0: [0, 1.45, 1.2], b1: [0, 1.45, 3.5], radius: 0.3 };
+    const rollPlan = { 4: ROLL_HIT, 8: ROLL_DODGE, 12: ROLL_DODGE, 20: ROLL_HIT };
+    const sim = { frames: 24, swings: 3, heroHits: 0, heroHitFrames: 0, distinctHits: {}, maxTipSpeed: 0, bestHit: null,
+      rollTrials: 0, rollHits: 0, rollMisses: 0, rollHitTimes: [], rollDodgeKinds: [], blockedFrames: 0, coreCalls: 0,
+      lastSwing: null };
+    let lastPrevA = null; let lastPrevB = null; let lastCurrA = null; let lastCurrB = null;
+    let showcase = null;
+    for (let f = 0; f < sim.frames; f += 1) {
+      const cycle = Math.floor(f / 8); const phase = f % 8;
+      const dirSign = cycle % 2 === 0 ? 1 : -1;
+      const ang = -1.3 * dirSign + dirSign * phase * (2.6 / 7);
+      armPivot.rotation.y = ang;
+      heroRig.updateMatrixWorld(true);
+      const snap = adapter.captureFrame();
+      const sw = adapter.sweepWeapon('heroSword', undefined, { maxHits: 0 });
+      sim.coreCalls += sw.coreCalls;
+      if (sw.blocked) sim.blockedFrames += 1;
+      const wSnap = snap.weapons.find((w) => w.id === 'heroSword');
+      if (wSnap) {
+        lastPrevA = wSnap.a0.slice(); lastPrevB = wSnap.b0.slice(); lastCurrA = wSnap.a1.slice(); lastCurrB = wSnap.b1.slice();
+        if (wSnap.tipSpeed > sim.maxTipSpeed) sim.maxTipSpeed = wSnap.tipSpeed;
+      }
+      if (sw.hits.length > 0) {
+        sim.heroHitFrames += 1;
+        sim.heroHits += sw.hits.length;
+        for (const h of sw.hits) {
+          sim.distinctHits[h.targetId] = (sim.distinctHits[h.targetId] || 0) + 1;
+          if (!sim.bestHit || h.t < sim.bestHit.t) sim.bestHit = { frame: f, targetId: h.targetId, t: h.t, priority: h.priority, hitPoint: h.hitPoint, normal: h.normal };
+        }
+        sim.lastSwing = { frame: f, hits: sw.hits.map((h) => ({ targetId: h.targetId, t: h.t, priority: h.priority })), prevA: lastPrevA, prevB: lastPrevB, currA: lastCurrA, currB: lastCurrB };
+        if (!showcase || (f % 8 >= 2 && f % 8 <= 5)) showcase = { frame: f, prevA: lastPrevA.slice(), prevB: lastPrevB.slice(), currA: lastCurrA.slice(), currB: lastCurrB.slice() };
+      }
+      if (rollPlan[f]) {
+        adapter.setWeaponCapsule('bossMace', { a0: MACE.a0, a1: MACE.a1, b0: MACE.b0, b1: MACE.b1 });
+        const rr = adapter.sweepWeaponVsCapsule('bossMace', rollPlan[f], { capsuleSamples: 5 });
+        sim.coreCalls += rr.coreCalls;
+        sim.rollTrials += 1;
+        if (rr.status === 'hit') { sim.rollHits += 1; sim.rollHitTimes.push(rr.t); } else { sim.rollMisses += 1; sim.rollDodgeKinds.push(rr.coreKind); }
+      }
+    }
+    const statsAdapter = adapter.stats();
+    const distinctCount = Object.keys(sim.distinctHits).length;
+
+    // ── 장면(디오라마): 최종 자세의 영웅 + 적 3종 + 보스 + 철퇴 궤적 + 회피 구르기 경로 ──
+    const scene = makeArena({ w: 18, d: 12, torchX: -5.8, torchX2: 5.6 });
+    const heroModel = makeKnight(); heroModel.position.set(heroPos[0], 0, heroPos[2]); heroModel.rotation.y = Math.PI * 0.72; scene.add(heroModel);
+    // 영웅이 들고 있는 대검(디오라마용 정적 자세 · 시뮬레이션 좌표와 별개 장식)
+    scene.add(makeBlade([heroPos[0] + 0.42, 1.06, heroPos[2] - 0.32], [heroPos[0] + 1.12, 2.42, heroPos[2] - 0.72], 0.095, 0xe8edf5, { edge: 0xffd27a, emissive: 0xc98a2a, gripFrac: 0.2 }));
+    // 영웅 검: 마지막 스윙 리본 + 고스트/현재 검
+    const show = showcase || (lastPrevA ? { prevA: lastPrevA, prevB: lastPrevB, currA: lastCurrA, currB: lastCurrB } : null);
+    if (show) {
+      scene.add(makeBlade(show.prevA, show.prevB, 0.085, 0x8f9bb0, { ghost: true, opacity: 0.30, edge: 0x8fd2ff }));
+      scene.add(makeBlade(show.currA, show.currB, 0.085, 0xe8edf5, { edge: 0xffd27a, emissive: 0xc98a2a }));
+      scene.add(makeRibbon(show.prevA, show.prevB, show.currA, show.currB, 0xffd27a, 0.30, 28));
+      scene.add(makeRibbon(show.prevA, show.prevB, show.currA, show.currB, 0xffb066, 0.10, 28));
+      scene.add(makeTrajLine(show.prevB, show.currB, 0xffd27a, 0.85));
+    }
+    for (const e of enemyDefs) {
+      const en = makeEnemy(e.radius, e.color, { height: e.height, hitY: pivotY, body: e.body });
+      en.position.set(e.x, 0, e.z); scene.add(en);
+      // 적별 피격 마커 (실제 시뮬레이션에서 맞은 적만)
+      if (sim.distinctHits[e.id]) {
+        const hp = [e.x, pivotY, e.z];
+        // hitPoint 는 표적 중심 방향 마커 대신 적 중심 위 잔상 링으로 표시
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.035, 8, 36), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9 }));
+        ring.rotation.x = Math.PI / 2; ring.position.set(e.x, pivotY + 0.05, e.z); scene.add(ring);
+        const core = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 10), new THREE.MeshBasicMaterial({ color: 0xffffff })); core.position.set(hp[0], hp[1], hp[2]); scene.add(core);
+      }
+    }
+    // 보스 + 철퇴 스윕 아크(오른쪽 뒤)
+    const boss = makeBoss(); boss.position.set(2.35, 0, -1.15); boss.scale.setScalar(0.9); boss.rotation.y = 0.4; scene.add(boss);
+    const maceA0 = [0.7, 0.55, -0.5]; const maceA1 = [3.7, 0.55, -0.5]; const maceB0 = [0.7, 2.25, -0.5]; const maceB1 = [3.7, 2.25, -0.5];
+    scene.add(makeMace(maceA0, maceB0, 0xff9a6a));
+    scene.add(makeMace(lerp3(maceA0, maceA1, 0.42), lerp3(maceB0, maceB1, 0.42), 0xffb066));
+    scene.add(makeRibbon(maceA0, maceB0, maceA1, maceB1, 0xff9a6a, 0.30, 26));
+    scene.add(makeCapsule([1.95, 0.25, -0.15], [1.95, 1.45, -0.15], ROLL_HIT.radius, 0x8fd2ff, { opacity: 0.32 }));
+    scene.add(makeCapsule([1.95, 0.25, 3.1], [1.95, 1.45, 3.1], 0.3, 0x7dffb0, { opacity: 0.42 }));
+    scene.add(makeTrajLine([1.95, 0.06, 0.85], [1.95, 0.06, 3.1], 0x7dffb0, 0.85));
+    const safe = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.045, 8, 40), new THREE.MeshBasicMaterial({ color: 0x7dffb0, transparent: true, opacity: 0.9 }));
+    safe.rotation.x = Math.PI / 2; safe.position.set(1.95, 0.05, 3.1); scene.add(safe);
+    // 전체 스윙 궤적 호(arc) 안내
+    for (let k = 0; k <= 12; k += 1) {
+      const a = -1.3 + (k / 12) * 2.6; const x = heroPos[0] + Math.sin(a) * 1.86; const z = heroPos[2] + Math.cos(a) * 1.86;
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 6), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.55 }));
+      dot.position.set(x, pivotY, z); scene.add(dot);
+    }
+    const cam = makeCam(34, P.w / P.h, [-0.3, 4.1, 8.7], [-0.95, 1.05, 0.0]);
+    function render() { renderView(P.x, P.y, P.w, P.h, scene, cam, 0x070b12); }
+    mkTag('tagCb', 'on', `통합 24프레임 · 스윙 3회 · heroHits ${sim.heroHits} (적 ${distinctCount}종) · 철퇴 hit ${sim.rollHits}/miss ${sim.rollMisses} · coreCalls ${sim.coreCalls}`, P.x + 8, P.y + 6);
+    mkHud('hudCbL', `<b>영웅 검 스윕</b> Object3D 본(armPivot→wristBone→tipBone) 24프레임 captureFrame → sweepWeapon\n최대 팁 이동 <i>${round4(sim.maxTipSpeed)} m/프레임</i> · 명중 프레임 ${sim.heroHitFrames} · 총 hit <b>${sim.heroHits}</b> · 적 ${distinctCount}종 (${Object.keys(sim.distinctHits).join(', ')})\n최초 명중 <b>frame ${sim.bestHit ? sim.bestHit.frame : '-'} ${sim.bestHit ? sim.bestHit.targetId : '-'} t=${sim.bestHit ? round4(sim.bestHit.t) : '-'}</b> · blocked 프레임 ${sim.blockedFrames}`, P.x, P.y + 312, 458);
+    mkHud('hudCbR', `<b>보스 철퇴 vs 구르기</b> 4회 검사 (frames 4·8·12·20) → hit <u>${sim.rollHits}</u> · miss(회피) <em>${sim.rollMisses}</em> (${sim.rollDodgeKinds.join(', ')})\n철퇴 hit t = [${sim.rollHitTimes.map(round4).join(', ')}] · 샘플 5 구체 피복 · 1프레임\n<i>어댑터 통계</i> frames ${statsAdapter.frames} · sweeps ${statsAdapter.sweeps} · capsuleSweeps ${statsAdapter.capsuleSweeps} · coreCalls ${statsAdapter.coreCalls} · hits ${statsAdapter.hits} · unresolved ${statsAdapter.unresolved}`, P.x + 478, P.y + 312, 458);
+    function probe() {
+      render(); captureAll();
+      const stats = statsRect(P.x, P.y, P.w, P.h);
+      return { frames: sim.frames, swings: sim.swings, heroHits: sim.heroHits, heroHitFrames: sim.heroHitFrames,
+        distinctTargets: Object.keys(sim.distinctHits), distinctCount, maxTipSpeed: round4(sim.maxTipSpeed),
+        bestHit: sim.bestHit, rollTrials: sim.rollTrials, rollHits: sim.rollHits, rollMisses: sim.rollMisses,
+        rollHitTimes: sim.rollHitTimes.map(round4), rollDodgeKinds: sim.rollDodgeKinds, blockedFrames: sim.blockedFrames,
+        coreCalls: sim.coreCalls, adapterStats: statsAdapter, stats };
+    }
+    return { render, probe, P, adapter };
+  })();
+
+  /* ════════════ 라벨(.cell 제목·하단 바) ════════════ */
+  for (const key of Object.keys(CELL_SPECS)) {
+    const s = CELL_SPECS[key];
+    const d = document.createElement('div'); d.className = 'cell';
+    d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+    const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+    const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+    const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+    d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+  }
+  const foot = document.createElement('div'); foot.id = 'foot';
+  foot.textContent = 'darkchoco 3D engine v4.9.21 (23탄) · darkchoco_astra_melee_ccd_adapter_v49 · #514 Advanced CCD + #516 Engine Integration QA';
+  root.appendChild(foot);
+
+  /* ════════════ renderAll · probes · disposeAll ════════════ */
+  function renderAll() {
+    sweepCell.render();
+    maceCell.render();
+    priorityCell.render();
+    combinedCell.render();
+  }
+  V.probeSweep = () => { const r = sweepCell.probe(); renderAll(); return r; };
+  V.probeMace = () => { const r = maceCell.probe(); renderAll(); return r; };
+  V.probePriority = () => { const r = priorityCell.probe(); renderAll(); return r; };
+  V.probeCombined = () => { const r = combinedCell.probe(); renderAll(); return r; };
+
+  let disposeCache = null;
+  function disposeAll() {
+    const adapters = [maceCell.adapter, priorityCell.adapter, combinedCell.adapter];
+    if (disposeCache) {
+      return Object.assign({}, disposeCache, { secondCallSameReports: disposeCache.reports.every((r, i) => adapters[i].dispose() === disposeCache.rawReports[i]) });
+    }
+    const raw = adapters.map((a) => a.dispose());
+    disposeCache = {
+      disposed: true, adapterCount: adapters.length,
+      kinds: raw.map((r) => r.kind),
+      reports: raw.map((r) => ({ disposed: r.disposed, kind: r.kind, name: r.name, weaponsCleared: r.weaponsCleared, targetsCleared: r.targetsCleared })),
+      rawReports: raw,
+      secondCallSameReports: true,
+      glErrorAfter: gl.getError(),
+    };
+    return disposeCache;
+  }
+
+  /* ════════════ boot ════════════ */
+  V.stage = 'render';
+  renderAll();
+  captureAll();
+  V.stage = 'probe';
+  const pSweep = V.probeSweep();
+  const pMace = V.probeMace();
+  const pPriority = V.probePriority();
+  const pCombined = V.probeCombined();
+  renderAll(); captureAll();
+  renderer.setViewport(0, 0, W, H); renderer.setScissor(0, 0, W, H);
+  V.info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: (renderer.info.programs || []).length,
+    programDiagnostics: findProgramDiagnostics(),
+    module: { id: ASTRA.MODULE_ID, version: ASTRA.MODULE_VERSION, coreIds: ASTRA.ASTRA_CORE_IDS, blockKind: ASTRA.BLOCK_META.kind },
+    cells: {
+      sweep: { statsL: pSweep.statsL, statsR: pSweep.statsR },
+      mace: { statsA: pMace.statsA, statsB: pMace.statsB },
+      priority: { stats: pPriority.stats, chartStats: pPriority.chartStats },
+      combined: { stats: pCombined.stats },
+    },
+  };
+  V._probes = { sweep: pSweep, mace: pMace, priority: pPriority, combined: pCombined };
+  V.renderAll = renderAll;
+  V.disposeAll = disposeAll;
+  V._debug = { renderer, statsRect, grabRect, captureAll, renderAll, CELL_SPECS };
+  V.stage = 'ready';
+  V.ready = true;
+}
+
+boot().catch((e) => {
+  V.error = String(e && e.stack ? e.stack : e);
+  const errEl = document.getElementById('err');
+  if (errEl) errEl.textContent = V.error;
+  console.error(e);
+});
+</script>
+</body>
+</html>
