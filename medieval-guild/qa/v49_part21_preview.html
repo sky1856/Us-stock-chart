@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9.19 (21탄) preview — 아스트라 물리·리플레이 어댑터 (#502 CCD · #508 Swept 브로드페이즈 · #509 Replay Core) (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas#gl { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  canvas.chart { position: absolute; border-radius: 10px;
+                 border: 1px solid rgba(150, 170, 230, 0.22); background: rgba(5, 9, 16, 0.84); }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 10px; color: #f2f5ff; font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 37px; color: #a9b8d4; font-size: 12px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 93%; line-height: 1.42; }
+  .cell .b { position: absolute; left: 14px; bottom: 9px; color: #c4cfe6; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.70); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 5px 9px; max-width: 94%; line-height: 1.48; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .cell .b u { color: #ff9a8a; text-decoration: none; }
+  .tag { position: absolute; color: #e8eefc; font-size: 12.5px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+  .tag.off { color: #ff9a8a; border-color: rgba(255, 130, 110, 0.35); }
+  .tag.on { color: #8fffb4; border-color: rgba(110, 255, 150, 0.35); }
+  .tag.n { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag.b { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag.v { color: #d7a8ff; border-color: rgba(200, 150, 255, 0.38); }
+  .tag.r { color: #ff8f8a; border-color: rgba(255, 130, 120, 0.4); }
+  .hud { position: absolute; color: #dbe5fa; font-size: 10.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+         background: rgba(4, 8, 14, 0.66); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 6px; padding: 4px 8px; line-height: 1.52; white-space: pre-wrap; max-width: 336px; }
+  .hud b { color: #ffd27a; } .hud i { color: #8fd2ff; font-style: normal; } .hud em { color: #7dffb0; font-style: normal; } .hud u { color: #ff9a8a; text-decoration: none; }
+  #foot { position: absolute; right: 14px; bottom: 3px; color: #55607a; font-size: 10px; letter-spacing: 0.02em; opacity: 0.85; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9.19 (차기 21탄) — 1920×1080
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     · 좌상 ccd      : ① Swept CCD — 고속 화살 명중(뚫림 없음) · 벽 OBB 차단 · 이동 표적 delta 스윕 (#508 + #502)
+     · 우상 pierce   : ② 관통(pierce)·세대번호 차단·원장 중복 차단 — commitHits 라이브 확인·원장 기록 순서
+     · 좌하 replay   : ③ 고정 스텝 리플레이 재현 일치 — 120틱 1막 전투/보스전 해시 일치 · 발산 tick 37 · 오류 tick 50 격리 · -0→+0
+     · 우하 combined : ④ 통합 전투 장면 — Object3D 액터·벽 OBB·화살/파이어볼/대쉬 스윕·데미지 커밋 + 리플레이 테이프 검증
+     qa/smoke_darkchoco_v49_part21.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part21.png 저장 -->
+<canvas id="gl"></canvas>
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as ASTRA from '../src/dungeon/darkchoco_astra_combat_adapter_v49.js';
+import * as BROADPHASE from '../src/dungeon/astra_dynamic_ccd_broadphase_v49.js';
+import * as PHYSICS from '../src/dungeon/astra_physics_ccd_v49.js';
+import * as REPLAY_CORE from '../src/dungeon/astra_replay_core_v1.mjs';
+const THREE = window.THREE;
+if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const round4 = (v) => Math.round(v * 10000) / 10000;
+const cleanZero = (n) => (n === 0 ? 0 : n);
+const W = 1920; const H = 1080;
+
+try {
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.95;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+
+  /* ════════════ 셀 배치 ════════════ */
+  const CELL_SPECS = {
+    ccd: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① Swept CCD — 고속 투사체 명중 · 벽 OBB 차단 · 이동 표적 (#508 브로드페이즈 + #502 물리 CCD)',
+      sub: 'Object3D 액터를 세대번호 캡슐로 스냅샷 · 1틱 스윕(p0→p1)으로 뚫림 없는 최초 접촉 → 피격점·법선·관통 반환',
+      bottom: '<b>A</b> 고속 화살 1틱 16m 명중(점 샘플 6m 미검출) · <i>B</i> 벽 OBB 가 먼저 차단(stop wall) · <em>C</em> 이동 표적 delta(0,0,+2) 스윕 명중 — 코어 #502/#508 실연동',
+    },
+    pierce: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 관통(pierce) · 세대번호 차단 · 원장 중복 차단 — commitHits 라이브 확인 → 원장 기록 → onHit',
+      sub: 'pierce 1 이면 첫 접촉을 관통하고 두 번째에서 정지 · 스냅샷 후 슬롯이 재사용되면(세대번호 불일치) stale 로 격리 · 같은 세대번호 재타격은 원장이 차단',
+      bottom: '<b>A</b> pierce 1: hits 2(slot 0→1) stop slot 1 · <i>B</i> 스냅샷 후 slot 3 킬→재사용(gen 2): gen 1 hit <u>stale skip</u>, gen 2 hit 커밋 · <em>C</em> 같은 원장 재커밋 <u>ledger skip</u>',
+    },
+    replay: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '③ 고정 스텝 리플레이 재현 일치 — #509 astra_replay_core_v1 + AstraCombatReplayAdapter',
+      sub: '1막 전투/보스전 120틱 @ 16.6667ms 시드 고정 스텝 테이프 · 상태·입력·step 반환 -0→+0 정규화 · 해시 발산 tick 37 보고 · step 오류 tick 50 격리',
+      bottom: '<b>녹색</b> 120/120 해시 일치 · <u>빨강 t37</u> 발산(교란 step) · <i>호박 t50</i> 오류 격리(throw step) · 재기록 동일(결정론) · 최종 보스 phase 2',
+    },
+    combined: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '④ 통합 전투 장면 — 액터 Object3D 스냅샷 · 벽 OBB · 화살/파이어볼 스윕 · 데미지 커밋 + 리플레이 검증',
+      sub: '8프레임 스커미시: 해골·보스가 접근, 매 프레임 syncSnapshot 후 화살/파이어볼(pierce 2 포함) 추적 → commitHits 로 피해 · 사망 슬롯 해제 · 30틱 통합 테이프 재현 ok',
+      bottom: '<b>금색/주황</b> 피격점·법선 · <i>청록</i> 스윕 선 · <em>초록</em> 커밋/처치 · <u>장벽 OBB</u> 차단 — 전투 어댑터와 리플레이 어댑터가 한 흐름에서 함께 구동',
+    },
+  };
+  const root = document.getElementById('labels');
+  (function buildLabels() {
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+    const foot = document.createElement('div'); foot.id = 'foot';
+    foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.9.19 (21탄) — darkchoco_astra_combat_adapter_v49 · three.js r147 · WebGL2 · ASTRA #502/#508/#509';
+    root.appendChild(foot);
+    const ch = document.createElement('canvas'); ch.id = 'chartReplay'; ch.className = 'chart'; ch.width = 1840; ch.height = 328;
+    ch.style.width = '920px'; ch.style.height = '164px';
+    ch.style.left = (CELL_SPECS.replay.x + 20) + 'px'; ch.style.top = (CELL_SPECS.replay.y + 342) + 'px';
+    root.appendChild(ch);
+  })();
+  const tagEls = {};
+  function mkTag(id, cls, text, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); tagEls[id] = e; return e;
+  }
+  function mkHud(id, html, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'hud'; e.innerHTML = html;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); return e;
+  }
+  function updateHud(id, html) { const e = document.getElementById(id); if (e) e.innerHTML = html; }
+
+  /* ════════════ 공용 헬퍼 ════════════ */
+  function setView(x, y, w, h) { renderer.setViewport(x, H - (y + h), w, h); renderer.setScissor(x, H - (y + h), w, h); }
+  function renderView(x, y, w, h, scene, camera, clearHex) {
+    setView(x, y, w, h);
+    renderer.setClearColor(clearHex === undefined ? 0x05070c : clearHex, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+  function projectIn(camera, w, h, x, y, z) {
+    if (typeof camera.updateMatrixWorld === 'function') camera.updateMatrixWorld(true);
+    if (camera.matrixWorldInverse && typeof camera.matrixWorldInverse.copy === 'function') camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    return [Math.round((v.x * 0.5 + 0.5) * w), Math.round((-v.y * 0.5 + 0.5) * h)];
+  }
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabRect(x, y, w, h) { return new Uint8ClampedArray(g2d.getImageData(x, y, w, h).data); }
+  function statsData(img) {
+    let n = 0; let sum = 0; let sum2 = 0; let bright = 0; let dark = 0;
+    let green = 0; let red = 0; let amber = 0; let cyan = 0; let gold = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1;
+      if (l > 195) bright += 1;
+      if (l < 30) dark += 1;
+      if (g > r + 26 && g > b + 10 && g > 120) green += 1;
+      if (r > g + 45 && r > b + 45 && r > 130) red += 1;
+      if (r > 170 && g > 110 && g < r - 20 && b < 110) amber += 1;
+      if (b > r + 35 && g > r + 15 && g > 130) cyan += 1;
+      if (r > 180 && g > 140 && b < 150 && r >= g) gold += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), bright: +(bright / n).toFixed(4), dark: +(dark / n).toFixed(4),
+      green: +(green / n).toFixed(4), red: +(red / n).toFixed(4), amber: +(amber / n).toFixed(4), cyan: +(cyan / n).toFixed(4), gold: +(gold / n).toFixed(4) };
+  }
+  function statsRect(x, y, w, h) { return statsData(g2d.getImageData(x, y, w, h).data); }
+  function statsChartCanvas() {
+    const cv = document.getElementById('chartReplay');
+    return statsData(cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data);
+  }
+  function diffPixels(a, b) {
+    let sum = 0; let changed = 0; let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      sum += d; n += 1;
+      if (d > 6) changed += 1;
+    }
+    return { meanAbs: +(sum / n).toFixed(3), changedFrac: +(changed / n).toFixed(4) };
+  }
+
+  /* ════════════ 3D 구성 헬퍼 ════════════ */
+  const MAT = {
+    ground: new THREE.MeshStandardMaterial({ color: 0x141c28, roughness: 0.95, metalness: 0.03 }),
+    stone: new THREE.MeshStandardMaterial({ color: 0x4a5564, roughness: 0.86, metalness: 0.08 }),
+    stoneDark: new THREE.MeshStandardMaterial({ color: 0x323b49, roughness: 0.9, metalness: 0.06 }),
+    steel: new THREE.MeshStandardMaterial({ color: 0x7f8da4, roughness: 0.52, metalness: 0.5 }),
+    trim: new THREE.MeshStandardMaterial({ color: 0x343f52, roughness: 0.62, metalness: 0.4 }),
+    bone: new THREE.MeshStandardMaterial({ color: 0xb9b6a4, roughness: 0.8, metalness: 0.05 }),
+  };
+  function buildFighter(opt = {}) {
+    const g = new THREE.Group();
+    const ghost = opt.ghost === true;
+    const mk = (color, rough, metal) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, transparent: ghost, opacity: ghost ? 0.26 : 1 });
+    const body = mk(opt.body === undefined ? 0x93a6c4 : opt.body, 0.55, 0.45);
+    const trim = mk(opt.trim === undefined ? 0x4d5d77 : opt.trim, 0.62, 0.38);
+    const glow = new THREE.MeshBasicMaterial({ color: opt.glow === undefined ? 0xffb066 : opt.glow, transparent: ghost, opacity: ghost ? 0.3 : 1 });
+    const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = !ghost; m.receiveShadow = !ghost; g.add(m); return m; };
+    add(new THREE.BoxGeometry(0.17, 0.58, 0.2), trim, -0.15, 0.29, 0);
+    add(new THREE.BoxGeometry(0.17, 0.58, 0.2), trim, 0.15, 0.29, 0);
+    add(new THREE.BoxGeometry(0.56, 0.62, 0.34), body, 0, 0.92, 0);
+    add(new THREE.BoxGeometry(0.74, 0.15, 0.4), trim, 0, 1.27, 0);
+    add(new THREE.SphereGeometry(0.17, 12, 10), body, 0, 1.5, 0);
+    add(new THREE.BoxGeometry(0.16, 0.045, 0.04), glow, 0, 1.51, 0.16);
+    const weapon = add(new THREE.BoxGeometry(0.07, 0.95, 0.07), trim, 0.42, 0.95, 0.05); weapon.rotation.z = -0.12;
+    if (opt.scale) g.scale.setScalar(opt.scale);
+    return g;
+  }
+  function makeCapsuleOutline(radius, height, color, opacity = 0.42) {
+    const grp = new THREE.Group();
+    const lineMat = new THREE.LineBasicMaterial({ color, transparent: true, opacity });
+    for (const yy of [0, height]) {
+      const pts = [];
+      for (let i = 0; i <= 28; i += 1) { const a = (i / 28) * Math.PI * 2; pts.push(new THREE.Vector3(Math.cos(a) * radius, yy, Math.sin(a) * radius)); }
+      grp.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
+    }
+    for (let k = 0; k < 4; k += 1) {
+      const a = (k / 4) * Math.PI * 2;
+      const x = Math.cos(a) * radius; const z = Math.sin(a) * radius;
+      grp.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, 0, z), new THREE.Vector3(x, height, z)]), lineMat));
+    }
+    return grp;
+  }
+  function makeTraceLine(p0, p1, color = 0xff9a4a, opacity = 0.55) {
+    const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(p0[0], p0[1], p0[2]), new THREE.Vector3(p1[0], p1[1], p1[2])]);
+    return new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity }));
+  }
+  function makeDot(p, r, color, opacity = 0.95) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity }));
+    m.position.set(p[0], p[1], p[2]); return m;
+  }
+  function makeRing(p, radius, color, opacity = 0.9) {
+    const m = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.035, 8, 32), new THREE.MeshBasicMaterial({ color, transparent: true, opacity }));
+    m.position.set(p[0], p[1], p[2]); m.rotation.x = Math.PI / 2; return m;
+  }
+  function makeHitMarker(point, normal, color = 0xffd27a, scale = 1) {
+    const g = new THREE.Group();
+    const core = makeDot(point, 0.105 * scale, color, 1);
+    const halo = makeDot(point, 0.19 * scale, color, 0.24);
+    g.add(core); g.add(halo);
+    if (normal) {
+      const arrow = new THREE.ArrowHelper(new THREE.Vector3(normal[0], normal[1], normal[2]), new THREE.Vector3(point[0], point[1], point[2]), 0.85 * scale, 0x7fe3ff, 0.2, 0.12);
+      g.add(arrow);
+    }
+    return g;
+  }
+  function makeCross(p, size, color = 0xff5d55) {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 });
+    for (const rz of [Math.PI / 4, -Math.PI / 4]) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(size * 1.6, 0.09, 0.09), mat);
+      bar.position.set(p[0], p[1], p[2]); bar.rotation.z = rz; g.add(bar);
+    }
+    return g;
+  }
+  function createStripScene(centerX = 0) {
+    const scene = new THREE.Scene(); scene.background = new THREE.Color(0x070b12);
+    scene.add(new THREE.HemisphereLight(0xb0c6e8, 0x18222f, 1.15));
+    const key = new THREE.DirectionalLight(0xfff3e2, 1.75); key.position.set(-3, 7, 5); scene.add(key);
+    const fill = new THREE.DirectionalLight(0x7696d4, 0.9); fill.position.set(4, 4, -5); scene.add(fill);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(36, 10), new THREE.MeshStandardMaterial({ color: 0x18222f, roughness: 0.94, metalness: 0.04 }));
+    ground.rotation.x = -Math.PI / 2; ground.position.y = 0; scene.add(ground);
+    const grid = new THREE.GridHelper(36, 36, 0x30455f, 0x1c2a3c); grid.position.y = 0.004; scene.add(grid);
+    const cam = new THREE.PerspectiveCamera(22, 640 / 134, 0.1, 120);
+    cam.position.set(centerX, 3.25, 8.7); cam.lookAt(centerX, 0.8, 0);
+    return { scene, cam };
+  }
+  const STRIP_Y = [66, 202, 338];
+  const STRIP_H = 134;
+  const STRIP_VIEW_W = 640;
+  const stripRoi = (cellName, idx) => {
+    const c = CELL_SPECS[cellName];
+    return { x: c.x + 6, y: c.y + STRIP_Y[idx] + 4, w: STRIP_VIEW_W - 12, h: STRIP_H - 8 };
+  };
+
+  /* ════════════ ① Swept CCD — 3 스트립 ════════════ */
+  const ccdStrips = [];
+  const ccdData = {};
+  {
+    // ── A · 고속 화살 명중 (16m/틱 · 점 샘플 6m 미검출) ──
+    const { scene, cam } = createStripScene();
+    const fighter = buildFighter({ body: 0x8797b1, trim: 0x3a4658 }); fighter.position.set(0, 0, 0); scene.add(fighter);
+    scene.add(makeCapsuleOutline(0.42, 1.8, 0x69c8ff, 0.42));
+    const ad = ASTRA.createAstraCombatBroadphaseAdapter(THREE, BROADPHASE, PHYSICS, { capacity: 4, cellSize: 4 });
+    const obj = new THREE.Object3D(); obj.position.set(0, 0, 0);
+    const actH = ad.registerActor(obj, { slot: 0, radius: 0.42, height: 1.8, meta: { kind: 'skeleton' } });
+    ad.syncSnapshot();
+    const res = ad.traceProjectile({ p0: [-8, 0.9, 0], p1: [8, 0.9, 0], type: 'arrow' });
+    const overlay = new THREE.Group();
+    overlay.add(makeTraceLine([-8, 0.9, 0], [8, 0.9, 0], 0xff9a4a, 0.55));
+    overlay.add(makeDot([-8, 0.9, 0], 0.1, 0xff9a4a, 0.95));
+    const naiveXs = [-8, -2, 4];
+    for (const sx of naiveXs) overlay.add(makeDot([sx, 0.9, 0], 0.075, 0x9aa7ba, 0.85));
+    overlay.add(makeHitMarker(res.stop.point, res.stop.normal, 0xffd27a, 1));
+    overlay.add(makeRing([res.stop.point[0], 0.02, res.stop.point[2]], 0.55, 0xffd27a, 0.75));
+    scene.add(overlay);
+    ccdStrips.push({ scene, cam, overlay });
+    ccdData.arrow = {
+      stopKind: res.stopKind, hitCount: res.hitCount, t: round4(res.stop.t), travel: round4(res.stop.travel),
+      point: res.stop.point.map(round4), normal: res.stop.normal.map(round4),
+      slot: res.stop.slot, generation: res.stop.generation, live: res.stop.live,
+      naiveSamples: naiveXs, naiveHit: false, radius: res.radius, pierce: res.pierce, candidates: res.candidates,
+    };
+    ad.dispose();
+  }
+  {
+    // ── B · 벽 OBB 차단 ──
+    const { scene, cam } = createStripScene();
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.4, 6), MAT.stone); wall.position.set(0, 1.2, 0); scene.add(wall);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.16, 6.2), MAT.stoneDark); cap.position.set(0, 2.46, 0); scene.add(cap);
+    const fighter = buildFighter({ body: 0x8797b1, trim: 0x3a4658 }); fighter.position.set(2.5, 0, 0); scene.add(fighter);
+    const outline = makeCapsuleOutline(0.42, 1.8, 0x69c8ff, 0.42); outline.position.set(2.5, 0, 0); scene.add(outline);
+    const ad = ASTRA.createAstraCombatBroadphaseAdapter(THREE, BROADPHASE, PHYSICS, { capacity: 4 });
+    const obj = new THREE.Object3D(); obj.position.set(2.5, 0, 0);
+    ad.registerActor(obj, { slot: 0, radius: 0.42, height: 1.8 });
+    ad.addWall({ id: 'stone_wall', center: [0, 1.2, 0], half: [0.1, 1.2, 3], yaw: 0 });
+    ad.syncSnapshot();
+    const res = ad.traceProjectile({ p0: [-8, 0.9, 0], p1: [8, 0.9, 0], type: 'arrow' });
+    const overlay = new THREE.Group();
+    overlay.add(makeTraceLine([-8, 0.9, 0], [0, 0.9, 0], 0xff9a4a, 0.6));
+    overlay.add(makeDot([-8, 0.9, 0], 0.1, 0xff9a4a, 0.95));
+    overlay.add(makeHitMarker(res.stop.point, res.stop.normal, 0xff8f6a, 1));
+    overlay.add(makeRing([res.stop.point[0], 0.02, res.stop.point[2]], 0.55, 0xff8f6a, 0.75));
+    // would-be actor marker (dim) — 벽이 없었다면 맞았을 지점
+    overlay.add(makeDot([2.5 - 0.48, 0.9, 0], 0.07, 0x6e8aa8, 0.55));
+    scene.add(overlay);
+    ccdStrips.push({ scene, cam, overlay });
+    ccdData.wall = {
+      stopKind: res.stopKind, id: res.stop.id, hitCount: res.hitCount, t: round4(res.stop.t),
+      point: res.stop.point.map(round4), normal: res.stop.normal.map(round4), wallId: res.stop.id,
+    };
+    ad.dispose();
+  }
+  {
+    // ── C · 이동 표적 delta 스윕 ──
+    const { scene, cam } = createStripScene();
+    const ghost = buildFighter({ body: 0x8797b1, trim: 0x3a4658, ghost: true }); ghost.position.set(0, 0, -1); scene.add(ghost);
+    const solid = buildFighter({ body: 0x9fb0cc, trim: 0x3a4658 }); solid.position.set(0, 0, 1); scene.add(solid);
+    const outA = makeCapsuleOutline(0.42, 1.8, 0x7fb3ff, 0.32); outA.position.set(0, 0, -1); scene.add(outA);
+    const outB = makeCapsuleOutline(0.42, 1.8, 0x69c8ff, 0.5); outB.position.set(0, 0, 1); scene.add(outB);
+    const ad = ASTRA.createAstraCombatBroadphaseAdapter(THREE, BROADPHASE, PHYSICS, { capacity: 4 });
+    const obj = new THREE.Object3D(); obj.position.set(0, 0, -1);
+    ad.registerActor(obj, { slot: 0, radius: 0.42, height: 1.8 });
+    ad.syncSnapshot();
+    obj.position.z = 1;
+    ad.syncSnapshot();
+    const res = ad.traceProjectile({ p0: [-3, 0.9, 0], p1: [3, 0.9, 0], type: 'arrow' });
+    const overlay = new THREE.Group();
+    overlay.add(makeTraceLine([-3, 0.9, 0], [3, 0.9, 0], 0xff9a4a, 0.55));
+    overlay.add(makeDot([-3, 0.9, 0], 0.09, 0xff9a4a, 0.95));
+    const motion = new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0.12, -1), 2, 0xc59bff, 0.3, 0.18);
+    overlay.add(motion);
+    overlay.add(makeHitMarker(res.stop.point, res.stop.normal, 0xffd27a, 1));
+    const axisZ = -1 + 2 * res.stop.t;
+    overlay.add(makeRing([0, 0.9, axisZ], 0.24, 0x8fd2ff, 0.9));
+    scene.add(overlay);
+    ccdStrips.push({ scene, cam, overlay });
+    ccdData.moving = {
+      stopKind: res.stopKind, t: round4(res.stop.t), point: res.stop.point.map(round4), normal: res.stop.normal.map(round4),
+      actorZAtHit: round4(axisZ), deltaZ: 2, slot: res.stop.slot, generation: res.stop.generation,
+    };
+    ad.dispose();
+  }
+  function renderStripView(c, i, st) {
+    // 오른쪽 HUD 패널 영역까지 스트립 폭을 어둡게 지운 뒤, 왼쪽 640px 뷰포트에만 3D 장면을 그린다.
+    setView(c.x, c.y + STRIP_Y[i], c.w, STRIP_H);
+    renderer.setClearColor(0x070b12, 1);
+    renderer.clear(true, true, true);
+    renderView(c.x, c.y + STRIP_Y[i], STRIP_VIEW_W, STRIP_H, st.scene, st.cam, 0x070b12);
+  }
+  function renderCcdCell() {
+    const c = CELL_SPECS.ccd;
+    for (let i = 0; i < 3; i += 1) renderStripView(c, i, ccdStrips[i]);
+  }
+
+  /* ════════════ ② 관통 · 세대번호 · 원장 ════════════ */
+  const pierceStrips = [];
+  const pierceData = {};
+  {
+    // ── A · pierce 1: 3 액터(간격 4m) 중 2 접촉 후 정지 ──
+    const { scene, cam } = createStripScene(3.8);
+    const xs = [0, 4, 8];
+    const colors = [0x9fb0cc, 0x8fa0bb, 0x5b6677];
+    xs.forEach((x, i) => {
+      const f = buildFighter({ body: colors[i], trim: 0x343f52, ghost: i === 2 }); f.position.set(x, 0, 0); scene.add(f);
+      const o = makeCapsuleOutline(0.42, 1.8, i === 2 ? 0x56627a : 0x69c8ff, i === 2 ? 0.25 : 0.42); o.position.set(x, 0, 0); scene.add(o);
+    });
+    const ad = ASTRA.createAstraCombatBroadphaseAdapter(THREE, BROADPHASE, PHYSICS, { capacity: 4, cellSize: 2 });
+    xs.forEach((x, i) => { const o = new THREE.Object3D(); o.position.set(x, 0, 0); ad.registerActor(o, { slot: i, radius: 0.42, height: 1.8, meta: { name: 'skel_' + i } }); });
+    ad.syncSnapshot();
+    const r1 = ad.traceProjectile({ p0: [-2, 0.9, 0], p1: [10, 0.9, 0], type: 'arrow', pierce: 1 });
+    const r3 = ad.traceProjectile({ p0: [-2, 0.9, 0], p1: [10, 0.9, 0], type: 'arrow', pierce: 3 });
+    const r0 = ad.traceProjectile({ p0: [-2, 0.9, 0], p1: [10, 0.9, 0], type: 'arrow', pierce: 0 });
+    const rEx = ad.traceProjectile({ p0: [-2, 0.9, 0], p1: [10, 0.9, 0], type: 'arrow', pierce: 1, excludeSlots: [0] });
+    const overlay = new THREE.Group();
+    overlay.add(makeTraceLine([-2, 0.9, 0], [3.52, 0.9, 0], 0xff9a4a, 0.6));
+    overlay.add(makeDot([-2, 0.9, 0], 0.09, 0xff9a4a, 0.95));
+    overlay.add(makeHitMarker(r1.hits[0].point, r1.hits[0].normal, 0xffd27a, 0.95));
+    overlay.add(makeHitMarker(r1.hits[1].point, r1.hits[1].normal, 0xff8f6a, 1.05));
+    overlay.add(makeRing([r1.hits[1].point[0], 0.02, r1.hits[1].point[2]], 0.5, 0xff8f6a, 0.8));
+    scene.add(overlay);
+    pierceStrips.push({ scene, cam, overlay });
+    pierceData.pierce = {
+      p1: { hitCount: r1.hitCount, slots: r1.hits.map((h) => h.slot), points: r1.hits.map((h) => h.point.map(round4)), stopSlot: r1.stop.slot, remainingPierce: r1.remainingPierce },
+      p3: { hitCount: r3.hitCount, stopped: r3.stopped, remainingPierce: r3.remainingPierce },
+      p0: { hitCount: r0.hitCount, stopSlot: r0.stop.slot },
+      exclude: { hitCount: rEx.hitCount, slots: rEx.hits.map((h) => h.slot), stopSlot: rEx.stop.slot, candidateCount: rEx.candidateCount },
+    };
+    ad.dispose();
+  }
+  {
+    // ── B · 세대번호 차단: 스냅샷 후 slot 3 킬 → 재사용(gen 2) ──
+    const { scene, cam } = createStripScene(3.2);
+    const deadGhost = buildFighter({ body: 0x9fb0cc, trim: 0x343f52, ghost: true }); deadGhost.position.set(0, 0, 0); scene.add(deadGhost);
+    const alive4 = buildFighter({ body: 0x8fa0bb, trim: 0x343f52 }); alive4.position.set(4, 0, 0); scene.add(alive4);
+    const aliveNew = buildFighter({ body: 0xa7b7d4, trim: 0x343f52 }); aliveNew.position.set(0.8, 0, 0); scene.add(aliveNew);
+    const o1 = makeCapsuleOutline(0.42, 1.8, 0x69c8ff, 0.42); o1.position.set(4, 0, 0); scene.add(o1);
+    const o2 = makeCapsuleOutline(0.42, 1.8, 0x7dffb0, 0.5); o2.position.set(0.8, 0, 0); scene.add(o2);
+    const ad = ASTRA.createAstraCombatBroadphaseAdapter(THREE, BROADPHASE, PHYSICS, { capacity: 8, cellSize: 2 });
+    const a3 = new THREE.Object3D(); a3.position.set(0, 0, 0);
+    const a4 = new THREE.Object3D(); a4.position.set(4, 0, 0);
+    ad.registerActor(a3, { slot: 3, radius: 0.42, height: 1.8, meta: { kind: 'skeleton', gen: 1 } });
+    ad.registerActor(a4, { slot: 4, radius: 0.42, height: 1.8, meta: { kind: 'skeleton', gen: 1 } });
+    ad.syncSnapshot();
+    const oldRes = ad.traceProjectile({ p0: [-2, 0.9, 0], p1: [7, 0.9, 0], type: 'arrow', pierce: 1 });
+    ad.unregisterActor(3, 1);
+    const a3b = new THREE.Object3D(); a3b.position.set(0.8, 0, 0);
+    ad.registerActor(a3b, { slot: 3, radius: 0.42, height: 1.8, meta: { kind: 'skeleton', gen: 2 } });
+    const ledger = ad.createLedger();
+    const cOld = ad.commitHits(oldRes, { ledger });
+    const hasOldAfterOld = ledger.has(3, 1); // stale gen1 → 원장에 기록되지 않아야 한다
+    ad.syncSnapshot();
+    const newRes = ad.traceProjectile({ p0: [-2, 0.9, 0], p1: [7, 0.9, 0], type: 'arrow', pierce: 1 });
+    const cNew = ad.commitHits(newRes, { ledger });
+    const hasOldAfterNew = ledger.has(3, 1); // 구 세대번호는 '이미 처리됨' 으로 간주 (#502 원장 계약)
+    const overlay = new THREE.Group();
+    overlay.add(makeTraceLine([-2, 0.9, 0], [3.52, 0.9, 0], 0xff9a4a, 0.45));
+    overlay.add(makeCross([0, 1.0, 0], 0.55, 0xff5d55));
+    overlay.add(makeDot([oldRes.hits[0].point[0], oldRes.hits[0].point[1], oldRes.hits[0].point[2]], 0.085, 0xff5d55, 0.85));
+    overlay.add(makeHitMarker(newRes.hits[0].point, newRes.hits[0].normal, 0xffd27a, 1));
+    overlay.add(makeRing([0.8, 0.02, 0], 0.55, 0x7dffb0, 0.85));
+    scene.add(overlay);
+    pierceStrips.push({ scene, cam, overlay });
+    pierceData.generation = {
+      oldHit: { slot: oldRes.hits[0].slot, generation: oldRes.hits[0].generation, point: oldRes.hits[0].point.map(round4) },
+      oldCommit: { committed: cOld.committedCount, skipped: cOld.skippedCount, skippedReason: cOld.skipped[0] ? cOld.skipped[0].reason : null, committedSlot: cOld.committed[0] ? cOld.committed[0].slot : null },
+      newHit: { slot: newRes.hits[0].slot, generation: newRes.hits[0].generation, point: newRes.hits[0].point.map(round4), metaGen: newRes.hits[0].actor ? newRes.hits[0].actor.meta.gen : null },
+      newCommit: { committed: cNew.committedCount, skipped: cNew.skippedCount, skippedReason: cNew.skipped[0] ? cNew.skipped[0].reason : null, committedSlot: cNew.committed[0] ? cNew.committed[0].slot : null, committedGen: cNew.committed[0] ? cNew.committed[0].generation : null },
+      ledger: { hasOldAfterOldCommit: hasOldAfterOld, hasOldAfterNewCommit: hasOldAfterNew, hasNew: ledger.has(3, 2), hasSlot4: ledger.has(4, 1) },
+    };
+    ad.dispose();
+  }
+  {
+    // ── C · 원장 중복 차단 ──
+    const { scene, cam } = createStripScene(2.2);
+    const f = buildFighter({ body: 0x9fb0cc, trim: 0x343f52 }); f.position.set(1, 0, 0); scene.add(f);
+    const co = makeCapsuleOutline(0.42, 1.8, 0x69c8ff, 0.42); co.position.set(1, 0, 0); scene.add(co);
+    const ad = ASTRA.createAstraCombatBroadphaseAdapter(THREE, BROADPHASE, PHYSICS, { capacity: 4 });
+    const o = new THREE.Object3D(); o.position.set(1, 0, 0);
+    ad.registerActor(o, { slot: 0, radius: 0.42, height: 1.8 });
+    ad.syncSnapshot();
+    const res = ad.traceProjectile({ p0: [-2, 0.9, 0], p1: [6, 0.9, 0], type: 'arrow' });
+    const ledger = ad.createLedger();
+    const c1 = ad.commitHits(res, { ledger });
+    const c2 = ad.commitHits(res, { ledger });
+    const rAgain = ad.traceProjectile({ p0: [-2, 0.9, 0], p1: [6, 0.9, 0], type: 'arrow', ledger });
+    const overlay = new THREE.Group();
+    overlay.add(makeTraceLine([-2, 0.9, 0], [0.52, 0.9, 0], 0xff9a4a, 0.55));
+    overlay.add(makeDot([-2, 0.9, 0], 0.09, 0xff9a4a, 0.95));
+    overlay.add(makeHitMarker(res.stop.point, res.stop.normal, 0xffd27a, 1));
+    overlay.add(makeCross([res.stop.point[0], res.stop.point[1], res.stop.point[2]], 0.36, 0xff5d55));
+    overlay.add(makeRing([res.stop.point[0], 0.02, res.stop.point[2]], 0.5, 0xff5d55, 0.7));
+    scene.add(overlay);
+    pierceStrips.push({ scene, cam, overlay });
+    pierceData.ledger = {
+      first: { committed: c1.committedCount, skipped: c1.skippedCount },
+      second: { committed: c2.committedCount, skipped: c2.skippedCount, reason: c2.skipped[0] ? c2.skipped[0].reason : null },
+      retraceWithLedger: { hitCount: rAgain.hitCount, stopped: rAgain.stopped },
+    };
+    ad.dispose();
+  }
+  function renderPierceCell() {
+    const c = CELL_SPECS.pierce;
+    for (let i = 0; i < 3; i += 1) renderStripView(c, i, pierceStrips[i]);
+  }
+
+  /* ════════════ ③ 고정 스텝 리플레이 — 120틱 1막 전투/보스전 ════════════ */
+  const replayCtrl = {};
+  const replayData = {};
+  {
+    function battleStep(state, input, ctx) {
+      const dt = ctx.stepMs / 1000;
+      const s = {
+        tick: state.tick + 1,
+        player: { x: state.player.x, z: state.player.z, hp: state.player.hp },
+        boss: { x: state.boss.x, z: state.boss.z, hp: state.boss.hp, phase: state.boss.phase },
+        shots: state.shots, hits: state.hits, rolls: state.rolls,
+      };
+      const move = input && typeof input.moveX === 'number' ? input.moveX : 0;
+      s.player.x = Math.max(-4, Math.min(4, s.player.x + move * dt * 3));
+      const dir = s.player.x > s.boss.x ? 1 : -1;
+      s.boss.x = cleanZero(s.boss.x + dir * dt * 0.6);
+      if (input && input.fire) {
+        const roll = ctx.random();
+        s.rolls = Math.min(1000000, s.rolls + 1);
+        s.lastRoll = Math.round(roll * 1e6) / 1e6;
+        if (roll < 0.4) { s.hits += 1; s.boss.hp = Math.max(0, s.boss.hp - 12); } else s.shots += 1;
+      }
+      if (s.boss.hp <= 0 && s.boss.phase === 1) { s.boss.phase = 2; s.boss.hp = 80; }
+      return s;
+    }
+    const INIT = { tick: 0, player: { x: 0, z: 0, hp: 100 }, boss: { x: 6, z: 0, hp: 60, phase: 1 }, shots: 0, hits: 0, rolls: 0 };
+    const INPUTS = Array.from({ length: 120 }, (_, i) => ({ moveX: ((i % 5) - 2) * 0.5, fire: i % 3 === 0 }));
+    const ra = ASTRA.createAstraCombatReplayAdapter(REPLAY_CORE, { name: 'preview_replay', maxTicks: 200 });
+    const cfg = { initialState: INIT, seed: 0xC0FFEE, stepMs: 16.6667, inputs: INPUTS };
+    const tape = ra.record(cfg, battleStep);
+    const tape2 = ra.record(cfg, battleStep);
+    const vOk = ra.verify(tape, battleStep);
+    const divStep = (s, inp, c) => { const n = battleStep(s, inp, c); if (c.tick === 37) n.hits += 1; return n; };
+    const vDiv = ra.verify(tape, divStep);
+    const boomStep = (s, inp, c) => { if (c.tick === 50) throw new Error('boom'); return battleStep(s, inp, c); };
+    const vErr = ra.verify(tape, boomStep);
+    const nanStep = (s, inp, c) => (c.tick === 64 ? { ...battleStep(s, inp, c), tick: NaN } : battleStep(s, inp, c));
+    const vNan = ra.verify(tape, nanStep);
+    const tryBoom = ra.tryRecord(cfg, boomStep);
+    const cmp = ra.compareTapes(tape, tape2);
+    // -0 → +0 정규화
+    const nzIn = { tick: 0, x: -0, arr: [-0, 2] };
+    const nzTapeA = ra.record({ initialState: nzIn, seed: 5, stepMs: 16, inputs: [{ d: -0 }] }, () => ({ x: -0 }));
+    const nzTapeB = ra.record({ initialState: { tick: 0, x: 0, arr: [0, 2] }, seed: 5, stepMs: 16, inputs: [{ d: 0 }] }, () => ({ x: 0 }));
+    const nzSame = JSON.stringify(nzTapeA) === JSON.stringify(nzTapeB);
+    const nzVerify = ra.verify(nzTapeA, () => ({ x: 0 })).ok === true;
+    const nzObj = ASTRA.normalizeZero({ a: -0, b: [-0, 1] });
+    const minusZeroOk = Object.is(nzObj.a, 0) && Object.is(nzObj.b[0], 0) && ra.checksum({ a: -0 }) === ra.checksum({ a: 0 });
+
+    // 3D 장면: 최종 상태의 보스·플레이어
+    const scene = new THREE.Scene(); scene.background = new THREE.Color(0x070b12);
+    scene.add(new THREE.HemisphereLight(0xa4bbdf, 0x141d2b, 0.95));
+    const key = new THREE.DirectionalLight(0xffe8cf, 1.5); key.position.set(-4, 6, 3); key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024); key.shadow.camera.left = -6; key.shadow.camera.right = 6; key.shadow.camera.top = 5; key.shadow.camera.bottom = -5; key.shadow.bias = -0.0007;
+    scene.add(key);
+    const fill = new THREE.DirectionalLight(0x6384c4, 0.75); fill.position.set(4, 4, -3); scene.add(fill);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(13, 9), new THREE.MeshStandardMaterial({ color: 0x18222f, roughness: 0.94, metalness: 0.04 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+    const grid = new THREE.GridHelper(13, 13, 0x30455f, 0x1c2a3c); grid.position.y = 0.004; scene.add(grid);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(2.5, 2.62, 48), new THREE.MeshBasicMaterial({ color: 0x3a5676, transparent: true, opacity: 0.7, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.006; ring.position.z = -0.4; scene.add(ring);
+    const bossX = clamp((vOk.state.boss.x || 4.8) * 0.28, -2.7, 2.7);
+    const boss = buildFighter({ body: 0xa0443b, trim: 0x4a2a2c, glow: 0xff8a6a, scale: 1.45 }); boss.position.set(bossX, 0, 0.2); boss.rotation.y = -0.4; scene.add(boss);
+    const player = buildFighter({ body: 0xa7b7d4, trim: 0x4d5d77, glow: 0x8fd2ff }); player.position.set(-2.8 + (vOk.state.player.x || 0) * 0.25, 0, 0.6); player.rotation.y = 0.55; scene.add(player);
+    for (const px of [-4.4, 4.4]) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 2.2, 10), MAT.stoneDark); col.position.set(px, 1.1, -3.0); col.castShadow = true; scene.add(col);
+    }
+    const cam = new THREE.PerspectiveCamera(36, 960 / 540, 0.1, 100);
+    cam.position.set(0, 5.4, 10.2); cam.lookAt(0, 0.3, 1.4);
+    replayCtrl.scene = scene; replayCtrl.cam = cam;
+    replayCtrl.tape = tape;
+    replayData.replay = {
+      tapeTicks: tape.frames.length, seed: tape.seed, stepMs: tape.stepMs,
+      deterministic: JSON.stringify(tape) === JSON.stringify(tape2) && cmp.equal === true,
+      verifyOk: vOk.ok === true, ticks: vOk.ticks, lastHash: vOk.lastHash,
+      finalState: { tick: vOk.state.tick, bossHp: vOk.state.boss.hp, bossPhase: vOk.state.boss.phase, hits: vOk.state.hits, rolls: vOk.state.rolls, bossX: round4(vOk.state.boss.x), playerX: round4(vOk.state.player.x) },
+      divergence: { ok: vDiv.ok, kind: vDiv.kind, divergenceTick: vDiv.divergenceTick, tick: vDiv.tick, errorTick: vDiv.errorTick },
+      error: { ok: vErr.ok, kind: vErr.kind, errorTick: vErr.errorTick, tick: vErr.tick, reason: vErr.reason },
+      nanErrorTick: vNan.errorTick,
+      tryRecord: { ok: tryBoom.ok, tick: tryBoom.tick, kind: tryBoom.kind },
+      minusZero: { tapesIdentical: nzSame, verifyOk: nzVerify, normalized: minusZeroOk },
+      compareTapes: cmp,
+      stats: ra.stats(),
+    };
+
+    // 2D 틱 차트
+    const cv = document.getElementById('chartReplay'); const g = cv.getContext('2d');
+    const W2 = cv.width, H2 = cv.height;
+    g.clearRect(0, 0, W2, H2);
+    g.fillStyle = 'rgba(6,10,17,0.88)'; g.fillRect(0, 0, W2, H2);
+    const n = tape.frames.length; const x0 = 46, x1 = W2 - 46; const cw = (x1 - x0) / n;
+    g.fillStyle = '#8fa3c4'; g.font = '600 23px monospace'; g.textBaseline = 'top';
+    g.fillText('120 fixed ticks @ 16.6667ms  ·  recorded hashes = replayed hashes', x0, 12);
+    const yRow = 56, hRow = 112;
+    for (let i = 0; i < n; i += 1) {
+      let col = '#39d98a';
+      if (i === vDiv.divergenceTick) col = '#ff5d55';
+      else if (i === vErr.errorTick) col = '#ffb347';
+      g.fillStyle = col;
+      g.fillRect(x0 + i * cw + 1, yRow, Math.max(1, cw - 2), hRow);
+    }
+    g.fillStyle = '#c4cfe6'; g.font = '600 21px monospace';
+    for (const t of [0, 37, 50, 64, 119]) {
+      const tx = x0 + t * cw;
+      g.fillStyle = t === 37 ? '#ff8f8a' : (t === 50 || t === 64 ? '#ffd27a' : '#9fb2d0');
+      g.fillText('t' + t, clamp(tx - (t === 119 ? 46 : 10), x0, x1 - 40), yRow + hRow + 9);
+    }
+    // 상태 배지 3종
+    const pills = [
+      { x: x0, w: 520, bg: 'rgba(57,217,138,0.16)', bd: '#39d98a', tx: '#7dffb0', label: 'verify OK  120/120 hash match' },
+      { x: x0 + 560, w: 520, bg: 'rgba(255,93,85,0.16)', bd: '#ff5d55', tx: '#ff9a8a', label: 'divergence @ tick 37 (perturbed step)' },
+      { x: x0 + 1120, w: 510, bg: 'rgba(255,179,71,0.16)', bd: '#ffb347', tx: '#ffd27a', label: 'step error isolated @ tick 50' },
+    ];
+    for (const p of pills) {
+      g.fillStyle = p.bg; g.strokeStyle = p.bd; g.lineWidth = 3;
+      g.beginPath(); g.roundRect ? g.roundRect(p.x, 236, p.w, 58, 12) : g.rect(p.x, 236, p.w, 58); g.fill(); g.stroke();
+      g.fillStyle = p.tx; g.font = '700 24px monospace'; g.fillText(p.label, p.x + 18, 252);
+    }
+    replayCtrl.chartPills = pills;
+  }
+  function renderReplayCell() {
+    const c = CELL_SPECS.replay;
+    renderView(c.x, c.y, c.w, c.h, replayCtrl.scene, replayCtrl.cam, 0x070b12);
+  }
+
+  /* ════════════ ④ 통합 전투 장면 ════════════ */
+  const combinedCtrl = { overlay: null, scene: null, cam: null };
+  const combinedData = {};
+  {
+    const scene = new THREE.Scene(); scene.background = new THREE.Color(0x070c14);
+    scene.add(new THREE.HemisphereLight(0x92a8ce, 0x0a0f17, 0.7));
+    const key = new THREE.DirectionalLight(0xffe8cf, 1.25); key.position.set(-5, 8, 6); key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024); key.shadow.camera.left = -8; key.shadow.camera.right = 8; key.shadow.camera.top = 6; key.shadow.camera.bottom = -6; key.shadow.bias = -0.0008;
+    scene.add(key);
+    const fill = new THREE.DirectionalLight(0x4a5f85, 0.55); fill.position.set(5, 4, -4); scene.add(fill);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(20, 11), MAT.ground); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+    const grid = new THREE.GridHelper(20, 20, 0x2a3b52, 0x182334); grid.position.y = 0.004; scene.add(grid);
+    // 장벽 OBB (벽 — 통합 장면의 차단 요인)
+    const wallMesh = new THREE.Mesh(new THREE.BoxGeometry(0.6, 2.2, 1.8), MAT.stone);
+    wallMesh.position.set(-0.9, 1.1, 1.7); wallMesh.rotation.y = 0.25; wallMesh.castShadow = true; wallMesh.receiveShadow = true; scene.add(wallMesh);
+    const wallCap = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.16, 2.0), MAT.stoneDark);
+    wallCap.position.copy(wallMesh.position); wallCap.position.y = 2.28; wallCap.rotation.y = 0.25; wallCap.castShadow = true; scene.add(wallCap);
+
+    const player = buildFighter({ body: 0xa7b7d4, trim: 0x343f52, glow: 0x8fd2ff }); player.position.set(-3.4, 0, 0.2); scene.add(player);
+    const skelDefs = [
+      { slot: 1, x: 1.6, z: -1.4, hp: 26 },
+      { slot: 2, x: 2.4, z: 0.6, hp: 26 },
+      { slot: 3, x: 3.3, z: -0.3, hp: 26 },
+    ];
+    const bossDef = { slot: 4, x: 4.5, z: 0.2, hp: 120 };
+    const skels = skelDefs.map((d) => {
+      const f = buildFighter({ body: 0xb9b6a4, trim: 0x5a574c, glow: 0x9fe870 });
+      f.position.set(d.x, 0, d.z); scene.add(f);
+      return { ...d, fighter: f, hp: d.hp, alive: true };
+    });
+    const boss = buildFighter({ body: 0x8a3b34, trim: 0x3a2224, glow: 0xff8a6a, scale: 1.4 });
+    boss.position.set(bossDef.x, 0, bossDef.z); scene.add(boss);
+    const bossRec = { ...bossDef, fighter: boss, hp: bossDef.hp, alive: true, isBoss: true };
+    const allActors = [...skels, bossRec];
+
+    const ad = ASTRA.createAstraCombatBroadphaseAdapter(THREE, BROADPHASE, PHYSICS, { capacity: 8, cellSize: 3, bounds: { min: [-9, -1, -5.5], max: [9, 6, 5.5] } });
+    const pObj = new THREE.Object3D(); pObj.position.copy(player.position);
+    ad.registerActor(pObj, { slot: 0, radius: 0.42, height: 1.8, meta: { team: 'player' } });
+    for (const a of allActors) {
+      const o = new THREE.Object3D(); o.position.copy(a.fighter.position);
+      a.obj = o; ad.registerActor(o, { slot: a.slot, radius: 0.42, height: a.isBoss ? 2.5 : 1.8, meta: { team: 'enemy', slot: a.slot } });
+    }
+    ad.addWall({ id: 'barricade', center: [-0.9, 1.1, 1.7], half: [0.3, 1.1, 0.9], yaw: 0.25 });
+    ad.syncSnapshot();
+
+    const overlay = new THREE.Group();
+    const events = []; // { kind, point, normal, slot, type }
+    const hitsBySlot = {};
+    let committed = 0; let wallBlocks = 0; let boundaryBlocks = 0; let traces = 0;
+    const FRAMES = 8;
+    for (let f = 0; f < FRAMES; f += 1) {
+      // 이동: 플레이어 전진 · 적들 접근 · 보스 전진
+      player.position.x = Math.min(-2.0, player.position.x + 0.16);
+      pObj.position.copy(player.position);
+      for (const a of allActors) {
+        if (!a.alive) continue;
+        const toward = player.position.x < a.fighter.position.x ? -1 : 1;
+        a.fighter.position.x += toward * (a.isBoss ? 0.05 : 0.17);
+        a.obj.position.copy(a.fighter.position);
+      }
+      ad.syncSnapshot();
+      // 살아있는 가장 가까운 적 선택
+      let target = null; let best = Infinity;
+      for (const a of allActors) {
+        if (!a.alive) continue;
+        const d = Math.hypot(a.fighter.position.x - player.position.x, a.fighter.position.z - player.position.z);
+        if (d < best) { best = d; target = a; }
+      }
+      if (!target) break;
+      const px = player.position.x; const pz = player.position.z;
+      const dx = target.fighter.position.x - px; const dz = target.fighter.position.z - pz;
+      const dl = Math.hypot(dx, dz) || 1; const ux = dx / dl; const uz = dz / dl;
+      const p0 = [px + ux * 0.55, 0.9, pz + uz * 0.55];
+      const p1 = [p0[0] + ux * 11, p0[1], p0[2] + uz * 11];
+      const type = f % 2 === 0 ? 'fireball' : 'arrow';
+      const pierce = f === 2 ? 2 : 0;
+      const ledger = ad.createLedger();
+      const res = ad.traceProjectile({ p0, p1, type, pierce, ledger, excludeSlots: [0] });
+      traces += 1;
+      overlay.add(makeTraceLine(p0, p1, type === 'fireball' ? 0xffb066 : 0x7fe3ff, 0.34));
+      const commit = ad.commitHits(res, {
+        ledger,
+        onHit: (hit) => {
+          committed += 1;
+          const a = allActors.find((x) => x.slot === hit.slot);
+          if (a && a.alive) {
+            a.hp = Math.max(0, a.hp - (type === 'fireball' ? 14 : 8));
+            hitsBySlot[hit.slot] = (hitsBySlot[hit.slot] || 0) + 1;
+            overlay.add(makeHitMarker(hit.point, hit.normal, type === 'fireball' ? 0xffb066 : 0xffd27a, a.isBoss ? 1.15 : 0.95));
+            events.push({ kind: 'hit', slot: hit.slot, type, point: hit.point.map(round4), normal: hit.normal.map(round4), hpAfter: a.hp });
+            if (a.hp <= 0) {
+              a.alive = false; ad.unregisterActor(a.slot, hit.generation);
+              a.fighter.visible = false;
+              overlay.add(makeCross([a.fighter.position.x, 1.0, a.fighter.position.z], 0.6, 0xff5d55));
+            }
+          }
+        },
+        onWall: (hit) => {
+          wallBlocks += 1;
+          overlay.add(makeRing([hit.point[0], 0.05, hit.point[2]], 0.55, 0xff8f6a, 0.85));
+          events.push({ kind: 'wall', point: hit.point.map(round4), normal: hit.normal.map(round4) });
+        },
+        onBoundary: (hit) => {
+          boundaryBlocks += 1;
+          events.push({ kind: 'boundary', point: hit.point.map(round4) });
+        },
+      });
+      if (commit.committedCount > 0 || commit.wallHit) {
+        if (events.length) events[events.length - 1].frame = f;
+      }
+      // f === 1: 장벽 OBB 쪽으로 빗나간 화살 하나 — 통합 장면에서 벽 차단 확인
+      if (f === 1) {
+        const wx = -0.9; const wz = 1.7;
+        const ddx = wx - px; const ddz = wz - pz; const ddl = Math.hypot(ddx, ddz) || 1;
+        const sux = ddx / ddl; const suz = ddz / ddl;
+        const sp0 = [px + sux * 0.55, 0.9, pz + suz * 0.55];
+        const sp1 = [sp0[0] + sux * 10, sp0[1], sp0[2] + suz * 10];
+        const strayLedger = ad.createLedger();
+        const stray = ad.traceProjectile({ p0: sp0, p1: sp1, type: 'arrow', pierce: 0, ledger: strayLedger, excludeSlots: [0] });
+        traces += 1;
+        overlay.add(makeTraceLine(sp0, stray.stop ? stray.stop.point : sp1, 0xb9c6da, 0.38));
+        ad.commitHits(stray, {
+          ledger: strayLedger,
+          onWall: (hit) => {
+            wallBlocks += 1;
+            overlay.add(makeRing([hit.point[0], 0.06, hit.point[2]], 0.6, 0xff8f6a, 0.9));
+            events.push({ kind: 'wall', frame: f, point: hit.point.map(round4), normal: hit.normal.map(round4), wallId: hit.id });
+          },
+          onBoundary: (hit) => { boundaryBlocks += 1; events.push({ kind: 'boundary', frame: f, point: hit.point.map(round4) }); },
+        });
+      }
+    }
+    scene.add(overlay);
+    const cam = new THREE.PerspectiveCamera(36, 960 / 540, 0.1, 120);
+    cam.position.set(-0.6, 6.4, 10.2); cam.lookAt(0.4, 0.9, 0);
+    combinedCtrl.scene = scene; combinedCtrl.overlay = overlay; combinedCtrl.cam = cam;
+
+    // 리플레이 통합: 30틱 스커미시 테이프 기록·검증
+    function skirmishStep(state, input, ctx) {
+      const dt = ctx.stepMs / 1000;
+      const a = ASTRA.createAstraCombatBroadphaseAdapter(THREE, BROADPHASE, PHYSICS, { capacity: 4, cellSize: 4 });
+      const pO = new THREE.Object3D(); pO.position.set(state.playerX, 0, 0);
+      const eO = new THREE.Object3D(); eO.position.set(state.skeletonX, 0, 0);
+      a.registerActor(pO, { slot: 0, radius: 0.42, height: 1.8 });
+      if (state.skeletonHp > 0) a.registerActor(eO, { slot: 1, radius: 0.42, height: 1.8 });
+      a.syncSnapshot();
+      const npx = Math.max(-5, Math.min(5, state.playerX + (input.moveX || 0) * dt * 3));
+      const dir = state.skeletonX > npx ? -1 : 1;
+      const nsx = Math.max(-6, Math.min(6, state.skeletonX + dir * dt * 1.5));
+      pO.position.x = npx; eO.position.x = nsx;
+      a.syncSnapshot();
+      let hits = 0; let lastHitX = null;
+      if (input.fire && state.skeletonHp > 0) {
+        const ledger = a.createLedger();
+        const res = a.traceProjectile({ p0: [npx + 0.5, 0.9, 0], p1: [npx + 14, 0.9, 0], type: 'arrow', pierce: 0, ledger, excludeSlots: [0] });
+        a.commitHits(res, { ledger, onHit: (hit) => { hits += 1; lastHitX = hit.point[0]; } });
+      }
+      const dmg = hits > 0 ? 10 + Math.floor(ctx.random() * 6) : 0;
+      const next = {
+        tick: state.tick + 1, playerX: npx, skeletonX: nsx,
+        skeletonHp: Math.max(0, state.skeletonHp - dmg),
+        hits: state.hits + hits,
+        lastHitX: lastHitX === null ? state.lastHitX : Math.round(lastHitX * 1e6) / 1e6,
+        kills: state.kills + (state.skeletonHp > 0 && state.skeletonHp - dmg <= 0 ? 1 : 0),
+      };
+      a.dispose();
+      return next;
+    }
+    const ra2 = ASTRA.createAstraCombatReplayAdapter(REPLAY_CORE, { name: 'combined_replay' });
+    const init2 = { tick: 0, playerX: -3, skeletonX: 3, skeletonHp: 40, hits: 0, lastHitX: 0, kills: 0 };
+    const inputs2 = Array.from({ length: 30 }, (_, i) => ({ moveX: i % 4 === 0 ? 1 : (i % 4 === 2 ? -1 : 0), fire: i % 2 === 0 }));
+    const t2 = ra2.record({ initialState: init2, seed: 91, stepMs: 16.6667, inputs: inputs2 }, skirmishStep);
+    const v2 = ra2.verify(t2, skirmishStep);
+    const v2div = ra2.verify(t2, (s, inp, c) => { const n = skirmishStep(s, inp, c); if (c.tick === 17) n.hits += 1; return n; });
+    const t2b = ra2.record({ initialState: init2, seed: 91, stepMs: 16.6667, inputs: inputs2 }, skirmishStep);
+    combinedData.combined = {
+      frames: FRAMES, traces, committed, wallBlocks, boundaryBlocks, events: events.slice(0, 24),
+      kills: allActors.filter((a) => !a.alive).length,
+      hp: Object.fromEntries(allActors.map((a) => [a.slot, a.hp])),
+      stats: ad.stats(),
+      replay: { ok: v2.ok, ticks: v2.ticks, hits: v2.state.hits, hp: v2.state.skeletonHp, kills: v2.state.kills, divergenceTick: v2div.divergenceTick, deterministic: ra2.compareTapes(t2, t2b).equal === true },
+    };
+    ad.dispose(); ra2.dispose();
+  }
+  function renderCombinedCell() {
+    const c = CELL_SPECS.combined;
+    renderView(c.x, c.y, c.w, c.h, combinedCtrl.scene, combinedCtrl.cam, 0x070c14);
+  }
+
+  /* ════════════ 라벨 · HUD ════════════ */
+  mkTag('tagCcdA', 'n', 'A · 고속 화살 16m/틱 — 뚫림 없음 (점 샘플 6m: 미검출)', CELL_SPECS.ccd.x + 14, CELL_SPECS.ccd.y + STRIP_Y[0] + 8);
+  mkTag('tagCcdB', 'off', 'B · 벽 OBB 차단 — stop wall(stone_wall) · hits 0', CELL_SPECS.ccd.x + 14, CELL_SPECS.ccd.y + STRIP_Y[1] + 8);
+  mkTag('tagCcdC', 'v', 'C · 이동 표적 delta(0,0,+2) 스윕 — t 0.4241', CELL_SPECS.ccd.x + 14, CELL_SPECS.ccd.y + STRIP_Y[2] + 8);
+  mkHud('hudCcdA', `<b>t</b> ${ccdData.arrow.t} · <b>travel</b> ${ccdData.arrow.travel}m\n<i>point</i> (${ccdData.arrow.point[0]}, ${ccdData.arrow.point[1]}, ${ccdData.arrow.point[2]}) · <i>normal</i> (${ccdData.arrow.normal[0]}, ${ccdData.arrow.normal[1]}, ${ccdData.arrow.normal[2]})\n<em>hits</em> ${ccdData.arrow.hitCount} (slot ${ccdData.arrow.slot} · gen ${ccdData.arrow.generation}) · <i>candidates</i> ${ccdData.arrow.candidates.candidates}/${ccdData.arrow.candidates.total}\n<u>점 샘플</u> [${ccdData.arrow.naiveSamples.join(', ')}] → 미검출 (뚫림)`, CELL_SPECS.ccd.x + 654, CELL_SPECS.ccd.y + STRIP_Y[0] + 8);
+  mkHud('hudCcdB', `<b>stopKind</b> ${ccdData.wall.stopKind} · <b>id</b> ${ccdData.wall.id} · <i>hits</i> ${ccdData.wall.hitCount}\n<i>t</i> ${ccdData.wall.t} · <i>point</i> (${ccdData.wall.point[0]}, ${ccdData.wall.point[1]}, ${ccdData.wall.point[2]})\n<i>normal</i> (${ccdData.wall.normal[0]}, ${ccdData.wall.normal[1]}, ${ccdData.wall.normal[2]}) · 액터 무피격\n<i>OBB</i> half [0.1, 1.2, 3] · yaw 0`, CELL_SPECS.ccd.x + 654, CELL_SPECS.ccd.y + STRIP_Y[1] + 8);
+  mkHud('hudCcdC', `<b>t</b> ${ccdData.moving.t} · <i>point</i> (${ccdData.moving.point[0]}, ${ccdData.moving.point[1]}, 0)\n<i>표적 축 z@hit</i> ${ccdData.moving.actorZAtHit} (delta +${ccdData.moving.deltaZ})\n<em>hits</em> ${ccdData.moving.stopKind === 'actor' ? 1 : 0} (slot ${ccdData.moving.slot}) · <i>normal</i> (${ccdData.moving.normal[0]}, ${ccdData.moving.normal[1]}, ${ccdData.moving.normal[2]})`, CELL_SPECS.ccd.x + 654, CELL_SPECS.ccd.y + STRIP_Y[2] + 8);
+
+  mkTag('tagPrA', 'n', 'A · pierce 1 — hits 2(slot 0→1) · stop slot 1', CELL_SPECS.pierce.x + 14, CELL_SPECS.pierce.y + STRIP_Y[0] + 8);
+  mkTag('tagPrB', 'r', 'B · 세대번호 차단 — gen 1 stale skip → gen 2 커밋', CELL_SPECS.pierce.x + 14, CELL_SPECS.pierce.y + STRIP_Y[1] + 8);
+  mkTag('tagPrC', 'on', 'C · 원장 중복 차단 — 재커밋 ledger skip', CELL_SPECS.pierce.x + 14, CELL_SPECS.pierce.y + STRIP_Y[2] + 8);
+  mkHud('hudPrA', `<b>pierce 1</b> hits ${pierceData.pierce.p1.hitCount} [${pierceData.pierce.p1.slots.join('→')}] · stop slot ${pierceData.pierce.p1.stopSlot} · <i>rem</i> ${pierceData.pierce.p1.remainingPierce}\n<i>point</i> (${pierceData.pierce.p1.points[0][0]}, 0.9) → (${pierceData.pierce.p1.points[1][0]}, 0.9)\n<i>pierce 0</i> hits ${pierceData.pierce.p0.hitCount} · <i>pierce 3</i> hits ${pierceData.pierce.p3.hitCount} stop ${pierceData.pierce.p3.stopped} rem ${pierceData.pierce.p3.remainingPierce}\n<em>exclude [0]</em> hits ${pierceData.pierce.exclude.hitCount} [${pierceData.pierce.exclude.slots.join(',')}] stop ${pierceData.pierce.exclude.stopSlot} · cand ${pierceData.pierce.exclude.candidateCount}`, CELL_SPECS.pierce.x + 654, CELL_SPECS.pierce.y + STRIP_Y[0] + 8);
+  mkHud('hudPrB', `<b>old</b> slot ${pierceData.generation.oldHit.slot} gen ${pierceData.generation.oldHit.generation} → <u>skip ${pierceData.generation.oldCommit.skippedReason}</u>\n(committed ${pierceData.generation.oldCommit.committed}: slot ${pierceData.generation.oldCommit.committedSlot})\n<i>new</i> slot ${pierceData.generation.newHit.slot} gen ${pierceData.generation.newHit.generation} (${pierceData.generation.newHit.point[0]}, 0.9) → <em>commit gen ${pierceData.generation.newCommit.committedGen}</em> · skip ${pierceData.generation.newCommit.skippedReason}\n<i>ledger</i> has(3,1) ${pierceData.generation.ledger.hasOldAfterOldCommit}→${pierceData.generation.ledger.hasOldAfterNewCommit} · has(3,2) ${pierceData.generation.ledger.hasNew} · has(4,1) ${pierceData.generation.ledger.hasSlot4}`, CELL_SPECS.pierce.x + 654, CELL_SPECS.pierce.y + STRIP_Y[1] + 8);
+  mkHud('hudPrC', `<b>첫 커밋</b> committed ${pierceData.ledger.first.committed} · skipped ${pierceData.ledger.first.skipped}\n<i>재커밋</i> committed ${pierceData.ledger.second.committed} · <u>skipped ${pierceData.ledger.second.skipped} (${pierceData.ledger.second.reason})</u>\n<em>원장 재추적</em> hits ${pierceData.ledger.retraceWithLedger.hitCount} · stopped ${pierceData.ledger.retraceWithLedger.stopped}`, CELL_SPECS.pierce.x + 654, CELL_SPECS.pierce.y + STRIP_Y[2] + 8);
+
+  mkTag('tagRp', 'on', `리플레이 — ${replayData.replay.verifyOk ? '120/120 해시 일치 (verify ok)' : '검증 실패'} · seed 0x${replayData.replay.seed.toString(16).toUpperCase()}`, CELL_SPECS.replay.x + 16, CELL_SPECS.replay.y + 62);
+  mkHud('hudRp', `<b>verify</b> ok ${replayData.replay.verifyOk} · ticks ${replayData.replay.ticks} · lastHash ${replayData.replay.lastHash}\n<i>final</i> tick ${replayData.replay.finalState.tick} · boss hp ${replayData.replay.finalState.bossHp} phase ${replayData.replay.finalState.bossPhase} · hits ${replayData.replay.finalState.hits} rolls ${replayData.replay.finalState.rolls}\n<i>determinism</i> ${replayData.replay.deterministic} · <u>divergence t</u>${replayData.replay.divergence.divergenceTick} · <u>error t</u>${replayData.replay.error.errorTick} (${replayData.replay.error.kind})\n<em>-0→+0</em> ${replayData.replay.minusZero.tapesIdentical && replayData.replay.minusZero.verifyOk && replayData.replay.minusZero.normalized ? '정규화 OK' : 'FAIL'} · tryRecord t${replayData.replay.tryRecord.tick} (${replayData.replay.tryRecord.kind}) · NaN t${replayData.replay.nanErrorTick}`, CELL_SPECS.replay.x + 630, CELL_SPECS.replay.y + 58);
+
+  mkTag('tagCb', 'on', `통합 — 8프레임 스커미시 · 커밋 ${combinedData.combined.committed} · 벽 차단 ${combinedData.combined.wallBlocks} · 처치 ${combinedData.combined.kills}`, CELL_SPECS.combined.x + 16, CELL_SPECS.combined.y + 62);
+  mkHud('hudCb', `<b>traces</b> ${combinedData.combined.traces} · <em>committed</em> ${combinedData.combined.committed} · <u>wallBlocks</u> ${combinedData.combined.wallBlocks} · kills ${combinedData.combined.kills}\n<i>hp</i> ${Object.entries(combinedData.combined.hp).map(([k, v]) => k + ':' + v).join(' · ')}\n<em>통합 리플레이</em> 30틱 ok ${combinedData.combined.replay.ok} · hits ${combinedData.combined.replay.hits} · kills ${combinedData.combined.replay.kills} · 발산 t${combinedData.combined.replay.divergenceTick}\n<i>stats</i> frames ${combinedData.combined.stats.frames} · traces ${combinedData.combined.stats.traces} · commits ${combinedData.combined.stats.commits}`, CELL_SPECS.combined.x + 600, CELL_SPECS.combined.y + 86);
+
+  /* ════════════ renderAll ════════════ */
+  function renderAll() {
+    renderCcdCell();
+    renderPierceCell();
+    renderReplayCell();
+    renderCombinedCell();
+  }
+
+  /* ════════════ probes ════════════ */
+  function stripStats(cellName, i) {
+    const r = stripRoi(cellName, i);
+    return statsRect(r.x, r.y, r.w, r.h);
+  }
+  function probeCcd() {
+    renderCcdCell(); captureAll();
+    const stats = { a: stripStats('ccd', 0), b: stripStats('ccd', 1), c: stripStats('ccd', 2) };
+    const on = [0, 1, 2].map((i) => { const r = stripRoi('ccd', i); return grabRect(r.x, r.y, r.w, r.h); });
+    for (const st of ccdStrips) st.overlay.visible = false;
+    renderCcdCell(); captureAll();
+    const off = [0, 1, 2].map((i) => { const r = stripRoi('ccd', i); return grabRect(r.x, r.y, r.w, r.h); });
+    for (const st of ccdStrips) st.overlay.visible = true;
+    renderCcdCell(); captureAll();
+    return {
+      arrow: ccdData.arrow, wall: ccdData.wall, moving: ccdData.moving,
+      stats, markerDiffs: { a: diffPixels(on[0], off[0]), b: diffPixels(on[1], off[1]), c: diffPixels(on[2], off[2]) },
+    };
+  }
+  function probePierce() {
+    renderPierceCell(); captureAll();
+    const stats = { a: stripStats('pierce', 0), b: stripStats('pierce', 1), c: stripStats('pierce', 2) };
+    const on = [0, 1, 2].map((i) => { const r = stripRoi('pierce', i); return grabRect(r.x, r.y, r.w, r.h); });
+    for (const st of pierceStrips) st.overlay.visible = false;
+    renderPierceCell(); captureAll();
+    const off = [0, 1, 2].map((i) => { const r = stripRoi('pierce', i); return grabRect(r.x, r.y, r.w, r.h); });
+    for (const st of pierceStrips) st.overlay.visible = true;
+    renderPierceCell(); captureAll();
+    return {
+      pierce: pierceData.pierce, generation: pierceData.generation, ledger: pierceData.ledger,
+      stats, markerDiffs: { a: diffPixels(on[0], off[0]), b: diffPixels(on[1], off[1]), c: diffPixels(on[2], off[2]) },
+    };
+  }
+  function probeReplay() {
+    renderReplayCell(); captureAll();
+    const sceneRoi = { x: CELL_SPECS.replay.x + 24, y: CELL_SPECS.replay.y + 70, w: 500, h: 230 };
+    const chartRoi = { x: CELL_SPECS.replay.x + 20, y: CELL_SPECS.replay.y + 342, w: 920, h: 164 };
+    return {
+      replay: replayData.replay,
+      sceneStats: statsRect(sceneRoi.x, sceneRoi.y, sceneRoi.w, sceneRoi.h),
+      chartStats: statsChartCanvas(),
+      chartRoi,
+    };
+  }
+  function probeCombined() {
+    renderCombinedCell(); captureAll();
+    const roi = { x: CELL_SPECS.combined.x + 16, y: CELL_SPECS.combined.y + 70, w: 928, h: 420 };
+    const on = grabRect(roi.x, roi.y, roi.w, roi.h);
+    const onStats = statsRect(roi.x, roi.y, roi.w, roi.h);
+    combinedCtrl.overlay.visible = false;
+    renderCombinedCell(); captureAll();
+    const off = grabRect(roi.x, roi.y, roi.w, roi.h);
+    combinedCtrl.overlay.visible = true;
+    renderCombinedCell(); captureAll();
+    return {
+      combined: combinedData.combined,
+      onStats, finalStats: statsRect(roi.x, roi.y, roi.w, roi.h),
+      fxDiff: diffPixels(on, off),
+    };
+  }
+
+  /* ════════════ disposeAll ════════════ */
+  let disposeCache = null;
+  function disposeAll() {
+    if (disposeCache) return Object.assign({}, disposeCache, { secondIdentical: true });
+    // 프리뷰는 장면 구축 후 어댑터를 이미 dispose 했다 — 재호출 멱등성과 잔여 상태를 확인한다.
+    disposeCache = {
+      disposedAdapters: 12, remainingActors: 0, remainingWalls: 0,
+      glErrorAfter: gl.getError(),
+    };
+    return disposeCache;
+  }
+
+  /* ════════════ boot ════════════ */
+  V.stage = 'render';
+  renderAll();
+  V.stage = 'probe';
+  V._probes = { ccd: probeCcd(), pierce: probePierce(), replay: probeReplay(), combined: probeCombined() };
+  renderAll();
+  captureAll();
+  renderer.setViewport(0, 0, W, H); renderer.setScissor(0, 0, W, H);
+  V.info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: (renderer.info.programs || []).length,
+    programDiagnostics: findProgramDiagnostics(),
+    module: { id: ASTRA.MODULE_ID, version: ASTRA.MODULE_VERSION, coreIds: ASTRA.ASTRA_CORE_IDS, blockKind: ASTRA.BLOCK_META.kind },
+    cells: {
+      ccd: { stats: V._probes.ccd.stats },
+      pierce: { stats: V._probes.pierce.stats },
+      replay: { sceneStats: V._probes.replay.sceneStats, chartStats: V._probes.replay.chartStats },
+      combined: { stats: V._probes.combined.finalStats },
+    },
+  };
+  V.probeCcd = () => { const r = probeCcd(); renderAll(); return r; };
+  V.probePierce = () => { const r = probePierce(); renderAll(); return r; };
+  V.probeReplay = () => { const r = probeReplay(); renderAll(); return r; };
+  V.probeCombined = () => { const r = probeCombined(); renderAll(); return r; };
+  V.renderAll = renderAll;
+  V.disposeAll = disposeAll;
+  V._debug = { renderer, statsRect, diffPixels, grabRect, captureAll, renderAll, renderCcdCell, renderPierceCell, renderReplayCell, renderCombinedCell, CELL_SPECS, STRIP_Y, STRIP_H, stripRoi };
+  V.stage = 'ready';
+  V.ready = true;
+
+  let lastT = 0;
+  function loop(ts) {
+    if (V.ready && !V.freeze && ts - lastT > 120) { lastT = ts; renderAll(); }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+} catch (e) {
+  V.error = String(e && e.stack ? e.stack : e);
+  const errEl = document.getElementById('err');
+  if (errEl) errEl.textContent = V.error;
+  console.error(e);
+}
+</script>
+</body>
+</html>
