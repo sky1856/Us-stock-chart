@@ -1145,6 +1145,12 @@ export function createDungeon(canvas, opts = {}) {
       getSceneLights: () => ({ ambient, hemi, sun: moon, fill: floorFill }),
       isLowEnd: () => !!(V48.deviceProfile && V48.deviceProfile.lowEnd),
       getUalLoader: () => (V48_UAL_ENABLED ? () => ensureUalAssets() : null),
+      // v85 DOT 보완② — 호스트 프레임 통계(실제 rAF 프레임 간격 ms · 오케스트레이터 p95 · 티어). 브리지가 hostFrame 계측에만 사용.
+      getHostFrameStats: () => ({
+        frameMs: (V48.lastRawDt || 0) * 1000,
+        p95Ms: (V48.frame && Number.isFinite(V48.frame.p95Ms)) ? V48.frame.p95Ms : null,
+        tier: V48.frame ? V48.frame.tierName : null,
+      }),
     });
   } catch (e) { V49.bridge = null; V49.lastErr = 'init:' + String(e && e.message || e); }
 

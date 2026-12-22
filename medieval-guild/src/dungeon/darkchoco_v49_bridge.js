@@ -40,6 +40,15 @@
 //     #504 CatacombLightShaftsV49 · WaterStepRippleV49 · BossPhaseAtmosphereV49
 //                                  — 테마별 씬 배치·프레임 갱신·발걸음/보스 페이즈 이벤트 연결.
 //   · TorchCandleFlickerV49(#490) 는 v4.8 등불과 충돌 방지 위해 flickerAttached 0 유지(생성만).
+//
+// ?v=85 DOT REVIEW #7956323595 보완 3건
+//   ① cap fallback 상태 보존 + 주기 실행 & 히스테리시스 — fallback 시 applied:[] 규약은 유지하되 실제 효과는 «직전 유효 정책 그대로»
+//      (최소 품질로 내려가거나 선택 연출이 켜지지 않게), 직전 유효가 없는 초기 실패만 최소 품질(CAP_MIN_QUALITY·선택 연출 off)로 안전 폴백.
+//      arbitrateCap 은 층 진입(force) 외 update() 에서 24프레임 주기로 실행되며, 같은 판정이 2회 연속 유지돼야 적용, 선택 연출 on/off 는 25~35 대역 히스테리시스.
+//   ② 프레임 계측 분리 — #512 프로파일러를 'hostFrame'(호스트 rAF 프레임 간격/p95, 훅 getHostFrameStats 우선)과
+//      'bridgeCpu'(브리지 update 내부 CPU only) 라벨로 나눠 계측. frame-budget lease/cap 은 hostFrame p95 만 보고 판단한다.
+//   ③ #543 lastRefresh 는 refreshIndirect()/rescanFootprint() 가 실제 성공({ok:true})했을 때만 갱신(실패 시 deadline 미연장 → 다음 주기 재시도).
+//      footprint 64개 스캔에는 partialSample:true · sampleLimit:64 로 «부분 표본»임을 반환값·리포트에 명시.
 // ════════════════════════════════════════════════════════════════════════════
 
 import * as LocoPuddleHaze from './darkchoco_locomotion_puddle_haze_v49.js';
@@ -95,6 +104,22 @@ const isObj = (v) => !!v && typeof v === 'object';
 const DRIFT_PRESET_BY_THEME = Object.freeze({ village: 'town', field: 'wasteland', crypt: 'abyss', corridor: 'abyss', abyss: 'abyss' });
 const SHAFT_PRESET_BY_THEME = Object.freeze({ crypt: 'crypt', corridor: 'catacomb', abyss: 'catacomb' });
 const DUSK_THEMES = Object.freeze({ village: true, field: true });
+
+/* DOT REVIEW #7956323595 보완 3건 — 상수 */
+/** #549/#550 cap arbitration 주기 실행 간격(프레임, ≈0.4s @60fps). 층 진입(applyV85Floor)은 즉시(force) 적용. */
+const CAP_ARBITRATE_INTERVAL_FRAMES = 24;
+/** 같은 판정이 연속 N회 유지되면 적용 — 순간 스파이크로 cap/선택 연출이 떨리지 않게(히스테리시스). */
+const CAP_HYSTERESIS_SAMPLES = 2;
+/** 선택 연출(drift/shafts) on/off 임계 대역 — 꺼진 뒤 켜지려면 cap≥35, 켜진 뒤 꺼지려면 cap<25(25~35 대역에서 유지). */
+const CAP_OPTIONAL_ON_PCT = 35;
+const CAP_OPTIONAL_OFF_PCT = 25;
+/** 초기 실패(직전 유효 정책 없음) 시 안전 폴백 최소 품질 cap. */
+const CAP_MIN_QUALITY = 0;
+/** #531 GPU 텍스처 footprint 스캔 표본 상한 — 전체 VRAM 판정이 아닌 부분 표본. */
+const FOOTPRINT_SAMPLE_LIMIT = 64;
+/** #549 frame-budget lease 판단 최소 표본 수 — host frame p95 가 이만큼 쌓였을 때만 70 으로 낮춘다. */
+const FRAME_BUDGET_MIN_SAMPLES = 12;
+const HOST_FRAME_BUDGET_MS = 16.667;
 
 /**
  * @param {object} THREE three.js r147+ (본편 import 그대로)
@@ -165,6 +190,7 @@ export function createV49Bridge(THREE, renderer, hooks) {
     csm: null, stream: null,
     melee: null,
     visibility: null, indirect: null, gpuFootprint: null,
+    profiler: null,
     csmRecreated: 0,
   };
   astra.shaderRegistry = attempt('astra.core.registry', () => createShaderPatchRegistry(THREE));
@@ -182,7 +208,11 @@ export function createV49Bridge(THREE, renderer, hooks) {
   astra.csm = attempt('astra.csm.shadow', () => AstraCsmStreamAdapter.createAstraCsmShadowAdapter(THREE, CsmCore, {
     name: 'v49_main_csm_adapter', mobile: !!H.isMobile,
   }));
-  astra.stream = attempt('astra.csm.stream', () => AstraCsmStreamAdapter.createAstraResourceStreamAdapter(StreamCore, RecoveryCore, ProfilerCore, { name: 'v49_main_stream_adapter', clock: now }));
+  // #512 프로파일러 인스턴스를 브리지가 소유한다 — 'hostFrame'(호스트 프레임 간격/p95)과 'bridgeCpu'(브리지 update 내부 CPU)를
+  //   서로 다른 라벨로 분리 계측한다(recordFrame 은 hostFrame 라벨). frame-budget/cap 제어는 hostFrame 만 본다.
+  astra.profiler = attempt('astra.core.profiler', () => (ProfilerCore && typeof ProfilerCore.createProfiler === 'function'
+    ? ProfilerCore.createProfiler({ capacity: 240, budgetMs: HOST_FRAME_BUDGET_MS, maxLabels: 64, clock: now }) : null));
+  astra.stream = attempt('astra.csm.stream', () => AstraCsmStreamAdapter.createAstraResourceStreamAdapter(StreamCore, RecoveryCore, astra.profiler || ProfilerCore, { name: 'v49_main_stream_adapter', clock: now, frameLabel: 'hostFrame' }));
   astra.melee = attempt('astra.melee', () => AstraMeleeCcdAdapter.createAstraMeleeSweepAdapter(THREE, AdvCcd, { name: 'v49_main_melee_adapter' }));
   astra.visibility = attempt('astra.gfx.visibility', () => AstraAdaptiveGfxAdapter.createAstraVisibilityAdapter(THREE, VisCore, { name: 'v49_main_visibility_adapter' }));
   astra.indirect = attempt('astra.gfx.indirect', () => AstraAdaptiveGfxAdapter.createAstraIndirectLightAdapter(THREE, GICore, { name: 'v49_main_indirect_adapter' }));
@@ -238,11 +268,28 @@ export function createV49Bridge(THREE, renderer, hooks) {
     melee: { swings: 0, sweeps: 0, hits: 0, targets: new Map(), poses: new Map(), weapon: false, lastBest: null, lastEvaluated: 0 },
     replay: { events: 0, records: 0, okVerifies: 0, inputs: [], state: { hits: 0, kills: 0, dmg: 0, score: 0 }, last: null },
     indirect: { probeSets: 0, materialUpdates: 0, materialRegs: 0, mats: new Map(), seq: 0, lastSample: null },
-    footprint: { scans: 0, scanned: 0, admitted: 0, rejected: 0, usedMB: 0, withinBudget: null, negotiated: null },
-    cap: { calls: 0, cap: 100, fallback: false, applied: false, fallbackCount: 0, last: null },
-    importance: { runs: 0, overBudget: 0, overBudgetFrames: 0, requiredTicks: 0, lastSelected: [], lastDeferred: [], lastRefresh: { indirect: 0, footprint: 0 } },
-    stream: { profilerFrames: 0, records: 0, ualRequests: 0, ualSettled: 0, ualFailed: 0, lastFrameMs: 0 },
+    footprint: {
+      scans: 0, scanned: 0, admitted: 0, rejected: 0, usedMB: 0, withinBudget: null, negotiated: null,
+      partialSample: false, sampleLimit: FOOTPRINT_SAMPLE_LIMIT, candidates: 0,
+    },
+    cap: {
+      calls: 0, periodicCalls: 0, cap: 100, effectiveCap: 100, fallback: false, applied: false, fallbackCount: 0, last: null,
+      optionalEnabled: true, lastValidCap: null, everValid: false, holds: 0, recoveries: 0, initialFallbacks: 0,
+      initialFallbackApplied: false, capChanges: 0, optionalToggles: 0, pending: null, pendingCount: 0,
+      lastPollFrame: 0, lastBasis: null,
+    },
+    importance: {
+      runs: 0, overBudget: 0, overBudgetFrames: 0, requiredTicks: 0, lastSelected: [], lastDeferred: [],
+      lastRefresh: { indirect: 0, footprint: 0 },
+      attempts: { indirect: 0, footprint: 0 }, successes: { indirect: 0, footprint: 0 }, failures: { indirect: 0, footprint: 0 },
+      lastFailure: { indirect: null, footprint: null },
+    },
+    stream: {
+      profilerFrames: 0, records: 0, ualRequests: 0, ualSettled: 0, ualFailed: 0, lastFrameMs: 0,
+      bridgeCpuMs: 0, hostFrameMs: 0, hostFrameSource: null,
+    },
   };
+  let lastUpdateT0 = null;
 
   /* ── 훅 헬퍼 ─────────────────────────────────────────────────────────── */
   function getScene() { try { return typeof H.getScene === 'function' ? H.getScene() : null; } catch (e) { return null; } }
@@ -259,6 +306,8 @@ export function createV49Bridge(THREE, renderer, hooks) {
   function isBossFloor() { try { return typeof H.isBossFloor === 'function' ? !!H.isBossFloor() : false; } catch (e) { return false; } }
   function getBossPhase() { try { return typeof H.getBossPhase === 'function' ? H.getBossPhase() : null; } catch (e) { return null; } }
   function getPlayerState() { try { return typeof H.getPlayerState === 'function' ? H.getPlayerState() : null; } catch (e) { return null; } }
+  /** 호스트 프레임 통계(실제 rAF 프레임 간격 ms · p95 · 티어) — 브리지 내부 CPU 와 분리된 «게임 프레임» 계측. */
+  function getHostFrameStats() { try { return typeof H.getHostFrameStats === 'function' ? (H.getHostFrameStats() || null) : null; } catch (e) { return null; } }
   function playerNow() {
     try { return (typeof H.getPlayer === 'function' ? (H.getPlayer() || {}) : {}) || {}; } catch (e) { return {}; }
   }
@@ -868,10 +917,12 @@ export function createV49Bridge(THREE, renderer, hooks) {
   /* ── #531 간접광 — 장면 조명에서 6로브 프로브 → 영웅 재질 fill(emissive) ── */
   const INDIRECT_PROBE_ID = 'v85_scene';
   const INDIRECT_SCALE = 0.02; // 영웅 재질 emissive fill — 관측 가능한 만큼만(과한 발광 금지)
+  /** #543 간접광 갱신 — 실제 성공/실패를 결과 객체({ ok })로 반환한다(실패 시 lastRefresh 를 연장하지 않고 다음 주기 재시도). */
   function refreshIndirect() {
-    if (!astra.indirect) return null;
-    const L = typeof H.getSceneLights === 'function' ? (() => { try { return H.getSceneLights(); } catch (e) { return null; } })() : null;
-    if (!L) return null;
+    if (!astra.indirect) return Object.freeze({ ok: false, reason: 'no-adapter' });
+    let L = null;
+    try { L = typeof H.getSceneLights === 'function' ? (H.getSceneLights() || null) : null; } catch (e) { mark('indirect.refresh', e); return Object.freeze({ ok: false, reason: 'lights-throw' }); }
+    if (!L) return Object.freeze({ ok: false, reason: 'no-lights' });
     try {
       const amb = [0, 0, 0], hemiSky = [0, 0, 0], hemiGround = [0, 0, 0];
       if (L.ambient && L.ambient.color && L.ambient.color.isColor) {
@@ -915,8 +966,8 @@ export function createV49Bridge(THREE, renderer, hooks) {
       } catch (e) { /* 진단용 샘플 실패는 무시 */ }
       try { astra.indirect.updateAllMaterials(); } catch (e) { mark('indirect.updateMats', e); }
       mark('indirect.refresh', null);
-      return lobes;
-    } catch (e) { mark('indirect.refresh', e); return null; }
+      return Object.freeze({ ok: true, lobes: lobes.length, probeSets: wire.indirect.probeSets });
+    } catch (e) { mark('indirect.refresh', e); return Object.freeze({ ok: false, reason: 'error:' + String((e && e.message) || e).slice(0, 120) }); }
   }
   function syncIndirectMaterials() {
     if (!astra.indirect || wire.indirect.probeSets === 0) return;
@@ -941,26 +992,32 @@ export function createV49Bridge(THREE, renderer, hooks) {
   }
 
   /* ── #531 GPU 텍스처 예산 + WebGPU 협상(폴백 확인) ── */
+  /** 씬 텍스처 예산 재스캔 — 성공/실패 결과 객체를 반환하고, 64개 상한 도달 시 partialSample:true 로 표본임을 명시한다. */
   function rescanFootprint() {
-    if (!astra.gpuFootprint) return;
+    if (!astra.gpuFootprint) return Object.freeze({ ok: false, reason: 'no-adapter', partialSample: false, sampleLimit: FOOTPRINT_SAMPLE_LIMIT });
     try { astra.gpuFootprint.clear(); } catch (e) { /* noop */ }
-    const scene = getScene();
-    let scanned = 0, admitted = 0, rejected = 0;
-    if (scene && typeof scene.traverse === 'function') {
+    try {
+      const scene = getScene();
+      if (!scene || typeof scene.traverse !== 'function') {
+        return Object.freeze({ ok: false, reason: 'no-scene', partialSample: false, sampleLimit: FOOTPRINT_SAMPLE_LIMIT });
+      }
+      let scanned = 0, admitted = 0, rejected = 0, candidates = 0, truncated = false;
       const seen = new Set();
       scene.traverse((o) => {
-        if (!o || !o.material || scanned >= 64) return;
+        if (!o || !o.material) return;
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         for (const mat of mats) {
-          if (!mat || scanned >= 64) continue;
+          if (!mat) continue;
           for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap']) {
             const tex = mat[key];
             if (!tex || tex.isTexture !== true || !tex.uuid || seen.has(tex.uuid)) continue;
-            seen.add(tex.uuid);
             const img = tex.image || (tex.source && tex.source.data) || null;
             const w = img && (img.width || img.videoWidth || 0);
             const h = img && (img.height || img.videoHeight || 0);
             if (!Number.isSafeInteger(w) || !Number.isSafeInteger(h) || w < 1 || h < 1 || w > 32768 || h > 32768) continue;
+            seen.add(tex.uuid);
+            candidates += 1;
+            if (scanned >= FOOTPRINT_SAMPLE_LIMIT) { truncated = true; continue; }
             scanned += 1;
             const fmt = tex.type === THREE.HalfFloatType ? 'rgba16f' : (tex.type === THREE.FloatType ? 'rgba32f' : 'rgba8');
             try {
@@ -970,14 +1027,21 @@ export function createV49Bridge(THREE, renderer, hooks) {
           }
         }
       });
+      wire.footprint.scans += 1;
+      wire.footprint.scanned = scanned; wire.footprint.admitted = admitted; wire.footprint.rejected = rejected;
+      wire.footprint.candidates = candidates;
+      wire.footprint.sampleLimit = FOOTPRINT_SAMPLE_LIMIT;
+      wire.footprint.partialSample = truncated;
+      try {
+        const b = astra.gpuFootprint.budget();
+        if (b) { wire.footprint.usedMB = b.usedMB; wire.footprint.withinBudget = b.withinBudget; }
+      } catch (e) { /* noop */ }
+      mark('footprint.scan', null);
+      return Object.freeze({ ok: true, partialSample: truncated, sampleLimit: FOOTPRINT_SAMPLE_LIMIT, scanned, admitted, rejected, candidates });
+    } catch (e) {
+      mark('footprint.scan', e);
+      return Object.freeze({ ok: false, reason: 'error:' + String((e && e.message) || e).slice(0, 120), partialSample: false, sampleLimit: FOOTPRINT_SAMPLE_LIMIT });
     }
-    wire.footprint.scans += 1;
-    wire.footprint.scanned = scanned; wire.footprint.admitted = admitted; wire.footprint.rejected = rejected;
-    try {
-      const b = astra.gpuFootprint.budget();
-      if (b) { wire.footprint.usedMB = b.usedMB; wire.footprint.withinBudget = b.withinBudget; }
-    } catch (e) { /* noop */ }
-    mark('footprint.scan', null);
   }
   let negotiateStarted = false;
   function startBackendNegotiation() {
@@ -1023,8 +1087,24 @@ export function createV49Bridge(THREE, renderer, hooks) {
       wire.importance.lastDeferred = plan.deferred.slice();
       for (const sel of plan.selected) {
         if (sel.id === 1) { wire.importance.requiredTicks += 1; continue; }
-        if (sel.id === 2) { refreshIndirect(); wire.importance.lastRefresh.indirect = f; }
-        else if (sel.id === 3) { rescanFootprint(); wire.importance.lastRefresh.footprint = f; }
+        if (sel.id === 2) {
+          wire.importance.attempts.indirect += 1;
+          const r = refreshIndirect();
+          if (r && r.ok === true) { wire.importance.lastRefresh.indirect = f; wire.importance.successes.indirect += 1; }
+          else {
+            // 실패 시 lastRefresh 를 연장하지 않는다 → age 가 그대로라 다음 프레임에도 도래(재시도)한다.
+            wire.importance.failures.indirect += 1;
+            wire.importance.lastFailure.indirect = Object.freeze({ frame: f, reason: (r && r.reason) || 'failed' });
+          }
+        } else if (sel.id === 3) {
+          wire.importance.attempts.footprint += 1;
+          const r = rescanFootprint();
+          if (r && r.ok === true) { wire.importance.lastRefresh.footprint = f; wire.importance.successes.footprint += 1; }
+          else {
+            wire.importance.failures.footprint += 1;
+            wire.importance.lastFailure.footprint = Object.freeze({ frame: f, reason: (r && r.reason) || 'failed' });
+          }
+        }
       }
       return plan;
     } catch (e) { mark('importance', e); return null; }
@@ -1032,8 +1112,96 @@ export function createV49Bridge(THREE, renderer, hooks) {
 
   /* ── #549/#550 ControlCapArbiter — 시각 품질 cap 교차. fallback 이면 applied:[] 규약대로 cap 미적용 ── */
   function leaseSnapshot(leases) { return leases.map((l) => Object.assign({}, l)); }
-  function arbitrateCap() {
+  /** 선택 연출(drift·shafts) 실제 효과 on/off — cap 정책의 실제 집행 지점. */
+  function setOptionalCapEffects(enabled) {
+    try { if (m.drift) m.drift.setEnabled(enabled); } catch (e) { /* noop */ }
+    try { if (m.shafts) m.shafts.setEnabled(enabled); } catch (e) { /* noop */ }
+  }
+  /** 유효 arbitration 결과를 실제 정책으로 확정한다. */
+  function commitCapPolicy(cap, optionalEnabled) {
+    const prevOpt = wire.cap.optionalEnabled;
+    if (wire.cap.effectiveCap !== cap) wire.cap.capChanges += 1;
+    wire.cap.cap = clamp(num(cap), 0, 100);
+    wire.cap.effectiveCap = wire.cap.cap;
+    wire.cap.lastValidCap = wire.cap.cap;
+    wire.cap.everValid = true;
+    wire.cap.applied = true;
+    wire.cap.fallback = false;
+    if (prevOpt !== optionalEnabled) wire.cap.optionalToggles += 1;
+    wire.cap.optionalEnabled = optionalEnabled;
+    setOptionalCapEffects(optionalEnabled);
+  }
+  /**
+   * DOT REVIEW #7956323595 ① — cap 결과 반영(상태 보존 + 히스테리시스):
+   *  · fallback(누락 lease): v1.0.1 규약대로 applied:[] 이며 cap 을 «적용하지 않는다».
+   *      직전 유효 정책이 있으면 실제 효과도 그 정책 그대로 유지(최소 품질로 내려가거나 선택 연출이 켜지지 않게).
+   *      초기 실패(직전 유효 없음)는 최소 품질(CAP_MIN_QUALITY·선택 연출 off)로 안전 폴백.
+   *  · 정상 결과: force(층 진입)면 즉시, 주기(periodic) 실행이면 같은 판정이 CAP_HYSTERESIS_SAMPLES 회 연속 유지될 때만 적용.
+   *      선택 연출 on/off 는 25~35 대역 히스테리시스(CAP_OPTIONAL_OFF_PCT / CAP_OPTIONAL_ON_PCT).
+   */
+  function applyArbitrationResult(res, source, force, basis) {
+    const frame = wire.frameSeq;
+    const base = basis || {};
+    if (res.fallback === true) {
+      wire.cap.fallback = true; wire.cap.fallbackCount += 1; wire.cap.applied = false;
+      wire.cap.pending = null; wire.cap.pendingCount = 0;
+      if (wire.cap.everValid === true) {
+        // 직전 유효 cap 정책 유지 — 효과 변경 없음.
+        wire.cap.holds += 1;
+        wire.cap.effectiveCap = wire.cap.lastValidCap;
+        setOptionalCapEffects(wire.cap.optionalEnabled);
+      } else {
+        // 초기 실패 — 최소 품질로 안전 폴백.
+        if (wire.cap.initialFallbackApplied !== true) { wire.cap.initialFallbacks += 1; wire.cap.initialFallbackApplied = true; }
+        if (wire.cap.optionalEnabled !== false) wire.cap.optionalToggles += 1;
+        wire.cap.optionalEnabled = false;
+        wire.cap.effectiveCap = CAP_MIN_QUALITY;
+        setOptionalCapEffects(false);
+      }
+      wire.cap.last = Object.freeze({
+        frame, source, cap: res.cap, fallback: true, applied: Object.freeze([]),
+        missing: res.missing.slice(), ignored: res.ignored.slice(), issues: res.issues.slice(),
+        effectiveCap: wire.cap.effectiveCap, optionalEnabled: wire.cap.optionalEnabled,
+        hold: wire.cap.everValid === true, committed: false, pending: null, pendingCount: 0,
+        frameBudgetCap: num(base.frameBudgetCap), hostFrameP95: base.hostFrameP95 == null ? null : base.hostFrameP95, basis: base.basis || 'hostFrame.p95',
+      });
+      return;
+    }
+    const rawCap = clamp(num(res.cap), 0, 100);
+    // 선택 연출 히스테리시스 대역 — 꺼진 상태에선 on 임계(35) 이상이어야 켜고, 켜진 상태에선 off 임계(25) 미만이어야 끈다.
+    const desiredOptional = wire.cap.optionalEnabled ? rawCap >= CAP_OPTIONAL_OFF_PCT : rawCap >= CAP_OPTIONAL_ON_PCT;
+    const changed = rawCap !== wire.cap.effectiveCap || desiredOptional !== wire.cap.optionalEnabled
+      || wire.cap.everValid !== true || wire.cap.fallback === true;
+    let committed = false;
+    if (force || !changed) {
+      committed = true;
+    } else if (wire.cap.pending && wire.cap.pending.cap === rawCap && wire.cap.pending.optional === desiredOptional) {
+      wire.cap.pendingCount += 1;
+      if (wire.cap.pendingCount >= CAP_HYSTERESIS_SAMPLES) committed = true;
+    } else {
+      wire.cap.pending = Object.freeze({ cap: rawCap, optional: desiredOptional });
+      wire.cap.pendingCount = 1;
+    }
+    if (committed) {
+      const wasFallback = wire.cap.fallback === true;
+      commitCapPolicy(rawCap, desiredOptional);
+      if (wasFallback) wire.cap.recoveries += 1;
+      wire.cap.pending = null; wire.cap.pendingCount = 0;
+    }
+    wire.cap.last = Object.freeze({
+      frame, source, cap: res.cap, fallback: false, applied: Object.freeze(res.applied.map((x) => x.id + ':' + x.cap)),
+      missing: res.missing.slice(), ignored: res.ignored.slice(), issues: res.issues.slice(),
+      effectiveCap: wire.cap.effectiveCap, optionalEnabled: wire.cap.optionalEnabled,
+      hold: false, committed,
+      pending: wire.cap.pending ? wire.cap.pending.cap : null, pendingCount: wire.cap.pendingCount,
+      frameBudgetCap: num(base.frameBudgetCap), hostFrameP95: base.hostFrameP95 == null ? null : base.hostFrameP95, basis: base.basis || 'hostFrame.p95',
+    });
+  }
+  function arbitrateCap(opts) {
     if (typeof ControlCapArbiter.arbitrateVisualCaps !== 'function') return null;
+    const o = opts || {};
+    const source = o.source || 'floor';
+    const force = o.force === true || source === 'floor';
     try {
       const epoch = 1;
       const frame = wire.frameSeq;
@@ -1041,27 +1209,24 @@ export function createV49Bridge(THREE, renderer, hooks) {
       const controllers = (typeof H.getCapControllers === 'function' ? (H.getCapControllers() || null) : null) || [{ id: 'device-guard', required: true }, { id: 'frame-budget', required: false }];
       let leases = [{ id: 'device-guard', epoch, startFrame: 0, endFrame: 100000000, cap: H.isMobile ? (lowEnd ? 35 : 55) : 100 }];
       let fbCap = 100;
+      let hostP95 = null, hostCount = 0, hostBudgetMs = HOST_FRAME_BUDGET_MS;
       try {
         const rep = astra.stream && typeof astra.stream.frameReport === 'function' ? astra.stream.frameReport() : null;
-        if (rep && rep.sample && rep.sample.overBudget > 0) fbCap = 70;
+        const smp = rep && rep.sample ? rep.sample : null;
+        if (rep && Number.isFinite(rep.budgetMs)) hostBudgetMs = rep.budgetMs;
+        if (smp) { hostP95 = num(smp.p95); hostCount = smp.count || 0; }
+        // frame-budget lease 는 «호스트 프레임 간격(hostFrame)» p95 로만 판단한다 — 브리지 내부 CPU(bridgeCpu) 로 오판하지 않는다.
+        if (smp && hostCount >= FRAME_BUDGET_MIN_SAMPLES && smp.p95 > hostBudgetMs) fbCap = 70;
       } catch (e) { /* noop */ }
       leases.push({ id: 'frame-budget', epoch, startFrame: 0, endFrame: 100000000, cap: fbCap });
-      if (typeof H.getCapLeases === 'function') { const o = H.getCapLeases(leaseSnapshot(leases)); if (o) leases = o; }
+      if (typeof H.getCapLeases === 'function') { const ov = H.getCapLeases(leaseSnapshot(leases)); if (ov) leases = ov; }
       const res = ControlCapArbiter.arbitrateVisualCaps({ epoch, frame, requested: 100, controllers, leases });
       wire.cap.calls += 1;
-      wire.cap.last = Object.freeze({
-        cap: res.cap, fallback: res.fallback === true, applied: Object.freeze(res.applied.map((x) => x.id + ':' + x.cap)),
-        missing: res.missing.slice(), ignored: res.ignored.slice(), issues: res.issues.slice(),
-      });
-      if (res.fallback === true) {
-        // v1.0.1 규약 — fallback 시 applied 는 빈 배열. 호스트는 직전 유효 cap 을 유지하고 진단만 남긴다.
-        wire.cap.fallback = true; wire.cap.fallbackCount += 1; wire.cap.applied = false;
-      } else {
-        wire.cap.fallback = false; wire.cap.cap = clamp(num(res.cap), 0, 100); wire.cap.applied = true;
-      }
-      const enableOptional = wire.cap.fallback ? true : wire.cap.cap >= 30;
-      try { if (m.drift) m.drift.setEnabled(enableOptional); } catch (e) { /* noop */ }
-      try { if (m.shafts) m.shafts.setEnabled(enableOptional); } catch (e) { /* noop */ }
+      if (source === 'periodic') wire.cap.periodicCalls += 1;
+      wire.cap.lastPollFrame = frame;
+      const basis = Object.freeze({ frameBudgetCap: fbCap, hostFrameP95: hostP95, hostFrameCount: hostCount, hostFrameBudgetMs: hostBudgetMs, basis: 'hostFrame.p95' });
+      wire.cap.lastBasis = basis;
+      applyArbitrationResult(res, source, force, basis);
       mark('cap', null);
       return res;
     } catch (e) { mark('cap', e); return null; }
@@ -1097,9 +1262,25 @@ export function createV49Bridge(THREE, renderer, hooks) {
     try { wireRipples(theme, scene); } catch (e) { mark('ripples.attach', e); }
     try { wirePhaseAtmo(theme, scene); } catch (e) { mark('phase.attach', e); }
     try { wireCsm(theme); } catch (e) { mark('csm.attach', e); }
-    try { refreshIndirect(); wire.importance.lastRefresh.indirect = wire.frameSeq; } catch (e) { mark('indirect.refresh', e); }
-    try { rescanFootprint(); wire.importance.lastRefresh.footprint = wire.frameSeq; } catch (e) { mark('footprint.scan', e); }
-    try { arbitrateCap(); } catch (e) { mark('cap', e); }
+    try {
+      wire.importance.attempts.indirect += 1;
+      const ri = refreshIndirect();
+      if (ri && ri.ok === true) { wire.importance.lastRefresh.indirect = wire.frameSeq; wire.importance.successes.indirect += 1; }
+      else {
+        wire.importance.failures.indirect += 1;
+        wire.importance.lastFailure.indirect = Object.freeze({ frame: wire.frameSeq, reason: (ri && ri.reason) || 'failed' });
+      }
+    } catch (e) { mark('indirect.refresh', e); }
+    try {
+      wire.importance.attempts.footprint += 1;
+      const rf = rescanFootprint();
+      if (rf && rf.ok === true) { wire.importance.lastRefresh.footprint = wire.frameSeq; wire.importance.successes.footprint += 1; }
+      else {
+        wire.importance.failures.footprint += 1;
+        wire.importance.lastFailure.footprint = Object.freeze({ frame: wire.frameSeq, reason: (rf && rf.reason) || 'failed' });
+      }
+    } catch (e) { mark('footprint.scan', e); }
+    try { arbitrateCap({ source: 'floor', force: true }); } catch (e) { mark('cap', e); }
     try { startBackendNegotiation(); } catch (e) { mark('footprint.negotiate', e); }
     try { requestUalThroughStream(theme); } catch (e) { mark('stream.ual', e); }
   }
@@ -1301,14 +1482,32 @@ export function createV49Bridge(THREE, renderer, hooks) {
         }
       } catch (e) { mark('phase.update', e); }
     }
-    /* ── v85 1순위: 프레임 프로파일러 계측(#512 · #527 stream adapter) ── */
-    if (astra.stream) {
-      try {
-        const ms = Math.max(0, now() - t0);
-        wire.stream.lastFrameMs = ms;
-        astra.stream.recordFrame(ms);
+    /* ── v85 1순위: 프레임 계측 분리(#512 · #527 stream adapter) ──
+       DOT REVIEW #7956323595 ② — recordFrame(now()-t0) 는 브리지 update 내부 CPU 뿐이므로 게임 프레임 표기/제어에 쓰지 않는다.
+       · hostFrame 프로파일러 라벨: 호스트 rAF 프레임 간격(훅 getHostFrameStats.frameMs → 없으면 직전 update 간 t0 간격 → 없으면 dt)
+       · bridgeCpu 프로파일러 라벨: 브리지 update 내부 CPU 시간(now()-t0)만 따로 계측
+       · frame-budget lease/상한 판단은 hostFrame p95 만 본다(arbitrateCap). */
+    const hookHost = getHostFrameStats();
+    const hookHostMs = hookHost && Number.isFinite(hookHost.frameMs) && hookHost.frameMs > 0 ? hookHost.frameMs : null;
+    const gapMs = lastUpdateT0 === null ? null : Math.max(0, t0 - lastUpdateT0);
+    lastUpdateT0 = t0;
+    const hostMs = hookHostMs !== null ? hookHostMs
+      : (gapMs !== null && gapMs > 0 && gapMs < 5000 ? gapMs : Math.min(50, Math.max(1, d * 1000)));
+    try {
+      const cpuMs = Math.max(0, now() - t0);
+      wire.stream.bridgeCpuMs = cpuMs;
+      wire.stream.lastFrameMs = cpuMs;
+      wire.stream.hostFrameMs = hostMs;
+      wire.stream.hostFrameSource = hookHostMs !== null ? 'getHostFrameStats' : ((gapMs !== null && gapMs > 0 && gapMs < 5000) ? 'updateGap' : 'dt');
+      if (astra.profiler) { try { astra.profiler.record('bridgeCpu', cpuMs); } catch (e) { /* noop */ } }
+      if (astra.stream) {
+        astra.stream.recordFrame(hostMs);
         wire.stream.profilerFrames += 1;
-      } catch (e) { mark('stream.recordFrame', e); }
+      }
+    } catch (e) { mark('stream.recordFrame', e); }
+    /* ── #549/#550 주기 cap arbitration + 히스테리시스 — 실행 중 프레임 부하 변화에 반응(층 진입만 즉시 force) ── */
+    if (wire.frameSeq - wire.cap.lastPollFrame >= CAP_ARBITRATE_INTERVAL_FRAMES) {
+      try { arbitrateCap({ source: 'periodic', force: false }); } catch (e) { mark('cap', e); }
     }
   }
 
@@ -1439,6 +1638,24 @@ export function createV49Bridge(THREE, renderer, hooks) {
     const puddleCount = (() => { try { return m.puddle ? m.puddle.getPuddleCount() : 0; } catch (e) { return 0; } })();
     let frameReport = null;
     try { frameReport = astra.stream && astra.stream.frameReport ? astra.stream.frameReport() : null; } catch (e) { /* noop */ }
+    let cpuSample = null;
+    let profilerLabels = 0;
+    try {
+      const snap = astra.profiler && astra.profiler.snapshot ? astra.profiler.snapshot() : [];
+      profilerLabels = snap.length;
+      for (const s of snap) if (s && s.label === 'bridgeCpu') cpuSample = s;
+    } catch (e) { /* noop */ }
+    const hostSample = frameReport && frameReport.sample ? Object.freeze({
+      label: frameReport.label, budgetMs: frameReport.budgetMs, count: frameReport.sample.count,
+      p50: frameReport.sample.p50, p95: frameReport.sample.p95, p99: frameReport.sample.p99,
+      max: frameReport.sample.max, overBudget: frameReport.sample.overBudget,
+    }) : null;
+    const cpuSampleOut = cpuSample ? Object.freeze({
+      count: cpuSample.count, p50: cpuSample.p50, p95: cpuSample.p95, p99: cpuSample.p99, max: cpuSample.max, overBudget: cpuSample.overBudget,
+    }) : null;
+    let driftEnabled = null, shaftsEnabled = null;
+    try { driftEnabled = m.drift && m.drift.getState ? !!m.drift.getState().enabled : null; } catch (e) { driftEnabled = null; }
+    try { shaftsEnabled = m.shafts && m.shafts.getState ? !!m.shafts.getState().enabled : null; } catch (e) { shaftsEnabled = null; }
     return Object.freeze({
       id: V49_BRIDGE_ID, version: V49_BRIDGE_VERSION, disposed, updates,
       features: Object.freeze({ ...features }),
@@ -1459,8 +1676,8 @@ export function createV49Bridge(THREE, renderer, hooks) {
       wiring: Object.freeze({
         floorSeq: wire.floorSeq, frameSeq: wire.frameSeq, theme: wire.theme,
         caustics: Object.freeze({ defined: wire.caustics.defined, attached: wire.caustics.attached, updates: wire.caustics.updates }),
-        drift: Object.freeze({ attached: wire.drift.attached, preset: wire.drift.preset, updates: wire.drift.updates }),
-        shafts: Object.freeze({ attached: wire.shafts.attached, preset: wire.shafts.preset, updates: wire.shafts.updates }),
+        drift: Object.freeze({ attached: wire.drift.attached, preset: wire.drift.preset, updates: wire.drift.updates, enabled: driftEnabled }),
+        shafts: Object.freeze({ attached: wire.shafts.attached, preset: wire.shafts.preset, updates: wire.shafts.updates, enabled: shaftsEnabled }),
         barrier: Object.freeze({ attached: wire.barrier.attached, raised: wire.barrier.raised, raises: wire.barrier.raises, updates: wire.barrier.updates, phase: (() => { try { return m.barrier && m.barrier.getState ? m.barrier.getState().phase : null; } catch (e) { return null; } })() }),
         ripples: Object.freeze({ attached: wire.ripples.attached, spawns: wire.ripples.spawns, updates: wire.ripples.updates, footsteps: wire.footsteps }),
         phase: Object.freeze({ attached: wire.phase.attached, phase: wire.phase.phase, transitions: wire.phase.transitions, updates: wire.phase.updates }),
@@ -1478,10 +1695,41 @@ export function createV49Bridge(THREE, renderer, hooks) {
         melee: Object.freeze({ swings: wire.melee.swings, sweeps: wire.melee.sweeps, hits: wire.melee.hits, targets: wire.melee.targets.size, lastEvaluated: wire.melee.lastEvaluated, lastBest: wire.melee.lastBest }),
         replay: Object.freeze({ events: wire.replay.events, records: wire.replay.records, okVerifies: wire.replay.okVerifies, pending: wire.replay.inputs.length, last: wire.replay.last }),
         indirect: Object.freeze({ probeSets: wire.indirect.probeSets, materialRegs: wire.indirect.materialRegs, materials: wire.indirect.mats.size, lastSample: wire.indirect.lastSample }),
-        footprint: Object.freeze({ scans: wire.footprint.scans, scanned: wire.footprint.scanned, admitted: wire.footprint.admitted, rejected: wire.footprint.rejected, usedMB: wire.footprint.usedMB, withinBudget: wire.footprint.withinBudget, negotiated: wire.footprint.negotiated }),
-        cap: Object.freeze({ calls: wire.cap.calls, cap: wire.cap.cap, fallback: wire.cap.fallback, applied: wire.cap.applied, fallbackCount: wire.cap.fallbackCount, last: wire.cap.last }),
-        importance: Object.freeze({ runs: wire.importance.runs, overBudget: wire.importance.overBudget, overBudgetFrames: wire.importance.overBudgetFrames, requiredTicks: wire.importance.requiredTicks, lastSelected: Object.freeze(wire.importance.lastSelected.slice()), lastDeferred: Object.freeze(wire.importance.lastDeferred.slice()) }),
-        stream: Object.freeze({ profilerFrames: wire.stream.profilerFrames, lastFrameMs: +wire.stream.lastFrameMs.toFixed(4), ualRequests: wire.stream.ualRequests, ualSettled: wire.stream.ualSettled, ualFailed: wire.stream.ualFailed, frame: frameReport ? frameReport.sample : null }),
+        footprint: Object.freeze({
+          scans: wire.footprint.scans, scanned: wire.footprint.scanned, admitted: wire.footprint.admitted, rejected: wire.footprint.rejected,
+          usedMB: wire.footprint.usedMB, withinBudget: wire.footprint.withinBudget, negotiated: wire.footprint.negotiated,
+          // 64개 상한은 전체 VRAM 판정이 아닌 «부분 표본» — partialSample:true · sampleLimit:64 로 명시한다.
+          partialSample: wire.footprint.partialSample === true, sampleLimit: wire.footprint.sampleLimit, candidates: wire.footprint.candidates,
+          scope: wire.footprint.partialSample === true ? 'partial-sample' : 'full-scene-sample',
+        }),
+        cap: Object.freeze({
+          calls: wire.cap.calls, periodicCalls: wire.cap.periodicCalls, cap: wire.cap.cap, effectiveCap: wire.cap.effectiveCap,
+          fallback: wire.cap.fallback, applied: wire.cap.applied, fallbackCount: wire.cap.fallbackCount,
+          optionalEnabled: wire.cap.optionalEnabled, lastValidCap: wire.cap.lastValidCap, everValid: wire.cap.everValid,
+          holds: wire.cap.holds, recoveries: wire.cap.recoveries, initialFallbacks: wire.cap.initialFallbacks,
+          capChanges: wire.cap.capChanges, optionalToggles: wire.cap.optionalToggles,
+          pending: wire.cap.pending ? Object.freeze({ cap: wire.cap.pending.cap, optional: wire.cap.pending.optional }) : null,
+          pendingCount: wire.cap.pendingCount, pollEvery: CAP_ARBITRATE_INTERVAL_FRAMES, hysteresis: CAP_HYSTERESIS_SAMPLES,
+          band: Object.freeze({ on: CAP_OPTIONAL_ON_PCT, off: CAP_OPTIONAL_OFF_PCT }), lastBasis: wire.cap.lastBasis, last: wire.cap.last,
+        }),
+        importance: Object.freeze({
+          runs: wire.importance.runs, overBudget: wire.importance.overBudget, overBudgetFrames: wire.importance.overBudgetFrames,
+          requiredTicks: wire.importance.requiredTicks, lastSelected: Object.freeze(wire.importance.lastSelected.slice()),
+          lastDeferred: Object.freeze(wire.importance.lastDeferred.slice()),
+          lastRefresh: Object.freeze({ indirect: wire.importance.lastRefresh.indirect, footprint: wire.importance.lastRefresh.footprint }),
+          attempts: Object.freeze({ indirect: wire.importance.attempts.indirect, footprint: wire.importance.attempts.footprint }),
+          successes: Object.freeze({ indirect: wire.importance.successes.indirect, footprint: wire.importance.successes.footprint }),
+          failures: Object.freeze({ indirect: wire.importance.failures.indirect, footprint: wire.importance.failures.footprint }),
+          lastFailure: Object.freeze({ indirect: wire.importance.lastFailure.indirect, footprint: wire.importance.lastFailure.footprint }),
+        }),
+        stream: Object.freeze({
+          profilerFrames: wire.stream.profilerFrames, lastFrameMs: +wire.stream.lastFrameMs.toFixed(4),
+          // 계측 분리 — bridgeCpuMs: 브리지 update 내부 CPU · hostFrameMs/hostFrame: 호스트 프레임 간격·p95
+          bridgeCpuMs: +wire.stream.bridgeCpuMs.toFixed(4), hostFrameMs: +wire.stream.hostFrameMs.toFixed(4), hostFrameSource: wire.stream.hostFrameSource,
+          hostFrame: hostSample, bridgeCpu: cpuSampleOut, labels: profilerLabels,
+          ualRequests: wire.stream.ualRequests, ualSettled: wire.stream.ualSettled, ualFailed: wire.stream.ualFailed,
+          frame: hostSample, // 하위 호환 — frame 은 이제 hostFrame 표본을 가리킨다(브리지 내부 CPU 아님).
+        }),
       }),
       astra: astraSummary(),
     });
