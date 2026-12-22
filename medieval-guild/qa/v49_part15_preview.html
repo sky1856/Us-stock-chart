@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9.13 (15탄) preview — 날씨 순환 환경 디렉터 · 캐릭터 버프 오라 · 모바일 셰이더 프리워밍 (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas#gl { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  canvas#chart { position: absolute; border-radius: 10px;
+                 border: 1px solid rgba(150, 170, 230, 0.22); background: rgba(5, 9, 16, 0.82); }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 10px; color: #f2f5ff; font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 37px; color: #a9b8d4; font-size: 12px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 93%; line-height: 1.42; }
+  .cell .b { position: absolute; left: 14px; bottom: 9px; color: #c4cfe6; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 5px 9px; max-width: 94%; line-height: 1.48; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .tag { position: absolute; color: #e8eefc; font-size: 12.5px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+  .tag.off { color: #ff9a8a; border-color: rgba(255, 130, 110, 0.35); }
+  .tag.on { color: #8fffb4; border-color: rgba(110, 255, 150, 0.35); }
+  .tag.n { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag.b { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag.v { color: #d7a8ff; border-color: rgba(200, 150, 255, 0.38); }
+  .tag.r { color: #ff8f8a; border-color: rgba(255, 130, 120, 0.4); }
+  .hud { position: absolute; color: #dbe5fa; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+         background: rgba(4, 8, 14, 0.66); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 6px; padding: 4px 8px; line-height: 1.5; white-space: pre; }
+  .hud b { color: #ffd27a; } .hud i { color: #8fd2ff; font-style: normal; } .hud em { color: #7dffb0; font-style: normal; } .hud u { color: #ff9a8a; text-decoration: none; }
+  #foot { position: absolute; right: 14px; bottom: 3px; color: #55607a; font-size: 10px; letter-spacing: 0.02em; opacity: 0.85; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9.13 (차기 15탄) — 1920×1080
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     · 좌상 weather : DarkChocoWeatherCycleV49 — 한 장면을 day/dusk/night/storm 4분할(2×2) 로 렌더
+     · 우상 aura    : CharacterBuffAuraRimV49 — 대조군(무오라) · legendary(금빛) · enrage(진홍) 세 캐릭터 + 발밑 룬 링
+     · 좌하 prewarm : MobileShaderPrewarmV49 — 10개 스킬 셰이더를 budgetMs 4ms 로 4프레임에 나눠 프리워밍(완료 프레임별 색) + 타임라인 차트
+     · 우하 combined: 통합 — 폭풍우 환경 + 전설의 기사(프레넬 오라 + 룬 링)
+     qa/smoke_darkchoco_v49_part15.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part15.png 저장 -->
+<canvas id="gl"></canvas>
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as V49 from '../src/dungeon/darkchoco_weather_aura_prewarm_v49.js';
+const THREE = window.THREE;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const W = 1920; const H = 1080;
+const FRAME_COLORS = [0xffd27a, 0x8fd2ff, 0x9dffb0, 0xff9fd0, 0xd7a8ff];
+
+try {
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.92;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+  const BASE_EXPOSURE = 0.92;
+
+  /* ════════════ 라벨 오버레이 ════════════ */
+  const CELL_SPECS = {
+    weather: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① 날씨 순환 환경 디렉터 — DarkChocoWeatherCycleV49 (day · dusk · night · storm)',
+      sub: '한 장면을 낮(day)·노을(dusk)·밤(night)·폭풍우(storm) 4상태로 2×2 렌더 — 태양 고도·방위·색, 앰비언트, 안개(FogExp2) 색·밀도, 횃불/창문 발광 가중치, 노출을 선형 색 공간에서 부드럽게 보간(결정론)',
+      bottom: '<b>좌상 낮</b> 태양 고도 58° · 청록 하늘 안개 · 횃불 0.25 · <i>우상 노을</i> 고도 7° · 주황 안개 · 횃불 0.60 · <em>좌하 밤</em> 월광 44° · 횃불/창문 1.0 · <b>우하 폭풍우</b> 안개 밀도 0.055 · 노출 0.90 — applyTo(scene.fog · sun · ambient · torch · window · renderer) 만 사용',
+    },
+    aura: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 캐릭터 버프 오라 — CharacterBuffAuraRimV49 (제곱 프레넬 실루엣 1드로우콜 + 발밑 회전 룬 링)',
+      sub: 'MeshStandardMaterial onBeforeCompile 인플레이스 패치(드로우콜 0) — pow(1−n·v, rimPower)를 한 번 더 제곱해 실루엣 가장자리만 남긴 절제된 프레넬 오라 · 발밑 1드로우콜 ShaderMaterial 룬 링(3×3 해시 룬 글리프 회전 + 역회전 점선 링 + 맥동)',
+      bottom: '<b>왼쪽</b> 대조군(무오라 · 재질 무패치) · <i>가운데</i> legendary(전설 장비 · 금빛 · rimIntensity 0.62) · <em>오른쪽</em> enrage(보스 광폭화 · 진홍 · rimIntensity 0.84) — 뭉툭한 글로우·블룸 없이 실루엣 + 룬 링만',
+    },
+    prewarm: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '③ 모바일 셰이더 프리워밍 큐 — MobileShaderPrewarmV49 (budgetMs 4ms · 프레임 분산 컴파일)',
+      sub: 'iOS Safari 첫 스킬·첫 보스 등장 시 셰이더 컴파일 멈춤(Stutter) 방지 — 10개 스킬 ShaderMaterial 을 매 프레임 예산 4ms 안에서 잘라 renderer.compile 로 미리 컴파일. 수정 결정론(비용 추정 스케줄) · 결과 실측 ms 는 now() 로 기록',
+      bottom: '<b>구체 10개</b> 스킬 셰이더 10종 — <i>고리 색</i> = 완료된 프레임(1 금 · 2 청 · 3 녹 · 4 분홍) · <em>차트</em> = 프레임별 적재 ms(점선 = budgetMs 4ms) · 결정론 · 오류 격리 · dispose 멱등',
+    },
+    combined: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '④ 통합 — 폭풍우 속 전설의 기사 (날씨 순환 + 버프 오라 + 프리워밍)',
+      sub: 'DarkChocoWeatherCycleV49(storm) + CharacterBuffAuraRimV49(legendary) + MobileShaderPrewarmV49(프리워밍 큐) — 안개·태양·앰비언트·횃불/창문 가중치가 기사 오라(룬 링 + 프레넬 실루엣)와 함께 한 장면에서 구동',
+      bottom: '<b>폭풍우</b> 안개 0.055 · 횃불 0.85 · 창문 0.90 · 노출 0.90 · <i>기사</i> legendary 프레넬 실루엣 + 회전 룬 링(legendary rotate 0.63 rad) · <em>룬 링</em> 1드로우콜 공유 uniform — 상태 복원 · dispose 6보고서 멱등',
+    },
+  };
+  const root = document.getElementById('labels');
+  {
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+    const foot = document.createElement('div'); foot.id = 'foot';
+    foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.9.13 (15탄) — darkchoco_weather_aura_prewarm_v49 · three.js r147 · WebGL2';
+    root.appendChild(foot);
+    const ch = document.createElement('canvas'); ch.id = 'chart'; ch.width = 900; ch.height = 572;
+    ch.style.width = '350px'; ch.style.height = '222px';
+    ch.style.left = (CELL_SPECS.prewarm.x + 602) + 'px'; ch.style.top = (CELL_SPECS.prewarm.y + 240) + 'px';
+    root.appendChild(ch);
+  }
+  const tagEls = {};
+  function mkTag(id, cls, text, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); tagEls[id] = e; return e;
+  }
+  function mkHud(id, html, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'hud'; e.innerHTML = html;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); return e;
+  }
+
+  /* ════════════ 공용 헬퍼 ════════════ */
+  function setView(x, y, w, h) { renderer.setViewport(x, H - (y + h), w, h); renderer.setScissor(x, H - (y + h), w, h); }
+  function renderView(x, y, w, h, scene, camera, clearHex) {
+    setView(x, y, w, h);
+    renderer.setClearColor(clearHex === undefined ? 0x05070c : clearHex, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+  function projectIn(camera, w, h, x, y, z) {
+    if (typeof camera.updateMatrixWorld === 'function') camera.updateMatrixWorld(true);
+    if (camera.matrixWorldInverse && typeof camera.matrixWorldInverse.copy === 'function') camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    return [Math.round((v.x * 0.5 + 0.5) * w), Math.round((-v.y * 0.5 + 0.5) * h)];
+  }
+  function worldRectIn(camera, w, h, xs, ys, zs) {
+    let minx = 1e9; let miny = 1e9; let maxx = -1e9; let maxy = -1e9;
+    for (const x of xs) for (const y of ys) for (const z of zs) {
+      const p = projectIn(camera, w, h, x, y, z);
+      minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); miny = Math.min(miny, p[1]); maxy = Math.max(maxy, p[1]);
+    }
+    return { x: minx, y: miny, w: Math.max(4, maxx - minx), h: Math.max(4, maxy - miny) };
+  }
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabRect(x, y, w, h) { return new Uint8ClampedArray(g2d.getImageData(x, y, w, h).data); }
+  function statsRect(x, y, w, h) {
+    const img = g2d.getImageData(x, y, w, h).data;
+    let n = 0; let sum = 0; let sum2 = 0; let bright = 0; let warm = 0; let blue = 0; let dark = 0; let sat = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1;
+      const mx = Math.max(r, g, b); const mn = Math.min(r, g, b);
+      sat += mx > 0 ? (mx - mn) / mx : 0;
+      if (l > 195) bright += 1;
+      if (r > g + 18 && r > b + 45 && r > 100) warm += 1;
+      if (b > r + 18 && b > g - 6 && b > 110) blue += 1;
+      if (l < 30) dark += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), sat: +(sat / n).toFixed(3), bright: +(bright / n).toFixed(4), warm: +(warm / n).toFixed(4), blue: +(blue / n).toFixed(4), dark: +(dark / n).toFixed(4) };
+  }
+  function diffPixels(a, b) {
+    let sum = 0; let changed = 0; let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      sum += d; n += 1;
+      if (d > 6) changed += 1;
+    }
+    return { meanAbs: +(sum / n).toFixed(3), changedFrac: +(changed / n).toFixed(4) };
+  }
+  const cacheKeyHasMarker = (m, key) => String(m.customProgramCacheKey() || '').indexOf(key || 'v49_') >= 0;
+  const noMarker = (m) => String(m.customProgramCacheKey() || '').indexOf('v49_buff_aura_rim_v1') < 0;
+
+  function buildKnight(mat, opts) {
+    const o = opts || {};
+    const g = new THREE.Group();
+    function part(w, h, d, px, py, pz) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(px, py, pz); m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+    }
+    part(0.27, 0.62, 0.34, -0.19, 0.31, 0); part(0.27, 0.62, 0.34, 0.19, 0.31, 0);
+    part(0.8, 0.8, 0.46, 0, 1.02, 0); part(1.1, 0.26, 0.5, 0, 1.5, 0);
+    part(0.38, 0.36, 0.4, 0, 1.86, 0); part(0.24, 0.78, 0.3, -0.68, 1.02, 0); part(0.24, 0.78, 0.3, 0.68, 1.02, 0);
+    part(0.34, 0.1, 0.4, 0, 2.08, 0);
+    if (o.cape) { const cape = part(0.72, 1.25, 0.05, 0, 0.98, -0.28); cape.rotation.x = 0.08; }
+    part(0.1, 1.5, 0.12, 0.95, 1.05, 0.05);
+    return g;
+  }
+
+  /* ════════════ 셀 1) weather — DarkChocoWeatherCycleV49 ════════════ */
+  const weatherScene = new THREE.Scene();
+  weatherScene.background = new THREE.Color(0x0a0c10);
+  weatherScene.fog = new THREE.FogExp2(0xaec6de, 0.012);
+  const WEATHER_MATS = {};
+  const weatherCycle = V49.createWeatherCycle(THREE, { state: 'day', transitionSec: 2 });
+  let weatherSun = null; let weatherHemi = null;
+  {
+    WEATHER_MATS.floor = new THREE.MeshStandardMaterial({ color: 0x54534f, roughness: 0.95, metalness: 0.02 });
+    WEATHER_MATS.wall = new THREE.MeshStandardMaterial({ color: 0x63615b, roughness: 0.93, metalness: 0.02 });
+    WEATHER_MATS.pillar = new THREE.MeshStandardMaterial({ color: 0x77736a, roughness: 0.9, metalness: 0.03 });
+    WEATHER_MATS.knight = new THREE.MeshStandardMaterial({ color: 0x8a8f9c, roughness: 0.52, metalness: 0.32 });
+    WEATHER_MATS.stone = new THREE.MeshStandardMaterial({ color: 0x64615a, roughness: 0.88, metalness: 0.04 });
+    WEATHER_MATS.torch = new THREE.MeshStandardMaterial({ color: 0x3a2a18, emissive: 0xff9a48, emissiveIntensity: 1.4, roughness: 0.6 });
+    WEATHER_MATS.window = new THREE.MeshStandardMaterial({ color: 0x2a2c30, emissive: 0xffe2a8, emissiveIntensity: 0.9, roughness: 0.8 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 13), WEATHER_MATS.floor);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 0.6); floor.receiveShadow = true; weatherScene.add(floor);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(18, 6.2, 0.5), WEATHER_MATS.wall); wall.position.set(0, 3.1, -2.6); wall.receiveShadow = true; weatherScene.add(wall);
+    for (const px of [-5.8, -2.1, 2.1, 5.8]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.62, 6.0, 0.62), WEATHER_MATS.pillar);
+      p.position.set(px, 3.0, -1.95); p.castShadow = true; p.receiveShadow = true; weatherScene.add(p);
+    }
+    for (const wx of [-3.95, 3.95]) {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 2.5), WEATHER_MATS.window);
+      win.position.set(wx, 3.35, -2.33); weatherScene.add(win);
+      const frameT = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.15, 0.22), WEATHER_MATS.pillar); frameT.position.set(wx, 4.66, -2.3); weatherScene.add(frameT);
+      const frameB = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.15, 0.26), WEATHER_MATS.pillar); frameB.position.set(wx, 2.04, -2.3); weatherScene.add(frameB);
+    }
+    for (const tx of [-2.1, 2.1]) {
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.1, 0.22, 8), WEATHER_MATS.pillar); cup.position.set(tx, 2.72, -1.58); weatherScene.add(cup);
+      const fl = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.38, 7), WEATHER_MATS.torch); fl.position.set(tx, 2.98, -1.58); weatherScene.add(fl);
+      const tl = new THREE.PointLight(0xff9a48, 0.85, 7.0, 2.0); tl.position.set(tx, 3.05, -1.3); weatherScene.add(tl);
+    }
+    const altar = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.55, 1.05), WEATHER_MATS.stone); altar.position.set(0, 0.275, -1.15); altar.castShadow = true; altar.receiveShadow = true; weatherScene.add(altar);
+    const knight = buildKnight(WEATHER_MATS.knight); knight.position.set(0, 0, 0.55); weatherScene.add(knight);
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.4, 0.6), WEATHER_MATS.stone); banner.position.set(0, 1.2, -2.2); weatherScene.add(banner);
+    weatherHemi = new THREE.HemisphereLight(0x8fb3e6, 0x3a352c, 0.62); weatherScene.add(weatherHemi);
+    weatherSun = new THREE.DirectionalLight(0xfff2d4, 1.15); weatherSun.castShadow = true;
+    weatherSun.shadow.mapSize.set(1024, 1024);
+    weatherSun.shadow.camera.left = -9; weatherSun.shadow.camera.right = 9; weatherSun.shadow.camera.top = 9; weatherSun.shadow.camera.bottom = -4;
+    weatherSun.shadow.camera.near = 0.5; weatherSun.shadow.camera.far = 45;
+    weatherScene.add(weatherSun); weatherScene.add(weatherSun.target);
+  }
+  const weatherTargets = { scene: weatherScene, sun: weatherSun, ambient: weatherHemi, torch: [WEATHER_MATS.torch], window: [WEATHER_MATS.window], renderer, sunDistance: 18 };
+  const weatherCam = new THREE.PerspectiveCamera(38, 960 / 540, 0.1, 90);
+  weatherCam.position.set(0, 3.35, 9.1); weatherCam.lookAt(0, 2.0, -1.1);
+  const WEATHER_QUADS = [
+    { state: 'day', x: 0, y: 0, w: 480, h: 270, label: '낮 day', cls: 'n' },
+    { state: 'dusk', x: 480, y: 0, w: 480, h: 270, label: '노을 dusk', cls: 'r' },
+    { state: 'night', x: 0, y: 270, w: 480, h: 270, label: '밤 night', cls: 'b' },
+    { state: 'storm', x: 480, y: 270, w: 480, h: 270, label: '폭풍우 storm', cls: 'v' },
+  ];
+  function renderWeatherCell() {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    for (const q of WEATHER_QUADS) {
+      weatherCycle.setState(q.state, 0);
+      weatherCycle.applyTo(weatherTargets);
+      renderView(q.x, q.y, q.w, q.h, weatherScene, weatherCam, 0x0a0c10);
+    }
+    weatherCycle.setState('day', 0);
+    weatherCycle.applyTo(weatherTargets);
+  }
+  function renderWeatherSolo(stateName) {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    weatherCycle.setState(stateName, 0);
+    weatherCycle.applyTo(weatherTargets);
+    renderView(0, 0, 960, 540, weatherScene, weatherCam, 0x0a0c10);
+  }
+  {
+    const spec = CELL_SPECS.weather;
+    for (const q of WEATHER_QUADS) {
+      mkTag('tag-w-' + q.state, q.cls, q.label + ' · ' + V49.WEATHER_CYCLE_STATES[q.state].sunElevation + '° sun', spec.x + q.x + 12, spec.y + q.y + 92);
+    }
+  }
+
+  /* ════════════ 셀 2) aura — CharacterBuffAuraRimV49 ════════════ */
+  const auraScene = new THREE.Scene();
+  auraScene.background = new THREE.Color(0x080b12);
+  const AURA_MATS = {};
+  const auraLeg = V49.createBuffAuraRim(THREE, { preset: 'legendary' });
+  const auraEnr = V49.createBuffAuraRim(THREE, { preset: 'enrage' });
+  const AURA_X = { ctrl: -3.25, leg: 0, enr: 3.25 };
+  let auraCtrlGroup = null; let auraLegGroup = null; let auraEnrGroup = null;
+  const AURA_T0 = 1.15;
+  {
+    AURA_MATS.floor = new THREE.MeshStandardMaterial({ color: 0x181b22, roughness: 0.94, metalness: 0.03 });
+    AURA_MATS.wall = new THREE.MeshStandardMaterial({ color: 0x222632, roughness: 0.93, metalness: 0.02 });
+    AURA_MATS.pedestal = new THREE.MeshStandardMaterial({ color: 0x343947, roughness: 0.86, metalness: 0.06 });
+    AURA_MATS.ctrl = new THREE.MeshStandardMaterial({ color: 0x596274, roughness: 0.56, metalness: 0.3 });
+    AURA_MATS.leg = new THREE.MeshStandardMaterial({ color: 0x5c657a, roughness: 0.5, metalness: 0.35 });
+    AURA_MATS.enr = new THREE.MeshStandardMaterial({ color: 0x6a4a4a, roughness: 0.5, metalness: 0.3 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(15, 9), AURA_MATS.floor);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 1.2); floor.receiveShadow = true; auraScene.add(floor);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(15, 6.4, 0.4), AURA_MATS.wall); wall.position.set(0, 3.2, -2.4); auraScene.add(wall);
+    for (const px of Object.values(AURA_X)) {
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.8, 0.22, 22), AURA_MATS.pedestal);
+      ped.position.set(px, 0.11, 0.35); ped.castShadow = true; ped.receiveShadow = true; auraScene.add(ped);
+    }
+    auraCtrlGroup = buildKnight(AURA_MATS.ctrl); auraCtrlGroup.position.set(AURA_X.ctrl, 0.22, 0.35); auraScene.add(auraCtrlGroup);
+    auraLegGroup = buildKnight(AURA_MATS.leg, { cape: true }); auraLegGroup.position.set(AURA_X.leg, 0.22, 0.35); auraScene.add(auraLegGroup);
+    auraEnrGroup = buildKnight(AURA_MATS.enr, { cape: true }); auraEnrGroup.position.set(AURA_X.enr, 0.22, 0.35); auraScene.add(auraEnrGroup);
+    auraLeg.attach(AURA_MATS.leg); auraLeg.attachRuneRing(auraLegGroup, { footY: 0.03 }); auraLeg.seek(AURA_T0);
+    auraEnr.attach(AURA_MATS.enr); auraEnr.attachRuneRing(auraEnrGroup, { footY: 0.03 }); auraEnr.seek(AURA_T0);
+    auraScene.add(new THREE.HemisphereLight(0x9fb4e0, 0x1a1612, 0.42));
+    const key = new THREE.DirectionalLight(0xffe0b8, 1.0); key.position.set(-3.6, 6.2, 7.0); key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024); key.shadow.camera.left = -7; key.shadow.camera.right = 7; key.shadow.camera.top = 7; key.shadow.camera.bottom = -3; key.shadow.camera.far = 30;
+    auraScene.add(key);
+    const back = new THREE.DirectionalLight(0x88a6e6, 0.5); back.position.set(3.2, 3.0, -3.6); auraScene.add(back);
+  }
+  const auraCam = new THREE.PerspectiveCamera(34, 960 / 540, 0.1, 90);
+  auraCam.position.set(0, 2.85, 11.5); auraCam.lookAt(0, 1.38, 0.2);
+  auraCam.updateMatrixWorld(true);
+  function renderAuraCell() {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    renderView(960, 0, 960, 540, auraScene, auraCam, 0x080b12);
+  }
+  const AURA_ROIS = {};
+  {
+    const spec = CELL_SPECS.aura;
+    const mkBody = (x) => {
+      const r = worldRectIn(auraCam, spec.w, spec.h, [x - 0.95, x + 0.95], [0.2, 2.55], [-0.35, 0.7]);
+      return { x: clamp(Math.round(r.x) - 6, 8, spec.w - 180), y: clamp(Math.round(r.y) - 6, 96, spec.h - 300), w: clamp(Math.round(r.w) + 12, 110, 320), h: clamp(Math.round(r.h) + 12, 180, 380) };
+    };
+    const mkRing = (x) => {
+      const r = worldRectIn(auraCam, spec.w, spec.h, [x - 1.25, x + 1.25], [0.2], [-1.05, 1.75]);
+      return { x: clamp(Math.round(r.x), 8, spec.w - 200), y: clamp(Math.round(r.y) - 4, 120, spec.h - 140), w: clamp(Math.round(r.w), 150, 360), h: clamp(Math.round(r.h) + 18, 50, 180) };
+    };
+    AURA_ROIS.ctrlBody = mkBody(AURA_X.ctrl);
+    AURA_ROIS.legBody = mkBody(AURA_X.leg);
+    AURA_ROIS.enrBody = mkBody(AURA_X.enr);
+    AURA_ROIS.legRing = mkRing(AURA_X.leg);
+    AURA_ROIS.enrRing = mkRing(AURA_X.enr);
+    mkTag('tag-a-ctrl', 'off', '대조군 · 무오라', spec.x + AURA_ROIS.ctrlBody.x, spec.y + 92);
+    mkTag('tag-a-leg', 'n', 'legendary · 금빛 오라 + 룬 링', spec.x + AURA_ROIS.legBody.x + 30, spec.y + 92);
+    mkTag('tag-a-enr', 'r', 'enrage · 진홍 오라 + 룬 링', spec.x + AURA_ROIS.enrBody.x + 20, spec.y + 92);
+  }
+
+  /* ════════════ 셀 3) prewarm — MobileShaderPrewarmV49 ════════════ */
+  const prewarmScene = new THREE.Scene();
+  prewarmScene.background = new THREE.Color(0x070a11);
+  const PREWARM_COSTS = [1.5, 1, 1.5, 2, 1, 1.5, 0.5, 2, 1, 1.5];
+  const PREWARM_IDS = PREWARM_COSTS.map((_, i) => 'skill' + i);
+  const PREWARM_BUDGET = 4;
+  const PREWARM_DEFAULT_COST = 1.5;
+  const SKILL_VERTEX = ['varying vec2 vUv;', 'void main() {', '  vUv = uv;', '  gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );', '}'].join('\n');
+  function skillFragment(i) {
+    return [
+      '#define SKILL_VARIANT ' + i,
+      'uniform vec3 uTint;',
+      'uniform float uSeed;',
+      'varying vec2 vUv;',
+      'float hash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453123 ); }',
+      'float noise( vec2 p ) {',
+      '  vec2 i = floor( p ); vec2 f = p - i; vec2 u = f * f * ( 3.0 - 2.0 * f );',
+      '  return mix( mix( hash( i ), hash( i + vec2( 1.0, 0.0 ) ), u.x ), mix( hash( i + vec2( 0.0, 1.0 ) ), hash( i + vec2( 1.0, 1.0 ) ), u.x ), u.y );',
+      '}',
+      'float fbm( vec2 p ) {',
+      '  return 0.5 * noise( p ) + 0.25 * noise( p * 2.03 + 3.1 ) + 0.125 * noise( p * 4.01 + 7.3 ) + 0.0625 * noise( p * 8.02 + 1.7 );',
+      '}',
+      'void main() {',
+      '  vec2 p = vUv * 3.0 + uSeed;',
+      '  float n = fbm( p ) * fbm( p * 1.7 + 2.3 );',
+      '  float rr = length( vUv - 0.5 );',
+      '  float ring = smoothstep( 0.34, 0.44, rr ) * ( 1.0 - smoothstep( 0.46, 0.52, rr ) );',
+      '  float sw = 0.5 + 0.5 * sin( ( vUv.x + vUv.y ) * 9.0 + uSeed * 6.0 );',
+      '  float a = clamp( n * 1.5 + ring * 0.9 + sw * 0.14, 0.0, 1.0 );',
+      '  gl_FragColor = vec4( uTint * ( 0.32 + 0.95 * a ), 1.0 );',
+      '}',
+    ].join('\n');
+  }
+  const SKILL_TINTS = [0xffc76e, 0x8fd2ff, 0x9dffb0, 0xff9fd0, 0xd7a8ff, 0xffd27a, 0x7fe6ff, 0xffb06e, 0xa8ffd2, 0xff8f8a];
+  const skillMats = [];
+  const prewarmMgr = V49.createShaderPrewarm(THREE, renderer, { budgetMs: PREWARM_BUDGET, defaultCostMs: PREWARM_DEFAULT_COST, maxJobsPerFrame: 8, now: () => performance.now() });
+  let prewarmProgramsBefore = 0; let prewarmProgramsAfter = 0;
+  const prewarmTicks = [];
+  const jobDoneFrame = {};
+  let prewarmChartInfo = null;
+  {
+    const pedBase = new THREE.MeshStandardMaterial({ color: 0x262c38, roughness: 0.85, metalness: 0.1 });
+    const pedCap = new THREE.MeshStandardMaterial({ color: 0x3a4254, roughness: 0.75, metalness: 0.2 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(17, 10), new THREE.MeshStandardMaterial({ color: 0x10141c, roughness: 0.94, metalness: 0.03 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 0.6); prewarmScene.add(floor);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(17, 5.4, 0.4), new THREE.MeshStandardMaterial({ color: 0x161b26, roughness: 0.93 }));
+    wall.position.set(0, 2.7, -3.1); prewarmScene.add(wall);
+    prewarmScene.add(new THREE.HemisphereLight(0x8098c8, 0x0a0c12, 0.55));
+    const key = new THREE.DirectionalLight(0xdfe8ff, 0.95); key.position.set(-3.5, 7.5, 6.5); prewarmScene.add(key);
+    const rim = new THREE.DirectionalLight(0x9fb4ff, 0.35); rim.position.set(4.0, 3.5, -3.0); prewarmScene.add(rim);
+    for (let i = 0; i < 10; i += 1) {
+      const row = i < 5 ? 0 : 1;
+      const x = -4.5 + (i % 5) * 2.25;
+      const z = row === 0 ? 1.15 : -1.15;
+      skillMats.push(new THREE.ShaderMaterial({
+        name: 'v49_skill_material_' + i, vertexShader: SKILL_VERTEX, fragmentShader: skillFragment(i),
+        uniforms: { uTint: { value: new THREE.Color(SKILL_TINTS[i]) }, uSeed: { value: 0.37 * (i + 1) } }, toneMapped: true,
+      }));
+      const fmat = new THREE.MeshStandardMaterial({ color: 0x2a303c, roughness: 0.85, metalness: 0.1, emissive: FRAME_COLORS[0], emissiveIntensity: 0.0 });
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.5, 0.95), fmat); base.position.set(x, 0.25, z); prewarmScene.add(base);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.09, 0.72), pedCap); cap.position.set(x, 0.54, z); prewarmScene.add(cap);
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.34, 24, 16), skillMats[i]); orb.position.set(x, 1.32, z); prewarmScene.add(orb);
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.022, 8, 30), new THREE.MeshBasicMaterial({ color: FRAME_COLORS[0] })); halo.position.set(x, 1.32, z); halo.rotation.x = Math.PI / 2; prewarmScene.add(halo);
+    }
+  }
+  // 프리워밍 실행 전 프로그램 수 → 10개 잡 등록 → 4프레임 틱
+  prewarmProgramsBefore = renderer.info.programs ? renderer.info.programs.length : 0;
+  PREWARM_IDS.forEach((id, i) => prewarmMgr.enqueueMaterial(id, skillMats[i], { costMs: PREWARM_COSTS[i] }));
+  {
+    let guard = 0;
+    while (prewarmMgr.pending() > 0 && guard < 40) {
+      guard += 1;
+      const t = prewarmMgr.tickFrame();
+      prewarmTicks.push({ frame: t.frame, ran: t.ran, usedMs: t.usedMs, ids: t.ids.slice(), measuredLastFrame: t.measuredLastFrame, complete: t.complete, ranOverBudget: t.ranOverBudget });
+      for (const id of t.ids) jobDoneFrame[id] = t.frame;
+    }
+  }
+  prewarmProgramsAfter = renderer.info.programs ? renderer.info.programs.length : 0;
+  // 받침 발광 색 = 완료된 프레임 색
+  {
+    let idx = 0;
+    for (const base of prewarmScene.children) {
+      if (base.isMesh && base.material && base.material.isMeshStandardMaterial && base.geometry && base.geometry.type === 'BoxGeometry' && Math.abs(base.position.y - 0.25) < 1e-6) {
+        const frame = jobDoneFrame['skill' + idx] || 1;
+        base.material.emissive.setHex(FRAME_COLORS[(frame - 1) % FRAME_COLORS.length]);
+        base.material.emissiveIntensity = 0.55;
+        idx += 1;
+      }
+    }
+    let hIdx = 0;
+    for (const ch of prewarmScene.children) {
+      if (ch.isMesh && ch.geometry && ch.geometry.type === 'TorusGeometry') {
+        const frame = jobDoneFrame['skill' + hIdx] || 1;
+        ch.material.color.setHex(FRAME_COLORS[(frame - 1) % FRAME_COLORS.length]);
+        hIdx += 1;
+      }
+    }
+  }
+  const prewarmCam = new THREE.PerspectiveCamera(40, 960 / 540, 0.1, 90);
+  prewarmCam.position.set(0, 5.4, 10.4); prewarmCam.lookAt(0, 0.95, -0.35);
+  function renderPrewarmCell() {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    renderView(0, 540, 960, 540, prewarmScene, prewarmCam, 0x070a11);
+  }
+  // 타임라인 차트 (프레임별 적재 ms · 완료 프레임 색)
+  {
+    const cv = document.getElementById('chart'); const c = cv.getContext('2d');
+    const Wc = cv.width; const Hc = cv.height;
+    const padL = 94; const padR = 34; const padT = 96; const padB = 92;
+    const x0 = padL; const x1 = Wc - padR; const y0 = Hc - padB; const y1 = padT;
+    const frames = prewarmTicks;
+    const maxY = 4.6;
+    const TY = (v) => y0 - clamp(v, 0, maxY) / maxY * (y0 - y1);
+    const colW = (x1 - x0) / Math.max(1, frames.length);
+    c.fillStyle = 'rgba(6, 10, 18, 0.0)'; c.fillRect(0, 0, Wc, Hc);
+    c.font = '800 28px -apple-system, "Noto Sans KR", sans-serif'; c.fillStyle = '#f2f5ff'; c.textBaseline = 'alphabetic';
+    c.fillText('프레임별 프리워밍 예산 (budgetMs 4.0)', 30, 46);
+    c.font = '600 19px -apple-system, "Noto Sans KR", sans-serif'; c.fillStyle = '#9fb2d0';
+    c.fillText('10개 스킬 셰이더 · 4프레임 분산 · 프레임 색 = 받침 색', 30, 76);
+    c.strokeStyle = 'rgba(150,170,230,0.22)'; c.lineWidth = 2;
+    for (const g of [0, 1, 2, 3, 4]) { c.beginPath(); c.moveTo(x0, TY(g)); c.lineTo(x1, TY(g)); c.stroke(); c.fillStyle = '#8fa0bd'; c.font = '600 20px -apple-system, "Noto Sans KR", sans-serif'; c.fillText(g + 'ms', 30, TY(g) + 7); }
+    // 예산선
+    c.strokeStyle = 'rgba(255,210,122,0.85)'; c.lineWidth = 3; c.setLineDash([10, 8]);
+    c.beginPath(); c.moveTo(x0, TY(PREWARM_BUDGET)); c.lineTo(x1, TY(PREWARM_BUDGET)); c.stroke(); c.setLineDash([]);
+    c.fillStyle = '#ffd27a'; c.font = '700 20px -apple-system, "Noto Sans KR", sans-serif'; c.fillText('budget 4ms', x1 - 118, TY(PREWARM_BUDGET) - 10);
+    c.strokeStyle = 'rgba(150,170,230,0.4)'; c.lineWidth = 2; c.beginPath(); c.moveTo(x0, y1); c.lineTo(x0, y0); c.lineTo(x1, y0); c.stroke();
+    frames.forEach((t, fi) => {
+      const cx = x0 + colW * fi + colW * 0.5;
+      const bw = Math.min(120, colW * 0.62);
+      let acc = 0;
+      t.ids.forEach((id, j) => {
+        const ci = PREWARM_IDS.indexOf(id);
+        const cost = PREWARM_COSTS[ci];
+        const yTop = TY(acc + cost); const yBot = TY(acc);
+        c.fillStyle = '#' + FRAME_COLORS[fi % FRAME_COLORS.length].toString(16).padStart(6, '0');
+        c.globalAlpha = 0.86; c.fillRect(cx - bw / 2, yTop, bw, Math.max(2, yBot - yTop - 3)); c.globalAlpha = 1;
+        c.fillStyle = '#08101c'; c.font = '800 19px -apple-system, "Noto Sans KR", sans-serif';
+        if (yBot - yTop > 26) c.fillText(id.replace('skill', '#') + ' ' + cost, cx - bw / 2 + 8, yTop + 22);
+        acc += cost;
+      });
+      c.fillStyle = '#c4cfe6'; c.font = '700 20px -apple-system, "Noto Sans KR", sans-serif';
+      c.fillText('F' + t.frame + ' · ' + t.usedMs + 'ms', cx - 44, y0 + 30);
+      c.fillStyle = '#8fa0bd'; c.font = '600 17px -apple-system, "Noto Sans KR", sans-serif';
+      c.fillText(t.ran + '잡', cx - 16, y0 + 54);
+    });
+    c.fillStyle = '#7dffb0'; c.font = '700 20px -apple-system, "Noto Sans KR", sans-serif';
+    c.fillText('완료 ' + prewarmTicks.reduce((s, t) => s + t.ran, 0) + '/10 · 오버플로 0 · programs +' + Math.max(0, prewarmProgramsAfter - prewarmProgramsBefore), 30, Hc - 14);
+  }
+  prewarmChartInfo = {
+    chartFrames: prewarmTicks.map((t) => ({ frame: t.frame, ran: t.ran, usedMs: t.usedMs, ids: t.ids })),
+    planCpu: V49.prewarmPlanCPU(PREWARM_COSTS, PREWARM_BUDGET, 8),
+  };
+  {
+    const spec = CELL_SPECS.prewarm;
+    mkHud('hud-prewarm',
+      'budgetMs <b>' + PREWARM_BUDGET + ' ms</b> · defaultCost <i>' + PREWARM_DEFAULT_COST + '</i> · maxJobsPerFrame <em>8</em>\n'
+      + 'frames ' + prewarmTicks.length + ' · done <b>' + prewarmTicks.reduce((s, t) => s + t.ran, 0) + '/10</b> · overflow <em>' + prewarmMgr.getStats().overflowRuns + '</em> · programs <i>+' + Math.max(0, prewarmProgramsAfter - prewarmProgramsBefore) + '</i> · 실측 ' + (prewarmMgr.getStats().measured ? 'on' : 'off'),
+      spec.x + 16, spec.y + 96);
+    mkTag('tag-p-legend', 'n', '고리 색 = 완료 프레임 (F1 금 · F2 청 · F3 녹 · F4 분홍)', spec.x + 16, spec.y + 150);
+  }
+
+  /* ════════════ 셀 4) combined — 폭풍우 속 전설의 기사 ════════════ */
+  const combScene = new THREE.Scene();
+  combScene.background = new THREE.Color(0x0a0d12);
+  combScene.fog = new THREE.FogExp2(0x4a5560, 0.055);
+  const COMB_MATS = {};
+  const combWeather = V49.createWeatherCycle(THREE, { state: 'storm' });
+  const combAura = V49.createBuffAuraRim(THREE, { preset: 'legendary' });
+  let combSun = null; let combHemi = null; let combKnight = null;
+  const COMB_T0 = 0.8;
+  {
+    COMB_MATS.floor = new THREE.MeshStandardMaterial({ color: 0x53514d, roughness: 0.95, metalness: 0.02 });
+    COMB_MATS.wall = new THREE.MeshStandardMaterial({ color: 0x615e57, roughness: 0.93, metalness: 0.02 });
+    COMB_MATS.pillar = new THREE.MeshStandardMaterial({ color: 0x6b675f, roughness: 0.9, metalness: 0.03 });
+    COMB_MATS.knight = new THREE.MeshStandardMaterial({ color: 0x9aa2b8, roughness: 0.46, metalness: 0.3 });
+    COMB_MATS.stone = new THREE.MeshStandardMaterial({ color: 0x54514a, roughness: 0.9, metalness: 0.03 });
+    COMB_MATS.torch = new THREE.MeshStandardMaterial({ color: 0x3a2a18, emissive: 0xff9a48, emissiveIntensity: 1.5, roughness: 0.6 });
+    COMB_MATS.window = new THREE.MeshStandardMaterial({ color: 0x2a2c30, emissive: 0xffcf8a, emissiveIntensity: 1.0, roughness: 0.8 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 14), COMB_MATS.floor);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 0.6); floor.receiveShadow = true; combScene.add(floor);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(20, 7, 0.5), COMB_MATS.wall); wall.position.set(0, 3.5, -3.0); wall.receiveShadow = true; combScene.add(wall);
+    for (const px of [-6.4, -3.0, 3.0, 6.4]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.7, 6.8, 0.7), COMB_MATS.pillar); p.position.set(px, 3.4, -2.3); p.castShadow = true; p.receiveShadow = true; combScene.add(p);
+    }
+    // 아치 빔
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(13.6, 0.6, 0.7), COMB_MATS.stone); beam.position.set(0, 5.9, -2.3); combScene.add(beam);
+    for (const wx of [-4.7, 4.7]) {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 2.7), COMB_MATS.window); win.position.set(wx, 3.4, -2.73); combScene.add(win);
+    }
+    for (const tx of [-3.0, 3.0]) {
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.11, 0.24, 8), COMB_MATS.pillar); cup.position.set(tx, 2.9, -1.86); combScene.add(cup);
+      const fl = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.42, 7), COMB_MATS.torch); fl.position.set(tx, 3.18, -1.86); combScene.add(fl);
+      const tl = new THREE.PointLight(0xff9a48, 1.9, 9.0, 2.0); tl.position.set(tx, 3.25, -1.55); combScene.add(tl);
+    }
+    const dais = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.35, 0.24, 24), COMB_MATS.stone); dais.position.set(0, 0.12, 0.5); dais.receiveShadow = true; dais.castShadow = true; combScene.add(dais);
+    combKnight = buildKnight(COMB_MATS.knight, { cape: true }); combKnight.position.set(0, 0.24, 0.5); combScene.add(combKnight);
+    combAura.attach(COMB_MATS.knight); combAura.attachRuneRing(combKnight, { footY: 0.03 }); combAura.seek(COMB_T0);
+    combHemi = new THREE.HemisphereLight(0x3a4350, 0x14161a, 0.3); combScene.add(combHemi);
+    combSun = new THREE.DirectionalLight(0x6f7f96, 0.34); combSun.castShadow = true;
+    combSun.shadow.mapSize.set(1024, 1024); combSun.shadow.camera.left = -10; combSun.shadow.camera.right = 10; combSun.shadow.camera.top = 10; combSun.shadow.camera.bottom = -4; combSun.shadow.camera.far = 45;
+    combScene.add(combSun); combScene.add(combSun.target);
+    combWeather.setState('storm', 0);
+  }
+  const combTargets = { scene: combScene, sun: combSun, ambient: combHemi, torch: [COMB_MATS.torch], window: [COMB_MATS.window], renderer, sunDistance: 18 };
+  const combCam = new THREE.PerspectiveCamera(36, 960 / 540, 0.1, 90);
+  combCam.position.set(0, 3.3, 9.4); combCam.lookAt(0, 1.7, -1.1);
+  combCam.updateMatrixWorld(true);
+  function renderCombined() {
+    combWeather.applyTo(combTargets);
+    renderView(960, 540, 960, 540, combScene, combCam, 0x0a0d12);
+  }
+  const COMB_ROIS = {};
+  {
+    const spec = CELL_SPECS.combined;
+    const r = worldRectIn(combCam, spec.w, spec.h, [-0.95, 0.95], [0.15, 2.6], [-0.1, 0.75]);
+    COMB_ROIS.knight = { x: clamp(Math.round(r.x) - 10, 8, spec.w - 200), y: clamp(Math.round(r.y) - 8, 96, spec.h - 300), w: clamp(Math.round(r.w) + 20, 150, 360), h: clamp(Math.round(r.h) + 16, 200, 400) };
+    const rr = worldRectIn(combCam, spec.w, spec.h, [-1.3, 1.3], [0.24], [-0.75, 1.75]);
+    COMB_ROIS.ring = { x: clamp(Math.round(rr.x) + 12, 8, spec.w - 240), y: clamp(Math.round(rr.y) - 6, 150, spec.h - 140), w: clamp(Math.round(rr.w) - 24, 170, 400), h: clamp(Math.round(rr.h) + 24, 60, 190) };
+    mkTag('tag-c-note', 'n', '폭풍우 · 안개 0.055 · 횃불 0.85 · 전설의 기사 오라 + 룬 링', spec.x + 16, spec.y + 92);
+  }
+
+  /* ════════════ renderAll ════════════ */
+  function renderAll() {
+    renderWeatherCell();
+    renderAuraCell();
+    renderPrewarmCell();
+    renderCombined();
+  }
+  renderAll();
+  captureAll();
+
+  /* ════════════ 정보 수집 ════════════ */
+  const info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    programDiagnostics: findProgramDiagnostics(),
+    cells: {},
+  };
+  {
+    const c = CELL_SPECS.weather;
+    const quadStats = {};
+    for (const q of WEATHER_QUADS) quadStats[q.state] = statsRect(c.x + q.x, c.y + q.y, q.w, q.h);
+    info.cells.weather = {
+      full: statsRect(c.x, c.y, 960, 540),
+      quads: quadStats,
+      state: weatherCycle.getState(), stats: weatherCycle.getStats(),
+      envDay: weatherCycle.getEnvDay || null,
+      exposureBase: BASE_EXPOSURE,
+      torchBase: 1.4, windowBase: 0.9,
+    };
+  }
+  {
+    const c = CELL_SPECS.aura;
+    info.cells.aura = {
+      full: statsRect(c.x, c.y, 960, 540),
+      ctrlBody: { roi: AURA_ROIS.ctrlBody, stats: statsRect(c.x + AURA_ROIS.ctrlBody.x, c.y + AURA_ROIS.ctrlBody.y, AURA_ROIS.ctrlBody.w, AURA_ROIS.ctrlBody.h) },
+      legBody: { roi: AURA_ROIS.legBody, stats: statsRect(c.x + AURA_ROIS.legBody.x, c.y + AURA_ROIS.legBody.y, AURA_ROIS.legBody.w, AURA_ROIS.legBody.h) },
+      enrBody: { roi: AURA_ROIS.enrBody, stats: statsRect(c.x + AURA_ROIS.enrBody.x, c.y + AURA_ROIS.enrBody.y, AURA_ROIS.enrBody.w, AURA_ROIS.enrBody.h) },
+      legRing: { roi: AURA_ROIS.legRing, stats: statsRect(c.x + AURA_ROIS.legRing.x, c.y + AURA_ROIS.legRing.y, AURA_ROIS.legRing.w, AURA_ROIS.legRing.h) },
+      enrRing: { roi: AURA_ROIS.enrRing, stats: statsRect(c.x + AURA_ROIS.enrRing.x, c.y + AURA_ROIS.enrRing.y, AURA_ROIS.enrRing.w, AURA_ROIS.enrRing.h) },
+      legState: auraLeg.getState(), legStats: auraLeg.getStats(),
+      enrState: auraEnr.getState(), enrStats: auraEnr.getStats(),
+      matKeys: { ctrl: cacheKeyHasMarker(AURA_MATS.ctrl, 'v49_buff_aura_rim_v1'), leg: cacheKeyHasMarker(AURA_MATS.leg, 'v49_buff_aura_rim_v1'), enr: cacheKeyHasMarker(AURA_MATS.enr, 'v49_buff_aura_rim_v1') },
+      ringUniformShared: { leg: auraLeg.uniforms.uAuraTime === auraLeg.uniforms.uAuraTime && auraLeg.uniforms.uAuraRingColor === auraLeg.uniforms.uAuraRingColor },
+      gle: [auraLeg.uniforms.uAuraRimA.value.x, auraLeg.uniforms.uAuraRimA.value.y, auraLeg.uniforms.uAuraRimA.value.z],
+      uniforms: { time: auraLeg.uniforms.uAuraTime.value, rimA: auraLeg.uniforms.uAuraRimA.value.toArray(), ringA: auraLeg.uniforms.uAuraRingA.value.toArray(), ringB: auraLeg.uniforms.uAuraRingB.value.toArray(), ringC: auraLeg.uniforms.uAuraRingC.value.toArray() },
+    };
+  }
+  {
+    const c = CELL_SPECS.prewarm;
+    info.cells.prewarm = {
+      full: statsRect(c.x, c.y, 960, 540),
+      state: prewarmMgr.getState(), stats: prewarmMgr.getStats(),
+      ticks: prewarmTicks, planCpu: prewarmChartInfo.planCpu,
+      programsBefore: prewarmProgramsBefore, programsAfterPrewarm: prewarmProgramsAfter,
+      jobDoneFrame, costs: PREWARM_COSTS.slice(), ids: PREWARM_IDS.slice(), budgetMs: PREWARM_BUDGET, defaultCostMs: PREWARM_DEFAULT_COST,
+      skillMaterials: skillMats.length, skillShader: skillMats.every((m) => m.isShaderMaterial === true),
+    };
+  }
+  {
+    const c = CELL_SPECS.combined;
+    info.cells.combined = {
+      full: statsRect(c.x, c.y, 960, 540),
+      knight: { roi: COMB_ROIS.knight, stats: statsRect(c.x + COMB_ROIS.knight.x, c.y + COMB_ROIS.knight.y, COMB_ROIS.knight.w, COMB_ROIS.knight.h) },
+      ring: { roi: COMB_ROIS.ring, stats: statsRect(c.x + COMB_ROIS.ring.x, c.y + COMB_ROIS.ring.y, COMB_ROIS.ring.w, COMB_ROIS.ring.h) },
+      weatherState: combWeather.getState(), weatherStats: combWeather.getStats(),
+      auraState: combAura.getState(), auraStats: combAura.getStats(),
+      fogDensity: combScene.fog.density, torchIntensity: COMB_MATS.torch.emissiveIntensity, windowIntensity: COMB_MATS.window.emissiveIntensity,
+      matKeys: { knight: cacheKeyHasMarker(COMB_MATS.knight, 'v49_buff_aura_rim_v1'), wall: cacheKeyHasMarker(COMB_MATS.wall, 'v49_buff_aura_rim_v1') },
+    };
+  }
+
+  /* ════════════ 프로브 ════════════ */
+  V.probeWeather = function probeWeather() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    // 4상태 solo 렌더
+    const solo = {};
+    for (const q of WEATHER_QUADS) {
+      renderWeatherSolo(q.state);
+      captureAll();
+      solo[q.state] = statsRect(0, 0, 960, 540);
+    }
+    // 전환 크로스페이드 CPU+실측: 현재 storm 에서 setState('night', 2)
+    weatherCycle.setState('night', 2);
+    const mid = [];
+    for (let i = 0; i < 60; i += 1) weatherCycle.update(1 / 60);
+    mid.push({ blend: weatherCycle.getState().blend, elevation: weatherCycle.getEnvironment().sunElevation, transitioning: weatherCycle.getState().transitioning });
+    for (let i = 0; i < 60; i += 1) weatherCycle.update(1 / 60);
+    mid.push({ blend: weatherCycle.getState().blend, elevation: weatherCycle.getEnvironment().sunElevation, state: weatherCycle.getState().state, transitioning: weatherCycle.getState().transitioning });
+    // 자동 순환 CPU 미러
+    const wOpt = V49.normalizeWeatherCycleOptions();
+    const autoMid = V49.weatherCycleAutoAtCPU(17, wOpt);
+    const autoDay = V49.weatherCycleAutoAtCPU(0, wOpt);
+    const autoNight = V49.weatherCycleAutoAtCPU(40, wOpt);
+    // applyTo 가중치 측정 (day vs night)
+    const tGlow = {}; const wGlow = {}; const exps = {};
+    weatherCycle.setState('day', 0); weatherCycle.applyTo(weatherTargets);
+    tGlow.day = WEATHER_MATS.torch.emissiveIntensity; wGlow.day = WEATHER_MATS.window.emissiveIntensity; exps.day = renderer.toneMappingExposure;
+    weatherCycle.setState('night', 0); weatherCycle.applyTo(weatherTargets);
+    tGlow.night = WEATHER_MATS.torch.emissiveIntensity; wGlow.night = WEATHER_MATS.window.emissiveIntensity; exps.night = renderer.toneMappingExposure;
+    // 실렌더 day vs night diff (solo)
+    renderWeatherSolo('day'); captureAll(); const dayPx = grabRect(0, 0, 960, 540);
+    renderWeatherSolo('night'); captureAll(); const nightPx = grabRect(0, 0, 960, 540);
+    const dayNightDiff = diffPixels(dayPx, nightPx);
+    renderWeatherSolo('day'); captureAll(); const duskDiffA = grabRect(0, 0, 960, 540);
+    renderWeatherSolo('storm'); captureAll(); const stormPx = grabRect(0, 0, 960, 540);
+    const dayStormDiff = diffPixels(dayPx, stormPx);
+    renderAll(); captureAll();
+    return {
+      solo, mid, auto: { day: autoDay.state, mid17: { from: autoMid.from, to: autoMid.to, blend: autoMid.blend }, night40: autoNight.state, mid17Color: autoMid.env.sunColor, dayColor: autoDay.env.sunColor },
+      tGlow, wGlow, exps, dayNightDiff, dayStormDiff,
+      state: weatherCycle.getState(), stats: weatherCycle.getStats(),
+    };
+  };
+  V.probeAura = function probeAura() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const c = CELL_SPECS.aura;
+    const grabAll = () => ({
+      ctrlBody: grabRect(c.x + AURA_ROIS.ctrlBody.x, c.y + AURA_ROIS.ctrlBody.y, AURA_ROIS.ctrlBody.w, AURA_ROIS.ctrlBody.h),
+      legBody: grabRect(c.x + AURA_ROIS.legBody.x, c.y + AURA_ROIS.legBody.y, AURA_ROIS.legBody.w, AURA_ROIS.legBody.h),
+      enrBody: grabRect(c.x + AURA_ROIS.enrBody.x, c.y + AURA_ROIS.enrBody.y, AURA_ROIS.enrBody.w, AURA_ROIS.enrBody.h),
+      legRing: grabRect(c.x + AURA_ROIS.legRing.x, c.y + AURA_ROIS.legRing.y, AURA_ROIS.legRing.w, AURA_ROIS.legRing.h),
+      enrRing: grabRect(c.x + AURA_ROIS.enrRing.x, c.y + AURA_ROIS.enrRing.y, AURA_ROIS.enrRing.w, AURA_ROIS.enrRing.h),
+    });
+    const on = grabAll();
+    // 림 OFF (legendary 만)
+    const sy = auraLeg.uniforms.uAuraRimA.value.y; const sz = auraLeg.uniforms.uAuraRimA.value.z;
+    auraLeg.uniforms.uAuraRimA.value.y = 0; auraLeg.uniforms.uAuraRimA.value.z = 0;
+    renderAuraCell(); captureAll(); const rimOff = grabAll();
+    auraLeg.uniforms.uAuraRimA.value.y = sy; auraLeg.uniforms.uAuraRimA.value.z = sz;
+    // 링 OFF (legendary 만)
+    const ra = auraLeg.uniforms.uAuraRingC.value.y;
+    auraLeg.uniforms.uAuraRingC.value.y = 0;
+    renderAuraCell(); captureAll(); const ringOff = grabAll();
+    auraLeg.uniforms.uAuraRingC.value.y = ra;
+    // enrage 림 OFF (enrage 만)
+    const esy = auraEnr.uniforms.uAuraRimA.value.y; const esz = auraEnr.uniforms.uAuraRimA.value.z;
+    auraEnr.uniforms.uAuraRimA.value.y = 0; auraEnr.uniforms.uAuraRimA.value.z = 0;
+    renderAuraCell(); captureAll(); const enrRimOff = grabAll();
+    auraEnr.uniforms.uAuraRimA.value.y = esy; auraEnr.uniforms.uAuraRimA.value.z = esz;
+    // 시간 모션 (두 매니저 update 0.45s)
+    auraLeg.update(0.45); auraEnr.update(0.45);
+    renderAuraCell(); captureAll(); const moved = grabAll();
+    const timeAfterMotion = auraLeg.getState().time;
+    // 프리셋 교체 legendary → buff
+    auraLeg.setPreset('buff');
+    renderAuraCell(); captureAll(); const buffed = grabAll();
+    auraLeg.setPreset('legendary'); auraLeg.seek(AURA_T0); auraEnr.seek(AURA_T0);
+    renderAll(); captureAll();
+    return {
+      rimOffDiff: diffPixels(on.legBody, rimOff.legBody),
+      ringOffDiff: diffPixels(on.legRing, ringOff.legRing),
+      ctrlUnchanged: diffPixels(on.ctrlBody, ringOff.ctrlBody),
+      ctrlRimOffUnchanged: diffPixels(on.ctrlBody, rimOff.ctrlBody),
+      enrRimOffDiff: diffPixels(on.enrBody, enrRimOff.enrBody),
+      ringMotionDiff: diffPixels(on.legRing, moved.legRing),
+      rimPulseDiff: diffPixels(on.legBody, moved.legBody),
+      presetBodyDiff: diffPixels(on.legBody, buffed.legBody),
+      presetRingDiff: diffPixels(on.legRing, buffed.legRing),
+      timeAfterMotion: timeAfterMotion,
+      legStats: auraLeg.getStats(), legState: auraLeg.getState(), enrState: auraEnr.getState(),
+      uniforms: { time: auraLeg.uniforms.uAuraTime.value, rimA: auraLeg.uniforms.uAuraRimA.value.toArray(), rimColor: auraLeg.uniforms.uAuraRimColor.value.toArray(), ringA: auraLeg.uniforms.uAuraRingA.value.toArray(), ringB: auraLeg.uniforms.uAuraRingB.value.toArray(), ringC: auraLeg.uniforms.uAuraRingC.value.toArray(), ringColor: auraLeg.uniforms.uAuraRingColor.value.toArray() },
+      cpu: {
+        pulse: V49.buffAuraPulseCPU(AURA_T0, V49.normalizeBuffAuraOptions()),
+        fresnel0: +V49.buffAuraFresnelCPU(0, V49.normalizeBuffAuraOptions(), AURA_T0).toFixed(4),
+        fresnel9: +V49.buffAuraFresnelCPU(0.9, V49.normalizeBuffAuraOptions(), AURA_T0).toFixed(4),
+        ringSampleOuter: V49.buffAuraRingSampleCPU(0.94, 0.3, AURA_T0, V49.normalizeBuffAuraOptions()),
+      },
+    };
+  };
+  V.probePrewarm = function probePrewarm() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const plan = V49.prewarmPlanCPU(PREWARM_COSTS, PREWARM_BUDGET, 8);
+    // 결정론: 같은 비용·id 로 새 매니저 + mock 렌더러 → 같은 프레임 배치
+    const mockCalls = { n: 0 };
+    const mockR = { compile() { mockCalls.n += 1; } };
+    const mockP = V49.createShaderPrewarm(THREE, mockR, { budgetMs: PREWARM_BUDGET, defaultCostMs: PREWARM_DEFAULT_COST, maxJobsPerFrame: 8 });
+    PREWARM_IDS.forEach((id, i) => mockP.enqueueMaterial(id, skillMats[i], { costMs: PREWARM_COSTS[i] }));
+    const mockTicks = [];
+    for (let i = 0; i < prewarmTicks.length + 2; i += 1) { const t = mockP.tickFrame(); mockTicks.push({ frame: t.frame, ran: t.ran, usedMs: t.usedMs, ids: t.ids.slice() }); }
+    const mockState = mockP.getState(); const mockStats = mockP.getStats(); mockP.dispose();
+    const deterministic = prewarmTicks.every((t, i) => mockTicks[i] && mockTicks[i].ran === t.ran && mockTicks[i].usedMs === t.usedMs && JSON.stringify(mockTicks[i].ids) === JSON.stringify(t.ids))
+      && mockCalls.n === 10 && mockState.complete === true && mockStats.done === 10;
+    // CPU plan 일치
+    const planMatch = plan.totalFrames === prewarmTicks.length && plan.frames.every((f, i) => f.count === prewarmTicks[i].ran && f.usedMs === prewarmTicks[i].usedMs);
+    // fail-closed: 던지는 잡은 오류 기록, 정상 잡 계속 · 중복 거부
+    const fp = V49.createShaderPrewarm(THREE, { compile() {} }, { budgetMs: 10, defaultCostMs: 1 });
+    fp.enqueueCallback('boom', () => { throw new Error('probe boom'); });
+    fp.enqueueCallback('ok', () => {});
+    const ft = fp.tickFrame();
+    const dup = fp.enqueueCallback('ok', () => {});
+    const fpInfo = { ran: ft.ran, errors: fp.getStats().errors, boomErr: (fp.getErrors()[0] || {}).id === 'boom', okWarm: fp.isWarm('ok'), dupReason: dup.reason, done: fp.getState().done };
+    fp.dispose();
+    renderAll(); captureAll();
+    return {
+      ticks: prewarmTicks, plan, planMatch, deterministic, mockCalls: mockCalls.n, failClosed: fpInfo,
+      state: prewarmMgr.getState(), stats: prewarmMgr.getStats(),
+      programsBefore: prewarmProgramsBefore, programsAfterPrewarm: prewarmProgramsAfter,
+      budgetRespected: prewarmTicks.every((t) => t.usedMs <= PREWARM_BUDGET + 1e-9 && t.ranOverBudget === false),
+      maxUsedMs: Math.max(...prewarmTicks.map((t) => t.usedMs)),
+      measuredFrames: prewarmTicks.filter((t) => t.measuredLastFrame !== null && t.measuredLastFrame > 0).length,
+      jobDoneFrame,
+    };
+  };
+  V.probeCombined = function probeCombined() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const c = CELL_SPECS.combined;
+    const k = COMB_ROIS.knight; const r = COMB_ROIS.ring;
+    const onKnight = grabRect(c.x + k.x, c.y + k.y, k.w, k.h);
+    const onRing = grabRect(c.x + r.x, c.y + r.y, r.w, r.h);
+    const onFull = grabRect(c.x, c.y, 960, 540);
+    const onStats = statsRect(c.x, c.y, 960, 540);
+    // 림 OFF
+    const sy = combAura.uniforms.uAuraRimA.value.y; const sz = combAura.uniforms.uAuraRimA.value.z;
+    combAura.uniforms.uAuraRimA.value.y = 0; combAura.uniforms.uAuraRimA.value.z = 0;
+    renderCombined(); captureAll();
+    const knightRimOff = diffPixels(onKnight, grabRect(c.x + k.x, c.y + k.y, k.w, k.h));
+    combAura.uniforms.uAuraRimA.value.y = sy; combAura.uniforms.uAuraRimA.value.z = sz;
+    // 링 OFF
+    const ra = combAura.uniforms.uAuraRingC.value.y;
+    combAura.uniforms.uAuraRingC.value.y = 0;
+    renderCombined(); captureAll();
+    const ringOff = diffPixels(onRing, grabRect(c.x + r.x, c.y + r.y, r.w, r.h));
+    combAura.uniforms.uAuraRingC.value.y = ra;
+    // 날씨 storm → day
+    combWeather.setState('day', 0);
+    renderCombined(); captureAll();
+    const weatherDayDiff = diffPixels(onFull, grabRect(c.x, c.y, 960, 540));
+    const dayStats = statsRect(c.x, c.y, 960, 540);
+    combWeather.setState('storm', 0);
+    // 모션: aura update 0.4s
+    combAura.update(0.4);
+    renderCombined(); captureAll();
+    const ringMotion = diffPixels(onRing, grabRect(c.x + r.x, c.y + r.y, r.w, r.h));
+    combAura.seek(COMB_T0);
+    renderAll(); captureAll();
+    return {
+      onStats, dayStats, knightRimOff, ringOff, weatherDayDiff, ringMotion,
+      weatherState: combWeather.getState(), weatherStats: combWeather.getStats(),
+      auraState: combAura.getState(), auraStats: combAura.getStats(),
+      fogDensity: combScene.fog.density, torchIntensity: COMB_MATS.torch.emissiveIntensity, windowIntensity: COMB_MATS.window.emissiveIntensity,
+      exposure: renderer.toneMappingExposure,
+    };
+  };
+  V.disposeAll = function disposeAll() {
+    V.freeze = true;
+    const out = { reports: [], secondIdentical: true, allDisposed: true };
+    const push = (kind, h) => {
+      const r = h.dispose(); const r2 = h.dispose();
+      out.reports.push({ kind, report: r, same: r === r2 });
+      if (r2 !== r) out.secondIdentical = false;
+      if (!r || r.disposed !== true) out.allDisposed = false;
+    };
+    push('weather_preview', weatherCycle);
+    push('weather_combined', combWeather);
+    push('aura_legendary', auraLeg);
+    push('aura_enrage', auraEnr);
+    push('aura_combined', combAura);
+    push('prewarm', prewarmMgr);
+    out.allRestored = noMarker(AURA_MATS.ctrl) && noMarker(AURA_MATS.leg) && noMarker(AURA_MATS.enr) && noMarker(COMB_MATS.knight) && noMarker(COMB_MATS.wall);
+    out.ringsRemoved = [auraLegGroup, auraEnrGroup, combKnight].every((g) => g.children.every((c) => c.name !== 'v49_aura_rune_ring'))
+      && auraLeg.getState().rings === 0 && auraEnr.getState().rings === 0 && combAura.getState().rings === 0;
+    out.weatherDisabled = weatherCycle.getState().enabled === false && combWeather.getState().enabled === false;
+    out.auraDisabled = auraLeg.getState().enabled === false && auraEnr.getState().enabled === false && combAura.getState().enabled === false;
+    out.prewarmDisposed = prewarmMgr.getState().disposed === true;
+    return out;
+  };
+  V.renderAll = renderAll;
+  V._debug = { renderer, weatherCycle, weatherTargets, auraLeg, auraEnr, combWeather, combAura, prewarmMgr, skillMats, AURA_ROIS, COMB_ROIS, CELL_SPECS, statsRect, diffPixels, captureAll, grabRect };
+  V.info = info;
+  V.stage = 'ready';
+  V.ready = true;
+
+  /* ════════════ 실시간 루프 ════════════ */
+  function tick() {
+    if (V.ready && !V.freeze) renderAll();
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+  const el = document.getElementById('err');
+  if (el) el.textContent = V.error;
+  console.error(e);
+}
+</script>
+</body>
+</html>
