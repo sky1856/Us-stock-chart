@@ -27,3 +27,26 @@ for(let i=0;i<2000;i++){
 }
 for(const args of [{threshold:0},{threshold:NaN},{previous:{rotation:[0,0,0,1],twist:4}},{rotation:[0,0,0,0]}]){assert.throws(()=>adapt({rotation:a,...args}),RangeError);checks++;}
 console.log(`DOT counterexample: baseline=${old.toFixed(9)} rad, adapter=${improved.toFixed(9)} rad; PASS ${checks} checks`);
+
+let state=adapt({rotation:pose(.01,1),...limits}).state;
+state=adapt({rotation:pose(.999e-6,-1),...limits,previous:state}).state;
+let peak=0;
+for(let i=0;i<100;i++){
+ const r=adapt({rotation:pose(1.001e-6,-1),...limits,previous:state});
+ const step=angle(state.rotation,r.rotation);peak=Math.max(peak,step);
+ ok(step<=.1000001,'bounded exit');
+ ok(r.appliedSwing<=limits.maxSwing+1e-12&&Math.abs(r.appliedTwist)<=.200000000001);
+ state=r.state;
+}
+ok(!state.transitioning,'converges');
+ok(angle(state.rotation,limitRagdollJoint({rotation:pose(1.001e-6,-1),...limits}).rotation)<1e-7,'reaches reference');
+for(let i=0;i<1000;i++){
+ const d=(i%2?.999:1.001)*1e-6;
+ const r=adapt({rotation:pose(d,i%3?1:-1),...limits,previous:state});
+ ok(angle(state.rotation,r.rotation)<=.1000001,'bounded reentry');
+ const ref=limitRagdollJoint({rotation:r.rotation});
+ ok(ref.swingAngle<=limits.maxSwing+1e-10&&Math.abs(ref.twistAngle)<=.2000000001);
+ state=r.state;
+}
+for(const maxStep of [0,NaN,4]){assert.throws(()=>adapt({rotation:a,maxStep}),RangeError);checks++;}
+console.log('Handoff peak='+peak.toFixed(9)+' rad; total PASS '+checks+' checks');
