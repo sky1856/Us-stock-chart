@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {validateCatalog,planGather,planSpotAccess} from '../src/rpg/fishing_gathering_minigame_v49.js';
+let n=0;const t=(a,f)=>{f();n++;};
+t('catalog',()=>assert.equal(validateCatalog().ok,true));
+const base={spotId:'arden_river',level:1,toolTier:0,stamina:20,rngValue:0.01,eventId:'evt-1',receipts:[]};
+t('rare yield',()=>{const r=planGather(base);assert.equal(r.success,true);assert.equal(r.rare,true);assert.equal(r.quantity,3);assert.equal(r.nextStamina,15);});
+t('failure consumes stamina no item',()=>{const r=planGather({...base,rngValue:0.99});assert.equal(r.success,false);assert.equal(r.quantity,0);assert.equal(r.staminaCost,5);});
+t('duplicate zero',()=>{const r=planGather({...base,receipts:['gather:evt-1:arden_river']});assert.equal(r.duplicate,true);assert.equal(r.staminaCost,0);});
+t('event reuse',()=>assert.equal(planGather({...base,receipts:['gather:evt-1:herb_meadow']}).reason,'event-reuse'));
+t('gates',()=>{assert.equal(planGather({...base,spotId:'abyss_lake'}).reason,'level-locked');assert.equal(planGather({...base,stamina:1}).reason,'insufficient-stamina');});
+t('invalid rng no cost',()=>{const r=planGather({...base,rngValue:1});assert.equal(r.reason,'invalid-rng');assert.equal(r.staminaCost,0);});
+t('access list',()=>{const r=planSpotAccess({level:12});assert.equal(r.spots.filter(s=>s.unlocked).length,5);});
+t('getter',()=>{let c=0;const o={...base};Object.defineProperty(o,'stamina',{get(){c++;throw 0;}});assert.equal(planGather(o).ok,false);assert.equal(c,0);});
+t('sparse/huge/proto',()=>{const a=[];a.length=1;assert.equal(planGather({...base,receipts:a}).ok,false);assert.equal(planGather({...base,level:1e250}).ok,false);assert.equal(planGather({...base,spotId:'constructor'}).ok,false);});
+t('ledger cap',()=>assert.equal(planGather({...base,receipts:Array.from({length:1000},(_,i)=>'o:'+i)}).reason,'save-capacity'));
+console.log(`NNN7 QA ${n} pass, 0 fail`);
