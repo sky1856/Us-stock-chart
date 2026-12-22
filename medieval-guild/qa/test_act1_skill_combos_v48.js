@@ -1,4 +1,4 @@
-// GGG7 QA: 1막 스킬 연계 콤보 9종 순수 로직 테스트. 실행: node medieval-guild/qa/test_act1_skill_combos_v48.js
+// GGG7 QA: 1막 스킬 연계 콤보 12종(4직업) 순수 로직 테스트. 실행: node medieval-guild/qa/test_act1_skill_combos_v48.js
 import assert from 'node:assert/strict';
 import {
   COMBOS, SKILL_REGISTRY, validateCombo, validateCatalog, getCombo, comboForPair,
@@ -10,14 +10,16 @@ function check(name, fn) {
   try { fn(); pass += 1; } catch (e) { console.error(`FAIL ${name}: ${e.message}`); process.exitCode = 1; }
 }
 
-check('카탈로그 9종·직업별 3종', () => {
+check('카탈로그 12종·직업별 3종', () => {
   const v = validateCatalog();
   assert.equal(v.ok, true);
-  assert.equal(v.count, 9);
-  assert.deepEqual(v.perClass, { warrior: 3, ranger: 3, mage: 3 });
+  assert.equal(v.count, 12);
+  assert.deepEqual(v.perClass, { warrior: 3, ranger: 3, mage: 3, rogue: 3 });
   assert.equal(listCombos('warrior').length, 3);
   assert.equal(listCombos('archer').length, 0);
-  assert.equal(listCombos().length, 9);
+  assert.equal(listCombos().length, 12);
+  assert.equal(listCombos('rogue').length, 3);
+  assert.equal(listCombos('assassin').length, 0);
 });
 
 check('전 콤보 정본 검증·스킬 레지스트리 일치', () => {
@@ -39,8 +41,8 @@ check('변조·위조 카탈로그 거부', () => {
   assert.equal(validateCombo({ ...COMBOS[0], nameKo: 123 }).ok, false);
   assert.equal(validateCombo({ ...COMBOS[0], windowSec: 1e250 }).ok, false);
   assert.equal(validateCombo({ ...COMBOS[0], extra: 1 }).ok, false);
-  assert.equal(validateCatalog(COMBOS.slice(0, 8)).ok, false);
-  const dup = [...COMBOS.slice(0, 8), COMBOS[0]];
+  assert.equal(validateCatalog(COMBOS.slice(0, 11)).ok, false);
+  const dup = [...COMBOS.slice(0, 11), COMBOS[0]];
   assert.equal(validateCatalog(dup).ok, false);
   const sparse = [...COMBOS]; delete sparse[3];
   assert.equal(validateCatalog(sparse).ok, false);
@@ -129,7 +131,7 @@ check('궁수·마법사 콤보 발동', () => {
   assert.equal(mage.effectiveCooldownSec, 6); // 8초의 25% 단축
   const arcane = planComboTrigger({
     classId: 'mage', level: 10, openerSkillId: 'mage_arcane_shield',
-    finisherSkillId: 'mage_fireball', openerHit: true, secondsSinceOpener: 3,
+    finisherSkillId: 'mage_fireball', openerHit: false, openerBuffApplied: true, secondsSinceOpener: 3,
     targetStatuses: ['shield'], baseDamage: 100, eventId: 'evt-m2',
   });
   assert.equal(arcane.triggered, true);
@@ -266,5 +268,106 @@ check('시퀀스 위조 거부', () => {
   const sparse = [base.casts[0]]; sparse.length = 2;
   assert.equal(planComboSequence({ ...base, casts: sparse }).ok, false);
 });
+
+check('도적 콤보 발동·class-unknown 회귀', () => {
+  const poison = planComboTrigger({
+    classId: 'rogue', level: 13, openerSkillId: 'rogue_poison_blade',
+    finisherSkillId: 'rogue_shadow_strike', openerHit: true, secondsSinceOpener: 2,
+    targetStatuses: ['poison'], baseDamage: 100, eventId: 'evt-g1',
+  });
+  assert.equal(poison.ok, true); // 도적이 class-unknown으로 거부되지 않음
+  assert.equal(poison.triggered, true);
+  assert.equal(poison.comboId, 'combo_rogue_poison_shadow');
+  assert.equal(poison.bonusDamage, 30);
+  assert.equal(poison.effectiveCooldownSec, 7.5); // 10초의 25% 단축
+  // 중독 상태 없으면 무발동, 해금 레벨 7 미만 잠금
+  assert.equal(planComboTrigger({
+    classId: 'rogue', level: 13, openerSkillId: 'rogue_poison_blade',
+    finisherSkillId: 'rogue_shadow_strike', openerHit: true, secondsSinceOpener: 1,
+    targetStatuses: [], eventId: 'evt-g2',
+  }).reason, 'status-missing');
+  assert.equal(planComboTrigger({
+    classId: 'rogue', level: 6, openerSkillId: 'rogue_poison_blade',
+    finisherSkillId: 'rogue_shadow_strike', openerHit: true, secondsSinceOpener: 1,
+    targetStatuses: ['poison'], eventId: 'evt-g3',
+  }).reason, 'level-locked');
+  const smoke = planComboTrigger({
+    classId: 'rogue', level: 13, openerSkillId: 'rogue_smoke_screen',
+    finisherSkillId: 'rogue_shadow_strike', openerHit: false, openerCastSuccess: true, secondsSinceOpener: 3,
+    targetStatuses: ['buff'], baseDamage: 200, eventId: 'evt-g4',
+  });
+  assert.equal(smoke.triggered, true);
+  assert.equal(smoke.bonusDamage, 70); // 200의 35%
+  // 닷 보완: 연막은 공격 명중이 없으므로 시전 성공/버프 적용 신호로 발동한다.
+  const smokeCast = planComboTrigger({
+    classId: 'rogue', level: 13, openerSkillId: 'rogue_smoke_screen',
+    finisherSkillId: 'rogue_shadow_strike', openerHit: false, openerCastSuccess: true,
+    secondsSinceOpener: 3, targetStatuses: ['buff'], baseDamage: 200, eventId: 'evt-g4b',
+  });
+  assert.equal(smokeCast.triggered, true);
+  assert.equal(smokeCast.openerSignal, 'cast-success');
+  const smokeBuff = planComboTrigger({
+    classId: 'rogue', level: 13, openerSkillId: 'rogue_smoke_screen',
+    finisherSkillId: 'rogue_shadow_strike', openerHit: false, openerBuffApplied: true,
+    secondsSinceOpener: 3, targetStatuses: ['buff'], baseDamage: 200, eventId: 'evt-g4c',
+  });
+  assert.equal(smokeBuff.triggered, true);
+  assert.equal(smokeBuff.openerSignal, 'buff-applied');
+  // 신호가 없으면 명중=true로 위장해도 발동하지 않는다.
+  assert.equal(planComboTrigger({
+    classId: 'rogue', level: 13, openerSkillId: 'rogue_smoke_screen',
+    finisherSkillId: 'rogue_shadow_strike', openerHit: true,
+    secondsSinceOpener: 3, targetStatuses: ['buff'], eventId: 'evt-g4d',
+  }).reason, 'opener-cast-not-confirmed');
+  // 시퀀스에서도 연막 시전 성공 신호가 전달된다.
+  const smokeSeq = planComboSequence({
+    classId: 'rogue', level: 13,
+    casts: [
+      { skillId: 'rogue_smoke_screen', atSec: 0, hit: false, castSuccess: true, buffApplied: true, eventId: 'cast-g3' },
+      { skillId: 'rogue_shadow_strike', atSec: 2, hit: true, targetStatuses: ['buff'], baseDamage: 100, eventId: 'cast-g4' },
+    ],
+  });
+  assert.equal(smokeSeq.triggeredCount, 1);
+  const fan = planComboTrigger({
+    classId: 'rogue', level: 13, openerSkillId: 'rogue_dagger_strike',
+    finisherSkillId: 'rogue_fan_of_knives', openerHit: true, secondsSinceOpener: 1,
+    baseDamage: 100, eventId: 'evt-g5',
+  });
+  assert.equal(fan.triggered, true);
+  assert.equal(fan.effectiveCooldownSec, 10.5); // 14초의 25% 단축
+  // 별칭·타 직업 거부 유지
+  assert.equal(planComboTrigger({
+    classId: 'assassin', level: 13, openerSkillId: 'rogue_poison_blade',
+    finisherSkillId: 'rogue_shadow_strike', openerHit: true, secondsSinceOpener: 1,
+    targetStatuses: ['poison'], eventId: 'evt-g6',
+  }).ok, false);
+  assert.equal(planComboTrigger({
+    classId: 'rogue', level: 13, openerSkillId: 'warrior_shield_charge',
+    finisherSkillId: 'warrior_heavy_strike', openerHit: true, secondsSinceOpener: 1,
+    targetStatuses: ['stun'], eventId: 'evt-g7',
+  }).ok, false);
+});
+
+check('도적 사용 가능·시퀀스', () => {
+  const all = planAvailableCombos({
+    classId: 'rogue', level: 13,
+    learnedSkillIds: ['rogue_dagger_strike', 'rogue_poison_blade', 'rogue_shadow_strike',
+      'rogue_smoke_screen', 'rogue_fan_of_knives'],
+  });
+  assert.equal(all.ok, true);
+  assert.equal(all.available.length, 3);
+  assert.equal(all.locked.length, 0);
+  const seq = planComboSequence({
+    classId: 'rogue', level: 13,
+    casts: [
+      { skillId: 'rogue_poison_blade', atSec: 0, hit: true, eventId: 'cast-g1' },
+      { skillId: 'rogue_shadow_strike', atSec: 2, hit: true, targetStatuses: ['poison'], baseDamage: 100, eventId: 'cast-g2' },
+    ],
+  });
+  assert.equal(seq.ok, true);
+  assert.equal(seq.triggeredCount, 1);
+  assert.equal(seq.totalBonusDamage, 30);
+});
+
 
 console.log(`GGG7 QA: ${pass} pass, ${process.exitCode ? 'FAIL' : '0 fail'}`);

@@ -1,7 +1,9 @@
-// GGG7: 1막 3직업(전사/궁수/마법사) 핵심 스킬 연계 콤보 9종 — 선행 조건→후속 보너스·쿨타임 단축 순수 로직.
+// GGG7: 1막 4직업(전사/궁수/마법사/도적) 핵심 스킬 연계 콤보 12종 — 선행 조건→후속 보너스·쿨타임 단축 순수 로직.
 // 신규 파일 전용 모듈. DOM/Math.random 없음. 숫자는 테스트 가설이며 본편 통합·밸런스·실기기는 미검증.
 // 스킬 id·쿨타임·해금 레벨·상태이상은 FFF5(act1_skill_tree_3class_v48) 정본과 일치시킨다.
-// 궁수 정본 id는 ranger (archer 거부). rogue/paladin은 이 3직업 범위 밖이라 거부한다.
+// 궁수 정본 id는 ranger (archer 거부), 도적 정본 id는 rogue (assassin 거부). paladin은 범위 밖이라 거부한다.
+// 도적 스킬 id는 본편 공격 id(rogue_dagger_strike/rogue_shadow_strike/rogue_fan_of_knives)를 따르고,
+// 독날·연막은 같은 해금 단계(1/4/7/10/13) 규격으로 보완했다(닷 검수: 도적 class-unknown 수정).
 
 export const VERIFICATION_LEVELS = Object.freeze({
   module: 'module-qa-only',
@@ -9,9 +11,9 @@ export const VERIFICATION_LEVELS = Object.freeze({
   device: 'not-verified',
 });
 
-export const COMBO_CLASSES = Object.freeze(['warrior', 'ranger', 'mage']);
-export const CLASS_LABELS_KO = Object.freeze({ warrior: '전사', ranger: '궁수', mage: '마법사' });
-export const COMBO_COUNT = 9;
+export const COMBO_CLASSES = Object.freeze(['warrior', 'ranger', 'mage', 'rogue']);
+export const CLASS_LABELS_KO = Object.freeze({ warrior: '전사', ranger: '궁수', mage: '마법사', rogue: '도적' });
+export const COMBO_COUNT = 12;
 export const COMBOS_PER_CLASS = 3;
 export const MAX_PROCESSED_EVENTS = 1000;
 export const MIN_EFFECTIVE_COOLDOWN_SEC = 1;
@@ -49,9 +51,14 @@ export const SKILL_REGISTRY = Object.freeze({
   mage_lightning_chain: reg('mage', '연쇄번개', 7, 8, 'none'),
   mage_arcane_shield: reg('mage', '비전보호막', 10, 18, 'shield'),
   mage_meteor: reg('mage', '메테오', 13, 20, 'burn'),
+  rogue_dagger_strike: reg('rogue', '단검 찌르기', 1, 3, 'none'),
+  rogue_poison_blade: reg('rogue', '독날', 4, 8, 'poison'),
+  rogue_shadow_strike: reg('rogue', '그림자 일격', 7, 10, 'stun'),
+  rogue_smoke_screen: reg('rogue', '연막', 10, 18, 'buff'),
+  rogue_fan_of_knives: reg('rogue', '칼날 부채', 13, 14, 'none'),
 });
 
-const STATUSES = Object.freeze(['none', 'stun', 'root', 'freeze', 'burn', 'shield', 'buff']);
+const STATUSES = Object.freeze(['none', 'stun', 'root', 'freeze', 'burn', 'shield', 'buff', 'poison']);
 
 function combo(id, classId, nameKo, openerSkillId, finisherSkillId, windowSec,
   damageBonusPct, cooldownReductionPct, manaRefund, requiredStatus, descriptionKo) {
@@ -97,6 +104,16 @@ export const COMBOS = Object.freeze([
   combo('combo_mage_arcane_flame', 'mage', '비전 화염',
     'mage_arcane_shield', 'mage_fireball', 5, 20, 40, 4, 'shield',
     '비전보호막이 유지되는 동안 화염구를 연계하면 쿨타임이 크게 줄어든다'),
+  // 도적 (rogue)
+  combo('combo_rogue_poison_shadow', 'rogue', '독 그림자',
+    'rogue_poison_blade', 'rogue_shadow_strike', 5, 30, 25, 4, 'poison',
+    '독날로 중독시킨 적에게 그림자 일격을 연계하면 피해가 늘고 쿨타임이 줄어든다'),
+  combo('combo_rogue_dagger_fan', 'rogue', '단검 부채',
+    'rogue_dagger_strike', 'rogue_fan_of_knives', 4, 20, 25, 6, 'none',
+    '단검 찌르기 직후 칼날 부채를 연계하면 피해가 늘고 쿨타임이 줄어든다'),
+  combo('combo_rogue_smoke_ambush', 'rogue', '연막 기습',
+    'rogue_smoke_screen', 'rogue_shadow_strike', 6, 35, 20, 6, 'buff',
+    '연막 버프가 유지되는 동안 그림자 일격을 연계하면 큰 피해 보너스를 얻는다'),
 ]);
 
 const BY_ID = new Map(COMBOS.map((c) => [c.id, c]));
@@ -196,7 +213,7 @@ export function validateCatalog(input) {
   if (list.length !== COMBO_COUNT) return fail('catalog-count');
   const ids = new Set();
   const pairs = new Set();
-  const perClass = { warrior: 0, ranger: 0, mage: 0 };
+  const perClass = { warrior: 0, ranger: 0, mage: 0, rogue: 0 };
   for (const item of list) {
     const v = validateCombo(item);
     if (!v.ok) return v;
@@ -278,7 +295,9 @@ function validateTargetStatuses(value) {
   return value.slice();
 }
 
-// 콤보 발동 판정: 선행 명중 + 시간창 이내 + 요구 상태 + 레벨을 모두 만족해야 보너스가 붙는다.
+// 콤보 발동 판정: 선행 신호 + 시간창 이내 + 요구 상태 + 레벨을 모두 만족해야 보너스가 붙는다.
+// 공격형 선행은 openerHit(명중), 연막·함성·보호막 같은 비공격 선행은 공격 명중이 없으므로
+// openerCastSuccess(시전 성공) 또는 openerBuffApplied(버프/보호막 적용) 신호로 판정한다(닷 검수).
 // eventId는 후속 스킬 시전 이벤트의 발급 ID로, 같은 이벤트 재전송은 보너스 0(중복 지급 차단).
 // 보너스+eventId 기록은 한 번의 저장으로 원자 반영해야 한다(atomicSave).
 export function planComboTrigger(input) {
@@ -295,6 +314,12 @@ export function planComboTrigger(input) {
   const processed = validateProcessedIds(s.processedEventIds);
   if (processed === null) return fail('processed-shape');
   if (typeof s.openerHit !== 'boolean') return fail('opener-hit-shape');
+  if (s.openerCastSuccess !== undefined && typeof s.openerCastSuccess !== 'boolean') return fail('opener-cast-shape');
+  if (s.openerBuffApplied !== undefined && typeof s.openerBuffApplied !== 'boolean') return fail('opener-buff-shape');
+  const nonAttackOpener = comboDef.requiredStatus === 'buff' || comboDef.requiredStatus === 'shield';
+  const openerSignal = nonAttackOpener
+    ? (s.openerBuffApplied === true ? 'buff-applied' : (s.openerCastSuccess === true ? 'cast-success' : null))
+    : (s.openerHit ? 'hit' : null);
   if (!isNum(s.secondsSinceOpener) || s.secondsSinceOpener < 0 || s.secondsSinceOpener > 3600) {
     return fail('elapsed-range');
   }
@@ -329,7 +354,8 @@ export function planComboTrigger(input) {
   // 성공·실패 모두 eventId를 기록하므로, 반환 전에 기록 용량을 선검사한다.
   if (processed.length >= MAX_PROCESSED_EVENTS) return fail('save-capacity');
   if (s.level < comboDef.unlockLevel) return noBonus('level-locked');
-  if (!s.openerHit) return noBonus('opener-missed');
+  if (nonAttackOpener && openerSignal === null) return noBonus('opener-cast-not-confirmed');
+  if (!nonAttackOpener && !s.openerHit) return noBonus('opener-missed');
   if (s.secondsSinceOpener > comboDef.windowSec) return noBonus('window-expired');
   if (comboDef.requiredStatus !== 'none' && !targetStatuses.includes(comboDef.requiredStatus)) {
     return noBonus('status-missing');
@@ -342,6 +368,7 @@ export function planComboTrigger(input) {
     ok: true,
     triggered: true,
     duplicate: false,
+    openerSignal,
     comboId: comboDef.id,
     nameKo: comboDef.nameKo,
     damageBonusPct: comboDef.damageBonusPct,
@@ -379,6 +406,8 @@ export function planComboSequence(input) {
     if (prevAt !== null && cast.atSec < prevAt) return fail('cast-time-order');
     prevAt = cast.atSec;
     if (typeof cast.hit !== 'boolean') return fail('cast-hit-shape');
+    if (cast.castSuccess !== undefined && typeof cast.castSuccess !== 'boolean') return fail('cast-success-shape');
+    if (cast.buffApplied !== undefined && typeof cast.buffApplied !== 'boolean') return fail('cast-buff-shape');
     if (typeof cast.eventId !== 'string' || !EVENT_ID.test(cast.eventId)) return fail('event-id');
     if (eventIds.has(cast.eventId)) return fail('event-duplicate-in-sequence');
     eventIds.add(cast.eventId);
@@ -403,6 +432,8 @@ export function planComboSequence(input) {
       openerSkillId: opener.skillId,
       finisherSkillId: finisher.skillId,
       openerHit: opener.hit,
+      ...(opener.castSuccess !== undefined ? { openerCastSuccess: opener.castSuccess } : {}),
+      ...(opener.buffApplied !== undefined ? { openerBuffApplied: opener.buffApplied } : {}),
       secondsSinceOpener: round2(finisher.atSec - opener.atSec),
       targetStatuses: finisher.targetStatuses,
       baseDamage: finisher.baseDamage,
