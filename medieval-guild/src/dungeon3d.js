@@ -1123,6 +1123,34 @@ export function createDungeon(canvas, opts = {}) {
       getActiveEnemyRoots: () => enemies.filter((e) => e && e.alive && e.model && e.model.group).map((e) => e.model.group),
       getHpRatio: () => (rt && rt.maxHp > 0 ? rt.hp / rt.maxHp : 1),
       getBossActive: () => !!(boss && boss.alive && cfg && cfg.isBoss),
+      // v85 실배선 훅 — 씬·카메라·태양 라이트·적 목록·아레나 경계 등(브리지가 기능별 try/catch 로만 사용)
+      getScene: () => scene,
+      getCamera: () => camera,
+      getWorldScale: () => WORLD_SCALE,
+      getSunLight: () => (V48.sunShadow && V48.sunShadow.getLight ? V48.sunShadow.getLight() : null),
+      getSunDirection: () => (V48.sunShadow && V48.sunShadow.getDirection ? V48.sunShadow.getDirection() : null),
+      getArenaBounds: () => (cfg && cfg.bounds ? { x: cfg.bounds.x, z: cfg.bounds.z } : null),
+      isBossFloor: () => !!(cfg && cfg.isBoss),
+      getBossPhase: () => {
+        if (!boss || !boss.alive || !cfg || !cfg.isBoss) return null;
+        if (boss.enraged || (boss.raidPhase || 1) >= 4) return 'enrage';
+        if ((boss.raidPhase || 1) >= 2) return 'phase2';
+        return 'phase1';
+      },
+      getEnemies: () => enemies.filter((e) => e && e.alive && e.model && e.model.group).map((e) => ({
+        id: e.id, root: e.model.group, x: e.x, z: e.z,
+        radius: e.radius || 0.5, height: e.height || 1.8, boss: !!(e.def && e.def.boss),
+      })),
+      getPlayerState: () => ({ x: playerObj.x, z: playerObj.z, facing: { x: playerObj.faceX, z: playerObj.faceZ } }),
+      getSceneLights: () => ({ ambient, hemi, sun: moon, fill: floorFill }),
+      isLowEnd: () => !!(V48.deviceProfile && V48.deviceProfile.lowEnd),
+      getUalLoader: () => (V48_UAL_ENABLED ? () => ensureUalAssets() : null),
+      // v85 DOT 보완② — 호스트 프레임 통계(실제 rAF 프레임 간격 ms · 오케스트레이터 p95 · 티어). 브리지가 hostFrame 계측에만 사용.
+      getHostFrameStats: () => ({
+        frameMs: (V48.lastRawDt || 0) * 1000,
+        p95Ms: (V48.frame && Number.isFinite(V48.frame.p95Ms)) ? V48.frame.p95Ms : null,
+        tier: V48.frame ? V48.frame.tierName : null,
+      }),
     });
   } catch (e) { V49.bridge = null; V49.lastErr = 'init:' + String(e && e.message || e); }
 
@@ -1826,6 +1854,8 @@ export function createDungeon(canvas, opts = {}) {
         if (V48.footT <= 0) {
           V48.footT = 0.24;
           try { V48.footprints.stamp((cfg.theme === 'village' || cfg.theme === 'field') ? 'mud' : 'scratch', playerObj.x, 0, playerObj.z, { yaw: Math.atan2(playerObj.faceX, playerObj.faceZ), size: cfg.theme === 'village' || cfg.theme === 'field' ? 0.42 : 0.75, strength: 0.6, life: 4.5 }); } catch (e) { /* noop */ }
+          // v85 — 발걸음 이벤트 → 던전·필드 발밑 물결 링(#504 WaterStepRippleV49)
+          if (V49.bridge) { try { V49.bridge.onFootstep(playerObj.x, playerObj.z); } catch (e) { /* noop */ } }
         }
       } else V48.footT = 0;
     }
@@ -5051,6 +5081,8 @@ export function createDungeon(canvas, opts = {}) {
       burst(playerObj.x, 1.3, playerObj.z, 12, 0x5aa8ff, { size: 0.22, speed: 2.5, ttl: 0.6, grav: -2 });
       floatText(playerObj.x, 2.5, playerObj.z, '+' + Math.round(rt.maxMp * sk.restore), 'mana');
     }
+    // v85 — 근접 시전 이벤트 → 이동 캡슐 휘두르기 CCD 검증(#530 AstraMeleeSweepAdapter)
+    if (V49.bridge) { try { V49.bridge.onMeleeSwing({ skillId, reach: sk.range || 2.4, cone: sk.cone || 0.6, facing: { x: playerObj.faceX, z: playerObj.faceZ } }); } catch (e) { /* noop */ } }
     return res;
   }
   let shieldFxT = -99;
@@ -5222,7 +5254,7 @@ export function createDungeon(canvas, opts = {}) {
       const v48kind = roll.crit ? 'crit' : (en.def.boss ? 'boss' : ((source === 'smash' || source === 'meteor' || source === 'whirlwind' || source === 'pierce_shot') ? 'heavy' : 'light'));
       if (V48.feel) { try { V48.feel.onHit({ kind: v48kind, dir: { x: en.x - playerObj.x, z: en.z - playerObj.z }, power: roll.crit ? 1.25 : (v48kind === 'light' ? 0.55 : 0.9) }); V48.hitSeq = (V48.hitSeq || 0) + 1; } catch (e) { V48.lastErr = 'onHit:' + String(e && e.message || e); } }
       if (V48.fresnel) { try { V48.fresnel.triggerHit(); } catch (e) { /* noop */ } }
-      if (V49.bridge) { try { V49.bridge.onCombatHit({ dir: { x: en.x - playerObj.x, z: en.z - playerObj.z }, power: roll.crit ? 1 : (v48kind === 'light' ? 0.45 : 0.85), heavy: v48kind === 'heavy' || v48kind === 'crit' || v48kind === 'boss', targetRoot: en.model && en.model.group ? en.model.group : null, targetId: 'en' + (en.id != null ? en.id : (en.slot != null ? en.slot : 0)) }); } catch (e) { V49.lastErr = 'hit:' + String(e && e.message || e); } }
+      if (V49.bridge) { try { V49.bridge.onCombatHit({ dir: { x: en.x - playerObj.x, z: en.z - playerObj.z }, power: roll.crit ? 1 : (v48kind === 'light' ? 0.45 : 0.85), heavy: v48kind === 'heavy' || v48kind === 'crit' || v48kind === 'boss', targetRoot: en.model && en.model.group ? en.model.group : null, targetId: 'en' + (en.id != null ? en.id : (en.slot != null ? en.slot : 0)), dmg: Math.max(0, Math.round(dmg)), crit: !!roll.crit, source: String(source || 'hit') }); } catch (e) { V49.lastErr = 'hit:' + String(e && e.message || e); } }
       if (V48.outline && en.model && en.model.group) { try { V48.outline.flash(en.model.group, time, 1); } catch (e) { /* noop */ } }
       if (V48.particles) {
         try {
@@ -5284,7 +5316,8 @@ export function createDungeon(canvas, opts = {}) {
     en.alive = false;
     en.deathT = 0;
     // v4.9 (?v=84) — 적 퇴장 알림: 붙여 둔 hitFeel 재질 패치를 해제한다(DOT 반례① 자원 수명).
-    if (V49.bridge) { try { V49.bridge.onEnemyRemoved(en.model && en.model.group); } catch (e) { /* noop */ } }
+    // v85 — 전투 액터·가시성·근접 표적 정리 + 리플레이 처치 입력을 위해 적 id 도 넘긴다.
+    if (V49.bridge) { try { V49.bridge.onEnemyRemoved(en.model && en.model.group, en.id); } catch (e) { /* noop */ } }
     // v4.8 — 처지: 타겟 외곽선 해제 · 사망 파티클 · 공간 SFX
     if (V48.outline) { try { V48.outline.clearTarget(); V48.outlineTarget = null; } catch (e) { /* noop */ } }
     if (V48.particles) { try { V48.particles.emit('flameEmbers', en.x, (en.height || 1) * 0.55, en.z, { count: en.def.boss ? 28 : 10, radius: 0.25 }); } catch (e) { /* noop */ } }
@@ -5806,9 +5839,11 @@ export function createDungeon(canvas, opts = {}) {
       p.ttl -= dt;
       // Batch 3 물리 — 투사체 아레나 벽 바운스(physics3d.stepProjectile)
       p.y = 1.35;
+      const v49x0 = p.x, v49z0 = p.z; // v85 — 프레임 간 이동 선분(CCD 스윕 검증용)
       const res = Physics.stepProjectile(p, dt, { gravity: 0, bounds: cfg.bounds, restitution: 0.6, radius: 0.12 });
       p.x = res.x; p.z = res.z;
       p.vx = p.vx; p.vz = p.vz;
+      if (V49.bridge) { try { V49.bridge.onProjectileStep({ x0: v49x0, z0: v49z0, x1: p.x, z1: p.z, radius: 0.12, targetId: p.targetId }); } catch (e) { /* noop */ } }
       if (res.bouncedWall) spawnParticle(p.x, 1.35, p.z, 0xffc07a, 0.14, 2, 0.2, { grav: 3 });
       p.mesh.position.set(p.x, 1.35, p.z);
       const tp = targetPoint(p.targetId);
@@ -7005,6 +7040,8 @@ export function createDungeon(canvas, opts = {}) {
     v47() { return debug().v47; },
     /** QA/검수 — v4.8 다크초코 3D 엔진 통합 상태 요약(그림자·타격감·데미지 텍스트·마커·레이더·파티클·오디오·루프·오클루전·피킹·외곽선·나무·UAL) */
     v48() { return debug().v48; },
+    /** QA/검수 — v4.9 (?v=85) 브리지 실배선 상태 요약(어댑터·시각 모듈 호출 카운트) */
+    v49() { return debug().v49; },
     v47Tune(o = {}) {
       if (o.godrayIntensity != null && V47.godray) { const v = +o.godrayIntensity; if (Number.isFinite(v) && v >= 0) { const g = clampGodrayV47(v); V47.godrayIntensity = g; V47.godray.setIntensity(g); } }
       if (o.godrayVisible != null && V47.godray) V47.godray.setVisible(!!o.godrayVisible);
