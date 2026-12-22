@@ -43,6 +43,87 @@ export const V83_BLOCK = Object.freeze({
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const lerp = (a, b, t) => a + (b - a) * t;
 
+
+/* ── ?v=85 shellGeo 대체: 강건한 유한차분 법선·와인딩 ─────────────────────────────
+ *  G.shellGeo 는 du=1e-4/nu 로 접선을 구해 cross 길이² 가 1e-18 미만이면 법선을 (0,1,0)으로
+ *  퇴화시킨다. 우리 패널(torsoV85/카울/견갑)은 좌표 크기가 ~1e-6 이라 전 정점이 퇴화해
+ *  법선·두께 방향·와인딩이 ±y 로 무너졌다(검은 지그재그 얼룩의 원인).
+ *  여기서는 스텝을 2.5e-3 으로 굵게 잡고, center 바깥 방향으로 정점별 정렬한다. */
+let _V85_THREE = null;
+function shellGeoV85(nu, nv, fn, thickness, opts) {
+  const THREE = _V85_THREE;
+  const o = opts || {};
+  const row = nu + 1, cnt = row * (nv + 1);
+  const P = [], N = [], U = [], FL = [];
+  const du = 2.5e-3, dv = 2.5e-3;
+  const getP = (u, v) => { const r = fn(u, v); return (r && r.isVector3) ? [r.x, r.y, r.z] : [r[0], r[1], r[2]]; };
+  const c = o.centerFn ? null : (Array.isArray(o.center) ? o.center : (o.center ? [o.center.x, o.center.y, o.center.z] : null));
+  for (let j = 0; j <= nv; j++) {
+    const v = j / nv;
+    for (let i = 0; i <= nu; i++) {
+      const u = i / nu;
+      const p = getP(u, v);
+      const a1 = getP(Math.min(1, u + du), v), a0 = getP(Math.max(0, u - du), v);
+      const b1 = getP(u, Math.min(1, v + dv)), b0 = getP(u, Math.max(0, v - dv));
+      const ax = a1[0] - a0[0], ay = a1[1] - a0[1], az = a1[2] - a0[2];
+      const bx = b1[0] - b0[0], by = b1[1] - b0[1], bz = b1[2] - b0[2];
+      let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+      let l = Math.hypot(nx, ny, nz);
+      const cen = o.centerFn ? o.centerFn(u, v) : c;
+      if (l < 1e-14) { nx = p[0] - (cen ? cen[0] : 0); ny = 0; nz = p[2] - (cen ? cen[2] : 0); l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny = 0; nz /= l; }
+      else { nx /= l; ny /= l; nz /= l; }
+      let flipped = !!o.flipNormal;
+      if (cen) {
+        const dot = nx * (p[0] - cen[0]) + ny * (p[1] - cen[1]) + nz * (p[2] - cen[2]);
+        if (dot < 0) { nx = -nx; ny = -ny; nz = -nz; flipped = !flipped; }
+      }
+      P.push(p); N.push([nx, ny, nz]); FL.push(flipped);
+      U.push(o.uvFn ? o.uvFn(u, v) : [u, v]);
+    }
+  }
+  const th = typeof thickness === 'function' ? thickness : () => thickness;
+  const pos = [], nor = [], uv = [], idx = [];
+  for (const sign of [1, -1]) {
+    for (let k = 0; k < cnt; k++) {
+      const t = th((k % row) / nu, Math.floor(k / row) / nv) * 0.5 * sign;
+      pos.push(P[k][0] + N[k][0] * t, P[k][1] + N[k][1] * t, P[k][2] + N[k][2] * t);
+      nor.push(N[k][0] * sign, N[k][1] * sign, N[k][2] * sign);
+      uv.push(U[k][0], U[k][1]);
+    }
+  }
+  const off = cnt;
+  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+    const a = j * row + i, b = a + 1, c2 = a + row, d = c2 + 1;
+    if (!FL[a]) { idx.push(a, b, c2, b, d, c2); idx.push(off + a, off + c2, off + b, off + b, off + c2, off + d); }
+    else { idx.push(a, c2, b, b, c2, d); idx.push(off + a, off + b, off + c2, off + b, off + d, off + c2); }
+  }
+  const rimQuad = (o0, o1) => {
+    const k0 = o0, k1 = o1;
+    const pp = (k, s) => { const t = th((k % row) / nu, Math.floor(k / row) / nv) * 0.5 * s; return [P[k][0] + N[k][0] * t, P[k][1] + N[k][1] * t, P[k][2] + N[k][2] * t]; };
+    const c0 = pp(k0, 1), c1 = pp(k1, 1), c2 = pp(k0, -1), c3 = pp(k1, -1);
+    const base = pos.length / 3;
+    for (const q of [c0, c1, c2, c3]) { pos.push(q[0], q[1], q[2]); nor.push(N[k0][0], N[k0][1], N[k0][2]); uv.push(U[k0][0], U[k0][1]); }
+    idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+    idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+  };
+  for (let i = 0; i < nu; i++) { rimQuad(i, i + 1); rimQuad(nv * row + i, nv * row + i + 1); }
+  for (let j = 0; j < nv; j++) { rimQuad(j * row, (j + 1) * row); rimQuad(j * row + nu, (j + 1) * row + nu); }
+  if (o.wrapU) {
+    const av = (arr, k0, k1) => {
+      const x = arr[k0 * 3] + arr[k1 * 3], y = arr[k0 * 3 + 1] + arr[k1 * 3 + 1], z = arr[k0 * 3 + 2] + arr[k1 * 3 + 2];
+      const l = Math.hypot(x, y, z) || 1;
+      arr[k0 * 3] = arr[k1 * 3] = x / l; arr[k0 * 3 + 1] = arr[k1 * 3 + 1] = y / l; arr[k0 * 3 + 2] = arr[k1 * 3 + 2] = z / l;
+    };
+    for (let j = 0; j <= nv; j++) { av(nor, j * row, j * row + nu); av(nor, off + j * row, off + j * row + nu); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
+}
+
 function packItems(THREE, G, items) {
   const byMat = new Map();
   for (const it of items) {
@@ -243,11 +324,200 @@ function helmCurvedPlate(THREE, G, part, offsetMm, sx, sy, sz) {
   return G.shellGeo(nu, nv, fn, 0.008, { center: [0, 0, 0], wrapU: lon1 - lon0 >= 359.9, uvFn: (a, b) => [a * 2, b] });
 }
 
+/* ── ?v=85 가죽 두건(일반) — 이마 위 아치 개구부 · 뒤통수 피크 · 천 주름 · 롤 바인딩 · 어깨 카울 ──
+ *  · ?v=83 두건은 매끈한 반구(둥근 돔)에 이마 띠·턱끈 상자만 붙어 '둥글고 단순'했다.
+ *  · 얼굴 개구부를 이마 위 아치(edgeLon: lat 26°→60° 에서 닫힘)로 만들어 두건다운 실루엣을 만들고,
+ *    뒤통수 피크 · 뒤·옆면의 고인 천 주름 · 롤 바인딩 · 정수리→뒷목 중심 솔기 · 접힘 주름선을 얹는다.
+ *  · 두건에서 이어지는 어깨 카울(2겹 천 주름 망토)은 머리 회전과 분리되도록 DEF-spine003 에 붙인다. */
+function buildHoodV85(ctx, shape) {
+  _V85_THREE = ctx.THREE;
+  const { THREE, G, anchors, kit } = ctx;
+  const M = matsOf(THREE, kit);
+  const H = anchors.head;
+  const hc0 = [0, H.minY + H.hy, (H.minZ + H.maxZ) * 0.5];
+  const HC = [0, hc0[1] + 0.010, hc0[2] - 0.006];
+  const RX = H.hx + 0.032, RY = H.hy + 0.030, RZ = H.hz + 0.034;
+  const V = G.V3;
+  const headItems = [], cowlItems = [];
+  const add = (geo, mat) => headItems.push({ geo, mat });
+  const addC = (geo, mat) => cowlItems.push({ geo, mat });
+  const leather = helmMat(THREE, kit, 'leather');
+  const leatherDk = getMat(THREE, kit, 'v85_hood_leather_dk', { color: darkenHex('#7A4A2B', 0.50), metalness: 0.04, roughness: 0.86, envMapIntensity: 0.34 });
+  const cloth = helmMat(THREE, kit, 'cloth');
+  const bronze = M.bronze;
+
+  // ① 어두운 내피 — 개구부 안쪽·머리 뒤가 검게 채워진다(?v=83 과 같은 크기 유지: 얼굴 가면을 가리지 않게)
+  {
+    const lin = G.sphere(1, 10, 6);
+    G.trs(lin, [0, hc0[1] + 0.010 + 0.018, hc0[2] - 0.004 - 0.004], null, [Math.min(0.108, H.hx + 0.014), Math.min(0.128, H.hy + 0.012), Math.min(0.112, H.hz + 0.012)]);
+    add(lin, M.dark);
+  }
+
+  // ② 두건 셸 — 얼굴 개구부는 이마 위 아치, 뒤통수는 뾰족 피크, 뒤·옆면은 고인 천 주름
+  const wrapDeg = (d) => Math.abs(((d + 540) % 360) - 180);
+  const edgeLon = (latDeg) => 64 * (1 - G.smoothstep(26, 60, latDeg));
+  const surf = (lonDeg, latDeg, off) => {
+    const la = lonDeg * DEG, ph = latDeg * DEG, cp = Math.cos(ph);
+    const dl = wrapDeg(lonDeg - 180);
+    const peak = 0.036 * G.smoothstep(14, 82, latDeg) * Math.exp(-Math.pow(dl / 55, 2));
+    const foldW = G.smoothstep(52, 108, dl) * (1 - G.smoothstep(28, 68, latDeg)) * G.smoothstep(-66, -30, latDeg);
+    const fold = 0.0085 * foldW * Math.sin(lonDeg * DEG * 12 + 0.6);
+    const o = (off || 0) + peak * 0.22 + fold;
+    return [(RX + o) * cp * Math.sin(la), HC[1] + (RY + o) * Math.sin(ph) + peak * 0.55, HC[2] + (RZ + o) * cp * Math.cos(la) - peak * 0.55];
+  };
+  const shellFn = (u, v) => { const latDeg = lerp(-60, 86, v); const eL = edgeLon(latDeg); return surf(lerp(eL, 360 - eL, u), latDeg, 0.0); };
+  add(shellGeoV85(28, 10, shellFn, 0.011, { center: [0, HC[1], HC[2]], uvFn: (a, b) => [a * 5, b * 2.4] }), leather);
+
+  // ③ 얼굴 개구부 롤 바인딩 (왼쪽 턱 → 이마 아치 정점 → 오른쪽 턱)
+  {
+    const pts = [];
+    for (let i = 0; i <= 12; i++) { const lat = lerp(-60, 57, i / 12); const p = surf(edgeLon(lat) + 0.8, lat, 0.008); pts.push(V(p[0], p[1], p[2])); }
+    for (let i = 12; i >= 0; i--) { const lat = lerp(-60, 57, i / 12); const p = surf(360 - edgeLon(lat) - 0.8, lat, 0.008); pts.push(V(p[0], p[1], p[2])); }
+    add(G.tube(pts, (t) => 0.0074 + 0.0030 * Math.sin(Math.PI * clamp(t, 0, 1)), 30, 4), leatherDk);
+  }
+  // ④ 목·어깨 밑단 테두리
+  {
+    const pts = [];
+    for (let i = 0; i < 16; i++) { const p = shellFn(i / 16, 0.004); pts.push(V(p[0] * 1.008, p[1], p[2] * 1.008)); }
+    add(G.tube(pts, 0.0062, 16, 4), leatherDk);
+  }
+  // ⑤ 정수리 중심 솔기 (이마 아치 정점 → 정수리 → 뒷목)
+  {
+    const pts = [];
+    for (let i = 0; i <= 4; i++) { const lat = lerp(57, 89.3, i / 4); const p = surf(0, lat, 0.009); pts.push(V(p[0], p[1], p[2])); }
+    for (let i = 1; i <= 8; i++) { const lat = lerp(89.3, -56, i / 8); const p = surf(180, lat, 0.009); pts.push(V(p[0], p[1], p[2])); }
+    add(G.tube(pts, 0.0044, 16, 4), leatherDk);
+  }
+  // ⑥ 고인 천 주름 접힘선 4줄 (양옆·뒷목)
+  for (const [lo0, la0, lo1, la1, lo2, la2] of [
+    [78, 14, 100, -2, 116, -22], [282, 14, 260, -2, 244, -22],
+    [148, -6, 158, -22, 170, -44], [212, -6, 202, -22, 190, -44],
+  ]) {
+    const pts = [];
+    for (let i = 0; i <= 5; i++) { const t = i / 5; const lo = t < 0.5 ? lerp(lo0, lo1, t * 2) : lerp(lo1, lo2, (t - 0.5) * 2); const la = t < 0.5 ? lerp(la0, la1, t * 2) : lerp(la1, la2, (t - 0.5) * 2); const p = surf(lo, la, 0.0095); pts.push(V(p[0], p[1], p[2])); }
+    add(G.tube(pts, (t) => 0.0042 * (0.35 + 0.65 * Math.sin(Math.PI * clamp(t, 0, 1))), 6, 4), leatherDk);
+  }
+  // ⑦ 바인딩 리벳(놋쇠) 3개씩 양쪽
+  for (const s of [-1, 1]) for (const lat of [14, 32, 47]) {
+    const p = surf(s * (edgeLon(lat) + 0.8), lat, 0.0155); const g = G.sphere(0.0046, 5, 3); G.trs(g, [p[0], p[1], p[2]], null, [1, 1, 0.8]); add(g, bronze);
+  }
+  // ⑧ 턱끈 — 턱 밑을 지나는 곡선 가죽 끈 + 놋쇠 버클 (?v=83 의 상자 턱끈이 턱 위로 떠 있던 것을 내린다)
+  {
+    const jy = HC[1] - RY * 0.67, cy = HC[1] - RY * 0.98;
+    const pts = [V(-H.hx - 0.010, jy, HC[2] + 0.030), V(-0.058, cy + 0.014, HC[2] + 0.070), V(0, cy, HC[2] + 0.084), V(0.058, cy + 0.014, HC[2] + 0.070), V(H.hx + 0.010, jy, HC[2] + 0.030)];
+    add(G.tube(pts, 0.0068, 10, 4), leatherDk);
+    const bk = G.cyl(0.011, 0.012, 0.006, 8); G.trs(bk, [0.040, cy + 0.016, HC[2] + 0.080], [Math.PI / 2, 0, 0]);
+    add(bk, bronze);
+  }
+
+  // ⑨ 어깨 카울 — 두건에서 이어져 가슴·등 위를 덮는 2겹 천 주름 망토 (DEF-spine003, 머리 회전과 분리)
+  //   어깨 관절(±90°)은 견갑이 덮으므로 카울을 앞(±72°)·뒤(180±74°) 판으로 나눠 견갑과 겹침을 없앤다.
+  {
+    const mkCowl = (thOff, half, opt) => {
+      const fn = (u, v) => {
+        const thDeg = thOff + (u - 0.5) * 2 * half, th = thDeg * DEG, sn = Math.sin(th), cs = Math.cos(th);
+        const eu = Math.abs(u - 0.5) * 2;
+        const yb = opt.yb + opt.dip * Math.pow(eu, 1.5) + opt.wave * Math.sin((u - 0.5) * Math.PI * 7 + opt.ph);
+        const y = lerp(yb, opt.yt, v);
+        const fold = opt.fold * Math.sin((u - 0.5) * Math.PI * 7 + opt.ph) * (1 - 0.6 * v);
+        const rx = lerp(opt.rxB, opt.rxT, Math.pow(v, 0.85)) + fold, rz = lerp(opt.rzB, opt.rzT, Math.pow(v, 0.85)) + fold;
+        return [rx * Math.sign(sn) * Math.pow(Math.abs(sn), 0.88), y, opt.cz + rz * Math.sign(cs) * Math.pow(Math.abs(cs), 0.88)];
+      };
+      addC(shellGeoV85(opt.nu, opt.nv, fn, opt.th, { center: [0, opt.cy, 0], uvFn: (a, b) => [a * 4, b * 1.5] }), leather);
+      const hem = [];
+      for (let i = 0; i <= opt.nu; i++) { const p = fn(i / opt.nu, 0.02); hem.push(V(p[0] * 1.008, p[1], p[2] * 1.008)); }
+      addC(G.tube(hem, 0.0060, opt.nu, 4), leatherDk);
+      return fn;
+    };
+    // 안쪽 긴 카울 — 앞: 가슴 위(1.405~1.548) / 뒤: 등 위(1.435~1.548)
+    mkCowl(0, 72, { yb: 1.408, dip: 0.050, wave: 0.012, ph: 0.4, yt: 1.548, rxB: 0.228, rzB: 0.175, rxT: 0.120, rzT: 0.112, fold: 0.008, cz: 0.002, cy: 1.50, nu: 20, nv: 4, th: 0.010 });
+    mkCowl(180, 74, { yb: 1.432, dip: 0.030, wave: 0.012, ph: 1.7, yt: 1.548, rxB: 0.218, rzB: 0.166, rxT: 0.120, rzT: 0.112, fold: 0.008, cz: -0.004, cy: 1.50, nu: 20, nv: 4, th: 0.010 });
+    // 겉겹 짧은 카울 (한 겹 더 — 어깨 목 둘레를 감싼다)
+    const front2 = mkCowl(0, 70, { yb: 1.478, dip: 0.034, wave: 0.008, ph: 1.9, yt: 1.546, rxB: 0.196, rzB: 0.158, rxT: 0.126, rzT: 0.116, fold: 0.006, cz: 0.002, cy: 1.52, nu: 18, nv: 2, th: 0.008 });
+    mkCowl(180, 72, { yb: 1.486, dip: 0.024, wave: 0.008, ph: 2.6, yt: 1.546, rxB: 0.190, rzB: 0.152, rxT: 0.126, rzT: 0.116, fold: 0.006, cz: -0.004, cy: 1.52, nu: 18, nv: 2, th: 0.008 });
+    // 목 앞 놋쇠 클래스프(브로치)
+    const p = front2(0.5, 0.32);
+    const disc = G.cyl(0.022, 0.024, 0.009, 10); G.trs(disc, [p[0], p[1], p[2] + 0.008], [Math.PI / 2, 0, 0]);
+    addC(disc, bronze);
+    const ring = G.torus(0.0145, 0.0038, 4, 10); G.trs(ring, [p[0], p[1], p[2] + 0.014]);
+    addC(ring, bronze);
+    const gem = G.sphere(0.0065, 6, 4); G.trs(gem, [p[0], p[1], p[2] + 0.015], null, [1, 1.2, 0.6]);
+    addC(gem, M.gemRuby);
+  }
+
+  void cloth;
+  const gHead = packItems(THREE, G, headItems); gHead.name = 'V83_helm_leather_hood';
+  const gCowl = packItems(THREE, G, cowlItems); gCowl.name = 'V83_cowl_leather_hood';
+  return [{ bone: 'DEF-head', group: gHead }, { bone: 'DEF-spine003', group: gCowl }];
+}
+
+/* ── ?v=85 투구 챙·장식 보강 (냄비투구 곡면 챙·꼭지·리벳 / 뿔투구 이마 리벳) ── */
+function helmExtrasV85(ctx, shapeId, base, items) {
+  _V85_THREE = ctx.THREE;
+  const { THREE, G, kit } = ctx;
+  if (shapeId === 'iron_pot_helm') {
+    const iron = helmMat(THREE, kit, 'iron'), steel = helmMat(THREE, kit, 'steel');
+    // 평평한 원판 챙 → 살짝 처진 곡면 챙 + 굴림 테두리(강철)
+    const by = base[1] - 0.064, bz = base[2];
+    const rxi = 0.113, rzi = 0.119, rxo = 0.150, rzo = 0.156;
+    const brimFn = (u, v) => {
+      const a = u * Math.PI * 2;
+      const rx = lerp(rxi, rxo, v), rz = lerp(rzi, rzo, v);
+      const droop = -0.030 * Math.pow(v, 1.5) - 0.006 * Math.sin(a) * v;
+      return [rx * Math.sin(a), by - 0.006 + droop, bz + rz * Math.cos(a)];
+    };
+    items.push({ geo: shellGeoV85(22, 3, brimFn, 0.008, { center: [0, by - 0.02, bz], wrapU: true, uvFn: (a, b) => [a * 3, b] }), mat: iron });
+    const rimP = [];
+    for (let i = 0; i < 22; i++) { const p = brimFn(i / 22, 0.985); rimP.push(G.V3(p[0], p[1] - 0.002, p[2])); }
+    items.push({ geo: G.tube(rimP, 0.0052, 22, 4, { closed: true }), mat: steel });
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + 0.25;
+      const p = brimFn(a / (Math.PI * 2), 0.60);
+      const rv = G.sphere(0.0048, 6, 4); G.trs(rv, [p[0], p[1] + 0.006, p[2]], null, [1, 0.7, 1]);
+      items.push({ geo: rv, mat: steel });
+    }
+    // 꼭대기 돔 캡 + 꼭지(핀) — 원통 뚜껑이 납작한 것을 덮는다
+    const topY = base[1] + 0.026 + 0.105;
+    const cap = new THREE.SphereGeometry(1, 12, 4, 0, Math.PI * 2, 0, Math.PI / 2);
+    G.trs(cap, [0, topY - 0.010, base[2]], null, [0.112, 0.038, 0.118]);
+    items.push({ geo: cap, mat: iron });
+    const fin = G.cyl(0.010, 0.014, 0.030, 8); G.trs(fin, [0, topY + 0.030, base[2]]);
+    items.push({ geo: fin, mat: steel });
+    const knob = G.sphere(0.016, 8, 5); G.trs(knob, [0, topY + 0.056, base[2]], null, [1, 0.85, 1]);
+    items.push({ geo: knob, mat: steel });
+    // 리벳 띠에 굵은 리벳 10개
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + 0.15;
+      const rv = G.sphere(0.0056, 6, 4); G.trs(rv, [0.113 * Math.sin(a) * 1.04, base[1] - 0.044, base[2] + 0.119 * Math.cos(a) * 1.04], null, [1, 1, 0.75]);
+      items.push({ geo: rv, mat: steel });
+    }
+  } else if (shapeId === 'viking_horn_helm') {
+    // 이마 띠 위 강철 리벳 7개
+    const steel = helmMat(THREE, kit, 'steel');
+    for (let k = 0; k < 5; k++) {
+      const a = lerp(-1.15, 1.15, k / 4);
+      const rv = G.sphere(0.0052, 6, 4); G.trs(rv, [0.112 * Math.sin(a) * 1.035, base[1] + 0.050, base[2] + 0.118 * Math.cos(a) * 1.035], null, [1, 1, 0.75]);
+      items.push({ geo: rv, mat: steel });
+    }
+  } else if (shapeId === 'sanctuary_visor_helm') {
+    // 십자 장식(fin) 위 금장 띠 + 앞면 금빛 십자 오버레이
+    const gold = helmMat(THREE, kit, 'gold');
+    for (const dz of [-0.030, 0.030]) {
+      const b1 = G.box(0.030, 0.128, 0.006); G.trs(b1, [0, base[1] + 0.168, base[2] + dz]);
+      items.push({ geo: b1, mat: gold });
+    }
+    const b2 = G.box(0.030, 0.006, 0.070); G.trs(b2, [0, base[1] + 0.168, base[2]]);
+    items.push({ geo: b2, mat: gold });
+  }
+}
+
 function buildHelmV83(ctx, shapeId) {
+  _V85_THREE = ctx.THREE;
   const { THREE, G, anchors, kit } = ctx;
   const M = matsOf(THREE, kit);
   const shape = HELM_SHAPES_V49.find((h) => h.id === shapeId);
   if (!shape) throw new Error('buildHelmV83: unknown helm shape ' + shapeId);
+  if (shapeId === 'leather_hood') return buildHoodV85(ctx, shape);
   const H = anchors.head;
   const hc0 = [0, H.minY + H.hy, (H.minZ + H.maxZ) * 0.5];
   const an = shape.anchorMm || { x: 0, y: 0, z: 0 };
@@ -260,6 +530,7 @@ function buildHelmV83(ctx, shapeId) {
     items.push({ geo: lin, mat: M.dark });
   }
   for (const part of shape.parts) {
+    if (shapeId === 'iron_pot_helm' && part.role === 'brim') continue; // ?v=85: 곡면 챙은 helmExtrasV85 가 만든다
     const qty = part.quantity || 1;
     for (let k = 0; k < qty; k++) {
       const ang = qty > 1 ? (k / qty) * Math.PI * 2 : 0;
@@ -272,143 +543,720 @@ function buildHelmV83(ctx, shapeId) {
       items.push({ geo, mat: helmMat(THREE, kit, part.material) });
     }
   }
+  helmExtrasV85(ctx, shapeId, base, items);
   const group = packItems(THREE, G, items);
   group.name = 'V83_helm_' + shapeId;
   return [{ bone: 'DEF-head', group }];
 }
 
-/* ═══════════════════════ 갑옷 6종 (QQQ2 armor_shapes_v49) ═══════════════════════ */
+/* ═══════════════════════ 갑옷 6종 (QQQ2 armor_shapes_v49 → v85 다층 리모델링) ═══════════════════════
+ *  · ?v=83 의 단일 원통(가슴통)을 ?v=81 gear_detail_v2 수준의 다층 곡면 흉갑으로 다시 짓는다.
+ *      흉판 → 복판 → 폴드 라메 → 벨트/태셋 순서의 겹침 · 금속 림 · 리벳 · 메달리온 · 천 주름 실루엣.
+ *  · 좌표·체형 실측은 gear_detail_v2 의 torsoPt / buildHelmetV2 와 동일한 UAL 7등신 바인드 좌표
+ *    (정면 +Z · 좌측 +X · 위 +Y). 부착 본도 gd2 와 같다: 흉갑 DEF-spine003 / 폴드·스커트 DEF-spine002.
+ *  · 경량 원칙: 곡면 셸 30~40×6~16 세그먼트 · 림/리벳 5~6각 튜브·8×6 구체 · 재질은 kit 캐시 공유
+ *    (M.brass·M.gold·armorMat 등) — 블록당 삼각형은 gd2 대비 1/2~1/3 로 모바일 부담을 최소화한다.
+ *  · ?v=81 방패 180° 행렬 · 종아리 망토(ClothChainV49)는 이 블록들과 무관(건드리지 않음). */
 const ARMOR_BY_ID = new Map(listArmorShapes().map((a) => [a.id, a]));
 
-function torsoShellV83(THREE, G, dims, silhouette, thickness, yBottom, yTop, colorMat) {
-  const rx = dims.width / 2 * 0.88, rz = dims.depth / 2 * 0.9;
-  const e = silhouette === 'angular' ? 0.72 : (silhouette === 'bulky' ? 0.8 : 0.88);
-  const fn = (u, v) => {
-    const a = u * Math.PI * 2;
-    const y = lerp(yBottom, yTop, v);
-    const prof = 0.9 + 0.16 * Math.sin(Math.PI * clamp(v * 0.92 + 0.04, 0, 1)) - 0.1 * Math.pow(v, 3);
-    const s = Math.sin(a), c = Math.cos(a);
-    return [rx * prof * Math.sign(s) * Math.pow(Math.abs(s), e), y, 0.004 + rz * prof * Math.sign(c) * Math.pow(Math.abs(c), e)];
+/* 토르소 단면 프로파일 — gear_detail_v2.js TX/TZ/TCZ 실측과 같은 값(아래 허리 1.06 · 위 목 1.56 까지 확장). */
+const V85_TX = [[0.86, 0.150], [0.92, 0.158], [0.98, 0.152], [1.04, 0.140], [1.10, 0.136], [1.16, 0.130], [1.20, 0.140], [1.26, 0.148], [1.32, 0.156], [1.38, 0.170], [1.44, 0.176], [1.48, 0.172], [1.51, 0.158], [1.54, 0.118], [1.56, 0.100]];
+const V85_TZ = [[0.86, 0.072], [0.92, 0.098], [0.98, 0.108], [1.04, 0.116], [1.10, 0.122], [1.16, 0.122], [1.20, 0.124], [1.26, 0.126], [1.32, 0.126], [1.38, 0.128], [1.44, 0.112], [1.48, 0.090], [1.51, 0.072], [1.54, 0.048], [1.56, 0.036]];
+const V85_CZ = [[0.86, 0.010], [0.98, 0.008], [1.06, 0.008], [1.16, 0.006], [1.26, 0.004], [1.38, 0.000], [1.48, -0.008], [1.54, -0.012], [1.56, -0.012]];
+
+function torsoV85(G, K, y, thDeg, out) {
+  const rx = G.curve1(V85_TX, y) * K.kx + (out || 0);
+  const rz = G.curve1(V85_TZ, y) * K.kz + (out || 0);
+  const cz = G.curve1(V85_CZ, y);
+  const th = thDeg * DEG, s = Math.sin(th), c = Math.cos(th), e = K.e;
+  return [rx * Math.sign(s) * Math.pow(Math.abs(s), e), y, cz + rz * Math.sign(c) * Math.pow(Math.abs(c), e)];
+}
+
+function armorFitV85(comp) {
+  const d = comp.dimensionsM, sil = comp.silhouette;
+  // TX/TZ 는 몸 실측 프로파일이므로 1.0 아래로 줄이지 않는다(줄이면 몸통이 뚫고 나온다).
+  const kx = 0.985 + clamp((d.width - 0.42) / 0.10, 0, 1) * 0.06;
+  const kz = 0.985 + clamp((d.depth - 0.26) / 0.10, 0, 1) * 0.06;
+  const e = sil === 'angular' ? 0.70 : sil === 'bulky' ? 0.80 : sil === 'ceremonial' ? 0.85 : sil === 'layered' ? 0.85 : 0.88;
+  return { kx, kz, e };
+}
+
+/* 갑옷 실루엣별 재질 한 벌 — 흉갑·견갑이 같은 규칙(금속 림·바디 톤)을 쓰도록 공유한다. */
+function armorMatsV85(THREE, kit, M, sil, comp) {
+  const matName = comp.material;
+  let bodyMat;
+  if (matName === 'gilded-steel') {
+    bodyMat = getMat(THREE, kit, 'v85_gilded_body', { color: darkenHex(comp.colorHex, 0.74), metalness: 0.94, roughness: 0.28, envMapIntensity: 0.9, emissive: darkenHex(comp.colorHex, 0.42), emissiveIntensity: 0.16 });
+  } else if (matName === 'rune-alloy') {
+    bodyMat = getMat(THREE, kit, 'v85_rune_body', { color: darkenHex(comp.colorHex, 0.78), metalness: 0.86, roughness: 0.32, envMapIntensity: 0.7, emissive: 0x0f2f3c, emissiveIntensity: 0.34 });
+  } else if (matName === 'iron-chain') {
+    bodyMat = getMat(THREE, kit, 'v85_chain_body', { color: darkenHex(comp.colorHex, 0.58), metalness: 0.82, roughness: 0.56, envMapIntensity: 0.7 });
+  } else {
+    bodyMat = armorMat(THREE, kit, comp.material, comp.colorHex, comp.trimColorHex, 0);
+  }
+  let trimMat, trimHi, accentMat, underMat, bodyDark, gemMat;
+  if (sil === 'slim') {
+    trimMat = armorMat(THREE, kit, 'leather', comp.trimColorHex, comp.colorHex, 0);
+    trimHi = M.brass; accentMat = M.leatherDark;
+    underMat = getMat(THREE, kit, 'v85_linen_under', { color: darkenHex(comp.colorHex, 0.55), metalness: 0.0, roughness: 0.96, envMapIntensity: 0.18 });
+    bodyDark = getMat(THREE, kit, 'v85_linen_dark', { color: darkenHex(comp.colorHex, 0.64), metalness: 0.0, roughness: 0.95, envMapIntensity: 0.2 });
+    gemMat = M.brass;
+  } else if (sil === 'fitted') {
+    trimMat = armorMat(THREE, kit, 'leather', comp.trimColorHex, comp.colorHex, 0);
+    trimHi = M.brass; accentMat = M.leatherDark;
+    underMat = getMat(THREE, kit, 'v85_leather_under', { color: darkenHex(comp.colorHex, 0.42), metalness: 0.05, roughness: 0.86, envMapIntensity: 0.3 });
+    bodyDark = getMat(THREE, kit, 'v85_leather_dark', { color: darkenHex(comp.colorHex, 0.56), metalness: 0.08, roughness: 0.66, envMapIntensity: 0.44 });
+    gemMat = M.brass;
+  } else if (sil === 'layered') {
+    trimMat = getMat(THREE, kit, 'v85_chain_trim', { color: darkenHex(comp.trimColorHex, 0.68), metalness: 0.86, roughness: 0.44, envMapIntensity: 0.75 });
+    trimHi = M.steel; accentMat = M.iron;
+    underMat = getMat(THREE, kit, 'v85_chain_under', { color: darkenHex(comp.colorHex, 0.42), metalness: 0.78, roughness: 0.62, envMapIntensity: 0.55 });
+    bodyDark = getMat(THREE, kit, 'v85_chain_dark', { color: darkenHex(comp.colorHex, 0.44), metalness: 0.84, roughness: 0.5, envMapIntensity: 0.62 });
+    gemMat = M.gemSapphire;
+  } else if (sil === 'bulky') {
+    trimMat = M.brass; trimHi = M.brass; accentMat = M.bronze;
+    underMat = getMat(THREE, kit, 'v85_plate_under', { color: 0x1a1d22, metalness: 0.3, roughness: 0.8, envMapIntensity: 0.25 });
+    bodyDark = getMat(THREE, kit, 'v85_plate_dark', { color: darkenHex(comp.colorHex, 0.36), metalness: 0.92, roughness: 0.38, envMapIntensity: 0.75 });
+    gemMat = M.gemSapphire;
+  } else if (sil === 'angular') {
+    trimMat = getMat(THREE, kit, 'v85_rune_trim', { color: darkenHex(comp.trimColorHex, 0.62), metalness: 0.82, roughness: 0.3, envMapIntensity: 0.7, emissive: 0x1b5566, emissiveIntensity: 0.5 });
+    trimHi = trimMat;
+    accentMat = getMat(THREE, kit, 'v85_rune_glow', { color: 0x6fe0f2, metalness: 0.2, roughness: 0.3, envMapIntensity: 0.4, emissive: 0x2fb8d8, emissiveIntensity: 1.3 });
+    underMat = getMat(THREE, kit, 'v85_rune_under', { color: 0x141b25, metalness: 0.3, roughness: 0.7, envMapIntensity: 0.3 });
+    bodyDark = getMat(THREE, kit, 'v85_rune_dark', { color: darkenHex(comp.colorHex, 0.52), metalness: 0.86, roughness: 0.4, envMapIntensity: 0.6, emissive: 0x0c2631, emissiveIntensity: 0.28 });
+    gemMat = M.runeStone;
+  } else { // ceremonial
+    trimMat = M.gold;
+    trimHi = getMat(THREE, kit, 'v85_gold_bright', { color: 0xe2bc60, metalness: 1.0, roughness: 0.24, envMapIntensity: 1.05, emissive: 0x3a2506, emissiveIntensity: 0.3 });
+    accentMat = M.goldDark;
+    underMat = getMat(THREE, kit, 'v85_gold_under', { color: 0x1d1810, metalness: 0.3, roughness: 0.78, envMapIntensity: 0.25 });
+    bodyDark = getMat(THREE, kit, 'v85_gold_dark', { color: darkenHex(comp.colorHex, 0.52), metalness: 0.92, roughness: 0.36, envMapIntensity: 0.8, emissive: 0x2a1c05, emissiveIntensity: 0.16 });
+    gemMat = M.gemRuby;
+  }
+  return { bodyMat, bodyDark, underMat, trimMat, trimHi, accentMat, gemMat };
+}
+
+/* v85 갑옷 빌더 공용 키트 — 곡면 패널·림 튜브·장식선·리벳·원통 랩·메달리온·고르제. */
+function armorKitV85(THREE, G, kit, def, comp) {
+  const M = matsOf(THREE, kit);
+  const K = armorFitV85(comp);
+  const mats = armorMatsV85(THREE, kit, M, comp.silhouette, comp);
+  const main = [], lower = [];
+  const V = G.V3;
+  const tp = (y, th, out) => torsoV85(G, K, y, th, out);
+  const B = Object.assign({ THREE, G, kit, M, K, main, lower, V, tp, sil: comp.silhouette, def, comp }, mats);
+  B.panel = (list, thHalf, botFn, topFn, out, ridgeFn, o) => {
+    const opts = o || {};
+    const fn = (u, v) => {
+      const th = (opts.thOff || 0) + (u - 0.5) * 2 * thHalf;
+      const yb = typeof botFn === 'function' ? botFn(u) : botFn;
+      const yt = typeof topFn === 'function' ? topFn(u) : topFn;
+      const y = lerp(yb, yt, v);
+      const oo = (typeof out === 'function' ? out(u, v) : out) + (ridgeFn ? ridgeFn(u, v) : 0);
+      return tp(y, th, oo);
+    };
+    const geo = shellGeoV85(opts.nu || 36, opts.nv || 12, fn, opts.th || 0.008, { center: [0, opts.cy === undefined ? 1.35 : opts.cy, 0], uvFn: (a, b) => [a * (opts.tu || 2.6), b * (opts.tv || 1.6)] });
+    list.push({ geo, mat: opts.mat || mats.bodyMat });
+    return fn;
   };
-  const nu = silhouette === 'angular' ? 14 : 26;
-  const geo = G.shellGeo(nu, 12, fn, thickness, { center: [0, (yBottom + yTop) / 2, 0.004], wrapU: true, uvFn: (a, b) => [a * 4, b * 2] });
-  const items = [{ geo, mat: colorMat }];
-  return { items, fn, rx, rz, e };
+  B.wrap = (list, yBotFn, yTopFn, outFn, mat, o) => {
+    const opts = o || {};
+    const fn = (u, v) => {
+      const th = u * 360;
+      const yb = typeof yBotFn === 'function' ? yBotFn(th) : yBotFn;
+      const yt = typeof yTopFn === 'function' ? yTopFn(th) : yTopFn;
+      const y = lerp(yb, yt, v);
+      const oo = typeof outFn === 'function' ? outFn(u, v, th) : outFn;
+      return tp(y, th, oo);
+    };
+    list.push({ geo: shellGeoV85(opts.nu || 32, opts.nv || 10, fn, opts.th || 0.007, { center: [0, opts.cy === undefined ? 1.3 : opts.cy, 0], wrapU: true, uvFn: (a, b) => [a * (opts.tu || 4), b * (opts.tv || 2)] }), mat });
+    return fn;
+  };
+  B.rim = (list, fn, vv, r, mat, n, k) => {
+    const N = n || 34, sk = k || 1.012, pts = [];
+    for (let i = 0; i <= N; i++) { const p = fn(i / N, vv); pts.push(V(p[0] * sk, p[1], p[2] * sk)); }
+    list.push({ geo: G.tube(pts, r, Math.max(10, Math.min(26, N)), 4), mat });
+    return pts;
+  };
+  B.line = (list, fn, u0, v0, u1, v1, r, mat, n) => {
+    const N = n || 12, pts = [];
+    for (let i = 0; i <= N; i++) { const t = i / N; const p = fn(lerp(u0, u1, t), lerp(v0, v1, t)); pts.push(V(p[0] * 1.012, p[1], p[2] * 1.012)); }
+    list.push({ geo: G.tube(pts, r, Math.max(6, Math.min(12, N)), 4), mat });
+    return pts;
+  };
+  B.stud = (list, p, r, mat, k) => {
+    const g = G.sphere(r, 5, 3);
+    G.trs(g, [p[0] * (k || 1.02), p[1], p[2] * (k || 1.02)], null, [1, 1, 0.72]);
+    list.push({ geo: g, mat });
+  };
+  return B;
+}
+
+/* 가슴 메달리온(접시 + 링 + 광선 + 팔면체 보석) — gd2 메달리온의 경량 버전. */
+function emblemV85(B, list, fn, uc, vc, o) {
+  const opt = o || {};
+  const { G, V } = B;
+  const p = fn(uc, vc);
+  const back = !!opt.back, sgn = back ? -1 : 1;
+  const r = opt.r || 0.045;
+  const cx = p[0], cy = p[1], cz = p[2] * 1.012 + sgn * 0.003;
+  const matA = opt.matA || B.accentMat, matB = opt.matB || B.trimMat, gm = opt.gem || B.gemMat;
+  const disc = G.cyl(r, r * 1.08, 0.013, 12); G.trs(disc, [cx, cy, cz], [Math.PI / 2, 0, 0]);
+  list.push({ geo: disc, mat: matA });
+  const ring = G.torus(r * 0.82, Math.max(0.0042, r * 0.105), 4, 12); G.trs(ring, [cx, cy, cz + sgn * 0.0075]);
+  list.push({ geo: ring, mat: matB });
+  if (opt.innerRing) { const r2 = G.torus(r * 0.52, 0.0036, 4, 12); G.trs(r2, [cx, cy, cz + sgn * 0.0095]); list.push({ geo: r2, mat: matB }); }
+  if (opt.rays) {
+    for (let k = 0; k < opt.rays; k++) {
+      const a = (k / opt.rays) * Math.PI * 2 + (opt.rayPhase || 0);
+      const r0 = r * 1.02, r1 = r * (opt.rayLen || 1.5), L = r1 - r0;
+      const ray = G.box(r * 0.20, L * 1.04, 0.006);
+      G.trs(ray, [cx + Math.cos(a) * (r0 + L * 0.5), cy + Math.sin(a) * (r0 + L * 0.5), cz + sgn * 0.002], [0, 0, a - Math.PI / 2]);
+      list.push({ geo: ray, mat: matB });
+    }
+  }
+  if (opt.cross) {
+    const cv = G.box(r * 0.26, r * 1.07, 0.008); G.trs(cv, [cx, cy + r * 0.04, cz + sgn * 0.011]); list.push({ geo: cv, mat: matB });
+    const ch = G.box(r * 0.74, r * 0.24, 0.008); G.trs(ch, [cx, cy + r * 0.16, cz + sgn * 0.011]); list.push({ geo: ch, mat: matB });
+  }
+  const gem = G.sphere(1, 4, 2);
+  G.trs(gem, [cx, cy + r * (opt.cross ? 0.05 : 0), cz + sgn * (r * 0.24)], [0, Math.PI / 4, 0], [r * 0.36, r * 0.42, r * 0.2]);
+  list.push({ geo: gem, mat: gm });
+  return { x: cx, y: cy, z: cz };
+}
+
+/* 목 보호 판금(고르제) — 2겹 · 안쪽 라이닝 · 금속 림 · 리벳. */
+function gorgetV85(B, list, o) {
+  const opt = o || {};
+  const { G, V, K, bodyMat, bodyDark, underMat, trimMat, trimHi } = B;
+  const kx = K.kx, kz = K.kz, p = opt.p || 2.3, mat = opt.mat || bodyDark, rimMat = opt.rimMat || trimMat;
+  // 위: 목을 감싸며 밖으로 펼쳐지는 판 — 흉판 스쿱(목선) 위를 덮는다
+  const r1 = [
+    { y: 1.458, rx: 0.152 * kx, rz: 0.134 * kz, cz: -0.005, p },
+    { y: 1.500, rx: 0.132 * kx, rz: 0.116 * kz, cz: -0.006, p },
+    { y: 1.534, rx: 0.112 * kx, rz: 0.099 * kz, cz: -0.007, p: p - 0.05 },
+    { y: 1.565, rx: 0.094 * kx, rz: 0.083 * kz, cz: -0.010, p: p - 0.1 },
+  ];
+  list.push({ geo: G.loftY(r1, 14, { tileU: 3, tileV: 1.2 }), mat });
+  const rl = [
+    { y: 1.430, rx: 0.104 * kx, rz: 0.096 * kz, cz: -0.008, p: 2.2 },
+    { y: 1.500, rx: 0.096 * kx, rz: 0.088 * kz, cz: -0.008, p: 2.2 },
+    { y: 1.580, rx: 0.080 * kx, rz: 0.070 * kz, cz: -0.010, p: 2.2 },
+  ];
+  list.push({ geo: G.loftY(rl, 10, { tileU: 3, tileV: 1 }), mat: underMat });
+  // 아래: 흉판·복판 위로 겹쳐 내려오는 고르제 겹판 (out 을 흉판보다 살짝 밖으로)
+  const r2 = [
+    { y: 1.402, rx: 0.196 * kx, rz: 0.170 * kz, cz: -0.004, p: p + 0.05 },
+    { y: 1.436, rx: 0.182 * kx, rz: 0.158 * kz, cz: -0.005, p },
+    { y: 1.470, rx: 0.160 * kx, rz: 0.138 * kz, cz: -0.006, p },
+  ];
+  list.push({ geo: G.loftY(r2, 14, { tileU: 3, tileV: 1 }), mat: opt.mat2 || bodyMat });
+  for (const [yy, rx, rz] of [[1.565, 0.099 * kx, 0.088 * kz], [1.402, 0.201 * kx, 0.175 * kz]]) {
+    const pts = [];
+    for (let i = 0; i < 18; i++) { const a = (i / 18) * Math.PI * 2; pts.push(V(rx * Math.sin(a), yy, -0.006 + rz * Math.cos(a))); }
+    list.push({ geo: G.tube(pts, 0.0056, 18, 4, { closed: true }), mat: rimMat });
+  }
+  const nR = opt.rivets === undefined ? 8 : opt.rivets;
+  for (let i = 0; i < nR; i++) {
+    const a = (i / nR) * Math.PI * 2 + 0.3;
+    const rg = G.sphere(0.0048, 5, 3); G.trs(rg, [0.183 * kx * Math.sin(a), 1.438, -0.005 + 0.159 * kz * Math.cos(a)], null, [1, 1, 0.7]);
+    list.push({ geo: rg, mat: rimMat === trimMat ? trimHi : rimMat });
+  }
+}
+
+/* 허리 조임 가죽 띠 + 버클 — 벨트(gd2) 위를 감싸는 층. */
+function waistCinchV85(B, list, y, o) {
+  const opt = o || {};
+  const { G, V, tp, bodyDark, trimMat, trimHi } = B;
+  const out = opt.out === undefined ? 0.024 : opt.out;
+  const bandFn = B.wrap(list, y - 0.018, y + 0.018, out, opt.mat || bodyDark, { nu: 24, nv: 1, th: 0.007, cy: y, tu: 4, tv: 0.4 });
+  B.rim(list, bandFn, 0.95, 0.0038, opt.rimMat || trimMat, 22, 1.012);
+  B.rim(list, bandFn, 0.05, 0.0038, opt.rimMat || trimMat, 22, 1.012);
+  // 황동 버클 (앞 중심)
+  const bp = tp(y, 0, out + 0.008);
+  const disc = G.cyl(0.026, 0.028, 0.012, 12); G.trs(disc, [0, bp[1], bp[2] + 0.002], [Math.PI / 2, 0, 0]);
+  list.push({ geo: disc, mat: opt.buckleMat || trimHi });
+  const ring = G.torus(0.017, 0.0042, 4, 12); G.trs(ring, [0, bp[1], bp[2] + 0.010]);
+  list.push({ geo: ring, mat: opt.buckleMat || trimHi });
+  const pin = G.box(0.004, 0.028, 0.005); G.trs(pin, [0, bp[1], bp[2] + 0.012]);
+  list.push({ geo: pin, mat: opt.buckleMat || trimHi });
+  return bandFn;
+}
+
+/* ── 고딕 다층 판금 흉갑 (bulky / ceremonial 공용) ──────────────────────────── */
+function chestGothicPlateV85(B, o) {
+  const opt = o || {};
+  const { G, main, lower, V, panel, wrap, rim, line, stud, bodyMat, bodyDark, underMat, trimMat, trimHi, accentMat, gemMat, K } = B;
+  const kx = K.kx, kz = K.kz;
+  // ① 안감(감베종) 360° — 겨드랑이·옆구리 틈이 맨몸으로 보이지 않게
+  wrap(main, 1.085, 1.50, () => 0.008, underMat, { nu: 16, nv: 4, th: 0.006, cy: 1.3, tu: 4, tv: 2 });
+
+  // ② 흉판(breastplate) — 중심 능선 + 목선 스쿱 + 금속 림 2단 + 리벳
+  const bpTop = (u) => 1.503 - 0.046 * Math.pow(Math.max(0, 1 - Math.abs(u - 0.5) * 2 * 1.32), 1.65);
+  const bpBot = (u) => 1.345 - 0.055 * Math.pow(Math.max(0, 1 - Math.abs(u - 0.5) * 2 * 1.12), 1.25);
+  const bpFn = panel(main, 74, bpBot, bpTop, 0.024, (u) => 0.0090 * Math.exp(-Math.pow((u - 0.5) / 0.055, 2)), { nu: 26, nv: 8, th: 0.0085, cy: 1.42, mat: bodyMat });
+  rim(main, bpFn, 0.985, 0.0060, trimMat, 20, 1.014);
+  rim(main, bpFn, 0.015, 0.0042, opt.accentRim ? trimMat : accentMat, 20, 1.012);
+  for (const uu of [0.08, 0.24, 0.40, 0.60, 0.76, 0.92]) stud(main, bpFn(uu, 0.90), 0.0054, trimMat, 1.03);
+  for (const s of [-1, 1]) line(main, bpFn, 0.5 + s * 0.05, 0.16, 0.5 + s * 0.30, 0.86, 0.0030, accentMat, 6);
+
+  // ③ 복판(plackart) — 흉판 밑을 덮는 중간 겹판 (out 0.023) + 황동 음각선
+  const pkTop = (u) => 1.398 - 0.020 * Math.pow(Math.abs(u - 0.5) * 2, 1.6);
+  const pkBot = (u) => 1.275 - 0.048 * Math.pow(Math.max(0, 1 - Math.abs(u - 0.5) * 2 * 1.1), 1.2);
+  const pkFn = panel(main, 80, pkBot, pkTop, 0.032, (u) => 0.006 * Math.exp(-Math.pow((u - 0.5) / 0.07, 2)), { nu: 24, nv: 5, th: 0.008, cy: 1.34, mat: bodyDark });
+  rim(main, pkFn, 0.975, 0.0058, trimMat, 18, 1.014);
+  rim(main, pkFn, 0.02, 0.0042, accentMat, 18, 1.012);
+  for (const uu of [0.14, 0.36, 0.64, 0.86]) stud(main, pkFn(uu, 0.82), 0.0052, trimMat, 1.03);
+  for (const s of [-1, 1]) line(main, pkFn, 0.5 + s * 0.012, 0.84, 0.5 + s * 0.10, 0.16, 0.0028, trimHi, 6);
+
+  // 04 폴드(fauld) 3겹 — DEF-spine002
+  const nLame = opt.lames || 3;
+  for (let k = 0; k < nLame; k++) {
+    const y1 = (opt.lameTop || 1.292) - k * 0.056, y0 = y1 - 0.066;
+    const fn = panel(lower, 86, (u) => y0 + 0.020 * Math.pow(Math.abs(u - 0.5) * 2, 1.5), y1, (u, v) => 0.0345 - 0.0015 * k + 0.0030 * Math.sin(Math.PI * v), null, { nu: 20, nv: 3, th: 0.0078, cy: (y0 + y1) / 2, mat: bodyDark, tu: 2.2, tv: 0.8 });
+    rim(lower, fn, 0.04, 0.0050, trimMat, 16, 1.014);
+    for (const uu of [0.10, 0.32, 0.68, 0.90]) stud(lower, fn(uu, 0.55), 0.0048, trimMat, 1.03);
+    if (opt.filigree) { for (const s of [-1, 1]) line(lower, fn, 0.5 + s * 0.06, 0.72, 0.5 + s * 0.24, 0.72, 0.0024, trimHi, 5); }
+  }
+
+  // ⑤ 뒷판 + 척추 리지 + 등 메달리온
+  const bkTop = (u) => 1.502 - 0.068 * Math.pow(Math.max(0, 1 - Math.abs(u - 0.5) * 2 * 1.4), 1.8);
+  const bkBot = (u) => 1.245 + 0.015 * Math.pow(Math.abs(u - 0.5) * 2, 1.6);
+  const bkFn = panel(main, 78, bkBot, bkTop, 0.024, (u) => 0.009 * Math.exp(-Math.pow((u - 0.5) / 0.05, 2)), { nu: 26, nv: 6, th: 0.0082, cy: 1.38, thOff: 180, mat: bodyMat, tu: 2.4, tv: 1.8 });
+  rim(main, bkFn, 0.985, 0.0060, trimMat, 20, 1.014);
+  rim(main, bkFn, 0.014, 0.0052, accentMat, 20, 1.012);
+  for (const uu of [0.12, 0.34, 0.66, 0.88]) stud(main, bkFn(uu, 0.90), 0.0052, trimMat, 1.03);
+  emblemV85(B, main, bkFn, 0.5, 0.55, { r: opt.backEmblemR || 0.040, gem: gemMat, back: true, matA: accentMat, matB: trimMat, rays: opt.filigree ? 8 : 0 });
+
+  // ⑥ 가슴 메달리온
+  emblemV85(B, main, bpFn, 0.5, 0.55, { r: opt.emblemR || 0.052, gem: gemMat, matA: accentMat, matB: trimMat, rays: opt.rays || 8, rayLen: opt.rayLen || 1.42, rayPhase: Math.PI / 8, innerRing: !!opt.filigree, cross: !!opt.cross });
+
+  // ⑦ 고르제(목 보호 판금)
+  gorgetV85(B, main, { p: opt.gorgetP || 2.3, rivets: 8 });
+
+  // ⑧ 어깨 멜리 가죽 스트랩 + 금 버클
+  for (const s of [-1, 1]) {
+    const pts = [B.tp(1.492, s * 42, 0.027), B.tp(1.522, s * 22, 0.027), B.tp(1.518, -s * 20, 0.027), B.tp(1.478, -s * 44, 0.027)].map((q) => V(q[0], q[1], q[2]));
+    main.push({ geo: G.tube(pts, 0.014, 8, 4), mat: B.accentMat });
+    const bq = B.tp(1.470, s * 40, 0.040);
+    const bk = G.cyl(0.019, 0.021, 0.011, 8); G.trs(bk, [bq[0], bq[1], bq[2] + 0.004], [Math.PI / 2, 0, s * -0.3]);
+    main.push({ geo: bk, mat: trimMat });
+  }
+
+  // ⑨ 가슴 장식 필리그리(의전용) — S자 황금 장식선 2쌍 + 루비 스터드
+  if (opt.filigree) {
+    for (const s of [-1, 1]) {
+      for (let k = 0; k < 2; k++) {
+        const pts = [];
+        for (let i = 0; i <= 10; i++) {
+          const t = i / 10;
+          const u = 0.5 + s * (0.14 + 0.16 * t + 0.03 * Math.sin(t * Math.PI * 2.2 + k));
+          const v = 0.22 + k * 0.30 + t * 0.26;
+          const p = bpFn(u, clamp(v, 0.06, 0.94));
+          pts.push(V(p[0] * 1.012, p[1], p[2] * 1.012));
+        }
+        main.push({ geo: G.tube(pts, 0.0028, 8, 4), mat: trimHi });
+      }
+      stud(main, bpFn(0.5 + s * 0.13, 0.76), 0.0056, gemMat, 1.03);
+      stud(main, bpFn(0.5 + s * 0.19, 0.42), 0.0050, gemMat, 1.03);
+    }
+  }
+
+  // ⑩ 벨트 아래로 늘어나는 짧은 탭(앞·뒤) — spine002
+  for (const thOff of [0, 180]) {
+    const fn = panel(lower, 22, (u) => 1.05 - 0.20 - 0.02 * Math.pow(Math.max(0, 1 - Math.abs(u - 0.5) * 2 * 1.2), 1.5), 1.055, 0.013, null, { nu: 6, nv: 4, th: 0.007, cy: 0.95, thOff, mat: opt.tabardMat || accentMat, tu: 1, tv: 1 });
+    rim(lower, fn, 0.02, 0.0042, trimMat, 6, 1.015);
+    stud(lower, fn(0.5, 0.12), 0.006, trimMat, 1.03);
+  }
+}
+
+/* ── ① 여행자 천옷 (slim) — 스쿱 넥라인·세로 주름·플래킷 끈·허리 로프·자락 ── */
+function chestSlimV85(B) {
+  const { G, main, lower, V, panel, wrap, rim, line, stud, bodyMat, bodyDark, underMat, trimMat, trimHi, accentMat } = B;
+  wrap(main, 1.085, 1.495, (u, v, th) => 0.008 + 0.0012 * Math.sin(th * DEG * 7 + 0.8) * (1 - 0.4 * v), underMat, { nu: 20, nv: 5, th: 0.007, cy: 1.3, tu: 5, tv: 2 });
+  // 앞 튜닉 판
+  const top = (u) => 1.500 - 0.082 * Math.pow(Math.max(0, 1 - Math.abs(u - 0.5) * 2 * 1.30), 1.7);
+  const bot = (u) => 1.185 - 0.020 * Math.pow(Math.abs(u - 0.5) * 2, 1.4);
+  const frontFn = panel(main, 82, bot, top, (u, v) => 0.0235 + 0.0026 * Math.sin((u - 0.5) * Math.PI * 7) * Math.sin(Math.PI * (0.25 + 0.75 * v)), null, { nu: 24, nv: 7, th: 0.0075, cy: 1.34, mat: bodyMat });
+  rim(main, frontFn, 0.992, 0.0058, trimMat, 20, 1.012);
+  rim(main, frontFn, 0.012, 0.0052, trimMat, 20, 1.012);
+  for (const s of [-1, 1]) line(main, frontFn, 0.5 + s * 0.035, 0.36, 0.5 + s * 0.030, 0.97, 0.0036, trimMat, 8);
+  for (let k = 0; k < 4; k++) {
+    const vv = 0.44 + k * 0.13;
+    const a = frontFn(0.47, vv), b = frontFn(0.53, vv + 0.035);
+    main.push({ geo: G.tube([V(a[0] * 1.012, a[1], a[2] * 1.012), V(b[0] * 1.012, b[1], b[2] * 1.012)], 0.0030, 6, 5), mat: accentMat });
+  }
+  // 뒤 튜닉 판
+  const btop = (u) => 1.500 - 0.055 * Math.pow(Math.max(0, 1 - Math.abs(u - 0.5) * 2 * 1.35), 1.7);
+  const bbot = (u) => 1.185 - 0.012 * Math.pow(Math.abs(u - 0.5) * 2, 1.4);
+  const backFn = panel(main, 82, bbot, btop, (u, v) => 0.0235 + 0.0026 * Math.sin((u - 0.5) * Math.PI * 6 + 0.5) * Math.sin(Math.PI * (0.25 + 0.75 * v)), null, { nu: 24, nv: 7, th: 0.0075, cy: 1.34, thOff: 180, mat: bodyMat });
+  rim(main, backFn, 0.992, 0.0054, trimMat, 20, 1.012);
+  rim(main, backFn, 0.012, 0.0050, trimMat, 20, 1.012);
+  line(main, backFn, 0.5, 0.04, 0.5, 0.95, 0.0034, trimMat, 8);
+  // 스탠딩 칼라 (부드럽게 접힌 옷깃)
+  {
+    const cf = (u, v) => { const th = (u - 0.5) * 2 * 66; const yTopC = 1.552 - 0.030 * Math.pow(Math.max(0, 1 - Math.abs(u - 0.5) * 2 * 1.6), 1.5); const y = lerp(1.492, yTopC, v); const p = B.tp(y, th, 0.030 + 0.003 * v); return p; };
+    main.push({ geo: shellGeoV85(16, 4, cf, 0.0075, { center: [0, 1.52, 0], uvFn: (a, b) => [a * 2, b] }), mat: bodyMat });
+    const pts = []; for (let i = 0; i <= 14; i++) { const p = cf(i / 14, 0.97); pts.push(V(p[0] * 1.012, p[1], p[2] * 1.012)); }
+    main.push({ geo: G.tube(pts, 0.0050, 14, 4), mat: trimMat });
+  }
+  // 허리 로프 두름 (벨트 위 1.128) + 매듭
+  {
+    const y = 1.128, outR = 0.024, pts = [];
+    for (let i = 0; i < 24; i++) { const a = (i / 24) * 360; const p = B.tp(y + 0.004 * Math.sin(a * DEG * 3), a, outR); pts.push(V(p[0], p[1], p[2])); }
+    main.push({ geo: G.tube(pts, 0.0082, 24, 4, { closed: true }), mat: trimMat });
+    const kp = B.tp(y, 0, outR + 0.008);
+    const knot = G.sphere(0.013, 8, 5); G.trs(knot, [0, kp[1] - 0.002, kp[2]], null, [1.15, 0.9, 0.8]);
+    main.push({ geo: knot, mat: trimMat });
+    for (const s of [-1, 1]) {
+      const e = G.tube([V(s * 0.006, kp[1] - 0.010, kp[2] + 0.002), V(0.010 * s, kp[1] - 0.036, kp[2] + 0.004), V(s * 0.018, kp[1] - 0.060, kp[2] + 0.006)], (t) => lerp(0.006, 0.003, t), 5, 4);
+      main.push({ geo: e, mat: trimMat });
+    }
+  }
+  // 앞·뒤 자락 (spine002) — 무릎 위 천 주름 + 물결 밑단
+  for (const thOff of [0, 180]) {
+    const h = thOff === 0 ? 46 : 76;
+    const fn = panel(lower, h, (u) => 0.885 + 0.024 * Math.sin((u - 0.5) * Math.PI * 4 + (thOff ? 1 : 0)), 1.165, (u, v) => 0.014 + 0.008 * Math.pow(1 - v, 1.2) + 0.0020 * Math.sin((u - 0.5) * Math.PI * 8 + (thOff ? 1.3 : 0)) * (1 - 0.5 * v), null, { nu: 22, nv: 4, th: 0.007, cy: 1.0, thOff, mat: bodyMat, tu: 3, tv: 1.2 });
+    rim(lower, fn, 0.02, 0.0050, trimMat, 20, 1.008);
+    for (const uu of [0.2, 0.5, 0.8]) line(lower, fn, uu, 0.10, uu - (uu - 0.5) * 0.16, 0.86, 0.0028, bodyDark, 6);
+  }
+}
+
+/* ── ② 가죽 조끼 (fitted) — V넥·가슴판 2쪽 곡면·X자 끈 여밈·복부 띠·조임 벨트·가죽 폴드 스커트 ── */
+function chestFittedV85(B) {
+  const { G, main, lower, V, panel, wrap, rim, line, stud, bodyMat, bodyDark, underMat, trimMat, trimHi, accentMat } = B;
+  wrap(main, 1.085, 1.497, () => 0.008, underMat, { nu: 22, nv: 6, th: 0.007, cy: 1.3, tu: 4, tv: 2 });
+  // 앞 가죽 흉판 — V넥 + 양쪽 가슴 곡면(pec ridge)
+  const top = (u) => 1.500 - 0.070 * Math.pow(Math.max(0, 1 - Math.abs(u - 0.5) * 2 * 1.55), 1.5);
+  const bot = (u) => 1.305 - 0.030 * Math.pow(Math.max(0, 1 - Math.abs(u - 0.5) * 2 * 1.15), 1.3);
+  const frontFn = panel(main, 78, bot, top, 0.024, (u) => 0.0065 * Math.exp(-Math.pow((Math.abs(u - 0.5) - 0.16) / 0.10, 2)), { nu: 24, nv: 7, th: 0.0082, cy: 1.40, mat: bodyMat });
+  rim(main, frontFn, 0.99, 0.0056, trimMat, 20, 1.012);
+  rim(main, frontFn, 0.015, 0.0050, trimMat, 20, 1.012);
+  line(main, frontFn, 0.5, 0.06, 0.5, 0.98, 0.0042, accentMat, 8);
+  for (let k = 0; k < 5; k++) {
+    const vv = 0.16 + k * 0.17;
+    const a = frontFn(0.472, vv), b = frontFn(0.528, vv + 0.075);
+    const c = frontFn(0.528, vv), d = frontFn(0.472, vv + 0.075);
+    for (const [p0, p1] of [[a, b], [c, d]]) main.push({ geo: G.tube([V(p0[0] * 1.012, p0[1], p0[2] * 1.012), V(p1[0] * 1.012, p1[1], p1[2] * 1.012)], 0.0032, 4, 4), mat: trimHi });
+    stud(main, frontFn(0.462, vv), 0.0034, trimHi, 1.016); stud(main, frontFn(0.538, vv), 0.0034, trimHi, 1.016);
+  }
+  for (const s of [-1, 1]) {
+    line(main, frontFn, 0.5 + s * 0.15, 0.68, 0.5 + s * 0.32, 0.95, 0.0048, trimMat, 6);
+    stud(main, frontFn(0.5 + s * 0.32, 0.93), 0.0052, trimHi, 1.02);
+  }
+  // 복부 가죽 띠 (plackart)
+  const pkTop = (u) => 1.335 - 0.016 * Math.pow(Math.abs(u - 0.5) * 2, 1.5);
+  const pkBot = (u) => 1.205 - 0.026 * Math.pow(Math.max(0, 1 - Math.abs(u - 0.5) * 2 * 1.1), 1.2);
+  const pkFn = panel(main, 80, pkBot, pkTop, 0.032, (u) => 0.0045 * Math.exp(-Math.pow((u - 0.5) / 0.08, 2)), { nu: 22, nv: 4, th: 0.008, cy: 1.27, mat: bodyDark });
+  rim(main, pkFn, 0.975, 0.0054, trimMat, 16, 1.014);
+  rim(main, pkFn, 0.025, 0.0048, trimMat, 16, 1.014);
+  for (const uu of [0.12, 0.34, 0.66, 0.88]) stud(main, pkFn(uu, 0.78), 0.0050, trimHi, 1.026);
+  // 뒷판
+  const btop = (u) => 1.500 - 0.058 * Math.pow(Math.max(0, 1 - Math.abs(u - 0.5) * 2 * 1.35), 1.7);
+  const bbot = (u) => 1.205 + 0.014 * Math.pow(Math.abs(u - 0.5) * 2, 1.5);
+  const backFn = panel(main, 78, bbot, btop, 0.024, (u) => 0.0065 * Math.exp(-Math.pow((u - 0.5) / 0.06, 2)), { nu: 24, nv: 6, th: 0.0082, cy: 1.36, thOff: 180, mat: bodyMat });
+  rim(main, backFn, 0.99, 0.0054, trimMat, 20, 1.012);
+  rim(main, backFn, 0.015, 0.0048, trimMat, 20, 1.012);
+  line(main, backFn, 0.5, 0.04, 0.5, 0.95, 0.0040, accentMat, 8);
+  for (const uu of [0.16, 0.38, 0.62, 0.84]) stud(main, backFn(uu, 0.88), 0.0048, trimHi, 1.02);
+  // 어깨 가죽 스트랩 + 버클
+  for (const s of [-1, 1]) {
+    const pts = [B.tp(1.492, s * 42, 0.027), B.tp(1.522, s * 22, 0.027), B.tp(1.518, -s * 20, 0.027), B.tp(1.474, -s * 44, 0.027)].map((q) => V(q[0], q[1], q[2]));
+    main.push({ geo: G.tube(pts, 0.0135, 10, 5), mat: trimMat });
+    const bq = B.tp(1.468, s * 40, 0.040);
+    const bk = G.cyl(0.017, 0.019, 0.010, 10); G.trs(bk, [bq[0], bq[1], bq[2] + 0.004], [Math.PI / 2, 0, s * -0.3]);
+    main.push({ geo: bk, mat: trimHi });
+  }
+  // 허리 조임 가죽 띠 + 황동 버클 (벨트 위 1.13)
+  waistCinchV85(B, main, 1.132, { out: 0.031, mat: bodyDark, rimMat: trimMat, buckleMat: trimHi });
+  // 가죽 폴드 스커트 (spine002) — 8줄 세로 스트립 + 밑단 스터드
+  const skirtFn = wrap(lower, (th) => 0.945 + 0.025 * Math.abs(Math.sin(th * DEG * 3)) + 0.020 * Math.max(0, Math.cos(th * DEG)), 1.135, (u, v, th) => 0.014 + 0.008 * Math.pow(1 - v, 1.2), bodyDark, { nu: 24, nv: 4, th: 0.0075, cy: 1.03, tu: 5, tv: 1.2 });
+  rim(lower, skirtFn, 0.02, 0.0048, trimMat, 22, 1.006);
+  for (let k = 0; k < 8; k++) {
+    const u = (k + 0.5) / 8;
+    line(lower, skirtFn, u, 0.06, u, 0.92, 0.0048, trimMat, 5);
+    stud(lower, skirtFn(u === 0.5 ? 0.5 : u, 0.16), 0.0052, trimHi, 1.02);
+  }
+}
+
+/* ── ③ 사슬 갑옷 (layered) — 사슬 언더 셸·상단 사슬 가슴판·겹침 라메 3겹·사슬 스커트 ── */
+function chestLayeredV85(B) {
+  const { G, main, lower, V, panel, wrap, rim, line, stud, bodyMat, bodyDark, underMat, trimMat, trimHi, gemMat } = B;
+  wrap(main, 1.085, 1.50, (u, v, th) => 0.008 + 0.0015 * Math.sin(th * DEG * 9 + v * 5), underMat, { nu: 20, nv: 5, th: 0.006, cy: 1.3, tu: 5, tv: 3 });
+  // 상단 사슬 가슴판(bib)
+  const bibTop = (u) => 1.505 - 0.085 * Math.pow(Math.max(0, 1 - Math.abs(u - 0.5) * 2 * 1.28), 1.6);
+  const bibBot = (u) => 1.335 - 0.028 * Math.pow(Math.max(0, 1 - Math.abs(u - 0.5) * 2 * 1.2), 1.4);
+  const bibFn = panel(main, 78, bibBot, bibTop, 0.023, (u) => 0.0065 * Math.exp(-Math.pow((u - 0.5) / 0.10, 2)), { nu: 24, nv: 7, th: 0.008, cy: 1.42, mat: bodyMat });
+  rim(main, bibFn, 0.99, 0.0058, trimHi, 20, 1.014);
+  rim(main, bibFn, 0.012, 0.0048, trimMat, 20, 1.012);
+  for (const uu of [0.10, 0.30, 0.50, 0.70, 0.90]) stud(main, bibFn(uu, 0.88), 0.0052, trimHi, 1.028);
+  line(main, bibFn, 0.03, 0.42, 0.97, 0.42, 0.0030, trimMat, 12);
+  line(main, bibFn, 0.08, 0.70, 0.92, 0.70, 0.0026, trimMat, 10);
+  // 복판 라메 (spine003)
+  const l0Top = (u) => 1.372 - 0.018 * Math.pow(Math.abs(u - 0.5) * 2, 1.5);
+  const l0Bot = (u) => 1.268 - 0.030 * Math.pow(Math.max(0, 1 - Math.abs(u - 0.5) * 2 * 1.1), 1.2);
+  const l0Fn = panel(main, 82, l0Bot, l0Top, 0.031, (u) => 0.0055 * Math.exp(-Math.pow((u - 0.5) / 0.07, 2)), { nu: 22, nv: 4, th: 0.0075, cy: 1.32, mat: bodyDark, tu: 2.4, tv: 1.0 });
+  rim(main, l0Fn, 0.04, 0.0052, trimHi, 18, 1.014);
+  rim(main, l0Fn, 0.97, 0.0042, trimMat, 18, 1.012);
+  for (const uu of [0.14, 0.38, 0.62, 0.86]) stud(main, l0Fn(uu, 0.72), 0.0048, trimHi, 1.026);
+  // 폴드 라메 2겹 (spine002)
+  for (let k = 0; k < 2; k++) {
+    const yt = 1.298 - k * 0.060;
+    const fn = panel(lower, 86, (u) => yt - 0.080 + 0.016 * Math.pow(Math.abs(u - 0.5) * 2, 1.5), yt, 0.0335 + 0.0015 * k, (u) => 0.005 * Math.exp(-Math.pow((u - 0.5) / 0.07, 2)), { nu: 20, nv: 3, th: 0.0075, cy: yt - 0.04, mat: k ? bodyMat : bodyDark, tu: 2.4, tv: 0.8 });
+    rim(lower, fn, 0.04, 0.0050, trimHi, 16, 1.014);
+    for (const uu of [0.12, 0.36, 0.64, 0.88]) stud(lower, fn(uu, 0.66), 0.0046, trimHi, 1.026);
+  }
+  // 사슬 스커트 — 톱니 밑단 + 사슬 결 띠 2줄
+  const skirtFn = wrap(lower, (th) => 0.915 + 0.028 * Math.abs(Math.sin(th * DEG * 3.5)), (th) => 1.13 - 0.01 * Math.pow(Math.abs(Math.cos(th * DEG)), 1.5), (u, v, th) => 0.014 + 0.008 * Math.pow(1 - v, 1.2) + 0.0018 * Math.sin(th * DEG * 12), bodyMat, { nu: 24, nv: 4, th: 0.007, cy: 1.02, tu: 6, tv: 2 });
+  rim(lower, skirtFn, 0.02, 0.0048, trimMat, 22, 1.006);
+  rim(lower, skirtFn, 0.36, 0.0030, trimMat, 20, 1.008);
+  rim(lower, skirtFn, 0.68, 0.0030, trimMat, 20, 1.008);
+  // 등판 + 등 메달리온
+  const bkTop = (u) => 1.502 - 0.070 * Math.pow(Math.max(0, 1 - Math.abs(u - 0.5) * 2 * 1.4), 1.8);
+  const bkBot = (u) => 1.245 + 0.018 * Math.pow(Math.abs(u - 0.5) * 2, 1.6);
+  const bkFn = panel(main, 78, bkBot, bkTop, 0.023, (u) => 0.008 * Math.exp(-Math.pow((u - 0.5) / 0.055, 2)), { nu: 24, nv: 6, th: 0.008, cy: 1.38, thOff: 180, mat: bodyMat, tu: 2.6, tv: 1.6 });
+  rim(main, bkFn, 0.99, 0.0054, trimHi, 20, 1.014);
+  for (const uu of [0.12, 0.34, 0.66, 0.88]) stud(main, bkFn(uu, 0.88), 0.0050, trimHi, 1.028);
+  emblemV85(B, main, bkFn, 0.5, 0.55, { r: 0.036, gem: gemMat, back: true, matA: B.accentMat, matB: trimMat });
+  emblemV85(B, main, bibFn, 0.5, 0.50, { r: 0.036, gem: gemMat, matA: B.accentMat, matB: trimMat });
+  // 사슬 목깃 + 맨살 방지 라이닝
+  gorgetV85(B, main, { p: 2.35, rivets: 6, mat: bodyDark, mat2: bodyMat });
+}
+
+/* ── ④ 아르덴 판금 (bulky) — 고딕 다층 곡면 흉갑 ── */
+function chestBulkyV85(B) {
+  chestGothicPlateV85(B, { lames: 3, emblemR: 0.052, rays: 8, rayLen: 1.42, cross: false, filigree: false, tabardMat: B.accentMat });
+}
+
+/* ── ⑤ 룬 경갑 (angular) — 각진 셰브런 판 + 룬 발광선 + 다이아 룬석 ── */
+function chestAngularV85(B) {
+  const { G, main, lower, V, panel, wrap, rim, line, stud, bodyMat, bodyDark, underMat, trimMat, trimHi, accentMat, gemMat } = B;
+  wrap(main, 1.085, 1.50, () => 0.008, underMat, { nu: 16, nv: 4, th: 0.006, cy: 1.3, tu: 4, tv: 2 });
+  // 각진 흉판 — 아래가 V(셰브런)
+  const bpTop = (u) => 1.505 - 0.070 * Math.pow(Math.max(0, 1 - Math.abs(u - 0.5) * 2 * 1.35), 1.35);
+  const bpBot = (u) => 1.300 + 0.058 * Math.abs(u - 0.5) * 2;
+  const bpFn = panel(main, 76, bpBot, bpTop, 0.024, (u) => 0.0075 * Math.exp(-Math.pow((u - 0.5) / 0.065, 2)), { nu: 22, nv: 7, th: 0.0085, cy: 1.4, mat: bodyMat });
+  rim(main, bpFn, 0.985, 0.0056, trimMat, 18, 1.014);
+  rim(main, bpFn, 0.015, 0.0050, trimMat, 18, 1.014);
+  for (const uu of [0.10, 0.30, 0.50, 0.70, 0.90]) stud(main, bpFn(uu, 0.90), 0.0050, trimMat, 1.03);
+  for (const s of [-1, 1]) {
+    const pts = [];
+    for (let i = 0; i <= 10; i++) { const t = i / 10; const p = bpFn(0.5 + s * (0.045 + t * 0.30), 0.20 + t * 0.66); pts.push(V(p[0] * 1.014, p[1], p[2] * 1.014)); }
+    main.push({ geo: G.tube(pts, 0.0034, 12, 4), mat: accentMat });
+    for (const tv of [0.35, 0.66]) {
+      const p = bpFn(0.5 + s * (0.045 + tv * 0.30), 0.20 + tv * 0.66);
+      const d = G.sphere(1, 4, 2); G.trs(d, [p[0] * 1.02, p[1], p[2] * 1.02], [0, 0, Math.PI / 4], [0.009, 0.015, 0.003]);
+      main.push({ geo: d, mat: accentMat });
+    }
+  }
+  {
+    const p = bpFn(0.5, 0.64);
+    const ring = G.torus(0.030, 0.0052, 4, 14); G.trs(ring, [p[0], p[1], p[2] * 1.014 + 0.006]);
+    main.push({ geo: ring, mat: trimMat });
+    const g = G.sphere(1, 4, 2); G.trs(g, [p[0], p[1], p[2] * 1.014 + 0.012], [0, 0, Math.PI / 4], [0.022, 0.032, 0.012]);
+    main.push({ geo: g, mat: gemMat });
+  }
+  // 복판 (V 셰브런) + 룬선
+  const pkTop = (u) => 1.365 - 0.018 * Math.pow(Math.abs(u - 0.5) * 2, 1.1);
+  const pkBot = (u) => 1.262 + 0.020 * Math.abs(u - 0.5) * 2;
+  const pkFn = panel(main, 80, pkBot, pkTop, 0.031, (u) => 0.005 * Math.exp(-Math.pow((u - 0.5) / 0.07, 2)), { nu: 20, nv: 4, th: 0.008, cy: 1.32, mat: bodyDark });
+  rim(main, pkFn, 0.97, 0.0052, trimMat, 16, 1.014);
+  rim(main, pkFn, 0.03, 0.0046, trimMat, 16, 1.014);
+  for (const uu of [0.16, 0.40, 0.60, 0.84]) stud(main, pkFn(uu, 0.76), 0.0048, trimMat, 1.03);
+  for (const s of [-1, 1]) line(main, pkFn, 0.5 + s * 0.08, 0.80, 0.5, 0.18, 0.0028, accentMat, 6);
+  // 폴드 라메 2겹 (V 셰브런)
+  for (let k = 0; k < 2; k++) {
+    const yt = 1.262 - k * 0.062;
+    const fn = panel(lower, 84, (u) => yt - 0.085 + 0.022 * Math.abs(u - 0.5) * 2, yt, 0.0325 + 0.0015 * k, null, { nu: 18, nv: 3, th: 0.0078, cy: yt - 0.045, mat: k ? bodyMat : bodyDark, tu: 2, tv: 0.8 });
+    rim(lower, fn, 0.05, 0.0048, trimMat, 14, 1.014);
+    for (const s of [-1, 1]) line(lower, fn, 0.5 + s * 0.10, 0.78, 0.5, 0.22, 0.0026, accentMat, 5);
+    stud(lower, fn(0.5, 0.86), 0.0046, trimMat, 1.03);
+  }
+  // 각진 등판 + 척추 룬선
+  const bkTop = (u) => 1.502 - 0.062 * Math.pow(Math.max(0, 1 - Math.abs(u - 0.5) * 2 * 1.4), 1.6);
+  const bkBot = (u) => 1.245 + 0.020 * Math.abs(u - 0.5) * 2;
+  const bkFn = panel(main, 78, bkBot, bkTop, 0.024, (u) => 0.008 * Math.exp(-Math.pow((u - 0.5) / 0.055, 2)), { nu: 22, nv: 6, th: 0.0082, cy: 1.38, thOff: 180, mat: bodyMat });
+  rim(main, bkFn, 0.985, 0.0054, trimMat, 18, 1.014);
+  rim(main, bkFn, 0.015, 0.0050, trimMat, 18, 1.014);
+  line(main, bkFn, 0.5, 0.10, 0.5, 0.88, 0.0032, accentMat, 10);
+  for (const uu of [0.12, 0.36, 0.64, 0.88]) stud(main, bkFn(uu, 0.90), 0.0048, trimMat, 1.03);
+  // 각진 목깃
+  gorgetV85(B, main, { p: 2.9, rivets: 6, rimMat: trimMat });
+  // 앞·뒤 각진 탭 (spine002)
+  for (const thOff of [0, 180]) {
+    const fn = panel(lower, 20, (u) => 0.875 + 0.085 * Math.abs(u - 0.5) * 2, 1.05, 0.013, null, { nu: 6, nv: 4, th: 0.0072, cy: 0.95, thOff, mat: bodyDark, tu: 1, tv: 1 });
+    rim(lower, fn, 0.03, 0.0042, trimMat, 8, 1.015);
+    line(lower, fn, 0.5, 0.12, 0.5, 0.9, 0.0026, accentMat, 5);
+  }
+}
+
+/* ── ⑥ 성소 황금 흉갑 (ceremonial) — 황금 다층 판금 + 태양 메달리온 + 필리그리 + 루비 ── */
+function chestCeremonialV85(B) {
+  chestGothicPlateV85(B, { lames: 3, emblemR: 0.060, rays: 12, rayLen: 1.55, cross: false, filigree: true, accentRim: true, backEmblemR: 0.046, gorgetP: 2.4, tabardMat: getMat(B.THREE, B.kit, 'v85_ivory_cloth', { color: 0xcfc3a4, metalness: 0.0, roughness: 0.9, envMapIntensity: 0.3 }) });
 }
 
 function buildArmorChestV83(ctx, armorId) {
+  _V85_THREE = ctx.THREE;
   const { THREE, G, kit } = ctx;
   const def = ARMOR_BY_ID.get(armorId);
   if (!def) throw new Error('buildArmorChestV83: unknown armor ' + armorId);
   const comp = def.components[0];
-  const dims = comp.dimensionsM;
-  const bodyMat = armorMat(THREE, kit, comp.material, comp.colorHex, comp.trimColorHex, def.emissive);
-  const trimMat = armorMat(THREE, kit, comp.parts && comp.parts.some((p) => p.material === 'brass') ? 'brass' : comp.material === 'gilded-steel' ? 'brass' : 'steel-plate', comp.trimColorHex, comp.colorHex, def.emissive * 0.6);
-  const gemMat = matsOf(THREE, kit).gemSapphire;
-  const yTop = 1.535, yBottom = yTop - dims.height;
-  const { items, fn, rx, rz } = torsoShellV83(THREE, G, dims, comp.silhouette, 0.012, yBottom, yTop, bodyMat);
-  const V = G.V3;
-  const add = (geo, mat) => items.push({ geo, mat });
-  const edge = (vv, r, mat, scale) => {
-    const pts = [];
-    for (let i = 0; i <= 32; i++) { const p = fn(i / 32, vv); pts.push(V(p[0] * (scale || 1.02), p[1], 0.004 + (p[2] - 0.004) * (scale || 1.02))); }
-    add(G.tube(pts, r, 44, 6, { closed: true }), mat);
-  };
-  edge(0.06, 0.0062, trimMat, 1.025);
-  edge(0.94, 0.0058, trimMat, 1.02);
-
-  // 실루엣별 디테일
-  if (comp.silhouette === 'layered') {
-    for (const vv of [0.28, 0.52, 0.76]) edge(vv, 0.0042, trimMat, 1.012);
-  } else if (comp.silhouette === 'angular') {
-    // 각진 룬 경갑 — 어깨~가슴 대각 룬 선 2줄 + 흉부 룬 판
-    for (const s of [-1, 1]) {
-      const pts = [];
-      for (let i = 0; i <= 8; i++) { const vv = lerp(0.2, 0.86, i / 8); const u = 0.5 + s * 0.16 * (1 - 0.4 * i / 8); const p = fn(u, vv); pts.push(V(p[0] * 1.03, p[1], 0.004 + (p[2] - 0.004) * 1.03)); }
-      add(G.tube(pts, 0.0052, 20, 5), trimMat);
-    }
-    const gem = G.sphere(1, 4, 2); G.trs(gem, [0, yTop - dims.height * 0.34, rz * 0.98], [0, 0, Math.PI / 4], [0.024, 0.032, 0.012]);
-    add(gem, gemMat);
-  } else if (comp.silhouette === 'bulky' || comp.silhouette === 'ceremonial') {
-    // 판금 능선(중앙 흉판 줄기) + 금장 목깃
-    const pts = [];
-    for (let i = 0; i <= 10; i++) { const vv = lerp(0.1, 0.92, i / 10); const p = fn(0.5, vv); pts.push(V(p[0], p[1], p[2] + 0.008)); }
-    add(G.tube(pts, 0.009, 22, 6), trimMat);
-    const collar = G.torus(0.104, 0.012, 6, 24); G.trs(collar, [0, yTop - 0.008, 0.004], [Math.PI / 2, 0, 0]);
-    add(collar, trimMat);
-  } else if (comp.silhouette === 'slim' || comp.silhouette === 'fitted') {
-    // 옷깃/가슴 끈 장식
-    for (const s of [-1, 1]) {
-      const pts = [];
-      for (let i = 0; i <= 6; i++) { const vv = lerp(0.55, 0.9, i / 6); const u = 0.5 + s * 0.1; const p = fn(u, vv); pts.push(V(p[0] * 1.02, p[1], 0.004 + (p[2] - 0.004) * 1.02)); }
-      add(G.tube(pts, 0.0042, 14, 5), trimMat);
-    }
-  }
-  // 가슴 엠블럼(금장 원판 + 보석) — ceremonial/gilded 는 더 크게
-  {
-    const ce = comp.silhouette === 'ceremonial' ? 1.25 : (comp.silhouette === 'bulky' ? 1.0 : 0.72);
-    const cy = yTop - dims.height * 0.30;
-    const disc = G.cyl(0.05 * ce, 0.056 * ce, 0.014, 22); G.trs(disc, [0, cy, rz * 0.94 + 0.006], [Math.PI / 2, 0, 0]);
-    add(disc, trimMat);
-    const ring = G.torus(0.04 * ce, 0.0062, 6, 20); G.trs(ring, [0, cy, rz * 0.94 + 0.014], [0, 0, 0]);
-    add(ring, trimMat);
-    const gem = G.sphere(1, 4, 2); G.trs(gem, [0, cy, rz * 0.94 + 0.02], [0, 0, Math.PI / 4], [0.018 * ce, 0.022 * ce, 0.01]);
-    add(gem, comp.material === 'rune-alloy' ? matsOf(THREE, kit).runeStone : comp.material === 'gilded-steel' ? matsOf(THREE, kit).gemRuby : gemMat);
-  }
-  const group = packItems(THREE, G, items);
+  const B = armorKitV85(THREE, G, kit, def, comp);
+  if (comp.silhouette === 'slim') chestSlimV85(B);
+  else if (comp.silhouette === 'fitted') chestFittedV85(B);
+  else if (comp.silhouette === 'layered') chestLayeredV85(B);
+  else if (comp.silhouette === 'bulky') chestBulkyV85(B);
+  else if (comp.silhouette === 'angular') chestAngularV85(B);
+  else chestCeremonialV85(B);
+  const group = packItems(THREE, G, B.main);
   group.name = 'V83_armor_' + armorId;
-  // 낮은 폴드(스커트)는 spine002 에 — chainmail/plate 는 아래층 추가
   const parts = [{ bone: 'DEF-spine003', group }];
-  if (comp.silhouette === 'layered' || comp.silhouette === 'bulky' || comp.silhouette === 'ceremonial') {
-    const skirtItems = [];
-    const skirtTop = yBottom + 0.10, skirtBot = Math.max(0.86, yBottom - 0.12);
-    const sk = torsoShellV83(THREE, G, { width: dims.width * 0.95, depth: dims.depth * 0.95 }, comp.silhouette, 0.010, skirtBot, skirtTop, bodyMat);
-    skirtItems.push(...sk.items);
-    const p = [];
-    for (let i = 0; i <= 32; i++) { const q = sk.fn(i / 32, 0.06); p.push(V(q[0] * 1.02, q[1], 0.004 + (q[2] - 0.004) * 1.02)); }
-    skirtItems.push({ geo: G.tube(p, 0.005, 44, 6, { closed: true }), mat: trimMat });
-    const g2 = packItems(THREE, G, skirtItems); g2.name = 'V83_armor_skirt_' + armorId;
+  if (B.lower.length) {
+    const g2 = packItems(THREE, G, B.lower);
+    g2.name = 'V83_armor_skirt_' + armorId;
     parts.push({ bone: 'DEF-spine002', group: g2 });
   }
   return parts;
 }
 
+/* ═══════════════════════ 견갑 6종 — 실루엣별 겹침 라메(폴드런) ═══════════════════════ */
 function buildArmorShoulderV83(ctx, armorId, side) {
+  _V85_THREE = ctx.THREE;
   const { THREE, G, anchors, kit } = ctx;
   const def = ARMOR_BY_ID.get(armorId);
   if (!def) throw new Error('buildArmorShoulderV83: unknown armor ' + armorId);
   const comp = def.components[1];
-  const dims = comp.dimensionsM;
-  const bodyMat = armorMat(THREE, kit, comp.material, comp.colorHex, comp.trimColorHex, def.emissive);
-  const trimMat = armorMat(THREE, kit, comp.parts && comp.parts.some((p) => p.material === 'brass') ? 'brass' : 'steel-plate', comp.trimColorHex, comp.colorHex, def.emissive * 0.5);
+  const sil = comp.silhouette;
+  const M = matsOf(THREE, kit);
+  const mk = armorMatsV85(THREE, kit, M, sil, comp);
+  const { bodyMat, bodyDark, trimMat, trimHi, accentMat, gemMat } = mk;
   const S = side === 'L' ? anchors.armL.s : anchors.armR.s;
-  const sign = side === 'L' ? 1 : -1;
+  const topSign = side === 'L' ? 1 : -1;
+  const armM = new THREE.Matrix4().makeRotationZ(side === 'L' ? -Math.PI / 2 : Math.PI / 2);
+  armM.setPosition(S[0], S[1], S[2]);
+  const V = G.V3;
   const items = [];
-  const rxP = dims.width / 4 * (comp.silhouette === 'bulky' ? 0.92 : 0.86);
-  const ryP = dims.height * (comp.silhouette === 'bulky' ? 0.62 : 0.72);
-  const rzP = dims.depth / 2 * 0.72;
-  const dome = new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-  G.trs(dome, [S[0] + sign * 0.018, S[1] + 0.006, S[2]], [0, 0, -sign * 0.18], [rxP, ryP, rzP]);
-  items.push({ geo: dome, mat: bodyMat });
-  // 테두리 트림
-  const ring = G.torus(1, 0.07, 6, 22);
-  G.trs(ring, [S[0] + sign * 0.018, S[1] + 0.004, S[2]], [Math.PI / 2, 0, 0], [rxP * 0.99, rzP * 0.99, 0.09]);
-  items.push({ geo: ring, mat: trimMat });
-  // 계층(사슬)·각진(룬)·의전(금) — 윗줄 장식
-  if (comp.silhouette === 'layered') {
-    for (const k of [0.55, 0.82]) {
-      const r2 = G.torus(1, 0.05, 6, 20);
-      G.trs(r2, [S[0] + sign * 0.018, S[1] + 0.006 + ryP * k * 0.6, S[2]], [Math.PI / 2, 0, 0], [rxP * 0.94, rzP * 0.94, 0.07]);
-      items.push({ geo: r2, mat: trimMat });
+  const addArm = (geo, mat) => { geo.applyMatrix4(armM); items.push({ geo, mat }); };
+  const sc = sil === 'slim' ? 0.86 : sil === 'fitted' ? 0.88 : sil === 'layered' ? 0.94 : sil === 'angular' ? 0.95 : sil === 'bulky' ? 1.0 : 1.06;
+  const capR = (sil === 'slim' ? 0.086 : sil === 'fitted' ? 0.090 : sil === 'layered' ? 0.094 : sil === 'angular' ? 0.092 : sil === 'bulky' ? 0.098 : 0.102) * sc;
+  const capFn = (a, b) => {
+    const az = (a - 0.5) * 2 * (sil === 'angular' ? 106 : 118) * DEG, po = b * (sil === 'angular' ? 72 : 84) * DEG;
+    const rr = capR * (1.05 - 0.12 * b);
+    return [-topSign * rr * Math.cos(po) * Math.cos(az) * 1.03, -0.020 + rr * Math.sin(po) * 0.95 + 0.015 * Math.cos(po), rr * Math.cos(po) * Math.sin(az) * 1.07];
+  };
+  const lame = (o) => {
+    const fn = (a, b) => {
+      const psi = (a - 0.5) * 2 * o.psi * DEG;
+      const y = lerp(o.y0, o.y1, b) + (o.droop === undefined ? 0.014 : o.droop) * (1 - Math.cos(psi));
+      const rr = o.r * (0.90 + (o.grow === undefined ? 0.13 : o.grow) * b) + (o.ridge || 0) * Math.cos(psi) * 0.85;
+      return [-topSign * rr * Math.cos(psi), y, rr * Math.sin(psi) * 1.04];
+    };
+    addArm(shellGeoV85(o.nu ? Math.min(o.nu, 14) : 14, o.nv ? Math.min(o.nv, 4) : 4, fn, o.th || 0.008, { center: [0, (o.y0 + o.y1) / 2, 0], uvFn: (a, b) => [a * 2.2, b * 1.3] }), o.mat || bodyDark);
+    if (o.edgeMat) {
+      const edge = [], N = Math.min(o.nu || 14, 14);
+      for (let i = 0; i <= N; i++) { const p = fn(i / N, 0.97); edge.push(V(p[0] * 1.03, p[1] + 0.001, p[2] * 1.03)); }
+      addArm(G.tube(edge, o.edgeR || 0.006, N, 4), o.edgeMat);
     }
-  } else if (comp.silhouette === 'angular') {
-    const spike = G.cyl(0.02, 0.5, 1, 8);
-    G.trs(spike, [S[0] + sign * (rxP * 0.35), S[1] + 0.006 + ryP * 0.82, S[2]], [0, 0, -sign * 0.6], [0.045, 0.13, 0.045]);
-    items.push({ geo: spike, mat: matsOf(THREE, kit).gemSapphire });
-  } else if (comp.silhouette === 'ceremonial' || comp.silhouette === 'bulky') {
-    const ridge = G.torus(1, 0.045, 6, 20);
-    G.trs(ridge, [S[0] + sign * 0.018, S[1] + 0.006 + ryP * 0.5, S[2]], [Math.PI / 2, 0.2 * sign, 0], [rxP * 0.6, rzP * 0.6, 0.06]);
-    items.push({ geo: ridge, mat: trimMat });
+    if (o.ridgeMat) {
+      const rg = [];
+      for (let i = 0; i <= 4; i++) { const p = fn(0.5, i / 4); rg.push(V(p[0] * 1.04, p[1], p[2] * 1.04)); }
+      addArm(G.tube(rg, 0.0048, 6, 4), o.ridgeMat);
+    }
+    if (o.studMat) {
+      for (const uu of (o.studs || [0.16, 0.84])) {
+        const p = fn(uu, 0.72); const g = G.sphere(0.005, 5, 3); G.trs(g, [p[0] * 1.05, p[1], p[2] * 1.05], null, [1, 1, 0.7]); addArm(g, o.studMat);
+      }
+    }
+    if (o.glowMat) {
+      for (const s of [0.22, 0.78]) {
+        const gpts = [];
+        for (let i = 0; i <= 3; i++) { const p = fn(s, i / 3); gpts.push(V(p[0] * 1.045, p[1], p[2] * 1.045)); }
+        addArm(G.tube(gpts, 0.0028, 5, 4), o.glowMat);
+      }
+    }
+    return fn;
+  };
+
+  // ── 실루엣별 겹침 라메 구성 ──
+  if (sil === 'slim') {
+    // 천 어깨 덧댐 — 부드러운 패드 2겹 + 가죽 파이핑
+    addArm(shellGeoV85(14, 5, capFn, 0.009, { center: [0, 0.02, 0], uvFn: (a, b) => [a * 2.2, b * 1.2] }), bodyMat);
+    {
+      const rimP = []; for (let i = 0; i <= 14; i++) { const p = capFn(i / 14, 0.96); rimP.push(V(p[0] * 1.035, p[1] + 0.002, p[2] * 1.035)); }
+      addArm(G.tube(rimP, 0.0056, 16, 4), trimMat);
+    }
+    lame({ y0: 0.030, y1: 0.104, r: 0.094, psi: 110, ridge: 0.004, mat: bodyDark, edgeMat: trimMat, edgeR: 0.0052, droop: 0.010, nu: 14, nv: 4 });
+    lame({ y0: 0.082, y1: 0.150, r: 0.090, psi: 102, ridge: 0.003, mat: bodyMat, edgeMat: trimMat, edgeR: 0.0046, droop: 0.010, nu: 12, nv: 4 });
+  } else if (sil === 'fitted') {
+    // 가죽 견갑 — 캡 + 겹침 라메 2겹 + 놋쇠 스터드
+    addArm(shellGeoV85(14, 5, capFn, 0.009, { center: [0, 0.02, 0], uvFn: (a, b) => [a * 2.2, b * 1.2] }), bodyMat);
+    {
+      const rimP = []; for (let i = 0; i <= 14; i++) { const p = capFn(i / 14, 0.96); rimP.push(V(p[0] * 1.035, p[1] + 0.002, p[2] * 1.035)); }
+      addArm(G.tube(rimP, 0.0064, 16, 4), trimMat);
+      const sg = G.sphere(0.011, 6, 4); G.trs(sg, [capFn(0.5, 0.72)[0] * 1.02, capFn(0.5, 0.72)[1] + 0.004, capFn(0.5, 0.72)[2] * 1.02], null, [1, 0.8, 1]);
+      addArm(sg, trimHi);
+    }
+    lame({ y0: 0.024, y1: 0.104, r: 0.100, psi: 114, ridge: 0.005, mat: bodyDark, edgeMat: trimMat, edgeR: 0.0062, ridgeMat: trimMat, studMat: trimHi, nu: 14, nv: 4 });
+    lame({ y0: 0.084, y1: 0.160, r: 0.104, psi: 106, ridge: 0.004, mat: bodyMat, edgeMat: trimMat, edgeR: 0.0056, studMat: trimHi, nu: 14, nv: 4 });
+  } else if (sil === 'layered') {
+    // 사슬 견갑 — 캡 + 겹침 라메 3겹 + 강철 림·리벳
+    addArm(shellGeoV85(14, 5, capFn, 0.009, { center: [0, 0.02, 0], uvFn: (a, b) => [a * 2.2, b * 1.2] }), bodyDark);
+    {
+      const rimP = []; for (let i = 0; i <= 14; i++) { const p = capFn(i / 14, 0.96); rimP.push(V(p[0] * 1.035, p[1] + 0.002, p[2] * 1.035)); }
+      addArm(G.tube(rimP, 0.0062, 16, 4), trimHi);
+    }
+    lame({ y0: 0.010, y1: 0.088, r: 0.100, psi: 116, ridge: 0.006, mat: bodyDark, edgeMat: trimHi, edgeR: 0.0058, ridgeMat: trimMat, studMat: trimHi, nu: 14, nv: 4 });
+    lame({ y0: 0.066, y1: 0.144, r: 0.106, psi: 110, ridge: 0.006, mat: bodyMat, edgeMat: trimHi, edgeR: 0.0054, ridgeMat: trimMat, studMat: trimHi, nu: 14, nv: 4 });
+    lame({ y0: 0.122, y1: 0.196, r: 0.110, psi: 102, ridge: 0.005, mat: bodyDark, edgeMat: trimHi, edgeR: 0.0050, studMat: trimHi, nu: 14, nv: 4 });
+  } else if (sil === 'angular') {
+    // 룬 경갑 — 각진 판 2겹 + 청록 룬 선 + 다이아 룬석 스파이크
+    addArm(shellGeoV85(12, 4, capFn, 0.009, { center: [0, 0.02, 0], uvFn: (a, b) => [a * 2.0, b * 1.2] }), bodyMat);
+    {
+      const rimP = []; for (let i = 0; i <= 12; i++) { const p = capFn(i / 12, 0.96); rimP.push(V(p[0] * 1.035, p[1] + 0.002, p[2] * 1.035)); }
+      addArm(G.tube(rimP, 0.0058, 14, 4), trimMat);
+    }
+    lame({ y0: 0.018, y1: 0.104, r: 0.100, psi: 108, ridge: 0.010, mat: bodyDark, edgeMat: trimMat, edgeR: 0.0060, ridgeMat: trimMat, glowMat: accentMat, droop: 0.008, nu: 12, nv: 4 });
+    lame({ y0: 0.084, y1: 0.168, r: 0.104, psi: 98, ridge: 0.009, mat: bodyMat, edgeMat: trimMat, edgeR: 0.0054, glowMat: accentMat, droop: 0.008, nu: 12, nv: 4 });
+    const spike = G.cyl(0.018, 0.5, 1, 6);
+    G.trs(spike, [capFn(0.5, 0.66)[0], capFn(0.5, 0.66)[1] + 0.07, capFn(0.5, 0.66)[2]], [0, 0, topSign * 0.55], [0.042, 0.12, 0.042]);
+    addArm(spike, gemMat);
+  } else if (sil === 'bulky') {
+    // 아르덴 판금 견갑 — 캡 + 겹침 라메 3겹 + 황동 림·능선·리벳 + 낮은 황동 볏
+    addArm(shellGeoV85(14, 5, capFn, 0.009, { center: [0, 0.02, 0], uvFn: (a, b) => [a * 2.4, b * 1.3] }), bodyDark);
+    {
+      const rimP = []; for (let i = 0; i <= 16; i++) { const p = capFn(i / 16, 0.96); rimP.push(V(p[0] * 1.035, p[1] + 0.002, p[2] * 1.035)); }
+      addArm(G.tube(rimP, 0.0068, 18, 4), trimMat);
+      const collar = G.torus(0.104 * sc, 0.0075, 4, 14); G.trs(collar, [0, -0.016, 0], [Math.PI / 2, 0, 0]);
+      addArm(collar, accentMat);
+      // 낮은 능선 볏 (어깨 위 앞→뒤)
+      const finP = [];
+      for (let i = 0; i <= 5; i++) { const t = i / 5; const p = capFn(0.5, 0.62 + 0.36 * t); finP.push(V(p[0] - topSign * 0.008, p[1] + 0.008, p[2])); }
+      addArm(G.tube(finP, (t) => 0.0065 * Math.sin(Math.PI * (0.15 + 0.7 * t)), 8, 4), trimMat);
+    }
+    lame({ y0: -0.020, y1: 0.060, r: 0.104, psi: 118, ridge: 0.008, mat: bodyDark, edgeMat: trimMat, edgeR: 0.0064, ridgeMat: accentMat, studMat: trimMat, nu: 14, nv: 4 });
+    lame({ y0: 0.044, y1: 0.124, r: 0.110, psi: 112, ridge: 0.008, mat: bodyMat, edgeMat: trimMat, edgeR: 0.0060, ridgeMat: accentMat, studMat: trimMat, nu: 14, nv: 4 });
+    lame({ y0: 0.108, y1: 0.186, r: 0.114, psi: 104, ridge: 0.007, mat: bodyDark, edgeMat: trimMat, edgeR: 0.0056, studMat: trimMat, nu: 14, nv: 4 });
+  } else {
+    // 성소 황금 견갑 — 캡 + 겹침 라메 3겹 + 밝은 금테·루비 스터드 + 금빛 날개 크레스트
+    addArm(shellGeoV85(14, 5, capFn, 0.009, { center: [0, 0.02, 0], uvFn: (a, b) => [a * 2.4, b * 1.3] }), bodyMat);
+    {
+      const rimP = []; for (let i = 0; i <= 16; i++) { const p = capFn(i / 16, 0.96); rimP.push(V(p[0] * 1.035, p[1] + 0.002, p[2] * 1.035)); }
+      addArm(G.tube(rimP, 0.0070, 18, 4), trimHi);
+      const collar = G.torus(0.108 * sc, 0.0080, 4, 14); G.trs(collar, [0, -0.016, 0], [Math.PI / 2, 0, 0]);
+      addArm(collar, trimMat);
+      // 금빛 날개 크레스트 — 날개 깃 3장 (뒤쪽으로 꺾임)
+      for (let k = 0; k < 3; k++) {
+        const b0 = V(-topSign * 0.085 * sc, 0.060 + k * 0.020, 0.040 + k * 0.020);
+        const tip = V(-topSign * (0.132 + k * 0.012) * sc, 0.028 + k * 0.012, 0.126 + k * 0.026);
+        const mid = b0.clone().lerp(tip, 0.5).add(V(-topSign * 0.024, 0.014, 0));
+        addArm(G.tube([b0, mid, tip], (t) => lerp(0.014, 0.002, t), 6, 4), k % 2 ? trimMat : trimHi);
+      }
+      const gem = G.sphere(0.011, 6, 4); G.trs(gem, [capFn(0.5, 0.74)[0] * 1.02, capFn(0.5, 0.74)[1] + 0.003, capFn(0.5, 0.74)[2] * 1.02], null, [1, 0.75, 1]);
+      addArm(gem, gemMat);
+    }
+    lame({ y0: -0.024, y1: 0.058, r: 0.106, psi: 120, ridge: 0.009, mat: bodyMat, edgeMat: trimHi, edgeR: 0.0068, ridgeMat: trimMat, studMat: gemMat, studs: [0.14, 0.86], nu: 14, nv: 4 });
+    lame({ y0: 0.042, y1: 0.124, r: 0.113, psi: 114, ridge: 0.009, mat: bodyDark, edgeMat: trimHi, edgeR: 0.0062, ridgeMat: trimMat, studMat: gemMat, studs: [0.18, 0.82], nu: 14, nv: 4 });
+    lame({ y0: 0.108, y1: 0.190, r: 0.117, psi: 104, ridge: 0.008, mat: bodyMat, edgeMat: trimHi, edgeR: 0.0058, studMat: trimMat, nu: 14, nv: 4 });
   }
   const group = packItems(THREE, G, items);
   group.name = 'V83_shoulder' + side + '_' + armorId;
