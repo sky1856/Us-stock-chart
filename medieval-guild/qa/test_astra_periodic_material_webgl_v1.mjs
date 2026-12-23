@@ -35,7 +35,7 @@ try{
  const check=(x,m)=>{if(!x)throw Error(m);checks++;};
  for(const octaves of [1,2]){
  const vs=compile(gl.VERTEX_SHADER,'#version 300 es\\nvoid main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.0-1.0,0,1);}');
- const fs=compile(gl.FRAGMENT_SHADER,'#version 300 es\\nprecision highp float;precision highp int;\\n#define ASTRA_MATERIAL_OCTAVES '+octaves+'\\n'+code+'\\nuniform vec2 uv;uniform uvec2 cells;uniform uint seed;uniform int mode;uniform float stepUV;uniform float amount;out vec4 result;void main(){if(mode==0){vec3 n=astraMaterialDetail(uv,cells,seed);result=vec4(n.x,0.5+n.y/256.0,0.5+n.z/256.0,1.0);}else{vec2 p=uv+(gl_FragCoord.xy-vec2(2.5))*stepUV;vec3 a=astraMaterialApplyAlbedo(vec3(.95,.5,0),p,cells,seed,amount);result=vec4(a,1.0);}}');
+ const fs=compile(gl.FRAGMENT_SHADER,'#version 300 es\\nprecision highp float;precision highp int;\\n#define ASTRA_MATERIAL_OCTAVES '+octaves+'\\n'+code+'\\nuniform vec2 uv;uniform uvec2 cells;uniform uint seed;uniform int mode;uniform float stepUV;uniform float amount;out vec4 result;void main(){if(mode==0){vec3 n=astraMaterialDetail(uv,cells,seed);result=vec4(n.x,0.5+n.y/256.0,0.5+n.z/256.0,1.0);}else{vec2 p=uv+(gl_FragCoord.xy-vec2(2.5))*stepUV;vec3 a=astraMaterialApplyAlbedo(vec3(.99,.5,0),p,cells,seed,amount);result=vec4(a,1.0);}}');
  const p=gl.createProgram();gl.attachShader(p,vs);gl.attachShader(p,fs);gl.linkProgram(p);check(gl.getProgramParameter(p,gl.LINK_STATUS),gl.getProgramInfoLog(p));gl.useProgram(p);
  const vao=gl.createVertexArray();gl.bindVertexArray(vao);gl.disable(gl.DITHER);
  for(const c of cases.filter(x=>x.octaves===octaves)){
@@ -50,7 +50,7 @@ try{
  gl.uniform2f(gl.getUniformLocation(p,'uv'),c.u,c.v);gl.uniform2ui(gl.getUniformLocation(p,'cells'),c.cellsX,c.cellsY);gl.uniform1ui(gl.getUniformLocation(p,'seed'),c.seed);
  gl.uniform1f(gl.getUniformLocation(p,'stepUV'),c.step);gl.uniform1f(gl.getUniformLocation(p,'amount'),c.amount);
  gl.drawArrays(gl.TRIANGLES,0,3);const out=new Uint8Array(4);gl.readPixels(2,2,1,1,gl.RGBA,gl.UNSIGNED_BYTE,out);
- const expected=[Math.min(1,.95*c.factor),Math.min(1,.5*c.factor),0];
+ const expected=[Math.min(1,.99*c.factor),Math.min(1,.5*c.factor),0];
  check(gl.getError()===gl.NO_ERROR,'filtered GL error');
  for(let k=0;k<3;k++)check(Math.abs(out[k]/255-expected[k])<=2/255,'filtered mismatch '+JSON.stringify({c,k,out:[...out],expected}));
  }
