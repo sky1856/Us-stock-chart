@@ -107,7 +107,7 @@ function createFakeGame(opts = {}) {
         state.phase = 'DUNGEON';
         state.rpg.dungeon.runs = (state.rpg.dungeon.runs || 0) + 1;
         state.rpg.dungeon.activeRun = {
-          id: 'run-' + state.seed + '-' + state.rpg.dungeon.runs, floor: opts.villageFloor != null ? opts.villageFloor : 0,
+          id: opts.runIdFixed || ('run-' + state.seed + '-' + state.rpg.dungeon.runs), floor: opts.villageFloor != null ? opts.villageFloor : 0,
           killed: 0, kills: {}, potionsUsed: 0, hitsTaken: 0, floorCleared: false, victory: false, defeated: false,
         };
         setFloor(state.rpg.dungeon.activeRun.floor);
@@ -263,6 +263,14 @@ function assertReportShape(rep) {
     ok(AUTOPLAY_STEP_OUTCOMES.includes(s.outcome), 'step outcome enum: ' + s.outcome);
     ok(matured(s.receiptId));
     ok(matured(s.reason));
+    // 구조화 before/after 필드 — receiptId 120자 truncate와 분리해 보존(DOT #8000145218 P1-③)
+    for (const k of ['beforeRunId', 'afterRunId', 'beforePhase', 'afterPhase']) {
+      ok(s[k] === null || (typeof s[k] === 'string' && s[k].length <= 128), 'step structured ' + k + ': ' + s[k]);
+    }
+    if (s.outcome === 'pass') {
+      ok(typeof s.beforePhase === 'string' && s.beforePhase.length > 0, 'pass beforePhase present');
+      ok(typeof s.afterPhase === 'string' && s.afterPhase.length > 0, 'pass afterPhase present');
+    }
     ok(typeof s.startedAtMs === 'number' && typeof s.endedAtMs === 'number');
     ok(s.endedAtMs >= s.startedAtMs);
     eq(s.required, true);
@@ -323,7 +331,7 @@ eq(isAutoplayRequested('?v=90&devqa=1&autoplay=1'), true);
   ok(!mainSrc.includes('autoplay'));
   ok(!mainSrc.includes('device_qa_autoplay'));
   eq(AUTOPLAY_MODULE_ID, 'darksalt_device_qa_autoplay_v1');
-  eq(AUTOPLAY_VERSION, '1.2.0');
+  eq(AUTOPLAY_VERSION, '1.3.0');
   eq(AUTOPLAY_PLAN.length, 11);
   eq(AUTOPLAY_PLAN.map((p) => p.id).join(','), 'world-ready,start,enter-village,village-move,enter-floor-1,move,attack,skill,potion,dodge,auto-combat');
   ok(AUTOPLAY_PLAN.every((p) => p.timeoutMs > 0 && Number.isSafeInteger(p.timeoutMs)));
@@ -1399,7 +1407,40 @@ function btnLabels(row) {
   restoreGlobalLocalStorage();
 }
 
-// R2-a) 실행 중 외부에서 backend 교체 확인 — 모든 tick/action 전 verify, mismatch 즉시 backend-stolen 종료 · end 성공 처리 금지
+// 실제 save.js와 같은 잠금 계약을 구현한 모의 saveApi — 우회 변조(steal)로 backend-stolen 경로 자체를 검증한다.
+function createLockableFakeSaveApi() {
+  let cur = null, lock = null;
+  return {
+    api: {
+      createMemorySaveBackend: () => Save.createMemorySaveBackend(),
+      setSaveBackend(next, token) {
+        const target = next === undefined ? null : next;
+        if (lock) {
+          if (token !== lock.token) throw new Error('locked');
+          if (target !== cur) throw new Error('release-required');
+          return cur;
+        }
+        const prev = cur; cur = target; return prev;
+      },
+      releaseSaveBackend(token) {
+        if (!lock) throw new Error('not-locked');
+        if (token !== lock.token) throw new Error('denied');
+        const prior = lock.prior; cur = prior; lock = null; return prior;
+      },
+      getSaveBackend() { return cur; },
+      claimSaveBackendOwnership(b, token, prior) {
+        if (cur !== b) return false;
+        lock = { token, prior: prior === undefined || prior === null ? null : prior };
+        return true;
+      },
+      getSaveBackendOwner() { return lock ? lock.token : null; },
+    },
+    steal(next) { cur = next; },
+    peek: () => cur,
+  };
+}
+
+// R2-a) 소유권 잠금 계약 — 실행 중 외부 setSaveBackend(null)/교체는 setter 자체가 즉시 거부 · 원본 불변 · 정상 완주(DOT #8000145218 P0)
 {
   const ls = new BrowserStorage({ [TEST_SAVE_KEY]: ORIGINAL_SAVE, [TEST_SAVE_KEY + '.bak']: ORIGINAL_BAK });
   withLocalStorage(ls); ls.resetCalls();
@@ -1409,54 +1450,119 @@ function btnLabels(row) {
   const nowRef = { t: 1000 };
   const ap = createDeviceQaAutoplay({}, { game, hook: null, now: () => nowRef.t, isolation: iso, createFreshState: (seed) => game.createFreshState(seed), seed: 44 });
   eq(ap.start().started, true);
-  let stolenAt = 0;
+  const ourBackend = Save.getSaveBackend();
+  const owner = Save.getSaveBackendOwner();
+  ok(ourBackend && ourBackend.kind === 'memory-save-backend'); eq(owner, iso.ownershipToken);
+  eq(Save.isSaveBackendLocked(), true);
+  let lockRejected = 0, wrongTokenRejected = 0, releaseRejected = 0;
   drive(ap, game, nowRef, {
     maxLoops: 600, stepMs: 100,
     onLoop: (n) => {
-      if (!stolenAt && n >= 5) {
-        stolenAt = ls.totalCalls();
-        Save.setSaveBackend(null); // 다른 코드가 backend를 가져간 상황
+      if (n === 5) {
+        // 외부 setSaveBackend(null) — 즉시 throw, backend 교체 0
+        let e1 = null; try { Save.setSaveBackend(null); } catch (e) { e1 = e; }
+        ok(e1 && e1.code === 'save-backend-locked', 'setSaveBackend(null) 즉시 거부: ' + (e1 && e1.code));
+        lockRejected = e1 ? 1 : 0;
+        // 다른 backend 교체 · 잘못된 token 도 거부
+        let e2 = null; try { Save.setSaveBackend(Save.createMemorySaveBackend()); } catch (e) { e2 = e; }
+        ok(e2 && /잠겨|locked/.test(String(e2.message)));
+        let e3 = null; try { Save.setSaveBackend(null, 'wrong-token'); } catch (e) { e3 = e; }
+        ok(e3 && /잠겨|locked/.test(String(e3.message))); wrongTokenRejected = e3 ? 1 : 0;
+        // 같은 token이어도 해제는 releaseSaveBackend 전용
+        let e4 = null; try { Save.setSaveBackend(null, iso.ownershipToken); } catch (e) { e4 = e; }
+        ok(e4 && e4.code === 'save-backend-locked-release-required', 'token 일치도 setter 해제 거부: ' + (e4 && e4.code));
+        // 잘못된 token으로 release 거부
+        let e5 = null; try { Save.releaseSaveBackend('wrong-token'); } catch (e) { e5 = e; }
+        ok(e5 && /token/.test(String(e5.message))); releaseRejected = e5 ? 1 : 0;
+        // main visibility/beforeunload persist — 원본이 아니라 메모리 backend로만 향함
+        eq(Save.save(game.getState()), true);
+        eq(ls.totalCalls(), 0); eq(ls.peek(TEST_SAVE_KEY), ORIGINAL_SAVE); eq(ls.peek(TEST_SAVE_KEY + '.bak'), ORIGINAL_BAK);
+        Save.clear(); // clear도 원본이 아닌 메모리 backend만
+        eq(ls.totalCalls(), 0); eq(ls.peek(TEST_SAVE_KEY), ORIGINAL_SAVE);
       }
+      if (ap.running) eq(Save.getSaveBackend(), ourBackend, 'loop ' + n + ': backend 유지');
+      eq(ls.peek(TEST_SAVE_KEY), ORIGINAL_SAVE);
     },
+  });
+  eq(lockRejected, 1); eq(wrongTokenRejected, 1); eq(releaseRejected, 1);
+  const rep = ap.getReport();
+  assertReportShape(rep);
+  eq(rep.status, 'completed', '외부 교체 거부 후 정상 완주');
+  eq(rep.ownershipLost, false);
+  eq(rep.isolationRestoreOk, true);
+  eq(ls.totalCalls(), 0, '실행 전체에서 원본 localStorage 접근 0회');
+  eq(ls.peek(TEST_SAVE_KEY), ORIGINAL_SAVE); eq(ls.peek(TEST_SAVE_KEY + '.bak'), ORIGINAL_BAK);
+  eq(Save.getSaveBackend(), null, '정상 end에서만 release로 잠금 해제·원복');
+  eq(Save.isSaveBackendLocked(), false);
+  eq(Save.getSaveBackendOwner(), null);
+  eq(game.getState().__user, true);
+  restoreGlobalLocalStorage();
+}
+
+// R2-a2) 우회 변조로 backend 소유권이 실제로 사라지면 — 모든 tick/action 전 verify, 즉시 backend-stolen · end 성공 처리 금지
+{
+  const fake = createLockableFakeSaveApi();
+  const iso = createSaveIsolation({}, { saveKey: TEST_SAVE_KEY, saveApi: fake.api });
+  const game = createFakeGame();
+  game.store.set({ phase: 'TITLE', seed: 1, silver: 42, rpg: { dungeon: { activeRun: null, runs: 1 }, guild: {} }, __user: true });
+  const nowRef = { t: 1000 };
+  const ap = createDeviceQaAutoplay({}, { game, hook: null, now: () => nowRef.t, isolation: iso, createFreshState: (seed) => game.createFreshState(seed), seed: 44 });
+  eq(ap.start().started, true);
+  drive(ap, game, nowRef, {
+    maxLoops: 600, stepMs: 100,
+    onLoop: (n) => { if (n === 5) fake.steal(null); },
   });
   const rep = ap.getReport();
   assertReportShape(rep);
-  eq(rep.status, 'failed');
-  eq(rep.endReason, 'backend-stolen');
-  eq(rep.cancelled, false);
-  eq(rep.ownershipLost, true);
-  eq(rep.isolationRestoreOk, false);
-  eq(rep.isolation.restoreOk, false);
-  eq(rep.isolation.ownershipLost, true);
-  eq(rep.isolation.explicitBackend, false);
-  eq(ls.totalCalls(), stolenAt, '종료 시 state 복원/persist로 원본 write 없음');
-  eq(Save.getSaveBackend(), null);
+  eq(rep.status, 'failed'); eq(rep.endReason, 'backend-stolen'); eq(rep.cancelled, false);
+  eq(rep.ownershipLost, true); eq(rep.isolationRestoreOk, false);
+  eq(rep.isolation.restoreOk, false); eq(rep.isolation.ownershipLost, true); eq(rep.isolation.explicitBackend, false);
+  eq(ap.running, false);
   eq(game.getState().__fresh, true, 'state 복원 시도 없음(안전 종료)');
-  // 즉시 종료 후 추가 tick/action 0
   const dispBefore = JSON.stringify(game.counts.dispatch); const castBefore = JSON.stringify(game.counts.cast);
   const moveBefore = game.counts.setMove;
   nowRef.t += 500; game.advance(500); ap.tick();
   eq(JSON.stringify(game.counts.dispatch), dispBefore); eq(JSON.stringify(game.counts.cast), castBefore); eq(game.counts.setMove, moveBefore);
-  eq(ap.getReport().status, 'failed');
   // 소유권 mismatch 시 end()는 절대 성공 처리 금지 · 다른 backend도 건드리지 않음
   const other = Save.createMemorySaveBackend();
-  Save.setSaveBackend(other);
+  fake.steal(other);
   let threw = null;
   try { iso.end(game.store); } catch (e) { threw = e; }
   ok(threw && /backend-stolen/.test(String(threw.message)), 'end must throw backend-stolen');
-  eq(iso.snapshot().restoreOk, false); eq(iso.snapshot().ownershipLost, true); eq(iso.snapshot().explicitBackend, false);
-  eq(Save.getSaveBackend(), other, '남의 backend를 건드리지 않는다');
-  Save.setSaveBackend(null);
-  restoreGlobalLocalStorage();
+  eq(fake.peek(), other, '남의 backend를 건드리지 않는다');
 }
 
-// R2-b) action(dispatch) 안에서 backend가 바뀌는 반례 — 그 결과 반영 없이 즉시 backend-stolen
+// R2-b) action(dispatch/persist) 안의 외부 setSaveBackend(null)은 거부되어 무시되고 · 격리 유지 · 원본 불변 · 완주
 {
   const ls = new BrowserStorage({ [TEST_SAVE_KEY]: ORIGINAL_SAVE });
   withLocalStorage(ls); ls.resetCalls();
   const iso = createSaveIsolation({ localStorage: ls }, { saveKey: TEST_SAVE_KEY });
+  let gameRef = null; let threwInsidePersist = 0;
+  const game = createFakeGame({ persist: () => { if (gameRef && gameRef.getState().phase === 'HUB' && gameRef.counts.dispatch.START_GAME === 1) { try { Save.setSaveBackend(null); } catch { threwInsidePersist = 1; } } Save.save(gameRef.getState()); } });
+  gameRef = game;
+  game.store.set({ phase: 'TITLE', seed: 1, silver: 42, rpg: { dungeon: { activeRun: null, runs: 1 }, guild: {} }, __user: true });
+  const nowRef = { t: 100 };
+  const ap = createDeviceQaAutoplay({}, { game, hook: null, now: () => nowRef.t, isolation: iso, createFreshState: (seed) => game.createFreshState(seed), seed: 45 });
+  eq(ap.start().started, true);
+  drive(ap, game, nowRef, { maxLoops: 600, stepMs: 100 });
+  eq(threwInsidePersist, 1, 'persist 중 외부 해제 시도가 setter에서 거부됨');
+  const rep = ap.getReport();
+  eq(rep.status, 'completed');
+  eq(rep.ownershipLost, false);
+  eq(game.counts.dispatch.START_GAME, 1);
+  eq(ls.totalCalls(), 0, '원본 localStorage 접근 0회');
+  eq(ls.peek(TEST_SAVE_KEY), ORIGINAL_SAVE);
+  eq(Save.getSaveBackend(), null);
+  eq(game.getState().__user, true);
+  restoreGlobalLocalStorage();
+}
+
+// R2-b2) action(dispatch) 안에서 우회 변조로 backend가 실제로 바뀌는 반례 — 그 결과 반영 없이 즉시 backend-stolen
+{
+  const fake = createLockableFakeSaveApi();
+  const iso = createSaveIsolation({}, { saveKey: TEST_SAVE_KEY, saveApi: fake.api });
   let gameRef = null;
-  const game = createFakeGame({ persist: () => { if (gameRef && gameRef.getState().phase === 'HUB' && gameRef.counts.dispatch.START_GAME === 1) Save.setSaveBackend(null); } });
+  const game = createFakeGame({ persist: () => { if (gameRef && gameRef.getState().phase === 'HUB' && gameRef.counts.dispatch.START_GAME === 1) fake.steal(null); } });
   gameRef = game;
   game.store.set({ phase: 'TITLE', seed: 1, silver: 42, rpg: { dungeon: { activeRun: null, runs: 1 }, guild: {} }, __user: true });
   const nowRef = { t: 100 };
@@ -1468,9 +1574,6 @@ function btnLabels(row) {
   eq(game.counts.dispatch.START_GAME, 1);
   eq(Object.keys(game.counts.cast).length, 0, '소유권 상실 후 엔진 action 0');
   eq(game.counts.setMove, 0); eq(game.counts.autoHunt, 0); eq(game.counts.dodge, 0);
-  eq(ls.totalCalls(), 0);
-  eq(Save.getSaveBackend(), null);
-  restoreGlobalLocalStorage();
 }
 
 // R3-a) 설치 래퍼 lifecycle — 중복 start는 기존 타이머/리스너 유지 · 설치 실패 fail-close · destroy 후 재사용 방지
@@ -1824,7 +1927,7 @@ function btnLabels(row) {
   hookC.destroy();
 }
 
-// R7-a) 명시 액션·영수증 강제 — before/after runId·phase가 receipt에 실제로 담긴다
+// R7-a) 명시 액션·영수증 강제 — before/after runId·phase가 구조화 필드로 실제로 담긴다(receiptId는 짧게)
 {
   const game = createFakeGame();
   const nowRef = { t: 0 };
@@ -1834,18 +1937,25 @@ function btnLabels(row) {
   const rep = ap.getReport();
   eq(rep.status, 'completed');
   const byId = Object.fromEntries(rep.steps.map((s) => [s.id, s]));
-  ok(byId['start'].receiptId.includes('fsm:START_GAME=ok') && byId['start'].receiptId.includes('phase=TITLE->HUB'), 'start receipt: ' + byId['start'].receiptId);
-  ok(byId['enter-village'].receiptId.includes('fsm:ENTER_DUNGEON') && byId['enter-village'].receiptId.includes('runId=none->run-'), 'enter-village receipt: ' + byId['enter-village'].receiptId);
-  ok(byId['enter-village'].receiptId.includes('phase=HUB->DUNGEON'));
+  ok(byId['start'].receiptId.includes('fsm:START_GAME=ok'), 'start receipt: ' + byId['start'].receiptId);
+  eq(byId['start'].beforePhase, 'TITLE'); eq(byId['start'].afterPhase, 'HUB');
+  eq(byId['start'].beforeRunId, null); eq(byId['start'].afterRunId, null);
+  ok(byId['enter-village'].receiptId.includes('fsm:ENTER_DUNGEON'), 'enter-village receipt: ' + byId['enter-village'].receiptId);
+  eq(byId['enter-village'].beforePhase, 'HUB'); eq(byId['enter-village'].afterPhase, 'DUNGEON');
+  eq(byId['enter-village'].beforeRunId, null); ok(typeof byId['enter-village'].afterRunId === 'string' && byId['enter-village'].afterRunId.startsWith('run-'), 'afterRunId: ' + byId['enter-village'].afterRunId);
   ok(byId['enter-floor-1'].receiptId.includes('fsm:DUNGEON_WARP') && byId['enter-floor-1'].receiptId.includes('floor=0->1'), 'enter-floor-1 receipt: ' + byId['enter-floor-1'].receiptId);
-  ok(/runId=(run-[^:]+)->\1:phase=DUNGEON->DUNGEON/.test(byId['enter-floor-1'].receiptId), 'enter-floor-1 same runId before/after: ' + byId['enter-floor-1'].receiptId);
+  eq(byId['enter-floor-1'].beforeRunId, byId['enter-floor-1'].afterRunId, 'enter-floor-1 same runId before/after');
+  eq(byId['enter-floor-1'].beforePhase, 'DUNGEON'); eq(byId['enter-floor-1'].afterPhase, 'DUNGEON');
   for (const id of ['world-ready', 'start', 'enter-village', 'village-move', 'enter-floor-1', 'move', 'attack', 'skill', 'potion', 'dodge', 'auto-combat']) {
-    ok(byId[id].receiptId.includes('runId=') && byId[id].receiptId.includes('phase='), id + ' receipt has runId/phase: ' + byId[id].receiptId);
+    ok(typeof byId[id].beforePhase === 'string' && typeof byId[id].afterPhase === 'string', id + ' structured phase: ' + byId[id].receiptId);
   }
-  for (const id of ['attack', 'skill', 'potion', 'dodge', 'auto-combat']) {
-    ok(byId[id].receiptId.includes('runId=run-') && byId[id].receiptId.includes('phase=DUNGEON->DUNGEON'), id + ' before/after run/phase: ' + byId[id].receiptId);
+  for (const id of ['village-move', 'enter-floor-1', 'move', 'attack', 'skill', 'potion', 'dodge', 'auto-combat']) {
+    eq(byId[id].beforeRunId, byId[id].afterRunId, id + ' same runId before/after');
+    ok(typeof byId[id].beforeRunId === 'string' && byId[id].beforeRunId.startsWith('run-'), id + ' beforeRunId: ' + byId[id].beforeRunId);
+    eq(byId[id].beforePhase, 'DUNGEON'); eq(byId[id].afterPhase, 'DUNGEON');
   }
   ok(rep.steps.every((s) => s.receiptId.length <= 120));
+  ok(rep.steps.every((s) => !s.receiptId.includes('runId=') && !s.receiptId.includes('phase=')), 'receiptId는 짧은 증거 문자열 — before/after는 구조화 필드로 분리');
   eq(rep.captureIdentitySource, 'attemptId-fallback-not-identity', '훅 없는 독립 실행은 attemptId 대체이며 capture identity 아님');
   eq(rep.captureIdentityFrozen, false);
   // 소유권 종료 후 상태 복원·격리 해제 없음(isolation:null) 정상
@@ -1978,6 +2088,476 @@ function btnLabels(row) {
     eq(clicked.length, 0, '미등록 비트의 beat-choice는 클릭하지 않는다');
     ap.cancel('done');
   }
+}
+
+/* ─────────────────────────────────────────────────────────────
+ * 11) DOT #8000145218 종합 RECHECK HOLD — 실제 host 연결·setter 잠금 5건 반례 회귀
+ *   G1 P0 save.js setter 자체 소유권 잠금 + releaseSaveBackend + restorePending 새 실행 거부
+ *   G2 P1 실제 ui.js queueMicrotask ENTER_DUNGEON(village:true) 자동 전환 수용 · 중복 진입 금지
+ *   G3 P1 receiptId(짧게) ↔ before/after runId·phase 구조화 필드 분리 · 긴 seed/ID
+ *   G4 P1 50ms tick 경량 identitySnapshot만 호출(full report는 종료/export만)
+ *   G5 P1 훅 신원 부재/부분 누락 → 보수 중단 · 독립 QA는 명시 분리
+ * ───────────────────────────────────────────────────────────── */
+
+// G1-a) save.js setter 자체 소유권 잠금 + 전용 releaseSaveBackend API 계약
+{
+  const ls = new BrowserStorage({ [TEST_SAVE_KEY]: ORIGINAL_SAVE, [TEST_SAVE_KEY + '.bak']: ORIGINAL_BAK });
+  withLocalStorage(ls); ls.resetCalls();
+  eq(Save.getSaveBackend(), null); eq(Save.isSaveBackendLocked(), false);
+  const mem = Save.createMemorySaveBackend();
+  eq(Save.setSaveBackend(mem), null);
+  eq(Save.setSaveBackend(mem), mem, '잠금 전 같은 backend 재설치 관례 유지');
+  eq(Save.claimSaveBackendOwnership(mem, 'tok-1', null), true);
+  eq(Save.claimSaveBackendOwnership(mem, 'other-token', null), false, '다른 token으로 재잠금 금지');
+  eq(Save.getSaveBackendOwner(), 'tok-1');
+  eq(Save.isSaveBackendLocked(), true);
+  let e = null; try { Save.setSaveBackend(null); } catch (err) { e = err; }
+  ok(e && e.code === 'save-backend-locked', '외부 setSaveBackend(null) 즉시 거부: ' + (e && e.code));
+  e = null; try { Save.setSaveBackend(Save.createMemorySaveBackend()); } catch (err) { e = err; }
+  ok(e && /잠겨|locks?ed/.test(String(e.message)), '외부 backend 교체 거부');
+  e = null; try { Save.setSaveBackend(mem, 'wrong-token'); } catch (err) { e = err; }
+  ok(e && e.code === 'save-backend-locked');
+  eq(Save.getSaveBackend(), mem, '거부 후 backend 불변');
+  eq(Save.setSaveBackend(mem, 'tok-1'), mem, '같은 backend·owner token은 no-op');
+  e = null; try { Save.setSaveBackend(null, 'tok-1'); } catch (err) { e = err; }
+  ok(e && e.code === 'save-backend-locked-release-required', 'token이 같아도 setter 해제 금지: ' + (e && e.code));
+  e = null; try { Save.releaseSaveBackend('wrong-token'); } catch (err) { e = err; }
+  ok(e && e.code === 'save-backend-release-denied', 'release token 불일치 거부');
+  // 잠금 중 원본 localStorage save/clear/load/hasSave 접근 0회
+  eq(Save.save({ v: 1, phase: 'HUB', seed: 1 }), true);
+  Save.clear();
+  eq(Save.hasSave(), false);
+  eq(Save.load(), null);
+  eq(ls.totalCalls(), 0, '잠금 중 원본 localStorage 접근 0회');
+  eq(ls.peek(TEST_SAVE_KEY), ORIGINAL_SAVE); eq(ls.peek(TEST_SAVE_KEY + '.bak'), ORIGINAL_BAK);
+  // 유효 token release → 이전 backend(prior=null) 원복 + 잠금 해제
+  eq(Save.releaseSaveBackend('tok-1'), null);
+  eq(Save.getSaveBackend(), null); eq(Save.isSaveBackendLocked(), false); eq(Save.getSaveBackendOwner(), null);
+  // 잠금 해제 후에만 기본 localStorage 경로 복귀
+  eq(Save.save({ v: 1, phase: 'HUB', seed: 2 }), true);
+  ok(ls.totalCalls() > 0, '해제 후 기본 localStorage 경로 복귀');
+  e = null; try { Save.releaseSaveBackend('tok-1'); } catch (err) { e = err; }
+  ok(e && e.code === 'save-backend-not-locked');
+  restoreGlobalLocalStorage();
+}
+
+// G1-b) restorePending — 안전 종료/재시도 안내 + 새 실행 즉시 거부 + 복원 재시도 후에만 새 실행 허용
+{
+  const ls = new BrowserStorage({ [TEST_SAVE_KEY]: ORIGINAL_SAVE, [TEST_SAVE_KEY + '.bak']: ORIGINAL_BAK });
+  withLocalStorage(ls); ls.resetCalls();
+  const iso = createSaveIsolation({ localStorage: ls }, { saveKey: TEST_SAVE_KEY });
+  const game = createFakeGame({ persist: () => { Save.save(game.getState()); } });
+  game.store.set({ phase: 'TITLE', seed: 1, silver: 777, rpg: { dungeon: { activeRun: null, runs: 3 }, guild: {} }, __user: true });
+  const realSet = game.store.set.bind(game.store);
+  let failRestore = false;
+  game.store.set = (n) => { if (failRestore) throw new Error('restore-boom'); realSet(n); };
+  const nowRef = { t: 1000 };
+  const ap = createDeviceQaAutoplay({}, { game, hook: null, now: () => nowRef.t, isolation: iso, createFreshState: (seed) => game.createFreshState(seed), seed: 91 });
+  eq(ap.start().started, true);
+  failRestore = true;
+  drive(ap, game, nowRef, { maxLoops: 600, stepMs: 100 });
+  const rep = ap.getReport();
+  eq(rep.status, 'failed'); eq(rep.endReason, 'isolation-restore-failed');
+  eq(rep.restorePending, true); eq(rep.isolation.restorePending, true); eq(rep.isolationRestoreOk, false);
+  ok(typeof rep.restoreMessage === 'string' && rep.restoreMessage.includes('새로고침') && rep.restoreMessage.includes('재시도'), 'restoreMessage: ' + rep.restoreMessage);
+  ok(typeof rep.isolation.restoreMessage === 'string' && rep.isolation.restoreMessage.length > 0);
+  // 원본 write 차단 유지 + 잠금 유지
+  ok(Save.getSaveBackend() && Save.getSaveBackend().kind === 'memory-save-backend');
+  eq(Save.isSaveBackendLocked(), true);
+  let le = null; try { Save.setSaveBackend(null); } catch (err) { le = err; }
+  ok(le && le.code === 'save-backend-locked');
+  eq(Save.save(game.getState()), true);
+  eq(ls.totalCalls(), 0); eq(ls.peek(TEST_SAVE_KEY), ORIGINAL_SAVE); eq(ls.peek(TEST_SAVE_KEY + '.bak'), ORIGINAL_BAK);
+  // restorePending 중 새 begin/새 실행 즉시 거부
+  const b2 = iso.begin(game.store, 92);
+  eq(b2.ok, false); eq(b2.beginError, 'restore-pending-retry-required'); eq(b2.restorePending, true);
+  const dispBefore = JSON.stringify(game.counts.dispatch); const castBefore = JSON.stringify(game.counts.cast);
+  const setsBefore2 = game.store.sets;
+  const ap2 = createDeviceQaAutoplay({}, { game, hook: null, now: () => nowRef.t, isolation: iso, createFreshState: (seed) => game.createFreshState(seed), seed: 92 });
+  const r2 = ap2.start();
+  eq(r2.started, false); eq(r2.reason, 'isolation-failed'); eq(r2.restorePending, true);
+  ok(typeof r2.restoreMessage === 'string' && r2.restoreMessage.includes('새로고침'));
+  const rep2 = ap2.getReport();
+  eq(rep2.status, 'failed'); eq(rep2.endReason, 'isolation-failed'); eq(rep2.restorePending, true); eq(rep2.isolation.restorePending, true);
+  ok(String(rep2.isolationError).includes('restore-pending-retry-required'), 'isolationError: ' + rep2.isolationError);
+  eq(rep2.steps.length, 0); eq(rep2.summary.pass, 0);
+  eq(JSON.stringify(game.counts.dispatch), dispBefore, '새 실행 거부 — dispatch 0');
+  eq(JSON.stringify(game.counts.cast), castBefore); eq(game.store.sets, setsBefore2);
+  eq(ls.totalCalls(), 0); eq(ls.peek(TEST_SAVE_KEY), ORIGINAL_SAVE);
+  // 복원 재시도(안전 종료) → 원래 state 복원 + 잠금 해제(prior null)
+  failRestore = false;
+  const e2 = iso.retryEnd(game.store);
+  eq(e2.restoreOk, true); eq(e2.restorePending, false); eq(e2.priorStateRestored, true); eq(e2.active, false);
+  eq(Save.getSaveBackend(), null); eq(Save.isSaveBackendLocked(), false);
+  eq(game.getState().__user, true); eq(game.getState().silver, 777);
+  eq(ls.totalCalls(), 0); eq(ls.peek(TEST_SAVE_KEY), ORIGINAL_SAVE);
+  // 복원 완료 후에만 새 실행 허용
+  const ap3 = createDeviceQaAutoplay({}, { game, hook: null, now: () => nowRef.t, isolation: iso, createFreshState: (seed) => game.createFreshState(seed), seed: 93 });
+  eq(ap3.start().started, true); eq(ap3.cancel('cleanup'), true);
+  eq(Save.getSaveBackend(), null);
+  restoreGlobalLocalStorage();
+}
+
+// G1-c) restorePending — release 실패(backend 원복) 경로에서도 새 실행 거부 + 재시도 성공
+{
+  const fake = createLockableFakeSaveApi();
+  let failRelease = true;
+  const origRelease = fake.api.releaseSaveBackend;
+  fake.api.releaseSaveBackend = (t) => { if (failRelease) { failRelease = false; throw new Error('release-boom'); } return origRelease(t); };
+  const iso = createSaveIsolation({}, { saveKey: TEST_SAVE_KEY, saveApi: fake.api });
+  const game = createFakeGame();
+  game.store.set({ phase: 'TITLE', seed: 1, silver: 42, rpg: { dungeon: { activeRun: null, runs: 1 }, guild: {} }, __user: true });
+  const nowRef = { t: 1000 };
+  const ap = createDeviceQaAutoplay({}, { game, hook: null, now: () => nowRef.t, isolation: iso, createFreshState: (seed) => game.createFreshState(seed), seed: 94 });
+  eq(ap.start().started, true);
+  drive(ap, game, nowRef, { maxLoops: 600, stepMs: 100 });
+  const rep = ap.getReport();
+  eq(rep.status, 'failed'); eq(rep.endReason, 'isolation-restore-failed');
+  eq(rep.restorePending, true); eq(rep.isolation.restorePending, true);
+  ok(String(rep.isolation.restoreError).includes('release-boom'), 'restoreError: ' + rep.isolation.restoreError);
+  ok(fake.peek() && fake.peek().kind === 'memory-save-backend', '원복 실패 시 메모리 backend 유지');
+  eq(iso.verify(), true);
+  const b = iso.begin(game.store, 95);
+  eq(b.ok, false); eq(b.beginError, 'restore-pending-retry-required');
+  const e2 = iso.retryEnd(game.store);
+  eq(e2.restoreOk, true); eq(e2.active, false); eq(fake.peek(), null);
+  eq(game.getState().__user, true);
+}
+
+// G1 정적 — main.js 호스트 영수증 배선 · save.js lock/release · hook API 존재
+{
+  const mainSrcG = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  ok(mainSrcG.includes('noteHostDispatch') && mainSrcG.includes('__DARKSALT_DEVQA__') && mainSrcG.includes('getHostDispatchReceipts'));
+  ok(!mainSrcG.includes('autoplay') && !mainSrcG.includes('device_qa_autoplay'), 'main.js는 자동플레이 모듈을 모른다(훅 API로만 통지)');
+  const saveSrcG = fs.readFileSync(new URL('../src/save.js', import.meta.url), 'utf8');
+  ok(saveSrcG.includes('releaseSaveBackend') && saveSrcG.includes('saveBackendLock') && saveSrcG.includes('save-backend-locked'));
+  const hookSrcG = fs.readFileSync(new URL('../src/dungeon/device_qa_hook_v1.js', import.meta.url), 'utf8');
+  ok(hookSrcG.includes('getIdentitySnapshot') && hookSrcG.includes('noteHostDispatch') && hookSrcG.includes('getHostDispatchReceipts'));
+  const uiSrcG = fs.readFileSync(new URL('../src/ui.js', import.meta.url), 'utf8');
+  ok(uiSrcG.includes("queueMicrotask(() => { legacyPhaseRedirect = false; if (s().phase === 'HUB') run({ type: 'ENTER_DUNGEON', village: true }); })"), '실제 ui.js microtask 패턴 존재');
+}
+
+// 호스트 dispatch 영수증 랩퍼 — main.dispatch 레시피(성공/실패 모두 before/after, 훅 통지) + ui.js HUB queueMicrotask 재현
+function attachHostDispatch(game, opts = {}) {
+  const log = [];
+  let seq = 0;
+  const orig = game.dispatch;
+  const stateId = (s) => {
+    const r = s && s.rpg && s.rpg.dungeon ? s.rpg.dungeon.activeRun : null;
+    return { phase: s && typeof s.phase === 'string' ? s.phase : null, runId: r && r.id != null ? String(r.id) : null, floor: r && Number.isFinite(Number(r.floor)) ? Number(r.floor) : null };
+  };
+  const enqueueAutoEnter = () => {
+    const times = opts.autoEnterCount != null ? opts.autoEnterCount : 1;
+    for (let i = 0; i < times; i++) {
+      queueMicrotask(() => {
+        const s = game.getState();
+        if (s && s.phase === 'HUB') game.dispatch({ type: 'ENTER_DUNGEON', village: true });
+      });
+    }
+  };
+  game.dispatch = (intent) => {
+    const before = stateId(game.getState());
+    const ok = orig(intent);
+    const after = stateId(game.getState());
+    if (!opts.silent) {
+      const rec = {
+        seq: ++seq, source: 'main.dispatch', type: intent && intent.type ? intent.type : null,
+        village: !!(intent && intent.village === true),
+        floor: intent && intent.floor !== undefined && Number.isFinite(Number(intent.floor)) ? Number(intent.floor) : null,
+        ok: !!ok, before, after, at: Date.now(),
+      };
+      log.push(rec);
+      if (opts.hook && typeof opts.hook.noteHostDispatch === 'function') opts.hook.noteHostDispatch(rec);
+    }
+    if (ok && intent && intent.type === 'START_GAME' && opts.autoEnterOnStart) enqueueAutoEnter();
+    return ok;
+  };
+  game.getHostDispatchReceipts = () => log.map((r) => ({ ...r, before: { ...r.before }, after: { ...r.after } }));
+  return { log, restore() { game.dispatch = orig; } };
+}
+
+// G2-a) 실제 [START_GAME, ENTER_DUNGEON(village:true)] queueMicrotask 패턴 → host-auto 진입을 정식 증거로 인정 · 중복 진입 금지
+{
+  const env = makeHookEnv({ search: '?v=90&devqa=1' });
+  const hook = createDeviceQaHook(env, { badge: false });
+  const game = createFakeGame();
+  game.store.set({ phase: 'TITLE', seed: 1, silver: 42, rpg: { dungeon: { activeRun: null, runs: 0 }, guild: {} }, __user: true });
+  const host = attachHostDispatch(game, { hook, autoEnterOnStart: true });
+  const nowRef = { t: 0 };
+  const ap = createDeviceQaAutoplay(env, { game, hook, now: () => nowRef.t, isolation: null, titleOnly: false, createFreshState: (seed) => game.createFreshState(seed), seed: 644 });
+  env.__DARKSALT_DEVQA_AUTOPLAY__ = ap;
+  eq(ap.start().started, true);
+  let guard = 0;
+  while (ap.running && guard < 600) {
+    nowRef.t += 100; game.advance(100); ap.tick();
+    await Promise.resolve(); // ui.js render()의 queueMicrotask ENTER_DUNGEON 실행 지점
+    guard += 1;
+  }
+  await Promise.resolve();
+  ok(guard < 600, 'host-auto microtask 경로 완주 (guard=' + guard + ')');
+  const rep = ap.getReport();
+  assertReportShape(rep);
+  eq(rep.status, 'completed');
+  eq(rep.steps.length, AUTOPLAY_PLAN.length);
+  ok(rep.steps.every((s) => s.outcome === 'pass'));
+  const ev = rep.steps.find((s) => s.id === 'enter-village');
+  ok(ev.receiptId && ev.receiptId.startsWith('rcpt:enter-village:host:ENTER_DUNGEON:village:floor=0'), 'host-auto receipt: ' + ev.receiptId);
+  eq(ev.beforePhase, 'HUB'); eq(ev.afterPhase, 'DUNGEON');
+  eq(ev.beforeRunId, null); eq(ev.afterRunId, 'run-644-1');
+  // 같은 tick/중복 진입 금지 — host 자동 ENTER_DUNGEON 1회 성공, autoplay 추가 dispatch 0(같은 tick 중복 금지)
+  const entryBeforeDup = host.log.filter((r) => r.type === 'ENTER_DUNGEON');
+  eq(entryBeforeDup.length, 1, '자동 진입 ENTER_DUNGEON은 정확히 1회 — autoplay가 추가 dispatch하지 않는다');
+  eq(entryBeforeDup[0].ok, true); eq(entryBeforeDup[0].village, true);
+  eq(entryBeforeDup[0].before.phase, 'HUB'); eq(entryBeforeDup[0].after.phase, 'DUNGEON');
+  // 중복 ENTER_DUNGEON 시도는 reduce가 거부(ok:false) — run 추가 0
+  const dupOk = game.dispatch({ type: 'ENTER_DUNGEON', village: true });
+  eq(dupOk, false, '중복 ENTER_DUNGEON 거부');
+  eq(host.log.filter((r) => r.type === 'ENTER_DUNGEON').length, 2);
+  eq(host.log.filter((r) => r.type === 'ENTER_DUNGEON' && r.ok === false).length, 1, '중복 시도 ok:false 기록');
+  eq(game.getState().rpg.dungeon.runs, 1, '중복 진입으로 run이 추가되지 않는다');
+  eq(rep.hookIdentityStatus, 'frozen');
+  eq(rep.captureIdentityFrozen, true);
+  const snapNow = hook.getIdentitySnapshot();
+  eq(rep.runId, snapNow.runId); eq(rep.buildId, snapNow.buildId);
+  ok(rep.rawCaptureRef && rep.rawCaptureRef.runId === snapNow.runId);
+  const hrHost = hook.getReport();
+  ok(hrHost.autoplayReport && hrHost.autoplayReport.status === 'completed');
+  ok(hrHost.autoplayReport.steps.find((s) => s.id === 'enter-village').receiptId.startsWith('rcpt:enter-village:host:ENTER_DUNGEON'));
+  ok(!hrHost.autoplayReport.steps.find((s) => s.id === 'enter-village').receiptId.includes('fsm:ENTER_DUNGEON'));
+  // combined strict parser 호환
+  const combinedG2 = MuseReport638.parseInputText(ap.exportCombinedReportJson());
+  eq(combinedG2.ok, true, 'host-auto combined strict: ' + JSON.stringify(combinedG2.errors));
+  ok(MuseAutoplay638.normalizeAutoplay(combinedG2.autoplayReport).link !== 'invalid');
+  hook.destroy();
+}
+
+// G2-b) 영수증 없는 자동 진입은 여전히 실패 · 시작 전 영수증(seq <= baseline)은 소비하지 않는다
+{
+  // (1) host microtask가 state를 DUNGEON으로 바꿨지만 QA 훅에 영수증이 없음 → already-in-dungeon-without-entry
+  const env = makeHookEnv({ search: '?v=90&devqa=1' });
+  const hook = createDeviceQaHook(env, { badge: false });
+  const game = createFakeGame();
+  game.store.set({ phase: 'TITLE', seed: 1, silver: 42, rpg: { dungeon: { activeRun: null, runs: 0 }, guild: {} }, __user: true });
+  const host = attachHostDispatch(game, { silent: true, autoEnterOnStart: true });
+  const nowRef = { t: 0 };
+  const ap = createDeviceQaAutoplay(env, { game, hook, now: () => nowRef.t, isolation: null, titleOnly: false, createFreshState: (seed) => game.createFreshState(seed), seed: 648 });
+  ap.start();
+  let guard = 0;
+  while (ap.running && guard < 400) { nowRef.t += 100; game.advance(100); ap.tick(); await Promise.resolve(); guard += 1; }
+  const rep = ap.getReport();
+  eq(rep.status, 'failed');
+  const ev = rep.steps.find((s) => s.id === 'enter-village');
+  ok(ev && ev.outcome === 'fail' && String(ev.reason).includes('already-in-dungeon-without-entry'), 'no receipt → fail: ' + JSON.stringify(ev));
+  eq(rep.summary.pass, 2, 'world-ready·start만 pass');
+  hook.destroy();
+
+  // (2) 시작 전의 오래된 ENTER_DUNGEON 영수증은 baseline 이하라 소비하지 않는다
+  const env2 = makeHookEnv({ search: '?v=90&devqa=1' });
+  const hook2 = createDeviceQaHook(env2, { badge: false });
+  hook2.noteHostDispatch({ seq: 1, source: 'main.dispatch', type: 'ENTER_DUNGEON', village: true, ok: true, before: { phase: 'HUB', runId: null, floor: null }, after: { phase: 'DUNGEON', runId: 'run-old-1', floor: 0 } });
+  const game2 = createFakeGame();
+  game2.store.set({ phase: 'TITLE', seed: 1, silver: 42, rpg: { dungeon: { activeRun: null, runs: 0 }, guild: {} }, __user: true });
+  attachHostDispatch(game2, { silent: true, autoEnterOnStart: true });
+  const nowRef2 = { t: 0 };
+  const ap2 = createDeviceQaAutoplay(env2, { game: game2, hook: hook2, now: () => nowRef2.t, isolation: null, titleOnly: false, createFreshState: (seed) => game2.createFreshState(seed), seed: 649 });
+  ap2.start();
+  let guard2 = 0;
+  while (ap2.running && guard2 < 400) { nowRef2.t += 100; game2.advance(100); ap2.tick(); await Promise.resolve(); guard2 += 1; }
+  const rep2 = ap2.getReport();
+  eq(rep2.status, 'failed');
+  const ev2 = rep2.steps.find((s) => s.id === 'enter-village');
+  ok(ev2 && ev2.outcome === 'fail' && String(ev2.reason).includes('already-in-dungeon-without-entry'), 'stale receipt ignored: ' + JSON.stringify(ev2));
+  hook2.destroy();
+}
+
+// G3) receiptId(짧게) ↔ before/after 구조화 필드 분리 · 긴 seed/ID(run-4294967295-1-1, 114자) 회귀
+{
+  const checkLong = (label, runIdFixed) => {
+    const game = createFakeGame({ runIdFixed });
+    const nowRef = { t: 0 };
+    const ap = createDeviceQaAutoplay({}, { game, hook: null, now: () => nowRef.t, isolation: null, titleOnly: false, createFreshState: (seed) => game.createFreshState(seed), seed: 4294967295 });
+    ap.start();
+    drive(ap, game, nowRef, { maxLoops: 600, stepMs: 100 });
+    const rep = ap.getReport();
+    assertReportShape(rep);
+    eq(rep.status, 'completed', label + ' completed');
+    const byId = Object.fromEntries(rep.steps.map((s) => [s.id, s]));
+    eq(byId['enter-village'].beforeRunId, null);
+    eq(byId['enter-village'].afterRunId, runIdFixed, label + ' enter-village afterRunId 전체 보존');
+    eq(byId['enter-village'].afterRunId.length, runIdFixed.length);
+    eq(byId['enter-village'].beforePhase, 'HUB'); eq(byId['enter-village'].afterPhase, 'DUNGEON');
+    eq(byId['enter-floor-1'].beforeRunId, runIdFixed); eq(byId['enter-floor-1'].afterRunId, runIdFixed);
+    eq(byId['enter-floor-1'].beforePhase, 'DUNGEON'); eq(byId['enter-floor-1'].afterPhase, 'DUNGEON');
+    for (const id of ['world-ready', 'start', 'enter-village', 'village-move', 'enter-floor-1', 'move', 'attack', 'skill', 'potion', 'dodge', 'auto-combat']) {
+      ok(byId[id].receiptId.length <= 120, id + ' receiptId <= 120: ' + byId[id].receiptId.length);
+      ok(!byId[id].receiptId.includes(runIdFixed.slice(0, 16)), id + ' receiptId에 long runId 잘림 없음: ' + byId[id].receiptId);
+    }
+    for (const id of ['village-move', 'enter-floor-1', 'move', 'attack', 'skill', 'potion', 'dodge', 'auto-combat']) {
+      eq(byId[id].beforeRunId, runIdFixed, id + ' beforeRunId');
+      eq(byId[id].afterRunId, runIdFixed, id + ' afterRunId');
+    }
+    // JSON 직렬화/복원에도 전체 보존
+    const round = JSON.parse(JSON.stringify(rep));
+    eq(round.steps.find((s) => s.id === 'enter-village').afterRunId, runIdFixed);
+    // MUSE #638 strict parser 호환(추가 구조화 필드 무시 · pass receiptId 존재)
+    const shape = MuseReport638.validateAutoplayReportShape(rep);
+    eq(shape.ok, true, label + ' MUSE strict shape: ' + JSON.stringify(shape.errors));
+    const norm = MuseAutoplay638.normalizeAutoplay(rep);
+    ok(norm.link !== 'invalid', label + ' normalizeAutoplay invalid 아님: ' + JSON.stringify(norm.reasons));
+    eq(norm.summary.pass, AUTOPLAY_PLAN.length);
+  };
+  checkLong('DOT 반례 run-4294967295-1-1', 'run-4294967295-1-1');
+  checkLong('114자 runId', 'run-' + '9'.repeat(110));
+}
+
+// G4) 50ms tick 경량 identitySnapshot만 호출 — 실행 중 hook.getReport full snapshot 0회 · 종료/export만
+{
+  const env = makeHookEnv({ search: '?v=90&devqa=1' });
+  const hook = createDeviceQaHook(env, { badge: false });
+  const snap = hook.getIdentitySnapshot();
+  ok(Object.isFrozen(snap), 'getIdentitySnapshot immutable(frozen)');
+  for (const k of ['epoch', 'sessionSeq', 'runId', 'buildId', 'exact']) ok(Object.prototype.hasOwnProperty.call(snap, k), 'snapshot key ' + k);
+  eq(typeof snap.epoch, 'number'); eq(typeof snap.sessionSeq, 'number');
+  ok(typeof snap.runId === 'string' && snap.runId.length > 0);
+  ok(typeof snap.buildId === 'string' && snap.buildId.length > 0);
+  eq(snap.exact, false);
+  ok(!Object.prototype.hasOwnProperty.call(snap, 'frameTiming') && !Object.prototype.hasOwnProperty.call(snap, 'steps'), '경량(전체 보고서 아님)');
+  const hrBase = hook.getReport();
+  eq(snap.runId, hrBase.render.runId); eq(snap.buildId, hrBase.buildMeta.value); eq(snap.epoch, hrBase.session.epoch); eq(snap.sessionSeq, hrBase.session.sessionSeq);
+  const game = createFakeGame();
+  game.store.set({ phase: 'TITLE', seed: 1, silver: 42, rpg: { dungeon: { activeRun: null, runs: 0 }, guild: {} }, __user: true });
+  let reportCalls = 0;
+  const origGetReport = hook.getReport.bind(hook);
+  hook.getReport = (...a) => { reportCalls += 1; return origGetReport(...a); };
+  const ap = createDeviceQaAutoplay(env, { game, hook, now: () => env.__getNow(), isolation: null, titleOnly: false, createFreshState: (seed) => game.createFreshState(seed), seed: 645 });
+  env.__DARKSALT_DEVQA_AUTOPLAY__ = ap;
+  eq(reportCalls, 0);
+  ap.start();
+  let maxReportCallsWhileRunning = 0;
+  let guard = 0;
+  while (ap.running && guard < 600) {
+    env.__advance(100); env.__raf.step();
+    for (let k = 0; k < 3; k++) gameRender(env, hook);
+    game.advance(100); ap.tick();
+    if (ap.running) maxReportCallsWhileRunning = Math.max(maxReportCallsWhileRunning, reportCalls);
+    guard += 1;
+  }
+  ok(guard < 600);
+  eq(maxReportCallsWhileRunning, 0, '실행 중 tick에서 hook.getReport full snapshot 0회');
+  ok(reportCalls >= 1 && reportCalls <= 2, '종료 시에만 full report 호출: ' + reportCalls);
+  const rep = ap.getReport();
+  eq(rep.status, 'completed');
+  ok(rep.instrumentation && rep.instrumentation.ticks > 0, 'instrumentation.ticks');
+  ok(rep.instrumentation.identitySnapshotCalls >= 1, 'identitySnapshotCalls=' + rep.instrumentation.identitySnapshotCalls);
+  ok(rep.instrumentation.identitySnapshotCalls >= rep.instrumentation.ticks, 'tick마다 identitySnapshot 호출');
+  eq(rep.instrumentation.hookFullReportCalls, reportCalls, 'instrumentation과 실호출 일치');
+  ok(rep.instrumentation.hookFullReportCalls <= 2);
+  // exportCombinedReportJson은 종료 후에도 동작 · strict parser 통과
+  const parsedG4 = MuseReport638.parseInputText(ap.exportCombinedReportJson());
+  eq(parsedG4.ok, true, 'G4 combined strict: ' + JSON.stringify(parsedG4.errors));
+  const repAfter = ap.getReport();
+  eq(repAfter.status, 'completed');
+  ok(parsedG4.autoplayReport.instrumentation.hookFullReportCalls <= 2);
+  hook.destroy();
+}
+
+// G5-a) 훅 신원 부재/부분 누락 → 확인 불가로 보수 중단 · 기존 completion에 연결 금지
+{
+  const setup = () => {
+    const game = createFakeGame();
+    game.store.set({ phase: 'TITLE', seed: 1, silver: 777, rpg: { dungeon: { activeRun: null, runs: 0 }, guild: {} }, __user: true });
+    return game;
+  };
+  const runRejected = (label, hookObj, expectStatus, expectReason, expectMissing) => {
+    const game = setup();
+    const setsBefore = game.store.sets;
+    const calls = { snap: 0, rep: 0 };
+    const wrapped = {
+      getIdentitySnapshot() { calls.snap += 1; return typeof hookObj.getIdentitySnapshot === 'function' ? hookObj.getIdentitySnapshot() : undefined; },
+      getReport() { calls.rep += 1; return typeof hookObj.getReport === 'function' ? hookObj.getReport() : null; },
+    };
+    const nowRef = { t: 100 };
+    const ap = createDeviceQaAutoplay({}, { game, hook: wrapped, now: () => nowRef.t, isolation: null, titleOnly: false, createFreshState: (seed) => game.createFreshState(seed), seed: 646 });
+    const r = ap.start();
+    eq(r.started, false, label + ' started:false');
+    eq(r.reason, 'hook-identity-invalid', label + ' reason');
+    eq(r.endReason, 'hook-identity-invalid', label + ' endReason');
+    eq(r.status, 'failed', label + ' status');
+    ok(r.hookIdentityError && r.hookIdentityError.reason === expectReason, label + ' error.reason=' + (r.hookIdentityError && r.hookIdentityError.reason));
+    if (expectMissing) eq((r.hookIdentityError.missing || []).slice().sort().join(','), expectMissing.slice().sort().join(','), label + ' missing');
+    const rep = ap.getReport();
+    eq(rep.status, 'failed', label + ' report.failed');
+    eq(rep.endReason, 'hook-identity-invalid', label + ' report.endReason');
+    eq(rep.hookIdentityStatus, expectStatus, label + ' hookIdentityStatus');
+    ok(rep.hookIdentityError && rep.hookIdentityError.reason === expectReason);
+    eq(rep.steps.length, 0, label + ' steps 0');
+    eq(rep.summary.pass, 0);
+    eq(rep.captureIdentityFrozen, false);
+    eq(rep.rawCaptureRef, null, label + ' rawCaptureRef null(기존 completion 연결 금지)');
+    eq(ap.running, false);
+    eq(game.store.sets, setsBefore, label + ' fresh/state 교체 0');
+    eq(Object.keys(game.counts.dispatch).length, 0, label + ' dispatch 0');
+    eq(Object.keys(game.counts.cast).length, 0); eq(game.counts.setMove, 0); eq(game.counts.autoHunt, 0); eq(game.counts.dodge, 0); eq(game.counts.debug, 0);
+    eq(calls.rep, 0, label + ' full report 호출 없음');
+    eq(game.getState().__user, true);
+    return { rep, calls };
+  };
+  // (1) 전체 누락 — getIdentitySnapshot null
+  runRejected('missing-all', { getIdentitySnapshot: () => null }, 'invalid-missing', 'hook-identity-missing', ['runId', 'epoch', 'sessionSeq', 'buildId']);
+  // (2) 부분 missing — runId 없음
+  runRejected('partial-runId', { getIdentitySnapshot: () => ({ epoch: 2, sessionSeq: 3, runId: null, buildId: 'medieval-guild@v90', exact: false }) }, 'invalid-partial', 'hook-identity-partial', ['runId']);
+  // (3) 부분 missing — epoch/sessionSeq 없음
+  runRejected('partial-epoch-session', { getIdentitySnapshot: () => ({ epoch: null, sessionSeq: undefined, runId: 'darksalt-run-e2-s3', buildId: 'medieval-guild@v90', exact: false }) }, 'invalid-partial', 'hook-identity-partial', ['epoch', 'sessionSeq']);
+  // (4) getIdentitySnapshot API 없음 + 구 getReport도 신원 없는 보고서 → missing
+  runRejected('no-api-report-missing', { getReport: () => ({ render: {}, buildMeta: {}, session: {} }) }, 'invalid-missing', 'hook-identity-missing', ['runId', 'epoch', 'sessionSeq', 'buildId']);
+  // (5) 훅 없음(hook:null)=명시적 독립 QA — 기존 계약 유지(성공 완주 가능)하되 completion에 훅 신원 연결 없음
+  {
+    const game = setup();
+    const nowRef = { t: 0 };
+    const ap = createDeviceQaAutoplay({}, { game, hook: null, now: () => nowRef.t, isolation: null, titleOnly: false, createFreshState: (seed) => game.createFreshState(seed), seed: 647 });
+    ap.start();
+    drive(ap, game, nowRef, { maxLoops: 600, stepMs: 100 });
+    const rep = ap.getReport();
+    eq(rep.status, 'completed');
+    eq(rep.hookIdentityStatus, 'independent-qa-no-hook');
+    eq(rep.captureIdentitySource, 'attemptId-fallback-not-identity');
+    eq(rep.captureIdentityFrozen, false);
+    eq(rep.rawCaptureRef, null, '독립 QA — capture에 연결하지 않는다');
+    eq(rep.hookIdentityError, null);
+  }
+}
+
+// G5-b) 실행 도중 훅 신원이 사라지면 — 보수 중단(capture-identity-changed · hookIdentityMissing) · rawCaptureRef null · 기존 step 유지
+{
+  let missing = false;
+  const goodSnap = { epoch: 1, sessionSeq: 1, runId: 'darksalt-run-e1-s1', buildId: 'medieval-guild@v90', exact: false, deviceId: 'dev' };
+  const hookObj = {
+    getIdentitySnapshot() { return missing ? null : { ...goodSnap }; },
+    getReport() {
+      if (missing) return null;
+      return {
+        schema: DEVQA_REPORT_SCHEMA, render: { runId: goodSnap.runId, activeRenderFrames: 1 }, buildMeta: { value: goodSnap.buildId, exact: false },
+        policy: { device: goodSnap.deviceId }, session: { epoch: goodSnap.epoch, sessionSeq: goodSnap.sessionSeq },
+        frameTiming: { samples: 1, observedMs: 100 }, classification: { status: 'incomplete' }, gaps: { contextLost: 0 },
+      };
+    },
+  };
+  const game = createFakeGame();
+  game.store.set({ phase: 'TITLE', seed: 1, silver: 42, rpg: { dungeon: { activeRun: null, runs: 0 }, guild: {} }, __user: true });
+  const nowRef = { t: 0 };
+  const ap = createDeviceQaAutoplay({}, { game, hook: hookObj, now: () => nowRef.t, isolation: null, titleOnly: false, createFreshState: (seed) => game.createFreshState(seed), seed: 650 });
+  ap.start();
+  drive(ap, game, nowRef, { maxLoops: 600, stepMs: 100, onLoop: (n) => { if (n === 4) missing = true; } });
+  const rep = ap.getReport();
+  assertReportShape(rep);
+  eq(rep.status, 'failed');
+  eq(rep.endReason, 'capture-identity-changed');
+  eq(rep.captureIdentityFrozen, true);
+  ok(rep.captureIdentityMismatch && Array.isArray(rep.captureIdentityMismatch.fields) && rep.captureIdentityMismatch.fields.includes('hookIdentityMissing'), 'mismatch fields: ' + JSON.stringify(rep.captureIdentityMismatch && rep.captureIdentityMismatch.fields));
+  eq(rep.rawCaptureRef, null, '신원 소실 후 rawCaptureRef null');
+  ok(rep.steps.length >= 1, '기존 step 유지: ' + rep.steps.length);
+  ok(rep.steps.slice(0, -1).every((s) => s.outcome === 'pass' || s.outcome === 'fail'));
+  eq(rep.runId, goodSnap.runId, '최초 고정 runId 유지');
 }
 
 console.log('Device QA autoplay v1 QA ' + checks + ' PASS');

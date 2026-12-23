@@ -39,7 +39,7 @@ import { MODULE_ID as MEMORY_EVIDENCE_MODULE_ID, createDeviceMemoryEvidence } fr
 import { MODULE_ID as RECOVERY_EVIDENCE_MODULE_ID, createDeviceRecoveryEvidence } from './astra_device_recovery_evidence_v1.mjs';
 
 export const DEVQA_HOOK_ID = 'darksalt_device_qa_hook_v1';
-export const DEVQA_HOOK_VERSION = '1.4.0';
+export const DEVQA_HOOK_VERSION = '1.5.0';
 export const DEVQA_REPORT_SCHEMA = 'darksalt.devqa.report.v1';
 export const DEVQA_GAME_SCENARIOS = Object.freeze(['darksalt-world', 'darksalt-dungeon']);
 
@@ -207,6 +207,11 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
   // 자동플레이 연동 세대 token — start/cancel/destroy/pending import를 하나의 gate로 묶는다.
   let autoplaySeq = 0, autoplayLoading = false;
   let suspendedHidden = false, samplerId = null;
+  // 호스트(main.dispatch)가 넘긴 FSM 영수증 링버퍼 — 자동플레이가 정상 자동 진입(ui.js queueMicrotask 등)을 증거로 읽는다.
+  //  · 50ms tick마다 full report를 만들지 않도록 경량 identity accessor(getIdentitySnapshot)와 분리한다.
+  const hostDispatchReceipts = [];
+  let hostDispatchSeq = 0; // main이 seq를 안 주면 로컬에서 단조 증가
+  const HOST_DISPATCH_RECEIPT_CAPACITY = 128;
 
   // ── 세션 상태 ──
   let frameStats = null, timingAlign = null, recovery = null, memoryTrend = null, memoryEvidence = null;
@@ -725,6 +730,7 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     renderCpuSum = 0; renderCpuSamples = 0; renderCpuMax = 0;
     activeIncidents = new Map(); incidentHistory = []; lastIncidentByToken = new Map(); restoreEvents = [];
     duplicateLostEvents = 0; incidentBeginRejected = 0; incidentFinishRejected = 0;
+    hostDispatchReceipts.length = 0; // epoch가 바뀌면 이전 세션 영수증은 무효(hookEpoch로도 필터됨)
     memoryCycle = -1; memoryLastSampleWall = 0; memPendingGap = false;
     memorySamplesTaken = 0; memoryUnknownCycles = 0; memoryWarmupCycles = 0; memGapCycles = 0; memRejected = 0;
     lastEvtMono = -1;
@@ -1642,7 +1648,9 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     if (r && r.started) return '자동 테스트 시작 — ' + (r.attemptId || '');
     if (r && r.alreadyRunning) return '자동 테스트 실행 중';
     if (r && r.alreadyInstalled) return '자동 테스트 모듈 준비됨';
+    if (r && r.restorePending) return '저장 복원 미완료 — 새로고침하거나 복원 재시도 후 시작하세요(status: failed)';
     if (r && (r.reason === 'isolation-failed' || r.reason === 'fresh-state-failed')) return '저장 격리 실패 — 자동 테스트를 시작하지 않았습니다(status: failed)';
+    if (r && r.reason === 'hook-identity-invalid') return 'QA 훅 신원 확인 불가 — 자동 테스트를 시작하지 않았습니다(status: failed)';
     if (r && r.reason === 'requires-title-phase') return 'TITLE 상태에서만 자동 테스트를 시작할 수 있습니다';
     if (r && r.reason === 'autoplay-disabled') return '자동 테스트가 비활성화되어 있습니다';
     if (r && r.reason === 'game-api-unavailable') return '게임 API 준비 전 — 자동 테스트를 시작하지 못했습니다';
@@ -1836,6 +1844,52 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     badgeRoot = null; badgePill = null; badgePanel = null; badgeRows = null; badgeStatus = null; badgeVisible = false;
     try { if (E.__DARKSALT_DEVQA__ === api) delete E.__DARKSALT_DEVQA__; } catch { /* noop */ }
   }
+  // 경량 immutable identity accessor — 50ms tick에서 full getReport/collectState 없이 신원만 읽는다(DOT #8000145218 P1).
+  function getIdentitySnapshot() {
+    return Object.freeze({
+      epoch, sessionSeq,
+      runId: 'darksalt-run-e' + epoch + '-s' + sessionSeq,
+      buildId,
+      exact: false,
+      deviceId: identity && identity.deviceId ? identity.deviceId : null,
+    });
+  }
+  // 호스트 FSM dispatch 영수증 기록 — main.js가 dispatch 성공/실패 직후 호출한다(실패해도 게임 무영향).
+  function noteHostDispatch(rec) {
+    try {
+      if (!rec || typeof rec !== 'object') return false;
+      const seqNum = Number(rec.seq);
+      const seq = Number.isFinite(seqNum) && seqNum > 0 ? seqNum : (hostDispatchSeq + 1);
+      const normPhase = (v) => (typeof v === 'string' && v ? v : null);
+      const normRun = (v) => (v === null || v === undefined ? null : String(v).slice(0, 128));
+      const normFloor = (v) => { const n = Number(v); return Number.isFinite(n) ? n : null; };
+      const side = (s) => (s && typeof s === 'object' ? { phase: normPhase(s.phase), runId: normRun(s.runId), floor: normFloor(s.floor) } : null);
+      const r = {
+        seq,
+        source: typeof rec.source === 'string' && rec.source ? rec.source : 'main.dispatch',
+        type: typeof rec.type === 'string' && rec.type ? rec.type : (rec.intent && typeof rec.intent.type === 'string' ? rec.intent.type : null),
+        village: rec.village === true,
+        floor: rec.floor === undefined || rec.floor === null ? null : normFloor(rec.floor),
+        ok: rec.ok === true,
+        before: side(rec.before), after: side(rec.after),
+        atMs: nowMs(),
+        hookEpoch: epoch, hookSessionSeq: sessionSeq, hookSegmentSeq: segmentSeq,
+      };
+      hostDispatchReceipts.push(r);
+      while (hostDispatchReceipts.length > HOST_DISPATCH_RECEIPT_CAPACITY) hostDispatchReceipts.shift();
+      if (r.seq > hostDispatchSeq) hostDispatchSeq = r.seq;
+      return true;
+    } catch { return false; }
+  }
+  function getHostDispatchReceipts() {
+    return hostDispatchReceipts.map((r) => ({
+      ...r,
+      before: r.before ? { ...r.before } : null,
+      after: r.after ? { ...r.after } : null,
+    }));
+  }
+  function getHostDispatchSeq() { return hostDispatchSeq; }
+
   function getSnapshot() {
     try {
       const st = collectState();
@@ -1879,7 +1933,8 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     start, stop, reset, destroy,
     startAutoplay: (opts) => requestAutoplayStart(opts || {}),
     beginRender, endRender,
-    getSnapshot, getReport: buildReport, exportReportJson, copyReport, downloadReport,
+    getSnapshot, getIdentitySnapshot, getHostDispatchReceipts, getHostDispatchSeq, noteHostDispatch,
+    getReport: buildReport, exportReportJson, copyReport, downloadReport,
     showBadge, hideBadge, toggleBadge: () => (badgeVisible ? hideBadge() : showBadge()), toggleBadgePanel,
     // 수동 틱(테스트/디버그) — 브라우저에서는 rAF 샘플러가 자동 호출한다.
     sampleFrame: () => { try { handleTick(); } catch (e) { lastHookError = errText(e); } },

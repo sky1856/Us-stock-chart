@@ -1,4 +1,4 @@
-// device_qa_autoplay_v1.js — 《다크 솔트》 실기기 자동플레이(Autoplay) 하네스 v1.2
+// device_qa_autoplay_v1.js — 《다크 솔트》 실기기 자동플레이(Autoplay) 하네스 v1.3
 // #635 옵트인 측정기(device_qa_hook_v1.js) 위에서, 사람이 손대지 않고 실제 게임을 자동 수행한다.
 //
 //  · 진입: `?devqa=1&autoplay=1`(자동 시작) 또는 DEVQA 배지의 [자동 테스트 시작] 버튼(수동 시작).
@@ -41,10 +41,10 @@
 
 import { createDeviceQaScenarioRunner } from './astra_device_qa_scenario_runner_v1.mjs';
 import { SAVE_KEY, createInitialState } from '../state.js';
-import { getSaveBackend, setSaveBackend, createMemorySaveBackend, claimSaveBackendOwnership, getSaveBackendOwner } from '../save.js';
+import { getSaveBackend, setSaveBackend, releaseSaveBackend, createMemorySaveBackend, claimSaveBackendOwnership, getSaveBackendOwner } from '../save.js';
 
 export const AUTOPLAY_MODULE_ID = 'darksalt_device_qa_autoplay_v1';
-export const AUTOPLAY_VERSION = '1.2.0';
+export const AUTOPLAY_VERSION = '1.3.0';
 export const AUTOPLAY_SCHEMA = 'darksalt.autoplay.report.v1';
 export const AUTOPLAY_COMBINED_SCHEMA = 'darksalt.devqa.combined.v1';
 export const AUTOPLAY_SCENARIO_ID = 'darksalt-autoplay-standard-v1';
@@ -138,10 +138,11 @@ function token(v, max = 40) {
  *  · begin 실패/예외 시 원상 복구 후 예외를 던진다(start()가 started:false로 거부).
  *  · end()의 backend 원복 실패는 숨기지 않는다 — info.restoreOk=false 기록 후 예외를 던진다.
  * ───────────────────────────────────────────────────────────── */
+const RESTORE_PENDING_MESSAGE = '저장 복원이 완료되지 않았습니다. 새 자동 테스트 실행이 거부됩니다 — 페이지를 새로고침하거나 복원을 재시도(retryEnd)해 안전하게 종료한 뒤 실행하세요.';
 let isoSeq = 0;
 export function createSaveIsolation(env = globalThis, options = {}) {
   const saveApi = (options.saveApi && typeof options.saveApi === 'object') ? options.saveApi
-    : { getSaveBackend, setSaveBackend, createMemorySaveBackend, claimSaveBackendOwnership, getSaveBackendOwner };
+    : { getSaveBackend, setSaveBackend, releaseSaveBackend, createMemorySaveBackend, claimSaveBackendOwnership, getSaveBackendOwner };
   const saveKey = typeof options.saveKey === 'string' && options.saveKey ? options.saveKey : SAVE_KEY;
   const bakKey = saveKey + '.bak';
   const ownershipToken = 'iso-own-' + (++isoSeq) + '-' + Math.random().toString(36).slice(2, 10);
@@ -160,6 +161,7 @@ export function createSaveIsolation(env = globalThis, options = {}) {
     ownershipLocked: false,
     ownershipLost: false,
     restorePending: false,
+    restoreMessage: null, // restorePending일 때 사용자에게 보여줄 안전 종료/재시도 안내
     restoreOk: null, // null=아직 end 전 · true=backend 원복 완료 · false=원복 실패
     restoreError: null,
     beginError: null,
@@ -182,9 +184,15 @@ export function createSaveIsolation(env = globalThis, options = {}) {
   }
 
   function begin(store, seed) {
+    // restorePending — 이전 복원이 확인되지 않은 상태에서는 새 실행을 즉시 거부한다(기존 backend 유지 = 원본 write 차단).
+    if (info.restorePending) {
+      info.beginError = 'restore-pending-retry-required';
+      info.restoreMessage = info.restoreMessage || RESTORE_PENDING_MESSAGE;
+      return { ...info, ok: false, active: info.active, explicitBackend: info.explicitBackend, restorePending: true, restoreMessage: info.restoreMessage };
+    }
     if (active) return { ...info, ok: true };
     info.seed = seed === undefined ? null : seed;
-    info.beginError = null; info.restoreOk = null; info.restoreError = null;
+    info.beginError = null; info.restoreOk = null; info.restoreError = null; info.restoreMessage = null;
     info.priorStateRestored = false; info.priorStateRestoreError = null; info.freshState = false;
     info.ownershipLost = false; info.ownershipLocked = false; info.restorePending = false; info.priorStateCloneOk = false;
     hadPrevState = false; prevState = undefined; hadPrevBackend = false; prevBackend = null; ourBackend = null; storeRef = null;
@@ -216,6 +224,7 @@ export function createSaveIsolation(env = globalThis, options = {}) {
     }
     info.priorStatePresent = hadPrevState && prevState !== null && prevState !== undefined;
     storeRef = store;
+    let claimed = false;
     try {
       if (!saveApi || typeof saveApi.createMemorySaveBackend !== 'function'
         || typeof saveApi.setSaveBackend !== 'function' || typeof saveApi.getSaveBackend !== 'function') {
@@ -230,16 +239,22 @@ export function createSaveIsolation(env = globalThis, options = {}) {
       hadPrevBackend = true;
       if (saveApi.getSaveBackend() !== ourBackend) throw new Error('save-backend-not-active');
       // 2) 소유권 token 잠금 — 이 backend는 이 격리 세션만 해제할 수 있다.
+      //    setSaveBackend 자체가 잠금을 검사하므로, 외부 setSaveBackend(null)은 즉시 거부된다.
       if (typeof saveApi.claimSaveBackendOwnership === 'function') {
-        if (saveApi.claimSaveBackendOwnership(ourBackend, ownershipToken) !== true) throw new Error('save-backend-owner-claim-failed');
+        if (saveApi.claimSaveBackendOwnership(ourBackend, ownershipToken, hadPrevBackend ? prevBackend : null) !== true) throw new Error('save-backend-owner-claim-failed');
+        claimed = true;
       }
       if (typeof saveApi.getSaveBackendOwner === 'function' && saveApi.getSaveBackendOwner() !== ownershipToken) {
         throw new Error('save-backend-owner-mismatch');
       }
     } catch (e) {
       if (hadPrevBackend) {
-        try { saveApi.setSaveBackend(prevBackend); } catch { /* 원래 예외를 아래에서 던진다 */ }
+        try {
+          if (claimed && typeof saveApi.releaseSaveBackend === 'function') saveApi.releaseSaveBackend(ownershipToken);
+          else saveApi.setSaveBackend(prevBackend);
+        } catch { /* 원래 예외를 아래에서 던진다 */ }
       }
+      claimed = false;
       ourBackend = null; prevBackend = null; hadPrevBackend = false; storeRef = null; active = false;
       info.active = false; info.explicitBackend = false; info.ownershipLocked = false; info.beginError = errText(e);
       const err = new Error('save-isolation-begin-failed:' + errText(e));
@@ -247,6 +262,7 @@ export function createSaveIsolation(env = globalThis, options = {}) {
       throw err;
     }
     active = true; info.active = true; info.explicitBackend = true; info.ownershipLocked = true;
+    info.restorePending = false; info.restoreMessage = null;
     return { ...info, ok: true };
   }
 
@@ -315,16 +331,23 @@ export function createSaveIsolation(env = globalThis, options = {}) {
       info.explicitBackend = true;
       info.ownershipLocked = true;
       info.restorePending = true;
+      info.restoreMessage = RESTORE_PENDING_MESSAGE;
       info.active = true; // backend 유지 — 원본 write 차단(복구 성공 확인까지)
       info.ends += 1;
       const err = new Error('save-isolation-restore-failed:' + stateErr);
       err.code = 'restore-state-failed';
       throw err;
     }
-    // 2) state 복원 확인 후에만 backend 원복
+    // 2) state 복원 확인 후에만 backend 원복 — 소유 token 일치 시 전용 releaseSaveBackend로 잠금 해제.
     let restoreError = null;
     try {
-      saveApi.setSaveBackend(hadPrevBackend ? prevBackend : null);
+      const priorTarget = hadPrevBackend ? prevBackend : null;
+      if (typeof saveApi.releaseSaveBackend === 'function') {
+        const released = saveApi.releaseSaveBackend(ownershipToken);
+        if (released !== priorTarget) throw new Error('save-backend-release-mismatch');
+      } else {
+        saveApi.setSaveBackend(priorTarget);
+      }
       if (saveApi.getSaveBackend() === ourBackend) throw new Error('save-backend-still-active');
     } catch (e) { restoreError = errText(e); }
     info.ends += 1;
@@ -333,6 +356,7 @@ export function createSaveIsolation(env = globalThis, options = {}) {
       info.restoreError = restoreError;
       try { info.explicitBackend = saveApi.getSaveBackend() === ourBackend; } catch { info.explicitBackend = false; }
       info.restorePending = true;
+      info.restoreMessage = RESTORE_PENDING_MESSAGE;
       info.active = true;
       active = true;
       const err = new Error('save-isolation-restore-failed:' + restoreError);
@@ -346,13 +370,14 @@ export function createSaveIsolation(env = globalThis, options = {}) {
     info.explicitBackend = false;
     info.ownershipLocked = false;
     info.restorePending = false;
+    info.restoreMessage = null;
     ourBackend = null; prevBackend = null; hadPrevBackend = false; prevState = undefined; hadPrevState = false; storeRef = null;
     return { ...info, ok: true };
   }
 
   function markFreshState(ok) { info.freshState = !!ok; return info; }
   function snapshot() { return { ...info }; }
-  return Object.freeze({ begin, end, verify, markFreshState, snapshot, get ownershipToken() { return ownershipToken; } });
+  return Object.freeze({ begin, end, retryEnd: end, verify, markFreshState, snapshot, get ownershipToken() { return ownershipToken; } });
 }
 
 /* ─────────────────────────────────────────────────────────────
@@ -368,6 +393,7 @@ function defaultGameAdapter(env) {
     getEngine: () => sw.dungeon || null,
     getCtx: () => sw.ctx || null,
     getStore: () => sw.store || null,
+    getHostDispatchReceipts: () => (typeof sw.getHostDispatchReceipts === 'function' ? sw.getHostDispatchReceipts() : null),
   };
 }
 
@@ -402,6 +428,8 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
   let run = null;
   let lastT = -1;
   let finishedReport = null;
+  // 계측 오버헤드 분리용 카운터 — tick 경로에서 full report를 부르지 않는다는 것을 보고서로 증명한다(DOT #8000145218 P1).
+  const callCounts = { ticks: 0, identitySnapshotCalls: 0, hookReportCalls: 0 };
 
   function clock() {
     let t = 0;
@@ -423,12 +451,92 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
       killed: r ? (Number(r.killed) || 0) : 0,
     };
   }
-  function stamp(before, after) {
-    const b = before || { runId: null, phase: null };
-    const a = after || { runId: null, phase: null };
-    return ':runId=' + token(b.runId || 'none') + '->' + token(a.runId || 'none') + ':phase=' + token(b.phase) + '->' + token(a.phase);
+  // receiptId는 짧게 유지하고 before/after runId·phase는 구조화 필드로 따로 보존한다(DOT #8000145218 P1-③).
+  function structPair(before, after) {
+    const b = before || null;
+    const a = after || null;
+    return {
+      beforeRunId: b && b.runId != null ? String(b.runId).slice(0, 128) : null,
+      afterRunId: a && a.runId != null ? String(a.runId).slice(0, 128) : null,
+      beforePhase: b && typeof b.phase === 'string' ? b.phase : null,
+      afterPhase: a && typeof a.phase === 'string' ? a.phase : null,
+    };
   }
   function stepBefore(ctx) { const s = stateIdOf(getState()); if (ctx) ctx.stepBefore = s; return s; }
+
+  // 호스트 FSM 영수증(ui.js queueMicrotask ENTER_DUNGEON 등) 읽기/소비.
+  function readHostReceipts() {
+    try {
+      if (hook && typeof hook.getHostDispatchReceipts === 'function') {
+        const a = hook.getHostDispatchReceipts();
+        if (Array.isArray(a)) return a;
+      }
+    } catch { /* noop */ }
+    try {
+      if (game && typeof game.getHostDispatchReceipts === 'function') {
+        const a = game.getHostDispatchReceipts();
+        if (Array.isArray(a)) return a;
+      }
+    } catch { /* noop */ }
+    return [];
+  }
+  function latestHostReceiptSeq() {
+    let m = 0;
+    try {
+      for (const r of readHostReceipts()) {
+        const n = Number(r && r.seq);
+        if (Number.isFinite(n) && n > m) m = n;
+      }
+    } catch { /* noop */ }
+    return m;
+  }
+  function syncHostBaseline(ctx) {
+    if (!ctx) return;
+    try {
+      const cur = latestHostReceiptSeq();
+      if (cur > (Number(ctx.hostReceiptBaseline) || 0)) ctx.hostReceiptBaseline = cur;
+    } catch { /* noop */ }
+  }
+  function findHostAutoEntryReceipt(ctx) {
+    if (!ctx || ctx.villageHostReceipt) return null;
+    let best = null;
+    try {
+      const baseline = Number(ctx.hostReceiptBaseline) || 0;
+      for (const r of readHostReceipts()) {
+        if (!r || typeof r !== 'object') continue;
+        const seq = Number(r.seq);
+        if (!Number.isFinite(seq) || seq <= baseline) continue; // 이미 소비한 영수증/시작 전 영수증 금지
+        if (r.type !== 'ENTER_DUNGEON' || r.village !== true || r.ok !== true) continue;
+        if (r.source !== undefined && r.source !== 'main.dispatch') continue;
+        const b = r.before, a = r.after;
+        if (!b || !a) continue;
+        if (!(b.phase === 'HUB' || b.phase === 'MARKET' || b.phase === 'ROUTE')) continue;
+        if (a.phase !== 'DUNGEON') continue;
+        const afterRun = a.runId == null ? null : String(a.runId).slice(0, 128);
+        if (!afterRun) continue;
+        if (b.runId != null && String(b.runId).slice(0, 128) === afterRun) continue;
+        if (ctx.hookIdentity) {
+          const he = Number(r.hookEpoch), hs = Number(r.hookSessionSeq);
+          if (Number.isFinite(he) && ctx.hookIdentity.epoch != null && he !== ctx.hookIdentity.epoch) continue;
+          if (Number.isFinite(hs) && ctx.hookIdentity.sessionSeq != null && hs !== ctx.hookIdentity.sessionSeq) continue;
+        }
+        if (!best || seq > Number(best.seq)) best = r;
+      }
+    } catch { /* noop */ }
+    return best;
+  }
+  function acceptHostAutoEntry(ctx, hr) {
+    if (!ctx || !hr) return false;
+    ctx.villageHostReceipt = hr;
+    ctx.villageDispatched = true;
+    ctx.villageReceipt = {
+      type: 'ENTER_DUNGEON', ok: true, via: 'host-auto', hostSeq: Number(hr.seq),
+      before: { phase: hr.before.phase, runId: hr.before.runId == null ? null : String(hr.before.runId), floor: hr.before.floor == null ? null : Number(hr.before.floor) },
+      after: { phase: hr.after.phase, runId: String(hr.after.runId), floor: hr.after.floor == null ? null : Number(hr.after.floor) },
+    };
+    syncHostBaseline(ctx); // 같은 영수증 중복 소비 금지
+    return true;
+  }
 
   // backend 소유권 확인 — 실행 중 모든 실제 tick/action 전에 verify()로 검사한다(DOT P0-2).
   function ownershipOk(ctx) {
@@ -455,6 +563,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
     const before = stateIdOf(getState());
     const ok = dispatchIntent(intent);
     const after = stateIdOf(getState());
+    syncHostBaseline(run); // 자동플레이 자신의 dispatch 영수증은 host-auto 증거로 다시 소비하지 않는다
     return { type: intent && intent.type, ok, before, after };
   }
   function engSetMove(ctx, e, x, z) {
@@ -540,7 +649,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
     const n = tgt.dist || 1;
     return engSetMove(ctx, e, tgt.dx / n, tgt.dz / n);
   }
-  const pass = (receiptId) => ({ done: true, outcome: 'pass', receiptId: String(receiptId).slice(0, 120) });
+  const pass = (receiptId, structured) => ({ done: true, outcome: 'pass', receiptId: String(receiptId).slice(0, 120), structured: structured || null });
   const fail = (reason) => ({ done: true, outcome: 'fail', reason: String(reason || 'failed').slice(0, 120) });
   const unknown = (reason) => ({ done: true, outcome: 'unknown', reason: String(reason || 'unknown').slice(0, 120) });
   const wait = () => ({ done: false });
@@ -558,12 +667,13 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         const d = readDebug(ctx, true);
         if (!d) return wait();
         const after = stateIdOf(getState());
-        return pass('rcpt:world-ready:phase=' + token(st.phase) + ':hero=' + token(d.heroClass) + ':runId=' + token(after.runId || 'none') + ':phase=' + token(after.phase));
+        return pass('rcpt:world-ready:hero=' + token(d.heroClass), structPair(ctx.stepBefore, after));
       },
     },
     'start': {
       enter(ctx) {
         ctx.startReceipt = null; ctx.startDispatched = false; ctx.startFailReason = null;
+        stepBefore(ctx);
         const st = getState();
         if (!st) { ctx.startFailReason = 'state-unavailable'; return; }
         if (st.phase !== 'TITLE') { ctx.startFailReason = 'start-without-title:' + token(st.phase); return; }
@@ -580,21 +690,30 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         if (!r || r.ok !== true || r.before.phase !== 'TITLE' || !r.after.phase || r.after.phase === 'TITLE') return fail('start-receipt-invalid');
         if (st.phase === 'TITLE') return wait();
         const cur = stateIdOf(st);
-        return pass('rcpt:start:fsm:START_GAME=ok:phase=' + token(r.before.phase) + '->' + token(cur.phase) + ':runId=' + token(r.before.runId || 'none') + '->' + token(cur.runId || 'none'));
+        return pass('rcpt:start:fsm:START_GAME=ok', structPair(r.before, cur));
       },
     },
     'enter-village': {
       enter(ctx) {
-        ctx.villageReceipt = null; ctx.villageDispatched = false; ctx.villageFail = null;
+        ctx.villageReceipt = null; ctx.villageDispatched = false; ctx.villageFail = null; ctx.villageHostReceipt = null;
         stepBefore(ctx);
         const st = getState();
         if (!st) { ctx.villageFail = 'state-unavailable'; return; }
         if (st.phase === 'HUB' || st.phase === 'MARKET' || st.phase === 'ROUTE') {
           const r = dispatchReceipt({ type: 'ENTER_DUNGEON', village: true });
-          ctx.villageReceipt = r; ctx.villageDispatched = r.ok === true;
-          if (!r.ok) ctx.villageFail = 'dispatch-rejected:' + token(st.phase);
+          if (r.ok) { ctx.villageReceipt = r; ctx.villageDispatched = true; }
+          else {
+            // 같은 tick에 호스트 자동 진입(ui.js queueMicrotask)이 먼저 들어온 경우 그 영수증만 정식 증거로 인정한다(중복 dispatch 금지).
+            const hostR = findHostAutoEntryReceipt(ctx);
+            if (hostR && getState() && getState().phase === 'DUNGEON') { acceptHostAutoEntry(ctx, hostR); }
+            else ctx.villageFail = 'dispatch-rejected:' + token(st.phase);
+          }
         } else if (st.phase === 'DUNGEON') {
-          ctx.villageFail = 'already-in-dungeon-without-entry';
+          // 실제 ui.js render()의 queueMicrotask(() => ENTER_DUNGEON{ village:true })가 만든 정상 자동 진입:
+          // 호스트(main.dispatch)가 넘긴 FSM 영수증이 이번 run의 시작 이후·세션 일치일 때만 정식 증거로 인정한다.
+          const hostR = findHostAutoEntryReceipt(ctx);
+          if (hostR) acceptHostAutoEntry(ctx, hostR);
+          else ctx.villageFail = 'already-in-dungeon-without-entry';
         } else {
           ctx.villageFail = 'unexpected-phase:' + token(st.phase);
         }
@@ -605,11 +724,22 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         if (!st) return wait();
         if (!ctx.villageDispatched) {
           if (st.phase === 'HUB' || st.phase === 'MARKET' || st.phase === 'ROUTE') {
-            const r = dispatchReceipt({ type: 'ENTER_DUNGEON', village: true });
-            ctx.villageReceipt = r; ctx.villageDispatched = r.ok === true;
-            if (!r.ok) return wait();
-          } else if (ctx.villageFail && ctx.villageFail.startsWith('already-in-dungeon')) {
-            return fail(ctx.villageFail);
+            const hostR = findHostAutoEntryReceipt(ctx);
+            if (hostR && getState() && getState().phase === 'DUNGEON') { acceptHostAutoEntry(ctx, hostR); }
+            else {
+              const r = dispatchReceipt({ type: 'ENTER_DUNGEON', village: true });
+              if (r.ok) { ctx.villageReceipt = r; ctx.villageDispatched = true; }
+              else {
+                const hr2 = findHostAutoEntryReceipt(ctx);
+                if (hr2 && getState() && getState().phase === 'DUNGEON') acceptHostAutoEntry(ctx, hr2);
+                else return wait();
+              }
+            }
+          } else if (st.phase === 'DUNGEON') {
+            const hostR = findHostAutoEntryReceipt(ctx);
+            if (hostR) acceptHostAutoEntry(ctx, hostR);
+            else if (ctx.villageFail && ctx.villageFail.startsWith('already-in-dungeon')) return fail(ctx.villageFail);
+            else return wait();
           } else {
             return wait();
           }
@@ -627,8 +757,8 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         if (!d || !d.active || d.floor !== 0) return wait();
         if (d.frozen) return wait();
         if (d.died) return fail('player-defeated');
-        return pass('rcpt:enter-village:fsm:ENTER_DUNGEON:village:run=' + token(r.after.runId) + ':floor=0'
-          + ':runId=' + token(r.before.runId || 'none') + '->' + token(cur.runId) + ':phase=' + token(r.before.phase) + '->' + token(r.after.phase));
+        const via = r.via === 'host-auto' ? 'host' : 'fsm';
+        return pass('rcpt:enter-village:' + via + ':ENTER_DUNGEON:village:floor=0', structPair(r.before, cur));
       },
     },
     'village-move': {
@@ -654,7 +784,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         if (delta >= 0.35) {
           if (!ctx.moveInput) return wait();
           engSetMove(ctx, getEngine(), 0, 0);
-          return pass('rcpt:village-move:input:setMove:delta=' + delta.toFixed(2) + 'm' + stamp(ctx.stepBefore, cur));
+          return pass('rcpt:village-move:input:setMove:delta=' + delta.toFixed(2) + 'm', structPair(ctx.stepBefore, cur));
         }
         return wait();
       },
@@ -700,8 +830,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         if (d.frozen) return wait();
         const alive = Array.isArray(d.enemies) ? d.enemies.filter((e) => e && e.alive !== false).length : 0;
         if (alive < 1) return wait();
-        return pass('rcpt:enter-floor-1:fsm:DUNGEON_WARP:floor=' + r.before.floor + '->1:run=' + token(r.after.runId) + ':enemies=' + alive
-          + ':runId=' + token(r.before.runId) + '->' + token(cur.runId) + ':phase=' + token(r.before.phase) + '->' + token(r.after.phase));
+        return pass('rcpt:enter-floor-1:fsm:DUNGEON_WARP:floor=' + r.before.floor + '->1:enemies=' + alive, structPair(r.before, cur));
       },
     },
     'move': {
@@ -725,11 +854,11 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         const moved = (ctx.moveStart && d.player) ? Math.hypot(d.player.x - ctx.moveStart.x, d.player.z - ctx.moveStart.z) : 0;
         if (moved >= 0.5) {
           engSetMove(ctx, e, 0, 0);
-          return pass('rcpt:move:input:setMove:delta=' + moved.toFixed(2) + 'm:dist=' + tgt.dist.toFixed(2) + stamp(ctx.stepBefore, cur));
+          return pass('rcpt:move:input:setMove:delta=' + moved.toFixed(2) + 'm:dist=' + tgt.dist.toFixed(2), structPair(ctx.stepBefore, cur));
         }
         if (tgt.dist <= 1.9 && ctx.stepInput) {
           engSetMove(ctx, e, 0, 0);
-          return pass('rcpt:move:input:setMove:engage:dist=' + tgt.dist.toFixed(2) + stamp(ctx.stepBefore, cur));
+          return pass('rcpt:move:input:setMove:engage:dist=' + tgt.dist.toFixed(2), structPair(ctx.stepBefore, cur));
         }
         if (moveToward(ctx, e, tgt)) ctx.stepInput = true;
         return wait();
@@ -762,7 +891,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         if (typeof cd === 'number' && cd > numOr(after.time, 0) + 1e-6 && (typeof cdBefore !== 'number' || cd > cdBefore)) {
           const cur = stateIdOf(getState());
           if (ctx.stepBefore && (cur.runId !== ctx.stepBefore.runId || cur.phase !== ctx.stepBefore.phase)) return fail('run-changed');
-          return pass('rcpt:attack:engine.cast=ok:cds=' + cd.toFixed(2) + ':t=' + numOr(after.time, 0).toFixed(2) + stamp(ctx.stepBefore, cur));
+          return pass('rcpt:attack:engine.cast=ok:cds=' + cd.toFixed(2) + ':t=' + numOr(after.time, 0).toFixed(2), structPair(ctx.stepBefore, cur));
         }
         return wait();
       },
@@ -798,7 +927,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
             if (typeof cd === 'number' && cd > numOr(after.time, 0) + 1e-6 && (typeof cdBefore !== 'number' || cd > cdBefore)) {
               const cur = stateIdOf(getState());
               if (ctx.stepBefore && (cur.runId !== ctx.stepBefore.runId || cur.phase !== ctx.stepBefore.phase)) return fail('run-changed');
-              return pass('rcpt:skill:engine.cast=' + token(id) + ':cds=' + cd.toFixed(2) + ':t=' + numOr(after.time, 0).toFixed(2) + stamp(ctx.stepBefore, cur));
+              return pass('rcpt:skill:engine.cast=' + token(id) + ':cds=' + cd.toFixed(2) + ':t=' + numOr(after.time, 0).toFixed(2), structPair(ctx.stepBefore, cur));
             }
             return wait();
           }
@@ -832,7 +961,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         if (hpPotNow !== null && base.hpPot !== null && hpPotNow < base.hpPot && usedNow > base.used) {
           const cur = stateIdOf(getState());
           if (ctx.stepBefore && (cur.runId !== ctx.stepBefore.runId || cur.phase !== ctx.stepBefore.phase)) return fail('run-changed');
-          return pass('rcpt:potion:engine.cast=potion_hp:potions.hp=' + base.hpPot + '->' + hpPotNow + ':run.potionsUsed=' + usedNow + stamp(ctx.stepBefore, cur));
+          return pass('rcpt:potion:engine.cast=potion_hp:potions.hp=' + base.hpPot + '->' + hpPotNow + ':run.potionsUsed=' + usedNow, structPair(ctx.stepBefore, cur));
         }
         const hp = d.player ? d.player.hp : null;
         const maxHp = d.player ? d.player.maxHp : null;
@@ -846,7 +975,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
             if (aPot !== null && base.hpPot !== null && aPot < base.hpPot && aUsed > base.used) {
               const cur = stateIdOf(getState());
               if (ctx.stepBefore && (cur.runId !== ctx.stepBefore.runId || cur.phase !== ctx.stepBefore.phase)) return fail('run-changed');
-              return pass('rcpt:potion:engine.cast=potion_hp:potions.hp=' + base.hpPot + '->' + aPot + ':run.potionsUsed=' + aUsed + stamp(ctx.stepBefore, cur));
+              return pass('rcpt:potion:engine.cast=potion_hp:potions.hp=' + base.hpPot + '->' + aPot + ':run.potionsUsed=' + aUsed, structPair(ctx.stepBefore, cur));
             }
           }
           return wait();
@@ -881,7 +1010,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
           if (ev) {
             const cur = stateIdOf(getState());
             if (ctx.stepBefore && (cur.runId !== ctx.stepBefore.runId || cur.phase !== ctx.stepBefore.phase)) return fail('run-changed');
-            return pass('rcpt:dodge:engine.dodge=ok:rolling=' + (after.rolling === true) + ':cd=' + numOr(after.dodgeReady, 0).toFixed(2) + ':invuln=' + numOr(after.invuln, 0).toFixed(2) + stamp(ctx.stepBefore, cur));
+            return pass('rcpt:dodge:engine.dodge=ok:rolling=' + (after.rolling === true) + ':cd=' + numOr(after.dodgeReady, 0).toFixed(2) + ':invuln=' + numOr(after.invuln, 0).toFixed(2), structPair(ctx.stepBefore, cur));
           }
           return wait();
         }
@@ -889,7 +1018,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         if (after && ((after.rolling === true) || numOr(after.dodgeReady, 0) > 0)) {
           const cur = stateIdOf(getState());
           if (ctx.stepBefore && (cur.runId !== ctx.stepBefore.runId || cur.phase !== ctx.stepBefore.phase)) return fail('run-changed');
-          return pass('rcpt:dodge:engine.dodge=ok:cd=' + numOr(after.dodgeReady, 0).toFixed(2) + stamp(ctx.stepBefore, cur));
+          return pass('rcpt:dodge:engine.dodge=ok:cd=' + numOr(after.dodgeReady, 0).toFixed(2), structPair(ctx.stepBefore, cur));
         }
         return wait();
       },
@@ -920,7 +1049,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
           engSetAutoHunt(ctx, getEngine(), false);
           const cur = stateIdOf(getState());
           if (ctx.stepBefore && (cur.runId !== ctx.stepBefore.runId || cur.phase !== ctx.stepBefore.phase)) return fail('run-changed');
-          return pass('rcpt:auto-combat:engine.setAutoHunt=true:fsm:DUNGEON_KILL:killed=' + ctx.killBase + '->' + killed + stamp(ctx.stepBefore, cur));
+          return pass('rcpt:auto-combat:engine.setAutoHunt=true:fsm:DUNGEON_KILL:killed=' + ctx.killBase + '->' + killed, structPair(ctx.stepBefore, cur));
         }
         return wait();
       },
@@ -982,6 +1111,51 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
     if (!x) return null;
     return { runId: x.runId, buildId: x.buildId, buildExact: false, deviceId: x.deviceId, epoch: x.epoch, sessionSeq: x.sessionSeq };
   }
+  // 경량 identity snapshot 정규화 — { epoch, sessionSeq, runId, buildId, exact, deviceId? }
+  function normalizeHookIdentitySnapshot(s) {
+    if (!s || typeof s !== 'object') return null;
+    return {
+      runId: shortStr(s.runId, 128),
+      buildId: shortStr(s.buildId, 128),
+      deviceId: shortStr(s.deviceId, 64),
+      epoch: numOr(s.epoch, null),
+      sessionSeq: numOr(s.sessionSeq, null),
+      exact: s.exact === true,
+    };
+  }
+  function identityFromAny(x) {
+    if (!x || typeof x !== 'object') return null;
+    if (x.render || x.session || x.buildMeta) return hookIdentityOf(x);
+    return normalizeHookIdentitySnapshot(x);
+  }
+  function hookIdentityMissingFields(id) {
+    if (!id) return ['runId', 'epoch', 'sessionSeq', 'buildId'];
+    const missing = [];
+    if (!id.runId) missing.push('runId');
+    if (id.epoch === null || id.epoch === undefined) missing.push('epoch');
+    if (id.sessionSeq === null || id.sessionSeq === undefined) missing.push('sessionSeq');
+    if (!id.buildId) missing.push('buildId');
+    return missing;
+  }
+  // 50ms tick용 경량 신원 읽기 — 훅의 getIdentitySnapshot만 호출한다(full getReport 없음 · DOT #8000145218 P1).
+  function peekHookIdentity() {
+    if (!hook) return { available: false, source: 'no-hook', identity: null };
+    if (typeof hook.getIdentitySnapshot === 'function') {
+      callCounts.identitySnapshotCalls += 1;
+      try {
+        const id = normalizeHookIdentitySnapshot(hook.getIdentitySnapshot());
+        return { available: true, source: 'identity-snapshot', identity: id };
+      } catch {
+        return { available: true, source: 'identity-snapshot', identity: null, failed: true };
+      }
+    }
+    if (typeof hook.getReport === 'function') {
+      const hr = peekHookReport();
+      const id = hr ? hookIdentityOf(hr) : null;
+      return { available: true, source: 'report-fallback', identity: id };
+    }
+    return { available: true, source: 'unavailable', identity: null };
+  }
   function identityMatches(ctx, hri) {
     if (!ctx || !hri) return false;
     const f = ctx.hookIdentity;
@@ -993,35 +1167,45 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
     if (f.buildId !== null && hri.buildId !== null && f.buildId !== hri.buildId) return false;
     return true;
   }
-  function identityDriftOf(ctx, hr) {
+  function identityDriftOf(ctx, cur) {
     if (!ctx) return null;
-    const cur = hr ? hookIdentityOf(hr) : null;
-    if (!cur) return null;
     const frozen = ctx.hookIdentity;
     if (!frozen) {
       // 최초에 훅 신원이 없었는데(독립 실행) 도중 훅 신원이 등장 — 최초 ID 고정 원칙 위반으로 분리.
-      if (cur.runId) {
+      if (cur && cur.runId) {
         return { reason: 'capture-identity-changed', fields: ['hookAppeared'], expected: null,
           observed: { runId: cur.runId, epoch: cur.epoch, sessionSeq: cur.sessionSeq } };
       }
       return null;
     }
+    if (!cur) {
+      // 고정된 훅 신원이 도중 사라짐/누락 — 확인 불가로 보수 중단(기존 completion에 연결 금지).
+      return { reason: 'capture-identity-changed', fields: ['hookIdentityMissing'],
+        expected: { runId: frozen.runId, epoch: frozen.epoch, sessionSeq: frozen.sessionSeq, buildId: frozen.buildId }, observed: null };
+    }
     const diffs = [];
     if (frozen.runId !== null && cur.runId !== frozen.runId) diffs.push('runId');
     if (frozen.epoch !== null && cur.epoch !== null && cur.epoch !== frozen.epoch) diffs.push('epoch');
+    if (frozen.epoch !== null && cur.epoch === null) diffs.push('epoch');
     if (frozen.sessionSeq !== null && cur.sessionSeq !== null && cur.sessionSeq !== frozen.sessionSeq) diffs.push('sessionSeq');
+    if (frozen.sessionSeq !== null && cur.sessionSeq === null) diffs.push('sessionSeq');
     if (frozen.buildId !== null && cur.buildId !== null && cur.buildId !== frozen.buildId) diffs.push('buildId');
+    if (frozen.buildId !== null && cur.buildId === null) diffs.push('buildId');
     if (!diffs.length) return null;
     return { reason: 'capture-identity-changed', fields: diffs,
       expected: { runId: frozen.runId, epoch: frozen.epoch, sessionSeq: frozen.sessionSeq, buildId: frozen.buildId },
       observed: { runId: cur.runId, epoch: cur.epoch, sessionSeq: cur.sessionSeq, buildId: cur.buildId } };
   }
-  function checkIdentity(ctx, hrOverride) {
+  function checkIdentity(ctx, override) {
     if (!ctx) return null;
     if (ctx.captureIdentityMismatch) return ctx.captureIdentityMismatch;
-    let hr = hrOverride || null;
-    if (!hr) { try { hr = peekHookReport(); } catch { hr = null; } }
-    const d = identityDriftOf(ctx, hr);
+    let cur = null;
+    if (override !== undefined && override !== null) cur = identityFromAny(override);
+    else {
+      const hi = peekHookIdentity();
+      cur = hi.identity;
+    }
+    const d = identityDriftOf(ctx, cur);
     if (d) ctx.captureIdentityMismatch = d;
     return d;
   }
@@ -1034,6 +1218,10 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
     const running = ctx.phase === 'running';
     const steps = ctx.steps.map((s) => ({
       id: s.id, index: s.index, outcome: s.outcome, receiptId: s.receiptId, required: true,
+      beforeRunId: s.beforeRunId === undefined ? null : s.beforeRunId,
+      afterRunId: s.afterRunId === undefined ? null : s.afterRunId,
+      beforePhase: s.beforePhase === undefined ? null : s.beforePhase,
+      afterPhase: s.afterPhase === undefined ? null : s.afterPhase,
       startedAtMs: s.startedAtMs, endedAtMs: s.endedAtMs, reason: s.reason,
     }));
     // 최초 고정(capture identity) — rawRef/현재 훅 신원이 아니라 시작 시점에 frozen한 값만 쓴다(DOT P1-5).
@@ -1065,6 +1253,8 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
       captureIdentitySource: (ctx.hookIdentity && ctx.hookIdentity.runId) ? 'hook-render-runId' : 'attemptId-fallback-not-identity',
       captureIdentityUid: ctx.hookIdentity && ctx.hookIdentity.runId ? token(ctx.hookIdentity.runId) : null,
       captureIdentityMismatch: ctx.captureIdentityMismatch || null,
+      hookIdentityStatus: ctx.hookIdentityStatus || (ctx.hookIdentity && ctx.hookIdentity.runId ? 'frozen' : (hook ? 'invalid-missing' : 'independent-qa-no-hook')),
+      hookIdentityError: ctx.hookIdentityError || null,
       ownershipLost: !!ctx.ownershipLost,
       stage: AUTOPLAY_STAGE.stage,
       stageId: AUTOPLAY_STAGE.id,
@@ -1077,6 +1267,14 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
       isolationError: ctx.isolationError || null,
       isolationEndError: ctx.isolationEndError || null,
       isolationRestoreOk: ctx.isolationRestoreOk === undefined ? null : ctx.isolationRestoreOk,
+      restorePending: !!(ctx.isolationInfo && ctx.isolationInfo.restorePending),
+      restoreMessage: (ctx.isolationInfo && ctx.isolationInfo.restoreMessage) || ctx.restoreMessage || null,
+      instrumentation: {
+        ticks: callCounts.ticks,
+        identitySnapshotCalls: callCounts.identitySnapshotCalls,
+        hookFullReportCalls: callCounts.hookReportCalls,
+        note: 'tick 경로는 경량 identitySnapshot만 사용한다 — hook full report(getReport)는 종료/내보내기에서만 호출된다.',
+      },
       isolation: ctx.isolationInfo
         ? { ...ctx.isolationInfo, freshState: !!(ctx.isolationInfo.freshState || ctx.freshStateApplied), seed: ctx.seed }
         : (ctx.isolationError ? { kind: 'explicit-memory-save-backend', active: false, ok: false, restoreOk: false, error: ctx.isolationError } : (ctx.freshStateApplied ? { kind: 'state-only', freshState: true, seed: ctx.seed } : null)),
@@ -1089,7 +1287,10 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
       notes: [
         'attested:false — 이 보고서는 실기기 하드웨어 증명이 아니다. status:completed는 "모든 step이 실제 receipt와 함께 완료됨"을 뜻하며 통과·승인(finalPass)이 아니다.',
         '범위: 현재 시나리오는 1단계(1층 진입·이동·기본 전투·처치 1회)만 다룬다. loot/equip(전리품·장비)·귀환(return-to-town)·재진입(re-entry)·다층 진행은 아직 포함하지 않았다.',
-        'pass step은 정식 FSM intent·엔진 입력 API(cast/dodge/setMove/setAutoHunt)의 실제 반환과 before/after runId·phase 변화를 receiptId로 확인한 것만 기록한다. receipt 없는 완료 주장은 unknown으로 강등한다. 기존 상태만으로 START/이동/층 진입을 pass 처리하지 않는다.',
+        'pass step은 정식 FSM intent·엔진 입력 API(cast/dodge/setMove/setAutoHunt)의 실제 반환과 before/after runId·phase 변화를 확인한 것만 기록한다. receiptId는 짧은 증거 문자열이고 before/after runId·phase는 steps[].beforeRunId·afterRunId·beforePhase·afterPhase 구조화 필드로 따로 보존한다(긴 runId에서도 잘리지 않음). receipt 없는 완료 주장은 unknown으로 강등한다. 기존 상태만으로 START/이동/층 진입을 pass 처리하지 않는다.',
+        'ui.js render()의 queueMicrotask(() => ENTER_DUNGEON{ village:true }) 같은 호스트 자동 진입은 main.dispatch가 QA 훅에 넘긴 FSM 영수증(before/after phase·runId, 같은 세션)이 이번 실행의 정식 증거로 일치할 때만 pass로 인정한다(영수증 없는 자동 진입은 already-in-dungeon-without-entry로 실패, 중복 진입 dispatch 금지).',
+        '훅 신원이 없거나 일부(runId/epoch/sessionSeq/buildId) 누락이면 시작을 보수 중단(hook-identity-invalid)하고 기존 completion에 연결하지 않는다. 훅 자체가 없는 단위테스트만 명시적 독립 QA(hookIdentityStatus:independent-qa-no-hook, captureIdentitySource:attemptId-fallback-not-identity)로 분리한다.',
+        'restorePending(이전 store.state/backend 복원 미확인)이면 메모리 backend를 유지해 원본 write를 차단하고, 새 실행을 즉시 거부하며(status:failed, restorePending:true) 페이지 새로고침 또는 복원 재시도(retryEnd) 후 안전 종료하도록 안내한다.',
         '실패·타임아웃·취소는 status:failed|cancelled와 steps[].outcome(fail|timeout|cancelled|unknown)으로 정직하게 분리한다. backend 소유권 상실은 status:failed·endReason:backend-stolen, 캡처 신원 변경은 capture-identity-changed로 분리한다.',
         '저장 격리: save.js의 명시적 테스트 전용 메모리 backend(소유권 token 잠금)로만 읽기·쓰기·삭제하며 localStorage 원본 키(sw:save:v1·.bak)는 읽지도·쓰지도·삭제하지도 않는다(원본 복사/복원·프로토타입 패치 없음). begin은 기존 state clone 확인 전 거부하고, 종료 시 이전 store.state 복원 성공을 확인한 뒤에만 backend를 원복한다. 복원 실패 시 메모리 backend를 유지해 원본 write를 차단하고 status:failed·endReason:isolation-restore-failed로 보고한다. 모든 tick/action 전에 verify()로 소유권을 확인한다.',
         '시작 조건: 기존 state가 TITLE일 때만 시작한다(실게임 syncDungeon 안전성). 다른 phase에서는 started:false·endReason:not-title-phase로 거부한다.',
@@ -1099,7 +1300,12 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
     };
   }
   function peekHookReport() {
-    try { if (hook && typeof hook.getReport === 'function') return hook.getReport(); } catch { /* noop */ }
+    try {
+      if (hook && typeof hook.getReport === 'function') {
+        callCounts.hookReportCalls += 1;
+        return hook.getReport();
+      }
+    } catch { /* noop */ }
     return null;
   }
   function idleReport() {
@@ -1160,12 +1366,19 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
     } else {
       reason = (typeof rec.reference === 'string' && rec.reference) ? rec.reference : outcome;
     }
+    const curId = stateIdOf(getState());
+    const sb = ctx.stepBefore || null;
+    const ps = ctx.pendingStructured || null;
+    const struct = ps || structPair(sb, curId);
     ctx.steps.push({
       id: rec.id, index: ctx.steps.length,
       outcome: receiptId || outcome !== 'pass' ? outcome : 'unknown',
-      receiptId, startedAtMs: startedAt, endedAtMs: endedAt, reason,
+      receiptId,
+      beforeRunId: struct.beforeRunId, afterRunId: struct.afterRunId,
+      beforePhase: struct.beforePhase, afterPhase: struct.afterPhase,
+      startedAtMs: startedAt, endedAtMs: endedAt, reason,
     });
-    ctx.token = null; ctx.active = null; ctx.stepStartedAt = null; ctx.enterError = null;
+    ctx.token = null; ctx.active = null; ctx.stepStartedAt = null; ctx.enterError = null; ctx.pendingStructured = null;
     return true;
   }
   function finalize(kind, endReason, opts = {}) {
@@ -1193,11 +1406,11 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
     } else {
       // 종료 직전에도 capture identity 확인 — 완료와 동시에 훅 epoch가 바뀐 경우 완료 주장 금지(DOT P1-5).
       try {
-        const hrNow = peekHookReport();
-        const driftNow = identityDriftOf(ctx, hrNow);
+        const hiNow = peekHookIdentity();
+        const driftNow = identityDriftOf(ctx, hiNow.identity);
         if (driftNow && !ctx.captureIdentityMismatch) {
           ctx.captureIdentityMismatch = driftNow;
-          if (ctx.status === 'completed' || ctx.status === 'cancelled') { ctx.status = 'failed'; ctx.endReason = 'capture-identity-changed'; ctx.cancelled = false; }
+          if (ctx.status === 'completed' || ctx.status === 'cancelled') { ctx.status = 'failed'; ctx.endReason = driftNow.reason || 'capture-identity-changed'; ctx.cancelled = false; }
         }
       } catch { /* noop */ }
       // 엔진 입력 정지(멱등 — setMove(0,0)·setAutoHunt(false))
@@ -1231,8 +1444,8 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
           } else {
             if (ctx.status === 'completed' || ctx.status === 'cancelled') { ctx.status = 'failed'; ctx.endReason = 'isolation-restore-failed'; ctx.cancelled = false; }
             else if (ctx.endReason !== 'isolation-restore-failed') ctx.endReason = 'isolation-restore-failed';
-            // backend 유지(원본 write 차단) 정직 표기
-            ctx.isolationInfo = { ...ctx.isolationInfo, active: !!(snapIso && snapIso.active), explicitBackend: !!(snapIso && snapIso.explicitBackend), restorePending: true };
+            // backend 유지(원본 write 차단) 정직 표기 + restorePending 안내
+            ctx.isolationInfo = { ...ctx.isolationInfo, active: !!(snapIso && snapIso.active), explicitBackend: !!(snapIso && snapIso.explicitBackend), restorePending: true, restoreMessage: (snapIso && snapIso.restoreMessage) || ctx.isolationInfo.restoreMessage || '저장 복원이 완료되지 않았습니다. 새 실행이 거부됩니다 — 새로고침하거나 복원을 재시도해 안전하게 종료하세요.' };
           }
         }
       }
@@ -1267,25 +1480,40 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
       token: null, stepIndex: -1, stepStartedAt: null, active: null, steps: [],
       overlaysDismissed: 0, dbgCache: null, dbgAt: -100000,
       captureRunId: null, hookBuildId: null, hookDeviceId: null, hookIdentity: null,
+      hookIdentityStatus: hook ? 'invalid-missing' : 'independent-qa-no-hook', hookIdentityError: null,
       captureIdentityMismatch: null, ownershipLost: false, actionCount: 0, stepBefore: null,
+      hostReceiptBaseline: 0, villageHostReceipt: null, pendingStructured: null,
       isolationInfo: null, isolationEnd: null, isolationBegan: false, isolationRestoreOk: null,
-      isolationError: null, isolationEndError: null, startFailure: null,
+      isolationError: null, isolationEndError: null, startFailure: null, restorePending: false, restoreMessage: null,
       attachable: null, finalReport: null,
     };
-    // 훅 보고서 신원(있으면) — 시작 시점에 고정한다(최초 runId/epoch 고정 · DOT P1-5).
+    // 훅 신원 — 경량 identitySnapshot에서 읽어 시작 시점에 고정한다(최초 runId/epoch 고정 · DOT P1-5).
+    //  · 훅이 있는데 신원이 없거나 일부(runId/epoch/sessionSeq/buildId) 누락이면 확인 불가 — 시작 시 보수 중단.
     try {
-      const hr = peekHookReport();
-      const hri = hookIdentityOf(hr);
-      if (hri) {
-        ctx.hookIdentity = { ...hri };
-        ctx.captureRunId = hri.runId; ctx.hookBuildId = hri.buildId; ctx.hookDeviceId = hri.deviceId;
+      if (hook) {
+        const hi = peekHookIdentity();
+        const id = hi.identity;
+        const missing = hookIdentityMissingFields(id);
+        if (!id || missing.length === 4) {
+          ctx.hookIdentityStatus = 'invalid-missing';
+          ctx.hookIdentityError = { reason: 'hook-identity-missing', source: hi.source, missing };
+        } else if (missing.length) {
+          ctx.hookIdentityStatus = 'invalid-partial';
+          ctx.hookIdentityError = { reason: 'hook-identity-partial', source: hi.source, missing };
+        } else {
+          ctx.hookIdentity = { runId: id.runId, buildId: id.buildId, deviceId: id.deviceId, epoch: id.epoch, sessionSeq: id.sessionSeq };
+          ctx.captureRunId = id.runId; ctx.hookBuildId = id.buildId; ctx.hookDeviceId = id.deviceId;
+          ctx.hookIdentityStatus = 'frozen';
+        }
       }
-    } catch { /* noop */ }
+    } catch { ctx.hookIdentityStatus = 'invalid-missing'; ctx.hookIdentityError = { reason: 'hook-identity-missing', source: 'exception', missing: ['runId', 'epoch', 'sessionSeq', 'buildId'] }; }
+    ctx.hostReceiptBaseline = latestHostReceiptSeq(); // 시작 전 영수증은 이번 run 증거가 아니다
     return ctx;
   }
 
   function abortOwnedFailure(ctx, t, endReason, opts = {}) {
     if (!ctx || ctx.phase !== 'running') return;
+    ctx.pendingStructured = null;
     try {
       const snap = ctx.runner.snapshot();
       if (snap.state === 'running' && ctx.token) {
@@ -1337,8 +1565,10 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
     }
     let rawRef = null;
     try {
-      const hr = peekHookReport();
-      if (hr && ctx.hookIdentity && identityMatches(ctx, hookIdentityOf(hr))) rawRef = buildRawCaptureRef(hr);
+      if (ctx.hookIdentity) { // 신원이 고정된 경우에만 종료 시 full report 1회(없으면 연결할 capture 자체가 없다)
+        const hr = peekHookReport();
+        if (hr && identityMatches(ctx, hookIdentityOf(hr))) rawRef = buildRawCaptureRef(hr);
+      }
     } catch { rawRef = null; }
     ctx.finalReport = buildReportBody(ctx, rawRef);
     ctx.attachable = ctx.finalReport;
@@ -1353,6 +1583,21 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
     }
     if (!game || typeof game.getState !== 'function' || typeof game.dispatch !== 'function') {
       return { started: false, reason: 'game-api-unavailable', status: 'idle' };
+    }
+    // 0-a) restorePending — 이전 복원 미확인 상태면 어떤 조건보다 먼저 새 실행을 즉시 거부(안전 종료/재시도 안내).
+    if (isolation && typeof isolation.snapshot === 'function') {
+      let snapIso = null;
+      try { snapIso = isolation.snapshot(); } catch { snapIso = null; }
+      if (snapIso && snapIso.restorePending) {
+        const ctxRp = createRunCtx(t);
+        run = ctxRp; finishedReport = null;
+        ctxRp.isolationInfo = { ...snapIso, ok: false };
+        ctxRp.restorePending = true;
+        ctxRp.restoreMessage = snapIso.restoreMessage || RESTORE_PENDING_MESSAGE;
+        ctxRp.isolationError = 'restore-pending-retry-required';
+        failBeforeStart(ctxRp, 'isolation-failed', ctxRp.isolationError);
+        return { started: false, alreadyRunning: false, attemptId: ctxRp.attemptId, status: 'failed', endReason: 'isolation-failed', reason: 'isolation-failed', isolationError: ctxRp.isolationError, restorePending: true, restoreMessage: ctxRp.restoreMessage };
+      }
     }
     // 0) TITLE 전용 시작 가드 — 실게임 syncDungeon은 다른 run.id에서 runtime을 초기화하므로
     //    진행 중 state(HUB/DUNGEON 등)에서 시작하면 state JSON 복원만으로 원래 전투를 되돌릴 수 없다.
@@ -1371,6 +1616,14 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
     finishedReport = null;
     const store = game && typeof game.getStore === 'function' ? game.getStore() : null;
 
+    // 0-b) 훅 신원 부재/부분 누락 — 확인 불가로 보수 중단(기존 completion에 연결 금지 · 시작 전 입력 0)
+    if (ctx.hookIdentityError) {
+      const hie = ctx.hookIdentityError;
+      const detail = (hie.reason || 'hook-identity-missing') + (Array.isArray(hie.missing) && hie.missing.length ? ':' + hie.missing.join(',') : '');
+      failBeforeStart(ctx, 'hook-identity-invalid', detail);
+      return { started: false, alreadyRunning: false, attemptId: ctx.attemptId, status: 'failed', endReason: 'hook-identity-invalid', reason: 'hook-identity-invalid', hookIdentityError: hie };
+    }
+
     // 1) 저장 격리 begin — 실패/예외면 절대 started:true 금지 · fresh state·입력·엔진 동작 0
     if (isolation) {
       if (typeof isolation.begin !== 'function') {
@@ -1382,8 +1635,12 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         const info = isolation.begin(store, ctx.seed);
         if (!info || info.ok === false || info.active === false) {
           ctx.isolationError = (info && (info.beginError || info.error)) || 'isolation-begin-returned-inactive';
+          if (info) {
+            ctx.isolationInfo = { ...info, ok: false }; // restorePending/restoreMessage 표기를 보고서에 보존
+            if (info.restorePending) { ctx.restorePending = true; ctx.restoreMessage = info.restoreMessage || '저장 복원이 완료되지 않았습니다. 새 실행이 거부됩니다 — 새로고침하거나 복원을 재시도해 안전하게 종료하세요.'; }
+          }
           failBeforeStart(ctx, 'isolation-failed', ctx.isolationError);
-          return { started: false, alreadyRunning: false, attemptId: ctx.attemptId, status: 'failed', endReason: 'isolation-failed', reason: 'isolation-failed', isolationError: ctx.isolationError };
+          return { started: false, alreadyRunning: false, attemptId: ctx.attemptId, status: 'failed', endReason: 'isolation-failed', reason: 'isolation-failed', isolationError: ctx.isolationError, restorePending: !!ctx.restorePending, restoreMessage: ctx.restoreMessage || null };
         }
         ctx.isolationBegan = true;
         ctx.isolationInfo = info;
@@ -1428,16 +1685,19 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
     if (!run || run.phase !== 'running') return snapshot();
     const ctx = run;
     const t = clock();
-    // 모든 실제 tick 전에 backend 소유권 + capture identity 확인(DOT P0-2 · P1-5).
+    callCounts.ticks += 1;
+    // 모든 실제 tick 전에 backend 소유권 + capture identity 확인(DOT P0-2 · P1-5) — 경량 identitySnapshot만 사용.
     if (!ownershipOk(ctx)) { abortOwnedFailure(ctx, t, 'backend-stolen', { stolen: true }); return snapshot(); }
-    if (checkIdentity(ctx)) { abortOwnedFailure(ctx, t, 'capture-identity-changed'); return snapshot(); }
+    let drift = checkIdentity(ctx);
+    if (drift) { abortOwnedFailure(ctx, t, drift.reason || 'capture-identity-changed'); return snapshot(); }
     try {
       if (!ctx.token) {
         const snap = ctx.runner.snapshot();
         if (snap.state === 'ready') {
           beginStep(ctx, t);
           if (!ownershipOk(ctx)) { abortOwnedFailure(ctx, t, 'backend-stolen', { stolen: true }); return snapshot(); }
-          if (checkIdentity(ctx)) { abortOwnedFailure(ctx, t, 'capture-identity-changed'); return snapshot(); }
+          drift = checkIdentity(ctx);
+          if (drift) { abortOwnedFailure(ctx, t, drift.reason || 'capture-identity-changed'); return snapshot(); }
         }
         else if (snap.state === 'completed') { finalize('completed', 'all-steps-passed'); return snapshot(); }
         else if (snap.state === 'blocked') { finalize('failed', blockedEndReason(ctx)); return snapshot(); }
@@ -1448,6 +1708,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         if (!ownershipOk(ctx)) { abortOwnedFailure(ctx, t, 'backend-stolen', { stolen: true }); return snapshot(); }
         const timedOut = ctx.runner.tick(t);
         if (timedOut) {
+          ctx.pendingStructured = null;
           absorbRecord(ctx, t);
           finalize('failed', 'step-timeout');
           return snapshot();
@@ -1459,8 +1720,10 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         }
         // action 수행 중 backend가 바뀌었으면 그 결과를 절대 반영하지 않고 즉시 안전 종료.
         if (ctx.ownershipLost || !ownershipOk(ctx)) { abortOwnedFailure(ctx, t, 'backend-stolen', { stolen: true }); return snapshot(); }
-        if (checkIdentity(ctx)) { abortOwnedFailure(ctx, t, 'capture-identity-changed'); return snapshot(); }
+        drift = checkIdentity(ctx);
+        if (drift) { abortOwnedFailure(ctx, t, drift.reason || 'capture-identity-changed'); return snapshot(); }
         if (result && result.done) {
+          ctx.pendingStructured = result.structured || structPair(ctx.stepBefore, stateIdOf(getState()));
           let outcome = result.outcome || (result.ok ? 'pass' : 'fail');
           if (!AUTOPLAY_STEP_OUTCOMES.includes(outcome) || outcome === 'timeout' || outcome === 'cancelled') outcome = 'unknown';
           let reference = null;
@@ -1540,7 +1803,10 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
   function getReport() {
     if (run && run.phase === 'running') {
       if (!ownershipOk(run)) { abortOwnedFailure(run, clock(), 'backend-stolen', { stolen: true }); }
-      else if (checkIdentity(run)) { abortOwnedFailure(run, clock(), 'capture-identity-changed'); }
+      else {
+        const drift = checkIdentity(run);
+        if (drift) abortOwnedFailure(run, clock(), drift.reason || 'capture-identity-changed');
+      }
     }
     return cloneJson(reportSnapshotNow());
   }
@@ -1558,7 +1824,10 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
     try { devqaReport = hook && typeof hook.getReport === 'function' ? hook.getReport() : null; } catch { devqaReport = null; }
     if (run && run.phase === 'running') {
       if (!ownershipOk(run)) { abortOwnedFailure(run, clock(), 'backend-stolen', { stolen: true }); }
-      else if (checkIdentity(run, devqaReport)) { abortOwnedFailure(run, clock(), 'capture-identity-changed'); }
+      else {
+        const drift = checkIdentity(run, devqaReport);
+        if (drift) abortOwnedFailure(run, clock(), drift.reason || 'capture-identity-changed');
+      }
     }
     let autoplayReport;
     if (run && run.phase === 'running') {

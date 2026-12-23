@@ -76,6 +76,43 @@ async function main() {
     Save.save(state);
   }
 
+  // Device QA(?devqa=1) 전용 호스트 FSM 영수증 — dispatch 성공/실패 직후 before/after를 기록하고,
+  // 설치된 QA 훅이 있으면 그쪽으로도 넘긴다. QA 미사용 시 게임 동작에 영향 없음.
+  const qaHostReceipts = [];
+  let qaHostReceiptSeq = 0;
+  function qaStateId(s) {
+    try {
+      const r = s && s.rpg && s.rpg.dungeon ? s.rpg.dungeon.activeRun : null;
+      return {
+        phase: s && typeof s.phase === 'string' ? s.phase : null,
+        runId: r && r.id != null ? String(r.id).slice(0, 128) : null,
+        floor: r && Number.isFinite(Number(r.floor)) ? Number(r.floor) : null,
+      };
+    } catch { return { phase: null, runId: null, floor: null }; }
+  }
+  function noteHostDispatch(intent, ok, before, after) {
+    try {
+      const rec = {
+        seq: ++qaHostReceiptSeq,
+        source: 'main.dispatch',
+        type: intent && typeof intent.type === 'string' ? intent.type : null,
+        village: !!(intent && intent.village === true),
+        floor: intent && intent.floor !== undefined && intent.floor !== null && Number.isFinite(Number(intent.floor)) ? Number(intent.floor) : null,
+        ok: !!ok,
+        before: before || qaStateId(store.state),
+        after: after || qaStateId(store.state),
+        at: Date.now(),
+      };
+      qaHostReceipts.push(rec);
+      while (qaHostReceipts.length > 128) qaHostReceipts.shift();
+      const qa = window.__DARKSALT_DEVQA__;
+      if (qa && typeof qa.noteHostDispatch === 'function') qa.noteHostDispatch(rec);
+    } catch { /* QA 통지 실패는 게임에 영향 없음 */ }
+  }
+  function getHostDispatchReceipts() {
+    return qaHostReceipts.map((r) => ({ ...r, before: { ...r.before }, after: { ...r.after } }));
+  }
+
   function dispatch(intent) {
     const st = store.state;
     if (intent.type === 'SET_HERO_CLASS') {
@@ -140,15 +177,18 @@ async function main() {
       store.set(createInitialState(newSeed(), ctx));
       return true;
     }
+    const beforeId = qaStateId(st);
     const res = store.run(() => reduce(st, intent, ctx));
     if (!res.ok) {
       // v88 — 자동 시도(합동 콤보 등)의 실패는 silent 로 표시해 오류 토스트를 띄우지 않는다.
       if (!res.silent) { toast(res.reason || '지금은 할 수 없습니다.'); play('tap'); }
+      noteHostDispatch(intent, false, beforeId, qaStateId(store.state));
       return false;
     }
     store.set(res.state);
     handleEffects(res.effects);
     persist(res.state);
+    noteHostDispatch(intent, true, beforeId, qaStateId(store.state));
     return true;
   }
 
@@ -198,6 +238,7 @@ async function main() {
     store,
     world,
     play,
+    getHostDispatchReceipts,
     get dungeon() { return getDungeonEngine(); },
   };
 
