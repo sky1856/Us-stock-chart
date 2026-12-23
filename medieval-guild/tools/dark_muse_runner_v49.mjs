@@ -1,8 +1,11 @@
 #!/usr/bin/env node
-// Dark Muse Engine v2.9.4 — standalone CLI entry point for CHOCO.
+// Dark Muse Engine v2.9.5 — standalone CLI entry point for CHOCO.
 // Usage:
 //   node medieval-guild/tools/dark_muse_runner_v49.mjs --instruction instruction.txt --out out-job1
 //   node medieval-guild/tools/dark_muse_runner_v49.mjs --text "block: my_block pure" --out out-job1 [--dry-run]
+// v2.9.5 (Node 20 ESM): published tree also contains scoped
+// src/rpg/package.json + qa/package.json ({"type":"module"}) so the
+// generated .js QA runs on Node 20 without syntax detection.
 // Output policy (v2.9.4, AstraGPT item 2): --out must be a NEW per-job
 // directory that does not exist yet (existing file/dir/symlink, including a
 // broken symlink, is rejected and never overwritten). Its parent must

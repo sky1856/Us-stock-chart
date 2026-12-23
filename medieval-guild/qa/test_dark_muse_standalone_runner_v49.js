@@ -14,7 +14,7 @@ import {
 let n = 0; const t = (name, fn) => { fn(); n += 1; console.log(`ok ${n} ${name}`); };
 
 t('meta', () => {
-  assert.equal(ENGINE_VERSION, '2.9.4');
+  assert.equal(ENGINE_VERSION, '2.9.5');
   assert.equal(BLOCK_META.kind, 'pure');
   assert.equal(Object.isFrozen(BLOCK_META), true);
   assert.equal(SAFETY_RULES.autoMerge, false);
@@ -88,12 +88,31 @@ t('audit passes generated', () => {
   const a = generateArtifacts(b);
   assert.equal(auditSources(a.files).passed, true);
 });
+t('generated tree ships scoped package.json for Node 20 ESM', () => {
+  const b = buildBlueprint(parseInstruction('block: reward_ledger'));
+  const a = generateArtifacts(b);
+  assert.deepEqual(a.files.map((f) => f.path), [
+    'medieval-guild/src/rpg/reward_ledger_v49.js',
+    'medieval-guild/qa/test_reward_ledger_v49.js',
+    'medieval-guild/src/rpg/package.json',
+    'medieval-guild/qa/package.json',
+  ]);
+  for (const f of a.files.filter((x) => x.path.endsWith('/package.json'))) {
+    assert.equal(JSON.parse(f.content).type, 'module');
+  }
+  // 반례: type이 module이 아닌 package.json은 감사에서 걸린다.
+  const bad = auditSources([{ path: 'medieval-guild/qa/package.json', content: '{"type":"commonjs"}' }]);
+  assert.equal(bad.passed, false);
+  assert.equal(bad.findings[0].check, 'package-type');
+  const broken = auditSources([{ path: 'medieval-guild/qa/package.json', content: 'not json' }]);
+  assert.equal(broken.passed, false);
+});
 t('run ok end to end', () => {
   const r = runStandalone({ instructionText: 'block: reward_ledger pure' });
-  assert.equal(r.status, 'ok'); assert.equal(r.files.length, 2);
+  assert.equal(r.status, 'ok'); assert.equal(r.files.length, 4);
   const report = JSON.parse(r.reportJson);
   assert.equal(report.mergeAllowed, false);
-  assert.equal(report.engineVersion, '2.9.4');
+  assert.equal(report.engineVersion, '2.9.5');
 });
 t('run hold on bad instruction', () => {
   const r = runStandalone({ instructionText: 'hello' });
@@ -146,6 +165,8 @@ t('cli e2e writes files and dry-run writes nothing', () => {
     execFileSync(process.execPath, [cli, '--text', 'block: reward_ledger pure', '--out', 'out'], { cwd: tmp, encoding: 'utf8' });
     assert.ok(fs.existsSync(path.join(out, 'medieval-guild/src/rpg/reward_ledger_v49.js')));
     assert.ok(fs.existsSync(path.join(out, 'medieval-guild/qa/test_reward_ledger_v49.js')));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(out, 'medieval-guild/src/rpg/package.json'), 'utf8')).type, 'module');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(out, 'medieval-guild/qa/package.json'), 'utf8')).type, 'module');
     const report = JSON.parse(fs.readFileSync(path.join(out, 'dark_muse_run_report.json'), 'utf8'));
     assert.equal(report.status, 'ok');
     assert.equal(report.rulesImplemented, false);
@@ -175,7 +196,7 @@ t('e2e success report matches files and stdout', () => {
     const stdoutReport = JSON.parse(r.stdout);
     const fileReport = JSON.parse(fs.readFileSync(path.join(tmp, 'job1/dark_muse_run_report.json'), 'utf8'));
     assert.deepEqual(fileReport, stdoutReport);
-    assert.equal(fileReport.engineVersion, '2.9.4');
+    assert.equal(fileReport.engineVersion, '2.9.5');
     assert.equal(fileReport.status, 'ok');
     assert.equal(fileReport.rulesImplemented, false);
     assert.equal(fileReport.implementation, 'skeleton');
