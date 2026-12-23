@@ -16,6 +16,8 @@
 // 13) 박지훈 님 지시 — 중복 HP/MP 하단 구슬(오브) 제거 + null 안전 + 상단 아셀 HP/MP 바 유지
 // 14) 박지훈 님 확정 + DOT P0 UX #7993590242 — 상단 HP/MP 바(.dg-mhud) 데스크톱에서도 항상 표시 · 데스크톱/모바일 겹침 0 계약
 // 15) DOT RECHECK #7993559286 — marker/observer 수명주기(attach/detach · 100회 enter/leave 누수 0) + 동적 .dg-vlabel rect 분리
+// 16) ?v=89 후속 — 모바일 물약 벨트(Z/X/C/V) 숨김 · 중복 원형 몹 레이더(.dg-v48-radar) 숨김
+// 17) ?v=89 후속 보완 (DOT HOLD #7995000844) — HUD .dg-belt 숨김 유지 + 모험→벨트 터치 [사용]으로 산 물약 1탭 사용(중복 차감 0) + PC 유지
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -24,6 +26,9 @@ import * as Entry from '../src/dungeon/entry_safety_v49.js';
 import * as Pause from '../src/dungeon/ui_pause_gate_v49.js';
 import * as SC from '../src/dungeon/act1_story_cinematics_v49.js';
 import * as Lifecycle from '../src/dungeon/marker_lifecycle_v49.js';
+import { createInitialState } from '../src/state.js';
+import { reduce as reduceFsm } from '../src/fsm.js';
+import * as TownPortalBelt from '../src/rpg/town_portal_belt.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MG = path.resolve(HERE, '..');
@@ -32,6 +37,7 @@ const ui = readFileSync(path.join(MG, 'src/dungeon_ui.js'), 'utf8');
 const d3 = readFileSync(path.join(MG, 'src/dungeon3d.js'), 'utf8');
 const bridge = readFileSync(path.join(MG, 'src/dungeon/act1_full_bridge_v48.js'), 'utf8');
 const rulesSrc = readFileSync(path.join(MG, 'src/dungeon/rules.js'), 'utf8');
+const fsmSrc = readFileSync(path.join(MG, 'src/fsm.js'), 'utf8');
 const idx = readFileSync(path.join(MG, 'index.html'), 'utf8');
 
 let pass = 0, fail = 0;
@@ -467,6 +473,101 @@ const between = (src, start, end) => { const a = src.indexOf(start); if (a < 0) 
     check('v87CollectDynamicLabelBlockers: .dg-vlabel 매 프레임 실측 — 캐시(at/캐시 조회) 없음', dynFn.indexOf("querySelectorAll('.dg-vlabel')") >= 0 && dynFn.indexOf('cache.at') < 0 && dynFn.indexOf('V87_BLOCKER_CACHE_MS') < 0);
     check('v48UpdateMarkers: 캐시 복사본 + 이번 프레임 라벨 rect 합류', upd.indexOf('const blockers = v87CollectMarkerBlockers().slice();') >= 0 && upd.indexOf('v87CollectDynamicLabelBlockers();') >= 0 && upd.indexOf('blockers.push(dynLabels[di]);') >= 0);
   }
+}
+
+/* ── 16) ?v=89 후속 — 모바일 물약 벨트(Z/X/C/V) 숨김 · 중복 원형 몹 레이더(.dg-v48-radar) 숨김 ── */
+{
+  // 16-1) .dg-belt — 박지훈 님 지시 "폰에선 지워". 모바일/터치 미디어쿼리에서만 display:none !important, PC(fine pointer)는 기존대로 표시.
+  const beltHideIdx = css.indexOf('.dg-belt { display: none !important; }');
+  const beltHideMq = beltHideIdx >= 0 ? css.lastIndexOf('@media', beltHideIdx) : -1;
+  const beltHideHead = beltHideMq >= 0 ? css.slice(beltHideMq, css.indexOf('{', beltHideMq)) : '';
+  check('모바일 .dg-belt 숨김 규칙(display:none !important)', beltHideIdx >= 0);
+  check('벨트 숨김은 모바일/터치 미디어쿼리 안(<=960px · max-height 560px · coarse)', beltHideHead.includes('(max-width: 960px)') && beltHideHead.includes('(max-height: 560px)') && beltHideHead.includes('(pointer: coarse)'));
+  check('PC 기본 .dg-belt 은 display:flex 유지(모바일 밖에서 숨김 0)', /^\.dg-belt\{position:absolute;[^}]*display:flex;/m.test(css) && !/^\.dg-belt\{[^}]*display\s*:\s*none/m.test(css.slice(0, Math.max(0, beltHideMq))));
+  check('벨트 JS null 안전(els.belt 없으면 return · hidden 토글 유지)', ui.indexOf('function renderBelt(st, h) {\n  if (!els.belt) return;') >= 0 && ui.indexOf('els.belt.hidden = !inDungeon;') >= 0);
+  check('벨트 JS: 숨겨진 벨트는 마커 블로커에서 자동 제외(display:none 스킵)', d3.indexOf("if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) return;") >= 0 && d3.indexOf("const V87_MARKER_BLOCKERS = '#a1v48Chip, #dgQuest, .dg-minimap, .dg-mhud, .dg-party, .dg-tut, .dg-vact, .dg-interact, .dg-belt, .dg-topbar';") >= 0);
+
+  // 16-2) .dg-v48-radar — 우상단 미니맵(#dgMinimap)과 중복되는 2번째 원형 몹 레이더. 모바일에서만 숨김(PC 는 유지).
+  const radarHideIdx = css.indexOf('#dungeon .dg-v48-radar { display: none !important; }');
+  const radarHideMq = radarHideIdx >= 0 ? css.lastIndexOf('@media', radarHideIdx) : -1;
+  const radarHideHead = radarHideMq >= 0 ? css.slice(radarHideMq, css.indexOf('{', radarHideMq)) : '';
+  check('모바일 .dg-v48-radar 숨김 규칙(display:none !important)', radarHideIdx >= 0);
+  check('레이더 숨김은 모바일/터치 미디어쿼리 안(<=960px · max-height 560px · coarse)', radarHideHead.includes('(max-width: 960px)') && radarHideHead.includes('(max-height: 560px)') && radarHideHead.includes('(pointer: coarse)'));
+  check('레이더 정체: createMinimapRadar → canvas.dg-v48-radar 240×240 · 표시 112×112(우 8 · 상 128, 모바일 티어)', d3.indexOf('V48.radar = SpatialUiV48.createMinimapRadar({ capacity: 128, rangeMeters: 40, updateHz: 10, radiusPx: MOBILE_TIER ? 46 : 56 });') >= 0 && d3.indexOf("rc.className = 'dg-v48-radar'; rc.width = 240; rc.height = 240;") >= 0 && d3.indexOf("'px;width:112px;height:112px;pointer-events:none;z-index:7;border-radius:50%;background:rgba(8,10,16,.58);border:1px solid rgba(150,128,82,.55);opacity:.94;'") >= 0 && d3.indexOf("'position:absolute;right:' + (MOBILE_TIER ? 8 : 12) + 'px;top:' + (MOBILE_TIER ? 128 : 168) + 'px;") >= 0);
+  check('레이더 JS: 모바일 판정 = CSS 와 같은 미디어쿼리 · wantHide(마을) || 모바일', d3.indexOf('function v89IsMobileRadarHidden()') >= 0 && d3.indexOf("window.matchMedia('(max-width: 960px), (max-height: 560px), (pointer: coarse)').matches") >= 0 && d3.indexOf('const wantHide = !!(cfg && cfg.isVillage) || v89IsMobileRadarHidden();') >= 0);
+  check('레이더 JS null 안전: radarEl 없어도 숨김 판정 후 early return · 숨김 중 2D 페인트 생략', d3.indexOf('if (V48.radarEl) {\n        const disp = wantHide ?') >= 0 && between(d3, 'function v48UpdateRadar(', 'function v48ResetFloor').indexOf('if (wantHide) return;') >= 0 && between(d3, 'function v48UpdateRadar(', 'function v48ResetFloor').indexOf('if (V48.radarEl.style.display !== disp) V48.radarEl.style.display = disp;') >= 0);
+  check('중복 근거: 미니맵(#dgMinimap)이 이미 적·플레이어를 표시한다', ui.indexOf('for (const e of h.minimap.enemies) {') >= 0 && ui.indexOf('// 플레이어 — 방향 화살표') >= 0 && ui.indexOf('id="dgMinimap"') >= 0);
+}
+
+/* ── 17) ?v=89 후속 보완 (DOT HOLD #7995000844) — 모바일 HUD 벨트 숨김은 유지, 모험→벨트 터치 [사용]으로 산 물약 1탭 사용 ── */
+{
+  // 17-1) HUD .dg-belt 숨김 유지(모바일/터치) + PC 유지
+  const beltHideIdx = css.indexOf('.dg-belt { display: none !important; }');
+  const beltHideMq = beltHideIdx >= 0 ? css.lastIndexOf('@media', beltHideIdx) : -1;
+  const beltHideHead = beltHideMq >= 0 ? css.slice(beltHideMq, css.indexOf('{', beltHideMq)) : '';
+  check('HUD .dg-belt 모바일 숨김 유지 — 모바일/터치 미디어쿼리 안 display:none !important', beltHideIdx >= 0 && beltHideHead.includes('(max-width: 960px)') && beltHideHead.includes('(max-height: 560px)') && beltHideHead.includes('(pointer: coarse)'));
+  check('PC .dg-belt display:flex 유지 + HUD 4칸 belt-use 마크업·키 Z/X/C/V 그대로', /^\.dg-belt\{position:absolute;[^}]*display:flex;/m.test(css.slice(0, Math.max(0, beltHideMq))) && ui.indexOf('class="dg-belt-slot ${b ? \'\' : \'empty\'}" data-dg-act="belt-use" data-slot="${i}"') >= 0 && d3.indexOf("if (code === 'KeyZ') onIntent({ type: 'GUILD_BELT_USE', hotkey: '1' });") >= 0 && d3.indexOf("else if (code === 'KeyX') onIntent({ type: 'GUILD_BELT_USE', hotkey: '2' });") >= 0 && d3.indexOf("else if (code === 'KeyC') onIntent({ type: 'GUILD_BELT_USE', hotkey: '3' });") >= 0 && d3.indexOf("else if (code === 'KeyV') onIntent({ type: 'GUILD_BELT_USE', hotkey: '4' });") >= 0);
+
+  // 17-2) 모험 → 벨트 드로어: 보유 슬롯마다 터치 [사용] 버튼 (data-dg-act='belt-use' · data-slot)
+  const drawerBelt = between(ui, '/* 9) 벨트·타운 포탈 */', 'const stockBtns =');
+  check('드로어 벨트: 보유 슬롯에 data-dg-act="belt-use" data-slot [사용] 버튼 · 빈 슬롯은 비면 표시', drawerBelt.indexOf('if (!b) return `<span class="dg-orb-pill">${i + 1}: 비면</span>`;') >= 0 && drawerBelt.indexOf('class="dg-btn primary dg-belt-use" data-dg-act="belt-use" data-slot="${i}" data-belt-src="drawer"') >= 0 && drawerBelt.indexOf('>사용</button></span>') >= 0);
+  check('드로어 [사용] 버튼: 던전 floor>=1 · 승패 전에만 활성(그 외 disabled) — fsm can()과 동일', drawerBelt.indexOf("const canBeltUse = st.phase === 'DUNGEON' && !!ar && ar.floor >= 1 && !ar.victory && !ar.defeated;") >= 0 && drawerBelt.indexOf("${canBeltUse ? '' : 'disabled'}") >= 0);
+  check('fsm can(GUILD_BELT_USE): DUNGEON · floor>=1 · !victory · !defeated', between(fsmSrc, "case 'GUILD_BELT_USE': {", "case 'GUILD_TOWN_PORTAL': {").indexOf("state.phase !== 'DUNGEON' || !run || run.floor < 1") >= 0);
+  check('belt-use 액션은 GUILD_BELT_USE slot 하나만 디스패치(이중 발사 없음)', ui.indexOf("case 'belt-use': env.dispatch({ type: 'GUILD_BELT_USE', slot: Number(data.slot) }); break;") >= 0);
+  check('터치 1탭 1회 발사 가드: touchend preventDefault + 500ms 고스트 click 무시', ui.indexOf('if (tapNow() - lastTouchTapAt < 500) return;') >= 0 && ui.indexOf("lastTouchTapAt = tapNow();\n    if (e.cancelable) e.preventDefault(); // iOS 고스트 click 억제(위 500ms 무시와 이중 방어)\n    activateFrom(t);") >= 0);
+  check('CSS: 드로어 [사용] 터치 크기 40px 이상(모바일/터치) + pill 레이아웃', css.indexOf('.dg-orb-pill.dg-belt-pill{display:inline-flex;') >= 0 && css.indexOf('.dg-belt-use { min-height: 40px; min-width: 64px; padding: 0 14px; font-size: 11.5px; }') >= 0);
+
+  // 17-3) 기능(fsm reduce): 폰 터치 [사용](slot 0..2)으로 활력·상급 치유·마나 물약 1개씩만 소모 · 중복 차감 0
+  const B = JSON.parse(readFileSync(path.join(MG, 'data/balance.json'), 'utf8'));
+  const C = JSON.parse(readFileSync(path.join(MG, 'data/content.json'), 'utf8'));
+  const ctx = { B: B._, C };
+  let st = createInitialState(777, ctx);
+  let rr = reduceFsm(st, { type: 'START_GAME' }, ctx);
+  rr = reduceFsm(rr.state, { type: 'ENTER_DUNGEON', village: true }, ctx);
+  st = rr.state; st.silver = 300;
+  rr = reduceFsm(st, { type: 'GUILD_BELT_STOCK', potionId: 'rejuvenation', count: 2 }, ctx);
+  st = rr.state;
+  const s0ok = rr.ok && st.rpg.guild.portalBelt.belt[0].potionId === 'rejuvenation' && st.rpg.guild.portalBelt.belt[0].count === 2;
+  rr = reduceFsm(st, { type: 'GUILD_BELT_STOCK', potionId: 'greater_healing', count: 2 }, ctx);
+  st = rr.state;
+  rr = reduceFsm(st, { type: 'GUILD_BELT_STOCK', potionId: 'mana', count: 2 }, ctx);
+  st = rr.state;
+  check('충전: 슬롯 0 활력×2 · 슬롯 1 상급 치유×2 · 슬롯 2 마나×2', s0ok && st.rpg.guild.portalBelt.belt[1].count === 2 && st.rpg.guild.portalBelt.belt[2].count === 2);
+  rr = reduceFsm(st, { type: 'DUNGEON_WARP', floor: 1 }, ctx);
+  check('1층 던전 — 드로어 [사용] 버튼 활성 조건(phase DUNGEON · floor 1)', rr.ok && rr.state.phase === 'DUNGEON' && rr.state.rpg.dungeon.activeRun.floor === 1);
+  st = rr.state;
+
+  rr = reduceFsm(st, { type: 'GUILD_BELT_USE', slot: 0 }, ctx);
+  const eff0 = (rr.effects || []).filter((e) => e.type === 'GUILD_BELT_EFFECT');
+  check('터치 1회 = 활력 물약 1개만 소모(×2→×1) · HP+120/MP+60 효과 1회 · potionsUsed 1', rr.ok && rr.state.rpg.guild.portalBelt.belt[0].count === 1 && eff0.length === 1 && eff0[0].potionId === 'rejuvenation' && eff0[0].hp === 120 && eff0[0].mp === 60 && eff0[0].remaining === 1 && rr.state.rpg.dungeon.activeRun.potionsUsed === 1);
+  st = rr.state;
+  rr = reduceFsm(st, { type: 'GUILD_BELT_USE', slot: 1 }, ctx);
+  const eff1 = (rr.effects || []).filter((e) => e.type === 'GUILD_BELT_EFFECT');
+  check('터치 1회 = 상급 치유 물약 1개만 소모(×2→×1) · HP+220', rr.ok && rr.state.rpg.guild.portalBelt.belt[1].count === 1 && eff1.length === 1 && eff1[0].hp === 220 && eff1[0].mp === 0);
+  st = rr.state;
+  rr = reduceFsm(st, { type: 'GUILD_BELT_USE', slot: 2 }, ctx);
+  const eff2 = (rr.effects || []).filter((e) => e.type === 'GUILD_BELT_EFFECT');
+  check('터치 1회 = 마나 물약 1개만 소모(×2→×1) · MP+80', rr.ok && rr.state.rpg.guild.portalBelt.belt[2].count === 1 && eff2.length === 1 && eff2[0].hp === 0 && eff2[0].mp === 80);
+  st = rr.state;
+
+  // 중복 차감 없음 — consumeId 멱등 + 매 [사용]마다 새 seq/consumeId로 정확히 1개만 차감
+  const probe = TownPortalBelt.consumePotion(st.rpg.guild.portalBelt, { slot: 0, consumeId: 'dup-probe' });
+  const dup = TownPortalBelt.consumePotion(probe.state, { slot: 0, consumeId: 'dup-probe' });
+  check('consumeId 멱등: 같은 소모 키 재실행은 duplicate_consume 거부(추가 차감 0)', probe.ok && probe.remaining === 0 && dup.ok === false && dup.reason === 'duplicate_consume' && dup.state.belt[0] === null);
+  const txBefore = (st.rpg.guild.seq4 && st.rpg.guild.seq4.tx) || 0;
+  rr = reduceFsm(st, { type: 'GUILD_BELT_USE', slot: 0 }, ctx);
+  check('다음 [사용] = 새 consumeId(seq tx+1) · ×1→빈 슬롯 1개만 차감 · potionsUsed 4', rr.ok && rr.state.rpg.guild.seq4.tx === txBefore + 1 && rr.state.rpg.guild.portalBelt.belt[0] === null && rr.state.rpg.dungeon.activeRun.potionsUsed === 4);
+  st = rr.state;
+  const emptyUse = reduceFsm(st, { type: 'GUILD_BELT_USE', slot: 0 }, ctx);
+  check('빈 슬롯 [사용]은 거부 — 다른 슬롯 잔여 물약 무영향', emptyUse.ok === false && emptyUse.state.rpg.guild.portalBelt.belt[1].count === 1 && emptyUse.state.rpg.guild.portalBelt.belt[2].count === 1);
+
+  // 거점(floor 0)에서는 [사용] 거부(드로어 버튼 disabled) · PC 키보드(hotkey) 경로는 그대로
+  const vv = reduceFsm(st, { type: 'DUNGEON_TO_VILLAGE' }, ctx);
+  const vUse = reduceFsm(vv.state, { type: 'GUILD_BELT_USE', slot: 1 }, ctx);
+  check('거점(floor 0) [사용] 거부 · 잔여 물약 보존', vv.ok && vUse.ok === false && vUse.state.rpg.guild.portalBelt.belt[1].count === 1);
+  const pc = reduceFsm(vv.state, { type: 'DUNGEON_WARP', floor: 1 }, ctx).state;
+  const kUse = reduceFsm(pc, { type: 'GUILD_BELT_USE', hotkey: '2' }, ctx);
+  check('PC 단축키 경로(hotkey "2" → 슬롯 1) 그대로 동작 — 상급 치유 ×1→빈 슬롯', kUse.ok && kUse.state.rpg.guild.portalBelt.belt[1] === null && (kUse.effects || []).some((e) => e.type === 'GUILD_BELT_EFFECT' && e.hp === 220));
 }
 
 console.log('\n' + (fail === 0 ? 'ALL PASS' : 'FAILED') + ' — PASS ' + pass + ' / FAIL ' + fail);
