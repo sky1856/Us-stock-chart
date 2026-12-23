@@ -755,7 +755,7 @@ export function createChocoGoddess(opts = {}) {
   }
   const atlasMat = new THREE.MeshBasicMaterial({ name: 'choco_atlas_arc', transparent: true, alphaTest: 0.05, depthWrite: true, side: THREE.FrontSide, vertexColors: true, color: 0xf3e2d4, opacity: 1.0 });
   atlasMat.userData.ownMaterial = true;
-  const atlas = { loaded: false, failed: false, disposed: false, url: ATLAS_URL, tex: null, texSize: 0, mesh: null, geo: atlasArcGeo, mat: atlasMat, k: -1, deg: 0, smoothDeg: 34, cells: 36, grid: ATLAS_GRID, step: ATLAS_STEP, tris: 24, arcDeg: Math.round(ATLAS_ARC * 180 / Math.PI), height: ATLAS_H };
+  const atlas = { loaded: false, failed: false, disposed: false, url: ATLAS_URL, tex: null, texSize: 0, mesh: null, geo: atlasArcGeo, mat: atlasMat, k: -1, deg: 34, targetDeg: 34, smoothDeg: 34, cells: 36, grid: ATLAS_GRID, step: ATLAS_STEP, tris: 24, arcDeg: Math.round(ATLAS_ARC * 180 / Math.PI), height: ATLAS_H };
 
   // ── 발밑 진한 접지 그림자(Contact Shadow) + 은은한 금빛·연분홍 바닥 오라(기존 룬 아우라 링과 함께) ──
   const contactTex = ownedCanvasTexture(radialGlowCanvas(128, [[0, 'rgba(0,0,0,0.95)'], [0.40, 'rgba(0,0,0,0.66)'], [0.76, 'rgba(0,0,0,0.20)'], [1, 'rgba(0,0,0,0)']]), true);
@@ -898,7 +898,10 @@ export function createChocoGoddess(opts = {}) {
   }
 
   let lastBurst = 0;
-  const _atlasWorld = new THREE.Vector3();
+  // ?v=89 — 여신은 성소 단상 위에서 고정 정면. 카메라(플레이어) 이동을 따라 방향 셀과 홀더 요를 돌리던
+  //  "빙빙 도는" 빌보드 추적을 끄고, 광장 남쪽 기본 진입 시점의 정면 3/4(아틀라스 셀 k=3)로 고정한다.
+  //  (실플레이 제보: "여신은 이동할때마다 왜 같이 빙빙도나") — 이제 부유·숨쉬기·축복 표정만 움직인다.
+  const GODDESS_FIXED_DEG = 34.0;
   function update(t, dt, camera) {
     let r;
     if (state.anim === 'bless') r = poseBless(t - state.t0);
@@ -906,28 +909,17 @@ export function createChocoGoddess(opts = {}) {
     lastBurst = r.burst;
     updateFx(t, dt || 0.016, r);
     if (atlas.loaded && atlas.tex) {
-      // 360° 아틀라스 빌보드 — 카메라 수평 방위각(NPC→카메라)에 따라 6×6 셀 UV(offset/repeat) 전환
-      let dirDeg = 34.0;
-      if (camera && camera.position) {
-        try {
-          root.updateWorldMatrix(true, false);
-          root.getWorldPosition(_atlasWorld);
-          dirDeg = Math.atan2(camera.position.x - _atlasWorld.x, camera.position.z - _atlasWorld.z) * 180 / Math.PI;
-        } catch (e) { dirDeg = 34.0; }
-      }
-      // 최단 회전으로 부드럽게 추적 — 10° 경계에서 방향이 튀지 않고 이어진다
-      atlas.targetDeg = ((dirDeg % 360) + 360) % 360;
-      let dd = dirDeg - atlas.smoothDeg;
-      while (dd > 180) dd -= 360; while (dd < -180) dd += 360;
-      atlas.smoothDeg += dd * Math.min(1, (dt || 0.016) * 8);
-      atlas.deg = ((atlas.smoothDeg % 360) + 360) % 360;
+      // 360° 아틀라스 — 방향 셀을 카메라 추적 없이 고정(34° = 셀 k=3). deg·targetDeg·k·홀더 요 는 시간에 따라 변하지 않는다.
+      atlas.targetDeg = GODDESS_FIXED_DEG;
+      atlas.smoothDeg = GODDESS_FIXED_DEG;
+      atlas.deg = GODDESS_FIXED_DEG;
       const k = ((Math.round(atlas.deg / ATLAS_STEP) % 36) + 36) % 36;
       if (k !== atlas.k) {
         atlas.k = k;
         const col = k % ATLAS_GRID, row = Math.floor(k / ATLAS_GRID);
         atlas.tex.offset.set(col / ATLAS_GRID, 1 - (row + 1) / ATLAS_GRID);   // flipY 기준 셀 UV
       }
-      // 곡면 아치의 볼록한 앞면(+Z)이 카메라를 향하도록 홀더 요를 맞춘다(루트 회전 보정)
+      // 곡면 아치의 볼록한 이미지 앞면(+Z)이 고정 정면을 항상 향하도록 홀더 요를 한 번만 맞춘다(루트 회전 보정 — 상수)
       let rootYaw = 0; let pp = root;
       while (pp) { if (pp.rotation) rootYaw += pp.rotation.y; pp = pp.parent; }
       atlasHolder.rotation.y = (atlas.deg * Math.PI / 180) - rootYaw;

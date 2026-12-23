@@ -186,5 +186,15 @@ for (const cls of ['warrior', 'archer', 'mage']) {
   check('프레이밍 AFTER: 플레이어 머리·발이 화면 안(NDC -0.95 ~ 0.5)', after.pHead > -0.85 && after.pHead < 0.3 && after.pFeet > -0.98, after);
 }
 
+/* ── 4. 초코 여신 고정 정면(town_npcs_v4.js) — 이동할 때마다 빙빙 돌던 카메라 추적 빌보드 제거 ── */
+{
+  const npcSrc = readFileSync(new URL('../src/dungeon/town_npcs_v4.js', import.meta.url), 'utf8');
+  check('여신: 카메라 방위각 추적 제거(atan2(camera−goddess) · _atlasWorld 없음)', !/Math\.atan2\(camera\.position\.x/.test(npcSrc) && !/_atlasWorld/.test(npcSrc));
+  check('여신: GODDESS_FIXED_DEG = 34.0 고정 — targetDeg·smoothDeg·deg 대입', /const GODDESS_FIXED_DEG = 34\.0;/.test(npcSrc) && /atlas\.targetDeg = GODDESS_FIXED_DEG;/.test(npcSrc) && /atlas\.smoothDeg = GODDESS_FIXED_DEG;/.test(npcSrc) && /atlas\.deg = GODDESS_FIXED_DEG;/.test(npcSrc));
+  check('여신: atlas 초기값 deg/targetDeg/smoothDeg 34 · 셀 k=round(34/10)=3', /deg: 34, targetDeg: 34, smoothDeg: 34/.test(npcSrc) && Math.round(34 / 10) % 36 === 3);
+  check('여신: 홀더 요는 고정 deg·루트 회전 보정만 · 부유·숨쉬기 유지', /atlasHolder\.rotation\.y = \(atlas\.deg \* Math\.PI \/ 180\) - rootYaw;/.test(npcSrc) && /const float = 0\.035/.test(npcSrc));
+  check('여신: update 안에서 camera 인자를 더 이상 안 읽는다(추적 코드 부재)', !/dirDeg/.test(npcSrc));
+}
+
 console.log(fail ? 'FAIL ' + fail + ' / PASS ' + pass : 'TOTAL ' + pass + '/' + (pass + fail) + ' PASS');
 if (fail) process.exit(1);

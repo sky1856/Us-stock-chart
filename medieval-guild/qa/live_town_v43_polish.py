@@ -167,14 +167,13 @@ def run_view(p, base, name, vw, vh, mobile):
         at.get('loaded') is True and not at.get('failed') and at.get('cells') == 36 and at.get('grid') == 6 and 44 <= (at.get('arcDeg') or 0) <= 56 and k_matches(at), at)
     chk('D 초코 여신 GLB(39k tris) 미사용 — glb.loaded=false · 아틀라스 24 tris', not ((d.get('choko') or {}).get('glb') or {}).get('loaded') and at.get('tris') == 24, d.get('choko'))
     deg1 = at.get('deg'); tgt1 = at.get('targetDeg')
-    # 카메라를 크게 움직인다(광장 남쪽 → 동북쪽 끝) — 초코 여신을 보는 방위각이 크게 바뀌어 방향 셀(k)도 바뀌어야 한다
+    # ?v=89 — 카메라를 크게 움직여도 여신은 고정 정면(34° · 셀 k=3). 이동할 때마다 빙빙 돌지 않는다.
     place(pg, 15.0, 12.0, 2.4)
     at2 = pg.evaluate("""() => { const d=window.__SW.dungeon.debug(); const c=d.chokoGoddess||{}; return c.atlas||null; }""") or {}
     deg2 = at2.get('deg'); tgt2 = at2.get('targetDeg')
-    moved = (tgt1 is not None and tgt2 is not None and abs(((tgt2 - tgt1 + 540) % 360) - 180) >= 10.0)
-    follow = (deg2 is not None and tgt2 is not None and abs(((deg2 - tgt2 + 540) % 360) - 180) <= 2.5)
-    chk('D 카메라 이동 시 방위각·방향 셀(k) 갱신 — 화면이 바뀌면 36방향 UV 도 따라 돈다',
-        moved and follow and k_matches(at2) and at2.get('k') != at.get('k'), {'deg1': deg1, 'tgt1': tgt1, 'k1': at.get('k'), 'deg2': deg2, 'tgt2': tgt2, 'k2': at2.get('k')})
+    fixed = (tgt1 is not None and tgt2 == tgt1 and deg2 == deg1 and at2.get('k') == at.get('k'))
+    chk('D 카메라 이동에도 여신 고정 정면 — 방향 셀(k)·홀더 요 불변(빙빙 회전 제거) · 34° · k=3',
+        fixed and abs(tgt2 - 34.0) < 0.01 and at2.get('k') == 3 and k_matches(at2), {'deg1': deg1, 'tgt1': tgt1, 'k1': at.get('k'), 'deg2': deg2, 'tgt2': tgt2, 'k2': at2.get('k')})
 
     # ── E. NPC [대화] 강조 ──
     place(pg, -10.8, -5.9 + 1.6, 0.1)  # v4.5 — 대장간 앵커(-10.8,-5.9)
