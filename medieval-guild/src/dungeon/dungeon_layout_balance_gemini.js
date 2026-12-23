@@ -9,10 +9,19 @@
  *   3) 이동 + 전투 예상 클리어 시간
  *   4) 3층 보스전(azgorath) 직전 잔여 물약 추정치
  *   5) 3층 11→22마리 확장에 따른 과보상/과난도 방지 계수 제안
+ *
+ * ■ DOT 반례 보강 계약
+ *   - spawn type 은 ENEMY_REWARD_TABLE 의 **own property** 만 허용한다(Object.hasOwn).
+ *     'constructor' · '__proto__' 등 프로토타입 상속 키는 거부한다(범용 fallback 없음).
+ *   - config 는 키별 양의 finite 하한/상한과 정수 카운트(startingPotions 등)를 검증한다.
+ *   - 3층 축소 계수는 **non-boss 일반 몹에만** 적용하고 보스(azgorath, 680 XP)와 확정 보상은 보존한다.
+ *     비교 기준은 v89 실제 3층 구성(LEGACY_FLOOR3_SPAWN_COUNTS, 11스폰)에서 산출한다.
+ *   - mobHpMul 은 예상 피해·물약 소모 추정치에도 반영한다.
+ *   - 반환되는 계수는 모두 **제안값(가설)** 이며 본편/실기기 미적용·미검증이다.
  */
 
 export const MODULE_ID = 'dungeon_layout_balance_gemini';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.1.0';
 export const BLOCK_META = Object.freeze({
   id: MODULE_ID,
   version: MODULE_VERSION,
@@ -22,6 +31,16 @@ export const BLOCK_META = Object.freeze({
 });
 
 export const FLOOR3_LEGACY_MOB_COUNT = 11;
+export const MAX_SPAWNS = 500;
+
+/** v89 실제 3층 구성(rules.js FLOORS[2], 11스폰) — 보스 1 + 일반 10. */
+export const LEGACY_FLOOR3_SPAWN_COUNTS = Object.freeze({
+  skeleton_warrior: 4,
+  skeleton_archer: 3,
+  corrupted_demon: 2,
+  skeleton_champion: 1,
+  azgorath: 1,
+});
 
 export const ENEMY_REWARD_TABLE = Object.freeze({
   skeleton_warrior: Object.freeze({ xp: 45, silverMin: 12, silverMax: 24, dropChance: 0.32, hp: 90, dps: 8, tier: 'normal' }),
@@ -43,6 +62,21 @@ export const DEFAULT_SIM_CONFIG = Object.freeze({
   targetFloor3DropRatio: 1.12,
   targetFloor3MinPotionsBeforeBoss: 2,
   maxSafeSimultaneousAggro: 5,
+});
+
+/** 키별 유효 범위·정수 여부 — config 하한/상한 검증용 */
+export const SIM_CONFIG_LIMITS = Object.freeze({
+  aggroRadius: Object.freeze({ min: 0.0001, max: 200, integer: false }),
+  walkSpeedMps: Object.freeze({ min: 0.0001, max: 100, integer: false }),
+  playerDps: Object.freeze({ min: 0.0001, max: 1000000, integer: false }),
+  playerMaxHp: Object.freeze({ min: 1, max: 1000000, integer: false }),
+  potionHealAmount: Object.freeze({ min: 1, max: 1000000, integer: false }),
+  startingPotions: Object.freeze({ min: 0, max: 50, integer: true }),
+  targetFloor3XpRatio: Object.freeze({ min: 0.0001, max: 100, integer: false }),
+  targetFloor3SilverRatio: Object.freeze({ min: 0.0001, max: 100, integer: false }),
+  targetFloor3DropRatio: Object.freeze({ min: 0.0001, max: 100, integer: false }),
+  targetFloor3MinPotionsBeforeBoss: Object.freeze({ min: 0, max: 50, integer: true }),
+  maxSafeSimultaneousAggro: Object.freeze({ min: 1, max: 100, integer: true }),
 });
 
 function assertFiniteNumber(value, name, min = -Infinity, max = Infinity) {
@@ -83,7 +117,12 @@ function mergeConfig(rawConfig) {
   const safe = readOwnDataObject(rawConfig, 'config');
   for (const key of Object.keys(DEFAULT_SIM_CONFIG)) {
     if (safe[key] !== undefined) {
-      cfg[key] = assertFiniteNumber(safe[key], `config.${key}`, 0, 1000000);
+      const limit = SIM_CONFIG_LIMITS[key];
+      const value = assertFiniteNumber(safe[key], `config.${key}`, limit.min, limit.max);
+      if (limit.integer && !Number.isSafeInteger(value)) {
+        throw new RangeError(`config.${key} must be an integer in [${limit.min}, ${limit.max}]`);
+      }
+      cfg[key] = value;
     }
   }
   if (cfg.aggroRadius <= 0) throw new RangeError('config.aggroRadius must be > 0');
@@ -100,13 +139,20 @@ function validateLayoutShape(layout) {
   if (!Array.isArray(rawSpawns)) {
     throw new RangeError('layout.spawnPoints/spawns must be an array');
   }
+  if (!Number.isSafeInteger(rawSpawns.length) || rawSpawns.length > MAX_SPAWNS) {
+    throw new RangeError(`layout.spawns count must be an integer in [0, ${MAX_SPAWNS}]`);
+  }
   const spawns = [];
   for (let i = 0; i < rawSpawns.length; i++) {
     if (!(i in rawSpawns)) {
       throw new RangeError(`layout.spawns[${i}] must not be sparse`);
     }
     const s = readOwnDataObject(rawSpawns[i], `layout.spawns[${i}]`);
-    const type = typeof s.type === 'string' && s.type.length > 0 ? s.type : 'skeleton_warrior';
+    const type = s.type === undefined ? 'skeleton_warrior' : s.type;
+    // 프로토타입 상속 키('constructor'/'__proto__' 등)와 미지의 type 을 원천 차단한다.
+    if (typeof type !== 'string' || type.length === 0 || !Object.hasOwn(ENEMY_REWARD_TABLE, type)) {
+      throw new RangeError(`layout.spawns[${i}].type is not an own enemy type: ${String(type)}`);
+    }
     const x = assertFiniteNumber(s.x, `layout.spawns[${i}].x`, -1000, 1000);
     const z = assertFiniteNumber(s.z, `layout.spawns[${i}].z`, -1000, 1000);
     const tier = typeof s.tier === 'string' ? s.tier : 'mid';
@@ -165,14 +211,23 @@ export function simulateFloorBalance(layout, rawConfig) {
   let nonBossXp = 0;
   let nonBossSilverAvg = 0;
   let nonBossDrops = 0;
+  let nonBossScalableDrops = 0;
+  let nonBossGuaranteedDrops = 0;
   let nonBossMobCount = 0;
+  let bossMobCount = 0;
+  let bossXp = 0;
+  let bossSilverAvg = 0;
+  let bossDrops = 0;
   let totalCombatSec = 0;
   let preBossDamageTaken = 0;
 
   const byType = Object.create(null);
 
   for (const s of clean.spawns) {
-    const row = ENEMY_REWARD_TABLE[s.type] || ENEMY_REWARD_TABLE.skeleton_warrior;
+    if (!Object.hasOwn(ENEMY_REWARD_TABLE, s.type)) {
+      throw new RangeError(`Unknown enemy type: ${String(s.type)}`);
+    }
+    const row = ENEMY_REWARD_TABLE[s.type];
     byType[s.type] = (byType[s.type] || 0) + 1;
 
     const avgSilver = (row.silverMin + row.silverMax) * 0.5;
@@ -184,16 +239,24 @@ export function simulateFloorBalance(layout, rawConfig) {
     const ttk = row.hp / cfg.playerDps;
     totalCombatSec += ttk;
 
-    if (s.type !== 'azgorath') {
+    const isBoss = row.tier === 'boss';
+    if (isBoss) {
+      bossMobCount++;
+      bossXp += row.xp;
+      bossSilverAvg += avgSilver;
+      bossDrops += row.dropChance;
+    } else {
       nonBossMobCount++;
       nonBossXp += row.xp;
       nonBossSilverAvg += avgSilver;
       nonBossDrops += row.dropChance;
+      if (row.dropChance >= 1) nonBossGuaranteedDrops += row.dropChance;
+      else nonBossScalableDrops += row.dropChance;
       preBossDamageTaken += row.dps * ttk * 0.55;
     }
   }
 
-  const nonBossSpawns = clean.spawns.filter((s) => s.type !== 'azgorath');
+  const nonBossSpawns = clean.spawns.filter((s) => ENEMY_REWARD_TABLE[s.type].tier !== 'boss');
   const clusters = buildAggroClusters(nonBossSpawns, cfg.aggroRadius);
   let maxClusterSize = 0;
   for (const c of clusters) {
@@ -237,8 +300,16 @@ export function simulateFloorBalance(layout, rawConfig) {
     nonBossXp: Math.round(nonBossXp * 100) / 100,
     nonBossSilverAvg: Math.round(nonBossSilverAvg * 100) / 100,
     nonBossDrops: Math.round(nonBossDrops * 1000) / 1000,
+    nonBossScalableDrops: Math.round(nonBossScalableDrops * 1000) / 1000,
+    nonBossGuaranteedDrops: Math.round(nonBossGuaranteedDrops * 1000) / 1000,
+    bossMobCount,
+    bossXp: Math.round(bossXp * 100) / 100,
+    bossSilverAvg: Math.round(bossSilverAvg * 100) / 100,
+    bossDrops: Math.round(bossDrops * 1000) / 1000,
     aggroClusters: clusters.length,
     maxSimultaneousAggro: maxClusterSize,
+    aggroMetric: 'connected_component_upper_bound',
+    aggroMetricNote: '근접 연결 요소 최대 크기(상한 추정) — 실제 런타임 동시 어글 수와 같지 않음(실기기 미검증).',
     avgClusterSize: Math.round(avgClusterSize * 100) / 100,
     densityPer100m2,
     travelDistanceM: Math.round(travelDist * 100) / 100,
@@ -249,26 +320,85 @@ export function simulateFloorBalance(layout, rawConfig) {
   });
 }
 
+const round2 = (v) => Math.round(v * 100) / 100;
+const round3 = (v) => Math.round(v * 1000) / 1000;
+
 function clampMul(val, min = 0.35, max = 1.0) {
-  return Math.round(Math.min(max, Math.max(min, val)) * 1000) / 1000;
+  if (!Number.isFinite(val)) return min;
+  return round3(Math.min(max, Math.max(min, val)));
+}
+
+/** legacy 3층 구성을 같은 ENEMY_REWARD_TABLE 로 산출한 비교 기준값(보스 보존 확인 포함). */
+export function computeLegacyFloor3Baseline() {
+  let nonBossXp = 0;
+  let nonBossSilverAvg = 0;
+  let nonBossScalableDrops = 0;
+  let nonBossGuaranteedDrops = 0;
+  let bossXp = 0;
+  let bossSilverAvg = 0;
+  let bossDrops = 0;
+  for (const type of Object.keys(LEGACY_FLOOR3_SPAWN_COUNTS)) {
+    if (!Object.hasOwn(ENEMY_REWARD_TABLE, type)) {
+      throw new RangeError(`LEGACY_FLOOR3_SPAWN_COUNTS has unknown enemy type: ${String(type)}`);
+    }
+    const count = LEGACY_FLOOR3_SPAWN_COUNTS[type];
+    const row = ENEMY_REWARD_TABLE[type];
+    const avgSilver = (row.silverMin + row.silverMax) * 0.5;
+    if (row.tier === 'boss') {
+      bossXp += row.xp * count;
+      bossSilverAvg += avgSilver * count;
+      bossDrops += row.dropChance * count;
+    } else {
+      nonBossXp += row.xp * count;
+      nonBossSilverAvg += avgSilver * count;
+      if (row.dropChance >= 1) nonBossGuaranteedDrops += row.dropChance * count;
+      else nonBossScalableDrops += row.dropChance * count;
+    }
+  }
+  const nonBossDrops = nonBossScalableDrops + nonBossGuaranteedDrops;
+  return Object.freeze({
+    totalSpawns: FLOOR3_LEGACY_MOB_COUNT,
+    nonBossMobCount: FLOOR3_LEGACY_MOB_COUNT - 1,
+    nonBossXp: round2(nonBossXp),
+    nonBossSilverAvg: round2(nonBossSilverAvg),
+    nonBossScalableDrops: round3(nonBossScalableDrops),
+    nonBossGuaranteedDrops: round3(nonBossGuaranteedDrops),
+    nonBossDrops: round3(nonBossDrops),
+    bossXp: round2(bossXp),
+    bossSilverAvg: round2(bossSilverAvg),
+    bossDrops: round3(bossDrops),
+    totalXp: round2(nonBossXp + bossXp),
+    totalSilverAvg: round2(nonBossSilverAvg + bossSilverAvg),
+    totalDrops: round3(nonBossDrops + bossDrops),
+  });
 }
 
 /**
- * 3층 11 → 22마리 확장에 따른 과보상/과난도 방지 계수 계산
+ * 3층 11 → 22마리 확장에 따른 과보상/과난도 방지 계수 계산 (3층 전용)
+ * - xp/silver/dropChance 배율은 **non-boss 일반 몹에만** 적용한다.
+ * - 보스(azgorath, 680 XP)와 확정 보상(dropChance >= 1)은 그대로 보존한다.
+ * - 모든 반환값은 제안값(가설)이며 본편·실기기 미적용/미검증이다.
  */
 export function computeFloor3RebalanceFactors(floor3Layout, rawConfig) {
   const sim = simulateFloorBalance(floor3Layout, rawConfig);
+  if (sim.floor !== 3) {
+    throw new RangeError(`computeFloor3RebalanceFactors supports floor 3 only (got floor ${sim.floor})`);
+  }
   const cfg = mergeConfig(rawConfig);
+  const legacy = computeLegacyFloor3Baseline();
 
+  const expanded = sim.totalSpawns > FLOOR3_LEGACY_MOB_COUNT;
   const countRatio = sim.totalSpawns / FLOOR3_LEGACY_MOB_COUNT;
-  const xpMul = sim.totalSpawns > FLOOR3_LEGACY_MOB_COUNT
-    ? clampMul(cfg.targetFloor3XpRatio / countRatio)
+
+  // non-boss 만 축소: after non-boss = legacy non-boss × targetRatio 가 되도록 배율을 푼다.
+  const xpMul = expanded && sim.nonBossXp > 0
+    ? clampMul((legacy.nonBossXp * cfg.targetFloor3XpRatio) / sim.nonBossXp)
     : 1.0;
-  const silverMul = sim.totalSpawns > FLOOR3_LEGACY_MOB_COUNT
-    ? clampMul(cfg.targetFloor3SilverRatio / countRatio)
+  const silverMul = expanded && sim.nonBossSilverAvg > 0
+    ? clampMul((legacy.nonBossSilverAvg * cfg.targetFloor3SilverRatio) / sim.nonBossSilverAvg)
     : 1.0;
-  const dropChanceMul = sim.totalSpawns > FLOOR3_LEGACY_MOB_COUNT
-    ? clampMul(cfg.targetFloor3DropRatio / countRatio)
+  const dropChanceMul = expanded && sim.nonBossScalableDrops > 0
+    ? clampMul((legacy.nonBossScalableDrops * cfg.targetFloor3DropRatio) / sim.nonBossScalableDrops)
     : 1.0;
 
   const maxAllowedPreBossDmg = Math.max(
@@ -278,41 +408,103 @@ export function computeFloor3RebalanceFactors(floor3Layout, rawConfig) {
   const mobDamageMul = sim.estimatedPreBossDamage > maxAllowedPreBossDmg
     ? clampMul(maxAllowedPreBossDmg / sim.estimatedPreBossDamage, 0.45, 1.0)
     : 1.0;
-  const mobHpMul = sim.totalSpawns > FLOOR3_LEGACY_MOB_COUNT
+  const mobHpMul = expanded
     ? clampMul(1.35 / countRatio, 0.6, 1.0)
     : 1.0;
 
-  const projectedRemainingPotions = Math.max(
-    0,
-    cfg.startingPotions - Math.ceil(Math.max(0, sim.estimatedPreBossDamage * mobDamageMul - cfg.playerMaxHp * 0.35) / cfg.potionHealAmount)
+  // mobHpMul 은 TTK 연장으로 피해·물약 소모 추정치에도 함께 반영한다.
+  const projectedPreBossDamage = round2(sim.estimatedPreBossDamage * mobHpMul * mobDamageMul);
+  const projectedPotionsUsed = Math.ceil(
+    Math.max(0, projectedPreBossDamage - cfg.playerMaxHp * 0.35) / cfg.potionHealAmount
   );
+  const projectedRemainingPotions = Math.max(0, cfg.startingPotions - projectedPotionsUsed);
+
+  // 보스·확정 보상은 배율 미적용 보존.
+  const afterNonBossXp = round2(sim.nonBossXp * xpMul);
+  const afterNonBossSilverAvg = round2(sim.nonBossSilverAvg * silverMul);
+  const afterNonBossDrops = round3(sim.nonBossScalableDrops * dropChanceMul + sim.nonBossGuaranteedDrops);
+  const afterXp = round2(sim.bossXp + afterNonBossXp);
+  const afterSilverAvg = round2(sim.bossSilverAvg + afterNonBossSilverAvg);
+  const afterDrops = round3(sim.bossDrops + afterNonBossDrops);
+  const aggroCapPerWave = Math.min(cfg.maxSafeSimultaneousAggro, Math.max(3, sim.maxSimultaneousAggro));
 
   return Object.freeze({
     floor: sim.floor,
     legacyMobCount: FLOOR3_LEGACY_MOB_COUNT,
     actualMobCount: sim.totalSpawns,
-    expansionRatio: Math.round(countRatio * 1000) / 1000,
+    nonBossMobCount: sim.nonBossMobCount,
+    expansionRatio: round3(countRatio),
     recommended: Object.freeze({
       xpMul,
       silverMul,
       dropChanceMul,
       mobHpMul,
       mobDamageMul,
-      aggroCapPerWave: Math.min(cfg.maxSafeSimultaneousAggro, Math.max(3, sim.maxSimultaneousAggro)),
+      aggroCapPerWave,
+      appliesTo: 'non_boss_only',
     }),
     before: Object.freeze({
       expectedXp: sim.expectedXp,
       expectedSilverAvg: sim.expectedSilverAvg,
       expectedDrops: sim.expectedDrops,
+      nonBossXp: sim.nonBossXp,
+      nonBossSilverAvg: sim.nonBossSilverAvg,
+      nonBossDrops: sim.nonBossDrops,
+      bossXp: sim.bossXp,
+      bossSilverAvg: sim.bossSilverAvg,
+      bossDrops: sim.bossDrops,
+      estimatedPreBossDamage: sim.estimatedPreBossDamage,
       remainingPotionsBeforeBoss: sim.remainingPotionsBeforeBoss,
       maxSimultaneousAggro: sim.maxSimultaneousAggro,
     }),
     after: Object.freeze({
-      expectedXp: Math.round(sim.expectedXp * xpMul * 100) / 100,
-      expectedSilverAvg: Math.round(sim.expectedSilverAvg * silverMul * 100) / 100,
-      expectedDrops: Math.round(sim.expectedDrops * dropChanceMul * 1000) / 1000,
+      expectedXp: afterXp,
+      expectedSilverAvg: afterSilverAvg,
+      expectedDrops: afterDrops,
+      nonBossXp: afterNonBossXp,
+      nonBossSilverAvg: afterNonBossSilverAvg,
+      nonBossDrops: afterNonBossDrops,
+      bossXp: sim.bossXp,
+      bossSilverAvg: sim.bossSilverAvg,
+      bossDrops: sim.bossDrops,
+      estimatedPreBossDamage: projectedPreBossDamage,
+      potionsUsedPreBoss: projectedPotionsUsed,
       remainingPotionsBeforeBoss: projectedRemainingPotions,
-      aggroCapPerWave: Math.min(cfg.maxSafeSimultaneousAggro, Math.max(3, sim.maxSimultaneousAggro)),
+      aggroCapPerWave,
+    }),
+    legacyComparison: Object.freeze({
+      composition: LEGACY_FLOOR3_SPAWN_COUNTS,
+      legacyNonBossXp: legacy.nonBossXp,
+      legacyNonBossSilverAvg: legacy.nonBossSilverAvg,
+      legacyNonBossDrops: legacy.nonBossDrops,
+      legacyBossXp: legacy.bossXp,
+      legacyBossSilverAvg: legacy.bossSilverAvg,
+      legacyBossDrops: legacy.bossDrops,
+      legacyTotalXp: legacy.totalXp,
+      legacyTotalSilverAvg: legacy.totalSilverAvg,
+      legacyTotalDrops: legacy.totalDrops,
+      afterNonBossXp,
+      afterNonBossSilverAvg,
+      afterNonBossDrops,
+      afterTotalXp: afterXp,
+      afterTotalSilverAvg: afterSilverAvg,
+      afterTotalDrops: afterDrops,
+      nonBossXpRatioVsLegacy: round3(afterNonBossXp / legacy.nonBossXp),
+      nonBossSilverRatioVsLegacy: round3(afterNonBossSilverAvg / legacy.nonBossSilverAvg),
+      nonBossDropRatioVsLegacy: round3(afterNonBossDrops / legacy.nonBossDrops),
+      totalXpRatioVsLegacy: round3(afterXp / legacy.totalXp),
+      totalSilverRatioVsLegacy: round3(afterSilverAvg / legacy.totalSilverAvg),
+      totalDropRatioVsLegacy: round3(afterDrops / legacy.totalDrops),
+      bossRewardsPreserved: true,
+      guaranteedDropsPreserved: true,
+    }),
+    proposalStatus: Object.freeze({
+      isProposal: true,
+      hypothesis: true,
+      appliedToRuntime: false,
+      validatedInRuntime: false,
+      note: '제안값(가설) — 계산만 한 제안 계수이며 본편/실기기 미적용·미검증. 기존 dungeon_layout_v90/v89 cfg와 3층 스폰·벽·DPS·물약·직업별 저스펙 실측 후 적용 여부를 결정해야 한다.',
+      aggroMetric: 'connected_component_upper_bound',
     }),
     meetsPotionGate: projectedRemainingPotions >= cfg.targetFloor3MinPotionsBeforeBoss,
   });
