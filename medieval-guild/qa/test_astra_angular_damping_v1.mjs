@@ -15,3 +15,8 @@ near(dampJointAxis(p).omegaB,10*Math.exp(-1));near(dampJointAxis({...p,maxImpuls
 near(dampJointAxis({...p,invInertiaB:0}).impulse,0);
 assert.throws(()=>dampJointAxis({...p,dt:-1}),RangeError);checks++;
 console.log('PASS '+checks);
+
+let reads=0;assert.throws(()=>dampJointAxis({...p,get omegaA(){reads++;return 0}}),RangeError);assert.equal(reads,0);
+assert.throws(()=>dampJointAxis(Object.create(p)),RangeError);assert.throws(()=>dampJointAxis(null),RangeError);
+const moving=dampJointAxis({...p,omegaA:10,omegaB:0});assert.ok(moving.omegaB>0&&moving.energyLost>0);
+console.log('PASS input defense and moving kinematic reference');
