@@ -11,9 +11,14 @@
 // DOT 7999904669 ②: top-level status/endReason/격리 복원 실패 등 terminal 음성
 // 증거를 DTO에 보존하고, step이 전부 pass여도 실패를 unverified-preview로
 // 숨기지 않는다. capture 성능 판정과 autoplay 전체 상태는 별도 라벨이다.
+// DOT 8001030080: 실제 #644 수치 stage/stageId/stageLabel/구조화 scope와
+// restorePending/restoreMessage/isolation.priorStateRestoreError를 제한
+// 검증해 DTO(top-level+topLevel/terminal)에 보존한다. restorePending이면
+// step 결과와 무관하게 failed 보수 분류다(저장 보호/재시도 안내 표시는
+// 대시보드 몫, restoreGuidanceRequired로 신호만 준다).
 import {
   assertBounded, assertTextDepth, boundedCopy, isExactBuildSha, MAX_JSON_CHARS,
-  AUTOPLAY_STEP_OUTCOMES, MAX_AUTOPLAY_STEPS,
+  AUTOPLAY_STEP_OUTCOMES, MAX_AUTOPLAY_STEPS, normalizeAutoplayTerminalMeta,
 } from './device_qa_report_v1.mjs';
 
 export const MODULE_ID = 'device_qa_autoplay_v1';
@@ -37,7 +42,8 @@ export const STEP_LABEL = Object.freeze({
 export const AUTOPLAY_TERMINAL_FIELDS = Object.freeze([
   'status', 'endReason', 'cancelled', 'startFailure', 'isolationError',
   'isolationEndError', 'isolationRestoreOk', 'priorStateRestoreError',
-  'stage', 'scope',
+  'stage', 'stageId', 'stageLabel', 'scope',
+  'restorePending', 'restoreMessage', 'isolation',
 ]);
 // autoplay 전체 상태(주장 기반 보수 분류). capture 성능 판정과 합산하지 않는다.
 export const AUTOPLAY_STATUS_LABEL = Object.freeze({
@@ -176,6 +182,22 @@ function classifyAutoplay(top, rows, summary, summaryInfo, identityMismatch) {
   if (negativeValue(top.isolationEndError)) add('failed', 'isolation-end-error');
   if (top.isolationRestoreOk === false) add('failed', 'isolation-restore-failed');
   if (negativeValue(top.priorStateRestoreError)) add('failed', 'prior-state-restore-error');
+  // DOT 8001030080: 복원 대기/격리 쪽 복원 오류는 성공처럼 보이면 안 된다.
+  if (top.restorePending === true) add('failed', 'restore-pending');
+  const iso = top.isolation && typeof top.isolation === 'object' ? top.isolation : null;
+  if (iso && iso.restorePending === true) add('failed', 'restore-pending');
+  if (iso && negativeValue(iso.priorStateRestoreError)) {
+    add('failed', 'prior-state-restore-error');
+  }
+  // stage/scope 맥락 모순은 완료 주장보다 우선해 blocked로 보류한다.
+  const scopeObj = top.scope && typeof top.scope === 'object' ? top.scope : null;
+  if (scopeObj && top.stage !== null && top.stage !== undefined
+    && scopeObj.stage !== null && scopeObj.stage !== undefined
+    && typeof top.stage === typeof scopeObj.stage
+    && top.stage !== scopeObj.stage) add('blocked', 'stage-scope-mismatch');
+  if (scopeObj && top.stageId && scopeObj.id && top.stageId !== scopeObj.id) {
+    add('blocked', 'stage-scope-mismatch');
+  }
   if (top.cancelled === true
     || (typeof top.cancelled === 'string' && negativeValue(top.cancelled))) {
     add('cancelled', 'top-level-cancelled');
@@ -216,7 +238,9 @@ const base = (link, reasons) => {
     capturePerformanceLabel: CAPTURE_PERFORMANCE_LABEL,
     claimedStatus: null, endReason: null, cancelled: null, startFailure: null,
     isolationError: null, isolationEndError: null, isolationRestoreOk: null,
-    priorStateRestoreError: null, stage: null, scope: null,
+    priorStateRestoreError: null, stage: null, stageId: null, stageLabel: null,
+    scope: null, restorePending: null, restoreMessage: null, isolation: null,
+    isolationPriorStateRestoreError: null, restoreGuidanceRequired: false,
     topLevel, terminal: topLevel,
     summaryMismatch: false, identityMismatch: false,
     attested: false, finalPass: false, mergeAllowed: false, authorized: false,
@@ -255,10 +279,13 @@ export function normalizeAutoplay(raw) {
       buildId: idField('buildId'), deviceId: idField('deviceId'),
       scenarioId: idField('scenarioId'),
     });
-    // top-level terminal 주장 보존(②). 타입이 이상해도 버리지 않고 분류에서
-    // unknown/blocked로 보수 처리한다.
+    // top-level terminal 주장 보존(②). status 등 기존 필드는 타입이 이상해도
+    // 버리지 않고 분류에서 unknown/blocked로 보수 처리하되, stage/scope/
+    // restore 필드는 DOT 8001030080 제한 검증을 통과한 사본만 보존한다
+    // (위반 시 validator와 같은 규약으로 invalid 강등).
+    const meta = normalizeAutoplayTerminalMeta(raw);
     const topLevel = freeze(Object.fromEntries(AUTOPLAY_TERMINAL_FIELDS
-      .map((k) => [k, preserved(opt(raw, k))])));
+      .map((k) => [k, Object.hasOwn(meta, k) ? meta[k] : preserved(opt(raw, k))])));
     // rawCaptureRef 내부 identity가 top-level과 다르면 fallback 연결을 막는다.
     let identityMismatch = false;
     if (ref) {
@@ -362,7 +389,13 @@ export function normalizeAutoplay(raw) {
       isolationEndError: topLevel.isolationEndError,
       isolationRestoreOk: topLevel.isolationRestoreOk,
       priorStateRestoreError: topLevel.priorStateRestoreError,
-      stage: topLevel.stage, scope: topLevel.scope,
+      stage: topLevel.stage, stageId: topLevel.stageId,
+      stageLabel: topLevel.stageLabel, scope: topLevel.scope,
+      restorePending: topLevel.restorePending,
+      restoreMessage: topLevel.restoreMessage,
+      isolation: topLevel.isolation,
+      isolationPriorStateRestoreError: meta.isolationPriorStateRestoreError,
+      restoreGuidanceRequired: meta.restoreGuidanceRequired,
       topLevel, terminal: topLevel,
       summaryMismatch: summaryInfo.mismatch, identityMismatch,
       claimedSummary: summaryRaw ? boundedCopy(summaryRaw) : null,

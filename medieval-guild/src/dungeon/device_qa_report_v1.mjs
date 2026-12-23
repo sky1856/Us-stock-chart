@@ -115,19 +115,21 @@ function freezeDeep(root) {
  */
 export function assertBounded(root, maxDepth = MAX_DEPTH, maxNodes = MAX_NODES) {
   let nodes = 0;
-  const seen = new Set();
-  const stack = [[root, 0]];
+  const seen = new Set(); // 현재 경로상의 조상만: 공유 참조(DAG)는 cycle 아님
+  const stack = [[root, 0, false]];
   while (stack.length) {
-    const [v, depth] = stack.pop();
+    const [v, depth, exit] = stack.pop();
+    if (exit) { seen.delete(v); continue; }
     if (++nodes > maxNodes) throw Error('too-many-nodes');
     if (depth > maxDepth) throw Error('too-deep');
     if (!v || typeof v !== 'object') continue;
     if (seen.has(v)) throw Error('cycle');
     seen.add(v);
+    stack.push([v, depth, true]);
     for (const k of Object.keys(v)) {
       const d = Object.getOwnPropertyDescriptor(v, k);
       if (!d || !Object.hasOwn(d, 'value')) throw Error('accessor:' + k);
-      stack.push([d.value, depth + 1]);
+      stack.push([d.value, depth + 1, false]);
     }
   }
   return true;
@@ -137,6 +139,13 @@ export function assertBounded(root, maxDepth = MAX_DEPTH, maxNodes = MAX_NODES) 
  * provenance·raw 증거 보존이 export를 부풀리지 않게 한다. claim 필드는 false로,
  * reported-pass 상태 문자열은 claimed-로 강등해 보존한다(주장일 뿐 판정 아님).
  */
+// DOT HOLD 8001030080: 키 절단이 stage/scope/restore 음성 증거를 떨어뜨리지
+// 않게, 상한을 넘는 객체에서는 이 필드들을 먼저 선택한다(상한 이하에서는
+// 원래 키 순서를 그대로 둔다).
+const BOUNDED_PRIORITY_KEYS = new Set(['stage', 'stageId', 'stageLabel', 'scope',
+  'restorePending', 'restoreMessage', 'isolation', 'priorStateRestoreError',
+  'isolationPriorStateRestoreError', 'restoreGuidanceRequired', 'topLevel',
+  'terminal', 'includedSteps', 'notIncluded']);
 export function boundedCopy(root, maxArray = 64) {
   assertBounded(root);
   const clean = (v, depth) => {
@@ -146,7 +155,12 @@ export function boundedCopy(root, maxArray = 64) {
     if (depth > 16) return null;
     if (Array.isArray(v)) return v.slice(0, maxArray).map((x) => clean(x, depth + 1));
     const o = {};
-    for (const k of Object.keys(v).slice(0, maxArray)) {
+    const allKeys = Object.keys(v);
+    const keys = allKeys.length > maxArray
+      ? [...allKeys.filter((k) => BOUNDED_PRIORITY_KEYS.has(k)),
+        ...allKeys.filter((k) => !BOUNDED_PRIORITY_KEYS.has(k))].slice(0, maxArray)
+      : allKeys;
+    for (const k of keys) {
       if (DANGEROUS.has(k)) continue;
       const d = Object.getOwnPropertyDescriptor(v, k);
       if (!d || !Object.hasOwn(d, 'value')) continue;
@@ -753,6 +767,137 @@ export function mapDevQaReport(raw) {
   }
 }
 
+// --- DOT HOLD 8001030080: 실제 #644 stage/scope/restore 형태 ---
+// 실제 combined JSON: stage:1(수치), stageId:'stage-1',
+// stageLabel:'1단계 — …', scope:{stage:1,id:'stage-1',label:…,
+// includedSteps:[…],notIncluded:[…]}, restorePending:true, restoreMessage,
+// isolation:{priorStateRestoreError:…}. 기존 string stage/scope도 호환한다.
+// 제한을 넘는 값은 기존 규약대로 'autoplay-terminal:<필드>' 오류로 거부한다
+// (validator에서는 ok:false, normalize에서는 link:'invalid').
+export const MAX_AUTOPLAY_STAGE = 999;
+export const MAX_AUTOPLAY_SCOPE_STEPS = 64;
+const AUTOPLAY_SCOPE_KEYS = new Set(
+  ['stage', 'id', 'label', 'includedSteps', 'notIncluded']);
+function autoplayStageValue(v, key) {
+  if (v === undefined || v === null) return null;
+  if (str(v)) return v;
+  if (Number.isSafeInteger(v) && v >= 0 && v <= MAX_AUTOPLAY_STAGE) return v;
+  throw Error('autoplay-terminal:' + key);
+}
+function autoplayIdValue(v, key) {
+  if (v === undefined || v === null) return null;
+  if (str(v)) return v;
+  throw Error('autoplay-terminal:' + key);
+}
+function autoplayLabelValue(v, key) {
+  if (v === undefined || v === null) return null;
+  if (typeof v === 'string' && v.length <= 256) return v;
+  throw Error('autoplay-terminal:' + key);
+}
+function autoplayErrorValue(v, key) {
+  if (v === undefined || v === null) return null;
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'string' && v.length <= 256) return v;
+  if (typeof v === 'object' && !Array.isArray(v)) return boundedCopy(v);
+  throw Error('autoplay-terminal:' + key);
+}
+const RESTORE_ABSENT = new Set(['', 'false', 'none', 'ok', 'null', 'no-error']);
+export function isAutoplayRestoreError(v) {
+  if (v === true) return true;
+  if (typeof v === 'string') return !RESTORE_ABSENT.has(v.trim().toLowerCase());
+  return !!v && typeof v === 'object' && Object.keys(v).length > 0;
+}
+function normalizeAutoplayScope(v) {
+  if (v === undefined || v === null) return null;
+  if (typeof v === 'string') {
+    if (str(v)) return v;
+    throw Error('autoplay-terminal:scope');
+  }
+  if (typeof v !== 'object' || Array.isArray(v)) throw Error('autoplay-terminal:scope');
+  const keys = Object.keys(v);
+  if (keys.length === 0 || keys.some((k) => !AUTOPLAY_SCOPE_KEYS.has(k))) {
+    throw Error('autoplay-terminal:scope');
+  }
+  // 원형 보존: 있던 키만, 정해진 순서로 복사한다(round-trip 동일).
+  const scope = {};
+  if (Object.hasOwn(v, 'stage')) scope.stage = autoplayStageValue(opt(v, 'stage'), 'scope.stage');
+  if (Object.hasOwn(v, 'id')) scope.id = autoplayIdValue(opt(v, 'id'), 'scope.id');
+  if (Object.hasOwn(v, 'label')) scope.label = autoplayLabelValue(opt(v, 'label'), 'scope.label');
+  for (const k of ['includedSteps', 'notIncluded']) {
+    if (!Object.hasOwn(v, k)) continue;
+    const list = opt(v, k);
+    if (!Array.isArray(list) || list.length > MAX_AUTOPLAY_SCOPE_STEPS
+      || list.some((x) => !str(x))) throw Error('autoplay-terminal:scope.' + k);
+    scope[k] = [...list];
+  }
+  return scope;
+}
+/**
+ * stage/stageId/stageLabel/scope/restorePending/restoreMessage/isolation을
+ * 제한 검증해 보존용 사본으로 돌려준다. 위반 시 Error throw(호출자가 강등).
+ * - priorStateRestoreError는 top-level과 isolation 쪽 중 음성 증거를 우선해
+ *   한 필드로 합치고, isolation 원본 쪽 값은 isolationPriorStateRestoreError와
+ *   isolation.priorStateRestoreError에도 남긴다.
+ * - restorePending/restoreMessage는 top-level 우선, isolation 쪽은 fallback이며
+ *   어느 쪽이든 true면 true다(음성 증거를 잃지 않는다).
+ * - restoreGuidanceRequired: 저장 보호/재시도 안내가 필요한 상태인지
+ *   (restorePending 또는 복원 오류) — 표시 문구는 대시보드 몫이다.
+ */
+export function normalizeAutoplayTerminalMeta(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('autoplayReport');
+  const isolationRaw = opt(raw, 'isolation');
+  if (!(isolationRaw === undefined || isolationRaw === null
+    || (typeof isolationRaw === 'object' && !Array.isArray(isolationRaw)))) {
+    throw Error('autoplay-terminal:isolation');
+  }
+  const iso = isolationRaw || null;
+  const isoPending = iso ? opt(iso, 'restorePending') : undefined;
+  const topPending = opt(raw, 'restorePending');
+  for (const v of [topPending, isoPending]) {
+    if (!(v === undefined || v === null || typeof v === 'boolean')) {
+      throw Error('autoplay-terminal:restorePending');
+    }
+  }
+  const restorePending = topPending === true || isoPending === true ? true
+    : (topPending ?? isoPending ?? null);
+  const topMessage = autoplayLabelValue(opt(raw, 'restoreMessage'), 'restoreMessage');
+  const isoMessage = iso
+    ? autoplayLabelValue(opt(iso, 'restoreMessage'), 'restoreMessage') : null;
+  const restoreMessage = topMessage ? topMessage : (isoMessage ?? topMessage);
+  const isoPrior = iso
+    ? autoplayErrorValue(opt(iso, 'priorStateRestoreError'), 'priorStateRestoreError')
+    : null;
+  const topPrior = autoplayErrorValue(
+    opt(raw, 'priorStateRestoreError'), 'priorStateRestoreError');
+  const priorStateRestoreError = isAutoplayRestoreError(topPrior) ? topPrior
+    : isAutoplayRestoreError(isoPrior) ? isoPrior : (topPrior ?? isoPrior ?? null);
+  let isolation = null;
+  if (iso) {
+    // 복원 필드를 맨 앞에 둬 boundedCopy 키 절단에서도 떨어지지 않게 한다.
+    const rest = { ...boundedCopy(iso) };
+    delete rest.priorStateRestoreError;
+    delete rest.restorePending;
+    delete rest.restoreMessage;
+    isolation = {
+      priorStateRestoreError: isoPrior,
+      restorePending: isoPending ?? null,
+      restoreMessage: isoMessage,
+      ...rest,
+    };
+  }
+  return freezeDeep({
+    stage: autoplayStageValue(opt(raw, 'stage'), 'stage'),
+    stageId: autoplayIdValue(opt(raw, 'stageId'), 'stageId'),
+    stageLabel: autoplayLabelValue(opt(raw, 'stageLabel'), 'stageLabel'),
+    scope: normalizeAutoplayScope(opt(raw, 'scope')),
+    restorePending, restoreMessage, isolation,
+    priorStateRestoreError,
+    isolationPriorStateRestoreError: isoPrior,
+    restoreGuidanceRequired: restorePending === true
+      || isAutoplayRestoreError(priorStateRestoreError),
+  });
+}
+
 /**
  * #644 autoplayReport 형태 strict 검증(표시 DTO 변환은 autoplay 모듈).
  * requireFalseClaims: embedded 형태에서는 claim 4종이 정확히 false로 있어야 한다.
@@ -803,18 +948,20 @@ export function validateAutoplayReportShape(raw, { requireFalseClaims = true } =
       || (typeof summary === 'object' && !Array.isArray(summary)))) throw Error('autoplay-summary');
     // DOT 7999904669 ②③: top-level terminal 주장 타입을 strict 검증한다.
     // 값 자체(실패 등)는 거부 사유가 아니라 보존·분류 대상이다.
-    for (const k of ['status', 'endReason', 'stage', 'scope']) {
+    for (const k of ['status', 'endReason']) {
       const v = opt(raw, k);
       if (!(v === undefined || v === null || str(v))) throw Error('autoplay-terminal:' + k);
     }
+    // DOT 8001030080: 수치 stage/구조화 scope/stageId/stageLabel/
+    // restorePending/restoreMessage/isolation.priorStateRestoreError 제한 검증.
+    normalizeAutoplayTerminalMeta(raw);
     for (const k of ['cancelled', 'isolationRestoreOk']) {
       const v = opt(raw, k);
       if (!(v === undefined || v === null || typeof v === 'boolean')) {
         throw Error('autoplay-terminal:' + k);
       }
     }
-    for (const k of ['startFailure', 'isolationError', 'isolationEndError',
-      'priorStateRestoreError']) {
+    for (const k of ['startFailure', 'isolationError', 'isolationEndError']) {
       const v = opt(raw, k);
       if (!(v === undefined || v === null || typeof v === 'boolean'
         || (typeof v === 'string' && v.length <= 256)
@@ -978,9 +1125,12 @@ const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 // DOT 7999904669 ③: wrapper inner/outer terminal 비교. identity/steps 불일치는
 // 차단하고, status/terminal 음성 증거가 다르면 실패 우선으로 병합해 inner
 // 실패가 outer completed에 숨지 않게 한다(summary는 shape 검증에서 전수 대조).
+// isolation 객체 전체는 첨부본/실행본 사이 양성 필드가 다를 수 있어 충돌
+// 차단 대상이 아니다 — 아래 mergeIsolation이 복원 음성 증거만 union한다.
 const AUTOPLAY_TERMINAL_FIELDS = ['status', 'endReason', 'cancelled',
   'startFailure', 'isolationError', 'isolationEndError', 'isolationRestoreOk',
-  'priorStateRestoreError', 'stage', 'scope'];
+  'priorStateRestoreError', 'stage', 'stageId', 'stageLabel', 'scope',
+  'restorePending', 'restoreMessage'];
 const stableValue = (v) => (Array.isArray(v) ? `[${v.map(stableValue).join(',')}]`
   : v && typeof v === 'object'
     ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stableValue(v[k])}`).join(',')}}`
@@ -996,10 +1146,14 @@ function autoplaySeverity(r) {
     || (isObj(v) && Object.keys(v).length > 0);
   const steps = Array.isArray(opt(r, 'steps')) ? opt(r, 'steps') : [];
   const has = (outcome) => steps.some((st) => isObj(st) && opt(st, 'outcome') === outcome);
+  const iso = isObj(opt(r, 'isolation')) ? opt(r, 'isolation') : null;
   if (['fail', 'failed', 'failure', 'error'].includes(status)
     || /(fail|error)/.test(end) || truthy(opt(r, 'startFailure'))
     || truthy(opt(r, 'isolationError')) || truthy(opt(r, 'isolationEndError'))
     || opt(r, 'isolationRestoreOk') === false
+    || opt(r, 'restorePending') === true
+    || (iso && opt(iso, 'restorePending') === true)
+    || (iso && truthy(opt(iso, 'priorStateRestoreError')))
     || truthy(opt(r, 'priorStateRestoreError')) || has('fail')) return 50;
   if (['timeout', 'timed-out'].includes(status) || /time-?out/.test(end)
     || has('timeout')) return 40;
@@ -1018,6 +1172,44 @@ function autoplaySeverity(r) {
 }
 const SEVERITY_STATUS = { 50: 'failed', 40: 'timeout', 35: 'cancelled',
   30: 'blocked', 20: 'unknown' };
+// isolation union: 양성 필드는 outer 우선, 복원 음성 증거
+// (priorStateRestoreError/restorePending)는 어느 쪽에 있어도 보존한다.
+function mergeIsolation(inner, outer) {
+  const a = isObj(opt(inner, 'isolation')) ? opt(inner, 'isolation') : null;
+  const b = isObj(opt(outer, 'isolation')) ? opt(outer, 'isolation') : null;
+  if (!a && !b) return null;
+  const rest = { ...(a || {}), ...(b || {}) };
+  const aPrior = a ? opt(a, 'priorStateRestoreError') : undefined;
+  const bPrior = b ? opt(b, 'priorStateRestoreError') : undefined;
+  const prior = isAutoplayRestoreError(aPrior) ? aPrior
+    : isAutoplayRestoreError(bPrior) ? bPrior : (bPrior ?? aPrior ?? null);
+  const pending = (a && opt(a, 'restorePending') === true)
+    || (b && opt(b, 'restorePending') === true) ? true
+    : ((b && opt(b, 'restorePending')) ?? (a && opt(a, 'restorePending')) ?? null);
+  const message = (b && opt(b, 'restoreMessage')) || (a && opt(a, 'restoreMessage')) || null;
+  delete rest.priorStateRestoreError;
+  delete rest.restorePending;
+  delete rest.restoreMessage;
+  return { priorStateRestoreError: prior, restorePending: pending,
+    restoreMessage: message, ...rest };
+}
+// 병합 결과에 isolation/restore 음성 증거를 top-level에도 끌어올린다.
+function applyRestoreUnion(merged, inner, outer) {
+  const isolation = mergeIsolation(inner, outer);
+  if (isolation) merged.isolation = isolation;
+  if (opt(inner, 'restorePending') === true || opt(outer, 'restorePending') === true
+    || (isolation && isolation.restorePending === true)) merged.restorePending = true;
+  if (!merged.restoreMessage) {
+    merged.restoreMessage = opt(outer, 'restoreMessage')
+      || opt(inner, 'restoreMessage')
+      || (isolation && isolation.restoreMessage) || merged.restoreMessage || null;
+  }
+  if (!isAutoplayRestoreError(merged.priorStateRestoreError)
+    && isolation && isAutoplayRestoreError(isolation.priorStateRestoreError)) {
+    merged.priorStateRestoreError = isolation.priorStateRestoreError;
+  }
+  return merged;
+}
 // 반환: { report, mismatch, blocked } — blocked면 호출자가 거부한다.
 function mergeAutoplaySources(inner, outer) {
   const bundle = (r) => Object.fromEntries(AUTOPLAY_TERMINAL_FIELDS
@@ -1047,6 +1239,7 @@ function mergeAutoplaySources(inner, outer) {
     for (const k of AUTOPLAY_TERMINAL_FIELDS) {
       merged[k] = outerBundle[k] !== null ? outerBundle[k] : innerBundle[k];
     }
+    applyRestoreUnion(merged, inner, outer);
     const severity = autoplaySeverity({ ...merged, steps: opt(outer, 'steps') });
     if (SEVERITY_STATUS[severity] && severity > 10
       && autoplaySeverity({ status: merged.status, steps: opt(outer, 'steps') }) < severity) {
@@ -1084,6 +1277,7 @@ function mergeAutoplaySources(inner, outer) {
   }
   if (innerBundle.isolationRestoreOk === false
     || outerBundle.isolationRestoreOk === false) merged.isolationRestoreOk = false;
+  applyRestoreUnion(merged, inner, outer);
   // 승자 status가 없거나 완료 주장인데 음성 심각도가 더 높으면 실패 우선 표기.
   if (severity >= 20 && SEVERITY_STATUS[severity]
     && autoplaySeverity({ ...merged, steps: opt(outer, 'steps') }) < severity) {
@@ -1237,19 +1431,65 @@ function parsePreviewExport(data) {
   let autoplayPreview = null;
   const rawAutoplay = opt(data, 'autoplay');
   if (isObj(rawAutoplay)) {
+    // DOT 8001030080: stage/scope/restore는 boundedCopy 절단 전에 원본에서
+    // 제한 검증해 뽑고, 절단 뒤 사본 위에 다시 얹어 누락을 막는다.
+    const rawTop = isObj(opt(rawAutoplay, 'topLevel'))
+      ? opt(rawAutoplay, 'topLevel') : {};
+    const pick = (k) => opt(rawAutoplay, k) ?? opt(rawTop, k);
+    let meta = null;
+    try {
+      meta = normalizeAutoplayTerminalMeta({
+        stage: pick('stage'), stageId: pick('stageId'),
+        stageLabel: pick('stageLabel'), scope: pick('scope'),
+        restorePending: pick('restorePending'),
+        restoreMessage: pick('restoreMessage'),
+        isolation: pick('isolation'),
+        priorStateRestoreError: pick('priorStateRestoreError'),
+      });
+    } catch { meta = null; }
     const copy = boundedCopy(rawAutoplay, MAX_AUTOPLAY_STEPS);
     // autoplay 전체 상태(실패 등)는 재import에서도 소실시키지 않는다.
-    const autoplayStatus = typeof copy.autoplayStatus === 'string' ? copy.autoplayStatus
+    // restorePending/복원 오류가 있으면 export가 성공처럼 주장해도 failed다.
+    let autoplayStatus = typeof copy.autoplayStatus === 'string' ? copy.autoplayStatus
       : typeof copy.status === 'string' && copy.status !== 'claimed-reported-pass'
         ? copy.status : 'unknown';
+    const extraReasons = [];
+    if (!meta) {
+      autoplayStatus = 'invalid';
+      extraReasons.push('reimported-autoplay-terminal-invalid');
+    } else if (meta.restoreGuidanceRequired) {
+      autoplayStatus = 'failed';
+      if (meta.restorePending === true) extraReasons.push('restore-pending');
+      if (isAutoplayRestoreError(meta.priorStateRestoreError)) {
+        extraReasons.push('prior-state-restore-error');
+      }
+    }
+    const metaFields = meta ? {
+      stage: meta.stage, stageId: meta.stageId, stageLabel: meta.stageLabel,
+      scope: meta.scope, restorePending: meta.restorePending,
+      restoreMessage: meta.restoreMessage, isolation: meta.isolation,
+      priorStateRestoreError: meta.priorStateRestoreError,
+      isolationPriorStateRestoreError: meta.isolationPriorStateRestoreError,
+      restoreGuidanceRequired: meta.restoreGuidanceRequired,
+    } : {
+      stage: null, stageId: null, stageLabel: null, scope: null,
+      restorePending: null, restoreMessage: null, isolation: null,
+      priorStateRestoreError: null, isolationPriorStateRestoreError: null,
+      restoreGuidanceRequired: false,
+    };
+    const { isolationPriorStateRestoreError: _alias,
+      restoreGuidanceRequired: _guidance, ...topMeta } = metaFields;
     autoplayPreview = freezeDeep({
-      ...copy, link: 'unlinked',
+      ...copy, ...metaFields, link: 'unlinked',
+      topLevel: { ...(isObj(copy.topLevel) ? copy.topLevel : {}), ...topMeta },
+      terminal: { ...(isObj(copy.terminal) ? copy.terminal : {}), ...topMeta },
       status: autoplayStatus, autoplayStatus, overallStatus: autoplayStatus,
       linkLabel: '연결 ID 부족 · unknown (추정 병합 안 함)',
       attested: false, finalPass: false, mergeAllowed: false, authorized: false,
       preview: true, embedded: false, reimportedPreview: true,
-      reasons: [...(Array.isArray(copy.reasons) ? copy.reasons.slice(0, 32) : []),
-        'reimported-preview-not-original'],
+      reasons: [...new Set([...(Array.isArray(copy.reasons)
+        ? copy.reasons.slice(0, 32) : []), ...extraReasons,
+        'reimported-preview-not-original'])],
     });
   }
   return freezeDeep({

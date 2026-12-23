@@ -952,7 +952,7 @@ function combinedWrapper(patch = {}) {
     await import('data:text/javascript;charset=utf-8,'
       + encodeURIComponent(src));
     const screen = () => ['status', 'autoplayStatus', 'autoplayDetail',
-      'summary', 'provenance', 'reasons', 'rows', 'autoplayLink',
+      'summary', 'provenance', 'reasons', 'rows', 'autoplayLink', 'autoplayScope', 'restoreNotice',
       'autoplayRows', 'error'].map((id) => $(id).textContent).join('\n');
     return { $, screen };
   }
@@ -967,7 +967,7 @@ function combinedWrapper(patch = {}) {
   const failedNeedles = ['성능 기준:', '미검증 기준 충족',
     '자동플레이 전체 상태: 실패', 'autoplay 전체 상태: 실패',
     '주장 status: failed', '실패사유 endReason: isolation-restore-failed',
-    '격리복구 isolationRestoreOk: false', 'stage: teardown', 'scope: isolation'];
+    '격리복구 isolationRestoreOk: false', '단계: teardown', 'scope: isolation'];
 
   // ① #644 failed + step pass 1/1: 성능 기준충족과 별도로 전체 실패가 보인다
   const h1 = await loadDashboard();
@@ -1017,7 +1017,7 @@ function combinedWrapper(patch = {}) {
   h3.$('run').click();
   expectScreen(h3, ['자동플레이 전체 상태: 실패',
     'startFailure: iso-start-boom', '격리 오류 isolationError: no iso',
-    'stage: start', 'scope: isolation', 'step 0건'], 'zero-step');
+    '단계: start', 'scope: isolation', 'step 0건'], 'zero-step');
 
   // ⑥ inner failed vs outer completed: 화면에도 inner 실패가 드러난다
   const wrap = combinedWrapper();
@@ -1039,7 +1039,7 @@ function combinedWrapper(patch = {}) {
   h5.$('run').click();
   expectScreen(h5, ['자동플레이 전체 상태: 중단 (취소)',
     '실패사유 endReason: user-cancelled', 'cancelled: true',
-    'stage: combat', 'scope: run'], 'cancelled');
+    '단계: combat', 'scope: run'], 'cancelled');
   const h6 = await loadDashboard();
   h6.$('evidence').value = J(combinedWrapper({ autoplayReport: autoplayReport({
     status: 'running', stage: 'combat', scope: 'run',
@@ -1048,7 +1048,72 @@ function combinedWrapper(patch = {}) {
     summary: { steps: 1, pass: 0, fail: 0, unknown: 1, timeout: 0, cancelled: 0 } }) }));
   h6.$('run').click();
   expectScreen(h6, ['자동플레이 전체 상태: 미완료 (unknown)',
-    '실패사유 endReason: unknown', 'stage: combat'], 'incomplete');
+    '실패사유 endReason: unknown', '단계: combat'], 'incomplete');
+  // ⑧ 실제 #644 수치 stage/구조화 scope/restorePending 화면 표시
+  const h7 = await loadDashboard();
+  const scopeObj = { stage: 1, id: 'stage-1',
+    label: '1단계 — 1층 진입·이동·기본 전투·처치 1회',
+    includedSteps: ['enter','combat'], notIncluded: ['loot/equip','multi-floor'] };
+  h7.$('evidence').value = J(combinedWrapper({ autoplayReport: autoplayReport({
+    stage: 1, stageId: 'stage-1', stageLabel: scopeObj.label, scope: scopeObj,
+    status: 'failed', endReason: 'isolation-restore-failed',
+    isolationRestoreOk: false, restorePending: true,
+    restoreMessage: '복원 재시도 필요',
+    isolation: { priorStateRestoreError: 'restore boom' },
+    steps: onePass, summary: sum1 }) }));
+  h7.$('run').click();
+  expectScreen(h7, ['자동플레이 전체 상태: 실패', '1단계 — 1층 진입',
+    '(stage 1)', 'stageId stage-1', '포함 범위 includedSteps: enter, combat',
+    '제외 범위 notIncluded: loot/equip, multi-floor',
+    '저장 복원 대기', '복원 재시도 필요'], 'real-stage-scope');
+
+}
+
+// --- DOT 8001030080 실제 #644 stage/scope/restore 형태 ---
+{
+  const scopeObj = { stage: 1, id: 'stage-1',
+    label: '1단계 — 1층 진입·이동·기본 전투·처치 1회',
+    includedSteps: ['enter','move','combat','kill','a','b','c','d','e','f','g'],
+    notIncluded: ['loot/equip','return-to-town','re-entry','multi-floor'] };
+  const real = autoplayReport({ stage: 1, stageId: 'stage-1',
+    stageLabel: scopeObj.label, scope: scopeObj, status: 'failed',
+    endReason: 'isolation-restore-failed', isolationRestoreOk: false,
+    restorePending: true, restoreMessage: '복원 재시도 필요',
+    isolation: { priorStateRestoreError: 'restore boom' } });
+  const parsed = parseDeviceQaImportText(J(combinedWrapper({ autoplayReport: real })));
+  ok(parsed.ok, 'real #644 numeric stage/object scope parses');
+  eq(parsed.autoplay.stage, 1, 'numeric stage preserved');
+  eq(parsed.autoplay.stageId, 'stage-1', 'stageId preserved');
+  eq(J(parsed.autoplay.scope), J(scopeObj), 'structured scope preserved');
+  eq(parsed.autoplay.restorePending, true, 'restorePending preserved');
+  eq(parsed.autoplay.status, 'failed', 'restorePending failed classification');
+  const r = previewDeviceQaText(J(combinedWrapper({ autoplayReport: real })));
+  eq(r.status, 'fail', 'restorePending preview fail not pass');
+  const exported = JSON.parse(createJsonExport(r).content);
+  eq(exported.autoplay.stage, 1, 'export numeric stage');
+  eq(J(exported.autoplay.scope), J(scopeObj), 'export structured scope');
+  const re = previewDeviceQaText(J(exported));
+  eq(re.autoplay.stage, 1, 'reimport numeric stage');
+  eq(J(re.autoplay.scope), J(scopeObj), 'reimport structured scope');
+  eq(re.status, 'fail', 'reimport restore failure preserved');
+  // legacy string 호환 + 과대/미지 거부
+  ok(parseDeviceQaImportText(J(combinedWrapper({ autoplayReport:
+    autoplayReport({ stage: 'teardown', scope: 'isolation' }) }))).ok,
+    'legacy string stage/scope ok');
+  eq(parseDeviceQaImportText(J(combinedWrapper({ autoplayReport:
+    autoplayReport({ stage: 10000 }) }))).ok, false, 'oversize stage rejected');
+  eq(parseDeviceQaImportText(J(combinedWrapper({ autoplayReport:
+    autoplayReport({ scope: { stage: 1, evil: 1 } }) }))).ok, false,
+    'unknown scope key rejected');
+  eq(parseDeviceQaImportText(J(combinedWrapper({ autoplayReport:
+    autoplayReport({ restorePending: 'yes' }) }))).ok, false,
+    'non-boolean restorePending rejected');
+  // 0-step 실제 형태도 표시 경로 통과
+  const zero = autoplayReport({ stage: 1, stageId: 'stage-1',
+    stageLabel: scopeObj.label, scope: scopeObj, status: 'failed',
+    steps: [], summary: { steps: 0, pass: 0, fail: 0, unknown: 0, timeout: 0, cancelled: 0 } });
+  ok(parseDeviceQaImportText(J(combinedWrapper({ autoplayReport: zero }))).ok,
+    'zero-step real stage/scope ok');
 }
 
 console.log(`device_qa_consolidated_v1 QA: ${checks}/${checks} passed`);

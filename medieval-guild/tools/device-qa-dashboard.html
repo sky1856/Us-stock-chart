@@ -18,7 +18,9 @@
   table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
   th,td{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left;overflow-wrap:anywhere}
   .tablewrap{overflow-x:auto} .tablewrap table{min-width:520px}
-  .note,#status,#autoplayStatus,#autoplayDetail,#reasons li,#provenance{overflow-wrap:anywhere}
+  .note,#status,#autoplayStatus,#autoplayDetail,#autoplayScope,#restoreNotice,#reasons li,#provenance{overflow-wrap:anywhere}
+  #restoreNotice{color:var(--bad);font-weight:600;border-left:3px solid var(--bad);padding-left:8px;margin-top:6px}
+  #autoplayScope{margin-top:2px}
   td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   .badge{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
   .met{color:var(--warn)} .fail{color:var(--bad)} .unknown,.incomplete,.unverified-preview{color:var(--warn)}
@@ -75,6 +77,8 @@ JSON은 출처가 검증되지 않은 미리보기라서, 값만으로는 통과
 <section id="result" hidden>
   <div id="status"></div>
   <div id="autoplayStatus"></div>
+  <div class="note" id="autoplayScope"></div>
+  <div class="note" id="restoreNotice" hidden></div>
   <div class="note" id="autoplayDetail"></div>
   <div class="note" id="summary"></div>
   <div class="note" id="provenance"></div>
@@ -158,7 +162,74 @@ const AUTOPLAY_OVERALL_KO = {
   'unverified-preview': '미검증 완료 주장 (통과·승인 아님)',
 };
 
+// #644 stage/scope/restore 표시(DOT 8001030080). 원본 필드명 기준 방어적 읽기:
+// top-level → topLevel/terminal → scope 객체 안쪽 순으로 찾고, 전부 textContent로만
+// 넣는다(XSS 이스케이프는 기존 패턴 유지). 수치 stage·객체 scope·기존 string 모두 표시.
+function fmtStepList(v) {
+  if (!Array.isArray(v)) return fmtClaim(v);
+  const items = v.filter((s) => typeof s === 'string' || typeof s === 'number')
+    .slice(0, 64).map((s) => String(s).slice(0, 128));
+  return items.length ? items.join(', ') : '없음';
+}
+function renderStageScope(autoplay, field) {
+  const scopeRaw = field('scope');
+  const scope = scopeRaw && typeof scopeRaw === 'object' && !Array.isArray(scopeRaw)
+    ? scopeRaw : null;
+  const stageLabel = field('stageLabel') ?? scope?.label;
+  const stageId = field('stageId') ?? scope?.id;
+  const stage = field('stage') ?? scope?.stage;
+  const parts = [];
+  parts.push(`단계: ${fmtClaim(stageLabel ?? stage)}`
+    + (stageLabel != null && stage != null ? ` (stage ${fmtClaim(stage)})` : '')
+    + (stageId != null ? ` · stageId ${fmtClaim(stageId)}` : ''));
+  if (scope) {
+    if (scope.label != null && scope.label !== stageLabel) {
+      parts.push(`scope: ${fmtClaim(scope.label)}`);
+    } else if (scope.id != null && scope.id !== stageId) {
+      parts.push(`scope id: ${fmtClaim(scope.id)}`);
+    }
+    parts.push(`포함 범위 includedSteps: ${fmtStepList(scope.includedSteps)}`);
+    parts.push(`제외 범위 notIncluded: ${fmtStepList(scope.notIncluded)}`);
+  } else if (typeof scopeRaw === 'string' && scopeRaw) {
+    parts.push(`scope: ${fmtClaim(scopeRaw)}`);
+  } else {
+    parts.push('scope: unknown');
+  }
+  $('autoplayScope').textContent = parts.join(' · ');
+  // 저장 복원 대기/이전 상태 복구 오류 안내: failed 여부와 무관하게 드러낸다.
+  const isolation = field('isolation');
+  const iso = isolation && typeof isolation === 'object' ? isolation : null;
+  const priorErr = field('priorStateRestoreError')
+    ?? field('isolationPriorStateRestoreError')
+    ?? (iso ? iso.priorStateRestoreError : null);
+  const restorePending = field('restorePending') === true
+    || (iso ? iso.restorePending === true : false);
+  const restoreMessage = field('restoreMessage') ?? (iso ? iso.restoreMessage : null);
+  const priorErrTruthy = priorErr === true
+    || (typeof priorErr === 'string' && priorErr.length > 0
+      && !['false', 'none', 'ok', 'null', 'no-error'].includes(priorErr.trim().toLowerCase()))
+    || (priorErr && typeof priorErr === 'object' && Object.keys(priorErr).length > 0);
+  const notice = $('restoreNotice');
+  if (restorePending || priorErrTruthy
+    || field('restoreGuidanceRequired') === true) {
+    notice.hidden = false;
+    notice.textContent = '저장 복원 대기 — 저장 보호/재시도 안내: '
+      + (restoreMessage ? `${fmtClaim(restoreMessage)} ` : '')
+      + (priorErrTruthy ? `이전 상태 복구 오류 priorStateRestoreError: ${fmtClaim(priorErr)} · ` : '')
+      + '원본 저장을 덮어쓰지 말고, 복원 재시도 또는 백업 확인 후 다시 실행하세요.';
+  } else {
+    notice.hidden = true;
+    notice.textContent = '';
+  }
+  return priorErr;
+}
+
 function render(report, autoplay) {
+  if (!autoplay || typeof autoplay !== 'object') {
+    autoplay = { link: 'absent', linkLabel: '자동플레이 입력 없음 · unknown',
+      rows: [], reasons: [],
+      summary: { steps: 0, pass: 0, fail: 0, unknown: 0, blocked: 0 } };
+  }
   lastReport = { ...report, autoplay };
   // 성능 기준(dto.statusLabel)과 자동플레이 전체 상태는 별도 줄로 표시한다.
   // step 전원 완료여도 top-level 실패/격리 복구 실패가 완료·기준충족에 묻히지 않게
@@ -174,6 +245,7 @@ function render(report, autoplay) {
   statusEl.className = `autoplay-${overall}`;
   statusEl.textContent = `자동플레이 전체 상태: ${overallKo}`
     + (autoplay.autoplayStatusLabel ? ` — ${autoplay.autoplayStatusLabel}` : '');
+  const priorErr = renderStageScope(autoplay, field);
   $('autoplayDetail').textContent =
     `주장 status: ${fmtClaim(field('claimedStatus') ?? top.status)}`
     + ` · 실패사유 endReason: ${fmtClaim(field('endReason'))}`
@@ -182,9 +254,8 @@ function render(report, autoplay) {
     + ` · 격리 오류 isolationError: ${fmtClaim(field('isolationError'))}`
     + ` · 격리 종료 오류 isolationEndError: ${fmtClaim(field('isolationEndError'))}`
     + ` · 격리복구 isolationRestoreOk: ${fmtClaim(field('isolationRestoreOk'))}`
-    + ` · 이전 상태 복구 오류 priorStateRestoreError: ${fmtClaim(field('priorStateRestoreError'))}`
-    + ` · stage: ${fmtClaim(field('stage'))}`
-    + ` · scope: ${fmtClaim(field('scope'))}`
+    + ` · 이전 상태 복구 오류 priorStateRestoreError: ${fmtClaim(priorErr)}`
+    + ` · restorePending: ${fmtClaim(field('restorePending'))}`
     + ` · 분류 사유: ${(autoplay.reasons ?? []).join(', ') || '없음'}`;
   $('autoplayLink').textContent = `연결: ${autoplay.linkLabel}`
     + ` · step ${autoplay.summary.steps}건 (미검증 완료 ${autoplay.summary.pass}`

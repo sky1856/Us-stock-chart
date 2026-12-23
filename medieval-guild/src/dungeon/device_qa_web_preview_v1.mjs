@@ -13,6 +13,15 @@
 // #634 정본(astra_device_qa_web_policy_adapter_v1.mjs)/#641 canonical은 로컬 사본이
 // 없어 export명을 확인하지 못했다 — 확인되면 이 파일의 강등 래퍼를 그 export로
 // 교체하는 것이 연결 지점이다. 추측 import는 하지 않는다.
+// DOT 8001030080: 실제 #644 combined의 stage는 수치(1), scope는 구조화 객체
+// ({stage,id,label,includedSteps,notIncluded})이며 stageId/stageLabel,
+// restorePending/restoreMessage, isolation.priorStateRestoreError가 붙는다.
+// 코어 validator/normalize가 이를 보존하는 중이므로, preview는 원본 필드명
+// 기준으로 bounded 검증·보존만 하고 거부/누락하지 않는다(기존 string stage/
+// scope 호환, 과대·미지 구조는 strict 경로에서 거부, sanitize 경로에서 절단·제외).
+// 코어 shape 검증이 아직 수치 stage/객체 scope를 terminal 타입 오류로만 거부하면,
+// 자체 bounded 검증을 통과한 경우에 한해 그 필드를 비운 사본으로 shape를 재검증해
+// 나머지 strict 검사(summary 대조 등)를 그대로 통과시킨다.
 import {
   buildDeviceQaReport, parseInputText, assertBounded, boundedCopy,
   negativeEvidenceFromProvenance, validateAutoplayReportShape, MAX_JSON_CHARS, SOURCES,
@@ -23,7 +32,7 @@ import {
 } from './device_qa_autoplay_v1.mjs';
 
 export const MODULE_ID = 'device_qa_web_preview_v1';
-export const MODULE_VERSION = '1.2.0';
+export const MODULE_VERSION = '1.2.1';
 export const BLOCK_META = Object.freeze({
   id: MODULE_ID, version: MODULE_VERSION, kind: 'pure',
   deps: Object.freeze(['device_qa_report_v1', 'device_qa_autoplay_v1', 'astra_device_qa_policy_v1']),
@@ -49,6 +58,166 @@ export const ROW_LABEL = Object.freeze({
 
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 const freeze = (o) => Object.freeze(o);
+
+// --- #644 stage/scope/restore 필드 (DOT 8001030080) ---
+// 원본 필드명 기준 방어적 읽기: top-level 우선, 없으면 topLevel/terminal 사본,
+// priorStateRestoreError는 isolation 객체 안쪽도 본다. 값은 전부 비신뢰 주장이다.
+const STAGE_MAX = 999; // 코어 MAX_AUTOPLAY_STAGE와 동일
+const SCOPE_LIST_MAX = 64;
+const ownVal = (o, k) => {
+  if (!isObj(o)) return undefined;
+  const d = Object.getOwnPropertyDescriptor(o, k);
+  return d && Object.hasOwn(d, 'value') ? d.value : undefined;
+};
+const validStage = (v) => v === undefined || v === null
+  || (Number.isSafeInteger(v) && v >= 0 && v <= STAGE_MAX)
+  || (typeof v === 'string' && v.length > 0 && v.length <= 128);
+const validShortStr = (v, max) => v === undefined || v === null
+  || (typeof v === 'string' && v.length <= max);
+const validStepList = (v) => v === undefined || v === null
+  || (Array.isArray(v) && v.length <= SCOPE_LIST_MAX
+    && v.every((s) => typeof s === 'string' && s.length > 0 && s.length <= 128));
+const validRestoreError = (v) => v === undefined || v === null
+  || typeof v === 'boolean'
+  || (typeof v === 'string' && v.length <= 256)
+  || isObj(v);
+const SCOPE_KEYS = new Set(['stage', 'id', 'label', 'includedSteps', 'notIncluded']);
+function validScope(v) {
+  if (v === undefined || v === null) return true;
+  if (typeof v === 'string') return v.length > 0 && v.length <= 128; // 기존 string 호환
+  if (!isObj(v)) return false;
+  const keys = Object.keys(v);
+  if (keys.length === 0 || !keys.every((k) => SCOPE_KEYS.has(k))) return false; // 미지 구조 거부
+  return validStage(ownVal(v, 'stage'))
+    && (ownVal(v, 'id') === undefined || ownVal(v, 'id') === null
+      || (typeof ownVal(v, 'id') === 'string' && ownVal(v, 'id').length > 0
+        && ownVal(v, 'id').length <= 128))
+    && validShortStr(ownVal(v, 'label'), 256)
+    && validStepList(ownVal(v, 'includedSteps'))
+    && validStepList(ownVal(v, 'notIncluded'));
+}
+// 표시용 정규화 사본. strict=false(sanitize)면 잘못된 조각만 버리고 나머지를 살린다.
+function normalizeScope(v) {
+  if (v === undefined || v === null) return null;
+  if (typeof v === 'string') return v.length ? v.slice(0, 128) : null;
+  if (!isObj(v)) return null;
+  const list = (x) => freeze(x.filter((s) => typeof s === 'string' && s.length)
+    .slice(0, SCOPE_LIST_MAX).map((s) => s.slice(0, 128)));
+  // 코어와 동일하게 있던 키만 보존한다(round-trip 원형 유지).
+  const scope = {};
+  const stage = ownVal(v, 'stage');
+  if (stage !== undefined) scope.stage = validStage(stage) ? (stage ?? null) : null;
+  const id = ownVal(v, 'id');
+  if (id !== undefined) {
+    scope.id = typeof id === 'string' && id.length ? id.slice(0, 128) : null;
+  }
+  const label = ownVal(v, 'label');
+  if (label !== undefined) {
+    scope.label = typeof label === 'string' && label.length ? label.slice(0, 256) : null;
+  }
+  for (const k of ['includedSteps', 'notIncluded']) {
+    const x = ownVal(v, k);
+    if (x !== undefined) scope[k] = Array.isArray(x) ? list(x) : freeze([]);
+  }
+  return Object.keys(scope).length ? freeze(scope) : null;
+}
+const firstDefined = (sources, k) => {
+  for (const s of sources) {
+    const v = ownVal(s, k);
+    // null은 '없음'이다: 코어 DTO 기본값 null이 topLevel 실값을 가리지 않게 건너뛴다.
+    if (v !== undefined && v !== null) return v;
+  }
+  return undefined;
+};
+/**
+ * stage/scope/restore 필드 추출. strict면 과대·미지 구조를 errors로 거부하고,
+ * 아니면(sanitize) bounded 사본으로 절단·제외해 보존한다.
+ * 반환 fields는 DTO top-level과 topLevel/terminal 양쪽에 같은 값으로 붙는다.
+ */
+function extractStageScopeFields(raw, { strict = false } = {}) {
+  const errors = [];
+  const sources = [raw, ownVal(raw, 'topLevel'), ownVal(raw, 'terminal')]
+    .filter(isObj);
+  const stage = firstDefined(sources, 'stage');
+  const stageId = firstDefined(sources, 'stageId');
+  const stageLabel = firstDefined(sources, 'stageLabel');
+  const scope = firstDefined(sources, 'scope');
+  const isolation = firstDefined(sources, 'isolation');
+  const iso = isObj(isolation) ? isolation : null;
+  // restorePending/Message는 top-level 우선, isolation 쪽 fallback(코어 규약).
+  // 어느 쪽이든 true면 true로 음성 증거를 잃지 않는다.
+  const topPending = firstDefined(sources, 'restorePending');
+  const isoPending = iso ? ownVal(iso, 'restorePending') : undefined;
+  const restorePending = topPending === true || isoPending === true ? true
+    : (topPending ?? isoPending ?? null);
+  const topMessage = firstDefined(sources, 'restoreMessage');
+  const isoMessage = iso ? ownVal(iso, 'restoreMessage') : undefined;
+  const restoreMessage = (typeof topMessage === 'string' && topMessage.length)
+    ? topMessage : (isoMessage ?? topMessage);
+  const topPrior = firstDefined(sources, 'priorStateRestoreError');
+  const isoPrior = iso ? ownVal(iso, 'priorStateRestoreError') : undefined;
+  const priorTruthy = (v) => v === true
+    || (typeof v === 'string' && v.length > 0
+      && !['false', 'none', 'ok', 'null', 'no-error'].includes(v.trim().toLowerCase()))
+    || (isObj(v) && Object.keys(v).length > 0);
+  // top/isolation 중 음성 증거를 우선해 한 필드로 합친다(코어 규약).
+  const priorError = priorTruthy(topPrior) ? topPrior
+    : priorTruthy(isoPrior) ? isoPrior : (topPrior ?? isoPrior ?? null);
+  if (strict) {
+    if (!validStage(stage)) errors.push('autoplay-stage');
+    if (!validShortStr(stageId, 128) || stageId === '') errors.push('autoplay-stageId');
+    if (!validShortStr(stageLabel, 256)) errors.push('autoplay-stageLabel');
+    if (!validScope(scope)) errors.push('autoplay-scope');
+    for (const v of [topPending, isoPending]) {
+      if (!(v === undefined || v === null || typeof v === 'boolean')) {
+        errors.push('autoplay-restorePending');
+      }
+    }
+    if (!validShortStr(topMessage, 256) || !validShortStr(isoMessage, 256)) {
+      errors.push('autoplay-restoreMessage');
+    }
+    if (!(isolation === undefined || isolation === null || isObj(isolation))) {
+      errors.push('autoplay-isolation');
+    }
+    if (!validRestoreError(topPrior) || !validRestoreError(isoPrior)) {
+      errors.push('autoplay-priorStateRestoreError');
+    }
+  }
+  let isolationCopy = null;
+  if (isObj(isolation)) {
+    try { isolationCopy = boundedCopy(isolation); } catch { isolationCopy = null; }
+  }
+  const fields = freeze({
+    stage: validStage(stage) ? (stage ?? null) : null,
+    stageId: typeof stageId === 'string' && stageId.length ? stageId.slice(0, 128) : null,
+    stageLabel: typeof stageLabel === 'string' && stageLabel.length
+      ? stageLabel.slice(0, 256) : null,
+    scope: normalizeScope(scope),
+    restorePending: typeof restorePending === 'boolean' ? restorePending : null,
+    restoreMessage: typeof restoreMessage === 'string' && restoreMessage.length
+      ? restoreMessage.slice(0, 256) : null,
+    priorStateRestoreError: validRestoreError(priorError)
+      ? (isObj(priorError) ? (() => {
+        try { return boundedCopy(priorError); } catch { return null; }
+      })() : (priorError ?? null))
+      : null,
+    isolationPriorStateRestoreError: validRestoreError(isoPrior)
+      ? (isObj(isoPrior) ? (() => {
+        try { return boundedCopy(isoPrior); } catch { return null; }
+      })() : (isoPrior ?? null))
+      : null,
+    // 저장 보호/재시도 안내 필요 여부(코어 restoreGuidanceRequired와 동일 의미).
+    restoreGuidanceRequired: restorePending === true || priorTruthy(priorError)
+      || firstDefined(sources, 'restoreGuidanceRequired') === true,
+    isolation: isolationCopy,
+  });
+  return { ok: errors.length === 0, errors, fields };
+}
+// fields를 DTO top-level과 topLevel/terminal(같은 사본)에 함께 붙인다.
+function withStageScopeFields(dto, fields) {
+  const top = freeze({ ...(isObj(dto.topLevel) ? dto.topLevel : {}), ...fields });
+  return freeze({ ...dto, ...fields, topLevel: top, terminal: top });
+}
 
 function sanitizeProvenance(p) {
   if (!isObj(p)) return null;
@@ -79,8 +248,13 @@ function sanitizeAutoplayDto(a) {
   try {
     const copy = boundedDtoCopy(a);
     const link = LINK_STATES.has(copy.link) ? copy.link : 'unlinked';
+    // 수치 stage/구조화 scope/restore 필드는 bounded 사본에서 다시 정규화해
+    // top-level·topLevel 양쪽에 보존한다(코어 DTO가 어느 쪽에 실어도 누락 없음).
+    const { fields } = extractStageScopeFields(copy);
+    const top = freeze({ ...(isObj(copy.topLevel) ? copy.topLevel : {}), ...fields });
     return freeze({
-      ...copy, link, linkLabel: LINK_LABEL[link] || link,
+      ...copy, ...fields, topLevel: top, terminal: top,
+      link, linkLabel: LINK_LABEL[link] || link,
       // embedded는 원본 패키지 음성 증거 표시다: boolean true일 때만 보존한다.
       embedded: copy.embedded === true,
       attested: false, finalPass: false, mergeAllowed: false, authorized: false,
@@ -114,13 +288,38 @@ const invalidPreview = (reason = 'invalid-preview-input', provenance = null, aut
  * 실패 시 { ok:false, errors } — 조용히 무시하지 않는다.
  */
 export function validateEmbeddedAutoplayReport(raw) {
-  const shape = validateAutoplayReportShape(raw, { requireFalseClaims: true });
-  if (!shape.ok) return freeze({ ok: false, errors: shape.errors, dto: null });
+  // stage/scope/restore는 먼저 자체 bounded strict 검증(과대·미지 구조 거부).
+  const ext = extractStageScopeFields(raw, { strict: true });
+  if (!ext.ok) return freeze({ ok: false, errors: ext.errors, dto: null });
+  let shape = validateAutoplayReportShape(raw, { requireFalseClaims: true });
+  if (!shape.ok) {
+    // 코어 shape가 아직 수치 stage/객체 scope를 terminal 타입으로만 거부하는
+    // 경우에 한해, 그 두 필드만 비운 descriptor 사본으로 재검증한다. 나머지
+    // strict 검사(claim·step·summary 대조)는 그대로 적용되며, 다른 오류면 거부.
+    const onlyStageScope = shape.errors.length > 0 && shape.errors.every(
+      (e) => e === 'autoplay-terminal:stage' || e === 'autoplay-terminal:scope');
+    if (!onlyStageScope || !isObj(raw)) {
+      return freeze({ ok: false, errors: shape.errors, dto: null });
+    }
+    const copy = {};
+    for (const k of Object.keys(raw)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      const d = Object.getOwnPropertyDescriptor(raw, k);
+      if (!d || !Object.hasOwn(d, 'value')) {
+        return freeze({ ok: false, errors: shape.errors, dto: null });
+      }
+      copy[k] = (k === 'stage' || k === 'scope') ? null : d.value;
+    }
+    shape = validateAutoplayReportShape(copy, { requireFalseClaims: true });
+    if (!shape.ok) return freeze({ ok: false, errors: shape.errors, dto: null });
+  }
   const dto = normalizeAutoplay(raw);
   if (dto.link === 'invalid') {
     return freeze({ ok: false, errors: [dto.reasons[0] || 'autoplay-invalid'], dto: null });
   }
-  return freeze({ ok: true, errors: [], dto });
+  // normalize가 아직 싣지 않는 필드(stageId/stageLabel/restore*/isolation)를
+  // 원본에서 보존해 붙인다. 코어가 싣기 시작하면 같은 값이라 충돌하지 않는다.
+  return freeze({ ok: true, errors: [], dto: withStageScopeFields(dto, ext.fields) });
 }
 
 /**
@@ -144,8 +343,17 @@ export function parseDeviceQaImportText(text) {
         });
       }
       const capture = captureIdentityFromProvenance(parsed.provenance);
-      autoplay = freeze({
+      // 병합 DTO가 stage/scope/restore를 아직 싣지 않아도 원본 검증값(v.dto)을
+      // 붙이고 sanitize를 거쳐 claim 강등·bounded 보존을 일관되게 적용한다.
+      autoplay = sanitizeAutoplayDto({
         ...mergeAutoplayWithCapture(parsed.autoplayReport, capture),
+        stage: v.dto.stage, stageId: v.dto.stageId, stageLabel: v.dto.stageLabel,
+        scope: v.dto.scope, restorePending: v.dto.restorePending,
+        restoreMessage: v.dto.restoreMessage,
+        priorStateRestoreError: v.dto.priorStateRestoreError,
+        isolationPriorStateRestoreError: v.dto.isolationPriorStateRestoreError,
+        restoreGuidanceRequired: v.dto.restoreGuidanceRequired,
+        isolation: v.dto.isolation,
         embedded: !!parsed.autoplayAttached,
       });
     } else if (parsed.autoplayPreview) {
@@ -203,6 +411,21 @@ function applyNegativeEvidence(status, reasons, negative, provenance, autoplay) 
       reasons.push('autoplay-step-failure');
       if (autoplay.link !== 'linked-unverified') reasons.push('autoplay-unlinked-negative-evidence');
       downgradeTo('fail', 'autoplay step 실패 · 기준 미달로 보수 표시');
+    }
+    // 저장 복원 대기/이전 상태 복구 오류는 음성 증거다: step이 전부 완료여도
+    // unverified-preview로 보여주지 않는다(표시 안내는 대시보드 몫).
+    const priorErr = autoplay.priorStateRestoreError
+      ?? (isObj(autoplay.isolation) ? autoplay.isolation.priorStateRestoreError : null);
+    const priorErrTruthy = priorErr === true
+      || (typeof priorErr === 'string' && priorErr.length > 0
+        && !['false', 'none', 'ok', 'null', 'no-error'].includes(priorErr.trim().toLowerCase()))
+      || (isObj(priorErr) && Object.keys(priorErr).length > 0);
+    if ((autoplay.restorePending === true || priorErrTruthy)
+      && (autoplay.link === 'linked-unverified' || autoplay.embedded)) {
+      if (autoplay.restorePending === true) reasons.push('autoplay-restore-pending');
+      if (priorErrTruthy) reasons.push('autoplay-prior-state-restore-error');
+      if (autoplay.link !== 'linked-unverified') reasons.push('autoplay-unlinked-negative-evidence');
+      downgradeTo('fail', '저장 복원 대기/오류 · 기준 미달로 보수 표시');
     }
   }
   const exported = provenance && isObj(provenance.previewExport)
