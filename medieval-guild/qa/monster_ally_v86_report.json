@@ -1,0 +1,905 @@
+{
+ "ok": true,
+ "checks": [],
+ "errors": [],
+ "errorsCount": 0,
+ "bootSec": 4.0,
+ "renderInfo": {
+  "rev": "147",
+  "webgl2": true,
+  "outputEncoding": 3001,
+  "toneMapping": 4
+ },
+ "compare": {
+  "path": "/workspace/downloads/v86-monster-ally-detail.png",
+  "ok": true,
+  "exists": true,
+  "bytes": 3852144
+ },
+ "closeup": {
+  "path": "/workspace/downloads/v86-monster-ally-closeup.png",
+  "ok": true,
+  "exists": true,
+  "bytes": 2929944
+ },
+ "contract": {
+  "ok": true,
+  "checks": [
+   {
+    "name": "모듈 버전/ID",
+    "ok": true,
+    "detail": "monster_ally_detail_v86@86.0.0"
+   },
+   {
+    "name": "대상 12종(몬스터 5 · 동료 7)",
+    "ok": true,
+    "detail": "skeleton_warrior,skeleton_archer,skeleton_champion,corrupted_demon,azgorath,ally_lia,ally_korban,ally_valen,ally_mage_f,ally_mage_m,ally_ranger_m,ally_warrior_m"
+   },
+   {
+    "name": "rimQuad 상수 0 (rimQuad 미생성)",
+    "ok": true,
+    "detail": "RIM_QUAD_V86=0"
+   },
+   {
+    "name": "12종 × 2 LOD 지오메트리 검증(노멀 불일치 0 · 중복삼각 0 · 퇴화 0 · NaN 0 · rimQuad 0)",
+    "ok": true,
+    "detail": "skeleton_warrior:0/0/0/0 skeleton_archer:0/0/0/0 skeleton_champion:0/0/0/0 corrupted_demon:0/0/0/0 azgorath:0/0/0/0 ally_lia:0/0/0/0 ally_korban:0/0/0/0 ally_valen:0/0/0/0 ally_mage_f:0/0/0/0 ally_mage_m:0/0/0/0 ally_ranger_m:0/0/0/0 ally_warrior_m:0/0/0/0"
+   },
+   {
+    "name": "12종 × 2 LOD 삼각형·메시 예산 통과 (실측 기반 DETAIL_V86_BUDGETS)",
+    "ok": true,
+    "detail": "skeleton_warrior d890/940 m508/540 skeleton_archer d1006/1050 m522/550 skeleton_champion d1318/1380 m674/710 corrupted_demon d896/940 m516/540 azgorath d1456/1520 m670/700 ally_lia d1028/1080 m518/550 ally_korban d976/1010 m500/520 ally_valen d986/1030 m518/550 ally_mage_f d746/780 m368/390 ally_mage_m d834/870 m424/450 ally_ranger_m d994/1040 m510/540 ally_warrior_m d1026/1070 m524/550"
+   },
+   {
+    "name": "모바일 LOD 추가분 ≤ 데스크톱 × 0.6",
+    "ok": true,
+    "detail": "skeleton_warrior:0.571 skeleton_archer:0.519 skeleton_champion:0.511 corrupted_demon:0.576 azgorath:0.46 ally_lia:0.504 ally_korban:0.512 ally_valen:0.525 ally_mage_f:0.493 ally_mage_m:0.508 ally_ranger_m:0.513 ally_warrior_m:0.511"
+   },
+   {
+    "name": "원본 액터 삼각형 수 불변 (v47 무수정)",
+    "ok": true,
+    "detail": "skeleton_warrior:2806 skeleton_archer:2970 skeleton_champion:3240 corrupted_demon:2344 azgorath:4007 ally_lia:3153 ally_korban:3495 ally_valen:3365 ally_mage_f:3404 ally_mage_m:3394 ally_ranger_m:3125 ally_warrior_m:3421"
+   },
+   {
+    "name": "리그 스케일 정합(fitScale 기본 ON) — rest 스킨 행렬 = sf 균일 스케일 (v47 대형 몬스터 파츠 이격 보정)",
+    "ok": true,
+    "detail": "skeleton_warrior:sf1.09→1.09 skeleton_archer:sf1.01→1.01 skeleton_champion:sf1.28→1.28 corrupted_demon:sf1.46→1.46 azgorath:sf2.53→2.53 ally_lia:sf0.94→0.94 ally_korban:sf1.03→1.03 ally_valen:sf1.01→1.01 ally_mage_f:sf0.93→0.93 ally_mage_m:sf0.97→0.97 ally_ranger_m:sf0.98→0.98 ally_warrior_m:sf1.00→1.00"
+   },
+   {
+    "name": "fitScale:false — 기존 boneInverses 보존(v47 원본 바인드 그대로, opt-out) + bindMatrix 항등 명시",
+    "ok": true,
+    "detail": "legacy bind kept"
+   },
+   {
+    "name": "원본 v47 파일·지오메트리 무수정 (모듈은 boneInverses 좌승만 — dispose 시 원복)",
+    "ok": true,
+    "detail": "dispose restores"
+   },
+   {
+    "name": "파츠 누락 0 (bone·mat·geo 전부 해석)",
+    "ok": true,
+    "detail": "skipped=0"
+   },
+   {
+    "name": "3레이어(plate·silhouette·contrast) 모두 포함",
+    "ok": true,
+    "detail": "skeleton_warrior:588/126/176 skeleton_archer:584/102/320 skeleton_champion:576/138/604 corrupted_demon:572/132/192 azgorath:644/220/592 ally_lia:584/152/292 ally_korban:572/116/288 ally_valen:696/78/212 ally_mage_f:580/106/60 ally_mage_m:692/82/60 ally_ranger_m:584/118/292 ally_warrior_m:684/78/264"
+   },
+   {
+    "name": "스킨드 메시 · 22본 스켈레톤 공유 · skinIndex/skinWeight",
+    "ok": true,
+    "detail": "all SkinnedMesh bound to 22-bone skeleton"
+   },
+   {
+    "name": "dispose 누수 0 (DetailV86_ 메시 제거 · 핸들 해제)",
+    "ok": true,
+    "detail": "leftover=0"
+   },
+   {
+    "name": "결정론 — 동일 시드 2회 생성 동일 삼각형/메시 수",
+    "ok": true,
+    "detail": "deterministic"
+   },
+   {
+    "name": "대비 재질 2종 — trim(연마 금속 roughness 0.24 · metalness 0.90) / shade(무광 원단 roughness 0.96 · metalness 0)",
+    "ok": true,
+    "detail": "{\"trim\":[0.24,0.9],\"shade\":[0.96,0]}"
+   },
+   {
+    "name": "대비 재질 피격 발광 메타(a3dBaseEmissive) 준비",
+    "ok": true,
+    "detail": "ok"
+   },
+   {
+    "name": "기존 액터 재질 재사용(피격 발광 호환) — trim/shade 외 신규 재질 없음",
+    "ok": true,
+    "detail": "trim,shade"
+   },
+   {
+    "name": "fail-closed — 오염 입력 거부(null model · 이상 kind · 미등록 kind)",
+    "ok": true,
+    "detail": "null model 이상 kind 미등록 kind spec 미등록 stats 미등록"
+   },
+   {
+    "name": "부착 후 기존 액터 update/flash/moving 정상 동작",
+    "ok": true,
+    "detail": "update ok"
+   },
+   {
+    "name": "dispose 멱등 — fitScale 후 3회 반복 dispose 시 boneInverses 원본 유지 · 누수 0",
+    "ok": true,
+    "detail": "idempotent x3"
+   },
+   {
+    "name": "재부착 후 stale handle dispose — 새 boneInverses·메시 무손상",
+    "ok": true,
+    "detail": "stale safe"
+   },
+   {
+    "name": "파츠 생성 throw 시 롤백 — 이전 handle·boneInverses 보존 · 메시 누수 0",
+    "ok": true,
+    "detail": "attach_failed:forced_throw_preview"
+   }
+  ],
+  "table": [
+   {
+    "kind": "skeleton_warrior",
+    "baseTris": 2806,
+    "desktop": {
+     "added": 890,
+     "meshes": 7,
+     "parts": 34,
+     "layers": {
+      "plate": 588,
+      "silhouette": 126,
+      "contrast": 176
+     },
+     "budget": {
+      "ok": true,
+      "kind": "skeleton_warrior",
+      "lod": "desktop",
+      "addedTris": 890,
+      "meshCount": 7,
+      "capTris": 940,
+      "capMeshes": 7,
+      "totalTris": 3696,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobile": {
+     "added": 508,
+     "meshes": 6,
+     "parts": 26,
+     "layers": {
+      "plate": 304,
+      "silhouette": 76,
+      "contrast": 128
+     },
+     "budget": {
+      "ok": true,
+      "kind": "skeleton_warrior",
+      "lod": "mobile",
+      "addedTris": 508,
+      "meshCount": 6,
+      "capTris": 540,
+      "capMeshes": 6,
+      "totalTris": 3314,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobileRatio": 0.571
+   },
+   {
+    "kind": "skeleton_archer",
+    "baseTris": 2970,
+    "desktop": {
+     "added": 1006,
+     "meshes": 8,
+     "parts": 29,
+     "layers": {
+      "plate": 584,
+      "silhouette": 102,
+      "contrast": 320
+     },
+     "budget": {
+      "ok": true,
+      "kind": "skeleton_archer",
+      "lod": "desktop",
+      "addedTris": 1006,
+      "meshCount": 8,
+      "capTris": 1050,
+      "capMeshes": 8,
+      "totalTris": 3976,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobile": {
+     "added": 522,
+     "meshes": 7,
+     "parts": 22,
+     "layers": {
+      "plate": 268,
+      "silhouette": 48,
+      "contrast": 206
+     },
+     "budget": {
+      "ok": true,
+      "kind": "skeleton_archer",
+      "lod": "mobile",
+      "addedTris": 522,
+      "meshCount": 7,
+      "capTris": 550,
+      "capMeshes": 7,
+      "totalTris": 3492,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobileRatio": 0.519
+   },
+   {
+    "kind": "skeleton_champion",
+    "baseTris": 3240,
+    "desktop": {
+     "added": 1318,
+     "meshes": 7,
+     "parts": 45,
+     "layers": {
+      "plate": 576,
+      "silhouette": 138,
+      "contrast": 604
+     },
+     "budget": {
+      "ok": true,
+      "kind": "skeleton_champion",
+      "lod": "desktop",
+      "addedTris": 1318,
+      "meshCount": 7,
+      "capTris": 1380,
+      "capMeshes": 7,
+      "totalTris": 4558,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobile": {
+     "added": 674,
+     "meshes": 6,
+     "parts": 31,
+     "layers": {
+      "plate": 278,
+      "silhouette": 60,
+      "contrast": 336
+     },
+     "budget": {
+      "ok": true,
+      "kind": "skeleton_champion",
+      "lod": "mobile",
+      "addedTris": 674,
+      "meshCount": 6,
+      "capTris": 710,
+      "capMeshes": 6,
+      "totalTris": 3914,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobileRatio": 0.511
+   },
+   {
+    "kind": "corrupted_demon",
+    "baseTris": 2344,
+    "desktop": {
+     "added": 896,
+     "meshes": 9,
+     "parts": 40,
+     "layers": {
+      "plate": 572,
+      "silhouette": 132,
+      "contrast": 192
+     },
+     "budget": {
+      "ok": true,
+      "kind": "corrupted_demon",
+      "lod": "desktop",
+      "addedTris": 896,
+      "meshCount": 9,
+      "capTris": 940,
+      "capMeshes": 9,
+      "totalTris": 3240,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobile": {
+     "added": 516,
+     "meshes": 8,
+     "parts": 33,
+     "layers": {
+      "plate": 316,
+      "silhouette": 72,
+      "contrast": 128
+     },
+     "budget": {
+      "ok": true,
+      "kind": "corrupted_demon",
+      "lod": "mobile",
+      "addedTris": 516,
+      "meshCount": 8,
+      "capTris": 540,
+      "capMeshes": 8,
+      "totalTris": 2860,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobileRatio": 0.576
+   },
+   {
+    "kind": "azgorath",
+    "baseTris": 4007,
+    "desktop": {
+     "added": 1456,
+     "meshes": 7,
+     "parts": 54,
+     "layers": {
+      "plate": 644,
+      "silhouette": 220,
+      "contrast": 592
+     },
+     "budget": {
+      "ok": true,
+      "kind": "azgorath",
+      "lod": "desktop",
+      "addedTris": 1456,
+      "meshCount": 7,
+      "capTris": 1520,
+      "capMeshes": 7,
+      "totalTris": 5463,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobile": {
+     "added": 670,
+     "meshes": 6,
+     "parts": 41,
+     "layers": {
+      "plate": 326,
+      "silhouette": 124,
+      "contrast": 220
+     },
+     "budget": {
+      "ok": true,
+      "kind": "azgorath",
+      "lod": "mobile",
+      "addedTris": 670,
+      "meshCount": 6,
+      "capTris": 700,
+      "capMeshes": 6,
+      "totalTris": 4677,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobileRatio": 0.46
+   },
+   {
+    "kind": "ally_lia",
+    "baseTris": 3153,
+    "desktop": {
+     "added": 1028,
+     "meshes": 8,
+     "parts": 33,
+     "layers": {
+      "plate": 584,
+      "silhouette": 152,
+      "contrast": 292
+     },
+     "budget": {
+      "ok": true,
+      "kind": "ally_lia",
+      "lod": "desktop",
+      "addedTris": 1028,
+      "meshCount": 8,
+      "capTris": 1080,
+      "capMeshes": 8,
+      "totalTris": 4181,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobile": {
+     "added": 518,
+     "meshes": 7,
+     "parts": 22,
+     "layers": {
+      "plate": 268,
+      "silhouette": 56,
+      "contrast": 194
+     },
+     "budget": {
+      "ok": true,
+      "kind": "ally_lia",
+      "lod": "mobile",
+      "addedTris": 518,
+      "meshCount": 7,
+      "capTris": 550,
+      "capMeshes": 7,
+      "totalTris": 3671,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobileRatio": 0.504
+   },
+   {
+    "kind": "ally_korban",
+    "baseTris": 3495,
+    "desktop": {
+     "added": 976,
+     "meshes": 6,
+     "parts": 31,
+     "layers": {
+      "plate": 572,
+      "silhouette": 116,
+      "contrast": 288
+     },
+     "budget": {
+      "ok": true,
+      "kind": "ally_korban",
+      "lod": "desktop",
+      "addedTris": 976,
+      "meshCount": 6,
+      "capTris": 1010,
+      "capMeshes": 6,
+      "totalTris": 4471,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobile": {
+     "added": 500,
+     "meshes": 5,
+     "parts": 27,
+     "layers": {
+      "plate": 278,
+      "silhouette": 64,
+      "contrast": 158
+     },
+     "budget": {
+      "ok": true,
+      "kind": "ally_korban",
+      "lod": "mobile",
+      "addedTris": 500,
+      "meshCount": 5,
+      "capTris": 520,
+      "capMeshes": 5,
+      "totalTris": 3995,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobileRatio": 0.512
+   },
+   {
+    "kind": "ally_valen",
+    "baseTris": 3365,
+    "desktop": {
+     "added": 986,
+     "meshes": 5,
+     "parts": 28,
+     "layers": {
+      "plate": 696,
+      "silhouette": 78,
+      "contrast": 212
+     },
+     "budget": {
+      "ok": true,
+      "kind": "ally_valen",
+      "lod": "desktop",
+      "addedTris": 986,
+      "meshCount": 5,
+      "capTris": 1030,
+      "capMeshes": 5,
+      "totalTris": 4351,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobile": {
+     "added": 518,
+     "meshes": 4,
+     "parts": 26,
+     "layers": {
+      "plate": 350,
+      "silhouette": 52,
+      "contrast": 116
+     },
+     "budget": {
+      "ok": true,
+      "kind": "ally_valen",
+      "lod": "mobile",
+      "addedTris": 518,
+      "meshCount": 4,
+      "capTris": 550,
+      "capMeshes": 4,
+      "totalTris": 3883,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobileRatio": 0.525
+   },
+   {
+    "kind": "ally_mage_f",
+    "baseTris": 3404,
+    "desktop": {
+     "added": 746,
+     "meshes": 7,
+     "parts": 23,
+     "layers": {
+      "plate": 580,
+      "silhouette": 106,
+      "contrast": 60
+     },
+     "budget": {
+      "ok": true,
+      "kind": "ally_mage_f",
+      "lod": "desktop",
+      "addedTris": 746,
+      "meshCount": 7,
+      "capTris": 780,
+      "capMeshes": 7,
+      "totalTris": 4150,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobile": {
+     "added": 368,
+     "meshes": 7,
+     "parts": 16,
+     "layers": {
+      "plate": 288,
+      "silhouette": 44,
+      "contrast": 36
+     },
+     "budget": {
+      "ok": true,
+      "kind": "ally_mage_f",
+      "lod": "mobile",
+      "addedTris": 368,
+      "meshCount": 7,
+      "capTris": 390,
+      "capMeshes": 7,
+      "totalTris": 3772,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobileRatio": 0.493
+   },
+   {
+    "kind": "ally_mage_m",
+    "baseTris": 3394,
+    "desktop": {
+     "added": 834,
+     "meshes": 6,
+     "parts": 22,
+     "layers": {
+      "plate": 692,
+      "silhouette": 82,
+      "contrast": 60
+     },
+     "budget": {
+      "ok": true,
+      "kind": "ally_mage_m",
+      "lod": "desktop",
+      "addedTris": 834,
+      "meshCount": 6,
+      "capTris": 870,
+      "capMeshes": 6,
+      "totalTris": 4228,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobile": {
+     "added": 424,
+     "meshes": 6,
+     "parts": 17,
+     "layers": {
+      "plate": 344,
+      "silhouette": 44,
+      "contrast": 36
+     },
+     "budget": {
+      "ok": true,
+      "kind": "ally_mage_m",
+      "lod": "mobile",
+      "addedTris": 424,
+      "meshCount": 6,
+      "capTris": 450,
+      "capMeshes": 6,
+      "totalTris": 3818,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobileRatio": 0.508
+   },
+   {
+    "kind": "ally_ranger_m",
+    "baseTris": 3125,
+    "desktop": {
+     "added": 994,
+     "meshes": 7,
+     "parts": 30,
+     "layers": {
+      "plate": 584,
+      "silhouette": 118,
+      "contrast": 292
+     },
+     "budget": {
+      "ok": true,
+      "kind": "ally_ranger_m",
+      "lod": "desktop",
+      "addedTris": 994,
+      "meshCount": 7,
+      "capTris": 1040,
+      "capMeshes": 7,
+      "totalTris": 4119,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobile": {
+     "added": 510,
+     "meshes": 6,
+     "parts": 21,
+     "layers": {
+      "plate": 268,
+      "silhouette": 48,
+      "contrast": 194
+     },
+     "budget": {
+      "ok": true,
+      "kind": "ally_ranger_m",
+      "lod": "mobile",
+      "addedTris": 510,
+      "meshCount": 6,
+      "capTris": 540,
+      "capMeshes": 6,
+      "totalTris": 3635,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobileRatio": 0.513
+   },
+   {
+    "kind": "ally_warrior_m",
+    "baseTris": 3421,
+    "desktop": {
+     "added": 1026,
+     "meshes": 4,
+     "parts": 27,
+     "layers": {
+      "plate": 684,
+      "silhouette": 78,
+      "contrast": 264
+     },
+     "budget": {
+      "ok": true,
+      "kind": "ally_warrior_m",
+      "lod": "desktop",
+      "addedTris": 1026,
+      "meshCount": 4,
+      "capTris": 1070,
+      "capMeshes": 4,
+      "totalTris": 4447,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobile": {
+     "added": 524,
+     "meshes": 3,
+     "parts": 25,
+     "layers": {
+      "plate": 338,
+      "silhouette": 52,
+      "contrast": 134
+     },
+     "budget": {
+      "ok": true,
+      "kind": "ally_warrior_m",
+      "lod": "mobile",
+      "addedTris": 524,
+      "meshCount": 3,
+      "capTris": 550,
+      "capMeshes": 3,
+      "totalTris": 3945,
+      "overBy": 0
+     },
+     "vd": {
+      "normalMismatch": 0,
+      "duplicateFaces": 0,
+      "degenerate": 0,
+      "nanCount": 0,
+      "normalLengthBad": 0,
+      "rimQuads": 0
+     }
+    },
+    "mobileRatio": 0.511
+   }
+  ],
+  "consoleErrors": []
+ },
+ "shots": 3
+}

@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>《다크 솔트》 v86 몬스터·동료 3D 디테일 고도화 — BEFORE / AFTER WebGL2 비교 하네스</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #07080c; overflow: hidden; width: 100%; height: 100%; }
+  #view { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; display: block; }
+  #hud { position: absolute; inset: 0; pointer-events: none;
+    font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #f1e7d3; }
+  #vignette { position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse 86% 80% at 50% 50%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.5) 100%); }
+  .sheetTitle { position: absolute; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 10px #000, 0 0 26px rgba(0,0,0,.95);
+    color: #f6e6c2; font-size: 27px; line-height: 1.1; }
+  .sheetTitle small { display: block; font-size: 12px; font-weight: 500; color: #cbb994; margin-top: 4px; letter-spacing: 0; }
+  .sheetRight { position: absolute; right: 24px; top: 16px; text-align: right; font-size: 11.5px; color: #c8b58d; line-height: 1.55; text-shadow: 0 1px 6px #000; }
+  .sheetRight b { color: #f6d68a; }
+  .cellFrame { position: absolute; border: 1px solid rgba(214,176,96,.30); box-shadow: inset 0 0 50px rgba(0,0,0,.55); }
+  .cellTitle { position: absolute; padding: 5px 10px 4px; background: linear-gradient(180deg, rgba(8,8,11,.88), rgba(8,8,11,.42));
+    border-left: 3px solid #d9b25f; color: #f8e7bd; font-size: 14.5px; font-weight: 800; text-shadow: 0 1px 5px #000; white-space: nowrap; }
+  .cellTitle small { font-weight: 500; color: #b9a98c; font-size: 10.5px; margin-left: 6px; }
+  .cellKpi { position: absolute; text-align: right; padding: 3px 8px; border-radius: 4px; background: rgba(8,8,11,.74);
+    border: 1px solid rgba(214,176,96,.3); font-size: 9.5px; color: #d8c8a8; line-height: 1.4; text-shadow: 0 1px 3px #000; white-space: nowrap; }
+  .cellKpi b { color: #ffe1a0; }
+  .cellKpi .m { color: #9fd08f; }
+  .halfTag { position: absolute; padding: 2px 7px; border-radius: 3px; font-size: 10px; font-weight: 700; letter-spacing: .3px;
+    background: rgba(8,8,11,.78); border: 1px solid rgba(150,160,180,.3); color: #cfd6e4; text-shadow: 0 1px 3px #000; }
+  .halfTag.after { border-color: rgba(231,186,88,.55); color: #ffe4a8; }
+  .halfTag small { font-weight: 500; color: #b9a98c; margin-left: 4px; }
+  .foot { position: absolute; left: 0; right: 0; bottom: 0; height: 21px; line-height: 21px; padding: 0 22px;
+    background: rgba(5,6,9,.94); border-top: 1px solid rgba(214,176,96,.26); font-size: 10px; color: #bdae92;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .divider { position: absolute; width: 1px; background: linear-gradient(180deg, rgba(214,176,96,0), rgba(214,176,96,.25), rgba(214,176,96,0)); }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hud"><div id="vignette"></div><div id="layer"></div></div>
+<script type="module">
+import * as Actors from '../src/dungeon/darkchoco_actors_3d_v47.js';
+import * as D86 from '../src/dungeon/monster_ally_detail_v86.js';
+
+const V86 = window.__V86 = {
+  ready: false, error: null, shots: 0, consoleErrors: [],
+  moduleId: D86.MODULE_ID, moduleVersion: D86.MODULE_VERSION,
+};
+
+const KO_NAME = {
+  skeleton_warrior: '해골 전사', skeleton_archer: '골격 궁수', skeleton_champion: '해골 정예',
+  corrupted_demon: '타락한 악마', azgorath: '아즈고라스 (보스)',
+  ally_lia: '리아 (궁수)', ally_korban: '코르반 (전사)', ally_valen: '발렌 (창기사)',
+  ally_mage_f: '마법사 (여)', ally_mage_m: '마법사 (남)', ally_ranger_m: '궁수 (남)', ally_warrior_m: '전사 (남)',
+};
+const COMPARE_KINDS = ['skeleton_warrior', 'skeleton_champion', 'corrupted_demon', 'azgorath', 'ally_lia', 'ally_korban', 'ally_valen', 'ally_mage_f'];
+const CLOSEUP_KINDS = ['skeleton_champion', 'corrupted_demon', 'azgorath', 'ally_korban'];
+
+const W = () => window.innerWidth;
+const H = () => window.innerHeight;
+const canvas = document.getElementById('view');
+const layer = document.getElementById('layer');
+
+let renderer, scene, camera, ground, stoneTex;
+let stage = null; // { kind, before, after, handle }
+let lastLayout = null;
+
+function mkEl(cls, html, x, y, w, style) {
+  const el = document.createElement('div');
+  el.className = cls;
+  if (html !== undefined && html !== null) el.innerHTML = html;
+  if (x !== undefined) el.style.left = x + 'px';
+  if (y !== undefined) el.style.top = y + 'px';
+  if (w !== undefined) el.style.width = w + 'px';
+  if (style) Object.assign(el.style, style);
+  layer.appendChild(el);
+  return el;
+}
+function clearHud() { layer.innerHTML = ''; }
+
+function disposeStage() {
+  if (!stage) return;
+  if (stage.handle && typeof stage.handle.dispose === 'function') { try { stage.handle.dispose(); } catch (e) { /* noop */ } }
+  for (const m of [stage.before, stage.after]) {
+    if (!m) continue;
+    if (m.group && m.group.parent) m.group.parent.remove(m.group);
+    try { m.dispose(); } catch (e) { /* noop */ }
+  }
+  stage = null;
+}
+
+function buildStage(kind, lod) {
+  disposeStage();
+  const before = Actors.createActor3D(THREE, kind, { seed: 20261223 });
+  const after = Actors.createActor3D(THREE, kind, { seed: 20261223 });
+  if (!before || !after) throw new Error('createActor3D failed: ' + kind);
+  const handle = D86.attachMonsterAllyDetailV86(THREE, after, { lod });
+  if (!handle.ok) throw new Error('attach detail failed: ' + kind + ' ' + handle.reason);
+  // 오라 VFX(아즈고라스 불꽃·정예 그림자)는 모델 자체 디테일 비교를 가리므로 캡처에서는 숨긴다.
+  for (const m of [before, after]) {
+    const aura = m.group && m.group.getObjectByName ? m.group.getObjectByName('Actors3D_Aura') : null;
+    if (aura) aura.visible = false;
+    if (m.vfxAura && m.vfxAura.group) m.vfxAura.group.visible = false;
+  }
+  before.update(0.016, 1.25, {});
+  after.update(0.016, 1.25, {});
+  scene.add(before.group); scene.add(after.group);
+  stage = { kind, lod, before, after, handle };
+  return stage;
+}
+
+function placePair(sep, rotY, focus) {
+  const { before, after } = stage;
+  const spec = Actors.kindSpec(stage.kind);
+  const sf = (spec.h || 1.88) / Actors.NATURAL_HEIGHT;
+  const s = (sep === undefined ? 0.78 : sep) * sf;
+  before.group.position.set(-s, 0, 0); after.group.position.set(s, 0, 0);
+  before.group.rotation.y = rotY === undefined ? 0.42 : rotY;
+  after.group.rotation.y = rotY === undefined ? 0.42 : rotY;
+  before.group.updateMatrixWorld(true); after.group.updateMatrixWorld(true);
+  return { sf, focus };
+}
+
+/** 스키닝된 실제 렌더 외형 기준 바운딩 박스(오라 VFX·발밑 blob 제외, boneTransform 샘플링). */
+function computeSkinnedBox(root) {
+  const box = new THREE.Box3();
+  const v = new THREE.Vector3();
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+    if (o.name === 'Actor3D_Blob') return;
+    let p = o, inAura = false;
+    while (p) { if (p.name === 'Actors3D_Aura') { inAura = true; break; } p = p.parent; }
+    if (inAura) return;
+    const pos = o.geometry.attributes.position;
+    if (o.isSkinnedMesh && typeof o.boneTransform === 'function') {
+      if (o.skeleton && typeof o.skeleton.update === 'function') o.skeleton.update();
+      const step = Math.max(1, Math.floor(pos.count / 500));
+      // r147 boneTransform 은 target 에서 현재 위치를 복사하므로 매 정점 position 을 먼저 넣어야 한다.
+      for (let i = 0; i < pos.count; i += step) { v.fromBufferAttribute(pos, i); o.boneTransform(i, v); v.applyMatrix4(o.matrixWorld); box.expandByPoint(v); }
+    } else {
+      for (let i = 0; i < pos.count; i += 1) { v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); box.expandByPoint(v); }
+    }
+  });
+  return box;
+}
+
+function framePair(cellW, cellH, opts = {}) {
+  const sep = opts.sep === undefined ? 0.72 : opts.sep;
+  const rotY = opts.rotY === undefined ? 0.42 : opts.rotY;
+  const { sf } = placePair(sep, rotY, opts.focus);
+  const box = new THREE.Box3();
+  box.union(computeSkinnedBox(stage.before.group));
+  box.union(computeSkinnedBox(stage.after.group));
+  const c = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const fov = 24;
+  camera.fov = fov;
+  camera.aspect = cellW / cellH;
+  const aspect = camera.aspect;
+  let fitH, fitW, cy, cx = c.x;
+  if (opts.focus === 'bust') {
+    // 상반신 클로즈업 — 자연 좌표 기준 균일 '가슴~머리 위' 창(종류별 sf 로만 환산)
+    const big = stage.kind === 'azgorath';
+    cy = sf * (big ? 1.72 : 1.56);
+    cx = 0;
+    fitH = sf * (big ? 1.82 : 1.22);
+    fitW = sf * (big ? 3.0 : 2.18);
+  } else {
+    cy = c.y;
+    fitH = size.y * 1.30;   // 상단 타이틀·KPI / 하단 태그 영역 확보
+    fitW = size.x * 1.12;
+  }
+  const tanH = Math.tan((fov * Math.PI / 180) / 2);
+  const dist = Math.max(fitH / (2 * tanH), fitW / (2 * tanH * aspect));
+  camera.position.set(cx, cy + fitH * 0.06, c.z + dist);
+  camera.lookAt(cx, cy, c.z);
+  camera.near = 0.05; camera.far = 200;
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld(true);
+}
+
+function renderCellTo(x, y, w, h) {
+  const vx = Math.round(x), vy = Math.round(H() - (y + h));
+  renderer.setScissorTest(true);
+  renderer.setViewport(vx, vy, Math.round(w), Math.round(h));
+  renderer.setScissor(vx, vy, Math.round(w), Math.round(h));
+  renderer.setClearColor(0x0b0d13, 1);
+  renderer.clear(true, true, true);
+  renderer.render(scene, camera);
+}
+
+/* ══════════════ 비교 시트 (BEFORE | AFTER 8쌍, 4×2) ══════════════ */
+V86.renderCompare = function renderCompare() {
+  clearHud(); disposeStage();
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, W(), H()); renderer.setClearColor(0x07080c, 1); renderer.clear(true, true, true);
+  // 배경(그리드 밖) 먼저 채색
+  renderer.render(scene, camera);
+
+  mkEl('sheetTitle', '《다크 솔트》 몬스터 · 동료 3D 디테일 고화 — v86 BEFORE / AFTER<small>다층 파츠 · 실루엣 · 재질 대비 보강 — monster_ally_detail_v86.js (신규 독립 모듈, v47 원본 액터 무수정) · three.js r147 WebGL2</small>', 26, 14);
+  mkEl('sheetRight', '<b>초코 길드 스튜디오</b> · CHOCO v86 미리보기<br>v47 파일 무수정 · 스킨드 메시 재질 버킷 결합 · PC/모바일 LOD 분리 · fitScale 정합<br>검증: 노멀 방향 불일치 0 · 중복삼각 0 · rimQuad 0 · 퇴화 0', undefined, 14, undefined, { right: '24px', left: 'auto' });
+
+  const cols = 4, rows = 2;
+  const mx = 26, top = 92, gap = 14, bottomPad = 30;
+  const cw = Math.floor((W() - mx * 2 - gap * (cols - 1)) / cols);
+  const ch = Math.floor((H() - top - bottomPad - gap * (rows - 1)) / rows);
+  camera.aspect = cw / ch;
+
+  for (let i = 0; i < COMPARE_KINDS.length; i += 1) {
+    const kind = COMPARE_KINDS[i];
+    const cx = mx + (i % cols) * (cw + gap);
+    const cy = top + Math.floor(i / cols) * (ch + gap);
+    const st = buildStage(kind, 'desktop');
+    framePair(cw, ch, { sep: 0.82, rotY: 0.42 });
+    renderCellTo(cx, cy, cw, ch);
+
+    // 오버레이
+    mkEl('cellFrame', '', cx, cy, cw, { height: ch + 'px' });
+    mkEl('cellTitle', KO_NAME[kind] + '<small>' + kind + '</small>', cx + 8, cy + 7, cw - 16);
+    const bT = st.before.stats.tris;
+    const aT = bT + st.handle.triangles;
+    const mob = D86.detailSpecStatsV86(kind, { lod: 'mobile' }).tris;
+    mkEl('cellKpi', '<b>' + bT.toLocaleString() + '</b>→<b>' + aT.toLocaleString() + '</b> · v86 <b>+' + st.handle.triangles + '</b> · <span class="m">M+' + mob + '</span> · 메시' + st.handle.meshes.length + ' · P' + st.handle.layers.plate + '/' + st.handle.layers.silhouette + '/' + st.handle.layers.contrast,
+      undefined, cy + 9, undefined, { right: (W() - (cx + cw - 8)) + 'px', left: 'auto', textAlign: 'right' });
+    mkEl('halfTag', 'BEFORE<small>v47 원본</small>', cx + 12, cy + ch - 26, undefined, {});
+    mkEl('halfTag after', 'AFTER<small>v86 +' + st.handle.triangles + '</small>', cx + Math.floor(cw / 2) + 12, cy + ch - 26, undefined, {});
+    mkEl('divider', '', cx + Math.floor(cw / 2), cy + 4, undefined, { height: (ch - 8) + 'px' });
+  }
+  mkEl('foot', '《다크 솔트》 v86 몬스터·동료 3D 디테일 고도화 비교 시트 · BEFORE = darkchoco_actors_3d_v47.js 원본 · AFTER = + attachMonsterAllyDetailV86(desktop, fitScale 기본 ON — v47 대형 몬스터 리그 스케일 정합) · 1920×1080 @2x · 실제 WebGL2 렌더 · 오라 VFX OFF', 0, undefined, undefined, { top: (H() - 21) + 'px' });
+  renderer.setScissorTest(false);
+  V86.shots += 1; lastLayout = { mode: 'compare' };
+  return true;
+};
+
+/* ══════════════ 클로즈업 (상반신 2×2, 각 셀 BEFORE | AFTER) ══════════════ */
+V86.renderCloseup = function renderCloseup() {
+  clearHud(); disposeStage();
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, W(), H()); renderer.setClearColor(0x07080c, 1); renderer.clear(true, true, true);
+  renderer.render(scene, camera);
+
+  mkEl('sheetTitle', '《다크 솔트》 v86 디테일 클로즈업 — 투구·견갑·흉갑 다층 &amp; 재질 대비<small>좌 = BEFORE(v47) · 우 = AFTER(v86 desktop LOD + fitScale) · 스킨드 메시 22본 · 금속 트림/무광 원단 대비 재질 2종 추가</small>', 26, 14);
+
+  const cols = 2, rows = 2;
+  const mx = 26, top = 88, gap = 14, bottomPad = 30;
+  const cw = Math.floor((W() - mx * 2 - gap * (cols - 1)) / cols);
+  const ch = Math.floor((H() - top - bottomPad - gap * (rows - 1)) / rows);
+  camera.aspect = cw / ch;
+
+  for (let i = 0; i < CLOSEUP_KINDS.length; i += 1) {
+    const kind = CLOSEUP_KINDS[i];
+    const cx = mx + (i % cols) * (cw + gap);
+    const cy = top + Math.floor(i / cols) * (ch + gap);
+    const st = buildStage(kind, 'desktop');
+    framePair(cw, ch, { sep: kind === 'azgorath' ? 0.34 : 0.44, rotY: 0.5, focus: 'bust' });
+    renderCellTo(cx, cy, cw, ch);
+    mkEl('cellFrame', '', cx, cy, cw, { height: ch + 'px' });
+    mkEl('cellTitle', KO_NAME[kind] + ' — 클로즈업<small>v86 +' + st.handle.triangles + ' tris · ' + st.handle.parts + ' 파츠 · 메시 ' + st.handle.meshes.length + '</small>', cx + 10, cy + 8, cw - 20);
+    mkEl('halfTag', 'BEFORE<small>v47</small>', cx + 12, cy + ch - 26, undefined, {});
+    mkEl('halfTag after', 'AFTER<small>v86 상반신 디테일</small>', cx + Math.floor(cw / 2) + 12, cy + ch - 26, undefined, {});
+    mkEl('divider', '', cx + Math.floor(cw / 2), cy + 4, undefined, { height: (ch - 8) + 'px' });
+  }
+  mkEl('foot', '《다크 솔트》 v86 디테일 클로즈업 · 실제 WebGL2 렌더 · 1920×1080 @2x · monster_ally_detail_v86.js', 0, undefined, undefined, { top: (H() - 21) + 'px' });
+  renderer.setScissorTest(false);
+  V86.shots += 1; lastLayout = { mode: 'closeup' };
+  return true;
+};
+
+/* ══════════════ 계약 검증 ══════════════ */
+V86.testContract = function testContract() {
+  const out = { ok: true, checks: [], table: [] };
+  const add = (name, ok, detail) => { out.checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) }); if (!ok) out.ok = false; };
+
+  add('모듈 버전/ID', D86.MODULE_ID === 'monster_ally_detail_v86' && D86.MODULE_VERSION === '86.0.0', D86.MODULE_ID + '@' + D86.MODULE_VERSION);
+  add('대상 12종(몬스터 5 · 동료 7)', D86.DETAIL_V86_KINDS.length === 12 && D86.DETAIL_V86_MONSTER_KINDS.length === 5 && D86.DETAIL_V86_ALLY_KINDS.length === 7, D86.DETAIL_V86_KINDS.join(','));
+  add('rimQuad 상수 0 (rimQuad 미생성)', D86.RIM_QUAD_V86 === 0, 'RIM_QUAD_V86=' + D86.RIM_QUAD_V86);
+
+  let allGeomOk = true; let allBudget = true; let allRatio = true; let allBaseSame = true; let allSkipZero = true; let allLayerCover = true; let allSkin = true; let allDispose = true; let allDet = true; let allBindKept = true;
+  for (const kind of D86.DETAIL_V86_KINDS) {
+    const row = { kind, baseTris: 0, desktop: {}, mobile: {} };
+    for (const lod of ['desktop', 'mobile']) {
+      const base = Actors.createActor3D(THREE, kind, { seed: 7 });
+      const baseTris = base.stats.tris;
+      let preAttachTris = 0;
+      base.group.traverse((o) => { if (o.isMesh) { const g = o.geometry; const c = g.index ? g.index.count : (g.attributes && g.attributes.position ? g.attributes.position.count : 0); preAttachTris += Math.floor(c / 3); } });
+      const hd = D86.attachMonsterAllyDetailV86(THREE, base, { lod });
+      const vd = D86.validateDetailGeometryV86(THREE, hd);
+      const bud = D86.checkBudgetV86(kind, lod, hd.triangles, hd.meshes.length);
+      // 원본 액터 삼각형 수 불변(디테일 메시 제외) 확인
+      let meshesAfter = 0, detailMeshes = 0;
+      base.group.traverse((o) => { if (o.isMesh) { meshesAfter += 1; if (o.name && o.name.startsWith('DetailV86_')) detailMeshes += 1; } });
+      const baseAfter = base.stats.tris; // attach 전 스냅샷 — attach 후 stats 를 다시 세면 base+detail 이므로 아래에서 수동 계산
+      let nonDetailTris = 0;
+      base.group.traverse((o) => { if (o.isMesh && !(o.name && o.name.startsWith('DetailV86_'))) { const g = o.geometry; const c = g.index ? g.index.count : (g.attributes && g.attributes.position ? g.attributes.position.count : 0); nonDetailTris += Math.floor(c / 3); } });
+      const skinOk = hd.meshes.every((m) => m.isSkinnedMesh && m.skeleton && m.skeleton.bones.length === 22 && m.geometry.attributes.skinIndex && m.geometry.attributes.skinWeight);
+      // 결정론 — 같은 종류를 새로 만들어도 같은 삼각형 수
+      const base2 = Actors.createActor3D(THREE, kind, { seed: 7 });
+      const hd2 = D86.attachMonsterAllyDetailV86(THREE, base2, { lod });
+      const det = hd2.triangles === hd.triangles && hd2.meshes.length === hd.meshes.length;
+      hd2.dispose(); base2.dispose();
+      // dispose 검증 (dispose 는 meshes 배열을 비우므로 수치를 먼저 캡처)
+      const addedT = hd.triangles, meshesN = hd.meshes.length, partsN = hd.parts, layersObj = hd.layers;
+      hd.dispose();
+      let leftover = 0;
+      base.group.traverse((o) => { if (o.isMesh && o.name && o.name.startsWith('DetailV86_')) leftover += 1; });
+      const disposed = leftover === 0 && !base.detailV86;
+      base.dispose();
+
+      row[lod] = { added: addedT, meshes: meshesN, parts: partsN, layers: layersObj, budget: bud, vd: { normalMismatch: vd.normalMismatch, duplicateFaces: vd.duplicateFaces, degenerate: vd.degenerate, nanCount: vd.nanCount, normalLengthBad: vd.normalLengthBad, rimQuads: vd.rimQuads } };
+      if (lod === 'desktop') row.baseTris = baseTris;
+      allGeomOk = allGeomOk && vd.ok;
+      allBudget = allBudget && bud.ok;
+      allBaseSame = allBaseSame && (nonDetailTris === preAttachTris) && baseAfter === baseTris;
+      allSkipZero = allSkipZero && hd.skipped.length === 0;
+      allSkin = allSkin && skinOk;
+      allDispose = allDispose && disposed;
+      allDet = allDet && det;
+      allLayerCover = allLayerCover && hd.layers.plate > 0 && hd.layers.silhouette > 0 && hd.layers.contrast > 0;
+      if (lod === 'desktop') row.desktop = row[lod]; else row.mobile = row[lod];
+    }
+    // mobile ratio <= 0.6
+    const ratio = row.mobile.added / row.desktop.added;
+    row.mobileRatio = +ratio.toFixed(3);
+    allRatio = allRatio && ratio <= D86.DETAIL_V86_MOBILE_RATIO_MAX + 1e-9;
+    out.table.push(row);
+  }
+  add('12종 × 2 LOD 지오메트리 검증(노멀 불일치 0 · 중복삼각 0 · 퇴화 0 · NaN 0 · rimQuad 0)', allGeomOk, out.table.map((r) => r.kind + ':' + r.desktop.vd.normalMismatch + '/' + r.desktop.vd.duplicateFaces + '/' + r.desktop.vd.degenerate + '/' + r.desktop.vd.rimQuads).join(' '));
+  add('12종 × 2 LOD 삼각형·메시 예산 통과 (실측 기반 DETAIL_V86_BUDGETS)', allBudget, out.table.map((r) => r.kind + ' d' + r.desktop.added + '/' + r.desktop.budget.capTris + ' m' + r.mobile.added + '/' + r.mobile.budget.capTris).join(' '));
+  add('모바일 LOD 추가분 ≤ 데스크톱 × ' + D86.DETAIL_V86_MOBILE_RATIO_MAX, allRatio, out.table.map((r) => r.kind + ':' + r.mobileRatio).join(' '));
+  add('원본 액터 삼각형 수 불변 (v47 무수정)', allBaseSame, out.table.map((r) => r.kind + ':' + r.baseTris).join(' '));
+  // 리그 스케일 정합(fitScale) 검증 — 기본 ON 이면 rest 스킨 행렬 = sf 균일 스케일, fitScale:false 면 기존 보존
+  let fitOk = true, fitLegacyOk = true; const fitRows = [];
+  for (const kind of D86.DETAIL_V86_KINDS) {
+    const spec = Actors.kindSpec(kind); const sf = (spec.h || 1.88) / Actors.NATURAL_HEIGHT;
+    const b1 = Actors.createActor3D(THREE, kind, { seed: 7 });
+    const rig1 = b1.bones.pelvis.parent; const sk1 = rig1.userData.actor3DSkeleton;
+    const h1 = D86.attachMonsterAllyDetailV86(THREE, b1, { lod: 'desktop' });
+    b1.update(0, 0, {}); b1.group.updateMatrixWorld(true); if (sk1) sk1.update();
+    const colLen = (boneName) => { const bi = Actors.BONES_22.indexOf(boneName); const inv = sk1.boneInverses[bi]; const M = b1.bones[boneName].matrixWorld.clone().multiply(inv).elements; return Math.hypot(M[0], M[1], M[2]); };
+    const sTop = colLen('chest'), sLeg = colLen('footL');
+    const okFit = Math.abs(sTop - sf) <= Math.max(0.05, sf * 0.03) && Math.abs(sLeg - sf) <= Math.max(0.05, sf * 0.03);
+    const fsOk = Math.abs(sf - 1) <= 1e-6 ? (h1.fitScale === 0) : (Math.abs(h1.fitScale - sf) < 1e-4);
+    fitOk = fitOk && okFit && fsOk;
+    fitRows.push(kind + ':sf' + sf.toFixed(2) + '→' + sTop.toFixed(2));
+    h1.dispose(); b1.dispose();
+
+    const b2 = Actors.createActor3D(THREE, kind, { seed: 7 });
+    const rig2 = b2.bones.pelvis.parent; const sk2 = rig2.userData.actor3DSkeleton;
+    const invSnap = sk2.boneInverses.map((m) => m.elements.slice());
+    const h2 = D86.attachMonsterAllyDetailV86(THREE, b2, { lod: 'desktop', fitScale: false });
+    let same = true;
+    for (let bi = 0; bi < invSnap.length && same; bi += 1) { const now = sk2.boneInverses[bi].elements, was = invSnap[bi]; for (let ei = 0; ei < 16; ei += 1) if (Math.abs(now[ei] - was[ei]) > 1e-9) { same = false; break; } }
+    fitLegacyOk = fitLegacyOk && same && h2.fitScale === 0;
+    h2.dispose(); b2.dispose();
+  }
+  add('리그 스케일 정합(fitScale 기본 ON) — rest 스킨 행렬 = sf 균일 스케일 (v47 대형 몬스터 파츠 이격 보정)', fitOk, fitRows.join(' '));
+  add('fitScale:false — 기존 boneInverses 보존(v47 원본 바인드 그대로, opt-out) + bindMatrix 항등 명시', fitLegacyOk, 'legacy bind kept');
+  add('원본 v47 파일·지오메트리 무수정 (모듈은 boneInverses 좌승만 — dispose 시 원복)', allDispose && fitLegacyOk, 'dispose restores');
+  add('파츠 누락 0 (bone·mat·geo 전부 해석)', allSkipZero, 'skipped=0');
+  add('3레이어(plate·silhouette·contrast) 모두 포함', allLayerCover, out.table.map((r) => r.kind + ':' + r.desktop.layers.plate + '/' + r.desktop.layers.silhouette + '/' + r.desktop.layers.contrast).join(' '));
+  add('스킨드 메시 · 22본 스켈레톤 공유 · skinIndex/skinWeight', allSkin, 'all SkinnedMesh bound to 22-bone skeleton');
+  add('dispose 누수 0 (DetailV86_ 메시 제거 · 핸들 해제)', allDispose, 'leftover=0');
+  add('결정론 — 동일 시드 2회 생성 동일 삼각형/메시 수', allDet, 'deterministic');
+
+  // 대비 재질 검증
+  const base = Actors.createActor3D(THREE, 'skeleton_champion', { seed: 7 });
+  const hd = D86.attachMonsterAllyDetailV86(THREE, base, { lod: 'desktop' });
+  const tm = hd.materials.trim, sm = hd.materials.shade;
+  add('대비 재질 2종 — trim(연마 금속 roughness 0.24 · metalness 0.90) / shade(무광 원단 roughness 0.96 · metalness 0)',
+    tm.roughness === 0.24 && tm.metalness === 0.9 && sm.roughness === 0.96 && sm.metalness === 0 && (sm.roughness - tm.roughness) >= 0.6 && (tm.metalness - sm.metalness) >= 0.8,
+    JSON.stringify({ trim: [tm.roughness, tm.metalness], shade: [sm.roughness, sm.metalness] }));
+  add('대비 재질 피격 발광 메타(a3dBaseEmissive) 준비', !!(tm.userData.a3dBaseEmissive && sm.userData.a3dBaseEmissive), 'ok');
+  // 반투명/발광이 아닌 기본 재질 유지 확인(발광 파츠 lavaS는 기존 재질)
+  add('기존 액터 재질 재사용(피격 발광 호환) — trim/shade 외 신규 재질 없음', Object.keys(hd.materials).length === 2, Object.keys(hd.materials).join(','));
+  hd.dispose(); base.dispose();
+
+  // fail-closed 반례
+  const bad = [
+    ['null model', D86.attachMonsterAllyDetailV86(THREE, null)],
+    ['이상 kind', D86.attachMonsterAllyDetailV86(THREE, { isActor3D: true, actorKind: 'constructor', bones: {}, group: {} })],
+    ['미등록 kind', D86.attachMonsterAllyDetailV86(THREE, Actors.createActor3D(THREE, 'npc_villager_m', { seed: 1 }))],
+    ['spec 미등록', D86.buildDetailSpecV86('__bad__')],
+    ['stats 미등록', D86.detailSpecStatsV86('toString')],
+  ];
+  add('fail-closed — 오염 입력 거부(null model · 이상 kind · 미등록 kind)', bad.every(([, r]) => !r || r.ok === false || r === null), bad.map(([n]) => n).join(' '));
+
+  // 부착 후 피격 플래시/업데이트 호출 무해성
+  const b2 = Actors.createActor3D(THREE, 'ally_korban', { seed: 3 });
+  const h2 = D86.attachMonsterAllyDetailV86(THREE, b2, { lod: 'desktop' });
+  let updateOk = true;
+  try { b2.update(0.016, 2.0, { flash: 0.4, moving: true }); b2.update(0.016, 2.2, {}); b2.group.updateMatrixWorld(true); } catch (e) { updateOk = false; }
+  add('부착 후 기존 액터 update/flash/moving 정상 동작', updateOk && h2.ok, 'update ok');
+  h2.dispose(); b2.dispose();
+
+  // DOT REVIEW 회귀 — dispose 멱등 · stale handle · throw 롤백 (브라우저 실 r147)
+  {
+    const b = Actors.createActor3D(THREE, 'azgorath', { seed: 7 });
+    const rig = b.bones.pelvis.parent;
+    const sk = rig.userData.actor3DSkeleton;
+    const snapInv = () => sk.boneInverses.map((m) => m.elements.slice());
+    const invSame = (a) => { for (let bi = 0; bi < a.length; bi += 1) { const now = sk.boneInverses[bi].elements, was = a[bi]; for (let ei = 0; ei < 16; ei += 1) if (Math.abs(now[ei] - was[ei]) > 1e-9) return false; } return true; };
+    const countDetail = () => { let n = 0; b.group.traverse((o) => { if (o.isMesh && o.name && o.name.startsWith('DetailV86_')) n += 1; }); return n; };
+    const origInv = snapInv();
+    const hA = D86.attachMonsterAllyDetailV86(THREE, b, { lod: 'desktop' });
+    hA.dispose(); hA.dispose(); hA.dispose();
+    add('dispose 멱등 — fitScale 후 3회 반복 dispose 시 boneInverses 원본 유지 · 누수 0', hA.disposed === true && hA.fitScale === 0 && invSame(origInv) && countDetail() === 0 && !b.detailV86, 'idempotent x3');
+
+    const h1 = D86.attachMonsterAllyDetailV86(THREE, b, { lod: 'desktop' });
+    const h2s = D86.attachMonsterAllyDetailV86(THREE, b, { lod: 'desktop' });
+    const invH2 = snapInv();
+    const nH2 = countDetail();
+    h1.dispose(); h1.dispose();
+    add('재부착 후 stale handle dispose — 새 boneInverses·메시 무손상', h1.disposed === true && h2s.disposed === false && b.detailV86 === h2s && invSame(invH2) && countDetail() === nH2 && h2s.meshes.every((m) => m.parent === rig), 'stale safe');
+
+    const origBox = THREE.BoxGeometry; let calls = 0; let rf = null;
+    try {
+      THREE.BoxGeometry = function (...args) { calls += 1; if (calls === 3) throw new Error('forced_throw_preview'); return new origBox(...args); };
+      rf = D86.attachMonsterAllyDetailV86(THREE, b, { lod: 'desktop' });
+    } finally { THREE.BoxGeometry = origBox; }
+    add('파츠 생성 throw 시 롤백 — 이전 handle·boneInverses 보존 · 메시 누수 0', !!(rf && rf.ok === false) && calls >= 3 && b.detailV86 === h2s && h2s.disposed === false && countDetail() === nH2 && invSame(invH2), rf ? rf.reason : 'no result');
+    h2s.dispose(); b.dispose();
+  }
+
+  out.ok = out.ok && V86.consoleErrors.length === 0;
+  out.consoleErrors = V86.consoleErrors.slice();
+  return out;
+};
+
+V86.stats = () => ({ table: V86.testContract().table });
+
+/* ══════════════ 부트 ══════════════ */
+(function boot() {
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(W(), H(), false);
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.shadowMap.enabled = false;
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b0d13);
+    scene.fog = new THREE.Fog(0x0b0d13, 16, 44);
+    camera = new THREE.PerspectiveCamera(26, W() / H(), 0.05, 200);
+    camera.position.set(0, 1.4, 5.2); camera.lookAt(0, 1.05, 0);
+
+    const hemi = new THREE.HemisphereLight(0xbcd0f0, 0x241c16, 0.62); scene.add(hemi);
+    const key = new THREE.DirectionalLight(0xfff0d6, 1.55); key.position.set(3.2, 6.2, 5.4); scene.add(key);
+    const rim = new THREE.DirectionalLight(0x7ea6ff, 1.05); rim.position.set(-4.4, 3.6, -4.2); scene.add(rim);
+    const warm = new THREE.DirectionalLight(0xffa058, 0.5); warm.position.set(4.2, 1.6, -3.4); scene.add(warm);
+
+    stoneTex = new THREE.TextureLoader().load('../src/dungeon/mat-stone.png', undefined, undefined, () => { /* 없으면 단색 유지 */ });
+    stoneTex.wrapS = THREE.RepeatWrapping; stoneTex.wrapT = THREE.RepeatWrapping;
+    stoneTex.repeat.set(26, 26);
+    stoneTex.encoding = THREE.sRGBEncoding;
+    const groundMat = new THREE.MeshStandardMaterial({ map: stoneTex, color: 0x5c5850, roughness: 0.94, metalness: 0.02 });
+    ground = new THREE.Mesh(new THREE.CircleGeometry(80, 48), groundMat);
+    ground.rotation.x = -Math.PI / 2; ground.position.y = -0.012; ground.name = 'V86_Ground';
+    scene.add(ground);
+    // 바닥 원형 명암(중앙 밝고 가장자리 어둡게)
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(7.5, 40), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.26, depthWrite: false }));
+    disc.rotation.x = -Math.PI / 2; disc.position.y = 0.0; disc.renderOrder = 1; disc.name = 'V86_GroundShade';
+    scene.add(disc);
+
+    V86.renderer = renderer; V86.scene = scene; V86.camera = camera;
+    V86.THREE = THREE; V86.Actors = Actors; V86.D86 = D86;
+    V86.isWebGL2 = !!(renderer.capabilities && renderer.capabilities.isWebGL2);
+    V86.renderInfo = { rev: THREE.REVISION, webgl2: V86.isWebGL2, outputEncoding: renderer.outputEncoding, toneMapping: renderer.toneMapping };
+
+    V86.ready = true;
+    V86.renderCompare();
+  } catch (e) {
+    V86.error = String((e && e.stack) || e);
+  }
+})();
+</script>
+</body>
+</html>

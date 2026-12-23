@@ -1404,6 +1404,8 @@ export function createActor3D(THREE, kind, opts = {}) {
 
     model.bones = B;
     model.mats = M;
+    // ?v=86 — 피격 발광(applyFlash) 재질 목록(matsObj.list) 공개 — 확장 모듈의 대비 재질(trim/shade) 합류용
+    model.matsList = matsObj.list;
     model.actorKind = k;
     model.stats = computeStats(group, BONES_22.length);
     // 본 소켓 호환용 — 무기 손 본 참조(외부 QA/확장용)
