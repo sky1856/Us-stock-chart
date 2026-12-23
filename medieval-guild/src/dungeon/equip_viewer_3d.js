@@ -7,7 +7,7 @@
 //      createFlameCore(style:'weapon') 4색(지옥불·영혼불·저주받은 불·성화)을 무기 소켓에 부착,
 //      createAuraEffect(target:'character') 5종(화염·냉기·비전·암흑·성스러움)을 발밑/등뒤에 —
 //      셰이더가 depthTest 로 캐릭터 실루엣 뒤에 가려지므로 얼굴·갑옷을 가리지 않는다(maxHeadDiff 0).
-//  · 360° 드래그 회전(pointer events) · 손을 떼면 2.2초 뒤 자동 완만한 턴 재개
+//  · 360° 드래그 회전(pointer events) · ?v=91 부터 자동 회전 기본 OFF — 드래그할 때만 회전하고 놓으면 그 각도에 정지
 //  · applyEquipment(spec) / applyBagLoadout({ cls, gender, gear }) 즉시 교체 · dispose() 1회 해제
 //
 // 사용 예:
@@ -32,7 +32,7 @@ export const EQUIP_VIEWER_3D_VERSION = '2.0.0';
 export const VIEWER_DEFAULTS = Object.freeze({
   width: 360, height: 460, fov: 30,
   tier: null,                      // null → 자동(터치+작은 화면/저사양 = mobile)
-  initialYaw: 0.235, autoRotate: false, autoRotateSpeed: 0.55,   // ?v=91: 자동 회전 기본 OFF — 드래그할 때만 회전(놓으면 그 각도에 정지), 기본 3/4 정면 13.5°
+  initialYaw: 0.235, autoRotate: false, autoRotateSpeed: 0.55,   // ?v=91: 자동 회전 기본 OFF — 드래그할 때만 회전(놓으면 그 각도에 정지), 기본 3/4 정면 13.5°. 실제 caller(dungeon_ui.js)도 기본값 사용
   dragSpeed: 0.0085, resumeDelayMs: 2200, maxPixelRatio: 2,
   background: null, showPedestal: true, autoStart: true, preserveDrawingBuffer: false,
   useProportions: true, proportions: null,

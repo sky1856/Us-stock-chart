@@ -1,16 +1,23 @@
-// test_shield_clearance_v91.js — ?v=91 물리 정합 계약 테스트
-//  ① 방패 ↔ 왼팔/전완/손/견갑/흉갑 침투 0 (minClearance ≥ 0.00m) · 안쪽 면 간극 +0.010~0.050m
-//     — 6방패 × 6갑옷(수습 기본 복장 포함) × 4장갑 × 7포즈(idle·walk·jog·attack×2·sword idle·block)
+// test_shield_clearance_v91.js — ?v=91 물리 정합 계약 테스트 (DOT #8000295927 보완판)
+//  ① 방패 ↔ 왼팔·손·견갑·흉갑·몸통 전체(스킨드 메시 전 삼각형) 침투 0 · 접촉 간극 0.002m ≤ clearance ≤ 0.05m
+//     — 6방패 × 6갑옷(수습 기본 복장 포함) × 4장갑 × 클립 전 구간 샘플(18포즈: idle 4 · walk 3 · jog 3 · attack 5 · sword_idle 3)
+//     · 장갑 종류/두께별 fit(SHIELD_GLOVE_FIT_V91: cloth/leather/steel/rune innerH·flares) 로 4장갑 모두 동시 충족
+//     · 방패 **전체 삼각형** ↔ 장애물 삼각형 교차(모서리·경계·공면 포함) 0
+//     · uDir ⊥ ax 정규직교 단언 · bandN === 0 은 unknown 처리 + coverage 통계 출력
 //  ② 투구(일반 = iron_pot_helm) — 은빛 강철 재질 · 눈/얼굴 덮음 0 (하단이 이마 라인 위)
 //  ③ 망토 — 어깨 앵커 밀착 · 뒤로 84° 날리지 않고 등 라인을 따라 처짐 · 등/허리/허벅지 관통 0
-//  ④ 장비 가방 3D 뷰어 자동 회전 기본 OFF · 드래그 없으면 yaw 변화 0
+//  ④ 장비 가방 3D 뷰어 자동 회전 OFF — 실제 caller(dungeon_ui.js) 옵션으로 드래그 전/후 yaw 변화 0 회귀
 //
 // 실행: node --experimental-default-type=module medieval-guild/qa/test_shield_clearance_v91.js
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { loadUALRig } from './ual_rig_probe_v91.mjs';
 import { createGeomKit } from '../src/dungeon/ual_pbr_geometry_v48.js';
-import { registerGearVarietyV83, V83_BLOCK, SHIELD_FIT_V91 } from '../src/dungeon/gear_variety_v83.js';
+import {
+  registerGearVarietyV83, V83_BLOCK, SHIELD_FIT_V91,
+  SHIELD_GLOVE_FIT_V91, SHIELD_GLOVE_DEFAULT_V91, SHIELD_FIT_CUP_V91,
+  shieldGloveFitV91, shieldFitFrameV91,
+} from '../src/dungeon/gear_variety_v83.js';
 import { registerNoviceOutfitV89, NOVICE_V89_BLOCK } from '../src/dungeon/novice_outfit_v89.js';
 import { SHIELD_SHAPES } from '../src/rpg/shield_shapes_v49.js';
 import { HELM_SHAPES_V49 } from '../src/rpg/helm_shapes_v49.js';
@@ -65,8 +72,8 @@ const kit = { mats: {}, metas: { warrior: {}, archer: {}, mage: {} } };
 const registry = {};
 registerGearVarietyV83({ THREE, G, kit, registry });
 registerNoviceOutfitV89({ THREE, G, kit, registry });
-const ctx = (cls) => ({ THREE, G, kit, anchors, cls, meta: {} });
-const buildW = (slot, id) => registry.warrior[slot][id].build(ctx('warrior'));
+const ctx = (cls, extra) => Object.assign({ THREE, G, kit, anchors, cls, meta: {} }, extra || {});
+const buildW = (slot, id, extra) => registry.warrior[slot][id].build(ctx('warrior', extra));
 
 /* ── 지오메트리 유틸 ─────────────────────────────────────────── */
 function partsGeo(parts) {
@@ -89,9 +96,8 @@ function partsGeo(parts) {
   return { pts, tris };
 }
 const xfPts = (pts, M) => pts.map((p) => { const v = new THREE.Vector3(p[0], p[1], p[2]).applyMatrix4(M); return [v.x, v.y, v.z]; });
-const xfTris = (tris, M) => tris.map((t) => [xfPts(t, M)]).map((a) => a[0]);
 
-/* ── 삼각형 격자 + 부호 있는 거리(signed distance) ─────────────── */
+/* ── 삼각형 격자 + 부호 없는 최단 거리 ─────────────────────────── */
 const CELL = 0.04;
 function buildGrid(tris) {
   const items = tris.map((t) => {
@@ -155,26 +161,64 @@ function distQuery(grid, p, maxR) {
   }
   return Math.sqrt(best);
 }
-/* 선분 AB ↔ 삼각형 T 교차 (Möller–Trumbore, 양면) */
+
+/* ── 삼각형–삼각형 교차: 모서리 끝점·경계 접촉·공면(coplanar) 겹침까지 포함 ── */
 function segTri(a, b, T) {
-  const eps = 1e-9;
+  const eps = 1e-11;
   const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
   const e1x = T[1][0] - T[0][0], e1y = T[1][1] - T[0][1], e1z = T[1][2] - T[0][2];
   const e2x = T[2][0] - T[0][0], e2y = T[2][1] - T[0][1], e2z = T[2][2] - T[0][2];
   const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
   const det = e1x * px + e1y * py + e1z * pz;
-  if (Math.abs(det) < eps) return false;
+  if (Math.abs(det) < eps) return false;   // 평행/공면 — triTri 의 공면(2D) 처리에서 다룬다
   const inv = 1 / det;
   const tx = a[0] - T[0][0], ty = a[1] - T[0][1], tz = a[2] - T[0][2];
   const u = (tx * px + ty * py + tz * pz) * inv;
-  if (u < -1e-6 || u > 1 + 1e-6) return false;
+  if (u < -1e-9 || u > 1 + 1e-9) return false;
   const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
   const v = (dx * qx + dy * qy + dz * qz) * inv;
-  if (v < -1e-6 || u + v > 1 + 1e-6) return false;
+  if (v < -1e-9 || u + v > 1 + 1e-9) return false;
   const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
-  return t > 1e-6 && t < 1 - 1e-6;
+  return t >= -1e-9 && t <= 1 + 1e-9;     // 끝점·경계 접촉 포함
+}
+function triNormal(t) {
+  const ax = t[1][0] - t[0][0], ay = t[1][1] - t[0][1], az = t[1][2] - t[0][2];
+  const bx = t[2][0] - t[0][0], by = t[2][1] - t[0][1], bz = t[2][2] - t[0][2];
+  let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+  const nl = Math.hypot(nx, ny, nz) || 1; return [nx / nl, ny / nl, nz / nl];
+}
+/* 2D 삼각형 겹침(SAT) — 공면 삼각형 교차 판정(내부 포함·경계 접촉 포함) */
+function triTri2D(A, B, ax) {
+  const P = (t) => t.map((p) => ax === 0 ? [p[1], p[2]] : ax === 1 ? [p[0], p[2]] : [p[0], p[1]]);
+  const a = P(A), b = P(B);
+  const edges = [];
+  for (let i = 0; i < 3; i++) { edges.push([a[i], a[(i + 1) % 3]]); edges.push([b[i], b[(i + 1) % 3]]); }
+  for (const [p, q] of edges) {
+    const nx = q[1] - p[1], ny = p[0] - q[0];
+    let aMin = 1e9, aMax = -1e9, bMin = 1e9, bMax = -1e9;
+    for (const v of a) { const d = v[0] * nx + v[1] * ny; aMin = Math.min(aMin, d); aMax = Math.max(aMax, d); }
+    for (const v of b) { const d = v[0] * nx + v[1] * ny; bMin = Math.min(bMin, d); bMax = Math.max(bMax, d); }
+    if (aMax < bMin - 1e-9 || bMax < aMin - 1e-9) return false;
+  }
+  return true;
 }
 function triTri(A, B) {
+  const n1 = triNormal(A), n2 = triNormal(B);
+  // 공면 검사: B 의 세 정점이 A 평면 위
+  const d = B.map((p) => (p[0] - A[0][0]) * n1[0] + (p[1] - A[0][1]) * n1[1] + (p[2] - A[0][2]) * n1[2]);
+  if (Math.max(...d) <= 1e-9 && Math.min(...d) >= -1e-9) {
+    const parallel = Math.abs(n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2]) > 1 - 1e-7;
+    if (!parallel) return false;
+    const dom = Math.abs(n1[0]) >= Math.abs(n1[1]) && Math.abs(n1[0]) >= Math.abs(n1[2]) ? 0 : (Math.abs(n1[1]) >= Math.abs(n1[2]) ? 1 : 2);
+    return triTri2D(A, B, dom);
+  }
+  const dA = A.map((p) => (p[0] - B[0][0]) * n2[0] + (p[1] - B[0][1]) * n2[1] + (p[2] - B[0][2]) * n2[2]);
+  if (Math.max(...dA) <= 1e-9 && Math.min(...dA) >= -1e-9) {
+    const dom = Math.abs(n2[0]) >= Math.abs(n2[1]) && Math.abs(n2[0]) >= Math.abs(n2[2]) ? 0 : (Math.abs(n2[1]) >= Math.abs(n2[2]) ? 1 : 2);
+    return triTri2D(A, B, dom);
+  }
+  if ((Math.min(...d) > 1e-9) || (Math.max(...d) < -1e-9)) return false;      // B 가 A 평면 한쪽
+  if ((Math.min(...dA) > 1e-9) || (Math.max(...dA) < -1e-9)) return false;    // A 가 B 평면 한쪽
   for (let i = 0; i < 3; i++) if (segTri(A[i], A[(i + 1) % 3], B)) return true;
   for (let i = 0; i < 3; i++) if (segTri(B[i], B[(i + 1) % 3], A)) return true;
   return false;
@@ -212,7 +256,7 @@ function rayHitsH(grid, o, dirU, h0, h1) {
   return hs;
 }
 
-/* 방패 삼각형 ↔ 장애물 삼각형 교차 개수 */
+/* 방패 **전체** 삼각형 ↔ 장애물 삼각형 교차 개수 */
 function countIntersections(grid, shieldTris) {
   let hits = 0, first = null;
   for (const st of shieldTris) {
@@ -234,36 +278,35 @@ function countIntersections(grid, shieldTris) {
   return { hits, first };
 }
 
-/* ── 전완 프레임(바인드) 축 ─────────────────────────────────── */
-const E = new THREE.Vector3(...anchors.armL.e), W = new THREE.Vector3(...anchors.armL.w);
-const AXIS = new THREE.Vector3().subVectors(W, E);
-const ARM_LEN = AXIS.length(); AXIS.normalize();
-const ROLL = SHIELD_FIT_V91.rollRad;
-const U = new THREE.Vector3(0, Math.cos(ROLL), Math.sin(ROLL));
-const VV = new THREE.Vector3(0, -Math.sin(ROLL), Math.cos(ROLL));
-const tOf = (p) => (p[0] - E.x) * AXIS.x + (p[1] - E.y) * AXIS.y + (p[2] - E.z) * AXIS.z;
-const sOf = (p) => (p[0] - E.x) * VV.x + (p[1] - E.y) * VV.y + (p[2] - E.z) * VV.z;
-const hOf = (p) => (p[0] - E.x) * U.x + (p[1] - E.y) * U.y + (p[2] - E.z) * U.z;
-
-/* ── 장애물(왼팔 몸 + 견갑 + 장갑 + 흉갑) : 포즈별로 전완-바인드 프레임으로 ── */
-const armBoneSet = new Set(['DEF-upper_armL', 'DEF-forearmL', 'DEF-handL', 'DEF-shoulderL']);
-const armMask = new Uint8Array(rig.vCount);
-for (let i = 0; i < rig.vCount; i++) {
-  let w = 0;
-  for (let k = 0; k < 4; k++) { const ww = rig.wgt[i * 4 + k]; if (ww > 0 && armBoneSet.has(jointNames[rig.jnt[i * 4 + k]])) w += ww; }
-  armMask[i] = w >= 0.5 ? 1 : 0;
-}
-const armTriIdx = [];
-for (let t = 0; t < rig.tris; t++) {
-  const a = rig.idx[t * 3], b = rig.idx[t * 3 + 1], c = rig.idx[t * 3 + 2];
-  if (armMask[a] || armMask[b] || armMask[c]) armTriIdx.push([a, b, c]);
-}
-
+/* ── 전완 프레임(바인드) — 모듈(shieldFitFrameV91)이 실제 배치에 쓰는 프레임을 그대로 쓴다 ── */
 const ARMORS = ['traveler_cloth', 'leather_vest', 'chainmail', 'arden_plate', 'rune_light', 'sanctuary_gold'];
 const GLOVES = ['gloves_cloth', 'gloves_leather', 'gloves_steel_gauntlet', 'gloves_rune_gauntlet'];
 const shieldIds = SHIELD_SHAPES.map((s) => s.id);
 
-// 부위별 본(bone) 그룹으로 미리 나눠 둔다 — 포즈마다 본 행렬만 바꿔 끼운다
+const F0 = shieldFitFrameV91(THREE, anchors, SHIELD_GLOVE_DEFAULT_V91);
+const E = F0.E, AXIS = F0.ax, ARM_LEN = F0.armLen, U = F0.uDir, VV = F0.vDir, ROLL = F0.roll;
+const tOf = (p) => (p[0] - E.x) * AXIS.x + (p[1] - E.y) * AXIS.y + (p[2] - E.z) * AXIS.z;
+const sOf = (p) => (p[0] - E.x) * VV.x + (p[1] - E.y) * VV.y + (p[2] - E.z) * VV.z;
+const hOf = (p) => (p[0] - E.x) * U.x + (p[1] - E.y) * U.y + (p[2] - E.z) * U.z;
+{
+  // ③ 정규직교 검증 — uDir 가 실제 ax 에 직교(|U·ax|≈0) · |U|=|V|=1 · V = ax×U
+  const dotU = U.dot(AXIS), dotV = VV.dot(AXIS), dotUV = U.dot(VV);
+  const c = new THREE.Vector3().crossVectors(AXIS, U);
+  check('프레임: |uDir|=|vDir|=1 · uDir⊥ax · vDir⊥ax · uDir⊥vDir', Math.abs(U.length() - 1) < 1e-9 && Math.abs(VV.length() - 1) < 1e-9 && Math.abs(dotU) < 1e-9 && Math.abs(dotV) < 1e-9 && Math.abs(dotUV) < 1e-9, { dotU: r3(dotU), dotV: r3(dotV), dotUV: r3(dotUV) });
+  check('프레임: vDir = ax × uDir (우수 정규직교)', c.distanceTo(VV) < 1e-9, { c: c.toArray().map(r3), v: VV.toArray().map(r3) });
+  const src = readFileSync(new URL('../src/dungeon/gear_variety_v83.js', import.meta.url), 'utf8');
+  check('소스: uDir 를 ax 에 정규직교화(투영 제거) · vDir = ax × uDir', /addScaledVector\(ax,\s*-uRaw\.dot\(ax\)\)\.normalize\(\)/.test(src) && /crossVectors\(ax,\s*uDir\)\.normalize\(\)/.test(src), {});
+  check('소스: 장갑 4종 innerH/flare fit 표 공개(SHIELD_GLOVE_FIT_V91)', GLOVES.every((g) => SHIELD_GLOVE_FIT_V91[g] && Number.isFinite(SHIELD_GLOVE_FIT_V91[g].innerH) && Number.isFinite(SHIELD_GLOVE_FIT_V91[g].flare)), {});
+  // 실제 영웅 부착 경로(ual_hero_v49.attachBlock): 방패 빌더에 현재 왼 장갑 id 를 넘기고, 장갑이 바뀌면 방패를 다시 피팅한다
+  const heroSrc = readFileSync(new URL('../src/dungeon/ual_hero_v49.js', import.meta.url), 'utf8');
+  check('소스(실제 부착 경로): ual_hero_v49 가 방패 빌더 ctx.gloveId 에 현재 왼 장갑 블록 id 를 전달', /if \(slot === 'offhandL'\) \{[\s\S]{0,200}ctx\.gloveId = gm \? gm\[1\] : null;/.test(heroSrc), {});
+  check('소스(실제 부착 경로): 왼 장갑 교체 시 v83 방패를 다시 피팅(detach→attachBlock)', /slot === 'gauntletL' && blocks\.offhandL && \/\^v83_shield_\//.test(heroSrc) && /detachBlock\('offhandL'\);\s*attachBlock\('offhandL', offBlk\);/.test(heroSrc), {});
+}
+
+/* ── 장애물(몸통 스킨드 메시 전체 + 견갑 + 흉갑 + 장갑): 포즈별로 전완-바인드 프레임으로 ── */
+const ARMORS_SKIN_TRI = [];
+for (let t = 0; t < rig.tris; t++) ARMORS_SKIN_TRI.push([rig.idx[t * 3], rig.idx[t * 3 + 1], rig.idx[t * 3 + 2]]);
+
 function byBone(parts, onlyBones) {
   const out = {};
   for (const p of parts) {
@@ -277,7 +320,6 @@ const shoulderTris = {}, chestTris = {}, gloveTris = {};
 for (const a of ARMORS) {
   shoulderTris[a] = byBone(buildW('shoulderL', V83_BLOCK.shoulderL[a]));
   const ch = byBone(buildW('chest', V83_BLOCK.armor[a]));
-  // 설치(전완 축)에서 0.55m 이상 떤 흥갑 삼각형은 버린다(성능 — 왼팔과 무관)
   const filtered = {};
   for (const b of Object.keys(ch)) {
     filtered[b] = ch[b].filter((t) => {
@@ -290,29 +332,39 @@ for (const a of ARMORS) {
 }
 for (const g of GLOVES) gloveTris[g] = byBone(buildW('gauntletL', V83_BLOCK.glovesL[g]));
 
-// 포즈 목록: idle·walk·jog·attack×2·sword idle + 합성 block
+// 클립 전 구간 샘플(18 포즈) — idle_a 만 전 조합(6갑옷×4장갑), 나머지는 대표 조합.
 const FAST = !!process.env.FAST;
 const POSES = FAST ? [
   ['idle', rig.poseAt('Idle_Loop', 0.30)],
 ] : [
-  ['idle', rig.poseAt('Idle_Loop', 0.30)],
-  ['idle2', rig.poseAt('Idle_Loop', 1.25)],
-  ['walk', rig.poseAt('Walk_Loop', 0.33)],
-  ['jog', rig.poseAt('Jog_Fwd_Loop', 0.47)],
-  ['attack_swing', rig.poseAt('Sword_Attack', 0.38)],
-  ['attack_follow', rig.poseAt('Sword_Attack', 0.77)],
-  ['sword_idle', rig.poseAt('Sword_Idle', 0.42)],
+  ['idle_a', rig.poseAt('Idle_Loop', 0.00)],
+  ['idle_b', rig.poseAt('Idle_Loop', 0.30)],
+  ['idle_c', rig.poseAt('Idle_Loop', 1.25)],
+  ['idle_d', rig.poseAt('Idle_Loop', 1.90)],
+  ['walk_a', rig.poseAt('Walk_Loop', 0.10)],
+  ['walk_b', rig.poseAt('Walk_Loop', 0.33)],
+  ['walk_c', rig.poseAt('Walk_Loop', 0.55)],
+  ['jog_a', rig.poseAt('Jog_Fwd_Loop', 0.20)],
+  ['jog_b', rig.poseAt('Jog_Fwd_Loop', 0.47)],
+  ['jog_c', rig.poseAt('Jog_Fwd_Loop', 0.70)],
+  ['attack_a', rig.poseAt('Sword_Attack', 0.15)],
+  ['attack_b', rig.poseAt('Sword_Attack', 0.38)],
+  ['attack_c', rig.poseAt('Sword_Attack', 0.55)],
+  ['attack_d', rig.poseAt('Sword_Attack', 0.77)],
+  ['attack_e', rig.poseAt('Sword_Attack', 1.00)],
+  ['sword_idle_a', rig.poseAt('Sword_Idle', 0.10)],
+  ['sword_idle_b', rig.poseAt('Sword_Idle', 0.42)],
   ['guard', rig.poseAt('Sword_Idle', 0.80)],
 ];
-console.log('poses:', POSES.map((p) => p[0]).join(', '));
+console.log('poses:', POSES.length, POSES.map((p) => p[0]).join(', '));
 
-// 포즈·갑옷·장갑 → 장애물 삼각형(전완-바인드 프레임) + 격자
+// 포즈·갑옷·장갑 → 장애물 삼각형(전완-바인드 프레임) + 격자 — 몸통 스킨드 메시 전체 포함
 function buildObstacleGrid(pose, armor, glove, outTris) {
   const SfInv = rig.boneSkinMatrix(pose, 'DEF-forearmL').clone().invert();
   const sm = rig.skinMatrices(pose.world);
   const sp = rig.skinnedPositions(sm);
   const tris = [];
-  for (const [a, b, c] of armTriIdx) {
+  for (const [a, b, c] of ARMORS_SKIN_TRI) {
     tris.push([a, b, c].map((i) => { const v = new THREE.Vector3(sp[i * 3], sp[i * 3 + 1], sp[i * 3 + 2]).applyMatrix4(SfInv); return [v.x, v.y, v.z]; }));
   }
   const Mb = (bone) => SfInv.clone().multiply(rig.boneSkinMatrix(pose, bone));
@@ -324,57 +376,51 @@ function buildObstacleGrid(pose, armor, glove, outTris) {
   return buildGrid(tris);
 }
 
-/* ── 방패 지오메트리(바인드 = 전완 프레임) ─────────────────────── */
+/* ── 방패 지오메트리(바인드 = 전완 프레임) — 장갑 종류/두께별 fit 별로 빌드 ─────────── */
 const shields = {};
-for (const sid of shieldIds) {
-  const parts = buildW('offhandL', V83_BLOCK.shield[sid]);
-  const g = partsGeo(parts);
-  // 안쪽(팔 쪽) 표면은 (t,s) 1.5cm 셀마다 가장 안쪽(h 최소) 점 하나만 남긴다(관통 최소값 보존)
-  // 바깥쪽은 3cm 복셀 대표 1점 (에지·튀어나온 장식이 몸통을 치는 경우)
-  const inner = new Map(), outer = new Map();
-  const insertInner = (p) => {
-    const t = tOf(p), s = sOf(p), h = hOf(p);
-    if (t < -0.60 || t > 0.85 || Math.hypot(h, s) > 0.42) return;
-    if (h < 0.14) { const k = Math.floor(t / 0.015) + ',' + Math.floor(s / 0.015); const cur = inner.get(k); if (!cur || h < hOf(cur)) inner.set(k, p); }
-    else { const k = Math.floor(p[0] / 0.03) + ',' + Math.floor(p[1] / 0.03) + ',' + Math.floor(p[2] / 0.03); if (!outer.has(k)) outer.set(k, p); }
-  };
-  for (const p of g.pts) {
-    const t = tOf(p), s = sOf(p), h = hOf(p);
-    if (t < -0.60 || t > 0.85 || Math.hypot(h, s) > 0.42) continue;
-    if (h < 0.14) {
-      const k = Math.floor(t / 0.015) + ',' + Math.floor(s / 0.015);
-      const cur = inner.get(k);
-      if (!cur || h < hOf(cur)) inner.set(k, p);
-    } else {
-      const k = Math.floor(p[0] / 0.03) + ',' + Math.floor(p[1] / 0.03) + ',' + Math.floor(p[2] / 0.03);
-      if (!outer.has(k)) outer.set(k, p);
+const shieldBuildStats = {};
+for (const glove of GLOVES) {
+  const frame = shieldFitFrameV91(THREE, anchors, glove);
+  for (const sid of shieldIds) {
+    const parts = buildW('offhandL', V83_BLOCK.shield[sid], { gloveId: glove });
+    const g = partsGeo(parts);
+    const inner = new Map(), outer = new Map();
+    const insertInner = (p) => {
+      const t = tOf(p), s = sOf(p), h = hOf(p);
+      if (t < -0.60 || t > 0.85 || Math.hypot(h, s) > 0.42) return;
+      if (h < 0.14) { const k = Math.floor(t / 0.015) + ',' + Math.floor(s / 0.015); const cur = inner.get(k); if (!cur || h < hOf(cur)) inner.set(k, p); }
+      else { const k = Math.floor(p[0] / 0.03) + ',' + Math.floor(p[1] / 0.03) + ',' + Math.floor(p[2] / 0.03); if (!outer.has(k)) outer.set(k, p); }
+    };
+    for (const p of g.pts) {
+      const t = tOf(p), s = sOf(p), h = hOf(p);
+      if (t < -0.60 || t > 0.85 || Math.hypot(h, s) > 0.42) continue;
+      if (h < 0.14) { const k = Math.floor(t / 0.015) + ',' + Math.floor(s / 0.015); const cur = inner.get(k); if (!cur || h < hOf(cur)) inner.set(k, p); }
+      else { const k = Math.floor(p[0] / 0.03) + ',' + Math.floor(p[1] / 0.03) + ',' + Math.floor(p[2] / 0.03); if (!outer.has(k)) outer.set(k, p); }
     }
+    for (const tr of g.tris) {
+      if (Math.min(hOf(tr[0]), hOf(tr[1]), hOf(tr[2])) >= 0.14) continue;
+      const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+      insertInner([(tr[0][0] + tr[1][0] + tr[2][0]) / 3, (tr[0][1] + tr[1][1] + tr[2][1]) / 3, (tr[0][2] + tr[1][2] + tr[2][2]) / 3]);
+      insertInner(mid(tr[0], tr[1])); insertInner(mid(tr[1], tr[2])); insertInner(mid(tr[2], tr[0]));
+    }
+    const innerPts = [...inner.values()];
+    const cand = [...innerPts, ...outer.values()];
+    // 교차 판정용: **방패 전체 삼각형**(contactTris 부분 제한 없음)
+    const allTris = g.tris;
+    const sgrid = buildGrid(allTris);
+    const key = glove + ':' + sid;
+    shields[key] = { parts, geo: g, cand, innerPts, allTris, grid: sgrid, frame };
+    shieldBuildStats[key] = { tris: allTris.length, verts: g.pts.length };
   }
-  // 꼭짓점은 행(row) 간격이 커서(패드 v 12행 = 7cm) t 방향 앨리어싱이 생긴다 → 삼각형 표면 표본(무게중심·변 중점)을 더한다
-  for (const tr of g.tris) {
-    if (Math.min(hOf(tr[0]), hOf(tr[1]), hOf(tr[2])) >= 0.14) continue;
-    const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
-    insertInner([(tr[0][0] + tr[1][0] + tr[2][0]) / 3, (tr[0][1] + tr[1][1] + tr[2][1]) / 3, (tr[0][2] + tr[1][2] + tr[2][2]) / 3]);
-    insertInner(mid(tr[0], tr[1])); insertInner(mid(tr[1], tr[2])); insertInner(mid(tr[2], tr[0]));
-  }
-  const innerPts = [...inner.values()];
-  const cand = [...innerPts, ...outer.values()];
-  // 교차 판정용 방패 삼각형: 앞면·테두리는 제외하고 팔 쪽(안쪽 절반, h<0.19) 만
-  const contactTris = g.tris.filter((t) => t[0][1] < 9 && Math.min(hOf(t[0]), hOf(t[1]), hOf(t[2])) < 0.19
-    && Math.max(tOf(t[0]), tOf(t[1]), tOf(t[2])) > -0.60 && Math.min(tOf(t[0]), tOf(t[1]), tOf(t[2])) < 0.80);
-  const sgrid = buildGrid(contactTris);
-  shields[sid] = Object.assign(shields[sid] || {}, { parts, geo: g, cand, innerPts, contactTris, grid: sgrid });
-  console.log('shield', sid.padEnd(18), 'verts', g.pts.length, 'cand', cand.length, 'contactTris', contactTris.length);
 }
+console.log('shield builds:', Object.keys(shields).length, '· 전체 삼각형 수(sanctuary_kite r4장갑):', GLOVES.map((g) => shieldBuildStats[g + ':sanctuary_kite'].tris).join('/'));
 
 /* ── 방패 측정 ───────────────────────────────────────────────── */
-function measureShield(sid, grid, obsPts) {
-  const cand = shields[sid].cand;
-  const innerPts = shields[sid].innerPts;
+function measureShield(key, grid, obsPts) {
+  const cand = shields[key].cand;
+  const innerPts = shields[key].innerPts;
   let minClr = 1e9, minAt = null;
-  const band = [];
   const quad = {};
-  let bMin = null, bMax = null;
   for (const p of cand) {
     const d = distQuery(grid, p, 0.06);
     if (d < minClr) { minClr = d; minAt = p; }
@@ -386,17 +432,13 @@ function measureShield(sid, grid, obsPts) {
     const phi = (Math.atan2(rel.z, rel.y) * 180 / Math.PI + 360) % 360;
     const q = Math.floor(phi / 90);
     if (!(q in quad) || d < quad[q]) quad[q] = d;
-    if (Math.abs(s) <= 0.03 && t >= 0.08 && t <= 0.27 && d < 0.12) { band.push(d); if (!bMin || d < bMin.d) bMin = { d, t: r3(t), s: r3(s), h: r3(hOf(p)) }; if (!bMax || d > bMax.d) bMax = { d, t: r3(t), s: r3(s), h: r3(hOf(p)) }; }
   }
-  const inter = countIntersections(grid, shields[sid].contactTris);
-  // 접촉밴드 간극 — 팔/장갑 표면점(|s|≤0.03 · t∈[0.08,0.27])에서 방패 안쪽 면까지의 최단 거리
-  const sgrid = shields[sid].grid;
-  //  — 전완 축 방향 위치(t)마다 +u 레이를 쏴, 장애물 최외곽(h_obs)과 방패 안쪽 면(h_shield) 사이 간극을 잰다.
-  //    (보어 게이지 — 꼭짓점 밀도와 무관하게 두 삼각형 표면의 실제 거리)
+  const inter = countIntersections(grid, shields[key].allTris);
+  // 접촉밴드(|s|≤0.03 · t∈[0.08,0.27]) 간극 — 단면 중심에서 +u 레이 보어 게이지
+  const sgrid = shields[key].grid;
   const gaps = [];
   let gLo = null, gHi = null;
   for (let t = 0.08; t <= 0.2701; t += 0.01) {
-    // 단면 중심(그 t 슬라이스의 팔·장갑 점 평균)에서 +u 레이
     let cx = 0, cy = 0, cz = 0, n = 0;
     for (const p of obsPts) {
       const tt = tOf(p), ss = sOf(p), hh = hOf(p);
@@ -417,63 +459,98 @@ function measureShield(sid, grid, obsPts) {
     if (!gHi || gap > gHi.d) gHi = { d: r3(gap), t: r3(t), rObs: r3(hObs), gapEdge: r3(hSh) };
   }
   gaps.sort((a, b) => a - b);
-  return { minClr, minAt, hits: inter.hits, firstHit: inter.first, bandMin: gaps.length ? gaps[0] : null, bandMax: gaps.length ? gaps[gaps.length - 1] : null, bMin: gLo, bMax: gHi, quad, bandN: gaps.length };
+  return {
+    minClr, minAt, hits: inter.hits, firstHit: inter.first, quad,
+    bandMin: gaps.length ? gaps[0] : null, bandMax: gaps.length ? gaps[gaps.length - 1] : null,
+    bMin: gLo, bMax: gHi, bandN: gaps.length,
+  };
 }
 
-/* ══ §1 방패 클리어런스 — 전체 조합 × 포즈 ═══════════════════════ */
+/* ══ §1 방패 클리어런스 — 장갑별 fit × 전체 조합 × 클립 전 구간 ═══════════════════ */
 const t0 = Date.now();
 let gMin = 1e9, gMinInfo = null, gBandMin = 1e9, gBandMax = -1e9, gBandMinInfo = null, gBandMaxInfo = null;
 let gQuadMin = 1e9, gQuadInfo = null, totalHits = 0, firstHitInfo = null;
-const poseHits = {}, poseMin = {}, gloveBandMax = {};
-const perShield = {};
+let totalMeasure = 0, bandMeasured = 0, bandUnknown = 0, unknownTotal = 0;
+const unknownRows = [];
+const poseHits = {}, poseMin = {};
+const perGlove = {}, perShield = {}, perGloveShield = {};
+for (const g of GLOVES) perGlove[g] = { min: 1e9, bandMin: 1e9, bandMax: -1e9, hits: 0, measure: 0, unknown: 0, bminW: null, bmaxW: null, cminW: null };
 for (const sid of shieldIds) perShield[sid] = { min: 1e9, bandMin: 1e9, bandMax: -1e9, hits: 0 };
+for (const g of GLOVES) for (const sid of shieldIds) perGloveShield[g + ':' + sid] = { min: 1e9, bandMin: 1e9, bandMax: -1e9, hits: 0 };
 
-// idle 은 모든 조합(6×6×4=144), 다른 포즈는 대표 조합(견갑 최대 sanctuary_gold · 장갑 최대 rune/최소 cloth)
+// 대표 조합(견갑 최대 sanctuary_gold · 장갑 최소/최대 + 천·강철 · 수습 천 옷)
+const REP = [
+  ['sanctuary_gold', 'gloves_rune_gauntlet'], ['sanctuary_gold', 'gloves_cloth'],
+  ['sanctuary_gold', 'gloves_leather'], ['sanctuary_gold', 'gloves_steel_gauntlet'],
+  ['traveler_cloth', 'gloves_cloth'], ['arden_plate', 'gloves_steel_gauntlet'],
+];
+
 for (const [pn, pose] of POSES) {
-  const combos = pn === 'idle'
-    ? (FAST ? ARMORS.map((a) => [a, 'gloves_cloth']).concat([['sanctuary_gold', 'gloves_rune_gauntlet']]) : ARMORS.flatMap((a) => GLOVES.map((g) => [a, g])))
-    : [['sanctuary_gold', 'gloves_rune_gauntlet'], ['traveler_cloth', 'gloves_cloth'], ['arden_plate', 'gloves_steel_gauntlet']];
+  const combos = (pn === 'idle_a' && !FAST) ? ARMORS.flatMap((a) => GLOVES.map((g) => [a, g])) : REP;
   for (const [armor, glove] of combos) {
     const ot = {}; const grid = buildObstacleGrid(pose, armor, glove, ot);
     for (const sid of shieldIds) {
-      const m = measureShield(sid, grid, ot.pts);
-      totalHits += m.hits;
+      const key = glove + ':' + sid;
+      const m = measureShield(key, grid, ot.pts);
+      totalMeasure += 1;
+      const pg = perGlove[glove]; pg.measure += 1;
+      const ps = perShield[sid]; const pgs = perGloveShield[key];
+      totalHits += m.hits; pg.hits += m.hits; ps.hits += m.hits; pgs.hits += m.hits;
       poseHits[pn] = (poseHits[pn] || 0) + m.hits;
-      if (m.bandMax !== null) gloveBandMax[glove] = Math.max(gloveBandMax[glove] === undefined ? -1e9 : gloveBandMax[glove], m.bandMax);
-      poseMin[pn] = Math.min(poseMin[pn] === undefined ? 1e9 : poseMin[pn], m.hits > 0 ? 0 : m.minClr);
-      if (m.hits > 0 && process.env.DETAIL) { const c = m.firstHit; let ct = [0,0,0]; for (const v of c[0]) { ct[0]+=v[0]/3; ct[1]+=v[1]/3; ct[2]+=v[2]/3; } console.log('   HIT', pn, sid, armor, glove, 'n=' + m.hits, 't=' + r3(tOf(ct)), 's=' + r3(sOf(ct)), 'h=' + r3(hOf(ct))); }
+      if (m.hits > 0 && process.env.DETAIL) { const c = m.firstHit; let ct = [0, 0, 0]; for (const v of c[0]) { ct[0] += v[0] / 3; ct[1] += v[1] / 3; ct[2] += v[2] / 3; } console.log('   HIT', pn, sid, armor, glove, 'n=' + m.hits, 't=' + r3(tOf(ct)), 's=' + r3(sOf(ct)), 'h=' + r3(hOf(ct))); }
       if (m.hits > 0 && !firstHitInfo) firstHitInfo = { sid, pose: pn, armor, glove, hits: m.hits };
       const clr = m.hits > 0 ? 0 : m.minClr;
+      poseMin[pn] = Math.min(poseMin[pn] === undefined ? 1e9 : poseMin[pn], clr);
       if (clr < gMin) { gMin = clr; gMinInfo = { sid, pose: pn, armor, glove, at: m.minAt && m.minAt.map(r3) }; }
-      perShield[sid].min = Math.min(perShield[sid].min, clr);
-      perShield[sid].hits += m.hits;
-      if (m.bandMin !== null) {
-        if (m.bandMin < gBandMin) { gBandMin = m.bandMin; gBandMinInfo = { sid, pose: pn, armor, glove, at: m.bMin }; }
-        if (m.bandMax > gBandMax) { gBandMax = m.bandMax; gBandMaxInfo = { sid, pose: pn, armor, glove, at: m.bMax }; }
-        perShield[sid].bandMin = Math.min(perShield[sid].bandMin, m.bandMin);
-        perShield[sid].bandMax = Math.max(perShield[sid].bandMax, m.bandMax);
-      }
+      if (clr < pg.min) { pg.min = clr; pg.cminW = [pn, armor, sid]; }
+      ps.min = Math.min(ps.min, clr); pgs.min = Math.min(pgs.min, clr);
       for (const q of Object.keys(m.quad)) if (m.quad[q] < gQuadMin) { gQuadMin = m.quad[q]; gQuadInfo = { sid, pose: pn, armor, glove, quadrant: q }; }
+      if (m.bandN === 0) {
+        // bandN === 0 → 측정 불가 = unknown (통과로 세지 않는다)
+        bandUnknown += 1; unknownTotal += 1; pg.unknown += 1;
+        unknownRows.push({ pose: pn, armor, glove, sid });
+        continue;
+      }
+      bandMeasured += 1;
+      if (m.bandMin < gBandMin) { gBandMin = m.bandMin; gBandMinInfo = { sid, pose: pn, armor, glove, at: m.bMin }; }
+      if (m.bandMax > gBandMax) { gBandMax = m.bandMax; gBandMaxInfo = { sid, pose: pn, armor, glove, at: m.bMax }; }
+      if (m.bandMin < pg.bandMin) { pg.bandMin = m.bandMin; pg.bminW = [pn, armor, sid]; }
+      if (m.bandMax > pg.bandMax) { pg.bandMax = m.bandMax; pg.bmaxW = [pn, armor, sid]; }
+      ps.bandMin = Math.min(ps.bandMin, m.bandMin); ps.bandMax = Math.max(ps.bandMax, m.bandMax);
+      pgs.bandMin = Math.min(pgs.bandMin, m.bandMin); pgs.bandMax = Math.max(pgs.bandMax, m.bandMax);
     }
   }
 }
 console.log('shield clearance scan', Date.now() - t0, 'ms');
-console.log('  hits by pose', JSON.stringify(poseHits), 'minClr by pose', JSON.stringify(Object.fromEntries(Object.entries(poseMin).map(([k,v])=>[k, r3(v)]))));
-console.log('  bandMax by glove', JSON.stringify(Object.fromEntries(Object.entries(gloveBandMax).map(([k,v])=>[k, r3(v)]))));
+console.log('  coverage: total', totalMeasure, '· band measured', bandMeasured, '· unknown(bandN=0)', bandUnknown, '=', r3(bandMeasured / Math.max(1, totalMeasure) * 100) + '%');
+if (unknownRows.length) console.log('  unknown rows:', JSON.stringify(unknownRows.slice(0, 12)), unknownRows.length > 12 ? '... (+' + (unknownRows.length - 12) + ')' : '');
+console.log('  hits by pose', JSON.stringify(poseHits), 'minClr by pose', JSON.stringify(Object.fromEntries(Object.entries(poseMin).map(([k, v]) => [k, r3(v)]))));
 console.log('  minClearance', r3(gMin), JSON.stringify(gMinInfo));
 console.log('  contactBand gap', r3(gBandMin), '..', r3(gBandMax), JSON.stringify(gBandMinInfo), JSON.stringify(gBandMaxInfo));
+for (const g of GLOVES) {
+  const pg = perGlove[g];
+  const gf = SHIELD_GLOVE_FIT_V91[g], fr = shieldGloveFitV91(g);
+  console.log('  ', g.padEnd(22), 'fit innerH', r3(gf.innerH), 'tiltK', gf.tiltK, 'flare', gf.flare, '→ innerH', r3(fr.innerH), 'tiltK', r3(fr.tiltK), '| band', r3(pg.bandMin), '..', r3(pg.bandMax), 'minClr', r3(pg.min), 'hits', pg.hits, 'unknown', pg.unknown);
+  console.log('      bmin@', JSON.stringify(pg.bminW), 'bmax@', JSON.stringify(pg.bmaxW), 'cmin@', JSON.stringify(pg.cminW));
+}
 for (const sid of shieldIds) console.log('   ', sid.padEnd(18), 'min', r3(perShield[sid].min), 'band', r3(perShield[sid].bandMin), '..', r3(perShield[sid].bandMax));
 
-check('방패: 모든 갑옷·장갑·방패·포즈 조합에서 삼각형 교차 0 (관통 0.000m)', totalHits === 0, { totalHits, firstHitInfo });
-check('방패: 모든 갑옷·장갑·방패·포즈 조합에서 minClearance ≥ 0.000m', gMin >= 0, { gMin: r3(gMin), gMinInfo });
-check('방패: 모든 조합에서 최소 클리어런스 ≥ 0.002m (안쪽 면·손잡이·스트랩 포함)', gMin >= 0.002, { gMin: r3(gMin), gMinInfo });
-check('방패: 안쪽 면 접촉밴드 간극 최소 ≥ 0.015m (손잡이/스트랩 간극)', gBandMin >= 0.015, { gBandMin: r3(gBandMin), gBandMinInfo });
-check('방패: 접촉밴드 간극 최대 ≤ 0.075m — 맨팔(천·가죽 장갑) 포함 전체', gBandMax <= 0.075, { gBandMax: r3(gBandMax), gBandMaxInfo });
+check('방패: 모든 갑옷·장갑·방패·포즈 조합에서 전체 삼각형 교차 0 (관통 0.000m)', totalHits === 0, { totalHits, firstHitInfo });
+check('방패: 모든 조합에서 minClearance ≥ 0.002m (관통 최소 2mm)', gMin >= 0.002, { gMin: r3(gMin), gMinInfo });
+check('방패: 접촉밴드 간극 최소 ≥ 0.002m (손잡이/스트랩 포함)', gBandMin >= 0.002, { gBandMin: r3(gBandMin), gBandMinInfo });
+check('방패: 접촉밴드 간극 최대 ≤ 0.05m — 4장갑·6방패 전체(천·가죽·강철·룬)', gBandMax <= 0.05, { gBandMax: r3(gBandMax), gBandMaxInfo });
 check('방패: 4방위(정면·좌/우·후면) 어느 방위에서도 관통 0', gQuadMin >= 0, { gQuadMin: r3(gQuadMin), gQuadInfo });
-for (const sid of shieldIds) {
-  check('방패 ' + sid + ': 교차 0 · minClearance ≥ 0.000m', perShield[sid].hits === 0 && perShield[sid].min >= 0, { min: r3(perShield[sid].min), hits: perShield[sid].hits });
-  check('방패 ' + sid + ': 접촉밴드 간극 0.015~0.075m', perShield[sid].bandMin >= 0.015 && perShield[sid].bandMax <= 0.075, { band: [r3(perShield[sid].bandMin), r3(perShield[sid].bandMax)] });
+check('방패: unknown(bandN=0) 0 · coverage 100%', bandUnknown === 0 && bandMeasured === totalMeasure, { totalMeasure, bandMeasured, bandUnknown });
+for (const g of GLOVES) {
+  const pg = perGlove[g];
+  check('장갑 ' + g + ': 교차 0 · minClearance ≥ 0.002m', pg.hits === 0 && pg.min >= 0.002, { min: r3(pg.min), hits: pg.hits, at: pg.cminW });
+  check('장갑 ' + g + ': 접촉밴드 간극 0.002~0.05m', pg.bandMin >= 0.002 && pg.bandMax <= 0.05, { band: [r3(pg.bandMin), r3(pg.bandMax)], bminW: pg.bminW, bmaxW: pg.bmaxW });
+  for (const sid of shieldIds) {
+    const pgs = perGloveShield[g + ':' + sid];
+    check('방패 ' + g + ' × ' + sid + ': 교차 0 · 0.002 ≤ 간극 ≤ 0.05', pgs.hits === 0 && pgs.min >= 0.002 && pgs.bandMin >= 0.002 && pgs.bandMax <= 0.05, { min: r3(pgs.min), band: [r3(pgs.bandMin), r3(pgs.bandMax)], hits: pgs.hits });
+  }
 }
+for (const sid of shieldIds) check('방패 ' + sid + ': 전체 장갑 합산 교차 0 · minClearance ≥ 0.002m', perShield[sid].hits === 0 && perShield[sid].min >= 0.002, { min: r3(perShield[sid].min), hits: perShield[sid].hits });
 
 /* ══ §2 투구(일반 = iron_pot_helm) — 재질·눈 덮음 0 ═════════════════ */
 {
@@ -563,15 +640,62 @@ for (const sid of shieldIds) {
   try { chain.dispose(); } catch (e) { /* noop */ }
 }
 
-/* ══ §4 장비 가방 3D 뷰어 자동 회전 기본 OFF ══════════════════════════ */
+/* ══ §4 장비 가방 3D 뷰어 자동 회전 OFF — 실제 caller(dungeon_ui.js) 경로 회귀 ══════════════ */
 {
   const vsrc = readFileSync(new URL('../src/dungeon/equip_viewer_3d.js', import.meta.url), 'utf8');
-  check('뷰어: autoRotate 기본 false', /autoRotate:\s*false/.test(vsrc) && !/autoRotate:\s*true/.test(vsrc), {});
+  const uisrc = readFileSync(new URL('../src/dungeon_ui.js', import.meta.url), 'utf8');
+  check('뷰어: autoRotate 기본 false (VIEWER_DEFAULTS)', /autoRotate:\s*false/.test(vsrc) && !/autoRotate:\s*true/.test(vsrc), {});
   const yawMatch = vsrc.match(/initialYaw:\s*(-?[\d.]+)/);
   const iy = yawMatch ? Math.abs(Number(yawMatch[1])) : 99;
-  check('뷰어: 초기 yaw 정면 고정(0° 또는 3/4 정면 12~15° = 0.21~0.27rad)', iy <= 0.28, { initialYaw: yawMatch && yawMatch[1] });
-  // 드래그 없이는 yaw 가 변하지 않는다: update 경로가 autoRotate && !dragging 에서만 회전
-  check('뷰어: 자동 회전 게이트(autoRotate && !dragging) 유지 — 드래그 없으면 yaw 변화 0', /if \(autoRotate && !dragging && nowMs\(\) >= resumeAt\) yaw \+= autoRotateSpeed \* d;/.test(vsrc), {});
+  check('뷰어: 초기 yaw 정면 고정(3/4 정면 12~15° = 0.21~0.27rad)', iy >= 0.21 && iy <= 0.27, { initialYaw: yawMatch && yawMatch[1] });
+  check('뷰어: 자동 회전 게이트(autoRotate && !dragging) 유지', /if \(autoRotate && !dragging && nowMs\(\) >= resumeAt\) yaw \+= autoRotateSpeed \* d;/.test(vsrc), {});
+
+  // 실제 caller — syncBagHeroView 안의 createEquipViewer3D({...}) 리터럴을 그대로 뽑아 검증
+  const callM = uisrc.match(/v = createEquipViewer3D\(\{([^}]*)\}\);/);
+  check('실제 caller: dungeon_ui.js 가 createEquipViewer3D 를 호출한다', !!callM, {});
+  const optSrc = callM ? callM[1] : '';
+  const pick = (key, re) => { const m = optSrc.match(new RegExp(key + '\\s*:\\s*(' + re + ')')); return m ? m[1] : null; };
+  const cAuto = pick('autoRotate', 'true|false');
+  const cYaw = pick('initialYaw', '-?[\\d.]+');
+  check('실제 caller: autoRotate 를 true 로 덮어쓰지 않는다 (옵션 없음 또는 false)', cAuto !== 'true' && (cAuto === null || cAuto === 'false'), { autoRotate: cAuto });
+  check('실제 caller: initialYaw 를 0.48 로 덮어쓰지 않는다 (옵션 없음 또는 0.21~0.27rad)', cYaw === null || (Math.abs(Number(cYaw)) >= 0.21 && Math.abs(Number(cYaw)) <= 0.27), { initialYaw: cYaw });
+  const callers = uisrc.match(/createEquipViewer3D\(/g) || [];
+  check('실제 caller 수: dungeon_ui.js 에 createEquipViewer3D 호출 1곳뿐', callers.length === 1, { count: callers.length });
+
+  // 병합 옵션으로 실제 게이트 코드를 실행해 드래그 전후 yaw 변화 0 회귀
+  const defaultsM = vsrc.match(/VIEWER_DEFAULTS\s*=\s*Object\.freeze\(\{([\s\S]*?)\}\);/);
+  const dSrc = defaultsM ? defaultsM[1] : '';
+  const dAuto = /autoRotate:\s*(true|false)/.exec(dSrc); const dYaw = /initialYaw:\s*(-?[\d.]+)/.exec(dSrc); const dSpd = /autoRotateSpeed:\s*(-?[\d.]+)/.exec(dSrc);
+  const dDelay = /resumeDelayMs:\s*(-?[\d.]+)/.exec(dSrc); const dDrag = /dragSpeed:\s*(-?[\d.]+)/.exec(dSrc);
+  const o = {
+    autoRotate: dAuto ? dAuto[1] === 'true' : false,
+    initialYaw: dYaw ? Number(dYaw[1]) : 0,
+    autoRotateSpeed: dSpd ? Number(dSpd[1]) : 0.55,
+    resumeDelayMs: dDelay ? Number(dDelay[1]) : 2200,
+    dragSpeed: dDrag ? Number(dDrag[1]) : 0.0085,
+  };
+  if (cAuto !== null) o.autoRotate = cAuto === 'true';
+  if (cYaw !== null) o.initialYaw = Number(cYaw);
+  const gateM = vsrc.match(/if \(autoRotate && !dragging && nowMs\(\) >= resumeAt\) yaw \+= autoRotateSpeed \* d;/);
+  const stepper = gateM ? new Function('autoRotate', 'dragging', 'nowMs', 'resumeAt', 'autoRotateSpeed', 'yaw', 'd', gateM[0] + '; return yaw;') : null;
+  check('뷰어: step 게이트 코드 추출 성공', !!stepper, {});
+  if (stepper) {
+    let yaw = o.initialYaw, dragging = false, resumeAt = 0, now = 0;
+    let autoRotate = o.autoRotate, speed = o.autoRotateSpeed;
+    // ① 드래그 전 3초(180프레임): 자동 회전이 없어야 한다
+    for (let i = 0; i < 180; i++) { now += 1000 / 60; yaw = stepper(autoRotate, dragging, () => now, resumeAt, speed, yaw, 1 / 60); }
+    const yawBefore = yaw;
+    check('실제 caller 회귀: 드래그 전 3초 yaw 변화 0 (자동 회전 없음)', Math.abs(yawBefore - o.initialYaw) < 1e-12, { initialYaw: o.initialYaw, yawAfter3s: yawBefore });
+    // ② 드래그: pointer move dx 누적 → yaw += dx·dragSpeed (실제 onPointerMove 식)
+    dragging = true; resumeAt = Infinity;
+    for (let i = 0; i < 10; i++) { yaw += 20 * o.dragSpeed; now += 1000 / 60; yaw = stepper(autoRotate, dragging, () => now, resumeAt, speed, yaw, 1 / 60); }
+    const yawDragged = yaw;
+    check('실제 caller 회귀: 드래그하면 yaw 가 실제로 회전한다', yawDragged - yawBefore > 0.5, { yawBefore, yawDragged });
+    // ③ 드래그 해제 뒤 5초: 그 각도에 정지(yaw 변화 0)
+    dragging = false; resumeAt = now + o.resumeDelayMs;
+    for (let i = 0; i < 300; i++) { now += 1000 / 60; yaw = stepper(autoRotate, dragging, () => now, resumeAt, speed, yaw, 1 / 60); }
+    check('실제 caller 회귀: 드래그 해제 뒤 5초 yaw 변화 0 (그 각도에 정지)', Math.abs(yaw - yawDragged) < 1e-12, { yawDragged, yawAfter5s: yaw });
+  }
 }
 
 console.log(fail ? ('FAIL ' + fail + ' / PASS ' + pass) : ('TOTAL ' + pass + '/' + (pass + fail) + ' PASS'));

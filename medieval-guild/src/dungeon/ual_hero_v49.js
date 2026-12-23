@@ -286,6 +286,11 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
     if (!entry) throw new Error('attachBlock: unknown block "' + blockId + '" for ' + cls + '/' + slot + ' (have: ' + Object.keys(slotReg).join(', ') + ')');
     if (blocks[slot]) detachBlock(slot);
     const ctx = { ...baseCtx, meta: kit.metas[cls] };
+    // ?v=91 장갑 두께별 방패 fit — 방패 빌더에 현재 왼 장갑 id('v83_glovesL_<glovesId>')를 넘긴다
+    if (slot === 'offhandL') {
+      const gm = /^v83_glovesL_(.+)$/.exec(String((blocks.gauntletL && blocks.gauntletL.blockId) || ''));
+      ctx.gloveId = gm ? gm[1] : null;
+    }
     const parts = entry.build(ctx);
     if (!Array.isArray(parts) || !parts.length) throw new Error('attachBlock: builder returned no parts for ' + entry.blockId);
 
@@ -316,6 +321,12 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
       return { slot, blockId: entry.blockId, label: entry.label, enchantPatched: patched, bones: parts.map((p) => p.bone), meshes: parts.reduce((s, p) => s + countGeos(p.group).meshes, 0) };
     }
     attachParts(slot, entry.blockId, parts, cleanup);
+    // ?v=91: 왼 장갑이 바뀌면 장갑 두께에 맞춰 방패를 다시 피팅한다(장갑이 방패보다 늦게 붙는 순서 포함)
+    if (slot === 'gauntletL' && blocks.offhandL && /^v83_shield_/.test(String(blocks.offhandL.blockId || ''))) {
+      const offBlk = blocks.offhandL.blockId;
+      detachBlock('offhandL');
+      attachBlock('offhandL', offBlk);
+    }
     return { slot, blockId: entry.blockId, label: entry.label, bones: parts.map((p) => p.bone), meshes: parts.reduce((s, p) => s + countGeos(p.group).meshes, 0) };
   }
 
