@@ -15,13 +15,13 @@ import { canFightEvent } from './fsm.js';
 import { initDungeon, syncDungeon, dungeonHandleEffect, setBgm, setBgmEnabled, lockDungeonLandscape, refreshRotateGuide, handleDungeonEscape } from './dungeon_ui.js';
 import * as Banter from './dungeon/banter.js';
 import * as DgRules from './dungeon/rules.js';
+import * as LegacyGate from './dungeon/legacy_gate_v90.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 let ctx = null, store = null, dispatch = null, dom = {}, world = null, mounted = false;
 const ui = { marketTab: 'goods', drawer: null, sheet: null, qty: 1, route: 'road', escort: 1, landscapeHinted: false, partnerCollapsed: false, rpgTab: 'quests' };
 let legacyPhaseRedirect = false; // Batch 3 — 구 무역 단계 → 거점 마을 자동 전환 1회 가드
-let legacyGateShown = false;
 const travelSeen = {};
 const caravanKey = { v: null };
 let labelRaf = 0;
@@ -137,11 +137,13 @@ export function render() {
         legacyPhaseRedirect = true;
         queueMicrotask(() => { legacyPhaseRedirect = false; if (s().phase === 'HUB') run({ type: 'ENTER_DUNGEON', village: true }); });
       }
-    } else if (!legacyGateShown) {
-      legacyGateShown = true;
-      // 구세이브가 이전 여정 단계에 머문 예외 상황 — 이전 화면 안내 없이 다크 솔트 거점으로 안내
-      dom.stage.hidden = false;
-      dom.stage.innerHTML = `<section class="sw-title"><div class="sw-title-copy"><span class="sw-kicker">DARK SALT</span><h1>다크 솔트</h1><p>잿빛 성소가 당신을 기다립니다.<br>아르덴 성 거점 마을에서 심연으로 출정하세요.</p></div><div class="sw-title-actions"><button class="sw-btn sw-primary" data-act="start">심연으로 내려간다</button></div></section>`;
+    } else {
+      // v90 보완(DOT ③) — 구 무역 단계(MARKET/ROUTE/TRANSIT/COMBAT/SETTLE)에 머문 구세이브:
+      //  1회 플래그 없이 매 렌더마다 안내 카드를 다시 그린다(재렌더에 사라지지 않음).
+      //  버튼은 TITLE 전용 START_GAME 이 아니라 명시적 마이그레이션 인텐트(LEGACY_TO_VILLAGE)로 실제 거점 마을에 복귀한다.
+      const gate = LegacyGate.legacyGateView(state);
+      dom.stage.hidden = !gate.visible;
+      dom.stage.innerHTML = gate.html;
     }
     return;
   }
@@ -1254,6 +1256,7 @@ function onClick(ev) {
     case 'hero-class': dispatch({ type: 'SET_HERO_CLASS', value: el.dataset.class }); if (el.dataset.gender) dispatch({ type: 'SET_HERO_GENDER', value: el.dataset.gender }); render(); break;
     case 'hero-gender': dispatch({ type: 'SET_HERO_GENDER', value: el.dataset.gender }); render(); break;
     case 'start': if (run({ type: 'START_GAME' })) { ui.drawer = null; run({ type: 'ENTER_DUNGEON', village: true }); render(); } break;
+    case 'legacy-village': ui.drawer = null; ui.sheet = null; if (run({ type: LegacyGate.LEGACY_GATE_INTENT })) render(); break;
     case 'continue': if (dispatch({ type: 'CONTINUE' })) { ui.drawer = null; if (s().phase === 'HUB') run({ type: 'ENTER_DUNGEON', village: true }); render(); } break;
     case 'to-dungeon': ui.drawer = null; ui.sheet = null; run({ type: 'ENTER_DUNGEON', village: true }); break;
     case 'dungeon-enter': ui.drawer = null; run({ type: 'ENTER_DUNGEON', raid: false }); break;

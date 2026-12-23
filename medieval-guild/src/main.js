@@ -50,7 +50,8 @@ function bootError(err, kind = 'load') {
 }
 
 /* v90 — 첫 진입 부트 카드 정리: 구버전 '심연의 상인' 표기와 개발 스택 로그 문구(Three.js · WebGL)를
- *  실제 플레이 화면에 남기지 않는다. index.html 은 건드리지 않고 부팅 즉시 현재 게임 문구로 교체한다. */
+ *  index.html 정적 마크업에서도 같은 현재 게임 문구로 교체했고, 캐시된 옛 HTML 로 부팅하는 경우까지 막도록
+ *  부팅 시 1회 refreshBootCard() 로 확인한다(중복 호출 없음). */
 function refreshBootCard() {
   if (typeof document === 'undefined') return;
   const card = document.querySelector ? document.querySelector('#boot .sw-boot-card') : null;
@@ -60,7 +61,6 @@ function refreshBootCard() {
 }
 
 async function main() {
-  refreshBootCard();
   let balance, content;
   try {
     [balance, content] = await Promise.all([loadJson('./data/balance.json'), loadJson('./data/content.json')]);

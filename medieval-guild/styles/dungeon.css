@@ -1669,7 +1669,8 @@ html, body, #dungeon, .dg-root { touch-action: none; overscroll-behavior: none; 
 /* v90 UI 보강 — 아이템 그림이 주인공: 슬롯의 ~72~80%(가시 영역) 크기로 확대 + 밝기·대비·뒤광 */
 .dg-drawer[data-tab="equip"] .gbag-slot .plate-in img{position:relative; z-index:1; width:92%; height:92%; object-fit:contain; filter:brightness(1.24) contrast(1.12) saturate(1.06) drop-shadow(0 2px 4px rgba(0,0,0,.85)) drop-shadow(0 0 10px var(--gcol, rgba(255,226,170,.28)));}
 .dg-drawer[data-tab="equip"] .gbag-slot .lv{position:absolute; top:4px; left:6px; z-index:2; font-family:'Noto Serif KR','Noto Serif CJK KR',var(--dg-serif,serif); font-size:9px; font-weight:700; color:var(--g-gold-hi); text-shadow:0 1px 2px #000, 0 0 6px rgba(0,0,0,.9); letter-spacing:.02em; font-style:normal;}
-.dg-drawer[data-tab="equip"] .gbag-slot .gem{position:absolute; bottom:6px; right:7px; z-index:2; display:flex; gap:2px;}
+/* v90 보완(DOT ②) — 소켓 점(.gem)은 하단 캡션(.lbl)과 같은 줄을 쓰지 않고 상단 우측(+N 은 상단 좌측)으로 올려 수평 겹침 0 */
+.dg-drawer[data-tab="equip"] .gbag-slot .gem{position:absolute; top:4px; right:6px; bottom:auto; left:auto; z-index:2; display:flex; gap:2px;}
 .dg-drawer[data-tab="equip"] .gbag-slot .gem i{display:block; width:5px; height:5px; border-radius:50%; background:#7fd0ff; box-shadow:0 0 5px #58b6ff;}
 .dg-drawer[data-tab="equip"] .gbag-slot .gem i.off{background:#2a2632; box-shadow:inset 0 0 0 1px rgba(201,163,90,.4);}
 .dg-drawer[data-tab="equip"] .gbag-slot .lbl{position:absolute; left:4px; bottom:3px; z-index:3; display:block; margin-top:0; padding:1px 4px; max-width:calc(100% - 8px); overflow:hidden; text-overflow:ellipsis; font-size:8px; font-weight:600; letter-spacing:.02em; color:rgba(214,206,190,.82); background:rgba(8,7,10,.62); border-radius:2px; text-shadow:0 1px 2px #000; line-height:1.1; white-space:nowrap;}
@@ -1740,13 +1741,14 @@ html, body, #dungeon, .dg-root { touch-action: none; overscroll-behavior: none; 
 .dg-drawer[data-tab="equip"] .dg-inv-cell .cin::before{content:''; position:absolute; inset:0; background:linear-gradient(160deg, rgba(255,255,255,.13), transparent 30%, transparent 66%, rgba(0,0,0,.45)); pointer-events:none; z-index:2;}
 .dg-drawer[data-tab="equip"] .dg-inv-cell .cin::after{content:''; position:absolute; left:8%; right:8%; top:6%; height:38%; background:radial-gradient(ellipse at 50% 0%, rgba(255,255,255,.10), transparent 70%); pointer-events:none;}
 .dg-drawer[data-tab="equip"] .dg-inv-cell .cin img{width:92%; height:92%; object-fit:contain; position:relative; z-index:1; filter:brightness(1.26) contrast(1.12) saturate(1.06) drop-shadow(0 2px 3px rgba(0,0,0,.85)) drop-shadow(0 0 9px var(--gcol, rgba(255,226,170,.30)));}
-.dg-drawer[data-tab="equip"] .dg-inv-cell .lv{position:absolute; top:5px; left:7px; z-index:3; font-family:'Noto Serif KR','Noto Serif CJK KR',var(--dg-serif,serif); font-size:10px; font-weight:700; color:var(--g-gold-hi); text-shadow:0 1px 2px #000, 0 0 4px #000; font-style:normal;}
+/* v90 보완(DOT ②) — 격자 최소 셀(~40px)에서도 상단 좌 +N(.lv) 과 상단 우 룬점(.runes)이 겹치지 않게 폭 예약 */
+.dg-drawer[data-tab="equip"] .dg-inv-cell .lv{position:absolute; top:4px; left:4px; z-index:3; font-family:'Noto Serif KR','Noto Serif CJK KR',var(--dg-serif,serif); font-size:9px; font-weight:700; color:var(--g-gold-hi); text-shadow:0 1px 2px #000, 0 0 4px #000; font-style:normal;}
 /* v90 UI 보강 — E 배지·룬 점은 하단·상단 구석으로 작게(그림이 주인공) */
 .dg-drawer[data-tab="equip"] .dg-inv-cell .eqb{position:absolute; top:auto; right:3px; bottom:3px; left:auto; z-index:3; width:14px; height:14px; display:grid; place-items:center; font-family:'Noto Serif KR','Noto Serif CJK KR',var(--dg-serif,serif); font-size:8px; font-weight:700; font-style:normal; color:#20170a; line-height:1; opacity:.92;
   background:linear-gradient(180deg,#ffe6a8,#c9973f); clip-path:polygon(50% 0, 100% 50%, 50% 100%, 0 50%); box-shadow:0 0 6px rgba(244,216,148,.5);}
 .dg-drawer[data-tab="equip"] .dg-inv-cell .novb{position:absolute; top:auto; right:auto; bottom:5px; left:7px; z-index:3; width:auto; height:auto; font:700 9px/1 'Noto Serif KR','Noto Serif CJK KR',serif; font-style:normal; color:#1b1408; background:linear-gradient(180deg,#ffe6a8,#c9973f); padding:2px 4px; clip-path:var(--g-oct-sm);}
-.dg-drawer[data-tab="equip"] .dg-inv-cell .runes{position:absolute; top:5px; right:6px; bottom:auto; z-index:3; display:flex; gap:2.5px;}
-.dg-drawer[data-tab="equip"] .dg-inv-cell .runes i{display:block; width:6px; height:6px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #cfe9ff, #3f8de0 60%, #1b4373); box-shadow:0 0 5px rgba(90,170,255,.85);}
+.dg-drawer[data-tab="equip"] .dg-inv-cell .runes{position:absolute; top:4px; right:4px; bottom:auto; z-index:3; display:flex; gap:1.5px;}
+.dg-drawer[data-tab="equip"] .dg-inv-cell .runes i{display:block; width:5px; height:5px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #cfe9ff, #3f8de0 60%, #1b4373); box-shadow:0 0 5px rgba(90,170,255,.85);}
 .dg-drawer[data-tab="equip"] .dg-inv-cell .runes i.off{background:radial-gradient(circle at 40% 35%, #3a3646, #191722); box-shadow:inset 0 0 0 1px rgba(201,163,90,.35);}
 .dg-drawer[data-tab="equip"] .dg-inv-cell.empty .cplate{background:linear-gradient(180deg, rgba(92,80,58,.5), rgba(32,26,18,.7)); filter:none;}
 .dg-drawer[data-tab="equip"] .dg-inv-cell.empty .cin{background:linear-gradient(180deg, rgba(22,20,27,.7), rgba(10,9,13,.85)); box-shadow:inset 0 0 0 1px rgba(201,163,90,.10);}

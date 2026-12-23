@@ -2916,7 +2916,7 @@ export function createDungeon(canvas, opts = {}) {
       lampPost(-15.9, 10.6, 2.6, false);
       mkCyl(0.24, 0.24, 1.5, wood, -11.5, 0.24, 12.4, 8, 0, 0, Math.PI / 2);
 
-      // ── 7) 상인 거래소 (11.2, 9.0) — 천막 노점·마차·화물·저울 간판·랜턴 ──
+      // ── 7) 길드 보급소 (11.2, 9.0) — 천막 노점·마차·화물·저울 간판·랜턴 ──
       const MGX = 11.4, MGZ = 9.15; // 노점 중심(앵커 11.2, 9.0)
       for (const [lx, lz] of [[MGX - 2.08, MGZ - 1.63], [MGX + 2.08, MGZ - 1.63], [MGX - 2.08, MGZ + 1.62], [MGX + 2.08, MGZ + 1.62]]) mkCyl(0.07, 0.09, 2.7, woodDark, lx, 1.35, lz, 6);
       mkBox(4.0, 0.16, 3.0, clothM, MGX, 2.85, MGZ - 0.0, 0, -0.1);
