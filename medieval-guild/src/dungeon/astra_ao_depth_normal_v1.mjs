@@ -4,17 +4,23 @@
 // This is a local heuristic, not physically complete hemisphere visibility.
 // Apply visibility to indirect diffuse only; do not darken direct lighting twice.
 export const MODULE_ID='astra_ao_depth_normal_v1';
-export const MODULE_VERSION='1.0.0';
+export const MODULE_VERSION='1.0.1';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 const finite=Number.isFinite,clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 function vec(v){
- if(!Array.isArray(v)||v.length!==3||![0,1,2].every(i=>finite(v[i])&&Math.abs(v[i])<=1e9))throw new RangeError('invalid vector');
- return v;
+ if(!Array.isArray(v)||v.length!==3)throw new RangeError('invalid vector');
+ const out=[0,0,0];
+ for(let i=0;i<3;i++){
+  const d=Object.getOwnPropertyDescriptor(v,String(i));
+  if(!d||!Object.prototype.hasOwnProperty.call(d,'value')||!finite(d.value)||Math.abs(d.value)>1e9)throw new RangeError('invalid vector');
+  out[i]=d.value;
+ }
+ return out;
 }
 function unit(v){
- v=vec(v);const n=Math.hypot(...v);
- if(n<1e-12)throw new RangeError('invalid normal');
- return v.map(x=>x/n);
+ v=vec(v);const n=Math.hypot(v[0],v[1],v[2]);
+ if(!finite(n)||n<1e-12)throw new RangeError('invalid normal');
+ return [v[0]/n,v[1]/n,v[2]/n];
 }
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 function list(v){
