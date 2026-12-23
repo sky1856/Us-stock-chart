@@ -1,4 +1,4 @@
-// Dark Muse Engine v4.2.2 — bridge verification layer.
+// Dark Muse Engine v4.2.3 — bridge verification layer.
 // Astra direction (2026-12-22): stop adding layers, verify real
 // connection. This module defines the evidence contract Muse checks
 // before any merge judgement routes through common verification
@@ -9,7 +9,7 @@
 // fail-closed, no Math.random, getters never executed. It never
 // grants finalPass/mergeAllowed: evidence completeness only, final
 // approval stays with DOT + AstraGPT explicit records.
-export const ENGINE_VERSION = '4.2.2';
+export const ENGINE_VERSION = '4.2.3';
 export const MODULE_ID = 'dark_muse_bridge_verification';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -44,7 +44,9 @@ export const BRIDGE_VERIFICATION_PLAN = Object.freeze({
 });
 
 const SHA_RE = /^[0-9a-f]{40}$/;
-const fail = (reason) => Object.freeze({ ok: false, reason, complete: false, finalPass: false, mergeAllowed: false });
+const fail = (reason, stageId) => Object.freeze(stageId === undefined
+  ? { ok: false, reason, complete: false, finalPass: false, mergeAllowed: false }
+  : { ok: false, reason, stageId, complete: false, finalPass: false, mergeAllowed: false });
 
 function snapshot(obj, keys) {
   try {
@@ -86,13 +88,24 @@ export function evaluateStageEvidence(evidence, expected) {
   if (!okInt(x.pr, 1) || typeof x.headSha !== 'string' || !SHA_RE.test(x.headSha)) return fail('expected-binding-invalid');
   const stage = BRIDGE_VERIFICATION_PLAN.stages.find((s) => s.id === e.stageId);
   if (!stage) return fail('unknown-stage');
-  if (e.pr !== x.pr) return fail('pr-mismatch');
-  if (e.headSha !== x.headSha) return fail('head-sha-mismatch-stale-evidence');
-  if (!okText(e.sourceRef)) return fail('source-ref-required-self-report-holds');
+  // Structural validation first, right after stage identification and
+  // before any binding comparison (DOT 7988560866): a malformed record
+  // (bad pr/headSha format, empty sourceRef, malformed checks) holds
+  // regardless of order and of whether pr/headSha also mismatch.
+  // Every failure below preserves stageId so the aggregator never
+  // drops it into byStage.set(undefined, ...).
+  if (!okInt(e.pr, 1)) return fail('malformed-pr', stage.id);
+  if (typeof e.headSha !== 'string' || !SHA_RE.test(e.headSha)) return fail('malformed-head-sha', stage.id);
+  if (!okText(e.sourceRef)) return fail('malformed-source-ref', stage.id);
   const checks = snapshot(e.checks, [...stage.requires]);
-  if (!checks) return fail('malformed-checks');
+  if (!checks) return fail('malformed-checks', stage.id);
+  // Well-formed but bound elsewhere: explicit latest-record policy.
+  // As the latest record for its stage it fails that stage (complete
+  // false); a later valid record for the same stage supersedes it.
+  if (e.pr !== x.pr) return fail('pr-mismatch', stage.id);
+  if (e.headSha !== x.headSha) return fail('head-sha-mismatch-stale-evidence', stage.id);
   const missing = stage.requires.filter((k) => checks[k] !== true);
-  if (missing.length) return Object.freeze({ ...fail('stage-checks-incomplete'), stageId: stage.id, missing: Object.freeze(missing) });
+  if (missing.length) return Object.freeze({ ...fail('stage-checks-incomplete', stage.id), missing: Object.freeze(missing) });
   return Object.freeze({ ok: true, stageId: stage.id, scope: stage.scope, complete: true, finalPass: false, mergeAllowed: false });
 }
 
@@ -101,6 +114,7 @@ export function evaluateStageEvidence(evidence, expected) {
 export function evaluateBridgeVerification(input) {
   const inp = snapshot(input, ['pr', 'headSha', 'evidence']);
   if (!inp) return fail('malformed-input');
+  if (!okInt(inp.pr, 1) || typeof inp.headSha !== 'string' || !SHA_RE.test(inp.headSha)) return fail('expected-binding-invalid');
   const list = snapshotArray(inp.evidence, 64);
   if (!list) return fail('malformed-evidence-list');
   const byStage = new Map();
@@ -110,10 +124,12 @@ export function evaluateBridgeVerification(input) {
   // an earlier valid one (DOT 7978752828 malformed-overwrite). Only
   // well-formed records (stale SHA, incomplete checks, ...) may be
   // superseded by a later valid record for the same stage.
-  const STRUCTURAL = new Set(['malformed-input', 'malformed-checks', 'unknown-stage']);
+  const STRUCTURAL = new Set(['malformed-input', 'malformed-checks', 'unknown-stage',
+    'malformed-pr', 'malformed-head-sha', 'malformed-source-ref']);
   for (const ev of list) {
     const r = evaluateStageEvidence(ev, inp);
     if (STRUCTURAL.has(r.reason)) { invalidRecords++; continue; }
+    if (r.stageId === undefined) { invalidRecords++; continue; } // never drop silently
     byStage.set(r.stageId, r); // last well-formed supplied wins per stage
   }
   const stages = BRIDGE_VERIFICATION_PLAN.stages.map((s) =>

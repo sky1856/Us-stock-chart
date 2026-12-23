@@ -1,4 +1,4 @@
-// QA — Dark Muse Engine v4.2.2 bridge verification. Node, no deps.
+// QA — Dark Muse Engine v4.2.3 bridge verification. Node, no deps.
 import assert from 'node:assert';
 import { ENGINE_VERSION, BLOCK_META, BRIDGE_VERIFICATION_PLAN,
   evaluateStageEvidence, evaluateBridgeVerification, planIsolation }
@@ -16,7 +16,7 @@ const full = {
   'mobile-long-run': { deviceRecord: true, frameBudgetHeld: true, vramCapHeld: true, leakZero: true },
 };
 
-t('version/meta', () => { assert.equal(ENGINE_VERSION, '4.2.2'); assert.equal(BLOCK_META.kind, 'pure'); });
+t('version/meta', () => { assert.equal(ENGINE_VERSION, '4.2.3'); assert.equal(BLOCK_META.kind, 'pure'); });
 t('plan 4 stages', () => assert.equal(BRIDGE_VERIFICATION_PLAN.stages.length, 4));
 t('stage complete', () => assert.equal(evaluateStageEvidence(ev('github-ci-records', full['github-ci-records']), exp).ok, true));
 t('stale head holds', () => assert.equal(evaluateStageEvidence(ev('github-ci-records', full['github-ci-records'], { headSha: SHA2 }), exp).ok, false));
@@ -107,4 +107,57 @@ t('incomplete well-formed superseded by later valid', () => {
   const r = evaluateBridgeVerification({ ...exp, evidence: [partial, ...good] });
   assert.equal(r.complete, true); assert.equal(r.invalidRecords, 0);
 });
+
+// DOT 7988560866 — appended bad record after valid 4 must not vanish
+// into byStage.set(undefined,...); structural checks run before binding.
+const good4 = () => Object.entries(full).map(([s, c]) => ev(s, c));
+const stage0 = (r) => r.stages.find((x) => x.stageId === 'github-ci-records');
+t('appended sourceRef empty after valid holds invalid', () => {
+  const r = evaluateBridgeVerification({ ...exp, evidence: [...good4(), { ...good4()[0], sourceRef: '' }] });
+  assert.equal(r.complete, false); assert.equal(r.invalidRecords, 1); assert.equal(stage0(r).ok, true);
+});
+t('sourceRef empty before valid still holds invalid', () => {
+  const r = evaluateBridgeVerification({ ...exp, evidence: [{ ...good4()[0], sourceRef: '' }, ...good4()] });
+  assert.equal(r.complete, false); assert.equal(r.invalidRecords, 1);
+});
+t('appended other-PR well-formed after valid fails stage latest', () => {
+  const r = evaluateBridgeVerification({ ...exp, evidence: [...good4(), { ...good4()[0], pr: 472 }] });
+  assert.equal(r.complete, false); assert.equal(r.invalidRecords, 0);
+  assert.equal(stage0(r).ok, false); assert.equal(stage0(r).reason, 'pr-mismatch');
+});
+t('other-PR well-formed before valid superseded', () => {
+  const r = evaluateBridgeVerification({ ...exp, evidence: [{ ...good4()[0], pr: 472 }, ...good4()] });
+  assert.equal(r.complete, true); assert.equal(r.invalidRecords, 0);
+});
+t('appended stale SHA well-formed after valid fails stage latest', () => {
+  const r = evaluateBridgeVerification({ ...exp, evidence: [...good4(), { ...good4()[0], headSha: SHA2 }] });
+  assert.equal(r.complete, false); assert.equal(r.invalidRecords, 0);
+  assert.equal(stage0(r).ok, false); assert.equal(stage0(r).reason, 'head-sha-mismatch-stale-evidence');
+});
+t('stale SHA + checks:null after valid is malformed invalid', () => {
+  const r = evaluateBridgeVerification({ ...exp, evidence: [...good4(), { ...good4()[0], headSha: SHA2, checks: null }] });
+  assert.equal(r.complete, false); assert.equal(r.invalidRecords, 1);
+});
+t('stale SHA + checks:null before valid is malformed invalid', () => {
+  const r = evaluateBridgeVerification({ ...exp, evidence: [{ ...good4()[0], headSha: SHA2, checks: null }, ...good4()] });
+  assert.equal(r.complete, false); assert.equal(r.invalidRecords, 1);
+});
+t("pr:'471' + checks:null after valid is malformed invalid", () => {
+  const r = evaluateBridgeVerification({ ...exp, evidence: [...good4(), { ...good4()[0], pr: '471', checks: null }] });
+  assert.equal(r.complete, false); assert.equal(r.invalidRecords, 1);
+});
+t("pr:'471' + checks:null before valid is malformed invalid", () => {
+  const r = evaluateBridgeVerification({ ...exp, evidence: [{ ...good4()[0], pr: '471', checks: null }, ...good4()] });
+  assert.equal(r.complete, false); assert.equal(r.invalidRecords, 1);
+});
+t('malformed pr/sha format alone after valid invalid, stageId preserved', () => {
+  const a = evaluateStageEvidence({ ...good4()[0], pr: '471' }, exp);
+  assert.equal(a.reason, 'malformed-pr'); assert.equal(a.stageId, 'github-ci-records');
+  const b = evaluateStageEvidence({ ...good4()[0], headSha: 'xyz' }, exp);
+  assert.equal(b.reason, 'malformed-head-sha'); assert.equal(b.stageId, 'github-ci-records');
+  const r = evaluateBridgeVerification({ ...exp, evidence: [...good4(), { ...good4()[0], headSha: 'xyz' }] });
+  assert.equal(r.complete, false); assert.equal(r.invalidRecords, 1);
+  assert.equal(r.finalPass, false); assert.equal(r.mergeAllowed, false);
+});
+
 console.log(`PASS ${n}/${n}`);
