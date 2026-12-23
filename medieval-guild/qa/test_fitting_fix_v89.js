@@ -158,12 +158,13 @@ for (const cls of ['warrior', 'archer', 'mage']) {
 /* ── 3. 보스방 프레이밍(dungeon3d.js) ───────────────────────────────────── */
 {
   const src = readFileSync(new URL('../src/dungeon3d.js', import.meta.url), 'utf8');
-  check('dungeon3d: BOSS_FOCUS_V89 상수(피치 25° · 거리 27m · 시선 3.8m · 22%)',
-    /const BOSS_FOCUS_V89 = Object\.freeze\(\{ basePitchDeg: 25, dist: 27\.0, lookY: 3\.8, bias: 0\.22 \}\)/.test(src));
+  check('dungeon3d: BOSS_FOCUS_V89 상수(피치 24° · 거리 28.5m · 시선 4.2m · 26%)',
+    /const BOSS_FOCUS_V89 = Object\.freeze\(\{ basePitchDeg: 24, dist: 28\.5, lookY: 4\.2, bias: 0\.26 \}\)/.test(src));
+  check('dungeon3d: 보스방 카메라 여유 12m(다른 층 6m) — 벽 클램프가 피치를 깨지 않게', /const camMargin = cfg2\.isBoss \? 12 : 6;/.test(src));
   check('dungeon3d: 보스 생존 중에만 bossCamFocus = (cfg.isBoss && boss && boss.alive)', /const BOSS_FOCUS = !!\(cfg && cfg\.isBoss && boss && boss\.alive\);\s*\n\s*bossCamFocus = BOSS_FOCUS;/.test(src));
   check('dungeon3d: camPitchLimits 실내 기본 30° 유지 · 보스방만 25°', /outdoor \? 18 : \(bossCamFocus \? BOSS_FOCUS_V89\.basePitchDeg : 30\)/.test(src));
-  check('dungeon3d: 보스 거리 분기(생존 27m / 사망 후 22.5m 복귀)', /cfg\.isBoss \? \(BOSS_FOCUS \? BOSS_FOCUS_V89\.dist : 22\.5\) : cfg\.isVillage \? 21\.5 : 20\.5/.test(src));
-  check('dungeon3d: 시선 고도 분기(보스 3.8m / 실내 2.5m)', /BOSS_FOCUS \? BOSS_FOCUS_V89\.lookY : 2\.5/.test(src));
+  check('dungeon3d: 보스 거리 분기(생존 28.5m / 사망 후 22.5m 복귀)', /cfg\.isBoss \? \(BOSS_FOCUS \? BOSS_FOCUS_V89\.dist : 22\.5\) : cfg\.isVillage \? 21\.5 : 20\.5/.test(src));
+  check('dungeon3d: 시선 고도 분기(보스 4.2m / 실내 2.5m)', /BOSS_FOCUS \? BOSS_FOCUS_V89\.lookY : 2\.5/.test(src));
   check('dungeon3d: 시선을 보스 쪽으로 bias 만큼 당김', /const bossBiasX = BOSS_FOCUS \? \(boss\.x - playerObj\.x\) \* BOSS_FOCUS_V89\.bias : 0;/.test(src) && /const bossBiasZ = BOSS_FOCUS \? \(boss\.z - playerObj\.z\) \* BOSS_FOCUS_V89\.bias : 0;/.test(src));
   // 프레이밍 수치 검증 — 같은 카메라 식(원근 투영)으로 1440×900 에서 보스 머리·플레이어 발이 화면 안에 오는지 계산
   const WS = 1.5, YAW = Math.atan2(0.68, 1);
@@ -180,7 +181,7 @@ for (const cls of ['warrior', 'archer', 'mage']) {
     return { bossTop: ndc([0, 7.125, bossZ * WS]), pHead: ndc([0, 2.82, playerZ * WS]), pFeet: ndc([0, 0, playerZ * WS]) };
   }
   const before = proj(30, 22.5, 0, 2.5);
-  const after = proj(25, 27.0, 0.22, 3.8);
+  const after = proj(24, 28.5, 0.26, 4.2);
   check('프레이밍 BEFORE 재현: 보스 머리 상단 NDC ≥ 0.9(잘림)', before.bossTop >= 0.88, before);
   check('프레이밍 AFTER: 보스 머리 상단 NDC ≤ 0.78(상단 HUD·명패 아래)', after.bossTop <= 0.78, after);
   check('프레이밍 AFTER: 플레이어 머리·발이 화면 안(NDC -0.95 ~ 0.5)', after.pHead > -0.85 && after.pHead < 0.3 && after.pFeet > -0.98, after);

@@ -1621,7 +1621,9 @@ export function createDungeon(canvas, opts = {}) {
     // 카메라 벽 클램프 경계(월드 좌표 = 로컬 × WORLD_SCALE + 여유)
     try {
       if (V48.camClamp && cfg2 && cfg2.bounds) {
-        const bxw = cfg2.bounds.x * WORLD_SCALE + 6, bzw = cfg2.bounds.z * WORLD_SCALE + 6;
+        // ?v=89 — 보스방은 거대 보스 프레이밍(거리 28.5m)을 위해 카메라 여유를 6m→12m 로 넓힌다(클램프가 피치를 망가뜨리지 않게).
+        const camMargin = cfg2.isBoss ? 12 : 6;
+        const bxw = cfg2.bounds.x * WORLD_SCALE + camMargin, bzw = cfg2.bounds.z * WORLD_SCALE + camMargin;
         V48.camClamp.setBounds({ minX: -bxw, maxX: bxw, minZ: -bzw, maxZ: bzw, minY: 0.9, maxY: 60 });
       }
     } catch (e) { /* noop */ }
@@ -3807,8 +3809,8 @@ export function createDungeon(canvas, opts = {}) {
   const CAM_ZOOM_MIN = 9.0, CAM_ZOOM_MAX = 30.0;
   const camView = { yaw: 0, pitch: 0, distM: 1.0, yawVel: 0, pitchVel: 0, smYaw: 0, smPitch: 0, dragging: false, outdoor: true };
   // ?v=89 — 보스방(아즈고라스) 프레이밍: 보스 생존 중에만 카메라를 뒤로 물리고 피치를 낮춘다(전신이 상단 HUD 아래로 들어오게).
-  //  화면 상단 잘림 보정 수치: 기본 피치 30°→25° · 거리 22.5→27m · 시선 고도 2.5→3.8m · 시선을 보스 방향으로 22% 당김.
-  const BOSS_FOCUS_V89 = Object.freeze({ basePitchDeg: 25, dist: 27.0, lookY: 3.8, bias: 0.22 });
+  //  화면 상단 잘림 보정 수치: 기본 피치 30°→24° · 거리 22.5→28.5m · 시선 고도 2.5→4.2m · 시선을 보스 방향으로 26% 당김.
+  const BOSS_FOCUS_V89 = Object.freeze({ basePitchDeg: 24, dist: 28.5, lookY: 4.2, bias: 0.26 });
   let bossCamFocus = false;
   function resetCameraView(instant) {
     camView.yaw = 0; camView.pitch = 0; camView.distM = 1.0; camView.yawVel = 0; camView.pitchVel = 0;

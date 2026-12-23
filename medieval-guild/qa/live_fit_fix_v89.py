@@ -55,7 +55,8 @@ def start_server():
 
 
 SKIP_JS = """() => { const cut=document.getElementById('dgCutscene'); if(cut&&!cut.hidden){const s=document.getElementById('dgCutSkip'); if(s){s.click();return 'cut';} return 'cut-wait';}
-  const m=document.getElementById('dgModal'); if(m&&!m.hidden&&getComputedStyle(m).display!=='none'){ const nx=m.querySelector('[data-dg-act=beat-next]'); if(nx){nx.click();return 'beat';} const ch=m.querySelector('[data-dg-act=beat-choice]'); if(ch){ch.click();return 'choice';} const b=Array.from(m.querySelectorAll('button')).find(x=>/계속|닫기|확인|Continue/.test(x.textContent||'')); if(b){b.click();return 'btn';} return 'stuck'; }
+  const a1=document.getElementById('a1v48Modal'); if(a1&&!a1.hidden&&getComputedStyle(a1).display!=='none'){ const b=a1.querySelector('[data-a1="ending-close"]')||a1.querySelector('[data-a1="ending-next"]')||a1.querySelector('[data-a1="modal-close"]'); if(b){b.click();return 'a1-close';} const any=a1.querySelector('button.a1v48-btn'); if(any){any.click();return 'a1-any';} return 'a1-stuck'; }
+  const m=document.getElementById('dgModal'); if(m&&!m.hidden&&getComputedStyle(m).display!=='none'){ const nx=m.querySelector('[data-dg-act=beat-next]'); if(nx){nx.click();return 'beat';} const ch=m.querySelector('[data-dg-act=beat-choice]'); if(ch){ch.click();return 'choice';} const b=Array.from(m.querySelectorAll('button')).find(x=>x.offsetParent!==null); if(b){b.click();return 'btn';} return 'stuck'; }
   return 'none'; }"""
 
 
@@ -152,11 +153,15 @@ def run_bag(p, url, out_dir, results, errs):
 
 
 BOSS_PROBE_JS = """() => {
-  const d = window.__SW.dungeon; const dbg = d.debug(); const cam = d.getCamera(); const pp = d.playerPos();
-  const V = cam.position.constructor;
-  const ND = (x, y, z) => { const v = new V(x, y, z); v.project(cam); return { x: +v.x.toFixed(2), y: +v.y.toFixed(2), z: +v.z.toFixed(2) }; };
+  const d = window.__SW.dungeon; const dbg = d.debug(); const pp = d.playerPos(); const v = d.getCameraView();
+  const c = dbg.camera; const D = Math.PI / 180; const yaw = v.yawDeg * D, pt = v.pitchDeg * D;
+  const f = [-Math.cos(pt) * Math.sin(yaw), -Math.sin(pt), -Math.cos(pt) * Math.cos(yaw)];
+  const rl = Math.hypot(f[2], f[0]); const r = [-f[2] / rl, 0, f[0] / rl];
+  const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+  const tv = Math.tan(c.fov * D / 2);
+  const ND = (x, y, z) => { const dx = x - c.x, dy = y - c.y, dz = z - c.z; const dd = dx * f[0] + dy * f[1] + dz * f[2]; const uu = dx * u[0] + dy * u[1] + dz * u[2]; const rr = dx * r[0] + dy * r[1] + dz * r[2]; return { x: +(rr / dd / tv / c.aspect).toFixed(2), y: +(uu / dd / tv).toFixed(2) }; };
   const b = dbg.boss || { x: 0, z: -7.5 };
-  return { floor: dbg.floor, floorId: dbg.floorId, camera: dbg.camera, view: d.getCameraView(), boss: b, playerPos: pp,
+  return { floor: dbg.floor, floorId: dbg.floorId, camera: c, view: v, boss: b, playerPos: pp,
     proj: { bossTop: ND(b.x * 1.5, 7.4, b.z * 1.5), bossFeet: ND(b.x * 1.5, 0, b.z * 1.5), pHead: ND(pp.x * 1.5, 2.82, pp.z * 1.5), pFeet: ND(pp.x * 1.5, 0, pp.z * 1.5) },
     frames: dbg.frames };
 }"""
@@ -173,11 +178,19 @@ def run_boss(p, url, out_dir, results, errs):
         pg.evaluate("() => { try { window.__SW.dispatch({ type:'DUNGEON_WARP', floor:3 }); } catch(e) {} }")
         pg.wait_for_function("() => { const s=window.__SW.state; const r=s.rpg&&s.rpg.dungeon&&s.rpg.dungeon.activeRun; return r && r.floor===3; }", timeout=60000)
         pg.wait_for_function("() => { try { const d=window.__SW.dungeon.debug(); return d && d.floor===3 && d.frames > 12; } catch(e) { return false; } }", timeout=150000)
-        for _ in range(6):
+        for _ in range(4):
             skip_overlays(pg)
             pg.wait_for_timeout(300)
-        pg.wait_for_function("() => { try { const d=window.__SW.dungeon.debug(); return d.frames > 20; } catch(e) { return false; } }", timeout=90000)
-        pg.wait_for_timeout(500)
+        # 카메라 안착 — 헤드리스 저프레임에서도 확실히 수렴하도록 2.5초 시뮬레이션 후 오버레이 다시 정리
+        try:
+            pg.evaluate("() => { window.__SW.dungeon.simulate(2.5); return true; }")
+        except Exception:
+            pass
+        for _ in range(4):
+            skip_overlays(pg)
+            pg.wait_for_timeout(300)
+        pg.wait_for_function("() => { try { const d=window.__SW.dungeon.debug(); return d.frames > 18; } catch(e) { return false; } }", timeout=90000)
+        pg.wait_for_timeout(400)
         results['boss'] = pg.evaluate(BOSS_PROBE_JS)
         pg.screenshot(path=os.path.join(out_dir, 'boss-fit-fix-live.png'), timeout=60000)
     finally:
