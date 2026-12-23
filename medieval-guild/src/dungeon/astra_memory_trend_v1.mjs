@@ -1,17 +1,37 @@
 // Comparable post-cleanup samples for one metric and workload/context per instance.
 // Host owns measurement, unit, cleanup boundary and context reset. Suspicion is not proof.
 export const MODULE_ID='astra_memory_trend_v1';
-export const MODULE_VERSION='1.0.0';
+export const MODULE_VERSION='1.1.0';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 const integer=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
-export function createMemoryTrend({blockSize=5,minGrowth=1,requiredGrowthBlocks=3}={}){
+export function createMemoryTrend({blockSize=5,minGrowth=1,requiredGrowthBlocks=3,window=null}={}){
   if(!integer(blockSize,3,31)||blockSize%2!==1||!integer(minGrowth,1,Number.MAX_SAFE_INTEGER)||!integer(requiredGrowthBlocks,2,10)) throw new RangeError('invalid configuration');
+  // Optional secondary advisory: sustained nondecreasing medians, multiple
+  // rises and net growth. Thresholds in host metric units; not leak proof.
+  let config=null;
+  if(window!==null){
+    const {blockCount,minNetGrowth,minRises}=window;
+    if(!integer(blockCount,3,32)||!integer(minNetGrowth,1,Number.MAX_SAFE_INTEGER)||!integer(minRises,2,blockCount-1))throw new RangeError('invalid window configuration');
+    config=Object.freeze({blockCount,minNetGrowth,minRises});
+  }
+  let medians=[];
+  function windowSnapshot(){
+    const n=medians.length;
+    let rises=0,declines=0;
+    for(let i=1;i<n;i++){
+      if(medians[i]>medians[i-1])rises++;
+      else if(medians[i]<medians[i-1])declines++;
+    }
+    const netGrowth=n>1?medians[n-1]-medians[0]:null;
+    const status=n<config.blockCount?'warming':declines===0&&rises>=config.minRises&&netGrowth>=config.minNetGrowth?'suspect':'no-trend';
+    return Object.freeze({status,blocks:n,rises,declines,netGrowth});
+  }
   let samples=[],lastCycle=null,previous=null,streak=0,completed=0,status='warming',delta=null;
   function snapshot(){
-    return Object.freeze({status,completedBlocks:completed,pendingSamples:samples.length,median:previous,delta,streak,lastCycle});
+    return Object.freeze({status,completedBlocks:completed,pendingSamples:samples.length,median:previous,delta,streak,lastCycle,...(config?{window:windowSnapshot()}: {})});
   }
   function reset(){
-    samples=[];lastCycle=null;previous=null;streak=0;completed=0;status='warming';delta=null;
+    medians=[];samples=[];lastCycle=null;previous=null;streak=0;completed=0;status='warming';delta=null;
     return snapshot();
   }
   function record(cycle,value){
@@ -29,6 +49,7 @@ export function createMemoryTrend({blockSize=5,minGrowth=1,requiredGrowthBlocks=
         status=streak>=requiredGrowthBlocks?'suspect':streak>0?'watch':'no-trend';
       }
       previous=median;
+      if(config){medians.push(median);if(medians.length>config.blockCount)medians.shift();}
     }
     return Object.freeze({ok:true,gap,...snapshot()});
   }
