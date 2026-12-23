@@ -37,6 +37,8 @@ import { setMaxAnisotropy as setTownAnisotropy, resetQuality as resetTownQuality
 import { createHero3D, disposeHeroAssets } from './dungeon/hero3d_v43.js';
 // v4.7.1 — 전 액터 3D 관절 교체(동료·마을 NPC·AI 모험가·해골/악마/보스) · 22본 스켈레톤 · 6.5~7등신 비례
 import * as Actors3DV47 from './dungeon/darkchoco_actors_3d_v47.js';
+// ?v=86 — 몬스터·동료 3D 디테일 고도화(다층 파츠·재질 대비·PC/모바일 LOD·fitScale) — 본편 배선 어댑터(대상 12종만 부착 · 그 외 fail-closed)
+import { wireMonsterAllyDetailV86 } from './dungeon/monster_ally_detail_v86_wiring.js';
 // v4.6/v4.7 DARK ENGINE 본편 통합 — 지형 스플래팅·IBL·블롭그림자·실사 물·풀/바위 레이어·날씨/환경음·빛내림/비네팅/FPS방어기·전투 FX·코어 클록·AI 길찾기
 import * as SplatIBL from './dungeon/darkchoco_splat_ibl_v46.js';
 import * as WaterV47 from './dungeon/darkchoco_water_v47.js';
@@ -3097,6 +3099,19 @@ export function createDungeon(canvas, opts = {}) {
     mesh.scale.set(sign * h * asp, h, 1);
   }
 
+  /* ── ?v=86 — 몬스터·동료 3D 디테일(v86) 본편 부착 ──────────────────────────
+   * createActor3D 직후 1회 부착한다. 대상은 몬스터 5종 + 동료 7종(DETAIL_V86_KINDS)이며,
+   * 그 외 kind(주민·경비·AI 모험가 등)는 모듈이 fail-closed(ok:false)로 거부한다 → 기존 모델 그대로 유지.
+   *  · LOD: 본편 DEVICE_TIER(MOBILE_TIER) 기준 'desktop' / 'mobile'
+   *  · 피격 발광(hit flash): v86 소유 대비 재질(trim/shade)을 v47 applyFlash 재질 목록(model.matsList)에 합류
+   *  · V48 프레넬 피격 림 뱅크 패치 · dispose 훅까지 배선 어댑터(monster_ally_detail_v86_wiring.js)가 처리한다. */
+  function attachMonsterAllyDetailV86Wired(model) {
+    return wireMonsterAllyDetailV86(THREE, model, {
+      lod: MOBILE_TIER ? 'mobile' : 'desktop',
+      fresnel: V48.fresnel,
+    });
+  }
+
   function makeSpriteActor(opts = {}) {
     const key = SPRITES[opts.sprite] ? opts.sprite : 'warrior';
     const height = num3(opts.height, 2.3);
@@ -3110,7 +3125,9 @@ export function createDungeon(canvas, opts = {}) {
             seed: opts.seed, mobile: MOBILE_TIER, enemy: !!opts.enemy, ai: !!opts.ai, kind: opts.kind,
           });
           if (m3) {
-            // v4.8 — 3D 관절 액터의 MeshStandardMaterial 에 프레넬 피격 림 뱅크 패치(재질 공유 · 복제 0)
+            // ?v=86 — 몬스터·동료 3D 디테일 부착(대상 12종만 · 실패 시 기존 v47 모델 안전 유지)
+            try { attachMonsterAllyDetailV86Wired(m3); } catch (e) { /* noop */ }
+            // v4.8 — 3D 관절 액터의 MeshStandardMaterial 에 프레넬 피격 림 뱅크 패치(재질 공유 · 복제 0 — v86 대비 재질 포함)
             try { if (V48.fresnel && m3.group) m3.group.traverse((n) => { if (n && n.isMesh && n.material && n.material.isMeshStandardMaterial && !V48.fresnel.has(n.material)) V48.fresnel.patch(n.material); }); } catch (e) { /* noop */ }
             return m3;
           }
@@ -6904,6 +6921,35 @@ export function createDungeon(canvas, opts = {}) {
         try { return V49.bridge ? V49.bridge.debug() : { error: V49.lastErr || 'not-created' }; }
         catch (e) { return { error: String(e && e.message || e) }; }
       })(),
+      // ?v=86 — 몬스터·동료 3D 디테일(v86) 부착 상태 요약(부착 액터 · LOD · 파츠/삼각형 · 예산 · 피격 발광 목록 합류)
+      v86: (() => {
+        try {
+          const seen = new Set();
+          const actors = [];
+          const push = (m) => { if (m && m.isActor3D && !seen.has(m)) { seen.add(m); actors.push(m); } };
+          if (boss && boss.model) push(boss.model);
+          for (const e of enemies) push(e && e.model);
+          for (const a of allies) push(a && a.model);
+          for (const n of villageNpcs) push(n);
+          for (const u of aiUsers) push(u && u.model);
+          const items = [];
+          for (const m of actors) {
+            const h = m.detailV86;
+            if (!h || !h.ok) continue;
+            const list = m.matsList;
+            items.push({
+              kind: m.actorKind, lod: h.lod, parts: h.parts, skipped: Array.isArray(h.skipped) ? h.skipped.length : 0,
+              tris: h.triangles, meshes: h.meshes ? h.meshes.length : 0,
+              fitScale: +(h.fitScale || 0).toFixed(3), budgetOk: !!(h.budget && h.budget.ok),
+              flashMats: !!(Array.isArray(list) && h.materials && list.indexOf(h.materials.trim) >= 0 && list.indexOf(h.materials.shade) >= 0),
+            });
+          }
+          return {
+            module: 'monster_ally_detail_v86', lod: MOBILE_TIER ? 'mobile' : 'desktop',
+            actors: actors.length, attached: items.length, kinds: Array.from(new Set(items.map((it) => it.kind))), items: items.slice(0, 12),
+          };
+        } catch (e) { return { error: String(e && e.message || e) }; }
+      })(),
       runId: currentRunId, time: +time.toFixed(2), frames, renders,
       player: { x: +playerObj.x.toFixed(2), z: +playerObj.z.toFixed(2), hp: rt ? rt.hp : 0, mp: rt ? Math.round(rt.mp) : 0, maxHp: rt ? rt.maxHp : 0, maxMp: rt ? rt.maxMp : 0, faceX: +playerObj.faceX.toFixed(2), faceZ: +playerObj.faceZ.toFixed(2) },
       // Batch 6 — 절차적 모션 검수용: 대기/이동/공격 포즈 값(호흡·바운스·기울임·좌우 반전)을 그대로 노출한다.
@@ -7042,6 +7088,8 @@ export function createDungeon(canvas, opts = {}) {
     v48() { return debug().v48; },
     /** QA/검수 — v4.9 (?v=85) 브리지 실배선 상태 요약(어댑터·시각 모듈 호출 카운트) */
     v49() { return debug().v49; },
+    /** QA/검수 — ?v=86 몬스터·동료 3D 디테일(v86) 부착 상태 요약(LOD·파츠·삼각형·예산·피격 발광 목록 합류) */
+    v86() { return debug().v86; },
     v47Tune(o = {}) {
       if (o.godrayIntensity != null && V47.godray) { const v = +o.godrayIntensity; if (Number.isFinite(v) && v >= 0) { const g = clampGodrayV47(v); V47.godrayIntensity = g; V47.godray.setIntensity(g); } }
       if (o.godrayVisible != null && V47.godray) V47.godray.setVisible(!!o.godrayVisible);
