@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Device QA 대시보드 — 다크 솔트</title>
 <style>
-  :root{color-scheme:light dark;--line:#8886;--mut:#888;--ok:#1a7f37;--bad:#cf222e;--warn:#9a6700}
+  :root{color-scheme:light dark;--line:#8886;--mut:#888;--bad:#cf222e;--warn:#9a6700}
   *{box-sizing:border-box} body{font-family:system-ui,sans-serif;margin:0 auto;padding:20px;max-width:960px;line-height:1.5}
   h1{font-size:20px;margin:0 0 4px} .sub{color:var(--mut);font-size:13px;margin:0 0 16px}
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px} @media(max-width:700px){.grid{grid-template-columns:1fr}}
@@ -19,7 +19,7 @@
   th,td{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left}
   td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   .badge{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
-  .pass{color:var(--ok)} .fail{color:var(--bad)} .unknown,.incomplete,.unverified-preview{color:var(--warn)}
+  .met{color:var(--warn)} .fail{color:var(--bad)} .unknown,.incomplete,.unverified-preview{color:var(--warn)}
   #status{font-size:17px;font-weight:700} .note{font-size:13px;color:var(--mut)}
   #reasons{font-size:13px;color:var(--mut);margin:6px 0 0;padding-left:18px}
   #error{color:var(--bad);font-size:13px;min-height:1.2em}
@@ -29,7 +29,7 @@
 <h1>Device QA 대시보드</h1>
 <p class="sub">승인 기준(policy)과 측정 결과(evidence)를 분리해 판정합니다. 미측정은
 <b>unknown</b>으로 표시되며 0으로 채우지 않습니다. 이 화면에 붙여넣거나 파일로 불러온
-JSON은 출처가 검증되지 않은 미리보기라서, 값만으로는 통과 상태가 표시되지 않고
+JSON은 출처가 검증되지 않은 미리보기라서, 값만으로는 통과 상태가 표시되지 않고(기준을 満た해도 '미검증 기준 충족'으로만 표시)
 최종 승인(finalPass)도 아닙니다.</p>
 
 <div class="grid">
@@ -54,34 +54,28 @@ JSON은 출처가 검증되지 않은 미리보기라서, 값만으로는 통과
   <button id="export" type="button" disabled>JSON 보고서 내보내기</button>
   <button id="copy" type="button" disabled>보고서 복사</button>
 </div>
-<p class="note">합본 <code>{"policy":{...},"evidence":{...}}</code>를 어느 칸에 붙여넣어도 자동으로 분리합니다.
+<p class="note">합본 <code>{"policy":{...},"evidence":{...}}</code>와 #635 export 보고서(<code>darksalt.devqa.report.v1</code>)를 어느 칸에 붙여넣어도 자동으로 분리합니다. 입력을 바꾸면 이전 결과와 내보내기는 폐기됩니다.
 각 입력은 262144자까지만 받습니다.</p>
 <p id="error" role="alert"></p>
 
 <section id="result" hidden>
   <div id="status"></div>
   <div class="note" id="summary"></div>
+  <div class="note" id="provenance"></div>
   <ul id="reasons"></ul>
   <table><thead><tr><th>지표</th><th>승인 기준</th><th class="num">측정 결과</th><th>상태</th></tr></thead>
   <tbody id="rows"></tbody></table>
 </section>
 
 <script type="module">
-// 판정 로직은 인라인 사본을 두지 않는다: 코어/미리보기 모듈을 그대로 import한다.
+// 판정 로직은 인라인 사본을 두지 않는다: 정본(#611) 단일 판정을 타는 미리보기 DTO만 import한다.
 // 모든 사용자 입력은 preview 경로만 탄다(붙여넣은 JSON으로 통과 표시 불가).
-import { previewDeviceQaJson, MAX_JSON_CHARS } from '../src/dungeon/device_qa_web_preview_v1.mjs';
+import { previewDeviceQaJson, toUiDto, MAX_JSON_CHARS } from '../src/dungeon/device_qa_web_preview_v1.mjs';
 import { parseInputText, createJsonExport, serializeDeviceQaReport } from '../src/dungeon/device_qa_report_v1.mjs';
 
 const $ = (id) => document.getElementById(id);
 let lastReport = null;
-
-const LABEL = {
-  'unverified-preview': '미검증 미리보기 (통과 아님)',
-  fail: '기준 미달',
-  incomplete: '미완료 · unknown 항목 있음',
-  invalid: '입력 오류',
-};
-const STATE = { pass: '통과', fail: '미달', unknown: 'unknown' };
+let lastProvenance = null;
 
 function cell(row, text, cls) {
   const td = document.createElement('td');
@@ -91,17 +85,34 @@ function cell(row, text, cls) {
   return td;
 }
 
+// 입력이 바뀌면 이전 결과/export를 즉시 폐기한다(낡은 보고서 내보내기 방지).
+function invalidateResult(note) {
+  lastReport = null;
+  lastProvenance = null;
+  $('result').hidden = true;
+  $('export').disabled = true;
+  $('copy').disabled = true;
+  if (note) $('error').textContent = note;
+}
+for (const id of ['policy', 'evidence']) {
+  $(id).addEventListener('input', () => invalidateResult('입력이 바뀌어 이전 결과를 폐기했습니다. 다시 판정하세요.'));
+}
+
 function render(report) {
   lastReport = report;
+  const dto = toUiDto(report);
   $('result').hidden = false;
   $('export').disabled = false;
   $('copy').disabled = false;
   $('status').textContent =
-    `상태: ${LABEL[report.status] || report.status} (source: ${report.source}, 주장된 source: ${report.claimedSource})`;
-  const s = report.summary;
-  $('summary').textContent =
-    `pass ${s.passed} · fail ${s.failed} · unknown(필수) ${s.missing} · unknown(선택) ${s.optionalMissing}`
-    + ' · attested: false · finalPass: false · mergeAllowed: false · preview: true';
+    `상태: ${dto.statusLabel} (source: ${report.source}, 주장된 source: ${report.claimedSource})`;
+  $('summary').textContent = dto.summaryText;
+  const prov = report.provenance;
+  $('provenance').textContent = prov
+    ? `원본 provenance: ${prov.schema} · hook ${prov.hook.id} ${prov.hook.version}`
+      + ` · 주장된 분류 ${prov.claimedClassification?.claimedStatus ?? 'unknown'} (판정에 쓰지 않음)`
+      + ` · build ${prov.build?.value ?? 'unknown'} (exact 아님) · attested: false`
+    : '';
   const reasons = $('reasons');
   reasons.replaceChildren();
   for (const r of report.reasons) {
@@ -111,12 +122,12 @@ function render(report) {
   }
   const body = $('rows');
   body.replaceChildren();
-  if (!report.rows.length) {
+  if (!dto.rows.length) {
     const tr = document.createElement('tr');
     cell(tr, '표시할 지표 없음 (입력 오류 사유 확인)', 'unknown');
     body.append(tr);
   }
-  for (const row of report.rows) {
+  for (const row of dto.rows) {
     const tr = document.createElement('tr');
     cell(tr, `${row.label} (${row.id})${row.required ? ' *' : ''}`);
     cell(tr, `${row.direction === 'min' ? '≥' : '≤'} ${row.limit} ${row.unit}`);
@@ -124,39 +135,56 @@ function render(report) {
     const td = cell(tr, '');
     const badge = document.createElement('span');
     badge.className = `badge ${row.status}`;
-    badge.textContent = STATE[row.status] || row.status;
+    badge.textContent = row.statusLabel;
     td.append(badge);
   }
 }
 
-// 합본 JSON이면 두 칸으로 분리한다. 길이 검사는 파싱 전에 한다(bounded).
+// 합본/#635 보고서 JSON이면 두 칸으로 분리하고 provenance를 보존한다.
 function splitCombined() {
   for (const id of ['policy', 'evidence']) {
     const parsed = parseInputText($(id).value);
+    if (!parsed.ok && parsed.kind) {
+      $('error').textContent = `입력 오류: ${parsed.errors.join(', ')}`;
+      return false;
+    }
     if (parsed.ok && parsed.combined) {
       if (parsed.policy !== null) $('policy').value = JSON.stringify(parsed.policy, null, 2);
       if (parsed.evidence !== null) $('evidence').value = JSON.stringify(parsed.evidence, null, 2);
-      return;
+      lastProvenance = parsed.provenance ?? null;
+      return true;
     }
   }
+  lastProvenance = null;
+  return true;
 }
 
 $('run').addEventListener('click', () => {
-  $('error').textContent = '';
-  splitCombined();
-  render(previewDeviceQaJson($('policy').value, $('evidence').value));
+  try {
+    $('error').textContent = '';
+    if (!splitCombined()) { invalidateResult(); return; }
+    render(previewDeviceQaJson($('policy').value, $('evidence').value,
+      { provenance: lastProvenance }));
+  } catch {
+    invalidateResult('판정 중 오류가 발생해 결과를 폐기했습니다.');
+  }
 });
 
 for (const [btn, ta] of [['policyFile', 'policy'], ['evidenceFile', 'evidence']]) {
   $(btn).addEventListener('change', async (ev) => {
-    const file = ev.target.files[0];
-    if (!file) return;
-    if (file.size > MAX_JSON_CHARS) {
-      $('error').textContent = `파일이 너무 큽니다 (${file.size} bytes > ${MAX_JSON_CHARS}).`;
-      ev.target.value = '';
-      return;
+    try {
+      const file = ev.target.files[0];
+      if (!file) return;
+      if (file.size > MAX_JSON_CHARS) {
+        $('error').textContent = `파일이 너무 큽니다 (${file.size} bytes > ${MAX_JSON_CHARS}).`;
+        ev.target.value = '';
+        return;
+      }
+      $(ta).value = await file.text();
+      invalidateResult('파일을 불러와 이전 결과를 폐기했습니다. 다시 판정하세요.');
+    } catch {
+      invalidateResult('파일을 읽지 못해 이전 결과를 폐기했습니다.');
     }
-    $(ta).value = await file.text();
   });
 }
 
@@ -173,24 +201,22 @@ $('template').addEventListener('click', () => {
   }, null, 2);
   $('evidence').value = JSON.stringify({
     policyId: 'device-qa-template', scenario: 'TODO-scenario', device: 'TODO-device',
-    renderer: 'TODO-renderer', source: 'unknown', durationMs: null, samples: null,
-    coverage: null,
+    renderer: 'TODO-renderer', source: 'unknown', durationMs: 0, samples: 0,
+    coverage: 0,
     metrics: [
       { id: 'frame.meanFps', unit: 'fps', value: null },
       { id: 'frame.p95Ms', unit: 'ms', value: null },
       { id: 'timing.gpuMeanMs', unit: 'ms', value: null },
     ],
   }, null, 2);
+  invalidateResult('양식을 넣었습니다. 측정값을 채운 뒤 판정하세요.');
 });
 
 $('clear').addEventListener('click', () => {
   $('policy').value = '';
   $('evidence').value = '';
   $('error').textContent = '';
-  $('result').hidden = true;
-  $('export').disabled = true;
-  $('copy').disabled = true;
-  lastReport = null;
+  invalidateResult();
 });
 
 $('export').addEventListener('click', () => {
