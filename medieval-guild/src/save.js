@@ -17,7 +17,62 @@ function migrate(saved) {
 
 let memory = null; // localStorage를 못 쓰는 환경(프라이빗 모드) 폴백
 
+/* ─────────────────────────────────────────────────────────────
+ * 테스트/QA 전용 저장 backend 훅 (기본값: null = 기존 localStorage 100% 동일)
+ *  · saveBackend === null 이면 아래 모든 경로가 기존과 똑같이 localStorage만 쓴다.
+ *  · 테스트/QA 하네스가 setSaveBackend(memoryBackend)를 명시적으로 설정한 동안에만
+ *    읽기·쓰기·삭제(load/save/clear/loadBackup/hasSave 전부)가 그 backend로만 향한다.
+ *    이때 localStorage의 원본 키(SAVE_KEY·SAVE_KEY+'.bak')는 읽지도, 쓰지도, 지우지도 않는다.
+ *    프로브 키(__sw_probe__)도 localStorage에 쓰지 않는다(접근 자체 0회).
+ *  · setSaveBackend는 이전 backend를 반환하므로, 호출자가 정확히 그 값으로 원복할 수 있다.
+ * ───────────────────────────────────────────────────────────── */
+let saveBackend = null;
+
+/** 테스트/QA 전용 메모리 저장 backend. localStorage와 완전히 분리된 Map 하나만 사용한다. */
+export function createMemorySaveBackend(initialEntries) {
+  const map = new Map();
+  if (initialEntries && typeof initialEntries.forEach === 'function') {
+    initialEntries.forEach((value, key) => { map.set(String(key), String(value)); });
+  }
+  return Object.freeze({
+    kind: 'memory-save-backend',
+    explicitTestBackend: true,
+    getItem(key) { const k = String(key); return map.has(k) ? map.get(k) : null; },
+    setItem(key, value) { map.set(String(key), String(value)); },
+    removeItem(key) { map.delete(String(key)); },
+    clear() { map.clear(); },
+    has(key) { return map.has(String(key)); },
+    keys() { return Array.from(map.keys()); },
+    entries() { return Array.from(map.entries()); },
+    snapshot() { return Object.fromEntries(map.entries()); },
+    get size() { return map.size; },
+  });
+}
+
+/** 현재 저장 backend(기본 null = localStorage). */
+export function getSaveBackend() {
+  return saveBackend;
+}
+
+/**
+ * 테스트/QA 전용 저장 backend를 명시적으로 설치/원복한다. (null = 기본 localStorage)
+ * @returns 이전 backend — 원복 시 호출자가 그대로 넘기면 된다.
+ */
+export function setSaveBackend(next) {
+  const target = next === undefined ? null : next;
+  if (target !== null) {
+    if (typeof target !== 'object' || target === null
+      || typeof target.getItem !== 'function' || typeof target.setItem !== 'function' || typeof target.removeItem !== 'function') {
+      throw new TypeError('setSaveBackend: backend must provide getItem/setItem/removeItem');
+    }
+  }
+  const prev = saveBackend;
+  saveBackend = target;
+  return prev;
+}
+
 function ls() {
+  if (saveBackend) return saveBackend; // 명시적 테스트 backend — localStorage 접근 없음
   try {
     const t = '__sw_probe__';
     localStorage.setItem(t, '1');
@@ -44,6 +99,9 @@ export function save(state) {
 }
 
 function readSlot(key) {
+  if (saveBackend) {
+    try { return saveBackend.getItem(key); } catch { return null; }
+  }
   try { return localStorage.getItem(key); } catch { return null; }
 }
 
@@ -62,7 +120,8 @@ function playable(raw) {
 
 export function load() {
   // 각 슬롯을 따로 검사한다. 읽기만 하며 원본과 백업은 변경하지 않는다.
-  return playable(readSlot(SAVE_KEY)) || loadBackup() || playable(memory);
+  // 테스트 backend 모드에서는 모듈 공용 memory 폴백(프라이빗 모드용)을 섞지 않는다.
+  return playable(readSlot(SAVE_KEY)) || loadBackup() || (saveBackend ? null : playable(memory));
 }
 
 export function loadBackup() {
@@ -71,12 +130,12 @@ export function loadBackup() {
 
 export function clear() {
   const store = ls();
-  memory = null;
+  if (!saveBackend) memory = null; // 테스트 backend 모드는 공용 memory 폴백을 건드리지 않는다
   if (!store) return;
   store.removeItem(SAVE_KEY);
   store.removeItem(SAVE_KEY + '.bak');
 }
 
 export function hasSave() {
-  return !!(readSlot(SAVE_KEY) || readSlot(SAVE_KEY + '.bak') || memory);
+  return !!(readSlot(SAVE_KEY) || readSlot(SAVE_KEY + '.bak') || (saveBackend ? false : memory));
 }

@@ -1643,18 +1643,25 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       return m.installDeviceQaAutoplay(E, { hook: api, force: true });
     }).catch(() => null);
   }
+  function autoplayStartMessage(r) {
+    if (r && r.started) return '자동 테스트 시작 — ' + (r.attemptId || '');
+    if (r && r.alreadyRunning) return '자동 테스트 실행 중';
+    if (r && (r.reason === 'isolation-failed' || r.reason === 'fresh-state-failed')) return '저장 격리 실패 — 자동 테스트를 시작하지 않았습니다(status: failed)';
+    if (r && r.reason === 'game-api-unavailable') return '게임 API 준비 전 — 자동 테스트를 시작하지 못했습니다';
+    return '자동 테스트를 시작하지 못했습니다';
+  }
   function startAutoplayFromBadge() {
     const cur = getAutoplayApi();
     if (cur) {
       let r = null; try { r = cur.start(); } catch { r = null; }
-      setBadgeStatus(r && r.started ? '자동 테스트 시작 — ' + (r.attemptId || '') : (r && r.alreadyRunning ? '자동 테스트 실행 중' : '자동 테스트를 시작하지 못했습니다'));
+      setBadgeStatus(autoplayStartMessage(r));
       return;
     }
     setBadgeStatus('자동 테스트 준비 중…');
     loadAutoplayModule().then((ap) => {
       if (!ap) { setBadgeStatus('자동 테스트 모듈을 불러오지 못했습니다'); return; }
       let r = null; try { r = ap.start(); } catch { r = null; }
-      setBadgeStatus(r && r.started ? '자동 테스트 시작 — ' + (r.attemptId || '') : '자동 테스트를 시작하지 못했습니다');
+      setBadgeStatus(autoplayStartMessage(r));
     });
   }
   function cancelAutoplayFromBadge() {

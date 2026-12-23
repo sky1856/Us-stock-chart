@@ -6,18 +6,23 @@
 //      각 step은 실제 엔진 반환·state 변화를 receiptId로 확인한 pass만 기록 · 가짜 텔레포트/가짜 피해/치트 API 호출 0
 //  · 정직 분류: 실패(fail) / 타임아웃(timeout) / 취소(cancelled) / 핸들러 예외(unknown) → status:'failed'|'cancelled' (pass 위장 금지)
 //  · 중복 start/cancel 멱등성 · 취소 후 재시작 · #630 시나리오 수명주기(plan id/순서/타임아웃 소스 동결)
-//  · 저장 격리: 실행 중 SAVE_KEY 쓰기 → 임시 키 우회 · 종료 시 원본 슬롯 복구 + 이전 state 복원(멱등)
+//  · 저장 격리(원본 localStorage 절대 무수정): save.js 명시적 테스트 backend 훅(메모리 Map)만 사용
+//      실제 브라우저 Storage 상속 모의 + save.js 실제 쓰기 경로로 원본 ORIGINAL 100% 불변 검증
+//      begin 실패/예외 → started:false · 입력 0회 · end 원복 실패 숨김 없음 · pagehide/visibilitychange 정리
 //  · #635 훅 결합: ?devqa=1&autoplay=1 자동 시작 · 배지 [자동 테스트 시작/중단] 버튼 · 훅 보고서 autoplayReport 첨부 · 결합 export
 //      (darksalt.devqa.combined.v1 · provenance → MUSE captureIdentityFromProvenance 입력 모양 · MUSE #638 normalizeAutoplay 필드 계약)
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   AUTOPLAY_SCHEMA, AUTOPLAY_COMBINED_SCHEMA, AUTOPLAY_MODULE_ID, AUTOPLAY_VERSION, AUTOPLAY_SCENARIO_ID, AUTOPLAY_PLAN,
-  AUTOPLAY_STEP_OUTCOMES, AUTOPLAY_STATUSES, isAutoplayRequested, createDeviceQaAutoplay, createSaveIsolation, installDeviceQaAutoplay,
+  AUTOPLAY_STEP_OUTCOMES, AUTOPLAY_STATUSES, AUTOPLAY_STAGE, AUTOPLAY_ALLOWED_OVERLAY_CLICKS,
+  isAutoplayRequested, createDeviceQaAutoplay, createSaveIsolation, installDeviceQaAutoplay,
 } from '../src/dungeon/device_qa_autoplay_v1.js';
 import {
   createDeviceQaHook, installDeviceQaHook, DEVQA_REPORT_SCHEMA, DEVQA_HOOK_ID,
 } from '../src/dungeon/device_qa_hook_v1.js';
+import * as Save from '../src/save.js';
+import { createInitialState } from '../src/state.js';
 
 let checks = 0;
 const eq = (a, b, msg) => { assert.equal(a, b, msg); checks++; };
@@ -221,6 +226,7 @@ function createFakeGame(opts = {}) {
     counts,
     store,
     engine,
+    get lastInput() { return { x: joy.x, z: joy.z, autoHunt }; },
   };
 }
 
@@ -270,6 +276,11 @@ function assertReportShape(rep) {
   ok(rep.buildId === null || (typeof rep.buildId === 'string' && rep.buildId.length <= 128));
   ok(rep.deviceId === null || (typeof rep.deviceId === 'string' && rep.deviceId.length <= 128));
   eq(rep.scenarioId, AUTOPLAY_SCENARIO_ID);
+  // 정직 표기 — 1단계(1층·처치 1회)만 · loot/equip·귀환·재진입 미포함 명시
+  eq(rep.stage, 1); eq(rep.stageId, 'stage-1');
+  ok(rep.scope && Array.isArray(rep.scope.includedSteps) && rep.scope.includedSteps.length === AUTOPLAY_PLAN.length);
+  ok(Array.isArray(rep.scope.notIncluded) && rep.scope.notIncluded.includes('loot/equip') && rep.scope.notIncluded.includes('return-to-town') && rep.scope.notIncluded.includes('re-entry'));
+  ok(typeof rep.stageLabel === 'string' && rep.stageLabel.includes('1단계'));
   // 직렬화 가능(JSON 첨부용)
   const round = JSON.parse(JSON.stringify(rep));
   eq(round.schema, AUTOPLAY_SCHEMA);
@@ -309,10 +320,30 @@ eq(isAutoplayRequested('?v=90&devqa=1&autoplay=1'), true);
   ok(!mainSrc.includes('autoplay'));
   ok(!mainSrc.includes('device_qa_autoplay'));
   eq(AUTOPLAY_MODULE_ID, 'darksalt_device_qa_autoplay_v1');
-  eq(AUTOPLAY_VERSION, '1.0.0');
+  eq(AUTOPLAY_VERSION, '1.1.0');
   eq(AUTOPLAY_PLAN.length, 11);
   eq(AUTOPLAY_PLAN.map((p) => p.id).join(','), 'world-ready,start,enter-village,village-move,enter-floor-1,move,attack,skill,potion,dodge,auto-combat');
   ok(AUTOPLAY_PLAN.every((p) => p.timeoutMs > 0 && Number.isSafeInteger(p.timeoutMs)));
+  // 정직 표기 — 1단계(1층 진입·처치 1회)만 · loot/equip·귀환·재진입 미포함
+  eq(AUTOPLAY_STAGE.stage, 1); eq(AUTOPLAY_STAGE.id, 'stage-1');
+  ok(AUTOPLAY_STAGE.label.includes('1단계') && AUTOPLAY_STAGE.label.includes('처치 1회'));
+  eq(AUTOPLAY_STAGE.included.length, AUTOPLAY_PLAN.length);
+  ok(['loot/equip', 'return-to-town', 're-entry'].every((x) => AUTOPLAY_STAGE.notIncluded.includes(x)));
+  // 오버레이 자동 클릭 — generic `button` 셀렉터 없음 · 명시적 허용 목록만
+  ok(AUTOPLAY_ALLOWED_OVERLAY_CLICKS.length >= 8);
+  for (const rule of AUTOPLAY_ALLOWED_OVERLAY_CLICKS) {
+    ok(typeof rule.id === 'string' && rule.id.length > 0);
+    ok(typeof rule.selector === 'string' && rule.selector.length > 0);
+    ok(!/(^|[\s,>+~])button(\b|:)/i.test(rule.selector), 'no generic button selector: ' + rule.selector);
+    ok(!rule.selector.includes('button:not([disabled])'));
+  }
+  const autoplaySrc = fs.readFileSync(new URL('../src/dungeon/device_qa_autoplay_v1.js', import.meta.url), 'utf8');
+  ok(!autoplaySrc.includes("'button:not([disabled])'"));
+  ok(!autoplaySrc.includes('.sheet-close, button'));
+  ok(autoplaySrc.includes('AUTOPLAY_ALLOWED_OVERLAY_CLICKS'));
+  ok(!autoplaySrc.includes('Storage.prototype.setItem') && !autoplaySrc.includes('SP.setItem'));
+  ok(!autoplaySrc.includes('backupRestored') && !autoplaySrc.includes('.autoplay-temp'));
+  ok(autoplaySrc.includes('setSaveBackend') && autoplaySrc.includes('createMemorySaveBackend'));
 }
 
 /* ─────────────────────────────────────────────────────────────
@@ -538,93 +569,476 @@ eq(isAutoplayRequested('?v=90&devqa=1&autoplay=1'), true);
 }
 
 /* ─────────────────────────────────────────────────────────────
- * 6) 저장 격리 — 실행 중 SAVE_KEY 쓰기 임시 키 우회 · 종료 시 원본 슬롯/이전 state 복구(멱등)
+ * 6) 저장 격리 — save.js 명시적 테스트 backend 훅(메모리 Map) · 원본 localStorage 절대 무수정
+ *    실제 브라우저 Storage 상속(non-own 프로토타입 메서드) + save.js 실제 쓰기 경로 회귀
  * ───────────────────────────────────────────────────────────── */
-function makeStorage(initial) {
-  const m = new Map(Object.entries(initial || {}));
-  return {
-    getItem: (k) => (m.has(k) ? m.get(k) : null),
-    setItem: (k, v) => { m.set(String(k), String(v)); },
-    removeItem: (k) => { m.delete(String(k)); },
-    _map: m,
-  };
+const TEST_SAVE_KEY = 'sw:save:v1';
+const ORIGINAL_SAVE = 'ORIGINAL_USER_SAVE';
+const ORIGINAL_BAK = 'ORIGINAL_USER_BAK';
+
+// 실제 브라우저 Storage 모양: 메서드는 프로토타입에만 있고 인스턴스 own 속성이 아니다(non-own method).
+class BrowserStorage {
+  constructor(initial) {
+    this._m = new Map(Object.entries(initial || {}));
+    this.calls = { get: 0, set: 0, remove: 0, keys: [] };
+  }
+  getItem(k) { this.calls.get++; this.calls.keys.push('get:' + k); return this._m.has(String(k)) ? this._m.get(String(k)) : null; }
+  setItem(k, v) { this.calls.set++; this.calls.keys.push('set:' + k); this._m.set(String(k), String(v)); }
+  removeItem(k) { this.calls.remove++; this.calls.keys.push('remove:' + k); this._m.delete(String(k)); }
+  clear() { this._m.clear(); }
+  key(i) { return Array.from(this._m.keys())[i] ?? null; }
+  get length() { return this._m.size; }
+  peek(k) { return this._m.has(String(k)) ? this._m.get(String(k)) : null; } // 호출 수집 없이 내부 값 확인
+  totalCalls() { return this.calls.get + this.calls.set + this.calls.remove; }
+  resetCalls() { this.calls = { get: 0, set: 0, remove: 0, keys: [] }; }
 }
+const prevGlobalLocalStorage = globalThis.localStorage;
+function withLocalStorage(ls) { globalThis.localStorage = ls; }
+function restoreGlobalLocalStorage() {
+  try { if (prevGlobalLocalStorage === undefined) delete globalThis.localStorage; else globalThis.localStorage = prevGlobalLocalStorage; } catch { /* noop */ }
+}
+
+// 6-A) save.js 기본값(backend 없음)은 기존 localStorage와 100% 동일 + backend API 검증
 {
-  const SAVE_KEY = 'sw:save:v1';
-  const ls = makeStorage({ [SAVE_KEY]: 'USER_SAVE', [SAVE_KEY + '.bak']: 'USER_BAK' });
-  const env = { localStorage: ls };
-  const iso = createSaveIsolation(env, { saveKey: SAVE_KEY });
+  const ls = new BrowserStorage({ [TEST_SAVE_KEY]: ORIGINAL_SAVE, [TEST_SAVE_KEY + '.bak']: ORIGINAL_BAK });
+  withLocalStorage(ls);
+  eq(Save.getSaveBackend(), null);
+  eq(Object.hasOwn(ls, 'setItem'), false, 'browser-like Storage: setItem is inherited (non-own)');
+  eq(ls.setItem, BrowserStorage.prototype.setItem);
+  const userState = createInitialState(4321, CTX);
+  userState.phase = 'HUB';
+  eq(Save.save(userState), true);
+  ok(ls.peek(TEST_SAVE_KEY) !== ORIGINAL_SAVE);
+  eq(JSON.parse(ls.peek(TEST_SAVE_KEY)).seed, 4321);
+  eq(ls.peek(TEST_SAVE_KEY + '.bak'), ORIGINAL_BAK); // prev가 playable이 아니면 .bak은 그대로(기존 동작 동일)
+  ok(ls.totalCalls() > 0, '기본 경로는 기존처럼 localStorage를 쓴다');
+  eq(Save.hasSave(), true);
+  eq(Save.load().seed, 4321);
+  // backend API 검증 — 잘못된 backend는 거부(기본값 유지)
+  assert.throws(() => Save.setSaveBackend({}), /getItem\/setItem\/removeItem/);
+  assert.throws(() => Save.setSaveBackend(42), /getItem\/setItem\/removeItem/);
+  eq(Save.getSaveBackend(), null);
+  // 메모리 backend는 localStorage와 완전히 분리
+  ls.resetCalls();
+  const mem = Save.createMemorySaveBackend();
+  eq(mem.kind, 'memory-save-backend');
+  eq(mem.getItem(TEST_SAVE_KEY), null);
+  mem.setItem(TEST_SAVE_KEY, 'MEM_ONLY');
+  eq(mem.getItem(TEST_SAVE_KEY), 'MEM_ONLY');
+  mem.removeItem(TEST_SAVE_KEY);
+  eq(mem.getItem(TEST_SAVE_KEY), null);
+  eq(ls.totalCalls(), 0);
+  eq(Save.getSaveBackend(), null);
+  restoreGlobalLocalStorage();
+}
+
+// 6-B) 격리 begin → save.js 모든 읽기/쓰기/삭제가 메모리 backend로만 · localStorage 접근 0회 · 원본 불변
+{
+  const ls = new BrowserStorage({ [TEST_SAVE_KEY]: ORIGINAL_SAVE, [TEST_SAVE_KEY + '.bak']: ORIGINAL_BAK, 'other:tab': 'KEEP' });
+  withLocalStorage(ls);
+  ls.resetCalls();
   const store = { state: { phase: 'HUB', silver: 123 }, sets: 0, set(n) { this.state = n; this.sets += 1; } };
+  const iso = createSaveIsolation({ localStorage: ls }, { saveKey: TEST_SAVE_KEY });
+  eq(iso.verify(), false);
   const b = iso.begin(store, 99);
-  eq(b.active, true); eq(b.redirectedWrites, true); eq(b.backupSaved, true);
-  eq(ls.getItem(SAVE_KEY), 'USER_SAVE');
-  // 실행 중 세이브 쓰기(SAVE_KEY) — 원본 슬롯 무변경, 임시 키로 우회
-  ls.setItem(SAVE_KEY, 'TEST_STATE_1');
-  ls.setItem(SAVE_KEY, 'TEST_STATE_2');
-  ls.setItem(SAVE_KEY + '.bak', 'TEST_BAK');
-  eq(ls.getItem(SAVE_KEY), 'USER_SAVE');
-  eq(ls.getItem(SAVE_KEY + '.bak'), 'USER_BAK');
-  eq(ls.getItem(SAVE_KEY + '.autoplay-temp'), 'TEST_STATE_2');
-  // removeItem(SAVE_KEY)도 임시 키 삭제로 우회(원본 무변경)
-  ls.removeItem(SAVE_KEY);
-  eq(ls.getItem(SAVE_KEY), 'USER_SAVE');
-  eq(ls.getItem(SAVE_KEY + '.autoplay-temp'), null);
-  ls.setItem(SAVE_KEY, 'TEST_STATE_3');
-  eq(ls.getItem(SAVE_KEY + '.autoplay-temp'), 'TEST_STATE_3');
-  // 무관한 키는 그대로 통과
-  ls.setItem('other:key', 'x'); eq(ls.getItem('other:key'), 'x');
+  eq(b.ok, true); eq(b.active, true); eq(b.explicitBackend, true);
+  eq(b.originalSlotsTouched, false);
+  eq(b.kind, 'explicit-memory-save-backend');
+  eq(iso.verify(), true);
+  eq(Save.getSaveBackend().kind, 'memory-save-backend');
+  eq(ls.totalCalls(), 0, 'isolation.begin는 localStorage를 전혀 건드리지 않는다');
+  const be = Save.getSaveBackend();
+  const st = createInitialState(777, CTX); st.phase = 'HUB';
+  eq(Save.save(st), true);
+  ok(be.has(TEST_SAVE_KEY), '쓰기는 메모리 backend로만');
+  ok(!be.has(TEST_SAVE_KEY + '.bak'));
+  eq(Save.hasSave(), true);
+  eq(Save.load().seed, 777);
+  eq(Save.loadBackup(), null);
+  // prev가 playable이면 .bak 쓰기도 메모리 backend로만
+  eq(Save.save(st), true);
+  ok(be.has(TEST_SAVE_KEY + '.bak'));
+  Save.clear();
+  eq(be.has(TEST_SAVE_KEY), false); eq(be.has(TEST_SAVE_KEY + '.bak'), false);
+  eq(Save.hasSave(), false);
+  eq(Save.load(), null);
+  // 원본 localStorage는 그대로 — 읽기·쓰기·삭제 0회
+  eq(ls.totalCalls(), 0, '격리 중 localStorage 접근 0회');
+  eq(ls.peek(TEST_SAVE_KEY), ORIGINAL_SAVE);
+  eq(ls.peek(TEST_SAVE_KEY + '.bak'), ORIGINAL_BAK);
+  eq(ls.peek('other:tab'), 'KEEP');
+  // 종료 → backend 원복 + 이전 state 복원 + 원본 그대로
   store.state = { phase: 'DUNGEON', silver: 999 };
   const e = iso.end(store);
-  ok(e.backupRestored && e.priorStateRestored);
-  eq(ls.getItem(SAVE_KEY), 'USER_SAVE');
-  eq(ls.getItem(SAVE_KEY + '.bak'), 'USER_BAK');
-  eq(ls.getItem(SAVE_KEY + '.autoplay-temp'), null);
+  eq(e.restoreOk, true); eq(e.active, false); eq(e.explicitBackend, false); eq(e.priorStateRestored, true);
+  eq(Save.getSaveBackend(), null);
   eq(store.state.silver, 123); eq(store.sets, 1);
+  eq(iso.verify(), false);
+  eq(ls.totalCalls(), 0);
+  eq(ls.peek(TEST_SAVE_KEY), ORIGINAL_SAVE);
+  eq(ls.peek(TEST_SAVE_KEY + '.bak'), ORIGINAL_BAK);
   // end 멱등
   const e2 = iso.end(store);
-  eq(store.sets, 1); ok(e2 && e2.active === false);
-  // 패치 해제 확인 — 이후 SAVE_KEY 쓰기는 정상 동작
-  ls.setItem(SAVE_KEY, 'POST_RUN_SAVE'); eq(ls.getItem(SAVE_KEY), 'POST_RUN_SAVE');
-  // 원본이 없던 사용자 → end 후에도 비어 있어야 한다(테스트 데이터가 남지 않음)
-  const lsEmpty = makeStorage({});
-  const iso2 = createSaveIsolation({ localStorage: lsEmpty }, { saveKey: SAVE_KEY });
+  eq(store.sets, 1); eq(e2.restoreOk, true); eq(e2.ends, 1); eq(e2.active, false);
+
+  // 원본이 없던 사용자 → 격리 중 저장/해제 후에도 localStorage에 아무 키도 생기지 않음
+  const lsEmpty = new BrowserStorage({});
+  withLocalStorage(lsEmpty);
+  lsEmpty.resetCalls();
+  const iso2 = createSaveIsolation({ localStorage: lsEmpty }, { saveKey: TEST_SAVE_KEY });
   iso2.begin({ state: null, set() {} }, 1);
-  lsEmpty.setItem(SAVE_KEY, 'TEST');
-  eq(lsEmpty.getItem(SAVE_KEY), null);
+  Save.save(st);
+  eq(lsEmpty.totalCalls(), 0);
+  eq(lsEmpty.peek(TEST_SAVE_KEY), null);
   iso2.end({ state: null, set() {} });
-  eq(lsEmpty.getItem(SAVE_KEY), null);
-  eq(lsEmpty.getItem(SAVE_KEY + '.bak'), null);
-  eq(lsEmpty.getItem(SAVE_KEY + '.autoplay-temp'), null);
+  eq(lsEmpty.peek(TEST_SAVE_KEY), null);
+  eq(lsEmpty.peek(TEST_SAVE_KEY + '.bak'), null);
+  eq(Save.getSaveBackend(), null);
+  restoreGlobalLocalStorage();
 }
+
+// 6-C) 실제 브라우저 Storage 상속 환경 + save.js 실제 쓰기 경로로 완주 — 실행 중/후 원본 ORIGINAL 100% 불변
+//      (DOT HOLD ①: `SP.setItem === ls.setItem`이라 구 몽키패치가 실패하던 실제 브라우저 모양 재현)
 {
-  // 자동플레이 실행에 격리 결합 — 실행 중 원본 슬롯 불변 · 종료 후 원본 복구
-  const SAVE_KEY = 'sw:save:v1';
-  const ls = makeStorage({ [SAVE_KEY]: 'USER_ORIGINAL' });
-  const env = { localStorage: ls };
-  const iso = createSaveIsolation(env, { saveKey: SAVE_KEY });
-  const game = createFakeGame({ persist: (st) => { ls.setItem(SAVE_KEY, JSON.stringify({ phase: st.phase, seed: st.seed })); } });
-  game.store.set({ phase: 'HUB', seed: 1, silver: 42, rpg: { dungeon: { activeRun: null, runs: 1 }, guild: {} }, __user: true });
+  const ls = new BrowserStorage({ [TEST_SAVE_KEY]: ORIGINAL_SAVE, [TEST_SAVE_KEY + '.bak']: ORIGINAL_BAK });
+  withLocalStorage(ls);
+  eq(Object.hasOwn(ls, 'getItem'), false); eq(Object.hasOwn(ls, 'setItem'), false); eq(Object.hasOwn(ls, 'removeItem'), false);
+  eq(ls.getItem, BrowserStorage.prototype.getItem); eq(ls.setItem, BrowserStorage.prototype.setItem);
+  const iso = createSaveIsolation({ localStorage: ls }, { saveKey: TEST_SAVE_KEY });
+  let persistCalls = 0;
+  const game = createFakeGame({ persist: () => { persistCalls += 1; Save.save(game.getState()); } });
+  const userState = { phase: 'HUB', seed: 1, silver: 777, rpg: { dungeon: { activeRun: null, runs: 3 }, guild: {} }, __user: true };
+  game.store.set(userState);
   const nowRef = { t: 1000 };
-  const ap = createDeviceQaAutoplay(env, {
-    game, hook: null, now: () => nowRef.t, isolation: iso,
-    createFreshState: (seed) => game.createFreshState(seed), seed: 77,
-  });
-  ap.start();
-  let midChecked = 0;
+  ls.resetCalls();
+  const ap = createDeviceQaAutoplay({}, { game, hook: null, now: () => nowRef.t, isolation: iso, createFreshState: (seed) => game.createFreshState(seed), seed: 77 });
+  const startRes = ap.start();
+  eq(startRes.started, true); eq(startRes.isolationVerified, true);
+  let midChecked = 0, backendWrites = 0, backendSaved = null;
   drive(ap, game, nowRef, {
     maxLoops: 600, stepMs: 100,
     onLoop: (n) => {
-      if (n === 5) { eq(ls.getItem(SAVE_KEY), 'USER_ORIGINAL'); midChecked = 1; }
+      if (ls.peek(TEST_SAVE_KEY) !== ORIGINAL_SAVE) throw new Error('ORIGINAL changed during run at loop ' + n);
+      if (ls.peek(TEST_SAVE_KEY + '.bak') !== ORIGINAL_BAK) throw new Error('BAK changed during run at loop ' + n);
+      const beNow = Save.getSaveBackend();
+      if (beNow && beNow.has(TEST_SAVE_KEY)) { backendWrites = 1; if (backendSaved === null) backendSaved = beNow.getItem(TEST_SAVE_KEY); }
+      if (n === 5) midChecked = 1;
     },
   });
+  const rep = ap.getReport();
   eq(midChecked, 1);
-  eq(ap.getReport().status, 'completed');
-  eq(ls.getItem(SAVE_KEY), 'USER_ORIGINAL');
-  eq(ls.getItem(SAVE_KEY + '.autoplay-temp'), null);
-  eq(game.getState().__user, true); eq(game.getState().silver, 42);
-  const isoInfo = ap.getReport().isolation;
-  ok(isoInfo && isoInfo.freshState === true && isoInfo.backupRestored === true && isoInfo.priorStateRestored === true && isoInfo.redirectedWrites === true);
+  eq(rep.status, 'completed');
+  eq(backendWrites, 1, '실제 save.js 쓰기가 메모리 backend로 향했다');
+  ok(backendSaved !== null && JSON.parse(backendSaved).seed === 77, '자동플레이 fresh state가 메모리 backend에만 저장됨');
+  ok(persistCalls > 0);
+  eq(ls.totalCalls(), 0, '실행 전체에서 localStorage 접근 0회(실제 Storage 프로토타입 상속 환경)');
+  eq(ls.peek(TEST_SAVE_KEY), ORIGINAL_SAVE);
+  eq(ls.peek(TEST_SAVE_KEY + '.bak'), ORIGINAL_BAK);
+  eq(ls.peek(TEST_SAVE_KEY + '.autoplay-temp'), null);
+  eq(Save.getSaveBackend(), null);
+  const isoInfo = rep.isolation;
+  ok(isoInfo && isoInfo.kind === 'explicit-memory-save-backend' && isoInfo.freshState === true && isoInfo.priorStateRestored === true);
+  eq(isoInfo.originalSlotsTouched, false); eq(isoInfo.restoreOk, true); eq(isoInfo.explicitBackend, false);
+  eq(rep.isolationRestoreOk, true);
+  eq(game.getState().__user, true); eq(game.getState().silver, 777);
   ok(game.counts.dispatch.START_GAME >= 1);
+  // 종료 후 다시 기본 localStorage 경로(정상 게임) — 원복 확인
+  const post = createInitialState(9, CTX); post.phase = 'HUB';
+  eq(Save.save(post), true);
+  ok(ls.totalCalls() > 0, 'end 후에는 기본 localStorage로 복귀');
+  eq(JSON.parse(ls.peek(TEST_SAVE_KEY)).seed, 9);
+
+  // 6-C2) 실행 중 다른 탭이 원본 슬롯에 저장해도 우리 복구가 덮어쓰지 않는다(원본 복사/복원 없음)
+  {
+    const ls2 = new BrowserStorage({ [TEST_SAVE_KEY]: ORIGINAL_SAVE, [TEST_SAVE_KEY + '.bak']: ORIGINAL_BAK });
+    withLocalStorage(ls2);
+    const isoAlt = createSaveIsolation({ localStorage: ls2 }, { saveKey: TEST_SAVE_KEY });
+    const game2 = createFakeGame({ persist: () => { Save.save(game2.getState()); } });
+    game2.store.set({ phase: 'HUB', seed: 1, silver: 42, rpg: { dungeon: { activeRun: null, runs: 1 }, guild: {} }, __user: true });
+    const nowRef2 = { t: 1000 };
+    ls2.resetCalls();
+    const ap2 = createDeviceQaAutoplay({}, { game: game2, hook: null, now: () => nowRef2.t, isolation: isoAlt, createFreshState: (seed) => game2.createFreshState(seed), seed: 55 });
+    ap2.start();
+    let otherTab = 0;
+    drive(ap2, game2, nowRef2, {
+      maxLoops: 600, stepMs: 100,
+      onLoop: (n) => {
+        if (n === 5) {
+          ls2._m.set(TEST_SAVE_KEY, 'OTHER_TAB_NEWER_SAVE');
+          ls2._m.set(TEST_SAVE_KEY + '.bak', 'OTHER_TAB_NEWER_BAK');
+          otherTab = 1;
+        }
+      },
+    });
+    eq(otherTab, 1);
+    eq(ap2.getReport().status, 'completed');
+    eq(ls2.peek(TEST_SAVE_KEY), 'OTHER_TAB_NEWER_SAVE', '다른 탭의 저장을 덮어쓰지 않는다');
+    eq(ls2.peek(TEST_SAVE_KEY + '.bak'), 'OTHER_TAB_NEWER_BAK');
+    eq(ls2.totalCalls(), 0);
+    eq(Save.getSaveBackend(), null);
+  }
+  restoreGlobalLocalStorage();
+}
+
+// 6-D) 원본 localStorage getItem/setItem/removeItem이 모두 예외를 던져도(백업 getItem 예외 시나리오)
+//      격리는 localStorage를 아예 호출하지 않아 원본 삭제/오염 0건 — DOT HOLD ② 회귀
+{
+  let calls = 0;
+  const throwing = {
+    _m: new Map([[TEST_SAVE_KEY, ORIGINAL_SAVE], [TEST_SAVE_KEY + '.bak', ORIGINAL_BAK]]),
+    getItem() { calls += 1; throw new Error('SecurityError:getItem'); },
+    setItem() { calls += 1; throw new Error('SecurityError:setItem'); },
+    removeItem() { calls += 1; throw new Error('SecurityError:removeItem'); },
+  };
+  withLocalStorage(throwing);
+  const iso = createSaveIsolation({ localStorage: throwing }, { saveKey: TEST_SAVE_KEY });
+  const game = createFakeGame({ persist: () => { Save.save(game.getState()); } });
+  game.store.set({ phase: 'HUB', seed: 1, silver: 42, rpg: { dungeon: { activeRun: null, runs: 1 }, guild: {} }, __user: true });
+  const nowRef = { t: 1000 };
+  const ap = createDeviceQaAutoplay({}, { game, hook: null, now: () => nowRef.t, isolation: iso, createFreshState: (seed) => game.createFreshState(seed), seed: 66 });
+  const r = ap.start();
+  eq(r.started, true);
+  drive(ap, game, nowRef, { maxLoops: 600, stepMs: 100 });
+  const rep = ap.getReport();
+  eq(rep.status, 'completed');
+  eq(rep.isolation.restoreOk, true);
+  eq(calls, 0, 'localStorage getItem/setItem/removeItem 호출 0회');
+  eq(throwing._m.get(TEST_SAVE_KEY), ORIGINAL_SAVE);
+  eq(throwing._m.get(TEST_SAVE_KEY + '.bak'), ORIGINAL_BAK);
+  eq(throwing._m.has(TEST_SAVE_KEY + '.autoplay-temp'), false);
+  eq(Save.getSaveBackend(), null);
+  restoreGlobalLocalStorage();
+}
+
+// 6-E) 격리 begin 실패/예외 → started:false · 입력/엔진 동작 0회 · fresh state 미적용 · 원본 불변 — DOT HOLD ④ 회귀
+{
+  const cases = [
+    ['begin throws', { begin() { throw new Error('boom-begin'); }, end() { throw new Error('end must not be called'); } }, 'boom-begin'],
+    ['begin ok:false', { begin() { return { ok: false, active: false, beginError: 'no-backend' }; }, end() { throw new Error('end must not be called'); } }, 'no-backend'],
+    ['begin active:false', { begin() { return { ok: true, active: false }; }, end() { throw new Error('end must not be called'); } }, 'isolation-begin-returned-inactive'],
+    ['begin missing', { end() { throw new Error('end must not be called'); } }, 'isolation-api-missing'],
+  ];
+  for (const [label, badIso, expectErr] of cases) {
+    const ls = new BrowserStorage({ [TEST_SAVE_KEY]: ORIGINAL_SAVE, [TEST_SAVE_KEY + '.bak']: ORIGINAL_BAK });
+    withLocalStorage(ls);
+    ls.resetCalls();
+    const game = createFakeGame({ persist: () => { Save.save(game.getState()); } });
+    const userState = { phase: 'HUB', seed: 1, silver: 777, rpg: { dungeon: { activeRun: null, runs: 1 }, guild: {} }, __user: true };
+    game.store.set(userState);
+    const setsBefore = game.store.sets;
+    const nowRef = { t: 1000 };
+    const ap = createDeviceQaAutoplay({}, { game, hook: null, now: () => nowRef.t, isolation: badIso, createFreshState: (seed) => game.createFreshState(seed), seed: 5 });
+    const r = ap.start();
+    eq(r.started, false, label + ': started:false');
+    eq(r.reason, 'isolation-failed', label + ': reason');
+    eq(r.status, 'failed', label + ': status');
+    eq(r.endReason, 'isolation-failed', label + ': endReason');
+    eq(ap.running, false); eq(ap.status, 'failed');
+    const rep = ap.getReport();
+    assertReportShape(rep);
+    eq(rep.status, 'failed', label + ': report status');
+    eq(rep.endReason, 'isolation-failed', label + ': report endReason');
+    eq(rep.steps.length, 0, label + ': no steps');
+    ok(typeof rep.isolationError === 'string' && rep.isolationError.includes(expectErr), label + ': isolationError=' + rep.isolationError);
+    ok(rep.isolation && rep.isolation.ok === false, label + ': isolation.ok false');
+    eq(game.store.sets, setsBefore, label + ': fresh state/store.set 0회');
+    eq(game.getState().__user, true, label + ': state unchanged');
+    eq(Object.keys(game.counts.dispatch).length, 0, label + ': dispatch 0회');
+    eq(Object.keys(game.counts.cast).length, 0, label + ': cast 0회');
+    eq(game.counts.setMove, 0, label + ': setMove 0회');
+    eq(game.counts.autoHunt, 0, label + ': autoHunt 0회');
+    eq(game.counts.dodge, 0); eq(game.counts.debug, 0);
+    nowRef.t += 500; game.advance(500); ap.tick();
+    eq(ap.getReport().steps.length, 0); eq(ap.getReport().status, 'failed');
+    eq(ls.totalCalls(), 0, label + ': localStorage 접근 0회');
+    eq(ls.peek(TEST_SAVE_KEY), ORIGINAL_SAVE);
+    eq(ls.peek(TEST_SAVE_KEY + '.bak'), ORIGINAL_BAK);
+    restoreGlobalLocalStorage();
+  }
+  // real isolation — 부분 설치 후 검증 실패 시 롤백 후 예외
+  let fakeBackend = null; const setCalls = [];
+  const partialApi = {
+    createMemorySaveBackend: () => Save.createMemorySaveBackend(),
+    setSaveBackend(next) { const prev = fakeBackend; fakeBackend = next; setCalls.push(next); return prev; },
+    getSaveBackend() { return null; }, // 설치 확인 실패
+  };
+  const isoPartial = createSaveIsolation({}, { saveKey: TEST_SAVE_KEY, saveApi: partialApi });
+  let threw = null;
+  try { isoPartial.begin({ state: null, set() {} }, 1); } catch (e) { threw = e; }
+  ok(threw && String(threw.message).includes('save-isolation-begin-failed'));
+  eq(fakeBackend, null, '부분 설치가 롤백됨');
+  eq(setCalls.length, 2);
+  eq(isoPartial.verify(), false);
+  eq(isoPartial.snapshot().active, false);
+  ok(String(isoPartial.snapshot().beginError).includes('save-backend-not-active'));
+  // alloc 실패
+  const isoAlloc = createSaveIsolation({}, { saveKey: TEST_SAVE_KEY, saveApi: { createMemorySaveBackend() { throw new Error('alloc-fail'); }, setSaveBackend() { throw new Error('must not be called'); }, getSaveBackend() { return null; } } });
+  threw = null;
+  try { isoAlloc.begin({ state: null, set() {} }, 1); } catch (e) { threw = e; }
+  ok(threw && threw.message.includes('alloc-fail'));
+
+  // real isolation begin은 실제 save.js backend를 설치한다 — start 거부 케이스에서 원래 backend 유지 확인
+  const lsReal = new BrowserStorage({ [TEST_SAVE_KEY]: ORIGINAL_SAVE });
+  withLocalStorage(lsReal); lsReal.resetCalls();
+  const isoGood = createSaveIsolation({ localStorage: lsReal }, { saveKey: TEST_SAVE_KEY });
+  const gameGood = createFakeGame({ persist: () => { Save.save(gameGood.getState()); } });
+  gameGood.store.set({ phase: 'HUB', seed: 1, silver: 42, rpg: { dungeon: { activeRun: null, runs: 1 }, guild: {} }, __user: true });
+  const apGood = createDeviceQaAutoplay({}, { game: gameGood, hook: null, now: () => 1000, isolation: isoGood, createFreshState: () => { throw new Error('fresh-boom'); }, seed: 5 });
+  const rg = apGood.start();
+  eq(rg.started, false); eq(rg.reason, 'fresh-state-failed'); eq(rg.endReason, 'isolation-failed');
+  eq(Save.getSaveBackend(), null, 'fresh 실패 시 backend 원복');
+  eq(apGood.getReport().isolation.restoreOk, true);
+  eq(lsReal.totalCalls(), 0);
+  eq(lsReal.peek(TEST_SAVE_KEY), ORIGINAL_SAVE);
+  eq(gameGood.counts.dispatch && Object.keys(gameGood.counts.dispatch).length, 0);
+  eq(gameGood.store.sets, 2, '초기 set 1회 + 격리 원복 시 이전 state 복원 1회(fresh state 적용 0회)');
+  eq(gameGood.getState().__user, true);
+  restoreGlobalLocalStorage();
+}
+
+// 6-F) end() 원복 실패는 숨기지 않는다 — restoreOk:false · completed로 보고하지 않음 — DOT HOLD ③ 회귀
+{
+  let current = null; let failRestore = false;
+  const fakeSaveApi = {
+    createMemorySaveBackend: () => Save.createMemorySaveBackend(),
+    setSaveBackend(next) {
+      if (next === null && failRestore) throw new Error('restore-boom');
+      const prev = current; current = next; return prev;
+    },
+    getSaveBackend() { return current; },
+  };
+  const iso = createSaveIsolation({}, { saveKey: TEST_SAVE_KEY, saveApi: fakeSaveApi });
+  const game = createFakeGame();
+  game.store.set({ phase: 'HUB', seed: 1, silver: 42, rpg: { dungeon: { activeRun: null, runs: 1 }, guild: {} }, __user: true });
+  const nowRef = { t: 1000 };
+  const ap = createDeviceQaAutoplay({}, { game, hook: null, now: () => nowRef.t, isolation: iso, createFreshState: (seed) => game.createFreshState(seed), seed: 88 });
+  eq(ap.start().started, true);
+  failRestore = true;
+  drive(ap, game, nowRef, { maxLoops: 600, stepMs: 100 });
+  const rep = ap.getReport();
+  eq(rep.status, 'failed', '격리 원복 실패를 completed로 보고하지 않는다');
+  eq(rep.endReason, 'isolation-restore-failed');
+  eq(rep.isolationRestoreOk, false);
+  eq(rep.isolation.restoreOk, false);
+  ok(typeof rep.isolation.restoreError === 'string' && rep.isolation.restoreError.includes('restore-boom'));
+  eq(rep.isolation.explicitBackend, true, '원복 실패 시 아직 우리 backend임을 정직하게 표기');
+  eq(rep.summary.pass, AUTOPLAY_PLAN.length); // 단계 자체는 실제로 수행됨
+  ok(current && current.kind === 'memory-save-backend');
+  // 테스트 정리
+  failRestore = false; current = null;
+}
+
+// 6-G) 실행 중 예외(핸들러 오류) 종료 → 엔진 입력 정지 · backend 원복 · 이전 state 복원
+{
+  const ls = new BrowserStorage({ [TEST_SAVE_KEY]: ORIGINAL_SAVE });
+  withLocalStorage(ls); ls.resetCalls();
+  const iso = createSaveIsolation({ localStorage: ls }, { saveKey: TEST_SAVE_KEY });
+  const game = createFakeGame({ poisonEnemies: true, persist: () => { Save.save(game.getState()); } });
+  game.store.set({ phase: 'HUB', seed: 1, silver: 42, rpg: { dungeon: { activeRun: null, runs: 1 }, guild: {} }, __user: true });
+  const nowRef = { t: 100 };
+  const ap = createDeviceQaAutoplay({}, { game, hook: null, now: () => nowRef.t, isolation: iso, createFreshState: (seed) => game.createFreshState(seed), seed: 31 });
+  eq(ap.start().started, true);
+  drive(ap, game, nowRef, { maxLoops: 400 });
+  const rep = ap.getReport();
+  eq(rep.status, 'failed'); eq(rep.endReason, 'step-unknown');
+  eq(Save.getSaveBackend(), null, '예외 종료 후 backend 원복');
+  eq(rep.isolation.restoreOk, true); eq(rep.isolationRestoreOk, true);
+  eq(game.lastInput.x, 0); eq(game.lastInput.z, 0); eq(game.lastInput.autoHunt, false);
+  eq(ls.peek(TEST_SAVE_KEY), ORIGINAL_SAVE);
+  eq(ls.totalCalls(), 0);
+  eq(game.getState().__user, true);
+  restoreGlobalLocalStorage();
+}
+
+// 6-H) pagehide / visibilitychange(hidden) → 타이머·리스너·입력 정지 · backend 원복 · cancelled 정직 표기
+async function flush6(times = 12) { for (let i = 0; i < times; i++) await Promise.resolve(); await settle(20); }
+{
+  const ls = new BrowserStorage({ [TEST_SAVE_KEY]: ORIGINAL_SAVE, [TEST_SAVE_KEY + '.bak']: ORIGINAL_BAK });
+  withLocalStorage(ls); ls.resetCalls();
+  const env = makeHookEnv({ search: '?v=90&devqa=1&autoplay=1' });
+  const game = createFakeGame({ persist: () => { Save.save(game.getState()); } });
+  game.store.set({ phase: 'HUB', seed: 1, silver: 42, rpg: { dungeon: { activeRun: null, runs: 1 }, guild: {} }, __user: true });
+  attachGame(env, game);
+  const hook = installDeviceQaHook(env, { search: '?v=90&devqa=1&autoplay=1', badge: false, loadAutoplay: () => import('../src/dungeon/device_qa_autoplay_v1.js') });
+  const docVisBase = (env.__docListeners.visibilitychange || []).length; // 훅 자체 리스너 수(자동플레이 도입 전)
+  await flush6();
+  const ap = env.__DARKSALT_DEVQA_AUTOPLAY__;
+  ok(ap && ap.running === true, '?devqa=1&autoplay=1 auto-start');
+  eq(env.__timers.size, 1, '실행 중 50ms 타이머 1개');
+  eq((env.__winListeners.pagehide || []).length, 1);
+  eq((env.__docListeners.visibilitychange || []).length, docVisBase + 1);
+  for (let i = 0; i < 4; i++) { env.__advance(100); env.__raf.step(); for (let k = 0; k < 2; k++) gameRender(env, hook); game.advance(100); ap.tick(); }
+  ok(ap.running === true);
+  ok(Save.getSaveBackend() && Save.getSaveBackend().kind === 'memory-save-backend');
+  eq(ls.peek(TEST_SAVE_KEY), ORIGINAL_SAVE);
+  eq(ls.totalCalls(), 0, '실행 중 localStorage 접근 0회');
+
+  // pagehide → 즉시 정리
+  env.dispatch('pagehide');
+  eq(ap.running, false);
+  const rep = ap.getReport();
+  assertReportShape(rep);
+  eq(rep.status, 'cancelled'); eq(rep.cancelled, true); eq(rep.endReason, 'pagehide');
+  eq(Save.getSaveBackend(), null, 'pagehide 후 backend 원복');
+  eq(rep.isolation.restoreOk, true); eq(rep.isolationRestoreOk, true);
+  eq(env.__timers.size, 0, 'pagehide 후 타이머 정지');
+  eq((env.__winListeners.pagehide || []).length, 0, 'pagehide 리스너 해제');
+  eq((env.__docListeners.visibilitychange || []).length, docVisBase, 'visibilitychange 리스너 해제(훅 자체 리스너만 남음)');
+  eq(game.lastInput.x, 0); eq(game.lastInput.z, 0); eq(game.lastInput.autoHunt, false);
+  eq(ls.peek(TEST_SAVE_KEY), ORIGINAL_SAVE);
+  eq(ls.peek(TEST_SAVE_KEY + '.bak'), ORIGINAL_BAK);
+  eq(ls.totalCalls(), 0, 'pagehide 경로에서도 localStorage 접근 0회');
+  eq(game.getState().__user, true);
+
+  // 재시작 → visibilitychange(hidden). main.js처럼 먼저 등록된 persist 리스너가 앞에서 돌아도 원본 불변
+  const mainLike = () => { if (env.document.visibilityState === 'hidden') Save.save(game.getState()); };
+  env.__doc.addEventListener('visibilitychange', mainLike);
+  const r2 = ap.start();
+  eq(r2.started, true);
+  eq(env.__timers.size, 1);
+  eq((env.__docListeners.visibilitychange || []).length, docVisBase + 2, '훅 + main 유사 + 자동플레이');
+  for (let i = 0; i < 3; i++) { env.__advance(100); env.__raf.step(); game.advance(100); ap.tick(); }
+  env.document.visibilityState = 'hidden';
+  env.__doc.dispatch('visibilitychange');
+  eq(ap.running, false);
+  eq((env.__docListeners.visibilitychange || []).length, docVisBase + 1, '자동플레이 리스너만 해제');
+  const rep2 = ap.getReport();
+  eq(rep2.status, 'cancelled'); eq(rep2.cancelled, true); eq(rep2.endReason, 'visibility-hidden');
+  eq(Save.getSaveBackend(), null, 'visibility hidden 후 backend 원복');
+  eq(rep2.isolation.restoreOk, true);
+  eq(env.__timers.size, 0);
+  eq(ls.peek(TEST_SAVE_KEY), ORIGINAL_SAVE, '먼저 실행된 main 유사 persist도 메모리 backend로만 향해 원본 불변');
+  eq(ls.totalCalls(), 0);
+  eq(game.getState().__user, true);
+  env.document.visibilityState = 'visible';
+  hook.destroy();
+  restoreGlobalLocalStorage();
+}
+
+// 6-I) 오버레이 자동 클릭 — 허용 목록만 조회/클릭 · generic button 절대 클릭 안 함
+{
+  const queried = [];
+  const clicked = [];
+  const el = (id) => ({ id, disabled: false, click() { clicked.push(id); } });
+  const fakeDoc = {
+    querySelector(sel) {
+      queried.push(sel);
+      if (/(^|[\s,>+~])button(\b|:)/i.test(sel)) return el('GENERIC:' + sel);
+      if (sel === '#dgModal:not([hidden]) [data-dg-act="modal-close"]:not([disabled])') return el('modal-close');
+      return null;
+    },
+  };
+  const game = createFakeGame();
+  const nowRef = { t: 0 };
+  const ap = createDeviceQaAutoplay({ document: fakeDoc }, { game, hook: null, now: () => nowRef.t, isolation: null, createFreshState: (seed) => game.createFreshState(seed), seed: 12 });
+  ap.start();
+  drive(ap, game, nowRef, { maxLoops: 600, stepMs: 100 });
+  eq(ap.getReport().status, 'completed');
+  ok(clicked.includes('modal-close'));
+  ok(!clicked.some((x) => x.startsWith('GENERIC:')), 'generic button은 클릭되지 않는다');
+  const allowed = new Set(AUTOPLAY_ALLOWED_OVERLAY_CLICKS.map((r) => r.selector));
+  ok(queried.length > 0 && queried.every((s) => allowed.has(s)), '허용 목록 외 셀렉터를 조회/클릭하지 않는다');
+  ok(ap.getReport().overlaysDismissed > 0);
 }
 
 /* ─────────────────────────────────────────────────────────────
@@ -646,13 +1060,11 @@ function makeNode(tag) {
   };
   return node;
 }
-class FakeCanvas {
-  constructor(id) { this.id = id; this.isConnected = true; this.listeners = {}; this.width = 844; this.height = 390; }
-  addEventListener(t, fn) { (this.listeners[t] = this.listeners[t] || []).push(fn); }
-  removeEventListener(t, fn) { const a = this.listeners[t]; if (a) { const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); } }
-  getContext() { return null; }
-  getBoundingClientRect() { return { width: 844, height: 390 }; }
-}
+function FakeCanvas(id) { this.id = id; this.isConnected = true; this.listeners = {}; this.width = 844; this.height = 390; }
+FakeCanvas.prototype.addEventListener = function (t, fn) { (this.listeners[t] = this.listeners[t] || []).push(fn); };
+FakeCanvas.prototype.removeEventListener = function (t, fn) { const a = this.listeners[t]; if (a) { const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); } };
+FakeCanvas.prototype.getContext = function () { return null; };
+FakeCanvas.prototype.getBoundingClientRect = function () { return { width: 844, height: 390 }; };
 function makeHookEnv(opts = {}) {
   const env = {};
   env.window = env; env.self = env;
@@ -683,6 +1095,16 @@ function makeHookEnv(opts = {}) {
     execCommand() { return false; },
   };
   env.document = doc; env.__doc = doc; env.__docListeners = docListeners; env.__elements = elements;
+  // window 리스너(pagehide/beforeunload) · 타이머(install 자동플레이 50ms interval) 모의
+  const winListeners = {};
+  env.addEventListener = (t, fn) => { (winListeners[t] = winListeners[t] || []).push(fn); };
+  env.removeEventListener = (t, fn) => { const a = winListeners[t]; if (a) { const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); } };
+  env.dispatch = (t, ev = {}) => { for (const fn of [...(winListeners[t] || [])]) fn({ type: t, preventDefault() {}, ...ev }); };
+  env.__winListeners = winListeners;
+  let timerSeq = 1; const timers = new Map();
+  env.setInterval = (fn, ms) => { const id = timerSeq++; timers.set(id, { fn, ms }); return id; };
+  env.clearInterval = (id) => { timers.delete(id); };
+  env.__timers = timers;
   const canvas = new FakeCanvas(opts.canvasId || 'dungeonCanvas');
   elements.set(canvas.id, canvas); env.__canvas = canvas;
   const clip = { copied: null, writeText: async (t) => { clip.copied = t; } };

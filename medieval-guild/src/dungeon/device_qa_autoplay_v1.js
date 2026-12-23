@@ -9,9 +9,14 @@
 //      - 각 step은 실제 성공 조건(state·action receipt)을 확인한 뒤에만 다음으로 간다. 확인되지 않으면 pass가 아니다.
 //      - pass라도 receiptId가 없으면 unknown으로 강등한다(주장 금지).
 //      - 사용자가 언제든 cancel() 할 수 있고, 취소/실패/타임아웃은 status:'cancelled'|'failed'로 정직하게 기록한다.
-//  · 격리(사용자 원본 보호):
-//      - 새 임시 seed의 fresh state로 시작하고, 실행 중 SAVE_KEY 저장 쓰기는 임시 키로 우회(localStorage 리다이렉트)한다.
-//      - 종료/취소/실패 시 원본 저장 슬롯(SAVE_KEY·.bak) 복구 + 이전 store.state 스냅샷 복원(멱등).
+//  · 격리(사용자 원본 보호 — 원본 localStorage 절대 건드리지 않음):
+//      - save.js의 명시적 테스트 전용 저장 backend(메모리 Map) 훅(setSaveBackend)만 사용한다.
+//      - 실행 중 모든 읽기/쓰기/삭제는 그 메모리 backend로만 향한다 — localStorage의 원본 키(SAVE_KEY·.bak)는
+//        아예 읽지도, 쓰지도, 지우지도 않는다(Storage.prototype 몽키패치·원본 복사/복원 없음).
+//      - 종료/취소/실패/pagehide/visibilitychange 시 backend 원복 + 이전 store.state 복원(멱등 · 예외 숨김 없음).
+//      - 격리 begin·fresh state·검증 중 하나라도 실패하면 started:true를 반환하지 않고 입력/엔진 동작 0 —
+//        status:'failed', endReason:'isolation-failed'.
+//  · 범위(정직 표기): 현재 11 step은 1단계(1층 진입·이동·기본 전투·처치 1회)만 다룬다. loot/equip·귀환·재진입은 미포함.
 //  · 시나리오 수명주기: ASTRA #630 createDeviceQaScenarioRunner(plan)를 있는 그대로 사용한다.
 //      timeout은 이 소스의 동결 AUTOPLAY_PLAN에서만 온다(URL·증거가 timeout을 공급하지 못한다).
 //  · 결과 JSON 스키마: `darksalt.autoplay.report.v1` (MUSE #638 device_qa_autoplay_v1.mjs normalizeAutoplay 호환)
@@ -29,9 +34,10 @@
 
 import { createDeviceQaScenarioRunner } from './astra_device_qa_scenario_runner_v1.mjs';
 import { SAVE_KEY, createInitialState } from '../state.js';
+import { getSaveBackend, setSaveBackend, createMemorySaveBackend } from '../save.js';
 
 export const AUTOPLAY_MODULE_ID = 'darksalt_device_qa_autoplay_v1';
-export const AUTOPLAY_VERSION = '1.0.0';
+export const AUTOPLAY_VERSION = '1.1.0';
 export const AUTOPLAY_SCHEMA = 'darksalt.autoplay.report.v1';
 export const AUTOPLAY_COMBINED_SCHEMA = 'darksalt.devqa.combined.v1';
 export const AUTOPLAY_SCENARIO_ID = 'darksalt-autoplay-standard-v1';
@@ -53,6 +59,31 @@ export const AUTOPLAY_PLAN = Object.freeze([
   Object.freeze({ id: 'potion', timeoutMs: 20000 }),
   Object.freeze({ id: 'dodge', timeoutMs: 10000 }),
   Object.freeze({ id: 'auto-combat', timeoutMs: 25000 }),
+]);
+
+// 정직 표기 — 현재 시나리오는 1단계(1층 진입·이동·기본 전투·처치 1회)만 다룬다.
+// loot/equip(전리품·장비)·귀환(return-to-town)·재진입(re-entry)은 아직 포함하지 않는다(뒤 단계에서 이어서 개발).
+export const AUTOPLAY_STAGE = Object.freeze({
+  stage: 1,
+  id: 'stage-1',
+  label: '1단계 — 1층 진입·이동·기본 전투·처치 1회',
+  included: Object.freeze(AUTOPLAY_PLAN.map((p) => p.id)),
+  notIncluded: Object.freeze(['loot/equip', 'return-to-town', 're-entry', 'multi-floor']),
+});
+
+// 오버레이 자동 클릭 허용 목록 — 명시적 QA 셀렉터/action만 클릭한다(generic `button` 금지).
+export const AUTOPLAY_ALLOWED_OVERLAY_CLICKS = Object.freeze([
+  Object.freeze({ id: 'dg-cutscene-skip', selector: '#dgCutscene:not([hidden]) #dgCutSkip' }),
+  Object.freeze({ id: 'a1-cutscene-skip', selector: '#a1v48Cut:not([hidden]) #a1v48Skip' }),
+  Object.freeze({ id: 'tutorial-skip', selector: '#dgTutSkip' }),
+  Object.freeze({ id: 'drawer-close', selector: '#dgDrawer:not([hidden]) .dg-dr-close[data-dg-act="drawer-close"]' }),
+  Object.freeze({ id: 'dg-beat-next', selector: '#dgModal:not([hidden]) [data-dg-act="beat-next"]:not([disabled])' }),
+  Object.freeze({ id: 'dg-beat-choice', selector: '#dgModal:not([hidden]) [data-dg-act="beat-choice"]:not([disabled])' }),
+  Object.freeze({ id: 'dg-modal-close', selector: '#dgModal:not([hidden]) [data-dg-act="modal-close"]:not([disabled])' }),
+  Object.freeze({ id: 'a1-modal-close', selector: '#a1v48Modal:not([hidden]) [data-a1="modal-close"]:not([disabled])' }),
+  Object.freeze({ id: 'a1-ending-next', selector: '#a1v48Modal:not([hidden]) [data-a1="ending-next"]:not([disabled])' }),
+  Object.freeze({ id: 'a1-ending-close', selector: '#a1v48Modal:not([hidden]) [data-a1="ending-close"]:not([disabled])' }),
+  Object.freeze({ id: 'sheet-close', selector: '#sheet:not([hidden]) [data-act="sheet-close"]:not([disabled])' }),
 ]);
 
 const DEBUG_CACHE_MS = 200; // 무거운 engine.debug()는 초당 ~5회 이하로만 읽는다(FPS 계측 왜곡 방지)
@@ -84,150 +115,132 @@ function token(v, max = 40) {
 }
 
 /* ─────────────────────────────────────────────────────────────
- * 저장 격리 — 실행 중 원본 세이브 슬롯 쓰기를 임시 키로 우회하고,
- * 종료 시 원본 슬롯 값과 이전 store.state를 복구한다(실패해도 게임 무영향).
+ * 저장 격리 — save.js의 명시적 테스트 전용 저장 backend(메모리 Map) 훅만 사용한다.
+ *  · localStorage 원본 키(SAVE_KEY·.bak)는 읽지도, 쓰지도, 지우지도 않는다(백업/복구 덮어쓰기 없음).
+ *  · 원본 localStorage/Storage.prototype은 절대 건드리지 않는다 — 다른 탭 저장에도 영향 0.
+ *  · begin 실패/예외 시 원상 복구 후 예외를 던진다(start()가 started:false로 거부).
+ *  · end()의 backend 원복 실패는 숨기지 않는다 — info.restoreOk=false 기록 후 예외를 던진다.
  * ───────────────────────────────────────────────────────────── */
 export function createSaveIsolation(env = globalThis, options = {}) {
-  const E = env || {};
+  const saveApi = (options.saveApi && typeof options.saveApi === 'object') ? options.saveApi
+    : { getSaveBackend, setSaveBackend, createMemorySaveBackend };
   const saveKey = typeof options.saveKey === 'string' && options.saveKey ? options.saveKey : SAVE_KEY;
   const bakKey = saveKey + '.bak';
-  const tempKey = saveKey + '.autoplay-temp';
   const info = {
-    kind: 'local-storage-save-redirect', saveKey, tempKey, active: false,
-    redirectedWrites: false, backupSaved: false, backupRestored: false,
-    priorStateRestored: false, priorStatePresent: false, freshState: false, seed: null,
+    kind: 'explicit-memory-save-backend',
+    saveKey, bakKey,
+    active: false,
+    explicitBackend: false,
+    originalSlotsTouched: false, // 원본 localStorage 슬롯 읽기/쓰기/삭제 0회(이 격리의 불변식)
+    freshState: false,
+    seed: null,
+    priorStatePresent: false,
+    priorStateRestored: false,
+    priorStateRestoreError: null,
+    restoreOk: null, // null=아직 end 전 · true=backend 원복 완료 · false=원복 실패
+    restoreError: null,
+    beginError: null,
+    ends: 0,
   };
   let active = false;
-  let lsRef = null;
-  let backup = null;
-  let prevState = null;
-  let patchRef = null;
+  let ourBackend = null;
+  let prevBackend = null;
+  let hadPrevBackend = false;
+  let prevState;
+  let hadPrevState = false;
+  let storeRef = null;
 
-  function getStorage() {
-    try {
-      const ls = E.localStorage;
-      if (!ls || typeof ls.getItem !== 'function' || typeof ls.setItem !== 'function') return null;
-      const probe = '__devqa_autoplay_probe__';
-      ls.setItem(probe, '1');
-      ls.removeItem(probe);
-      return ls;
-    } catch { return null; }
-  }
-  function restoreKey(ls, k, v) {
-    try {
-      if (v === null || v === undefined) ls.removeItem(k);
-      else ls.setItem(k, v);
-    } catch { /* noop */ }
-  }
-  function patchStorage(ls) {
-    // 1순위: Storage.prototype 메서드 패치(this === 우리 localStorage일 때만 우회) — 브라우저 WebIDL 객체 안전.
-    const SP = E.Storage && E.Storage.prototype;
-    if (SP && typeof SP.setItem === 'function' && typeof SP.removeItem === 'function'
-      && SP.setItem !== ls.setItem && typeof ls.setItem === 'function') {
-      // localStorage가 Storage.prototype을 상속하면 프로토타입 패치
-      let inherits = false;
-      try { inherits = ls instanceof E.Storage; } catch { inherits = false; }
-      if (inherits) {
-        try {
-          const oSet = SP.setItem;
-          const oRem = SP.removeItem;
-          SP.setItem = function (k, v) {
-            if (active && this === ls) {
-              if (k === saveKey) return oSet.call(this, tempKey, v);
-              if (k === bakKey) return undefined; // 백업 슬롯 쓰기는 무시(원본 .bak 보존)
-            }
-            return oSet.call(this, k, v);
-          };
-          SP.removeItem = function (k) {
-            if (active && this === ls) {
-              if (k === saveKey) return oRem.call(this, tempKey);
-              if (k === bakKey) return undefined;
-            }
-            return oRem.call(this, k);
-          };
-          return { kind: 'prototype', target: SP, oSet, oRem };
-        } catch { /* 아래 own 패치 시도 */ }
-      }
-    }
-    // 2순위: 인스턴스 own 속성 패치(테스트의 평범한 객체 저장소).
-    //  · 브라우저의 실제 Storage(WebIDL named property)에는 own 패치를 시도하지 않는다 — 실패 시 백업/복구만으로 격리한다.
-    try {
-      if (SP && typeof E.Storage === 'function' && ls instanceof E.Storage) return null;
-      const rawSet = ls.setItem;
-      const rawRem = ls.removeItem;
-      const hadSetOwn = Object.prototype.hasOwnProperty.call(ls, 'setItem');
-      const hadRemOwn = Object.prototype.hasOwnProperty.call(ls, 'removeItem');
-      const oSet = (k, v) => rawSet.call(ls, k, v);
-      const oRem = (k) => rawRem.call(ls, k);
-      ls.setItem = function (k, v) {
-        if (active) {
-          if (k === saveKey) return oSet(tempKey, v);
-          if (k === bakKey) return undefined;
-        }
-        return oSet(k, v);
-      };
-      ls.removeItem = function (k) {
-        if (active) {
-          if (k === saveKey) return oRem(tempKey);
-          if (k === bakKey) return undefined;
-        }
-        return oRem(k);
-      };
-      return { kind: 'own', target: ls, oSet: rawSet, oRem: rawRem, hadSetOwn, hadRemOwn };
-    } catch { return null; }
-  }
-  function unpatchStorage() {
-    const p = patchRef; patchRef = null;
-    if (!p) return;
-    try {
-      if (p.kind === 'prototype') { p.target.setItem = p.oSet; p.target.removeItem = p.oRem; }
-      else {
-        if (p.hadSetOwn) p.target.setItem = p.oSet; else delete p.target.setItem;
-        if (p.hadRemOwn) p.target.removeItem = p.oRem; else delete p.target.removeItem;
-      }
-    } catch { /* noop */ }
+  function cloneState(v) {
+    try { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); } catch { return undefined; }
   }
 
   function begin(store, seed) {
-    if (active) return { ...info };
+    if (active) return { ...info, ok: true };
     info.seed = seed === undefined ? null : seed;
-    try { prevState = store && store.state !== undefined ? cloneJson(store.state) : null; } catch { prevState = null; }
-    info.priorStatePresent = prevState !== null && prevState !== undefined;
-    const ls = getStorage();
-    lsRef = ls;
-    if (ls) {
-      try { backup = { main: ls.getItem(saveKey), bak: ls.getItem(bakKey) }; info.backupSaved = true; } catch { backup = null; }
-      try { ls.removeItem(tempKey); } catch { /* noop */ }
-      patchRef = patchStorage(ls);
-      info.redirectedWrites = !!patchRef;
+    info.beginError = null; info.restoreOk = null; info.restoreError = null;
+    info.priorStateRestored = false; info.priorStateRestoreError = null; info.freshState = false;
+    hadPrevState = false; prevState = undefined; hadPrevBackend = false; prevBackend = null; ourBackend = null;
+    try {
+      if (store && store.state !== undefined) {
+        prevState = cloneState(store.state);
+        hadPrevState = prevState !== undefined;
+      }
+    } catch { hadPrevState = false; prevState = undefined; }
+    info.priorStatePresent = hadPrevState && prevState !== null && prevState !== undefined;
+    storeRef = store || null;
+    try {
+      if (!saveApi || typeof saveApi.createMemorySaveBackend !== 'function'
+        || typeof saveApi.setSaveBackend !== 'function' || typeof saveApi.getSaveBackend !== 'function') {
+        throw new Error('save-backend-api-unavailable');
+      }
+      ourBackend = saveApi.createMemorySaveBackend();
+      if (!ourBackend || typeof ourBackend.getItem !== 'function'
+        || typeof ourBackend.setItem !== 'function' || typeof ourBackend.removeItem !== 'function') {
+        throw new Error('save-backend-invalid');
+      }
+      prevBackend = saveApi.setSaveBackend(ourBackend);
+      hadPrevBackend = true;
+      if (saveApi.getSaveBackend() !== ourBackend) throw new Error('save-backend-not-active');
+    } catch (e) {
+      // 부분 설치 원복(원래 예외를 덮지 않는다) — setSaveBackend가 성공한 적이 있으면 무조건 이전 backend로 되돌린다.
+      if (hadPrevBackend) {
+        try { saveApi.setSaveBackend(prevBackend); } catch { /* 원래 예외를 아래에서 던진다 */ }
+      }
+      ourBackend = null; prevBackend = null; hadPrevBackend = false; storeRef = null; active = false;
+      info.active = false; info.explicitBackend = false; info.beginError = errText(e);
+      const err = new Error('save-isolation-begin-failed:' + errText(e));
+      err.code = 'isolation-begin-failed';
+      throw err;
     }
-    active = true; info.active = true;
-    return { ...info };
+    active = true; info.active = true; info.explicitBackend = true;
+    return { ...info, ok: true };
+  }
+
+  // 격리가 실제로 살아 있는지(우리 메모리 backend가 save.js에 설치되어 있는지) 확인.
+  function verify() {
+    try { return !!(active && ourBackend && saveApi.getSaveBackend() === ourBackend); } catch { return false; }
   }
 
   function end(store) {
-    if (!active) return { ...info };
+    if (!active) return { ...info, ok: info.restoreOk !== false };
     active = false;
-    unpatchStorage();
-    const ls = lsRef; lsRef = null;
-    if (ls) {
-      try {
-        if (backup) { restoreKey(ls, saveKey, backup.main); restoreKey(ls, bakKey, backup.bak); info.backupRestored = true; }
-        else { restoreKey(ls, saveKey, null); restoreKey(ls, bakKey, null); }
-        try { ls.removeItem(tempKey); } catch { /* noop */ }
-      } catch { /* noop */ }
-    }
-    if (prevState !== null && prevState !== undefined && store && typeof store.set === 'function') {
-      try { store.set(cloneJson(prevState)); info.priorStateRestored = true; } catch { /* noop */ }
+    const st = store || storeRef;
+    let restoreError = null;
+    try {
+      if (ourBackend) {
+        if (saveApi.getSaveBackend() === ourBackend) {
+          saveApi.setSaveBackend(hadPrevBackend ? prevBackend : null);
+        }
+        if (saveApi.getSaveBackend() === ourBackend) throw new Error('save-backend-still-active');
+      }
+    } catch (e) {
+      restoreError = errText(e);
     }
     info.active = false;
-    backup = null; prevState = null;
-    return { ...info };
+    info.ends += 1;
+    if (restoreError) {
+      // 원복 실패는 숨기지 않는다 — 정보에 기록하고 호출자에게 던진다.
+      try { info.explicitBackend = typeof saveApi.getSaveBackend === 'function' && saveApi.getSaveBackend() === ourBackend; } catch { info.explicitBackend = false; }
+      info.restoreOk = false;
+      info.restoreError = restoreError;
+      ourBackend = null; prevBackend = null; hadPrevBackend = false; storeRef = null;
+      throw new Error('save-isolation-restore-failed:' + restoreError);
+    }
+    info.restoreOk = true;
+    info.restoreError = null;
+    info.explicitBackend = false;
+    let stateErr = null;
+    if (hadPrevState && st && typeof st.set === 'function') {
+      try { st.set(cloneState(prevState)); info.priorStateRestored = true; } catch (e) { stateErr = errText(e); }
+    }
+    if (stateErr) info.priorStateRestoreError = stateErr;
+    ourBackend = null; prevBackend = null; hadPrevBackend = false; prevState = undefined; hadPrevState = false; storeRef = null;
+    return { ...info, ok: true };
   }
 
   function markFreshState(ok) { info.freshState = !!ok; return info; }
   function snapshot() { return { ...info }; }
-  return Object.freeze({ begin, end, markFreshState, snapshot });
+  return Object.freeze({ begin, end, verify, markFreshState, snapshot });
 }
 
 /* ─────────────────────────────────────────────────────────────
@@ -266,7 +279,8 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
   const game = options.game !== undefined ? options.game : defaultGameAdapter(E);
   const hook = options.hook !== undefined ? options.hook : (E.__DARKSALT_DEVQA__ || null);
   const createFresh = typeof options.createFreshState === 'function' ? options.createFreshState : null;
-  const isolation = options.isolation !== undefined ? options.isolation : null;
+  // 기본값도 저장 격리를 켠다(options.isolation === null은 단위 테스트 전용 명시적 해제).
+  const isolation = options.isolation !== undefined ? options.isolation : createSaveIsolation(E);
   const seedOf = typeof options.seed === 'function' ? options.seed : null;
   const fixedSeed = options.seed !== undefined && typeof options.seed !== 'function' ? options.seed : null;
 
@@ -308,31 +322,9 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
     const doc = E.document;
     if (!doc || typeof doc.querySelector !== 'function') return 0;
     let n = 0;
-    if (clickIf(q(doc, '#dgCutscene:not([hidden]) #dgCutSkip'))) n++;
-    if (clickIf(q(doc, '#a1v48Cut:not([hidden]) #a1v48Skip'))) n++;
-    if (clickIf(q(doc, '#dgTutSkip'))) n++;
-    const dr = q(doc, '#dgDrawer:not([hidden]) .dg-dr-close');
-    if (dr) { if (clickIf(dr)) n++; }
-    const dm = q(doc, '#dgModal:not([hidden])');
-    if (dm) {
-      const el = dm.querySelector('[data-dg-act="beat-next"]:not([disabled])')
-        || dm.querySelector('[data-dg-act="beat-choice"]:not([disabled])')
-        || dm.querySelector('[data-dg-act="modal-close"]:not([disabled])')
-        || dm.querySelector('button:not([disabled])');
-      if (el) { if (clickIf(el)) n++; }
-    }
-    const am = q(doc, '#a1v48Modal:not([hidden])');
-    if (am) {
-      const el = am.querySelector('[data-a1="modal-close"]:not([disabled])')
-        || am.querySelector('[data-a1="ending-close"]:not([disabled])')
-        || am.querySelector('[data-a1="ending-next"]:not([disabled])')
-        || am.querySelector('button:not([disabled])');
-      if (el) { if (clickIf(el)) n++; }
-    }
-    const sh = q(doc, '#sheet:not([hidden])');
-    if (sh) {
-      const el = sh.querySelector('[data-sheet-close], .sheet-close, button');
-      if (el) { if (clickIf(el)) n++; }
+    // 명시적 QA 허용 목록(AUTOPLAY_ALLOWED_OVERLAY_CLICKS)만 클릭한다 — generic `button` 선택 없음.
+    for (const rule of AUTOPLAY_ALLOWED_OVERLAY_CLICKS) {
+      if (rule && typeof rule.selector === 'string' && clickIf(q(doc, rule.selector))) n++;
     }
     if (n && ctx) ctx.overlaysDismissed = (ctx.overlaysDismissed || 0) + n;
     return n;
@@ -740,7 +732,20 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
       startedAtMs: ctx.tStart,
       endedAtMs: running ? null : ctx.tEnd,
       seed: ctx.seed,
-      isolation: ctx.isolationInfo ? { ...ctx.isolationInfo, freshState: !!(ctx.isolationInfo.freshState || ctx.freshStateApplied), seed: ctx.seed } : (ctx.freshStateApplied ? { kind: 'state-only', freshState: true, seed: ctx.seed } : null),
+      stage: AUTOPLAY_STAGE.stage,
+      stageId: AUTOPLAY_STAGE.id,
+      stageLabel: AUTOPLAY_STAGE.label,
+      scope: {
+        stage: AUTOPLAY_STAGE.stage, id: AUTOPLAY_STAGE.id, label: AUTOPLAY_STAGE.label,
+        includedSteps: [...AUTOPLAY_STAGE.included], notIncluded: [...AUTOPLAY_STAGE.notIncluded],
+      },
+      startFailure: ctx.startFailure || null,
+      isolationError: ctx.isolationError || null,
+      isolationEndError: ctx.isolationEndError || null,
+      isolationRestoreOk: ctx.isolationRestoreOk === undefined ? null : ctx.isolationRestoreOk,
+      isolation: ctx.isolationInfo
+        ? { ...ctx.isolationInfo, freshState: !!(ctx.isolationInfo.freshState || ctx.freshStateApplied), seed: ctx.seed }
+        : (ctx.isolationError ? { kind: 'explicit-memory-save-backend', active: false, ok: false, restoreOk: false, error: ctx.isolationError } : (ctx.freshStateApplied ? { kind: 'state-only', freshState: true, seed: ctx.seed } : null)),
       activeStepId: (running && ctx.active) ? ctx.active.id : null,
       steps,
       summary: sum,
@@ -749,9 +754,11 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
       plan: AUTOPLAY_PLAN.map((p) => ({ id: p.id, timeoutMs: p.timeoutMs })),
       notes: [
         'attested:false — 이 보고서는 실기기 하드웨어 증명이 아니다. status:completed는 "모든 step이 실제 receipt와 함께 완료됨"을 뜻하며 통과·승인(finalPass)이 아니다.',
+        '범위: 현재 시나리오는 1단계(1층 진입·이동·기본 전투·처치 1회)만 다룬다. loot/equip(전리품·장비)·귀환(return-to-town)·재진입(re-entry)·다층 진행은 아직 포함하지 않았다.',
         'pass step은 정식 FSM intent·엔진 입력 API(cast/dodge/setMove/setAutoHunt)의 실제 반환과 상태 변화를 receiptId로 확인한 것만 기록한다. receipt 없는 완료 주장은 unknown으로 강등한다.',
         '실패·타임아웃·취소는 status:failed|cancelled와 steps[].outcome(fail|timeout|cancelled|unknown)으로 정직하게 분리한다.',
-        '자동플레이는 fresh 임시 seed 상태에서 시작하며 실행 중 SAVE_KEY 쓰기를 임시 키로 우회하고 종료 시 원본 저장 슬롯과 이전 state를 복구한다(사용자 원본 진행도·자산 무변경).',
+        '저장 격리: save.js의 명시적 테스트 전용 메모리 backend로만 읽기·쓰기·삭제하며 localStorage 원본 키(sw:save:v1·.bak)는 읽지도·쓰지도·삭제하지도 않는다(원본 복사/복원·프로토타입 패치 없음). 종료/취소/pagehide/visibilitychange 시 backend를 원복하고 이전 store.state를 복원한다. 격리 begin/검증 실패 시 status:failed·endReason:isolation-failed로 시작을 거부한다.',
+        'overlay 자동 클릭은 AUTOPLAY_ALLOWED_OVERLAY_CLICKS에 명시된 QA 허용 셀렉터만 사용한다(generic button 없음).',
         'rawCaptureRef는 #635 device_qa_hook_v1.js 보고서(render.runId·buildMeta·classification·frameTiming 요약)를 가리킨다. build는 host-reported 참고값이며 exact:false다.',
       ],
     };
@@ -770,11 +777,14 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
       runId: (cap && cap.runId) || 'autoplay-idle', attemptId: null,
       buildId: (cap && cap.buildId) || null, deviceId: (cap && cap.deviceId) || null,
       scenarioId: AUTOPLAY_SCENARIO_ID,
+      stage: AUTOPLAY_STAGE.stage, stageId: AUTOPLAY_STAGE.id, stageLabel: AUTOPLAY_STAGE.label,
+      scope: { stage: AUTOPLAY_STAGE.stage, id: AUTOPLAY_STAGE.id, label: AUTOPLAY_STAGE.label, includedSteps: [...AUTOPLAY_STAGE.included], notIncluded: [...AUTOPLAY_STAGE.notIncluded] },
+      startFailure: null, isolationError: null, isolationEndError: null, isolationRestoreOk: null,
       status: 'idle', cancelled: false, endReason: null, durationMs: 0,
       startedAtMs: null, endedAtMs: null, seed: null, isolation: null, activeStepId: null,
       steps: [], summary: summaryOf([]), overlaysDismissed: 0, rawCaptureRef: rawRef,
       plan: AUTOPLAY_PLAN.map((p) => ({ id: p.id, timeoutMs: p.timeoutMs })),
-      notes: ['아직 자동플레이가 시작되지 않았습니다(status:idle). attested:false · finalPass:false.'],
+      notes: ['아직 자동플레이가 시작되지 않았습니다(status:idle). attested:false · finalPass:false. 범위: 1단계(1층 진입·처치 1회)만 — loot/equip·귀환·재진입 미포함.'],
     };
   }
 
@@ -831,16 +841,25 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
     ctx.cancelled = kind === 'cancelled';
     ctx.tEnd = t;
     ctx.durationMs = Math.max(0, t - ctx.tStart);
-    // 엔진 입력 정리(멱등)
+    // 엔진 입력 정지(멱등 — setMove(0,0)·setAutoHunt(false))
     try { stopEngineInput(); } catch { /* noop */ }
-    // 저장 격리 해제 + 이전 상태 복원(원본 슬롯 복구 · 멱등)
-    try {
-      if (isolation && typeof isolation.end === 'function') {
-        const store = game && typeof game.getStore === 'function' ? game.getStore() : null;
+    // 저장 격리 해제(backend 원복) + 이전 state 복원 — 예외를 숨기지 않는다.
+    if (ctx.isolationBegan && isolation && typeof isolation.end === 'function') {
+      const store = game && typeof game.getStore === 'function' ? game.getStore() : null;
+      try {
         ctx.isolationEnd = isolation.end(store);
         if (ctx.isolationInfo && ctx.isolationEnd) ctx.isolationInfo = { ...ctx.isolationInfo, ...ctx.isolationEnd };
+        ctx.isolationRestoreOk = !(ctx.isolationEnd && ctx.isolationEnd.restoreOk === false);
+      } catch (e) {
+        ctx.isolationEndError = errText(e);
+        ctx.isolationRestoreOk = false;
+        ctx.isolationInfo = ctx.isolationInfo
+          ? { ...ctx.isolationInfo, active: false, restoreOk: false, restoreError: ctx.isolationEndError }
+          : { kind: 'explicit-memory-save-backend', active: false, ok: false, restoreOk: false, restoreError: ctx.isolationEndError };
+        // 격리 원복 실패는 P0 — 완료(completed)로 보고하지 않는다.
+        if (ctx.status === 'completed') { ctx.status = 'failed'; ctx.endReason = 'isolation-restore-failed'; }
       }
-    } catch (e) { ctx.isolationEndError = errText(e); }
+    }
     // 훅 보고서에 첨부될 스냅샷을 먼저 캐시(재귀 방지)
     ctx.attachable = buildReportBody(ctx, null);
     let rawRef = null;
@@ -868,7 +887,9 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
       token: null, stepIndex: -1, stepStartedAt: null, active: null, steps: [],
       overlaysDismissed: 0, dbgCache: null, dbgAt: -100000,
       captureRunId: null, hookBuildId: null, hookDeviceId: null,
-      isolationInfo: null, isolationEnd: null, attachable: null, finalReport: null,
+      isolationInfo: null, isolationEnd: null, isolationBegan: false, isolationRestoreOk: null,
+      isolationError: null, isolationEndError: null, startFailure: null,
+      attachable: null, finalReport: null,
     };
     // 훅 보고서 신원(있으면) — report identity.runId는 #635 render.runId와 같은 값을 쓴다(MUSE 병합 대조용).
     try {
@@ -880,6 +901,41 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
   }
 
   /* ── 공개 API ── */
+  // 시작 전에 격리/fresh 검증이 실패하면 실제 입력·엔진 동작 없이 즉시 종료한다(fail-closed).
+  //  · started:true 금지 · status:'failed' · endReason:'isolation-failed' · steps:[]
+  function failBeforeStart(ctx, endReason, detail) {
+    const t = clock();
+    ctx.phase = 'finished';
+    ctx.status = 'failed';
+    ctx.endReason = endReason || 'isolation-failed';
+    ctx.cancelled = false;
+    ctx.tEnd = t;
+    ctx.durationMs = Math.max(0, t - ctx.tStart);
+    ctx.startFailure = String(detail || ctx.endReason).slice(0, 160);
+    ctx.isolationRestoreOk = null;
+    // 시작 전 격리/fresh 실패 — 아직 어떤 엔진 입력도 내보내지 않았으므로 엔진/입력 API를 호출하지 않는다.
+    if (ctx.isolationBegan && isolation && typeof isolation.end === 'function') {
+      const store = game && typeof game.getStore === 'function' ? game.getStore() : null;
+      try {
+        ctx.isolationEnd = isolation.end(store);
+        if (ctx.isolationInfo && ctx.isolationEnd) ctx.isolationInfo = { ...ctx.isolationInfo, ...ctx.isolationEnd };
+        ctx.isolationRestoreOk = !(ctx.isolationEnd && ctx.isolationEnd.restoreOk === false);
+      } catch (e) {
+        ctx.isolationEndError = errText(e);
+        ctx.isolationRestoreOk = false;
+        ctx.isolationInfo = ctx.isolationInfo
+          ? { ...ctx.isolationInfo, active: false, restoreOk: false, restoreError: ctx.isolationEndError }
+          : { kind: 'explicit-memory-save-backend', active: false, ok: false, restoreOk: false, restoreError: ctx.isolationEndError };
+      }
+    }
+    let rawRef = null;
+    try { const hr = peekHookReport(); if (hr) rawRef = buildRawCaptureRef(hr); } catch { rawRef = null; }
+    ctx.finalReport = buildReportBody(ctx, rawRef);
+    ctx.attachable = ctx.finalReport;
+    finishedReport = ctx.finalReport;
+    try { if (typeof options.onFinish === 'function') options.onFinish(cloneJson(ctx.finalReport)); } catch { /* noop */ }
+  }
+
   function start() {
     const t = clock();
     if (run && run.phase === 'running') {
@@ -891,27 +947,57 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
     const ctx = createRunCtx(t);
     run = ctx;
     finishedReport = null;
-    // 1) 저장 격리 begin (원본 스냅샷 확보)
-    if (isolation && typeof isolation.begin === 'function') {
-      try {
-        const store = game && typeof game.getStore === 'function' ? game.getStore() : null;
-        ctx.isolationInfo = isolation.begin(store, ctx.seed);
-      } catch (e) { ctx.isolationError = errText(e); ctx.isolationInfo = null; }
-    }
-    // 2) fresh 임시 상태로 교체(사용자 진행도와 분리)
-    try {
-      if (createFresh) {
-        const store = game && typeof game.getStore === 'function' ? game.getStore() : null;
-        const fresh = createFresh(ctx.seed, game && typeof game.getCtx === 'function' ? game.getCtx() : null);
-        if (fresh && store && typeof store.set === 'function') {
-          store.set(fresh);
-          ctx.freshStateApplied = true;
-          if (isolation && typeof isolation.markFreshState === 'function') isolation.markFreshState(true);
-          ctx.isolationInfo = { ...(ctx.isolationInfo || { kind: 'state-only' }), freshState: true, seed: ctx.seed };
-        }
+    const store = game && typeof game.getStore === 'function' ? game.getStore() : null;
+
+    // 1) 저장 격리 begin — 실패/예외면 절대 started:true 금지 · fresh state·입력·엔진 동작 0
+    if (isolation) {
+      if (typeof isolation.begin !== 'function') {
+        ctx.isolationError = 'isolation-api-missing';
+        failBeforeStart(ctx, 'isolation-failed', ctx.isolationError);
+        return { started: false, alreadyRunning: false, attemptId: ctx.attemptId, status: 'failed', endReason: 'isolation-failed', reason: 'isolation-failed', isolationError: ctx.isolationError };
       }
-    } catch (e) { ctx.freshStateError = errText(e); }
-    return { started: true, alreadyRunning: false, attemptId: ctx.attemptId, runId: ctx.captureRunId || ctx.attemptId, status: 'running' };
+      try {
+        const info = isolation.begin(store, ctx.seed);
+        if (!info || info.ok === false || info.active === false) {
+          ctx.isolationError = (info && (info.beginError || info.error)) || 'isolation-begin-returned-inactive';
+          failBeforeStart(ctx, 'isolation-failed', ctx.isolationError);
+          return { started: false, alreadyRunning: false, attemptId: ctx.attemptId, status: 'failed', endReason: 'isolation-failed', reason: 'isolation-failed', isolationError: ctx.isolationError };
+        }
+        ctx.isolationBegan = true;
+        ctx.isolationInfo = info;
+      } catch (e) {
+        ctx.isolationError = errText(e);
+        failBeforeStart(ctx, 'isolation-failed', ctx.isolationError);
+        return { started: false, alreadyRunning: false, attemptId: ctx.attemptId, status: 'failed', endReason: 'isolation-failed', reason: 'isolation-failed', isolationError: ctx.isolationError };
+      }
+    }
+    // 2) fresh 임시 상태로 교체 — 적용을 확인하기 전에는 입력 금지
+    if (createFresh) {
+      try {
+        const fresh = createFresh(ctx.seed, game && typeof game.getCtx === 'function' ? game.getCtx() : null);
+        if (!fresh || !store || typeof store.set !== 'function') throw new Error('fresh-state-unavailable');
+        store.set(fresh);
+        ctx.freshStateApplied = true;
+        if (isolation && typeof isolation.markFreshState === 'function') isolation.markFreshState(true);
+        if (ctx.isolationInfo) ctx.isolationInfo = { ...ctx.isolationInfo, freshState: true, seed: ctx.seed };
+      } catch (e) {
+        ctx.freshStateError = errText(e);
+        ctx.isolationError = 'fresh-state-failed:' + ctx.freshStateError;
+        failBeforeStart(ctx, 'isolation-failed', ctx.isolationError);
+        return { started: false, alreadyRunning: false, attemptId: ctx.attemptId, status: 'failed', endReason: 'isolation-failed', reason: 'fresh-state-failed', isolationError: ctx.isolationError };
+      }
+    }
+    // 3) 격리 활성 재확인 — 확인 없이는 입력 금지
+    if (isolation) {
+      let verified = true;
+      if (typeof isolation.verify === 'function') { try { verified = isolation.verify() === true; } catch { verified = false; } }
+      if (!verified) {
+        ctx.isolationError = 'isolation-verify-failed';
+        failBeforeStart(ctx, 'isolation-failed', ctx.isolationError);
+        return { started: false, alreadyRunning: false, attemptId: ctx.attemptId, status: 'failed', endReason: 'isolation-failed', reason: 'isolation-failed', isolationError: ctx.isolationError };
+      }
+    }
+    return { started: true, alreadyRunning: false, attemptId: ctx.attemptId, runId: ctx.captureRunId || ctx.attemptId, status: 'running', isolationVerified: !!isolation };
   }
 
   function tick() {
@@ -1074,27 +1160,69 @@ export function installDeviceQaAutoplay(env = globalThis, options = {}) {
     const setInt = typeof E.setInterval === 'function' ? E.setInterval.bind(E) : (typeof setInterval === 'function' ? setInterval : null);
     const clearInt = typeof E.clearInterval === 'function' ? E.clearInterval.bind(E) : (typeof clearInterval === 'function' ? clearInterval : null);
     let timer = null;
+    let lifecycleAttached = false;
+    let api = null;
     function stopTimer() { if (timer !== null && clearInt) { try { clearInt(timer); } catch { /* noop */ } } timer = null; }
     function startTimer() { if (timer === null && setInt) { try { timer = setInt(() => { try { core.tick(); } catch { /* noop */ } }, 50); } catch { timer = null; } } }
+    function onEnvPageHide() { cancelFromLifecycle('pagehide'); }
+    function onEnvBeforeUnload() { cancelFromLifecycle('beforeunload'); }
+    function onDocVisibilityChange() {
+      try { const d = E.document; if (d && d.visibilityState === 'hidden') cancelFromLifecycle('visibility-hidden'); } catch { /* noop */ }
+    }
+    function cancelFromLifecycle(reason) {
+      if (!core || !core.running) { stopTimer(); detachLifecycle(); return false; }
+      let ok = false;
+      try { ok = core.cancel(reason); } catch { ok = false; }
+      // core.cancel → finalize → onFinish가 stopTimer·detachLifecycle를 수행한다. 실패해도 타이머는 반드시 정지.
+      stopTimer(); detachLifecycle();
+      return ok;
+    }
+    function attachLifecycle() {
+      if (lifecycleAttached) return;
+      try {
+        if (typeof E.addEventListener === 'function') {
+          E.addEventListener('pagehide', onEnvPageHide);
+          E.addEventListener('beforeunload', onEnvBeforeUnload);
+        }
+        const d = E.document;
+        if (d && typeof d.addEventListener === 'function') d.addEventListener('visibilitychange', onDocVisibilityChange);
+        lifecycleAttached = true;
+      } catch { /* noop */ }
+    }
+    function detachLifecycle() {
+      if (!lifecycleAttached) return;
+      lifecycleAttached = false;
+      try {
+        if (typeof E.removeEventListener === 'function') {
+          E.removeEventListener('pagehide', onEnvPageHide);
+          E.removeEventListener('beforeunload', onEnvBeforeUnload);
+        }
+      } catch { /* noop */ }
+      try {
+        const d = E.document;
+        if (d && typeof d.removeEventListener === 'function') d.removeEventListener('visibilitychange', onDocVisibilityChange);
+      } catch { /* noop */ }
+    }
     const core = createDeviceQaAutoplay(E, {
       game: options.game !== undefined ? options.game : defaultGameAdapter(E),
       hook, isolation, createFreshState: createFresh,
       now: options.now,
       seed: options.seed,
-      onFinish: () => { stopTimer(); try { if (typeof options.onFinish === 'function') options.onFinish(); } catch { /* noop */ } },
+      onFinish: () => { stopTimer(); detachLifecycle(); try { if (typeof options.onFinish === 'function') options.onFinish(); } catch { /* noop */ } },
     });
-    const api = {
+    api = {
       id: AUTOPLAY_MODULE_ID, version: AUTOPLAY_VERSION, schema: AUTOPLAY_SCHEMA,
       get running() { return core.running; },
       get status() { return core.status; },
       start() {
         const r = core.start();
-        if (r && r.started) startTimer();
+        if (r && r.started) { startTimer(); attachLifecycle(); }
+        else { stopTimer(); detachLifecycle(); }
         return r;
       },
       cancel(reason) {
         const ok = core.cancel(reason);
-        if (ok) stopTimer();
+        if (ok) { stopTimer(); detachLifecycle(); }
         return ok;
       },
       tick() { return core.tick(); },
@@ -1102,7 +1230,12 @@ export function installDeviceQaAutoplay(env = globalThis, options = {}) {
       getAttachableReport() { return core.getAttachableReport(); },
       exportCombinedReportJson() { return core.exportCombinedReportJson(); },
       getSnapshot() { return core.getSnapshot(); },
-      destroy() { stopTimer(); try { core.cancel('destroy'); } catch { /* noop */ } try { if (E.__DARKSALT_DEVQA_AUTOPLAY__ === api) delete E.__DARKSALT_DEVQA_AUTOPLAY__; } catch { /* noop */ } },
+      destroy() {
+        stopTimer();
+        try { core.cancel('destroy'); } catch { /* noop */ }
+        detachLifecycle();
+        try { if (E.__DARKSALT_DEVQA_AUTOPLAY__ === api) delete E.__DARKSALT_DEVQA_AUTOPLAY__; } catch { /* noop */ }
+      },
     };
     E.__DARKSALT_DEVQA_AUTOPLAY__ = api;
     if (options.start === true) api.start();
