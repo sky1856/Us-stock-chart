@@ -4,7 +4,7 @@
 // Host must supply mutually compatible independent alternatives and enforce
 // actual device capabilities. Never disable gameplay/UI feedback via this planner.
 export const MODULE_ID='astra_postfx_budget_plan_v1';
-export const MODULE_VERSION='1.0.0';
+export const MODULE_VERSION='1.1.0';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 const int=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
 function own(o,k,optional=false){
@@ -16,7 +16,7 @@ function own(o,k,optional=false){
 }
 function array(a,max){if(!Array.isArray(a)||a.length>max)throw new RangeError('invalid list');const out=[];for(let i=0;i<a.length;i++)out.push(own(a,i));return out;}
 const name=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(v);
-export function planPostFX(input){
+function prepare(input){
  const cap=own(input,'cap'),time=own(input,'budgetUs'),memory=own(input,'budgetBytes');
  const penalty=own(input,'switchPenalty',true)??0;
  if(!int(cap,0,100)||!int(time,0,1e9)||!int(memory,0,1e12)||!int(penalty,0,1e6))throw new RangeError('invalid budget');
@@ -35,6 +35,9 @@ export function planPostFX(input){
   // Required effects are not subject to optional quality cap, but remain subject to device and budget.
   return {id,previous,levels:levels.filter(l=>l.supported&&(required?!l.off:l.quality<=cap)).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)};
  }).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+ return {cap,time,memory,penalty,passes};
+}
+function solve({time,memory,penalty,passes}){
  let best=null,visited=0;const path=[];
  function walk(i,us,bytes,utility,switches){
   if(us>time||bytes>memory)return;
@@ -52,4 +55,27 @@ export function planPostFX(input){
  // Never emit an actionable partial plan on infeasibility. Host keeps a verified safe baseline.
  if(!best)return Object.freeze({ok:false,reason:'no-feasible-combination',selection:Object.freeze([]),visited});
  return Object.freeze({ok:true,...best,selection:Object.freeze(best.selection),visited});
+}
+
+export function planPostFX(input){return solve(prepare(input));}
+
+// Optional per-host, one-entry cache. Validation is never skipped; the
+// normalized, sorted eligible alternatives contain only validated primitives.
+// No input object identity, caller-supplied key or unbounded history is retained.
+// Results (including infeasible plans) are immutable; visited is the logical
+// feasible-combination count of the original calculation, not work on a hit.
+// Host clears at lifecycle boundaries and still certifies all costs/capabilities.
+export function createPostFXPlanCache(){
+ let lastKey=null,lastResult=null;
+ return Object.freeze({
+  plan(input){
+   const prepared=prepare(input);
+   const key=JSON.stringify(prepared);
+   if(key===lastKey)return lastResult;
+   const result=solve(prepared);
+   lastKey=key;lastResult=result;
+   return result;
+  },
+  clear(){lastKey=null;lastResult=null;}
+ });
 }
