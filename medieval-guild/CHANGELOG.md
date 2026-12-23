@@ -4,6 +4,39 @@
 
 ---
 
+## v88 — 2026-12-23 · 태그 `darksalt-v88`
+
+**캐시 버전**: `main.js?v=88` · **통합 PR**: [#586](https://github.com/sky1856/Us-stock-chart/pull/586) (merge `5afd146` 2026-12-23T11:45:19Z) · 기준선 `main` `8e08ccb`(v87 + ASTRA #577~#581 병합분)
+
+### 핵심 변경 — 실플레이 QA 핫픽스 (TOP 4)
+- **H2 모바일 844×390 `'공격'` 버튼 좌상단 이탈** — `styles/dungeon.css`: `.tutorial-pulse` 의 `position:relative; z-index:5` 가 `.dg-attack{position:absolute}` 를 덮어쓰던 문제. `position/z-index` 제거(하이라이트는 `outline` + `tutPulse` 애니메이션만·원형 버튼 `border-radius:50%` 유지). 같은 이유로 깨질 수 있던 `.dg-vact` 도 함께 해소. 실측 `#dgAttack` `x=742 y=288 94×94 position:absolute`.
+- **H3·M2·M6 모바일 여신 안내 카드 ↔ 물약 벨트(Z/X/C/V) 겹침 0 · 본문 잘림 해소 · 터치 타깃 24px+** — 모바일 가로에서 `#dungeon .dg-tut` 를 `top` 고정 대신 **벨트 위 `bottom: calc(156px + safe-area)`** 기준으로, `#dungeon .dg-belt` 는 조이스틱 위 `bottom: calc(114px + safe-area)` 로 이동(≤360px 높이는 142/100px). `.dg-tut-line` 2줄 클램프(`-webkit-line-clamp:2; overflow:hidden`) 제거. `.dg-tut-min`(×) 18→**24×24**, `.dg-tut-act`·`.dg-tut-skip` `min-height:24px`, `.dg-q-toggle`(▾) → **24×24**. 실측 tut `y 153.3–234.0` / belt `y 242–276` → **교차 0**, line scrollHeight == clientHeight 25.
+- **H4 `[모험]` 탭 개발 문구 제거 · 섹션 접기 카드** — `Batch 5/6`·`#114·#122·#143`·`뮤즈 N~S`·`정본 5차 5블록 연결`·`TC/MF 드롭 상자`·`처치 ID 멱등`·`(magic)/(rare)`·`reach_zone arden_monastery`·`룬 지갑(#92 공유)`·마스터리 내부 id 를 플레이어용 한국어로 교체(`dropLabelOf(d)` · `storyObjText(obj)` · `MASTERY_KO`). 28개 섹션을 `advSec()` → `<details class="dg-adv-sec"><summary class="dg-sec-h dg-adv-head">` 접기 카드로 정리(첫 섹션 `adv-skills` 만 펼침, `toggle` 캡처 리스너로 열림 상태 기억). 모바일 탭 텍스트 5,476자 → **901자**.
+- **M3·M4·M5 내부 키 정리 · 장비 이름 통일 · 단건 분해 1단계 확인**
+  - `charm_annihilus` 토스트 → `CharmBagMod.getUniqueCharm()` 한글 이름 폴백(`애니히러스`/`기드의 영혼`).
+  - `act1_full_bridge_v48.js`: `boss_defeat:blood_lord`·`act1_ending:blood_lord`·`act2_harbor` UI 노출 제거(`보스 격파 기록 완료`·`보상 지급 완료 · 중복 지급 없음`·`✔ 완료`·`항구 도시`), 내부 상수는 유지.
+  - `GUILD_TACTICS_COMBO` 실패 reason `콤보를 계산할 수 없습니다.` 제거 + `silent:true`, `main.js` 는 `res.silent` 면 오류 토스트를 띄우지 않음.
+  - 장비 이름 통일: 가방 상세 제목·현재 장착 라벨·오브/룬워드 목록을 `inst.noviceName || base name` 으로. 이미 장착한 장비 선택 시 자기 비교(`±0`)·대표 스탯 델타 숨기고 **"현재 장착 중 — 이 장비의 스탯입니다"** 표시.
+  - 단건 `분해` 클릭 → `정말 분해?` + `취소` 1단계 확인 후 두 번째 클릭에만 `DUNGEON_SALVAGE` 실행(선택 변경·탭 이동 시 초기화).
+- **뮤즈 #574 자동 검토 권고 2건** — `darkchoco_v49_bridge.js` debug 에 `wiringVersion: 'v88'` 분리(`V49_BRIDGE_VERSION` 85.0.0 계약 유지) · `dungeon3d.js v87CollectMarkerBlockers()` 를 120ms 주기 캐시(`V87_BLOCKER_CACHE_MS`)로 바꾸고 호출측은 `.slice()` 복사본 사용.
+- **테스트**: 신규 `qa/test_v88_qa_hotfix.js`(43) · `qa/live_v88_integration.py`(실부팅 스모크). `qa/test_darkchoco_v87_wiring.js`·`qa/test_v87_ui_overlap.js` 의 캐시 버전 확인 1줄은 이후 버전 호환을 위해 "87 이상"으로 완화.
+
+### 검증
+- Node: `test_v88_qa_hotfix.js` **43/43** · `test_darkchoco_v49_bridge.js` 36/36 · `test_darkchoco_v85_wiring.js` 60/60 · `test_darkchoco_v86_wiring.js` 92/92 · `test_darkchoco_v87_wiring.js` 36/36 · `test_v87_ui_overlap.js` 17/17 · `test_astra_*.mjs` 59파일 PASS · 제미나이 QA `test_*gemini*.mjs` 7/7 + `audit_cross_module_contracts_gemini.mjs` 1/1 · `test_monster_ally_detail_v86.js` 859/859 · `test_darkchoco_actors_3d_v47.js` 204/204 · `lint_modules.py` 신규 0(기존 6건 `rpg/block_factory_generator_v49.js` 동일)
+- **라이브 URL 실부팅 스모크** (`qa/live_v88_integration.py` · https://sky1856.github.io/Us-stock-chart/medieval-guild/?v=88 · 헤드리스 Chromium SwiftShader WebGL2)
+  - **모바일 가로 844×390@2x (iPhone UA · touch) PASS 27/27**: `script …/src/main.js?v=88` · `v49 features 39/39 ok` · `wiringVersion v88` · `v87 selfTest allOk` · 콘솔/페이지/HTTP 에러 **0** · 마을 겹침 0(hitCount 0/0/0) · `[모험]` 탭 28섹션·텍스트 901자·개발 토큰 0
+  - **던전 1층(여신 3/3) 실측**: `#dgAttack` `x=742 y=288 94×94 position:absolute`(`dg-attack tutorial-pulse`) · tut `y 153.3–234.0` / belt `y 242–276` **교차 0** · belt↔joy 0 · `.dg-tut-line` scrollHeight==clientHeight 25(잘림 0) · × 24×24 · 건너뛰기 44×24 · ▾ 24×24
+  - **데스크톱 1440×900**: 부팅 · `main.js?v=88` · `v49 features 41/41 ok` · `wiringVersion v88` · `v87 selfTest allOk` · 콘솔/에러 0 확인 후 캡처 저장. (헤드리스 전체 데스크톱 스모크는 호스트 CPU/RAM 경합으로 renderer 크래시가 반복돼 중단 — 같은 라이브 `?v=88`을 원격 Chrome(Windows · 2400×1181 CSS)으로 실플레이 확인: 가방 이름 통일 `수습 모험가의 투구`, 분해 `정말 분해?`/`취소` 1단계 확인·취소 시 인벤토리 2 유지, 장착 장비 `현재 장착 중 — 이 장비의 스탯입니다`(±0 델타·대표 스탯·분해 버튼 없음), `[모험]` 탭 28개 접기 카드·개발 문구 0, 안내 카드 `×`·`장비 열기`·`건너뛰기`·`▾` 각 24px, 본문 잘림 0(sh 43 = ch 43).)
+- 캡처: `/workspace/downloads/live-v88-desktop.png`(1,983,812B · 1440×900) · `live-v88-mobile-floor1.png`(1,910,261B · 1688×780 = 844×390@2x) · `live-v88-mobile-adventure.png`(1,116,883B · 1688×780) · `live-v88-mobile.png`(1,906,020B) · 리포트 `v88-live-report-mobile.json` · `v88-live-desktop-shot-report.json` · `live-v88-remote-adventure-2400.png`
+- PR #1: 실기기 검증 담당 지정 답글 `#issuecomment-7991441490` (헤드리스 SwiftShader 환경 → 실기기 GPU 미검증 명시) · `CHOCO LIVE` 댓글 별도 게시
+
+### 참고 (남은 한계)
+- iPhone/PC 실기기 GPU FPS(평균/1% low)·frame time p95/p99·CPU/GPU 메모리·발열/스로틀링 **미검증**(헤드리스 Chromium SwiftShader만 실행 가능).
+- 3D 방패 부유·검은 바디슈트·보스 저폴리(M8), 전환 로딩(M1), 소형 HUD 겹침(M7)은 이번 범위 밖(미수정).
+- ASTRA `#577~#581` 은 `main` 병합만 확인했고 본편 배선·실기기 A/B 는 하지 않음.
+
+---
+
 ## v87 — 2026-12-23 · 태그 `darksalt-v87`
 
 **캐시 버전**: `main.js?v=87` · **통합 PR**: [#574](https://github.com/sky1856/Us-stock-chart/pull/574) (merge `ee9760e` 2026-12-23T05:42:14Z) · 기준선 `main` `f056f14`(?v=86 + ASTRA #561~#564) + 최신 main `660a2dc`(#571·#572) 병합 반영
