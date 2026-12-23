@@ -158,8 +158,15 @@ export function batch5SyncTownProgress(guild, state) {
   const dg = state && state.rpg && state.rpg.dungeon ? state.rpg.dungeon : null;
   const clears = dg ? Math.max(0, Math.floor(Number(dg.clears) || 0)) : 0;
   const abyss = Math.max(0, Math.floor(Number((guild.abyss && guild.abyss.highestCleared) || 0)));
+  // v89(M10) — clears 가 없는 구세이브도 실제 층 정화 기록(floorClears[1]·[2])이 있으면 그 단계까지 확정 backfill 한다.
+  // (floorClears[3] 은 누적되지 않고 3층 정화=승리 정산 clears>0 이므로 clears 로 판정한다. 기록 없는 저장에는 아무것도 지급하지 않는다.)
+  const fc = dg && dg.floorClears && typeof dg.floorClears === 'object' ? dg.floorClears : {};
+  const f1 = Math.max(0, Math.floor(Number(fc[1]) || 0));
+  const f2 = Math.max(0, Math.floor(Number(fc[2]) || 0));
   const want = [];
   if (clears > 0) want.push('boss_andariel', 'boss_duriel', 'boss_mephisto');
+  else if (f2 > 0) want.push('boss_andariel', 'boss_duriel');
+  else if (f1 > 0) want.push('boss_andariel');
   if (abyss > 0) want.push('boss_diablo');
   if (!want.length) return [];
   let cur = tf;

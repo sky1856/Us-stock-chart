@@ -2,6 +2,7 @@
 // 실행: /workspace/work/stock/nodebin/bin/node --experimental-default-type=module medieval-guild/qa/test_act1_gameplay_fix.js
 //
 //  · M10  Lv.1 신규 캐릭터의 액트 지도 ACT II·III(및 포탈 2·3층) 직행 잠금 — 해금 원천은 b5.townField(defeatedBosses) 하나.
+//         ?v=89 보완: UI 차단 + fsm 권위 상태 게이트(DUNGEON_WARP floor 2·3 / GUILD_ABYSS_RIFT / ENTER_DUNGEON raid) — 직접 dispatch 도 차단.
 //  · M9   보스 격파 순간 41,891·80,437 같은 비정상 대미지 숫자 폭주 — 원인은 QA killAll() 이 damageEnemy(en, 999) 로
 //         ×999 가짜 피해를 실전 산식에 넣고, damageEnemy 의 대미지 숫자 표기만 source!=='debug' 가드 밖에 있던 것.
 //         → killAll 은 hp=0 → killEnemy 정규 처치로 바꾸고, damageEnemy 는 debug 처치에 숫자를 띄우지 않는다.
@@ -14,9 +15,12 @@ import path from 'node:path';
 
 import * as Fix from '../src/dungeon/act1_gameplay_fix_v89.js';
 import { createTownFieldState, recordBossDefeat } from '../src/rpg/town_field_gates.js';
-import { batch5ActProgress } from '../src/dungeon/batch5_blocks.js';
-import { rollDamage } from '../src/dungeon/rules.js';
+import { batch5ActProgress, batch5SyncTownProgress } from '../src/dungeon/batch5_blocks.js';
+import { rollDamage, floorClearTarget } from '../src/dungeon/rules.js';
 import { STORY_BEATS } from '../src/dungeon/story.js';
+import { createInitialState } from '../src/state.js';
+import { reduce, can } from '../src/fsm.js';
+import * as GuildModules from '../src/dungeon/guild_modules.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MG = path.resolve(HERE, '..');
@@ -94,6 +98,8 @@ const sliceBetween = (src, a, b) => { const i = src.indexOf(a); if (i < 0) retur
   const warpCase = sliceBetween(ui, "case 'warp': {", "case 'field-open':");
   check('dungeon_ui: 포탈 warp 액션도 floorLockState 로 잠금 검사', warpCase.indexOf('Act1FixV89.floorLockState(') >= 0 && warpCase.indexOf("type: 'DUNGEON_WARP'") >= 0);
   check('dungeon_ui: 잠긴 warp 는 DUNGEON_WARP 를 디스패치하지 않고 break', /if \(lk\.locked\) \{ env\.toast\?\.\(lk\.message\); renderModal\(\); break; \}/.test(warpCase));
+  // ?v=89 보완 — 잠금 액트의 현재 층(구세이브 진행 중 원정)은 '다시 도전'도 새 원정(TO_VILLAGE→WARP)을 열지 않는다(제한된 resume)
+  check('dungeon_ui: actMapGo alreadyThere(잠금 액트 현재 층)는 모달만 닫고 새 원정 WARP 를 보내지 않는다', actMapGoBody.indexOf('if (lock.alreadyThere) { closeModal();') >= 0 && actMapGoBody.indexOf('if (lock.alreadyThere)') < iWarp);
 
   const actMapModal = sliceBetween(ui, "} else if (modal.type === 'actmap') {", "} else if (modal.type === 'tavern') {");
   check('dungeon_ui: 액트 지도 핀·카드가 actLockOf(actLockState) 하나로 잠금 판정', actMapModal.indexOf("const actLockOf = (a) => Act1FixV89.actLockState(gateActs, a.id, { currentFloor: curFloor });") >= 0);
@@ -189,7 +195,116 @@ const sliceBetween = (src, a, b) => { const i = src.indexOf(a); if (i < 0) retur
   check('act1_gameplay_fix_v89.js: DOM/전역 난수 없음', !/document\.|window\.|localStorage|Math\.random/.test(mod));
   check('dungeon_ui.js: 액트잠금 모듈 import', ui.indexOf("import * as Act1FixV89 from './dungeon/act1_gameplay_fix_v89.js';") >= 0);
   check('dungeon3d.js: 대미지 가드 모듈 import', d3.indexOf("import * as Act1FixV89 from './dungeon/act1_gameplay_fix_v89.js';") >= 0);
-  check('기존 DUNGEON_WARP 리듀서 계약 유지(dungeon_tests D36 — QA/테스트 직접 dispatch 우회는 분리 유지)', fsm.indexOf("case 'DUNGEON_WARP': {") >= 0 && fsm.indexOf("if (![1, 2, 3].includes(Number(intent.floor))) return { ok: false, reason: '없는 층입니다.' };") >= 0);
+  check('fsm.js: 액트잠금 모듈 import', fsm.indexOf("import * as Act1FixV89 from './dungeon/act1_gameplay_fix_v89.js';") >= 0);
+  check('fsm: DUNGEON_WARP 권위 게이트가 UI 와 같은 floorLockState validator 사용', (() => {
+    const warpCan = sliceBetween(fsm, "case 'DUNGEON_WARP': {", "case 'DUNGEON_ENTER_FIELD': {");
+    return warpCan.indexOf('Act1FixV89.floorLockState(GuildModules.batch5ActProgress(GuildModules.guildOf(state)), Number(intent.floor))') >= 0
+      && warpCan.indexOf('if (floorLock.locked) return { ok: false, reason: floorLock.message };') >= 0;
+  })());
+  check('fsm: GUILD_ABYSS_RIFT(4막) 권위 게이트가 같은 actLockState validator 사용', (() => {
+    const riftCan = sliceBetween(fsm, "case 'GUILD_ABYSS_RIFT': {", '/* ── Batch 4');
+    return riftCan.indexOf("Act1FixV89.actLockState(GuildModules.batch5ActProgress(GuildModules.guildOf(state)), 'act4', null)") >= 0
+      && riftCan.indexOf('if (riftLock.locked) return { ok: false, reason: riftLock.message };') >= 0;
+  })());
+  check('fsm: ENTER_DUNGEON raid:true(3층 보스 레이드 직행)도 같은 floorLockState(3) validator 사용', (() => {
+    const enterCan = sliceBetween(fsm, "case 'ENTER_DUNGEON': {", "case 'DUNGEON_KILL': {");
+    return enterCan.indexOf('if (intent.raid === true) {') >= 0
+      && enterCan.indexOf('Act1FixV89.floorLockState(GuildModules.batch5ActProgress(GuildModules.guildOf(state)), 3)') >= 0
+      && enterCan.indexOf('if (raidLock.locked) return { ok: false, reason: raidLock.message };') >= 0;
+  })());
+  check('기존 DUNGEON_WARP 리듀서: 없는 층 거부 계약 유지 + fsm 권위 게이트 적용', fsm.indexOf("case 'DUNGEON_WARP': {") >= 0 && fsm.indexOf("if (![1, 2, 3].includes(Number(intent.floor))) return { ok: false, reason: '없는 층입니다.' };") >= 0);
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   7) M10 ?v=89 보완 — fsm.js authoritative state gate (직접 dispatch 차단 · 1막 완료 후 허용)
+   ════════════════════════════════════════════════════════════════════ */
+{
+  const B = JSON.parse(readFileSync(path.join(MG, 'data/balance.json'), 'utf8'))._;
+  const C = JSON.parse(readFileSync(path.join(MG, 'data/content.json'), 'utf8'));
+  const ctx = { B, C };
+  const enterVillage = (seed) => {
+    let s = createInitialState(seed, ctx);
+    s = reduce(s, { type: 'START_GAME' }, ctx).state;
+    return reduce(s, { type: 'ENTER_DUNGEON', village: true }, ctx).state;
+  };
+  const clearFloor = (s, floor, enemyType, tag) => {
+    let x = s;
+    for (let i = 0; i < floorClearTarget(floor); i += 1) {
+      const r = reduce(x, { type: 'DUNGEON_KILL', enemyType, killId: tag + i }, ctx);
+      if (!r.ok) throw new Error('픽스처 층 정화 실패: ' + r.reason);
+      x = r.state;
+    }
+    return x;
+  };
+
+  // 7-1) 신규 캐릭터 — 콘솔/직접 dispatch 로도 2·3·4막 직행 불가 (reduce 가 state 를 바꾸지 않는다)
+  let s = enterVillage(8901);
+  check('fsm runtime: 신규 캐릭터 거점(floor 0) 시작', s.phase === 'DUNGEON' && s.rpg.dungeon.activeRun.floor === 0);
+  const snap0 = JSON.stringify(s.rpg.dungeon.activeRun);
+  const gate2 = reduce(s, { type: 'DUNGEON_WARP', floor: 2 }, ctx);
+  check('fsm: 직접 DUNGEON_WARP floor 2 → ok:false · "제1막을 완료하면 열립니다."', gate2.ok === false && gate2.reason === '제1막을 완료하면 열립니다.');
+  check('fsm: 거부된 2층 워프는 state 무변경(floor 0 유지)', gate2.state.rpg.dungeon.activeRun.floor === 0 && JSON.stringify(gate2.state.rpg.dungeon.activeRun) === snap0);
+  const gate3 = reduce(s, { type: 'DUNGEON_WARP', floor: 3 }, ctx);
+  check('fsm: 직접 DUNGEON_WARP floor 3 → ok:false · "제2막을 완료하면 열립니다."', gate3.ok === false && gate3.reason === '제2막을 완료하면 열립니다.');
+  check('fsm: can() 도 같은 잠금 판정(2·3층 false)', can(s, { type: 'DUNGEON_WARP', floor: 2 }, ctx).ok === false && can(s, { type: 'DUNGEON_WARP', floor: 3 }, ctx).ok === false);
+  const gate1 = reduce(s, { type: 'DUNGEON_WARP', floor: 1 }, ctx);
+  check('fsm: 1층 DUNGEON_WARP 은 항상 허용', gate1.ok === true && gate1.state.rpg.dungeon.activeRun.floor === 1);
+  const gate4 = reduce(s, { type: 'GUILD_ABYSS_RIFT', stage: 1 }, ctx);
+  check('fsm: 직접 GUILD_ABYSS_RIFT(4막 균열) → ok:false · "아즈고라스(Act III) 처치 후 개방"', gate4.ok === false && gate4.reason === '아즈고라스(Act III) 처치 후 개방');
+  const gateBadFloor = reduce(s, { type: 'DUNGEON_WARP', floor: 9 }, ctx);
+  check('fsm: 없는 층(9)은 기존대로 "없는 층입니다." 거부', gateBadFloor.ok === false && gateBadFloor.reason === '없는 층입니다.');
+  // HUB(구 UI) 직접 dispatch — ENTER_DUNGEON raid:true(3층 레이드 직행)도 같은 게이트로 차단
+  {
+    let h = createInitialState(8902, ctx);
+    h = reduce(h, { type: 'START_GAME' }, ctx).state;
+    const raidFresh = reduce(h, { type: 'ENTER_DUNGEON', raid: true }, ctx);
+    check('fsm: HUB 직접 ENTER_DUNGEON raid:true(3층 레이드) → ok:false · "제2막을 완료하면 열립니다."', raidFresh.ok === false && raidFresh.reason === '제2막을 완료하면 열립니다.' && raidFresh.state.phase === 'HUB');
+    const hg = GuildModules.guildOf(h);
+    GuildModules.batch5RecordActBoss(hg, 'boss_andariel');
+    GuildModules.batch5RecordActBoss(hg, 'boss_duriel');
+    h.rpg.guild = hg;
+    const raidOk = reduce(h, { type: 'ENTER_DUNGEON', raid: true }, ctx);
+    check('fsm: 2막 완료 fixture 후 ENTER_DUNGEON raid:true 허용(3층)', raidOk.ok === true && raidOk.state.rpg.dungeon.activeRun.floor === 3);
+  }
+
+  // 7-2) 1막 완료(1층 정화 → boss_andariel) 후 2층 허용 · 3층은 여전히 잠금
+  let s1 = clearFloor(gate1.state, 1, 'skeleton_warrior', 'm10-f1-');
+  check('fsm: 1층 정화 → 관문 원장 boss_andariel 기록', s1.rpg.guild.b5.townField.defeatedBosses.includes('boss_andariel'));
+  const v1 = reduce(s1, { type: 'DUNGEON_TO_VILLAGE' }, ctx).state;
+  const afterAct1_floor3 = reduce(v1, { type: 'DUNGEON_WARP', floor: 3 }, ctx);
+  check('fsm: 1막 완료만으로는 3층 여전히 잠금("제2막을 완료하면 열립니다.")', afterAct1_floor3.ok === false && afterAct1_floor3.reason === '제2막을 완료하면 열립니다.');
+  const afterAct1_floor2 = reduce(v1, { type: 'DUNGEON_WARP', floor: 2 }, ctx);
+  check('fsm: 1막 완료 후 2층 DUNGEON_WARP 정상 허용', afterAct1_floor2.ok === true && afterAct1_floor2.state.rpg.dungeon.activeRun.floor === 2);
+
+  // 7-3) 2막 완료(2층 정화 → boss_duriel) 후 3층 허용 → 아즈고라스 격파 정산 → 4막 균열 허용
+  let s2 = clearFloor(afterAct1_floor2.state, 2, 'corrupted_demon', 'm10-f2-');
+  const v2 = reduce(s2, { type: 'DUNGEON_TO_VILLAGE' }, ctx).state;
+  const afterAct2_floor3 = reduce(v2, { type: 'DUNGEON_WARP', floor: 3 }, ctx);
+  check('fsm: 2막 완료 후 3층 DUNGEON_WARP 정상 허용', afterAct2_floor3.ok === true && afterAct2_floor3.state.rpg.dungeon.activeRun.floor === 3);
+  const bossKill = reduce(afterAct2_floor3.state, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'm10-f3-boss' }, ctx);
+  const victory = reduce(bossKill.state, { type: 'DUNGEON_VICTORY', elapsedSec: 60 }, ctx);
+  check('fsm: 3층 아즈고라스 격파 + 승리 정산 ok', bossKill.ok === true && victory.ok === true && victory.state.rpg.dungeon.clears === 1);
+  const v3 = reduce(victory.state, { type: 'DUNGEON_TO_VILLAGE' }, ctx).state;
+  const afterAct3_rift = reduce(v3, { type: 'GUILD_ABYSS_RIFT', stage: 1 }, ctx);
+  check('fsm: 3막 완료(boss_mephisto) 후 4막 균열 GUILD_ABYSS_RIFT 정상 허용', afterAct3_rift.ok === true);
+
+  // 7-4) 구세이브 확정 backfill — clears 가 없어도 실제 층 정화 기록(floorClears)이 있으면 그 단계까지 관문 원장을 채운다
+  const syncWith = (dg) => {
+    const g = { b5: { townField: createTownFieldState() }, abyss: { highestCleared: 0 } };
+    batch5SyncTownProgress(g, { rpg: { dungeon: dg } });
+    return g.b5.townField.defeatedBosses.slice();
+  };
+  check('backfill: 기록 없음(clears 0·floorClears 0) → 아무것도 지급하지 않음', JSON.stringify(syncWith({ clears: 0, floorClears: { 1: 0, 2: 0, 3: 0 } })) === '[]');
+  check('backfill: floorClears[1]>0 → boss_andariel 채움(1막 완료 확정)', JSON.stringify(syncWith({ clears: 0, floorClears: { 1: 1, 2: 0, 3: 0 } })) === JSON.stringify(['boss_andariel']));
+  check('backfill: floorClears[2]>0 → boss_andariel·boss_duriel 채움(2막 완료 확정)', JSON.stringify(syncWith({ clears: 0, floorClears: { 1: 1, 2: 1, 3: 0 } })) === JSON.stringify(['boss_andariel', 'boss_duriel']));
+  check('backfill: clears>0 → 세 보스 모두(기존 동작 유지)', JSON.stringify(syncWith({ clears: 1, floorClears: { 1: 0, 2: 0, 3: 0 } })) === JSON.stringify(['boss_andariel', 'boss_duriel', 'boss_mephisto']));
+  {
+    const tf = createTownFieldState();
+    const g = { b5: { townField: tf }, abyss: { highestCleared: 0 } };
+    batch5SyncTownProgress(g, { rpg: { dungeon: { clears: 0, floorClears: { 1: 1, 2: 0, 3: 0 } } } });
+    const prog = batch5ActProgress(g);
+    check('backfill 후 진행도: ACT II 해금 · ACT III 은 아직 잠금', prog[1].unlocked === true && prog[2].unlocked === false);
+  }
 }
 
 console.log('\n' + (fail === 0 ? 'ALL PASS' : 'FAILED') + ' — PASS ' + pass + ' / FAIL ' + fail);

@@ -831,6 +831,9 @@ function actMapGo(act) {
   // ?v=89 (M10) — 이전 막을 완료하기 전에는 다음 막(2·3막·균열)으로 직행할 수 없다. 해금 원천은 야외 필드 관문과 같은 b5.townField 다.
   const lock = Act1FixV89.actLockState(GuildModules.batch5ActProgress(GuildModules.guildOf(st)), act, { currentFloor: curFloor });
   if (lock.locked) { env.toast?.(lock.message); return lock.message; }
+  // ?v=89 (M10) — 진행 중인 잠금 액트의 현재 층(구세이브)은 '다시 도전'도 새 원정을 열지 않는다: 거점 경유 DUNGEON_WARP 는 fsm 권위 게이트가 거부하므로
+  //   지금 층에서 계속 진행(resume)만 허용하고 모달만 닫는다.
+  if (lock.alreadyThere) { closeModal(); env.toast?.('이미 진행 중인 원정입니다 — 현재 층에서 계속 진행하세요.'); return '이미 진행 중인 원정입니다 — 현재 층에서 계속 진행하세요.'; }
   if (act === 'act4') {
     closeModal();
     if (curFloor !== 0) env.dispatch({ type: 'DUNGEON_TO_VILLAGE' });

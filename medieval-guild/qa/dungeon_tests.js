@@ -43,6 +43,19 @@ export async function runDungeonTests() {
   const fresh = (seed = 777) => { const s = createInitialState(seed, ctx); return reduce(s, { type: 'START_GAME' }, ctx).state; };
   const go = (s, intent) => { const r = reduce(s, intent, ctx); ok(r.ok, '전이 거부: ' + intent.type + ' / ' + (r.reason || '')); return { s: r.state, e: r.effects || [], r }; };
   const enterVillage = (seed = 777) => go(fresh(seed), { type: 'ENTER_DUNGEON', village: true });
+  // ?v=89 (M10) — fsm DUNGEON_WARP·GUILD_ABYSS_RIFT 권위 상태 게이트 도입: 직접 2·3층 워프(또는 균열)를 쓰는 QA 는
+  //   명시적 진행도 fixture(관문 원장 b5.townField.defeatedBosses 에 실제 처치 순서대로 기록)를 먼저 세운다.
+  //   upTo: 0=없음 · 1=boss_andariel(1막 완료) · 2=+boss_duriel(2막 완료) · 3=+boss_mephisto(3막 완료=균열 해금)
+  const grantGate = (s, upTo) => {
+    const chain = ['boss_andariel', 'boss_duriel', 'boss_mephisto'];
+    const n = Math.max(0, Math.min(chain.length, Math.floor(Number(upTo) || 0)));
+    const g = Rules.GuildModules.guildOf(s);
+    for (let i = 0; i < n; i += 1) Rules.GuildModules.batch5RecordActBoss(g, chain[i]);
+    s.rpg.guild = g;
+    return s;
+  };
+  // ?v=89 (M10) — 3층 보스 레이드 직행(ENTER_DUNGEON raid:true)도 fsm ACT 잠금 게이트 대상: 1·2막 완료 fixture 를 세우고 입장한다.
+  const freshRaid = (seed = 777) => go(grantGate(fresh(seed), 2), { type: 'ENTER_DUNGEON', raid: true }).s;
 
   /* ── 1. 스키마·기본 상태 ───────────────────────────── */
   test('D01 스키마 — 6슬롯·인벤토리·강화석·최고층 초기값', () => {
@@ -242,7 +255,7 @@ export async function runDungeonTests() {
     r.rpg.guild.roster.lia = true; r.rpg.guild.roster.korban = true;
     eq(Rules.activeExtraAllies(r).length, 0, '일반 층 — 기본 동료 미합류');
     // 3층 보스 레이드 — 빈 자리 2칸을 리아·코르반이 채운다
-    r = go(fresh(777), { type: 'ENTER_DUNGEON', raid: true }).s;
+    r = freshRaid(777);
     eq(r.rpg.guild.roster.lia, true); eq(r.rpg.guild.roster.korban, true);
     const raidAll = Rules.activeExtraAllies(r);
     eq(raidAll.length, 2); eq(raidAll.map((x) => x.id).join(','), 'lia,korban');
@@ -282,7 +295,7 @@ export async function runDungeonTests() {
     ok(d.s.rpg.dungeon.story.unseen.includes('floor1_enter'));
   });
   test('D25 ENTER_DUNGEON raid — 3층·bestFloor 3·레이드 기본 동료 합류·발렌은 재도전 시 합류·보스 조우 서사', () => {
-    const r = go(fresh(779), { type: 'ENTER_DUNGEON', raid: true });
+    const r = go(grantGate(fresh(779), 2), { type: 'ENTER_DUNGEON', raid: true });
     eq(r.s.phase, 'DUNGEON'); eq(r.s.rpg.dungeon.activeRun.floor, 3);
     eq(r.s.rpg.dungeon.bestFloor, 3);
     eq(r.s.rpg.dungeon.comp.joined.valen, false, '첫 3층 진입만으로는 발렌 미합류');
@@ -329,6 +342,7 @@ export async function runDungeonTests() {
   });
   test('D30 2층 1회 전멸 → 세라 아직 미합류 / 3층 진입 → 기본 동료 합류·발렌은 돌파 후 재도전', () => {
     let s = enterVillage(784).s;
+    grantGate(s, 1); // ?v=89 M10 픽스처 — 1막 완료(boss_andariel) 기록 후 2층 직행
     const w2 = go(s, { type: 'DUNGEON_WARP', floor: 2 }); s = w2.s;
     eq(Rules.floorClearTarget(2), 24, '2층 24마리');
     for (let i = 0; i < Rules.floorClearTarget(2); i++) s = go(s, { type: 'DUNGEON_KILL', enemyType: 'corrupted_demon', killId: 'f2_' + i }).s;
@@ -341,7 +355,7 @@ export async function runDungeonTests() {
     eq(w3.s.rpg.dungeon.activeRun.floor, 3);
   });
   test('D31 DUNGEON_VICTORY — 전설 자동 획득·은화 +600·신뢰/위압 +8·클리어 수', () => {
-    let s = go(fresh(785), { type: 'ENTER_DUNGEON', raid: true }).s;
+    let s = freshRaid(785);
     s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'boss1' }).s;
     ok(s.rpg.dungeon.activeRun.pendingDrops.some((d) => d.grade === 'legendary'));
     const before = { silver: s.silver, trust: s.trust, awe: s.awe };
@@ -357,7 +371,7 @@ export async function runDungeonTests() {
     ok(s.rpg.dungeon.story.unseen.includes('ending_cleanse'));
   });
   test('D31b 핫픽스 — 보스 격파 후 직접 주운 전리품도 BOSS SLAIN 정산 목록(victoryDrops)에 누락 없이 누적', () => {
-    let s = go(fresh(790), { type: 'ENTER_DUNGEON', raid: true }).s;
+    let s = freshRaid(790);
     s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'boss_pick_1' }).s;
     const run0 = s.rpg.dungeon.activeRun;
     ok(run0.bossDefeated && !run0.victory && run0.victoryDrops.length === 0, '격파 직후 정산 목록 비어 있음 · 자동 승리 아님');
@@ -431,7 +445,7 @@ export async function runDungeonTests() {
   test('D31d 핫픽스(#169 후속) — 보스 미수령 전리품 1개: 이어하기 2회에도 소실 없이 정확히 1회만 복구', () => {
     cleanSaveSlots();
     try {
-      let s = go(fresh(794), { type: 'ENTER_DUNGEON', raid: true }).s;
+      let s = freshRaid(794);
       s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'cont-miss-1' }).s;
       const run0 = s.rpg.dungeon.activeRun;
       ok(run0.bossDefeated && !run0.victory, '보스 격파 · 승리 정산 전');
@@ -474,7 +488,7 @@ export async function runDungeonTests() {
   test('D31e 핫픽스(#169 후속) — 일부 수령(2개 중 1개) 후 이어하기 2회: 남은 1개만 복구 · 받은 1개 중복 0', () => {
     cleanSaveSlots();
     try {
-      let s = go(fresh(795), { type: 'ENTER_DUNGEON', raid: true }).s;
+      let s = freshRaid(795);
       s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'cont-part-k1' }).s;
       s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'cont-part-boss' }).s;
       eq(s.rpg.dungeon.activeRun.pendingDrops.length, 2, '바닥 드롭 2개');
@@ -507,7 +521,7 @@ export async function runDungeonTests() {
   test('D31f 핫픽스(#169 후속) — 전부 수령(2개 중 2개) 후 이어하기 2회: 추가 지급 0 · 중복 0', () => {
     cleanSaveSlots();
     try {
-      let s = go(fresh(796), { type: 'ENTER_DUNGEON', raid: true }).s;
+      let s = freshRaid(796);
       s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'cont-all-k1' }).s;
       s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'cont-all-boss' }).s;
       const drops = [...s.rpg.dungeon.activeRun.pendingDrops];
@@ -537,7 +551,7 @@ export async function runDungeonTests() {
   test('D31g 핫픽스(#169 후속) — 손상 저장(이미 받은 dropId 가 pendingDrops 에 중복)도 이어하기가 재지급하지 않는다', () => {
     cleanSaveSlots();
     try {
-      let s = go(fresh(797), { type: 'ENTER_DUNGEON', raid: true }).s;
+      let s = freshRaid(797);
       s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'cont-dup-k1' }).s;
       s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'cont-dup-boss' }).s;
       const first = s.rpg.dungeon.activeRun.pendingDrops[0];
@@ -563,7 +577,7 @@ export async function runDungeonTests() {
     : (v && typeof v === 'object' ? '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}' : JSON.stringify(v));
   const withoutActiveRun = (st) => { const x = JSON.parse(JSON.stringify(st)); x.rpg.dungeon.activeRun = null; return x; };
   const bossSave = (seed, k1, bossKill) => {
-    let s = go(fresh(seed), { type: 'ENTER_DUNGEON', raid: true }).s;
+    let s = freshRaid(seed);
     s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: k1 }).s;
     return go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: bossKill }).s;
   };
@@ -675,13 +689,13 @@ export async function runDungeonTests() {
     cleanSaveSlots();
     try {
       // 원정 A — 보스 미수령 d1(12 은화) 이 영수증에 남은 상태(이전 복구 실패 영수증)
-      let a = go(fresh(800), { type: 'ENTER_DUNGEON', raid: true }).s;
+      let a = freshRaid(800);
       a = go(a, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'cross-a-boss' }).s;
       const runA = a.rpg.dungeon.activeRun;
       const d1A = { ...runA.pendingDrops[0], id: 'd1', enemyType: 'azgorath', silver: 12, stones: 0, itemId: null, grade: null };
       delete d1A.legend; delete d1A.gemId;
       // 원정 B — 새 원정에서 보스 미수령 d1(34 은화)
-      let b = go(fresh(801), { type: 'ENTER_DUNGEON', raid: true }).s;
+      let b = freshRaid(801);
       b = go(b, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'cross-b-boss' }).s;
       const runB = b.rpg.dungeon.activeRun;
       ok(runA.id !== runB.id, '원정 A·B id 다름');
@@ -713,7 +727,7 @@ export async function runDungeonTests() {
   test('D31j2 핫픽스(Dot #185 재검수 1) — 구세이브 단일 pendingLootReceipt 저장 호환: 목록으로 이관·영수증 지급 기록 존중·정확히 1회 복구', () => {
     cleanSaveSlots();
     try {
-      let s = go(fresh(803), { type: 'ENTER_DUNGEON', raid: true }).s;
+      let s = freshRaid(803);
       s = go(s, { type: 'DUNGEON_TO_VILLAGE' }).s;
       s.rpg.dungeon.pendingLootReceipts = [];
       s.rpg.dungeon.pendingLootReceipt = {
@@ -823,7 +837,7 @@ export async function runDungeonTests() {
       const runs = capBossRuns(N);
       eq(new Set(runs.map((r) => r.id)).size, N, '원정 id 21개 모두 다름');
       // 거점 마을 원정(이어하기 복구 경로)이 activeRun 인 상태에 미수령 드롭 영수증 21건 + 미정산 승리 영수증 21건을 적재한다.
-      let base = go(fresh(899), { type: 'ENTER_DUNGEON', raid: true }).s;
+      let base = freshRaid(899);
       base = go(base, { type: 'DUNGEON_TO_VILLAGE' }).s;
       const dgRaw = JSON.parse(JSON.stringify(base.rpg.dungeon));
       const lootSum = runs.reduce((sum, _, idx) => sum + (100 + idx + 1), 0); // 101..121 = 2331
@@ -950,7 +964,7 @@ export async function runDungeonTests() {
     } finally { cleanSaveSlots(); }
   });
   test('D32 DUNGEON_NEXT_RUN — 새 원정 id · 전리품 초기화', () => {
-    const v = go(fresh(786), { type: 'ENTER_DUNGEON', raid: true }).s;
+    const v = freshRaid(786);
     let s = go(go(v, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'b' }).s, { type: 'DUNGEON_VICTORY' }).s;
     const oldId = s.rpg.dungeon.activeRun.id;
     const n = go(s, { type: 'DUNGEON_NEXT_RUN' });
@@ -965,7 +979,7 @@ export async function runDungeonTests() {
     eq(d.s.silver, 450);
   });
   test('D34 DUNGEON_EXIT — 세계지도(HUB) 복귀 · bestFloor 갱신', () => {
-    const s = go(fresh(788), { type: 'ENTER_DUNGEON', raid: true }).s;
+    const s = freshRaid(788);
     const ex = go(s, { type: 'DUNGEON_EXIT' });
     eq(ex.s.phase, 'HUB'); eq(ex.s.rpg.dungeon.bestFloor, 3);
     eq(ex.s.rpg.dungeon.activeRun, null);
@@ -977,6 +991,7 @@ export async function runDungeonTests() {
   });
   test('D36 DUNGEON_WARP — 거점 포탈 1·2·3층 이동 · floor 3 은 레이드', () => {
     let s = enterVillage(790).s;
+    grantGate(s, 2); // ?v=89 M10 픽스처 — 1·2막 완료 기록 후 1·2·3층 이동 확인
     const w1 = go(s, { type: 'DUNGEON_WARP', floor: 1 }); eq(w1.s.rpg.dungeon.activeRun.floor, 1);
     const w3 = go(s, { type: 'DUNGEON_WARP', floor: 3 });
     eq(w3.s.rpg.dungeon.activeRun.floor, 3); eq(w3.s.rpg.dungeon.activeRun.origin, 'raid'); eq(w3.s.rpg.dungeon.bestFloor, 3);
@@ -1219,7 +1234,7 @@ export async function runDungeonTests() {
     ok(loot.legend.name && loot.legend.affixes.length === 5 && loot.legend.sockets.length >= 1, '접사 5·소켓');
     ok(loot.gemId && LegendMuse.getGem(loot.gemId), '보석 동반');
     ok(loot.itemId && Rules.getDungeonGear(loot.itemId).grade === 'legendary', '기존 전설 id 유지');
-    let s = go(fresh(804), { type: 'ENTER_DUNGEON', raid: true }).s;
+    let s = freshRaid(804);
     s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'lb1' }).s;
     const drop = s.rpg.dungeon.activeRun.pendingDrops.find((d) => d.legend);
     ok(drop && drop.grade === 'legendary' && drop.itemId === null, '전설 드롭은 뮤즈 인스턴스');
@@ -1450,6 +1465,7 @@ export async function runDungeonTests() {
     const EA = Rules.MUSE.EndgameAbyss;
     ok(!EA.isAbyssUnlocked(Rules.GuildModules.abyssUnlockStateOf(s)), '미해금');
     s.rpg.dungeon.clears = 1;
+    grantGate(s, 3); // ?v=89 M10 픽스처 — 3막 완료(boss_mephisto) 기록 = UI·fsm 균열 ACT 잠금 해금
     ok(EA.isAbyssUnlocked(Rules.GuildModules.abyssUnlockStateOf(s)), '아즈고라스 처치 후 해금');
     ok(reduce(s, { type: 'GUILD_ABYSS_RIFT', stage: 1 }, ctx).ok, '1단계 입장 허용');
     ok(!reduce(s, { type: 'GUILD_ABYSS_RIFT', stage: 3 }, ctx).ok, '3단계 순차 잠금');
@@ -1606,7 +1622,7 @@ export async function runDungeonTests() {
     ok(gr.bouncedGround || pg.y >= 0, '투사체 바닥 바운스/낙하');
   });
   await testAsync('D66 시즌 시련 — DUNGEON_VICTORY 전투 영수증(combat_direct) 원자 정산·멱등·반례', async () => {
-    let s = go(fresh(1610), { type: 'ENTER_DUNGEON', raid: true }).s;
+    let s = freshRaid(1610);
     s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'boss_trial_1' }).s;
     const v = go(s, { type: 'DUNGEON_VICTORY', elapsedSec: 95 });
     s = v.s;
@@ -1620,7 +1636,7 @@ export async function runDungeonTests() {
     ok(dup.alreadyProcessed || dup.alreadyCompleted, '같은 영수증 재처리 차단');
     ok(dup.duplicateRewards.length === 0 || dup.granted.length === 0, '중복 보상 없음');
     // 반례 — 피격 1회 · 물약 1회 · 181초 → 전부 실패
-    let s2 = go(fresh(1611), { type: 'ENTER_DUNGEON', raid: true }).s;
+    let s2 = freshRaid(1611);
     s2 = go(s2, { type: 'DUNGEON_HIT' }).s;
     s2 = go(s2, { type: 'DUNGEON_POTION_USED' }).s;
     eq(s2.rpg.dungeon.activeRun.hitsTaken, 1); eq(s2.rpg.dungeon.activeRun.potionsUsed, 1);
@@ -1647,7 +1663,7 @@ export async function runDungeonTests() {
     h = go(h, { type: 'BUY', good: goodId, qty: 1 }).s;
     ok(h.rpg.guild && FR.getReputation(h.rpg.guild.factions, 'silver_consortium') > before, '거래 평판 상승');
     // 정예 처치 → 잿빛 결사대 / 보스 승리 → 심연 감시자·황실
-    let s = go(fresh(1614), { type: 'ENTER_DUNGEON', raid: true }).s;
+    let s = freshRaid(1614);
     s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_champion', killId: 'rep_elite_1' }).s;
     ok(FR.getReputation(s.rpg.guild.factions, 'ash_alliance') >= 1, '정예 평판');
     s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'rep_boss_1' }).s;
@@ -1838,7 +1854,7 @@ export async function runDungeonTests() {
   await testAsync('D74 180초 시련 핫픽스 — 유효 전투 타이머만 정산(180 통과·181 실패·누락/null/0/음수/문자 건너뛰기·재플레이 중복 없음)', async () => {
     const GM = Rules.GuildModules;
     const raid = (seed) => {
-      let s = go(fresh(seed), { type: 'ENTER_DUNGEON', raid: true }).s;
+      let s = freshRaid(seed);
       return go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'boss_timer_' + seed }).s;
     };
     const ids = (s) => s.rpg.guild.trials.completedTrials.map((e) => (typeof e === 'string' ? e : e.trialId));
@@ -1904,7 +1920,7 @@ export async function runDungeonTests() {
     ok(trBad.results.find((x) => x.trialId === TIME_TRIAL).skipped === true, 'run.elapsedSec 문자열 건너뜀');
 
     // 같은 승리 리플레이(동일 run.id·영수증) 후 중복 지급 없음
-    const base = go(fresh(1743), { type: 'ENTER_DUNGEON', raid: true }).s;
+    const base = freshRaid(1743);
     const v1 = go(go(base, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'boss_dup_play' }).s, { type: 'DUNGEON_VICTORY', elapsedSec: 95 });
     const t1 = v1.s.rpg.guild.trials;
     eq(t1.completedTrials.length, 3, '리플레이 기준 3종 완료');
@@ -2189,7 +2205,9 @@ export async function runDungeonTests() {
   });
 
   test('D82 타운 포탈 — 던전에서 열기→마을 귀환(재진입 대기)→생성 지점 복귀→소모', () => {
-    let s = go(enterVillage(8201).s, { type: 'DUNGEON_WARP', floor: 2 }).s;
+    let s = enterVillage(8201).s;
+    grantGate(s, 1); // ?v=89 M10 픽스처 — 2층 직행 전 1막 완료 기록
+    s = go(s, { type: 'DUNGEON_WARP', floor: 2 }).s;
     const open = go(s, { type: 'GUILD_TOWN_PORTAL', x: 1.5, z: -2.5 });
     eq(open.s.rpg.dungeon.activeRun.floor, 0, '마을 귀환(floor 0)');
     const pb = open.s.rpg.guild.portalBelt;
@@ -2235,6 +2253,7 @@ export async function runDungeonTests() {
   test('D84 난이도 3단 — 잠금 거부·보통 클리어로 악몽 해금·악몽으로 지옥·적 스탯 스케일·건너뛰기 차단', () => {
     const DM = Rules.MUSE.DifficultyModes;
     let s = enterVillage(8401).s;
+    grantGate(s, 2); // ?v=89 M10 픽스처 — 3층 레이드 직행 전 1·2막 완료 기록
     ok(reduce(s, { type: 'GUILD_DIFFICULTY_SET', difficulty: 'nightmare' }, ctx).ok === false, '잠긴 악몽 선택 거부');
     s = go(s, { type: 'GUILD_DIFFICULTY_SET', difficulty: 'normal' }).s;
     // 위조 플래그로 해금 불가
@@ -2781,6 +2800,7 @@ export async function runDungeonTests() {
 
     // ── 본체 보스 격파 — Z1 자동 지급 비활성: 기존 보상만 유지(추가 은화·보너스 토스트·Z1 원장 기록 없음) ──
     const { s: v } = enterVillage(9111);
+    grantGate(v, 2); // ?v=89 M10 픽스처 — 3층 레이드 직행 전 1·2막 완료 기록
     const w = go(v, { type: 'DUNGEON_WARP', floor: 3 }).s;
     ok(w.rpg.guild.b6.bossLoot && typeof w.rpg.guild.b6.bossLoot === 'object', 'bossLoot 상태 생성');
     const before = w.silver;
@@ -3017,7 +3037,7 @@ export async function runDungeonTests() {
       if (k === 'boss') { ok(Math.abs(t.legendary - 0.18) < 1e-12); ok(Math.abs(t.rare - 0.82) < 1e-12); }
     }
     // 최초 아즈고라스 처치 1회 보장 → 이후 반복은 18% (fsm 통합)
-    let s = go(fresh(20261), { type: 'ENTER_DUNGEON', raid: true }).s;
+    let s = freshRaid(20261);
     eq(s.rpg.dungeon.bossFirstKillLegendary, false, '처음엔 미사용');
     s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'bl2-boss-1' }).s;
     eq(s.rpg.dungeon.bossFirstKillLegendary, true, '최초 처치 보장 사용');
@@ -3186,13 +3206,14 @@ export async function runDungeonTests() {
     {
       let sm = JSON.parse(JSON.stringify(sTodo)); sm.rpg.dungeon = normTodo;
       sm = go(sm, { type: 'DUNGEON_TO_VILLAGE' }).s;
+      grantGate(sm, 2); // ?v=89 M10 픽스처 — 구세이브 3층 워프 전 1·2막 완료 기록
       sm = go(sm, { type: 'DUNGEON_WARP', floor: 3 }).s;
       sm = go(sm, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'bl9-todo-boss1' }).s;
       eq(sm.rpg.dungeon.bossFirstKillLegendary, true, '②-b 구세이브 미처치 — 첫 처치 보장 사용');
       ok(sm.rpg.dungeon.activeRun.pendingDrops.some((d) => d.grade === 'legendary'), '②-b 구세이브 미처치 — 첫 처치 전설 확정');
     }
     // ③ 구세이브 처치 완료 — 실제 3층 레이드 승리 세이브에서 새 필드를 지우면(구세이브 모양) true 로 이관
-    let sClear = go(fresh(20302), { type: 'ENTER_DUNGEON', raid: true }).s;
+    let sClear = freshRaid(20302);
     sClear = go(sClear, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'bl9-clear-boss' }).s;
     sClear = go(sClear, { type: 'DUNGEON_VICTORY' }).s;
     eq(sClear.rpg.dungeon.clears, 1, '전제 — 아즈고라스 처치 1회');
@@ -3215,6 +3236,7 @@ export async function runDungeonTests() {
     {
       let sr = JSON.parse(JSON.stringify(sClear)); sr.rpg.dungeon = JSON.parse(JSON.stringify(normClear));
       sr = go(sr, { type: 'DUNGEON_TO_VILLAGE' }).s;
+      grantGate(sr, 2); // ?v=89 M10 픽스처 — 구세이브 3층 재도전 워프 전 1·2막 완료 기록
       sr = go(sr, { type: 'DUNGEON_WARP', floor: 3 }).s;
       let rare = 0, legend = 0;
       for (let i = 0; i < 20; i += 1) {
@@ -3246,6 +3268,7 @@ export async function runDungeonTests() {
       const stTodo = JSON.parse(JSON.stringify(sTodo)); stTodo.rpg.dungeon = JSON.parse(JSON.stringify(normTodo));
       Save.save(stTodo); const reloadTodo = Save.load();
       let sm2 = reloadTodo; sm2 = go(sm2, { type: 'DUNGEON_TO_VILLAGE' }).s;
+      grantGate(sm2, 2); // ?v=89 M10 픽스처 — 구세이브 3층 워프 전 1·2막 완료 기록
       sm2 = go(sm2, { type: 'DUNGEON_WARP', floor: 3 }).s;
       sm2 = go(sm2, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'bl9-todo-boss2' }).s;
       eq(Schema.normalizeDungeon(reloadTodo.rpg.dungeon).bossFirstKillLegendary, false, '④ 구세이브 미처치 — 재접속 후 false 유지');

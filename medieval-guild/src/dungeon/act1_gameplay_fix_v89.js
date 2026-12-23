@@ -34,7 +34,9 @@ function lockResult(def, extra) {
 /** 액트 지도 직행 잠금 판정(순수).
  *  progress : GuildModules.batch5ActProgress(guild) 결과 배열([{act, unlocked, ...}])
  *  actId    : 'act1' | 'act2' | 'act3' | 'act4'
- *  opts.currentFloor : 지금 진행 중인 던전 층(이미 그 층에 있으면 잠금으로 막지 않는다 — 진행 중인 원정을 되돌리지 않기 위해)
+ *  opts.currentFloor : 지금 진행 중인 던전 층. 잠금 액트라도 이미 그 층에 있으면 alreadyThere 로 표시해
+ *                      현재 원정을 계속 진행(resume)할 수 있게 한다 — 새 원정(WARP)은 아니다.
+ *                      fsm DUNGEON_WARP 권위 게이트는 거점(floor 0)에서만 실행되므로 이 예외로 새 원정을 열 수 없다.
  *  반환 { actId, locked, allowed, message, unlockAct, requiredBossId, requiredBossName, alreadyThere? } */
 export function actLockState(progress, actId, opts) {
   const def = ACT_LOCK_TABLE[actId] || null;
@@ -51,7 +53,7 @@ export function actLockState(progress, actId, opts) {
   });
 }
 
-/** 던전 포탈 층 선택(1·2·3층) 잠금 판정 — 액트 지도와 같은 게이트를 쓴다. */
+/** 던전 포탈 층 선택(1·2·3층) 잠금 판정 — 액트 지도·fsm DUNGEON_WARP 권위 게이트와 같은 게이트를 쓴다. */
 export function floorLockState(progress, floor) {
   const f = Math.floor(Number(floor) || 0);
   const actId = FLOOR_TO_ACT[f] || null;
