@@ -11,4 +11,6 @@ Host gates owned by CHOCO: cap=0 preserved; composer owned-pass disposal 100 cyc
 ## DOT HOLD remediation
 The runner appends a random per-run marker only after the fixture has completed and the browser document URL matches the exact staged file. It accepts only the complete serialized HTML document grammar (empty head, one marked body containing plain result text); comments, scripts, duplicate bodies, wrong/missing marker and unmatched version/count fail. Git, generator and browser subprocess timeout, spawn error, signal and exit status are recorded separately. This is evidence from trusted pinned fixtures, not a sandbox or attestation of physical GPU hardware. Actual Chromium verification still required.
 
-Volume fixture now includes six invalid-uniform and six non-square edge-aware upsample cases (103 expected checks, not executed GPU evidence). Depth-aware helper is not full game composition.
+Volume fixture now includes six invalid-uniform and six non-square edge-aware upsample cases (125 expected checks, not executed GPU evidence). Depth-aware helper is not full game composition.
+
+Volume exact integer source-pixel mapping and five generation-to-upsample regression dimensions added. Browser run still pending.
