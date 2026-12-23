@@ -729,15 +729,19 @@ export function createChocoGoddess(opts = {}) {
   /* ── v4.3 — 360° 방향 아틀라스 빌보드 초코 여신 (기본) ──
      6×6 그리드 · 36방향 10° 간격 · 셀 512×512(전체 3072² WebP 알파 · 1.49MB).
      · 가로로 살짝 말린 곡면 아치(CylinderGeometry 앞면 호 ≈ 50°) — 쿼터뷰에서도 종이 판때기가 아닌 둥근 볼륨감.
-     · 카메라 수평 방위각(atan2(cam.x - npc.x, cam.z - npc.z))에 따라 36방향 셀 UV(offset/repeat)를 실시간 전환.
+     · v89b — 빌보드 홀더 회전과 방향 셀 선택을 분리한다. 여신의 월드 정면은 GODDESS_FIXED_DEG(34°)로 고정하고,
+       · 홀더(50° 곡면 아치 · FrontSide)는 항상 카메라를 향하도록 회전시켜 정면/±90°/180° 어디서도 절단(사라짐)이 없다.
+       · 방향 셀 k 만 고정 월드 정면 기준 상대 카메라 방위각(camYaw − GODDESS_FIXED_DEG)으로 고른다(0°=정면·90°=좌측면·180°=후면·270°=우측면).
+       · 그래서 카메라를 돌려도 여신이 제자리에서 빙빙 도는 느낌 없이 그 방향의 모습을 보여 주고, 단순 DoubleSide(뒷면에 앞얼굴 뒤집힘)는 쓰지 않는다.
      · 진한 발밑 접지 그림자 + 금빛 오라 링 + 미세 부유/숨쉬기 + 주변광 톤 맞춤(버텍스 셰이드 + 따뜻한 틴트).
      · opts.glbUrl 을 명시한 레거시 경로(qa/town_goddess_glb_test.html)만 예전 GLB 로더를 그대로 쓴다. */
   const ATLAS_URL = opts.atlasUrl || new URL('../../assets/choko_goddess_atlas36.webp', import.meta.url).href;
   const ATLAS_GRID = 6;
-  const ATLAS_STEP = 10;                       // 방향 간격(도) — k=0 → 0° 정면, k=9 → 90° 좌측면, k=18 → 180° 후면
+  const ATLAS_STEP = 10;                       // 방향 간격(도) — 상대 방위 0°=정면(k=0), 90°=좌측면(k=9), 180°=후면(k=18), 270°=우측면(k=27)
   const ATLAS_W = 2.76, ATLAS_H = 2.76;        // v4.3c — 지훈님 지시로 1.35배 확대(셀 512px 정사각 → 약 2.76m, 발바닥 기준선 503/512)
   const ATLAS_ARC = Math.PI * 0.28;            // 앞면 호 ≈ 50°
   const ATLAS_R = ATLAS_W / ATLAS_ARC;
+  const GODDESS_FIXED_DEG = 34.0;              // 여신의 고정 월드 정면 방위(도) — 카메라 방위가 이 각도일 때 정면 셀 k=0 을 보여 준다
   const atlasHolder = new THREE.Group(); atlasHolder.name = 'Choco_Atlas_Holder'; root.add(atlasHolder);
   const atlasArcGeo = new THREE.CylinderGeometry(ATLAS_R, ATLAS_R, ATLAS_H, 12, 1, true, -ATLAS_ARC / 2, ATLAS_ARC);
   {
@@ -755,7 +759,7 @@ export function createChocoGoddess(opts = {}) {
   }
   const atlasMat = new THREE.MeshBasicMaterial({ name: 'choco_atlas_arc', transparent: true, alphaTest: 0.05, depthWrite: true, side: THREE.FrontSide, vertexColors: true, color: 0xf3e2d4, opacity: 1.0 });
   atlasMat.userData.ownMaterial = true;
-  const atlas = { loaded: false, failed: false, disposed: false, url: ATLAS_URL, tex: null, texSize: 0, mesh: null, geo: atlasArcGeo, mat: atlasMat, k: -1, deg: 34, targetDeg: 34, smoothDeg: 34, cells: 36, grid: ATLAS_GRID, step: ATLAS_STEP, tris: 24, arcDeg: Math.round(ATLAS_ARC * 180 / Math.PI), height: ATLAS_H };
+  const atlas = { loaded: false, failed: false, disposed: false, url: ATLAS_URL, tex: null, texSize: 0, mesh: null, geo: atlasArcGeo, mat: atlasMat, k: -1, deg: 0, targetDeg: 0, smoothDeg: 0, relDeg: 0, camAzDeg: GODDESS_FIXED_DEG, cells: 36, grid: ATLAS_GRID, step: ATLAS_STEP, tris: 24, arcDeg: Math.round(ATLAS_ARC * 180 / Math.PI), height: ATLAS_H };
 
   // ── 발밑 진한 접지 그림자(Contact Shadow) + 은은한 금빛·연분홍 바닥 오라(기존 룬 아우라 링과 함께) ──
   const contactTex = ownedCanvasTexture(radialGlowCanvas(128, [[0, 'rgba(0,0,0,0.95)'], [0.40, 'rgba(0,0,0,0.66)'], [0.76, 'rgba(0,0,0,0.20)'], [1, 'rgba(0,0,0,0)']]), true);
@@ -890,7 +894,7 @@ export function createChocoGoddess(opts = {}) {
         atlasHolder.add(mesh);
         hideProceduralBody();
         atlas.tex = gpuTex; atlas.mesh = mesh; atlas.loaded = true;
-        atlas.k = 0; atlas.smoothDeg = 34; atlas.deg = 34;
+        atlas.k = 0; atlas.deg = 0; atlas.targetDeg = 0; atlas.smoothDeg = 0; atlas.relDeg = 0; atlas.camAzDeg = GODDESS_FIXED_DEG;
         try { stats.tris = Math.round((stats.tris || 0) + atlas.tris); handle.tris = stats.tris; } catch (e) { /* */ }
         finishReady();
       }, undefined, function () { if (!atlas.disposed) atlas.failed = true; finishReady(); });
@@ -898,10 +902,11 @@ export function createChocoGoddess(opts = {}) {
   }
 
   let lastBurst = 0;
-  // ?v=89 — 여신은 성소 단상 위에서 고정 정면. 카메라(플레이어) 이동을 따라 방향 셀과 홀더 요를 돌리던
-  //  "빙빙 도는" 빌보드 추적을 끄고, 광장 남쪽 기본 진입 시점의 정면 3/4(아틀라스 셀 k=3)로 고정한다.
-  //  (실플레이 제보: "여신은 이동할때마다 왜 같이 빙빙도나") — 이제 부유·숨쉬기·축복 표정만 움직인다.
-  const GODDESS_FIXED_DEG = 34.0;
+  // ?v=89 — 실플레이 제보("여신은 이동할때마다 왜 같이 빙빙도나")로 카메라 추적을 끄면서 셀과 홀더를 34°(k=3)에 둘 다 고정했다.
+  //  그러자 50° FrontSide 곡면 아치가 124°/214°/304° 시점에서 뒤를 보여 절단 → 여신이 사라지는 회귀(DOT HOLD).
+  // ?v=89b — 홀더(빌보드)와 방향 셀을 분리: 월드 정면은 GODDESS_FIXED_DEG(34°)에 고정, 홀더는 항상 카메라를 향하고,
+  //  셀 k 만 고정 월드 정면 기준 상대 카메라 방위각(camAz − GODDESS_FIXED_DEG)으로 계산한다.
+  const _atlasWorld = new THREE.Vector3();
   function update(t, dt, camera) {
     let r;
     if (state.anim === 'bless') r = poseBless(t - state.t0);
@@ -909,20 +914,34 @@ export function createChocoGoddess(opts = {}) {
     lastBurst = r.burst;
     updateFx(t, dt || 0.016, r);
     if (atlas.loaded && atlas.tex) {
-      // 360° 아틀라스 — 방향 셀을 카메라 추적 없이 고정(34° = 셀 k=3). deg·targetDeg·k·홀더 요 는 시간에 따라 변하지 않는다.
-      atlas.targetDeg = GODDESS_FIXED_DEG;
-      atlas.smoothDeg = GODDESS_FIXED_DEG;
-      atlas.deg = GODDESS_FIXED_DEG;
-      const k = ((Math.round(atlas.deg / ATLAS_STEP) % 36) + 36) % 36;
+      // 360° 아틀라스 — 두 회전을 분리한다.
+      //  ① 홀더(빌보드)는 항상 카메라를 바라보게 → FrontSide 곡면이 어느 시점에서도 절단되지 않는다.
+      //  ② 방향 셀 k 는 고정 월드 정면(GODDESS_FIXED_DEG) 기준 상대 카메라 방위각으로 → 여신의 월드 방향은 제자리 고정.
+      let camAz = atlas.camAzDeg;
+      if (camera && camera.position) {
+        try {
+          root.updateWorldMatrix(true, false);
+          root.getWorldPosition(_atlasWorld);
+          camAz = Math.atan2(camera.position.x - _atlasWorld.x, camera.position.z - _atlasWorld.z) * 180 / Math.PI;
+          camAz = ((camAz % 360) + 360) % 360;
+          atlas.camAzDeg = camAz;
+        } catch (e) { camAz = atlas.camAzDeg; }
+      }
+      const relDeg = (((camAz - GODDESS_FIXED_DEG) % 360) + 360) % 360;
+      atlas.targetDeg = relDeg;
+      atlas.smoothDeg = relDeg;
+      atlas.deg = relDeg;
+      atlas.relDeg = relDeg;
+      const k = ((Math.round(relDeg / ATLAS_STEP) % 36) + 36) % 36;
       if (k !== atlas.k) {
         atlas.k = k;
         const col = k % ATLAS_GRID, row = Math.floor(k / ATLAS_GRID);
         atlas.tex.offset.set(col / ATLAS_GRID, 1 - (row + 1) / ATLAS_GRID);   // flipY 기준 셀 UV
       }
-      // 곡면 아치의 볼록한 이미지 앞면(+Z)이 고정 정면을 항상 향하도록 홀더 요를 한 번만 맞춘다(루트 회전 보정 — 상수)
+      // 빌보드 홀더 — 곡면 아치의 볼록한 이미지 앞면(+Z)이 항상 카메라를 향하도록(루트 월드 요 보정 — FrontSide 절단 방지)
       let rootYaw = 0; let pp = root;
       while (pp) { if (pp.rotation) rootYaw += pp.rotation.y; pp = pp.parent; }
-      atlasHolder.rotation.y = (atlas.deg * Math.PI / 180) - rootYaw;
+      atlasHolder.rotation.y = (camAz * Math.PI / 180) - rootYaw;
       // 미세 부유·숨쉬기(+축복 시 솟구침)
       const float = 0.035 * (1 - Math.cos(t * 1.15)) * 0.5 + 0.14 * r.burst;
       atlasHolder.position.y = 0.02 + float;

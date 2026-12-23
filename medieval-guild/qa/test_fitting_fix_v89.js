@@ -7,13 +7,13 @@
 //      몸통 실측 범위 안 · NaN 0 · 삼각형 예산 · body 재질 톤 보정(금속도↓ 거칠기↑ 아마 맵) 멱등
 //  · 보스방 프레이밍(dungeon3d.js): BOSS_FOCUS_V89 상수·bossCamFocus 분기·거리/시선/피치 적용, 야외/실내 기본값 불변
 //  · 격리: 금지 파일(index.html·CHANGELOG.md·styles/dungeon.css·dungeon_ui.js·darkchoco_v49_bridge.js) 미변경 확인은 git diff 로 별도
-import { createRequire } from 'node:module';
+import { createRequire, register } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { createGeomKit } from '../src/dungeon/ual_pbr_geometry_v48.js';
 import { registerGearVarietyV83, V83_BLOCK } from '../src/dungeon/gear_variety_v83.js';
 import {
   registerNoviceOutfitV89, buildNoviceHarnessV89, tuneNoviceBodyMaterialV89,
-  NOVICE_V89_BLOCK, NOVICE_OUTFIT_V89_SOURCE, NOVICE_OUTFIT_V89_VERSION, noviceMatsV89,
+  NOVICE_V89_BLOCK, NOVICE_OUTFIT_V89_SOURCE, NOVICE_OUTFIT_V89_VERSION, NOVICE_V89_OVERLAP_CONTRACT, noviceMatsV89,
 } from '../src/dungeon/novice_outfit_v89.js';
 
 let pass = 0, fail = 0;
@@ -139,6 +139,13 @@ for (const cls of ['warrior', 'archer', 'mage']) {
     mats.linen.metalness === 0 && mats.linen.roughness >= 0.9 && mats.leather.metalness <= 0.05 && mats.brass.metalness >= 0.8 && mats.linen.side === THREE.DoubleSide,
     { linen: [mats.linen.metalness, mats.linen.roughness], leather: [mats.leather.metalness, mats.leather.roughness], brass: [mats.brass.metalness, mats.brass.roughness] });
   check('재질 캐시 공유(재호출 동일 인스턴스)', noviceMatsV89(THREE, kitBase).linen === mats.linen);
+  // 알려진 중첩 계약 — chest traveler_cloth 와 상반신 튜닉이 겹침을 명시(정리는 후속 PR) · 모듈은 belt 슬롯만 소유
+  check('기본 복장 중첩 계약: traveler_cloth 와 중첩 명시 · belt 슬롯만 소유 · 실측 mesh/tris 일치',
+    NOVICE_V89_OVERLAP_CONTRACT.overlapsWith === 'chest:traveler_cloth' && NOVICE_V89_OVERLAP_CONTRACT.ownedSlot === 'belt'
+    && NOVICE_V89_OVERLAP_CONTRACT.touchingSlots.length === 1 && NOVICE_V89_OVERLAP_CONTRACT.touchingSlots[0] === 'belt'
+    && NOVICE_V89_OVERLAP_CONTRACT.tunicMeshes === bt.meshes && NOVICE_V89_OVERLAP_CONTRACT.tunicTris === bt.tris
+    && NOVICE_V89_OVERLAP_CONTRACT.beltMeshes === bb.meshes && NOVICE_V89_OVERLAP_CONTRACT.beltTris === bb.tris,
+    { c: NOVICE_V89_OVERLAP_CONTRACT, bt: [bt.meshes, bt.tris], bb: [bb.meshes, bb.tris] });
 }
 /* body 재질 톤 보정 */
 {
@@ -187,14 +194,121 @@ for (const cls of ['warrior', 'archer', 'mage']) {
   check('프레이밍 AFTER: 플레이어 머리·발이 화면 안(NDC -0.95 ~ 0.5)', after.pHead > -0.85 && after.pHead < 0.3 && after.pFeet > -0.98, after);
 }
 
-/* ── 4. 초코 여신 고정 정면(town_npcs_v4.js) — 이동할 때마다 빙빙 돌던 카메라 추적 빌보드 제거 ── */
+/* ── 4. 초코 여신 — 고정 월드 정면(34°) + 빌보드 홀더 분리 (DOT HOLD 해소) ──
+ *  · 이전(?v=89): holder 요와 셀 k=3(34°)을 둘 다 고정 → 50° FrontSide 곡면이라 124°/214°/304° 시점에서
+ *    뒤통수를 보여 절단(Raycaster hit 0 = 여신이 사라짐).
+ *  · 수정(?v=89b): 월드 정면은 GODDESS_FIXED_DEG(34°)로 고정하되 ① 홀더(빌보드)는 항상 카메라를 향해 회전,
+ *    ② 방향 셀 k 는 고정 월드 정면 기준 상대 카메라 방위각(camAz − 34°)으로만 계산한다. DoubleSide 금지. */
 {
   const npcSrc = readFileSync(new URL('../src/dungeon/town_npcs_v4.js', import.meta.url), 'utf8');
-  check('여신: 카메라 방위각 추적 제거(atan2(camera−goddess) · _atlasWorld 없음)', !/Math\.atan2\(camera\.position\.x/.test(npcSrc) && !/_atlasWorld/.test(npcSrc));
-  check('여신: GODDESS_FIXED_DEG = 34.0 고정 — targetDeg·smoothDeg·deg 대입', /const GODDESS_FIXED_DEG = 34\.0;/.test(npcSrc) && /atlas\.targetDeg = GODDESS_FIXED_DEG;/.test(npcSrc) && /atlas\.smoothDeg = GODDESS_FIXED_DEG;/.test(npcSrc) && /atlas\.deg = GODDESS_FIXED_DEG;/.test(npcSrc));
-  check('여신: atlas 초기값 deg/targetDeg/smoothDeg 34 · 셀 k=round(34/10)=3', /deg: 34, targetDeg: 34, smoothDeg: 34/.test(npcSrc) && Math.round(34 / 10) % 36 === 3);
-  check('여신: 홀더 요는 고정 deg·루트 회전 보정만 · 부유·숨쉬기 유지', /atlasHolder\.rotation\.y = \(atlas\.deg \* Math\.PI \/ 180\) - rootYaw;/.test(npcSrc) && /const float = 0\.035/.test(npcSrc));
-  check('여신: update 안에서 camera 인자를 더 이상 안 읽는다(추적 코드 부재)', !/dirDeg/.test(npcSrc));
+  check('여신: GODDESS_FIXED_DEG = 34.0 · 상대 방위(camAz − GODDESS_FIXED_DEG)로 셀 k 계산',
+    /const GODDESS_FIXED_DEG = 34\.0;/.test(npcSrc)
+    && /const relDeg = \(\(\(camAz - GODDESS_FIXED_DEG\) % 360\) \+ 360\) % 360;/.test(npcSrc)
+    && /const k = \(\(Math\.round\(relDeg \/ ATLAS_STEP\) % 36\) \+ 36\) % 36;/.test(npcSrc));
+  check('여신: 홀더는 카메라 방위각(atan2(camera−goddess)) 빌보드 · 셀과 분리 · 부유 유지',
+    /Math\.atan2\(camera\.position\.x - _atlasWorld\.x, camera\.position\.z - _atlasWorld\.z\)/.test(npcSrc)
+    && /atlasHolder\.rotation\.y = \(camAz \* Math\.PI \/ 180\) - rootYaw;/.test(npcSrc)
+    && /const float = 0\.035/.test(npcSrc));
+  check('여신: 고정 deg=34 대입 제거 · 곡면은 FrontSide 유지(DoubleSide 금지)',
+    !/atlas\.deg = GODDESS_FIXED_DEG/.test(npcSrc)
+    && /name: 'choco_atlas_arc'[^\n]*side: THREE\.FrontSide/.test(npcSrc)
+    && !/choco_atlas_arc[^\n]*DoubleSide/.test(npcSrc));
+
+  // 실동작 검증 — town_npcs_v4.js 를 Node ESM 어댑터(three → r147 vendor)로 불러 4방위 Raycaster·셀·UV·빌보드를 확인
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    createElement(tag) {
+      if (tag !== 'canvas') return { style: {}, addEventListener() {}, removeEventListener() {}, setAttribute() {} };
+      return { width: 128, height: 128, getContext() { return makeCanvasCtxStub(); } };
+    },
+    createElementNS(ns, tag) { return { tagName: tag, style: {}, addEventListener() {}, removeEventListener() {}, setAttribute() {}, width: 0, height: 0 }; },
+  };
+  function makeCanvasCtxStub() {
+    const grad = { addColorStop() {} };
+    return new Proxy({}, {
+      get(t, p) {
+        if (p === 'createRadialGradient' || p === 'createLinearGradient') return () => grad;
+        if (p === 'createImageData' || p === 'getImageData') return () => ({ data: new Uint8ClampedArray(4) });
+        return () => undefined;
+      },
+      set() { return true; },
+    });
+  }
+  let g = null;
+  try {
+    register(new URL('./three_node_loader_v89.mjs', import.meta.url).href, import.meta.url);
+    const { createChocoGoddess } = await import('../src/dungeon/town_npcs_v4.js');
+    g = createChocoGoddess();
+    const root = g.group;
+    root.position.set(0, 0.43, 0);
+    root.rotation.y = 0.42;                // dungeon3d.js 실제 마을 배치
+    root.updateMatrixWorld(true);
+    // 아틀라스 로드 완료 상태 주입(TextureLoader 는 브라우저 비동기 — Node 테스트에서는 로드된 텍스처로 대체)
+    const fakeTex = new THREE.Texture();
+    fakeTex.repeat.set(1 / 6, 1 / 6);
+    fakeTex.offset.set(0, 1 - 1 / 6);      // k=0 셀 (좌상단)
+    g.atlas.tex = fakeTex; g.atlas.loaded = true;
+    const holder = root.getObjectByName('Choco_Atlas_Holder');
+    const atlasMesh = new THREE.Mesh(g.atlas.geo, g.atlas.mat);
+    atlasMesh.name = 'Choco_Atlas_Arc'; atlasMesh.frustumCulled = false;
+    holder.add(atlasMesh); g.atlas.mesh = atlasMesh;
+    check('여신: 아틀라스 재질 FrontSide · 메시/홀더 연결', g.atlas.mat.side === THREE.FrontSide && holder != null);
+
+    const D2R = Math.PI / 180;
+    const R = 8, CAM_Y = 2.2;
+    function shoot(rootPos, azDeg) {
+      const rad = azDeg * D2R;
+      const cam = new THREE.PerspectiveCamera(50, 1.6, 0.1, 100);
+      cam.position.set(rootPos.x + Math.sin(rad) * R, CAM_Y, rootPos.z + Math.cos(rad) * R);
+      const target = new THREE.Vector3(rootPos.x, rootPos.y + 0.97, rootPos.z);
+      cam.lookAt(target); cam.updateMatrixWorld(true);
+      g.update(1, 1 / 60, cam);
+      root.updateMatrixWorld(true);
+      const dir = target.clone().sub(cam.position).normalize();
+      const hits = new THREE.Raycaster(cam.position.clone(), dir).intersectObject(atlasMesh, false);
+      const fwd = new THREE.Vector3(0, 0, 1).transformDirection(holder.matrixWorld);
+      const holderAz = ((Math.atan2(fwd.x, fwd.z) * 180 / Math.PI) + 360) % 360;
+      return { hits: hits.length, holderAz };
+    }
+    const expected = [[34, 0], [124, 9], [214, 18], [304, 27]];   // [카메라 방위, 기대 셀 k] — 0/90/180/270° 상대
+    for (const [azDeg, expK] of expected) {
+      const r = shoot(root.position, azDeg);
+      const expRel = (azDeg - 34 + 360) % 360;
+      const expCol = expK % 6, expRow = Math.floor(expK / 6);
+      check(`여신 4방위 ${azDeg}°: Raycaster hit > 0 (여신이 보임)`, r.hits > 0, { hits: r.hits, k: g.atlas.k });
+      check(`여신 4방위 ${azDeg}°: 월드 정면 34° 기준 상대 셀 k=${expK} 선택`, g.atlas.k === expK && near(g.atlas.deg, expRel, 1e-6) && near(g.atlas.relDeg, expRel, 1e-6),
+        { k: g.atlas.k, deg: g.atlas.deg, expK, expRel });
+      check(`여신 4방위 ${azDeg}°: 셀 UV offset = (${expCol}/6, 1-${expRow + 1}/6)`,
+        near(fakeTex.offset.x, expCol / 6, 1e-9) && near(fakeTex.offset.y, 1 - (expRow + 1) / 6, 1e-9), { x: fakeTex.offset.x, y: fakeTex.offset.y });
+      check(`여신 4방위 ${azDeg}°: 홀더 빌보드가 카메라 방위(±1°)를 향함`, Math.abs(((r.holderAz - azDeg + 540) % 360) - 180) < 1, { holderAz: +r.holderAz.toFixed(2), azDeg });
+    }
+    // 셀 경계·랩어라운드 — 정면 기준 상대 방위만으로 k 가 정해진다
+    shoot(root.position, 40);   // rel 6° → k=1
+    check('여신: 상대 6°(카메라 40°) → 셀 k=1', g.atlas.k === 1, { k: g.atlas.k, deg: g.atlas.deg });
+    shoot(root.position, 20);   // rel 346° → k=35 (랩어라운드)
+    check('여신: 상대 346°(카메라 20°) → 셀 k=35 (랩어라운드)', g.atlas.k === 35, { k: g.atlas.k, deg: g.atlas.deg });
+    // 36방향 전수 스윕 — 카메라를 10°씩 한 바퀴 돌려도 매번 보이고(절단 0) 셀이 상대 방위를 따라 순환
+    let sweepHits = 0, sweepCells = true;
+    for (let i = 0; i < 36; i++) {
+      const az = (34 + i * 10) % 360;
+      const s = shoot(root.position, az);
+      if (s.hits > 0) sweepHits += 1;
+      if (g.atlas.k !== i) sweepCells = false;
+    }
+    check('여신: 36방향 전수 스윕 Raycaster hit > 0 (36/36)', sweepHits === 36, { sweepHits });
+    check('여신: 36방향 전수 스윕 셀 k = 상대 방위/10 (0..35 순환)', sweepCells);
+    // 루트 회전·위치가 달라도 같은 월드 카메라 방위면 같은 셀 · 여전히 보인다(월드 정면 고정 + 루트 요 보정)
+    root.position.set(4, 0.43, -3);
+    root.rotation.y = 0.85;
+    root.updateMatrixWorld(true);
+    const rr = shoot(root.position, 124);
+    check('여신: 루트를 회전·이동해도 월드 카메라 124° → 셀 k=9 · Raycaster hit > 0 · 빌보드 유지',
+      g.atlas.k === 9 && rr.hits > 0 && Math.abs(((rr.holderAz - 124 + 540) % 360) - 180) < 1,
+      { k: g.atlas.k, hits: rr.hits, holderAz: +rr.holderAz.toFixed(2) });
+  } finally {
+    try { if (g) g.dispose(); } catch (e) { /* noop */ }
+    globalThis.document = prevDoc;
+  }
 }
 
 console.log(fail ? 'FAIL ' + fail + ' / PASS ' + pass : 'TOTAL ' + pass + '/' + (pass + fail) + ' PASS');

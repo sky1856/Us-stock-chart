@@ -13,6 +13,12 @@
 //      'belt' 슬롯 블록 하나(v89_novice_harness)가 튜닉(DEF-spine003)과 벨트·주머니(DEF-hips)를 함께 낸다.
 //  · THREE·G·kit 는 ctx 로 주입(순수 모듈) · Math.random 없음 · DOM 없음 · 결정론.
 //  · 재질은 kit.__v89Mats 캐시 공유 · 텍스처는 kit.mats 의 기존 맵만 재사용(새 로더 없음).
+//  · ⚠ 알려진 중첩(v89 계약 메모 · 정리는 별도 후속 PR): bag_hero_gear_3d.js NOVICE_BASE 는 갑옷 빈 자리에
+//      chest='traveler_cloth'(여행자 천옷 튜닉) + belt='v89_novice_harness'(이 모듈의 튜닉·벨트)를 동시에 부착한다.
+//      → 상반신에서 두 튜닉 메시가 겹친다(이 모듈: 튜닉 20 mesh/3,552 tris + 벨트 48 mesh/2,196 tris).
+//      v89 범위에서는 중첩을 계약으로만 문서화하고(NOVICE_V89_OVERLAP_CONTRACT), 단일 기본 몸통 + 장식(재질별 merge)
+//      으로 정리하는 큰 리팩터링은 별도 PR로 분리한다.
+//  · 슬롯 소유 계약: 이 모듈은 'belt' 슬롯 하나만 소유하며 'chest' 슬롯(traveler_cloth)은 호출 측 소유다 — 건드리지 않는다.
 
 import { createGeomKit } from './ual_pbr_geometry_v48.js';
 
@@ -22,6 +28,16 @@ export const NOVICE_V89_BLOCK = Object.freeze({
   harness: 'v89_novice_harness',
 });
 export const NOVICE_V89_SLOT = 'belt';
+/* v89 알려진 중첩 계약 — NOVICE_BASE(chest traveler_cloth)와 상반신 튜닉이 겹친다.
+ *  정리(단일 기본 몸통+장식 · 재질별 merge)는 별도 후속 PR — 이 모듈은 'belt' 슬롯만 소유한다. */
+export const NOVICE_V89_OVERLAP_CONTRACT = Object.freeze({
+  overlapsWith: 'chest:traveler_cloth',
+  owner: 'bag_hero_gear_3d.js NOVICE_BASE',
+  ownedSlot: 'belt',
+  touchingSlots: Object.freeze(['belt']),
+  tunicMeshes: 20, tunicTris: 3552, beltMeshes: 48, beltTris: 2196,
+  note: 'v89 는 중첩을 계약으로만 명시 · 단일 기본 몸통 정리는 후속 PR',
+});
 
 /* 토르소 단면 프로파일 — gear_variety_v85 / gear_detail_v2 실측과 같은 값(아래 허벅지 위 0.86 ~ 목 1.56). */
 const V89_TX = [[0.86, 0.150], [0.92, 0.158], [0.98, 0.152], [1.04, 0.140], [1.10, 0.136], [1.16, 0.130], [1.20, 0.140], [1.26, 0.148], [1.32, 0.156], [1.38, 0.170], [1.44, 0.176], [1.48, 0.172], [1.51, 0.158], [1.54, 0.118], [1.56, 0.100]];
@@ -287,6 +303,6 @@ export function tuneNoviceBodyMaterialV89(kit) {
 }
 
 export default Object.freeze({
-  NOVICE_OUTFIT_V89_SOURCE, NOVICE_OUTFIT_V89_VERSION, NOVICE_V89_BLOCK, NOVICE_V89_SLOT,
+  NOVICE_OUTFIT_V89_SOURCE, NOVICE_OUTFIT_V89_VERSION, NOVICE_V89_BLOCK, NOVICE_V89_SLOT, NOVICE_V89_OVERLAP_CONTRACT,
   noviceMatsV89, buildNoviceHarnessV89, registerNoviceOutfitV89, tuneNoviceBodyMaterialV89,
 });
