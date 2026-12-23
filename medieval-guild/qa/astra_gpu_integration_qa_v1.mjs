@@ -9,7 +9,7 @@ export const FIXTURES=Object.freeze([
  ['ao_webgl',582,'0ab41cf68246aa32532e3a8ec68ad628dec0d7ed',18,'WebGL 1.0','ff10d6f684dc088e035915138544ca3acd520550','654a20be0a6815ef1338d01fb974612cd824287b',[]],
  ['periodic_material_webgl',583,'e8f62eb17e886905dd192d4388eee3425e3daa32',218,'WebGL 2.0','8738ece340c43745ddd65d769ffa8586c7c736cc','037d44f6c56279e19a9b78c3b1419308eab58d5e',[['astra_periodic_material_v1.mjs','68aa215911b1be506c0d92e0eb2275365d2848ab']]],
  ['ssr_webgl',584,'14f1af70ee3d19964960626f6ce191e66af91118',29,'WebGL 2.0','afc9faec4c4d97a72c553a3cc67f07971133c591','7fe4d96d8e692a10e958926b7f37ff7326ca615a',[]],
- ['volume_webgl',585,'68d9554651f82820a54b052849022cd4f4f76f40',65,'WebGL 2.0','a5a55f794a3efdabe62da2837521413f6b527db2','d1d4befa4ad7c9296c605b117da0cac3650d9f87',[['astra_volumetric_segment_v1.mjs','9df257761285b044b5bd0faf573dc26f797ece8f']]]
+ ['volume_webgl',585,'3b431160004bba9e4dc9250fd11d21f9519adb08',103,'WebGL 2.0','6ff62abbe3e89cea6d14ec67a8eab08f32bd3140','75ab08ff90e6bd4f7242e122061da41a7377c991',[['astra_volumetric_segment_v1.mjs','9df257761285b044b5bd0faf573dc26f797ece8f']]]
 ].map(([name,pr,head,checks,version,source,qa,deps])=>Object.freeze({name,pr,head,checks,version,files:Object.freeze([
  ['medieval-guild/src/dungeon/astra_'+name+'_v1.mjs',source],
  ['medieval-guild/qa/test_astra_'+name+'_v1.mjs',qa],
