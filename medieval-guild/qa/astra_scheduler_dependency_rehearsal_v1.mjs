@@ -25,3 +25,26 @@ export function rehearse(base,candidate){
  eq(s.submit({id:'d0',run:()=>({done:true})}).ok,true);eq(s.runFrame({budgetMs:5}).ran,1);eq(s.inspect().jobs[0].state,'done');
  return checks;
 }
+
+export function verifyInputBoundary(candidate){
+ let checks=0;const eq=(a,b)=>{checks++;if(JSON.stringify(a)!==JSON.stringify(b))throw Error('boundary '+checks);};
+ const throws=f=>{try{f();return false;}catch{return true;}};
+ for(let trial=0;trial<1000;trial++){
+  const s=candidate({now:()=>0,maxDependencyEdges:1}),events=[];let n=0,reads=0;
+  s.submit({id:'p',run(){events.push('p');return {done:++n===2};}});
+  const deps=['p'];for(const k of ['map','slice','some',Symbol.iterator])Object.defineProperty(deps,k,{get(){reads++;throw Error('custom method');}});
+  eq(s.submit({id:'c',deps,priority:10,run(){events.push('c');return {done:true};}}).ok,true);
+  eq(reads,0);deps[0]='changed';
+  eq(s.submit({id:'extra',deps:['p'],run:()=>({done:true})}).reason,'dependency-capacity');
+  s.runFrame({budgetMs:5});eq(events,['p']);s.runFrame({budgetMs:5});eq(events,['p','p']);
+  eq(s.forget('p'),false);s.runFrame({budgetMs:5});eq(events,['p','p','c']);
+  eq(s.forget('c'),true);eq(s.submit({id:'c',deps:['p'],run:()=>({done:true})}).ok,true);
+  s.runFrame({budgetMs:5});eq(s.forget('c'),true);eq(s.forget('p'),true);
+  for(const bad of [Array(1),['p','p'],Object.defineProperty([], '0',{get(){reads++;return 'p';}})]){
+   eq(throws(()=>s.submit({id:'bad',deps:bad,run:()=>({done:true})})),true);
+  }
+  eq(throws(()=>s.submit({get id(){reads++;return 'bad';},run:()=>({done:true})})),true);
+  eq(reads,0);eq(s.inspect().jobs.length,0);
+ }
+ return checks;
+}
