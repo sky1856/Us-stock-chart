@@ -484,6 +484,10 @@ const CSS = `
 .a1v48-root{position:absolute;inset:0;pointer-events:none;z-index:16;font-family:"Noto Serif KR","Noto Sans KR",serif;color:#f0e4cc;}
 .a1v48-chip{position:absolute;left:10px;bottom:132px;width:236px;pointer-events:auto;display:flex;flex-direction:column;gap:3px;padding:6px 9px 7px;background:linear-gradient(180deg,rgba(16,14,12,.90),rgba(8,8,10,.82));border:1px solid #6a5632;border-left:2px solid #c9a54a;border-radius:4px;box-shadow:0 4px 14px rgba(0,0,0,.55);text-align:left;cursor:pointer;font:inherit;color:inherit;}
 .a1v48-chip:hover{border-color:#c9a54a;background:linear-gradient(180deg,rgba(24,20,14,.94),rgba(10,10,12,.86));}
+.a1v48-chip-mini{display:none;align-items:center;gap:4px;font:800 8.5px/1.25 "Noto Serif KR",serif;letter-spacing:.06em;color:#e8d8b2;white-space:nowrap;}
+.a1v48-chip-mini b{color:#ffe0a0;font-weight:800;letter-spacing:0;}
+.a1v48-chip-caret{font-style:normal;color:#c9a54a;font-size:8px;line-height:1;}
+.a1v48-chip-more{display:none;}
 .a1v48-chip-k{display:flex;justify-content:space-between;align-items:center;font:700 8.5px/1 "Noto Serif KR",serif;letter-spacing:.12em;color:#c9a54a;}
 .a1v48-chip-k em{font-style:normal;color:#8f8674;letter-spacing:0;}
 .a1v48-chip-t{font:800 12.5px/1.25 "Noto Serif KR",serif;color:#f6e8cc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -542,7 +546,12 @@ const CSS = `
 .a1v48-toast.on{opacity:1;}
 @media (max-width:1180px){ .a1v48-chip{left:10px;bottom:132px;width:214px;} }
 @media (max-width:960px),(max-height:560px),(pointer:coarse){
-  .a1v48-chip{left:auto;right:6px;top:128px;bottom:auto;width:112px;padding:4px 6px 5px;gap:2px;border-left-width:1px;border-right:2px solid #c9a54a;}
+  .a1v48-chip{left:auto;right:calc(4px + env(safe-area-inset-right,0px));top:calc(104px + env(safe-area-inset-top,0px));bottom:auto;width:auto;min-width:0;max-width:118px;padding:2px 6px 3px;gap:2px;border-left-width:1px;border-right:2px solid #c9a54a;border-left-color:rgba(180,150,80,.55);border-radius:10px;z-index:11;}
+  .a1v48-chip.is-min{width:auto;padding:3px 8px;gap:0;border-radius:999px;}
+  .a1v48-chip.is-min .a1v48-chip-k,.a1v48-chip.is-min .a1v48-chip-t,.a1v48-chip.is-min .a1v48-chip-o,.a1v48-chip.is-min .a1v48-chip-bar,.a1v48-chip.is-min .a1v48-chip-bless,.a1v48-chip.is-min .a1v48-chip-bark,.a1v48-chip.is-min .a1v48-chip-more{display:none;}
+  .a1v48-chip.is-min .a1v48-chip-mini{display:flex;}
+  .a1v48-chip:not(.is-min) .a1v48-chip-mini{display:none;}
+  .a1v48-chip.is-open .a1v48-chip-more{display:block;margin-top:1px;padding-top:3px;border-top:1px solid rgba(200,160,90,.25);font:700 8px/1.3 "Noto Serif KR",serif;color:#ffe0a0;text-align:center;}
   .a1v48-chip-k{font-size:7px;letter-spacing:.06em;}
   .a1v48-chip-t{font-size:9.5px;}
   .a1v48-chip-o{font-size:8px;flex-direction:column;gap:1px;}
@@ -649,13 +658,15 @@ export function initAct1FullBridge(opts = {}) {
   host = document.createElement('div');
   host.id = 'a1v48'; host.className = 'a1v48-root';
   host.innerHTML = `
-    <button type="button" class="a1v48-chip" id="a1v48Chip" aria-label="1막 진행 — 눌러서 스토리·의뢰·지도를 엽니다">
+    <button type="button" class="a1v48-chip is-min" id="a1v48Chip" aria-label="1막 진행 — 눌러서 펼치고, 자세히에서 스토리·의뢰·지도를 엽니다" aria-expanded="false">
+      <span class="a1v48-chip-mini"><span>ACT I</span><b id="a1v48ChipMini">1/10</b><i class="a1v48-chip-caret" aria-hidden="true">▾</i></span>
       <span class="a1v48-chip-k"><span>ACT I · 1막</span><em id="a1v48ChipCh">1/10</em></span>
       <span class="a1v48-chip-t" id="a1v48ChipTitle">여신의 강림</span>
       <span class="a1v48-chip-o"><span id="a1v48ChipObj">여신 성소로 이동</span><b id="a1v48ChipProg"></b></span>
       <span class="a1v48-chip-bar"><u id="a1v48ChipBar" style="width:0%"></u></span>
       <span class="a1v48-chip-bless" id="a1v48ChipBless" hidden></span>
       <span class="a1v48-chip-bark" id="a1v48ChipBark" hidden></span>
+      <span class="a1v48-chip-more" id="a1v48ChipMore">자세히 · 스토리/의뢰/지도 ▸</span>
     </button>
     <div class="a1v48-banner" id="a1v48Banner" hidden></div>
     <div class="a1v48-cut" id="a1v48Cut" hidden>
@@ -669,7 +680,7 @@ export function initAct1FullBridge(opts = {}) {
   const $ = (id) => document.getElementById(id);
   const ui = {
     host, chip: $('a1v48Chip'), chipCh: $('a1v48ChipCh'), chipTitle: $('a1v48ChipTitle'), chipObj: $('a1v48ChipObj'), chipProg: $('a1v48ChipProg'),
-    chipBar: $('a1v48ChipBar'), chipBless: $('a1v48ChipBless'), chipBark: $('a1v48ChipBark'),
+    chipBar: $('a1v48ChipBar'), chipBless: $('a1v48ChipBless'), chipBark: $('a1v48ChipBark'), chipMini: $('a1v48ChipMini'),
     banner: $('a1v48Banner'), cut: $('a1v48Cut'), subWho: $('a1v48SubWho'), subText: $('a1v48SubText'), skip: $('a1v48Skip'),
     modal: $('a1v48Modal'), box: $('a1v48Box'), toast: $('a1v48Toast'),
   };
@@ -696,6 +707,22 @@ export function initAct1FullBridge(opts = {}) {
       coverPrevFrozen = false;
     }
   }
+
+  // ?v=89 — 모바일 가로: 퀘스트 카드는 기본 '완전 접힘 1줄 미니 칩'(ACT I · 7/10 ▾)으로 시작해
+  //   전투 화면·스킬 버튼을 1px도 가리지 않는다. 탭하면 펼침, 다시 탭하거나 바깥을 탭하면 즉시 접힘.
+  let chipExpanded = false;
+  function chipIsCompact() {
+    try { return !!(window.matchMedia && window.matchMedia('(max-width: 960px), (max-height: 560px), (pointer: coarse)').matches); } catch (e) { return false; }
+  }
+  function applyChipMode() {
+    if (!ui.chip) return;
+    const compact = chipIsCompact();
+    const collapsed = compact && !chipExpanded;
+    ui.chip.classList.toggle('is-min', collapsed);
+    ui.chip.classList.toggle('is-open', compact && chipExpanded);
+    ui.chip.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+  }
+  function collapseChip() { if (chipExpanded) { chipExpanded = false; applyChipMode(); } }
 
   let toastT = 0;
   function toast(text) {
@@ -877,13 +904,32 @@ export function initAct1FullBridge(opts = {}) {
   }
 
   /* ── 모달 렌더 ────────────────────────────────────────────────────── */
+  // ?v=89 — 엔딩 5컷 자동 넘김: 예전에는 수동 [계속]만 있었다. 대사 길이에 비례해 넉넉히(6.0~9.5초) 자동 진행하되
+  //   [계속 ▸] 버튼은 그대로 두어 원하면 바로 넘길 수 있다. 모달이 열려 있는 동안 엔진은 일시정지된다.
+  const ENDING_AUTO_MIN_MS = 6000, ENDING_AUTO_MAX_MS = 9500, ENDING_AUTO_PER_CHAR_MS = 55;
+  function endingSceneAutoMs(scene) {
+    const chars = ((scene && scene.lines) || []).join(' ').length;
+    return Math.max(ENDING_AUTO_MIN_MS, Math.min(ENDING_AUTO_MAX_MS, ENDING_AUTO_MIN_MS + Math.round(chars * ENDING_AUTO_PER_CHAR_MS)));
+  }
+  let endingAutoT = 0;
+  function scheduleEndingAuto() {
+    clearTimeout(endingAutoT); endingAutoT = 0;
+    if (!modalState || modalState.kind !== 'ending' || modalState.stage !== 'scene') return;
+    const ms = endingSceneAutoMs(modalState.scene);
+    dbg.endingAutoMs = ms;
+    const scn = modalState.scene;
+    endingAutoT = setTimeout(() => { if (modalState && modalState.kind === 'ending' && modalState.stage === 'scene' && modalState.scene === scn) { try { endingNext(); } catch (e) { /* */ } } }, ms);
+  }
+
   function openModal(state) {
     modalState = state; dbg.modal = state ? state.kind : null;
+    chipExpanded = false; applyChipMode();
     ui.modal.hidden = false;
     renderModal();
   }
   function closeModal(silent) {
     const wasOpen = !!modalState;
+    clearTimeout(endingAutoT); endingAutoT = 0;
     modalState = null; dbg.modal = null;
     ui.modal.hidden = true; ui.box.innerHTML = '';
     if (wasOpen) unfreezeForCover();
@@ -932,6 +978,7 @@ export function initAct1FullBridge(opts = {}) {
       html = renderTrackerPanel(st, L, lv);
     }
     ui.box.innerHTML = html;
+    scheduleEndingAuto();
   }
 
   function renderEnding(M, L) {
@@ -946,7 +993,7 @@ export function initAct1FullBridge(opts = {}) {
       const lines = (sc.lines || []).map((t) => `<div class="a1v48-line"><b>${esc(sc.speaker)}</b><span>${esc(t)}</span></div>`).join('');
       return `<div class="a1v48-k">1막 에필로그 · ${esc(sc.title)}</div><h2>${esc(sc.title)}</h2>
         <div class="a1v48-lines">${lines}</div>
-        <div class="a1v48-foot"><span class="a1v48-fine">${L.endingSeen.length + 1} / ${Ending.ENDING_SCENES.length}</span><button type="button" class="a1v48-btn primary" data-a1="ending-next">계속</button></div>`;
+        <div class="a1v48-foot"><span class="a1v48-fine">${L.endingSeen.length + 1} / ${Ending.ENDING_SCENES.length} · 자동 진행 ${(endingSceneAutoMs(M.scene) / 1000).toFixed(1)}초</span><button type="button" class="a1v48-btn primary" data-a1="ending-next">계속 ▸</button></div>`;
     }
     if (M.stage === 'reward') {
       const p = M.payout || {};
@@ -1502,6 +1549,7 @@ export function initAct1FullBridge(opts = {}) {
     ui.chipObj.textContent = obj;
     ui.chipProg.textContent = prog;
     ui.chipCh.textContent = `${Math.min(idx, 10)}/10 · Lv.${lv}`;
+    if (ui.chipMini) ui.chipMini.textContent = `${Math.min(idx, 10)}/10`;
     ui.chipBar.style.width = Math.max(0, Math.min(100, pct)) + '%';
     ui.chipBless.hidden = !blessName;
     if (blessName) ui.chipBless.textContent = `✦ ${blessName}`;
@@ -1525,7 +1573,21 @@ export function initAct1FullBridge(opts = {}) {
   }
 
   /* ── 입력 이벤트 (칩/모달/컷신) ───────────────────────────────────── */
-  ui.chip.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openTrackerPanel(); });
+  ui.chip.addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const more = e.target && e.target.closest ? e.target.closest('#a1v48ChipMore') : null;
+    if (more) { chipExpanded = false; applyChipMode(); openTrackerPanel(); return; }
+    if (chipIsCompact()) { chipExpanded = !chipExpanded; applyChipMode(); return; }
+    openTrackerPanel();
+  });
+  // 바깥 탭(캡처 단계) → 펼친 퀘스트 카드 즉시 접힘
+  document.addEventListener('pointerdown', (e) => {
+    if (!chipExpanded || !chipIsCompact()) return;
+    if (e.target === ui.chip || (ui.chip.contains && ui.chip.contains(e.target))) return;
+    collapseChip();
+  }, true);
+  window.addEventListener('resize', () => { if (!chipIsCompact() && chipExpanded) chipExpanded = false; applyChipMode(); });
+  applyChipMode();
   ui.skip.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (dbg.cut) finishCutscene(dbg.cut.def, true); });
   ui.modal.addEventListener('click', (e) => {
     const card = e.target.closest('[data-a1]');
@@ -1603,6 +1665,7 @@ export function initAct1FullBridge(opts = {}) {
   const handle = {
     alive: true, version: BRIDGE_VERSION,
     openPanel: () => openTrackerPanel(),
+    endingAutoMs: (scene) => endingSceneAutoMs(scene),
     openShrine: () => openShrinePanel(null),
     openNpc: () => openNpcPanel(),
     openMap: () => openMapPanel(),

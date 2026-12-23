@@ -62,7 +62,7 @@ t('카탈로그 6컷 검증', () => {
   const v = SC.validateCatalog();
   assert.equal(v.ok, true, JSON.stringify(v));
   assert.equal(v.count, 6);
-  assert.ok(v.totalSec > 55 && v.totalSec <= 70, 'totalSec ' + v.totalSec);
+  assert.ok(v.totalSec > 95 && v.totalSec <= 115, 'totalSec ' + v.totalSec);
 });
 t('6컷 순서 = 아르덴 출발 → 황무지 조우 → 카타콤 진입 → 보스 등장 → 격파 → 에필로그', () => {
   assert.deepEqual([...SC.CINEMATIC_IDS], ['arden_departure', 'wasteland_encounter', 'catacomb_entry', 'boss_appearance', 'boss_defeat', 'epilogue']);
@@ -113,7 +113,7 @@ t('검증기: 잘못된 정의를 거부(기간 불일치·자막 겹침·미지
   assert.ok(SC.validateCinematic(bad2).some((e) => e.includes('겹침')));
   const bad3 = { ...base, actions: [{ at: 0, dur: 1, actor: 'hero', motion: 'emerge' }] };
   assert.ok(SC.validateCinematic(bad3).length > 0);
-  assert.ok(SC.validateCinematic({ ...base, actions: [{ at: 9, dur: 3, actor: 'hero', motion: 'gesture' }] }).length > 0);
+  assert.ok(SC.validateCinematic({ ...base, actions: [{ at: base.duration - 1, dur: 3, actor: 'hero', motion: 'gesture' }] }).length > 0);
   assert.equal(SC.validateCinematic(base).length, 0);
   assert.equal(SC.getCinematic('nope'), null);
   assert.equal(SC.getCinematic(null), null);

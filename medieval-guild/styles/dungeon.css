@@ -79,7 +79,7 @@ body.dg-on #toast{z-index:80;}
 .dg-target-track u{display:block; height:100%; background:linear-gradient(180deg,#d84030,#7a1010);}
 
 /* 파티 바 (좌측) */
-.dg-party{position:absolute; left:8px; top:64px; z-index:9; display:flex; flex-direction:column; gap:5px; width:132px;}
+.dg-party{position:absolute; left:8px; top:108px; z-index:9; display:flex; flex-direction:column; gap:5px; width:132px;}
 .dg-pmember{display:flex; align-items:center; gap:5px; background:linear-gradient(90deg, rgba(10,12,16,.88), rgba(10,12,16,.45)); border:1px solid #3a3e4a; border-left:2px solid #6a5a3a; border-radius:3px; padding:3px 5px;}
 .dg-pm-port{width:26px; height:26px; border-radius:3px; overflow:hidden; border:1px solid #6a5a3a; background:#1a1c22; display:flex; align-items:center; justify-content:center; flex:none;}
 .dg-pm-port img{width:100%; height:100%; object-fit:cover;} .dg-pm-port i{font-size:13px; font-style:normal;}
@@ -108,7 +108,9 @@ body.dg-on #toast{z-index:80;}
 .dg-mm-frame{position:absolute; inset:0; border-radius:50%; box-shadow:inset 0 0 12px rgba(0,0,0,.9); border:1px solid rgba(224,179,84,.3); pointer-events:none;}
 .dg-mm-label{position:absolute; left:50%; bottom:2px; transform:translateX(-50%); font:700 8.5px/1 var(--dg-serif); color:#d8c8a4; background:rgba(8,8,10,.8); padding:2px 5px; border-radius:2px; white-space:nowrap; letter-spacing:.02em;}
 
-/* HP / MP 구체 (디아블로 고전) */
+/* HP / MP 구체 (디아블로 고전) — ?v=89 (박지훈 님 지시): 상단 아셀 초상화 옆 HP/MP 바가 같은 정보를 보여줘
+   중복인 하단 빨간 HP 구슬 / 파란 MP 구슬(DOM)을 제거했다. 남은 클래스는 데스크톱·모바일 공통 숨김 가드. */
+.dg-orb{display:none !important;}
 .dg-orb{position:absolute; bottom:8px; z-index:11; width:118px; height:118px; border-radius:50%; overflow:hidden; border:3px solid #2a2620; box-shadow:0 0 0 2px #6a5a3a, inset 0 0 24px rgba(0,0,0,.75), 0 6px 18px rgba(0,0,0,.7);}
 .dg-orb-hp{left:10px; background:radial-gradient(circle at 40% 32%, #3a0a0a, #0e0303 70%);}
 .dg-orb-mp{right:10px; background:radial-gradient(circle at 40% 32%, #0a1440, #03060e 70%);}
@@ -420,7 +422,7 @@ body.is-touch .dg-dodge{display:flex;}
    (env()는 일반 브라우저에선 0px이라 기존 배치에 영향 없음)
    ══════════════════════════════════════════════════════════════ */
 .dg-topbar{padding: calc(6px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) 6px calc(12px + env(safe-area-inset-left, 0px));}
-.dg-party{left: calc(8px + env(safe-area-inset-left, 0px)); top: calc(64px + env(safe-area-inset-top, 0px));}
+.dg-party{left: calc(8px + env(safe-area-inset-left, 0px)); top: calc(108px + env(safe-area-inset-top, 0px));}
 .dg-minimap{right: calc(10px + env(safe-area-inset-right, 0px)); top: calc(44px + env(safe-area-inset-top, 0px));}
 .dg-quest{right: calc(10px + env(safe-area-inset-right, 0px)); top: calc(158px + env(safe-area-inset-top, 0px));}
 .dg-bossbar{top: calc(44px + env(safe-area-inset-top, 0px));}
@@ -579,25 +581,28 @@ body.is-touch .dg-dodge{display:flex;}
    · 좌상단 영웅 초상화+레벨+HP/MP/XP 바 · 우상단 원형 미니맵 + 🗺️ 액트 지도·메뉴
    · 황동/다크골드 베벨 마감 · 모바일에서는 하단 일자형 바/구체를 쓰지 않는다.
    ══════════════════════════════════════════════════════════════════════ */
-.dg-mhud{display:none;}
+/* ?v=89 (박지훈 님 확정 · DOT P0 #7993590242) — 하단 중복 HP/MP 구슬 제거에 맞춰 상단 HP/MP 바(.dg-mhud)를
+   데스크톱(fine pointer · 폭>960 · 높이>560)에서도 항상 표시한다. 데스크톱은 상단바(높이 42px) 바로 아래 좌측
+   (top 48px · left 12px), 파티(top 108px)·초코 가이드(left 148px · top 108px)는 그 아래/오른쪽으로 비켜 겹침 0. */
+.dg-mhud{position:absolute; left:calc(12px + env(safe-area-inset-left,0px)); top:calc(48px + env(safe-area-inset-top,0px)); z-index:14; display:flex; align-items:center; gap:5px; width:206px; pointer-events:none;}
+.dg-mhud-frame{position:relative; width:48px; height:48px; flex:none; border-radius:50%; overflow:visible; border:2px solid #c9a44c; background:radial-gradient(circle at 40% 30%, #3a2e1a, #0c0a06 72%); box-shadow:0 0 0 1px #241808, 0 0 14px rgba(224,179,84,.45), inset 0 0 10px rgba(0,0,0,.85);}
+.dg-mhud-frame img{position:absolute; inset:0; width:100%; height:100%; border-radius:50%; object-fit:cover; object-position:50% 10%; transform:scale(1.18); background:radial-gradient(circle,#2a2418,#0a0806);}
+.dg-mhud-lv{position:absolute; right:-4px; bottom:-4px; padding:1px 4px; border:1px solid #c9a44c; border-radius:9px; background:linear-gradient(180deg,#2a2214,#0e0b06); color:#ffe2a8; font:800 8px/1.3 var(--dg-serif); text-shadow:0 1px 1px #000; white-space:nowrap;}
+.dg-mhud-bars{flex:1; min-width:0; display:flex; flex-direction:column; gap:2px;}
+.dg-mhud-name{display:flex; align-items:baseline; gap:4px; line-height:1; text-shadow:0 1px 2px #000;}
+.dg-mhud-name b{font:800 11px/1 var(--dg-serif); color:#ffe6b8; letter-spacing:.03em;}
+.dg-mhud-name em{font:700 7.5px/1 var(--dg-serif); color:#c9a54a; font-style:normal; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.dg-mhud-hp, .dg-mhud-mp{position:relative; height:10px; border:1px solid #5a4a2a; border-radius:4px; background:#120c0a; overflow:hidden; box-shadow:inset 0 1px 2px #000, 0 1px 0 rgba(255,220,150,.08);}
+.dg-mhud-hp u, .dg-mhud-mp u{display:block; height:100%; width:0; transition:width .16s ease-out;}
+.dg-mhud-hp u{background:linear-gradient(180deg,#ff8a6a 0%,#d0241a 48%,#6a0808 100%); box-shadow:inset 0 1px 0 rgba(255,200,170,.5);}
+.dg-mhud-mp u{background:linear-gradient(180deg,#8ab8ff 0%,#2a50d0 48%,#0a1c6a 100%); box-shadow:inset 0 1px 0 rgba(190,220,255,.5);}
+.dg-mhud-hp span, .dg-mhud-mp span{position:absolute; inset:0; padding-right:3px; text-align:right; font:800 7px/9px var(--dg-serif); color:#fff; text-shadow:0 1px 2px #000, 0 0 3px #000;}
+.dg-mhud-xp{height:3px; border-radius:2px; background:#120e08; overflow:hidden; border:1px solid #3a2e1a;}
+.dg-mhud-xp u{display:block; height:100%; width:0; background:linear-gradient(90deg,#8a6a1a,#f0c864); transition:width .25s;}
 
 @media (max-width: 960px), (max-height: 560px), (pointer: coarse){
-  /* ── 좌상단: 영웅 초상화 + 레벨 + HP/MP/XP 바 ── */
+  /* ── 좌상단: 영웅 초상화 + 레벨 + HP/MP/XP 바 (모바일/터치) ── */
   .dg-mhud{position:absolute; left:calc(6px + env(safe-area-inset-left,0px)); top:calc(4px + env(safe-area-inset-top,0px)); z-index:14; display:flex; align-items:center; gap:5px; width:206px; pointer-events:none;}
-  .dg-mhud-frame{position:relative; width:48px; height:48px; flex:none; border-radius:50%; overflow:visible; border:2px solid #c9a44c; background:radial-gradient(circle at 40% 30%, #3a2e1a, #0c0a06 72%); box-shadow:0 0 0 1px #241808, 0 0 14px rgba(224,179,84,.45), inset 0 0 10px rgba(0,0,0,.85);}
-  .dg-mhud-frame img{position:absolute; inset:0; width:100%; height:100%; border-radius:50%; object-fit:cover; object-position:50% 10%; transform:scale(1.18); background:radial-gradient(circle,#2a2418,#0a0806);}
-  .dg-mhud-lv{position:absolute; right:-4px; bottom:-4px; padding:1px 4px; border:1px solid #c9a44c; border-radius:9px; background:linear-gradient(180deg,#2a2214,#0e0b06); color:#ffe2a8; font:800 8px/1.3 var(--dg-serif); text-shadow:0 1px 1px #000; white-space:nowrap;}
-  .dg-mhud-bars{flex:1; min-width:0; display:flex; flex-direction:column; gap:2px;}
-  .dg-mhud-name{display:flex; align-items:baseline; gap:4px; line-height:1; text-shadow:0 1px 2px #000;}
-  .dg-mhud-name b{font:800 11px/1 var(--dg-serif); color:#ffe6b8; letter-spacing:.03em;}
-  .dg-mhud-name em{font:700 7.5px/1 var(--dg-serif); color:#c9a54a; font-style:normal; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
-  .dg-mhud-hp, .dg-mhud-mp{position:relative; height:10px; border:1px solid #5a4a2a; border-radius:4px; background:#120c0a; overflow:hidden; box-shadow:inset 0 1px 2px #000, 0 1px 0 rgba(255,220,150,.08);}
-  .dg-mhud-hp u, .dg-mhud-mp u{display:block; height:100%; width:0; transition:width .16s ease-out;}
-  .dg-mhud-hp u{background:linear-gradient(180deg,#ff8a6a 0%,#d0241a 48%,#6a0808 100%); box-shadow:inset 0 1px 0 rgba(255,200,170,.5);}
-  .dg-mhud-mp u{background:linear-gradient(180deg,#8ab8ff 0%,#2a50d0 48%,#0a1c6a 100%); box-shadow:inset 0 1px 0 rgba(190,220,255,.5);}
-  .dg-mhud-hp span, .dg-mhud-mp span{position:absolute; inset:0; padding-right:3px; text-align:right; font:800 7px/9px var(--dg-serif); color:#fff; text-shadow:0 1px 2px #000, 0 0 3px #000;}
-  .dg-mhud-xp{height:3px; border-radius:2px; background:#120e08; overflow:hidden; border:1px solid #3a2e1a;}
-  .dg-mhud-xp u{display:block; height:100%; width:0; background:linear-gradient(90deg,#8a6a1a,#f0c864); transition:width .25s;}
 
   /* ── 상단 바(컴팩트) — 좌상단 영웅 HUD 를 비켜 우측 정렬 ── */
   .dg-topbar{padding: calc(3px + env(safe-area-inset-top,0px)) calc(6px + env(safe-area-inset-right,0px)) 3px calc(218px + env(safe-area-inset-left,0px)); min-height:30px; align-items:center; background:linear-gradient(180deg, rgba(6,7,11,.85), rgba(6,7,11,0));}
@@ -987,7 +992,7 @@ html, body, #app, #world, canvas, .dg-root, .cs-root, .touch-controls {
 }
 
 /* ── Batch 6 — 온보딩: 화면 왼쪽 초코 여신 초상화 + 다크골드 말풍선 가이드 · 금빛 펄스 하이라이트 ── */
-.dg-tut{position:absolute; left:150px; top:calc(50px + env(safe-area-inset-top, 0px)); bottom:auto; z-index:15; display:block; width:min(236px, 27vw); pointer-events:none;}
+.dg-tut{position:absolute; left:calc(148px + env(safe-area-inset-left, 0px)); top:calc(108px + env(safe-area-inset-top, 0px)); bottom:auto; z-index:15; display:block; width:min(236px, 27vw); pointer-events:none;}
 .dg-tut[hidden]{display:none;}
 .dg-tut-card{display:flex; align-items:flex-start; gap:5px; pointer-events:none;}
 .dg-tut-port{flex:0 0 auto; width:36px; height:36px; border-radius:50%; overflow:hidden; border:1px solid rgba(201,164,76,.6); background:radial-gradient(circle at 50% 28%, rgba(42,33,64,.92) 0%, rgba(20,16,28,.92) 58%, rgba(7,6,10,.92) 100%); box-shadow:0 0 0 1px rgba(13,10,6,.65), 0 2px 8px rgba(0,0,0,.42);}
@@ -2104,3 +2109,100 @@ html, body, #dungeon, .dg-root { touch-action: none; overscroll-behavior: none; 
 .dg-adv-sec[open] > summary.dg-adv-head{ border-bottom-color:#343844; }
 .dg-adv-sec > summary.dg-adv-head span{ margin-left:2px; }
 .dg-adv-body{ padding:4px 8px 8px; }
+
+/* ══ ?v=89 — 실기기(iPhone 844×390 가로) 보정 ═════════════════════════════════════════════════════════════
+   1) 우측 원형 링 정체 = #dungeon .dg-wheel-plate(스킬 휠 장식 원판) — 이동 버튼이 아니다. 모바일에서 숨김.
+   2) 우하단 스킬 클러스터 컴팩트화: 공격 94→72px · 스킬 52→46px · 물약 42→44px · 회피 44px (최소 터치 44px).
+   3) 상단 토스트: 밝은 베이지 배너 → 반투명 다크 고딕 칩(골드 얇은 보더), 상단 중앙(퀘스트 칩·미니맵 아래).
+   4) 상단바 ≡ 잘림 해소 + 미니맵 지명 라벨을 미니맵 아래 말줄임 캡션으로 이동.
+   5) iOS 가로 safe-area-inset(left/right/top/bottom)를 상단바·좌측 HUD·우측 스킬/미니맵·조이스틱에 일관 반영. */
+
+/* 1) 장식용 스킬 휠 원판(이동 버튼 아님) — 모바일 가로에서 제거해 스킬·퀘스트 카드와 겹침 0 */
+@media (max-width: 960px), (max-height: 560px), (pointer: coarse) {
+  #dungeon .dg-wheel-plate { display: none !important; }
+}
+
+/* 2) 우하단 컴팩트 스킬 클러스터 — 공격(72) 중심으로 스킬 4(46)·회피(44)·물약 2(44)가 4~8px 간격으로 밀착, 겹침 0 */
+@media (max-width: 960px), (max-height: 560px), (pointer: coarse) {
+  #dungeon .dg-skillbar { right: 0; bottom: 0; width: 236px; height: 150px; }
+  #dungeon .dg-attack {
+    right: calc(8px + env(safe-area-inset-right, 0px)); bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    width: 72px; height: 72px; font-size: 20px; border-width: 3px;
+  }
+  #dungeon .dg-attack .dg-skill-svg { width: 34px; height: 34px; }
+  #dungeon .dg-attack span { font-size: 8.5px; }
+  #dungeon .dg-dodge {
+    display: flex; right: calc(86px + env(safe-area-inset-right, 0px)); bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    width: 44px; height: 44px; font-size: 14px;
+  }
+  #dungeon .dg-dodge .dg-skill-svg { width: 20px; height: 20px; }
+  #dungeon .dg-slots .dg-slot-skill { width: 46px; height: 46px; }
+  #dungeon .dg-slots .dg-slot-potion { width: 44px; height: 44px; }
+  #dungeon .dg-slots .dg-slot-skill .dg-skill-svg { width: 28px; height: 28px; }
+  #dungeon .dg-slots .dg-slot-potion .dg-skill-svg { width: 22px; height: 22px; }
+  /* 스킬 1~4 — 공격 중심(우 44·하 44)으로 반경 78~112 → 좁힌 2행 아크 (중심 간 ≥ 50px = 지름 46 + 여유 4) */
+  #dungeon .dg-slots .dg-slot-s1 { left: auto; top: auto; right: calc(136px + env(safe-area-inset-right, 0px)); bottom: calc(7px + env(safe-area-inset-bottom, 0px)); }
+  #dungeon .dg-slots .dg-slot-s2 { left: auto; top: auto; right: calc(136px + env(safe-area-inset-right, 0px)); bottom: calc(57px + env(safe-area-inset-bottom, 0px)); }
+  #dungeon .dg-slots .dg-slot-s3 { left: auto; top: auto; right: calc(83px + env(safe-area-inset-right, 0px)); bottom: calc(95px + env(safe-area-inset-bottom, 0px)); }
+  #dungeon .dg-slots .dg-slot-s4 { left: auto; top: auto; right: calc(33px + env(safe-area-inset-right, 0px)); bottom: calc(99px + env(safe-area-inset-bottom, 0px)); }
+  /* 물약 Q(체력)·E(마나) — 스킬 아크 바깥 왼쪽 열, 중심 간 48px · 스킬1과 52px 이격 */
+  #dungeon .dg-slots .dg-slot-hp { left: auto; top: auto; right: calc(186px + env(safe-area-inset-right, 0px)); bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+  #dungeon .dg-slots .dg-slot-mp { left: auto; top: auto; right: calc(186px + env(safe-area-inset-right, 0px)); bottom: calc(56px + env(safe-area-inset-bottom, 0px)); }
+  #dungeon .dg-slots .dg-slot-attack { display: none; }
+}
+
+/* 3) 토스트 — 《다크 솔트》 고딕 다크 칩(상단 중앙 · 미니맵/퀘스트 칩과 비겹침 · pointer-events:none) */
+body.dg-on #toast.sw-toast {
+  left: 50%; top: calc(64px + env(safe-area-inset-top, 0px)); bottom: auto;
+  transform: translateX(-50%) translateY(-6px);
+  width: auto; max-width: min(320px, 46vw);
+  padding: 5px 12px 6px; border-radius: 999px;
+  background: linear-gradient(180deg, rgba(18,16,14,.92), rgba(8,8,10,.86));
+  color: #f0e4cc; border: 1px solid rgba(201,164,76,.55);
+  font: 600 10.5px/1.35 var(--dg-serif); letter-spacing: .01em; text-align: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 0 0 1px rgba(0,0,0,.6), 0 4px 14px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,228,178,.12);
+  pointer-events: none;
+}
+body.dg-on #toast.sw-toast.on { transform: translateX(-50%) translateY(0); }
+@media (max-width: 960px), (max-height: 560px), (pointer: coarse) {
+  body.dg-on #toast.sw-toast { top: calc(64px + env(safe-area-inset-top, 0px)); font-size: 10px; padding: 4px 11px 5px; }
+}
+
+/* 4) 상단바 ≡ 잘림 해소 — 844px 가로(+양쪽 safe-area)에서도 11개 버튼이 한 줄에 들어오게 컴팩트 */
+@media (max-width: 960px), (max-height: 560px), (pointer: coarse) {
+  #dungeon .dg-topbar {
+    padding: calc(2px + env(safe-area-inset-top, 0px)) calc(6px + env(safe-area-inset-right, 0px)) 2px calc(218px + env(safe-area-inset-left, 0px));
+    gap: 0; min-width: 0;
+  }
+  #dungeon .dg-topbar .dg-topbtns { flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; gap: 2px; padding: 1px 2px; justify-content: flex-end; }
+  #dungeon .dg-topbar .dg-topbtns .dg-tb { height: 23px; padding: 0 4px; gap: 2px; font-size: 8.5px; }
+  #dungeon .dg-topbar .dg-topbtns .dg-tb .dg-ic { width: 10px; height: 10px; }
+  #dungeon .dg-topbar .dg-topbtns .dg-tb-icon { width: 22px; padding: 0; }
+  #dungeon .dg-topbar .dg-tb-sep { display: none; }
+  /* 미니맵 지명 라벨 — 원 아래 캡션으로 빼서 원형 클리핑(...피의 회…) 제거 + 안전 폭 말줄임 */
+  #dungeon .dg-minimap { overflow: visible; right: calc(4px + env(safe-area-inset-right, 0px)); top: calc(26px + env(safe-area-inset-top, 0px)); }
+  #dungeon .dg-minimap canvas { border-radius: 50%; }
+  #dungeon .dg-minimap .dg-mm-label {
+    left: auto; right: 0; bottom: auto; top: calc(100% - 3px); transform: none;
+    max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 7px; line-height: 1.25; padding: 1px 6px; border-radius: 8px;
+    border: 1px solid rgba(201,164,76,.35); background: rgba(8,8,10,.88); color: #e2d3ae;
+  }
+}
+@media (max-width: 740px) and (orientation: landscape) {
+  #dungeon .dg-topbar { padding-left: calc(206px + env(safe-area-inset-left, 0px)); }
+  #dungeon .dg-topbar .dg-topbtns .dg-tb { padding: 0 3px; gap: 1px; font-size: 8px; }
+  #dungeon .dg-topbar .dg-topbtns .dg-tb .dg-ic { width: 9px; height: 9px; }
+  #dungeon .dg-topbar .dg-topbtns .dg-tb-icon { width: 20px; }
+}
+
+/* 5) iOS 가로 다이나믹 아일랜드/Safe Area — 좌측 HUD · 우측 스킬/미니맵 · 상단바 · 조이스틱에 최소 여백 보장 */
+@media (max-width: 960px), (max-height: 560px), (pointer: coarse) {
+  #dungeon .dg-mhud { left: calc(6px + env(safe-area-inset-left, 0px)); top: calc(4px + env(safe-area-inset-top, 0px)); }
+  #dungeon .dg-minimap { right: calc(4px + env(safe-area-inset-right, 0px)); top: calc(26px + env(safe-area-inset-top, 0px)); }
+  #dungeon .dg-joy { left: calc(10px + env(safe-area-inset-left, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  #dungeon .dg-party { left: calc(6px + env(safe-area-inset-left, 0px)); }
+  #dungeon .dg-tut { left: calc(6px + env(safe-area-inset-left, 0px)); }
+  #dungeon .dg-belt { left: calc(8px + env(safe-area-inset-left, 0px)); }
+}

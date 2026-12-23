@@ -12,6 +12,11 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 // v4.8.3 (?v=79) — 아트 폴리시: 이끼·GPU풀·모서리 림·FXAA+감성 그레이드 · iOS LDR FXAA 파이프라인
 import * as TownArtV48 from './dungeon/town_art_polish_v48.js';
 import * as Rules from './dungeon/rules.js';
+// ?v=89 — 입장 안전 반경·유예·어글 반경(순수 모듈) · 오버레이 일시정지 frozen 판정(순수 모듈)
+import * as EntrySafety from './dungeon/entry_safety_v49.js';
+// ?v=89 (DOT RECHECK #7993559286) — marker rect 무효화 감시자(리스너·MutationObserver) attach/detach 수명주기(순수 모듈)
+import * as MarkerLifecycle from './dungeon/marker_lifecycle_v49.js';
+import { resolveEngineFrozen, combatClockDt, presentationClockDt } from './dungeon/ui_pause_gate_v49.js';
 import * as Physics from './dungeon/physics3d.js';
 import * as ShaderFx from './dungeon/shader_fx.js';
 import { createForge } from './dungeon/asset_forge.js';
@@ -1712,8 +1717,17 @@ export function createDungeon(canvas, opts = {}) {
      모바일 가로(844×390)에서 '모닥불여관 · 4m'가 [💬 대화] 배지에, '여신 성소 · 20m'가 제1장 카드에 겹치던 문제. */
   const V87_MARKER_BLOCKERS = '#a1v48Chip, #dgQuest, .dg-minimap, .dg-mhud, .dg-party, .dg-tut, .dg-vact, .dg-interact, .dg-belt, .dg-topbar';
   /* v88 — 매 프레임 querySelectorAll+getBoundingClientRect 로 레이아웃 스래싱하던 것을 주기 캐시(120ms)로 완화.
+     ?v=89 (DOT RECHECK #7993559286) — 이 캐시는 정적 HUD 블로커만 담는다. 움직이는 .dg-vlabel 사각형은
+     v87CollectDynamicLabelBlockers() 로 매 프레임 실시간 수집해 120ms stale 회귀를 막는다.
      반환 배열은 캐시 원본이므로 호출측은 slice() 복사본에 마커 사각형을 누적한다. */
   const V87_BLOCKER_CACHE_MS = 120;
+  function v87PushVisibleRect(out, n) {
+    if (!n || n.hidden) return;
+    const cs = getComputedStyle(n);
+    if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) return;
+    const r = n.getBoundingClientRect();
+    if (r.width > 2 && r.height > 2) out.push(r);
+  }
   function v87CollectMarkerBlockers() {
     const cache = V48._v87BlockersCache || (V48._v87BlockersCache = { at: -1e9, list: [] });
     const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
@@ -1723,25 +1737,63 @@ export function createDungeon(canvas, opts = {}) {
     out.length = 0;
     try {
       if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return out;
-      const push = (n) => {
-        if (!n || n.hidden) return;
-        const cs = getComputedStyle(n);
-        if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) return;
-        const r = n.getBoundingClientRect();
-        if (r.width > 2 && r.height > 2) out.push(r);
-      };
-      for (const n of document.querySelectorAll(V87_MARKER_BLOCKERS)) push(n);
+      for (const n of document.querySelectorAll(V87_MARKER_BLOCKERS)) v87PushVisibleRect(out, n);
+    } catch (e) { /* noop */ }
+    return out;
+  }
+  /* ?v=89 (DOT RECHECK #7993559286) — 동적 시설 라벨(.dg-vlabel)은 캐시하지 않고 매 프레임 현재 rect 를 수집한다.
+     라벨은 마커처럼 매 프레임 transform 이 움직이므로 120ms 블로커 캐시에 넣으면 낡은 자리로 판정하게 된다. */
+  function v87CollectDynamicLabelBlockers() {
+    const out = [];
+    try {
+      if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return out;
       for (const n of document.querySelectorAll('.dg-vlabel')) {
         if (n && n.style && n.style.pointerEvents === 'none') continue; // 숨김 처리된 라벨은 제외
-        push(n);
+        v87PushVisibleRect(out, n);
       }
     } catch (e) { /* noop */ }
     return out;
+  }
+  /* ?v=89 (DOT HOLD #3) — 마커 라벨 실측 캐시(400ms)·블로커 사각형 캐시(120ms) 즉시 무효화.
+     text 변경 외에 near/class 변경, HUD 요소 생성, 리사이즈, safe-area(회전·visualViewport) 변화가 있으면
+     다음 프레임에 바로 다시 잰다. → v88 120ms 블로커 캐시가 HUD 상태 변화(퀘스트 접힘·시트 열림·근접 라벨 강조)에
+     최대 120ms 낡던 문제도 함께 해소. */
+  function invalidateMarkerRects(reason) {
+    const c = V48._v87BlockersCache;
+    if (c) { c.at = -1e9; if (c.list) c.list.length = 0; }
+    const els = V48.markerEls || [];
+    for (let i = 0; i < els.length; i += 1) { els[i]._mW = 0; els[i]._mH = 0; els[i]._mAt = 0; }
+    V48._markerRectEpoch = (V48._markerRectEpoch || 0) + 1;
+    V48.lastMarkerRectInvalidation = reason || 'manual';
+    return V48._markerRectEpoch;
+  }
+  /* ?v=89 (DOT RECHECK #7993559286) — 감시자 수명주기: marker_lifecycle_v49 그룹으로 attach/detach.
+     · attach() 싱글톤(이미 붙어 있으면 중복 등록 0) · observer 범위는 document.body 가 아니라 #dungeon 루트 subtree 로 축소.
+     · leave()/dispose() 에서 disposeMarkerRectWatchers() → 등록 리스너 전부 removeEventListener + observer.disconnect().
+     · 재입장 시 첫 마커 프레임(v48UpdateMarkers)에서 다시 attach 된다. */
+  function ensureMarkerRectInvalidationWatchers() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return null;
+    const watchSel = V87_MARKER_BLOCKERS + ', .dg-vlabel';
+    if (!V48._markerRectWatchers) {
+      V48._markerRectWatchers = MarkerLifecycle.createMarkerWatcherGroup({
+        win: window, doc: document,
+        MutationObserverCtor: typeof MutationObserver === 'function' ? MutationObserver : null,
+        invalidate: (why) => invalidateMarkerRects(why),
+        watchSel,
+        rootId: 'dungeon',
+      });
+    }
+    V48._markerRectWatchers.attach();
+    return V48._markerRectWatchers;
+  }
+  function disposeMarkerRectWatchers() {
+    if (V48._markerRectWatchers) { try { V48._markerRectWatchers.detach(); } catch (e) { /* noop */ } }
   }
   /** v4.8 — 거리 마커 DOM 라벨 투영(화면 안 라벨+거리, 밖은 숨김) — v87 겹침 회피 포함 */
   function v48UpdateMarkers(w, h) {
     if (!V48.bridge || !V48.markerLayer) return;
     try {
+      ensureMarkerRectInvalidationWatchers();
       V48.bridge.setPlayer({ x: playerObj.x * WORLD_SCALE, y: 1.2 * WORLD_SCALE, z: playerObj.z * WORLD_SCALE });
       const view = V48.bridge.project(camera, { width: w, height: h });
       const ms = view.markers;
@@ -1751,16 +1803,23 @@ export function createDungeon(canvas, opts = {}) {
         V48.markerLayer.appendChild(el); V48.markerEls.push(el);
       }
       const blockers = v87CollectMarkerBlockers().slice();
+      // ?v=89 (DOT RECHECK #7993559286) — 움직이는 라벨 rect 는 캐시하지 않고 이번 프레임 실측값을 바로 합친다.
+      const dynLabels = v87CollectDynamicLabelBlockers();
+      for (let di = 0; di < dynLabels.length; di += 1) blockers.push(dynLabels[di]);
+      const _nowM = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
       for (let i = 0; i < V48.markerEls.length; i += 1) {
         const el = V48.markerEls[i]; const m = ms[i];
         if (!m || !m.visible || !(m.showLabel || m.showDistance)) { if (el.style.display !== 'none') el.style.display = 'none'; continue; }
         el.style.display = 'block';
         el.style.opacity = String(Math.max(0.25, m.opacity == null ? 1 : m.opacity));
         const txt = m.label + (m.showDistance && m.distanceText ? ' · ' + m.distanceText : '');
-        if (el.textContent !== txt) el.textContent = txt;
+        if (el.textContent !== txt) { el.textContent = txt; el._mW = 0; el._mH = 0; el._mAt = 0; }
+        // ?v=89 — 렌더 루프 성능: 마커 텍스트가 바뀔 때만 실측, 400ms 주기로 재측정(매 프레임 offsetWidth 레이아웃 읽기 제거)
+        //   (DOT HOLD #3 — text·near·class·리사이즈·safe-area 변화는 invalidateMarkerRects 로 즉시 무효화)
+        if (!el._mW || !el._mAt || _nowM - el._mAt > 400) { el._mW = el.offsetWidth || 1; el._mH = el.offsetHeight || 1; el._mAt = _nowM; }
         const sx = m.screenX;
         let sy = m.screenY;
-        const mw = el.offsetWidth || 0, mh = el.offsetHeight || 0;
+        const mw = el._mW || 0, mh = el._mH || 0;
         const hitAt = (x, y) => {
           const l = x - mw / 2, r = x + mw / 2, t = y - mh / 2, b = y + mh / 2;
           for (let bi = 0; bi < blockers.length; bi += 1) {
@@ -1936,7 +1995,11 @@ export function createDungeon(canvas, opts = {}) {
       const s = hs.scale;
       update(raw, { animDt: (ctx && ctx.animDt != null ? ctx.animDt : animDt) * s, vfxDt: (ctx && ctx.particleDt != null ? ctx.particleDt : animDt) * s });
     } else {
-      time += raw * 0.4;
+      // ?v=89 (DOT HOLD #2) — 일시정지(frozen) 중에는 전투 시계(time)를 진행시키지 않는다(combatClockDt = 0).
+      //   dodgeReadyAt·무적(playerObj.invuln)·스킬 쿨다운/데드라인은 모두 time 기준이라 모달·시트·컷신 중 풀리지 않는다.
+      //   VFX 연출만 별도 presentationTime 시계로 조금씩(×0.4) 흐른다 — legacyFrameStep 경로와 완전히 동일.
+      time += combatClockDt(raw, true);
+      presentationTime += presentationClockDt(raw, true);
       updateParticles(raw * 0.5);
       if (impactFx) impactFx.update(raw * 0.5);
       updateArcFx(raw * 0.5);
@@ -3756,9 +3819,16 @@ export function createDungeon(canvas, opts = {}) {
   }
 
   /* ── 런타임 상태 ─────────────────────────────────────── */
-  let active = false, raf = 0, lastT = 0, time = 0, frames = 0, renders = 0;
+  let active = false, raf = 0, lastT = 0, time = 0, presentationTime = 0, frames = 0, renders = 0;
   let lastState = null;
   let currentRunId = null, currentFloor = 0, frozen = true, died = false;
+  // ?v=89 — 오버레이 일시정지(uiPaused) · 컷신/브리지 강제 정지(forcedFrozen) · 입장 유예 게이트(entryGate)
+  let uiPaused = false, forcedFrozen = false, lastPlayerAttackT = -99, entryGate = null;
+  function applyFrozenFromFlags() {
+    const run = lastState && lastState.rpg && lastState.rpg.dungeon ? lastState.rpg.dungeon.activeRun : null;
+    frozen = resolveEngineFrozen({ uiPaused, forced: forcedFrozen, died, victory: !!(run && run.victory), defeated: !!(run && run.defeated) });
+    return frozen;
+  }
   let rt = null, stats = null, statsKey = '';
   let playerObj = { x: 0, z: 8, vx: 0, vz: 0, faceX: 0, faceZ: -1, walk: 0, invuln: 0, anim: { atk: 0, whirl: 0, smash: 0, dash: 0, roar: 0, hurt: 0 }, moveSlow: createMoveSlow() };
   let dash = null;
@@ -4334,7 +4404,8 @@ export function createDungeon(canvas, opts = {}) {
   function pickThreat(x, z) {
     let best = null, score = -Infinity;
     for (const en of enemies) {
-      if (!en.alive) continue;
+      // ?v=89 — 아군(리아·코르반)은 이미 깨어난(en.aggro) 적만 교전한다. 아직 잠든 적에게 먼저 달려가 깨우지 않는다.
+      if (!en.alive || !en.aggro) continue;
       const d = Math.hypot(en.x - x, en.z - z);
       const s = (en.def.boss ? 100 : en.def.elite ? 30 : 0) + en.hp * 0.1 - d * 0.6;
       if (s > score) { score = s; best = en; }
@@ -4701,7 +4772,7 @@ export function createDungeon(canvas, opts = {}) {
         radius: def.radius || 0.55, cd: vrange(0.4, 1.3), windup: 0, windupKind: null, walk: vr() * 6, flash: 0, deathT: 0,
         stagger: 0, enraged: false, summoned: false, actionCd: 2.2, targetX: sp.x, targetZ: sp.z, strafe: vr() < 0.5 ? 1 : -1,
         aiState: 'spawn', targetId: 'player', marked: 0, charge: null, chargeCd: 4.5 + vr() * 2, aggroT: 0, recovery: 0,
-        elapsedT: 0, raidPhase: 1, raidTurn: 0, raidPattern: null, raidDmg: null,
+        aggro: false, elapsedT: 0, raidPhase: 1, raidTurn: 0, raidPattern: null, raidDmg: null,
       };
       // 어그로 — 일부 적은 파티 아군을 노린다.
       if (!def.boss && vr() < 0.4) en.targetId = vr() < 0.55 ? 'korban' : 'lia';
@@ -4728,6 +4799,8 @@ export function createDungeon(canvas, opts = {}) {
     allyRosterSig = allyRosterSigOf(lastState);
     // 플레이어 위치
     playerObj.x = nextCfg.playerStart.x; playerObj.z = nextCfg.playerStart.z;
+    entryGate = EntrySafety.createEntryGate(nextCfg, playerObj.x, playerObj.z);
+    lastPlayerAttackT = -99;
     // Batch 6 — 온보딩 첫 시작은 마을 성문 바로 안쪽(여신 앞 외곽 출발점)
     if (nextCfg.isVillage && lastState && lastState.rpg && lastState.rpg.guild && lastState.rpg.guild.b6 && lastState.rpg.guild.b6.tutorial) {
       const tut0 = lastState.rpg.guild.b6.tutorial;
@@ -4747,7 +4820,7 @@ export function createDungeon(canvas, opts = {}) {
     camTarget.set(playerObj.x * 0.55, 0, playerObj.z * 0.42 - 0.8);
     camPos.set(playerObj.x, 21.5, playerObj.z + 18.0);
     resetCameraView(true); camView.outdoor = !!(nextCfg && (nextCfg.isVillage || nextCfg.isField));
-    frozen = false; died = false; victoryFxDone = false;
+    died = false; forcedFrozen = false; victoryFxDone = false; applyFrozenFromFlags();
     teleRoot.visible = true;
   }
 
@@ -4954,6 +5027,7 @@ export function createDungeon(canvas, opts = {}) {
       return res;
     }
     rt = res.runtime;
+    lastPlayerAttackT = time; // ?v=89 — 플레이어가 먼저 공격하면 입장 유예 즉시 해제
     const sk = res.skill;
     const cs = classDefs[skillId] || null;
     const fx = cs ? cs.fx : skillId;
@@ -5311,6 +5385,10 @@ export function createDungeon(canvas, opts = {}) {
   /* ── 적 피해·처치·플레이어 피해 ─────────────────────── */
   function damageEnemy(en, mult, { source = 'attack', fixedCrit = false, atkOverride = null, markedBonus = 0.15 } = {}) {
     if (!en.alive || !rt) return;
+    // ?v=89 — 먼저 때리면 입장 유예 즉시 해제 + 해당 몹 어글 확정
+    en.aggro = true;
+    if (entryGate) entryGate.unlocked = true;
+    lastPlayerAttackT = time;
     const buff = Rules.attackBuff(rt, time);
     const atk = (atkOverride != null ? atkOverride : rt.stats.atk) * buff * (lastState && lastState.rpg && lastState.rpg.dungeon && lastState.rpg.dungeon.activeRun && lastState.rpg.dungeon.activeRun.elixirUsed ? 1.15 : 1);
     // 상태와 무관한 연출용 결정론 rng(시간 기반 시드)
@@ -5629,6 +5707,15 @@ export function createDungeon(canvas, opts = {}) {
       if (en.flash > 0) { en.flash -= animStep; en.model.body.scale.setScalar((en.model.baseScale || 1) * (1 + Math.max(0, en.flash) * 0.5)); }
       else if (en.model.baseScale && Math.abs(en.model.body.scale.x - en.model.baseScale) > 0.02) en.model.body.scale.setScalar(lerp(en.model.body.scale.x, en.model.baseScale, Math.min(1, animStep * 14)));
       if (en.stagger > 0) { en.stagger -= dt; }
+      // ?v=89 — 어글(감지) 반경: 깨어나지 않은 몹은 제자리 대기하며 추격·공격하지 않는다.
+      //   입장 유예(2초) 갱신은 update(dt)에서 tick당 1회(플레이어 이동 직후)만 한다 — DOT HOLD #1(적 수만큼 중복 호출 금지).
+      if (EntrySafety.shouldAggro(en, dist, entryGate, EntrySafety.aggroRadiusFor(def, en.type))) en.aggro = true;
+      if (!en.aggro) {
+        en.aiState = 'spawn';
+        en.model.group.position.set(en.x, 0, en.z);
+        if (en.aggroT > 0) en.aggroT -= dt;
+        continue;
+      }
       // 보스 특수 패턴
       if (def.boss) { updateBoss(en, dt, dx, dz, dist); continue; }
       // 이동/공격
@@ -6367,6 +6454,9 @@ export function createDungeon(canvas, opts = {}) {
     animTime += animStep;
     time += dt;
     updatePlayer(dt);
+    // ?v=89 (DOT HOLD #1) — 입장 유예 게이트는 tick당 정확히 1회만 갱신한다(플레이어 이동 직후 · 적 어글 루프 진입 전).
+    //   이전에는 updateEnemies()의 for(en of enemies) 안에서 호출돼 적 수만큼 소모됐다(24마리×60fps = 0.1초 만에 2초 유예 종료).
+    if (entryGate) EntrySafety.updateEntryGate(entryGate, dt, playerObj.x, playerObj.z, attackHeld || (time - lastPlayerAttackT) < 0.25);
     updateAllies(dt);
     updateAllyShots(dt);
     updateEnemies(dt);
@@ -6700,7 +6790,7 @@ export function createDungeon(canvas, opts = {}) {
       village: cfg.isVillage ? villageFacilities.map((f) => ({ id: f.id, name: f.name, sub: f.sub, icon: f.icon, hint: f.hint, x: f.x, z: f.z, y: f.y, near: f.near })) : null,
       enemiesAlive: enemies.filter((e) => e.alive).length,
       dropsOnGround: dropObjs.size,
-      frozen, died, time,
+      frozen, uiPaused, died, time, presentationTime, entryGate: entryGate ? { graceT: +entryGate.graceT.toFixed(2), unlocked: !!entryGate.unlocked } : null,
     };
   }
 
@@ -6712,7 +6802,9 @@ export function createDungeon(canvas, opts = {}) {
         hitstopT = hs.hitstopT;
         update(dt, { animDt: dt * hs.scale, vfxDt: dt * hs.scale });
       } else {
-        time += dt * 0.4;
+        // ?v=89 (DOT HOLD #2) — v48SubActors 와 같은 규칙: 정지 중 전투 시계 0 · 연출 시계만 ×0.4.
+        time += combatClockDt(dt, true);
+        presentationTime += presentationClockDt(dt, true);
         updateParticles(dt * 0.5);
         if (impactFx) impactFx.update(dt * 0.5);
         updateArcFx(dt * 0.5);
@@ -6835,7 +6927,7 @@ export function createDungeon(canvas, opts = {}) {
     refreshAllies(state);
     // 승리/패배 시 정지
     if (run.victory || run.defeated) { frozen = true; telemetry.active = false; }
-    else if (!died) frozen = false;
+    else if (!died) frozen = resolveEngineFrozen({ uiPaused, forced: forcedFrozen, died });
   }
 
   function enter(state) {
@@ -6852,6 +6944,9 @@ export function createDungeon(canvas, opts = {}) {
     if (impactFx) impactFx.reset(); // 활성 임팩트 슬롯만 초기화(풀은 재사용)
     for (const f of floats) clearNode(f.el); floats.length = 0;
     for (const d of dropObjs.values()) clearNode(d.labelEl);
+    // ?v=89 (DOT RECHECK #7993559286) — 퇴장 시 marker 감시자·리스너 명시 해제(재입장 시 첫 프레임에 재부착). 캐시도 비운다.
+    try { disposeMarkerRectWatchers(); } catch (e) { /* noop */ }
+    try { invalidateMarkerRects('leave'); } catch (e) { /* noop */ }
   }
 
   /* ── 디버그·QA ─────────────────────────────────────── */
@@ -7135,7 +7230,14 @@ export function createDungeon(canvas, opts = {}) {
     getCameraView() { return { yawDeg: camInfo.yawDeg, userYawDeg: +(camView.yaw * 180 / Math.PI).toFixed(2), userPitchDeg: +(camView.pitch * 180 / Math.PI).toFixed(2), pitchDeg: camInfo.pitchDeg, dist: +camInfo.dist.toFixed(2), distM: +camView.distM.toFixed(3), rotating: !!camView.dragging, yawVel: +camView.yawVel.toFixed(3) }; },
     resetCameraView() { camReset(false); return true; },
     zoomCamera(factor) { camApplyZoom(+factor || 1); return camView.distM; },
-    setFrozen(v) { frozen = !!v; },
+    setFrozen(v) { forcedFrozen = !!v; applyFrozenFromFlags(); },
+    // ?v=89 — 오버레이(모달·컷신·드로어·설정 시트) 열림 동안 엔진 update(dt) 동결. 닫히면 즉시 재개.
+    setUiPaused(v) { uiPaused = !!v; applyFrozenFromFlags(); return uiPaused; },
+    getUiPaused() { return uiPaused; },
+    // ?v=89 (DOT HOLD #3) — near/class/리사이즈/safe-area 변화 시 라벨·블로커 캐시를 즉시 무효화하는 외부 훅.
+    invalidateMarkerRects(reason) { return invalidateMarkerRects(reason || 'manual'); },
+    /** ?v=89 — QA/검수: marker rect 감시자(리스너·observer) 수명주기 상태. */
+    markerWatchers() { const w = V48._markerRectWatchers; return w ? { attached: w.attached, listeners: w.listenerCount, observer: w.observerActive, live: w.liveCount, attachCount: w.attachCount, detachCount: w.detachCount, observedRoot: w.observedTarget ? (w.observedTarget.id || w.observedTarget.tagName || '') : '' } : null; },
     /** Batch 5 — 🤖 자동 사냥 토글. 마을에서는 무시된다. */
     setAutoHunt(v) { autoHunt = !!v && !(cfg && cfg.isVillage); return autoHunt; },
     isAutoHunt() { return autoHunt; },
@@ -7211,6 +7313,7 @@ export function createDungeon(canvas, opts = {}) {
     refillPotions(kind) { if (!rt) return false; if (kind === 'hp') rt.potions.hp = Rules.POTION_CHARGES; else if (kind === 'mp') rt.potions.mp = Rules.POTION_CHARGES; else return false; burst(playerObj.x, 1.3, playerObj.z, 10, kind === 'hp' ? 0x5cff8a : 0x5aa8ff, { size: 0.22, speed: 2.2, ttl: 0.5, grav: -2 }); return true; },
     dispose() {
       leave();
+      try { disposeMarkerRectWatchers(); } catch (e) { /* noop */ }
       try { if (player.hero) { player.hero.dispose(); player.hero = null; } } catch (e) { /* noop */ }
       try { disposeHeroAssets(); } catch (e) { /* noop */ }
       try { disposeVillageAssets(); } catch (e) { /* noop */ }
@@ -7282,6 +7385,6 @@ export function createDungeon(canvas, opts = {}) {
     enemies: enemies.filter((e) => e && e.alive && e.model && e.model.group).slice(0, 3).map((e) => ({ group: e.model.group, body: e.model.body || null, model: e.model, x: e.x, z: e.z })),
     npcs: (villageNpcs || []).filter((n) => n && n.group && n.isActor3D).map((n) => ({ role: n.kind || n.role || null, kind: n.kind || null, group: n.group, body: n.body || null, model: n, x: n.x, z: n.z })),
   });
-  try { Act1BridgeV48.initAct1FullBridge({ THREE, api, camera, scene, camClamp: V48.camClamp, getActors: getActorsV49, getHud: () => makeHudSnapshot(), getSnap: () => { const run = lastState && lastState.rpg && lastState.rpg.dungeon ? lastState.rpg.dungeon.activeRun : null; return { floor: cfg.floor, field: run && run.field != null ? run.field : null, isVillage: !!cfg.isVillage, isBoss: !!cfg.isBoss, playerX: playerObj.x, playerZ: playerObj.z, boss: boss ? { x: boss.x, z: boss.z, alive: !!boss.alive, hp: boss.hp, maxHp: boss.maxHp, hpPct: boss.maxHp ? boss.hp / boss.maxHp : 0, enraged: !!boss.enraged } : null, enemiesAlive: enemies.filter((e) => e.alive).length, frozen, runId: currentRunId }; }, setFrozen: (v) => { frozen = !!v; } }); } catch (e) { console.warn('[act1-bridge] init 실패', e); }
+  try { Act1BridgeV48.initAct1FullBridge({ THREE, api, camera, scene, camClamp: V48.camClamp, getActors: getActorsV49, getHud: () => makeHudSnapshot(), getSnap: () => { const run = lastState && lastState.rpg && lastState.rpg.dungeon ? lastState.rpg.dungeon.activeRun : null; return { floor: cfg.floor, field: run && run.field != null ? run.field : null, isVillage: !!cfg.isVillage, isBoss: !!cfg.isBoss, playerX: playerObj.x, playerZ: playerObj.z, boss: boss ? { x: boss.x, z: boss.z, alive: !!boss.alive, hp: boss.hp, maxHp: boss.maxHp, hpPct: boss.maxHp ? boss.hp / boss.maxHp : 0, enraged: !!boss.enraged } : null, enemiesAlive: enemies.filter((e) => e.alive).length, frozen, runId: currentRunId }; }, setFrozen: (v) => { forcedFrozen = !!v; applyFrozenFromFlags(); } }); } catch (e) { console.warn('[act1-bridge] init 실패', e); }
   return api;
 }
