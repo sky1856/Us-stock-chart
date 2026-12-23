@@ -703,4 +703,98 @@ function combinedWrapper(patch = {}) {
   eq(manyRe.autoplay.link, 'unlinked', 'reimport many rows still unlinked');
 }
 
+// --- DOT 7999151656 ① 정상 회복 오판 금지 / 미해결·실패 구분 ---
+{
+  const recovered = devqaReport({ recovery: {
+    status: 'recovery-observed', completed: 1, timedOut: 0,
+    contextLostEvents: 1, contextRestoredEvents: 1, active: 0,
+    incidents: [{ outcome: 'recovered', phase: 'render-resumed' }],
+    lostFrames: 999,
+  } });
+  const rr = previewDeviceQaText(J(recovered));
+  eq(rr.status, 'unverified-preview', 'normal recovery not fail');
+  eq(rr.negativeEvidence.recoveryFailure, false, 'contextLostEvents alone not failure');
+  eq(rr.negativeEvidence.recoveryUnresolved, false, 'normal recovery resolved');
+  ok(!rr.reasons.includes('recovery-failure'), 'no recovery-failure reason');
+  eq(previewDeviceQaText(createJsonExport(rr).content).status,
+    'unverified-preview', 'normal recovery export reimport stable');
+
+  const unresolved = devqaReport({ recovery: {
+    status: 'recovery-observed', completed: 0, timedOut: 0,
+    contextLostEvents: 1, contextRestoredEvents: 0, active: 1,
+    incidents: [{ outcome: 'pending', phase: 'restoring' }],
+  } });
+  const ur = previewDeviceQaText(J(unresolved));
+  eq(ur.status, 'incomplete', 'unresolved recovery incomplete not fail');
+  eq(ur.negativeEvidence.recoveryUnresolved, true, 'unresolved flag');
+  ok(ur.reasons.includes('recovery-unresolved'), 'unresolved reason');
+
+  for (const k of ['timedOut', 'interrupted', 'overBudget']) {
+    const bad = devqaReport({ recovery: {
+      status: 'recovery-observed', completed: 1, timedOut: 0,
+      contextLostEvents: 1, contextRestoredEvents: 1, active: 0,
+      incidents: [{ outcome: 'recovered', phase: 'render-resumed' }], [k]: 1,
+    } });
+    eq(previewDeviceQaText(J(bad)).status, 'fail', k + ' still fail');
+  }
+  const failedIncident = devqaReport({ recovery: {
+    completed: 0, timedOut: 0, contextLostEvents: 1,
+    contextRestoredEvents: 0, active: 0,
+    incidents: [{ outcome: 'failed', phase: 'restoring' }],
+  } });
+  eq(previewDeviceQaText(J(failedIncident)).status, 'fail', 'failed incident fail');
+  const badCounter = devqaReport({ recovery: { contextLostEvents: '1' } });
+  eq(previewDeviceQaText(J(badCounter)).status, 'incomplete',
+    'non-numeric recovery counter unresolved');
+  const recIdentity = devqaReport({ recovery: { runId: 'other-run', completed: 0 } });
+  eq(previewDeviceQaText(J(recIdentity)).status, 'invalid',
+    'recovery runId mismatch invalid');
+}
+
+// --- DOT 7999151656 ② 실행 중 combined: rawCaptureRef 차이만으로 거부 금지 ---
+{
+  const finished = combinedWrapper();
+  finished.devqaReport = { ...devqaSha(), autoplayReport: autoplayReport() };
+  ok(parseDeviceQaImportText(J(finished)).ok, 'finished combined identical autoplay ok');
+
+  // 실행 중: wrapper(getReport)는 rawCaptureRef 있음, 내장 첨부본은 null.
+  const running = combinedWrapper();
+  const attached = autoplayReport({ rawCaptureRef: null,
+    summary: { total: 2, passed: 1, failed: 0 } });
+  running.devqaReport = { ...devqaSha(), autoplayReport: attached };
+  const rp = parseDeviceQaImportText(J(running));
+  ok(rp.ok, 'running combined rawCaptureRef/summary diff allowed');
+  eq(rp.autoplay.link, 'linked-unverified', 'running combined still linked');
+  eq(previewDeviceQaText(J(running)).status, 'unverified-preview',
+    'running combined preview ok');
+
+  // 계약 필드가 다르면 여전히 거부
+  for (const patch of [{ runId: 'other' }, { attemptId: 'a2' },
+    { buildId: SHA2 }, { deviceId: 'dev-2' }, { scenarioId: 'act2' }]) {
+    const dual = combinedWrapper();
+    dual.autoplayReport = autoplayReport({ attemptId: 'a1', deviceId: 'dev-1',
+      scenarioId: 'act1' });
+    dual.devqaReport = { ...devqaSha(),
+      autoplayReport: { ...dual.autoplayReport, ...patch, rawCaptureRef: null } };
+    eq(parseDeviceQaImportText(J(dual)).ok, false,
+      'contract mismatch rejected: ' + Object.keys(patch)[0]);
+  }
+  const stepDual = combinedWrapper();
+  stepDual.devqaReport = { ...devqaSha(), autoplayReport: autoplayReport({
+    rawCaptureRef: null, steps: [
+      { id: 'enter', index: 0, outcome: 'fail', receiptId: 'r0', required: true,
+        startedAtMs: 0, endedAtMs: 100, reason: null }] }) };
+  eq(parseDeviceQaImportText(J(stepDual)).ok, false, 'steps mismatch rejected');
+  const refDual = combinedWrapper();
+  refDual.devqaReport = { ...devqaSha(), autoplayReport: autoplayReport({
+    rawCaptureRef: { runId: 'darksalt-run-e1-s1', buildId: SHA, ref: 'other' } }) };
+  eq(parseDeviceQaImportText(J(refDual)).ok, false,
+    'both rawCaptureRef present but different rejected');
+  const claimDual = combinedWrapper();
+  claimDual.devqaReport = { ...devqaSha(),
+    autoplayReport: autoplayReport({ rawCaptureRef: null, attested: true }) };
+  eq(parseDeviceQaImportText(J(claimDual)).ok, false,
+    'inner autoplay claim rejected even if contract equal');
+}
+
 console.log(`device_qa_consolidated_v1 QA: ${checks}/${checks} passed`);

@@ -168,7 +168,8 @@ function render(report, autoplay) {
       + (neg && neg.identityMismatches.length
         ? ` · identity 불일치 ${neg.identityMismatches.join(', ')}` : '')
       + (prov.recovery ? ` · recovery ${JSON.stringify(prov.recovery)}` : '')
-      + (neg && neg.recoveryFailure ? ' · 회복 실패' : '')
+      + (neg && neg.recoveryFailure ? ' · 회복 실패'
+        : neg && neg.recoveryUnresolved ? ' · 회복 미해결' : '')
       + ' · attested: false'
     : '';
   const reasons = $('reasons');

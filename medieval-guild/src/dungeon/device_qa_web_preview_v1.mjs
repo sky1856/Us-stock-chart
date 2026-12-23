@@ -173,6 +173,9 @@ function applyNegativeEvidence(status, reasons, negative, provenance, autoplay) 
   if (negative.recoveryFailure) {
     reasons.push('recovery-failure', ...negative.recoveryFailureReasons);
     downgradeTo('fail', '회복 실패 · 기준 미달로 보수 표시');
+  } else if (negative.recoveryUnresolved) {
+    reasons.push('recovery-unresolved', ...negative.recoveryUnresolvedReasons);
+    downgradeTo('incomplete', '회복 미해결 · 미완료로 보수 표시');
   }
   if (autoplay) {
     const s = autoplay.summary || {};

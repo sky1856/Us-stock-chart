@@ -380,13 +380,16 @@ export function buildDeviceQaReport(policyRaw, evidenceRaw, opts = {}) {
  * - raw 분류가 fail/timeout/blocked/cancelled/error면 rawFailure.
  * - identity 불일치(deviceClass≠policy.device, rendererId≠policy.renderer,
  *   combined wrapper run/build≠devqa)는 identityMismatches.
- * - recovery의 timedOut/fail/error 수치>0, 실패 상태 문자열은 recoveryFailure.
+ * - recovery는 정본 사건 outcome/phase와 명시 카운터(timedOut/active/
+ *   interrupted/overBudget 등)만 판단한다. contextLostEvents는 손실 횟수일
+ *   뿐이며 contextRestoredEvents로 회복됐으면 실패가 아니다(키 이름 일반 탐색 금지).
  * 위조된 provenance로도 강등만 가능하고 승격은 불가능하다(preview가 그렇게 쓴다).
  */
 export function negativeEvidenceFromProvenance(provenance) {
   const empty = freezeDeep({
     rawClassificationStatus: null, classificationReasons: [], identityMismatches: [],
-    recovery: null, recoveryFailure: false, recoveryFailureReasons: [], rawFailure: false,
+    recovery: null, recoveryFailure: false, recoveryFailureReasons: [],
+    recoveryUnresolved: false, recoveryUnresolvedReasons: [], rawFailure: false,
   });
   try {
     if (!provenance || typeof provenance !== 'object' || Array.isArray(provenance)) return empty;
@@ -428,23 +431,116 @@ export function negativeEvidenceFromProvenance(provenance) {
     const recovery = recoveryRaw && typeof recoveryRaw === 'object' && !Array.isArray(recoveryRaw)
       ? boundedCopy(recoveryRaw) : null;
     const recoveryFailureReasons = [];
+    const recoveryUnresolvedReasons = [];
     if (recovery) {
-      const stack = [[recovery, 0]];
-      let nodes = 0;
-      while (stack.length && nodes++ < 256) {
-        const [v, depth] = stack.pop();
-        if (!v || typeof v !== 'object' || depth > 6) continue;
-        for (const k of Object.keys(v)) {
-          const val = v[k];
-          if (/timed?out|fail|error|crash|lost/i.test(k)
-            && ((typeof val === 'number' && val > 0) || val === true)) {
-            recoveryFailureReasons.push('recovery:' + k);
+      // 명시 계약만 본다: 임의 키 이름(/lost/ 등) 탐색은 정상 회복을 오판한다.
+      const failStates = ['fail', 'failed', 'timeout', 'timed-out', 'error',
+        'blocked', 'cancelled', 'canceled', 'interrupted', 'unresolved'];
+      for (const k of ['status', 'state', 'result']) {
+        const val = opt(recovery, k);
+        if (typeof val === 'string' && failStates.includes(val)) {
+          recoveryFailureReasons.push('recovery-status:' + val);
+        }
+      }
+      // 실패 카운터(정확한 키만). active>0은 실패가 아니라 회복 진행 중(미해결)이다.
+      for (const k of ['timedOut', 'timeoutCount', 'failed', 'failureCount',
+        'errors', 'errorCount', 'interrupted', 'overBudget']) {
+        const val = opt(recovery, k);
+        if ((typeof val === 'number' && val > 0) || val === true) {
+          recoveryFailureReasons.push('recovery:' + k);
+        }
+      }
+      for (const k of ['active', 'unresolved']) {
+        const val = opt(recovery, k);
+        if ((typeof val === 'number' && val > 0) || val === true) {
+          recoveryUnresolvedReasons.push('recovery:' + k);
+        }
+      }
+      // 명시 카운터의 비정상 타입/음수는 무시해 통과시키지 않고 미해결로 둔다.
+      for (const k of ['completed', 'timedOut', 'active', 'interrupted',
+        'overBudget', 'contextLostEvents', 'contextRestoredEvents']) {
+        const val = opt(recovery, k);
+        if (val !== undefined && val !== null
+          && !(typeof val === 'number' && Number.isFinite(val) && val >= 0)) {
+          recoveryUnresolvedReasons.push('recovery-schema:' + k);
+        }
+      }
+      if (opt(recovery, 'recovered') === false
+        && (opt(recovery, 'attempts') > 0 || opt(recovery, 'completed') !== undefined
+          || opt(recovery, 'contextLostEvents') > 0)) {
+        recoveryFailureReasons.push('recovery:not-recovered');
+      }
+      // 손실 횟수 자체는 실패가 아니다. 복원 횟수가 못 미칠 때만 미해결 손실이다.
+      const lost = opt(recovery, 'contextLostEvents');
+      const restored = opt(recovery, 'contextRestoredEvents');
+      if (typeof lost === 'number' && lost > 0
+        && !(typeof restored === 'number' && restored >= lost)) {
+        recoveryUnresolvedReasons.push('recovery:context-unrestored');
+      }
+      const completed = opt(recovery, 'completed');
+      if (typeof lost === 'number' && lost > 0
+        && !(typeof completed === 'number' && completed >= lost)) {
+        recoveryUnresolvedReasons.push('recovery:completed-unconfirmed');
+      }
+      // identity 불일치가 recovery 안에 명시된 경우도 음성 증거다.
+      const recIdentity = opt(recovery, 'identity');
+      if (recIdentity && typeof recIdentity === 'object') {
+        collect(opt(recIdentity, 'mismatches'));
+        if (opt(recIdentity, 'mismatch') === true) mismatches.add('recovery-identity');
+      }
+      if (opt(recovery, 'identityMismatch') === true) mismatches.add('recovery-identity');
+      // recovery에 run/build identity가 명시되면 provenance 정본과 대조한다.
+      const provRender = opt(provenance, 'render');
+      const provBuild = opt(provenance, 'build');
+      const recRun = opt(recovery, 'runId')
+        ?? (recIdentity && typeof recIdentity === 'object' ? opt(recIdentity, 'runId') : null);
+      const provRun = provRender && typeof provRender === 'object'
+        ? opt(provRender, 'runId') : null;
+      if (str(recRun) && str(provRun) && recRun !== provRun) {
+        mismatches.add('recovery-runId');
+      }
+      const recBuild = opt(recovery, 'buildId')
+        ?? (recIdentity && typeof recIdentity === 'object' ? opt(recIdentity, 'buildId') : null);
+      const provBuildValue = provBuild && typeof provBuild === 'object'
+        ? opt(provBuild, 'value') : null;
+      if (str(recBuild) && str(provBuildValue) && recBuild !== provBuildValue) {
+        mismatches.add('recovery-buildId');
+      }
+      // 정본 사건 목록: outcome/phase 명시값만 판단(recovered/render-resumed는 정상).
+      for (const listKey of ['incidents', 'events']) {
+        const list = opt(recovery, listKey);
+        if (!Array.isArray(list)) continue;
+        for (const ev of list.slice(0, 64)) {
+          if (!ev || typeof ev !== 'object' || Array.isArray(ev)) continue;
+          for (const k of ['outcome', 'phase', 'status', 'state', 'result']) {
+            const val = opt(ev, k);
+            if (typeof val === 'string' && failStates.includes(val)) {
+              recoveryFailureReasons.push('recovery-incident:' + val);
+            }
+            if (typeof val === 'string'
+              && ['pending', 'restoring', 'context-lost', 'in-progress'].includes(val)) {
+              recoveryUnresolvedReasons.push('recovery-incident:' + val);
+            }
           }
-          if (['status', 'state', 'result'].includes(k) && typeof val === 'string'
-            && ['fail', 'failed', 'timeout', 'timed-out', 'error', 'blocked', 'cancelled'].includes(val)) {
-            recoveryFailureReasons.push('recovery-status:' + val);
+          for (const k of ['timedOut', 'interrupted', 'overBudget']) {
+            const val = opt(ev, k);
+            if ((typeof val === 'number' && val > 0) || val === true) {
+              recoveryFailureReasons.push('recovery-incident:' + k);
+            }
           }
-          if (val && typeof val === 'object') stack.push([val, depth + 1]);
+        }
+      }
+      const single = opt(recovery, 'incident');
+      if (single && typeof single === 'object' && !Array.isArray(single)) {
+        for (const k of ['outcome', 'phase', 'status', 'state', 'result']) {
+          const val = opt(single, k);
+          if (typeof val === 'string' && failStates.includes(val)) {
+            recoveryFailureReasons.push('recovery-incident:' + val);
+          }
+          if (typeof val === 'string'
+            && ['pending', 'restoring', 'context-lost', 'in-progress'].includes(val)) {
+            recoveryUnresolvedReasons.push('recovery-incident:' + val);
+          }
         }
       }
     }
@@ -454,7 +550,9 @@ export function negativeEvidenceFromProvenance(provenance) {
       rawClassificationStatus: rawStatus, classificationReasons,
       identityMismatches: [...mismatches], recovery,
       recoveryFailure: recoveryFailureReasons.length > 0,
-      recoveryFailureReasons: [...new Set(recoveryFailureReasons)], rawFailure,
+      recoveryFailureReasons: [...new Set(recoveryFailureReasons)],
+      recoveryUnresolved: recoveryUnresolvedReasons.length > 0,
+      recoveryUnresolvedReasons: [...new Set(recoveryUnresolvedReasons)], rawFailure,
     });
   } catch { return empty; }
 }
@@ -841,15 +939,37 @@ function parseCombinedWrapper(data) {
     return freezeDeep({ ok: false, kind: DEVQA_COMBINED_SCHEMA,
       errors: shape.errors.map((e) => 'autoplayReport:' + e) });
   }
-  // devqaReport 안에 autoplayReport가 또 있으면 wrapper 쪽과 같아야 한다.
+  // devqaReport 안에 autoplayReport가 또 있으면 동일 실행 계약이어야 한다.
+  // 전체 객체 동등은 요구하지 않는다: 실행 중 getReport()는 rawCaptureRef를
+  // 채우고 hook 첨부본(getAttachableReport())은 null이라 정상 combined도
+  // rawCaptureRef/summary 같은 별도 증거·집계가 다를 수 있다. run/attempt/
+  // build/device/scenario와 steps 계약만 대조하고, 내장본 자체도 strict 검증한다.
   const innerAutoplay = opt(devqaReport, 'autoplayReport');
-  const stable = (v) => (Array.isArray(v) ? `[${v.map(stable).join(',')}]`
-    : v && typeof v === 'object'
-      ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}`
-      : JSON.stringify(v));
-  if (innerAutoplay !== undefined && stable(innerAutoplay) !== stable(autoplayReport)) {
-    return freezeDeep({ ok: false, kind: DEVQA_COMBINED_SCHEMA,
-      errors: ['autoplay-source-mismatch'] });
+  if (innerAutoplay !== undefined) {
+    const innerShape = validateAutoplayReportShape(innerAutoplay);
+    const stable = (v) => (Array.isArray(v) ? `[${v.map(stable).join(',')}]`
+      : v && typeof v === 'object'
+        ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}`
+        : JSON.stringify(v));
+    const contract = (r) => ({
+      schema: opt(r, 'schema') ?? null,
+      runId: opt(r, 'runId') ?? null,
+      attemptId: opt(r, 'attemptId') ?? null,
+      buildId: opt(r, 'buildId') ?? null,
+      deviceId: opt(r, 'deviceId') ?? null,
+      scenarioId: opt(r, 'scenarioId') ?? null,
+      steps: own(r, 'steps'),
+    });
+    const innerRef = opt(innerAutoplay, 'rawCaptureRef') ?? null;
+    const wrapperRef = opt(autoplayReport, 'rawCaptureRef') ?? null;
+    // rawCaptureRef 비대칭은 한쪽 null(첨부본)일 때만 허용, 양쪽 있으면 동일해야 한다.
+    const refMismatch = innerRef !== null && wrapperRef !== null
+      && stable(innerRef) !== stable(wrapperRef);
+    if (!innerShape.ok || refMismatch
+      || stable(contract(innerAutoplay)) !== stable(contract(autoplayReport))) {
+      return freezeDeep({ ok: false, kind: DEVQA_COMBINED_SCHEMA,
+        errors: ['autoplay-source-mismatch'] });
+    }
   }
   const identityMismatches = [];
   const devRun = mapped.provenance.render && mapped.provenance.render.runId;
