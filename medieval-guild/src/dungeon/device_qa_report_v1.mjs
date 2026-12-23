@@ -551,10 +551,12 @@ export function serializeDeviceQaReport(report) {
   const safe = {
     ...report,
     attested: false, finalPass: false, mergeAllowed: false, authorized: false,
-    status: report.preview === true && report.status === 'reported-pass'
-      ? 'unverified-preview' : report.status,
+    preview: true,
+    status: report.status === 'reported-pass' ? 'unverified-preview' : report.status,
   };
-  return `${JSON.stringify(safe, null, 2)}\n`;
+  return `${JSON.stringify(safe, (k, v) =>
+    (['attested','finalPass','mergeAllowed','authorized'].includes(k) ? false
+      : k === 'status' && v === 'reported-pass' ? 'claimed-reported-pass' : v), 2)}\n`;
 }
 
 export function createJsonExport(report) {

@@ -26,7 +26,7 @@ export const STEP_LABEL = Object.freeze({
   blocked: 'blocked',
 });
 export const LINK_LABEL = Object.freeze({
-  'linked-unverified': 'ID 일치 · 미검증 병합 (동일 run 증명 아님)',
+  'linked-unverified': 'run/build ID만 일치 · 미검증 병합 (동일 run 증명 아님)',
   unlinked: '연결 ID 부족 · unknown (추정 병합 안 함)',
   'identity-mismatch': 'ID 불일치 · 병합 차단 (분리 표시)',
   'no-capture': 'raw capture 없음 · unknown',
@@ -102,10 +102,8 @@ export function normalizeAutoplay(raw) {
       const prev = seen.get(id);
       if (prev) {
         conflicts++;
-        if (prev.outcome !== outcome) {
-          prev.outcome = 'blocked'; prev.reasons.push('conflicting-duplicate');
-          outcome = 'blocked'; rowReasons.push('conflicting-duplicate');
-        } else rowReasons.push('duplicate-step');
+        prev.outcome = 'blocked'; prev.reasons.push('duplicate-step');
+        outcome = 'blocked'; rowReasons.push('duplicate-step');
       }
       const row = {
         id, index, outcome, claimedOutcome: claimed, receiptId,
@@ -121,6 +119,14 @@ export function normalizeAutoplay(raw) {
       rows.push(row);
     }
     rows.sort((a, b) => a.index - b.index || (a.id < b.id ? -1 : 1));
+    { const byIndex=new Map(), byReceipt=new Map();
+      for(const r of rows){
+        for(const [map,key] of [[byIndex,r.index],[byReceipt,r.receiptId]]){
+          if(key===null||key===undefined) continue;
+          const prev=map.get(key);
+          if(prev){ conflicts++; prev.outcome='blocked'; prev.reasons.push('duplicate-index-or-receipt');
+            r.outcome='blocked'; r.reasons.push('duplicate-index-or-receipt'); }
+          else map.set(key,r); } } }
     // index gap: 선행 누락이면 후행 완료 주장은 blocked로 보류한다.
     let gaps = 0;
     const present = new Set(rows.map((r) => r.index));
@@ -138,7 +144,7 @@ export function normalizeAutoplay(raw) {
       if (terminal && r.outcome === 'pass') {
         r.late = true; r.outcome = 'blocked'; r.reasons.push('late-after-terminal'); late++;
       }
-      if (['fail', 'timeout', 'cancelled', 'blocked'].includes(r.outcome)) terminal = true;
+      if (['fail', 'timeout', 'cancelled', 'blocked'].includes(r.outcome) || (r.required && r.outcome==='unknown')) terminal = true;
     }
     const summary = { steps: rows.length, pass: 0, fail: 0, unknown: 0, timeout: 0,
       cancelled: 0, blocked: 0, conflicts, gaps, late };
@@ -163,6 +169,10 @@ export function normalizeAutoplay(raw) {
  * identity-mismatch로 분리 표시하고, 부족하면 unlinked(추정 병합 금지).
  */
 export function mergeAutoplayWithCapture(autoplayRaw, capture) {
+  try { return mergeInner(autoplayRaw, capture); }
+  catch { return freeze(base('invalid', ['invalid-capture-identity'])); }
+}
+function mergeInner(autoplayRaw, capture) {
   const dto = normalizeAutoplay(autoplayRaw);
   if (dto.link === 'invalid') return dto;
   if (!capture || typeof capture !== 'object') {
@@ -173,21 +183,28 @@ export function mergeAutoplayWithCapture(autoplayRaw, capture) {
     buildExact: opt(capture, 'buildExact') === true,
     deviceId: optStr(opt(capture, 'deviceId')),
     scenarioId: optStr(opt(capture, 'scenarioId')),
+    attemptId: optStr(opt(capture, 'attemptId')),
   });
   const id = dto.identity;
   const pairs = [['runId', id.runId, cap.runId], ['buildId', id.buildId, cap.buildId],
-    ['deviceId', id.deviceId, cap.deviceId], ['scenarioId', id.scenarioId, cap.scenarioId]];
+    ['deviceId', id.deviceId, cap.deviceId], ['scenarioId', id.scenarioId, cap.scenarioId],
+    ['attemptId', id.attemptId, cap.attemptId]];
   const reasons = [...dto.reasons];
   let link;
   if (pairs.some(([, a, b]) => a && b && a !== b)) {
     link = 'identity-mismatch'; reasons.push('capture-identity-mismatch');
-  } else if (id.runId && cap.runId && id.runId === cap.runId
+  } else if (dto.summary.steps > 0
+    && !(id.deviceId && !cap.deviceId) && !(id.scenarioId && !cap.scenarioId) && !(id.attemptId && !cap.attemptId)
+    && id.runId && cap.runId && id.runId === cap.runId
     && id.buildId && cap.buildId && cap.buildExact) {
     link = 'linked-unverified';
   } else {
     link = 'unlinked';
     if (cap.buildId && !cap.buildExact) reasons.push('capture-build-not-exact');
     if (!id.runId || !cap.runId) reasons.push('run-id-missing');
+    if (dto.summary.steps === 0) reasons.push('no-steps');
+    if ((id.deviceId && !cap.deviceId) || (id.scenarioId && !cap.scenarioId) || (id.attemptId && !cap.attemptId))
+      reasons.push('unverifiable-identity-claim');
   }
   return freeze({ ...dto, link, linkLabel: LINK_LABEL[link],
     captureIdentity: cap, reasons: freeze(reasons) });
@@ -210,6 +227,9 @@ export function previewAutoplayText(text, captureIdentity = null) {
 
 /** #635 provenance → capture identity (주장값, 판정 근거 아님). */
 export function captureIdentityFromProvenance(provenance) {
+  try { return captureIdentityInner(provenance); } catch { return null; }
+}
+function captureIdentityInner(provenance) {
   if (!provenance || typeof provenance !== 'object') return null;
   const render = opt(provenance, 'render');
   const build = opt(provenance, 'build');

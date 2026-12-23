@@ -291,7 +291,7 @@ function devqaReport(patch = {}) {
   ok(!html.includes('buildDeviceQaReport'), 'html does not call trusted path');
   ok(!/https?:\/\//.test(html), 'html no external URL');
   ok(!html.includes('innerHTML'), 'html textContent only');
-  ok(html.includes('maxlength="262144"') && html.includes('file.size > MAX_JSON_CHARS'), 'html bounded');
+  ok(html.includes('maxlength="262144"') && html.includes('file.size > MAX_JSON_CHARS * 4'), 'html bounded');
   ok(html.includes("addEventListener('input'") && html.includes('invalidateResult'),
     'input change invalidates previous result/export');
   ok(html.includes("$('export').disabled = true") && html.includes('lastReport = null'),
@@ -313,7 +313,7 @@ function devqaReport(patch = {}) {
       { id: 'loot', index: 2, outcome: 'unknown' },
     ] };
   const cap = { runId: 'run-1', buildId: 'build-1', buildExact: true,
-    deviceId: 'dev-1', scenarioId: 'act1' };
+    deviceId: 'dev-1', scenarioId: 'act1', attemptId: 'a1' };
   const linked = mergeAutoplayWithCapture(run, cap);
   eq(linked.link, 'linked-unverified', 'id match links unverified only');
   ok(linked.attested === false && linked.finalPass === false
@@ -360,4 +360,32 @@ function devqaReport(patch = {}) {
     'autoplay input change invalidates result');
 }
 
+// 최종 대조 반례 회귀
+{
+  const prov = previewDeviceQaJson(J(policy), J(full),
+    { provenance: { attested: true, finalPass: true, status: 'reported-pass' } });
+  ok(prov.provenance.attested === false && prov.provenance.finalPass === false
+    && prov.provenance.status === 'claimed-reported-pass', 'provenance claim stripped');
+  const dto = toUiDto({ status: 'reported-pass', rows: [{ status: 'pass' }], summary: {} });
+  eq(dto.status, 'unverified-preview', 'toUiDto downgrades bare reported-pass');
+  eq(dto.rows[0].status, 'unknown', 'toUiDto unknown row status');
+  const ser = serializeDeviceQaReport(buildDeviceQaReport(policy, full));
+  ok(!ser.includes('"status": "reported-pass"'), 'serialize never reported-pass');
+  const mk = (steps, extra={}) => ({ schema: AUTOPLAY_SCHEMA, runId:'r1', buildId:'b1', steps, ...extra });
+  const cap = { runId:'r1', buildId:'b1', buildExact:true, deviceId:null, scenarioId:null };
+  eq(mergeAutoplayWithCapture(mk([]), cap).link, 'unlinked', 'empty steps unlinked');
+  eq(mergeAutoplayWithCapture(mk([{id:'a',index:0,outcome:'pass',receiptId:'x'}],{deviceId:'other'}), cap).link,
+    'unlinked', 'unverifiable device claim unlinked');
+  const dup = normalizeAutoplay(mk([
+    {id:'a',index:0,outcome:'pass',receiptId:'x'},
+    {id:'b',index:0,outcome:'pass',receiptId:'x'}]));
+  eq(dup.summary.pass, 0, 'duplicate index/receipt no pass');
+  const unk = normalizeAutoplay(mk([
+    {id:'a',index:0,outcome:'pass'},
+    {id:'b',index:1,outcome:'pass',receiptId:'y'}]));
+  eq(unk.summary.pass, 0, 'required unknown blocks later pass');
+  const html2 = readFileSync(new URL('../tools/device-qa-dashboard.html', import.meta.url), 'utf8');
+  ok(html2.includes('min-height:44px') && html2.includes('durationMs: null'), '44px + template null');
+  ok(html2.includes("for (const id of ['policy', 'evidence']) {"), 'split excludes autoplay');
+}
 console.log(`device_qa_consolidated_v1 QA: ${checks}/${checks} passed`);

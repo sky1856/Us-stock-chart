@@ -10,13 +10,13 @@
   h1{font-size:20px;margin:0 0 4px} .sub{color:var(--mut);font-size:13px;margin:0 0 16px}
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px} @media(max-width:700px){.grid{grid-template-columns:1fr}}
   section{border:1px solid var(--line);border-radius:10px;padding:14px}
-  h2{font-size:15px;margin:0 0 8px} textarea{width:100%;height:200px;font-family:ui-monospace,monospace;font-size:12px;padding:8px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit}
+  h2{font-size:15px;margin:0 0 8px} textarea{width:100%;height:200px;font-family:ui-monospace,monospace;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit}
   .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
-  button{padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit;cursor:pointer;font-size:14px}
+  button{min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit;cursor:pointer;font-size:14px}
   button.primary{font-weight:700} button:disabled{opacity:.45;cursor:default}
-  label.file{font-size:13px;color:var(--mut)}
+  label.file{font-size:13px;color:var(--mut);display:inline-flex;align-items:center;min-height:44px}
   table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
-  th,td{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left}
+  th,td{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left;overflow-wrap:anywhere} table{display:block;overflow-x:auto}
   td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   .badge{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
   .met{color:var(--warn)} .fail{color:var(--bad)} .unknown,.incomplete,.unverified-preview{color:var(--warn)}
@@ -87,6 +87,7 @@ import { previewAutoplayText, captureIdentityFromProvenance } from '../src/dunge
 const $ = (id) => document.getElementById(id);
 let lastReport = null;
 let lastProvenance = null;
+let fileGen = 0;
 
 function cell(row, text, cls) {
   const td = document.createElement('td');
@@ -179,7 +180,7 @@ function render(report) {
 
 // 합본/#635 보고서 JSON이면 두 칸으로 분리하고 provenance를 보존한다.
 function splitCombined() {
-  for (const id of ['policy', 'evidence', 'autoplay']) {
+  for (const id of ['policy', 'evidence']) {
     const parsed = parseInputText($(id).value);
     if (!parsed.ok && parsed.kind) {
       $('error').textContent = `입력 오류: ${parsed.errors.join(', ')}`;
@@ -212,12 +213,16 @@ for (const [btn, ta] of [['policyFile', 'policy'], ['evidenceFile', 'evidence']]
     try {
       const file = ev.target.files[0];
       if (!file) return;
-      if (file.size > MAX_JSON_CHARS) {
-        $('error').textContent = `파일이 너무 큽니다 (${file.size} bytes > ${MAX_JSON_CHARS}).`;
+      if (file.size > MAX_JSON_CHARS * 4) {
         ev.target.value = '';
+        invalidateResult(`파일이 너무 큽니다 (${file.size} bytes). 이전 결과를 폐기했습니다.`);
         return;
       }
-      $(ta).value = await file.text();
+      const gen = ++fileGen;
+      const text = await file.text();
+      if (gen !== fileGen) return;
+      if (text.length > MAX_JSON_CHARS) { invalidateResult('파일이 너무 커 이전 결과를 폐기했습니다.'); return; }
+      $(ta).value = text;
       invalidateResult('파일을 불러와 이전 결과를 폐기했습니다. 다시 판정하세요.');
     } catch {
       invalidateResult('파일을 읽지 못해 이전 결과를 폐기했습니다.');
@@ -225,7 +230,7 @@ for (const [btn, ta] of [['policyFile', 'policy'], ['evidenceFile', 'evidence']]
   });
 }
 
-$('template').addEventListener('click', () => {
+$('template').addEventListener('click', () => { fileGen++; $('autoplay').value='';
   // 양식일 뿐 승인 기준이 아니며, 측정값은 전부 null(unknown)로 둔다.
   $('policy').value = JSON.stringify({
     id: 'device-qa-template', scenario: 'TODO-scenario', device: 'TODO-device',
@@ -238,8 +243,8 @@ $('template').addEventListener('click', () => {
   }, null, 2);
   $('evidence').value = JSON.stringify({
     policyId: 'device-qa-template', scenario: 'TODO-scenario', device: 'TODO-device',
-    renderer: 'TODO-renderer', source: 'unknown', durationMs: 0, samples: 0,
-    coverage: 0,
+    renderer: 'TODO-renderer', source: 'unknown', durationMs: null, samples: null,
+    coverage: null,
     metrics: [
       { id: 'frame.meanFps', unit: 'fps', value: null },
       { id: 'frame.p95Ms', unit: 'ms', value: null },
@@ -249,7 +254,7 @@ $('template').addEventListener('click', () => {
   invalidateResult('양식을 넣었습니다. 측정값을 채운 뒤 판정하세요.');
 });
 
-$('clear').addEventListener('click', () => {
+$('clear').addEventListener('click', () => { fileGen++;
   $('policy').value = '';
   $('evidence').value = '';
   $('autoplay').value = '';

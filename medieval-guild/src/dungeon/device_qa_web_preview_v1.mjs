@@ -50,7 +50,13 @@ function sanitizeProvenance(p) {
   if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
   try {
     assertBounded(p);
-    return Object.freeze(JSON.parse(JSON.stringify(p)));
+    const clean=(v)=>{ if(Array.isArray(v)) return v.map(clean);
+      if(v&&typeof v==='object'){ const o={};
+        for(const [k,x] of Object.entries(v)){
+          if(['attested','finalPass','mergeAllowed','authorized','preview'].includes(k)) o[k]=k==='preview'?true:false;
+          else if(k==='status'&&x==='reported-pass') o[k]='claimed-reported-pass';
+          else o[k]=clean(x); } return o; } return v; };
+    return Object.freeze(clean(JSON.parse(JSON.stringify(p))));
   } catch { return null; }
 }
 
@@ -119,15 +125,19 @@ export function previewDeviceQaText(text) {
 
 /** UI 표시용 DTO: 문구·요약을 한곳에서 만든다(대시보드는 이 값만 렌더). */
 export function toUiDto(report) {
-  const s = report.summary || { passed: 0, failed: 0, missing: 0, optionalMissing: 0 };
+  const s = (report && report.summary) || { passed: 0, failed: 0, missing: 0, optionalMissing: 0 };
+  const rawStatus = report && report.status;
+  const status = rawStatus === 'reported-pass' ? 'unverified-preview'
+    : (STATUS_LABEL[rawStatus] ? rawStatus : 'invalid');
   return Object.freeze({
-    status: report.status,
-    statusLabel: report.statusLabel || STATUS_LABEL[report.status] || report.status,
+    status,
+    statusLabel: STATUS_LABEL[status],
     summaryText: `기준 충족(미검증) ${s.passed} · 기준 미달 ${s.failed}`
       + ` · unknown(필수) ${s.missing} · unknown(선택) ${s.optionalMissing}`
       + ' · attested: false · finalPass: false · mergeAllowed: false · preview: true',
-    rows: Object.freeze((report.rows || []).map((row) => Object.freeze({
-      ...row, statusLabel: row.statusLabel || ROW_LABEL[row.status] || row.status,
+    rows: Object.freeze(((report && report.rows) || []).map((row) => Object.freeze({
+      ...row, status: ROW_LABEL[row.status] ? row.status : 'unknown',
+      statusLabel: ROW_LABEL[row.status] || ROW_LABEL.unknown,
     }))),
   });
 }
