@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Device QA 대시보드 — 다크 솔트 v9.0</title>
+<style>
+  :root{color-scheme:light dark;--line:#8886;--mut:#888;--ok:#1a7f37;--bad:#cf222e;--warn:#9a6700}
+  *{box-sizing:border-box} body{font-family:system-ui,sans-serif;margin:0;padding:20px;max-width:960px;margin-inline:auto;line-height:1.5}
+  h1{font-size:20px;margin:0 0 4px} .sub{color:var(--mut);font-size:13px;margin:0 0 16px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px} @media(max-width:700px){.grid{grid-template-columns:1fr}}
+  section{border:1px solid var(--line);border-radius:10px;padding:14px}
+  h2{font-size:15px;margin:0 0 8px} textarea{width:100%;height:180px;font-family:ui-monospace,monospace;font-size:12px;padding:8px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+  button{padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit;cursor:pointer;font-size:14px}
+  button.primary{font-weight:700} label.file{font-size:13px;color:var(--mut)}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
+  th,td{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left}
+  .badge{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
+  .pass{color:var(--ok)} .fail{color:var(--bad)} .unknown,.incomplete{color:var(--warn)}
+  #status{font-size:17px;font-weight:700} .note{font-size:13px;color:var(--mut)}
+  #reasons{font-size:13px;color:var(--mut);margin:6px 0 0;padding-left:18px}
+</style>
+</head>
+<body>
+<h1>Device QA 대시보드</h1>
+<p class="sub">승인 기준과 측정 결과를 분리해 판정합니다. 미측정은 <b>미확인</b>으로 표시되며,
+어떤 결과도 최종 승인(finalPass)이 아닙니다. 측정값은 입력된 것만 사용합니다.</p>
+
+<div class="grid">
+  <section>
+    <h2>① 승인 기준 (policy)</h2>
+    <textarea id="policy" spellcheck="false" placeholder='{"id":"...","scenario":"...","device":"...","renderer":"...","minDurationMs":60000,"minSamples":300,"minCoverage":0.9,"metrics":[{"id":"fps_p5","unit":"fps","direction":"min","limit":30,"required":true}]}'></textarea>
+    <div class="row"><label class="file">JSON 파일 <input type="file" id="policyFile" accept=".json,application/json"></label></div>
+  </section>
+  <section>
+    <h2>② 측정 결과 (evidence)</h2>
+    <textarea id="evidence" spellcheck="false" placeholder='{"policyId":"...","scenario":"...","device":"...","renderer":"...","source":"unknown","durationMs":null,"samples":null,"coverage":null,"metrics":[{"id":"fps_p5","unit":"fps","value":null}]}'></textarea>
+    <div class="row"><label class="file">JSON 파일 <input type="file" id="evidenceFile" accept=".json,application/json"></label></div>
+  </section>
+</div>
+
+<div class="row">
+  <button class="primary" id="run">판정</button>
+  <button id="template">빈 양식 넣기 (측정값 미입력)</button>
+  <button id="export" disabled>JSON 보고서 내보내기</button>
+  <button id="copy" disabled>보고서 복사</button>
+</div>
+<p class="note">합본 <code>{"policy":{...},"evidence":{...}}</code>를 어느 칸에 붙여넣어도 자동으로 분리합니다.</p>
+
+<section id="result" hidden>
+  <div id="status"></div>
+  <div class="note" id="summary"></div>
+  <ul id="reasons"></ul>
+  <table><thead><tr><th>지표</th><th>승인 기준</th><th>측정 결과</th><th>상태</th></tr></thead>
+  <tbody id="rows"></tbody></table>
+</section>
+
+<script>
+'use strict';
+// device_qa_report_v90.js와 같은 계약의 인라인 사본(단일 파일·file:// 실행용).
+const SOURCES=['physical-device','emulated','synthetic','unknown'];
+const str=x=>typeof x==='string'&&x.length>0&&x.length<=128;
+const num=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0;
+const cnt=x=>Number.isSafeInteger(x)&&x>=0;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let lastReport=null;
+
+function splitCombined(){
+  for(const id of['policy','evidence']){
+    try{const d=JSON.parse($(id).value);
+      if(d&&typeof d==='object'&&(d.policy||d.evidence||d.criteria||d.measurements)){
+        if(d.policy||d.criteria)$('policy').value=JSON.stringify(d.policy??d.criteria,null,2);
+        if(d.evidence||d.measurements)$('evidence').value=JSON.stringify(d.evidence??d.measurements,null,2);
+      }}catch{}
+  }
+}
+function normPolicy(p){
+  if(!p||typeof p!=='object')throw Error('policy 없음');
+  if(![p.id,p.scenario,p.device,p.renderer].every(str)||!num(p.minDurationMs)||!p.minDurationMs
+    ||!cnt(p.minSamples)||!p.minSamples||!num(p.minCoverage)||p.minCoverage<=0||p.minCoverage>1)
+    throw Error('policy 필드 오류');
+  if(!Array.isArray(p.metrics)||p.metrics.length<1||p.metrics.length>64)throw Error('policy.metrics 오류');
+  const seen=new Set();
+  for(const m of p.metrics){
+    if(!str(m.id)||seen.has(m.id)||!str(m.unit)||!['min','max'].includes(m.direction)
+      ||!num(m.limit)||typeof m.required!=='boolean')throw Error('기준 지표 오류: '+m.id);
+    seen.add(m.id);
+  }
+  if(!p.metrics.some(m=>m.required))throw Error('필수 지표 없음');
+  return p;
+}
+function normEvidence(e){
+  if(!e||typeof e!=='object'||Array.isArray(e))throw Error('evidence 없음');
+  const t=k=>e[k]==null?null:(str(e[k])?e[k]:(()=>{throw Error(k)})());
+  const n=k=>e[k]==null?null:(num(e[k])?e[k]:(()=>{throw Error(k)})());
+  const source=e.source==null?'unknown':(SOURCES.includes(e.source)?e.source:(()=>{throw Error('source')})());
+  const coverage=n('coverage'); if(coverage!==null&&coverage>1)throw Error('coverage');
+  const samples=e.samples==null?null:(cnt(e.samples)?e.samples:(()=>{throw Error('samples')})());
+  let list=[];
+  if(Array.isArray(e.metrics))list=e.metrics.map(m=>({id:m.id,unit:m.unit??null,value:m.value??null}));
+  else if(e.metrics&&typeof e.metrics==='object')
+    list=Object.entries(e.metrics).map(([id,v])=>v===null||typeof v==='number'
+      ?{id,unit:null,value:v}:{id,unit:v.unit??null,value:v.value??null});
+  if(list.length>64)throw Error('metrics 개수 초과');
+  const seen=new Set();
+  for(const m of list){
+    if(!str(m.id)||seen.has(m.id)||!(m.unit===null||str(m.unit))||!(m.value===null||num(m.value)))
+      throw Error('측정 지표 오류: '+m.id);
+    seen.add(m.id);
+  }
+  return{policyId:t('policyId'),scenario:t('scenario'),device:t('device'),renderer:t('renderer'),
+    source,durationMs:n('durationMs'),samples,coverage,metrics:list};
+}
+function buildReport(policyRaw,evidenceRaw){
+  const base={schema:'device-qa-report/v90',module:'device_qa_report_v90',version:'90.0.0',
+    generatedAt:new Date().toISOString(),attested:false,finalPass:false,mergeAllowed:false};
+  let p,e;
+  try{p=normPolicy(policyRaw);e=normEvidence(evidenceRaw);}
+  catch(err){return{...base,status:'invalid',criteria:policyRaw??null,measurements:evidenceRaw??null,
+    rows:[],unknownMetrics:[],summary:{passed:0,failed:0,missing:0,optionalMissing:0},
+    reasons:[String(err.message||err)]};}
+  const reasons=[];let mismatch=false;
+  for(const[ek,pk]of[['policyId','id'],['scenario','scenario'],['device','device'],['renderer','renderer']]){
+    if(e[ek]===null)reasons.push('identity-unknown:'+ek);
+    else if(e[ek]!==p[pk]){mismatch=true;reasons.push('identity-mismatch:'+ek);}
+  }
+  const byId=new Map(e.metrics.map(m=>[m.id,m]));
+  const ids=new Set(p.metrics.map(m=>m.id));
+  const unknownMetrics=e.metrics.filter(m=>!ids.has(m.id));
+  if(unknownMetrics.length)reasons.push('unknown-metrics:'+unknownMetrics.map(m=>m.id).join(','));
+  let passed=0,failed=0,missing=0,optionalMissing=0,unitMismatch=false;
+  const rows=p.metrics.map(rule=>{
+    const m=byId.get(rule.id),value=m?m.value:null;let state;
+    if(m&&m.unit!==null&&m.unit!==rule.unit){state='unknown';unitMismatch=true;
+      reasons.push('unit-mismatch:'+rule.id);rule.required?missing++:optionalMissing++;}
+    else if(value===null){state='unknown';
+      if(rule.required){missing++;reasons.push('missing:'+rule.id);}else optionalMissing++;}
+    else if(rule.direction==='min'?value<rule.limit:value>rule.limit){
+      state='fail';failed++;reasons.push('fail:'+rule.id);}
+    else{state='pass';passed++;}
+    return{id:rule.id,unit:rule.unit,direction:rule.direction,limit:rule.limit,
+      required:rule.required,value,state};
+  });
+  if(e.source!=='physical-device')reasons.push('source:'+e.source);
+  if(e.durationMs===null)reasons.push('duration-unknown');
+  else if(e.durationMs<p.minDurationMs)reasons.push('duration-short');
+  if(e.samples===null)reasons.push('samples-unknown');
+  else if(e.samples<p.minSamples)reasons.push('samples-short');
+  if(e.coverage===null)reasons.push('coverage-unknown');
+  else if(e.coverage<p.minCoverage)reasons.push('coverage-short');
+  const incomplete=missing>0||unitMismatch||e.source!=='physical-device'
+    ||e.durationMs===null||e.durationMs<p.minDurationMs||e.samples===null||e.samples<p.minSamples
+    ||e.coverage===null||e.coverage<p.minCoverage
+    ||reasons.some(r=>r.startsWith('identity-unknown:'));
+  const status=mismatch?'invalid':failed>0?'fail':incomplete?'incomplete':'reported-pass';
+  return{...base,status,criteria:p,measurements:e,rows,unknownMetrics,
+    summary:{passed,failed,missing,optionalMissing},reasons};
+}
+const LABEL={'reported-pass':'보고상 통과 (최종 승인 아님)',fail:'기준 미달',
+  incomplete:'미완료 · 미확인 항목 있음',invalid:'입력 오류'};
+const STATE={pass:'통과',fail:'미달',unknown:'미확인'};
+function render(r){
+  lastReport=r;$('result').hidden=false;$('export').disabled=false;$('copy').disabled=false;
+  $('status').innerHTML=esc(LABEL[r.status]||r.status)
+    +' <span class="badge unknown">finalPass: false</span>';
+  const s=r.summary;
+  $('summary').textContent=`통과 ${s.passed} · 미달 ${s.failed} · 필수 미확인 ${s.missing} · 선택 미확인 ${s.optionalMissing}`
+    +(r.measurements?` · source: ${r.measurements.source??'unknown'}`:'');
+  $('reasons').innerHTML=r.reasons.map(x=>'<li>'+esc(x)+'</li>').join('');
+  $('rows').innerHTML=r.rows.map(row=>'<tr><td>'+esc(row.id)+(row.required?' *':'')+'</td><td>'
+    +(row.direction==='min'?'≥ ':'≤ ')+esc(row.limit)+' '+esc(row.unit)+'</td><td>'
+    +(row.value===null?'<span class="unknown">미확인</span>':esc(row.value)+' '+esc(row.unit))
+    +'</td><td><span class="badge '+row.state+'">'+STATE[row.state]+'</span></td></tr>').join('')
+    ||'<tr><td colspan="4" class="unknown">표시할 지표 없음</td></tr>';
+}
+$('run').onclick=()=>{
+  splitCombined();
+  let p=null,e=null;
+  try{p=JSON.parse($('policy').value);}catch{}
+  try{e=JSON.parse($('evidence').value);}catch{}
+  if(p===null||e===null){render({status:'invalid',rows:[],reasons:['JSON 파싱 실패 — 두 칸 모두 유효한 JSON 필요'],
+    summary:{passed:0,failed:0,missing:0,optionalMissing:0},measurements:null,
+    schema:'device-qa-report/v90',attested:false,finalPass:false,mergeAllowed:false});return;}
+  render(buildReport(p,e));
+};
+for(const[btn,ta]of[['policyFile','policy'],['evidenceFile','evidence']])
+  $(btn).onchange=async ev=>{const f=ev.target.files[0];if(f)$(ta).value=await f.text();};
+$('template').onclick=()=>{
+  // 기준 양식만 제시하고 측정값은 전부 null(미확인)로 둔다 — 실측값 위조 금지.
+  $('policy').value=JSON.stringify({id:'device-qa-v90',scenario:'',device:'',renderer:'',
+    minDurationMs:60000,minSamples:300,minCoverage:0.9,metrics:[
+    {id:'fps_p5',unit:'fps',direction:'min',limit:30,required:true},
+    {id:'frame_p95_ms',unit:'ms',direction:'max',limit:33.3,required:true}]},null,2);
+  $('evidence').value=JSON.stringify({policyId:'device-qa-v90',scenario:null,device:null,
+    renderer:null,source:'unknown',durationMs:null,samples:null,coverage:null,metrics:[
+    {id:'fps_p5',unit:'fps',value:null},{id:'frame_p95_ms',unit:'ms',value:null}]},null,2);
+};
+$('export').onclick=()=>{
+  if(!lastReport)return;
+  const blob=new Blob([JSON.stringify({...lastReport,attested:false,finalPass:false,mergeAllowed:false},null,2)],
+    {type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='device-qa-report.json';a.click();URL.revokeObjectURL(a.href);
+};
+$('copy').onclick=()=>lastReport&&navigator.clipboard?.writeText(JSON.stringify(lastReport,null,2));
+</script>
+</body>
+</html>
