@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createFrameBottleneck} from '../src/dungeon/astra_frame_bottleneck_v1.mjs';
+import {createFrameBottleneck,MODULE_ID,MODULE_VERSION,BLOCK_META} from '../src/dungeon/astra_frame_bottleneck_v1.mjs';
 let checks=0;const eq=(a,b)=>{assert.equal(a,b);checks++;};
 const make=()=>createFrameBottleneck({capacity:5,minPairs:3,budgetMs:10,dominanceRatio:2,minCoverage:.8});
 for(const [cpu,gpu,expected] of [[21,10,'cpu'],[10,21,'gpu'],[12,12,'mixed'],[10,10,'within-budget'],[11,0,'cpu'],[0,11,'gpu'],[0,0,'within-budget']]){
@@ -25,4 +25,14 @@ for(let trial=0;trial<100;trial++){
   for(const k of Object.keys(s.counts))eq(s.counts[k],recent.filter(v=>v===k).length);
  }
 }
+eq(MODULE_ID,'astra_frame_bottleneck_v1');eq(MODULE_VERSION,'1.0.1');eq(BLOCK_META.id,MODULE_ID);eq(BLOCK_META.version,MODULE_VERSION);eq(BLOCK_META.kind,'pure');eq(Object.isFrozen(BLOCK_META),true);eq(Object.isFrozen(BLOCK_META.deps),true);
+const guard=make();guard.record({frame:0,cpuMs:20,gpuMs:1});const before=JSON.stringify(guard.snapshot());let reads=0;
+for(const key of ['frame','cpuMs','gpuMs','disjoint']){
+ const sample={frame:1,cpuMs:20,gpuMs:1,disjoint:false};Object.defineProperty(sample,key,{get(){reads++;throw Error('getter');}});
+ eq(guard.record(sample),false);eq(JSON.stringify(guard.snapshot()),before);
+}
+for(const sample of [null,undefined,0,'x',{},Object.create({frame:1,cpuMs:20}),new Proxy({},{getOwnPropertyDescriptor(){throw Error('trap');}})]){
+ eq(guard.record(sample),false);eq(JSON.stringify(guard.snapshot()),before);
+}
+eq(reads,0);eq(guard.record({frame:1,cpuMs:20,gpuMs:undefined}),true);
 console.log('ASTRA frame bottleneck QA '+checks+' PASS');
