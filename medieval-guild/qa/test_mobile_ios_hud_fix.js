@@ -14,6 +14,8 @@
 // 11) DOT HOLD #2 — UI 일시정지 중 전투 시계(time) 완전 동결 · 연출(presentationTime) 분리 · 양 경로 동일 · 즉시 gate sync
 // 12) DOT HOLD #3 — 400ms 라벨 rect 캐시(및 v88 120ms 블로커 캐시) 즉시 무효화(near/class/resize/safe-area)
 // 13) 박지훈 님 지시 — 중복 HP/MP 하단 구슬(오브) 제거 + null 안전 + 상단 아셀 HP/MP 바 유지
+// 14) 박지훈 님 확정 + DOT P0 UX #7993590242 — 상단 HP/MP 바(.dg-mhud) 데스크톱에서도 항상 표시 · 데스크톱/모바일 겹침 0 계약
+// 15) DOT RECHECK #7993559286 — marker/observer 수명주기(attach/detach · 100회 enter/leave 누수 0) + 동적 .dg-vlabel rect 분리
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -21,6 +23,7 @@ import * as Rules from '../src/dungeon/rules.js';
 import * as Entry from '../src/dungeon/entry_safety_v49.js';
 import * as Pause from '../src/dungeon/ui_pause_gate_v49.js';
 import * as SC from '../src/dungeon/act1_story_cinematics_v49.js';
+import * as Lifecycle from '../src/dungeon/marker_lifecycle_v49.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MG = path.resolve(HERE, '..');
@@ -283,19 +286,24 @@ const between = (src, start, end) => { const a = src.indexOf(start); if (a < 0) 
   check('닫힘 후 재개: 90프레임(1.5s)에서 회피 쿨 종료 — 즉시 정상 재개', unlockedFrame === 90);
 
   // onHud 66ms 폴백 외에, #sheet·1막 모달/컷신도 attribute 변경 즉시 gate sync(MutationObserver).
-  check('dungeon_ui: ensureOverlayPauseObserver — 6개 오버레이 attribute 감시 + 즉시 syncBlockingPause', ui.indexOf('function ensureOverlayPauseObserver()') >= 0 && ui.indexOf("['dgModal', 'dgCutscene', 'dgDrawer', 'sheet', 'a1v48Modal', 'a1v48Cut']") >= 0 && ui.indexOf("attributeFilter: ['hidden', 'style', 'class']") >= 0 && ui.indexOf('overlayPauseObserver = new MutationObserver(() => { syncBlockingPause(); })') >= 0 && ui.indexOf('ensureOverlayPauseObserver();') >= 0);
+  check('dungeon_ui: ensureOverlayPauseObserver — 6개 오버레이 attribute 감시 + 즉시 syncBlockingPause (싱글톤 컨트롤러)', ui.indexOf('function ensureOverlayPauseObserver()') >= 0 && ui.indexOf("const PAUSE_OBSERVED_IDS = ['dgModal', 'dgCutscene', 'dgDrawer', 'sheet', 'a1v48Modal', 'a1v48Cut'];") >= 0 && ui.indexOf("attributeFilter: ['hidden', 'style', 'class']") >= 0 && ui.indexOf('onChange: () => { syncBlockingPause(); }') >= 0 && ui.indexOf('pauseObserverCtl = createPauseObserverController({') >= 0 && ui.indexOf('ensureOverlayPauseObserver();') >= 0);
   check('dungeon3d: update(dt)는 frozen 이면 호출되지 않고(frozen 경로) 해제 시 즉시 재개', between(d3, 'function v48SubActors', 'function v48SubParticles').indexOf('if (!frozen) {') >= 0 && between(d3, 'function v48SubActors', 'function v48SubParticles').indexOf('update(raw, {') >= 0);
   check('dungeon_ui: syncBlockingPause — active 엔진 교체 시 재적용 · setUiPaused 실패는 캐시하지 않고 재시도', ui.indexOf('if (paused === lastUiPaused && engine === lastPauseEngine) return paused;') >= 0 && ui.indexOf('catch (e) { return lastUiPaused; } // 실패는 캐시하지 않고 다음 동기화에서 재시도') >= 0 && ui.indexOf('lastPauseEngine = engine;') >= 0);
 }
 
-/* ── 12) DOT HOLD #3 — 400ms 라벨 rect 캐시 무효화 보강(near/class/resize/safe-area) ── */
+/* ── 12) DOT HOLD #3 → RECHECK #7993559286 — 400ms 라벨 rect 캐시 무효화 + marker/observer 수명주기(모듈 attach/detach) ── */
 {
+  const ml = readFileSync(path.join(MG, 'src/dungeon/marker_lifecycle_v49.js'), 'utf8');
   check('d3: invalidateMarkerRects — 라벨(400ms)·블로커(120ms) 캐시 즉시 리셋', d3.indexOf('function invalidateMarkerRects(reason)') >= 0 && d3.indexOf('c.at = -1e9') >= 0 && d3.indexOf('els[i]._mW = 0; els[i]._mH = 0; els[i]._mAt = 0;') >= 0);
   check('d3: text 변경 시 _mW/_mH/_mAt 즉시 초기화', d3.indexOf('if (el.textContent !== txt) { el.textContent = txt; el._mW = 0; el._mH = 0; el._mAt = 0; }') >= 0);
-  check('d3: resize · orientationchange · visualViewport · safe-area(orientation) 변화 즉시 무효화', d3.indexOf("window.addEventListener('resize', () => inv('resize')") >= 0 && d3.indexOf("window.addEventListener('orientationchange', () => inv('orientationchange')") >= 0 && d3.indexOf("window.visualViewport.addEventListener('resize', () => inv('safe-area')") >= 0 && d3.indexOf("matchMedia('(orientation: portrait)'); if (mqO && mqO.addEventListener) mqO.addEventListener('change', () => inv('safe-area'));") >= 0);
-  check('d3: near/class 변화 MutationObserver 감시(블로커·.dg-vlabel class/hidden/style + 신규 노드)', d3.indexOf('V48._markerRectMO = new MutationObserver') >= 0 && d3.indexOf("const watchSel = V87_MARKER_BLOCKERS + ', .dg-vlabel';") >= 0 && d3.indexOf("attributeFilter: ['class', 'hidden', 'style']") >= 0 && d3.indexOf("why = (r.attributeName === 'class' && t.classList && t.classList.contains('dg-vlabel')) ? 'near' : 'class';") >= 0 && d3.indexOf('childList: true') >= 0);
-  check('d3: v48UpdateMarkers 첫 프레임에 감시 시작 · 외부 훅 invalidateMarkerRects 공개', d3.indexOf('ensureMarkerRectInvalidationWatchers();') >= 0 && d3.indexOf('invalidateMarkerRects(reason) { return invalidateMarkerRects(reason || \'manual\'); },') >= 0);
+  check('수명주기 모듈: resize · orientationchange · visualViewport · portrait mediaQuery 리스너 + removeEventListener 정리', ml.indexOf("addListener(win, 'resize', () => inv('resize'), { passive: true })") >= 0 && ml.indexOf("addListener(win, 'orientationchange', () => inv('orientationchange'), { passive: true })") >= 0 && ml.indexOf("addListener(win.visualViewport, 'resize', () => inv('safe-area'), { passive: true })") >= 0 && ml.indexOf("win.matchMedia('(orientation: portrait)')") >= 0 && ml.indexOf("addListener(mqO, 'change', () => inv('safe-area'))") >= 0 && ml.indexOf('removeEventListener(type, fn, opts)') >= 0);
+  check('수명주기 모듈: MutationObserver observe(root #dungeon subtree) + disconnect() + attributeFilter class/hidden/style', ml.indexOf("mo.observe(target, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden', 'style'] })") >= 0 && ml.indexOf('mo.disconnect()') >= 0 && ml.indexOf("const rootId = env.rootId || 'dungeon';") >= 0);
+  check('수명주기 모듈: 레코드 판정 — childList 신규 노드 · .dg-vlabel class(near) · style pointerEvents(label-vis)만', ml.indexOf("if (r.type === 'childList')") >= 0 && ml.indexOf("(r.attributeName === 'class' && t.classList && t.classList.contains('dg-vlabel')) ? 'near' : 'class'") >= 0 && ml.indexOf("return 'label-vis';") >= 0 && ml.indexOf('if (pe === t._vPrevPE) continue;') >= 0);
+  check('d3: ensureMarkerRectInvalidationWatchers — 그룹 싱글톤 attach · observe 범위 rootId dungeon(document.body 아님)', d3.indexOf('V48._markerRectWatchers = MarkerLifecycle.createMarkerWatcherGroup({') >= 0 && d3.indexOf("rootId: 'dungeon',") >= 0 && d3.indexOf('V48._markerRectWatchers.attach();') >= 0 && d3.indexOf('V48._markerRectMO') < 0 && d3.indexOf("const watchSel = V87_MARKER_BLOCKERS + ', .dg-vlabel';") >= 0);
+  check('d3: disposeMarkerRectWatchers — leave()·dispose() 에서 명시 해제 + leave 시 캐시 리셋', d3.indexOf('function disposeMarkerRectWatchers()') >= 0 && between(d3, 'function leave() {', 'function debug() {').indexOf('disposeMarkerRectWatchers();') >= 0 && between(d3, 'dispose() {\n      leave();', 'try { if (player.hero)').indexOf('disposeMarkerRectWatchers();') >= 0 && between(d3, 'function leave() {', 'function debug() {').indexOf("invalidateMarkerRects('leave');") >= 0);
+  check('d3: v48UpdateMarkers 첫 프레임에 감시 시작 · 외부 훅 invalidateMarkerRects 공개 · QA markerWatchers()', d3.indexOf('ensureMarkerRectInvalidationWatchers();') >= 0 && d3.indexOf('invalidateMarkerRects(reason) { return invalidateMarkerRects(reason || \'manual\'); },') >= 0 && d3.indexOf('markerWatchers() {') >= 0);
   check('ui: 시설 라벨 near 전환 시 즉시 engine.invalidateMarkerRects(\'near\')', ui.indexOf('const nearChanged = el.classList.contains(\'near\') !== near;') >= 0 && ui.indexOf("engine?.invalidateMarkerRects?.('near')") >= 0);
+  check('ui: 오버레이 pause observer 도 싱글톤 + 퇴장 시 disconnect(disposeOverlayPauseObserver)', ui.indexOf('pauseObserverCtl = createPauseObserverController({') >= 0 && ui.indexOf('function disposeOverlayPauseObserver()') >= 0 && between(ui, 'export function syncDungeon(state) {', 'if (root.hidden) {').indexOf('disposeOverlayPauseObserver();') >= 0);
 }
 
 /* ── 13) 박지훈 님 확정 지시 — 중복 HP/MP 하단 구슬(오브) 제거 ── */
@@ -304,6 +312,161 @@ const between = (src, start, end) => { const a = src.indexOf(start); if (a < 0) 
   check('onHud: 구슬 갱신 제거 · 상단 아셀 HP/MP 바(mhud)는 유지 · null 안전', !/els\.hpFill/.test(ui) && !/els\.mpFill/.test(ui) && !/els\.hpNum/.test(ui) && !/els\.mpNum/.test(ui) && ui.indexOf('if (els.mhudHp) els.mhudHp.style.width') >= 0 && ui.indexOf('if (els.mhudMp) els.mhudMp.style.width') >= 0 && ui.indexOf('if (els.mhudHpNum) els.mhudHpNum.textContent') >= 0 && ui.indexOf('if (els.mhudMpNum) els.mhudMpNum.textContent') >= 0);
   check('CSS: 잔여 .dg-orb 숨김 가드(데스크톱·모바일 공통)', /\.dg-orb\{display:none !important;\}/.test(css));
   check('vlabel 가림 목록에서 구슬 선택자 제거 · 상단 HUD 바 요소(id=dgMHudHp/dgMHudMp) 존재', ui.indexOf("'#dgHpOrb', '#dgMpOrb'") < 0 && ui.indexOf("['#dgQuest', '.dg-minimap', '#dgMHud', '#dgParty']") >= 0 && ui.indexOf('id="dgMHudHp"') >= 0 && ui.indexOf('id="dgMHudMp"') >= 0);
+}
+
+/* ── 14) 박지훈 님 확정 + DOT P0 UX #7993590242 — 상단 HP/MP 바(.dg-mhud) 데스크톱에서도 항상 표시 · 겹침 0 ── */
+{
+  const rect = (l, t, r, b) => ({ l, t, r, b });
+  const overlap = (a, b) => Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t));
+  check('CSS: .dg-mhud display:none 규칙 제거(데스크톱·모바일 공통 표시)', !/\.dg-mhud\{[^}]*display\s*:\s*none/.test(css));
+  const baseM = /\.dg-mhud\{position:absolute; left:calc\((\d+)px \+ env\(safe-area-inset-left,0px\)\); top:calc\((\d+)px \+ env\(safe-area-inset-top,0px\)\); z-index:14; display:flex; align-items:center; gap:5px; width:(\d+)px; pointer-events:none;\}/.exec(css);
+  check('CSS 데스크톱 기본 .dg-mhud: display:flex · left 12 · top 48 · width 206', !!baseM && baseM[1] === '12' && baseM[2] === '48' && baseM[3] === '206');
+  const mobM = /@media \(max-width: 960px\), \(max-height: 560px\), \(pointer: coarse\)\{\n  \/\* ── 좌상단: 영웅 초상화 \+ 레벨 \+ HP\/MP\/XP 바 \(모바일\/터치\) ── \*\/\n  \.dg-mhud\{position:absolute; left:calc\((\d+)px \+ env\(safe-area-inset-left,0px\)\); top:calc\((\d+)px \+ env\(safe-area-inset-top,0px\)\); z-index:14; display:flex;/.exec(css);
+  check('CSS 모바일 .dg-mhud: display:flex 유지 · left 6 · top 4', !!mobM && mobM[1] === '6' && mobM[2] === '4');
+  check('CSS: 상단 HUD 내부 요소(초상화·HP/MP·XP 바)가 모바일 밖 전역에서도 정의됨', /^\.dg-mhud-frame\{/m.test(css) && /^\.dg-mhud-bars\{/m.test(css) && /^\.dg-mhud-hp u\{/m.test(css) && /^\.dg-mhud-xp u\{/m.test(css));
+  const tbPad = /#dungeon \.dg-topbar\{ padding: calc\((\d+)px \+ env\(safe-area-inset-top,0px\)\) calc\(12px \+ env\(safe-area-inset-right,0px\)\) (\d+)px calc\(12px \+ env\(safe-area-inset-left,0px\)\);/.exec(css);
+  const zoneH = Number((/#dungeon \.dg-topbar \.dg-zone\{ position:relative; height:(\d+)px;/.exec(css) || [])[1]);
+  check('데스크톱 상단바 높이(3+36+3=42) < mhud top 48 (간격 ≥6)', !!tbPad && +tbPad[1] === 3 && +tbPad[2] === 3 && zoneH === 36 && (3 + zoneH + 3) <= 48 - 6);
+  const partyBase = /\.dg-party\{position:absolute; left:(\d+)px; top:(\d+)px; z-index:9; display:flex; flex-direction:column; gap:5px; width:(\d+)px;\}/.exec(css);
+  const partySafe = css.indexOf('.dg-party{left: calc(8px + env(safe-area-inset-left, 0px)); top: calc(108px + env(safe-area-inset-top, 0px));}') >= 0;
+  const tutBase = /\.dg-tut\{position:absolute; left:calc\((\d+)px \+ env\(safe-area-inset-left, 0px\)\); top:calc\((\d+)px \+ env\(safe-area-inset-top, 0px\)\); bottom:auto; z-index:15; display:block; width:min\(236px, 27vw\);/.exec(css);
+  check('CSS 데스크톱: 파티 top 108(left 8·width 132) · safe-area 규칙도 108', !!partyBase && partyBase[1] === '8' && partyBase[2] === '108' && partyBase[3] === '132' && partySafe);
+  check('CSS 데스크톱: 초코 가이드 left 148 · top 108 (파티 오른쪽·mhud 아래)', !!tutBase && tutBase[1] === '148' && tutBase[2] === '108');
+
+  const W = 1440, H = 900;
+  const mh = rect(12, 48, 12 + 206, 48 + 48);
+  const boxes = {
+    topbar: rect(0, 0, W, 42),
+    mhud: mh,
+    party: rect(8, 108, 8 + 132, 108 + 152),
+    tut: rect(148, 108, 148 + 236, 108 + 140),
+    minimap: rect(W - 10 - 118, 44, W - 10, 44 + 118),
+    quest: rect(W - 10 - 190, 158, W - 10, 158 + 120),
+    bossbar: rect(W / 2 - 215, 44, W / 2 + 215, 44 + 60),
+    targetbar: rect(W / 2 - 145, 46, W / 2 + 145, 46 + 40),
+  };
+  const pairs = [['mhud','topbar'],['mhud','party'],['mhud','tut'],['mhud','minimap'],['mhud','quest'],['mhud','bossbar'],['mhud','targetbar'],['party','tut'],['party','topbar'],['tut','topbar'],['tut','minimap'],['tut','quest'],['tut','bossbar'],['tut','targetbar'],['party','minimap']];
+  const hits = pairs.filter(([a, b]) => overlap(boxes[a], boxes[b]) > 0);
+  check('데스크톱 1440×900: mhud · 상단바 · 파티 · 가이드 · 미니맵 · 퀘스트 · 보스/대상 바 겹침 0' + (hits.length ? ' (' + hits.map((p) => p.join('↔')).join(',') + ')' : ''), hits.length === 0);
+  check('데스크톱: mhud 화면 안 · topbar 아래 6px 간격', mh.r <= W && mh.b <= H && (mh.t - boxes.topbar.b) >= 6);
+
+  const MW = 844;
+  const mmh = rect(6, 4, 6 + 206, 4 + 48);
+  const mob = {
+    topbarButtons: rect(218, 2, MW - 6, 2 + 25),
+    mhud: mmh,
+    party: rect(6, 54, 6 + 112, 54 + 120),
+    minimap: rect(MW - 4 - 66, 26, MW - 4, 26 + 66),
+    questChip: rect(MW / 2 - 70, 31, MW / 2 + 70, 31 + 20),
+    skillbar: rect(MW - 236, 390 - 150, MW, 390),
+    joy: rect(10, 390 - 10 - 128, 10 + 128, 390 - 10),
+  };
+  const mpairs = [['mhud','topbarButtons'],['mhud','party'],['mhud','minimap'],['mhud','questChip'],['mhud','skillbar'],['mhud','joy'],['party','minimap'],['questChip','minimap']];
+  const mhits = mpairs.filter(([a, b]) => overlap(mob[a], mob[b]) > 0);
+  check('모바일 844×390: mhud(좌상단) · 상단바 버튼(218px~) · 파티(54px) · 미니맵 · 퀘스트 칩 · 스킬 · 조이스틱 겹침 0' + (mhits.length ? ' (' + mhits.map((p) => p.join('↔')).join(',') + ')' : ''), mhits.length === 0);
+  check('모바일: mhud 우단 212 < 상단바 좌측 여백 218 · mhud 하단 52 < 파티 top 54', mmh.r < 218 && mmh.b < mob.party.t);
+  check('CSS 모바일 상단바 좌측 여백 218px · 파티 top 54px 유지', /#dungeon \.dg-topbar \{\s*padding: calc\(2px \+ env\(safe-area-inset-top, 0px\)\) calc\(6px \+ env\(safe-area-inset-right, 0px\)\) 2px calc\(218px \+ env\(safe-area-inset-left, 0px\)\);/.test(css) && /\.dg-party\{ top:calc\(54px \+ env\(safe-area-inset-top,0px\)\); \}/.test(css));
+}
+
+/* ── 15) DOT RECHECK #7993559286 — marker/observer 수명주기: 100회 enter/leave 누수 0 단위 테스트 ── */
+{
+  function fakeEnv() {
+    let liveListeners = 0, liveObservers = 0;
+    const listenerLog = [];
+    const target = (name) => ({
+      name,
+      addEventListener(type, fn) { liveListeners += 1; listenerLog.push({ name, type, fn }); },
+      removeEventListener(type, fn) { const i = listenerLog.findIndex((x) => x.name === name && x.type === type && x.fn === fn); if (i >= 0) { listenerLog.splice(i, 1); liveListeners -= 1; } },
+    });
+    const win = target('window');
+    win.visualViewport = target('visualViewport');
+    const mq = target('matchMedia:portrait');
+    win.matchMedia = (q) => (/portrait/.test(q) ? mq : null);
+    const root = { id: 'dungeon', tagName: 'DIV', nodeType: 1, matches: () => false, querySelector: () => null };
+    const body = { id: 'body', tagName: 'BODY', nodeType: 1 };
+    const nodes = {};
+    for (const id of ['dgModal', 'dgCutscene', 'dgDrawer', 'sheet', 'a1v48Modal', 'a1v48Cut']) nodes[id] = { id, hidden: true };
+    const doc = { body, getElementById: (id) => (id === 'dungeon' ? root : nodes[id] || null) };
+    const observers = [];
+    class FakeMO {
+      constructor(cb) { this.cb = cb; this.active = false; this.target = null; this.disconnectCalls = 0; this.observeCalls = 0; observers.push(this); }
+      observe(t, o) { this.target = t; this.options = o; this.observeCalls += 1; if (!this.active) { this.active = true; liveObservers += 1; } }
+      disconnect() { if (this.active) { this.active = false; liveObservers -= 1; } this.disconnectCalls += 1; }
+    }
+    return { win, doc, root, body, nodes, FakeMO, observers, listenerLog, stats: () => ({ liveListeners, liveObservers }), fire: (name, type) => { for (const l of listenerLog.filter((x) => x.name === name && x.type === type)) l.fn(); } };
+  }
+
+  // (a) marker watcher group — 싱글톤 attach · detach · 100회 enter/leave 누수 0 · observer 범위 #dungeon 축소
+  {
+    const env = fakeEnv();
+    const invalid = [];
+    const g = Lifecycle.createMarkerWatcherGroup({ win: env.win, doc: env.doc, MutationObserverCtor: env.FakeMO, invalidate: (why) => invalid.push(why), watchSel: '#a1v48Chip, .dg-mhud, .dg-vlabel', rootId: 'dungeon' });
+    g.attach();
+    check('attach: 리스너 4개(window resize·orientationchange·visualViewport·portrait MQ) + observer 1', g.listenerCount === 4 && g.observerActive === true && g.liveCount === 5 && env.stats().liveListeners === 4 && env.stats().liveObservers === 1);
+    check('observer 범위 = document.body 아님 · #dungeon 루트 subtree (축소)', env.observers.length === 1 && env.observers[0].target === env.root && env.observers[0].options.subtree === true && env.observers[0].options.attributeFilter.join(',') === 'class,hidden,style' && env.observers[0].options.childList === true);
+    g.attach(); g.attach();
+    check('attach 싱글톤: 중복 attach 0 (리스너 4·observer 1 유지 · attachCount 1)', g.attachCount === 1 && g.listenerCount === 4 && env.stats().liveListeners === 4 && env.stats().liveObservers === 1);
+    env.fire('window', 'resize'); env.fire('window', 'orientationchange'); env.fire('visualViewport', 'resize'); env.fire('matchMedia:portrait', 'change');
+    check('리스너 → 즉시 무효화 사유(resize/orientationchange/safe-area×2)', invalid.join(',') === 'resize,orientationchange,safe-area,safe-area');
+    g.detach();
+    check('detach: 리스너 전부 removeEventListener · observer.disconnect → live 0', g.listenerCount === 0 && g.observerActive === false && g.liveCount === 0 && env.stats().liveListeners === 0 && env.stats().liveObservers === 0 && env.observers[0].disconnectCalls >= 1);
+    g.detach();
+    check('detach 멱등: 중복 detach 0', g.detachCount === 1);
+    let peak = 0, leaked = 0;
+    for (let i = 0; i < 100; i += 1) {
+      g.attach();
+      if (g.liveCount > peak) peak = g.liveCount;
+      if (g.liveCount !== 5) leaked += 1;
+      g.detach();
+      if (g.liveCount !== 0 || env.stats().liveListeners !== 0 || env.stats().liveObservers !== 0) leaked += 1;
+    }
+    check('100회 enter/leave: 매 주기 live 5→0 · 누수 0 · 최대 live 5 · attach/detach 101/101', leaked === 0 && peak === 5 && g.attachCount === 101 && g.detachCount === 101 && env.stats().liveListeners === 0 && env.stats().liveObservers === 0);
+  }
+
+  // (b) classifyMarkerMutations — childList 신규 노드 · .dg-vlabel class(near) · style pointerEvents(label-vis)만
+  {
+    const label = { nodeType: 1, classList: { contains: (c) => c === 'dg-vlabel' }, style: { pointerEvents: '' }, matches: (s) => s.indexOf('.dg-vlabel') >= 0, _vPrevPE: '' };
+    check('classify: .dg-vlabel class 변경 → near', Lifecycle.classifyMarkerMutations([{ type: 'attributes', attributeName: 'class', target: label }], '.dg-mhud, .dg-vlabel') === 'near');
+    check('classify: .dg-vlabel style(transform) 변화는 pointerEvents 동일 → 무시', Lifecycle.classifyMarkerMutations([{ type: 'attributes', attributeName: 'style', target: label }], '.dg-mhud, .dg-vlabel') === '');
+    label.style.pointerEvents = 'none';
+    check('classify: .dg-vlabel pointerEvents 표시 전환 → label-vis', Lifecycle.classifyMarkerMutations([{ type: 'attributes', attributeName: 'style', target: label }], '.dg-mhud, .dg-vlabel') === 'label-vis');
+    const hud = { nodeType: 1, classList: { contains: () => false }, matches: (s) => s.indexOf('.dg-mhud') >= 0 };
+    check('classify: HUD .dg-mhud class/hidden 변경 → class', Lifecycle.classifyMarkerMutations([{ type: 'attributes', attributeName: 'class', target: hud }], '.dg-mhud, .dg-vlabel') === 'class' && Lifecycle.classifyMarkerMutations([{ type: 'attributes', attributeName: 'hidden', target: hud }], '.dg-mhud, .dg-vlabel') === 'class');
+    const added = { nodeType: 1, matches: (s) => s.indexOf('#dgQuest') >= 0, querySelector: () => null };
+    check('classify: childList 신규 HUD 노드 → class, 무관 노드 → 무시', Lifecycle.classifyMarkerMutations([{ type: 'childList', addedNodes: [added] }], '#dgQuest, .dg-vlabel') === 'class' && Lifecycle.classifyMarkerMutations([{ type: 'childList', addedNodes: [{ nodeType: 1, matches: () => false, querySelector: () => null }] }], '#dgQuest, .dg-vlabel') === '');
+  }
+
+  // (c) pause observer controller — 6개 오버레이 싱글톤 · dispose disconnect · 100회 enter/leave 누수 0
+  {
+    const env = fakeEnv();
+    const changes = [];
+    const ids = ['dgModal', 'dgCutscene', 'dgDrawer', 'sheet', 'a1v48Modal', 'a1v48Cut'];
+    const ctl = Lifecycle.createPauseObserverController({ doc: env.doc, MutationObserverCtor: env.FakeMO, onChange: () => changes.push(1), ids });
+    ctl.ensure(); ctl.ensure(); ctl.ensure();
+    check('ensure: observer 1개 · 6개 노드 각 1회 observe(중복 0) · live 1', ctl.observerActive === true && ctl.observeAdds === 6 && ctl.observedCount === 6 && env.observers.length === 1 && env.observers[0].observeCalls === 6 && env.stats().liveObservers === 1);
+    env.observers[0].cb([{ type: 'attributes' }]);
+    check('observer 콜백 → onChange 즉시 호출', changes.length === 1);
+    ctl.dispose();
+    check('dispose: disconnect · observed 0 · live 0', ctl.observerActive === false && ctl.observedCount === 0 && env.stats().liveObservers === 0 && ctl.liveCount === 0);
+    let peak = 0, leaked = 0;
+    for (let i = 0; i < 100; i += 1) {
+      ctl.ensure();
+      if (ctl.liveCount > peak) peak = ctl.liveCount;
+      ctl.dispose();
+      if (ctl.liveCount !== 0 || env.stats().liveObservers !== 0) leaked += 1;
+    }
+    check('100회 enter/leave: 오버레이 observer 누수 0 · 최대 1 · observeAdds 6+600 · dispose 101', leaked === 0 && peak === 1 && ctl.observeAdds === 606 && ctl.disposeCount === 101 && env.stats().liveObservers === 0);
+  }
+
+  // (d) 정적 블로커 캐시 vs 동적 .dg-vlabel 분리 — 움직이는 라벨은 120ms 캐시에 들어가지 않는다
+  {
+    const staticFn = between(d3, 'function v87CollectMarkerBlockers() {', 'function v87CollectDynamicLabelBlockers() {');
+    const dynFn = between(d3, 'function v87CollectDynamicLabelBlockers() {', 'function invalidateMarkerRects(reason) {');
+    const upd = between(d3, 'function v48UpdateMarkers(w, h) {', 'function v48UpdateRadar(');
+    check('v87CollectMarkerBlockers: 정적 HUD 블로커만 캐시(120ms) — .dg-vlabel 선택자 없음', staticFn.indexOf('querySelectorAll(V87_MARKER_BLOCKERS)') >= 0 && staticFn.indexOf("querySelectorAll('.dg-vlabel')") < 0 && staticFn.indexOf('V87_BLOCKER_CACHE_MS') >= 0);
+    check('v87CollectDynamicLabelBlockers: .dg-vlabel 매 프레임 실측 — 캐시(at/캐시 조회) 없음', dynFn.indexOf("querySelectorAll('.dg-vlabel')") >= 0 && dynFn.indexOf('cache.at') < 0 && dynFn.indexOf('V87_BLOCKER_CACHE_MS') < 0);
+    check('v48UpdateMarkers: 캐시 복사본 + 이번 프레임 라벨 rect 합류', upd.indexOf('const blockers = v87CollectMarkerBlockers().slice();') >= 0 && upd.indexOf('v87CollectDynamicLabelBlockers();') >= 0 && upd.indexOf('blockers.push(dynLabels[di]);') >= 0);
+  }
 }
 
 console.log('\n' + (fail === 0 ? 'ALL PASS' : 'FAILED') + ' — PASS ' + pass + ' / FAIL ' + fail);

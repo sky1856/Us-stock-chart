@@ -10,6 +10,8 @@ import { silverInt } from './format.js';
 import { skillIconSvg } from './dungeon/skill_icons.js';
 // ?v=89 — 오버레이(모달·컷신·드로어·설정 시트) 열림 동안 엔진 일시정지 게이트(순수 모듈)
 import { isBlockingOverlayOpen } from './dungeon/ui_pause_gate_v49.js';
+// ?v=89 (DOT RECHECK #7993559286) — 오버레이 감시 MutationObserver 수명주기(dispose 시 disconnect)
+import { createPauseObserverController } from './dungeon/marker_lifecycle_v49.js';
 // ⚔️ 가방(장비) 3D 회전 영웅 뷰어 v2 — 실제 3D 영웅(hero3d_v43) + 6.5~7등신 비율 리거 + v4.6 자체 화염·오라 셰이더
 import { createEquipViewer3D } from './dungeon/equip_viewer_3d.js';
 // 🎒 고딕 RPG 가방 UI(v49) — 3D 영웅 '실제 장착 외형' 오버레이 + 등급/방패 기준표
@@ -93,17 +95,25 @@ function syncBlockingPause() {
 // ?v=89 (DOT HOLD #2) — onHud(66ms) 폴백에만 의존하지 않고 오버레이(#sheet · 1막 모달/컷신 포함)가 열리거나
 //   닫히는 순간 게이트를 즉시 동기화한다. 내부 3종(모달·컷신·드로어)은 render/close 에서 직접 호출하고,
 //   전부 attribute 변경(hidden/style/class)을 MutationObserver 로 감시해 어떤 모듈이 토글해도 같은 틱에 반영한다.
-let overlayPauseObserver = null;
-const pauseObservedNodes = new Set();
+// ?v=89 (DOT RECHECK #7993559286) — 오버레이 감시자도 attach/detach 쌍으로 관리한다.
+//   ensureOverlayPauseObserver(): 싱글톤 observer + 관찰 중 노드 재등록 0.
+//   disposeOverlayPauseObserver(): 던전 퇴장(syncDungeon !inDungeon) 시 disconnect → 100회 enter/leave 누수 0.
+let pauseObserverCtl = null;
+const PAUSE_OBSERVED_IDS = ['dgModal', 'dgCutscene', 'dgDrawer', 'sheet', 'a1v48Modal', 'a1v48Cut'];
 function ensureOverlayPauseObserver() {
   if (typeof MutationObserver === 'undefined' || typeof document === 'undefined') return;
-  if (!overlayPauseObserver) overlayPauseObserver = new MutationObserver(() => { syncBlockingPause(); });
-  for (const id of ['dgModal', 'dgCutscene', 'dgDrawer', 'sheet', 'a1v48Modal', 'a1v48Cut']) {
-    const n = document.getElementById(id);
-    if (!n || pauseObservedNodes.has(n)) continue;
-    pauseObservedNodes.add(n);
-    try { overlayPauseObserver.observe(n, { attributes: true, attributeFilter: ['hidden', 'style', 'class'] }); } catch (e) { /* */ }
+  if (!pauseObserverCtl) {
+    pauseObserverCtl = createPauseObserverController({
+      doc: document, MutationObserverCtor: MutationObserver,
+      onChange: () => { syncBlockingPause(); },
+      ids: PAUSE_OBSERVED_IDS,
+      attributeFilter: ['hidden', 'style', 'class'],
+    });
   }
+  pauseObserverCtl.ensure();
+}
+function disposeOverlayPauseObserver() {
+  if (pauseObserverCtl) { try { pauseObserverCtl.dispose(); } catch (e) { /* */ } }
 }
 let victoryTimer = null;
 let victoryAway = false; // 승리 정산 모달에서 [전리품 누르기]로 가방을 열었을 때 — 가방을 닫으면 정산 모달로 복귀한다.
@@ -1045,6 +1055,7 @@ export function syncDungeon(state) {
   if (!inDungeon) {
     if (!root.hidden) { root.hidden = true; }
     if (engine && engine.active) engine.leave();
+    disposeOverlayPauseObserver(); // ?v=89 (DOT RECHECK #7993559286) — 퇴장 시 오버레이 MutationObserver disconnect
     closeDrawer(); closeModal(true);
     if (lastUiPaused) { lastUiPaused = false; lastPauseEngine = null; try { engine?.setUiPaused?.(false); } catch (e) { /* */ } }
     hudState = null; lastHud = null;
@@ -1058,6 +1069,7 @@ export function syncDungeon(state) {
   }
   document.body.classList.add('dg-on');
   updateRotateGuide();
+  ensureOverlayPauseObserver();
   if (!engine) return;
   const run = state.rpg && state.rpg.dungeon ? state.rpg.dungeon.activeRun : null;
   if (!run) return;

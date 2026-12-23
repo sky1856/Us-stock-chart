@@ -14,6 +14,8 @@ import * as TownArtV48 from './dungeon/town_art_polish_v48.js';
 import * as Rules from './dungeon/rules.js';
 // ?v=89 — 입장 안전 반경·유예·어글 반경(순수 모듈) · 오버레이 일시정지 frozen 판정(순수 모듈)
 import * as EntrySafety from './dungeon/entry_safety_v49.js';
+// ?v=89 (DOT RECHECK #7993559286) — marker rect 무효화 감시자(리스너·MutationObserver) attach/detach 수명주기(순수 모듈)
+import * as MarkerLifecycle from './dungeon/marker_lifecycle_v49.js';
 import { resolveEngineFrozen, combatClockDt, presentationClockDt } from './dungeon/ui_pause_gate_v49.js';
 import * as Physics from './dungeon/physics3d.js';
 import * as ShaderFx from './dungeon/shader_fx.js';
@@ -1715,8 +1717,17 @@ export function createDungeon(canvas, opts = {}) {
      모바일 가로(844×390)에서 '모닥불여관 · 4m'가 [💬 대화] 배지에, '여신 성소 · 20m'가 제1장 카드에 겹치던 문제. */
   const V87_MARKER_BLOCKERS = '#a1v48Chip, #dgQuest, .dg-minimap, .dg-mhud, .dg-party, .dg-tut, .dg-vact, .dg-interact, .dg-belt, .dg-topbar';
   /* v88 — 매 프레임 querySelectorAll+getBoundingClientRect 로 레이아웃 스래싱하던 것을 주기 캐시(120ms)로 완화.
+     ?v=89 (DOT RECHECK #7993559286) — 이 캐시는 정적 HUD 블로커만 담는다. 움직이는 .dg-vlabel 사각형은
+     v87CollectDynamicLabelBlockers() 로 매 프레임 실시간 수집해 120ms stale 회귀를 막는다.
      반환 배열은 캐시 원본이므로 호출측은 slice() 복사본에 마커 사각형을 누적한다. */
   const V87_BLOCKER_CACHE_MS = 120;
+  function v87PushVisibleRect(out, n) {
+    if (!n || n.hidden) return;
+    const cs = getComputedStyle(n);
+    if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) return;
+    const r = n.getBoundingClientRect();
+    if (r.width > 2 && r.height > 2) out.push(r);
+  }
   function v87CollectMarkerBlockers() {
     const cache = V48._v87BlockersCache || (V48._v87BlockersCache = { at: -1e9, list: [] });
     const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
@@ -1726,17 +1737,19 @@ export function createDungeon(canvas, opts = {}) {
     out.length = 0;
     try {
       if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return out;
-      const push = (n) => {
-        if (!n || n.hidden) return;
-        const cs = getComputedStyle(n);
-        if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) return;
-        const r = n.getBoundingClientRect();
-        if (r.width > 2 && r.height > 2) out.push(r);
-      };
-      for (const n of document.querySelectorAll(V87_MARKER_BLOCKERS)) push(n);
+      for (const n of document.querySelectorAll(V87_MARKER_BLOCKERS)) v87PushVisibleRect(out, n);
+    } catch (e) { /* noop */ }
+    return out;
+  }
+  /* ?v=89 (DOT RECHECK #7993559286) — 동적 시설 라벨(.dg-vlabel)은 캐시하지 않고 매 프레임 현재 rect 를 수집한다.
+     라벨은 마커처럼 매 프레임 transform 이 움직이므로 120ms 블로커 캐시에 넣으면 낡은 자리로 판정하게 된다. */
+  function v87CollectDynamicLabelBlockers() {
+    const out = [];
+    try {
+      if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return out;
       for (const n of document.querySelectorAll('.dg-vlabel')) {
         if (n && n.style && n.style.pointerEvents === 'none') continue; // 숨김 처리된 라벨은 제외
-        push(n);
+        v87PushVisibleRect(out, n);
       }
     } catch (e) { /* noop */ }
     return out;
@@ -1754,45 +1767,27 @@ export function createDungeon(canvas, opts = {}) {
     V48.lastMarkerRectInvalidation = reason || 'manual';
     return V48._markerRectEpoch;
   }
+  /* ?v=89 (DOT RECHECK #7993559286) — 감시자 수명주기: marker_lifecycle_v49 그룹으로 attach/detach.
+     · attach() 싱글톤(이미 붙어 있으면 중복 등록 0) · observer 범위는 document.body 가 아니라 #dungeon 루트 subtree 로 축소.
+     · leave()/dispose() 에서 disposeMarkerRectWatchers() → 등록 리스너 전부 removeEventListener + observer.disconnect().
+     · 재입장 시 첫 마커 프레임(v48UpdateMarkers)에서 다시 attach 된다. */
   function ensureMarkerRectInvalidationWatchers() {
-    if (V48._markerRectWatchers || typeof window === 'undefined' || typeof document === 'undefined') return;
-    V48._markerRectWatchers = true;
-    const inv = (why) => invalidateMarkerRects(why);
-    try { window.addEventListener('resize', () => inv('resize'), { passive: true }); } catch (e) { /* noop */ }
-    try { window.addEventListener('orientationchange', () => inv('orientationchange'), { passive: true }); } catch (e) { /* noop */ }
-    try { if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', () => inv('safe-area'), { passive: true }); } catch (e) { /* noop */ }
-    try { const mqO = window.matchMedia && window.matchMedia('(orientation: portrait)'); if (mqO && mqO.addEventListener) mqO.addEventListener('change', () => inv('safe-area')); } catch (e) { /* noop */ }
-    try {
-      if (typeof MutationObserver === 'function') {
-        const watchSel = V87_MARKER_BLOCKERS + ', .dg-vlabel';
-        V48._markerRectMO = new MutationObserver((records) => {
-          let why = '';
-          for (let i = 0; i < records.length && !why; i += 1) {
-            const r = records[i];
-            if (r.type === 'childList') {
-              for (const n of r.addedNodes || []) {
-                if (n.nodeType !== 1) continue;
-                if ((n.matches && n.matches(watchSel)) || (n.querySelector && n.querySelector(watchSel))) why = 'class';
-              }
-              continue;
-            }
-            const t = r.target;
-            if (!t || !t.matches || !t.matches(watchSel)) continue;
-            if (r.attributeName === 'style' && t.classList && t.classList.contains('dg-vlabel')) {
-              // .dg-vlabel 은 위치(transform)를 매 프레임 갱신한다 → 표시 여부(pointerEvents)가 바뀔 때만 무효화.
-              const pe = (t.style && t.style.pointerEvents) || '';
-              if (pe === t._vPrevPE) continue;
-              t._vPrevPE = pe;
-              why = 'label-vis';
-              continue;
-            }
-            why = (r.attributeName === 'class' && t.classList && t.classList.contains('dg-vlabel')) ? 'near' : 'class';
-          }
-          if (why) invalidateMarkerRects(why);
-        });
-        V48._markerRectMO.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden', 'style'] });
-      }
-    } catch (e) { /* noop */ }
+    if (typeof window === 'undefined' || typeof document === 'undefined') return null;
+    const watchSel = V87_MARKER_BLOCKERS + ', .dg-vlabel';
+    if (!V48._markerRectWatchers) {
+      V48._markerRectWatchers = MarkerLifecycle.createMarkerWatcherGroup({
+        win: window, doc: document,
+        MutationObserverCtor: typeof MutationObserver === 'function' ? MutationObserver : null,
+        invalidate: (why) => invalidateMarkerRects(why),
+        watchSel,
+        rootId: 'dungeon',
+      });
+    }
+    V48._markerRectWatchers.attach();
+    return V48._markerRectWatchers;
+  }
+  function disposeMarkerRectWatchers() {
+    if (V48._markerRectWatchers) { try { V48._markerRectWatchers.detach(); } catch (e) { /* noop */ } }
   }
   /** v4.8 — 거리 마커 DOM 라벨 투영(화면 안 라벨+거리, 밖은 숨김) — v87 겹침 회피 포함 */
   function v48UpdateMarkers(w, h) {
@@ -1808,6 +1803,9 @@ export function createDungeon(canvas, opts = {}) {
         V48.markerLayer.appendChild(el); V48.markerEls.push(el);
       }
       const blockers = v87CollectMarkerBlockers().slice();
+      // ?v=89 (DOT RECHECK #7993559286) — 움직이는 라벨 rect 는 캐시하지 않고 이번 프레임 실측값을 바로 합친다.
+      const dynLabels = v87CollectDynamicLabelBlockers();
+      for (let di = 0; di < dynLabels.length; di += 1) blockers.push(dynLabels[di]);
       const _nowM = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
       for (let i = 0; i < V48.markerEls.length; i += 1) {
         const el = V48.markerEls[i]; const m = ms[i];
@@ -6946,6 +6944,9 @@ export function createDungeon(canvas, opts = {}) {
     if (impactFx) impactFx.reset(); // 활성 임팩트 슬롯만 초기화(풀은 재사용)
     for (const f of floats) clearNode(f.el); floats.length = 0;
     for (const d of dropObjs.values()) clearNode(d.labelEl);
+    // ?v=89 (DOT RECHECK #7993559286) — 퇴장 시 marker 감시자·리스너 명시 해제(재입장 시 첫 프레임에 재부착). 캐시도 비운다.
+    try { disposeMarkerRectWatchers(); } catch (e) { /* noop */ }
+    try { invalidateMarkerRects('leave'); } catch (e) { /* noop */ }
   }
 
   /* ── 디버그·QA ─────────────────────────────────────── */
@@ -7235,6 +7236,8 @@ export function createDungeon(canvas, opts = {}) {
     getUiPaused() { return uiPaused; },
     // ?v=89 (DOT HOLD #3) — near/class/리사이즈/safe-area 변화 시 라벨·블로커 캐시를 즉시 무효화하는 외부 훅.
     invalidateMarkerRects(reason) { return invalidateMarkerRects(reason || 'manual'); },
+    /** ?v=89 — QA/검수: marker rect 감시자(리스너·observer) 수명주기 상태. */
+    markerWatchers() { const w = V48._markerRectWatchers; return w ? { attached: w.attached, listeners: w.listenerCount, observer: w.observerActive, live: w.liveCount, attachCount: w.attachCount, detachCount: w.detachCount, observedRoot: w.observedTarget ? (w.observedTarget.id || w.observedTarget.tagName || '') : '' } : null; },
     /** Batch 5 — 🤖 자동 사냥 토글. 마을에서는 무시된다. */
     setAutoHunt(v) { autoHunt = !!v && !(cfg && cfg.isVillage); return autoHunt; },
     isAutoHunt() { return autoHunt; },
@@ -7310,6 +7313,7 @@ export function createDungeon(canvas, opts = {}) {
     refillPotions(kind) { if (!rt) return false; if (kind === 'hp') rt.potions.hp = Rules.POTION_CHARGES; else if (kind === 'mp') rt.potions.mp = Rules.POTION_CHARGES; else return false; burst(playerObj.x, 1.3, playerObj.z, 10, kind === 'hp' ? 0x5cff8a : 0x5aa8ff, { size: 0.22, speed: 2.2, ttl: 0.5, grav: -2 }); return true; },
     dispose() {
       leave();
+      try { disposeMarkerRectWatchers(); } catch (e) { /* noop */ }
       try { if (player.hero) { player.hero.dispose(); player.hero = null; } } catch (e) { /* noop */ }
       try { disposeHeroAssets(); } catch (e) { /* noop */ }
       try { disposeVillageAssets(); } catch (e) { /* noop */ }
