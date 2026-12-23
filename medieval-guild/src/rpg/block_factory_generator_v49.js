@@ -23,8 +23,10 @@
 // deps.existingPaths/reservedPaths/existingFileBases/reservedFileBases로
 // 주입하면 모듈·QA 경로 모두 대조해 거부한다. 생성 파일의 기본 쓰기
 // 정책은 신규 파일-only(create-only, 기존 파일 덮어쓰기 금지)이며,
-// 기존 파일을 덮으려면 호출 측 러너가 신뢰된 소유권/승인 매니페스트를
-// 별도로 확인해야 한다(WRITE_POLICY).
+// 기존 파일을 덮으려면 호출 측 러너가 검증된 per-file 쓰기 영수증
+// (proven write receipt) 또는 신뢰된 소유권/승인 매니페스트를 별도로
+// 확인해야 한다(WRITE_POLICY). 순수 계획이 만든 pending 예약(claim)은
+// 소유권이 아니며, 거부·no-write는 overwrite 증거를 만들지 않는다.
 
 import {
   VERIFICATION_LEVELS, snapshotData, isPlainObject, isId, isInt,
@@ -40,7 +42,7 @@ export const BLOCK_META = Object.freeze({
   deps: Object.freeze(['common_module_core']),
   kind: 'pure',
 });
-export const FACTORY_VERSION = 'block-factory-v49.3';
+export const FACTORY_VERSION = 'block-factory-v49.4';
 // Node 20 ESM 계약: .js 모듈/QA는 scoped package.json의
 // "type": "module" 범위 안에서만 실행된다(없으면 import SyntaxError).
 // medieval-guild/ 루트에는 package.json이 없고, 모듈은
@@ -75,13 +77,23 @@ const RESERVED_FILE_BASE_PATTERNS = Object.freeze([
   /_engine(_v\d+)?$/, // 엔진 네임스페이스
 ]);
 // 기본 쓰기 정책: 신규 파일만 만든다. 기존 파일 덮어쓰기는 이 공장이
-// 승인하지 않으며, 러너가 신뢰된 파일 소유권/승인 매니페스트로 소유자
-// id·경로·revision이 일치함을 확인한 경우에만 예외로 허용한다.
+// 승인하지 않으며, 러너가 (a) 실제로 쓰고 내용 검증까지 마친 파일별
+// 영수증(proven per-file write receipt: id·경로·내용 지문) 또는
+// (b) 신뢰된 소유권/승인 매니페스트(id·경로·revision 일치)를 확인한
+// 경우에만 예외로 허용한다. 계획 단계의 pending 예약(claim)·거부된
+// 실행·쓰지 않은 파일은 어떤 경우에도 overwrite 증거가 되지 않는다.
+// create-only 쓰기는 기존 파일이 있으면 원자적으로 실패해야 하고
+// (truncate 금지), overwrite-owned 쓰기도 실패 시 기존 내용을
+// 잘라내지 않아야 한다(임시 파일+rename 등 러너 책임).
 export const WRITE_POLICY = Object.freeze({
   mode: 'new-file-only',
   writeMode: 'create-only',
   overwriteExisting: false,
-  overwriteRequires: 'trusted-ownership-or-approved-manifest',
+  overwriteRequires: 'proven-per-file-write-receipt-or-trusted-manifest',
+  pendingClaimIsOwnership: false,
+  deniedOrNoWriteGrantsOverwrite: false,
+  atomicCreateOnly: true,
+  truncateOnFailure: false,
 });
 
 function ownDataValue(obj, key) {
@@ -648,7 +660,7 @@ export function describeFactory() {
       'assembly: 엔진 기본 블록 steps -> 조립 모듈+QA (deps 주입 엔진으로 찍기 전 바인딩 검증)',
       '배치는 all-or-nothing, 파일 쓰기는 호출 측 몫',
       '예약 fileBase(자기 엔진·코어·함수/QA 네임스페이스·deps 주입 기존 파일)는 blueprint-file-reserved로 거부',
-      '기본 쓰기 정책 new-file-only(create-only): 기존 파일은 신뢰된 소유권/승인 매니페스트 없이 덮지 않음',
+      '기본 쓰기 정책 new-file-only(원자 create-only, truncate 금지): 기존 파일은 검증된 per-file 쓰기 영수증 또는 신뢰된 소유권/승인 매니페스트 없이 덮지 않음; pending 예약(claim)·거부·no-write는 overwrite 증거 아님',
       'Node 20 실행 전제: scoped package.json(src/rpg·qa) type=module (ESM 범위, ESM_PACKAGE_PATHS)',
     ],
   };

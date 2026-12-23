@@ -48,7 +48,7 @@ t('설계도 검증', () => {
 });
 
 t('P0 예약 fileBase: 자기 엔진·함수/QA·기존 파일 거부 (DOT #449)', () => {
-  assert.equal(FACTORY_VERSION, 'block-factory-v49.3');
+  assert.equal(FACTORY_VERSION, 'block-factory-v49.4');
   assert.ok(RESERVED_FILE_BASES.includes('dark_muse_engine_automation_v50'));
   for (const fileBase of [
     'dark_muse_engine_automation_v50', 'dark_muse_engine_next',
@@ -90,6 +90,15 @@ t('P0 예약 fileBase: 자기 엔진·함수/QA·기존 파일 거부 (DOT #449)
 t('P0 신규 파일-only 기본 쓰기 정책 명시', () => {
   assert.equal(WRITE_POLICY.mode, 'new-file-only');
   assert.equal(WRITE_POLICY.overwriteExisting, false);
+  // pending 예약(claim)·거부·no-write는 overwrite 증거가 아니다.
+  assert.equal(WRITE_POLICY.pendingClaimIsOwnership, false);
+  assert.equal(WRITE_POLICY.deniedOrNoWriteGrantsOverwrite, false);
+  assert.equal(WRITE_POLICY.atomicCreateOnly, true);
+  assert.equal(WRITE_POLICY.truncateOnFailure, false);
+  assert.equal(
+    WRITE_POLICY.overwriteRequires,
+    'proven-per-file-write-receipt-or-trusted-manifest',
+  );
   const generated = generateBlockModule(catalogBp);
   assert.equal(generated.manifest.writePolicy, 'new-file-only');
   assert.ok(generated.files.every((f) => f.writeMode === 'create-only'
