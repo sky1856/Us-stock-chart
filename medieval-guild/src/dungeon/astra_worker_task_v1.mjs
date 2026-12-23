@@ -1,18 +1,29 @@
 // Worker-compatible dedicated ports, one active job per port. Host calls pump/tick.
 // No automatic retry: tasks must be pure; host owns payload/result size and worker script.
 export const MODULE_ID='astra_worker_task_v1';
-export const MODULE_VERSION='1.0.1';
+export const MODULE_VERSION='1.0.3';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 const int=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
 export function createWorkerTasks({createWorker,slots=2,maxPending=64,timeoutMs=5000}={}){
  if(typeof createWorker!=='function'||!int(slots,1,32)||!int(maxPending,1,1024)||!int(timeoutMs,1,Number.MAX_SAFE_INTEGER))throw new TypeError('configuration');
  let next=0,last=0,closed=false,pumping=false;const waiting=[],active=new Map(),used=new WeakSet();
  const count=()=>waiting.length+active.size;
+ // Clear independently so one broken adapter property cannot retain the others.
+ function detach(p){for(const key of ['onmessage','onerror','onmessageerror'])try{p[key]=null;}catch{}}
+ // A reentrant cancel may occur while capturing the termination method.
+ // Cleanup is best effort; invoke the captured method at most once.
+ function cleanup(rec){
+  if(!rec.port)return;
+  detach(rec.port);
+  if(!rec.terminationAttempted&&typeof rec.terminateFn==='function'){
+   rec.terminationAttempted=true;
+   try{Reflect.apply(rec.terminateFn,rec.port,[]);}catch{}
+  }
+ }
  function release(rec,ok,reason,value){
   if(active.get(rec.id)!==rec)return false;
   active.delete(rec.id);
-  if(rec.port){try{rec.port.onmessage=null;rec.port.onerror=null;rec.port.onmessageerror=null;}catch{}
-  try{rec.port.terminate();}catch{}}
+  cleanup(rec);
   rec.resolve(Object.freeze({id:rec.id,ok,reason,value}));return true;
  }
  function submit(payload,priority=0){
@@ -39,21 +50,30 @@ export function createWorkerTasks({createWorker,slots=2,maxPending=64,timeoutMs=
     r.start=now;active.set(r.id,r);
     try{
      p=createWorker();
-     if(!p||typeof p.postMessage!=='function'||typeof p.terminate!=='function'||used.has(p))throw Error('invalid port');
+     if(!p||(typeof p!=='object'&&typeof p!=='function')||used.has(p))throw Error('invalid or reused port');
+     // Claim fresh factory-owned objects before validation; even malformed
+     // objects may own a worker that needs termination. Never touch reused ports.
      used.add(p);
-     if(active.get(r.id)!==r){try{p.terminate()}catch{};continue;}
      r.port=p;
+     r.terminateFn=p.terminate;
+     if(active.get(r.id)!==r){cleanup(r);continue;}
+     const post=p.postMessage;
+     if(active.get(r.id)!==r){cleanup(r);continue;}
+     if(typeof post!=='function'||typeof r.terminateFn!=='function')throw Error('invalid port');
      p.onmessage=e=>{
       if(active.get(r.id)!==r)return;
       const d=e?.data;
       if(!d||d.id!==r.id||typeof d.ok!=='boolean')return;
       release(r,d.ok,d.ok?'completed':'worker-failed',d.ok?d.value:undefined);
      };
+     if(active.get(r.id)!==r){detach(p);continue;}
      p.onerror=()=>release(r,false,'worker-error');
+     if(active.get(r.id)!==r){detach(p);continue;}
      p.onmessageerror=()=>release(r,false,'message-error');
-     if(active.get(r.id)===r)p.postMessage({id:r.id,payload:r.payload});r.payload=undefined;
+     if(active.get(r.id)!==r){detach(p);continue;}
+     Reflect.apply(post,p,[{id:r.id,payload:r.payload}]);r.payload=undefined;
     }catch{
-     if(!release(r,false,'dispatch-error'))r.resolve(Object.freeze({id:r.id,ok:false,reason:'dispatch-error'}));
+     if(!release(r,false,'dispatch-error'))cleanup(r);
     }
    }
    return true;
