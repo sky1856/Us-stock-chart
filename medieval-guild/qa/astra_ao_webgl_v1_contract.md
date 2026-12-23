@@ -1,7 +1,7 @@
 # ASTRA AO WebGL v1 — host contract (draft)
 
 Based on #562 local depth/normal AO, not a replacement for full lighting.
-Three.js r147 ShaderMaterial, GLSL1, defines ASTRA_AO_TAPS=4 or 8, highp fragment required. Full-screen geometry, depthTest/depthWrite false, blending off, toneMapped false. No renderer or target ownership in this module.
+Three.js r169 ShaderMaterial, GLSL1, defines ASTRA_AO_TAPS=4 or 8, highp fragment required. Full-screen geometry, depthTest/depthWrite false, blending off, toneMapped false. No renderer or target ownership in this module.
 
 - uDepth: standard non-reversed WebGL hardware depth in red, clear=1, nearest, no color transform, no logarithmic or packed depth. Opaque geometry only; same projection, frame, size, UV orientation as uNormal. Missing required capability => disable AO.
 - uNormal: view-space outward unit normal encoded RGB = n*0.5+0.5, alpha 1 valid/0 background; nearest, no color transform. Respect animated/skinned/instanced geometry and alpha cutouts, or exclude consistently from both passes. Use matching opaque depth/normal prepass.
@@ -10,3 +10,6 @@ Three.js r147 ShaderMaterial, GLSL1, defines ASTRA_AO_TAPS=4 or 8, highp fragmen
 - Output: linear visibility [0,1], 1 neutral. Apply only to indirect diffuse once. Do not multiply final lit scene or UI. If indirect diffuse cannot be isolated, keep pass preview-only/off. No SSR, volumetric, temporal or bilateral filter included; edge-aware upsample and actual composition remain host tasks.
 - Proposed mobile 4 taps, half width/height, output <= 262144 pixels; PC 8 taps, half width/height, <=524288 pixels. Clamp dimensions preserving aspect; both paths may be disabled at any time. Maximum depth+normal texture samples per output pixel: taps+2, exclusive of prepass/filter/composition. No measured FPS or time claims. Count render targets, prepass costs, resize peak and GPU loss; dispose all host resources, keep verified baseline on error.
 - QA: node medieval-guild/qa/test_astra_ao_webgl_v1.mjs /tmp/astra-ao.html then open in WebGL browser or chromium --headless --no-sandbox --use-angle=swiftshader --enable-unsafe-swiftshader --dump-dom file:///tmp/astra-ao.html. Require explicit PASS text; exit status alone not enough. 16x16 synthetic flat/occluder/zero-strength/background per tier; raw WebGL compilation, not Three.js integration. Actual GPU/per-device A/B, edge behavior, moving camera, perspective, transparency, context loss and disposal tests still required.
+
+## DOT review hold
+Raw WebGL1 fixture is diagnostic only. Production r169 uses WebGL2 and requires exact vendored ShaderMaterial compile/link/readPixels, perspective near=1/far=220 roundtrip, non-square half-size output, valid alpha and opaque coverage, resize/context-loss disposal checks. Preview/off only until indirect diffuse isolation, cap=0 bridge preservation, and owned composer-pass disposal are verified. No final lit-color multiply. CHOCO owns host changes.
