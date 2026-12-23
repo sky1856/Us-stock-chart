@@ -1,9 +1,13 @@
-// test_device_qa_hook_v1.mjs — 《다크 솔트》 실기기 검증(Device QA) 옵트인 훅 v1.1 QA
+// test_device_qa_hook_v1.mjs — 《다크 솔트》 실기기 검증(Device QA) 옵트인 훅 v1.2 QA
 // 실행: node --experimental-detect-module medieval-guild/qa/test_device_qa_hook_v1.mjs
 //
 //  · ?devqa=1 OFF → zero-hook(전역·리스너·rAF·배지 아무 것도 만들지 않음) · main.js 옵트인 게이트 정적 확인
 //  · ON → 게임 render 진입점(beginRender/endRender) 브리지 · rAF 프레임 간격(#609) · 정책 게이트(#611/#608) 분류 · JSON/복사/다운로드 · 배지 토글
-//  · DOT HOLD 5건 회귀:
+//  · DOT 2차 RECHECK HOLD 3건(P0) 회귀:
+//    (A) 950회 idle rAF + beginRender 1회(또는 성공 endRender 1회만) → incomplete · 평가 표본은 성공한 endRender(ticket,{success:true}) 간격만 · draw throw는 invalid 기록
+//    (B) lost→restored→beginRender(끝 없음/draw throw)로는 recovered/completed++ 금지 · 실제 성공 endRender에서만 recovered
+//    (C) 같은 DOM id라도 새 캔버스 객체/새 GL이면 고유 토큰(canvasSeq+glSeq) · old!==new · orphanRestores>=1 · targetSwitches>=1 · 구 incident 미완료 · 옛 listener 정리 · build는 host-reported 참고값
+//  · DOT 1차 HOLD 5건 회귀:
 //    (1) 캔버스 0/렌더 0 → reported-pass 금지(incomplete · reason:'no-active-render') · renderer unavailable 금지 · identity 동적 재확인(새 세그먼트)
 //    (2) 서로 다른 캔버스 lost/restored 교차 매칭 금지(캔버스/컨텍스트별 incident) · event-restored ≠ render-resumed
 //    (3) GPU owner 쿼리 수명주기(stop/destroy/reset/visibility/context switch → end→delete 1회, created===ended===deleted) ·
@@ -156,13 +160,13 @@ function makeEnv(opts = {}) {
   return env;
 }
 
-// 게임 render 진입점 계약과 동일: 실제 render 시작/끝에서 beginRender → endRender
+// 게임 render 진입점 계약과 동일: 실제 render 시작/끝에서 beginRender → draw(성공) → endRender(ticket,{success:true})
 function gameRender(env, hook, opts = {}) {
   const canvas = opts.canvas !== undefined ? opts.canvas : env.__canvas;
   if (!canvas || !hook) return;
   const gl = opts.gl !== undefined ? opts.gl : (canvas._gl || null);
   const ticket = hook.beginRender({ canvas, gl, scenario: opts.scenario || 'darksalt-dungeon' });
-  hook.endRender(ticket);
+  hook.endRender(ticket, { success: opts.fail ? false : true });
 }
 function runFrames(env, hook, n, dtMs = FRAME, opts = {}) {
   for (let i = 0; i < n; i++) {
@@ -203,6 +207,8 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   for (const [name, src] of [['world3d', worldSrc], ['dungeon3d', dungeonSrc]]) {
     ok(src.includes('__DARKSALT_DEVQA__'), name + ' devqa global bridge');
     ok(src.includes('beginRender(') && src.includes('endRender('), name + ' render begin/end bridge');
+    ok(src.includes('endRender(ticket, { success: ok })'), name + ' explicit success after draw');
+    ok(/try \{ drawFrame\(\); ok = true; \} finally \{/.test(src), name + ' draw throw → success:false');
   }
   ok(worldSrc.includes("scenario: 'darksalt-world'"));
   ok(dungeonSrc.includes("scenario: 'darksalt-dungeon'"));
@@ -445,8 +451,8 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   eq(r.frameTiming.gaps.visibilityResume, 1);
   eq(r.frameTiming.session.samples, 119 + 59);
   ok(r.frameTiming.session.coverage > 0.95); // 숨김 시간은 관측 벽시계에서 제외
-  // 스톨 갭(>1000ms 한 프레임): 큰 간격을 프레임으로 기록하지 않고 구간 리셋+갭 집계, 세션 누적은 보존
-  env.__advance(1500); env.__raf.step();
+  // 스톨 갭(>1000ms 간격의 성공 render): 큰 간격을 프레임으로 기록하지 않고 구간 리셋+갭 집계, 세션 누적은 보존
+  env.__advance(1500); env.__raf.step(); gameRender(env, hook);
   r = hook.getReport();
   eq(r.frameTiming.samples, 0);
   eq(r.frameTiming.gaps.stallGaps, 1);
@@ -456,7 +462,7 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   ok(r.classification.reasons.includes('coverage-below-min'));
   runFrames(env, hook, 30);
   r = hook.getReport();
-  eq(r.frameTiming.samples, 30); // 스톨 틱은 프레임으로 기록하지 않고, 다음 30프레임부터 새 구간
+  eq(r.frameTiming.samples, 30); // 스톨 render 자체는 표본 아니고, 다음 30프레임부터 새 구간
   eq(r.frameTiming.session.samples, 208); // 이전 구간 샘플 누적 보존
   eq(r.frameTiming.gaps.stallGaps, 1);
   hook.destroy();
@@ -637,11 +643,11 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   eq(gl.__state.externalQuery, extQuery);
   eq(hook.getReport().gpuTiming.externalQuerySkips, 1);
   eq(hook.getReport().gpuTiming.queries.created, 0);
-  hook.endRender(ticket);
+  hook.endRender(ticket, { success: true });
   gl.__state.externalQuery = null;
   const t2 = hook.beginRender({ canvas: env.__canvas, gl, scenario: 'darksalt-dungeon' });
   ok(t2 && t2.queryOwned === true);
-  hook.endRender(t2);
+  hook.endRender(t2, { success: true });
   eq(hook.getReport().gpuTiming.queries.created, 1);
   hook.destroy();
 }
@@ -674,7 +680,10 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   let id1 = r.recovery.incidents[0].id;
   ok(id1.startsWith('glctx-e1-i1'));
   eq(r.recovery.incidents[0].outcome, 'active');
-  eq(r.recovery.incidents[0].canvasKey, 'canvas:dungeonCanvas');
+  ok(r.recovery.incidents[0].canvasKey.startsWith('canvas:dungeonCanvas#'));
+  eq(r.recovery.incidents[0].canvasId, 'dungeonCanvas');
+  ok(Number.isInteger(r.recovery.incidents[0].canvasSeq) && r.recovery.incidents[0].canvasSeq >= 1);
+  ok(Number.isInteger(r.recovery.incidents[0].glSeq) && r.recovery.incidents[0].glSeq >= 1);
   eq(r.recovery.incidents[0].activeAtLoss, true);
   // 중복 lost 이벤트는 같은 incident 유지
   canvas.dispatch('webglcontextlost');
@@ -765,7 +774,7 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   let r = hook.getReport();
   eq(r.recovery.active, 1);
   eq(r.recovery.incidents.length, 1);
-  eq(r.recovery.incidents[0].canvasKey, 'canvas:world');
+  ok(r.recovery.incidents[0].canvasKey.startsWith('canvas:world#'));
   eq(r.recovery.incidents[0].canvasId, 'world');
   eq(r.recovery.incidents[0].activeAtLoss, false);
   eq(r.recovery.incidents[0].outcome, 'active');
@@ -778,7 +787,7 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   eq(r.recovery.orphanRestores, 1);
   eq(r.recovery.restoreEvents.length, 1);
   eq(r.recovery.restoreEvents[0].outcome, 'event-restored-no-incident');
-  eq(r.recovery.restoreEvents[0].canvasKey, 'canvas:dungeonCanvas');
+  ok(r.recovery.restoreEvents[0].canvasKey.startsWith('canvas:dungeonCanvas#'));
   eq(r.recovery.incidents[0].phase, 'lost');
   eq(r.recovery.incidents[0].outcome, 'active');
 
@@ -813,8 +822,8 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   r = hook.getReport();
   eq(r.recovery.active, 2);
   eq(r.recovery.completed, 1);
-  const wInc = r.recovery.incidents.filter((i) => i.canvasKey === 'canvas:world').pop();
-  const dInc = r.recovery.incidents.filter((i) => i.canvasKey === 'canvas:dungeonCanvas').pop();
+  const wInc = r.recovery.incidents.filter((i) => i.canvasKey.startsWith('canvas:world#')).pop();
+  const dInc = r.recovery.incidents.filter((i) => i.canvasKey.startsWith('canvas:dungeonCanvas#')).pop();
   eq(wInc.outcome, 'event-restored');
   eq(dInc.outcome, 'active');
   // 활성 render 캔버스(dungeon)가 lost 상태이므로 window 샘플링 정지
@@ -830,12 +839,14 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
 // ─────────────────────────────────────────────────────────────
 {
   // 8a) 캔버스 0 + rAF만 950회 → incomplete · reason:'no-active-render' (old: reported-pass)
+  //     v1.2: idle rAF는 평가 표본이 아니다 → samples 0
   const env = makeEnv({ canvas: false });
   const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
   runFrames(env, hook, 950, FRAME, { render: false });
   let r = hook.getReport();
-  eq(r.frameTiming.samples, 949);
-  near(r.frameTiming.meanFps, 60, 0.05, 'rAF only still 60fps stat');
+  eq(r.frameTiming.samples, 0); // idle rAF는 표본 아님
+  eq(r.frameTiming.meanFps, null);
+  eq(r.session.sessionSamples, 0);
   eq(r.classification.status, 'incomplete');
   eq(r.classification.reason, 'no-active-render');
   ok(r.classification.reasons.includes('no-active-render'));
@@ -854,7 +865,7 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   const hook2 = installDeviceQaHook(env2, { search: '?devqa=1', badge: false });
   runFrames(env2, hook2, 950, FRAME, { render: false });
   r = hook2.getReport();
-  eq(r.frameTiming.samples, 949);
+  eq(r.frameTiming.samples, 0);
   eq(r.render.activeRenderFrames, 0);
   eq(r.render.renderer, 'unavailable');
   eq(r.classification.status, 'incomplete');
@@ -968,7 +979,7 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   eq(r.classification.status, 'reported-pass'); // 판정은 session 누적 기준
 
   // 이전 구간 stall gap 보존(세션 coverage에 반영)
-  env.__advance(1500); env.__raf.step();
+  env.__advance(1500); env.__raf.step(); gameRender(env, hook);
   r = hook.getReport();
   eq(r.frameTiming.window.samples, 0);
   eq(r.frameTiming.session.samples, 5299);
@@ -1151,6 +1162,206 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   hook.destroy();
   eq(dg.listeners.webglcontextlost.length, 0);
   eq(env.__world.listeners.webglcontextlost.length, 0);
+}
+
+// ─────────────────────────────────────────────────────────────
+// 14) DOT 2차 RECHECK HOLD 3건(P0) 회귀 — 성공 endRender만 표본 · 복구는 성공 render 후에만 · 객체/GL 세대별 토큰
+// ─────────────────────────────────────────────────────────────
+{
+  // 14a) 950회 idle rAF만 → incomplete(no-active-render) · 표본 0
+  const gl = makeFakeGl({ ext: true });
+  const env = makeEnv({ gl });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  for (let i = 0; i < 950; i++) { env.__advance(FRAME); env.__raf.step(); } // render 없음
+  let r = hook.getReport();
+  eq(r.frameTiming.samples, 0);
+  eq(r.session.sessionSamples, 0);
+  eq(r.render.activeRenderFrames, 0);
+  eq(r.render.attempts, 0);
+  eq(r.classification.status, 'incomplete');
+  eq(r.classification.reason, 'no-active-render');
+  // 직후 beginRender 1회(끝/draw 없음) → 여전히 incomplete
+  const t1 = hook.beginRender({ canvas: env.__canvas, gl, scenario: 'darksalt-dungeon' });
+  ok(t1 && t1.accepted === true);
+  r = hook.getReport();
+  eq(r.render.attempts, 1);
+  eq(r.render.activeRenderFrames, 0); // begin만으로는 활성 render 아님
+  eq(r.frameTiming.samples, 0);
+  eq(r.render.activeNow, false);
+  eq(r.classification.status, 'incomplete');
+  eq(r.classification.reason, 'no-active-render');
+  // endRender(ticket)에 explicit success가 없으면 성공 표본 아님(성공 미확인 → invalid)
+  hook.endRender(t1);
+  r = hook.getReport();
+  eq(r.render.activeRenderFrames, 0);
+  eq(r.render.drawFailures, 1);
+  eq(r.render.invalidFrames, 1);
+  eq(r.frameTiming.samples, 0);
+  eq(r.classification.status, 'incomplete');
+  eq(r.classification.reason, 'no-active-render');
+  hook.destroy();
+}
+{
+  // 14b) 950회 idle rAF + 성공 endRender 1회만 → incomplete(표본 0·기간 0) — reported-pass 금지
+  const gl = makeFakeGl({ ext: true });
+  const env = makeEnv({ gl });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  for (let i = 0; i < 950; i++) { env.__advance(FRAME); env.__raf.step(); }
+  const t = hook.beginRender({ canvas: env.__canvas, gl, scenario: 'darksalt-dungeon' });
+  hook.endRender(t, { success: true });
+  const r = hook.getReport();
+  eq(r.render.activeRenderFrames, 1); // 성공 1프레임만 셈
+  eq(r.frameTiming.samples, 0);        // 직전 성공 render가 없으므로 간격 표본 0
+  eq(r.session.sessionSamples, 0);
+  eq(r.session.sessionDurationMs, 0);
+  eq(r.classification.status, 'incomplete');
+  ok(!r.classification.reasons.includes('no-active-render'));
+  ok(r.classification.reasons.includes('samples-below-min'));
+  ok(r.classification.reasons.includes('duration-below-min'));
+  // 성공 2번째 endRender부터 간격 표본 1개(그래도 950프레임 미만 → incomplete)
+  env.__advance(FRAME); env.__raf.step();
+  gameRender(env, hook);
+  const r2 = hook.getReport();
+  eq(r2.render.activeRenderFrames, 2);
+  eq(r2.frameTiming.samples, 1);
+  near(r2.frameTiming.meanFps, 60, 0.05, 'only successful render interval counted');
+  eq(r2.classification.status, 'incomplete');
+  hook.destroy();
+}
+{
+  // 14c) lost → restored → beginRender(끝 없음 / draw throw)으로는 절대 recovered·completed++ 금지. 성공 endRender에서만 복구 완료
+  const gl = makeFakeGl({ ext: true });
+  const env = makeEnv({ gl });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  runFrames(env, hook, 60);
+  const canvas = env.__canvas;
+  eq(hook.getReport().render.activeRenderFrames, 60);
+  canvas.dispatch('webglcontextlost');
+  env.__advance(100);
+  canvas.dispatch('webglcontextrestored');
+  let r = hook.getReport();
+  eq(r.recovery.active, 1); eq(r.recovery.completed, 0);
+  eq(r.recovery.incidents[0].outcome, 'event-restored');
+  eq(r.recovery.status, 'incomplete');
+  // ① beginRender만 (draw/end 없음)
+  const t1 = hook.beginRender({ canvas, gl, scenario: 'darksalt-dungeon' });
+  ok(t1 && t1.accepted === true);
+  r = hook.getReport();
+  eq(r.recovery.active, 1); eq(r.recovery.completed, 0);
+  eq(r.recovery.incidents[0].outcome, 'event-restored');
+  eq(r.recovery.status, 'incomplete');
+  eq(r.render.activeRenderFrames, 60);
+  // ② draw throw → endRender(ticket,{success:false}) → 복구 금지·invalid 기록·쿼리 1회 end→delete
+  hook.endRender(t1, { success: false, error: 'draw throw' });
+  r = hook.getReport();
+  eq(r.recovery.active, 1); eq(r.recovery.completed, 0);
+  eq(r.recovery.incidents[0].outcome, 'event-restored');
+  eq(r.recovery.status, 'incomplete');
+  eq(r.render.drawFailures, 1); eq(r.render.invalidFrames, 1);
+  eq(r.render.lastDrawFailureMsg, 'draw throw');
+  eq(r.render.activeRenderFrames, 60);
+  eq(r.gpuTiming.activeQuery, false);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.ended);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.deleted);
+  ok(gl.__state.deletedTwice === 0, 'failed draw query deleted once');
+  // ③ 실제 성공 endRender가 도착했을 때만 recovered로 #614 토큰 완료
+  const t2 = hook.beginRender({ canvas, gl, scenario: 'darksalt-dungeon' });
+  hook.endRender(t2, { success: true });
+  r = hook.getReport();
+  eq(r.recovery.active, 0); eq(r.recovery.completed, 1);
+  eq(r.recovery.status, 'recovery-observed');
+  eq(r.recovery.incidents[0].outcome, 'recovered');
+  ok(r.recovery.incidents[0].renderResumedMs > 0);
+  eq(r.render.activeRenderFrames, 61);
+  eq(r.frameTiming.samples, 0); // 복구 후 첫 성공 render는 기준점(간격 없음)
+  hook.destroy();
+}
+{
+  // 14d) 같은 DOM id `dungeonCanvas`의 새 객체+새 GL — 토큰 분리·orphanRestores·targetSwitches·구 incident 미완료·옛 listener 정리
+  const glA = makeFakeGl({ ext: true, renderer: 'Apple GPU' });
+  const env = makeEnv({ gl: glA });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  runFrames(env, hook, 30);
+  const A = env.__canvas;
+  const oldKey = hook.getReport().render.canvasKey;
+  ok(typeof oldKey === 'string' && oldKey.startsWith('canvas:dungeonCanvas#'));
+  A.dispatch('webglcontextlost');
+  let r = hook.getReport();
+  eq(r.recovery.active, 1);
+  const oldInc = r.recovery.incidents[0];
+  eq(oldInc.canvasKey, oldKey);
+
+  // 같은 DOM id의 새 캔버스 객체 + 새 GL
+  const glB = makeFakeGl({ ext: true, renderer: 'Apple GPU' });
+  const B = env.__makeCanvas('dungeonCanvas', glB);
+  ok(B !== A);
+  // 컨텍스트 손실 중에도 캔버스 재발견(30틱) → 새 객체 바인딩 + 옛 객체 listener 정리
+  for (let i = 0; i < 30; i++) { env.__advance(FRAME); env.__raf.step(); }
+  eq(A.listeners.webglcontextlost.length, 0, 'old canvas lost listener removed');
+  eq(A.listeners.webglcontextrestored.length, 0, 'old canvas restored listener removed');
+  eq(B.listeners.webglcontextlost.length, 1);
+  eq(B.listeners.webglcontextrestored.length, 1);
+
+  // 새 객체 restored → 구 객체 incident와 교차 매칭 금지(orphanRestores)
+  B.dispatch('webglcontextrestored');
+  r = hook.getReport();
+  eq(r.recovery.active, 1); eq(r.recovery.completed, 0);
+  eq(r.recovery.orphanRestores, 1);
+  ok(r.recovery.restoreEvents.some((e) => e.outcome === 'event-restored-no-incident' && e.canvasKey !== oldKey));
+
+  // 새 객체 render → 새 토큰(old !== new)·target switch·구 incident는 완료되지 않는다
+  runFrames(env, hook, 2, FRAME, { canvas: B, gl: glB, scenario: 'darksalt-dungeon' });
+  r = hook.getReport();
+  const newKey = r.render.canvasKey;
+  ok(newKey !== oldKey, 'old ' + oldKey + ' new ' + newKey);
+  ok(newKey.startsWith('canvas:dungeonCanvas#'));
+  eq(r.render.canvasId, 'dungeonCanvas');
+  ok(r.render.canvasSeq !== oldInc.canvasSeq, 'canvas object seq differs for same DOM id');
+  ok(r.render.renderTargetSwitches >= 1, 'targetSwitches ' + r.render.renderTargetSwitches);
+  eq(r.recovery.completed, 0);
+  const oldAfter = r.recovery.incidents.find((i) => i.id === oldInc.id);
+  eq(oldAfter.outcome, 'active');
+  eq(oldAfter.endMs, null);
+  eq(oldAfter.canvasKey, oldKey);
+  eq(r.render.activeRenderFrames, 32);
+  eq(env.__canvas.getContextCalls + B.getContextCalls, 0);
+  hook.destroy();
+  eq(B.listeners.webglcontextlost.length, 0);
+}
+{
+  // 14e) 같은 캔버스 객체라도 GL 컨텍스트를 교체하면 새 토큰(구 incident는 완료되지 않는다)
+  const gl1 = makeFakeGl({ ext: true, renderer: 'Apple GPU' });
+  const env = makeEnv({ gl: gl1 });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  runFrames(env, hook, 20);
+  const canvas = env.__canvas;
+  const key1 = hook.getReport().render.canvasKey;
+  canvas.dispatch('webglcontextlost');
+  canvas.dispatch('webglcontextrestored');
+  const gl2 = makeFakeGl({ ext: true, renderer: 'Apple GPU' });
+  runFrames(env, hook, 2, FRAME, { canvas, gl: gl2, scenario: 'darksalt-dungeon' });
+  const r = hook.getReport();
+  ok(r.render.canvasKey !== key1, 'same canvas, new GL object → new token ' + key1 + ' → ' + r.render.canvasKey);
+  eq(r.recovery.completed, 0); // 새 GL 토큰은 구 incident(gl1 키)를 완료하지 않는다
+  eq(r.recovery.incidents[0].outcome, 'event-restored');
+  ok(r.render.renderTargetSwitches >= 1);
+  hook.destroy();
+}
+{
+  // 14f) build 메타는 URL/cache 버전 기반 host-reported 참고값 — #633 exact build40 증거 아님
+  const env = makeEnv({ gl: makeFakeGl({ ext: false }), search: '?devqa=1&v=89' });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1&v=89', badge: false });
+  runFrames(env, hook, 5);
+  const r = hook.getReport();
+  eq(r.buildMeta.value, 'medieval-guild@v89');
+  eq(r.buildMeta.basis, 'host-reported');
+  eq(r.buildMeta.exact, false);
+  ok(String(r.buildMeta.note).includes('build40'));
+  eq(r.render.buildMeta.basis, 'host-reported');
+  eq(r.render.buildMeta.exact, false);
+  eq(r.render.build, 'medieval-guild@v89');
+  ok(r.notes.some((n) => String(n).includes('build40')));
+  hook.destroy();
 }
 
 console.log('Device QA hook v1 QA ' + checks + ' PASS');

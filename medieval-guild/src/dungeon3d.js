@@ -587,12 +587,14 @@ export function createDungeon(canvas, opts = {}) {
     renderer.render(scene, camera);
   }
   // ?devqa=1 옵트인 훅이 설치된 경우에만 실제 render begin/end를 통지한다(기본 OFF · 실패해도 게임 무영향).
+  // beginRender는 측정 개시만, endRender(ticket,{success:ok})는 draw 성공 후에만 success:true(throw 시 false로 invalid 기록·query는 finally에서 정리).
   function renderFrame() {
     const dq = typeof globalThis !== 'undefined' ? globalThis.__DARKSALT_DEVQA__ : null;
     if (!dq || typeof dq.beginRender !== 'function') { drawFrame(); return; }
     let ticket = null;
+    let ok = false;
     try { ticket = dq.beginRender({ canvas, gl: renderer.getContext ? renderer.getContext() : null, scenario: 'darksalt-dungeon' }); } catch (e) { ticket = null; }
-    try { drawFrame(); } finally { try { dq.endRender(ticket); } catch (e) { /* QA 훅 실패는 게임 무영향 */ } }
+    try { drawFrame(); ok = true; } finally { try { dq.endRender(ticket, { success: ok }); } catch (e) { /* QA 훅 실패는 게임 무영향 */ } }
   }
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; }, false);
   canvas.addEventListener('webglcontextrestored', () => {
