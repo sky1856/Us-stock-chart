@@ -438,7 +438,7 @@ body.is-touch .dg-dodge{display:flex;}
 .dg-modal{padding: calc(12px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));}
 .dg-cut-bar{right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px));}
 .dg-q-hr{display:inline-flex; align-items:center; gap:4px;}
-.dg-q-toggle{width:18px; height:18px; padding:0; border:1px solid #5a5e6c; border-radius:2px; background:#14161c; color:#e0d6bc; font:700 10px/1 monospace; cursor:pointer;}
+.dg-q-toggle{width:24px; height:24px; padding:0; border:1px solid #5a5e6c; border-radius:2px; background:#14161c; color:#e0d6bc; font:700 11px/1 monospace; cursor:pointer; touch-action:manipulation;}
 .dg-q-toggle:hover{border-color:var(--dg-gold); color:#fff;}
 .dg-quest.is-collapsed .dg-q-list, .dg-quest.is-collapsed p, .dg-quest.is-collapsed h3{display:none;}
 
@@ -463,7 +463,7 @@ body.is-touch .dg-dodge{display:flex;}
   .dg-quest h3{font-size:10.5px; margin:1px 0 2px;}
   .dg-q-list li{font-size:8px; line-height:1.28;}
   .dg-q-head{font-size:7.5px;}
-  .dg-q-toggle{width:16px; height:16px; font-size:9px;}
+  .dg-q-toggle{width:24px; height:24px; font-size:11px;}
   .dg-orb{bottom: calc(4px + env(safe-area-inset-bottom, 0px)); width:92px; height:92px;}
   .dg-orb-hp{left: calc(6px + env(safe-area-inset-left, 0px));}
   .dg-orb-mp{right: calc(6px + env(safe-area-inset-right, 0px));}
@@ -998,15 +998,17 @@ html, body, #app, #world, canvas, .dg-root, .cs-root, .touch-controls {
 .dg-tut-top b{font:800 9px/1 var(--dg-serif, sans-serif); color:#f0c97a; letter-spacing:.05em;}
 .dg-tut-top em{margin-left:auto; font:700 8px/1 var(--dg-serif, sans-serif); font-style:normal; color:#e2c270; border:1px solid rgba(201,164,76,.4); border-radius:999px; padding:1px 5px; background:rgba(0,0,0,.25); white-space:nowrap;}
 .dg-tut-top em[hidden]{display:none;}
-.dg-tut-min{pointer-events:auto; position:relative; flex:0 0 auto; width:18px; height:18px; margin:-2px -2px -2px 0; padding:0; border:1px solid rgba(216,176,96,.5); border-radius:50%; background:rgba(14,15,22,.72); color:#f6e2b0; font:800 12px/16px var(--dg-sans, sans-serif); text-align:center; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent;}
-.dg-tut-min::after{content:''; position:absolute; inset:-8px;}
-.dg-tut-line{margin:0 0 4px; font:600 10.5px/1.35 var(--dg-serif, sans-serif); color:#f3ead6; word-break:keep-all; text-shadow:0 1px 2px rgba(0,0,0,.75); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;}
+/* v88 — 터치 타깃 최소 24px(× 닫기·장비 열기·건너뛰기). 시각 크기 자체를 24px 로 올린다. */
+.dg-tut-min{pointer-events:auto; position:relative; flex:0 0 auto; width:24px; height:24px; margin:-3px -3px -3px 0; padding:0; border:1px solid rgba(216,176,96,.5); border-radius:50%; background:rgba(14,15,22,.72); color:#f6e2b0; font:800 13px/22px var(--dg-sans, sans-serif); text-align:center; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent;}
+.dg-tut-min::after{content:''; position:absolute; inset:-4px;}
+/* v88 — 2줄 클램프로 끝 문장이 잘리던 문제 해소(전체 문단 표시 · 카드는 벨트 위로 bottom 기준 배치) */
+.dg-tut-line{margin:0 0 4px; font:600 10.5px/1.35 var(--dg-serif, sans-serif); color:#f3ead6; word-break:keep-all; text-shadow:0 1px 2px rgba(0,0,0,.75);}
 .dg-tut-line b{color:#ffe6a0;}
-.dg-tut-actions{display:flex; align-items:center; gap:4px; flex-wrap:wrap;}
-.dg-tut-act{pointer-events:auto; padding:3px 9px; border:1px solid rgba(217,168,78,.85); border-radius:5px; background:linear-gradient(180deg, rgba(74,53,22,.9) 0%, rgba(36,24,10,.9) 100%); color:#ffe8b8; font:700 10px/1 var(--dg-serif, sans-serif); cursor:pointer; touch-action:manipulation; box-shadow:0 1px 5px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,228,175,.22);}
+.dg-tut-actions{display:flex; align-items:center; gap:4px; flex-wrap:wrap; row-gap:3px;}
+.dg-tut-act{pointer-events:auto; display:inline-flex; align-items:center; justify-content:center; min-height:24px; box-sizing:border-box; padding:3px 9px; border:1px solid rgba(217,168,78,.85); border-radius:5px; background:linear-gradient(180deg, rgba(74,53,22,.9) 0%, rgba(36,24,10,.9) 100%); color:#ffe8b8; font:700 10px/1 var(--dg-serif, sans-serif); cursor:pointer; touch-action:manipulation; box-shadow:0 1px 5px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,228,175,.22);}
 .dg-tut-act:hover{filter:brightness(1.12);}
 .dg-tut-act[hidden]{display:none;}
-.dg-tut-skip{pointer-events:auto; margin-left:auto; padding:3px 7px; border:1px solid rgba(200,170,110,.3); border-radius:5px; background:rgba(0,0,0,.28); color:#c4b38c; font:600 9px/1 var(--dg-serif, sans-serif); cursor:pointer; touch-action:manipulation;}
+.dg-tut-skip{pointer-events:auto; display:inline-flex; align-items:center; justify-content:center; min-height:24px; box-sizing:border-box; margin-left:auto; padding:3px 8px; border:1px solid rgba(200,170,110,.3); border-radius:5px; background:rgba(0,0,0,.28); color:#c4b38c; font:600 9px/1 var(--dg-serif, sans-serif); cursor:pointer; touch-action:manipulation;}
 .dg-tut-skip[hidden]{display:none;}
 /* v4.3 — [×] 로 닫으면 말풍선을 완전히 접고 작은 미니 아이콘만 남긴다(누르면 다시 펼침) */
 .dg-tut-reopen{display:none;}
@@ -1016,7 +1018,9 @@ html, body, #app, #world, canvas, .dg-root, .cs-root, .touch-controls {
 .dg-tut-reopen img{width:30px; height:30px; object-fit:cover; object-position:50% 6%; border-radius:50%; pointer-events:none;}
 .dg-tut-reopen span{position:absolute; right:-2px; top:-2px; font-size:10px; line-height:1; pointer-events:none; filter:drop-shadow(0 0 4px rgba(255,200,110,.9));}
 @keyframes tutPulse { 0%,100% { box-shadow:0 0 0 0 rgba(255,214,120,.85), 0 0 10px 2px rgba(255,200,90,.55); filter:brightness(1.15); } 50% { box-shadow:0 0 0 7px rgba(255,214,120,0), 0 0 18px 5px rgba(255,210,110,.75); filter:brightness(1.35); } }
-.tutorial-pulse{animation:tutPulse 1.15s ease-in-out infinite !important; outline:2px solid rgba(255,224,140,.9); outline-offset:2px; border-radius:8px; position:relative; z-index:5;}
+/* v88 — position:relative 를 넣으면 .dg-attack/.dg-vact 같은 position:absolute 버튼이 문서 흐름으로 빠져 좌상단으로 튄다(H2). 하이라이트는 outline·animation 으로만. */
+.tutorial-pulse{animation:tutPulse 1.15s ease-in-out infinite !important; outline:2px solid rgba(255,224,140,.9); outline-offset:2px; border-radius:8px;}
+.dg-attack.tutorial-pulse, .dg-dodge.tutorial-pulse, .dg-vact.tutorial-pulse{ border-radius:50%; }
 .dg-inv-cell.tutorial-pulse{outline-offset:1px;}
 .dg-choko-box .dg-choko-port{display:flex; align-items:center; gap:12px; margin:8px 0 10px;}
 .dg-choko-box .dg-choko-port img{width:76px; height:110px; object-fit:contain; filter:drop-shadow(0 0 10px rgba(255,170,210,.65)); flex:0 0 auto;}
@@ -2076,3 +2080,27 @@ html, body, #dungeon, .dg-root { touch-action: none; overscroll-behavior: none; 
   .gbag-empty{padding:8px; font-size:9.5px; line-height:1.4;}
   .gbag-empty b{font-size:12px; margin-bottom:2px;}
 }
+
+/* ══ v88 — 실플레이 QA 핫픽스: 모바일 가로(844×390) 여신 안내 카드 ↔ 물약 벨트 겹침 0 · [모험] 탭 접기 카드 ══
+   1) 여신 안내 카드(.dg-tut)를 위(top) 고정 대신 물약 벨트 위(bottom) 기준으로 세운다 — 2줄 클램프를 풀어
+      본문이 길어져도 카드가 위로 자라 벨트와 교차하지 않는다(실측 교차 면적 0).
+   2) 물약 벨트(Z/X/C/V)는 조이스틱 바로 위로 내려 안내 카드와 8px 이상 이격한다. */
+@media (max-height: 560px) and (orientation: landscape), (pointer: coarse) and (orientation: landscape) {
+  #dungeon .dg-belt { bottom: calc(114px + env(safe-area-inset-bottom, 0px)); }
+  #dungeon .dg-tut { top: auto; bottom: calc(156px + env(safe-area-inset-bottom, 0px)); }
+  #dungeon .dg-tut-line { font-size: 9.5px; line-height: 1.3; margin-bottom: 3px; }
+}
+@media (max-height: 360px) and (orientation: landscape) {
+  #dungeon .dg-belt { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
+  #dungeon .dg-tut { bottom: calc(142px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* [모험] 탭 — 과도한 장문 덤프 완화: 섹션별 접기 카드(네이티브 details/summary) */
+.dg-adv-sec{ margin:6px 0 2px; border:1px solid rgba(160,130,70,.3); border-radius:6px; background:rgba(10,11,15,.35); }
+.dg-adv-sec > summary.dg-adv-head{ list-style:none; cursor:pointer; margin:0; padding:7px 8px; min-height:24px; box-sizing:border-box; display:flex; align-items:center; gap:4px; flex-wrap:wrap; border-bottom:1px solid transparent; touch-action:manipulation; }
+.dg-adv-sec > summary.dg-adv-head::-webkit-details-marker{ display:none; }
+.dg-adv-sec > summary.dg-adv-head::before{ content:'▸'; flex:0 0 auto; color:#c9a54a; font:700 11px/1 var(--dg-sans, sans-serif); }
+.dg-adv-sec[open] > summary.dg-adv-head::before{ content:'▾'; }
+.dg-adv-sec[open] > summary.dg-adv-head{ border-bottom-color:#343844; }
+.dg-adv-sec > summary.dg-adv-head span{ margin-left:2px; }
+.dg-adv-body{ padding:4px 8px 8px; }
