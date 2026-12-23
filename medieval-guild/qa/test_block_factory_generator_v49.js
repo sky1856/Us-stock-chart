@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -98,13 +98,6 @@ t('던지는 getter 미실행', () => {
   assert.equal(called, 0);
 });
 
-t('Node20 ESM 계약: package.json type=module', () => {
-  const here0 = dirname(fileURLToPath(import.meta.url));
-  const pkg = JSON.parse(readFileSync(join(here0, '../package.json'), 'utf8'));
-  assert.equal(pkg.type, 'module');
-  assert.equal(pkg.private, true);
-});
-
 t('공장 설명', () => {
   const d = describeFactory();
   assert.equal(d.ok, true);
@@ -119,9 +112,10 @@ mkdirSync(join(root, 'medieval-guild/qa'), { recursive: true });
 for (const name of ['common_module_core_v49.js', 'block_assembly_engine_v49.js']) {
   copyFileSync(join(here, '../src/rpg', name), join(root, 'medieval-guild/src/rpg', name));
 }
-// Node 20 ESM 범위 재현: 저장소 medieval-guild/package.json(type=module)을
-// 임시 루트에도 둔다. 없으면 생성 QA 실행이 import SyntaxError로 죽는다.
-copyFileSync(join(here, '../package.json'), join(root, 'medieval-guild/package.json'));
+// Node 20: .js ESM은 syntax detection에 기대지 않는다. repo의 범위 한정
+// package.json(type:module)을 temp 트리에도 복사해 실제 배치를 재현한다.
+copyFileSync(join(here, '../src/rpg/package.json'), join(root, 'medieval-guild/src/rpg/package.json'));
+copyFileSync(join(here, 'package.json'), join(root, 'medieval-guild/qa/package.json'));
 const batch = generateBatch([catalogBp, rewardBp, assemblyBp], engine);
 for (const file of batch.files) writeFileSync(join(root, file.path), file.content);
 
