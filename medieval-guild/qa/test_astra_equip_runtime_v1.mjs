@@ -53,6 +53,12 @@ for(const phase of ['HUB','DUNGEON'])for(let seed=1;seed<=20;seed++){
 for(const phase of ['HUB','DUNGEON']){
  const s=fixture(777,phase);s.rpg.dungeon.inventory.push({uid:'unknown-1',itemId:'removed-catalog-id'});
  check(phase+' unknown saved gear rejection',()=>reject(clone(s),{type:'DUNGEON_EQUIP',uid:'unknown-1'}));
+ check(phase+' unknown saved gear salvage rejection',()=>reject(clone(s),{type:'DUNGEON_SALVAGE',uid:'unknown-1'}));
+ check(phase+' unknown already equipped can be safely unequipped',()=>{
+  const saved=clone(s);saved.rpg.dungeon.equipped.weapon='unknown-1';
+  const items=inventory(saved),next=move(saved,{type:'DUNGEON_UNEQUIP',slot:'weapon'});
+  assert.equal(next.rpg.dungeon.equipped.weapon,null);assert.deepEqual(inventory(next),items);
+ });
 }
 console.log('ASTRA equipment runtime QA: '+passed+' PASS / '+failed+' FAIL');
 if(failed)throw Error('Equipment regression unresolved: '+failed+' failing cases');
