@@ -9,7 +9,9 @@ import {
   MODULE_ID, MODULE_VERSION, BLOCK_META,
   AUTOMATION_VERSION, createAutomationState, planAutomationRun,
   runAutomation, confirmAutomationCompletion, executeAutomationRun,
-  fingerprintFileContent, learnFromOutcomes, describeAutomation,
+  fingerprintFileContent, fingerprintBlueprint, learnFromOutcomes, describeAutomation,
+  MAX_STATE_IDS, MAX_COMPLETED_IDS, MAX_PENDING_IDS, MAX_FAILURE_RECORDS,
+  MAX_COMPLETED_REVISIONS, STATE_SNAPSHOT_MAX_ARRAY_LENGTH,
 } from '../src/rpg/dark_muse_engine_automation_v50.js';
 
 let pass = 0;
@@ -25,13 +27,22 @@ const rewardBp = (id) => ({
 });
 
 t('버전 명시', () => {
-  assert.equal(AUTOMATION_VERSION, 'dark-muse-engine-v0.5.3');
+  assert.equal(AUTOMATION_VERSION, 'dark-muse-engine-v0.5.4');
   assert.equal(describeAutomation().version, AUTOMATION_VERSION);
   assert.equal(MODULE_ID, 'dark_muse_engine_automation_v50');
-  assert.equal(MODULE_VERSION, '0.5.3');
+  assert.equal(MODULE_VERSION, '0.5.4');
   assert.equal(Object.isFrozen(BLOCK_META), true);
   assert.equal(BLOCK_META.lifecycle, 'plan-write-verify-qa-confirm');
   assert.deepEqual(createAutomationState().pendingIds, []);
+  assert.deepEqual(createAutomationState().completedRevisions, {});
+  assert.equal(MAX_STATE_IDS, 1000);
+  assert.equal(MAX_COMPLETED_IDS, 1000);
+  assert.equal(MAX_PENDING_IDS, 1000);
+  assert.equal(MAX_FAILURE_RECORDS, 1000);
+  assert.equal(MAX_COMPLETED_REVISIONS, 1000);
+  assert.equal(STATE_SNAPSHOT_MAX_ARRAY_LENGTH, 2000);
+  assert.equal(describeAutomation().capacities.maxCompletedIds, 1000);
+  assert.ok(describeAutomation().lines.some((line) => line.includes('automation-state-capacity')));
 });
 
 t('큐 자동 생성+QA 명령+체크포인트(생성만으로는 완료 아님)', () => {
@@ -341,6 +352,184 @@ t('스택 고정: 조립형 생성->저장->생성 QA 실제 실행->완료 확�
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+t('P0 전역 경로충돌: same_file은 batchSize 1/50 모두 어느 하나도 생성 안 함', () => {
+  const queue = [
+    { ...catalogBp('first_cat'), fileBase: 'same_file' },
+    { ...rewardBp('second_reward'), fileBase: 'same_file' },
+    catalogBp('good_cat'),
+  ];
+  for (const batchSize of [1, 50]) {
+    const plan = planAutomationRun(queue, null, { batchSize });
+    assert.deepEqual(plan.ready.map((r) => r.id), ['good_cat']);
+    assert.deepEqual(plan.invalid.map((x) => x.id).sort(), ['first_cat', 'second_reward']);
+    assert.ok(plan.invalid.every((x) => x.reason === 'duplicate-file'));
+    const r = runAutomation(queue, null, { batchSize });
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.generatedIds, ['good_cat']);
+    assert.equal(r.files.length, 2);
+    assert.ok(r.files.every((f) => !f.path.includes('same_file')));
+    assert.deepEqual(r.pending.items.map((item) => item.id), ['good_cat']);
+    assert.deepEqual(r.batchFailures, []);
+    assert.deepEqual([...r.nextState.pendingIds], ['good_cat']);
+  }
+  // 이미 완료된 다른 id와 같은 경로를 쓰는 ready 항목도 덮어쓰지 않는다.
+  const blockedByCompleted = runAutomation(queue.slice(0, 2), {
+    ...createAutomationState(), completedIds: ['first_cat'],
+  }, { batchSize: 1 });
+  assert.deepEqual(blockedByCompleted.generatedIds, []);
+  assert.deepEqual(blockedByCompleted.invalid.map((x) => x.id), ['second_reward']);
+  assert.equal(blockedByCompleted.invalid[0].reason, 'duplicate-file');
+  const store = new Map();
+  const executed = executeAutomationRun(queue, null, { batchSize: 1 }, memoryDeps(store));
+  assert.deepEqual(executed.confirmedIds, ['good_cat']);
+  assert.equal(store.size, 2);
+  assert.ok([...store.keys()].every((path) => !path.includes('same_file')));
+});
+
+t('P0 revision: 동일 설계 skip, 같은 id 설계 변경 재생성, 구버전 legacy skip', () => {
+  assert.equal(
+    fingerprintBlueprint({ b: 1, a: { d: 2, c: 3 } }),
+    fingerprintBlueprint({ a: { c: 3, d: 2 }, b: 1 }),
+  );
+  const store = new Map();
+  const calls = [];
+  const v1 = executeAutomationRun([rewardBp('rev_reward')], null, null, memoryDeps(store, calls));
+  assert.deepEqual(v1.confirmedIds, ['rev_reward']);
+  const revision1 = v1.nextState.completedRevisions.rev_reward;
+  assert.equal(typeof revision1, 'string');
+  const same = executeAutomationRun(
+    [rewardBp('rev_reward')], JSON.parse(v1.checkpoint), null, memoryDeps(store, calls),
+  );
+  assert.deepEqual(same.generatedIds, []);
+  assert.deepEqual(same.skipped, [{ id: 'rev_reward', reason: 'already-completed' }]);
+  assert.equal(calls.length, 2);
+  const changedBp = { ...rewardBp('rev_reward'), silverAmount: 11 };
+  const changedPlan = runAutomation([changedBp], JSON.parse(v1.checkpoint));
+  assert.deepEqual(changedPlan.generatedIds, ['rev_reward']);
+  assert.deepEqual(changedPlan.skipped, []);
+  assert.notEqual(changedPlan.pending.items[0].revision, revision1);
+  assert.deepEqual(changedPlan.nextState.completedIds, []);
+  assert.deepEqual(changedPlan.nextState.completedRevisions, {});
+  assert.deepEqual(changedPlan.nextState.pendingIds, ['rev_reward']);
+  const changed = executeAutomationRun(
+    [changedBp], JSON.parse(v1.checkpoint), null, memoryDeps(store, calls),
+  );
+  assert.deepEqual(changed.confirmedIds, ['rev_reward']);
+  assert.notEqual(changed.nextState.completedRevisions.rev_reward, revision1);
+  const changedSame = runAutomation([changedBp], JSON.parse(changed.checkpoint));
+  assert.deepEqual(changedSame.generatedIds, []);
+  assert.equal(changedSame.skipped.length, 1);
+  // 구버전 state(revision 없음)는 설계가 달라도 호환 skip + legacy 표기.
+  const legacyState = { ...createAutomationState(), completedIds: ['rev_reward'] };
+  delete legacyState.completedRevisions;
+  const legacy = runAutomation([changedBp], legacyState);
+  assert.deepEqual(legacy.generatedIds, []);
+  assert.deepEqual(legacy.skipped, [
+    { id: 'rev_reward', reason: 'already-completed', revision: 'legacy-missing' },
+  ]);
+});
+
+t('P0 pending 전역 경로중복 거부', () => {
+  const plan = runAutomation([catalogBp('pend_cat'), rewardBp('pend_reward')]);
+  const tampered = JSON.parse(JSON.stringify(plan.pending));
+  tampered.items[1].files = tampered.items[0].files;
+  tampered.items[1].qaCommand = tampered.items[0].qaCommand;
+  const r = confirmAutomationCompletion(tampered, [receiptFor(tampered.items[0])]);
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'automation-pending-shape');
+});
+
+t('P0 용량: completed 500+1 성공 후 다음 plan 정상', () => {
+  const state = {
+    ...createAutomationState(),
+    completedIds: Array.from({ length: 500 }, (_, i) => `done_${i}`),
+  };
+  const plan = runAutomation([catalogBp('cap_next_cat')], state);
+  assert.equal(plan.ok, true);
+  const confirmed = confirmAutomationCompletion(plan.pending, plan.pending.items.map(receiptFor));
+  assert.equal(confirmed.ok, true);
+  assert.equal(confirmed.nextState.completedIds.length, 501);
+  const next = planAutomationRun(
+    [catalogBp('cap_next_cat'), rewardBp('cap_after_reward')],
+    JSON.parse(confirmed.checkpoint),
+  );
+  assert.equal(next.ok, true);
+  assert.deepEqual(next.skipped, [{ id: 'cap_next_cat', reason: 'already-completed' }]);
+  assert.deepEqual(next.ready.map((r) => r.id), ['cap_after_reward']);
+});
+
+t('P0 용량 초과 사전 거부: confirm/run 상태 불변, 파일 미반환', () => {
+  const fullCompleted = Array.from({ length: 1000 }, (_, i) => `done_${i}`);
+  const pending = {
+    version: AUTOMATION_VERSION,
+    ids: ['cap_new'],
+    items: [{
+      id: 'cap_new', kind: 'catalog', revision: '1:aaaaaaaa:bbbbbbbb',
+      files: [
+        { path: 'medieval-guild/src/rpg/cap_new_v49.js', fingerprint: '1:aaaaaaaa' },
+        { path: 'medieval-guild/qa/test_cap_new_v49.js', fingerprint: '1:bbbbbbbb' },
+      ],
+      qaCommand: 'node medieval-guild/qa/test_cap_new_v49.js',
+    }],
+    state: {
+      ...createAutomationState(),
+      completedIds: fullCompleted,
+      pendingIds: ['cap_new'],
+    },
+  };
+  const rejected = confirmAutomationCompletion(pending, [receiptFor(pending.items[0])]);
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.reason, 'automation-state-capacity');
+  assert.equal(rejected.nextState.completedIds.length, 1000);
+  assert.deepEqual(rejected.nextState.pendingIds, ['cap_new']);
+  // 상한을 이미 넘은 상태는 shape 영구중단이 아니라 capacity로 판정한다.
+  const over = planAutomationRun([catalogBp('cap_next_cat')], {
+    ...createAutomationState(),
+    completedIds: [...fullCompleted, 'done_extra'],
+  });
+  assert.equal(over.ok, false);
+  assert.equal(over.reason, 'automation-state-capacity');
+  // run pending 상한: 생성분이 pending을 넘기면 파일 없이 거부.
+  const pendingFull = runAutomation([catalogBp('cap_new_cat')], {
+    ...createAutomationState(),
+    pendingIds: Array.from({ length: 1000 }, (_, i) => `pend_${i}`),
+  });
+  assert.equal(pendingFull.ok, false);
+  assert.equal(pendingFull.reason, 'automation-state-capacity');
+  assert.deepEqual(pendingFull.files, []);
+  assert.equal(pendingFull.nextState.pendingIds.length, 1000);
+  // run failures 상한: 생성분이 쓰기·QA 실패로 failures에 넘어갈 경우까지
+  // 포함해 사전 거부한다.
+  const failuresFull = runAutomation([catalogBp('cap_new_cat')], {
+    ...createAutomationState(),
+    failures: Array.from({ length: 1000 }, (_, i) => (
+      { id: `fail_${i}`, reason: 'batch-shape', attempts: 1 }
+    )),
+  });
+  assert.equal(failuresFull.ok, false);
+  assert.equal(failuresFull.reason, 'automation-state-capacity');
+  assert.deepEqual(failuresFull.files, []);
+  assert.equal(failuresFull.nextState.failures.length, 1000);
+  // revisions 1000건 상태도 snapshot 키 상한에 걸리지 않는다.
+  const revisionsFull = planAutomationRun([catalogBp('done_0')], {
+    ...createAutomationState(),
+    completedIds: fullCompleted,
+    completedRevisions: Object.fromEntries(
+      fullCompleted.map((id) => [id, '1:aaaaaaaa:bbbbbbbb']),
+    ),
+  });
+  assert.equal(revisionsFull.ok, true);
+  // 생명주기 실행은 완료 상한 초과 예정이면 파일 쓰기 전에 거부한다.
+  const execStore = new Map();
+  const execRejected = executeAutomationRun([catalogBp('cap_new_cat')], {
+    ...createAutomationState(), completedIds: fullCompleted,
+  }, null, memoryDeps(execStore));
+  assert.equal(execRejected.ok, false);
+  assert.equal(execRejected.reason, 'automation-state-capacity');
+  assert.equal(execStore.size, 0);
+  assert.deepEqual(execRejected.stillPendingIds, ['cap_new_cat']);
 });
 
 console.log(`PASS ${pass}`);
