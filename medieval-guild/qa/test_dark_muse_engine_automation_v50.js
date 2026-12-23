@@ -25,10 +25,10 @@ const rewardBp = (id) => ({
 });
 
 t('버전 명시', () => {
-  assert.equal(AUTOMATION_VERSION, 'dark-muse-engine-v0.5.2');
+  assert.equal(AUTOMATION_VERSION, 'dark-muse-engine-v0.5.3');
   assert.equal(describeAutomation().version, AUTOMATION_VERSION);
   assert.equal(MODULE_ID, 'dark_muse_engine_automation_v50');
-  assert.equal(MODULE_VERSION, '0.5.2');
+  assert.equal(MODULE_VERSION, '0.5.3');
   assert.equal(Object.isFrozen(BLOCK_META), true);
   assert.equal(BLOCK_META.lifecycle, 'plan-write-verify-qa-confirm');
   assert.deepEqual(createAutomationState().pendingIds, []);
@@ -304,11 +304,9 @@ t('스택 고정: 조립형 생성->저장->생성 QA 실제 실행->완료 확�
       mkdirSync(dirname(dest), { recursive: true });
       copyFileSync(join(here, '../src/rpg', name), dest);
     }
-    // Node 20: .js ESM은 syntax detection에 기대지 않는다. repo의 범위 한정
-    // package.json(type:module)을 temp 트리에도 복사해 실제 배치를 재현한다.
-    copyFileSync(join(here, '../src/rpg/package.json'), join(root, 'medieval-guild/src/rpg/package.json'));
-    mkdirSync(join(root, 'medieval-guild/qa'), { recursive: true });
-    copyFileSync(join(here, 'package.json'), join(root, 'medieval-guild/qa/package.json'));
+    // Node 20 ESM 범위 재현: package.json(type=module) 없으면 생성 QA가 죽는다.
+    copyFileSync(join(here, '../package.json'), join(root, 'medieval-guild/package.json'));
+    assert.equal(JSON.parse(readFileSync(join(here, '../package.json'), 'utf8')).type, 'module');
     const deps = {
       ...engine,
       writeFile: (path, content) => {

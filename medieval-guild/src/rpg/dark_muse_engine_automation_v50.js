@@ -13,6 +13,8 @@
 // 확인한 뒤에만 completedIds에 기록한다. 쓰기 직전/도중 중단돼도 체크포인트
 // 재개 시 pending분은 already-completed로 건너뛰지 않고 다시 생성한다.
 // 순수 ES module: DOM/Math.random/네트워크/파일시스템 접근 없음.
+// Node 20 실행 전제: medieval-guild/package.json "type": "module" 범위.
+// qaCommands(node medieval-guild/qa/test_*.js)는 그 범위 안에서만 동작한다.
 // 파일 쓰기·QA 실행은 deps로 주입받는 executeAutomationRun 러너 몫이다.
 // 조립형 설계도 의존성(DOT 통합 보완): 조립 엔진은 직접 import하지 않고
 // deps({createBuiltinRegistry, planAssembly} 또는 deps.assembly)로 주입받아
@@ -32,7 +34,7 @@ import {
 export { VERIFICATION_LEVELS };
 export const ENGINE_NAME_KO = '다크뮤즈엔진';
 export const MODULE_ID = 'dark_muse_engine_automation_v50';
-export const MODULE_VERSION = '0.5.2';
+export const MODULE_VERSION = '0.5.3';
 export const BLOCK_META = Object.freeze({
   moduleId: MODULE_ID,
   version: MODULE_VERSION,

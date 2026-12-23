@@ -32,7 +32,11 @@ export const BLOCK_META = Object.freeze({
   deps: Object.freeze(['common_module_core']),
   kind: 'pure',
 });
-export const FACTORY_VERSION = 'block-factory-v49';
+export const FACTORY_VERSION = 'block-factory-v49.1';
+// Node 20 ESM 계약: .js 모듈/QA는 medieval-guild/package.json의
+// "type": "module" 범위 안에서만 실행된다(없으면 import SyntaxError).
+// 생성 파일은 그 범위(저장소 medieval-guild/)에 놓는 것을 전제로 한다.
+export const ESM_PACKAGE_PATH = 'medieval-guild/package.json';
 export const BLUEPRINT_KINDS = Object.freeze(['catalog', 'reward', 'assembly']);
 export const MAX_BATCH = 50;
 
@@ -546,6 +550,7 @@ export function describeFactory() {
       'reward: silverAmount+receiptPrefix(+requiredRecord) -> 멱등 보상 모듈+QA',
       'assembly: 엔진 기본 블록 steps -> 조립 모듈+QA (deps 주입 엔진으로 찍기 전 바인딩 검증)',
       '배치는 all-or-nothing, 파일 쓰기는 호출 측 몫',
+      'Node 20 실행 전제: medieval-guild/package.json type=module (ESM 범위)',
     ],
   };
 }
