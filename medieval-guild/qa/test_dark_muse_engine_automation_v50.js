@@ -11,7 +11,8 @@ import {
   runAutomation, confirmAutomationCompletion, executeAutomationRun,
   fingerprintFileContent, fingerprintBlueprint, learnFromOutcomes, describeAutomation,
   MAX_STATE_IDS, MAX_COMPLETED_IDS, MAX_PENDING_IDS, MAX_FAILURE_RECORDS,
-  MAX_COMPLETED_REVISIONS, STATE_SNAPSHOT_MAX_ARRAY_LENGTH,
+  MAX_COMPLETED_REVISIONS, MAX_PATH_OWNERS, RUNNER_WRITE_CONTRACT,
+  STATE_SNAPSHOT_MAX_ARRAY_LENGTH,
 } from '../src/rpg/dark_muse_engine_automation_v50.js';
 
 let pass = 0;
@@ -27,10 +28,10 @@ const rewardBp = (id) => ({
 });
 
 t('버전 명시', () => {
-  assert.equal(AUTOMATION_VERSION, 'dark-muse-engine-v0.5.4');
+  assert.equal(AUTOMATION_VERSION, 'dark-muse-engine-v0.5.5');
   assert.equal(describeAutomation().version, AUTOMATION_VERSION);
   assert.equal(MODULE_ID, 'dark_muse_engine_automation_v50');
-  assert.equal(MODULE_VERSION, '0.5.4');
+  assert.equal(MODULE_VERSION, '0.5.5');
   assert.equal(Object.isFrozen(BLOCK_META), true);
   assert.equal(BLOCK_META.lifecycle, 'plan-write-verify-qa-confirm');
   assert.deepEqual(createAutomationState().pendingIds, []);
@@ -41,7 +42,13 @@ t('버전 명시', () => {
   assert.equal(MAX_FAILURE_RECORDS, 1000);
   assert.equal(MAX_COMPLETED_REVISIONS, 1000);
   assert.equal(STATE_SNAPSHOT_MAX_ARRAY_LENGTH, 2000);
+  assert.equal(MAX_PATH_OWNERS, 1000);
+  assert.equal(RUNNER_WRITE_CONTRACT.mode, 'new-file-only');
+  assert.equal(RUNNER_WRITE_CONTRACT.defaultWriteMode, 'create-only');
+  assert.deepEqual(createAutomationState().completedOwners, {});
+  assert.deepEqual(createAutomationState().pendingOwners, {});
   assert.equal(describeAutomation().capacities.maxCompletedIds, 1000);
+  assert.equal(describeAutomation().capacities.maxPathOwners, 1000);
   assert.ok(describeAutomation().lines.some((line) => line.includes('automation-state-capacity')));
 });
 
@@ -529,7 +536,188 @@ t('P0 용량 초과 사전 거부: confirm/run 상태 불변, 파일 미반환',
   assert.equal(execRejected.ok, false);
   assert.equal(execRejected.reason, 'automation-state-capacity');
   assert.equal(execStore.size, 0);
-  assert.deepEqual(execRejected.stillPendingIds, ['cap_new_cat']);
+  // 사전 거부 계약(DOT #453): 생성분이 pending으로 새지 않고 runs도
+  // 오르지 않는다. 반환 state는 입력 checkpoint와 동일하다.
+  assert.deepEqual(execRejected.generatedIds, []);
+  assert.deepEqual(execRejected.pendingIds, []);
+  assert.deepEqual(execRejected.stillPendingIds, []);
+  assert.equal(execRejected.nextState.runs, 0);
+  assert.deepEqual(execRejected.nextState.pendingIds, []);
+  assert.equal(execRejected.nextState.completedIds.length, 1000);
+  assert.deepEqual(JSON.parse(execRejected.checkpoint).pendingIds, []);
+  assert.equal(JSON.parse(execRejected.checkpoint).runs, 0);
+});
+
+t('P0 운영 재개 소유권: 이전 설계도가 큐에 없어도 같은 경로 거부 (DOT #453)', () => {
+  const store = new Map();
+  const calls = [];
+  const firstBp = { ...rewardBp('first'), fileBase: 'same_file' };
+  const secondBp = { ...rewardBp('second'), silverAmount: 20, fileBase: 'same_file' };
+  const first = executeAutomationRun([firstBp], null, null, memoryDeps(store, calls));
+  assert.deepEqual(first.confirmedIds, ['first']);
+  assert.equal(first.nextState.completedOwners.first.fileBase, 'same_file');
+  assert.equal(
+    first.nextState.completedOwners.first.revision,
+    first.nextState.completedRevisions.first,
+  );
+  const moduleBefore = store.get('medieval-guild/src/rpg/same_file.js');
+  assert.ok(moduleBefore.includes('\"first\"'));
+  const callsBefore = calls.length;
+  // 다음 실행에는 second만 전달한다. checkpoint 소유권이 충돌을 막아야 한다.
+  const second = executeAutomationRun(
+    [secondBp], JSON.parse(first.checkpoint), null, memoryDeps(store, calls),
+  );
+  assert.equal(second.ok, true);
+  assert.deepEqual(second.confirmedIds, []);
+  assert.deepEqual(second.generatedIds, []);
+  assert.equal(second.invalid.length, 1);
+  assert.equal(second.invalid[0].id, 'second');
+  assert.equal(second.invalid[0].reason, 'duplicate-file');
+  assert.equal(second.invalid[0].ownerId, 'first');
+  assert.deepEqual(second.nextState.completedIds, ['first']);
+  assert.equal(store.get('medieval-guild/src/rpg/same_file.js'), moduleBefore);
+  assert.equal(calls.length, callsBefore);
+  // pending 소유권도 checkpoint에 남아 다른 id 주장을 막는다.
+  const pendingPlan = runAutomation([firstBp]);
+  assert.equal(pendingPlan.nextState.pendingOwners.first.fileBase, 'same_file');
+  const blockedByPending = runAutomation(
+    [secondBp], JSON.parse(pendingPlan.checkpoint),
+  );
+  assert.deepEqual(blockedByPending.generatedIds, []);
+  assert.equal(blockedByPending.invalid[0].reason, 'duplicate-file');
+  assert.equal(blockedByPending.invalid[0].ownerId, 'first');
+  // 같은 id의 pending 재개와 revision 변경 재생성은 자기 경로라 허용된다.
+  const resumed = executeAutomationRun(
+    [firstBp], JSON.parse(pendingPlan.checkpoint), null, memoryDeps(store, calls),
+  );
+  assert.deepEqual(resumed.confirmedIds, ['first']);
+  const changed = executeAutomationRun(
+    [{ ...firstBp, silverAmount: 11 }],
+    JSON.parse(resumed.checkpoint), null, memoryDeps(store, calls),
+  );
+  assert.deepEqual(changed.confirmedIds, ['first']);
+  // 같은 id의 fileBase 변경은 소유권 이전 절차 없이는 거부한다.
+  const moved = runAutomation(
+    [{ ...firstBp, fileBase: 'moved_file' }], JSON.parse(changed.checkpoint),
+  );
+  assert.deepEqual(moved.generatedIds, []);
+  assert.equal(moved.invalid[0].reason, 'ownership-conflict');
+  // 같은 fileBase를 다른 id가 주장하는 위조 checkpoint는 shape 거부.
+  const forged = JSON.parse(changed.checkpoint);
+  forged.pendingIds = ['second'];
+  forged.pendingOwners = {
+    second: { fileBase: 'same_file', revision: forged.completedOwners.first.revision },
+  };
+  assert.equal(runAutomation([secondBp], forged).ok, false);
+});
+
+t('P0 자기 엔진 fileBase는 execute에서 confirmed 도달 불가 (DOT #449/#453)', () => {
+  const store = new Map();
+  const calls = [];
+  const r = executeAutomationRun(
+    [{ ...rewardBp('self_engine'), fileBase: 'dark_muse_engine_automation_v50' }],
+    null, null, memoryDeps(store, calls),
+  );
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.confirmedIds, []);
+  assert.deepEqual(r.generatedIds, []);
+  assert.equal(r.invalid[0].reason, 'blueprint-file-reserved');
+  assert.equal(store.size, 0);
+  assert.equal(calls.length, 0);
+});
+
+t('P0 기존 파일 신규-only: 소유권/신뢰 매니페스트 없이는 덮지 않음', () => {
+  const bp = { ...rewardBp('existing_reward'), fileBase: 'existing_file' };
+  const modulePath = 'medieval-guild/src/rpg/existing_file.js';
+  const qaPath = 'medieval-guild/qa/test_existing_file.js';
+  const store = new Map([[modulePath, 'original-module'], [qaPath, 'original-qa']]);
+  const modes = [];
+  const deps = {
+    writeFile: (path, content, options) => {
+      modes.push(options.mode); store.set(path, content);
+    },
+    verifyFile: (path) => store.get(path),
+    runQa: () => true,
+    fileExists: (path) => store.has(path),
+  };
+  const blocked = executeAutomationRun([bp], null, null, deps);
+  assert.deepEqual(blocked.confirmedIds, []);
+  assert.deepEqual(blocked.executionFailures, [
+    { id: 'existing_reward', reason: 'existing-file-not-owned' },
+  ]);
+  assert.equal(store.get(modulePath), 'original-module');
+  assert.equal(modes.length, 0);
+  assert.deepEqual(blocked.nextState.pendingIds, ['existing_reward']);
+  assert.equal(blocked.nextState.pendingOwners.existing_reward.fileBase, 'existing_file');
+  // revision이 어긋난 매니페스트는 승인이 아니다.
+  const revision = blocked.nextState.pendingOwners.existing_reward.revision;
+  const stale = executeAutomationRun([bp], null, null, {
+    ...deps,
+    trustedOwnershipManifest: {
+      entries: [modulePath, qaPath].map((path) => ({
+        id: 'existing_reward', path, revision: '1:aaaaaaaa:bbbbbbbb',
+      })),
+    },
+  });
+  assert.deepEqual(stale.confirmedIds, []);
+  assert.equal(store.get(modulePath), 'original-module');
+  // id·path·revision이 일치하는 신뢰 매니페스트만 덮어쓰기를 허용한다.
+  const approved = executeAutomationRun([bp], null, null, {
+    ...deps,
+    trustedOwnershipManifest: {
+      entries: [modulePath, qaPath].map((path) => ({
+        id: 'existing_reward', path, revision,
+      })),
+    },
+  });
+  assert.deepEqual(approved.confirmedIds, ['existing_reward']);
+  assert.deepEqual(modes, ['overwrite-owned', 'overwrite-owned']);
+  assert.notEqual(store.get(modulePath), 'original-module');
+  // 신규 파일은 create-only 모드로 쓴다.
+  const freshModes = [];
+  const freshStore = new Map();
+  const fresh = executeAutomationRun([rewardBp('fresh_reward')], null, null, {
+    writeFile: (path, content, options) => {
+      freshModes.push(options.mode); freshStore.set(path, content);
+    },
+    verifyFile: (path) => freshStore.get(path),
+    runQa: () => true,
+    fileExists: (path) => freshStore.has(path),
+  });
+  assert.deepEqual(fresh.confirmedIds, ['fresh_reward']);
+  assert.deepEqual(freshModes, ['create-only', 'create-only']);
+  assert.equal(fresh.writePolicy, 'new-file-only');
+  // 쓰기 도중 중단 후 재개: checkpoint pending 소유권이 같은 id라
+  // 이미 쓰인 자기 파일은 overwrite-owned로 다시 쓸 수 있다.
+  const crashStore = new Map();
+  let crashWrites = 0;
+  const crashDeps = {
+    writeFile: (path, content) => {
+      crashWrites += 1;
+      if (crashWrites === 2) throw new Error('crash');
+      crashStore.set(path, content);
+    },
+    verifyFile: (path) => crashStore.get(path),
+    runQa: () => true,
+    fileExists: (path) => crashStore.has(path),
+  };
+  const crashed = executeAutomationRun([rewardBp('crash_reward')], null, null, crashDeps);
+  assert.deepEqual(crashed.confirmedIds, []);
+  assert.equal(crashStore.size, 1);
+  const resumeModes = [];
+  const resumed = executeAutomationRun(
+    [rewardBp('crash_reward')], JSON.parse(crashed.checkpoint), null,
+    {
+      writeFile: (path, content, options) => {
+        resumeModes.push(options.mode); crashStore.set(path, content);
+      },
+      verifyFile: (path) => crashStore.get(path),
+      runQa: () => true,
+      fileExists: (path) => crashStore.has(path),
+    },
+  );
+  assert.deepEqual(resumed.confirmedIds, ['crash_reward']);
+  assert.deepEqual(resumeModes, ['overwrite-owned', 'create-only']);
 });
 
 console.log(`PASS ${pass}`);

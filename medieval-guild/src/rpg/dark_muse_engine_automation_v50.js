@@ -29,20 +29,40 @@
 // completed/pending/failures/revisions는 각 1000 상한이며, 초과 예정이면
 // 조용히 버리지 않고 automation-state-capacity로 사전 거부한다(상태 불변,
 // 운영자가 아카이브/분할한 뒤 재개).
+// 경로 소유권 계약(DOT #453 P0 운영 재개): completed/pending 각 항목의
+// {fileBase, revision} 소유권을 checkpoint state(completedOwners/
+// pendingOwners)에 보존한다. 다음 실행 큐에 이전 설계도가 없어도 다른
+// id가 같은 출력 경로를 주장하면 duplicate-file로 거부하고, 같은 id의
+// fileBase 변경은 ownership-conflict로 거부한다(아카이브/이전 후 재개).
+// 소유권 기록이 없는 구버전 checkpoint는 경로를 알 수 없어 이 검사를
+// 적용할 수 없으므로, 아래 신규 파일-only 러너 계약이 기존 파일을
+// 덮지 않는 마지막 방어선이다.
+// 러너 쓰기 계약(RUNNER_WRITE_CONTRACT): 기본은 신규 파일-only다.
+// executeAutomationRun은 writeFile(path, content, options)를 호출하며
+// options.mode='create-only'인 파일은 러너가 기존 파일이 있으면
+// 실패시켜야 한다(원자적 create, truncate 금지). 기존 파일 덮어쓰기는
+// checkpoint 소유권이 같은 id·fileBase로 확인되거나, 신뢰된 소유권/
+// 승인 매니페스트(deps.trustedOwnershipManifest entries의 id·path·
+// revision 일치)가 있을 때만 options.mode='overwrite-owned'로 허용한다.
+// deps.fileExists(path) 또는 deps.existingPaths를 주면 쓰기 전에 기존
+// 파일을 검사해 소유권/매니페스트 없는 기존 파일은 건별 거부한다.
+// 용량 사전 거부 계약: executeAutomationRun은 생성·쓰기 전에 완료 상한
+// 초과를 판정해, 거부 시 write 0·pendingIds/runs 등 반환 state가 입력
+// checkpoint와 동일하다(생성분이 pending으로 새지 않는다).
 
 import {
   VERIFICATION_LEVELS, snapshotData, isPlainObject, isId, isInt,
   isFiniteNumber, fail, clampNumber, hashString32,
 } from './common_module_core_v49.js';
 import {
-  FACTORY_VERSION, BLUEPRINT_KINDS, MAX_BATCH,
+  FACTORY_VERSION, BLUEPRINT_KINDS, MAX_BATCH, WRITE_POLICY,
   validateBlueprint, generateBatch,
 } from './block_factory_generator_v49.js';
 
 export { VERIFICATION_LEVELS };
 export const ENGINE_NAME_KO = '다크뮤즈엔진';
 export const MODULE_ID = 'dark_muse_engine_automation_v50';
-export const MODULE_VERSION = '0.5.4';
+export const MODULE_VERSION = '0.5.5';
 export const BLOCK_META = Object.freeze({
   moduleId: MODULE_ID,
   version: MODULE_VERSION,
@@ -55,6 +75,9 @@ export const BLOCK_META = Object.freeze({
   pathCollisionRule: 'whole-queue-ready-output-paths-prechecked-colliding-items-never-generated',
   revisionRule: 'completed-revision-fingerprint-changed-regenerates-legacy-missing-skips',
   capacityPolicy: 'per-array-cap-1000-fail-closed-no-silent-drop-archive-or-split-to-resume',
+  pathOwnershipRule: 'completed-pending-owners-in-checkpoint-block-cross-id-path-claims-even-when-prior-blueprint-absent-from-queue',
+  runnerWriteRule: 'new-file-only-create-only-by-default-overwrite-only-checkpoint-owned-or-trusted-manifest',
+  capacityPrecheckRule: 'execute-rejects-before-generation-write-zero-state-unchanged',
 });
 export const AUTOMATION_VERSION = `dark-muse-engine-v${MODULE_VERSION}`;
 export const MAX_QUEUE = 500;
@@ -68,6 +91,22 @@ export const MAX_PENDING_IDS = MAX_STATE_IDS;
 export const MAX_FAILURE_RECORDS = MAX_STATE_IDS;
 export const MAX_COMPLETED_REVISIONS = MAX_STATE_IDS;
 export const STATE_SNAPSHOT_MAX_ARRAY_LENGTH = 2000;
+export const MAX_PATH_OWNERS = MAX_STATE_IDS;
+// 러너 계약 정본: writeFile(path, content, options). create-only는
+// 기존 파일이 있으면 실패해야 하고, overwrite-owned만 덮어쓸 수 있다.
+export const RUNNER_WRITE_CONTRACT = Object.freeze({
+  mode: WRITE_POLICY.mode,
+  defaultWriteMode: 'create-only',
+  overwriteWriteMode: 'overwrite-owned',
+  overwriteRequires: WRITE_POLICY.overwriteRequires,
+  trustedManifest: 'deps.trustedOwnershipManifest.entries[{id,path,revision}]',
+  existingFileProbe: 'deps.fileExists(path) or deps.existingPaths',
+});
+const FILE_BASE_PATTERN = /^[a-z][a-z0-9_]{1,60}$/;
+// 구버전 pending 객체도 재개할 수 있게 직전 버전만 함께 받는다.
+const ACCEPTED_PENDING_VERSIONS = Object.freeze([
+  'dark-muse-engine-v0.5.5', 'dark-muse-engine-v0.5.4',
+]);
 const REVISION_PATTERN = /^[0-9]+:[0-9a-f]{8}:[0-9a-f]{8}$/;
 const WEIGHT_MIN = 0.5;
 const WEIGHT_MAX = 2;
@@ -82,7 +121,9 @@ export function createAutomationState() {
     version: AUTOMATION_VERSION,
     completedIds: Object.freeze([]),
     completedRevisions: Object.freeze({}), // {id: 정규화 설계도 revision 지문}
+    completedOwners: Object.freeze({}), // {id: {fileBase, revision}} 경로 소유권
     pendingIds: Object.freeze([]), // 생성됐지만 쓰기·검증·QA 미확인 (완료 아님)
+    pendingOwners: Object.freeze({}), // {id: {fileBase, revision}} 경로 소유권
     failures: Object.freeze([]), // [{id, reason, attempts}]
     weights: Object.freeze(defaultWeights()),
     runs: 0,
@@ -123,6 +164,37 @@ function outputPaths(blueprint) {
   ];
 }
 
+function ownerPaths(owner) {
+  return outputPaths({ fileBase: owner.fileBase });
+}
+
+// checkpoint 소유권 맵 정규화: 키는 해당 상태 목록(completed/pending)에
+// 속한 id만, 값은 {fileBase, revision|null}만 허용한다. 구버전 상태의
+// 누락은 빈 맵으로 취급한다(경로 미상, 신규 파일-only 계약으로 방어).
+function normalizeOwners(raw, allowedIds) {
+  if (raw === undefined) return {};
+  if (!isPlainObject(raw) || Object.keys(raw).length > MAX_PATH_OWNERS) return null;
+  const owners = {};
+  for (const [id, owner] of Object.entries(raw)) {
+    if (!isId(id) || !allowedIds.includes(id) || !isPlainObject(owner)
+      || typeof owner.fileBase !== 'string'
+      || !FILE_BASE_PATTERN.test(owner.fileBase)
+      || !(owner.revision === null || owner.revision === undefined
+        || (typeof owner.revision === 'string'
+          && REVISION_PATTERN.test(owner.revision)))) return null;
+    owners[id] = { fileBase: owner.fileBase, revision: owner.revision ?? null };
+  }
+  return owners;
+}
+
+function pruneOwners(owners, ids) {
+  const kept = {};
+  for (const id of ids) {
+    if (owners[id]) kept[id] = owners[id];
+  }
+  return kept;
+}
+
 function normalizeState(raw) {
   if (raw === undefined || raw === null) return { ok: true, state: createAutomationState() };
   const snap = snapshotData(raw, {
@@ -133,13 +205,19 @@ function normalizeState(raw) {
   const completedIds = s.completedIds ?? [];
   const completedRevisionsIn = s.completedRevisions ?? {};
   const pendingIds = s.pendingIds ?? [];
+  const completedOwnersIn = s.completedOwners ?? {};
+  const pendingOwnersIn = s.pendingOwners ?? {};
   const failures = s.failures ?? [];
   const weightsIn = s.weights ?? {};
   if ((Array.isArray(completedIds) && completedIds.length > MAX_COMPLETED_IDS)
     || (Array.isArray(pendingIds) && pendingIds.length > MAX_PENDING_IDS)
     || (Array.isArray(failures) && failures.length > MAX_FAILURE_RECORDS)
     || (isPlainObject(completedRevisionsIn)
-      && Object.keys(completedRevisionsIn).length > MAX_COMPLETED_REVISIONS)) {
+      && Object.keys(completedRevisionsIn).length > MAX_COMPLETED_REVISIONS)
+    || (isPlainObject(completedOwnersIn)
+      && Object.keys(completedOwnersIn).length > MAX_PATH_OWNERS)
+    || (isPlainObject(pendingOwnersIn)
+      && Object.keys(pendingOwnersIn).length > MAX_PATH_OWNERS)) {
     return fail('automation-state-capacity');
   }
   if (!Array.isArray(completedIds) || !completedIds.every((id) => isId(id))
@@ -159,6 +237,33 @@ function normalizeState(raw) {
       return fail('automation-state-shape');
     }
     completedRevisions[id] = revision;
+  }
+  const completedOwners = normalizeOwners(
+    Array.isArray(completedIds) ? completedOwnersIn : null, completedIds ?? [],
+  );
+  const pendingOwners = normalizeOwners(
+    Array.isArray(pendingIds) ? pendingOwnersIn : null, pendingIds ?? [],
+  );
+  if (!completedOwners || !pendingOwners) return fail('automation-state-shape');
+  // 소유권 무결성: 같은 fileBase를 다른 id가 completed/pending 양쪽에서
+  // 주장하는 checkpoint는 위조/손상으로 보고 거부한다. owner revision이
+  // completedRevisions와 어긋나도 거부하고, 한쪽만 있으면 채워 맞춘다.
+  const ownerByFileBase = new Map();
+  for (const owners of [completedOwners, pendingOwners]) {
+    for (const [id, owner] of Object.entries(owners)) {
+      const prior = ownerByFileBase.get(owner.fileBase);
+      if (prior && prior !== id) return fail('automation-state-shape');
+      ownerByFileBase.set(owner.fileBase, id);
+    }
+  }
+  for (const [id, owner] of Object.entries(completedOwners)) {
+    if (owner.revision && completedRevisions[id]
+      && owner.revision !== completedRevisions[id]) {
+      return fail('automation-state-shape');
+    }
+    if (owner.revision && !completedRevisions[id]) {
+      completedRevisions[id] = owner.revision;
+    }
   }
   const weights = defaultWeights();
   for (const kind of BLUEPRINT_KINDS) {
@@ -182,7 +287,9 @@ function normalizeState(raw) {
       version: AUTOMATION_VERSION,
       completedIds: completedIds.slice(),
       completedRevisions,
+      completedOwners,
       pendingIds: pendingIds.slice(),
+      pendingOwners,
       failures: cleanFailures,
       weights,
       runs: s.runs ?? 0,
@@ -240,9 +347,17 @@ function normalizeQueue(rawQueue, state, options, assemblyDeps) {
   const skipped = [];
   const deadLetter = [];
   const invalid = [];
-  // 출력 경로 소유자(ready/skipped/deadLetter): ready가 이미 완료·데드레터인
-  // 다른 id의 경로를 덮어쓰는 것도 전역 충돌로 막는다.
+  // 출력 경로 소유자: checkpoint에 보존된 completed/pending 소유권을
+  // 먼저 심는다. 이전 설계도가 이번 큐에 없어도 다른 id의 경로 주장을
+  // 막는 것이 운영 재개 P0의 핵심이다. 여기에 큐 항목(ready/skipped/
+  // deadLetter) 소유자를 더해 전역 충돌을 본다.
   const pathOwners = [];
+  for (const [id, owner] of Object.entries(state.completedOwners)) {
+    pathOwners.push({ id, status: 'checkpoint-completed', paths: ownerPaths(owner) });
+  }
+  for (const [id, owner] of Object.entries(state.pendingOwners)) {
+    pathOwners.push({ id, status: 'checkpoint-pending', paths: ownerPaths(owner) });
+  }
   for (const entry of snap.value) {
     const wrapped = isPlainObject(entry) && isPlainObject(entry.blueprint);
     const blueprint = wrapped ? entry.blueprint : entry;
@@ -306,22 +421,37 @@ function normalizeQueue(rawQueue, state, options, assemblyDeps) {
       ownersByPath.get(path).push(owner);
     }
   }
-  const colliding = new Map(); // id -> 첫 충돌 경로
+  const colliding = new Map(); // id -> {path, ownerId}
   for (const [path, owners] of ownersByPath) {
-    if (owners.length < 2) continue;
+    if (new Set(owners.map((owner) => owner.id)).size < 2) continue;
     for (const owner of owners) {
-      if (owner.status === 'ready' && !colliding.has(owner.id)) {
-        colliding.set(owner.id, path);
+      // 같은 id의 checkpoint 소유권(재개/재생성)은 자기 경로라 충돌이
+      // 아니다. 다른 id 소유자가 있을 때만 ready를 제외한다.
+      const other = owners.find((candidate) => candidate.id !== owner.id);
+      if (owner.status === 'ready' && other && !colliding.has(owner.id)) {
+        colliding.set(owner.id, { path, ownerId: other.id });
       }
     }
   }
   const readyKept = [];
   for (const item of ready) {
-    if (colliding.has(item.blueprint.id)) {
+    const id = item.blueprint.id;
+    // 같은 id라도 checkpoint 소유 fileBase와 다른 경로로 옮기는 설계는
+    // 옛 파일 소유권을 잃으므로 거부한다(아카이브/이전 절차 필요).
+    const checkpointOwner = state.completedOwners[id] ?? state.pendingOwners[id];
+    if (checkpointOwner && checkpointOwner.fileBase !== item.blueprint.fileBase) {
       invalid.push({
-        id: item.blueprint.id,
+        id,
+        reason: 'ownership-conflict',
+        path: outputPaths(item.blueprint)[0],
+        ownerId: id,
+      });
+    } else if (colliding.has(id)) {
+      invalid.push({
+        id,
         reason: 'duplicate-file',
-        path: colliding.get(item.blueprint.id),
+        path: colliding.get(id).path,
+        ownerId: colliding.get(id).ownerId,
       });
     } else {
       readyKept.push(item);
@@ -353,6 +483,8 @@ export function planAutomationRun(rawQueue, rawState, rawOptions, rawDeps) {
     factory: FACTORY_VERSION,
     batches,
     pendingIds: stateResult.state.pendingIds.slice(),
+    completedOwners: stateResult.state.completedOwners,
+    pendingOwners: stateResult.state.pendingOwners,
     ready: queue.ready.map((item) => ({
       id: item.blueprint.id, kind: item.blueprint.kind,
       revision: item.revision,
@@ -507,8 +639,26 @@ export function runAutomation(rawQueue, rawState, rawOptions, rawDeps) {
   // 실패해 failures로 넘어가는 경우까지 포함한 failures 상한을 본다.
   // 초과 예정이면 생성분을 내보내지 않고 상태 불변으로 거부한다.
   const potentialFailureIds = new Set([...failureById.keys(), ...generatedIds]);
+  // 소유권 전이: 생성분은 pendingOwners에 {fileBase, revision}으로
+  // 기록하고, 재생성으로 완료에서 내려간 id는 completedOwners에서
+  // 뺀다. 큐에 없는 이전 항목 소유권은 그대로 보존된다.
+  const nextCompletedIds = state.completedIds
+    .filter((id) => !generatedIds.includes(id));
+  const completedOwners = pruneOwners(
+    { ...state.completedOwners }, nextCompletedIds,
+  );
+  const pendingOwners = { ...state.pendingOwners };
+  for (const entry of entries) {
+    pendingOwners[entry.item.blueprint.id] = {
+      fileBase: entry.item.blueprint.fileBase,
+      revision: entry.item.revision,
+    };
+  }
+  const nextPendingOwners = pruneOwners(pendingOwners, pendingIds);
   if (pendingIds.length > MAX_PENDING_IDS
-    || potentialFailureIds.size > MAX_FAILURE_RECORDS) {
+    || potentialFailureIds.size > MAX_FAILURE_RECORDS
+    || Object.keys(completedOwners).length > MAX_PATH_OWNERS
+    || Object.keys(nextPendingOwners).length > MAX_PATH_OWNERS) {
     return {
       ...fail('automation-state-capacity'),
       files: [], manifests: [], qaCommands: [], generatedIds: [],
@@ -538,9 +688,11 @@ export function runAutomation(rawQueue, rawState, rawOptions, rawDeps) {
   for (const id of generatedIds) delete completedRevisions[id];
   const nextState = {
     version: AUTOMATION_VERSION,
-    completedIds: state.completedIds.filter((id) => !generatedIds.includes(id)),
+    completedIds: nextCompletedIds,
     completedRevisions,
+    completedOwners,
     pendingIds,
+    pendingOwners: nextPendingOwners,
     failures: [...failureById.values()],
     weights: learned.weights,
     runs: state.runs + 1,
@@ -552,6 +704,7 @@ export function runAutomation(rawQueue, rawState, rawOptions, rawDeps) {
     items: entries.map((entry, i) => ({
       id: entry.item.blueprint.id,
       kind: entry.item.blueprint.kind,
+      fileBase: entry.item.blueprint.fileBase,
       revision: entry.item.revision,
       files: entry.files.map((file) => ({
         path: file.path,
@@ -567,6 +720,7 @@ export function runAutomation(rawQueue, rawState, rawOptions, rawDeps) {
     factory: FACTORY_VERSION,
     generatedIds,
     pendingIds: generatedIds.slice(),
+    writePolicy: WRITE_POLICY.mode,
     completion: 'pending-write-verify-qa',
     files,
     manifests,
@@ -587,7 +741,7 @@ function normalizePending(rawPending) {
     maxArrayLength: STATE_SNAPSHOT_MAX_ARRAY_LENGTH, maxDepth: 8, maxKeys: 2000,
   });
   if (!snap.ok || !isPlainObject(snap.value)
-    || snap.value.version !== AUTOMATION_VERSION
+    || !ACCEPTED_PENDING_VERSIONS.includes(snap.value.version)
     || !Array.isArray(snap.value.items)) return fail('automation-pending-shape');
   if (snap.value.items.length > MAX_PENDING_IDS) {
     return fail('automation-state-capacity');
@@ -620,13 +774,30 @@ function normalizePending(rawPending) {
     const moduleMatch = /^medieval-guild\/src\/rpg\/([a-z0-9_]+)\.js$/.exec(paths[0]);
     const qaMatch = /^medieval-guild\/qa\/test_([a-z0-9_]+)\.js$/.exec(paths[1]);
     if (!moduleMatch || !qaMatch || moduleMatch[1] !== qaMatch[1]
-      || item.qaCommand !== `node ${paths[1]}`) {
+      || item.qaCommand !== `node ${paths[1]}`
+      || (item.fileBase !== undefined && item.fileBase !== moduleMatch[1])) {
       return fail('automation-pending-shape');
     }
-    items.push(item);
+    items.push({ ...item, fileBase: moduleMatch[1] });
   }
   const stateResult = normalizeState(snap.value.state);
   if (!stateResult.ok) return stateResult;
+  // pending 항목이 checkpoint 소유권과 어긋나면(다른 id 소유 경로 주장,
+  // 같은 id의 fileBase 변경) 위조/손상으로 보고 거부한다.
+  for (const item of items) {
+    for (const owners of [
+      stateResult.state.completedOwners, stateResult.state.pendingOwners,
+    ]) {
+      for (const [ownerId, owner] of Object.entries(owners)) {
+        if (owner.fileBase === item.fileBase && ownerId !== item.id) {
+          return fail('automation-ownership-conflict', { id: item.id, ownerId });
+        }
+        if (ownerId === item.id && owner.fileBase !== item.fileBase) {
+          return fail('automation-ownership-conflict', { id: item.id, ownerId });
+        }
+      }
+    }
+  }
   return { ok: true, items, state: stateResult.state };
 }
 
@@ -691,9 +862,31 @@ export function confirmAutomationCompletion(rawPending, rawReceipts) {
   ])].filter((id) => !confirmedIds.includes(id) && !completedIds.includes(id));
   // 용량 사전검증: 완료 기록이 상한을 넘으면 조용히 버리지 않고 상태
   // 불변으로 거부한다(아카이브/분할 후 재확인).
+  // 소유권 전이: 확인된 항목은 completedOwners로, 남은 항목은
+  // pendingOwners로 보존한다. 다음 실행 큐에 설계도가 없어도 경로
+  // 소유권이 checkpoint에 남는다(DOT #453 P0).
+  const completedOwners = { ...pending.state.completedOwners };
+  for (const id of confirmedIds) {
+    completedOwners[id] = {
+      fileBase: itemById.get(id).fileBase,
+      revision: itemById.get(id).revision,
+    };
+  }
+  const pendingOwners = { ...pending.state.pendingOwners };
+  for (const id of confirmedIds) delete pendingOwners[id];
+  for (const id of stillPendingIds) {
+    pendingOwners[id] = {
+      fileBase: itemById.get(id).fileBase,
+      revision: itemById.get(id).revision,
+    };
+  }
+  const nextCompletedOwners = pruneOwners(completedOwners, completedIds);
+  const nextPendingOwners = pruneOwners(pendingOwners, pendingIds);
   if (completedIds.length > MAX_COMPLETED_IDS
     || Object.keys(completedRevisions).length > MAX_COMPLETED_REVISIONS
-    || pendingIds.length > MAX_PENDING_IDS) {
+    || pendingIds.length > MAX_PENDING_IDS
+    || Object.keys(nextCompletedOwners).length > MAX_PATH_OWNERS
+    || Object.keys(nextPendingOwners).length > MAX_PATH_OWNERS) {
     return { ...fail('automation-state-capacity'), ...unchanged };
   }
   const learned = learnFromOutcomes(
@@ -705,7 +898,9 @@ export function confirmAutomationCompletion(rawPending, rawReceipts) {
     version: AUTOMATION_VERSION,
     completedIds,
     completedRevisions,
+    completedOwners: nextCompletedOwners,
     pendingIds,
+    pendingOwners: nextPendingOwners,
     failures: pending.state.failures.filter((f) => !confirmedIds.includes(f.id)),
     weights: learned.weights,
     runs: pending.state.runs,
@@ -720,42 +915,136 @@ export function confirmAutomationCompletion(rawPending, rawReceipts) {
   };
 }
 
-// 생명주기 실행: 생성 계획 -> 파일 쓰기 -> 내용 검증 -> QA -> 완료 확인.
+// 신뢰된 소유권/승인 매니페스트 정규화: {entries:[{id,path,revision}]}
+// 또는 entries 배열 자체. revision까지 일치해야 덮어쓰기 승인이 된다
+// (오래된 승인이 바뀐 설계에 재사용되지 않게). 형태가 어긋나면 null.
+function trustedManifestEntries(rawDeps) {
+  const raw = ownData(rawDeps, 'trustedOwnershipManifest')
+    ?? ownData(rawDeps, 'approvedOverwriteManifest');
+  if (raw === undefined) return [];
+  const snap = snapshotData(raw, { maxArrayLength: 10000, maxDepth: 6, maxKeys: 10000 });
+  if (!snap.ok) return null;
+  const entries = Array.isArray(snap.value) ? snap.value
+    : isPlainObject(snap.value) ? snap.value.entries : null;
+  if (!Array.isArray(entries) || entries.length > 10000) return null;
+  for (const entry of entries) {
+    if (!isPlainObject(entry) || !isId(entry.id)
+      || typeof entry.path !== 'string' || entry.path.length > 300
+      || typeof entry.revision !== 'string'
+      || !REVISION_PATTERN.test(entry.revision)) return null;
+  }
+  return entries;
+}
+
+// 기존 파일 목록 주입(deps.existingPaths: 배열 또는 Set). 없으면 빈
+// 집합이며, deps.fileExists 함수가 있으면 그쪽을 우선한다.
+function existingPathsOf(rawDeps) {
+  const raw = ownData(rawDeps, 'existingPaths');
+  if (raw === undefined) return new Set();
+  // 배열은 descriptor 스냅샷으로 읽고(getter 미실행), Set은 러너가
+  // 직접 만든 신뢰 컨테이너로만 받는다.
+  const snap = Array.isArray(raw)
+    ? snapshotData(raw, { maxArrayLength: 10000 }) : null;
+  const values = snap ? (snap.ok ? snap.value : null)
+    : raw instanceof Set ? [...raw] : null;
+  if (!values || values.length > 10000
+    || !values.every((value) => typeof value === 'string' && value.length <= 300)) {
+    return null;
+  }
+  return new Set(values);
+}
+
+// 생명주기 실행: 용량 사전판정 -> 생성 계획 -> 기존 파일/소유권 검사 ->
+// 파일 쓰기(create-only 기본) -> 내용 검증 -> QA -> 완료 확인.
 // deps(writeFile/verifyFile/runQa)는 주입받으며, 없으면 시작 전에
 // fail-closed로 거부한다. 어느 단계든 실패·중단된 건은 완료로 기록되지
 // 않고 pending으로 남아 다음 재개에서 두 파일 모두 다시 생성·쓰기된다.
+// 용량 사전 거부 시에는 생성 자체를 하지 않아 반환 state의 pendingIds/
+// runs가 입력 checkpoint와 동일하고 write는 0이다(DOT #453).
 export function executeAutomationRun(rawQueue, rawState, rawOptions, rawDeps) {
   const writeFile = ownData(rawDeps, 'writeFile');
   const verifyFile = ownData(rawDeps, 'verifyFile');
   const runQa = ownData(rawDeps, 'runQa');
+  const fileExists = ownData(rawDeps, 'fileExists');
   if (typeof writeFile !== 'function' || typeof verifyFile !== 'function'
-    || typeof runQa !== 'function') {
+    || typeof runQa !== 'function'
+    || (fileExists !== undefined && typeof fileExists !== 'function')) {
     return fail('automation-deps-shape');
   }
-  // 러너 deps에 조립 엔진이 함께 실려 있으면 큐 검증·배치 생성까지 전달한다.
-  const plan = runAutomation(rawQueue, rawState, rawOptions, rawDeps);
-  if (!plan.ok) return plan;
-  // 생명주기는 생성분 전체 확인이 전제라, 완료 상한 초과 예정이면 파일
-  // 쓰기 전에 거부한다(pending은 남겨 부분 확인·아카이브 후 재개 가능).
-  if (new Set([...plan.nextState.completedIds, ...plan.generatedIds]).size
-    > MAX_COMPLETED_IDS) {
+  const trustedEntries = trustedManifestEntries(rawDeps);
+  if (trustedEntries === null) return fail('automation-manifest-shape');
+  const existingPaths = existingPathsOf(rawDeps);
+  if (existingPaths === null) return fail('automation-deps-shape');
+  const stateResult = normalizeState(rawState);
+  if (!stateResult.ok) return stateResult;
+  const inputState = stateResult.state;
+  // 사전 거부: 생성·쓰기 전에 완료 상한 초과를 판정한다. ready 항목이
+  // 전부 확인돼도 상한을 넘으면 상태 불변으로 거부한다(아카이브/분할
+  // 후 같은 큐로 재개). 이미 완료된 id의 재생성은 순증이 아니다.
+  const prePlan = planAutomationRun(rawQueue, inputState, rawOptions, rawDeps);
+  if (!prePlan.ok) return prePlan;
+  const projectedCompleted = new Set([
+    ...inputState.completedIds,
+    ...prePlan.ready.map((item) => item.id),
+  ]);
+  if (projectedCompleted.size > MAX_COMPLETED_IDS) {
     return {
       ...fail('automation-state-capacity'),
-      generatedIds: plan.generatedIds,
+      generatedIds: [],
       confirmedIds: [],
-      stillPendingIds: plan.generatedIds.slice(),
+      pendingIds: inputState.pendingIds.slice(),
+      stillPendingIds: inputState.pendingIds.slice(),
       files: [],
-      pending: plan.pending,
-      nextState: plan.nextState,
-      checkpoint: plan.checkpoint,
+      skipped: prePlan.skipped,
+      deadLetter: prePlan.deadLetter,
+      invalid: prePlan.invalid,
+      state: inputState,
+      nextState: inputState,
+      checkpoint: JSON.stringify(inputState),
     };
   }
+  // 러너 deps에 조립 엔진이 함께 실려 있으면 큐 검증·배치 생성까지 전달한다.
+  const plan = runAutomation(rawQueue, inputState, rawOptions, rawDeps);
+  if (!plan.ok) return plan;
   const contentByPath = new Map(plan.files.map((f) => [f.path, f.content]));
   const receipts = [];
   const executionFailures = [];
   for (const item of plan.pending.items) {
     try {
-      for (const file of item.files) writeFile(file.path, contentByPath.get(file.path));
+      // 기존 파일 검사(쓰기 전, 항목 단위): 기본 신규 파일-only.
+      // 덮어쓰기는 입력 checkpoint 소유권(같은 id·fileBase) 또는 신뢰된
+      // 매니페스트(id·path·revision 일치)가 있을 때만 허용한다. 이번
+      // 실행이 만든 pending 소유권은 승인 근거가 되지 않는다.
+      const checkpointOwned = [inputState.completedOwners, inputState.pendingOwners]
+        .some((owners) => owners[item.id]?.fileBase === item.fileBase);
+      const writeModes = new Map();
+      for (const file of item.files) {
+        let exists;
+        try {
+          exists = fileExists ? fileExists(file.path) === true
+            : existingPaths.has(file.path);
+        } catch {
+          throw new Error('existing-check');
+        }
+        const manifestApproved = trustedEntries.some((entry) => entry.id === item.id
+          && entry.path === file.path && entry.revision === item.revision);
+        if (exists && !checkpointOwned && !manifestApproved) {
+          throw new Error('existing-file');
+        }
+        writeModes.set(
+          file.path,
+          exists ? 'overwrite-owned' : 'create-only',
+        );
+      }
+      for (const file of item.files) {
+        writeFile(file.path, contentByPath.get(file.path), {
+          mode: writeModes.get(file.path),
+          overwrite: writeModes.get(file.path) === 'overwrite-owned',
+          ownerId: item.id,
+          revision: item.revision,
+          path: file.path,
+        });
+      }
       for (const file of item.files) {
         const verified = verifyFile(file.path, contentByPath.get(file.path));
         const ok = verified === true
@@ -778,7 +1067,10 @@ export function executeAutomationRun(rawQueue, rawState, rawOptions, rawDeps) {
     } catch (error) {
       const reason = error && error.message === 'verify'
         ? 'write-verify-failed'
-        : error && error.message === 'qa' ? 'qa-failed' : 'write-interrupted';
+        : error && error.message === 'qa' ? 'qa-failed'
+          : error && error.message === 'existing-file' ? 'existing-file-not-owned'
+            : error && error.message === 'existing-check'
+              ? 'existing-file-check-failed' : 'write-interrupted';
       executionFailures.push({ id: item.id, kind: item.kind, reason });
     }
   }
@@ -813,6 +1105,8 @@ export function executeAutomationRun(rawQueue, rawState, rawOptions, rawDeps) {
     files: plan.files,
     manifests: plan.manifests,
     qaCommands: plan.qaCommands,
+    writePolicy: WRITE_POLICY.mode,
+    runnerContract: RUNNER_WRITE_CONTRACT,
     skipped: plan.skipped,
     deadLetter: plan.deadLetter,
     invalid: plan.invalid,
@@ -837,11 +1131,16 @@ export function describeAutomation() {
       maxPendingIds: MAX_PENDING_IDS,
       maxFailureRecords: MAX_FAILURE_RECORDS,
       maxCompletedRevisions: MAX_COMPLETED_REVISIONS,
+      maxPathOwners: MAX_PATH_OWNERS,
       stateSnapshotMaxArrayLength: STATE_SNAPSHOT_MAX_ARRAY_LENGTH,
       policy: 'fail-closed-before-exceeding-no-silent-drop-archive-or-split-to-resume',
     },
+    runnerContract: RUNNER_WRITE_CONTRACT,
     lines: [
       '큐 입력 -> 완료 체크포인트 건너뜀(재개) -> 무효 설계도 격리',
+      '경로 소유권(completedOwners/pendingOwners)을 checkpoint에 보존: 이전 설계도가 큐에 없어도 다른 id의 같은 경로 주장은 duplicate-file 거부, 같은 id fileBase 변경은 ownership-conflict 거부',
+      '러너 기본 신규 파일-only(create-only): 기존 파일은 checkpoint 소유권 또는 신뢰된 소유권/승인 매니페스트(id·path·revision) 없이 덮지 않음',
+      'execute 용량 사전 거부: 생성·쓰기 전 판정, 거부 시 write 0·pendingIds/runs 포함 state 불변',
       '전체 큐 ready 출력 경로 전역 사전검증: 충돌 항목은 배치 크기와 무관하게 어느 하나도 생성 안 함',
       '완료 revision 지문 기록: 같은 id 설계 변경은 재생성, 동일 revision만 건너뜀, 구버전 revision 없음은 legacy-missing 표기 후 건너뜀',
       `상태 용량: completed/pending/failures/revisions 각 ${MAX_STATE_IDS} 상한, 초과 예정 시 automation-state-capacity 사전 거부(상태 불변·조용한 삭제 없음, 아카이브/분할 후 재개)`,
