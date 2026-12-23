@@ -1,7 +1,7 @@
 // test_darkchoco_v86_wiring.js — 《다크 솔트》 ?v=86 몬스터·동료 3D 디테일(v86) 본편 배선 계약 테스트
 // 실행: /workspace/work/stock/nodebin/bin/node --experimental-default-type=module medieval-guild/qa/test_darkchoco_v86_wiring.js
 //
-// · 실제 tools/darkchoco-v4/vendor/three.min.js (r147) + v47 createActor3D 로 실모델 생성
+// · 실제 tools/darkchoco-v4/vendor/three.min.js (r147) + v47 createActor3D + 실제 createFresnelRimBank 로 검증
 // · 검증
 //   1) wireMonsterAllyDetailV86 — 대상 12종 부착 · 비대상 kind(npc_*)는 fail-closed(기존 모델 유지)
 //   2) PC/모바일 LOD 전달(lod 'desktop'/'mobile' · 미지정/오염 값은 desktop) · 모바일 삼각형 < 데스크톱
@@ -11,12 +11,19 @@
 //   5) dispose 훅 — v86 핸들 먼저 정리(DetailV86_* 메시 detach · 지오메트리/재질 dispose 각 1회 · boneInverses 원복 ·
 //      matsList 에서 v86 재질 제거 → v47 dispose 와 중복 dispose 0) · 2회 호출 안전
 //   6) 재부착(wire 2회) — 이전 v86 재질은 matsList 에서 제거되고 새 재질만 남는다(중복 0)
-//   7) 본편 배선 소스 계약 — dungeon3d.js makeSpriteActor 가 createActor3D 직후 wireMonsterAllyDetailV86 를
-//      MOBILE_TIER ? 'mobile' : 'desktop' 로 호출 · index.html ?v=86
+//   7) DOT REVIEW #7975851667 수명주기 누수 회귀 —
+//      7a) 실제 createFresnelRimBank × 150회 wire→model.dispose(층/actor 교체 모사 · dungeon3d 처럼 traverse patch + bindActorFresnelCleanup 포함):
+//          매 회차 bank.patchedCount() baseline(0) 복귀 · patches === unpatches · exactly-once
+//      7b) 직접 h.dispose() → rewire: 이전 trim/shade matsList 제거·unpatch(disposed 재질 피격 갱신 0) · 새 재질 최대 2개
+//      7c) 소유권 — 공유 재질(group traverse 로 patch 된 모델 밖 재질)은 model.dispose 로 premature unpatch 되지 않음
+//      7d) fresnel.unpatch throw 예외에도 matsList 제거는 수행(독립 try/catch)
+//   8) 본편 배선 소스 계약 — dungeon3d.js makeSpriteActor 가 createActor3D 직후 wireMonsterAllyDetailV86 를
+//      MOBILE_TIER ? 'mobile' : 'desktop' 로 호출 · bindActorFresnelCleanup 설치 · index.html ?v=86
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
-import { wireMonsterAllyDetailV86, V86_WIRING_ID, V86_WIRING_VERSION } from '../src/dungeon/monster_ally_detail_v86_wiring.js';
+import { wireMonsterAllyDetailV86, bindActorFresnelCleanup, V86_WIRING_ID, V86_WIRING_VERSION } from '../src/dungeon/monster_ally_detail_v86_wiring.js';
 import { createActor3D } from '../src/dungeon/darkchoco_actors_3d_v47.js';
+import { createFresnelRimBank } from '../src/dungeon/darkchoco_combat_feel_v48.js';
 
 const require = createRequire(import.meta.url);
 const THREE = require('../tools/darkchoco-v4/vendor/three.min.js');
@@ -28,17 +35,28 @@ const snapInv = (sk) => sk.boneInverses.map((m) => Array.from(m.elements));
 const invEq = (a, b, eps = 1e-5) => a.length === b.length && a.every((el, i) => el.every((v, j) => Math.abs(v - b[i][j]) <= eps));
 const countDetailMeshes = (model) => { let n = 0; model.group.traverse((o) => { if (o && o.isMesh && o.name && String(o.name).startsWith('DetailV86_')) n += 1; }); return n; };
 const inList = (list, m) => Array.isArray(list) && list.indexOf(m) >= 0;
+const newBank = () => createFresnelRimBank(THREE, { power: 3.0 });
+// dungeon3d.js makeSpriteActor 와 같은 순서: traverse patch → bindActorFresnelCleanup
+function patchGroupLikeMain(model, bank) {
+  if (!bank || !model.group) return 0;
+  let n = 0;
+  model.group.traverse((node) => {
+    if (node && node.isMesh && node.material && node.material.isMeshStandardMaterial && !bank.has(node.material)) { bank.patch(node.material); n += 1; }
+  });
+  return n;
+}
 
 function makeFresnelStub(throwOnPatch = false) {
   return {
-    patched: new Set(), calls: 0,
+    patched: new Set(), calls: 0, unpatches: 0,
     has(m) { return this.patched.has(m); },
     patch(m) { this.calls += 1; if (throwOnPatch) throw new Error('fresnel patch boom'); this.patched.add(m); },
+    unpatch(m) { if (this.patched.has(m)) { this.patched.delete(m); this.unpatches += 1; return true; } return false; },
   };
 }
 
 /* ── 1. 상수 · 입력 가드 ─────────────────────────────────────────────── */
-ok(V86_WIRING_ID === 'monster_ally_detail_v86_wiring' && V86_WIRING_VERSION === '86.0.0', 'module id/version');
+ok(V86_WIRING_ID === 'monster_ally_detail_v86_wiring' && V86_WIRING_VERSION === '86.1.0', 'module id/version');
 ok(wireMonsterAllyDetailV86(THREE, null, { lod: 'desktop' }) === null, 'null model → null');
 ok(wireMonsterAllyDetailV86(THREE, {}, { lod: 'desktop' }) === null, 'non-actor model → null');
 ok(wireMonsterAllyDetailV86(null, { isActor3D: true }, { lod: 'desktop' }) === null, 'no THREE → null');
@@ -63,18 +81,18 @@ ok(wireMonsterAllyDetailV86(null, { isActor3D: true }, { lod: 'desktop' }) === n
 
   // 피격 발광 — flash>0 → trim/shade emissive 발광, flash=0 → 원복
   const trimBase = trim.emissive.getHex(), shadeBase = shade.emissive.getHex();
-  ok(trimBase === 0 && shadeBase === 0 && (trim.emissiveIntensity === 0 || shade.userData.a3dBaseIntensity === 0 && trim.userData.a3dBaseIntensity === 0), 'trim/shade base emissive meta (0 intensity): ' + trim.userData.a3dBaseIntensity + '/' + shade.userData.a3dBaseIntensity);
+  ok(trimBase === 0 && shadeBase === 0 && trim.userData.a3dBaseIntensity === 0 && shade.userData.a3dBaseIntensity === 0, 'trim/shade base emissive meta (0 intensity)');
   m.update(0.016, 0.9, { flash: 0 }); // 첫 프레임 applyFlash 가 a3dBaseIntensity(0) 로 정규화
   ok(trim.emissiveIntensity === 0 && shade.emissiveIntensity === 0, 'trim/shade emissiveIntensity normalized 0 by applyFlash');
   m.update(0.016, 1.0, { flash: 0.16 });
   ok(trim.emissive.getHex() !== trimBase && shade.emissive.getHex() !== shadeBase, 'hit flash lights trim/shade emissive');
   ok(trim.emissiveIntensity > 0 && shade.emissiveIntensity > 0, 'hit flash raises trim/shade emissiveIntensity');
-  // 기존 재질도 같은 프레임에 발광(깜빡임 일치)
   const baseFlashLit = m.matsList.some((mt) => mt !== trim && mt !== shade && mt.userData.a3dBaseEmissive && mt.emissive && mt.emissiveIntensity > 0);
   ok(baseFlashLit, 'existing actor mats flash in same frame');
   m.update(0.016, 1.016, { flash: 0 });
   ok(trim.emissive.getHex() === trimBase && shade.emissive.getHex() === shadeBase && trim.emissiveIntensity === 0 && shade.emissiveIntensity === 0, 'hit flash restores trim/shade base');
   h.dispose(); m.dispose();
+  ok(f.unpatches === 2 && f.patched.size === 0, 'direct h.dispose → fresnel unpatch exactly twice: ' + f.unpatches);
 }
 
 /* ── 3. 비대상 kind — fail-closed · 기존 모델 유지 ─────────────────────── */
@@ -109,7 +127,6 @@ ok(wireMonsterAllyDetailV86(null, { isActor3D: true }, { lod: 'desktop' }) === n
   }
   ok(attached === 12, 'all 12 kinds attached desktop: ' + attached);
   ok(mobileLtDesktop === 12, 'mobile tris < desktop tris for all 12: ' + mobileLtDesktop);
-  // 기본/오염 lod → desktop
   const z = createActor3D(THREE, 'ally_lia', { seed: 7 });
   const hz = wireMonsterAllyDetailV86(THREE, z, { lod: 'tablet' });
   ok(hz.ok && hz.lod === 'desktop', 'unknown lod falls back desktop');
@@ -163,16 +180,102 @@ ok(wireMonsterAllyDetailV86(null, { isActor3D: true }, { lod: 'desktop' }) === n
   ok(h2.disposed === true && countDetailMeshes(m2) === 0, 'dispose after rewire cleans new handle');
 }
 
-/* ── 7. 본편 배선 소스 계약 ───────────────────────────────────────────── */
+/* ── 7a. DOT REVIEW #7975851667 — 실제 프레넬 뱅크 150회 층/actor 교체 누수 0 ── */
+{
+  const bank = newBank();
+  const KINDS = ['skeleton_warrior', 'skeleton_archer', 'skeleton_champion', 'corrupted_demon', 'azgorath',
+    'ally_lia', 'ally_korban', 'ally_valen', 'ally_mage_f', 'ally_mage_m', 'ally_ranger_m', 'ally_warrior_m'];
+  ok(bank.patchedCount() === 0, 'fresnel bank baseline 0');
+  let badCount = 0, badPatches = 0;
+  for (let i = 0; i < 150; i += 1) {
+    const kind = KINDS[i % KINDS.length];
+    const m = createActor3D(THREE, kind, { seed: 7 });
+    const lod = (i % 2 === 0) ? 'desktop' : 'mobile';
+    const h = wireMonsterAllyDetailV86(THREE, m, { lod, fresnel: bank });
+    if (!h || !h.ok) { badPatches += 1; continue; }
+    patchGroupLikeMain(m, bank); // dungeon3d 처럼 그룹의 모든 MeshStandardMaterial 패치
+    bindActorFresnelCleanup(m, bank);
+    const patchedWhileAlive = bank.patchedCount();
+    if (patchedWhileAlive <= 2) badPatches += 1;
+    m.dispose();
+    if (bank.patchedCount() !== 0) badCount += 1;
+  }
+  const st = bank.stats();
+  ok(badPatches === 0, '150회 교체: 생존 중 뱅크 패치 수 정상(>2): bad=' + badPatches);
+  ok(badCount === 0, '150회 wire→dispose 후 bank.patchedCount() 매 회 baseline 0: bad=' + badCount + ' last=' + bank.patchedCount());
+  ok(bank.patchedCount() === 0, '150회 후 최종 patchedCount 0');
+  ok(st.patches === st.unpatches && st.patches > 150 * 2, 'patches === unpatches (exactly-once): ' + st.patches + '/' + st.unpatches);
+}
+
+/* ── 7b. 직접 h.dispose() → rewire — disposed 재질 잔류·피격 갱신 0 ──────── */
+{
+  const bank = newBank();
+  const m = createActor3D(THREE, 'ally_korban', { seed: 7 });
+  const baseLen = m.matsList.length;
+  const h1 = wireMonsterAllyDetailV86(THREE, m, { lod: 'desktop', fresnel: bank });
+  const oldTrim = h1.materials.trim, oldShade = h1.materials.shade;
+  ok(m.matsList.length === baseLen + 2 && bank.patchedCount() === 2, 'wire1 → matsList base+2 · bank 2');
+  h1.dispose(); // 모델 dispose 가 아닌 직접 handle.dispose()
+  ok(h1.disposed === true && m.detailV86 === undefined, 'direct handle.dispose → disposed & model.detailV86 cleared');
+  ok(!inList(m.matsList, oldTrim) && !inList(m.matsList, oldShade) && m.matsList.length === baseLen, 'direct handle.dispose → old trim/shade removed from matsList');
+  ok(bank.patchedCount() === 0 && !bank.has(oldTrim) && !bank.has(oldShade), 'direct handle.dispose → bank unpatch (0)');
+  const h2 = wireMonsterAllyDetailV86(THREE, m, { lod: 'desktop', fresnel: bank });
+  ok(h2.ok && m.detailV86 === h2, 'rewire after direct dispose ok');
+  ok(m.matsList.length === baseLen + 2, 'rewire after direct dispose → matsList base+2 (not 4): ' + m.matsList.length);
+  ok(inList(m.matsList, h2.materials.trim) && inList(m.matsList, h2.materials.shade) && !inList(m.matsList, oldTrim) && !inList(m.matsList, oldShade), 'rewire → only new trim/shade present');
+  ok(bank.patchedCount() === 2 && bank.has(h2.materials.trim) && bank.has(h2.materials.shade), 'rewire → bank holds only new trim/shade');
+  const oldHex = oldTrim.emissive.getHex();
+  m.update(0.016, 1.0, { flash: 0.16 });
+  ok(oldTrim.emissive.getHex() === oldHex, 'disposed old trim not touched by hit flash');
+  ok(h2.materials.trim.emissiveIntensity > 0 && h2.materials.shade.emissiveIntensity > 0, 'new trim/shade flash works after rewire');
+  m.dispose();
+  ok(bank.patchedCount() === 0 && countDetailMeshes(m) === 0, 'dispose after rewire → bank 0 · meshes 0');
+}
+
+/* ── 7c. 소유권 — 공유 재질 premature unpatch 0 ───────────────────────── */
+{
+  const bank = newBank();
+  const m = createActor3D(THREE, 'ally_lia', { seed: 7 });
+  const shared = new THREE.MeshStandardMaterial({ color: 0x445566, roughness: 0.6, metalness: 0.1 });
+  const sharedMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), shared);
+  m.group.add(sharedMesh); // 모델 그룹에 섞인 공유 재질(오라 등) 모사 — matsList 에는 없음
+  const h = wireMonsterAllyDetailV86(THREE, m, { lod: 'desktop', fresnel: bank });
+  patchGroupLikeMain(m, bank);
+  bindActorFresnelCleanup(m, bank);
+  ok(bank.has(shared), 'shared material patched via group traverse');
+  m.dispose();
+  ok(bank.has(shared), 'shared (non-owned) material NOT unpatched by model.dispose (premature unpatch 0)');
+  ok(!inList(m.matsList, shared), 'shared material was never in owned matsList');
+  ok(!bank.has(h.materials.trim) && !bank.has(h.materials.shade), 'owned trim/shade unpatched on dispose');
+  bank.unpatch(shared); shared.dispose(); sharedMesh.geometry.dispose();
+  ok(bank.patchedCount() === 0, 'cleanup shared → 0');
+}
+
+/* ── 7d. fresnel.unpatch 예외에도 matsList 제거는 수행(독립 try/catch) ──── */
+{
+  const m = createActor3D(THREE, 'skeleton_archer', { seed: 7 });
+  const baseLen = m.matsList.length;
+  const badBank = { has: () => true, patch: () => {}, unpatch: () => { throw new Error('unpatch boom'); }, patchedCount: () => 0 };
+  const h = wireMonsterAllyDetailV86(THREE, m, { lod: 'desktop', fresnel: badBank });
+  ok(h.ok && m.matsList.length === baseLen + 2, 'bad bank wire ok');
+  let threw = false;
+  try { m.dispose(); } catch (e) { threw = true; }
+  ok(!threw, 'unpatch throw does not break model.dispose');
+  ok(m.matsList.length === baseLen && !inList(m.matsList, h.materials.trim), 'unpatch throw → matsList still cleaned: ' + m.matsList.length);
+  ok(h.disposed === true, 'unpatch throw → handle still disposed');
+}
+
+/* ── 8. 본편 배선 소스 계약 ───────────────────────────────────────────── */
 {
   const d3 = readFileSync(new URL('../src/dungeon3d.js', import.meta.url), 'utf8');
   const iCreate = d3.indexOf('Actors3DV47.createActor3D(THREE, aKind, {');
   const iWire = d3.indexOf('attachMonsterAllyDetailV86Wired(m3)');
   ok(iCreate > 0 && iWire > iCreate, 'dungeon3d: wire called after createActor3D');
   ok(iWire - iCreate < 1200, 'dungeon3d: wire call sits right after createActor3D');
-  ok(d3.includes("wireMonsterAllyDetailV86 } from './dungeon/monster_ally_detail_v86_wiring.js'"), 'dungeon3d: imports wiring adapter');
+  ok(d3.includes("wireMonsterAllyDetailV86, bindActorFresnelCleanup } from './dungeon/monster_ally_detail_v86_wiring.js'"), 'dungeon3d: imports wiring adapter + cleanup');
   ok(d3.includes("lod: MOBILE_TIER ? 'mobile' : 'desktop'"), 'dungeon3d: lod from MOBILE_TIER');
   ok(d3.includes('fresnel: V48.fresnel'), 'dungeon3d: passes V48.fresnel to wiring');
+  ok(d3.includes('bindActorFresnelCleanup(m3, V48.fresnel)'), 'dungeon3d: bindActorFresnelCleanup installed per actor');
   ok(d3.includes('v86() { return debug().v86; }') && d3.includes('v86: (() => {'), 'dungeon3d: debug().v86 + api.v86 exposed');
   const idx = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   ok(idx.includes('src="./src/main.js?v=86"') && !idx.includes('main.js?v=85'), 'index.html bumped to ?v=86');

@@ -38,7 +38,7 @@ import { createHero3D, disposeHeroAssets } from './dungeon/hero3d_v43.js';
 // v4.7.1 — 전 액터 3D 관절 교체(동료·마을 NPC·AI 모험가·해골/악마/보스) · 22본 스켈레톤 · 6.5~7등신 비례
 import * as Actors3DV47 from './dungeon/darkchoco_actors_3d_v47.js';
 // ?v=86 — 몬스터·동료 3D 디테일 고도화(다층 파츠·재질 대비·PC/모바일 LOD·fitScale) — 본편 배선 어댑터(대상 12종만 부착 · 그 외 fail-closed)
-import { wireMonsterAllyDetailV86 } from './dungeon/monster_ally_detail_v86_wiring.js';
+import { wireMonsterAllyDetailV86, bindActorFresnelCleanup } from './dungeon/monster_ally_detail_v86_wiring.js';
 // v4.6/v4.7 DARK ENGINE 본편 통합 — 지형 스플래팅·IBL·블롭그림자·실사 물·풀/바위 레이어·날씨/환경음·빛내림/비네팅/FPS방어기·전투 FX·코어 클록·AI 길찾기
 import * as SplatIBL from './dungeon/darkchoco_splat_ibl_v46.js';
 import * as WaterV47 from './dungeon/darkchoco_water_v47.js';
@@ -3129,6 +3129,8 @@ export function createDungeon(canvas, opts = {}) {
             try { attachMonsterAllyDetailV86Wired(m3); } catch (e) { /* noop */ }
             // v4.8 — 3D 관절 액터의 MeshStandardMaterial 에 프레넬 피격 림 뱅크 패치(재질 공유 · 복제 0 — v86 대비 재질 포함)
             try { if (V48.fresnel && m3.group) m3.group.traverse((n) => { if (n && n.isMesh && n.material && n.material.isMeshStandardMaterial && !V48.fresnel.has(n.material)) V48.fresnel.patch(n.material); }); } catch (e) { /* noop */ }
+            // ?v=86 픽스(DOT REVIEW #7975851667) — dispose 시 모델 소유 재질(matsList)을 fresnel 뱅크에서 unpatch(강참조 Map 누수 0 · 공유 재질 premature unpatch 0)
+            try { if (V48.fresnel) bindActorFresnelCleanup(m3, V48.fresnel); } catch (e) { /* noop */ }
             return m3;
           }
         }
