@@ -16,3 +16,10 @@ for(let i=0;i<1000;i++){
  }
 }
 console.log('PASS '+checks);
+
+let reads=0;const bad=[1,0];Object.defineProperty(bad,'0',{get(){reads++;return 1}});assert.throws(()=>visibilityEntry({...base,velocity:bad}),RangeError);assert.equal(reads,0);
+const inherited=[,0];Object.setPrototypeOf(inherited,{0:1});assert.throws(()=>visibilityEntry({...base,velocity:inherited}),RangeError);
+assert.throws(()=>visibilityEntry({...base,get certified(){reads++;return true}}),RangeError);assert.equal(reads,0);
+assert.equal(visibilityEntry({...base,certified:false,get velocity(){reads++;throw Error('unexpected')}}).status,'unknown');assert.equal(reads,0);
+assert.throws(()=>visibilityEntry(null),RangeError);assert.throws(()=>visibilityEntry(Object.create(base)),RangeError);
+console.log('PASS input defense');
