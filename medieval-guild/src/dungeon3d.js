@@ -1843,16 +1843,21 @@ export function createDungeon(canvas, opts = {}) {
     } catch (e) { V48.lastErr = 'markerUpd:' + String(e && e.message || e); }
   }
   /** v4.8 — 미니맵 레이더(10Hz 스로틀·2D 캔버스 페인트)
-   *  v4.8.3 (?v=79) — 마을에서는 숨김: 모바일 우측 ACT I 칩·미니맵·마을 창고 라벨과 겹쳐 시인성 저해(미니맵이 시설을 대신 표시) */
+   *  v4.8.3 (?v=79) — 마을에서는 숨김: 모바일 우측 ACT I 칩·미니맵·마을 창고 라벨과 겹쳐 시인성 저해(미니맵이 시설을 대신 표시)
+   *  ?v=89 후속 — 모바일/터치에서는 숨김: 우상단 .dg-minimap(#dgMinimap · dungeon_ui.js drawMinimap)이 이미 적·플레이어·포탈·드롭을
+   *    표시하므로 중복 UI. 112×112 원형 레이더가 우측 중앙(ACT I 칩 아래)을 차지해 전투 시야·스킬 버튼 여유를 잡아먹는다. */
+  function v89IsMobileRadarHidden() {
+    try { return !!(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width: 960px), (max-height: 560px), (pointer: coarse)').matches); } catch (e) { return false; }
+  }
   function v48UpdateRadar(nowMs) {
     if (!V48.radar) return;
     try {
+      const wantHide = !!(cfg && cfg.isVillage) || v89IsMobileRadarHidden();
       if (V48.radarEl) {
-        const wantHide = !!(cfg && cfg.isVillage);
         const disp = wantHide ? 'none' : 'block';
         if (V48.radarEl.style.display !== disp) V48.radarEl.style.display = disp;
-        if (wantHide) return;
       }
+      if (wantHide) return;
       V48.radar.setPlayer({ x: playerObj.x * WORLD_SCALE, z: playerObj.z * WORLD_SCALE, yaw: 0 });
       const ents = V48.radarTmp || (V48.radarTmp = []);
       ents.length = 0;

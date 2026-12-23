@@ -469,5 +469,29 @@ const between = (src, start, end) => { const a = src.indexOf(start); if (a < 0) 
   }
 }
 
+/* ── 16) ?v=89 후속 — 모바일 물약 벨트(Z/X/C/V) 숨김 · 중복 원형 몹 레이더(.dg-v48-radar) 숨김 ── */
+{
+  // 16-1) .dg-belt — 박지훈 님 지시 "폰에선 지워". 모바일/터치 미디어쿼리에서만 display:none !important, PC(fine pointer)는 기존대로 표시.
+  const beltHideIdx = css.indexOf('.dg-belt { display: none !important; }');
+  const beltHideMq = beltHideIdx >= 0 ? css.lastIndexOf('@media', beltHideIdx) : -1;
+  const beltHideHead = beltHideMq >= 0 ? css.slice(beltHideMq, css.indexOf('{', beltHideMq)) : '';
+  check('모바일 .dg-belt 숨김 규칙(display:none !important)', beltHideIdx >= 0);
+  check('벨트 숨김은 모바일/터치 미디어쿼리 안(<=960px · max-height 560px · coarse)', beltHideHead.includes('(max-width: 960px)') && beltHideHead.includes('(max-height: 560px)') && beltHideHead.includes('(pointer: coarse)'));
+  check('PC 기본 .dg-belt 은 display:flex 유지(모바일 밖에서 숨김 0)', /^\.dg-belt\{position:absolute;[^}]*display:flex;/m.test(css) && !/^\.dg-belt\{[^}]*display\s*:\s*none/m.test(css.slice(0, Math.max(0, beltHideMq))));
+  check('벨트 JS null 안전(els.belt 없으면 return · hidden 토글 유지)', ui.indexOf('function renderBelt(st, h) {\n  if (!els.belt) return;') >= 0 && ui.indexOf('els.belt.hidden = !inDungeon;') >= 0);
+  check('벨트 JS: 숨겨진 벨트는 마커 블로커에서 자동 제외(display:none 스킵)', d3.indexOf("if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) return;") >= 0 && d3.indexOf("const V87_MARKER_BLOCKERS = '#a1v48Chip, #dgQuest, .dg-minimap, .dg-mhud, .dg-party, .dg-tut, .dg-vact, .dg-interact, .dg-belt, .dg-topbar';") >= 0);
+
+  // 16-2) .dg-v48-radar — 우상단 미니맵(#dgMinimap)과 중복되는 2번째 원형 몹 레이더. 모바일에서만 숨김(PC 는 유지).
+  const radarHideIdx = css.indexOf('#dungeon .dg-v48-radar { display: none !important; }');
+  const radarHideMq = radarHideIdx >= 0 ? css.lastIndexOf('@media', radarHideIdx) : -1;
+  const radarHideHead = radarHideMq >= 0 ? css.slice(radarHideMq, css.indexOf('{', radarHideMq)) : '';
+  check('모바일 .dg-v48-radar 숨김 규칙(display:none !important)', radarHideIdx >= 0);
+  check('레이더 숨김은 모바일/터치 미디어쿼리 안(<=960px · max-height 560px · coarse)', radarHideHead.includes('(max-width: 960px)') && radarHideHead.includes('(max-height: 560px)') && radarHideHead.includes('(pointer: coarse)'));
+  check('레이더 정체: createMinimapRadar → canvas.dg-v48-radar 240×240 · 표시 112×112(우 8 · 상 128, 모바일 티어)', d3.indexOf('V48.radar = SpatialUiV48.createMinimapRadar({ capacity: 128, rangeMeters: 40, updateHz: 10, radiusPx: MOBILE_TIER ? 46 : 56 });') >= 0 && d3.indexOf("rc.className = 'dg-v48-radar'; rc.width = 240; rc.height = 240;") >= 0 && d3.indexOf("'px;width:112px;height:112px;pointer-events:none;z-index:7;border-radius:50%;background:rgba(8,10,16,.58);border:1px solid rgba(150,128,82,.55);opacity:.94;'") >= 0 && d3.indexOf("'position:absolute;right:' + (MOBILE_TIER ? 8 : 12) + 'px;top:' + (MOBILE_TIER ? 128 : 168) + 'px;") >= 0);
+  check('레이더 JS: 모바일 판정 = CSS 와 같은 미디어쿼리 · wantHide(마을) || 모바일', d3.indexOf('function v89IsMobileRadarHidden()') >= 0 && d3.indexOf("window.matchMedia('(max-width: 960px), (max-height: 560px), (pointer: coarse)').matches") >= 0 && d3.indexOf('const wantHide = !!(cfg && cfg.isVillage) || v89IsMobileRadarHidden();') >= 0);
+  check('레이더 JS null 안전: radarEl 없어도 숨김 판정 후 early return · 숨김 중 2D 페인트 생략', d3.indexOf('if (V48.radarEl) {\n        const disp = wantHide ?') >= 0 && between(d3, 'function v48UpdateRadar(', 'function v48ResetFloor').indexOf('if (wantHide) return;') >= 0 && between(d3, 'function v48UpdateRadar(', 'function v48ResetFloor').indexOf('if (V48.radarEl.style.display !== disp) V48.radarEl.style.display = disp;') >= 0);
+  check('중복 근거: 미니맵(#dgMinimap)이 이미 적·플레이어를 표시한다', ui.indexOf('for (const e of h.minimap.enemies) {') >= 0 && ui.indexOf('// 플레이어 — 방향 화살표') >= 0 && ui.indexOf('id="dgMinimap"') >= 0);
+}
+
 console.log('\n' + (fail === 0 ? 'ALL PASS' : 'FAILED') + ' — PASS ' + pass + ' / FAIL ' + fail);
 process.exit(fail === 0 ? 0 : 1);

@@ -2206,3 +2206,15 @@ body.dg-on #toast.sw-toast.on { transform: translateX(-50%) translateY(0); }
   #dungeon .dg-tut { left: calc(6px + env(safe-area-inset-left, 0px)); }
   #dungeon .dg-belt { left: calc(8px + env(safe-area-inset-left, 0px)); }
 }
+
+/* ══ ?v=89 후속 — 모바일 UX 2건 (박지훈 님 지시 "폰에선 지워" + 중복 원형 몹 레이더 숨김) ═══════════════════
+   1) .dg-belt — PC 키보드 Z·X·C·V 용 물약 벨트 4칸. 모바일에는 하단 물약 Q/E 버튼이 이미 있어
+      키보드 단축키 안내(Z·X·C·V) 벨트가 조이스틱 위 공간만 차지한다 → 모바일/터치에서만 숨김.
+      PC(fine pointer · 넓은 화면)에서는 기존대로 표시한다.
+   2) .dg-v48-radar — v4.8 미니맵 레이더(원형 몹 레이더). 우상단 .dg-minimap(#dgMinimap · dungeon_ui.js drawMinimap)이
+      이미 적·플레이어·포탈·드롭을 표시하므로 중복 UI. 모바일에서는 우측 중앙(112×112 · top 128px)을 차지해
+      전투 시야와 스킬 버튼 여유를 잡아먹는다 → 모바일/터치에서만 숨김. (JS v48UpdateRadar 도 같은 쿼리로 페인트를 멈춘다) */
+@media (max-width: 960px), (max-height: 560px), (pointer: coarse) {
+  .dg-belt { display: none !important; }
+  #dungeon .dg-v48-radar { display: none !important; }
+}
