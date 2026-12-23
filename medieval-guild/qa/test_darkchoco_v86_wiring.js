@@ -278,7 +278,9 @@ ok(wireMonsterAllyDetailV86(null, { isActor3D: true }, { lod: 'desktop' }) === n
   ok(d3.includes('bindActorFresnelCleanup(m3, V48.fresnel)'), 'dungeon3d: bindActorFresnelCleanup installed per actor');
   ok(d3.includes('v86() { return debug().v86; }') && d3.includes('v86: (() => {'), 'dungeon3d: debug().v86 + api.v86 exposed');
   const idx = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  ok(idx.includes('src="./src/main.js?v=86"') && !idx.includes('main.js?v=85'), 'index.html bumped to ?v=86');
+  // v87 — 캐시 버전은 이후 버전(?v=87…)으로 범프될 수 있으므로 "86 이상"을 확인한다.
+  const vMatch = idx.match(/src="\.\/src\/main\.js\?v=(\d+)"/);
+  ok(!!vMatch && Number(vMatch[1]) >= 86, 'index.html bumped to ?v=86 or later');
   const v47 = readFileSync(new URL('../src/dungeon/darkchoco_actors_3d_v47.js', import.meta.url), 'utf8');
   ok(v47.includes('model.matsList = matsObj.list;'), 'v47 exposes matsList (same array as matsObj.list)');
 }

@@ -1247,22 +1247,37 @@ function updateVillageLabels(h) {
       villageLabels.set(f.id, el);
     }
     const sc = engine.project(f.x, f.y, f.z);
+    // v87 — near/talk 클래스를 측정보다 먼저 반영한다. 대화 배지가 라벨 플레이트 안(in-flow)으로 들어와
+    //   offsetHeight 에 포함되므로, 최초 근접 프레임부터 높이·겹침 판정이 실제 박스와 일치한다(DOT #7980000850).
+    const near = !!f.near;
+    const talk = !!(near && TALK_FACILITY_IDS[f.id]);
+    el.classList.toggle('near', near);
+    el.classList.toggle('talk', talk);
     const elW = el.offsetWidth || 72, elH = el.offsetHeight || 34;
-    const cx = Math.min(Math.max(sc.x, padL + elW * 0.5), Math.max(padL + elW * 0.5, vw - padR - elW * 0.5));
+    let cx = Math.min(Math.max(sc.x, padL + elW * 0.5), Math.max(padL + elW * 0.5, vw - padR - elW * 0.5));
     const cy = Math.min(Math.max(sc.y, padT + elH), Math.max(padT + elH, vh - 6));
     const inside = sc.visible && sc.x >= padL + elW * 0.5 && sc.x <= vw - padR - elW * 0.5 && sc.y >= padT + elH * 0.6 && sc.y <= vh - 4;
-    let overlapPanel = false;
-    if (inside) {
-      const l = cx - elW / 2, r = cx + elW / 2, t = cy - elH, b = cy;
-      const hit = (R) => R && (r > R.left - 4 && l < R.right + 4 && b > R.top - 4 && t < R.bottom + 4);
-      if (hit(tutR) || hit(chipR)) overlapPanel = true;
-      for (let hi = 0; hi < hideRects.length && !overlapPanel; hi++) if (hit(hideRects[hi])) overlapPanel = true;
+    const hitsRect = (R, l, r, t, b) => !!R && (r > R.left - 4 && l < R.right + 4 && b > R.top - 4 && t < R.bottom + 4);
+    const blockedAt = (x) => {
+      const l = x - elW / 2, r = x + elW / 2, t = cy - elH, b = cy;
+      if (hitsRect(tutR, l, r, t, b) || hitsRect(chipR, l, r, t, b)) return true;
+      for (let hi = 0; hi < hideRects.length; hi += 1) if (hitsRect(hideRects[hi], l, r, t, b)) return true;
+      return false;
+    };
+    let overlapPanel = inside && blockedAt(cx);
+    if (overlapPanel) {
+      // v87 — 겹치면 곧바로 숨기지 않고, 퀘스트 카드·튜토리얼 카드 밖으로 좌우 6px씩 최대 36px 밀어낸다.
+      //   밀어낸 자리가 안전 영역 안이고 겹침이 사라질 때만 채택하고, 자리가 없으면 기존처럼 숨긴다.
+      const minX = padL + elW * 0.5, maxX = Math.max(minX, vw - padR - elW * 0.5);
+      for (let d = 6; d <= 36; d += 6) {
+        const lx = cx - d, rx = cx + d;
+        if (lx >= minX && !blockedAt(lx)) { cx = lx; overlapPanel = false; break; }
+        if (rx <= maxX && !blockedAt(rx)) { cx = rx; overlapPanel = false; break; }
+      }
     }
     const show = inside && !overlapPanel;
     el.style.transform = `translate(-50%,-100%) translate(${cx.toFixed(0)}px, ${cy.toFixed(0)}px)`;
     el.style.opacity = show ? '1' : '0';
-    el.classList.toggle('near', !!f.near);
-    el.classList.toggle('talk', !!(f.near && TALK_FACILITY_IDS[f.id]));
     el.style.pointerEvents = show ? 'auto' : 'none';
   }
 }

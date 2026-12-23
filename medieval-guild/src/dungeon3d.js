@@ -1153,6 +1153,8 @@ export function createDungeon(canvas, opts = {}) {
         p95Ms: (V48.frame && Number.isFinite(V48.frame.p95Ms)) ? V48.frame.p95Ms : null,
         tier: V48.frame ? V48.frame.tierName : null,
       }),
+      // v87 — ASTRA #561~#564 CPU 계획 입력(지형 LOD 미리보기의 뷰포트·fov 추정용)
+      getViewport: () => ({ width: canvas.clientWidth || 1, height: canvas.clientHeight || 1, fovY: camera && camera.fov ? camera.fov * Math.PI / 180 : Math.PI / 3 }),
     });
   } catch (e) { V49.bridge = null; V49.lastErr = 'init:' + String(e && e.message || e); }
 
@@ -1705,7 +1707,31 @@ export function createDungeon(canvas, opts = {}) {
       }
     } catch (e) { V48.lastErr = 'markers:' + String(e && e.message || e); }
   }
-  /** v4.8 — 거리 마커 DOM 라벨 투영(화면 안 라벨+거리, 밖은 숨김) */
+  /* v87 — 거리 마커 겹침 회피: HUD 패널(제1장 카드·퀘스트·미니맵·상호작용 버튼 등)과 표시 중인 시설 라벨(.dg-vlabel,
+     대화 배지 포함)에 겹치는 마커 텍스트는 위로 비켜 세우고, 자리가 없으면 그 프레임 숨긴다.
+     모바일 가로(844×390)에서 '모닥불여관 · 4m'가 [💬 대화] 배지에, '여신 성소 · 20m'가 제1장 카드에 겹치던 문제. */
+  const V87_MARKER_BLOCKERS = '#a1v48Chip, #dgQuest, .dg-minimap, .dg-mhud, .dg-party, .dg-tut, .dg-vact, .dg-interact, .dg-belt, .dg-topbar';
+  function v87CollectMarkerBlockers() {
+    const out = V48._v87Blockers || (V48._v87Blockers = []);
+    out.length = 0;
+    try {
+      if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return out;
+      const push = (n) => {
+        if (!n || n.hidden) return;
+        const cs = getComputedStyle(n);
+        if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) return;
+        const r = n.getBoundingClientRect();
+        if (r.width > 2 && r.height > 2) out.push(r);
+      };
+      for (const n of document.querySelectorAll(V87_MARKER_BLOCKERS)) push(n);
+      for (const n of document.querySelectorAll('.dg-vlabel')) {
+        if (n && n.style && n.style.pointerEvents === 'none') continue; // 숨김 처리된 라벨은 제외
+        push(n);
+      }
+    } catch (e) { /* noop */ }
+    return out;
+  }
+  /** v4.8 — 거리 마커 DOM 라벨 투영(화면 안 라벨+거리, 밖은 숨김) — v87 겹침 회피 포함 */
   function v48UpdateMarkers(w, h) {
     if (!V48.bridge || !V48.markerLayer) return;
     try {
@@ -1717,14 +1743,36 @@ export function createDungeon(canvas, opts = {}) {
         el.style.cssText = 'position:absolute;transform:translate(-50%,-50%);display:none;padding:1px 6px;border-radius:9px;background:rgba(6,8,14,.5);border:1px solid rgba(255,214,138,.4);color:#ffe9c4;font:600 11px/1.35 "Noto Sans KR",sans-serif;white-space:nowrap;text-shadow:0 1px 2px #000;';
         V48.markerLayer.appendChild(el); V48.markerEls.push(el);
       }
+      const blockers = v87CollectMarkerBlockers();
       for (let i = 0; i < V48.markerEls.length; i += 1) {
         const el = V48.markerEls[i]; const m = ms[i];
         if (!m || !m.visible || !(m.showLabel || m.showDistance)) { if (el.style.display !== 'none') el.style.display = 'none'; continue; }
         el.style.display = 'block';
-        el.style.left = m.screenX.toFixed(1) + 'px'; el.style.top = m.screenY.toFixed(1) + 'px';
         el.style.opacity = String(Math.max(0.25, m.opacity == null ? 1 : m.opacity));
         const txt = m.label + (m.showDistance && m.distanceText ? ' · ' + m.distanceText : '');
         if (el.textContent !== txt) el.textContent = txt;
+        const sx = m.screenX;
+        let sy = m.screenY;
+        const mw = el.offsetWidth || 0, mh = el.offsetHeight || 0;
+        const hitAt = (x, y) => {
+          const l = x - mw / 2, r = x + mw / 2, t = y - mh / 2, b = y + mh / 2;
+          for (let bi = 0; bi < blockers.length; bi += 1) {
+            const R = blockers[bi];
+            if (r > R.left - 3 && l < R.right + 3 && b > R.top - 3 && t < R.bottom + 3) return R;
+          }
+          return null;
+        };
+        let hitR = mw > 0 ? hitAt(sx, sy) : null;
+        let okay = true;
+        for (let k = 0; hitR && k < 2; k += 1) {
+          const ny = hitR.top - 4 - mh / 2; // 겹친 블로커 바로 위로 비켜 세운다
+          if (ny - mh / 2 < 2) { okay = false; break; }
+          sy = ny; hitR = hitAt(sx, sy);
+        }
+        if (!okay || hitR) { el.style.display = 'none'; continue; }
+        el.style.left = sx.toFixed(1) + 'px'; el.style.top = sy.toFixed(1) + 'px';
+        // 뒤에 그릴 마커가 이 마커와 겹치지 않게 점유 사각형을 블로커 목록에 추가
+        blockers.push({ left: sx - mw / 2, right: sx + mw / 2, top: sy - mh / 2, bottom: sy + mh / 2 });
       }
     } catch (e) { V48.lastErr = 'markerUpd:' + String(e && e.message || e); }
   }
@@ -6801,6 +6849,9 @@ export function createDungeon(canvas, opts = {}) {
 
   /* ── 디버그·QA ─────────────────────────────────────── */
   function debug() {
+    // v4.9/v87 브리지 debug 는 무거우므로 한 번만 계산해 v49 · v87 이 공유한다.
+    let v49Dbg = null;
+    try { v49Dbg = V49.bridge ? V49.bridge.debug() : { error: V49.lastErr || 'not-created' }; } catch (e) { v49Dbg = { error: String(e && e.message || e) }; }
     return {
       active, frozen, died, floor: cfg.floor, floorId: cfg.id, theme: cfg.theme, mem: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries },
       townV43: { heroGlow: !!(heroGlow && heroGlow.group && heroGlow.group.visible), heroHalo: !!(heroGlow && heroGlow.halo && heroGlow.halo.visible), shadowMap: !!renderer.shadowMap.enabled, dpr: renderer.getPixelRatio(), pixelRatioCap: PIXEL_RATIO_CAP, glAntialias: !!(renderer.getContext().getContextAttributes() || {}).antialias, glPreserve: !!(renderer.getContext().getContextAttributes() || {}).preserveDrawingBuffer, rtHalfFloat: !!(composerRT && composerRT.texture && composerRT.texture.type === THREE.HalfFloatType), rtSamples: composerSamples, rtProbe, rtComplete: rtProbe === 'complete', rtProbeStatus, bloomActive: !!(composer && bloom && !basicFallback), bloomRes: bloom && bloom.renderTargetBright ? [bloom.renderTargetBright.width, bloom.renderTargetBright.height] : null, shaderFogVis: !!(shaderFx.fogGroup && shaderFx.fogGroup.visible), mistVisible: !!(villageAssets && villageAssets.plaza && villageAssets.plaza.parts && villageAssets.plaza.parts.fog && villageAssets.plaza.parts.fog.visible), townVisible: !!(villageAssets && villageAssets.town && villageAssets.town.group && villageAssets.town.group.visible) }, heroClass: curHeroClass, heroGender: curHeroGender, classSkills: classList.map((s) => s.id), fallbackBasic: basicFallback, townPortal: townPortalFx ? { active: true, t: +townPortalFx.t.toFixed(2), dur: townPortalFx.dur, x: +townPortalFx.x.toFixed(2), z: +townPortalFx.z.toFixed(2) } : { active: false }, invuln: +(Math.max(0, (playerObj.invuln || 0) - time)).toFixed(2), rolling: !!roll, dodgeReady: +(Math.max(0, dodgeReadyAt - time)).toFixed(2),
@@ -6919,10 +6970,7 @@ export function createDungeon(canvas, opts = {}) {
         } catch (e) { return { error: String(e && e.message || e) }; }
       })(),
       // v4.9 (?v=84) — 다크초코 3D 엔진 v4.9 13~24탄 + ASTRA 어댑터 연결 상태
-      v49: (() => {
-        try { return V49.bridge ? V49.bridge.debug() : { error: V49.lastErr || 'not-created' }; }
-        catch (e) { return { error: String(e && e.message || e) }; }
-      })(),
+      v49: v49Dbg,
       // ?v=86 — 몬스터·동료 3D 디테일(v86) 부착 상태 요약(부착 액터 · LOD · 파츠/삼각형 · 예산 · 피격 발광 목록 합류)
       v86: (() => {
         try {
@@ -6952,6 +7000,8 @@ export function createDungeon(canvas, opts = {}) {
           };
         } catch (e) { return { error: String(e && e.message || e) }; }
       })(),
+      // ?v=87 — ASTRA #561~#564 CPU 계획/참조 상태(권고·미리보기 전용 · GPU 패스 강제 활성화 없음)
+      v87: v49Dbg && v49Dbg.v87 ? v49Dbg.v87 : null,
       runId: currentRunId, time: +time.toFixed(2), frames, renders,
       player: { x: +playerObj.x.toFixed(2), z: +playerObj.z.toFixed(2), hp: rt ? rt.hp : 0, mp: rt ? Math.round(rt.mp) : 0, maxHp: rt ? rt.maxHp : 0, maxMp: rt ? rt.maxMp : 0, faceX: +playerObj.faceX.toFixed(2), faceZ: +playerObj.faceZ.toFixed(2) },
       // Batch 6 — 절차적 모션 검수용: 대기/이동/공격 포즈 값(호흡·바운스·기울임·좌우 반전)을 그대로 노출한다.
@@ -7092,6 +7142,8 @@ export function createDungeon(canvas, opts = {}) {
     v49() { return debug().v49; },
     /** QA/검수 — ?v=86 몬스터·동료 3D 디테일(v86) 부착 상태 요약(LOD·파츠·삼각형·예산·피격 발광 목록 합류) */
     v86() { return debug().v86; },
+    /** QA/검수 — ?v=87 ASTRA #561~#564 CPU 계획/참조 상태 요약(권고·미리보기 전용 · applied:false) */
+    v87() { return debug().v87; },
     v47Tune(o = {}) {
       if (o.godrayIntensity != null && V47.godray) { const v = +o.godrayIntensity; if (Number.isFinite(v) && v >= 0) { const g = clampGodrayV47(v); V47.godrayIntensity = g; V47.godray.setIntensity(g); } }
       if (o.godrayVisible != null && V47.godray) V47.godray.setVisible(!!o.godrayVisible);
