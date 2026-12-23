@@ -42,3 +42,15 @@ assert.throws(()=>edge(1,true),RangeError);checks++;
 const grid=[];for(let y=0;y<16;y++)for(let x=0;x<16;x++)grid.push({x,y,distance:1+Math.hypot(x,y)*25,errors});
 const r=plan({...opts,tiles:grid});
 console.log('PASS '+checks+' checks; 600 randomized grids; modeled triangles '+r.triangles+' / '+r.uniformTriangles+' ('+(100*(1-r.triangles/r.uniformTriangles)).toFixed(2)+'% reduction)');
+
+let reads=0;const unstable={x:0,y:0,get distance(){return ++reads<=3?1:NaN},errors:[0,.1,1]};
+assert.throws(()=>plan({...opts,tiles:[unstable]}),RangeError);checks++;ok(reads===0);
+for(const k of ['x','y','errors','previousLevel']){
+ let called=0;const tile={x:0,y:0,distance:1,errors:[0,.1],previousLevel:0};
+ Object.defineProperty(tile,k,{get(){called++;return k==='errors'?[0,.1]:0;}});
+ assert.throws(()=>plan({...opts,tiles:[tile]}),RangeError);checks++;ok(called===0);
+}
+assert.throws(()=>plan({...opts,tiles:[Object.create(fixture[0])]}),RangeError);checks++;
+assert.throws(()=>plan({...opts,tiles:[Object.assign(Object.create({previousLevel:1}),fixture[0])]}),RangeError);checks++;
+ok(Number.isFinite(plan({...opts,tiles:[fixture[0]]}).tiles[0].errorPixels));
+console.log('Tile own-data snapshot PASS; total '+checks);
