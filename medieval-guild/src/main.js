@@ -200,6 +200,13 @@ async function main() {
     play,
     get dungeon() { return getDungeonEngine(); },
   };
+
+  // 실기기 검증(Device QA) 옵트인 훅 — ?devqa=1 일 때만 로드(기본 OFF · 실패해도 게임 무영향).
+  if (new URLSearchParams(location.search).get('devqa') === '1') {
+    import('./dungeon/device_qa_hook_v1.js').then((m) => {
+      try { m.installDeviceQaHook(); } catch (e) { /* QA 훅 실패는 게임에 영향을 주지 않는다 */ }
+    }).catch(() => { /* noop */ });
+  }
 }
 
 
