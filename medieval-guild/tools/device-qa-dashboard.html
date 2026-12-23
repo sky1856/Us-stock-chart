@@ -18,11 +18,15 @@
   table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
   th,td{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left;overflow-wrap:anywhere}
   .tablewrap{overflow-x:auto} .tablewrap table{min-width:520px}
-  .note,#status,#reasons li,#provenance{overflow-wrap:anywhere}
+  .note,#status,#autoplayStatus,#autoplayDetail,#reasons li,#provenance{overflow-wrap:anywhere}
   td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   .badge{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
   .met{color:var(--warn)} .fail{color:var(--bad)} .unknown,.incomplete,.unverified-preview{color:var(--warn)}
-  #status{font-size:17px;font-weight:700} .note{font-size:13px;color:var(--mut)}
+  #status,#autoplayStatus{font-size:17px;font-weight:700} .note{font-size:13px;color:var(--mut)}
+  #autoplayStatus.autoplay-failed{color:var(--bad)}
+  #autoplayStatus.autoplay-timeout,#autoplayStatus.autoplay-cancelled,
+  #autoplayStatus.autoplay-blocked,#autoplayStatus.autoplay-unknown,
+  #autoplayStatus.autoplay-invalid,#autoplayStatus.autoplay-unverified-preview{color:var(--warn)}
   #reasons{font-size:13px;color:var(--mut);margin:6px 0 0;padding-left:18px}
   #error{color:var(--bad);font-size:13px;min-height:1.2em}
 </style>
@@ -32,7 +36,8 @@
 <p class="sub">승인 기준(policy)과 측정 결과(evidence)를 분리해 판정합니다. 미측정은
 <b>unknown</b>으로 표시되며 0으로 채우지 않습니다. 이 화면에 붙여넣거나 파일로 불러온
 JSON은 출처가 검증되지 않은 미리보기라서, 값만으로는 통과 상태가 표시되지 않고(기준을 満た해도 '미검증 기준 충족'으로만 표시)
-최종 승인(finalPass)도 아닙니다.</p>
+최종 승인(finalPass)도 아닙니다. 성능 기준 판정과 자동플레이 전체 상태(실패/중단/미완료)는
+합산하지 않고 따로 표시합니다 — step이 전부 완료여도 격리 복구 실패 등은 전체 상태에 그대로 드러납니다.</p>
 
 <div class="grid">
   <section>
@@ -69,6 +74,8 @@ JSON은 출처가 검증되지 않은 미리보기라서, 값만으로는 통과
 
 <section id="result" hidden>
   <div id="status"></div>
+  <div id="autoplayStatus"></div>
+  <div class="note" id="autoplayDetail"></div>
   <div class="note" id="summary"></div>
   <div class="note" id="provenance"></div>
   <ul id="reasons"></ul>
@@ -135,12 +142,56 @@ for (const id of ['policy', 'evidence', 'autoplay']) {
     invalidateResult('입력이 바뀌어 이전 결과를 폐기했습니다. 다시 판정하세요.'); });
 }
 
+// autoplay top-level terminal 주장 표시용 포맷. 없는 값은 unknown으로 드러내고
+// 객체 주장은 bounded JSON으로 보여준다(전부 textContent로만 들어간다).
+function fmtClaim(v) {
+  if (v === null || v === undefined || v === '') return 'unknown';
+  if (typeof v === 'object') {
+    try { return JSON.stringify(v).slice(0, 256); } catch { return 'unknown'; }
+  }
+  return String(v).slice(0, 256);
+}
+const AUTOPLAY_OVERALL_KO = {
+  failed: '실패', timeout: '중단 (timeout)', cancelled: '중단 (취소)',
+  blocked: '미완료 (blocked)', unknown: '미완료 (unknown)',
+  invalid: '미완료 (입력 오류)',
+  'unverified-preview': '미검증 완료 주장 (통과·승인 아님)',
+};
+
 function render(report, autoplay) {
   lastReport = { ...report, autoplay };
+  // 성능 기준(dto.statusLabel)과 자동플레이 전체 상태는 별도 줄로 표시한다.
+  // step 전원 완료여도 top-level 실패/격리 복구 실패가 완료·기준충족에 묻히지 않게
+  // autoplayStatusLabel·endReason·topLevel terminal 필드를 전부 화면에 연결한다.
+  const top = autoplay.topLevel ?? autoplay.terminal ?? {};
+  const field = (k) => autoplay[k] ?? top[k];
+  const overall = autoplay.status ?? autoplay.autoplayStatus
+    ?? autoplay.overallStatus ?? 'unknown';
+  const overallKo = autoplay.link === 'absent'
+    ? '미완료 (입력 없음 · unknown)'
+    : (AUTOPLAY_OVERALL_KO[overall] ?? `미완료 (${fmtClaim(overall)})`);
+  const statusEl = $('autoplayStatus');
+  statusEl.className = `autoplay-${overall}`;
+  statusEl.textContent = `자동플레이 전체 상태: ${overallKo}`
+    + (autoplay.autoplayStatusLabel ? ` — ${autoplay.autoplayStatusLabel}` : '');
+  $('autoplayDetail').textContent =
+    `주장 status: ${fmtClaim(field('claimedStatus') ?? top.status)}`
+    + ` · 실패사유 endReason: ${fmtClaim(field('endReason'))}`
+    + ` · cancelled: ${fmtClaim(field('cancelled'))}`
+    + ` · startFailure: ${fmtClaim(field('startFailure'))}`
+    + ` · 격리 오류 isolationError: ${fmtClaim(field('isolationError'))}`
+    + ` · 격리 종료 오류 isolationEndError: ${fmtClaim(field('isolationEndError'))}`
+    + ` · 격리복구 isolationRestoreOk: ${fmtClaim(field('isolationRestoreOk'))}`
+    + ` · 이전 상태 복구 오류 priorStateRestoreError: ${fmtClaim(field('priorStateRestoreError'))}`
+    + ` · stage: ${fmtClaim(field('stage'))}`
+    + ` · scope: ${fmtClaim(field('scope'))}`
+    + ` · 분류 사유: ${(autoplay.reasons ?? []).join(', ') || '없음'}`;
   $('autoplayLink').textContent = `연결: ${autoplay.linkLabel}`
     + ` · step ${autoplay.summary.steps}건 (미검증 완료 ${autoplay.summary.pass}`
     + ` · 실패 ${autoplay.summary.fail} · unknown ${autoplay.summary.unknown}`
-    + ` · blocked ${autoplay.summary.blocked}) · attested: false`;
+    + ` · blocked ${autoplay.summary.blocked}) · attested: false`
+    + (autoplay.capturePerformanceLabel
+      ? ` · ${autoplay.capturePerformanceLabel}` : '');
   const abody = $('autoplayRows');
   abody.replaceChildren();
   if (!autoplay.rows.length) {
@@ -166,7 +217,7 @@ function render(report, autoplay) {
   $('export').disabled = false;
   $('copy').disabled = false;
   $('status').textContent =
-    `상태: ${dto.statusLabel} (source: ${report.source}, 주장된 source: ${report.claimedSource})`;
+    `성능 기준: ${dto.statusLabel} (source: ${report.source}, 주장된 source: ${report.claimedSource})`;
   $('summary').textContent = dto.summaryText;
   const prov = report.provenance;
   const neg = report.negativeEvidence;

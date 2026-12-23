@@ -906,4 +906,149 @@ function combinedWrapper(patch = {}) {
     'file read catch checks generation');
 }
 
+// --- 닷 HOLD: render()가 autoplay 전체 상태를 화면에 연결하는지 DOM mock E2E ---
+// 대시보드 인라인 모듈을 그대로 실행한다(import 경로만 file URL로 교체).
+// 정적 문자열 검사가 아니라 run 클릭 → render → 화면 text를 검증한다.
+{
+  const html = readFileSync(new URL(
+    '../tools/device-qa-dashboard.html', import.meta.url), 'utf8');
+  ok(html.includes('id="autoplayStatus"') && html.includes('id="autoplayDetail"'),
+    'dashboard markup has autoplay status/detail elements');
+  const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
+  const srcBase = new URL('../src/dungeon/', import.meta.url).href;
+  let nonce = 0;
+  let exportBlob = null;
+  URL.createObjectURL = (blob) => { exportBlob = blob; return 'blob:mock'; };
+  URL.revokeObjectURL = () => {};
+  class El {
+    constructor() {
+      this.children = []; this._text = ''; this.listeners = {};
+      this.value = ''; this.disabled = false; this.hidden = false;
+      this.className = ''; this.files = [];
+    }
+    get textContent() {
+      return this._text + this.children.map((c) => c.textContent).join(' ');
+    }
+    set textContent(v) { this._text = String(v); this.children = []; }
+    append(...kids) { this.children.push(...kids); }
+    replaceChildren(...kids) { this.children = [...kids]; this._text = ''; }
+    addEventListener(t, f) { (this.listeners[t] ??= []).push(f); }
+    dispatch(t) { for (const f of this.listeners[t] || []) f({ target: this }); }
+    click() { this.dispatch('click'); }
+  }
+  async function loadDashboard() {
+    const els = new Map();
+    const raw = (id) => {
+      if (!els.has(id)) els.set(id, new El());
+      return els.get(id);
+    };
+    const doc = { getElementById: raw, createElement: () => new El() };
+    // 스크립트 핸들러는 전역 document를 참조하므로, 이 화면을 조작하기 전에
+    // 자기 document를 다시 활성화한다(다른 화면 로드가 전역을 바꿔도 안전).
+    const $ = (id) => { globalThis.document = doc; return raw(id); };
+    globalThis.document = doc;
+    const src = script.replaceAll("'../src/dungeon/", `'${srcBase}`)
+      + `\n// dom-mock nonce ${nonce++}`;
+    await import('data:text/javascript;charset=utf-8,'
+      + encodeURIComponent(src));
+    const screen = () => ['status', 'autoplayStatus', 'autoplayDetail',
+      'summary', 'provenance', 'reasons', 'rows', 'autoplayLink',
+      'autoplayRows', 'error'].map((id) => $(id).textContent).join('\n');
+    return { $, screen };
+  }
+  const expectScreen = (h, needles, label) => {
+    const text = h.screen();
+    for (const n of needles) ok(text.includes(n), `${label}: screen shows ${n}`);
+    return text;
+  };
+  const onePass = [{ id: 'enter', index: 0, outcome: 'pass', receiptId: 'r0',
+    required: true, startedAtMs: 0, endedAtMs: 100, reason: null }];
+  const sum1 = { steps: 1, pass: 1, fail: 0, unknown: 0, timeout: 0, cancelled: 0 };
+  const failedNeedles = ['성능 기준:', '미검증 기준 충족',
+    '자동플레이 전체 상태: 실패', 'autoplay 전체 상태: 실패',
+    '주장 status: failed', '실패사유 endReason: isolation-restore-failed',
+    '격리복구 isolationRestoreOk: false', 'stage: teardown', 'scope: isolation'];
+
+  // ① #644 failed + step pass 1/1: 성능 기준충족과 별도로 전체 실패가 보인다
+  const h1 = await loadDashboard();
+  h1.$('evidence').value = J(combinedWrapper({ autoplayReport: autoplayReport({
+    status: 'failed', endReason: 'isolation-restore-failed',
+    isolationRestoreOk: false, isolationEndError: 'restore boom',
+    stage: 'teardown', scope: 'isolation', steps: onePass, summary: sum1 }) }));
+  h1.$('run').click();
+  eq(h1.$('result').hidden, false, 'failed-all-pass result visible');
+  expectScreen(h1, [...failedNeedles, '격리 종료 오류 isolationEndError: restore boom',
+    'startFailure: unknown', 'step 1건', '미검증 step 완료'], 'failed-all-pass');
+  ok(!h1.$('autoplayStatus').textContent.includes('미검증 완료 주장'),
+    'failed-all-pass overall is not completion claim');
+  ok(!h1.$('status').textContent.includes('자동플레이'),
+    'performance line separate from autoplay overall');
+
+  // ② 재판정: 입력 그대로 다시 눌러도 실패 표시 유지
+  h1.$('run').click();
+  expectScreen(h1, failedNeedles, 're-judge');
+
+  // ③ export → 새 화면 재import: 실패/endReason/격리복구/stage/scope 유지
+  exportBlob = null;
+  h1.$('export').click();
+  ok(exportBlob, 'export produced blob');
+  const exportedText = await exportBlob.text();
+  const h2 = await loadDashboard();
+  h2.$('policy').value = exportedText;
+  h2.$('run').click();
+  expectScreen(h2, [...failedNeedles, '원본 아님'], 'export-reimport');
+
+  // ④ autoplay 입력 수정 후 재판정: 낡은 실패가 남지 않고 완료 주장으로 교체
+  h1.$('autoplay').value = J(autoplayReport({
+    status: 'completed', steps: onePass, summary: sum1 }));
+  h1.$('autoplay').dispatch('input');
+  h1.$('run').click();
+  expectScreen(h1, ['자동플레이 전체 상태: 미검증 완료 주장',
+    '실패사유 endReason: unknown'], 'edited-autoplay');
+  ok(!h1.$('autoplayStatus').textContent.includes('실패'),
+    'edited-autoplay stale failure cleared');
+
+  // ⑤ 0-step startFailure: step이 없어도 전체 실패·사유·stage/scope 표시
+  const h3 = await loadDashboard();
+  h3.$('evidence').value = J(combinedWrapper({ autoplayReport: autoplayReport({
+    status: 'failed', startFailure: 'iso-start-boom', isolationError: 'no iso',
+    stage: 'start', scope: 'isolation', steps: [],
+    summary: { steps: 0, pass: 0, fail: 0, unknown: 0, timeout: 0, cancelled: 0 } }) }));
+  h3.$('run').click();
+  expectScreen(h3, ['자동플레이 전체 상태: 실패',
+    'startFailure: iso-start-boom', '격리 오류 isolationError: no iso',
+    'stage: start', 'scope: isolation', 'step 0건'], 'zero-step');
+
+  // ⑥ inner failed vs outer completed: 화면에도 inner 실패가 드러난다
+  const wrap = combinedWrapper();
+  wrap.autoplayReport = autoplayReport({ status: 'completed' });
+  wrap.devqaReport = { ...devqaSha(), autoplayReport: autoplayReport({
+    rawCaptureRef: null, status: 'failed',
+    endReason: 'isolation-restore-failed', isolationRestoreOk: false,
+    stage: 'teardown', scope: 'isolation' }) };
+  const h4 = await loadDashboard();
+  h4.$('autoplay').value = J(wrap);
+  h4.$('run').click();
+  expectScreen(h4, failedNeedles, 'inner-failed');
+
+  // ⑦ 중단/미완료 분류도 전체 상태 줄에 그대로 표시
+  const h5 = await loadDashboard();
+  h5.$('evidence').value = J(combinedWrapper({ autoplayReport: autoplayReport({
+    status: 'cancelled', cancelled: true, endReason: 'user-cancelled',
+    stage: 'combat', scope: 'run', steps: onePass, summary: sum1 }) }));
+  h5.$('run').click();
+  expectScreen(h5, ['자동플레이 전체 상태: 중단 (취소)',
+    '실패사유 endReason: user-cancelled', 'cancelled: true',
+    'stage: combat', 'scope: run'], 'cancelled');
+  const h6 = await loadDashboard();
+  h6.$('evidence').value = J(combinedWrapper({ autoplayReport: autoplayReport({
+    status: 'running', stage: 'combat', scope: 'run',
+    steps: [{ id: 'enter', index: 0, outcome: 'unknown', receiptId: null,
+      required: true, startedAtMs: 0, endedAtMs: 10, reason: null }],
+    summary: { steps: 1, pass: 0, fail: 0, unknown: 1, timeout: 0, cancelled: 0 } }) }));
+  h6.$('run').click();
+  expectScreen(h6, ['자동플레이 전체 상태: 미완료 (unknown)',
+    '실패사유 endReason: unknown', 'stage: combat'], 'incomplete');
+}
+
 console.log(`device_qa_consolidated_v1 QA: ${checks}/${checks} passed`);
