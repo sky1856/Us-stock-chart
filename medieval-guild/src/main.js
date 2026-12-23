@@ -49,6 +49,17 @@ function bootError(err, kind = 'load') {
     <small>${String((err && err.message) || err)}</small></div>`;
 }
 
+/* v90 — 첫 진입 부트 카드 정리: 구버전 '심연의 상인' 표기와 개발 스택 로그 문구(Three.js · WebGL)를
+ *  index.html 정적 마크업에서도 같은 현재 게임 문구로 교체했고, 캐시된 옛 HTML 로 부팅하는 경우까지 막도록
+ *  부팅 시 1회 refreshBootCard() 로 확인한다(중복 호출 없음). */
+function refreshBootCard() {
+  if (typeof document === 'undefined') return;
+  const card = document.querySelector ? document.querySelector('#boot .sw-boot-card') : null;
+  if (card) card.innerHTML = '<b>다크 솔트를 펼치는 중</b><span>DARK SALT — 잿빛 소금과 피의 채무</span>';
+  const worldEl = document.getElementById ? document.getElementById('world') : null;
+  if (worldEl) worldEl.setAttribute('aria-label', '다크 솔트 3D 월드');
+}
+
 async function main() {
   let balance, content;
   try {
@@ -210,4 +221,5 @@ async function main() {
 }
 
 
+refreshBootCard();
 main();

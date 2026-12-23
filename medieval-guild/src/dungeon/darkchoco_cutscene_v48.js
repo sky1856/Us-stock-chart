@@ -95,7 +95,7 @@ const RAW_SEQUENCES = [
     ],
     subtitles: [
       { at: 0.5, dur: 2.9, speaker: '나레이션', speakerId: 'narrator', text: '검은 소금이 잠든 새벽, 아르덴 성의 성소가 금빛으로 물들었다.' },
-      { at: 3.6, dur: 3.0, speaker: '초코 여신', speakerId: 'choco_goddess', text: '잠에서 깨어난 아이야. 네 아비의 빚은 아직 끝나지 않았다.' },
+      { at: 3.6, dur: 3.0, speaker: '초코 여신', speakerId: 'choco_goddess', text: '잠에서 깨어난 아이야. 네 아비의 저주는 아직 끝나지 않았다.' },
       { at: 6.8, dur: 2.9, speaker: '초코 여신', speakerId: 'choco_goddess', text: '나의 축복을 받아라. 잿빛 성문 너머, 검은 소금의 진실이 너를 기다린다.' },
     ],
   },
@@ -111,7 +111,7 @@ const RAW_SEQUENCES = [
       { t: 8.6, pos: [8.4, 4.4, 6.8], look: [0.0, 2.4, 0.0], fov: 46, ease: 'smoothstep', shake: 0.0, roll: 0.0 },
     ],
     subtitles: [
-      { at: 0.4, dur: 2.8, speaker: '아셀', speakerId: 'asel', text: '아버지의 빚은 3,000 은화. 장부의 마지막 장은 찢겨 있었다.' },
+      { at: 0.4, dur: 2.8, speaker: '아셀', speakerId: 'asel', text: '아버지가 남긴 마지막 기록. 잿빛 성소의 봉인이 흔들리고 있었다.' },
       { at: 3.4, dur: 2.5, speaker: '리아', speakerId: 'ria', text: '검은 소금을 먹은 광부들이… 사라지고 있어요.' },
       { at: 6.1, dur: 2.3, speaker: '코르반', speakerId: 'korban', text: '잿빛 성문을 넘어라. 심연의 균열 너머에 답이 있다.' },
     ],

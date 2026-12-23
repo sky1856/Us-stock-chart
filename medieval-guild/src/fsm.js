@@ -52,13 +52,15 @@ export const TRANSITIONS = Object.freeze({
   MARKET: {
     BUY: 'MARKET', SELL: 'MARKET', BUY_RUMOR: 'MARKET',
     PLAN_ROUTE: 'ROUTE', CLOSE_MARKET: 'HUB',
+    // v90(DOT ③) — 구 무역 단계에 남은 구세이브 → 거점 마을 명시적 마이그레이션
+    LEGACY_TO_VILLAGE: 'DUNGEON',
   },
   // 목적지 화면에서도 다시 고를 수 있고(PLAN_ROUTE), 시장을 잠깐 열 수 있다(OPEN_MARKET).
-  ROUTE: { PICK_ROUTE: 'TRANSIT', BACK: 'MARKET', PLAN_ROUTE: 'ROUTE', OPEN_MARKET: 'MARKET' },
-  TRANSIT: { ADVANCE: 'TRANSIT', RESOLVE_EVENT: 'TRANSIT', START_COMBAT: 'COMBAT', ENTER_DUNGEON: 'DUNGEON' },
+  ROUTE: { PICK_ROUTE: 'TRANSIT', BACK: 'MARKET', PLAN_ROUTE: 'ROUTE', OPEN_MARKET: 'MARKET', LEGACY_TO_VILLAGE: 'DUNGEON' },
+  TRANSIT: { ADVANCE: 'TRANSIT', RESOLVE_EVENT: 'TRANSIT', START_COMBAT: 'COMBAT', ENTER_DUNGEON: 'DUNGEON', LEGACY_TO_VILLAGE: 'DUNGEON' },
   // 위험 조우·유적 탐사 시 펼쳐지는 턴제 전술 전투. 종료되면 원래 단계(TRANSIT/HUB)로 돌아간다.
-  COMBAT: { COMBAT_ACTION: 'COMBAT' },
-  SETTLE: { CONFIRM_SETTLEMENT: 'SETTLE', NEXT_TURN: 'HUB' },
+  COMBAT: { COMBAT_ACTION: 'COMBAT', LEGACY_TO_VILLAGE: 'DUNGEON' },
+  SETTLE: { CONFIRM_SETTLEMENT: 'SETTLE', NEXT_TURN: 'HUB', LEGACY_TO_VILLAGE: 'DUNGEON' },
   // 심연 던전 — 3D 실시간 핵앤슬래시. 원정(run)이 끝나면 returnPhase(HUB/TRANSIT)로 돌아간다.
   DUNGEON: {
     DUNGEON_KILL: 'DUNGEON', DUNGEON_PICKUP: 'DUNGEON', DUNGEON_DESCEND: 'DUNGEON',
@@ -101,6 +103,7 @@ const RPG_INTENTS = new Set(['BUY_GEAR', 'SELL_GEAR', 'EQUIP_GEAR', 'ACCEPT_QUES
   'ENTER_DUNGEON', 'DUNGEON_KILL', 'DUNGEON_PICKUP', 'DUNGEON_DESCEND', 'DUNGEON_VICTORY', 'DUNGEON_NEXT_RUN', 'DUNGEON_DEFEAT', 'DUNGEON_EXIT',
   'DUNGEON_EQUIP', 'DUNGEON_UNEQUIP', 'DUNGEON_SALVAGE', 'DUNGEON_WARP', 'DUNGEON_TO_VILLAGE', 'DUNGEON_INN', 'DUNGEON_BUY_POTION', 'DUNGEON_ENTER_FIELD',
   'DUNGEON_HIRE', 'DUNGEON_TOGGLE_ALLY', 'DUNGEON_STORY_SEEN', 'DUNGEON_STORY_CHOICE',
+  'LEGACY_TO_VILLAGE',
   'DUNGEON_ENHANCE', 'DUNGEON_CRAFT', 'DUNGEON_SOCKET_GEM', 'DUNGEON_EXTRACT_GEM',
   'GUILD_UPGRADE', 'GUILD_BESTIARY_CLAIM', 'GUILD_ORB_USE', 'GUILD_PASSIVE_ALLOCATE', 'GUILD_PASSIVE_REFUND', 'GUILD_PASSIVE_RESET',
   'GUILD_GEM_LINK', 'GUILD_GEM_UNLINK', 'GUILD_ABYSS_RIFT',
@@ -1194,6 +1197,11 @@ export function can(state, intent, ctx) {
       if (act.type === 'skill' && act.skill && !Combat.COMBAT_SKILLS.includes(act.skill)) return { ok: false, reason: '없는 파트너 스킬입니다.' };
       return { ok: true };
     }
+    case 'LEGACY_TO_VILLAGE': {
+      // 구 무역 단계(MARKET/ROUTE/TRANSIT/COMBAT/SETTLE)에서만 허용되는 명시적 마이그레이션.
+      if (!['MARKET', 'ROUTE', 'TRANSIT', 'COMBAT', 'SETTLE'].includes(state.phase)) return { ok: false, reason: '이전 여정 단계의 저장이 아닙니다.' };
+      return { ok: true };
+    }
     case 'ENTER_DUNGEON': {
       // ?v=89 (M10) — 3층 보스 레이드 직행(ENTER_DUNGEON raid:true, 3층)도 같은 ACT 잠금 validator 로 차단한다(HUB·TRANSIT 어느 단계에서 보내도).
       // (거점·의뢰·조우 입장은 1층/0층이라 잠금 대상이 아니다. 해금 원천은 b5.townField 하나.)
@@ -1585,9 +1593,19 @@ export function reduce(state, intent, ctx) {
       s.rumorShop = Rumors.rollShop(s, ctx, rng);
       s.offers = rollOffers(s, ctx, rng);
       s.rumors.push(Events.grantRumor(s, 'fact', ctx, rng));
-      pushLedger(s, '[턴 01] 아버지의 장부 첫 장 — 확답 1건을 손에 넣었다', { kind: 'story', net: 0 });
+      pushLedger(s, '[턴 01] 잿빛 성소의 첫 기록 — 검은 소금의 저주가 깨어났다', { kind: 'story', net: 0 });
       effects.push({ type: 'SFX', id: 'paper' });
       break;
+    }
+    case 'LEGACY_TO_VILLAGE': {
+      // v90 보완(DOT ③) — 구 무역 단계에 머문 구세이브를 원장(state.ledger)·자산(은화·화물·창고·장비·rpg)은
+      //  그대로 보존한 채 실제 거점 마을(DUNGEON · village, 0층 아르덴 성 거점)로 안전 복귀시킨다.
+      //  TITLE 전용 START_GAME(can=false)을 거치지 않는 명시적 마이그레이션 인텐트.
+      s.phase = 'HUB';
+      s.trip = null; s.event = null; s.dest = null; s.settleResult = null; s.settleChoice = null;
+      const sub = reduce(s, { type: 'ENTER_DUNGEON', village: true }, ctx);
+      if (!sub.ok) return { ok: false, reason: sub.reason, state };
+      return { ok: true, state: sub.state, effects: [{ type: 'TOAST', text: '아르덴 성 거점으로 복귀했습니다 — 진행과 자산은 그대로 보존됩니다.' }, ...sub.effects] };
     }
     case 'OPEN_MARKET':
       s.phase = 'MARKET';
@@ -1784,8 +1802,8 @@ export function reduce(state, intent, ctx) {
         s.phase = 'ENDING';
         s.ending = {
           id: 'cleared',
-          title: '빚의 장부가 닫혔다',
-          body: '15번의 계절 안에 3,000 은화가 사라졌다. 남은 것은 아버지의 장부 한 권과, 당신의 이름으로 쓰인 새 장부 한 권이다.',
+          title: '심연의 저주가 잠들었다',
+          body: '15번의 계절이 지나는 동안 검은 소금의 저주가 잦아들었다. 남은 것은 아버지가 남긴 기록 한 권과, 당신의 이름으로 새로 쓰인 잿빛 길드의 연대기다.',
           trust: s.trust,
         };
         s.ending.verdict = buildVerdict(s, ctx);
@@ -3852,10 +3870,10 @@ function endTurn(s, ctx, rng, effects, isRest) {
       ? {
           id: 'bankrupt',
           title: '열다섯 번째 계절',
-          body: '빚은 남았고, 채권자는 기다리지 않았다. 장부는 압수되었고 마지막 장은 여전히 찢겨 있다. 아버지가 끝난 자리에서 당신도 끝났다.',
+          body: '저주는 끝나지 않았고, 잿빛 성소는 무너졌다. 아버지가 남긴 기록은 마지막 장에서 찢긴 채, 당신의 이름은 심연에 삼켜졌다.',
           trust: s.trust,
         }
-      : { id: 'cleared', title: '빚의 장부가 닫혔다', body: '15번의 계절 안에 빚이 사라졌다.', trust: s.trust };
+      : { id: 'cleared', title: '심연의 저주가 잠들었다', body: '15번의 계절 안에 검은 소금의 저주가 잦아들었다.', trust: s.trust };
     s.ending.verdict = buildVerdict(s, ctx);
     effects.push({ type: 'SFX', id: 'ending' });
     return;

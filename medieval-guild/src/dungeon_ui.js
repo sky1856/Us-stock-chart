@@ -812,7 +812,7 @@ function handleAction(act, data) {
 function b6NowMs() { const g = GuildModules.guildOf(s()); return 10000 + Math.floor(Number(g.b6 && g.b6.seq ? g.b6.seq.event : 0) || 0) * 1000 + 500; }
 
 /* ── Batch 3 — 액트 지도(디아블로2식 웨이포인트) · 가로 모드 안내 ────────────
- * 소금·마차 턴제(세계지도·상인 거래) UI는 제거했다. 상단 🗺️ 액트 지도 버튼과 상인 거래소 시설이
+ * 소금·마차 턴제(세계지도·상인 거래) UI는 제거했다. 상단 🗺️ 액트 지도 버튼과 길드 보급소 시설이
  * 이 패널을 열고, 지도 위 4개 액트 랜드마크 웨이포인트 핀을 탭하면 즉시 해당 던전/균열로 출정한다. */
 function openActMap() {
   closeDrawer();
@@ -1010,7 +1010,7 @@ function interactVillage(id) {
   if (!isOpen() || s().phase !== 'DUNGEON') return;
   if (id === 'forge') toggleDrawer('equip', true);
   else if (id === 'alchemist') { modal = { type: 'alchemist' }; renderModal(); }
-  else if (id === 'merchant') openActMap(); // 상인 거래소 → 액트 지도(웨이포인트) 안내
+  else if (id === 'merchant') openActMap(); // 길드 보급소 → 액트 지도(웨이포인트) 안내
   else if (id === 'board') { toggleDrawer('guild', true); env.toast?.('길드 게시판 — [길드] 탭에서 세력 의뢰·시즌 시련·도감을 확인하세요'); }
   else if (id === 'campfire') { env.dispatch({ type: 'DUNGEON_INN' }); requestAdvice(); }
   else if (id === 'merc') { modal = { type: 'tavern' }; renderModal(); }
@@ -1246,7 +1246,7 @@ function onHud(h) {
     if (h.isVillage) {
       els.quest.innerHTML = `<div class="dg-q-head"><span>거점 · 아르덴 성</span><span class="dg-q-hr"><em>SAFEHAVEN</em><button type="button" class="dg-q-toggle" data-dg-q="1" aria-label="안내 박스 접기/펼치기">▾</button></span></div>
         <p>시설에 다가가거나 클릭해 상호작용하세요.</p>
-        <ul class="dg-q-list"><li>🔨 대장간 · ⚗ 연금술사 · ⚖ 상인 거래소</li><li>📜 의뢰 게시판 · 🛡 용병 길드 · 🔥 모닥불</li><li>🌀 심연의 규열 포탈 — 1·2·3층 · 균열</li></ul>`;
+        <ul class="dg-q-list"><li>🔨 대장간 · ⚗ 연금술사 · ⚖ 길드 보급소</li><li>📜 의뢰 게시판 · 🛡 용병 길드 · 🔥 모닥불</li><li>🌀 심연의 규열 포탈 — 1·2·3층 · 균열</li></ul>`;
     } else if (h.isBoss) {
       // ?v=89 (L4) — 보스 격파 후 h.boss 가 null 이 되어도 광폭화 항목 완료(✔)를 유지한다.
       const eg = Act1FixV89.enrageChecklistState(!!h.bossDefeated, !!(h.boss && h.boss.enraged));

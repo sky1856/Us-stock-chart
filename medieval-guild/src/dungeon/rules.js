@@ -734,9 +734,9 @@ export function clearTargetForRun(run) {
 export const VILLAGE_FACILITIES = Object.freeze([
   // v4.5 — 큰 실사 마을(성역 ±27×±21 · 고대 석판 광장 타원 ≈36×28m · 중심 초코 여신 성소(0,0)) 기준 재배치.
   //   모든 시설 id(forge/alchemist/merchant/board/campfire/merc/portal/arena/stash/cube/appraise/gate) 계약 유지.
-  Object.freeze({ id: 'forge', name: '대장간', sub: '장비 · 분해', icon: '🔨', x: -10.8, z: -5.9, r: 1.5, hint: '장비 상점 · 장착 · 분해' }),
+  Object.freeze({ id: 'forge', name: '대장간', sub: '장비 · 분해', icon: '🔨', x: -10.8, z: -5.9, r: 1.5, hint: '장비 가방 · 장착 · 분해' }),
   Object.freeze({ id: 'alchemist', name: '연금술사', sub: '물약 노점', icon: '⚗', x: 9.0, z: 4.2, r: 1.3, hint: '물약 보충 · 전투 영약' }),
-  Object.freeze({ id: 'merchant', name: '상인 거래소', sub: '세계지도 무역', icon: '⚖', x: 11.2, z: 9.0, r: 1.7, hint: '세계지도 · 시세 · 빚 상환' }),
+  Object.freeze({ id: 'merchant', name: '길드 보급소', sub: '길드 원정 · 보급', icon: '⚖', x: 11.2, z: 9.0, r: 1.7, hint: '길드 원정 지도 · 아즈고라스 토벌' }),
   Object.freeze({ id: 'board', name: '길드 의뢰 게시판', sub: '현상수배 · 유적 · 호위', icon: '📜', x: -13.2, z: 11.2, r: 1.2, hint: '길드 의뢰 수락 · 보상 정산' }),
   Object.freeze({ id: 'campfire', name: '모닥불 & 여관', sub: '휴식 · 동료 대화', icon: '🔥', x: -10.6, z: 5.6, r: 1.6, hint: '파티 회복 · 동료들의 조언' }),
   Object.freeze({ id: 'merc', name: '용병 길드', sub: '선술집 · 동료 영입', icon: '🛡', x: 8.0, z: -5.4, r: 1.5, hint: '용병 영입 · 동행 편성 (최대 3인)' }),
@@ -770,7 +770,7 @@ export const VILLAGE = Object.freeze({
     Object.freeze({ x: 16.0, z: -16.8, r: 1.2 }), // 마을 창고
     Object.freeze({ x: 19.0, z: 10.2, r: 1.0 }), // 호라드릭 큐브
     Object.freeze({ x: -17.2, z: 13.0, r: 1.1 }), // 유물 감정소
-    Object.freeze({ x: 11.2, z: 9.2, r: 1.2 }), // 상인 마차
+    Object.freeze({ x: 11.2, z: 9.2, r: 1.2 }), // 보급 마차
     Object.freeze({ x: -13.2, z: 11.2, r: 0.6 }), // 의뢰 게시판
   ]),
   // v4.7 — 회전 박스(OBB) 장애물: town_v45 주점/여관(13,-9 · ry -0.965 · w×d + 기단) 회전 벽 모서리·뒤쪽 통과 방지
