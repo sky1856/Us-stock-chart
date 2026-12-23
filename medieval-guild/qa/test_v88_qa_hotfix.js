@@ -9,7 +9,7 @@
 // 4) M3/M4/M5: 내부 키 정리(charm_annihilus · boss_defeat:blood_lord · act1_ending · 콤보 실패 토스트),
 //    장비 이름 통일(noviceName) · 장착 장비 자기 비교 제거 · 단건 분해 1단계 확인.
 // 5) 뮤즈 #574 자동 검토 권고 2건: bridge debug wiringVersion 분리 · v87CollectMarkerBlockers 주기 캐시.
-// 6) index.html: main.js?v=88.
+// 6) index.html: main.js?v=88 or later.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -114,7 +114,11 @@ const between = (src, start, end) => {
 }
 
 /* ── 6) 캐시 버전 ── */
-check('index.html: main.js?v=88', /src="\.\/src\/main\.js\?v=88"/.test(idx));
+// v89 — 캐시 버전은 이후 버전(?v=89…)으로 범프될 수 있으므로 "88 이상"을 확인한다.
+{
+  const vM = idx.match(/src="\.\/src\/main\.js\?v=(\d+)"/);
+  check('index.html: main.js?v=88 or later', !!vM && Number(vM[1]) >= 88);
+}
 
 console.log('\n' + (fail === 0 ? 'ALL PASS' : 'FAILED') + ' — PASS ' + pass + ' / FAIL ' + fail);
 process.exit(fail === 0 ? 0 : 1);
