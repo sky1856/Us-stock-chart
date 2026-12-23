@@ -12,6 +12,9 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 // v4.8.3 (?v=79) — 아트 폴리시: 이끼·GPU풀·모서리 림·FXAA+감성 그레이드 · iOS LDR FXAA 파이프라인
 import * as TownArtV48 from './dungeon/town_art_polish_v48.js';
 import * as Rules from './dungeon/rules.js';
+// ?v=89 — 입장 안전 반경·유예·어글 반경(순수 모듈) · 오버레이 일시정지 frozen 판정(순수 모듈)
+import * as EntrySafety from './dungeon/entry_safety_v49.js';
+import { resolveEngineFrozen } from './dungeon/ui_pause_gate_v49.js';
 import * as Physics from './dungeon/physics3d.js';
 import * as ShaderFx from './dungeon/shader_fx.js';
 import { createForge } from './dungeon/asset_forge.js';
@@ -1751,16 +1754,19 @@ export function createDungeon(canvas, opts = {}) {
         V48.markerLayer.appendChild(el); V48.markerEls.push(el);
       }
       const blockers = v87CollectMarkerBlockers().slice();
+      const _nowM = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
       for (let i = 0; i < V48.markerEls.length; i += 1) {
         const el = V48.markerEls[i]; const m = ms[i];
         if (!m || !m.visible || !(m.showLabel || m.showDistance)) { if (el.style.display !== 'none') el.style.display = 'none'; continue; }
         el.style.display = 'block';
         el.style.opacity = String(Math.max(0.25, m.opacity == null ? 1 : m.opacity));
         const txt = m.label + (m.showDistance && m.distanceText ? ' · ' + m.distanceText : '');
-        if (el.textContent !== txt) el.textContent = txt;
+        if (el.textContent !== txt) { el.textContent = txt; el._mW = 0; }
+        // ?v=89 — 렌더 루프 성능: 마커 텍스트가 바뀔 때만 실측, 400ms 주기로 재측정(매 프레임 offsetWidth 레이아웃 읽기 제거)
+        if (!el._mW || !el._mAt || _nowM - el._mAt > 400) { el._mW = el.offsetWidth || 1; el._mH = el.offsetHeight || 1; el._mAt = _nowM; }
         const sx = m.screenX;
         let sy = m.screenY;
-        const mw = el.offsetWidth || 0, mh = el.offsetHeight || 0;
+        const mw = el._mW || 0, mh = el._mH || 0;
         const hitAt = (x, y) => {
           const l = x - mw / 2, r = x + mw / 2, t = y - mh / 2, b = y + mh / 2;
           for (let bi = 0; bi < blockers.length; bi += 1) {
@@ -3759,6 +3765,13 @@ export function createDungeon(canvas, opts = {}) {
   let active = false, raf = 0, lastT = 0, time = 0, frames = 0, renders = 0;
   let lastState = null;
   let currentRunId = null, currentFloor = 0, frozen = true, died = false;
+  // ?v=89 — 오버레이 일시정지(uiPaused) · 컷신/브리지 강제 정지(forcedFrozen) · 입장 유예 게이트(entryGate)
+  let uiPaused = false, forcedFrozen = false, lastPlayerAttackT = -99, entryGate = null;
+  function applyFrozenFromFlags() {
+    const run = lastState && lastState.rpg && lastState.rpg.dungeon ? lastState.rpg.dungeon.activeRun : null;
+    frozen = resolveEngineFrozen({ uiPaused, forced: forcedFrozen, died, victory: !!(run && run.victory), defeated: !!(run && run.defeated) });
+    return frozen;
+  }
   let rt = null, stats = null, statsKey = '';
   let playerObj = { x: 0, z: 8, vx: 0, vz: 0, faceX: 0, faceZ: -1, walk: 0, invuln: 0, anim: { atk: 0, whirl: 0, smash: 0, dash: 0, roar: 0, hurt: 0 }, moveSlow: createMoveSlow() };
   let dash = null;
@@ -4334,7 +4347,8 @@ export function createDungeon(canvas, opts = {}) {
   function pickThreat(x, z) {
     let best = null, score = -Infinity;
     for (const en of enemies) {
-      if (!en.alive) continue;
+      // ?v=89 — 아군(리아·코르반)은 이미 깨어난(en.aggro) 적만 교전한다. 아직 잠든 적에게 먼저 달려가 깨우지 않는다.
+      if (!en.alive || !en.aggro) continue;
       const d = Math.hypot(en.x - x, en.z - z);
       const s = (en.def.boss ? 100 : en.def.elite ? 30 : 0) + en.hp * 0.1 - d * 0.6;
       if (s > score) { score = s; best = en; }
@@ -4701,7 +4715,7 @@ export function createDungeon(canvas, opts = {}) {
         radius: def.radius || 0.55, cd: vrange(0.4, 1.3), windup: 0, windupKind: null, walk: vr() * 6, flash: 0, deathT: 0,
         stagger: 0, enraged: false, summoned: false, actionCd: 2.2, targetX: sp.x, targetZ: sp.z, strafe: vr() < 0.5 ? 1 : -1,
         aiState: 'spawn', targetId: 'player', marked: 0, charge: null, chargeCd: 4.5 + vr() * 2, aggroT: 0, recovery: 0,
-        elapsedT: 0, raidPhase: 1, raidTurn: 0, raidPattern: null, raidDmg: null,
+        aggro: false, elapsedT: 0, raidPhase: 1, raidTurn: 0, raidPattern: null, raidDmg: null,
       };
       // 어그로 — 일부 적은 파티 아군을 노린다.
       if (!def.boss && vr() < 0.4) en.targetId = vr() < 0.55 ? 'korban' : 'lia';
@@ -4728,6 +4742,8 @@ export function createDungeon(canvas, opts = {}) {
     allyRosterSig = allyRosterSigOf(lastState);
     // 플레이어 위치
     playerObj.x = nextCfg.playerStart.x; playerObj.z = nextCfg.playerStart.z;
+    entryGate = EntrySafety.createEntryGate(nextCfg, playerObj.x, playerObj.z);
+    lastPlayerAttackT = -99;
     // Batch 6 — 온보딩 첫 시작은 마을 성문 바로 안쪽(여신 앞 외곽 출발점)
     if (nextCfg.isVillage && lastState && lastState.rpg && lastState.rpg.guild && lastState.rpg.guild.b6 && lastState.rpg.guild.b6.tutorial) {
       const tut0 = lastState.rpg.guild.b6.tutorial;
@@ -4747,7 +4763,7 @@ export function createDungeon(canvas, opts = {}) {
     camTarget.set(playerObj.x * 0.55, 0, playerObj.z * 0.42 - 0.8);
     camPos.set(playerObj.x, 21.5, playerObj.z + 18.0);
     resetCameraView(true); camView.outdoor = !!(nextCfg && (nextCfg.isVillage || nextCfg.isField));
-    frozen = false; died = false; victoryFxDone = false;
+    died = false; forcedFrozen = false; victoryFxDone = false; applyFrozenFromFlags();
     teleRoot.visible = true;
   }
 
@@ -4954,6 +4970,7 @@ export function createDungeon(canvas, opts = {}) {
       return res;
     }
     rt = res.runtime;
+    lastPlayerAttackT = time; // ?v=89 — 플레이어가 먼저 공격하면 입장 유예 즉시 해제
     const sk = res.skill;
     const cs = classDefs[skillId] || null;
     const fx = cs ? cs.fx : skillId;
@@ -5311,6 +5328,10 @@ export function createDungeon(canvas, opts = {}) {
   /* ── 적 피해·처치·플레이어 피해 ─────────────────────── */
   function damageEnemy(en, mult, { source = 'attack', fixedCrit = false, atkOverride = null, markedBonus = 0.15 } = {}) {
     if (!en.alive || !rt) return;
+    // ?v=89 — 먼저 때리면 입장 유예 즉시 해제 + 해당 몹 어글 확정
+    en.aggro = true;
+    if (entryGate) entryGate.unlocked = true;
+    lastPlayerAttackT = time;
     const buff = Rules.attackBuff(rt, time);
     const atk = (atkOverride != null ? atkOverride : rt.stats.atk) * buff * (lastState && lastState.rpg && lastState.rpg.dungeon && lastState.rpg.dungeon.activeRun && lastState.rpg.dungeon.activeRun.elixirUsed ? 1.15 : 1);
     // 상태와 무관한 연출용 결정론 rng(시간 기반 시드)
@@ -5629,6 +5650,16 @@ export function createDungeon(canvas, opts = {}) {
       if (en.flash > 0) { en.flash -= animStep; en.model.body.scale.setScalar((en.model.baseScale || 1) * (1 + Math.max(0, en.flash) * 0.5)); }
       else if (en.model.baseScale && Math.abs(en.model.body.scale.x - en.model.baseScale) > 0.02) en.model.body.scale.setScalar(lerp(en.model.body.scale.x, en.model.baseScale, Math.min(1, animStep * 14)));
       if (en.stagger > 0) { en.stagger -= dt; }
+      // ?v=89 — 입장 유예(2초)·어글(감지) 반경: 깨어나지 않은 몹은 제자리 대기하며 추격·공격하지 않는다.
+      //   플레이어가 먼저 공격(attackHeld·스킬)하거나 안전 반경 밖으로 나가면 유예는 즉시 해제된다.
+      if (entryGate) EntrySafety.updateEntryGate(entryGate, dt, playerObj.x, playerObj.z, attackHeld || (time - lastPlayerAttackT) < 0.25);
+      if (EntrySafety.shouldAggro(en, dist, entryGate, EntrySafety.aggroRadiusFor(def, en.type))) en.aggro = true;
+      if (!en.aggro) {
+        en.aiState = 'spawn';
+        en.model.group.position.set(en.x, 0, en.z);
+        if (en.aggroT > 0) en.aggroT -= dt;
+        continue;
+      }
       // 보스 특수 패턴
       if (def.boss) { updateBoss(en, dt, dx, dz, dist); continue; }
       // 이동/공격
@@ -6700,7 +6731,7 @@ export function createDungeon(canvas, opts = {}) {
       village: cfg.isVillage ? villageFacilities.map((f) => ({ id: f.id, name: f.name, sub: f.sub, icon: f.icon, hint: f.hint, x: f.x, z: f.z, y: f.y, near: f.near })) : null,
       enemiesAlive: enemies.filter((e) => e.alive).length,
       dropsOnGround: dropObjs.size,
-      frozen, died, time,
+      frozen, uiPaused, died, time, entryGate: entryGate ? { graceT: +entryGate.graceT.toFixed(2), unlocked: !!entryGate.unlocked } : null,
     };
   }
 
@@ -6835,7 +6866,7 @@ export function createDungeon(canvas, opts = {}) {
     refreshAllies(state);
     // 승리/패배 시 정지
     if (run.victory || run.defeated) { frozen = true; telemetry.active = false; }
-    else if (!died) frozen = false;
+    else if (!died) frozen = resolveEngineFrozen({ uiPaused, forced: forcedFrozen, died });
   }
 
   function enter(state) {
@@ -7135,7 +7166,10 @@ export function createDungeon(canvas, opts = {}) {
     getCameraView() { return { yawDeg: camInfo.yawDeg, userYawDeg: +(camView.yaw * 180 / Math.PI).toFixed(2), userPitchDeg: +(camView.pitch * 180 / Math.PI).toFixed(2), pitchDeg: camInfo.pitchDeg, dist: +camInfo.dist.toFixed(2), distM: +camView.distM.toFixed(3), rotating: !!camView.dragging, yawVel: +camView.yawVel.toFixed(3) }; },
     resetCameraView() { camReset(false); return true; },
     zoomCamera(factor) { camApplyZoom(+factor || 1); return camView.distM; },
-    setFrozen(v) { frozen = !!v; },
+    setFrozen(v) { forcedFrozen = !!v; applyFrozenFromFlags(); },
+    // ?v=89 — 오버레이(모달·컷신·드로어·설정 시트) 열림 동안 엔진 update(dt) 동결. 닫히면 즉시 재개.
+    setUiPaused(v) { uiPaused = !!v; applyFrozenFromFlags(); return uiPaused; },
+    getUiPaused() { return uiPaused; },
     /** Batch 5 — 🤖 자동 사냥 토글. 마을에서는 무시된다. */
     setAutoHunt(v) { autoHunt = !!v && !(cfg && cfg.isVillage); return autoHunt; },
     isAutoHunt() { return autoHunt; },
@@ -7282,6 +7316,6 @@ export function createDungeon(canvas, opts = {}) {
     enemies: enemies.filter((e) => e && e.alive && e.model && e.model.group).slice(0, 3).map((e) => ({ group: e.model.group, body: e.model.body || null, model: e.model, x: e.x, z: e.z })),
     npcs: (villageNpcs || []).filter((n) => n && n.group && n.isActor3D).map((n) => ({ role: n.kind || n.role || null, kind: n.kind || null, group: n.group, body: n.body || null, model: n, x: n.x, z: n.z })),
   });
-  try { Act1BridgeV48.initAct1FullBridge({ THREE, api, camera, scene, camClamp: V48.camClamp, getActors: getActorsV49, getHud: () => makeHudSnapshot(), getSnap: () => { const run = lastState && lastState.rpg && lastState.rpg.dungeon ? lastState.rpg.dungeon.activeRun : null; return { floor: cfg.floor, field: run && run.field != null ? run.field : null, isVillage: !!cfg.isVillage, isBoss: !!cfg.isBoss, playerX: playerObj.x, playerZ: playerObj.z, boss: boss ? { x: boss.x, z: boss.z, alive: !!boss.alive, hp: boss.hp, maxHp: boss.maxHp, hpPct: boss.maxHp ? boss.hp / boss.maxHp : 0, enraged: !!boss.enraged } : null, enemiesAlive: enemies.filter((e) => e.alive).length, frozen, runId: currentRunId }; }, setFrozen: (v) => { frozen = !!v; } }); } catch (e) { console.warn('[act1-bridge] init 실패', e); }
+  try { Act1BridgeV48.initAct1FullBridge({ THREE, api, camera, scene, camClamp: V48.camClamp, getActors: getActorsV49, getHud: () => makeHudSnapshot(), getSnap: () => { const run = lastState && lastState.rpg && lastState.rpg.dungeon ? lastState.rpg.dungeon.activeRun : null; return { floor: cfg.floor, field: run && run.field != null ? run.field : null, isVillage: !!cfg.isVillage, isBoss: !!cfg.isBoss, playerX: playerObj.x, playerZ: playerObj.z, boss: boss ? { x: boss.x, z: boss.z, alive: !!boss.alive, hp: boss.hp, maxHp: boss.maxHp, hpPct: boss.maxHp ? boss.hp / boss.maxHp : 0, enraged: !!boss.enraged } : null, enemiesAlive: enemies.filter((e) => e.alive).length, frozen, runId: currentRunId }; }, setFrozen: (v) => { forcedFrozen = !!v; applyFrozenFromFlags(); } }); } catch (e) { console.warn('[act1-bridge] init 실패', e); }
   return api;
 }

@@ -8,6 +8,8 @@ import { rpgOf, xpProgress } from './rpg/progression.js';
 import * as GuildModules from './dungeon/guild_modules.js';
 import { silverInt } from './format.js';
 import { skillIconSvg } from './dungeon/skill_icons.js';
+// ?v=89 — 오버레이(모달·컷신·드로어·설정 시트) 열림 동안 엔진 일시정지 게이트(순수 모듈)
+import { isBlockingOverlayOpen } from './dungeon/ui_pause_gate_v49.js';
 // ⚔️ 가방(장비) 3D 회전 영웅 뷰어 v2 — 실제 3D 영웅(hero3d_v43) + 6.5~7등신 비율 리거 + v4.6 자체 화염·오라 셰이더
 import { createEquipViewer3D } from './dungeon/equip_viewer_3d.js';
 // 🎒 고딕 RPG 가방 UI(v49) — 3D 영웅 '실제 장착 외형' 오버레이 + 등급/방패 기준표
@@ -65,6 +67,24 @@ let vlabelThrottle = 0;
 let banterBusy = false;
 let cutsceneSeen = new Set();
 let currentRunId = null;
+// ?v=89 — "이벤트창이 열리는데 몹들이 공격해" 대응: 차단 오버레이가 떠 있으면 엔진 update(dt)를 멈춘다.
+let lastUiPaused = false;
+function blockingOverlayFlags() {
+  const vis = (n) => !!(n && !n.hidden);
+  const byId = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
+  return {
+    modal: vis(els.modal), cutscene: vis(els.cutscene), drawer: vis(els.drawer),
+    sheet: vis(byId('sheet')),
+    act1Modal: vis(byId('a1v48Modal')), act1Cut: vis(byId('a1v48Cut')),
+  };
+}
+function syncBlockingPause() {
+  const paused = isBlockingOverlayOpen(blockingOverlayFlags());
+  if (paused === lastUiPaused) return paused;
+  lastUiPaused = paused;
+  try { engine?.setUiPaused?.(paused); } catch (e) { /* */ }
+  return paused;
+}
 let victoryTimer = null;
 let victoryAway = false; // 승리 정산 모달에서 [전리품 누르기]로 가방을 열었을 때 — 가방을 닫으면 정산 모달로 복귀한다.
 // ⚔️ 가방 3D 영웅 뷰어 — 드로어(장비 탭)가 열려 있는 동안만 구동하는 단일 인스턴스(재렌더 시 캔버스만 새 자리에 재부착).
@@ -536,9 +556,19 @@ function wireInputs() {
     els.cutSound.textContent = els.video.muted ? '🔊 소리 켜기' : '🔇 소리 끄기';
   });
   els.cutSkip.addEventListener('click', () => endCutscene(true));
-  els.video.addEventListener('ended', () => endCutscene(false));
+  // ?v=89 — 컷신이 너무 짧게 끝난다는 피드백: 종영 후 마지막 장면을 잠시 여운으로 보여 준다.
+  els.video.addEventListener('ended', () => { clearTimeout(playCutscene._hold); playCutscene._hold = setTimeout(() => endCutscene(false), 1100); });
   els.video.addEventListener('error', () => endCutscene(true));
   els.video.addEventListener('loadeddata', () => { els.video.play?.().catch(() => {}); });
+  els.video.addEventListener('loadedmetadata', () => {
+    // 실제 영상 길이 + 여운(1.1s) + 안전 여유 — 12초 고정 타임아웃이 긴 컷신을 중간에 끊지 않도록.
+    const dur = Number(els.video.duration);
+    if (cutscene && Number.isFinite(dur) && dur > 0) {
+      const n = cutscene.act;
+      clearTimeout(playCutscene._t);
+      playCutscene._t = setTimeout(() => { if (cutscene && cutscene.act === n) endCutscene(true); }, Math.max(12000, Math.ceil(dur * 1000) + 3600));
+    }
+  });
 }
 
 /** Batch 5 — 🤖 자동 사냥 토글(던전·야외 필드 전용, 마을에서는 꺼짐). */
@@ -1001,6 +1031,7 @@ export function syncDungeon(state) {
     if (!root.hidden) { root.hidden = true; }
     if (engine && engine.active) engine.leave();
     closeDrawer(); closeModal(true);
+    if (lastUiPaused) { lastUiPaused = false; try { engine?.setUiPaused?.(false); } catch (e) { /* */ } }
     hudState = null; lastHud = null;
     document.body.classList.remove('dg-on');
     return;
@@ -1092,6 +1123,7 @@ function toggleQuestBox() {
 function onHud(h) {
   lastHud = h;
   if (!isOpen()) return;
+  syncBlockingPause();
   // 구체
   const hpPct = Math.max(0, Math.min(1, h.hp / Math.max(1, h.maxHp)));
   const mpPct = Math.max(0, Math.min(1, h.mp / Math.max(1, h.maxMp)));
@@ -1396,6 +1428,7 @@ function closeDrawer() {
   stopBagHeroView();
   els.drawer.hidden = true;
   els.drawer.innerHTML = '';
+  syncBlockingPause();
   syncTopActive();
   if (typeof updateTutorialUi === 'function') updateTutorialUi();
   // 승리 정산 창에서 가방으로 넘어온 경우 — 가방을 닫으면 BOSS SLAIN 정산 창으로 돌아간다.
@@ -1407,10 +1440,11 @@ function closeDrawer() {
 }
 
 function renderDrawer() {
-  if (!drawer) { els.drawer.hidden = true; return; }
+  if (!drawer) { els.drawer.hidden = true; syncBlockingPause(); return; }
   const st = s();
   const dg = st.rpg.dungeon;
   els.drawer.hidden = false;
+  syncBlockingPause();
   els.drawer.dataset.tab = drawer.tab;
   const tabs = [['equip', '장비'], ['allies', '동료'], ['guild', '길드'], ['craft', '제작'], ['adventure', '모험'], ['story', '연대기']];
   let body = '';
@@ -2621,8 +2655,9 @@ function adventureTab(st, dg) {
 /* ── 모달(포탈·연금술·스토리 비트·승패 배너) ─────────────────── */
 function renderModal() {
   syncTopActive();
-  if (!modal) { els.modal.hidden = true; els.modal.innerHTML = ''; return; }
+  if (!modal) { els.modal.hidden = true; els.modal.innerHTML = ''; syncBlockingPause(); return; }
   els.modal.hidden = false;
+  syncBlockingPause();
   if (els.tut) els.tut.hidden = true; // 모달 위로 튜토리얼 배너가 겹치지 않게 숨김
   const st = s();
   let html = '';
@@ -2890,6 +2925,7 @@ function renderModal() {
 function closeModal(silent) {
   modal = null;
   if (els.modal) { els.modal.hidden = true; els.modal.innerHTML = ''; }
+  syncBlockingPause();
   syncTopActive();
   if (!silent) { setTimeout(() => { if (!modal && !cutscene) { syncAfterModal(); if (typeof updateTutorialUi === 'function') updateTutorialUi(); } }, 30); }
 }
@@ -2927,16 +2963,19 @@ export function playCutscene(act, { then = null, force = false } = {}) {
   try { els.video.currentTime = 0; els.video.play?.().catch(() => {}); } catch { /* */ }
   // 자동 진행 실패(코덱·자동재생 차단) 대비 — 12초 뒤 자동 종료
   clearTimeout(playCutscene._t);
-  playCutscene._t = setTimeout(() => { if (cutscene && cutscene.act === n) endCutscene(true); }, 12000);
+  playCutscene._t = setTimeout(() => { if (cutscene && cutscene.act === n) endCutscene(true); }, 18000);
+  syncBlockingPause();
 }
 function endCutscene(skipped) {
   clearTimeout(playCutscene._t);
+  clearTimeout(playCutscene._hold);
   if (!cutscene) return;
   const { then } = cutscene;
   cutscene = null;
   try { els.video.pause?.(); } catch { /* */ }
   els.video.removeAttribute('src');
   els.cutscene.hidden = true;
+  syncBlockingPause();
   if (skipped) els.cutscene.dataset.skipped = '1';
   if (then) then();
   else syncAfterModal();
