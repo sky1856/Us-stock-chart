@@ -29,21 +29,33 @@
 // completed/pending/failures/revisions는 각 1000 상한이며, 초과 예정이면
 // 조용히 버리지 않고 automation-state-capacity로 사전 거부한다(상태 불변,
 // 운영자가 아카이브/분할한 뒤 재개).
-// 경로 소유권 계약(DOT #453 P0 운영 재개): completed/pending 각 항목의
-// {fileBase, revision} 소유권을 checkpoint state(completedOwners/
-// pendingOwners)에 보존한다. 다음 실행 큐에 이전 설계도가 없어도 다른
-// id가 같은 출력 경로를 주장하면 duplicate-file로 거부하고, 같은 id의
-// fileBase 변경은 ownership-conflict로 거부한다(아카이브/이전 후 재개).
-// 소유권 기록이 없는 구버전 checkpoint는 경로를 알 수 없어 이 검사를
-// 적용할 수 없으므로, 아래 신규 파일-only 러너 계약이 기존 파일을
-// 덮지 않는 마지막 방어선이다.
+// 경로 소유권 계약(DOT #453 P0 운영 재개 + pending 소유권 보완):
+// 예약(claim)과 검증된 소유권을 분리한다. pendingOwners는 순수 계획이
+// 만든 경로 예약일 뿐 소유권이 아니다: 다음 실행 큐에 이전 설계도가
+// 없어도 다른 id가 같은 출력 경로를 주장하면 duplicate-file로 거부하고
+// 같은 id의 fileBase 변경은 ownership-conflict로 거부하는 용도로만
+// 쓰며, overwrite 증거로는 절대 쓰지 않는다. 거부된 실행·쓰지 않은
+// 파일(no-write)은 영수증을 만들지 않으므로, 거부 -> checkpoint ->
+// 재시도를 반복해도 미소유 기존 파일은 계속 거부되고 불변이다.
+// 검증된 소유권은 두 가지만이다: (1) completedOwners — 두 파일 저장+
+// 지문 검증+QA 영수증으로 완료 확인된 항목(재생성 중에도 유지),
+// (2) pendingWriteReceipts — executeAutomationRun이 실제로 쓰고 파일별
+// 내용 검증까지 마친 파일만 {path, fingerprint}로 기록한 per-file
+// 영수증(부분 쓰기 중단 시 쓴 파일만). 소유권 기록이 없는 구버전
+// checkpoint는 경로를 알 수 없어 이 검사를 적용할 수 없으므로, 아래
+// 신규 파일-only 러너 계약이 기존 파일을 덮지 않는 마지막 방어선이다.
 // 러너 쓰기 계약(RUNNER_WRITE_CONTRACT): 기본은 신규 파일-only다.
 // executeAutomationRun은 writeFile(path, content, options)를 호출하며
 // options.mode='create-only'인 파일은 러너가 기존 파일이 있으면
-// 실패시켜야 한다(원자적 create, truncate 금지). 기존 파일 덮어쓰기는
-// checkpoint 소유권이 같은 id·fileBase로 확인되거나, 신뢰된 소유권/
-// 승인 매니페스트(deps.trustedOwnershipManifest entries의 id·path·
-// revision 일치)가 있을 때만 options.mode='overwrite-owned'로 허용한다.
+// 원자적으로 실패시켜야 한다(truncate 금지). 기존 파일 덮어쓰기는
+// 파일별로 검증된 소유권(completedOwners 또는 pendingWriteReceipts의
+// 해당 파일 영수증)이 있거나, 신뢰된 소유권/승인 매니페스트
+// (deps.trustedOwnershipManifest entries의 id·path·revision 일치)가
+// 있을 때만 options.mode='overwrite-owned'로 허용한다. pendingOwners
+// 예약만으로는 허용하지 않는다. deps.readFile(path)를 주면 영수증/
+// 완료 지문과 현재 파일 내용 지문이 일치할 때만 덮어쓴다(변조 방어).
+// 항목의 두 파일은 쓰기 전에 모두 검사하므로, 한쪽이 거부되면 다른
+// 쪽도 쓰지 않는다(mixed partial write 방지).
 // deps.fileExists(path) 또는 deps.existingPaths를 주면 쓰기 전에 기존
 // 파일을 검사해 소유권/매니페스트 없는 기존 파일은 건별 거부한다.
 // 용량 사전 거부 계약: executeAutomationRun은 생성·쓰기 전에 완료 상한
@@ -62,7 +74,7 @@ import {
 export { VERIFICATION_LEVELS };
 export const ENGINE_NAME_KO = '다크뮤즈엔진';
 export const MODULE_ID = 'dark_muse_engine_automation_v50';
-export const MODULE_VERSION = '0.5.5';
+export const MODULE_VERSION = '0.5.6';
 export const BLOCK_META = Object.freeze({
   moduleId: MODULE_ID,
   version: MODULE_VERSION,
@@ -75,8 +87,9 @@ export const BLOCK_META = Object.freeze({
   pathCollisionRule: 'whole-queue-ready-output-paths-prechecked-colliding-items-never-generated',
   revisionRule: 'completed-revision-fingerprint-changed-regenerates-legacy-missing-skips',
   capacityPolicy: 'per-array-cap-1000-fail-closed-no-silent-drop-archive-or-split-to-resume',
-  pathOwnershipRule: 'completed-pending-owners-in-checkpoint-block-cross-id-path-claims-even-when-prior-blueprint-absent-from-queue',
-  runnerWriteRule: 'new-file-only-create-only-by-default-overwrite-only-checkpoint-owned-or-trusted-manifest',
+  pathOwnershipRule: 'pending-owners-are-claims-only-block-cross-id-path-claims-never-overwrite-evidence',
+  provenOwnershipRule: 'completed-owners-or-per-file-write-receipts-only-denied-and-no-write-mint-no-receipt',
+  runnerWriteRule: 'new-file-only-atomic-create-only-by-default-overwrite-only-proven-per-file-receipt-or-trusted-manifest',
   capacityPrecheckRule: 'execute-rejects-before-generation-write-zero-state-unchanged',
 });
 export const AUTOMATION_VERSION = `dark-muse-engine-v${MODULE_VERSION}`;
@@ -99,14 +112,21 @@ export const RUNNER_WRITE_CONTRACT = Object.freeze({
   defaultWriteMode: 'create-only',
   overwriteWriteMode: 'overwrite-owned',
   overwriteRequires: WRITE_POLICY.overwriteRequires,
+  pendingClaimIsOverwriteEvidence: false,
+  deniedOrNoWriteGrantsOverwrite: false,
+  atomicCreateOnly: 'create-only must fail atomically if the file exists; never truncate',
+  overwriteFailure: 'overwrite-owned must not truncate the existing file on failure',
+  perFileReceipt: 'state.pendingWriteReceipts[id].files[{path,fingerprint}] minted only after write+verify of that file',
   trustedManifest: 'deps.trustedOwnershipManifest.entries[{id,path,revision}]',
   existingFileProbe: 'deps.fileExists(path) or deps.existingPaths',
+  existingContentProbe: 'optional deps.readFile(path) fingerprint must match proven receipt/completed fingerprint',
 });
 const FILE_BASE_PATTERN = /^[a-z][a-z0-9_]{1,60}$/;
 // 구버전 pending 객체도 재개할 수 있게 직전 버전만 함께 받는다.
 const ACCEPTED_PENDING_VERSIONS = Object.freeze([
-  'dark-muse-engine-v0.5.5', 'dark-muse-engine-v0.5.4',
+  'dark-muse-engine-v0.5.6', 'dark-muse-engine-v0.5.5',
 ]);
+const FINGERPRINT_PATTERN = /^[0-9]+:[0-9a-f]{8}$/;
 const REVISION_PATTERN = /^[0-9]+:[0-9a-f]{8}:[0-9a-f]{8}$/;
 const WEIGHT_MIN = 0.5;
 const WEIGHT_MAX = 2;
@@ -121,9 +141,10 @@ export function createAutomationState() {
     version: AUTOMATION_VERSION,
     completedIds: Object.freeze([]),
     completedRevisions: Object.freeze({}), // {id: 정규화 설계도 revision 지문}
-    completedOwners: Object.freeze({}), // {id: {fileBase, revision}} 경로 소유권
+    completedOwners: Object.freeze({}), // 검증된 소유권 {id:{fileBase,revision,files?}} (완료/재생성 중)
     pendingIds: Object.freeze([]), // 생성됐지만 쓰기·검증·QA 미확인 (완료 아님)
-    pendingOwners: Object.freeze({}), // {id: {fileBase, revision}} 경로 소유권
+    pendingOwners: Object.freeze({}), // 경로 예약(claim)만 {id:{fileBase,revision}} — 소유권 아님
+    pendingWriteReceipts: Object.freeze({}), // 검증된 per-file 영수증 {id:{fileBase,revision,files:[{path,fingerprint}]}}
     failures: Object.freeze([]), // [{id, reason, attempts}]
     weights: Object.freeze(defaultWeights()),
     runs: 0,
@@ -168,10 +189,30 @@ function ownerPaths(owner) {
   return outputPaths({ fileBase: owner.fileBase });
 }
 
-// checkpoint 소유권 맵 정규화: 키는 해당 상태 목록(completed/pending)에
-// 속한 id만, 값은 {fileBase, revision|null}만 허용한다. 구버전 상태의
-// 누락은 빈 맵으로 취급한다(경로 미상, 신규 파일-only 계약으로 방어).
-function normalizeOwners(raw, allowedIds) {
+// 파일별 지문 목록 정규화: 해당 fileBase의 모듈/QA 경로 부분집합만,
+// 경로 중복 없이 허용한다. 어긋나면 null(fail-closed).
+function normalizeOwnerFiles(rawFiles, fileBase) {
+  if (!Array.isArray(rawFiles) || rawFiles.length < 1 || rawFiles.length > 2) return null;
+  const allowed = outputPaths({ fileBase });
+  const seen = new Set();
+  const files = [];
+  for (const file of rawFiles) {
+    if (!isPlainObject(file) || !allowed.includes(file.path) || seen.has(file.path)
+      || typeof file.fingerprint !== 'string'
+      || !FINGERPRINT_PATTERN.test(file.fingerprint)) return null;
+    seen.add(file.path);
+    files.push({ path: file.path, fingerprint: file.fingerprint });
+  }
+  return files;
+}
+
+// checkpoint 소유권/예약 맵 정규화: 키는 허용 id만, 값은
+// {fileBase, revision|null}만 허용한다. allowFiles(completedOwners만)는
+// 검증된 파일 지문을 함께 보존한다. pendingOwners 예약에 files 같은
+// 추가 필드가 있어도 버린다 — 예약은 영수증으로 승격되지 않는다.
+// 구버전 상태의 누락은 빈 맵으로 취급한다(경로 미상, 신규 파일-only
+// 계약으로 방어).
+function normalizeOwners(raw, allowedIds, allowFiles = false) {
   if (raw === undefined) return {};
   if (!isPlainObject(raw) || Object.keys(raw).length > MAX_PATH_OWNERS) return null;
   const owners = {};
@@ -182,9 +223,47 @@ function normalizeOwners(raw, allowedIds) {
       || !(owner.revision === null || owner.revision === undefined
         || (typeof owner.revision === 'string'
           && REVISION_PATTERN.test(owner.revision)))) return null;
-    owners[id] = { fileBase: owner.fileBase, revision: owner.revision ?? null };
+    const normalized = { fileBase: owner.fileBase, revision: owner.revision ?? null };
+    if (allowFiles && owner.files !== undefined) {
+      const files = normalizeOwnerFiles(owner.files, owner.fileBase);
+      if (!files || files.length !== 2) return null;
+      normalized.files = files;
+    }
+    owners[id] = normalized;
   }
   return owners;
+}
+
+// 검증된 per-file 쓰기 영수증 정규화: pending id만, fileBase 경로의
+// 파일 지문 1~2개만 허용한다. 이 맵은 executeAutomationRun이 실제로
+// 쓰고 검증한 파일에 대해서만 만들며, 순수 계획·거부·no-write는
+// 만들지 않는다.
+function normalizeWriteReceipts(raw, pendingIds) {
+  if (raw === undefined) return {};
+  if (!isPlainObject(raw) || Object.keys(raw).length > MAX_PATH_OWNERS) return null;
+  const receipts = {};
+  for (const [id, receipt] of Object.entries(raw)) {
+    if (!isId(id) || !pendingIds.includes(id) || !isPlainObject(receipt)
+      || typeof receipt.fileBase !== 'string'
+      || !FILE_BASE_PATTERN.test(receipt.fileBase)
+      || !(receipt.revision === null || receipt.revision === undefined
+        || (typeof receipt.revision === 'string'
+          && REVISION_PATTERN.test(receipt.revision)))) return null;
+    const files = normalizeOwnerFiles(receipt.files, receipt.fileBase);
+    if (!files) return null;
+    receipts[id] = {
+      fileBase: receipt.fileBase, revision: receipt.revision ?? null, files,
+    };
+  }
+  return receipts;
+}
+
+function pruneWriteReceipts(receipts, ids) {
+  const kept = {};
+  for (const id of ids) {
+    if (receipts[id]) kept[id] = receipts[id];
+  }
+  return kept;
 }
 
 function pruneOwners(owners, ids) {
@@ -207,6 +286,7 @@ function normalizeState(raw) {
   const pendingIds = s.pendingIds ?? [];
   const completedOwnersIn = s.completedOwners ?? {};
   const pendingOwnersIn = s.pendingOwners ?? {};
+  const pendingWriteReceiptsIn = s.pendingWriteReceipts ?? {};
   const failures = s.failures ?? [];
   const weightsIn = s.weights ?? {};
   if ((Array.isArray(completedIds) && completedIds.length > MAX_COMPLETED_IDS)
@@ -217,7 +297,9 @@ function normalizeState(raw) {
     || (isPlainObject(completedOwnersIn)
       && Object.keys(completedOwnersIn).length > MAX_PATH_OWNERS)
     || (isPlainObject(pendingOwnersIn)
-      && Object.keys(pendingOwnersIn).length > MAX_PATH_OWNERS)) {
+      && Object.keys(pendingOwnersIn).length > MAX_PATH_OWNERS)
+    || (isPlainObject(pendingWriteReceiptsIn)
+      && Object.keys(pendingWriteReceiptsIn).length > MAX_PATH_OWNERS)) {
     return fail('automation-state-capacity');
   }
   if (!Array.isArray(completedIds) || !completedIds.every((id) => isId(id))
@@ -238,22 +320,39 @@ function normalizeState(raw) {
     }
     completedRevisions[id] = revision;
   }
+  // completedOwners는 검증된 소유권이라 재생성으로 pending이 된 id의
+  // 항목도 유지된다(부분 쓰기 중단 후 재개에서 자기 파일 증거 유지).
   const completedOwners = normalizeOwners(
-    Array.isArray(completedIds) ? completedOwnersIn : null, completedIds ?? [],
+    Array.isArray(completedIds) && Array.isArray(pendingIds)
+      ? completedOwnersIn : null,
+    [...(completedIds ?? []), ...(pendingIds ?? [])], true,
   );
   const pendingOwners = normalizeOwners(
     Array.isArray(pendingIds) ? pendingOwnersIn : null, pendingIds ?? [],
   );
-  if (!completedOwners || !pendingOwners) return fail('automation-state-shape');
+  const pendingWriteReceipts = normalizeWriteReceipts(
+    Array.isArray(pendingIds) ? pendingWriteReceiptsIn : null, pendingIds ?? [],
+  );
+  if (!completedOwners || !pendingOwners || !pendingWriteReceipts) {
+    return fail('automation-state-shape');
+  }
   // 소유권 무결성: 같은 fileBase를 다른 id가 completed/pending 양쪽에서
   // 주장하는 checkpoint는 위조/손상으로 보고 거부한다. owner revision이
   // completedRevisions와 어긋나도 거부하고, 한쪽만 있으면 채워 맞춘다.
   const ownerByFileBase = new Map();
-  for (const owners of [completedOwners, pendingOwners]) {
+  for (const owners of [completedOwners, pendingOwners, pendingWriteReceipts]) {
     for (const [id, owner] of Object.entries(owners)) {
       const prior = ownerByFileBase.get(owner.fileBase);
       if (prior && prior !== id) return fail('automation-state-shape');
       ownerByFileBase.set(owner.fileBase, id);
+    }
+  }
+  // 영수증은 같은 id의 예약/검증 소유권과 fileBase가 어긋나면 거부한다.
+  for (const [id, receipt] of Object.entries(pendingWriteReceipts)) {
+    for (const owners of [completedOwners, pendingOwners]) {
+      if (owners[id] && owners[id].fileBase !== receipt.fileBase) {
+        return fail('automation-state-shape');
+      }
     }
   }
   for (const [id, owner] of Object.entries(completedOwners)) {
@@ -261,7 +360,10 @@ function normalizeState(raw) {
       && owner.revision !== completedRevisions[id]) {
       return fail('automation-state-shape');
     }
-    if (owner.revision && !completedRevisions[id]) {
+    // 재생성으로 pending이 된 id는 완료 revision을 되살리지 않는다
+    // (completedRevisions는 완료 id 전용, 소유권 증거는 owners에 남음).
+    if (owner.revision && completedIds.includes(id)
+      && !completedRevisions[id]) {
       completedRevisions[id] = owner.revision;
     }
   }
@@ -290,6 +392,7 @@ function normalizeState(raw) {
       completedOwners,
       pendingIds: pendingIds.slice(),
       pendingOwners,
+      pendingWriteReceipts,
       failures: cleanFailures,
       weights,
       runs: s.runs ?? 0,
@@ -485,6 +588,8 @@ export function planAutomationRun(rawQueue, rawState, rawOptions, rawDeps) {
     pendingIds: stateResult.state.pendingIds.slice(),
     completedOwners: stateResult.state.completedOwners,
     pendingOwners: stateResult.state.pendingOwners,
+    pendingClaims: stateResult.state.pendingOwners,
+    pendingWriteReceipts: stateResult.state.pendingWriteReceipts,
     ready: queue.ready.map((item) => ({
       id: item.blueprint.id, kind: item.blueprint.kind,
       revision: item.revision,
@@ -639,13 +744,19 @@ export function runAutomation(rawQueue, rawState, rawOptions, rawDeps) {
   // 실패해 failures로 넘어가는 경우까지 포함한 failures 상한을 본다.
   // 초과 예정이면 생성분을 내보내지 않고 상태 불변으로 거부한다.
   const potentialFailureIds = new Set([...failureById.keys(), ...generatedIds]);
-  // 소유권 전이: 생성분은 pendingOwners에 {fileBase, revision}으로
-  // 기록하고, 재생성으로 완료에서 내려간 id는 completedOwners에서
-  // 뺀다. 큐에 없는 이전 항목 소유권은 그대로 보존된다.
+  // 예약 전이: 생성분은 pendingOwners에 {fileBase, revision} 예약
+  // (claim)으로만 기록한다 — 순수 계획은 쓰기 영수증을 만들지 않는다.
+  // 재생성으로 완료에서 내려간 id도 검증된 completedOwners는 유지해
+  // 부분 쓰기 중단 후 재개에서 자기 파일 증거가 사라지지 않게 한다.
+  // 큐에 없는 이전 항목 예약/영수증은 그대로 보존된다.
   const nextCompletedIds = state.completedIds
     .filter((id) => !generatedIds.includes(id));
   const completedOwners = pruneOwners(
-    { ...state.completedOwners }, nextCompletedIds,
+    { ...state.completedOwners },
+    [...nextCompletedIds, ...pendingIds],
+  );
+  const pendingWriteReceipts = pruneWriteReceipts(
+    state.pendingWriteReceipts, pendingIds,
   );
   const pendingOwners = { ...state.pendingOwners };
   for (const entry of entries) {
@@ -658,7 +769,8 @@ export function runAutomation(rawQueue, rawState, rawOptions, rawDeps) {
   if (pendingIds.length > MAX_PENDING_IDS
     || potentialFailureIds.size > MAX_FAILURE_RECORDS
     || Object.keys(completedOwners).length > MAX_PATH_OWNERS
-    || Object.keys(nextPendingOwners).length > MAX_PATH_OWNERS) {
+    || Object.keys(nextPendingOwners).length > MAX_PATH_OWNERS
+    || Object.keys(pendingWriteReceipts).length > MAX_PATH_OWNERS) {
     return {
       ...fail('automation-state-capacity'),
       files: [], manifests: [], qaCommands: [], generatedIds: [],
@@ -693,6 +805,7 @@ export function runAutomation(rawQueue, rawState, rawOptions, rawDeps) {
     completedOwners,
     pendingIds,
     pendingOwners: nextPendingOwners,
+    pendingWriteReceipts,
     failures: [...failureById.values()],
     weights: learned.weights,
     runs: state.runs + 1,
@@ -862,14 +975,18 @@ export function confirmAutomationCompletion(rawPending, rawReceipts) {
   ])].filter((id) => !confirmedIds.includes(id) && !completedIds.includes(id));
   // 용량 사전검증: 완료 기록이 상한을 넘으면 조용히 버리지 않고 상태
   // 불변으로 거부한다(아카이브/분할 후 재확인).
-  // 소유권 전이: 확인된 항목은 completedOwners로, 남은 항목은
-  // pendingOwners로 보존한다. 다음 실행 큐에 설계도가 없어도 경로
-  // 소유권이 checkpoint에 남는다(DOT #453 P0).
+  // 소유권 전이: 확인된 항목은 파일 지문까지 completedOwners(검증된
+  // 소유권)로, 남은 항목은 pendingOwners 예약으로만 보존한다. 확인
+  // 영수증이 없는 항목의 per-file 쓰기 영수증은 여기서 만들지 않으며
+  // 기존 pendingWriteReceipts만 pending 범위에서 보존한다.
   const completedOwners = { ...pending.state.completedOwners };
   for (const id of confirmedIds) {
     completedOwners[id] = {
       fileBase: itemById.get(id).fileBase,
       revision: itemById.get(id).revision,
+      files: itemById.get(id).files.map((f) => ({
+        path: f.path, fingerprint: f.fingerprint,
+      })),
     };
   }
   const pendingOwners = { ...pending.state.pendingOwners };
@@ -880,13 +997,19 @@ export function confirmAutomationCompletion(rawPending, rawReceipts) {
       revision: itemById.get(id).revision,
     };
   }
-  const nextCompletedOwners = pruneOwners(completedOwners, completedIds);
+  const nextCompletedOwners = pruneOwners(
+    completedOwners, [...completedIds, ...pendingIds],
+  );
   const nextPendingOwners = pruneOwners(pendingOwners, pendingIds);
+  const nextPendingWriteReceipts = pruneWriteReceipts(
+    pending.state.pendingWriteReceipts, pendingIds,
+  );
   if (completedIds.length > MAX_COMPLETED_IDS
     || Object.keys(completedRevisions).length > MAX_COMPLETED_REVISIONS
     || pendingIds.length > MAX_PENDING_IDS
     || Object.keys(nextCompletedOwners).length > MAX_PATH_OWNERS
-    || Object.keys(nextPendingOwners).length > MAX_PATH_OWNERS) {
+    || Object.keys(nextPendingOwners).length > MAX_PATH_OWNERS
+    || Object.keys(nextPendingWriteReceipts).length > MAX_PATH_OWNERS) {
     return { ...fail('automation-state-capacity'), ...unchanged };
   }
   const learned = learnFromOutcomes(
@@ -901,6 +1024,7 @@ export function confirmAutomationCompletion(rawPending, rawReceipts) {
     completedOwners: nextCompletedOwners,
     pendingIds,
     pendingOwners: nextPendingOwners,
+    pendingWriteReceipts: nextPendingWriteReceipts,
     failures: pending.state.failures.filter((f) => !confirmedIds.includes(f.id)),
     weights: learned.weights,
     runs: pending.state.runs,
@@ -966,9 +1090,11 @@ export function executeAutomationRun(rawQueue, rawState, rawOptions, rawDeps) {
   const verifyFile = ownData(rawDeps, 'verifyFile');
   const runQa = ownData(rawDeps, 'runQa');
   const fileExists = ownData(rawDeps, 'fileExists');
+  const readFile = ownData(rawDeps, 'readFile');
   if (typeof writeFile !== 'function' || typeof verifyFile !== 'function'
     || typeof runQa !== 'function'
-    || (fileExists !== undefined && typeof fileExists !== 'function')) {
+    || (fileExists !== undefined && typeof fileExists !== 'function')
+    || (readFile !== undefined && typeof readFile !== 'function')) {
     return fail('automation-deps-shape');
   }
   const trustedEntries = trustedManifestEntries(rawDeps);
@@ -1009,14 +1135,37 @@ export function executeAutomationRun(rawQueue, rawState, rawOptions, rawDeps) {
   const contentByPath = new Map(plan.files.map((f) => [f.path, f.content]));
   const receipts = [];
   const executionFailures = [];
+  // 이번 실행에서 실제로 쓰고 검증까지 마친 파일만 모으는 per-file
+  // 영수증. 거부·no-write·검증 실패 파일은 여기에 들어가지 않는다.
+  const provenWriteReceipts = {};
   for (const item of plan.pending.items) {
+    // 이전 실행에서 검증된 영수증은 보존하되, 이번에 새로 쓴 파일은
+    // 쓰기+검증이 끝난 뒤에만 합친다.
+    const provenFiles = new Map(
+      (inputState.pendingWriteReceipts[item.id]?.fileBase === item.fileBase
+        ? inputState.pendingWriteReceipts[item.id].files : [])
+        .map((f) => [f.path, f.fingerprint]),
+    );
+    const recordProven = () => {
+      if (provenFiles.size > 0) {
+        provenWriteReceipts[item.id] = {
+          fileBase: item.fileBase,
+          revision: item.revision,
+          files: item.files
+            .filter((f) => provenFiles.has(f.path))
+            .map((f) => ({ path: f.path, fingerprint: provenFiles.get(f.path) })),
+        };
+      }
+    };
     try {
-      // 기존 파일 검사(쓰기 전, 항목 단위): 기본 신규 파일-only.
-      // 덮어쓰기는 입력 checkpoint 소유권(같은 id·fileBase) 또는 신뢰된
-      // 매니페스트(id·path·revision 일치)가 있을 때만 허용한다. 이번
-      // 실행이 만든 pending 소유권은 승인 근거가 되지 않는다.
-      const checkpointOwned = [inputState.completedOwners, inputState.pendingOwners]
-        .some((owners) => owners[item.id]?.fileBase === item.fileBase);
+      // 기존 파일 검사(쓰기 전, 항목의 두 파일 모두): 기본 신규
+      // 파일-only. 덮어쓰기 증거는 파일별로 (a) 검증된 completedOwners,
+      // (b) 검증된 pendingWriteReceipts의 해당 파일 영수증, (c) 신뢰된
+      // 매니페스트(id·path·revision 일치)뿐이다. pendingOwners 예약
+      // (입력 checkpoint든 이번 계획이든)은 증거가 아니다 — 거부된
+      // 실행이 남긴 예약으로 재시도에서 덮어쓸 수 없다(DOT 신규 P0).
+      const completedOwner = inputState.completedOwners[item.id];
+      const completedOwned = completedOwner?.fileBase === item.fileBase;
       const writeModes = new Map();
       for (const file of item.files) {
         let exists;
@@ -1026,16 +1175,40 @@ export function executeAutomationRun(rawQueue, rawState, rawOptions, rawDeps) {
         } catch {
           throw new Error('existing-check');
         }
+        const receiptFingerprint = provenFiles.get(file.path);
+        const completedFingerprint = completedOwned
+          ? completedOwner.files?.find((f) => f.path === file.path)?.fingerprint
+          : undefined;
+        const provenFingerprint = receiptFingerprint ?? completedFingerprint;
+        const provenOwned = completedOwned || receiptFingerprint !== undefined;
         const manifestApproved = trustedEntries.some((entry) => entry.id === item.id
           && entry.path === file.path && entry.revision === item.revision);
-        if (exists && !checkpointOwned && !manifestApproved) {
+        if (exists && !provenOwned && !manifestApproved) {
           throw new Error('existing-file');
+        }
+        // readFile을 주면 현재 내용이 검증된 지문과 정확히 일치할 때만
+        // 덮어쓴다. 변조됐거나 읽을 수 없으면 거부한다(매니페스트 승인은
+        // 운영자 승인이라 지문 대조를 요구하지 않는다).
+        if (exists && provenOwned && !manifestApproved && readFile
+          && provenFingerprint !== undefined) {
+          let current;
+          try {
+            current = readFile(file.path);
+          } catch {
+            throw new Error('existing-check');
+          }
+          if (typeof current !== 'string'
+            || fingerprintFileContent(current) !== provenFingerprint) {
+            throw new Error('existing-file');
+          }
         }
         writeModes.set(
           file.path,
           exists ? 'overwrite-owned' : 'create-only',
         );
       }
+      // 파일별로 쓰고 바로 검증한다. 검증까지 마친 파일만 영수증에
+      // 들어가므로 부분 쓰기 중단 시 쓴 파일만 증거가 된다.
       for (const file of item.files) {
         writeFile(file.path, contentByPath.get(file.path), {
           mode: writeModes.get(file.path),
@@ -1044,14 +1217,14 @@ export function executeAutomationRun(rawQueue, rawState, rawOptions, rawDeps) {
           revision: item.revision,
           path: file.path,
         });
-      }
-      for (const file of item.files) {
         const verified = verifyFile(file.path, contentByPath.get(file.path));
         const ok = verified === true
           || (verified !== null && typeof verified === 'object' && ownData(verified, 'ok') === true)
           || (typeof verified === 'string'
             && fingerprintFileContent(verified) === file.fingerprint);
         if (!ok) throw new Error('verify');
+        provenFiles.set(file.path, file.fingerprint);
+        recordProven();
       }
       const qa = runQa(item.qaCommand);
       const qaOk = qa === true
@@ -1065,6 +1238,7 @@ export function executeAutomationRun(rawQueue, rawState, rawOptions, rawDeps) {
         qaOk: true,
       });
     } catch (error) {
+      recordProven();
       const reason = error && error.message === 'verify'
         ? 'write-verify-failed'
         : error && error.message === 'qa' ? 'qa-failed'
@@ -1077,6 +1251,17 @@ export function executeAutomationRun(rawQueue, rawState, rawOptions, rawDeps) {
   const confirmed = confirmAutomationCompletion(plan.pending, receipts);
   if (!confirmed.ok) return confirmed;
   let nextState = confirmed.nextState;
+  // 이번 실행의 검증된 per-file 영수증을 pending 범위에 합친다.
+  // 완료된 항목은 completedOwners가 증거라 영수증을 남기지 않고,
+  // 거부·no-write 항목은 새 영수증이 없어 재시도에서도 덮지 못한다.
+  const mergedReceipts = { ...nextState.pendingWriteReceipts };
+  for (const [id, receipt] of Object.entries(provenWriteReceipts)) {
+    if (nextState.pendingIds.includes(id)) mergedReceipts[id] = receipt;
+  }
+  nextState = {
+    ...nextState,
+    pendingWriteReceipts: pruneWriteReceipts(mergedReceipts, nextState.pendingIds),
+  };
   if (executionFailures.length > 0) {
     const learned = learnFromOutcomes(
       nextState,
@@ -1107,6 +1292,7 @@ export function executeAutomationRun(rawQueue, rawState, rawOptions, rawDeps) {
     qaCommands: plan.qaCommands,
     writePolicy: WRITE_POLICY.mode,
     runnerContract: RUNNER_WRITE_CONTRACT,
+    pendingWriteReceipts: nextState.pendingWriteReceipts,
     skipped: plan.skipped,
     deadLetter: plan.deadLetter,
     invalid: plan.invalid,
@@ -1138,8 +1324,9 @@ export function describeAutomation() {
     runnerContract: RUNNER_WRITE_CONTRACT,
     lines: [
       '큐 입력 -> 완료 체크포인트 건너뜀(재개) -> 무효 설계도 격리',
-      '경로 소유권(completedOwners/pendingOwners)을 checkpoint에 보존: 이전 설계도가 큐에 없어도 다른 id의 같은 경로 주장은 duplicate-file 거부, 같은 id fileBase 변경은 ownership-conflict 거부',
-      '러너 기본 신규 파일-only(create-only): 기존 파일은 checkpoint 소유권 또는 신뢰된 소유권/승인 매니페스트(id·path·revision) 없이 덮지 않음',
+      '경로 예약(pendingOwners claim)을 checkpoint에 보존: 이전 설계도가 큐에 없어도 다른 id의 같은 경로 주장은 duplicate-file 거부, 같은 id fileBase 변경은 ownership-conflict 거부. 예약은 소유권이 아니며 overwrite 증거로 쓰지 않음',
+      '검증된 소유권만 덮어쓰기 허용: completedOwners(저장+검증+QA 완료) 또는 pendingWriteReceipts(실제로 쓰고 검증한 파일별 영수증) 또는 신뢰된 매니페스트(id·path·revision). 거부·no-write는 영수증을 만들지 않아 재시도 반복에도 미소유 기존 파일 불변',
+      '러너 기본 신규 파일-only(원자 create-only, truncate 금지): 두 파일 모두 쓰기 전 검사해 한쪽 거부 시 다른 쪽도 쓰지 않음(mixed partial write 방지)',
       'execute 용량 사전 거부: 생성·쓰기 전 판정, 거부 시 write 0·pendingIds/runs 포함 state 불변',
       '전체 큐 ready 출력 경로 전역 사전검증: 충돌 항목은 배치 크기와 무관하게 어느 하나도 생성 안 함',
       '완료 revision 지문 기록: 같은 id 설계 변경은 재생성, 동일 revision만 건너뜀, 구버전 revision 없음은 legacy-missing 표기 후 건너뜀',
