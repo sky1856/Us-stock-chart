@@ -1481,9 +1481,14 @@ function buildShieldV83(ctx, shieldId) {
   const halfW = shieldHalfW(def.shape, w);
   const yBot = -h * 0.42, yTop = h * 0.58;
   const midY = (yBot + yTop) / 2;
+  // ?v=89 피팅 보정 — 곡률 깊이. 프리셋 curvature(0.05~0.14)는 폭 대비 비율(가로 볼록)이다.
+  //  기존 c*10*0.32 는 지름 0.62m 원형 방패를 깊이 0.3m 갑(돔)으로 부풀려, 뒤판 스트랩은 팔에 있지만
+  //  방패 몸체가 팔 앞으로 0.2~0.3m 떠 보였다(실플레이 QA "방패 부유"). 깊이를 폭의 ~7% 이내로 눕힌다.
+  const depthW = Math.min(0.075, c * w * 0.85);   // 가로 볼록(가운데가 가장 바깥)
+  const depthH = Math.min(0.040, c * h * 0.22);   // 세로 볼록(미세)
   const surfZ = (x, v) => {
     const nx = clamp(Math.abs(x) / Math.max(1e-6, halfW(v)), 0, 1);
-    return c * 10 * (1 - Math.pow(nx, 1.7)) * 0.32 + c * 0.55 * Math.sin(v * Math.PI) - 0.02;
+    return depthW * (1 - Math.pow(nx, 1.7)) + depthH * Math.sin(v * Math.PI) - 0.02;
   };
   const surf = (u, v, off) => {
     const vv = clamp(v, 0.01, 0.99);
@@ -1578,15 +1583,26 @@ function buildShieldV83(ctx, shieldId) {
   }
   { const hd = G.cyl(0.018, 0.018, 0.14, 10); G.trs(hd, [0, midY, -t * 0.5 - 0.055], [0, 0, Math.PI / 2]); add(hd, M.leather); }
 
-  // 부착 행렬 — GD2 카이트 실드와 동일(Idle 포즈에서 뾰족한 끝 아래 · 넓은 윗변 위)
+  // 부착 행렬 — ?v=89 피팅 보정: 180° 반전 방향(X→모델 -Z · Y→모델 -X · Z→모델 +Y)은 v81 그대로 보존하고
+  //  위치만 전완(팔꿈치 DEF-forearmL ~ 손목 DEF-handL) 중심에 맞춘다. 손잡이(로컬 y=midY)가 전완 한가운데,
+  //  뒤판(로컬 z≈-0.02)이 전완 바깥면(실측 반경 ~0.06m)에 닿도록 세운다.
   const L = anchors.armL;
+  const fcX = (L.e[0] + L.w[0]) * 0.5, fcY = (L.e[1] + L.w[1]) * 0.5, fcZ = (L.e[2] + L.w[2]) * 0.5;
+  const ARM_R = 0.060, BACK_Z = 0.020 + t * 0.5;
+  // 방패를 전완 축(바인드 T포즈 +X) 둘레로 38° 감아 돌린다 — Idle 에서 정면(+Z) 쪽으로 3/4 로 열려 얼굴이 보인다.
+  //  축은 전완 중심선이므로 뒤판은 항상 팔 표면에 붙은 채 돈다(간섭 없음).
+  const SHIELD_TILT = 0.663; // 38°
   const Mx = new THREE.Matrix4().makeBasis(V(0, 0, -1), V(-1, 0, 0), V(0, 1, 0));
-  Mx.setPosition(0.585, L.e[1] + 0.082, L.e[2] - 0.02);
-  for (const it of items) it.geo.applyMatrix4(Mx);
+  Mx.setPosition(fcX + midY, fcY + ARM_R + BACK_Z, fcZ - 0.012);
+  const rollArm = new THREE.Matrix4().makeTranslation(0, fcY, fcZ)
+    .multiply(new THREE.Matrix4().makeRotationX(SHIELD_TILT))
+    .multiply(new THREE.Matrix4().makeTranslation(0, -fcY, -fcZ));
+  for (const it of items) { it.geo.applyMatrix4(Mx); it.geo.applyMatrix4(rollArm); }
 
   const group = packItems(THREE, G, items);
   group.name = 'V83_shield_' + shieldId;
-  return [{ bone: 'DEF-handL', group }];
+  // ?v=89 — 손목(DEF-handL) 대신 전완(DEF-forearmL) 본에 부착: Idle 에서 손목 비틀림이 방패를 뒤·바깥으로 기울이지 않는다.
+  return [{ bone: 'DEF-forearmL', group }];
 }
 
 function runeGlowOf(kit, THREE) {
