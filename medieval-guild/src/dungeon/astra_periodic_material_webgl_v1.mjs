@@ -31,8 +31,39 @@ vec3 astraMaterialDetail(vec2 uv,uvec2 cells,uint seed){
  return a;
 #endif
 }
+// UV must be continuous and unwrapped at the derivative call.
+float astraMaterialBand(vec2 footprint,uvec2 cells){
+ vec2 span=footprint*vec2(cells);
+ return 1.0-smoothstep(0.25,0.75,max(span.x,span.y));
+}
 float astraMaterialAlbedoFactor(vec2 uv,uvec2 cells,uint seed,float amount){
- return 1.0+clamp(amount,0.0,0.2)*(2.0*astraMaterialDetail(uv,cells,seed).x-1.0);
+ vec2 footprint=fwidth(uv);
+#if ASTRA_MATERIAL_OCTAVES == 2
+ const uint maxCells=32u;
+ const float maxAmount=0.2;
+#else
+ const uint maxCells=16u;
+ const float maxAmount=0.12;
+#endif
+ if(!all(greaterThanEqual(cells,uvec2(1u)))||!all(lessThanEqual(cells,uvec2(maxCells)))||
+    !all(lessThanEqual(abs(uv),vec2(64.0)))||
+    !all(greaterThanEqual(footprint,vec2(0.0)))||
+    !all(lessThanEqual(footprint,vec2(128.0)))||!(amount>0.0&&amount<=maxAmount))return 1.0;
+ float w=astraMaterialBand(footprint,cells);
+ float detail=0.0;
+ if(w>0.0)detail=w*(2.0*astraMaterialNoise(uv,cells,seed).x-1.0);
+#if ASTRA_MATERIAL_OCTAVES == 2
+ uvec2 fine=cells*2u;
+ float wf=astraMaterialBand(footprint,fine);
+ detail*=0.65;
+ if(wf>0.0)detail+=0.35*wf*(2.0*astraMaterialNoise(uv,fine,seed^2654435769u).x-1.0);
+#endif
+ return 1.0+amount*detail;
+}
+// Valid host reflectance is linear RGB in [0,1]. Neutral path is unchanged.
+vec3 astraMaterialApplyAlbedo(vec3 base,vec2 uv,uvec2 cells,uint seed,float amount){
+ float factor=astraMaterialAlbedoFactor(uv,cells,seed,amount);
+ return factor==1.0?base:clamp(base*factor,vec3(0.0),vec3(1.0));
 }
 `;
 export const MATERIAL_TIERS=Object.freeze({
