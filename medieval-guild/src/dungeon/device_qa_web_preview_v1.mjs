@@ -54,7 +54,7 @@ function sanitizeProvenance(p) {
   if (!isObj(p)) return null;
   try {
     assertBounded(p);
-    return boundedCopy(p);
+    return boundedCopy(p, 512);
   } catch { return null; }
 }
 

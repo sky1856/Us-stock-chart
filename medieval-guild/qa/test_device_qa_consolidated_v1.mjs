@@ -170,14 +170,14 @@ function devqaReport(patch = {}) {
   eq(parsed.evidence.metrics.length, 6, 'evidence metrics mapped');
   ok(parsed.evidence.metrics.every((m) => !('limit' in m) && !('pass' in m) && !('attested' in m)),
     'criteria/claims stripped from evidence');
-  eq(parsed.provenance.claimedClassification.claimedStatus, 'reported-pass', 'claimed classification in provenance');
+  eq(parsed.provenance.claimedClassification.claimedStatus, 'claimed-reported-pass', 'claimed classification in provenance');
   eq(parsed.provenance.build.value, 'v90', 'build provenance');
   eq(parsed.provenance.render.runId, 'darksalt-run-e1-s1', 'runId provenance');
   // e2e: preview는 미검증 기준 충족으로 강등, provenance 보존·export 포함
   const r = previewDeviceQaText(J(report));
   eq(r.status, 'unverified-preview', 'devqa e2e downgraded');
   eq(r.statusLabel, '미검증 기준 충족 (통과·승인 아님)', 'devqa e2e label');
-  eq(r.provenance.claimedClassification.claimedStatus, 'reported-pass', 'provenance preserved in preview');
+  eq(r.provenance.claimedClassification.claimedStatus, 'claimed-reported-pass', 'provenance preserved in preview');
   ok(!J(r).includes('"status":"reported-pass"'), 'claimed status not verdict');
   const exported = JSON.parse(createJsonExport(r).content);
   eq(exported.status, 'unverified-preview', 'export downgraded');
@@ -290,7 +290,8 @@ function devqaReport(patch = {}) {
 // 대시보드 HTML: preview 전용·입력 변경 폐기·green 없음·정직 문구·bounded
 {
   const html = readFileSync(new URL('../tools/device-qa-dashboard.html', import.meta.url), 'utf8');
-  ok(html.includes("from '../src/dungeon/device_qa_web_preview_v1.mjs'"), 'html imports preview');
+  ok(html.includes("import('../src/dungeon/device_qa_web_preview_v1.mjs')"), 'html imports preview');
+  ok(html.includes('모듈 로드 실패'), 'html import failure fallback');
   ok(html.includes('previewDeviceQaJson('), 'html judges only via preview');
   ok(!html.includes('reported-pass'), 'html never renders reported-pass');
   ok(!html.includes('buildDeviceQaReport'), 'html does not call trusted path');
@@ -795,6 +796,50 @@ function combinedWrapper(patch = {}) {
     autoplayReport: autoplayReport({ rawCaptureRef: null, attested: true }) };
   eq(parseDeviceQaImportText(J(claimDual)).ok, false,
     'inner autoplay claim rejected even if contract equal');
+}
+
+// --- 완성 보완: 절단·미지 상태·단일 incident·identity 누락·summary 모순 ---
+{
+  const manyIncidents = devqaReport({ recovery: {
+    status: 'recovery-observed', completed: 65, timedOut: 0, active: 0,
+    contextLostEvents: 1, contextRestoredEvents: 1,
+    incidents: [...Array.from({length:64},()=>({outcome:'recovered'})),
+      { outcome: 'failed' }],
+  } });
+  eq(previewDeviceQaText(J(manyIncidents)).status, 'fail',
+    '65th failed incident not hidden by truncation');
+  const singleBad = devqaReport({ recovery: {
+    incident: { outcome: 'recovered', timedOut: 1 } } });
+  eq(previewDeviceQaText(J(singleBad)).status, 'fail',
+    'single incident counter judged');
+  const unknownState = devqaReport({ recovery: {
+    status: 'recovery-failed', completed: 1 } });
+  eq(previewDeviceQaText(J(unknownState)).status, 'incomplete',
+    'unknown recovery status unresolved not pass');
+  const upperFail = devqaReport({ recovery: {
+    incidents: [{ outcome: 'Failed' }] } });
+  eq(previewDeviceQaText(J(upperFail)).status, 'fail',
+    'uppercase failed incident fail');
+
+  const noIdentity = combinedWrapper();
+  const bare = autoplayReport({ rawCaptureRef: { runId: 'darksalt-run-e1-s1',
+    buildId: SHA, ref: 'capture-1' } });
+  delete bare.runId; delete bare.buildId;
+  noIdentity.autoplayReport = bare;
+  noIdentity.devqaReport = { ...devqaSha(),
+    autoplayReport: { ...bare, rawCaptureRef: null } };
+  eq(parseDeviceQaImportText(J(noIdentity)).ok, false,
+    'dual-source without run/build identity rejected');
+  const sumBad = combinedWrapper();
+  sumBad.devqaReport = { ...devqaSha(), autoplayReport: autoplayReport({
+    rawCaptureRef: null, summary: { total: 2, passed: 0, failed: 2 } }) };
+  eq(parseDeviceQaImportText(J(sumBad)).ok, false,
+    'inner summary contradicting steps rejected');
+  const reverseRef = combinedWrapper();
+  reverseRef.autoplayReport = autoplayReport({ rawCaptureRef: null });
+  reverseRef.devqaReport = { ...devqaSha(), autoplayReport: autoplayReport() };
+  eq(parseDeviceQaImportText(J(reverseRef)).ok, false,
+    'reverse rawCaptureRef asymmetry rejected');
 }
 
 console.log(`device_qa_consolidated_v1 QA: ${checks}/${checks} passed`);

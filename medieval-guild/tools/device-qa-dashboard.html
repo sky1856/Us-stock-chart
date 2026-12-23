@@ -16,7 +16,9 @@
   button.primary{font-weight:700} button:disabled{opacity:.45;cursor:default}
   label.file{font-size:13px;color:var(--mut);display:inline-flex;align-items:center;min-height:44px}
   table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
-  th,td{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left;overflow-wrap:anywhere} table{display:block;overflow-x:auto}
+  th,td{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left;overflow-wrap:anywhere}
+  .tablewrap{overflow-x:auto} .tablewrap table{min-width:520px}
+  .note,#status,#reasons li,#provenance{overflow-wrap:anywhere}
   td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   .badge{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
   .met{color:var(--warn)} .fail{color:var(--bad)} .unknown,.incomplete,.unverified-preview{color:var(--warn)}
@@ -70,23 +72,37 @@ JSON은 출처가 검증되지 않은 미리보기라서, 값만으로는 통과
   <div class="note" id="summary"></div>
   <div class="note" id="provenance"></div>
   <ul id="reasons"></ul>
-  <table><thead><tr><th>지표</th><th>승인 기준</th><th class="num">측정 결과</th><th>상태</th></tr></thead>
-  <tbody id="rows"></tbody></table>
+  <div class="tablewrap"><table><thead><tr><th>지표</th><th>승인 기준</th><th class="num">측정 결과</th><th>상태</th></tr></thead>
+  <tbody id="rows"></tbody></table></div>
   <h2 style="margin-top:16px">자동플레이 타임라인</h2>
   <div class="note" id="autoplayLink"></div>
-  <table><thead><tr><th>#</th><th>Step</th><th>상태</th><th>Receipt</th><th>사유</th></tr></thead>
-  <tbody id="autoplayRows"></tbody></table>
+  <div class="tablewrap"><table><thead><tr><th>#</th><th>Step</th><th>상태</th><th>Receipt</th><th>사유</th></tr></thead>
+  <tbody id="autoplayRows"></tbody></table></div>
 </section>
 
 <script type="module">
 // 판정 로직은 인라인 사본을 두지 않는다: 정본(#611) 단일 판정을 타는 미리보기 DTO만 import한다.
 // 모든 사용자 입력은 preview 경로만 탄다(붙여넣은 JSON으로 통과 표시 불가).
-import { previewDeviceQaJson, previewDeviceQaText, parseDeviceQaImportText,
-  createProvenanceBinding, resolveProvenanceBinding, toUiDto, MAX_JSON_CHARS }
-  from '../src/dungeon/device_qa_web_preview_v1.mjs';
-import { createJsonExport, serializeDeviceQaReport, isExactBuildSha }
-  from '../src/dungeon/device_qa_report_v1.mjs';
-import { previewAutoplayText, captureIdentityFromProvenance } from '../src/dungeon/device_qa_autoplay_v1.mjs';
+let previewDeviceQaJson, previewDeviceQaText, parseDeviceQaImportText,
+  createProvenanceBinding, resolveProvenanceBinding, toUiDto, MAX_JSON_CHARS,
+  createJsonExport, serializeDeviceQaReport, isExactBuildSha,
+  previewAutoplayText, captureIdentityFromProvenance;
+try {
+  ({ previewDeviceQaJson, previewDeviceQaText, parseDeviceQaImportText,
+    createProvenanceBinding, resolveProvenanceBinding, toUiDto, MAX_JSON_CHARS }
+    = await import('../src/dungeon/device_qa_web_preview_v1.mjs'));
+  ({ createJsonExport, serializeDeviceQaReport, isExactBuildSha }
+    = await import('../src/dungeon/device_qa_report_v1.mjs'));
+  ({ previewAutoplayText, captureIdentityFromProvenance }
+    = await import('../src/dungeon/device_qa_autoplay_v1.mjs'));
+} catch (e) {
+  document.getElementById('error').textContent =
+    '모듈 로드 실패: 대시보드 모듈을 불러오지 못했습니다. 경로/배포를 확인하세요.';
+  for (const id of ['run', 'template', 'export', 'copy']) {
+    document.getElementById(id).disabled = true;
+  }
+  throw e;
+}
 
 const $ = (id) => document.getElementById(id);
 let lastReport = null;
