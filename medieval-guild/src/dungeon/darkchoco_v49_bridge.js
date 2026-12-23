@@ -92,6 +92,8 @@ import * as WgCore from './astra_webgpu_negotiation_v1.mjs';
 // #543 · #549/#550 — 순수 계획/중재 코어 (v85 배선)
 import * as ImportanceRefresh from './astra_importance_refresh_v1.mjs';
 import * as ControlCapArbiter from './astra_control_cap_arbiter_v1.mjs';
+// #561~#564 — 순수 CPU 계획/참조 어댑터 (v87 배선 · GPU 패스 강제 활성화 없음)
+import { createAstraCpuPlannersV87 } from './astra_cpu_planners_v87.js';
 
 export const V49_BRIDGE_ID = 'darkchoco_v49_bridge';
 export const V49_BRIDGE_VERSION = '85.0.0';
@@ -221,6 +223,7 @@ export function createV49Bridge(THREE, renderer, hooks) {
     melee: null,
     visibility: null, indirect: null, gpuFootprint: null,
     profiler: null,
+    v87: null,
     csmRecreated: 0,
   };
   astra.shaderRegistry = attempt('astra.core.registry', () => createShaderPatchRegistry(THREE));
@@ -249,6 +252,12 @@ export function createV49Bridge(THREE, renderer, hooks) {
   astra.gpuFootprint = attempt('astra.gfx.footprint', () => AstraAdaptiveGfxAdapter.createAstraGpuFootprintAndBackendAdapter(FpCore, WgCore, {
     name: 'v49_main_gpu_adapter', budgetMB: H.isMobile ? 150 : 512,
   }));
+  /* ── v87 — ASTRA #561~#564 순수 CPU 계획/참조 어댑터(합성 표본 자가검사 통과 시에만 유지) ───────────── */
+  astra.v87 = attempt('astra.v87.planners', () => {
+    const h = createAstraCpuPlannersV87({ isMobile: !!H.isMobile });
+    if (!h || !h.selfTest || h.selfTest.allOk !== true) throw new Error('v87 astra cpu planner selftest failed');
+    return h;
+  });
 
   /* ── 상태 ─────────────────────────────────────────────────────────────── */
   const _tmpVec3 = (THREE && typeof THREE.Vector3 === 'function') ? new THREE.Vector3() : null;
@@ -317,6 +326,8 @@ export function createV49Bridge(THREE, renderer, hooks) {
       attempts: { indirect: 0, footprint: 0 }, successes: { indirect: 0, footprint: 0 }, failures: { indirect: 0, footprint: 0 },
       lastFailure: { indirect: null, footprint: null },
     },
+    // v87 — ASTRA #561~#564 순수 CPU 계획/참조(권고·미리보기 전용)
+    v87: { postfxRuns: 0, terrainRuns: 0, lastPostfxFrame: -1, lastPostfx: null, lastTerrain: null, lastTerrainTheme: null },
     stream: {
       profilerFrames: 0, records: 0, ualRequests: 0, ualSettled: 0, ualFailed: 0, lastFrameMs: 0,
       bridgeCpuMs: 0, hostFrameMs: 0, hostFrameSource: null,
@@ -1166,6 +1177,72 @@ export function createV49Bridge(THREE, renderer, hooks) {
     } catch (e) { mark('importance', e); return null; }
   }
 
+  /* ── v87 — ASTRA #561~#564 순수 CPU 계획/참조 배선 ──────────────────────────────────
+     · #564 postfx_budget_plan   — 호스트 추정 패스 비용으로 «권고안»만 계산(applied:false · 실제 패스/품질 토글 없음).
+     · #563 terrain_lod_edge_plan — 호스트 추정 타일 격자로 «미리보기 계획»만 계산(applied:false · 지형 메시 불변).
+     · #561/#562 SSR·AO depth — GPU 패스가 없으므로 실행하지 않고 준비 상태·합성 자가검사만 debug 로 보고. */
+  const V87_POSTFX_INTERVAL_FRAMES = 120;
+  const V87_POSTFX_TEMPLATE = Object.freeze([
+    Object.freeze({ id: 'bloom', required: false, levels: Object.freeze([
+      Object.freeze({ id: 'off', quality: 0, us: 0, bytes: 0, utility: 0, supported: true, off: true }),
+      Object.freeze({ id: 'low', quality: 25, us: 420, bytes: 2 * 1024 * 1024, utility: 18, supported: true, off: false }),
+      Object.freeze({ id: 'high', quality: 100, us: 900, bytes: 6 * 1024 * 1024, utility: 30, supported: true, off: false }),
+    ]) }),
+    Object.freeze({ id: 'fxaa', required: false, levels: Object.freeze([
+      Object.freeze({ id: 'off', quality: 0, us: 0, bytes: 0, utility: 0, supported: true, off: true }),
+      Object.freeze({ id: 'on', quality: 50, us: 260, bytes: 1 * 1024 * 1024, utility: 22, supported: true, off: false }),
+    ]) }),
+    Object.freeze({ id: 'grade', required: false, levels: Object.freeze([
+      Object.freeze({ id: 'off', quality: 0, us: 0, bytes: 0, utility: 0, supported: true, off: true }),
+      Object.freeze({ id: 'on', quality: 50, us: 180, bytes: 512 * 1024, utility: 12, supported: true, off: false }),
+    ]) }),
+  ]);
+
+  function buildV87PostFxInput() {
+    const cap = clamp(Math.round(num(wire.cap.effectiveCap) || 100), 0, 100);
+    const budgetUs = H.isMobile ? 6000 : 12000;
+    const budgetBytes = (H.isMobile ? 64 : 192) * 1024 * 1024;
+    const prev = (wire.v87.lastPostfx && Array.isArray(wire.v87.lastPostfx.selection)) ? wire.v87.lastPostfx.selection : [];
+    const passes = V87_POSTFX_TEMPLATE.map((p) => {
+      const item = { id: p.id, required: p.required, levels: p.levels.map((l) => Object.assign({}, l)) };
+      const pv = prev.find((s) => s.id === p.id);
+      if (pv && p.levels.some((l) => l.id === pv.level)) item.previous = pv.level;
+      return item;
+    });
+    return { cap, budgetUs, budgetBytes, switchPenalty: 2, passes };
+  }
+
+  function runV87PostFxPlan() {
+    if (!astra.v87) return null;
+    const summary = astra.v87.planPostFxBudget(buildV87PostFxInput());
+    if (summary) {
+      wire.v87.postfxRuns += 1;
+      wire.v87.lastPostfx = summary;
+      wire.v87.lastPostfxFrame = wire.frameSeq;
+    }
+    return summary;
+  }
+
+  function runV87FloorPlans(theme) {
+    if (!astra.v87) return;
+    runV87PostFxPlan();
+    const host = { playerX: 0, playerZ: 0, viewportHeight: 0, fovY: 0 };
+    try {
+      const st = typeof H.getPlayerState === 'function' ? H.getPlayerState() : null;
+      if (st) { host.playerX = num(st.x); host.playerZ = num(st.z); }
+    } catch (e) { /* noop */ }
+    try {
+      const vp = typeof H.getViewport === 'function' ? H.getViewport() : null;
+      if (vp) { host.viewportHeight = num(vp.height); host.fovY = num(vp.fovY); }
+    } catch (e) { /* noop */ }
+    const plan = astra.v87.planTerrainLodPreview(host);
+    if (plan) {
+      wire.v87.terrainRuns += 1;
+      wire.v87.lastTerrain = plan;
+      wire.v87.lastTerrainTheme = theme || null;
+    }
+  }
+
   /* ── #549/#550 ControlCapArbiter — 시각 품질 cap 교차. fallback 이면 applied:[] 규약대로 cap 미적용 ── */
   function leaseSnapshot(leases) { return leases.map((l) => Object.assign({}, l)); }
   /** 선택 연출(drift·shafts) 실제 효과 on/off — cap 정책의 실제 집행 지점. */
@@ -1416,6 +1493,8 @@ export function createV49Bridge(THREE, renderer, hooks) {
     } catch (e) { mark('onFloorBuilt', e); }
     // v85 — 어댑터 10개·시각 모듈 6종 실배선(기능별 try/catch)
     try { applyV85Floor(theme); } catch (e) { mark('onFloorBuilt.v85', e); }
+    // v87 — ASTRA #561~#564 CPU 계획/참조: 층 진입마다 postFX 권고안 + 지형 LOD 미리보기 갱신
+    try { runV87FloorPlans(theme); } catch (e) { mark('onFloorBuilt.v87', e); }
   }
 
   /** 매 프레임 — 모든 연출 모듈 갱신(실패한 기능은 자동으로 건너뛴다). */
@@ -1564,6 +1643,10 @@ export function createV49Bridge(THREE, renderer, hooks) {
     /* ── #549/#550 주기 cap arbitration + 히스테리시스 — 실행 중 프레임 부하 변화에 반응(층 진입만 즉시 force) ── */
     if (wire.frameSeq - wire.cap.lastPollFrame >= CAP_ARBITRATE_INTERVAL_FRAMES) {
       try { arbitrateCap({ source: 'periodic', force: false }); } catch (e) { mark('cap', e); }
+    }
+    /* ── v87 — #564 postFX 예산 권고안 주기 갱신(최초 1회 + 120프레임마다 · 조언만, 실제 적용 없음) ── */
+    if (astra.v87 && (wire.v87.postfxRuns === 0 || (wire.frameSeq - wire.v87.lastPostfxFrame) >= V87_POSTFX_INTERVAL_FRAMES)) {
+      try { runV87PostFxPlan(); } catch (e) { mark('v87.postfx', e); }
     }
   }
 
@@ -1791,6 +1874,8 @@ export function createV49Bridge(THREE, renderer, hooks) {
         }),
       }),
       astra: astraSummary(),
+      // v87 — ASTRA #561~#564 순수 CPU 계획/참조 상태(권고·미리보기 전용 · GPU 패스 강제 활성화 없음)
+      v87: astra.v87 ? (() => { try { return astra.v87.debug(wire.v87); } catch (e) { return null; } })() : null,
     });
   }
 
@@ -1822,7 +1907,7 @@ export function createV49Bridge(THREE, renderer, hooks) {
       'flicker', 'glint', 'hitFeel', 'vignette', 'puddle', 'weather', 'loco', 'prewarm']) {
       tryDispose(key, m[key] && m[key].dispose ? () => m[key].dispose() : null);
     }
-    for (const key of ['shaderAdapter', 'sceneAdapter', 'frameBudget', 'broadphase', 'replayAdapter', 'csm', 'stream', 'melee', 'visibility', 'indirect', 'gpuFootprint']) {
+    for (const key of ['shaderAdapter', 'sceneAdapter', 'frameBudget', 'broadphase', 'replayAdapter', 'csm', 'stream', 'melee', 'visibility', 'indirect', 'gpuFootprint', 'v87']) {
       tryDispose('astra.' + key, astra[key] && astra[key].dispose ? () => astra[key].dispose() : null);
     }
     return Object.freeze({ disposed: true, disposedCount: done.length, features: Object.freeze({ ...features }) });
