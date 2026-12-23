@@ -34,3 +34,20 @@ const alt=attachParticleRingUploads(make(),{revision:'160'});ok(alt.prepareUploa
 ok(p.dispose()===p.dispose());ok(p.prepareUpload().mode==='disposed');
 ok(bytes<baseline,'synthetic transfer reduction');
 console.log('PASS '+checks+' checks; modeled bytes '+bytes+' vs full '+baseline+'; savings '+(100*(1-bytes/baseline)).toFixed(2)+'%');
+
+ // DOT #7972063323: renderer only uploads on changed attribute version.
+ const raw2=make(),p2=attachParticleRingUploads(raw2,{revision:'147'});
+ const gpu2=Object.fromEntries(keys.map(k=>[k,new Float32Array(raw2.attributes[k].array.length)]));
+ const last=Object.fromEntries(keys.map(k=>[k,-1]));
+ function render2(){for(const k of keys){const a=raw2.attributes[k];if(last[k]===a.version)continue;const r=a.updateRange,start=r.count<0?0:r.offset,end=r.count<0?a.array.length:start+r.count;gpu2[k].set(a.array.subarray(start,end),start);r.count=-1;last[k]=a.version;}}
+ const mismatch=()=>keys.reduce((n,k)=>n+gpu2[k].reduce((s,v,i)=>s+(v!==raw2.attributes[k].array[i]?1:0),0),0);
+ let ticket=p2.prepareUpload();render2();ok(p2.confirmUploaded(ticket.token));
+ p2.emit('swordSparks',1,2,3,{count:1});ticket=p2.prepareUpload();ok(ticket.mode==='partial');
+ raw2.emit('swordSparks',4,5,6,{count:1});render2();ok(mismatch()>0,'reproduce stale GPU data');ok(!p2.confirmUploaded(ticket.token));
+ ticket=p2.prepareUpload();ok(ticket.mode==='full');render2();ok(p2.confirmUploaded(ticket.token));ok(mismatch()===0,'full retry must advance versions');
+ for(let i=0;i<500;i++){
+  p2.emit('footDust',1,2,3,{count:1});ticket=p2.prepareUpload();
+  raw2.emit('footDust',4,5,6,{count:1});render2();ok(!p2.confirmUploaded(ticket.token));
+  ticket=p2.prepareUpload();render2();ok(p2.confirmUploaded(ticket.token));ok(mismatch()===0,'version aware retry');
+ }
+ console.log('Version-aware retries: PASS; total '+checks+' checks; remaining mismatches '+mismatch());
