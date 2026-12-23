@@ -3,6 +3,16 @@
 // Read-only cross-module integrity audit harness for medieval-guild/ (src/rpg/, src/dungeon/, src/).
 // Zero external dependencies, zero Math.random, zero writes to scanned files.
 //
+// 감사 도구 한계(명시):
+//   - 이 도구는 ES 모듈 정적 import/동적 import 리터럴/Math.random/모듈 ID/브리지 ID를
+//     렉서 수준(문자열·주석·정규식·템플릿 텍스트 마스킹)으로 검사하는 휴리스틱이다.
+//   - 템플릿 리터럴 `...${expr}...`의 보간 표현식 expr은 executable 코드로 별도 스캔한다
+//     (안의 문자열/주석/정규식은 그 안에서 다시 마스킹). 중첩 템플릿도 재귀 처리한다.
+//   - 정적 분석이 불가능한 동적 표현식(변수 인자 import(spec), 템플릿 내 런타임 보간 등)은
+//     codeMask에서 보이지 않으므로 import-dynamic-unknown warning으로 표시하고 수동 검수를 요구한다.
+//   - eval / new Function / computed property로 숨긴 import·난수 사용은 탐지하지 못한다.
+//   - 통과는 안전 인증이 아니라 미검출(unresolved)이며, 런타임/배선/기기 검증을 의미하지 않는다.
+//
 // Usage:
 //   node medieval-guild/qa/audit_cross_module_contracts_gemini.mjs [--root <medieval-guild-path>] [--json] [--strict]
 //   node medieval-guild/qa/audit_cross_module_contracts_gemini.mjs --selftest
@@ -36,9 +46,11 @@ function isRegexStart(prev, lastWord) {
 
 // 문자열·템플릿·정규식·주석을 코드 토큰과 구분해 같은 길이의 마스크 두 개를 만든다.
 //   noComments: 주석만 공백 처리(문자열 값 추출용, 인덱스/줄번호 보존)
-//   codeMask  : 주석 + 문자열 + 템플릿 리터럴 + 정규식 리터럴을 공백 처리(구조/키워드 탐지용)
-// 템플릿 리터럴 안의 ${...} 코드까지 통째로 마스크하므로, 생성기 템플릿 안에 박힌
-// import 문장이 실제 import로 오탐되지 않는다(반대로 실제 코드의 import는 그대로 탐지).
+//   codeMask  : 주석 + 문자열 + 템플릿 리터럴 텍스트 + 정규식 리터럴을 공백 처리(구조/키워드 탐지용)
+// 템플릿 리터럴 안의 `${...}` 보간 표현식은 executable 코드이므로 codeMask에서 살리고
+// 그 안의 문자열/주석/정규식/중첩 템플릿만 다시 마스킹한다(DOT #573 2차 반례).
+// 따라서 생성기 템플릿 '텍스트' 안의 import 문장은 오탐되지 않지만,
+// `${import('./missing.js')}` / `${Math.random()}` 같은 보간 내부 코드는 검출된다.
 function buildMasks(src) {
   const n = src.length;
   const noComments = src.split('');
@@ -49,109 +61,110 @@ function buildMasks(src) {
       if (c !== '\n' && c !== '\r') arr[k] = ' ';
     }
   };
-  let i = 0;
-  let prev = '';
-  let lastWord = '';
-  while (i < n) {
-    const ch = src[i];
-    if (ch === '/' && src[i + 1] === '/') {
-      const start = i;
-      while (i < n && src[i] !== '\n') i += 1;
-      blank(noComments, start, i);
-      blank(codeMask, start, i);
-      continue;
-    }
-    if (ch === '/' && src[i + 1] === '*') {
-      const start = i;
-      i += 2;
-      while (i < n && !(src[i] === '*' && src[i + 1] === '/')) i += 1;
-      i = Math.min(n, i + 2);
-      blank(noComments, start, i);
-      blank(codeMask, start, i);
-      continue;
-    }
-    if (ch === '\'' || ch === '"') {
-      const q = ch;
-      const start = i;
-      i += 1;
-      while (i < n) {
-        if (src[i] === '\\') { i += 2; continue; }
-        if (src[i] === q) { i += 1; break; }
-        if (src[i] === '\n') break;
-        i += 1;
+
+  // 템플릿 리터럴 하나를 처리한다(pos = 여는 backtick). 텍스트는 codeMask에서 공백,
+  // ${...} 보간식은 scanCode로 재귀 스캔해 실행 코드 토큰을 유지한다. 닫는 backtick 다음 인덱스 반환.
+  function scanTemplate(pos) {
+    blank(codeMask, pos, pos + 1);
+    let i = pos + 1;
+    while (i < n) {
+      const c = src[i];
+      if (c === '\\') { blank(codeMask, i, i + 2); i += 2; continue; }
+      if (c === '`') { blank(codeMask, i, i + 1); return i + 1; }
+      if (c === '$' && src[i + 1] === '{') {
+        blank(codeMask, i, i + 2);
+        i += 2;
+        const close = scanCode(i, true);
+        if (close < n) { blank(codeMask, close, close + 1); i = close + 1; } else { i = close; }
+        continue;
       }
-      blank(codeMask, start, i);
-      prev = q; lastWord = '';
-      continue;
-    }
-    if (ch === '`') {
-      const start = i;
+      blank(codeMask, i, i + 1);
       i += 1;
-      let interp = 0;
-      while (i < n) {
-        const c = src[i];
-        if (c === '\\') { i += 2; continue; }
-        if (interp === 0) {
-          if (c === '`') { i += 1; break; }
-          if (c === '$' && src[i + 1] === '{') { interp = 1; i += 2; continue; }
-          i += 1;
-          continue;
-        }
-        if (c === '\'' || c === '"') {
-          const q = c; i += 1;
-          while (i < n) {
-            if (src[i] === '\\') { i += 2; continue; }
-            if (src[i] === q) { i += 1; break; }
-            i += 1;
-          }
-          continue;
-        }
-        if (c === '`') {
-          i += 1;
-          while (i < n) {
-            if (src[i] === '\\') { i += 2; continue; }
-            if (src[i] === '`') { i += 1; break; }
-            i += 1;
-          }
-          continue;
-        }
-        if (c === '{') interp += 1;
-        else if (c === '}') interp -= 1;
-        i += 1;
-      }
-      blank(codeMask, start, i);
-      prev = '`'; lastWord = '';
-      continue;
     }
-    if (ch === '/' && isRegexStart(prev, lastWord)) {
-      const start = i;
-      i += 1;
-      let inClass = false;
-      while (i < n) {
-        const c = src[i];
-        if (c === '\\') { i += 2; continue; }
-        if (c === '[') inClass = true;
-        else if (c === ']') inClass = false;
-        else if (c === '/' && !inClass) { i += 1; break; }
-        else if (c === '\n') break;
-        i += 1;
-      }
-      while (i < n && /[a-z]/i.test(src[i])) i += 1;
-      blank(codeMask, start, i);
-      prev = ')'; lastWord = '';
-      continue;
-    }
-    if (/[A-Za-z_$]/.test(ch)) {
-      let j = i;
-      while (j < n && /[A-Za-z0-9_$]/.test(src[j])) j += 1;
-      lastWord = src.slice(i, j);
-      prev = 'a';
-      i = j;
-      continue;
-    }
-    if (/\s/.test(ch)) { i += 1; continue; }
-    prev = ch; lastWord = ''; i += 1;
+    return i;
   }
+
+  // stopAtCloseBrace=true면 중첩 깊이 0의 '}'에서 멈춰 그 인덱스를 반환한다(보간식 종료).
+  function scanCode(from, stopAtCloseBrace) {
+    let i = from;
+    let prev = '';
+    let lastWord = '';
+    let braceDepth = 0;
+    while (i < n) {
+      const ch = src[i];
+      if (stopAtCloseBrace && ch === '}' && braceDepth === 0) return i;
+      if (ch === '/' && src[i + 1] === '/') {
+        const start = i;
+        while (i < n && src[i] !== '\n') i += 1;
+        blank(noComments, start, i);
+        blank(codeMask, start, i);
+        continue;
+      }
+      if (ch === '/' && src[i + 1] === '*') {
+        const start = i;
+        i += 2;
+        while (i < n && !(src[i] === '*' && src[i + 1] === '/')) i += 1;
+        i = Math.min(n, i + 2);
+        blank(noComments, start, i);
+        blank(codeMask, start, i);
+        continue;
+      }
+      if (ch === '\'' || ch === '"') {
+        const q = ch;
+        const start = i;
+        i += 1;
+        while (i < n) {
+          if (src[i] === '\\') { i += 2; continue; }
+          if (src[i] === q) { i += 1; break; }
+          if (src[i] === '\n') break;
+          i += 1;
+        }
+        blank(codeMask, start, i);
+        prev = q; lastWord = '';
+        continue;
+      }
+      if (ch === '`') {
+        i = scanTemplate(i);
+        prev = '`'; lastWord = '';
+        continue;
+      }
+      if (ch === '/' && isRegexStart(prev, lastWord)) {
+        const start = i;
+        i += 1;
+        let inClass = false;
+        while (i < n) {
+          const c = src[i];
+          if (c === '\\') { i += 2; continue; }
+          if (c === '[') inClass = true;
+          else if (c === ']') inClass = false;
+          else if (c === '/' && !inClass) { i += 1; break; }
+          else if (c === '\n') break;
+          i += 1;
+        }
+        while (i < n && /[a-z]/i.test(src[i])) i += 1;
+        blank(codeMask, start, i);
+        prev = ')'; lastWord = '';
+        continue;
+      }
+      if (/[A-Za-z_$]/.test(ch)) {
+        let j = i;
+        while (j < n && /[A-Za-z0-9_$]/.test(src[j])) j += 1;
+        lastWord = src.slice(i, j);
+        prev = 'a';
+        i = j;
+        continue;
+      }
+      if (/\s/.test(ch)) { i += 1; continue; }
+      if (stopAtCloseBrace) {
+        if (ch === '{') braceDepth += 1;
+        else if (ch === '}') braceDepth -= 1;
+      }
+      prev = ch; lastWord = ''; i += 1;
+    }
+    return i;
+  }
+
+  scanCode(0, false);
   return { noComments: noComments.join(''), codeMask: codeMask.join('') };
 }
 
@@ -268,13 +281,18 @@ function scanImports(file, noComments, codeMask, root, importCount, push) {
       spec = lit.value;
     } else if (ch === '`') {
       const tpl = readStaticTemplate(noComments, p);
-      if (!tpl) continue;
+      if (!tpl) {
+        push('warn', 'import-dynamic-unknown', file, lineOf(noComments, idx), 'dynamic import template expression is not statically analyzable (manual review required)');
+        continue;
+      }
       let q = tpl.end;
       while (q < n && /\s/.test(noComments[q])) q += 1;
       if (noComments[q] !== ')' && noComments[q] !== ',') continue;
       spec = tpl.value;
     } else {
-      continue; // 변수/표현식 인자는 정적 분석 대상 아님
+      // 변수/표현식 인자는 정적 경로를 확정할 수 없다 → 명시적 unknown warning.
+      push('warn', 'import-dynamic-unknown', file, lineOf(noComments, idx), 'dynamic import argument is not statically analyzable (manual review required)');
+      continue;
     }
     checkImportSpec(spec, file, lineOf(noComments, idx), root, importCount, push);
   }
@@ -647,6 +665,38 @@ function runSelfTest() {
       });
     } finally {
       fs.rmSync(tmp2, { recursive: true, force: true });
+    }
+
+    // DOT #573 2차 반례: 템플릿 리터럴 ${...} 보간 내부 executable 코드 스캔 + unknown warning
+    const tmp3 = fs.mkdtempSync(path.join(os.tmpdir(), 'mg-audit-v573-2nd-'));
+    try {
+      const rpg3 = path.join(tmp3, 'src', 'rpg');
+      fs.mkdirSync(rpg3, { recursive: true });
+      fs.writeFileSync(path.join(rpg3, 'interp_import.js'),
+        "export const x = `${import('./missing_interp.js')}`;\n");
+      fs.writeFileSync(path.join(rpg3, 'interp_rand.js'),
+        "export const y = `${Math.random()}`;\n");
+      ok('DOT #573 2nd: template interpolation expressions are scanned as executable code', () => {
+        const r = auditRoot(tmp3);
+        assert.equal(r.ok, false);
+        assert.ok(r.findings.some((f) => f.rule === 'import-broken' && f.message.includes('./missing_interp.js')));
+        assert.ok(r.findings.some((f) => f.rule === 'determinism-math-random' && f.file === 'src/rpg/interp_rand.js'));
+      });
+      fs.unlinkSync(path.join(rpg3, 'interp_import.js'));
+      fs.unlinkSync(path.join(rpg3, 'interp_rand.js'));
+      fs.writeFileSync(path.join(rpg3, 'nested.js'),
+        'export const t = (v) => `${`inner ${v}`}`;\n' +
+        "export const txt = `Math.random() and import('./fake.js') are text`;\n" +
+        'export const dyn = (spec) => import(spec);\n');
+      ok('DOT #573 2nd: template text is not code, nested interpolation runs, non-literal dynamic import warns', () => {
+        const r = auditRoot(tmp3);
+        assert.equal(r.ok, true, JSON.stringify(r.findings));
+        assert.equal(r.findings.some((f) => f.rule === 'determinism-math-random'), false);
+        assert.equal(r.findings.some((f) => f.rule === 'import-broken'), false);
+        assert.ok(r.findings.some((f) => f.rule === 'import-dynamic-unknown' && f.severity === 'warn'));
+      });
+    } finally {
+      fs.rmSync(tmp3, { recursive: true, force: true });
     }
 
     console.log(`\nSELFTEST PASSED: ${passed}/${passed}`);

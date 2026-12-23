@@ -166,4 +166,58 @@ test('Zero Math.random in source file', () => {
   assert.equal(/Math\.random\s*\(/.test(src), false);
 });
 
+// --- DOT #573 2차 반례 회귀 테스트 (외부 RNG callback fail-closed·silver 상한·output invariant) ---
+
+test('regression: external RNG callback returning NaN/1/out-of-range/throwing fails closed', () => {
+  const badRngs = [
+    () => Number.NaN,
+    () => 1,
+    () => 1.5,
+    () => -0.1,
+    () => Number.POSITIVE_INFINITY,
+    () => '0.5',
+    () => undefined,
+    () => { throw new Error('rng boom'); },
+  ];
+  for (const rng of badRngs) {
+    const res = mod.rollSingleKill('boss', rng);
+    assert.equal(res.ok, false, `expected fail-closed for rng=${String(rng)}`);
+    assert.equal(res.silver, undefined);
+    assert.equal(res.items, undefined);
+  }
+  // 유효한 draw 뒤에 범위 밖 draw가 나와도 즉시 fail-closed(부분 결과 반환 금지)
+  let calls = 0;
+  const lateBad = () => {
+    calls += 1;
+    return calls <= 2 ? 0.5 : Number.NaN;
+  };
+  assert.equal(mod.rollSingleKill('boss', lateBad).ok, false);
+});
+
+test('regression: valid external RNG yields finite silver/xp and defined itemId output invariant', () => {
+  const res = mod.rollSingleKill('boss', () => 0.5);
+  assert.equal(res.ok, true);
+  assert.equal(res.tier, 'boss');
+  assert.ok(Number.isSafeInteger(res.silver) && res.silver >= 440 && res.silver <= 720);
+  assert.ok(Number.isFinite(res.xp) && res.xp >= 0);
+  assert.ok(res.items.length >= 2);
+  for (const it of res.items) {
+    assert.equal(typeof it.itemId, 'string');
+    assert.ok(it.itemId.length > 0);
+    assert.ok(mod.RARITY_ORDER.includes(it.rarity));
+  }
+  // 경계 draw(0)도 유효하며 첫 pool 항목을 선택한다
+  const zero = mod.rollSingleKill('normal', () => 0);
+  assert.equal(zero.ok, true);
+  assert.equal(zero.items.length, 1);
+  assert.equal(zero.items[0].itemId, mod.ACT2_LOOT_TABLES.normal.poolIds[0]);
+});
+
+test('regression: customTable silver ranges are bounded to safe finite cap (overflow rejected)', () => {
+  const base = mod.ACT2_LOOT_TABLES.normal;
+  assert.equal(mod.rollSingleKill(null, 1, { ...base, silverMin: 0, silverMax: Number.MAX_VALUE }).ok, false);
+  assert.equal(mod.rollSingleKill(null, 1, { ...base, silverMin: 1e9 + 1, silverMax: 1e9 + 2 }).ok, false);
+  assert.equal(mod.rollSingleKill(null, 1, { ...base, silverMin: 0, silverMax: 1e9 }).ok, true);
+});
+
 console.log(`\nALL PASSED: ${passed}/${passed}`);

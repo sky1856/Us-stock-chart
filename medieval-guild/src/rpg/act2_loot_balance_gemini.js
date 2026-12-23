@@ -67,6 +67,7 @@ const MAX_ROLLS_CAP = 10;
 const MAX_POOL_IDS = 64;
 const MAX_SEED = 0xffffffff;
 const MAX_TABLE_XP = 1e9;
+const MAX_TABLE_SILVER = 1e9;
 const MAX_ID_LEN = 64;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const fail = (reason) => Object.freeze({ ok: false, reason });
@@ -156,15 +157,31 @@ export function expectedRarityShares(weights) {
 }
 
 function rollRarity(weights, total, rand) {
-  let cursor = rand() * total;
+  const first = nextRandom(rand);
+  if (!first.ok) return first;
+  let cursor = first.value * total;
   for (const r of RARITY_ORDER) {
     cursor -= weights[r];
-    if (cursor <= 0 && weights[r] > 0) return r;
+    if (cursor <= 0 && weights[r] > 0) return { ok: true, value: r };
   }
   for (let i = RARITY_ORDER.length - 1; i >= 0; i -= 1) {
-    if (weights[RARITY_ORDER[i]] > 0) return RARITY_ORDER[i];
+    if (weights[RARITY_ORDER[i]] > 0) return { ok: true, value: RARITY_ORDER[i] };
   }
-  return 'common';
+  return { ok: true, value: 'common' };
+}
+
+// 외부 RNG callback(함수 seed 포함)의 매 draw 결과 검증: 0 <= r < 1 finite + throw fail-closed.
+function nextRandom(rng) {
+  let value;
+  try {
+    value = rng();
+  } catch {
+    return fail('rng-throw');
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value >= 1) {
+    return fail('rng-out-of-range');
+  }
+  return { ok: true, value };
 }
 
 function validateTable(table) {
@@ -176,8 +193,8 @@ function validateTable(table) {
     return fail('invalid-xp');
   }
   if (
-    typeof table.silverMin !== 'number' || !Number.isFinite(table.silverMin) || table.silverMin < 0 ||
-    typeof table.silverMax !== 'number' || !Number.isFinite(table.silverMax) || table.silverMax < table.silverMin
+    typeof table.silverMin !== 'number' || !Number.isFinite(table.silverMin) || table.silverMin < 0 || table.silverMin > MAX_TABLE_SILVER ||
+    typeof table.silverMax !== 'number' || !Number.isFinite(table.silverMax) || table.silverMax > MAX_TABLE_SILVER || table.silverMax < table.silverMin
   ) {
     return fail('invalid-silver-range');
   }
@@ -226,13 +243,34 @@ export function rollSingleKill(tier, seed = 1, customTable = null) {
   if (!wRes.ok) return wRes;
 
   const silverSpan = table.silverMax - table.silverMin;
-  const silver = Math.round(table.silverMin + rng() * silverSpan);
+  const silverRoll = nextRandom(rng);
+  if (!silverRoll.ok) return silverRoll;
+  const silver = Math.round(table.silverMin + silverRoll.value * silverSpan);
+  const dropRoll = nextRandom(rng);
+  if (!dropRoll.ok) return dropRoll;
   const items = [];
-  const rolls = table.guaranteedRolls + (rng() < table.dropChance && table.maxRolls > table.guaranteedRolls ? 1 : 0);
+  const rolls = table.guaranteedRolls + (dropRoll.value < table.dropChance && table.maxRolls > table.guaranteedRolls ? 1 : 0);
   for (let i = 0; i < rolls; i += 1) {
-    const rarity = rollRarity(table.rarityWeights, wRes.total, rng);
-    const itemId = table.poolIds[Math.floor(rng() * table.poolIds.length)];
+    const rarityRes = rollRarity(table.rarityWeights, wRes.total, rng);
+    if (!rarityRes.ok) return rarityRes;
+    const itemRoll = nextRandom(rng);
+    if (!itemRoll.ok) return itemRoll;
+    const index = Math.floor(itemRoll.value * table.poolIds.length);
+    const itemId = table.poolIds[index];
+    if (!Number.isInteger(index) || index < 0 || index >= table.poolIds.length || typeof itemId !== 'string' || itemId.length === 0) {
+      return fail('output-invariant:item-id');
+    }
+    const rarity = rarityRes.value;
+    if (!RARITY_ORDER.includes(rarity)) return fail('output-invariant:rarity');
     items.push(Object.freeze({ itemId, rarity }));
+  }
+  // output invariant: 모든 수치가 유한·안전 범위이고 itemId가 undefined가 아니다.
+  if (!Number.isSafeInteger(silver) || silver < 0 || silver > MAX_TABLE_SILVER) return fail('output-invariant:silver');
+  if (!Number.isFinite(table.xp) || table.xp < 0 || table.xp > MAX_TABLE_XP) return fail('output-invariant:xp');
+  for (const it of items) {
+    if (typeof it.itemId !== 'string' || it.itemId.length === 0 || !RARITY_ORDER.includes(it.rarity)) {
+      return fail('output-invariant:item');
+    }
   }
   return Object.freeze({ ok: true, tier: table.tier, xp: table.xp, silver, items: Object.freeze(items) });
 }
@@ -260,6 +298,7 @@ export function simulateAct2Loot(rawOptions = {}) {
 
   for (let i = 0; i < runs; i += 1) {
     const k = rollSingleKill(tier, rng, null);
+    if (!k.ok) return k;
     totalXp += k.xp;
     totalSilver += k.silver;
     if (k.items.length > 0) killsWithDrop += 1;

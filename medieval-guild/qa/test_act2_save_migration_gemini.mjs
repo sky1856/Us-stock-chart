@@ -23,6 +23,7 @@ const {
   validateSaveSchema,
   migrateSaveV1ToV2,
   verifySaveChecksum,
+  validateVoyageReceipt,
 } = mod;
 
 let passed = 0;
@@ -58,6 +59,12 @@ function arrivedReceipt(overrides = {}) {
   };
 }
 
+const without = (obj, key) => {
+  const copy = { ...obj };
+  delete copy[key];
+  return copy;
+};
+
 test('v1 -> v2 migration fills missing fields and advances cleared player to Act 2 with explicit voyage receipt', () => {
   const v1 = {
     schemaVersion: 1,
@@ -65,7 +72,7 @@ test('v1 -> v2 migration fills missing fields and advances cleared player to Act
     level: 14,
     silver: 520,
     xp: 3200,
-    records: ['boss_defeat:blood_lord', 'boss_defeat:blood_lord'],
+    records: ['boss_defeat:blood_lord', 'npc_talk:captain_sella', 'boss_defeat:blood_lord'],
     voyageReceipt: arrivedReceipt(),
   };
   const res = migrateSaveV1ToV2(v1);
@@ -74,7 +81,7 @@ test('v1 -> v2 migration fills missing fields and advances cleared player to Act
   assert.equal(res.save.schemaVersion, CURRENT_SAVE_VERSION);
   assert.equal(res.save.act, 2);
   assert.equal(res.save.bridgeState, 'arrived');
-  assert.deepEqual(res.save.records, ['boss_defeat:blood_lord']);
+  assert.deepEqual(res.save.records, ['boss_defeat:blood_lord', 'npc_talk:captain_sella']);
   assert.deepEqual(res.save.inventory, []);
   assert.deepEqual(res.save.questState, { claimedRewards: {}, active: [], completed: [] });
   assert.equal(/^[0-9a-f]{8}$/.test(res.save.checksum), true);
@@ -262,6 +269,154 @@ test('regression: v1 structured inventory and unknown fields (equipment etc.) ar
   // 미지원 inventory 항목은 조용히 []로 만들지 않고 fail-closed 거부
   assert.equal(migrateSaveV1ToV2({ ...v1, inventory: [42] }).ok, false);
   assert.equal(migrateSaveV1ToV2({ ...v1, inventory: [{ foo: 'bar' }] }).ok, false);
+});
+
+// --- DOT #573 2차 반례 회귀 테스트 (QQ3 state별 receipt 계약·기록 교차검증·원장) ---
+
+test('regression: QQ3 boarded contract accepts receipt with arrivedSeq:null but rejects boarded without receipt', () => {
+  const base = {
+    schemaVersion: 1,
+    playerId: 'hero_boarded',
+    level: 12,
+    silver: 10,
+    xp: 20,
+    records: ['boss_defeat:blood_lord', 'npc_talk:captain_sella'],
+    bridgeState: 'boarded',
+    voyageReceipt: arrivedReceipt({ arrivedSeq: null }),
+  };
+  const res = migrateSaveV1ToV2(base);
+  assert.equal(res.ok, true, JSON.stringify(res));
+  assert.equal(res.save.act, 1);
+  assert.equal(res.save.bridgeState, 'boarded');
+  assert.equal(res.save.voyageReceipt.arrivedSeq, null);
+  assert.equal(validateSaveSchema(res.save).ok, true);
+  const again = migrateSaveV1ToV2(res.save);
+  assert.equal(again.ok, true);
+  assert.equal(again.migrated, false);
+  assert.equal(again.save.bridgeState, 'boarded');
+
+  assert.equal(migrateSaveV1ToV2(without(base, 'voyageReceipt')).ok, false); // boarded without receipt
+  assert.equal(migrateSaveV1ToV2({ ...base, records: ['npc_talk:captain_sella'] }).ok, false); // boss missing
+  assert.equal(migrateSaveV1ToV2({ ...base, records: ['boss_defeat:blood_lord'] }).ok, false); // captain missing
+  assert.equal(migrateSaveV1ToV2({ ...base, level: 11 }).ok, false); // below min level
+  assert.equal(migrateSaveV1ToV2({ ...base, bridgeState: 'ready' }).ok, false); // receipt before boarding
+  assert.equal(migrateSaveV1ToV2({ ...base, bridgeState: 'arrived' }).ok, false); // arrived without arrivedSeq
+  assert.equal(migrateSaveV1ToV2({ ...base, voyageReceipt: arrivedReceipt() }).ok, false); // arrivedSeq on boarded state
+
+  // records 대신 talkCount.captain_sella 증거도 허용되어 preserved에 보존된다
+  const viaTalkCount = migrateSaveV1ToV2({ ...base, records: ['boss_defeat:blood_lord'], talkCount: { captain_sella: 1 } });
+  assert.equal(viaTalkCount.ok, true);
+  assert.deepEqual(viaTalkCount.save.preserved.talkCount, { captain_sella: 1 });
+});
+
+test('regression: QQ3 arrived/completed requires arrivedSeq>boardedSeq + boss/captain records + level>=12', () => {
+  const valid = {
+    schemaVersion: 1,
+    playerId: 'hero_arrived',
+    level: 12,
+    silver: 10,
+    xp: 20,
+    records: ['boss_defeat:blood_lord', 'npc_talk:captain_sella'],
+    voyageReceipt: arrivedReceipt(),
+  };
+  const res = migrateSaveV1ToV2(valid);
+  assert.equal(res.ok, true);
+  assert.equal(res.save.act, 2);
+  assert.equal(res.save.bridgeState, 'arrived');
+  assert.equal(validateSaveSchema(res.save).ok, true);
+
+  assert.equal(migrateSaveV1ToV2({ ...valid, records: [] }).ok, false);
+  assert.equal(migrateSaveV1ToV2({ ...valid, records: ['boss_defeat:blood_lord'] }).ok, false);
+  assert.equal(migrateSaveV1ToV2({ ...valid, records: ['npc_talk:captain_sella'] }).ok, false);
+  assert.equal(migrateSaveV1ToV2({ ...valid, level: 11 }).ok, false);
+  // arrivedSeq:null receipt는 도착 증거가 아니다: 명시적 arrived는 거부되고, 상태 미지정이면 boarded로만 인정
+  assert.equal(migrateSaveV1ToV2({ ...valid, bridgeState: 'arrived', voyageReceipt: arrivedReceipt({ arrivedSeq: null }) }).ok, false);
+  const boardedOnly = migrateSaveV1ToV2({ ...valid, voyageReceipt: arrivedReceipt({ arrivedSeq: null }) });
+  assert.equal(boardedOnly.ok, true);
+  assert.equal(boardedOnly.save.act, 1);
+  assert.equal(boardedOnly.save.bridgeState, 'boarded');
+  assert.equal(migrateSaveV1ToV2({ ...valid, bridgeState: 'completed' }).ok, true);
+
+  // v2 직접 위조: checksum을 재계산해도 records:[] / boss-only / level 11은 거부
+  const forged = { ...res.save, records: [] };
+  delete forged.checksum;
+  forged.checksum = computeFnv1aChecksum(forged);
+  const forgedRes = validateSaveSchema(forged);
+  assert.equal(forgedRes.ok, false);
+  assert.ok(forgedRes.errors.some((e) => e.includes('records:missing-boss-defeat')));
+  assert.ok(forgedRes.errors.some((e) => e.includes('records:missing-captain-talk')));
+
+  const bossOnlyV2 = { ...res.save, records: ['boss_defeat:blood_lord'] };
+  delete bossOnlyV2.checksum;
+  bossOnlyV2.checksum = computeFnv1aChecksum(bossOnlyV2);
+  assert.equal(validateSaveSchema(bossOnlyV2).ok, false);
+
+  const lowLevelV2 = { ...res.save, level: 11 };
+  delete lowLevelV2.checksum;
+  lowLevelV2.checksum = computeFnv1aChecksum(lowLevelV2);
+  assert.equal(validateSaveSchema(lowLevelV2).ok, false);
+});
+
+test('regression: reward claim ledger is validated, preserved and claimed-before-arrival is rejected', () => {
+  const valid = {
+    schemaVersion: 1,
+    playerId: 'hero_claim',
+    level: 12,
+    silver: 10,
+    xp: 20,
+    records: ['boss_defeat:blood_lord', 'npc_talk:captain_sella'],
+    voyageReceipt: arrivedReceipt(),
+    claimedReceiptIds: ['receipt_act1_to_act2_departure', 'act1_quest:q_main_01'],
+  };
+  const res = migrateSaveV1ToV2(valid);
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.save.preserved.claimedReceiptIds, valid.claimedReceiptIds);
+  assert.equal(validateSaveSchema(res.save).ok, true);
+
+  // boarded/사전 상태에서 보상 receipt 청구는 claimed-before-arrival로 거부
+  const boarded = { ...valid, bridgeState: 'boarded', voyageReceipt: arrivedReceipt({ arrivedSeq: null }) };
+  assert.equal(migrateSaveV1ToV2(boarded).ok, false);
+  assert.equal(migrateSaveV1ToV2(without(valid, 'voyageReceipt')).ok, false);
+  // 원장 형식·중복 위반 fail-closed
+  assert.equal(migrateSaveV1ToV2({ ...valid, claimedReceiptIds: ['dup', 'dup'] }).ok, false);
+  assert.equal(migrateSaveV1ToV2({ ...valid, claimedReceiptIds: [42] }).ok, false);
+  assert.equal(migrateSaveV1ToV2({ ...valid, claimedReceiptIds: 'not-array' }).ok, false);
+
+  // v2 preserved 원장에 도착 전 reward 청구가 들어가면 checksum 재계산에도 거부
+  const v2Boarded = migrateSaveV1ToV2({ ...valid, bridgeState: 'boarded', voyageReceipt: arrivedReceipt({ arrivedSeq: null }), claimedReceiptIds: [] });
+  assert.equal(v2Boarded.ok, true);
+  const forged = { ...v2Boarded.save, preserved: { ...v2Boarded.save.preserved, claimedReceiptIds: ['receipt_act1_to_act2_departure'] } };
+  delete forged.checksum;
+  forged.checksum = computeFnv1aChecksum(forged);
+  const forgedRes = validateSaveSchema(forged);
+  assert.equal(forgedRes.ok, false);
+  assert.ok(forgedRes.errors.some((e) => e.includes('claimed-before-arrival')));
+});
+
+test('regression: validateVoyageReceipt uses descriptor snapshot and never executes getters', () => {
+  const good = arrivedReceipt();
+  assert.equal(validateVoyageReceipt(good).ok, true);
+  assert.equal(validateVoyageReceipt(arrivedReceipt({ arrivedSeq: null }), 'boarded').ok, true);
+  assert.equal(validateVoyageReceipt(arrivedReceipt({ arrivedSeq: null })).ok, false);
+  assert.equal(validateVoyageReceipt(arrivedReceipt({ arrivedSeq: 3 }), 'boarded').ok, false);
+
+  let ran = 0;
+  const evil = { ...good };
+  Object.defineProperty(evil, 'boardedSeq', {
+    enumerable: true,
+    get() {
+      ran += 1;
+      throw new Error('boom');
+    },
+  });
+  const res = validateVoyageReceipt(evil);
+  assert.equal(res.ok, false);
+  assert.equal(ran, 0);
+
+  const evil2 = {};
+  Object.defineProperty(evil2, 'id', { enumerable: true, get() { ran += 1; return 'voyage_act1_to_act2_001'; } });
+  assert.equal(validateVoyageReceipt(evil2).ok, false);
+  assert.equal(ran, 0);
 });
 
 console.log(`\nALL PASSED: ${passed}/${total}`);
