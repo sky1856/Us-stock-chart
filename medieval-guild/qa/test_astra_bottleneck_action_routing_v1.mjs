@@ -24,4 +24,12 @@ for(let i=0;i<10000;i++){
  eq(routeBottleneckAction(input).action,expected?.id??null);eq(JSON.stringify(input),before);
  eq(routeBottleneckAction({...input,actions:[...actions].reverse()}).action,expected?.id??null);
 }
+let lengthReads=0,descriptorReads=0;
+const oversized=Array.from({length:65},(_,i)=>action('a'+i,'gpu',i));
+const proxy=new Proxy(oversized,{get(t,k,r){if(k==='length')return ++lengthReads===1?0:65;return Reflect.get(t,k,r);},getOwnPropertyDescriptor(t,k){if(k==='length')descriptorReads++;return Reflect.getOwnPropertyDescriptor(t,k);}});
+eq(routeBottleneckAction({...base,actions:proxy}).reason,'invalid');eq(lengthReads,0);eq(descriptorReads,1);
+const small=new Proxy([action('a','gpu')],{get(t,k,r){if(k==='length')throw Error('length getter');return Reflect.get(t,k,r);}});
+eq(routeBottleneckAction({...base,actions:small}).action,'a');
+eq(routeBottleneckAction({...base,actions:oversized}).reason,'invalid');
+eq(routeBottleneckAction({...base,actions:oversized.slice(0,64)}).action,'a63');
 console.log('ASTRA bottleneck routing QA '+checks+' PASS');
