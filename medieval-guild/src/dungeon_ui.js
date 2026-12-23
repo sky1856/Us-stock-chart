@@ -6,6 +6,7 @@ import * as Banter from './dungeon/banter.js';
 import { createDungeon } from './dungeon3d.js';
 import { rpgOf, xpProgress } from './rpg/progression.js';
 import * as GuildModules from './dungeon/guild_modules.js';
+import * as Act1FixV89 from './dungeon/act1_gameplay_fix_v89.js'; // ?v=89 — 1막 게임성 보완(M10 잠금·L2·L4·L5)
 import { silverInt } from './format.js';
 import { skillIconSvg } from './dungeon/skill_icons.js';
 // ?v=89 — 오버레이(모달·컷신·드로어·설정 시트) 열림 동안 엔진 일시정지 게이트(순수 모듈)
@@ -671,7 +672,12 @@ function handleAction(act, data) {
     case 'drawer-close': closeDrawer(); break;
     case 'hire': env.dispatch({ type: 'DUNGEON_HIRE', mercId: data.id }); break;
     case 'ally-toggle': env.dispatch({ type: 'DUNGEON_TOGGLE_ALLY', id: data.id }); if (engine) engine.syncState(s()); break;
-    case 'warp': closeModal(); env.dispatch({ type: 'DUNGEON_WARP', floor: Number(data.floor) }); break;
+    // ?v=89 (M10) — 포탈 층 선택도 액트 지도와 같은 잠금 게이트를 거친다(이전 막 완료 전 2·3층 직행 차단).
+    case 'warp': {
+      const lk = Act1FixV89.floorLockState(GuildModules.batch5ActProgress(GuildModules.guildOf(s())), Number(data.floor));
+      if (lk.locked) { env.toast?.(lk.message); renderModal(); break; }
+      closeModal(); env.dispatch({ type: 'DUNGEON_WARP', floor: Number(data.floor) }); break;
+    }
     case 'field-open': modal = { type: 'field' }; renderModal(); break;
     case 'field-go': closeModal(); env.dispatch({ type: 'DUNGEON_ENTER_FIELD', act: Number(data.act) || 0 }); break;
     case 'field-back': closeModal(); env.dispatch({ type: 'DUNGEON_TO_VILLAGE' }); break;
@@ -822,6 +828,9 @@ function actMapGo(act) {
   const run = st.rpg && st.rpg.dungeon ? st.rpg.dungeon.activeRun : null;
   const curFloor = run ? run.floor : 0;
   if (act === 'village') { closeModal(); if (curFloor !== 0) env.dispatch({ type: 'DUNGEON_TO_VILLAGE' }); closeDrawer(); return; }
+  // ?v=89 (M10) — 이전 막을 완료하기 전에는 다음 막(2·3막·균열)으로 직행할 수 없다. 해금 원천은 야외 필드 관문과 같은 b5.townField 다.
+  const lock = Act1FixV89.actLockState(GuildModules.batch5ActProgress(GuildModules.guildOf(st)), act, { currentFloor: curFloor });
+  if (lock.locked) { env.toast?.(lock.message); return lock.message; }
   if (act === 'act4') {
     closeModal();
     if (curFloor !== 0) env.dispatch({ type: 'DUNGEON_TO_VILLAGE' });
@@ -1092,7 +1101,8 @@ export function syncDungeon(state) {
   const cfg = Rules.runConfig(run);
   const sp = Story.storyProgress(state);
   const acts = Story.ACTS[Math.min(3, Math.max(1, sp.maxAct || 1))];
-  els.act.textContent = cfg.floor === 0 ? (acts.title.split(' · ')[0] + ' · 거점') : (ACT_ROMAN[cfg.floor] || acts.title.split(' · ')[0]);
+  // ?v=89 (L5) — 거점(아르덴 성)은 서사 진행도와 무관하게 제1막 허브다(3막 던전 귀환 후 '제3막 · 거점'으로 남지 않게).
+  els.act.textContent = cfg.floor === 0 ? Act1FixV89.hubTopActLabel(Story.ACTS) : (ACT_ROMAN[cfg.floor] || acts.title.split(' · ')[0]);
   els.floorName.textContent = cfg.name;
   els.minimapFloor.textContent = cfg.floor === 0 ? '거점' : cfg.floor + '층 · ' + cfg.name;
   // 스킬바(마을에선 숨김) · Batch 5 — 마을 전용 간편 HUD(상호작용 버튼) · 자동 사냥 토글 상태
@@ -1226,17 +1236,20 @@ function onHud(h) {
     if (ai) ai.textContent = p.alive ? ({ dodge: '회피', block: '방패 막기', chase: '전진', kite: '거리 유지', fire: '사격', backstep: '후퇴', support: '지원', follow: '대기', engage: '교전' }[p.ai] || p.role || '') : '복귀 대기';
   }
   // 퀘스트/층 진행
-  if (els.quest.dataset.sig !== `${h.floor}|${h.kills}|${h.clearTarget}|${h.floorCleared}|${h.victory}|${h.defeated}`) {
-    els.quest.dataset.sig = `${h.floor}|${h.kills}|${h.clearTarget}|${h.floorCleared}|${h.victory}|${h.defeated}`;
+  const enragedNow = h.boss ? (h.boss.enraged ? 1 : 0) : '';
+  if (els.quest.dataset.sig !== `${h.floor}|${h.kills}|${h.clearTarget}|${h.floorCleared}|${h.victory}|${h.defeated}|${h.bossDefeated ? 1 : 0}|${enragedNow}`) {
+    els.quest.dataset.sig = `${h.floor}|${h.kills}|${h.clearTarget}|${h.floorCleared}|${h.victory}|${h.defeated}|${h.bossDefeated ? 1 : 0}|${enragedNow}`;
     const run = s().rpg.dungeon.activeRun || {};
     if (h.isVillage) {
       els.quest.innerHTML = `<div class="dg-q-head"><span>거점 · 아르덴 성</span><span class="dg-q-hr"><em>SAFEHAVEN</em><button type="button" class="dg-q-toggle" data-dg-q="1" aria-label="안내 박스 접기/펼치기">▾</button></span></div>
         <p>시설에 다가가거나 클릭해 상호작용하세요.</p>
         <ul class="dg-q-list"><li>🔨 대장간 · ⚗ 연금술사 · ⚖ 상인 거래소</li><li>📜 의뢰 게시판 · 🛡 용병 길드 · 🔥 모닥불</li><li>🌀 심연의 규열 포탈 — 1·2·3층 · 균열</li></ul>`;
     } else if (h.isBoss) {
+      // ?v=89 (L4) — 보스 격파 후 h.boss 가 null 이 되어도 광폭화 항목 완료(✔)를 유지한다.
+      const eg = Act1FixV89.enrageChecklistState(!!h.bossDefeated, !!(h.boss && h.boss.enraged));
       els.quest.innerHTML = `<div class="dg-q-head"><span class="dg-q-k">QUEST · SANCTUARY OF SOULS</span><span class="dg-q-hr"><em>${h.floor}층</em><button type="button" class="dg-q-toggle" data-dg-q="1" aria-label="안내 박스 접기/펼치기">▾</button></span></div>
         <h3>심연의 성소</h3>
-        <ul class="dg-q-list"><li>${h.bossDefeated ? '✔' : '◇'} 아즈고라스 처치 <b>${h.boss ? Math.ceil(h.boss.hpPct * 100) + '%' : (h.bossDefeated ? '완료' : '')}</b></li><li>◇ 지옥불 폭격 장판 회피</li><li>${h.boss && h.boss.enraged ? '✔ 광폭화 페이즈 돌파' : '◇ 50% 이하 광폭화 대비'}</li></ul>`;
+        <ul class="dg-q-list"><li>${h.bossDefeated ? '✔' : '◇'} 아즈고라스 처치 <b>${h.boss ? Math.ceil(h.boss.hpPct * 100) + '%' : (h.bossDefeated ? '완료' : '')}</b></li><li>◇ 지옥불 폭격 장판 회피</li><li>${eg.mark} ${eg.label}</li></ul>`;
     } else {
       els.quest.innerHTML = `<div class="dg-q-head"><span class="dg-q-k">ABYSSAL DIVE · ${esc(run.title || '심연 던전')}</span><span class="dg-q-hr"><em>${h.floor}층</em><button type="button" class="dg-q-toggle" data-dg-q="1" aria-label="안내 박스 접기/펼치기">▾</button></span></div>
         <h3>${esc(h.floorName)}</h3>
@@ -2249,7 +2262,7 @@ function storyTab(st, dg) {
     return `<section class="dg-chron-act"><h4>${esc(Story.ACTS[a].title)} <i>${esc(Story.ACTS[a].sub)}</i></h4>
       ${entries.length ? entries.map((b) => `<article class="dg-chron-entry"><b>${esc(b.title)}</b><em>${esc(b.kicker)}</em>
         ${b.lines.map((l) => `<p><span>${l.icon} ${esc(l.who)}</span>${esc(l.text)}</p>`).join('')}
-        ${b.choice ? `<p class="dg-chron-choice">선택 — ${esc(b.choice.label)} <i>“${esc(b.choice.reply)}”</i></p>` : ''}</article>`).join('') : '<p class="dg-fine">아직 해금되지 않은 서사입니다.</p>'}
+        ${b.choice ? `<p class="dg-chron-choice">선택 — ${esc(b.choice.label)} <i>${esc(Act1FixV89.quoteReply(b.choice.reply))}</i></p>` : ''}</article>`).join('') : '<p class="dg-fine">아직 해금되지 않은 서사입니다.</p>'}
     </section>`;
   }).join('');
   return `<section class="dg-sheet dg-chron">
@@ -2695,6 +2708,10 @@ function renderModal() {
     const EA = Rules.MUSE.EndgameAbyss;
     const unlocked = EA.isAbyssUnlocked(GuildModules.abyssUnlockStateOf(st));
     const highest = guild.abyss.highestCleared || 0;
+    // ?v=89 (M10) — 포탈 층 버튼도 액트 지도와 같은 잠금 게이트(floorLockState)로 이전 막 완료 전 잠근다.
+    const floorProg = GuildModules.batch5ActProgress(guild) || [];
+    const floorLk2 = Act1FixV89.floorLockState(floorProg, 2);
+    const floorLk3 = Act1FixV89.floorLockState(floorProg, 3);
     let riftHtml = '';
     if (unlocked) {
       const maxStage = Math.min(EA.ABYSS_MAX_STAGE, highest + 1);
@@ -2711,8 +2728,8 @@ function renderModal() {
     html = `<div class="dg-mbox dg-portal-box">
       <div class="dg-mk">ABYSSAL RIFT · 심연의 규열 포탈</div><h2>어느 층으로 내려갈까</h2>
       <button type="button" class="dg-portal-btn" data-dg-act="warp" data-floor="1"><b>1층 · 고딕 지하묘지</b><em>스켈레톤 무리 · 첫 봉인 · 카엘라와의 조우</em></button>
-      <button type="button" class="dg-portal-btn" data-dg-act="warp" data-floor="2"><b>2층 · 피의 회랑</b><em>타락한 악마 · 챔피언 · 세라의 성소</em></button>
-      <button type="button" class="dg-portal-btn boss" data-dg-act="warp" data-floor="3"><b>3층 · 불타는 심연 제단 — 보스 레이드</b><em>심연의 군주 아즈고라스 · 전설 18% (첫 처치 1회 확정)</em></button>
+      <button type="button" class="dg-portal-btn${floorLk2.locked ? ' is-locked' : ''}" data-dg-act="warp" data-floor="2"${floorLk2.locked ? ' disabled aria-disabled="true"' : ''} title="${esc(floorLk2.locked ? floorLk2.message : '2층 · 피의 회랑')}"><b>2층 · 피의 회랑${floorLk2.locked ? ' 🔒' : ''}</b><em>${floorLk2.locked ? esc(floorLk2.message) : '타락한 악마 · 챔피언 · 세라의 성소'}</em></button>
+      <button type="button" class="dg-portal-btn boss${floorLk3.locked ? ' is-locked' : ''}" data-dg-act="warp" data-floor="3"${floorLk3.locked ? ' disabled aria-disabled="true"' : ''} title="${esc(floorLk3.locked ? floorLk3.message : '3층 · 불타는 심연 제단 — 보스 레이드')}"><b>3층 · 불타는 심연 제단 — 보스 레이드${floorLk3.locked ? ' 🔒' : ''}</b><em>${floorLk3.locked ? esc(floorLk3.message) : '심연의 군주 아즈고라스 · 전설 18% (첫 처치 1회 확정)'}</em></button>
       ${riftHtml}
       <button type="button" class="dg-btn ghost" data-dg-act="modal-close">돌아가기</button></div>`;
   } else if (modal.type === 'field') {
@@ -2757,7 +2774,7 @@ function renderModal() {
     const linesHtml = b.lines.map((l) => `<p class="dg-beat-line"><span class="dg-beat-who">${l.icon} <b>${esc(l.who)}</b></span>${esc(l.text)}</p>`).join('');
     let actions = '';
     if (modal.reply) {
-      actions = `<p class="dg-beat-reply">“${esc(modal.reply)}”</p><button type="button" class="dg-btn primary" data-dg-act="beat-next">계속</button>`;
+      actions = `<p class="dg-beat-reply">${esc(Act1FixV89.quoteReply(modal.reply))}</p><button type="button" class="dg-btn primary" data-dg-act="beat-next">계속</button>`;
     } else if (b.choices && b.choices.length) {
       actions = `<div class="dg-beat-choices">${b.choices.map((c, i) => `<button type="button" class="dg-choice" data-dg-act="beat-choice" data-idx="${i}">${esc(c.label)}</button>`).join('')}</div>`;
     } else {
@@ -2833,19 +2850,20 @@ function renderModal() {
     const EA = Rules.MUSE.EndgameAbyss;
     // Batch 5 — Dot #147 보완: 액트 지도의 진행도 원천은 관문(b5.townField) 하나다 — fsm 진입 판정·성문 UI와 같은 값.
     const gateActs = GuildModules.batch5ActProgress(guild) || [];
-    const gateUnlockedFor = (n) => gateActs.some((x) => x.act === n && x.unlocked === true);
+    // ?v=89 (M10) — 핀·카드 잠금은 이 한 함수(actLockState) 하나로 판정한다 — 이전 막 완료 전 다음 막 직행 차단.
+    const actLockOf = (a) => Act1FixV89.actLockState(gateActs, a.id, { currentFloor: curFloor });
     const gateFieldStates = GuildModules.batch5FieldGateStates(guild);
     const gateFieldByAct = new Map(gateFieldStates.map((gs) => [gs.gateAct, gs]));
-    const abyssUnlocked = gateUnlockedFor(4);
     const highest = guild.abyss ? (Number(guild.abyss.highestCleared) || 0) : 0;
     const maxStage = Math.min(EA.ABYSS_MAX_STAGE, highest + 1);
     const heroCls = Rules.heroClassOf(st);
     const clsName = (Rules.HERO_CLASSES[heroCls] || {}).name || '전사';
     const pins = ACT_MAP_ACTS.map((a) => {
       const cur = a.rift ? (run.riftStage ? true : false) : (curFloor === a.floor);
-      const locked = a.rift && !abyssUnlocked;
-      const label = a.rift ? `${a.roman} · ${a.title}${locked ? ' 🔒' : ' · 균열 ' + riftPick + '단계'}` : `${a.roman} · ${a.title}`;
-      return `<button type="button" class="dg-am-pin tone-${a.tone} ${cur ? 'is-cur' : ''} ${locked ? 'is-locked' : ''}" data-dg-act="actmap-go" data-act="${a.id}" style="left:${a.x}%;top:${a.y}%" aria-label="${esc(label)} — 즉시 출정" title="${esc(label)}">
+      const lock = actLockOf(a);
+      const locked = lock.locked;
+      const label = a.rift ? `${a.roman} · ${a.title}${locked ? ' 🔒 ' + lock.message : ' · 균열 ' + riftPick + '단계'}` : `${a.roman} · ${a.title}${locked ? ' 🔒 ' + lock.message : ''}`;
+      return `<button type="button" class="dg-am-pin tone-${a.tone} ${cur ? 'is-cur' : ''} ${locked ? 'is-locked' : ''}" data-dg-act="actmap-go" data-act="${a.id}" style="left:${a.x}%;top:${a.y}%" aria-label="${esc(label)}${locked ? '' : ' — 즉시 출정'}" title="${esc(label)}">
         <span class="dg-am-pin-glow" aria-hidden="true"></span>
         <span class="dg-am-pin-core" aria-hidden="true"></span>
         <span class="dg-am-pin-num">${a.roman.replace('ACT ', '')}</span>
@@ -2853,7 +2871,8 @@ function renderModal() {
       </button>`;
     }).join('');
     const cards = ACT_MAP_ACTS.map((a) => {
-      const locked = a.rift && !abyssUnlocked;
+      const lock = actLockOf(a);
+      const locked = lock.locked;
       const cur = a.rift ? !!run.riftStage : curFloor === a.floor;
       // 야외 사냥터 해금 표시 — 성문 모달과 같은 관문 원천(batch5FieldGateStates)을 그대로 쓴다.
       const actNum = Number(String(a.id).replace('act', '')) || 0;
@@ -2863,8 +2882,10 @@ function renderModal() {
       let action = '';
       if (a.rift) {
         action = locked
-          ? `<span class="dg-am-lock">🔒 아즈고라스(Act III) 처치 후 개방 · 최고 정화 ${highest}/${EA.ABYSS_MAX_STAGE}</span>`
+          ? `<span class="dg-am-lock">🔒 ${esc(lock.message)} · 최고 정화 ${highest}/${EA.ABYSS_MAX_STAGE}</span>`
           : `<div class="dg-am-rift"><button type="button" class="dg-am-step" data-dg-act="actmap-rift-dec" aria-label="단계 내리기">−</button><b>균열 ${riftPick}단계</b><button type="button" class="dg-am-step" data-dg-act="actmap-rift-inc" aria-label="단계 올리기">＋</button><button type="button" class="dg-btn primary" data-dg-act="actmap-go" data-act="act4">🌀 즉시 출정</button></div>`;
+      } else if (locked) {
+        action = `<span class="dg-am-lock">🔒 ${esc(lock.message)}</span>`;
       } else {
         action = `<button type="button" class="dg-btn ${cur ? 'ghost' : 'primary'}" data-dg-act="actmap-go" data-act="${a.id}">${cur ? '🔄 다시 도전' : '⚔ 즉시 출정'}</button>`;
       }
