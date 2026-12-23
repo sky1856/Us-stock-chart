@@ -3,7 +3,7 @@
  "checks": [],
  "errors": [],
  "errorsCount": 0,
- "bootSec": 4.34,
+ "bootSec": 4.0,
  "renderInfo": {
   "rev": "147",
   "webgl2": true,
@@ -14,13 +14,13 @@
   "path": "/workspace/downloads/v86-monster-ally-detail.png",
   "ok": true,
   "exists": true,
-  "bytes": 3863517
+  "bytes": 3852144
  },
  "closeup": {
   "path": "/workspace/downloads/v86-monster-ally-closeup.png",
   "ok": true,
   "exists": true,
-  "bytes": 2950590
+  "bytes": 2929944
  },
  "contract": {
   "ok": true,
@@ -124,6 +124,21 @@
     "name": "부착 후 기존 액터 update/flash/moving 정상 동작",
     "ok": true,
     "detail": "update ok"
+   },
+   {
+    "name": "dispose 멱등 — fitScale 후 3회 반복 dispose 시 boneInverses 원본 유지 · 누수 0",
+    "ok": true,
+    "detail": "idempotent x3"
+   },
+   {
+    "name": "재부착 후 stale handle dispose — 새 boneInverses·메시 무손상",
+    "ok": true,
+    "detail": "stale safe"
+   },
+   {
+    "name": "파츠 생성 throw 시 롤백 — 이전 handle·boneInverses 보존 · 메시 누수 0",
+    "ok": true,
+    "detail": "attach_failed:forced_throw_preview"
    }
   ],
   "table": [

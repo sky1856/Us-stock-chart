@@ -5,6 +5,9 @@
 // · 12종 × PC/모바일 LOD: 파츠 해석(bone·mat·geo) · 삼각형/예산 · 노멀 방향 불일치 0 · 중복 삼각 0 ·
 //   퇴화 0 · NaN 0 · rimQuad 0 · 스킨드 메시 22본 결합 · dispose 누수 0/boneInverses 원복 ·
 //   fitScale(기본 ON) 좌승 S(sf) / opt-out 보존 · 대비 재질 2종 PBR · 결정론 · fail-closed · idempotent
+// · DOT REVIEW 회귀(§8): dispose 2/3회 멱등 · 재부착 후 stale handle dispose 무손상 ·
+//   파츠 생성/mesh bind 중 강제 throw 롤백(geos/ownedMats/mesh 누수 0 · 이전 handle 보존) ·
+//   애니메이션 중 재부착 안전(rest/bind pose bake)
 import { createRequire } from 'node:module';
 import {
   MODULE_ID, MODULE_VERSION, DETAIL_V86_KINDS, DETAIL_V86_MONSTER_KINDS, DETAIL_V86_ALLY_KINDS,
@@ -222,6 +225,219 @@ ok(attachMonsterAllyDetailV86(THREE, { isActor3D: true, actorKind: 'constructor'
   villager.dispose();
 }
 ok(validateDetailGeometryV86(THREE, null).ok === false && validateDetailGeometryV86(THREE, { ok: false }).ok === false, 'validate fail-closed');
+
+/* ── 8. DOT REVIEW 차단점 회귀 — dispose 멱등성 · stale handle · throw 롤백 · 애니메이션 안전 bake ── */
+const deepInvEq = (a, b, eps = 1e-9) => {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) for (let e = 0; e < 16; e += 1) if (Math.abs(a[i][e] - b[i][e]) > eps) return false;
+  return true;
+};
+
+/* 8-1. dispose() 2회/3회 반복 멱등성 (sf=2.5급 대형 몬스터 azgorath) */
+{
+  const kind = 'azgorath';
+  const sf = kindSpec(kind).h / NATURAL_HEIGHT;
+  ok(Math.abs(sf - 2.5) < 0.1, 'dot1: azgorath sf ~= 2.5 (' + sf.toFixed(3) + ')');
+  const model = createActor3D(THREE, kind, { seed: 7 });
+  const sk = model.bones.pelvis.parent.userData.actor3DSkeleton;
+  const invBefore = snapInv(sk);
+  const hd = attachMonsterAllyDetailV86(THREE, model, { lod: 'desktop' });
+  ok(hd.ok === true && Math.abs(hd.fitScale - sf) < 1e-9, 'dot1: fitted attach');
+  ok(invEq(snapInv(sk), invBefore, sf), 'dot1: boneInverses = S(sf) after attach');
+  let matDispose = 0, geoDispose = 0;
+  hd.materials.trim.addEventListener('dispose', () => { matDispose += 1; });
+  hd.materials.shade.addEventListener('dispose', () => { matDispose += 1; });
+  for (const g of hd.geos) g.addEventListener('dispose', () => { geoDispose += 1; });
+  const matN = 2, geoN = hd.geos.length;
+  ok(geoN >= 1, 'dot1: has owned geos');
+  hd.dispose();
+  ok(deepInvEq(snapInv(sk), invBefore), 'dot1: dispose #1 restores original boneInverses (1.0)');
+  ok(countDetailMeshes(model) === 0 && !model.detailV86 && hd.disposed === true && hd.fitScale === 0, 'dot1: dispose #1 clears handle/meshes');
+  ok(matDispose === matN && geoDispose === geoN, 'dot1: dispose #1 disposes own resources once');
+  hd.dispose(); hd.dispose();
+  ok(deepInvEq(snapInv(sk), invBefore), 'dot1: dispose #2/#3 keep boneInverses original (no 0.4 shrink)');
+  ok(matDispose === matN && geoDispose === geoN, 'dot1: dispose #2/#3 no double dispose');
+  ok(countDetailMeshes(model) === 0 && !model.detailV86, 'dot1: state stable after 2/3 calls');
+  const hd2 = attachMonsterAllyDetailV86(THREE, model, { lod: 'desktop' });
+  ok(hd2.ok && invEq(snapInv(sk), invBefore, sf), 'dot1: reattach after dispose ok');
+  hd2.dispose(); hd2.dispose(); hd2.dispose();
+  ok(deepInvEq(snapInv(sk), invBefore), 'dot1: 3 repeated disposals restore exactly');
+  model.dispose();
+}
+
+/* 8-2. 재부착 후 stale handle dispose — 새 모델 boneInverses · mesh 무손상 */
+{
+  const kind = 'azgorath';
+  const sf = kindSpec(kind).h / NATURAL_HEIGHT;
+  const model = createActor3D(THREE, kind, { seed: 7 });
+  const rig = model.bones.pelvis.parent;
+  const sk = rig.userData.actor3DSkeleton;
+  const invBefore = snapInv(sk);
+  const h1 = attachMonsterAllyDetailV86(THREE, model, { lod: 'desktop' });
+  ok(h1.ok && Math.abs(h1.fitScale - sf) < 1e-9, 'dot2: h1 fitted');
+  const h2 = attachMonsterAllyDetailV86(THREE, model, { lod: 'desktop' });
+  ok(h2.ok === true && h1.disposed === true, 'dot2: reattach auto-disposes h1');
+  ok(invEq(snapInv(sk), invBefore, sf), 'dot2: boneInverses = S(sf) once after reattach (not squared)');
+  const invWithH2 = snapInv(sk);
+  const nH2 = countDetailMeshes(model);
+  ok(nH2 === h2.meshes.length && h2.meshes.every((m) => m.parent === rig), 'dot2: h2 meshes attached');
+  let h2GeoDispose = 0, h2MatDispose = 0;
+  for (const g of h2.geos) g.addEventListener('dispose', () => { h2GeoDispose += 1; });
+  h2.materials.trim.addEventListener('dispose', () => { h2MatDispose += 1; });
+  h2.materials.shade.addEventListener('dispose', () => { h2MatDispose += 1; });
+  h1.dispose(); h1.dispose();
+  ok(deepInvEq(snapInv(sk), invWithH2), 'dot2: stale h1.dispose() does not touch new boneInverses');
+  ok(countDetailMeshes(model) === nH2 && h2.meshes.every((m) => m.parent === rig), 'dot2: stale dispose keeps h2 meshes attached');
+  ok(model.detailV86 === h2 && h2.disposed === false, 'dot2: h2 remains registered');
+  ok(h2GeoDispose === 0 && h2MatDispose === 0, 'dot2: stale dispose does not dispose h2 resources');
+  ok(validateDetailGeometryV86(THREE, h2).ok === true, 'dot2: h2 geometry still valid after stale dispose');
+  h2.dispose();
+  ok(deepInvEq(snapInv(sk), invBefore) && countDetailMeshes(model) === 0 && !model.detailV86, 'dot2: h2 dispose restores original');
+  h1.dispose();
+  ok(deepInvEq(snapInv(sk), invBefore), 'dot2: stale h1.dispose() after h2 dispose leaves boneInverses');
+  model.dispose();
+}
+
+/* 8-3. 파츠 생성 / mesh bind 도중 강제 throw → geos/ownedMats/mesh 누수 0 · 이전 handle 보존 · boneInverses 원복 */
+function makeThrowHarness(THREE) {
+  const createdGeos = [], createdMats = [];
+  const disposedGeos = new Set(), disposedMats = new Set();
+  const O = {
+    BoxGeometry: THREE.BoxGeometry, CylinderGeometry: THREE.CylinderGeometry, SphereGeometry: THREE.SphereGeometry,
+    TorusGeometry: THREE.TorusGeometry, OctahedronGeometry: THREE.OctahedronGeometry, BufferGeometry: THREE.BufferGeometry,
+    SkinnedMesh: THREE.SkinnedMesh, MeshStandardMaterial: THREE.MeshStandardMaterial,
+    bgDispose: THREE.BufferGeometry.prototype.dispose, toNonIndexed: THREE.BufferGeometry.prototype.toNonIndexed,
+    matDispose: THREE.Material.prototype.dispose, skinnedBind: THREE.SkinnedMesh.prototype.bind,
+  };
+  THREE.BoxGeometry = function (...a) { const g = new O.BoxGeometry(...a); createdGeos.push(g); return g; };
+  THREE.CylinderGeometry = function (...a) { const g = new O.CylinderGeometry(...a); createdGeos.push(g); return g; };
+  THREE.SphereGeometry = function (...a) { const g = new O.SphereGeometry(...a); createdGeos.push(g); return g; };
+  THREE.TorusGeometry = function (...a) { const g = new O.TorusGeometry(...a); createdGeos.push(g); return g; };
+  THREE.OctahedronGeometry = function (...a) { const g = new O.OctahedronGeometry(...a); createdGeos.push(g); return g; };
+  THREE.BufferGeometry = function (...a) { const g = new O.BufferGeometry(...a); createdGeos.push(g); return g; };
+  THREE.MeshStandardMaterial = function (...a) { const m = new O.MeshStandardMaterial(...a); createdMats.push(m); return m; };
+  // 주의: THREE.BufferGeometry 생성자를 래퍼로 바꿨으므로 패치는 원본 클래스의 prototype(O.BufferGeometry.prototype)에 건다.
+  const BGP = O.BufferGeometry.prototype;
+  BGP.dispose = function () { disposedGeos.add(this); return O.bgDispose.call(this); };
+  BGP.toNonIndexed = function () { const r = O.toNonIndexed.call(this); createdGeos.push(r); return r; };
+  THREE.Material.prototype.dispose = function () { disposedMats.add(this); return O.matDispose.call(this); };
+  return {
+    createdGeos, createdMats, disposedGeos, disposedMats, O,
+    restore() {
+      THREE.BoxGeometry = O.BoxGeometry; THREE.CylinderGeometry = O.CylinderGeometry; THREE.SphereGeometry = O.SphereGeometry;
+      THREE.TorusGeometry = O.TorusGeometry; THREE.OctahedronGeometry = O.OctahedronGeometry; THREE.BufferGeometry = O.BufferGeometry;
+      THREE.SkinnedMesh = O.SkinnedMesh; THREE.MeshStandardMaterial = O.MeshStandardMaterial;
+      BGP.dispose = O.bgDispose; BGP.toNonIndexed = O.toNonIndexed;
+      THREE.Material.prototype.dispose = O.matDispose; O.SkinnedMesh.prototype.bind = O.skinnedBind;
+    },
+  };
+}
+
+/* 8-3a. 파츠 생성 도중 throw (BoxGeometry 3번째 호출) */
+{
+  const model = createActor3D(THREE, 'azgorath', { seed: 7 });
+  const rig = model.bones.pelvis.parent;
+  const sk = rig.userData.actor3DSkeleton;
+  const h1 = attachMonsterAllyDetailV86(THREE, model, { lod: 'desktop' });
+  const invH1 = snapInv(sk);
+  const nH1 = countDetailMeshes(model);
+  const HY = makeThrowHarness(THREE);
+  let boxCalls = 0;
+  try {
+    THREE.BoxGeometry = function (...a) { boxCalls += 1; if (boxCalls === 3) throw new Error('forced_part_throw'); const g = new HY.O.BoxGeometry(...a); HY.createdGeos.push(g); return g; };
+    const rf = attachMonsterAllyDetailV86(THREE, model, { lod: 'desktop' });
+    ok(rf.ok === false && String(rf.reason).startsWith('attach_failed'), 'dot3a: forced part throw -> failHandle (' + rf.reason + ')');
+  } finally { HY.restore(); }
+  ok(boxCalls >= 3, 'dot3a: throw actually triggered (' + boxCalls + ')');
+  ok(model.detailV86 === h1 && h1.disposed === false && countDetailMeshes(model) === nH1, 'dot3a: previous handle & meshes preserved');
+  ok(h1.meshes.every((m) => m.parent === rig), 'dot3a: h1 meshes still attached to rig');
+  ok(deepInvEq(snapInv(sk), invH1), 'dot3a: boneInverses unchanged (still h1 S(sf))');
+  ok(HY.createdGeos.length > 0 && HY.createdGeos.every((g) => HY.disposedGeos.has(g)), 'dot3a: all created geos disposed (' + HY.createdGeos.length + ')');
+  ok(HY.createdMats.length === 2 && HY.createdMats.every((m) => HY.disposedMats.has(m)), 'dot3a: owned mats disposed');
+  ok(!model.detailV86 || model.detailV86 === h1, 'dot3a: model.detailV86 still h1');
+  h1.dispose();
+  ok(countDetailMeshes(model) === 0, 'dot3a: h1 still disposable after rollback');
+  model.dispose();
+}
+
+/* 8-3b. mesh bind 도중 throw (SkinnedMesh.prototype.bind) */
+{
+  const model = createActor3D(THREE, 'azgorath', { seed: 7 });
+  const rig = model.bones.pelvis.parent;
+  const sk = rig.userData.actor3DSkeleton;
+  const h1 = attachMonsterAllyDetailV86(THREE, model, { lod: 'desktop' });
+  const invH1 = snapInv(sk);
+  const nH1 = countDetailMeshes(model);
+  const HY = makeThrowHarness(THREE);
+  let bindCalls = 0;
+  try {
+    THREE.SkinnedMesh.prototype.bind = function (...a) { bindCalls += 1; if (bindCalls === 1) throw new Error('forced_bind_throw'); return HY.O.skinnedBind.apply(this, a); };
+    const rf = attachMonsterAllyDetailV86(THREE, model, { lod: 'desktop' });
+    ok(rf.ok === false && String(rf.reason).startsWith('attach_failed'), 'dot3b: forced bind throw -> failHandle (' + rf.reason + ')');
+  } finally { HY.restore(); }
+  ok(bindCalls >= 1, 'dot3b: bind throw triggered (' + bindCalls + ')');
+  ok(model.detailV86 === h1 && h1.disposed === false && countDetailMeshes(model) === nH1, 'dot3b: previous handle & meshes preserved');
+  ok(deepInvEq(snapInv(sk), invH1), 'dot3b: boneInverses unchanged');
+  ok(HY.createdGeos.length > 0 && HY.createdGeos.every((g) => HY.disposedGeos.has(g)), 'dot3b: all merged/temp geos disposed (' + HY.createdGeos.length + ')');
+  ok(HY.createdMats.length === 2 && HY.createdMats.every((m) => HY.disposedMats.has(m)), 'dot3b: owned mats disposed');
+  ok(countDetailMeshes(model) === nH1, 'dot3b: no new DetailV86_ meshes attached');
+  h1.dispose();
+  ok(countDetailMeshes(model) === 0, 'dot3b: h1 still disposable after rollback');
+  model.dispose();
+}
+
+/* 8-4. 애니메이션 중 재부착 안전 계약 — rest/bind pose 기준 bake (현재 포즈를 굽지 않음) */
+{
+  const kind = 'skeleton_champion';
+  const geoSnap = (h) => h.meshes.map((m) => ({ name: m.name, pos: Array.from(m.geometry.attributes.position.array) }));
+  const restModel = createActor3D(THREE, kind, { seed: 7 });
+  const hRest = attachMonsterAllyDetailV86(THREE, restModel, { lod: 'desktop' });
+  const ref = geoSnap(hRest);
+  // 애니메이션 진행 + 그룹 이동/회전 후 부착
+  const anim = createActor3D(THREE, kind, { seed: 7 });
+  anim.update(0.1, 0.5, { moving: true });
+  anim.triggerAttack('melee', 0.4);
+  for (let i = 0; i < 12; i += 1) anim.update(0.05, 0.6 + i * 0.05, { moving: true, flash: (i % 2) ? 0.3 : 0 });
+  anim.group.position.set(3.5, 0, -2.25); anim.group.rotation.y = 0.8; anim.group.updateMatrixWorld(true);
+  const skA = anim.bones.pelvis.parent.userData.actor3DSkeleton;
+  const invBeforeA = snapInv(skA);
+  const sf = kindSpec(kind).h / NATURAL_HEIGHT;
+  // sanity — 현재 본 포즈가 bind pose 와 확실히 다르다
+  const bi = BONES_22.indexOf('upperArmR');
+  const restPoseM = new THREE.Matrix4().fromArray(invBeforeA[bi]).invert();
+  let poseDiff = 0;
+  for (let e = 0; e < 16; e += 1) poseDiff = Math.max(poseDiff, Math.abs(restPoseM.elements[e] - anim.bones.upperArmR.matrixWorld.elements[e]));
+  ok(poseDiff > 0.05, 'dot4: animated pose differs from bind pose (' + poseDiff.toFixed(3) + ')');
+  const hAnim = attachMonsterAllyDetailV86(THREE, anim, { lod: 'desktop' });
+  ok(hAnim.ok && hAnim.triangles === hRest.triangles, 'dot4: attach mid-animation ok');
+  const got = geoSnap(hAnim);
+  let sameGeom = ref.length === got.length, maxDelta = 0;
+  for (let i = 0; i < ref.length && sameGeom; i += 1) {
+    if (ref[i].name !== got[i].name || ref[i].pos.length !== got[i].pos.length) { sameGeom = false; break; }
+    for (let k = 0; k < ref[i].pos.length; k += 1) {
+      const d = Math.abs(ref[i].pos[k] - got[i].pos[k]);
+      if (d > maxDelta) maxDelta = d;
+      if (d > 1e-5) { sameGeom = false; break; }
+    }
+  }
+  ok(sameGeom, 'dot4: geometry baked from rest/bind pose, not animated pose (maxDelta ' + maxDelta.toExponential(2) + ')');
+  ok(invEq(snapInv(skA), invBeforeA, sf), 'dot4: fitScale S(sf) applied vs original');
+  // 재부착도 애니메이션 중 안전
+  anim.update(0.05, 3.0, { moving: true });
+  const hAnim2 = attachMonsterAllyDetailV86(THREE, anim, { lod: 'desktop' });
+  ok(hAnim2.ok && hAnim.disposed === true, 'dot4: reattach mid-animation ok');
+  const got2 = geoSnap(hAnim2);
+  let same2 = ref.length === got2.length;
+  for (let i = 0; i < ref.length && same2; i += 1) {
+    if (ref[i].name !== got2[i].name || ref[i].pos.length !== got2[i].pos.length) { same2 = false; break; }
+    for (let k = 0; k < ref[i].pos.length; k += 1) if (Math.abs(ref[i].pos[k] - got2[i].pos[k]) > 1e-5) { same2 = false; break; }
+  }
+  ok(same2, 'dot4: rebake after reattach is still bind pose');
+  ok(invEq(snapInv(skA), invBeforeA, sf), 'dot4: reattach boneInverses = S(sf) once');
+  hAnim2.dispose();
+  ok(deepInvEq(snapInv(skA), invBeforeA), 'dot4: dispose restores original boneInverses');
+  hRest.dispose(); restModel.dispose(); anim.dispose();
+}
 
 console.log((fail === 0 ? 'PASS' : 'FAIL') + ' — pass ' + pass + ' / fail ' + fail);
 process.exit(fail === 0 ? 0 : 1);

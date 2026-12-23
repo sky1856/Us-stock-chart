@@ -28,6 +28,12 @@
 // · 지오메트리 검증(노멀 방향 불일치 0 · 중복 삼각 0 · rimQuad 0 · 퇴화 삼각 0 · NaN 0):
 //   v86은 rimQuad/외곽 림을 생성하지 않으며, 닫힌 기본체(box/cyl/cone/sph/torus/octa)만 사용한다.
 // · 순수 ES module · Math.random 없음 · DOM 없음. 알 수 없는 kind/오염 입력은 fail-closed.
+// · 부착 수명주기 계약(PR #555 DOT REVIEW 반영):
+//   - dispose() 멱등(disposed 가드 · fitScaleApplied reset · 원본 boneInverses 스냅샷 복원)
+//   - 모델별 소유권 토큰으로 stale handle 의 dispose 가 새 모델의 boneInverses·mesh 를 건드리지 않음
+//   - 원자적 교체 — 파츠 생성·병합·스킨 bind·메시 생성이 전부 성공한 뒤에만 기존 handle 을 dispose,
+//     도중 throw 시 생성 지오메트리·재질·메시를 전부 롤백하고 이전 handle 은 그대로 보존
+//   - 애니메이션 안전 bake — 현재 포즈가 아닌 rest/bind pose(원본 boneInverses 역행렬) 기준으로 굽는다
 // ════════════════════════════════════════════════════════════════════════════
 'use strict';
 
@@ -634,14 +640,34 @@ function resolveMatV86(key, baseMats, ownedMats) {
    ════════════════════════════════════════════════════════════════════════════ */
 
 const _identityBindByThree = new WeakMap();
+// model 별 현재 유효 handle 소유권 레코드 — stale handle dispose 로부터 새 모델을 보호한다.
+const _v86ModelState = new WeakMap();
+
+function snapshotBoneInverseElements(skeleton) {
+  if (!skeleton || !Array.isArray(skeleton.boneInverses)) return null;
+  return skeleton.boneInverses.map((m) => (m && m.elements ? Array.prototype.slice.call(m.elements) : null));
+}
 
 function failHandle(reason) {
-  return { ok: false, reason: String(reason), kind: null, lod: null, parts: 0, triangles: 0, meshes: [], geos: [], materials: null, matsList: [], dispose() {} };
+  return { ok: false, reason: String(reason), kind: null, lod: null, parts: 0, triangles: 0, meshes: [], geos: [], materials: null, matsList: [], disposed: true, dispose() {} };
 }
 
 /**
- * attachMonsterAllyDetailV86(THREE, model, { lod }) — 원본 액터에 v86 디테일 레이어를 부착한다.
- * @returns {object} handle { ok, kind, lod, parts, triangles, layers, meshes, geos, materials, dispose }
+ * attachMonsterAllyDetailV86(THREE, model, { lod, fitScale }) — 원본 액터에 v86 디테일 레이어를 부착한다.
+ *
+ * 부착 계약(contract):
+ *  · 원자적 교체(atomic swap) — 모든 파츠 생성 · 재질 버킷 병합 · 스킨 bind · 메시 생성이 전부 성공한
+ *    뒤에만 기존 handle 을 dispose() 하고 새 handle 을 등록한다. 도중 throw 되면 생성한 지오메트리 ·
+ *    재질 · 메시를 전부 dispose/detach 하고 boneInverses 도 원복하며 이전 handle 은 온전히 보존한다.
+ *  · dispose 멱등 — disposed 가드로 2회 이상 호출해도 완전한 no-op. fitScaleApplied 는 dispose 시 0 으로
+ *    리셋되고, boneInverses 는 부착 직전 스냅샷에서 직접 복원한다(역스케일 역곱 누적 금지).
+ *  · 소유권 토큰 — handle 은 model 별 소유권 토큰을 가지며, 새 handle 이 부착된 뒤 오래된(stale)
+ *    handle.dispose() 를 호출해도 새 handle 의 mesh · boneInverses · model.detailV86 를 건드리지 않는다.
+ *  · 애니메이션 안전 bake — 파츠 지오메트리는 현재 애니메이션 포즈(bone.matrixWorld)가 아니라
+ *    bind/rest pose(원본 boneInverses 스냅샷의 역행렬 = 스켈레톤 생성 시 rest 행렬) 기준으로 bake 한다.
+ *    따라서 update() 로 애니메이션이 진행된 뒤 재부착해도 현재 포즈가 geometry 에 이중으로 굽히지 않는다.
+ *    (생성 직후 1회 부착을 권장하며, 애니메이션 중 재부착도 안전하다.)
+ * @returns {object} handle { ok, kind, lod, parts, triangles, layers, meshes, geos, materials, fitScale, budget, disposed, dispose }
  */
 export function attachMonsterAllyDetailV86(THREE, model, opts = {}) {
   if (!THREE || typeof THREE.Group !== 'function' || typeof THREE.BufferGeometry !== 'function') return failHandle('no_three');
@@ -651,9 +677,6 @@ export function attachMonsterAllyDetailV86(THREE, model, opts = {}) {
   const lod = resolveDetailLodV86(opts);
   const parts = buildDetailSpecV86(kind, { lod });
   if (!parts || !parts.length) return failHandle('empty_spec');
-
-  // 같은 모델에 이미 붙어 있으면 정리 후 재부착(idempotent)
-  if (model.detailV86 && typeof model.detailV86.dispose === 'function') { try { model.detailV86.dispose(); } catch (e) { /* noop */ } }
 
   const B = model.bones;
   let rigRoot = null;
@@ -669,26 +692,51 @@ export function attachMonsterAllyDetailV86(THREE, model, opts = {}) {
   const skeleton = (rigRoot.userData && rigRoot.userData.actor3DSkeleton) ? rigRoot.userData.actor3DSkeleton : null;
   const hasSkin = !!(skeleton && typeof THREE.SkinnedMesh === 'function' && typeof THREE.Skeleton === 'function');
 
-  const ownedMats = createDetailMaterialsV86(THREE, model.mats || {});
-  const matsList = [ownedMats.trim, ownedMats.shade];
-  const buckets = new Map(); // key = matKey -> { mat, parts: [{ geo, boneIndex }] }
+  // 현재 부착되어 있는 이전 handle — 커밋(모든 생성 성공) 시점에만 dispose 한다(실패 시 보존).
+  const prevState = _v86ModelState.get(model) || null;
+  const prevHandle = prevState
+    ? prevState.handle
+    : (model.detailV86 && typeof model.detailV86.dispose === 'function' ? model.detailV86 : null);
+
+  // 원본 boneInverses 스냅샷(fitScale 적용 전) — dispose 복원용 + bind pose bake 기준.
+  let baselineElems = null;
+  if (hasSkin) {
+    baselineElems = (prevState && prevState.skeleton === skeleton && prevState.baselineInverses)
+      ? prevState.baselineInverses
+      : snapshotBoneInverseElements(skeleton);
+  }
+  // bind/rest pose 행렬(rig-local) = inverse(boneInverse at skeleton creation).
+  // 현재 애니메이션 포즈가 아니라 rest 기준으로 bake 하므로 애니메이션 중 재부착에도 안전하다.
+  const bindPose = hasSkin && baselineElems
+    ? baselineElems.map((el) => {
+      if (!el) return null;
+      try { return new THREE.Matrix4().fromArray(el).invert(); } catch (e) { return null; }
+    })
+    : null;
+  const invRoot = new THREE.Matrix4().copy(rigRoot.matrixWorld).invert();
+
   const skipped = [];
   const layers = { plate: 0, silhouette: 0, contrast: 0 };
+  const buckets = new Map(); // key = matKey -> { mat, parts: [{ g, boneIndex }] }
+  const geos = [];           // 최종 병합 지오메트리(handle 소유)
+  const meshes = [];         // 최종 SkinnedMesh/Mesh(handle 소유)
+  const liveGeos = new Set(); // 임시 + 최종 — 아직 dispose 되지 않은 모든 지오메트리
+  const matsList = [];
+  let ownedMats = null;
   let addedTris = 0;
 
-  // 바인드 공간 = 스킨 생성 직후(본 위치 × sf 전) 리그 좌표. 본 위치를 잠시 1/sf 로 되돌려 동일 공간을 재현한다.
-  const savedPos = [];
-  const invScale = (Number.isFinite(sf) && sf > 0.0001) ? (1 / sf) : 1;
-  if (hasSkin) {
-    for (const n of BONES_22) {
-      const b = B[n];
-      if (!b) continue;
-      savedPos.push([b, b.position.x, b.position.y, b.position.z]);
-      b.position.multiplyScalar(invScale);
-    }
-    rigRoot.updateMatrixWorld(true);
-  }
-  const invRoot = new THREE.Matrix4().copy(rigRoot.matrixWorld).invert();
+  const killGeo = (g) => {
+    if (!g) return;
+    if (liveGeos.has(g)) { liveGeos.delete(g); try { g.dispose(); } catch (e) { /* noop */ } }
+  };
+  const rollback = () => {
+    for (const m of meshes) { try { if (m.parent) m.parent.remove(m); } catch (e) { /* noop */ } }
+    meshes.length = 0;
+    for (const g of Array.from(liveGeos)) killGeo(g);
+    liveGeos.clear();
+    for (const mt of matsList) { try { mt.dispose(); } catch (e) { /* noop */ } }
+    matsList.length = 0;
+  };
 
   const _m = new THREE.Matrix4();
   const _q = new THREE.Quaternion();
@@ -698,50 +746,53 @@ export function attachMonsterAllyDetailV86(THREE, model, opts = {}) {
   const _rel = new THREE.Matrix4();
 
   try {
+    ownedMats = createDetailMaterialsV86(THREE, model.mats || {});
+    matsList.push(ownedMats.trim, ownedMats.shade);
+
+    // ── 1) 파츠 생성(아직 rigRoot 에 부착하지 않는다) ───────────────────────
     for (const part of parts) {
       const bone = B[part.bone];
       if (!bone) { skipped.push(part.id + ':bone:' + part.bone); continue; }
       const mat = resolveMatV86(part.mat, model.mats, ownedMats);
       if (!mat) { skipped.push(part.id + ':mat:' + part.mat); continue; }
+      const boneIndex = hasSkin ? BONES_22.indexOf(part.bone) : -1;
+      if (hasSkin && (boneIndex < 0 || !bindPose || !bindPose[boneIndex])) { skipped.push(part.id + ':boneIndex'); continue; }
       const g0 = makeGeomV86(THREE, part.geo);
       if (!g0) { skipped.push(part.id + ':geo:' + part.geo[0]); continue; }
+      liveGeos.add(g0);
       _e.set(part.rot[0], part.rot[1], part.rot[2], 'XYZ');
       _q.setFromEuler(_e);
       _p.set(part.pos[0], part.pos[1], part.pos[2]);
       _s.set(part.scale[0], part.scale[1], part.scale[2]);
       _m.compose(_p, _q, _s);
       if (hasSkin) {
-        _rel.copy(invRoot).multiply(bone.matrixWorld).multiply(_m);
+        // bind/rest pose 기준 bake (애니메이션 중 재부착에도 현재 포즈를 굽지 않는다)
+        _rel.copy(bindPose[boneIndex]).multiply(_m);
         g0.applyMatrix4(_rel);
       } else {
-        g0.applyMatrix4(_m);
+        _rel.copy(invRoot).multiply(bone.matrixWorld).multiply(_m);
+        g0.applyMatrix4(_rel);
       }
-      const g = g0.index ? g0.toNonIndexed() : g0;
-      if (g !== g0) g0.dispose();
-      if (!g.attributes || !g.attributes.position || !g.attributes.normal) { g.dispose(); skipped.push(part.id + ':attrs'); continue; }
+      let g = g0;
+      if (g0.index) {
+        g = g0.toNonIndexed();
+        liveGeos.add(g);
+        killGeo(g0);
+      }
+      if (!g.attributes || !g.attributes.position || !g.attributes.normal) { killGeo(g); skipped.push(part.id + ':attrs'); continue; }
       const tri = Math.floor(g.attributes.position.count / 3);
-      const boneIndex = hasSkin ? BONES_22.indexOf(part.bone) : -1;
-      if (hasSkin && boneIndex < 0) { g.dispose(); skipped.push(part.id + ':boneIndex'); continue; }
       let bk = buckets.get(part.mat);
       if (!bk) { bk = { mat, parts: [] }; buckets.set(part.mat, bk); }
       bk.parts.push({ g, boneIndex, boneName: part.bone, id: part.id });
       layers[part.layer] += tri;
       addedTris += tri;
     }
-  } finally {
-    if (hasSkin) {
-      for (const [b, x, y, z] of savedPos) { b.position.set(x, y, z); }
-      rigRoot.updateMatrixWorld(true);
-    }
-  }
-  // 원본 지오메트리(임시 비인덱스) 해제 — 병합 버퍼로 복사한 뒤 정리한다.
-  const geos = [];
-  const meshes = [];
-  try {
+
+    // ── 2) 재질 버킷 병합 + SkinnedMesh 생성/bind (detached — 아직 add 안 함) ──
     for (const [matKey, bk] of buckets.entries()) {
       let total = 0, hasUv = true;
       for (const pt of bk.parts) { total += pt.g.attributes.position.count; if (!pt.g.attributes.uv) hasUv = false; }
-      if (!total) continue;
+      if (!total) { for (const pt of bk.parts) killGeo(pt.g); continue; }
       const pos = new Float32Array(total * 3);
       const nor = new Float32Array(total * 3);
       const uv = hasUv ? new Float32Array(total * 2) : null;
@@ -758,8 +809,10 @@ export function attachMonsterAllyDetailV86(THREE, model, opts = {}) {
           for (let i = 0; i < n; i += 1) { si[(vo + i) * 4] = pt.boneIndex; sw[(vo + i) * 4] = 1; }
         }
         vo += n;
+        killGeo(pt.g); // 병합 버퍼로 복사 완료 → 임시 지오메트리 즉시 해제
       }
       const geo = new THREE.BufferGeometry();
+      liveGeos.add(geo);
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
       if (uv) geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
@@ -778,7 +831,6 @@ export function attachMonsterAllyDetailV86(THREE, model, opts = {}) {
         mesh = new THREE.SkinnedMesh(geo, bk.mat);
         mesh.name = 'DetailV86_' + kind + '_' + matKey;
         mesh.castShadow = false; mesh.receiveShadow = false; mesh.frustumCulled = false;
-        rigRoot.add(mesh);
         // bind(skeleton) 만 호출하면 r147 이 skeleton.calculateInverses() 로 boneInverses 를 재계산해
         // (현재 본은 이미 sf 스케일된 상태) 원본 v47 스킨드 메시의 바인드가 깨진다.
         // 항등 bindMatrix 를 명시해 기존 boneInverses(바인드 공간)를 그대로 공유한다.
@@ -789,47 +841,88 @@ export function attachMonsterAllyDetailV86(THREE, model, opts = {}) {
         mesh = new THREE.Mesh(geo, bk.mat);
         mesh.name = 'DetailV86_' + kind + '_' + matKey;
         mesh.castShadow = false; mesh.receiveShadow = false;
-        rigRoot.add(mesh);
       }
       geos.push(geo); meshes.push(mesh);
     }
-  } finally {
-    for (const bk of buckets.values()) for (const pt of bk.parts) { try { pt.g.dispose(); } catch (e) { /* noop */ } }
+    buckets.clear();
+  } catch (err) {
+    // ── 실패 롤백: 생성한 지오메트리 · 재질 · 메시 전부 해제. 이전 handle · 모델 상태는 무변경. ──
+    rollback();
+    return failHandle('attach_failed:' + (err && err.message ? err.message : String(err)));
   }
 
-  // 리그 스케일 정합(기본 ON) — 위 헤더 주석 참조. 기존 boneInverses 의 S(sf) 좌승.
-  let fitScaleApplied = 0;
-  if (hasSkin && opts.fitScale !== false && Number.isFinite(sf) && Math.abs(sf - 1) > 1e-6) {
-    const S = new THREE.Matrix4().makeScale(sf, sf, sf);
-    for (let i = 0; i < skeleton.boneInverses.length; i += 1) {
-      skeleton.boneInverses[i].premultiply(S);
-    }
-    fitScaleApplied = sf;
-  }
-
+  // ── 3) 커밋(원자적 교체) — 모든 생성이 성공한 뒤에만 기존 handle 을 dispose 한다 ──
+  const applyFit = hasSkin && opts.fitScale !== false && Number.isFinite(sf) && Math.abs(sf - 1) > 1e-6;
+  const S = applyFit ? new THREE.Matrix4().makeScale(sf, sf, sf) : null;
   const budget = checkBudgetV86(kind, lod, addedTris, meshes.length);
-  const handle = {
-    ok: true, moduleId: MODULE_ID, kind, lod, parts: parts.length, skipped,
-    triangles: addedTris, layers, meshes, geos,
-    materials: ownedMats, matsList,
-    fitScale: fitScaleApplied,
-    budget,
-    dispose() {
-      if (fitScaleApplied && skeleton && Number.isFinite(fitScaleApplied) && Math.abs(fitScaleApplied - 1) > 1e-6) {
-        const invS = new THREE.Matrix4().makeScale(1 / fitScaleApplied, 1 / fitScaleApplied, 1 / fitScaleApplied);
-        for (let i = 0; i < skeleton.boneInverses.length; i += 1) {
-          skeleton.boneInverses[i].premultiply(invS);
+  let fitScaleApplied = 0;
+  let disposed = false;
+  let token = null;
+  let handle = null;
+
+  try {
+    if (prevHandle) { try { prevHandle.dispose(); } catch (e) { /* noop */ } }
+    if (applyFit) {
+      for (let i = 0; i < skeleton.boneInverses.length; i += 1) skeleton.boneInverses[i].premultiply(S);
+      fitScaleApplied = sf;
+    }
+    for (const m of meshes) rigRoot.add(m);
+    token = {};
+    handle = {
+      ok: true, moduleId: MODULE_ID, moduleVersion: MODULE_VERSION, kind, lod, parts: parts.length, skipped,
+      triangles: addedTris, layers, meshes, geos,
+      materials: ownedMats, matsList,
+      fitScale: fitScaleApplied,
+      budget,
+      disposed: false,
+      dispose() {
+        if (disposed) return; // 멱등 — 2회 이상 호출해도 완전한 no-op
+        disposed = true;
+        handle.disposed = true;
+        const st = _v86ModelState.get(model);
+        const owns = !!(st && st.token === token && st.handle === handle);
+        if (owns) {
+          // boneInverses 는 부착 전 스냅샷에서 직접 복원(역스케일 역곱 누적 없음)
+          if (fitScaleApplied && skeleton && baselineElems && Array.isArray(skeleton.boneInverses)) {
+            const n = Math.min(skeleton.boneInverses.length, baselineElems.length);
+            for (let i = 0; i < n; i += 1) {
+              const el = baselineElems[i];
+              const m = skeleton.boneInverses[i];
+              if (el && m && m.elements) { for (let e = 0; e < 16; e += 1) m.elements[e] = el[e]; }
+            }
+          }
+          fitScaleApplied = 0;
+          handle.fitScale = 0;
+          _v86ModelState.delete(model);
+          if (model.detailV86 === handle) { try { delete model.detailV86; } catch (e) { model.detailV86 = undefined; } }
+        } else {
+          // stale handle — 새 모델의 skeleton · boneInverses · model.detailV86 는 절대 건드리지 않는다.
+          fitScaleApplied = 0;
+          handle.fitScale = 0;
         }
+        // 자기 소유 리소스만 1회 정리(메시 detach · 지오메트리/재질 dispose)
+        for (const m of meshes) { try { if (m.parent) m.parent.remove(m); } catch (e) { /* noop */ } }
+        for (const g of geos) { try { g.dispose(); } catch (e) { /* noop */ } }
+        for (const mt of matsList) { try { mt.dispose(); } catch (e) { /* noop */ } }
+        meshes.length = 0; geos.length = 0;
+      },
+    };
+    _v86ModelState.set(model, { token, handle, skeleton: hasSkin ? skeleton : null, baselineInverses: baselineElems });
+    model.detailV86 = handle;
+    return handle;
+  } catch (err) {
+    // 커밋 단계 예외(사실상 방어용) — 붙인 메시 · 스케일 · 리소스 원복
+    for (const m of meshes) { try { if (m.parent) m.parent.remove(m); } catch (e) { /* noop */ } }
+    if (fitScaleApplied && skeleton && baselineElems) {
+      const n = Math.min(skeleton.boneInverses.length, baselineElems.length);
+      for (let i = 0; i < n; i += 1) {
+        const el = baselineElems[i]; const mm = skeleton.boneInverses[i];
+        if (el && mm && mm.elements) { for (let e = 0; e < 16; e += 1) mm.elements[e] = el[e]; }
       }
-      for (const m of meshes) { if (m.parent) m.parent.remove(m); }
-      for (const g of geos) { try { g.dispose(); } catch (e) { /* noop */ } }
-      for (const m of matsList) { try { m.dispose(); } catch (e) { /* noop */ } }
-      meshes.length = 0; geos.length = 0;
-      if (model.detailV86 === handle) delete model.detailV86;
-    },
-  };
-  model.detailV86 = handle;
-  return handle;
+    }
+    rollback();
+    return failHandle('attach_commit_failed:' + (err && err.message ? err.message : String(err)));
+  }
 }
 
 /* ════════════════════════════════════════════════════════════════════════════

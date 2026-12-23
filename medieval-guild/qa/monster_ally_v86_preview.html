@@ -391,6 +391,35 @@ V86.testContract = function testContract() {
   add('부착 후 기존 액터 update/flash/moving 정상 동작', updateOk && h2.ok, 'update ok');
   h2.dispose(); b2.dispose();
 
+  // DOT REVIEW 회귀 — dispose 멱등 · stale handle · throw 롤백 (브라우저 실 r147)
+  {
+    const b = Actors.createActor3D(THREE, 'azgorath', { seed: 7 });
+    const rig = b.bones.pelvis.parent;
+    const sk = rig.userData.actor3DSkeleton;
+    const snapInv = () => sk.boneInverses.map((m) => m.elements.slice());
+    const invSame = (a) => { for (let bi = 0; bi < a.length; bi += 1) { const now = sk.boneInverses[bi].elements, was = a[bi]; for (let ei = 0; ei < 16; ei += 1) if (Math.abs(now[ei] - was[ei]) > 1e-9) return false; } return true; };
+    const countDetail = () => { let n = 0; b.group.traverse((o) => { if (o.isMesh && o.name && o.name.startsWith('DetailV86_')) n += 1; }); return n; };
+    const origInv = snapInv();
+    const hA = D86.attachMonsterAllyDetailV86(THREE, b, { lod: 'desktop' });
+    hA.dispose(); hA.dispose(); hA.dispose();
+    add('dispose 멱등 — fitScale 후 3회 반복 dispose 시 boneInverses 원본 유지 · 누수 0', hA.disposed === true && hA.fitScale === 0 && invSame(origInv) && countDetail() === 0 && !b.detailV86, 'idempotent x3');
+
+    const h1 = D86.attachMonsterAllyDetailV86(THREE, b, { lod: 'desktop' });
+    const h2s = D86.attachMonsterAllyDetailV86(THREE, b, { lod: 'desktop' });
+    const invH2 = snapInv();
+    const nH2 = countDetail();
+    h1.dispose(); h1.dispose();
+    add('재부착 후 stale handle dispose — 새 boneInverses·메시 무손상', h1.disposed === true && h2s.disposed === false && b.detailV86 === h2s && invSame(invH2) && countDetail() === nH2 && h2s.meshes.every((m) => m.parent === rig), 'stale safe');
+
+    const origBox = THREE.BoxGeometry; let calls = 0; let rf = null;
+    try {
+      THREE.BoxGeometry = function (...args) { calls += 1; if (calls === 3) throw new Error('forced_throw_preview'); return new origBox(...args); };
+      rf = D86.attachMonsterAllyDetailV86(THREE, b, { lod: 'desktop' });
+    } finally { THREE.BoxGeometry = origBox; }
+    add('파츠 생성 throw 시 롤백 — 이전 handle·boneInverses 보존 · 메시 누수 0', !!(rf && rf.ok === false) && calls >= 3 && b.detailV86 === h2s && h2s.disposed === false && countDetail() === nH2 && invSame(invH2), rf ? rf.reason : 'no result');
+    h2s.dispose(); b.dispose();
+  }
+
   out.ok = out.ok && V86.consoleErrors.length === 0;
   out.consoleErrors = V86.consoleErrors.slice();
   return out;
