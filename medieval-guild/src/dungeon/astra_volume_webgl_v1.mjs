@@ -27,7 +27,10 @@ void main(){
   astraOutput=vec4(0.0,0.0,0.0,1.0);return;
  }
  float len=length(p);
- if(!(len>1.0e-6&&len<1.0e6)||!(uMaxDistance>0.0)||!(uExtinction>=0.0)){
+ if(!(len>1.0e-6&&len<1.0e6)||!(uMaxDistance>0.0&&uMaxDistance<=220.0)||!(uExtinction>=0.0&&uExtinction<=4.0)||
+    !(uLightRadius>=0.0&&uLightRadius<=100.0)||!all(lessThanEqual(abs(uLightPosition),vec3(1000.0)))||
+    !all(greaterThanEqual(uAmbientSource,vec3(0.0)))||!all(greaterThanEqual(uLightSource,vec3(0.0)))||
+    !all(lessThanEqual(uAmbientSource+uLightSource,vec3(1.0)))){
   astraOutput=vec4(0.0,0.0,0.0,1.0);return;
  }
  vec3 ray=p/len;
@@ -49,3 +52,47 @@ export const VOLUME_TIERS=Object.freeze({
  mobile:Object.freeze({enabled:false,steps:8,scale:0.25,maxPixels:65536}),
  pc:Object.freeze({enabled:false,steps:16,scale:0.5,maxPixels:262144})
 });
+
+// Integrate this helper in the existing eligible linear scene composite.
+// Four low-resolution taps; use the exact full-resolution depth texel that
+// generated each tap. No additional intermediate target is required.
+export const VOLUME_UPSAMPLE_GLSL=`
+uniform sampler2D uFullDepth;
+uniform sampler2D uLowVolume;
+uniform mat4 uUpsampleInverseProjection;
+bool astraVolumeDepth(ivec2 pixel,ivec2 size,out float depth,out bool sky){
+ float z=texelFetch(uFullDepth,pixel,0).r;
+ if(!(z>=0.0&&z<=1.0))return false;
+ sky=z==1.0;
+ vec2 uv=(vec2(pixel)+0.5)/vec2(size);
+ vec4 h=uUpsampleInverseProjection*vec4(uv*2.0-1.0,z*2.0-1.0,1.0);
+ if(!(abs(h.w)>1.0e-8))return false;
+ depth=-h.z/h.w;return depth>0.0&&depth<1.0e6;
+}
+vec4 astraVolumeUpsample(ivec2 pixel){
+ const vec4 neutral=vec4(0.0,0.0,0.0,1.0);
+ ivec2 fullSize=textureSize(uFullDepth,0),lowSize=textureSize(uLowVolume,0);
+ if(any(lessThanEqual(fullSize,ivec2(0)))||any(lessThanEqual(lowSize,ivec2(0)))||
+    any(greaterThan(lowSize,fullSize))||any(lessThan(pixel,ivec2(0)))||any(greaterThanEqual(pixel,fullSize)))return neutral;
+ float center;bool centerSky;
+ if(!astraVolumeDepth(pixel,fullSize,center,centerSky))return neutral;
+ vec2 p=(vec2(pixel)+0.5)*vec2(lowSize)/vec2(fullSize)-0.5;
+ ivec2 base=ivec2(floor(p));vec2 f=fract(p);
+ float total=0.0;vec4 accum=vec4(0.0);
+ for(int y=0;y<2;y++)for(int x=0;x<2;x++){
+  ivec2 k=base+ivec2(x,y);
+  if(any(lessThan(k,ivec2(0)))||any(greaterThanEqual(k,lowSize)))continue;
+  float w=(x==0?1.0-f.x:f.x)*(y==0?1.0-f.y:f.y);
+  if(w<=0.0)continue;
+  ivec2 tapPixel=ivec2(floor((vec2(k)+0.5)*vec2(fullSize)/vec2(lowSize)));
+  float tapDepth;bool tapSky;
+  if(!astraVolumeDepth(tapPixel,fullSize,tapDepth,tapSky)||tapSky!=centerSky)continue;
+  // Conservative hard rejection across depth edges, not exact surface identity.
+  if(abs(tapDepth-center)>max(0.02,0.01*center))continue;
+  vec4 v=texelFetch(uLowVolume,k,0);
+  if(!all(greaterThanEqual(v,vec4(0.0)))||!all(lessThanEqual(v,vec4(1.0))))continue;
+  accum+=w*v;total+=w;
+ }
+ return total>1.0e-6?clamp(accum/total,vec4(0.0),vec4(1.0)):neutral;
+}
+`;
