@@ -4,7 +4,7 @@
 // Refines only to balance; no hard triangle budget or mesh generation.
 // Fine edge odd vertices must be removed/stiched by host (not just displaced).
 export const MODULE_ID='astra_terrain_lod_edge_plan_v1';
-export const MODULE_VERSION='1.0.0';
+export const MODULE_VERSION='1.0.1';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 const finite=Number.isFinite,int=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
 function own(a,i){const d=Object.getOwnPropertyDescriptor(a,String(i));if(!d||!Object.prototype.hasOwnProperty.call(d,'value'))throw new RangeError('missing data slot');return d.value;}
@@ -14,7 +14,10 @@ export function planTerrainLOD({tiles,baseSegments=64,viewportHeight=1080,fovY=M
  if(!Array.isArray(tiles)||tiles.length>16384||!int(baseSegments,2,1024)||(baseSegments&(baseSegments-1))!==0||!finite(viewportHeight)||viewportHeight<=0||viewportHeight>16384||!finite(fovY)||fovY<.01||fovY>Math.PI-.01||!finite(targetPixels)||targetPixels<=0||targetPixels>1e6||!finite(hysteresis)||hysteresis<0||hysteresis>=.5)throw new RangeError('invalid LOD settings');
  const maxLevel=Math.log2(baseSegments),scale=viewportHeight/(2*Math.tan(fovY/2)),map=new Map(),ordered=[];
  for(let i=0;i<tiles.length;i++){
-  const t=own(tiles,i);
+  const raw=own(tiles,i);
+  if(!raw||typeof raw!=='object')throw new RangeError('invalid tile');
+  const t={x:own(raw,'x'),y:own(raw,'y'),distance:own(raw,'distance'),errors:own(raw,'errors')};
+  if('previousLevel' in raw)t.previousLevel=own(raw,'previousLevel');
   if(!t||!int(t.x,-1e6,1e6)||!int(t.y,-1e6,1e6)||!finite(t.distance)||t.distance<1e-9||t.distance>1e12||!Array.isArray(t.errors)||t.errors.length<1||t.errors.length>maxLevel+1)throw new RangeError('invalid tile');
   const id=key(t.x,t.y);if(map.has(id))throw new RangeError('duplicate tile');
   const error=[];
@@ -26,6 +29,7 @@ export function planTerrainLOD({tiles,baseSegments=64,viewportHeight=1080,fovY=M
   const prev=t.previousLevel;
   if(prev!==undefined&&!int(prev,0,error.length-1))throw new RangeError('invalid previous level');
   const px=error.map(e=>e*scale/t.distance);
+  if(!px.every(finite))throw new RangeError('nonfinite projected error');
   let level=0;
   // Strict upper target: only coarsening is delayed by hysteresis.
   for(let j=1;j<px.length;j++)if(px[j]<=targetPixels*(prev!==undefined&&j>prev?1-hysteresis:1))level=j;
