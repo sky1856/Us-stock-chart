@@ -31,8 +31,10 @@
 // · 부착 수명주기 계약(PR #555 DOT REVIEW 반영):
 //   - dispose() 멱등(disposed 가드 · fitScaleApplied reset · 원본 boneInverses 스냅샷 복원)
 //   - 모델별 소유권 토큰으로 stale handle 의 dispose 가 새 모델의 boneInverses·mesh 를 건드리지 않음
-//   - 원자적 교체 — 파츠 생성·병합·스킨 bind·메시 생성이 전부 성공한 뒤에만 기존 handle 을 dispose,
-//     도중 throw 시 생성 지오메트리·재질·메시를 전부 롤백하고 이전 handle 은 그대로 보존
+//   - 원자적 교체 — 파츠 생성·병합·스킨 bind·메시 생성·rigRoot.add 가 전부 성공하고 소유권/상태 이전
+//     (_v86ModelState · model.detailV86 · boneInverses)이 확정된 뒤에만 기존 handle 을 정리(정리 시점엔
+//     stale dispose 가 되어 새 상태를 건드리지 않음), rigRoot.add 도중 throw 시 방금 추가한 새 mesh 만
+//     remove·생성 지오메트리/재질 전부 롤백하고 이전 handle·boneInverses·model.detailV86 은 그대로 보존
 //   - 애니메이션 안전 bake — 현재 포즈가 아닌 rest/bind pose(원본 boneInverses 역행렬) 기준으로 굽는다
 // ════════════════════════════════════════════════════════════════════════════
 'use strict';
@@ -606,28 +608,38 @@ function makeGeomV86(THREE, geo) {
   }
 }
 
-/** v86 대비 재질 2종 — baseMats(model.mats) 색에서 파생. 소유 재질이므로 dispose()로 해제한다. */
+/** v86 대비 재질 2종 — baseMats(model.mats) 색에서 파생. 소유 재질이므로 dispose()로 해제한다.
+ *  trim 생성 후 shade 생성이 throw 하면 이미 만든 trim 을 즉시 dispose 하고 rethrow 한다(누수 0). */
 export function createDetailMaterialsV86(THREE, baseMats) {
   const col = (m, fallback) => (m && m.color && typeof m.color.clone === 'function' ? m.color.clone() : new THREE.Color(fallback));
   const accent = col(baseMats && baseMats.accent, 0xc9a24a);
   const metal = col(baseMats && baseMats.metal, 0x9aa4b4);
   const cloth = col(baseMats && baseMats.cloth, 0x3a3228);
   const white = new THREE.Color(0xffffff);
-  const trim = new THREE.MeshStandardMaterial({
-    color: accent.clone().lerp(metal, 0.45).lerp(white, 0.24),
-    roughness: 0.24, metalness: 0.9,
-  });
-  trim.name = 'a3d_v86_trim';
-  trim.userData.a3dBaseEmissive = new THREE.Color(0x000000);
-  trim.userData.a3dBaseIntensity = 0;
-  const shade = new THREE.MeshStandardMaterial({
-    color: cloth.clone().multiplyScalar(0.52),
-    roughness: 0.96, metalness: 0.0, side: THREE.DoubleSide,
-  });
-  shade.name = 'a3d_v86_shade';
-  shade.userData.a3dBaseEmissive = new THREE.Color(0x000000);
-  shade.userData.a3dBaseIntensity = 0;
-  return { trim, shade };
+  let trim = null;
+  let shade = null;
+  try {
+    trim = new THREE.MeshStandardMaterial({
+      color: accent.clone().lerp(metal, 0.45).lerp(white, 0.24),
+      roughness: 0.24, metalness: 0.9,
+    });
+    trim.name = 'a3d_v86_trim';
+    trim.userData.a3dBaseEmissive = new THREE.Color(0x000000);
+    trim.userData.a3dBaseIntensity = 0;
+    shade = new THREE.MeshStandardMaterial({
+      color: cloth.clone().multiplyScalar(0.52),
+      roughness: 0.96, metalness: 0.0, side: THREE.DoubleSide,
+    });
+    shade.name = 'a3d_v86_shade';
+    shade.userData.a3dBaseEmissive = new THREE.Color(0x000000);
+    shade.userData.a3dBaseIntensity = 0;
+    return { trim, shade };
+  } catch (err) {
+    // 생성 즉시 소유 추적 — 중간 실패 시 이미 만든 재질을 남기지 않는다.
+    if (trim && typeof trim.dispose === 'function') { try { trim.dispose(); } catch (e) { /* noop */ } }
+    if (shade && typeof shade.dispose === 'function') { try { shade.dispose(); } catch (e) { /* noop */ } }
+    throw err;
+  }
 }
 
 function resolveMatV86(key, baseMats, ownedMats) {
@@ -656,9 +668,11 @@ function failHandle(reason) {
  * attachMonsterAllyDetailV86(THREE, model, { lod, fitScale }) — 원본 액터에 v86 디테일 레이어를 부착한다.
  *
  * 부착 계약(contract):
- *  · 원자적 교체(atomic swap) — 모든 파츠 생성 · 재질 버킷 병합 · 스킨 bind · 메시 생성이 전부 성공한
- *    뒤에만 기존 handle 을 dispose() 하고 새 handle 을 등록한다. 도중 throw 되면 생성한 지오메트리 ·
- *    재질 · 메시를 전부 dispose/detach 하고 boneInverses 도 원복하며 이전 handle 은 온전히 보존한다.
+ *  · 원자적 교체(atomic swap) — 모든 파츠 생성 · 재질 버킷 병합 · 스킨 bind · 메시 생성 · rigRoot.add 가
+ *    전부 성공하고 소유권/상태 이전(_v86ModelState · model.detailV86 · boneInverses)이 확정된 뒤에만 기존
+ *    handle 을 정리한다(그 시점엔 새 소유권 토큰 때문에 stale dispose 가 되어 새 상태를 건드리지 않음).
+ *    rigRoot.add 도중 throw 되면 방금 추가한 새 mesh 만 remove 하고 생성 지오메트리 · 재질을 전부
+ *    dispose 하며, 이전 handle · boneInverses · model.detailV86 은 온전히 보존한다.
  *  · dispose 멱등 — disposed 가드로 2회 이상 호출해도 완전한 no-op. fitScaleApplied 는 dispose 시 0 으로
  *    리셋되고, boneInverses 는 부착 직전 스냅샷에서 직접 복원한다(역스케일 역곱 누적 금지).
  *  · 소유권 토큰 — handle 은 model 별 소유권 토큰을 가지며, 새 handle 이 부착된 뒤 오래된(stale)
@@ -851,7 +865,12 @@ export function attachMonsterAllyDetailV86(THREE, model, opts = {}) {
     return failHandle('attach_failed:' + (err && err.message ? err.message : String(err)));
   }
 
-  // ── 3) 커밋(원자적 교체) — 모든 생성이 성공한 뒤에만 기존 handle 을 dispose 한다 ──
+  // ── 3) 커밋(원자적 교체) ──────────────────────────────────────────────────
+  //   순서: 3a) 새 메시 전부 rigRoot.add → 3b) boneInverses·소유권/모델 상태 이전 확정
+  //         → 3c) 그 뒤에만 기존 handle 정리(소유권이 넘어간 뒤라 stale dispose 가 되어
+  //               새 boneInverses · _v86ModelState · model.detailV86 · 새 mesh 를 건드리지 않는다).
+  //   어느 단계에서 throw 되어도 방금 붙인 새 mesh 만 remove 하고 생성한 geos/ownedMats 를
+  //   전부 dispose 하며, 이전 handle · boneInverses · model.detailV86 은 온전히 보존한다.
   const applyFit = hasSkin && opts.fitScale !== false && Number.isFinite(sf) && Math.abs(sf - 1) > 1e-6;
   const S = applyFit ? new THREE.Matrix4().makeScale(sf, sf, sf) : null;
   const budget = checkBudgetV86(kind, lod, addedTris, meshes.length);
@@ -860,13 +879,38 @@ export function attachMonsterAllyDetailV86(THREE, model, opts = {}) {
   let token = null;
   let handle = null;
 
+  // ── 3a) 새 메시 부착 — 실패 시 방금 붙인 것만 떼고 롤백(기존 handle · boneInverses 무변경) ──
+  const attached = [];
   try {
-    if (prevHandle) { try { prevHandle.dispose(); } catch (e) { /* noop */ } }
-    if (applyFit) {
+    for (const m of meshes) { rigRoot.add(m); attached.push(m); }
+  } catch (err) {
+    for (const m of attached) { try { if (m.parent) m.parent.remove(m); } catch (e) { /* noop */ } }
+    rollback();
+    return failHandle('attach_commit_failed:' + (err && err.message ? err.message : String(err)));
+  }
+
+  // ── 3b) 상태 이전 확정 — boneInverses 는 baseline 스냅샷에서 새 fitScale 로 다시 쓴다(누적 없음). ──
+  let priorInverses = null;
+  let stateSet = false;
+  try {
+    if (hasSkin && skeleton && Array.isArray(skeleton.boneInverses) && baselineElems) {
+      priorInverses = snapshotBoneInverseElements(skeleton);
+      const n = Math.min(skeleton.boneInverses.length, baselineElems.length);
+      for (let i = 0; i < n; i += 1) {
+        const el = baselineElems[i];
+        const mtx = skeleton.boneInverses[i];
+        if (!el || !mtx || !mtx.elements) continue;
+        for (let e = 0; e < 16; e += 1) mtx.elements[e] = el[e];
+        if (applyFit) {
+          if (typeof mtx.premultiply === 'function') mtx.premultiply(S);
+          else { for (let e = 0; e < 16; e += 1) if (e % 4 !== 3) mtx.elements[e] *= sf; }
+        }
+      }
+      if (applyFit) fitScaleApplied = sf;
+    } else if (applyFit && skeleton && Array.isArray(skeleton.boneInverses)) {
       for (let i = 0; i < skeleton.boneInverses.length; i += 1) skeleton.boneInverses[i].premultiply(S);
       fitScaleApplied = sf;
     }
-    for (const m of meshes) rigRoot.add(m);
     token = {};
     handle = {
       ok: true, moduleId: MODULE_ID, moduleVersion: MODULE_VERSION, kind, lod, parts: parts.length, skipped,
@@ -908,21 +952,31 @@ export function attachMonsterAllyDetailV86(THREE, model, opts = {}) {
       },
     };
     _v86ModelState.set(model, { token, handle, skeleton: hasSkin ? skeleton : null, baselineInverses: baselineElems });
+    stateSet = true;
     model.detailV86 = handle;
-    return handle;
   } catch (err) {
-    // 커밋 단계 예외(사실상 방어용) — 붙인 메시 · 스케일 · 리소스 원복
-    for (const m of meshes) { try { if (m.parent) m.parent.remove(m); } catch (e) { /* noop */ } }
-    if (fitScaleApplied && skeleton && baselineElems) {
-      const n = Math.min(skeleton.boneInverses.length, baselineElems.length);
+    // 상태 이전 실패 — 직전 boneInverses 복원 · 새 메시 detach · 생성 리소스 롤백 · 이전 상태 유지
+    if (stateSet) {
+      if (prevState) _v86ModelState.set(model, prevState); else _v86ModelState.delete(model);
+    }
+    if (priorInverses && skeleton && Array.isArray(skeleton.boneInverses)) {
+      const n = Math.min(skeleton.boneInverses.length, priorInverses.length);
       for (let i = 0; i < n; i += 1) {
-        const el = baselineElems[i]; const mm = skeleton.boneInverses[i];
+        const el = priorInverses[i]; const mm = skeleton.boneInverses[i];
         if (el && mm && mm.elements) { for (let e = 0; e < 16; e += 1) mm.elements[e] = el[e]; }
       }
     }
+    for (const m of attached) { try { if (m.parent) m.parent.remove(m); } catch (e) { /* noop */ } }
     rollback();
     return failHandle('attach_commit_failed:' + (err && err.message ? err.message : String(err)));
   }
+
+  // ── 3c) 기존 handle 정리 — 소유권 이전 뒤라 stale handle dispose 가 된다.
+  //        새 모델의 boneInverses · _v86ModelState · model.detailV86 · 새 mesh 는 절대 건드리지 않는다. ──
+  if (prevHandle && prevHandle !== handle) {
+    try { prevHandle.dispose(); } catch (e) { /* noop */ }
+  }
+  return handle;
 }
 
 /* ════════════════════════════════════════════════════════════════════════════

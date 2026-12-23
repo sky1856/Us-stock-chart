@@ -7,7 +7,8 @@
 //   fitScale(기본 ON) 좌승 S(sf) / opt-out 보존 · 대비 재질 2종 PBR · 결정론 · fail-closed · idempotent
 // · DOT REVIEW 회귀(§8): dispose 2/3회 멱등 · 재부착 후 stale handle dispose 무손상 ·
 //   파츠 생성/mesh bind 중 강제 throw 롤백(geos/ownedMats/mesh 누수 0 · 이전 handle 보존) ·
-//   애니메이션 중 재부착 안전(rest/bind pose bake)
+//   애니메이션 중 재부착 안전(rest/bind pose bake) ·
+//   rigRoot.add 강제 throw 시 기존 handle/boneInverses 보존 롤백 · createDetailMaterialsV86 shade throw 시 trim dispose 1회
 import { createRequire } from 'node:module';
 import {
   MODULE_ID, MODULE_VERSION, DETAIL_V86_KINDS, DETAIL_V86_MONSTER_KINDS, DETAIL_V86_ALLY_KINDS,
@@ -437,6 +438,72 @@ function makeThrowHarness(THREE) {
   hAnim2.dispose();
   ok(deepInvEq(snapInv(skA), invBeforeA), 'dot4: dispose restores original boneInverses');
   hRest.dispose(); restModel.dispose(); anim.dispose();
+}
+
+/* 8-5. 원자적 교체 commit — rigRoot.add 강제 throw 시 기존 handle · boneInverses · model.detailV86 보존 */
+{
+  const model = createActor3D(THREE, 'azgorath', { seed: 7 });
+  const rig = model.bones.pelvis.parent;
+  const sk = rig.userData.actor3DSkeleton;
+  const h1 = attachMonsterAllyDetailV86(THREE, model, { lod: 'desktop' });
+  ok(h1.ok === true, 'dot5: initial attach ok');
+  const invH1 = snapInv(sk);
+  const nH1 = countDetailMeshes(model);
+  const HY = makeThrowHarness(THREE);
+  const origAdd = rig.add;
+  const addedMeshes = [];
+  let addCalls = 0;
+  let rf = null;
+  try {
+    rig.add = function (...a) {
+      addCalls += 1;
+      if (addCalls === 2) throw new Error('forced_add_throw');
+      addedMeshes.push(a[0]);
+      return origAdd.apply(this, a);
+    };
+    rf = attachMonsterAllyDetailV86(THREE, model, { lod: 'desktop' });
+  } finally {
+    delete rig.add;
+    HY.restore();
+  }
+  ok(addCalls >= 2, 'dot5: rigRoot.add throw triggered (' + addCalls + ')');
+  ok(rf && rf.ok === false && String(rf.reason).startsWith('attach_commit_failed'), 'dot5: add throw -> failHandle (' + (rf && rf.reason) + ')');
+  ok(h1.disposed === false, 'dot5: old handle NOT disposed (oldDisposed=false)');
+  ok(model.detailV86 === h1 && countDetailMeshes(model) === nH1 && h1.meshes.every((m) => m.parent === rig), 'dot5: old meshes preserved (oldPreserved=true, leftover new=0)');
+  ok(addedMeshes.length >= 1 && addedMeshes.every((m) => m.parent === null), 'dot5: newly added meshes detached (' + addedMeshes.length + ')');
+  ok(deepInvEq(snapInv(sk), invH1), 'dot5: old boneInverses unchanged (still h1 S(sf))');
+  ok(HY.createdGeos.length > 0 && HY.createdGeos.every((g) => HY.disposedGeos.has(g)), 'dot5: all new geos disposed (' + HY.createdGeos.length + ')');
+  ok(HY.createdMats.length === 2 && HY.createdMats.every((m) => HY.disposedMats.has(m)), 'dot5: new owned mats disposed (trim/shade)');
+  h1.dispose();
+  ok(countDetailMeshes(model) === 0 && deepInvEq(snapInv(sk), invH1) === false, 'dot5: h1 still disposable after add-throw rollback');
+  model.dispose();
+}
+
+/* 8-6. createDetailMaterialsV86 — trim 생성 후 shade 생성 throw 시 trim.dispose 1회 호출 · rethrow */
+{
+  const O_MSM = THREE.MeshStandardMaterial;
+  let msCalls = 0;
+  let trimDisposeCount = 0;
+  let trimRef = null;
+  let caught = null;
+  THREE.MeshStandardMaterial = function (...a) {
+    msCalls += 1;
+    if (msCalls === 2) throw new Error('forced_shade_throw');
+    const m = new O_MSM(...a);
+    if (msCalls === 1) {
+      trimRef = m;
+      m.addEventListener('dispose', () => { trimDisposeCount += 1; });
+    }
+    return m;
+  };
+  try {
+    try { createDetailMaterialsV86(THREE, null); } catch (e) { caught = e; }
+  } finally {
+    THREE.MeshStandardMaterial = O_MSM;
+  }
+  ok(msCalls === 2 && !!trimRef, 'dot6: shade creation throw triggered (' + msCalls + ')');
+  ok(!!caught && String(caught.message).includes('forced_shade_throw'), 'dot6: error rethrown');
+  ok(trimDisposeCount === 1, 'dot6: trim disposed exactly once (' + trimDisposeCount + ')');
 }
 
 console.log((fail === 0 ? 'PASS' : 'FAIL') + ' — pass ' + pass + ' / fail ' + fail);
