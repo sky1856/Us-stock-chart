@@ -1,0 +1,52 @@
+import {writeFileSync} from 'node:fs';
+import {SSR_TRACE_GLSL,SSR_FRAGMENT,SSR_TIERS} from '../src/dungeon/astra_ssr_webgl_v1.mjs';
+const html=`<!doctype html><body><canvas width="1" height="1"></canvas><script>
+try{
+ const gl=document.querySelector('canvas').getContext('webgl2',{antialias:false,preserveDrawingBuffer:true});if(!gl)throw Error('no WebGL2');
+ const trace=${JSON.stringify(SSR_TRACE_GLSL)},full=${JSON.stringify(SSR_FRAGMENT)};
+ const pre='#version 300 es\\nprecision highp float;precision highp int;\\n#define ASTRA_SSR_STEPS ${SSR_TIERS.pc.steps}\\n';
+ let checks=0;const check=(ok,m)=>{if(!ok)throw Error(m);checks++;};
+ const compile=(type,s)=>{const h=gl.createShader(type);gl.shaderSource(h,s);gl.compileShader(h);check(gl.getShaderParameter(h,gl.COMPILE_STATUS),gl.getShaderInfoLog(h));return h;};
+ const vs=compile(gl.VERTEX_SHADER,'#version 300 es\\nvoid main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.0-1.0,0,1);}');
+ const program=src=>{const f=compile(gl.FRAGMENT_SHADER,src),p=gl.createProgram();gl.attachShader(p,vs);gl.attachShader(p,f);gl.linkProgram(p);check(gl.getProgramParameter(p,gl.LINK_STATUS),gl.getProgramInfoLog(p));gl.deleteShader(f);return p;};
+ const fullP=program(pre+full);
+ const p=program(pre+trace+'\\nuniform vec3 origin;uniform vec3 ray;out vec4 outColor;void main(){outColor=vec4(astraSSRTrace(origin,ray),1.0);}');gl.useProgram(p);
+ const vao=gl.createVertexArray();gl.bindVertexArray(vao);gl.disable(gl.DITHER);gl.disable(gl.BLEND);
+ check(!!gl.getExtension('EXT_color_buffer_float'),'RGBA32F capability required');
+ const target=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,target);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,1,1,0,gl.RGBA,gl.FLOAT,null);
+ const fbo=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,target,0);check(gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE,'RGBA32F framebuffer');
+ const u=k=>gl.getUniformLocation(p,k),near=1,far=220,A=-(far+near)/(far-near),B=-2*far*near/(far-near);
+ gl.uniformMatrix4fv(u('uProjection'),false,new Float32Array([1,0,0,0,0,1,0,0,0,0,A,-1,0,0,B,0]));
+ gl.uniformMatrix4fv(u('uInverseProjection'),false,new Float32Array([1,0,0,0,0,1,0,0,0,0,0,1/B,0,0,-1,A/B]));
+ gl.uniform2f(u('uInputSize'),32,32);gl.uniform1f(u('uStep'),.25);gl.uniform1f(u('uThickness'),.3);gl.uniform1f(u('uSurfaceJump'),.1);gl.uniform1f(u('uMaxDistance'),4);gl.uniform3f(u('origin'),0,0,-2);gl.uniform3f(u('ray'),.6,0,-.8);
+ const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+ const fill=z=>{gl.texImage2D(gl.TEXTURE_2D,0,gl.R32F,32,32,0,gl.RED,gl.FLOAT,new Float32Array(1024).fill(z));};
+ const draw=()=>{gl.drawArrays(gl.TRIANGLES,0,3);const v=new Float32Array(4);gl.readPixels(0,0,1,1,gl.RGBA,gl.FLOAT,v);check(gl.getError()===gl.NO_ERROR,'GL error');return [...v];};
+ fill(((-4*A+B)/4+1)/2);const hit=draw();check(hit[2]>0&&Math.abs(hit[0]-.6875)<.04,'known plane hit '+hit);
+ fill(1);check(draw()[2]===0,'background miss');fill(((-1.5*A+B)/1.5+1)/2);check(draw()[2]===0,'already behind miss');
+ fill(((-4*A+B)/4+1)/2);gl.uniform1f(u('uMaxDistance'),1);check(draw()[2]===0,'bounded distance miss');
+ gl.uniform1f(u('uMaxDistance'),4);const a=draw();
+ gl.uniform1f(u('uMaxDistance'),100);const b=draw();
+ check(a.every((v,i)=>Math.abs(v-b[i])<1e-6),'effective horizon confidence');
+ // Full fragment: non-square input, center surface at view depth 2, surrounding plane at 4.
+ gl.useProgram(fullP);const uf=k=>gl.getUniformLocation(fullP,k);
+ gl.uniformMatrix4fv(uf('uProjection'),false,new Float32Array([1,0,0,0,0,1,0,0,0,0,A,-1,0,0,B,0]));
+ gl.uniformMatrix4fv(uf('uInverseProjection'),false,new Float32Array([1,0,0,0,0,1,0,0,0,0,0,1/B,0,0,-1,A/B]));
+ gl.uniform2f(uf('uInputSize'),33,17);gl.uniform2f(uf('uOutputSize'),1,1);
+ gl.uniform1f(uf('uStep'),.25);gl.uniform1f(uf('uThickness'),.3);gl.uniform1f(uf('uSurfaceJump'),.1);gl.uniform1f(uf('uMaxDistance'),4);gl.uniform1f(uf('uOriginBias'),0);
+ gl.uniform1i(uf('uDepth'),0);gl.uniform1i(uf('uNormal'),1);
+ const z=d=>((-d*A+B)/d+1)/2,depths=new Float32Array(33*17).fill(z(4));depths[8*33+16]=z(2);
+ gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.R32F,33,17,0,gl.RED,gl.FLOAT,depths);
+ const normal=gl.createTexture();gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,normal);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+ const normalData=(x,y,z,a)=>{const n=new Float32Array(33*17*4);for(let i=0;i<33*17;i++)n.set([x,y,z,a],4*i);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,33,17,0,gl.RGBA,gl.FLOAT,n);};
+ const nx=Math.sqrt(.9)*.5+.5,nz=Math.sqrt(.1)*.5+.5;
+ normalData(nx,.5,nz,1);const good=draw();check(good[3]===1&&good[2]>0&&Math.abs(good[0]-.6875)<.04,'full valid reflection '+good);
+ check(Math.abs(good[0]-Math.round(good[0]*255)/255)>1e-5,'full float UV not RGBA8 quantized');
+ normalData(nx,.5,nz,0);check(draw().every(v=>v===0),'invalid normal alpha');
+ normalData(nx,.5,nz,NaN);check(draw().every(v=>v===0),'NaN normal alpha');
+ normalData(NaN,.5,nz,1);check(draw().every(v=>v===0),'NaN normal vector');
+ normalData(1,.5,.5,1);check(draw().every(v=>v===0),'grazing normal');
+ gl.deleteTexture(normal);gl.deleteTexture(tex);gl.deleteTexture(target);gl.deleteFramebuffer(fbo);gl.deleteVertexArray(vao);gl.deleteProgram(fullP);gl.deleteProgram(p);gl.deleteShader(vs);
+ document.body.textContent='PASS '+checks+' checks; '+gl.getParameter(gl.VERSION);
+}catch(e){document.body.textContent='FAIL '+e.message;}
+</script>`;writeFileSync(process.argv[2]||'astra-ssr-webgl-test.html',html);
