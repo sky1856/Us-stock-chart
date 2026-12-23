@@ -25,7 +25,7 @@ for(let trial=0;trial<100;trial++){
   for(const k of Object.keys(s.counts))eq(s.counts[k],recent.filter(v=>v===k).length);
  }
 }
-eq(MODULE_ID,'astra_frame_bottleneck_v1');eq(MODULE_VERSION,'1.0.1');eq(BLOCK_META.id,MODULE_ID);eq(BLOCK_META.version,MODULE_VERSION);eq(BLOCK_META.kind,'pure');eq(Object.isFrozen(BLOCK_META),true);eq(Object.isFrozen(BLOCK_META.deps),true);
+eq(MODULE_ID,'astra_frame_bottleneck_v1');eq(MODULE_VERSION,'1.0.2');eq(BLOCK_META.id,MODULE_ID);eq(BLOCK_META.version,MODULE_VERSION);eq(BLOCK_META.kind,'pure');eq(Object.isFrozen(BLOCK_META),true);eq(Object.isFrozen(BLOCK_META.deps),true);
 const guard=make();guard.record({frame:0,cpuMs:20,gpuMs:1});const before=JSON.stringify(guard.snapshot());let reads=0;
 for(const key of ['frame','cpuMs','gpuMs','disjoint']){
  const sample={frame:1,cpuMs:20,gpuMs:1,disjoint:false};Object.defineProperty(sample,key,{get(){reads++;throw Error('getter');}});
@@ -36,3 +36,28 @@ for(const sample of [null,undefined,0,'x',{},Object.create({frame:1,cpuMs:20}),n
 }
 eq(reads,0);eq(guard.record({frame:1,cpuMs:20,gpuMs:undefined}),true);
 console.log('ASTRA frame bottleneck QA '+checks+' PASS');
+
+// Independent sliding-window oracle, including wrap, gap, invalid and reset.
+for(const capacity of [1,2,5,120,1000,10000]){
+ const d=createFrameBottleneck({capacity,minPairs:1,budgetMs:10,dominanceRatio:2,minCoverage:.8});
+ let history=[],last=-1;
+ for(let i=0;i<capacity*2+100;i++){
+  if(i===capacity+50){d.reset();history=[];last=-1;}
+  const frame=last+1+(i===capacity+25?3:0);
+  const cpu=rnd()%31,gpu=rnd()%31,disjoint=rnd()%7===0,missing=rnd()%11===0;
+  if(i%19===0){eq(d.record({frame,cpuMs:-1,gpuMs:gpu}),false);}
+  eq(d.record({frame,cpuMs:cpu,gpuMs:missing?null:gpu,disjoint}),true);
+  if(last>=0&&frame!==last+1)history=[];
+  last=frame;
+  history.push(disjoint||missing?'unknown':Math.max(cpu,gpu)<=10?'within-budget':cpu>10&&cpu>=2*gpu?'cpu':gpu>10&&gpu>=2*cpu?'gpu':'mixed');
+  if(history.length>capacity)history.shift();
+  const s=d.snapshot(),counts={cpu:0,gpu:0,mixed:0,'within-budget':0,unknown:0};
+  for(const k of history)counts[k]++;
+  eq(s.count,history.length);eq(s.lastFrame,last);
+  for(const k of Object.keys(counts))eq(s.counts[k],counts[k]);
+  const pairs=history.length-counts.unknown;eq(s.pairs,pairs);eq(s.coverage,pairs/history.length);
+  eq(s.status,pairs<1||pairs/history.length<.8?'unknown':['cpu','gpu','within-budget'].find(k=>counts[k]>pairs/2)??'mixed');
+  s.counts.cpu=99999;eq(d.snapshot().counts.cpu,counts.cpu);
+ }
+}
+console.log('ASTRA frame bottleneck rolling QA '+checks+' PASS');
