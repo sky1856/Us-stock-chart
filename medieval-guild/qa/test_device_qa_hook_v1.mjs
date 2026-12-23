@@ -1,10 +1,16 @@
-// test_device_qa_hook_v1.mjs — 《다크 솔트》 실기기 검증(Device QA) 옵트인 훅 v1 QA
+// test_device_qa_hook_v1.mjs — 《다크 솔트》 실기기 검증(Device QA) 옵트인 훅 v1.1 QA
 // 실행: node --experimental-detect-module medieval-guild/qa/test_device_qa_hook_v1.mjs
 //
 //  · ?devqa=1 OFF → zero-hook(전역·리스너·rAF·배지 아무 것도 만들지 않음) · main.js 옵트인 게이트 정적 확인
-//  · ON → rAF 프레임 간격(#609) · 정책 게이트(#611/#608) 분류 · JSON/복사/다운로드 · 배지 토글
+//  · ON → 게임 render 진입점(beginRender/endRender) 브리지 · rAF 프레임 간격(#609) · 정책 게이트(#611/#608) 분류 · JSON/복사/다운로드 · 배지 토글
+//  · DOT HOLD 5건 회귀:
+//    (1) 캔버스 0/렌더 0 → reported-pass 금지(incomplete · reason:'no-active-render') · renderer unavailable 금지 · identity 동적 재확인(새 세그먼트)
+//    (2) 서로 다른 캔버스 lost/restored 교차 매칭 금지(캔버스/컨텍스트별 incident) · event-restored ≠ render-resumed
+//    (3) GPU owner 쿼리 수명주기(stop/destroy/reset/visibility/context switch → end→delete 1회, created===ended===deleted) ·
+//        rAF 틱 사이 쿼리 금지 · 외부 active query 소유권 침범 금지 · 캔버스 getContext() 신규 생성 금지
+//    (4) getSnapshot() 정상 실행 중 running:true
+//    (5) windowFps/windowSamples vs sessionDurationMs/sessionSamples/droppedFromRing 분리 · 이전 gap/disjoint/recovery timeout 최종 판정 보존
 //  · GPU: EXT_disjoint_timer_query_webgl2 지원/미지원(정직한 false) · #612 정렬 · GPU_DISJOINT_EXT 무효화·pending 리셋·gap
-//  · WebGL context lost/restored → #614 토큰 결속 복구 증거(고유·단조 ID, 타임아웃) · visibility/스톨 갭
 //  · #613 누적 메모리 추세(지원/미지원, 상승 감지, no-suspect ≠ leak-free)
 //  · throw 격리(깨진 DOM/GL/memory/clipboard도 게임으로 던지지 않음) · 신뢰 manifest 동결(URL limit 주입 불가)
 import assert from 'node:assert/strict';
@@ -12,6 +18,7 @@ import fs from 'node:fs';
 import {
   isDevQaRequested, installDeviceQaHook, createDeviceQaHook,
   DEVQA_TRUSTED_POLICY, DEVQA_TIMING, DEVQA_MODULES, DEVQA_HOOK_ID, DEVQA_HOOK_VERSION, DEVQA_REPORT_SCHEMA,
+  DEVQA_GAME_SCENARIOS,
 } from '../src/dungeon/device_qa_hook_v1.js';
 
 let checks = 0;
@@ -20,6 +27,7 @@ const ok = (v, msg) => { assert.ok(v, msg); checks++; };
 const near = (a, b, eps, msg) => { assert.ok(typeof a === 'number' && Math.abs(a - b) <= eps, (msg || '') + ' expected ~' + b + ' got ' + a); checks++; };
 
 const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+const FRAME = 1000 / 60;
 
 function makeNode(tag) {
   const node = {
@@ -42,36 +50,38 @@ function makeNode(tag) {
 class FakeCanvas {
   constructor(id, gl) {
     this.id = id; this.isConnected = true; this._gl = gl || null; this.listeners = {};
-    this.width = 390; this.height = 844;
+    this.width = 390; this.height = 844; this.getContextCalls = 0;
   }
   addEventListener(t, fn) { (this.listeners[t] = this.listeners[t] || []).push(fn); }
   removeEventListener(t, fn) { const a = this.listeners[t]; if (a) { const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); } }
   dispatch(t, ev = {}) { for (const fn of [...(this.listeners[t] || [])]) fn({ type: t, preventDefault() {}, ...ev }); }
-  getContext(type) { return type === 'webgl2' ? this._gl : null; }
+  getContext(type) { this.getContextCalls += 1; return type === 'webgl2' ? this._gl : null; }
   getBoundingClientRect() { return { width: 390, height: 844 }; }
 }
 
 function makeFakeGl(opts = {}) {
   const EXT = {
     TIME_ELAPSED_EXT: 0x88BF, QUERY_RESULT: 0x8866, QUERY_RESULT_AVAILABLE: 0x8867, GPU_DISJOINT_EXT: 0x8FBB,
-    UNMASKED_VENDOR_WEBGL: 0x9245, UNMASKED_RENDERER_WEBGL: 0x9246,
+    UNMASKED_VENDOR_WEBGL: 0x9245, UNMASKED_RENDERER_WEBGL: 0x9246, CURRENT_QUERY: 0x8865,
   };
   const state = {
     hasExt: opts.ext !== false, disjoint: !!opts.disjoint, available: opts.available !== false,
     resultNs: (opts.resultMs == null ? 8.5 : opts.resultMs) * 1e6,
-    created: 0, begun: 0, ended: 0, deleted: 0, active: null,
+    created: 0, begun: 0, ended: 0, deleted: 0, active: null, externalQuery: null,
     renderer: opts.renderer == null ? 'Apple GPU' : opts.renderer, vendor: opts.vendor == null ? 'Apple Inc.' : opts.vendor,
+    deletedTwice: 0,
   };
   const gl = {
-    __state: state,
+    __state: state, __EXT: EXT,
     getExtension(name) {
       if (name === 'EXT_disjoint_timer_query_webgl2') return state.hasExt ? EXT : null;
       if (name === 'WEBGL_debug_renderer_info') return { UNMASKED_VENDOR_WEBGL: EXT.UNMASKED_VENDOR_WEBGL, UNMASKED_RENDERER_WEBGL: EXT.UNMASKED_RENDERER_WEBGL };
       return null;
     },
-    createQuery() { state.created += 1; return { id: state.created, resultNs: state.resultNs }; },
+    createQuery() { state.created += 1; return { id: state.created, resultNs: state.resultNs, __deleted: 0 }; },
     beginQuery(target, q) { state.begun += 1; state.active = q; },
     endQuery() { state.ended += 1; if (state.active) { state.active.ended = true; state.active = null; } },
+    getQuery(target, pname) { if (pname === EXT.CURRENT_QUERY) return state.externalQuery || state.active || null; return null; },
     getQueryParameter(q, p) {
       if (p === EXT.QUERY_RESULT_AVAILABLE) return state.available;
       if (p === EXT.QUERY_RESULT) { if (!state.available) throw new Error('query not available'); return q.resultNs; }
@@ -83,7 +93,7 @@ function makeFakeGl(opts = {}) {
       if (p === EXT.UNMASKED_RENDERER_WEBGL) return state.renderer;
       return null;
     },
-    deleteQuery() { state.deleted += 1; },
+    deleteQuery(q) { state.deleted += 1; if (q) { q.__deleted += 1; if (q.__deleted > 1) state.deletedTwice += 1; } },
   };
   return gl;
 }
@@ -123,17 +133,18 @@ function makeEnv(opts = {}) {
     removeEventListener(t, fn) { const a = docListeners[t]; if (a) { const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); } },
     dispatch(t, ev = {}) { for (const fn of [...(docListeners[t] || [])]) fn({ type: t, preventDefault() {}, ...ev }); },
     getElementById(id) { return elements.get(id) || null; },
-    querySelector(sel) { if (sel === 'canvas') { for (const el of elements.values()) if (el instanceof FakeCanvas) return el; } return null; },
+    querySelector(sel) { if (sel === 'canvas') { for (const el of elements.values()) if (el instanceof FakeCanvas) return el; } if (sel === 'script[type="module"]') return null; return null; },
     createElement(tag) { const n = makeNode(tag); created.push(n); return n; },
     execCommand() { return false; },
   };
   env.document = doc; env.__doc = doc; env.__elements = elements; env.__created = created; env.__docListeners = docListeners;
+  env.__gl = opts.gl || null;
   if (opts.canvas !== false) {
     const c = new FakeCanvas(opts.canvasId || 'dungeonCanvas', opts.gl || null);
     elements.set(c.id, c); env.__canvas = c;
-  }
+  } else { env.__canvas = null; }
   if (opts.withWorld) { const w = new FakeCanvas('world', opts.worldGl || null); elements.set('world', w); env.__world = w; }
-  env.__makeCanvas = (id, gl) => { const c = new FakeCanvas(id, gl); elements.set(id, c); return c; };
+  env.__makeCanvas = (id, gl) => { const c = new FakeCanvas(id, gl); elements.set(id, c); if (!env.__canvas) env.__canvas = c; return c; };
   const clip = { copied: null, writeText: async (t) => { clip.copied = t; } };
   env.navigator.clipboard = clip; env.__clip = clip;
   env.__downloads = [];
@@ -145,12 +156,27 @@ function makeEnv(opts = {}) {
   return env;
 }
 
-function runFrames(env, n, dtMs = 1000 / 60) {
-  for (let i = 0; i < n; i++) { env.__advance(dtMs); env.__raf.step(); }
+// 게임 render 진입점 계약과 동일: 실제 render 시작/끝에서 beginRender → endRender
+function gameRender(env, hook, opts = {}) {
+  const canvas = opts.canvas !== undefined ? opts.canvas : env.__canvas;
+  if (!canvas || !hook) return;
+  const gl = opts.gl !== undefined ? opts.gl : (canvas._gl || null);
+  const ticket = hook.beginRender({ canvas, gl, scenario: opts.scenario || 'darksalt-dungeon' });
+  hook.endRender(ticket);
+}
+function runFrames(env, hook, n, dtMs = FRAME, opts = {}) {
+  for (let i = 0; i < n; i++) {
+    env.__advance(dtMs);
+    env.__raf.step();
+    if (opts.render !== false) {
+      const canvas = opts.canvas !== undefined ? opts.canvas : env.__canvas;
+      if (canvas) gameRender(env, hook, opts);
+    }
+  }
 }
 
 // ─────────────────────────────────────────────────────────────
-// 1) gates & OFF zero-hook
+// 0) gates & OFF zero-hook & 정적 계약
 // ─────────────────────────────────────────────────────────────
 eq(isDevQaRequested(''), false); eq(isDevQaRequested('?v=89'), false); eq(isDevQaRequested('?devqa=0'), false);
 eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), true);
@@ -171,6 +197,18 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   const gateIdx = mainSrc.indexOf("get('devqa') === '1'");
   const importIdx = mainSrc.indexOf("import('./dungeon/device_qa_hook_v1.js')");
   ok(gateIdx > 0 && importIdx > gateIdx);
+  // 실제 게임 render 진입점 브리지(월드/던전 renderFrame) 확인
+  const worldSrc = fs.readFileSync(new URL('../src/world3d.js', import.meta.url), 'utf8');
+  const dungeonSrc = fs.readFileSync(new URL('../src/dungeon3d.js', import.meta.url), 'utf8');
+  for (const [name, src] of [['world3d', worldSrc], ['dungeon3d', dungeonSrc]]) {
+    ok(src.includes('__DARKSALT_DEVQA__'), name + ' devqa global bridge');
+    ok(src.includes('beginRender(') && src.includes('endRender('), name + ' render begin/end bridge');
+  }
+  ok(worldSrc.includes("scenario: 'darksalt-world'"));
+  ok(dungeonSrc.includes("scenario: 'darksalt-dungeon'"));
+  // 훅 소스는 캔버스 getContext()를 새로 만들지 않는다
+  const hookSrc = fs.readFileSync(new URL('../src/dungeon/device_qa_hook_v1.js', import.meta.url), 'utf8');
+  ok(!/\.getContext\s*\(/.test(hookSrc), 'hook must not call getContext()');
   // 모듈 신뢰 manifest 동결
   ok(Object.isFrozen(DEVQA_TRUSTED_POLICY)); ok(Object.isFrozen(DEVQA_TRUSTED_POLICY.metrics));
   ok(Object.isFrozen(DEVQA_TRUSTED_POLICY.metrics[0]));
@@ -182,10 +220,13 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   eq(DEVQA_MODULES.memoryTrend, 'astra_memory_trend_v1');
   eq(DEVQA_MODULES.memoryEvidence, 'astra_device_memory_evidence_v1');
   eq(DEVQA_MODULES.recoveryEvidence, 'astra_device_recovery_evidence_v1');
+  eq(DEVQA_GAME_SCENARIOS.includes('darksalt-world'), true);
+  eq(DEVQA_GAME_SCENARIOS.includes('darksalt-dungeon'), true);
+  ok(typeof DEVQA_HOOK_VERSION === 'string' && DEVQA_HOOK_VERSION.length > 0);
 }
 
 // ─────────────────────────────────────────────────────────────
-// 2) ON: rAF 프레임 통계(#609) · 정책 게이트(#611/#608) · 배지 · JSON
+// 1) ON: rAF 프레임 통계(#609) · 정책 게이트(#611/#608) · 배지 · JSON · 복사/다운로드
 // ─────────────────────────────────────────────────────────────
 {
   const gl = makeFakeGl({ ext: false }); // iOS Safari처럼 GPU timer 미지원
@@ -201,16 +242,24 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   eq(env.__docListeners.visibilitychange.length, 1);
   ok(env.__raf.pending() >= 1);
 
-  // 짧은 세션 = incomplete (duration 부족)
-  runFrames(env, 60);
+  // 짧은 세션 = incomplete (duration 부족) — 게임 render 증거는 있음
+  runFrames(env, hook, 60);
   let rep = hook.getReport();
   eq(rep.frameTiming.samples, 59);
   eq(rep.classification.status, 'incomplete');
+  ok(rep.classification.reasons.includes('duration-below-min'));
+  eq(rep.render.activeRender, true);
+  eq(rep.render.activeRenderFrames, 60);
+  eq(rep.render.scenario, 'darksalt-dungeon');
+  eq(rep.render.renderer, 'Apple GPU');
+  eq(rep.device.renderer, 'Apple GPU');
+  eq(rep.device.webgl.context, 'webgl2');
   eq(rep.hostReported, true); eq(rep.attested, false);
   eq(rep.classification.attested, false); eq(rep.evidenceClassification.attested, false);
+  eq(env.__canvas.getContextCalls, 0); // 훅은 getContext를 호출하지 않는다
 
-  // 950 프레임 ≈ 15.8s @60fps → reported-pass
-  runFrames(env, 890);
+  // 950 프레임 ≈ 15.8s @60fps → reported-pass (활성 render 증거 있음)
+  runFrames(env, hook, 890);
   rep = hook.getReport();
   eq(rep.frameTiming.samples, 949);
   near(rep.frameTiming.meanFps, 60, 0.05, 'meanFps');
@@ -220,6 +269,7 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   near(rep.frameTiming.maxMs, 1000 / 60, 0.05, 'max');
   eq(rep.frameTiming.frameDrops, 0);
   eq(rep.classification.status, 'reported-pass');
+  eq(rep.classification.reason, null);
   eq(rep.evidenceClassification.status, 'reported-pass');
   eq(rep.device.source, 'physical-device');
   eq(rep.device.basis, 'host-reported');
@@ -240,14 +290,14 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   eq(rep.metrics.find((m) => m.id === 'meanFps').pass, true);
 
   // 느린 프레임 20개(40ms) + 정상 40개 → overBudget/severe/p99/max 갱신
-  for (let i = 0; i < 20; i++) { env.__advance(40); env.__raf.step(); }
-  runFrames(env, 40);
+  runFrames(env, hook, 20, 40);
+  runFrames(env, hook, 40);
   rep = hook.getReport();
   eq(rep.frameTiming.samples, 1009);
   eq(rep.frameTiming.frameDrops, 20);
   eq(rep.frameTiming.overBudget, 20);
   eq(rep.frameTiming.severeDrops, 20);
-  near(rep.frameTiming.p99Ms, 40, 0.01, 'p99 slow');
+  near(rep.frameTiming.p99Ms, 40, 0.06, 'p99 slow');
   near(rep.frameTiming.maxMs, 40, 0.01, 'max slow');
   near(rep.frameTiming.overBudgetPct, 20 / 1009 * 100, 0.05, 'overBudgetPct');
   ok(rep.frameTiming.meanFps < 60 && rep.frameTiming.meanFps > 30);
@@ -265,7 +315,13 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   eq(parsed.memory.supported, false); eq(parsed.memory.leakFreeCertified, false);
   ok(parsed.memory.note.includes('≠'));
   eq(parsed.recovery.status, 'incomplete');
-  ok(Array.isArray(parsed.notes) && parsed.notes.length >= 5);
+  eq(parsed.session.windowSamples, 1009);
+  eq(parsed.session.sessionSamples, 1009);
+  eq(parsed.session.droppedFromRing, 0);
+  eq(parsed.frameTiming.window.samples, 1009);
+  eq(parsed.frameTiming.session.samples, 1009);
+  eq(parsed.render.activeRender, true);
+  ok(Array.isArray(parsed.notes) && parsed.notes.length >= 8);
 
   // 배지 토글
   eq(hook.hideBadge(), false); eq(hook.badgeVisible, false);
@@ -306,22 +362,23 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
 }
 
 // ─────────────────────────────────────────────────────────────
-// 3) emulated/unknown 분류 honest · 짧은 세션 incomplete
+// 1b) emulated/unknown 분류 honest · 데스크톱 physical
 // ─────────────────────────────────────────────────────────────
 {
   const envEmu = makeEnv({ gl: makeFakeGl({ ext: false }), ua: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36', touch: 0 });
   const hEmu = installDeviceQaHook(envEmu, { search: '?devqa=1', badge: false });
-  runFrames(envEmu, 950);
+  runFrames(envEmu, hEmu, 950);
   let r = hEmu.getReport();
   eq(r.device.source, 'emulated');
   eq(r.device.physicalDeviceHostReported, false);
   eq(r.classification.status, 'incomplete');
+  ok(r.classification.reasons.includes('source-emulated'));
   eq(r.classification.attested, false);
   hEmu.destroy();
 
   const envUnk = makeEnv({ gl: makeFakeGl({ ext: false }), ua: '', touch: 0 });
   const hUnk = installDeviceQaHook(envUnk, { search: '?devqa=1', badge: false });
-  runFrames(envUnk, 30);
+  runFrames(envUnk, hUnk, 30);
   r = hUnk.getReport();
   eq(r.device.source, 'unknown');
   eq(r.classification.status, 'incomplete');
@@ -330,7 +387,7 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   // 데스크톱(비헤드리스·하드웨어 렌더러)은 host-reported physical-device
   const envDesk = makeEnv({ gl: makeFakeGl({ ext: false, renderer: 'ANGLE (NVIDIA GeForce RTX 3060)', vendor: 'Google Inc.' }), ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', touch: 0, platform: 'Win32' });
   const hDesk = installDeviceQaHook(envDesk, { search: '?devqa=1', badge: false });
-  runFrames(envDesk, 10);
+  runFrames(envDesk, hDesk, 10);
   r = hDesk.getReport();
   eq(r.device.source, 'physical-device');
   eq(r.device.deviceClass, 'desktop');
@@ -339,55 +396,85 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
 }
 
 // ─────────────────────────────────────────────────────────────
-// 4) visibility 갭 · 스톨 갭
+// 2) getSnapshot() 정상 실행 중 running:true (DOT HOLD (4))
 // ─────────────────────────────────────────────────────────────
 {
   const env = makeEnv({ gl: makeFakeGl({ ext: false }) });
   const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
-  runFrames(env, 120); // count 119
+  runFrames(env, hook, 30);
+  const snap = hook.getSnapshot();
+  eq(snap.running, true);
+  eq(snap.started, true);
+  eq(snap.windowSamples, 29);
+  eq(snap.sessionSamples, 29);
+  eq(snap.activeRenderFrames, 30);
+  eq(snap.renderer, 'Apple GPU');
+  ok(typeof snap.classificationStatus === 'string');
+  eq(hook.running, true);
+  hook.stop();
+  eq(hook.getSnapshot().running, false);
+  hook.start();
+  eq(hook.getSnapshot().running, true);
+  hook.destroy();
+  ok(hook.getSnapshot().running === false);
+}
+
+// ─────────────────────────────────────────────────────────────
+// 3) visibility 갭 · 스톨 갭 (세션 누적 보존)
+// ─────────────────────────────────────────────────────────────
+{
+  const env = makeEnv({ gl: makeFakeGl({ ext: false }) });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  runFrames(env, hook, 120); // window count 119
   eq(hook.getReport().frameTiming.samples, 119);
+  eq(hook.getReport().frameTiming.session.samples, 119);
   env.__doc.visibilityState = 'hidden'; env.__doc.dispatch('visibilitychange');
   eq(env.__raf.pending(), 0); // 샘플러 취소
   let r = hook.getReport();
-  eq(r.frameTiming.samples, 0); // 구간 플러시
+  eq(r.frameTiming.samples, 0); // window 구간 플러시
   eq(r.frameTiming.gaps.visibilityHidden, 1);
-  eq(r.frameTiming.session.samples, 119);
+  eq(r.frameTiming.session.samples, 119); // 세션 누적은 유지
   env.__advance(5000); // 숨김 5초 동안 rAF 없음
   eq(env.__raf.pending(), 0);
   env.__doc.visibilityState = 'visible'; env.__doc.dispatch('visibilitychange');
   eq(env.__raf.pending(), 1);
-  runFrames(env, 60);
+  runFrames(env, hook, 60);
   r = hook.getReport();
   eq(r.frameTiming.samples, 59);
   eq(r.frameTiming.gaps.visibilityHidden, 1);
   eq(r.frameTiming.gaps.visibilityResume, 1);
-  ok(r.frameTiming.session.samples >= 119 + 59);
+  eq(r.frameTiming.session.samples, 119 + 59);
   ok(r.frameTiming.session.coverage > 0.95); // 숨김 시간은 관측 벽시계에서 제외
-  // 스톨 갭(>1000ms 한 프레임): 큰 간격을 프레임으로 기록하지 않고 구간 리셋+갭 집계
+  // 스톨 갭(>1000ms 한 프레임): 큰 간격을 프레임으로 기록하지 않고 구간 리셋+갭 집계, 세션 누적은 보존
   env.__advance(1500); env.__raf.step();
   r = hook.getReport();
   eq(r.frameTiming.samples, 0);
   eq(r.frameTiming.gaps.stallGaps, 1);
   ok(r.frameTiming.gaps.wallGapMs >= 1500);
-  runFrames(env, 30);
+  eq(r.frameTiming.session.samples, 178);
+  ok(r.frameTiming.session.coverage < 0.8); // 갭이 세션 coverage에 반영 → incomplete
+  ok(r.classification.reasons.includes('coverage-below-min'));
+  runFrames(env, hook, 30);
   r = hook.getReport();
   eq(r.frameTiming.samples, 30); // 스톨 틱은 프레임으로 기록하지 않고, 다음 30프레임부터 새 구간
+  eq(r.frameTiming.session.samples, 208); // 이전 구간 샘플 누적 보존
+  eq(r.frameTiming.gaps.stallGaps, 1);
   hook.destroy();
 }
 
 // ─────────────────────────────────────────────────────────────
-// 5) GPU 타이밍 지원(#612) · 지연 결과 unknown · DISJOINT 무효화/pending 리셋/gap
+// 4) GPU 타이밍 지원(#612) · 지연 결과 unknown · DISJOINT 무효화/pending 리셋/gap
 // ─────────────────────────────────────────────────────────────
 {
   const gl = makeFakeGl({ ext: true, available: true, resultMs: 8.5 });
   const env = makeEnv({ gl });
   const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
-  runFrames(env, 80);
+  runFrames(env, hook, 80);
   let r = hook.getReport();
   eq(r.gpuTiming.supported, true);
   eq(r.gpuTiming.source, 'EXT_disjoint_timer_query_webgl2');
   eq(r.gpuTiming.glContextFound, true);
-  ok(r.gpuTiming.resolved > 50);
+  ok(r.gpuTiming.resolved > 50, 'resolved ' + r.gpuTiming.resolved);
   eq(r.gpuTiming.unknown, 0);
   near(r.gpuTiming.meanMs, 8.5, 0.01, 'gpu mean');
   near(r.gpuTiming.p95Ms, 8.5, 0.01, 'gpu p95');
@@ -396,25 +483,27 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   eq(r.metrics.find((m) => m.id === 'gpuMeanMs').pass, true);
   ok(gl.__state.begun > 0 && gl.__state.ended > 0 && gl.__state.deleted > 0);
   ok(r.gpuTiming.pendingNow <= DEVQA_TIMING.gpuDeadlineFrames + 1);
+  ok(r.gpuTiming.queries.active === 0, 'between frames no active query');
+  eq(r.gpuTiming.externalQuerySkips, 0);
 
   // 결과 지연 → 마감 초과 unknown(추정값 없음)
   const resolvedBefore = r.gpuTiming.resolved;
   gl.__state.available = false;
-  runFrames(env, 20);
+  runFrames(env, hook, 20);
   gl.__state.available = true;
-  runFrames(env, 30);
+  runFrames(env, hook, 30);
   r = hook.getReport();
   ok(r.gpuTiming.unknown >= 8, 'unknown after deadline: ' + r.gpuTiming.unknown);
   ok(r.gpuTiming.resolved > resolvedBefore);
 
   // pending 누적 후 DISJOINT → 구간 무효화·pending 리셋·gap
   gl.__state.available = false;
-  runFrames(env, 5);
+  runFrames(env, hook, 5);
   const before = hook.getReport();
   ok(before.gpuTiming.pendingNow >= 3, 'pending before disjoint: ' + before.gpuTiming.pendingNow);
   const samplesBefore = before.frameTiming.samples;
   gl.__state.disjoint = true;
-  runFrames(env, 1);
+  runFrames(env, hook, 1);
   let after = hook.getReport();
   eq(after.gpuTiming.disjointEvents, 1);
   ok(after.gpuTiming.invalidatedPending >= 3, 'invalidatedPending: ' + after.gpuTiming.invalidatedPending);
@@ -424,27 +513,159 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   eq(after.frameTiming.samples, samplesBefore + 1); // 프레임 통계 구간은 계속
   gl.__state.disjoint = false; gl.__state.available = true;
   const resolvedAfterDisjoint = after.gpuTiming.resolved;
-  runFrames(env, 50);
+  runFrames(env, hook, 50);
   after = hook.getReport();
   ok(after.gpuTiming.resolved >= resolvedAfterDisjoint + 25, 'resume resolved: ' + after.gpuTiming.resolved);
   eq(after.gpuTiming.disjointEvents, 1);
   near(after.gpuTiming.meanMs, 8.5, 0.01, 'gpu mean after resume');
   // 유지 창(600) 초과 후에도 합계·평균이 틀어지지 않는다
-  runFrames(env, 650);
+  runFrames(env, hook, 650);
   after = hook.getReport();
   near(after.gpuTiming.meanMs, 8.5, 0.01, 'gpu mean after window cap');
   near(after.gpuTiming.maxMs, 8.5, 0.01, 'gpu max after window cap');
   ok(after.gpuTiming.samples > 600);
   hook.destroy();
+  const qd = hook.getReport().gpuTiming;
+  eq(qd.activeQuery, false);
+  eq(qd.pendingNow, 0);
+  eq(qd.queries.created, qd.queries.ended);
+  eq(qd.queries.created, qd.queries.deleted);
 }
 
 // ─────────────────────────────────────────────────────────────
-// 6) WebGL context lost/restored (#614) — 고유·단조 토큰, 복구/타임아웃, 리셋 후 재사용 금지
+// 5) GPU owner 쿼리 수명주기 (DOT HOLD (3)) — stop/destroy/reset/visibility/context switch · external · rAF 쿼리 금지
+// ─────────────────────────────────────────────────────────────
+{
+  // 5a) 20프레임 후 stop → active query 없음, created === ended === deleted
+  const gl = makeFakeGl({ ext: true });
+  const env = makeEnv({ gl });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  runFrames(env, hook, 20);
+  let r = hook.getReport();
+  ok(r.gpuTiming.queries.created >= 19);
+  ok(r.gpuTiming.activeQuery === false);
+  hook.stop();
+  r = hook.getReport();
+  eq(r.gpuTiming.activeQuery, false);
+  eq(r.gpuTiming.pendingNow, 0);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.ended);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.deleted);
+  eq(gl.__state.created, gl.__state.deleted);
+  eq(gl.__state.created, gl.__state.ended);
+  ok(gl.__state.deletedTwice === 0, 'delete once');
+  const base = r.gpuTiming.queries.created;
+
+  // 5b) restart → reset → 수명주기 유지
+  hook.start();
+  runFrames(env, hook, 10);
+  hook.reset();
+  r = hook.getReport();
+  eq(r.gpuTiming.activeQuery, false);
+  eq(r.gpuTiming.pendingNow, 0);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.ended);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.deleted);
+  ok(r.gpuTiming.queries.created > base);
+  const afterReset = r.gpuTiming.queries.created;
+
+  // 5c) visibility hidden → 열린 쿼리 정리
+  runFrames(env, hook, 10);
+  env.__doc.visibilityState = 'hidden'; env.__doc.dispatch('visibilitychange');
+  r = hook.getReport();
+  eq(r.gpuTiming.activeQuery, false);
+  eq(r.gpuTiming.pendingNow, 0);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.ended);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.deleted);
+  ok(r.gpuTiming.queries.created > afterReset);
+  env.__doc.visibilityState = 'visible'; env.__doc.dispatch('visibilitychange');
+  runFrames(env, hook, 5);
+
+  // 5d) 진행 중(active) 쿼리가 열린 채 destroy → end→delete 1회
+  const ticket = hook.beginRender({ canvas: env.__canvas, gl, scenario: 'darksalt-dungeon' });
+  ok(ticket && ticket.queryOwned === true);
+  eq(hook.getReport().gpuTiming.activeQuery, true);
+  hook.destroy();
+  r = hook.getReport();
+  eq(r.gpuTiming.activeQuery, false);
+  eq(r.gpuTiming.pendingNow, 0);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.ended);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.deleted);
+  eq(gl.__state.created, gl.__state.deleted);
+  eq(gl.__state.deletedTwice, 0);
+  eq(env.__canvas.listeners.webglcontextlost.length, 0);
+  eq(env.__canvas.getContextCalls, 0);
+}
+{
+  // 5e) gl 컨텍스트 스위치 → 이전 컨텍스트 pending 정리·집계 초기화
+  const gl1 = makeFakeGl({ ext: true, resultMs: 9 });
+  const gl2 = makeFakeGl({ ext: true, resultMs: 4 });
+  const env = makeEnv({ gl: gl1 });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  runFrames(env, hook, 30);
+  eq(hook.getReport().gpuTiming.glContextFound, true);
+  env.__canvas._gl = gl2;
+  runFrames(env, hook, 1, FRAME, { gl: gl2 });
+  let r = hook.getReport();
+  eq(r.frameTiming.gaps.gpuContextSwitches, 1);
+  ok(r.gpuTiming.queries.created >= 30);
+  eq(r.gpuTiming.activeQuery, false);
+  // 이전 gl의 pending/active가 전부 정리됐는지 — 새 gl에서 다음 프레임이 열리기 전 시점
+  eq(gl1.__state.created, gl1.__state.deleted);
+  eq(gl1.__state.created, gl1.__state.ended);
+  ok(gl1.__state.deletedTwice === 0);
+  runFrames(env, hook, 40, FRAME, { gl: gl2 });
+  r = hook.getReport();
+  near(r.gpuTiming.meanMs, 4, 0.01, 'gpu mean after context switch (old aggregate removed)');
+  hook.stop();
+  r = hook.getReport();
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.ended);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.deleted);
+  eq(gl2.__state.created, gl2.__state.deleted);
+  hook.destroy();
+}
+{
+  // 5f) 외부 active query 소유권 침범 금지
+  const gl = makeFakeGl({ ext: true });
+  const env = makeEnv({ gl });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  const extQuery = { id: 'external' };
+  gl.__state.externalQuery = extQuery;
+  const ticket = hook.beginRender({ canvas: env.__canvas, gl, scenario: 'darksalt-dungeon' });
+  ok(ticket && ticket.noQuery === true);
+  eq(gl.__state.begun, 0);
+  eq(gl.__state.ended, 0);
+  eq(gl.__state.created, 0);
+  eq(gl.__state.externalQuery, extQuery);
+  eq(hook.getReport().gpuTiming.externalQuerySkips, 1);
+  eq(hook.getReport().gpuTiming.queries.created, 0);
+  hook.endRender(ticket);
+  gl.__state.externalQuery = null;
+  const t2 = hook.beginRender({ canvas: env.__canvas, gl, scenario: 'darksalt-dungeon' });
+  ok(t2 && t2.queryOwned === true);
+  hook.endRender(t2);
+  eq(hook.getReport().gpuTiming.queries.created, 1);
+  hook.destroy();
+}
+{
+  // 5g) rAF 틱 사이에는 GPU 쿼리를 열지 않는다 + getContext 미호출
+  const gl = makeFakeGl({ ext: true });
+  const env = makeEnv({ gl });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  runFrames(env, hook, 30, FRAME, { render: false });
+  eq(gl.__state.created, 0);
+  eq(gl.__state.begun, 0);
+  eq(hook.getReport().gpuTiming.queries.created, 0);
+  eq(hook.getReport().render.activeRenderFrames, 0);
+  eq(env.__canvas.getContextCalls, 0);
+  hook.destroy();
+}
+
+// ─────────────────────────────────────────────────────────────
+// 6) WebGL context lost/restored (#614) — event-restored vs render-resumed, 타임아웃, 리셋 후 재사용 금지
 // ─────────────────────────────────────────────────────────────
 {
   const env = makeEnv({ gl: makeFakeGl({ ext: false }) });
   const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
-  runFrames(env, 60);
+  runFrames(env, hook, 60);
   const canvas = env.__canvas;
   canvas.dispatch('webglcontextlost');
   let r = hook.getReport();
@@ -453,84 +674,370 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   let id1 = r.recovery.incidents[0].id;
   ok(id1.startsWith('glctx-e1-i1'));
   eq(r.recovery.incidents[0].outcome, 'active');
+  eq(r.recovery.incidents[0].canvasKey, 'canvas:dungeonCanvas');
+  eq(r.recovery.incidents[0].activeAtLoss, true);
   // 중복 lost 이벤트는 같은 incident 유지
   canvas.dispatch('webglcontextlost');
   r = hook.getReport();
   eq(r.recovery.active, 1); eq(r.recovery.duplicateLostEvents, 1);
   eq(r.recovery.incidents.length, 1);
-  // 손실 중 틱은 프레임을 기록하지 않는다
-  runFrames(env, 60); // ~1s
-  eq(hook.getReport().frameTiming.samples, 0);
+  // 손실 중 틱·render 핑은 프레임/활성 render로 기록하지 않는다
+  runFrames(env, hook, 60); // ~1s
+  r = hook.getReport();
+  eq(r.frameTiming.samples, 0);
+  eq(r.render.activeRenderFrames, 60); // 손실 전 60프레임 값 유지(손실 중 증가 없음)
   env.__advance(1000); // 총 ~2s < 5000ms
   canvas.dispatch('webglcontextrestored');
   r = hook.getReport();
-  eq(r.recovery.active, 0); eq(r.recovery.completed, 1); eq(r.recovery.status, 'recovery-observed');
+  // restored 이벤트는 event-restored로만 기록 — 아직 복구 완료 아님
+  eq(r.recovery.active, 1); eq(r.recovery.completed, 0);
   eq(r.recovery.contextRestoredEvents, 1);
+  eq(r.recovery.incidents[0].outcome, 'event-restored');
+  eq(r.recovery.incidents[0].phase, 'event-restored');
+  ok(r.recovery.incidents[0].eventRestoredMs > 0);
+  eq(r.recovery.incidents[0].renderResumedMs, null);
+  ok(r.recovery.status !== 'recovery-observed');
+  // 실제 게임 render 재개 → render-resumed → recovered
+  runFrames(env, hook, 1);
+  r = hook.getReport();
+  eq(r.recovery.active, 0); eq(r.recovery.completed, 1); eq(r.recovery.status, 'recovery-observed');
   eq(r.recovery.incidents[0].outcome, 'recovered');
+  ok(r.recovery.incidents[0].renderResumedMs > 0);
   ok(r.recovery.incidents[0].elapsedMs >= 1500 && r.recovery.incidents[0].elapsedMs < 5000);
+  eq(r.render.renderResumedAfterRestore, 1);
   // 복구 후 프레임 재개
-  runFrames(env, 30);
+  runFrames(env, hook, 30);
   ok(hook.getReport().frameTiming.samples >= 29);
 
-  // 두 번째 incident: lost 후 예산 초과 → 틱에서 타임아웃
+  // 두 번째 incident: lost 후 예산 초과 → 틱에서 타임아웃 → 최종 판정에 보존(fail)
   canvas.dispatch('webglcontextlost');
   r = hook.getReport();
   const id2 = r.recovery.incidents[1].id;
   ok(id2.startsWith('glctx-e1-i2') && id2 !== id1);
   ok(r.recovery.active === 1);
-  runFrames(env, 320); // 5.33s > 5s
+  runFrames(env, hook, 320); // 5.33s > 5s
   r = hook.getReport();
   eq(r.recovery.active, 0); eq(r.recovery.timedOut, 1); eq(r.recovery.status, 'failure-observed');
   eq(r.recovery.incidents[1].outcome, 'timeout');
   eq(r.recovery.incidents[1].elapsedMs, DEVQA_TIMING.recoveryBudgetMs);
+  eq(r.classification.status, 'fail');
+  ok(r.classification.reasons.includes('recovery-timeout'));
   // 타임아웃 후 늦은 복구
   canvas.dispatch('webglcontextrestored');
   r = hook.getReport();
   eq(r.recovery.contextRestoredEvents, 2);
   eq(r.recovery.lateRestore, 1);
   eq(r.recovery.active, 0);
+  ok(r.recovery.restoreEvents.some((e) => e.outcome === 'late-event-restored'));
 
   // reset → epoch 증가, incident seq는 계속 단조 증가(재사용 금지)
   hook.reset();
+  runFrames(env, hook, 1);
   canvas.dispatch('webglcontextlost');
   r = hook.getReport();
   const id3 = r.recovery.incidents[0].id;
   ok(id3.startsWith('glctx-e2-i3') && id3 !== id1 && id3 !== id2);
   canvas.dispatch('webglcontextrestored');
   r = hook.getReport();
+  eq(r.recovery.incidents[0].outcome, 'event-restored');
+  runFrames(env, hook, 1);
+  r = hook.getReport();
   eq(r.recovery.status, 'recovery-observed');
   eq(r.recovery.completed, 1);
   eq(r.session.epoch, 2);
+  hook.destroy();
+  eq(canvas.listeners.webglcontextlost.length, 0);
+}
 
-  // 경과 예산을 넘긴 late restore(활성 토큰 없음 경로)
-  canvas.dispatch('webglcontextlost');
-  runFrames(env, 320); // 타임아웃
-  canvas.dispatch('webglcontextrestored');
+// ─────────────────────────────────────────────────────────────
+// 7) 서로 다른 캔버스 lost/restored 교차 매칭 금지 (DOT HOLD (2))
+// ─────────────────────────────────────────────────────────────
+{
+  const gl = makeFakeGl({ ext: false });
+  const env = makeEnv({ gl, withWorld: true, worldGl: makeFakeGl({ ext: false }) });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  runFrames(env, hook, 30); // 활성 render = dungeonCanvas
+  const world = env.__world;
+  const dungeon = env.__canvas;
+
+  // 비활성 world lost → world 전용 incident (activeAtLoss=false)
+  world.dispatch('webglcontextlost');
+  let r = hook.getReport();
+  eq(r.recovery.active, 1);
+  eq(r.recovery.incidents.length, 1);
+  eq(r.recovery.incidents[0].canvasKey, 'canvas:world');
+  eq(r.recovery.incidents[0].canvasId, 'world');
+  eq(r.recovery.incidents[0].activeAtLoss, false);
+  eq(r.recovery.incidents[0].outcome, 'active');
+
+  // dungeonCanvas restored는 world incident를 절대 완료하지 않는다(오인 복구 0)
+  dungeon.dispatch('webglcontextrestored');
   r = hook.getReport();
-  eq(r.recovery.timedOut, 1); ok(r.recovery.lateRestore >= 1);
-  eq(r.recovery.status, 'failure-observed');
+  eq(r.recovery.active, 1);
+  eq(r.recovery.completed, 0);
+  eq(r.recovery.orphanRestores, 1);
+  eq(r.recovery.restoreEvents.length, 1);
+  eq(r.recovery.restoreEvents[0].outcome, 'event-restored-no-incident');
+  eq(r.recovery.restoreEvents[0].canvasKey, 'canvas:dungeonCanvas');
+  eq(r.recovery.incidents[0].phase, 'lost');
+  eq(r.recovery.incidents[0].outcome, 'active');
+
+  // world restored → event-restored만 (render 재개 전까지 completed 0)
+  world.dispatch('webglcontextrestored');
+  r = hook.getReport();
+  eq(r.recovery.active, 1);
+  eq(r.recovery.completed, 0);
+  eq(r.recovery.incidents[0].outcome, 'event-restored');
+  ok(r.recovery.incidents[0].eventRestoredMs > 0);
+  eq(r.recovery.incidents[0].renderResumedMs, null);
+  // world render 재개 핑 → 그 incident만 recovered
+  runFrames(env, hook, 1, FRAME, { canvas: world, gl: env.__world._gl, scenario: 'darksalt-world' });
+  r = hook.getReport();
+  eq(r.recovery.active, 0);
+  eq(r.recovery.completed, 1);
+  eq(r.recovery.incidents[0].outcome, 'recovered');
+  ok(r.recovery.incidents[0].renderResumedMs > 0);
+  // 다시 dungeon 렌더로 복귀
+  runFrames(env, hook, 5, FRAME, { canvas: dungeon, gl, scenario: 'darksalt-dungeon' });
+
+  // 두 캔버스 동시 lost → 서로 다른 토큰/incident로 분리
+  world.dispatch('webglcontextlost');
+  dungeon.dispatch('webglcontextlost');
+  r = hook.getReport();
+  eq(r.recovery.active, 2);
+  const activeIds = r.recovery.incidents.filter((i) => i.outcome === 'active' || i.outcome === 'event-restored').map((i) => i.id + '|' + i.canvasKey);
+  ok(activeIds.some((x) => x.includes('canvas:world')));
+  ok(activeIds.some((x) => x.includes('canvas:dungeonCanvas')));
+  // world만 restored → dungeon incident는 여전히 lost
+  world.dispatch('webglcontextrestored');
+  r = hook.getReport();
+  eq(r.recovery.active, 2);
+  eq(r.recovery.completed, 1);
+  const wInc = r.recovery.incidents.filter((i) => i.canvasKey === 'canvas:world').pop();
+  const dInc = r.recovery.incidents.filter((i) => i.canvasKey === 'canvas:dungeonCanvas').pop();
+  eq(wInc.outcome, 'event-restored');
+  eq(dInc.outcome, 'active');
+  // 활성 render 캔버스(dungeon)가 lost 상태이므로 window 샘플링 정지
+  runFrames(env, hook, 10, FRAME, { canvas: dungeon, gl, scenario: 'darksalt-dungeon' });
+  eq(hook.getReport().frameTiming.samples, 0);
+  hook.destroy();
+  eq(world.listeners.webglcontextlost.length, 0);
+  eq(dungeon.listeners.webglcontextlost.length, 0);
+}
+
+// ─────────────────────────────────────────────────────────────
+// 8) 캔버스 0 / 렌더 0 → reported-pass 금지 (DOT HOLD (1))
+// ─────────────────────────────────────────────────────────────
+{
+  // 8a) 캔버스 0 + rAF만 950회 → incomplete · reason:'no-active-render' (old: reported-pass)
+  const env = makeEnv({ canvas: false });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  runFrames(env, hook, 950, FRAME, { render: false });
+  let r = hook.getReport();
+  eq(r.frameTiming.samples, 949);
+  near(r.frameTiming.meanFps, 60, 0.05, 'rAF only still 60fps stat');
+  eq(r.classification.status, 'incomplete');
+  eq(r.classification.reason, 'no-active-render');
+  ok(r.classification.reasons.includes('no-active-render'));
+  ok(r.classification.reasons.includes('renderer-unavailable'));
+  ok(r.classification.reasons.includes('scenario-unknown'));
+  eq(r.render.activeRender, false);
+  eq(r.render.activeRenderFrames, 0);
+  eq(r.render.renderer, 'unavailable');
+  eq(r.device.renderer, 'unavailable');
+  eq(r.device.webgl.context, 'unavailable');
+  eq(r.classification.attested, false);
+  hook.destroy();
+
+  // 8b) 캔버스·GL은 있지만 게임 render 진입점 핑 0 → 여전히 incomplete(no-active-render)
+  const env2 = makeEnv({ gl: makeFakeGl({ ext: false }) });
+  const hook2 = installDeviceQaHook(env2, { search: '?devqa=1', badge: false });
+  runFrames(env2, hook2, 950, FRAME, { render: false });
+  r = hook2.getReport();
+  eq(r.frameTiming.samples, 949);
+  eq(r.render.activeRenderFrames, 0);
+  eq(r.render.renderer, 'unavailable');
+  eq(r.classification.status, 'incomplete');
+  eq(r.classification.reason, 'no-active-render');
+  eq(env2.__canvas.getContextCalls, 0);
+  hook2.destroy();
+
+  // 8c) 렌더가 오래전에 멈춘(stale) 세션 → incomplete(render-stale)
+  const env3 = makeEnv({ gl: makeFakeGl({ ext: false }) });
+  const hook3 = installDeviceQaHook(env3, { search: '?devqa=1', badge: false });
+  runFrames(env3, hook3, 950); // reported-pass
+  eq(hook3.getReport().classification.status, 'reported-pass');
+  for (let i = 0; i < 90; i++) { env3.__advance(FRAME); env3.__raf.step(); } // render 핑 없이 1.5s 경과
+  r = hook3.getReport();
+  ok(r.render.lastRenderAgeMs >= 1000, 'age ' + r.render.lastRenderAgeMs);
+  eq(r.render.activeNow, false);
+  eq(r.classification.status, 'incomplete');
+  ok(r.classification.reasons.includes('render-stale'));
+  hook3.destroy();
+
+  // 8d) 알 수 없는 시나리오(게임 render 진입점 아닌 시나리오 라벨) → incomplete(scenario-unknown)
+  const env4 = makeEnv({ gl: makeFakeGl({ ext: false }) });
+  const hook4 = installDeviceQaHook(env4, { search: '?devqa=1', badge: false });
+  runFrames(env4, hook4, 950, FRAME, { scenario: 'darksalt-title' });
+  r = hook4.getReport();
+  eq(r.render.scenario, 'darksalt-title');
+  eq(r.render.scenarioKnown, false);
+  eq(r.classification.status, 'incomplete');
+  ok(r.classification.reasons.includes('scenario-unknown'));
+  hook4.destroy();
+}
+
+// ─────────────────────────────────────────────────────────────
+// 9) identity 동적 재확인 — WebGL → SwiftShader 전환 시 새 세그먼트·이전 구간 보존 (DOT HOLD (1))
+// ─────────────────────────────────────────────────────────────
+{
+  const gl1 = makeFakeGl({ ext: false, renderer: 'Apple GPU', vendor: 'Apple Inc.' });
+  const env = makeEnv({ gl: gl1 });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  runFrames(env, hook, 950);
+  let r = hook.getReport();
+  eq(r.classification.status, 'reported-pass');
+  eq(r.device.source, 'physical-device');
+  eq(r.device.renderer, 'Apple GPU');
+  eq(r.session.segmentSeq, 1);
+
+  // 동적 SwiftShader 전환(새 GL 컨텍스트) — identity 재확인 → 새 세그먼트
+  const swiftGl = makeFakeGl({ ext: false, renderer: 'Google SwiftShader', vendor: 'Google Inc.' });
+  env.__canvas._gl = swiftGl;
+  runFrames(env, hook, 1, FRAME, { gl: swiftGl });
+  r = hook.getReport();
+  eq(r.gaps.identityChanges, 1);
+  eq(r.gaps.gpuContextSwitches, 1);
+  eq(r.session.segmentSeq, 2);
+  eq(r.session.epoch, 2);
+  eq(r.session.identityChanged, true);
+  eq(r.device.source, 'emulated'); // SwiftShader → emulated(정직)
+  eq(r.device.renderer, 'Google SwiftShader');
+  eq(r.priorSegments.length, 1);
+  eq(r.priorSegments[0].identity.rendererId.includes('Apple GPU'), true);
+  eq(r.priorSegments[0].status, 'reported-pass');
+  eq(r.classification.identityChanged, true);
+  eq(r.classification.priorIssues.length, 1);
+  ok(r.classification.reasons.includes('identity-changed'));
+
+  // 새 세그먼트에서 950프레임 더 → 여전히 incomplete(identity-changed · source-emulated)
+  runFrames(env, hook, 950, FRAME, { gl: swiftGl });
+  r = hook.getReport();
+  eq(r.classification.status, 'incomplete');
+  ok(r.classification.reasons.includes('identity-changed'));
+  ok(r.classification.reasons.includes('source-emulated'));
+  eq(r.session.epoch, 2);
+  eq(r.priorSegments.length, 1);
+  eq(r.render.activeRenderFrames, 951);
   hook.destroy();
 }
 
 // ─────────────────────────────────────────────────────────────
-// 7) 메모리 추세(#613) — 미지원 정직 · 상수 no-trend(≠ leak-free) · 상승 suspect
+// 10) 링버퍼 밀림 · window/session 분리 · 이전 gap/disjoint/timeout 최종 판정 보존 (DOT HOLD (5))
 // ─────────────────────────────────────────────────────────────
 {
-  // 7a) 미지원(iOS Safari 등)
+  const env = makeEnv({ gl: makeFakeGl({ ext: false }) });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  runFrames(env, hook, 5000); // ~83.3s @60fps > 링버퍼 3600
+  let r = hook.getReport();
+  eq(r.frameTiming.window.samples, 3600);
+  eq(r.frameTiming.session.samples, 4999);
+  eq(r.session.windowSamples, 3600);
+  eq(r.session.sessionSamples, 4999);
+  eq(r.session.droppedFromRing, 4999 - 3600);
+  eq(r.frameTiming.droppedFromRing, 4999 - 3600);
+  near(r.session.windowFps, 60, 0.05, 'windowFps');
+  near(r.session.sessionFps, 60, 0.05, 'sessionFps');
+  near(r.session.sessionDurationMs, 4999 * FRAME, 2, 'sessionDurationMs');
+  ok(r.session.sessionCoverage > 0.99);
+  eq(r.classification.status, 'reported-pass'); // 세션 기준이므로 링버퍼 밀림에도 pass
+
+  // window FPS와 session FPS 혼용 금지 — 최근 300프레임만 느리게
+  runFrames(env, hook, 300, 40);
+  r = hook.getReport();
+  eq(r.frameTiming.window.samples, 3600);
+  eq(r.frameTiming.session.samples, 5299);
+  eq(r.session.droppedFromRing, 5299 - 3600);
+  const winSum = 3300 * FRAME + 300 * 40;
+  near(r.frameTiming.window.meanFps, 3600 * 1000 / winSum, 0.05, 'windowFps slow tail');
+  near(r.frameTiming.session.meanFps, 5299 * 1000 / (4999 * FRAME + 300 * 40), 0.05, 'session mean cumulative');
+  ok(r.frameTiming.session.meanFps > r.frameTiming.window.meanFps, 'window FPS and session FPS are distinct');
+  eq(r.frameTiming.window.overBudget, 300);
+  eq(r.frameTiming.session.overBudget, 300);
+  eq(r.frameTiming.session.overBudget, 300);
+  eq(r.classification.status, 'reported-pass'); // 판정은 session 누적 기준
+
+  // 이전 구간 stall gap 보존(세션 coverage에 반영)
+  env.__advance(1500); env.__raf.step();
+  r = hook.getReport();
+  eq(r.frameTiming.window.samples, 0);
+  eq(r.frameTiming.session.samples, 5299);
+  eq(r.frameTiming.gaps.stallGaps, 1);
+  ok(r.frameTiming.session.coverage < 1);
+  runFrames(env, hook, 60);
+  r = hook.getReport();
+  eq(r.frameTiming.session.samples, 5359);
+  eq(r.frameTiming.gaps.stallGaps, 1);
+  hook.destroy();
+}
+{
+  // 이전 구간 GPU disjoint → 최종 판정에 보존(incomplete · gpu-disjoint-invalidated)
+  const gl = makeFakeGl({ ext: true, available: true });
+  const env = makeEnv({ gl });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  runFrames(env, hook, 950);
+  eq(hook.getReport().classification.status, 'reported-pass');
+  gl.__state.disjoint = true;
+  runFrames(env, hook, 1);
+  gl.__state.disjoint = false;
+  runFrames(env, hook, 200);
+  const r = hook.getReport();
+  eq(r.classification.status, 'incomplete');
+  ok(r.classification.reasons.includes('gpu-disjoint-invalidated'));
+  eq(r.frameTiming.gaps.gpuDisjoint, 1);
+  eq(r.gpuTiming.disjointEvents, 1);
+  hook.destroy();
+}
+{
+  // 이전 구간 recovery timeout → 이후 정상 프레임이 쌓여도 최종 판정 fail 유지
+  const env = makeEnv({ gl: makeFakeGl({ ext: false }) });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  runFrames(env, hook, 950);
+  eq(hook.getReport().classification.status, 'reported-pass');
+  const canvas = env.__canvas;
+  canvas.dispatch('webglcontextlost');
+  runFrames(env, hook, 320); // 타임아웃
+  canvas.dispatch('webglcontextrestored');
+  runFrames(env, hook, 300); // render 재개·정상 프레임 누적
+  const r = hook.getReport();
+  eq(r.recovery.timedOut, 1);
+  eq(r.recovery.completed, 0);
+  eq(r.classification.status, 'fail');
+  ok(r.classification.reasons.includes('recovery-timeout'));
+  eq(r.frameTiming.gaps.contextLost, 1);
+  ok(r.frameTiming.session.samples >= 949 + 299); // 복구 후 첫 틱은 간격 없음
+  hook.destroy();
+}
+
+// ─────────────────────────────────────────────────────────────
+// 11) 메모리 추세(#613) — 미지원 정직 · 상수 no-trend(≠ leak-free) · 상승 suspect
+// ─────────────────────────────────────────────────────────────
+{
+  // 11a) 미지원(iOS Safari 등)
   const envNo = makeEnv({ gl: makeFakeGl({ ext: false }) });
   const hNo = installDeviceQaHook(envNo, { search: '?devqa=1', badge: false });
-  runFrames(envNo, 200);
+  runFrames(envNo, hNo, 200);
   let r = hNo.getReport();
   eq(r.memory.supported, false); eq(r.memory.source, null);
   eq(r.memory.leakFreeCertified, false); eq(r.memory.evidence, null);
   ok(r.memory.note.includes('≠'));
   hNo.destroy();
 
-  // 7b) 상수 힙 → no-suspect-observed (하지만 leak-free 증명 아님)
+  // 11b) 상수 힙 → no-suspect-observed (하지만 leak-free 증명 아님)
   const envConst = makeEnv({ gl: makeFakeGl({ ext: false }) });
   Object.defineProperty(envConst.performance, 'memory', { get() { return { usedJSHeapSize: 40_000_000 }; } });
   const hConst = installDeviceQaHook(envConst, { search: '?devqa=1', badge: false });
-  runFrames(envConst, 2450); // ~40.8s → 21 cycles
+  runFrames(envConst, hConst, 2450); // ~40.8s → 21 cycles
   r = hConst.getReport();
   eq(r.memory.supported, true);
   eq(r.memory.source, 'performance.memory.usedJSHeapSize');
@@ -548,13 +1055,13 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   eq(r.classification.status, 'reported-pass');
   hConst.destroy();
 
-  // 7c) 선형 상승 힙 → suspect → 정책 optional metric fail → classification fail
+  // 11c) 선형 상승 힙 → suspect → 정책 optional metric fail → classification fail
   const envGrow = makeEnv({ gl: makeFakeGl({ ext: false }) });
   Object.defineProperty(envGrow.performance, 'memory', {
     get() { return { usedJSHeapSize: 40_000_000 + Math.floor(envGrow.__getNow() / DEVQA_TIMING.memoryCycleMs) * 4_000_000 }; },
   });
   const hGrow = installDeviceQaHook(envGrow, { search: '?devqa=1', badge: false });
-  runFrames(envGrow, 2450);
+  runFrames(envGrow, hGrow, 2450);
   r = hGrow.getReport();
   eq(r.memory.supported, true);
   ok(r.memory.evidence.suspect >= 1, 'suspect ' + r.memory.evidence.suspect);
@@ -569,7 +1076,7 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
 }
 
 // ─────────────────────────────────────────────────────────────
-// 8) throw 격리 — 깨진 DOM/GL/memory/clipboard도 게임으로 던지지 않는다
+// 12) throw 격리 — 깨진 DOM/GL/memory/clipboard도 게임으로 던지지 않는다
 // ─────────────────────────────────────────────────────────────
 {
   // 깨진 DOM(getElementById throws)
@@ -578,7 +1085,7 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   let h1 = null;
   assert.doesNotThrow(() => { h1 = installDeviceQaHook(env1, { search: '?devqa=1' }); }); checks++;
   ok(!!h1);
-  assert.doesNotThrow(() => runFrames(env1, 20)); checks++;
+  assert.doesNotThrow(() => runFrames(env1, h1, 20)); checks++;
   ok(typeof h1.exportReportJson() === 'string');
   h1.destroy();
 
@@ -590,7 +1097,7 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   };
   const env2 = makeEnv({ gl: brokenGl });
   const h2 = installDeviceQaHook(env2, { search: '?devqa=1', badge: false });
-  assert.doesNotThrow(() => runFrames(env2, 60)); checks++;
+  assert.doesNotThrow(() => runFrames(env2, h2, 60)); checks++;
   let r2 = h2.getReport();
   eq(r2.gpuTiming.supported, false);
   eq(r2.gpuTiming.glContextFound, true);
@@ -598,7 +1105,7 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   ok(r2.classification.status === 'incomplete' || r2.classification.status === 'invalid');
   // memory getter throws
   Object.defineProperty(env2.performance, 'memory', { get() { throw new Error('mem boom'); } });
-  assert.doesNotThrow(() => runFrames(env2, 150)); checks++;
+  assert.doesNotThrow(() => runFrames(env2, h2, 150)); checks++;
   eq(h2.getReport().memory.supported, false);
   // clipboard 거부 → false 반환, throw 없음
   env2.navigator.clipboard.writeText = async () => { throw new Error('denied'); };
@@ -619,26 +1126,31 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
 }
 
 // ─────────────────────────────────────────────────────────────
-// 9) 동적 던전 캔버스 발견 — #world만 있다가 #dungeonCanvas 생성 후 GPU/컨텍스트 연결
+// 13) 동적 던전 캔버스 발견 — #world만 있다가 #dungeonCanvas 생성 후 render 브리지로 GL 채택
 // ─────────────────────────────────────────────────────────────
 {
   const env = makeEnv({ gl: null, canvas: false, withWorld: true, worldGl: null });
   const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
   let r = hook.getReport();
   eq(r.gpuTiming.glContextFound, false);
+  eq(r.classification.status, 'incomplete');
+  eq(r.classification.reason, 'no-active-render');
   const gl = makeFakeGl({ ext: true, resultMs: 6 });
   const dg = env.__makeCanvas('dungeonCanvas', gl);
-  runFrames(env, 31); // 30프레임마다 재발견
+  runFrames(env, hook, 31, FRAME, { canvas: dg, gl, scenario: 'darksalt-dungeon' }); // beginRender가 바인딩·GL 채택
   r = hook.getReport();
   eq(r.gpuTiming.glContextFound, true);
   eq(r.gpuTiming.supported, true);
+  eq(r.render.renderer, 'Apple GPU');
   eq(dg.listeners.webglcontextlost.length, 1);
-  runFrames(env, 40);
+  eq(dg.getContextCalls, 0);
+  runFrames(env, hook, 40, FRAME, { canvas: dg, gl, scenario: 'darksalt-dungeon' });
   r = hook.getReport();
   ok(r.gpuTiming.resolved > 10, 'resolved after dynamic canvas: ' + r.gpuTiming.resolved);
   near(r.gpuTiming.meanMs, 6, 0.01);
   hook.destroy();
   eq(dg.listeners.webglcontextlost.length, 0);
+  eq(env.__world.listeners.webglcontextlost.length, 0);
 }
 
 console.log('Device QA hook v1 QA ' + checks + ' PASS');

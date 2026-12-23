@@ -1,4 +1,4 @@
-// device_qa_hook_v1.js — 《다크 솔트》 실기기 검증(Device QA) 독립 옵트인 훅 v1
+// device_qa_hook_v1.js — 《다크 솔트》 실기기 검증(Device QA) 독립 옵트인 훅 v1.1
 // ASTRA Device QA v1 코어(#608·#609·#611·#612·#613·#614)를 있는 그대로 import 해 어댑트한다.
 //
 //  · 진입: `?devqa=1`(main.js 옵트인 블록) 또는 콘솔
@@ -9,9 +9,17 @@
 //        URL·localStorage·증거 데이터는 어떤 limit도 공급하지 못한다.
 //      - #611 trusted policy gate(#611)로 분류하고, physical-device는 host-reported 추정(attested:false)임을 명시한다.
 //      - #612 EXT_disjoint_timer_query_webgl2 — GPU_DISJOINT_EXT 발생 시 구간 무효화·pending 리셋·gap 집계.
+//        GPU 쿼리는 게임의 실제 render begin/end(beginRender/endRender)에서만 열고 닫는다(rAF 틱 사이 계측 금지).
+//        훅은 캔버스에서 getContext()를 호출하지 않는다 — 게임 renderer가 넘긴 기존 컨텍스트만 사용한다.
 //      - #607/#614 incident token은 epoch+단조 증가 seq로 고유(세션·리셋 내 재사용 금지).
+//        캔버스/컨텍스트별로 incident를 분리하고, restored 이벤트(event-restored)는 실제 render 재개(render-resumed)와 구분한다.
 //      - #613 no-suspect-observed ≠ leak-free — 누수 없음의 증명이 아니다.
 //      - 최종 분류 상태는 'reported-pass' | 'incomplete' | 'fail' | 'invalid' (attested 항상 false).
+//      - reported-pass는 실제 게임 render 진입점(beginRender)의 활성 증거(activeRenderFrames > 0 · 신선한 마지막 render ·
+//        renderer !== 'unavailable' · 알려진 시나리오)가 있어야만 가능하다. 없으면 incomplete(reason:'no-active-render').
+//      - 정책 게이트는 현재 window가 아니라 세션 누적(histogram) 기준으로 평가한다. 링버퍼에서 밀려난 샘플은 droppedFromRing으로 분리하고,
+//        이전 구간의 gap·disjoint·recovery timeout·identity 변경은 최종 판정(classification.reasons / priorIssues)에 보존한다.
+//      - identity는 초기 1회 고정이 아니다 — 새 WebGL 컨텍스트/렌더러(예: SwiftShader 전환)·주기 재확인에서 변하면 새 세그먼트를 시작한다.
 
 import { MODULE_ID as EVIDENCE_MODULE_ID, evaluateDeviceEvidence } from './astra_device_qa_evidence_v1.mjs';
 import { MODULE_ID as FRAME_STATS_MODULE_ID, createDeviceFrameStats } from './astra_device_frame_stats_v1.mjs';
@@ -22,8 +30,9 @@ import { MODULE_ID as MEMORY_EVIDENCE_MODULE_ID, createDeviceMemoryEvidence } fr
 import { MODULE_ID as RECOVERY_EVIDENCE_MODULE_ID, createDeviceRecoveryEvidence } from './astra_device_recovery_evidence_v1.mjs';
 
 export const DEVQA_HOOK_ID = 'darksalt_device_qa_hook_v1';
-export const DEVQA_HOOK_VERSION = '1.0.0';
+export const DEVQA_HOOK_VERSION = '1.1.0';
 export const DEVQA_REPORT_SCHEMA = 'darksalt.devqa.report.v1';
+export const DEVQA_GAME_SCENARIOS = Object.freeze(['darksalt-world', 'darksalt-dungeon']);
 
 export const DEVQA_MODULES = Object.freeze({
   evidence: EVIDENCE_MODULE_ID,             // #608
@@ -38,17 +47,21 @@ export const DEVQA_MODULES = Object.freeze({
 export const DEVQA_TIMING = Object.freeze({
   // 60Hz 예산 + 0.5ms 계측 허용 오차(16.6667 vs 16.67 반올림으로 정상 60fps를 드롭으로 오인하지 않게).
   frameBudgetMs: 1000 / 60 + 0.5,
-  frameCapacity: 3600,     // ~60s @60fps 링 버퍼(정책 minDuration 15s·120Hz 30s 이상 커버)
+  frameCapacity: 3600,     // ~60s @60fps 링 버퍼(정책 minDuration 15s·120Hz 30s 이상 커버) — 현재 window 표시 전용
   gpuCapacity: 120,
   gpuDeadlineFrames: 8,
   recoveryCapacity: 16,
   recoveryBudgetMs: 5000,
   gapThresholdMs: 1000,        // 이보다 긴 rAF 공백은 탭 스로틀/정지 갭으로 보고 구간을 끊는다.
+  renderStaleMs: 1000,         // 마지막 실제 게임 render가 이보다 오래되면 active render 아님
+  identityRecheckFrames: 60,   // ~1s마다 identity/glInfo 재확인(동적 SwiftShader 전환 대비)
   memoryCycleMs: 2000,
   memoryBlockSize: 5,
   memoryMinGrowthBytes: 1024 * 1024,
   memoryRequiredGrowthBlocks: 3,
   memoryWindow: Object.freeze({ blockCount: 8, minNetGrowth: 2 * 1024 * 1024, minRises: 4 }),
+  sessionQuantileResolutionMs: 0.05, // 세션 누적 histogram 해상도(±0.05ms)
+  sessionQuantileMaxMs: 1000,
 });
 
 // 신뢰된 정책 manifest — 이 소스에 동결되어 있다. 증거/URL이 limit을 공급하지 못한다.
@@ -70,6 +83,7 @@ export const DEVQA_TRUSTED_POLICY = Object.freeze({
 
 const MEMORY_METRIC_ID = 'jsHeapUsedBytes';
 const GPU_EXT_NAME = 'EXT_disjoint_timer_query_webgl2';
+const EXT_CURRENT_QUERY = 0x8865;
 const round = (x, d = 2) => { if (typeof x !== 'number' || !Number.isFinite(x)) return null; const p = 10 ** d; return Math.round(x * p) / p; };
 const errText = (e) => String((e && e.message) || e || 'error').slice(0, 200);
 
@@ -90,14 +104,79 @@ function makeZeroGaps() {
     contextLost: 0,
     contextRestored: 0,
     lateRestore: 0,
+    orphanRestores: 0,
     gpuDisjoint: 0,
     gpuContextSwitches: 0,
+    renderTargetSwitches: 0,
     segmentResets: 0,
+    identityChanges: 0,
   };
 }
 
 /**
+ * 세션 누적 frame interval histogram — 정책 판정은 이 누적값(세션)으로만 한다.
+ * 링버퍼(frameStats)는 최근 window 표시 전용이며, 밀려난 샘플은 droppedFromRing으로 분리한다.
+ */
+function createIntervalHistogram(T) {
+  const res = T.sessionQuantileResolutionMs;
+  const max = T.sessionQuantileMaxMs;
+  const nBuckets = Math.ceil(max / res) + 1; // 마지막 버킷 = max 초과(overflow)
+  const counts = new Float64Array(nBuckets);
+  const sums = new Float64Array(nBuckets);
+  let count = 0, sum = 0, overBudget = 0, maxMs = 0;
+  function reset() { counts.fill(0); sums.fill(0); count = 0; sum = 0; overBudget = 0; maxMs = 0; }
+  function record(ms) {
+    if (!(typeof ms === 'number' && Number.isFinite(ms) && ms > 0)) return false;
+    count += 1; sum += ms;
+    if (ms > maxMs) maxMs = ms;
+    if (ms > T.frameBudgetMs) overBudget += 1;
+    let b = Math.floor(ms / res);
+    if (b < 0) b = 0;
+    if (b >= nBuckets) b = nBuckets - 1;
+    counts[b] += 1; sums[b] += ms;
+    return true;
+  }
+  function quantile(q) {
+    if (!count) return null;
+    const rank = Math.max(1, Math.ceil(count * q));
+    let cum = 0;
+    for (let b = 0; b < nBuckets; b++) {
+      const c = counts[b];
+      if (!c) continue;
+      if (cum + c >= rank) return sums[b] / c; // 같은 버킷(폭 0.05ms) 평균 — 상수 간격은 정확
+      cum += c;
+    }
+    return maxMs;
+  }
+  function low1Fps() {
+    if (!count) return null;
+    const tail = Math.max(1, Math.ceil(count * 0.01));
+    let need = tail, tailSum = 0;
+    for (let b = nBuckets - 1; b >= 0 && need > 0; b--) {
+      const c = counts[b];
+      if (!c) continue;
+      const take = Math.min(need, c);
+      tailSum += (sums[b] / c) * take;
+      need -= take;
+    }
+    return need > 0 || tailSum <= 0 ? null : (1000 * tail) / tailSum;
+  }
+  function snapshot() {
+    return Object.freeze({
+      count, sum, overBudget, maxMs,
+      meanFps: count ? (1000 * count) / sum : null,
+      low1Fps: low1Fps(),
+      p95Ms: quantile(0.95),
+      p99Ms: quantile(0.99),
+      resolutionMs: res,
+    });
+  }
+  return Object.freeze({ reset, record, snapshot });
+}
+
+/**
  * 코어 훅 생성. 브라우저에서는 installDeviceQaHook()을 쓰고, Node QA는 목 env를 여기에 주입한다.
+ * 게임 render 진입점은 `hook.beginRender({ canvas, gl, scenario })` → `hook.endRender(ticket)`을 호출한다.
  * @param {object} env 전역(window/globalThis 대응) — performance·navigator·document·requestAnimationFrame 등
  * @param {{doc?:object, badge?:boolean, autoStart?:boolean}} [options]
  */
@@ -113,33 +192,53 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
   const manifest = DEVQA_TRUSTED_POLICY;
 
   // ── 영속 상태 (리셋으로 재사용 금지) ──
-  let epoch = 0, sessionSeq = 0, incidentSeq = 0;
+  let epoch = 0, sessionSeq = 0, segmentSeq = 0, incidentSeq = 0;
   let destroyed = false, running = false, started = false;
-  let suspendedHidden = false, contextLost = false, samplerId = null;
+  let suspendedHidden = false, samplerId = null;
 
   // ── 세션 상태 ──
   let frameStats = null, timingAlign = null, recovery = null, memoryTrend = null, memoryEvidence = null;
+  let hist = null;
   let memorySupported = false, memoryContextId = '';
   let frameIndex = 0, lastTickNow = null;
-  let observedMsAccum = 0, accSamples = 0, accOverBudget = 0, severeDrops = 0;
+  let ringCount = 0, flushedSamples = 0, severeDrops = 0, sessionSevereDrops = 0;
   let wallAccum = 0, wallStart = null;
   let gaps = makeZeroGaps();
-  let pendingQueries = new Map();
-  let activeQuery = null;
-  let gpuExt = null, gl = null, activeCanvas = null, glInfo = { vendor: null, renderer: null };
-  let gpuQueriesCreated = 0, gpuQueriesBegun = 0, gpuQueriesEnded = 0, gpuQueriesDeleted = 0;
-  let gpuResolved = 0, gpuUnknown = 0, gpuDisjointResults = 0, gpuInvalidatedPending = 0, gpuPendingResets = 0, gpuRegisterRejected = 0;
+  let priorSegments = [];
+  let gpuGl = null, gpuExt = null, glInfo = { vendor: null, renderer: null };
+  let pendingGpuQueries = new Map(); // frame -> { query, token }
+  let activeGpuQuery = null;         // { query, startedAt, startedPerf, canvasKey }
+  let gpuTimelineFrame = 0;
+  let gpuQueriesCreated = 0, gpuQueriesBegun = 0, gpuQueriesEnded = 0, gpuQueriesDeleted = 0, gpuQueriesAborted = 0;
+  let gpuResolved = 0, gpuUnknown = 0, gpuDisjointResults = 0, gpuInvalidatedPending = 0, gpuPendingResets = 0, gpuRegisterRejected = 0, gpuExternalSkips = 0;
   let gpuMsSum = 0, gpuMsSamples = [];
-  let activeIncident = null, incidentHistory = [];
-  let incidentBeginRejected = 0, incidentFinishRejected = 0, duplicateLostEvents = 0;
+  let renderCpuSum = 0, renderCpuSamples = 0, renderCpuMax = 0;
+  let lastDisjointFrameIndex = -1;
+  let activeRenderCanvas = null, activeRenderCanvasToken = null, activeRenderScenario = null, lastRenderNowMs = null, activeRenderAt = null;
+  let renderByToken = new Map();
+  let activeRenderFramesSession = 0, activeRenderFramesTotal = 0;
+  let renderTargetSwitches = 0, renderResumedAfterRestore = 0, renderSwitches = 0;
+  let buildId = 'unknown';
+
+  // ── 캔버스/컨텍스트별 incident ──
+  const canvasTokens = new WeakMap();
+  let anonCanvasSeq = 0;
+  const boundCanvases = new Map();
+  const lostCanvases = new Map();      // token.key -> { canvasKey, canvasId, lostAt }
+  let activeIncidents = new Map();     // token.key -> incident
+  let incidentHistory = [];            // incident objects (shared refs)
+  let lastIncidentByToken = new Map();
+  let restoreEvents = [];
+  let duplicateLostEvents = 0, incidentBeginRejected = 0, incidentFinishRejected = 0;
+  let lastEvtMono = -1;
+
+  let identity = null, identityKey = null, identityConfirmed = false, policyGate = null;
+
+  // ── 메모리 상태 ──
   let memoryCycle = -1, memoryLastSampleWall = 0, memPendingGap = false;
   let memorySamplesTaken = 0, memoryUnknownCycles = 0, memoryWarmupCycles = 0, memGapCycles = 0, memRejected = 0;
-  let lastEvtMono = -1;
-  let lastHookError = null;
-  let lastUiUpdate = 0;
 
-  let identity = null, policyGate = null;
-  const boundCanvases = new Map();
+  let lastHookError = null, lastUiUpdate = 0;
 
   // ── 배지 상태 ──
   let badgeRoot = null, badgePill = null, badgePanel = null, badgeRows = null, badgeStatus = null, badgeVisible = false, badgeOpen = false;
@@ -168,70 +267,209 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     lastEvtMono = Math.max(lastEvtMono, v);
     return lastEvtMono;
   }
+  function detectBuild() {
+    try {
+      if (doc && typeof doc.querySelector === 'function') {
+        const s = doc.querySelector('script[type="module"]');
+        if (s && s.src) {
+          const m = /[?&]v=([0-9A-Za-z._-]+)/.exec(String(s.src));
+          if (m) return 'medieval-guild@v' + m[1];
+        }
+      }
+      const search = (win && win.location && win.location.search) || (E.location && E.location.search) || '';
+      const m2 = /[?&]v=([0-9A-Za-z._-]+)/.exec(String(search));
+      if (m2) return 'medieval-guild@v' + m2[1];
+    } catch { /* noop */ }
+    return 'unknown';
+  }
 
-  // ── GPU 쿼리 정리 ──
-  function deletePendingQueries() {
-    for (const [, pq] of pendingQueries) {
-      try { if (gl && typeof gl.deleteQuery === 'function') { gl.deleteQuery(pq.query); gpuQueriesDeleted += 1; } } catch { /* noop */ }
-    }
-    pendingQueries = new Map();
-    activeQuery = null;
+  // ── GPU 쿼리 수명주기 (owner query만 end→delete 1회) ──
+  function finalizeGpuQueries(reason) {
+    try {
+      const gl = gpuGl, ext = gpuExt;
+      if (activeGpuQuery) {
+        const aq = activeGpuQuery; activeGpuQuery = null;
+        try { if (gl && ext) gl.endQuery(ext.TIME_ELAPSED_EXT); } catch { /* noop */ }
+        gpuQueriesEnded += 1;
+        try { if (gl) gl.deleteQuery(aq.query); } catch { /* noop */ }
+        gpuQueriesDeleted += 1;
+      }
+      if (pendingGpuQueries.size > 0) {
+        for (const [, pq] of pendingGpuQueries) {
+          try { if (gl) gl.deleteQuery(pq.query); } catch { /* noop */ }
+          gpuQueriesDeleted += 1;
+          try { if (timingAlign) timingAlign.resolve(pq.token, null, false); } catch { /* noop */ }
+        }
+        pendingGpuQueries = new Map();
+      }
+      try { if (timingAlign) timingAlign.reset(); } catch { /* noop */ }
+      activeGpuQuery = null;
+    } catch (e) { lastHookError = errText(e); }
+  }
+  function resetGpuAggregate() {
+    gpuResolved = 0; gpuUnknown = 0; gpuDisjointResults = 0;
+    gpuMsSum = 0; gpuMsSamples = [];
+    renderCpuSum = 0; renderCpuSamples = 0; renderCpuMax = 0;
   }
   function invalidateGpu(reason) {
     try {
-      const pendingCount = pendingQueries.size;
-      deletePendingQueries();
-      try { if (timingAlign) timingAlign.reset(); } catch { /* noop */ }
+      const pendingCount = pendingGpuQueries.size + (activeGpuQuery ? 1 : 0);
+      finalizeGpuQueries(reason);
       if (reason === 'disjoint') {
         gpuPendingResets += 1;
         gpuInvalidatedPending += pendingCount;
       }
     } catch (e) { lastHookError = errText(e); }
   }
-
-  // ── 세션 초기화 ──
-  function initSession() {
-    try { deletePendingQueries(); } catch { /* noop */ }
-    epoch += 1;
-    sessionSeq += 1;
-    frameStats = createDeviceFrameStats({ capacity: T.frameCapacity, budgetMs: T.frameBudgetMs });
-    timingAlign = createDeviceTimingAlign({ capacity: T.gpuCapacity });
-    recovery = createDeviceRecoveryEvidence({ capacity: T.recoveryCapacity, budgetMs: T.recoveryBudgetMs });
-    memoryTrend = createMemoryTrend({
-      blockSize: T.memoryBlockSize,
-      minGrowth: T.memoryMinGrowthBytes,
-      requiredGrowthBlocks: T.memoryRequiredGrowthBlocks,
-      window: { blockCount: T.memoryWindow.blockCount, minNetGrowth: T.memoryWindow.minNetGrowth, minRises: T.memoryWindow.minRises },
-    });
-    memoryContextId = 'darksalt-page-session-' + sessionSeq;
-    memoryEvidence = createDeviceMemoryEvidence({ metric: MEMORY_METRIC_ID, context: memoryContextId });
-    frameIndex = 0; lastTickNow = null;
-    observedMsAccum = 0; accSamples = 0; accOverBudget = 0; severeDrops = 0;
-    wallAccum = 0; wallStart = null;
-    gaps = makeZeroGaps();
-    gpuQueriesCreated = 0; gpuQueriesBegun = 0; gpuQueriesEnded = 0; gpuQueriesDeleted = 0;
-    gpuResolved = 0; gpuUnknown = 0; gpuDisjointResults = 0; gpuInvalidatedPending = 0; gpuPendingResets = 0; gpuRegisterRejected = 0;
-    gpuMsSum = 0; gpuMsSamples = [];
-    activeIncident = null; incidentHistory = [];
-    incidentBeginRejected = 0; incidentFinishRejected = 0; duplicateLostEvents = 0;
-    memoryCycle = -1; memoryLastSampleWall = 0; memPendingGap = false;
-    memorySamplesTaken = 0; memoryUnknownCycles = 0; memoryWarmupCycles = 0; memGapCycles = 0; memRejected = 0;
-    lastEvtMono = -1;
-    contextLost = false;
-    // performance.memory 지원 여부는 정직하게 호스트 환경에서 1회 탐지(없으면 추정하지 않는다).
-    memorySupported = false;
-    try { const pm = perf && perf.memory; if (pm && Number.isFinite(pm.usedJSHeapSize)) memorySupported = true; } catch { memorySupported = false; }
+  function checkDisjoint() {
+    if (!gpuGl || !gpuExt) return false;
+    let disjoint = false;
+    try { disjoint = gpuGl.getParameter(gpuExt.GPU_DISJOINT_EXT) === true; } catch { disjoint = false; }
+    if (!disjoint) return false;
+    if (lastDisjointFrameIndex === frameIndex) return true; // 이번 틱에서 이미 처리
+    lastDisjointFrameIndex = frameIndex;
+    gaps.gpuDisjoint += 1;
+    invalidateGpu('disjoint');
+    return true;
+  }
+  function externalQueryActive() {
+    if (!gpuGl || !gpuExt || typeof gpuGl.getQuery !== 'function') return false;
+    try {
+      const cur = gpuGl.getQuery(gpuExt.TIME_ELAPSED_EXT, EXT_CURRENT_QUERY);
+      return !!(cur && !(activeGpuQuery && activeGpuQuery.query === cur));
+    } catch { return false; }
+  }
+  function pollGpuQueries() {
+    if (!gpuGl || !gpuExt || pendingGpuQueries.size === 0) {
+      // pending이 비어도 timingAlign 마감 정리는 필요할 수 있다
+    }
+    if (!gpuGl || !gpuExt) return;
+    try {
+      if (pendingGpuQueries.size > 0) {
+        const keys = Array.from(pendingGpuQueries.keys()).sort((a, b) => a - b);
+        for (const f of keys) {
+          const pq = pendingGpuQueries.get(f);
+          if (!pq) continue;
+          let available = false;
+          try { available = gpuGl.getQueryParameter(pq.query, gpuExt.QUERY_RESULT_AVAILABLE) === true; } catch { available = false; }
+          if (!available) break;
+          let gpuMs = null;
+          try {
+            const ns = gpuGl.getQueryParameter(pq.query, gpuExt.QUERY_RESULT);
+            if (typeof ns === 'number' && Number.isFinite(ns) && ns >= 0) gpuMs = ns / 1e6;
+          } catch { gpuMs = null; }
+          try { timingAlign.resolve(pq.token, gpuMs, false); } catch { /* noop */ }
+          try { gpuGl.deleteQuery(pq.query); } catch { /* noop */ }
+          gpuQueriesDeleted += 1;
+          pendingGpuQueries.delete(f);
+        }
+      }
+      const cutoff = gpuTimelineFrame - T.gpuDeadlineFrames;
+      if (cutoff >= 1) {
+        let drained = [];
+        try { drained = timingAlign.drainThrough(cutoff); } catch { drained = []; }
+        if (drained.length) {
+          for (const e of drained) {
+            const pq = pendingGpuQueries.get(e.frame);
+            if (pq) {
+              try { gpuGl.deleteQuery(pq.query); } catch { /* noop */ }
+              gpuQueriesDeleted += 1;
+              pendingGpuQueries.delete(e.frame);
+            }
+            if (e.disjoint) gpuDisjointResults += 1;
+            else if (e.gpuMs === null) gpuUnknown += 1;
+            else {
+              gpuResolved += 1;
+              gpuMsSum += e.gpuMs;
+              gpuMsSamples.push(e.gpuMs);
+              if (gpuMsSamples.length > 600) gpuMsSum -= gpuMsSamples.shift(); // 유지 창과 합계 동기화
+            }
+          }
+        }
+      }
+    } catch (e) { lastHookError = errText(e); }
+  }
+  function gpuSummaryRaw() {
+    const n = gpuMsSamples.length;
+    let meanMsRaw = null, p95Raw = null, maxRaw = null;
+    if (n > 0) {
+      meanMsRaw = gpuMsSum / n;
+      const sorted = gpuMsSamples.slice().sort((a, b) => a - b);
+      p95Raw = sorted[Math.ceil(n * 0.95) - 1];
+      maxRaw = sorted[n - 1];
+    }
+    let note;
+    if (!gpuGl) note = 'WebGL2 컨텍스트를 찾지 못함 — GPU 시간 unknown(추정값 없음).';
+    else if (!gpuExt) note = GPU_EXT_NAME + ' 미지원(예: iOS Safari) — GPU 시간은 측정하지 않으며 추정값을 넣지 않는다.';
+    else note = GPU_EXT_NAME + ' 사용 — 실제 render begin/end에서만 쿼리(owner end→delete 1회). GPU_DISJOINT_EXT 구간은 무효화하고, 기한 내 결과 없음은 unknown으로 집계(추정 없음).';
+    return {
+      supported: !!gpuExt, source: gpuExt ? GPU_EXT_NAME : null, glContextFound: !!gpuGl,
+      queries: {
+        created: gpuQueriesCreated, begun: gpuQueriesBegun, ended: gpuQueriesEnded, deleted: gpuQueriesDeleted,
+        aborted: gpuQueriesAborted, active: activeGpuQuery ? 1 : 0, pending: pendingGpuQueries.size,
+      },
+      resolved: gpuResolved, unknown: gpuUnknown, disjointResults: gpuDisjointResults,
+      disjointEvents: gaps.gpuDisjoint, invalidatedPending: gpuInvalidatedPending, pendingResets: gpuPendingResets,
+      registerRejected: gpuRegisterRejected, externalQuerySkips: gpuExternalSkips,
+      pendingNow: pendingGpuQueries.size, activeQuery: !!activeGpuQuery, deadlineFrames: T.gpuDeadlineFrames,
+      renderCpu: { samples: renderCpuSamples, meanMs: round(renderCpuSamples ? renderCpuSum / renderCpuSamples : null, 3), maxMs: round(renderCpuSamples ? renderCpuMax : null, 3) },
+      meanMsRaw, p95Raw, maxRaw,
+      meanMs: round(meanMsRaw, 2), p95Ms: round(p95Raw, 2), maxMs: round(maxRaw, 2),
+      note,
+    };
   }
 
-  // ── 캔버스·WebGL 컨텍스트 발견/바인딩 ──
+  // ── 캔버스/GL 컨텍스트 (getContext 호출 없음 — 게임 renderer가 넘긴 gl만 사용) ──
+  function tokenForCanvas(c) {
+    if (!c) return null;
+    let t = canvasTokens.get(c);
+    if (!t) {
+      const id = c.id ? String(c.id) : null;
+      t = Object.freeze({ key: id ? ('canvas:' + id) : ('canvas:anon-' + (++anonCanvasSeq)), id, anon: ++anonCanvasSeq });
+      canvasTokens.set(c, t);
+    }
+    return t;
+  }
+  function readGlInfo(gl) {
+    const info = { vendor: null, renderer: null };
+    try {
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      if (dbg) {
+        const v = gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL);
+        const r = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL);
+        info.vendor = v == null ? null : String(v).slice(0, 160);
+        info.renderer = r == null ? null : String(r).slice(0, 160);
+      }
+    } catch { /* noop */ }
+    return info;
+  }
+  function adoptGl(gl, canvas) {
+    // gl === gpuGl 이면 변화 없음. undefined는 "변화 없음", null은 명시적 컨텍스트 없음.
+    if (gl === gpuGl) return false;
+    if (gpuGl) {
+      finalizeGpuQueries('context-switch');
+      gaps.gpuContextSwitches += 1;
+      resetGpuAggregate();
+    }
+    gpuGl = gl || null;
+    gpuExt = null;
+    glInfo = { vendor: null, renderer: null };
+    if (gpuGl) {
+      try { gpuExt = gpuGl.getExtension(GPU_EXT_NAME) || null; } catch { gpuExt = null; }
+      glInfo = readGlInfo(gpuGl);
+    }
+    lastDisjointFrameIndex = -1;
+    return true;
+  }
   function bindCanvas(c) {
     if (!c || boundCanvases.has(c) || typeof c.addEventListener !== 'function') return;
-    const lost = () => onContextLostEvent();
-    const restored = () => onContextRestoredEvent();
+    const token = tokenForCanvas(c);
+    const lost = () => onContextLostEvent(c, token);
+    const restored = () => onContextRestoredEvent(c, token);
     try {
       c.addEventListener('webglcontextlost', lost, false);
       c.addEventListener('webglcontextrestored', restored, false);
-      boundCanvases.set(c, { lost, restored });
+      boundCanvases.set(c, { lost, restored, token });
     } catch { /* noop */ }
   }
   function unbindAllCanvases() {
@@ -240,16 +478,6 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     }
     boundCanvases.clear();
   }
-  function canvasVisible(c) {
-    try {
-      if (!c || c.isConnected === false) return false;
-      if (typeof c.getBoundingClientRect === 'function') {
-        const r = c.getBoundingClientRect();
-        if (r && (r.width <= 0 || r.height <= 0)) return false; // display:none 조상(예: 던전 닫힘) 시 0x0
-      }
-      return true;
-    } catch { return false; }
-  }
   function discoverTargets() {
     try {
       if (!doc || typeof doc.getElementById !== 'function') return;
@@ -257,39 +485,13 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       const wd = (() => { try { return doc.getElementById('world'); } catch { return null; } })();
       if (dg) bindCanvas(dg);
       if (wd) bindCanvas(wd);
-      let chosen = null;
-      if (canvasVisible(dg)) chosen = dg;
-      else if (canvasVisible(wd)) chosen = wd;
-      else if (dg || wd) chosen = dg || wd;
-      if (!chosen && typeof doc.querySelector === 'function') {
-        try { const any = doc.querySelector('canvas'); if (any) { bindCanvas(any); chosen = any; } } catch { /* noop */ }
-      }
-      if (chosen && chosen === activeCanvas && gl) return;
-      if (gl && chosen !== activeCanvas) {
-        invalidateGpu('context-switch');
-        gaps.gpuContextSwitches += 1;
-      }
-      activeCanvas = chosen || null;
-      gl = null; gpuExt = null; glInfo = { vendor: null, renderer: null };
-      if (activeCanvas && typeof activeCanvas.getContext === 'function') {
-        try { gl = activeCanvas.getContext('webgl2') || null; } catch { gl = null; }
-      }
-      if (gl) {
-        try { gpuExt = gl.getExtension(GPU_EXT_NAME) || null; } catch { gpuExt = null; }
-        try {
-          const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-          if (dbg) {
-            const v = gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL);
-            const r = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL);
-            glInfo.vendor = v == null ? null : String(v).slice(0, 160);
-            glInfo.renderer = r == null ? null : String(r).slice(0, 160);
-          }
-        } catch { /* noop */ }
+      if (!dg && !wd && typeof doc.querySelector === 'function') {
+        try { const any = doc.querySelector('canvas'); if (any) bindCanvas(any); } catch { /* noop */ }
       }
     } catch (e) { lastHookError = errText(e); }
   }
 
-  // ── 기기 식별(host-reported 추정 · attested:false) ──
+  // ── 기기 식별(host-reported 추정 · attested:false) — 동적 재확인 가능 ──
   function detectDeviceIdentity() {
     let ua = '', platform = '', language = '', maxTouchPoints = 0, hardwareConcurrency = null, deviceMemoryGb = null, webdriver = false;
     try { ua = String(nav.userAgent || ''); } catch { /* noop */ }
@@ -318,198 +520,261 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     else if (uaMobile && hasTouch) source = 'physical-device';
     else if (deviceClass === 'desktop' && (rafFn || win)) source = 'physical-device';
     const deviceId = deviceClass; // #611 identity (host-derived label)
-    const rendererId = gl ? 'webgl2' : (deviceClass !== 'unknown' ? 'webgl2-unavailable' : 'unknown');
+    const rendererId = gpuGl ? ('webgl2:' + (glInfo.renderer || 'unspecified')).slice(0, 128) : 'unavailable';
     return {
       source, basis: 'host-reported', attested: false, deviceId, rendererId, deviceClass,
+      rendererAvailable: !!gpuGl,
       ua, platform, language, maxTouchPoints, hardwareConcurrency, deviceMemoryGb,
       signals: { uaMobile, hasTouch, webdriver, headless, softwareGL, glVendor: vs || null, glRenderer: rs || null },
     };
   }
+  function identitySig(id) {
+    return [id.source, id.deviceClass, id.rendererId, id.signals.glRenderer || '', id.signals.glVendor || ''].join('|');
+  }
+  function createPolicyGate() {
+    try {
+      policyGate = createDeviceQaPolicy({
+        id: manifest.id, scenario: manifest.scenario, device: identity.deviceId, renderer: identity.rendererId,
+        minDurationMs: manifest.minDurationMs, minSamples: manifest.minSamples, minCoverage: manifest.minCoverage,
+        metrics: manifest.metrics.map((m) => ({ id: m.id, unit: m.unit, direction: m.direction, limit: m.limit, required: m.required })),
+      });
+    } catch {
+      policyGate = Object.freeze({ evaluate: () => Object.freeze({ status: 'invalid', policyId: manifest.id, attested: false }) });
+    }
+  }
+  function archiveCurrentSegment(reason) {
+    try {
+      const st = collectState();
+      priorSegments.push({
+        segmentSeq, epoch, sessionSeq, identityKey, reason,
+        identity: { source: identity.source, deviceClass: identity.deviceClass, rendererId: identity.rendererId, renderer: glInfo.renderer || null },
+        status: st.classification.status, reasons: st.classification.reasons.slice(),
+        sessionSamples: st.sessionSamples, sessionDurationMs: round(st.sessionObserved, 1),
+        meanFps: round(st.sessionSnap.meanFps, 2), p95Ms: round(st.sessionSnap.p95Ms, 2), p99Ms: round(st.sessionSnap.p99Ms, 2),
+        overBudget: st.sessionSnap.overBudget, coverage: round(st.coverage, 4),
+        activeRenderFrames: activeRenderFramesSession,
+        gaps: { ...gaps },
+        recovery: st.recSnap ? { ...st.recSnap } : null,
+        gpuResolved: gpuResolved, gpuUnknown: gpuUnknown,
+      });
+      if (priorSegments.length > 16) priorSegments.shift();
+    } catch (e) { lastHookError = errText(e); }
+  }
+  function refreshIdentityIfChanged(reason) {
+    try {
+      if (gpuGl && reason === 'periodic') {
+        // 컨텍스트가 살아 있으면 렌더러 문자열을 주기적으로 다시 읽는다(동적 소프트웨어 전환 감지).
+        const info = readGlInfo(gpuGl);
+        glInfo = info;
+      }
+      const next = detectDeviceIdentity();
+      const sig = identitySig(next);
+      if (identityKey === null) {
+        identity = next; identityKey = sig; createPolicyGate();
+        return false;
+      }
+      if (sig === identityKey) { identity = next; return false; }
+      if (!identityConfirmed) {
+        // 첫 실제 render/gl 채택에 의한 잠정 identity 확정 — identity 변경 아님
+        identity = next; identityKey = sig; createPolicyGate();
+        return false;
+      }
+      // 실제 identity 변경(예: WebGL→SwiftShader 전환) → 이전 구간 보존·새 세그먼트
+      archiveCurrentSegment('identity-changed:' + (reason || ''));
+      finalizeGpuQueries('identity-change');
+      resetGpuAggregate();
+      identity = next; identityKey = sig;
+      gaps.identityChanges += 1;
+      gaps.segmentResets += 1;
+      resetSessionCore({ keepGaps: true, keepPrior: true });
+      createPolicyGate();
+      return true;
+    } catch (e) { lastHookError = errText(e); return false; }
+  }
 
-  // ── 구간(프레임 통계) 플러시 ──
+  // ── 세션 초기화 ──
+  function resetSessionCore(opts = {}) {
+    epoch += 1;
+    sessionSeq += 1;
+    segmentSeq += 1;
+    if (!opts.keepPrior) priorSegments = [];
+    frameStats = createDeviceFrameStats({ capacity: T.frameCapacity, budgetMs: T.frameBudgetMs });
+    if (!hist) hist = createIntervalHistogram(T);
+    hist.reset();
+    timingAlign = createDeviceTimingAlign({ capacity: T.gpuCapacity });
+    recovery = createDeviceRecoveryEvidence({ capacity: T.recoveryCapacity, budgetMs: T.recoveryBudgetMs });
+    memoryTrend = createMemoryTrend({
+      blockSize: T.memoryBlockSize,
+      minGrowth: T.memoryMinGrowthBytes,
+      requiredGrowthBlocks: T.memoryRequiredGrowthBlocks,
+      window: { blockCount: T.memoryWindow.blockCount, minNetGrowth: T.memoryWindow.minNetGrowth, minRises: T.memoryWindow.minRises },
+    });
+    memoryContextId = 'darksalt-page-session-' + sessionSeq;
+    memoryEvidence = createDeviceMemoryEvidence({ metric: MEMORY_METRIC_ID, context: memoryContextId });
+    frameIndex = 0; lastTickNow = null;
+    ringCount = 0; flushedSamples = 0; severeDrops = 0; sessionSevereDrops = 0;
+    wallAccum = 0; wallStart = null;
+    if (!opts.keepGaps) gaps = makeZeroGaps();
+    pendingGpuQueries = new Map(); activeGpuQuery = null; gpuTimelineFrame = 0;
+    resetGpuAggregate();
+    renderCpuSum = 0; renderCpuSamples = 0; renderCpuMax = 0;
+    activeIncidents = new Map(); incidentHistory = []; lastIncidentByToken = new Map(); restoreEvents = [];
+    duplicateLostEvents = 0; incidentBeginRejected = 0; incidentFinishRejected = 0;
+    memoryCycle = -1; memoryLastSampleWall = 0; memPendingGap = false;
+    memorySamplesTaken = 0; memoryUnknownCycles = 0; memoryWarmupCycles = 0; memGapCycles = 0; memRejected = 0;
+    lastEvtMono = -1;
+    activeRenderFramesSession = 0; activeRenderAt = null; activeRenderScenario = null; lastRenderNowMs = null;
+    renderByToken = new Map();
+    renderTargetSwitches = 0; renderResumedAfterRestore = 0; renderSwitches = 0;
+    // performance.memory 지원 여부는 정직하게 호스트 환경에서 1회 탐지(없으면 추정하지 않는다).
+    memorySupported = false;
+    try { const pm = perf && perf.memory; if (pm && Number.isFinite(pm.usedJSHeapSize)) memorySupported = true; } catch { memorySupported = false; }
+  }
+
+  // ── 구간(프레임 통계) 플러시 — 세션 누적 histogram은 유지 ──
   function flushFrameSegment() {
     try {
-      const snap = frameStats.snapshot();
-      observedMsAccum += Number.isFinite(snap.observedMs) ? snap.observedMs : 0;
-      accSamples += snap.count || 0;
-      accOverBudget += snap.overBudget || 0;
       frameStats.reset();
+      flushedSamples += ringCount;
+      ringCount = 0;
       severeDrops = 0;
       gaps.segmentResets += 1;
     } catch (e) { lastHookError = errText(e); }
   }
 
-  // ── 컨텍스트 손실/복구 (#614 토큰 결속 증거) ──
-  function updateIncidentHistory(id, endMs, outcome, elapsedMs) {
-    for (let i = incidentHistory.length - 1; i >= 0; i--) {
-      if (incidentHistory[i].id === id) { incidentHistory[i].endMs = endMs; incidentHistory[i].outcome = outcome; incidentHistory[i].elapsedMs = elapsedMs; return; }
-    }
+  // ── 컨텍스트 손실/복구 (캔버스/컨텍스트별 결속 · #614 토큰) ──
+  function activeTokenKey() {
+    return activeRenderCanvasToken ? activeRenderCanvasToken.key : null;
   }
-  function onContextLostEvent() {
+  function isActiveCanvasLost() {
+    const k = activeTokenKey();
+    return !!(k && lostCanvases.has(k));
+  }
+  function onContextLostEvent(canvas, token) {
     try {
+      if (!token) return;
       const t = monoEventMs();
       gaps.contextLost += 1;
-      contextLost = true;
-      flushFrameSegment();
-      lastTickNow = null;
-      invalidateGpu('context-lost');
-      if (activeIncident) { duplicateLostEvents += 1; return; }
+      lostCanvases.set(token.key, { canvasKey: token.key, canvasId: token.id, lostAt: t });
+      const isActiveNow = !!(activeRenderCanvasToken && activeRenderCanvasToken.key === token.key);
+      if (isActiveNow) {
+        flushFrameSegment();
+        lastTickNow = null;
+        memPendingGap = true;
+        if (gpuGl && canvas === activeRenderCanvas) {
+          finalizeGpuQueries('context-lost');
+          resetGpuAggregate();
+        }
+      }
+      const existing = activeIncidents.get(token.key);
+      if (existing) { duplicateLostEvents += 1; return; } // 같은 캔버스 중복 lost는 같은 incident 유지
       const id = 'glctx-e' + epoch + '-i' + (++incidentSeq);
-      let token = null;
-      try { token = recovery.begin(id, t); } catch { token = null; }
-      if (!token) { incidentBeginRejected += 1; return; }
-      activeIncident = { token, id, startMs: t };
-      incidentHistory.push({ id, beginMs: t, endMs: null, outcome: 'active', elapsedMs: null });
-      if (incidentHistory.length > 32) incidentHistory.shift();
+      let rtoken = null;
+      try { rtoken = recovery.begin(id, t); } catch { rtoken = null; }
+      if (!rtoken) { incidentBeginRejected += 1; return; }
+      const inc = {
+        id, canvasKey: token.key, canvasId: token.id, tokenKey: token.key,
+        beginMs: t, eventRestoredMs: null, renderResumedMs: null, endMs: null,
+        outcome: 'active', phase: 'lost', elapsedMs: null, activeAtLoss: isActiveNow, token: rtoken,
+      };
+      activeIncidents.set(token.key, inc);
+      lastIncidentByToken.set(token.key, inc);
+      incidentHistory.push(inc);
+      if (incidentHistory.length > 64) incidentHistory.shift();
     } catch (e) { lastHookError = errText(e); }
   }
-  function onContextRestoredEvent() {
+  function finishIncidentTimeout(inc, endT) {
+    let ok = false;
+    try { ok = recovery.finish(inc.token, endT, 'timeout'); } catch { ok = false; }
+    if (ok) { inc.endMs = endT; inc.outcome = 'timeout'; inc.phase = 'timeout'; inc.elapsedMs = Math.max(0, endT - inc.beginMs); }
+    else incidentFinishRejected += 1;
+    return ok;
+  }
+  function onContextRestoredEvent(canvas, token) {
     try {
+      if (!token) return;
       const t = monoEventMs();
       gaps.contextRestored += 1;
-      contextLost = false;
-      lastTickNow = null;
-      memPendingGap = true;
-      invalidateGpu('context-restored');
-      if (activeIncident) {
-        const elapsed = Math.max(0, t - activeIncident.startMs);
-        let ok = false;
-        if (elapsed >= T.recoveryBudgetMs) {
-          const endT = activeIncident.startMs + T.recoveryBudgetMs;
-          try { ok = recovery.finish(activeIncident.token, endT, 'timeout'); } catch { ok = false; }
-          if (ok) { updateIncidentHistory(activeIncident.id, endT, 'timeout', T.recoveryBudgetMs); gaps.lateRestore += 1; } else incidentFinishRejected += 1;
-        } else {
-          try { ok = recovery.finish(activeIncident.token, t, 'recovered'); } catch { ok = false; }
-          if (ok) updateIncidentHistory(activeIncident.id, t, 'recovered', elapsed); else incidentFinishRejected += 1;
+      lostCanvases.delete(token.key);
+      const isActive = !!(activeRenderCanvasToken && activeRenderCanvasToken.key === token.key);
+      if (isActive) {
+        lastTickNow = null;
+        memPendingGap = true;
+        if (gpuGl && canvas === activeRenderCanvas) {
+          try { if (gpuGl) gpuExt = gpuGl.getExtension(GPU_EXT_NAME) || null; } catch { /* noop */ }
+          finalizeGpuQueries('context-restored');
+          invalidateGpu('context-restored');
+          const info = readGlInfo(gpuGl); glInfo = info;
         }
-        activeIncident = null;
-      } else {
-        gaps.lateRestore += 1;
+        if (running && !isHidden()) scheduleSampler();
       }
-      if (running && !isHidden()) { lastTickNow = null; scheduleSampler(); }
+      const inc = activeIncidents.get(token.key);
+      if (inc && (inc.phase === 'lost' || inc.phase === 'event-restored')) {
+        const elapsed = Math.max(0, t - inc.beginMs);
+        inc.eventRestoredMs = t;
+        if (elapsed >= T.recoveryBudgetMs) {
+          // 이미 예산 초과: 이벤트는 기록하되 복구 성공으로 만들지 않는다
+          finishIncidentTimeout(inc, inc.beginMs + T.recoveryBudgetMs);
+          inc.phase = 'timeout'; inc.outcome = 'timeout';
+          activeIncidents.delete(token.key);
+          gaps.lateRestore += 1;
+        } else {
+          // restored 이벤트는 event-restored로만 기록 — 실제 render 재개는 별도로 기다린다
+          inc.phase = 'event-restored';
+          inc.outcome = 'event-restored';
+          inc.elapsedMs = elapsed;
+        }
+      } else {
+        // 이 캔버스에 활성 incident 없음 — 다른 캔버스의 incident를 절대 완료하지 않는다
+        const last = lastIncidentByToken.get(token.key);
+        if (last && last.outcome === 'timeout') {
+          last.eventRestoredMs = t; last.postTimeoutRestoredMs = t;
+          gaps.lateRestore += 1;
+          restoreEvents.push({ canvasKey: token.key, canvasId: token.id, timeMs: t, outcome: 'late-event-restored' });
+        } else {
+          gaps.orphanRestores += 1;
+          restoreEvents.push({ canvasKey: token.key, canvasId: token.id, timeMs: t, outcome: 'event-restored-no-incident' });
+        }
+        if (restoreEvents.length > 32) restoreEvents.shift();
+      }
+      if (isActive && gpuGl && canvas === activeRenderCanvas) refreshIdentityIfChanged('context-restored');
+      if (isActive && running && !isHidden()) scheduleSampler();
     } catch (e) { lastHookError = errText(e); }
+  }
+  function handleRenderResume(inc, t) {
+    // restored 이벤트(event-restored) 후 실제 게임 render가 재개됐을 때만 복구 완료로 확정한다.
+    if (!inc || inc.phase !== 'event-restored') return;
+    const elapsed = Math.max(0, t - inc.beginMs);
+    if (elapsed >= T.recoveryBudgetMs) {
+      finishIncidentTimeout(inc, inc.beginMs + T.recoveryBudgetMs);
+      inc.phase = 'timeout'; inc.outcome = 'timeout';
+      activeIncidents.delete(inc.tokenKey);
+      gaps.lateRestore += 1;
+      return;
+    }
+    let ok = false;
+    try { ok = recovery.finish(inc.token, t, 'recovered'); } catch { ok = false; }
+    if (ok) {
+      inc.phase = 'recovered'; inc.outcome = 'recovered'; inc.endMs = t; inc.renderResumedMs = t; inc.elapsedMs = elapsed;
+      renderResumedAfterRestore += 1;
+    } else incidentFinishRejected += 1;
+    activeIncidents.delete(inc.tokenKey);
   }
   function stepRecoveryTimeout(now) {
-    if (!activeIncident) return;
+    if (activeIncidents.size === 0) return;
     try {
       const t = monoEventMs(now);
-      if (t - activeIncident.startMs < T.recoveryBudgetMs) return;
-      const endT = activeIncident.startMs + T.recoveryBudgetMs;
-      let ok = false;
-      try { ok = recovery.finish(activeIncident.token, endT, 'timeout'); } catch { ok = false; }
-      if (ok) updateIncidentHistory(activeIncident.id, endT, 'timeout', T.recoveryBudgetMs); else incidentFinishRejected += 1;
-      activeIncident = null;
-    } catch (e) { lastHookError = errText(e); }
-  }
-
-  // ── GPU 타이밍 (#612) — 호스트가 쿼리 수명·disjoint 감지·마감을 소유 ──
-  function stepGpuTiming(dt) {
-    if (!gpuExt || !gl || contextLost) return;
-    try {
-      // 1) 직전 프레임 쿼리 종료
-      if (activeQuery) {
-        try { gl.endQuery(gpuExt.TIME_ELAPSED_EXT); gpuQueriesEnded += 1; } catch { /* noop */ }
-        activeQuery = null;
-      }
-      // 2) GPU_DISJOINT_EXT — 구간 무효화·pending 리셋·gap 집계
-      let disjoint = false;
-      try { disjoint = gl.getParameter(gpuExt.GPU_DISJOINT_EXT) === true; } catch { disjoint = false; }
-      if (disjoint) {
-        gaps.gpuDisjoint += 1;
-        invalidateGpu('disjoint');
-        return; // 이번 틱은 새 쿼리를 시작하지 않는다
-      }
-      // 3) 종료된 쿼리 결과 폴링(등록 순서 유지)
-      if (pendingQueries.size > 0) {
-        const keys = Array.from(pendingQueries.keys()).sort((a, b) => a - b);
-        for (const f of keys) {
-          const pq = pendingQueries.get(f);
-          if (!pq) continue;
-          let available = false;
-          try { available = gl.getQueryParameter(pq.query, gpuExt.QUERY_RESULT_AVAILABLE) === true; } catch { available = false; }
-          if (!available) break;
-          let gpuMs = null;
-          try {
-            const ns = gl.getQueryParameter(pq.query, gpuExt.QUERY_RESULT);
-            if (typeof ns === 'number' && Number.isFinite(ns) && ns >= 0) gpuMs = ns / 1e6;
-          } catch { gpuMs = null; }
-          try { timingAlign.resolve(pq.token, gpuMs, false); } catch { /* noop */ }
-          try { gl.deleteQuery(pq.query); gpuQueriesDeleted += 1; } catch { /* noop */ }
-          pendingQueries.delete(f);
-        }
-      }
-      // 4) 마감 초과 미해결 → unknown으로 확정 (추정값 없음)
-      const cutoff = frameIndex - T.gpuDeadlineFrames;
-      if (cutoff >= 0) {
-        let drained = [];
-        try { drained = timingAlign.drainThrough(cutoff); } catch { drained = []; }
-        if (drained.length) {
-          for (const e of drained) {
-            const pq = pendingQueries.get(e.frame);
-            if (pq) {
-              try { gl.deleteQuery(pq.query); gpuQueriesDeleted += 1; } catch { /* noop */ }
-              pendingQueries.delete(e.frame);
-            }
-            if (e.disjoint) { gpuDisjointResults += 1; }
-            else if (e.gpuMs === null) { gpuUnknown += 1; }
-            else {
-              gpuResolved += 1;
-              gpuMsSum += e.gpuMs;
-              gpuMsSamples.push(e.gpuMs);
-              if (gpuMsSamples.length > 600) gpuMsSum -= gpuMsSamples.shift(); // 유지 창과 합계 동기화
-            }
-          }
-        }
-      }
-      // 5) 현재 프레임 토큰 등록 + 쿼리 시작
-      if (dt !== null && dt >= 0) {
-        let token = null;
-        try { token = timingAlign.register(frameIndex, dt); } catch { token = null; }
-        if (!token) { gpuRegisterRejected += 1; return; }
-        let q = null;
-        try { q = gl.createQuery(); } catch { q = null; }
-        if (!q) { try { timingAlign.resolve(token, null, false); } catch { /* noop */ } return; }
-        gpuQueriesCreated += 1;
-        try {
-          gl.beginQuery(gpuExt.TIME_ELAPSED_EXT, q);
-          gpuQueriesBegun += 1;
-          activeQuery = { query: q, frame: frameIndex };
-          pendingQueries.set(frameIndex, { query: q, token, ended: false });
-        } catch {
-          try { gl.deleteQuery(q); gpuQueriesDeleted += 1; } catch { /* noop */ }
-          try { timingAlign.resolve(token, null, false); } catch { /* noop */ }
-        }
+      for (const [tokKey, inc] of [...activeIncidents]) {
+        if (t - inc.beginMs < T.recoveryBudgetMs) continue;
+        finishIncidentTimeout(inc, inc.beginMs + T.recoveryBudgetMs);
+        activeIncidents.delete(tokKey);
       }
     } catch (e) { lastHookError = errText(e); }
-  }
-  function gpuSummaryRaw() {
-    const n = gpuMsSamples.length;
-    let meanMsRaw = null, p95Raw = null, maxRaw = null;
-    if (n > 0) {
-      meanMsRaw = gpuMsSum / n;
-      const sorted = gpuMsSamples.slice().sort((a, b) => a - b);
-      p95Raw = sorted[Math.ceil(n * 0.95) - 1];
-      maxRaw = sorted[n - 1];
-    }
-    let note;
-    if (!gl) note = 'WebGL2 컨텍스트를 찾지 못함 — GPU 시간 unknown(추정값 없음).';
-    else if (!gpuExt) note = GPU_EXT_NAME + ' 미지원(예: iOS Safari) — GPU 시간은 측정하지 않으며 추정값을 넣지 않는다.';
-    else note = GPU_EXT_NAME + ' 사용 — GPU_DISJOINT_EXT 구간은 무효화하고, 기한 내 결과 없음은 unknown으로 집계(추정 없음).';
-    return {
-      supported: !!gpuExt, source: gpuExt ? GPU_EXT_NAME : null, glContextFound: !!gl,
-      queries: { created: gpuQueriesCreated, begun: gpuQueriesBegun, ended: gpuQueriesEnded, deleted: gpuQueriesDeleted },
-      resolved: gpuResolved, unknown: gpuUnknown, disjointResults: gpuDisjointResults,
-      disjointEvents: gaps.gpuDisjoint, invalidatedPending: gpuInvalidatedPending, pendingResets: gpuPendingResets,
-      registerRejected: gpuRegisterRejected, pendingNow: pendingQueries.size, deadlineFrames: T.gpuDeadlineFrames,
-      meanMsRaw, p95Raw, maxRaw,
-      meanMs: round(meanMsRaw, 2), p95Ms: round(p95Raw, 2), maxMs: round(maxRaw, 2),
-      note,
-    };
   }
 
   // ── 메모리 추세 (#613) ──
   function stepMemoryCycle(now) {
-    if (!memorySupported || contextLost) return;
+    if (!memorySupported || isActiveCanvasLost()) return;
     try {
       const wall = visibleWallMs(now);
       if (memoryCycle < 0) {
@@ -553,22 +818,53 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
   }
   const MEMORY_NOTE = 'no-suspect-observed ≠ leak-free — 누수 없음의 증명이 아니다. 강제 GC 없는 주기 표본(비교 가능성 한계).';
 
+  // ── 렌더 증거 ──
+  function buildRenderEvidence(now) {
+    const t = now === undefined ? nowMs() : now;
+    const ageMs = lastRenderNowMs === null ? null : Math.max(0, t - lastRenderNowMs);
+    const activeLost = isActiveCanvasLost();
+    const activeRender = activeRenderFramesSession > 0;
+    const activeNow = !!(activeRender && ageMs !== null && ageMs <= T.renderStaleMs && !activeLost);
+    const rendererLabel = gpuGl ? (glInfo.renderer || 'webgl2-unspecified') : 'unavailable';
+    const scenario = activeRenderScenario;
+    const scenarioKnown = DEVQA_GAME_SCENARIOS.includes(scenario);
+    return {
+      source: 'game-render-entry-bridge',
+      activeRender, activeNow, activeRenderFrames: activeRenderFramesSession, totalActiveRenderFrames: activeRenderFramesTotal,
+      lastRenderAgeMs: ageMs === null ? null : Math.round(ageMs),
+      scenario, scenarioKnown, scenariosObserved: [...new Set([...renderByToken.values()].map((r) => r.scenario).filter(Boolean))],
+      runId: 'darksalt-run-e' + epoch + '-s' + sessionSeq,
+      build: buildId,
+      renderer: rendererLabel, rendererAvailable: !!gpuGl,
+      canvasId: activeRenderCanvasToken ? activeRenderCanvasToken.id : null,
+      canvasKey: activeRenderCanvasToken ? activeRenderCanvasToken.key : null,
+      renderTargetSwitches, renderSwitches, renderResumedAfterRestore,
+      identityChanges: gaps.identityChanges,
+    };
+  }
+
   // ── 분류·보고 ──
-  function collectState() {
-    const snap = frameStats.snapshot();
-    const count = snap.count || 0;
-    const observedNow = Number.isFinite(snap.observedMs) ? snap.observedMs : 0;
-    const sessionObserved = observedMsAccum + observedNow;
-    const wall = visibleWallMs();
+  function collectState(nowArg) {
+    const now = nowArg === undefined ? nowMs() : nowArg;
+    const windowSnap = frameStats.snapshot();
+    const windowCount = windowSnap.count || 0;
+    const sessionSnap = hist.snapshot();
+    const sessionSamples = sessionSnap.count;
+    const sessionObserved = sessionSnap.sum;
+    const wall = visibleWallMs(now);
     const coverage = wall > 0 ? Math.min(1, sessionObserved / wall) : 0;
-    const durationMs = Math.max(0, Math.round(observedNow));
+    const durationMs = Math.max(0, Math.round(sessionObserved));
+    const droppedFromRing = Math.max(0, sessionSamples - flushedSamples - ringCount);
     const gpu = gpuSummaryRaw();
     const memEv = memorySupported ? memoryEvidence.snapshot() : null;
+    const render = buildRenderEvidence(now);
+    let recSnap = null;
+    try { recSnap = recovery.snapshot(); } catch { recSnap = null; }
     const rawValues = {
-      meanFps: count > 0 && snap.meanFps != null ? snap.meanFps : null,
-      p95FrameMs: count > 0 && snap.p95Ms != null ? snap.p95Ms : null,
-      p99FrameMs: count > 0 && snap.p99Ms != null ? snap.p99Ms : null,
-      overBudgetRatio: count > 0 ? snap.overBudget / count : null,
+      meanFps: sessionSamples > 0 && sessionSnap.meanFps != null ? sessionSnap.meanFps : null,
+      p95FrameMs: sessionSamples > 0 && sessionSnap.p95Ms != null ? sessionSnap.p95Ms : null,
+      p99FrameMs: sessionSamples > 0 && sessionSnap.p99Ms != null ? sessionSnap.p99Ms : null,
+      overBudgetRatio: sessionSamples > 0 ? sessionSnap.overBudget / sessionSamples : null,
       gpuMeanMs: gpu.resolved > 0 ? gpu.meanMsRaw : null,
       memorySuspectBlocks: memEv ? memEv.suspect : null,
     };
@@ -577,7 +873,7 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     try {
       gateResult = policyGate.evaluate({
         policyId: manifest.id, scenario: manifest.scenario, device: identity.deviceId, renderer: identity.rendererId,
-        source: identity.source, durationMs, samples: count, coverage, metrics: evidenceMetrics,
+        source: identity.source, durationMs, samples: sessionSamples, coverage, metrics: evidenceMetrics,
       });
     } catch { /* fail closed */ }
     let ev608 = Object.freeze({ status: 'invalid', attested: false });
@@ -588,12 +884,66 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
         metrics: manifest.metrics.filter((m) => m.required).map((m) => ({ id: m.id, value: rawValues[m.id] === undefined ? null : rawValues[m.id], limit: m.limit, direction: m.direction })),
       });
     } catch { /* fail closed */ }
-    return { snap, count, observedNow, sessionObserved, wall, coverage, durationMs, gpu, memEv, rawValues, gateResult, ev608 };
+    const classification = deriveClassification({
+      gateResult, sessionSamples, durationMs, coverage, render, recSnap, rawValues,
+    });
+    return {
+      now, windowSnap, windowCount, sessionSnap, sessionSamples, sessionObserved, wall, coverage, durationMs,
+      droppedFromRing, gpu, memEv, rawValues, gateResult, ev608, recSnap, render, classification,
+    };
+  }
+
+  function deriveClassification({ gateResult, sessionSamples, durationMs, coverage, render, recSnap, rawValues }) {
+    const reasons = [];
+    const add = (r) => { if (r && !reasons.includes(r)) reasons.push(r); };
+    let status = gateResult.status;
+    const integrity = [];
+    // 렌더/증거 무결성 사유를 먼저 기록한다 — 대표 reason은 'no-active-render' 등 핵심 사유가 된다.
+    if (!render.activeRender) { add('no-active-render'); integrity.push('no-active-render'); }
+    else if (!render.activeNow) { add('render-stale'); integrity.push('render-stale'); }
+    if (!render.rendererAvailable || render.renderer === 'unavailable') { add('renderer-unavailable'); integrity.push('renderer-unavailable'); }
+    if (!render.scenarioKnown) { add('scenario-unknown'); integrity.push('scenario-unknown'); }
+    if (priorSegments.length > 0 || gaps.identityChanges > 0) { add('identity-changed'); integrity.push('identity-changed'); }
+    if (recSnap && recSnap.active > 0) { add('recovery-active'); integrity.push('recovery-active'); }
+    if (gaps.gpuDisjoint > 0) { add('gpu-disjoint-invalidated'); integrity.push('gpu-disjoint-invalidated'); }
+    const activeRecoveryFailure = incidentHistory.some((i) => i.activeAtLoss && i.outcome === 'timeout');
+    if (activeRecoveryFailure) { status = 'fail'; add('recovery-timeout'); }
+    else if (recSnap && (recSnap.timedOut > 0 || recSnap.overBudget > 0)) add('recovery-timeout-inactive');
+    if (gaps.lateRestore > 0) add('late-restore');
+    // 게이트가 incomplete/fail인 이유를 세부 기록
+    if (gateResult.status === 'incomplete' || gateResult.status === 'fail') {
+      if ((gateResult.missing || 0) > 0) add('required-metric-missing');
+      if ((gateResult.failed || 0) > 0) add('metric-limit-failed');
+      if (durationMs < manifest.minDurationMs) add('duration-below-min');
+      if (sessionSamples < manifest.minSamples) add('samples-below-min');
+      if (coverage < manifest.minCoverage) add('coverage-below-min');
+      if (identity.source !== 'physical-device') add('source-' + identity.source);
+    }
+    if (status === 'reported-pass' && integrity.length > 0) status = 'incomplete';
+    if (status === 'reported-pass' && reasons.length > 0) status = 'incomplete';
+    const priorIssues = priorSegments.map((s) => ({
+      segment: s.segmentSeq, identity: s.identity, status: s.status, reasons: s.reasons,
+      sessionSamples: s.sessionSamples, sessionDurationMs: s.sessionDurationMs,
+      gaps: s.gaps, recovery: s.recovery,
+    }));
+    return {
+      ...gateResult,
+      status,
+      reason: reasons[0] || null,
+      reasons,
+      integrityProblems: integrity,
+      identityChanged: priorSegments.length > 0 || gaps.identityChanges > 0,
+      priorIssues,
+      evidence: {
+        activeRenderFrames: render.activeRenderFrames, activeNow: render.activeNow, renderer: render.renderer,
+        scenario: render.scenario, build: render.build, runId: render.runId,
+      },
+    };
   }
 
   function buildReport() {
     const st = collectState();
-    const { snap, count, sessionObserved, coverage, durationMs, gpu, memEv, rawValues, gateResult, ev608 } = st;
+    const { windowSnap, windowCount, sessionSnap, sessionSamples, sessionObserved, coverage, durationMs, droppedFromRing, gpu, memEv, rawValues, recSnap, render, classification, ev608 } = st;
     let viewport = { width: null, height: null, dpr: null };
     try {
       viewport = {
@@ -602,16 +952,14 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
         dpr: Number.isFinite(E.devicePixelRatio) ? E.devicePixelRatio : (Number.isFinite(win.devicePixelRatio) ? win.devicePixelRatio : null),
       };
     } catch { /* noop */ }
-    let canvasMeta = { id: activeCanvas && activeCanvas.id ? String(activeCanvas.id) : null, width: null, height: null };
+    let canvasMeta = { id: activeRenderCanvas && activeRenderCanvas.id ? String(activeRenderCanvas.id) : null, width: null, height: null };
     try {
-      if (activeCanvas) {
-        const r = typeof activeCanvas.getBoundingClientRect === 'function' ? activeCanvas.getBoundingClientRect() : null;
-        canvasMeta.width = Math.round((r && Number.isFinite(r.width) ? r.width : activeCanvas.width) || 0) || null;
-        canvasMeta.height = Math.round((r && Number.isFinite(r.height) ? r.height : activeCanvas.height) || 0) || null;
+      if (activeRenderCanvas) {
+        const r = typeof activeRenderCanvas.getBoundingClientRect === 'function' ? activeRenderCanvas.getBoundingClientRect() : null;
+        canvasMeta.width = Math.round((r && Number.isFinite(r.width) ? r.width : activeRenderCanvas.width) || 0) || null;
+        canvasMeta.height = Math.round((r && Number.isFinite(r.height) ? r.height : activeRenderCanvas.height) || 0) || null;
       }
     } catch { /* noop */ }
-    let recSnap = null;
-    try { recSnap = recovery.snapshot(); } catch { recSnap = null; }
     const memoryReport = memorySupported
       ? {
         supported: true, source: 'performance.memory.usedJSHeapSize', unit: 'bytes', leakFreeCertified: false,
@@ -628,16 +976,22 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     const notes = [
       'physical-device(source)는 host-reported 추정이며 하드웨어 증명(attested)이 아니다. UA·터치·렌더러 문자열은 위조·에뮬레이션될 수 있다.',
       '프레임 간격은 requestAnimationFrame 발화 간격(performance.now)이며 실제 디스플레이 스캔아웃이나 CPU/GPU 실행 시간이 아니다.',
+      'GPU 타이밍은 게임 render 진입점의 beginRender/endRender(실제 render begin/end)에서만 owner 쿼리로 계측하며 rAF 틱 사이에 쿼리를 열지 않는다. 훅은 캔버스 getContext()를 호출하지 않는다.',
+      '정책 판정은 window가 아니라 세션 누적(histogram) 기준이다. windowFps/windowSamples는 최근 링버퍼(밀려난 샘플 droppedFromRing 분리)이고 sessionSamples/sessionDurationMs와 분리된다.',
+      'reported-pass는 활성 게임 render 증거(activeRenderFrames>0·신선한 마지막 render·renderer 사용 가능·알려진 시나리오)가 있을 때만 가능하다. 없으면 incomplete(reason:no-active-render).',
+      'restored 이벤트는 event-restored로만 기록하며 실제 render 재개(render-resumed)와 구분한다. 캔버스/컨텍스트별로 incident를 분리해 다른 캔버스의 restored가 incident를 완료하지 않는다.',
       gpu.note,
       '메모리: ' + (memorySupported ? MEMORY_NOTE : 'performance.memory 미지원 — 측정 불가(추정 없음). ' + MEMORY_NOTE),
       '정책 임계값·필수 manifest는 훅 소스의 동결된 DEVQA_TRUSTED_POLICY에서만 온다(URL·증거 자가 선언 불가).',
-      '경량 DEVQA 배지는 ?devqa=1 또는 콘솔 installDeviceQaHook(globalThis,{force:true})로만 표시되며 일반 화면에는 나타나지 않는다.',
+      '경량 DEVQA 배지는 ?devqa=1 또는 콘솔 installDeviceQaHook(globalThis,{force:true})로만 표시되며 일반 화면에는 나타나지 않는다. identity는 동적 재확인되며 변경 시 새 세그먼트를 시작한다.',
     ];
     const metricsReport = manifest.metrics.map((m) => {
       const v = rawValues[m.id];
       const has = typeof v === 'number' && Number.isFinite(v);
       return { id: m.id, unit: m.unit, direction: m.direction, limit: m.limit, required: m.required, value: has ? round(v, 4) : null, pass: has ? (m.direction === 'min' ? v >= m.limit : v <= m.limit) : null };
     });
+    const sessionMeanFps = round(sessionSnap.meanFps, 2);
+    const sessionLow1 = round(sessionSnap.low1Fps, 2);
     const report = {
       schema: DEVQA_REPORT_SCHEMA,
       generatedAt: (() => { try { return new Date().toISOString(); } catch { return null; } })(),
@@ -645,10 +999,14 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       hostReported: true,
       attested: false,
       session: {
-        epoch, sessionId: memoryContextId || ('darksalt-page-session-' + sessionSeq), running,
-        durationMs, samples: count, coverage: round(coverage, 4),
-        sessionSamples: accSamples + count, sessionObservedMs: round(sessionObserved, 1), visibleWallMs: round(st.wall, 1),
-        frameIndex,
+        epoch, sessionSeq, segmentSeq, sessionId: memoryContextId || ('darksalt-page-session-' + sessionSeq),
+        running, started,
+        windowFps: round(windowSnap.meanFps, 2), windowSamples: windowCount, windowObservedMs: round(windowSnap.observedMs, 1),
+        sessionDurationMs: round(sessionObserved, 1), sessionSamples, sessionFps: sessionMeanFps, sessionOverBudget: sessionSnap.overBudget,
+        durationMs, samples: sessionSamples, coverage: round(coverage, 4), sessionCoverage: round(coverage, 4),
+        visibleWallMs: round(st.wall, 1), sessionObservedMs: round(sessionObserved, 1),
+        droppedFromRing, flushedSamples, ringCapacity: T.frameCapacity, ringSamples: ringCount,
+        frameIndex, identityChanged: classification.identityChanged, priorSegmentCount: priorSegments.length,
       },
       device: {
         source: identity.source, basis: 'host-reported', attested: false,
@@ -656,7 +1014,8 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
         deviceClass: identity.deviceClass, ua: identity.ua, platform: identity.platform, language: identity.language,
         maxTouchPoints: identity.maxTouchPoints, hardwareConcurrency: identity.hardwareConcurrency, deviceMemoryGb: identity.deviceMemoryGb,
         viewport, canvas: canvasMeta,
-        webgl: { context: gl ? 'webgl2' : 'unavailable', vendor: glInfo.vendor, renderer: glInfo.renderer },
+        renderer: render.renderer, rendererAvailable: render.rendererAvailable, rendererId: identity.rendererId,
+        webgl: { context: gpuGl ? 'webgl2' : 'unavailable', vendor: glInfo.vendor, renderer: glInfo.renderer },
         heuristic: { ...identity.signals },
       },
       policy: {
@@ -665,33 +1024,64 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
         trustedSource: 'hook-source-frozen-manifest', attested: false,
         metrics: manifest.metrics.map((m) => ({ id: m.id, unit: m.unit, direction: m.direction, limit: m.limit, required: m.required })),
       },
-      classification: { ...gateResult },
+      render,
+      classification: { ...classification },
       evidenceClassification: { ...ev608 },
       metrics: metricsReport,
       frameTiming: {
         budgetMs: round(T.frameBudgetMs, 3),
-        samples: count,
-        meanFps: round(snap.meanFps, 2),
-        low1Fps: round(snap.low1Fps, 2),
-        meanIntervalMs: count > 0 ? round(snap.observedMs / count, 3) : null,
-        p95Ms: round(snap.p95Ms, 2),
-        p99Ms: round(snap.p99Ms, 2),
-        maxMs: round(snap.maxMs, 2),
-        observedMs: round(snap.observedMs, 1),
-        frameDrops: snap.overBudget || 0,
-        overBudget: snap.overBudget || 0,
-        overBudgetPct: count > 0 ? round((snap.overBudget / count) * 100, 2) : 0,
+        // top-level = 현재 window(최근 링버퍼) — 하위 window/session과 혼용하지 않는다
+        samples: windowCount,
+        meanFps: round(windowSnap.meanFps, 2),
+        low1Fps: round(windowSnap.low1Fps, 2),
+        meanIntervalMs: windowCount > 0 ? round(windowSnap.observedMs / windowCount, 3) : null,
+        p95Ms: round(windowSnap.p95Ms, 2),
+        p99Ms: round(windowSnap.p99Ms, 2),
+        maxMs: round(windowSnap.maxMs, 2),
+        observedMs: round(windowSnap.observedMs, 1),
+        frameDrops: windowSnap.overBudget || 0,
+        overBudget: windowSnap.overBudget || 0,
+        overBudgetPct: windowCount > 0 ? round((windowSnap.overBudget / windowCount) * 100, 2) : 0,
         severeDrops,
-        session: { samples: accSamples + count, observedMs: round(sessionObserved, 1), overBudget: accOverBudget + (snap.overBudget || 0), coverage: round(coverage, 4), durationMs },
+        window: {
+          samples: windowCount,
+          meanFps: round(windowSnap.meanFps, 2),
+          low1Fps: round(windowSnap.low1Fps, 2),
+          p95Ms: round(windowSnap.p95Ms, 2),
+          p99Ms: round(windowSnap.p99Ms, 2),
+          maxMs: round(windowSnap.maxMs, 2),
+          overBudget: windowSnap.overBudget || 0,
+          observedMs: round(windowSnap.observedMs, 1),
+          capacity: T.frameCapacity,
+        },
+        session: {
+          samples: sessionSamples,
+          durationMs: round(sessionObserved, 1),
+          observedMs: round(sessionObserved, 1),
+          meanFps: sessionMeanFps,
+          low1Fps: sessionLow1,
+          p95Ms: round(sessionSnap.p95Ms, 2),
+          p99Ms: round(sessionSnap.p99Ms, 2),
+          maxMs: round(sessionSnap.maxMs, 2),
+          overBudget: sessionSnap.overBudget || 0,
+          overBudgetRatio: sessionSamples > 0 ? round((sessionSnap.overBudget || 0) / sessionSamples, 4) : null,
+          severeDrops: sessionSevereDrops,
+          coverage: round(coverage, 4),
+          droppedFromRing,
+        },
+        droppedFromRing,
         gaps: { ...gaps },
-        note: 'rAF presentation interval(performance.now) — display scanout/CPU/GPU time 아님 · budgetMs=60Hz 예산+0.5ms 계측 허용 오차',
+        note: 'rAF presentation interval(performance.now) — display scanout/CPU/GPU time 아님 · budgetMs=60Hz 예산+0.5ms 계측 허용 오차 · window=최근 링버퍼, session=세션 누적(정책 판정 기준)',
       },
       gpuTiming: {
         supported: gpu.supported, source: gpu.source, glContextFound: gpu.glContextFound,
         samples: gpu.resolved, resolved: gpu.resolved, unknown: gpu.unknown, disjointResults: gpu.disjointResults,
         disjointEvents: gpu.disjointEvents, invalidatedPending: gpu.invalidatedPending, pendingResets: gpu.pendingResets,
-        registerRejected: gpu.registerRejected, pendingNow: gpu.pendingNow, deadlineFrames: gpu.deadlineFrames,
-        meanMs: gpu.meanMs, p95Ms: gpu.p95Ms, maxMs: gpu.maxMs, queries: gpu.queries, note: gpu.note,
+        registerRejected: gpu.registerRejected, externalQuerySkips: gpu.externalQuerySkips,
+        pendingNow: gpu.pendingNow, activeQuery: gpu.activeQuery, deadlineFrames: gpu.deadlineFrames,
+        queries: gpu.queries,
+        renderCpu: gpu.renderCpu,
+        meanMs: gpu.meanMs, p95Ms: gpu.p95Ms, maxMs: gpu.maxMs, note: gpu.note,
       },
       memory: memoryReport,
       recovery: {
@@ -700,10 +1090,23 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
         interrupted: recSnap ? recSnap.interrupted : 0, timedOut: recSnap ? recSnap.timedOut : 0,
         overBudget: recSnap ? recSnap.overBudget : 0, maxMs: recSnap ? recSnap.maxMs : null,
         contextLostEvents: gaps.contextLost, contextRestoredEvents: gaps.contextRestored,
-        lateRestore: gaps.lateRestore, duplicateLostEvents, beginRejected: incidentBeginRejected, finishRejected: incidentFinishRejected,
+        lateRestore: gaps.lateRestore, orphanRestores: gaps.orphanRestores,
+        duplicateLostEvents, beginRejected: incidentBeginRejected, finishRejected: incidentFinishRejected,
         budgetMs: T.recoveryBudgetMs,
-        incidents: incidentHistory.slice(-16).map((i) => ({ ...i })),
+        incidents: incidentHistory.slice(-16).map((i) => ({
+          id: i.id, canvasKey: i.canvasKey, canvasId: i.canvasId, beginMs: i.beginMs,
+          eventRestoredMs: i.eventRestoredMs, renderResumedMs: i.renderResumedMs, endMs: i.endMs,
+          outcome: i.outcome, phase: i.phase, elapsedMs: i.elapsedMs, activeAtLoss: i.activeAtLoss,
+        })),
+        restoreEvents: restoreEvents.slice(-16).map((e) => ({ ...e })),
+        note: 'restored 이벤트는 event-restored로만 기록되며 실제 render 재개(render-resumed)와 구분된다. 캔버스/컨텍스트별로 incident를 분리한다.',
       },
+      priorSegments: priorSegments.map((s) => ({
+        segmentSeq: s.segmentSeq, epoch: s.epoch, sessionSeq: s.sessionSeq, identityKey: s.identityKey, reason: s.reason,
+        identity: s.identity, status: s.status, reasons: s.reasons, sessionSamples: s.sessionSamples, sessionDurationMs: s.sessionDurationMs,
+        meanFps: s.meanFps, p95Ms: s.p95Ms, p99Ms: s.p99Ms, overBudget: s.overBudget, coverage: s.coverage,
+        activeRenderFrames: s.activeRenderFrames, gaps: s.gaps, recovery: s.recovery,
+      })),
       gaps: { ...gaps },
       lastHookError,
       notes,
@@ -777,14 +1180,14 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     if (destroyed || !running) return;
     if (isHidden() || suspendedHidden) return;
     const now = nowMs();
-    if (contextLost) {
+    if (isActiveCanvasLost()) {
       lastTickNow = null;
       stepRecoveryTimeout(now);
       if (badgeRoot && now - lastUiUpdate >= 250) { lastUiUpdate = now; updateBadge(); }
       return;
     }
     frameIndex += 1;
-    // 1) 프레임 간격 (#609)
+    // 1) 프레임 간격 (#609) — window 링 + 세션 누적 histogram
     let dt = null;
     if (lastTickNow !== null) {
       const d = now - lastTickNow;
@@ -798,20 +1201,29 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
         gaps.stallGaps += 1;
         dt = null;
       } else if (dt >= 0.001) {
+        let ok = false;
         try {
-          const ok = frameStats.record(frameIndex, dt);
-          if (ok && dt > T.frameBudgetMs * 2) severeDrops += 1;
+          ok = frameStats.record(frameIndex, dt);
         } catch (e) { lastHookError = errText(e); }
+        if (ok) {
+          ringCount = Math.min(T.frameCapacity, ringCount + 1);
+          try { hist.record(dt); } catch { /* noop */ }
+          if (dt > T.frameBudgetMs * 2) { severeDrops += 1; sessionSevereDrops += 1; }
+        }
       }
     }
     lastTickNow = now;
-    // 2) GPU 타이밍 (#612) · 3) 메모리 (#613) · 4) 복구 타임아웃 (#614)
-    stepGpuTiming(dt);
+    // 2) GPU 타이밍 (#612) — disjoint 확인 + 종료된 owner 쿼리 결과 폴링/마감(새 쿼리는 beginRender에서만)
+    checkDisjoint();
+    pollGpuQueries();
+    // 3) 메모리 (#613) · 4) 복구 타임아웃 (#614)
     stepMemoryCycle(now);
     stepRecoveryTimeout(now);
-    // 5) 캔버스/컨텍스트 재발견 (던전 캔버스는 동적 생성)
+    // 5) 캔버스 재발견 (던전 캔버스는 동적 생성)
     if (frameIndex % 30 === 0) discoverTargets();
-    // 6) 배지 UI 갱신(스로틀)
+    // 6) identity/렌더러 주기 재확인 (동적 WebGL/SwiftShader 전환 감지)
+    if (frameIndex % T.identityRecheckFrames === 0) refreshIdentityIfChanged('periodic');
+    // 7) 배지 UI 갱신(스로틀)
     if (badgeRoot && now - lastUiUpdate >= 250) { lastUiUpdate = now; updateBadge(); }
   }
 
@@ -824,6 +1236,7 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
         flushFrameSegment();
         gaps.visibilityHidden += 1;
         lastTickNow = null;
+        finalizeGpuQueries('visibility-hidden');
         if (samplerId != null && cafFn) { try { cafFn(samplerId); } catch { /* noop */ } samplerId = null; }
       } else {
         if (!suspendedHidden) return;
@@ -836,17 +1249,108 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     } catch (e) { lastHookError = errText(e); }
   }
 
+  // ── 게임 render 진입점 브리지 ──
+  // beginRender(meta): 실제 render 시작 직전 호출. meta = { canvas, gl, scenario }
+  // endRender(ticket): 실제 render 종료 직후 호출. 훅이 소유한 쿼리만 end→(나중에)delete 1회.
+  function beginRender(meta) {
+    try {
+      if (destroyed) return null;
+      const m = meta || {};
+      const now = nowMs();
+      const canvas = m.canvas || null;
+      if (canvas) bindCanvas(canvas);
+      const token = canvas ? tokenForCanvas(canvas) : null;
+
+      let glChanged = false;
+      if (m.gl !== undefined) glChanged = adoptGl(m.gl || null, canvas);
+      if (glChanged) refreshIdentityIfChanged('gl-adopted');
+
+      if (token && lostCanvases.has(token.key)) return { noQuery: true };
+
+      if (!running) return { noQuery: true };
+
+      // 활성 render 증거 (게임 render 진입점에서만)
+      const scenario = typeof m.scenario === 'string' && m.scenario ? m.scenario.slice(0, 64) : 'unknown';
+      const rendererLabel = gpuGl ? (glInfo.renderer || 'webgl2-unspecified') : 'unavailable';
+      const prevKey = activeRenderCanvasToken ? activeRenderCanvasToken.key : null;
+      if (token) {
+        if (prevKey && prevKey !== token.key) { renderTargetSwitches += 1; }
+        let rrec = renderByToken.get(token.key);
+        if (!rrec) { rrec = { canvasKey: token.key, canvasId: token.id, activeRenderFrames: 0, lastRenderAt: null, scenario: null, renderer: null }; renderByToken.set(token.key, rrec); }
+        rrec.activeRenderFrames += 1; rrec.lastRenderAt = now; rrec.scenario = scenario; rrec.renderer = rendererLabel;
+        activeRenderCanvas = canvas;
+        activeRenderCanvasToken = token;
+      }
+      if (activeRenderScenario !== scenario) {
+        if (activeRenderScenario !== null) renderSwitches += 1;
+        activeRenderScenario = scenario;
+      }
+      activeRenderFramesSession += 1; activeRenderFramesTotal += 1;
+      activeRenderAt = now; lastRenderNowMs = now;
+      if (gpuGl && !identityConfirmed) identityConfirmed = true;
+
+      // restored 이벤트 후 실제 render 재개 → 복구 완료 확정
+      if (token) {
+        const inc = activeIncidents.get(token.key);
+        if (inc) handleRenderResume(inc, monoEventMs(now));
+      }
+
+      // GPU owner 쿼리 begin (실제 render begin에서만)
+      if (!gpuGl || !gpuExt) return { noQuery: true };
+      if (activeGpuQuery) finalizeGpuQueries('overlap'); // 방어: 이전 프레임 end 누락 시 owner 정리
+      if (checkDisjoint()) return { noQuery: true };
+      if (externalQueryActive()) { gpuExternalSkips += 1; return { noQuery: true }; }
+      let q = null;
+      try { q = gpuGl.createQuery(); } catch { q = null; }
+      if (!q) return { noQuery: true };
+      try {
+        gpuGl.beginQuery(gpuExt.TIME_ELAPSED_EXT, q);
+      } catch {
+        try { gpuGl.deleteQuery(q); } catch { /* noop */ }
+        gpuQueriesAborted += 1; // 생성 실패는 created/ended/deleted 불변식에 넣지 않는다
+        return { noQuery: true };
+      }
+      gpuQueriesCreated += 1; gpuQueriesBegun += 1;
+      activeGpuQuery = { query: q, startedAt: now, canvasKey: token ? token.key : null };
+      return { queryOwned: true, query: q };
+    } catch (e) { lastHookError = errText(e); return null; }
+  }
+  function endRender(ticket) {
+    try {
+      if (!ticket || !ticket.queryOwned) return;
+      if (!activeGpuQuery || activeGpuQuery.query !== ticket.query) return;
+      const aq = activeGpuQuery; activeGpuQuery = null;
+      const now = nowMs();
+      try { if (gpuGl && gpuExt) gpuGl.endQuery(gpuExt.TIME_ELAPSED_EXT); } catch { /* noop */ }
+      gpuQueriesEnded += 1; // owner 논리 수명: end 시도 1회로 계상(불변식 created===ended===deleted 유지)
+      const cpuMs = Math.max(0, now - aq.startedAt);
+      renderCpuSum += cpuMs; renderCpuSamples += 1; if (cpuMs > renderCpuMax) renderCpuMax = cpuMs;
+      gpuTimelineFrame += 1;
+      let tkn = null;
+      try { tkn = timingAlign.register(gpuTimelineFrame, cpuMs); } catch { tkn = null; }
+      if (!tkn) {
+        try { if (gpuGl) gpuGl.deleteQuery(aq.query); } catch { /* noop */ }
+        gpuQueriesDeleted += 1; gpuRegisterRejected += 1;
+        return;
+      }
+      pendingGpuQueries.set(gpuTimelineFrame, { query: aq.query, token: tkn, frame: gpuTimelineFrame });
+    } catch (e) { lastHookError = errText(e); }
+  }
+
   // ── 배지 UI ──
-  function quickStats() {
-    const st = collectState();
+  function quickStats(st0) {
+    const st = st0 || collectState();
     return {
-      status: st.gateResult.status, samples: st.count, meanFps: round(st.snap.meanFps, 1), low1Fps: round(st.snap.low1Fps, 1),
-      p95Ms: round(st.snap.p95Ms, 1), p99Ms: round(st.snap.p99Ms, 1), observedMs: round(st.snap.observedMs, 0),
-      overBudget: st.snap.overBudget || 0, coverage: round(st.coverage, 3), durationMs: st.durationMs,
+      status: st.classification.status, samples: st.windowCount, meanFps: round(st.windowSnap.meanFps, 1), low1Fps: round(st.windowSnap.low1Fps, 1),
+      p95Ms: round(st.windowSnap.p95Ms, 1), p99Ms: round(st.windowSnap.p99Ms, 1), observedMs: round(st.windowSnap.observedMs, 0),
+      overBudget: st.windowSnap.overBudget || 0, coverage: round(st.coverage, 3), durationMs: st.durationMs,
+      sessionSamples: st.sessionSamples, sessionDurationMs: round(st.sessionObserved, 1), windowSamples: st.windowCount, droppedFromRing: st.droppedFromRing,
       gpuSupported: st.gpu.supported, gpuMeanMs: st.gpu.meanMs, gpuResolved: st.gpu.resolved,
       memSupported: memorySupported, memStatus: st.memEv ? st.memEv.status : 'unsupported', memSuspect: st.memEv ? st.memEv.suspect : null,
-      recoveryStatus: (() => { try { return recovery.snapshot().status; } catch { return 'invalid'; } })(),
+      recoveryStatus: st.recSnap ? st.recSnap.status : 'invalid',
       contextLost: gaps.contextLost, disjoint: gaps.gpuDisjoint,
+      activeRenderFrames: st.render.activeRenderFrames, activeNow: st.render.activeNow, renderer: st.render.renderer, scenario: st.render.scenario,
+      classificationReason: st.classification.reason,
     };
   }
   function updateBadge() {
@@ -859,11 +1363,12 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       }
       if (badgeRows) {
         badgeRows.textContent = [
-          'status: ' + q.status + ' (attested:false · host-reported)',
+          'status: ' + q.status + (q.classificationReason ? ' (' + q.classificationReason + ')' : '') + ' (attested:false · host-reported)',
           'fps: ' + (q.meanFps == null ? '—' : q.meanFps) + ' · 1% low ' + (q.low1Fps == null ? '—' : q.low1Fps),
           'p95 / p99: ' + (q.p95Ms == null ? '—' : q.p95Ms) + ' / ' + (q.p99Ms == null ? '—' : q.p99Ms) + ' ms',
-          'samples: ' + q.samples + ' · ' + ((q.observedMs || 0) / 1000).toFixed(1) + 's · cov ' + (q.coverage == null ? '—' : q.coverage),
+          'window: ' + q.windowSamples + ' · session: ' + q.sessionSamples + ' (' + ((q.sessionDurationMs || 0) / 1000).toFixed(1) + 's) · cov ' + (q.coverage == null ? '—' : q.coverage) + ' · dropped ' + q.droppedFromRing,
           'drops: ' + q.overBudget + ' · lost ' + q.contextLost + ' · disjoint ' + q.disjoint,
+          'render: ' + (q.activeNow ? 'active' : 'none') + ' (' + q.activeRenderFrames + ') · ' + (q.renderer || 'unavailable') + ' · ' + (q.scenario || '—'),
           'gpu: ' + (q.gpuSupported ? ((q.gpuMeanMs == null ? 'pending' : q.gpuMeanMs + 'ms avg') + ' (' + q.gpuResolved + ')') : 'unsupported (no estimate)'),
           'mem: ' + (q.memSupported ? (q.memStatus + (q.memSuspect ? ' · suspect ' + q.memSuspect : '')) : 'unsupported'),
           'recovery: ' + q.recoveryStatus,
@@ -946,11 +1451,14 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     running = false;
     if (samplerId != null && cafFn) { try { cafFn(samplerId); } catch { /* noop */ } samplerId = null; }
     pauseWall();
+    finalizeGpuQueries('stop'); // 열린 owner query를 end→delete 1회로 닫는다
     return false;
   }
   function reset() {
     try {
-      initSession();
+      finalizeGpuQueries('reset');
+      resetSessionCore({ keepGaps: false, keepPrior: false });
+      if (gpuGl && !identityConfirmed) identityConfirmed = true;
       if (running) {
         suspendedHidden = isHidden();
         if (!suspendedHidden) { resumeWall(); scheduleSampler(); }
@@ -963,40 +1471,39 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     if (destroyed) return;
     destroyed = true; running = false;
     if (samplerId != null && cafFn) { try { cafFn(samplerId); } catch { /* noop */ } samplerId = null; }
+    finalizeGpuQueries('destroy'); // active query도 end→delete 1회로 닫는다
     try { if (doc && typeof doc.removeEventListener === 'function') doc.removeEventListener('visibilitychange', onVisibilityChange); } catch { /* noop */ }
     unbindAllCanvases();
-    try { invalidateGpu('destroy'); } catch { /* noop */ }
     try { if (badgeRoot && badgeRoot.remove) badgeRoot.remove(); else if (badgeRoot && badgeRoot.parentNode && badgeRoot.parentNode.removeChild) badgeRoot.parentNode.removeChild(badgeRoot); } catch { /* noop */ }
     badgeRoot = null; badgePill = null; badgePanel = null; badgeRows = null; badgeStatus = null; badgeVisible = false;
     try { if (E.__DARKSALT_DEVQA__ === api) delete E.__DARKSALT_DEVQA__; } catch { /* noop */ }
   }
   function getSnapshot() {
     try {
-      const q = quickStats();
-      const snap = frameStats.snapshot();
+      const st = collectState();
+      const q = quickStats(st);
       return {
-        running, sessionSeq, epoch,
-        samples: snap.count, meanFps: round(snap.meanFps, 2), low1Fps: round(snap.low1Fps, 2),
-        p95Ms: round(snap.p95Ms, 2), p99Ms: round(snap.p99Ms, 2), frameDrops: snap.overBudget || 0,
-        observedMs: round(snap.observedMs, 1), coverage: round(st.coverage, 4), durationMs: st.durationMs,
-        classificationStatus: st.gateResult.status, gpuTimingSupported: !!gpuExt, memorySupported,
-        badgeVisible, badgeOpen, ...q,
+        running, started, sessionSeq, epoch, segmentSeq,
+        samples: st.windowCount, meanFps: round(st.windowSnap.meanFps, 2), low1Fps: round(st.windowSnap.low1Fps, 2),
+        p95Ms: round(st.windowSnap.p95Ms, 2), p99Ms: round(st.windowSnap.p99Ms, 2), frameDrops: st.windowSnap.overBudget || 0,
+        observedMs: round(st.windowSnap.observedMs, 1), coverage: round(st.coverage, 4), durationMs: st.durationMs,
+        windowSamples: q.windowSamples, windowFps: q.meanFps, sessionSamples: q.sessionSamples, sessionDurationMs: q.sessionDurationMs, droppedFromRing: q.droppedFromRing,
+        classificationStatus: st.classification.status, classificationReason: st.classification.reason,
+        gpuTimingSupported: !!gpuExt, memorySupported, badgeVisible, badgeOpen,
+        activeRenderFrames: st.render.activeRenderFrames, activeNow: st.render.activeNow, renderer: st.render.renderer, scenario: st.render.scenario,
+        ...q,
+        running, // ...q에 running이 없으므로 항상 현재 상태 반환
       };
-    } catch { return { running: false }; }
+    } catch (e) { lastHookError = errText(e); return { running: false }; }
   }
 
   // ── 초기화 ──
-  initSession();
+  buildId = detectBuild();
+  resetSessionCore({});
   discoverTargets();
-  identity = detectDeviceIdentity();
-  try {
-    policyGate = createDeviceQaPolicy({
-      id: manifest.id, scenario: manifest.scenario, device: identity.deviceId, renderer: identity.rendererId,
-      minDurationMs: manifest.minDurationMs, minSamples: manifest.minSamples, minCoverage: manifest.minCoverage,
-      metrics: manifest.metrics.map((m) => ({ id: m.id, unit: m.unit, direction: m.direction, limit: m.limit, required: m.required })),
-    });
-  } catch {
-    policyGate = Object.freeze({ evaluate: () => Object.freeze({ status: 'invalid', policyId: manifest.id, attested: false }) });
+  {
+    const initId = detectDeviceIdentity();
+    identity = initId; identityKey = identitySig(initId); createPolicyGate();
   }
   try { if (doc && typeof doc.addEventListener === 'function') doc.addEventListener('visibilitychange', onVisibilityChange); } catch { /* noop */ }
   if (options.badge !== false) { createBadge(); if (options.badgeVisible !== false) showBadge(); }
@@ -1009,6 +1516,7 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     get badgeOpen() { return badgeOpen; },
     get badgeElement() { return badgeRoot; },
     start, stop, reset, destroy,
+    beginRender, endRender,
     getSnapshot, getReport: buildReport, exportReportJson, copyReport, downloadReport,
     showBadge, hideBadge, toggleBadge: () => (badgeVisible ? hideBadge() : showBadge()), toggleBadgePanel,
     // 수동 틱(테스트/디버그) — 브라우저에서는 rAF 샘플러가 자동 호출한다.
