@@ -1,7 +1,7 @@
 // Comparable post-cleanup samples for one metric and workload/context per instance.
 // Host owns measurement, unit, cleanup boundary and context reset. Suspicion is not proof.
 export const MODULE_ID='astra_memory_trend_v1';
-export const MODULE_VERSION='1.1.0';
+export const MODULE_VERSION='1.2.0';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 const integer=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
 export function createMemoryTrend({blockSize=5,minGrowth=1,requiredGrowthBlocks=3,window=null}={}){
@@ -10,21 +10,26 @@ export function createMemoryTrend({blockSize=5,minGrowth=1,requiredGrowthBlocks=
   // rises and net growth. Thresholds in host metric units; not leak proof.
   let config=null;
   if(window!==null){
-    const {blockCount,minNetGrowth,minRises}=window;
+    const {blockCount,minNetGrowth,minRises,maxDrawdown}=window;
     if(!integer(blockCount,3,32)||!integer(minNetGrowth,1,Number.MAX_SAFE_INTEGER)||!integer(minRises,2,blockCount-1))throw new RangeError('invalid window configuration');
-    config=Object.freeze({blockCount,minNetGrowth,minRises});
+    // Opt-in bounded peak-to-trough decline, in the same host metric units.
+    // Undefined preserves the strict nondecreasing policy and legacy shape.
+    if(maxDrawdown!==undefined&&!integer(maxDrawdown,0,Number.MAX_SAFE_INTEGER))throw new RangeError('invalid maxDrawdown');
+    config=Object.freeze({blockCount,minNetGrowth,minRises,maxDrawdown});
   }
   let medians=[];
   function windowSnapshot(){
     const n=medians.length;
-    let rises=0,declines=0;
+    let rises=0,declines=0,peak=medians[0]??0,drawdown=0;
     for(let i=1;i<n;i++){
       if(medians[i]>medians[i-1])rises++;
       else if(medians[i]<medians[i-1])declines++;
+      if(config.maxDrawdown!==undefined){peak=Math.max(peak,medians[i]);drawdown=Math.max(drawdown,peak-medians[i]);}
     }
     const netGrowth=n>1?medians[n-1]-medians[0]:null;
-    const status=n<config.blockCount?'warming':declines===0&&rises>=config.minRises&&netGrowth>=config.minNetGrowth?'suspect':'no-trend';
-    return Object.freeze({status,blocks:n,rises,declines,netGrowth});
+    const bounded=config.maxDrawdown===undefined?declines===0:drawdown<=config.maxDrawdown;
+    const status=n<config.blockCount?'warming':bounded&&rises>=config.minRises&&netGrowth>=config.minNetGrowth?'suspect':'no-trend';
+    return Object.freeze({status,blocks:n,rises,declines,netGrowth,...(config.maxDrawdown===undefined?{}:{maxObservedDrawdown:drawdown})});
   }
   let samples=[],lastCycle=null,previous=null,streak=0,completed=0,status='warming',delta=null;
   function snapshot(){
