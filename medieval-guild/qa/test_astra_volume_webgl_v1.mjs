@@ -67,6 +67,27 @@ try{
  gl.drawArrays(gl.TRIANGLES,0,3);const pix=new Uint8Array(4);gl.readPixels(2,1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pix);check(gl.getError()===gl.NO_ERROR,'upsample GL error');
  for(let i=0;i<4;i++)check(Math.abs(pix[i]/255-c.expected[i])<=2/255,'edge upsample '+JSON.stringify({c,pix:[...pix],i}));
  }
+ // Actual generation -> upsample round trip at real dimensions; neighboring x texel differs.
+ const genFS=compile(gl.FRAGMENT_SHADER,'#version 300 es\\n#define ASTRA_VOLUME_STEPS 8\\n'+fragment),genP=gl.createProgram();gl.attachShader(genP,vs);gl.attachShader(genP,genFS);gl.linkProgram(genP);check(gl.getProgramParameter(genP,gl.LINK_STATUS),gl.getProgramInfoLog(genP));
+ const ug=k=>gl.getUniformLocation(genP,k),fbo=gl.createFramebuffer();
+ for(const [w,h,lw,lh,kx] of [[1440,900,720,450,56],[1440,900,360,225,56],[844,390,422,195,26],[844,390,211,97,26],[843,389,421,194,56]]){
+  const ky=Math.floor(lh/2),sx=Math.floor((2*kx+1)*w/(2*lw)),sy=Math.floor((2*ky+1)*h/(2*lh)),aspect=w/h;
+  const inverse=new Float32Array([aspect,0,0,0,0,1,0,0,0,0,0,${1/B},0,0,-1,${A/B}]);
+  const depth=new Float32Array(w*h).fill(z(8));for(let y=0;y<h;y++)depth[y*w+sx]=z(2);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,depthTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.R32F,w,h,0,gl.RED,gl.FLOAT,depth);
+  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,lowTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,lw,lh,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,lowTex,0);check(gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE,'generation FBO');
+  gl.useProgram(genP);gl.uniform1i(ug('uDepth'),0);gl.uniform2f(ug('uInputSize'),w,h);gl.uniform2f(ug('uOutputSize'),lw,lh);gl.uniformMatrix4fv(ug('uInverseProjection'),false,inverse);
+  gl.uniform1f(ug('uMaxDistance'),20);gl.uniform1f(ug('uExtinction'),.2);gl.uniform3f(ug('uAmbientSource'),.2,.4,.6);gl.uniform3f(ug('uLightSource'),0,0,0);gl.uniform3f(ug('uLightPosition'),0,0,0);gl.uniform1f(ug('uLightRadius'),0);
+  gl.viewport(0,0,lw,lh);gl.drawArrays(gl.TRIANGLES,0,3);const lowPix=new Uint8Array(4);gl.readPixels(kx,ky,1,1,gl.RGBA,gl.UNSIGNED_BYTE,lowPix);
+  const len=2*Math.hypot((2*(sx+.5)/w-1)*aspect,2*(sy+.5)/h-1,1),T=Math.exp(-.2*len);
+  check(Math.abs(lowPix[3]/255-T)<=2/255,'exact generating depth texel '+w+' '+lw);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.canvas.width=w;gl.canvas.height=h;gl.viewport(0,0,w,h);gl.useProgram(p);gl.uniformMatrix4fv(u('uUpsampleInverseProjection'),false,inverse);
+  gl.drawArrays(gl.TRIANGLES,0,3);const fullPix=new Uint8Array(4);gl.readPixels(sx,sy,1,1,gl.RGBA,gl.UNSIGNED_BYTE,fullPix);
+  check(gl.getError()===gl.NO_ERROR,'roundtrip GL error');
+  check(Math.abs(fullPix[3]/255-T)<=2/255&&Math.abs(fullPix[0]/255-.2*(1-T))<=2/255,'generation to upsample same depth '+w+' '+lw);
+ }
+ gl.deleteFramebuffer(fbo);gl.deleteProgram(genP);gl.deleteShader(genFS);
  gl.deleteTexture(depthTex);gl.deleteTexture(lowTex);gl.deleteProgram(p);gl.deleteShader(fs);
  gl.deleteVertexArray(vao);gl.deleteShader(vs);document.body.textContent='PASS '+checks+' checks; '+gl.getParameter(gl.VERSION);
 }catch(e){document.body.textContent='FAIL '+e.message;}
