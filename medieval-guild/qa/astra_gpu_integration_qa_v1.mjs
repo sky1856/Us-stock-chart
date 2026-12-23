@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 export const FIXTURES=Object.freeze([
- ['ao_webgl',582,'0ab41cf68246aa32532e3a8ec68ad628dec0d7ed',18,'WebGL 1.0','ff10d6f684dc088e035915138544ca3acd520550','654a20be0a6815ef1338d01fb974612cd824287b',[]],
+ ['ao_webgl',582,'a45187f27db84d4fc06c2eb28980e2fbbffdea87',63,'WebGL 2.0','a7746685952e9f8f12e7294f146340cf4eba054b','5dd19c6726db68c3a94f2b18c41c4c7b95194bc0',[]],
  ['periodic_material_webgl',583,'e8f62eb17e886905dd192d4388eee3425e3daa32',218,'WebGL 2.0','8738ece340c43745ddd65d769ffa8586c7c736cc','037d44f6c56279e19a9b78c3b1419308eab58d5e',[['astra_periodic_material_v1.mjs','68aa215911b1be506c0d92e0eb2275365d2848ab']]],
  ['ssr_webgl',584,'14f1af70ee3d19964960626f6ce191e66af91118',29,'WebGL 2.0','afc9faec4c4d97a72c553a3cc67f07971133c591','7fe4d96d8e692a10e958926b7f37ff7326ca615a',[]],
  ['volume_webgl',585,'075d6df8c0d9557d82c41ca5e1c6dab8566767f9',125,'WebGL 2.0','961237789c4bc95a749c6284a56901addb691451','82a7205cb7b05a32b3deb7d03cc9888ac85bbe3f',[['astra_volumetric_segment_v1.mjs','9df257761285b044b5bd0faf573dc26f797ece8f']]]
