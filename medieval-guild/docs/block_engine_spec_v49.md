@@ -27,6 +27,7 @@
 | 블록공장 | `medieval-guild/src/rpg/block_factory_generator_v49.js` | 설계도 → 규격 모듈+QA 생성 (카탈로그·보상·조립 템플릿) |
 | 기능 모듈 | `medieval-guild/src/rpg/<기능>_v49.js` | 코어를 import하거나 블록을 조립해 기능 구현 |
 | QA | `medieval-guild/qa/test_<기능>_v49.js` | 독립 Node QA, 본편 없이 실행 가능 |
+| ESM 선언 | `medieval-guild/src/rpg/package.json`, `medieval-guild/qa/package.json` | 각각 `{"type": "module"}`만 선언. Node 20에서 `.js` ESM 실행의 전제 (§3.1) |
 
 ## 3. CHOCO 규격 7항목 (확정)
 
@@ -51,6 +52,35 @@
    결정론(같은 입력 = 같은 결과), 저장 예산(직렬화 100,000자·장부
    1,000건), 모바일 예산(전 축 데스크톱 이하)을 검증한다.
 
+### 3.1 Node 20 실행 규약 (ESM 선언)
+
+- 기준 런타임은 **Node 20+**다. `.js` 파일의 ESM 판정을 Node의
+  syntax detection(Node 22+ 기본 동작)에 기대지 않는다. Node 20에서는
+  `package.json`의 `"type": "module"` 선언이 없으면 `import`/`export`가
+  있는 `.js`가 CommonJS로 해석돼 실행이 실패한다.
+- 선언은 **범위 한정 2파일**로만 둔다:
+  `medieval-guild/src/rpg/package.json`과
+  `medieval-guild/qa/package.json`, 내용은 각각 `{"type": "module"}`뿐이다.
+  진입 QA(`qa/`)와 import 대상 모듈(`src/rpg/`)은 각자 가장 가까운
+  `package.json`으로 판정되므로 두 파일이 모두 필요하다.
+- **repo 루트나 `medieval-guild/package.json`은 만들지 않는다.** 그 범위는
+  `medieval-guild/tools/` 아래 CommonJS 벤더 파일(예: 다크초코 브리지 QA가
+  `createRequire`로 읽는 `tools/darkchoco-v4/vendor/three.min.js`)까지
+  ESM으로 바꿔 `require`를 깨뜨린다. 브라우저는 `package.json`을 읽지
+  않으므로 본편(`<script type="module">`) 동작에는 영향이 없다.
+- 실행법 (repo 루트에서):
+  `node medieval-guild/qa/test_<기능>_v49.js`
+  CLI 진입점은 확장자로 ESM이 확정되는
+  `node medieval-guild/tools/dark_muse_runner_v49.mjs ...`를 그대로 쓴다.
+- 생성물: 블록공장·자동화가 찍는 모듈+QA는 repo 내
+  `src/rpg/`·`qa/` 경로에 놓이는 전제라 위 2파일의 적용을 받는다.
+  repo 밖 새 트리에 쓰는 standalone 러너는 같은 범위 한정
+  `package.json` 2파일을 생성물에 동봉한다. QA 하네스가 temp 트리에
+  생성물을 복사해 실행할 때도 이 2파일을 함께 복사한다.
+- 이 규약이 보장하는 범위는 `src/rpg/`와 `qa/`뿐이다.
+  `src/dungeon/` 등 그 밖의 `.js`를 Node로 직접 실행하는 경로는
+  별도 결정 전까지 보장하지 않는다.
+
 적용 순서: **신규 블록부터** 이 규격을 적용하고, 기존 모듈은 통합
 시점에 일괄 이관한다. 기존 모듈을 한 번에 갈아엎지 않는다.
 
@@ -58,7 +88,7 @@
 
 | 항목 | 현재 동작 (#438/#442/#449) | 목표 규격 (통합 시) |
 |---|---|---|
-| 모듈 형식 | 순수 ES module, BLOCK_META 선언 | 다크초코 엔진 레지스트리·매니페스트 등록 |
+| 모듈 형식 | 순수 ES module, BLOCK_META 선언, 범위 한정 `package.json` 2파일로 Node 20 실행 (§3.1) | 다크초코 엔진 레지스트리·매니페스트 등록 |
 | 생명주기 | 코어 `createLifecycleBlock`, 엔진·조립 템플릿 래퍼 | 엔진 init/update/dispose 연결, 실기기 프레임 검증 |
 | 의존성 | 코어 import 또는 deps 주입 | 엔진 이벤트 버스와의 경계 확정 |
 | 은화 장부 | 정수 단위·십진 문자열 정본, 원자 커밋 계획 | 본편 저장소에 실제 한 번 커밋, 재접속 복원 검증 |
@@ -78,6 +108,9 @@
 - 블록 `labelKo`는 한글 라벨 필수, 숫자만인 라벨 금지.
 - 블록 `version`은 1~999 정수. 포트·효과가 바뀌면 버전을 올린다.
 - 엔진 버전 문자열: `block-engine-v49` (`ENGINE_VERSION`).
+- 실행 환경 선언(`package.json`) 추가처럼 포트·효과·생성물 계약이
+  바뀌지 않는 수정은 모듈 `version`과 엔진 버전 문자열을 올리지 않는다.
+  생성물 파일 구성이 바뀌는 수정은 해당 모듈의 패치 버전을 올린다.
 
 ## 6. 블록 정의
 
@@ -255,6 +288,10 @@ const result = runAssembly(registry, plan, input,
 ## 12. QA 계약
 
 - 블록·모듈마다 독립 Node QA 파일을 둔다. 본편 없이 실행되어야 한다.
+- QA 실행은 Node 20+에서 repo 루트 기준
+  `node medieval-guild/qa/test_<기능>_v49.js` 한 줄로 끝나야 하며,
+  `--experimental-detect-module` 같은 플래그나 syntax detection에
+  기대는 실행법은 규격이 아니다 (§3.1).
 - 최소 반례: 중복 실행·재접속 지급 0, 저장 실패 → 재접속 → 재시도
   동일 커밋, 위조 영수증·기록, 외부 `receiptId` 주입, 거래ID 없는
   은화 변경, 조회 블록 상태변경, 장부 999/1,000 경계, 은화 정본
@@ -274,5 +311,7 @@ const result = runAssembly(registry, plan, input,
 4. 보상은 effect 선언만 하고, 장부·멱등 코어를 복제하지 않는다.
    은화 변경에는 거래ID를 붙인다.
 5. 입력은 스냅샷 후 검증하고, 실패는 `{ ok: false, reason }`로 반환한다.
-6. QA 파일에 §12 반례를 포함해 통과시킨다.
+6. QA 파일에 §12 반례를 포함해 Node 20 실행법(§3.1)으로 통과시킨다.
+   새 디렉터리에 `.js` ESM을 만들면 범위 한정 `package.json` 필요 여부를
+   먼저 확인한다.
 7. PR은 신규 파일만, 본편 무수정, 머지는 닷 승인 후에만 한다.
