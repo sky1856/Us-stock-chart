@@ -8,6 +8,32 @@ export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:
 const integer=(n,name,min=0)=>{if(!Number.isSafeInteger(n)||n<min)throw new RangeError(name);return n;};
 const sum=(a,b)=>integer(a+b,'byte overflow');
 // Diagnostic extraction must never interrupt cleanup or change budget accounting.
+// Only observe same-realm native promises with the ordinary species path.
+// No user then/accessor invocation; unsupported subclasses/cross-realm promises
+// require caller-owned rejection handling. Proxies and modified intrinsics are
+// outside the trusted synchronous callback contract. No async cancellation.
+const nativeThen=Promise.prototype.then;
+const nativeSpecies=Object.getOwnPropertyDescriptor(Promise,Symbol.species)?.get;
+function isAsyncResult(value){
+ if(value===null||(typeof value!=='object'&&typeof value!=='function'))return false;
+ const proto=Object.getPrototypeOf(value);
+ if(proto===Promise.prototype){
+  const ctor=Object.getOwnPropertyDescriptor(value,'constructor')??Object.getOwnPropertyDescriptor(proto,'constructor');
+  const species=Object.getOwnPropertyDescriptor(Promise,Symbol.species);
+  if(ctor&&ctor.value===Promise&&species?.get===nativeSpecies&&nativeSpecies){
+   try{Reflect.apply(nativeThen,value,[()=>undefined,()=>undefined]);}catch{/* spoofed brand or unsupported promise */}
+  }
+  return true;
+ }
+ // Bounded descriptor walk: never assimilate or invoke arbitrary thenables.
+ let p=value,thenFound=false,thenAsync=false;
+ for(let i=0;p!==null&&i<32;i++,p=Object.getPrototypeOf(p)){
+  if(p===Promise.prototype)return true;
+  if(!thenFound){const d=Object.getOwnPropertyDescriptor(p,'then');
+   if(d){thenFound=true;thenAsync=!Object.hasOwn(d,'value')||typeof d.value==='function';}}
+ }
+ return p!==null||thenAsync;
+}
 function describeDisposalError(error){
  try{return String(error?.message??error).slice(0,240);}
  catch{return 'unprintable disposal error';}
@@ -38,7 +64,7 @@ export function createResourceCore({gpuBudget,cpuBudget=Number.MAX_SAFE_INTEGER}
   r.state='disposing';busy=true;
   try{
    const result=r.dispose(r.resource);
-   if(result&&typeof result.then==='function'){Promise.resolve(result).catch(()=>{});throw Error('async disposer unsupported');}
+   if(isAsyncResult(result))throw Error('async disposer unsupported');
    if(result===false)throw Error('disposer returned false');
   }catch(e){r.state='failed';r.error=describeDisposalError(e);failures++;return false;}
   finally{busy=false;}
