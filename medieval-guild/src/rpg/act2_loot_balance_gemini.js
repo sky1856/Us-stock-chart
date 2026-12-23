@@ -63,7 +63,55 @@ export const ACT2_LOOT_TABLES = Object.freeze({
 });
 
 const MAX_SIM_RUNS = 200000;
+const MAX_ROLLS_CAP = 10;
+const MAX_POOL_IDS = 64;
+const MAX_SEED = 0xffffffff;
+const MAX_TABLE_XP = 1e9;
+const MAX_ID_LEN = 64;
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const fail = (reason) => Object.freeze({ ok: false, reason });
+
+// descriptor 전용 깊은 스냅샷: getter는 실행하지 않고 거부, sparse/순환/비유한 수치/프로토타입 키 거부.
+function snapshotStrict(value, depth, seen) {
+  if (depth > 8) return { ok: false, reason: 'too-deep' };
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') {
+    return { ok: true, value };
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? { ok: true, value } : { ok: false, reason: 'non-finite-number' };
+  }
+  if (typeof value !== 'object') return { ok: false, reason: 'unsupported-type' };
+  if (seen.has(value)) return { ok: false, reason: 'cycle' };
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      if (Object.keys(value).length !== value.length) return { ok: false, reason: 'sparse-or-extra' };
+      const out = [];
+      for (let i = 0; i < value.length; i += 1) {
+        const d = Object.getOwnPropertyDescriptor(value, String(i));
+        if (!d || !('value' in d)) return { ok: false, reason: 'accessor' };
+        const s = snapshotStrict(d.value, depth + 1, seen);
+        if (!s.ok) return s;
+        out.push(s.value);
+      }
+      return { ok: true, value: out };
+    }
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return { ok: false, reason: 'not-plain-object' };
+    const out = Object.create(null);
+    for (const key of Object.keys(value)) {
+      if (FORBIDDEN_KEYS.has(key)) return { ok: false, reason: 'forbidden-key' };
+      const d = Object.getOwnPropertyDescriptor(value, key);
+      if (!d || !('value' in d)) return { ok: false, reason: 'accessor' };
+      const s = snapshotStrict(d.value, depth + 1, seen);
+      if (!s.ok) return s;
+      out[key] = s.value;
+    }
+    return { ok: true, value: out };
+  } finally {
+    seen.delete(value);
+  }
+}
 
 function snapshot(obj, keys) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
@@ -80,7 +128,9 @@ function snapshot(obj, keys) {
 }
 
 export function createSeededRng(seed = 1) {
-  if (!Number.isSafeInteger(seed)) throw new TypeError('seed must be a safe integer');
+  if (!Number.isSafeInteger(seed) || seed < 0 || seed > MAX_SEED) {
+    throw new TypeError(`seed must be a safe integer in 0..${MAX_SEED}`);
+  }
   let a = seed >>> 0;
   return function next() {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -99,7 +149,7 @@ export function expectedRarityShares(weights) {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return fail('invalid-weight');
     total += v;
   }
-  if (total <= 0) return fail('zero-total-weight');
+  if (!Number.isFinite(total) || total <= 0) return fail('invalid-total-weight');
   const shares = {};
   for (const r of RARITY_ORDER) shares[r] = Number((w[r] / total).toFixed(6));
   return Object.freeze({ ok: true, total, shares: Object.freeze(shares) });
@@ -117,24 +167,65 @@ function rollRarity(weights, total, rand) {
   return 'common';
 }
 
-export function rollSingleKill(tier, seed = 1, customTable = null) {
-  const rng = typeof seed === 'function' ? seed : createSeededRng(seed);
-  const table = customTable === null
-    ? (typeof tier === 'string' && Object.hasOwn(ACT2_LOOT_TABLES, tier) ? ACT2_LOOT_TABLES[tier] : null)
-    : snapshot(customTable, ['tier', 'xp', 'silverMin', 'silverMax', 'dropChance', 'guaranteedRolls', 'maxRolls', 'rarityWeights', 'poolIds']);
-  if (!table) return fail('unknown-tier-or-table');
-  const wRes = expectedRarityShares(table.rarityWeights);
-  if (!wRes.ok) return wRes;
-  if (!Array.isArray(table.poolIds) || table.poolIds.length === 0) return fail('empty-item-pool');
-
-  const silverSpan = table.silverMax - table.silverMin;
-  if (!Number.isFinite(silverSpan) || silverSpan < 0 || !Number.isFinite(table.silverMin) || table.silverMin < 0) {
+function validateTable(table) {
+  if (table === null || typeof table !== 'object' || Array.isArray(table)) return fail('unknown-tier-or-table');
+  if (typeof table.tier !== 'string' || table.tier.length === 0 || table.tier.length > 32) {
+    return fail('invalid-tier');
+  }
+  if (typeof table.xp !== 'number' || !Number.isFinite(table.xp) || table.xp < 0 || table.xp > MAX_TABLE_XP) {
+    return fail('invalid-xp');
+  }
+  if (
+    typeof table.silverMin !== 'number' || !Number.isFinite(table.silverMin) || table.silverMin < 0 ||
+    typeof table.silverMax !== 'number' || !Number.isFinite(table.silverMax) || table.silverMax < table.silverMin
+  ) {
     return fail('invalid-silver-range');
   }
-  if (!Number.isFinite(table.dropChance) || table.dropChance < 0 || table.dropChance > 1) {
+  if (typeof table.dropChance !== 'number' || !Number.isFinite(table.dropChance) || table.dropChance < 0 || table.dropChance > 1) {
     return fail('invalid-drop-chance');
   }
+  if (!Number.isSafeInteger(table.guaranteedRolls) || table.guaranteedRolls < 0 || table.guaranteedRolls > MAX_ROLLS_CAP) {
+    return fail('invalid-guaranteed-rolls');
+  }
+  if (!Number.isSafeInteger(table.maxRolls) || table.maxRolls < 0 || table.maxRolls > MAX_ROLLS_CAP) {
+    return fail('invalid-max-rolls');
+  }
+  if (table.guaranteedRolls > table.maxRolls) return fail('roll-bounds-inverted');
+  if (!Array.isArray(table.poolIds) || table.poolIds.length === 0 || table.poolIds.length > MAX_POOL_IDS) {
+    return fail('empty-item-pool');
+  }
+  for (const id of table.poolIds) {
+    if (typeof id !== 'string' || id.length === 0 || id.length > MAX_ID_LEN) return fail('invalid-pool-id');
+  }
+  return null;
+}
 
+export function rollSingleKill(tier, seed = 1, customTable = null) {
+  let table;
+  if (customTable === null) {
+    table = typeof tier === 'string' && Object.hasOwn(ACT2_LOOT_TABLES, tier) ? ACT2_LOOT_TABLES[tier] : null;
+  } else {
+    const snap = snapshotStrict(customTable, 0, new Set());
+    if (!snap.ok) return fail(`malformed-table:${snap.reason}`);
+    table = snap.value;
+  }
+  if (!table) return fail('unknown-tier-or-table');
+  const tableErr = validateTable(table);
+  if (tableErr) return tableErr;
+
+  let rng;
+  if (typeof seed === 'function') {
+    rng = seed;
+  } else if (Number.isSafeInteger(seed) && seed >= 0 && seed <= MAX_SEED) {
+    rng = createSeededRng(seed);
+  } else {
+    return fail('invalid-seed');
+  }
+
+  const wRes = expectedRarityShares(table.rarityWeights);
+  if (!wRes.ok) return wRes;
+
+  const silverSpan = table.silverMax - table.silverMin;
   const silver = Math.round(table.silverMin + rng() * silverSpan);
   const items = [];
   const rolls = table.guaranteedRolls + (rng() < table.dropChance && table.maxRolls > table.guaranteedRolls ? 1 : 0);
@@ -154,7 +245,7 @@ export function simulateAct2Loot(rawOptions = {}) {
   const seed = opt.seed === undefined ? 20261223 : opt.seed;
   if (typeof tier !== 'string' || !Object.hasOwn(ACT2_LOOT_TABLES, tier)) return fail('unknown-tier');
   if (!Number.isSafeInteger(runs) || runs < 1 || runs > MAX_SIM_RUNS) return fail('invalid-runs');
-  if (!Number.isSafeInteger(seed)) return fail('invalid-seed');
+  if (!Number.isSafeInteger(seed) || seed < 0 || seed > MAX_SEED) return fail('invalid-seed');
 
   const table = ACT2_LOOT_TABLES[tier];
   const wRes = expectedRarityShares(table.rarityWeights);

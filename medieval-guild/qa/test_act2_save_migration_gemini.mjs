@@ -45,7 +45,20 @@ test('metadata alignment and purity (no import, no DOM, no Math.random)', () => 
   assert.equal(/\b(window|document|localStorage)\b/.test(SOURCE), false);
 });
 
-test('v1 -> v2 migration fills missing fields and advances cleared player to Act 2', () => {
+function arrivedReceipt(overrides = {}) {
+  return {
+    id: 'voyage_act1_to_act2_001',
+    bridgeId: 'act1_to_act2_departure',
+    fromZoneId: 'arden_castle_town',
+    toZoneId: 'act2_harbor',
+    rewardReceiptId: 'receipt_act1_to_act2_departure',
+    boardedSeq: 2,
+    arrivedSeq: 3,
+    ...overrides,
+  };
+}
+
+test('v1 -> v2 migration fills missing fields and advances cleared player to Act 2 with explicit voyage receipt', () => {
   const v1 = {
     schemaVersion: 1,
     playerId: 'hero_01',
@@ -53,6 +66,7 @@ test('v1 -> v2 migration fills missing fields and advances cleared player to Act
     silver: 520,
     xp: 3200,
     records: ['boss_defeat:blood_lord', 'boss_defeat:blood_lord'],
+    voyageReceipt: arrivedReceipt(),
   };
   const res = migrateSaveV1ToV2(v1);
   assert.equal(res.ok, true);
@@ -132,6 +146,122 @@ test('blocks prototype pollution (__proto__, constructor, prototype), throwing g
   });
   assert.equal(migrateSaveV1ToV2(evil).ok, false);
   assert.equal(ran, false);
+});
+
+// --- DOT #573 실반례 회귀 테스트 ---
+
+test('regression: boss record + level 12 alone does NOT fabricate act2/arrived (arrival evidence required)', () => {
+  const v1 = {
+    schemaVersion: 1,
+    playerId: 'hero_no_receipt',
+    level: 12,
+    silver: 10,
+    xp: 20,
+    records: ['boss_defeat:blood_lord'],
+  };
+  const res = migrateSaveV1ToV2(v1);
+  assert.equal(res.ok, true);
+  assert.equal(res.save.act, 1);
+  assert.equal(res.save.bridgeState, 'not_started');
+
+  // 입항 증거 없는 명시적 arrived / act:2 / 잘못된 영수증은 fail-closed
+  assert.equal(migrateSaveV1ToV2({ ...v1, bridgeState: 'arrived' }).ok, false);
+  assert.equal(migrateSaveV1ToV2({ ...v1, act: 2 }).ok, false);
+  assert.equal(migrateSaveV1ToV2({ ...v1, voyageReceipt: arrivedReceipt({ arrivedSeq: 2 }) }).ok, false);
+  assert.equal(migrateSaveV1ToV2({ ...v1, voyageReceipt: arrivedReceipt({ bridgeId: 'wrong_bridge' }) }).ok, false);
+  assert.equal(migrateSaveV1ToV2({ ...v1, level: 11, voyageReceipt: arrivedReceipt() }).ok, false);
+});
+
+test('regression: recursive array/object shape and checksum roundtrip are preserved for v2 saves', () => {
+  const body = {
+    schemaVersion: 2,
+    playerId: 'hero_matrix',
+    level: 18,
+    silver: 777,
+    xp: 12345,
+    act: 1,
+    bridgeState: 'not_started',
+    records: [],
+    inventory: [],
+    questState: {
+      matrix: [[1, 2], [3, [4, 5]]],
+      nested: { list: [{ a: 1 }, { b: [[6]] }] },
+    },
+  };
+  const v2 = { ...body, checksum: computeFnv1aChecksum(body) };
+  assert.equal(validateSaveSchema(v2).ok, true);
+  assert.equal(verifySaveChecksum(v2).valid, true);
+
+  const res = migrateSaveV1ToV2(v2);
+  assert.equal(res.ok, true);
+  assert.equal(res.migrated, false);
+  assert.equal(Array.isArray(res.save.questState.matrix), true);
+  assert.deepEqual(res.save.questState.matrix, [[1, 2], [3, [4, 5]]]);
+  assert.deepEqual(res.save.questState.nested, { list: [{ a: 1 }, { b: [[6]] }] });
+  assert.equal(res.save.checksum, v2.checksum);
+  assert.equal(verifySaveChecksum(res.save).valid, true);
+
+  const again = migrateSaveV1ToV2(res.save);
+  assert.equal(again.ok, true);
+  assert.equal(again.migrated, false);
+  assert.deepEqual(again.save, res.save);
+});
+
+test('regression: nested arrays from v1 questState survive migration with idempotent checksum roundtrip', () => {
+  const v1 = {
+    schemaVersion: 1,
+    playerId: 'hero_v1_matrix',
+    level: 9,
+    silver: 0,
+    xp: 10,
+    questState: { matrix: [[1, 2]], deep: { arr: [{ x: [3, 4] }] } },
+  };
+  const res = migrateSaveV1ToV2(v1);
+  assert.equal(res.ok, true);
+  assert.equal(Array.isArray(res.save.questState.matrix), true);
+  assert.deepEqual(res.save.questState.matrix, [[1, 2]]);
+  assert.deepEqual(res.save.questState.deep, { arr: [{ x: [3, 4] }] });
+  assert.equal(verifySaveChecksum(res.save).valid, true);
+  assert.equal(validateSaveSchema(res.save).ok, true);
+
+  const again = migrateSaveV1ToV2(res.save);
+  assert.equal(again.ok, true);
+  assert.equal(again.migrated, false);
+  assert.deepEqual(again.save, res.save);
+  assert.equal(again.save.checksum, res.save.checksum);
+});
+
+test('regression: v1 structured inventory and unknown fields (equipment etc.) are preserved losslessly, not dropped', () => {
+  const v1 = {
+    schemaVersion: 1,
+    playerId: 'hero_lossless',
+    level: 10,
+    silver: 55,
+    xp: 66,
+    inventory: [{ uid: 'item1', id: 'sword' }, 'brine_tonic'],
+    equipment: { helm: 'iron_helm', chest: null, offhand: 'old_shield' },
+    quests: [{ id: 'act1_q1', state: 'completed' }],
+    claimedReceiptIds: ['receipt_01'],
+    customKey: { arr: [[7, 8]] },
+  };
+  const res = migrateSaveV1ToV2(v1);
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.save.inventory, [{ uid: 'item1', id: 'sword' }, 'brine_tonic']);
+  assert.deepEqual(res.save.preserved.equipment, { helm: 'iron_helm', chest: null, offhand: 'old_shield' });
+  assert.deepEqual(res.save.preserved.quests, [{ id: 'act1_q1', state: 'completed' }]);
+  assert.deepEqual(res.save.preserved.claimedReceiptIds, ['receipt_01']);
+  assert.deepEqual(res.save.preserved.customKey.arr, [[7, 8]]);
+  assert.equal(verifySaveChecksum(res.save).valid, true);
+  assert.equal(validateSaveSchema(res.save).ok, true);
+
+  const again = migrateSaveV1ToV2(res.save);
+  assert.equal(again.ok, true);
+  assert.equal(again.migrated, false);
+  assert.deepEqual(again.save, res.save);
+
+  // 미지원 inventory 항목은 조용히 []로 만들지 않고 fail-closed 거부
+  assert.equal(migrateSaveV1ToV2({ ...v1, inventory: [42] }).ok, false);
+  assert.equal(migrateSaveV1ToV2({ ...v1, inventory: [{ foo: 'bar' }] }).ok, false);
 });
 
 console.log(`\nALL PASSED: ${passed}/${total}`);

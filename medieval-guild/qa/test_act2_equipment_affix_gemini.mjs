@@ -66,15 +66,15 @@ test('seeded PRNG determinism', () => {
 });
 
 test('set bonus thresholds accumulate 2-piece and 4-piece bonuses properly', () => {
-  const res1 = calculateSetBonuses([{ setId: 'harbor_warden' }]);
+  const res1 = calculateSetBonuses([{ setId: 'harbor_warden', uid: 'u1', slot: 'chest' }]);
   assert.equal(res1.ok, true);
   assert.equal(res1.activeSets.length, 0);
 
   const res2 = calculateSetBonuses([
-    { setId: 'harbor_warden' },
-    { setId: 'harbor_warden' },
-    { setId: 'salt_reaver' },
-    { setId: 'salt_reaver' },
+    { setId: 'harbor_warden', uid: 'u1', slot: 'chest' },
+    { setId: 'harbor_warden', uid: 'u2', slot: 'helm' },
+    { setId: 'salt_reaver', uid: 'u3', slot: 'weaponR' },
+    { setId: 'salt_reaver', uid: 'u4', slot: 'offhandL' },
   ]);
   assert.equal(res2.ok, true);
   assert.equal(res2.activeSets.length, 2);
@@ -82,15 +82,40 @@ test('set bonus thresholds accumulate 2-piece and 4-piece bonuses properly', () 
   assert.equal(res2.totalBonus.attack, 16);
 
   const res4 = calculateSetBonuses([
-    { setId: 'harbor_warden' },
-    { setId: 'harbor_warden' },
-    { setId: 'harbor_warden' },
-    { setId: 'harbor_warden' },
+    { setId: 'harbor_warden', uid: 'u1', slot: 'chest' },
+    { setId: 'harbor_warden', uid: 'u2', slot: 'helm' },
+    { setId: 'harbor_warden', uid: 'u3', slot: 'gauntletL' },
+    { setId: 'harbor_warden', uid: 'u4', slot: 'greaveL' },
   ]);
   assert.equal(res4.ok, true);
   assert.deepEqual(res4.activeSets[0].activeTiers, [2, 4]);
   assert.equal(res4.totalBonus.defense, 58); // 18 + 40
   assert.equal(res4.totalBonus.coldRes, 15);
+});
+
+test('regression: duplicate uid or slot equipment cannot stack set bonuses', () => {
+  // DOT #573 반례: 동일 uid 4개로 harbor_warden 2/4 세트 보너스 중복 수령 차단
+  const dupUid = calculateSetBonuses([
+    { setId: 'harbor_warden', uid: 'same_uid' },
+    { setId: 'harbor_warden', uid: 'same_uid' },
+    { setId: 'harbor_warden', uid: 'same_uid' },
+    { setId: 'harbor_warden', uid: 'same_uid' },
+  ]);
+  assert.equal(dupUid.ok, false);
+  assert.match(dupUid.error, /uid:duplicate/);
+
+  // 같은 slot에 다른 uid를 끼워 넣는 중복 장착도 차단
+  const dupSlot = calculateSetBonuses([
+    { setId: 'harbor_warden', uid: 'u1', slot: 'chest' },
+    { setId: 'harbor_warden', uid: 'u2', slot: 'chest' },
+  ]);
+  assert.equal(dupSlot.ok, false);
+  assert.match(dupSlot.error, /slot:duplicate/);
+
+  // 식별자 없는 장착 아이템도 fail-closed
+  assert.equal(calculateSetBonuses([{ setId: 'harbor_warden' }]).ok, false);
+  assert.equal(calculateSetBonuses([{ setId: 'harbor_warden', uid: '   ' }]).ok, false);
+  assert.equal(calculateSetBonuses([{ setId: 'harbor_warden', uid: 'u1' }, { setId: 'harbor_warden', uid: 'u2' }]).ok, true);
 });
 
 test('salvage value scales with rarity, affixes, enhanceLevel, and itemLevel', () => {
@@ -115,7 +140,7 @@ test('fail-closed on invalid rarity, duplicate affix, unknown setId, NaN, throwi
   assert.equal(rollEquipmentAffixes({ rarity: 'mythic', seed: 1 }).ok, false);
   assert.equal(rollEquipmentAffixes({ rarity: 'rare', seed: -1 }).ok, false);
   assert.equal(rollEquipmentAffixes({ rarity: 'rare', itemLevel: 0, seed: 1 }).ok, false);
-  assert.equal(calculateSetBonuses([{ setId: 'unknown_set' }]).ok, false);
+  assert.equal(calculateSetBonuses([{ setId: 'unknown_set', uid: 'u9', slot: 'chest' }]).ok, false);
   assert.equal(
     calculateSalvageValue({
       rarity: 'rare',

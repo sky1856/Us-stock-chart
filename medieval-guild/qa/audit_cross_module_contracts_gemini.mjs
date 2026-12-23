@@ -27,9 +27,257 @@ function listCodeFiles(dir) {
   return out.sort();
 }
 
-function stripCommentsAndBlank(src) {
-  // Simple state-agnostic removal sufficient for static export/import/constant checks.
-  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+function isRegexStart(prev, lastWord) {
+  if (lastWord && ['return', 'case', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'else', 'do', 'yield', 'await'].includes(lastWord)) {
+    return true;
+  }
+  return prev === '' || '([{:;,=!?&|+-*%^~<>'.includes(prev);
+}
+
+// 문자열·템플릿·정규식·주석을 코드 토큰과 구분해 같은 길이의 마스크 두 개를 만든다.
+//   noComments: 주석만 공백 처리(문자열 값 추출용, 인덱스/줄번호 보존)
+//   codeMask  : 주석 + 문자열 + 템플릿 리터럴 + 정규식 리터럴을 공백 처리(구조/키워드 탐지용)
+// 템플릿 리터럴 안의 ${...} 코드까지 통째로 마스크하므로, 생성기 템플릿 안에 박힌
+// import 문장이 실제 import로 오탐되지 않는다(반대로 실제 코드의 import는 그대로 탐지).
+function buildMasks(src) {
+  const n = src.length;
+  const noComments = src.split('');
+  const codeMask = src.split('');
+  const blank = (arr, from, to) => {
+    for (let k = from; k < to && k < n; k += 1) {
+      const c = arr[k];
+      if (c !== '\n' && c !== '\r') arr[k] = ' ';
+    }
+  };
+  let i = 0;
+  let prev = '';
+  let lastWord = '';
+  while (i < n) {
+    const ch = src[i];
+    if (ch === '/' && src[i + 1] === '/') {
+      const start = i;
+      while (i < n && src[i] !== '\n') i += 1;
+      blank(noComments, start, i);
+      blank(codeMask, start, i);
+      continue;
+    }
+    if (ch === '/' && src[i + 1] === '*') {
+      const start = i;
+      i += 2;
+      while (i < n && !(src[i] === '*' && src[i + 1] === '/')) i += 1;
+      i = Math.min(n, i + 2);
+      blank(noComments, start, i);
+      blank(codeMask, start, i);
+      continue;
+    }
+    if (ch === '\'' || ch === '"') {
+      const q = ch;
+      const start = i;
+      i += 1;
+      while (i < n) {
+        if (src[i] === '\\') { i += 2; continue; }
+        if (src[i] === q) { i += 1; break; }
+        if (src[i] === '\n') break;
+        i += 1;
+      }
+      blank(codeMask, start, i);
+      prev = q; lastWord = '';
+      continue;
+    }
+    if (ch === '`') {
+      const start = i;
+      i += 1;
+      let interp = 0;
+      while (i < n) {
+        const c = src[i];
+        if (c === '\\') { i += 2; continue; }
+        if (interp === 0) {
+          if (c === '`') { i += 1; break; }
+          if (c === '$' && src[i + 1] === '{') { interp = 1; i += 2; continue; }
+          i += 1;
+          continue;
+        }
+        if (c === '\'' || c === '"') {
+          const q = c; i += 1;
+          while (i < n) {
+            if (src[i] === '\\') { i += 2; continue; }
+            if (src[i] === q) { i += 1; break; }
+            i += 1;
+          }
+          continue;
+        }
+        if (c === '`') {
+          i += 1;
+          while (i < n) {
+            if (src[i] === '\\') { i += 2; continue; }
+            if (src[i] === '`') { i += 1; break; }
+            i += 1;
+          }
+          continue;
+        }
+        if (c === '{') interp += 1;
+        else if (c === '}') interp -= 1;
+        i += 1;
+      }
+      blank(codeMask, start, i);
+      prev = '`'; lastWord = '';
+      continue;
+    }
+    if (ch === '/' && isRegexStart(prev, lastWord)) {
+      const start = i;
+      i += 1;
+      let inClass = false;
+      while (i < n) {
+        const c = src[i];
+        if (c === '\\') { i += 2; continue; }
+        if (c === '[') inClass = true;
+        else if (c === ']') inClass = false;
+        else if (c === '/' && !inClass) { i += 1; break; }
+        else if (c === '\n') break;
+        i += 1;
+      }
+      while (i < n && /[a-z]/i.test(src[i])) i += 1;
+      blank(codeMask, start, i);
+      prev = ')'; lastWord = '';
+      continue;
+    }
+    if (/[A-Za-z_$]/.test(ch)) {
+      let j = i;
+      while (j < n && /[A-Za-z0-9_$]/.test(src[j])) j += 1;
+      lastWord = src.slice(i, j);
+      prev = 'a';
+      i = j;
+      continue;
+    }
+    if (/\s/.test(ch)) { i += 1; continue; }
+    prev = ch; lastWord = ''; i += 1;
+  }
+  return { noComments: noComments.join(''), codeMask: codeMask.join('') };
+}
+
+function lineOf(str, index) {
+  let line = 1;
+  for (let i = 0; i < index; i += 1) {
+    if (str.charCodeAt(i) === 10) line += 1;
+  }
+  return line;
+}
+
+function readQuotedLiteral(src, pos) {
+  const q = src[pos];
+  let i = pos + 1;
+  let out = '';
+  while (i < src.length) {
+    const c = src[i];
+    if (c === '\\') {
+      const nx = src[i + 1];
+      out += nx === 'n' ? '\n' : nx === 't' ? '\t' : nx === undefined ? '' : nx;
+      i += 2;
+      continue;
+    }
+    if (c === q) return { value: out, end: i + 1 };
+    if (c === '\n') return null;
+    out += c;
+    i += 1;
+  }
+  return null;
+}
+
+function readStaticTemplate(src, pos) {
+  let i = pos + 1;
+  let out = '';
+  while (i < src.length) {
+    const c = src[i];
+    if (c === '\\') {
+      const nx = src[i + 1];
+      out += nx === undefined ? '' : nx;
+      i += 2;
+      continue;
+    }
+    if (c === '$' && src[i + 1] === '{') return null; // 동적 템플릿은 리터럴 경로가 아니다
+    if (c === '`') return { value: out, end: i + 1 };
+    out += c;
+    i += 1;
+  }
+  return null;
+}
+
+function checkImportSpec(spec, file, line, root, importCount, push) {
+  if (spec === 'three' || spec.startsWith('three/') || spec.startsWith('node:')) return;
+  importCount.checked += 1;
+  if (spec.startsWith('/')) {
+    importCount.escape += 1;
+    push('error', 'import-absolute', file, line, `absolute import path forbidden: ${spec}`);
+    return;
+  }
+  if (!spec.startsWith('./') && !spec.startsWith('../')) {
+    importCount.escape += 1;
+    push('error', 'import-non-relative', file, line, `non-relative import forbidden: ${spec}`);
+    return;
+  }
+  const resolved = path.resolve(path.dirname(file), spec);
+  if (!resolved.startsWith(root + path.sep) && resolved !== root) {
+    importCount.escape += 1;
+    push('error', 'import-outside-root', file, line, `import escapes medieval-guild/: ${spec}`);
+    return;
+  }
+  if (!fs.existsSync(resolved)) {
+    importCount.broken += 1;
+    push('error', 'import-broken', file, line, `missing import target: ${spec}`);
+  }
+}
+
+function scanImports(file, noComments, codeMask, root, importCount, push) {
+  const n = codeMask.length;
+  let m;
+  // 1a. 정적 import / export ... from (실제 코드 토큰에서만)
+  const kwRe = /\b(?:import|export)\b/g;
+  while ((m = kwRe.exec(codeMask)) !== null) {
+    const idx = m.index;
+    const kw = m[0];
+    if (idx > 0 && codeMask[idx - 1] === '.') continue;
+    let p = idx + kw.length;
+    while (p < n && /\s/.test(codeMask[p])) p += 1;
+    if (codeMask[p] === '(' || codeMask[p] === '.') continue; // 동적 import / import.meta는 별도
+    const head = noComments.slice(idx, idx + 4000);
+    let spec = null;
+    if (kw === 'import') {
+      const st = /^import\s+(?:[^;'"`]*?\sfrom\s+)?(['"])([^'"\n]+)\1/.exec(head);
+      if (st) spec = st[2];
+    } else {
+      const st = /^export\s+[^;'"`]*?\sfrom\s+(['"])([^'"\n]+)\1/.exec(head);
+      if (st) spec = st[2];
+    }
+    if (spec !== null) checkImportSpec(spec, file, lineOf(noComments, idx), root, importCount, push);
+  }
+  // 1b. 리터럴 동적 import('...') / import(`...`) (동적 템플릿 ${}는 제외)
+  const dynRe = /\bimport\s*\(/g;
+  while ((m = dynRe.exec(codeMask)) !== null) {
+    const idx = m.index;
+    if (idx > 0 && codeMask[idx - 1] === '.') continue;
+    let p = idx + m[0].length;
+    while (p < n && /\s/.test(noComments[p])) p += 1;
+    const ch = noComments[p];
+    let spec = null;
+    if (ch === '\'' || ch === '"') {
+      const lit = readQuotedLiteral(noComments, p);
+      if (!lit) continue;
+      let q = lit.end;
+      while (q < n && /\s/.test(noComments[q])) q += 1;
+      if (noComments[q] !== ')' && noComments[q] !== ',') continue;
+      spec = lit.value;
+    } else if (ch === '`') {
+      const tpl = readStaticTemplate(noComments, p);
+      if (!tpl) continue;
+      let q = tpl.end;
+      while (q < n && /\s/.test(noComments[q])) q += 1;
+      if (noComments[q] !== ')' && noComments[q] !== ',') continue;
+      spec = tpl.value;
+    } else {
+      continue; // 변수/표현식 인자는 정적 분석 대상 아님
+    }
+    checkImportSpec(spec, file, lineOf(noComments, idx), root, importCount, push);
+  }
 }
 
 
@@ -80,44 +328,18 @@ export function auditRoot(rootDir) {
 
   for (const file of files) {
     const raw = fs.readFileSync(file, 'utf8');
-    const clean = stripCommentsAndBlank(raw);
-    const lines = raw.split(/\r?\n/);
+    const { noComments: clean, codeMask } = buildMasks(raw);
+    const codeLines = codeMask.split(/\r?\n/);
     const base = path.basename(file);
 
-    // 1. Imports / re-exports
-    const impRe = /\b(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g;
+    // 1. Imports / re-exports (정적 + 리터럴 동적 import, 실제 코드 토큰만)
     let m;
-    while ((m = impRe.exec(clean)) !== null) {
-      const spec = m[1];
-      if (spec === 'three' || spec.startsWith('three/') || spec.startsWith('node:')) continue;
-      importCount.checked += 1;
-      const line = clean.slice(0, m.index).split(/\r?\n/).length;
-      if (spec.startsWith('/')) {
-        importCount.escape += 1;
-        push('error', 'import-absolute', file, line, `absolute import path forbidden: ${spec}`);
-        continue;
-      }
-      if (!spec.startsWith('./') && !spec.startsWith('../')) {
-        importCount.escape += 1;
-        push('error', 'import-non-relative', file, line, `non-relative import forbidden: ${spec}`);
-        continue;
-      }
-      const resolved = path.resolve(path.dirname(file), spec);
-      if (!resolved.startsWith(root + path.sep) && resolved !== root) {
-        importCount.escape += 1;
-        push('error', 'import-outside-root', file, line, `import escapes medieval-guild/: ${spec}`);
-        continue;
-      }
-      if (!fs.existsSync(resolved)) {
-        importCount.broken += 1;
-        push('error', 'import-broken', file, line, `missing import target: ${spec}`);
-      }
-    }
+    scanImports(file, clean, codeMask, root, importCount, push);
 
-    // 2. Math.random(
+    // 2. Math.random( (문자열/주석 제외한 코드 토큰만 검사)
     if (!RANDOM_ALLOW.has(base)) {
-      lines.forEach((txt, idx) => {
-        if (/Math\.random\s*\(/.test(txt) && !txt.trim().startsWith('//')) {
+      codeLines.forEach((txt, idx) => {
+        if (/Math\.random\s*\(/.test(txt)) {
           push('error', 'determinism-math-random', file, idx + 1, 'Math.random() usage forbidden in pure/engine modules');
         }
       });
@@ -218,12 +440,14 @@ export function auditRoot(rootDir) {
   }
 
   // 6. Cross-check bridgeId references against defined BRIDGE_ID values
-  if (bridgeDefs.size > 0) {
-    for (const ref of bridgeRefs) {
-      if (!bridgeDefs.has(ref.value)) {
-        push('error', 'bridge-id-mismatch', ref.file, ref.line,
-          `bridgeId "${ref.value}" does not match any exported BRIDGE_ID (${[...bridgeDefs.keys()].join(', ')})`);
-      }
+  //    (BRIDGE_ID 정의가 0건이어도 literal bridgeId 참조는 누락으로 검출한다 — DOT #573)
+  for (const ref of bridgeRefs) {
+    if (!bridgeDefs.has(ref.value)) {
+      const detail = bridgeDefs.size === 0
+        ? 'no exported BRIDGE_ID definition exists'
+        : `does not match any exported BRIDGE_ID (${[...bridgeDefs.keys()].join(', ')})`;
+      push('error', 'bridge-id-mismatch', ref.file, ref.line,
+        `bridgeId "${ref.value}" ${detail}`);
     }
   }
 
@@ -370,6 +594,60 @@ function runSelfTest() {
       assert.ok(r.findings.some((f) => f.rule === 'act-quest-stage-mapping-mismatch'));
       assert.ok(r.findings.some((f) => f.rule === 'npc-id-near-duplicate'));
     });
+
+    // DOT #573 실반례 회귀: literal dynamic import / BRIDGE_ID 정의 0건 참조 누락 / 템플릿 생성기 오탐 제거
+    const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'mg-audit-v573-'));
+    try {
+      const rpg2 = path.join(tmp2, 'src', 'rpg');
+      fs.mkdirSync(rpg2, { recursive: true });
+      fs.writeFileSync(path.join(rpg2, 'ref_only.js'),
+        "export const ENTRY = { bridgeId: 'missing' };\n");
+      fs.writeFileSync(path.join(rpg2, 'dyn_bad.js'),
+        "export async function load() { return import('./missing.js'); }\n");
+      fs.writeFileSync(path.join(rpg2, 'dyn_ok_target.js'), 'export const ok = 1;\n');
+      fs.writeFileSync(path.join(rpg2, 'dyn_ok.js'),
+        "export async function load() { return import('./dyn_ok_target.js'); }\n");
+      ok('DOT #573: detects literal bridgeId ref even when zero BRIDGE_ID definitions exist', () => {
+        const r = auditRoot(tmp2);
+        assert.equal(r.ok, false);
+        assert.equal(r.counts.bridgeDefs, 0);
+        assert.ok(r.findings.some((f) => f.rule === 'bridge-id-mismatch' && f.message.includes('missing')));
+      });
+      ok('DOT #573: detects literal dynamic import of missing file and accepts existing target', () => {
+        const r = auditRoot(tmp2);
+        assert.ok(r.findings.some((f) => f.rule === 'import-broken' && f.message.includes('./missing.js')));
+        assert.equal(r.findings.some((f) => f.file && f.message.includes('dyn_ok_target.js')), false);
+        assert.ok(r.imports.checked >= 2);
+      });
+
+      // 템플릿 생성기(block_factory_generator_v49.js 스타일)와 문자열 속 import 문장은 오탐 아님
+      fs.unlinkSync(path.join(rpg2, 'dyn_bad.js'));
+      fs.writeFileSync(path.join(rpg2, 'ref_only.js'),
+        "export const ENTRY = { bridgeId: 'act1_to_act2_departure' };\n");
+      fs.writeFileSync(path.join(rpg2, 'bridge_def.js'),
+        "export const BRIDGE_ID = 'act1_to_act2_departure';\n");
+      fs.writeFileSync(path.join(rpg2, 'gen_v49.js'),
+        "export function catalogQa(bp) {\n" +
+        "  return `import assert from 'node:assert/strict';\n" +
+        "import { CATALOG } from '../src/rpg/${bp.fileBase}.js';\n" +
+        "const s = \"import './not_a_real_import.js'\";\n" +
+        "export const dyn = () => import(`../src/rpg/${bp.fileBase}.js`);`;\n" +
+        "}\n");
+      ok('DOT #573: template-literal generated imports and quoted strings are not false positives', () => {
+        const r = auditRoot(tmp2);
+        assert.equal(r.ok, true, JSON.stringify(r.findings));
+        assert.equal(r.findings.some((f) => f.file === 'src/rpg/gen_v49.js'), false);
+      });
+      fs.writeFileSync(path.join(rpg2, 'real_bad_static.js'),
+        "import { x } from './missing_static.js';\nexport const y = x;\n");
+      ok('DOT #573: genuine static import in real code is still detected (no blanket ignore)', () => {
+        const r = auditRoot(tmp2);
+        assert.equal(r.ok, false);
+        assert.ok(r.findings.some((f) => f.rule === 'import-broken' && f.message.includes('./missing_static.js')));
+      });
+    } finally {
+      fs.rmSync(tmp2, { recursive: true, force: true });
+    }
 
     console.log(`\nSELFTEST PASSED: ${passed}/${passed}`);
   } finally {

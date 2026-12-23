@@ -84,6 +84,83 @@ test('Custom table validation rejects empty pool and reversed silver range', () 
   assert.equal(mod.rollSingleKill(null, 1, badSilver).ok, false);
 });
 
+// --- DOT #573 실반례 회귀 테스트 ---
+
+test('regression: expectedRarityShares fails closed when total overflows to Infinity', () => {
+  const allMax = {
+    common: Number.MAX_VALUE,
+    magic: Number.MAX_VALUE,
+    rare: Number.MAX_VALUE,
+    legendary: Number.MAX_VALUE,
+  };
+  const res = mod.expectedRarityShares(allMax);
+  assert.equal(res.ok, false);
+  assert.equal(res.shares, undefined);
+  assert.equal(mod.expectedRarityShares({ common: Number.MAX_VALUE, magic: Number.MAX_VALUE, rare: 0, legendary: 0 }).ok, false);
+});
+
+test('regression: customTable rejects negative/non-finite xp, malformed rolls and unbounded seed', () => {
+  const base = mod.ACT2_LOOT_TABLES.normal;
+  assert.equal(mod.rollSingleKill(null, 1, { ...base, xp: -5 }).ok, false);
+  assert.equal(mod.rollSingleKill(null, 1, { ...base, xp: Number.NaN }).ok, false);
+  assert.equal(mod.rollSingleKill(null, 1, { ...base, xp: Number.POSITIVE_INFINITY }).ok, false);
+  assert.equal(mod.rollSingleKill(null, 1, { ...base, xp: '78' }).ok, false);
+
+  // 무한 roll loop로 이어질 수 있는 guaranteedRolls/maxRolls 값 차단
+  assert.equal(mod.rollSingleKill(null, 1, { ...base, guaranteedRolls: 1e9, maxRolls: 1e9 }).ok, false);
+  assert.equal(mod.rollSingleKill(null, 1, { ...base, guaranteedRolls: -1, maxRolls: 1 }).ok, false);
+  assert.equal(mod.rollSingleKill(null, 1, { ...base, guaranteedRolls: 0.5, maxRolls: 1 }).ok, false);
+  assert.equal(mod.rollSingleKill(null, 1, { ...base, guaranteedRolls: 2, maxRolls: 1 }).ok, false);
+  assert.equal(mod.rollSingleKill(null, 1, { ...base, guaranteedRolls: 0, maxRolls: Number.MAX_SAFE_INTEGER }).ok, false);
+
+  // seed는 0..0xffffffff 유한 정수만 허용
+  assert.equal(mod.rollSingleKill(null, -1, base).ok, false);
+  assert.equal(mod.rollSingleKill(null, 1.5, base).ok, false);
+  assert.equal(mod.rollSingleKill(null, Number.NaN, base).ok, false);
+  assert.equal(mod.rollSingleKill(null, Number.POSITIVE_INFINITY, base).ok, false);
+  assert.equal(mod.rollSingleKill(null, 0x100000000, base).ok, false);
+  assert.equal(mod.rollSingleKill(null, 0xffffffff, base).ok, true);
+  assert.equal(mod.simulateAct2Loot({ tier: 'normal', runs: 10, seed: 0x100000000 }).ok, false);
+  assert.equal(mod.simulateAct2Loot({ tier: 'normal', runs: 10, seed: -5 }).ok, false);
+});
+
+test('regression: nested customTable getters are rejected without executing and pool entries are validated', () => {
+  const base = mod.ACT2_LOOT_TABLES.normal;
+  let ran = 0;
+  const pool = ['gray_salt_pouch'];
+  Object.defineProperty(pool, '0', {
+    enumerable: true,
+    get() {
+      ran += 1;
+      throw new Error('pool getter must not run');
+    },
+  });
+  const poolTable = { ...base, poolIds: pool };
+  const res = mod.rollSingleKill(null, 1, poolTable);
+  assert.equal(res.ok, false);
+  assert.equal(ran, 0);
+
+  const evilWeights = { magic: 10, rare: 0, legendary: 0 };
+  Object.defineProperty(evilWeights, 'common', {
+    enumerable: true,
+    get() {
+      ran += 1;
+      throw new Error('weight getter must not run');
+    },
+  });
+  const wTable = { ...base, rarityWeights: evilWeights };
+  assert.equal(mod.rollSingleKill(null, 1, wTable).ok, false);
+  assert.equal(ran, 0);
+
+  // poolIds 항목은 비어있지 않은 문자열만 허용
+  assert.equal(mod.rollSingleKill(null, 1, { ...base, poolIds: [''] }).ok, false);
+  assert.equal(mod.rollSingleKill(null, 1, { ...base, poolIds: [123] }).ok, false);
+  assert.equal(mod.rollSingleKill(null, 1, { ...base, poolIds: ['ok_item'] }).ok, true);
+  // 중첩 프로토타입 오염 키 거부(JSON.parse로 own '__proto__' 키를 가진 객체 생성)
+  const pollutedNested = { ...base, rarityWeights: JSON.parse('{"common":0,"magic":10,"rare":0,"legendary":0,"__proto__":{"x":1}}') };
+  assert.equal(mod.rollSingleKill(null, 1, pollutedNested).ok, false);
+});
+
 test('Zero Math.random in source file', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '../src/rpg/act2_loot_balance_gemini.js'), 'utf8');
   assert.equal(/Math\.random\s*\(/.test(src), false);

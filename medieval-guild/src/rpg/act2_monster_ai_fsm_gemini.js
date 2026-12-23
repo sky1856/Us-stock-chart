@@ -2,6 +2,14 @@
 // Act 2 Harbor Fortress & Coastal Cave monster / elite / boss AI FSM.
 // Pure ES module: import 0, DOM 0, Math.random 0, deterministic seeded PRNG (Mulberry32).
 // Snapshot reads data descriptors only (getters never executed); invalid inputs fail-closed.
+//
+// [DOT #573 리뷰 — XX4 enemy registry 별도 매핑 필요]
+// 이 모듈의 ACT2_ARCHETYPES.id는 XX4 `act2_harbor_quests_xx4.js`의 HARBOR_ENEMY_IDS와
+// 아직 1:1 동일하지 않다. 일치하는 ID는 tide_crab, fallen_archbishop 뿐이며 나머지는
+// 런타임 배선 전에 명시적 매핑표(또는 XX4 registry 갱신)가 필요하다(미확정 후보):
+//   salt_skeleton <-> dock_rat_swarm, fortress_executioner <-> fortress_sentinel,
+//   deep_tide_mother <-> XX4 registry에 대응 ID 없음(신규 등록 여부 확정 필요).
+// 이 파일은 데이터·순수 FSM만 담당하며 실제 enemy registry/combat 배선은 미검증이다.
 
 export const MODULE_ID = 'act2_monster_ai_fsm_gemini';
 export const MODULE_VERSION = '1.0.0';

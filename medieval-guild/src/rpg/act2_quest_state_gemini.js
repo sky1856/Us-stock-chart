@@ -357,15 +357,17 @@ export function createInitialQuestState(rawOptions = {}) {
     return { ok: false, error: snap.error };
   }
   const opts = snap.data;
-  const playerLevel = opts.playerLevel === undefined ? 12 : opts.playerLevel;
+  // 기본값은 fail-closed(미해금): 명시적 증거(level >= 12, bridgeState arrived/completed,
+  // records에 boss_defeat:blood_lord)를 모두 넘겼을 때만 entryUnlocked=true가 된다.
+  const playerLevel = opts.playerLevel === undefined ? 1 : opts.playerLevel;
   if (!Number.isInteger(playerLevel) || playerLevel < 1 || playerLevel > 100) {
     return { ok: false, error: 'options.playerLevel:invalid' };
   }
-  const bridgeState = opts.bridgeState === undefined ? 'arrived' : opts.bridgeState;
+  const bridgeState = opts.bridgeState === undefined ? 'not_started' : opts.bridgeState;
   if (typeof bridgeState !== 'string') {
     return { ok: false, error: 'options.bridgeState:invalid' };
   }
-  const records = opts.records === undefined ? [ACT2_ENTRY_REQUIREMENT.requiredRecord] : opts.records;
+  const records = opts.records === undefined ? [] : opts.records;
   if (!Array.isArray(records) || !records.every((r) => typeof r === 'string')) {
     return { ok: false, error: 'options.records:invalid' };
   }
@@ -395,17 +397,28 @@ export function createInitialQuestState(rawOptions = {}) {
   };
 }
 
+const BRANCH_POST_ACCEPT_STATES = new Set([
+  QUEST_STATES.ACTIVE,
+  QUEST_STATES.COMPLETED,
+  QUEST_STATES.FAILED,
+  QUEST_STATES.ABANDONED,
+]);
+
 export function validateQuestState(rawState) {
   const snap = readCleanObject(rawState, 'state');
   if (!snap.ok) return { ok: false, errors: [snap.error] };
   const s = snap.data;
   const errors = [];
 
-  if (!Number.isInteger(s.playerLevel) || s.playerLevel < 1 || s.playerLevel > 100) {
+  const levelValid = Number.isInteger(s.playerLevel) && s.playerLevel >= 1 && s.playerLevel <= 100;
+  if (!levelValid) {
     errors.push('state.playerLevel:invalid');
   }
   if (typeof s.entryUnlocked !== 'boolean') {
     errors.push('state.entryUnlocked:invalid');
+  }
+  if (s.entryUnlocked === true && levelValid && s.playerLevel < ACT2_ENTRY_REQUIREMENT.minLevel) {
+    errors.push('state.entryUnlocked:below-min-level');
   }
   if (!isPlainRecordObject(s.quests)) {
     errors.push('state.quests:invalid');
@@ -420,12 +433,23 @@ export function validateQuestState(rawState) {
         continue;
       }
       const st = s.quests[def.id];
-      if (st !== QUEST_STATES.LOCKED && !s.entryUnlocked) {
+      if (!VALID_STATE_SET.has(st)) continue;
+      if (st === QUEST_STATES.LOCKED) continue;
+      if (!s.entryUnlocked) {
         errors.push(`state.quests.${def.id}:unlocked-before-entry`);
       }
-      if (st === QUEST_STATES.ACTIVE || st === QUEST_STATES.COMPLETED) {
-        if (!prerequisitesMet(s.quests, def)) {
-          errors.push(`state.quests.${def.id}:prerequisite-not-met`);
+      // 레벨·선행 조건 일관성: 잠금 해제된 모든 상태(available/active/completed/failed/abandoned)에 강제
+      if (levelValid && s.playerLevel < def.minLevel) {
+        errors.push(`state.quests.${def.id}:player-level-below-min-level`);
+      }
+      if (!prerequisitesMet(s.quests, def)) {
+        errors.push(`state.quests.${def.id}:prerequisite-not-met`);
+      }
+      // 분기 퀘스트는 완료 시 반드시 유효한 분기가 선택돼 있어야 한다.
+      if (st === QUEST_STATES.COMPLETED && def.branches) {
+        const chosen = isPlainRecordObject(s.branches) ? s.branches[def.id] : undefined;
+        if (!chosen || !def.branches.some((b) => b.branchId === chosen)) {
+          errors.push(`state.quests.${def.id}:branch-choice-missing`);
         }
       }
     }
@@ -443,10 +467,18 @@ export function validateQuestState(rawState) {
       const chosen = s.branches[questId];
       if (!def.branches.some((b) => b.branchId === chosen)) {
         errors.push(`state.branches.${questId}:unknown-branch:${String(chosen)}`);
+        continue;
+      }
+      if (isPlainRecordObject(s.quests)) {
+        const st = s.quests[questId];
+        if (!BRANCH_POST_ACCEPT_STATES.has(st)) {
+          errors.push(`state.branches.${questId}:branch-before-active`);
+        }
       }
     }
   }
 
+  const claimEntries = [];
   if (!isPlainRecordObject(s.claimedRewards)) {
     errors.push('state.claimedRewards:invalid');
   } else {
@@ -455,6 +487,7 @@ export function validateQuestState(rawState) {
         errors.push(`state.claimedRewards.${questId}:unknown-quest`);
         continue;
       }
+      const def = QUEST_MAP.get(questId);
       const claim = s.claimedRewards[questId];
       if (!isPlainRecordObject(claim)) {
         errors.push(`state.claimedRewards.${questId}:invalid-claim`);
@@ -466,9 +499,27 @@ export function validateQuestState(rawState) {
       if (!Number.isFinite(claim.xp) || claim.xp < 0) {
         errors.push(`state.claimedRewards.${questId}:invalid-xp`);
       }
-      if (isPlainRecordObject(s.quests) && s.quests[questId] !== QUEST_STATES.COMPLETED) {
+      if (!isPlainRecordObject(s.quests) || s.quests[questId] !== QUEST_STATES.COMPLETED) {
         errors.push(`state.claimedRewards.${questId}:claimed-before-completed`);
+        continue;
       }
+      const branchId = isPlainRecordObject(s.branches) && typeof s.branches[questId] === 'string'
+        ? s.branches[questId]
+        : null;
+      if (def.branches && branchId === null) {
+        errors.push(`state.claimedRewards.${questId}:branch-choice-missing`);
+        continue;
+      }
+      const expected = computeRewardPayload(def, branchId);
+      if (
+        claim.silver !== expected.silver ||
+        claim.xp !== expected.xp ||
+        claim.itemCount !== expected.items.length ||
+        claim.branchId !== branchId
+      ) {
+        errors.push(`state.claimedRewards.${questId}:reward-mismatch`);
+      }
+      claimEntries.push({ expected });
     }
   }
 
@@ -483,6 +534,32 @@ export function validateQuestState(rawState) {
     }
     if (!Array.isArray(s.totals.items) || !s.totals.items.every((i) => typeof i === 'string')) {
       errors.push('state.totals.items:invalid');
+    }
+    if (isPlainRecordObject(s.claimedRewards)) {
+      let sumSilver = 0;
+      let sumXp = 0;
+      const expectedItems = [];
+      for (const entry of claimEntries) {
+        sumSilver += entry.expected.silver;
+        sumXp += entry.expected.xp;
+        for (const itemId of entry.expected.items) expectedItems.push(itemId);
+      }
+      if (Number.isFinite(s.totals.silver) && s.totals.silver !== sumSilver) {
+        errors.push('state.totals.silver:mismatch-with-claims');
+      }
+      if (Number.isFinite(s.totals.xp) && s.totals.xp !== sumXp) {
+        errors.push('state.totals.xp:mismatch-with-claims');
+      }
+      if (Array.isArray(s.totals.items) && s.totals.items.every((i) => typeof i === 'string')) {
+        const actualItems = [...s.totals.items].sort();
+        expectedItems.sort();
+        if (
+          actualItems.length !== expectedItems.length ||
+          actualItems.some((v, i) => v !== expectedItems[i])
+        ) {
+          errors.push('state.totals.items:mismatch-with-claims');
+        }
+      }
     }
   }
 
@@ -650,6 +727,12 @@ export function transitionQuest(rawState, rawAction) {
     case 'claim_reward': {
       if (current !== QUEST_STATES.COMPLETED) {
         return { ok: false, error: `claim-requires-completed:${current}` };
+      }
+      if (def.branches && !next.branches[def.id]) {
+        return { ok: false, error: 'branch-choice-missing' };
+      }
+      if (next.playerLevel < def.minLevel) {
+        return { ok: false, error: 'level-too-low' };
       }
       if (next.claimedRewards[def.id]) {
         // Idempotent: 중복 지급 0, 이미 수령 상태 그대로 반환.

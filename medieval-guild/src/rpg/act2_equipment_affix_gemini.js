@@ -220,11 +220,38 @@ export function calculateSetBonuses(rawItems) {
   if (errors.length > 0) return { ok: false, error: errors[0] };
   if (items.length > 20) return { ok: false, error: 'items:exceeds-max-slots' };
 
+  // 장착 유일성 강제(DOT #573 반례): 같은 uid 또는 같은 slot을 중복 장착하면 세트 보너스를 지급하지 않는다.
+  // 모든 장착 아이템은 uid 또는 slot 중 하나 이상으로 식별 가능해야 한다.
+  const seenUids = new Set();
+  const seenSlots = new Set();
   const counts = Object.create(null);
   for (let i = 0; i < items.length; i += 1) {
     const item = items[i];
     if (item === null || typeof item !== 'object' || Array.isArray(item)) {
       return { ok: false, error: `items[${i}]:invalid-item` };
+    }
+    const hasUid = item.uid !== undefined && item.uid !== null;
+    const hasSlot = item.slot !== undefined && item.slot !== null;
+    if (!hasUid && !hasSlot) {
+      return { ok: false, error: `items[${i}]:missing-uid-or-slot` };
+    }
+    if (hasUid) {
+      if (typeof item.uid !== 'string' || item.uid.trim().length === 0 || item.uid.length > 64) {
+        return { ok: false, error: `items[${i}].uid:invalid` };
+      }
+      if (seenUids.has(item.uid)) {
+        return { ok: false, error: `items[${i}].uid:duplicate:${item.uid}` };
+      }
+      seenUids.add(item.uid);
+    }
+    if (hasSlot) {
+      if (typeof item.slot !== 'string' || item.slot.trim().length === 0 || item.slot.length > 32) {
+        return { ok: false, error: `items[${i}].slot:invalid` };
+      }
+      if (seenSlots.has(item.slot)) {
+        return { ok: false, error: `items[${i}].slot:duplicate:${item.slot}` };
+      }
+      seenSlots.add(item.slot);
     }
     if (item.setId === null || item.setId === undefined) continue;
     if (typeof item.setId !== 'string' || !Object.prototype.hasOwnProperty.call(EQUIPMENT_SETS, item.setId)) {
