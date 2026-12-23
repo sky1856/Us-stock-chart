@@ -17,6 +17,14 @@
 //   카탈로그·보상·조립 템플릿 모두 같은 잔액·재시도 계약 QA를 가진다.
 // 순수 ES module: DOM/Math.random/네트워크/파일시스템 접근 없음.
 // 파일 쓰기는 호출 측(통합자) 몫이며, 이 모듈은 파일 내용만 반환한다.
+// 파일 예약·쓰기 정책(DOT #449 P0): 자기 엔진/공용 코어/조립 엔진 등
+// 기존 엔진·함수·QA 네임스페이스의 fileBase는 설계도 단계에서 거부한다
+// (예: dark_muse_engine_automation_v50). 호출 측이 아는 기존 파일은
+// deps.existingPaths/reservedPaths/existingFileBases/reservedFileBases로
+// 주입하면 모듈·QA 경로 모두 대조해 거부한다. 생성 파일의 기본 쓰기
+// 정책은 신규 파일-only(create-only, 기존 파일 덮어쓰기 금지)이며,
+// 기존 파일을 덮으려면 호출 측 러너가 신뢰된 소유권/승인 매니페스트를
+// 별도로 확인해야 한다(WRITE_POLICY).
 
 import {
   VERIFICATION_LEVELS, snapshotData, isPlainObject, isId, isInt,
@@ -32,7 +40,7 @@ export const BLOCK_META = Object.freeze({
   deps: Object.freeze(['common_module_core']),
   kind: 'pure',
 });
-export const FACTORY_VERSION = 'block-factory-v49.2';
+export const FACTORY_VERSION = 'block-factory-v49.3';
 // Node 20 ESM 계약: .js 모듈/QA는 scoped package.json의
 // "type": "module" 범위 안에서만 실행된다(없으면 import SyntaxError).
 // medieval-guild/ 루트에는 package.json이 없고, 모듈은
@@ -45,6 +53,75 @@ export const ESM_PACKAGE_PATHS = Object.freeze(['medieval-guild/src/rpg/package.
 export const ESM_PACKAGE_PATH = ESM_PACKAGE_PATHS[0];
 export const BLUEPRINT_KINDS = Object.freeze(['catalog', 'reward', 'assembly']);
 export const MAX_BATCH = 50;
+// 예약 fileBase: 기존 엔진/코어/공장 파일, 엔진·QA 네임스페이스,
+// 공개 함수 이름의 snake_case 형태. 패턴 예약은 접두/접미 규칙으로
+// 미래 버전 파일(dark_muse_engine_* 등)까지 함께 막는다.
+export const RESERVED_FILE_BASES = Object.freeze([
+  'common_module_core_v49', 'block_assembly_engine_v49',
+  'block_factory_generator_v49', 'dark_muse_engine_automation_v50',
+  'common_module_core', 'block_assembly_engine', 'block_factory_generator',
+  'dark_muse_engine_automation', 'package', 'index',
+  'validate_blueprint', 'generate_block_module', 'generate_batch',
+  'describe_factory', 'run_automation', 'plan_automation_run',
+  'execute_automation_run', 'confirm_automation_completion',
+  'fingerprint_blueprint', 'fingerprint_file_content',
+]);
+const RESERVED_FILE_BASE_PATTERNS = Object.freeze([
+  /^dark_muse_engine(_|$)/,
+  /^dark_choco(_|$)/,
+  /^block_(factory|assembly)(_|$)/,
+  /^common_module_core(_|$)/,
+  /^test_/, // QA 네임스페이스(test_<fileBase>.js)와 충돌 방지
+  /_engine(_v\d+)?$/, // 엔진 네임스페이스
+]);
+// 기본 쓰기 정책: 신규 파일만 만든다. 기존 파일 덮어쓰기는 이 공장이
+// 승인하지 않으며, 러너가 신뢰된 파일 소유권/승인 매니페스트로 소유자
+// id·경로·revision이 일치함을 확인한 경우에만 예외로 허용한다.
+export const WRITE_POLICY = Object.freeze({
+  mode: 'new-file-only',
+  writeMode: 'create-only',
+  overwriteExisting: false,
+  overwriteRequires: 'trusted-ownership-or-approved-manifest',
+});
+
+function ownDataValue(obj, key) {
+  if (!obj || typeof obj !== 'object') return undefined;
+  const d = Object.getOwnPropertyDescriptor(obj, key);
+  return d && 'value' in d ? d.value : undefined;
+}
+
+// deps로 주입된 기존/예약 목록을 descriptor로만 읽는다(getter 미실행).
+// 배열이 아니거나 문자열이 아닌 항목이 섞이면 null(fail-closed).
+function injectedStringSet(deps, keys) {
+  const out = new Set();
+  for (const key of keys) {
+    const value = ownDataValue(deps, key);
+    if (value === undefined) continue;
+    // 배열도 descriptor 스냅샷으로만 읽어 던지는 getter를 실행하지 않는다.
+    const snap = snapshotData(value, { maxArrayLength: 10000 });
+    if (!snap.ok || !Array.isArray(snap.value)
+      || !snap.value.every((item) => typeof item === 'string' && item.length <= 300)) {
+      return null;
+    }
+    for (const item of snap.value) out.add(item);
+  }
+  return out;
+}
+
+export function isReservedFileBase(fileBase, deps) {
+  if (typeof fileBase !== 'string') return true;
+  if (RESERVED_FILE_BASES.includes(fileBase)
+    || RESERVED_FILE_BASE_PATTERNS.some((pattern) => pattern.test(fileBase))) {
+    return true;
+  }
+  const bases = injectedStringSet(deps, ['existingFileBases', 'reservedFileBases']);
+  if (bases === null) return true;
+  if (bases.has(fileBase)) return true;
+  const paths = injectedStringSet(deps, ['existingPaths', 'reservedPaths']);
+  if (paths === null) return true;
+  return paths.has(`medieval-guild/src/rpg/${fileBase}.js`)
+    || paths.has(`medieval-guild/qa/test_${fileBase}.js`);
+}
 
 const FILE_BASE = /^[a-z][a-z0-9_]{1,60}$/;
 const RECEIPT_PREFIX = /^[a-z][a-z0-9_]*:$/;
@@ -125,9 +202,14 @@ export function validateBlueprint(raw, deps) {
     return fail('blueprint-shape');
   }
   const fileBase = bp.fileBase ?? `${bp.id}_v49`;
-  if (typeof fileBase !== 'string' || !FILE_BASE.test(fileBase)
-    || fileBase === 'common_module_core_v49' || fileBase === 'block_assembly_engine_v49'
-    || fileBase === 'block_factory_generator_v49') return fail('blueprint-file');
+  if (typeof fileBase !== 'string' || !FILE_BASE.test(fileBase)) {
+    return fail('blueprint-file');
+  }
+  // 자기 엔진·기존 파일·함수/QA 네임스페이스 예약: 생성 대상이 기존
+  // 파일을 덮는 설계도는 여기서 거부한다(DOT #449 P0).
+  if (isReservedFileBase(fileBase, deps)) {
+    return fail('blueprint-file-reserved', { fileBase });
+  }
   const normalized = { ...bp, fileBase };
   const checked = bp.kind === 'catalog' ? validateCatalogBlueprint(normalized)
     : bp.kind === 'reward' ? validateRewardBlueprint(normalized)
@@ -508,11 +590,18 @@ export function generateBlockModule(rawBlueprint, deps) {
     manifest: Object.freeze({
       factory: FACTORY_VERSION, id: bp.id, kind: bp.kind, labelKo: bp.labelKo,
       files: Object.freeze([modulePath, qaPath]),
+      writePolicy: WRITE_POLICY.mode,
       verification: VERIFICATION_LEVELS,
     }),
     files: Object.freeze([
-      Object.freeze({ path: modulePath, content: buildModule(bp) }),
-      Object.freeze({ path: qaPath, content: buildQa(bp) }),
+      Object.freeze({
+        path: modulePath, content: buildModule(bp),
+        writeMode: WRITE_POLICY.writeMode, overwrite: false,
+      }),
+      Object.freeze({
+        path: qaPath, content: buildQa(bp),
+        writeMode: WRITE_POLICY.writeMode, overwrite: false,
+      }),
     ]),
   };
 }
@@ -551,11 +640,15 @@ export function describeFactory() {
     factory: FACTORY_VERSION,
     kinds: BLUEPRINT_KINDS,
     maxBatch: MAX_BATCH,
+    reservedFileBases: RESERVED_FILE_BASES,
+    writePolicy: WRITE_POLICY,
     lines: [
       'catalog: 설계도 items -> 카탈로그 모듈+QA',
       'reward: silverAmount+receiptPrefix(+requiredRecord) -> 멱등 보상 모듈+QA',
       'assembly: 엔진 기본 블록 steps -> 조립 모듈+QA (deps 주입 엔진으로 찍기 전 바인딩 검증)',
       '배치는 all-or-nothing, 파일 쓰기는 호출 측 몫',
+      '예약 fileBase(자기 엔진·코어·함수/QA 네임스페이스·deps 주입 기존 파일)는 blueprint-file-reserved로 거부',
+      '기본 쓰기 정책 new-file-only(create-only): 기존 파일은 신뢰된 소유권/승인 매니페스트 없이 덮지 않음',
       'Node 20 실행 전제: scoped package.json(src/rpg·qa) type=module (ESM 범위, ESM_PACKAGE_PATHS)',
     ],
   };

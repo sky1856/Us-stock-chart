@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
-  BLOCK_META, MODULE_ID, MODULE_VERSION,
+  BLOCK_META, MODULE_ID, MODULE_VERSION, FACTORY_VERSION,
+  RESERVED_FILE_BASES, WRITE_POLICY, isReservedFileBase,
   validateBlueprint, generateBlockModule, generateBatch, describeFactory,
 } from '../src/rpg/block_factory_generator_v49.js';
 import * as engine from '../src/rpg/block_assembly_engine_v49.js';
@@ -44,6 +45,56 @@ t('설계도 검증', () => {
     ...catalogBp,
     items: [catalogBp.items[0], catalogBp.items[0]],
   }).ok, false);
+});
+
+t('P0 예약 fileBase: 자기 엔진·함수/QA·기존 파일 거부 (DOT #449)', () => {
+  assert.equal(FACTORY_VERSION, 'block-factory-v49.3');
+  assert.ok(RESERVED_FILE_BASES.includes('dark_muse_engine_automation_v50'));
+  for (const fileBase of [
+    'dark_muse_engine_automation_v50', 'dark_muse_engine_next',
+    'block_factory_generator_v49', 'common_module_core_v49',
+    'test_sample_torch', 'sample_engine', 'sample_engine_v2',
+    'validate_blueprint', 'generate_batch', 'package',
+  ]) {
+    const r = validateBlueprint({ ...catalogBp, fileBase });
+    assert.equal(r.ok, false, fileBase);
+    assert.equal(r.reason, 'blueprint-file-reserved', fileBase);
+    assert.equal(isReservedFileBase(fileBase), true, fileBase);
+  }
+  // id에서 유도되는 기본 fileBase도 예약 규칙을 피할 수 없다.
+  assert.equal(validateBlueprint({
+    ...catalogBp, id: 'dark_muse_engine_automation',
+  }).reason, 'blueprint-file-reserved');
+  // 호출 측이 아는 기존 파일은 모듈/QA 경로 모두 대조한다.
+  assert.equal(validateBlueprint(catalogBp, {
+    existingPaths: ['medieval-guild/src/rpg/sample_torch_catalog_v49.js'],
+  }).reason, 'blueprint-file-reserved');
+  assert.equal(validateBlueprint(catalogBp, {
+    reservedPaths: ['medieval-guild/qa/test_sample_torch_catalog_v49.js'],
+  }).reason, 'blueprint-file-reserved');
+  assert.equal(validateBlueprint(catalogBp, {
+    existingFileBases: ['sample_torch_catalog_v49'],
+  }).reason, 'blueprint-file-reserved');
+  assert.equal(validateBlueprint(catalogBp, {
+    existingPaths: ['medieval-guild/src/rpg/unrelated_v49.js'],
+  }).ok, true);
+  // 생성·배치에서도 예약 설계도는 파일을 만들지 않는다.
+  assert.equal(generateBlockModule({
+    ...rewardBp, fileBase: 'dark_muse_engine_automation_v50',
+  }).ok, false);
+  assert.equal(generateBatch([
+    catalogBp, { ...rewardBp, fileBase: 'dark_muse_engine_automation_v50' },
+  ]).ok, false);
+});
+
+t('P0 신규 파일-only 기본 쓰기 정책 명시', () => {
+  assert.equal(WRITE_POLICY.mode, 'new-file-only');
+  assert.equal(WRITE_POLICY.overwriteExisting, false);
+  const generated = generateBlockModule(catalogBp);
+  assert.equal(generated.manifest.writePolicy, 'new-file-only');
+  assert.ok(generated.files.every((f) => f.writeMode === 'create-only'
+    && f.overwrite === false));
+  assert.equal(describeFactory().writePolicy.mode, 'new-file-only');
 });
 
 t('조립형은 찍기 전 바인딩 검증', () => {
