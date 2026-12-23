@@ -8,11 +8,16 @@ import {
   normalizePolicy, normalizeEvidence, buildDeviceQaReport, mapDevQaReport,
   formatMeasurementValue, measurementsFromFrameStats, measurementsFromMemoryEvidence,
   measurementsFromTimingRows, serializeDeviceQaReport, createJsonExport, parseInputText,
+  negativeEvidenceFromProvenance, isExactBuildSha, DEVQA_COMBINED_SCHEMA,
 } from '../src/dungeon/device_qa_report_v1.mjs';
-import { previewDeviceQaJson, previewDeviceQaText, toUiDto, STATUS_LABEL, ROW_LABEL }
+import { previewDeviceQaJson, previewDeviceQaText, parseDeviceQaImportText,
+  validateEmbeddedAutoplayReport, createProvenanceBinding, resolveProvenanceBinding,
+  toUiDto, STATUS_LABEL, ROW_LABEL }
   from '../src/dungeon/device_qa_web_preview_v1.mjs';
 import { normalizeAutoplay, mergeAutoplayWithCapture, previewAutoplayText,
   captureIdentityFromProvenance, AUTOPLAY_SCHEMA } from '../src/dungeon/device_qa_autoplay_v1.mjs';
+const SHA = '0123456789abcdef0123456789abcdef01234567'; // 실제 40 lowercase hex
+const SHA2 = '89abcdef0123456789abcdef0123456789abcdef';
 import { createDeviceQaPolicy as createCanonicalPolicy }
   from '../src/dungeon/astra_device_qa_policy_v1.mjs';
 
@@ -306,13 +311,13 @@ function devqaReport(patch = {}) {
 // --- 자동플레이 step + raw capture 병합 표시 (DOT 7997490773) ---
 {
   const run = { schema: AUTOPLAY_SCHEMA, runId: 'run-1', attemptId: 'a1',
-    buildId: 'build-1', deviceId: 'dev-1', scenarioId: 'act1',
+    buildId: SHA, deviceId: 'dev-1', scenarioId: 'act1',
     steps: [
       { id: 'enter', index: 0, outcome: 'pass', receiptId: 'r0' },
       { id: 'combat', index: 1, outcome: 'pass', receiptId: 'r1' },
       { id: 'loot', index: 2, outcome: 'unknown' },
     ] };
-  const cap = { runId: 'run-1', buildId: 'build-1', buildExact: true,
+  const cap = { runId: 'run-1', buildId: SHA, buildExact: true,
     deviceId: 'dev-1', scenarioId: 'act1', attemptId: 'a1' };
   const linked = mergeAutoplayWithCapture(run, cap);
   eq(linked.link, 'linked-unverified', 'id match links unverified only');
@@ -350,7 +355,7 @@ function devqaReport(patch = {}) {
   eq(previewAutoplayText(JSON.stringify(run), cap).link, 'linked-unverified',
     'text preview merges');
   const provCap = captureIdentityFromProvenance(
-    { render: { runId: 'run-1' }, build: { value: 'build-1', exact: false } });
+    { render: { runId: 'run-1' }, build: { value: SHA, exact: false } });
   eq(mergeAutoplayWithCapture(run, provCap).link, 'unlinked',
     'provenance non-exact build stays unlinked');
   const html = readFileSync(new URL('../tools/device-qa-dashboard.html', import.meta.url), 'utf8');
@@ -371,8 +376,8 @@ function devqaReport(patch = {}) {
   eq(dto.rows[0].status, 'unknown', 'toUiDto unknown row status');
   const ser = serializeDeviceQaReport(buildDeviceQaReport(policy, full));
   ok(!ser.includes('"status": "reported-pass"'), 'serialize never reported-pass');
-  const mk = (steps, extra={}) => ({ schema: AUTOPLAY_SCHEMA, runId:'r1', buildId:'b1', steps, ...extra });
-  const cap = { runId:'r1', buildId:'b1', buildExact:true, deviceId:null, scenarioId:null };
+  const mk = (steps, extra={}) => ({ schema: AUTOPLAY_SCHEMA, runId:'r1', buildId:SHA, steps, ...extra });
+  const cap = { runId:'r1', buildId:SHA, buildExact:true, deviceId:null, scenarioId:null };
   eq(mergeAutoplayWithCapture(mk([]), cap).link, 'unlinked', 'empty steps unlinked');
   eq(mergeAutoplayWithCapture(mk([{id:'a',index:0,outcome:'pass',receiptId:'x'}],{deviceId:'other'}), cap).link,
     'unlinked', 'unverifiable device claim unlinked');
@@ -386,6 +391,316 @@ function devqaReport(patch = {}) {
   eq(unk.summary.pass, 0, 'required unknown blocks later pass');
   const html2 = readFileSync(new URL('../tools/device-qa-dashboard.html', import.meta.url), 'utf8');
   ok(html2.includes('min-height:44px') && html2.includes('durationMs: null'), '44px + template null');
-  ok(html2.includes("for (const id of ['policy', 'evidence']) {"), 'split excludes autoplay');
+  ok(html2.includes("for (const id of ['policy', 'evidence', 'autoplay']) {"),
+    'split recognizes combined in any box incl autoplay');
+  ok(html2.includes('parseDeviceQaImportText(') && html2.includes('resolveProvenanceBinding('),
+    'html strict import + provenance binding');
+  ok(html2.includes('darksalt.devqa.combined.v1') && html2.includes('원본 아님'),
+    'html mentions combined wrapper + reimport not-original');
+  ok(html2.includes('autoplayFile'), 'html autoplay file input bounded like others');
 }
+
+// --- DOT 7998490291 (1) build 연결은 양쪽 실제 40 lowercase hex SHA만 ---
+{
+  ok(isExactBuildSha(SHA) && !isExactBuildSha('v90') && !isExactBuildSha(SHA.toUpperCase())
+    && !isExactBuildSha(SHA.slice(1)) && !isExactBuildSha(SHA + '0'), 'sha shape strict');
+  const steps = [{ id: 'enter', index: 0, outcome: 'pass', receiptId: 'r0' }];
+  const v90 = { schema: AUTOPLAY_SCHEMA, runId: 'run-1', buildId: 'v90', steps };
+  const v90Cap = { runId: 'run-1', buildId: 'v90', buildExact: true };
+  const unlinked = mergeAutoplayWithCapture(v90, v90Cap);
+  eq(unlinked.link, 'unlinked', "buildId='v90' + exact:true still unlinked");
+  ok(unlinked.reasons.includes('build-id-not-exact-sha'), 'v90 unlinked reason');
+  eq(mergeAutoplayWithCapture({ ...v90, buildId: SHA },
+    { runId: 'run-1', buildId: SHA, buildExact: true }).link,
+    'linked-unverified', 'both SHA equal + exact links');
+  eq(mergeAutoplayWithCapture({ ...v90, buildId: SHA.toUpperCase() },
+    { runId: 'run-1', buildId: SHA.toUpperCase(), buildExact: true }).link,
+    'unlinked', 'uppercase SHA not linked');
+  eq(mergeAutoplayWithCapture({ ...v90, buildId: SHA },
+    { runId: 'run-1', buildId: SHA2, buildExact: true }).link,
+    'identity-mismatch', 'different SHA mismatch');
+  eq(mergeAutoplayWithCapture({ ...v90, buildId: SHA },
+    { runId: 'run-1', buildId: SHA, buildExact: false }).link,
+    'unlinked', 'SHA but not exact unlinked');
+}
+
+// --- DOT 7998490291 (2) raw 실패/identity 불일치/회복 실패 보수 표시·export ---
+{
+  const injected = devqaReport();
+  injected.device = { ...injected.device, deviceClass: 'desktop' };
+  injected.policy = { ...injected.policy, device: 'android' };
+  injected.classification = { status: 'fail', reason: 'recovery-timeout',
+    reasons: ['recovery-timeout'], attested: false };
+  injected.recovery = { timedOut: 1, attempts: 2, recovered: false };
+  const parsed = parseInputText(J(injected));
+  ok(parsed.ok, 'injected devqa still parses (evidence preserved, not dropped)');
+  eq(parsed.evidence.device, 'desktop', 'evidence device is raw deviceClass, not policy claim');
+  eq(parsed.provenance.recovery.timedOut, 1, 'recovery original preserved in provenance');
+  ok(parsed.provenance.identity.mismatches.includes('deviceClass'), 'identity mismatch recorded');
+  const r = previewDeviceQaText(J(injected));
+  ok(r.status !== 'unverified-preview', 'injected mock never unverified-preview');
+  eq(r.status, 'invalid', 'identity mismatch canonical invalid');
+  ok(r.reasons.includes('identity-mismatch:deviceClass'), 'reason identity mismatch');
+  ok(r.reasons.includes('raw-classification-fail'), 'reason raw classification fail');
+  ok(r.reasons.includes('raw-classification-reason:recovery-timeout'),
+    'raw classification reason preserved');
+  ok(r.reasons.includes('recovery-failure'), 'reason recovery failure');
+  eq(r.negativeEvidence.recovery.timedOut, 1, 'negativeEvidence recovery preserved');
+  eq(r.negativeEvidence.rawClassificationStatus, 'fail', 'negativeEvidence raw status');
+  const exported = JSON.parse(createJsonExport(r).content);
+  ok(exported.status !== 'unverified-preview' && exported.status !== 'reported-pass',
+    'export status conservative');
+  eq(exported.provenance.recovery.timedOut, 1, 'export recovery preserved');
+  eq(exported.negativeEvidence.recoveryFailure, true, 'export negative evidence preserved');
+  ok(toUiDto(r).statusLabel.includes('identity'), 'ui label explains conservative downgrade');
+
+  // 각각 단독으로도 강등된다
+  const onlyClass = devqaReport({ classification: { status: 'fail', reason: null,
+    reasons: ['recovery-timeout'], attested: false } });
+  eq(previewDeviceQaText(J(onlyClass)).status, 'fail', 'raw classification fail alone -> fail');
+  const onlyRecovery = devqaReport({ recovery: { timedOut: 1 } });
+  const rr = previewDeviceQaText(J(onlyRecovery));
+  eq(rr.status, 'fail', 'recovery timedOut alone -> fail');
+  ok(rr.statusLabel.includes('회복 실패'), 'recovery label honest');
+  const onlyIdentity = devqaReport();
+  onlyIdentity.device = { ...onlyIdentity.device, deviceClass: 'desktop' };
+  onlyIdentity.policy = { ...onlyIdentity.policy, device: 'android' };
+  eq(previewDeviceQaText(J(onlyIdentity)).status, 'invalid', 'identity mismatch alone -> invalid');
+  const incompleteClass = devqaReport({ classification: { status: 'incomplete',
+    reason: null, reasons: [], attested: false } });
+  eq(previewDeviceQaText(J(incompleteClass)).status, 'incomplete',
+    'raw incomplete classification -> incomplete');
+  // 음성 증거 없는 정상 fixture는 그대로 미검증 기준 충족
+  eq(previewDeviceQaText(J(devqaReport())).status, 'unverified-preview',
+    'clean devqa unchanged');
+  eq(negativeEvidenceFromProvenance(null).recoveryFailure, false, 'negative helper null safe');
+}
+
+// --- #644 autoplayReport fixture ---
+function autoplayReport(patch = {}) {
+  return {
+    schema: AUTOPLAY_SCHEMA, runId: 'darksalt-run-e1-s1', buildId: SHA,
+    attested: false, finalPass: false, mergeAllowed: false, authorized: false,
+    steps: [
+      { id: 'enter', index: 0, outcome: 'pass', receiptId: 'r0', required: true,
+        startedAtMs: 0, endedAtMs: 100, reason: null },
+      { id: 'combat', index: 1, outcome: 'pass', receiptId: 'r1', required: true,
+        startedAtMs: 100, endedAtMs: 900, reason: null },
+    ],
+    summary: { total: 2, passed: 2, failed: 0 },
+    rawCaptureRef: { runId: 'darksalt-run-e1-s1', buildId: SHA, ref: 'capture-1' },
+    ...patch,
+  };
+}
+function devqaSha(patch = {}) {
+  const r = devqaReport(patch);
+  r.buildMeta = { value: SHA, basis: 'host-reported', exact: true };
+  r.render = { ...r.render, build: SHA };
+  return r;
+}
+
+// --- DOT 7998786044 (a) standalone #635 + autoplayReport 첨부형 ---
+{
+  const standalone = { ...devqaSha(), autoplayReport: autoplayReport() };
+  const parsed = parseDeviceQaImportText(J(standalone));
+  ok(parsed.ok && parsed.kind === 'darksalt.devqa.report.v1', 'standalone+autoplay recognized');
+  eq(parsed.autoplay.link, 'linked-unverified', 'embedded autoplay SHA linked');
+  eq(parsed.autoplay.embedded, true, 'embedded flag');
+  eq(parsed.autoplay.claimedSummary.passed, 2, 'autoplay summary preserved');
+  eq(parsed.autoplay.rawCaptureRef.ref, 'capture-1', 'rawCaptureRef preserved');
+  const r = previewDeviceQaText(J(standalone));
+  eq(r.status, 'unverified-preview', 'standalone+autoplay pass preview');
+  eq(r.autoplay.link, 'linked-unverified', 'preview carries autoplay DTO');
+  const exported = JSON.parse(createJsonExport(r).content);
+  eq(exported.autoplay.claimedSummary.passed, 2, 'export autoplay summary preserved');
+  eq(exported.autoplay.rawCaptureRef.ref, 'capture-1', 'export rawCaptureRef preserved');
+
+  // 연결된 step 실패는 전체를 보수 강등, 음성 증거 보존
+  const failing = { ...devqaSha(), autoplayReport: autoplayReport({ steps: [
+    { id: 'enter', index: 0, outcome: 'fail', receiptId: 'r0', required: true,
+      startedAtMs: 0, endedAtMs: 50, reason: 'recovery-timeout' }] }) };
+  const fr = previewDeviceQaText(J(failing));
+  eq(fr.status, 'fail', 'linked autoplay step failure downgrades preview');
+  ok(fr.reasons.includes('autoplay-step-failure'), 'autoplay failure reason');
+  eq(fr.autoplay.rows[0].reason, 'recovery-timeout', 'step failure reason preserved');
+
+  // embedded strict: claim 주장/깨진 step은 전체 invalid로 드러난다
+  const claimed = { ...devqaSha(), autoplayReport: autoplayReport({ attested: true }) };
+  eq(parseDeviceQaImportText(J(claimed)).ok, false, 'embedded attested:true rejected');
+  eq(previewDeviceQaText(J(claimed)).status, 'invalid', 'embedded claim preview invalid');
+  const noClaims = autoplayReport(); delete noClaims.finalPass;
+  eq(validateEmbeddedAutoplayReport(noClaims).ok, false,
+    'embedded missing false-claim rejected (strict)');
+  const badStep = { ...devqaSha(), autoplayReport: autoplayReport({ steps: [
+    { id: 'x', index: 0, outcome: 'great', receiptId: 'r', required: true }] }) };
+  eq(parseDeviceQaImportText(J(badStep)).ok, false, 'embedded bad outcome rejected');
+  // identity 없는 embedded는 invalid가 아니라 unlinked (추정 병합 금지)
+  const anon = autoplayReport(); delete anon.runId; delete anon.buildId;
+  anon.rawCaptureRef = 'capture-1';
+  const anonParsed = parseDeviceQaImportText(J({ ...devqaSha(), autoplayReport: anon }));
+  ok(anonParsed.ok, 'anonymous embedded parses');
+  eq(anonParsed.autoplay.link, 'unlinked', 'anonymous embedded unlinked');
+  // build v90 embedded는 exact 주장 있어도 unlinked
+  const v90Standalone = devqaReport();
+  v90Standalone.buildMeta = { value: 'v90', basis: 'host-reported', exact: true };
+  v90Standalone.autoplayReport = autoplayReport({ buildId: 'v90' });
+  eq(parseDeviceQaImportText(J(v90Standalone)).autoplay.link, 'unlinked',
+    "embedded buildId='v90' exact:true unlinked");
+}
+
+// --- DOT 7998786044 (b) combined wrapper ---
+function combinedWrapper(patch = {}) {
+  return {
+    schema: DEVQA_COMBINED_SCHEMA, module: 'darksalt_devqa_exporter', version: '1.0.0',
+    generatedAt: '2026-12-24T00:00:00.000Z',
+    attested: false, finalPass: false, mergeAllowed: false, authorized: false,
+    autoplayReport: autoplayReport(), devqaReport: devqaSha(),
+    provenance: { render: { runId: 'darksalt-run-e1-s1' },
+      build: { value: SHA, exact: true } },
+    ...patch,
+  };
+}
+{
+  const parsed = parseDeviceQaImportText(J(combinedWrapper()));
+  ok(parsed.ok && parsed.kind === DEVQA_COMBINED_SCHEMA, 'combined wrapper recognized');
+  ok(parsed.policy && parsed.evidence, 'combined split policy/evidence');
+  eq(parsed.autoplay.link, 'linked-unverified', 'combined autoplay linked by SHA');
+  eq(parsed.provenance.combined.module, 'darksalt_devqa_exporter', 'wrapper provenance preserved');
+  eq(parsed.provenance.device.source, 'physical-device', 'raw source preserved');
+  const r = previewDeviceQaText(J(combinedWrapper()));
+  eq(r.status, 'unverified-preview', 'combined preview downgraded honest');
+  ok(r.attested === false && r.finalPass === false && r.mergeAllowed === false
+    && r.authorized === false, 'combined never attests');
+
+  eq(parseDeviceQaImportText(J(combinedWrapper({ attested: true }))).ok, false,
+    'wrapper attested:true rejected');
+  const tamperedDevqa = devqaSha();
+  tamperedDevqa.policy = { ...tamperedDevqa.policy, metrics: tamperedDevqa.policy.metrics.map(
+    (m) => (m.id === 'meanFps' ? { ...m, limit: 1 } : m)) };
+  eq(parseDeviceQaImportText(J(combinedWrapper({ devqaReport: tamperedDevqa }))).ok, false,
+    'combined embedded devqa tamper rejected');
+  eq(parseDeviceQaImportText(J(combinedWrapper({
+    autoplayReport: autoplayReport({ mergeAllowed: true }) }))).ok, false,
+    'combined embedded autoplay claim rejected');
+  // wrapper provenance runId 불일치: invalid + identity-mismatch 유지
+  const mismatch = combinedWrapper({ provenance: { render: { runId: 'other-run' },
+    build: { value: SHA, exact: true } } });
+  const mp = parseDeviceQaImportText(J(mismatch));
+  ok(mp.ok, 'wrapper mismatch still parses for display');
+  eq(mp.autoplay.link, 'identity-mismatch', 'wrapper run mismatch blocks link');
+  const mr = previewDeviceQaText(J(mismatch));
+  eq(mr.status, 'invalid', 'wrapper identity mismatch preview invalid');
+  ok(mr.reasons.some((x) => x.includes('wrapper-runId')), 'wrapper mismatch reason kept');
+  // devqa 안 autoplay와 wrapper autoplay가 다르면 거부
+  const dual = combinedWrapper();
+  dual.devqaReport = { ...devqaSha(), autoplayReport: autoplayReport({ runId: 'other' }) };
+  eq(parseDeviceQaImportText(J(dual)).ok, false, 'dual autoplay source mismatch rejected');
+  // combined 안 음성 증거도 보존·강등
+  const negDevqa = devqaSha({ recovery: { timedOut: 2 },
+    classification: { status: 'fail', reason: null, reasons: ['recovery-timeout'],
+      attested: false } });
+  const nr = previewDeviceQaText(J(combinedWrapper({ devqaReport: negDevqa })));
+  eq(nr.status, 'fail', 'combined raw failure downgrades');
+  eq(nr.negativeEvidence.recovery.timedOut, 2, 'combined recovery preserved');
+}
+
+// --- 자체 export -> 재import: preview provenance 보존, 원본 아님, unlinked 유지 ---
+{
+  const first = previewDeviceQaText(J(combinedWrapper()));
+  const exportedText = createJsonExport(first).content;
+  const re = parseDeviceQaImportText(exportedText);
+  ok(re.ok && re.kind === 'preview-export', 'own export reimport recognized');
+  eq(re.provenance.previewExport.isOriginal, false, 'reimport marked not original');
+  eq(re.provenance.combined.module, 'darksalt_devqa_exporter',
+    'reimport preserves combined provenance');
+  eq(re.autoplay.link, 'unlinked', 'reimported autoplay display unlinked (not raw)');
+  ok(re.autoplay.linkLabel.includes('연결 ID 부족'), 'reimport link label not stale linked');
+  ok(re.autoplay.reasons.includes('reimported-preview-not-original'),
+    'reimport autoplay reason');
+  const second = previewDeviceQaText(exportedText);
+  eq(second.status, 'unverified-preview', 'reimport status recomputed conservative');
+  eq(second.provenance.previewExport.reimportedPreview, true, 'reimport flag in preview');
+  ok(!J(second).includes('"status":"reported-pass"'), 'reimport never reported-pass');
+  // export 상태 위조(reported-pass)는 거부
+  const forged = JSON.parse(exportedText); forged.status = 'reported-pass';
+  eq(parseDeviceQaImportText(J(forged)).ok, false, 'forged reported-pass export rejected');
+  // 음성 증거 export 재import도 강등 유지
+  const negFirst = previewDeviceQaText(J(devqaReport({ recovery: { timedOut: 1 } })));
+  eq(negFirst.status, 'fail', 'negative first fail');
+  const negSecond = previewDeviceQaText(createJsonExport(negFirst).content);
+  eq(negSecond.status, 'fail', 'negative reimport stays fail');
+  eq(negSecond.negativeEvidence.recovery.timedOut, 1, 'negative reimport recovery kept');
+}
+
+// --- 분리 입력 변경·재판정 E2E (대시보드 split/binding 흐름을 순수 함수로 재현) ---
+{
+  const parsed = parseDeviceQaImportText(J(combinedWrapper()));
+  const inputs = {
+    policy: J(parsed.policy), evidence: J(parsed.evidence),
+    autoplay: J(parsed.autoplayReport),
+  };
+  const binding = createProvenanceBinding(parsed.provenance, inputs, null);
+  // 단순 재판정: provenance 보존, 연결 유지
+  const again = resolveProvenanceBinding(binding, inputs);
+  ok(again.preserved && again.provenance.combined, 're-judge preserves provenance trace');
+  const cap = captureIdentityFromProvenance(again.provenance);
+  eq(previewAutoplayText(inputs.autoplay, cap).link, 'linked-unverified',
+    're-judge autoplay still linked');
+  eq(previewDeviceQaJson(inputs.policy, inputs.evidence,
+    { provenance: again.provenance }).status, 'unverified-preview',
+    're-judge preview with preserved provenance');
+  // autoplay만 수정: devqa provenance는 남고 combined 연결은 폐기, 새 입력은 mismatch
+  const changedAutoplay = J({ ...parsed.autoplayReport, runId: 'other-run' });
+  const afterAutoplayEdit = resolveProvenanceBinding(binding,
+    { ...inputs, autoplay: changedAutoplay });
+  ok(afterAutoplayEdit.preserved && afterAutoplayEdit.provenance
+    && !afterAutoplayEdit.provenance.combined, 'autoplay edit strips combined linkage only');
+  ok(afterAutoplayEdit.discarded.includes('combined-linkage'), 'discard recorded');
+  eq(previewAutoplayText(changedAutoplay,
+    captureIdentityFromProvenance(afterAutoplayEdit.provenance)).link,
+    'identity-mismatch', 'edited autoplay judged as separate input: mismatch');
+  // evidence 수정: provenance 전체 폐기
+  const changedEvidence = J({ ...parsed.evidence, samples: 1 });
+  const afterEvidenceEdit = resolveProvenanceBinding(binding,
+    { ...inputs, evidence: changedEvidence });
+  ok(!afterEvidenceEdit.preserved && afterEvidenceEdit.provenance === null,
+    'evidence edit discards provenance');
+  eq(previewDeviceQaJson(inputs.policy, changedEvidence,
+    { provenance: afterEvidenceEdit.provenance }).provenance, null,
+    'edited input preview has no stale provenance');
+  // policy 수정도 폐기
+  ok(!resolveProvenanceBinding(binding,
+    { ...inputs, policy: inputs.policy + ' ' }).preserved,
+    'policy edit discards provenance');
+}
+
+
+// --- 적대 검토 회귀: parser 자체 검증·embedded 음성 증거·행 보존 ---
+{
+  eq(parseInputText(J({ ...devqaSha(), autoplayReport: autoplayReport({ attested: true }) })).ok,
+    false, 'parseInputText itself rejects embedded claim');
+  eq(parseInputText(J(combinedWrapper({
+    autoplayReport: autoplayReport({ authorized: true }) }))).ok,
+    false, 'parseInputText itself rejects combined embedded claim');
+  const anonFail = autoplayReport({ steps: [
+    { id: 'enter', index: 0, outcome: 'timeout', receiptId: 'r0', required: true,
+      startedAtMs: 0, endedAtMs: 10, reason: 'recovery-timeout' }] });
+  delete anonFail.runId; delete anonFail.buildId; anonFail.rawCaptureRef = 'capture-1';
+  const af = previewDeviceQaText(J({ ...devqaSha(), autoplayReport: anonFail }));
+  eq(af.autoplay.link, 'unlinked', 'anonymous embedded failure unlinked');
+  eq(af.status, 'fail', 'embedded failure not hidden behind unverified-preview');
+  const reasoned = devqaReport({ classification: { status: 'reported-pass', reason: null,
+    reasons: ['recovery-timeout'], attested: false } });
+  eq(previewDeviceQaText(J(reasoned)).status, 'incomplete',
+    'raw classification reasons downgrade claimed pass to incomplete');
+  const manySteps = autoplayReport({ steps: Array.from({ length: 100 }, (_, i) => ({
+    id: 's' + i, index: i, outcome: 'pass', receiptId: 'r' + i, required: true,
+    startedAtMs: i * 10, endedAtMs: i * 10 + 5, reason: null })) });
+  const many = previewDeviceQaText(J({ ...devqaSha(), autoplayReport: manySteps }));
+  eq(many.autoplay.rows.length, 100, 'autoplay rows beyond 64 preserved');
+  const manyRe = parseDeviceQaImportText(createJsonExport(many).content);
+  eq(manyRe.autoplay.rows.length, 100, 'reimport autoplay rows preserved');
+  eq(manyRe.autoplay.link, 'unlinked', 'reimport many rows still unlinked');
+}
+
 console.log(`device_qa_consolidated_v1 QA: ${checks}/${checks} passed`);

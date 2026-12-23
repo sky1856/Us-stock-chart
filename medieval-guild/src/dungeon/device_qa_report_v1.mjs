@@ -1,4 +1,13 @@
-// device_qa_report_v1.mjs — Device QA 보고서 DTO/매퍼 코어 (통합본 v1.1)
+// device_qa_report_v1.mjs — Device QA 보고서 DTO/매퍼 코어 (통합본 v1.2)
+// DOT HOLD 7998490291/7998786044 보완:
+//  - build 연결은 양쪽 실제 40 lowercase hex SHA일 때만(autoplay 모듈에서 강제).
+//  - #635 raw 분류 실패/identity 불일치/회복 실패(recovery)를 provenance에 보존하고
+//    negativeEvidence로 노출한다(preview 어댑터가 보수적으로 강등·export).
+//  - #644 exporter 2형태(standalone #635+autoplayReport, combined wrapper)와
+//    자체 preview export 재import를 strict parser에서 별도 인식한다.
+//    embedded autoplay 검증·병합은 preview 어댑터(구성 계층)가 한다.
+//    #634/#641 canonical 로컬 사본이 없어 추측 import는 하지 않는다 — 연결 지점은
+//    device_qa_web_preview_v1의 강등 래퍼다.
 // DOT HOLD(#638) 보완:
 //  1) #635 실제 export(darksalt.devqa.report.v1) 엄격 schema mapper:
 //     parseInputText(JSON.stringify(report))가 그대로 policy/evidence로 분리된다.
@@ -18,13 +27,22 @@ import { createDeviceQaPolicy as createCanonicalPolicy, MODULE_ID as CANONICAL_P
   from './astra_device_qa_policy_v1.mjs';
 
 export const MODULE_ID = 'device_qa_report_v1';
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
 export const BLOCK_META = Object.freeze({
   id: MODULE_ID, version: MODULE_VERSION, kind: 'pure',
   deps: Object.freeze([CANONICAL_POLICY_ID]),
 });
 export const REPORT_SCHEMA = 'device-qa-report/v1';
 export const DEVQA_REPORT_SCHEMA = 'darksalt.devqa.report.v1'; // #635 export
+export const DEVQA_COMBINED_SCHEMA = 'darksalt.devqa.combined.v1'; // #644 combined wrapper
+export const AUTOPLAY_REPORT_SCHEMA = 'darksalt.autoplay.report.v1'; // #644 autoplayReport
+export const AUTOPLAY_STEP_OUTCOMES = Object.freeze(
+  ['pass', 'fail', 'unknown', 'timeout', 'cancelled', 'blocked']);
+export const MAX_AUTOPLAY_STEPS = 128;
+// build 연결 자격: 실제 git SHA 모양(40 lowercase hex)만. 'v90' 같은 버전 문자열은
+// exact:true 주장이 있어도 연결 근거가 아니다.
+export const EXACT_BUILD_SHA_RE = /^[0-9a-f]{40}$/;
+export const isExactBuildSha = (x) => typeof x === 'string' && EXACT_BUILD_SHA_RE.test(x);
 export const SOURCES = Object.freeze(['physical-device', 'emulated', 'synthetic', 'unknown']);
 export const UNKNOWN_DISPLAY = 'unknown';
 export const MAX_METRICS = 64;          // policy/evidence metric cap (#611과 동일)
@@ -114,8 +132,34 @@ export function assertBounded(root, maxDepth = MAX_DEPTH, maxNodes = MAX_NODES) 
   }
   return true;
 }
+/**
+ * bounded 사본: assertBounded 통과한 값만 받는다. 문자열/배열/키 수를 잘라
+ * provenance·raw 증거 보존이 export를 부풀리지 않게 한다. claim 필드는 false로,
+ * reported-pass 상태 문자열은 claimed-로 강등해 보존한다(주장일 뿐 판정 아님).
+ */
+export function boundedCopy(root, maxArray = 64) {
+  assertBounded(root);
+  const clean = (v, depth) => {
+    if (typeof v === 'string') return v.slice(0, 256);
+    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+    if (!v || typeof v !== 'object') return v ?? null;
+    if (depth > 16) return null;
+    if (Array.isArray(v)) return v.slice(0, maxArray).map((x) => clean(x, depth + 1));
+    const o = {};
+    for (const k of Object.keys(v).slice(0, 64)) {
+      if (DANGEROUS.has(k)) continue;
+      const d = Object.getOwnPropertyDescriptor(v, k);
+      if (!d || !Object.hasOwn(d, 'value')) continue;
+      if (['attested', 'finalPass', 'mergeAllowed', 'authorized'].includes(k)) o[k] = false;
+      else if (k === 'status' && d.value === 'reported-pass') o[k] = 'claimed-reported-pass';
+      else o[k] = clean(d.value, depth + 1);
+    }
+    return o;
+  };
+  return freezeDeep(clean(root, 0));
+}
 // JSON.parse 전 텍스트 깊이 검사: 문자열 안 괄호는 세지 않는다.
-function assertTextDepth(text) {
+export function assertTextDepth(text) {
   let depth = 0; let inStr = false; let esc = false;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
@@ -331,6 +375,91 @@ export function buildDeviceQaReport(policyRaw, evidenceRaw, opts = {}) {
   }
 }
 
+/**
+ * provenance의 raw 음성 증거를 한곳에서 뽑는다(표시·강등·export용, 판정 아님).
+ * - raw 분류가 fail/timeout/blocked/cancelled/error면 rawFailure.
+ * - identity 불일치(deviceClass≠policy.device, rendererId≠policy.renderer,
+ *   combined wrapper run/build≠devqa)는 identityMismatches.
+ * - recovery의 timedOut/fail/error 수치>0, 실패 상태 문자열은 recoveryFailure.
+ * 위조된 provenance로도 강등만 가능하고 승격은 불가능하다(preview가 그렇게 쓴다).
+ */
+export function negativeEvidenceFromProvenance(provenance) {
+  const empty = freezeDeep({
+    rawClassificationStatus: null, classificationReasons: [], identityMismatches: [],
+    recovery: null, recoveryFailure: false, recoveryFailureReasons: [], rawFailure: false,
+  });
+  try {
+    if (!provenance || typeof provenance !== 'object' || Array.isArray(provenance)) return empty;
+    assertBounded(provenance);
+    const cc = opt(provenance, 'claimedClassification');
+    const cls = opt(provenance, 'classification');
+    const rawStatus = cc && typeof cc === 'object' ? capStrSafe(opt(cc, 'claimedStatus'))
+      : cls && typeof cls === 'object' ? capStrSafe(opt(cls, 'status')) : null;
+    const reasonsRaw = cc && typeof cc === 'object' ? opt(cc, 'reasons')
+      : cls && typeof cls === 'object' ? opt(cls, 'reasons') : null;
+    const classificationReasons = Array.isArray(reasonsRaw)
+      ? reasonsRaw.slice(0, 32).map((r) => capStrSafe(r)).filter(Boolean) : [];
+    const single = cc && typeof cc === 'object' ? capStrSafe(opt(cc, 'reason')) : null;
+    if (single && !classificationReasons.includes(single)) classificationReasons.push(single);
+
+    const mismatches = new Set();
+    const identity = opt(provenance, 'identity');
+    const dev = opt(provenance, 'device');
+    const collect = (list) => {
+      if (Array.isArray(list)) for (const m of list.slice(0, 32)) {
+        const s = capStrSafe(m); if (s) mismatches.add(s);
+      }
+    };
+    if (identity && typeof identity === 'object') {
+      collect(opt(identity, 'mismatches'));
+      const pd = opt(identity, 'policyDevice'); const dc = opt(identity, 'deviceClass');
+      if (str(pd) && str(dc) && pd !== dc) mismatches.add('deviceClass');
+      const pr = opt(identity, 'policyRenderer'); const ri = opt(identity, 'rendererId');
+      if (str(pr) && str(ri) && pr !== ri) mismatches.add('rendererId');
+    }
+    if (dev && typeof dev === 'object' && identity && typeof identity === 'object') {
+      const pd = opt(identity, 'policyDevice'); const dc = opt(dev, 'deviceClass');
+      if (str(pd) && str(dc) && pd !== dc) mismatches.add('deviceClass');
+    }
+    const combined = opt(provenance, 'combined');
+    if (combined && typeof combined === 'object') collect(opt(combined, 'identityMismatches'));
+
+    const recoveryRaw = opt(provenance, 'recovery');
+    const recovery = recoveryRaw && typeof recoveryRaw === 'object' && !Array.isArray(recoveryRaw)
+      ? boundedCopy(recoveryRaw) : null;
+    const recoveryFailureReasons = [];
+    if (recovery) {
+      const stack = [[recovery, 0]];
+      let nodes = 0;
+      while (stack.length && nodes++ < 256) {
+        const [v, depth] = stack.pop();
+        if (!v || typeof v !== 'object' || depth > 6) continue;
+        for (const k of Object.keys(v)) {
+          const val = v[k];
+          if (/timed?out|fail|error|crash|lost/i.test(k)
+            && ((typeof val === 'number' && val > 0) || val === true)) {
+            recoveryFailureReasons.push('recovery:' + k);
+          }
+          if (['status', 'state', 'result'].includes(k) && typeof val === 'string'
+            && ['fail', 'failed', 'timeout', 'timed-out', 'error', 'blocked', 'cancelled'].includes(val)) {
+            recoveryFailureReasons.push('recovery-status:' + val);
+          }
+          if (val && typeof val === 'object') stack.push([val, depth + 1]);
+        }
+      }
+    }
+    const rawFailure = ['fail', 'failed', 'timeout', 'timed-out', 'blocked', 'cancelled', 'error']
+      .includes(rawStatus);
+    return freezeDeep({
+      rawClassificationStatus: rawStatus, classificationReasons,
+      identityMismatches: [...mismatches], recovery,
+      recoveryFailure: recoveryFailureReasons.length > 0,
+      recoveryFailureReasons: [...new Set(recoveryFailureReasons)], rawFailure,
+    });
+  } catch { return empty; }
+}
+const capStrSafe = (x) => (typeof x === 'string' && x.length > 0 ? x.slice(0, 128) : null);
+
 // --- #635 darksalt.devqa.report.v1 엄격 mapper ---
 const capStr = (x, max = 256) => (typeof x === 'string' ? x.slice(0, max) : null);
 const optNum = (x) => (num(x) ? x : null);
@@ -391,6 +520,16 @@ export function mapDevQaReport(raw) {
     if (own(dev, 'attested') !== false) throw Error('claim:device.attested');
     const source = own(dev, 'source');
     if (!SOURCES.includes(source)) throw Error('source');
+    // 증거 identity는 policy 선언이 아니라 raw device 쪽 값이다. deviceClass가
+    // policy.device와 다르면 canonical identity 불일치(invalid)로 드러나야 하며,
+    // 없으면 null(unknown)로 둔다 — policy 값으로 채워 넣지 않는다.
+    const deviceClass = opt(dev, 'deviceClass');
+    const rendererId = opt(dev, 'rendererId');
+    if (!(deviceClass === undefined || deviceClass === null || str(deviceClass))) throw Error('deviceClass');
+    if (!(rendererId === undefined || rendererId === null || str(rendererId))) throw Error('rendererId');
+    const identityMismatches = [];
+    if (str(deviceClass) && deviceClass !== device) identityMismatches.push('deviceClass');
+    if (str(rendererId) && rendererId !== renderer) identityMismatches.push('rendererId');
 
     const rawMetrics = rows(own(raw, 'metrics'));
     if (rawMetrics.length !== t.metrics.length) throw Error('metrics-set');
@@ -414,6 +553,15 @@ export function mapDevQaReport(raw) {
     const gpu = opt(raw, 'gpuTiming');
     const memory = opt(raw, 'memory');
     const buildMeta = opt(raw, 'buildMeta');
+    const recoveryRaw = opt(raw, 'recovery');
+    const gapsRaw = opt(raw, 'gaps');
+    if (!(recoveryRaw === undefined || recoveryRaw === null
+      || (typeof recoveryRaw === 'object' && !Array.isArray(recoveryRaw)))) throw Error('recovery');
+    if (!(gapsRaw === undefined || gapsRaw === null
+      || (typeof gapsRaw === 'object' && !Array.isArray(gapsRaw)))) throw Error('gaps');
+    if (classification && typeof classification === 'object'
+      && opt(classification, 'attested') !== undefined
+      && opt(classification, 'attested') !== false) throw Error('claim:classification.attested');
     const provenance = {
       schema: DEVQA_REPORT_SCHEMA,
       generatedAt: generatedAt ?? null,
@@ -429,9 +577,18 @@ export function mapDevQaReport(raw) {
         ? { value: capStr(opt(buildMeta, 'value'), 128), exact: opt(buildMeta, 'exact') === true } : null,
       device: {
         source, basis: capStr(opt(dev, 'basis'), 64),
-        deviceClass: capStr(opt(dev, 'deviceClass'), 64),
+        deviceClass: capStr(deviceClass, 64),
         renderer: capStr(opt(dev, 'renderer'), 128),
+        rendererId: capStr(rendererId, 128),
       },
+      identity: {
+        policyDevice: device, deviceClass: capStr(deviceClass, 64),
+        policyRenderer: renderer, rendererId: capStr(rendererId, 128),
+        mismatches: identityMismatches,
+      },
+      // raw 회복/간극 증거는 버리지 않는다(음성 증거 보존). bounded 사본만.
+      recovery: recoveryRaw ? boundedCopy(recoveryRaw) : null,
+      gaps: gapsRaw ? boundedCopy(gapsRaw) : null,
       render: render && typeof render === 'object' ? {
         scenario: capStr(opt(render, 'scenario'), 64),
         activeRender: opt(render, 'activeRender') === true,
@@ -454,6 +611,7 @@ export function mapDevQaReport(raw) {
         droppedFromRing: optCount(opt(session, 'droppedFromRing')),
       },
     };
+    provenance.negativeEvidence = negativeEvidenceFromProvenance(provenance);
     return freezeDeep({
       ok: true, errors: [],
       policy: {
@@ -462,7 +620,9 @@ export function mapDevQaReport(raw) {
         metrics: t.metrics.map((m) => ({ ...m })),
       },
       evidence: {
-        policyId: t.id, scenario: t.scenario, device, renderer,
+        policyId: t.id, scenario: t.scenario,
+        device: str(deviceClass) ? deviceClass : null,
+        renderer: str(rendererId) ? rendererId : null,
         source, durationMs, samples, coverage, metrics,
       },
       provenance,
@@ -470,6 +630,63 @@ export function mapDevQaReport(raw) {
   } catch (e) {
     return freezeDeep({ ok: false, policy: null, evidence: null, provenance: null,
       errors: [String((e && e.message) || e)] });
+  }
+}
+
+/**
+ * #644 autoplayReport 형태 strict 검증(표시 DTO 변환은 autoplay 모듈).
+ * requireFalseClaims: embedded 형태에서는 claim 4종이 정확히 false로 있어야 한다.
+ * throw하지 않는다.
+ */
+export function validateAutoplayReportShape(raw, { requireFalseClaims = true } = {}) {
+  try {
+    assertBounded(raw);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('autoplayReport');
+    if (opt(raw, 'schema') !== AUTOPLAY_REPORT_SCHEMA) throw Error('autoplay-schema');
+    for (const k of ['attested', 'finalPass', 'mergeAllowed', 'authorized']) {
+      const v = opt(raw, k);
+      if (requireFalseClaims ? v !== false : (v !== undefined && v !== false)) {
+        throw Error('claim:autoplay.' + k);
+      }
+    }
+    for (const k of ['runId', 'attemptId', 'buildId', 'deviceId', 'scenarioId']) {
+      const v = opt(raw, k);
+      if (!(v === undefined || v === null || str(v))) throw Error('autoplay-identity:' + k);
+    }
+    const steps = rows(own(raw, 'steps'), MAX_AUTOPLAY_STEPS);
+    steps.forEach((st, i) => {
+      if (!st || typeof st !== 'object' || Array.isArray(st)) throw Error('autoplay-step:' + i);
+      if (!str(own(st, 'id')) || !count(own(st, 'index')) || own(st, 'index') >= MAX_AUTOPLAY_STEPS
+        || !AUTOPLAY_STEP_OUTCOMES.includes(own(st, 'outcome'))) {
+        throw Error('autoplay-step-fields:' + i);
+      }
+      const receipt = opt(st, 'receiptId');
+      if (!(receipt === undefined || receipt === null
+        || (typeof receipt === 'string' && receipt.length <= 128))) {
+        throw Error('autoplay-receipt:' + i);
+      }
+      if (!(opt(st, 'required') === undefined || typeof opt(st, 'required') === 'boolean')) {
+        throw Error('autoplay-required:' + i);
+      }
+      for (const k of ['startedAtMs', 'endedAtMs']) {
+        const v = opt(st, k);
+        if (!(v === undefined || v === null || num(v))) throw Error('autoplay-time:' + i);
+      }
+      const reason = opt(st, 'reason');
+      if (!(reason === undefined || reason === null
+        || (typeof reason === 'string' && reason.length <= 256))) {
+        throw Error('autoplay-reason:' + i);
+      }
+    });
+    const summary = opt(raw, 'summary');
+    if (!(summary === undefined || summary === null
+      || (typeof summary === 'object' && !Array.isArray(summary)))) throw Error('autoplay-summary');
+    const ref = opt(raw, 'rawCaptureRef');
+    if (!(ref === undefined || ref === null || typeof ref === 'string'
+      || (typeof ref === 'object' && !Array.isArray(ref)))) throw Error('autoplay-rawCaptureRef');
+    return freezeDeep({ ok: true, errors: [] });
+  } catch (e) {
+    return freezeDeep({ ok: false, errors: [String((e && e.message) || e)] });
   }
 }
 
@@ -552,6 +769,9 @@ export function serializeDeviceQaReport(report) {
     ...report,
     attested: false, finalPass: false, mergeAllowed: false, authorized: false,
     preview: true,
+    // 자체 export는 원본이 아니다. 재import 시 이 표시로 preview provenance를
+    // 보존하되 원본으로 승격하지 않는다.
+    previewExport: { isOriginal: false, kind: 'device-qa-preview-export/v1' },
     status: report.status === 'reported-pass' ? 'unverified-preview' : report.status,
   };
   return `${JSON.stringify(safe, (k, v) =>
@@ -571,13 +791,136 @@ export function createJsonExport(report) {
 }
 
 /**
- * 붙여넣기 텍스트 파싱(bounded, throw 없음).
+ * 붙여넣기 텍스트 파싱(bounded, throw 없음). strict 인식 종류:
  * - #635 darksalt.devqa.report.v1: 엄격 mapper로 policy/evidence/provenance 분리.
- *   mapper 실패는 ok:false + errors (evidence=null로 조용히 넘기지 않는다).
+ *   autoplayReport 키가 붙은 standalone(#644)도 같은 kind로 인식하고
+ *   autoplayReport 원본을 함께 돌려준다(검증·병합은 preview 구성 계층).
+ * - #644 darksalt.devqa.combined.v1 wrapper: claim 4종 false·module/version을
+ *   엄격 검사하고 devqaReport를 mapper로 검증, wrapper provenance의 run/build가
+ *   devqa provenance와 다르면 identityMismatches로 보존한다.
+ * - 자체 preview export(device-qa-report/v1, preview:true): 원본 아님을 명시하고
+ *   provenance/음성 증거를 보존한다. status reported-pass 주장은 거부한다.
+ *   내장 autoplay 표시 DTO는 raw가 아니므로 link를 unlinked로 강등해 보존한다.
+ * - darksalt.autoplay.report.v1 단독: kind 'autoplay'로 별도 인식.
  * - {policy,evidence} / {criteria,measurements} 합본: 분리해 돌려준다.
  * - 그 외 단일 값: value로 돌려준다.
  * 깊이 상한은 파싱 전에, 노드 상한은 파싱 후에 검사한다.
  */
+const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+
+function parseCombinedWrapper(data) {
+  for (const k of ['attested', 'finalPass', 'mergeAllowed', 'authorized']) {
+    if (own(data, k) !== false) throw Error('claim:' + k);
+  }
+  const moduleId = own(data, 'module'); const version = own(data, 'version');
+  if (!str(moduleId) || !str(version)) throw Error('wrapper-module');
+  const generatedAt = opt(data, 'generatedAt');
+  if (!(generatedAt === undefined || generatedAt === null
+    || (typeof generatedAt === 'string' && generatedAt.length <= 64))) throw Error('generatedAt');
+  const devqaReport = own(data, 'devqaReport');
+  const autoplayReport = own(data, 'autoplayReport');
+  if (!isObj(devqaReport) || !isObj(autoplayReport)) throw Error('wrapper-reports');
+  const wrapperProvRaw = opt(data, 'provenance');
+  if (!(wrapperProvRaw === undefined || wrapperProvRaw === null || isObj(wrapperProvRaw))) {
+    throw Error('wrapper-provenance');
+  }
+  const render = wrapperProvRaw ? opt(wrapperProvRaw, 'render') : null;
+  const build = wrapperProvRaw ? opt(wrapperProvRaw, 'build') : null;
+  const wrapperProvenance = {
+    render: isObj(render) ? { runId: capStr(opt(render, 'runId'), 128) } : null,
+    build: isObj(build)
+      ? { value: capStr(opt(build, 'value'), 128), exact: opt(build, 'exact') === true } : null,
+  };
+  const mapped = mapDevQaReport(devqaReport);
+  if (!mapped.ok) {
+    return freezeDeep({ ok: false, kind: DEVQA_COMBINED_SCHEMA,
+      errors: mapped.errors.map((e) => 'devqaReport:' + e) });
+  }
+  const shape = validateAutoplayReportShape(autoplayReport);
+  if (!shape.ok) {
+    return freezeDeep({ ok: false, kind: DEVQA_COMBINED_SCHEMA,
+      errors: shape.errors.map((e) => 'autoplayReport:' + e) });
+  }
+  // devqaReport 안에 autoplayReport가 또 있으면 wrapper 쪽과 같아야 한다.
+  const innerAutoplay = opt(devqaReport, 'autoplayReport');
+  const stable = (v) => (Array.isArray(v) ? `[${v.map(stable).join(',')}]`
+    : v && typeof v === 'object'
+      ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}`
+      : JSON.stringify(v));
+  if (innerAutoplay !== undefined && stable(innerAutoplay) !== stable(autoplayReport)) {
+    return freezeDeep({ ok: false, kind: DEVQA_COMBINED_SCHEMA,
+      errors: ['autoplay-source-mismatch'] });
+  }
+  const identityMismatches = [];
+  const devRun = mapped.provenance.render && mapped.provenance.render.runId;
+  const wrapRun = wrapperProvenance.render && wrapperProvenance.render.runId;
+  if (devRun && wrapRun && devRun !== wrapRun) identityMismatches.push('wrapper-runId');
+  const devBuild = mapped.provenance.build && mapped.provenance.build.value;
+  const wrapBuild = wrapperProvenance.build && wrapperProvenance.build.value;
+  if (devBuild && wrapBuild && devBuild !== wrapBuild) identityMismatches.push('wrapper-build');
+  const provenance = {
+    ...mapped.provenance,
+    combined: {
+      schema: DEVQA_COMBINED_SCHEMA, module: moduleId, version,
+      generatedAt: generatedAt ?? null, wrapperProvenance, identityMismatches,
+      attested: false, finalPass: false, mergeAllowed: false, authorized: false,
+    },
+  };
+  provenance.negativeEvidence = negativeEvidenceFromProvenance(provenance);
+  return freezeDeep({
+    ok: true, combined: true, kind: DEVQA_COMBINED_SCHEMA,
+    policy: mapped.policy, evidence: mapped.evidence, provenance,
+    autoplayReport, autoplayAttached: true, errors: [],
+  });
+}
+
+function parsePreviewExport(data) {
+  for (const k of ['attested', 'finalPass', 'mergeAllowed', 'authorized']) {
+    if (opt(data, k) !== undefined && opt(data, k) !== false) throw Error('claim:' + k);
+  }
+  if (own(data, 'preview') !== true) throw Error('preview-export-flag');
+  const status = own(data, 'status');
+  if (status === 'reported-pass') throw Error('claim:status');
+  if (!['unverified-preview', 'fail', 'incomplete', 'invalid'].includes(status)) {
+    throw Error('preview-export-status');
+  }
+  const criteria = opt(data, 'criteria'); const measurements = opt(data, 'measurements');
+  if (!(criteria === undefined || criteria === null || isObj(criteria))
+    || !(measurements === undefined || measurements === null || isObj(measurements))) {
+    throw Error('preview-export-body');
+  }
+  const rawProv = opt(data, 'provenance');
+  const provenance = {
+    ...(isObj(rawProv) ? boundedCopy(rawProv) : { schema: 'device-qa-preview-export/v1' }),
+    previewExport: {
+      isOriginal: false, reimportedPreview: true, exportedStatus: status,
+      exportedModule: capStr(opt(data, 'module'), 128),
+      note: 'preview export 재import · 원본 아님',
+    },
+  };
+  provenance.negativeEvidence = negativeEvidenceFromProvenance(provenance);
+  // 내장 autoplay는 표시 DTO 사본일 뿐 raw capture가 아니다: 연결을 주장할 수
+  // 없으므로 unlinked로 강등하고 사유를 남긴 채 행/요약만 보존한다.
+  let autoplayPreview = null;
+  const rawAutoplay = opt(data, 'autoplay');
+  if (isObj(rawAutoplay)) {
+    const copy = boundedCopy(rawAutoplay, MAX_AUTOPLAY_STEPS);
+    autoplayPreview = freezeDeep({
+      ...copy, link: 'unlinked',
+      linkLabel: '연결 ID 부족 · unknown (추정 병합 안 함)',
+      attested: false, finalPass: false, mergeAllowed: false, authorized: false,
+      preview: true, embedded: false, reimportedPreview: true,
+      reasons: [...(Array.isArray(copy.reasons) ? copy.reasons.slice(0, 32) : []),
+        'reimported-preview-not-original'],
+    });
+  }
+  return freezeDeep({
+    ok: true, combined: true, kind: 'preview-export',
+    policy: criteria ?? null, evidence: measurements ?? null,
+    provenance, autoplayReport: null, autoplayPreview, errors: [],
+  });
+}
+
 export function parseInputText(text) {
   try {
     if (typeof text !== 'string' || !text.trim() || text.length > MAX_JSON_CHARS) {
@@ -587,24 +930,65 @@ export function parseInputText(text) {
     let data;
     try { data = JSON.parse(text); } catch { return freezeDeep({ ok: false, errors: ['json-parse'] }); }
     assertBounded(data);
-    if (data && typeof data === 'object' && !Array.isArray(data)
-      && opt(data, 'schema') === DEVQA_REPORT_SCHEMA) {
+    if (isObj(data) && opt(data, 'schema') === DEVQA_COMBINED_SCHEMA) {
+      try { return parseCombinedWrapper(data); } catch (e) {
+        return freezeDeep({ ok: false, kind: DEVQA_COMBINED_SCHEMA,
+          errors: [String((e && e.message) || e)] });
+      }
+    }
+    if (isObj(data) && opt(data, 'schema') === DEVQA_REPORT_SCHEMA) {
       const mapped = mapDevQaReport(data);
       if (!mapped.ok) return freezeDeep({ ok: false, kind: DEVQA_REPORT_SCHEMA, errors: mapped.errors });
+      const autoplayReport = opt(data, 'autoplayReport');
+      if (!(autoplayReport === undefined || autoplayReport === null || isObj(autoplayReport))) {
+        return freezeDeep({ ok: false, kind: DEVQA_REPORT_SCHEMA, errors: ['autoplayReport'] });
+      }
+      if (autoplayReport) {
+        const shape = validateAutoplayReportShape(autoplayReport);
+        if (!shape.ok) return freezeDeep({ ok: false, kind: DEVQA_REPORT_SCHEMA,
+          errors: shape.errors.map((e) => 'autoplayReport:' + e) });
+      }
+      const provenance = autoplayReport
+        ? { ...mapped.provenance, autoplayAttached: true } : mapped.provenance;
       return freezeDeep({
         ok: true, combined: true, kind: DEVQA_REPORT_SCHEMA,
         policy: mapped.policy, evidence: mapped.evidence,
-        provenance: mapped.provenance, errors: [],
+        provenance,
+        autoplayReport: autoplayReport ?? null,
+        autoplayAttached: !!autoplayReport, errors: [],
       });
     }
-    if (data && typeof data === 'object' && !Array.isArray(data)
+    if (isObj(data) && opt(data, 'schema') === REPORT_SCHEMA) {
+      try { return parsePreviewExport(data); } catch (e) {
+        return freezeDeep({ ok: false, kind: 'preview-export',
+          errors: [String((e && e.message) || e)] });
+      }
+    }
+    if (isObj(data) && opt(data, 'schema') === AUTOPLAY_REPORT_SCHEMA) {
+      return freezeDeep({
+        ok: true, combined: false, kind: 'autoplay',
+        autoplayReport: data, autoplayAttached: false, errors: [],
+      });
+    }
+    if (isObj(data)
       && (Object.hasOwn(data, 'policy') || Object.hasOwn(data, 'evidence')
         || Object.hasOwn(data, 'criteria') || Object.hasOwn(data, 'measurements'))) {
+      const autoplayReport = opt(data, 'autoplayReport');
+      if (!(autoplayReport === undefined || autoplayReport === null || isObj(autoplayReport))) {
+        return freezeDeep({ ok: false, kind: 'combined', errors: ['autoplayReport'] });
+      }
+      if (autoplayReport) {
+        const shape = validateAutoplayReportShape(autoplayReport);
+        if (!shape.ok) return freezeDeep({ ok: false, kind: 'combined',
+          errors: shape.errors.map((e) => 'autoplayReport:' + e) });
+      }
       return freezeDeep({
         ok: true, combined: true, kind: 'combined',
         policy: data.policy ?? data.criteria ?? null,
         evidence: data.evidence ?? data.measurements ?? null,
-        provenance: null, errors: [],
+        provenance: isObj(opt(data, 'provenance')) ? boundedCopy(opt(data, 'provenance')) : null,
+        autoplayReport: autoplayReport ?? null,
+        autoplayAttached: !!autoplayReport, errors: [],
       });
     }
     return freezeDeep({ ok: true, combined: false, kind: 'value', value: data, errors: [] });

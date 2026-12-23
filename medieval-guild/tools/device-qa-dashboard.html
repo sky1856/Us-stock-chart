@@ -50,7 +50,8 @@ JSON은 출처가 검증되지 않은 미리보기라서, 값만으로는 통과
   <h2>③ 자동플레이 step 결과 (선택, darksalt.autoplay.report.v1)</h2>
   <textarea id="autoplay" spellcheck="false" maxlength="262144" style="height:120px"
     placeholder='{"schema":"darksalt.autoplay.report.v1","runId":"...","buildId":"...","deviceId":"...","scenarioId":"...","steps":[{"id":"enter","index":0,"outcome":"pass","receiptId":"..."}]}'></textarea>
-  <p class="note">step 결과와 위 raw capture는 run/build ID가 일치할 때만 미검증 병합으로 표시합니다. receipt 없는 완료 주장은 unknown, ID 부족은 추정 병합 없이 unknown입니다.</p>
+  <p class="note">step 결과와 위 raw capture는 runId가 일치하고 양쪽 build가 실제 40자리 hex SHA로 일치할 때만 미검증 병합으로 표시합니다('v90' 같은 버전 문자열은 연결 불가). receipt 없는 완료 주장은 unknown, ID 부족은 추정 병합 없이 unknown입니다.</p>
+  <div class="row"><label class="file">JSON 파일 <input type="file" id="autoplayFile" accept=".json,application/json"></label></div>
 </section>
 
 <div class="row">
@@ -60,7 +61,7 @@ JSON은 출처가 검증되지 않은 미리보기라서, 값만으로는 통과
   <button id="export" type="button" disabled>JSON 보고서 내보내기</button>
   <button id="copy" type="button" disabled>보고서 복사</button>
 </div>
-<p class="note">합본 <code>{"policy":{...},"evidence":{...}}</code>와 #635 export 보고서(<code>darksalt.devqa.report.v1</code>)를 어느 칸에 붙여넣어도 자동으로 분리합니다. 입력을 바꾸면 이전 결과와 내보내기는 폐기됩니다.
+<p class="note">합본 <code>{"policy":{...},"evidence":{...}}</code>, #635 export 보고서(<code>darksalt.devqa.report.v1</code>, autoplayReport 첨부형 포함), #644 combined wrapper(<code>darksalt.devqa.combined.v1</code>), 자체 preview export 재import를 어느 칸에 붙여넣어도 자동으로 분리합니다. preview export는 원본이 아니라고 표시됩니다. 입력을 바꾸면 이전 결과와 내보내기는 폐기되고, policy/evidence를 수정하면 원본 provenance 추적도 폐기됩니다(단순 재판정에서는 보존).
 각 입력은 262144자까지만 받습니다.</p>
 <p id="error" role="alert"></p>
 
@@ -80,13 +81,17 @@ JSON은 출처가 검증되지 않은 미리보기라서, 값만으로는 통과
 <script type="module">
 // 판정 로직은 인라인 사본을 두지 않는다: 정본(#611) 단일 판정을 타는 미리보기 DTO만 import한다.
 // 모든 사용자 입력은 preview 경로만 탄다(붙여넣은 JSON으로 통과 표시 불가).
-import { previewDeviceQaJson, toUiDto, MAX_JSON_CHARS } from '../src/dungeon/device_qa_web_preview_v1.mjs';
-import { parseInputText, createJsonExport, serializeDeviceQaReport } from '../src/dungeon/device_qa_report_v1.mjs';
+import { previewDeviceQaJson, previewDeviceQaText, parseDeviceQaImportText,
+  createProvenanceBinding, resolveProvenanceBinding, toUiDto, MAX_JSON_CHARS }
+  from '../src/dungeon/device_qa_web_preview_v1.mjs';
+import { createJsonExport, serializeDeviceQaReport, isExactBuildSha }
+  from '../src/dungeon/device_qa_report_v1.mjs';
 import { previewAutoplayText, captureIdentityFromProvenance } from '../src/dungeon/device_qa_autoplay_v1.mjs';
 
 const $ = (id) => document.getElementById(id);
 let lastReport = null;
 let lastProvenance = null;
+let provenanceBinding = null;
 let fileGen = 0;
 
 function cell(row, text, cls) {
@@ -98,6 +103,8 @@ function cell(row, text, cls) {
 }
 
 // 입력이 바뀌면 이전 결과/export를 즉시 폐기한다(낡은 보고서 내보내기 방지).
+// provenanceBinding은 여기서 지우지 않는다: 재판정 시 입력 지문이 같으면 원본
+// 추적을 보존하고, policy/evidence가 바뀌었으면 그때 폐기한다(resolveProvenanceBinding).
 function invalidateResult(note) {
   lastReport = null;
   lastProvenance = null;
@@ -110,9 +117,7 @@ for (const id of ['policy', 'evidence', 'autoplay']) {
   $(id).addEventListener('input', () => invalidateResult('입력이 바뀌어 이전 결과를 폐기했습니다. 다시 판정하세요.'));
 }
 
-function render(report) {
-  const autoplay = previewAutoplayText($('autoplay').value,
-    captureIdentityFromProvenance(report.provenance));
+function render(report, autoplay) {
   lastReport = { ...report, autoplay };
   $('autoplayLink').textContent = `연결: ${autoplay.linkLabel}`
     + ` · step ${autoplay.summary.steps}건 (미검증 완료 ${autoplay.summary.pass}`
@@ -146,10 +151,25 @@ function render(report) {
     `상태: ${dto.statusLabel} (source: ${report.source}, 주장된 source: ${report.claimedSource})`;
   $('summary').textContent = dto.summaryText;
   const prov = report.provenance;
+  const neg = report.negativeEvidence;
   $('provenance').textContent = prov
-    ? `원본 provenance: ${prov.schema} · hook ${prov.hook.id} ${prov.hook.version}`
-      + ` · 주장된 분류 ${prov.claimedClassification?.claimedStatus ?? 'unknown'} (판정에 쓰지 않음)`
-      + ` · build ${prov.build?.value ?? 'unknown'} (exact 아님) · attested: false`
+    ? `provenance: ${prov.schema ?? 'unknown'}`
+      + (prov.hook ? ` · hook ${prov.hook.id} ${prov.hook.version}` : '')
+      + (prov.combined ? ` · combined ${prov.combined.module} ${prov.combined.version}` : '')
+      + (prov.previewExport ? ' · preview export 재import (원본 아님)' : '')
+      + ` · 주장된 분류 ${prov.claimedClassification?.claimedStatus ?? 'unknown'}`
+      + (neg && neg.classificationReasons.length
+        ? ` (${neg.classificationReasons.join(', ')})` : '')
+      + ` · build ${prov.build?.value ?? prov.combined?.wrapperProvenance?.build?.value ?? 'unknown'}`
+      + ` (exact 주장 ${prov.build?.exact ? '있음' : '없음'}`
+      + ` · SHA ${isExactBuildSha(prov.build?.value) ? '형식 일치' : '형식 아님 · 연결 불가'})`
+      + (prov.identity ? ` · deviceClass ${prov.identity.deviceClass ?? 'unknown'}`
+        + ` / policy device ${prov.identity.policyDevice}` : '')
+      + (neg && neg.identityMismatches.length
+        ? ` · identity 불일치 ${neg.identityMismatches.join(', ')}` : '')
+      + (prov.recovery ? ` · recovery ${JSON.stringify(prov.recovery)}` : '')
+      + (neg && neg.recoveryFailure ? ' · 회복 실패' : '')
+      + ' · attested: false'
     : '';
   const reasons = $('reasons');
   reasons.replaceChildren();
@@ -178,37 +198,77 @@ function render(report) {
   }
 }
 
-// 합본/#635 보고서 JSON이면 두 칸으로 분리하고 provenance를 보존한다.
+// 합본/#635/#644/preview-export JSON이면 칸으로 자동 분리하고 provenance를
+// 입력 지문에 묶어 보존한다. 분리할 게 없으면 binding을 대조해 단순 재판정에서는
+// 원본 추적을 유지하고 입력 수정 시에만 폐기한다. 반환: true 진행, false 중단,
+// 'handled' 이미 렌더함.
+function currentInputs() {
+  return { policy: $('policy').value, evidence: $('evidence').value,
+    autoplay: $('autoplay').value };
+}
 function splitCombined() {
-  for (const id of ['policy', 'evidence']) {
-    const parsed = parseInputText($(id).value);
+  for (const id of ['policy', 'evidence', 'autoplay']) {
+    const text = $(id).value;
+    if (!text.trim()) continue;
+    const parsed = parseDeviceQaImportText(text);
     if (!parsed.ok && parsed.kind) {
       $('error').textContent = `입력 오류: ${parsed.errors.join(', ')}`;
       return false;
     }
-    if (parsed.ok && parsed.combined) {
-      if (parsed.policy !== null) $('policy').value = JSON.stringify(parsed.policy, null, 2);
-      if (parsed.evidence !== null) $('evidence').value = JSON.stringify(parsed.evidence, null, 2);
-      lastProvenance = parsed.provenance ?? null;
+    if (!parsed.ok) continue;
+    if (parsed.kind === 'autoplay') {
+      if (id === 'autoplay') continue;
+      $('autoplay').value = JSON.stringify(parsed.autoplayReport, null, 2);
+      $(id).value = '';
+      provenanceBinding = null;
+      lastProvenance = null;
+      return true;
+    }
+    if (parsed.combined) {
+      if (!parsed.policy || !parsed.evidence) {
+        // criteria/measurements 없는 preview export 등: invalid로 표시하되
+        // provenance(원본 아님 표시)는 보존한다.
+        render(previewDeviceQaText(text), parsed.autoplay);
+        return 'handled';
+      }
+      $('policy').value = JSON.stringify(parsed.policy, null, 2);
+      $('evidence').value = JSON.stringify(parsed.evidence, null, 2);
+      if (parsed.autoplayReport) {
+        $('autoplay').value = JSON.stringify(parsed.autoplayReport, null, 2);
+      } else if (parsed.kind === 'preview-export') {
+        $('autoplay').value = '';
+      }
+      provenanceBinding = createProvenanceBinding(parsed.provenance, currentInputs(),
+        parsed.autoplayPreview ?? null);
+      lastProvenance = provenanceBinding ? provenanceBinding.provenance : null;
       return true;
     }
   }
-  lastProvenance = null;
+  const resolved = resolveProvenanceBinding(provenanceBinding, currentInputs());
+  provenanceBinding = resolved.binding;
+  lastProvenance = resolved.provenance;
   return true;
 }
 
 $('run').addEventListener('click', () => {
   try {
     $('error').textContent = '';
-    if (!splitCombined()) { invalidateResult(); return; }
+    const split = splitCombined();
+    if (split === 'handled') return;
+    if (!split) { invalidateResult(); return; }
+    const autoplayText = $('autoplay').value;
+    const autoplay = autoplayText.trim()
+      ? previewAutoplayText(autoplayText, captureIdentityFromProvenance(lastProvenance))
+      : (provenanceBinding && provenanceBinding.autoplayPreview)
+        || previewAutoplayText('', null);
     render(previewDeviceQaJson($('policy').value, $('evidence').value,
-      { provenance: lastProvenance }));
+      { provenance: lastProvenance, autoplay }), autoplay);
   } catch {
     invalidateResult('판정 중 오류가 발생해 결과를 폐기했습니다.');
   }
 });
 
-for (const [btn, ta] of [['policyFile', 'policy'], ['evidenceFile', 'evidence']]) {
+for (const [btn, ta] of [['policyFile', 'policy'], ['evidenceFile', 'evidence'], ['autoplayFile', 'autoplay']]) {
   $(btn).addEventListener('change', async (ev) => {
     try {
       const file = ev.target.files[0];
@@ -230,7 +290,7 @@ for (const [btn, ta] of [['policyFile', 'policy'], ['evidenceFile', 'evidence']]
   });
 }
 
-$('template').addEventListener('click', () => { fileGen++; $('autoplay').value='';
+$('template').addEventListener('click', () => { fileGen++; provenanceBinding = null; $('autoplay').value='';
   // 양식일 뿐 승인 기준이 아니며, 측정값은 전부 null(unknown)로 둔다.
   $('policy').value = JSON.stringify({
     id: 'device-qa-template', scenario: 'TODO-scenario', device: 'TODO-device',
@@ -254,7 +314,7 @@ $('template').addEventListener('click', () => { fileGen++; $('autoplay').value='
   invalidateResult('양식을 넣었습니다. 측정값을 채운 뒤 판정하세요.');
 });
 
-$('clear').addEventListener('click', () => { fileGen++;
+$('clear').addEventListener('click', () => { fileGen++; provenanceBinding = null;
   $('policy').value = '';
   $('evidence').value = '';
   $('autoplay').value = '';
