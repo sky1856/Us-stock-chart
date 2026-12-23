@@ -39,7 +39,7 @@ import { MODULE_ID as MEMORY_EVIDENCE_MODULE_ID, createDeviceMemoryEvidence } fr
 import { MODULE_ID as RECOVERY_EVIDENCE_MODULE_ID, createDeviceRecoveryEvidence } from './astra_device_recovery_evidence_v1.mjs';
 
 export const DEVQA_HOOK_ID = 'darksalt_device_qa_hook_v1';
-export const DEVQA_HOOK_VERSION = '1.3.0';
+export const DEVQA_HOOK_VERSION = '1.4.0';
 export const DEVQA_REPORT_SCHEMA = 'darksalt.devqa.report.v1';
 export const DEVQA_GAME_SCENARIOS = Object.freeze(['darksalt-world', 'darksalt-dungeon']);
 
@@ -204,6 +204,8 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
   // ── 영속 상태 (리셋으로 재사용 금지) ──
   let epoch = 0, sessionSeq = 0, segmentSeq = 0, incidentSeq = 0;
   let destroyed = false, running = false, started = false;
+  // 자동플레이 연동 세대 token — start/cancel/destroy/pending import를 하나의 gate로 묶는다.
+  let autoplaySeq = 0, autoplayLoading = false;
   let suspendedHidden = false, samplerId = null;
 
   // ── 세션 상태 ──
@@ -1628,47 +1630,89 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
   // ── 자동플레이 하네스(device_qa_autoplay_v1.js) 최소 연결 ──
   //  · ?devqa=1&autoplay=1 이면 installDeviceQaHook이 이 훅을 설치한 뒤 자동으로 불러와 시작한다.
   //  · 배지의 [자동 테스트 시작/중단] 버튼은 눌렀을 때만 동적 import 한다(기본 OFF · 훅 단독 사용 시 오버헤드 0).
+  //  · options.autoplay === false 이면 배지 자동 테스트 버튼 생성·모듈 로드·자동 시작을 모두 금지한다.
+  //  · start/cancel/destroy/pending import는 통합 generation token(autoplaySeq)으로 게이트한다 —
+  //    대기 중 취소·destroy 후 늦게 도착한 .then()은 설치/시작하지 못한다. hook.destroy()는 실행기를 자동 취소한다.
+  //  · 정책: hook.stop()/reset()은 측정(measurement)만 멈추거나 리셋하며 실행 중 자동플레이를 취소하지 않는다.
+  //    실행기 취소는 배지 [자동 테스트 중단]·cancelAutoplay·hook.destroy()에서만 일어난다.
+  function autoplayAllowed() { return !destroyed && options.autoplay !== false; }
   function getAutoplayApi() { try { return (E && E.__DARKSALT_DEVQA_AUTOPLAY__) || null; } catch { return null; } }
   function setBadgeStatus(text) { if (badgeStatus) { try { badgeStatus.textContent = String(text); } catch { /* noop */ } } }
-  function loadAutoplayModule() {
-    const existing = getAutoplayApi();
-    if (existing) return Promise.resolve(existing);
+  function autoplayStartMessage(r) {
+    if (r && r.started) return '자동 테스트 시작 — ' + (r.attemptId || '');
+    if (r && r.alreadyRunning) return '자동 테스트 실행 중';
+    if (r && r.alreadyInstalled) return '자동 테스트 모듈 준비됨';
+    if (r && (r.reason === 'isolation-failed' || r.reason === 'fresh-state-failed')) return '저장 격리 실패 — 자동 테스트를 시작하지 않았습니다(status: failed)';
+    if (r && r.reason === 'requires-title-phase') return 'TITLE 상태에서만 자동 테스트를 시작할 수 있습니다';
+    if (r && r.reason === 'autoplay-disabled') return '자동 테스트가 비활성화되어 있습니다';
+    if (r && r.reason === 'game-api-unavailable') return '게임 API 준비 전 — 자동 테스트를 시작하지 못했습니다';
+    if (r && r.reason === 'timer-install-failed') return '타이머 설치 실패 — 자동 테스트를 안전 종료했습니다';
+    if (r && r.reason === 'listener-install-failed') return '리스너 설치 실패 — 자동 테스트를 안전 종료했습니다';
+    return '자동 테스트를 시작하지 못했습니다';
+  }
+  function requestAutoplayStart(opts = {}) {
+    if (!autoplayAllowed()) return Promise.resolve(null);
+    const cur = getAutoplayApi();
+    if (cur && !cur.destroyed) {
+      if (opts.autoStart === false) return Promise.resolve(cur);
+      let r = null; try { r = cur.start(); } catch { r = null; }
+      if (!opts.silent) setBadgeStatus(autoplayStartMessage(r));
+      return Promise.resolve(cur);
+    }
+    const gen = ++autoplaySeq;
+    autoplayLoading = true;
+    if (!opts.silent) setBadgeStatus('자동 테스트 준비 중…');
     let p = null;
     try {
       const loader = typeof options.loadAutoplay === 'function' ? options.loadAutoplay : (() => import('./device_qa_autoplay_v1.js'));
       p = Promise.resolve().then(loader);
     } catch { p = Promise.resolve(null); }
     return p.then((m) => {
-      if (!m || typeof m.installDeviceQaAutoplay !== 'function') return null;
-      return m.installDeviceQaAutoplay(E, { hook: api, force: true });
-    }).catch(() => null);
-  }
-  function autoplayStartMessage(r) {
-    if (r && r.started) return '자동 테스트 시작 — ' + (r.attemptId || '');
-    if (r && r.alreadyRunning) return '자동 테스트 실행 중';
-    if (r && (r.reason === 'isolation-failed' || r.reason === 'fresh-state-failed')) return '저장 격리 실패 — 자동 테스트를 시작하지 않았습니다(status: failed)';
-    if (r && r.reason === 'game-api-unavailable') return '게임 API 준비 전 — 자동 테스트를 시작하지 못했습니다';
-    return '자동 테스트를 시작하지 못했습니다';
+      if (!autoplayAllowed() || gen !== autoplaySeq) { if (gen === autoplaySeq) autoplayLoading = false; return null; }
+      if (!m || typeof m.installDeviceQaAutoplay !== 'function') {
+        autoplayLoading = false;
+        if (!opts.silent) setBadgeStatus('자동 테스트 모듈을 불러오지 못했습니다');
+        return null;
+      }
+      let ap = null;
+      try { ap = m.installDeviceQaAutoplay(E, { hook: api, force: true }); } catch { ap = null; }
+      // install 도중 상태가 바뀌었을 수 있다 — 같은 gate 재검사(늦은 시작 방지)
+      if (!autoplayAllowed() || gen !== autoplaySeq) {
+        try { if (ap && typeof ap.destroy === 'function') ap.destroy(); } catch { /* noop */ }
+        return null;
+      }
+      autoplayLoading = false;
+      if (!ap) { if (!opts.silent) setBadgeStatus('자동 테스트 모듈을 불러오지 못했습니다'); return null; }
+      if (opts.autoStart === false) return ap;
+      let r = null; try { r = ap.start(); } catch { r = null; }
+      if (!opts.silent) setBadgeStatus(autoplayStartMessage(r));
+      return ap;
+    }).catch(() => {
+      if (gen === autoplaySeq) autoplayLoading = false;
+      if (!opts.silent) setBadgeStatus('자동 테스트 모듈을 불러오지 못했습니다');
+      return null;
+    });
   }
   function startAutoplayFromBadge() {
     const cur = getAutoplayApi();
-    if (cur) {
+    if (cur && !cur.destroyed) {
       let r = null; try { r = cur.start(); } catch { r = null; }
       setBadgeStatus(autoplayStartMessage(r));
       return;
     }
-    setBadgeStatus('자동 테스트 준비 중…');
-    loadAutoplayModule().then((ap) => {
-      if (!ap) { setBadgeStatus('자동 테스트 모듈을 불러오지 못했습니다'); return; }
-      let r = null; try { r = ap.start(); } catch { r = null; }
-      setBadgeStatus(autoplayStartMessage(r));
-    });
+    requestAutoplayStart({ autoStart: true, silent: false });
   }
   function cancelAutoplayFromBadge() {
     const cur = getAutoplayApi();
-    if (!cur) { setBadgeStatus('자동 테스트가 실행 중이 아닙니다'); return; }
+    const wasPending = autoplayLoading;
+    // 대기 중 dynamic import 무효화 + 실행기 취소
+    autoplaySeq += 1; autoplayLoading = false;
+    if (!cur || cur.destroyed) {
+      setBadgeStatus(wasPending ? '자동 테스트 준비 취소' : '자동 테스트가 실행 중이 아닙니다');
+      return;
+    }
     let ok = false; try { ok = cur.cancel(); } catch { ok = false; }
-    setBadgeStatus(ok ? '자동 테스트 중단 — status: cancelled' : '자동 테스트가 실행 중이 아닙니다');
+    setBadgeStatus(ok ? '자동 테스트 중단 — status: cancelled' : (wasPending ? '자동 테스트 준비 취소' : '자동 테스트가 실행 중이 아닙니다'));
   }
   function createBadge() {
     if (badgeRoot || !doc || typeof doc.createElement !== 'function' || !doc.body) return;
@@ -1710,11 +1754,14 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       btns.appendChild(mkBtn('숨기기', () => { hideBadge(); }));
       panel.appendChild(title); panel.appendChild(rows); panel.appendChild(btns); panel.appendChild(status);
       // 자동 테스트 버튼은 별도 행 — 기존 4버튼(복사/JSON 저장/리셋/숨기기) 계약·패널 자식 순서는 그대로 유지한다.
-      const autoRow = doc.createElement('div');
-      autoRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;';
-      autoRow.appendChild(mkBtn('자동 테스트 시작', () => { startAutoplayFromBadge(); }));
-      autoRow.appendChild(mkBtn('자동 테스트 중단', () => { cancelAutoplayFromBadge(); }));
-      panel.appendChild(autoRow);
+      // options.autoplay === false 이면 버튼 자체를 만들지 않는다(DOT P1-4).
+      if (options.autoplay !== false) {
+        const autoRow = doc.createElement('div');
+        autoRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;';
+        autoRow.appendChild(mkBtn('자동 테스트 시작', () => { startAutoplayFromBadge(); }));
+        autoRow.appendChild(mkBtn('자동 테스트 중단', () => { cancelAutoplayFromBadge(); }));
+        panel.appendChild(autoRow);
+      }
       root.appendChild(pill); root.appendChild(panel);
       doc.body.appendChild(root);
       badgeRoot = root; badgePill = pill; badgePanel = panel; badgeRows = rows; badgeStatus = status;
@@ -1771,6 +1818,15 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
   function destroy() {
     if (destroyed) return;
     destroyed = true; running = false;
+    autoplaySeq += 1; autoplayLoading = false; // 대기 중 dynamic import 무효화(늦은 .then() 시작 금지)
+    // 실행 중 자동플레이 자동 취소 + 설치 인스턴스 정리(DOT P1-4)
+    try {
+      const apNow = getAutoplayApi();
+      if (apNow) {
+        try { if (apNow.running) apNow.cancel('hook-destroy'); } catch { /* noop */ }
+        try { if (typeof apNow.destroy === 'function') apNow.destroy(); } catch { /* noop */ }
+      }
+    } catch { /* noop */ }
     if (samplerId != null && cafFn) { try { cafFn(samplerId); } catch { /* noop */ } samplerId = null; }
     invalidatePendingTicket('destroy'); // destroy 시 열린 ticket 즉시 무효화
     finalizeGpuQueries('destroy'); // active query도 end→delete 1회로 닫는다
@@ -1821,6 +1877,7 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     get badgeOpen() { return badgeOpen; },
     get badgeElement() { return badgeRoot; },
     start, stop, reset, destroy,
+    startAutoplay: (opts) => requestAutoplayStart(opts || {}),
     beginRender, endRender,
     getSnapshot, getReport: buildReport, exportReportJson, copyReport, downloadReport,
     showBadge, hideBadge, toggleBadge: () => (badgeVisible ? hideBadge() : showBadge()), toggleBadgePanel,
@@ -1845,15 +1902,9 @@ export function installDeviceQaHook(env = globalThis, options = {}) {
     const hook = createDeviceQaHook(env, options);
     if (env) env.__DARKSALT_DEVQA__ = hook;
     // ?devqa=1&autoplay=1 — 이때만 자동플레이 하네스를 동적 import 해 자동 시작한다(기본 OFF · 실패해도 게임/훅 무영향).
+    // 모든 진입(자동 시작·배지·취소·destroy)이 훅 내부의 통합 generation gate를 지난다.
     if (options.autoplay !== false && isDevAutoplayRequested(search)) {
-      try {
-        const loader = typeof options.loadAutoplay === 'function' ? options.loadAutoplay : (() => import('./device_qa_autoplay_v1.js'));
-        Promise.resolve().then(loader).then((m) => {
-          if (!m || typeof m.installDeviceQaAutoplay !== 'function') return;
-          const ap = m.installDeviceQaAutoplay(env, { hook, force: true });
-          if (ap && options.autoStartAutoplay !== false) { try { ap.start(); } catch { /* noop */ } }
-        }).catch(() => { /* noop */ });
-      } catch { /* noop */ }
+      try { hook.startAutoplay({ autoStart: options.autoStartAutoplay !== false, silent: true }); } catch { /* noop */ }
     }
     return hook;
   } catch { return null; }

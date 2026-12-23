@@ -27,6 +27,25 @@ let memory = null; // localStorage를 못 쓰는 환경(프라이빗 모드) 폴
  *  · setSaveBackend는 이전 backend를 반환하므로, 호출자가 정확히 그 값으로 원복할 수 있다.
  * ───────────────────────────────────────────────────────────── */
 let saveBackend = null;
+// 소유권 token 잠금 — 테스트 backend를 설치한 격리 세션만 자기 backend임을 확인하고 해제할 수 있다(DOT #7999267748 P0-2).
+//  · WeakMap이라 backend 객체가 GC되면 자동 정리된다. 기본 경로(backend null)에는 관여하지 않는다.
+const saveBackendOwners = new WeakMap();
+
+/** 설치된 테스트 backend에 소유권 token을 부여한다(현재 활성 backend일 때만 성공). */
+export function claimSaveBackendOwnership(backend, token) {
+  if (!backend || typeof backend !== 'object') return false;
+  if (saveBackend !== backend) return false;
+  if (typeof token !== 'string' || !token) return false;
+  saveBackendOwners.set(backend, token);
+  return true;
+}
+
+/** backend의 소유권 token(없으면 null). 인자 생략 시 현재 활성 backend. */
+export function getSaveBackendOwner(backend) {
+  const target = backend === undefined ? saveBackend : backend;
+  if (!target || typeof target !== 'object') return null;
+  return saveBackendOwners.get(target) || null;
+}
 
 /** 테스트/QA 전용 메모리 저장 backend. localStorage와 완전히 분리된 Map 하나만 사용한다. */
 export function createMemorySaveBackend(initialEntries) {
