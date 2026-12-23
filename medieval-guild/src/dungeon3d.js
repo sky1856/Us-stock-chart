@@ -71,6 +71,8 @@ import { GLTFLoader as GLTFLoaderESM } from 'three/addons/loaders/GLTFLoader.js'
 import * as SkeletonUtilsESM from 'three/addons/utils/SkeletonUtils.js';
 // v4.8.2 — 1막 완전 통합 브리지(스토리 10챕터·의뢰 15종·주민 12명·성소 축복·3D 컷신 4종·아즈고라스 3페이즈·에필로그)
 import * as Act1BridgeV48 from './dungeon/act1_full_bridge_v48.js';
+// ?v=89 — 1막 게임성 보완(M9 디버그 처치 대미지 표기 가드)
+import * as Act1FixV89 from './dungeon/act1_gameplay_fix_v89.js';
 // v4.9 (?v=84) — 다크초코 3D 엔진 v4.9(13~24탄) 12모듈 + ASTRA 어댑터 5종 안전 통합 브리지(기능별 try/catch · 실패 시 v83 경로 유지)
 import { createV49Bridge } from './dungeon/darkchoco_v49_bridge.js';
 
@@ -5449,14 +5451,18 @@ export function createDungeon(canvas, opts = {}) {
     lastHitTarget = en; lastHitT = time;
     const hy = en.def.boss ? 4.6 : en.height * 0.95;
     // v4.8 — 1드로우콜 GPU 데미지 아틀라스(한글 치명타·콤마 포맷). 실패 시 기존 DOM 플로팅 숫자로 폴백.
+    // ?v=89 (M9) — source==='debug' 처치는 실전 피해가 아니므로 대미지 숫자를 띄우지 않는다.
+    //   종전 killAll() 이 damageEnemy(en, 999, {source:'debug'}) 로 ×999 가짜 피해를 흘려보내
+    //   보스 격파 순간 41,891·80,437 같은 비정상 숫자가 화면을 덮었다(타격 연출만 가드되고 숫자 표기는 빠져 있었다).
+    const showDmgNumber = Act1FixV89.shouldShowDamageNumber(source);
     let v48DmgShown = false;
-    if (V48.damage) {
+    if (showDmgNumber && V48.damage) {
       try {
         const slot = V48.damage.spawn({ kind: roll.crit ? 'critical' : 'normal', value: Math.max(0, Math.round(dmg)), position: { x: en.x * WORLD_SCALE, y: hy * WORLD_SCALE, z: en.z * WORLD_SCALE }, at: time, seed: (((V48.hitSeq || 0) % 7) - 3) / 10 });
         v48DmgShown = slot >= 0;
       } catch (e) { V48.lastErr = 'dmgSpawn:' + String(e && e.message || e); }
     }
-    if (!v48DmgShown) floatText(en.x, hy, en.z, roll.crit ? '치명타 ' + dmg : String(dmg), roll.crit ? 'crit' : source === 'smash' || source === 'whirlwind' ? 'skill' : 'hit');
+    if (showDmgNumber && !v48DmgShown) floatText(en.x, hy, en.z, roll.crit ? '치명타 ' + dmg : String(dmg), roll.crit ? 'crit' : source === 'smash' || source === 'whirlwind' ? 'skill' : 'hit');
     if (atkOverride == null && source !== 'debug') v47HitFx(en, { crit: roll.crit, source });
     burst(en.x, en.height * 0.6, en.z, roll.crit ? 10 : 5, roll.crit ? 0xffe08a : 0xff9a4a, { size: roll.crit ? 0.3 : 0.2, speed: 4.5, ttl: 0.35 });
     // 타격감 — 적중 시 지면 균열 + 튀는 스파크(치명타·스킬은 항상, 일반 타격은 확률적)
@@ -7296,9 +7302,11 @@ export function createDungeon(canvas, opts = {}) {
     // QA 전용 — v4.3 3D 히어로 핸들(테스트·검증 스크립트에서 내부 상태 확인용)
     _qaHero() { return player.hero; },
     // QA: 모든 살아 있는 적 처치(실제 처치 경로 → fsm DUNGEON_KILL)
+    // ?v=89 (M9) — 종전 damageEnemy(en, 999) 은 실전 피해 산식에 ×999 를 넣어 가짜 대미지 숫자(41,891·80,437…)를 만들었다.
+    //   이제 실전 피해 산식을 거치지 않고 hp=0 → killEnemy 로 바로 처치한다(전리품·경험치·층 클리어는 같은 정규 경로).
     killAll() {
       let n = 0;
-      for (const en of [...enemies]) { if (en.alive) { damageEnemy(en, 999, { source: 'debug' }); n += 1; } }
+      for (const en of [...enemies]) { if (en.alive) { en.hp = 0; killEnemy(en); n += 1; } }
       return n;
     },
     hurtBossTo(pct) { if (boss && boss.alive) { boss.hp = Math.max(1, Math.round(boss.maxHp * pct)); if (pct <= Rules.BOSS_ENRAGE_PCT) { /* 광폭화 트리거는 update에서 */ } return boss.hp; } return 0; },

@@ -13,6 +13,7 @@ import * as Prog from './rpg/progression.js';
 import * as Dungeon from './dungeon/rules.js';
 import * as Story from './dungeon/story.js';
 import * as GuildModules from './dungeon/guild_modules.js';
+import * as Act1FixV89 from './dungeon/act1_gameplay_fix_v89.js';
 
 export const TRANSITIONS = Object.freeze({
   TITLE: { START_GAME: 'HUB' },
@@ -1194,6 +1195,12 @@ export function can(state, intent, ctx) {
       return { ok: true };
     }
     case 'ENTER_DUNGEON': {
+      // ?v=89 (M10) — 3층 보스 레이드 직행(ENTER_DUNGEON raid:true, 3층)도 같은 ACT 잠금 validator 로 차단한다(HUB·TRANSIT 어느 단계에서 보내도).
+      // (거점·의뢰·조우 입장은 1층/0층이라 잠금 대상이 아니다. 해금 원천은 b5.townField 하나.)
+      if (intent.raid === true) {
+        const raidLock = Act1FixV89.floorLockState(GuildModules.batch5ActProgress(GuildModules.guildOf(state)), 3);
+        if (raidLock.locked) return { ok: false, reason: raidLock.message };
+      }
       if (state.phase === 'HUB') {
         if (intent.instanceId != null) {
           const inst = Prog.findActiveQuest(state, intent.instanceId);
@@ -1312,6 +1319,10 @@ export function can(state, intent, ctx) {
       if (state.phase !== 'DUNGEON' || !run) return { ok: false, reason: '진행 중인 심연 원정이 없습니다.' };
       if (run.floor !== 0) return { ok: false, reason: '심연의 규열 포탈은 거점 마을에서만 열립니다.' };
       if (![1, 2, 3].includes(Number(intent.floor))) return { ok: false, reason: '없는 층입니다.' };
+      // ?v=89 (M10) — fsm 권위 상태 게이트: 1막 완료(1층 정화 → boss_andariel) 전 2막, 2막 완료(boss_duriel) 전 3막 직행을 콘솔·직접 dispatch 로도 차단한다.
+      // UI(actMapGo·포탈)와 같은 ACT 잠금 validator(act1_gameplay_fix_v89.floorLockState) · 해금 원천은 b5.townField 하나.
+      const floorLock = Act1FixV89.floorLockState(GuildModules.batch5ActProgress(GuildModules.guildOf(state)), Number(intent.floor));
+      if (floorLock.locked) return { ok: false, reason: floorLock.message };
       return { ok: true };
     }
     case 'DUNGEON_ENTER_FIELD': {
@@ -1446,6 +1457,9 @@ export function can(state, intent, ctx) {
       if (run.floor !== 0) return { ok: false, reason: '심연 균열은 거점 마을의 심연의 규열 포탈에서만 열립니다.' };
       const stage = Number(intent.stage);
       if (!Number.isInteger(stage) || stage < 1 || stage > 20) return { ok: false, reason: '없는 균열 단계입니다.' };
+      // ?v=89 (M10) — 4막(심연 균열)도 UI 와 같은 ACT 잠금 validator(actLockState)로 판정: 아즈고라스(boss_mephisto) 격파 전 직행 차단.
+      const riftLock = Act1FixV89.actLockState(GuildModules.batch5ActProgress(GuildModules.guildOf(state)), 'act4', null);
+      if (riftLock.locked) return { ok: false, reason: riftLock.message };
       const chk = GuildModules.riftEntryCheck(state, GuildModules.guildOf(state), stage);
       if (!chk.ok) {
         return { ok: false, reason: chk.reason === 'act3_boss_not_defeated' ? '아즈고라스를 처치하면 심연 균열이 열립니다.' : chk.reason === 'stage_locked' ? '이전 단계를 먼저 정화하세요 (최고 ' + chk.highestCleared + '단계).' : '없는 균열 단계입니다.' };
