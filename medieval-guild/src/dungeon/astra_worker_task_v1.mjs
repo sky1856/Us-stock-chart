@@ -1,7 +1,7 @@
 // Worker-compatible dedicated ports, one active job per port. Host calls pump/tick.
 // No automatic retry: tasks must be pure; host owns payload/result size and worker script.
 export const MODULE_ID='astra_worker_task_v1';
-export const MODULE_VERSION='1.0.2';
+export const MODULE_VERSION='1.0.3';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 const int=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
 export function createWorkerTasks({createWorker,slots=2,maxPending=64,timeoutMs=5000}={}){
@@ -10,11 +10,20 @@ export function createWorkerTasks({createWorker,slots=2,maxPending=64,timeoutMs=
  const count=()=>waiting.length+active.size;
  // Clear independently so one broken adapter property cannot retain the others.
  function detach(p){for(const key of ['onmessage','onerror','onmessageerror'])try{p[key]=null;}catch{}}
- function terminate(p){detach(p);try{p.terminate();}catch{}}
+ // A reentrant cancel may occur while capturing the termination method.
+ // Cleanup is best effort; invoke the captured method at most once.
+ function cleanup(rec){
+  if(!rec.port)return;
+  detach(rec.port);
+  if(!rec.terminationAttempted&&typeof rec.terminateFn==='function'){
+   rec.terminationAttempted=true;
+   try{Reflect.apply(rec.terminateFn,rec.port,[]);}catch{}
+  }
+ }
  function release(rec,ok,reason,value){
   if(active.get(rec.id)!==rec)return false;
   active.delete(rec.id);
-  if(rec.port)terminate(rec.port);
+  cleanup(rec);
   rec.resolve(Object.freeze({id:rec.id,ok,reason,value}));return true;
  }
  function submit(payload,priority=0){
@@ -45,10 +54,12 @@ export function createWorkerTasks({createWorker,slots=2,maxPending=64,timeoutMs=
      // Claim fresh factory-owned objects before validation; even malformed
      // objects may own a worker that needs termination. Never touch reused ports.
      used.add(p);
-     if(active.get(r.id)!==r){terminate(p);continue;}
      r.port=p;
-     if(typeof p.postMessage!=='function'||typeof p.terminate!=='function')throw Error('invalid port');
-     if(active.get(r.id)!==r){detach(p);continue;}
+     r.terminateFn=p.terminate;
+     if(active.get(r.id)!==r){cleanup(r);continue;}
+     const post=p.postMessage;
+     if(active.get(r.id)!==r){cleanup(r);continue;}
+     if(typeof post!=='function'||typeof r.terminateFn!=='function')throw Error('invalid port');
      p.onmessage=e=>{
       if(active.get(r.id)!==r)return;
       const d=e?.data;
@@ -60,9 +71,9 @@ export function createWorkerTasks({createWorker,slots=2,maxPending=64,timeoutMs=
      if(active.get(r.id)!==r){detach(p);continue;}
      p.onmessageerror=()=>release(r,false,'message-error');
      if(active.get(r.id)!==r){detach(p);continue;}
-     p.postMessage({id:r.id,payload:r.payload});r.payload=undefined;
+     Reflect.apply(post,p,[{id:r.id,payload:r.payload}]);r.payload=undefined;
     }catch{
-     if(!release(r,false,'dispatch-error')&&r.port)detach(r.port);
+     if(!release(r,false,'dispatch-error'))cleanup(r);
     }
    }
    return true;
