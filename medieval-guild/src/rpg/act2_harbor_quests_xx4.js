@@ -15,7 +15,8 @@ export const ACT1_COMPLETION_RECORD = 'boss_defeat:blood_lord';
 
 // QQ3 출항 브리지 도착 뒤에만 열리는 2막 메인 체인. 1막 완료 기록을 대체하지 않는다.
 export const HARBOR_ENTRY = Object.freeze({
-  bridgeId: 'act1_to_act2_bridge_v44',
+  bridgeId: 'act1_to_act2_departure',
+  bridgeModuleId: 'act1_to_act2_bridge_v44',
   requiredBridgeStates: Object.freeze(['arrived', 'completed']),
   requiredRecord: ACT1_COMPLETION_RECORD,
   arrivalZoneId: 'harbor_arrival',
