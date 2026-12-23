@@ -3,6 +3,7 @@
 //
 //  · ?devqa=1 OFF → zero-hook(전역·리스너·rAF·배지 아무 것도 만들지 않음) · main.js 옵트인 게이트 정적 확인
 //  · ON → 게임 render 진입점(beginRender/endRender) 브리지 · rAF 프레임 간격(#609) · 정책 게이트(#611/#608) 분류 · JSON/복사/다운로드 · 배지 토글
+//  · DOT 최종 P0 — exact one-shot ticket guard(WeakMap: epoch·contextGeneration·pending 정확 일치·consumed) · drawAttempted === drawSucceeded + drawFailed + interrupted 불변식
 //  · DOT 2차 RECHECK HOLD 3건(P0) 회귀:
 //    (A) 950회 idle rAF + beginRender 1회(또는 성공 endRender 1회만) → incomplete · 평가 표본은 성공한 endRender(ticket,{success:true}) 간격만 · draw throw는 invalid 기록
 //    (B) lost→restored→beginRender(끝 없음/draw throw)로는 recovered/completed++ 금지 · 실제 성공 endRender에서만 recovered
@@ -1362,6 +1363,240 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   eq(r.render.build, 'medieval-guild@v89');
   ok(r.notes.some((n) => String(n).includes('build40')));
   hook.destroy();
+}
+
+// ─────────────────────────────────────────────────────────────
+// 15) DOT 최종 P0 — exact one-shot ticket generation guard (epoch · contextGeneration · pending exact identity · consumed)
+//   (1) double endRender 무시(frames 1→2 금지) (2) begin→reset→old end 새 세션 오염 0
+//   (3) begin→lost→restored→old end recovered 0 (4) loss/reset/stop/visibility/context 세대 변경 시 열린 ticket 즉시 무효화
+//   (5) GPU cleanup은 ticket 유효성과 무관하게 1회(created===ended===deleted, deletedTwice 0)
+//   (6) drawAttempted === drawSucceeded + drawFailed + interrupted 불변식(session/total)
+// ─────────────────────────────────────────────────────────────
+{
+  // 15a) double endRender(t,{success:true}) → 두 번째 호출 무시(frames 1→2 금지) · forged/unknown ticket도 무시
+  const gl = makeFakeGl({ ext: true });
+  const env = makeEnv({ gl });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  runFrames(env, hook, 5);
+  let r = hook.getReport();
+  eq(r.render.activeRenderFrames, 5);
+  eq(r.render.drawAttempted, 5); eq(r.render.drawSucceeded, 5); eq(r.render.drawFailed, 0); eq(r.render.drawInterrupted, 0);
+  ok(r.render.drawInvariant.balanced); ok(r.render.drawInvariant.totalBalanced);
+  const t = hook.beginRender({ canvas: env.__canvas, gl, scenario: 'darksalt-dungeon' });
+  ok(t && t.accepted === true && t.queryOwned === true);
+  env.__advance(FRAME);
+  hook.endRender(t, { success: true });
+  r = hook.getReport();
+  eq(r.render.activeRenderFrames, 6);
+  eq(r.render.drawAttempted, 6); eq(r.render.drawSucceeded, 6);
+  eq(r.render.ticketGuard.staleEndRenderIgnored, 0);
+  const samples1 = r.frameTiming.samples;
+  env.__advance(FRAME);
+  hook.endRender(t, { success: true }); // 두 번째 호출 → 무시
+  r = hook.getReport();
+  eq(r.render.activeRenderFrames, 6, 'double endRender must not increment frames 1→2');
+  eq(r.render.drawSucceeded, 6);
+  eq(r.frameTiming.samples, samples1, 'double endRender must not add sample');
+  eq(r.render.ticketGuard.staleEndRenderIgnored, 1);
+  ok(r.render.drawInvariant.balanced); ok(r.render.drawInvariant.totalBalanced);
+  // 위조/복사 ticket도 exact WeakMap 레코드가 없으므로 무시
+  hook.endRender({ ...t, accepted: true }, { success: true });
+  r = hook.getReport();
+  eq(r.render.activeRenderFrames, 6);
+  eq(r.render.ticketGuard.staleEndRenderIgnored, 2);
+  eq(r.gpuTiming.activeQuery, false);
+  hook.stop();
+  r = hook.getReport();
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.ended);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.deleted);
+  ok(gl.__state.deletedTwice === 0, 'double end must not delete query twice');
+  ok(r.render.drawInvariant.balanced); ok(r.render.drawInvariant.totalBalanced);
+  hook.destroy();
+}
+{
+  // 15b) begin → reset → old end → 새 세션 오염 0 (frames===0 · samples 0) · interrupted 집계
+  const gl = makeFakeGl({ ext: true });
+  const env = makeEnv({ gl });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  runFrames(env, hook, 10);
+  const tOld = hook.beginRender({ canvas: env.__canvas, gl, scenario: 'darksalt-dungeon' });
+  ok(tOld && tOld.accepted === true && tOld.queryOwned === true);
+  eq(hook.getReport().gpuTiming.activeQuery, true);
+  hook.reset();
+  let r = hook.getReport();
+  eq(r.render.activeRenderFrames, 0);
+  eq(r.session.sessionSamples, 0);
+  eq(r.render.ticketGuard.pending, false);
+  eq(r.gpuTiming.activeQuery, false);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.ended);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.deleted);
+  eq(r.render.drawAttempted, 0); eq(r.render.drawSucceeded, 0);
+  ok(r.render.drawInvariant.balanced); ok(r.render.drawInvariant.totalBalanced);
+  env.__advance(FRAME);
+  hook.endRender(tOld, { success: true }); // reset 전 ticket의 늦은 end
+  r = hook.getReport();
+  eq(r.render.activeRenderFrames, 0, 'stale old end must not contaminate new session (frames===0)');
+  eq(r.render.drawAttempted, 0); eq(r.render.drawSucceeded, 0);
+  eq(r.frameTiming.samples, 0);
+  eq(r.render.ticketGuard.staleEndRenderIgnored, 1);
+  eq(r.render.totalDrawAttempted, 11);
+  eq(r.render.totalDrawSucceeded, 10);
+  eq(r.render.totalDrawInterrupted, 1);
+  ok(r.render.drawInvariant.balanced); ok(r.render.drawInvariant.totalBalanced);
+  ok(gl.__state.deletedTwice === 0, 'reset closed old query once');
+  // 새 세션 정상 render는 다시 카운트
+  runFrames(env, hook, 2);
+  r = hook.getReport();
+  eq(r.render.activeRenderFrames, 2);
+  ok(r.render.drawInvariant.balanced); ok(r.render.drawInvariant.totalBalanced);
+  hook.destroy();
+}
+{
+  // 15c) begin → lost → restored → old end → 새 draw 없이 recovered/completed 0 (stale recovery 오판 금지)
+  const gl = makeFakeGl({ ext: true });
+  const env = makeEnv({ gl });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  runFrames(env, hook, 30);
+  const canvas = env.__canvas;
+  const tOld = hook.beginRender({ canvas, gl, scenario: 'darksalt-dungeon' });
+  ok(tOld && tOld.accepted === true && tOld.queryOwned === true);
+  canvas.dispatch('webglcontextlost');
+  let r = hook.getReport();
+  eq(r.render.ticketGuard.pending, false);
+  eq(r.render.drawInterrupted, 1);
+  eq(r.gpuTiming.activeQuery, false);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.ended);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.deleted);
+  env.__advance(100);
+  canvas.dispatch('webglcontextrestored');
+  r = hook.getReport();
+  eq(r.recovery.active, 1); eq(r.recovery.completed, 0);
+  eq(r.recovery.incidents[0].outcome, 'event-restored');
+  env.__advance(FRAME);
+  hook.endRender(tOld, { success: true }); // restore 후 old ticket 늦은 end (새 draw/end 없음)
+  r = hook.getReport();
+  eq(r.recovery.completed, 0, 'stale end after lost/restored must not complete recovery');
+  eq(r.recovery.active, 1);
+  eq(r.recovery.incidents[0].outcome, 'event-restored');
+  eq(r.render.activeRenderFrames, 30);
+  eq(r.render.drawSucceeded, 30);
+  eq(r.render.ticketGuard.staleEndRenderIgnored, 1);
+  eq(r.render.drawAttempted, 31); eq(r.render.drawInterrupted, 1);
+  ok(r.render.drawInvariant.balanced); ok(r.render.drawInvariant.totalBalanced);
+  ok(gl.__state.deletedTwice === 0, 'lost closed old query once');
+  // 실제 새 draw 성공 endRender에서만 recovered
+  const tNew = hook.beginRender({ canvas, gl, scenario: 'darksalt-dungeon' });
+  hook.endRender(tNew, { success: true });
+  r = hook.getReport();
+  eq(r.recovery.completed, 1);
+  eq(r.recovery.incidents[0].outcome, 'recovered');
+  eq(r.render.activeRenderFrames, 31);
+  ok(r.render.drawInvariant.balanced); ok(r.render.drawInvariant.totalBalanced);
+  hook.destroy();
+}
+{
+  // 15d) stop · visibility hidden · context 세대 변경(gl 교체) 시 열린 ticket 즉시 무효화 + GPU cleanup 1회 보장
+  const gl = makeFakeGl({ ext: true });
+  const env = makeEnv({ gl });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  runFrames(env, hook, 4);
+  // stop
+  const t1 = hook.beginRender({ canvas: env.__canvas, gl, scenario: 'darksalt-dungeon' });
+  ok(t1 && t1.queryOwned === true);
+  hook.stop();
+  let r = hook.getReport();
+  eq(r.render.ticketGuard.pending, false);
+  eq(r.render.drawInterrupted, 1);
+  eq(r.gpuTiming.activeQuery, false);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.ended);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.deleted);
+  ok(gl.__state.deletedTwice === 0);
+  hook.endRender(t1, { success: true });
+  r = hook.getReport();
+  eq(r.render.activeRenderFrames, 4);
+  eq(r.render.drawSucceeded, 4);
+  eq(r.render.ticketGuard.staleEndRenderIgnored, 1);
+  ok(r.render.drawInvariant.balanced);
+
+  // visibility hidden
+  hook.start();
+  runFrames(env, hook, 1);
+  const t2 = hook.beginRender({ canvas: env.__canvas, gl, scenario: 'darksalt-dungeon' });
+  ok(t2 && t2.queryOwned === true);
+  env.__advance(FRAME);
+  env.__doc.visibilityState = 'hidden'; env.__doc.dispatch('visibilitychange');
+  r = hook.getReport();
+  eq(r.render.ticketGuard.pending, false);
+  eq(r.render.drawInterrupted, 2);
+  eq(r.gpuTiming.activeQuery, false);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.ended);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.deleted);
+  hook.endRender(t2, { success: true });
+  r = hook.getReport();
+  eq(r.render.activeRenderFrames, 5);
+  eq(r.render.ticketGuard.staleEndRenderIgnored, 2);
+  ok(r.render.drawInvariant.balanced);
+  env.__doc.visibilityState = 'visible'; env.__doc.dispatch('visibilitychange');
+  runFrames(env, hook, 1);
+
+  // context 세대 변경(새 GL 컨텍스트) — gl1에서 열린 t3가 새 gl2 begin으로 즉시 무효화·정리
+  const gl2 = makeFakeGl({ ext: true });
+  env.__canvas._gl = gl2;
+  const t3 = hook.beginRender({ canvas: env.__canvas, gl, scenario: 'darksalt-dungeon' });
+  ok(t3 && t3.queryOwned === true);
+  const t4 = hook.beginRender({ canvas: env.__canvas, gl: gl2, scenario: 'darksalt-dungeon' });
+  r = hook.getReport();
+  eq(r.render.ticketGuard.pending, true);
+  eq(r.render.drawInterrupted, 3);
+  ok(gl.__state.created === gl.__state.deleted && gl.__state.created === gl.__state.ended, 'old gl queries cleaned once');
+  ok(gl.__state.deletedTwice === 0);
+  hook.endRender(t3, { success: true }); // 구 세대 ticket 늦은 end → 무시
+  r = hook.getReport();
+  eq(r.render.activeRenderFrames, 6);
+  eq(r.render.ticketGuard.staleEndRenderIgnored, 3);
+  hook.endRender(t4, { success: true });
+  r = hook.getReport();
+  eq(r.render.activeRenderFrames, 7);
+  eq(r.render.drawAttempted, 10); eq(r.render.drawSucceeded, 7); eq(r.render.drawFailed, 0); eq(r.render.drawInterrupted, 3);
+  ok(r.render.drawInvariant.balanced); ok(r.render.drawInvariant.totalBalanced);
+  hook.destroy();
+  r = hook.getReport();
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.ended);
+  eq(r.gpuTiming.queries.created, r.gpuTiming.queries.deleted);
+  ok(gl2.__state.deletedTwice === 0);
+}
+{
+  // 15e) draw 집계 불변식 — 성공/실패/중단/중복 혼합에서 항상 attempted === succeeded + failed + interrupted
+  const gl = makeFakeGl({ ext: true });
+  const env = makeEnv({ gl });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1', badge: false });
+  const check = (label) => {
+    const r = hook.getReport();
+    ok(r.render.drawInvariant.balanced, label + ' session invariant');
+    ok(r.render.drawInvariant.totalBalanced, label + ' total invariant');
+    eq(r.render.drawAttempted, r.render.drawSucceeded + r.render.drawFailed + r.render.drawInterrupted, label + ' exact');
+  };
+  runFrames(env, hook, 3);
+  check('frames');
+  const f1 = hook.beginRender({ canvas: env.__canvas, gl, scenario: 'darksalt-dungeon' });
+  hook.endRender(f1, { success: false, error: 'draw throw' });
+  check('failed');
+  const s1 = hook.beginRender({ canvas: env.__canvas, gl, scenario: 'darksalt-dungeon' });
+  hook.endRender(s1, { success: true });
+  hook.endRender(s1, { success: true }); // double → ignored
+  check('succeeded+double');
+  const i1 = hook.beginRender({ canvas: env.__canvas, gl, scenario: 'darksalt-dungeon' });
+  ok(i1 && i1.accepted === true);
+  const i2 = hook.beginRender({ canvas: env.__canvas, gl, scenario: 'darksalt-dungeon' }); // overlap → i1 interrupted
+  hook.endRender(i1, { success: true });
+  hook.endRender(i2, { success: true });
+  check('overlap');
+  const r = hook.getReport();
+  eq(r.render.drawAttempted, 7); eq(r.render.drawSucceeded, 5); eq(r.render.drawFailed, 1); eq(r.render.drawInterrupted, 1);
+  hook.destroy();
+  const rd = hook.getReport();
+  eq(rd.render.drawAttempted, 7); eq(rd.render.drawSucceeded, 5); eq(rd.render.drawFailed, 1); eq(rd.render.drawInterrupted, 1);
+  ok(rd.render.drawInvariant.balanced); ok(rd.render.drawInvariant.totalBalanced);
 }
 
 console.log('Device QA hook v1 QA ' + checks + ' PASS');

@@ -1,4 +1,4 @@
-// device_qa_hook_v1.js — 《다크 솔트》 실기기 검증(Device QA) 독립 옵트인 훅 v1.2
+// device_qa_hook_v1.js — 《다크 솔트》 실기기 검증(Device QA) 독립 옵트인 훅 v1.3
 // ASTRA Device QA v1 코어(#608·#609·#611·#612·#613·#614)를 있는 그대로 import 해 어댑트한다.
 //
 //  · 진입: `?devqa=1`(main.js 옵트인 블록) 또는 콘솔
@@ -23,6 +23,9 @@
 //      - 토큰 키는 DOM id가 아니라 WeakMap 기반 캔버스 객체 seq + GL 세대 seq(canvasSeq·glSeq)로 만든다 — 같은 DOM id라도
 //        새 객체/새 GL이면 다른 토큰(교체 시 옛 listener 정리·orphanRestores·targetSwitches 기록, 구 incident 미완료).
 //      - build는 URL/캐시 버전(?v=)에서 읽은 host-reported 참고값이며 #633 exact build40 증거가 아니다.
+//      - ticket은 exact one-shot(WeakMap 레코드: epoch·contextGeneration·pending 정확 일치·consumed) — double end·stale end 무시.
+//        loss/reset/stop/visibility/context 세대 변경 시 열린 ticket 즉시 무효화(interrupted). GPU cleanup은 ticket 유효성과 무관하게 1회만.
+//        drawAttempted === drawSucceeded + drawFailed + interrupted 불변식을 render.drawInvariant로 노출한다.
 //      - 정책 게이트는 현재 window가 아니라 세션 누적(histogram) 기준으로 평가한다. 링버퍼에서 밀려난 샘플은 droppedFromRing으로 분리하고,
 //        이전 구간의 gap·disjoint·recovery timeout·identity 변경은 최종 판정(classification.reasons / priorIssues)에 보존한다.
 //      - identity는 초기 1회 고정이 아니다 — 새 WebGL 컨텍스트/렌더러(예: SwiftShader 전환)·주기 재확인에서 변하면 새 세그먼트를 시작한다.
@@ -36,7 +39,7 @@ import { MODULE_ID as MEMORY_EVIDENCE_MODULE_ID, createDeviceMemoryEvidence } fr
 import { MODULE_ID as RECOVERY_EVIDENCE_MODULE_ID, createDeviceRecoveryEvidence } from './astra_device_recovery_evidence_v1.mjs';
 
 export const DEVQA_HOOK_ID = 'darksalt_device_qa_hook_v1';
-export const DEVQA_HOOK_VERSION = '1.2.0';
+export const DEVQA_HOOK_VERSION = '1.3.0';
 export const DEVQA_REPORT_SCHEMA = 'darksalt.devqa.report.v1';
 export const DEVQA_GAME_SCENARIOS = Object.freeze(['darksalt-world', 'darksalt-dungeon']);
 
@@ -226,6 +229,12 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
   let activeRenderFramesSession = 0, activeRenderFramesTotal = 0;
   let renderAttemptsSession = 0, renderAttemptsTotal = 0;
   let renderDrawFailuresSession = 0, renderDrawFailuresTotal = 0, lastDrawFailureAt = null, lastDrawFailureMsg = null;
+  let drawSucceededSession = 0, drawSucceededTotal = 0;
+  let drawInterruptedSession = 0, drawInterruptedTotal = 0;
+  let ticketsInvalidatedSession = 0, ticketsInvalidatedTotal = 0, staleEndRenderIgnored = 0;
+  let ticketGenSeq = 0, contextGeneration = 0;
+  let pendingTicket = null, pendingTicketRec = null;
+  const ticketRecords = new WeakMap(); // exact ticket object -> one-shot record (epoch/generation/consumed)
   let lastSuccessfulRenderBeginAt = null, renderSampleSeq = 0, renderSeq = 0;
   let renderTargetSwitches = 0, renderResumedAfterRestore = 0, renderSwitches = 0;
   let buildId = 'unknown', buildSource = 'unknown';
@@ -317,6 +326,16 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       try { if (timingAlign) timingAlign.reset(); } catch { /* noop */ }
       activeGpuQuery = null;
     } catch (e) { lastHookError = errText(e); }
+  }
+  function closeActiveOwnerQuery() {
+    // ticket 무효화와 무관하게 이 ticket이 소유한 활성 GPU 쿼리만 1회 end→delete (다른 pending 결과는 건드리지 않는다).
+    if (!activeGpuQuery) return false;
+    const aq = activeGpuQuery; activeGpuQuery = null;
+    try { if (gpuGl && gpuExt) gpuGl.endQuery(gpuExt.TIME_ELAPSED_EXT); } catch { /* noop */ }
+    gpuQueriesEnded += 1;
+    try { if (gpuGl) gpuGl.deleteQuery(aq.query); } catch { /* noop */ }
+    gpuQueriesDeleted += 1;
+    return true;
   }
   function resetGpuAggregate() {
     gpuResolved = 0; gpuUnknown = 0; gpuDisjointResults = 0;
@@ -489,6 +508,9 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       }
     }
     if (g === gpuGl) return false;
+    // 컨텍스트 세대 변경: 열린 ticket은 즉시 무효화하고 소유 GPU 쿼리는 1회 정리한다.
+    contextGeneration += 1;
+    invalidatePendingTicket('context-switch');
     if (gpuGl) {
       finalizeGpuQueries('context-switch');
       gaps.gpuContextSwitches += 1;
@@ -672,9 +694,12 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
 
   // ── 세션 초기화 ──
   function resetSessionCore(opts = {}) {
+    // 세션/구간 리셋 전에 열린 ticket을 interrupted로 닫는다(새 세션 오염 0). epoch 증가로 구 ticket은 자동 무효.
+    if (pendingTicketRec) invalidatePendingTicket('session-reset');
     epoch += 1;
     sessionSeq += 1;
     segmentSeq += 1;
+    contextGeneration += 1;
     if (!opts.keepPrior) priorSegments = [];
     frameStats = createDeviceFrameStats({ capacity: T.frameCapacity, budgetMs: T.frameBudgetMs });
     if (!hist) hist = createIntervalHistogram(T);
@@ -704,6 +729,8 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     activeRenderFramesSession = 0; activeRenderAt = null; activeRenderScenario = null; lastRenderNowMs = null;
     renderAttemptsSession = 0;
     renderDrawFailuresSession = 0; lastDrawFailureAt = null; lastDrawFailureMsg = null;
+    drawSucceededSession = 0; drawInterruptedSession = 0; ticketsInvalidatedSession = 0;
+    pendingTicket = null; pendingTicketRec = null;
     lastSuccessfulRenderBeginAt = null; renderSampleSeq = 0;
     renderByToken = new Map();
     renderTargetSwitches = 0; renderResumedAfterRestore = 0; renderSwitches = 0;
@@ -738,6 +765,8 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       const t = monoEventMs();
       gaps.contextLost += 1;
       lostCanvases.set(token.key, { canvasKey: token.key, canvasId: token.id, lostAt: t });
+      contextGeneration += 1;
+      invalidatePendingTicket('context-lost'); // loss 시 열린 ticket 전부 즉시 무효화(이후 성공 endRender 불가)
       const isActiveNow = !!(activeRenderCanvasToken && activeRenderCanvasToken.key === token.key);
       if (isActiveNow) {
         flushFrameSegment();
@@ -749,6 +778,8 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
           resetGpuAggregate();
         }
       }
+      // 활성 캔버스가 아니어도 이 컨텍스트가 소유한 열린 GPU 쿼리는 1회 end→delete로 닫는다.
+      if (activeGpuQuery && activeGpuQuery.canvasKey === token.key) finalizeGpuQueries('context-lost');
       const existing = activeIncidents.get(token.key);
       if (existing) { duplicateLostEvents += 1; return; } // 같은 캔버스 중복 lost는 같은 incident 유지
       const id = 'glctx-e' + epoch + '-i' + (++incidentSeq);
@@ -779,6 +810,8 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       if (!token) return;
       const t = monoEventMs();
       gaps.contextRestored += 1;
+      contextGeneration += 1;
+      invalidatePendingTicket('context-restored'); // restored도 컨텍스트 세대 변경 — 구 ticket 무효
       lostCanvases.delete(token.key);
       const isActive = !!(activeRenderCanvasToken && activeRenderCanvasToken.key === token.key);
       if (isActive) {
@@ -918,6 +951,21 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       measurement: 'successful-endRender-only',
       activeRender, activeNow, activeRenderFrames: activeRenderFramesSession, totalActiveRenderFrames: activeRenderFramesTotal,
       attempts: renderAttemptsSession, totalAttempts: renderAttemptsTotal,
+      drawAttempted: renderAttemptsSession, drawSucceeded: drawSucceededSession,
+      drawFailed: renderDrawFailuresSession, drawInterrupted: drawInterruptedSession,
+      totalDrawAttempted: renderAttemptsTotal, totalDrawSucceeded: drawSucceededTotal,
+      totalDrawFailed: renderDrawFailuresTotal, totalDrawInterrupted: drawInterruptedTotal,
+      drawInvariant: {
+        attempted: renderAttemptsSession, succeeded: drawSucceededSession, failed: renderDrawFailuresSession, interrupted: drawInterruptedSession,
+        balanced: renderAttemptsSession === drawSucceededSession + renderDrawFailuresSession + drawInterruptedSession,
+        totalBalanced: renderAttemptsTotal === drawSucceededTotal + renderDrawFailuresTotal + drawInterruptedTotal,
+        rule: 'drawAttempted === drawSucceeded + drawFailed + interrupted',
+      },
+      ticketGuard: {
+        pending: !!pendingTicket, epoch, generation: contextGeneration,
+        ticketsInvalidated: ticketsInvalidatedSession, totalTicketsInvalidated: ticketsInvalidatedTotal,
+        staleEndRenderIgnored, mode: 'weakmap-exact-one-shot',
+      },
       drawFailures: renderDrawFailuresSession, totalDrawFailures: renderDrawFailuresTotal,
       invalidFrames: renderDrawFailuresSession, lastDrawFailureAt, lastDrawFailureMsg,
       lastRenderAgeMs: ageMs === null ? null : Math.round(ageMs),
@@ -1309,6 +1357,7 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
         gaps.visibilityHidden += 1;
         lastTickNow = null;
         lastSuccessfulRenderBeginAt = null;
+        invalidatePendingTicket('visibility-hidden');
         finalizeGpuQueries('visibility-hidden');
         if (samplerId != null && cafFn) { try { cafFn(samplerId); } catch { /* noop */ } samplerId = null; }
       } else {
@@ -1323,6 +1372,39 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     } catch (e) { lastHookError = errText(e); }
   }
 
+  // ── exact one-shot ticket guard ──
+  // ticket 객체(WeakMap 키)별 1회용 레코드: epoch(세션)·contextGeneration·정확한 pending 객체 일치·consumed 상태를 모두 검사한다.
+  function invalidatePendingTicket(reason) {
+    const rec = pendingTicketRec;
+    if (!rec) return false;
+    pendingTicket = null; pendingTicketRec = null;
+    if (!rec.invalidated) { rec.invalidated = true; rec.invalidatedReason = reason || 'invalidated'; rec.consumed = true; }
+    if (!rec.outcomeCounted) {
+      rec.outcomeCounted = true;
+      drawInterruptedSession += 1; drawInterruptedTotal += 1;
+      ticketsInvalidatedSession += 1; ticketsInvalidatedTotal += 1;
+    }
+    // 소유 GPU 쿼리는 ticket 유효성과 별개로 즉시 1회 end→delete 보장(이미 정리됐으면 noop).
+    if (rec.queryOwned && rec.query && activeGpuQuery && activeGpuQuery.query === rec.query) closeActiveOwnerQuery();
+    return true;
+  }
+  function ticketStillValid(ticket, rec) {
+    if (!ticket || !rec) return false;
+    if (rec.consumed || rec.invalidated) return false; // one-shot: 이미 소비/무효화된 ticket
+    if (rec.epoch !== epoch) return false;               // reset/새 세션 epoch 불일치
+    if (rec.generation !== contextGeneration) return false; // 컨텍스트 세대 변경
+    if (pendingTicket !== ticket || pendingTicketRec !== rec) return false; // pending exact identity
+    if (rec.tokenKey) {
+      if (lostCanvases.has(rec.tokenKey)) return false;
+      const st = rec.canvas ? canvasTokens.get(rec.canvas) : null;
+      if (st) {
+        const cur = tokenForCanvas(rec.canvas);
+        if (cur.key !== rec.tokenKey) return false; // 같은 캔버스의 GL 세대 변경
+      }
+    }
+    return true;
+  }
+
   // ── 게임 render 진입점 브리지 ──
   // beginRender(meta): 실제 render 시작 직전 호출 — 측정 개시만 담당한다(표본·복구·활성 증거로 계상하지 않는다).
   //   meta = { canvas, gl, scenario }
@@ -1330,11 +1412,15 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
   //   · success===true → 평가 표본(간격 histogram/window/커버리지)·활성 render 증거·#614 복구 완료를 반영
   //   · 그 외(draw throw/중단) → invalid(drawFailures)로 기록하고 표본·복구에서 제외. 훅이 소유한 쿼리는 성공·실패와 무관하게 1회 end→delete.
   function beginRender(meta) {
+    let ticket = null, rec = null;
     try {
       if (destroyed) return null;
       const m = meta || {};
       const now = nowMs();
       const canvas = m.canvas || null;
+      // 이전에 열린(끝나지 않은) ticket은 새 begin으로 대체 → 즉시 무효화(interrupted). 소유 GPU 쿼리도 1회 end→delete.
+      if (pendingTicketRec) invalidatePendingTicket('overlap');
+      if (activeGpuQuery) finalizeGpuQueries('overlap');
       if (canvas) bindCanvas(canvas);
 
       let glChanged = false;
@@ -1347,13 +1433,20 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       if (!running) return { ...base, accepted: false, noQuery: true, reason: 'stopped' };
 
       const scenario = typeof m.scenario === 'string' && m.scenario ? m.scenario.slice(0, 64) : 'unknown';
-      renderSeq += 1;
-      renderAttemptsSession += 1; renderAttemptsTotal += 1;
-      const ticket = { ...base, accepted: true, renderSeq, scenario, beginAt: now, noQuery: true };
+      renderSeq += 1; ticketGenSeq += 1;
+      renderAttemptsSession += 1; renderAttemptsTotal += 1; // drawAttempted
+      ticket = { ...base, accepted: true, renderSeq, ticketGen: ticketGenSeq, scenario, beginAt: now, noQuery: true };
+      rec = {
+        ticketGen: ticketGenSeq, epoch, generation: contextGeneration,
+        tokenKey: base.tokenKey, canvasSeq: base.canvasSeq, glSeq: base.glSeq, canvas,
+        consumed: false, invalidated: false, invalidatedReason: null, outcomeCounted: false,
+        queryOwned: false, query: null,
+      };
+      pendingTicket = ticket; pendingTicketRec = rec;
+      ticketRecords.set(ticket, rec);
 
       // GPU owner 쿼리 begin (실제 render begin에서만)
       if (!gpuGl || !gpuExt) return ticket;
-      if (activeGpuQuery) finalizeGpuQueries('overlap'); // 방어: 이전 프레임 end 누락 시 owner 정리
       if (checkDisjoint()) return ticket;
       if (externalQueryActive()) { gpuExternalSkips += 1; return ticket; }
       let q = null;
@@ -1369,20 +1462,34 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       gpuQueriesCreated += 1; gpuQueriesBegun += 1;
       activeGpuQuery = { query: q, startedAt: now, canvasKey: token ? token.key : null, renderSeq };
       ticket.queryOwned = true; ticket.query = q; ticket.noQuery = false;
+      rec.queryOwned = true; rec.query = q;
       return ticket;
-    } catch (e) { lastHookError = errText(e); return null; }
+    } catch (e) {
+      lastHookError = errText(e);
+      if (rec && pendingTicketRec === rec) invalidatePendingTicket('begin-error');
+      return null;
+    }
   }
   function endRender(ticket, result) {
     try {
       if (!ticket) return;
       const success = !!(result && result.success === true); // explicit success만 인정
       const now = nowMs();
-      // owner GPU 쿼리 정리 — 성공/실패와 무관하게 1회 end→delete(finally 전용 성격)
+      const rec = ticketRecords.get(ticket);
+      const valid = ticketStillValid(ticket, rec);
+      if (!valid) {
+        staleEndRenderIgnored += 1; // double end / stale(old end) / 위조 ticket은 완전 무시
+      } else {
+        // exact pending ticket 1회 소비(one-shot). 이후 같은 ticket의 endRender는 항상 무시된다.
+        rec.consumed = true; rec.outcomeCounted = true;
+        pendingTicket = null; pendingTicketRec = null;
+      }
+      // owner GPU 쿼리 정리 — ticket 유효성과 무관하게 1회만 end→delete (이미 정리됐으면 activeGpuQuery가 null이라 noop)
       if (ticket.queryOwned && ticket.query && activeGpuQuery && activeGpuQuery.query === ticket.query) {
         const aq = activeGpuQuery; activeGpuQuery = null;
         try { if (gpuGl && gpuExt) gpuGl.endQuery(gpuExt.TIME_ELAPSED_EXT); } catch { /* noop */ }
         gpuQueriesEnded += 1; // owner 논리 수명: end 시도 1회로 계상(불변식 created===ended===deleted 유지)
-        if (success && ticket.accepted === true) {
+        if (valid && success) {
           const cpuMs = Math.max(0, now - aq.startedAt);
           renderCpuSum += cpuMs; renderCpuSamples += 1; if (cpuMs > renderCpuMax) renderCpuMax = cpuMs;
           gpuTimelineFrame += 1;
@@ -1396,10 +1503,10 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
           }
         } else {
           try { if (gpuGl) gpuGl.deleteQuery(aq.query); } catch { /* noop */ }
-          gpuQueriesDeleted += 1; // draw 실패 프레임의 쿼리는 즉시 삭제(표본·정렬에 넣지 않는다)
+          gpuQueriesDeleted += 1; // 무효/draw 실패 프레임의 쿼리는 즉시 삭제(표본·정렬에 넣지 않는다)
         }
       }
-      if (ticket.accepted !== true) return;
+      if (!valid) return;
       if (!success) {
         // draw throw/중단 → invalid 기록(표본·복구·활성 render로 반영하지 않는다)
         renderDrawFailuresSession += 1; renderDrawFailuresTotal += 1;
@@ -1408,6 +1515,7 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
         lastSuccessfulRenderBeginAt = null;
         return;
       }
+      drawSucceededSession += 1; drawSucceededTotal += 1;
       completeSuccessfulRender(ticket, now);
     } catch (e) { lastHookError = errText(e); }
   }
@@ -1584,6 +1692,7 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     running = false;
     if (samplerId != null && cafFn) { try { cafFn(samplerId); } catch { /* noop */ } samplerId = null; }
     pauseWall();
+    invalidatePendingTicket('stop'); // stop 시 열린 ticket 즉시 무효화
     finalizeGpuQueries('stop'); // 열린 owner query를 end→delete 1회로 닫는다
     return false;
   }
@@ -1604,6 +1713,7 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     if (destroyed) return;
     destroyed = true; running = false;
     if (samplerId != null && cafFn) { try { cafFn(samplerId); } catch { /* noop */ } samplerId = null; }
+    invalidatePendingTicket('destroy'); // destroy 시 열린 ticket 즉시 무효화
     finalizeGpuQueries('destroy'); // active query도 end→delete 1회로 닫는다
     try { if (doc && typeof doc.removeEventListener === 'function') doc.removeEventListener('visibilitychange', onVisibilityChange); } catch { /* noop */ }
     unbindAllCanvases();
