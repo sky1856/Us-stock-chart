@@ -32,7 +32,7 @@ export const EQUIP_VIEWER_3D_VERSION = '2.0.0';
 export const VIEWER_DEFAULTS = Object.freeze({
   width: 360, height: 460, fov: 30,
   tier: null,                      // null → 자동(터치+작은 화면/저사양 = mobile)
-  initialYaw: 0.48, autoRotate: true, autoRotateSpeed: 0.55,
+  initialYaw: 0.235, autoRotate: false, autoRotateSpeed: 0.55,   // ?v=91: 자동 회전 기본 OFF — 드래그할 때만 회전(놓으면 그 각도에 정지), 기본 3/4 정면 13.5°
   dragSpeed: 0.0085, resumeDelayMs: 2200, maxPixelRatio: 2,
   background: null, showPedestal: true, autoStart: true, preserveDrawingBuffer: false,
   useProportions: true, proportions: null,

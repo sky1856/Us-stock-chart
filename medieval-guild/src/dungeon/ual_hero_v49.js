@@ -330,10 +330,10 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
     const chainFactory = (v49 && v49.createClothChainV49) || createClothChainFallbackV49;
     const meshFactory = (v49 && v49.createSkinnedClothMeshV49) || createSkinnedClothMeshFallbackV49;
     const chain = chainFactory(THREE, {
-      anchor, name: cls + '_cape', segments: 5, segmentLength: 0.236, stiffness: 13, damping: 3.0,
-      gravityScale: 1.0, windScale: 1.0, maxBackAngle: 84, maxForwardAngle: 10, maxSideAngle: 42,
+      anchor, name: cls + '_cape', segments: 5, segmentLength: 0.236, stiffness: 16, damping: 3.0,
+      gravityScale: 1.0, windScale: 1.0, maxBackAngle: 34, maxForwardAngle: 10, maxSideAngle: 42,
       bodyRadius: 0.155, capsuleTop: 0.05, capsuleBottom: -1.32,
-      anchorOffset: [0, 1.478, -0.152], restLocalDir: [0, -1, -0.26], capsuleOffset: [0, 0, 0.085],
+      anchorOffset: [0, 1.478, -0.138], restLocalDir: [0, -1, -0.12], capsuleOffset: [0, 0, 0.085],
       groundY: 0.02, seed: { warrior: 0xca9e01, archer: 0x51eeae, mage: 0x6d00a1 }[cls],
     });
     root.updateMatrixWorld(true);

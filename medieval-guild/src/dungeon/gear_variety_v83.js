@@ -20,6 +20,26 @@ import { V83_SHAPES } from './bag_hero_gear_presets.js';
 export const GEAR_VARIETY_V83_SOURCE = 'gear_variety_v83';
 export const GEAR_VARIETY_V83_VERSION = '1.0.0';
 
+/* ── ?v=91 방패·전완 물리 정합 배치 상수 (박지훈 님: "방패가 팔을 먹고들어가면 안된다" · "물리법칙에 안맞아") ──
+ *  · 기준점은 **전완 본 로컬 외측 법선**(전완 축 e→w 에 수직인 u)이다. 방패 안쪽 면(패드)은
+ *    전완 바깥 표면에서 +1~2.5cm 뜬 평면을 따르고, 손잡이·스트랩은 그 간극 안에만 머문다(관통 0).
+ *  · roll 은 −32.5°: 팔꿈치가 굽는 쪽(+φ)이 아니라 **굽힘 반대(외측)면**에 방패를 둔다.
+ *    v89 의 +38° 는 팔꿈치 굽힘 방향과 같아 idle·walk·attack·jog 에서 상완·견갑이 방패를 10cm+ 뚫고 들어왔다.
+ *  · tiltK(−0.09): 팔꿈치 쪽이 조금 바깥, 손 쪽이 전완에 밀착(전완 테이퍼·견갑 외피를 따라간다). */
+export const SHIELD_FIT_V91 = Object.freeze({
+  rollRad: -0.5672,      // −32.5° (전완 축 둘레 roll)
+  innerH: 0.106,        // 전완 중점(tRef)에서 전완 축 → 패드 안쪽 면 반지름 (m)
+  tiltK: -0.09,          // dh/dt 기울기 (위쪽 = 바깥)
+  axialShift: 0.02,      // t 방향(손 쪽 +) 미세 이동
+  lateralShift: 0.04,    // v 방향(전완 정면 쪽 +) 미세 이동
+  padBackT: 0.008,       // 패드 안쪽 면 = surf − t/2 − 0.008
+  strapIn: 0.006,        // 스트랩이 패드 안쪽으로 나오는 두께 (m)
+  handleR: 0.009,        // 손잡이 관 반지름
+  handleIn: 0.004,       // 손잡이 관 중심이 패드 안쪽으로 들어가는 거리
+  depthWCap: 0.060,      // 가로 볼록 최대 깊이 (v89 0.075 → 0.060)
+  depthHCap: 0.016,      // 세로 볼록 최대 깊이
+});
+
 const DEG = Math.PI / 180;
 
 export function v83BlockId(slotKey, shapeId) {
@@ -370,8 +390,9 @@ function darkenHex(hex, f) {
 
 function helmMat(THREE, kit, id) {
   const d = HELM_MAT_BY_ID.get(id) || HELM_MAT_BY_ID.get('steel');
-  const f = (id === 'cloth' || id === 'leather' || id === 'fur' || id === 'horn') ? 0.78 : 0.5;
-  const hl = darkenHex(d.baseColorHex, f);
+  // ?v=91: 금속 투구가 어둡게 죽어 '검은 원통'으로 보이던 문제 — 금속은 밝은 은빛 강철 톤 유지(비금속만 살짝 어둡게)
+  const soft = (id === 'cloth' || id === 'leather' || id === 'fur' || id === 'horn');
+  const hl = soft ? darkenHex(d.baseColorHex, 0.8) : darkenHex(d.baseColorHex, 0.92);
   const spec = { color: hl, metalness: d.metalness, roughness: Math.min(1, d.roughness + 0.12), envMapIntensity: 0.44 };
   if (id === 'rune_stone') { spec.emissive = 0x16404e; spec.emissiveIntensity = 0.4; }
   if (id === 'gem_ruby') { spec.emissive = 0x4a0810; spec.emissiveIntensity = 0.55; }
@@ -693,6 +714,8 @@ function buildHelmV83(ctx, shapeId) {
   }
   for (const part of shape.parts) {
     if (shapeId === 'iron_pot_helm' && part.role === 'brim') continue; // ?v=85: 곡면 챙은 helmExtrasV85 가 만든다
+    // ?v=91: 냄비투구 코 가리개가 눈·코를 덮던 문제 — 일반 투구는 이마 위 라인까지만 내려온다
+    if (shapeId === 'iron_pot_helm' && part.role === 'nose_guard') continue;
     const qty = part.quantity || 1;
     for (let k = 0; k < qty; k++) {
       const ang = qty > 1 ? (k / qty) * Math.PI * 2 : 0;
@@ -706,6 +729,17 @@ function buildHelmV83(ctx, shapeId) {
     }
   }
   helmExtrasV85(Object.assign({}, ctx, { G }), shapeId, base, items);
+  if (shapeId === 'iron_pot_helm') {
+    // ?v=91 투구 하단을 눈 라인(머리 높이 58%) 위로 올린다 — 눈/코/얼굴 비침 0
+    const eyeLine = H.minY + (H.maxY - H.minY) * 0.62;
+    for (const it of items) {
+      const pa = it.geo.attributes && it.geo.attributes.position;
+      if (!pa) continue;
+      for (let i = 0; i < pa.count; i++) if (pa.getY(i) < eyeLine) pa.setY(i, eyeLine);
+      pa.needsUpdate = true;
+      it.geo.computeVertexNormals();
+    }
+  }
   const group = packItems(THREE, G, items);
   group.name = 'V83_helm_' + shapeId;
   return [{ bone: 'DEF-head', group }];
@@ -1484,8 +1518,8 @@ function buildShieldV83(ctx, shieldId) {
   // ?v=89 피팅 보정 — 곡률 깊이. 프리셋 curvature(0.05~0.14)는 폭 대비 비율(가로 볼록)이다.
   //  기존 c*10*0.32 는 지름 0.62m 원형 방패를 깊이 0.3m 갑(돔)으로 부풀려, 뒤판 스트랩은 팔에 있지만
   //  방패 몸체가 팔 앞으로 0.2~0.3m 떠 보였다(실플레이 QA "방패 부유"). 깊이를 폭의 ~7% 이내로 눕힌다.
-  const depthW = Math.min(0.075, c * w * 0.85);   // 가로 볼록(가운데가 가장 바깥)
-  const depthH = Math.min(0.040, c * h * 0.22);   // 세로 볼록(미세)
+  const depthW = Math.min(SHIELD_FIT_V91.depthWCap, c * w * 0.85);   // 가로 볼록(가운데가 가장 바깥)
+  const depthH = Math.min(SHIELD_FIT_V91.depthHCap, c * h * 0.22);   // 세로 볼록(미세)
   const surfZ = (x, v) => {
     const nx = clamp(Math.abs(x) / Math.max(1e-6, halfW(v)), 0, 1);
     return depthW * (1 - Math.pow(nx, 1.7)) + depthH * Math.sin(v * Math.PI) - 0.02;
@@ -1577,27 +1611,52 @@ function buildShieldV83(ctx, shieldId) {
     }
   }
 
-  // 뒤쪽 — 팔 스트랩 2개 + 손잡이
-  for (const dy of [0.12, -0.12]) {
-    const st = G.box(w * 0.62, 0.032, 0.012); G.trs(st, [0, midY + dy * h, -t * 0.5 - 0.02]); add(st, M.leatherDark);
+  // 뒤쪽 — 팔 스트랩 2개 + 손잡이 (?v=91: 내면 곡률을 따라가는 얇은 띠·곡선 막대 — 안쪽으로 튀어나오지 않는다)
+  //  v89 의 직선 상자(로컬 z 고정)는 곡면 보드의 가운데에서 5~7cm, 손잡이 관은 전완 축까지 파고들었다.
+  //  이제 둘 다 surf() 안쪽 면을 그대로 따라가며 패드 안쪽으로 strapIn / handleIn+handleR 만큼만 나온다.
+  const PADBACK = t * 0.5 + SHIELD_FIT_V91.padBackT;
+  for (const v0 of [0.38, 0.62]) {
+    const strapFn = (u, vv) => {
+      const v2 = v0 + (vv - 0.5) * 0.055;
+      const p = surf(0.5 + (u - 0.5) * 0.62, v2, 0);
+      return [p[0], p[1], p[2] - PADBACK - SHIELD_FIT_V91.strapIn * 0.5];
+    };
+    add(G.shellGeo(16, 2, strapFn, SHIELD_FIT_V91.strapIn, { center: [0, midY, -0.30], uvFn: (a, b) => [a * 3, b] }), M.leatherDark);
   }
-  { const hd = G.cyl(0.018, 0.018, 0.14, 10); G.trs(hd, [0, midY, -t * 0.5 - 0.055], [0, 0, Math.PI / 2]); add(hd, M.leather); }
+  {
+    const hp = [];
+    for (let i = 0; i <= 10; i++) {
+      const u = 0.40 + (i / 10) * 0.20;
+      const p = surf(u, 0.56, 0);
+      hp.push(V(p[0], p[1], p[2] - PADBACK - SHIELD_FIT_V91.handleIn));
+    }
+    add(G.tube(hp, SHIELD_FIT_V91.handleR, 12, 6), M.leather);
+  }
 
-  // 부착 행렬 — ?v=89 피팅 보정: 180° 반전 방향(X→모델 -Z · Y→모델 -X · Z→모델 +Y)은 v81 그대로 보존하고
-  //  위치만 전완(팔꿈치 DEF-forearmL ~ 손목 DEF-handL) 중심에 맞춘다. 손잡이(로컬 y=midY)가 전완 한가운데,
-  //  뒤판(로컬 z≈-0.02)이 전완 바깥면(실측 반경 ~0.06m)에 닿도록 세운다.
+  // 부착 행렬 — ?v=91 물리 정합: 고정 기준점은 **전완 본 로컬 외측 법선** u(전완 축 e→w 에 수직).
+  //  · 180° 반전 방향(v81: 넓은 윗변 위)과 90° 롤 기저(X=−v · Y=−ax · Z=u)는 그대로 보존한다.
+  //  · 패드 안쪽 면의 중심(로컬 (0, midY, zPadC))을 E + ax·(tRef+axialShift) + u·innerH + v·lateralShift 에 놓는다.
+  //  · 기울기 tiltK: 면 법선 n = normalize(u − k·ax) → 팔꿈치 쪽은 바깥으로, 손 쪽은 전완에 밀착.
   const L = anchors.armL;
-  const fcX = (L.e[0] + L.w[0]) * 0.5, fcY = (L.e[1] + L.w[1]) * 0.5, fcZ = (L.e[2] + L.w[2]) * 0.5;
-  const ARM_R = 0.060, BACK_Z = 0.020 + t * 0.5;
-  // 방패를 전완 축(바인드 T포즈 +X) 둘레로 38° 감아 돌린다 — Idle 에서 정면(+Z) 쪽으로 3/4 로 열려 얼굴이 보인다.
-  //  축은 전완 중심선이므로 뒤판은 항상 팔 표면에 붙은 채 돈다(간섭 없음).
-  const SHIELD_TILT = 0.663; // 38°
-  const Mx = new THREE.Matrix4().makeBasis(V(0, 0, -1), V(-1, 0, 0), V(0, 1, 0));
-  Mx.setPosition(fcX + midY, fcY + ARM_R + BACK_Z, fcZ - 0.012);
-  const rollArm = new THREE.Matrix4().makeTranslation(0, fcY, fcZ)
-    .multiply(new THREE.Matrix4().makeRotationX(SHIELD_TILT))
-    .multiply(new THREE.Matrix4().makeTranslation(0, -fcY, -fcZ));
-  for (const it of items) { it.geo.applyMatrix4(Mx); it.geo.applyMatrix4(rollArm); }
+  const ax = new THREE.Vector3(L.w[0] - L.e[0], L.w[1] - L.e[1], L.w[2] - L.e[2]);
+  const armLen = ax.length() || 1; ax.normalize();
+  const tRef = armLen * 0.5;
+  const roll = SHIELD_FIT_V91.rollRad;
+  const uDir = new THREE.Vector3(0, Math.cos(roll), Math.sin(roll));
+  const vDir = new THREE.Vector3(0, -Math.sin(roll), Math.cos(roll));
+  const nrmZ = new THREE.Vector3().copy(uDir).addScaledVector(ax, -SHIELD_FIT_V91.tiltK).normalize();
+  const axn = ax.dot(nrmZ);
+  const yAxis = new THREE.Vector3().copy(ax).multiplyScalar(-1).addScaledVector(nrmZ, axn).normalize();
+  const xAxis = new THREE.Vector3().crossVectors(yAxis, nrmZ).normalize();
+  const place = new THREE.Matrix4().makeBasis(xAxis, yAxis, nrmZ);
+  const zPadC = depthW + depthH - 0.02 - PADBACK;   // 보드 중심(u=0.5·v=0.5) 패드 안쪽 면 로컬 z
+  const localRef = new THREE.Vector3(0, midY, zPadC);
+  const target = new THREE.Vector3(L.e[0], L.e[1], L.e[2])
+    .addScaledVector(ax, tRef + SHIELD_FIT_V91.axialShift)
+    .addScaledVector(uDir, SHIELD_FIT_V91.innerH)
+    .addScaledVector(vDir, SHIELD_FIT_V91.lateralShift);
+  place.setPosition(target.clone().sub(localRef.clone().applyMatrix4(place)));
+  for (const it of items) it.geo.applyMatrix4(place);
 
   const group = packItems(THREE, G, items);
   group.name = 'V83_shield_' + shieldId;
