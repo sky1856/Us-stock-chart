@@ -517,7 +517,8 @@ function devqaSha(patch = {}) {
   eq(exported.autoplay.rawCaptureRef.ref, 'capture-1', 'export rawCaptureRef preserved');
 
   // 연결된 step 실패는 전체를 보수 강등, 음성 증거 보존
-  const failing = { ...devqaSha(), autoplayReport: autoplayReport({ steps: [
+  const failing = { ...devqaSha(), autoplayReport: autoplayReport({
+    summary: { total: 1, passed: 0, failed: 1 }, steps: [
     { id: 'enter', index: 0, outcome: 'fail', receiptId: 'r0', required: true,
       startedAtMs: 0, endedAtMs: 50, reason: 'recovery-timeout' }] }) };
   const fr = previewDeviceQaText(J(failing));
@@ -683,7 +684,7 @@ function combinedWrapper(patch = {}) {
   eq(parseInputText(J(combinedWrapper({
     autoplayReport: autoplayReport({ authorized: true }) }))).ok,
     false, 'parseInputText itself rejects combined embedded claim');
-  const anonFail = autoplayReport({ steps: [
+  const anonFail = autoplayReport({ summary: { total: 1, passed: 0, failed: 0, timeout: 1 }, steps: [
     { id: 'enter', index: 0, outcome: 'timeout', receiptId: 'r0', required: true,
       startedAtMs: 0, endedAtMs: 10, reason: 'recovery-timeout' }] });
   delete anonFail.runId; delete anonFail.buildId; anonFail.rawCaptureRef = 'capture-1';
@@ -694,7 +695,7 @@ function combinedWrapper(patch = {}) {
     reasons: ['recovery-timeout'], attested: false } });
   eq(previewDeviceQaText(J(reasoned)).status, 'incomplete',
     'raw classification reasons downgrade claimed pass to incomplete');
-  const manySteps = autoplayReport({ steps: Array.from({ length: 100 }, (_, i) => ({
+  const manySteps = autoplayReport({ summary: { total: 100, passed: 100, failed: 0 }, steps: Array.from({ length: 100 }, (_, i) => ({
     id: 's' + i, index: i, outcome: 'pass', receiptId: 'r' + i, required: true,
     startedAtMs: i * 10, endedAtMs: i * 10 + 5, reason: null })) });
   const many = previewDeviceQaText(J({ ...devqaSha(), autoplayReport: manySteps }));
@@ -761,7 +762,7 @@ function combinedWrapper(patch = {}) {
   // 실행 중: wrapper(getReport)는 rawCaptureRef 있음, 내장 첨부본은 null.
   const running = combinedWrapper();
   const attached = autoplayReport({ rawCaptureRef: null,
-    summary: { total: 2, passed: 1, failed: 0 } });
+    summary: { steps: 2, pass: 2, fail: 0, unknown: 0, timeout: 0, cancelled: 0 } });
   running.devqaReport = { ...devqaSha(), autoplayReport: attached };
   const rp = parseDeviceQaImportText(J(running));
   ok(rp.ok, 'running combined rawCaptureRef/summary diff allowed');
@@ -840,6 +841,69 @@ function combinedWrapper(patch = {}) {
   reverseRef.devqaReport = { ...devqaSha(), autoplayReport: autoplayReport() };
   eq(parseDeviceQaImportText(J(reverseRef)).ok, false,
     'reverse rawCaptureRef asymmetry rejected');
+}
+
+// --- DOT 7999904669 종합 HOLD 4건 ---
+{
+  // ② top-level failed + steps 11/11 pass → failed, 필드 보존
+  const steps11 = Array.from({ length: 11 }, (_, i) => ({
+    id: 's' + i, index: i, outcome: 'pass', receiptId: 'r' + i, required: true,
+    startedAtMs: i * 100, endedAtMs: i * 100 + 50, reason: null }));
+  const isoFail = normalizeAutoplay(autoplayReport({
+    status: 'failed', endReason: 'isolation-restore-failed',
+    isolationRestoreOk: false, isolationEndError: 'restore boom',
+    steps: steps11,
+    summary: { steps: 11, pass: 11, fail: 0, unknown: 0, timeout: 0, cancelled: 0 },
+  }));
+  eq(isoFail.status, 'failed', 'top-level failed not unverified-preview');
+  eq(isoFail.endReason, 'isolation-restore-failed', 'endReason preserved');
+  eq(isoFail.isolationRestoreOk, false, 'isolationRestoreOk preserved');
+  ok(isoFail.topLevel && isoFail.topLevel.isolationEndError === 'restore boom',
+    'topLevel bundle preserved');
+  const startFail = normalizeAutoplay(autoplayReport({
+    status: 'failed', startFailure: true, isolationError: 'no iso',
+    steps: [], summary: { steps: 0, pass: 0, fail: 0, unknown: 0, timeout: 0, cancelled: 0 },
+  }));
+  eq(startFail.status, 'failed', 'start isolation failure 0 steps failed');
+  const reqUnknown = normalizeAutoplay(autoplayReport({
+    status: 'completed',
+    steps: [{ id: 'a', index: 0, outcome: 'unknown', receiptId: null,
+      required: true, startedAtMs: 0, endedAtMs: 10, reason: null }],
+    summary: { steps: 1, pass: 0, fail: 0, unknown: 1, timeout: 0, cancelled: 0 },
+  }));
+  eq(reqUnknown.status, 'unknown', 'required unknown classified unknown');
+  // ③ summary 실제 키 모순 fail:1 vs 실제 0
+  const sumContra = autoplayReport({
+    summary: { steps: 2, pass: 2, fail: 1, unknown: 0, timeout: 0, cancelled: 0 } });
+  eq(normalizeAutoplay(sumContra).status, 'failed',
+    'summary fail:1 contradiction failed');
+  eq(parseDeviceQaImportText(J({ ...devqaSha(),
+    autoplayReport: sumContra })).ok, false,
+    'summary contradiction shape rejected');
+  // ③ wrapper inner failed vs outer completed → 실패 우선
+  const wrap = combinedWrapper();
+  wrap.autoplayReport = autoplayReport({ status: 'completed' });
+  wrap.devqaReport = { ...devqaSha(), autoplayReport: autoplayReport({
+    rawCaptureRef: null, status: 'failed',
+    endReason: 'isolation-restore-failed', isolationRestoreOk: false }) };
+  const wrapParsed = parseDeviceQaImportText(J(wrap));
+  ok(wrapParsed.ok, 'wrapper terminal mismatch merged not dropped');
+  eq(wrapParsed.autoplay.status, 'failed',
+    'inner failed wins over outer completed');
+  // ① embedded fail step 직접 판정 fail 유지
+  const embeddedFail = previewDeviceQaText(J({ ...devqaSha(),
+    autoplayReport: autoplayReport({ rawCaptureRef: null,
+      summary: { total: 1, passed: 0, failed: 1 }, steps: [
+      { id: 'enter', index: 0, outcome: 'fail', receiptId: 'r0',
+        required: true, startedAtMs: 0, endedAtMs: 100, reason: 'x' }] }) }));
+  eq(embeddedFail.status, 'fail', 'embedded fail step direct fail');
+  // ④ dashboard 파일 race 가드 정적 확인
+  const html = readFileSync(new URL(
+    '../tools/device-qa-dashboard.html', import.meta.url), 'utf8');
+  ok(/addEventListener\('input'[\s\S]{0,200}fileGen\+\+/.test(html),
+    'textarea input invalidates pending file read');
+  ok(/catch[\s\S]{0,200}fileGen/.test(html),
+    'file read catch checks generation');
 }
 
 console.log(`device_qa_consolidated_v1 QA: ${checks}/${checks} passed`);

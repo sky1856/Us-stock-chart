@@ -60,14 +60,29 @@ function sanitizeProvenance(p) {
 
 // autoplay DTO도 비신뢰 입력이다: claim 강제 false, link 화이트리스트,
 // reported-pass 문자열 강등. 행/요약은 bounded 사본으로만 보존한다.
+// 내부 DTO는 topLevel/terminal처럼 참조를 공유할 수 있어 assertBounded가
+// cycle로 거부한다: 그 경우 필드별 bounded 사본으로 나눠 복사하고(실패한
+// 필드만 제외) embedded·summary 같은 음성 증거를 통째로 버리지 않는다.
+function boundedDtoCopy(a) {
+  try { return boundedCopy(a, MAX_STEPS); } catch { /* 공유 참조 등: 필드별로 */ }
+  const copy = {};
+  for (const k of Object.keys(a).slice(0, 128)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+    const d = Object.getOwnPropertyDescriptor(a, k);
+    if (!d || !Object.hasOwn(d, 'value')) continue;
+    try { copy[k] = boundedCopy({ [k]: d.value }, MAX_STEPS)[k]; } catch { /* 필드 제외 */ }
+  }
+  return copy;
+}
 function sanitizeAutoplayDto(a) {
   if (!isObj(a)) return null;
   try {
-    assertBounded(a);
-    const copy = boundedCopy(a, MAX_STEPS);
+    const copy = boundedDtoCopy(a);
     const link = LINK_STATES.has(copy.link) ? copy.link : 'unlinked';
     return freeze({
       ...copy, link, linkLabel: LINK_LABEL[link] || link,
+      // embedded는 원본 패키지 음성 증거 표시다: boolean true일 때만 보존한다.
+      embedded: copy.embedded === true,
       attested: false, finalPass: false, mergeAllowed: false, authorized: false,
       preview: true,
       rows: freeze(Array.isArray(copy.rows) ? copy.rows.slice(0, MAX_STEPS) : []),
@@ -282,12 +297,20 @@ export function previewDeviceQaText(text) {
  * 단순 재판정(입력 동일)에서는 원본 추적을 보존하고, policy/evidence를 수정하면
  * 폐기한다. autoplay만 수정하면 devqa provenance는 남기되 combined/autoplay
  * 연결 표시는 떼어낸다(별도 입력으로 다시 판정).
+ * autoplayPreview에는 분리 시점의 parsed.autoplay(embedded DTO) 또는
+ * parsed.autoplayPreview를 넘긴다: 지문이 같으면 embedded·음성 증거를 유지하고,
+ * autoplay 입력이 편집되면 resolve에서 폐기돼 별도 데이터로 판정된다.
+ * provenance가 없는 합본({policy,evidence,autoplayReport})도 embedded DTO만으로
+ * binding을 유지한다.
  */
 export function createProvenanceBinding(provenance, inputs, autoplayPreview = null) {
-  if (!isObj(provenance) || !isObj(inputs)) return null;
+  if (!isObj(inputs)) return null;
+  const prov = sanitizeProvenance(provenance);
+  const autoplay = sanitizeAutoplayDto(autoplayPreview);
+  if (!prov && !autoplay) return null;
   return freeze({
-    provenance: sanitizeProvenance(provenance),
-    autoplayPreview: sanitizeAutoplayDto(autoplayPreview),
+    provenance: prov,
+    autoplayPreview: autoplay,
     inputs: freeze({
       policy: typeof inputs.policy === 'string' ? inputs.policy : '',
       evidence: typeof inputs.evidence === 'string' ? inputs.evidence : '',

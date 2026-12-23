@@ -8,6 +8,9 @@
 // 원칙: 붙여넣은 JSON은 미검증이다. step pass 주장은 receipt 없으면 unknown 강등,
 // 동일 run 연결은 ID 일관성일 뿐 진위 증명이 아니므로 최대 linked-unverified,
 // attested/finalPass/mergeAllowed/authorized 항상 false, 전체 pass 표기 없음.
+// DOT 7999904669 ②: top-level status/endReason/격리 복원 실패 등 terminal 음성
+// 증거를 DTO에 보존하고, step이 전부 pass여도 실패를 unverified-preview로
+// 숨기지 않는다. capture 성능 판정과 autoplay 전체 상태는 별도 라벨이다.
 import {
   assertBounded, assertTextDepth, boundedCopy, isExactBuildSha, MAX_JSON_CHARS,
   AUTOPLAY_STEP_OUTCOMES, MAX_AUTOPLAY_STEPS,
@@ -31,6 +34,23 @@ export const STEP_LABEL = Object.freeze({
   cancelled: 'cancelled',
   blocked: 'blocked',
 });
+export const AUTOPLAY_TERMINAL_FIELDS = Object.freeze([
+  'status', 'endReason', 'cancelled', 'startFailure', 'isolationError',
+  'isolationEndError', 'isolationRestoreOk', 'priorStateRestoreError',
+  'stage', 'scope',
+]);
+// autoplay 전체 상태(주장 기반 보수 분류). capture 성능 판정과 합산하지 않는다.
+export const AUTOPLAY_STATUS_LABEL = Object.freeze({
+  failed: 'autoplay 전체 상태: 실패 (미검증 주장 포함 · 통과 아님)',
+  timeout: 'autoplay 전체 상태: timeout (blocked)',
+  cancelled: 'autoplay 전체 상태: cancelled',
+  blocked: 'autoplay 전체 상태: blocked (unknown/gap/모순 포함)',
+  unknown: 'autoplay 전체 상태: unknown',
+  'unverified-preview': 'autoplay 전체 상태: 미검증 완료 주장 (통과·승인 아님)',
+  invalid: 'autoplay 전체 상태: 입력 오류',
+});
+export const CAPTURE_PERFORMANCE_LABEL =
+  'capture 성능 판정: 별도 표시 (autoplay 전체 상태와 분리 · 합산 안 함)';
 export const LINK_LABEL = Object.freeze({
   'linked-unverified': 'run/build ID만 일치 · 미검증 병합 (동일 run 증명 아님)',
   unlinked: '연결 ID 부족 · unknown (추정 병합 안 함)',
@@ -58,17 +78,156 @@ function opt(o, k) {
 }
 const freeze = (o) => Object.freeze(o);
 
-const base = (link, reasons) => ({
-  schema: 'device-qa-autoplay-display/v1', module: MODULE_ID, version: MODULE_VERSION,
-  link, linkLabel: LINK_LABEL[link] || link,
-  attested: false, finalPass: false, mergeAllowed: false, authorized: false,
-  preview: true, identity: null, captureIdentity: null,
-  claimedSummary: null, rawCaptureRef: null, embedded: false,
-  rows: freeze([]),
-  summary: freeze({ steps: 0, pass: 0, fail: 0, unknown: 0, timeout: 0,
-    cancelled: 0, blocked: 0, conflicts: 0, gaps: 0, late: 0 }),
-  reasons: freeze(reasons),
+// terminal 값 보존: 문자열은 자르고 객체는 bounded 사본, 그 외 원시값은 그대로.
+function preserved(v) {
+  if (v === undefined) return null;
+  if (typeof v === 'string') return v.slice(0, 256);
+  if (v === null || typeof v === 'boolean') return v;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'object') return boundedCopy(v);
+  return null;
+}
+const NEGATIVE_ABSENT = new Set(['', 'false', 'none', 'ok', 'null', 'no-error']);
+function negativeValue(v) {
+  if (v === true) return true;
+  if (typeof v === 'string') return !NEGATIVE_ABSENT.has(v.trim().toLowerCase());
+  if (typeof v === 'number') return v !== 0;
+  return !!v && typeof v === 'object' && Object.keys(v).length > 0;
+}
+function statusKind(v) {
+  if (typeof v !== 'string') return null;
+  const s = v.trim().toLowerCase();
+  if (['fail', 'failed', 'failure', 'error'].includes(s)) return 'failed';
+  if (['timeout', 'timed-out', 'timed_out'].includes(s)) return 'timeout';
+  if (['cancelled', 'canceled', 'cancel'].includes(s)) return 'cancelled';
+  if (s === 'blocked') return 'blocked';
+  if (['unknown', 'running', 'pending', 'incomplete', 'in-progress',
+    'not-started', 'started'].includes(s)) return 'unknown';
+  if (['completed', 'complete', 'pass', 'passed', 'success', 'succeeded',
+    'ok', 'done', 'reported-pass'].includes(s)) return 'completed';
+  return null;
+}
+function endReasonKind(v) {
+  if (typeof v !== 'string' || !v) return null;
+  const s = v.trim().toLowerCase();
+  if (/(fail|error)/.test(s)) return 'failed';
+  if (/time-?out/.test(s)) return 'timeout';
+  if (/cancel/.test(s)) return 'cancelled';
+  if (/blocked/.test(s)) return 'blocked';
+  if (s === 'ok' || /(complete|pass|success|done)/.test(s)) return 'completed';
+  return 'unknown';
+}
+const SUMMARY_ALIASES = Object.freeze({
+  steps: ['steps', 'total'], pass: ['pass', 'passed'], fail: ['fail', 'failed'],
+  unknown: ['unknown'], timeout: ['timeout', 'timeouts', 'timedOut'],
+  cancelled: ['cancelled', 'canceled'], blocked: ['blocked'],
 });
+// 원본 claim summary 전수 검증: 실제 #644 키(steps,pass,fail,unknown,timeout,
+// cancelled)와 alias 모두 steps 주장 outcome과 대조한다. 모순이면 음성 카운터
+// 주장(fail:1 등)을 실패 우선 근거로 함께 돌려준다.
+function validateClaimedSummary(summaryRaw, rows) {
+  const reasons = [];
+  let negativeKind = null;
+  if (!summaryRaw) return { mismatch: false, reasons, negativeKind };
+  const actual = { steps: rows.length, pass: 0, fail: 0, unknown: 0,
+    timeout: 0, cancelled: 0, blocked: 0 };
+  for (const r of rows) actual[r.claimedOutcome]++;
+  const rank = { failed: 5, timeout: 4, cancelled: 3, blocked: 2 };
+  const kindOf = { fail: 'failed', timeout: 'timeout',
+    cancelled: 'cancelled', blocked: 'blocked' };
+  let outcomeSum = 0; let outcomeKeys = 0;
+  for (const [key, aliases] of Object.entries(SUMMARY_ALIASES)) {
+    let canonical = null;
+    for (const alias of aliases) {
+      const v = opt(summaryRaw, alias);
+      if (v === undefined || v === null) continue;
+      if (canonical === null) canonical = v;
+      if (!Number.isSafeInteger(v) || v < 0 || v !== actual[key]) {
+        reasons.push('summary-mismatch:' + alias);
+      }
+      const kind = kindOf[key];
+      if (kind && typeof v === 'number' && v > 0
+        && (!negativeKind || rank[kind] > rank[negativeKind])) negativeKind = kind;
+    }
+    if (key !== 'steps' && canonical !== null) { outcomeKeys++; outcomeSum += canonical; }
+  }
+  // outcome 카운터가 있으면 합이 steps와 맞아야 한다(blocked 카운터 누락 등 차단).
+  if (outcomeKeys > 0 && outcomeSum !== rows.length) reasons.push('summary-mismatch:sum');
+  return { mismatch: reasons.length > 0, reasons, negativeKind };
+}
+// 보수 분류: failed > timeout > cancelled > blocked > unknown > unverified.
+// required unknown/blocked, gap/conflict, summary 모순, identity 불일치는
+// 완료 주장보다 우선한다. unverified-preview는 terminal 완료 주장 + 전 required
+// pass(receipt 강등 반영) + 음성 증거 없음일 때만이다.
+function classifyAutoplay(top, rows, summary, summaryInfo, identityMismatch) {
+  const reasons = [];
+  const candidates = [];
+  const add = (kind, reason) => { candidates.push(kind); reasons.push(reason); };
+  const claimedKind = statusKind(top.status);
+  if (top.status !== null && top.status !== undefined && claimedKind === null) {
+    add('unknown', 'top-level-status-unrecognized');
+  } else if (claimedKind && claimedKind !== 'completed') {
+    add(claimedKind, 'top-level-status:' + claimedKind);
+  } else if (!claimedKind) add('unknown', 'top-level-status-missing');
+  const endKind = endReasonKind(top.endReason);
+  if (endKind && endKind !== 'completed') add(endKind, 'end-reason:' + endKind);
+  if (negativeValue(top.startFailure)) add('failed', 'start-failure');
+  if (negativeValue(top.isolationError)) add('failed', 'isolation-error');
+  if (negativeValue(top.isolationEndError)) add('failed', 'isolation-end-error');
+  if (top.isolationRestoreOk === false) add('failed', 'isolation-restore-failed');
+  if (negativeValue(top.priorStateRestoreError)) add('failed', 'prior-state-restore-error');
+  if (top.cancelled === true
+    || (typeof top.cancelled === 'string' && negativeValue(top.cancelled))) {
+    add('cancelled', 'top-level-cancelled');
+  }
+  if (summary.fail > 0) add('failed', 'step-failed');
+  if (summary.timeout > 0) add('timeout', 'step-timeout');
+  if (summary.cancelled > 0) add('cancelled', 'step-cancelled');
+  if (summary.blocked > 0) add('blocked', 'step-blocked');
+  if (rows.some((r) => r.required && r.outcome === 'unknown')) {
+    add('unknown', 'required-step-unknown');
+  }
+  if (summary.gaps > 0) add('blocked', 'step-index-gap');
+  if (summary.conflicts > 0) add('blocked', 'step-conflict');
+  if (rows.length === 0) add('unknown', 'no-steps');
+  if (summaryInfo.mismatch) {
+    add('blocked', 'claimed-summary-mismatch');
+    if (summaryInfo.negativeKind) add(summaryInfo.negativeKind, 'claimed-summary-negative');
+  }
+  if (identityMismatch) add('blocked', 'identity-mismatch');
+  const order = ['failed', 'timeout', 'cancelled', 'blocked', 'unknown'];
+  const status = order.find((k) => candidates.includes(k)) || 'unverified-preview';
+  return { status, reasons };
+}
+const emptyTopLevel = () => freeze(Object.fromEntries(
+  AUTOPLAY_TERMINAL_FIELDS.map((k) => [k, null])));
+
+const base = (link, reasons) => {
+  const status = link === 'invalid' ? 'invalid' : 'unknown';
+  const topLevel = emptyTopLevel();
+  return {
+    schema: 'device-qa-autoplay-display/v1', module: MODULE_ID, version: MODULE_VERSION,
+    link, linkLabel: LINK_LABEL[link] || link,
+    // status/autoplayStatus/overallStatus: autoplay 전체 보수 분류.
+    // claimedStatus/topLevel: 원본 top-level 주장 보존(표시용, 판정 승격 아님).
+    status, autoplayStatus: status, overallStatus: status,
+    autoplayStatusLabel: AUTOPLAY_STATUS_LABEL[status],
+    capturePerformanceStatus: 'not-evaluated-in-autoplay-dto',
+    capturePerformanceLabel: CAPTURE_PERFORMANCE_LABEL,
+    claimedStatus: null, endReason: null, cancelled: null, startFailure: null,
+    isolationError: null, isolationEndError: null, isolationRestoreOk: null,
+    priorStateRestoreError: null, stage: null, scope: null,
+    topLevel, terminal: topLevel,
+    summaryMismatch: false, identityMismatch: false,
+    attested: false, finalPass: false, mergeAllowed: false, authorized: false,
+    preview: true, identity: null, captureIdentity: null,
+    claimedSummary: null, rawCaptureRef: null, embedded: false,
+    rows: freeze([]),
+    summary: freeze({ steps: 0, pass: 0, fail: 0, unknown: 0, timeout: 0,
+      cancelled: 0, blocked: 0, conflicts: 0, gaps: 0, late: 0 }),
+    reasons: freeze(reasons),
+  };
+};
 
 /** 자동플레이 보고서 정규화. 실패 시 link:'invalid' DTO (throw 없음). */
 export function normalizeAutoplay(raw) {
@@ -96,6 +255,21 @@ export function normalizeAutoplay(raw) {
       buildId: idField('buildId'), deviceId: idField('deviceId'),
       scenarioId: idField('scenarioId'),
     });
+    // top-level terminal 주장 보존(②). 타입이 이상해도 버리지 않고 분류에서
+    // unknown/blocked로 보수 처리한다.
+    const topLevel = freeze(Object.fromEntries(AUTOPLAY_TERMINAL_FIELDS
+      .map((k) => [k, preserved(opt(raw, k))])));
+    // rawCaptureRef 내부 identity가 top-level과 다르면 fallback 연결을 막는다.
+    let identityMismatch = false;
+    if (ref) {
+      for (const k of ['runId', 'attemptId', 'buildId', 'deviceId', 'scenarioId']) {
+        const top = optStr(opt(raw, k)); const inner = optStr(opt(ref, k));
+        // buildId는 양쪽 exact SHA일 때만 불일치로 본다('v90' 등은 unlinked).
+        if (top && inner && top !== inner
+          && (k !== 'buildId' || (isExactBuildSha(top) && isExactBuildSha(inner))))
+          identityMismatch = true;
+      }
+    }
     const rawSteps = own(raw, 'steps');
     if (!Array.isArray(rawSteps)) throw Error('steps');
     const n = own(rawSteps, 'length');
@@ -168,8 +342,29 @@ export function normalizeAutoplay(raw) {
     const summary = { steps: rows.length, pass: 0, fail: 0, unknown: 0, timeout: 0,
       cancelled: 0, blocked: 0, conflicts, gaps, late };
     for (const r of rows) summary[r.outcome]++;
+    const summaryInfo = validateClaimedSummary(summaryRaw, rows);
+    const classified = classifyAutoplay(topLevel, rows, summary,
+      summaryInfo, identityMismatch);
+    for (const r of [...summaryInfo.reasons, ...classified.reasons]) {
+      if (!reasons.includes(r)) reasons.push(r);
+    }
+    if (identityMismatch && !reasons.includes('raw-capture-ref-identity-mismatch')) {
+      reasons.push('raw-capture-ref-identity-mismatch');
+    }
     return freeze({
       ...base('unlinked', reasons), identity,
+      status: classified.status, autoplayStatus: classified.status,
+      overallStatus: classified.status,
+      autoplayStatusLabel: AUTOPLAY_STATUS_LABEL[classified.status],
+      claimedStatus: topLevel.status, endReason: topLevel.endReason,
+      cancelled: topLevel.cancelled, startFailure: topLevel.startFailure,
+      isolationError: topLevel.isolationError,
+      isolationEndError: topLevel.isolationEndError,
+      isolationRestoreOk: topLevel.isolationRestoreOk,
+      priorStateRestoreError: topLevel.priorStateRestoreError,
+      stage: topLevel.stage, scope: topLevel.scope,
+      topLevel, terminal: topLevel,
+      summaryMismatch: summaryInfo.mismatch, identityMismatch,
       claimedSummary: summaryRaw ? boundedCopy(summaryRaw) : null,
       rawCaptureRef: rawCaptureRefRaw === undefined || rawCaptureRefRaw === null
         ? null : boundedCopy(rawCaptureRefRaw),
@@ -200,7 +395,8 @@ function mergeInner(autoplayRaw, capture) {
   const dto = normalizeAutoplay(autoplayRaw);
   if (dto.link === 'invalid') return dto;
   if (!capture || typeof capture !== 'object') {
-    return freeze({ ...dto, link: 'no-capture', linkLabel: LINK_LABEL['no-capture'] });
+    const link = dto.identityMismatch ? 'identity-mismatch' : 'no-capture';
+    return freeze({ ...dto, link, linkLabel: LINK_LABEL[link] });
   }
   const cap = freeze({
     runId: optStr(opt(capture, 'runId')), buildId: optStr(opt(capture, 'buildId')),
@@ -208,6 +404,9 @@ function mergeInner(autoplayRaw, capture) {
     deviceId: optStr(opt(capture, 'deviceId')),
     scenarioId: optStr(opt(capture, 'scenarioId')),
     attemptId: optStr(opt(capture, 'attemptId')),
+    // capture 쪽 상태 주장은 성능 판정 라벨로만 보존한다(autoplay 상태와 분리).
+    claimedStatus: optStr(opt(capture, 'status')) ?? optStr(opt(capture, 'claimedStatus')),
+    endReason: optStr(opt(capture, 'endReason')),
   });
   const id = dto.identity;
   const pairs = [['runId', id.runId, cap.runId], ['buildId', id.buildId, cap.buildId],
@@ -221,7 +420,8 @@ function mergeInner(autoplayRaw, capture) {
     }
   }
   let link;
-  if (reasons.some((r) => r.startsWith('capture-identity-mismatch:'))
+  if (dto.identityMismatch
+    || reasons.some((r) => r.startsWith('capture-identity-mismatch:'))
     || pairs.some(([, a, b]) => a && b && a !== b)) {
     link = 'identity-mismatch'; reasons.push('capture-identity-mismatch');
   } else if (dto.summary.steps > 0
@@ -241,7 +441,18 @@ function mergeInner(autoplayRaw, capture) {
     if ((id.deviceId && !cap.deviceId) || (id.scenarioId && !cap.scenarioId) || (id.attemptId && !cap.attemptId))
       reasons.push('unverifiable-identity-claim');
   }
+  // identity 불일치는 병합을 차단한다. autoplay 실패 등 더 강한 음성 상태는
+  // 유지하고(실패 우선), 완료/unknown 주장만 blocked로 내린다.
+  const status = link === 'identity-mismatch'
+    && ['unverified-preview', 'unknown'].includes(dto.status) ? 'blocked' : dto.status;
   return freeze({ ...dto, link, linkLabel: LINK_LABEL[link],
+    status, autoplayStatus: status, overallStatus: status,
+    autoplayStatusLabel: AUTOPLAY_STATUS_LABEL[status],
+    identityMismatch: dto.identityMismatch || link === 'identity-mismatch',
+    capturePerformanceStatus: cap.claimedStatus ?? 'not-evaluated-in-autoplay-dto',
+    capturePerformanceLabel: cap.claimedStatus
+      ? `capture 성능 판정(별도): ${cap.claimedStatus} · autoplay 전체 상태와 분리`
+      : CAPTURE_PERFORMANCE_LABEL,
     captureIdentity: cap, reasons: freeze(reasons) });
 }
 

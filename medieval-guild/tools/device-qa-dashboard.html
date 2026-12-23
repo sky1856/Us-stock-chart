@@ -130,7 +130,9 @@ function invalidateResult(note) {
   if (note) $('error').textContent = note;
 }
 for (const id of ['policy', 'evidence', 'autoplay']) {
-  $(id).addEventListener('input', () => invalidateResult('입력이 바뀌어 이전 결과를 폐기했습니다. 다시 판정하세요.'));
+  // 수동 입력은 진행 중인 파일 읽기를 무효화한다(늦게 읽은 파일이 새 입력을 덮지 않게).
+  $(id).addEventListener('input', () => { fileGen++;
+    invalidateResult('입력이 바뀌어 이전 결과를 폐기했습니다. 다시 판정하세요.'); });
 }
 
 function render(report, autoplay) {
@@ -255,8 +257,10 @@ function splitCombined() {
       } else if (parsed.kind === 'preview-export') {
         $('autoplay').value = '';
       }
+      // parsed.autoplay(embedded DTO)를 지문에 묶는다: autoplayPreview만 넘기면
+      // #635 embedded fail이 분리 후 별도 입력으로 취급돼 음성 증거가 사라진다.
       provenanceBinding = createProvenanceBinding(parsed.provenance, currentInputs(),
-        parsed.autoplayPreview ?? null);
+        parsed.autoplay ?? parsed.autoplayPreview ?? null);
       lastProvenance = provenanceBinding ? provenanceBinding.provenance : null;
       return true;
     }
@@ -274,10 +278,14 @@ $('run').addEventListener('click', () => {
     if (split === 'handled') return;
     if (!split) { invalidateResult(); return; }
     const autoplayText = $('autoplay').value;
-    const autoplay = autoplayText.trim()
-      ? previewAutoplayText(autoplayText, captureIdentityFromProvenance(lastProvenance))
-      : (provenanceBinding && provenanceBinding.autoplayPreview)
-        || previewAutoplayText('', null);
+    // binding은 방금 분리했거나 지문이 동일할 때만 남는다(splitCombined/resolve).
+    // 그 경우 분리 시점 DTO(embedded·음성 증거 포함)를 그대로 쓰고, 입력이
+    // 편집돼 binding에서 폐기됐으면 textarea를 별도 데이터로 다시 파싱한다.
+    const boundAutoplay = provenanceBinding && provenanceBinding.autoplayPreview;
+    const autoplay = boundAutoplay
+      || (autoplayText.trim()
+        ? previewAutoplayText(autoplayText, captureIdentityFromProvenance(lastProvenance))
+        : previewAutoplayText('', null));
     render(previewDeviceQaJson($('policy').value, $('evidence').value,
       { provenance: lastProvenance, autoplay }), autoplay);
   } catch {
@@ -287,6 +295,8 @@ $('run').addEventListener('click', () => {
 
 for (const [btn, ta] of [['policyFile', 'policy'], ['evidenceFile', 'evidence'], ['autoplayFile', 'autoplay']]) {
   $(btn).addEventListener('change', async (ev) => {
+    // 새 파일 선택(과대 파일 포함)은 이전 pending read를 먼저 무효화한다.
+    const gen = ++fileGen;
     try {
       const file = ev.target.files[0];
       if (!file) return;
@@ -295,13 +305,14 @@ for (const [btn, ta] of [['policyFile', 'policy'], ['evidenceFile', 'evidence'],
         invalidateResult(`파일이 너무 큽니다 (${file.size} bytes). 이전 결과를 폐기했습니다.`);
         return;
       }
-      const gen = ++fileGen;
       const text = await file.text();
       if (gen !== fileGen) return;
       if (text.length > MAX_JSON_CHARS) { invalidateResult('파일이 너무 커 이전 결과를 폐기했습니다.'); return; }
       $(ta).value = text;
       invalidateResult('파일을 불러와 이전 결과를 폐기했습니다. 다시 판정하세요.');
     } catch {
+      // 무효화된 읽기의 실패는 새 입력/결과를 건드리지 않는다.
+      if (gen !== fileGen) return;
       invalidateResult('파일을 읽지 못해 이전 결과를 폐기했습니다.');
     }
   });

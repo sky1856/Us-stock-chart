@@ -801,6 +801,53 @@ export function validateAutoplayReportShape(raw, { requireFalseClaims = true } =
     const summary = opt(raw, 'summary');
     if (!(summary === undefined || summary === null
       || (typeof summary === 'object' && !Array.isArray(summary)))) throw Error('autoplay-summary');
+    // DOT 7999904669 ②③: top-level terminal 주장 타입을 strict 검증한다.
+    // 값 자체(실패 등)는 거부 사유가 아니라 보존·분류 대상이다.
+    for (const k of ['status', 'endReason', 'stage', 'scope']) {
+      const v = opt(raw, k);
+      if (!(v === undefined || v === null || str(v))) throw Error('autoplay-terminal:' + k);
+    }
+    for (const k of ['cancelled', 'isolationRestoreOk']) {
+      const v = opt(raw, k);
+      if (!(v === undefined || v === null || typeof v === 'boolean')) {
+        throw Error('autoplay-terminal:' + k);
+      }
+    }
+    for (const k of ['startFailure', 'isolationError', 'isolationEndError',
+      'priorStateRestoreError']) {
+      const v = opt(raw, k);
+      if (!(v === undefined || v === null || typeof v === 'boolean'
+        || (typeof v === 'string' && v.length <= 256)
+        || (typeof v === 'object' && !Array.isArray(v)))) {
+        throw Error('autoplay-terminal:' + k);
+      }
+    }
+    // 원본 claim summary 전수 검증: 실제 #644 키 steps/pass/fail/unknown/
+    // timeout/cancelled와 alias(failed/total 등) 모두 steps 주장과 대조한다.
+    // fail:1인데 실제 fail step이 0인 모순을 허용하지 않는다.
+    if (summary) {
+      const actual = { steps: steps.length, pass: 0, fail: 0, unknown: 0,
+        timeout: 0, cancelled: 0, blocked: 0 };
+      for (const st of steps) actual[own(st, 'outcome')]++;
+      const aliases = { steps: ['steps', 'total'], pass: ['pass', 'passed'],
+        fail: ['fail', 'failed'], unknown: ['unknown'],
+        timeout: ['timeout', 'timeouts', 'timedOut'],
+        cancelled: ['cancelled', 'canceled'], blocked: ['blocked'] };
+      let outcomeSum = 0; let outcomeKeys = 0;
+      for (const [key, names] of Object.entries(aliases)) {
+        let canonical = null;
+        for (const name of names) {
+          const v = opt(summary, name);
+          if (v === undefined || v === null) continue;
+          if (canonical === null) canonical = v;
+          if (!count(v) || v !== actual[key]) throw Error('autoplay-summary:' + name);
+        }
+        if (key !== 'steps' && canonical !== null) { outcomeKeys++; outcomeSum += canonical; }
+      }
+      if (outcomeKeys > 0 && outcomeSum !== steps.length) {
+        throw Error('autoplay-summary:sum');
+      }
+    }
     const ref = opt(raw, 'rawCaptureRef');
     if (!(ref === undefined || ref === null || typeof ref === 'string'
       || (typeof ref === 'object' && !Array.isArray(ref)))) throw Error('autoplay-rawCaptureRef');
@@ -928,6 +975,125 @@ export function createJsonExport(report) {
  */
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 
+// DOT 7999904669 ③: wrapper inner/outer terminal 비교. identity/steps 불일치는
+// 차단하고, status/terminal 음성 증거가 다르면 실패 우선으로 병합해 inner
+// 실패가 outer completed에 숨지 않게 한다(summary는 shape 검증에서 전수 대조).
+const AUTOPLAY_TERMINAL_FIELDS = ['status', 'endReason', 'cancelled',
+  'startFailure', 'isolationError', 'isolationEndError', 'isolationRestoreOk',
+  'priorStateRestoreError', 'stage', 'scope'];
+const stableValue = (v) => (Array.isArray(v) ? `[${v.map(stableValue).join(',')}]`
+  : v && typeof v === 'object'
+    ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stableValue(v[k])}`).join(',')}}`
+    : JSON.stringify(v ?? null));
+function autoplaySeverity(r) {
+  const status = typeof opt(r, 'status') === 'string'
+    ? opt(r, 'status').trim().toLowerCase() : null;
+  const end = typeof opt(r, 'endReason') === 'string'
+    ? opt(r, 'endReason').trim().toLowerCase() : '';
+  const truthy = (v) => v === true
+    || (typeof v === 'string' && v.length > 0
+      && !['false', 'none', 'ok', 'null'].includes(v.trim().toLowerCase()))
+    || (isObj(v) && Object.keys(v).length > 0);
+  const steps = Array.isArray(opt(r, 'steps')) ? opt(r, 'steps') : [];
+  const has = (outcome) => steps.some((st) => isObj(st) && opt(st, 'outcome') === outcome);
+  if (['fail', 'failed', 'failure', 'error'].includes(status)
+    || /(fail|error)/.test(end) || truthy(opt(r, 'startFailure'))
+    || truthy(opt(r, 'isolationError')) || truthy(opt(r, 'isolationEndError'))
+    || opt(r, 'isolationRestoreOk') === false
+    || truthy(opt(r, 'priorStateRestoreError')) || has('fail')) return 50;
+  if (['timeout', 'timed-out'].includes(status) || /time-?out/.test(end)
+    || has('timeout')) return 40;
+  if (['cancelled', 'canceled', 'cancel'].includes(status)
+    || opt(r, 'cancelled') === true || /cancel/.test(end)
+    || has('cancelled')) return 35;
+  if (status === 'blocked' || /blocked/.test(end) || has('blocked')) return 30;
+  // status 생략은 주장 없음이다(명시 unknown/running과 구분). 생략 비대칭은
+  // merge에서 union으로 해소하고, 명시 음성 주장만 우선한다.
+  if ((status !== null && !['completed', 'complete', 'pass', 'passed', 'success',
+    'succeeded', 'ok', 'done', 'reported-pass'].includes(status))
+    || steps.length === 0
+    || steps.some((st) => isObj(st) && opt(st, 'required') !== false
+      && opt(st, 'outcome') === 'unknown')) return 20;
+  return 10;
+}
+const SEVERITY_STATUS = { 50: 'failed', 40: 'timeout', 35: 'cancelled',
+  30: 'blocked', 20: 'unknown' };
+// 반환: { report, mismatch, blocked } — blocked면 호출자가 거부한다.
+function mergeAutoplaySources(inner, outer) {
+  const bundle = (r) => Object.fromEntries(AUTOPLAY_TERMINAL_FIELDS
+    .map((k) => [k, opt(r, k) ?? null]));
+  const innerBundle = bundle(inner); const outerBundle = bundle(outer);
+  const mismatch = stableValue(innerBundle) !== stableValue(outerBundle);
+  const innerSummary = isObj(opt(inner, 'summary')) ? opt(inner, 'summary') : null;
+  const outerSummary = isObj(opt(outer, 'summary')) ? opt(outer, 'summary') : null;
+  // summary 동일 키 모순은 shape 검증과 별개로도 차단한다.
+  if (innerSummary && outerSummary) {
+    for (const k of Object.keys(innerSummary)) {
+      if (opt(outerSummary, k) !== undefined
+        && stableValue(opt(innerSummary, k)) !== stableValue(opt(outerSummary, k))) {
+        return { report: null, mismatch: true, blocked: true };
+      }
+    }
+  }
+  const summary = innerSummary || outerSummary
+    ? { ...(innerSummary || {}), ...(outerSummary || {}) } : (opt(outer, 'summary') ?? null);
+  // 생략(null) 비대칭은 충돌이 아니다: union으로 음성 증거를 보존하되
+  // 생략만으로 완료 주장을 unknown으로 내리지 않는다.
+  const conflict = AUTOPLAY_TERMINAL_FIELDS.some((k) =>
+    innerBundle[k] !== null && outerBundle[k] !== null
+    && stableValue(innerBundle[k]) !== stableValue(outerBundle[k]));
+  if (!conflict) {
+    const merged = { ...outer, summary };
+    for (const k of AUTOPLAY_TERMINAL_FIELDS) {
+      merged[k] = outerBundle[k] !== null ? outerBundle[k] : innerBundle[k];
+    }
+    const severity = autoplaySeverity({ ...merged, steps: opt(outer, 'steps') });
+    if (SEVERITY_STATUS[severity] && severity > 10
+      && autoplaySeverity({ status: merged.status, steps: opt(outer, 'steps') }) < severity) {
+      merged.status = SEVERITY_STATUS[severity];
+    }
+    return { report: merged, blocked: false,
+      mismatch: severity !== autoplaySeverity(outer) };
+  }
+  const innerSev = autoplaySeverity(inner); const outerSev = autoplaySeverity(outer);
+  // 같은 심각도인데 terminal 맥락만 다르고 음성 우선으로 해소할 수 없으면 차단.
+  if (innerSev === outerSev && innerSev < 30) {
+    return { report: null, mismatch: true, blocked: true };
+  }
+  const winner = innerSev >= outerSev ? innerBundle : outerBundle;
+  const loser = innerSev >= outerSev ? outerBundle : innerBundle;
+  const severity = Math.max(innerSev, outerSev);
+  const merged = { ...outer, summary };
+  for (const k of AUTOPLAY_TERMINAL_FIELDS) {
+    merged[k] = winner[k] !== null && winner[k] !== undefined ? winner[k] : loser[k];
+  }
+  // 음성 증거 union: 어느 쪽에 있어도 소실시키지 않는다.
+  const truthy = (v) => v === true
+    || (typeof v === 'string' && v.length > 0
+      && !['false', 'none', 'ok', 'null'].includes(v.trim().toLowerCase()))
+    || (isObj(v) && Object.keys(v).length > 0);
+  for (const k of ['startFailure', 'isolationError', 'isolationEndError',
+    'priorStateRestoreError']) {
+    if (!truthy(merged[k])) {
+      merged[k] = truthy(innerBundle[k]) ? innerBundle[k]
+        : truthy(outerBundle[k]) ? outerBundle[k] : merged[k];
+    }
+  }
+  if (innerBundle.cancelled === true || outerBundle.cancelled === true) {
+    merged.cancelled = true;
+  }
+  if (innerBundle.isolationRestoreOk === false
+    || outerBundle.isolationRestoreOk === false) merged.isolationRestoreOk = false;
+  // 승자 status가 없거나 완료 주장인데 음성 심각도가 더 높으면 실패 우선 표기.
+  if (severity >= 20 && SEVERITY_STATUS[severity]
+    && autoplaySeverity({ ...merged, steps: opt(outer, 'steps') }) < severity) {
+    merged.status = SEVERITY_STATUS[severity];
+  } else if (!str(merged.status) && SEVERITY_STATUS[severity]) {
+    merged.status = SEVERITY_STATUS[severity];
+  }
+  return { report: merged, mismatch: true, blocked: false };
+}
+
 function parseCombinedWrapper(data) {
   for (const k of ['attested', 'finalPass', 'mergeAllowed', 'authorized']) {
     if (own(data, k) !== false) throw Error('claim:' + k);
@@ -964,15 +1130,15 @@ function parseCombinedWrapper(data) {
   // devqaReport 안에 autoplayReport가 또 있으면 동일 실행 계약이어야 한다.
   // 전체 객체 동등은 요구하지 않는다: 실행 중 getReport()는 rawCaptureRef를
   // 채우고 hook 첨부본(getAttachableReport())은 null이라 정상 combined도
-  // rawCaptureRef/summary 같은 별도 증거·집계가 다를 수 있다. run/attempt/
-  // build/device/scenario와 steps 계약만 대조하고, 내장본 자체도 strict 검증한다.
+  // rawCaptureRef/summary 유무가 다를 수 있다. identity/steps 불일치는 차단하고,
+  // status/terminal 음성 증거가 다르면 실패 우선 병합한다(③). summary는 양쪽
+  // 모두 shape 검증에서 전 카운터·steps와 대조된다.
+  let mergedAutoplayReport = autoplayReport;
+  let autoplayTerminalMismatch = false;
   const innerAutoplay = opt(devqaReport, 'autoplayReport');
   if (innerAutoplay !== undefined) {
     const innerShape = validateAutoplayReportShape(innerAutoplay);
-    const stable = (v) => (Array.isArray(v) ? `[${v.map(stable).join(',')}]`
-      : v && typeof v === 'object'
-        ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}`
-        : JSON.stringify(v));
+    const stable = stableValue;
     const contract = (r) => ({
       schema: opt(r, 'schema') ?? null,
       runId: opt(r, 'runId') ?? null,
@@ -994,28 +1160,24 @@ function parseCombinedWrapper(data) {
       || !str(opt(autoplayReport, 'runId'))
       || !str(opt(innerAutoplay, 'buildId'))
       || !str(opt(autoplayReport, 'buildId'));
-    // ref 내부 identity가 top-level과 다르면 거부(ref fallback 연결 방지).
-    const refIdentityMismatch = [innerRef, wrapperRef].some((ref) =>
+    // ref 내부 identity가 양쪽 top-level과 다르면 거부(ref fallback 연결 방지).
+    const refIdentityMismatch = [[innerRef, innerAutoplay], [wrapperRef, autoplayReport],
+      [innerRef, autoplayReport], [wrapperRef, innerAutoplay]].some(([ref, owner]) =>
       ref && typeof ref === 'object' && !Array.isArray(ref)
-      && ((str(opt(ref, 'runId')) && opt(ref, 'runId') !== opt(autoplayReport, 'runId'))
-        || (str(opt(ref, 'buildId'))
-          && opt(ref, 'buildId') !== opt(autoplayReport, 'buildId'))));
-    // 내장 summary가 자기 steps와 모순이면 음성 증거 소실로 거부한다.
-    const summaryContradiction = [innerAutoplay, autoplayReport].some((r) => {
-      const sum = opt(r, 'summary');
-      if (!sum || typeof sum !== 'object' || Array.isArray(sum)) return false;
-      const steps = own(r, 'steps');
-      const failedSteps = steps.filter((st) => opt(st, 'outcome') === 'fail').length;
-      const sumFailed = opt(sum, 'failed');
-      return (typeof sumFailed === 'number' && sumFailed !== failedSteps)
-        || (typeof opt(sum, 'total') === 'number' && opt(sum, 'total') !== steps.length);
-    });
+      && ['runId', 'attemptId', 'buildId', 'deviceId', 'scenarioId'].some((k) =>
+        str(opt(ref, k)) && opt(ref, k) !== opt(owner, k)));
     if (!innerShape.ok || refMismatch || identityMissing || refIdentityMismatch
-      || summaryContradiction
       || stable(contract(innerAutoplay)) !== stable(contract(autoplayReport))) {
       return freezeDeep({ ok: false, kind: DEVQA_COMBINED_SCHEMA,
         errors: ['autoplay-source-mismatch'] });
     }
+    const merged = mergeAutoplaySources(innerAutoplay, autoplayReport);
+    if (merged.blocked) {
+      return freezeDeep({ ok: false, kind: DEVQA_COMBINED_SCHEMA,
+        errors: ['autoplay-source-mismatch'] });
+    }
+    mergedAutoplayReport = merged.report;
+    autoplayTerminalMismatch = merged.mismatch;
   }
   const identityMismatches = [];
   const devRun = mapped.provenance.render && mapped.provenance.render.runId;
@@ -1029,6 +1191,10 @@ function parseCombinedWrapper(data) {
     combined: {
       schema: DEVQA_COMBINED_SCHEMA, module: moduleId, version,
       generatedAt: generatedAt ?? null, wrapperProvenance, identityMismatches,
+      // autoplay terminal은 capture 성능 판정과 별도 보존한다(실패 우선 병합 결과).
+      autoplayTerminalMismatch,
+      autoplayClaimedStatus: capStr(opt(mergedAutoplayReport, 'status'), 128),
+      autoplayEndReason: capStr(opt(mergedAutoplayReport, 'endReason'), 128),
       attested: false, finalPass: false, mergeAllowed: false, authorized: false,
     },
   };
@@ -1036,7 +1202,8 @@ function parseCombinedWrapper(data) {
   return freezeDeep({
     ok: true, combined: true, kind: DEVQA_COMBINED_SCHEMA,
     policy: mapped.policy, evidence: mapped.evidence, provenance,
-    autoplayReport, autoplayAttached: true, errors: [],
+    autoplayReport: mergedAutoplayReport, autoplayAttached: true,
+    autoplayTerminalMismatch, errors: [],
   });
 }
 
@@ -1071,8 +1238,13 @@ function parsePreviewExport(data) {
   const rawAutoplay = opt(data, 'autoplay');
   if (isObj(rawAutoplay)) {
     const copy = boundedCopy(rawAutoplay, MAX_AUTOPLAY_STEPS);
+    // autoplay 전체 상태(실패 등)는 재import에서도 소실시키지 않는다.
+    const autoplayStatus = typeof copy.autoplayStatus === 'string' ? copy.autoplayStatus
+      : typeof copy.status === 'string' && copy.status !== 'claimed-reported-pass'
+        ? copy.status : 'unknown';
     autoplayPreview = freezeDeep({
       ...copy, link: 'unlinked',
+      status: autoplayStatus, autoplayStatus, overallStatus: autoplayStatus,
       linkLabel: '연결 ID 부족 · unknown (추정 병합 안 함)',
       attested: false, finalPass: false, mergeAllowed: false, authorized: false,
       preview: true, embedded: false, reimportedPreview: true,
