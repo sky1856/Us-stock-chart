@@ -1,4 +1,4 @@
-// QA — Dark Muse Engine v4.2.1 bridge verification. Node, no deps.
+// QA — Dark Muse Engine v4.2.2 bridge verification. Node, no deps.
 import assert from 'node:assert';
 import { ENGINE_VERSION, BLOCK_META, BRIDGE_VERIFICATION_PLAN,
   evaluateStageEvidence, evaluateBridgeVerification, planIsolation }
@@ -16,7 +16,7 @@ const full = {
   'mobile-long-run': { deviceRecord: true, frameBudgetHeld: true, vramCapHeld: true, leakZero: true },
 };
 
-t('version/meta', () => { assert.equal(ENGINE_VERSION, '4.2.1'); assert.equal(BLOCK_META.kind, 'pure'); });
+t('version/meta', () => { assert.equal(ENGINE_VERSION, '4.2.2'); assert.equal(BLOCK_META.kind, 'pure'); });
 t('plan 4 stages', () => assert.equal(BRIDGE_VERIFICATION_PLAN.stages.length, 4));
 t('stage complete', () => assert.equal(evaluateStageEvidence(ev('github-ci-records', full['github-ci-records']), exp).ok, true));
 t('stale head holds', () => assert.equal(evaluateStageEvidence(ev('github-ci-records', full['github-ci-records'], { headSha: SHA2 }), exp).ok, false));
@@ -73,5 +73,38 @@ t('unknown stage extra record holds', () => {
   const r = evaluateBridgeVerification({ ...exp, evidence: list });
   assert.equal(r.complete, false); assert.equal(r.invalidRecords, 1);
   assert.equal(r.mergeAllowed, false);
+});
+
+t('malformed before valid still holds (DOT 7978752828)', () => {
+  const good = Object.entries(full).map(([s, c]) => ev(s, c));
+  const bad = { ...good[0], checks: null };
+  const r = evaluateBridgeVerification({ ...exp, evidence: [bad, ...good] });
+  assert.equal(r.complete, false); assert.equal(r.invalidRecords, 1);
+});
+t('malformed after valid holds', () => {
+  const good = Object.entries(full).map(([s, c]) => ev(s, c));
+  const bad = { ...good[0], checks: null };
+  const r = evaluateBridgeVerification({ ...exp, evidence: [...good, bad] });
+  assert.equal(r.complete, false); assert.equal(r.invalidRecords, 1);
+});
+t('getter-checks malformed before valid holds, getter not run', () => {
+  const good = Object.entries(full).map(([s, c]) => ev(s, c));
+  let ran = false; const evil = { ...good[0] };
+  Object.defineProperty(evil, 'checks', { get() { ran = true; return {}; } });
+  const r = evaluateBridgeVerification({ ...exp, evidence: [evil, ...good] });
+  assert.equal(r.complete, false); assert.equal(r.invalidRecords, 1); assert.equal(ran, false);
+});
+t('stale well-formed superseded by later valid', () => {
+  const good = Object.entries(full).map(([s, c]) => ev(s, c));
+  const stale = { ...good[0], headSha: SHA2 };
+  const r = evaluateBridgeVerification({ ...exp, evidence: [stale, ...good] });
+  assert.equal(r.complete, true); assert.equal(r.invalidRecords, 0);
+  assert.equal(r.finalPass, false); assert.equal(r.mergeAllowed, false);
+});
+t('incomplete well-formed superseded by later valid', () => {
+  const good = Object.entries(full).map(([s, c]) => ev(s, c));
+  const partial = ev('github-ci-records', { pr: true });
+  const r = evaluateBridgeVerification({ ...exp, evidence: [partial, ...good] });
+  assert.equal(r.complete, true); assert.equal(r.invalidRecords, 0);
 });
 console.log(`PASS ${n}/${n}`);

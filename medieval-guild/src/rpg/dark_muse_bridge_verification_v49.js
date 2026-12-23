@@ -1,4 +1,4 @@
-// Dark Muse Engine v4.2.1 — bridge verification layer.
+// Dark Muse Engine v4.2.2 — bridge verification layer.
 // Astra direction (2026-12-22): stop adding layers, verify real
 // connection. This module defines the evidence contract Muse checks
 // before any merge judgement routes through common verification
@@ -9,7 +9,7 @@
 // fail-closed, no Math.random, getters never executed. It never
 // grants finalPass/mergeAllowed: evidence completeness only, final
 // approval stays with DOT + AstraGPT explicit records.
-export const ENGINE_VERSION = '4.2.1';
+export const ENGINE_VERSION = '4.2.2';
 export const MODULE_ID = 'dark_muse_bridge_verification';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -105,13 +105,16 @@ export function evaluateBridgeVerification(input) {
   if (!list) return fail('malformed-evidence-list');
   const byStage = new Map();
   let invalidRecords = 0;
+  // Structural errors hold regardless of stageId or order: a malformed
+  // record must not be overwritten by a later valid one, nor overwrite
+  // an earlier valid one (DOT 7978752828 malformed-overwrite). Only
+  // well-formed records (stale SHA, incomplete checks, ...) may be
+  // superseded by a later valid record for the same stage.
+  const STRUCTURAL = new Set(['malformed-input', 'malformed-checks', 'unknown-stage']);
   for (const ev of list) {
     const r = evaluateStageEvidence(ev, inp);
-    const id = snapshot(ev, ['stageId'])?.stageId;
-    // Null/malformed/unknown-stage records are never ignored: any
-    // abnormal record holds the whole judgement (DOT counterexample).
-    if (!BRIDGE_VERIFICATION_PLAN.stages.some((s) => s.id === id)) { invalidRecords++; continue; }
-    byStage.set(id, r); // last supplied wins per known stage
+    if (STRUCTURAL.has(r.reason)) { invalidRecords++; continue; }
+    byStage.set(r.stageId, r); // last well-formed supplied wins per stage
   }
   const stages = BRIDGE_VERIFICATION_PLAN.stages.map((s) =>
     byStage.get(s.id) || Object.freeze({ ...fail('stage-evidence-missing'), stageId: s.id }));
