@@ -4,6 +4,50 @@
 
 ---
 
+## v90 — 2026-12-23 · 태그 `darksalt-v90`
+
+**캐시 버전**: `main.js?v=90` · **릴리스 PR**: [#640](https://github.com/sky1856/Us-stock-chart/pull/640) (`choco/release-v90`) · **기준선**: `main` `fb752da` (#603·#617·#590 + ASTRA·GEMINI 누적 병합분)
+
+### 핵심 변경 — `?v=89` 이후 병합 3건 (DOT 검수 PASS)
+
+#### [#603](https://github.com/sky1856/Us-stock-chart/pull/603) 3D 피팅 보정 + 여신 4방위 셀 선택 (merge `37c6846` 2026-12-23 23:01 KST · 8파일 +1,037/−31)
+- **기본 복장 — 아마 튜닉·발드릭** (`src/dungeon/novice_outfit_v89.js` 신규): 갑옷 슬롯이 비면 검은 바디슈트가 보이던 문제 → `v89_novice_harness`(**아마 튜닉 + 가슴 대각 발드릭·놋쇠 버클 + 가죽 벨트·버클·꼬리 + 허리 주머니**, 3직업)를 **빈 슬롯에만** 기본 레이어로 부착(`v83_armor_traveler_cloth`·`gloves_leather`·`boots_leather`). `bag_hero_gear_3d.js` body 재질을 가방 전용으로 보정(`metalness 0.55→0.03 · roughness 0.72→0.95 · map=clothLinen`). 기본 레이어는 장착 기록(`parts`/`debug.slots`)에 넣지 않음.
+- **방패 전완 밀착** (`src/dungeon/gear_variety_v83.js`): 곡률을 눕혀 방판 깊이 **0.42m → ~0.07m**(p05~p95 0.041~0.104m, 6종) · 부착 본 `DEF-handL`(손목) → **`DEF-forearmL`(전완)** · 전완 중점 + 38° 롤 · v81 180° 방향(넓은 윗변 위) 유지 — 원형 나무 방패가 팔 앞으로 떠 보이던 문제 해소.
+- **보스 전신 프레이밍** (`src/dungeon3d.js`): 보스 생존 중에만 `BOSS_FOCUS_V89 { pitch 24° · dist 28.5m · lookY 4.2 · bias 0.26 }` + 보스방 카메라 클램프 여유 6m→12m → 보스 머리 상단 NDC **0.94 → 0.59**(HP 바·명패 아래). 보스 사망 시 기존 값 복귀, 다른 층·마을·야외 불변.
+- **여신 4방위 셀 선택** (`src/dungeon/town_npcs_v4.js`, `30b47b0`): 고정 월드 정면 `GODDESS_FIXED_DEG = 34°` 는 유지하되 **빌보드 홀더(항상 카메라를 향함 · FrontSide 절단 방지)** 와 **방향 셀 k(상대 카메라 방위각 `camAz − 34°` → 0/9/18/27)** 를 분리 → 34°/124°/214°/304° 어디서도 여신이 보이고 제자리에서 빙빙 돌지 않음(36방향 Raycaster hit 36/36).
+- 테스트: `qa/test_fitting_fix_v89.js` **95/95** · `qa/three_node_loader_v89.mjs` 신규.
+
+#### [#617](https://github.com/sky1856/Us-stock-chart/pull/617) 모바일 물약 벨트·중복 레이더 숨김 + `모험 → 벨트` 터치 사용 (merge `e25b235` 2026-12-23 23:09 KST · +144/−5)
+- **모바일 `Z·X·C·V` 물약 벨트 숨김**: `styles/dungeon.css` 끝 `@media (max-width: 960px), (max-height: 560px), (pointer: coarse)` 블록에 `.dg-belt { display: none !important; }` — PC(fine pointer·넓은 화면)는 `display:flex` 유지.
+- **중복 원형 몹 레이더 숨김**: 미니맵(`#dgMinimap`)과 같은 적·플레이어를 두 번 그리던 `canvas.dg-v48-radar`(모바일 우상단 112×112 · right 8 · top 128, `ACT I 0/10` 칩 바로 아래)를 같은 미디어쿼리에서 `display:none !important` + `dungeon3d.js` `v89IsMobileRadarHidden()` 로 숨김 중 10Hz 2D 페인트 생략(PC 유지).
+- **`모험 → 벨트` 터치 `사용` 버튼** (`dungeon_ui.js` · DOT HOLD 보완): HUD 벨트를 숨긴 대신 모험 탭 벨트 4슬롯의 보유 칸마다 `[사용]`(`data-dg-act="belt-use"` · `data-slot`, `min-height:40px · min-width:64px`) — 던전 1층 이상·승패 전에만 활성, 거점은 disabled. 터치 1회 = `GUILD_BELT_USE` 1회 디스패치로 1개만 소모(중복 차감 0, `consumeId` 멱등), PC 단축키 Z/X/C/V 유지.
+- 테스트: `qa/test_mobile_ios_hud_fix.js` §16·§17 추가(작성 시점 **176/176**).
+
+#### [#590](https://github.com/sky1856/Us-stock-chart/pull/590) 1막 게임성 보완 — M9 · M10 · L2/L4/L5 (merge `fb752da` 2026-12-23 23:25 KST · 8파일 +811/−43)
+- **M10 액트 잠금**(`src/dungeon/act1_gameplay_fix_v89.js` 신규): 1막(1층) 정화 전 ACT II · 2막 정화 전 ACT III · 아즈고라스 전 ACT IV(균열) 출정 차단. 해금 원천은 기존 `b5.townField` 하나(`boss_andariel` / `boss_duriel` / `boss_mephisto`).
+  - UI: 액트 지도 카드·핀 잠금 문구(`제1막을 완료하면 열립니다.` 등) · 잠긴 카드 `즉시 출정` 미노출 · 포탈 층 선택도 같은 `floorLockState`.
+  - **`fsm.js` 권위 상태 게이트**(`341f7e2`): `DUNGEON_WARP` 2·3층 · `GUILD_ABYSS_RIFT` · `ENTER_DUNGEON raid:true` 에 같은 validator → 콘솔/직접 dispatch 우회 불가. 이미 그 층에 있는 진행 중 원정은 모달만 닫는 제한된 resume, 구세이브는 `floorClears` 기반 backfill.
+- **M9 디버그 대미지 폭주**: QA 헬퍼 `killAll()` 이 `damageEnemy(en, 999, {source:'debug'})` 로 ×999 피해를 실전 산식·숫자 표기까지 흘리던 것이 원인 → `en.hp = 0; killEnemy(en)` 정규 처치 경로로, `damageEnemy` 는 `source !== 'debug'` 일 때만 대미지 숫자(GPU 아틀라스 + floatText) 표시.
+- **L2** 선택지 답 따옴표 이중 감쌈(`““…””`) → `quoteReply()` 한 겹 · **L4** 보스 격파 후 체크리스트가 ◇ 로 역전되던 문제 → `bossDefeated` 면 ✔ 유지 · **L5** 거점 라벨이 `제3막 · 거점` 으로 바뀌던 문제 → 항상 `제1막 · 거점`.
+- 테스트: `qa/test_act1_gameplay_fix.js` **99/99** · `qa/dungeon_tests.js` 진행도 fixture 갱신.
+
+### 함께 `main`에 누적된 병합 (전부 본편 미배선 · 정직하게 구분)
+- **ASTRA 코어 23건 #588~#621** — `src/dungeon/astra_*.mjs`(recovery rejection guard · resource disposal diagnostic · lifecycle hook isolation · scheduler failure isolation · worker dispatch cleanup · GPU attempt resource gate · memory window trend · instance upload cost · shared sync boundary · sync migration rehearsal · frame bottleneck · bottleneck action routing · session streak · recovery latency · device QA evidence · device frame stats · device QA policy · device timing align · device memory evidence · device recovery evidence · bottleneck integration · resource GPU worker rehearsal · session recovery rehearsal). 독립 모듈·리허설·QA 이며 본편 파이프라인에는 연결되지 않음.
+- **GEMINI 3차 9~11번 #610** (`e30cab0`) — `src/rpg/act2_boss_patterns_gemini.js` · `src/dungeon/dungeon_layout_balance_gemini.js` · `qa/audit_act1_to_act2_economy_gemini.mjs` + QA 6파일(신규, 미배선).
+- **v89 기준선에 이미 포함된 미배선 누적** — ASTRA GPU 4종 #582~#585(+QA #587) · 멀티룸 던전 3층 설계 #597(`src/dungeon/dungeon_layout_v90.js`, 1,686줄) · GEMINI 1~8번 2막 순수 모듈 6종·QA 6종·교차 감사 하네스.
+
+### 검증
+- Node v20.18.1 (`--experimental-default-type=module`): `qa/test_fitting_fix_v89.js` **95/95** · `qa/test_act1_gameplay_fix.js` **99/99** · `qa/test_v87_ui_overlap.js` **17/17** · `qa/test_v88_qa_hotfix.js` **43/43** · `qa/test_darkchoco_v49_bridge.js` 36/36 · `test_darkchoco_v85_wiring.js` 60/60 · `test_darkchoco_v86_wiring.js` 92/92 · `test_darkchoco_v87_wiring.js` 36/36 · `qa/test_*.js`+`qa/rpg_*_test.js` **259파일 중 258파일 PASS** · `qa/test_*.mjs`+`qa/audit_*.mjs` **96파일 전부 PASS**(레포 루트 cwd) · `qa/lint_modules.py` 신규 0(기존 6건 `rpg/block_factory_generator_v49.js` 동일)
+  - ⚠️ **기존 main 잔차 1건**: `qa/test_mobile_ios_hud_fix.js` **175/176** — `dungeon3d.js` 카메라 클램프 상수 `+ 6` → `+ camMargin`(#603 보스방 12m) 변경으로 구 리터럴 단언 1건(§ 엔진 스냅샷 bounds)만 #603·#617 병합 순서 차이로 불일치(코드 정상·고장 아님). 이번 릴리스 범위 밖으로 미수정.
+- 라이브 실부팅 스모크(`?v=90` — https://sky1856.github.io/Us-stock-chart/medieval-guild/?v=90) 및 실화면 캡처 3장은 배포 후 PR #1 `CHOCO LIVE` 댓글과 `/workspace/downloads/live-v90-*.png` 로 보고.
+
+### 참고 (남은 한계)
+- iPhone/PC 실기기 GPU FPS(평균/1% low)·frame time p95/p99·CPU/GPU 메모리·발열/스로틀링 **미검증** — 헤드리스 Chromium(SwiftShader)만 실행 가능.
+- ASTRA 코어 23건 · GEMINI 9~11번 · (v89 기준선) ASTRA GPU 4종 · #597 멀티룸 던전 3층 · GEMINI 1~8번은 전부 독립 모듈/QA 로 `main` 병합만 확인, 본편 배선·실기기 A/B 없음.
+- 여신 4방위 셀 선택은 Node r147 Raycaster 36/36 기하 검증(실기기 회전 화면 육안 확인은 실기기 필요).
+
+---
+
 ## v89 — 2026-12-23 · 태그 `darksalt-v89`
 
 **캐시 버전**: `main.js?v=89` · **통합 PR**: [#594](https://github.com/sky1856/Us-stock-chart/pull/594) (merge `0b5d08d` 2026-12-23T13:14:38Z · head `3b0f16d2`) · 기준선 `main` `ffe69b7`(v88 + #597 + ASTRA GPU #582~#585·#587 + MUSE #532 병합분)
