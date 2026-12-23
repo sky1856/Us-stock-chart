@@ -48,3 +48,14 @@ ok(Object.isFrozen(snapshot.root));
 for(const d of [[NaN],[-1],[Infinity],new Array(1)]){assert.throws(()=>build({width:1,height:1,depth:d}),RangeError);checks++;}
 assert.throws(()=>trace(snapshot,{from:[0,0,0],to:[1,1,1],minT:.9,maxT:.1}),RangeError);checks++;
 console.log('PASS '+checks+' checks; 9000 randomized rays; sparse example nodes='+r.nodesVisited+', leaves='+r.leavesTested+' vs exhaustive '+w*h);
+
+const custom=[2];custom[Symbol.iterator]=function*(){};
+const ray={from:[.5,.5,1],to:[.5,.5,3],thickness:0,minT:0,maxT:1};
+ok(trace(build({width:1,height:1,depth:custom}),ray).hit,'iterator ignored');
+let called=0;const getter=[2];Object.defineProperty(getter,'0',{get(){called++;return 2;}});
+assert.throws(()=>build({width:1,height:1,depth:getter}),RangeError);checks++;ok(called===0);
+const typed=new Float32Array([2]);typed[Symbol.iterator]=()=>{throw Error('must not run');};
+ok(trace(build({width:1,height:1,depth:typed}),ray).hit);
+const inherited=new Array(1);Object.setPrototypeOf(inherited,{0:2});
+assert.throws(()=>build({width:1,height:1,depth:inherited}),RangeError);checks++;
+console.log('Fixed indexed snapshot PASS; total '+checks);
