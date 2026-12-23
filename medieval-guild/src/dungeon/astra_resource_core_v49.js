@@ -1,9 +1,9 @@
-// ASTRA Resource Core v1.0.1 — explicit ownership/leases and budget accounting.
+// ASTRA Resource Core v1.0.3 — explicit ownership/leases and budget accounting.
 // Estimated CPU/GPU bytes, not driver telemetry. Host must release leases ONLY
 // after removing all render references. Register only exclusively owned objects.
 // Synchronous disposer: success means host can no longer submit this resource.
 export const MODULE_ID='astra_resource_core_v49';
-export const MODULE_VERSION='1.0.2';
+export const MODULE_VERSION='1.0.3';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 const integer=(n,name,min=0)=>{if(!Number.isSafeInteger(n)||n<min)throw new RangeError(name);return n;};
 const sum=(a,b)=>integer(a+b,'byte overflow');
@@ -82,21 +82,24 @@ export function createResourceCore({gpuBudget,cpuBudget=Number.MAX_SAFE_INTEGER}
   const g=integer(spec.gpuBytes,'gpuBytes'),c=integer(spec.cpuBytes,'cpuBytes');
   if(entries.has(spec.id)||byObject.has(spec.resource)||retired.has(spec.resource))return {ok:false,reason:'duplicate-or-retired'};
   if(g>gpuBudget||c>cpuBudget)return {ok:false,reason:'oversized'};
-  const candidates=idle();
-  // Preflight before destroying anything; pinned/live/failed resources cannot
-  // be treated as reclaimable. Dual-budget accounting uses safe differences.
-  let freeG=gpuBudget-gpu,freeC=cpuBudget-cpu;
-  for(const r of candidates){if(g<=freeG&&c<=freeC)break;freeG+=r.gpu;freeC+=r.cpu;}
-  if(g>freeG||c>freeC)return {ok:false,reason:'budget-held'};
-  for(const r of candidates){
-   if(fits(g,c))break;
-   // Never evict an idle resource that contributes nothing to a current deficit.
-   // Reevaluate after each successful or failed disposal, preserving LRU order
-   // among resources capable of relieving at least one still-deficient budget.
-   if(!((g>gpuBudget-gpu&&r.gpu>0)||(c>cpuBudget-cpu&&r.cpu>0)))continue;
-   destroy(r);
+  // Admission within both budgets needs no eviction candidate traversal.
+  if(!fits(g,c)){
+   const candidates=idle();
+   // Preflight before destroying anything; pinned/live/failed resources cannot
+   // be treated as reclaimable. Dual-budget accounting uses safe differences.
+   let freeG=gpuBudget-gpu,freeC=cpuBudget-cpu;
+   for(const r of candidates){if(g<=freeG&&c<=freeC)break;freeG+=r.gpu;freeC+=r.cpu;}
+   if(g>freeG||c>freeC)return {ok:false,reason:'budget-held'};
+   for(const r of candidates){
+    if(fits(g,c))break;
+    // Never evict an idle resource that contributes nothing to a current deficit.
+    // Reevaluate after each successful or failed disposal, preserving LRU order
+    // among resources capable of relieving at least one still-deficient budget.
+    if(!((g>gpuBudget-gpu&&r.gpu>0)||(c>cpuBudget-cpu&&r.cpu>0)))continue;
+    destroy(r);
+   }
+   if(!fits(g,c))return {ok:false,reason:'disposal-failed'};
   }
-  if(!fits(g,c))return {ok:false,reason:'disposal-failed'};
   const r={id:spec.id,resource:spec.resource,dispose:spec.dispose,gpu:g,cpu:c,refs:0,pinned:spec.pinned??false,last:0,state:'live',error:null};
   entries.set(r.id,r);byObject.set(r.resource,r);gpu+=g;cpu+=c;
   return {ok:true,lease:lease(r)};
