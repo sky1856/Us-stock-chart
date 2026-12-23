@@ -304,6 +304,11 @@ t('스택 고정: 조립형 생성->저장->생성 QA 실제 실행->완료 확�
       mkdirSync(dirname(dest), { recursive: true });
       copyFileSync(join(here, '../src/rpg', name), dest);
     }
+    // Node 20: .js ESM은 syntax detection에 기대지 않는다. repo의 범위 한정
+    // package.json(type:module)을 temp 트리에도 복사해 실제 배치를 재현한다.
+    copyFileSync(join(here, '../src/rpg/package.json'), join(root, 'medieval-guild/src/rpg/package.json'));
+    mkdirSync(join(root, 'medieval-guild/qa'), { recursive: true });
+    copyFileSync(join(here, 'package.json'), join(root, 'medieval-guild/qa/package.json'));
     const deps = {
       ...engine,
       writeFile: (path, content) => {
