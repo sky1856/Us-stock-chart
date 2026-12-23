@@ -1,0 +1,23 @@
+/* MUSE 통합 v86 — #565/#567 하나로 통합, DOT 7988560461 보완.
+   index.html 에 dungeon.css 뒤로 배선됨(함께 적용).
+   - 퀘스트 z-index 를 라벨(z6) 아래로 낮추지 않는다: 퀘스트 z9 유지,
+     겹침 해소는 dungeon_ui.js 의 비겹침 위치 탐색이 담당한다.
+   - 모바일 가로 조건을 명시한다. 44px 토글이 max-height:44px +
+     overflow:hidden 에 잘리지 않게 접힌 퀘스트 높이 제한을 푼다.
+   실기기/실화면 미검증, 머지 전 [SCREEN REQ]. */
+@media (orientation: landscape) and (max-height: 560px),
+       (orientation: landscape) and (max-width: 960px) {
+  #dungeon .dg-vlabel.near.talk::before {
+    position: static; transform: none; order: -1;
+    margin: 0 0 3px; padding: 1px 7px 2px; font-size: 9.5px;
+  }
+  #dungeon .dg-vlabel.near { min-height: 44px; justify-content: center; }
+  #dungeon .dg-vlabel.near em { display: block; font-size: 8px; line-height: 1.15; }
+  #dungeon .dg-vlabel.near.talk { padding-top: 3px; }
+  #dungeon .dg-quest:not(.is-open) { max-width: min(300px, 38vw); max-height: none; overflow: visible; }
+  #dungeon .dg-quest:not(.is-open) .dg-q-head {
+    max-width: 100%; min-height: 44px; align-items: center;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  #dungeon .dg-quest .dg-q-toggle { min-width: 44px; min-height: 44px; touch-action: manipulation; }
+}

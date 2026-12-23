@@ -1286,25 +1286,43 @@ function updateVillageLabels(h) {
     const cy = Math.min(Math.max(sc.y, padT + elH), Math.max(padT + elH, vh - 6));
     const inside = sc.visible && sc.x >= padL + elW * 0.5 && sc.x <= vw - padR - elW * 0.5 && sc.y >= padT + elH * 0.6 && sc.y <= vh - 4;
     const hitsRect = (R, l, r, t, b) => !!R && (r > R.left - 4 && l < R.right + 4 && b > R.top - 4 && t < R.bottom + 4);
-    const blockedAt = (x) => {
-      const l = x - elW / 2, r = x + elW / 2, t = cy - elH, b = cy;
+    const blockedAt = (x, y) => {
+      const l = x - elW / 2, r = x + elW / 2, t = y - elH, b = y;
       if (hitsRect(tutR, l, r, t, b) || hitsRect(chipR, l, r, t, b)) return true;
       for (let hi = 0; hi < hideRects.length; hi += 1) if (hitsRect(hideRects[hi], l, r, t, b)) return true;
       return false;
     };
-    let overlapPanel = inside && blockedAt(cx);
+    // #576 DOT 7988560461 — 퀘스트 예외로 라벨을 겹친 채 보여주지 않는다.
+    //   퀘스트(접힘/펼침 모두)는 hideRects 에 그대로 두고, 실제 비겹침
+    //   위치를 먼저 탐색한다: 차단 rect 바로 옆/아래/위 후보 + 6px 격자
+    //   후보를 앵커에서 가까운 순으로 검사해, 라벨·퀘스트 버튼 양쪽이
+    //   모두 보이고 눌리는 자리만 채택한다. 자리가 없으면 라벨을 숨겨
+    //   퀘스트 조작을 보존한다(near 대화는 기존 상호작용 버튼 경로 유지).
+    let lx = cx, ly = cy;
+    let overlapPanel = inside && blockedAt(cx, cy);
     if (overlapPanel) {
-      // v87 — 겹치면 곧바로 숨기지 않고, 퀘스트 카드·튜토리얼 카드 밖으로 좌우 6px씩 최대 36px 밀어낸다.
-      //   밀어낸 자리가 안전 영역 안이고 겹침이 사라질 때만 채택하고, 자리가 없으면 기존처럼 숨긴다.
       const minX = padL + elW * 0.5, maxX = Math.max(minX, vw - padR - elW * 0.5);
-      for (let d = 6; d <= 36; d += 6) {
-        const lx = cx - d, rx = cx + d;
-        if (lx >= minX && !blockedAt(lx)) { cx = lx; overlapPanel = false; break; }
-        if (rx <= maxX && !blockedAt(rx)) { cx = rx; overlapPanel = false; break; }
+      const minY = padT + elH, maxY = Math.max(minY, vh - 6);
+      const mobileLandscape = vw > vh && vh <= 560;
+      const maxShift = mobileLandscape ? Math.min(380, vw * 0.45) : Math.min(320, vw * 0.3);
+      const cands = [];
+      for (const R of [tutR, chipR, ...hideRects]) {
+        if (!R) continue;
+        cands.push([R.left - 10 - elW / 2, cy], [R.right + 10 + elW / 2, cy],
+          [cx, R.top - 10], [cx, R.bottom + 10 + elH],
+          [R.left - 10 - elW / 2, R.bottom + 10 + elH], [R.right + 10 + elW / 2, R.bottom + 10 + elH],
+          [R.left - 10 - elW / 2, R.top - 10], [R.right + 10 + elW / 2, R.top - 10]);
+      }
+      for (let d = 6; d <= maxShift; d += 6) cands.push([cx - d, cy], [cx + d, cy], [cx, cy - d], [cx, cy + d]);
+      cands.sort((a, b) => ((a[0] - cx) ** 2 + (a[1] - cy) ** 2) - ((b[0] - cx) ** 2 + (b[1] - cy) ** 2));
+      for (const [px, py] of cands) {
+        if (px < minX || px > maxX || py < minY || py > maxY) continue;
+        if (Math.hypot(px - cx, py - cy) > maxShift) continue;
+        if (!blockedAt(px, py)) { lx = px; ly = py; overlapPanel = false; break; }
       }
     }
     const show = inside && !overlapPanel;
-    el.style.transform = `translate(-50%,-100%) translate(${cx.toFixed(0)}px, ${cy.toFixed(0)}px)`;
+    el.style.transform = `translate(-50%,-100%) translate(${lx.toFixed(0)}px, ${ly.toFixed(0)}px)`;
     el.style.opacity = show ? '1' : '0';
     el.style.pointerEvents = show ? 'auto' : 'none';
   }
