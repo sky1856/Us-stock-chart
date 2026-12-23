@@ -39,7 +39,7 @@ import { MODULE_ID as MEMORY_EVIDENCE_MODULE_ID, createDeviceMemoryEvidence } fr
 import { MODULE_ID as RECOVERY_EVIDENCE_MODULE_ID, createDeviceRecoveryEvidence } from './astra_device_recovery_evidence_v1.mjs';
 
 export const DEVQA_HOOK_ID = 'darksalt_device_qa_hook_v1';
-export const DEVQA_HOOK_VERSION = '1.3.0';
+export const DEVQA_HOOK_VERSION = '1.5.0';
 export const DEVQA_REPORT_SCHEMA = 'darksalt.devqa.report.v1';
 export const DEVQA_GAME_SCENARIOS = Object.freeze(['darksalt-world', 'darksalt-dungeon']);
 
@@ -204,7 +204,14 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
   // ── 영속 상태 (리셋으로 재사용 금지) ──
   let epoch = 0, sessionSeq = 0, segmentSeq = 0, incidentSeq = 0;
   let destroyed = false, running = false, started = false;
+  // 자동플레이 연동 세대 token — start/cancel/destroy/pending import를 하나의 gate로 묶는다.
+  let autoplaySeq = 0, autoplayLoading = false;
   let suspendedHidden = false, samplerId = null;
+  // 호스트(main.dispatch)가 넘긴 FSM 영수증 링버퍼 — 자동플레이가 정상 자동 진입(ui.js queueMicrotask 등)을 증거로 읽는다.
+  //  · 50ms tick마다 full report를 만들지 않도록 경량 identity accessor(getIdentitySnapshot)와 분리한다.
+  const hostDispatchReceipts = [];
+  let hostDispatchSeq = 0; // main이 seq를 안 주면 로컬에서 단조 증가
+  const HOST_DISPATCH_RECEIPT_CAPACITY = 128;
 
   // ── 세션 상태 ──
   let frameStats = null, timingAlign = null, recovery = null, memoryTrend = null, memoryEvidence = null;
@@ -723,6 +730,7 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     renderCpuSum = 0; renderCpuSamples = 0; renderCpuMax = 0;
     activeIncidents = new Map(); incidentHistory = []; lastIncidentByToken = new Map(); restoreEvents = [];
     duplicateLostEvents = 0; incidentBeginRejected = 0; incidentFinishRejected = 0;
+    hostDispatchReceipts.length = 0; // epoch가 바뀌면 이전 세션 영수증은 무효(hookEpoch로도 필터됨)
     memoryCycle = -1; memoryLastSampleWall = 0; memPendingGap = false;
     memorySamplesTaken = 0; memoryUnknownCycles = 0; memoryWarmupCycles = 0; memGapCycles = 0; memRejected = 0;
     lastEvtMono = -1;
@@ -1255,6 +1263,14 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       lastHookError,
       notes,
     };
+    // 자동플레이 하네스가 설치되어 있으면 보고서 JSON에 최신 스냅샷을 첨부한다(미설치 시 키 없음 · 기존 계약 무변경).
+    try {
+      const ap = E && E.__DARKSALT_DEVQA_AUTOPLAY__;
+      if (ap && typeof ap.getAttachableReport === 'function') {
+        const ar = ap.getAttachableReport();
+        if (ar && typeof ar === 'object') report.autoplayReport = ar;
+      }
+    } catch { /* 자동플레이 첨부 실패는 훅 보고에 영향 없음 */ }
     return report;
   }
 
@@ -1617,6 +1633,95 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       }
     } catch (e) { lastHookError = errText(e); }
   }
+  // ── 자동플레이 하네스(device_qa_autoplay_v1.js) 최소 연결 ──
+  //  · ?devqa=1&autoplay=1 이면 installDeviceQaHook이 이 훅을 설치한 뒤 자동으로 불러와 시작한다.
+  //  · 배지의 [자동 테스트 시작/중단] 버튼은 눌렀을 때만 동적 import 한다(기본 OFF · 훅 단독 사용 시 오버헤드 0).
+  //  · options.autoplay === false 이면 배지 자동 테스트 버튼 생성·모듈 로드·자동 시작을 모두 금지한다.
+  //  · start/cancel/destroy/pending import는 통합 generation token(autoplaySeq)으로 게이트한다 —
+  //    대기 중 취소·destroy 후 늦게 도착한 .then()은 설치/시작하지 못한다. hook.destroy()는 실행기를 자동 취소한다.
+  //  · 정책: hook.stop()/reset()은 측정(measurement)만 멈추거나 리셋하며 실행 중 자동플레이를 취소하지 않는다.
+  //    실행기 취소는 배지 [자동 테스트 중단]·cancelAutoplay·hook.destroy()에서만 일어난다.
+  function autoplayAllowed() { return !destroyed && options.autoplay !== false; }
+  function getAutoplayApi() { try { return (E && E.__DARKSALT_DEVQA_AUTOPLAY__) || null; } catch { return null; } }
+  function setBadgeStatus(text) { if (badgeStatus) { try { badgeStatus.textContent = String(text); } catch { /* noop */ } } }
+  function autoplayStartMessage(r) {
+    if (r && r.started) return '자동 테스트 시작 — ' + (r.attemptId || '');
+    if (r && r.alreadyRunning) return '자동 테스트 실행 중';
+    if (r && r.alreadyInstalled) return '자동 테스트 모듈 준비됨';
+    if (r && r.restorePending) return '저장 복원 미완료 — 새로고침하거나 복원 재시도 후 시작하세요(status: failed)';
+    if (r && (r.reason === 'isolation-failed' || r.reason === 'fresh-state-failed')) return '저장 격리 실패 — 자동 테스트를 시작하지 않았습니다(status: failed)';
+    if (r && r.reason === 'hook-identity-invalid') return 'QA 훅 신원 확인 불가 — 자동 테스트를 시작하지 않았습니다(status: failed)';
+    if (r && r.reason === 'requires-title-phase') return 'TITLE 상태에서만 자동 테스트를 시작할 수 있습니다';
+    if (r && r.reason === 'autoplay-disabled') return '자동 테스트가 비활성화되어 있습니다';
+    if (r && r.reason === 'game-api-unavailable') return '게임 API 준비 전 — 자동 테스트를 시작하지 못했습니다';
+    if (r && r.reason === 'timer-install-failed') return '타이머 설치 실패 — 자동 테스트를 안전 종료했습니다';
+    if (r && r.reason === 'listener-install-failed') return '리스너 설치 실패 — 자동 테스트를 안전 종료했습니다';
+    return '자동 테스트를 시작하지 못했습니다';
+  }
+  function requestAutoplayStart(opts = {}) {
+    if (!autoplayAllowed()) return Promise.resolve(null);
+    const cur = getAutoplayApi();
+    if (cur && !cur.destroyed) {
+      if (opts.autoStart === false) return Promise.resolve(cur);
+      let r = null; try { r = cur.start(); } catch { r = null; }
+      if (!opts.silent) setBadgeStatus(autoplayStartMessage(r));
+      return Promise.resolve(cur);
+    }
+    const gen = ++autoplaySeq;
+    autoplayLoading = true;
+    if (!opts.silent) setBadgeStatus('자동 테스트 준비 중…');
+    let p = null;
+    try {
+      const loader = typeof options.loadAutoplay === 'function' ? options.loadAutoplay : (() => import('./device_qa_autoplay_v1.js'));
+      p = Promise.resolve().then(loader);
+    } catch { p = Promise.resolve(null); }
+    return p.then((m) => {
+      if (!autoplayAllowed() || gen !== autoplaySeq) { if (gen === autoplaySeq) autoplayLoading = false; return null; }
+      if (!m || typeof m.installDeviceQaAutoplay !== 'function') {
+        autoplayLoading = false;
+        if (!opts.silent) setBadgeStatus('자동 테스트 모듈을 불러오지 못했습니다');
+        return null;
+      }
+      let ap = null;
+      try { ap = m.installDeviceQaAutoplay(E, { hook: api, force: true }); } catch { ap = null; }
+      // install 도중 상태가 바뀌었을 수 있다 — 같은 gate 재검사(늦은 시작 방지)
+      if (!autoplayAllowed() || gen !== autoplaySeq) {
+        try { if (ap && typeof ap.destroy === 'function') ap.destroy(); } catch { /* noop */ }
+        return null;
+      }
+      autoplayLoading = false;
+      if (!ap) { if (!opts.silent) setBadgeStatus('자동 테스트 모듈을 불러오지 못했습니다'); return null; }
+      if (opts.autoStart === false) return ap;
+      let r = null; try { r = ap.start(); } catch { r = null; }
+      if (!opts.silent) setBadgeStatus(autoplayStartMessage(r));
+      return ap;
+    }).catch(() => {
+      if (gen === autoplaySeq) autoplayLoading = false;
+      if (!opts.silent) setBadgeStatus('자동 테스트 모듈을 불러오지 못했습니다');
+      return null;
+    });
+  }
+  function startAutoplayFromBadge() {
+    const cur = getAutoplayApi();
+    if (cur && !cur.destroyed) {
+      let r = null; try { r = cur.start(); } catch { r = null; }
+      setBadgeStatus(autoplayStartMessage(r));
+      return;
+    }
+    requestAutoplayStart({ autoStart: true, silent: false });
+  }
+  function cancelAutoplayFromBadge() {
+    const cur = getAutoplayApi();
+    const wasPending = autoplayLoading;
+    // 대기 중 dynamic import 무효화 + 실행기 취소
+    autoplaySeq += 1; autoplayLoading = false;
+    if (!cur || cur.destroyed) {
+      setBadgeStatus(wasPending ? '자동 테스트 준비 취소' : '자동 테스트가 실행 중이 아닙니다');
+      return;
+    }
+    let ok = false; try { ok = cur.cancel(); } catch { ok = false; }
+    setBadgeStatus(ok ? '자동 테스트 중단 — status: cancelled' : (wasPending ? '자동 테스트 준비 취소' : '자동 테스트가 실행 중이 아닙니다'));
+  }
   function createBadge() {
     if (badgeRoot || !doc || typeof doc.createElement !== 'function' || !doc.body) return;
     try {
@@ -1656,6 +1761,15 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       btns.appendChild(mkBtn('리셋', () => { reset(); if (status) status.textContent = '측정 리셋'; }));
       btns.appendChild(mkBtn('숨기기', () => { hideBadge(); }));
       panel.appendChild(title); panel.appendChild(rows); panel.appendChild(btns); panel.appendChild(status);
+      // 자동 테스트 버튼은 별도 행 — 기존 4버튼(복사/JSON 저장/리셋/숨기기) 계약·패널 자식 순서는 그대로 유지한다.
+      // options.autoplay === false 이면 버튼 자체를 만들지 않는다(DOT P1-4).
+      if (options.autoplay !== false) {
+        const autoRow = doc.createElement('div');
+        autoRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;';
+        autoRow.appendChild(mkBtn('자동 테스트 시작', () => { startAutoplayFromBadge(); }));
+        autoRow.appendChild(mkBtn('자동 테스트 중단', () => { cancelAutoplayFromBadge(); }));
+        panel.appendChild(autoRow);
+      }
       root.appendChild(pill); root.appendChild(panel);
       doc.body.appendChild(root);
       badgeRoot = root; badgePill = pill; badgePanel = panel; badgeRows = rows; badgeStatus = status;
@@ -1712,6 +1826,15 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
   function destroy() {
     if (destroyed) return;
     destroyed = true; running = false;
+    autoplaySeq += 1; autoplayLoading = false; // 대기 중 dynamic import 무효화(늦은 .then() 시작 금지)
+    // 실행 중 자동플레이 자동 취소 + 설치 인스턴스 정리(DOT P1-4)
+    try {
+      const apNow = getAutoplayApi();
+      if (apNow) {
+        try { if (apNow.running) apNow.cancel('hook-destroy'); } catch { /* noop */ }
+        try { if (typeof apNow.destroy === 'function') apNow.destroy(); } catch { /* noop */ }
+      }
+    } catch { /* noop */ }
     if (samplerId != null && cafFn) { try { cafFn(samplerId); } catch { /* noop */ } samplerId = null; }
     invalidatePendingTicket('destroy'); // destroy 시 열린 ticket 즉시 무효화
     finalizeGpuQueries('destroy'); // active query도 end→delete 1회로 닫는다
@@ -1721,6 +1844,52 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     badgeRoot = null; badgePill = null; badgePanel = null; badgeRows = null; badgeStatus = null; badgeVisible = false;
     try { if (E.__DARKSALT_DEVQA__ === api) delete E.__DARKSALT_DEVQA__; } catch { /* noop */ }
   }
+  // 경량 immutable identity accessor — 50ms tick에서 full getReport/collectState 없이 신원만 읽는다(DOT #8000145218 P1).
+  function getIdentitySnapshot() {
+    return Object.freeze({
+      epoch, sessionSeq,
+      runId: 'darksalt-run-e' + epoch + '-s' + sessionSeq,
+      buildId,
+      exact: false,
+      deviceId: identity && identity.deviceId ? identity.deviceId : null,
+    });
+  }
+  // 호스트 FSM dispatch 영수증 기록 — main.js가 dispatch 성공/실패 직후 호출한다(실패해도 게임 무영향).
+  function noteHostDispatch(rec) {
+    try {
+      if (!rec || typeof rec !== 'object') return false;
+      const seqNum = Number(rec.seq);
+      const seq = Number.isFinite(seqNum) && seqNum > 0 ? seqNum : (hostDispatchSeq + 1);
+      const normPhase = (v) => (typeof v === 'string' && v ? v : null);
+      const normRun = (v) => (v === null || v === undefined ? null : String(v).slice(0, 128));
+      const normFloor = (v) => { const n = Number(v); return Number.isFinite(n) ? n : null; };
+      const side = (s) => (s && typeof s === 'object' ? { phase: normPhase(s.phase), runId: normRun(s.runId), floor: normFloor(s.floor) } : null);
+      const r = {
+        seq,
+        source: typeof rec.source === 'string' && rec.source ? rec.source : 'main.dispatch',
+        type: typeof rec.type === 'string' && rec.type ? rec.type : (rec.intent && typeof rec.intent.type === 'string' ? rec.intent.type : null),
+        village: rec.village === true,
+        floor: rec.floor === undefined || rec.floor === null ? null : normFloor(rec.floor),
+        ok: rec.ok === true,
+        before: side(rec.before), after: side(rec.after),
+        atMs: nowMs(),
+        hookEpoch: epoch, hookSessionSeq: sessionSeq, hookSegmentSeq: segmentSeq,
+      };
+      hostDispatchReceipts.push(r);
+      while (hostDispatchReceipts.length > HOST_DISPATCH_RECEIPT_CAPACITY) hostDispatchReceipts.shift();
+      if (r.seq > hostDispatchSeq) hostDispatchSeq = r.seq;
+      return true;
+    } catch { return false; }
+  }
+  function getHostDispatchReceipts() {
+    return hostDispatchReceipts.map((r) => ({
+      ...r,
+      before: r.before ? { ...r.before } : null,
+      after: r.after ? { ...r.after } : null,
+    }));
+  }
+  function getHostDispatchSeq() { return hostDispatchSeq; }
+
   function getSnapshot() {
     try {
       const st = collectState();
@@ -1762,8 +1931,10 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     get badgeOpen() { return badgeOpen; },
     get badgeElement() { return badgeRoot; },
     start, stop, reset, destroy,
+    startAutoplay: (opts) => requestAutoplayStart(opts || {}),
     beginRender, endRender,
-    getSnapshot, getReport: buildReport, exportReportJson, copyReport, downloadReport,
+    getSnapshot, getIdentitySnapshot, getHostDispatchReceipts, getHostDispatchSeq, noteHostDispatch,
+    getReport: buildReport, exportReportJson, copyReport, downloadReport,
     showBadge, hideBadge, toggleBadge: () => (badgeVisible ? hideBadge() : showBadge()), toggleBadgePanel,
     // 수동 틱(테스트/디버그) — 브라우저에서는 rAF 샘플러가 자동 호출한다.
     sampleFrame: () => { try { handleTick(); } catch (e) { lastHookError = errText(e); } },
@@ -1785,6 +1956,15 @@ export function installDeviceQaHook(env = globalThis, options = {}) {
     if (env && env.__DARKSALT_DEVQA__) return env.__DARKSALT_DEVQA__;
     const hook = createDeviceQaHook(env, options);
     if (env) env.__DARKSALT_DEVQA__ = hook;
+    // ?devqa=1&autoplay=1 — 이때만 자동플레이 하네스를 동적 import 해 자동 시작한다(기본 OFF · 실패해도 게임/훅 무영향).
+    // 모든 진입(자동 시작·배지·취소·destroy)이 훅 내부의 통합 generation gate를 지난다.
+    if (options.autoplay !== false && isDevAutoplayRequested(search)) {
+      try { hook.startAutoplay({ autoStart: options.autoStartAutoplay !== false, silent: true }); } catch { /* noop */ }
+    }
     return hook;
   } catch { return null; }
+}
+
+function isDevAutoplayRequested(search) {
+  try { return new URLSearchParams(String(search == null ? '' : search)).get('autoplay') === '1'; } catch { return false; }
 }
