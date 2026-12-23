@@ -1,4 +1,4 @@
-// Three.js r147 ShaderMaterial GLSL1; full-screen plane, no renderer ownership.
+// Three.js r169 ShaderMaterial GLSL1 syntax via WebGL2 compatibility prefix; full-screen plane, no renderer ownership.
 export const AO_VERTEX=`
 void main(){gl_Position=vec4(position.xy,0.0,1.0);}
 `;
