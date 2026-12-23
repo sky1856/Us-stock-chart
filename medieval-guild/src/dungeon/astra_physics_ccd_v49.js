@@ -1,10 +1,10 @@
-// ASTRA Physics Core v1.0.0. Reference CCD in metres, normalized frame time [0,1].
+// ASTRA Physics Core v1.0.1. Reference CCD in metres, normalized frame time [0,1].
 // Exact geometric model: sphere on a linear path, rigidly translating fixed-axis
 // capsule, static yaw OBB, optional world AABB. Rotating/deforming capsules and
 // curved paths require host substeps. Floating-point tolerance is radius-relative.
 // Not a zero-allocation or measured realtime implementation.
 export const MODULE_ID='astra_physics_ccd_v49';
-export const MODULE_VERSION='1.0.0';
+export const MODULE_VERSION='1.0.1';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 const MAX=1e6, MIN_RADIUS=1e-6, TIE=1e-9;
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
@@ -130,15 +130,32 @@ export function traceProjectile({p0,p1,radius,targets=[],walls=[],bounds=null,pi
   const w=walls[i],h=sweepSphereOBB(p0,p1,w,radius);
   if(h&&(!wall||h.t<wall.t))wall={...h,kind:'wall',id:w.id??i};
  }
- const actors=[],slots=new Set();
+ // Keep only the earliest pierce+1 contacts in a bounded max heap.
+ // All targets are still validated and swept; no change to geometric CCD.
+ const actors=[],slots=new Set(),limit=pierce+1;
+ const compare=(a,b)=>a.t-b.t||a.slot-b.slot||a.generation-b.generation;
+ function retain(h){
+  if(actors.length<limit){
+   let i=actors.length;actors.push(h);
+   while(i>0){const p=(i-1)>>1;if(compare(actors[p],h)>=0)break;actors[i]=actors[p];i=p;}
+   actors[i]=h;return;
+  }
+  if(compare(h,actors[0])>=0)return;
+  let i=0;
+  for(;;){
+   const l=i*2+1;if(l>=actors.length)break;
+   const r=l+1,k=r<actors.length&&compare(actors[r],actors[l])>0?r:l;
+   if(compare(h,actors[k])>=0)break;actors[i]=actors[k];i=k;
+  }
+  actors[i]=h;
+ }
  for(const c of targets){
   identity(c.slot,c.generation);if(slots.has(c.slot))throw new Error('duplicate live target slot');slots.add(c.slot);
   if(ledger&&ledger.has(c.slot,c.generation))continue;
   const h=sweepTranslatedCapsule(p0,p1,c,radius);
-  if(h&&(!wall||h.t<wall.t-TIE))actors.push({...h,kind:'actor',slot:c.slot,generation:c.generation});
+  if(h&&(!wall||h.t<wall.t-TIE))retain({...h,kind:'actor',slot:c.slot,generation:c.generation});
  }
- actors.sort((a,b)=>a.t-b.t||a.slot-b.slot||a.generation-b.generation);
- const hits=actors.slice(0,pierce+1);
+ const hits=actors.sort(compare);
  if(hits.length>pierce)return {hits,stop:hits[hits.length-1],remainingPierce:0};
  if(wall)return {hits,stop:wall,remainingPierce:pierce-hits.length};
  return {hits,stop:null,remainingPierce:pierce-hits.length};
