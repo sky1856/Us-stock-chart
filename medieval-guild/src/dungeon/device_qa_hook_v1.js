@@ -1255,6 +1255,14 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       lastHookError,
       notes,
     };
+    // 자동플레이 하네스가 설치되어 있으면 보고서 JSON에 최신 스냅샷을 첨부한다(미설치 시 키 없음 · 기존 계약 무변경).
+    try {
+      const ap = E && E.__DARKSALT_DEVQA_AUTOPLAY__;
+      if (ap && typeof ap.getAttachableReport === 'function') {
+        const ar = ap.getAttachableReport();
+        if (ar && typeof ar === 'object') report.autoplayReport = ar;
+      }
+    } catch { /* 자동플레이 첨부 실패는 훅 보고에 영향 없음 */ }
     return report;
   }
 
@@ -1617,6 +1625,44 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       }
     } catch (e) { lastHookError = errText(e); }
   }
+  // ── 자동플레이 하네스(device_qa_autoplay_v1.js) 최소 연결 ──
+  //  · ?devqa=1&autoplay=1 이면 installDeviceQaHook이 이 훅을 설치한 뒤 자동으로 불러와 시작한다.
+  //  · 배지의 [자동 테스트 시작/중단] 버튼은 눌렀을 때만 동적 import 한다(기본 OFF · 훅 단독 사용 시 오버헤드 0).
+  function getAutoplayApi() { try { return (E && E.__DARKSALT_DEVQA_AUTOPLAY__) || null; } catch { return null; } }
+  function setBadgeStatus(text) { if (badgeStatus) { try { badgeStatus.textContent = String(text); } catch { /* noop */ } } }
+  function loadAutoplayModule() {
+    const existing = getAutoplayApi();
+    if (existing) return Promise.resolve(existing);
+    let p = null;
+    try {
+      const loader = typeof options.loadAutoplay === 'function' ? options.loadAutoplay : (() => import('./device_qa_autoplay_v1.js'));
+      p = Promise.resolve().then(loader);
+    } catch { p = Promise.resolve(null); }
+    return p.then((m) => {
+      if (!m || typeof m.installDeviceQaAutoplay !== 'function') return null;
+      return m.installDeviceQaAutoplay(E, { hook: api, force: true });
+    }).catch(() => null);
+  }
+  function startAutoplayFromBadge() {
+    const cur = getAutoplayApi();
+    if (cur) {
+      let r = null; try { r = cur.start(); } catch { r = null; }
+      setBadgeStatus(r && r.started ? '자동 테스트 시작 — ' + (r.attemptId || '') : (r && r.alreadyRunning ? '자동 테스트 실행 중' : '자동 테스트를 시작하지 못했습니다'));
+      return;
+    }
+    setBadgeStatus('자동 테스트 준비 중…');
+    loadAutoplayModule().then((ap) => {
+      if (!ap) { setBadgeStatus('자동 테스트 모듈을 불러오지 못했습니다'); return; }
+      let r = null; try { r = ap.start(); } catch { r = null; }
+      setBadgeStatus(r && r.started ? '자동 테스트 시작 — ' + (r.attemptId || '') : '자동 테스트를 시작하지 못했습니다');
+    });
+  }
+  function cancelAutoplayFromBadge() {
+    const cur = getAutoplayApi();
+    if (!cur) { setBadgeStatus('자동 테스트가 실행 중이 아닙니다'); return; }
+    let ok = false; try { ok = cur.cancel(); } catch { ok = false; }
+    setBadgeStatus(ok ? '자동 테스트 중단 — status: cancelled' : '자동 테스트가 실행 중이 아닙니다');
+  }
   function createBadge() {
     if (badgeRoot || !doc || typeof doc.createElement !== 'function' || !doc.body) return;
     try {
@@ -1656,6 +1702,12 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       btns.appendChild(mkBtn('리셋', () => { reset(); if (status) status.textContent = '측정 리셋'; }));
       btns.appendChild(mkBtn('숨기기', () => { hideBadge(); }));
       panel.appendChild(title); panel.appendChild(rows); panel.appendChild(btns); panel.appendChild(status);
+      // 자동 테스트 버튼은 별도 행 — 기존 4버튼(복사/JSON 저장/리셋/숨기기) 계약·패널 자식 순서는 그대로 유지한다.
+      const autoRow = doc.createElement('div');
+      autoRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;';
+      autoRow.appendChild(mkBtn('자동 테스트 시작', () => { startAutoplayFromBadge(); }));
+      autoRow.appendChild(mkBtn('자동 테스트 중단', () => { cancelAutoplayFromBadge(); }));
+      panel.appendChild(autoRow);
       root.appendChild(pill); root.appendChild(panel);
       doc.body.appendChild(root);
       badgeRoot = root; badgePill = pill; badgePanel = panel; badgeRows = rows; badgeStatus = status;
@@ -1785,6 +1837,21 @@ export function installDeviceQaHook(env = globalThis, options = {}) {
     if (env && env.__DARKSALT_DEVQA__) return env.__DARKSALT_DEVQA__;
     const hook = createDeviceQaHook(env, options);
     if (env) env.__DARKSALT_DEVQA__ = hook;
+    // ?devqa=1&autoplay=1 — 이때만 자동플레이 하네스를 동적 import 해 자동 시작한다(기본 OFF · 실패해도 게임/훅 무영향).
+    if (options.autoplay !== false && isDevAutoplayRequested(search)) {
+      try {
+        const loader = typeof options.loadAutoplay === 'function' ? options.loadAutoplay : (() => import('./device_qa_autoplay_v1.js'));
+        Promise.resolve().then(loader).then((m) => {
+          if (!m || typeof m.installDeviceQaAutoplay !== 'function') return;
+          const ap = m.installDeviceQaAutoplay(env, { hook, force: true });
+          if (ap && options.autoStartAutoplay !== false) { try { ap.start(); } catch { /* noop */ } }
+        }).catch(() => { /* noop */ });
+      } catch { /* noop */ }
+    }
     return hook;
   } catch { return null; }
+}
+
+function isDevAutoplayRequested(search) {
+  try { return new URLSearchParams(String(search == null ? '' : search)).get('autoplay') === '1'; } catch { return false; }
 }
