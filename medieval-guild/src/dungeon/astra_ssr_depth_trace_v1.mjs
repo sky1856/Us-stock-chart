@@ -5,14 +5,19 @@
 // Zero depth = no surface. Closed pixel cells; equal t ties by row-major index.
 // Overlap with [surfaceDepth, surfaceDepth+thickness] is a candidate, not visibility proof.
 export const MODULE_ID='astra_ssr_depth_trace_v1';
-export const MODULE_VERSION='1.0.0';
+export const MODULE_VERSION='1.0.1';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 const finite=Number.isFinite;
 const int=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
 export function buildSSRDepthHierarchy({width,height,depth}={}){
  if(!int(width,1,1024)||!int(height,1,1024)||width*height>262144||!(Array.isArray(depth)||ArrayBuffer.isView(depth))||depth.length!==width*height)throw new RangeError('invalid depth dimensions');
- const values=Array.from(depth);
- if(values.some(z=>!finite(z)||z<0||z>1e9))throw new RangeError('invalid linear depth');
+ const values=new Float64Array(width*height);
+ // Fixed indexed snapshot: do not invoke iterator, inherited indices or getters.
+ for(let i=0;i<values.length;i++){
+  const entry=Object.getOwnPropertyDescriptor(depth,String(i));
+  if(!entry||!Object.prototype.hasOwnProperty.call(entry,'value')||!finite(entry.value)||entry.value<0||entry.value>1e9)throw new RangeError('invalid linear depth');
+  values[i]=entry.value;
+ }
  // Immutable snapshot; no caller-owned depth references.
  function build(x0,y0,x1,y1){
   let min=Infinity,max=-Infinity,children=[];
