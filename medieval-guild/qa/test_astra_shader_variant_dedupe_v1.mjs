@@ -37,3 +37,9 @@ assert.throws(()=>plan({jobs:big}),RangeError);checks++;
 const demo=plan({jobs:Array.from({length:240},(_,i)=>job('m'+i,i%10,{context:'zone'+i%12,programKey:'key'+i%12}))});
 ok(demo.planned===12&&demo.avoided===228);
 console.log('PASS '+checks+' checks; 1800 randomized pairwise comparisons; modeled prewarm jobs '+demo.requested+' -> '+demo.planned);
+
+let topReads=0;const top={get jobs(){topReads++;return []}};
+assert.throws(()=>plan(top),RangeError);checks++;ok(topReads===0);
+assert.throws(()=>plan(Object.create({jobs:[]})),RangeError);checks++;
+ok(plan({jobs:[]}).planned===0);
+console.log('Top-level descriptor PASS; total '+checks);
