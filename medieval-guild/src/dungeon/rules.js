@@ -734,7 +734,7 @@ export function clearTargetForRun(run) {
 export const VILLAGE_FACILITIES = Object.freeze([
   // v4.5 — 큰 실사 마을(성역 ±27×±21 · 고대 석판 광장 타원 ≈36×28m · 중심 초코 여신 성소(0,0)) 기준 재배치.
   //   모든 시설 id(forge/alchemist/merchant/board/campfire/merc/portal/arena/stash/cube/appraise/gate) 계약 유지.
-  Object.freeze({ id: 'forge', name: '대장간', sub: '장비 · 분해', icon: '🔨', x: -10.8, z: -5.9, r: 1.5, hint: '장비 상점 · 장착 · 분해' }),
+  Object.freeze({ id: 'forge', name: '대장간', sub: '장비 · 분해', icon: '🔨', x: -10.8, z: -5.9, r: 1.5, hint: '장비 가방 · 장착 · 분해' }),
   Object.freeze({ id: 'alchemist', name: '연금술사', sub: '물약 노점', icon: '⚗', x: 9.0, z: 4.2, r: 1.3, hint: '물약 보충 · 전투 영약' }),
   Object.freeze({ id: 'merchant', name: '상인 거래소', sub: '세계지도 무역', icon: '⚖', x: 11.2, z: 9.0, r: 1.7, hint: '세계지도 · 시세 · 빚 상환' }),
   Object.freeze({ id: 'board', name: '길드 의뢰 게시판', sub: '현상수배 · 유적 · 호위', icon: '📜', x: -13.2, z: 11.2, r: 1.2, hint: '길드 의뢰 수락 · 보상 정산' }),

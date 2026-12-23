@@ -110,7 +110,8 @@ export function render() {
     dom.partner.hidden = true; dom.partner.innerHTML = '';
     dom.labels.hidden = true; dom.labels.innerHTML = '';
     dom.dock.hidden = true; dom.dock.innerHTML = '';
-    dom.drawer.hidden = true;
+    // v90 — 구 무역 상점·장부 드로어 잔재 DOM 이 숨김 상태로도 남지 않게 비운다(경제 원장 state.ledger 는 그대로 보존).
+    dom.drawer.hidden = true; dom.drawer.innerHTML = '';
     // 설정(☰) 시트는 던전 위에서도 보여 준다 — 전체화면 전환 · 아이폰 전체화면 안내 · Gemini BYOK.
     dom.sheet.hidden = !ui.sheet;
     dom.sheet.innerHTML = ui.sheet ? sheetHtml(state) : '';
@@ -129,8 +130,8 @@ export function render() {
     dom.partner.hidden = true; dom.partner.innerHTML = '';
     dom.labels.hidden = true; dom.labels.innerHTML = '';
     dom.dock.hidden = true; dom.dock.innerHTML = '';
-    dom.drawer.hidden = true;
-    dom.sheet.hidden = true;
+    dom.drawer.hidden = true; dom.drawer.innerHTML = '';
+    dom.sheet.hidden = true; dom.sheet.innerHTML = '';
     if (state.phase === 'HUB') {
       if (!legacyPhaseRedirect) {
         legacyPhaseRedirect = true;
@@ -138,9 +139,9 @@ export function render() {
       }
     } else if (!legacyGateShown) {
       legacyGateShown = true;
-      // 구세이브가 무역 도중 단계에 머문 예외 상황 — 다크 솔트에서 새로 출정 안내
+      // 구세이브가 이전 여정 단계에 머문 예외 상황 — 이전 화면 안내 없이 다크 솔트 거점으로 안내
       dom.stage.hidden = false;
-      dom.stage.innerHTML = `<section class="sw-title"><div class="sw-title-copy"><span class="sw-kicker">DARK SALT</span><h1>다크 솔트</h1><p>상인 무역 화면은 정리되었습니다.<br>아르덴 성 거점 마을에서 심연으로 출정하세요.</p></div><div class="sw-title-actions"><button class="sw-btn sw-primary" data-act="start">심연으로 내려간다</button></div></section>`;
+      dom.stage.innerHTML = `<section class="sw-title"><div class="sw-title-copy"><span class="sw-kicker">DARK SALT</span><h1>다크 솔트</h1><p>잿빛 성소가 당신을 기다립니다.<br>아르덴 성 거점 마을에서 심연으로 출정하세요.</p></div><div class="sw-title-actions"><button class="sw-btn sw-primary" data-act="start">심연으로 내려간다</button></div></section>`;
     }
     return;
   }
