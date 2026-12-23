@@ -4,6 +4,42 @@
 
 ---
 
+## v89 — 2026-12-23 · 태그 `darksalt-v89`
+
+**캐시 버전**: `main.js?v=89` · **통합 PR**: [#594](https://github.com/sky1856/Us-stock-chart/pull/594) (merge `0b5d08d` 2026-12-23T13:14:38Z · head `3b0f16d2`) · 기준선 `main` `ffe69b7`(v88 + #597 + ASTRA GPU #582~#585·#587 + MUSE #532 병합분)
+
+### 핵심 변경 — iPhone 가로(IMG_3597) 실기기 피드백 일괄 수정 (PR #594)
+- **스킬 클러스터 컴팩트화 (모바일 844×390)** — 공격 94→**72×72**(SVG 46→34) · 스킬 1~4 52→**46×46** 2행 아크(중심 간 50~63px) · 물약 Q/E **44×44**(right 186) · 회피 **44×44**(right 86) · 컨테이너 290×210→**236×150**. 8버튼 박스 겹침 0 · 최소 간격 4px 이상(좌표 계약 테스트). 최소 터치 44px 유지.
+- **우측 원형 버튼 정체 해소** — `#dungeon .dg-wheel-plate`(스킬 휠 뒤 장식 원판 · pointer-events:none)가 모바일 `left:125px; top:45px` 로 우상단으로 55px 넘쳐 `제8장` 카드·스킬 3/4번과 겹치던 문제 → 모바일/터치 미디어쿼리 `display:none !important`. 이동 조이스틱은 좌하단 `.dg-joy` 1개만 유지.
+- **퀘스트 카드 접힘 미니 칩** — `#a1v48Chip`(1막 진행 카드)이 모바일에서 스킬 3/4번·원판과 정면 충돌하던 문제 → **기본 완전 접힘 1줄 미니 칩**(`ACT I · 7/10 ▾`, 우상단 **미니맵 바로 아래** `top:104px`, `right:4px + safe-area`)으로 시작. 탭 → 펼침(`자세히 · 스토리/의뢰/지도 ▸`), 다시 탭 또는 바깥 탭(pointerdown 캡처) → 즉시 접힘, 모달 열림 시 자동 접힘. 펼친 상태에서도 하단 스킬 클러스터(최상단 y≈180)와 분리.
+- **던전 다크 토스트** — 전역 `#toast.sw-toast`(밝은 베이지 · `width:calc(100%-40px)` · 중앙 배치)가 던전에서 그대로 노출 → `body.dg-on #toast.sw-toast` 전용 **반투명 다크 고딕 칩**(`rgba(18,16,14,.92)→rgba(8,8,10,.86)`, 골드 1px 보더, pill), **상단 중앙 `top:64px + safe-top`**, `max-width:min(320px,46vw)`, 패딩 5×12, `pointer-events:none`, 말줄임.
+- **상단바 `≡` 잘림 해소 + 미니맵 지명 라벨** — 모바일 상단바 버튼 `padding 0 4px · font 8.5px · gap 2px · icon 10px · flex-wrap:nowrap`, 좌측 `218px + safe-left` / 우측 `6px + safe-right` 로 11개 버튼 한 줄 수용(≤740px 가로는 한 단계 더 축소) · `.dg-minimap{overflow:visible}` + 라벨을 원 아래 캡션(`top:calc(100%-3px)`, `max-width:112px`, 말줄임)으로 이동해 원형 클리핑(`…피의 회…`) 제거.
+- **iOS 가로 Safe Area** — 상단바 · 좌측 HUD(`.dg-mhud`) · 우측 스킬 클러스터 8버튼 · 미니맵 · 조이스틱 · 파티 · 여신 카드 · 물약 벨트에 `env(safe-area-inset-*)` 일관 반영(`viewport-fit=cover`).
+- **오버레이 일시정지 게이트** (`src/dungeon/ui_pause_gate_v49.js` 신규) — `#dgModal`·`#dgCutscene`·`#dgDrawer`·`#sheet`·`#a1v48Modal`·`#a1v48Cut` 6종 오버레이가 열려 있으면 엔진 `uiPaused` → `update(dt)` 미호출(몹 AI·공격 쿨·피격·스킬 쿨 정지), 닫히면 즉시 재개. `#toast`·`#a1v48Chip`·`#dgQuest`·`#dgTut` 등 비차단 HUD 는 제외.
+  - DOT HOLD 보완: `uiPaused` 중 **전투 시계(`time` 및 모든 쿨/무적/데드라인) 완전 동결** + 연출 시계 `presentationTime` 분리 · 6개 오버레이 `MutationObserver` 로 즉시 gate sync(66ms `onHud` 폴백 의존 제거) · `src/dungeon/marker_lifecycle_v49.js`(신규)의 컨트롤러로 `leave()`/`dispose()`/`syncDungeon()` 퇴장 시 리스너·observer 명시 해제.
+- **컷신 길이 연장** — 1막 스토리 3D 시네마틱 6컷 10.0~12.0초 → **17.0~18.5초**(자막 4.8~5.6초, 6컷 합 64.2→**105.1초**) · 엔딩 5컷 자동 진행(컷당 6.0~9.5초, 대사 길이 비례) + `계속 ▸` 유지 · MP4 컷신(5.03초) 종영 후 **1.1초 여운** + 타임아웃 **18초**(메타데이터 로드 시 영상 길이+3.6초, 최소 12초).
+- **입장 안전·어글 반경·던전 확장** (`src/dungeon/entry_safety_v49.js` 신규) — 입장 유예 **2.0초**(플레이어 공격 또는 1.6m 이동 시 즉시 해제) · 스폰 안전 반경 **6.5m** · 어글(감지) 반경 전사 **6.5** · 악마 **7.0** · 챔피언 **8.0** · 궁수 **8.5** · 보스 **12.0**(반경 밖 몹은 제자리 대기, 맞으면 즉시 어글) · 아군 AI 는 깨어난(`en.aggro`) 적만 교전. 던전 1층 18×14→**26×19**(18마리 유지·초입 4→중반 8→안쪽 정예 6) · 2층 22×9.5→**32×14**(24마리·서/중앙/동 8씩) · 3층 17.5×15→**26×21**(11스폰 유지) · 야외 3종 15×11.5→**20×15**(14/16/18마리 유지·입구 안전존 비움). 경계·충돌·길찾기·카메라 클램프·미니맵 좌표가 모두 같은 `cfg.bounds` 기준.
+  - DOT HOLD 보완: `EntrySafety.updateEntryGate(dt)` 를 `updateEnemies()` 루프 내부(마리 수만큼 호출)에서 `update(dt)` 의 플레이어 이동 직후·적 루프 진입 전 **tick당 정확히 1회**로 이동 + 60fps 부동소수 잔차 정규화 → 1마리·24마리 모두 119프레임(1.983s) 유지 → 120프레임(2.0s) 해제.
+- **PC/모바일 상단 HP/MP 바 상시 표시 + 하단 중복 구슬 제거** — `.dg-mhud{display:none}` 제거 → 데스크톱에서도 `아셀` 초상화 옆 HP/MP 바 항상 표시(상단바 42px 아래 `top:calc(48px + safe-top)` · `left:calc(12px + safe-left)` · `width:206px`; 데스크톱 `.dg-party` top 64→108, `.dg-tut` left 148·top 108 로 비켜 겹침 0). 하단 `dgHpOrb`/`dgMpOrb`/`dgHpFill`/`dgHpNum`/`dgMpFill`/`dgMpNum` DOM·`onHud` 갱신·`els` 참조 삭제 + `.dg-orb{display:none !important}` 공통 가드.
+- **성능 — 마커 rect·블로커 캐시 무효화 보강** — `invalidateMarkerRects(reason)` 로 text/class(`near`·`talk`)/resize/orientation/`visualViewport`/safe-area 변경 시 즉시 캐시 무효화(text 변경 시 `_mH/_mAt` 리셋) · `v87CollectMarkerBlockers()` 는 정적 HUD 블로커만 120ms 캐시하고 움직이는 `.dg-vlabel` rect 는 `v87CollectDynamicLabelBlockers()` 로 매 프레임 실측 · `src/dungeon/marker_lifecycle_v49.js`(신규) 싱글톤 attach/detach(리스너 4 + observer 1, `#dungeon` 루트 subtree 로 범위 축소), 100회 enter/leave 누수 0.
+- **테스트**: 신규 `qa/test_mobile_ios_hud_fix.js`(**147**) · 기존 `test_v87_ui_overlap.js`(17) · `test_v88_qa_hotfix.js`(43) · `test_act1_story_cinematics_v49.js`(15) 갱신. `test_v88_qa_hotfix.js` 의 캐시 버전 확인 1줄은 이후 버전 호환을 위해 "88 이상"으로 완화.
+
+### 함께 `main`에 반영된 병합 (v88 이후 · 본편 배선 아님)
+- **#597 멀티룸 던전 구조 v9.0 설계** (`e1ab604`) — `src/dungeon/dungeon_layout_v90.js`(1,686줄): 3층(카타콤·순환 회랑·잿불 대성당) 멀티룸 구조·쿼터뷰 컷어웨이/벽 뒤 몹 실루엣 독립 설계 모듈 + `qa/test_dungeon_layout_v90.js`(656줄) + `docs/DUNGEON_LAYOUT_V90.md`.
+- **ASTRA GPU 4종 + GPU 통합 QA** — #582 `astra_ao_webgl_v1.mjs`(bounded WebGL AO·depth-normal) · #583 `astra_periodic_material_webgl_v1.mjs`(주기 WebGL2 재질 디테일) · #584 `astra_ssr_webgl_v1.mjs`(bounded perspective SSR) · #585 `astra_volume_webgl_v1.mjs`(depth-clipped WebGL2 볼류메트릭) · #587 `astra_gpu_integration_qa_v1.mjs`(4-셰이더 브라우저 픽스처 러너). 전부 독립 모듈·QA 이며 본편 셰이더 파이프라인에는 미배선.
+- **MUSE #532 Dark Muse v4.2.2/v4.2.3 브리지 검증 레이어** (`ffe69b7`) — `src/rpg/dark_muse_bridge_verification_v49.js` + `qa/test_dark_muse_bridge_verification_v49.js`(33/33).
+
+### 검증
+- Node: `test_mobile_ios_hud_fix.js` **147/147** · `test_v87_ui_overlap.js` **17/17** · `test_v88_qa_hotfix.js` **43/43** · `test_act1_story_cinematics_v49.js` **15/15** · `test_dungeon_layout_v90.js` **3700/3700** · `test_dark_muse_bridge_verification_v49.js` **33/33** · `test_darkchoco_v49_bridge.js` **36/36** · `test_darkchoco_v85_wiring.js` 60/60 · `test_darkchoco_v86_wiring.js` 92/92 · `test_darkchoco_v87_wiring.js` 36/36 · 기존 Node QA `qa/test_*.js`+`qa/rpg_*_test.js` **257파일 실패 0** · `qa/test_*.mjs` **71파일 PASS** · `lint_modules.py` 신규 0(기존 6건 `rpg/block_factory_generator_v49.js` 동일)
+- 라이브 실부팅 스모크(`?v=89` — https://sky1856.github.io/Us-stock-chart/medieval-guild/?v=89) 및 실화면 캡처 3장은 배포 후 PR #1 `CHOCO LIVE` 댓글과 `/workspace/downloads/live-v89-*.png` 로 보고.
+
+### 참고 (남은 한계)
+- iPhone/PC 실기기 GPU FPS(평균/1% low)·frame time p95/p99·CPU/GPU 메모리·발열/스로틀링 **미검증** — 헤드리스 Chromium(SwiftShader)만 실행 가능.
+- ASTRA GPU 4종(#582~#585·#587)·#597 멀티룸 설계·MUSE #532 검증 레이어는 `main` 병합만 확인했고 본편 배선은 하지 않음.
+- 3D 방패 부유·검은 바디슈트·보스 저폴리(M8), 전환 로딩(M1), 1막 게임성 보완(M9/M10, PR #590)은 이번 범위 밖(미수정).
+
+---
+
 ## v88 — 2026-12-23 · 태그 `darksalt-v88`
 
 **캐시 버전**: `main.js?v=88` · **통합 PR**: [#586](https://github.com/sky1856/Us-stock-chart/pull/586) (merge `5afd146` 2026-12-23T11:45:19Z) · 기준선 `main` `8e08ccb`(v87 + ASTRA #577~#581 병합분)
