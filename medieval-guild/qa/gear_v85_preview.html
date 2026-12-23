@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>《다크 솔트》 ?v=85 다종 갑옷·두건 디테일 보강 — BEFORE(v83 원통) vs AFTER(v85 다층 흉갑)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05060a; overflow: hidden; width: 100%; height: 100%; }
+  #view { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; display: block; }
+  #hud { position: absolute; inset: 0; pointer-events: none;
+    font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #f1e7d3; }
+  .sheetTitle { position: absolute; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 10px #000, 0 0 26px rgba(0,0,0,.95);
+    color: #f6e6c2; font-size: 30px; line-height: 1.1; }
+  .sheetTitle small { display: block; font-size: 13.5px; font-weight: 500; color: #cbb994; margin-top: 5px; letter-spacing: 0; }
+  .panelFrame { position: absolute; border: 1px solid rgba(214,176,96,.34); box-shadow: inset 0 0 70px rgba(0,0,0,.55); }
+  .panelFrame.after { border-color: rgba(231,186,88,.6); }
+  .panelFrame.before { border-color: rgba(140,150,170,.4); }
+  .tileHead { position: absolute; padding: 5px 10px 4px; background: linear-gradient(180deg, rgba(8,8,11,.9), rgba(8,8,11,.45));
+    border-left: 3px solid #d9b25f; color: #f8e7bd; font-size: 13.5px; font-weight: 800; text-shadow: 0 1px 5px #000; }
+  .tileHead.before { border-left-color: #8b93a6; color: #dde2ee; }
+  .tileHead small { display: block; font-size: 10.5px; font-weight: 500; color: #b9a98c; margin-top: 1px; }
+  .tileCap { position: absolute; padding: 5px 10px 4px; background: linear-gradient(180deg, rgba(8,8,11,.92), rgba(8,8,11,.6));
+    border-left: 3px solid #e0b55a; color: #fdecc4; font-size: 13px; font-weight: 800; text-shadow: 0 1px 5px #000; }
+  .tileCap small { display: block; font-size: 10.5px; font-weight: 500; color: #c6b591; margin-top: 2px; line-height: 1.35; }
+  .bandBox { position: absolute; border: 1px solid rgba(214,176,96,.28); background: linear-gradient(180deg, rgba(14,12,10,.9), rgba(8,8,10,.94)); }
+  .colTitle { position: absolute; font-size: 14.5px; font-weight: 800; color: #f9d98a; text-shadow: 0 1px 4px #000; }
+  .colTitle .n { display: inline-block; width: 20px; height: 20px; line-height: 20px; text-align: center; border-radius: 50%;
+    margin-right: 6px; background: radial-gradient(circle at 35% 30%, #f3cf74, #986a1c); color: #1b1206; font-size: 11.5px; font-weight: 900; }
+  .colBody { position: absolute; font-size: 11px; line-height: 1.5; color: #d7cbb4; }
+  .colBody b { color: #ffe6ae; font-weight: 700; }
+  .colBody .hi { color: #ffd27a; }
+  .foot { position: absolute; left: 0; right: 0; bottom: 0; height: 22px; line-height: 22px; padding: 0 22px;
+    background: rgba(5,6,9,.94); border-top: 1px solid rgba(214,176,96,.26); font-size: 10.5px; color: #bdae92;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kpi { position: absolute; padding: 3px 8px; border-radius: 4px; background: rgba(8,8,11,.78); border: 1px solid rgba(214,176,96,.3);
+    font-size: 10.5px; color: #d8c8a8; text-shadow: 0 1px 3px #000; }
+  .kpi b { color: #ffe1a0; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+<script src="../tools/darkchoco-v4/vendor/GLTFLoader.r147.js"></script>
+<script src="../tools/darkchoco-v4/vendor/SkeletonUtils.r147.js"></script>
+<script type="importmap">
+{ "imports": { "three": "../vendor/three/three.module.min.js", "three/addons/": "../vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hud"></div>
+<script type="module">
+import { createGLBAssetLibrary } from '../src/dungeon/darkchoco_glb_loader_v48.js';
+import { createUALAssetKit } from '../src/dungeon/ual_pbr_face_hair_v48.js';
+import { createGeomKit } from '../src/dungeon/ual_pbr_geometry_v48.js';
+import { createUALHeroV49, createLegendCapeTextureV49 } from '../src/dungeon/ual_hero_v49.js';
+import { registerGearDetailV2 } from '../src/dungeon/gear_detail_v2.js';
+import { registerGearVarietyV83, V83_BLOCK, GEAR_V85_RENDER_BUDGET } from '../src/dungeon/gear_variety_v83.js';
+import { registerGearVarietyV83 as registerBeforeV83, V83_BLOCK as V83_BLOCK_BEFORE } from './gear_v85_ref/gear_variety_v83_before.js';
+
+const D85 = window.__D85 = {
+  ready: false, error: null, consoleErrors: [], shots: 0,
+  renderCompare: null, renderCloseup: null, testContract: null, measure: null, triTable: null, meta: null,
+};
+const DEG = Math.PI / 180;
+const W = () => window.innerWidth, H = () => window.innerHeight;
+
+/* ── 시트 레이아웃(1920×1080 CSS px) ── */
+const LAY = {
+  compare: {
+    head: { y: 78, h: 402 }, rows: [78, 490],
+    cols: [20, 490, 960, 1430], w: 460,
+    band: { x: 20, y: 898, w: 1880, h: 158 },
+  },
+  closeup: {
+    cols: [20, 337, 654, 971, 1288, 1605], w: 305,
+    rows: [78, 536], h: 440,
+    band: { x: 20, y: 984, w: 1880, h: 70 },
+  },
+};
+
+const hud = document.getElementById('hud');
+const hudClear = () => { hud.innerHTML = ''; };
+function addEl(className, html, x, y, w) {
+  const d = document.createElement('div'); d.className = className; d.innerHTML = html;
+  d.style.left = x + 'px'; d.style.top = y + 'px'; if (w) d.style.width = w + 'px';
+  hud.appendChild(d); return d;
+}
+function addFrame(x, y, w, h, cls) {
+  const d = document.createElement('div'); d.className = 'panelFrame ' + (cls || '');
+  d.style.left = x + 'px'; d.style.top = y + 'px'; d.style.width = (w - 2) + 'px'; d.style.height = (h - 2) + 'px';
+  hud.appendChild(d); return d;
+}
+
+function makeEnvEquirect(THREE) {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+  const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 512);
+  grd.addColorStop(0.0, '#232f45'); grd.addColorStop(0.42, '#3f4550'); grd.addColorStop(0.52, '#4c463c');
+  grd.addColorStop(0.62, '#1d1712'); grd.addColorStop(1.0, '#090807');
+  g.fillStyle = grd; g.fillRect(0, 0, 1024, 512);
+  let rad = g.createRadialGradient(250, 140, 10, 250, 140, 240);
+  rad.addColorStop(0, 'rgba(255,236,200,0.72)'); rad.addColorStop(0.35, 'rgba(255,214,160,0.30)'); rad.addColorStop(1, 'rgba(255,214,160,0)');
+  g.fillStyle = rad; g.fillRect(0, 0, 1024, 512);
+  rad = g.createRadialGradient(760, 170, 8, 760, 170, 220);
+  rad.addColorStop(0, 'rgba(160,200,255,0.55)'); rad.addColorStop(0.4, 'rgba(120,160,230,0.20)'); rad.addColorStop(1, 'rgba(120,160,230,0)');
+  g.fillStyle = rad; g.fillRect(0, 0, 1024, 512);
+  rad = g.createRadialGradient(560, 330, 10, 560, 330, 260);
+  rad.addColorStop(0, 'rgba(255,140,70,0.22)'); rad.addColorStop(1, 'rgba(255,140,70,0)');
+  g.fillStyle = rad; g.fillRect(0, 0, 1024, 512);
+  const tex = new THREE.CanvasTexture(c);
+  tex.mapping = THREE.EquirectangularReflectionMapping; tex.encoding = THREE.sRGBEncoding;
+  return tex;
+}
+
+window.addEventListener('error', (e) => { D85.consoleErrors.push('ERR ' + (e.message || e)); });
+window.addEventListener('unhandledrejection', (e) => { D85.consoleErrors.push('REJ ' + String((e.reason && e.reason.stack) || e.reason)); });
+
+(async function boot() {
+  try {
+    const THREE = window.THREE;
+    if (!THREE || THREE.REVISION !== '147') throw new Error('THREE r147 global missing');
+    if (typeof THREE.GLTFLoader !== 'function') throw new Error('THREE.GLTFLoader missing');
+    if (!THREE.SkeletonUtils || typeof THREE.SkeletonUtils.clone !== 'function') throw new Error('THREE.SkeletonUtils missing');
+
+    const canvas = document.getElementById('view');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(window.devicePixelRatio || 1);
+    renderer.setSize(W(), H(), false);
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.92;
+    renderer.shadowMap.enabled = new URLSearchParams(location.search).get('shadows') !== '0';
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x05060a);
+    scene.fog = new THREE.FogExp2(0x05060a, 0.032);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = makeEnvEquirect(THREE);
+    scene.environment = pmrem.fromEquirectangular(envTex).texture;
+    envTex.dispose(); pmrem.dispose();
+
+    scene.add(new THREE.HemisphereLight(0x8ea6cc, 0x221a12, 0.28));
+    const key = new THREE.DirectionalLight(0xfff0d8, 1.8); key.position.set(-3.4, 5.6, 5.2); key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048); key.shadow.camera.left = -3; key.shadow.camera.right = 3; key.shadow.camera.top = 3.5; key.shadow.camera.bottom = -1.5;
+    key.shadow.camera.near = 0.5; key.shadow.camera.far = 18; const _q = new URLSearchParams(location.search); key.shadow.bias = parseFloat(_q.get('bias') || '-0.002'); key.shadow.normalBias = parseFloat(_q.get('nbias') || '0.07');
+    scene.add(key); scene.add(key.target); key.target.position.set(0, 1.1, 0);
+    const fill = new THREE.DirectionalLight(0x9db6e6, 0.5); fill.position.set(4.6, 2.4, 3.8); scene.add(fill);
+    const rim = new THREE.DirectionalLight(0xffc890, 1.05); rim.position.set(2.6, 3.8, -4.6); scene.add(rim);
+    const rim2 = new THREE.DirectionalLight(0x7fa2e8, 0.62); rim2.position.set(-4.2, 2.6, -3.4); scene.add(rim2);
+    const backFill = new THREE.DirectionalLight(0xdfe8ff, 0.55); backFill.position.set(-1.6, 3.2, -5.0); scene.add(backFill);
+
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(18, 72), new THREE.MeshStandardMaterial({ color: 0x030407, roughness: 0.96, metalness: 0.02, envMapIntensity: 0.03 }));
+    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+    const daisG = new THREE.Group(); scene.add(daisG);
+    const daisMat = new THREE.MeshStandardMaterial({ color: 0x0f1015, roughness: 0.68, metalness: 0.3, envMapIntensity: 0.3 });
+    const dais = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.5, 0.035, 56), daisMat); dais.position.y = 0.0175; dais.receiveShadow = true; daisG.add(dais);
+    const daisTop = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.44, 0.012, 56), new THREE.MeshStandardMaterial({ color: 0x090a0f, roughness: 0.55, metalness: 0.35, envMapIntensity: 0.35 })); daisTop.position.y = 0.041; daisTop.receiveShadow = true; daisG.add(daisTop);
+    const ringMark = new THREE.Mesh(new THREE.TorusGeometry(0.435, 0.008, 8, 80), new THREE.MeshStandardMaterial({ color: 0xb5822a, metalness: 1.0, roughness: 0.32, emissive: 0x3a2206, emissiveIntensity: 0.5 }));
+    ringMark.rotation.x = Math.PI / 2; ringMark.position.y = 0.047; daisG.add(ringMark);
+
+    /* ── UAL 에셋 키트 + GLB ── */
+    const kit = await createUALAssetKit(THREE, '../assets/models/ual-pbr/');
+    const lib = createGLBAssetLibrary(THREE, THREE.GLTFLoader, THREE.SkeletonUtils, { baseUrl: '../assets/models/cc0/' });
+    await lib.preload(['ual_standard']);
+    const gltf = await new Promise((res, rej) => new THREE.GLTFLoader().load('../assets/models/cc0/ual_standard.glb', res, undefined, rej));
+    const clips = gltf.animations || [];
+    const G = createGeomKit(THREE);
+    D85.meta = { clips: clips.length, ual: 'ual_standard.glb' };
+
+    const kitB = Object.assign({}, kit); kitB.__gearRegistry = null; kitB.__v83MatSet = null; // BEFORE 모듈은 별도 레지스트리
+
+    function wireHero(hero, regFn, capeTex) {
+      registerGearDetailV2({ THREE, G, kit: hero.kitRef, registry: hero.kitRef.__gearRegistry });
+      regFn({ THREE, G, kit: hero.kitRef, registry: hero.kitRef.__gearRegistry });
+      hero.root.position.set(0, 0.046, 0);
+      scene.add(hero.root);
+      if (hero.cape && hero.cape.material) {
+        const cm = hero.cape.material;
+        cm.map = capeTex; cm.color = new THREE.Color(0xffffff);
+        cm.roughness = 0.86; cm.metalness = 0.12; cm.envMapIntensity = 0.5;
+        cm.emissive = new THREE.Color(0x2a1602); cm.emissiveIntensity = 0.42; cm.needsUpdate = true;
+      }
+      hero.setPose('Idle_Loop', 0.30);
+      hero.update(0);
+    }
+    const heroA = createUALHeroV49(THREE, lib, clips, kit, { cls: 'warrior', headMode: 'separate', grade: 'common', showHelm: false, autoEquip: true });
+    heroA.kitRef = kit;
+    wireHero(heroA, registerGearVarietyV83, createLegendCapeTextureV49(THREE, 'warrior'));
+    const heroB = createUALHeroV49(THREE, lib, clips, kitB, { cls: 'warrior', headMode: 'separate', grade: 'common', showHelm: false, autoEquip: true });
+    heroB.kitRef = kitB;
+    wireHero(heroB, registerBeforeV83, createLegendCapeTextureV49(THREE, 'warrior'));
+    heroA.root.visible = false; heroB.root.visible = false;
+    scene.updateMatrixWorld(true);
+
+    /* ── 세트 정의 ── */
+    const SETS = {
+      cloth: { armor: 'traveler_cloth', helm: 'leather_hood', shield: 'round_wooden', weapon: null, gloves: 'gloves_cloth', boots: 'boots_cloth', label: '일반 세트' },
+      leather: { armor: 'leather_vest', helm: 'iron_pot_helm', shield: 'iron_rim_buckler', weapon: 'holy_light_mace', gloves: 'gloves_leather', boots: 'boots_leather', label: '가죽 조끼' },
+      chain: { armor: 'chainmail', helm: 'iron_pot_helm', shield: 'infantry_tower', weapon: 'holy_light_mace', gloves: 'gloves_steel_gauntlet', boots: 'boots_steel_greaves', label: '사슬 갑옷' },
+      plate: { armor: 'arden_plate', helm: 'viking_horn_helm', shield: 'infantry_tower', weapon: 'holy_light_mace', gloves: 'gloves_steel_gauntlet', boots: 'boots_steel_greaves', label: '희귀 판금' },
+      rune: { armor: 'rune_light', helm: 'rune_circlet', shield: 'spiked_rune', weapon: 'holy_light_mace', gloves: 'gloves_steel_gauntlet', boots: 'boots_steel_greaves', label: '희귀 룬' },
+      gold: { armor: 'sanctuary_gold', helm: 'legendary_crown', shield: 'immortal_aegis', weapon: 'lightning_staff', gloves: 'gloves_rune_gauntlet', boots: 'boots_rune_greaves', label: '전설 성소' },
+      visor: { armor: 'leather_vest', helm: 'sanctuary_visor_helm', shield: 'sanctuary_kite', weapon: 'holy_light_mace', gloves: 'gloves_leather', boots: 'boots_leather', label: '성소 바이저' },
+    };
+
+    function applySet(hero, B, set) {
+      for (const slot of ['helm', 'chest', 'belt', 'shoulderL', 'shoulderR', 'weaponR', 'offhandL', 'gauntletL', 'gauntletR', 'greaveL', 'greaveR']) hero.detachBlock(slot);
+      hero.attachBlock('helm', B.helm[set.helm]); hero.setShowHelm(true);
+      hero.attachBlock('chest', B.armor[set.armor]);
+      hero.attachBlock('belt', 'warrior_belt_gd2');
+      hero.attachBlock('shoulderL', B.shoulderL[set.armor]);
+      hero.attachBlock('shoulderR', B.shoulderR[set.armor]);
+      if (set.shield) hero.attachBlock('offhandL', B.shield[set.shield]);
+      if (set.weapon) hero.attachBlock('weaponR', B.weapon[set.weapon]); else hero.attachBlock('weaponR', 'longsword');
+      hero.attachBlock('gauntletL', B.glovesL[set.gloves]); hero.attachBlock('gauntletR', B.glovesR[set.gloves]);
+      hero.attachBlock('greaveL', B.bootsL[set.boots]); hero.attachBlock('greaveR', B.bootsR[set.boots]);
+      if (!hero.slots.cape) hero.attachBlock('cape', 'cloth_cape_v49');
+      for (const slot of ['cape', 'helm']) { /* reveal */ }
+      if (hero.cape && hero.cape.mesh) hero.cape.mesh.visible = true;
+      if (hero.enchant && hero.enchant.setVisible) hero.enchant.setVisible(false);
+      if (hero.trail && hero.trail.mesh) hero.trail.mesh.visible = false;
+      hero.root.updateMatrixWorld(true);
+    }
+
+    const camera = new THREE.PerspectiveCamera(22, 1, 0.03, 80);
+    function scissorRender(cam, x, y, w, h, clearHex) {
+      const glY = H() - (y + h);
+      renderer.setScissorTest(true);
+      renderer.setScissor(x, glY, w, h);
+      renderer.setViewport(x, glY, w, h);
+      renderer.setClearColor(clearHex === undefined ? 0x07080d : clearHex, 1);
+      renderer.clear();
+      renderer.render(scene, cam);
+    }
+    function simCape(hero, steps) {
+      if (!hero.cape || !hero.cape.chain) return;
+      for (let i = 0; i < (steps || 60); i++) hero.cape.chain.update(1 / 60, { wind: [0.42, 0.06, -0.46], velocity: [0.10, 0, -0.06], gustScale: 1.0 });
+      scene.updateMatrixWorld(true);
+    }
+    function poseHero(hero, yaw) {
+      hero.root.visible = true; hero.root.rotation.y = yaw || 0;
+      hero.setPose('Idle_Loop', 0.30);
+      hero.update(0.016);
+      scene.updateMatrixWorld(true);
+      simCape(hero, 70);
+      hero.root.updateMatrixWorld(true);
+    }
+
+    function frameFull(hero, rect, yaw, cam) {
+      poseHero(hero, yaw);
+      const box = new THREE.Box3().setFromObject(hero.root), sp = new THREE.Vector3();
+      hero.bones['DEF-spine003'].getWorldPosition(sp);
+      const cy = (box.min.y + box.max.y) / 2, cx = sp.x, cz = sp.z;
+      const aspect = rect.w / rect.h, th = Math.tan(22 * DEG / 2) * 0.90, tw = th * aspect;
+      let distV = 1, distH = 1;
+      for (const px of [box.min.x, box.max.x]) for (const py of [box.min.y, box.max.y]) for (const pz of [box.min.z, box.max.z]) {
+        const dx = Math.abs(px - cx), dy = Math.abs(py - cy), dz = cz - pz;
+        distV = Math.max(distV, dz + dy / th); distH = Math.max(distH, dz + dx / tw);
+      }
+      const dist = Math.max(distV, Math.min(distH, distV * 1.25));
+      cam.fov = 22; cam.aspect = aspect; cam.up.set(0, 1, 0);
+      cam.position.set(cx, cy, cz + dist); cam.lookAt(cx, cy, cz); cam.updateProjectionMatrix();
+      return cam;
+    }
+
+    /* apples to apples: before/after 같은 카메라를 쓰도록 AFTER 로 프레이밍한 카메라를 그대로 쓴다 */
+    function pairFull(rect, setKey, yaw) {
+      const set = SETS[setKey];
+      applySet(heroA, V83_BLOCK, set); applySet(heroB, V83_BLOCK_BEFORE, set);
+      const cam = frameFull(heroA, rect, yaw, new THREE.PerspectiveCamera(22, 1, 0.03, 80));
+      return cam;
+    }
+
+    /* ══════════ 비교 시트 — downloads/v85-gear-detail-compare.png ══════════ */
+    D85.renderCompare = function () {
+      hudClear(); heroA.root.visible = false; heroB.root.visible = false; daisG.visible = true; ground.visible = true;
+      renderer.setScissorTest(false); renderer.setViewport(0, 0, W(), H()); renderer.setClearColor(0x05060a, 1); renderer.clear();
+      addEl('sheetTitle', '◆ 《다크 솔트》 ?v=85 다종 갑옷·두건 디테일 보강 — BEFORE / AFTER (앞·뒤)<span><small>?v=83 원통형 가슴통·매끈한 반구 두건 → ?v=85 다층 곡면 흉갑(흉판·복판·폴드·메달리온·리벳·금속 림) · 아치 개구부·천 주름·어깨 카울 두건</small></span>', 22, 12, 1760);
+
+      const rows = [
+        { setKey: 'cloth', y: LAY.compare.rows[0], title: '① 일반 세트 — 가죽 두건 · 여행자 천옷(천 스커트/플래킷) · 원형 나무방패 · 녹슨 철검' },
+        { setKey: 'plate', y: LAY.compare.rows[1], title: '② 희귀 판금 세트 — 뿔투구 · 아르덴 판금(다층 고딕 흉갑) · 보병 타워실드 · 성광 철퇴' },
+      ];
+      const views = [
+        { yaw: -0.50, tag: 'BEFORE · 정면', sub: '?v=83 원통 가슴통 · 반구 두건', who: 'B', cls: 'before' },
+        { yaw: -0.50, tag: 'AFTER · 정면', sub: '?v=85 다층 흉갑 · 아치 두건', who: 'A', cls: 'after' },
+        { yaw: Math.PI - 0.55, tag: 'BEFORE · 후면', sub: '?v=83 등판·두건 뒷면', who: 'B', cls: 'before' },
+        { yaw: Math.PI - 0.55, tag: 'AFTER · 후면', sub: '?v=85 등판·척추 리지·두건 솔기/카울', who: 'A', cls: 'after' },
+      ];
+      for (const row of rows) {
+        for (let i = 0; i < 4; i++) {
+          const v = views[i], x = LAY.compare.cols[i], w = LAY.compare.w, h = LAY.compare.head.h;
+          const set = SETS[row.setKey];
+          heroA.root.visible = false; heroB.root.visible = false;
+          applySet(heroA, V83_BLOCK, set); applySet(heroB, V83_BLOCK_BEFORE, set);
+          const hero = v.who === 'A' ? heroA : heroB;
+          hero.root.visible = true;
+          const cam = frameFull(hero, { w, h }, v.yaw, camera);
+          scissorRender(cam, x, row.y, w, h, 0x06070c);
+          addFrame(x, row.y, w, h, v.cls);
+          addEl('tileHead ' + v.cls, v.tag + '<small>' + v.sub + '</small>', x + 8, row.y + 8, w - 60);
+        }
+        addEl('kpi', '<b>' + row.title.split(' — ')[0] + '</b> ' + row.title.split(' — ')[1], 26, row.y - 6, 1700).style.top = (row.y - 24) + 'px';
+      }
+      // 하단 설명 밴드
+      const B = LAY.compare.band;
+      addEl('bandBox', '', B.x, B.y, B.w).style.height = (B.h - 2) + 'px';
+      const cols = [
+        ['갑옷', '원통 → 다층 곡면 흉갑', '한 덩어리 배럴(둥근 원통+원판 엠블럼) → <b>흉판 → 복판 → 폴드 라메 3겹</b> 겹침.<br>중심 능선·<b>금속 림 2단</b>·리벳·<b>사자/태양 메달리온</b>·고르제 목판금.<br>실루엣별 천 주름·가죽 끈·사슬 결·룬 셰브런·황금 필리그리.'],
+        ['두건', '반구 → 아치 개구부·천 주름', '매끈한 반구 돔 → <b>이마 위 아치로 닫히는 개구부</b>·뒤통수 피크.<br><b>롤 바인딩 + 놋쇠 리벳</b>·정수리→뒷목 중심 솔기·고인 천 주름선.<br><b>2겹 어깨 카울</b>(DEF-spine003 분리) + 브로치, 턱 밑으로 내린 턱끈.'],
+        ['견갑', '구형 캡 → 겹침 라메', '반구 캡+링 → <b>겹침 라메 2~3겹(폴드런)</b> + 캡 돔.<br>실루엣별 재질·능선·리벳·룬선·금빛 날개 크레스트.<br>캡 쪽은 어깨 관절 토러스로 경계 마감.'],
+        ['경량', '렌더 예산 재정의·모바일 LOD', 'desktop: gd2 실측(흉갑 23.9k·견갑 10.4k/쪽·투구 21k) 기준 <b>1/2·1/3·1/4</b> 예산.<br><b>mobile LOD</b>(셸·장식 세그먼트 축소) 별도 — desktop 대비 <b>≈40%</b>.<br>rimQuad 중복·seam 림 제거 · 법선 불일치 0 · 방패/망토 무수정.'],
+      ];
+      const cw = (B.w - 24) / 4;
+      for (let i = 0; i < 4; i++) {
+        const cx = B.x + 16 + i * cw;
+        addEl('colTitle', '<span class="n">' + (i + 1) + '</span>' + cols[i][0] + ' — ' + cols[i][1], cx, B.y + 12, cw - 16);
+        addEl('colBody', cols[i][2], cx, B.y + 40, cw - 18);
+        if (i > 0) { const sep = document.createElement('div'); sep.style.cssText = 'position:absolute;left:' + (cx - 10) + 'px;top:' + (B.y + 14) + 'px;width:1px;height:' + (B.h - 30) + 'px;background:rgba(214,176,96,.22)'; hud.appendChild(sep); }
+      }
+      addEl('foot', '《다크 솔트》 ?v=85 다종 갑옷·두건 디테일 보강 비교 · BEFORE: ?v=83 gear_variety_v83.js(원통 흉갑) · AFTER: ?v=85 gear_variety_v83.js(다층 흉갑·아치 두건·겹침 견갑) · UAL 7등신 + gd2 벨트/망토 · three.js r147 · 1920×1080 @2x', 0, 0).style.top = (H() - 22) + 'px';
+      D85.shots += 1;
+      return true;
+    };
+
+    /* ══════════ 클로즈업 시트 — downloads/v85-gear-detail-closeup.png ══════════ */
+    D85.renderCloseup = function () {
+      hudClear(); ground.visible = false; daisG.visible = false;
+      renderer.setScissorTest(false); renderer.setViewport(0, 0, W(), H()); renderer.setClearColor(0x05060a, 1); renderer.clear();
+      addEl('sheetTitle', '◆ ?v=85 디테일 클로즈업 — BEFORE(위) / AFTER(아래) · 두건 · 6종 갑옷 흉갑<span><small>두건 아치·천 주름 · 천옷 주름/플래킷 · 가죽 끈 여밈 · 사슬 라메 · 룬 셰브런 룬선 · 아르덴 고딕 판금 · 성소 황금 태양 메달리온</small></span>', 22, 12, 1820);
+
+      const cols = [
+        { setKey: 'cloth', focus: 'head', cap: '① 가죽 두건 — 아치 개구부·롤 바인딩·피크·천 주름·어깨 카울' },
+        { setKey: 'cloth', focus: 'chest', cap: '② 여행자 천옷 — 스쿱 넥·세로 주름·플래킷 끈·로프·자락' },
+        { setKey: 'leather', focus: 'chest', cap: '③ 가죽 조끼 — V넥·X자 끈 여밈·복부 띠·조임 벨트·폴드 스커트' },
+        { setKey: 'chain', focus: 'chest', cap: '④ 사슬 갑옷 — 사슬 가슴판·겹침 라메 3겹·사슬 스커트' },
+        { setKey: 'rune', focus: 'chest', cap: '⑤ 룬 경갑 — 각진 셰브런 판·룬 발광선·다이아 룬석' },
+        { setKey: 'gold', focus: 'chest', cap: '⑥ 성소 황금 갑옷 — 다층 판금·태양 메달리온·필리그리·루비' },
+      ];
+      for (let r = 0; r < 2; r++) {
+        const who = r === 0 ? 'B' : 'A';
+        for (let i = 0; i < cols.length; i++) {
+          const c = cols[i], x = LAY.closeup.cols[i], y = LAY.closeup.rows[r], w = LAY.closeup.w, h = LAY.closeup.h;
+          const set = SETS[c.setKey];
+          heroA.root.visible = false; heroB.root.visible = false;
+          applySet(heroA, V83_BLOCK, set); applySet(heroB, V83_BLOCK_BEFORE, set);
+          const heroA_ = who === 'A' ? heroA : heroB; heroA_.root.visible = true;
+          const O = D85._opts || {};
+          if (O.noHelm) { heroA_.detachBlock('helm'); heroA_.setShowHelm(false); }
+          if (O.noCape) { heroA_.detachBlock('cape'); }
+          if (O.noBody) { heroA_.skinned.visible = false; }
+          if (O.noShoulder) { heroA_.detachBlock('shoulderL'); heroA_.detachBlock('shoulderR'); }
+          const yaw = c.focus === 'head' ? -0.62 : -0.50;
+          poseHero(heroA_, yaw);
+          const cam = new THREE.PerspectiveCamera(24, w / h, 0.03, 30);
+          const vTmp = new THREE.Vector3();
+          if (c.focus === 'head') {
+            heroA_.bones['DEF-head'].getWorldPosition(vTmp);
+            const target = new THREE.Vector3(vTmp.x, vTmp.y + 0.045, vTmp.z + 0.012);
+            cam.position.set(target.x + 0.16, target.y + 0.05, target.z + 0.74);
+            cam.lookAt(target);
+          } else {
+            heroA_.bones['DEF-spine003'].getWorldPosition(vTmp);
+            const target = new THREE.Vector3(vTmp.x, vTmp.y + 0.085, vTmp.z + 0.01);
+            cam.position.set(target.x - 0.20, target.y + 0.06, target.z + 1.36);
+            cam.lookAt(target);
+          }
+          scissorRender(cam, x, y, w, h, 0x07080d);
+          addFrame(x, y, w, h, r === 0 ? 'before' : 'after');
+          if (r === 0) addEl('tileHead before', 'BEFORE · ?v=83', x + 6, y + 6, 150);
+          else addEl('tileHead', 'AFTER · ?v=85', x + 6, y + 6, 150);
+        }
+      }
+      addEl('tileHead', '▲ BEFORE — ?v=83 원통 가슴통·반구 두건·구형 견갑', 24, LAY.closeup.rows[0] - 22, 700).style.top = (LAY.closeup.rows[0] - 22) + 'px';
+      addEl('tileHead', '▼ AFTER — ?v=85 다층 곡면 흉갑·아치 두건·겹침 견갑', 24, LAY.closeup.rows[1] - 20, 700);
+      const caps = cols.map((c, i) => c.cap);
+      const B = LAY.closeup.band;
+      addEl('bandBox', '', B.x, B.y, B.w).style.height = (B.h - 2) + 'px';
+      const cw = (B.w - 24) / 6;
+      for (let i = 0; i < caps.length; i++) addEl('tileCap', caps[i], B.x + 12 + i * cw, B.y + 10, cw - 14).style.background = 'transparent';
+      addEl('foot', '《다크 솔트》 ?v=85 디테일 클로즈업 · BEFORE: ?v=83 gear_variety_v83.js · AFTER: ?v=85 gear_variety_v83.js · UAL 7등신 + gd2 벨트/ClothChainV49 망토 · three.js r147 · 1920×1080 @2x', 0, 0).style.top = (H() - 22) + 'px';
+      ground.visible = true; daisG.visible = true;
+      D85.shots += 1;
+      return true;
+    };
+
+    /* ══════════ DOT 리뷰 #7957511458 보완 시트 — downloads/v85-gear-detail-fixed.png ══════════ */
+    D85.renderFixed = function () {
+      hudClear(); heroA.root.visible = false; heroB.root.visible = false; daisG.visible = true; ground.visible = true;
+      renderer.setScissorTest(false); renderer.setViewport(0, 0, W(), H()); renderer.setClearColor(0x05060a, 1); renderer.clear();
+      const lodT = D85.lodTable();
+      const audit = D85.geomAudit();
+      const B = GEAR_V85_RENDER_BUDGET;
+      const prevK = kit.__gearLod, prevW = window.__V85_GEAR_LOD__;
+      const LAF = { cols: [20, 650, 1280], w: 610, rows: [84, 478], h: 382, band: { x: 20, y: 874, w: 1880, h: 150 } };
+      addEl('sheetTitle', '◆ ?v=85 DOT 리뷰 보완 — BEFORE(v83) / AFTER desktop / AFTER mobile LOD<span><small>rimQuad 2중 삼각형·seam 림 제거 · 림 법선 정면 보정 · 실측 gd2 기준 렌더 예산 재정의 + 모바일 LOD 분리</small></span>', 22, 12, 1860);
+      const rows = [
+        { setKey: 'cloth', title: '① 일반 — 여행자 천옷 · 가죽 두건' },
+        { setKey: 'gold', title: '② 전설 — 성소 황금 흉갑 · 전설 왕관' },
+      ];
+      const labels = [
+        { who: 'B', tag: 'BEFORE · ?v=83', cls: 'before' },
+        { who: 'A', tag: 'AFTER · ?v=85 desktop', cls: 'after' },
+        { who: 'M', tag: 'AFTER · ?v=85 mobile LOD', cls: 'after' },
+      ];
+      for (let r = 0; r < rows.length; r++) {
+        const row = rows[r], set = SETS[row.setKey], yRow = LAF.rows[r];
+        setGearLod('desktop');
+        heroA.root.visible = false; heroB.root.visible = false;
+        applySet(heroA, V83_BLOCK, set); applySet(heroB, V83_BLOCK_BEFORE, set);
+        const cam = frameFull(heroA, { w: LAF.w, h: LAF.h }, -0.50, new THREE.PerspectiveCamera(22, 1, 0.03, 80));
+        heroA.root.visible = false;
+        for (let c = 0; c < 3; c++) {
+          const lb = labels[c], x = LAF.cols[c];
+          heroA.root.visible = false; heroB.root.visible = false;
+          if (lb.who === 'B') {
+            setGearLod('desktop');
+            applySet(heroB, V83_BLOCK_BEFORE, set);
+            heroB.root.visible = true; poseHero(heroB, -0.50);
+          } else {
+            setGearLod(lb.who === 'M' ? 'mobile' : 'desktop');
+            applySet(heroA, V83_BLOCK, set);
+            heroA.root.visible = true; poseHero(heroA, -0.50);
+          }
+          scissorRender(cam, x, yRow, LAF.w, LAF.h, 0x06070c);
+          addFrame(x, yRow, LAF.w, LAF.h, lb.cls);
+          addEl('tileHead ' + lb.cls, lb.tag + '<small>' + row.title + '</small>', x + 8, yRow + 8, LAF.w - 60);
+        }
+        addEl('kpi', '<b>' + row.title + '</b>', 26, yRow - 24, 1700);
+      }
+      kit.__gearLod = prevK; if (prevW === undefined) delete window.__V85_GEAR_LOD__; else window.__V85_GEAR_LOD__ = prevW;
+      setGearLod('desktop'); applySet(heroA, V83_BLOCK, SETS.cloth); applySet(heroB, V83_BLOCK_BEFORE, SETS.cloth);
+      const BND = LAF.band;
+      addEl('bandBox', '', BND.x, BND.y, BND.w).style.height = (BND.h - 2) + 'px';
+      let dSumChest = 0, mSumChest = 0, dSumSet = 0, mSumSet = 0;
+      const maxDeskChest = Math.max(...ARMOR_KEYS.map((k) => lodT.desktop.armors[k].chest.tris));
+      const maxDeskSh = Math.max(...ARMOR_KEYS.map((k) => lodT.desktop.armors[k].shoulderL.tris));
+      for (const key of ARMOR_KEYS) {
+        const d = lodT.desktop.armors[key], m = lodT.mobile.armors[key];
+        const dS = d.chest.tris + d.shoulderL.tris + d.shoulderR.tris + d.hood.tris;
+        const mS = m.chest.tris + m.shoulderL.tris + m.shoulderR.tris + m.hood.tris;
+        dSumChest += d.chest.tris; mSumChest += m.chest.tris; dSumSet += dS; mSumSet += mS;
+      }
+      const aud = audit.total;
+      const colsTxt = [
+        ['rimQuad 보완', '법선 불일치 <b>' + aud.desktop.mismatch + ' / ' + aud.mobile.mismatch + '</b> · 중복 삼각형 <b>' + aud.desktop.dup + ' / ' + aud.mobile.dup + '</b><br>desktop / mobile · 6종 흉갑·견갑·두건 전체 감사'],
+        ['desktop 예산(실측 gd2 기준)', '흉갑 ≤ ' + B.desktop.chest + ' · 견갑/쪽 ≤ ' + B.desktop.shoulder + ' · 두건 ≤ ' + B.desktop.hood + ' · 세트 ≤ ' + B.desktop.set + '<br>실측 최대 흉갑 ' + maxDeskChest + ' · 견갑 ' + maxDeskSh + ' · 두건 ' + lodT.desktop.helms.leather_hood.tris],
+        ['mobile LOD 예산', '흉갑 ≤ ' + B.mobile.chest + ' · 견갑/쪽 ≤ ' + B.mobile.shoulder + ' · 두건 ≤ ' + B.mobile.hood + ' · 세트 ≤ ' + B.mobile.set + '<br>실측 비율 세트 ' + Math.round((mSumSet / dSumSet) * 100) + '% · 흉갑 ' + Math.round((mSumChest / dSumChest) * 100) + '% (desktop 대비)'],
+      ];
+      const cw = (BND.w - 24) / 3;
+      for (let i = 0; i < 3; i++) {
+        const cx = BND.x + 14 + i * cw;
+        addEl('colTitle', '<span class="n">' + (i + 1) + '</span>' + colsTxt[i][0], cx, BND.y + 12, cw - 16);
+        addEl('colBody', colsTxt[i][1], cx, BND.y + 40, cw - 18);
+        if (i > 0) { const sep = document.createElement('div'); sep.style.cssText = 'position:absolute;left:' + (cx - 8) + 'px;top:' + (BND.y + 14) + 'px;width:1px;height:' + (BND.h - 30) + 'px;background:rgba(214,176,96,.22)'; hud.appendChild(sep); }
+      }
+      addEl('foot', '《다크 솔트》 ?v=85 DOT 리뷰 #7957511458 보완 비교 · BEFORE ?v=83 gear_variety_v83 · AFTER ?v=85 desktop / mobile LOD · 실측 카운트 · three.js r147 · 1920×1080 @2x', 0, 0).style.top = (H() - 22) + 'px';
+      D85.shots += 1;
+      return true;
+    };
+
+    /* ══════════ 측정·계약 검증 ══════════ */
+    function slotTris(hero, slot) {
+      let meshes = 0, tris = 0, mats = new Set();
+      const groups = [];
+      hero.root.traverse((n) => { if (n.isGroup && n.userData && n.userData.slot === slot && n.userData.blockId) groups.push(n); });
+      for (const g0 of groups) g0.traverse((n) => {
+        if (!n.isMesh) return;
+        meshes += 1; const g = n.geometry;
+        tris += Math.round((g.index ? g.index.count : g.attributes.position.count) / 3);
+        if (n.material) mats.add(n.material.name || 'x');
+      });
+      return { meshes, tris, mats: mats.size };
+    }
+    D85.measure = function () {
+      const H0 = heroA.anchors.head;
+      // 바인드 포즈 스키니드 메시 정점으로 몸통 실루엣(높이별 반지름) 실측 — 토르소 프로파일 검증용
+      const body = [];
+      try {
+        const sk = heroA.skinned || (heroA.skinnedMeshes && heroA.skinnedMeshes[0]);
+        const pa = sk.geometry.attributes.position;
+        const bands = {};
+        const tmp = new THREE.Vector3();
+        for (let i = 0; i < pa.count; i += 3) {
+          tmp.fromBufferAttribute(pa, i);
+          const y = tmp.y; if (y < 0.80 || y > 1.60) continue;
+          const k = Math.round(y * 100) / 100;
+          if (!bands[k]) bands[k] = { y: k, hx: 0, hzF: 0, hzB: 0, n: 0 };
+          const b = bands[k];
+          const ax = Math.abs(tmp.x); if (ax > b.hx) b.hx = ax;
+          if (tmp.z > b.hzF) b.hzF = tmp.z; if (-tmp.z > b.hzB) b.hzB = tmp.z;
+          b.n++;
+        }
+        for (const k of Object.keys(bands).map(Number).sort((a, b2) => a - b2)) if (bands[k].n > 12) body.push(bands[k]);
+      } catch (e) { body.push({ err: String(e) }); }
+      return {
+        head: H0, spine3: heroA.anchors.bone['DEF-spine003'], hips: heroA.anchors.bone['DEF-hips'],
+        armL: heroA.anchors.armL.s, armR: heroA.anchors.armR.s,
+        legLk: heroA.anchors.legL.k, legLa: heroA.anchors.legL.a,
+        heightTop: heroA.anchors.head.maxY, heightMin: heroA.anchors.head.minY, body,
+      };
+    };
+    const ARMOR_KEYS = ['traveler_cloth', 'leather_vest', 'chainmail', 'arden_plate', 'rune_light', 'sanctuary_gold'];
+    const HELM_KEYS = ['leather_hood', 'iron_pot_helm', 'viking_horn_helm', 'sanctuary_visor_helm', 'rune_circlet', 'legendary_crown'];
+    function setGearLod(lod) {
+      kit.__gearLod = lod;
+      window.__V85_GEAR_LOD__ = lod;
+      return lod;
+    }
+    D85.setGearLod = setGearLod;
+    D85.lodTable = function () {
+      const out = { desktop: { armors: {}, helms: {} }, mobile: { armors: {}, helms: {} } };
+      const prevK = kit.__gearLod, prevW = window.__V85_GEAR_LOD__;
+      for (const lod of ['desktop', 'mobile']) {
+        setGearLod(lod);
+        for (const key of ARMOR_KEYS) {
+          applySet(heroA, V83_BLOCK, { armor: key, helm: 'leather_hood', shield: 'round_wooden', weapon: null, gloves: 'gloves_cloth', boots: 'boots_cloth' });
+          out[lod].armors[key] = { chest: slotTris(heroA, 'chest'), shoulderL: slotTris(heroA, 'shoulderL'), shoulderR: slotTris(heroA, 'shoulderR'), hood: slotTris(heroA, 'helm') };
+        }
+        for (const hid of HELM_KEYS) {
+          applySet(heroA, V83_BLOCK, Object.assign({}, SETS.cloth, { helm: hid }));
+          out[lod].helms[hid] = slotTris(heroA, 'helm');
+        }
+      }
+      kit.__gearLod = prevK; if (prevW === undefined) delete window.__V85_GEAR_LOD__; else window.__V85_GEAR_LOD__ = prevW;
+      applySet(heroA, V83_BLOCK, SETS.cloth);
+      return out;
+    };
+    D85.auditSlot = function (hero, slot) {
+      const out = { meshes: 0, tris: 0, mismatch: 0, dup: 0, degen: 0 };
+      const groups = [];
+      hero.root.traverse((n) => { if (n.isGroup && n.userData && n.userData.slot === slot && n.userData.blockId) groups.push(n); });
+      const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), ab = new THREE.Vector3(), ac = new THREE.Vector3(), fn = new THREE.Vector3(), vn = new THREE.Vector3();
+      const seen = new Map();
+      for (const g0 of groups) g0.traverse((m) => {
+        if (!m.isMesh) return;
+        const geo = m.geometry, pa = geo.attributes.position, na = geo.attributes.normal, idx = geo.index;
+        const nTri = Math.round((idx ? idx.count : pa.count) / 3);
+        out.meshes += 1; out.tris += nTri;
+        for (let t = 0; t < nTri; t++) {
+          const i0 = idx ? idx.getX(t * 3) : t * 3, i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+          a.fromBufferAttribute(pa, i0); b.fromBufferAttribute(pa, i1); c.fromBufferAttribute(pa, i2);
+          ab.subVectors(b, a); ac.subVectors(c, a); fn.crossVectors(ab, ac);
+          if (fn.lengthSq() < 1e-20) { out.degen += 1; continue; }
+          fn.normalize();
+          if (na) {
+            let bad = false;
+            for (const ii of [i0, i1, i2]) { vn.fromBufferAttribute(na, ii); if (vn.lengthSq() > 1e-12 && fn.dot(vn) < -0.01) { bad = true; break; } }
+            if (bad) out.mismatch += 1;
+          }
+          const key = [[a.x, a.y, a.z], [b.x, b.y, b.z], [c.x, c.y, c.z]].map((p) => p.map((v) => Math.round(v * 20000) / 20000).join(',')).sort().join('|');
+          seen.set(key, (seen.get(key) || 0) + 1);
+        }
+      });
+      for (const v of seen.values()) if (v > 1) out.dup += (v - 1);
+      return out;
+    };
+    D85.geomAudit = function () {
+      const out = { desktop: { armors: {}, helms: {} }, mobile: { armors: {}, helms: {} }, total: { desktop: { tris: 0, mismatch: 0, dup: 0, degen: 0 }, mobile: { tris: 0, mismatch: 0, dup: 0, degen: 0 } } };
+      const prevK = kit.__gearLod, prevW = window.__V85_GEAR_LOD__;
+      for (const lod of ['desktop', 'mobile']) {
+        setGearLod(lod);
+        for (const key of ARMOR_KEYS) {
+          applySet(heroA, V83_BLOCK, { armor: key, helm: 'leather_hood', shield: 'round_wooden', weapon: null, gloves: 'gloves_cloth', boots: 'boots_cloth' });
+          const row = { chest: D85.auditSlot(heroA, 'chest'), shoulderL: D85.auditSlot(heroA, 'shoulderL'), shoulderR: D85.auditSlot(heroA, 'shoulderR'), hood: D85.auditSlot(heroA, 'helm') };
+          out[lod].armors[key] = row;
+          for (const k of Object.keys(row)) { out.total[lod].tris += row[k].tris; out.total[lod].mismatch += row[k].mismatch; out.total[lod].dup += row[k].dup; out.total[lod].degen += row[k].degen; }
+        }
+      }
+      kit.__gearLod = prevK; if (prevW === undefined) delete window.__V85_GEAR_LOD__; else window.__V85_GEAR_LOD__ = prevW;
+      applySet(heroA, V83_BLOCK, SETS.cloth);
+      return out;
+    };
+    D85.triTable = function () {
+      const out = { after: {}, before: {} };
+      for (const key of ['traveler_cloth', 'leather_vest', 'chainmail', 'arden_plate', 'rune_light', 'sanctuary_gold']) {
+        const set = { armor: key, helm: 'leather_hood', shield: 'round_wooden', weapon: null, gloves: 'gloves_cloth', boots: 'boots_cloth' };
+        applySet(heroA, V83_BLOCK, set); applySet(heroB, V83_BLOCK_BEFORE, set);
+        out.after[key] = { chest: slotTris(heroA, 'chest'), shoulderL: slotTris(heroA, 'shoulderL'), shoulderR: slotTris(heroA, 'shoulderR'), helm_hood: slotTris(heroA, 'helm') };
+        out.before[key] = { chest: slotTris(heroB, 'chest'), shoulderL: slotTris(heroB, 'shoulderL'), shoulderR: slotTris(heroB, 'shoulderR'), helm_hood: slotTris(heroB, 'helm') };
+      }
+      out.helms = {};
+      for (const hid of ['leather_hood', 'iron_pot_helm', 'viking_horn_helm', 'sanctuary_visor_helm', 'rune_circlet', 'legendary_crown']) {
+        const set = Object.assign({}, SETS.cloth, { helm: hid });
+        applySet(heroA, V83_BLOCK, set); applySet(heroB, V83_BLOCK_BEFORE, set);
+        out.helms[hid] = { after: slotTris(heroA, 'helm'), before: slotTris(heroB, 'helm') };
+      }
+      return out;
+    };
+
+    D85.testContract = function () {
+      setGearLod('desktop');
+      const out = { ok: true, checks: [] };
+      const add = (name, ok, detail) => { out.checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : (typeof detail === 'string' ? detail : JSON.stringify(detail)) }); if (!ok) out.ok = false; };
+      // 1) 6종 갑옷 + 견갑 + 두건 전부 attach 성공 (AFTER)
+      let attachOk = true; const perSet = {};
+      for (const key of ['traveler_cloth', 'leather_vest', 'chainmail', 'arden_plate', 'rune_light', 'sanctuary_gold']) {
+        try {
+          applySet(heroA, V83_BLOCK, { armor: key, helm: 'leather_hood', shield: 'round_wooden', weapon: null, gloves: 'gloves_cloth', boots: 'boots_cloth' });
+          const st = { chest: heroA.slots.chest, sh: heroA.slots.shoulderL, helm: heroA.slots.helm, belt: heroA.slots.belt, cape: heroA.slots.cape };
+          perSet[key] = st;
+          if (st.chest !== V83_BLOCK.armor[key] || st.sh !== V83_BLOCK.shoulderL[key] || st.helm !== V83_BLOCK.helm.leather_hood) attachOk = false;
+        } catch (e) { attachOk = false; perSet[key] = 'ERR ' + String(e && e.message || e); }
+      }
+      add('v85: 6종 갑옷(흉갑+견갑 L/R+두건) 전부 attach 성공', attachOk, perSet);
+      // 2) 삼각형 예산 — QQQ2 가설 예산(900/600 등) 대신 실제 gd2 장비 실측 기준으로 재정의한
+      //    GEAR_V85_RENDER_BUDGET(desktop) + 별도 mobile LOD 를 LOD 별 실측으로 회귀 검증한다.
+      const tt = D85.triTable();
+      const lodT = D85.lodTable();
+      const audit = D85.geomAudit();
+      const B = GEAR_V85_RENDER_BUDGET;
+      let deskOk = true, mobOk = true, lodOrderOk = true; const budgetRows = {};
+      for (const key of ARMOR_KEYS) {
+        const d = lodT.desktop.armors[key], m = lodT.mobile.armors[key];
+        const dSet = d.chest.tris + d.shoulderL.tris + d.shoulderR.tris + d.hood.tris;
+        const mSet = m.chest.tris + m.shoulderL.tris + m.shoulderR.tris + m.hood.tris;
+        if (d.chest.tris > B.desktop.chest || d.shoulderL.tris > B.desktop.shoulder || d.shoulderR.tris > B.desktop.shoulder || d.hood.tris > B.desktop.hood || dSet > B.desktop.set) deskOk = false;
+        if (m.chest.tris > B.mobile.chest || m.shoulderL.tris > B.mobile.shoulder || m.shoulderR.tris > B.mobile.shoulder || m.hood.tris > B.mobile.hood || mSet > B.mobile.set) mobOk = false;
+        if (!['chest', 'shoulderL', 'shoulderR', 'hood'].every((s) => m[s].tris < d[s].tris)) lodOrderOk = false;
+        budgetRows[key] = {
+          desktop: 'chest ' + d.chest.tris + ' / sh ' + d.shoulderL.tris + ' / hood ' + d.hood.tris + ' / set ' + dSet,
+          mobile: 'chest ' + m.chest.tris + ' / sh ' + m.shoulderL.tris + ' / hood ' + m.hood.tris + ' / set ' + mSet,
+          mobilePct: Math.round((mSet / dSet) * 100) + '%',
+        };
+      }
+      add('v85: 렌더 예산(desktop) — 실측 gd2 기준(흉갑≤' + B.desktop.chest + '·견갑≤' + B.desktop.shoulder + '·두건≤' + B.desktop.hood + '·세트≤' + B.desktop.set + ')', deskOk, budgetRows);
+      add('v85: 렌더 예산(mobile LOD) — 흉갑≤' + B.mobile.chest + '·견갑≤' + B.mobile.shoulder + '·두건≤' + B.mobile.hood + '·세트≤' + B.mobile.set, mobOk, budgetRows);
+      add('v85: LOD 분리 — 모든 세트에서 mobile < desktop (흉갑·견갑·두건)', lodOrderOk, budgetRows);
+      add('v85: 법선 불일치 0 (rimQuad 포함 전 삼각형, desktop+mobile)', audit.total.desktop.mismatch === 0 && audit.total.mobile.mismatch === 0, audit.total);
+      add('v85: 중복 삼각형 0 (rimQuad 2중 생성·wrapU/닫힌 seam 림 제거)', audit.total.desktop.dup === 0 && audit.total.mobile.dup === 0, audit.total);
+      add('v85: 퇴화 삼각형 0 (desktop+mobile)', audit.total.desktop.degen === 0 && audit.total.mobile.degen === 0, audit.total);
+      let sumA = 0, sumB = 0; for (const k of Object.keys(tt.after)) { sumA += tt.after[k].chest.tris; sumB += tt.before[k].chest.tris; }
+      // 중복 림 삼각형 제거로 정직한 삼각형 수가 줄어든 만큼(체인 6580 vs 6608 등) BEFORE 대비 ≥95% 허용
+      add('v85: AFTER 흉갑 6종 모두 BEFORE(원통)의 ≥95% + 합계 디테일 증가(≥1.3×)', Object.keys(tt.after).every((k) => tt.after[k].chest.tris >= tt.before[k].chest.tris * 0.95) && sumA >= sumB * 1.3, { sumAfter: sumA, sumBefore: sumB, ratio: +(sumA / sumB).toFixed(2) });
+      add('v85: 두건이 이전 대비 디테일 증가(삼각형 ≥ 1.9× — 중복 림 제거 후)', tt.helms.leather_hood.after.tris >= tt.helms.leather_hood.before.tris * 1.9, tt.helms.leather_hood);
+      // 3) 모든 투구 6종 attach + 리벳/촛같은 extras — helm block 모두 정상
+      let allHelm = true; const helmRows = {};
+      for (const hid of Object.keys(tt.helms)) {
+        try { applySet(heroA, V83_BLOCK, Object.assign({}, SETS.cloth, { helm: hid })); helmRows[hid] = heroA.slots.helm + ' ' + slotTris(heroA, 'helm').tris; if (!heroA.slots.helm) allHelm = false; } catch (e) { allHelm = false; helmRows[hid] = 'ERR ' + e.message; }
+      }
+      add('v85: 투구 6종 attach 성공', allHelm, helmRows);
+      // 4) 방패 방향 · 망토 불변 확인 (블록 ID·업 = gd2/v83 그대로)
+      applySet(heroA, V83_BLOCK, SETS.gold);
+      add('v85: ?v=81 방패/망토 경로 유지 — 방패 블록·망토(ClothChainV49) 부착 확인', heroA.slots.offhandL === V83_BLOCK.shield.immortal_aegis && heroA.slots.cape === 'cloth_cape_v49', { offhandL: heroA.slots.offhandL, cape: heroA.slots.cape });
+      // 5) 3직업 모두 v85 빌더가 예외 없이 등록됨 (registry 확인)
+      const regClasses = ['warrior', 'archer', 'mage'].every((c) => kit.__gearRegistry[c] && kit.__gearRegistry[c].chest && kit.__gearRegistry[c].chest['v83_armor_arden_plate'] && kit.__gearRegistry[c].helm && kit.__gearRegistry[c].helm['v83_helm_leather_hood']);
+      add('v85: warrior·archer·mage 레지스트리 전부 등록', regClasses, {});
+      out.tris = tt;
+      out.lod = lodT;
+      out.audit = audit;
+      out.budgets = GEAR_V85_RENDER_BUDGET;
+      return out;
+    };
+
+    D85.diag = function () {
+      applySet(heroA, V83_BLOCK, SETS.gold); applySet(heroB, V83_BLOCK_BEFORE, SETS.gold);
+      const out = { slotStats: {} };
+      for (const [tag, hero] of [['after', heroA], ['before', heroB]]) {
+        const st = {};
+        const groups = [];
+        hero.root.traverse((n) => { if (n.isGroup && n.userData && n.userData.slot && n.userData.blockId) groups.push(n); });
+        for (const g of groups) {
+          const slot = g.userData.slot;
+          if (slot !== 'chest' && slot !== 'shoulderL' && slot !== 'helm') continue;
+          g.traverse((m) => {
+            if (!m.isMesh) return;
+            const pa = m.geometry.attributes.position;
+            const idx = m.geometry.index;
+            const nTri = (idx ? idx.count : pa.count) / 3;
+            let inward = 0, outward = 0, degen = 0, absY = 0;
+            const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), ab = new THREE.Vector3(), ac = new THREE.Vector3(), nrm = new THREE.Vector3(), cen = new THREE.Vector3(), rad = new THREE.Vector3();
+            const step = Math.max(1, Math.floor(nTri / 4000));
+            for (let t = 0; t < nTri; t += step) {
+              const i0 = idx ? idx.getX(t * 3) : t * 3, i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+              a.fromBufferAttribute(pa, i0); b.fromBufferAttribute(pa, i1); c.fromBufferAttribute(pa, i2);
+              ab.subVectors(b, a); ac.subVectors(c, a); nrm.crossVectors(ab, ac);
+              if (nrm.lengthSq() < 1e-16) { degen++; continue; }
+              cen.copy(a).add(b).add(c).multiplyScalar(1 / 3);
+              rad.set(cen.x, 0, cen.z).normalize();
+              const d = nrm.normalize().dot(rad);
+              if (d > 0.15) outward++; else if (d < -0.15) inward++; else absY++;
+            }
+            const nm = (m.material && m.material.name) || 'unnamed';
+            const key = tag + ':' + slot + ':' + nm;
+            st[key] = { tris: Math.round(nTri), outward, inward, neutral: absY, side: m.material && m.material.side === THREE.DoubleSide ? 2 : m.material && m.material.side === THREE.BackSide ? 1 : 0 };
+          });
+        }
+        out.slotStats[tag] = st;
+      }
+      return out;
+    };
+    D85.setDoubleSide = function (on) {
+      for (const hero of [heroA, heroB]) hero.root.traverse((m) => { if (m.isMesh && m.material) { m.material.side = on ? THREE.DoubleSide : THREE.FrontSide; m.material.needsUpdate = true; } });
+      return true;
+    };
+    D85.rayTile = function (colIdx, px, py) {
+      // closeup gold(colIdx=5) 타일 카메라를 복제해 픽셀(타일 로컬 px,py ∈ 305×440)로 레이캐스트
+      const colsK = ['cloth', 'cloth', 'leather', 'chain', 'rune', 'gold'];
+      const set = SETS[colsK[colIdx]];
+      heroA.root.visible = false; heroB.root.visible = false;
+      applySet(heroA, V83_BLOCK, set);
+      heroA.root.visible = true;
+      poseHero(heroA, -0.50);
+      const w = 305, h = 440;
+      const cam = new THREE.PerspectiveCamera(24, w / h, 0.03, 30);
+      const vTmp = new THREE.Vector3(); heroA.bones['DEF-spine003'].getWorldPosition(vTmp);
+      const target = new THREE.Vector3(vTmp.x, vTmp.y + 0.085, vTmp.z + 0.01);
+      cam.position.set(target.x - 0.20, target.y + 0.06, target.z + 1.36); cam.lookAt(target); cam.updateMatrixWorld(true);
+      cam.updateProjectionMatrix();
+      const ndc = new THREE.Vector3((px / w) * 2 - 1, -((py / h) * 2 - 1), 0.5).unproject(cam);
+      const dir = ndc.sub(cam.position).normalize();
+      const rc = new THREE.Raycaster(cam.position.clone(), dir);
+      const hits = rc.intersectObjects(scene.children, true).filter((x) => x.object.isMesh && x.object.visible && x.distance < 4).slice(0, 6);
+      return hits.map((x) => {
+        let a = x.object, slot = null, bid = null; while (a) { if (a.userData && a.userData.slot) { slot = a.userData.slot; bid = a.userData.blockId; break; } a = a.parent; }
+        return { d: +x.distance.toFixed(3), slot, bid, mat: x.object.material && x.object.material.name, col: x.object.material && x.object.material.color ? x.object.material.color.getHexString() : null, pt: x.point.toArray().map((n) => +n.toFixed(3)) };
+      });
+    };
+    D85.renderCam = function (cam, x, y, w, h) { cam.aspect = w / h; cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); scissorRender(cam, x, y, w, h, 0x06070c); return true; };
+    D85._heroA = heroA; D85._heroB = heroB; D85._applySet = applySet; D85._SETS = SETS; D85._B = V83_BLOCK; D85._BB = V83_BLOCK_BEFORE; D85._scene = scene; D85._THREE = THREE;
+    D85.ready = true;
+  } catch (e) {
+    D85.error = String((e && e.stack) || e);
+  }
+})();
+</script>
+</body>
+</html>
