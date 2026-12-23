@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Device QA 대시보드 — 다크 솔트</title>
+<style>
+  :root{color-scheme:light dark;--line:#8886;--mut:#888;--ok:#1a7f37;--bad:#cf222e;--warn:#9a6700}
+  *{box-sizing:border-box} body{font-family:system-ui,sans-serif;margin:0 auto;padding:20px;max-width:960px;line-height:1.5}
+  h1{font-size:20px;margin:0 0 4px} .sub{color:var(--mut);font-size:13px;margin:0 0 16px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px} @media(max-width:700px){.grid{grid-template-columns:1fr}}
+  section{border:1px solid var(--line);border-radius:10px;padding:14px}
+  h2{font-size:15px;margin:0 0 8px} textarea{width:100%;height:200px;font-family:ui-monospace,monospace;font-size:12px;padding:8px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+  button{padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit;cursor:pointer;font-size:14px}
+  button.primary{font-weight:700} button:disabled{opacity:.45;cursor:default}
+  label.file{font-size:13px;color:var(--mut)}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
+  th,td{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  .badge{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
+  .pass{color:var(--ok)} .fail{color:var(--bad)} .unknown,.incomplete,.unverified-preview{color:var(--warn)}
+  #status{font-size:17px;font-weight:700} .note{font-size:13px;color:var(--mut)}
+  #reasons{font-size:13px;color:var(--mut);margin:6px 0 0;padding-left:18px}
+  #error{color:var(--bad);font-size:13px;min-height:1.2em}
+</style>
+</head>
+<body>
+<h1>Device QA 대시보드</h1>
+<p class="sub">승인 기준(policy)과 측정 결과(evidence)를 분리해 판정합니다. 미측정은
+<b>unknown</b>으로 표시되며 0으로 채우지 않습니다. 이 화면에 붙여넣거나 파일로 불러온
+JSON은 출처가 검증되지 않은 미리보기라서, 값만으로는 통과 상태가 표시되지 않고
+최종 승인(finalPass)도 아닙니다.</p>
+
+<div class="grid">
+  <section>
+    <h2>① 승인 기준 (policy JSON)</h2>
+    <textarea id="policy" spellcheck="false" maxlength="262144"
+      placeholder='{"id":"...","scenario":"...","device":"...","renderer":"...","minDurationMs":60000,"minSamples":300,"minCoverage":0.9,"metrics":[{"id":"frame.meanFps","unit":"fps","direction":"min","limit":50,"required":true}]}'></textarea>
+    <div class="row"><label class="file">JSON 파일 <input type="file" id="policyFile" accept=".json,application/json"></label></div>
+  </section>
+  <section>
+    <h2>② 측정 결과 (evidence JSON)</h2>
+    <textarea id="evidence" spellcheck="false" maxlength="262144"
+      placeholder='{"policyId":"...","scenario":"...","device":"...","renderer":"...","source":"unknown","durationMs":null,"samples":null,"coverage":null,"metrics":[{"id":"frame.meanFps","unit":"fps","value":null}]}'></textarea>
+    <div class="row"><label class="file">JSON 파일 <input type="file" id="evidenceFile" accept=".json,application/json"></label></div>
+  </section>
+</div>
+
+<div class="row">
+  <button class="primary" id="run" type="button">미리보기 판정</button>
+  <button id="template" type="button">빈 양식 넣기 (측정값 미입력)</button>
+  <button id="clear" type="button">비우기</button>
+  <button id="export" type="button" disabled>JSON 보고서 내보내기</button>
+  <button id="copy" type="button" disabled>보고서 복사</button>
+</div>
+<p class="note">합본 <code>{"policy":{...},"evidence":{...}}</code>를 어느 칸에 붙여넣어도 자동으로 분리합니다.
+각 입력은 262144자까지만 받습니다.</p>
+<p id="error" role="alert"></p>
+
+<section id="result" hidden>
+  <div id="status"></div>
+  <div class="note" id="summary"></div>
+  <ul id="reasons"></ul>
+  <table><thead><tr><th>지표</th><th>승인 기준</th><th class="num">측정 결과</th><th>상태</th></tr></thead>
+  <tbody id="rows"></tbody></table>
+</section>
+
+<script type="module">
+// 판정 로직은 인라인 사본을 두지 않는다: 코어/미리보기 모듈을 그대로 import한다.
+// 모든 사용자 입력은 preview 경로만 탄다(붙여넣은 JSON으로 통과 표시 불가).
+import { previewDeviceQaJson, MAX_JSON_CHARS } from '../src/dungeon/device_qa_web_preview_v1.mjs';
+import { parseInputText, createJsonExport, serializeDeviceQaReport } from '../src/dungeon/device_qa_report_v1.mjs';
+
+const $ = (id) => document.getElementById(id);
+let lastReport = null;
+
+const LABEL = {
+  'unverified-preview': '미검증 미리보기 (통과 아님)',
+  fail: '기준 미달',
+  incomplete: '미완료 · unknown 항목 있음',
+  invalid: '입력 오류',
+};
+const STATE = { pass: '통과', fail: '미달', unknown: 'unknown' };
+
+function cell(row, text, cls) {
+  const td = document.createElement('td');
+  td.textContent = text;
+  if (cls) td.className = cls;
+  row.append(td);
+  return td;
+}
+
+function render(report) {
+  lastReport = report;
+  $('result').hidden = false;
+  $('export').disabled = false;
+  $('copy').disabled = false;
+  $('status').textContent =
+    `상태: ${LABEL[report.status] || report.status} (source: ${report.source}, 주장된 source: ${report.claimedSource})`;
+  const s = report.summary;
+  $('summary').textContent =
+    `pass ${s.passed} · fail ${s.failed} · unknown(필수) ${s.missing} · unknown(선택) ${s.optionalMissing}`
+    + ' · attested: false · finalPass: false · mergeAllowed: false · preview: true';
+  const reasons = $('reasons');
+  reasons.replaceChildren();
+  for (const r of report.reasons) {
+    const li = document.createElement('li');
+    li.textContent = r;
+    reasons.append(li);
+  }
+  const body = $('rows');
+  body.replaceChildren();
+  if (!report.rows.length) {
+    const tr = document.createElement('tr');
+    cell(tr, '표시할 지표 없음 (입력 오류 사유 확인)', 'unknown');
+    body.append(tr);
+  }
+  for (const row of report.rows) {
+    const tr = document.createElement('tr');
+    cell(tr, `${row.label} (${row.id})${row.required ? ' *' : ''}`);
+    cell(tr, `${row.direction === 'min' ? '≥' : '≤'} ${row.limit} ${row.unit}`);
+    cell(tr, row.display, 'num');
+    const td = cell(tr, '');
+    const badge = document.createElement('span');
+    badge.className = `badge ${row.status}`;
+    badge.textContent = STATE[row.status] || row.status;
+    td.append(badge);
+  }
+}
+
+// 합본 JSON이면 두 칸으로 분리한다. 길이 검사는 파싱 전에 한다(bounded).
+function splitCombined() {
+  for (const id of ['policy', 'evidence']) {
+    const parsed = parseInputText($(id).value);
+    if (parsed.ok && parsed.combined) {
+      if (parsed.policy !== null) $('policy').value = JSON.stringify(parsed.policy, null, 2);
+      if (parsed.evidence !== null) $('evidence').value = JSON.stringify(parsed.evidence, null, 2);
+      return;
+    }
+  }
+}
+
+$('run').addEventListener('click', () => {
+  $('error').textContent = '';
+  splitCombined();
+  render(previewDeviceQaJson($('policy').value, $('evidence').value));
+});
+
+for (const [btn, ta] of [['policyFile', 'policy'], ['evidenceFile', 'evidence']]) {
+  $(btn).addEventListener('change', async (ev) => {
+    const file = ev.target.files[0];
+    if (!file) return;
+    if (file.size > MAX_JSON_CHARS) {
+      $('error').textContent = `파일이 너무 큽니다 (${file.size} bytes > ${MAX_JSON_CHARS}).`;
+      ev.target.value = '';
+      return;
+    }
+    $(ta).value = await file.text();
+  });
+}
+
+$('template').addEventListener('click', () => {
+  // 양식일 뿐 승인 기준이 아니며, 측정값은 전부 null(unknown)로 둔다.
+  $('policy').value = JSON.stringify({
+    id: 'device-qa-template', scenario: 'TODO-scenario', device: 'TODO-device',
+    renderer: 'TODO-renderer', minDurationMs: 60000, minSamples: 300, minCoverage: 0.9,
+    metrics: [
+      { id: 'frame.meanFps', label: 'Mean FPS', unit: 'fps', direction: 'min', limit: 50, required: true },
+      { id: 'frame.p95Ms', label: 'p95 frame', unit: 'ms', direction: 'max', limit: 20, required: true },
+      { id: 'timing.gpuMeanMs', label: 'GPU mean', unit: 'ms', direction: 'max', limit: 12, required: false },
+    ],
+  }, null, 2);
+  $('evidence').value = JSON.stringify({
+    policyId: 'device-qa-template', scenario: 'TODO-scenario', device: 'TODO-device',
+    renderer: 'TODO-renderer', source: 'unknown', durationMs: null, samples: null,
+    coverage: null,
+    metrics: [
+      { id: 'frame.meanFps', unit: 'fps', value: null },
+      { id: 'frame.p95Ms', unit: 'ms', value: null },
+      { id: 'timing.gpuMeanMs', unit: 'ms', value: null },
+    ],
+  }, null, 2);
+});
+
+$('clear').addEventListener('click', () => {
+  $('policy').value = '';
+  $('evidence').value = '';
+  $('error').textContent = '';
+  $('result').hidden = true;
+  $('export').disabled = true;
+  $('copy').disabled = true;
+  lastReport = null;
+});
+
+$('export').addEventListener('click', () => {
+  if (!lastReport) return;
+  const file = createJsonExport(lastReport);
+  const url = URL.createObjectURL(new Blob([file.content], { type: file.mimeType }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = file.filename;
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+$('copy').addEventListener('click', () => {
+  if (lastReport) navigator.clipboard?.writeText(serializeDeviceQaReport(lastReport));
+});
+</script>
+</body>
+</html>
