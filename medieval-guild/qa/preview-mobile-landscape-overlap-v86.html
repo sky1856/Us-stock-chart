@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>v86 가로 겹침 미리보기 — 844×390에서 열어주세요</title>
+<!-- 적용 대상 시트(실제 파일). 토글로 켜고 끄며 전/후 비교 -->
+<link id="v86" rel="stylesheet" href="../styles/mobile-landscape-overlap-v86.css">
+<style>
+  /* 재현용 베이스: 현행 dungeon.css 핵심값만 축약(우측 퀘스트 카드 상태) */
+  *{box-sizing:border-box} body{margin:0;background:#14100c;color:#f0e2c4;font-family:serif;overflow:hidden}
+  #dungeon{position:fixed;inset:0;background:radial-gradient(ellipse at 40% 60%,#3a2c1c,#14100c 70%)}
+  .dg-topbar{position:absolute;top:0;left:0;right:0;height:30px;background:rgba(6,7,11,.85);font-size:11px;padding:7px 10px;z-index:12}
+  .dg-minimap{position:absolute;right:4px;top:26px;width:66px;height:66px;border-radius:50%;border:2px solid #c9a44c;background:#0a0c10;z-index:9}
+  .dg-vlabels{position:absolute;inset:0;z-index:6;pointer-events:none;overflow:hidden}
+  .dg-vlabel{position:absolute;left:36%;top:52%;transform:translate(-50%,-100%);pointer-events:auto;display:flex;flex-direction:column;align-items:center;background:linear-gradient(180deg,rgba(70,48,18,.96),rgba(20,14,8,.94));border:1px solid #ffe09a;border-radius:4px;padding:2px 5px;color:#fff7e2;white-space:nowrap;cursor:pointer}
+  .dg-vlabel i{font-size:13px;font-style:normal;line-height:1}.dg-vlabel b{font-size:9px}.dg-vlabel em{display:none}
+  .dg-vlabel.near.talk::before{content:'💬 대화';position:absolute;left:50%;bottom:100%;transform:translateX(-50%);margin-bottom:4px;padding:2px 7px 3px;border-radius:10px;border:1px solid #ffd479;background:linear-gradient(180deg,#7a4a12,#2a1607);color:#fff3d0;font:800 10px/1 serif;white-space:nowrap;pointer-events:none}
+  .dg-v48-markers{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:6}
+  .marker{position:absolute;transform:translate(-50%,-50%);padding:1px 6px;border-radius:9px;background:rgba(6,8,14,.5);border:1px solid rgba(255,214,138,.4);color:#ffe9c4;font:600 11px/1.35 sans-serif;white-space:nowrap}
+  .dg-quest{position:absolute;right:4px;top:128px;z-index:9;width:118px;padding:3px 4px;background:linear-gradient(180deg,rgba(12,12,16,.8),rgba(8,8,12,.5));border:1px solid rgba(160,130,70,.45);border-left:2px solid #c9a44c}
+  .dg-q-head{display:flex;justify-content:space-between;align-items:center;font:700 9px/1.2 serif;color:#c9a54a}
+  .dg-q-toggle{width:16px;height:16px;padding:0;border:1px solid #5a5e6c;background:#14161c;color:#e0d6bc;cursor:pointer}
+  .dg-quest h3{font-size:9.5px;margin:1px 0 2px;color:#f0e4cc}.dg-q-list{list-style:none;margin:0;padding:0;font-size:7.5px;color:#cfc4aa}
+  #bar{position:fixed;left:8px;bottom:8px;z-index:99;display:flex;gap:6px;align-items:center;font:12px sans-serif}
+  #bar button{min-height:44px;padding:0 14px;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="dungeon">
+  <div class="dg-topbar">다크 솔트 · 거점 마을 (미리보기)</div>
+  <div class="dg-minimap"></div>
+  <!-- 거리 마커: dungeon3d.js 인라인 스타일 재현 -->
+  <div class="dg-v48-markers" aria-hidden="true">
+    <div class="marker" style="left:36%;top:38%">모닥불여관 · 4m</div>
+    <div class="marker" style="right:2%;top:140px;transform:none">심연 포탈 · 18m</div>
+  </div>
+  <div class="dg-vlabels">
+    <button type="button" class="dg-vlabel near talk"><i>🔥</i><b>모닥불 &amp; 여관</b><em>쉼터</em></button>
+  </div>
+  <section class="dg-quest" id="quest">
+    <div class="dg-q-head"><span>제1장 · 잿빛 길드</span><button type="button" class="dg-q-toggle" id="qToggle" aria-label="퀘스트 접기/펼치기">▾</button></div>
+    <h3>모닥불여관에서 쉬기</h3>
+    <ul class="dg-q-list"><li>여관 주인과 대화 (0/1)</li></ul>
+  </section>
+</div>
+<div id="bar">
+  <button type="button" id="toggle">v86 끄기 (전 상태 보기)</button>
+  <span id="vp"></span>
+</div>
+<script>
+  var link=document.getElementById('v86'),btn=document.getElementById('toggle');
+  btn.onclick=function(){link.disabled=!link.disabled;btn.textContent=link.disabled?'v86 켜기 (후 상태 보기)':'v86 끄기 (전 상태 보기)';};
+  document.getElementById('qToggle').onclick=function(){document.getElementById('quest').classList.toggle('is-open');};
+  function vp(){document.getElementById('vp').textContent=innerWidth+'×'+innerHeight+(innerHeight<=560&&innerWidth>innerHeight?' · v86 적용 구간':' · ⚠ 가로 844×390 등 높이 560 이하에서 확인');}
+  addEventListener('resize',vp);vp();
+</script>
+</body>
+</html>
