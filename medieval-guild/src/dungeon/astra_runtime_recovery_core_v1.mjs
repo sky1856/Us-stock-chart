@@ -18,7 +18,13 @@ export function createRecovery({threshold=3,cooldownMs=1000,clock=()=>performanc
     if(openedAt!==null&&t-openedAt<cooldownMs)return {ok:false,kind:'open'};
     try{
       const value=fn();
-      if(value!=null&&typeof value.then==='function')throw new TypeError('synchronous operation required');
+      const then=value==null?undefined:value.then;
+      if(typeof then==='function'){
+        // Observe unsupported async results so their rejection does not escape
+        // the breaker. Capture then once; this does not cancel async side effects.
+        Promise.resolve({then:(resolve,reject)=>Reflect.apply(then,value,[resolve,reject])}).catch(()=>{});
+        throw new TypeError('synchronous operation required');
+      }
       failures=0;openedAt=null;return {ok:true,value};
     }catch(error){
       failures=Math.min(threshold,failures+1);
