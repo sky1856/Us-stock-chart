@@ -11,6 +11,8 @@ import {
 } from '../src/dungeon/device_qa_report_v1.mjs';
 import { previewDeviceQaJson, previewDeviceQaText, toUiDto, STATUS_LABEL, ROW_LABEL }
   from '../src/dungeon/device_qa_web_preview_v1.mjs';
+import { normalizeAutoplay, mergeAutoplayWithCapture, previewAutoplayText,
+  captureIdentityFromProvenance, AUTOPLAY_SCHEMA } from '../src/dungeon/device_qa_autoplay_v1.mjs';
 import { createDeviceQaPolicy as createCanonicalPolicy }
   from '../src/dungeon/astra_device_qa_policy_v1.mjs';
 
@@ -299,6 +301,63 @@ function devqaReport(patch = {}) {
   ok(html.includes('darksalt.devqa.report.v1'), 'html mentions #635 export paste');
   ok(html.includes('provenance'), 'html shows provenance');
   ok(html.includes("source: 'unknown'") && html.includes('value: null'), 'template fabricates no measurements');
+}
+
+// --- 자동플레이 step + raw capture 병합 표시 (DOT 7997490773) ---
+{
+  const run = { schema: AUTOPLAY_SCHEMA, runId: 'run-1', attemptId: 'a1',
+    buildId: 'build-1', deviceId: 'dev-1', scenarioId: 'act1',
+    steps: [
+      { id: 'enter', index: 0, outcome: 'pass', receiptId: 'r0' },
+      { id: 'combat', index: 1, outcome: 'pass', receiptId: 'r1' },
+      { id: 'loot', index: 2, outcome: 'unknown' },
+    ] };
+  const cap = { runId: 'run-1', buildId: 'build-1', buildExact: true,
+    deviceId: 'dev-1', scenarioId: 'act1' };
+  const linked = mergeAutoplayWithCapture(run, cap);
+  eq(linked.link, 'linked-unverified', 'id match links unverified only');
+  ok(linked.attested === false && linked.finalPass === false
+    && linked.mergeAllowed === false, 'autoplay never attests');
+  eq(linked.summary.pass, 2, 'receipt pass counted as unverified complete');
+  eq(linked.rows[0].outcomeLabel.includes('통과·승인 아님'), true, 'honest step label');
+  eq(mergeAutoplayWithCapture(run, { ...cap, runId: 'run-2' }).link,
+    'identity-mismatch', 'run mismatch blocks merge');
+  eq(mergeAutoplayWithCapture(run, { ...cap, buildExact: false }).link,
+    'unlinked', 'non-exact build not linked');
+  eq(mergeAutoplayWithCapture(run, null).link, 'no-capture', 'no capture unknown');
+  const noReceipt = normalizeAutoplay({ ...run, steps: [
+    { id: 'enter', index: 0, outcome: 'pass' }] });
+  eq(noReceipt.rows[0].outcome, 'unknown', 'pass without receipt downgraded');
+  const gap = normalizeAutoplay({ ...run, steps: [
+    { id: 'loot', index: 2, outcome: 'pass', receiptId: 'r2' }] });
+  eq(gap.rows[0].outcome, 'blocked', 'index gap blocks later pass');
+  eq(gap.summary.gaps, 2, 'gap counted');
+  const conflict = normalizeAutoplay({ ...run, steps: [
+    { id: 'enter', index: 0, outcome: 'pass', receiptId: 'r0' },
+    { id: 'enter', index: 0, outcome: 'fail', receiptId: 'r0b' }] });
+  ok(conflict.rows.every((r) => r.outcome === 'blocked'), 'conflicting duplicate blocked');
+  const late = normalizeAutoplay({ ...run, steps: [
+    { id: 'enter', index: 0, outcome: 'fail', receiptId: 'r0' },
+    { id: 'combat', index: 1, outcome: 'pass', receiptId: 'r1' }] });
+  eq(late.rows[1].late, true, 'late pass after terminal isolated');
+  eq(late.summary.pass, 0, 'late pass not counted');
+  eq(normalizeAutoplay({ ...run, attested: true }).link, 'invalid', 'attested claim rejected');
+  eq(normalizeAutoplay({ ...run, steps: Array.from({ length: 129 },
+    (_, i) => ({ id: 's' + i, index: i % 128, outcome: 'unknown' })) }).link,
+    'invalid', 'step cap enforced, no truncation');
+  eq(previewAutoplayText('').link, 'absent', 'empty autoplay absent unknown');
+  eq(previewAutoplayText('{bad').link, 'invalid', 'bad json invalid');
+  eq(previewAutoplayText(JSON.stringify(run), cap).link, 'linked-unverified',
+    'text preview merges');
+  const provCap = captureIdentityFromProvenance(
+    { render: { runId: 'run-1' }, build: { value: 'build-1', exact: false } });
+  eq(mergeAutoplayWithCapture(run, provCap).link, 'unlinked',
+    'provenance non-exact build stays unlinked');
+  const html = readFileSync(new URL('../tools/device-qa-dashboard.html', import.meta.url), 'utf8');
+  ok(html.includes('device_qa_autoplay_v1.mjs') && html.includes('previewAutoplayText('),
+    'html renders autoplay via DTO');
+  ok(html.includes("'policy', 'evidence', 'autoplay'"),
+    'autoplay input change invalidates result');
 }
 
 console.log(`device_qa_consolidated_v1 QA: ${checks}/${checks} passed`);

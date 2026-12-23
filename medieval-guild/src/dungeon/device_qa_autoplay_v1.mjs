@@ -1,0 +1,222 @@
+// device_qa_autoplay_v1.mjs — 자동플레이 step 결과 + raw capture 병합 표시 DTO (v1.0)
+// DOT 7997490773: MUSE 몫은 #638 단일 대시보드에 step 결과와 raw capture 합치기.
+// CHOCO harness(실제 action/save 격리)와 ASTRA #643(실패/취소 증거 rehearsal)는
+// 이 모듈이 구현하지 않는다 — 여기는 표시·병합 계약만이다.
+// 원칙: 붙여넣은 JSON은 미검증이다. step pass 주장은 receipt 없으면 unknown 강등,
+// 동일 run 연결은 ID 일관성일 뿐 진위 증명이 아니므로 최대 linked-unverified,
+// attested/finalPass/mergeAllowed/authorized 항상 false, 전체 pass 표기 없음.
+import { assertBounded, MAX_JSON_CHARS } from './device_qa_report_v1.mjs';
+
+export const MODULE_ID = 'device_qa_autoplay_v1';
+export const MODULE_VERSION = '1.0.0';
+export const BLOCK_META = Object.freeze({
+  id: MODULE_ID, version: MODULE_VERSION, kind: 'pure',
+  deps: Object.freeze(['device_qa_report_v1']),
+});
+export const AUTOPLAY_SCHEMA = 'darksalt.autoplay.report.v1';
+export const MAX_STEPS = 128;
+export const STEP_OUTCOMES = Object.freeze(
+  ['pass', 'fail', 'unknown', 'timeout', 'cancelled', 'blocked']);
+export const STEP_LABEL = Object.freeze({
+  pass: '미검증 step 완료 (통과·승인 아님)',
+  fail: 'step 실패',
+  unknown: 'unknown',
+  timeout: 'timeout (blocked)',
+  cancelled: 'cancelled',
+  blocked: 'blocked',
+});
+export const LINK_LABEL = Object.freeze({
+  'linked-unverified': 'ID 일치 · 미검증 병합 (동일 run 증명 아님)',
+  unlinked: '연결 ID 부족 · unknown (추정 병합 안 함)',
+  'identity-mismatch': 'ID 불일치 · 병합 차단 (분리 표시)',
+  'no-capture': 'raw capture 없음 · unknown',
+  invalid: '입력 오류',
+  absent: '자동플레이 입력 없음 · unknown',
+});
+
+const str = (x) => typeof x === 'string' && x.length > 0 && x.length <= 128;
+const optStr = (x) => (str(x) ? x : null);
+const ms = (x) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : null);
+function own(o, k) {
+  if (!o || typeof o !== 'object') throw Error('object');
+  const d = Object.getOwnPropertyDescriptor(o, k);
+  if (!d || !Object.hasOwn(d, 'value')) throw Error('field:' + k);
+  return d.value;
+}
+function opt(o, k) {
+  if (!o || typeof o !== 'object') return undefined;
+  const d = Object.getOwnPropertyDescriptor(o, k);
+  if (!d) return undefined;
+  if (!Object.hasOwn(d, 'value')) throw Error('field:' + k);
+  return d.value;
+}
+const freeze = (o) => Object.freeze(o);
+
+const base = (link, reasons) => ({
+  schema: 'device-qa-autoplay-display/v1', module: MODULE_ID, version: MODULE_VERSION,
+  link, linkLabel: LINK_LABEL[link] || link,
+  attested: false, finalPass: false, mergeAllowed: false, authorized: false,
+  preview: true, identity: null, captureIdentity: null,
+  rows: freeze([]),
+  summary: freeze({ steps: 0, pass: 0, fail: 0, unknown: 0, timeout: 0,
+    cancelled: 0, blocked: 0, conflicts: 0, gaps: 0, late: 0 }),
+  reasons: freeze(reasons),
+});
+
+/** 자동플레이 보고서 정규화. 실패 시 link:'invalid' DTO (throw 없음). */
+export function normalizeAutoplay(raw) {
+  try {
+    assertBounded(raw);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('report');
+    if (own(raw, 'schema') !== AUTOPLAY_SCHEMA) throw Error('schema');
+    for (const k of ['attested', 'finalPass', 'mergeAllowed', 'authorized']) {
+      if (opt(raw, k) !== undefined && opt(raw, k) !== false) throw Error('claim:' + k);
+    }
+    const identity = freeze({
+      runId: optStr(opt(raw, 'runId')), attemptId: optStr(opt(raw, 'attemptId')),
+      buildId: optStr(opt(raw, 'buildId')), deviceId: optStr(opt(raw, 'deviceId')),
+      scenarioId: optStr(opt(raw, 'scenarioId')),
+    });
+    const rawSteps = own(raw, 'steps');
+    if (!Array.isArray(rawSteps)) throw Error('steps');
+    const n = own(rawSteps, 'length');
+    if (!Number.isSafeInteger(n) || n > MAX_STEPS) throw Error('steps-length');
+    const reasons = [];
+    const seen = new Map();
+    let conflicts = 0;
+    const rows = [];
+    for (let i = 0; i < n; i++) {
+      const s = own(rawSteps, String(i));
+      if (!s || typeof s !== 'object' || Array.isArray(s)) throw Error('step:' + i);
+      const id = own(s, 'id');
+      const index = own(s, 'index');
+      const claimed = own(s, 'outcome');
+      if (!str(id) || !Number.isSafeInteger(index) || index < 0 || index >= MAX_STEPS
+        || !STEP_OUTCOMES.includes(claimed)) throw Error('step-fields:' + i);
+      const receiptId = optStr(opt(s, 'receiptId'));
+      let outcome = claimed;
+      const rowReasons = [];
+      if (claimed === 'pass' && !receiptId) {
+        outcome = 'unknown'; rowReasons.push('pass-without-receipt');
+      }
+      const prev = seen.get(id);
+      if (prev) {
+        conflicts++;
+        if (prev.outcome !== outcome) {
+          prev.outcome = 'blocked'; prev.reasons.push('conflicting-duplicate');
+          outcome = 'blocked'; rowReasons.push('conflicting-duplicate');
+        } else rowReasons.push('duplicate-step');
+      }
+      const row = {
+        id, index, outcome, claimedOutcome: claimed, receiptId,
+        required: opt(s, 'required') !== false,
+        startedAtMs: ms(opt(s, 'startedAtMs')), endedAtMs: ms(opt(s, 'endedAtMs')),
+        reason: optStr(opt(s, 'reason')), late: false, reasons: rowReasons,
+      };
+      if (row.startedAtMs !== null && row.endedAtMs !== null
+        && row.endedAtMs < row.startedAtMs) {
+        row.outcome = 'blocked'; row.reasons.push('time-reversed');
+      }
+      if (!prev) seen.set(id, row);
+      rows.push(row);
+    }
+    rows.sort((a, b) => a.index - b.index || (a.id < b.id ? -1 : 1));
+    // index gap: 선행 누락이면 후행 완료 주장은 blocked로 보류한다.
+    let gaps = 0;
+    const present = new Set(rows.map((r) => r.index));
+    const maxIndex = rows.length ? rows[rows.length - 1].index : -1;
+    for (let i = 0; i <= maxIndex; i++) if (!present.has(i)) gaps++;
+    if (gaps > 0) {
+      reasons.push('step-index-gap');
+      for (const r of rows) if (r.outcome === 'pass') {
+        r.outcome = 'blocked'; r.reasons.push('preceding-step-missing');
+      }
+    }
+    // 종단 실패 뒤 도착한 완료 주장은 late로 격리, 판정을 뒤집지 않는다.
+    let terminal = false; let late = 0;
+    for (const r of rows) {
+      if (terminal && r.outcome === 'pass') {
+        r.late = true; r.outcome = 'blocked'; r.reasons.push('late-after-terminal'); late++;
+      }
+      if (['fail', 'timeout', 'cancelled', 'blocked'].includes(r.outcome)) terminal = true;
+    }
+    const summary = { steps: rows.length, pass: 0, fail: 0, unknown: 0, timeout: 0,
+      cancelled: 0, blocked: 0, conflicts, gaps, late };
+    for (const r of rows) summary[r.outcome]++;
+    return freeze({
+      ...base('unlinked', reasons), identity,
+      rows: freeze(rows.map((r) => freeze({
+        ...r, outcomeLabel: STEP_LABEL[r.outcome], reasons: freeze(r.reasons),
+      }))),
+      summary: freeze(summary),
+    });
+  } catch (e) {
+    return freeze(base('invalid', ['invalid-autoplay:' + String((e && e.message) || e)]));
+  }
+}
+
+/**
+ * step DTO + raw capture identity 병합 판정(표시 전용).
+ * capture: { runId, buildId, buildExact, deviceId, scenarioId } | null
+ * (#635 provenance에서는 render.runId / build.value·exact만 얻을 수 있다.)
+ * ID가 둘 다 있고 일치할 때만 linked-unverified. 하나라도 어긋나면
+ * identity-mismatch로 분리 표시하고, 부족하면 unlinked(추정 병합 금지).
+ */
+export function mergeAutoplayWithCapture(autoplayRaw, capture) {
+  const dto = normalizeAutoplay(autoplayRaw);
+  if (dto.link === 'invalid') return dto;
+  if (!capture || typeof capture !== 'object') {
+    return freeze({ ...dto, link: 'no-capture', linkLabel: LINK_LABEL['no-capture'] });
+  }
+  const cap = freeze({
+    runId: optStr(opt(capture, 'runId')), buildId: optStr(opt(capture, 'buildId')),
+    buildExact: opt(capture, 'buildExact') === true,
+    deviceId: optStr(opt(capture, 'deviceId')),
+    scenarioId: optStr(opt(capture, 'scenarioId')),
+  });
+  const id = dto.identity;
+  const pairs = [['runId', id.runId, cap.runId], ['buildId', id.buildId, cap.buildId],
+    ['deviceId', id.deviceId, cap.deviceId], ['scenarioId', id.scenarioId, cap.scenarioId]];
+  const reasons = [...dto.reasons];
+  let link;
+  if (pairs.some(([, a, b]) => a && b && a !== b)) {
+    link = 'identity-mismatch'; reasons.push('capture-identity-mismatch');
+  } else if (id.runId && cap.runId && id.runId === cap.runId
+    && id.buildId && cap.buildId && cap.buildExact) {
+    link = 'linked-unverified';
+  } else {
+    link = 'unlinked';
+    if (cap.buildId && !cap.buildExact) reasons.push('capture-build-not-exact');
+    if (!id.runId || !cap.runId) reasons.push('run-id-missing');
+  }
+  return freeze({ ...dto, link, linkLabel: LINK_LABEL[link],
+    captureIdentity: cap, reasons: freeze(reasons) });
+}
+
+/** 붙여넣은 자동플레이 JSON 텍스트 → 병합 DTO. captureIdentity는 선택. */
+export function previewAutoplayText(text, captureIdentity = null) {
+  try {
+    if (typeof text !== 'string' || !text.trim()) {
+      return freeze(base('absent', []));
+    }
+    if (text.length > MAX_JSON_CHARS) return freeze(base('invalid', ['too-large']));
+    let data;
+    try { data = JSON.parse(text); } catch { return freeze(base('invalid', ['json-parse'])); }
+    return mergeAutoplayWithCapture(data, captureIdentity);
+  } catch {
+    return freeze(base('invalid', ['invalid-autoplay']));
+  }
+}
+
+/** #635 provenance → capture identity (주장값, 판정 근거 아님). */
+export function captureIdentityFromProvenance(provenance) {
+  if (!provenance || typeof provenance !== 'object') return null;
+  const render = opt(provenance, 'render');
+  const build = opt(provenance, 'build');
+  return freeze({
+    runId: render && typeof render === 'object' ? optStr(opt(render, 'runId')) : null,
+    buildId: build && typeof build === 'object' ? optStr(opt(build, 'value')) : null,
+    buildExact: !!(build && typeof build === 'object' && opt(build, 'exact') === true),
+    deviceId: null, scenarioId: null,
+  });
+}

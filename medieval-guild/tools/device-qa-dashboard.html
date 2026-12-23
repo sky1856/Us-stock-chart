@@ -46,6 +46,12 @@ JSON은 출처가 검증되지 않은 미리보기라서, 값만으로는 통과
     <div class="row"><label class="file">JSON 파일 <input type="file" id="evidenceFile" accept=".json,application/json"></label></div>
   </section>
 </div>
+<section style="margin-top:14px">
+  <h2>③ 자동플레이 step 결과 (선택, darksalt.autoplay.report.v1)</h2>
+  <textarea id="autoplay" spellcheck="false" maxlength="262144" style="height:120px"
+    placeholder='{"schema":"darksalt.autoplay.report.v1","runId":"...","buildId":"...","deviceId":"...","scenarioId":"...","steps":[{"id":"enter","index":0,"outcome":"pass","receiptId":"..."}]}'></textarea>
+  <p class="note">step 결과와 위 raw capture는 run/build ID가 일치할 때만 미검증 병합으로 표시합니다. receipt 없는 완료 주장은 unknown, ID 부족은 추정 병합 없이 unknown입니다.</p>
+</section>
 
 <div class="row">
   <button class="primary" id="run" type="button">미리보기 판정</button>
@@ -65,6 +71,10 @@ JSON은 출처가 검증되지 않은 미리보기라서, 값만으로는 통과
   <ul id="reasons"></ul>
   <table><thead><tr><th>지표</th><th>승인 기준</th><th class="num">측정 결과</th><th>상태</th></tr></thead>
   <tbody id="rows"></tbody></table>
+  <h2 style="margin-top:16px">자동플레이 타임라인</h2>
+  <div class="note" id="autoplayLink"></div>
+  <table><thead><tr><th>#</th><th>Step</th><th>상태</th><th>Receipt</th><th>사유</th></tr></thead>
+  <tbody id="autoplayRows"></tbody></table>
 </section>
 
 <script type="module">
@@ -72,6 +82,7 @@ JSON은 출처가 검증되지 않은 미리보기라서, 값만으로는 통과
 // 모든 사용자 입력은 preview 경로만 탄다(붙여넣은 JSON으로 통과 표시 불가).
 import { previewDeviceQaJson, toUiDto, MAX_JSON_CHARS } from '../src/dungeon/device_qa_web_preview_v1.mjs';
 import { parseInputText, createJsonExport, serializeDeviceQaReport } from '../src/dungeon/device_qa_report_v1.mjs';
+import { previewAutoplayText, captureIdentityFromProvenance } from '../src/dungeon/device_qa_autoplay_v1.mjs';
 
 const $ = (id) => document.getElementById(id);
 let lastReport = null;
@@ -94,12 +105,38 @@ function invalidateResult(note) {
   $('copy').disabled = true;
   if (note) $('error').textContent = note;
 }
-for (const id of ['policy', 'evidence']) {
+for (const id of ['policy', 'evidence', 'autoplay']) {
   $(id).addEventListener('input', () => invalidateResult('입력이 바뀌어 이전 결과를 폐기했습니다. 다시 판정하세요.'));
 }
 
 function render(report) {
-  lastReport = report;
+  const autoplay = previewAutoplayText($('autoplay').value,
+    captureIdentityFromProvenance(report.provenance));
+  lastReport = { ...report, autoplay };
+  $('autoplayLink').textContent = `연결: ${autoplay.linkLabel}`
+    + ` · step ${autoplay.summary.steps}건 (미검증 완료 ${autoplay.summary.pass}`
+    + ` · 실패 ${autoplay.summary.fail} · unknown ${autoplay.summary.unknown}`
+    + ` · blocked ${autoplay.summary.blocked}) · attested: false`;
+  const abody = $('autoplayRows');
+  abody.replaceChildren();
+  if (!autoplay.rows.length) {
+    const tr = document.createElement('tr');
+    cell(tr, autoplay.linkLabel, 'unknown');
+    abody.append(tr);
+  }
+  for (const row of autoplay.rows) {
+    const tr = document.createElement('tr');
+    cell(tr, String(row.index));
+    cell(tr, row.id);
+    const td = cell(tr, '');
+    const badge = document.createElement('span');
+    badge.className = `badge ${row.outcome === 'pass' ? 'unknown' : row.outcome}`;
+    badge.textContent = row.outcomeLabel;
+    td.append(badge);
+    cell(tr, row.receiptId ?? 'unknown');
+    cell(tr, row.reasons.join(', ') || row.reason || '');
+    abody.append(tr);
+  }
   const dto = toUiDto(report);
   $('result').hidden = false;
   $('export').disabled = false;
@@ -142,7 +179,7 @@ function render(report) {
 
 // 합본/#635 보고서 JSON이면 두 칸으로 분리하고 provenance를 보존한다.
 function splitCombined() {
-  for (const id of ['policy', 'evidence']) {
+  for (const id of ['policy', 'evidence', 'autoplay']) {
     const parsed = parseInputText($(id).value);
     if (!parsed.ok && parsed.kind) {
       $('error').textContent = `입력 오류: ${parsed.errors.join(', ')}`;
@@ -215,6 +252,7 @@ $('template').addEventListener('click', () => {
 $('clear').addEventListener('click', () => {
   $('policy').value = '';
   $('evidence').value = '';
+  $('autoplay').value = '';
   $('error').textContent = '';
   invalidateResult();
 });
