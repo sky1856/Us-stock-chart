@@ -27,4 +27,25 @@ for(const stage of ['onmessage','onerror','onmessageerror']){
  const w=createWorkerTasks({createWorker:()=>p});const j=w.submit(1);w.pump(0);w.cancel(j.id);
  eq((await j.result).reason,'cancelled');eq(p.onerror,null);eq(p.onmessageerror,null);eq(dead,1);
 }
+// DOT: a second getter read must never occur between final guard and send.
+{
+ let reads=0,sent=0,dead=0,w;
+ const p={get postMessage(){if(++reads===2)w.cancel(1);return function(m){eq(this,p);sent++;this.sent=m;}},terminate(){eq(this,p);dead++;}};
+ w=createWorkerTasks({createWorker:()=>p,slots:1});const j=w.submit('test');w.pump(0);
+ eq(reads,1);eq(sent,1);eq(dead,0);p.onmessage({data:{id:j.id,ok:true,value:9}});
+ eq((await j.result).value,9);eq(dead,1);
+}
+for(const stage of ['postMessage','terminate'])for(const mode of ['cancel','close']){
+ let reads=0,dead=0,sent=0,w;
+ const p={postMessage(){sent++},terminate(){dead++}};
+ const fn=p[stage];
+ Object.defineProperty(p,stage,{get(){reads++;if(mode==='cancel')w.cancel(1);else w.close();return fn;}});
+ w=createWorkerTasks({createWorker:()=>p,slots:1});const j=w.submit('test');w.pump(0);
+ eq((await j.result).reason,mode==='cancel'?'cancelled':'closed');eq(reads,1);eq(dead,1);eq(sent,0);eq(w.snapshot().running,0);
+}
+{
+ let reads=0,dead=0;const p={postMessage(){},get terminate(){reads++;return function(){eq(this,p);dead++;}}};
+ const w=createWorkerTasks({createWorker:()=>p});const j=w.submit(0);w.pump(0);w.cancel(j.id);w.close();
+ eq((await j.result).reason,'cancelled');eq(reads,1);eq(dead,1);
+}
 console.log('ASTRA worker dispatch cleanup QA '+checks+' PASS');
