@@ -1626,7 +1626,9 @@ export function createDungeon(canvas, opts = {}) {
     // 카메라 벽 클램프 경계(월드 좌표 = 로컬 × WORLD_SCALE + 여유)
     try {
       if (V48.camClamp && cfg2 && cfg2.bounds) {
-        const bxw = cfg2.bounds.x * WORLD_SCALE + 6, bzw = cfg2.bounds.z * WORLD_SCALE + 6;
+        // ?v=89 — 보스방은 거대 보스 프레이밍(거리 28.5m)을 위해 카메라 여유를 6m→12m 로 넓힌다(클램프가 피치를 망가뜨리지 않게).
+        const camMargin = cfg2.isBoss ? 12 : 6;
+        const bxw = cfg2.bounds.x * WORLD_SCALE + camMargin, bzw = cfg2.bounds.z * WORLD_SCALE + camMargin;
         V48.camClamp.setBounds({ minX: -bxw, maxX: bxw, minZ: -bzw, maxZ: bzw, minY: 0.9, maxY: 60 });
       }
     } catch (e) { /* noop */ }
@@ -3883,6 +3885,10 @@ export function createDungeon(canvas, opts = {}) {
   const CAM_YAW0 = Math.atan2(0.68, 1);   // 기본 쿼터뷰 카메라 방위(≈34.2°)
   const CAM_ZOOM_MIN = 9.0, CAM_ZOOM_MAX = 30.0;
   const camView = { yaw: 0, pitch: 0, distM: 1.0, yawVel: 0, pitchVel: 0, smYaw: 0, smPitch: 0, dragging: false, outdoor: true };
+  // ?v=89 — 보스방(아즈고라스) 프레이밍: 보스 생존 중에만 카메라를 뒤로 물리고 피치를 낮춘다(전신이 상단 HUD 아래로 들어오게).
+  //  화면 상단 잘림 보정 수치: 기본 피치 30°→24° · 거리 22.5→28.5m · 시선 고도 2.5→4.2m · 시선을 보스 방향으로 26% 당김.
+  const BOSS_FOCUS_V89 = Object.freeze({ basePitchDeg: 24, dist: 28.5, lookY: 4.2, bias: 0.26 });
+  let bossCamFocus = false;
   function resetCameraView(instant) {
     camView.yaw = 0; camView.pitch = 0; camView.distM = 1.0; camView.yawVel = 0; camView.pitchVel = 0;
     if (instant !== false) { camView.smYaw = 0; camView.smPitch = 0; }
@@ -4036,8 +4042,8 @@ export function createDungeon(canvas, opts = {}) {
   const CAM_ROT_TOUCH = 0.0072, CAM_PITCH_TOUCH = 0.0046, CAM_ROT_MOUSE = 0.0056, CAM_PITCH_MOUSE = 0.0036;
   const CAM_TOUCH_DEAD = 12, CAM_MOUSE_DEAD = 5;
   const CAM_BLOCK_SEL = '.dg-topbar, .dg-tut, .dg-bossbar, .dg-targetbar, .dg-mhud, .dg-party, .dg-quest, .dg-minimap, .dg-orb, .dg-skillbar, .dg-joy, .dg-attack, .dg-dodge, .dg-vact, .dg-vlabel, .dg-rotate, .dg-belt, .dg-interact, .dg-sheet, .dg-drawer, .dg-modal, .a1v48-chip, .a1v48-banner, .a1v48-modal';
-  // 피치 한계(라디안·기본 피치 기준 상대값): 야외 10~56° · 실내 22~58°
-  function camPitchLimits(outdoor) { const baseDeg = outdoor ? 18 : 30; const D = Math.PI / 180; return { baseDeg: baseDeg, min: ((outdoor ? 10 : 22) - baseDeg) * D, max: ((outdoor ? 56 : 58) - baseDeg) * D }; }
+  // 피치 한계(라디안·기본 피치 기준 상대값): 야외 10~56° · 실내 22~58° · 보스방(보스 생존 중) 기본 25°
+  function camPitchLimits(outdoor) { const baseDeg = outdoor ? 18 : (bossCamFocus ? BOSS_FOCUS_V89.basePitchDeg : 30); const D = Math.PI / 180; return { baseDeg: baseDeg, min: ((outdoor ? 10 : 22) - baseDeg) * D, max: ((outdoor ? 56 : 58) - baseDeg) * D }; }
   function isPointerOnUi(x, y) {
     try {
       if (typeof document === 'undefined') return false;
@@ -6680,8 +6686,13 @@ export function createDungeon(canvas, opts = {}) {
     //  피치 40° → 25° 로 낮추고 거리를 마을 21.5m·던전/필드 20.5m·보스 22.5m(+ 모바일 세로 +2.25m)로 넓혔다.
     //  빌보드(actorYawCam)는 카메라 요를 그대로 바라본다.
     const leadX = playerObj.faceX * 1.0, leadZ = playerObj.faceZ * 1.0 - 0.35;
-    const tx = cfg.isVillage ? playerObj.x * 0.82 : playerObj.x + leadX;
-    const tz = cfg.isVillage ? playerObj.z * 0.8 - 0.5 : playerObj.z + leadZ + 0.45;
+    // ?v=89 — 보스방 프레이밍: 보스가 살아 있는 동안 시선을 보스 쪽으로 약간 당겨 거대 보스의 머리·뿔까지 화면에 넣는다.
+    const BOSS_FOCUS = !!(cfg && cfg.isBoss && boss && boss.alive);
+    bossCamFocus = BOSS_FOCUS;
+    const bossBiasX = BOSS_FOCUS ? (boss.x - playerObj.x) * BOSS_FOCUS_V89.bias : 0;
+    const bossBiasZ = BOSS_FOCUS ? (boss.z - playerObj.z) * BOSS_FOCUS_V89.bias : 0;
+    const tx = cfg.isVillage ? playerObj.x * 0.82 : playerObj.x + leadX + bossBiasX;
+    const tz = cfg.isVillage ? playerObj.z * 0.8 - 0.5 : playerObj.z + leadZ + 0.45 + bossBiasZ;
     camTarget.x = lerp(camTarget.x, tx, Math.min(1, dt * 3.2));
     camTarget.z = lerp(camTarget.z, tz, Math.min(1, dt * 3.2));
     // 핫픽스 — 마을·야외 필드: 수직 FOV 40°→48° + 피치 18° + 시선 고도 2→6m 로 넓혀 건물 지붕 너머 하늘·원경이 살짝 걸린다.
@@ -6710,10 +6721,10 @@ export function createDungeon(canvas, opts = {}) {
     // 핫픽스 — 캐릭터가 답답하게 꽉 차지 않게 거리 확대 + 모바일 세로 화면은 +2.25m 여유
     const NARROW_VIEW = MOBILE_TIER || camera.aspect < 0.8;
     const CAM_DIST_EXTRA = NARROW_VIEW ? 2.25 : 0;
-    const CAM_DIST_BASE = (cfg.isBoss ? 22.5 : cfg.isVillage ? 21.5 : 20.5) + CAM_DIST_EXTRA;
+    const CAM_DIST_BASE = (cfg.isBoss ? (BOSS_FOCUS ? BOSS_FOCUS_V89.dist : 22.5) : cfg.isVillage ? 21.5 : 20.5) + CAM_DIST_EXTRA;
     const CAM_DIST = clamp(CAM_DIST_BASE * camZoomMult * camView.distM, CAM_ZOOM_MIN, CAM_ZOOM_MAX);
     // 가까이 줌인하면 시선 고도를 낮춰 영웅을 화면 중앙에 둔다(기본 거리 21.5 → 6.0 유지)
-    const CAM_LOOK_Y = OUTDOOR_VIEW ? clamp(2.4 + (CAM_DIST - CAM_ZOOM_MIN) * 0.28, 2.4, 6.0) : 2.5;
+    const CAM_LOOK_Y = OUTDOOR_VIEW ? clamp(2.4 + (CAM_DIST - CAM_ZOOM_MIN) * 0.28, 2.4, 6.0) : (BOSS_FOCUS ? BOSS_FOCUS_V89.lookY : 2.5);
     const lookX = camTarget.x * WORLD_SCALE, lookY = CAM_LOOK_Y, lookZ = camTarget.z * WORLD_SCALE - 0.8;
     const camHoriz = CAM_DIST * Math.cos(CAM_PITCH), camVert = CAM_DIST * Math.sin(CAM_PITCH);
     const _yaw = CAM_YAW0 + camView.smYaw, _yux = Math.sin(_yaw), _yuz = Math.cos(_yaw);

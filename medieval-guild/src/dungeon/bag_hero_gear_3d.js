@@ -33,6 +33,7 @@ import { createUALHeroV49 } from './ual_hero_v49.js';
 import { DEFAULT_EQUIP } from './ual_pbr_gear_v48.js';
 import { registerGearDetailV2, GEAR_DETAIL_V2_BLOCKS } from './gear_detail_v2.js';
 import { registerGearVarietyV83, V83_BLOCK } from './gear_variety_v83.js';
+import { registerNoviceOutfitV89, tuneNoviceBodyMaterialV89, NOVICE_V89_BLOCK } from './novice_outfit_v89.js';
 import {
   BAG_HERO_GEAR_SLOTS, normalizeBagGear, bagGearSignature,
   weaponKindOf, helmetKindOf, armorKindOf, shieldStyleOf,
@@ -66,6 +67,8 @@ function loadUalEnv() {
       const ualBase = new URL('../../assets/models/ual-pbr/', import.meta.url).href;
       const cc0Base = new URL('../../assets/models/cc0/', import.meta.url).href;
       const kit = await createUALAssetKit(THREE, ualBase);
+      // ?v=89 — 검은 바디슈트(맨네킹) 톤 보정: 가방 전용 env.kit 의 body 재질만 아마 속옷 톤으로 바꾼다.
+      try { tuneNoviceBodyMaterialV89(kit); } catch (e) { /* noop */ }
       const lib = createGLBAssetLibrary(THREE, GLTFLoader, SkeletonUtils, { baseUrl: cc0Base });
       await lib.preload(['ual_standard']);
       const gltf = await new Promise((res, rej) => new GLTFLoader().load(cc0Base + 'ual_standard.glb', res, undefined, rej));
@@ -159,6 +162,8 @@ export function createBagHeroGearOverlay(viewer) {
     // gear_detail_v2 고급 장비 블록 7종 + v83 다종 장비 블록(QQQ1~4 · 무기팩2)을 같은 레지스트리에 등록
     registerGearDetailV2({ THREE, G: createGeomKit(THREE), kit: env.kit, registry: env.kit.__gearRegistry });
     registerGearVarietyV83({ THREE, G: createGeomKit(THREE), kit: env.kit, registry: env.kit.__gearRegistry });
+    // ?v=89 수습 모험가 기본 복장(가죽·천 튜닉 + 가슴 스트랩 + 벨트 + 주머니) — 빈 장비 자리 기본 레이어
+    registerNoviceOutfitV89({ THREE, G: createGeomKit(THREE), kit: env.kit, registry: env.kit.__gearRegistry });
     h.root.position.set(0, UAL_FOOT_Y, 0);
     viewer.pivot.add(h.root);
     h.setPose('Idle_Loop', 0.30);
@@ -210,6 +215,19 @@ export function createBagHeroGearOverlay(viewer) {
     if (!hero) return;
     try { hero.detachBlock(slot); } catch (e) { /* noop */ }
   }
+  /* ?v=89 기본 복장 레이어 — 부품 집계(parts · debug.slots)에는 장착 장비만 남기고, 빈 자리만 기본 복장이 덮는다. */
+  function attachBase(slot, blockId) {
+    if (!hero) return;
+    try { hero.attachBlock(slot, blockId); } catch (e) {
+      attachErrors.push('base:' + slot + ':' + blockId + ' ' + String((e && e.message) || e));
+    }
+  }
+  const NOVICE_BASE = Object.freeze({
+    chest: V83_BLOCK.armor.traveler_cloth, shoulderL: V83_BLOCK.shoulderL.traveler_cloth, shoulderR: V83_BLOCK.shoulderR.traveler_cloth,
+    belt: NOVICE_V89_BLOCK.harness,
+    gauntletL: V83_BLOCK.glovesL.gloves_leather, gauntletR: V83_BLOCK.glovesR.gloves_leather,
+    greaveL: V83_BLOCK.bootsL.boots_leather, greaveR: V83_BLOCK.bootsR.boots_leather,
+  });
 
   /* ── 장비 적용 — 가방 6슬롯 → UAL 블록 ─────────────────────────────────────── */
   function applyGear() {
@@ -240,6 +258,9 @@ export function createBagHeroGearOverlay(viewer) {
       attach('shoulderR', V83_BLOCK.shoulderR[aid], a);
     } else {
       detach('chest'); detach('belt'); detach('shoulderL'); detach('shoulderR');
+      // ?v=89 — 갑옷을 벗고 있어도 맨몸(검은 바디슈트)이 드러나지 않게 수습 천 튜닉 + 가슴 스트랩·가죽 벨트
+      attachBase('chest', NOVICE_BASE.chest); attachBase('shoulderL', NOVICE_BASE.shoulderL); attachBase('shoulderR', NOVICE_BASE.shoulderR);
+      attachBase('belt', NOVICE_BASE.belt);
     }
     // ③ 무기 — 무기팩2 6종(도끼·낫·철퇴·석궁·지팡이·쌍검)은 전용 블록, 기존 무기는 GD2 대검 / v48 기본
     const wShape = weaponShapeOf(gear.weapon);
@@ -272,14 +293,20 @@ export function createBagHeroGearOverlay(viewer) {
       const g = { kind: 'gauntlet', shape: gid, grade: gear.gloves.grade, lv: gear.gloves.lv, id: gear.gloves.id };
       attach('gauntletL', V83_BLOCK.glovesL[gid] || D.gauntletL, g);
       attach('gauntletR', V83_BLOCK.glovesR[gid] || D.gauntletR, g);
-    } else { detach('gauntletL'); detach('gauntletR'); }
+    } else {
+      detach('gauntletL'); detach('gauntletR');
+      attachBase('gauntletL', NOVICE_BASE.gauntletL); attachBase('gauntletR', NOVICE_BASE.gauntletR); // ?v=89 기본 가죽 팔 보호대·장갑
+    }
     // ⑥ 장화 — QQQ4 4종(천·가죽·강철 그리브·룬 그리브)
     if (gear.boots) {
       const bid = bootsShapeOf(gear.boots);
       const b = { kind: 'boots', shape: bid, grade: gear.boots.grade, lv: gear.boots.lv, id: gear.boots.id };
       attach('greaveL', V83_BLOCK.bootsL[bid] || D.greaveL, b);
       attach('greaveR', V83_BLOCK.bootsR[bid] || D.greaveR, b);
-    } else { detach('greaveL'); detach('greaveR'); }
+    } else {
+      detach('greaveL'); detach('greaveR');
+      attachBase('greaveL', NOVICE_BASE.greaveL); attachBase('greaveR', NOVICE_BASE.greaveR); // ?v=89 기본 가죽 장화
+    }
 
     // ⑦ 천 물리 망토(ClothChainV49, 금실 테두리 룬 문장) — 항상
     if (!hero.slots || hero.slots.cape !== 'cloth_cape_v49') {
