@@ -16,3 +16,9 @@ ok(JSON.stringify(seq)===JSON.stringify([0,0,0,2,4,6,8]));
 ok(guardVisualCap({epoch:0,frame:9,cap:100,previous:p}).cap===0);
 assert.throws(()=>guardVisualCap({epoch:0,frame:0,cap:101}),RangeError);checks++;
 console.log('PASS '+checks);
+
+let reads=0;const previous={epoch:1,frame:1,streak:0,get cap(){return ++reads<=2?0:1000}};assert.throws(()=>guardVisualCap({epoch:1,frame:2,cap:10,previous}),RangeError);assert.equal(reads,0);
+assert.throws(()=>guardVisualCap({epoch:1,frame:2,cap:10,previous:Object.create({epoch:1,frame:1,cap:0,streak:0})}),RangeError);
+assert.throws(()=>guardVisualCap(null),RangeError);assert.throws(()=>guardVisualCap(Object.create({epoch:0,frame:0,cap:100})),RangeError);
+const state=guardVisualCap({epoch:0,frame:7,cap:100,previous:p,holdFrames:3,riseStep:2});assert.equal(guardVisualCap({epoch:0,frame:8,cap:100,previous:state,holdFrames:1,riseStep:100}).cap,0);
+console.log('PASS input defense and configuration reset');
