@@ -2645,10 +2645,21 @@ function adventureTab(st, dg) {
   /* 9) 벨트·타운 포탈 */
   const pb = guild.portalBelt;
   const belt = Array.isArray(pb.belt) ? pb.belt : [null, null, null, null];
-  const beltSlots = belt.map((b, i) => { const pot = b ? TB.POTIONS[b.potionId] : null; return `<span class="dg-orb-pill ${b ? 'on' : ''}">${i + 1}: ${b ? esc(pot ? pot.name : b.potionId) + ' ×' + b.count : '비면'}</span>`; }).join('');
+  // ?v=89 후속 (DOT HOLD #7995000844) — 모바일 HUD .dg-belt(PC Z/X/C/V 4칸)는 숨김 유지하되, 여기 [모험 → 벨트]에서
+  //   보유 중인 portalBelt 슬롯을 터치 1회로 사용한다. HUD 와 같은 belt-use(GUILD_BELT_USE · slot) → 원장 1개만 차감
+  //   (fsm consumePotion + nextSeq4 consumeId · 터치 touchend 는 preventDefault + 500ms 고스트 click 가드로 1회만 발사).
+  const ar = dg.activeRun;
+  const canBeltUse = st.phase === 'DUNGEON' && !!ar && ar.floor >= 1 && !ar.victory && !ar.defeated;
+  const beltSlots = belt.map((b, i) => {
+    if (!b) return `<span class="dg-orb-pill">${i + 1}: 비면</span>`;
+    const pot = TB.POTIONS[b.potionId] || null;
+    const potName = esc(pot ? pot.name : b.potionId);
+    const eff = pot ? ((pot.hp ? 'HP+' + pot.hp : '') + (pot.hp && pot.mp ? ' · ' : '') + (pot.mp ? 'MP+' + pot.mp : '')) : '';
+    return `<span class="dg-orb-pill on dg-belt-pill" data-belt-slot="${i}"><b>${i + 1}: ${potName} ×${b.count}</b>${eff ? `<em>${eff}</em>` : ''}<button type="button" class="dg-btn primary dg-belt-use" data-dg-act="belt-use" data-slot="${i}" data-belt-src="drawer" ${canBeltUse ? '' : 'disabled'} aria-label="${potName} 사용 (잔여 ${b.count})" title="${canBeltUse ? potName + ' 사용 — 터치 1회 1개 소모 · 잔여 ' + b.count + '개' : '던전·야외 필드에서만 사용할 수 있습니다'}">사용</button></span>`;
+  }).join('');
   const stockBtns = Object.values(TB.POTIONS).map((p) => `<button type="button" class="dg-btn ghost" data-dg-act="belt-stock" data-potion="${p.potionId}" data-count="1" ${inVillage && st.silver >= 1 ? '' : 'disabled'} title="HP +${p.hp} / MP +${p.mp}">${esc(p.name)} 충전</button>`).join('');
   const portalRow = (pb.portal && pb.portal.status === 'returned') ? `<button type="button" class="dg-btn primary" data-dg-act="portal-reenter">🌀 타운 포탈로 복귀 — ${pb.portal.floor}층</button>` : (dg.activeRun && dg.activeRun.floor >= 1 ? `<button type="button" class="dg-btn primary" data-dg-act="tp-open">🌀 타운 포탈 열기 — 거점 귀환</button>` : '<em class="dg-fine">던전에서 타운 포탈을 열면 거점 마을로 돌아갔다가 같은 자리로 복귀합니다.</em>');
-  const beltHtml = `<p class="dg-fine">벨트 4슬롯 (던전 Z/X/C/V 또는 HUD 버튼) — 가격: 하급 치유 8 · 치유 15 · 상급 치유 30 · 하급 마나 8 · 마나 15 · 활력 25 은화</p>
+  const beltHtml = `<p class="dg-fine">벨트 4슬롯 — 던전 Z/X/C/V(PC) · 폰은 각 칸의 [사용] 버튼(터치 1회 = 1개 소모) — 가격: 하급 치유 8 · 치유 15 · 상급 치유 30 · 하급 마나 8 · 마나 15 · 활력 25 은화</p>
     <div class="dg-orb-wallet">${beltSlots}</div>
     <div class="dg-orb-btns">${stockBtns}</div>
     <p class="dg-fine">${portalRow}</p>`;
