@@ -5,7 +5,7 @@
 // Grouping avoids duplicate advisory compile work, never skips material setup.
 // No source rewriting, hashing, GL calls, or claim of actual cache residency.
 export const MODULE_ID='astra_shader_variant_dedupe_v1';
-export const MODULE_VERSION='1.0.0';
+export const MODULE_VERSION='1.0.1';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 const integer=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 function own(o,k){
@@ -16,7 +16,8 @@ function own(o,k){
 }
 function str(v,max){if(typeof v!=='string'||v.length===0||v.length>max)throw new RangeError('invalid key/source');return v;}
 function cmp(a,b){return a<b?-1:a>b?1:0;}
-export function planShaderPrewarm({jobs}={}){
+export function planShaderPrewarm(input){
+ const jobs=own(input,'jobs');
  if(!Array.isArray(jobs)||jobs.length>512)throw new RangeError('invalid jobs');
  const ids=new Set(),groups=new Map();let chars=0,unshared=0;
  for(let i=0;i<jobs.length;i++){
