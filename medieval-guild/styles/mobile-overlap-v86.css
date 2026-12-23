@@ -1,0 +1,59 @@
+/* ══ MUSE — ?v=85 모바일 가로 UI 겹침 2건 독립 패치 (초코 배정 7974816357 · LOCK 7977213730) ══
+   적용법(?v=86 머지 직후, 초코 배선 1줄): index.html 에서 dungeon.css 다음 줄에
+     <link rel="stylesheet" href="./styles/mobile-overlap-v86.css">
+   이 파일만으로는 동작이 바뀌지 않는다(미배선 = 무해). index.html·dungeon3d.js 무수정이라
+   ?v=86 작업과 충돌하지 않는다. 머지 전 [SCREEN REQ] 실화면 확인 필요 · 실기기 미검증.
+
+   원인(코드 확인):
+   ① .dg-vlabel.near.talk::before '💬 대화' 배지가 라벨 밖 절대배치(bottom:100%)라
+      dungeon_ui.js updateVillageLabels 의 elH(offsetHeight)·겹침 판정 rect 에 배지 높이가
+      빠진다 → 배지가 '모닥불여관 · 4m' 라벨/상단 패널 위로 겹쳐 보인다.
+   ② .dg-quest(z-index:9)가 시설·거리 라벨 컨테이너 .dg-vlabels(z-index:6) 위에 있어
+      제1장 퀘스트 카드가 거리 라벨을 가린다. JS hideRects 는 라벨 본체만 판정한다.
+
+   수정:
+   ① 배지를 라벨 내부 흐름(flex 첫 항목)으로 넣어 라벨 높이에 포함시킨다.
+      라벨은 translate(-50%,-100%) 로 하단 앵커라 위로 자라며, 이름·거리(em)를 절대 가리지 않고
+      JS 의 elH·clamp·겹침 판정에도 배지 높이가 자동 반영된다.
+   ② 접힌 퀘스트 칩은 라벨 아래(z-index:5)로 내리고 폭을 줄여 거리 라벨이 항상 위에 읽히게 한다.
+      사용자가 직접 펼친 경우(.is-open)만 다시 위(z-index:13)로 올린다. */
+
+@media (orientation: landscape) and (max-height: 560px),
+       (orientation: landscape) and (max-width: 960px) {
+
+  /* ① 대화 배지 — 절대배치 해제, 라벨 안 첫 줄로 */
+  #dungeon .dg-vlabel.near.talk::before {
+    position: static;
+    transform: none;
+    order: -1;
+    margin: 0 0 3px;
+    padding: 1px 7px 2px;
+    font-size: 9.5px;
+  }
+  /* 거리 표기(예: 4m)는 근접 라벨에서만 다시 보여준다 — 배지와 겹치지 않는 자체 줄 */
+  #dungeon .dg-vlabel.near em {
+    display: block;
+    font-size: 8px;
+    line-height: 1.15;
+  }
+  /* 라벨이 배지 포함 높이로 자라도 상단 패널 판정이 맞도록 본체 여백만 미세 조정 */
+  #dungeon .dg-vlabel.near.talk {
+    padding-top: 3px;
+  }
+
+  /* ② 퀘스트 카드 — 접힌 상태에선 거리 라벨 아래로, 폭 축소·한 줄 유지 */
+  #dungeon .dg-quest:not(.is-open) {
+    z-index: 5;
+    max-width: min(300px, 38vw);
+    background: linear-gradient(180deg, rgba(14, 14, 20, .78), rgba(8, 8, 12, .66));
+  }
+  #dungeon .dg-quest:not(.is-open) .dg-q-head {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* 펼친 퀘스트는 사용자 의도이므로 라벨 위로 복귀 */
+  #dungeon .dg-quest.is-open {
+    z-index: 13;
+  }
+}
