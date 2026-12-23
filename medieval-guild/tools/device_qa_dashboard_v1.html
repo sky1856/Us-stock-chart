@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>기기 QA 대시보드 v1</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 0 auto; max-width: 880px; padding: 20px 16px 48px; line-height: 1.5; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 28px 0 8px; }
+  p.note { opacity: .75; font-size: 13px; margin: 0 0 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent); padding: 7px 8px; text-align: left; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .badge { border: 1px solid currentColor; border-radius: 999px; padding: 0 8px; font-size: 12px; white-space: nowrap; }
+  .pass { color: #1a7f37; } .fail { color: #cf222e; } .unknown { opacity: .65; }
+  textarea { width: 100%; min-height: 170px; box-sizing: border-box; font-family: ui-monospace, monospace; font-size: 13px; }
+  button { padding: 8px 14px; margin: 8px 8px 0 0; cursor: pointer; }
+  #status { font-size: 16px; font-weight: 600; margin-top: 16px; }
+  #error { color: #cf222e; font-size: 13px; min-height: 1.2em; }
+</style>
+</head>
+<body>
+<h1>기기 QA 대시보드 v1</h1>
+<p class="note">기준(criteria)과 측정 결과(evidence)는 분리됩니다. 측정되지 않은 값은 0이 아니라
+  <span class="badge unknown">unknown</span> 으로 표시되며, 실기기(physical-device) 측정만
+  reported-pass가 될 수 있습니다. 호스트 주장은 하드웨어 인증이 아닙니다(attested: false).</p>
+
+<h2>기준 (criteria)</h2>
+<table><thead><tr><th>지표</th><th>조건</th><th class="num">한계</th><th>필수</th></tr></thead>
+<tbody id="criteria-body"></tbody></table>
+<p class="note" id="criteria-note"></p>
+
+<h2>측정 결과 (evidence JSON)</h2>
+<textarea id="evidence" spellcheck="false"></textarea>
+<div>
+  <button id="evaluate" type="button">평가</button>
+  <button id="demo" type="button">합성 데모 채우기</button>
+  <button id="clear" type="button">비우기 (unknown)</button>
+  <button id="export" type="button">JSON 보고서 내보내기</button>
+</div>
+<p id="error" role="alert"></p>
+
+<div id="status"></div>
+<p class="note" id="summary"></p>
+<table><thead><tr><th>지표</th><th class="num">측정값</th><th>상태</th></tr></thead>
+<tbody id="result-body"></tbody></table>
+
+<script type="module">
+import { createDeviceQaDashboard } from '../src/dungeon/device_qa_dashboard_v1.mjs';
+
+const criteria = {
+  id: 'device-qa-dungeon-60s', scenario: 'dungeon-60s', device: 'iphone', renderer: 'webgl2',
+  minDurationMs: 60000, minSamples: 3000, minCoverage: 0.9,
+  metrics: [
+    { id: 'frame.meanFps', label: 'Mean FPS', unit: 'fps', direction: 'min', limit: 50, required: true },
+    { id: 'frame.p95Ms', label: 'p95 frame', unit: 'ms', direction: 'max', limit: 20, required: true },
+    { id: 'timing.gpuMeanMs', label: 'GPU mean', unit: 'ms', direction: 'max', limit: 12, required: false },
+    { id: 'memory.suspect', label: 'Memory suspect cycles', unit: 'count', direction: 'max', limit: 0, required: true },
+  ],
+};
+const demoEvidence = {
+  source: 'synthetic', durationMs: 61000, samples: 3600, coverage: 0.98,
+  measurements: [
+    { id: 'frame.meanFps', value: 59.5, unit: 'fps' },
+    { id: 'frame.p95Ms', value: 18.2, unit: 'ms' },
+    { id: 'timing.gpuMeanMs', value: null, unit: 'ms' },
+    { id: 'memory.suspect', value: 0, unit: 'count' },
+  ],
+};
+
+const dash = createDeviceQaDashboard({ criteria });
+const $ = id => document.getElementById(id);
+const cell = (row, text, cls) => {
+  const td = document.createElement('td');
+  td.textContent = text;
+  if (cls) td.className = cls;
+  row.append(td);
+  return td;
+};
+
+for (const m of criteria.metrics) {
+  const tr = document.createElement('tr');
+  cell(tr, `${m.label} (${m.id})`);
+  cell(tr, m.direction === 'max' ? '≤' : '≥');
+  cell(tr, `${m.limit} ${m.unit}`, 'num');
+  cell(tr, m.required ? '필수' : '선택');
+  $('criteria-body').append(tr);
+}
+$('criteria-note').textContent =
+  `${criteria.scenario} · ${criteria.device} · ${criteria.renderer} · 최소 ${criteria.minDurationMs}ms / ${criteria.minSamples} samples / coverage ${criteria.minCoverage}`;
+
+function render() {
+  const snap = dash.snapshot();
+  $('status').textContent = `상태: ${snap.status} (source: ${snap.source})`;
+  $('summary').textContent =
+    `pass ${snap.passed} · fail ${snap.failed} · unknown(필수) ${snap.unknown} · unknown(선택) ${snap.optionalUnknown}`
+    + (snap.reasons.length ? ` · 사유: ${snap.reasons.join(', ')}` : '');
+  $('result-body').replaceChildren();
+  for (const r of snap.rows) {
+    const tr = document.createElement('tr');
+    cell(tr, `${r.label} (${r.id})`);
+    cell(tr, r.display, 'num');
+    const td = cell(tr, '');
+    const badge = document.createElement('span');
+    badge.className = `badge ${r.status}`;
+    badge.textContent = r.status;
+    td.append(badge);
+    $('result-body').append(tr);
+  }
+}
+
+$('evaluate').addEventListener('click', () => {
+  $('error').textContent = '';
+  let evidence;
+  try { evidence = JSON.parse($('evidence').value); }
+  catch { $('error').textContent = 'JSON 파싱 실패: evidence 형식을 확인하세요.'; return; }
+  if (!dash.record(evidence)) {
+    $('error').textContent = '유효하지 않은 evidence입니다 (지표 id/단위/값, limit 포함 여부 확인). 이전 결과를 유지합니다.';
+    return;
+  }
+  render();
+});
+$('demo').addEventListener('click', () => { $('evidence').value = JSON.stringify(demoEvidence, null, 2); });
+$('clear').addEventListener('click', () => { $('evidence').value = ''; $('error').textContent = ''; dash.reset(); render(); });
+$('export').addEventListener('click', () => {
+  const file = dash.exportJson();
+  const url = URL.createObjectURL(new Blob([file.content], { type: file.mimeType }));
+  const a = document.createElement('a');
+  a.href = url; a.download = file.filename; a.click();
+  URL.revokeObjectURL(url);
+});
+
+render();
+</script>
+</body>
+</html>
