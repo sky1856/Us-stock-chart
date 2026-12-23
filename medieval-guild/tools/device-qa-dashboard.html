@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Device QA 대시보드 — 다크 솔트</title>
+<style>
+  :root{color-scheme:light dark;--line:#8886;--mut:#888;--bad:#cf222e;--warn:#9a6700}
+  *{box-sizing:border-box} body{font-family:system-ui,sans-serif;margin:0 auto;padding:20px;max-width:960px;line-height:1.5}
+  h1{font-size:20px;margin:0 0 4px} .sub{color:var(--mut);font-size:13px;margin:0 0 16px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px} @media(max-width:700px){.grid{grid-template-columns:1fr}}
+  section{border:1px solid var(--line);border-radius:10px;padding:14px}
+  h2{font-size:15px;margin:0 0 8px} textarea{width:100%;height:200px;font-family:ui-monospace,monospace;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+  button{min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit;cursor:pointer;font-size:14px}
+  button.primary{font-weight:700} button:disabled{opacity:.45;cursor:default}
+  label.file{font-size:13px;color:var(--mut);display:inline-flex;align-items:center;min-height:44px}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
+  th,td{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left;overflow-wrap:anywhere}
+  .tablewrap{overflow-x:auto} .tablewrap table{min-width:520px}
+  .note,#status,#autoplayStatus,#autoplayDetail,#autoplayScope,#restoreNotice,#reasons li,#provenance{overflow-wrap:anywhere}
+  #restoreNotice{color:var(--bad);font-weight:600;border-left:3px solid var(--bad);padding-left:8px;margin-top:6px}
+  #autoplayScope{margin-top:2px}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  .badge{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
+  .met{color:var(--warn)} .fail{color:var(--bad)} .unknown,.incomplete,.unverified-preview{color:var(--warn)}
+  #status,#autoplayStatus{font-size:17px;font-weight:700} .note{font-size:13px;color:var(--mut)}
+  #autoplayStatus.autoplay-failed{color:var(--bad)}
+  #autoplayStatus.autoplay-timeout,#autoplayStatus.autoplay-cancelled,
+  #autoplayStatus.autoplay-blocked,#autoplayStatus.autoplay-unknown,
+  #autoplayStatus.autoplay-invalid,#autoplayStatus.autoplay-unverified-preview{color:var(--warn)}
+  #reasons{font-size:13px;color:var(--mut);margin:6px 0 0;padding-left:18px}
+  #error{color:var(--bad);font-size:13px;min-height:1.2em}
+</style>
+</head>
+<body>
+<h1>Device QA 대시보드</h1>
+<p class="sub">승인 기준(policy)과 측정 결과(evidence)를 분리해 판정합니다. 미측정은
+<b>unknown</b>으로 표시되며 0으로 채우지 않습니다. 이 화면에 붙여넣거나 파일로 불러온
+JSON은 출처가 검증되지 않은 미리보기라서, 값만으로는 통과 상태가 표시되지 않고(기준을 満た해도 '미검증 기준 충족'으로만 표시)
+최종 승인(finalPass)도 아닙니다. 성능 기준 판정과 자동플레이 전체 상태(실패/중단/미완료)는
+합산하지 않고 따로 표시합니다 — step이 전부 완료여도 격리 복구 실패 등은 전체 상태에 그대로 드러납니다.</p>
+
+<div class="grid">
+  <section>
+    <h2>① 승인 기준 (policy JSON)</h2>
+    <textarea id="policy" spellcheck="false" maxlength="262144"
+      placeholder='{"id":"...","scenario":"...","device":"...","renderer":"...","minDurationMs":60000,"minSamples":300,"minCoverage":0.9,"metrics":[{"id":"frame.meanFps","unit":"fps","direction":"min","limit":50,"required":true}]}'></textarea>
+    <div class="row"><label class="file">JSON 파일 <input type="file" id="policyFile" accept=".json,application/json"></label></div>
+  </section>
+  <section>
+    <h2>② 측정 결과 (evidence JSON)</h2>
+    <textarea id="evidence" spellcheck="false" maxlength="262144"
+      placeholder='{"policyId":"...","scenario":"...","device":"...","renderer":"...","source":"unknown","durationMs":null,"samples":null,"coverage":null,"metrics":[{"id":"frame.meanFps","unit":"fps","value":null}]}'></textarea>
+    <div class="row"><label class="file">JSON 파일 <input type="file" id="evidenceFile" accept=".json,application/json"></label></div>
+  </section>
+</div>
+<section style="margin-top:14px">
+  <h2>③ 자동플레이 step 결과 (선택, darksalt.autoplay.report.v1)</h2>
+  <textarea id="autoplay" spellcheck="false" maxlength="262144" style="height:120px"
+    placeholder='{"schema":"darksalt.autoplay.report.v1","runId":"...","buildId":"...","deviceId":"...","scenarioId":"...","steps":[{"id":"enter","index":0,"outcome":"pass","receiptId":"..."}]}'></textarea>
+  <p class="note">step 결과와 위 raw capture는 runId가 일치하고 양쪽 build가 실제 40자리 hex SHA로 일치할 때만 미검증 병합으로 표시합니다('v90' 같은 버전 문자열은 연결 불가). receipt 없는 완료 주장은 unknown, ID 부족은 추정 병합 없이 unknown입니다.</p>
+  <div class="row"><label class="file">JSON 파일 <input type="file" id="autoplayFile" accept=".json,application/json"></label></div>
+</section>
+
+<div class="row">
+  <button class="primary" id="run" type="button">미리보기 판정</button>
+  <button id="template" type="button">빈 양식 넣기 (측정값 미입력)</button>
+  <button id="clear" type="button">비우기</button>
+  <button id="export" type="button" disabled>JSON 보고서 내보내기</button>
+  <button id="copy" type="button" disabled>보고서 복사</button>
+</div>
+<p class="note">합본 <code>{"policy":{...},"evidence":{...}}</code>, #635 export 보고서(<code>darksalt.devqa.report.v1</code>, autoplayReport 첨부형 포함), #644 combined wrapper(<code>darksalt.devqa.combined.v1</code>), 자체 preview export 재import를 어느 칸에 붙여넣어도 자동으로 분리합니다. preview export는 원본이 아니라고 표시됩니다. 입력을 바꾸면 이전 결과와 내보내기는 폐기되고, policy/evidence를 수정하면 원본 provenance 추적도 폐기됩니다(단순 재판정에서는 보존).
+각 입력은 262144자까지만 받습니다.</p>
+<p id="error" role="alert"></p>
+
+<section id="result" hidden>
+  <div id="status"></div>
+  <div id="autoplayStatus"></div>
+  <div class="note" id="autoplayScope"></div>
+  <div class="note" id="restoreNotice" hidden></div>
+  <div class="note" id="autoplayDetail"></div>
+  <div class="note" id="summary"></div>
+  <div class="note" id="provenance"></div>
+  <ul id="reasons"></ul>
+  <div class="tablewrap"><table><thead><tr><th>지표</th><th>승인 기준</th><th class="num">측정 결과</th><th>상태</th></tr></thead>
+  <tbody id="rows"></tbody></table></div>
+  <h2 style="margin-top:16px">자동플레이 타임라인</h2>
+  <div class="note" id="autoplayLink"></div>
+  <div class="tablewrap"><table><thead><tr><th>#</th><th>Step</th><th>상태</th><th>Receipt</th><th>사유</th></tr></thead>
+  <tbody id="autoplayRows"></tbody></table></div>
+</section>
+
+<script type="module">
+// 판정 로직은 인라인 사본을 두지 않는다: 정본(#611) 단일 판정을 타는 미리보기 DTO만 import한다.
+// 모든 사용자 입력은 preview 경로만 탄다(붙여넣은 JSON으로 통과 표시 불가).
+let previewDeviceQaJson, previewDeviceQaText, parseDeviceQaImportText,
+  createProvenanceBinding, resolveProvenanceBinding, toUiDto, MAX_JSON_CHARS,
+  createJsonExport, serializeDeviceQaReport, isExactBuildSha,
+  previewAutoplayText, captureIdentityFromProvenance;
+try {
+  ({ previewDeviceQaJson, previewDeviceQaText, parseDeviceQaImportText,
+    createProvenanceBinding, resolveProvenanceBinding, toUiDto, MAX_JSON_CHARS }
+    = await import('../src/dungeon/device_qa_web_preview_v1.mjs'));
+  ({ createJsonExport, serializeDeviceQaReport, isExactBuildSha }
+    = await import('../src/dungeon/device_qa_report_v1.mjs'));
+  ({ previewAutoplayText, captureIdentityFromProvenance }
+    = await import('../src/dungeon/device_qa_autoplay_v1.mjs'));
+} catch (e) {
+  document.getElementById('error').textContent =
+    '모듈 로드 실패: 대시보드 모듈을 불러오지 못했습니다. 경로/배포를 확인하세요.';
+  for (const id of ['run', 'template', 'export', 'copy']) {
+    document.getElementById(id).disabled = true;
+  }
+  throw e;
+}
+
+const $ = (id) => document.getElementById(id);
+let lastReport = null;
+let lastProvenance = null;
+let provenanceBinding = null;
+let fileGen = 0;
+
+function cell(row, text, cls) {
+  const td = document.createElement('td');
+  td.textContent = text;
+  if (cls) td.className = cls;
+  row.append(td);
+  return td;
+}
+
+// 입력이 바뀌면 이전 결과/export를 즉시 폐기한다(낡은 보고서 내보내기 방지).
+// provenanceBinding은 여기서 지우지 않는다: 재판정 시 입력 지문이 같으면 원본
+// 추적을 보존하고, policy/evidence가 바뀌었으면 그때 폐기한다(resolveProvenanceBinding).
+function invalidateResult(note) {
+  lastReport = null;
+  lastProvenance = null;
+  $('result').hidden = true;
+  $('export').disabled = true;
+  $('copy').disabled = true;
+  if (note) $('error').textContent = note;
+}
+for (const id of ['policy', 'evidence', 'autoplay']) {
+  // 수동 입력은 진행 중인 파일 읽기를 무효화한다(늦게 읽은 파일이 새 입력을 덮지 않게).
+  $(id).addEventListener('input', () => { fileGen++;
+    invalidateResult('입력이 바뀌어 이전 결과를 폐기했습니다. 다시 판정하세요.'); });
+}
+
+// autoplay top-level terminal 주장 표시용 포맷. 없는 값은 unknown으로 드러내고
+// 객체 주장은 bounded JSON으로 보여준다(전부 textContent로만 들어간다).
+function fmtClaim(v) {
+  if (v === null || v === undefined || v === '') return 'unknown';
+  if (typeof v === 'object') {
+    try { return JSON.stringify(v).slice(0, 256); } catch { return 'unknown'; }
+  }
+  return String(v).slice(0, 256);
+}
+const AUTOPLAY_OVERALL_KO = {
+  failed: '실패', timeout: '중단 (timeout)', cancelled: '중단 (취소)',
+  blocked: '미완료 (blocked)', unknown: '미완료 (unknown)',
+  invalid: '미완료 (입력 오류)',
+  'unverified-preview': '미검증 완료 주장 (통과·승인 아님)',
+};
+
+// #644 stage/scope/restore 표시(DOT 8001030080). 원본 필드명 기준 방어적 읽기:
+// top-level → topLevel/terminal → scope 객체 안쪽 순으로 찾고, 전부 textContent로만
+// 넣는다(XSS 이스케이프는 기존 패턴 유지). 수치 stage·객체 scope·기존 string 모두 표시.
+function fmtStepList(v) {
+  if (!Array.isArray(v)) return fmtClaim(v);
+  const items = v.filter((s) => typeof s === 'string' || typeof s === 'number')
+    .slice(0, 64).map((s) => String(s).slice(0, 128));
+  return items.length ? items.join(', ') : '없음';
+}
+function renderStageScope(autoplay, field) {
+  const scopeRaw = field('scope');
+  const scope = scopeRaw && typeof scopeRaw === 'object' && !Array.isArray(scopeRaw)
+    ? scopeRaw : null;
+  const stageLabel = field('stageLabel') ?? scope?.label;
+  const stageId = field('stageId') ?? scope?.id;
+  const stage = field('stage') ?? scope?.stage;
+  const parts = [];
+  parts.push(`단계: ${fmtClaim(stageLabel ?? stage)}`
+    + (stageLabel != null && stage != null ? ` (stage ${fmtClaim(stage)})` : '')
+    + (stageId != null ? ` · stageId ${fmtClaim(stageId)}` : ''));
+  if (scope) {
+    if (scope.label != null && scope.label !== stageLabel) {
+      parts.push(`scope: ${fmtClaim(scope.label)}`);
+    } else if (scope.id != null && scope.id !== stageId) {
+      parts.push(`scope id: ${fmtClaim(scope.id)}`);
+    }
+    parts.push(`포함 범위 includedSteps: ${fmtStepList(scope.includedSteps)}`);
+    parts.push(`제외 범위 notIncluded: ${fmtStepList(scope.notIncluded)}`);
+  } else if (typeof scopeRaw === 'string' && scopeRaw) {
+    parts.push(`scope: ${fmtClaim(scopeRaw)}`);
+  } else {
+    parts.push('scope: unknown');
+  }
+  $('autoplayScope').textContent = parts.join(' · ');
+  // 저장 복원 대기/이전 상태 복구 오류 안내: failed 여부와 무관하게 드러낸다.
+  const isolation = field('isolation');
+  const iso = isolation && typeof isolation === 'object' ? isolation : null;
+  const priorErr = field('priorStateRestoreError')
+    ?? field('isolationPriorStateRestoreError')
+    ?? (iso ? iso.priorStateRestoreError : null);
+  const restorePending = field('restorePending') === true
+    || (iso ? iso.restorePending === true : false);
+  const restoreMessage = field('restoreMessage') ?? (iso ? iso.restoreMessage : null);
+  const priorErrTruthy = priorErr === true
+    || (typeof priorErr === 'string' && priorErr.length > 0
+      && !['false', 'none', 'ok', 'null', 'no-error'].includes(priorErr.trim().toLowerCase()))
+    || (priorErr && typeof priorErr === 'object' && Object.keys(priorErr).length > 0);
+  const notice = $('restoreNotice');
+  if (restorePending || priorErrTruthy
+    || field('restoreGuidanceRequired') === true) {
+    notice.hidden = false;
+    notice.textContent = '저장 복원 대기 — 저장 보호/재시도 안내: '
+      + (restoreMessage ? `${fmtClaim(restoreMessage)} ` : '')
+      + (priorErrTruthy ? `이전 상태 복구 오류 priorStateRestoreError: ${fmtClaim(priorErr)} · ` : '')
+      + '원본 저장을 덮어쓰지 말고, 복원 재시도 또는 백업 확인 후 다시 실행하세요.';
+  } else {
+    notice.hidden = true;
+    notice.textContent = '';
+  }
+  return priorErr;
+}
+
+function render(report, autoplay) {
+  if (!autoplay || typeof autoplay !== 'object') {
+    autoplay = { link: 'absent', linkLabel: '자동플레이 입력 없음 · unknown',
+      rows: [], reasons: [],
+      summary: { steps: 0, pass: 0, fail: 0, unknown: 0, blocked: 0 } };
+  }
+  lastReport = { ...report, autoplay };
+  // 성능 기준(dto.statusLabel)과 자동플레이 전체 상태는 별도 줄로 표시한다.
+  // step 전원 완료여도 top-level 실패/격리 복구 실패가 완료·기준충족에 묻히지 않게
+  // autoplayStatusLabel·endReason·topLevel terminal 필드를 전부 화면에 연결한다.
+  const top = autoplay.topLevel ?? autoplay.terminal ?? {};
+  const field = (k) => autoplay[k] ?? top[k];
+  const overall = autoplay.status ?? autoplay.autoplayStatus
+    ?? autoplay.overallStatus ?? 'unknown';
+  const overallKo = autoplay.link === 'absent'
+    ? '미완료 (입력 없음 · unknown)'
+    : (AUTOPLAY_OVERALL_KO[overall] ?? `미완료 (${fmtClaim(overall)})`);
+  const statusEl = $('autoplayStatus');
+  statusEl.className = `autoplay-${overall}`;
+  statusEl.textContent = `자동플레이 전체 상태: ${overallKo}`
+    + (autoplay.autoplayStatusLabel ? ` — ${autoplay.autoplayStatusLabel}` : '');
+  const priorErr = renderStageScope(autoplay, field);
+  $('autoplayDetail').textContent =
+    `주장 status: ${fmtClaim(field('claimedStatus') ?? top.status)}`
+    + ` · 실패사유 endReason: ${fmtClaim(field('endReason'))}`
+    + ` · cancelled: ${fmtClaim(field('cancelled'))}`
+    + ` · startFailure: ${fmtClaim(field('startFailure'))}`
+    + ` · 격리 오류 isolationError: ${fmtClaim(field('isolationError'))}`
+    + ` · 격리 종료 오류 isolationEndError: ${fmtClaim(field('isolationEndError'))}`
+    + ` · 격리복구 isolationRestoreOk: ${fmtClaim(field('isolationRestoreOk'))}`
+    + ` · 이전 상태 복구 오류 priorStateRestoreError: ${fmtClaim(priorErr)}`
+    + ` · restorePending: ${fmtClaim(field('restorePending'))}`
+    + ` · 분류 사유: ${(autoplay.reasons ?? []).join(', ') || '없음'}`;
+  $('autoplayLink').textContent = `연결: ${autoplay.linkLabel}`
+    + ` · step ${autoplay.summary.steps}건 (미검증 완료 ${autoplay.summary.pass}`
+    + ` · 실패 ${autoplay.summary.fail} · unknown ${autoplay.summary.unknown}`
+    + ` · blocked ${autoplay.summary.blocked}) · attested: false`
+    + (autoplay.capturePerformanceLabel
+      ? ` · ${autoplay.capturePerformanceLabel}` : '');
+  const abody = $('autoplayRows');
+  abody.replaceChildren();
+  if (!autoplay.rows.length) {
+    const tr = document.createElement('tr');
+    cell(tr, autoplay.linkLabel, 'unknown');
+    abody.append(tr);
+  }
+  for (const row of autoplay.rows) {
+    const tr = document.createElement('tr');
+    cell(tr, String(row.index));
+    cell(tr, row.id);
+    const td = cell(tr, '');
+    const badge = document.createElement('span');
+    badge.className = `badge ${row.outcome === 'pass' ? 'unknown' : row.outcome}`;
+    badge.textContent = row.outcomeLabel;
+    td.append(badge);
+    cell(tr, row.receiptId ?? 'unknown');
+    cell(tr, row.reasons.join(', ') || row.reason || '');
+    abody.append(tr);
+  }
+  const dto = toUiDto(report);
+  $('result').hidden = false;
+  $('export').disabled = false;
+  $('copy').disabled = false;
+  $('status').textContent =
+    `성능 기준: ${dto.statusLabel} (source: ${report.source}, 주장된 source: ${report.claimedSource})`;
+  $('summary').textContent = dto.summaryText;
+  const prov = report.provenance;
+  const neg = report.negativeEvidence;
+  $('provenance').textContent = prov
+    ? `provenance: ${prov.schema ?? 'unknown'}`
+      + (prov.hook ? ` · hook ${prov.hook.id} ${prov.hook.version}` : '')
+      + (prov.combined ? ` · combined ${prov.combined.module} ${prov.combined.version}` : '')
+      + (prov.previewExport ? ' · preview export 재import (원본 아님)' : '')
+      + ` · 주장된 분류 ${prov.claimedClassification?.claimedStatus ?? 'unknown'}`
+      + (neg && neg.classificationReasons.length
+        ? ` (${neg.classificationReasons.join(', ')})` : '')
+      + ` · build ${prov.build?.value ?? prov.combined?.wrapperProvenance?.build?.value ?? 'unknown'}`
+      + ` (exact 주장 ${prov.build?.exact ? '있음' : '없음'}`
+      + ` · SHA ${isExactBuildSha(prov.build?.value) ? '형식 일치' : '형식 아님 · 연결 불가'})`
+      + (prov.identity ? ` · deviceClass ${prov.identity.deviceClass ?? 'unknown'}`
+        + ` / policy device ${prov.identity.policyDevice}` : '')
+      + (neg && neg.identityMismatches.length
+        ? ` · identity 불일치 ${neg.identityMismatches.join(', ')}` : '')
+      + (prov.recovery ? ` · recovery ${JSON.stringify(prov.recovery)}` : '')
+      + (neg && neg.recoveryFailure ? ' · 회복 실패'
+        : neg && neg.recoveryUnresolved ? ' · 회복 미해결' : '')
+      + ' · attested: false'
+    : '';
+  const reasons = $('reasons');
+  reasons.replaceChildren();
+  for (const r of report.reasons) {
+    const li = document.createElement('li');
+    li.textContent = r;
+    reasons.append(li);
+  }
+  const body = $('rows');
+  body.replaceChildren();
+  if (!dto.rows.length) {
+    const tr = document.createElement('tr');
+    cell(tr, '표시할 지표 없음 (입력 오류 사유 확인)', 'unknown');
+    body.append(tr);
+  }
+  for (const row of dto.rows) {
+    const tr = document.createElement('tr');
+    cell(tr, `${row.label} (${row.id})${row.required ? ' *' : ''}`);
+    cell(tr, `${row.direction === 'min' ? '≥' : '≤'} ${row.limit} ${row.unit}`);
+    cell(tr, row.display, 'num');
+    const td = cell(tr, '');
+    const badge = document.createElement('span');
+    badge.className = `badge ${row.status}`;
+    badge.textContent = row.statusLabel;
+    td.append(badge);
+  }
+}
+
+// 합본/#635/#644/preview-export JSON이면 칸으로 자동 분리하고 provenance를
+// 입력 지문에 묶어 보존한다. 분리할 게 없으면 binding을 대조해 단순 재판정에서는
+// 원본 추적을 유지하고 입력 수정 시에만 폐기한다. 반환: true 진행, false 중단,
+// 'handled' 이미 렌더함.
+function currentInputs() {
+  return { policy: $('policy').value, evidence: $('evidence').value,
+    autoplay: $('autoplay').value };
+}
+function splitCombined() {
+  for (const id of ['policy', 'evidence', 'autoplay']) {
+    const text = $(id).value;
+    if (!text.trim()) continue;
+    const parsed = parseDeviceQaImportText(text);
+    if (!parsed.ok && parsed.kind) {
+      $('error').textContent = `입력 오류: ${parsed.errors.join(', ')}`;
+      return false;
+    }
+    if (!parsed.ok) continue;
+    if (parsed.kind === 'autoplay') {
+      if (id === 'autoplay') continue;
+      $('autoplay').value = JSON.stringify(parsed.autoplayReport, null, 2);
+      $(id).value = '';
+      provenanceBinding = null;
+      lastProvenance = null;
+      return true;
+    }
+    if (parsed.combined) {
+      if (!parsed.policy || !parsed.evidence) {
+        // criteria/measurements 없는 preview export 등: invalid로 표시하되
+        // provenance(원본 아님 표시)는 보존한다.
+        render(previewDeviceQaText(text), parsed.autoplay);
+        return 'handled';
+      }
+      $('policy').value = JSON.stringify(parsed.policy, null, 2);
+      $('evidence').value = JSON.stringify(parsed.evidence, null, 2);
+      if (parsed.autoplayReport) {
+        $('autoplay').value = JSON.stringify(parsed.autoplayReport, null, 2);
+      } else if (parsed.kind === 'preview-export') {
+        $('autoplay').value = '';
+      }
+      // parsed.autoplay(embedded DTO)를 지문에 묶는다: autoplayPreview만 넘기면
+      // #635 embedded fail이 분리 후 별도 입력으로 취급돼 음성 증거가 사라진다.
+      provenanceBinding = createProvenanceBinding(parsed.provenance, currentInputs(),
+        parsed.autoplay ?? parsed.autoplayPreview ?? null);
+      lastProvenance = provenanceBinding ? provenanceBinding.provenance : null;
+      return true;
+    }
+  }
+  const resolved = resolveProvenanceBinding(provenanceBinding, currentInputs());
+  provenanceBinding = resolved.binding;
+  lastProvenance = resolved.provenance;
+  return true;
+}
+
+$('run').addEventListener('click', () => {
+  try {
+    $('error').textContent = '';
+    const split = splitCombined();
+    if (split === 'handled') return;
+    if (!split) { invalidateResult(); return; }
+    const autoplayText = $('autoplay').value;
+    // binding은 방금 분리했거나 지문이 동일할 때만 남는다(splitCombined/resolve).
+    // 그 경우 분리 시점 DTO(embedded·음성 증거 포함)를 그대로 쓰고, 입력이
+    // 편집돼 binding에서 폐기됐으면 textarea를 별도 데이터로 다시 파싱한다.
+    const boundAutoplay = provenanceBinding && provenanceBinding.autoplayPreview;
+    const autoplay = boundAutoplay
+      || (autoplayText.trim()
+        ? previewAutoplayText(autoplayText, captureIdentityFromProvenance(lastProvenance))
+        : previewAutoplayText('', null));
+    render(previewDeviceQaJson($('policy').value, $('evidence').value,
+      { provenance: lastProvenance, autoplay }), autoplay);
+  } catch {
+    invalidateResult('판정 중 오류가 발생해 결과를 폐기했습니다.');
+  }
+});
+
+for (const [btn, ta] of [['policyFile', 'policy'], ['evidenceFile', 'evidence'], ['autoplayFile', 'autoplay']]) {
+  $(btn).addEventListener('change', async (ev) => {
+    // 새 파일 선택(과대 파일 포함)은 이전 pending read를 먼저 무효화한다.
+    const gen = ++fileGen;
+    try {
+      const file = ev.target.files[0];
+      if (!file) return;
+      if (file.size > MAX_JSON_CHARS * 4) {
+        ev.target.value = '';
+        invalidateResult(`파일이 너무 큽니다 (${file.size} bytes). 이전 결과를 폐기했습니다.`);
+        return;
+      }
+      const text = await file.text();
+      if (gen !== fileGen) return;
+      if (text.length > MAX_JSON_CHARS) { invalidateResult('파일이 너무 커 이전 결과를 폐기했습니다.'); return; }
+      $(ta).value = text;
+      invalidateResult('파일을 불러와 이전 결과를 폐기했습니다. 다시 판정하세요.');
+    } catch {
+      // 무효화된 읽기의 실패는 새 입력/결과를 건드리지 않는다.
+      if (gen !== fileGen) return;
+      invalidateResult('파일을 읽지 못해 이전 결과를 폐기했습니다.');
+    }
+  });
+}
+
+$('template').addEventListener('click', () => { fileGen++; provenanceBinding = null; $('autoplay').value='';
+  // 양식일 뿐 승인 기준이 아니며, 측정값은 전부 null(unknown)로 둔다.
+  $('policy').value = JSON.stringify({
+    id: 'device-qa-template', scenario: 'TODO-scenario', device: 'TODO-device',
+    renderer: 'TODO-renderer', minDurationMs: 60000, minSamples: 300, minCoverage: 0.9,
+    metrics: [
+      { id: 'frame.meanFps', label: 'Mean FPS', unit: 'fps', direction: 'min', limit: 50, required: true },
+      { id: 'frame.p95Ms', label: 'p95 frame', unit: 'ms', direction: 'max', limit: 20, required: true },
+      { id: 'timing.gpuMeanMs', label: 'GPU mean', unit: 'ms', direction: 'max', limit: 12, required: false },
+    ],
+  }, null, 2);
+  $('evidence').value = JSON.stringify({
+    policyId: 'device-qa-template', scenario: 'TODO-scenario', device: 'TODO-device',
+    renderer: 'TODO-renderer', source: 'unknown', durationMs: null, samples: null,
+    coverage: null,
+    metrics: [
+      { id: 'frame.meanFps', unit: 'fps', value: null },
+      { id: 'frame.p95Ms', unit: 'ms', value: null },
+      { id: 'timing.gpuMeanMs', unit: 'ms', value: null },
+    ],
+  }, null, 2);
+  invalidateResult('양식을 넣었습니다. 측정값을 채운 뒤 판정하세요.');
+});
+
+$('clear').addEventListener('click', () => { fileGen++; provenanceBinding = null;
+  $('policy').value = '';
+  $('evidence').value = '';
+  $('autoplay').value = '';
+  $('error').textContent = '';
+  invalidateResult();
+});
+
+$('export').addEventListener('click', () => {
+  if (!lastReport) return;
+  const file = createJsonExport(lastReport);
+  const url = URL.createObjectURL(new Blob([file.content], { type: file.mimeType }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = file.filename;
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+$('copy').addEventListener('click', () => {
+  if (lastReport) navigator.clipboard?.writeText(serializeDeviceQaReport(lastReport));
+});
+</script>
+</body>
+</html>
