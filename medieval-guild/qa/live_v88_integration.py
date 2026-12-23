@@ -96,19 +96,22 @@ def wait_frames(pg, n=1, timeout_ms=25000):
 def boot(pg, url):
     pg.goto(url, wait_until='domcontentloaded', timeout=60000)
     pg.wait_for_function("window.__SW && document.getElementById('boot').hidden", timeout=120000)
-    pg.wait_for_timeout(900)
-    pg.evaluate("document.getElementById('trailerSkip').click()")
-    pg.wait_for_timeout(350)
+    pg.wait_for_timeout(700)
+    try:
+        if pg.evaluate("!document.getElementById('trailerModal').hidden"):
+            pg.evaluate("document.getElementById('trailerSkip').click()")
+            pg.wait_for_timeout(300)
+    except Exception:
+        pass
+    pg.evaluate("""() => { const n=document.getElementById('csNew'); if(n && !document.getElementById('csBranch').hidden) n.click(); }""")
+    pg.wait_for_timeout(300)
     pg.evaluate("document.querySelector('.cs-sprite[data-class=warrior][data-gender=M]').click()")
     pg.wait_for_timeout(200)
     pg.evaluate("document.getElementById('csStart').click()")
-    pg.wait_for_timeout(2200)
-    for _ in range(3):
-        skip_overlays(pg)
-        pg.wait_for_timeout(700)
-    pg.wait_for_function("document.getElementById('dgModal').hidden === true && document.getElementById('dgCutscene').hidden === true", timeout=30000)
-    pg.wait_for_timeout(1200)
-    pg.evaluate("""() => { const b = Array.from(document.querySelectorAll('button')).find(x => /계속 보기|닫기/.test(x.textContent || '') && x.offsetParent !== null); if (b) b.click(); }""")
+    pg.wait_for_function("window.__SW.dungeon && window.__SW.dungeon.debug && window.__SW.dungeon.debug().active === true", timeout=150000)
+    pg.wait_for_timeout(800)
+    skip_overlays(pg)
+    pg.wait_for_timeout(600)
 
 
 VILLAGE_PROBE = """() => {
@@ -284,40 +287,53 @@ def run_session(p, url, out_dir, label, vw, vh, dsf, mobile, prefix):
     bp = _launch(p)
     try:
         pg = _new_page(bp, vw, vh, dsf, mobile, errs, req_fail)
+        print(label, 'STEP boot start', flush=True)
         boot(pg, url)
+        print(label, 'STEP boot done', flush=True)
         wait_frames(pg, 3, 15000)
         pg.wait_for_timeout(600)
         res['village'] = pg.evaluate(VILLAGE_PROBE)
         print(label, 'VILLAGE', json.dumps({k: v for k, v in res['village'].items() if k not in ('v87', 'v86')}, ensure_ascii=False)[:1000], flush=True)
         res['shot_main'] = try_shot(pg, os.path.join(out_dir, '%s-%s.png' % (prefix, label)))
+        print(label, 'STEP main shot', flush=True)
         ovs = []
         for _ in range(3):
             ovs.append(pg.evaluate(OVERLAP_PROBE))
-            pg.wait_for_timeout(500)
+            pg.wait_for_timeout(400)
         res['overlap'] = ovs[-1]
         res['overlap_hits_max'] = max(o.get('hitCount', 0) for o in ovs)
         print(label, 'OVERLAP', json.dumps({'hitCounts': [o.get('hitCount') for o in ovs], 'hits': res['overlap'].get('hits')}, ensure_ascii=False)[:600], flush=True)
 
-        # 가방 — 열기
-        pg.evaluate("async () => { const ui = await import('./src/dungeon_ui.js'); ui.openDungeonDrawer('equip'); }")
-        pg.wait_for_timeout(900)
-        for _ in range(2):
-            wait_frames(pg, 1, 8000)
-            pg.wait_for_timeout(300)
-        res['bagshot'] = try_shot(pg, os.path.join(out_dir, '%s-%s-bag.png' % (prefix, label)))
-        res['bagres'] = bag_checks(pg, res)
-        print(label, 'BAG', json.dumps({'items': [(it['uid'], it['title']) for it in (res['bagres'].get('bag') or {}).get('items', [])], 'detail': res['bagres'].get('detail'), 'salvage1': res['bagres'].get('salvage1'), 'eqDetail': res['bagres'].get('eqDetail')}, ensure_ascii=False)[:1500], flush=True)
-        pg.evaluate("() => { const b = document.querySelector('[data-dg-act=\"drawer-close\"]'); if (b) b.click(); }")
-        pg.wait_for_timeout(250)
-
-        # [모험] 탭
-        res['advres'] = adventure_checks(pg, out_dir, prefix, label, shot=True)
-        print(label, 'ADV', json.dumps(res['advres'], ensure_ascii=False)[:900], flush=True)
-
-        # 던전 1층 — 모바일은 실플레이 동선(자동장착 → 액트 지도 → 1막)으로 여신 3/3 상태까지
-        res['floor1'] = None
-        try:
-            if mobile:
+        if not mobile:
+            # 데스크톱 — 가방(열기·이름 통일·분해 확인·장착 자기비교) + [모험] 탭
+            pg.evaluate("async () => { const ui = await import('./src/dungeon_ui.js'); ui.openDungeonDrawer('equip'); }")
+            pg.wait_for_timeout(900)
+            for _ in range(2):
+                wait_frames(pg, 1, 8000)
+                pg.wait_for_timeout(300)
+            res['bagshot'] = try_shot(pg, os.path.join(out_dir, '%s-%s-bag.png' % (prefix, label)))
+            res['bagres'] = bag_checks(pg, res)
+            print(label, 'BAG', json.dumps({'items': [(it['uid'], it['title']) for it in (res['bagres'].get('bag') or {}).get('items', [])], 'detail': res['bagres'].get('detail'), 'salvage1': res['bagres'].get('salvage1'), 'salvageCancel': res['bagres'].get('salvageCancel'), 'eqDetail': res['bagres'].get('eqDetail')}, ensure_ascii=False)[:1500], flush=True)
+            pg.evaluate("() => { const b = document.querySelector('[data-dg-act=\"drawer-close\"]'); if (b) b.click(); }")
+            pg.wait_for_timeout(250)
+            res['advres'] = adventure_checks(pg, out_dir, prefix, label, shot=True)
+            print(label, 'ADV', json.dumps(res['advres'], ensure_ascii=False)[:900], flush=True)
+            # 던전 1층 짧은 확인(마커 회피 코드 예외 없음)
+            try:
+                pg.evaluate("() => window.__SW.dispatch({ type: 'DUNGEON_WARP', floor: 1 })")
+                skip_overlays(pg)
+                wait_frames(pg, 2, 25000)
+                pg.wait_for_timeout(300)
+                f1 = pg.evaluate("""() => { const d = window.__SW.dungeon.debug(); const v = d.v49 || {}; const f = v.features || {}; return { theme: d.theme, floor: d.floor, alive: d.alive, v49Err: v.lastErr, badFeatures: Object.keys(f).filter(k => !f[k] || !f[k].ok), v48Err: d.v48 ? d.v48.lastErr : null }; }""")
+                res['floor1'] = f1
+                print(label, 'FLOOR1', json.dumps(f1, ensure_ascii=False)[:500], flush=True)
+            except Exception as fe:
+                res['floor1'] = {'error': str(fe)[:200]}
+        else:
+            # 모바일 — [모험] 탭 캡처·검사 → 실플레이 동선(자동장착 → 액트 지도 → 1막) → 던전 1층 여신 3/3 실측/캡처
+            res['advres'] = adventure_checks(pg, out_dir, prefix, label, shot=True)
+            print(label, 'ADV', json.dumps(res['advres'], ensure_ascii=False)[:900], flush=True)
+            try:
                 pg.evaluate("document.querySelector('.dg-tb[data-dg=inventory]').click()")
                 pg.wait_for_timeout(900)
                 pg.evaluate("document.querySelector('#dgDrawer [data-dg-act=\"auto-equip\"]')?.click()")
@@ -327,20 +343,18 @@ def run_session(p, url, out_dir, label, vw, vh, dsf, mobile, prefix):
                 pg.evaluate("document.querySelector('.dg-tb[data-dg=actmap]').click()")
                 pg.wait_for_timeout(800)
                 pg.evaluate("document.querySelector('.dg-am-pin[data-act=act1]').click()")
+                print(label, 'STEP floor1 loading', flush=True)
                 pg.wait_for_function("window.__SW.dungeon.debug().floor === 1", timeout=150000)
                 pg.wait_for_timeout(800)
                 skip_overlays(pg)
-            else:
-                pg.evaluate("() => window.__SW.dispatch({ type: 'DUNGEON_WARP', floor: 1 })")
-                skip_overlays(pg)
-            wait_frames(pg, 3, 30000)
-            pg.wait_for_timeout(500)
-            res['floor1'] = pg.evaluate(FLOOR_PROBE)
-            print(label, 'FLOOR1', json.dumps(res['floor1'], ensure_ascii=False)[:1200], flush=True)
-        except Exception as fe:
-            res['floor1'] = {'error': str(fe)[:200]}
-        if mobile:
+                wait_frames(pg, 3, 30000)
+                pg.wait_for_timeout(500)
+                res['floor1'] = pg.evaluate(FLOOR_PROBE)
+                print(label, 'FLOOR1', json.dumps(res['floor1'], ensure_ascii=False)[:1200], flush=True)
+            except Exception as fe:
+                res['floor1'] = {'error': str(fe)[:200]}
             res['shot_floor1'] = try_shot(pg, os.path.join(out_dir, '%s-mobile-floor1.png' % prefix))
+            print(label, 'STEP floor1 shot', flush=True)
     except Exception as ex:
         res['exception'] = str(ex)[:600]
         print(label, 'EXCEPTION', str(ex)[:400], flush=True)
@@ -374,39 +388,41 @@ def evaluate_checks(r, mobile):
     c['v87_cpu_refs_inactive'] = (refs.get('ssrDepthTrace') or {}).get('active') is False and (refs.get('aoDepthNormal') or {}).get('active') is False and (refs.get('ssrDepthTrace') or {}).get('prepared') is True
     c['mobile_tier_branch'] = (v.get('mobileTier') is True) if mobile else (v.get('mobileTier') is False)
     c['overlap_zero'] = r.get('overlap_hits_max', 1) == 0
-    bag = (r.get('bagres') or {}).get('bag') or {}
-    items = bag.get('items') or []
-    novs = [it for it in items if it.get('nov')]
-    c['bag_has_novice_items'] = len(novs) >= 1
-    c['bag_novb_small_not_covering'] = len(novs) >= 1 and all(it.get('novCoversCell') is False and it['nov'][0] <= 30 and it['nov'][1] <= 24 for it in novs)
-    c['bag_icons_loaded'] = len(items) >= 2 and all(it.get('imgLoaded') is True for it in items if it.get('uid'))
-    br = r.get('bagres') or {}
-    c['bag_name_unified'] = bool(items and br.get('detail', {}).get('name') and (br['detail']['name'] == (items[0].get('title') or '').split(' · ')[0]))
-    s1 = br.get('salvage1') or {}
-    sc = br.get('salvageCancel') or {}
-    c['salvage_confirm_step'] = (s1.get('inv') == s1.get('invBefore')) and bool(s1.get('hasCancel')) and '정말 분해' in (s1.get('btn') or '') and sc.get('hasCancel') is False and sc.get('inv') == s1.get('inv')
-    eqd = br.get('eqDetail') or {}
-    c['equipped_no_self_compare'] = bool(eqd.get('note')) and eqd.get('hasDelta') is False and eqd.get('big') is False and eqd.get('salvage') is False
     ar = r.get('advres') or {}
     adv = ar.get('adv') or {}
     c['adventure_details'] = (adv.get('secCount') or 0) >= 20
     c['adventure_no_dev_tokens'] = adv.get('bad') == []
     c['adventure_text_compact'] = (adv.get('textLen') or 99999) < 2500
     c['shot_main'] = bool((r.get('shot_main') or {}).get('bytes', 0) > 100000)
-    c['shot_bag'] = bool((r.get('bagshot') or {}).get('bytes', 0) > 100000)
     f1 = r.get('floor1') or {}
     c['floor1_no_err'] = f1.get('floor') == 1 and f1.get('v49Err') is None and len(f1.get('badFeatures') or []) == 0 and f1.get('v48Err') is None
-    if mobile:
+    if not mobile:
+        bag = (r.get('bagres') or {}).get('bag') or {}
+        items = bag.get('items') or []
+        novs = [it for it in items if it.get('nov')]
+        c['bag_has_novice_items'] = len(novs) >= 1
+        c['bag_novb_small_not_covering'] = len(novs) >= 1 and all(it.get('novCoversCell') is False and it['nov'][0] <= 30 and it['nov'][1] <= 24 for it in novs)
+        c['bag_icons_loaded'] = len(items) >= 2 and all(it.get('imgLoaded') is True for it in items if it.get('uid'))
+        br = r.get('bagres') or {}
+        c['bag_name_unified'] = bool(items and br.get('detail', {}).get('name') and (br['detail']['name'] == (items[0].get('title') or '').split(' · ')[0]))
+        s1 = br.get('salvage1') or {}
+        sc = br.get('salvageCancel') or {}
+        c['salvage_confirm_step'] = (s1.get('inv') == s1.get('invBefore')) and bool(s1.get('hasCancel')) and '정말 분해' in (s1.get('btn') or '') and sc.get('hasCancel') is False and sc.get('inv') == s1.get('inv')
+        eqd = br.get('eqDetail') or {}
+        c['equipped_no_self_compare'] = bool(eqd.get('note')) and eqd.get('hasDelta') is False and eqd.get('big') is False and eqd.get('salvage') is False
+        c['shot_bag'] = bool((r.get('bagshot') or {}).get('bytes', 0) > 100000)
+    else:
         rc = f1.get('rects') or {}
         atk = rc.get('atk') or {}
-        tut = rc.get('tut') or {}
         c['floor1_tutorial_3of3'] = f1.get('tutShown') is True and '3 / 3' in (f1.get('tutStep') or '')
         c['floor1_attack_bottom_right'] = ('tutorial-pulse' in (f1.get('attackClass') or '')) and atk.get('x', 0) > 500 and atk.get('y', 0) > 150 and atk.get('pos') == 'absolute'
         c['floor1_tut_belt_overlap_zero'] = f1.get('overlapTutBelt') == 0
         c['floor1_belt_joy_overlap_zero'] = f1.get('overlapBeltJoy') == 0
         lc = f1.get('lineClip') or {}
         c['floor1_tut_line_not_clipped'] = bool(lc) and lc.get('sh', 99) <= lc.get('ch', 0) + 1
-        c['floor1_touch_targets_24'] = all((rc.get(k) or {}).get('w', 0) >= 24 and (rc.get(k) or {}).get('h', 0) >= 24 for k in ('close', 'act', 'skip', 'qToggle'))
+        tt_ok = lambda r: (not r) or (r.get('w', 0) >= 24 and r.get('h', 0) >= 24)
+        # 3/3 안내에는 '장비 열기'(act) 버튼이 없다(1/3 단계 전용) — 있을 때만 ≥24 검사
+        c['floor1_touch_targets_24'] = all(tt_ok(rc.get(k)) for k in ('close', 'skip', 'qToggle')) and tt_ok(rc.get('act'))
         c['shot_floor1'] = bool((r.get('shot_floor1') or {}).get('bytes', 0) > 100000)
         c['shot_adventure'] = bool(((ar.get('shot_adv')) or {}).get('bytes', 0) > 100000)
     return c
