@@ -31,7 +31,7 @@ function fixture(seed){
  state.rpg.guild=guild;
  return {state,drop};
 }
-function count(s){return s.rpg.dungeon.potions;}
+function count(s){return Math.max(0,Math.floor(Number(s.rpg.dungeon.potions)||0));}
 function take(s,drop,method){return reduce(s,{type:'B6_LOOT_TAKE',dropId:drop.dropId,method},ctx);}
 for(const firstMethod of methods)for(const duplicateMethod of methods){
  const {state,drop}=fixture(777);
