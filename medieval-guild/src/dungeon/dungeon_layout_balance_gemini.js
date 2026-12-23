@@ -17,11 +17,15 @@
  *   - 3층 축소 계수는 **non-boss 일반 몹에만** 적용하고 보스(azgorath, 680 XP)와 확정 보상은 보존한다.
  *     비교 기준은 v89 실제 3층 구성(LEGACY_FLOOR3_SPAWN_COUNTS, 11스폰)에서 산출한다.
  *   - mobHpMul 은 예상 피해·물약 소모 추정치에도 반영한다.
+ *   - spawns 배열은 `Object.getOwnPropertyDescriptor(rawSpawns, 'length')` own data descriptor 를 **1회만** 스냅샷하고,
+ *     각 요소도 `Object.getOwnPropertyDescriptor(rawSpawns, String(i))` 의 value 만 읽는다(accessor/getter 거부·호출 0회, 500 cap).
+ *   - `legacyComparison.bossRewardsPreserved` / `guaranteedDropsPreserved` 는 하드코딩이 아니라 실제 스폰·보상 값에서 계산한다
+ *     (보스가 정확히 1마리이고 legacy 보스 보상과 일치할 때만 true, 빈/비보스/과다 보스 스폰이면 false).
  *   - 반환되는 계수는 모두 **제안값(가설)** 이며 본편/실기기 미적용·미검증이다.
  */
 
 export const MODULE_ID = 'dungeon_layout_balance_gemini';
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
 export const BLOCK_META = Object.freeze({
   id: MODULE_ID,
   version: MODULE_VERSION,
@@ -139,15 +143,26 @@ function validateLayoutShape(layout) {
   if (!Array.isArray(rawSpawns)) {
     throw new RangeError('layout.spawnPoints/spawns must be an array');
   }
-  if (!Number.isSafeInteger(rawSpawns.length) || rawSpawns.length > MAX_SPAWNS) {
+  // own 'length' data descriptor 를 딱 1회만 스냅샷한다(accessor/getter 거부, 반복 읽기·getter 호출 0회).
+  const lengthDesc = Object.getOwnPropertyDescriptor(rawSpawns, 'length');
+  if (!lengthDesc || !Object.prototype.hasOwnProperty.call(lengthDesc, 'value')) {
+    throw new RangeError('layout.spawns.length must be an own data property');
+  }
+  const spawnCount = lengthDesc.value;
+  if (typeof spawnCount !== 'number' || !Number.isSafeInteger(spawnCount) || spawnCount < 0 || spawnCount > MAX_SPAWNS) {
     throw new RangeError(`layout.spawns count must be an integer in [0, ${MAX_SPAWNS}]`);
   }
   const spawns = [];
-  for (let i = 0; i < rawSpawns.length; i++) {
-    if (!(i in rawSpawns)) {
+  for (let i = 0; i < spawnCount; i++) {
+    // 요소도 own data descriptor 의 value 만 읽는다(accessor/getter 거부·호출 0회, sparse 거부).
+    const elemDesc = Object.getOwnPropertyDescriptor(rawSpawns, String(i));
+    if (!elemDesc) {
       throw new RangeError(`layout.spawns[${i}] must not be sparse`);
     }
-    const s = readOwnDataObject(rawSpawns[i], `layout.spawns[${i}]`);
+    if (!Object.prototype.hasOwnProperty.call(elemDesc, 'value')) {
+      throw new RangeError(`layout.spawns[${i}] must be an own data property`);
+    }
+    const s = readOwnDataObject(elemDesc.value, `layout.spawns[${i}]`);
     const type = s.type === undefined ? 'skeleton_warrior' : s.type;
     // 프로토타입 상속 키('constructor'/'__proto__' 등)와 미지의 type 을 원천 차단한다.
     if (typeof type !== 'string' || type.length === 0 || !Object.hasOwn(ENEMY_REWARD_TABLE, type)) {
@@ -428,6 +443,25 @@ export function computeFloor3RebalanceFactors(floor3Layout, rawConfig) {
   const afterDrops = round3(sim.bossDrops + afterNonBossDrops);
   const aggroCapPerWave = Math.min(cfg.maxSafeSimultaneousAggro, Math.max(3, sim.maxSimultaneousAggro));
 
+  // 보존 진단은 하드코딩하지 않고 실제 스폰·보상 값에서 계산한다.
+  // 보스 보존: 실제 3층 스폰에 보스가 정확히 1마리 있고, 축소 배율 미적용 보스 보상이 legacy 보스 보상과 같아야 true.
+  const afterBossXpFromTotals = round2(afterXp - afterNonBossXp);
+  const afterBossSilverFromTotals = round2(afterSilverAvg - afterNonBossSilverAvg);
+  const afterBossDropsFromTotals = round3(afterDrops - afterNonBossDrops);
+  const bossRewardsPreserved = sim.bossMobCount === 1
+    && legacy.bossXp > 0
+    && afterBossXpFromTotals === legacy.bossXp
+    && afterBossSilverFromTotals === legacy.bossSilverAvg
+    && afterBossDropsFromTotals === legacy.bossDrops;
+  // 확정 보상(dropChance >= 1, 보스 확정 드롭 포함) 보존: 실제 스폰에 확정 보상이 존재하고,
+  // 축소 배율이 적용되지 않는 몫(afterDrops - 스케일 적용 드롭)이 legacy 확정 보상 합과 같아야 true.
+  const afterScaledNonBossDrops = round3(sim.nonBossScalableDrops * dropChanceMul);
+  const afterGuaranteedDropsFromTotals = round3(afterDrops - afterScaledNonBossDrops);
+  const legacyGuaranteedDrops = round3(legacy.bossDrops + legacy.nonBossGuaranteedDrops);
+  const guaranteedDropsPreserved = legacyGuaranteedDrops > 0
+    && afterGuaranteedDropsFromTotals === legacyGuaranteedDrops
+    && round3(sim.bossDrops + sim.nonBossGuaranteedDrops) === legacyGuaranteedDrops;
+
   return Object.freeze({
     floor: sim.floor,
     legacyMobCount: FLOOR3_LEGACY_MOB_COUNT,
@@ -495,8 +529,10 @@ export function computeFloor3RebalanceFactors(floor3Layout, rawConfig) {
       totalXpRatioVsLegacy: round3(afterXp / legacy.totalXp),
       totalSilverRatioVsLegacy: round3(afterSilverAvg / legacy.totalSilverAvg),
       totalDropRatioVsLegacy: round3(afterDrops / legacy.totalDrops),
-      bossRewardsPreserved: true,
-      guaranteedDropsPreserved: true,
+      bossMobCount: sim.bossMobCount,
+      legacyBossMobCount: LEGACY_FLOOR3_SPAWN_COUNTS.azgorath,
+      bossRewardsPreserved,
+      guaranteedDropsPreserved,
     }),
     proposalStatus: Object.freeze({
       isProposal: true,

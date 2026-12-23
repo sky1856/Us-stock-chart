@@ -229,4 +229,122 @@ test('config override adjusts clear time and aggro clusters', () => {
   assert.ok(tight.estimatedClearSec < wide.estimatedClearSec);
 });
 
+test('DOT counterexample: spawns array is snapshotted via own data descriptors only (getter 0 calls, length 1 read, 500 cap)', () => {
+  // 1) own getter index 0 → 거부, getter 호출 0회
+  let getterCalls = 0;
+  const getterArr = [{ type: 'skeleton_warrior', x: 0, z: 0 }];
+  Object.defineProperty(getterArr, '0', {
+    configurable: true,
+    enumerable: true,
+    get() {
+      getterCalls++;
+      return { type: 'skeleton_warrior', x: 0, z: 0 };
+    },
+  });
+  assert.throws(() => BAL.simulateFloorBalance({ floor: 3, spawns: getterArr }), RangeError);
+  assert.equal(getterCalls, 0);
+
+  // 2) 구멍(sparse) 인덱스는 프로토타입 getter 도 부르지 않고 거부한다
+  let protoGetterCalls = 0;
+  Object.defineProperty(Array.prototype, '0', {
+    configurable: true,
+    get() {
+      protoGetterCalls++;
+      return { type: 'skeleton_warrior', x: 0, z: 0 };
+    },
+  });
+  try {
+    const holey = new Array(1);
+    assert.throws(() => BAL.simulateFloorBalance({ floor: 3, spawns: holey }), RangeError);
+    assert.equal(protoGetterCalls, 0);
+  } finally {
+    delete Array.prototype['0'];
+  }
+
+  // 3) 500 초과(501) Proxy → length own descriptor 를 1회만 읽고 거부
+  let reads501 = 0;
+  const big = new Array(BAL.MAX_SPAWNS + 1).fill(null).map(() => ({ type: 'skeleton_warrior', x: 0, z: 0 }));
+  const proxy501 = new Proxy(big, {
+    getOwnPropertyDescriptor(target, prop) {
+      if (prop === 'length') {
+        reads501++;
+        return { value: BAL.MAX_SPAWNS + 1, writable: true, enumerable: false, configurable: false };
+      }
+      return Reflect.getOwnPropertyDescriptor(target, prop);
+    },
+  });
+  assert.throws(() => BAL.simulateFloorBalance({ floor: 3, spawns: proxy501 }), RangeError);
+  assert.equal(reads501, 1);
+
+  // 4) 첫 length 스냅샷이 0 이면 이후 501 을 보고해도 재읽기 없이 그 스냅샷(0)만 사용한다
+  let readsFlip = 0;
+  const flipProxy = new Proxy([{ type: 'skeleton_warrior', x: 0, z: 0 }], {
+    getOwnPropertyDescriptor(target, prop) {
+      if (prop === 'length') {
+        readsFlip++;
+        return { value: readsFlip === 1 ? 0 : BAL.MAX_SPAWNS + 1, writable: true, enumerable: false, configurable: false };
+      }
+      return Reflect.getOwnPropertyDescriptor(target, prop);
+    },
+  });
+  const zeroSnap = BAL.simulateFloorBalance({ floor: 3, spawns: flipProxy });
+  assert.equal(zeroSnap.totalSpawns, 0);
+  assert.equal(readsFlip, 1);
+
+  // 5) length accessor(Proxy) → 값 스냅샷 불가로 거부
+  const lengthGetterProxy = new Proxy([{ type: 'skeleton_warrior', x: 0, z: 0 }], {
+    getOwnPropertyDescriptor(target, prop) {
+      if (prop === 'length') {
+        return { get() { return 1; }, enumerable: false, configurable: true };
+      }
+      return Reflect.getOwnPropertyDescriptor(target, prop);
+    },
+  });
+  // 프록시 불변식상 비configurable length 를 accessor 로 보고할 수 없어 TypeError/RangeError 로 거부된다.
+  assert.throws(() => BAL.simulateFloorBalance({ floor: 3, spawns: lengthGetterProxy }), (err) => err instanceof RangeError || err instanceof TypeError);
+
+  // 6) 일반 배열은 그대로 통과
+  const normal = BAL.simulateFloorBalance({ floor: 3, spawns: [{ type: 'skeleton_warrior', x: 0, z: 0 }] });
+  assert.equal(normal.totalSpawns, 1);
+});
+
+test('DOT counterexample: bossRewardsPreserved is derived from actual spawns (empty/non-boss/two-boss → false)', () => {
+  // 빈 3층 스폰: 보스 0, after boss XP 0 vs legacy 680 → true 가 아닌 false
+  const empty = BAL.computeFloor3RebalanceFactors({ floor: 3, spawns: [] });
+  assert.equal(empty.before.bossXp, 0);
+  assert.equal(empty.after.bossXp, 0);
+  assert.equal(empty.legacyComparison.legacyBossXp, 680);
+  assert.equal(empty.legacyComparison.bossMobCount, 0);
+  assert.equal(empty.legacyComparison.bossRewardsPreserved, false);
+  assert.equal(empty.legacyComparison.guaranteedDropsPreserved, false);
+
+  // 보스 없이 22마리 일반만 → false
+  const noBossSpawns = new Array(22).fill(null).map(() => ({ type: 'skeleton_warrior', x: 0, z: 0 }));
+  const noBoss = BAL.computeFloor3RebalanceFactors({ floor: 3, spawns: noBossSpawns });
+  assert.equal(noBoss.legacyComparison.bossMobCount, 0);
+  assert.equal(noBoss.legacyComparison.bossRewardsPreserved, false);
+  assert.equal(noBoss.legacyComparison.guaranteedDropsPreserved, false);
+  assert.equal(noBoss.after.bossXp, 0);
+
+  // 보스 2마리(비정상 3층) → legacy 보스 보상(1마리)과 달라 false
+  const twoBoss = BAL.computeFloor3RebalanceFactors({
+    floor: 3,
+    spawns: [
+      { type: 'azgorath', x: 0, z: 0 },
+      { type: 'azgorath', x: 1, z: 0 },
+      { type: 'skeleton_warrior', x: 2, z: 0 },
+    ],
+  });
+  assert.equal(twoBoss.legacyComparison.bossMobCount, 2);
+  assert.equal(twoBoss.legacyComparison.bossRewardsPreserved, false);
+  assert.equal(twoBoss.legacyComparison.guaranteedDropsPreserved, false);
+
+  // 실제 22스폰 레이아웃(azgorath 정확히 1마리) → true
+  const real = BAL.computeFloor3RebalanceFactors(LAYOUT.getFloorLayout(3));
+  assert.equal(real.legacyComparison.bossMobCount, 1);
+  assert.equal(real.legacyComparison.legacyBossMobCount, 1);
+  assert.equal(real.legacyComparison.bossRewardsPreserved, true);
+  assert.equal(real.legacyComparison.guaranteedDropsPreserved, true);
+});
+
 console.log(`ALL PASS: ${passed}/${passed} tests (${BAL.MODULE_ID} v${BAL.MODULE_VERSION})`);
