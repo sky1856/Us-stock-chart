@@ -14,3 +14,9 @@ for(let i=0;i<1000;i++){
 assert.throws(()=>periodicMaterial({u:NaN,v:0}),RangeError);checks++;
 assert.throws(()=>periodicMaterial({u:0,v:0,cellsX:0}),RangeError);checks++;
 console.log('PASS '+checks);
+
+let reads=0;assert.throws(()=>periodicMaterial({get u(){reads++;return .2},v:0}),RangeError);assert.equal(reads,0);
+assert.throws(()=>periodicMaterial(Object.create({u:.2,v:0})),RangeError);assert.throws(()=>periodicMaterial(null),RangeError);
+assert.throws(()=>periodicMaterial({u:0,v:0,get seed(){reads++;return 1}}),RangeError);assert.equal(reads,0);
+assert.deepEqual(periodicMaterial(Object.assign(Object.create(null),{u:0,v:0})),periodicMaterial({u:0,v:0}));
+console.log('PASS input defense');
