@@ -304,9 +304,14 @@ t('스택 고정: 조립형 생성->저장->생성 QA 실제 실행->완료 확�
       mkdirSync(dirname(dest), { recursive: true });
       copyFileSync(join(here, '../src/rpg', name), dest);
     }
-    // Node 20 ESM 범위 재현: package.json(type=module) 없으면 생성 QA가 죽는다.
-    copyFileSync(join(here, '../package.json'), join(root, 'medieval-guild/package.json'));
-    assert.equal(JSON.parse(readFileSync(join(here, '../package.json'), 'utf8')).type, 'module');
+    // ESM 범위는 qa/·src/rpg/ 스코프 package.json만으로 재현한다.
+    // 루트 medieval-guild/package.json(type=module)은 기존 CJS 호출자
+    // (require/__dirname)를 깨뜨리므로 두지 않는다 (DOT 7980092711).
+    mkdirSync(join(root, 'medieval-guild/qa'), { recursive: true });
+    copyFileSync(join(here, 'package.json'), join(root, 'medieval-guild/qa/package.json'));
+    copyFileSync(join(here, '../src/rpg/package.json'), join(root, 'medieval-guild/src/rpg/package.json'));
+    assert.equal(JSON.parse(readFileSync(join(here, 'package.json'), 'utf8')).type, 'module');
+    assert.equal(JSON.parse(readFileSync(join(here, '../src/rpg/package.json'), 'utf8')).type, 'module');
     const deps = {
       ...engine,
       writeFile: (path, content) => {
