@@ -2,11 +2,41 @@
 // Host injects monotonic clock and remaining frame budget. No hard deadline
 // guarantee: a synchronous callback cannot be preempted.
 export const MODULE_ID='astra_frame_work_scheduler_v49';
-export const MODULE_VERSION='1.0.0';
+export const MODULE_VERSION='1.0.1';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 const num=(x,k,min,max)=>{if(!Number.isFinite(x)||x<min||x>max)throw new RangeError(k);return x;};
 const int=(x,k,min,max)=>{num(x,k,min,max);if(!Number.isInteger(x))throw new RangeError(k);return x;};
 const terminal=s=>['done','failed','cancelled','blocked'].includes(s);
+// Only observe same-realm native promises with the ordinary species path.
+// No user then/accessor invocation; unsupported subclasses/cross-realm promises
+// require caller-owned rejection handling. Proxies and modified intrinsics are
+// outside the trusted synchronous callback contract. No async cancellation.
+const nativeThen=Promise.prototype.then;
+const nativeSpecies=Object.getOwnPropertyDescriptor(Promise,Symbol.species)?.get;
+function isAsyncResult(value){
+ if(value===null||(typeof value!=='object'&&typeof value!=='function'))return false;
+ const proto=Object.getPrototypeOf(value);
+ if(proto===Promise.prototype){
+  const ctor=Object.getOwnPropertyDescriptor(value,'constructor')??Object.getOwnPropertyDescriptor(proto,'constructor');
+  const species=Object.getOwnPropertyDescriptor(Promise,Symbol.species);
+  if(ctor&&ctor.value===Promise&&species?.get===nativeSpecies&&nativeSpecies){
+   try{Reflect.apply(nativeThen,value,[()=>undefined,()=>undefined]);}catch{/* spoofed brand or unsupported promise */}
+  }
+  return true;
+ }
+ // Bounded descriptor walk: never assimilate or invoke arbitrary thenables.
+ let p=value,thenFound=false,thenAsync=false;
+ for(let i=0;p!==null&&i<32;i++,p=Object.getPrototypeOf(p)){
+  if(p===Promise.prototype)return true;
+  if(!thenFound){const d=Object.getOwnPropertyDescriptor(p,'then');
+   if(d){thenFound=true;thenAsync=!Object.hasOwn(d,'value')||typeof d.value==='function';}}
+ }
+ return p!==null||thenAsync;
+}
+function describeError(e){
+ try{return String(e?.message??e).slice(0,240)||'scheduler error';}
+ catch{return 'unprintable scheduler error';}
+}
 export function createFrameWorkScheduler({now,maxJobs=512,maxSlices=32,maxSliceMs=2,agingFrames=8}={}){
  if(typeof now!=='function')throw new TypeError('monotonic clock required');
  int(maxJobs,'maxJobs',1,16384);int(maxSlices,'maxSlices',1,4096);num(maxSliceMs,'maxSliceMs',.001,1000);int(agingFrames,'agingFrames',1,100000);
@@ -51,20 +81,20 @@ export function createFrameWorkScheduler({now,maxJobs=512,maxSlices=32,maxSliceM
     const before=end;let done=false,next=null,err=null;
     try{
      const result=r.run(Object.freeze({frame,budgetMs:Math.min(remaining,maxSliceMs),estimateMs:r.estimate,slice:r.slices+1}));
-     if(result&&typeof result.then==='function'){Promise.resolve(result).catch(()=>{});throw Error('async slices unsupported');}
+     if(isAsyncResult(result))throw Error('async slices unsupported');
      if(!result||typeof result.done!=='boolean')throw Error('slice must return {done:boolean}');
      done=result.done;if(result.nextEstimateMs!==undefined)next=num(result.nextEstimateMs,'nextEstimateMs',.001,maxSliceMs);
-    }catch(e){err=String(e?.message??e).slice(0,240);}
+    }catch(e){err=describeError(e);}
     ran++;r.slices++;
     try{end=clock();r.lastMs=end-before;r.totalMs+=r.lastMs;if(r.lastMs>maxSliceMs)overruns++;}
-    catch(e){clockError=String(e?.message??e).slice(0,240);r.state='failed';r.error='clock failed after slice; effects may have occurred';r.run=null;propagate();break;}
+    catch(e){clockError=describeError(e);r.state='failed';r.error='clock failed after slice; effects may have occurred';r.run=null;propagate();break;}
     if(err!==null){r.state='failed';r.error=err;r.run=null;}
     else if(done){r.state='done';r.run=null;}
     else{r.estimate=next??Math.min(maxSliceMs,Math.max(.001,r.lastMs));r.readySince=frame;}
     propagate();
    }
    if(!clockError)end=clock();
-  }catch(e){clockError=String(e?.message??e).slice(0,240);}
+  }catch(e){clockError=describeError(e);}
   finally{busy=false;}
   const elapsed=start===null||end===null?null:end-start;
   return Object.freeze({frame,ran,elapsedMs:clockError?null:elapsed,overrunMs:clockError?null:Math.max(0,elapsed-budgetMs),maxSliceOverruns:overruns,clockError,closed:false});
