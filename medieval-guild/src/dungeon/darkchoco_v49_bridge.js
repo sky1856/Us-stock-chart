@@ -1796,7 +1796,7 @@ export function createV49Bridge(THREE, renderer, hooks) {
     try { driftEnabled = m.drift && m.drift.getState ? !!m.drift.getState().enabled : null; } catch (e) { driftEnabled = null; }
     try { shaftsEnabled = m.shafts && m.shafts.getState ? !!m.shafts.getState().enabled : null; } catch (e) { shaftsEnabled = null; }
     return Object.freeze({
-      id: V49_BRIDGE_ID, version: V49_BRIDGE_VERSION, disposed, updates,
+      id: V49_BRIDGE_ID, version: V49_BRIDGE_VERSION, wiringVersion: 'v88', disposed, updates,
       features: Object.freeze({ ...features }),
       lastErr, errs: Object.freeze(errs.slice()),
       flickerAttached, puddleCount, prewarmDone, prewarmRuns, prewarmEnqueued, prewarmEnqueueRejects, vignettePulses, hitCount,

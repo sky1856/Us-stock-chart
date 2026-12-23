@@ -142,8 +142,8 @@ async function main() {
     }
     const res = store.run(() => reduce(st, intent, ctx));
     if (!res.ok) {
-      toast(res.reason || '지금은 할 수 없습니다.');
-      play('tap');
+      // v88 — 자동 시도(합동 콤보 등)의 실패는 silent 로 표시해 오류 토스트를 띄우지 않는다.
+      if (!res.silent) { toast(res.reason || '지금은 할 수 없습니다.'); play('tap'); }
       return false;
     }
     store.set(res.state);

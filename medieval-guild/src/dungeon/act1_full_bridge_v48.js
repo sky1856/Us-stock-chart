@@ -939,7 +939,7 @@ export function initAct1FullBridge(opts = {}) {
       const lines = (BossPhases.DEFEAT_DIALOGUE || []).map((t) => `<div class="a1v48-line"><b>아즈고라스</b><span>${esc(t)}</span></div>`).join('');
       return `<div class="a1v48-k">1막 엔딩 · 아즈고라스 격파</div><h2>심연의 군주가 쓰러졌다</h2>
         <div class="a1v48-lines">${lines}</div>
-        <div class="a1v48-foot"><span class="a1v48-fine">기록: boss_defeat:blood_lord · 1회 정산</span><button type="button" class="a1v48-btn primary" data-a1="ending-next">계속</button></div>`;
+        <div class="a1v48-foot"><span class="a1v48-fine">보스 격파 기록 완료 · 보상 1회 정산</span><button type="button" class="a1v48-btn primary" data-a1="ending-next">계속</button></div>`;
     }
     if (M.stage === 'scene') {
       const sc = M.scene;
@@ -954,7 +954,7 @@ export function initAct1FullBridge(opts = {}) {
       return `<div class="a1v48-k">1막 클리어 · 잿빛 새벽</div><h2>아르덴에 새벽이 돌아왔다</h2>
         <div class="a1v48-reward"><span class="a1v48-pill">은화 +${esc(p.silver || 0)}</span><span class="a1v48-pill">XP +${esc(p.xp || 0)}</span><span class="a1v48-pill">칭호 · 아르덴의 새벽 영웅</span></div>
         <div class="a1v48-lines"><div class="a1v48-line"><b>${esc(teaser.title)}</b><span>${esc((teaser.lines || []).join(' '))}</span></div></div>
-        <div class="a1v48-foot"><span class="a1v48-fine">보상 영수증 · ${esc(Ending.RECEIPT_KEY)} (중복 지급 0)</span><button type="button" class="a1v48-btn primary" data-a1="ending-close">마을로 돌아간다</button></div>`;
+        <div class="a1v48-foot"><span class="a1v48-fine">보상 지급 완료 · 중복 지급 없음</span><button type="button" class="a1v48-btn primary" data-a1="ending-close">마을로 돌아간다</button></div>`;
     }
     return '';
   }
@@ -967,10 +967,10 @@ export function initAct1FullBridge(opts = {}) {
     const credits = sum.credits.map((c) => `<span class="a1v48-pill">${esc(c.roleKo)} · ${esc((c.namesKo || []).join(', '))}</span>`).join('');
     return `<div class="a1v48-k">1막 클리어 · 등급 ${esc(sum.grade)} (${esc(sum.score)}점)</div><h2>${esc(sum.heroNameKo)}, 잿빛 새벽의 영웅</h2>
       <div class="a1v48-grid">${rows}</div>
-      <h3>2막으로 — ${esc(Finale.ACT2_ID)}</h3>
+      <h3>2막으로 — 항구 도시</h3>
       <div class="a1v48-lines">${bridge}</div>
       <div class="a1v48-reward">${credits}</div>
-      <div class="a1v48-foot"><span class="a1v48-fine">완료 기록 · ${esc(ACT1_BOSS_RECORD)} · 2막 해금</span><button type="button" class="a1v48-btn primary" data-a1="modal-close">닫기</button></div>`;
+      <div class="a1v48-foot"><span class="a1v48-fine">1막 완료 기록 저장 · 2막 해금</span><button type="button" class="a1v48-btn primary" data-a1="modal-close">닫기</button></div>`;
   }
 
   function renderShrine(M, st, L, lv) {
@@ -996,7 +996,7 @@ export function initAct1FullBridge(opts = {}) {
       <div class="a1v48-choices">${choices}</div>
       <h3>여신의 축복 <small class="a1v48-fine">${activeName ? `활성: ${esc(activeName)} · ${active.remainingMin}분 남음` : '활성 축복 없음'}</small></h3>
       <div class="a1v48-choices">${rows}</div>
-      <div class="a1v48-foot"><span class="a1v48-fine">은화 ${Math.floor(Number(st.silver) || 0)} · 기도 1회 1영수증(재접속 중복 지급 0)</span><button type="button" class="a1v48-btn ghost" data-a1="modal-close">나가기</button></div>`;
+      <div class="a1v48-foot"><span class="a1v48-fine">은화 ${Math.floor(Number(st.silver) || 0)} · 기도는 하루 1회 · 재접속해도 중복 지급 없음</span><button type="button" class="a1v48-btn ghost" data-a1="modal-close">나가기</button></div>`;
   }
 
   function renderNpcList(st, L, lv) {
@@ -1065,7 +1065,7 @@ export function initAct1FullBridge(opts = {}) {
       <div class="a1v48-lines">${questRows}</div>
       ${doneRows}
       ${tq ? `<p class="a1v48-fine">현재 추적: ${esc(tq.quest.titleKo)} (${tq.count}/${tq.need})</p>` : ''}
-      <h3>기록 <small class="a1v48-fine">보스 격파 ${rec ? '✔ boss_defeat:blood_lord' : '미완료'} · 컷신 ${L.cutscenesSeen.length}/4 · 시네마틱 ${STORY_CINEMATIC_MAP.filter((s) => L.records.includes(storyCinematicRecord(s.id))).length}/6 · 에필로그 ${L.endingSeen.length}/${Ending.ENDING_SCENES.length} · 영수증 ${L.receipts.length}</small></h3>
+      <h3>기록 <small class="a1v48-fine">보스 격파 ${rec ? '✔ 완료' : '미완료'} · 컷신 ${L.cutscenesSeen.length}/4 · 시네마틱 ${STORY_CINEMATIC_MAP.filter((s) => L.records.includes(storyCinematicRecord(s.id))).length}/6 · 에필로그 ${L.endingSeen.length}/${Ending.ENDING_SCENES.length} · 영수증 ${L.receipts.length}</small></h3>
       <div class="a1v48-choices">
         <button type="button" class="a1v48-btn primary" data-a1="open-shrine">✦ 여신 성소 기도 · 축복</button>
         <button type="button" class="a1v48-btn" data-a1="open-npc" ${isTown ? '' : 'disabled'}>주민 12명 대화${isTown ? '' : ' (마을 전용)'}</button>

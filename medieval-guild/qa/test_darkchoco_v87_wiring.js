@@ -165,7 +165,9 @@ const bridge = createV49Bridge(THREE, rendererStub, hooks);
   check('bridge: astra_cpu_planners_v87 import · astra.v87 배선', bridgeSrc.indexOf("from './astra_cpu_planners_v87.js'") >= 0
     && bridgeSrc.indexOf('astra.v87 = attempt(') >= 0 && bridgeSrc.indexOf('runV87FloorPlans') >= 0);
   check('dungeon3d: getViewport 훅 전달', d3Src.indexOf('getViewport: () =>') >= 0);
-  check('index.html: main.js?v=87', /src="\.\/src\/main\.js\?v=87"/.test(idx));
+  // v88 — 캐시 버전은 이후 버전(?v=88…)으로 범프될 수 있으므로 "87 이상"을 확인한다.
+  const vM = idx.match(/src="\.\/src\/main\.js\?v=(\d+)"/);
+  check('index.html: main.js?v=87 or later', !!vM && Number(vM[1]) >= 87);
 }
 
 console.log('\n' + (fail === 0 ? 'ALL PASS' : 'FAILED') + ' — PASS ' + pass + ' / FAIL ' + fail);

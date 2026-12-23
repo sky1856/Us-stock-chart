@@ -1711,8 +1711,15 @@ export function createDungeon(canvas, opts = {}) {
      대화 배지 포함)에 겹치는 마커 텍스트는 위로 비켜 세우고, 자리가 없으면 그 프레임 숨긴다.
      모바일 가로(844×390)에서 '모닥불여관 · 4m'가 [💬 대화] 배지에, '여신 성소 · 20m'가 제1장 카드에 겹치던 문제. */
   const V87_MARKER_BLOCKERS = '#a1v48Chip, #dgQuest, .dg-minimap, .dg-mhud, .dg-party, .dg-tut, .dg-vact, .dg-interact, .dg-belt, .dg-topbar';
+  /* v88 — 매 프레임 querySelectorAll+getBoundingClientRect 로 레이아웃 스래싱하던 것을 주기 캐시(120ms)로 완화.
+     반환 배열은 캐시 원본이므로 호출측은 slice() 복사본에 마커 사각형을 누적한다. */
+  const V87_BLOCKER_CACHE_MS = 120;
   function v87CollectMarkerBlockers() {
-    const out = V48._v87Blockers || (V48._v87Blockers = []);
+    const cache = V48._v87BlockersCache || (V48._v87BlockersCache = { at: -1e9, list: [] });
+    const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    if (cache.at >= 0 && (now - cache.at) < V87_BLOCKER_CACHE_MS) return cache.list;
+    cache.at = now;
+    const out = cache.list;
     out.length = 0;
     try {
       if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return out;
@@ -1743,7 +1750,7 @@ export function createDungeon(canvas, opts = {}) {
         el.style.cssText = 'position:absolute;transform:translate(-50%,-50%);display:none;padding:1px 6px;border-radius:9px;background:rgba(6,8,14,.5);border:1px solid rgba(255,214,138,.4);color:#ffe9c4;font:600 11px/1.35 "Noto Sans KR",sans-serif;white-space:nowrap;text-shadow:0 1px 2px #000;';
         V48.markerLayer.appendChild(el); V48.markerEls.push(el);
       }
-      const blockers = v87CollectMarkerBlockers();
+      const blockers = v87CollectMarkerBlockers().slice();
       for (let i = 0; i < V48.markerEls.length; i += 1) {
         const el = V48.markerEls[i]; const m = ms[i];
         if (!m || !m.visible || !(m.showLabel || m.showDistance)) { if (el.style.display !== 'none') el.style.display = 'none'; continue; }

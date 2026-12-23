@@ -72,8 +72,11 @@ const rule = (src, selector) => {
   check('배치된 마커도 블로커로 누적(마커끼리 겹침 방지)', body.indexOf('blockers.push({ left: sx - mw / 2') >= 0);
 }
 
-/* 5) 버전 */
-check('index.html: main.js?v=87', /src="\.\/src\/main\.js\?v=87"/.test(idx));
+/* 5) 버전 — v88 이후 캐시 버전은 "87 이상"을 확인한다. */
+{
+  const vM = idx.match(/src="\.\/src\/main\.js\?v=(\d+)"/);
+  check('index.html: main.js?v=87 or later', !!vM && Number(vM[1]) >= 87);
+}
 
 console.log('\n' + (fail === 0 ? 'ALL PASS' : 'FAILED') + ' — PASS ' + pass + ' / FAIL ' + fail);
 process.exit(fail === 0 ? 0 : 1);

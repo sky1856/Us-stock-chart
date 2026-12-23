@@ -561,7 +561,13 @@ function settleBossVictoryCore(s, dg, run, opts = {}) {
     const uniqCharm = (dg.clears || 0) === 1 ? 'charm_annihilus' : ((dg.clears || 0) === 2 ? 'charm_gheeds_fortune' : null);
     if (uniqCharm) {
       const ucr = B6.b6CharmGrantUnique(gg, uniqCharm, 'uniq-' + uniqCharm, createRng(hashIntentId('uc|' + uniqCharm + '|' + run.id)));
-      if (ucr.ok) effects.push({ type: 'TOAST', text: '전용 부적 획득 — ' + ((ucr.charm && ucr.charm.name) || uniqCharm) + ' ([모험] 탭 부적 가방)' });
+      if (ucr.ok) {
+        // v88 — 내부 charmId(charm_annihilus 등)가 토스트에 그대로 노출되지 않게 한글 이름 폴백을 둔다.
+        let ucrName = ucr.charm && ucr.charm.name;
+        if (!ucrName) { try { ucrName = (B6.CharmBagMod.getUniqueCharm(uniqCharm) || {}).name || null; } catch (e) { ucrName = null; } }
+        if (!ucrName) ucrName = uniqCharm === 'charm_gheeds_fortune' ? '기드의 영혼' : '애니히러스';
+        effects.push({ type: 'TOAST', text: '전용 부적 획득 — ' + ucrName + ' ([모험] 탭 부적 가방)' });
+      }
     }
     s.rpg.guild = gg;
   }
@@ -2871,11 +2877,12 @@ export function reduce(state, intent, ctx) {
     case 'GUILD_TACTICS_COMBO': {
       const guild = guildOf(s);
       const event = { eventId: String(intent.eventId || ''), skillA: intent.skillA, skillB: intent.skillB, baseDamage: Number(intent.baseDamage), turn: Number(intent.turn) };
-      if (!event.eventId || !Number.isFinite(event.baseDamage) || !Number.isFinite(event.turn)) return { ok: false, reason: '잘못된 콤보 요청입니다.', state };
+      if (!event.eventId || !Number.isFinite(event.baseDamage) || !Number.isFinite(event.turn)) return { ok: false, reason: '잘못된 콤보 요청입니다.', silent: true, state };
       const crng = createRng(hashIntentId('combo|' + event.eventId + '|' + (guild.seq.event || 0)));
       guild.seq.event = (Number(guild.seq.event) || 0) + 1;
       const res = GuildModules.resolvePartyCombo(guild, event, crng);
-      if (!res.ok && !res.alreadyProcessed) return { ok: false, reason: '콤보를 계산할 수 없습니다.', state };
+      // v88 — 합동 콤보는 자동 시도라 실패 시 플레이어에게 오류 토스트를 띄우지 않는다(silent).
+      if (!res.ok && !res.alreadyProcessed) return { ok: false, reason: '지금은 합동 콤보가 발동하지 않았습니다.', silent: true, state };
       s.rpg.guild = guild;
       if (res.reason === 'combo_triggered' && res.bonusDamage > 0) {
         effects.push({ type: 'GUILD_COMBO_RESULT', comboId: res.combo.id, comboName: res.combo.name, bonusDamage: res.bonusDamage, eventId: event.eventId });
