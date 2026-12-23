@@ -69,6 +69,7 @@ let cutsceneSeen = new Set();
 let currentRunId = null;
 // ?v=89 — "이벤트창이 열리는데 몹들이 공격해" 대응: 차단 오버레이가 떠 있으면 엔진 update(dt)를 멈춘다.
 let lastUiPaused = false;
+let lastPauseEngine = null; // 마지막으로 게이트 상태를 전달한 엔진 — 재진입·엔진 교체 시 같은 값이라도 다시 적용한다.
 function blockingOverlayFlags() {
   const vis = (n) => !!(n && !n.hidden);
   const byId = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
@@ -80,10 +81,29 @@ function blockingOverlayFlags() {
 }
 function syncBlockingPause() {
   const paused = isBlockingOverlayOpen(blockingOverlayFlags());
-  if (paused === lastUiPaused) return paused;
-  lastUiPaused = paused;
-  try { engine?.setUiPaused?.(paused); } catch (e) { /* */ }
-  return paused;
+  // ?v=89 (DOT HOLD #2) — 같은 값이라도 active 엔진이 바뀌었으면 다시 전달(교체된 엔진이 게이트를 놓치지 않게).
+  if (paused === lastUiPaused && engine === lastPauseEngine) return paused;
+  if (engine && typeof engine.setUiPaused === 'function') {
+    try { engine.setUiPaused(paused); } catch (e) { return lastUiPaused; } // 실패는 캐시하지 않고 다음 동기화에서 재시도
+    lastUiPaused = paused;
+    lastPauseEngine = engine;
+  }
+  return lastUiPaused;
+}
+// ?v=89 (DOT HOLD #2) — onHud(66ms) 폴백에만 의존하지 않고 오버레이(#sheet · 1막 모달/컷신 포함)가 열리거나
+//   닫히는 순간 게이트를 즉시 동기화한다. 내부 3종(모달·컷신·드로어)은 render/close 에서 직접 호출하고,
+//   전부 attribute 변경(hidden/style/class)을 MutationObserver 로 감시해 어떤 모듈이 토글해도 같은 틱에 반영한다.
+let overlayPauseObserver = null;
+const pauseObservedNodes = new Set();
+function ensureOverlayPauseObserver() {
+  if (typeof MutationObserver === 'undefined' || typeof document === 'undefined') return;
+  if (!overlayPauseObserver) overlayPauseObserver = new MutationObserver(() => { syncBlockingPause(); });
+  for (const id of ['dgModal', 'dgCutscene', 'dgDrawer', 'sheet', 'a1v48Modal', 'a1v48Cut']) {
+    const n = document.getElementById(id);
+    if (!n || pauseObservedNodes.has(n)) continue;
+    pauseObservedNodes.add(n);
+    try { overlayPauseObserver.observe(n, { attributes: true, attributeFilter: ['hidden', 'style', 'class'] }); } catch (e) { /* */ }
+  }
 }
 let victoryTimer = null;
 let victoryAway = false; // 승리 정산 모달에서 [전리품 누르기]로 가방을 열었을 때 — 가방을 닫으면 정산 모달로 복귀한다.
@@ -247,8 +267,6 @@ function buildShell() {
     <div class="dg-party" id="dgParty"></div>
     <div class="dg-quest" id="dgQuest"></div>
     <div class="dg-minimap"><canvas id="dgMinimap" width="220" height="220"></canvas><span class="dg-mm-label" id="dgMinimapFloor">1층</span><div class="dg-mm-frame" aria-hidden="true"></div></div>
-    <div class="dg-orb dg-orb-hp" id="dgHpOrb"><div class="dg-orb-fill" id="dgHpFill"></div><div class="dg-orb-gloss" aria-hidden="true"></div><div class="dg-orb-num" id="dgHpNum">0 / 0</div><span class="dg-orb-lbl">생명력</span></div>
-    <div class="dg-orb dg-orb-mp" id="dgMpOrb"><div class="dg-orb-fill" id="dgMpFill"></div><div class="dg-orb-gloss" aria-hidden="true"></div><div class="dg-orb-num" id="dgMpNum">0 / 0</div><span class="dg-orb-lbl">마나</span></div>
     <div class="dg-skillbar">
       <span class="dg-wheel-plate" aria-hidden="true"></span>
       <div class="dg-xp"><u id="dgXpFill"></u><span id="dgXpText"></span></div>
@@ -307,10 +325,6 @@ function buildShell() {
   els.quest = document.getElementById('dgQuest');
   els.minimap = document.getElementById('dgMinimap');
   els.minimapFloor = document.getElementById('dgMinimapFloor');
-  els.hpFill = document.getElementById('dgHpFill');
-  els.hpNum = document.getElementById('dgHpNum');
-  els.mpFill = document.getElementById('dgMpFill');
-  els.mpNum = document.getElementById('dgMpNum');
   els.xpFill = document.getElementById('dgXpFill');
   els.xpText = document.getElementById('dgXpText');
   els.slots = document.getElementById('dgSlots');
@@ -569,6 +583,7 @@ function wireInputs() {
       playCutscene._t = setTimeout(() => { if (cutscene && cutscene.act === n) endCutscene(true); }, Math.max(12000, Math.ceil(dur * 1000) + 3600));
     }
   });
+  ensureOverlayPauseObserver();
 }
 
 /** Batch 5 — 🤖 자동 사냥 토글(던전·야외 필드 전용, 마을에서는 꺼짐). */
@@ -1031,7 +1046,7 @@ export function syncDungeon(state) {
     if (!root.hidden) { root.hidden = true; }
     if (engine && engine.active) engine.leave();
     closeDrawer(); closeModal(true);
-    if (lastUiPaused) { lastUiPaused = false; try { engine?.setUiPaused?.(false); } catch (e) { /* */ } }
+    if (lastUiPaused) { lastUiPaused = false; lastPauseEngine = null; try { engine?.setUiPaused?.(false); } catch (e) { /* */ } }
     hudState = null; lastHud = null;
     document.body.classList.remove('dg-on');
     return;
@@ -1123,14 +1138,12 @@ function toggleQuestBox() {
 function onHud(h) {
   lastHud = h;
   if (!isOpen()) return;
+  ensureOverlayPauseObserver();
   syncBlockingPause();
-  // 구체
+  // HP/MP 비율 — 상단 아셀 초상화 옆 HP/MP 바가 표시한다.
   const hpPct = Math.max(0, Math.min(1, h.hp / Math.max(1, h.maxHp)));
   const mpPct = Math.max(0, Math.min(1, h.mp / Math.max(1, h.maxMp)));
-  els.hpFill.style.height = (hpPct * 100).toFixed(1) + '%';
-  els.mpFill.style.height = (mpPct * 100).toFixed(1) + '%';
-  els.hpNum.textContent = h.hp + ' / ' + h.maxHp;
-  els.mpNum.textContent = h.mp + ' / ' + h.maxMp;
+  // ?v=89 (박지훈 님 지시) — 하단 양끝의 중복 HP/MP 구슬(오브) 제거: DOM·갱신 코드 삭제(상단 아셀 초상화 옆 바가 같은 정보를 보여준다).
   // Batch 3 (모바일 HUD · 디아블로 이모탈 식) — 좌상단 초상화 옆 HP/MP 바·레벨
   if (els.mhudHp) els.mhudHp.style.width = (hpPct * 100).toFixed(1) + '%';
   if (els.mhudMp) els.mhudMp.style.width = (mpPct * 100).toFixed(1) + '%';
@@ -1289,8 +1302,9 @@ function updateVillageLabels(h) {
   try {
     const te = document.getElementById('dgTut'); if (te && !te.hidden) { const r = te.getBoundingClientRect(); if (r.width > 2 && r.height > 2) tutR = r; }
     const ce = document.getElementById('a1v48Chip'); if (ce) { const r = ce.getBoundingClientRect(); if (r.width > 2 && r.height > 2) chipR = r; }
-    // v4.8.3 — 우상단 안내박스(dgQuest)·미니맵·영웅 HUD·오브 위로 라벨이 비치지 않게 가림
-    for (const sel of ['#dgQuest', '.dg-minimap', '#dgMHud', '#dgParty', '#dgHpOrb', '#dgMpOrb']) {
+    // v4.8.3 — 우상단 안내박스(dgQuest)·미니맵·영웅 HUD 위로 라벨이 비치지 않게 가림
+    // ?v=89 (박지훈 님 지시) — HP/MP 구슬 제거로 구슬 선택자 2종 삭제
+    for (const sel of ['#dgQuest', '.dg-minimap', '#dgMHud', '#dgParty']) {
       const n = document.querySelector(sel); if (!n) continue;
       const r = n.getBoundingClientRect(); if (r.width > 2 && r.height > 2) hideRects.push(r);
     }
@@ -1311,8 +1325,11 @@ function updateVillageLabels(h) {
     //   offsetHeight 에 포함되므로, 최초 근접 프레임부터 높이·겹침 판정이 실제 박스와 일치한다(DOT #7980000850).
     const near = !!f.near;
     const talk = !!(near && TALK_FACILITY_IDS[f.id]);
+    const nearChanged = el.classList.contains('near') !== near;
     el.classList.toggle('near', near);
     el.classList.toggle('talk', talk);
+    // ?v=89 (DOT HOLD #3) — near 전환(금색 강조·크기 변동)은 마커 라벨/블로커 캐시를 즉시 무효화한다.
+    if (nearChanged) { try { engine?.invalidateMarkerRects?.('near'); } catch (e) { /* */ } }
     const elW = el.offsetWidth || 72, elH = el.offsetHeight || 34;
     let cx = Math.min(Math.max(sc.x, padL + elW * 0.5), Math.max(padL + elW * 0.5, vw - padR - elW * 0.5));
     const cy = Math.min(Math.max(sc.y, padT + elH), Math.max(padT + elH, vh - 6));

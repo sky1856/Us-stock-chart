@@ -46,7 +46,9 @@ export function updateEntryGate(gate, dt, playerX, playerZ, playerAttacked) {
   if (playerAttacked) gate.unlocked = true;
   else if (Math.hypot((playerX || 0) - gate.startX, (playerZ || 0) - gate.startZ) >= ENTRY_UNLOCK_MOVE_DIST) gate.unlocked = true;
   gate.graceT = Math.max(0, (gate.graceT || 0) - Math.max(0, dt || 0));
-  if (gate.graceT <= 0) gate.unlocked = true;
+  // ?v=89 (DOT HOLD #1) — 60fps 부동소수 누적(120프레임 뒤 ~2e-15 잔차)까지 0으로 정규화해
+  //   정확히 120프레임(2.0s)에 유예가 끝나게 한다(119프레임까지는 0.0167s 여유로 유지).
+  if (gate.graceT <= 1e-9) { gate.graceT = 0; gate.unlocked = true; }
   return gate;
 }
 

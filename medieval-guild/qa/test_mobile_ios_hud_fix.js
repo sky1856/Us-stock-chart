@@ -10,6 +10,10 @@
 // 7) 입장 안전 반경 6.5 · 유예 2.0초 · 타입별 어글 반경 · 맵 확장/구역 분산 (단위 + 정적 계약)
 // 8) 스토리 컷신 길이 연장(17~18.5초 · 자막 4.8~5.6초) + 엔딩 5컷 자동 진행 6.0~9.5초
 // 9) 렌더 루프 성능: 마커 실측 캐시 · 기존 v87 블로커 120ms 캐시 유지
+// 10) DOT HOLD #1 — EntrySafety.updateEntryGate tick당 1회(적 수 무관 · 119프레임 유지 / 120프레임 해제)
+// 11) DOT HOLD #2 — UI 일시정지 중 전투 시계(time) 완전 동결 · 연출(presentationTime) 분리 · 양 경로 동일 · 즉시 gate sync
+// 12) DOT HOLD #3 — 400ms 라벨 rect 캐시(및 v88 120ms 블로커 캐시) 즉시 무효화(near/class/resize/safe-area)
+// 13) 박지훈 님 지시 — 중복 HP/MP 하단 구슬(오브) 제거 + null 안전 + 상단 아셀 HP/MP 바 유지
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -132,8 +136,8 @@ const between = (src, start, end) => { const a = src.indexOf(start); if (a < 0) 
   check('resolveEngineFrozen: 오버레이 열림 → true · 닫힘 → false', Pause.resolveEngineFrozen({ uiPaused: true }) === true && Pause.resolveEngineFrozen({ uiPaused: false }) === false);
   check('승리/사망 frozen 은 오버레이 닫혀도 유지', Pause.resolveEngineFrozen({ uiPaused: false, victory: true }) === true && Pause.resolveEngineFrozen({ uiPaused: false, died: true }) === true);
   // 정적 계약
-  check('dungeon_ui: blockingOverlayFlags + syncBlockingPause + engine.setUiPaused', ui.indexOf('function blockingOverlayFlags()') >= 0 && ui.indexOf('function syncBlockingPause()') >= 0 && ui.indexOf('engine?.setUiPaused?.(paused)') >= 0);
-  check('dungeon_ui: onHud 마다 동기화 · 모달/컷신/드로어 열고 닫을 때 즉시 동기화', ui.indexOf('function onHud(h) {\n  lastHud = h;\n  if (!isOpen()) return;\n  syncBlockingPause();') >= 0 && (ui.match(/syncBlockingPause\(\);/g) || []).length >= 6);
+  check('dungeon_ui: blockingOverlayFlags + syncBlockingPause + engine.setUiPaused', ui.indexOf('function blockingOverlayFlags()') >= 0 && ui.indexOf('function syncBlockingPause()') >= 0 && ui.indexOf('engine.setUiPaused(paused)') >= 0);
+  check('dungeon_ui: onHud 마다 오버레이 감시 보강 + 동기화 · 모달/컷신/드로어 열고 닫을 때 즉시 동기화', ui.indexOf('function onHud(h) {\n  lastHud = h;\n  if (!isOpen()) return;\n  ensureOverlayPauseObserver();\n  syncBlockingPause();') >= 0 && (ui.match(/syncBlockingPause\(\);/g) || []).length >= 6);
   check('dungeon3d: uiPaused/forcedFrozen 플래그 · applyFrozenFromFlags · setUiPaused API', d3.indexOf('let uiPaused = false, forcedFrozen = false') >= 0 && d3.indexOf('function applyFrozenFromFlags()') >= 0 && d3.indexOf('setUiPaused(v) { uiPaused = !!v; applyFrozenFromFlags(); return uiPaused; }') >= 0);
   check('dungeon3d: syncState 가 uiPaused 를 존중(오버레이 중 상태 변경에도 풀리지 않음)', /else if \(!died\) frozen = resolveEngineFrozen\(\{ uiPaused, forced: forcedFrozen, died \}\);/.test(d3));
   check('dungeon3d: frozen 이면 update(dt) 미호출 구조 유지', d3.indexOf('function v48SubActors') >= 0 && between(d3, 'function v48SubActors', 'function v48SubParticles').indexOf('if (!frozen) {') >= 0 && between(d3, 'function legacyFrameStep', 'function frame(').indexOf('if (!frozen) {') >= 0);
@@ -222,6 +226,84 @@ const between = (src, start, end) => { const a = src.indexOf(start); if (a < 0) 
   check('마커 offsetWidth/Height 400ms 실측 캐시(매 프레임 레이아웃 읽기 제거)', d3.indexOf('el._mW = el.offsetWidth || 1') >= 0 && d3.indexOf('_nowM - el._mAt > 400') >= 0);
   check('v88 블로커 캐시 120ms 유지', d3.indexOf('const V87_BLOCKER_CACHE_MS = 120;') >= 0 && d3.indexOf('if (cache.at >= 0 && (now - cache.at) < V87_BLOCKER_CACHE_MS) return cache.list;') >= 0);
   check('iOS 는 블룸/컴포저 비활성 유지 · 모바일 블룸 half-res 유지 · 픽셀비 상한 1.5 유지', d3.indexOf('const PIXEL_RATIO_CAP = 1.5;') >= 0 && d3.indexOf('bloom.setSize(Math.max(1, Math.round(w * dpr * 0.5))') >= 0 && d3.indexOf("rtProbe = 'ios-bypass'") >= 0);
+}
+
+/* ── 10) DOT HOLD #1 — EntrySafety.updateEntryGate tick당 정확히 1회 ── */
+{
+  const upd = between(d3, 'function update(dt, o = {}) {', 'function telemetryRealSec');
+  const enem = between(d3, 'function updateEnemies(dt) {', 'function faceModel');
+  check('update(dt): 플레이어 이동(updatePlayer) 직후 updateEntryGate 1회 · updateEnemies 진입 전', (upd.match(/EntrySafety\.updateEntryGate\(/g) || []).length === 1 && upd.indexOf('updatePlayer(dt);') >= 0 && upd.indexOf('updatePlayer(dt);') < upd.indexOf('EntrySafety.updateEntryGate(') && upd.indexOf('EntrySafety.updateEntryGate(') < upd.indexOf('updateEnemies(dt);'));
+  check('updateEnemies(dt): for(en of enemies) 안 updateEntryGate 호출 0회', (enem.match(/EntrySafety\.updateEntryGate\(/g) || []).length === 0);
+  check('dungeon3d 전체에서 updateEntryGate 호출처는 update(dt) 1곳뿐', (d3.match(/EntrySafety\.updateEntryGate\(/g) || []).length === 1);
+
+  // 60fps 무입력 시뮬레이션 — 신규 구조(tick당 1회)는 적 수와 무관하게 119프레임 유지 · 120프레임(2.0s) 해제.
+  const cfg = Rules.FLOORS[0];
+  function simGate(enemyCount, frames, oncePerTick) {
+    const gate = Entry.createEntryGate(cfg);
+    const dt = 1 / 60;
+    let unlockedAt = -1;
+    for (let f = 1; f <= frames; f += 1) {
+      const calls = oncePerTick ? 1 : enemyCount;
+      for (let c = 0; c < calls; c += 1) Entry.updateEntryGate(gate, dt, cfg.playerStart.x, cfg.playerStart.z, false);
+      if (gate.unlocked && unlockedAt < 0) unlockedAt = f;
+    }
+    return { gate, unlockedAt };
+  }
+  const a119 = simGate(1, 119, true), b119 = simGate(24, 119, true);
+  const a120 = simGate(1, 120, true), b120 = simGate(24, 120, true);
+  check('60fps 무입력 119프레임(1.983s) 동안 1마리·24마리 모두 유예 유지', !a119.gate.unlocked && !b119.gate.unlocked && b119.gate.graceT > 0);
+  check('120프레임(2.0s)에서 유예 종료 — 1마리·24마리 동일', a120.gate.unlocked === true && b120.gate.unlocked === true && a120.unlockedAt === 120 && b120.unlockedAt === 120);
+  const old24 = simGate(24, 30, false);
+  check('회귀 확인: 구 per-enemy 호출 구조라면 24마리는 ≤6프레임(0.1s) 만에 유예 종료', old24.unlockedAt > 0 && old24.unlockedAt <= 6);
+}
+
+/* ── 11) DOT HOLD #2 — UI 일시정지 중 전투 시계 완전 동결 · 양 경로 동일 ── */
+{
+  check('Pause.combatClockDt: frozen → 0 · 해제 → dt', Pause.combatClockDt(1 / 60, true) === 0 && Math.abs(Pause.combatClockDt(1 / 60, false) - 1 / 60) < 1e-12);
+  check('Pause.presentationClockDt: frozen → 0.4·dt · 해제 → dt', Math.abs(Pause.presentationClockDt(1 / 60, true) - (1 / 60) * 0.4) < 1e-12 && Math.abs(Pause.presentationClockDt(1 / 60, false) - 1 / 60) < 1e-12);
+
+  const v48Blk = between(d3, 'function v48SubActors', 'function v48SubParticles');
+  const legBlk = between(d3, 'function legacyFrameStep', 'function frame(');
+  check('v48SubActors: frozen 시 time += combatClockDt(raw, true)=0 · presentationTime 분리', v48Blk.indexOf('time += combatClockDt(raw, true);') >= 0 && v48Blk.indexOf('presentationTime += presentationClockDt(raw, true);') >= 0 && !/time \+= raw/.test(v48Blk));
+  check('legacyFrameStep: frozen 시 time += combatClockDt(dt, true)=0 · presentationTime 분리', legBlk.indexOf('time += combatClockDt(dt, true);') >= 0 && legBlk.indexOf('presentationTime += presentationClockDt(dt, true);') >= 0 && !/time \+= dt \* 0\.4/.test(legBlk));
+  check('dungeon3d: presentationTime 선언 · HUD 스냅샷 노출 · time += raw * 0.4 / dt * 0.4 잔존 0', d3.indexOf('time = 0, presentationTime = 0') >= 0 && d3.indexOf('frozen, uiPaused, died, time, presentationTime,') >= 0 && !/time \+= raw \* 0\.4/.test(d3) && !/time \+= dt \* 0\.4/.test(d3));
+
+  // 300프레임(5초) 일시정지: 전투 time 0 증가 · dodgeReadyAt/invuln 경과 0 · presentationTime만 ≈2.0s.
+  const sim = { time: 0, presentationTime: 0, dodgeReadyAt: 1.5, invuln: 0.44 };
+  for (let i = 0; i < 300; i += 1) {
+    sim.time += Pause.combatClockDt(1 / 60, true);
+    sim.presentationTime += Pause.presentationClockDt(1 / 60, true);
+  }
+  check('300프레임 paused: 전투 time 증가 0 · dodgeReadyAt/invuln 경과 0', sim.time === 0 && (sim.dodgeReadyAt - sim.time) === 1.5 && (sim.invuln - sim.time) === 0.44);
+  check('300프레임 paused: presentationTime ≈ 2.0s(VFX만 ×0.4 진행)', Math.abs(sim.presentationTime - 300 * (1 / 60) * 0.4) < 1e-9);
+
+  // 닫힘(재개) — 즉시 정상 진행해 회피 쿨(1.5s)이 90프레임 만에 끝난다.
+  let t2 = sim.time, unlockedFrame = -1;
+  for (let i = 1; i <= 90; i += 1) { t2 += Pause.combatClockDt(1 / 60, false); if (unlockedFrame < 0 && t2 >= sim.dodgeReadyAt - 1e-9) unlockedFrame = i; }
+  check('닫힘 후 재개: 90프레임(1.5s)에서 회피 쿨 종료 — 즉시 정상 재개', unlockedFrame === 90);
+
+  // onHud 66ms 폴백 외에, #sheet·1막 모달/컷신도 attribute 변경 즉시 gate sync(MutationObserver).
+  check('dungeon_ui: ensureOverlayPauseObserver — 6개 오버레이 attribute 감시 + 즉시 syncBlockingPause', ui.indexOf('function ensureOverlayPauseObserver()') >= 0 && ui.indexOf("['dgModal', 'dgCutscene', 'dgDrawer', 'sheet', 'a1v48Modal', 'a1v48Cut']") >= 0 && ui.indexOf("attributeFilter: ['hidden', 'style', 'class']") >= 0 && ui.indexOf('overlayPauseObserver = new MutationObserver(() => { syncBlockingPause(); })') >= 0 && ui.indexOf('ensureOverlayPauseObserver();') >= 0);
+  check('dungeon3d: update(dt)는 frozen 이면 호출되지 않고(frozen 경로) 해제 시 즉시 재개', between(d3, 'function v48SubActors', 'function v48SubParticles').indexOf('if (!frozen) {') >= 0 && between(d3, 'function v48SubActors', 'function v48SubParticles').indexOf('update(raw, {') >= 0);
+  check('dungeon_ui: syncBlockingPause — active 엔진 교체 시 재적용 · setUiPaused 실패는 캐시하지 않고 재시도', ui.indexOf('if (paused === lastUiPaused && engine === lastPauseEngine) return paused;') >= 0 && ui.indexOf('catch (e) { return lastUiPaused; } // 실패는 캐시하지 않고 다음 동기화에서 재시도') >= 0 && ui.indexOf('lastPauseEngine = engine;') >= 0);
+}
+
+/* ── 12) DOT HOLD #3 — 400ms 라벨 rect 캐시 무효화 보강(near/class/resize/safe-area) ── */
+{
+  check('d3: invalidateMarkerRects — 라벨(400ms)·블로커(120ms) 캐시 즉시 리셋', d3.indexOf('function invalidateMarkerRects(reason)') >= 0 && d3.indexOf('c.at = -1e9') >= 0 && d3.indexOf('els[i]._mW = 0; els[i]._mH = 0; els[i]._mAt = 0;') >= 0);
+  check('d3: text 변경 시 _mW/_mH/_mAt 즉시 초기화', d3.indexOf('if (el.textContent !== txt) { el.textContent = txt; el._mW = 0; el._mH = 0; el._mAt = 0; }') >= 0);
+  check('d3: resize · orientationchange · visualViewport · safe-area(orientation) 변화 즉시 무효화', d3.indexOf("window.addEventListener('resize', () => inv('resize')") >= 0 && d3.indexOf("window.addEventListener('orientationchange', () => inv('orientationchange')") >= 0 && d3.indexOf("window.visualViewport.addEventListener('resize', () => inv('safe-area')") >= 0 && d3.indexOf("matchMedia('(orientation: portrait)'); if (mqO && mqO.addEventListener) mqO.addEventListener('change', () => inv('safe-area'));") >= 0);
+  check('d3: near/class 변화 MutationObserver 감시(블로커·.dg-vlabel class/hidden/style + 신규 노드)', d3.indexOf('V48._markerRectMO = new MutationObserver') >= 0 && d3.indexOf("const watchSel = V87_MARKER_BLOCKERS + ', .dg-vlabel';") >= 0 && d3.indexOf("attributeFilter: ['class', 'hidden', 'style']") >= 0 && d3.indexOf("why = (r.attributeName === 'class' && t.classList && t.classList.contains('dg-vlabel')) ? 'near' : 'class';") >= 0 && d3.indexOf('childList: true') >= 0);
+  check('d3: v48UpdateMarkers 첫 프레임에 감시 시작 · 외부 훅 invalidateMarkerRects 공개', d3.indexOf('ensureMarkerRectInvalidationWatchers();') >= 0 && d3.indexOf('invalidateMarkerRects(reason) { return invalidateMarkerRects(reason || \'manual\'); },') >= 0);
+  check('ui: 시설 라벨 near 전환 시 즉시 engine.invalidateMarkerRects(\'near\')', ui.indexOf('const nearChanged = el.classList.contains(\'near\') !== near;') >= 0 && ui.indexOf("engine?.invalidateMarkerRects?.('near')") >= 0);
+}
+
+/* ── 13) 박지훈 님 확정 지시 — 중복 HP/MP 하단 구슬(오브) 제거 ── */
+{
+  check('HP/MP 구슬 DOM 제거(dgHpOrb · dgMpOrb · dgHpFill · dgMpFill · dgHpNum · dgMpNum)', ui.indexOf('id="dgHpOrb"') < 0 && ui.indexOf('id="dgMpOrb"') < 0 && ui.indexOf('dgHpFill') < 0 && ui.indexOf('dgMpFill') < 0 && ui.indexOf('dgHpNum') < 0 && ui.indexOf('dgMpNum') < 0);
+  check('onHud: 구슬 갱신 제거 · 상단 아셀 HP/MP 바(mhud)는 유지 · null 안전', !/els\.hpFill/.test(ui) && !/els\.mpFill/.test(ui) && !/els\.hpNum/.test(ui) && !/els\.mpNum/.test(ui) && ui.indexOf('if (els.mhudHp) els.mhudHp.style.width') >= 0 && ui.indexOf('if (els.mhudMp) els.mhudMp.style.width') >= 0 && ui.indexOf('if (els.mhudHpNum) els.mhudHpNum.textContent') >= 0 && ui.indexOf('if (els.mhudMpNum) els.mhudMpNum.textContent') >= 0);
+  check('CSS: 잔여 .dg-orb 숨김 가드(데스크톱·모바일 공통)', /\.dg-orb\{display:none !important;\}/.test(css));
+  check('vlabel 가림 목록에서 구슬 선택자 제거 · 상단 HUD 바 요소(id=dgMHudHp/dgMHudMp) 존재', ui.indexOf("'#dgHpOrb', '#dgMpOrb'") < 0 && ui.indexOf("['#dgQuest', '.dg-minimap', '#dgMHud', '#dgParty']") >= 0 && ui.indexOf('id="dgMHudHp"') >= 0 && ui.indexOf('id="dgMHudMp"') >= 0);
 }
 
 console.log('\n' + (fail === 0 ? 'ALL PASS' : 'FAILED') + ' — PASS ' + pass + ' / FAIL ' + fail);

@@ -47,6 +47,29 @@ export function gateSimDt(dt, paused) {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
+/**
+ * ?v=89 (DOT HOLD #2) — 전투 시계 진행량(순수).
+ * frozen(UI 일시정지·컷신 강제 정지·사망·승리/패배) 중에는 항상 0이다.
+ * dodgeReadyAt · 무적(playerObj.invuln) · 스킬 쿨다운/틱 데드라인은 모두 전투 시계(time) 기준이므로
+ * 모달·시트·드로어·1막 오버레이가 열려 있는 동안 조금도 흐르지 않는다(v48SubActors·legacyFrameStep 양 경로 동일).
+ */
+export function combatClockDt(dt, frozen) {
+  if (frozen) return 0;
+  const n = Number(dt);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/**
+ * ?v=89 (DOT HOLD #2) — 연출(presentation) 시계 진행량(순수).
+ * frozen 중에도 파티클·임팩트 같은 VFX 표현만 느리게(×0.4) 흐르게 한다.
+ * 전투 시계(time)와 완전히 분리되어 쿨타임·무적·데드라인 판정에는 아무 영향이 없다.
+ */
+export function presentationClockDt(dt, frozen) {
+  const n = Number(dt);
+  const d = Number.isFinite(n) && n > 0 ? n : 0;
+  return frozen ? d * 0.4 : d;
+}
+
 /** 상태 변경을 감지해 onPause(paused) 콜백을 한 번만 호출하는 게이트. */
 export function createPauseGate(onPause) {
   let paused = false;
