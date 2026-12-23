@@ -2,20 +2,49 @@
 // Register graph before start; required dependencies only. Failed blocks are quarantined
 // until a new executor is created. Disabled healthy blocks may resume. No async hooks.
 export const MODULE_ID = 'astra_lifecycle_core_v49';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.0.1';
 export const BLOCK_META = Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
+// Only observe same-realm native promises with the ordinary species path.
+// No user then/accessor invocation; unsupported subclasses/cross-realm promises
+// require caller-owned rejection handling. Proxies and modified intrinsics are
+// outside the trusted synchronous callback contract. No async cancellation.
+const nativeThen=Promise.prototype.then;
+const nativeSpecies=Object.getOwnPropertyDescriptor(Promise,Symbol.species)?.get;
+function isAsyncResult(value){
+ if(value===null||(typeof value!=='object'&&typeof value!=='function'))return false;
+ const proto=Object.getPrototypeOf(value);
+ if(proto===Promise.prototype){
+  const ctor=Object.getOwnPropertyDescriptor(value,'constructor')??Object.getOwnPropertyDescriptor(proto,'constructor');
+  const species=Object.getOwnPropertyDescriptor(Promise,Symbol.species);
+  if(ctor&&ctor.value===Promise&&species?.get===nativeSpecies&&nativeSpecies){
+   try{Reflect.apply(nativeThen,value,[()=>undefined,()=>undefined]);}catch{/* spoofed brand or unsupported promise */}
+  }
+  return true;
+ }
+ // Bounded descriptor walk: never assimilate or invoke arbitrary thenables.
+ let p=value,thenFound=false,thenAsync=false;
+ for(let i=0;p!==null&&i<32;i++,p=Object.getPrototypeOf(p)){
+  if(p===Promise.prototype)return true;
+  if(!thenFound){const d=Object.getOwnPropertyDescriptor(p,'then');
+   if(d){thenFound=true;thenAsync=!Object.hasOwn(d,'value')||typeof d.value==='function';}}
+ }
+ return p!==null||thenAsync;
+}
+function describeHookError(e){
+  try{return String(e?.message??e).slice(0,240);}
+  catch{return 'unprintable lifecycle error';}
+}
 export function createLifecycleCore() {
   const blocks = new Map(), errors = [], attempted = [];
   let order = [], phase = 'register', busy = false, report = null;
   function guard() { if (busy) throw new Error('reentrant lifecycle mutation'); }
   function error(r, stage, e) {
     r.failed = true;
-    errors.push(Object.freeze({id:r.id,stage,message:String(e?.message??e).slice(0,240)}));
+    errors.push(Object.freeze({id:r.id,stage,message:describeHookError(e)}));
   }
   function invoke(r, stage, ...args) {
     const out = r[stage](...args);
-    if (out && typeof out.then === 'function') {
-      Promise.resolve(out).catch(()=>{});
+    if (isAsyncResult(out)) {
       throw new TypeError('asynchronous lifecycle hook unsupported');
     }
     return out;
