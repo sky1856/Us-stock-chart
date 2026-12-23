@@ -1226,14 +1226,17 @@ function updateVillageLabels(h) {
   } catch (e) { /* noop */ }
   let tutR = null, chipR = null;
   const hideRects = [];
+  let questRect = null, questOpen = false;
   try {
     const te = document.getElementById('dgTut'); if (te && !te.hidden) { const r = te.getBoundingClientRect(); if (r.width > 2 && r.height > 2) tutR = r; }
     const ce = document.getElementById('a1v48Chip'); if (ce) { const r = ce.getBoundingClientRect(); if (r.width > 2 && r.height > 2) chipR = r; }
     // v4.8.3 — 우상단 안내박스(dgQuest)·미니맵·영웅 HUD·오브 위로 라벨이 비치지 않게 가림
-    for (const sel of ['#dgQuest', '.dg-minimap', '#dgMHud', '#dgParty', '#dgHpOrb', '#dgMpOrb']) {
+    for (const sel of ['.dg-minimap', '#dgMHud', '#dgParty', '#dgHpOrb', '#dgMpOrb']) {
       const n = document.querySelector(sel); if (!n) continue;
       const r = n.getBoundingClientRect(); if (r.width > 2 && r.height > 2) hideRects.push(r);
     }
+    const qn = document.querySelector('#dgQuest');
+    if (qn) { const r = qn.getBoundingClientRect(); if (r.width > 2 && r.height > 2) questRect = r; questOpen = qn.classList.contains('is-open'); }
   } catch (e) { /* noop */ }
   for (const f of h.village) {
     let el = villageLabels.get(f.id);
@@ -1261,6 +1264,7 @@ function updateVillageLabels(h) {
     const blockedAt = (x) => {
       const l = x - elW / 2, r = x + elW / 2, t = cy - elH, b = cy;
       if (hitsRect(tutR, l, r, t, b) || hitsRect(chipR, l, r, t, b)) return true;
+      if (hitsRect(questRect, l, r, t, b) && (questOpen || !near)) return true;
       for (let hi = 0; hi < hideRects.length; hi += 1) if (hitsRect(hideRects[hi], l, r, t, b)) return true;
       return false;
     };

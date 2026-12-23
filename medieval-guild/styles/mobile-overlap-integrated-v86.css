@@ -1,0 +1,23 @@
+/* MUSE 통합 v86 — #565/#567 하나로 통합 (DOT 7980092711)
+   기준: 현행 main dungeon.css Batch5 중앙 칩(top:31px, max-width:52vw) +
+   dungeon_ui.js updateVillageLabels hideRects. #565 배지 in-flow 채택,
+   #567 배지 옆 absolute·중앙 칩 재배치는 폐기(현행 main과 중복/잘림 위험),
+   44px 터치만 흡수. 퀘스트 겹침은 CSS z-index만으로 해결 불가 —
+   dungeon_ui.js rect 정책(접힌 칩은 near 라벨 비숨김)과 함께 배선해야 한다.
+   미배선 상태에서는 무해. 실기기/실화면 미검증, 머지 전 [SCREEN REQ]. */
+@media (orientation: landscape) and (max-height: 560px),
+       (orientation: landscape) and (max-width: 960px) {
+  #dungeon .dg-vlabel.near.talk::before {
+    position: static; transform: none; order: -1;
+    margin: 0 0 3px; padding: 1px 7px 2px; font-size: 9.5px;
+  }
+  #dungeon .dg-vlabel.near { min-height: 44px; justify-content: center; }
+  #dungeon .dg-vlabel.near em { display: block; font-size: 8px; line-height: 1.15; }
+  #dungeon .dg-vlabel.near.talk { padding-top: 3px; }
+  #dungeon .dg-quest:not(.is-open) { z-index: 5; max-width: min(300px, 38vw); }
+  #dungeon .dg-quest:not(.is-open) .dg-q-head {
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  }
+  #dungeon .dg-quest .dg-q-toggle { min-width: 44px; min-height: 44px; touch-action: manipulation; }
+  #dungeon .dg-quest.is-open { z-index: 13; }
+}
