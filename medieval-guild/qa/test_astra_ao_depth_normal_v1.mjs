@@ -35,3 +35,13 @@ const samples=[null];samples[Symbol.iterator]=()=>{throw Error('iterator invoked
 ok(ao({position:p,normal:n,samples}).visibility===1);
 assert.throws(()=>filter({center,samples:[],depthSigma:0}),RangeError);checks++;
 console.log('PASS '+checks+' checks; 4000 randomized AO/filter cases; flat visibility=1; near occlusion='+near.occlusion.toFixed(6)+' far='+far.occlusion.toFixed(6));
+
+const malicious=[0,0,1];malicious[Symbol.iterator]=function*(){yield NaN;};malicious.map=()=>{throw Error('map invoked');};
+ok(close(ao({position:p,normal:malicious,samples:[[0,0,.2]]}).occlusion,.64),'normal iterator ignored');
+ok(filter({center:{...center,normal:malicious},samples:[{visibility:.3,depth:2,normal:malicious,distance:1}]}).visibility<.9);
+let accessed=0;const getter=[0,0,1];Object.defineProperty(getter,'2',{get(){accessed++;return 1;}});
+assert.throws(()=>ao({position:p,normal:getter,samples:[]}),RangeError);checks++;
+assert.throws(()=>filter({center:{...center,normal:getter},samples:[]}),RangeError);checks++;ok(accessed===0);
+const inherited=[0,0,,];Object.setPrototypeOf(inherited,{2:1});
+assert.throws(()=>ao({position:p,normal:inherited,samples:[]}),RangeError);checks++;
+console.log('Fixed vector snapshot PASS; total '+checks);
