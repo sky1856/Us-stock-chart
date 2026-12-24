@@ -69,6 +69,8 @@ import * as CamPickV48 from './dungeon/darkchoco_camera_picking_v48.js';
 import * as VisualsV48 from './dungeon/darkchoco_v48_visuals.js';
 import * as GlbV48 from './dungeon/darkchoco_glb_loader_v48.js';
 import * as UalHeroV48 from './dungeon/ual_pbr_hero_v48.js';
+// ?v=93 — UAL 필수 모션 7종(Roll·Sprint_Loop·Hit_Chest·Death01·Idle_Talking_Loop·Idle_Torch_Loop·Interact) 연결
+import * as UalEssentialAnimsV93 from './dungeon/ual_essential_anims_v93.js';
 import { GLTFLoader as GLTFLoaderESM } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtilsESM from 'three/addons/utils/SkeletonUtils.js';
 // v4.8.2 — 1막 완전 통합 브리지(스토리 10챕터·의뢰 15종·주민 12명·성소 축복·3D 컷신 4종·아즈고라스 3페이즈·에필로그)
@@ -2149,6 +2151,14 @@ export function createDungeon(canvas, opts = {}) {
       if (impactFx) impactFx.update(raw * 0.5);
       updateArcFx(raw * 0.5);
       updateShaderFx(raw * 0.5);
+      // ?v=93 — UAL 필수 모션 7종: 동결(frozen) 중에도 이어져야 하는 영웅 모션만 별도로 전진.
+      //   · 사망(Death01) — hp 0 순간 died=true·frozen=true 로 update() 가 멈추므로 여기서 클립을 진행시켜 쓰러지는 모습을 보여준다(clampWhenFinished 로 자세 유지).
+      //   · 마을 대화 창(Idle_Talking_Loop) — 모달이 열려 uiPaused 인 동안 대화 대기 모션을 반복한다.
+      if (player.hero3d && player.hero) {
+        const hr = Math.max(0, Math.min(0.1, raw || 0));
+        if (died) { try { player.hero.update(hr, { moving: false, dead: true, talk: false }); } catch (e) { /* noop */ } }
+        else if (uiPaused && !forcedFrozen && cfg.isVillage && talkUi) { try { player.hero.update(hr, { moving: false, talk: true, dead: false }); } catch (e) { /* noop */ } }
+      }
     }
     if (rt) { hudTimer += raw; if (hudTimer >= 0.066) { hudTimer = 0; onHud(makeHudSnapshot()); } }
   }
@@ -2259,43 +2269,42 @@ export function createDungeon(canvas, opts = {}) {
       if (V48.fresnel && o2.material && o2.material.isMeshStandardMaterial && !V48.fresnel.has(o2.material)) { try { V48.fresnel.patch(o2.material); } catch (e) { /* noop */ } }
     });
     const names = (typeof ual.clipNames === 'function' ? ual.clipNames() : []);
-    const pick = (cands, contains) => { for (const c of cands) if (names.indexOf(c) >= 0) return c; for (const n2 of names) if (String(n2).toLowerCase().indexOf(contains) >= 0) return n2; return null; };
-    const clipIdle = pick(['Idle_Loop', 'Idle', 'Idle_Combat', 'Sword_Idle', 'Unarmed_Idle'], 'idle');
-    const clipWalk = pick(['Walk_Loop', 'Jog_Fwd_Loop', 'Walking_A', 'Run_Loop'], 'walk');
-    const clipAtk = pick(engineCls === 'mage' ? ['Spell_Simple_Shoot', 'Sword_Attack'] : (engineCls === 'archer' ? ['Sword_Attack', 'Jog_Fwd_Loop'] : ['Sword_Attack', '1H_Melee_Attack_Chop']), 'attack');
-    let curClip = null, anim = 'idle', attackOn = false, attackT = 0, attackDur = 0.58;
-    function playClip(name, loop) {
-      if (!name) return;
-      if (loop && curClip === name) return;
-      try { ual.setPose(name, 0); curClip = name; } catch (e) { /* noop */ }
-    }
-    playClip(clipIdle, true);
+    // ?v=93 — 기존 clipIdle/clipWalk/clipAtk 픽 규칙을 확장한 필수 모션 7종 컨트롤러.
+    //   (Idle_Loop·Walk_Loop·Sword_Attack/Spell_Simple_Shoot 유지 + Roll·Sprint_Loop·Hit_Chest·Death01·Idle_Talking_Loop·Idle_Torch_Loop·Interact·전투 대기 Sword_Idle)
+    //   클립이 없는 모델은 차선 후보 → null 안전 폴백. 전환은 hero.playClip 의 crossFadeFrom 사용.
+    const anims = UalEssentialAnimsV93.createEssentialAnimController(ual, names, { cls: engineCls });
+    anims.update(0, { moving: false });
     const handle = {
       __ualHero: { cls: engineCls, gender: gender },
-      group: root, ual,
+      group: root, ual, anims,
       update(dt, o) {
         o = o || {};
         const moving = !!o.moving;
         dt = Math.max(0, Math.min(0.1, +dt || 0));
-        if (attackOn) {
-          attackT += dt / attackDur;
-          if (attackT >= 1) { attackOn = false; attackT = 0; anim = moving ? 'walk' : 'idle'; curClip = null; playClip(moving ? clipWalk : clipIdle, true); }
-        } else {
-          const want = moving ? 'walk' : 'idle';
-          if (want !== anim || !curClip) { anim = want; playClip(want === 'walk' ? clipWalk : clipIdle, true); }
-        }
-        try { ual.update(dt * (anim === 'walk' && !attackOn ? 1.5 : 1)); } catch (e) { /* noop */ }
+        const state = anims.update(dt, { moving, sprint: !!o.sprint, talk: !!o.talk, torch: !!o.torch, combat: !!o.combat, dead: !!o.dead });
+        const one = anims.oneShot();
+        const rate = (state === 'walk' && !(one && one.state === 'attack')) ? 1.5 : 1;
+        try { ual.update(dt * rate); } catch (e) { /* noop */ }
       },
-      triggerAttack(dur) {
-        attackDur = Math.max(0.18, Math.min(1.2, +dur || 0.58));
-        attackOn = true; attackT = 0; anim = 'attack'; curClip = null;
-        playClip(clipAtk || clipIdle, true);
+      triggerAttack(dur, kind) {
+        // ?v=93 — 돌진(dash) 스킬은 공격 모션이 아니라 Sprint_Loop(질주)로 연결한다.
+        if (kind === 'dash' && anims.clips && anims.clips.sprint) { anims.trigger('sprint', { dur: 0.34 }); return; }
+        anims.triggerAttack(Math.max(0.18, Math.min(1.2, +dur || 0.58)));
       },
+      // ?v=93 필수 모션 이벤트 훅 — dungeon3d 의 회피·피격·사망·시설 상호작용에서 호출
+      triggerRoll() { return anims.trigger('roll'); },
+      triggerHurt() { return anims.trigger('hit'); },
+      triggerInteract() { return anims.trigger('interact'); },
+      triggerDeath() { return anims.setDead(true); },
+      revive() { return anims.setDead(false); },
       setHeroClass() { /* 클래스 교체는 attachHero3D → ensureUalHero 가 재구축한다 */ },
       setEquip(spec) {
         try { const helm = spec && spec.helmKind; const showHelm = helm === 'horn'; if (showHelm !== !!ual.showHelm) ual.setShowHelm(showHelm); } catch (e) { /* noop */ }
       },
-      debug() { return { type: 'ual_v48', cls: engineCls, gender: gender, anim, attackOn, attackT: +attackT.toFixed(3), clip: curClip, meshes, tris: Math.round(tris), blocks: (typeof ual.stats === 'function' ? ual.stats().blocks : 0), status: V48.ual.status }; },
+      debug() {
+        const d = anims.debug();
+        return { type: 'ual_v48', cls: engineCls, gender: gender, anim: d.state, attackOn: d.attackOn, attackT: d.attackT, clip: d.clip, meshes, tris: Math.round(tris), blocks: (typeof ual.stats === 'function' ? ual.stats().blocks : 0), status: V48.ual.status, essential: { state: d.state, clip: d.clip, oneShot: d.oneShot, dead: d.dead, clips: d.clips, availability: d.availability, missing: d.missing } };
+      },
       dispose() { try { ual.dispose(); } catch (e) { /* noop */ } try { if (root.parent) root.parent.remove(root); } catch (e) { /* noop */ } },
     };
     return handle;
@@ -2347,6 +2356,9 @@ export function createDungeon(canvas, opts = {}) {
   let navGroup = null;       // 바닥 금빛 안내 링/화살표
   let villagePortal = null;
   let villageNear = null;
+  // ?v=93 — UAL Idle_Talking_Loop: 대화 창을 여는 마을 시설(NPC·동료·모달)을 상호작용한 직후 표시. uiPaused 가 풀리면 해제.
+  let talkUi = false;
+  const TALK_FACILITY_IDS = Object.freeze(['alchemist', 'merchant', 'board', 'campfire', 'merc', 'choko', 'arena', 'stash', 'cube', 'appraise']);
   // 핫픽스 — 마을 성문 문턱을 밟고 걸어 나가면 상호작용 없이 바로 야외 필드로 직행(장전·쿨다운으로 귀환 직후 재진입 방지)
   let gateAutoArmed = false;
   let gateAutoCd = 0;
@@ -3571,6 +3583,13 @@ export function createDungeon(canvas, opts = {}) {
     if (!player.hero3d || !player.hero) return;
     try { player.hero.triggerAttack(dur || 0.58, kind); } catch (e) { /* noop */ }
   }
+  /* ?v=93 — UAL 필수 모션 7종 이벤트 훅(구 v4.3 히어로처럼 메서드가 없으면 조용히 무시) */
+  function heroAnimEvent(method, arg) {
+    try {
+      if (!player.hero3d || !player.hero) return;
+      if (typeof player.hero[method] === 'function') player.hero[method](arg);
+    } catch (e) { /* noop */ }
+  }
 
   /** 주인공 클래스·성별 외형 — 2.5D 실사 스프라이트(남/여 전사·마법사·도적·궁수). 장비 등급은 틴트·오라로 반영. */
   let curHeroClass = 'warrior';
@@ -4002,6 +4021,7 @@ export function createDungeon(canvas, opts = {}) {
     playerObj.invuln = Math.max(playerObj.invuln || 0, time + 0.44);
     dodgeReadyAt = time + DODGE_CD;
     setFacing(dx, dz);
+    heroAnimEvent('triggerRoll');   // ?v=93 — UAL Roll 클립(1회성, 끝나면 Idle/Walk 복귀)
     clickTarget = null; moveTarget = null; navTarget = null;
     spawnRing(playerObj.x, playerObj.z, 1.0, 0xd8d0c0, 0.28);
     burst(playerObj.x, 0.4, playerObj.z, 8, 0xb8b0a0, { size: 0.22, speed: 3, ttl: 0.35, grav: 0.4 });
@@ -4981,6 +5001,7 @@ export function createDungeon(canvas, opts = {}) {
     camPos.set(playerObj.x, 21.5, playerObj.z + 18.0);
     resetCameraView(true); camView.outdoor = !!(nextCfg && (nextCfg.isVillage || nextCfg.isField));
     died = false; forcedFrozen = false; victoryFxDone = false; applyFrozenFromFlags();
+    heroAnimEvent('revive');   // ?v=93 — Death01 유지 자세 해제(다음 update 에서 Idle 복귀)
     teleRoot.visible = true;
   }
 
@@ -5680,6 +5701,7 @@ export function createDungeon(canvas, opts = {}) {
     rt.hp = Math.max(0, rt.hp - dmg);
     playerObj.invuln = time + 0.42;
     playerObj.anim.hurt = 0.25;
+    heroAnimEvent('triggerHurt');   // ?v=93 — UAL Hit_Chest(1회성 피격 모션)
     floatText(playerObj.x, 2.35, playerObj.z, '-' + dmg, 'hurt');
     onSfx('hurt');
     onHurt(dmg);
@@ -5696,6 +5718,7 @@ export function createDungeon(canvas, opts = {}) {
     }
     if (rt.hp <= 0) {
       died = true; frozen = true;
+      heroAnimEvent('triggerDeath');   // ?v=93 — UAL Death01(LoopOnce + clampWhenFinished, 쓰러진 채 유지)
       burst(playerObj.x, 1.2, playerObj.z, 24, 0xff3a2a, { size: 0.3, speed: 4, ttl: 0.8 });
       onIntent({ type: 'DUNGEON_DEFEAT' });
     }
@@ -6315,6 +6338,8 @@ export function createDungeon(canvas, opts = {}) {
       { const pos = { x: playerObj.x + roll.dx * step, z: playerObj.z + roll.dz * step }; clampToArena(pos, 0.55); playerObj.x = pos.x; playerObj.z = pos.z; }
       if (player.root) player.root.rotation.x = -k * Math.PI * 1.8;
       if (k >= 1) { roll = null; if (player.root) player.root.rotation.x = 0; }
+      // ?v=93 — 구르기 0.3초 동안에도 UAL Roll 클립이 진행되게 한다(이 분기는 applyPlayerPose 전에 return).
+      if (player.hero3d && player.hero) { try { player.hero.update(dt, { moving: false, sprint: false, combat: false }); } catch (e) { /* noop */ } }
       player.group.position.set(playerObj.x, 0, playerObj.z);
       player.group.rotation.y = Math.atan2(playerObj.faceX, playerObj.faceZ);
       return;
@@ -6466,7 +6491,12 @@ export function createDungeon(canvas, opts = {}) {
       player.poseLean = 0; player.poseRoll = 0; player.poseSpin = 0;
       player.body.position.x = 0; player.body.position.y = 0;
       player.body.scale.set(1, 1, 1);
-      try { player.hero.update(dt, { moving: !!moving, camera }); } catch (e) { /* noop */ }
+      // ?v=93 — 필수 모션 ctx: 돌진 중( sprint ) · 어두운 던전( torch ) · 적이 가까우면 전투 대기( combatIdle ) · 마을 대화 창( talk ) · 사망( dead )
+      let combatNear = false;
+      for (const en of enemies) { if (en.alive && Math.hypot(en.x - playerObj.x, en.z - playerObj.z) < 11) { combatNear = true; break; } }
+      const sprinting = !!dash || (playerObj.anim && playerObj.anim.dash > 0);
+      const torchLit = !cfg.isVillage && !cfg.isField;
+      try { player.hero.update(dt, { moving: !!moving, camera, sprint: sprinting, torch: torchLit, combat: combatNear && !moving, talk: talkUi && uiPaused && !!cfg.isVillage, dead: died }); } catch (e) { /* noop */ }
       return;
     }
     // Batch 6 — 절차적 모션(Procedural Motion) 2단 강화: 정지 중에도 항상 호흡·부유, 이동 시 발걸음 바운스·리듬 기울임·스쿼시&스트레치.
@@ -7412,7 +7442,7 @@ export function createDungeon(canvas, opts = {}) {
     zoomCamera(factor) { camApplyZoom(+factor || 1); return camView.distM; },
     setFrozen(v) { forcedFrozen = !!v; applyFrozenFromFlags(); },
     // ?v=89 — 오버레이(모달·컷신·드로어·설정 시트) 열림 동안 엔진 update(dt) 동결. 닫히면 즉시 재개.
-    setUiPaused(v) { uiPaused = !!v; applyFrozenFromFlags(); return uiPaused; },
+    setUiPaused(v) { uiPaused = !!v; if (!uiPaused) talkUi = false; applyFrozenFromFlags(); return uiPaused; },
     getUiPaused() { return uiPaused; },
     // ?v=89 (DOT HOLD #3) — near/class/리사이즈/safe-area 변화 시 라벨·블로커 캐시를 즉시 무효화하는 외부 훅.
     invalidateMarkerRects(reason) { return invalidateMarkerRects(reason || 'manual'); },
@@ -7493,7 +7523,7 @@ export function createDungeon(canvas, opts = {}) {
       if (o.embers != null && villageAssets.plaza && villageAssets.plaza.parts && villageAssets.plaza.parts.embers) villageAssets.plaza.parts.embers.visible = !!o.embers;
       return true;
     },
-    interactNearest() { if (villageNear) { if (villageNear === 'choko' && villageAssets && villageAssets.choko && villageAssets.choko.state) { villageAssets.choko.setAnim('bless', time); chokoBlessUntil = time + 5.4; } opts.onVillageInteract?.(villageNear); return villageNear; } return null; },
+    interactNearest() { if (villageNear) { if (villageNear === 'choko' && villageAssets && villageAssets.choko && villageAssets.choko.state) { villageAssets.choko.setAnim('bless', time); chokoBlessUntil = time + 5.4; } talkUi = TALK_FACILITY_IDS.indexOf(villageNear) >= 0; heroAnimEvent('triggerInteract'); opts.onVillageInteract?.(villageNear); return villageNear; } return null; },
     villageNear() { return villageNear; },
     restAll() { if (rt) { rt.hp = rt.maxHp; rt.mp = rt.maxMp; rt.potions = { hp: Rules.POTION_CHARGES, mp: Rules.POTION_CHARGES }; rt.cds = {}; rt.shield = 0; rt.buffUntil = 0; for (const a of allies) { if (!a.alive) { a.alive = true; a.model.group.rotation.x = 0; } a.hp = a.maxHp; } spawnRing(playerObj.x, playerObj.z, 2.2, 0xffd27a, 0.6); burst(playerObj.x, 1.2, playerObj.z, 18, 0xffe0a0, { size: 0.26, speed: 2.6, ttl: 0.8, grav: -1.5 }); return true; } return false; },
     refillPotions(kind) { if (!rt) return false; if (kind === 'hp') rt.potions.hp = Rules.POTION_CHARGES; else if (kind === 'mp') rt.potions.mp = Rules.POTION_CHARGES; else return false; burst(playerObj.x, 1.3, playerObj.z, 10, kind === 'hp' ? 0x5cff8a : 0x5aa8ff, { size: 0.22, speed: 2.2, ttl: 0.5, grav: -2 }); return true; },
