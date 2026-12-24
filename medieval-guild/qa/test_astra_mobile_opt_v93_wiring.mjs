@@ -1,7 +1,7 @@
 // QA — darkchoco_astra_mobile_opt_v93.mjs 실배선 회귀 테스트(Node 전용 · 실제 r147 THREE + 모의 GL/렌더러/호스트 훅)
 // 커버:
-//  ① 플래그(?astra_opt / ?astra_prewarm / ?astra_upload) · 모바일/저사양/데스크톱 적용 범위
-//  ② Post-FX 예산 계획: 모바일(low+fxaa+grade) · 데스크톱 관찰 전용(고화질 계획만) · 강제 적용
+//  ① 플래그(?astra_opt=1 옵트인 · ?astra_opt=0 비활성 · 기본 OFF) · 모바일/저사양/데스크톱 적용 범위
+//  ② Post-FX 예산 계획(옵트인 시): 모바일(low+fxaa+grade) · 데스크톱(예산 2000 → high+fxaa+grade)
 //     · cap=0/elevated cap 반영 · iOS(bloom 미지원) · 압력(0→1→2→0) 히스테리시스 · apply 실패/예외 폴백 · 호스트 예외 격리
 //  ③ GPU 부하 예측: EXT_disjoint_timer_query_webgl2 표본 수집·disjoint 무효화·확장 없음(보조 압력) · devqa 소유 시 비움 · beginQuery 예외 폴백
 //  ④ 인스턴스 업로드: r169 멀티 범위(addUpdateRange) · 레거시 단일 범위(updateRange) · 전체 업로드 폴백 · prefix 모드 · 중복 슬롯 · 예외 폴백 · dispose 원복
@@ -34,8 +34,9 @@ function makeAttr169(capacity) {
     _throwOnAdd: false,
   };
   Object.defineProperty(attr, 'needsUpdate', {
+    // 실제 r169 렌더러 동작 모사: version++ 후 다음 렌더에서 범위를 업로드하고 clearUpdateRanges() 한다.
     get() { return false; },
-    set(v) { if (v === true) { attr.version += 1; attr.uploads.push(attr.updateRanges.map((r) => ({ start: r.start, count: r.count }))); } },
+    set(v) { if (v === true) { attr.version += 1; attr.uploads.push(attr.updateRanges.map((r) => ({ start: r.start, count: r.count }))); attr.updateRanges.length = 0; } },
   });
   attr.addUpdateRange = function (s, c) { if (attr._throwOnAdd) throw new Error('attr failure'); attr.updateRanges.push({ start: s, count: c }); };
   return attr;
@@ -79,7 +80,7 @@ function makeFakeRenderer(gl) {
     getContext() { return gl; },
   };
 }
-/** 모바일 호스트 훅(적용 기록을 남긴다) — 테스트별로 덮어쓴다. */
+/** 모바일 호스트 훅(적용 기록을 남긴다) — 옵트인(?astra_opt=1) 기본값 · 테스트별로 덮어쓴다. */
 function makeHooks(over = {}) {
   const rec = { applied: [], enqueued: [], applyResult: undefined };
   const hooks = Object.assign({
@@ -89,8 +90,8 @@ function makeHooks(over = {}) {
     applyPostFx: (sel) => { rec.applied.push(sel.map((s) => ({ id: s.id, level: s.level }))); return rec.applyResult !== undefined ? rec.applyResult : { applied: true }; },
     getHostFrameStats: () => ({ frameMs: 16, p95Ms: 16 }),
     getScene: () => null, getFloorMaterial: () => null,
-    enqueuePrewarm: (id, material, opts) => { rec.enqueued.push({ id, material, opts }); return { ok: true, scheduled: true }; },
-    search: '',
+    enqueuePrewarm: (id, material, opts) => { rec.enqueued.push({ id, material, opts }); return { ok: true, scheduled: true, verify: () => 'done' }; },
+    search: '?astra_opt=1',
   }, over);
   return { hooks, rec };
 }
@@ -98,16 +99,31 @@ function sigOf(applied) { return applied.map((a) => a.map((s) => s.id + ':' + s.
 
 /* ═══════════════════ ① 플래그 ═══════════════════ */
 {
-  check('모듈 메타 id/version/4종', ASTRA_MOBILE_OPT_ID === 'darkchoco_astra_mobile_opt_v93' && ASTRA_MOBILE_OPT_VERSION === '93.0.0'
+  check('모듈 메타 id/version/4종', ASTRA_MOBILE_OPT_ID === 'darkchoco_astra_mobile_opt_v93' && ASTRA_MOBILE_OPT_VERSION === '93.0.1'
     && ASTRA_MOBILE_OPT_MODULES.length === 4 && ASTRA_MOBILE_OPT_MODULES.every((m) => /^astra_.*_v1$/.test(m)));
   const d = parseAstraOptFlags('');
-  check('플래그 기본: enabled·prewarm·upload true', d.enabled === true && d.forced === false && d.prewarm === true && d.upload === true);
+  check('플래그 기본(옵트인): enabled false · prewarm/upload true(플래그 값)', d.enabled === false && d.forced === false && d.prewarm === true && d.upload === true && d.optIn === false);
   const off = parseAstraOptFlags('?astra_opt=0');
   check('?astra_opt=0 → explicitOff', off.enabled === false && off.explicitOff === true);
   const force = parseAstraOptFlags('?astra_opt=1');
   check('?astra_opt=1 → forced', force.enabled === true && force.forced === true);
-  const sub = parseAstraOptFlags('?astra_prewarm=0&astra_upload=0');
+  const sub = parseAstraOptFlags('?astra_opt=1&astra_prewarm=0&astra_upload=0');
   check('?astra_prewarm=0 / ?astra_upload=0 → 개별 비활성', sub.prewarm === false && sub.upload === false && sub.enabled === true);
+}
+{
+  // 기본(옵트인 전) — ?astra_opt 없음: 완전 OFF(기존 경로). GL 조회·계획·래핑·프리워밍 0.
+  let extCalls = 0;
+  const gl = makeFakeGpuGl({}); const origGetExt = gl.getExtension; gl.getExtension = (n) => { extCalls += 1; return origGetExt(n); };
+  const { hooks, rec } = makeHooks({ search: '' });
+  const opt = createAstraMobileOptV93(THREE, makeFakeRenderer(gl), hooks);
+  opt.update(); opt.update();
+  const pool = makeSlotPool(16); const beforePush = pool.handle.push;
+  const d = opt.debug();
+  check('기본 OFF(옵트인 전): update·begin·track·floor 모두 무동작 · getExtension 0', d.flags.enabled === false && d.mode === 'off' && d.postfx.runs === 0 && rec.applied.length === 0 && opt.beginGpuSample() === null && extCalls === 0 && d.gpu.available === false
+    && opt.trackInstancePool(pool.handle, { name: 'x', write: 'push', capacity: 16 }) === null && pool.handle.push === beforePush && opt.onFloorBuilt('crypt') === null && rec.enqueued.length === 0);
+  opt.notifyContextRestored();
+  check('기본 OFF: notifyContextRestored 도 GL 조회 없음(epoch 1 유지)', extCalls === 0 && opt.debug().gpu.epoch === 1 && opt.debug().context.restores === 0);
+  opt.dispose();
 }
 
 /* ═══════════════════ ② Post-FX 예산 계획/적용 ═══════════════════ */
@@ -127,21 +143,13 @@ function sigOf(applied) { return applied.map((a) => a.map((s) => s.id + ':' + s.
   opt.dispose();
 }
 {
-  // 데스크톱 기본 = 관찰 전용(적용 안 함)
-  const gl = makeFakeGpuGl({ ext: false });
-  const { hooks, rec } = makeHooks({ isMobile: () => false });
-  const opt = createAstraMobileOptV93(THREE, makeFakeRenderer(gl), hooks);
-  opt.update();
-  const d = opt.debug();
-  check('데스크톱 기본: 관찰 전용(적용 0 · reason observe-only)', d.applyActive === false && d.postfx.applied === 0 && d.postfx.reason === 'observe-only' && rec.applied.length === 0);
-  check('데스크톱 계획: budget 2000 · bloom high + fxaa + grade(1340us)', d.postfx.lastPlan.ok === true && d.postfx.lastInput.budgetUs === 2000
-    && d.postfx.lastPlan.selection.some((s) => s.id === 'bloom' && s.level === 'high') && d.postfx.lastPlan.us === 1340);
-  opt.dispose();
-  // ?astra_opt=1 데스크톱 강제 적용
-  const f = makeHooks({ isMobile: () => false, search: '?astra_opt=1' });
+  // ?astra_opt=1 데스크톱 — 옵트인 실험 적용(예산 2000 → bloom high + fxaa + grade = 1340us, 압력 0 에서 기존 화질과 동일)
+  const f = makeHooks({ isMobile: () => false });
   const optF = createAstraMobileOptV93(THREE, makeFakeRenderer(makeFakeGpuGl({ ext: false })), f.hooks);
   optF.update();
-  check('?astra_opt=1 데스크톱: 강제 적용(bloom high)', optF.debug().applyActive === true && optF.debug().postfx.applied === 1 && sigOf(f.rec.applied) === 'bloom:high,fxaa:on,grade:on');
+  const dF = optF.debug();
+  check('?astra_opt=1 데스크톱: 옵트인 적용 · budget 2000 · bloom high + fxaa + grade(1340us)', dF.applyActive === true && dF.postfx.applied === 1 && dF.postfx.lastInput.tier === 'desktop' && dF.postfx.lastInput.budgetUs === 2000
+    && dF.postfx.lastPlan.ok === true && dF.postfx.lastPlan.us === 1340 && sigOf(f.rec.applied) === 'bloom:high,fxaa:on,grade:on');
   optF.dispose();
   // ?astra_opt=0 완전 비활성
   const off = makeHooks({ search: '?astra_opt=0' });
@@ -444,7 +452,7 @@ const FS_B = 'void main(){ gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }';
   optF.dispose();
 
   // ?astra_prewarm=0 → 프리워밍 계획 안 함
-  const offP = makeHooks({ getScene: () => scene, search: '?astra_prewarm=0' });
+  const offP = makeHooks({ getScene: () => scene, search: '?astra_opt=1&astra_prewarm=0' });
   const optP = createAstraMobileOptV93(THREE, makeFakeRenderer(makeFakeGpuGl({ ext: false })), offP.hooks);
   check('?astra_prewarm=0 → onFloorBuilt 무동작', optP.onFloorBuilt('crypt') === null && offP.rec.enqueued.length === 0);
   optP.dispose();
@@ -466,7 +474,7 @@ const FS_B = 'void main(){ gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }';
   check('어댑터가 4종 모듈을 모두 import(죽은 import 아님)', ['astra_postfx_budget_plan_v1.mjs', 'astra_gpu_workload_prediction_v1.mjs', 'astra_instance_upload_plan_v1.mjs', 'astra_shader_variant_dedupe_v1.mjs']
     .every((f) => ad.indexOf("from './" + f + "'") >= 0) && ['createPostFXPlanCache(', 'createGpuWorkloadPrediction(', 'planInstanceUploads(', 'planShaderPrewarm('].every((f) => ad.indexOf(f) >= 0));
   check('dungeon3d: 어댑터 import + 생성', d3.indexOf("import { createAstraMobileOptV93 } from './dungeon/darkchoco_astra_mobile_opt_v93.mjs'") >= 0 && d3.indexOf('createAstraMobileOptV93(THREE, renderer, {') >= 0);
-  check('dungeon3d: 실제 렌더 훅 연결(renderFrameWithOpt → beforeRender/beginGpuSample/endGpuSample)', d3.indexOf('function renderFrameWithOpt()') >= 0 && d3.indexOf('V93.opt.beforeRender()') >= 0 && d3.indexOf('V93.opt.beginGpuSample()') >= 0 && d3.indexOf('V93.opt.endGpuSample(gq)') >= 0 && (d3.match(/renderFrameWithOpt\(\);/g) || []).length === 2);
+  check('dungeon3d: 실제 렌더 훅 연결(renderFrameWithOpt → beforeRender/beginGpuSample/endGpuSample(ok))', d3.indexOf('function renderFrameWithOpt()') >= 0 && d3.indexOf('V93.opt.beforeRender()') >= 0 && d3.indexOf('V93.opt.beginGpuSample()') >= 0 && d3.indexOf('V93.opt.endGpuSample(gq, renderOk)') >= 0 && (d3.match(/renderFrameWithOpt\(\);/g) || []).length === 2);
   check('dungeon3d: 프레임 갱신 훅(V93.opt.update(dt))', d3.indexOf('V93.opt.update(dt)') >= 0);
   check('dungeon3d: 인스턴스 풀 3종 실제 추적(afterimage·footprints·contactShadows)', d3.indexOf("V93.opt.trackInstancePool(V48.afterimage, { name: 'afterimage', write: 'push'") >= 0 && d3.indexOf("V93.opt.trackInstancePool(V48.footprints, { name: 'footprints', write: 'stamp'") >= 0 && d3.indexOf("V93.opt.trackInstancePool(V48.contact, { name: 'contactShadows', write: 'update'") >= 0);
   check('dungeon3d: 층 구축 훅(V93.opt.onFloorBuilt) + debug v93() + dispose', d3.indexOf('V93.opt.onFloorBuilt(theme)') >= 0 && d3.indexOf('v93() { try { return V93.opt ? V93.opt.debug()') >= 0 && d3.indexOf('V93.opt.dispose()') >= 0);
@@ -475,6 +483,272 @@ const FS_B = 'void main(){ gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }';
   check('#671 수정: effectiveCap=0 보존(|| 100 제거)', br.indexOf('Number.isFinite(wire.cap.effectiveCap) ? wire.cap.effectiveCap : 100') >= 0 && br.indexOf('num(wire.cap.effectiveCap) || 100') < 0);
   check('브리지: capState · prewarmEnqueue 노출', br.indexOf('function capState()') >= 0 && br.indexOf('function prewarmEnqueue(id, material, opts)') >= 0 && br.indexOf('prewarmEnqueue, capState,') >= 0);
   check('#674 수정: 잔상·발자국 setMatrixAt 뒤 needsUpdate 2곳', (gp.match(/mesh\.instanceMatrix\.needsUpdate = true; \/\/ #674/g) || []).length === 2);
+}
+
+/* ═══════════════════ ⑦ DOT 독립 검수 #8018015535 반례 회귀 (7 FIX) ═══════════════════ */
+{
+  /* ── 1) OFF 최상단 gate — ?astra_opt=0 에서 getExtension 0회/available=false, 호스트 기존 경로 유지 ── */
+  const glOff = makeFakeGpuGl({}); let extOff = 0; const _ge = glOff.getExtension; glOff.getExtension = (n) => { extOff += 1; return _ge(n); };
+  const offH = makeHooks({ search: '?astra_opt=0' });
+  const optOff = createAstraMobileOptV93(THREE, makeFakeRenderer(glOff), offH.hooks);
+  for (let i = 0; i < 5; i += 1) optOff.update();
+  check('⑦1 ?astra_opt=0: update 5회에도 getExtension 0 · available false · 계획 0 · 에러 0', extOff === 0 && optOff.debug().gpu.available === false && optOff.debug().gpu.reason === 'uninit' && optOff.debug().postfx.runs === 0 && offH.rec.applied.length === 0 && optOff.debug().errors.length === 0);
+  optOff.notifyContextLost(); optOff.notifyContextRestored();
+  check('⑦1 ?astra_opt=0: 컨텍스트 알림도 무동작(ext 0 · epoch 1)', extOff === 0 && optOff.debug().gpu.epoch === 1 && optOff.debug().context.losses === 0);
+  optOff.dispose();
+}
+{
+  /* ── 2) GPU 쿼리 소유권/오류/냉각/디스포즈/렌더예외 ── */
+  const ext = { TIME_ELAPSED_EXT: 0x88BF, GPU_DISJOINT_EXT: 0x8FBB };
+  function makeStrictGl() {
+    const g = {
+      QUERY_RESULT_AVAILABLE: 0x8867, QUERY_RESULT: 0x8866, CURRENT_QUERY: 0x8865, NO_ERROR: 0, INVALID_OPERATION: 0x0502,
+      writeGpuMs: 8, disjoint: false, inQuery: false, activeQ: null, created: 0, deleted: 0, endCalls: 0, beginCalls: 0,
+      throwOnBegin: false, throwOnEnd: false, beginGlErrorAfterStart: 0, pendingGlErr: 0, __lost: false,
+      getExtension(name) { return name === 'EXT_disjoint_timer_query_webgl2' ? ext : null; },
+      createQuery() { g.created += 1; return { id: g.created, ended: false, ns: null }; },
+      beginQuery(target, q) {
+        g.beginCalls += 1;
+        if (g.throwOnBegin) throw new Error('begin boom');
+        if (g.inQuery) { g.pendingGlErr = g.INVALID_OPERATION; return; }
+        g.inQuery = true; g.activeQ = q;
+        if (g.beginGlErrorAfterStart) g.pendingGlErr = g.beginGlErrorAfterStart;
+      },
+      endQuery() {
+        g.endCalls += 1;
+        if (g.throwOnEnd) throw new Error('end boom');
+        if (!g.inQuery) { g.pendingGlErr = g.INVALID_OPERATION; return; }
+        g.inQuery = false; const q = g.activeQ; if (q) { q.ended = true; q.ns = Math.round(g.writeGpuMs * 1e6); } g.activeQ = null;
+      },
+      getError() { const e = g.pendingGlErr; g.pendingGlErr = 0; return e; },
+      getQuery(target, p) { if (p === g.CURRENT_QUERY) return g.activeQ; return null; },
+      getQueryParameter(q, p) { if (p === g.QUERY_RESULT_AVAILABLE) return !!(q && q.ended === true && q.id !== undefined); if (p === g.QUERY_RESULT) return q ? q.ns : null; return null; },
+      getParameter(p) { return p === ext.GPU_DISJOINT_EXT ? g.disjoint : null; },
+      deleteQuery() { g.deleted += 1; },
+      isContextLost() { return g.__lost; },
+    };
+    return g;
+  }
+  // beginQuery throw 5회 → 생성한 쿼리 정확히 1회 delete + 냉각으로 재시도 억제(누수 0 · 로그 한정)
+  const g1 = makeStrictGl(); g1.throwOnBegin = true;
+  const h1 = makeHooks().hooks; const o1 = createAstraMobileOptV93(THREE, makeFakeRenderer(g1), h1);
+  for (let i = 0; i < 5; i += 1) { o1.beginGpuSample(); o1.update(); }
+  check('⑦2 beginQuery throw 5회 → created===deleted(누수 0) · active None · available false · reason begin-error', g1.created === g1.deleted && g1.created <= 1 && g1.inQuery === false && o1.debug().gpu.available === false && o1.debug().gpu.reason === 'begin-error');
+  check('⑦2 실패 로그 한정(debug errors ≤ 8) · 냉각 cooldownUntilFrame 기록', o1.debug().errors.length <= 8 && o1.debug().gpu.cooldownUntilFrame > 0 && o1.debug().gpu.failCount >= 1);
+  o1.dispose();
+  // endQuery throw → 생성 1/삭제 1, endQuery 정확히 1회, 대기열에 안 남김
+  const g2 = makeStrictGl(); g2.throwOnEnd = true;
+  const o2 = createAstraMobileOptV93(THREE, makeFakeRenderer(g2), makeHooks().hooks);
+  const tk2 = o2.beginGpuSample(); const endRes2 = o2.endGpuSample(tk2);
+  check('⑦2 endQuery throw → end 1회 · created===deleted 1 · pending 0 · reason end-error', tk2 !== null && endRes2 === false && g2.endCalls === 1 && g2.created === 1 && g2.deleted === 1 && o2.debug().gpu.pending === 0 && o2.debug().gpu.reason === 'end-error');
+  o2.dispose();
+  // active 중 dispose → endQuery 로 닫고 delete 정확히 1회(inQuery false)
+  const g3 = makeStrictGl();
+  const o3 = createAstraMobileOptV93(THREE, makeFakeRenderer(g3), makeHooks().hooks);
+  const tk3 = o3.beginGpuSample(); const dr3 = o3.dispose();
+  check('⑦2 active 중 dispose → inQuery false · end/deleted 각 1 · active 해제', tk3 !== null && g3.inQuery === false && g3.endCalls === 1 && g3.created === 1 && g3.deleted === 1 && dr3.disposed === true && o3.debug().gpu.pending === 0);
+  // throw 하지 않는 GL 오류(begin 후 INVALID_OPERATION) 감지 → end 1/delete 1 후 실패 처리
+  const g4 = makeStrictGl(); g4.beginGlErrorAfterStart = 0x0502;
+  const o4 = createAstraMobileOptV93(THREE, makeFakeRenderer(g4), makeHooks().hooks);
+  const tk4 = o4.beginGpuSample();
+  check('⑦2 비-throw GL 오류(INVALID_OPERATION) 감지 → null · end 1/delete 1 · inQuery false · begin-error', tk4 === null && g4.inQuery === false && g4.endCalls === 1 && g4.created === 1 && g4.deleted === 1 && o4.debug().gpu.reason === 'begin-error');
+  o4.dispose();
+  // 외부(CURRENT_QUERY) 활성 쿼리 감지 → create 없이 건너뜀
+  const g5 = makeStrictGl(); g5.inQuery = true; g5.activeQ = { external: true };
+  const o5 = createAstraMobileOptV93(THREE, makeFakeRenderer(g5), makeHooks().hooks);
+  const tk5 = o5.beginGpuSample();
+  check('⑦2 외부 CURRENT_QUERY 활성 시 create 0 · null · reason query-already-active', tk5 === null && g5.created === 0 && o5.debug().gpu.reason === 'query-already-active');
+  o5.dispose();
+  // devqa 소유권 매 begin 재검사
+  const g6 = makeStrictGl(); const o6 = createAstraMobileOptV93(THREE, makeFakeRenderer(g6), makeHooks().hooks);
+  const tk6a = o6.beginGpuSample(); o6.endGpuSample(tk6a); o6.update();
+  const cr6 = g6.created; globalThis.__DARKSALT_DEVQA__ = { beginRender() { return {}; }, endRender() {} };
+  const tk6b = o6.beginGpuSample();
+  delete globalThis.__DARKSALT_DEVQA__;
+  check('⑦2 devqa 소유권을 begin 마다 재검사(가동 중 인수 → create 0 · null · devqa-owned)', tk6a !== null && tk6b === null && g6.created === cr6 && o6.debug().gpu.reason === 'devqa-owned');
+  o6.dispose();
+  // renderFrame 예외(ok=false) → 유효 표본으로 기록하지 않음
+  const g7 = makeStrictGl(); const o7 = createAstraMobileOptV93(THREE, makeFakeRenderer(g7), makeHooks().hooks);
+  const tk7 = o7.beginGpuSample(); o7.endGpuSample(tk7, false); o7.update();
+  const d7 = o7.debug();
+  check('⑦2 렌더 예외(ok=false) 표본 → samples 0 · invalid 1 · snapshot.samples 0', d7.gpu.samples === 0 && d7.gpu.invalid === 1 && d7.gpu.snapshot.samples === 0 && d7.gpu.pending === 0 && g7.created === g7.deleted);
+  o7.dispose();
+}
+{
+  /* ── 3) 부분 업로드 ACK 손실/합집합 · 모르는 writer 전체 업로드 · 실제/계획 절감 분리 · 공개 API 래퍼 ── */
+  function makeAttrNoAck(capacity) {
+    const attr = { count: capacity * 16, version: 0, updateRanges: [], uploads: [],
+      addUpdateRange(s, c) { attr.updateRanges.push({ start: s, count: c }); }, clearUpdateRanges() { attr.updateRanges.length = 0; } };
+    Object.defineProperty(attr, 'needsUpdate', { get() { return false; }, set(v) { if (v === true) { attr.version += 1; attr.uploads.push(attr.updateRanges.map((r) => ({ start: r.start, count: r.count }))); } } });
+    return attr;
+  }
+  const attr = makeAttrNoAck(16);
+  const mesh = { count: 16, instanceMatrix: attr };
+  const handle = { mesh, capacity: 16, nextSlot: 0, push() { const s = handle.nextSlot; handle.nextSlot = (s + 1) % 16; return s; } };
+  const oU = createAstraMobileOptV93(THREE, makeFakeRenderer(makeFakeGpuGl({ ext: false })), makeHooks().hooks);
+  oU.trackInstancePool(handle, { name: 'afterimage', write: 'push', mode: 'slot', capacity: 16 });
+  handle.push(); // slot 0
+  oU.beforeRender();
+  const firstRanges = JSON.stringify(attr.updateRanges);
+  // 렌더가 해당 mesh 를 생략(범위가 비워지지 않음) → 다음 flush 는 미업로드 범위를 합집합으로 유지해야 한다
+  handle.nextSlot = 9; handle.push(); // slot 9
+  oU.beforeRender();
+  const dU = oU.debug().upload;
+  check('⑦3 ACK 손실: slot0 flush 후 렌더 생략 → slot9 flush 시 [0,16] 유지 + [144,16] 합집합', firstRanges === JSON.stringify([{ start: 0, count: 16 }]) && JSON.stringify(attr.updateRanges) === JSON.stringify([{ start: 0, count: 16 }, { start: 144, count: 16 }]));
+  check('⑦3 실제 업로드(2슬롯) vs 계획(1슬롯) 분리 기록', dU.last.plannedUploadedSlots === 1 && dU.last.uploadedSlots === 2 && dU.last.ranges === 2 && dU.last.plannedSavedSlots === 15 && dU.last.actualSavedSlots === 14 && dU.last.uploadedComponents === 32 && dU.plannedSavedSlots > dU.savedSlots);
+  // ACK(렌더러가 범위를 비움) 후에는 대기 범위가 해제되어 새 범위만 올라간다
+  attr.updateRanges.length = 0;
+  handle.nextSlot = 1; handle.push();
+  oU.beforeRender();
+  check('⑦3 ACK 후: 이전 대기 범위 해제 → 새 슬롯 [16,16] 만', JSON.stringify(attr.updateRanges) === JSON.stringify([{ start: 16, count: 16 }]) && oU.debug().upload.last.ranges === 1);
+  // 모르는 writer(범위 불일치) → clear 후 전체 업로드 폴백
+  const fbBefore = oU.debug().upload.fullFallbacks;
+  attr.clearUpdateRanges(); attr.addUpdateRange(0, 16); // 외부 writer 가 범위를 덮어씀
+  handle.nextSlot = 2; handle.push();
+  oU.beforeRender();
+  check('⑦3 모르는 writer/범위 → clear 후 전체 업로드 폴백 · unknownFull ≥ 1', oU.debug().upload.fullFallbacks === fbBefore + 1 && oU.debug().upload.last.mode === 'full-fallback' && oU.debug().upload.last.full === true && attr.updateRanges.length === 0 && oU.debug().upload.pools[0].unknownFull >= 1);
+  // 모르는 version(writer 가 버전만 바꿈) → 전체 업로드 폴백
+  handle.nextSlot = 3; handle.push(); oU.beforeRender(); // 정상 범위 [48,16]
+  attr.version += 7; // 외부 writer
+  handle.nextSlot = 4; handle.push(); oU.beforeRender();
+  check('⑦3 모르는 version → 전체 업로드 폴백(범위 clear)', oU.debug().upload.last.mode === 'full-fallback' && oU.debug().upload.pools[0].unknownFull >= 2 && attr.updateRanges.length === 0);
+  oU.dispose();
+  // 공개 API(footstep) 처럼 stamp 를 우회 경유하는 래퍼도 추적돼야 한다
+  const attr2 = makeAttrNoAck(8);
+  const mesh2 = { count: 8, instanceMatrix: attr2 };
+  const handle2 = { mesh: mesh2, capacity: 8, nextSlot: 0,
+    stamp() { const s = handle2.nextSlot; handle2.nextSlot = (s + 1) % 8; return s; } };
+  handle2.footstep = (t, x, y, z, o) => handle2.stamp(t, x, y, z, o); // 공개 API 가 공개 stamp 를 경유(실제 풀 수정 반영)
+  const oF2 = createAstraMobileOptV93(THREE, makeFakeRenderer(makeFakeGpuGl({ ext: false })), makeHooks().hooks);
+  oF2.trackInstancePool(handle2, { name: 'footprints', write: 'stamp', mode: 'slot', capacity: 8 });
+  handle2.footstep('puddle', 1, 0, 1);
+  oF2.beforeRender();
+  check('⑦3 공개 API(footstep→stamp) 호출도 래퍼 추적(범위 [0,16] · dirty 1)', JSON.stringify(attr2.updateRanges) === JSON.stringify([{ start: 0, count: 16 }]) && oF2.debug().upload.last.dirtySlots === 1 && oF2.debug().upload.pools[0].marks === 1);
+  oF2.dispose();
+}
+{
+  /* ── 4) 셰이더 변형: 같은 길이 소스 변경 · defines/렌더 변형 · 불확실 shareable:false · 예약≠컴파일완료 ── */
+  check('⑦4 전제: FS_A 와 FS_B 는 길이가 같다', FS_A.length === FS_B.length);
+  const floorM = new THREE.MeshStandardMaterial({ color: 0x333333 });
+  const sceneS = new THREE.Scene();
+  const shOne = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS_A });
+  sceneS.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), shOne));
+  const hS = makeHooks({ getScene: () => sceneS, getFloorMaterial: () => null });
+  const oS = createAstraMobileOptV93(THREE, makeFakeRenderer(makeFakeGpuGl({ ext: false })), hS.hooks);
+  const s1 = oS.onFloorBuilt('crypt');
+  shOne.fragmentShader = FS_B; // 같은 길이 55자 소스로 변경
+  const s2 = oS.onFloorBuilt('crypt');
+  check('⑦4 같은 길이 ShaderMaterial 소스 FS_A→FS_B 변경 → 재계획(requested/enqueued 1)', s1.requested === 1 && s1.enqueued === 1 && s2.requested === 1 && s2.enqueued === 1 && hS.rec.enqueued.length === 2);
+  shOne.defines = { V93_TEST: 1 };
+  const s3 = oS.onFloorBuilt('crypt');
+  check('⑦4 defines 변경 → 재계획(1)', s3.requested === 1 && s3.enqueued === 1 && hS.rec.enqueued.length === 3);
+  oS.dispose();
+  // map/normalMap 등 렌더 변형 차이 · 라이트 구성 변화
+  const sceneM = new THREE.Scene();
+  const stdM = new THREE.MeshStandardMaterial({ color: 0x444444 });
+  sceneM.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), stdM));
+  const hM = makeHooks({ getScene: () => sceneM, getFloorMaterial: () => null });
+  const oM = createAstraMobileOptV93(THREE, makeFakeRenderer(makeFakeGpuGl({ ext: false })), hM.hooks);
+  const m1 = oM.onFloorBuilt('crypt');
+  stdM.normalMap = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  const m2 = oM.onFloorBuilt('crypt');
+  const dl = new THREE.DirectionalLight(0xffffff, 1); sceneM.add(dl);
+  const m3 = oM.onFloorBuilt('crypt');
+  check('⑦4 normalMap 추가 → 재계획 · 라이트 구성 변화 → 재계획', m1.enqueued === 1 && m2.requested >= 1 && m2.enqueued >= 1 && m3.requested >= 1 && m3.enqueued >= 1);
+  oM.dispose();
+  // 같은 재질이 일반 Mesh + InstancedMesh 에 섞여 쓰이면 불확실 → shareable:false(unshared)
+  const sceneA = new THREE.Scene();
+  const ambM = new THREE.MeshStandardMaterial({ color: 0x555555 });
+  sceneA.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), ambM));
+  const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), ambM, 4);
+  sceneA.add(im);
+  const hA = makeHooks({ getScene: () => sceneA, getFloorMaterial: () => null });
+  const oA = createAstraMobileOptV93(THREE, makeFakeRenderer(makeFakeGpuGl({ ext: false })), hA.hooks);
+  const a1 = oA.onFloorBuilt('crypt');
+  check('⑦4 혼합 사용(일반+인스턴싱) 재질 → 불확실 shareable:false(unshared ≥ 1)', a1.ok === true && a1.unshared >= 1);
+  oA.dispose();
+  // 예약 성공 ≠ 컴파일 완료 — pending/inflight 은 confirmed 로 세지 않고 중복 예약도 안 함, failed → 재시도, done → 확정
+  const sceneP = new THREE.Scene();
+  const pMat = new THREE.MeshStandardMaterial({ color: 0x666666 });
+  sceneP.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), pMat));
+  let vStatus = 'pending';
+  const hP = makeHooks({ getScene: () => sceneP, getFloorMaterial: () => null, enqueuePrewarm: (id, material, opts) => { hP.rec.enqueued.push({ id, material, opts }); return { ok: true, verify: () => vStatus }; } });
+  const oP = createAstraMobileOptV93(THREE, makeFakeRenderer(makeFakeGpuGl({ ext: false })), hP.hooks);
+  const p1 = oP.onFloorBuilt('crypt');
+  const p2 = oP.onFloorBuilt('crypt');
+  check('⑦4 예약 성공(pending) → confirmed 0 · inflight 1 · 재방문 중복 예약 0(skippedInflight 1)', p1.enqueued === 1 && p1.confirmed === 0 && p1.inflight === 1 && p2.enqueued === 0 && p2.skippedInflight === 1 && hP.rec.enqueued.length === 1);
+  vStatus = 'failed';
+  const p3 = oP.onFloorBuilt('crypt');
+  check('⑦4 컴파일 실패 감지 → 다음 층에서 재시도(retried ≥ 1 · enqueued 1)', p3.requested === 1 && p3.enqueued === 1 && p3.retried >= 1 && hP.rec.enqueued.length === 2);
+  vStatus = 'done';
+  const p4 = oP.onFloorBuilt('crypt');
+  const p5 = oP.onFloorBuilt('crypt');
+  check('⑦4 컴파일 완료(done) 확인 후 확정 → 재방문 skippedPlanned(신규 예약 0)', p4.enqueued === 1 && p4.confirmed >= 1 && p4.inflight === 0 && p5.enqueued === 0 && p5.skippedPlanned >= 1 && hP.rec.enqueued.length === 3);
+  oP.notifyContextLost(); oP.notifyContextRestored();
+  const p6 = oP.onFloorBuilt('crypt');
+  check('⑦4 컨텍스트 복구(epoch 2) → 전 변형 재예약(1)', p6.requested === 1 && p6.enqueued === 1 && oP.debug().gpu.epoch === 2);
+  oP.dispose();
+}
+{
+  /* ── 5) 컨텍스트 손실/복구 — 이벤트 직접 통지 시 stale 상태 초기화·epoch 증가·재적용 ── */
+  const glC = makeFakeGpuGl({ gpuMs: 8 });
+  let p95c = 40;
+  const hC = makeHooks({ getHostFrameStats: () => ({ frameMs: p95c, p95Ms: p95c }), search: '?astra_opt=1' });
+  const oC = createAstraMobileOptV93(THREE, makeFakeRenderer(glC), hC.hooks);
+  const tkA = oC.beginGpuSample(); oC.endGpuSample(tkA); oC.update();
+  for (let i = 0; i < 45; i += 1) oC.update(); // 보조 압력 상승
+  const tkB = oC.beginGpuSample(); // active 토큰 + pending 상태
+  const beforeC = oC.debug();
+  // 호스트는 lost 동안 RAF 를 멈춘다 → update 없이 이벤트로만 notify (반례 재현)
+  oC.notifyContextLost();
+  const lostC = oC.debug();
+  check('⑦5 이벤트 notifyContextLost(update 없이) → lost true · 대기/토큰/압력/계획 초기화', beforeC.gpu.pressure >= 1 && tkB !== null && lostC.context.lost === true && lostC.context.losses === 1 && lostC.gpu.pending === 0 && lostC.gpu.available === false && lostC.gpu.reason === 'context-lost' && lostC.gpu.pressure === 0 && lostC.gpu.pressureBasis === 'none' && lostC.postfx.lastPlan === null && lostC.postfx.appliedSignature === null && glC.created === glC.deleted);
+  oC.notifyContextRestored();
+  const restC = oC.debug();
+  oC.update();
+  const afterC = oC.debug();
+  check('⑦5 이벤트 notifyContextRestored → epoch 1→2 · restores 1 · 샘플러 재오픈 · 계획 재적용', restC.gpu.epoch === 2 && restC.context.restores === 1 && restC.gpu.available === true && afterC.postfx.applied >= 2 && afterC.postfx.appliedSignature !== null);
+  oC.dispose();
+}
+{
+  /* ── 6) cap 즉시 반영 · 적용 실패를 성공으로 기록하지 않음 ── */
+  let capNow = 100;
+  const hCap = makeHooks({ getCap: () => capNow, search: '?astra_opt=1' });
+  const oCap = createAstraMobileOptV93(THREE, makeFakeRenderer(makeFakeGpuGl({ ext: false })), hCap.hooks);
+  oCap.update();
+  const c1 = oCap.debug();
+  capNow = 45; // 100 → 45 (bloom low 만 가능)
+  oCap.update(); // 30프레임 주기 아님 — 즉시 반영돼야 한다
+  const c2 = oCap.debug();
+  check('⑦6 cap 변화 100→45 즉시 반영(단일 틱) → bloom low + fxaa off + grade off', c1.postfx.applied === 1 && c2.postfx.applied === 2 && sigOf(hCap.rec.applied).endsWith('bloom:low,fxaa:off,grade:off') && c2.postfx.lastInput.cap === 45);
+  hCap.rec.applyResult = { applied: false, reason: 'verify-failed' };
+  capNow = 100;
+  oCap.update();
+  const c3 = oCap.debug();
+  check('⑦6 호스트 적용 실패(verify-failed) → applied 증가 0 · reason 기록 · 서명 유지(성공으로 기록 안 함)', c2.postfx.applied === 2 && c3.postfx.applied === 2 && c3.postfx.reason === 'verify-failed' && c3.postfx.appliedSignature === c2.postfx.appliedSignature && hCap.rec.applied.length === 3);
+  oCap.dispose();
+}
+{
+  /* ── 7) 정책·비용 표기(호스트 추정 · 실측 아님) ── */
+  const oPol = createAstraMobileOptV93(THREE, makeFakeRenderer(makeFakeGpuGl({ ext: false })), makeHooks().hooks);
+  oPol.update();
+  const dPol = oPol.debug();
+  oPol.dispose();
+  check('⑦7 디버그 정책 표기: policy opt-in · mode opt-in-active · 비용 host-estimate-unmeasured', dPol.policy === 'opt-in' && dPol.mode === 'opt-in-active' && dPol.postfx.costBasis === 'host-estimate-unmeasured' && dPol.postfx.lastInput.costBasis === 'host-estimate-unmeasured');
+}
+{
+  /* ── 호스트/브리지 소스 계약 (⑦반례 대응 연결 확인) ── */
+  const d3 = readFileSync(path.join(MG, 'src/dungeon3d.js'), 'utf8');
+  const br = readFileSync(path.join(MG, 'src/dungeon/darkchoco_v49_bridge.js'), 'utf8');
+  const gp = readFileSync(path.join(MG, 'src/dungeon/darkchoco_gpu_particles_v48.js'), 'utf8');
+  check('⑦1 호스트 OFF gate: astraOptEnabled() 로 renderFrameWithOpt·buildComposer·테마 경로 분기(기존 그레이드 경로 유지)', d3.indexOf('function astraOptEnabled()') >= 0 && d3.indexOf('if (!astraOptEnabled()) { renderFrame(); return; }') >= 0
+    && d3.indexOf('if (astraOptEnabled()) applyAstraPostFxState();') >= 0 && d3.indexOf('if (fxaaPass) fxaaPass.uniforms.uGrade.value = postGrade; if (iosFxaa) iosFxaa.setGrade(postGrade);') >= 0);
+  check('⑦2 렌더 예외 프레임 무효 표본 전달(renderOk) · 브리지 verify 로 컴파일 결과 확인 · 공개 API stamp 경유', d3.indexOf('V93.opt.endGpuSample(gq, renderOk)') >= 0 && d3.indexOf('renderOk = true;') >= 0
+    && br.indexOf('function prewarmV93Verify(qid)') >= 0 && br.indexOf('verify: () => prewarmV93Verify(qid)') < 0 && br.indexOf('const verify = () => prewarmV93Verify(qid);') >= 0
+    && gp.indexOf('function callPublicStamp(type, x, y, z, o2)') >= 0 && gp.indexOf('return callPublicStamp(type, x, y, z, stepOpts);') >= 0 && gp.indexOf("callPublicStamp('puddle', x, y, z, o2)") >= 0 && gp.indexOf("callPublicStamp('mud', x, y, z, o2)") >= 0 && gp.indexOf("callPublicStamp('scratch', x, y, z, o2)") >= 0);
+  check('⑦5 호스트 실제 컨텍스트 이벤트 → notifyContextLost/Restored 직접 연결', d3.indexOf("canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; try { if (V93.opt) V93.opt.notifyContextLost(); }") >= 0 && d3.indexOf('V93.opt.notifyContextRestored();') >= 0);
+  check('⑦6 호스트 applyPostFx 검증(verify-failed) · buildComposer 재생성 시 low bloom 배율 포함 applyBloomStrength · qualityBloomMult 선언 위치', d3.indexOf('reason: \'verify-failed\'') >= 0 && d3.indexOf('if (bloom.enabled !== (astraPostFxSel.bloom !== \'off\')) ok = false;') >= 0
+    && d3.indexOf('applyBloomStrength();') >= 0 && d3.indexOf('let qualityBloomMult = 1;') >= 0 && d3.indexOf('if (astraOptEnabled()) applyAstraPostFxState();') >= 0);
 }
 
 if (fails.length) {

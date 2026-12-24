@@ -3,12 +3,13 @@
 
   python3 medieval-guild/qa/live_v93_mobile_opt.py
 
-검증
-  A) 데스크톱(1440×900) 부트: 콘솔/페이지 에러 0 · window.__SW.dungeon.debug().v93 존재
-     · applyActive=false(관찰 전용) · postfx.lastPlan.ok=true(고화질 계획) · 업로드 풀 3종 추적 · 프리워밍 기록
-  B) 모바일(안드로이드 UA · touch · 844×390): MOBILE_TIER → Post-FX 예산 적용(bloom low + fxaa + grade 또는 압력에 따른 절감)
+검증 (기본 정책 = 옵트인 OFF · ?astra_opt=1 실험 적용)
+  A) 데스크톱(1440×900) 부트 기본(옵트인 전): flags.enabled=false · 계획/적용/GL/업로드 래핑 0(기존 경로)
+  B) ?astra_opt=1 모바일(안드로이드 UA · touch · 844×390): applyActive=true · Post-FX 예산 적용 ≥ 1
      · 인스턴스 부분 업로드(range/prefix) 실제 flush 발생 · 프리워밍 예약 발생 · 에러 0
-  C) ?astra_opt=0 옵트아웃: v93.runs 0 · 적용 없음(기존 경로)
+  C) ?astra_opt=1 데스크톱: 옵트인 실험 적용(예산 2000 · bloom high+fxaa+grade) · 풀 3종 추적 · 프리워밍 기록
+  D) ?astra_opt=0 옵트아웃: flags.enabled=false · 계획/적용 0 · 풀 감싸지 않음(기존 경로)
+  ※ 비용(µs)은 호스트 추정치이며 실제 GPU/실기기 절감은 이 스크립트로 증명하지 않는다.
 """
 import functools
 import http.server
@@ -182,35 +183,45 @@ def main():
             fails.append(label)
 
     with sync_playwright() as p:
-        # A) 데스크톱 — 관찰 전용(실제 화질 무변경) + 훅 살아있음
-        if only in ('all', 'desktop'):
-            r, _ = run_case(p, 'desktop', base, 1440, 900, '', mobile=False)
+        # A) 데스크톱 기본(옵트인 전) — 완전 OFF(기존 경로 무변경)
+        if only in ('all', 'desktop-default'):
+            r, _ = run_case(p, 'desktop-default', base, 1440, 900, '', mobile=False)
             results.append(r)
             v = r.get('v93') or {}
-            chk('exception' not in r, 'desktop: 부트 예외 없음')
-            chk(len(r.get('errors') or []) == 0, 'desktop: 콘솔/페이지 에러 0')
-            chk(isinstance(v, dict) and v.get('postfx', {}).get('runs', 0) >= 1, 'desktop: v93 postfx 계획 실행')
-            chk(v.get('applyActive') is False, 'desktop: applyActive false(관찰 전용)')
-            chk(v.get('postfx', {}).get('applied', 0) == 0, 'desktop: 적용 0(기존 화질 유지)')
-            chk(v.get('postfx', {}).get('plan', {}).get('ok') is True, 'desktop: postFX 계획 ok')
-            chk(len(v.get('upload', {}).get('pools') or []) == 3, 'desktop: 인스턴스 풀 3종 추적')
-            chk(v.get('prewarm', {}).get('runs', 0) >= 1, 'desktop: 프리워밍 계획 실행')
+            chk('exception' not in r, 'desktop-default: 부트 예외 없음')
+            chk(len(r.get('errors') or []) == 0, 'desktop-default: 콘솔/페이지 에러 0')
+            chk(v.get('flags', {}).get('enabled') is False, 'desktop-default: flags.enabled false(옵트인 전)')
+            chk(v.get('postfx', {}).get('runs', 0) == 0 and v.get('postfx', {}).get('applied', 0) == 0, 'desktop-default: 계획/적용 0')
+            chk(len(v.get('upload', {}).get('pools') or []) == 0, 'desktop-default: 인스턴스 풀 감싸지 않음')
+            chk(v.get('gpu', {}).get('available') is False, 'desktop-default: GPU 샘플러 미오픈')
 
-        # B) 모바일(안드로이드 UA · 터치 · 844×390) — 예산 계획 실제 적용
+        # B) 모바일(안드로이드 UA · 터치 · 844×390) ?astra_opt=1 — 예산 계획 실제 적용(옵트인 실험)
         if only in ('all', 'mobile'):
-            r2, _ = run_case(p, 'mobile-android', base, 844, 390, '', mobile=True)
+            r2, _ = run_case(p, 'mobile-android', base, 844, 390, '?astra_opt=1', mobile=True)
             results.append(r2)
             v2 = r2.get('v93') or {}
             chk('exception' not in r2, 'mobile: 부트 예외 없음')
             chk(len(r2.get('errors') or []) == 0, 'mobile: 콘솔/페이지 에러 0')
-            chk(v2.get('applyActive') is True, 'mobile: applyActive true')
+            chk(v2.get('applyActive') is True, 'mobile: applyActive true(옵트인)')
             chk(v2.get('postfx', {}).get('applied', 0) >= 1, 'mobile: Post-FX 예산 적용 ≥ 1')
             chk(v2.get('postfx', {}).get('input', {}).get('tier') == 'mobile', 'mobile: tier mobile(예산 900 기준)')
             chk(len(v2.get('upload', {}).get('pools') or []) == 3, 'mobile: 인스턴스 풀 3종 추적')
             chk(v2.get('upload', {}).get('flushes', 0) >= 1, 'mobile: 인스턴스 부분 업로드 flush ≥ 1')
             chk(v2.get('prewarm', {}).get('enqueued', 0) >= 1, 'mobile: 프리워밍 대표 재질 예약 ≥ 1')
 
-        # C) ?astra_opt=0 — 옵트아웃 시 기존 경로
+        # C) 데스크톱 ?astra_opt=1 — 옵트인 실험 적용(예산 2000 · 압력 0 이면 기존 화질과 동일 선택)
+        if only in ('all', 'desktop-optin'):
+            r4, _ = run_case(p, 'desktop-optin', base, 1440, 900, '?astra_opt=1', mobile=False)
+            results.append(r4)
+            v4 = r4.get('v93') or {}
+            chk('exception' not in r4, 'desktop-optin: 부트 예외 없음')
+            chk(len(r4.get('errors') or []) == 0, 'desktop-optin: 콘솔/페이지 에러 0')
+            chk(v4.get('postfx', {}).get('applied', 0) >= 1, 'desktop-optin: 적용 ≥ 1')
+            chk(v4.get('postfx', {}).get('plan', {}).get('ok') is True, 'desktop-optin: postFX 계획 ok')
+            chk(len(v4.get('upload', {}).get('pools') or []) == 3, 'desktop-optin: 인스턴스 풀 3종 추적')
+            chk(v4.get('prewarm', {}).get('runs', 0) >= 1, 'desktop-optin: 프리워밍 계획 실행')
+
+        # D) ?astra_opt=0 — 옵트아웃 시 기존 경로
         if only in ('all', 'opt-out'):
             r3, _ = run_case(p, 'opt-out', base, 844, 390, '?astra_opt=0', mobile=True)
             results.append(r3)

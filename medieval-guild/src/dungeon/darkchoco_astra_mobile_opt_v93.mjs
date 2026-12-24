@@ -6,30 +6,38 @@
  *   3) astra_instance_upload_plan_v1.mjs    — planInstanceUploads                  : 인스턴스 부분 업로드 범위 계획
  *   4) astra_shader_variant_dedupe_v1.mjs   — planShaderPrewarm                    : 셰이더 변형 프리워밍 중복 제거
  *
+ * ── 기본 활성화 정책 (DOT 독립 검수 #8018015535 권고 반영 · 옵트인) ──
+ *   · 기본은 **OFF** — 검증된 기존 경로를 그대로 쓴다(계획·GL 쿼리·업로드 래핑·프리워밍 예약·호스트 합성 패스 변경 0).
+ *   · `?astra_opt=1` 을 붙였을 때만 실험 적용(opt-in). 전 기기(데스크톱 포함)에서 4종이 동작한다.
+ *     (기존의 “PC 관찰 전용” 표기는 업로드·프리워밍·GPU 쿼리까지 바꾸므로 폐기 — OFF 와 구분되는 명시적 옵트인만 둔다.)
+ *   · `?astra_opt=0` 은 명시적 비활성(기본과 동일하게 완전 무동작). `?astra_prewarm=0` · `?astra_upload=0` 개별 비활성.
+ *
  * 배선 방식(실제 호스트 연동 — 죽은 import·가짜 호출 없음):
  *   ① Post-FX 예산 — dungeon3d.js 의 실제 합성 패스(UnrealBloomPass · FXAA+그레이드 ShaderPass · iOS LDR FXAA 파이프라인)를
  *      예산 계획 결과(selection)대로 «실제로» 켜고 끄고 품질 단계를 바꾼다(호스트 훅 applyPostFx).
- *      · cap 은 브리지(#549/#550 ControlCapArbiter)의 effectiveCap 을 그대로 쓰고,
- *        예산(µs/bytes)은 데스크톱·모바일·저사양 + GPU 부하 압력(0/1/2)으로 정한다.
- *      · 데스크톱 기본은 «관찰 전용»(계획만 계산·적용 안 함 → 기존 화질 무변경). 모바일·저사양에서만 기본 적용,
- *        ?astra_opt=1 로 데스크톱 강제 적용, ?astra_opt=0 으로 완전 비활성(기존 경로 유지).
- *   ② GPU 부하 예측 — EXT_disjoint_timer_query_webgl2 로 «실제 GPU 완료 표본(ms)»을 모아 예측기에 넣고,
+ *      · cap 은 브리지(#549/#550 ControlCapArbiter)의 effectiveCap 을 그대로 쓰고, 매 프레임 cap 변화를 감지해 즉시 재계획한다.
+ *      · 비용·효용 수치는 **호스트 추정치(µs)이며 실측 아님** — bloom low 는 강도 0.55 배율만 바꾸고 동일 렌더 타깃·블러 패스를
+ *        그대로 돌리므로 GPU 비용 절감이 보장되지 않는다. iOS FXAA/grade off 도 셰이더 분기 비용 추정일 뿐 실측 전이다.
+ *   ② GPU 부하 예측 — EXT_disjoint_timer_query_webgl2 로 «실제 완료된 GPU 표본(ms)»을 모아 예측기에 넣고,
  *      overBudgetRisk/상한 초과가 이어지면 압력(0→1→2)을 올려 Post-FX 예산을 줄인다(히스테리시스로 출렁임 방지).
- *      · 확장이 없는 기기(iOS Safari 등)에서는 예측기를 돌리지 않는다(가짜 GPU 표본 금지).
- *        대신 호스트 rAF 프레임 p95(getHostFrameStats)를 «보조 압력»으로만 쓰고 debug 에 basis 를 명시한다.
- *      · ?devqa=1 옵트인 훅이 같은 타이머 쿼리 확장을 소유하면 충돌을 피해 샘플러를 비운다.
- *   ③ 인스턴스 업로드 — V48 잔상·발자국·접지 그림자 InstancedMesh 의 «실제 쓰기»(push/stamp/update)를 감싸
- *      이번 프레임에 바뀐 슬롯만 모아 planInstanceUploads 로 부분 업로드 범위를 계산한 뒤
- *      three r169 BufferAttribute.addUpdateRange(멀티 범위) / 레거시 updateRange(단일 범위) / 전체 업로드(폴백)
- *      순서로 적용한다. 부분 업로드 API 가 없는 환경에서는 계획만 세우고 기존 전체 업로드로 폴백한다.
- *   ④ 셰이더 변형 중복 제거 — 층 구축(onFloorBuilt) 때 현재 씬 재질을 호스트 서명(타입·캐시키·defines·기초 셰이더 소스)으로
- *      기술해 planShaderPrewarm 으로 «같은 변형»을 묶고, 그룹 대표 1개만 브리지 프리워밍 큐(prewarmEnqueue)에 넣는다.
- *      이미 계획한 재질(같은 서명·같은 컨텍스트 에포크)은 다시 넣지 않아 층을 오가도 중복 컴파일 작업이 쌓이지 않는다.
+ *      · 확장이 없는 기기(iOS Safari 등)에서는 예측기를 돌리지 않는다(가짜 GPU 표본 금지). 호스트 rAF p95 를 «보조 압력»으로만.
+ *      · begin/end 실패(throw 또는 GL 오류·CURRENT_QUERY 불일치)는 쿼리를 정확히 1회 end/delete 하고 냉각(지수 백오프) 후 재시도,
+ *        4회 연속 실패 시 세션 비활성. `?devqa=1` 소유권은 매 begin 재검사. 렌더 예외 프레임은 유효 표본으로 기록하지 않는다.
+ *   ③ 인스턴스 업로드 — 잔상·발자국·접지 그림자 InstancedMesh 의 실제 쓰기를 감싸 바뀐 슬롯만 부분 업로드 범위로 계산.
+ *      · ACK(렌더러가 범위를 비움/updateRange.count=-1) 전에는 미업로드 범위를 합집합으로 유지한다(렌더 생략 프레임 대응).
+ *      · 모르는 writer/version/범위가 감지되면 범위를 clear 하고 전체 업로드로 폴백한다.
+ *      · 계획 절감치와 «실제 업로드된 컴포넌트 수» 를 분리해 기록한다(실제 업로드가 더 클 수 있음).
+ *   ④ 셰이더 변형 중복 제거 — 층 구축 때 재질의 실제 소스·defines·캐시키·렌더 변형(instancing/skinning/morph/tangent/맵/라이트)을
+ *      서명으로 묶어 «같은 변형» 그룹 대표 1개만 브리지 프리워밍 큐에 예약한다.
+ *      · 예약 성공은 컴파일 완료가 아니다 — 브리지 verify() 로 완료 확인된 변형만 계획 확정, 실패/취소/누락은 다음 층에서 재시도.
+ *      · 불확실한 재질(혼합 사용·미지원 라이브러리·소스/키 한도 초과)은 shareable:false. 컨텍스트 복구(epoch++) 시 전 변형 재예약.
+ *   ⑤ 컨텍스트 손실/복구 — 호스트 캔버스의 webglcontextlost/restored 이벤트가 notifyContextLost/Restored 를 직접 호출한다.
+ *      손실 시 대기 쿼리/토큰/압력/계획/업로드 대기 범위를 초기화, 복구 시 epoch 증가·예측기/계획 캐시 리셋·샘플러 재오픈.
  *
  * 안전 불변식:
  *   · 모든 단계 try/catch 격리 — 어느 하나가 예외여도 게임·기존 렌더 경로는 그대로(안전 폴백).
  *   · 게임 규칙·전투 판정·입력은 건드리지 않는다(시각·업로드·프리워밍 예산만).
- *   · dispose() 는 감싼 풀 메서드를 원복하고 예약 쿼리를 정리한다(멱등 · 누수 0). THREE 자원을 새로 만들지 않는다.
+ *   · dispose() 는 감싼 풀 메서드를 원복하고 예약 쿼리를 정확히 정리한다(멱등 · 누수 0). THREE 자원을 새로 만들지 않는다.
  *   · Math.random / DOM 전역 의존 없음(query 파싱만 location.search 를 옵션으로 받음).
  * ════════════════════════════════════════════════════════════════════════════ */
 
@@ -39,7 +47,7 @@ import { planInstanceUploads } from './astra_instance_upload_plan_v1.mjs';
 import { planShaderPrewarm } from './astra_shader_variant_dedupe_v1.mjs';
 
 export const ASTRA_MOBILE_OPT_ID = 'darkchoco_astra_mobile_opt_v93';
-export const ASTRA_MOBILE_OPT_VERSION = '93.0.0';
+export const ASTRA_MOBILE_OPT_VERSION = '93.0.1';
 export const ASTRA_MOBILE_OPT_MODULES = Object.freeze([
   'astra_postfx_budget_plan_v1', 'astra_gpu_workload_prediction_v1',
   'astra_instance_upload_plan_v1', 'astra_shader_variant_dedupe_v1',
@@ -51,6 +59,10 @@ export const ASTRA_OPT_TUNING = Object.freeze({
   pressurePollFrames: 20,
   gpuBudgetMs: 16.667,
   gpuQueryMaxInflight: 3,
+  gpuFailCooldownFrames: 30,
+  gpuFailCooldownMax: 600,
+  gpuMaxFailures: 4,
+  errorLogMax: 32,
   uploadMaxRanges: 8,
   uploadRangeOverheadComponents: 64,
   uploadComponents: 16,
@@ -67,7 +79,7 @@ export const ASTRA_OPT_TUNING = Object.freeze({
   }),
 });
 
-/** 호스트가 실제로 토글하는 합성 패스 3종의 비용/효용 추정(가산 µs · reserved bytes). */
+/** 호스트가 실제로 토글하는 합성 패스 3종의 비용/효용 추정(가산 µs · reserved bytes — 실측 아님). */
 export const ASTRA_OPT_POSTFX_PASSES = Object.freeze([
   Object.freeze({ id: 'bloom', levels: Object.freeze([
     Object.freeze({ id: 'off', quality: 0, us: 0, bytes: 0, utility: 0, off: true }),
@@ -84,20 +96,23 @@ export const ASTRA_OPT_POSTFX_PASSES = Object.freeze([
   ]) }),
 ]);
 
-/** ?astra_opt=0/1 · ?astra_prewarm=0/1 · ?astra_upload=0/1 파싱(실패 시 기본값). */
+/**
+ * ?astra_opt=1(옵트인 실험 적용) · ?astra_opt=0(명시 비활성) · ?astra_prewarm=0 · ?astra_upload=0 파싱.
+ * 기본은 **비활성(opt-in)** — 검증된 기존 경로 그대로(계획·GL·업로드·프리워밍·호스트 패스 변경 0).
+ */
 export function parseAstraOptFlags(search) {
-  const out = { enabled: true, forced: false, explicitOff: false, prewarm: true, upload: true };
+  const out = { enabled: false, forced: false, explicitOff: false, optIn: false, prewarm: true, upload: true };
   try {
     const s = typeof search === 'string' ? search : (typeof location !== 'undefined' && location && location.search ? location.search : '');
     const q = new URLSearchParams(s);
     const v = q.get('astra_opt');
-    if (v === '0' || v === 'off' || v === 'false') { out.enabled = false; out.explicitOff = true; }
-    else if (v === '1' || v === 'on' || v === 'true') { out.enabled = true; out.forced = true; }
+    if (v === '1' || v === 'on' || v === 'true') { out.enabled = true; out.forced = true; out.optIn = true; }
+    else if (v === '0' || v === 'off' || v === 'false') { out.enabled = false; out.explicitOff = true; }
     const pw = q.get('astra_prewarm');
     if (pw === '0' || pw === 'off' || pw === 'false') out.prewarm = false;
     const up = q.get('astra_upload');
     if (up === '0' || up === 'off' || up === 'false') out.upload = false;
-  } catch (e) { /* URLSearchParams 없는 환경 — 기본값 */ }
+  } catch (e) { /* URLSearchParams 없는 환경 — 기본값(비활성) */ }
   return out;
 }
 
@@ -119,6 +134,81 @@ function shaderLibIdOf(material) {
   return null;
 }
 
+const MATERIAL_MAP_KEYS = Object.freeze(['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'aoMap', 'bumpMap', 'displacementMap', 'lightMap', 'envMap', 'specularMap', 'clearcoatMap', 'clearcoatNormalMap', 'clearcoatRoughnessMap', 'sheenColorMap', 'sheenRoughnessMap', 'transmissionMap', 'thicknessMap', 'iridescenceMap', 'iridescenceThicknessMap', 'gradientMap']);
+const MATERIAL_PROP_KEYS = Object.freeze(['side', 'transparent', 'opacity', 'depthTest', 'depthWrite', 'flatShading', 'vertexColors', 'wireframe', 'alphaTest', 'toneMapped', 'fog', 'premultipliedAlpha', 'dithering', 'metalness', 'roughness', 'emissiveIntensity', 'shininess', 'transmission', 'thickness', 'clearcoat', 'clearcoatRoughness', 'sheen', 'sheenRoughness', 'iridescence', 'iridescenceIOR', 'specularIntensity', 'ior', 'reflectivity', 'combine', 'refractionRatio', 'sizeAttenuation', 'rotation', 'polarAngle', 'lights', 'clipping', 'clipShadows', 'morphTargets', 'morphNormals', 'skinning', 'alphaToCoverage', 'forceSinglePass', 'blending', 'shadowSide', 'precision', 'wireframeLinewidth']);
+
+/** 재질 상태(맵 유무·주요 플래그/수치)를 결정적 문자열로 기술(프로그램 변형에 영향). */
+function materialFlagsStr(material) {
+  let maps = '';
+  for (let i = 0; i < MATERIAL_MAP_KEYS.length; i += 1) maps += material[MATERIAL_MAP_KEYS[i]] ? '1' : '0';
+  const props = [];
+  for (let i = 0; i < MATERIAL_PROP_KEYS.length; i += 1) {
+    const v = material[MATERIAL_PROP_KEYS[i]];
+    if (v === undefined || v === null) { props.push('-'); continue; }
+    if (typeof v === 'number') props.push(Number.isFinite(v) ? String(Math.round(v * 1000) / 1000) : 'NaN');
+    else if (typeof v === 'boolean' || typeof v === 'string') props.push(String(v));
+    else props.push('o');
+  }
+  return maps + '|' + props.join(',');
+}
+
+/** 렌더 변형 사용 정보(같은 재질이 일반/인스턴싱 등에 섞여 쓰이면 불확실 → shareable:false 근거). */
+function usageStrOf(u) {
+  if (!u || typeof u !== 'object') return 'usage:none';
+  return 'usage:n' + u.n + ',i' + u.instanced + ',s' + u.skinned + ',m' + u.morph + ',t' + u.tangent + ',ic' + u.instanceColor;
+}
+function usageAmbiguous(u, traverseOk) {
+  if (!traverseOk) return true;
+  if (!u || u.n <= 0) return true;
+  if (u.instanced > 0 && u.instanced < u.n) return true;
+  if (u.skinned > 0 && u.skinned < u.n) return true;
+  if (u.morph > 0 && u.morph < u.n) return true;
+  if (u.tangent > 0 && u.tangent < u.n) return true;
+  if (u.instanceColor > 0 && u.instanceColor < u.n) return true;
+  return false;
+}
+function definesStrOf(material) {
+  try {
+    if (!material.defines) return '';
+    const s = JSON.stringify(material.defines);
+    return typeof s === 'string' ? s : null;
+  } catch (e) { return null; }
+}
+function mergeRanges(list) {
+  const arr = [];
+  for (const r of list) {
+    if (!r) continue;
+    const start = r.start, count = r.count;
+    if (!(Number.isFinite(start) && Number.isFinite(count) && count > 0 && start >= 0)) continue;
+    arr.push({ start: Math.floor(start), count: Math.floor(count) });
+  }
+  arr.sort((a, b) => a.start - b.start || a.count - b.count);
+  const out = [];
+  for (const r of arr) {
+    const last = out[out.length - 1];
+    if (last && r.start <= last.start + last.count) {
+      const end = Math.max(last.start + last.count, r.start + r.count);
+      last.count = end - last.start;
+    } else out.push({ start: r.start, count: r.count });
+  }
+  return out;
+}
+function rangesMatch(attrRanges, ours) {
+  if (!attrRanges || !ours || attrRanges.length !== ours.length) return false;
+  for (let i = 0; i < ours.length; i += 1) {
+    const a = attrRanges[i], b = ours[i];
+    if (!a) return false;
+    const start = (a.start !== undefined ? a.start : a.offset);
+    if (start !== b.start || a.count !== b.count) return false;
+  }
+  return true;
+}
+function validateRanges(ranges, capacity, components) {
+  const max = capacity * components;
+  for (const r of ranges) { if (!(r.start >= 0 && r.count > 0 && r.start + r.count <= max)) return false; }
+  return true;
+}
+
 /**
  * 어댑터 생성.
  * @param {object} THREEref  three 네임스페이스(ShaderLib 서명용 — 생성자는 쓰지 않는다)
@@ -138,12 +228,19 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
   let frameSeq = 0;
   let disposed = false;
   const state = { disposed: false, errors: [] };
+  function pushErr(msg) {
+    try {
+      if (state.errors.length >= T.errorLogMax) state.errors.splice(0, state.errors.length - T.errorLogMax + 1);
+      state.errors.push(String(msg).slice(0, 200));
+    } catch (e) { /* noop */ }
+  }
 
   /* ── ① Post-FX 예산 계획 상태 ─────────────────────────────────────────── */
   const postfx = {
     cache: createPostFXPlanCache(), runs: 0, applied: 0, skipped: 0, fails: 0,
     dirty: true, plannedOnce: false, lastErr: null, reason: null,
     lastInput: null, lastPlan: null, lastApplied: null, lastSignature: '', appliedFrame: 0, appliedCount: 0,
+    lastCapSeen: null,
   };
 
   /* ── ② GPU 부하 예측·타이머 샘플러 상태 ────────────────────────────────── */
@@ -152,6 +249,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
     active: null, pending: [], epoch: 1, sampleSeq: 0, samples: 0, invalid: 0, dropped: 0,
     lastGpuMs: null, forecast: null,
     pressure: 0, pressureBasis: 'none', pressureCandidate: null, pressureStreak: 0, pressureChanges: 0,
+    failCount: 0, cooldownUntilFrame: 0, disabled: false,
     predictor: createGpuWorkloadPrediction({ budgetMs: T.gpuBudgetMs, window: 32, minSamples: 4, maxMs: 10000 }),
   };
   const ctx = { lost: false, losses: 0, restores: 0 };
@@ -159,13 +257,15 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
   /* ── ③ 인스턴스 업로드 상태 ───────────────────────────────────────────── */
   const upload = {
     pools: [], flushes: 0, rangesTotal: 0, dirtyTotal: 0, uploadedSlots: 0, savedSlots: 0,
+    plannedUploadedSlots: 0, plannedSavedSlots: 0, uploadedComponents: 0,
     fullFallbacks: 0, errors: 0, last: null,
   };
 
   /* ── ④ 셰이더 변형 중복 제거 상태 ─────────────────────────────────────── */
   const prewarm = {
-    runs: 0, enqueued: 0, rejected: 0, avoided: 0, requested: 0, planned: 0, skippedPlanned: 0,
-    errors: 0, seq: 0, last: null, plannedByMaterial: new WeakMap(),
+    runs: 0, enqueued: 0, rejected: 0, avoided: 0, requested: 0, planned: 0, skippedPlanned: 0, skippedInflight: 0,
+    confirmed: 0, failed: 0, retried: 0, errors: 0, seq: 0, last: null,
+    plannedByMaterial: new WeakMap(), inflight: [], failedSigs: new Set(),
   };
 
   /* ════════════════════════ GPU 타이머 샘플러 ════════════════════════ */
@@ -175,12 +275,61 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       return !!(dq && typeof dq.beginRender === 'function');
     } catch (e) { return false; }
   }
+  function glNoError(gl) { return (gl && typeof gl.NO_ERROR === 'number') ? gl.NO_ERROR : 0; }
+  function drainGlError(gl) {
+    try { if (gl && typeof gl.getError === 'function') { const e = gl.getError(); if (typeof e === 'number') return e; } } catch (e) { /* noop */ }
+    return 0;
+  }
+  function readGlError(gl) {
+    try {
+      if (!gl || typeof gl.getError !== 'function') return 0;
+      const e = gl.getError();
+      if (typeof e !== 'number') return 0;
+      return e === glNoError(gl) ? 0 : e;
+    } catch (e) { return 0; }
+  }
+  function hasQueryInspect(gl) {
+    return !!(gl && typeof gl.getQuery === 'function' && typeof gl.CURRENT_QUERY === 'number');
+  }
+  function currentActiveQuery(gl, target) {
+    try {
+      if (hasQueryInspect(gl)) { const q = gl.getQuery(target, gl.CURRENT_QUERY); return q || null; }
+    } catch (e) { /* noop */ }
+    return null;
+  }
+  function releaseQuery(t, endFirst) {
+    if (!t) return;
+    if (t.released) { t.q = null; return; }
+    const gl = gpu.gl;
+    if (endFirst && gl && typeof gl.endQuery === 'function') {
+      try { gl.endQuery(t.target !== undefined ? t.target : (gpu.ext ? gpu.ext.TIME_ELAPSED_EXT : undefined)); } catch (e) { /* noop */ }
+    }
+    t.released = true;
+    const q = t.q; t.q = null;
+    if (gl && q && typeof gl.deleteQuery === 'function') { try { gl.deleteQuery(q); } catch (e) { /* noop */ } }
+  }
+  function releaseAllSamplerQueries() {
+    if (gpu.active) { releaseQuery(gpu.active, true); gpu.active = null; }
+    for (const t of gpu.pending) releaseQuery(t, false);
+    gpu.pending.length = 0;
+  }
+  function noteGpuFail(reason, msg) {
+    gpu.available = false; gpu.reason = reason;
+    gpu.failCount += 1;
+    const wait = Math.min(T.gpuFailCooldownMax, T.gpuFailCooldownFrames * Math.pow(2, Math.min(4, gpu.failCount - 1)));
+    gpu.cooldownUntilFrame = Math.max(gpu.cooldownUntilFrame, frameSeq + wait);
+    if (gpu.failCount >= T.gpuMaxFailures) gpu.disabled = true;
+    pushErr('gpu.' + reason + (msg ? ':' + msg : ''));
+  }
 
   function initSampler() {
     if (gpu.available) return true;
     if (ctx.lost) { gpu.reason = 'context-lost'; return false; }
+    if (gpu.disabled) return false;
     if (devqaOwnsQueries()) { gpu.reason = 'devqa-owned'; return false; }
     try {
+      // 이미 검증한 확장은 재사용(getExtension 반복 호출 방지)
+      if (gpu.gl && gpu.ext) { gpu.available = true; gpu.reason = 'ok'; return true; }
       const gl = renderer && typeof renderer.getContext === 'function' ? renderer.getContext() : null;
       if (!gl || typeof gl.createQuery !== 'function' || typeof gl.beginQuery !== 'function' || typeof gl.endQuery !== 'function') {
         gpu.reason = 'no-query-api'; return false;
@@ -193,53 +342,94 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
   }
 
   function disposeSamplerQueries() {
-    const gl = gpu.gl;
-    if (gl && typeof gl.deleteQuery === 'function') {
-      try { if (gpu.active && gpu.active.q) gl.deleteQuery(gpu.active.q); } catch (e) { /* noop */ }
-      for (const t of gpu.pending) { try { if (t && t.q) gl.deleteQuery(t.q); } catch (e) { /* noop */ } }
-    }
-    gpu.active = null;
-    gpu.pending.length = 0;
+    releaseAllSamplerQueries();
+    gpu.gl = null; gpu.ext = null;
   }
 
   /** 프레임 렌더 «직전» 호출 — 이번 프레임 GPU 시간을 잰다(확장 없으면 null). */
   function beginGpuSample() {
     if (disposed || !flags.enabled) return null;
-    if (gpu.active) return null; // 한 번에 1개 쿼리만(재진입 방지)
     if (ctx.lost) return null;
+    if (gpu.active) return null; // 한 번에 1개 쿼리만(재진입 방지)
+    // devqa 소유권은 매 begin 재검사(도중에 devqa 가 확장을 가져갈 수 있다)
+    if (devqaOwnsQueries()) { gpu.reason = 'devqa-owned'; return null; }
+    if (gpu.disabled) return null;
+    if (frameSeq < gpu.cooldownUntilFrame) return null; // 실패 후 안전 냉각
     if (!gpu.available && !initSampler()) return null;
+    const gl = gpu.gl, ext = gpu.ext;
+    if (!gl || !ext) return null;
+    let q = null, token = null;
     try {
-      const gl = gpu.gl, ext = gpu.ext;
       if (typeof gl.isContextLost === 'function' && gl.isContextLost()) { markContextLost(); return null; }
+      // 외부(devqa/다른 코드)가 이미 활성 쿼리를 갖고 있으면 시작하지 않는다(중첩 INVALID_OPERATION 예방)
+      if (hasQueryInspect(gl) && currentActiveQuery(gl, ext.TIME_ELAPSED_EXT)) { gpu.reason = 'query-already-active'; return null; }
       while (gpu.pending.length >= T.gpuQueryMaxInflight) {
-        const old = gpu.pending.shift();
         gpu.dropped += 1;
-        try { if (old && old.q) gl.deleteQuery(old.q); } catch (e) { /* noop */ }
+        releaseQuery(gpu.pending.shift(), false);
       }
-      const q = gl.createQuery();
-      if (!q) { gpu.reason = 'create-query-null'; return null; }
-      gl.beginQuery(ext.TIME_ELAPSED_EXT, q);
-      const token = { q, epoch: gpu.epoch };
+      q = gl.createQuery();
+      if (!q) { noteGpuFail('create-query-null', 'null'); return null; }
+      token = { q, epoch: gpu.epoch, target: ext.TIME_ELAPSED_EXT, valid: true, released: false };
+      drainGlError(gl);
+      let begun = false;
+      try { gl.beginQuery(ext.TIME_ELAPSED_EXT, q); begun = true; } catch (e) { begun = false; }
+      if (!begun) {
+        // beginQuery throw — 생성한 쿼리는 우리 소유이므로 정확히 1회 delete
+        releaseQuery(token, false);
+        noteGpuFail('begin-error', 'throw');
+        return null;
+      }
+      // throw 하지 않는 GL 오류(INVALID_OPERATION 등) · CURRENT_QUERY 불일치 감지
+      const err = readGlError(gl);
+      const curOk = hasQueryInspect(gl) ? (currentActiveQuery(gl, ext.TIME_ELAPSED_EXT) === q) : true;
+      if (err !== 0 || !curOk) {
+        if (curOk) { try { gl.endQuery(ext.TIME_ELAPSED_EXT); } catch (e2) { /* noop */ } }
+        releaseQuery(token, false);
+        noteGpuFail('begin-error', err !== 0 ? ('gl-' + err) : 'current-query-mismatch');
+        return null;
+      }
       gpu.active = token;
       return token;
     } catch (e) {
-      gpu.available = false; gpu.reason = 'begin-error';
-      state.errors.push('gpu.begin:' + errText(e));
+      if (token) releaseQuery(token, false);
+      else if (q && gl && typeof gl.deleteQuery === 'function') { try { gl.deleteQuery(q); } catch (e2) { /* noop */ } }
+      noteGpuFail('begin-error', errText(e));
       return null;
     }
   }
 
-  /** 프레임 렌더 «직후» 호출 — 쿼리를 닫고 결과 대기열에 넣는다. */
-  function endGpuSample(token) {
+  /** 프레임 렌더 «직후» 호출 — 쿼리를 닫고 결과 대기열에 넣는다. ok===false(렌더 예외)면 무효 표본. */
+  function endGpuSample(token, ok) {
     const t = token || gpu.active;
     if (!t || t !== gpu.active) return false;
     gpu.active = null;
-    if (!gpu.available) return false;
+    const renderOk = !(ok === false || (ok && typeof ok === 'object' && ok.success === false));
+    if (!renderOk) t.valid = false;
+    const gl = gpu.gl, ext = gpu.ext;
+    if (!gl || !ext) { releaseQuery(t, false); return false; }
+    let ended = false;
+    let failMsg = '';
     try {
-      gpu.gl.endQuery(gpu.ext.TIME_ELAPSED_EXT);
+      if (typeof gl.isContextLost === 'function' && gl.isContextLost()) { releaseQuery(t, false); markContextLost(); return false; }
+      drainGlError(gl);
+      let threw = false;
+      try { gl.endQuery(t.target); } catch (e) { threw = true; failMsg = 'throw'; }
+      if (!threw) {
+        const err = readGlError(gl);
+        const curOk = hasQueryInspect(gl) ? (currentActiveQuery(gl, t.target) === null) : true;
+        ended = err === 0 && curOk;
+        if (!ended) failMsg = err !== 0 ? ('gl-' + err) : 'current-query-mismatch';
+      }
+    } catch (e) { ended = false; failMsg = errText(e); }
+    if (ended) {
       gpu.pending.push(t);
+      if (gpu.failCount > 0) gpu.failCount = 0;
       return true;
-    } catch (e) { gpu.available = false; gpu.reason = 'end-error'; state.errors.push('gpu.end:' + errText(e)); return false; }
+    }
+    // end 실패 — 쿼리를 우리 소유로 정확히 1회 delete(대기열에 남기지 않는다)
+    releaseQuery(t, false);
+    noteGpuFail('end-error', failMsg || 'end-failed');
+    return false;
   }
 
   function recordGpuSample(gpuMs, valid) {
@@ -269,13 +459,12 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         if (!disjoint) {
           try { const ns = gl.getQueryParameter(t.q, gl.QUERY_RESULT); if (isFiniteNum(ns) && ns >= 0) gpuMs = ns / 1e6; } catch (e) { gpuMs = null; }
         }
-        try { gl.deleteQuery(t.q); } catch (e) { /* noop */ }
-        recordGpuSample(gpuMs, !disjoint && gpuMs !== null);
+        releaseQuery(t, false);
+        recordGpuSample(gpuMs, t.valid !== false && !disjoint && gpuMs !== null);
         polled += 1;
       }
     } catch (e) {
-      gpu.available = false; gpu.reason = 'poll-error';
-      state.errors.push('gpu.poll:' + errText(e));
+      noteGpuFail('poll-error', errText(e));
     }
     return polled;
   }
@@ -315,24 +504,37 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
   }
 
   /* ════════════════════════ 컨텍스트 손실/복구 ════════════════════════ */
+  function resetPostFxPlanState() {
+    postfx.dirty = true; postfx.plannedOnce = false; postfx.lastSignature = '';
+    postfx.lastApplied = null; postfx.lastPlan = null; postfx.lastInput = null; postfx.lastCapSeen = null;
+  }
   function markContextLost() {
+    if (disposed || !flags.enabled) return;
     if (ctx.lost) return;
     ctx.lost = true; ctx.losses += 1;
-    gpu.active = null; gpu.pending.length = 0; gpu.available = false; gpu.reason = 'context-lost';
-    gpu.ext = null; gpu.forecast = null; gpu.lastGpuMs = null;
+    releaseAllSamplerQueries();
+    gpu.available = false; gpu.reason = 'context-lost'; gpu.ext = null;
+    gpu.forecast = null; gpu.lastGpuMs = null; gpu.sampleSeq = 0;
     gpu.pressure = 0; gpu.pressureCandidate = null; gpu.pressureStreak = 0; gpu.pressureBasis = 'none';
-    gpu.sampleSeq = 0;
+    gpu.failCount = 0; gpu.cooldownUntilFrame = 0;
     try { gpu.predictor.reset(); } catch (e) { /* noop */ }
-    postfx.dirty = true; postfx.lastSignature = '';
-    postfx.plannedOnce = false;
+    resetPostFxPlanState();
+    for (const rec of upload.pools) {
+      rec.pendingRanges = []; rec.issuedVersion = null; rec.forceFull = true;
+      rec.expectedVersion = (rec.attr && isFiniteNum(rec.attr.version)) ? rec.attr.version : 0;
+    }
+    prewarm.inflight.length = 0;
   }
   function markContextRestored() {
+    if (disposed || !flags.enabled) return;
     if (!ctx.lost) return;
     ctx.lost = false; ctx.restores += 1;
     gpu.epoch += 1;
     gpu.reason = 'uninit';
+    gpu.disabled = false; gpu.failCount = 0; gpu.cooldownUntilFrame = 0;
     try { postfx.cache.clear(); } catch (e) { /* noop */ }
-    postfx.dirty = true; postfx.lastSignature = ''; postfx.plannedOnce = false;
+    resetPostFxPlanState();
+    prewarm.inflight.length = 0;
     initSampler();
   }
   function detectContextChange() {
@@ -346,11 +548,8 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
 
   /* ════════════════════════ Post-FX 예산 계획/적용 ════════════════════════ */
   function applyActiveNow() {
-    if (!flags.enabled) return false;
-    if (flags.forced) return true;
-    if (call('isMobile', false)) return true;
-    if (call('isLowEnd', false)) return true;
-    return false; // 데스크톱 기본 — 계획만(관찰 전용), 기존 화질 그대로
+    // 옵트인(?astra_opt=1)일 때만 활성. 기본 OFF 는 어떤 패스도 바꾸지 않는다.
+    return !!flags.enabled;
   }
 
   function readCap() {
@@ -389,12 +588,14 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       const rawInfo = H.getPostFxInfo ? call('getPostFxInfo', null) : null;
       const info = (rawInfo && typeof rawInfo === 'object') ? rawInfo : { bloomSupported: false, fxaaSupported: false, gradeSupported: false, ios: false };
       const cap = readCap();
+      postfx.lastCapSeen = cap;
       const budget = budgetFor(info);
       const input = buildPostFxInput(info, cap, budget);
       const plan = postfx.cache.plan(input);
       postfx.lastInput = Object.freeze({
         cap, tier: budget.tier, pressure: budget.pressure, pressureBasis: gpu.pressureBasis,
         budgetUs: budget.budgetUs, budgetBytes: budget.budgetBytes,
+        costBasis: 'host-estimate-unmeasured',
         supported: Object.freeze({ bloom: !!info.bloomSupported, fxaa: !!info.fxaaSupported, grade: !!info.gradeSupported }),
       });
       if (!plan.ok) {
@@ -407,7 +608,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         ok: true, score: plan.score, utility: plan.utility, us: plan.us, bytes: plan.bytes, switches: plan.switches, visited: plan.visited,
         selection: Object.freeze(sel),
       });
-      if (!applyActiveNow()) { postfx.skipped += 1; postfx.reason = 'observe-only'; return null; }
+      if (!applyActiveNow()) { postfx.skipped += 1; postfx.reason = 'disabled'; return null; }
       const sig = sel.map((s) => s.id + ':' + s.level).join('|');
       if (sig === postfx.lastSignature) return null; // 이미 같은 구성이 적용됨
       let res = null;
@@ -425,7 +626,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       return sig;
     } catch (e) {
       postfx.fails += 1; postfx.lastErr = errText(e);
-      state.errors.push('postfx:' + errText(e));
+      pushErr('postfx:' + errText(e));
       return null;
     }
   }
@@ -451,7 +652,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       const mesh = opts.mesh || handle.mesh;
       if (typeof orig !== 'function' || !mesh || !mesh.instanceMatrix) return null;
       const existing = upload.pools.find((p) => p.handle === handle && p.writeName === writeName);
-      if (existing) return Object.freeze({ name: existing.name, capacity: existing.capacity });
+      if (existing) return Object.freeze({ name: existing.name, capacity: existing.capacity, multi: existing.multi });
       const attr = mesh.instanceMatrix;
       const capOpt = isFiniteNum(opts.capacity) ? opts.capacity : 0;
       const capacity = capOpt > 0 ? Math.floor(capOpt)
@@ -463,22 +664,33 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         components: T.uploadComponents, mode: opts.mode === 'prefix' ? 'prefix' : 'slot',
         dirty: [], seen: new Set(),
         multi: typeof attr.addUpdateRange === 'function' && typeof attr.clearUpdateRanges === 'function',
-        legacySingle: false,
-        marks: 0, flushes: 0, ranges: 0, dirtySlots: 0, uploadedSlots: 0, savedSlots: 0, fallbackFull: 0, lastErr: null,
+        legacy: false,
+        pendingRanges: [], issuedVersion: null, expectedVersion: (isFiniteNum(attr.version) ? attr.version : 0),
+        forceFull: false, unknownFull: 0,
+        marks: 0, flushes: 0, ranges: 0, dirtySlots: 0,
+        plannedUploadedSlots: 0, uploadedSlots: 0, plannedSavedSlots: 0, savedSlots: 0, uploadedComponents: 0,
+        fallbackFull: 0, lastErr: null,
       };
+      rec.legacy = !rec.multi && !!(attr.updateRange && typeof attr.updateRange === 'object');
       const wrapped = function (...args) {
+        // 원래 writer 내부의 needsUpdate(예: #674) 로 인한 버전 증가만 «알려진 것»으로 기록한다.
+        // 호출 전에 이미 바뀌어 있던 외부 writer 의 버전 증가는 흡수하지 않는다(전체 업로드 폴백 대상).
+        const vBefore = (rec.attr && isFiniteNum(rec.attr.version)) ? rec.attr.version : 0;
         const out = orig.apply(this, args);
         try {
-          if (!disposed && flags.upload && out !== undefined && out !== null) {
-            if (rec.mode === 'prefix') {
-              if (Number.isInteger(out) && out > 0) {
-                const n = Math.min(out, rec.capacity);
-                for (let i = 0; i < n; i += 1) poolAdd(rec, i);
+          if (!disposed && flags.enabled && flags.upload) {
+            if (rec.attr && isFiniteNum(rec.attr.version) && rec.attr.version !== vBefore) rec.expectedVersion = rec.attr.version;
+            if (out !== undefined && out !== null) {
+              if (rec.mode === 'prefix') {
+                if (Number.isInteger(out) && out > 0) {
+                  const n = Math.min(out, rec.capacity);
+                  for (let i = 0; i < n; i += 1) poolAdd(rec, i);
+                  rec.marks += 1;
+                }
+              } else if (Number.isInteger(out) && out >= 0) {
+                poolAdd(rec, out);
                 rec.marks += 1;
               }
-            } else if (Number.isInteger(out) && out >= 0) {
-              poolAdd(rec, out);
-              rec.marks += 1;
             }
           }
         } catch (e) { /* 계측 실패는 원래 동작을 막지 않는다 */ }
@@ -487,9 +699,9 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       rec.wrapped = wrapped;
       handle[writeName] = wrapped;
       upload.pools.push(rec);
-      return Object.freeze({ name: rec.name, capacity: rec.capacity, multi: rec.multi });
+      return Object.freeze({ name: rec.name, capacity: rec.capacity, multi: rec.multi, legacy: rec.legacy });
     } catch (e) {
-      upload.errors += 1; state.errors.push('upload.track:' + errText(e));
+      upload.errors += 1; pushErr('upload.track:' + errText(e));
       return null;
     }
   }
@@ -497,174 +709,392 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
   function flushInstanceUploads() {
     if (disposed || !flags.enabled || !flags.upload) return;
     for (const rec of upload.pools) {
-      if (!rec.dirty.length) continue;
-      const dirty = rec.dirty.slice();
-      rec.dirty.length = 0; rec.seen.clear();
-      let plan = null;
       try {
-        const multi = rec.multi;
-        plan = planInstanceUploads({
-          capacity: rec.capacity, components: rec.components, dirty,
-          maxGapSlots: 0, maxRanges: T.uploadMaxRanges, singleRange: !multi,
-          rangeOverheadComponents: T.uploadRangeOverheadComponents,
-        });
-      } catch (e) {
-        rec.lastErr = errText(e); upload.errors += 1; rec.fallbackFull += 1; upload.fullFallbacks += 1;
-        try { rec.attr.needsUpdate = true; } catch (e2) { /* noop */ }
-        continue;
-      }
-      try {
-        if (rec.multi) {
-          rec.attr.clearUpdateRanges();
-          for (const r of plan.ranges) rec.attr.addUpdateRange(r.offset, r.count);
-          rec.attr.needsUpdate = true;
-          rec.ranges += plan.ranges.length; rec.flushes += 1;
-          rec.dirtySlots += plan.dirtySlots; rec.uploadedSlots += plan.uploadedSlots;
-          rec.savedSlots += Math.max(0, rec.capacity - plan.uploadedSlots);
-          upload.flushes += 1; upload.rangesTotal += plan.ranges.length; upload.dirtyTotal += plan.dirtySlots;
-          upload.uploadedSlots += plan.uploadedSlots; upload.savedSlots += Math.max(0, rec.capacity - plan.uploadedSlots);
-          upload.last = Object.freeze({ pool: rec.name, mode: 'ranges', dirtySlots: plan.dirtySlots, uploadedSlots: plan.uploadedSlots, extraSlots: plan.extraSlots, ranges: plan.ranges.length });
-        } else if (rec.attr.updateRange && typeof rec.attr.updateRange === 'object') {
-          // 레거시 three(r147) 단일 범위 — singleRange 계획의 스팬만 업로드(구간 밖은 건드리지 않는다).
-          const span = plan.ranges[0] || { offset: 0, count: 0 };
-          rec.attr.updateRange.offset = span.offset;
-          rec.attr.updateRange.count = span.count;
-          rec.attr.needsUpdate = true;
-          rec.ranges += 1; rec.flushes += 1; rec.dirtySlots += plan.dirtySlots; rec.uploadedSlots += plan.uploadedSlots;
-          upload.flushes += 1; upload.rangesTotal += 1; upload.dirtyTotal += plan.dirtySlots; upload.uploadedSlots += plan.uploadedSlots;
-          upload.last = Object.freeze({ pool: rec.name, mode: 'single-range', dirtySlots: plan.dirtySlots, uploadedSlots: plan.uploadedSlots, extraSlots: plan.extraSlots, ranges: 1 });
-        } else {
-          // 부분 업로드 API 없음 — 계획은 세웠으나 기존 전체 업로드로 폴백(동작 동일).
-          rec.attr.needsUpdate = true;
-          rec.fallbackFull += 1; upload.fullFallbacks += 1;
-          upload.last = Object.freeze({ pool: rec.name, mode: 'full-fallback', dirtySlots: plan.dirtySlots, uploadedSlots: plan.uploadedSlots, ranges: plan.ranges.length });
+        if (!rec.dirty.length) {
+          // dirty 가 없어도 ACK/외부 writer 상태만 갱신한다(대기 범위 합집합 유지).
+          reconcilePoolAck(rec);
+          continue;
         }
+        flushPool(rec);
       } catch (e) {
         rec.lastErr = errText(e); upload.errors += 1; rec.fallbackFull += 1; upload.fullFallbacks += 1;
-        try { rec.attr.needsUpdate = true; } catch (e2) { /* noop */ }
+        rec.pendingRanges = [];
+        try { if (rec.multi && rec.attr.clearUpdateRanges) rec.attr.clearUpdateRanges(); if (rec.legacy && rec.attr.updateRange) rec.attr.updateRange.count = -1; rec.attr.needsUpdate = true; } catch (e2) { /* noop */ }
+        rec.issuedVersion = isFiniteNum(rec.attr.version) ? rec.attr.version : rec.issuedVersion;
+        rec.expectedVersion = rec.issuedVersion;
       }
     }
   }
 
-  /* ════════════════════════ 셰이더 변형 중복 제거(프리워밍) ════════════════════════ */
-  function materialSignature(material, epoch) {
-    try {
-      const type = String(material.type || '');
-      const cacheKey = typeof material.customProgramCacheKey === 'function' ? String(material.customProgramCacheKey() || '') : '';
-      if (material.isShaderMaterial) {
-        return epoch + '|S|' + type + '|' + cacheKey + '|' + String(material.vertexShader || '').length + '|' + String(material.fragmentShader || '').length + '|' + (material.glslVersion || '');
+  /** dirty 없이도 렌더러 ACK / 외부 writer 를 판정해 대기 범위를 정리한다. */
+  function reconcilePoolAck(rec) {
+    const attr = rec.attr;
+    const curVersion = isFiniteNum(attr.version) ? attr.version : 0;
+    if (rec.multi) {
+      const configured = Array.isArray(attr.updateRanges) ? attr.updateRanges : [];
+      if (rec.pendingRanges.length > 0 && configured.length === 0) rec.pendingRanges = [];
+      else if (configured.length > 0 && (curVersion !== rec.issuedVersion && curVersion !== rec.expectedVersion)) {
+        // 외부 writer 가 버퍼를 건드렸다 — 다음 flush 에서 전체 업로드로 폴백하도록 표시
+        rec.forceFull = true;
+      } else if (configured.length > 0 && rec.pendingRanges.length > 0 && !rangesMatch(configured, rec.pendingRanges)) {
+        rec.forceFull = true;
       }
-      const libId = shaderLibIdOf(material);
-      const flagsStr = [type, libId, String(material.side), material.transparent ? 't' : 'f', material.flatShading ? 'flat' : '',
-        material.map ? 'map' : 'nomap', material.vertexColors ? 'vc' : '', material.alphaTest ? 'at' + material.alphaTest : '',
-        material.isMeshStandardMaterial ? ('m' + (material.metalness === 1 ? 1 : 0)) : ''].join(',');
-      return epoch + '|B|' + flagsStr + '|' + cacheKey;
-    } catch (e) { return null; }
+    } else if (rec.legacy && attr.updateRange) {
+      if (attr.updateRange.count === -1) rec.pendingRanges = [];
+    }
   }
 
-  function materialJob(material, id, epoch, backend) {
+  function flushPool(rec) {
+    const attr = rec.attr;
+    const cap = rec.capacity, comps = rec.components;
+    const maxComp = cap * comps;
+    const curVersion = isFiniteNum(attr.version) ? attr.version : 0;
+    let fullUpload = false;
+    let unknownWriter = false;
+
+    /* 1) 이전 flush 의 ACK 확인 — 미업로드 범위는 합집합으로 남긴다(렌더 생략 프레임 대응). */
+    if (rec.multi) {
+      const configured = Array.isArray(attr.updateRanges) ? attr.updateRanges : [];
+      if (rec.forceFull) {
+        rec.pendingRanges = []; rec.forceFull = false; fullUpload = true;
+      } else if (configured.length === 0) {
+        if (rec.pendingRanges.length > 0) rec.pendingRanges = []; // r169 렌더러가 업로드 후 clear → ACK
+        if (curVersion !== rec.issuedVersion && curVersion !== rec.expectedVersion) { unknownWriter = true; }
+      } else {
+        // 아직 범위가 비워지지 않았다 → 렌더 생략(미업로드) 또는 외부 writer
+        if (curVersion !== rec.issuedVersion && curVersion !== rec.expectedVersion) { unknownWriter = true; }
+        else if (rec.pendingRanges.length > 0 && !rangesMatch(configured, rec.pendingRanges)) { unknownWriter = true; }
+      }
+      if (unknownWriter) {
+        rec.unknownFull += 1; rec.pendingRanges = []; fullUpload = true;
+      }
+    } else if (rec.legacy) {
+      const ur = attr.updateRange;
+      const acked = (ur.count === -1);
+      if (rec.forceFull) { rec.pendingRanges = []; rec.forceFull = false; fullUpload = true; }
+      else if (acked) rec.pendingRanges = [];
+      else if (rec.pendingRanges.length > 0) {
+        const p = rec.pendingRanges[0];
+        if (ur.offset !== p.start || ur.count !== p.count) { rec.unknownFull += 1; rec.pendingRanges = []; fullUpload = true; }
+      }
+    } else {
+      // 부분 업로드 API 없음 — 계획만 세우고 기존 전체 업로드(동작 동일).
+      const dirty = rec.dirty.slice(); rec.dirty.length = 0; rec.seen.clear();
+      let plan = null;
+      try {
+        plan = planInstanceUploads({ capacity: cap, components: comps, dirty, maxGapSlots: 0, maxRanges: 1, singleRange: true, rangeOverheadComponents: T.uploadRangeOverheadComponents });
+      } catch (e) { rec.lastErr = errText(e); upload.errors += 1; plan = null; }
+      rec.flushes += 1; rec.fallbackFull += 1; upload.fullFallbacks += 1; upload.flushes += 1;
+      rec.dirtySlots += dirty.length; upload.dirtyTotal += dirty.length;
+      if (plan) { rec.plannedUploadedSlots += plan.uploadedSlots; upload.plannedUploadedSlots += plan.uploadedSlots; rec.plannedSavedSlots += Math.max(0, cap - plan.uploadedSlots); upload.plannedSavedSlots += Math.max(0, cap - plan.uploadedSlots); }
+      try { attr.needsUpdate = true; } catch (e) { /* noop */ }
+      rec.uploadedSlots += cap; rec.uploadedComponents += maxComp; upload.uploadedSlots += cap; upload.uploadedComponents += maxComp;
+      upload.last = Object.freeze({ pool: rec.name, mode: 'full-fallback', dirtySlots: dirty.length, plannedUploadedSlots: plan ? plan.uploadedSlots : 0, uploadedSlots: cap, ranges: 0, unknownWriter: false, full: true });
+      return;
+    }
+
+    const dirty = rec.dirty.slice(); rec.dirty.length = 0; rec.seen.clear();
+
+    if (fullUpload) {
+      // 범위를 비운 채 needsUpdate → three 가 전체 버퍼 업로드
+      try {
+        if (rec.multi) attr.clearUpdateRanges();
+        if (rec.legacy && attr.updateRange) { attr.updateRange.offset = 0; attr.updateRange.count = -1; }
+        attr.needsUpdate = true;
+      } catch (e) { rec.lastErr = errText(e); upload.errors += 1; }
+      rec.issuedVersion = isFiniteNum(attr.version) ? attr.version : curVersion;
+      rec.expectedVersion = rec.issuedVersion;
+      rec.pendingRanges = [];
+      rec.flushes += 1; rec.ranges += 0; rec.fallbackFull += 1; upload.fullFallbacks += 1; upload.flushes += 1;
+      rec.dirtySlots += dirty.length; upload.dirtyTotal += dirty.length;
+      rec.uploadedSlots += cap; rec.uploadedComponents += maxComp; upload.uploadedSlots += cap; upload.uploadedComponents += maxComp;
+      upload.last = Object.freeze({ pool: rec.name, mode: 'full-fallback', dirtySlots: dirty.length, plannedUploadedSlots: 0, uploadedSlots: cap, ranges: 0, unknownWriter: !!unknownWriter, full: true });
+      return;
+    }
+
+    if (!dirty.length) return;
+
+    let plan = null;
+    try {
+      plan = planInstanceUploads({
+        capacity: cap, components: comps, dirty,
+        maxGapSlots: 0, maxRanges: rec.multi ? T.uploadMaxRanges : 1, singleRange: !rec.multi,
+        rangeOverheadComponents: T.uploadRangeOverheadComponents,
+      });
+    } catch (e) {
+      rec.lastErr = errText(e); upload.errors += 1; rec.fallbackFull += 1; upload.fullFallbacks += 1;
+      rec.pendingRanges = [];
+      try { if (rec.multi) attr.clearUpdateRanges(); if (rec.legacy && attr.updateRange) { attr.updateRange.offset = 0; attr.updateRange.count = -1; } attr.needsUpdate = true; } catch (e2) { /* noop */ }
+      rec.issuedVersion = isFiniteNum(attr.version) ? attr.version : curVersion; rec.expectedVersion = rec.issuedVersion;
+      rec.flushes += 1; upload.flushes += 1;
+      rec.dirtySlots += dirty.length; upload.dirtyTotal += dirty.length;
+      rec.uploadedSlots += cap; rec.uploadedComponents += maxComp; upload.uploadedSlots += cap; upload.uploadedComponents += maxComp;
+      upload.last = Object.freeze({ pool: rec.name, mode: 'full-fallback', dirtySlots: dirty.length, plannedUploadedSlots: 0, uploadedSlots: cap, ranges: 0, unknownWriter: false, full: true });
+      return;
+    }
+
+    const newRanges = plan.ranges.map((r) => ({ start: r.offset, count: r.count }));
+    const merged = mergeRanges(rec.pendingRanges.concat(newRanges));
+    if (!validateRanges(merged, cap, comps)) {
+      // 범위 예외 — clear 후 전체 업로드
+      rec.unknownFull += 1; rec.pendingRanges = [];
+      try { if (rec.multi) attr.clearUpdateRanges(); if (rec.legacy && attr.updateRange) { attr.updateRange.offset = 0; attr.updateRange.count = -1; } attr.needsUpdate = true; } catch (e) { /* noop */ }
+      rec.issuedVersion = isFiniteNum(attr.version) ? attr.version : curVersion; rec.expectedVersion = rec.issuedVersion;
+      rec.flushes += 1; rec.fallbackFull += 1; upload.fullFallbacks += 1; upload.flushes += 1;
+      rec.dirtySlots += dirty.length; upload.dirtyTotal += dirty.length;
+      rec.plannedUploadedSlots += plan.uploadedSlots; upload.plannedUploadedSlots += plan.uploadedSlots;
+      rec.uploadedSlots += cap; rec.uploadedComponents += maxComp; upload.uploadedSlots += cap; upload.uploadedComponents += maxComp;
+      upload.last = Object.freeze({ pool: rec.name, mode: 'full-fallback', dirtySlots: dirty.length, plannedUploadedSlots: plan.uploadedSlots, uploadedSlots: cap, ranges: 0, unknownWriter: true, full: true });
+      return;
+    }
+
+    const mergedComponents = merged.reduce((s, r) => s + r.count, 0);
+    const mergedSlots = mergedComponents / comps;
+    try {
+      if (rec.multi) {
+        attr.clearUpdateRanges();
+        for (const r of merged) attr.addUpdateRange(r.start, r.count);
+        attr.needsUpdate = true;
+      } else {
+        const span = merged[0];
+        attr.updateRange.offset = span.start;
+        attr.updateRange.count = span.count;
+        attr.needsUpdate = true;
+      }
+      rec.pendingRanges = merged.map((r) => ({ start: r.start, count: r.count }));
+      rec.issuedVersion = isFiniteNum(attr.version) ? attr.version : curVersion;
+      rec.expectedVersion = rec.issuedVersion;
+      rec.flushes += 1; rec.ranges += merged.length;
+      rec.dirtySlots += plan.dirtySlots;
+      rec.plannedUploadedSlots += plan.uploadedSlots;
+      rec.uploadedSlots += mergedSlots;
+      rec.uploadedComponents += mergedComponents;
+      rec.plannedSavedSlots += Math.max(0, cap - plan.uploadedSlots);
+      rec.savedSlots += Math.max(0, cap - mergedSlots);
+      upload.flushes += 1; upload.rangesTotal += merged.length; upload.dirtyTotal += plan.dirtySlots;
+      upload.plannedUploadedSlots += plan.uploadedSlots;
+      upload.uploadedSlots += mergedSlots;
+      upload.uploadedComponents += mergedComponents;
+      upload.plannedSavedSlots += Math.max(0, cap - plan.uploadedSlots);
+      upload.savedSlots += Math.max(0, cap - mergedSlots);
+      upload.last = Object.freeze({
+        pool: rec.name, mode: rec.multi ? 'ranges' : 'single-range', dirtySlots: plan.dirtySlots,
+        plannedUploadedSlots: plan.uploadedSlots, uploadedSlots: mergedSlots, extraSlots: plan.extraSlots,
+        ranges: merged.length, plannedRanges: plan.ranges.length, pendingRanges: rec.pendingRanges.length,
+        actualSavedSlots: Math.max(0, cap - mergedSlots), plannedSavedSlots: Math.max(0, cap - plan.uploadedSlots),
+        uploadedComponents: mergedComponents, unknownWriter: false,
+      });
+    } catch (e) {
+      rec.lastErr = errText(e); upload.errors += 1; rec.fallbackFull += 1; upload.fullFallbacks += 1;
+      rec.pendingRanges = [];
+      try { if (rec.multi) attr.clearUpdateRanges(); if (rec.legacy && attr.updateRange) { attr.updateRange.offset = 0; attr.updateRange.count = -1; } attr.needsUpdate = true; } catch (e2) { /* noop */ }
+      rec.issuedVersion = isFiniteNum(attr.version) ? attr.version : curVersion; rec.expectedVersion = rec.issuedVersion;
+      rec.flushes += 1; upload.flushes += 1;
+      rec.dirtySlots += dirty.length; upload.dirtyTotal += dirty.length;
+      rec.uploadedSlots += cap; rec.uploadedComponents += maxComp; upload.uploadedSlots += cap; upload.uploadedComponents += maxComp;
+      upload.last = Object.freeze({ pool: rec.name, mode: 'full-fallback', dirtySlots: dirty.length, plannedUploadedSlots: plan.uploadedSlots, uploadedSlots: cap, ranges: 0, unknownWriter: false, full: true });
+    }
+  }
+
+  /* ════════════════════════ 셰이더 변형 중복 제거(프리워밍) ════════════════════════ */
+  /**
+   * 재질 하나의 프리워밍 잡 기술자.
+   * - 실제 vertex/fragment 소스(같은 길이 다른 내용도 구분) · defines · customProgramCacheKey
+   * - 렌더 변형: usage(instancing/skinning/morph/tangent/instanceColor) · 라이트 구성 · 맵/주요 플래그
+   * - 불확실(혼합 사용·미지원 라이브러리·한도 초과)이면 shareable:false
+   */
+  function materialJob(material, id, epoch, backend, usage, lightSig, traverseOk) {
     try {
       const type = String(material.type || '');
       const cacheKey = typeof material.customProgramCacheKey === 'function' ? String(material.customProgramCacheKey() || '') : '';
+      if (cacheKey.length > 2048) return { id, priority: 5, shareable: false, _sig: 'N|' + backend + '|' + epoch + '|' + type + '|keytoo' };
+      const defines = definesStrOf(material);
+      if (defines === null) return { id, priority: 5, shareable: false, _sig: 'N|' + backend + '|' + epoch + '|' + type + '|defines-error' };
+      const uStr = usageStrOf(usage);
+      const ambiguous = usageAmbiguous(usage, traverseOk);
+      const lStr = lightSig || 'L0:0,0,0,0,0,0,env0';
       if (material.isShaderMaterial) {
         const vs = String(material.vertexShader || '');
         const fs = String(material.fragmentShader || '');
-        if (!vs || !fs || vs.length > 131072 || fs.length > 131072) return { id, priority: 5, shareable: false };
-        if (cacheKey.length > 2048) return { id, priority: 5, shareable: false };
-        let defines = '';
-        try { defines = material.defines ? JSON.stringify(material.defines) : ''; } catch (e) { defines = ''; }
-        const context = ('ShaderMaterial|' + (material.glslVersion || '') + '|' + defines).slice(0, 2048);
-        const programKey = (type + '|' + (material.name || '') + '|' + cacheKey).slice(0, 8192);
-        return { id, priority: 10, shareable: true, backend, epoch, context, programKey, vertex: vs, fragment: fs };
+        if (!vs || !fs || vs.length > 131072 || fs.length > 131072) {
+          return { id, priority: 5, shareable: false, _sig: 'N|' + backend + '|' + epoch + '|' + type + '|srclimit|' + vs.length + '|' + fs.length };
+        }
+        let extStr = '';
+        try { extStr = material.extensions ? JSON.stringify(material.extensions) : ''; } catch (e) { extStr = '?'; }
+        const clipN = Array.isArray(material.clippingPlanes) ? material.clippingPlanes.length : 0;
+        const context = 'S|' + (material.glslVersion || '') + '|' + defines + '|' + extStr + '|' + uStr + '|' + lStr + '|' + (material.lights ? 'l1' : 'l0') + '|c' + clipN;
+        const programKey = type + '|' + (material.name || '') + '|' + cacheKey + '|' + uStr;
+        const sig = backend + '|' + epoch + '|' + context + '|' + programKey + '|' + vs + '|' + fs;
+        if (ambiguous || context.length > 2048 || programKey.length > 8192) {
+          return { id, priority: 5, shareable: false, _sig: 'N|' + sig };
+        }
+        return { id, priority: 10, shareable: true, backend, epoch, context, programKey, vertex: vs, fragment: fs, _sig: 'S|' + sig };
       }
       const libId = shaderLibIdOf(material);
       const lib = libId && THREEref && THREEref.ShaderLib ? THREEref.ShaderLib[libId] : null;
-      if (!lib || typeof lib.vertexShader !== 'string' || typeof lib.fragmentShader !== 'string') return { id, priority: 5, shareable: false };
-      if (cacheKey.length > 2048) return { id, priority: 5, shareable: false };
-      let defines = '';
-      try { defines = material.defines ? JSON.stringify(material.defines) : ''; } catch (e) { defines = ''; }
-      const flagsStr = [type, String(material.side), material.transparent ? 't' : 'f', material.flatShading ? 'flat' : '',
-        material.map ? 'map' : 'nomap', material.vertexColors ? 'vc' : '', material.alphaTest ? 'at' + material.alphaTest : '',
-        material.isMeshStandardMaterial ? ('m' + (material.metalness === 1 ? 1 : 0)) : ''].join(',');
-      const context = ('builtin|' + libId + '|' + defines).slice(0, 2048);
-      const programKey = (type + '|' + flagsStr + '|' + cacheKey).slice(0, 8192);
-      return { id, priority: 10, shareable: true, backend, epoch, context, programKey, vertex: lib.vertexShader, fragment: lib.fragmentShader };
+      if (!lib || typeof lib.vertexShader !== 'string' || typeof lib.fragmentShader !== 'string') {
+        return { id, priority: 5, shareable: false, _sig: 'N|' + backend + '|' + epoch + '|' + type + '|' + cacheKey + '|nolib' };
+      }
+      const flagsStr = materialFlagsStr(material);
+      const clipN = Array.isArray(material.clippingPlanes) ? material.clippingPlanes.length : 0;
+      const context = 'B|' + libId + '|' + defines + '|' + uStr + '|' + lStr + '|c' + clipN;
+      const programKey = type + '|' + flagsStr + '|' + cacheKey + '|' + uStr + '|' + lStr;
+      const sig = backend + '|' + epoch + '|' + context + '|' + programKey + '|' + lib.vertexShader + '|' + lib.fragmentShader;
+      if (ambiguous || context.length > 2048 || programKey.length > 8192) {
+        return { id, priority: 5, shareable: false, _sig: 'N|' + sig };
+      }
+      return { id, priority: 10, shareable: true, backend, epoch, context, programKey, vertex: lib.vertexShader, fragment: lib.fragmentShader, _sig: 'S|' + sig };
     } catch (e) { return null; }
   }
 
-  /** 층 구축 직후 — 씬 재질을 호스트 서명으로 묶어 «대표 1개»만 프리워밍 큐에 넣는다. */
+  /** 예약된 프리워밍의 실제 컴파일 완료/실패/취소를 확인한다(예약 성공 ≠ 컴파일 완료). */
+  function reconcilePrewarm() {
+    if (!prewarm.inflight.length) return;
+    const remain = [];
+    for (const ent of prewarm.inflight) {
+      let st = 'unknown';
+      try { st = typeof ent.verify === 'function' ? String(ent.verify() || 'unknown') : 'unknown'; } catch (e) { st = 'failed'; }
+      if (st === 'done') {
+        prewarm.confirmed += 1;
+        for (const mem of ent.members) { if (mem && mem.m && mem.sig) prewarm.plannedByMaterial.set(mem.m, { sig: mem.sig, status: 'confirmed' }); }
+        continue;
+      }
+      if (st === 'failed' || st === 'cancelled' || st === 'missing') {
+        prewarm.failed += 1;
+        for (const mem of ent.members) {
+          if (!mem || !mem.m || !mem.sig) continue;
+          if (prewarm.failedSigs.size >= 64) prewarm.failedSigs.clear();
+          prewarm.failedSigs.add(mem.sig);
+          const prev = prewarm.plannedByMaterial.get(mem.m);
+          if (prev && prev.sig === mem.sig && prev.status === 'inflight') prewarm.plannedByMaterial.delete(mem.m);
+        }
+        continue;
+      }
+      remain.push(ent); // pending / unknown(검증 훅 없음) — 중복 예약하지 않고 유지
+    }
+    prewarm.inflight = remain;
+  }
+
+  /** 층 구축 직후 — 씬 재질을 변형 서명으로 묶어 «대표 1개»만 프리워밍 큐에 넣는다. */
   function onFloorBuilt(theme) {
     if (disposed || !flags.enabled || !flags.prewarm) return null;
     prewarm.runs += 1;
     try {
+      reconcilePrewarm();
       const scene = call('getScene', null);
       if (!scene || typeof scene.traverse !== 'function') { prewarm.last = Object.freeze({ ok: false, reason: 'no-scene' }); return prewarm.last; }
       const backend = (renderer && renderer.capabilities && renderer.capabilities.isWebGL2 === false) ? 'webgl1' : 'webgl2';
       const epoch = gpu.epoch;
       const mats = []; const seenMat = new Set();
+      const usageByMat = new Map();
+      const lightCounts = { total: 0, dir: 0, hemi: 0, point: 0, spot: 0, ambient: 0, rect: 0 };
+      let envPresent = false;
+      try { envPresent = !!scene.environment; } catch (e) { /* noop */ }
+      const touchUsage = (m, o) => {
+        try {
+          let u = usageByMat.get(m);
+          if (!u) { u = { n: 0, instanced: 0, skinned: 0, morph: 0, tangent: 0, instanceColor: 0 }; usageByMat.set(m, u); }
+          u.n += 1;
+          if (o && o.isInstancedMesh) { u.instanced += 1; if (o.instanceColor) u.instanceColor += 1; }
+          if (o && o.isSkinnedMesh) u.skinned += 1;
+          const g = o && o.geometry;
+          if (g) {
+            if (g.morphAttributes && Object.keys(g.morphAttributes).length > 0) u.morph += 1;
+            if (o.morphTargetInfluences && o.morphTargetInfluences.length > 0) u.morph += 1;
+            if (g.attributes && g.attributes.tangent) u.tangent += 1;
+          }
+        } catch (e) { /* usage 기록 실패 → 불확실 처리로 이어짐 */ }
+      };
       const floorMat = call('getFloorMaterial', null);
       if (floorMat && floorMat.isMaterial) { seenMat.add(floorMat); mats.push(floorMat); }
+      let traverseOk = true;
       try {
         scene.traverse((o) => {
-          if (!o || !o.material) return;
+          if (!o) return;
+          if (o.isLight) {
+            lightCounts.total += 1;
+            if (o.isDirectionalLight) lightCounts.dir += 1;
+            else if (o.isHemisphereLight) lightCounts.hemi += 1;
+            else if (o.isPointLight) lightCounts.point += 1;
+            else if (o.isSpotLight) lightCounts.spot += 1;
+            else if (o.isAmbientLight) lightCounts.ambient += 1;
+            else if (o.isRectAreaLight) lightCounts.rect += 1;
+          }
+          if (!o.material) return;
           const mm = Array.isArray(o.material) ? o.material : [o.material];
-          for (const m of mm) { if (m && m.isMaterial && !seenMat.has(m)) { seenMat.add(m); mats.push(m); } }
+          for (const m of mm) {
+            if (m && m.isMaterial) {
+              if (!seenMat.has(m)) { seenMat.add(m); mats.push(m); }
+              touchUsage(m, o);
+            }
+          }
         });
-      } catch (e) { /* 부분 수집으로 계속 */ }
-      // 이미 계획한 재질(같은 서명·같은 에포크)은 건너뛴다 — 층 전환마다 같은 변형을 다시 예약하지 않는다.
-      const fresh = [];
-      for (const m of mats) {
-        if (fresh.length >= T.prewarmMaxCandidates) break;
-        const sig = materialSignature(m, epoch);
-        const prev = sig !== null ? prewarm.plannedByMaterial.get(m) : undefined;
-        if (prev !== undefined && prev === sig) { prewarm.skippedPlanned += 1; continue; }
-        fresh.push(m);
+      } catch (e) { traverseOk = false; }
+      const lightSig = 'L' + lightCounts.total + ':' + lightCounts.dir + ',' + lightCounts.hemi + ',' + lightCounts.point + ',' + lightCounts.spot + ',' + lightCounts.ambient + ',' + lightCounts.rect + (envPresent ? ',env1' : ',env0');
+      const jobs = []; const jobToMaterial = new Map(); const sigByJobId = new Map();
+      for (let i = 0; i < mats.length; i += 1) {
+        if (jobs.length >= T.prewarmMaxCandidates) break;
+        const m = mats[i];
+        const u = usageByMat.get(m) || null;
+        const job = materialJob(m, 'v93m' + i, epoch, backend, u, lightSig, traverseOk);
+        if (!job) continue;
+        const sig = job._sig || null;
+        const prev = prewarm.plannedByMaterial.get(m);
+        if (sig !== null && prev && prev.sig === sig) {
+          if (prev.status === 'confirmed') { prewarm.skippedPlanned += 1; continue; }
+          if (prev.status === 'inflight') { prewarm.skippedInflight += 1; continue; }
+        }
+        if (m === floorMat) job.priority = 20;
+        jobs.push(job); jobToMaterial.set(job.id, m); sigByJobId.set(job.id, sig);
       }
-      if (!fresh.length) {
-        prewarm.last = Object.freeze({ ok: true, theme: theme || null, requested: 0, planned: 0, avoided: 0, enqueued: 0, skippedPlanned: prewarm.skippedPlanned, reps: Object.freeze([]) });
+      if (!jobs.length) {
+        prewarm.last = Object.freeze({
+          ok: true, theme: theme || null, requested: 0, planned: 0, avoided: 0, unshared: 0,
+          enqueued: 0, confirmed: prewarm.confirmed, inflight: prewarm.inflight.length, rejected: 0, failed: prewarm.failed, retried: 0,
+          skippedPlanned: prewarm.skippedPlanned, skippedInflight: prewarm.skippedInflight, reps: Object.freeze([]),
+        });
         return prewarm.last;
       }
-      const jobToMaterial = new Map();
-      const jobs = [];
-      for (let i = 0; i < fresh.length; i += 1) {
-        const m = fresh[i];
-        const job = materialJob(m, 'v93m' + i, epoch, backend);
-        if (!job) continue;
-        if (m === floorMat) job.priority = 20;
-        jobs.push(job); jobToMaterial.set(job.id, m);
-      }
-      if (!jobs.length) { prewarm.last = Object.freeze({ ok: false, reason: 'no-jobs' }); return prewarm.last; }
       const plan = planShaderPrewarm({ jobs });
       prewarm.seq += 1;
-      const reps = []; let enqueued = 0; let rejected = 0;
+      const reps = []; let enqueued = 0; let rejected = 0; let retried = 0;
       const enqueueFn = typeof H.enqueuePrewarm === 'function' ? H.enqueuePrewarm : null;
       for (const g of plan.groups) {
         const material = jobToMaterial.get(g.representative);
         if (!material) continue;
-        let ok = false;
+        let res = null; let ok = false;
         if (enqueueFn) {
-          let res = null;
-          try { res = enqueueFn('v93_' + prewarm.seq + '_' + g.representative, material, { costMs: 0.5, priority: g.priority }); } catch (e) { res = null; }
+          let id = 'v93_' + prewarm.seq + '_' + g.representative;
+          try { res = enqueueFn(id, material, { costMs: 0.5, priority: g.priority }); } catch (e) { res = null; }
           ok = res === true || !!(res && res.ok === true);
         }
         if (ok) {
           enqueued += 1; reps.push(g.representative);
-          // 대표가 성공하면 그 그룹 구성원 전체가 이번 컨텍스트 에포크에서 계획 완료된 변형이다.
+          const members = [];
           for (const mid of g.members) {
             const mm = jobToMaterial.get(mid);
-            if (mm) { const sig = materialSignature(mm, epoch); if (sig !== null) prewarm.plannedByMaterial.set(mm, sig); }
+            const sig = sigByJobId.get(mid) || null;
+            if (mm && sig !== null) {
+              prewarm.plannedByMaterial.set(mm, { sig, status: 'inflight' });
+              if (prewarm.failedSigs.has(sig)) { prewarm.failedSigs.delete(sig); retried += 1; }
+            }
+            if (mm) members.push({ m: mm, sig });
           }
+          prewarm.inflight.push({ id: 'v93_' + prewarm.seq + '_' + g.representative, verify: (res && typeof res.verify === 'function') ? res.verify : null, members });
         } else if (enqueueFn) { rejected += 1; }
       }
+      reconcilePrewarm();
       prewarm.requested += plan.requested; prewarm.planned += plan.planned; prewarm.avoided += plan.avoided;
-      prewarm.enqueued += enqueued; prewarm.rejected += rejected;
+      prewarm.enqueued += enqueued; prewarm.rejected += rejected; prewarm.retried += retried;
       prewarm.last = Object.freeze({
         ok: true, theme: theme || null, requested: plan.requested, planned: plan.planned, avoided: plan.avoided,
-        enqueued, rejected, skippedPlanned: prewarm.skippedPlanned, reps: Object.freeze(reps),
+        unshared: plan.unshared, enqueued, confirmed: prewarm.confirmed, inflight: prewarm.inflight.length,
+        rejected, failed: prewarm.failed, retried, skippedPlanned: prewarm.skippedPlanned, skippedInflight: prewarm.skippedInflight,
+        reps: Object.freeze(reps),
       });
       return prewarm.last;
     } catch (e) {
-      prewarm.errors += 1; state.errors.push('prewarm:' + errText(e));
+      prewarm.errors += 1; pushErr('prewarm:' + errText(e));
       prewarm.last = Object.freeze({ ok: false, reason: 'error:' + errText(e) });
       return prewarm.last;
     }
@@ -673,19 +1103,28 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
   /* ════════════════════════ 프레임 훅 ════════════════════════ */
   function update() {
     if (disposed) return;
+    // 최상단 OFF gate — 기본(옵트인 전)·?astra_opt=0 에서는 detectContextChange/initSampler/계획/GL 호출 0.
+    if (!flags.enabled) return;
     frameSeq += 1;
     try { detectContextChange(); } catch (e) { /* noop */ }
-    if (!ctx.lost && !gpu.available && gpu.reason === 'uninit') { try { initSampler(); } catch (e) { /* noop */ } }
+    if (!ctx.lost && !gpu.available && !gpu.disabled && (gpu.reason === 'uninit' || gpu.reason === 'devqa-owned')
+      && frameSeq >= gpu.cooldownUntilFrame) {
+      try { initSampler(); } catch (e) { /* noop */ }
+    }
     try { pollGpuQueries(); } catch (e) { /* noop */ }
     if (frameSeq % T.pressurePollFrames === 0) { try { updatePressure(); } catch (e) { /* noop */ } }
-    if (!flags.enabled) return;
+    // cap 변화 즉시 반영 — 30프레임 주기를 기다리지 않고 브리지 effectiveCap 변화를 감지하면 재계획.
+    try {
+      const capNow = readCap();
+      if (postfx.lastCapSeen === null || capNow !== postfx.lastCapSeen) { postfx.lastCapSeen = capNow; postfx.dirty = true; }
+    } catch (e) { /* noop */ }
     const due = (frameSeq % T.postfxIntervalFrames === 0) || postfx.dirty || !postfx.plannedOnce;
     if (due) { postfx.dirty = false; planPostFxNow(); }
   }
 
   /** 렌더 직전 — 이번 프레임에 바뀐 인스턴스 슬롯만 부분 업로드 범위로 반영한다. */
   function beforeRender() {
-    if (disposed) return;
+    if (disposed || !flags.enabled) return;
     flushInstanceUploads();
   }
 
@@ -693,6 +1132,8 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
     return Object.freeze({
       id: ASTRA_MOBILE_OPT_ID, version: ASTRA_MOBILE_OPT_VERSION, disposed,
       flags: Object.freeze(Object.assign({}, flags)),
+      policy: 'opt-in',
+      mode: flags.enabled ? 'opt-in-active' : 'off',
       applyActive: applyActiveNow(),
       frame: frameSeq,
       postfx: Object.freeze({
@@ -701,27 +1142,32 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         appliedSignature: postfx.lastSignature || null,
         lastApplied: postfx.lastApplied ? Object.freeze(postfx.lastApplied.map((s) => Object.freeze({ id: s.id, level: s.level }))) : null,
         lastInput: postfx.lastInput, lastPlan: postfx.lastPlan,
+        costBasis: 'host-estimate-unmeasured',
       }),
       gpu: Object.freeze({
         available: gpu.available, reason: gpu.reason, epoch: gpu.epoch, samples: gpu.samples, invalid: gpu.invalid, dropped: gpu.dropped,
         pending: gpu.pending.length, lastGpuMs: gpu.lastGpuMs, forecast: gpu.forecast,
         pressure: gpu.pressure, pressureBasis: gpu.pressureBasis, pressureChanges: gpu.pressureChanges,
+        failCount: gpu.failCount, disabled: gpu.disabled, cooldownUntilFrame: gpu.cooldownUntilFrame,
         snapshot: gpu.predictor.snapshot(),
       }),
       upload: Object.freeze({
         pools: Object.freeze(upload.pools.map((p) => Object.freeze({
-          name: p.name, capacity: p.capacity, write: p.writeName, mode: p.mode, multi: p.multi,
+          name: p.name, capacity: p.capacity, write: p.writeName, mode: p.mode, multi: p.multi, legacy: p.legacy,
           dirtyPending: p.dirty.length, marks: p.marks, flushes: p.flushes, ranges: p.ranges,
-          dirtySlots: p.dirtySlots, uploadedSlots: p.uploadedSlots, savedSlots: p.savedSlots,
-          fallbackFull: p.fallbackFull, lastErr: p.lastErr,
+          dirtySlots: p.dirtySlots, plannedUploadedSlots: p.plannedUploadedSlots, uploadedSlots: p.uploadedSlots,
+          plannedSavedSlots: p.plannedSavedSlots, savedSlots: p.savedSlots, uploadedComponents: p.uploadedComponents,
+          pendingRanges: p.pendingRanges.length, unknownFull: p.unknownFull, fallbackFull: p.fallbackFull, lastErr: p.lastErr,
         }))),
         flushes: upload.flushes, rangesTotal: upload.rangesTotal, dirtyTotal: upload.dirtyTotal,
-        uploadedSlots: upload.uploadedSlots, savedSlots: upload.savedSlots, fullFallbacks: upload.fullFallbacks,
-        errors: upload.errors, last: upload.last,
+        plannedUploadedSlots: upload.plannedUploadedSlots, uploadedSlots: upload.uploadedSlots,
+        plannedSavedSlots: upload.plannedSavedSlots, savedSlots: upload.savedSlots, uploadedComponents: upload.uploadedComponents,
+        fullFallbacks: upload.fullFallbacks, errors: upload.errors, last: upload.last,
       }),
       prewarm: Object.freeze({
         runs: prewarm.runs, requested: prewarm.requested, planned: prewarm.planned, avoided: prewarm.avoided,
-        enqueued: prewarm.enqueued, rejected: prewarm.rejected, skippedPlanned: prewarm.skippedPlanned,
+        enqueued: prewarm.enqueued, rejected: prewarm.rejected, skippedPlanned: prewarm.skippedPlanned, skippedInflight: prewarm.skippedInflight,
+        confirmed: prewarm.confirmed, failed: prewarm.failed, retried: prewarm.retried, inflight: prewarm.inflight.length,
         errors: prewarm.errors, last: prewarm.last,
       }),
       context: Object.freeze({ lost: ctx.lost, losses: ctx.losses, restores: ctx.restores }),
@@ -735,12 +1181,13 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
     // 감싼 풀 메서드 원복(호스트는 원래 함수 그대로 사용)
     for (const rec of upload.pools) {
       try { if (rec.handle && rec.handle[rec.writeName] === rec.wrapped && typeof rec.orig === 'function') rec.handle[rec.writeName] = rec.orig; } catch (e) { /* noop */ }
-      rec.dirty.length = 0; rec.seen.clear();
+      rec.dirty.length = 0; rec.seen.clear(); rec.pendingRanges = [];
     }
     disposeSamplerQueries();
     try { gpu.predictor.reset(); } catch (e) { /* noop */ }
     try { postfx.cache.clear(); } catch (e) { /* noop */ }
     postfx.lastApplied = null; postfx.lastSignature = '';
+    prewarm.inflight.length = 0;
     return Object.freeze({ disposed: true, already: false, pools: upload.pools.length, flushes: upload.flushes, errs: state.errors.length });
   }
 

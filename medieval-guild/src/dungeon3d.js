@@ -449,24 +449,36 @@ export function createDungeon(canvas, opts = {}) {
      실제 합성 패스·업로드·프리워밍에 연결하되, 실패·미지원 시 기존 경로를 그대로 둔다(모든 훅 try/catch). */
   let astraOptBloomScale = 1;                        // bloom 품질 단계 배율(high 1 · low 0.55)
   const astraPostFxSel = { bloom: 'high', fxaa: true, grade: true }; // 현재 적용된 Post-FX 예산 구성(초기값 = 기존 화질)
-  function applyAstraPostFxState(skipBloomStrength) {
+  // v4.7 — 적응형 FPS 품질 방어기(createAdaptiveQualityGovernor)의 블룸 배율 반영용(초기 buildComposer 호출 전에 선언 — TDZ 방지)
+  let qualityBloomMult = 1;
+  let bloomBaseStrength = MOBILE_TIER ? 0.38 : 0.46;
+  /** ?v=93 옵트인 활성 여부 — 기본 OFF(검증된 기존 경로 유지), ?astra_opt=1 일 때만 참. */
+  function astraOptEnabled() {
+    try { return !!(V93.opt && V93.opt.flags && V93.opt.flags.enabled); } catch (e) { return false; }
+  }
+  /** ?v=93 Post-FX 예산 구성을 실제 합성 패스에 반영한다(성공 여부 반환 — 실패를 성공으로 기록하지 않는다). */
+  function applyAstraPostFxState() {
+    let ok = true;
     try {
       if (!IS_IOS && bloom) {
         astraOptBloomScale = astraPostFxSel.bloom === 'low' ? 0.55 : 1;
         bloom.enabled = astraPostFxSel.bloom !== 'off';
-        if (skipBloomStrength !== true) applyBloomStrength();
+        applyBloomStrength();
+        if (bloom.enabled !== (astraPostFxSel.bloom !== 'off')) ok = false;
       }
-    } catch (e) { /* noop */ }
+    } catch (e) { ok = false; }
     try {
       if (fxaaPass && fxaaPass.uniforms) {
         fxaaPass.enabled = !!(astraPostFxSel.fxaa || astraPostFxSel.grade);
         if (fxaaPass.uniforms.uFxaa) fxaaPass.uniforms.uFxaa.value = astraPostFxSel.fxaa ? 1 : 0;
         if (fxaaPass.uniforms.uGrade) fxaaPass.uniforms.uGrade.value = astraPostFxSel.grade ? postGrade : 0;
+        if (fxaaPass.enabled !== !!(astraPostFxSel.fxaa || astraPostFxSel.grade)) ok = false;
       }
-    } catch (e) { /* noop */ }
+    } catch (e) { ok = false; }
     try {
       if (IS_IOS && iosFxaa && iosFxaa.active) { iosFxaa.setFxaa(!!astraPostFxSel.fxaa); iosFxaa.setGrade(astraPostFxSel.grade ? postGrade : 0); }
-    } catch (e) { /* noop */ }
+    } catch (e) { ok = false; }
+    return ok;
   }
   const V93 = { opt: null, lastErr: null };
   try {
@@ -490,13 +502,21 @@ export function createDungeon(canvas, opts = {}) {
           const hasBloom = !IS_IOS && !!bloom;
           const hasFx = !!fxaaPass || (IS_IOS && !!iosFxaa && !!iosFxaa.active);
           if (!hasBloom && !hasFx) return { applied: false, reason: 'no-postfx' };
+          const prev = { bloom: astraPostFxSel.bloom, fxaa: astraPostFxSel.fxaa, grade: astraPostFxSel.grade };
           for (const s of selection) {
-            if (!s || typeof s !== 'object') continue;
-            if (s.id === 'bloom' && hasBloom) astraPostFxSel.bloom = s.level === 'off' ? 'off' : (s.level === 'low' ? 'low' : 'high');
-            else if (s.id === 'fxaa') astraPostFxSel.fxaa = s.level !== 'off';
+            if (!s || typeof s !== 'object') return { applied: false, reason: 'bad-selection' };
+            if (s.id === 'bloom' && hasBloom) {
+              if (s.level !== 'off' && s.level !== 'low' && s.level !== 'high') return { applied: false, reason: 'bad-selection' };
+              astraPostFxSel.bloom = s.level;
+            } else if (s.id === 'fxaa') astraPostFxSel.fxaa = s.level !== 'off';
             else if (s.id === 'grade') astraPostFxSel.grade = s.level !== 'off';
           }
-          applyAstraPostFxState();
+          const ok = applyAstraPostFxState();
+          if (!ok) {
+            astraPostFxSel.bloom = prev.bloom; astraPostFxSel.fxaa = prev.fxaa; astraPostFxSel.grade = prev.grade;
+            try { applyAstraPostFxState(); } catch (e2) { /* noop */ }
+            return { applied: false, reason: 'verify-failed' };
+          }
           return { applied: true };
         } catch (e) { return { applied: false, reason: 'host-throw' }; }
       },
@@ -518,12 +538,15 @@ export function createDungeon(canvas, opts = {}) {
   } catch (e) { V93.opt = null; V93.lastErr = 'init:' + String(e && e.message || e); }
   /** ?v=93 — 실제 렌더 호출을 GPU 타이머 표본·인스턴스 부분 업로드 flush 로 감싼다(어댑터 없으면 그대로 renderFrame). */
   function renderFrameWithOpt() {
-    if (!V93.opt) { renderFrame(); return; }
+    // ?v=93 기본 OFF(옵트인 전) — 어댑터 훅을 아예 호출하지 않고 기존 renderFrame 경로만 탄다.
+    if (!astraOptEnabled()) { renderFrame(); return; }
     try { V93.opt.beforeRender(); } catch (e) { V93.lastErr = 'pre:' + String(e && e.message || e); }
     let gq = null;
     try { gq = V93.opt.beginGpuSample(); } catch (e) { gq = null; }
-    try { renderFrame(); } finally {
-      if (gq) { try { V93.opt.endGpuSample(gq); } catch (e) { V93.lastErr = 'gpuEnd:' + String(e && e.message || e); } }
+    let renderOk = false;
+    try { renderFrame(); renderOk = true; } finally {
+      // 렌더 예외 프레임은 GPU 유효 표본으로 기록하지 않는다(ok=false → 무효 표본).
+      if (gq) { try { V93.opt.endGpuSample(gq, renderOk); } catch (e) { V93.lastErr = 'gpuEnd:' + String(e && e.message || e); } }
     }
   }
   // v4.3c — 합성 타깃 검증 상태(실패 원인·마지막 FBO 완결성 코드) — rtHalfFloat 플래그만으로 안전을 판정하지 않는다.
@@ -578,7 +601,8 @@ export function createDungeon(canvas, opts = {}) {
       } else fxaaPass = null;
       basicFallback = false;
       rtProbe = 'unchecked'; rtProbeStatus = 0;
-      applyAstraPostFxState(true); // ?v=93 — 새 컴포저 패스에 현재 Post-FX 예산 구성 반영(초기 생성 시엔 bloom 강도 제외 — qualityBloomMult 초기화 전 TDZ 회피)
+      // ?v=93 옵트인일 때만 — 새 컴포저 패스에 현재 Post-FX 예산 구성(저 bloom 강도 배율·블룸 강도 포함)을 재적용. OFF 면 기존 경로 그대로.
+      if (astraOptEnabled()) applyAstraPostFxState();
       return true;
     } catch (e) {
       composer = null; bloom = null; fxaaPass = null; composerSamples = 0; basicFallback = true;
@@ -654,8 +678,6 @@ export function createDungeon(canvas, opts = {}) {
       } else { probeComposerRT(); }
     }
   }
-  // v4.7 — 적응형 FPS 품질 방어기(createAdaptiveQualityGovernor)의 블룸 배율 반영용
-  let qualityBloomMult = 1, bloomBaseStrength = MOBILE_TIER ? 0.38 : 0.46;
   function applyBloomStrength() { if (!IS_IOS && bloom) bloom.strength = (MOBILE_TIER ? bloomBaseStrength * 0.86 : bloomBaseStrength) * qualityBloomMult * astraOptBloomScale; }
   const bloomCtl = { set strength(v) { bloomBaseStrength = v; if (IS_IOS) return; applyBloomStrength(); }, set radius(v) { if (bloom) bloom.radius = v; }, set threshold(v) { if (bloom) bloom.threshold = v; } };
   // 매 프레임 배경 클리어 색을 명시적으로 보장(테마가 scene.background 를 바꿔도 깜박임 없이 같은 톤 유지)
@@ -686,8 +708,10 @@ export function createDungeon(canvas, opts = {}) {
     try { ticket = dq.beginRender({ canvas, gl: renderer.getContext ? renderer.getContext() : null, scenario: 'darksalt-dungeon' }); } catch (e) { ticket = null; }
     try { drawFrame(); ok = true; } finally { try { dq.endRender(ticket, { success: ok }); } catch (e) { /* QA 훅 실패는 게임 무영향 */ } }
   }
-  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; }, false);
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; try { if (V93.opt) V93.opt.notifyContextLost(); } catch (e2) { /* noop */ } }, false);
   canvas.addEventListener('webglcontextrestored', () => {
+    // ?v=93 — RAF 가 손실 동안 멈춰 update() 폴링이 못 도는 구간을 이벤트로 직접 통지(가짜 epoch 유지 방지).
+    try { if (V93.opt) V93.opt.notifyContextRestored(); } catch (e2) { /* noop */ }
     // v4.3c — 컨텍스트 복구 후에는 합성 타깃을 새로 만들고 FBO 완결성을 다시 확인한다.
     //   이전에 RT 불완전으로 블룸을 내렸다면 여기서 재시도해 가능하면 블룸을 되살린다. (IS_IOS 는 항상 직결 경로 유지)
     try {
@@ -1474,7 +1498,9 @@ export function createDungeon(canvas, opts = {}) {
     // v4.8.3 — 테마별 감성 그레이드 강도(FXAA 패스의 스플릿 톤·채도)·iOS LDR 파이프라인에도 동일 적용
     try {
       postGrade = theme === 'village' ? 1.0 : theme === 'field' ? 0.85 : (theme === 'abyss' ? 0.35 : 0.42);
-      applyAstraPostFxState(); // ?v=93 — 테마 그레이드 변경도 Post-FX 예산 구성(grade on/off · iOS LDR)을 존중해 반영
+      // ?v=93 옵트인일 때만 Post-FX 예산 구성을 존중해 반영 — OFF 면 기존 경로(그레이드 값만 갱신) 그대로.
+      if (astraOptEnabled()) applyAstraPostFxState();
+      else { if (fxaaPass) fxaaPass.uniforms.uGrade.value = postGrade; if (iosFxaa) iosFxaa.setGrade(postGrade); }
     } catch (e) { /* noop */ }
     try {
       if (theme === 'village') {

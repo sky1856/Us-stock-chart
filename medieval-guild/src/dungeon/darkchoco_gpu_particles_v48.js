@@ -1366,16 +1366,21 @@ export function createFootprintPool(THREE, opts) {
     statsObj.stamps += 1; statsObj.byType[tid] += 1;
     return slot;
   }
+  // 공개 API(api.stamp)를 경유 — v93 업로드 래퍼가 stamp 를 감쌌을 때 footstep/ripple/footprint/scratch 호출도 빠짐없이 추적된다.
+  let api = null;
+  function callPublicStamp(type, x, y, z, o2) {
+    return (api && typeof api.stamp === 'function' && api.stamp !== stamp) ? api.stamp(type, x, y, z, o2) : stamp(type, x, y, z, o2);
+  }
   function footstep(x, y, z, stepOpts) {
     let type = 'puddle';
     if (stepOpts && typeof stepOpts === 'object' && typeof stepOpts.surface === 'string' && hasOwn(SURFACE_TO_TYPE, stepOpts.surface)) {
       type = SURFACE_TO_TYPE[stepOpts.surface];
     }
-    return stamp(type, x, y, z, stepOpts);
+    return callPublicStamp(type, x, y, z, stepOpts);
   }
-  const ripple = (x, y, z, o2) => stamp('puddle', x, y, z, o2);
-  const footprint = (x, y, z, o2) => stamp('mud', x, y, z, o2);
-  const scratch = (x, y, z, o2) => stamp('scratch', x, y, z, o2);
+  const ripple = (x, y, z, o2) => callPublicStamp('puddle', x, y, z, o2);
+  const footprint = (x, y, z, o2) => callPublicStamp('mud', x, y, z, o2);
+  const scratch = (x, y, z, o2) => callPublicStamp('scratch', x, y, z, o2);
 
   function update(dt) {
     if (disposed) return 0;
@@ -1422,13 +1427,14 @@ export function createFootprintPool(THREE, opts) {
 
   if (o.parent) o.parent.add(mesh);
 
-  return {
+  api = {
     mesh, geometry, material, uniforms, capacity,
     stamp, footstep, ripple, footprint, scratch, update, clear, stats, dispose,
     getAliveCount: () => aliveCount,
     getTime: () => time,
     isDisposed: () => report !== null,
   };
+  return api;
 }
 
 export default Object.freeze({
