@@ -214,7 +214,8 @@ const between = (src, start, end) => { const a = src.indexOf(start); if (a < 0) 
   check('dungeon3d: 깨어나지 않은 몹은 추격/공격 없이 대기(continue)', d3.indexOf("if (!en.aggro) {\n        en.aiState = 'spawn';") >= 0);
   // 미니맵·경계·카메라·충돌이 같은 bounds 를 쓰는지(정적)
   check('미니맵 좌표 정규화 = h.minimap.bounds 한 기준값', ui.indexOf('const b = h.minimap.bounds;') >= 0 && ui.indexOf('const sc = Math.min((W * 0.86) / (b.x * 2 + 2), (H * 0.86) / (b.z * 2 + 2));') >= 0 && ui.indexOf('c.rect(x0, y0, b.x * 2 * sc, b.z * 2 * sc)') >= 0);
-  check('엔진 스냅샷 bounds = cfg.bounds · physics/nav/camera clamp 모두 cfg.bounds', d3.indexOf('bounds: cfg.bounds, floor: cfg.floor,') >= 0 && d3.indexOf('physWorld = Physics.buildWorld({ bounds: { x: cfg.bounds.x - 0.3, z: cfg.bounds.z - 0.3 }') >= 0 && d3.indexOf('const bxw = cfg2.bounds.x * WORLD_SCALE + 6, bzw = cfg2.bounds.z * WORLD_SCALE + 6;') >= 0);
+  // #603 — 보스방 카메라 여유(6m→12m)로 리터럴 + 6 이 `camMargin = cfg2.isBoss ? 12 : 6` 로 바뀌었다(리터럴이 아니라 의도 기준으로 단언).
+  check('엔진 스냅샷 bounds = cfg.bounds · physics/nav/camera clamp 모두 cfg.bounds', d3.indexOf('bounds: cfg.bounds, floor: cfg.floor,') >= 0 && d3.indexOf('physWorld = Physics.buildWorld({ bounds: { x: cfg.bounds.x - 0.3, z: cfg.bounds.z - 0.3 }') >= 0 && d3.indexOf('const camMargin = cfg2.isBoss ? 12 : 6;') >= 0 && d3.indexOf('const bxw = cfg2.bounds.x * WORLD_SCALE + camMargin, bzw = cfg2.bounds.z * WORLD_SCALE + camMargin;') >= 0);
 }
 
 /* ── 8) 컷신 길이 ── */

@@ -39,7 +39,7 @@ import { MODULE_ID as MEMORY_EVIDENCE_MODULE_ID, createDeviceMemoryEvidence } fr
 import { MODULE_ID as RECOVERY_EVIDENCE_MODULE_ID, createDeviceRecoveryEvidence } from './astra_device_recovery_evidence_v1.mjs';
 
 export const DEVQA_HOOK_ID = 'darksalt_device_qa_hook_v1';
-export const DEVQA_HOOK_VERSION = '1.5.0';
+export const DEVQA_HOOK_VERSION = '1.5.1';
 export const DEVQA_REPORT_SCHEMA = 'darksalt.devqa.report.v1';
 export const DEVQA_GAME_SCENARIOS = Object.freeze(['darksalt-world', 'darksalt-dungeon']);
 
@@ -270,6 +270,8 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
 
   // ── 배지 상태 ──
   let badgeRoot = null, badgePill = null, badgePanel = null, badgeRows = null, badgeStatus = null, badgeVisible = false, badgeOpen = false;
+  // 배지 위치 모드 — 'desktop-center'(기본, 상단 중앙) | 'mobile-top-gap'(모바일/터치: 상단 안전 영역 빈 구간)
+  let badgeLayoutMode = 'desktop-center';
 
   // ── 유틸 ──
   function nowMs() {
@@ -1616,7 +1618,12 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       const q = quickStats();
       if (badgePill) {
         const s = q.meanFps == null ? '—' : q.meanFps.toFixed(0);
-        badgePill.textContent = 'DEVQA ' + s + 'fps · ' + q.status;
+        const pillText = 'DEVQA ' + s + 'fps · ' + q.status;
+        if (badgePill.textContent !== pillText) {
+          badgePill.textContent = pillText;
+        }
+        // fps 자릿수로 pill 폭이 바뀌거나 HUD(상단바)가 뒤늦게 뜨면 모바일 빈 구간 배치를 다시 맞춘다(겹침 0 유지).
+        if (badgeLayoutMode === 'mobile-top-gap') layoutBadge();
       }
       if (badgeRows) {
         badgeRows.textContent = [
@@ -1722,6 +1729,61 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     let ok = false; try { ok = cur.cancel(); } catch { ok = false; }
     setBadgeStatus(ok ? '자동 테스트 중단 — status: cancelled' : (wasPending ? '자동 테스트 준비 취소' : '자동 테스트가 실행 중이 아닙니다'));
   }
+  // ── 배지 위치(레이아웃) ──
+  //  · 데스크톱: 상단 중앙 정렬(기존 그대로 — 좌측 타이틀·우측 버튼군 사이 빈 공간).
+  //  · 모바일/터치(가로 844×390 등): 중앙 정렬 pill 이 상단 `장비` 버튼 왼쪽을 8~9px(181.3px²) 덮던 문제 보완 —
+  //    좌상단 HP 바(.dg-mhud) 우측 ~ 상단 버튼 트레이(.dg-topbtns) 좌측 사이의 '상단 안전 영역 빈 구간'에 실측 배치한다.
+  //    빈 구간이 pill 보다 좁으면(좁은 가로 화면) pill 폭을 구간에 맞춰 말줄임 — 겹침 0 을 보장한다.
+  const DEVQA_BADGE_MOBILE_MQ = '(max-width: 960px), (max-height: 560px), (pointer: coarse)';
+  function isMobileBadgeViewport() {
+    try { return !!(win && typeof win.matchMedia === 'function' && win.matchMedia(DEVQA_BADGE_MOBILE_MQ).matches); } catch { return false; }
+  }
+  function badgeRectOf(el) {
+    try { return el && typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null; } catch { return null; }
+  }
+  function layoutBadge() {
+    if (!badgeRoot) return badgeLayoutMode;
+    try {
+      const st = badgeRoot.style;
+      const pst = badgePill && badgePill.style;
+      if (!isMobileBadgeViewport()) {
+        badgeLayoutMode = 'desktop-center';
+        st.left = '50%'; st.right = 'auto'; st.top = 'calc(env(safe-area-inset-top, 0px) + 4px)';
+        st.transform = 'translateX(-50%)'; st.textAlign = 'center';
+        if (pst) { pst.maxWidth = ''; pst.boxSizing = ''; pst.overflow = ''; pst.textOverflow = ''; pst.whiteSpace = ''; }
+        return badgeLayoutMode;
+      }
+      // 모바일: 상단 안전 영역(상단바 높이) 안, HP 바와 버튼 트레이 사이 빈 구간에 맞춤.
+      st.transform = 'none'; st.right = 'auto'; st.top = 'calc(env(safe-area-inset-top, 0px) + 4px)'; st.textAlign = 'left';
+      const q = (sel) => (doc && typeof doc.querySelector === 'function' ? doc.querySelector(sel) : null);
+      const hr = badgeRectOf(q('#dungeon .dg-mhud'));
+      const tr = badgeRectOf(q('#dungeon .dg-topbar .dg-topbtns'));
+      const pr = badgeRectOf(badgePill);
+      const rr = badgeRectOf(badgeRoot);
+      // 기준선(px, viewport 기준): 좌 = HP 바 우측 + 4 / 우 = 버튼 트레이 좌측 - 4. 실측 불가 시 CSS 기준값(218px) 폴백.
+      const leftLimit = hr && hr.width > 0 ? hr.right + 4 : 218;
+      const rightLimit = tr && tr.width > 0 ? tr.left - 4 : null;
+      let pillW = pr && pr.width > 0 ? pr.width : (rr && rr.width > 0 ? rr.width : 108);
+      if (rightLimit != null) {
+        const gap = Math.floor(rightLimit - leftLimit);
+        if (gap > 40) {
+          if (pst) {
+            pst.boxSizing = 'border-box'; pst.maxWidth = gap + 'px';
+            pst.overflow = 'hidden'; pst.textOverflow = 'ellipsis'; pst.whiteSpace = 'nowrap';
+          }
+          pillW = Math.min(Math.ceil(pillW), gap);
+          st.left = Math.max(0, Math.round(leftLimit + Math.max(0, (gap - pillW) / 2))) + 'px';
+          badgeLayoutMode = 'mobile-top-gap';
+          return badgeLayoutMode;
+        }
+      }
+      if (pst) { pst.maxWidth = ''; pst.boxSizing = ''; pst.overflow = ''; pst.textOverflow = ''; pst.whiteSpace = ''; }
+      st.left = Math.max(0, Math.round(leftLimit)) + 'px';
+      badgeLayoutMode = 'mobile-top-gap';
+      return badgeLayoutMode;
+    } catch { return badgeLayoutMode; }
+  }
+  function onBadgeViewportChange() { layoutBadge(); }
   function createBadge() {
     if (badgeRoot || !doc || typeof doc.createElement !== 'function' || !doc.body) return;
     try {
@@ -1774,6 +1836,16 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       doc.body.appendChild(root);
       badgeRoot = root; badgePill = pill; badgePanel = panel; badgeRows = rows; badgeStatus = status;
       updateBadge();
+      layoutBadge();
+      try {
+        if (win && typeof win.addEventListener === 'function') {
+          win.addEventListener('resize', onBadgeViewportChange, { passive: true });
+          win.addEventListener('orientationchange', onBadgeViewportChange, { passive: true });
+        }
+        if (win && win.visualViewport && typeof win.visualViewport.addEventListener === 'function') {
+          win.visualViewport.addEventListener('resize', onBadgeViewportChange, { passive: true });
+        }
+      } catch { /* noop */ }
     } catch (e) { lastHookError = errText(e); }
   }
   function toggleBadgePanel() {
@@ -1784,7 +1856,7 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
   }
   function showBadge() {
     if (!badgeRoot) return false;
-    try { badgeRoot.style.display = 'block'; badgeVisible = true; updateBadge(); } catch { /* noop */ }
+    try { badgeRoot.style.display = 'block'; badgeVisible = true; updateBadge(); layoutBadge(); } catch { /* noop */ }
     return badgeVisible;
   }
   function hideBadge() {
@@ -1839,6 +1911,15 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     invalidatePendingTicket('destroy'); // destroy 시 열린 ticket 즉시 무효화
     finalizeGpuQueries('destroy'); // active query도 end→delete 1회로 닫는다
     try { if (doc && typeof doc.removeEventListener === 'function') doc.removeEventListener('visibilitychange', onVisibilityChange); } catch { /* noop */ }
+    try {
+      if (win && typeof win.removeEventListener === 'function') {
+        win.removeEventListener('resize', onBadgeViewportChange);
+        win.removeEventListener('orientationchange', onBadgeViewportChange);
+      }
+      if (win && win.visualViewport && typeof win.visualViewport.removeEventListener === 'function') {
+        win.visualViewport.removeEventListener('resize', onBadgeViewportChange);
+      }
+    } catch { /* noop */ }
     unbindAllCanvases();
     try { if (badgeRoot && badgeRoot.remove) badgeRoot.remove(); else if (badgeRoot && badgeRoot.parentNode && badgeRoot.parentNode.removeChild) badgeRoot.parentNode.removeChild(badgeRoot); } catch { /* noop */ }
     badgeRoot = null; badgePill = null; badgePanel = null; badgeRows = null; badgeStatus = null; badgeVisible = false;
@@ -1930,6 +2011,8 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     get badgeVisible() { return badgeVisible; },
     get badgeOpen() { return badgeOpen; },
     get badgeElement() { return badgeRoot; },
+    get badgeLayout() { return badgeLayoutMode; },
+    layoutBadge,
     start, stop, reset, destroy,
     startAutoplay: (opts) => requestAutoplayStart(opts || {}),
     beginRender, endRender,

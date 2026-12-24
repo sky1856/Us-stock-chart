@@ -1599,4 +1599,67 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   ok(rd.render.drawInvariant.balanced); ok(rd.render.drawInvariant.totalBalanced);
 }
 
+// 16) 모바일(844×390) 배지 위치 — 상단 중앙 pill 이 `장비` 버튼을 8~9px(181.3px²) 덮던 문제 보완
+//     · 모바일/터치에서는 HP 바(.dg-mhud) 우측 ~ 상단 버튼 트레이(.dg-topbtns) 좌측 사이 빈 구간에 실측 배치(겹침 0)
+//     · 좁은 가로 화면은 빈 구간 폭으로 pill 를 제한(border-box + 말줄임) · 데스크톱은 기존 상단 중앙 유지
+//     · resize/orientationchange 즉시 재배치 · destroy 시 리스너 해제
+{
+  const gl = makeFakeGl({ ext: false });
+  const env = makeEnv({ gl, search: '?devqa=1' });
+  const winL = {};
+  env.addEventListener = (t, fn) => { (winL[t] = winL[t] || []).push(fn); };
+  env.removeEventListener = (t, fn) => { const a = winL[t]; if (a) { const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); } };
+  env.dispatch = (t) => { for (const fn of [...(winL[t] || [])]) fn({ type: t, preventDefault() {} }); };
+  let mobile = false;
+  env.matchMedia = (q) => ({ matches: mobile && /max-width: 960px/.test(q) });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1' });
+  const badge = hook.badgeElement;
+  const pill = badge.children[0];
+  ok(badge && pill, 'badge root/pill');
+  // 데스크톱 기본: 상단 중앙 정렬
+  eq(badge.style.left, '50%'); eq(badge.style.transform, 'translateX(-50%)'); eq(badge.style.textAlign, 'center');
+  eq(hook.badgeLayout, 'desktop-center');
+  // 실측 DOM 모의 — HP 바(6..212) · 버튼 트레이(466..838) · pill 109×23
+  let hudRect = { left: 6, right: 212, top: 4, bottom: 52, width: 206, height: 48 };
+  let trayRect = { left: 466, right: 838, top: 2, bottom: 29, width: 372, height: 27 };
+  let pillW = 109;
+  const hudEl = { getBoundingClientRect: () => hudRect };
+  const trayEl = { getBoundingClientRect: () => trayRect };
+  pill.getBoundingClientRect = () => ({ left: 0, right: pillW, top: 4, bottom: 27, width: pillW, height: 23 });
+  badge.getBoundingClientRect = () => ({ left: 0, right: pillW, top: 4, bottom: 27, width: pillW, height: 23 });
+  const origQS = env.__doc.querySelector;
+  env.__doc.querySelector = (sel) => {
+    if (typeof sel === 'string' && sel.includes('.dg-mhud')) return hudEl;
+    if (typeof sel === 'string' && sel.includes('.dg-topbtns')) return trayEl;
+    return origQS(sel);
+  };
+  ok((winL.resize || []).length === 1 && (winL.orientationchange || []).length === 1, 'resize/orientationchange 리스너 1개씩');
+  // 844×390 모바일: 빈 구간 216..462(gap 246) 중앙 배치 → pill 285..394 · 장비(469) 겹침 0
+  mobile = true;
+  eq(hook.layoutBadge(), 'mobile-top-gap');
+  eq(hook.badgeLayout, 'mobile-top-gap');
+  eq(badge.style.left, '285px'); eq(badge.style.transform, 'none'); eq(badge.style.right, 'auto'); eq(badge.style.textAlign, 'left');
+  eq(pill.style.maxWidth, '246px'); eq(pill.style.boxSizing, 'border-box'); eq(pill.style.textOverflow, 'ellipsis');
+  const l1 = parseInt(badge.style.left, 10);
+  ok(l1 >= hudRect.right + 4 && l1 + Math.min(pillW, 246) <= trayRect.left - 4, '844×390: HP 바·버튼 트레이와 겹침 0');
+  ok(l1 + pillW < 469, '장비 버튼(469) 미침범 — 이전 181.3px² 겹침 해소');
+  // 좁은 가로(667×375): 빈 구간 204..310(gap 106) < pill 109 → 구간 폭으로 제한 → 겹침 0
+  hudRect = { left: 6, right: 200, top: 4, bottom: 52, width: 194, height: 48 };
+  trayRect = { left: 314, right: 661, top: 2, bottom: 29, width: 347, height: 27 };
+  env.dispatch('resize');
+  eq(badge.style.left, '204px'); eq(pill.style.maxWidth, '106px');
+  ok(parseInt(badge.style.left, 10) + 106 <= trayRect.left - 4 && parseInt(badge.style.left, 10) >= hudRect.right + 4, '667×375: 말줄임 폭 제한으로 겹침 0');
+  // orientationchange → 현재 트레이 위치로 즉시 재배치
+  trayRect = { left: 500, right: 838, top: 2, bottom: 29, width: 338, height: 27 };
+  env.dispatch('orientationchange');
+  ok(parseInt(badge.style.left, 10) + 109 <= 496, 'orientationchange 즉시 재배치');
+  // 데스크톱으로 돌아오면 상단 중앙 + pill 제한 해제
+  mobile = false;
+  hook.layoutBadge();
+  eq(badge.style.left, '50%'); eq(badge.style.transform, 'translateX(-50%)'); eq(pill.style.maxWidth, ''); eq(pill.style.boxSizing, '');
+  eq(hook.badgeLayout, 'desktop-center');
+  hook.destroy();
+  eq((winL.resize || []).length, 0); eq((winL.orientationchange || []).length, 0);
+}
+
 console.log('Device QA hook v1 QA ' + checks + ' PASS');
