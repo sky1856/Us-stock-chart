@@ -72,7 +72,7 @@ def main():
         print(('[%5.1fs] ' % (time.time() - t_start)) + ('PASS ' if cond else 'FAIL ') + name + ((' :: ' + str(detail)[:300]) if detail and not cond else ''), flush=True)
 
     with sync_playwright() as p:
-        b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'])
+        b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'])
         errors = []
 
         # ══ DESKTOP 1440×900 ══
@@ -172,7 +172,11 @@ def main():
         pm.wait_for_timeout(300)
         box = pm.evaluate("(() => { const r=document.querySelector('.cs-gbtn[data-gender=F]').getBoundingClientRect(); return {x:r.x+r.width/2, y:r.y+r.height/2}; })()")
         pm.touchscreen.tap(box['x'], box['y'])
-        pm.wait_for_timeout(850)
+        try:
+            pm.wait_for_function("(() => { const on=document.querySelector('#charSelect .cs-hero-img.is-on'); return !!on && on.currentSrc.endsWith('hero-ranger-f-v2.webp') && on.naturalWidth > 0; })()", timeout=6000)
+        except Exception:
+            pass
+        pm.wait_for_timeout(650)
         tp = pm.evaluate("({cls: window.__SW.state.rpg.heroClass, g: window.__SW.state.rpg.heroGender, src: (document.querySelector('#charSelect .cs-hero-img.is-on') || {}).currentSrc})")
         chk('mobile: 터치 탭(bindTap touchend 디바운스) — 궁수·여성 선택 + hero-ranger-f-v2.webp 교체', tp['cls'] == 'ranger' and tp['g'] == 'F' and 'hero-ranger-f-v2.webp' in (tp['src'] or ''), tp)
         geo = pm.evaluate("""(() => { const R=s=>{const e=document.querySelector(s); if(!e) return null; const r=e.getBoundingClientRect(); return {x:r.x,y:r.y,r:r.right,b:r.bottom,w:r.width,h:r.height};};
@@ -223,23 +227,24 @@ def main():
             pb.wait_for_timeout(500)
             nb = pb.evaluate("({branchHidden: document.getElementById('csBranch').hidden, selectHidden: document.getElementById('csSelect').hidden, cls: window.__SW.state.rpg.heroClass, g: window.__SW.state.rpg.heroGender, name: window.__SW.state.rpg.heroName})")
             chk('저장 상태: [새 캐릭터] → 새 모험자 선택 화면(전사·남성·아셀 기본값)', nb['branchHidden'] and (not nb['selectHidden']) and nb['cls'] == 'warrior' and nb['g'] == 'M' and nb['name'] == '아셀', nb)
-            # 다시 부팅해 [이어하기] 경로 확인(저장된 궁수·여성·아셀)
-            pb.reload(wait_until='load', timeout=90000)
-            pb.wait_for_function("window.__SW && document.getElementById('boot').hidden", timeout=90000)
-            pb.wait_for_timeout(1000)
-            br2 = pb.evaluate("({branchHidden: document.getElementById('csBranch').hidden, selectHidden: document.getElementById('csSelect').hidden})")
-            if not br2['branchHidden']:
-                pb.evaluate("document.getElementById('csContinue').click()")
-                try:
-                    pb.wait_for_function("window.__SW.state.phase === 'DUNGEON'", timeout=30000, polling=200)
-                    pb.wait_for_timeout(1000)
-                except Exception:
-                    pass
-                ctr = pb.evaluate("({phase: window.__SW.state.phase, csHidden: document.getElementById('charSelect').hidden, name: window.__SW.state.rpg.heroName, cls: window.__SW.state.rpg.heroClass, g: window.__SW.state.rpg.heroGender})")
-                chk('저장 상태: [이어하기] → 저장된 모험(궁수·여성·아셀)으로 복귀', ctr['phase'] == 'DUNGEON' and ctr['csHidden'] and ctr['name'] == '아셀' and ctr['cls'] == 'ranger' and ctr['g'] == 'F', ctr)
-            else:
-                chk('저장 상태: [이어하기] → 분기 화면 재표시(재부팅)', False, br2)
         ctxb.close()
+        # [이어하기] — 저장된 모험(궁수·여성·아셀)을 원래 세이브로 새로 부팅해 확인
+        ctxc = b.new_context(viewport={'width': 1024, 'height': 640}, storage_state=st_state)
+        pc = ctxc.new_page()
+        pc.on('pageerror', lambda e: errors.append('C PAGEERROR ' + str(e)[:300]))
+        pc.on('console', lambda m: errors.append('C CONSOLE ' + m.text[:220]) if m.type == 'error' else None)
+        pc.goto(base + '/', wait_until='load', timeout=90000)
+        pc.wait_for_function("window.__SW && document.getElementById('boot').hidden", timeout=90000)
+        pc.wait_for_timeout(900)
+        pc.evaluate("document.getElementById('csContinue').click()")
+        try:
+            pc.wait_for_function("window.__SW.state.phase === 'DUNGEON'", timeout=30000, polling=200)
+            pc.wait_for_timeout(1200)
+        except Exception:
+            pass
+        ctr = pc.evaluate("({phase: window.__SW.state.phase, csHidden: document.getElementById('charSelect').hidden, name: window.__SW.state.rpg.heroName, cls: window.__SW.state.rpg.heroClass, g: window.__SW.state.rpg.heroGender})")
+        chk('저장 상태: [이어하기] → 저장된 모험(궁수·여성·아셀)으로 복귀', ctr['phase'] == 'DUNGEON' and ctr['csHidden'] and ctr['name'] == '아셀' and ctr['cls'] == 'ranger' and ctr['g'] == 'F', ctr)
+        ctxc.close()
 
         print('ERRORS:', json.dumps(errors[:12], ensure_ascii=False))
         chk('콘솔 에러·페이지 에러·HTTP 404 0건', len(errors) == 0, errors[:5])

@@ -97,7 +97,11 @@ def main():
         pg.evaluate("document.querySelector('.cs-gbtn[data-gender=F]').click()")
         pg.wait_for_timeout(150)
         pg.evaluate("() => { const i=document.getElementById('csNameInput'); i.value='린'; i.dispatchEvent(new Event('input',{bubbles:true})); }")
-        pg.wait_for_timeout(800)
+        try:
+            pg.wait_for_function("(() => { const on=document.querySelector('#charSelect .cs-hero-img.is-on'); return !!on && on.currentSrc.endsWith('hero-ranger-f-v2.webp') && on.naturalWidth > 0; })()", timeout=6000)
+        except Exception:
+            pass
+        pg.wait_for_timeout(650)
         sel = pg.evaluate("(() => { const s=window.__SW.state; const on=document.querySelector('#charSelect .cs-hero-img.is-on'); const cb=document.querySelector('.cs-class.is-on'); const gb=document.querySelector('.cs-gbtn.is-on'); return {cls:s.rpg.heroClass,g:s.rpg.heroGender,name:s.rpg.heroName,on: on? on.currentSrc.split('/').pop() : null, onClass: cb? cb.dataset.class:null, onGender: gb? gb.dataset.gender:null}; })()")
         chk('desktop: 직업·성별 전환 → 중앙 일러스트 교체(hero-ranger-f-v2.webp) + 이름 입력 반영', sel['cls'] == 'ranger' and sel['g'] == 'F' and sel['name'] == '린' and sel['on'] == 'hero-ranger-f-v2.webp' and sel['onClass'] == 'ranger' and sel['onGender'] == 'F', sel)
         pg.evaluate("document.getElementById('csStart').click()")
