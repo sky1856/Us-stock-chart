@@ -1,11 +1,24 @@
 // QA — darkchoco_astra_gpu_passes_v92.mjs 실배선 회귀 테스트(Node 전용 · THREE/renderer 모의 객체)
 // 커버: 플래그/저해상도 계산/G-buffer 필터 · 던전 한정 활성/마을 무개입 · 모바일·저사양·WebGL1 폴백 ·
 //       실제 4패스 호출 순서·합성 패스 토글 · 주기 머티리얼 체이닝/캐시키/원복 · 예외 시 즉시 폴백(무예외) ·
-//       컨텍스트 손실/복구 · dispose 자원 해제(중복 안전).
+//       컨텍스트 손실/복구 · dispose 자원 해제(중복 안전) · DOT #8017126266 장애 주입 8개(F1~F8).
+import { copyFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   createAstraGpuPasses, parseAstraGpuFlags, computeLowSize, shouldIncludeInGBuffer,
   patchAstraPeriodicMaterial, restoreAstraPeriodicMaterial, ASTRA_GPU_PASSES_ID,
 } from '../src/dungeon/darkchoco_astra_gpu_passes_v92.mjs';
+
+/** 실제 vendored THREE r169 ESM 을 Node 로 불러오기(.js → 임시 .mjs 복사 후 동적 import). */
+async function loadVendoredThree169() {
+  const src = new URL('../vendor/three/three.module.min.js', import.meta.url);
+  const dir = mkdtempSync(join(tmpdir(), 'astra92-r169-'));
+  const dst = join(dir, 'three.module.min.mjs');
+  copyFileSync(src, dst);
+  return import(pathToFileURL(dst).href);
+}
 
 let passCount = 0;
 const results = [];
@@ -59,25 +72,37 @@ function makeFakeRenderer(T, opt = {}) {
   const gl = {
     FRAMEBUFFER: 36160, FRAMEBUFFER_COMPLETE: 36053, MAX_TEXTURE_SIZE: 4096,
     FRAGMENT_SHADER: 35632, HIGH_FLOAT: 36338,
-    getParameter(p) { return p === 4096 ? 8192 : 0; },
-    getShaderPrecisionFormat() { return { precision: 23 }; },
+    __paramCalls: 0, __precisionCalls: 0, __fboCalls: 0,
+    getParameter(p) { this.__paramCalls += 1; return p === 4096 ? 8192 : 0; },
+    getShaderPrecisionFormat() { this.__precisionCalls += 1; return { precision: 23 }; },
     getExtension(name) { return name === 'EXT_color_buffer_float' ? (opt.noFloatExt ? null : {}) : null; },
-    checkFramebufferStatus() { return opt.incomplete ? 36054 : 36053; },
+    checkFramebufferStatus() {
+      this.__fboCalls += 1;
+      if (opt.fboThrowOnCall && this.__fboCalls === opt.fboThrowOnCall) throw new Error('synthetic checkFramebufferStatus failure');
+      return opt.incomplete ? 36054 : 36053;
+    },
     isContextLost() { return !!opt.contextLostLocal; },
   };
-  let currentTarget = null;
+  let currentTarget = null, currentFace = 0, currentMip = 0;
   const renderer = {
     capabilities: { isWebGL2: opt.webgl2 !== false },
     shadowMap: { autoUpdate: true },
     autoClear: true,
     info: { memory: { textures: 0, geometries: 0 } },
+    debug: opt.debug || undefined,
     getContext() { return gl; },
     getDrawingBufferSize(v) { v.x = opt.w || 640; v.y = opt.h || 400; return v; },
     getRenderTarget() { return currentTarget; },
-    setRenderTarget(rt) { currentTarget = rt; },
+    getActiveCubeFace() { return currentFace; },
+    getActiveMipmapLevel() { return currentMip; },
+    setRenderTarget(rt, face, mip) { currentTarget = rt; currentFace = face || 0; currentMip = mip || 0; },
     render(scene, camera) {
-      renderer.calls.push({ scene: scene && scene.__kind ? scene.__kind : 'scene', override: !!(scene && scene.overrideMaterial), target: currentTarget });
+      const m = scene && scene.children && scene.children[0] && scene.children[0].material ? scene.children[0].material : null;
+      const matName = m && m.name ? String(m.name) : '';
+      renderer.calls.push({ scene: scene && scene.__kind ? scene.__kind : 'scene', override: !!(scene && scene.overrideMaterial), target: currentTarget, material: matName });
+      if (typeof opt.onRender === 'function') opt.onRender(scene, camera, renderer);
       if (opt.throwOnRenderCall && renderer.calls.length === opt.throwOnRenderCall) throw new Error('synthetic render failure');
+      if (opt.throwOnMaterials && opt.throwOnMaterials.indexOf(matName) >= 0) throw new Error('synthetic material render failure: ' + matName);
     },
     calls: [],
     setClearColor() {}, getClearColor() { return new T.Color(0); }, getClearAlpha() { return 1; },
@@ -295,5 +320,264 @@ check(shouldIncludeInGBuffer({ isMesh: true, visible: true, userData: { astraNoG
   A6.dispose();
 }
 
-results.push('PASS ' + passCount + ' checks · ' + ASTRA_GPU_PASSES_ID + ' wiring/fallback/dispose');
+/* ── 5. DOT #8017126266 장애 주입 8개 반례 회귀 단언 (F1~F8) ────────── */
+
+// [F1] initResources 중 두 번째 ShaderMaterial 생성 예외 → 이미 생성된 DepthTexture·RT4·PlaneGeometry·ShaderMaterial
+//      7개 rollback dispose 정확히 1회(adapter.dispose() 후에도 중복 0).
+{
+  const T = makeFakeTHREE();
+  const renderer = makeFakeRenderer(T, {});
+  const scene = makeScene(T);
+  const cam = makeCamera();
+  const rts = [], depths = [], geos = [], mats = [];
+  const BaseRT = T.WebGLRenderTarget, BaseDT = T.DepthTexture, BaseGeo = T.PlaneGeometry, BaseSM = T.ShaderMaterial;
+  T.WebGLRenderTarget = class extends BaseRT { constructor(...a) { super(...a); rts.push(this); } };
+  T.DepthTexture = class extends BaseDT { constructor(...a) { super(...a); depths.push(this); } };
+  T.PlaneGeometry = class extends BaseGeo { constructor(...a) { super(...a); geos.push(this); } };
+  let smCalls = 0;
+  T.ShaderMaterial = class extends BaseSM {
+    constructor(...a) {
+      smCalls += 1;
+      if (smCalls === 2) throw new Error('synthetic second ShaderMaterial failure');
+      super(...a); mats.push(this);
+    }
+  };
+  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '' });
+  const pass = A.createComposerPass();
+  const rep = A.prepare(scene, cam, 'crypt');
+  const created = [...depths, ...rts, ...geos, ...mats];
+  check(rep === false, 'F1 init throw → prepare false');
+  check(created.length === 7, 'F1 partial creation count = 7 (got ' + created.length + ')');
+  check(created.every((o) => o.__disposed === 1), 'F1 rollback disposed each exactly once');
+  check(A.debug().sizes === null && A.debug().permanentReason === 'init-throw', 'F1 no res, init-throw recorded');
+  check(pass.enabled === false, 'F1 pass stays disabled');
+  A.dispose();
+  check(created.every((o) => o.__disposed === 1), 'F1 adapter.dispose does not double-dispose (still 1)');
+}
+
+// [F2] SSR checkFramebufferStatus(4번째 호출) throw → host RT 복원(폐기된 rtSSR 잔류 금지) + rtSSR 1회 해제 + SSR만 비활성.
+{
+  const T = makeFakeTHREE();
+  const renderer = makeFakeRenderer(T, { fboThrowOnCall: 4 });
+  const scene = makeScene(T);
+  const cam = makeCamera();
+  const rts = [];
+  const BaseRT = T.WebGLRenderTarget;
+  T.WebGLRenderTarget = class extends BaseRT { constructor(...a) { super(...a); rts.push(this); } };
+  const hostRT = { name: 'host_rt' };
+  renderer.setRenderTarget(hostRT);
+  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '' });
+  const ok = A.prepare(scene, cam, 'crypt');
+  const d = A.debug();
+  const ssrRT = rts.find((rt) => rt.texture && rt.texture.name === 'astra92_low_ssr');
+  check(ok === true, 'F2 SSR check throw → AO/Volume active');
+  check(!!ssrRT && ssrRT.__disposed === 1, 'F2 SSR RT disposed exactly once');
+  check(renderer.getRenderTarget() === hostRT, 'F2 host RT restored (not disposed rtSSR)');
+  check(d.ssrAvailable === false && d.stats.ssrRenders === 0, 'F2 SSR disabled only');
+  check(d.stats.aoRenders === 1 && d.stats.volumeRenders === 1 && d.stats.activeFrames === 1, 'F2 AO/Volume still ran');
+  check(renderer.calls.every((c) => c.target !== ssrRT), 'F2 no render issued to disposed SSR RT');
+  let threw = false;
+  try { renderer.setRenderTarget(null); renderer.render(scene, cam); } catch (e) { threw = true; }
+  check(threw === false, 'F2 same renderer renders normally after SSR failure');
+  A.dispose();
+  check(ssrRT.__disposed === 1, 'F2 SSR RT still disposed once after dispose()');
+  check(rts.filter((rt) => rt !== ssrRT).every((rt) => rt.__disposed === 1), 'F2 main RTs disposed once on dispose');
+}
+
+const THREE169 = await loadVendoredThree169();
+
+// [F3] 컴파일 전 연속 patch 2회 → 두 번째 거부(already-patched), restore 후 원래 hook/캐시키 복구, 외부 소유 변경 존중.
+{
+  const mat = new THREE169.MeshStandardMaterial({ color: 0x808080 });
+  mat.userData.dcSplat = true;
+  const priorHook = mat.onBeforeCompile;
+  const priorKey = mat.customProgramCacheKey;
+  check(Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') === false, 'F3 r169 starts without own cache key');
+  const r1 = patchAstraPeriodicMaterial(mat, {});
+  check(r1.ok === true, 'F3 first patch ok');
+  const r2 = patchAstraPeriodicMaterial(mat, {});
+  check(r2.ok === false && r2.reason === 'already-patched', 'F3 second patch before compile rejected');
+  check(mat.onBeforeCompile !== priorHook, 'F3 hook installed');
+  const shader = { fragmentShader: '#include <common>\nvarying vec3 vSplatPosW;\n#include <color_fragment>\n#include <roughnessmap_fragment>', vertexShader: '' };
+  mat.onBeforeCompile(shader, {});
+  check(r1.record.compiles === 1 && r1.record.patched === true, 'F3 compiled once');
+  check(shader.fragmentShader.indexOf('ASTRA_PERIODIC_MATERIAL_V92') >= 0, 'F3 GLSL injected');
+  check(restoreAstraPeriodicMaterial(r1.record) === true, 'F3 restore ok');
+  check(mat.onBeforeCompile === priorHook, 'F3 original hook restored (prototype)');
+  check(mat.customProgramCacheKey === priorKey, 'F3 original cache key restored (prototype)');
+  check(!mat.userData.astraPeriodicV92, 'F3 userData marker removed');
+  check(restoreAstraPeriodicMaterial(r1.record) === false, 'F3 second restore false');
+  // 외부 소유 변경 존중: patch 후 외부에서 hook/캐시키 교체 → restore 가 덮어쓰지 않음
+  const r3 = patchAstraPeriodicMaterial(mat, {});
+  check(r3.ok === true, 'F3 repatch after restore ok');
+  const externalHook = function externalHook() {};
+  const externalKey = () => 'external-key';
+  mat.onBeforeCompile = externalHook;
+  mat.customProgramCacheKey = externalKey;
+  restoreAstraPeriodicMaterial(r3.record);
+  check(mat.onBeforeCompile === externalHook, 'F3 external hook preserved on restore');
+  check(mat.customProgramCacheKey === externalKey, 'F3 external cache key preserved on restore');
+  check(!mat.userData.astraPeriodicV92, 'F3 marker removed on external-hook restore');
+}
+
+// [F4] record.mat 원형 참조 → JSON.stringify(mat.userData) / 실제 r169 mat.clone() 안전(직렬화 가능한 진단만).
+{
+  const mat = new THREE169.MeshStandardMaterial();
+  mat.userData.dcSplat = true;
+  const r = patchAstraPeriodicMaterial(mat, {});
+  check(r.ok === true, 'F4 patch ok');
+  let jsonOk = true, json = '';
+  try { json = JSON.stringify(mat.userData); } catch (e) { jsonOk = false; }
+  check(jsonOk, 'F4 JSON.stringify(mat.userData) does not throw');
+  const parsed = JSON.parse(json);
+  const marker = parsed.astraPeriodicV92 || {};
+  check(Object.keys(marker).sort().join(',') === 'compiles,installed,token,version', 'F4 userData holds only serializable diagnostics (' + Object.keys(marker).sort().join(',') + ')');
+  let clone = null, cloneErr = null;
+  try { clone = mat.clone(); } catch (e) { cloneErr = e; }
+  check(!cloneErr && !!clone, 'F4 real r169 mat.clone() succeeds' + (cloneErr ? (' (' + cloneErr.message + ')') : ''));
+  check(clone.userData.astraPeriodicV92 && clone.userData.astraPeriodicV92.token === r.token, 'F4 clone copies diagnostic marker');
+  check(patchAstraPeriodicMaterial(clone, {}).ok === false, 'F4 cloned marker rejects double patch');
+  restoreAstraPeriodicMaterial(r.record);
+  check(!mat.userData.astraPeriodicV92, 'F4 original marker removed');
+  check(!!clone.userData.astraPeriodicV92, 'F4 clone untouched');
+}
+
+// [F5] composer OFF(또는 canUseComposer 예외) → 같은 프레임 periodic 패치 즉시 해제(fail-closed) + 마을 비활성 시 RT 해제 + capability 캐싱.
+{
+  const T = makeFakeTHREE();
+  const renderer = makeFakeRenderer(T, {});
+  const gl = renderer.getContext();
+  const scene = makeScene(T);
+  const cam = makeCamera();
+  const floorMat = new T.ShaderMaterial({});
+  floorMat.isMeshStandardMaterial = true; floorMat.transparent = false; floorMat.userData = { dcSplat: true };
+  const priorHook = function priorFloorHook() {};
+  floorMat.onBeforeCompile = priorHook;
+  let composerOn = true;
+  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => composerOn, getFloorMaterial: () => floorMat }, { search: '' });
+  check(A.prepare(scene, cam, 'crypt') === true, 'F5 active with composer on');
+  check(!!floorMat.userData.astraPeriodicV92 && floorMat.onBeforeCompile !== priorHook, 'F5 periodic patched while active');
+  composerOn = false;
+  check(A.prepare(scene, cam, 'crypt') === false, 'F5 composer off → prepare false');
+  check(!floorMat.userData.astraPeriodicV92 && floorMat.onBeforeCompile === priorHook, 'F5 composer off → periodic released same frame');
+  check(A.debug().periodic.patched === false, 'F5 debug periodic off');
+  composerOn = true;
+  const Aerr = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => { throw new Error('composer probe throw'); }, getFloorMaterial: () => floorMat }, { search: '' });
+  check(Aerr.prepare(scene, cam, 'crypt') === false && !floorMat.userData.astraPeriodicV92, 'F5 canUseComposer throw → fail-closed');
+  Aerr.dispose();
+  check(A.debug().sizes !== null, 'F5 dungeon owns RTs');
+  check(A.prepare(scene, cam, 'village') === false, 'F5 village off');
+  check(A.debug().sizes === null, 'F5 village releases owned RTs');
+  A.prepare(scene, cam, 'crypt'); A.prepare(scene, cam, 'crypt');
+  check(gl.__paramCalls === 1 && gl.__precisionCalls === 1, 'F5 capability gl queries cached (' + gl.__paramCalls + '/' + gl.__precisionCalls + ')');
+  A.dispose();
+}
+
+// [F6] floor getter null → 이전 재질 patch 즉시 해제(패스는 계속 활성).
+{
+  const T = makeFakeTHREE();
+  const renderer = makeFakeRenderer(T, {});
+  const scene = makeScene(T);
+  const cam = makeCamera();
+  const floorMat = new T.ShaderMaterial({});
+  floorMat.isMeshStandardMaterial = true; floorMat.transparent = false; floorMat.userData = { dcSplat: true };
+  const priorHook = function priorFloorHook() {};
+  floorMat.onBeforeCompile = priorHook;
+  let floor = floorMat;
+  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floor }, { search: '' });
+  check(A.prepare(scene, cam, 'crypt') === true && !!floorMat.userData.astraPeriodicV92, 'F6 patched with floor material');
+  floor = null;
+  check(A.prepare(scene, cam, 'crypt') === true, 'F6 passes stay active when floor getter null');
+  check(!floorMat.userData.astraPeriodicV92 && floorMat.onBeforeCompile === priorHook, 'F6 previous material patch released');
+  check(A.debug().periodic.patched === false, 'F6 debug periodic off');
+  check(A.debug().stats.aoRenders === 2, 'F6 AO still rendered on same frame');
+  floor = floorMat;
+  check(A.prepare(scene, cam, 'crypt') === true && !!floorMat.userData.astraPeriodicV92, 'F6 re-patch when floor returns');
+  A.dispose();
+  check(!floorMat.userData.astraPeriodicV92 && floorMat.onBeforeCompile === priorHook, 'F6 dispose restores hook');
+}
+
+// [F7] 첫 render 호출 throw → prepare false + 당해 프레임 periodic 패치 즉시 원복 + pass 비활성 + host RT 복원 + 같은 renderer 정상 렌더.
+{
+  const T = makeFakeTHREE();
+  const renderer = makeFakeRenderer(T, { throwOnRenderCall: 1 });
+  const scene = makeScene(T);
+  const cam = makeCamera();
+  const floorMat = new T.ShaderMaterial({});
+  floorMat.isMeshStandardMaterial = true; floorMat.transparent = false; floorMat.userData = { dcSplat: true };
+  const priorHook = function priorFloorHook() {};
+  floorMat.onBeforeCompile = priorHook;
+  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floorMat }, { search: '' });
+  const pass = A.createComposerPass();
+  const hostRT = { name: 'host_rt' };
+  renderer.setRenderTarget(hostRT);
+  check(A.prepare(scene, cam, 'crypt') === false, 'F7 prepare false after render throw');
+  check(!floorMat.userData.astraPeriodicV92 && floorMat.onBeforeCompile === priorHook, 'F7 periodic released in same failing frame');
+  check(A.debug().periodic.patched === false, 'F7 debug periodic off in same frame');
+  check(pass.enabled === false && A.debug().active === false, 'F7 pass disabled');
+  check(A.debug().stats.fallbacks === 1 && A.debug().suspended === true && A.debug().failures === 1, 'F7 suspend recorded');
+  check(renderer.getRenderTarget() === hostRT, 'F7 host RT restored after render throw');
+  let threw = false;
+  try { renderer.setRenderTarget(null); renderer.render(scene, cam); } catch (e) { threw = true; }
+  check(threw === false, 'F7 same renderer renders normally after failure');
+  for (let i = 0; i < 300; i += 1) A.prepare(scene, cam, 'crypt');
+  check(A.prepare(scene, cam, 'crypt') === true, 'F7 resumes after suspend window');
+  check(A.debug().failures === 0, 'F7 consecutive failures reset on success');
+  check(!!floorMat.userData.astraPeriodicV92, 'F7 periodic re-patched on successful resume');
+  A.dispose();
+}
+
+// [F8] 합성 실패 + 복사 폴백마저 실패 → needsSwap=false(스왑 금지, stale writeBuffer 보호) + shader 컴파일/링크 진단 명시 감지.
+{
+  // (a) 합성·복사 모두 throw → needsSwap=false
+  const T = makeFakeTHREE();
+  const renderer = makeFakeRenderer(T, { throwOnMaterials: ['astra92_composite_material', 'astra92_copy_material'] });
+  const scene = makeScene(T);
+  const cam = makeCamera();
+  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '' });
+  const pass = A.createComposerPass();
+  check(A.prepare(scene, cam, 'crypt') === true, 'F8a prepare ok');
+  const read = { texture: { name: 'read' } }, write = { texture: { name: 'write' } };
+  pass.render(renderer, write, read);
+  check(pass.needsSwap === false, 'F8a composite+copy fail → needsSwap=false (swap-safe)');
+  check(pass.enabled === false && A.debug().active === false, 'F8a pass disabled after composite failure');
+  check(A.debug().stats.compositeCopies === 0 && A.debug().stats.fallbacks === 1 && A.debug().suspended === true, 'F8a failure suspend recorded');
+  let readBuf = read, writeBuf = write;
+  if (pass.needsSwap) { const t = readBuf; readBuf = writeBuf; writeBuf = t; }
+  check(readBuf === read && readBuf.texture.name === 'read', 'F8a current scene buffer preserved (stale write not swapped)');
+  A.dispose();
+
+  // (b) 합성만 throw → 복사 폴백 성공 + needsSwap=true
+  const r2 = makeFakeRenderer(T, { throwOnMaterials: ['astra92_composite_material'] });
+  const A2 = createAstraGpuPasses(T, r2, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '' });
+  const p2 = A2.createComposerPass();
+  check(A2.prepare(scene, cam, 'crypt') === true, 'F8b prepare ok');
+  p2.render(r2, write, read);
+  check(p2.needsSwap === true && A2.debug().stats.compositeCopies === 1 && p2.enabled === false, 'F8b copy fallback succeeds → swap allowed');
+  A2.dispose();
+
+  // (c) Three.js shader compile/link 오류는 render throw 가 아니라 renderer.debug.onShaderError 진단으로 온다 — 명시 감지 후 fail-closed.
+  let prevShaderErrCalls = 0;
+  const prevOnShaderError = function priorShaderError() { prevShaderErrCalls += 1; };
+  let injected = 0;
+  const r3 = makeFakeRenderer(T, {
+    debug: { checkShaderErrors: true, onShaderError: prevOnShaderError },
+    onRender: (s, c, rr) => {
+      const m = s && s.children && s.children[0] && s.children[0].material;
+      if (m && m.name === 'astra92_ao_material' && injected === 0) {
+        injected += 1;
+        rr.debug.onShaderError(rr.getContext(), { name: 'astra92_ao_material' }, null, null);
+      }
+    },
+  });
+  const A3 = createAstraGpuPasses(T, r3, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '' });
+  const p3 = A3.createComposerPass();
+  check(A3.prepare(scene, cam, 'crypt') === false, 'F8c shader diagnostic → prepare fail-closed');
+  check(p3.enabled === false && A3.debug().active === false && A3.debug().stats.fallbacks === 1, 'F8c pass disabled on shader diagnostic');
+  check(A3.debug().lastError && A3.debug().lastError.indexOf('shader-error') >= 0, 'F8c shader diagnostic captured in lastError');
+  check(prevShaderErrCalls === 1 && r3.debug.onShaderError === prevOnShaderError, 'F8c previous onShaderError hook preserved and restored');
+  A3.dispose();
+}
+
+results.push('PASS ' + passCount + ' checks · ' + ASTRA_GPU_PASSES_ID + ' wiring/fallback/dispose/faults(F1~F8)');
 console.log(results.join('\n'));

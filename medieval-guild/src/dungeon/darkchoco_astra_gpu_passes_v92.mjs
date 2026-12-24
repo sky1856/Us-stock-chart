@@ -73,6 +73,22 @@ const MEMORY_HIGH = 0.92;
 const MEMORY_LOW = 0.85;
 const MEMORY_CHECK_INTERVAL = 60;
 
+/** preview 표시 — SSR 재질/거칠기 마스크·AO 간접광 분리·Volume fog 대체 등 P1 계약은 아직 preview 수준. */
+export const ASTRA_GPU_PASSES_PREVIEW = true;
+
+/** 어댑터가 소유한 GPU 객체의 정확히 한 번 해제 보장(rollback·releaseResources 공용). */
+const DISPOSED_ONCE = new WeakSet();
+function disposeOnce(o) {
+  if (!o || typeof o.dispose !== 'function') return;
+  if (DISPOSED_ONCE.has(o)) return;
+  DISPOSED_ONCE.add(o);
+  try { o.dispose(); } catch (e) { /* noop */ }
+}
+
+/** 주기 머티리얼 소유 record — WeakMap(재질당 1개)로 분리하고 userData 에는 직렬화 가능한 진단만 남긴다. */
+const PERIODIC_RECORDS = new WeakMap();
+let PERIODIC_TOKEN_SEQ = 0;
+
 const isFiniteNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const V3 = (arr) => (Array.isArray(arr) && arr.length >= 3 ? arr : [0, 0, 0]);
@@ -201,7 +217,9 @@ export function shouldIncludeInGBuffer(obj) {
 export function patchAstraPeriodicMaterial(mat, opts) {
   const o = opts || {};
   if (!mat || typeof mat !== 'object' || mat.isMeshStandardMaterial !== true) return { ok: false, reason: 'not-standard-material' };
-  if (mat.userData && mat.userData.astraPeriodicV92 && mat.userData.astraPeriodicV92.patched === true) return { ok: false, reason: 'already-patched' };
+  // 설치 시점에 소유 확정(WeakMap + userData token) — 컴파일 전 연속 patch 2회도 두 번째를 거부한다.
+  if (PERIODIC_RECORDS.has(mat)) return { ok: false, reason: 'already-patched' };
+  if (mat.userData && mat.userData.astraPeriodicV92 && mat.userData.astraPeriodicV92.installed === true) return { ok: false, reason: 'already-patched' };
   if (mat.transparent === true) return { ok: false, reason: 'transparent' };
   // UV 계약: vSplatPosW(월드 xz)를 가진 던전 스플랫 바닥만 패치한다. 그 외(UV 미검증) 재질은 기존 그대로.
   // (실제 SplatIBL.createTerrainSplatMaterial 은 userData.dcSplat 에 API 객체를 넣는다 — truthy 로 판정)
@@ -215,13 +233,18 @@ export function patchAstraPeriodicMaterial(mat, opts) {
   const seedU = (P.seed >>> 0);
   if (!(amount > 0)) return { ok: false, reason: 'amount-zero' };
 
+  const token = 'astra92p' + (++PERIODIC_TOKEN_SEQ);
   const priorOnBeforeCompile = mat.onBeforeCompile;
   const hadOwnKey = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey');
   const priorKey = mat.customProgramCacheKey;
   const uvExpr = `(vSplatPosW.xz * ${(+P.uvScale).toFixed(4)})`;
   const injectTag = '#include <roughnessmap_fragment>';
+  // userData 에는 직렬화 가능한 진단 값만 둔다(재질·함수·record 참조 금지 → r169 Material.clone() JSON 왕복 안전).
+  const marker = { version: 92, token, installed: true, compiles: 0 };
   const record = {
-    patched: false, mat, priorOnBeforeCompile, priorKey, hadOwnKey, compiles: 0, lastError: null,
+    token, installed: true, patched: false, restored: false, mat,
+    priorOnBeforeCompile, priorKey, hadOwnKey, onBefore: null, cacheKeyFn: null,
+    compiles: 0, lastError: null, marker,
     cacheKeySuffix: `|astraPeriodic92|o${octaves}|c${cellsX}x${cellsY}|a${Math.round(amount * 1000)}|s${seedU}`,
   };
   const onBefore = function astraPeriodicOnBeforeCompile(shader, rendererArg) {
@@ -237,33 +260,45 @@ export function patchAstraPeriodicMaterial(mat, opts) {
         fs = decl + fs.replace(injectTag, injectTag + inject);
         shader.fragmentShader = fs;
         record.compiles += 1; record.patched = true;
+        try { marker.compiles = record.compiles; } catch (e) { /* noop */ }
       }
     } catch (e) { record.lastError = String(e && e.message || e); }
   };
-  mat.onBeforeCompile = onBefore;
-  mat.customProgramCacheKey = function astraPeriodicCacheKey() {
+  const cacheKeyFn = function astraPeriodicCacheKey() {
     let base = '';
     try { if (typeof priorKey === 'function') base = String(priorKey.call(this) || ''); } catch (e) { base = ''; }
     return base + record.cacheKeySuffix;
   };
+  record.onBefore = onBefore;
+  record.cacheKeyFn = cacheKeyFn;
+  mat.onBeforeCompile = onBefore;
+  mat.customProgramCacheKey = cacheKeyFn;
   mat.userData = mat.userData && typeof mat.userData === 'object' ? mat.userData : {};
-  mat.userData.astraPeriodicV92 = record;
+  mat.userData.astraPeriodicV92 = marker;
+  PERIODIC_RECORDS.set(mat, record);
   try { mat.needsUpdate = true; } catch (e) { /* noop */ }
-  return { ok: true, record };
+  return { ok: true, record, token };
 }
 
-/** patchAstraPeriodicMaterial 이 심은 후크/캐시키/유니폼을 원상복구한다. */
+/** patchAstraPeriodicMaterial 이 심은 후크/캐시키/유니폼을 원상복구한다(외부 소유 변경은 존중). */
 export function restoreAstraPeriodicMaterial(record) {
   if (!record || record.restored) return false;
   record.restored = true;
   const mat = record.mat;
   if (!mat) return false;
-  try { mat.onBeforeCompile = record.priorOnBeforeCompile; } catch (e) { /* noop */ }
+  // 현재 후크/캐시키가 우리 설치본일 때만 원복한다 — 외부에서 교체했으면 건드리지 않는다.
+  try { if (mat.onBeforeCompile === record.onBefore) mat.onBeforeCompile = record.priorOnBeforeCompile; } catch (e) { /* noop */ }
   try {
-    if (record.hadOwnKey) mat.customProgramCacheKey = record.priorKey;
-    else if (mat && Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey')) delete mat.customProgramCacheKey;
+    if (mat.customProgramCacheKey === record.cacheKeyFn) {
+      if (record.hadOwnKey) mat.customProgramCacheKey = record.priorKey;
+      else if (Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey')) delete mat.customProgramCacheKey;
+    }
   } catch (e) { /* noop */ }
-  try { delete mat.userData.astraPeriodicV92; } catch (e) { /* noop */ }
+  try {
+    const marker = mat.userData && mat.userData.astraPeriodicV92;
+    if (marker && marker.token === record.token) delete mat.userData.astraPeriodicV92;
+  } catch (e) { /* noop */ }
+  try { if (PERIODIC_RECORDS.get(mat) === record) PERIODIC_RECORDS.delete(mat); } catch (e) { /* noop */ }
   try { mat.needsUpdate = true; } catch (e) { /* noop */ }
   return true;
 }
@@ -298,6 +333,14 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
   let lastError = null;
   let memorySuspended = false;
   let memoryCheckTick = 0;
+  let capsCachedReason;         // undefined=미검사 · null=지원 OK · string=미지원 사유 (매 프레임 gl 동기 조회 캐싱)
+  let periodicRecord = null;
+  let periodicMat = null;
+  let periodicSkippedFor = null;
+  let periodicSkipReason = null;
+  let lastTheme = null;
+  let activeNow = false;
+  let passList = [];
 
   // GPU 자원(지연 생성)
   let res = null;               // { rtGB, rtAO, rtVolume, rtSSR, ... materials, quadScene, quadCam, quadMesh, copyScene, copyMat ... }
@@ -313,19 +356,68 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
     compositeRenders: 0, compositeCopies: 0, fallbacks: 0, resizes: 0, suspendEvents: 0,
     periodicPatches: 0, periodicSkips: 0, contextLost: 0, contextRestored: 0,
   };
-  let periodicRecord = null;
-  let periodicMat = null;
-  let periodicSkippedFor = null;
-  let periodicSkipReason = null;
-  let lastTheme = null;
-  let activeNow = false;
-  let passList = [];
-
   const themeOf = () => { try { return H.getTheme ? H.getTheme() : null; } catch (e) { return null; } };
   const isMobile = () => { try { return H.isMobile ? !!H.isMobile() : false; } catch (e) { return false; } };
   const isLowEnd = () => { try { return H.isLowEnd ? !!H.isLowEnd() : false; } catch (e) { return false; } };
   const canUseComposer = () => { try { return H.canUseComposer ? !!H.canUseComposer() : true; } catch (e) { return false; } };
+  // canUseComposer 예외는 fail-closed(false) 이며, 주기 머티리얼도 같은 게이트를 따른다.
   const markError = (where, e) => { lastError = where + ':' + String(e && e.message || e); };
+
+  /* 렌더타깃 상태 캡처/복구 — 어떤 경로든 원래 RT(face/mip 포함)로 되돌린다. */
+  function captureRTState(rr) {
+    let rt = null, face = 0, mip = 0;
+    try { rt = rr && typeof rr.getRenderTarget === 'function' ? rr.getRenderTarget() : null; } catch (e) { rt = null; }
+    try { face = rr && typeof rr.getActiveCubeFace === 'function' ? (rr.getActiveCubeFace() || 0) : 0; } catch (e) { face = 0; }
+    try { mip = rr && typeof rr.getActiveMipmapLevel === 'function' ? (rr.getActiveMipmapLevel() || 0) : 0; } catch (e) { mip = 0; }
+    return { rt: rt || null, face: face || 0, mip: mip || 0 };
+  }
+  function restoreRTState(rr, st) {
+    if (!rr || typeof rr.setRenderTarget !== 'function') return;
+    const target = st && st.rt ? st.rt : null;
+    try {
+      if (st && (st.face || st.mip)) rr.setRenderTarget(target, st.face || 0, st.mip || 0);
+      else rr.setRenderTarget(target);
+    } catch (e) {
+      try { rr.setRenderTarget(null); } catch (e2) { /* noop */ }
+    }
+  }
+
+  /* Three.js 셰이더 컴파일/링크 오류는 일반 render throw 가 아니라 renderer.debug.onShaderError(또는 콘솔)로
+     진단될 수 있으므로, 우리 패스 렌더 구간 동안 onShaderError 를 가로채 명시적으로 감지한다. */
+  let diagCaptured = null;
+  let diagPrevOnShaderError = null;
+  let diagInstalled = false;
+  let diagTargetRenderer = null;
+  function beginShaderDiagnostics(rr) {
+    diagCaptured = null;
+    diagInstalled = false;
+    diagTargetRenderer = rr || null;
+    const dbg = rr && rr.debug;
+    if (!dbg || typeof dbg !== 'object') return false;
+    let prev;
+    try { prev = dbg.onShaderError; } catch (e) { return false; }
+    diagPrevOnShaderError = prev;
+    try {
+      dbg.onShaderError = function astraShaderError(glArg, program, vs, fs) {
+        diagCaptured = 'shader-error:' + (program && program.name ? String(program.name) : 'program');
+        try {
+          if (typeof prev === 'function') return prev.call(dbg, glArg, program, vs, fs);
+        } catch (e) { /* noop */ }
+        try { if (typeof console !== 'undefined' && console.error) console.error('[astra92] ' + diagCaptured); } catch (e2) { /* noop */ }
+      };
+      diagInstalled = true;
+      return true;
+    } catch (e) { diagInstalled = false; return false; }
+  }
+  function endShaderDiagnostics() {
+    if (diagInstalled) {
+      try { if (diagTargetRenderer && diagTargetRenderer.debug) diagTargetRenderer.debug.onShaderError = diagPrevOnShaderError; } catch (e) { /* noop */ }
+    }
+    diagInstalled = false;
+    diagTargetRenderer = null;
+    const v = diagCaptured; diagCaptured = null;
+    return v;
+  }
 
   function releasePeriodic(force) {
     if (periodicRecord) {
@@ -335,12 +427,20 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
     if (force) periodicSkippedFor = null;
   }
 
+  function periodicGateOpen(theme) {
+    if (disposed || contextLost) return false;
+    if (!DUNGEON_SET.has(theme) || !flags.enabled) return false;
+    if (isMobile() || (!flags.forced && isLowEnd())) return false;
+    if (permanentReason || suspendFrames > 0 || memorySuspended) return false;
+    if (!canUseComposer()) return false;
+    return true;
+  }
+
   function syncPeriodicMaterial(theme) {
-    if (disposed || contextLost) { releasePeriodic(false); return; }
-    // GPU 패스와 같은 게이트 — 마을/필드, 플래그 OFF, 모바일/iOS, 저사양(강제 제외), 영구 폴백이면 주기 머티리얼도 건드리지 않는다.
-    if (!DUNGEON_SET.has(theme) || !flags.enabled || isMobile() || (!flags.forced && isLowEnd()) || permanentReason || suspendFrames > 0 || memorySuspended) { releasePeriodic(true); return; }
+    // 모든 게이트/자원 확인이 끝난 뒤에만 호출된다. 게이트가 닫혀 있으면 즉시 원복(fail-closed).
+    if (!periodicGateOpen(theme)) { releasePeriodic(true); return; }
     const mat = (() => { try { return H.getFloorMaterial ? H.getFloorMaterial() : null; } catch (e) { return null; } })();
-    if (!mat) return;
+    if (!mat) { releasePeriodic(false); return; }   // floor getter null → 이전 재질 패치 즉시 해제
     if (mat === periodicMat && periodicRecord) return;
     if (mat === periodicSkippedFor) return;
     releasePeriodic(false);
@@ -356,28 +456,49 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
     else { stats.periodicSkips += 1; periodicSkippedFor = mat; periodicSkipReason = r.reason || 'skip'; }
   }
 
-  function checkCapabilities() {
+  function checkCapabilities(force) {
+    // 정적 능력 조회(getParameter/getShaderPrecisionFormat)는 첫 검사 후 캐싱 — 컨텍스트 복구/손실 시 무효화.
+    if (!force && capsCachedReason !== undefined) return capsCachedReason;
+    let reason = null;
     try {
-      if (!THREE || !renderer) return 'no-three-or-renderer';
-      const need = ['WebGLRenderTarget', 'DepthTexture', 'ShaderMaterial', 'MeshNormalMaterial', 'Mesh', 'PlaneGeometry', 'OrthographicCamera', 'Scene', 'Vector2', 'Vector3', 'Color'];
-      for (const k of need) if (!THREE[k]) return 'missing-three:' + k;
-      const caps = renderer.capabilities || {};
-      if (caps.isWebGL2 !== true) return 'webgl2-required';
-      const gl = typeof renderer.getContext === 'function' ? renderer.getContext() : null;
-      if (!gl) return 'no-gl';
-      if (typeof gl.isContextLost === 'function' && gl.isContextLost()) return 'context-lost';
-      const maxTex = typeof gl.getParameter === 'function' ? (gl.getParameter(gl.MAX_TEXTURE_SIZE) || 0) : 0;
-      if (!(maxTex >= 64)) return 'max-texture-too-small';
-      if (typeof gl.getShaderPrecisionFormat === 'function') {
-        const pf = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
-        if (!pf || !(pf.precision > 0)) return 'no-highp';
+      if (!THREE || !renderer) reason = 'no-three-or-renderer';
+      else {
+        const need = ['WebGLRenderTarget', 'DepthTexture', 'ShaderMaterial', 'MeshNormalMaterial', 'Mesh', 'PlaneGeometry', 'OrthographicCamera', 'Scene', 'Vector2', 'Vector3', 'Color'];
+        for (const k of need) if (!THREE[k]) { reason = 'missing-three:' + k; break; }
+        if (!reason) {
+          const caps = renderer.capabilities || {};
+          if (caps.isWebGL2 !== true) reason = 'webgl2-required';
+        }
+        if (!reason) {
+          const gl = typeof renderer.getContext === 'function' ? renderer.getContext() : null;
+          if (!gl) reason = 'no-gl';
+          else {
+            if (typeof gl.isContextLost === 'function' && gl.isContextLost()) reason = 'context-lost';
+            if (!reason) {
+              const maxTex = typeof gl.getParameter === 'function' ? (gl.getParameter(gl.MAX_TEXTURE_SIZE) || 0) : 0;
+              if (!(maxTex >= 64)) reason = 'max-texture-too-small';
+            }
+            if (!reason && typeof gl.getShaderPrecisionFormat === 'function') {
+              const pf = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
+              if (!pf || !(pf.precision > 0)) reason = 'no-highp';
+            }
+          }
+        }
+        if (!reason && typeof renderer.getDrawingBufferSize !== 'function') reason = 'no-drawingbuffer-size';
       }
-      if (typeof renderer.getDrawingBufferSize !== 'function') return 'no-drawingbuffer-size';
-      return null;
-    } catch (e) { markError('caps', e); return 'caps-throw'; }
+    } catch (e) { markError('caps', e); reason = 'caps-throw'; }
+    if (reason !== 'context-lost') capsCachedReason = reason;
+    return reason;
   }
 
   function initResources() {
+    // 부분 생성 소유 목록 — 생성 직후 등록하고, res 로 이관(transferred) 전 예외가 나면 정확히 한 번씩 rollback dispose.
+    const owned = [];
+    let hostState = null;
+    let transferred = false;
+    const own = (o) => { if (o) owned.push(o); return o; };
+    const disown = (o) => { const i = owned.indexOf(o); if (i >= 0) owned.splice(i, 1); disposeOnce(o); };
+    const rollback = () => { for (const o of owned.slice()) disposeOnce(o); owned.length = 0; };
     try {
       const tmp = new THREE.Vector2(1, 1);
       renderer.getDrawingBufferSize(tmp);
@@ -395,28 +516,29 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
       gbW = gw; gbH = gh; rtW = w; rtH = h;
 
       const gl = renderer.getContext();
-      const depthTex = new THREE.DepthTexture(gbW, gbH);
+      hostState = captureRTState(renderer);
+      const depthTex = own(new THREE.DepthTexture(gbW, gbH));
       depthTex.format = THREE.DepthFormat !== undefined ? THREE.DepthFormat : depthTex.format;
       if (THREE.UnsignedIntType !== undefined) depthTex.type = THREE.UnsignedIntType;
       depthTex.minFilter = THREE.NearestFilter; depthTex.magFilter = THREE.NearestFilter;
       depthTex.generateMipmaps = false;
       depthTex.name = 'astra92_gb_depth';
 
-      const rtGB = new THREE.WebGLRenderTarget(gbW, gbH, {
+      const rtGB = own(new THREE.WebGLRenderTarget(gbW, gbH, {
         minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
         format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
         depthBuffer: true, stencilBuffer: false, generateMipmaps: false,
-      });
+      }));
       rtGB.texture.name = 'astra92_gb_normal';
       if (THREE.NoColorSpace !== undefined) rtGB.texture.colorSpace = THREE.NoColorSpace;
       rtGB.depthTexture = depthTex;
 
       const mkLowRT = (name, w2, h2, type) => {
-        const rt = new THREE.WebGLRenderTarget(Math.max(1, w2), Math.max(1, h2), {
+        const rt = own(new THREE.WebGLRenderTarget(Math.max(1, w2), Math.max(1, h2), {
           minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
           format: THREE.RGBAFormat, type: type || THREE.UnsignedByteType,
           depthBuffer: false, stencilBuffer: false, generateMipmaps: false,
-        });
+        }));
         rt.texture.name = name;
         if (THREE.NoColorSpace !== undefined) rt.texture.colorSpace = THREE.NoColorSpace;
         return rt;
@@ -424,8 +546,7 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
       const rtAO = mkLowRT('astra92_low_ao', lowAO.w, lowAO.h, THREE.UnsignedByteType);
       const rtVolume = mkLowRT('astra92_low_volume', lowVol.w, lowVol.h, THREE.UnsignedByteType);
 
-      // FBO 완결성 검사(주 타깃) — 하나라도 불완전하면 전체 비활성(폴백)
-      const prevRT = renderer.getRenderTarget ? renderer.getRenderTarget() : null;
+      // FBO 완결성 검사(주 타깃) — 하나라도 불완전하면 전체 비활성(폴백). 모든 경로에서 원래 RT 상태 복구.
       let fboOK = true, fboStatus = 0;
       try {
         for (const rt of [rtGB, rtAO, rtVolume]) {
@@ -433,29 +554,44 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
           fboStatus = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
           if (fboStatus !== gl.FRAMEBUFFER_COMPLETE) { fboOK = false; break; }
         }
-      } finally { try { renderer.setRenderTarget(prevRT || null); } catch (e) { /* noop */ } }
+      } finally { restoreRTState(renderer, hostState); }
       if (!fboOK) {
-        for (const rt of [rtGB, rtAO, rtVolume]) { try { rt.dispose(); } catch (e) { /* noop */ } }
-        try { depthTex.dispose(); } catch (e) { /* noop */ }
+        rollback();
         return { ok: false, reason: 'fbo-incomplete:' + fboStatus };
       }
 
-      // SSR 은 RGBA32F + EXT_color_buffer_float 필수(계약). 불가하면 SSR 만 끄고 나머지 유지.
+      // SSR 은 RGBA32F + EXT_color_buffer_float 필수(계약). 불가/실패하면 SSR 만 끄고 나머지 유지.
+      // checkFramebufferStatus 가 throw 해도 finally 로 host RT 를 반드시 복구하고 후보 RT 는 1회만 해제한다.
       let rtSSR = null; ssrAvailable = false;
       try {
         const hasFloat = typeof gl.getExtension === 'function' && !!gl.getExtension('EXT_color_buffer_float');
         if (hasFloat) {
           const lowSSR = computeLowSize(gbW, gbH, lowSSRTier.scale || 0.5, lowSSRTier.maxPixels || 262144);
-          rtSSR = mkLowRT('astra92_low_ssr', lowSSR.w, lowSSR.h, THREE.FloatType);
-          renderer.setRenderTarget(rtSSR);
-          const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
-          try { renderer.setRenderTarget(prevRT || null); } catch (e) { /* noop */ }
-          if (st === gl.FRAMEBUFFER_COMPLETE) ssrAvailable = true;
-          else { try { rtSSR.dispose(); } catch (e) { /* noop */ } rtSSR = null; }
+          let candidate = null;
+          try {
+            candidate = own(mkLowRT('astra92_low_ssr', lowSSR.w, lowSSR.h, THREE.FloatType));
+            let complete = false;
+            try {
+              renderer.setRenderTarget(candidate);
+              complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+            } finally {
+              restoreRTState(renderer, hostState);
+            }
+            if (complete) { rtSSR = candidate; ssrAvailable = true; }
+            else { disown(candidate); candidate = null; }
+          } catch (eSSR) {
+            if (candidate) { disown(candidate); candidate = null; }
+            rtSSR = null; ssrAvailable = false;
+            markError('ssr-init', eSSR);
+          }
         }
-      } catch (e) { if (rtSSR) { try { rtSSR.dispose(); } catch (e2) { /* noop */ } } rtSSR = null; ssrAvailable = false; }
+      } catch (e) {
+        rtSSR = null; ssrAvailable = false;
+        markError('ssr-init', e);
+        restoreRTState(renderer, hostState);
+      }
 
-      const quadGeo = new THREE.PlaneGeometry(2, 2);
+      const quadGeo = own(new THREE.PlaneGeometry(2, 2));
       quadGeo.name = 'astra92_fullscreen_quad';
       const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
       const quadScene = new THREE.Scene();
@@ -468,7 +604,7 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
       const volTier = VOLUME_TIERS[tiers.volume] || VOLUME_TIERS.pc;
       const ssrTier = SSR_TIERS[tiers.ssr] || SSR_TIERS.pc;
 
-      const aoMat = new THREE.ShaderMaterial(Object.assign({
+      const aoMat = own(new THREE.ShaderMaterial(Object.assign({
         name: 'astra92_ao_material', glslVersion: THREE.GLSL3, defines: { ASTRA_AO_TAPS: aoTier.taps },
         vertexShader: AO_VERTEX, fragmentShader: AO_FRAGMENT,
         uniforms: {
@@ -477,9 +613,9 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
           uRadius: { value: preset.ao.radius }, uPixelRadius: { value: Math.min(preset.ao.pixelRadius, aoTier.maxPixelRadius) },
           uBias: { value: preset.ao.bias }, uStrength: { value: preset.ao.strength },
         },
-      }, noBlend));
+      }, noBlend)));
 
-      const volumeMat = new THREE.ShaderMaterial(Object.assign({
+      const volumeMat = own(new THREE.ShaderMaterial(Object.assign({
         name: 'astra92_volume_material', glslVersion: THREE.GLSL3, defines: { ASTRA_VOLUME_STEPS: volTier.steps },
         vertexShader: AO_VERTEX, fragmentShader: VOLUME_FRAGMENT,
         uniforms: {
@@ -489,9 +625,9 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
           uLightPosition: { value: new THREE.Vector3(0, 0, 0) }, uLightSource: { value: new THREE.Vector3(...V3(preset.volume.lightSource)) },
           uLightRadius: { value: preset.volume.lightRadius },
         },
-      }, noBlend));
+      }, noBlend)));
 
-      const ssrMat = new THREE.ShaderMaterial(Object.assign({
+      const ssrMat = own(new THREE.ShaderMaterial(Object.assign({
         name: 'astra92_ssr_material', glslVersion: THREE.GLSL3, defines: { ASTRA_SSR_STEPS: ssrTier.steps || 16 },
         vertexShader: AO_VERTEX, fragmentShader: SSR_FRAGMENT,
         uniforms: {
@@ -500,9 +636,9 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
           uStep: { value: preset.ssr.step }, uThickness: { value: preset.ssr.thickness }, uSurfaceJump: { value: preset.ssr.surfaceJump },
           uMaxDistance: { value: preset.ssr.maxDistance }, uOriginBias: { value: preset.ssr.originBias },
         },
-      }, noBlend));
+      }, noBlend)));
 
-      const compositeMat = new THREE.ShaderMaterial(Object.assign({
+      const compositeMat = own(new THREE.ShaderMaterial(Object.assign({
         name: 'astra92_composite_material', glslVersion: THREE.GLSL3,
         vertexShader: ASTRA_GPU_COMPOSITE_VERTEX, fragmentShader: ASTRA_GPU_COMPOSITE_FRAGMENT,
         uniforms: {
@@ -513,17 +649,17 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
           uAOFullDepth: { value: null }, uAOFullNormal: { value: null }, uLowAO: { value: null }, uAOInverseProjection: { value: null },
           uFullDepth: { value: null }, uLowVolume: { value: null }, uUpsampleInverseProjection: { value: null },
         },
-      }, noBlend));
+      }, noBlend)));
 
-      const normalMat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide !== undefined ? THREE.DoubleSide : 0 });
+      const normalMat = own(new THREE.MeshNormalMaterial({ side: THREE.DoubleSide !== undefined ? THREE.DoubleSide : 0 }));
       normalMat.name = 'astra92_gbuffer_normal_override';
       normalMat.depthTest = true; normalMat.depthWrite = true;
       if ('toneMapped' in normalMat) normalMat.toneMapped = false;
 
-      const copyMat = new THREE.ShaderMaterial({
+      const copyMat = own(new THREE.ShaderMaterial({
         name: 'astra92_copy_material', vertexShader: COPY_VERTEX, fragmentShader: COPY_FRAGMENT,
         uniforms: { tDiffuse: { value: null } }, depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false, fog: false,
-      });
+      }));
       const copyScene = new THREE.Scene();
       const copyMesh = new THREE.Mesh(quadGeo, copyMat);
       copyMesh.frustumCulled = false;
@@ -534,11 +670,14 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
         quadGeo, quadCam, quadScene, quadMesh, aoMat, volumeMat, ssrMat, compositeMat, normalMat, copyMat, copyScene,
         lowW, lowH,
       };
+      transferred = true;
+      owned.length = 0;   // 소유권이 res 로 이관됨 — rollback 대상에서 제외(이후 releaseResources 가 1회 해제)
       stats.resizes += 1;
       return { ok: true };
     } catch (e) {
       markError('initResources', e);
-      try { releaseResources(); } catch (e2) { /* noop */ }
+      if (hostState) restoreRTState(renderer, hostState);
+      if (!transferred) rollback(); else releaseResources();
       return { ok: false, reason: 'init-throw' };
     }
   }
@@ -546,12 +685,11 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
   function releaseResources() {
     const r = res; res = null; ssrAvailable = false;
     if (!r) return;
-    const kill = (o) => { try { if (o && typeof o.dispose === 'function') o.dispose(); } catch (e) { /* noop */ } };
-    // 머티리얼 → 렌더타깃 → 깊이 텍스처 → 지오메트리 순
-    for (const m of [r.aoMat, r.volumeMat, r.ssrMat, r.compositeMat, r.normalMat, r.copyMat]) kill(m);
-    for (const rt of [r.rtGB, r.rtAO, r.rtVolume, r.rtSSR]) kill(rt);
-    kill(r.depthTex);
-    kill(r.quadGeo);
+    // 머티리얼 → 렌더타깃 → 깊이 텍스처 → 지오메트리 순, 각 객체 정확히 1회만 해제(disposeOnce).
+    for (const m of [r.aoMat, r.volumeMat, r.ssrMat, r.compositeMat, r.normalMat, r.copyMat]) disposeOnce(m);
+    for (const rt of [r.rtGB, r.rtAO, r.rtVolume, r.rtSSR]) disposeOnce(rt);
+    disposeOnce(r.depthTex);
+    disposeOnce(r.quadGeo);
     try { if (r.quadScene && r.quadScene.clear) r.quadScene.clear(); } catch (e) { /* noop */ }
     try { if (r.copyScene && r.copyScene.clear) r.copyScene.clear(); } catch (e) { /* noop */ }
     passList = passList.filter((p) => p && !p.__astraDead);
@@ -564,6 +702,7 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
     suspendFrames = Math.max(suspendFrames, frames == null ? SUSPEND_FRAMES : frames);
     stats.suspendEvents += 1;
     activeNow = false;
+    releasePeriodic(true);   // 실패한 같은 프레임에 주기 패치 즉시 원복(fail-closed)
     for (const p of passList) { try { p.enabled = false; } catch (e2) { /* noop */ } }
     if (failures >= MAX_FAILURES) { permanentReason = 'failures:' + (lastError || where); try { releaseResources(); } catch (e3) { /* noop */ } }
   }
@@ -601,7 +740,7 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
     const hidden = [];
     const prevOverride = scene.overrideMaterial;
     const prevAutoClear = renderer.autoClear;
-    const prevTarget = renderer.getRenderTarget ? renderer.getRenderTarget() : null;
+    const prevRTState = captureRTState(renderer);
     let prevClearColor = null, prevClearAlpha = 1;
     let shadowAuto = null;
     try {
@@ -626,7 +765,7 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
       try { renderer.autoClear = prevAutoClear; } catch (e) { /* noop */ }
       try { if (shadowAuto !== null) renderer.shadowMap.autoUpdate = shadowAuto; } catch (e) { /* noop */ }
       try { if (prevClearColor && typeof renderer.setClearColor === 'function') renderer.setClearColor(prevClearColor, prevClearAlpha); } catch (e) { /* noop */ }
-      try { renderer.setRenderTarget(prevTarget || null); } catch (e) { /* noop */ }
+      restoreRTState(renderer, prevRTState);
     }
   }
 
@@ -697,59 +836,77 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
     stats.frames += 1;
     const theme = themeArg !== undefined ? themeArg : themeOf();
     lastTheme = theme;
-    const wasActive = activeNow;
     activeNow = false;
+    const hostRTState = captureRTState(renderer);
 
     try {
-      if (contextLost) { setPassesEnabled(false); return false; }
-      // 주기 머티리얼은 테마·플래그만 맞으면 렌더 패스와 별개로 바닥 재질에 유지/원복한다.
-      syncPeriodicMaterial(theme);
-      if (!flags.enabled) { setPassesEnabled(false); return false; }
-      if (isMobile()) { setPassesEnabled(false); return false; }
-      if (!flags.forced && isLowEnd()) { setPassesEnabled(false); return false; }
-      if (permanentReason) { setPassesEnabled(false); return false; }
-      if (!DUNGEON_SET.has(theme)) { setPassesEnabled(false); return false; }
-      if (!canUseComposer()) { setPassesEnabled(false); return false; }
-      if (suspendFrames > 0) { suspendFrames -= 1; setPassesEnabled(false); return false; }
+      // 모든 게이트에서 닫힘은 fail-closed — 주기 머티리얼도 같은 프레임에 즉시 원복한다.
+      if (contextLost) { releasePeriodic(true); setPassesEnabled(false); return false; }
+      if (!flags.enabled) { releasePeriodic(true); setPassesEnabled(false); return false; }
+      if (isMobile()) { releasePeriodic(true); setPassesEnabled(false); return false; }
+      if (!flags.forced && isLowEnd()) { releasePeriodic(true); setPassesEnabled(false); return false; }
+      if (permanentReason) { releasePeriodic(true); setPassesEnabled(false); return false; }
+      if (!DUNGEON_SET.has(theme)) {
+        releasePeriodic(true); setPassesEnabled(false);
+        if (res) releaseResources();   // 마을·필드 비활성 시 소유 RT 해제 정책
+        return false;
+      }
+      if (!canUseComposer()) { releasePeriodic(true); setPassesEnabled(false); return false; }
+      if (suspendFrames > 0) { suspendFrames -= 1; releasePeriodic(true); setPassesEnabled(false); return false; }
       if (memorySuspended) {
-        if (memoryPressureLow()) memorySuspended = false; else { setPassesEnabled(false); return false; }
+        if (memoryPressureLow()) memorySuspended = false;
+        else { releasePeriodic(true); setPassesEnabled(false); return false; }
       }
       memoryCheckTick += 1;
       if (memoryCheckTick >= MEMORY_CHECK_INTERVAL) {
         memoryCheckTick = 0;
-        if (memoryPressureHigh()) { memorySuspended = true; stats.suspendEvents += 1; setPassesEnabled(false); return false; }
+        if (memoryPressureHigh()) {
+          memorySuspended = true; stats.suspendEvents += 1;
+          releasePeriodic(true);
+          if (res) releaseResources();   // 메모리 압박 시 소유 RT 해제 정책
+          setPassesEnabled(false); return false;
+        }
       }
       const capReason = checkCapabilities();
-      if (capReason) { permanentReason = capReason; setPassesEnabled(false); return false; }
-      if (!resizeIfNeeded() || !res) { setPassesEnabled(false); return false; }
-      if (!updateUniforms(scene, camera, res)) { setPassesEnabled(false); return false; }
+      if (capReason) { permanentReason = capReason; releasePeriodic(true); setPassesEnabled(false); return false; }
+      if (!resizeIfNeeded() || !res) { releasePeriodic(true); setPassesEnabled(false); return false; }
+      if (!updateUniforms(scene, camera, res)) { releasePeriodic(true); setPassesEnabled(false); return false; }
+
+      // 모든 게이트·자원 확인 뒤에만 주기 머티리얼 패치(같은 프레임 실패 시 catch 에서 즉시 원복).
+      syncPeriodicMaterial(theme);
 
       const r = res;
       const prevAutoClear = renderer.autoClear;
-      const prevTarget = renderer.getRenderTarget ? renderer.getRenderTarget() : null;
+      let shaderErr = null;
       try {
         renderer.autoClear = true;
-        // ① 노멀+depth G-buffer
-        renderGBuffer(scene, camera, r);
-        // ② AO (저해상도)
-        drawQuad(r.aoMat, r.rtAO, lowW, lowH); stats.aoRenders += 1;
-        // ③ Volume (저해상도)
-        drawQuad(r.volumeMat, r.rtVolume, lowW, lowH); stats.volumeRenders += 1;
-        // ④ SSR 후보 (RGBA32F · 지원 시에만)
-        if (ssrAvailable && r.rtSSR) { drawQuad(r.ssrMat, r.rtSSR, lowW, lowH); stats.ssrRenders += 1; }
+        beginShaderDiagnostics(renderer);
+        try {
+          // ① 노멀+depth G-buffer
+          renderGBuffer(scene, camera, r);
+          // ② AO (저해상도)
+          drawQuad(r.aoMat, r.rtAO, lowW, lowH); stats.aoRenders += 1;
+          // ③ Volume (저해상도)
+          drawQuad(r.volumeMat, r.rtVolume, lowW, lowH); stats.volumeRenders += 1;
+          // ④ SSR 후보 (RGBA32F · 지원 시에만)
+          if (ssrAvailable && r.rtSSR) { drawQuad(r.ssrMat, r.rtSSR, lowW, lowH); stats.ssrRenders += 1; }
+        } finally { shaderErr = endShaderDiagnostics(); }
+        if (shaderErr) throw new Error(shaderErr);
       } finally {
         try { renderer.autoClear = prevAutoClear; } catch (e) { /* noop */ }
-        try { renderer.setRenderTarget(prevTarget || null); } catch (e) { /* noop */ }
+        restoreRTState(renderer, hostRTState);
       }
       activeNow = true;
+      failures = 0;   // 연속 실패 정책 — 성공 프레임에서 초기화
       stats.activeFrames += 1;
       setPassesEnabled(true);
       return true;
     } catch (e) {
       activeNow = false;
+      releasePeriodic(true);
       setPassesEnabled(false);
       suspend('prepare', e);
-      try { if (renderer && renderer.setRenderTarget) renderer.setRenderTarget(null); } catch (e2) { /* noop */ }
+      restoreRTState(renderer, hostRTState);
       return false;
     }
   }
@@ -777,19 +934,28 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
           res.compositeMat.uniforms.tDiffuse.value = readTex;
           res.quadMesh.material = res.compositeMat;
           rr.setRenderTarget(writeBuffer);
-          rr.render(res.quadScene, res.quadCam);
+          beginShaderDiagnostics(rr);
+          let shaderErr = null;
+          try { rr.render(res.quadScene, res.quadCam); } finally { shaderErr = endShaderDiagnostics(); }
+          if (shaderErr) throw new Error(shaderErr);
           stats.compositeRenders += 1;
+          pass.needsSwap = true;
         } catch (e) {
-          // 한 프레임이라도 깨지지 않게 readBuffer → writeBuffer 복사 폴백 후 패스 비활성화
+          // 한 프레임이라도 깨지지 않게 readBuffer → writeBuffer 복사 폴백 후 패스 비활성화.
+          // 복사마저 실패하면 writeBuffer 는 이전 프레임의 낡은 내용 → needsSwap=false 로 스왑을 막아 readBuffer(현재 씬)를 보존한다.
           try {
             res.copyMat.uniforms.tDiffuse.value = readTex;
             res.quadMesh.material = res.copyMat;
             rr.setRenderTarget(writeBuffer);
             rr.render(res.quadScene, res.quadCam);
             stats.compositeCopies += 1;
-          } catch (e2) { /* 다음 프레임은 RenderPass 가 readBuffer 로 직접 그린다 */ }
+            pass.needsSwap = true;
+          } catch (e2) {
+            pass.needsSwap = false;
+          }
           pass.enabled = false;
           activeNow = false;
+          releasePeriodic(true);
           suspend('compose', e);
         }
       },
@@ -802,6 +968,8 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
     if (disposed) return;
     contextLost = true; activeNow = false; stats.contextLost += 1;
     setPassesEnabled(false);
+    releasePeriodic(true);
+    capsCachedReason = undefined;
     try { releaseResources(); } catch (e) { /* noop */ }
     rtW = 0; rtH = 0;
   }
@@ -810,13 +978,14 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
     if (disposed) return;
     contextLost = false; stats.contextRestored += 1;
     failures = 0; permanentReason = null; suspendFrames = 0; memorySuspended = false;
+    capsCachedReason = undefined;
     // 자원은 다음 prepare() 에서 지연 재생성
   }
 
   function debug() {
     const r = res;
     return Object.freeze({
-      id: ASTRA_GPU_PASSES_ID, version: ASTRA_GPU_PASSES_VERSION, disposed, contextLost,
+      id: ASTRA_GPU_PASSES_ID, version: ASTRA_GPU_PASSES_VERSION, preview: ASTRA_GPU_PASSES_PREVIEW, disposed, contextLost,
       flags: Object.freeze({ enabled: flags.enabled, forced: flags.forced, explicitOff: flags.explicitOff, gbScale: cfg.gbScale }),
       active: activeNow, theme: lastTheme, permanentReason: permanentReason || null, lastError: lastError || null, periodicSkipReason: periodicSkipReason || null,
       suspended: suspendFrames > 0, suspendFrames, memorySuspended, failures,
@@ -847,4 +1016,4 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
   });
 }
 
-export default { ASTRA_GPU_PASSES_ID, ASTRA_GPU_PASSES_VERSION, ASTRA_GPU_DUNGEON_THEMES, createAstraGpuPasses, parseAstraGpuFlags, computeLowSize, patchAstraPeriodicMaterial, restoreAstraPeriodicMaterial };
+export default { ASTRA_GPU_PASSES_ID, ASTRA_GPU_PASSES_VERSION, ASTRA_GPU_PASSES_PREVIEW, ASTRA_GPU_DUNGEON_THEMES, createAstraGpuPasses, parseAstraGpuFlags, computeLowSize, patchAstraPeriodicMaterial, restoreAstraPeriodicMaterial };
