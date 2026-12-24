@@ -4,6 +4,32 @@
 
 ---
 
+## v93 — 2026-12-25 · 태그 `darksalt-v93`
+
+**캐시 버전**: `main.js?v=93` · **릴리스 PR**: [#715](https://github.com/sky1856/Us-stock-chart/pull/715) (`choco/release-v93`) · **기준선**: `main` `45d36d0` (v92 `1726e28` 이후 병합분 — 부분 배포)
+
+### 핵심 변경 — `?v=92` 이후 병합 1건 (DOT 최종 재검증 PASS `#8040311211`)
+
+#### [#714](https://github.com/sky1856/Us-stock-chart/pull/714) 🏘️ 5구역 마을 리모델링 + 실내 3곳(여관·대장간·보급소) 진입 (모듈 표기 v95 · merge `45d36d0` 2026-12-25 07:37 KST · 11파일 +2,488/−8)
+- **신규 `src/dungeon/village_interiors_v95.js`** — 5구역 기준표 `VILLAGE_ZONES_V95`(①중앙 광장 ②대장간 거리 ③여관 & 모닥불 ④시장 & 보급 거리 ⑤성문 & 감시탑) · `INTERIORS_V95` 실내 3곳 DOM 오버레이 + 풀블리드 배경 일러스트 `assets/interiors/{inn,smithy,supply}_v95.webp`(1440×810).
+  - **여관 「잿빛 멧돼지」**: 벽난로·나무 테이블·호박빛 조명·2층 침실 + 용병/동료 소문 3 + `🔥 시간대 휴식`(→ `DUNGEON_INN` 체력·마나 회복·물약 보충) + `나가기`
+  - **대장간 — 브란의 화덕**: 화덕·모루·무기 선반·담금통 + 대장장이 한 마디 + `단조 준비 확인`(미리보기 — `darksalt:forge-system-v1-hook` 이벤트만, `forge_system_v1` #707 연결 대기) + `나가기`
+  - **잡화점 · 만물상**: 천막 조명·나무 선반·저울/장부 + 여행 소모품 6종(등불 기름·붕대·여행 식량·야영 장작·단조 숫돌·지도 잉크) + `나가기`
+  - 전환·접근성: 페이드 0.24s · `prefers-reduced-motion` 존중 · `ESC` 최상단 1개만 · 브라우저/시스템 뒤로가기(`popstate`) · `history.state` 토큰(`vi95Token`) · `aria-modal`/`aria-live` · 배경 `inert`/`aria-hidden` · Tab focus trap · opener 포커스 복원 · safe-area 인셋.
+- **`src/dungeon/town_v45.js`** — 중앙 등불 기념비·줄무늬 천막 노점·나무 벤치·여관 앞 단서 게시판·방향 푯말 7·성문 감시탑 2 등 5구역 구조물. 기존 `#676` 따뜻한 잔디·`#682` 원형 분수 40분할·성소 48각 계약 유지(신규 재질 `stripe*`·`parch95`·`sign95_*` 소유/해제 포함).
+- **`src/dungeon3d.js`** — 문 앞 진입점 3곳(`inn_door`·`smithy_door`·`supply_door` / 기존 `VILLAGE_FACILITIES` 12종 계약 불변) · 상호작용점이 겹칠 때 가장 가까운 시설 선택.
+- **`src/dungeon_ui.js` · `src/dungeon/ui_pause_gate_v49.js`** — 실내 mount·인터랙션 → open · `blockingOverlayFlags().interior`(열림 + 240ms 페이드아웃까지 일시정지) · `PAUSE_BLOCKING_SELECTORS`/관찰 ID `#vi95Root` · `topmostBlockingOverlay` z 순서 · 던전 이탈 시 정리.
+- **`src/dungeon/rules.js`** — 기존 장애물 18개 그대로 + v95 구조물 장애물 17개 추가(충돌 호환).
+- **DOT 검수**: 독립검토 `#8039021672` P0/P1 4건 → 재검증 `#8039835710` P1 3건 → 최종 재검증 `#8040311211` **코드/DOM 계약 PASS(132/132 · JS 6/6 syntax) · 본편 통합·배포 진행 가능 범위**. 재개방 `inert` 해제·독립 `restGen` 소유 ACK·`finalizeClosed` 포커스/마을 `floor 0` 복원.
+- **테스트**: `qa/test_village_remodel_v95.js` **134/134** · `qa/test_mobile_ios_hud_fix.js` **176/176** · `qa/test_village_grass_warm_v91.js` 76/76 · `qa/test_smooth_edges_bevel_v92.js` 48/48 · `qa/test_act1_town_npcs_v48.js` 9/9 · `qa/test_v47_nav_bridge.js` 50/50 · `qa/test_bag_icon_legibility_v90.js` 76/76 · `qa/test_town_props_standard.js` 148/148 · `qa/test_town_portal_return.js` 83/83 · `rpg_town_*` 141/102 · `test_act1_town_*` 18/18.
+
+### 남은 후속
+- 대장간 `단조 준비 확인` 은 미리보기 훅만 — `forge_system_v1`([#707](https://github.com/sky1856/Us-stock-chart/pull/707)) 검증 후 실제 연동 대기.
+- DOT 후속 강화(병합 차단 아님): reload/remount 뒤 history marker 의 run/session identity 명시 · phase `DUNGEON` 유지 중 floor/run 교체 시 활성 실내 정리.
+- `?v=93` 후보 Draft PR(`#702`·`#704`·`#705`·`#709`·`#710`·`#711`)은 **미병합** — 이번 부분 배포 범위 밖.
+
+---
+
 ## v92 — 2026-12-24 · 태그 `darksalt-v92`
 
 **캐시 버전**: `main.js?v=92` · **릴리스 PR**: [#683](https://github.com/sky1856/Us-stock-chart/pull/683) (`choco/release-v92`) · **기준선**: `main` `1e2179a` (v91 `a016d47` 이후 병합분)
