@@ -1662,4 +1662,139 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   eq((winL.resize || []).length, 0); eq((winL.orientationchange || []).length, 0);
 }
 
+// 17) 좁은 fallback 보완(DOT #8014051797) — 상단 빈 구간 gap 경계(-20/0/40/41) · safe-area · 트레이 없음 · panel viewport clamp
+//     · gap ≤ 40 은 옛 fallback 처럼 원래 pill(109px)을 HP 우측에 두지 않고, HP·트레이 바로 아래 안전 공간('mobile-below-hud')에 배치 → 겹침 0
+//     · gap = 41 은 기존 상단 빈 구간('mobile-top-gap') 유지 + maxWidth 41px 로 겹침 0
+//     · 트레이 없는 화면은 viewport 우측 - 4px 을 우측 한계로 사용
+//     · 열린 panel 은 pill 위치는 유지한 채 marginLeft 로 viewport 안 clamp, resize 시 재계산
+{
+  const gl = makeFakeGl({ ext: false });
+  const env = makeEnv({ gl, search: '?devqa=1' });
+  const winL = {};
+  env.addEventListener = (t, fn) => { (winL[t] = winL[t] || []).push(fn); };
+  env.removeEventListener = (t, fn) => { const a = winL[t]; if (a) { const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); } };
+  env.dispatch = (t) => { for (const fn of [...(winL[t] || [])]) fn({ type: t, preventDefault() {} }); };
+  env.innerWidth = 390; env.innerHeight = 844;
+  env.matchMedia = (q) => ({ matches: /max-width: 960px/.test(q) });
+  const hook = installDeviceQaHook(env, { search: '?devqa=1' });
+  const badge = hook.badgeElement;
+  const pill = badge.children[0];
+  const panel = badge.children[1];
+  const PILL_W = 109, PILL_H = 23;
+  let hudRect = { left: 6, right: 200, top: 4, bottom: 52, width: 194, height: 48 };
+  let trayRect = { left: 314, right: 386, top: 2, bottom: 29, width: 72, height: 27 };
+  let hasTray = true;
+  const panelW = 344;
+  pill.getBoundingClientRect = () => ({ left: 0, right: PILL_W, top: 4, bottom: 27, width: PILL_W, height: PILL_H });
+  badge.getBoundingClientRect = () => ({ left: 0, right: PILL_W, top: 4, bottom: 27, width: PILL_W, height: PILL_H });
+  panel.getBoundingClientRect = () => ({ left: 0, right: panelW, top: 30, bottom: 300, width: panelW, height: 270 });
+  const hudEl = { getBoundingClientRect: () => hudRect };
+  const trayEl = { getBoundingClientRect: () => trayRect };
+  const origQS = env.__doc.querySelector;
+  env.__doc.querySelector = (sel) => {
+    if (typeof sel === 'string' && sel.includes('.dg-mhud')) return hudEl;
+    if (typeof sel === 'string' && sel.includes('.dg-topbtns')) return hasTray ? trayEl : null;
+    return origQS(sel);
+  };
+  // style 에서 실제 pill 사각형을 계산(safe-area 0 모의: calc(...) top = 4px)
+  const pillRect = () => {
+    const left = parseInt(badge.style.left, 10) || 0;
+    const maxW = pill.style.maxWidth ? parseInt(pill.style.maxWidth, 10) : PILL_W;
+    const w = Math.min(PILL_W, maxW);
+    const t = String(badge.style.top || '');
+    const top = t.endsWith('px') ? parseInt(t, 10) : 4;
+    return { left, right: left + w, top, bottom: top + PILL_H, width: w, height: PILL_H };
+  };
+  const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  const inViewport = (r) => r.left >= 0 && r.right <= env.innerWidth;
+  const setTrayLeft = (left) => { trayRect = { left, right: 386, top: 2, bottom: 29, width: 386 - left, height: 27 }; };
+  // ① gap 경계: leftLimit = hud.right(200) + 4 = 204 · rightLimit = tray.left - 4
+  //   gap=-20 → tray.left 188, gap=0 → 208, gap=40 → 248 : 모두 'mobile-below-hud' + 겹침 0
+  for (const [ho, trayLeft] of [['-20', 188], ['0', 208], ['40', 248]]) {
+    setTrayLeft(trayLeft);
+    eq(hook.layoutBadge(), 'mobile-below-hud', 'gap ' + ho + ' → mobile-below-hud');
+    eq(badge.style.left, '4px');
+    eq(badge.style.top, '56px'); // max(hud.bottom 52, tray.bottom 29) + 4
+    eq(pill.style.maxWidth, '382px'); // 390 - 8
+    const pr = pillRect();
+    ok(!overlaps(pr, hudRect), 'gap ' + ho + ': HP 바와 겹침 0');
+    ok(!overlaps(pr, trayRect), 'gap ' + ho + ': 트레이와 겹침 0');
+    ok(inViewport(pr), 'gap ' + ho + ': viewport 안');
+    ok(pr.right <= env.innerWidth - 4, 'gap ' + ho + ': 우측 여유 4px');
+  }
+  // ② gap=41 → 기존 상단 빈 구간 유지(축약 pill 41px), 겹침 0 · top 원복
+  setTrayLeft(249);
+  eq(hook.layoutBadge(), 'mobile-top-gap', 'gap 41 → mobile-top-gap');
+  eq(pill.style.maxWidth, '41px'); eq(badge.style.left, '204px');
+  eq(badge.style.top, 'calc(env(safe-area-inset-top, 0px) + 4px)');
+  {
+    const pr = pillRect();
+    eq(pr.left, 204); eq(pr.right, 245); eq(pr.right, trayRect.left - 4);
+    ok(!overlaps(pr, hudRect) && !overlaps(pr, trayRect), 'gap 41: 겹침 0');
+    ok(inViewport(pr), 'gap 41: viewport 안');
+  }
+  // ③ safe-area(safe inset 44px): rect bottom 이 44px 내려가도 fallback 은 실측 bottom + 4 아래에 배치
+  hudRect = { left: 6, right: 200, top: 48, bottom: 96, width: 194, height: 48 };
+  setTrayLeft(248); trayRect = { ...trayRect, top: 46, bottom: 73 };
+  eq(hook.layoutBadge(), 'mobile-below-hud', 'safe-area gap 40 → below');
+  eq(badge.style.top, '100px'); // max(96, 73) + 4
+  {
+    const pr = pillRect();
+    ok(!overlaps(pr, hudRect) && !overlaps(pr, trayRect), 'safe-area: 겹침 0');
+    ok(pr.top >= hudRect.bottom + 4 && pr.top >= trayRect.bottom + 4, 'safe-area: HP·트레이 아래 안전 공간');
+  }
+  // ④ 트레이 없는 화면: 우측 한계 = viewport 우측 - 4
+  hudRect = { left: 6, right: 200, top: 4, bottom: 52, width: 194, height: 48 };
+  hasTray = false;
+  eq(hook.layoutBadge(), 'mobile-top-gap', '트레이 없음(390): viewport 우측 기준 top-gap');
+  eq(pill.style.maxWidth, '182px'); eq(badge.style.left, '241px'); // 204 + (182-109)/2 = 240.5 → 241
+  {
+    const pr = pillRect();
+    eq(pr.right, 350); ok(!overlaps(pr, hudRect), '트레이 없음: HP와 겹침 0');
+    ok(inViewport(pr) && pr.right <= env.innerWidth - 4, '트레이 없음: viewport 안');
+  }
+  // 트레이 없음 + HP 바가 넓은 좁은 화면(gap = 386-354 = 32 ≤ 40) → 아래 안전 공간
+  hudRect = { left: 6, right: 350, top: 4, bottom: 52, width: 344, height: 48 };
+  eq(hook.layoutBadge(), 'mobile-below-hud', '트레이 없음 + 좁은 gap 32 → below');
+  eq(badge.style.top, '56px'); eq(badge.style.left, '4px');
+  {
+    const pr = pillRect();
+    ok(!overlaps(pr, hudRect) && inViewport(pr), '트레이 없음 좁은: 겹침 0 · viewport 안');
+  }
+  // ⑤ 열린 panel viewport clamp: 390px portrait · base left 241 · panel 344px → panel 만 왼쪽으로
+  hudRect = { left: 6, right: 200, top: 4, bottom: 52, width: 194, height: 48 };
+  hasTray = false;
+  eq(hook.layoutBadge(), 'mobile-top-gap'); eq(badge.style.left, '241px');
+  hook.toggleBadgePanel();
+  eq(hook.badgeOpen, true); eq(panel.style.display, 'block');
+  eq(badge.style.left, '241px'); // pill 위치는 그대로
+  eq(panel.style.marginLeft, '-199px'); // fitLeft = 390-344-4 = 42 → 42-241
+  {
+    const pl = parseInt(badge.style.left, 10) + parseInt(panel.style.marginLeft || '0', 10);
+    ok(pl >= 4, 'panel visual left ≥ 4'); ok(pl + panelW <= env.innerWidth - 4, 'panel visual right ≤ viewport - 4');
+    eq(pl + panelW, 386);
+  }
+  // panel 열린 채 리사이즈: 844px → clamp 불필요(marginLeft 원복)
+  env.innerWidth = 844; env.innerHeight = 390;
+  env.dispatch('resize');
+  eq(hook.badgeLayout, 'mobile-top-gap'); eq(badge.style.left, '468px'); // 204 + (636-109)/2 = 467.5 → 468
+  eq(panel.style.marginLeft, '');
+  {
+    const pl = parseInt(badge.style.left, 10);
+    ok(pl + panelW <= env.innerWidth - 4, '844: panel viewport 안');
+  }
+  // 다시 390px 로 리사이즈 → clamp 재적용
+  env.innerWidth = 390; env.innerHeight = 844;
+  env.dispatch('resize');
+  eq(panel.style.marginLeft, '-199px');
+  {
+    const pl = parseInt(badge.style.left, 10) + parseInt(panel.style.marginLeft || '0', 10);
+    ok(pl >= 4 && pl + panelW <= env.innerWidth - 4, '390 복귀: panel viewport 안');
+  }
+  // panel 닫으면 marginLeft 원복 · pill 위치 유지
+  hook.toggleBadgePanel();
+  eq(hook.badgeOpen, false); eq(panel.style.marginLeft, ''); eq(badge.style.left, '241px');
+  hook.destroy();
+}
+
 console.log('Device QA hook v1 QA ' + checks + ' PASS');

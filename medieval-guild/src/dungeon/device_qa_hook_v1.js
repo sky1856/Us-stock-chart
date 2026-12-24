@@ -39,7 +39,7 @@ import { MODULE_ID as MEMORY_EVIDENCE_MODULE_ID, createDeviceMemoryEvidence } fr
 import { MODULE_ID as RECOVERY_EVIDENCE_MODULE_ID, createDeviceRecoveryEvidence } from './astra_device_recovery_evidence_v1.mjs';
 
 export const DEVQA_HOOK_ID = 'darksalt_device_qa_hook_v1';
-export const DEVQA_HOOK_VERSION = '1.5.1';
+export const DEVQA_HOOK_VERSION = '1.5.2';
 export const DEVQA_REPORT_SCHEMA = 'darksalt.devqa.report.v1';
 export const DEVQA_GAME_SCENARIOS = Object.freeze(['darksalt-world', 'darksalt-dungeon']);
 
@@ -271,6 +271,7 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
   // ── 배지 상태 ──
   let badgeRoot = null, badgePill = null, badgePanel = null, badgeRows = null, badgeStatus = null, badgeVisible = false, badgeOpen = false;
   // 배지 위치 모드 — 'desktop-center'(기본, 상단 중앙) | 'mobile-top-gap'(모바일/터치: 상단 안전 영역 빈 구간)
+  //                 | 'mobile-below-hud'(상단 빈 구간 ≤ 40px/음수/트레이 없음: HP·트레이 바로 아래 안전 공간)
   let badgeLayoutMode = 'desktop-center';
 
   // ── 유틸 ──
@@ -1622,8 +1623,8 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
         if (badgePill.textContent !== pillText) {
           badgePill.textContent = pillText;
         }
-        // fps 자릿수로 pill 폭이 바뀌거나 HUD(상단바)가 뒤늦게 뜨면 모바일 빈 구간 배치를 다시 맞춘다(겹침 0 유지).
-        if (badgeLayoutMode === 'mobile-top-gap') layoutBadge();
+        // fps 자릿수로 pill 폭이 바뀌거나 HUD(상단바)가 뒤늦게 뜨면 모바일 배치를 다시 맞춘다(겹침 0 유지).
+        if (badgeLayoutMode === 'mobile-top-gap' || badgeLayoutMode === 'mobile-below-hud') layoutBadge();
       }
       if (badgeRows) {
         badgeRows.textContent = [
@@ -1734,20 +1735,50 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
   //  · 모바일/터치(가로 844×390 등): 중앙 정렬 pill 이 상단 `장비` 버튼 왼쪽을 8~9px(181.3px²) 덮던 문제 보완 —
   //    좌상단 HP 바(.dg-mhud) 우측 ~ 상단 버튼 트레이(.dg-topbtns) 좌측 사이의 '상단 안전 영역 빈 구간'에 실측 배치한다.
   //    빈 구간이 pill 보다 좁으면(좁은 가로 화면) pill 폭을 구간에 맞춰 말줄임 — 겹침 0 을 보장한다.
+  //  · 상단 빈 구간이 40px 이하(gap=-20/0/40 등)거나 트레이가 없어 빈 구간이 부족하면(DOT #8014051797):
+  //    maxWidth 를 풀고 원래 pill 을 HP 우측에 두던 옛 fallback 은 트레이를 최대 125px 덮었다 —
+  //    이제는 상단 HP·트레이 바로 아래 안전 공간(top = max(HP bottom, 트레이 bottom) + 4px)에 pill 을 두고
+  //    viewport 폭 안으로 max-width 를 제한한다('mobile-below-hud'). 트레이가 없으면 우측 한계는 viewport 우측 - 4px.
+  //  · panel 을 열면 배지 root 의 left 가 큰 경우(예: 390px portrait 에서 left≈241 + panel 344px) panel 이 viewport
+  //    오른쪽 밖으로 잘리므로, pill 위치는 그대로 두고 panel.style.marginLeft 로 시각 위치만 왼쪽 clamp 한다.
   const DEVQA_BADGE_MOBILE_MQ = '(max-width: 960px), (max-height: 560px), (pointer: coarse)';
+  const DEVQA_BADGE_EDGE_PX = 4;
+  const DEVQA_BADGE_MIN_TOP_GAP_PX = 40; // 상단 빈 구간 gap > 40 일 때만 상단 배치, 40 이하는 아래 안전 공간
   function isMobileBadgeViewport() {
     try { return !!(win && typeof win.matchMedia === 'function' && win.matchMedia(DEVQA_BADGE_MOBILE_MQ).matches); } catch { return false; }
   }
   function badgeRectOf(el) {
     try { return el && typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null; } catch { return null; }
   }
+  function badgeViewportWidth() {
+    try {
+      if (win && Number.isFinite(win.innerWidth) && win.innerWidth > 0) return win.innerWidth;
+      if (E && Number.isFinite(E.innerWidth) && E.innerWidth > 0) return E.innerWidth;
+      const de = doc && doc.documentElement;
+      if (de && Number.isFinite(de.clientWidth) && de.clientWidth > 0) return de.clientWidth;
+    } catch { /* noop */ }
+    return 390; // 실측 불가 시 가장 좁은 기준 폭
+  }
+  function badgePanelOuterWidth(vw) {
+    // 열린 패널의 외곽 폭(px) — 실측 우선, 불가 시 CSS(box-sizing:border-box; width:min(320px,100vw-24px)) 기준.
+    const r = badgeRectOf(badgePanel);
+    if (r && Number.isFinite(r.width) && r.width > 0) return Math.ceil(r.width);
+    if (badgePanel) {
+      const ow = Number(badgePanel.offsetWidth);
+      if (Number.isFinite(ow) && ow > 0) return ow;
+    }
+    return Math.max(0, Math.min(320, vw - 24));
+  }
   function layoutBadge() {
     if (!badgeRoot) return badgeLayoutMode;
     try {
       const st = badgeRoot.style;
       const pst = badgePill && badgePill.style;
+      const panelSt = badgePanel && badgePanel.style;
+      const resetPanelShift = () => { if (panelSt) panelSt.marginLeft = ''; };
       if (!isMobileBadgeViewport()) {
         badgeLayoutMode = 'desktop-center';
+        resetPanelShift();
         st.left = '50%'; st.right = 'auto'; st.top = 'calc(env(safe-area-inset-top, 0px) + 4px)';
         st.transform = 'translateX(-50%)'; st.textAlign = 'center';
         if (pst) { pst.maxWidth = ''; pst.boxSizing = ''; pst.overflow = ''; pst.textOverflow = ''; pst.whiteSpace = ''; }
@@ -1755,31 +1786,57 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       }
       // 모바일: 상단 안전 영역(상단바 높이) 안, HP 바와 버튼 트레이 사이 빈 구간에 맞춤.
       st.transform = 'none'; st.right = 'auto'; st.top = 'calc(env(safe-area-inset-top, 0px) + 4px)'; st.textAlign = 'left';
+      resetPanelShift();
       const q = (sel) => (doc && typeof doc.querySelector === 'function' ? doc.querySelector(sel) : null);
+      const vw = badgeViewportWidth();
       const hr = badgeRectOf(q('#dungeon .dg-mhud'));
       const tr = badgeRectOf(q('#dungeon .dg-topbar .dg-topbtns'));
       const pr = badgeRectOf(badgePill);
       const rr = badgeRectOf(badgeRoot);
-      // 기준선(px, viewport 기준): 좌 = HP 바 우측 + 4 / 우 = 버튼 트레이 좌측 - 4. 실측 불가 시 CSS 기준값(218px) 폴백.
-      const leftLimit = hr && hr.width > 0 ? hr.right + 4 : 218;
-      const rightLimit = tr && tr.width > 0 ? tr.left - 4 : null;
+      const hasHud = !!(hr && hr.width > 0);
+      const hasTray = !!(tr && tr.width > 0);
+      // 기준선(px, viewport 기준): 좌 = HP 바 우측 + 4 / 우 = 버튼 트레이 좌측 - 4(트레이 없으면 viewport 우측 - 4).
+      const leftLimit = hasHud ? hr.right + DEVQA_BADGE_EDGE_PX : 218;
+      const rightLimit = hasTray ? tr.left - DEVQA_BADGE_EDGE_PX : vw - DEVQA_BADGE_EDGE_PX;
       let pillW = pr && pr.width > 0 ? pr.width : (rr && rr.width > 0 ? rr.width : 108);
-      if (rightLimit != null) {
-        const gap = Math.floor(rightLimit - leftLimit);
-        if (gap > 40) {
-          if (pst) {
-            pst.boxSizing = 'border-box'; pst.maxWidth = gap + 'px';
-            pst.overflow = 'hidden'; pst.textOverflow = 'ellipsis'; pst.whiteSpace = 'nowrap';
-          }
-          pillW = Math.min(Math.ceil(pillW), gap);
-          st.left = Math.max(0, Math.round(leftLimit + Math.max(0, (gap - pillW) / 2))) + 'px';
-          badgeLayoutMode = 'mobile-top-gap';
-          return badgeLayoutMode;
-        }
+      const gap = Math.floor(rightLimit - leftLimit);
+      const setPillClamp = (maxW) => {
+        if (!pst) return;
+        pst.boxSizing = 'border-box'; pst.maxWidth = maxW + 'px';
+        pst.overflow = 'hidden'; pst.textOverflow = 'ellipsis'; pst.whiteSpace = 'nowrap';
+      };
+      // 열린 패널이 viewport 밖으로 잘리지 않게 root left 를 넘지 않는 선에서 panel 만 왼쪽으로 민다(음수 marginLeft).
+      const clampOpenPanel = (rootLeft) => {
+        if (!badgeOpen || !panelSt) return;
+        const pw = badgePanelOuterWidth(vw);
+        if (!(pw > 0)) return;
+        const fitLeft = Math.max(DEVQA_BADGE_EDGE_PX, Math.floor(vw - pw - DEVQA_BADGE_EDGE_PX));
+        const shift = Math.min(0, fitLeft - rootLeft);
+        if (shift < 0) panelSt.marginLeft = shift + 'px';
+      };
+      if (gap > DEVQA_BADGE_MIN_TOP_GAP_PX) {
+        setPillClamp(gap);
+        pillW = Math.min(Math.ceil(pillW), gap);
+        const maxLeft = Math.max(0, Math.floor(rightLimit - pillW));
+        const left = Math.max(0, Math.min(Math.round(leftLimit + Math.max(0, (gap - pillW) / 2)), maxLeft));
+        st.left = left + 'px';
+        badgeLayoutMode = 'mobile-top-gap';
+        clampOpenPanel(left);
+        return badgeLayoutMode;
       }
-      if (pst) { pst.maxWidth = ''; pst.boxSizing = ''; pst.overflow = ''; pst.textOverflow = ''; pst.whiteSpace = ''; }
-      st.left = Math.max(0, Math.round(leftLimit)) + 'px';
-      badgeLayoutMode = 'mobile-top-gap';
+      // fallback(gap ≤ 40 · 음수 · 트레이 없음): 상단 HP·트레이 바로 아래 안전 공간에 배치 — 겹침 0.
+      const hudBottom = hasHud && Number.isFinite(hr.bottom) ? hr.bottom : 52;
+      const trayBottom = hasTray && Number.isFinite(tr.bottom) ? tr.bottom : 29;
+      const belowTop = Math.max(0, Math.ceil(Math.max(hudBottom, trayBottom) + DEVQA_BADGE_EDGE_PX));
+      const safeW = Math.max(0, Math.floor(vw - DEVQA_BADGE_EDGE_PX * 2));
+      setPillClamp(safeW);
+      pillW = Math.min(Math.ceil(pillW), safeW);
+      const left = DEVQA_BADGE_EDGE_PX;
+      // HUD/트레이 rect 를 하나도 못 재면 기본값이 safe-area 위로 들어가지 않게 top 에 env(safe-area-inset-top) 을 더한다.
+      st.top = (hasHud || hasTray) ? (belowTop + 'px') : ('calc(env(safe-area-inset-top, 0px) + ' + belowTop + 'px)');
+      st.left = left + 'px';
+      badgeLayoutMode = 'mobile-below-hud';
+      clampOpenPanel(left);
       return badgeLayoutMode;
     } catch { return badgeLayoutMode; }
   }
@@ -1798,7 +1855,7 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
       pill.style.cssText = 'pointer-events:auto;appearance:none;border:1px solid rgba(130,205,255,.55);background:rgba(10,18,28,.82);color:#bfe9ff;border-radius:999px;padding:3px 9px;font:inherit;cursor:pointer;';
       pill.addEventListener('click', (e) => { try { if (e && e.preventDefault) e.preventDefault(); } catch { /* noop */ } toggleBadgePanel(); });
       const panel = doc.createElement('div');
-      panel.style.cssText = 'display:none;margin-top:6px;width:min(320px,calc(100vw - 24px));max-height:64vh;overflow:auto;background:rgba(8,12,18,.94);border:1px solid rgba(120,200,255,.42);border-radius:10px;padding:10px 12px;pointer-events:auto;box-shadow:0 8px 24px rgba(0,0,0,.45);text-align:left;';
+      panel.style.cssText = 'display:none;margin-top:6px;box-sizing:border-box;width:min(320px,calc(100vw - 24px));max-width:calc(100vw - 8px);max-height:64vh;overflow:auto;background:rgba(8,12,18,.94);border:1px solid rgba(120,200,255,.42);border-radius:10px;padding:10px 12px;pointer-events:auto;box-shadow:0 8px 24px rgba(0,0,0,.45);text-align:left;';
       const title = doc.createElement('div');
       title.textContent = 'DARK SALT · Device QA v1 (host-reported · attested:false)';
       title.style.cssText = 'font-weight:700;color:#9fe0ff;margin-bottom:6px;';
@@ -1853,6 +1910,7 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
     badgeOpen = !badgeOpen;
     try { badgePanel.style.display = badgeOpen ? 'block' : 'none'; } catch { /* noop */ }
     if (badgeOpen) updateBadge();
+    layoutBadge(); // 열린 패널이 viewport 안에 들어오도록 clamp(닫으면 marginLeft 원복)
   }
   function showBadge() {
     if (!badgeRoot) return false;
