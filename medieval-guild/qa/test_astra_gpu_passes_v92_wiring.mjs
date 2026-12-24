@@ -199,7 +199,7 @@ check(shouldIncludeInGBuffer({ isMesh: true, visible: true, userData: { astraNoG
   const A = createAstraGpuPasses(T, renderer, hooks, { search: '?astra_gpu=1' });
   check(A.id === ASTRA_GPU_PASSES_ID, 'adapter id');
   const pass = A.createComposerPass();
-  check(!!pass && pass.enabled === false && pass.needsSwap === true, 'pass initial off');
+  check(!!pass && pass.enabled === false && pass.needsSwap === false, 'pass initial off; no write acknowledgement');
 
   // 마을·필드: 무개입 · 주기 패치 없음
   theme = 'village';
