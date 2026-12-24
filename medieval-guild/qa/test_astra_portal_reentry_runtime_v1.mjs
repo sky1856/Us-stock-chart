@@ -48,5 +48,38 @@ check('HUB no active run cannot consume portal with no dungeon transition',()=>{
  assert.equal(r.state.phase,'DUNGEON','successful reentry must enter dungeon');
  assert.equal(r.state.rpg.dungeon.activeRun?.floor,1,'successful reentry requires active run');
 });
+// DOT 재검수(2026-12-24) — #661 보완: 불일치 데이터(HUB+일치 activeRun·종료된 원정·던전 내부 floor>0)는
+// 포탈을 소모하지 않고 원본 상태 그대로 거부되어야 한다.
+check('HUB with matching activeRun is rejected without consuming portal',()=>{
+ const s=fixture(101,'DUNGEON'); s.phase='HUB';
+ const before=clone(s),r=reenter(s,'p-101');
+ assert.equal(r.ok,false);
+ assert.deepEqual(s,before);assert.deepEqual(r.state,before);
+ assert.equal(r.state.rpg.dungeon.activeRun.floor,0);
+ assert.equal(r.state.rpg.guild.portalBelt.portal?.status,'returned');
+ assert.equal(r.state.rpg.guild.portalBelt.usedPortalIds['p-101'],undefined);
+});
+for(const flag of ['victory','defeated']){
+ check('DUNGEON ended run ('+flag+') is rejected and flags are not reset',()=>{
+  const seed=flag==='victory'?102:103;
+  const s=fixture(seed,'DUNGEON'); s.rpg.dungeon.activeRun[flag]=true;
+  const before=clone(s),r=reenter(s,'p-'+seed);
+  assert.equal(r.ok,false);
+  assert.deepEqual(s,before);assert.deepEqual(r.state,before);
+  assert.equal(r.state.rpg.dungeon.activeRun[flag],true);
+  assert.equal(r.state.rpg.dungeon.activeRun.floor,0);
+  assert.equal(r.state.rpg.guild.portalBelt.portal?.status,'returned');
+  assert.equal(r.state.rpg.guild.portalBelt.usedPortalIds['p-'+seed],undefined);
+ });
+}
+check('DUNGEON inside floor>0 with returned portal is rejected without consuming portal',()=>{
+ const s=fixture(104,'DUNGEON'); s.rpg.dungeon.activeRun.floor=3;
+ const before=clone(s),r=reenter(s,'p-104');
+ assert.equal(r.ok,false);
+ assert.deepEqual(s,before);assert.deepEqual(r.state,before);
+ assert.equal(r.state.rpg.dungeon.activeRun.floor,3);
+ assert.equal(r.state.rpg.guild.portalBelt.portal?.status,'returned');
+ assert.equal(r.state.rpg.guild.portalBelt.usedPortalIds['p-104'],undefined);
+});
 console.log('ASTRA portal runtime QA '+pass+' PASS / '+fail+' FAIL');
 if(fail)throw Error('Portal runtime regression unresolved');

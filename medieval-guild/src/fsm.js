@@ -1533,8 +1533,13 @@ export function can(state, intent, ctx) {
       const pb = state.rpg && state.rpg.guild && state.rpg.guild.portalBelt;
       if (!pb || !pb.portal || pb.portal.status !== 'returned') return { ok: false, reason: '돌아갈 타운 포탈이 없습니다.' };
       // #661 — 진행 중인 원정이 없거나 포탈의 원정 ID와 다르면 포탈을 소모하지 않고 거부한다.
+      // DOT 재검수(2026-12-24): 불일치 데이터(HUB + 일치 activeRun, 종료된 원정, 던전 내부 floor>0)에서도
+      // 재입장·종료 플래그 초기화가 일어나지 않도록 DUNGEON 귀환 대기 상태(run.floor===0)를 요구한다.
       const run = activeRunOf(state);
       if (!run) return { ok: false, reason: '진행 중인 심연 원정이 없어 타운 포탈로 돌아갈 수 없습니다.' };
+      if (state.phase !== 'DUNGEON') return { ok: false, reason: '타운 포탈 재입장은 던전 귀환 대기 중에만 가능합니다.' };
+      if (run.floor !== 0) return { ok: false, reason: '던전 안에서는 타운 포탈로 재입장할 수 없습니다.' };
+      if (run.victory || run.defeated) return { ok: false, reason: '이미 끝난 원정입니다.' };
       if (String(run.id) !== String(pb.portal.dungeonId)) return { ok: false, reason: '다른 원정의 타운 포탈입니다.' };
       return { ok: true };
     }
@@ -3172,8 +3177,9 @@ export function reduce(state, intent, ctx) {
       const g = guildOf(s);
       const TB = Dungeon.MUSE.TownPortalBelt;
       const run = dg.activeRun;
-      // #661 — 무효 포탈 재입장 가드(can과 동일). activeRun 없음/ID 불일치 시 포탈 소모 없이 원본 무변경.
+      // #661 — 무효 포탈 재입장 가드(can과 동일). activeRun 없음/ID 불일치/DUNGEON 귀환 대기 아님/종료 원정이면 포탈 소모 없이 원본 무변경.
       if (!run) return { ok: false, reason: '진행 중인 심연 원정이 없어 타운 포탈로 돌아갈 수 없습니다.', state };
+      if (s.phase !== 'DUNGEON' || run.floor !== 0 || run.victory || run.defeated) return { ok: false, reason: '타운 포탈 재입장은 던전 귀환 대기 중인 원정에서만 가능합니다.', state };
       if (!g.portalBelt || !g.portalBelt.portal || String(run.id) !== String(g.portalBelt.portal.dungeonId)) return { ok: false, reason: '다른 원정의 타운 포탈입니다.', state };
       const turn = g.expeditionClock;
       const res = TB.reenterDungeon(g.portalBelt, { portalId: intent.portalId || undefined, turn });

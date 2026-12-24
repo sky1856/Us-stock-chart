@@ -2214,6 +2214,14 @@ export async function runDungeonTests() {
     ok(pb.portal && pb.portal.status === 'returned' && pb.portal.floor === 2, '재진입 대기 포탈');
     eq(pb.portal.x, 1.5);
     ok(open.e.some((e) => e.type === 'DUNGEON_TOWN_PORTAL'));
+    // #661 재검수 — 불일치 데이터는 포탈을 소모하지 않고 원본 그대로 거부
+    const hubCase = JSON.parse(JSON.stringify(open.s)); hubCase.phase = 'HUB';
+    ok(reduce(hubCase, { type: 'GUILD_PORTAL_REENTER' }, ctx).ok === false, 'HUB+일치 activeRun 재입장 거부');
+    ok(hubCase.rpg.guild.portalBelt.portal && hubCase.rpg.guild.portalBelt.portal.status === 'returned', 'HUB 거부 시 포탈 미소모');
+    const endedCase = JSON.parse(JSON.stringify(open.s)); endedCase.rpg.dungeon.activeRun.victory = true;
+    ok(reduce(endedCase, { type: 'GUILD_PORTAL_REENTER' }, ctx).ok === false, '종료(victory) 원정 재입장 거부');
+    const floorCase = JSON.parse(JSON.stringify(open.s)); floorCase.rpg.dungeon.activeRun.floor = 1;
+    ok(reduce(floorCase, { type: 'GUILD_PORTAL_REENTER' }, ctx).ok === false, '던전 내부(floor>0) 재입장 거부');
     // 다시 복귀
     const re = go(open.s, { type: 'GUILD_PORTAL_REENTER' });
     eq(re.s.rpg.dungeon.activeRun.floor, 2, '생성 지점 층 복귀');
