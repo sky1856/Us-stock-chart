@@ -92,6 +92,7 @@ export const SPLAT_DEFAULTS = Object.freeze({
   wetStrength: 1.0,
   macroScale: 0.045,                        // 매크로 색 변조 파장(≈22m)
   splatTint: Object.freeze([1, 1, 1]),
+  grassTint: Object.freeze([0.74, 0.90, 0.72]), // v91 — 잔디 레이어 색조(기본 = 기존 spT1 상수값[0.74,0.90,0.72]. 마을은 따뜻한 올리브·골든으로 보정)
   envTier: 'wet_ground',                    // ENV_INTENSITY_TIERS 키
   envMapIntensity: null,                    // null → envTier 기본값
   anisotropy: 4,
@@ -103,7 +104,7 @@ export const SPLAT_OPTION_KEYS = Object.freeze([
   'ah', 'nr', 'layers', 'splatMap', 'tiles', 'heightSharp', 'heightContrast', 'nrmScale',
   'antiTile', 'rotSlab', 'rotPuddle', 'antiStrength', 'antiScaleA', 'antiScaleB',
   'maskScale', 'maskOffset', 'puddleRoughness', 'puddleMetalness', 'wetStrength',
-  'macroScale', 'splatTint', 'envTier', 'envMapIntensity', 'anisotropy', 'side',
+  'macroScale', 'splatTint', 'grassTint', 'envTier', 'envMapIntensity', 'anisotropy', 'side',
   'ownsTextures', 'time', 'name',
 ]);
 
@@ -187,6 +188,9 @@ export function normalizeSplatOptions(opts) {
   const tiles = Object.freeze(SPLAT_TILE_METERS.map((d, i) => clamp(num(tilesIn[i], d), 0.05, 64)));
   const tintIn = Array.isArray(src.splatTint) && src.splatTint.length === 3 ? src.splatTint : [1, 1, 1];
   const splatTint = Object.freeze([0, 1, 2].map((i) => clamp(num(tintIn[i], 1), 0, 8)));
+  const gtDef = SPLAT_DEFAULTS.grassTint;
+  const gtIn = Array.isArray(src.grassTint) && src.grassTint.length === 3 ? src.grassTint : gtDef;
+  const grassTint = Object.freeze([0, 1, 2].map((i) => clamp(num(gtIn[i], gtDef[i]), 0, 8)));
   const offIn = Array.isArray(src.maskOffset) && src.maskOffset.length === 2 ? src.maskOffset : [0, 0];
   const maskOffset = Object.freeze([clamp(num(offIn[0], 0), -64, 64), clamp(num(offIn[1], 0), -64, 64)]);
   const antiTile = src.antiTile === 'off' ? 'off' : src.antiTile === 'rot2' ? 'rot2' : 'auto';
@@ -212,6 +216,7 @@ export function normalizeSplatOptions(opts) {
     wetStrength: clamp(num(src.wetStrength, SPLAT_DEFAULTS.wetStrength), 0, 2),
     macroScale: clamp(num(src.macroScale, SPLAT_DEFAULTS.macroScale), 0.001, 2),
     splatTint,
+    grassTint,
     envTier,
     envMapIntensity: envIntensity,
     anisotropy: clamp(Math.round(num(src.anisotropy, SPLAT_DEFAULTS.anisotropy)), 1, 32),
@@ -249,7 +254,7 @@ export function splatDeclGLSL() {
     'uniform vec2 uAntiScale; uniform float uAntiStrength;',
     'uniform float uHeightSharp; uniform float uHeightContrast; uniform float uNrmScale;',
     'uniform float uUseSplatMap; uniform float uPuddleRough; uniform float uPuddleMetal; uniform float uWetStrength;',
-    'uniform float uMacroScale; uniform float uSplatTime; uniform vec3 uSplatTint;',
+    'uniform float uMacroScale; uniform float uSplatTime; uniform vec3 uSplatTint; uniform vec3 uGrassTint;',
     SPLAT_NOISE_GLSL,
   ].join('\n');
 }
@@ -317,7 +322,7 @@ export const SPLAT_COLOR_GLSL = [
   '  ww = max( ww, w * 0.02 );',
   '  vec4 W = ww / max( dot( ww, vec4( 1.0 ) ), 1e-6 );',
   '  /* ③ 알베도(선형 — ah 텍스처는 sRGB 디코딩, 알파 높이는 선형) */',
-  '  vec3 spT0 = vec3( 1.00, 0.98, 0.95 ); vec3 spT1 = vec3( 0.74, 0.90, 0.72 ); vec3 spT2 = vec3( 0.86, 0.93, 1.04 ); vec3 spT3 = vec3( 0.92, 0.97, 1.00 );',
+  '  vec3 spT0 = vec3( 1.00, 0.98, 0.95 ); vec3 spT1 = uGrassTint; vec3 spT2 = vec3( 0.86, 0.93, 1.04 ); vec3 spT3 = vec3( 0.92, 0.97, 1.00 );',
   '  spAlb = ah0.rgb * spT0 * W.x + ah1.rgb * spT1 * W.y + ah2.rgb * spT2 * W.z + ah3.rgb * spT3 * W.w;',
   '  spAlb *= uSplatTint;',
   '  spAlb *= 0.90 + 0.20 * fFbm( wp * uMacroScale + 7.1 );',
@@ -532,6 +537,7 @@ export function createTerrainSplatMaterial(THREE, opts) {
     uMacroScale: { value: O.macroScale },
     uSplatTime: { value: O.time },
     uSplatTint: { value: V3(O.splatTint[0], O.splatTint[1], O.splatTint[2]) },
+    uGrassTint: { value: V3(O.grassTint[0], O.grassTint[1], O.grassTint[2]) },
   };
 
   const flags = {

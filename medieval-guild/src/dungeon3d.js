@@ -48,6 +48,8 @@ import { wireMonsterAllyDetailV86, bindActorFresnelCleanup } from './dungeon/mon
 import * as SplatIBL from './dungeon/darkchoco_splat_ibl_v46.js';
 import * as WaterV47 from './dungeon/darkchoco_water_v47.js';
 import * as WorldLodV47 from './dungeon/darkchoco_world_lod_v47.js';
+// v91 — 아르덴 성 거점(마을) '따뜻한 휴식 공간' 초지·입체 풀·따뜻한 톤 기준표(순수 모듈 · 마을 전용 · 던전 테마 무변경)
+import * as VillageMeadow91 from './dungeon/village_meadow_v91.js';
 import * as WeatherV47 from './dungeon/darkchoco_weather_v47.js';
 import * as PostFxV47 from './dungeon/darkchoco_postfx_gov_v47.js';
 import * as CombatFxV47 from './dungeon/darkchoco_combat_fx_v47.js';
@@ -91,7 +93,8 @@ const V47_LAYER_Y = Object.freeze({ blob: 0.055, waterVillage: 0.080, waterField
 //   cloud = 구름 레이어 차단 임계값(작을수록 구름 많음, 0 = 끔) · cloudLit/cloudShade = 구름 밝은/그늘 색(블룸 임계 0.72 미만 휘도)
 // v4.8.3 (?v=79) — 감성·서정 회화 톤: 채도 한 톤 눌린 푸른 하늘(코발트 원색 → 차분한 세룰리안·스카이) + 샴페인 햇살·구름
 const V47_SKY_PALETTES = Object.freeze({
-  village: Object.freeze({ zenith: 0x2a4278, mid: 0x2f68bc, horizon: 0x66a0d4, ground: 0x627b92, sun: 0xffe4c4, sunDir: [-0.35, 0.52, 0.78], glow: 0.32, cloud: 0.47, cloudOpacity: 0.92, cloudLit: 0xc4d7ea, cloudShade: 0x8899b2 }),
+  // v91 — 마을(휴식 공간)은 따뜻한 노을·황혼 하늘(아트 디렉션: 던전은 다크판타지, 마을은 휴식공간 따뜻한 느낌). 야외 field 팔레트는 그대로.
+  village: Object.freeze(Object.assign({}, VillageMeadow91.VILLAGE_WARM_THEME.sky)),
   field0: Object.freeze({ zenith: 0x2a4278, mid: 0x2f68bc, horizon: 0x66a0d4, ground: 0x627b92, sun: 0xffe4c4, sunDir: [-0.35, 0.52, 0.78], glow: 0.32, cloud: 0.47, cloudOpacity: 0.91, cloudLit: 0xc4d7ea, cloudShade: 0x8899b2 }),
   field1: Object.freeze({ zenith: 0x2a4278, mid: 0x2f68bc, horizon: 0x66a0d4, ground: 0x627b92, sun: 0xffe4c4, sunDir: [-0.35, 0.52, 0.78], glow: 0.32, cloud: 0.49, cloudOpacity: 0.88, cloudLit: 0xc4d7ea, cloudShade: 0x8899b2 }),
   field2: Object.freeze({ zenith: 0x22100f, mid: 0x62281d, horizon: 0xb0693e, ground: 0x2a100b, sun: 0xffa25e, sunDir: [-0.40, 0.22, -0.89], glow: 0.55, cloud: 0, cloudOpacity: 0, cloudLit: 0x000000, cloudShade: 0x000000 }),
@@ -431,7 +434,8 @@ export function createDungeon(canvas, opts = {}) {
   scene.background = new THREE.Color(0x06070b);
   scene.fog = new THREE.FogExp2(0x080a10, 0.012);
   // 핫픽스 — near 를 0.1 → 1.0 으로 올려 21~22m 원거리 아이소메트릭 뷰의 깊이 버퍼 정밀도를 확보한다(z-fighting·번쩍임 차단).
-  const camera = new THREE.PerspectiveCamera(40, 1, 1.0, 220);
+  // v91 — 쿼터뷰 줌 아웃: 초기 FOV 를 실내 기본값 44° 로 맞춘다(런타임 wantFov 와 일치).
+  const camera = new THREE.PerspectiveCamera(44, 1, 1.0, 220);
   camera.position.set(0, 15.5, 12.5);
 
   let composer = null, bloom = null, basicFallback = false, composerRT = null;
@@ -912,10 +916,12 @@ export function createDungeon(canvas, opts = {}) {
   const hemi = new THREE.HemisphereLight(0x5a7090, 0x241a12, 0.95);
   scene.add(hemi);
   const moon = new THREE.DirectionalLight(0xabc4e6, 1.35);
+  moon.name = 'dc_moonLight';
   moon.position.set(-10, 22, 8);
   scene.add(moon);
   // 바닥 대비용 호박색 보조광(위에서 내려옴)
   const floorFill = new THREE.DirectionalLight(0xffd2a0, 0.50);
+  floorFill.name = 'dc_floorFill';
   floorFill.position.set(8, 16, -6);
   scene.add(floorFill);
   const playerLight = new THREE.PointLight(0xffa45a, 1.35, 13, 1.8);
@@ -946,7 +952,7 @@ export function createDungeon(canvas, opts = {}) {
     godray: null, vignette: null, governor: null, sky: null, skyPreset: null, skyPalette: null,
     trail: null, sparks: null, decals: null, camRig: null, clock: null,
     splatTextures: { ready: false, ah: null, nr: null },
-    splatMats: [], floorHandles: [], foliage: null, water: [],
+    splatMats: [], floorHandles: [], foliage: null, water: [], villageMeadow: null,
     splat: null, splatKind: null, ai: null, wet: { wetness: 0.15 },
     godrayIntensity: (IS_IOS || MOBILE_TIER) ? 0.07 : 0.09, // v4.8 — 지훈님 피드백("빛이 좀 어색한데"): 굵고 진한 기둥 → 은은한 0.06~0.11 수준으로 대폭 완화
     trailUntil: 0, trailSpan: 0.28, trailArc: 1.8, trailReach: 1.5, trailKind: 'attack',
@@ -1281,8 +1287,6 @@ export function createDungeon(canvas, opts = {}) {
     const S = MOBILE_TIER ? 256 : 384;
     const data = new Uint8Array(S * S * 4);
     const L = info.L;
-    const roads = kind === 'village' ? TOWN_V45_LAYOUT.roads : null;
-    const puddles = kind === 'village' ? TOWN_V45_LAYOUT.puddles : null;
     for (let j = 0; j < S; j++) {
       const lz = ((j + 0.5) / S - 0.5) * L;
       for (let i = 0; i < S; i++) {
@@ -1290,26 +1294,13 @@ export function createDungeon(canvas, opts = {}) {
         let road = 0, grass = 0, slab = 0, pud = 0;
         const n1 = v47Fbm(lx * 0.09 + 1.3, lz * 0.09 + 4.1);
         if (kind === 'village') {
-          let dmin = Infinity;
-          for (let r = 0; r < roads.length; r++) {
-            const rd = roads[r]; const pts = rd.pts; const half = rd.width * 0.5;
-            for (let q = 0; q < pts.length - 1; q++) { const d = v47SegDist(lx, lz, pts[q][0], pts[q][1], pts[q + 1][0], pts[q + 1][1]) - half; if (d < dmin) dmin = d; }
-          }
-          road = 1 - v47Sstep(-0.4, 1.2, dmin + (n1 - 0.5) * 1.5);
-          const pdx = (lx - 0.4) / 21.0, pdz = (lz - 0.4) / 15.0;
-          slab = 1 - v47Sstep(0.84, 1.04, Math.hypot(pdx, pdz) + (n1 - 0.5) * 0.12);
-          const open = 1 - Math.max(road, slab);
-          grass = clamp(0.55 + open * 0.5 + (v47Fbm(lx * 0.11 + 19.0, lz * 0.11 + 8.0) - 0.5) * 0.5, 0, 1);
-          for (let p = 0; p < puddles.length; p++) {
-            const pz = puddles[p];
-            const dx = lx - pz[0], dz = lz - pz[1], c = Math.cos(pz[4]), s = Math.sin(pz[4]);
-            const ex = dx * c + dz * s, ez = -dx * s + dz * c;
-            const d = Math.hypot(ex / (pz[2] * 0.92), ez / (pz[3] * 0.92));
-            const e = 1 - v47Sstep(0.72, 1.0, d + (v47Fbm(lx * 0.7 + 3.3, lz * 0.7 + 9.1) - 0.5) * 0.25);
-            if (e > pud) pud = e;
-          }
-          const pn = v47Fbm(lx * 0.13 + 7.7, lz * 0.16 + 2.9);
-          pud = Math.max(pud, v47Sstep(0.58, 0.66, pn) * road * 0.85);
+          // v91 — 마을 스플랫 마스크(village_meadow_v91): TownV48_Ground 위에 깔리는 따뜻한 잔디/맨흙.
+          //   실제 판석(TownV48_PlazaSlab)·흙(TownV49_Mud)·흙길 리본이 바닥을 나눠 덮으므로,
+          //   여기서는 villageLawnCoverage 로 잔디(G)와 맨흙(R) 비율만 정한다(성소 고리·판석·길·모닥불·건물 밑 등은 0).
+          const cov = VillageMeadow91.villageLawnCoverage(lx, lz, TOWN_V45_LAYOUT);
+          grass = cov;
+          road = clamp((1 - cov) * 0.85, 0, 1);
+          slab = 0; pud = 0;
         } else {
           const bx = info.bx, bz = info.bz;
           if (kind === 'corridor') {
@@ -1343,7 +1334,9 @@ export function createDungeon(canvas, opts = {}) {
     if (!V47.splatTextures.ready || !floorGroup) return false;
     let target = null, info = null;
     if (theme === 'village') {
-      target = floorGroup.getObjectByName('TownV45_Ground');
+      // v91 — v4.8/v4.9 에서 대지 메시가 TownV48_Ground 로 개명되면서 예전 TownV45_Ground 조회가 실패해
+      //   스플랫이 마을에 한 번도 적용되지 않았다(원인). 새 이름 → 옛 이름 순서로 찾는다(폴백).
+      target = floorGroup.getObjectByName('TownV48_Ground') || floorGroup.getObjectByName('TownV45_Ground');
       if (!target) return false;
       info = { kind: 'village', L: 100 };
     } else if (theme === 'crypt' || theme === 'corridor') {
@@ -1358,7 +1351,8 @@ export function createDungeon(canvas, opts = {}) {
         ah: V47.splatTextures.ah, nr: V47.splatTextures.nr, splatMap: mask,
         heightSharp: 10, heightContrast: 1.25, antiTile: 'auto', rotSlab: false, rotPuddle: true,
         maskScale: 1 / (WORLD_SCALE * info.L), maskOffset: [0.5, 0.5],
-        splatTint: info.kind === 'village' ? [0.55, 0.52, 0.48] : [0.17, 0.18, 0.24],
+        splatTint: info.kind === 'village' ? VillageMeadow91.VILLAGE_SPLAT_TINT : [0.17, 0.18, 0.24],
+        grassTint: info.kind === 'village' ? VillageMeadow91.VILLAGE_SPLAT_GRASS_TINT : undefined,
         envTier: 'wet_ground', envMapIntensity: 0.55, anisotropy: MOBILE_TIER ? 1 : 4, time: animTime, name: 'v47_terrain_splat_' + info.kind,
       });
       // v4.8.3 (?v=79) — 마을 스플랫 바닥에 절차 이끼 마스크 주입(분수 주변·담장/건물 밑·석판 틈 · 추가 드로우콜 0)
@@ -1394,7 +1388,7 @@ export function createDungeon(canvas, opts = {}) {
   /** 층 전환 시 v4.7 바닥 핸들(물·풀/바위·스플랫 재질) 정리 */
   function disposeV47Floor() {
     for (const h of V47.floorHandles) { try { if (h && typeof h.dispose === 'function') h.dispose(); } catch (e) { /* noop */ } }
-    V47.floorHandles = []; V47.foliage = null; V47.water = [];
+    V47.floorHandles = []; V47.foliage = null; V47.water = []; V47.villageMeadow = null;
     for (const m of V47.splatMats) { try { if (m.mat && m.mat.dispose) m.mat.dispose(); } catch (e) { /* noop */ } try { if (m.mask && m.mask.dispose) m.mask.dispose(); } catch (e) { /* noop */ } }
     V47.splatMats = []; V47.splat = null; V47.splatKind = null;
     if (V47.trail) { try { V47.trail.clear(); } catch (e) { /* noop */ } }
@@ -1417,34 +1411,23 @@ export function createDungeon(canvas, opts = {}) {
       }
     } catch (e) { /* noop */ }
     try {
-      const rng = v47Rng32(0x51a7);
-      const grass = [], rocks = [];
-      const obs = Rules.VILLAGE.obstacles;
-      const roads = TOWN_V45_LAYOUT.roads;
-      const roadDist = (x, z) => { let best = Infinity; for (let r = 0; r < roads.length; r++) { const rd = roads[r]; const pts = rd.pts; for (let q = 0; q < pts.length - 1; q++) { const d = v47SegDist(x, z, pts[q][0], pts[q][1], pts[q + 1][0], pts[q + 1][1]) - rd.width * 0.5; if (d < best) best = d; } } return best; };
-      const scatter = (arr, count, pad, avoidRoad) => {
-        let guard = 0;
-        while (arr.length < count && guard < count * 40) {
-          guard++;
-          const ax = -27 + rng() * 54, az = -21 + rng() * 42;
-          if (Math.hypot(ax / 19.5, az / 13.8) < 1.06) continue; // 광장(타원) 밖
-          let blocked = false;
-          for (let o = 0; o < obs.length; o++) { const ob = obs[o]; if (Math.hypot(ax - ob.x, az - ob.z) < ob.r + pad) { blocked = true; break; } }
-          if (blocked) continue;
-          if (avoidRoad && roadDist(ax, az) < 0.35) continue;
-          arr.push({ x: +ax.toFixed(2), z: +az.toFixed(2), scale: +(0.55 + rng() * 0.65).toFixed(2), rotY: +(rng() * 6.283).toFixed(2) });
-        }
-      };
-      scatter(grass, MOBILE_TIER ? 95 : 190, 0.5, true);
-      scatter(rocks, MOBILE_TIER ? 14 : 26, 0.8, true);
+      // v91 — 마을 입체 풀·잔디 배선(village_meadow_v91): 따뜻한 올리브·골든·마른 풀잎 팔레트 + 인스턴스 색조 변주.
+      //   아트 디렉션: 던전=다크판타지 / 마을=따뜻한 휴식 공간(Safe Haven). 마을 전용이며 드로우콜은 기존과 동일(풀 1 InstancedMesh).
+      //   비울 곳: 여신 성소 플랫폼·판석 주 이동로·모닥불 주변·NPC 발밑·플레이어 링·시설 상호작용 반경 → buildVillageGrassScatter 가 정확히 제외.
+      //   깔 곳: 건물 벽면/기단·우물(분수) 주변·성문 양옆·나무 밑·길가 가장자리·웅덩이 테두리·광장 밖 초지.
+      const plan = VillageMeadow91.buildVillageGrassScatter({
+        layout: TOWN_V45_LAYOUT, obstacles: Rules.VILLAGE.obstacles, facilities: Rules.VILLAGE_FACILITIES,
+        npcStarts: villageNpcs.map((n) => ({ x: n.x, z: n.z })), mobile: MOBILE_TIER, seed: 0x91a7,
+      });
       const fol = WorldLodV47.createFoliageAndRockLayer(THREE, {
         seed: 4711,
         area: { minX: -27, maxX: 27, minZ: -21, maxZ: 21 },
-        grass: { instances: grass, height: 0.62, width: 0.72, windSpeed: 1.5, windAmp: 0.13, alphaTest: 0.42, color: 0xbfd2a8 },
-        rock: { instances: rocks, roughnessVar: 0.22 },
-        dust: { count: MOBILE_TIER ? 55 : 110, area: { minX: -26, maxX: 26, minZ: -20, maxZ: 20 }, seed: 4712, size: 0.34, opacity: 0.36, color: 0xffe0b0, minY: 0.4, maxY: 6.0, windX: 0.5, windZ: 0.25 },
+        grass: { instances: plan.grass, height: 0.66, width: 0.86, windSpeed: 1.5, windAmp: 0.13, alphaTest: 0.42, color: 0xffffff,
+          bladePalette: VillageMeadow91.VILLAGE_GRASS_BLADE_PALETTE, colorVariance: 0.08 },
+        rock: { instances: plan.rocks, roughnessVar: 0.22 },
+        dust: { count: MOBILE_TIER ? 55 : 110, area: { minX: -26, maxX: 26, minZ: -20, maxZ: 20 }, seed: 4712, size: 0.34, opacity: 0.36, color: 0xffd9a8, minY: 0.4, maxY: 6.0, windX: 0.5, windZ: 0.25 },
       });
-      if (fol) { fol.group.position.y = 0.012; floorGroup.add(fol.group); V47.floorHandles.push(fol); V47.foliage = fol; }
+      if (fol) { fol.group.position.y = 0.012; floorGroup.add(fol.group); V47.floorHandles.push(fol); V47.foliage = fol; V47.villageMeadow = plan.stats; }
     } catch (e) { /* noop */ }
   }
 
@@ -1505,7 +1488,8 @@ export function createDungeon(canvas, opts = {}) {
     } catch (e) { /* noop */ }
     let weather = 'clear', fade = 1.2, fog = null;
     // v4.8.1 — 마을·야외 지면 mist 색은 기존 톤 유지(밝은 색으로 바꾸면 지면이 하얗게 쏠림). 푸른 하늘은 스카이돔·안개색으로만 표현.
-    if (theme === 'village') { weather = 'mist'; fog = { fogDensity: 0.12, fogHeight: 1.6, fogColor: '#9fb2c4' }; }
+    // v91 — 마을(휴식 공간) 높이안개만 차가운 회청색(#9fb2c4) → 따뜻한 황혼 안개(village_meadow_v91). 야외 필드는 그대로.
+    if (theme === 'village') { weather = 'mist'; const vf = VillageMeadow91.VILLAGE_WARM_THEME.weatherFog; fog = { fogDensity: vf.fogDensity, fogHeight: vf.fogHeight, fogColor: vf.fogColor }; }
     else if (theme === 'field') {
       const bi = (cfg2 && Number.isFinite(cfg2.fieldBiome)) ? cfg2.fieldBiome : 0;
       weather = bi === 0 ? 'rain' : 'mist';
@@ -3239,13 +3223,17 @@ export function createDungeon(canvas, opts = {}) {
       // v4.3 — 캐릭터/NPC 시인성 + 원화풍 빛 대비:
       //   달빛(쿨 블루)은 뒤쪽 원경 성벽·인물 윤곽의 림라이트, 따뜻한 보조광은 카메라 쪽(남동)에서 얼굴·전신을 비추는 키라이트.
       // v4.8.3 — 감성적 화법: 그림자는 쿨 블루-바이올렛으로 한 톤 깊게, 키라이트·햇살은 샴페인 웜으로 부드럽게(채도·과포화 절제)
-      ambient.color.setHex(0x6f79a4); ambient.intensity = 1.26;
-      hemi.color.setHex(0xa6b2d6); hemi.groundColor.setHex(0x4f4242); hemi.intensity = 1.22;
-      moon.color.setHex(0xb6c0f2); moon.intensity = 2.28; moon.position.set(-9, 21, -13);
-      floorFill.color.setHex(0xffd9b6); floorFill.intensity = 1.28; floorFill.position.set(7, 15, 15);
+      // v91 — 박지훈 님 아트 디렉션: 「던전은 다크판타지, 마을은 휴식공간 따뜻한 느낌」
+      //   마을 테마 한정으로 차가운 회청색 달빛·안개를 따뜻한 노을·황혼/모닥불 호박빛 쪽으로 가볍게 기운다(기준표: village_meadow_v91.js).
+      //   던전 테마(abyss/corridor/crypt) 조명·안개 값은 이 블록 밖에서 그대로 유지된다.
+      const vw = VillageMeadow91.VILLAGE_WARM_THEME;
+      ambient.color.setHex(vw.ambient.color); ambient.intensity = vw.ambient.intensity;
+      hemi.color.setHex(vw.hemi.sky); hemi.groundColor.setHex(vw.hemi.ground); hemi.intensity = vw.hemi.intensity;
+      moon.color.setHex(vw.moon.color); moon.intensity = vw.moon.intensity; moon.position.set(-9, 21, -13);
+      floorFill.color.setHex(vw.floorFill.color); floorFill.intensity = vw.floorFill.intensity; floorFill.position.set(7, 15, 15);
       playerLight.color.setHex(0xffdcb8); playerLight.distance = 16; playerLight.intensity = 2.25;
-      scene.fog.color.setHex(0xa6cfe6); scene.fog.density = 0.0024;
-      scene.background.setHex(0x8fc2e8);
+      scene.fog.color.setHex(vw.sceneFog.color); scene.fog.density = vw.sceneFog.density;
+      scene.background.setHex(vw.sceneBackground);
       // v4.8.3 — 등불·화로·창문 빛이 뭉치지 않게: 임계 0.88 · 강도/반경 축소 유지(샴페인·호박 코어만)
       bloomCtl.strength = 0.36; bloomCtl.radius = 0.30; bloomCtl.threshold = 0.88;
       // 화면 전체를 덮던 Batch 4 볼류메트릭 안개 2장은 마을에서 끈다 — 원경 성벽 안개는 plaza 모듈이 얇게 담당
@@ -3990,7 +3978,8 @@ export function createDungeon(canvas, opts = {}) {
 
   /* ── v4.8.3 (?v=79) 카메라 시점 상태 — 빈 화면 드래그 회전(360°) · 피치 클램프 · 핀치/휠 줌 ── */
   const CAM_YAW0 = Math.atan2(0.68, 1);   // 기본 쿼터뷰 카메라 방위(≈34.2°)
-  const CAM_ZOOM_MIN = 9.0, CAM_ZOOM_MAX = 30.0;
+  // v91 — 쿼터뷰 줌 아웃으로 표준 거리가 멀어져(던전 23m) 3단계 광각·모바일 여유까지 수용하도록 상한을 30 → 36m 로 넓힌다.
+  const CAM_ZOOM_MIN = 9.0, CAM_ZOOM_MAX = 36.0;
   const camView = { yaw: 0, pitch: 0, distM: 1.0, yawVel: 0, pitchVel: 0, smYaw: 0, smPitch: 0, dragging: false, outdoor: true };
   // ?v=89 — 보스방(아즈고라스) 프레이밍: 보스 생존 중에만 카메라를 뒤로 물리고 피치를 낮춘다(전신이 상단 HUD 아래로 들어오게).
   //  화면 상단 잘림 보정 수치: 기본 피치 30°→24° · 거리 22.5→28.5m · 시선 고도 2.5→4.2m · 시선을 보스 방향으로 26% 당김.
@@ -6399,8 +6388,8 @@ export function createDungeon(canvas, opts = {}) {
   // 핫픽스 — 3단계 카메라 줌(1x 근접 · 2x 표준 · 3x 광각): 시야 배율.
   //   기본 2x(표준) = 기존보다 30% 더 뒤로 → 마을 건물·NPC·필드 적이 한눈에 넓게 보인다.
   let camZoomLevel = 2;
-  // v4.7 — 카메라 거리 축소(표준 16~17m): 기본 배율 1.0, 근접 0.82 · 광각 1.25
-  const CAM_ZOOM_MULT = { 1: 0.82, 2: 1.0, 3: 1.25 };
+  // v91 — 쿼터뷰 줌 아웃: 표준 1.0 기준 근접 0.78 · 광각 1.32
+  const CAM_ZOOM_MULT = { 1: 0.78, 2: 1.0, 3: 1.32 };
   let portalConsumed = false;
   // Batch 5 — 🤖 자동 사냥(AUTO) · 자동 조준 · 자석 자동 루팅(4.5m)
   let autoHunt = false;
@@ -6794,7 +6783,7 @@ export function createDungeon(canvas, opts = {}) {
       f.el.style.opacity = String(k > 0.6 ? Math.max(0, 1 - (k - 0.6) / 0.4) : 1);
     }
     // 핫픽스 — 《템빨》 마을처럼 수직 탑뷰로 바닥만 보지 않고 건물 지붕 너머 하늘·원경이 살짝 걸리는 쿼터뷰:
-    //  피치 40° → 25° 로 낮추고 거리를 마을 21.5m·던전/필드 20.5m·보스 22.5m(+ 모바일 세로 +2.25m)로 넓혔다.
+    //  피치 40° → 25° 로 낮추고 거리를 마을 21.5m·던전/필드 23.0m(v91) · 보스 생존 28.5m·사망 후 23.0m(+ 모바일 세로 +2.25m)로 넓혔다.
     //  빌보드(actorYawCam)는 카메라 요를 그대로 바라본다.
     const leadX = playerObj.faceX * 1.0, leadZ = playerObj.faceZ * 1.0 - 0.35;
     // ?v=89 — 보스방 프레이밍: 보스가 살아 있는 동안 시선을 보스 쪽으로 약간 당겨 거대 보스의 머리·뿔까지 화면에 넣는다.
@@ -6806,10 +6795,10 @@ export function createDungeon(canvas, opts = {}) {
     const tz = cfg.isVillage ? playerObj.z * 0.8 - 0.5 : playerObj.z + leadZ + 0.45 + bossBiasZ;
     camTarget.x = lerp(camTarget.x, tx, Math.min(1, dt * 3.2));
     camTarget.z = lerp(camTarget.z, tz, Math.min(1, dt * 3.2));
-    // 핫픽스 — 마을·야외 필드: 수직 FOV 40°→48° + 피치 18° + 시선 고도 2→6m 로 넓혀 건물 지붕 너머 하늘·원경이 살짝 걸린다.
-    //  실내 던전·보스방은 기존보다 완만한 30°만 유지해 벽·제단 너머가 보이지 않게 한다.
+    // 핫픽스 — 마을·야외 필드: 수직 FOV 48° + 피치 18° + 시선 고도 2→6m 로 넓혀 건물 지붕 너머 하늘·원경이 살짝 걸린다.
+    //  실내 던전·보스방은 완만한 30°를 유지해 벽·제단 너머가 보이지 않게 하고, v91 에서 수직 FOV 40°→44° 로 넓혀 쿼터뷰 답답함을 줄인다.
     const OUTDOOR_VIEW = !!(cfg && (cfg.isVillage || cfg.isField));
-    const wantFov = OUTDOOR_VIEW ? 48 : 40;
+    const wantFov = OUTDOOR_VIEW ? 48 : 44;
     if (Math.abs(camera.fov - wantFov) > 0.01) { camera.fov = wantFov; camera.updateProjectionMatrix(); }
     const PORTRAIT_VIEW = camera.aspect < 0.8;
     // v4.8.3 (?v=79) — 사용자 회전(요 360° · 피치 클램프) + 관성 감쇠 + 핀치/휠 줌
@@ -6832,8 +6821,14 @@ export function createDungeon(canvas, opts = {}) {
     // 핫픽스 — 캐릭터가 답답하게 꽉 차지 않게 거리 확대 + 모바일 세로 화면은 +2.25m 여유
     const NARROW_VIEW = MOBILE_TIER || camera.aspect < 0.8;
     const CAM_DIST_EXTRA = NARROW_VIEW ? 2.25 : 0;
-    const CAM_DIST_BASE = (cfg.isBoss ? (BOSS_FOCUS ? BOSS_FOCUS_V89.dist : 22.5) : cfg.isVillage ? 21.5 : 20.5) + CAM_DIST_EXTRA;
-    const CAM_DIST = clamp(CAM_DIST_BASE * camZoomMult * camView.distM, CAM_ZOOM_MIN, CAM_ZOOM_MAX);
+    // v91 — 쿼터뷰 줌 아웃(디아블로·POE류 기준): 던전/필드 20.5→23.0m · 마을 21.5m 유지 · 보스 생존 28.5m 유지(v89 프레이밍) · 보스 사망 후 22.5→23.0m
+    //  모바일 가로(짧은 변 ≤ 520px · 가로비 ≥ 1.6)는 세로 시야가 좁아 답답하므로 거리 +9% 여유를 더한다.
+    const _cw = canvas.clientWidth || (typeof window !== 'undefined' && window.innerWidth) || 0;
+    const _ch = canvas.clientHeight || (typeof window !== 'undefined' && window.innerHeight) || 0;
+    const MOBILE_LANDSCAPE = !!MOBILE_TIER && camera.aspect >= 1.6 && Math.min(_cw || 1e9, _ch || 1e9) <= 520;
+    const CAM_DIST_LANDSCAPE = MOBILE_LANDSCAPE ? 1.09 : 1.0;
+    const CAM_DIST_BASE = (cfg.isBoss ? (BOSS_FOCUS ? BOSS_FOCUS_V89.dist : 23.0) : cfg.isVillage ? 21.5 : 23.0) + CAM_DIST_EXTRA;
+    const CAM_DIST = clamp(CAM_DIST_BASE * camZoomMult * camView.distM * CAM_DIST_LANDSCAPE, CAM_ZOOM_MIN, CAM_ZOOM_MAX);
     // 가까이 줌인하면 시선 고도를 낮춰 영웅을 화면 중앙에 둔다(기본 거리 21.5 → 6.0 유지)
     const CAM_LOOK_Y = OUTDOOR_VIEW ? clamp(2.4 + (CAM_DIST - CAM_ZOOM_MIN) * 0.28, 2.4, 6.0) : (BOSS_FOCUS ? BOSS_FOCUS_V89.lookY : 2.5);
     const lookX = camTarget.x * WORLD_SCALE, lookY = CAM_LOOK_Y, lookZ = camTarget.z * WORLD_SCALE - 0.8;
@@ -6864,10 +6859,10 @@ export function createDungeon(canvas, opts = {}) {
     V48.camLook = { x: lookX, y: lookY, z: lookZ };
     V48.camDesired = { x: camera.position.x, y: camera.position.y, z: camera.position.z };
     camInfo.dist = CAM_DIST; camInfo.pitchDeg = CAM_PITCH_DEG; camInfo.yawRatio = CAM_YAW_RATIO; camInfo.zoom = camZoomLevel; camInfo.distBase = CAM_DIST_BASE; camInfo.zoomMult = camZoomMult;
-    camInfo.distExtra = CAM_DIST_EXTRA; camInfo.narrowView = NARROW_VIEW; camInfo.portraitView = PORTRAIT_VIEW; camInfo.outdoorView = OUTDOOR_VIEW; camInfo.fov = camera.fov;
+    camInfo.distExtra = CAM_DIST_EXTRA; camInfo.landscapeMult = CAM_DIST_LANDSCAPE; camInfo.mobileLandscape = MOBILE_LANDSCAPE; camInfo.narrowView = NARROW_VIEW; camInfo.portraitView = PORTRAIT_VIEW; camInfo.outdoorView = OUTDOOR_VIEW; camInfo.fov = camera.fov;
     camInfo.yawDeg = +((_yaw * 180 / Math.PI + 360) % 360).toFixed(1); camInfo.userYawDeg = +(camView.yaw * 180 / Math.PI).toFixed(1); camInfo.userPitchDeg = +(camView.pitch * 180 / Math.PI).toFixed(2); camInfo.distM = +camView.distM.toFixed(3); camInfo.pitchMin = +(_lim.baseDeg + _lim.min * 180 / Math.PI).toFixed(1); camInfo.pitchMax = +(_lim.baseDeg + _lim.max * 180 / Math.PI).toFixed(1); camInfo.rotating = !!camView.dragging;
   }
-  const camInfo = { dist: 21.5, pitchDeg: 18, yawRatio: 0.68, zoom: 2, distBase: 21.5, zoomMult: 1.0, distExtra: 0, narrowView: false, portraitView: false, outdoorView: false, fov: 40, yawDeg: 34.2, userYawDeg: 0, userPitchDeg: 0, distM: 1, pitchMin: 10, pitchMax: 56, rotating: false };
+  const camInfo = { dist: 23.0, pitchDeg: 18, yawRatio: 0.68, zoom: 2, distBase: 23.0, zoomMult: 1.0, distExtra: 0, landscapeMult: 1.0, mobileLandscape: false, narrowView: false, portraitView: false, outdoorView: false, fov: 44, yawDeg: 34.2, userYawDeg: 0, userPitchDeg: 0, distM: 1, pitchMin: 10, pitchMax: 56, rotating: false };
 
   function telemetryRealSec() {
     return Math.max(0, telemetry.realAccum || 0);
@@ -7109,7 +7104,7 @@ export function createDungeon(canvas, opts = {}) {
       postFx: { msaaAvailable, msaaActive: composerSamples, fxaaPass: !!(fxaaPass && composer && !basicFallback), fxaaLastPass: !!(composer && fxaaPass && composer.passes && composer.passes[composer.passes.length - 1] === fxaaPass), iosLdrFxaa: !!(iosFxaa && iosFxaa.active), iosFxaa: iosFxaa ? iosFxaa.getStats() : null, grade: postGrade, pixelRatio: +renderer.getPixelRatio().toFixed(3), pixelRatioCap: PIXEL_RATIO_CAP, mobileDprFloor: 1.35, mossSplat: !!(V47.splat && V47.splat.userData && V47.splat.userData.tapSplatMoss), splatDbg: { kind: V47.splatKind, active: !!V47.splat, ready: !!(V47.splatTextures && V47.splatTextures.ready), matName: V47.splat ? V47.splat.name : null, townMoss: !!(TownArtV48.getActiveTownMoss && TownArtV48.getActiveTownMoss()), splatMats: (V47.splatMats || []).length } },
       artPolish: (villageAssets && villageAssets.town && villageAssets.town.artPolish) ? villageAssets.town.artPolish : null,
       lights: { amb: ambient.intensity, hemi: hemi.intensity, moon: moon.intensity, fog: scene.fog.density, exp: renderer.toneMappingExposure, torches: torchLights.length },
-      camera: { x: +camera.position.x.toFixed(2), y: +camera.position.y.toFixed(2), z: +camera.position.z.toFixed(2), fov: camera.fov, near: camera.near, far: camera.far, dist: camInfo.dist, pitchDeg: camInfo.pitchDeg, yawRatio: camInfo.yawRatio, zoom: camZoomLevel, zoomMult: camInfo.zoomMult || 1.0, distBase: camInfo.distBase || camInfo.dist, distExtra: camInfo.distExtra || 0, narrowView: !!camInfo.narrowView, yawDeg: camInfo.yawDeg, userYawDeg: camInfo.userYawDeg, userPitchDeg: camInfo.userPitchDeg, distM: camInfo.distM, pitchMin: camInfo.pitchMin, pitchMax: camInfo.pitchMax, rotating: !!camInfo.rotating, distMin: CAM_ZOOM_MIN, distMax: CAM_ZOOM_MAX,
+      camera: { x: +camera.position.x.toFixed(2), y: +camera.position.y.toFixed(2), z: +camera.position.z.toFixed(2), fov: camera.fov, near: camera.near, far: camera.far, dist: camInfo.dist, pitchDeg: camInfo.pitchDeg, yawRatio: camInfo.yawRatio, zoom: camZoomLevel, zoomMult: camInfo.zoomMult || 1.0, distBase: camInfo.distBase || camInfo.dist, distExtra: camInfo.distExtra || 0, landscapeMult: camInfo.landscapeMult || 1.0, mobileLandscape: !!camInfo.mobileLandscape, narrowView: !!camInfo.narrowView, yawDeg: camInfo.yawDeg, userYawDeg: camInfo.userYawDeg, userPitchDeg: camInfo.userPitchDeg, distM: camInfo.distM, pitchMin: camInfo.pitchMin, pitchMax: camInfo.pitchMax, rotating: !!camInfo.rotating, distMin: CAM_ZOOM_MIN, distMax: CAM_ZOOM_MAX,
         aspect: +camera.aspect.toFixed(3), viewOffset: camera.view ? { enabled: !!camera.view.enabled, x: camera.view.offsetX, y: camera.view.offsetY, w: camera.view.width, h: camera.view.height } : null,
         viewport: (() => { try { const v = new THREE.Vector4(); renderer.getViewport(v); return v.toArray().map((n) => +n.toFixed(1)); } catch (e) { return null; } })(), scissorTest: !!(renderer.getScissorTest && renderer.getScissorTest()), scissor: (() => { try { const v = new THREE.Vector4(); renderer.getScissor(v); return v.toArray().map((n) => +n.toFixed(1)); } catch (e) { return null; } })(), canvas: [canvas.width, canvas.height], dpr: renderer.getPixelRatio() },
       nav: navTarget ? { active: true, x: +navTarget.x.toFixed(2), z: +navTarget.z.toFixed(2), dist: +Math.hypot(playerObj.x - navTarget.x, playerObj.z - navTarget.z).toFixed(2), ringVisible: !!(navGroup && navGroup.visible) } : { active: false },
@@ -7147,6 +7142,7 @@ export function createDungeon(canvas, opts = {}) {
             splat: V47.splat ? { kind: V47.splatKind, patched: !!(V47.splat.userData && V47.splat.userData.dcSplat && V47.splat.userData.dcSplat.state && V47.splat.userData.dcSplat.state.patched), missing: V47.splat.userData && V47.splat.userData.dcSplat ? V47.splat.userData.dcSplat.state.lastMissing : null } : null,
             water: V47.water.length, waterPresets: V47.water.map((w) => w.preset),
             foliage: V47.foliage ? V47.foliage.getStats() : null,
+            meadow: V47.villageMeadow || null,
             ai: V47.ai && V47.ai.grid ? {
               cols: V47.ai.grid.cols, rows: V47.ai.grid.rows, walkable: V47.ai.grid.walkableCount, blocked: V47.ai.grid.blockedCount,
               circles: V47.ai.grid.circles.length, boxes: V47.ai.grid.boxes.length,
@@ -7157,7 +7153,7 @@ export function createDungeon(canvas, opts = {}) {
             webglSafety: V47.webglSafety ? { webgl2: V47.webglSafety.webgl2, halfFloatFboComplete: V47.webglSafety.halfFloatFboComplete, reason: V47.webglSafety.reason } : null,
             tier: V47.tier, forcedTier: V47.forcedTier || null, autoTier: !V47.forcedTier,
             qualityBloomMult: +qualityBloomMult.toFixed(2), bloomStrength: bloom ? +bloom.strength.toFixed(3) : null, bloomActive: !!(composer && bloom && !basicFallback),
-            fallbackBasic: basicFallback, iosBypass: IS_IOS, rtProbe, cameraNear: camera.near, cameraFar: camera.far, pitchDeg: camInfo.pitchDeg, distBase: camInfo.distBase, distExtra: camInfo.distExtra || 0, narrowView: !!camInfo.narrowView,
+            fallbackBasic: basicFallback, iosBypass: IS_IOS, rtProbe, cameraNear: camera.near, cameraFar: camera.far, pitchDeg: camInfo.pitchDeg, distBase: camInfo.distBase, distExtra: camInfo.distExtra || 0, landscapeMult: camInfo.landscapeMult || 1.0, mobileLandscape: !!camInfo.mobileLandscape, narrowView: !!camInfo.narrowView,
             particleScale: +V47.particleScale.toFixed(2),
             lastErr: V47.lastErr || null, hitSeq: V47.hitSeq,
             actorScale: +(player.group.scale.x || 1).toFixed(2), camDistBase: camInfo.distBase,

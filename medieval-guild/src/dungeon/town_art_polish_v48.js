@@ -418,7 +418,7 @@ function buildTuftGeometry() {
       for (let s = -1; s <= 1; s += 2) {
         P.push(cx + px * hw * s, y, cz + pz * hw * s);
         N.push(dx * 0.35, 0.9, dz * 0.35);
-        C.push(0.085 * shade, 0.112 * shade, 0.050 * shade);
+        C.push(0.115 * shade, 0.106 * shade, 0.046 * shade); // v91 — 마을 따뜻한 올리브·골든 풀(기존 쿨 그린 0.085/0.112/0.050)
         Hh.push(t);
       }
       if (r < rows.length - 1) {
@@ -498,7 +498,7 @@ export function createTownGrass(LAY, opts) {
     _s.set(t.w, t.h, t.w);
     _m.compose(_p, _q, _s);
     inst.setMatrixAt(i, _m);
-    _c.setRGB(t.tint, t.tint, t.tint * 0.94);
+    _c.setRGB(t.tint, t.tint * 0.985, t.tint * 0.80); // v91 — 마을 따뜻한 올리브·골든 색조
     inst.setColorAt(i, _c);
   }
   inst.instanceMatrix.needsUpdate = true;
