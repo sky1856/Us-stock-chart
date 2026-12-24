@@ -23,7 +23,17 @@ for(const [label,s] of [['null tail',[{id:'bloom',level:'off'},null]],['duplicat
 const iosMethods=grab(iosSource,/getPostFxState\(\) \{[\s\S]*?\n    setFxaa\(v\) \{[\s\S]*?\n    \},/);
 const iosHandle=new Function("mat","active","const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));const handle={active,"+iosMethods+"};return handle;");
 {const mat={uniforms:{uFxaa:{value:1},uGrade:{value:.42}}};const h=iosHandle(mat,true);check('real iOS setter ack',h.setFxaa(false)===true&&h.setGrade(.7)===true);check('real iOS readback',h.getPostFxState().fxaa===false&&h.getPostFxState().grade===.7);const inactive=iosHandle(mat,false);check('inactive iOS rejects',inactive.setFxaa(true)===false&&inactive.setGrade(0)===false&&inactive.getPostFxState()===null);}
+
+{const o=mk();let grade=.42;Object.defineProperty(o.fx.uniforms.uGrade,'value',{get:()=>grade,set:v=>{grade=v;if(v===0){o.bloom.enabled=true;o.fx.uniforms.uFxaa.value=1;}},enumerable:true});const h=makeHost(o),before=snapshot(o,h);const r=h.apply(sel());check('DOT cross setter rejects',!r.applied&&r.reason==='verify-failed');check('DOT full rollback',snapshot(o,h)===before);}
+{const o=mk();let grade=.42;Object.defineProperty(o.fx.uniforms.uGrade,'value',{get:()=>grade,set:v=>{grade=v;o.bloom.enabled=v===0?true:false;},enumerable:true});const h=makeHost(o);const r=h.apply(sel());check('cross rollback detected',!r.applied&&r.reason==='rollback-failed');}
+{let a=true,g=.42;const o={ios:true,iosFx:{active:true,getPostFxState:()=>({fxaa:a,grade:g}),setFxaa:v=>{a=v;return true},setGrade:v=>{g=v;if(v===0)a=true;return true}}};const h=makeHost(o);check('ios cross setter',!h.apply(sel()).applied&&a===true&&g===.42);}
+
 return n;
 
 }
-console.log('ASTRA postfx transaction: '+run(host,iosSource)+' PASS');
+const adapter=readFileSync(new URL('../src/dungeon/darkchoco_astra_mobile_opt_v93.mjs',import.meta.url),'utf8');
+function runAdapter(source){
+const m=source.match(/function planPostFxNow\(\) \{[\s\S]*?\n  \}/);if(!m)throw Error('planner missing');
+const make=new Function("H","let frameSeq=1;const gpu={pressureBasis:'none'},postfx={runs:0,applied:0,appliedCount:0,skipped:0,fails:0,lastSignature:'',cache:{plan:()=>({ok:true,selection:[{id:'bloom',level:H.level,off:false}]})}};const call=(k,d)=>d,readCap=()=>100,budgetFor=()=>({}),buildPostFxInput=()=>({}),applyActiveNow=()=>true,errText=String,pushErr=()=>{};"+m[0]+";return {postfx,run:planPostFxNow}");
+let count=0;const check=(name,v)=>{if(!v)throw Error(name);count++};let calls=0;const H={level:'high',result:true,applyPostFx(){calls++;return this.result}};const x=make(H);x.run();check('initial high',x.postfx.lastSignature==='bloom:high');H.level='low';H.result={applied:false,reason:'rollback-failed'};x.run();check('failed invalidates signature',x.postfx.lastSignature===''&&x.postfx.lastApplied===null);H.level='high';H.result=true;x.run();check('old signature reapplied',calls===3&&x.postfx.lastSignature==='bloom:high');x.run();check('successful repeat dedupe',calls===3);return count;}
+console.log('ASTRA postfx transaction: '+(run(host,iosSource)+runAdapter(adapter))+' PASS');
