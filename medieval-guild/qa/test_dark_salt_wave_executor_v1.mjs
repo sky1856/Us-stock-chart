@@ -8,7 +8,7 @@ export async function runQA(){
   const installed=new Map(),events=[];let active=0,peak=0,settled=0;
   const host={parallelIsolation:o.serial?undefined:'independent-staging-v1',inventory:()=>({build,scope:'isolated',installed:[...installed].map(([id,version])=>({id,version})),apis:[{id:'host_api',version:'1.0.0'}],capabilities:[],requested:o.requested??['base','peer','child']}),
    async begin(r){events.push('begin:'+r.id);if(o.beginFail===r.id)throw Error('begin fail');
-    return {async stage(){events.push('stage:'+r.id);active++;peak=Math.max(peak,active);await Promise.resolve();active--;if(o.stageFail===r.id)return false;return true;},
+    return {async stage(){events.push('stage:'+r.id);active++;peak=Math.max(peak,active);await Promise.resolve();active--;if(o.emptyError===r.id)throw '';if(o.stageFail===r.id)return false;return true;},
      async verify(){await Promise.resolve();events.push('verify:'+r.id);settled++;return {build,manifestId:r.id,records:[{id:'regression',build,target:'isolated',scenario:'module-regression',source:'host',status:o.verifyFail===r.id?'fail':'pass',reference:'probe:'+r.id}]}},
      async commit(){events.push('commit:'+r.id);installed.set(r.id,r.version);if(o.extra===r.id)installed.set('intruder','1.0.0');return o.commitFail!==r.id;},
      async rollback(){events.push('rollback:'+r.id);if(o.rollbackFail===r.id)return false;installed.delete(r.id);if(o.cleanExtra)installed.delete('intruder');return true;}};
@@ -23,6 +23,7 @@ export async function runQA(){
  for(const o of [{stageFail:'base'},{verifyFail:'base'},{commitFail:'peer'},{extra:'base',cleanExtra:true}]){
   f=await run(o);check('failure wave rollback',f.r.status==='replan-required'&&f.installed.size===0);check('no child after failure',!f.events.includes('begin:child'));check('reverse cleanup',f.events.indexOf('rollback:peer')<f.events.indexOf('rollback:base'));check('all preparations settled before rollback',f.events.indexOf('rollback:peer')>f.events.indexOf('verify:peer'));
  }
+ f=await run({emptyError:'base'});check('empty exception aborts before commit',f.r.status==='replan-required'&&!f.events.some(x=>x.startsWith('commit:')));
  f=await run({verifyFail:'base',rollbackFail:'peer'});check('rollback failure hold',f.r.status==='cleanup-hold'&&!f.events.includes('begin:child'));
  f=await run({beginFail:'base'});check('unknown begin cleanup hold',f.r.status==='cleanup-hold'&&!f.events.includes('begin:child'));
  f=await run({extra:'base'});check('extra inventory quarantined',f.r.status==='cleanup-hold'&&f.installed.has('intruder'));
