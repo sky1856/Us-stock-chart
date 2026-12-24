@@ -29,7 +29,7 @@ try{
  for(const steps of [8,16]){
  const fs=compile(gl.FRAGMENT_SHADER,'#version 300 es\\n#define ASTRA_VOLUME_STEPS '+steps+'\\n'+fragment),p=gl.createProgram();gl.attachShader(p,vs);gl.attachShader(p,fs);gl.linkProgram(p);check(gl.getProgramParameter(p,gl.LINK_STATUS),gl.getProgramInfoLog(p));gl.useProgram(p);
  const u=k=>gl.getUniformLocation(p,k);
- gl.uniformMatrix4fv(u('uInverseProjection'),false,new Float32Array([1,0,0,0,0,1,0,0,0,0,${1/B},0,0,-1,${A/B}]));
+ gl.uniformMatrix4fv(u('uInverseProjection'),false,new Float32Array([1,0,0,0,0,1,0,0,0,0,0,${1/B},0,0,-1,${A/B}]));
  gl.uniform2f(u('uInputSize'),1,1);gl.uniform2f(u('uOutputSize'),1,1);gl.uniform3f(u('uLightPosition'),0,0,-2);
  const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
  for(const c of cases.filter(x=>x.steps===steps)){
