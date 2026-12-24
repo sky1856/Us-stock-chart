@@ -89,7 +89,7 @@ function makeHooks(over = {}) {
     getPostFxInfo: () => ({ ios: false, bloomSupported: true, fxaaSupported: true, gradeSupported: true }),
     applyPostFx: (sel) => { rec.applied.push(sel.map((s) => ({ id: s.id, level: s.level }))); return rec.applyResult !== undefined ? rec.applyResult : { applied: true }; },
     getHostFrameStats: () => ({ frameMs: 16, p95Ms: 16 }),
-    getScene: () => null, getFloorMaterial: () => null,
+    getScene: () => null, getFloorMaterial: () => null, prewarmNow: () => 0,
     enqueuePrewarm: (id, material, opts) => { rec.enqueued.push({ id, material, opts }); return { ok: true, scheduled: true, verify: () => 'done' }; },
     search: '?astra_opt=1',
   }, over);
