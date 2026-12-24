@@ -174,7 +174,7 @@ for (const cls of ['warrior', 'archer', 'mage']) {
   check('dungeon3d: 보스방 카메라 여유 12m(다른 층 6m) — 벽 클램프가 피치를 깨지 않게', /const camMargin = cfg2\.isBoss \? 12 : 6;/.test(src));
   check('dungeon3d: 보스 생존 중에만 bossCamFocus = (cfg.isBoss && boss && boss.alive)', /const BOSS_FOCUS = !!\(cfg && cfg\.isBoss && boss && boss\.alive\);\s*\n\s*bossCamFocus = BOSS_FOCUS;/.test(src));
   check('dungeon3d: camPitchLimits 실내 기본 30° 유지 · 보스방만 25°', /outdoor \? 18 : \(bossCamFocus \? BOSS_FOCUS_V89\.basePitchDeg : 30\)/.test(src));
-  check('dungeon3d: 보스 거리 분기(생존 28.5m / 사망 후 22.5m 복귀)', /cfg\.isBoss \? \(BOSS_FOCUS \? BOSS_FOCUS_V89\.dist : 22\.5\) : cfg\.isVillage \? 21\.5 : 20\.5/.test(src));
+  check('dungeon3d: 보스 거리 분기(생존 28.5m / 사망 후 23.0m · 던전/필드 23.0m · 마을 21.5m)', /cfg\.isBoss \? \(BOSS_FOCUS \? BOSS_FOCUS_V89\.dist : 23\.0\) : cfg\.isVillage \? 21\.5 : 23\.0/.test(src));
   check('dungeon3d: 시선 고도 분기(보스 4.2m / 실내 2.5m)', /BOSS_FOCUS \? BOSS_FOCUS_V89\.lookY : 2\.5/.test(src));
   check('dungeon3d: 시선을 보스 쪽으로 bias 만큼 당김', /const bossBiasX = BOSS_FOCUS \? \(boss\.x - playerObj\.x\) \* BOSS_FOCUS_V89\.bias : 0;/.test(src) && /const bossBiasZ = BOSS_FOCUS \? \(boss\.z - playerObj\.z\) \* BOSS_FOCUS_V89\.bias : 0;/.test(src));
   // 프레이밍 수치 검증 — 같은 카메라 식(원근 투영)으로 1440×900 에서 보스 머리·플레이어 발이 화면 안에 오는지 계산
@@ -188,7 +188,7 @@ for (const cls of ['warrior', 'archer', 'mage']) {
     const f = [-Math.cos(p) * Math.sin(YAW), -Math.sin(p), -Math.cos(p) * Math.cos(YAW)];
     const rl = Math.hypot(f[2], f[0]); const r = [-f[2] / rl, 0, f[0] / rl];
     const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
-    const ndc = (P) => { const rel = [P[0] - C[0], P[1] - C[1], P[2] - C[2]]; const d = rel[0] * f[0] + rel[1] * f[1] + rel[2] * f[2]; const up = rel[0] * u[0] + rel[1] * u[1] + rel[2] * u[2]; return (up / d) / Math.tan(20 * D2R); };
+    const ndc = (P) => { const rel = [P[0] - C[0], P[1] - C[1], P[2] - C[2]]; const d = rel[0] * f[0] + rel[1] * f[1] + rel[2] * f[2]; const up = rel[0] * u[0] + rel[1] * u[1] + rel[2] * u[2]; return (up / d) / Math.tan(22 * D2R); }; // v91: 실내 FOV 44°(반각 22°)
     return { bossTop: ndc([0, 7.125, bossZ * WS]), pHead: ndc([0, 2.82, playerZ * WS]), pFeet: ndc([0, 0, playerZ * WS]) };
   }
   const before = proj(30, 22.5, 0, 2.5);

@@ -432,7 +432,8 @@ export function createDungeon(canvas, opts = {}) {
   scene.background = new THREE.Color(0x06070b);
   scene.fog = new THREE.FogExp2(0x080a10, 0.012);
   // 핫픽스 — near 를 0.1 → 1.0 으로 올려 21~22m 원거리 아이소메트릭 뷰의 깊이 버퍼 정밀도를 확보한다(z-fighting·번쩍임 차단).
-  const camera = new THREE.PerspectiveCamera(40, 1, 1.0, 220);
+  // v91 — 쿼터뷰 줌 아웃: 초기 FOV 를 실내 기본값 44° 로 맞춘다(런타임 wantFov 와 일치).
+  const camera = new THREE.PerspectiveCamera(44, 1, 1.0, 220);
   camera.position.set(0, 15.5, 12.5);
 
   let composer = null, bloom = null, basicFallback = false, composerRT = null;
@@ -3887,7 +3888,8 @@ export function createDungeon(canvas, opts = {}) {
 
   /* ── v4.8.3 (?v=79) 카메라 시점 상태 — 빈 화면 드래그 회전(360°) · 피치 클램프 · 핀치/휠 줌 ── */
   const CAM_YAW0 = Math.atan2(0.68, 1);   // 기본 쿼터뷰 카메라 방위(≈34.2°)
-  const CAM_ZOOM_MIN = 9.0, CAM_ZOOM_MAX = 30.0;
+  // v91 — 쿼터뷰 줌 아웃으로 표준 거리가 멀어져(던전 23m) 3단계 광각·모바일 여유까지 수용하도록 상한을 30 → 36m 로 넓힌다.
+  const CAM_ZOOM_MIN = 9.0, CAM_ZOOM_MAX = 36.0;
   const camView = { yaw: 0, pitch: 0, distM: 1.0, yawVel: 0, pitchVel: 0, smYaw: 0, smPitch: 0, dragging: false, outdoor: true };
   // ?v=89 — 보스방(아즈고라스) 프레이밍: 보스 생존 중에만 카메라를 뒤로 물리고 피치를 낮춘다(전신이 상단 HUD 아래로 들어오게).
   //  화면 상단 잘림 보정 수치: 기본 피치 30°→24° · 거리 22.5→28.5m · 시선 고도 2.5→4.2m · 시선을 보스 방향으로 26% 당김.
@@ -6296,8 +6298,8 @@ export function createDungeon(canvas, opts = {}) {
   // 핫픽스 — 3단계 카메라 줌(1x 근접 · 2x 표준 · 3x 광각): 시야 배율.
   //   기본 2x(표준) = 기존보다 30% 더 뒤로 → 마을 건물·NPC·필드 적이 한눈에 넓게 보인다.
   let camZoomLevel = 2;
-  // v4.7 — 카메라 거리 축소(표준 16~17m): 기본 배율 1.0, 근접 0.82 · 광각 1.25
-  const CAM_ZOOM_MULT = { 1: 0.82, 2: 1.0, 3: 1.25 };
+  // v91 — 쿼터뷰 줌 아웃: 표준 1.0 기준 근접 0.78 · 광각 1.32
+  const CAM_ZOOM_MULT = { 1: 0.78, 2: 1.0, 3: 1.32 };
   let portalConsumed = false;
   // Batch 5 — 🤖 자동 사냥(AUTO) · 자동 조준 · 자석 자동 루팅(4.5m)
   let autoHunt = false;
@@ -6691,7 +6693,7 @@ export function createDungeon(canvas, opts = {}) {
       f.el.style.opacity = String(k > 0.6 ? Math.max(0, 1 - (k - 0.6) / 0.4) : 1);
     }
     // 핫픽스 — 《템빨》 마을처럼 수직 탑뷰로 바닥만 보지 않고 건물 지붕 너머 하늘·원경이 살짝 걸리는 쿼터뷰:
-    //  피치 40° → 25° 로 낮추고 거리를 마을 21.5m·던전/필드 20.5m·보스 22.5m(+ 모바일 세로 +2.25m)로 넓혔다.
+    //  피치 40° → 25° 로 낮추고 거리를 마을 21.5m·던전/필드 23.0m(v91) · 보스 생존 28.5m·사망 후 23.0m(+ 모바일 세로 +2.25m)로 넓혔다.
     //  빌보드(actorYawCam)는 카메라 요를 그대로 바라본다.
     const leadX = playerObj.faceX * 1.0, leadZ = playerObj.faceZ * 1.0 - 0.35;
     // ?v=89 — 보스방 프레이밍: 보스가 살아 있는 동안 시선을 보스 쪽으로 약간 당겨 거대 보스의 머리·뿔까지 화면에 넣는다.
@@ -6703,10 +6705,10 @@ export function createDungeon(canvas, opts = {}) {
     const tz = cfg.isVillage ? playerObj.z * 0.8 - 0.5 : playerObj.z + leadZ + 0.45 + bossBiasZ;
     camTarget.x = lerp(camTarget.x, tx, Math.min(1, dt * 3.2));
     camTarget.z = lerp(camTarget.z, tz, Math.min(1, dt * 3.2));
-    // 핫픽스 — 마을·야외 필드: 수직 FOV 40°→48° + 피치 18° + 시선 고도 2→6m 로 넓혀 건물 지붕 너머 하늘·원경이 살짝 걸린다.
-    //  실내 던전·보스방은 기존보다 완만한 30°만 유지해 벽·제단 너머가 보이지 않게 한다.
+    // 핫픽스 — 마을·야외 필드: 수직 FOV 48° + 피치 18° + 시선 고도 2→6m 로 넓혀 건물 지붕 너머 하늘·원경이 살짝 걸린다.
+    //  실내 던전·보스방은 완만한 30°를 유지해 벽·제단 너머가 보이지 않게 하고, v91 에서 수직 FOV 40°→44° 로 넓혀 쿼터뷰 답답함을 줄인다.
     const OUTDOOR_VIEW = !!(cfg && (cfg.isVillage || cfg.isField));
-    const wantFov = OUTDOOR_VIEW ? 48 : 40;
+    const wantFov = OUTDOOR_VIEW ? 48 : 44;
     if (Math.abs(camera.fov - wantFov) > 0.01) { camera.fov = wantFov; camera.updateProjectionMatrix(); }
     const PORTRAIT_VIEW = camera.aspect < 0.8;
     // v4.8.3 (?v=79) — 사용자 회전(요 360° · 피치 클램프) + 관성 감쇠 + 핀치/휠 줌
@@ -6729,8 +6731,14 @@ export function createDungeon(canvas, opts = {}) {
     // 핫픽스 — 캐릭터가 답답하게 꽉 차지 않게 거리 확대 + 모바일 세로 화면은 +2.25m 여유
     const NARROW_VIEW = MOBILE_TIER || camera.aspect < 0.8;
     const CAM_DIST_EXTRA = NARROW_VIEW ? 2.25 : 0;
-    const CAM_DIST_BASE = (cfg.isBoss ? (BOSS_FOCUS ? BOSS_FOCUS_V89.dist : 22.5) : cfg.isVillage ? 21.5 : 20.5) + CAM_DIST_EXTRA;
-    const CAM_DIST = clamp(CAM_DIST_BASE * camZoomMult * camView.distM, CAM_ZOOM_MIN, CAM_ZOOM_MAX);
+    // v91 — 쿼터뷰 줌 아웃(디아블로·POE류 기준): 던전/필드 20.5→23.0m · 마을 21.5m 유지 · 보스 생존 28.5m 유지(v89 프레이밍) · 보스 사망 후 22.5→23.0m
+    //  모바일 가로(짧은 변 ≤ 520px · 가로비 ≥ 1.6)는 세로 시야가 좁아 답답하므로 거리 +9% 여유를 더한다.
+    const _cw = canvas.clientWidth || (typeof window !== 'undefined' && window.innerWidth) || 0;
+    const _ch = canvas.clientHeight || (typeof window !== 'undefined' && window.innerHeight) || 0;
+    const MOBILE_LANDSCAPE = !!MOBILE_TIER && camera.aspect >= 1.6 && Math.min(_cw || 1e9, _ch || 1e9) <= 520;
+    const CAM_DIST_LANDSCAPE = MOBILE_LANDSCAPE ? 1.09 : 1.0;
+    const CAM_DIST_BASE = (cfg.isBoss ? (BOSS_FOCUS ? BOSS_FOCUS_V89.dist : 23.0) : cfg.isVillage ? 21.5 : 23.0) + CAM_DIST_EXTRA;
+    const CAM_DIST = clamp(CAM_DIST_BASE * camZoomMult * camView.distM * CAM_DIST_LANDSCAPE, CAM_ZOOM_MIN, CAM_ZOOM_MAX);
     // 가까이 줌인하면 시선 고도를 낮춰 영웅을 화면 중앙에 둔다(기본 거리 21.5 → 6.0 유지)
     const CAM_LOOK_Y = OUTDOOR_VIEW ? clamp(2.4 + (CAM_DIST - CAM_ZOOM_MIN) * 0.28, 2.4, 6.0) : (BOSS_FOCUS ? BOSS_FOCUS_V89.lookY : 2.5);
     const lookX = camTarget.x * WORLD_SCALE, lookY = CAM_LOOK_Y, lookZ = camTarget.z * WORLD_SCALE - 0.8;
@@ -6761,10 +6769,10 @@ export function createDungeon(canvas, opts = {}) {
     V48.camLook = { x: lookX, y: lookY, z: lookZ };
     V48.camDesired = { x: camera.position.x, y: camera.position.y, z: camera.position.z };
     camInfo.dist = CAM_DIST; camInfo.pitchDeg = CAM_PITCH_DEG; camInfo.yawRatio = CAM_YAW_RATIO; camInfo.zoom = camZoomLevel; camInfo.distBase = CAM_DIST_BASE; camInfo.zoomMult = camZoomMult;
-    camInfo.distExtra = CAM_DIST_EXTRA; camInfo.narrowView = NARROW_VIEW; camInfo.portraitView = PORTRAIT_VIEW; camInfo.outdoorView = OUTDOOR_VIEW; camInfo.fov = camera.fov;
+    camInfo.distExtra = CAM_DIST_EXTRA; camInfo.landscapeMult = CAM_DIST_LANDSCAPE; camInfo.mobileLandscape = MOBILE_LANDSCAPE; camInfo.narrowView = NARROW_VIEW; camInfo.portraitView = PORTRAIT_VIEW; camInfo.outdoorView = OUTDOOR_VIEW; camInfo.fov = camera.fov;
     camInfo.yawDeg = +((_yaw * 180 / Math.PI + 360) % 360).toFixed(1); camInfo.userYawDeg = +(camView.yaw * 180 / Math.PI).toFixed(1); camInfo.userPitchDeg = +(camView.pitch * 180 / Math.PI).toFixed(2); camInfo.distM = +camView.distM.toFixed(3); camInfo.pitchMin = +(_lim.baseDeg + _lim.min * 180 / Math.PI).toFixed(1); camInfo.pitchMax = +(_lim.baseDeg + _lim.max * 180 / Math.PI).toFixed(1); camInfo.rotating = !!camView.dragging;
   }
-  const camInfo = { dist: 21.5, pitchDeg: 18, yawRatio: 0.68, zoom: 2, distBase: 21.5, zoomMult: 1.0, distExtra: 0, narrowView: false, portraitView: false, outdoorView: false, fov: 40, yawDeg: 34.2, userYawDeg: 0, userPitchDeg: 0, distM: 1, pitchMin: 10, pitchMax: 56, rotating: false };
+  const camInfo = { dist: 23.0, pitchDeg: 18, yawRatio: 0.68, zoom: 2, distBase: 23.0, zoomMult: 1.0, distExtra: 0, landscapeMult: 1.0, mobileLandscape: false, narrowView: false, portraitView: false, outdoorView: false, fov: 44, yawDeg: 34.2, userYawDeg: 0, userPitchDeg: 0, distM: 1, pitchMin: 10, pitchMax: 56, rotating: false };
 
   function telemetryRealSec() {
     return Math.max(0, telemetry.realAccum || 0);
@@ -7004,7 +7012,7 @@ export function createDungeon(canvas, opts = {}) {
       postFx: { msaaAvailable, msaaActive: composerSamples, fxaaPass: !!(fxaaPass && composer && !basicFallback), fxaaLastPass: !!(composer && fxaaPass && composer.passes && composer.passes[composer.passes.length - 1] === fxaaPass), iosLdrFxaa: !!(iosFxaa && iosFxaa.active), iosFxaa: iosFxaa ? iosFxaa.getStats() : null, grade: postGrade, pixelRatio: +renderer.getPixelRatio().toFixed(3), pixelRatioCap: PIXEL_RATIO_CAP, mobileDprFloor: 1.35, mossSplat: !!(V47.splat && V47.splat.userData && V47.splat.userData.tapSplatMoss), splatDbg: { kind: V47.splatKind, active: !!V47.splat, ready: !!(V47.splatTextures && V47.splatTextures.ready), matName: V47.splat ? V47.splat.name : null, townMoss: !!(TownArtV48.getActiveTownMoss && TownArtV48.getActiveTownMoss()), splatMats: (V47.splatMats || []).length } },
       artPolish: (villageAssets && villageAssets.town && villageAssets.town.artPolish) ? villageAssets.town.artPolish : null,
       lights: { amb: ambient.intensity, hemi: hemi.intensity, moon: moon.intensity, fog: scene.fog.density, exp: renderer.toneMappingExposure, torches: torchLights.length },
-      camera: { x: +camera.position.x.toFixed(2), y: +camera.position.y.toFixed(2), z: +camera.position.z.toFixed(2), fov: camera.fov, near: camera.near, far: camera.far, dist: camInfo.dist, pitchDeg: camInfo.pitchDeg, yawRatio: camInfo.yawRatio, zoom: camZoomLevel, zoomMult: camInfo.zoomMult || 1.0, distBase: camInfo.distBase || camInfo.dist, distExtra: camInfo.distExtra || 0, narrowView: !!camInfo.narrowView, yawDeg: camInfo.yawDeg, userYawDeg: camInfo.userYawDeg, userPitchDeg: camInfo.userPitchDeg, distM: camInfo.distM, pitchMin: camInfo.pitchMin, pitchMax: camInfo.pitchMax, rotating: !!camInfo.rotating, distMin: CAM_ZOOM_MIN, distMax: CAM_ZOOM_MAX,
+      camera: { x: +camera.position.x.toFixed(2), y: +camera.position.y.toFixed(2), z: +camera.position.z.toFixed(2), fov: camera.fov, near: camera.near, far: camera.far, dist: camInfo.dist, pitchDeg: camInfo.pitchDeg, yawRatio: camInfo.yawRatio, zoom: camZoomLevel, zoomMult: camInfo.zoomMult || 1.0, distBase: camInfo.distBase || camInfo.dist, distExtra: camInfo.distExtra || 0, landscapeMult: camInfo.landscapeMult || 1.0, mobileLandscape: !!camInfo.mobileLandscape, narrowView: !!camInfo.narrowView, yawDeg: camInfo.yawDeg, userYawDeg: camInfo.userYawDeg, userPitchDeg: camInfo.userPitchDeg, distM: camInfo.distM, pitchMin: camInfo.pitchMin, pitchMax: camInfo.pitchMax, rotating: !!camInfo.rotating, distMin: CAM_ZOOM_MIN, distMax: CAM_ZOOM_MAX,
         aspect: +camera.aspect.toFixed(3), viewOffset: camera.view ? { enabled: !!camera.view.enabled, x: camera.view.offsetX, y: camera.view.offsetY, w: camera.view.width, h: camera.view.height } : null,
         viewport: (() => { try { const v = new THREE.Vector4(); renderer.getViewport(v); return v.toArray().map((n) => +n.toFixed(1)); } catch (e) { return null; } })(), scissorTest: !!(renderer.getScissorTest && renderer.getScissorTest()), scissor: (() => { try { const v = new THREE.Vector4(); renderer.getScissor(v); return v.toArray().map((n) => +n.toFixed(1)); } catch (e) { return null; } })(), canvas: [canvas.width, canvas.height], dpr: renderer.getPixelRatio() },
       nav: navTarget ? { active: true, x: +navTarget.x.toFixed(2), z: +navTarget.z.toFixed(2), dist: +Math.hypot(playerObj.x - navTarget.x, playerObj.z - navTarget.z).toFixed(2), ringVisible: !!(navGroup && navGroup.visible) } : { active: false },
@@ -7053,7 +7061,7 @@ export function createDungeon(canvas, opts = {}) {
             webglSafety: V47.webglSafety ? { webgl2: V47.webglSafety.webgl2, halfFloatFboComplete: V47.webglSafety.halfFloatFboComplete, reason: V47.webglSafety.reason } : null,
             tier: V47.tier, forcedTier: V47.forcedTier || null, autoTier: !V47.forcedTier,
             qualityBloomMult: +qualityBloomMult.toFixed(2), bloomStrength: bloom ? +bloom.strength.toFixed(3) : null, bloomActive: !!(composer && bloom && !basicFallback),
-            fallbackBasic: basicFallback, iosBypass: IS_IOS, rtProbe, cameraNear: camera.near, cameraFar: camera.far, pitchDeg: camInfo.pitchDeg, distBase: camInfo.distBase, distExtra: camInfo.distExtra || 0, narrowView: !!camInfo.narrowView,
+            fallbackBasic: basicFallback, iosBypass: IS_IOS, rtProbe, cameraNear: camera.near, cameraFar: camera.far, pitchDeg: camInfo.pitchDeg, distBase: camInfo.distBase, distExtra: camInfo.distExtra || 0, landscapeMult: camInfo.landscapeMult || 1.0, mobileLandscape: !!camInfo.mobileLandscape, narrowView: !!camInfo.narrowView,
             particleScale: +V47.particleScale.toFixed(2),
             lastErr: V47.lastErr || null, hitSeq: V47.hitSeq,
             actorScale: +(player.group.scale.x || 1).toFixed(2), camDistBase: camInfo.distBase,
