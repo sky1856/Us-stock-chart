@@ -72,6 +72,10 @@ export const ASTRA_OPT_TUNING = Object.freeze({
   uploadRangeOverheadComponents: 64,
   uploadComponents: 16,
   prewarmMaxCandidates: 24,
+  prewarmScanMs: 4,
+  prewarmMaxNodes: 4096,
+  prewarmMaxMaterialRefs: 8192,
+  prewarmMaxSignatureAttempts: 96,
   switchPenalty: 2,
   pressureFactor: Object.freeze([1, 0.5, 0.3]),
   pressureBudgetMinUs: 280,
@@ -1106,6 +1110,39 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
     prewarm.inflight = remain;
   }
 
+  // Cooperative budget: one native callback cannot be preempted; stop before the next unit.
+  function createPrewarmBudget() {
+    const now = () => {
+      try {
+        if (typeof H.prewarmNow === 'function') return H.prewarmNow();
+        return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
+      } catch (e) { return NaN; }
+    };
+    const start = now();
+    let last = start;
+    const stats = { visitedNodes: 0, materialRefs: 0, signatureAttempts: 0, elapsedMs: 0, truncated: false, truncatedStage: null };
+    function stop(stage) {
+      stats.truncated = true;
+      if (!stats.truncatedStage) stats.truncatedStage = stage;
+      return false;
+    }
+    function allow(stage) {
+      if (stats.truncated) return false;
+      const v = now();
+      if (!Number.isFinite(v) || !Number.isFinite(start) || v < last) return stop('clock');
+      last = v; stats.elapsedMs = v - start;
+      if (stats.elapsedMs >= T.prewarmScanMs) return stop(stage + '-time');
+      return true;
+    }
+    function unit(stage, key, max) {
+      if (!allow(stage)) return false;
+      if (stats[key] >= max) return stop(stage + '-limit');
+      stats[key]++;
+      return true;
+    }
+    return { allow, unit, stop, snapshot: () => ({ ...stats, budgetMs: T.prewarmScanMs }) };
+  }
+
   /** 층 구축 직후 — 씬 재질을 변형 서명으로 묶어 «대표 1개»만 프리워밍 큐에 넣는다. */
   function onFloorBuilt(theme) {
     if (disposed || !flags.enabled || !flags.prewarm) return null;
@@ -1114,6 +1151,13 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       reconcilePrewarm();
       const scene = call('getScene', null);
       if (!scene || typeof scene.traverse !== 'function') { prewarm.last = Object.freeze({ ok: false, reason: 'no-scene' }); return prewarm.last; }
+      const budget = createPrewarmBudget();
+      const abortScan = {};
+      const finishScanAbort = () => {
+        prewarm.last = Object.freeze({ ok: false, reason: 'scan-incomplete', theme: theme || null,
+          requested: 0, planned: 0, enqueued: 0, ...budget.snapshot() });
+        return prewarm.last;
+      };
       const backend = (renderer && renderer.capabilities && renderer.capabilities.isWebGL2 === false) ? 'webgl1' : 'webgl2';
       const epoch = gpu.epoch;
       const mats = []; const seenMat = new Set();
@@ -1141,6 +1185,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       let traverseOk = true;
       try {
         scene.traverse((o) => {
+          if (!budget.unit('scan', 'visitedNodes', T.prewarmMaxNodes)) throw abortScan;
           if (!o) return;
           if (o.isLight) {
             lightCounts.total += 1;
@@ -1154,17 +1199,25 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
           if (!o.material) return;
           const mm = Array.isArray(o.material) ? o.material : [o.material];
           for (const m of mm) {
+            if (!budget.unit('material', 'materialRefs', T.prewarmMaxMaterialRefs)) throw abortScan;
             if (m && m.isMaterial) {
               if (!seenMat.has(m)) { seenMat.add(m); mats.push(m); }
               touchUsage(m, o);
             }
           }
         });
-      } catch (e) { traverseOk = false; }
+      } catch (e) {
+        traverseOk = false;
+        if (e !== abortScan) budget.stop('traverse-error');
+      }
+      // Do not group materials using incomplete scene light/usage counts.
+      if (!traverseOk || !budget.allow('scan')) return finishScanAbort();
       const lightSig = 'L' + lightCounts.total + ':' + lightCounts.dir + ',' + lightCounts.hemi + ',' + lightCounts.point + ',' + lightCounts.spot + ',' + lightCounts.ambient + ',' + lightCounts.rect + (envPresent ? ',env1' : ',env0');
       const jobs = []; const jobToMaterial = new Map(); const sigByJobId = new Map();
+      let candidateLimit = false;
       for (let i = 0; i < mats.length; i += 1) {
-        if (jobs.length >= T.prewarmMaxCandidates) break;
+        if (jobs.length >= T.prewarmMaxCandidates) { candidateLimit = true; break; }
+        if (!budget.unit('signature', 'signatureAttempts', T.prewarmMaxSignatureAttempts)) break;
         const m = mats[i];
         const u = usageByMat.get(m) || null;
         const job = materialJob(m, 'v93m' + i, epoch, backend, u, lightSig, traverseOk);
@@ -1178,11 +1231,13 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         if (m === floorMat) job.priority = 20;
         jobs.push(job); jobToMaterial.set(job.id, m); sigByJobId.set(job.id, sig);
       }
+      if (!budget.allow('plan')) return finishScanAbort();
       if (!jobs.length) {
         prewarm.last = Object.freeze({
           ok: true, theme: theme || null, requested: 0, planned: 0, avoided: 0, unshared: 0,
           enqueued: 0, confirmed: prewarm.confirmed, inflight: prewarm.inflight.length, rejected: 0, failed: prewarm.failed, retried: 0,
           skippedPlanned: prewarm.skippedPlanned, skippedInflight: prewarm.skippedInflight, reps: Object.freeze([]),
+          ...budget.snapshot(), candidateLimit,
         });
         return prewarm.last;
       }
@@ -1191,6 +1246,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       const reps = []; let enqueued = 0; let rejected = 0; let retried = 0;
       const enqueueFn = typeof H.enqueuePrewarm === 'function' ? H.enqueuePrewarm : null;
       for (const g of plan.groups) {
+        if (!budget.allow('enqueue')) break;
         const material = jobToMaterial.get(g.representative);
         if (!material) continue;
         let res = null; let ok = false;
@@ -1221,7 +1277,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         ok: true, theme: theme || null, requested: plan.requested, planned: plan.planned, avoided: plan.avoided,
         unshared: plan.unshared, enqueued, confirmed: prewarm.confirmed, inflight: prewarm.inflight.length,
         rejected, failed: prewarm.failed, retried, skippedPlanned: prewarm.skippedPlanned, skippedInflight: prewarm.skippedInflight,
-        reps: Object.freeze(reps),
+        reps: Object.freeze(reps), ...budget.snapshot(), candidateLimit,
       });
       return prewarm.last;
     } catch (e) {
