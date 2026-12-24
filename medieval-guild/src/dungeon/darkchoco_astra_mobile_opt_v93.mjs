@@ -559,8 +559,8 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
   }
 
   function readCap() {
-    const v = call('getCap', 100);
-    return clamp(Math.round(isFiniteNum(v) ? v : 100), 0, 100);
+    const v = call('getCap', 0);
+    return isFiniteNum(v) && v >= 0 && v <= 100 ? Math.round(v) : 0;
   }
 
   function budgetFor(info) {
