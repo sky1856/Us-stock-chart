@@ -77,6 +77,8 @@ import * as Act1BridgeV48 from './dungeon/act1_full_bridge_v48.js';
 import * as Act1FixV89 from './dungeon/act1_gameplay_fix_v89.js';
 // v4.9 (?v=84) — 다크초코 3D 엔진 v4.9(13~24탄) 12모듈 + ASTRA 어댑터 5종 안전 통합 브리지(기능별 try/catch · 실패 시 v83 경로 유지)
 import { createV49Bridge } from './dungeon/darkchoco_v49_bridge.js';
+// ?v=92 — ASTRA GPU 화질 패스 4종(AO·SSR·볼류메트릭·주기 머티리얼) 본편 실배선 어댑터(던전 테마 한정 · 실패 시 기존 경로 유지)
+import { createAstraGpuPasses } from './dungeon/darkchoco_astra_gpu_passes_v92.mjs';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -436,6 +438,21 @@ export function createDungeon(canvas, opts = {}) {
   const camera = new THREE.PerspectiveCamera(44, 1, 1.0, 220);
   camera.position.set(0, 15.5, 12.5);
 
+  /* ?v=92 — ASTRA GPU 화질 패스 4종 실배선(던전 테마 · PC WebGL2 · composer 활성 시에만 동작, 그 외 즉시 기존 경로 폴백).
+     어댑터는 지연 초기화라 여기서는 훅만 묶는다 — 실패해도 게임·기존 렌더 경로는 그대로. */
+  const V92 = { passes: null, lastErr: null, composerAttached: 0 };
+  try {
+    V92.passes = createAstraGpuPasses(THREE, renderer, {
+      getTheme: () => (cfg ? cfg.theme : null),
+      isMobile: () => IS_IOS || MOBILE_TIER,
+      isLowEnd: () => !!(V48.deviceProfile && V48.deviceProfile.lowEnd),
+      canUseComposer: () => !!(composer && bloom && !basicFallback),
+      getFloorMaterial: () => (floorMeshRef && floorMeshRef.material ? floorMeshRef.material : null),
+      getWorldScale: () => (typeof WORLD_SCALE === 'number' ? WORLD_SCALE : 1),
+      getVolumeLight: () => ({ x: playerObj.x * WORLD_SCALE, y: 1.35 * WORLD_SCALE, z: playerObj.z * WORLD_SCALE }),
+    });
+  } catch (e) { V92.passes = null; V92.lastErr = 'init:' + String(e && e.message || e); }
+
   let composer = null, bloom = null, basicFallback = false, composerRT = null;
   // v4.8.3 (?v=79) — 안티앨리어싱·감성 그레이드 · iOS LDR FXAA
   let fxaaPass = null;                 // 컴포저 끝 FXAA+그레이드 ShaderPass(데스크톱·모바일 안드로이드)
@@ -481,6 +498,11 @@ export function createDungeon(canvas, opts = {}) {
       composer = new EffectComposer(renderer, composerRT);
       composerSamples = useSamples;
       composer.addPass(new RenderPass(scene, camera));
+      // ?v=92 — ASTRA GPU 화질 패스 합성 패스(RenderPass 바로 뒤 · 블룸·톤매핑 앞). prepare() 가 비활성이면 enabled=false 로 스킵된다.
+      try {
+        const astraComposite = (V92.passes && V92.passes.createComposerPass) ? V92.passes.createComposerPass() : null;
+        if (astraComposite) { composer.addPass(astraComposite); V92.composerAttached = (V92.composerAttached || 0) + 1; }
+      } catch (e) { V92.lastErr = 'composer:' + String(e && e.message || e); }
       bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), MOBILE_TIER ? 0.38 : 0.46, 0.44, 0.80);
       composer.addPass(bloom);
       composer.addPass(new OutputPass());
@@ -577,6 +599,8 @@ export function createDungeon(canvas, opts = {}) {
   // 매 프레임 배경 클리어 색을 명시적으로 보장(테마가 scene.background 를 바꿔도 깜박임 없이 같은 톤 유지)
   const baseClear = new THREE.Color(0x06070b);
   function drawFrame() {
+    // ?v=92 — ASTRA GPU 패스 사전 렌더(G-buffer + AO/Volume/SSR)와 합성 패스 활성 토글. 실패해도 예외를 던지지 않는다.
+    if (V92.passes) { try { V92.passes.prepare(scene, camera, cfg ? cfg.theme : null); } catch (e) { V92.lastErr = 'prep:' + String(e && e.message || e); } }
     if (!IS_IOS && composer && bloom && !basicFallback) {
       try {
         renderer.setRenderTarget(null);
@@ -602,8 +626,9 @@ export function createDungeon(canvas, opts = {}) {
     try { ticket = dq.beginRender({ canvas, gl: renderer.getContext ? renderer.getContext() : null, scenario: 'darksalt-dungeon' }); } catch (e) { ticket = null; }
     try { drawFrame(); ok = true; } finally { try { dq.endRender(ticket, { success: ok }); } catch (e) { /* QA 훅 실패는 게임 무영향 */ } }
   }
-  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; }, false);
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; if (V92.passes) { try { V92.passes.onContextLost(); } catch (e2) { /* noop */ } } }, false);
   canvas.addEventListener('webglcontextrestored', () => {
+    if (V92.passes) { try { V92.passes.onContextRestored(); } catch (e2) { /* noop */ } }
     // v4.3c — 컨텍스트 복구 후에는 합성 타깃을 새로 만들고 FBO 완결성을 다시 확인한다.
     //   이전에 RT 불완전으로 블룸을 내렸다면 여기서 재시도해 가능하면 블룸을 되살린다. (IS_IOS 는 항상 직결 경로 유지)
     try {
@@ -7277,6 +7302,8 @@ export function createDungeon(canvas, opts = {}) {
     v48() { return debug().v48; },
     /** QA/검수 — v4.9 (?v=85) 브리지 실배선 상태 요약(어댑터·시각 모듈 호출 카운트) */
     v49() { return debug().v49; },
+    /** QA/검수 — ?v=92 ASTRA GPU 화질 패스 4종 실배선 상태(AO·SSR·Volume·주기 머티리얼 호출/폴백 카운트) */
+    v92() { try { return V92.passes ? V92.passes.debug() : { error: V92.lastErr || 'not-created' }; } catch (e) { return { error: String(e && e.message || e) }; } },
     /** QA/검수 — ?v=86 몬스터·동료 3D 디테일(v86) 부착 상태 요약(LOD·파츠·삼각형·예산·피격 발광 목록 합류) */
     v86() { return debug().v86; },
     /** QA/검수 — ?v=87 ASTRA #561~#564 CPU 계획/참조 상태 요약(권고·미리보기 전용 · applied:false) */
@@ -7401,6 +7428,7 @@ export function createDungeon(canvas, opts = {}) {
       try { if (V48.guard) V48.guard.dispose(); } catch (e) { /* noop */ }
       try { if (V48.ual.lib) V48.ual.lib.dispose(); } catch (e) { /* noop */ }
       try { if (V49.bridge) V49.bridge.dispose(); } catch (e) { /* noop */ }
+      try { if (V92.passes) V92.passes.dispose(); } catch (e) { /* noop */ }
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       composer?.dispose?.();
