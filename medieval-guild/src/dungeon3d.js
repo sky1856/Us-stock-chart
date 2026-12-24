@@ -517,6 +517,23 @@ export function createDungeon(canvas, opts = {}) {
         if (a !== true || b !== true || !actual || actual.fxaa !== astraPostFxSel.fxaa || actual.grade !== grade) ok = false;
       }
     } catch (e) { ok = false; }
+    // Final readback after ALL writes: a later setter may alter an earlier pass.
+    try {
+      const current = getAstraPostFxInfo();
+      if (current.bloomSupported !== info.bloomSupported || current.fxaaSupported !== info.fxaaSupported || current.gradeSupported !== info.gradeSupported) ok = false;
+      if (info.bloomSupported && (astraOptBloomScale !== (astraPostFxSel.bloom === 'low' ? 0.55 : 1)
+        || bloom.enabled !== (astraPostFxSel.bloom !== 'off')
+        || bloom.strength !== (MOBILE_TIER ? bloomBaseStrength * 0.86 : bloomBaseStrength) * qualityBloomMult * astraOptBloomScale)) ok = false;
+      if (!IS_IOS && (info.fxaaSupported || info.gradeSupported)) {
+        if (fxaaPass.enabled !== !!(astraPostFxSel.fxaa || astraPostFxSel.grade)) ok = false;
+        if (info.fxaaSupported && fxaaPass.uniforms.uFxaa.value !== (astraPostFxSel.fxaa ? 1 : 0)) ok = false;
+        if (info.gradeSupported && fxaaPass.uniforms.uGrade.value !== (astraPostFxSel.grade ? postGrade : 0)) ok = false;
+      }
+      if (IS_IOS && info.fxaaSupported) {
+        const actual = iosFxaa.getPostFxState();
+        if (!actual || actual.fxaa !== astraPostFxSel.fxaa || actual.grade !== (astraPostFxSel.grade ? postGrade : 0)) ok = false;
+      }
+    } catch (e) { ok = false; }
     return ok;
   }
   const V93 = { opt: null, lastErr: null };
@@ -582,6 +599,19 @@ export function createDungeon(canvas, opts = {}) {
             restore(() => { iosFxaa.setFxaa(snap.ios.fxaa); }, () => iosFxaa.getPostFxState()?.fxaa === snap.ios.fxaa);
             restore(() => { iosFxaa.setGrade(snap.ios.grade); }, () => iosFxaa.getPostFxState()?.grade === snap.ios.grade);
           }
+          // Recheck the entire snapshot after restoration, not each field alone.
+          try {
+            const current = getAstraPostFxInfo();
+            if (current.bloomSupported !== info.bloomSupported || current.fxaaSupported !== info.fxaaSupported || current.gradeSupported !== info.gradeSupported || astraOptBloomScale !== snap.scale) restored = false;
+            if (snap.bloom && (bloom.enabled !== snap.bloom.enabled || bloom.strength !== snap.bloom.strength)) restored = false;
+            if (snap.fx && (fxaaPass.enabled !== snap.fx.enabled
+                || (info.fxaaSupported && fxaaPass.uniforms.uFxaa.value !== snap.fx.fxaa)
+                || (info.gradeSupported && fxaaPass.uniforms.uGrade.value !== snap.fx.grade))) restored = false;
+            if (snap.ios) {
+              const actual = iosFxaa.getPostFxState();
+              if (!actual || actual.fxaa !== snap.ios.fxaa || actual.grade !== snap.ios.grade) restored = false;
+            }
+          } catch (e) { restored = false; }
           if (!restored) return { applied: false, reason: 'rollback-failed' };
           return { applied: false, reason: 'verify-failed' };
         } catch (e) { return { applied: false, reason: 'host-throw' }; }
