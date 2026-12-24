@@ -1,11 +1,15 @@
 // trailer_v93.js — 《다크 솔트: 꺼져가는 등불의 순례》 28초 5컷 21:9 시네마틱 오프닝 트레일러
 // ─────────────────────────────────────────────────────────────────────────────
-// 기존 36초 mp4 트레일러를 charselect.js / charselect.css 수정 없이 전면 교체한다.
-// · charselect.js 는 #trailerModal.hidden / ds:trailerSeen:v1 / #trailerSkip / #csTrailerBtn 계약만 소유한다.
+// 기존 36초 mp4 트레일러를 charselect.css 수정 없이 전면 교체한다.
+// · charselect.js 는 #trailerModal.hidden / ds:trailerSeen:v1 / #csTrailerBtn 계약과 배경 액션 가드만 소유한다.
 // · 이 모듈은 같은 DOM id(#trailerModal·#trailerVideo·#trailerSkip·#trailerSound·#trailerTimer)를 유지한 채
-//   컷 연출 · 21:9 레터박스 · WebAudio · 건너뛰기/종료 이벤트(ds:trailer-end)를 담당한다.
+//   컷 연출 · 21:9 레터박스 · WebAudio · 건너뛰기/종료 이벤트(ds:trailer-end) · 모달 계약(배경 inert+aria-hidden,
+//   포커스 이동/Tab 트랩/복원)을 담당한다.
+// · 모달이 열려 있는 동안 배경(body 자식들 — #charSelect·#app·#dungeon 등)은 inert + aria-hidden 이며
+//   열기 직전 상태를 보존했다가 닫힘에서 그대로 복원한다(DOT #8034803460 · #702 공통 계약).
 // · 유저 제스처 전 WebAudio 는 suspended 상태로 두고 차단돼도 에러 없이 조용히 넘어간다.
-// · prefers-reduced-motion: 모션·파티클·효과음 없이 정적 2컷(키아트→타이틀, 총 6초)으로 존중한다.
+// · prefers-reduced-motion: 모션·파티클·효과음 없이 정적 2컷(키아트→타이틀, 총 6초)으로 존중하고
+//   소리 버튼은 disabled + 저모션 무음 안내로 둔다.
 
 const TRAILER_KEY = 'ds:trailerSeen:v1';
 const TOTAL_MS = 28000;
@@ -61,6 +65,8 @@ let wallReady = false;
 let touchStart = { x: 0, y: 0, moved: false };
 let lastTouchAt = -1e9;
 let inited = false;
+let savedBackground = null;   // 모달 열기 전 배경(body 자식)의 inert/aria-hidden 스냅샷 — 닫힘에서 복원
+let prevFocus = null;         // 모달 열기 직전 포커스 — 닫힘에서 복원
 
 function $(id) { return document.getElementById(id); }
 function prefersReducedMotion() {
@@ -699,6 +705,7 @@ function resetVisualState() {
 function onOpen() {
   if (open) return;
   open = true;
+  prevFocus = (typeof document !== 'undefined') ? document.activeElement : null;
   reduced = prefersReducedMotion();
   totalMs = reduced ? REDUCED_TOTAL_MS : TOTAL_MS;
   pausedT = null;
@@ -707,6 +714,8 @@ function onOpen() {
   startedAt = performance.now();
   resetVisualState();
   updateSoundLabel();
+  lockBackground();
+  moveFocusIntoModal();
   if (!reduced) {
     audio.setMuted(false);
     audio.ensure();
@@ -734,6 +743,8 @@ function teardown() {
   stopLoop();
   audio.stop();
   open = false;
+  unlockBackground();
+  restoreFocusAfterClose();
 }
 
 function finish(reason) {
@@ -763,9 +774,114 @@ function dispatch(name, detail) {
   try { document.dispatchEvent(new CustomEvent(name, { detail: detail || {} })); } catch (e) { /* noop */ }
 }
 
+/* ── 모달 계약 — 배경 inert + aria-hidden(이전 상태 보존/복원) · 포커스 이동/Tab 트랩/복원 ────── */
+const BG_SKIP_TAGS = { SCRIPT: 1, STYLE: 1, LINK: 1, TEMPLATE: 1, NOSCRIPT: 1 };
+function backgroundEls() {
+  const modal = els.modal;
+  const out = [];
+  const body = document.body;
+  if (!body) return out;
+  for (const el of [...body.children]) {
+    if (el === modal) continue;
+    if (el.contains && el.contains(modal)) continue; // 모달을 품은 래퍼는 건드리지 않는다
+    if (BG_SKIP_TAGS[el.tagName]) continue;
+    out.push(el);
+  }
+  return out;
+}
+function lockBackground() {
+  if (savedBackground) return;
+  savedBackground = [];
+  for (const el of backgroundEls()) {
+    savedBackground.push({ el, hadInertAttr: el.hasAttribute('inert'), ariaHidden: el.getAttribute('aria-hidden') });
+    try { el.inert = true; } catch (e) { /* noop */ }
+    if (!el.hasAttribute('inert')) el.setAttribute('inert', '');
+    el.setAttribute('aria-hidden', 'true');
+  }
+}
+function unlockBackground() {
+  if (!savedBackground) return;
+  const list = savedBackground;
+  savedBackground = null;
+  for (const rec of list) {
+    const el = rec.el;
+    try { el.inert = rec.hadInertAttr; } catch (e) { /* noop */ }
+    if (rec.hadInertAttr) el.setAttribute('inert', ''); else el.removeAttribute('inert');
+    if (rec.ariaHidden === null) el.removeAttribute('aria-hidden'); else el.setAttribute('aria-hidden', rec.ariaHidden);
+  }
+}
+function focusableInModal() {
+  if (!els || !els.modal) return [];
+  const sel = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+  return [...els.modal.querySelectorAll(sel)].filter((el) => {
+    if (!els.modal.contains(el)) return false;
+    if (el.hasAttribute('disabled')) return false;
+    if (el.closest && el.closest('[hidden]')) return false;
+    return true;
+  });
+}
+function moveFocusIntoModal() {
+  if (!els || !els.modal) return;
+  const list = focusableInModal();
+  let target = list[0] || null;
+  if (list.includes(els.skip)) target = els.skip; // 첫 도달점은 건너뛰기(닫기)
+  if (!target) {
+    if (!els.modal.hasAttribute('tabindex')) els.modal.setAttribute('tabindex', '-1');
+    target = els.modal;
+  }
+  try { target.focus({ preventScroll: true }); } catch (e) { try { target.focus(); } catch (e2) { /* noop */ } }
+}
+function restoreFocusAfterClose() {
+  const prev = prevFocus;
+  prevFocus = null;
+  const modal = els && els.modal;
+  const usable = (el) => !!(el && el !== document.body && el.isConnected !== false && typeof el.focus === 'function' &&
+    !el.disabled && !(modal && modal.contains(el)) && !(el.closest && el.closest('[hidden]')));
+  if (usable(prev)) {
+    try { prev.focus({ preventScroll: true }); return; } catch (e) { /* noop */ }
+  }
+  // 열기 전 포커스가 body 였던 자동 재생 진입 — 첫 화면(#charSelect)의 첫 조작 요소로 돌려준다.
+  const root = document.getElementById('charSelect');
+  if (root && !root.hidden) {
+    const first = [...root.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+      .find((el) => !el.hidden && !(el.closest && el.closest('[hidden]')));
+    if (first) { try { first.focus({ preventScroll: true }); return; } catch (e) { /* noop */ } }
+  }
+  try { if (modal && document.activeElement && modal.contains(document.activeElement) && document.activeElement.blur) document.activeElement.blur(); } catch (e) { /* noop */ }
+}
+function trapTabKey(e) {
+  const list = focusableInModal();
+  const active = document.activeElement;
+  if (!list.length) {
+    e.preventDefault();
+    try { els.modal.focus(); } catch (err) { /* noop */ }
+    return;
+  }
+  const first = list[0], last = list[list.length - 1];
+  if (!els.modal.contains(active)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); return; }
+  if (e.shiftKey) {
+    if (active === first || active === els.modal) { e.preventDefault(); last.focus(); }
+  } else if (active === last) {
+    e.preventDefault(); first.focus();
+  }
+}
+
 /* ── 컨트롤 · 소리 ─────────────────────────────────────────────────────────── */
 function updateSoundLabel() {
   if (!els || !els.sound) return;
+  if (reduced) {
+    // 저모션 모드 — 소리를 아예 쓰지 않으므로 버튼을 비활성화하고 이유를 안내한다.
+    els.sound.disabled = true;
+    els.sound.setAttribute('aria-disabled', 'true');
+    els.sound.setAttribute('aria-pressed', 'false');
+    els.sound.setAttribute('aria-label', '저모션 설정에서는 트레일러 소리가 재생되지 않습니다');
+    els.sound.title = '모션 최소화 설정 — 소리 없이 정적으로 재생됩니다';
+    if (els.sound.textContent !== '🔇 소리') els.sound.textContent = '🔇 소리';
+    return;
+  }
+  els.sound.disabled = false;
+  els.sound.removeAttribute('aria-disabled');
+  if (els.sound.hasAttribute('title')) els.sound.removeAttribute('title');
   const on = audio.running() && !audio.muted;
   const txt = on ? '🔊 소리' : '🔇 소리';
   if (els.sound.textContent !== txt) els.sound.textContent = txt;
@@ -857,6 +973,10 @@ export function initTrailerV93(options = {}) {
     const mo = new MutationObserver(onDomVisibility);
     mo.observe(modal, { attributes: true, attributeFilter: ['hidden'] });
   } catch (e) { /* noop */ }
+  // charselect.showTrailer()/hideTrailer() 의 동기 신호 — MutationObserver(마이크로태스크)를 기다리지 않고
+  // 열림(배경 inert·포커스 이동)과 닫힘(teardown·복원)을 같은 틱에 적용한다.
+  document.addEventListener('ds:trailer-show', () => { if (!open && els.modal && !els.modal.hidden) onOpen(); });
+  document.addEventListener('ds:trailer-hide', () => { if (open) onExternalHide(); });
 
   // 포인터/터치 — 아무 곳 탭 = 즉시 첫 화면, 우상단 컨트롤은 예외
   modal.addEventListener('touchstart', (e) => {
@@ -889,12 +1009,19 @@ export function initTrailerV93(options = {}) {
     els.csTrailerBtn.addEventListener('click', prime, { capture: true });
   }
 
-  // 키보드 — Escape / Space / Enter 로 건너뛰기 (포커스가 컨트롤에 있으면 컨트롤 동작)
+  // 키보드 — Tab/Shift+Tab 트랩 · Escape / Space / Enter 로 건너뛰기 (포커스가 컨트롤에 있으면 컨트롤 동작)
   document.addEventListener('keydown', (e) => {
     if (!open) return;
+    if (e.key === 'Tab') { trapTabKey(e); return; }
     const onCtrl = e.target && e.target.closest && e.target.closest('#trailerSound, #trailerSkip');
     if (e.key === 'Escape') { e.preventDefault(); finish('skip'); }
     else if ((e.key === ' ' || e.key === 'Enter') && !onCtrl) { e.preventDefault(); finish('skip'); }
+  });
+  // 포커스가 어떤 경로로든 모달 밖으로 나가면 안으로 되돌린다(배경 inert 와 함께 이중 방어).
+  document.addEventListener('focusin', (e) => {
+    if (!open) return;
+    if (e.target && els.modal.contains(e.target)) return;
+    try { moveFocusIntoModal(); } catch (err) { /* noop */ }
   });
 
   window.addEventListener('resize', () => { if (open && !reduced && lastT < 6200) renderCut1(lastT); if (open) renderFx(lastT); });
@@ -919,10 +1046,15 @@ export function initTrailerV93(options = {}) {
         open, t: Math.round(t), total: totalMs, cut: activeCut(t), reduced,
         seen: getSeen(), modalHidden: !!els.modal.hidden,
         soundRunning: audio.running(), soundMuted: audio.muted,
+        backgroundInert: !!savedBackground,
+        loopActive: !!rafId,
+        activeElement: document.activeElement ? (document.activeElement.id || document.activeElement.tagName || '') : '',
         lastReason, events: evLog.slice(),
       };
     },
     timeline: { TOTAL_MS, REDUCED_TOTAL_MS, CUT_STARTS, CUT_ENDS, LAMPS, SUBS },
   };
+  // 초기화 시점에 이미 열려 있었다면(초기화 순서 차이) 바로 연다.
+  if (!els.modal.hidden && !open) onOpen();
   return window.__DS_TRAILER_V93;
 }

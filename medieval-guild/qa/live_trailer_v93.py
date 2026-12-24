@@ -143,6 +143,32 @@ def main():
             pg.evaluate("!!(document.getElementById('trailerModal') && document.getElementById('trailerVideo') && document.getElementById('trailerSkip') && document.getElementById('trailerSound') && document.getElementById('trailerTimer') && document.getElementById('csTrailerBtn'))"))
         chk('desktop: Skip 라벨 유지("건너뛰기 Skip ▸") · 옛 mp4 참조 제거',
             ('Skip' in pg.evaluate("document.getElementById('trailerSkip').textContent")) and ('dark-salt-trailer-complete' not in pg.evaluate("document.documentElement.innerHTML")) and pg.evaluate("document.getElementById('trailerVideo').getAttribute('src') === null"))
+        # DOT #8034803460 — 열림 중 배경 inert + aria-hidden · 포커스 모달 이동 · Tab 트랩 · 배경 시작 버튼 차단
+        inert_state = pg.evaluate("""(() => ({
+          csInert: document.getElementById('charSelect').inert === true && document.getElementById('charSelect').hasAttribute('inert'),
+          csAria: document.getElementById('charSelect').getAttribute('aria-hidden'),
+          appInert: document.getElementById('app').inert === true,
+          focusId: document.activeElement && document.activeElement.id,
+          inModal: !!(document.activeElement && document.getElementById('trailerModal').contains(document.activeElement)),
+        }))()""")
+        chk('모달 계약: 열림 중 배경 #charSelect/#app inert + aria-hidden="true" · 포커스 모달 내부(#trailerSkip)',
+            inert_state['csInert'] and inert_state['csAria'] == 'true' and inert_state['appInert'] and inert_state['inModal'] and inert_state['focusId'] == 'trailerSkip', inert_state)
+        pg.evaluate("document.getElementById('csStart').click(); document.getElementById('csStart').dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true, view:window}));")
+        pg.wait_for_timeout(150)
+        bg = pg.evaluate("({phase: window.__SW.state.phase, hidden: document.getElementById('trailerModal').hidden, open: window.__DS_TRAILER_V93.state().open})")
+        chk('반례1: 트레일러 열림 중 배경 [모험 시작] 강제 클릭 → phase=TITLE 유지 · 모달 열림 유지', bg['phase'] == 'TITLE' and (not bg['hidden']) and bg['open'] is True, bg)
+        trap = pg.evaluate("""(() => {
+          const m = document.getElementById('trailerModal');
+          const skip = document.getElementById('trailerSkip'), sound = document.getElementById('trailerSound');
+          skip.focus();
+          skip.dispatchEvent(new KeyboardEvent('keydown', {key:'Tab', bubbles:true, cancelable:true}));
+          const a = document.activeElement && document.activeElement.id;
+          sound.focus();
+          sound.dispatchEvent(new KeyboardEvent('keydown', {key:'Tab', bubbles:true, cancelable:true, shiftKey:true}));
+          const b = document.activeElement && document.activeElement.id;
+          return {a, b, inModal: m.contains(document.activeElement)};
+        })()""")
+        chk('Tab/Shift+Tab 트랩: 마지막(skip)→Tab→첫(sound) / 첫(sound)→Shift+Tab→마지막(skip)', trap['a'] == 'trailerSound' and trap['b'] == 'trailerSkip' and trap['inModal'], trap)
         ta, tb = pg.evaluate("() => new Promise((res) => { const a = window.__DS_TRAILER_V93.state().t; setTimeout(() => res([a, window.__DS_TRAILER_V93.state().t]), 900); })")
         chk('desktop: 실시간 타임라인 진행(rAF 루프 · 시간 경과)', 500 <= (tb - ta) <= 6000, [ta, tb])
         chk('desktop: 21:9 레터박스 프레임(비율 2.333 · 1440×617 · 상하 검은 바)',
@@ -248,6 +274,16 @@ def main():
         sk = pg.evaluate("({state: window.__DS_TRAILER_V93.state(), seen: localStorage.getItem('ds:trailerSeen:v1'), hidden: document.getElementById('trailerModal').hidden, csHidden: document.getElementById('charSelect').hidden, tev: window.__TEV.slice()})")
         chk('건너뛰기 버튼 → 즉시 첫 화면 · ds:trailerSeen:v1=1 · 콜백 reason=skip',
             sk['hidden'] and sk['seen'] == '1' and sk['state']['open'] is False and (not sk['csHidden']) and sk['tev'] and sk['tev'][-1]['reason'] == 'skip', sk)
+        # 닫힘 후 배경 복원 · 포커스 복원
+        after_close = pg.evaluate("""(() => ({
+          csInert: document.getElementById('charSelect').inert === true, csInertAttr: document.getElementById('charSelect').hasAttribute('inert'),
+          csAria: document.getElementById('charSelect').getAttribute('aria-hidden'), appInert: document.getElementById('app').inert === true,
+          focusId: document.activeElement && document.activeElement.id, inModal: !!(document.activeElement && document.getElementById('trailerModal').contains(document.activeElement)),
+          bgInert: window.__DS_TRAILER_V93.state().backgroundInert,
+        }))()""")
+        chk('닫힘 후 복원: 배경 inert/aria-hidden 해제 · 포커스 모달 밖 #charSelect 내부로',
+            (not after_close['csInert']) and (not after_close['csInertAttr']) and after_close['csAria'] is None and (not after_close['appInert']) and (not after_close['bgInert'])
+            and (not after_close['inModal']) and after_close['focusId'] in ('csTrailerBtn', 'csStart'), after_close)
 
         # ── 다시보기 버튼(유저 제스처) → 재생 · 오디오 · 소리 토글 ──
         pg.wait_for_timeout(450)
@@ -302,6 +338,29 @@ def main():
         rv = pg2.evaluate("({hidden: document.getElementById('trailerModal').hidden, seen: localStorage.getItem('ds:trailerSeen:v1'), csHidden: document.getElementById('charSelect').hidden})")
         chk('재방문(ds:trailerSeen:v1=1): 트레일러 자동 재생 없음 · 첫 화면 바로 표시', rv['hidden'] and rv['seen'] == '1' and (not rv['csHidden']), rv)
         pg2.close()
+        # ── 반례2: 첫 진입 420ms 대기 중 phase 가 GAME 으로 바뀌면(notify 없이) 콜백 재검증으로 재오픈 차단 ──
+        ctx3 = b.new_context(viewport={'width': 1440, 'height': 900})
+        pg3 = ctx3.new_page()
+        # phase 를 외부에서 강제 변경하는 시험용 페이지 — 그 부작용으로 세계 렌더 셰이더 콘솔 경고가 나므로
+        # 진짜 JS 예외(pageerror / 4xx·5xx)만 수집하고 THREE 셰이더 경고는 이 페이지에 한해 제외한다.
+        pg3.on('pageerror', lambda e: errors.append('earlyphase PAGEERROR ' + str(e)[:300]))
+        pg3.on('response', lambda r: errors.append(f'earlyphase HTTP {r.status} {r.url[:160]}') if r.status >= 400 else None)
+        pg3.add_init_script("""(() => {
+          const iv = setInterval(() => {
+            try {
+              if (window.__SW && window.__SW.store && window.__SW.state && window.__SW.state.phase === 'TITLE') {
+                window.__SW.store.state.phase = 'GAME'; // sync 없이 phase 만 변경 — 타이머는 살아 있다
+                clearInterval(iv);
+              }
+            } catch (e) { /* noop */ }
+          }, 5);
+        })()""")
+        pg3.goto(base + '/medieval-guild', wait_until='domcontentloaded', timeout=90000)
+        pg3.wait_for_timeout(1400)
+        ep = pg3.evaluate("({hidden: document.getElementById('trailerModal').hidden, open: window.__DS_TRAILER_V93 && window.__DS_TRAILER_V93.state().open, phase: window.__SW && window.__SW.state.phase, seen: localStorage.getItem('ds:trailerSeen:v1')})")
+        chk('반례2: 420ms 대기 중 phase=GAME 전환 → 콜백 재검증으로 트레일러 재오픈 차단', ep['phase'] == 'GAME' and ep['hidden'] is True and ep['open'] is False and ep['seen'] is None, ep)
+        pg3.close()
+        ctx3.close()
         pg.close()
         ctx.close()
 
@@ -390,6 +449,8 @@ def main():
         pr.wait_for_timeout(250)
         sr = pr.evaluate("window.__DS_TRAILER_V93.state()")
         chk('reduced-motion: 자동 재생 · reduced=true · 총 6초 정적 모드', sr['open'] and sr['reduced'] is True and sr['total'] == 6000, sr)
+        rs = pr.evaluate("(() => { const b = document.getElementById('trailerSound'); return {disabled: b.disabled, aria: b.getAttribute('aria-label'), title: b.getAttribute('title'), ariaDisabled: b.getAttribute('aria-disabled')}; })()")
+        chk('reduced-motion: 소리 버튼 disabled + aria-label/title 무음 안내', rs['disabled'] is True and rs['ariaDisabled'] == 'true' and '저모션' in (rs['aria'] or '') and bool(rs['title']), rs)
         pr.evaluate("window.__DS_TRAILER_V93.seek(800, {still:true})")
         pr.wait_for_timeout(120)
         rr = pr.evaluate("""() => {
