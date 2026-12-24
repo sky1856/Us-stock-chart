@@ -43,6 +43,18 @@ function hostGuard(host){
  if(!g){g={busy:false,quarantined:false,failedModules:new Map()};hostGuards.set(host,g);}
  return g;
 }
+// Wave executor shares this exact module's guard with serial plan/run.
+// No cross-realm or external-host ownership is claimed.
+export function acquireIntegrationWaveLease(host){
+ const g=hostGuard(host);
+ if(g.busy)return Object.freeze({ok:false,reason:'host-busy'});
+ if(g.quarantined||g.failedModules.size)return Object.freeze({ok:false,reason:'host-reconciliation'});
+ g.busy=true;let active=true;
+ return Object.freeze({ok:true,
+  hold(){if(!active)return false;g.quarantined=true;return true;},
+  release(){if(!active)return false;active=false;g.busy=false;return true;}
+ });
+}
 function sameSet(a,b){return a.size===b.size&&[...a].every(k=>b.has(k));}
 function sameMap(a,b){return a.size===b.size&&[...a].every(([k,v])=>b.get(k)===v);}
 function samePolicy(a,b){return sameSet(a.requested,b.requested)&&sameSet(a.caps,b.caps)&&sameMap(a.apis,b.apis);}
