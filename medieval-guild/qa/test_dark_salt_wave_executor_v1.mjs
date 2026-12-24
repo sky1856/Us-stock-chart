@@ -31,6 +31,11 @@ export async function runQA(){
  {const f=fixture();const bad={...manifest,modules:manifest.modules.map(x=>x.id==='base'?{...x,defaultOff:true}:x)};const r=await createIntegrationWaveExecutor(bad,f.host,{partitions}).run();check('default off not applied',!f.events.includes('begin:base')&&!f.events.includes('begin:child')&&r.status==='partial-or-held');}
  {const f=fixture();let calls=0;const read=f.host.inventory;f.host.inventory=()=>{const x=read();if(++calls===2)x.apis=[];return x};const r=await createIntegrationWaveExecutor(manifest,f.host,{partitions}).run();check('policy drift stops before writes',r.status==='execution-hold'&&!f.events.length);}
  {const f=fixture();const copy={...manifest,modules:manifest.modules.map(x=>({...x,dependsOn:[...x.dependsOn]}))};const e=createIntegrationWaveExecutor(copy,f.host,{partitions});copy.modules[0].dependsOn.length=0;const r=await e.run();check('snapshot preserves dependency',r.status==='applied-isolated'&&f.events.indexOf('begin:child')>f.events.indexOf('commit:base'));}
+ f=await run({commitFail:'peer'});check('commit offender',f.r.rows.find(x=>x.id==='peer').failure.stage==='commit');check('peer collateral',f.r.rows.find(x=>x.id==='base').failure.stage==='wave-aborted');
+ f=await run({verifyFail:'base'});check('verify offender',f.r.rows.find(x=>x.id==='base').failure.stage==='verify');check('collateral clean',f.r.rows.find(x=>x.id==='peer').failure.rollbackOk===true);
+ f=await run({extra:'base'});check('confirm offender',f.r.rows.find(x=>x.id==='base').failure.stage==='confirm');check('quarantine all',f.r.rows.filter(x=>x.failure).every(x=>x.failure.rollbackOk===false));
+ f=await run({emptyError:'base'});check('empty error normalized',f.r.rows.find(x=>x.id==='base').failure.reason==='empty exception');
+ {const f=fixture();let reads=0;const read=f.host.inventory;f.host.inventory=()=>{const x=read();if(++reads===3)x.capabilities=['changed'];return x};const r=await createIntegrationWaveExecutor(manifest,f.host,{partitions}).run();check('shared inventory fault',r.rows.filter(x=>x.failure).every(x=>x.failure.stage==='wave-inventory')&&r.status==='replan-required');}
  return n;
 }
 console.log('Dark Salt wave executor QA: '+await runQA()+' PASS');
