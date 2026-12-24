@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9.7 (9탄) preview — 지면 발자국 패임 · 피격 림 플래시 &amp; 육각 에너지 쉴드 · 3D 횃불 불씨/연기 플룸 (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 10px; color: #f2f5ff; font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 37px; color: #a9b8d4; font-size: 12px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 93%; line-height: 1.42; }
+  .cell .b { position: absolute; left: 14px; bottom: 9px; color: #c4cfe6; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 5px 9px; max-width: 94%; line-height: 1.48; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .tag { position: absolute; color: #e8eefc; font-size: 12.5px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+  .tag.off { color: #ff9a8a; border-color: rgba(255, 130, 110, 0.35); }
+  .tag.on { color: #8fffb4; border-color: rgba(110, 255, 150, 0.35); }
+  .tag.n { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag.b { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag.v { color: #d7a8ff; border-color: rgba(200, 150, 255, 0.38); }
+  .subtag { position: absolute; color: #e8eefc; font-size: 11.5px; font-weight: 800; text-shadow: 0 1px 5px #000;
+            background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 3px 7px; white-space: nowrap; }
+  .subtag b { color: #ffd27a; }
+  .subtag i { color: #8fd2ff; font-style: normal; }
+  .subtag em { color: #7dffb0; font-style: normal; }
+  #foot { position: absolute; right: 14px; bottom: 3px; color: #55607a; font-size: 10px; letter-spacing: 0.02em; opacity: 0.85; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9.7 (차기 9탄) — 1920×1080
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     · 좌상 trail  : GroundTrailDeformV49 — 일반 지면 vs onBeforeCompile 지면 발자국 패임(눈·진흙·모래) · 32포인트 Float DataTexture 링버퍼
+     · 우상 shield : CombatShieldRimV49 — 피격 0.12s 흰/붉은 림 플래시 + 육각 에너지 쉴드 구(마법사)·캡슐(보스) + 피격 파동 리플
+     · 좌하 torch  : TorchPlume3DV49 — 인스턴스드 1드로우콜 3D 화염 혀 + 상승 연기 + 불씨 스파크 · 거리 LOD
+     · 우하 stages : TorchPlume3DV49 — 시간 프레임 4컷(t=0.0 · 0.45 · 0.9 · 1.35s) 클로즈업
+     qa/smoke_darkchoco_v49_part9.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part9.png 저장 -->
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as V49 from '../src/dungeon/darkchoco_trails_shield_plume_v49.js';
+const THREE = window.THREE;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const W = 1920; const H = 1080;
+
+try {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+
+  /* ════════════ 라벨 오버레이 ════════════ */
+  const CELL_SPECS = {
+    trail: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① 실시간 지면 눈/진흙/모래 발자국 패임 — GroundTrailDeformV49 (1드로우콜 패치)',
+      sub: '32포인트 링버퍼 DataTexture(32×1 RGBA Float) → onBeforeCompile 버텍스가 지면을 살짝 패이고(objectNormal·deformDepth) 프래그먼트가 안쪽을 젖음/그림자 톤 + 압축 림으로 변조 · 추가 드로우콜 0 · 텍스처 1장',
+      bottom: '<b>왼쪽</b> 일반 지면(대조군) · <i>snow</i> 눈 패임(푸른 그림자 + 밝은 압축 림) · <b>mud</b> 진흙(깊은 패임 + 젖은 검정) · <em>sand</em> 모래(얕은 패임 + 젖은 모래색) — 발자국 16점 궤적이 표면별 프리셋으로 다르게 패임',
+    },
+    shield: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 피격 히트 플래시 & 육각형 에너지 쉴드 — CombatShieldRimV49',
+      sub: '0.12s 흰/붉은 프레넬 림 플래시(대상별 독립 레코드 · onBeforeCompile 1드로우콜) + 육각 타일 반투명 3D 쉴드 ShaderMaterial(구=마법사 · 캡슐=보스) · 피격 지점 파동 리플 + 쉴드 섬광',
+      bottom: '<b>왼쪽</b> 일반 재질 · <b>붉은 림</b> 피격 직후(flash 1.0) · <i>흰 림</i> 크리티컬(flash 0.44) · <i>구 쉴드</i> 마법사 육각 구(리플 age 0.36s) · <em>캡슐 쉴드</em> 보스 육각 캡슐(리플 age 0.42s) — 셀당 추가 1드로우콜 · 텍스처 0',
+    },
+    torch: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '③ 3D 던전 횃불 불씨·연기 플룸 — TorchPlume3DV49 (인스턴스드 1드로우콜)',
+      sub: '단일 InstancedMesh(64 인스턴스 · 지오 1 · 재질 1 · 텍스처 0) — 화염 혀 5 · 연기 퍼프 4 · 불씨 스파크 7 × 횃불 3개 · CustomBlending premultiplied(화염·불씨 가산 / 연기 어둡게) · 거리 LOD·자동 페이드',
+      bottom: '<b>좌</b> 횃불(약) · <i>중</i> 횃불(강) · <b>우</b> 횃불(중) — GPU uTime 으로 흔들리는 3D 물방울 화염 혀 + 2.6s 주기 상승 연기 기둥 + 1.35s 나선 불씨 스파크 · 모두 1드로우콜',
+    },
+    stages: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '③ TorchPlume3DV49 시간 프레임 4컷 — flicker · 연기 상승 · 불씨 나선 (t = 0.0 · 0.45 · 0.90 · 1.35s)',
+      sub: '결정론 seek(t) 클로즈업 — 화염 혀가 좌우로 휘며 flick(0.78±0.22·0.08)로 타오르고, 연기 퍼프가 life 0→1 로 상승·팽창·소멸, 불씨가 나선으로 올라가며 사라짐',
+      bottom: '<b>t=0.0</b> → <i>t=0.45</i> → <b>t=0.90</b> → <em>t=1.35s</em> — 같은 인스턴스 풀에서 GPU 시간만 진행한 4프레임(모바일 안전 · 텍스처 0 · 1드로우콜)',
+    },
+  };
+  const root = document.getElementById('labels');
+  {
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+    const foot = document.createElement('div'); foot.id = 'foot';
+    foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.9.7 (9탄) — darkchoco_trails_shield_plume_v49 · three.js r147 · WebGL2';
+    root.appendChild(foot);
+  }
+  const tagEls = {};
+  function mkTag(id, cls, text, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); tagEls[id] = e; return e;
+  }
+  function placeTag(id, spec, wx, wy, wz, cam, ox, oy) {
+    const [px, py] = projectIn(cam, spec.w, spec.h, wx, wy, wz);
+    const e = tagEls[id];
+    e.style.left = Math.round(spec.x + clamp(px + ox, 6, spec.w - 190)) + 'px';
+    e.style.top = Math.round(spec.y + clamp(py + oy, 84, spec.h - 30)) + 'px';
+  }
+
+  /* ════════════ 공용 헬퍼 ════════════ */
+  function setView(x, y, w, h) { renderer.setViewport(x, H - (y + h), w, h); renderer.setScissor(x, H - (y + h), w, h); }
+  function renderView(x, y, w, h, scene, camera, clearHex) {
+    setView(x, y, w, h);
+    renderer.setClearColor(clearHex === undefined ? 0x070b12 : clearHex, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+  function projectIn(camera, w, h, x, y, z) {
+    if (typeof camera.updateMatrixWorld === 'function') camera.updateMatrixWorld(true);
+    if (camera.matrixWorldInverse && typeof camera.matrixWorldInverse.copy === 'function') camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    return [Math.round((v.x * 0.5 + 0.5) * w), Math.round((-v.y * 0.5 + 0.5) * h)];
+  }
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabROI(spec, rx, ry, rw, rh) {
+    const d = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    return new Uint8ClampedArray(d);
+  }
+  function statsIn(spec, rx, ry, rw, rh) {
+    const img = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    let n = 0; let sum = 0; let sum2 = 0; let bright = 0; let warm = 0; let blue = 0; let violet = 0; let red = 0; let dark = 0; let green = 0; let sat = 0; let rb = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1; rb += (r - b);
+      const mx = Math.max(r, g, b); const mn = Math.min(r, g, b);
+      sat += mx > 0 ? (mx - mn) / mx : 0;
+      if (l > 195) bright += 1;
+      if (r > g + 18 && r > b + 45 && r > 100) warm += 1;
+      if (b > r + 18 && b > g - 6 && b > 110) blue += 1;
+      if (b > g + 22 && r > g + 8 && b > 95) violet += 1;
+      if (r > g + 30 && r > b + 25 && r > 95) red += 1;
+      if (g > r + 8 && g > b + 8 && g > 50) green += 1;
+      if (l < 30) dark += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), sat: +(sat / n).toFixed(3), rb: +(rb / n).toFixed(2), bright: +(bright / n).toFixed(4), warm: +(warm / n).toFixed(4), blue: +(blue / n).toFixed(4), violet: +(violet / n).toFixed(4), red: +(red / n).toFixed(4), green: +(green / n).toFixed(4), dark: +(dark / n).toFixed(4) };
+  }
+  function diffPixels(a, b) {
+    let sum = 0; let changed = 0; let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      sum += d; n += 1;
+      if (d > 6) changed += 1;
+    }
+    return { meanAbs: +(sum / n).toFixed(3), changedFrac: +(changed / n).toFixed(4) };
+  }
+  function meanLuma(px) {
+    let s = 0; const n = px.length / 4;
+    for (let i = 0; i < px.length; i += 4) s += 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+    return +(s / n).toFixed(3);
+  }
+
+  /* ════════════ 셀 1) trail — GroundTrailDeformV49 ════════════ */
+  const trailScene = new THREE.Scene();
+  trailScene.background = new THREE.Color(0x0a0f18);
+  const trailSnow = V49.createGroundTrailDeform(THREE, { surface: 'snow' });
+  const trailMud = V49.createGroundTrailDeform(THREE, { surface: 'mud' });
+  const trailSand = V49.createGroundTrailDeform(THREE, { surface: 'sand' });
+  const TRAIL_ZONES = [
+    { id: 'plain', x: -5.4, mod: null, color: 0x63758f, tex: '일반 지면 (대조군)', cls: 'off' },
+    { id: 'snow', x: -1.8, mod: trailSnow, color: 0x63758f, tex: 'snow · 발자국 패임', cls: 'b' },
+    { id: 'mud', x: 1.8, mod: trailMud, color: 0x55412f, tex: 'mud · 젖은 진흙 패임', cls: 'n' },
+    { id: 'sand', x: 5.4, mod: trailSand, color: 0x7d6b4c, tex: 'sand · 젖은 모래 패임', cls: 'on' },
+  ];
+  const trailMats = {};
+  {
+    const groundGeo = new THREE.PlaneGeometry(3.3, 5.6, 56, 84);
+    groundGeo.rotateX(-Math.PI / 2);
+    for (const z of TRAIL_ZONES) {
+      const mat = new THREE.MeshStandardMaterial({ color: z.color, roughness: 0.94, metalness: 0.0 });
+      trailMats[z.id] = mat;
+      if (z.mod) z.mod.attach(mat);
+      const m = new THREE.Mesh(groundGeo, mat);
+      m.position.set(z.x, 0, 0);
+      trailScene.add(m);
+    }
+    trailScene.add(new THREE.HemisphereLight(0x9db8e8, 0x1a1714, 0.36));
+    const sun = new THREE.DirectionalLight(0xfff0d8, 0.85); sun.position.set(2.5, 8, 5.5); trailScene.add(sun);
+    const fill = new THREE.DirectionalLight(0x6f8fc8, 0.28); fill.position.set(-4, 3, -4); trailScene.add(fill);
+  }
+  const trailCam = new THREE.PerspectiveCamera(42, 960 / 540, 0.1, 90);
+  trailCam.position.set(0, 8.0, 6.8); trailCam.lookAt(0, 0, 0.15);
+  const TRAIL_FOOTPRINTS = 16;
+  function stampZoneTrail(zone) {
+    if (!zone.mod) return [];
+    zone.mod.clearTrail();
+    const arr = [];
+    for (let k = 0; k < TRAIL_FOOTPRINTS; k += 1) {
+      const pz = -2.1 + k * 0.28;
+      const px = zone.x + Math.sin(k * 0.42 + 0.4) * 0.52 + (k % 2 === 0 ? -0.15 : 0.15);
+      arr.push([px, pz]);
+    }
+    zone.mod.addPoints(arr);
+    return arr;
+  }
+  for (const z of TRAIL_ZONES) z.pts = stampZoneTrail(z);
+  function renderTrail() {
+    renderView(0, 0, 960, 540, trailScene, trailCam, 0x0a0f18);
+  }
+  const TRAIL_ROIS = {};
+  const TRAIL_IN_OUT = {};
+  {
+    const spec = CELL_SPECS.trail;
+    for (const z of TRAIL_ZONES) {
+      const [px, py] = projectIn(trailCam, spec.w, spec.h, z.x, 0, 0.25);
+      TRAIL_ROIS[z.id] = { x: clamp(Math.round(px - 108), 4, spec.w - 220), y: clamp(Math.round(py - 165), 92, spec.h - 300), w: 216, h: 296 };
+      if (z.mod) {
+        const p = z.pts[8];
+        const [ix, iy] = projectIn(trailCam, spec.w, spec.h, p[0], 0, p[1]);
+        const [ox, oy] = projectIn(trailCam, spec.w, spec.h, z.x + 1.1, 0, 0.9);
+        TRAIL_IN_OUT[z.id] = {
+          inside: { x: clamp(Math.round(ix - 34), 4, spec.w - 70), y: clamp(Math.round(iy - 34), 92, spec.h - 70), w: 68, h: 68 },
+          outside: { x: clamp(Math.round(ox - 34), 4, spec.w - 70), y: clamp(Math.round(oy - 34), 92, spec.h - 70), w: 68, h: 68 },
+        };
+      }
+      mkTag('tag-z-' + z.id, z.cls, z.tex, 0, 0);
+      placeTag('tag-z-' + z.id, spec, z.x, 0.05, -1.5, trailCam, -62, -14);
+    }
+    const note = mkTag('tag-z-note', 'n', '32포인트 링버퍼 Float DataTexture · NEAREST · 추가 드로우콜 0 · 추가 텍스처 1', 0, 0);
+    note.style.left = '16px'; note.style.top = '86px';
+  }
+
+  /* ════════════ 셀 2) shield — CombatShieldRimV49 ════════════ */
+  const shieldScene = new THREE.Scene();
+  shieldScene.background = new THREE.Color(0x080b12);
+  function makeFigure(color, scale) {
+    const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.55 });
+    const g = new THREE.Group();
+    const add = (geo, y) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; g.add(m); return m; };
+    add(new THREE.BoxGeometry(0.62, 0.52, 0.46), 0.26);
+    add(new THREE.CylinderGeometry(0.34, 0.42, 1.05, 20), 1.04);
+    add(new THREE.BoxGeometry(1.12, 0.2, 0.36), 1.6);
+    add(new THREE.SphereGeometry(0.27, 20, 16), 1.88);
+    g.scale.setScalar(scale || 1);
+    return { group: g, mat };
+  }
+  const figPlain = makeFigure(0x8791a2, 1.0); figPlain.group.position.set(-6.0, 0, 0);
+  const figRed = makeFigure(0x7c8698, 1.0); figRed.group.position.set(-3.55, 0, 0);
+  const figWhite = makeFigure(0x5c6a7c, 1.0); figWhite.group.position.set(-1.1, 0, 0);
+  const figMage = makeFigure(0x4d6f9e, 1.0); figMage.group.position.set(1.75, 0, 0);
+  const figBoss = makeFigure(0x6a3a34, 1.32); figBoss.group.position.set(5.0, 0, 0);
+  for (const f of [figPlain, figRed, figWhite, figMage, figBoss]) shieldScene.add(f.group);
+  {
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(22, 7), new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.9, metalness: 0.05 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -0.01; shieldScene.add(floor);
+    shieldScene.add(new THREE.HemisphereLight(0x8fa6d8, 0x17161a, 0.4));
+    const sun = new THREE.DirectionalLight(0xffe8cc, 1.2); sun.position.set(2.5, 7, 6); shieldScene.add(sun);
+    const fill = new THREE.DirectionalLight(0x6f8fc8, 0.42); fill.position.set(-4, 3, 4); shieldScene.add(fill);
+  }
+  const rimMage = V49.createCombatShieldRim(THREE, { parent: shieldScene, shieldShape: 'sphere', shieldColor: '#5cc8ff', shieldHexScale: 7, shieldOpacity: 0.95, hitColor: '#ff5a3c', hitColorCrit: '#fff2e6' });
+  const rimBoss = V49.createCombatShieldRim(THREE, { parent: shieldScene, shieldShape: 'capsule', shieldColor: '#ff5a2e', shieldHexScale: 6.5, shieldOpacity: 0.95, rippleSpeed: 3.2, rippleLife: 1.2, hitStrength: 1.8 });
+  rimMage.attach(figRed.group);
+  rimMage.attach(figWhite.group);
+  rimMage.attach(figMage.group);
+  rimBoss.attach(figBoss.group);
+  rimMage.setShieldPosition(1.75, 1.22, 0); rimMage.setShieldScale(1.3);
+  rimBoss.setShieldPosition(5.0, 1.42, 0); rimBoss.setShieldScale(1.45);
+  function compileRimMat(mat) {
+    const sh = { fragmentShader: THREE.ShaderChunk.meshphysical_frag, uniforms: {} };
+    mat.onBeforeCompile(sh);
+    return sh.uniforms;
+  }
+  const uRed = compileRimMat(figRed.mat);
+  const uWhite = compileRimMat(figWhite.mat);
+  const uMage = compileRimMat(figMage.mat);
+  const uBoss = compileRimMat(figBoss.mat);
+  const shieldCam = new THREE.PerspectiveCamera(40, 960 / 540, 0.1, 90);
+  shieldCam.position.set(0, 2.05, 10.6); shieldCam.lookAt(0, 1.15, 0);
+  function renderShield() { renderView(960, 0, 960, 540, shieldScene, shieldCam, 0x080b12); }
+  const SHIELD_X = { plain: -6.0, red: -3.55, white: -1.1, mage: 1.75, boss: 5.0 };
+  function clearShieldFx() {
+    rimMage.clearHits(); rimBoss.clearHits();
+    rimMage.setShieldEnabled(false); rimBoss.setShieldEnabled(false);
+    rimMage.setRippleAge(5); rimBoss.setRippleAge(5);
+  }
+  function setupShieldScene() {
+    rimMage.clearHits(); rimBoss.clearHits();
+    rimMage.setShieldEnabled(true); rimBoss.setShieldEnabled(true);
+    rimMage.seek(11.2); rimBoss.seek(7.4);
+    rimMage.setRippleSpeed(3.6); rimBoss.setRippleSpeed(3.2);
+    rimMage.hitShield([1.75 - 1.0, 1.5, 1.05]);
+    rimBoss.hitShield([5.0 - 1.15, 1.75, 1.0]);
+    rimMage.update(0.25); rimMage.update(0.11);
+    rimBoss.update(0.25); rimBoss.update(0.17);
+    rimMage.setRippleAge(0.36); rimBoss.setRippleAge(0.42);
+    rimMage.hit(figWhite.group, { crit: true });
+    rimMage.update(0.04);
+    rimMage.setRippleAge(0.36);
+    rimMage.hit(figRed.group);
+  }
+  setupShieldScene();
+  const SHIELD_ROIS = {};
+  {
+    const spec = CELL_SPECS.shield;
+    const mkRoi = (key, wx, cy, rw, rh) => {
+      const [px, py] = projectIn(shieldCam, spec.w, spec.h, wx, cy, 0);
+      SHIELD_ROIS[key] = { x: clamp(Math.round(px - rw / 2), 4, spec.w - rw - 4), y: clamp(Math.round(py - rh / 2), 96, spec.h - rh - 4), w: rw, h: rh };
+    };
+    mkRoi('plain', SHIELD_X.plain, 1.1, 140, 330);
+    mkRoi('red', SHIELD_X.red, 1.1, 140, 330);
+    mkRoi('white', SHIELD_X.white, 1.1, 140, 330);
+    mkRoi('mage', SHIELD_X.mage, 1.2, 210, 390);
+    mkRoi('boss', SHIELD_X.boss, 1.5, 250, 430);
+    const tags = [
+      ['tag-f-plain', 'off', '일반 재질 (대조군)', 'plain'], ['tag-f-red', 'n', '붉은 림 · flash 1.0', 'red'],
+      ['tag-f-white', 'b', '흰 림(크리티컬) · flash 0.44', 'white'], ['tag-f-mage', 'b', '육각 쉴드 구 · 마법사', 'mage'],
+      ['tag-f-boss', 'v', '육각 쉴드 캡슐 · 보스', 'boss'],
+    ];
+    for (const [id, cls, text, key] of tags) {
+      mkTag(id, cls, text, 0, 0);
+      const r = SHIELD_ROIS[key];
+      const e = tagEls[id];
+      const estW = text.length * 10.8 + 20;
+      e.style.left = Math.round(spec.x + clamp(r.x + r.w / 2 - estW / 2, 6, spec.w - estW - 6)) + 'px';
+      e.style.top = Math.round(spec.y + 90) + 'px';
+    }
+  }
+
+  /* ════════════ 셀 3) torch — TorchPlume3DV49 ════════════ */
+  const torchScene = new THREE.Scene();
+  torchScene.background = new THREE.Color(0x06080d);
+  const TORCH_T = 3.4;
+  const TORCHES = [
+    { x: -3.3, y: 2.02, z: -1.6, scale: 1.0, intensity: 1.0 },
+    { x: 0, y: 2.02, z: -1.6, scale: 1.15, intensity: 1.25 },
+    { x: 3.3, y: 2.02, z: -1.6, scale: 0.9, intensity: 0.85 },
+  ];
+  {
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x34302c, roughness: 0.95, metalness: 0.02 });
+    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x2b2724, roughness: 0.96, metalness: 0.02 });
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(13.5, 5.6, 0.7), stoneMat); wall.position.set(0, 2.8, -2.2); torchScene.add(wall);
+    for (const px of [-5.6, -1.65, 1.65, 5.6]) {
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.72, 5.6, 0.95), pillarMat); pil.position.set(px, 2.8, -1.78); torchScene.add(pil);
+    }
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(15, 9), new THREE.MeshStandardMaterial({ color: 0x1c1815, roughness: 0.95 }));
+    floor.rotation.x = -Math.PI / 2; torchScene.add(floor);
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x2a221b, roughness: 0.55, metalness: 0.7 });
+    for (const t of TORCHES) {
+      const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.42), ironMat); bracket.position.set(t.x, t.y - 0.28, t.z + 0.02); torchScene.add(bracket);
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.1, 0.26, 10), ironMat); cup.position.set(t.x, t.y - 0.14, t.z); torchScene.add(cup);
+      const light = new THREE.PointLight(0xff8a3c, 1.7, 7.5, 2); light.position.set(t.x, t.y + 0.45, t.z + 0.55); torchScene.add(light);
+    }
+    torchScene.add(new THREE.HemisphereLight(0x4a5a80, 0x140f0c, 0.32));
+    const fill = new THREE.DirectionalLight(0x506890, 0.35); fill.position.set(2, 5, 6); torchScene.add(fill);
+  }
+  const torchPlume = V49.createTorchPlume3D(THREE, { parent: torchScene, maxTorches: 4, flameHeight: 0.95, smokeHeight: 2.0, flicker: 0.6, seed: 497 });
+  for (const t of TORCHES) torchPlume.addTorch(t);
+  const torchCam = new THREE.PerspectiveCamera(42, 960 / 540, 0.1, 100);
+  torchCam.position.set(0, 2.45, 7.1); torchCam.lookAt(0, 2.05, -1.6);
+  function renderTorch(t) {
+    torchPlume.seek(t === undefined ? TORCH_T : t);
+    renderView(0, 540, 960, 540, torchScene, torchCam, 0x06080d);
+  }
+  const TORCH_ROIS = {};
+  {
+    const spec = CELL_SPECS.torch;
+    for (let i = 0; i < TORCHES.length; i += 1) {
+      const t = TORCHES[i];
+      const [px, py] = projectIn(torchCam, spec.w, spec.h, t.x, 2.85, t.z);
+      TORCH_ROIS['t' + i] = { x: clamp(Math.round(px - 70), 4, spec.w - 144), y: clamp(Math.round(py - 190), 96, spec.h - 380), w: 140, h: 380 };
+      const [ex, ey] = projectIn(torchCam, spec.w, spec.h, t.x, 2.72, t.z);
+      TORCH_ROIS['ember' + i] = { x: clamp(Math.round(ex - 62), 4, spec.w - 128), y: clamp(Math.round(ey - 110), 96, spec.h - 150), w: 124, h: 140 };
+      const [sx, sy] = projectIn(torchCam, spec.w, spec.h, t.x, 3.35, t.z);
+      TORCH_ROIS['smoke' + i] = { x: clamp(Math.round(sx - 68), 4, spec.w - 140), y: clamp(Math.round(sy - 95), 96, spec.h - 190), w: 136, h: 190 };
+      const labels = ['tag-t-0', 'tag-t-1', 'tag-t-2'];
+      const cls = ['n', 'on', 'b'];
+      const text = ['횃불 ① 약 ×1.0', '횃불 ② 강 ×1.15', '횃불 ③ 중 ×0.9'];
+      mkTag(labels[i], cls[i], text[i], 0, 0);
+      const r = TORCH_ROIS['t' + i];
+      const e = tagEls[labels[i]];
+      e.style.left = Math.round(spec.x + r.x + r.w / 2 - 52) + 'px';
+      e.style.top = Math.round(spec.y + r.y + r.h - 34) + 'px';
+    }
+  }
+
+  /* ════════════ 셀 4) stages — TorchPlume3DV49 4프레임 ════════════ */
+  const stageScene = new THREE.Scene();
+  stageScene.background = new THREE.Color(0x05070b);
+  {
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x2b2723, roughness: 0.95 });
+    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x36302a, roughness: 0.96 });
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(7.5, 6.2, 0.6), wallMat); wall.position.set(0, 2.9, -1.25); stageScene.add(wall);
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.5, 6.2, 0.5), pillarMat); pillar.position.set(0, 2.9, -0.94); stageScene.add(pillar);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 5), new THREE.MeshStandardMaterial({ color: 0x181513, roughness: 0.95 }));
+    floor.rotation.x = -Math.PI / 2; stageScene.add(floor);
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x2a221b, roughness: 0.55, metalness: 0.7 });
+    const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.5), ironMat); bracket.position.set(0, 1.4, -0.55); stageScene.add(bracket);
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.12, 0.3, 10), ironMat); cup.position.set(0, 1.52, -0.4); stageScene.add(cup);
+    const pl = new THREE.PointLight(0xff8f44, 2.1, 8, 2); pl.position.set(0, 2.25, 0.25); stageScene.add(pl);
+    stageScene.add(new THREE.HemisphereLight(0x4a5a80, 0x140f0c, 0.3));
+    const fill = new THREE.DirectionalLight(0x6078a0, 0.4); fill.position.set(1.5, 4, 5); stageScene.add(fill);
+  }
+  const stagePlume = V49.createTorchPlume3D(THREE, { parent: stageScene, maxTorches: 1, flameHeight: 1.15, smokeHeight: 2.35, flicker: 0.68, seed: 503 });
+  stagePlume.addTorch({ x: 0, y: 1.64, z: -0.4, scale: 1.25, intensity: 1.2 });
+  const stageCam = new THREE.PerspectiveCamera(48, 240 / 540, 0.1, 60);
+  stageCam.position.set(0, 1.95, 4.25); stageCam.lookAt(0, 2.0, -0.4);
+  const STAGE_TS = [0.0, 0.45, 0.9, 1.35];
+  function renderStages() {
+    for (let i = 0; i < STAGE_TS.length; i += 1) {
+      stagePlume.seek(STAGE_TS[i]);
+      renderView(960 + i * 240, 540, 240, 540, stageScene, stageCam, 0x05070b);
+    }
+  }
+  const STAGE_ROIS = {};
+  {
+    for (let i = 0; i < STAGE_TS.length; i += 1) {
+      STAGE_ROIS['f' + i] = { x: i * 240 + 8, y: 150, w: 224, h: 366 };
+      const e = mkTag('tag-s-' + i, i % 2 === 0 ? 'n' : 'b', 't = ' + STAGE_TS[i].toFixed(2) + 's', 0, 0);
+      e.style.left = (960 + i * 240 + 12) + 'px';
+      e.style.top = (540 + 96) + 'px';
+    }
+  }
+
+  /* ════════════ renderAll ════════════ */
+  function renderAll(torchT) {
+    renderTrail();
+    renderShield();
+    renderTorch(torchT === undefined ? TORCH_T : torchT);
+    renderStages();
+  }
+  renderAll(TORCH_T);
+  captureAll();
+
+  /* ════════════ 정보 수집 ════════════ */
+  const info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    programDiagnostics: findProgramDiagnostics(),
+    cells: {},
+  };
+  {
+    const c = CELL_SPECS.trail;
+    const zones = {};
+    for (const z of TRAIL_ZONES) {
+      zones[z.id] = { roi: TRAIL_ROIS[z.id], stats: statsIn(c, TRAIL_ROIS[z.id].x, TRAIL_ROIS[z.id].y, TRAIL_ROIS[z.id].w, TRAIL_ROIS[z.id].h) };
+      if (z.mod) {
+        zones[z.id].state = z.mod.getState();
+        zones[z.id].statsEngine = z.mod.getStats();
+      }
+      zones[z.id].matKeyV49 = String(trailMats[z.id].customProgramCacheKey() || '').indexOf('v49_') >= 0;
+    }
+    info.cells.trail = {
+      full: statsIn(c, 0, 0, 960, 540), zones,
+      texture: { width: trailSnow.texture.image.width, height: trailSnow.texture.image.height, type: trailSnow.texture.type, format: trailSnow.texture.format, floatType: THREE.FloatType, dataFloat: trailSnow.texture.image.data instanceof Float32Array, length: trailSnow.texture.image.data.length },
+      cpuSample: {
+        snow: V49.trailSampleCPU(TRAIL_ZONES[1].pts[8][0], TRAIL_ZONES[1].pts[8][1], trailSnow.getPoints(), { surface: 'snow' }),
+        mud: V49.trailSampleCPU(TRAIL_ZONES[2].pts[8][0], TRAIL_ZONES[2].pts[8][1], trailMud.getPoints(), { surface: 'mud' }),
+        sand: V49.trailSampleCPU(TRAIL_ZONES[3].pts[8][0], TRAIL_ZONES[3].pts[8][1], trailSand.getPoints(), { surface: 'sand' }),
+      },
+    };
+  }
+  {
+    const c = CELL_SPECS.shield;
+    const rois = {};
+    for (const k of Object.keys(SHIELD_ROIS)) rois[k] = { roi: SHIELD_ROIS[k], stats: statsIn(c, SHIELD_ROIS[k].x, SHIELD_ROIS[k].y, SHIELD_ROIS[k].w, SHIELD_ROIS[k].h) };
+    info.cells.shield = {
+      full: statsIn(c, 0, 0, 960, 540), rois,
+      mage: { state: rimMage.getState(), stats: rimMage.getStats() },
+      boss: { state: rimBoss.getState(), stats: rimBoss.getStats() },
+      flashers: { red: uRed.uHitFlash.value, white: uWhite.uHitFlash.value, mage: uMage.uHitFlash.value, boss: uBoss.uHitFlash.value },
+      matKeys: {
+        plain: String(figPlain.mat.customProgramCacheKey() || '').indexOf('v49_') >= 0,
+        red: String(figRed.mat.customProgramCacheKey() || '').indexOf('v49_') >= 0,
+        mage: String(figMage.mat.customProgramCacheKey() || '').indexOf('v49_') >= 0,
+        boss: String(figBoss.mat.customProgramCacheKey() || '').indexOf('v49_') >= 0,
+      },
+    };
+  }
+  {
+    const c = CELL_SPECS.torch;
+    const rois = {};
+    for (let i = 0; i < TORCHES.length; i += 1) {
+      const r = TORCH_ROIS['t' + i];
+      rois['t' + i] = { roi: r, stats: statsIn(c, r.x, r.y, r.w, r.h) };
+      rois['ember' + i] = { roi: TORCH_ROIS['ember' + i], stats: statsIn(c, TORCH_ROIS['ember' + i].x, TORCH_ROIS['ember' + i].y, TORCH_ROIS['ember' + i].w, TORCH_ROIS['ember' + i].h) };
+      rois['smoke' + i] = { roi: TORCH_ROIS['smoke' + i], stats: statsIn(c, TORCH_ROIS['smoke' + i].x, TORCH_ROIS['smoke' + i].y, TORCH_ROIS['smoke' + i].w, TORCH_ROIS['smoke' + i].h) };
+    }
+    info.cells.torch = {
+      full: statsIn(c, 0, 0, 960, 540), rois,
+      state: torchPlume.getState(), stats: torchPlume.getStats(),
+      attrs: { aKind: torchPlume.attributes.aKind.count, aIntensity: torchPlume.attributes.aIntensity.count, aSeed: torchPlume.attributes.aSeed.count, aSeedSize: torchPlume.attributes.aSeed.itemSize },
+      material: { blending: torchPlume.material.blending, custom: THREE.CustomBlending, transparent: torchPlume.material.transparent, depthWrite: torchPlume.material.depthWrite, side: torchPlume.material.side },
+      geoVerts: torchPlume.geometry.attributes.position.count,
+    };
+  }
+  {
+    const c = CELL_SPECS.stages;
+    const frames = [];
+    for (let i = 0; i < STAGE_TS.length; i += 1) {
+      const r = STAGE_ROIS['f' + i];
+      frames.push({ t: STAGE_TS[i], roi: r, stats: statsIn(c, r.x, r.y, r.w, r.h) });
+    }
+    info.cells.stages = { full: statsIn(c, 0, 0, 960, 540), frames, state: stagePlume.getState(), stats: stagePlume.getStats() };
+  }
+
+  /* ════════════ 프로브 ════════════ */
+  V.probeTrail = function probeTrail() {
+    V.freeze = true;
+    renderTrail(); captureAll();
+    const c = CELL_SPECS.trail;
+    const on = {};
+    for (const z of TRAIL_ZONES) on[z.id] = grabROI(c, TRAIL_ROIS[z.id].x, TRAIL_ROIS[z.id].y, TRAIL_ROIS[z.id].w, TRAIL_ROIS[z.id].h);
+    const toggle = {};
+    for (const z of TRAIL_ZONES) {
+      if (!z.mod) continue;
+      z.mod.setEnabled(false); renderTrail(); captureAll();
+      toggle[z.id] = diffPixels(on[z.id], grabROI(c, TRAIL_ROIS[z.id].x, TRAIL_ROIS[z.id].y, TRAIL_ROIS[z.id].w, TRAIL_ROIS[z.id].h));
+      z.mod.setEnabled(true);
+    }
+    // 대조군(일반 지면) vs snow ON
+    const plainVsSnow = diffPixels(on.plain, on.snow);
+    // 안쪽 패임 어둡기(ON vs OFF) vs 바깥 bare
+    renderTrail(); captureAll();
+    const io = {};
+    for (const z of TRAIL_ZONES) {
+      if (!z.mod) continue;
+      const r = TRAIL_IN_OUT[z.id];
+      const insideOn = meanLuma(grabROI(c, r.inside.x, r.inside.y, r.inside.w, r.inside.h));
+      const outsideOn = meanLuma(grabROI(c, r.outside.x, r.outside.y, r.outside.w, r.outside.h));
+      z.mod.setEnabled(false); renderTrail(); captureAll();
+      const insideOff = meanLuma(grabROI(c, r.inside.x, r.inside.y, r.inside.w, r.inside.h));
+      const outsideOff = meanLuma(grabROI(c, r.outside.x, r.outside.y, r.outside.w, r.outside.h));
+      z.mod.setEnabled(true);
+      io[z.id] = { insideOn, insideOff, outsideOn, outsideOff, insideDelta: +(insideOff - insideOn).toFixed(3), outsideDelta: +(outsideOff - outsideOn).toFixed(3) };
+    }
+    // 페이드 모션 — mud strength 감쇠
+    renderTrail(); captureAll();
+    const mudR = TRAIL_ROIS.mud;
+    const mudBefore = grabROI(c, mudR.x, mudR.y, mudR.w, mudR.h);
+    for (let i = 0; i < 4; i += 1) trailMud.update(0.25);
+    renderTrail(); captureAll();
+    const mudFaded = grabROI(c, mudR.x, mudR.y, mudR.w, mudR.h);
+    const fadeMotion = diffPixels(mudBefore, mudFaded);
+    const fadedStrength = trailMud.getPoints().length ? trailMud.getPoints()[0].strength : 0;
+    stampZoneTrail(TRAIL_ZONES[2]);
+    renderTrail(); captureAll();
+    return { toggle, plainVsSnow, io, fadeMotion, fadedStrength, states: { snow: trailSnow.getState(), mud: trailMud.getState(), sand: trailSand.getState() } };
+  };
+  V.probeShield = function probeShield() {
+    V.freeze = true;
+    setupShieldScene(); renderShield(); captureAll();
+    const c = CELL_SPECS.shield;
+    const onPx = {}; const onStats = {};
+    for (const k of Object.keys(SHIELD_ROIS)) {
+      const r = SHIELD_ROIS[k];
+      onPx[k] = grabROI(c, r.x, r.y, r.w, r.h);
+      onStats[k] = statsIn(c, r.x, r.y, r.w, r.h);
+    }
+    const onFlashes = { red: uRed.uHitFlash.value, white: uWhite.uHitFlash.value, mage: uMage.uHitFlash.value, boss: uBoss.uHitFlash.value };
+    clearShieldFx(); renderShield(); captureAll();
+    const basePx = {}; const baseStats = {};
+    for (const k of Object.keys(SHIELD_ROIS)) {
+      const r = SHIELD_ROIS[k];
+      basePx[k] = grabROI(c, r.x, r.y, r.w, r.h);
+      baseStats[k] = statsIn(c, r.x, r.y, r.w, r.h);
+    }
+    const baseDiff = {};
+    for (const k of Object.keys(SHIELD_ROIS)) baseDiff[k] = diffPixels(basePx[k], onPx[k]);
+    // 리플 OFF 비교
+    setupShieldScene();
+    rimMage.setRippleAge(5); rimBoss.setRippleAge(5);
+    renderShield(); captureAll();
+    const rippleDiff = {
+      mage: diffPixels(grabROI(c, SHIELD_ROIS.mage.x, SHIELD_ROIS.mage.y, SHIELD_ROIS.mage.w, SHIELD_ROIS.mage.h), onPx.mage),
+      boss: diffPixels(grabROI(c, SHIELD_ROIS.boss.x, SHIELD_ROIS.boss.y, SHIELD_ROIS.boss.w, SHIELD_ROIS.boss.h), onPx.boss),
+    };
+    // 모션 — shield time +0.6 (셀 펄스)
+    setupShieldScene();
+    rimMage.seek(rimMage.getState().shield.time + 0.6); rimBoss.seek(rimBoss.getState().shield.time + 0.6);
+    renderShield(); captureAll();
+    const motion = {
+      mage: diffPixels(onPx.mage, grabROI(c, SHIELD_ROIS.mage.x, SHIELD_ROIS.mage.y, SHIELD_ROIS.mage.w, SHIELD_ROIS.mage.h)),
+      boss: diffPixels(onPx.boss, grabROI(c, SHIELD_ROIS.boss.x, SHIELD_ROIS.boss.y, SHIELD_ROIS.boss.w, SHIELD_ROIS.boss.h)),
+    };
+    setupShieldScene(); renderShield(); captureAll();
+    return { baseDiff, rippleDiff, motion, onStats, baseStats, flashes: onFlashes, mageState: rimMage.getState(), bossState: rimBoss.getState(), mageStats: rimMage.getStats(), bossStats: rimBoss.getStats() };
+  };
+  V.probeTorch = function probeTorch() {
+    V.freeze = true;
+    renderTorch(TORCH_T); captureAll();
+    const c = CELL_SPECS.torch;
+    const onCell = grabROI(c, 0, 0, 960, 540);
+    const onStats = statsIn(c, 0, 0, 960, 540);
+    const onTorch = {};
+    for (let i = 0; i < TORCHES.length; i += 1) {
+      const r = TORCH_ROIS['t' + i];
+      onTorch['t' + i] = grabROI(c, r.x, r.y, r.w, r.h);
+    }
+    torchPlume.setEnabled(false); renderTorch(TORCH_T); captureAll();
+    const offCell = grabROI(c, 0, 0, 960, 540);
+    const offStats = statsIn(c, 0, 0, 960, 540);
+    const toggle = diffPixels(onCell, offCell);
+    const togglePer = {};
+    for (let i = 0; i < TORCHES.length; i += 1) {
+      const r = TORCH_ROIS['t' + i];
+      togglePer['t' + i] = diffPixels(onTorch['t' + i], grabROI(c, r.x, r.y, r.w, r.h));
+    }
+    torchPlume.setEnabled(true);
+    // 모션 +0.23s
+    renderTorch(TORCH_T + 0.23); captureAll();
+    const motion = diffPixels(onCell, grabROI(c, 0, 0, 960, 540));
+    // LOD far — lodNear 2·lodFar 4 → lod 0 (불씨 소멸·연기/화염 감쇠)
+    const emberOn = TORCH_ROIS.ember1;
+    const smokeOn = TORCH_ROIS.smoke1;
+    const emberOnPx = onCell ? grabROI(c, emberOn.x, emberOn.y, emberOn.w, emberOn.h) : new Uint8ClampedArray(0);
+    const smokeOnPx = grabROI(c, smokeOn.x, smokeOn.y, smokeOn.w, smokeOn.h);
+    const emberOnStats = statsIn(c, emberOn.x, emberOn.y, emberOn.w, emberOn.h);
+    const smokeOnStats = statsIn(c, smokeOn.x, smokeOn.y, smokeOn.w, smokeOn.h);
+    torchPlume.setLod(2, 4, 46, 0.42); renderTorch(TORCH_T); captureAll();
+    const lodFar = {
+      lod: V49.plumeLodCPU(8.7, { lodNear: 2, lodFar: 4, cullDist: 46 }).lod,
+      ember: diffPixels(emberOnPx, grabROI(c, emberOn.x, emberOn.y, emberOn.w, emberOn.h)),
+      smoke: diffPixels(smokeOnPx, grabROI(c, smokeOn.x, smokeOn.y, smokeOn.w, smokeOn.h)),
+      emberStats: statsIn(c, emberOn.x, emberOn.y, emberOn.w, emberOn.h),
+      smokeStats: statsIn(c, smokeOn.x, smokeOn.y, smokeOn.w, smokeOn.h),
+    };
+    // 컬링 — cull 5 (거리 ≈ 8.7 > 5) → 전부 사라짐
+    torchPlume.setLod(1, 2, 5, 0.42); renderTorch(TORCH_T); captureAll();
+    const culledCell = grabROI(c, 0, 0, 960, 540);
+    const cullDiff = diffPixels(onCell, culledCell);
+    const cullStats = statsIn(c, 0, 0, 960, 540);
+    torchPlume.setLod(9, 28, 46, 0.42);
+    renderTorch(TORCH_T); captureAll();
+    return { toggle, togglePer, motion, lodFar, cullDiff, onStats, offStats, cullStats, emberOnStats, smokeOnStats, state: torchPlume.getState(), stats: torchPlume.getStats() };
+  };
+  V.probeStages = function probeStages() {
+    V.freeze = true;
+    renderStages(); captureAll();
+    const c = CELL_SPECS.stages;
+    const frames = [];
+    for (let i = 0; i < STAGE_TS.length; i += 1) {
+      const r = STAGE_ROIS['f' + i];
+      frames.push({ t: STAGE_TS[i], stats: statsIn(c, r.x, r.y, r.w, r.h), px: grabROI(c, r.x, r.y, r.w, r.h) });
+    }
+    const diffs = [];
+    for (let i = 0; i < frames.length - 1; i += 1) diffs.push(diffPixels(frames[i].px, frames[i + 1].px));
+    const spanDiff = diffPixels(frames[0].px, frames[2].px);
+    return { frames: frames.map((f) => ({ t: f.t, stats: f.stats })), diffs, spanDiff, state: stagePlume.getState() };
+  };
+  V.disposeAll = function disposeAll() {
+    V.freeze = true;
+    const out = { reports: [], secondIdentical: true, allDisposed: true };
+    const push = (kind, h) => {
+      const r = h.dispose(); const r2 = h.dispose();
+      out.reports.push({ kind, report: r, same: r === r2 });
+      if (r2 !== r) out.secondIdentical = false;
+      if (r.disposed !== true) out.allDisposed = false;
+    };
+    push('trail_snow', trailSnow);
+    push('trail_mud', trailMud);
+    push('trail_sand', trailSand);
+    push('shield_mage', rimMage);
+    push('shield_boss', rimBoss);
+    push('torch_scene_plume', torchPlume);
+    push('torch_stage_plume', stagePlume);
+    const noMarker = (m) => String(m.customProgramCacheKey() || '').indexOf('v49_') < 0;
+    out.trailMaterialsRestored = noMarker(trailMats.snow) && noMarker(trailMats.mud) && noMarker(trailMats.sand);
+    out.plainMaterialNeverPatched = noMarker(trailMats.plain);
+    out.shieldMaterialsRestored = noMarker(figRed.mat) && noMarker(figWhite.mat) && noMarker(figMage.mat) && noMarker(figBoss.mat) && noMarker(figPlain.mat);
+    out.shieldMeshesRemoved = shieldScene.children.indexOf(rimMage.shieldMesh) < 0 && shieldScene.children.indexOf(rimBoss.shieldMesh) < 0;
+    out.torchMeshesRemoved = torchScene.children.indexOf(torchPlume.mesh) < 0 && stageScene.children.indexOf(stagePlume.mesh) < 0;
+    out.torchScenes = { torch: torchScene.children.length, stage: stageScene.children.length };
+    return out;
+  };
+  V.renderAll = renderAll;
+  V._debug = { renderer, trailSnow, trailMud, trailSand, rimMage, rimBoss, torchPlume, stagePlume, TRAIL_ROIS, SHIELD_ROIS, TORCH_ROIS, STAGE_ROIS, CELL_SPECS, statsIn, diffPixels, captureAll, grabROI };
+  V.info = info;
+  V.stage = 'ready';
+  V.ready = true;
+
+  /* ════════════ 실시간 루프 ════════════ */
+  function tick() {
+    if (V.ready && !V.freeze) {
+      const p = performance.now() / 1000;
+      renderAll(TORCH_T + (p % 4));
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+  const el = document.getElementById('err');
+  if (el) el.textContent = V.error;
+  console.error(e);
+}
+</script>
+</body>
+</html>
