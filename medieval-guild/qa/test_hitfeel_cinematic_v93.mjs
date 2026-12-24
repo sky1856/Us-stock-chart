@@ -22,7 +22,7 @@ import {
   normalizeHitFeelKind, resolveHitstopMs,
   createHitFlashBank, createHitRingPool, createHitFeelV93,
   ENTRY_CINE_DEFAULTS, easeOutCubicV93, sampleEntryOffsets, createEntryCinematicV93, createEntryVignetteOverlay,
-  BOSS_INTRO_DEFAULTS, shouldYieldBossIntroToExisting, createBossIntroV93, attachSkipInput,
+  BOSS_INTRO_DEFAULTS, shouldYieldBossIntroToExisting, createBossIntroV93, attachSkipInput, getActiveSkipInputCount,
 } from '../src/dungeon/darkchoco_hitfeel_v93.mjs';
 
 const require = createRequire(import.meta.url);
@@ -121,6 +121,33 @@ console.log('=== ?v=93 Hit-feel + Cinematic QA (' + HITFEEL_V93_ID + ' v' + HITF
   for (let i = 0; i < 6; i += 1) hf.step(DT60); // +100ms
   const afterCd = hf.requestHitstop('light');
   check('쿨다운 경과 후 light 재적용', afterCd === 22 && hf.getRemainingMs() === 22);
+
+  // r147 재현 보완 — remainingMs 가 0 이 돼도 lastAppliedRank 를 70ms 쿨다운 경과까지 보존한다.
+  {
+    const hb = createHitFeelV93(null, {});
+    const first = hb.requestHitstop('light');
+    const midStep = hb.step(0.022); // 22ms · remaining 0 · elapsed 22 < 70
+    const rejectedSame = hb.requestHitstop('light');
+    const dbgMid = hb.debug().hitstop;
+    check('r147 재현: light 22 → step(.022) → 같은 light 는 70ms 쿨다운 안에서 거절(0)', first === 22 && midStep.remainingMs === 0 && rejectedSame === 0);
+    check('r147 재현: 쿨다운 중 등급 기억 보존(lastAppliedRank 1 · upgraded 0 · cooldownRejected 1 · 잔여 쿨다운>0)', dbgMid.lastAppliedRank === 1 && dbgMid.upgraded === 0 && dbgMid.cooldownRejected === 1 && dbgMid.cooldownRemainingMs > 0 && dbgMid.cooldownRemainingMs <= 48.001);
+    const hbUp = createHitFeelV93(null, {});
+    hbUp.requestHitstop('light'); hbUp.step(0.022);
+    const up = hbUp.requestHitstop('crit');
+    check('r147 재현: remaining 0 뒤에도 쿨다운 안 더 강한 등급(crit)만 상향 병합(64 · upgraded 1)', up === 64 && hbUp.getRemainingMs() === 64 && hbUp.debug().hitstop.upgraded === 1);
+    hb.step(0.048); // elapsed 70 — 쿨다운 경과(등급 기억 리셋)
+    const dbgAfterCd = hb.debug().hitstop;
+    check('r147 재현: 70ms 경과 시점에 lastAppliedRank 리셋 · 쿨다운 잔여 0', dbgAfterCd.lastAppliedRank === 0 && dbgAfterCd.cooldownRemainingMs === 0);
+    const reapplied = hb.requestHitstop('light');
+    check('r147 재현: 70ms 경과 후 같은 등급 재적용(22)', reapplied === 22 && hb.getRemainingMs() === 22);
+    // resetFx 는 lastAppliedAtMs 까지 완전 초기화 — 즉시 재적용 가능
+    const hbR = createHitFeelV93(null, {});
+    hbR.requestHitstop('light'); hbR.step(0.022);
+    const rejBeforeReset = hbR.requestHitstop('light');
+    hbR.resetFx();
+    const rightAfterReset = hbR.requestHitstop('light');
+    check('resetFx: lastAppliedAtMs·등급 초기화 → 쿨다운 무시하고 즉시 light 재적용(22)', rejBeforeReset === 0 && rightAfterReset === 22 && hbR.getRemainingMs() === 22 && hbR.debug().hitstop.cooldownRemainingMs > 69);
+  }
 }
 
 /* ── ④ 크리티컬 마이크로 슬로우 ─────────────────────────────────────────── */
@@ -153,6 +180,39 @@ console.log('=== ?v=93 Hit-feel + Cinematic QA (' + HITFEEL_V93_ID + ' v' + HITF
   let sawSlowR = false;
   for (let i = 0; i < 10; i += 1) { const o = hr.step(DT60); if (o.critSlowActive) sawSlowR = true; }
   check('reduced-motion: 슬로우 프레임 0', !sawSlowR);
+
+  // r147 재현 보완 — 크리티컬 슬로우 정책: hitstop 이 실제 적용된 crit 에만 · slowCooldownMs 재무장 상한
+  {
+    const hs = createHitFeelV93(null, {});
+    const first = hs.onHit({ kind: 'crit', dir: { x: 1, z: 0 } });
+    hs.step(1 / 60); // elapsed 16.67 < 70 · remaining 47.33
+    const slowBefore = hs.getSlowRemainingMs();
+    const second = hs.onHit({ kind: 'crit', dir: { x: 1, z: 0 } }); // hitstop 거절
+    const d2 = hs.debug().hitstop;
+    check('crit 슬로우: hitstop 거절된 crit 은 슬로우를 재충전하지 않는다', first.slowMs === 90 && second.hitstopMs === 0 && second.slowMs === 0 && hs.getSlowRemainingMs() === slowBefore && d2.critSlowStarted === 1 && d2.critSlowRejectedHitstop === 1);
+
+    // 지속 크리티컬 연타(70ms 간격 · 60Hz 3초) → 슬로우 재무장이 전체 횟수만큼 늘지 않고 slowCooldownMs 상한을 지킨다.
+    const spam = createHitFeelV93(null, {});
+    let tMs = 0, nextCrit = 0, critCount = 0, maxSlow = 0;
+    for (let f = 0; f < 180; f += 1) { // 3.0s @60Hz
+      if (tMs >= nextCrit) {
+        const rr = spam.onHit({ kind: 'crit', dir: { x: 1, z: 0 } });
+        if (rr.kind === 'crit') critCount += 1;
+        nextCrit += 70;
+      }
+      const o = spam.step(1 / 60);
+      tMs += 1000 / 60;
+      maxSlow = Math.max(maxSlow, spam.getSlowRemainingMs(), o.critSlowMs);
+    }
+    const sd = spam.debug().hitstop;
+    const maxStarts = Math.ceil(tMs / sd.slowCooldownMs) + 1;
+    check('crit 지속 연타: 슬로우 재무장 횟수 상한 준수(' + sd.critSlowStarted + ' ≤ ' + maxStarts + ' · crit ' + critCount + '회 중)', sd.slowCooldownMs === 250 && sd.critSlowStarted >= 2 && sd.critSlowStarted <= maxStarts && sd.critSlowStarted < critCount / 2);
+    check('crit 지속 연타: 슬로우 거절 계측(쿨다운·hitstop) 누적 · 잔량은 90ms 상한', sd.critSlowRejectedCooldown >= 1 && (sd.critSlowRejectedCooldown + sd.critSlowRejectedHitstop) >= critCount - sd.critSlowStarted && maxSlow <= 90 + 1e-9 && maxSlow > 0);
+    let idle = null;
+    for (let i = 0; i < 180; i += 1) idle = spam.step(1 / 60);
+    const sdEnd = spam.debug().hitstop;
+    check('crit 연타 종료 후 슬로우 해제(잔여 0 · completed ≥ 1 · critSlowActive false)', spam.getSlowRemainingMs() === 0 && sdEnd.critSlowCompleted >= 1 && idle.critSlowActive === false && sdEnd.slowRemainingMs === 0);
+  }
 }
 
 /* ── ⑤ 방향성 미세 셰이크 ───────────────────────────────────────────────── */
@@ -239,6 +299,54 @@ console.log('=== ?v=93 Hit-feel + Cinematic QA (' + HITFEEL_V93_ID + ' v' + HITF
   const capturedBefore = flash.stats().captured;
   for (let i = 0; i < 30; i += 1) { flash.trigger(group, { kind: i % 2 ? 'crit' : 'light' }); for (let k = 0; k < 15; k += 1) flash.update(0.02); }
   check('반복 30회: 캡처 증가 0 · 60회 복원 · 원본 유지', flash.stats().captured === capturedBefore && flash.stats().restored === restoredBefore + 60 && m1.emissive.getHex() === 0x331100 && m1.emissiveIntensity === 0.7);
+
+  // r147 재현 보완 — 비정수 채널(부동소수) 100% 복원: setRGB(origR/G/B) · 8bit 양자화 금지
+  {
+    const mF = new THREE.MeshStandardMaterial({ emissiveIntensity: 0.65 });
+    mF.emissive.setRGB(0.123456, 0.234567, 0.345678);
+    const origHexF = mF.emissive.getHex();
+    const bankF = createHitFlashBank(THREE, { maxMaterials: 8 });
+    bankF.trigger([mF], { kind: 'crit', root: mF });
+    bankF.update(0.02); bankF.update(0.3);
+    check('비정수 emissive: crit → update(.02) → update(.3) → 3채널 정확 복원(setRGB · 양자화 0)', bankF.activeCount() === 0 && near(mF.emissive.r, 0.123456, 1e-12) && near(mF.emissive.g, 0.234567, 1e-12) && near(mF.emissive.b, 0.345678, 1e-12) && mF.emissiveIntensity === 0.65 && mF.emissive.getHex() === origHexF);
+    let exactRep = true;
+    for (let i = 0; i < 6; i += 1) {
+      bankF.trigger([mF], { kind: i % 2 ? 'light' : 'crit', root: mF });
+      bankF.update(0.02); bankF.update(0.3);
+      if (!(near(mF.emissive.r, 0.123456, 1e-12) && near(mF.emissive.g, 0.234567, 1e-12) && near(mF.emissive.b, 0.345678, 1e-12))) exactRep = false;
+    }
+    check('비정수 emissive: 반복 6회에도 채널 손실 0 · active 0', exactRep && bankF.activeCount() === 0 && mF.emissiveIntensity === 0.65);
+    bankF.dispose();
+
+    // a3dBase 정본도 부동소수 setRGB 복원
+    const mFA = new THREE.MeshStandardMaterial({ emissiveIntensity: 2 });
+    mFA.userData.a3dBaseEmissive = new THREE.Color().setRGB(0.111111, 0.222222, 0.333333);
+    mFA.userData.a3dBaseIntensity = 0.42;
+    const bankFA = createHitFlashBank(THREE, { maxMaterials: 8 });
+    bankFA.trigger([mFA], { kind: 'crit', root: mFA });
+    bankFA.update(0.02);
+    bankFA.clearForRoot(mFA);
+    check('a3dBase 정본 비정수 채널도 setRGB 로 정확 복원(intensity 0.42)', near(mFA.emissive.r, 0.111111, 1e-12) && near(mFA.emissive.g, 0.222222, 1e-12) && near(mFA.emissive.b, 0.333333, 1e-12) && mFA.emissiveIntensity === 0.42);
+    bankFA.dispose(); mFA.dispose(); mF.dispose();
+  }
+
+  // r147 재현 보완 — 비활성 재사용 시 entry.peak 를 현재 등급으로 재설정(이전 crit peak 잔상 0)
+  {
+    const mReuse = new THREE.MeshStandardMaterial({ emissive: 0x000000, emissiveIntensity: 0 });
+    const mFresh = new THREE.MeshStandardMaterial({ emissive: 0x000000, emissiveIntensity: 0 });
+    const fReuse = createHitFlashBank(THREE, { maxMaterials: 8 });
+    const fFresh = createHitFlashBank(THREE, { maxMaterials: 8 });
+    fReuse.trigger([mReuse], { kind: 'crit' });
+    for (let i = 0; i < 15; i += 1) fReuse.update(0.02); // 300ms > crit 190ms → 완전 종료(crit peak 2.1 기록됨)
+    fReuse.trigger([mReuse], { kind: 'light' }); fReuse.update(0.05);
+    fFresh.trigger([mFresh], { kind: 'light' }); fFresh.update(0.05);
+    check('비활성 재사용 light: 이전 crit peak 잔상 없이 새 bank 와 intensity 동일', near(mReuse.emissiveIntensity, mFresh.emissiveIntensity, 1e-9) && mFresh.emissiveIntensity > 0 && mFresh.emissiveIntensity < 0.4);
+    // 활성 중 재타격은 기존처럼 max peak 병합 유지(crit 활성 중 light 재타격에도 peak 2.1)
+    fFresh.trigger([mFresh], { kind: 'crit' }); fFresh.update(0.02);
+    fFresh.trigger([mFresh], { kind: 'light' }); fFresh.update(0.02);
+    check('활성 중 재타격은 max peak 병합 유지(light 재타격에도 crit peak 2.1)', near(mFresh.emissiveIntensity, 2.1 * 0.9, 1e-6));
+    fReuse.dispose(); fFresh.dispose(); mReuse.dispose(); mFresh.dispose();
+  }
 
   // flashValueFor
   const hf = createHitFeelV93(null, {});
@@ -420,7 +528,7 @@ console.log('=== ?v=93 Hit-feel + Cinematic QA (' + HITFEEL_V93_ID + ' v' + HITF
   check('모듈: v48 createMicroShake 재사용(중복 구현 0)', mod.includes("import { createMicroShake } from './darkchoco_combat_feel_v48.js'") && mod.includes('createMicroShake({'));
   check('모듈: 히트필 export', /export function createHitFeelV93\(/.test(mod) && /export function createEntryCinematicV93\(/.test(mod) && /export function createBossIntroV93\(/.test(mod));
 
-  check('d3: 모듈 import', d3.includes("import { createHitFeelV93, createEntryCinematicV93, createEntryVignetteOverlay, createBossIntroV93, attachSkipInput, shouldYieldBossIntroToExisting } from './dungeon/darkchoco_hitfeel_v93.mjs'"));
+  check('d3: 모듈 import', d3.includes("import { createHitFeelV93, createEntryCinematicV93, createEntryVignetteOverlay, createBossIntroV93, attachSkipInput, shouldYieldBossIntroToExisting, getActiveSkipInputCount } from './dungeon/darkchoco_hitfeel_v93.mjs'"));
   check('d3: createHitFeelV93 생성 + fxRoot 부착 + window.DARKSALT_HITFEEL', d3.includes('V93.hitfeel = createHitFeelV93(THREE, { reducedMotion: reduced, ringCapacity: MOBILE_TIER ? 3 : 5 })') && d3.includes('window.DARKSALT_HITFEEL = V93.hitfeel') && d3.includes('fxRoot.add(V93.hitfeel.group)'));
   check('d3: v48SubCombatFeel → v93 채널 단일 진실 원천(폴백 V48.feel)', d3.includes('function v48SubCombatFeel(rawDt)') && d3.includes('V93.hitfeel.step(rawDt)') && d3.includes('if (!V48.feel) return null;'));
   check('d3: v48SubParticles → updateFx(액터 뒤 갱신)', d3.includes('V93.hitfeel.updateFx(d)'));
@@ -433,6 +541,24 @@ console.log('=== ?v=93 Hit-feel + Cinematic QA (' + HITFEEL_V93_ID + ' v' + HITF
   check('d3: 보스 레터박스 안전 훅(1.3s 유예 · 기존 있으면 양보)', d3.includes('function v93UpdateBossIntro(dt)') && d3.includes('shouldYieldBossIntroToExisting(') && d3.includes('E.bossPending = { key, atMs: 1300 }'));
   check('d3: debug().hitfeel + debug().entry + api.hitfeel()/entryV93()', d3.includes('hitfeel: V93.hitfeel ?') && d3.includes('entry: V93.entry ?') && d3.includes('hitfeel() { try { return V93.hitfeel ? V93.hitfeel.debug()') && d3.includes('entryV93()'));
   check('d3: dispose 정리', d3.includes('if (V93.hitfeel) V93.hitfeel.dispose()') && d3.includes('V93.entry.overlay.dispose()'));
+  check('d3: v93ResetEntry — cine.reset · unbind · overlay.hide · boss skip/unbind · pending 해제 · lastEnd', /function v93ResetEntry\(reason\)/.test(d3) && d3.includes('E.cine.reset()') && d3.includes('if (E.boss && E.boss.isActive()) E.boss.skip(reason') && d3.includes("if (E.bossUnbind) { E.bossUnbind(); E.bossUnbind = null; }") && d3.includes('E.bossPending = null;') && d3.includes('E.overlay.hide()') && d3.includes('E.lastEnd = reason'));
+  const leaveP = d3.indexOf('function leave() {');
+  const leaveBlock = leaveP >= 0 ? d3.slice(leaveP, leaveP + 900) : '';
+  check('d3: leave() → v93ResetEntry(\'leave\') 로 카메라·DOM·리스너 즉시 해제', leaveBlock.includes("v93ResetEntry('leave')") && !leaveBlock.includes("v93EndEntryOverlay('leave')"));
+  const clearP = d3.indexOf('function clearActors() {');
+  const clearBlock = clearP >= 0 ? d3.slice(clearP, clearP + 3000) : '';
+  check('d3: 층 이동(clearActors) → v93ResetEntry(\'floor\')', clearBlock.includes("v93ResetEntry('floor')"));
+  const dispP = d3.indexOf("try { v93ResetEntry('dispose'); }");
+  const dispBlock = dispP >= 0 ? d3.slice(dispP, dispP + 420) : '';
+  check('d3: dispose() → v93ResetEntry(\'dispose\') + 오버레이/보스 DOM 제거', dispP >= 0 && dispBlock.includes("v93ResetEntry('dispose')") && dispBlock.includes('V93.entry.overlay.dispose()') && dispBlock.includes('V93.entry.boss.dispose()'));
+  check('d3: 재입장 v93ResetEntry(\'enter\') 선행(잔류 제거 후 시작)', d3.includes("v93ResetEntry('enter')"));
+  check('d3: debug().entry 리스너 잔류 계측(skipInputActive · unbindAttached · bossUnbindAttached)', d3.includes('skipInputActive: getActiveSkipInputCount()') && d3.includes('unbindAttached: !!V93.entry.unbind') && d3.includes('bossUnbindAttached: !!V93.entry.bossUnbind'));
+  check('모듈: 스킵 입력 리스너 잔류 계측 export + unbind 이중 호출 안전', mod.includes('export function getActiveSkipInputCount()') && mod.includes('if (unbind._removed) return;'));
+  check('모듈: 플래시 복원은 저장 부동소수 채널 setRGB(origR/G/B) — setHex 양자화 제거', mod.includes('m.emissive.setRGB(entry.origR, entry.origG, entry.origB)') && !mod.includes('m.emissive.setHex(entry.origHex)'));
+  check('모듈: 비활성 재사용 peak 재설정 · 활성 중 재타격만 max 병합', mod.includes('e.peak = peak; // 비활성 재사용') && mod.includes('e.peak = Math.max(e.peak, peak); // active 중 재타격에만'));
+  check('모듈: slowCooldownMs 정책 상수 · slow 거절 분기(hitstop/cooldown) 계측', mod.includes('slowCooldownMs: 250') && mod.includes('critSlowRejectedHitstop') && mod.includes('critSlowRejectedCooldown'));
+  check('설명 정합성: 모듈 주석 — 전투 시계 보존 · 애니/VFX만 정지(물리 동결 표현 없음)', !mod.includes('물리/애니메이션/파티클 시간만') && mod.includes('전투 시계') && mod.includes('연출만 정지'));
+  check('설명 정합성: dungeon3d update — 전투 판정은 raw dt · animStep/vfxStep 만 동결', d3.includes('updatePlayer(dt);') && d3.includes('updateEnemies(dt);') && d3.includes('animStep = o.animDt != null ? o.animDt : dt;') && d3.includes('vfxStep = o.vfxDt != null ? o.vfxDt : dt;'));
 
   // 기존 모듈 무회귀 가드
   check('무회귀: renderFrameWithOpt(); 호출 정확히 2회(ASTRA v93 테스트 계약)', (d3.match(/renderFrameWithOpt\(\);/g) || []).length === 2);
@@ -444,6 +570,77 @@ console.log('=== ?v=93 Hit-feel + Cinematic QA (' + HITFEEL_V93_ID + ' v' + HITF
   const charcss = readFileSync(path.join(MG, 'styles/charselect.css'), 'utf8');
   check('무회귀: charselect 파일 무변경(핵심 계약 문자열 유지)', charsel.includes("deps.dispatch({ type: 'START_GAME' })") && charsel.includes("deps.dispatch({ type: 'ENTER_DUNGEON', village: true })") && charcss.length > 1000);
   check('무회귀: mobile_ios_hud_fix HUD 마커 유지', d3.includes('dgMHud') || readFileSync(path.join(MG, 'styles/dungeon.css'), 'utf8').includes('.dg-mhud'));
+}
+
+/* ── ⑪ 수명 가드 — 퇴장·층 이동·재입장·dispose 중 카메라·DOM·리스너 잔류 0 ── */
+{
+  const mkEl = () => ({
+    style: {}, hidden: true, className: '', textContent: '', children: [], attrs: {}, parentNode: null,
+    setAttribute(k, v) { this.attrs[k] = v; },
+    appendChild(el) { this.children.push(el); el.parentNode = this; return el; },
+    removeChild(el) { const i = this.children.indexOf(el); if (i >= 0) this.children.splice(i, 1); el.parentNode = null; return el; },
+  });
+  const listeners = {};
+  const countListeners = () => Object.values(listeners).reduce((n, a) => n + a.length, 0);
+  const doc = {
+    createElement: mkEl,
+    addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+    removeEventListener(ev, fn) { if (listeners[ev]) listeners[ev] = listeners[ev].filter((x) => x !== fn); },
+    getElementById() { return null; },
+  };
+  const parent = mkEl();
+  const cine = createEntryCinematicV93({ durationMs: 1100 });
+  const overlay = createEntryVignetteOverlay(doc, parent);
+  const boss = createBossIntroV93({ doc, parent });
+  const state = { unbind: null, bossUnbind: null, pending: null };
+  const zeroOffsets = (s) => s.active === false && s.lift === 0 && s.back === 0 && s.fovDelta === 0 && s.lookLift === 0 && s.vignette === 0;
+  // dungeon3d 의 v93StartEntryCinematic / v93ResetEntry 와 같은 순서의 축약 하네스
+  function unbindEntry() { if (state.unbind) { state.unbind(); state.unbind = null; } overlay.hide(); }
+  function startEntry() {
+    state.unbind = attachSkipInput(doc, () => { if (cine.isActive()) cine.skip('input'); unbindEntry(); });
+    cine.begin(); overlay.show(); overlay.setAlpha(cine.sample().vignette);
+  }
+  function resetEntry(reason) {
+    unbindEntry();
+    cine.reset();
+    if (boss.isActive()) boss.skip(reason);
+    if (state.bossUnbind) { state.bossUnbind(); state.bossUnbind = null; }
+    state.pending = null;
+  }
+
+  // ① 진입 중 퇴장(leave) — 카메라 워킹·오프셋 · DOM · 리스너 전부 0
+  startEntry(); cine.step(350);
+  check('수명 가드: 진입 중 active · 리스너 1묶음(4개) · 오버레이 표시', cine.isActive() === true && getActiveSkipInputCount() === 1 && countListeners() === 4 && overlay.isShown() === true && parent.children.length === 1);
+  resetEntry('leave');
+  check('수명 가드: leave 후 카메라 워킹·오프셋 0(카메라 잔류 0)', cine.isActive() === false && zeroOffsets(cine.sample()) && cine.stats().elapsedMs === 0);
+  check('수명 가드: leave 후 오버레이 숨김', overlay.isShown() === false && overlay.el.hidden === true && overlay.el.style.opacity === '0');
+  check('수명 가드: leave 후 입력 리스너 0(activeSkipInputCount 0 · doc 리스너 0)', getActiveSkipInputCount() === 0 && countListeners() === 0 && state.unbind === null);
+
+  // ② 재입장 → 층 이동(clearActors) — 보스 레터박스까지 즉시 해제 · DOM 숨김 · 리스너 0
+  startEntry(); cine.step(200);
+  boss.play({ title: '아즈고라스', sub: '불타는 심연의 군주' });
+  state.bossUnbind = attachSkipInput(doc, () => { boss.skip('input'); });
+  state.pending = { key: 'run:3', atMs: 1300 };
+  check('수명 가드: 재입장+보스 레터박스 중 리스너 2묶음(8개)', cine.isActive() === true && boss.isActive() === true && getActiveSkipInputCount() === 2 && countListeners() === 8);
+  resetEntry('floor');
+  check('수명 가드: 층 이동 후 진입 워킹·보스 레터박스 즉시 해제(오프셋 0)', cine.isActive() === false && zeroOffsets(cine.sample()) && boss.isActive() === false && boss.stats().lastReason === 'floor' && state.pending === null);
+  const bossRoot = parent.children.find((c) => c.className === 'dc93-bossintro');
+  check('수명 가드: 층 이동 후 오버레이·보스 DOM 숨김 · 입력 리스너 0', overlay.isShown() === false && !!bossRoot && bossRoot.hidden === true && bossRoot.style.display === 'none' && getActiveSkipInputCount() === 0 && countListeners() === 0 && state.bossUnbind === null);
+
+  // ③ 재입장 후 입력 스킵 → 즉시 해제 · dispose → DOM 제거 · 리스너 0
+  startEntry(); cine.step(120);
+  listeners.pointerdown[0]({ type: 'pointerdown' });
+  check('수명 가드: 입력 스킵 시 워킹 종료·오프셋 0·리스너 0·오버레이 숨김', cine.isActive() === false && zeroOffsets(cine.sample()) && overlay.isShown() === false && getActiveSkipInputCount() === 0 && countListeners() === 0 && state.unbind === null);
+  startEntry(); boss.play({}); state.bossUnbind = attachSkipInput(doc, () => {});
+  overlay.dispose(); boss.dispose();
+  if (state.unbind) { state.unbind(); state.unbind = null; }
+  if (state.bossUnbind) { state.bossUnbind(); state.bossUnbind = null; }
+  cine.reset();
+  check('수명 가드: dispose 후 DOM 자식 0 · 리스너 0 · activeSkipInputCount 0 · cine 비활성', parent.children.length === 0 && countListeners() === 0 && getActiveSkipInputCount() === 0 && cine.isActive() === false && overlay.el === null);
+  // 이중 unbind 안전(카운트 과다 감소 0)
+  const ub = attachSkipInput(doc, () => {});
+  ub(); ub();
+  check('수명 가드: unbind 이중 호출에도 스킵 리스너 카운트 0 유지', getActiveSkipInputCount() === 0 && countListeners() === 0);
 }
 
 console.log('\n' + (fails.length === 0 ? 'ALL PASS' : 'FAILED') + ' — PASS ' + pass + ' / FAIL ' + fails.length);

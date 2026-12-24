@@ -76,7 +76,7 @@ import * as Act1BridgeV48 from './dungeon/act1_full_bridge_v48.js';
 // ?v=93 — ASTRA 모바일 최적화 4종(Post-FX 예산·GPU 부하 예측·인스턴스 업로드·셰이더 변형 중복 제거) 본편 실배선 어댑터(실패 시 기존 경로 유지)
 import { createAstraMobileOptV93 } from './dungeon/darkchoco_astra_mobile_opt_v93.mjs';
 // ?v=93 — 타격감 혁명(Hit-feel: 히트스톱 구간표·방향 셰이크·피격 플래시·크리티컬 슬로우/링) + 원테이크 시네마틱 진입·보스 레터박스(실패 시 기존 V48.feel 경로 유지)
-import { createHitFeelV93, createEntryCinematicV93, createEntryVignetteOverlay, createBossIntroV93, attachSkipInput, shouldYieldBossIntroToExisting } from './dungeon/darkchoco_hitfeel_v93.mjs';
+import { createHitFeelV93, createEntryCinematicV93, createEntryVignetteOverlay, createBossIntroV93, attachSkipInput, shouldYieldBossIntroToExisting, getActiveSkipInputCount } from './dungeon/darkchoco_hitfeel_v93.mjs';
 // ?v=89 — 1막 게임성 보완(M9 디버그 처치 대미지 표기 가드)
 import * as Act1FixV89 from './dungeon/act1_gameplay_fix_v89.js';
 // v4.9 (?v=84) — 다크초코 3D 엔진 v4.9(13~24탄) 12모듈 + ASTRA 어댑터 5종 안전 통합 브리지(기능별 try/catch · 실패 시 v83 경로 유지)
@@ -2149,13 +2149,26 @@ export function createDungeon(canvas, opts = {}) {
     if (E.overlay) { try { E.overlay.hide(); } catch (e) { /* noop */ } }
     E.lastEnd = reason || 'done';
   }
+  /** 퇴장·층 이동·재입장·dispose 시 진입 연출 전체를 즉시 해제 — 카메라 워킹·입력 리스너·오버레이·보스 레터박스 잔류 0. */
+  function v93ResetEntry(reason) {
+    const E = V93.entry; if (!E) return;
+    if (E.unbind) { try { E.unbind(); } catch (e) { /* noop */ } E.unbind = null; }
+    if (E.overlay) { try { E.overlay.hide(); } catch (e) { /* noop */ } }
+    try { if (E.cine) E.cine.reset(); } catch (e) { /* noop */ }
+    try { if (E.boss && E.boss.isActive()) E.boss.skip(reason || 'reset'); } catch (e) { /* noop */ }
+    try { if (E.bossUnbind) { E.bossUnbind(); E.bossUnbind = null; } } catch (e) { /* noop */ }
+    E.bossPending = null;
+    E.lastEnd = reason || 'reset';
+  }
   function v93StartEntryCinematic(reason) {
     const E = V93.entry; if (!E || !E.cine) return false;
     if (!cfg || !cfg.isVillage) return false; // 첫 화면이 마을/성소일 때만 — 던전 전투 중 카메라 워킹 금지
     try {
+      try { v93ResetEntry('enter'); } catch (e) { /* noop */ } // 재입장 시 이전 워킹·리스너·보스 레터박스 잔류 제거
       const began = E.cine.begin();
       if (!began) { E.stats.reduced += 1; v93EndEntryOverlay('reduced-motion'); return false; }
       E.stats.plays += 1;
+      E.lastEnd = null;
       const s = E.cine.sample();
       if (E.overlay) { try { E.overlay.show(); E.overlay.setAlpha(s.vignette); } catch (e) { /* noop */ } }
       if (E.unbind) { try { E.unbind(); } catch (e) { /* noop */ } E.unbind = null; }
@@ -2213,7 +2226,7 @@ export function createDungeon(canvas, opts = {}) {
         E.stats.bossPlays += 1;
         if (E.bossUnbind) { try { E.bossUnbind(); } catch (e) { /* noop */ } }
         if (typeof document !== 'undefined') {
-          E.bossUnbind = attachSkipInput(document, () => { try { if (E.boss.isActive()) { E.boss.skip('input'); E.stats.bossSkipped += 1; } } catch (e) { /* noop */ } });
+          E.bossUnbind = attachSkipInput(document, () => { try { if (E.boss.isActive()) { E.boss.skip('input'); E.stats.bossSkipped += 1; } if (E.bossUnbind) { E.bossUnbind(); E.bossUnbind = null; } } catch (e) { /* noop */ } });
         }
       } else E.stats.reduced += 1;
     } catch (e) { V93.lastErr = 'bossIntro:' + String(e && e.message || e); }
@@ -5008,7 +5021,7 @@ export function createDungeon(canvas, opts = {}) {
     resetMoveSlow(playerObj.moveSlow); // 이전 층 타격 감속 타이머가 다음 맵으로 이어지지 않게
     if (impactFx) impactFx.reset(); // 이전 맵 충격파·스파크·먼지 슬롯이 다음 맵·재입장으로 이어지지 않게
     if (V93.hitfeel) { try { V93.hitfeel.resetFx(); } catch (e) { /* noop */ } } // ?v=93 — 플래시 복원·링 회수
-    if (V93.entry) V93.entry.bossPending = null;
+    try { if (V93.entry) v93ResetEntry('floor'); } catch (e) { /* noop */ } // ?v=93 — 층 이동 시 진입 워킹·입력 리스너·보스 레터박스 잔류 0
     lastHitTarget = null; lastHitT = -99;
   }
 
@@ -7271,9 +7284,8 @@ export function createDungeon(canvas, opts = {}) {
     hitstopT = 0; animStep = 0; vfxStep = 0;
     resetMoveSlow(playerObj.moveSlow); // 퇴장 시 타격 이동 감속 타이머 초기화
     if (impactFx) impactFx.reset(); // 활성 임팩트 슬롯만 초기화(풀은 재사용)
-    try { v93EndEntryOverlay('leave'); } catch (e) { /* noop */ }
+    try { v93ResetEntry('leave'); } catch (e) { /* noop */ }
     try { if (V93.hitfeel) V93.hitfeel.resetFx(); } catch (e) { /* noop */ }
-    try { if (V93.entry) { V93.entry.bossPending = null; if (V93.entry.boss && V93.entry.boss.isActive()) V93.entry.boss.skip('leave'); } } catch (e) { /* noop */ }
     for (const f of floats) clearNode(f.el); floats.length = 0;
     for (const d of dropObjs.values()) clearNode(d.labelEl);
     // ?v=89 (DOT RECHECK #7993559286) — 퇴장 시 marker 감시자·리스너 명시 해제(재입장 시 첫 프레임에 재부착). 캐시도 비운다.
@@ -7441,7 +7453,7 @@ export function createDungeon(canvas, opts = {}) {
       v93: V93.opt ? (() => { try { return V93.opt.debug(); } catch (e) { return { error: String(e && e.message || e) }; } })() : { error: V93.lastErr || 'not-created' },
       // ?v=93 — 타격감 혁명(히트스톱·셰이크·플래시 복원·링) + 원테이크 진입/보스 레터박스 계측
       hitfeel: V93.hitfeel ? (() => { try { return V93.hitfeel.debug(); } catch (e) { return { error: String(e && e.message || e) }; } })() : { error: V93.hitfeelErr || 'not-created' },
-      entry: V93.entry ? (() => { try { return { cine: V93.entry.cine.stats(), overlay: V93.entry.overlay ? V93.entry.overlay.isShown() : false, boss: V93.entry.boss ? V93.entry.boss.stats() : null, stats: { ...V93.entry.stats }, lastEnd: V93.entry.lastEnd, startReason: V93.entry.startReason }; } catch (e) { return { error: String(e && e.message || e) }; } })() : null,
+      entry: V93.entry ? (() => { try { return { cine: V93.entry.cine.stats(), overlay: V93.entry.overlay ? V93.entry.overlay.isShown() : false, boss: V93.entry.boss ? V93.entry.boss.stats() : null, stats: { ...V93.entry.stats }, lastEnd: V93.entry.lastEnd, startReason: V93.entry.startReason, skipInputActive: getActiveSkipInputCount(), unbindAttached: !!V93.entry.unbind, bossUnbindAttached: !!V93.entry.bossUnbind }; } catch (e) { return { error: String(e && e.message || e) }; } })() : null,
       runId: currentRunId, time: +time.toFixed(2), frames, renders,
       player: { x: +playerObj.x.toFixed(2), z: +playerObj.z.toFixed(2), hp: rt ? rt.hp : 0, mp: rt ? Math.round(rt.mp) : 0, maxHp: rt ? rt.maxHp : 0, maxMp: rt ? rt.maxMp : 0, faceX: +playerObj.faceX.toFixed(2), faceZ: +playerObj.faceZ.toFixed(2) },
       // Batch 6 — 절차적 모션 검수용: 대기/이동/공격 포즈 값(호흡·바운스·기울임·좌우 반전)을 그대로 노출한다.
@@ -7716,8 +7728,8 @@ export function createDungeon(canvas, opts = {}) {
       try { if (V48.preload) V48.preload.dispose(); } catch (e) { /* noop */ }
       try { if (V48.loop) V48.loop.dispose(); } catch (e) { /* noop */ }
       try { if (V93.opt) V93.opt.dispose(); } catch (e) { /* noop */ }
-      try { v93EndEntryOverlay('dispose'); } catch (e) { /* noop */ }
-      try { if (V93.entry && V93.entry.overlay) V93.entry.overlay.dispose(); if (V93.entry && V93.entry.boss) V93.entry.boss.dispose(); if (V93.entry && V93.entry.bossUnbind) V93.entry.bossUnbind(); } catch (e) { /* noop */ }
+      try { v93ResetEntry('dispose'); } catch (e) { /* noop */ }
+      try { if (V93.entry && V93.entry.overlay) V93.entry.overlay.dispose(); if (V93.entry && V93.entry.boss) V93.entry.boss.dispose(); } catch (e) { /* noop */ }
       try { if (V93.hitfeel) V93.hitfeel.dispose(); } catch (e) { /* noop */ }
       try { if (typeof window !== 'undefined' && window.DARKSALT_HITFEEL === V93.hitfeel) window.DARKSALT_HITFEEL = null; } catch (e) { /* noop */ }
       try { if (V48.feel) V48.feel.dispose(); } catch (e) { /* noop */ }

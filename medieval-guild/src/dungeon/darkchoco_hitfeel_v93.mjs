@@ -15,15 +15,24 @@
  *
  *  ■ ① createHitFeelV93(THREE, opts)
  *    · 히트스톱: 일반 light 18~26ms · 강공격/스킬 heavy 32~48ms · 보스 boss 40~48ms · 크리티컬 crit 55~75ms.
- *      물리/애니메이션/파티클 시간만 잠시 동결하고 카메라(cameraDt)·HUD(hudDt)·오디오는 실경과로 계속.
+ *      본편(dungeon3d.js)은 전투 시계(플레이어 이동·적 AI·쿨다운·판정 dt)와 카메라(cameraDt)·HUD(hudDt)·
+ *      오디오를 실경과로 그대로 진행하고, 캐릭터 애니메이션(animDt → animStep/animTime)과 파티클·VFX
+ *      (particleDt → vfxStep)만 잠시 정지한다(기존 밸런스 변경 없음 · 연출만 정지).
  *      중첩 쿨다운(cooldownMs 70): 같은/약한 타격의 연타는 남은 동결을 연장하지 않고(가산 금지 · max 병합),
- *      쿨다운 안에서는 더 강한 등급(crit 등)만 상향 병합한다. 전체 상한 75ms.
+ *      마지막 적용 등급은 remainingMs 가 0 이 돼도 실제 쿨다운(70ms) 경과까지 보존해 같은/약한 등급은
+ *      쿨다운 안에서 거절하고, 더 강한 등급(crit 등)만 상향 병합한다. 전체 상한 75ms.
+ *      resetFx() 는 잔여 히트스톱·슬로우·셰이크·플래시·링과 함께 마지막 적용 시각(lastAppliedAtMs)까지 초기화.
  *    · 크리티컬 마이크로 슬로우: 히트스톱이 끝난 뒤 0.35× · 90ms(실경과) — animDt 만 0.35 배율.
+ *      히트스톱이 실제 적용된 크리티컬에만 발동하고, 슬로우가 남아 있거나 재무장 간격
+ *      (slowCooldownMs 250ms 실경과) 안에는 재무장하지 않는다 — 지속 크리티컬 연타로 슬로우가 영구화되지 않음.
  *    · 방향성 미세 카메라 셰이크: v48 createMicroShake 재사용, 공격 방향/강도 감쇠 스프링.
  *      prefers-reduced-motion 이면 셰이크·슬로우를 끈다(어지럼 방지).
  *    · 피격 플래시(Hit Flash): 적 재질 emissive 를 웜-화이트(crit)/엠버(일반)로 짧게 물들이고
- *      원래 emissive hex·emissiveIntensity 를 100% 복원(파괴/층 이동/처치 시 즉시 복원).
+ *      저장해 둔 원래 emissive 채널(origR/G/B 부동소수)을 setRGB 로 그대로 복원한다(8bit 양자화 없음 ·
+ *      a3dBase 정본도 동일) + emissiveIntensity 100% 복원(파괴/층 이동/처치 시 즉시 복원).
  *      재질당 슬롯 1개 재사용(할당 최소) · 이미 켜진 플래시는 원본을 덮어쓰지 않는다.
+ *      비활성 슬롯을 다시 쓸 때는 peak 를 현재 등급 값으로 재설정한다(이전 활성의 peak 잔상 0 ·
+ *      active 중 재타격에만 max 병합).
  *    · 임팩트 링 풀: 크리티컬/강타 순간 재사용 링(최대 5개 · 지오메트리 1개 공유, 드로우콜 폭증 금지).
  *    · 계측: debug()/stats() — hitstop · shake · flash · rings · hits 횟수/상한/복원 카운트.
  *
@@ -67,9 +76,10 @@ export const HITFEEL_BANDS = Object.freeze({
 export const HITFEEL_KIND_RANK = Object.freeze({ light: 1, heavy: 2, boss: 2, crit: 3 });
 export const HITFEEL_TUNING = Object.freeze({
   maxHitstopMs: 75,        // 전체 상한(크리티컬 상한과 동일)
-  cooldownMs: 70,          // 중첩 쿨다운 — 같은/약한 연타의 히트스톱 연장 금지
+  cooldownMs: 70,          // 중첩 쿨다운 — 같은/약한 연타의 히트스톱 연장 금지(등급은 쿨다운 경과까지 보존)
   slowScale: 0.35,         // 크리티컬 마이크로 슬로우 배율
   slowDurationMs: 90,      // 크리티컬 마이크로 슬로우 지속(실경과 ms)
+  slowCooldownMs: 250,     // 크리티컬 슬로우 재무장 최소 간격(실경과 ms) — 지속 연타로 슬로우 영구화 금지
   flashMs: Object.freeze({ light: 110, heavy: 140, boss: 150, crit: 190 }),
   ringMs: Object.freeze({ crit: 0.30, heavy: 0.22 }),
   shakeScale: Object.freeze({ light: 0.5, heavy: 0.85, boss: 1.05, crit: 1.2 }),
@@ -134,7 +144,8 @@ export function createHitFlashBank(THREE, opts) {
   function restore(entry) {
     const m = entry.mat;
     if (canFlash(m)) {
-      m.emissive.setHex(entry.origHex);
+      // 저장해 둔 부동소수 채널을 그대로 복원한다(setHex 는 8bit 양자화로 비정수 채널이 손실된다).
+      m.emissive.setRGB(entry.origR, entry.origG, entry.origB);
       if (entry.hadIntensity) m.emissiveIntensity = entry.origIntensity;
       else { try { delete m.emissiveIntensity; } catch (e) { /* noop */ } }
     }
@@ -166,12 +177,14 @@ export function createHitFlashBank(THREE, opts) {
       const cap = capture(m);
       e.origHex = cap.origHex; e.origR = cap.origR; e.origG = cap.origG; e.origB = cap.origB;
       e.origIntensity = cap.origIntensity; e.hadIntensity = cap.hadIntensity;
+      e.peak = peak; // 비활성 재사용: 이전 활성의 peak 잔상을 지우고 현재 등급 값으로 시작한다.
+    } else {
+      e.peak = Math.max(e.peak, peak); // active 중 재타격에만 상향 병합
     }
     e.active = true;
     e.root = root || null;
     e.tMs = 0;
     e.durMs = Math.max(30, durMs);
-    e.peak = Math.max(e.peak, peak);
     e.r = col[0]; e.g = col[1]; e.b = col[2]; e.kind = kind;
     if (!wasActive) {
       st.active += 1;
@@ -404,11 +417,14 @@ export function createHitFeelV93(THREE, opts) {
   let elapsedMs = 0;
   let lastAppliedAtMs = -1e9;
   let lastAppliedRank = 0;
+  let lastSlowArmedAtMs = -1e9;
+  const slowCooldownMs = isNum(o.slowCooldownMs) ? clamp(o.slowCooldownMs, 0, 5000) : HITFEEL_TUNING.slowCooldownMs;
 
   const hs = {
     triggers: 0, applied: 0, merged: 0, cooldownRejected: 0, upgraded: 0, capped: 0,
     lastMs: 0, peakMs: 0, totalFrozenMs: 0, frozenFrames: 0, frames: 0,
     critSlowStarted: 0, critSlowCompleted: 0, critSlowSkippedReduced: 0,
+    critSlowRejectedHitstop: 0, critSlowRejectedCooldown: 0,
     lastRequestedMs: 0, lastRejectedKind: null,
   };
   const hits = { total: 0, light: 0, heavy: 0, boss: 0, crit: 0 };
@@ -451,8 +467,17 @@ export function createHitFeelV93(THREE, opts) {
     const appliedMs = requestHitstop(kind, h.ms);
     let slowMs = 0;
     if (kind === 'crit') {
+      // 슬로우 정책: ① 히트스톱이 실제 적용된 크리티컬에만 ② 슬로우 지속 중이 아니고
+      // ③ 마지막 슬로우 무장 뒤 slowCooldownMs(실경과) 가 지났을 때만 재무장한다.
       if (reducedMotion) hs.critSlowSkippedReduced += 1;
-      else { slowRemainingMs = HITFEEL_TUNING.slowDurationMs; hs.critSlowStarted += 1; slowMs = HITFEEL_TUNING.slowDurationMs; }
+      else if (appliedMs <= 0) hs.critSlowRejectedHitstop += 1;
+      else if (slowRemainingMs > 0 || (elapsedMs - lastSlowArmedAtMs) < slowCooldownMs) hs.critSlowRejectedCooldown += 1;
+      else {
+        slowRemainingMs = HITFEEL_TUNING.slowDurationMs;
+        lastSlowArmedAtMs = elapsedMs;
+        hs.critSlowStarted += 1;
+        slowMs = HITFEEL_TUNING.slowDurationMs;
+      }
     }
     let shakeSpeed = 0;
     if (!reducedMotion) {
@@ -492,7 +517,9 @@ export function createHitFeelV93(THREE, opts) {
         hs.frozenFrames += 1;
       } else scale = 0;
     }
-    if (remainingMs <= 0) lastAppliedRank = 0;
+    // 등급 기억은 remainingMs 가 0 이 돼도 실제 쿨다운(70ms)이 경과할 때까지 보존한다(r147 재현 보완).
+    // → 같은/약한 등급은 쿨다운 안에서 거절되고 더 강한 등급만 상향 병합된다.
+    if (lastAppliedRank !== 0 && (elapsedMs - lastAppliedAtMs) >= cooldownMs) lastAppliedRank = 0;
     let slowActive = slowRemainingMs > 0;
     if (frozenMs === 0 && slowRemainingMs > 0 && dtMs > 0 && !reducedMotion) {
       const used = Math.min(slowRemainingMs, dtMs);
@@ -541,6 +568,8 @@ export function createHitFeelV93(THREE, opts) {
     remainingMs = 0;
     slowRemainingMs = 0;
     lastAppliedRank = 0;
+    lastAppliedAtMs = -1e9;
+    lastSlowArmedAtMs = -1e9;
     try { shake.reset(); } catch (e) { /* noop */ }
     shakeOut.x = 0; shakeOut.y = 0; shakeOut.magnitude = 0;
   }
@@ -567,6 +596,7 @@ export function createHitFeelV93(THREE, opts) {
         ...hs,
         remainingMs: +remainingMs.toFixed(2), slowRemainingMs: +slowRemainingMs.toFixed(2),
         cooldownMs, maxMs, bands: HITFEEL_BANDS, slowScale: HITFEEL_TUNING.slowScale, slowDurationMs: HITFEEL_TUNING.slowDurationMs,
+        slowCooldownMs, lastAppliedRank, cooldownRemainingMs: +Math.max(0, cooldownMs - (elapsedMs - lastAppliedAtMs)).toFixed(2),
       },
       shake: reducedMotion ? { disabled: true, triggers: 0 } : { disabled: false, ...shake.stats() },
       flash: flash.stats(),
@@ -940,6 +970,10 @@ export function createBossIntroV93(opts) {
 }
 
 /** 입력 즉시 해제용 캡처 리스너(pointerdown/keydown/touchstart/wheel) — preventDefault 하지 않는다(게임 입력 유지). */
+let activeSkipInputs = 0;
+/** QA 계측 — 현재 붙어 있는 v93 스킵 입력 리스너 묶음 수(진입 + 보스 레터박스). 퇴장/층 이동/dispose 후 0 이어야 한다. */
+export function getActiveSkipInputCount() { return activeSkipInputs; }
+
 export function attachSkipInput(doc, cb, opts) {
   if (!doc || typeof doc.addEventListener !== 'function' || typeof cb !== 'function') return () => {};
   const o = opts || {};
@@ -954,9 +988,11 @@ export function attachSkipInput(doc, cb, opts) {
   for (let i = 0; i < events.length; i += 1) {
     try { doc.addEventListener(events[i], handler, { capture: true, passive: true }); } catch (e) { try { doc.addEventListener(events[i], handler, true); } catch (e2) { /* noop */ } }
   }
+  activeSkipInputs += 1;
   return function unbind() {
-    if (done && unbind._removed) return;
+    if (unbind._removed) return;
     unbind._removed = true;
+    activeSkipInputs = Math.max(0, activeSkipInputs - 1);
     for (let i = 0; i < events.length; i += 1) {
       try { doc.removeEventListener(events[i], handler, { capture: true }); } catch (e) { try { doc.removeEventListener(events[i], handler, true); } catch (e2) { /* noop */ } }
     }
