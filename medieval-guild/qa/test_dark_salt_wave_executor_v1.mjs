@@ -36,6 +36,41 @@ export async function runQA(){
  f=await run({extra:'base'});check('confirm offender',f.r.rows.find(x=>x.id==='base').failure.stage==='confirm');check('quarantine all',f.r.rows.filter(x=>x.failure).every(x=>x.failure.rollbackOk===false));
  f=await run({emptyError:'base'});check('empty error normalized',f.r.rows.find(x=>x.id==='base').failure.reason==='empty exception');
  {const f=fixture();let reads=0;const read=f.host.inventory;f.host.inventory=()=>{const x=read();if(++reads===3)x.capabilities=['changed'];return x};const r=await createIntegrationWaveExecutor(manifest,f.host,{partitions}).run();check('shared inventory fault',r.rows.filter(x=>x.failure).every(x=>x.failure.stage==='wave-inventory')&&r.status==='replan-required');}
+ {
+  const f=fixture(),a=createIntegrationWaveExecutor(manifest,f.host,{partitions}),b=createIntegrationWaveExecutor(manifest,f.host,{partitions});
+  const rs=await Promise.all([a.run(),b.run()]);
+  check('one owner same host',rs.filter(r=>r.status==='applied-isolated').length===1&&rs.filter(r=>r.incident?.stage==='host-busy').length===1);
+  check('exactly three commits',f.events.filter(x=>x.startsWith('commit:')).length===3);
+  const again=await createIntegrationWaveExecutor(manifest,f.host,{partitions}).run();
+  check('completed host sequential no work',again.status==='no-work'&&f.events.filter(x=>x.startsWith('commit:')).length===3);
+ }
+ for(const opts of [{commitFail:'peer'},{commitFail:'peer',rollbackFail:'peer'}]){
+  const f=fixture(opts),a=await createIntegrationWaveExecutor(manifest,f.host,{partitions}).run();
+  const before=f.events.length,b=await createIntegrationWaveExecutor(manifest,f.host,{partitions}).run();
+  check('failed wave new executor held',b.status==='execution-hold'&&b.incident.stage==='host-reconciliation'&&f.events.length===before);
+  check('first result preserves rollback classification',a.status===(opts.rollbackFail?'cleanup-hold':'replan-required'));
+ }
+ {
+  const f=await run({commitFail:'peer',rollbackFail:'peer'}),b=f.r.rows.find(r=>r.id==='base').failure,p=f.r.rows.find(r=>r.id==='peer').failure,w=f.r.waves[0];
+  check('mixed ack retained',b.rollbackAck===true&&p.rollbackAck===false&&p.rollbackError==='rollback not acknowledged');
+  check('whole wave still quarantined',b.rollbackOk===false&&p.rollbackOk===false&&w.inventoryRestored===false);
+  check('receipt list immutable',Object.isFrozen(w.rollbackReceipts)&&w.rollbackReceipts.every(Object.isFrozen));
+ }
+ {
+  const f=await run({verifyFail:'base',rollbackFail:'peer'}),w=f.r.waves[0];
+  check('readback true does not override failed ack',w.inventoryRestored===true&&f.r.status==='cleanup-hold'&&w.rollbackReceipts.find(r=>r.id==='peer').rollbackAck===false);
+ }
+ {
+  const f=await run({beginFail:'base'}),b=f.r.rows.find(r=>r.id==='base').failure;
+  check('unknown tx ack distinct',b.rollbackAck===null&&b.rollbackError==='rollback unavailable'&&f.r.status==='cleanup-hold');
+ }
+ {
+  const f=fixture();let calls=0;const read=f.host.inventory;f.host.inventory=()=>{const x=read();if(++calls===2)x.apis=[];return x};
+  const r=await createIntegrationWaveExecutor(manifest,f.host,{partitions}).run();
+  check('host incident no module fabrication',r.incident.stage==='execution-hold'&&r.incident.scope==='host'&&!r.incident.repairEligible&&!r.rows.some(x=>x.failure)&&!f.events.length);
+  check('host incident immutable',Object.isFrozen(r.incident));
+  const again=await createIntegrationWaveExecutor(manifest,f.host,{partitions}).run();check('host drift not silently retried',again.incident.stage==='host-reconciliation'&&!f.events.length);
+ }
  return n;
 }
 console.log('Dark Salt wave executor QA: '+await runQA()+' PASS');
