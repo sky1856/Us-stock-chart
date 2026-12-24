@@ -83,8 +83,8 @@
 .cs-start:hover{box-shadow:0 0 30px rgba(255,140,50,.48), inset 0 1px 0 rgba(255,220,170,.3);}
 .cs-start:active{transform:translateY(1px);}
 
-/* 트레일러 모달 */
-.cs-trailer{position:fixed; inset:0; z-index:90; display:flex; align-items:center; justify-content:center; background:rgba(2,3,6,.94); padding:12px;}
+/* 트레일러 모달 — 사방 safe-area(#701 규칙 동일): 노치·다이나믹 아일랜드·홈 인디케이터 안쪽에 영상 박스를 둔다 */
+.cs-trailer{position:fixed; inset:0; z-index:90; display:flex; align-items:center; justify-content:center; background:rgba(2,3,6,.94); padding:calc(12px + env(safe-area-inset-top,0px)) calc(12px + env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) calc(12px + env(safe-area-inset-left,0px));}
 .cs-trailer[hidden]{display:none;}
 .cs-trailer-box{position:relative; width:min(1180px,96vw); max-height:94vh; display:flex; flex-direction:column; border:1px solid #6a5a3a; border-radius:8px; overflow:hidden; background:#000; box-shadow:0 0 60px rgba(0,0,0,.8), 0 0 30px rgba(240,140,50,.18);}
 .cs-trailer-video{width:100%; max-height:calc(94vh - 46px); aspect-ratio:16/9; object-fit:contain; background:#000; display:block;}
@@ -97,6 +97,8 @@
 
 /* ══ 1단계 — 4직업 단체 첫 화면(노을 절벽 UE5 키아트 · 용량 0MB GPU 2.5D 연출) ══ */
 .cs-root[data-stage="group"] .cs-canvas{visibility:hidden;} /* 기존 모닥불 캔버스는 2단계 배경 전용 */
+/* inert 컨테이너는 포인터도 통과시키지 않는다(inert 미지원 구형 브라우저 안전망) */
+.cs-group[inert], .cs-select[inert], .cs-branch[inert]{pointer-events:none;}
 .cs-group{position:absolute; inset:0; z-index:3; overflow:hidden; background:#0a0806; opacity:1; transform:none; transition:opacity .34s ease, transform .44s cubic-bezier(.2,.7,.2,1), visibility 0s linear 0s; will-change:opacity, transform;}
 /* 2단계로 넘어갈 때 단체 화면은 살짝 물러나며 페이드 아웃 */
 .cs-root[data-stage="detail"] .cs-group{opacity:0; pointer-events:none; visibility:hidden; transform:scale(1.035); transition:opacity .34s ease, transform .44s ease, visibility 0s linear .44s;}
@@ -155,6 +157,10 @@
   .cs-g-badge{opacity:.94; transform:translateX(-50%); bottom:2.6%;}
   .cs-g-hot.is-on .cs-g-badge{border-color:#f0c878; background:linear-gradient(180deg, rgba(58,32,14,.95), rgba(16,10,7,.95)); box-shadow:0 6px 18px rgba(0,0,0,.62), 0 0 22px rgba(255,150,60,.42);}
 }
+
+/* 1단계 키아트 로드 실패 시 — 투명 히트박스만 남으므로 직업 이름 배지를 상시 표시하고 윤곽을 남긴다(4직업 선택 가능) */
+.cs-group.is-img-error .cs-g-hot{background:rgba(16,12,8,.55); box-shadow:inset 0 0 0 1px rgba(224,179,84,.45);}
+.cs-group.is-img-error .cs-g-badge{opacity:.94; transform:translateX(-50%); bottom:2.6%;}
 
 /* 모바일 가로(짧은 높이) — 좌측 직업 레일 + 중앙 일러스트 + 우측 토글/시작을 한 화면에 */
 @media (max-height:520px), (max-width:860px){

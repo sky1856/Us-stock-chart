@@ -84,31 +84,39 @@
   // 미리받기(preloadHeroes)가 테스트의 요청 횟수·지연에 끼어들지 않도록 Image 생성만 무력화한다.
   try { localStorage.setItem('ds:trailerSeen:v1', '1'); } catch (e) {}
   window.Image = function FakeImage() { return { decoding: '', set src(_v) {}, get src() { return ''; } }; };
+  // ?imgfail=1 — 1단계 키아트 로드 실패(없는 파일 404) 시뮬레이션
+  if (new URLSearchParams(location.search).get('imgfail') === '1') {
+    document.getElementById('csGroupImg').src = './assets/ui/__missing-group-image-test__.webp';
+  }
 </script>
 <script type="module">
 import { initCharSelect } from './src/charselect.js';
 
 const listeners = [];
+const dispatchLog = [];
 const state = {
   phase: 'TITLE',
   rpg: { heroClass: 'warrior', heroGender: 'M', heroName: '아셀' },
-  flags: { savedExists: false },
+  flags: { savedExists: new URLSearchParams(location.search).get('saved') === '1' },
 };
 function notify() { for (const fn of listeners) fn(); }
 const deps = {
   getState: () => state,
   subscribe: (fn) => { listeners.push(fn); },
   dispatch: (a) => {
+    dispatchLog.push({ type: a.type, value: a.value });
     if (a.type === 'SET_HERO_CLASS') state.rpg.heroClass = a.value;
     else if (a.type === 'SET_HERO_GENDER') state.rpg.heroGender = a.value;
     else if (a.type === 'SET_HERO_NAME') state.rpg.heroName = a.value;
     else if (a.type === 'START_GAME') state.phase = 'DUNGEON';
+    else if (a.type === 'CONTINUE') state.phase = 'DUNGEON';
+    else if (a.type === 'RESTART') { state.flags.savedExists = false; state.phase = 'TITLE'; state.rpg = { heroClass: 'warrior', heroGender: 'M', heroName: '아셀' }; }
     notify();
     return true;
   },
   play: () => {},
 };
-initCharSelect(deps);
+const csApi = initCharSelect(deps);
 
 const stage = document.getElementById('csStage');
 const fallback = document.getElementById('csHeroFallback');
@@ -134,6 +142,22 @@ function snapshot() {
     },
     cls: state.rpg.heroClass,
     g: state.rpg.heroGender,
+    guards: {
+      stage: document.getElementById('charSelect').getAttribute('data-stage'),
+      rootHidden: document.getElementById('charSelect').hidden,
+      trailerHidden: document.getElementById('trailerModal').hidden,
+      branchHidden: document.getElementById('csBranch').hidden,
+      branchInert: document.getElementById('csBranch').hasAttribute('inert'),
+      branchAria: document.getElementById('csBranch').getAttribute('aria-hidden'),
+      groupInert: document.getElementById('csGroup').hasAttribute('inert'),
+      groupAria: document.getElementById('csGroup').getAttribute('aria-hidden'),
+      selectHidden: document.getElementById('csSelect').hidden,
+      selectInert: document.getElementById('csSelect').hasAttribute('inert'),
+      selectAria: document.getElementById('csSelect').getAttribute('aria-hidden'),
+      backHidden: document.getElementById('csBackGroup').hidden,
+      groupImgError: document.getElementById('csGroup').classList.contains('is-img-error'),
+    },
+    active: (document.activeElement && (document.activeElement.id || document.activeElement.dataset.class || document.activeElement.dataset.gender || document.activeElement.tagName)) || '',
   };
 }
 
@@ -144,6 +168,11 @@ window.__CSF = {
     if (g) state.rpg.heroGender = g;
     notify();
   },
+  setSaved(v) { state.flags.savedExists = !!v; notify(); },
+  showTrailer: () => { try { csApi.showTrailer(); } catch (e) { /* noop */ } },
+  hideTrailer: () => { try { csApi.hideTrailer(); } catch (e) { /* noop */ } },
+  dispatches: () => dispatchLog.slice(),
+  resetLog: () => { dispatchLog.length = 0; },
   snapshot,
   state,
 };

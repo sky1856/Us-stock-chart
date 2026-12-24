@@ -9,6 +9,8 @@
   2단계 — 히트박스 클릭 → 페이드/슬라이드 전환 · 최신 노을 절벽 경갑 UE5 8종(hero-*-v3-sunset.webp, 720×1280)
           · 기존 v2 상세(아치 일러스트 · ♂/♀ · 이름 · 모험 시작) 유지 · 헤더 [← 전체 보기] / Esc 로 1단계 복귀 · 초점 복원
   모바일 844×390 가로 + CDP safe-area(좌 64 · 우 64 · 하 21) — 노치/다이나믹 아일랜드·홈 인디케이터 겹침 0px²
+  트레일러 모달 .cs-trailer 4방향 safe-area padding(#701 동일 규칙) — 844×390 · 667×375 · 양방향 인셋
+  저장 분기(TITLE+savedExists) · 트레일러 표시 중 — 그룹/상세 inert+aria-hidden · 숨은 히트박스 클릭 무시 · Tab/Enter/Esc 회귀
   prefers-reduced-motion — 호흡·불꽃·안개·전환 정지(입자는 정적 한 프레임)
   [모험 시작] → 거점 마을(floor 0) · 이름/성별 저장 계약 유지 · 콘솔/페이지/HTTP 에러 0
 
@@ -99,7 +101,10 @@ GROUP_GEO_JS = """() => {
   const grpEl = document.getElementById('csGroup');
   return { vw: innerWidth, vh: innerHeight, art, artL, img: img ? {nw: img.naturalWidth, nh: img.naturalHeight, src: (img.currentSrc || '').split('/').pop(), fit: getComputedStyle(img).objectFit} : null,
     hots, flameL, badges, rimWarrior: rim('warrior'), rimMage: rim('mage'),
-    stage: root.getAttribute('data-stage'), backHidden: backBtn.hidden, brand, trailer,
+    stage: root.getAttribute('data-stage'), backHidden: backBtn.hidden,
+    groupInert: grpEl.hasAttribute('inert'), groupAria: grpEl.getAttribute('aria-hidden'),
+    selInert: selEl.hasAttribute('inert'), selAria: selEl.getAttribute('aria-hidden'),
+    brand, trailer,
     selOpacity: parseFloat(getComputedStyle(selEl).opacity), selVis: getComputedStyle(selEl).visibility,
     groupOpacity: parseFloat(getComputedStyle(grpEl).opacity), groupVis: getComputedStyle(grpEl).visibility,
     active: (document.activeElement && (document.activeElement.id || document.activeElement.dataset.class || document.activeElement.tagName)) || '',
@@ -144,6 +149,23 @@ GEO2_JS = """(insets) => {
 # 상세 화면 전환이 끝난 상태 판정(소프트웨어 렌더러에서도 안정적으로 폴링)
 DETAIL_SETTLED_JS = "(() => { const s = document.getElementById('csSelect'), g = document.getElementById('csGroup'); const cs = getComputedStyle(s), cg = getComputedStyle(g); return document.getElementById('charSelect').getAttribute('data-stage') === 'detail' && cs.visibility === 'visible' && parseFloat(cs.opacity) > 0.99 && cg.visibility === 'hidden' && parseFloat(cg.opacity) < 0.01; })()"
 GROUP_SETTLED_JS = "(() => { const s = document.getElementById('csSelect'), g = document.getElementById('csGroup'); const cs = getComputedStyle(s), cg = getComputedStyle(g); return document.getElementById('charSelect').getAttribute('data-stage') === 'group' && cg.visibility === 'visible' && parseFloat(cg.opacity) > 0.99 && cs.visibility === 'hidden' && parseFloat(cs.opacity) < 0.01; })()"
+# 트레일러 모달 지오메트리 — 4방향 safe-area padding · 영상 박스가 safe-area(노치·홈 바) 안쪽인지
+TRAILER_GEO_JS = """() => {
+  const t = document.getElementById('trailerModal'), b = document.querySelector('.cs-trailer-box');
+  if (!t || !b) return null;
+  const cs = getComputedStyle(t); const r = b.getBoundingClientRect();
+  return {hidden: t.hidden, pad: [parseFloat(cs.paddingTop), parseFloat(cs.paddingRight), parseFloat(cs.paddingBottom), parseFloat(cs.paddingLeft)],
+    box: {x: r.x, y: r.y, r: r.right, b: r.bottom, w: r.width, h: r.height}, vw: innerWidth, vh: innerHeight};
+}"""
+# 가드 스냅샷 — 컨테이너 inert/aria-hidden · 분기/트레일러 상태 · 현재 단계·상태
+GUARD_JS = """() => { const q = (id) => document.getElementById(id); const g = q('csGroup'), s = q('csSelect'), br = q('csBranch'), back = q('csBackGroup'), tr = q('trailerModal');
+  return { trailerHidden: tr.hidden, stage: q('charSelect').getAttribute('data-stage'), rootHidden: q('charSelect').hidden,
+    branchHidden: br.hidden, branchInert: br.hasAttribute('inert'), branchAria: br.getAttribute('aria-hidden'),
+    groupInert: g.hasAttribute('inert'), groupAria: g.getAttribute('aria-hidden'),
+    selectHidden: s.hidden, selInert: s.hasAttribute('inert'), selAria: s.getAttribute('aria-hidden'),
+    backHidden: back.hidden, active: (document.activeElement && (document.activeElement.id || document.activeElement.dataset.class || document.activeElement.dataset.gender || document.activeElement.tagName)) || '',
+    phase: window.__SW.state.phase, saved: !!(window.__SW.state.flags && window.__SW.state.flags.savedExists),
+    cls: window.__SW.state.rpg.heroClass, g: window.__SW.state.rpg.heroGender, name: window.__SW.state.rpg.heroName }; }"""
 
 
 def main():
@@ -184,6 +206,40 @@ def main():
         pg.wait_for_timeout(1200)
         tr = pg.evaluate("({hidden: document.getElementById('trailerModal').hidden, src: document.getElementById('trailerVideo').currentSrc})")
         chk('desktop: 첫 진입 36초 트레일러 자동 표시(기존 계약)', (not tr['hidden']) and 'dark-salt-trailer-complete.mp4' in tr['src'], tr)
+
+        # 트레일러 표시 중 — 그룹·상세 inert/aria-hidden · 숨은 히트박스 click(키보드/보조기술 경로) 무시 · Tab/Esc 회귀
+        trg = pg.evaluate(GUARD_JS)
+        chk('desktop: 트레일러 표시 중 — 그룹(1단계)·상세(2단계)·분기 컨테이너 inert+aria-hidden=true · [← 전체 보기] 숨김',
+            (not trg['trailerHidden']) and trg['groupInert'] and trg['groupAria'] == 'true' and trg['selInert'] and trg['selAria'] == 'true'
+            and trg['branchInert'] and trg['branchAria'] == 'true' and trg['backHidden'] and trg['stage'] == 'group', trg)
+        pg.evaluate("""() => {
+          document.querySelector('.cs-g-hot[data-class=\"mage\"]').click();
+          document.querySelector('.cs-class[data-class=\"rogue\"]').click();
+          document.querySelector('.cs-gbtn[data-gender=\"F\"]').click();
+          document.getElementById('csStart').click();
+          document.getElementById('csBackGroup').click();
+          const i = document.getElementById('csNameInput'); i.value = '해커'; i.dispatchEvent(new Event('input', { bubbles: true }));
+        }""")
+        pg.wait_for_timeout(120)
+        tra = pg.evaluate(GUARD_JS)
+        chk('desktop: 트레일러 표시 중 숨은 히트박스·직업·성별·[모험 시작]·[← 전체 보기]·이름 입력 click 무시 — 상태 변경 0 · stage=group · 트레일러 유지',
+            (not tra['trailerHidden']) and tra['stage'] == 'group' and tra['phase'] == 'TITLE'
+            and tra['cls'] == trg['cls'] and tra['g'] == trg['g'] and tra['name'] != '해커' and tra['backHidden'] and tra['selInert'], tra)
+        hot_focus = pg.evaluate("(() => { const b = document.querySelector('.cs-g-hot[data-class=\"mage\"]'); b.focus(); return document.activeElement === b; })()")
+        pg.evaluate("document.activeElement && document.activeElement.blur && document.activeElement.blur()")
+        tabs = []
+        for _ in range(3):
+            pg.keyboard.press('Tab')
+            tabs.append(pg.evaluate("(() => { const a = document.activeElement; return a ? (a.id || a.dataset.class || a.dataset.gender || a.tagName) : ''; })()"))
+        bad_focus = {'warrior', 'mage', 'rogue', 'ranger', 'M', 'F', 'csStart', 'csBackGroup', 'csNameInput'}
+        chk('desktop: 트레일러 표시 중 inert 히트박스 focus() 무시 · Tab 으로 숨은 히트박스·직업·성별·[모험 시작]·[← 전체 보기] 초점 이동 0',
+            (not hot_focus) and not (set(tabs) & bad_focus), {'hot_focus': hot_focus, 'tabs': tabs})
+        pg.keyboard.press('Escape')
+        pg.wait_for_timeout(250)
+        tre = pg.evaluate(GUARD_JS)
+        chk('desktop: 트레일러에서 Esc → 모달 닫힘 · 그룹 inert/aria-hidden 해제 · 상세는 stage=group 이라 inert 유지 · [← 전체 보기] 숨김',
+            tre['trailerHidden'] and (not tre['groupInert']) and tre['groupAria'] == 'false' and tre['selInert'] and tre['selAria'] == 'true'
+            and tre['stage'] == 'group' and tre['backHidden'], tre)
         skip_trailer(pg)
         pg.wait_for_timeout(260)
 
@@ -283,10 +339,10 @@ def main():
         # 2단계 8종(4직업×남/여) — 최신 v3-sunset 8종 전부 교체 확인
         seen = {}
         for c in ['mage', 'rogue', 'ranger', 'warrior']:
-            pg.evaluate(f"document.querySelector('.cs-class[data-class={c}]').click()")
             for gd in ['F', 'M']:
-                pg.evaluate(f"document.querySelector('.cs-gbtn[data-gender={gd}]').click()")
                 expf = f'hero-{c}-{gd.lower()}-{ART_TAG}.webp'
+                # 직업·성별 클릭을 한 evaluate 로 묶어 라운드트립을 줄인다(dispatch 2회 → 마지막 선택만 표시).
+                pg.evaluate(f"document.querySelector('.cs-class[data-class={c}]').click(); document.querySelector('.cs-gbtn[data-gender={gd}]').click()")
                 try:
                     pg.wait_for_function(f"(() => {{ const on=document.querySelector('#charSelect .cs-hero-img.is-on'); return !!on && on.currentSrc.endsWith('{expf}') && on.naturalWidth === 720 && on.naturalHeight === 1280; }})()", timeout=5000, polling=80)
                 except Exception:
@@ -354,7 +410,8 @@ def main():
         ctx.close()
 
         # ══════════ 2) MOBILE 가로 844×390 + CDP safe-area(좌 64 · 우 64 · 하 21) ══════════
-        ctx2 = b.new_context(viewport={'width': 844, 'height': 390}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        # device_scale_factor=1 — 레이아웃·safe-area 는 CSS px 기준이라 동일하게 검증되고, SwiftShader 소프트웨어 래스터 비용만 줄인다.
+        ctx2 = b.new_context(viewport={'width': 844, 'height': 390}, device_scale_factor=1, is_mobile=True, has_touch=True)
         pm = ctx2.new_page()
         pm.on('pageerror', lambda e: errors.append('M PAGEERROR ' + str(e)[:300]))
         pm.on('console', lambda m: errors.append('M CONSOLE ' + m.text[:220]) if m.type == 'error' else None)
@@ -363,10 +420,33 @@ def main():
         pm.wait_for_function("window.__SW && document.getElementById('boot').hidden", timeout=90000)
         cdp = ctx2.new_cdp_session(pm)
         ins_l = {'top': 0, 'left': 64, 'right': 64, 'bottom': 21}
+        ins_r = {'top': 0, 'left': 0, 'right': 64, 'bottom': 21}
         cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': ins_l})
         pm.wait_for_timeout(300)
         pm.evaluate("window.dispatchEvent(new Event('resize'))")  # 실기기 회전과 동일 — env 인셋 변경과 함께 resize 가 온다
         pm.wait_for_timeout(400)
+
+        # 트레일러 모달 — .cs-trailer 4방향 safe-area padding(#701 규칙 동일) · 844×390(좌64·우64·하21) / 667×375(우64·하21)
+        if pm.evaluate("document.getElementById('trailerModal').hidden"):
+            pm.evaluate("document.getElementById('csTrailerBtn').click()")
+            pm.wait_for_timeout(300)
+        tg = pm.evaluate(TRAILER_GEO_JS)
+        chk('mobile 844×390 + 좌64·우64·하21: 트레일러 모달 .cs-trailer 4방향 safe-area padding(상12·우76·하33·좌76) · 영상 박스 노치/홈 바 침범 0px',
+            tg and (not tg['hidden']) and [round(x) for x in tg['pad']] == [12, 76, 33, 76]
+            and tg['box']['x'] >= 64 - 0.5 and tg['box']['r'] <= 844 - 64 + 0.5 and tg['box']['b'] <= 390 - 21 + 0.5 and tg['box']['y'] >= -0.5, tg)
+        pm.set_viewport_size({'width': 667, 'height': 375})
+        cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': ins_r})
+        pm.evaluate("window.dispatchEvent(new Event('resize'))")
+        pm.wait_for_timeout(250)
+        tg667 = pm.evaluate(TRAILER_GEO_JS)
+        chk('mobile 667×375 + 우64·하21(반대 방향): 트레일러 모달 padding 상12·우76·하33·좌12 · 영상 박스 우측 노치/홈 바 침범 0px (667 폭)',
+            tg667 and [round(x) for x in tg667['pad']] == [12, 76, 33, 12]
+            and tg667['box']['r'] <= 667 - 64 + 0.5 and tg667['box']['x'] >= -0.5 and tg667['box']['b'] <= 375 - 21 + 0.5 and tg667['box']['y'] >= -0.5, tg667)
+        pm.set_viewport_size({'width': 844, 'height': 390})
+        cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': ins_l})
+        pm.evaluate("window.dispatchEvent(new Event('resize'))")
+        pm.wait_for_timeout(250)
+
         skip_trailer(pm)
         pm.wait_for_timeout(260)
         gm = pm.evaluate(GROUP_GEO_JS)
@@ -421,7 +501,6 @@ def main():
         chk('mobile: 2단계 캡처 저장(좌측 노치 64px 시뮬 · 최신 v3-sunset 캐릭터) — charselect-2step-stage2-mobile.png', sh_m2 and os.path.getsize(os.path.join(args.out, 'charselect-2step-stage2-mobile.png')) > 30000)
 
         # 반대쪽(우 64 노치) 회전에서도 0px²
-        ins_r = {'top': 0, 'left': 0, 'right': 64, 'bottom': 21}
         cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': ins_r})
         pm.evaluate("window.dispatchEvent(new Event('resize'))")
         pm.wait_for_timeout(400)
@@ -463,6 +542,84 @@ def main():
         fin = pm.evaluate("({phase: window.__SW.state.phase, csHidden: document.getElementById('charSelect').hidden, floor: window.__SW.state.rpg.dungeon.activeRun && window.__SW.state.rpg.dungeon.activeRun.floor, name: window.__SW.state.rpg.heroName, cls: window.__SW.state.rpg.heroClass, g: window.__SW.state.rpg.heroGender, saved: (localStorage.getItem('sw:save:v1') || '').length})")
         chk('mobile: [모험 시작 ⚔] 터치 탭 → 거점 마을(floor 0) · 선택한 궁수·여성·린 유지 · 세이브 저장(window.START_GAME 계약)',
             fin['phase'] == 'DUNGEON' and fin['csHidden'] and fin['floor'] == 0 and fin['name'] == '린' and fin['cls'] == 'ranger' and fin['g'] == 'F' and fin['saved'] > 500, fin)
+        saved = pm.evaluate("localStorage.getItem('sw:save:v1')")
+        chk('mobile: 세이브 저장됨(sw:save:v1)', bool(saved) and len(saved) > 500, len(saved or ''))
+
+        # ══════════ 3) 저장 분기(TITLE + savedExists) 가드 — 같은 모바일 페이지를 새로고침하며 실화면 검증 ══════════
+        def reload_saved():
+            pm.goto(base + '/', wait_until='load', timeout=90000)
+            pm.wait_for_function("window.__SW && document.getElementById('boot').hidden && document.getElementById('csBranch').hidden === false", timeout=90000)
+
+        # 3a) [이어하기] Enter → CONTINUE · 저장된 모험(궁수·여성·린) 복귀 · 기존 저장 유지
+        reload_saved()
+        sg = pm.evaluate(GUARD_JS)
+        chk('저장 분기(실화면): TITLE+savedExists=true → 분기 표시 · 그룹(1단계)·상세(2단계) inert+aria-hidden=true · [← 전체 보기] 숨김 · 분기 활성',
+            sg['saved'] and (not sg['branchHidden']) and (not sg['branchInert']) and sg['branchAria'] == 'false'
+            and sg['groupInert'] and sg['groupAria'] == 'true' and sg['selectHidden'] and sg['selInert'] and sg['selAria'] == 'true'
+            and sg['backHidden'] and sg['stage'] == 'group', sg)
+        ba = pm.evaluate("""() => {
+          const q = (id) => document.getElementById(id);
+          const guard = () => ({ stage: q('charSelect').getAttribute('data-stage'), phase: window.__SW.state.phase,
+            cls: window.__SW.state.rpg.heroClass, g: window.__SW.state.rpg.heroGender, name: window.__SW.state.rpg.heroName,
+            branchHidden: q('csBranch').hidden, backHidden: q('csBackGroup').hidden, selectHidden: q('csSelect').hidden,
+            groupInert: q('csGroup').hasAttribute('inert'), selInert: q('csSelect').hasAttribute('inert') });
+          document.querySelector('.cs-g-hot[data-class=\"mage\"]').click();
+          document.querySelector('.cs-class[data-class=\"rogue\"]').click();
+          document.querySelector('.cs-gbtn[data-gender=\"F\"]').click();
+          q('csStart').click();
+          q('csBackGroup').click();
+          const i = q('csNameInput'); i.value = '해커'; i.dispatchEvent(new Event('input', { bubbles: true }));
+          return guard();
+        }""")
+        chk('저장 분기(실화면): 숨은 히트박스·직업·성별·[모험 시작]·[← 전체 보기]·이름 입력 click 무시 — 상태 변경 0 · stage=group · 분기 유지',
+            ba['stage'] == 'group' and ba['phase'] == 'TITLE' and ba['cls'] == sg['cls'] and ba['g'] == sg['g'] and ba['name'] != '해커'
+            and (not ba['branchHidden']) and ba['backHidden'] and ba['selectHidden'] and ba['groupInert'] and ba['selInert'], ba)
+        pm.evaluate("document.activeElement && document.activeElement.blur && document.activeElement.blur()")
+        tabs = []
+        for _ in range(3):
+            pm.keyboard.press('Tab')
+            tabs.append(pm.evaluate("(() => { const a = document.activeElement; return a ? (a.id || a.dataset.class || a.dataset.gender || a.tagName) : ''; })()"))
+        chk('저장 분기(실화면): Tab 순서 — [이어하기]/[새 캐릭터] 도달 · 숨은 히트박스·직업·성별·[모험 시작]·[← 전체 보기] 진입 0',
+            'csContinue' in tabs and 'csNew' in tabs and not (set(tabs) & bad_focus), tabs)
+        pm.keyboard.press('Escape')
+        pm.wait_for_timeout(120)
+        be = pm.evaluate(GUARD_JS)
+        chk('저장 분기(실화면): Esc → 아무 동작 없음(분기 유지 · 트레일러 안 열림 · stage=group)',
+            (not be['branchHidden']) and be['trailerHidden'] and be['stage'] == 'group' and be['phase'] == 'TITLE', be)
+        pm.focus('#csContinue')
+        pm.keyboard.press('Enter')
+        try:
+            pm.wait_for_function("window.__SW.state.phase === 'DUNGEON'", timeout=45000, polling=200)
+            pm.wait_for_timeout(300)
+        except Exception:
+            pass
+        cr = pm.evaluate("({phase: window.__SW.state.phase, csHidden: document.getElementById('charSelect').hidden, name: window.__SW.state.rpg.heroName, cls: window.__SW.state.rpg.heroClass, g: window.__SW.state.rpg.heroGender, saved: (localStorage.getItem('sw:save:v1') || '').length})")
+        chk('저장 분기(실화면): [이어하기] Enter → CONTINUE · 저장된 모험(궁수·여성·린) 복귀 · 기존 저장 유지(덮어쓰기 없음)',
+            cr['phase'] == 'DUNGEON' and cr['csHidden'] and cr['name'] == '린'
+            and cr['cls'] == 'ranger' and cr['g'] == 'F' and cr['saved'] > 500, cr)
+
+        # 3b) [새 캐릭터] Enter → RESTART → 분기 닫힘 · 그룹 활성 → 히트박스 Enter 상세 진입
+        reload_saved()
+        pm.focus('#csNew')
+        pm.keyboard.press('Enter')
+        try:
+            pm.wait_for_function("document.getElementById('csBranch').hidden && !document.getElementById('csGroup').hasAttribute('inert')", timeout=4000, polling=60)
+        except Exception:
+            pass
+        bn = pm.evaluate(GUARD_JS)
+        chk('저장 분기(실화면): [새 캐릭터] Enter → 분기 닫힘 · 그룹 inert/aria-hidden 해제 · 상세는 stage=group 이라 inert 유지 · 기본 모험자(전사·남성·아셀)',
+            bn['branchHidden'] and bn['branchInert'] and bn['branchAria'] == 'true' and (not bn['groupInert']) and bn['groupAria'] == 'false'
+            and (not bn['selectHidden']) and bn['selInert'] and bn['selAria'] == 'true' and bn['cls'] == 'warrior' and bn['g'] == 'M' and bn['name'] == '아셀', bn)
+        pm.focus('.cs-g-hot[data-class="mage"]')
+        pm.keyboard.press('Enter')
+        try:
+            pm.wait_for_function("document.getElementById('charSelect').getAttribute('data-stage') === 'detail' && document.getElementById('csBackGroup').hidden === false", timeout=4000, polling=60)
+        except Exception:
+            pass
+        bd = pm.evaluate(GUARD_JS)
+        chk('저장 분기 해제 후(실화면): 히트박스 Enter → SET_HERO_CLASS(mage) · 2단계 상세(detail) · 상세 inert 해제 · 그룹 inert·[← 전체 보기] 표시·초점',
+            bd['stage'] == 'detail' and bd['cls'] == 'mage' and (not bd['selInert']) and bd['selAria'] == 'false'
+            and bd['groupInert'] and bd['groupAria'] == 'true' and (not bd['backHidden']) and bd['active'] == 'csBackGroup', bd)
         ctx2.close()
 
         print('ERRORS:', json.dumps(errors[:12], ensure_ascii=False))

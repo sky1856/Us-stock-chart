@@ -95,12 +95,12 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=chrome, args=['--no-sandbox', '--disable-dev-shm-usage'])
 
-        def open_page(faults, wait_ready=True):
+        def open_page(faults, wait_ready=True, query=''):
             FAULTS.clear()
             FAULTS.update(faults or {})
             ctx = browser.new_context(viewport={'width': 1280, 'height': 900})
             pg = ctx.new_page()
-            pg.goto(url, wait_until='domcontentloaded', timeout=30000)  # module 실행 직후(이미지 로드 완료 기다리지 않음)
+            pg.goto(url + query, wait_until='domcontentloaded', timeout=30000)  # module 실행 직후(이미지 로드 완료 기다리지 않음)
             if wait_ready:
                 pg.wait_for_function('window.__CSF_READY === true', timeout=10000)
             return ctx, pg
@@ -312,6 +312,201 @@ def main():
         chk('재선택 후 400ms 전 도착한 mage:F load 무시 — warrior:M 유지 · 선택/표시 일치',
             s['hero'] == 'warrior:M' and len(s['on']) == 1 and s['on'][0]['src'] == 'hero-warrior-m-v3-sunset.webp' and s['on'][0]['nw'] > 0
             and s['cls'] == 'warrior' and s['g'] == 'M' and not s['fallback']['on'], s)
+        ctx.close()
+
+        # ── 8) 저장 분기(TITLE + savedExists=true) / 트레일러 모달 가드 — DOT #8034017797 ──
+        # 8a) 저장 분기: 그룹·상세 컨테이너 inert + aria-hidden, 숨은 히트박스·직업·성별·모험 시작·뒤로 클릭/키보드 무시
+        forbidden = {'warrior', 'mage', 'rogue', 'ranger', 'M', 'F', 'csStart', 'csBackGroup', 'csNameInput'}
+        active_js = "(() => { const a = document.activeElement; return a ? (a.id || a.dataset.class || a.dataset.gender || a.tagName) : ''; })()"
+
+        ctx, pg = open_page({}, query='?saved=1')
+        pg.wait_for_timeout(200)
+        s = snap(pg)
+        gd = s['guards']
+        chk('저장 분기: TITLE+savedExists=true → 분기 표시 · 그룹(1단계)·상세(2단계) inert+aria-hidden=true · [← 전체 보기] 숨김 · 분기 활성',
+            gd['branchHidden'] is False and gd['branchInert'] is False and gd['branchAria'] == 'false'
+            and gd['groupInert'] is True and gd['groupAria'] == 'true'
+            and gd['selectInert'] is True and gd['selectAria'] == 'true' and gd['selectHidden'] is True and gd['backHidden'] is True, gd)
+        pg.evaluate('window.__CSF.resetLog()')
+        before = snap(pg)
+        pg.evaluate("""() => {
+          document.querySelector('.cs-g-hot[data-class=\"mage\"]').click();
+          document.querySelector('.cs-class[data-class=\"rogue\"]').click();
+          document.querySelector('.cs-gbtn[data-gender=\"F\"]').click();
+          document.getElementById('csStart').click();
+          document.getElementById('csBackGroup').click();
+          const i = document.getElementById('csNameInput'); i.value = '해커'; i.dispatchEvent(new Event('input', { bubbles: true }));
+          i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        }""")
+        pg.wait_for_timeout(250)
+        after = snap(pg)
+        log = pg.evaluate('window.__CSF.dispatches()')
+        chk('저장 분기: 숨은 히트박스·직업·성별·[모험 시작]·[← 전체 보기]·이름 입력 click/keydown 무시 — dispatch 0건 · stage=group · 분기 유지',
+            log == [] and after['guards']['stage'] == 'group' and after['guards']['branchHidden'] is False
+            and after['guards']['backHidden'] is True and after['guards']['selectHidden'] is True
+            and after['cls'] == before['cls'] and after['g'] == before['g'] and after['guards']['groupInert'] and after['guards']['selectInert'],
+            {'log': log, 'after': after['guards'], 'cls': after['cls'], 'g': after['g']})
+        pg.evaluate("document.activeElement && document.activeElement.blur && document.activeElement.blur()")
+        tabs = []
+        for _ in range(5):
+            pg.keyboard.press('Tab')
+            tabs.append(pg.evaluate(active_js))
+        chk('저장 분기: Tab 순서 — [이어하기]/[새 캐릭터] 도달 · 숨은 히트박스·직업·성별·[모험 시작]·[← 전체 보기] 진입 0',
+            'csContinue' in tabs and 'csNew' in tabs and not (set(tabs) & forbidden), tabs)
+        pg.keyboard.press('Escape')
+        pg.wait_for_timeout(150)
+        esc = snap(pg)
+        chk('저장 분기: Esc → 아무 동작 없음(분기 유지 · 트레일러 안 열림 · stage=group · dispatch 0)',
+            esc['guards']['branchHidden'] is False and esc['guards']['trailerHidden'] is True and esc['guards']['stage'] == 'group'
+            and pg.evaluate('window.__CSF.dispatches()') == [], esc['guards'])
+        # [새 캐릭터] Enter → RESTART → 분기 닫힘 · 그룹 inert/aria-hidden 해제
+        pg.focus('#csNew')
+        pg.keyboard.press('Enter')
+        pg.wait_for_timeout(400)
+        nb = snap(pg)
+        ng = nb['guards']
+        chk('저장 분기: [새 캐릭터] Enter → RESTART · 분기 닫힘 · 그룹 inert/aria-hidden 해제(aria-hidden=false) · 상세는 stage=group 이라 inert 유지',
+            [x['type'] for x in pg.evaluate('window.__CSF.dispatches()')] == ['RESTART']
+            and ng['branchHidden'] is True and ng['branchInert'] is True and ng['branchAria'] == 'true'
+            and ng['groupInert'] is False and ng['groupAria'] == 'false'
+            and ng['selectHidden'] is False and ng['selectInert'] is True and ng['selectAria'] == 'true', ng)
+        pg.evaluate('window.__CSF.resetLog()')
+        pg.evaluate("document.querySelector('.cs-g-hot[data-class=\"mage\"]').click()")
+        pg.wait_for_timeout(200)
+        det = snap(pg)
+        dg = det['guards']
+        chk('저장 분기 해제 후: 히트박스 click → SET_HERO_CLASS(mage) · stage=detail · [← 전체 보기] 표시/초점 · 상세 inert 해제 · 그룹 inert',
+            any(x['type'] == 'SET_HERO_CLASS' and x['value'] == 'mage' for x in pg.evaluate('window.__CSF.dispatches()'))
+            and dg['stage'] == 'detail' and det['cls'] == 'mage' and dg['backHidden'] is False
+            and dg['selectInert'] is False and dg['selectAria'] == 'false' and dg['groupInert'] is True and dg['groupAria'] == 'true'
+            and det['active'] == 'csBackGroup', {'gd': dg, 'active': det['active'], 'cls': det['cls']})
+        pg.keyboard.press('Escape')
+        pg.wait_for_timeout(200)
+        gb = snap(pg)
+        gg = gb['guards']
+        chk('상세에서 Esc → 1단계 복귀(group) · 그룹 inert 해제 · 상세 inert 설정 · 초점은 마법사 히트박스',
+            gg['stage'] == 'group' and gg['groupInert'] is False and gg['groupAria'] == 'false'
+            and gg['selectInert'] is True and gg['selectAria'] == 'true' and gb['active'] == 'mage', {'gd': gg, 'active': gb['active']})
+        ctx.close()
+
+        # 8b) 저장 분기 [이어하기] Enter → CONTINUE · 게임 진입
+        ctx, pg = open_page({}, query='?saved=1')
+        pg.wait_for_timeout(450)  # iOS bindTap 첫 탭 디바운스(350ms) 이후
+        pg.evaluate('window.__CSF.resetLog()')
+        pg.focus('#csContinue')
+        pg.keyboard.press('Enter')
+        pg.wait_for_timeout(300)
+        ctr = pg.evaluate("({log: window.__CSF.dispatches(), rootHidden: window.__CSF.snapshot().guards.rootHidden, phase: window.__CSF.state.phase})")
+        chk('저장 분기: [이어하기] Enter → CONTINUE 디스패치 · 게임 진입(root 숨김, phase=DUNGEON) · SET_HERO_CLASS 등 오디스패치 0',
+            [x['type'] for x in ctr['log']] == ['CONTINUE'] and ctr['rootHidden'] is True and ctr['phase'] == 'DUNGEON', ctr)
+        ctx.close()
+
+        # 8c) 트레일러 표시 중(1단계): 그룹·상세 inert + aria-hidden, 숨은 버튼 무시, Tab/Esc
+        ctx, pg = open_page({})
+        pg.wait_for_timeout(150)
+        pg.evaluate('window.__CSF.resetLog()')
+        pg.evaluate('window.__CSF.showTrailer()')
+        pg.wait_for_timeout(200)
+        ts = snap(pg)
+        tg = ts['guards']
+        chk('트레일러 표시 중: 모달 열림 · 그룹(1단계)·상세(2단계) inert+aria-hidden=true · [← 전체 보기] 숨김',
+            tg['trailerHidden'] is False and tg['groupInert'] is True and tg['groupAria'] == 'true'
+            and tg['selectInert'] is True and tg['selectAria'] == 'true' and tg['backHidden'] is True, tg)
+        pg.evaluate("""() => {
+          document.querySelector('.cs-g-hot[data-class=\"mage\"]').click();
+          document.querySelector('.cs-class[data-class=\"rogue\"]').click();
+          document.querySelector('.cs-gbtn[data-gender=\"F\"]').click();
+          document.getElementById('csStart').click();
+          document.getElementById('csBackGroup').click();
+          const i = document.getElementById('csNameInput'); i.value = '해커'; i.dispatchEvent(new Event('input', { bubbles: true }));
+        }""")
+        pg.wait_for_timeout(200)
+        ta = snap(pg)
+        chk('트레일러 표시 중: 숨은 히트박스·직업·성별·[모험 시작]·[← 전체 보기]·이름 입력 click 무시 — dispatch 0건 · stage=group · 트레일러 유지',
+            pg.evaluate('window.__CSF.dispatches()') == [] and ta['guards']['stage'] == 'group' and ta['guards']['trailerHidden'] is False
+            and ta['cls'] == 'warrior' and ta['g'] == 'M', {'gd': ta['guards'], 'cls': ta['cls'], 'g': ta['g']})
+        hot_focus = pg.evaluate("(() => { const b = document.querySelector('.cs-g-hot[data-class=\"mage\"]'); b.focus(); return document.activeElement === b; })()")
+        pg.evaluate("document.activeElement && document.activeElement.blur && document.activeElement.blur()")
+        tabs = []
+        for _ in range(5):
+            pg.keyboard.press('Tab')
+            tabs.append(pg.evaluate(active_js))
+        chk('트레일러 표시 중: inert 히트박스 focus() 무시 · Tab 으로 숨은 히트박스·직업·성별·[모험 시작]·[← 전체 보기] 초점 이동 0',
+            (not hot_focus) and not (set(tabs) & forbidden), {'hot_focus': hot_focus, 'tabs': tabs})
+        pg.keyboard.press('Escape')
+        pg.wait_for_timeout(200)
+        te = snap(pg)
+        eg = te['guards']
+        chk('트레일러에서 Esc → 모달 닫힘 · 그룹 inert/aria-hidden 해제 · 상세는 stage=group 이라 inert 유지',
+            eg['trailerHidden'] is True and eg['groupInert'] is False and eg['groupAria'] == 'false'
+            and eg['selectInert'] is True and eg['selectAria'] == 'true', eg)
+        # 닫힌 뒤에는 히트박스 Enter 로 정상 진입
+        pg.focus('.cs-g-hot[data-class="mage"]')
+        pg.keyboard.press('Enter')
+        pg.wait_for_timeout(200)
+        tk = snap(pg)
+        chk('트레일러 닫힘 후: 히트박스 Enter → 2단계 상세 진입(mage) · [← 전체 보기] 초점',
+            tk['guards']['stage'] == 'detail' and tk['cls'] == 'mage' and tk['guards']['backHidden'] is False and tk['active'] == 'csBackGroup', {'gd': tk['guards'], 'cls': tk['cls'], 'active': tk['active']})
+        ctx.close()
+
+        # 8d) 트레일러 표시 중(2단계 상세): 상세·그룹 inert, 숨은 직업/성별/모험 시작/뒤로 무시, Esc로 닫힘
+        ctx, pg = open_page({})
+        pg.wait_for_timeout(450)  # iOS bindTap 첫 탭 디바운스(350ms) 이후
+        pg.evaluate("document.querySelector('.cs-g-hot[data-class=\"rogue\"]').click()")
+        pg.wait_for_timeout(150)
+        pg.evaluate('window.__CSF.resetLog()')
+        pg.evaluate('window.__CSF.showTrailer()')
+        pg.wait_for_timeout(200)
+        dt = snap(pg)
+        dg = dt['guards']
+        chk('2단계 상세 + 트레일러 표시 중: 상세·그룹 inert+aria-hidden=true · [← 전체 보기] 숨김',
+            dg['stage'] == 'detail' and dg['trailerHidden'] is False and dg['selectInert'] is True and dg['selectAria'] == 'true'
+            and dg['groupInert'] is True and dg['groupAria'] == 'true' and dg['backHidden'] is True, dg)
+        pg.evaluate("""() => {
+          document.querySelector('.cs-class[data-class=\"warrior\"]').click();
+          document.querySelector('.cs-gbtn[data-gender=\"F\"]').click();
+          document.getElementById('csStart').click();
+          document.getElementById('csBackGroup').click();
+          const i = document.getElementById('csNameInput'); i.value = '해커'; i.dispatchEvent(new Event('input', { bubbles: true }));
+        }""")
+        pg.wait_for_timeout(200)
+        da = snap(pg)
+        chk('2단계 + 트레일러 표시 중: 숨은 직업·성별·[모험 시작]·[← 전체 보기]·이름 입력 click 무시 — dispatch 0건 · rogue:M 유지',
+            pg.evaluate('window.__CSF.dispatches()') == [] and da['cls'] == 'rogue' and da['g'] == 'M'
+            and da['guards']['stage'] == 'detail' and da['guards']['backHidden'] is True, {'gd': da['guards'], 'cls': da['cls'], 'g': da['g']})
+        pg.keyboard.press('Escape')
+        pg.wait_for_timeout(200)
+        dr = snap(pg)
+        rg = dr['guards']
+        chk('2단계 + 트레일러 Esc → 모달 닫힘 · 상세 inert 해제 · [← 전체 보기] 다시 표시 · 그룹 inert 유지',
+            rg['trailerHidden'] is True and rg['stage'] == 'detail' and rg['selectInert'] is False and rg['selectAria'] == 'false'
+            and rg['groupInert'] is True and rg['groupAria'] == 'true' and rg['backHidden'] is False, rg)
+        ctx.close()
+
+        # 8e) 1단계 키아트 로드 실패 — 4직업 버튼의 명시적 이름(aria-label + 텍스트) 유지 · 배지 상시 표시 · 선택 가능
+        ctx, pg = open_page({}, query='?imgfail=1')
+        try:
+            pg.wait_for_function("document.getElementById('csGroup').classList.contains('is-img-error')", timeout=4000)
+        except Exception:
+            pass
+        pg.wait_for_timeout(350)
+        im = pg.evaluate("""() => {
+          const g = document.getElementById('csGroup');
+          const hots = [...document.querySelectorAll('.cs-g-hot')].map((b) => ({
+            cls: b.dataset.class, aria: b.getAttribute('aria-label') || '', text: (b.textContent || '').replace(/\\s+/g, ' ').trim(),
+            op: parseFloat(getComputedStyle(b.querySelector('.cs-g-badge')).opacity),
+          }));
+          return {imgErr: g.classList.contains('is-img-error'), attr: g.getAttribute('data-img-error'), hots};
+        }""")
+        names = {'warrior': '전사', 'mage': '마법사', 'rogue': '암살자', 'ranger': '궁수'}
+        chk('그룹 이미지 로드 실패 시: is-img-error 표시 · 4직업 버튼 모두 aria-label+텍스트 이름 유지 · 이름 배지 상시 표시(opacity>0.9)',
+            im['imgErr'] and im['attr'] == '1' and len(im['hots']) == 4
+            and all(names[h['cls']] in h['aria'] and names[h['cls']] in h['text'] and h['op'] > 0.9 for h in im['hots']), im)
+        pg.evaluate("document.querySelector('.cs-g-hot[data-class=\"mage\"]').click()")
+        pg.wait_for_timeout(200)
+        ig = snap(pg)
+        chk('그룹 이미지 실패 상태에서도 히트박스 click → 2단계 상세 진입 가능(SET_HERO_CLASS mage)',
+            ig['guards']['stage'] == 'detail' and ig['cls'] == 'mage', {'gd': ig['guards'], 'cls': ig['cls']})
         ctx.close()
 
         browser.close()

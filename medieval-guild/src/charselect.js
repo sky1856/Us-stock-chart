@@ -120,7 +120,7 @@ export function initCharSelect(d) {
   deps = d;
   els = {
     root: $('charSelect'), canvas: $('csCanvas'), fx: $('csCanvasFx'), stage: $('csStage'), branch: $('csBranch'), select: $('csSelect'),
-    group: $('csGroup'), groupArt: $('csGroupArt'), groupFx: $('csGroupFx'), back: $('csBackGroup'),
+    group: $('csGroup'), groupArt: $('csGroupArt'), groupImg: $('csGroupImg'), groupFx: $('csGroupFx'), back: $('csBackGroup'),
     classes: $('csClasses'), name: $('csHeroName'), desc: $('csHeroDesc'), input: $('csNameInput'), start: $('csStart'),
     cont: $('csContinue'), newc: $('csNew'), trailer: $('trailerModal'), video: $('trailerVideo'),
     skip: $('trailerSkip'), sound: $('trailerSound'), timer: $('trailerTimer'), rewatch: $('csTrailerBtn'),
@@ -135,9 +135,14 @@ export function initCharSelect(d) {
   applyHotBoxes();
   viewStage = els.root.getAttribute('data-stage') === 'detail' ? 'detail' : 'group';
   applyStageDom();
+  // 1단계 키아트가 실패해도 4직업 버튼 이름(배지)을 항상 보이게 — 투명 히트박스만 남지 않도록 표시
+  if (els.groupImg) {
+    els.groupImg.addEventListener('error', markGroupImageError);
+    try { if (els.groupImg.getAttribute('src') && els.groupImg.complete && els.groupImg.naturalWidth === 0) markGroupImageError(); } catch (e) { /* noop */ }
+  }
   // 1단계: 캐릭터 4명 히트박스 탭 → 그 직업으로 2단계 상세 진입. 헤더 [← 전체 보기] → 1단계 복귀.
-  els.hots.forEach((b) => bindTap(b, () => enterDetail(b.dataset.class)));
-  bindTap(els.back, () => exitDetail());
+  els.hots.forEach((b) => bindTap(b, () => { if (canUseGroup()) enterDetail(b.dataset.class); }));
+  bindTap(els.back, () => { if (canUseDetail()) exitDetail(); });
   if (typeof ResizeObserver === 'function') {
     try { gRO = new ResizeObserver(() => { if (viewStage === 'group') layoutGroup(); }); gRO.observe(els.root); } catch (e) { gRO = null; }
   }
@@ -147,30 +152,45 @@ export function initCharSelect(d) {
   }
 
   // 직업 4종 버튼 — 선택한 직업만 SET_HERO_CLASS 로 보낸다(성별은 별도 토글).
+  // 핸들러 초입 가드: TITLE 이 아니거나 저장 분기·트레일러 모달·다른 단계면 main.js 로 디스패치하지 않는다.
   bindDelegatedTap(els.classes, '.cs-class', (e, b) => {
+    if (!canUseDetail()) return;
     deps.dispatch({ type: 'SET_HERO_CLASS', value: b.dataset.class });
     deps.play?.('tap');
   });
   // 성별 토글 ♂ 남성 / ♀ 여성 — SET_HERO_GENDER dispatch 유지.
   els.gbtns.forEach((b) => bindTap(b, () => {
+    if (!canUseDetail()) return;
     deps.dispatch({ type: 'SET_HERO_GENDER', value: b.dataset.gender });
     deps.play?.('tap');
   }));
 
   els.input.addEventListener('input', () => {
+    if (!canUseDetail()) return;
     const v = els.input.value.replace(/[<>]/g, '').trim().slice(0, 12);
     deps.dispatch({ type: 'SET_HERO_NAME', value: v || '아셀' });
   });
-  els.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); els.start.click(); } });
+  els.input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    if (!canUseDetail()) return;
+    e.preventDefault();
+    els.start.click();
+  });
   bindTap(els.start, () => {
+    if (!canUseDetail()) return;
     const nm = els.input.value.replace(/[<>]/g, '').trim().slice(0, 12) || '아셀';
     deps.dispatch({ type: 'SET_HERO_NAME', value: nm });
     deps.play?.('seal');
     deps.dispatch({ type: 'START_GAME' });
     deps.dispatch({ type: 'ENTER_DUNGEON', village: true });
   });
-  bindTap(els.cont, () => continueGame());
-  bindTap(els.newc, () => { deps.dispatch({ type: 'RESTART' }); setStage('group'); deps.play?.('tap'); });
+  bindTap(els.cont, () => { if (canUseBranch()) continueGame(); });
+  bindTap(els.newc, () => {
+    if (!canUseBranch()) return;
+    deps.dispatch({ type: 'RESTART' });
+    setStage('group');
+    deps.play?.('tap');
+  });
 
   // 트레일러
   bindTap(els.skip, () => hideTrailer());
@@ -187,13 +207,21 @@ export function initCharSelect(d) {
     els.video.volume = 0.9;
     els.sound.textContent = els.video.muted ? '🔇 소리 켜기' : '🔊 소리 끄기';
   });
-  bindTap(els.rewatch, () => showTrailer());
+  bindTap(els.rewatch, () => {
+    if (!els.root || els.root.hidden) return;
+    const st = deps.getState ? deps.getState() : null;
+    if (!st || st.phase !== 'TITLE') return;
+    if (els.trailer && !els.trailer.hidden) return; // 이미 열려 있음
+    showTrailer();
+  });
   if (els.trailer) bindTap(els.trailer, (e) => { if (e.target === els.trailer) hideTrailer(); });
 
-  deps.getState && document.addEventListener('keydown', (e) => {
+  if (deps.getState) document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (!els || !els.root || els.root.hidden) return;
     if (els.trailer && !els.trailer.hidden) { hideTrailer(); return; }
-    if (viewStage === 'detail' && els.root && !els.root.hidden) exitDetail(); // 2단계에서 Esc → 1단계 복귀
+    if (!canUseDetail()) return; // 저장 분기·다른 단계에서는 Esc 무시
+    exitDetail(); // 2단계에서 Esc → 1단계 복귀
   });
 
   // 상태 구독 — TITLE이 아니면 오버레이 숨김, 선택 변경 시 일러스트·강조 갱신
@@ -235,6 +263,7 @@ function sync() {
   const isTitle = st && st.phase === 'TITLE';
   if (!isTitle) {
     els.root.hidden = true;
+    applyStageDom();
     if (shown) { shown = false; stopLoop(); stopGroupFx(); }
     return;
   }
@@ -245,7 +274,8 @@ function sync() {
   els.branch.hidden = !hasSave;
   els.select.hidden = hasSave;
   // 첫 진입(오버레이가 막 열릴 때)은 항상 1단계 단체 화면부터 — 저장 분기([이어하기]/[새 캐릭터])는 그 위에 뜬다.
-  if (wasHidden) { viewStage = 'group'; applyStageDom(); }
+  if (wasHidden) viewStage = 'group';
+  applyStageDom(); // 저장 분기·트레일러 모달·단계 상태까지 inert/aria-hidden 에 한 번에 반영
   updateSelection(st);
   if (wasHidden || !shown) { shown = true; startLoop(); layoutGroup(); startGroupFx(); }
 }
@@ -396,16 +426,22 @@ function updateSelection(st) {
 }
 
 function showTrailer() {
-  if (!els.trailer) return;
+  if (!els || !els.trailer) return;
+  if (!els.root || els.root.hidden) return;
+  const st = deps && deps.getState ? deps.getState() : null;
+  if (!st || st.phase !== 'TITLE') return;
+  if (!els.trailer.hidden) return; // 이미 열려 있음
   els.trailer.hidden = false;
+  applyStageDom(); // 모달 표시 중 — 그룹·상세 컨테이너 inert/aria-hidden
   try { els.video.currentTime = 0; } catch (e) { /* noop */ }
   els.video.muted = true;
   if (els.sound) els.sound.textContent = '🔇 소리 켜기';
   els.video.play?.().catch(() => {});
 }
 function hideTrailer() {
-  if (!els.trailer) return;
+  if (!els || !els.trailer) return;
   els.trailer.hidden = true;
+  applyStageDom(); // 모달 닫힘 — 현재 단계(viewStage)에 맞는 컨테이너만 활성화
   try { els.video.pause?.(); } catch (e) { /* noop */ }
   try { localStorage.setItem(TRAILER_KEY, '1'); } catch (e) { /* noop */ }
 }
@@ -432,23 +468,71 @@ function applyHotBoxes() {
   }
 }
 
-/* data-stage · [← 전체 보기] · 보조기술(inert/aria-hidden)을 현재 단계와 한 번에 맞춘다. */
+function trailerOpen() { return !!(els && els.trailer && !els.trailer.hidden); }
+function savedBranchShown() {
+  const st = deps && deps.getState ? deps.getState() : null;
+  return !!(st && st.phase === 'TITLE' && st.flags && st.flags.savedExists);
+}
+/* TITLE 오버레이가 실제로 조작 가능한 상태인지 — phase·저장 분기·트레일러 모달·숨김 여부를 모두 확인한다. */
+function titleInteractive(stage) {
+  if (!els || !els.root || els.root.hidden) return false;
+  const st = deps && deps.getState ? deps.getState() : null;
+  if (!st || st.phase !== 'TITLE') return false;
+  if (st.flags && st.flags.savedExists) return false;
+  if (trailerOpen()) return false;
+  if (stage && viewStage !== stage) return false;
+  return true;
+}
+function canUseGroup() { return titleInteractive('group'); }
+function canUseDetail() { return titleInteractive('detail'); }
+function canUseBranch() {
+  if (!els || !els.root || els.root.hidden) return false;
+  const st = deps && deps.getState ? deps.getState() : null;
+  if (!st || st.phase !== 'TITLE') return false;
+  if (!(st.flags && st.flags.savedExists)) return false;
+  if (trailerOpen()) return false;
+  return true;
+}
+/* 1단계 키아트 로드 실패 — 투명 히트박스만 남으므로 직업 이름 배지를 상시 표시해 선택 가능하게 한다. */
+function markGroupImageError() {
+  if (!els || !els.group) return;
+  els.group.classList.add('is-img-error');
+  els.group.setAttribute('data-img-error', '1');
+}
+
+/* data-stage · [← 전체 보기] · 보조기술(inert/aria-hidden)을 현재 단계·저장 분기·트레일러 모달 상태와 한 번에 맞춘다.
+ *  - 저장 분기([이어하기]/[새 캐릭터])가 떠 있거나 트레일러 모달이 열려 있으면 그룹(1단계)·상세(2단계) 모두
+ *    inert + aria-hidden=true 로 막는다(포인터·키보드·보조기술 경로에서 숨은 버튼이 동작하지 않게).
+ *  - 분기/모달이 닫히면 현재 단계(viewStage)에 맞는 컨테이너만 활성화한다. */
 function applyStageDom() {
   if (!els || !els.root) return;
   const detail = viewStage === 'detail';
+  const blocked = savedBranchShown() || trailerOpen();
+  const hidden = !!els.root.hidden;
   els.root.setAttribute('data-stage', detail ? 'detail' : 'group');
-  if (els.back) els.back.hidden = !detail;
+  if (els.back) els.back.hidden = !detail || blocked || hidden;
   if (els.group) {
-    els.group.setAttribute('aria-hidden', detail ? 'true' : 'false');
-    els.group.toggleAttribute('inert', detail);
+    const off = hidden || blocked || detail;
+    els.group.setAttribute('aria-hidden', off ? 'true' : 'false');
+    els.group.toggleAttribute('inert', off);
   }
-  if (els.select) els.select.toggleAttribute('inert', !detail);
+  if (els.select) {
+    const off = hidden || blocked || !detail;
+    els.select.setAttribute('aria-hidden', off ? 'true' : 'false');
+    els.select.toggleAttribute('inert', off);
+  }
+  if (els.branch) {
+    const off = hidden || trailerOpen() || !savedBranchShown();
+    els.branch.setAttribute('aria-hidden', off ? 'true' : 'false');
+    els.branch.toggleAttribute('inert', off);
+  }
 }
 
 /* 1단계 → 2단계: 선택한 직업을 SET_HERO_CLASS 로 보내고(기존 계약 그대로) 상세 화면을 연다. */
 function enterDetail(cls) {
-  if (!els || !els.root) return;
-  if (cls) deps.dispatch({ type: 'SET_HERO_CLASS', value: cls });
+  if (!els || !els.root || !canUseGroup()) return;
+  if (!CLASSES.some((c) => c.id === cls)) return;
+  deps.dispatch({ type: 'SET_HERO_CLASS', value: cls });
   deps.play?.('tap');
   setStage('detail');
   try { if (els.back) els.back.focus({ preventScroll: true }); } catch (e) { /* noop */ }
@@ -456,7 +540,7 @@ function enterDetail(cls) {
 
 /* 2단계 → 1단계: 헤더 [← 전체 보기] / Esc. 마지막으로 보던 직업 히트박스로 초점을 돌려준다. */
 function exitDetail() {
-  if (!els || viewStage !== 'detail') return;
+  if (!els || viewStage !== 'detail' || !canUseDetail()) return;
   setStage('group');
   deps.play?.('tap');
   const st = deps.getState ? deps.getState() : null;

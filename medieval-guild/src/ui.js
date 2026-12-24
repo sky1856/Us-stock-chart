@@ -1250,6 +1250,9 @@ function combatStage(state) {
 function onClick(ev) {
   const el = ev.target.closest('[data-act]');
   if (!el || el.disabled) return;
+  // 첫 화면(#charSelect)의 직업·성별 컨트롤은 charselect.js 가 TITLE·저장 분기·트레일러 모달·단계(inert) 가드와 함께
+  // 단독 처리한다 — 여기서 먼저 dispatch 하면 숨은 버튼(키보드·보조기술 경로)으로 SET_HERO_CLASS 가 새 나간다.
+  if (el.closest('#charSelect')) return;
   const a = el.dataset.act;
   const st = s();
   switch (a) {
