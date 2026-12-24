@@ -39,6 +39,9 @@ export function createDarkSaltEngine(manifest,host){
  const m=normalize(manifest);if(!host||typeof host.inventory!=='function'||typeof host.begin!=='function')throw Error('host ports');
  let running=false,fatal=false;const failures=new Map();
  const result=(rows)=>Object.freeze({engine:'Dark Salt Engine',build:m.build,manifestId:m.manifestId,scope:'isolated',authorized:false,productionApplied:false,rows:Object.freeze(rows.map(Object.freeze))});
+ function exactInstalled(actual, expected){
+  return actual.size===expected.size&&[...expected].every(k=>actual.get(k)===m.rows.get(k).version);
+ }
  function makePlan(inv){
   const state=new Map(),out=[];
   for(const k of inv.requested)if(!m.rows.has(k))throw Error('unknown request:'+k);
@@ -89,14 +92,14 @@ export function createDarkSaltEngine(manifest,host){
      stage='commit';if(await tx.commit()!==true)throw Error('commit not acknowledged');
      stage='confirm';
      const after=inventory(await host.inventory(),m.build);
-     if(after.installed.get(r.id)!==r.version||[...done].some(d=>after.installed.get(d)!==m.rows.get(d).version))throw Error('inventory confirmation');
+     if(!exactInstalled(after.installed,new Set([...done,r.id])))throw Error('inventory confirmation');
      done.add(r.id);row.status='applied-isolated';
     }catch(e){
      const reason=textError(e);
      // begin contract: if begin throws before returning a transaction, host may
      // have mutated state; fail closed rather than assume rollback succeeded.
      try{rollbackOk=!!tx&&typeof tx.rollback==='function'&&await tx.rollback()===true;
-      if(rollbackOk){const after=inventory(await host.inventory(),m.build);rollbackOk=!after.installed.has(r.id)&&[...done].every(d=>after.installed.get(d)===m.rows.get(d).version);}
+      if(rollbackOk){const after=inventory(await host.inventory(),m.build);rollbackOk=exactInstalled(after.installed,done);}
      }catch{rollbackOk=false;}
      if(!rollbackOk)fatal=true;
      const failure=Object.freeze({key:m.build+':'+r.id+':'+r.version+':'+stage,stage,reason,rollbackOk});
