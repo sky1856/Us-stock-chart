@@ -17,6 +17,7 @@ import os
 import socketserver
 import sys
 import threading
+import time
 
 os.environ.setdefault('LD_LIBRARY_PATH', '/workspace/.libs/chromium')
 from playwright.sync_api import sync_playwright
@@ -64,10 +65,11 @@ def main():
     port = serve()
     base = f'http://127.0.0.1:{port}/medieval-guild'
     checks = []
+    t_start = time.time()
 
     def chk(name, cond, detail=''):
         checks.append((name, bool(cond), detail))
-        print(('PASS ' if cond else 'FAIL ') + name + ((' :: ' + str(detail)[:300]) if detail and not cond else ''), flush=True)
+        print(('[%5.1fs] ' % (time.time() - t_start)) + ('PASS ' if cond else 'FAIL ') + name + ((' :: ' + str(detail)[:300]) if detail and not cond else ''), flush=True)
 
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'])
@@ -114,10 +116,18 @@ def main():
             pg.wait_for_timeout(150)
             for g in ['F', 'M']:
                 pg.evaluate(f"document.querySelector('.cs-gbtn[data-gender={g}]').click()")
-                pg.wait_for_timeout(750)
+                exp_file = f'hero-{c}-{g.lower()}-v2.webp'
+                try:
+                    pg.wait_for_function(f"(() => {{ const on=document.querySelector('#charSelect .cs-hero-img.is-on'); return !!on && on.currentSrc.endsWith('{exp_file}') && on.naturalWidth > 0; }})()", timeout=6000)
+                except Exception:
+                    pass
+                pg.wait_for_timeout(650)  # 교차 페이드(opacity .5s) 완료 대기
                 cur = pg.evaluate("(() => { const on=[...document.querySelectorAll('#charSelect .cs-hero-img.is-on')]; const cb=document.querySelector('.cs-class.is-on'); const gb=document.querySelector('.cs-gbtn.is-on'); return {cls:window.__SW.state.rpg.heroClass, g:window.__SW.state.rpg.heroGender, src: on[0]? on[0].currentSrc.split('/').pop() : null, n: on.length, nat: on[0] ? [on[0].naturalWidth, on[0].naturalHeight] : [0,0], onClass: cb ? cb.dataset.class : null, onGender: gb ? gb.dataset.gender : null, name: document.getElementById('csHeroName').textContent, badge: document.getElementById('csHeroBadge').textContent, gtag: document.getElementById('csHeroGenderTag').textContent}; })()")
-                seen[f'{c}-{g}'] = cur['cls'] == c and cur['g'] == g and cur['n'] == 1 and cur['src'] == f'hero-{c}-{g.lower()}-v2.webp' and cur['nat'][0] >= 700 and cur['onClass'] == c and cur['onGender'] == g and cur['gtag'].endswith('여성' if g == 'F' else '남성')
-        chk('desktop: 8종 교차 페이드 교체 — 4직업×남/여 모두 hero-{cls}-{m|f}-v2.webp 표시 + 버튼 강조·배지·성별 태그 동기화', all(seen.values()), seen)
+                ok = cur['cls'] == c and cur['g'] == g and cur['n'] == 1 and cur['src'] == f'hero-{c}-{g.lower()}-v2.webp' and cur['nat'][0] >= 700 and cur['onClass'] == c and cur['onGender'] == g and cur['gtag'].endswith('여성' if g == 'F' else '남성')
+                seen[f'{c}-{g}'] = ok
+                if not ok:
+                    seen[f'{c}-{g}'] = {'cls': cur['cls'], 'g': cur['g'], 'src': cur['src'], 'n': cur['n'], 'nat': cur['nat'], 'onClass': cur['onClass'], 'onGender': cur['onGender'], 'gtag': cur['gtag'], 'name': cur['name']}
+        chk('desktop: 8종 교차 페이드 교체 — 4직업×남/여 모두 hero-{cls}-{m|f}-v2.webp 표시 + 버튼 강조·배지·성별 태그 동기화', all(v is True for v in seen.values()), seen)
 
         # 이름 입력 + 모션
         pg.evaluate("() => { const i=document.getElementById('csNameInput'); i.value='린'; i.dispatchEvent(new Event('input',{bubbles:true})); }")
@@ -134,46 +144,14 @@ def main():
         sh_mage = shot(pg, os.path.join(args.out, 'charselect-v2-desktop-mage-f.png'))
         chk('desktop: 마법사·여성 선택 상태 캡처 저장 — charselect-v2-desktop-mage-f.png', sh_mage and os.path.getsize(os.path.join(args.out, 'charselect-v2-desktop-mage-f.png')) > 20000)
 
-        # 모험 시작 → 거점 마을
-        pg.evaluate("() => { const i=document.getElementById('csNameInput'); i.value='아셀'; i.dispatchEvent(new Event('input',{bubbles:true})); }")
+        # prefers-reduced-motion — 같은 페이지에 미디어 에뮬레이션으로 확인
+        pg.emulate_media(reduced_motion='reduce')
         pg.wait_for_timeout(120)
-        pg.evaluate("document.getElementById('csStart').click()")
-        pg.wait_for_timeout(2600)
-        st = pg.evaluate("({phase: window.__SW.state.phase, csHidden: document.getElementById('charSelect').hidden, floor: window.__SW.state.rpg.dungeon.activeRun && window.__SW.state.rpg.dungeon.activeRun.floor, name: window.__SW.state.rpg.heroName, cls: window.__SW.state.rpg.heroClass, g: window.__SW.state.rpg.heroGender})")
-        chk('desktop: [모험 시작] → 거점 마을(floor 0) · 선택한 마법사·여성·아셀 유지', st['phase'] == 'DUNGEON' and st['csHidden'] and st['floor'] == 0 and st['name'] == '아셀' and st['cls'] == 'mage' and st['g'] == 'F', st)
-        saved = pg.evaluate("localStorage.getItem('sw:save:v1')")
-        chk('desktop: 세이브 저장됨(sw:save:v1)', bool(saved) and len(saved) > 500, len(saved or ''))
-        ctx.close()
+        rm = pg.evaluate("({breath: getComputedStyle(document.querySelector('.cs-hero-breath')).animationName, rim: getComputedStyle(document.querySelector('.cs-hero-rim')).animationName, trans: getComputedStyle(document.querySelector('.cs-hero-img')).transitionDuration})")
+        chk('prefers-reduced-motion: 호흡·림라이트 애니메이션 정지 · 전환 제거', rm['breath'] == 'none' and rm['rim'] == 'none' and float(rm['trans'].rstrip('s')) <= 0.001, rm)
+        pg.emulate_media(reduced_motion='no-preference')
 
-        # ══ 저장 상태 분기([이어하기]/[새 캐릭터]) — 새 컨텍스트에 세이브를 심어 확인 ══
-        st_state = {'cookies': [], 'origins': [{'origin': f'http://127.0.0.1:{port}', 'localStorage': [
-            {'name': 'sw:save:v1', 'value': saved or ''}, {'name': 'ds:trailerSeen:v1', 'value': '1'}]}]}
-        ctxb = b.new_context(viewport={'width': 1440, 'height': 900}, storage_state=st_state)
-        pb = ctxb.new_page()
-        pb.on('pageerror', lambda e: errors.append('B PAGEERROR ' + str(e)[:300]))
-        pb.goto(base + '/', wait_until='load', timeout=90000)
-        pb.wait_for_function("window.__SW && document.getElementById('boot').hidden", timeout=90000)
-        pb.wait_for_timeout(1000)
-        br = pb.evaluate("({branchHidden: document.getElementById('csBranch').hidden, selectHidden: document.getElementById('csSelect').hidden, cont: !document.getElementById('csContinue').hidden, newc: !document.getElementById('csNew').hidden, saved: !!(window.__SW.state.flags && window.__SW.state.flags.savedExists)})")
-        chk('desktop: 세이브 있음 → [이어하기]/[새 캐릭터] 분기 화면', (not br['branchHidden']) and br['selectHidden'] and br['cont'] and br['newc'] and br['saved'], br)
-        if not br['branchHidden']:
-            shot(pb, os.path.join(args.out, 'charselect-v2-branch.png'))
-            pb.evaluate("document.getElementById('csNew').click()")
-            pb.wait_for_timeout(450)
-            nb = pb.evaluate("({branchHidden: document.getElementById('csBranch').hidden, selectHidden: document.getElementById('csSelect').hidden, cls: window.__SW.state.rpg.heroClass, g: window.__SW.state.rpg.heroGender, name: window.__SW.state.rpg.heroName})")
-            chk('desktop: [새 캐릭터] → 새 모험자 선택 화면(전사·남성·아셀 기본값)', nb['branchHidden'] and (not nb['selectHidden']) and nb['cls'] == 'warrior' and nb['g'] == 'M' and nb['name'] == '아셀', nb)
-        ctxb.close()
-        ctxc = b.new_context(viewport={'width': 1024, 'height': 640}, storage_state=st_state)
-        pc = ctxc.new_page()
-        pc.on('pageerror', lambda e: errors.append('C PAGEERROR ' + str(e)[:300]))
-        pc.goto(base + '/', wait_until='load', timeout=90000)
-        pc.wait_for_function("window.__SW && document.getElementById('boot').hidden", timeout=90000)
-        pc.wait_for_timeout(900)
-        pc.evaluate("document.getElementById('csContinue').click()")
-        pc.wait_for_timeout(2400)
-        ctr = pc.evaluate("({phase: window.__SW.state.phase, csHidden: document.getElementById('charSelect').hidden, name: window.__SW.state.rpg.heroName, cls: window.__SW.state.rpg.heroClass, g: window.__SW.state.rpg.heroGender})")
-        chk('desktop: [이어하기] → 저장된 모험(마법사·여성·아셀)으로 복귀', ctr['phase'] == 'DUNGEON' and ctr['csHidden'] and ctr['name'] == '아셀' and ctr['cls'] == 'mage' and ctr['g'] == 'F', ctr)
-        ctxc.close()
+        ctx.close()
 
         # ══ 모바일 가로 844×390 (터치) ══
         ctx2 = b.new_context(viewport={'width': 844, 'height': 390}, device_scale_factor=1, is_mobile=True, has_touch=True)
@@ -211,19 +189,57 @@ def main():
           const inter=(a,b)=> a.x < b.r && a.r > b.x && a.y < b.b && a.b > b.y;
           return {overlap: {railArch: inter(rail,arch), archPanel: inter(arch,panel)}, clipped: {startBottom: Math.round(vh-start.b), panelBottom: Math.round(vh-panel.b), panelRight: Math.round(vw-panel.r)}}; })()""")
         chk('mobile 667×375: 겹침 0 · 잘림 0', (not any(geo2['overlap'].values())) and geo2['clipped']['startBottom'] >= 2 and geo2['clipped']['panelBottom'] >= 2 and geo2['clipped']['panelRight'] >= 2, geo2)
+        # [모험 시작] → 거점 마을 (가벼운 모바일 뷰포트에서 확인)
+        pm.set_viewport_size({'width': 844, 'height': 390})
+        pm.wait_for_timeout(250)
+        box = pm.evaluate("(() => { const i=document.getElementById('csNameInput'); i.value='아셀'; i.dispatchEvent(new Event('input',{bubbles:true})); const r=document.getElementById('csStart').getBoundingClientRect(); return {x:r.x+r.width/2, y:r.y+r.height/2}; })()")
+        pm.touchscreen.tap(box['x'], box['y'])
+        try:
+            pm.wait_for_function("window.__SW.state.phase === 'DUNGEON'", timeout=30000, polling=200)
+            pm.wait_for_timeout(1200)
+        except Exception:
+            pass
+        st = pm.evaluate("({phase: window.__SW.state.phase, csHidden: document.getElementById('charSelect').hidden, floor: window.__SW.state.rpg.dungeon.activeRun && window.__SW.state.rpg.dungeon.activeRun.floor, name: window.__SW.state.rpg.heroName, cls: window.__SW.state.rpg.heroClass, g: window.__SW.state.rpg.heroGender})")
+        chk('mobile: [모험 시작](터치 탭) → 거점 마을(floor 0) · 선택한 궁수·여성·아셀 유지', st['phase'] == 'DUNGEON' and st['csHidden'] and st['floor'] == 0 and st['name'] == '아셀' and st['cls'] == 'ranger' and st['g'] == 'F', st)
+        saved = pm.evaluate("localStorage.getItem('sw:save:v1')")
+        chk('mobile: 세이브 저장됨(sw:save:v1)', bool(saved) and len(saved) > 500, len(saved or ''))
         ctx2.close()
 
-        # ══ prefers-reduced-motion ══
-        ctxr = b.new_context(viewport={'width': 1440, 'height': 900}, reduced_motion='reduce')
-        pr = ctxr.new_page()
-        pr.on('pageerror', lambda e: errors.append('R PAGEERROR ' + str(e)[:300]))
-        pr.goto(base + '/', wait_until='load', timeout=90000)
-        pr.wait_for_function("window.__SW && document.getElementById('boot').hidden", timeout=90000)
-        pr.wait_for_timeout(900)
-        skip_trailer(pr)
-        rm = pr.evaluate("({breath: getComputedStyle(document.querySelector('.cs-hero-breath')).animationName, rim: getComputedStyle(document.querySelector('.cs-hero-rim')).animationName, trans: getComputedStyle(document.querySelector('.cs-hero-img')).transitionDuration})")
-        chk('prefers-reduced-motion: 호흡·림라이트 애니메이션 정지 · 전환 제거', rm['breath'] == 'none' and rm['rim'] == 'none' and float(rm['trans'].rstrip('s')) <= 0.001, rm)
-        ctxr.close()
+        # ══ 저장 상태 분기([이어하기]/[새 캐릭터]) — 세이브를 심은 새 컨텍스트 ══
+        st_state = {'cookies': [], 'origins': [{'origin': f'http://127.0.0.1:{port}', 'localStorage': [
+            {'name': 'sw:save:v1', 'value': saved or ''}, {'name': 'ds:trailerSeen:v1', 'value': '1'}]}]}
+        ctxb = b.new_context(viewport={'width': 1024, 'height': 640}, storage_state=st_state)
+        pb = ctxb.new_page()
+        pb.on('pageerror', lambda e: errors.append('B PAGEERROR ' + str(e)[:300]))
+        pb.on('console', lambda m: errors.append('B CONSOLE ' + m.text[:220]) if m.type == 'error' else None)
+        pb.goto(base + '/', wait_until='load', timeout=90000)
+        pb.wait_for_function("window.__SW && document.getElementById('boot').hidden", timeout=90000)
+        pb.wait_for_timeout(1000)
+        br = pb.evaluate("({branchHidden: document.getElementById('csBranch').hidden, selectHidden: document.getElementById('csSelect').hidden, cont: !document.getElementById('csContinue').hidden, newc: !document.getElementById('csNew').hidden, saved: !!(window.__SW.state.flags && window.__SW.state.flags.savedExists)})")
+        chk('저장 상태: 세이브 있음 → [이어하기]/[새 캐릭터] 분기 화면', (not br['branchHidden']) and br['selectHidden'] and br['cont'] and br['newc'] and br['saved'], br)
+        if not br['branchHidden']:
+            shot(pb, os.path.join(args.out, 'charselect-v2-branch.png'))
+            pb.evaluate("document.getElementById('csNew').click()")
+            pb.wait_for_timeout(500)
+            nb = pb.evaluate("({branchHidden: document.getElementById('csBranch').hidden, selectHidden: document.getElementById('csSelect').hidden, cls: window.__SW.state.rpg.heroClass, g: window.__SW.state.rpg.heroGender, name: window.__SW.state.rpg.heroName})")
+            chk('저장 상태: [새 캐릭터] → 새 모험자 선택 화면(전사·남성·아셀 기본값)', nb['branchHidden'] and (not nb['selectHidden']) and nb['cls'] == 'warrior' and nb['g'] == 'M' and nb['name'] == '아셀', nb)
+            # 다시 부팅해 [이어하기] 경로 확인(저장된 궁수·여성·아셀)
+            pb.reload(wait_until='load', timeout=90000)
+            pb.wait_for_function("window.__SW && document.getElementById('boot').hidden", timeout=90000)
+            pb.wait_for_timeout(1000)
+            br2 = pb.evaluate("({branchHidden: document.getElementById('csBranch').hidden, selectHidden: document.getElementById('csSelect').hidden})")
+            if not br2['branchHidden']:
+                pb.evaluate("document.getElementById('csContinue').click()")
+                try:
+                    pb.wait_for_function("window.__SW.state.phase === 'DUNGEON'", timeout=30000, polling=200)
+                    pb.wait_for_timeout(1000)
+                except Exception:
+                    pass
+                ctr = pb.evaluate("({phase: window.__SW.state.phase, csHidden: document.getElementById('charSelect').hidden, name: window.__SW.state.rpg.heroName, cls: window.__SW.state.rpg.heroClass, g: window.__SW.state.rpg.heroGender})")
+                chk('저장 상태: [이어하기] → 저장된 모험(궁수·여성·아셀)으로 복귀', ctr['phase'] == 'DUNGEON' and ctr['csHidden'] and ctr['name'] == '아셀' and ctr['cls'] == 'ranger' and ctr['g'] == 'F', ctr)
+            else:
+                chk('저장 상태: [이어하기] → 분기 화면 재표시(재부팅)', False, br2)
+        ctxb.close()
 
         print('ERRORS:', json.dumps(errors[:12], ensure_ascii=False))
         chk('콘솔 에러·페이지 에러·HTTP 404 0건', len(errors) == 0, errors[:5])

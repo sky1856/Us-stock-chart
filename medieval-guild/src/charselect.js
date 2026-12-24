@@ -200,7 +200,9 @@ function sync() {
   if (wasHidden || !shown) { shown = true; startLoop(); }
 }
 
-/* 선택한 고해상도 일러스트를 A/B 두 층으로 교차 페이드한다. */
+/* 선택한 고해상도 일러스트를 A/B 두 층으로 교차 페이드한다.
+ * decode() 는 같은 <img> 의 src 가 디코드 도중 바뀌면 약속이 끝나지 않을 수 있어
+ * load/error 이벤트 + 즉시 완료 확인 + 400ms 안전망으로 전환을 보장한다. */
 function setHero(cls, g) {
   const src = HERO_SRC(cls, g);
   if (src === curHeroSrc) return;
@@ -210,19 +212,26 @@ function setHero(cls, g) {
   const token = ++heroToken;
   const next = frontImg === els.imgA ? els.imgB : els.imgA;
   const prev = frontImg;
+  let swapped = false;
+  let fallback = 0;
   const swap = () => {
-    if (token !== heroToken || !next) return;
+    if (swapped || token !== heroToken || !next) return;
+    swapped = true;
+    if (fallback) clearTimeout(fallback);
     next.alt = altText;
     next.classList.add('is-on');
     if (prev && prev !== next) { prev.classList.remove('is-on'); prev.alt = ''; }
     frontImg = next;
     if (els.stage) els.stage.setAttribute('data-hero', `${cls}:${g}`);
   };
+  next.removeEventListener('load', swap);
+  next.removeEventListener('error', swap);
+  next.addEventListener('load', swap, { once: true });
+  next.addEventListener('error', swap, { once: true });
   next.alt = '';
   next.src = src;
-  if (next.decode) next.decode().then(swap).catch(swap);
-  else if (next.complete && next.naturalWidth > 0) swap();
-  else { next.addEventListener('load', swap, { once: true }); next.addEventListener('error', swap, { once: true }); }
+  fallback = setTimeout(swap, 400);
+  if (next.complete && next.naturalWidth > 0) swap();
 }
 
 function updateSelection(st) {
