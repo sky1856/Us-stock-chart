@@ -4,6 +4,48 @@
 
 ---
 
+## v91 — 2026-12-24 · 태그 `darksalt-v91`
+
+**캐시 버전**: `main.js?v=91` · **릴리스 PR**: [#RELEASE_PR](https://github.com/sky1856/Us-stock-chart/pull/RELEASE_PR) (`choco/release-v91`) · **기준선**: `main` `ca448cc` (v90 `98c521f` 이후 병합분)
+
+### 핵심 변경 — `?v=90` 이후 병합 4건 (DOT 검수 PASS)
+
+#### [#654](https://github.com/sky1856/Us-stock-chart/pull/654) ?v=91 방패 팔 관통 0 물리 정합 + 투구 은빛·이마 위 + 망토 처짐 + 뷰어 자동 회전 OFF (merge `2a6070a` 2026-12-24 09:45 KST · 10파일 +1,888/−79)
+- **방패–팔/갑옷 관통 0** (`src/dungeon/gear_variety_v83.js` `SHIELD_FIT_V91`): 롤 `+38° → −32.5°`(팔꿈치 굽힘 반대쪽) · 기준을 전완 본 외측 법선 u · 패드 안쪽 반경 `innerH 0.106m` · `tiltK −0.09` · 가로 볼록 ≤ 0.060m · 스트랩·손잡이를 내면 곡률을 따라가는 얇은 shell 띠(6mm)·곡선 tube로 교체. 장갑 종류/두께별 fit `SHIELD_GLOVE_FIT_V91`(천·가죽·강철·룬 4종) 추가 — 큰 방패·두꺼운 건틀릿 동시 충족.
+- **투구(일반 `iron_pot_helm`)**: 검은 원통 → **은빛 강철 재질**(metal 0.5→0.92) · `nose_guard` 제거 + 모든 정점을 이마 라인 위로 클램프(눈·얼굴 덮음 0).
+- **망토**: 가방 뷰어 프레임 훅의 강풍(`gustScale 0.85 → 0.30`)·`maxBackAngle 84° → 34°`·앵커 목덜미 밀착(z −0.138) — 빳빳한 판자처럼 뒤로 날리던 것 → 등 라인 처짐, 등·허리·허벅지 관통 0.
+- **장비 가방 3D 뷰어 자동 회전 OFF**: `VIEWER_DEFAULTS.autoRotate: true → false` · `initialYaw 0.235`(3/4 정면) · `dungeon_ui.js` caller 덮어쓰기 제거 — 드래그할 때만 회전, 놓으면 그 각도에 정지.
+- 테스트: `qa/test_shield_clearance_v91.js` **78/78**(756조합·75,600레이 교차 0 · minClearance 0.0023m · 접촉밴드 0.0056~0.0498m) · `qa/test_shield_refit_rollback_v91.js` **57/57**(장갑 교체·단독 해제 재피팅, rollback, trail 수명주기).
+
+#### [#649](https://github.com/sky1856/Us-stock-chart/pull/649) 가방 아이콘 확대·글자 축소 + 아버지 빚 → 다크 판타지 세계관 교체 + 구세이브 gate 복구 (merge `d2f4648` 2026-12-24 01:54 KST · 13파일 +486/−59)
+- **장비 가방 아이콘 확대·글자 축소**(`styles/dungeon.css`): 장착 슬롯 이미지 70%→**92%**, 24칸 격자 72%→**92%** · 밝기·대비·등급 glow·뒤광 radial 추가 · 라벨은 하단 좌측 구석 캡션(8px/모바일 7px), `+N`·소켓 점·`E`·`N` 배지 겹침 0(소켓 점 하단 우→상단 우).
+- **아버지 빚 세계관 교체**(1막 스토리 모달·컷신 자막·`fsm.js` 원장 문구·마을 `상인 거래소` → `길드 보급소`): 옛 무역 상인 서사 → `잿빛 성소의 봉인… 검은 소금의 저주` 다크 판타지 로어. 시설 id·좌표·원장 스키마·ending id 계약 무손실.
+- **첫 진입 옛 상점·개발 문구 정리**: 부트 카드 `DARK SALT — 잿빛 소금과 피의 채무` · `#world aria-label` `다크 솔트 3D 월드` · 구 상점 드로어 잔재 비움.
+- **구세이브 gate 복구**: `LEGACY_TO_VILLAGE` 명시적 마이그레이션(원장·자산 보존 후 거점 마을 복귀, `src/dungeon/legacy_gate_v90.js` 신규 순수 모듈).
+- 테스트: `qa/test_bag_icon_legibility_v90.js` **76/76** · `qa/dungeon_tests.js` 132/132.
+
+#### [#668](https://github.com/sky1856/Us-stock-chart/pull/668) 핵심 버그 4건(#659·#660·#661·대시보드 지표표) 최소 수정 (merge `ca448cc` 2026-12-24 09:47 KST · 7파일 +246/−2)
+- **#659 전리품 중복 수령**: `consumeDrop`의 `duplicate:true` 응답을 `b6LootTake`가 box entry 로 채워 반환 → `B6_LOOT_TAKE`가 같은 dropId 물약을 `0→1→2` 재지급하던 버그. `b6LootTake`(duplicate 시 `entry:null` 무변경 반환) + `fsm.js` `B6_LOOT_TAKE`(지급 전 `이미 획득한 드롭입니다.` 거부, box fallback 제거).
+- **#660 미등록 장비 EQUIP/SALVAGE TypeError**: `gearOfInstance` null 장비가 `can`·`reduce`를 통과해 `null.slot` TypeError → 공통 catalog guard 추가(미등록 장비 예외 없이 거부·원본 무변경, 기착용 미등록 장비 해제는 기존대로).
+- **#661 무효 포탈 재입장 차단**: HUB에 activeRun 없거나 다른 원정 ID일 때 포탈만 소모되던 버그 → `phase==='DUNGEON' && floor===0 && !victory && !defeated && 동일 run ID` 귀환 대기 상태에서만 허용, 불일치 시 포탈 미소모·원본 무변경 거부.
+- **배포 대시보드 지표 표 빈 화면**: `tools/device-qa-dashboard.html` `render()`의 `body.append(tr)` 1줄 누락(0행 → 6행 렌더).
+- 테스트: `qa/test_astra_loot_duplicate_runtime_v1.mjs` **63/63** · `qa/test_astra_equip_runtime_v1.mjs` **286/286** · `qa/test_astra_portal_reentry_runtime_v1.mjs` **125/125** · `qa/test_device_qa_consolidated_v1.mjs` **384/384**.
+
+#### [#666](https://github.com/sky1856/Us-stock-chart/pull/666) devqa 모바일 배지 겹침 0 + iOS HUD 테스트 `camMargin` 단언 갱신 (merge `8115919` 2026-12-24 09:47 KST · 3파일 +345/−5)
+- **`?devqa=1` 모바일 배지**(`src/dungeon/device_qa_hook_v1.js` v1.5.0→**v1.5.2**): 844×390에서 상단 중앙 pill이 `장비` 버튼을 181.3px² 덮던 문제 → 모바일·터치에서 `.dg-mhud` 우측과 `.dg-topbtns` 좌측 사이 상단 빈 구간 중앙 배치(`mobile-top-gap`), 빈 구간이 좁으면(gap ≤ 40) HP·트레이 바로 아래 안전 공간(`mobile-below-hud`), 말줄임·viewport clamp·resize/orientationchange/visualViewport 즉시 재배치. 실측 겹침 **181.3px² → 0**.
+- **`qa/test_mobile_ios_hud_fix.js`**: #603의 `camMargin`(보스 12/일반 6) 리터럴 전환으로 낡은 `+ 6` 단언이 FAIL하던 것 → 현재 의도 기준으로 갱신 **176/176 PASS** · `qa/test_device_qa_hook_v1.mjs` **836 PASS**.
+
+### 함께 `main`에 누적된 병합 (대부분 본편 미배선 · 도구·QA·정책 모듈)
+- **실기기 검증(Device QA) 체계**: #635 옵트인 훅 v1(`?devqa=1` · ASTRA 어댑터) · #644 자동플레이(Autoplay) 하네스 v1(`?devqa=1&autoplay=1` · 훅 기반, 본편은 옵트인 시에만 로드) · #638 MUSE 대시보드 통합 v1(`tools/device-qa-dashboard.html`, preview 원칙).
+- **ASTRA QA 매트릭스**: #658 runtime save backup/fault matrix · #662 floor/boss transition guard matrix · #664 Act II quest reward/save roundtrip · #665 mixed-fault synthetic long-session rehearsal.
+- **ASTRA 엔진 최적화·정책 모듈(미배선 누적)**: #634·#637·#639·#641·#642·#643·#645~#657 (Device QA web policy/preview/diagnostics/render evidence · Engine QA evidence binding · Frame bottleneck snapshot · Scheduler dependency index · Resource admission fast path · Stream priority heap · CCD broadphase/physics bounded contact · Instance upload fast path · Prepared frustum culler · Post-FX plan cache · Memory bounded drawdown 등).
+
+### 검증
+- Node v20.18.1 격리 worktree (`main` `ca448cc`): `qa/test_shield_refit_rollback_v91.js` **57/57** · `qa/test_shield_clearance_v91.js` **78/78** · `qa/test_device_qa_hook_v1.mjs` **836 PASS** · `qa/test_mobile_ios_hud_fix.js` **176/176** · `qa/test_astra_loot_duplicate_runtime_v1.mjs` **63/63** · `qa/test_astra_equip_runtime_v1.mjs` **286/286** · `qa/test_astra_portal_reentry_runtime_v1.mjs` **125/125** · `qa/test_device_qa_consolidated_v1.mjs` **384/384**.
+- 라이브 실부팅 스모크(`?v=91` — https://sky1856.github.io/Us-stock-chart/medieval-guild/?v=91) 및 실화면 캡처 2장은 배포 후 PR #1 `CHOCO LIVE` 댓글과 `/workspace/downloads/live-v91-*.png` 로 보고.
+
+---
+
 ## v90 — 2026-12-23 · 태그 `darksalt-v90`
 
 **캐시 버전**: `main.js?v=90` · **릴리스 PR**: [#640](https://github.com/sky1856/Us-stock-chart/pull/640) (`choco/release-v90`) · **기준선**: `main` `fb752da` (#603·#617·#590 + ASTRA·GEMINI 누적 병합분)
