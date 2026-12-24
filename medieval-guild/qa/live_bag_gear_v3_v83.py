@@ -173,7 +173,7 @@ def boot_and_open(pg, base, vw, vh, seed=SEED_JS):
     pg.wait_for_timeout(900)
     pg.evaluate("document.getElementById('trailerSkip').click()")
     pg.wait_for_timeout(350)
-    pg.evaluate("document.querySelector('.cs-sprite[data-class=warrior][data-gender=M]').click()")
+    pg.evaluate("(() => { const c=document.querySelector('.cs-class[data-class=warrior]'); if(c) c.click(); const g=document.querySelector('.cs-gbtn[data-gender=M]'); if(g) g.click(); })()")
     pg.wait_for_timeout(200)
     pg.evaluate("document.getElementById('csStart').click()")
     pg.wait_for_timeout(2400)

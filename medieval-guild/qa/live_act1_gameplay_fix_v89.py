@@ -81,7 +81,7 @@ def main():
                 pg.wait_for_timeout(300)
             pg.evaluate("() => { const n=document.getElementById('csNew'); if(n && !document.getElementById('csBranch').hidden) n.click(); }")
             pg.wait_for_timeout(300)
-            pg.evaluate("() => { const b=document.querySelector('.cs-sprite[data-class=warrior][data-gender=M]'); if(b) b.click(); }")
+            pg.evaluate("() => { const c=document.querySelector('.cs-class[data-class=warrior]'); if(c) c.click(); const g=document.querySelector('.cs-gbtn[data-gender=M]'); if(g) g.click(); }")
             pg.wait_for_timeout(200)
             t1 = time.time()
             pg.evaluate("document.getElementById('csStart').click()")

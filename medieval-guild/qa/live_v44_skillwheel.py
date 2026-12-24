@@ -66,7 +66,7 @@ def boot(pg, base, cls='warrior', gender='M'):
     pg.wait_for_timeout(700)
     pg.evaluate("() => { const t=document.getElementById('trailerModal'); if (t && !t.hidden) { const b=document.getElementById('trailerSkip'); if (b) b.click(); } }")
     pg.wait_for_timeout(400)
-    pg.evaluate(f"document.querySelector('.cs-sprite[data-class={cls}][data-gender={gender}]').click()")
+    pg.evaluate(f"(() => {{ const c=document.querySelector('.cs-class[data-class={cls}]'); if(c) c.click(); const g=document.querySelector('.cs-gbtn[data-gender={gender}]'); if(g) g.click(); }})()")
     pg.wait_for_timeout(200)
     pg.evaluate("document.getElementById('csStart').click()")
     pg.wait_for_timeout(2200)

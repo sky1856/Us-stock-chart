@@ -1,13 +1,14 @@
-// charselect.js — 《다크 솔트》 Batch 5: 첫 진입 36초 자막 트레일러(Skip/다시보기) + 디아블로2 스타일 모닥불 캐릭터 선택 화면.
-// 8종 실사 스프라이트(남·여 4직업)가 모닥불 앞에 나란히 서고, 선택한 캐릭터가 앞으로 크게 강조된다.
-// 이름 입력 후 모험 시작. 기존 세이브가 있으면 [이어하기] / [새 캐릭터] 분기를 먼저 보여 준다.
+// charselect.js — 《다크 솔트》 첫 화면 v2: 4직업 선택 + ♂/♀ 성별 토글 + 고해상도 v2 일러스트(WebP 1024~1280px).
+// 선택한 모험자 한 명을 화면 중앙에 크게 보여 주고(호흡·화로 림라이트·불씨), 직업 4종과 성별은 토글로 고른다.
+// 기존 36초 자막 트레일러(Skip/다시보기) · 이름 입력 · [모험 시작] · [이어하기]/[새 캐릭터] · iOS Safari bindTap 터치 디바운스 계약 유지.
 const CLASSES = [
   { id: 'warrior', name: '전사', role: '잿빛 기사', desc: '중갑과 대검 — 화염 휠윈드와 지옥불 강타로 전열을 쓸어 버린다.', icon: '⚔' },
   { id: 'mage', name: '마법사', role: '화염술사', desc: '파이어볼과 메테오 — 불길로 무리를 뭉개는 원거리 폭격수.', icon: '🔥' },
   { id: 'rogue', name: '암살자', role: '그림자', desc: '회전 독단검과 그림자 질주 — 약점을 찌르는 기습수.', icon: '🗡' },
   { id: 'ranger', name: '궁수', role: '바람의 사냥꾼', desc: '장궁 멀티샷 — 부채꼴 화살비로 멀리서 관통한다.', icon: '🏹' },
 ];
-const SPRITE_SRC = (cls, g) => `./assets/sprites/sprite-${cls}${g === 'F' ? '-f' : ''}.png`;
+// v2 고해상도 일러스트(assets/charselect/hero-{cls}-{m|f}-v2.webp, 720×1280 / 864×1152)
+const HERO_SRC = (cls, g) => `./assets/charselect/hero-${cls}-${g === 'F' ? 'f' : 'm'}-v2.webp`;
 const TRAILER_KEY = 'ds:trailerSeen:v1';
 
 let els = null;
@@ -15,8 +16,13 @@ let deps = null;
 let raf = 0;
 let t0 = 0;
 let shown = false;
+let frontImg = null;
+let curHeroSrc = '';
+let heroToken = 0;
+let preloaded = false;
 
 function $(id) { return document.getElementById(id); }
+function prefersReducedMotion() { try { return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
 
 /* ── iOS Safari 터치 탭 핫픽스 — click + touchend 동시 바인딩(350ms 중복 실행 방지) ──
  * iOS Safari 는 스크롤/제스처 판정 중 버튼의 합성 click 을 먹어 버리는 경우가 있어,
@@ -52,7 +58,7 @@ function bindTap(el, fn) {
   }, { passive: false });
   el.addEventListener('click', (e) => { tapDebounced(el, fn, e); });
 }
-/** 컨테이너 위임용 — 선택자에 맞는 자식(예: .cs-sprite)마다 따로 디바운스한다. */
+/** 컨테이너 위임용 — 선택자에 맞는 자식마다 따로 디바운스한다. */
 function bindDelegatedTap(container, selector, fn) {
   if (!container) return;
   let sx = 0, sy = 0, moved = false;
@@ -83,35 +89,28 @@ function bindDelegatedTap(container, selector, fn) {
 export function initCharSelect(d) {
   deps = d;
   els = {
-    root: $('charSelect'), canvas: $('csCanvas'), stage: $('csStage'), branch: $('csBranch'), select: $('csSelect'),
-    name: $('csHeroName'), desc: $('csHeroDesc'), input: $('csNameInput'), start: $('csStart'),
+    root: $('charSelect'), canvas: $('csCanvas'), fx: $('csCanvasFx'), stage: $('csStage'), branch: $('csBranch'), select: $('csSelect'),
+    classes: $('csClasses'), name: $('csHeroName'), desc: $('csHeroDesc'), input: $('csNameInput'), start: $('csStart'),
     cont: $('csContinue'), newc: $('csNew'), trailer: $('trailerModal'), video: $('trailerVideo'),
     skip: $('trailerSkip'), sound: $('trailerSound'), timer: $('trailerTimer'), rewatch: $('csTrailerBtn'),
+    imgA: $('csHeroImgA'), imgB: $('csHeroImgB'), badge: $('csHeroBadge'), gtag: $('csHeroGenderTag'),
+    cbtns: [...document.querySelectorAll('#charSelect .cs-class')],
+    gbtns: [...document.querySelectorAll('#charSelect .cs-gbtn')],
   };
   if (!els.root) return;
+  frontImg = els.imgA;
 
-  // 8종 실사 스프라이트 버튼(남/여 × 4직업)
-  const btns = [];
-  for (const g of ['M', 'F']) {
-    for (const c of CLASSES) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'cs-sprite';
-      b.dataset.act = 'hero-class';
-      b.dataset.class = c.id;
-      b.dataset.gender = g;
-      b.setAttribute('aria-label', `${c.name} ${g === 'F' ? '여성' : '남성'}`);
-      b.innerHTML = `<img src="${SPRITE_SRC(c.id, g)}" alt="" draggable="false"><span class="cs-sprite-tag">${c.icon} ${c.name}${g === 'F' ? ' ♀' : ' ♂'}</span>`;
-      els.stage.appendChild(b);
-      btns.push(b);
-    }
-  }
-
-  bindDelegatedTap(els.stage, '.cs-sprite', (e, b) => {
+  // 직업 4종 버튼 — 선택한 직업만 SET_HERO_CLASS 로 보낸다(성별은 별도 토글).
+  bindDelegatedTap(els.classes, '.cs-class', (e, b) => {
     deps.dispatch({ type: 'SET_HERO_CLASS', value: b.dataset.class });
-    deps.dispatch({ type: 'SET_HERO_GENDER', value: b.dataset.gender });
     deps.play?.('tap');
   });
+  // 성별 토글 ♂ 남성 / ♀ 여성 — SET_HERO_GENDER dispatch 유지.
+  els.gbtns.forEach((b) => bindTap(b, () => {
+    deps.dispatch({ type: 'SET_HERO_GENDER', value: b.dataset.gender });
+    deps.play?.('tap');
+  }));
+
   els.input.addEventListener('input', () => {
     const v = els.input.value.replace(/[<>]/g, '').trim().slice(0, 12);
     deps.dispatch({ type: 'SET_HERO_NAME', value: v || '아셀' });
@@ -149,14 +148,30 @@ export function initCharSelect(d) {
     if (e.key === 'Escape' && els.trailer && !els.trailer.hidden) hideTrailer();
   });
 
-  // 상태 구독 — TITLE이 아니면 오버레이 숨김, 선택 변경 시 강조 갱신
+  // 상태 구독 — TITLE이 아니면 오버레이 숨김, 선택 변경 시 일러스트·강조 갱신
   if (typeof deps.subscribe === 'function') deps.subscribe(() => sync());
   sync();
+  // 나머지 7종 일러스트는 트레일러가 뜨는 동안 미리 받아 직업/성별 전환이 즉시 이뤄지게 한다.
+  setTimeout(preloadHeroes, 700);
   // 첫 진입이면 트레일러 자동 재생
   let seen = false;
   try { seen = localStorage.getItem(TRAILER_KEY) === '1'; } catch (e) { seen = false; }
   if (!seen) setTimeout(() => showTrailer(), 420);
   return { sync, showTrailer, hideTrailer };
+}
+
+function preloadHeroes() {
+  if (preloaded || typeof Image !== 'function') return;
+  preloaded = true;
+  for (const c of CLASSES) {
+    for (const g of ['M', 'F']) {
+      const src = HERO_SRC(c.id, g);
+      if (src === curHeroSrc) continue;
+      const im = new Image();
+      im.decoding = 'async';
+      im.src = src;
+    }
+  }
 }
 
 function dispatch() { return deps.getState(); }
@@ -184,17 +199,51 @@ function sync() {
   updateSelection(st);
   if (wasHidden || !shown) { shown = true; startLoop(); }
 }
+
+/* 선택한 고해상도 일러스트를 A/B 두 층으로 교차 페이드한다. */
+function setHero(cls, g) {
+  const src = HERO_SRC(cls, g);
+  if (src === curHeroSrc) return;
+  curHeroSrc = src;
+  const c = CLASSES.find((x) => x.id === cls) || CLASSES[0];
+  const altText = `${c.name} ${g === 'F' ? '여성' : '남성'} 일러스트`;
+  const token = ++heroToken;
+  const next = frontImg === els.imgA ? els.imgB : els.imgA;
+  const prev = frontImg;
+  const swap = () => {
+    if (token !== heroToken || !next) return;
+    next.alt = altText;
+    next.classList.add('is-on');
+    if (prev && prev !== next) { prev.classList.remove('is-on'); prev.alt = ''; }
+    frontImg = next;
+    if (els.stage) els.stage.setAttribute('data-hero', `${cls}:${g}`);
+  };
+  next.alt = '';
+  next.src = src;
+  if (next.decode) next.decode().then(swap).catch(swap);
+  else if (next.complete && next.naturalWidth > 0) swap();
+  else { next.addEventListener('load', swap, { once: true }); next.addEventListener('error', swap, { once: true }); }
+}
+
 function updateSelection(st) {
   const cls = (st.rpg && st.rpg.heroClass) || 'warrior';
   const g = (st.rpg && st.rpg.heroGender) || 'M';
-  for (const b of els.stage.querySelectorAll('.cs-sprite')) {
-    const on = b.dataset.class === cls && b.dataset.gender === g;
-    b.classList.toggle('is-selected', on);
-    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  for (const b of els.cbtns) {
+    const on = b.dataset.class === cls;
+    b.classList.toggle('is-on', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
   }
+  for (const b of els.gbtns) {
+    const on = b.dataset.gender === g;
+    b.classList.toggle('is-on', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+  }
+  setHero(cls, g);
   const c = CLASSES.find((x) => x.id === cls) || CLASSES[0];
   if (els.name) els.name.textContent = `${c.icon} ${c.name} · ${g === 'F' ? '여성' : '남성'} — ${c.role}`;
   if (els.desc) els.desc.textContent = c.desc;
+  if (els.badge) els.badge.textContent = `${c.icon} ${c.name}`;
+  if (els.gtag) els.gtag.textContent = g === 'F' ? '♀ 여성' : '♂ 남성';
   if (els.input && document.activeElement !== els.input) els.input.value = (st.rpg && st.rpg.heroName) || '아셀';
 }
 
@@ -213,8 +262,14 @@ function hideTrailer() {
   try { localStorage.setItem(TRAILER_KEY, '1'); } catch (e) { /* noop */ }
 }
 
-/* ── 모닥불 캔버스 배경(고품질 다크 2D) ── */
-function startLoop() { if (raf) return; t0 = performance.now(); const tick = (now) => { raf = requestAnimationFrame(tick); draw(now - t0); }; raf = requestAnimationFrame(tick); }
+/* ── 모닥불 캔버스 배경(고품질 다크 2D) + 앞층 불씨/화로 광휘 ── */
+function startLoop() {
+  if (raf) return;
+  t0 = performance.now();
+  if (prefersReducedMotion()) { draw(0); return; } // 모션 최소화 — 정적 한 프레임만
+  const tick = (now) => { raf = requestAnimationFrame(tick); draw(now - t0); };
+  raf = requestAnimationFrame(tick);
+}
 function stopLoop() { if (raf) cancelAnimationFrame(raf); raf = 0; }
 
 function draw(ms) {
@@ -284,11 +339,44 @@ function draw(ms) {
     c.bezierCurveTo(x - ww * 0.9, fy + 8, x - ww, fy - hh * 0.35, x, fy - hh);
     c.fill();
   }
-  // 불씨
+  // 불씨 — 캐릭터 양옆으로도 흩날리게 넓게 퍼뜨린다
+  const spread = Math.min(w * 0.42, 520);
   for (let i = 0; i < 26; i += 1) {
     const life = ((t * 0.4 + i * 0.137) % 1);
-    const x = fx + Math.sin(i * 12.3 + t) * (18 + life * 60), y = fy - life * h * 0.42;
+    const x = fx + Math.sin(i * 12.3 + t) * (18 + life * spread), y = fy - life * h * 0.42;
     c.fillStyle = `rgba(255,${140 + (i % 3) * 30},60,${(1 - life) * 0.85})`;
     c.beginPath(); c.arc(x, y, 1.4 + (i % 3) * 0.6, 0, Math.PI * 2); c.fill();
   }
+  drawForeground(ms, w, h, dpr, t);
+}
+
+/* 앞층 — 캐릭터 위로 떠오르는 불씨와 화로 광휘의 미세한 깜빡임(2.5D 깊이감) */
+function drawForeground(ms, w, h, dpr, t) {
+  const fx = els.fx;
+  if (!fx) return;
+  if (fx.width !== Math.round(w * dpr) || fx.height !== Math.round(h * dpr)) { fx.width = Math.round(w * dpr); fx.height = Math.round(h * dpr); }
+  const c = fx.getContext('2d');
+  if (!c) return;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, w, h);
+  const flick = 0.5 + 0.5 * Math.sin(t * 7.3) * Math.sin(t * 3.1 + 1.2);
+  const cx = w * 0.5, cy = h * 1.02;
+  const glow = c.createRadialGradient(cx, cy, 10, cx, cy, Math.min(w * 0.62, h * 0.98));
+  glow.addColorStop(0, `rgba(255,150,64,${0.15 + 0.08 * flick})`);
+  glow.addColorStop(0.45, `rgba(255,106,30,${0.05 + 0.03 * flick})`);
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  c.globalCompositeOperation = 'lighter';
+  c.fillStyle = glow; c.fillRect(0, 0, w, h);
+  const span = Math.min(w * 0.88, 1120);
+  for (let i = 0; i < 34; i += 1) {
+    const life = ((t * (0.11 + (i % 5) * 0.012) + i * 0.137) % 1);
+    const seed = ((i * 2654435761) % 1000) / 1000 - 0.5;
+    const sway = Math.sin(i * 12.3 + t * 0.9) * (10 + life * 42);
+    const x = cx + seed * span * (0.35 + life * 0.65) + sway;
+    const y = cy - life * h * 0.94;
+    const a = Math.max(0, (1 - life) * 0.55 * (0.6 + 0.4 * Math.sin(t * 5 + i)));
+    c.fillStyle = `rgba(255,${150 + (i % 3) * 28},${70 + (i % 4) * 20},${a})`;
+    c.beginPath(); c.arc(x, y, 0.9 + (i % 4) * 0.45, 0, Math.PI * 2); c.fill();
+  }
+  c.globalCompositeOperation = 'source-over';
 }
