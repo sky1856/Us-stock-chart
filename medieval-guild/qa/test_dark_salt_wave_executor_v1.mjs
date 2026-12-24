@@ -146,6 +146,49 @@ export async function runQA(){
  const f=fixture(),e=createIntegrationWaveExecutor(manifest,f.host,{partitions,timeoutMs:30000});
  const r=await e.run();check('normal run terminal unchanged',r.status==='applied-isolated'&&e.inspect().phase==='settled'&&!e.cancel()&&await e.drain()===r);
  }
+ {
+ const f=fixture(),begin=f.host.begin;
+ f.host.begin=async r=>{const tx=await begin(r);if(r.id==='base')tx.stage=()=>{const until=Date.now()+30;while(Date.now()<until){}return true;};return tx;};
+ const e=createIntegrationWaveExecutor(manifest,f.host,{partitions,timeoutMs:5}),r=await e.run(),drain=await e.drain();
+ check('sync blocked deadline detected',r.stopKind==='timeout'&&r.status==='execution-hold');
+ check('sync blocked no subsequent commit',!f.events.some(x=>x.startsWith('commit:'))&&f.installed.size===0);
+ check('sync drain correlation',r.attemptId===drain.attemptId&&r.attemptId===e.inspect().attemptId);
+ }
+ {
+ let tick=0;const f=fixture(),begin=f.host.begin;
+ f.host.begin=async r=>{const tx=await begin(r);if(r.id==='base')tx.stage=async()=>{for(let i=0;i<20;i++){await Promise.resolve();tick++;}return true;};return tx;};
+ const e=createIntegrationWaveExecutor(manifest,f.host,{partitions,timeoutMs:5,now:()=>tick}),r=await e.run();await e.drain();
+ check('microtask starvation deadline',r.stopKind==='timeout'&&!f.events.some(x=>x.startsWith('commit:')));
+ }
+ {
+ let tick=0;const f=fixture(),read=f.host.inventory;
+ f.host.inventory=()=>{const v=read();if(f.installed.has('base'))tick=20;return v;};
+ const e=createIntegrationWaveExecutor(manifest,f.host,{partitions,timeoutMs:5,now:()=>tick}),r=await e.run(),drain=await e.drain();
+ check('confirm boundary timeout',r.stopKind==='timeout'&&drain.status==='replan-required'&&f.installed.size===0);
+ check('confirm timeout no subsequent commit',!f.events.includes('commit:peer')&&!f.events.includes('begin:child'));
+ }
+ {
+ let tick=0;const f=fixture(),e=createIntegrationWaveExecutor(manifest,f.host,{partitions,timeoutMs:5,now:()=>tick});
+ const p=e.run();tick=10;const r=await p;await e.drain();
+ check('untouched timeout nonsticky',r.status==='stopped-before-start'&&!r.hostTouched&&r.incident===null&&!f.events.length);
+ const e2=createIntegrationWaveExecutor(manifest,f.host,{partitions});const r2=await e2.run();
+ check('new host attempt eligible and distinct',r2.status==='applied-isolated'&&r2.attemptId!==r.attemptId);
+ }
+ {
+ const f=fixture(),e=createIntegrationWaveExecutor(manifest,f.host,{partitions});
+ const p=e.run();e.cancel();const r=await p,drain=await e.drain();
+ check('untouched cancel nonsticky',r.status==='stopped-before-start'&&!r.hostTouched&&r.incident===null&&!r.drainRequired&&r.attemptId===drain.attemptId);
+ }
+ {
+ let tick=10;const f=fixture(),begin=f.host.begin;
+ f.host.begin=async r=>{const tx=await begin(r);tick=9;return tx;};
+ const e=createIntegrationWaveExecutor(manifest,f.host,{partitions,timeoutMs:5,now:()=>tick}),r=await e.run();await e.drain();
+ check('clock regression fail closed',r.stopKind==='timeout'&&r.error==='execution clock invalid'&&!f.events.some(x=>x.startsWith('commit:')));
+ }
+ {
+ const f=fixture(),e=createIntegrationWaveExecutor(manifest,f.host,{partitions,now:()=>NaN});
+ const r=await e.run();await e.drain();check('invalid clock before host blocked',r.status==='stopped-before-start'&&!r.hostTouched&&!f.events.length);
+ }
  return n;
 }
 console.log('Dark Salt wave executor QA: '+await runQA()+' PASS');
