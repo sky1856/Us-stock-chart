@@ -2384,8 +2384,8 @@ export function createDungeon(canvas, opts = {}) {
     const hole = new THREE.Mesh(new THREE.PlaneGeometry(w, h), dark);
     hole.position.set(0, h / 2, 0);
     g.add(hole);
-    // 반원 아치 + 첨두
-    const arc = new THREE.Mesh(new THREE.TorusGeometry(w / 2, 0.16, 6, 18, Math.PI), frame);
+    // 반원 아치 + 첨두 — v92 아트 디렉션: 반원 곡선은 36각 스무스(기둥·창살 사각 칼각은 그대로 유지)
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(w / 2, 0.16, 8, 36, Math.PI), frame);
     arc.position.set(0, h, 0.02);
     g.add(arc);
     // 기둥
@@ -2507,7 +2507,7 @@ export function createDungeon(canvas, opts = {}) {
         const r1 = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.25, 36), ringMat); r1.rotation.x = -Math.PI / 2; portalGroup.add(r1);
         portalRing = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.72, 24), ringMat); portalRing.rotation.x = -Math.PI / 2; portalRing.position.y = 0.03; portalGroup.add(portalRing);
         const beamMat = new THREE.MeshBasicMaterial({ map: TEX.beam, color: 0x7fd4ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-        portalBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.05, 7, 14, 1, true), beamMat); portalBeam.position.y = 3.5; portalGroup.add(portalBeam);
+        portalBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.05, 7, 24, 1, true), beamMat); portalBeam.position.y = 3.5; portalGroup.add(portalBeam);
         const pl = new THREE.PointLight(0x59c8ff, 0, 10, 1.8); pl.position.y = 1.8; portalGroup.add(pl); portalGroup.userData.light = pl;
         floorGroup.add(portalGroup);
       }
@@ -2610,23 +2610,28 @@ export function createDungeon(canvas, opts = {}) {
     // 화로·기둥 장애물
     const pillarMat = rm(new THREE.MeshStandardMaterial({ color: theme === 'abyss' ? 0x2b221f : 0x555049, roughness: 0.88, metalness: 0.06 }));
     // Batch 3 — 거점 마을은 리모델링된 자체 건물·시설을 쓰므로 일반 기둥 자리표시자를 세우지 않는다.
+    // v92 아트 디렉션(박지훈 님 2026-12-24) — 「필요한 각만 살리고 라운드 필요한 부분은 부드럽게」
+    //   · 부드럽게: 원통 기둥 몸통·화롯대는 24~28각 CylinderGeometry(스무스 노멀 기본)로 실루엣만 올린다.
+    //   · 각 유지: 사각 받침·기둥머리(BoxGeometry)와 석조 모서리는 손대지 않는다.
+    //   · 성능: 새 메시 없이 기존 지오메트리의 분할 수만 바꾸므로 드로우콜 증가 0.
+    const SMOOTH_CYL_SEG = 28;   // 원통 기둥 몸통(기존 8각)
+    const SMOOTH_BOWL_SEG = 24;  // 화롯대·무쇠 화로(기존 8~10각)
     if (theme !== 'village') for (const ob of obstacles) {
       if (theme === 'abyss') {
         // 큰 화롯대
-        addCyl(ob.r * 0.62, ob.r * 0.4, 1.3, pillarMat, ob.x, 0.65, ob.z, 8);
-        addCyl(ob.r * 1.06, ob.r * 0.62, 0.42, MAT.boneIron, ob.x, 1.5, ob.z, 10);
-        const coals = new THREE.Mesh(new THREE.SphereGeometry(ob.r * 0.82, 10, 6), MAT.lavaHot);
+        addCyl(ob.r * 0.62, ob.r * 0.4, 1.3, pillarMat, ob.x, 0.65, ob.z, SMOOTH_BOWL_SEG);
+        addCyl(ob.r * 1.06, ob.r * 0.62, 0.42, MAT.boneIron, ob.x, 1.5, ob.z, SMOOTH_BOWL_SEG);
+        const coals = new THREE.Mesh(new THREE.SphereGeometry(ob.r * 0.82, 14, 8), MAT.lavaHot);
         coals.scale.y = 0.42; coals.position.set(ob.x, 1.7, ob.z);
         floorGroup.add(coals);
         makeFlameSprite(ob.x, 2.55, ob.z, 1.7);
         addTorch(ob.x, 2.8, ob.z, 2.2, 12);
       } else {
-        const pil = addCyl(ob.r * 0.86, ob.r, 5.0, pillarMat, ob.x, 2.5, ob.z, 10);
-        pil.rotation.y = Math.PI / 8;
+        // 기둥 몸통만 28각 스무스 실루엣 — 받침·기둥머리 사각 블록은 칼각 그대로
+        const pil = addCyl(ob.r * 0.86, ob.r, 5.0, pillarMat, ob.x, 2.5, ob.z, SMOOTH_CYL_SEG);
+        pil.rotation.y = 0.4;
         addBox(ob.r * 2.5, 0.42, ob.r * 2.5, pillarMat, ob.x, 0.21, ob.z);
         addBox(ob.r * 2.5, 0.42, ob.r * 2.5, pillarMat, ob.x, 5.05, ob.z);
-        pil.rotation.y = 0.4;
-        pil.geometry = new THREE.CylinderGeometry(ob.r * 0.86, ob.r, 5.0, 8);
       }
     }
 
@@ -2654,9 +2659,9 @@ export function createDungeon(canvas, opts = {}) {
           floorGroup.add(skull);
         }
       }
-      // 큰 화로 2개 (남쪽 입구 옆)
+      // 큰 화로 2개 (남쪽 입구 옆) — 원통 화로는 20각 스무스(숯·불꽃은 그대로)
       for (const [fx2, fz2] of [[-4.2, bz - 1.6], [4.2, bz - 1.6]]) {
-        addCyl(0.42, 0.3, 0.95, MAT.boneIron, fx2, 0.48, fz2, 8);
+        addCyl(0.42, 0.3, 0.95, MAT.boneIron, fx2, 0.48, fz2, 20);
         const coals = new THREE.Mesh(new THREE.SphereGeometry(0.36, 8, 5), MAT.lavaHot);
         coals.scale.y = 0.4; coals.position.set(fx2, 0.98, fz2);
         floorGroup.add(coals);
@@ -2684,14 +2689,14 @@ export function createDungeon(canvas, opts = {}) {
         d.scale.set(1, vrange(0.6, 1), 1);
         floorGroup.add(d);
       }
-      // 중앙 제단 화로
+      // 중앙 제단 화로 — 원통 화로는 24각 스무스
       for (const [fx2, fz2] of [[0, 0]]) {
-        addCyl(0.55, 0.4, 0.9, MAT.boneIron, fx2, 0.45, fz2, 8);
+        addCyl(0.55, 0.4, 0.9, MAT.boneIron, fx2, 0.45, fz2, 24);
         makeFlameSprite(fx2, 1.45, fz2, 1.2);
         addTorch(fx2, 1.7, fz2, 1.8, 11);
       }
       for (const [fx2, fz2] of [[-bx + 2.2, -bz + 2], [bx - 2.2, -bz + 2]]) {
-        addCyl(0.42, 0.3, 0.95, MAT.boneIron, fx2, 0.48, fz2, 8);
+        addCyl(0.42, 0.3, 0.95, MAT.boneIron, fx2, 0.48, fz2, 20);
         makeFlameSprite(fx2, 1.5, fz2, 1.05);
       }
     } else if (theme === 'abyss') {
@@ -2719,8 +2724,9 @@ export function createDungeon(canvas, opts = {}) {
       addBox(5.2, 1.2, 1.9, propMat, 0, 0.6, -bz + 1.4);
       addBox(6.4, 0.4, 2.5, propDark, 0, 1.3, -bz + 1.4);
       for (const sx of [-2.4, 2.4]) {
-        addCyl(0.55, 0.7, 5.2, pillarMat, sx, 2.6, -bz + 1.2, 8);
-        const horn = new THREE.Mesh(new THREE.ConeGeometry(0.5, 2.6, 7), MAT.demonDark);
+        // 옥좌 기둥 원통 28각 · 뿔은 12각 곡면으로 — 제단 사각 블록의 각은 유지
+        addCyl(0.55, 0.7, 5.2, pillarMat, sx, 2.6, -bz + 1.2, SMOOTH_CYL_SEG);
+        const horn = new THREE.Mesh(new THREE.ConeGeometry(0.5, 2.6, 12), MAT.demonDark);
         horn.position.set(sx * 1.25, 5.2, -bz + 1.2); horn.rotation.z = sx > 0 ? -0.55 : 0.55;
         floorGroup.add(horn);
       }
@@ -3104,7 +3110,7 @@ export function createDungeon(canvas, opts = {}) {
       portalRing = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.72, 24), ringMat);
       portalRing.rotation.x = -Math.PI / 2; portalRing.position.y = 0.03; portalGroup.add(portalRing);
       const beamMat = new THREE.MeshBasicMaterial({ map: TEX.beam, color: 0x7fd4ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-      portalBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.05, 7, 14, 1, true), beamMat);
+      portalBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.05, 7, 24, 1, true), beamMat);
       portalBeam.position.y = 3.5; portalGroup.add(portalBeam);
       const pl = new THREE.PointLight(0x59c8ff, 0, 10, 1.8); pl.position.y = 1.8; portalGroup.add(pl);
       portalGroup.userData.light = pl;

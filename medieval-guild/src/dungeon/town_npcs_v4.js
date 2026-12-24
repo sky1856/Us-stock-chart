@@ -743,7 +743,8 @@ export function createChocoGoddess(opts = {}) {
   const ATLAS_R = ATLAS_W / ATLAS_ARC;
   const GODDESS_FIXED_DEG = 34.0;              // 여신의 고정 월드 정면 방위(도) — 카메라 방위가 이 각도일 때 정면 셀 k=0 을 보여 준다
   const atlasHolder = new THREE.Group(); atlasHolder.name = 'Choco_Atlas_Holder'; root.add(atlasHolder);
-  const atlasArcGeo = new THREE.CylinderGeometry(ATLAS_R, ATLAS_R, ATLAS_H, 12, 1, true, -ATLAS_ARC / 2, ATLAS_ARC);
+  // v92 — 앞면 호(≈50°)를 12분할 → 24분할로: 원통 곡면 아치가 저해상도 실루엣으로 보이지 않게 스무스
+  const atlasArcGeo = new THREE.CylinderGeometry(ATLAS_R, ATLAS_R, ATLAS_H, 24, 1, true, -ATLAS_ARC / 2, ATLAS_ARC);
   {
     // 원통 곡면 음영(중앙 밝음 → 가장자리 어두움) + 상단 약간 밝게·하단 살짝 가라앉게를 버텍스 컬러로 구워 '종이 스티커' 느낌을 없앤다
     const ap = atlasArcGeo.attributes.position, auv = atlasArcGeo.attributes.uv, acnt = ap.count;
@@ -759,7 +760,7 @@ export function createChocoGoddess(opts = {}) {
   }
   const atlasMat = new THREE.MeshBasicMaterial({ name: 'choco_atlas_arc', transparent: true, alphaTest: 0.05, depthWrite: true, side: THREE.FrontSide, vertexColors: true, color: 0xf3e2d4, opacity: 1.0 });
   atlasMat.userData.ownMaterial = true;
-  const atlas = { loaded: false, failed: false, disposed: false, url: ATLAS_URL, tex: null, texSize: 0, mesh: null, geo: atlasArcGeo, mat: atlasMat, k: -1, deg: 0, targetDeg: 0, smoothDeg: 0, relDeg: 0, camAzDeg: GODDESS_FIXED_DEG, cells: 36, grid: ATLAS_GRID, step: ATLAS_STEP, tris: 24, arcDeg: Math.round(ATLAS_ARC * 180 / Math.PI), height: ATLAS_H };
+  const atlas = { loaded: false, failed: false, disposed: false, url: ATLAS_URL, tex: null, texSize: 0, mesh: null, geo: atlasArcGeo, mat: atlasMat, k: -1, deg: 0, targetDeg: 0, smoothDeg: 0, relDeg: 0, camAzDeg: GODDESS_FIXED_DEG, cells: 36, grid: ATLAS_GRID, step: ATLAS_STEP, tris: 48, arcDeg: Math.round(ATLAS_ARC * 180 / Math.PI), height: ATLAS_H };
 
   // ── 발밑 진한 접지 그림자(Contact Shadow) + 은은한 금빛·연분홍 바닥 오라(기존 룬 아우라 링과 함께) ──
   const contactTex = ownedCanvasTexture(radialGlowCanvas(128, [[0, 'rgba(0,0,0,0.95)'], [0.40, 'rgba(0,0,0,0.66)'], [0.76, 'rgba(0,0,0,0.20)'], [1, 'rgba(0,0,0,0)']]), true);

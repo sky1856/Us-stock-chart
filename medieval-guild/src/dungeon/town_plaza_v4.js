@@ -798,11 +798,12 @@ export function createGoddessShrine(opts = {}) {
   const DAIS = 0.40;
   const pa = new PartAssembler(mats);
 
-  /* ① 2단 대리석 팔각 단상 (반지름 3.55 / 2.80 · 높이 0.40) */
-  pa.add('mDark', place(G_cyl(3.78, 3.82, 0.07, 24, { tile: 1.6 }), 0, 0.035, 0), '성소 단상 기초 띠');
-  pa.add('mA2', place(G_cyl(3.48, 3.66, 0.20, 24, { tile: 1.6 }), 0, 0.135, 0), '성소 단상 1단(대리석)');
-  pa.add('mA', place(G_cyl(2.74, 2.92, 0.20, 24, { tile: 1.5 }), 0, 0.30, 0), '성소 단상 2단(대리석)');
-  pa.add('mA2', place(G_cyl(2.46, 2.46, 0.02, 24, { tile: 1.5 }), 0, 0.405, 0), '성소 상판');
+  /* ① 2단 대리석 팔각 단상 (반지름 3.55 / 2.80 · 높이 0.40)
+     v92 아트 디렉션 — 원형 단상은 48각 스무스 실루엣으로(기존 24각). 단상 1단→2단→상판의 석재 단차와 황동 테두리, 모서리 각은 그대로 유지. */
+  pa.add('mDark', place(G_cyl(3.78, 3.82, 0.07, 48, { tile: 1.6, keepRes: true }), 0, 0.035, 0), '성소 단상 기초 띠');
+  pa.add('mA2', place(G_cyl(3.48, 3.66, 0.20, 48, { tile: 1.6, keepRes: true }), 0, 0.135, 0), '성소 단상 1단(대리석)');
+  pa.add('mA', place(G_cyl(2.74, 2.92, 0.20, 48, { tile: 1.5, keepRes: true }), 0, 0.30, 0), '성소 단상 2단(대리석)');
+  pa.add('mA2', place(G_cyl(2.46, 2.46, 0.02, 48, { tile: 1.5, keepRes: true }), 0, 0.405, 0), '성소 상판');
   pa.add('mBrass', place(G_torus(3.54, 0.030, 6, 64), 0, 0.238, 0, Math.PI / 2), '1단 황동 테두리');
   pa.add('mBrass', place(G_torus(2.78, 0.026, 6, 56), 0, 0.404, 0, Math.PI / 2), '2단 황동 테두리');
   // 룬 인레이 링 2겹(상판, polar 매핑)
@@ -823,9 +824,10 @@ export function createGoddessShrine(opts = {}) {
   const colAngles = [-70, -24, 24, 70].map(function (d) { return BACK_AZ + d * Math.PI / 180; });
   for (let i = 0; i < colAngles.length; i++) {
     const a = colAngles[i], cx = Math.sin(a) * COL_R, cz = Math.cos(a) * COL_R;
+    // v92 — 기둥 몸통 원통 20각 스무스(기존 10각) · 황동 띠 28분할. 주춧돌·기둥머리 사각 대좌의 각은 유지.
     pa.add('mDark', place(G_box(0.48, 0.16, 0.48, { tile: 0.8 }), cx, DAIS + 0.08, cz, 0, a, 0), '기둥 주춧돌');
-    pa.add('mA', place(G_cyl(0.175, 0.215, COL_H, 10, { tile: 1.2, keepRes: true }), cx, DAIS + COL_H / 2 + 0.08, cz, 0, a, 0), '성소 기둥 몸통');
-    pa.add('mBrass', place(G_torus(0.20, 0.022, 6, 18), cx, DAIS + 0.26, cz, Math.PI / 2), '기둥 밑 황동 띠');
+    pa.add('mA', place(G_cyl(0.175, 0.215, COL_H, 20, { tile: 1.2, keepRes: true }), cx, DAIS + COL_H / 2 + 0.08, cz, 0, a, 0), '성소 기둥 몸통');
+    pa.add('mBrass', place(G_torus(0.20, 0.022, 6, 28), cx, DAIS + 0.26, cz, Math.PI / 2), '기둥 밑 황동 띠');
     pa.add('mA2', place(G_box(0.44, 0.16, 0.44, { tile: 0.8 }), cx, DAIS + COL_H + 0.10, cz, 0, a, 0), '기둥 머리 대좌');
     pa.add('mDark', place(G_box(0.54, 0.09, 0.54, { tile: 0.8 }), cx, DAIS + COL_H + 0.21, cz, 0, a, 0), '기둥 머리 상판');
   }
@@ -834,12 +836,13 @@ export function createGoddessShrine(opts = {}) {
     const pts = [];
     const a0 = BACK_AZ - 84 * Math.PI / 180, a1 = BACK_AZ + 84 * Math.PI / 180;
     for (let i = 0; i <= 16; i++) { const a = lerp(a0, a1, i / 16); pts.push([Math.sin(a) * COL_R, COL_TOP + 0.42, Math.cos(a) * COL_R]); }
-    pa.add('mA', G_tube(pts, 0.105, { closed: false, seg: 26, rad: 6, uTile: 10, vTile: 1 }), '성소 아치 상인방');
+    // v92 — 반원 아치 상인방·아래 띠의 원형 관을 40/34분할(관 둘레 8/7)로 스무스
+    pa.add('mA', G_tube(pts, 0.105, { closed: false, seg: 40, rad: 8, uTile: 10, vTile: 1 }), '성소 아치 상인방');
     const pts2 = pts.map(function (p) { return [p[0] * 1.03, p[1] - 0.25, p[2] * 1.03]; });
-    pa.add('mDark', G_tube(pts2, 0.055, { closed: false, seg: 22, rad: 5, uTile: 8, vTile: 0.6 }), '성소 아치 아래 띠');
+    pa.add('mDark', G_tube(pts2, 0.055, { closed: false, seg: 34, rad: 7, uTile: 8, vTile: 0.6 }), '성소 아치 아래 띠');
     const ex = Math.sin(BACK_AZ) * COL_R, ez = Math.cos(BACK_AZ) * COL_R;
     pa.add('mBrass', place(G_ico(0.17, 0), ex, COL_TOP + 0.68, ez, 0, 0, 0, 0.85, 1.35, 0.5), '성소 아치 정수리 보석');
-    pa.add('mRune', place(G_cyl(0.21, 0.21, 0.05, 16), ex, COL_TOP + 0.60, ez, 0, BACK_AZ, 0), '성소 아치 정수리 룬 원판');
+    pa.add('mRune', place(G_cyl(0.21, 0.21, 0.05, 28), ex, COL_TOP + 0.60, ez, 0, BACK_AZ, 0), '성소 아치 정수리 룬 원판');
   }
   pa.build(group, { prefix: 'Shrine', castShadow: false, receiveShadow: false });
 
@@ -854,11 +857,12 @@ export function createGoddessShrine(opts = {}) {
   const coalGeos = [];
   for (let bi = 0; bi < brazierPos.length; bi++) {
     const bp = brazierPos[bi];
-    ba.add('mDark', place(G_cyl(0.21, 0.29, 0.10, 8, { tile: 0.5 }), bp.x, DAIS + 0.05, bp.z), '화로 받침');
-    ba.add('mBrass', place(G_cyl(0.075, 0.115, 0.78, 8, { tile: 0.5 }), bp.x, DAIS + 0.49, bp.z), '화로 기둥');
-    ba.add('mBrass', place(G_lathe([[0.10, 0.0], [0.29, 0.06], [0.36, 0.20], [0.335, 0.26]], 10, { tile: 0.4 }), bp.x, DAIS + 0.86, bp.z), '화로 황금 바리');
-    ba.add('mBrass', place(G_torus(0.345, 0.022, 5, 16), bp.x, DAIS + 1.115, bp.z, Math.PI / 2), '화로 테두리');
-    ba.add('mIron', place(G_cyl(0.25, 0.25, 0.04, 10, { tile: 0.4 }), bp.x, DAIS + 1.10, bp.z), '화로 숯 받침');
+    // v92 — 황금 화로 바리·받침·테두리는 16~28각 스무스(기존 8~16각)
+    ba.add('mDark', place(G_cyl(0.21, 0.29, 0.10, 16, { tile: 0.5 }), bp.x, DAIS + 0.05, bp.z), '화로 받침');
+    ba.add('mBrass', place(G_cyl(0.075, 0.115, 0.78, 16, { tile: 0.5 }), bp.x, DAIS + 0.49, bp.z), '화로 기둥');
+    ba.add('mBrass', place(G_lathe([[0.10, 0.0], [0.29, 0.06], [0.36, 0.20], [0.335, 0.26]], 20, { tile: 0.4 }), bp.x, DAIS + 0.86, bp.z), '화로 황금 바리');
+    ba.add('mBrass', place(G_torus(0.345, 0.022, 6, 28), bp.x, DAIS + 1.115, bp.z, Math.PI / 2), '화로 테두리');
+    ba.add('mIron', place(G_cyl(0.25, 0.25, 0.04, 20, { tile: 0.4 }), bp.x, DAIS + 1.10, bp.z), '화로 숯 받침');
     for (let i = 0; i < 9; i++) {
       const a = rng() * TAU, rr = Math.sqrt(rng()) * 0.17;
       const g = G_ico(0.045 + rng() * 0.03, 1); g.scale(1.2, 0.72, 1.1);
