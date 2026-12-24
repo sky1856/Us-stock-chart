@@ -1,4 +1,4 @@
-import {createDarkSaltEngine} from '../src/dungeon/dark_salt_engine_integration_v1.mjs';
+import {createDarkSaltEngine,acquireIntegrationWaveLease} from '../src/dungeon/dark_salt_engine_integration_v1.mjs';
 export async function runQA(){
 const build='1726e28156336dd65506a0f94a3666cbdef9724b';
 const row=(id,extra={})=>({id,version:'1.0.0',layer:1,dependsOn:[],conflicts:[],capabilities:[],hostApi:'host_api',apiVersion:'1.0.0',approved:true,defaultOff:false,requiresDevice:false,...extra});
@@ -116,5 +116,17 @@ for(const [name,extra,opts,reason] of [['approval',{approved:false},{},'unapprov
  const r=await createDarkSaltEngine(m,f.host).run();check('external installed fact cannot lift prior hold',r.rows[0].status==='hold'&&r.rows[0].reason==='quarantined');
 }
 
+{
+ const f=fixture(['base']),m=manifest([row('base')]),e=createDarkSaltEngine(m,f.host);
+ const a=acquireIntegrationWaveLease(f.host);
+ check('wave lease acquired',a.ok&&acquireIntegrationWaveLease(f.host).reason==='host-busy');
+ const blocked=await Promise.allSettled([e.run(),e.plan()]);
+ check('lease excludes serial read and write',blocked.every(x=>x.status==='rejected')&&!f.events.length);
+ check('lease release one shot',a.release()&&!a.release()&&!a.hold());
+ const b=acquireIntegrationWaveLease(f.host);
+ check('stale lease cannot release current',b.ok&&!a.release()&&acquireIntegrationWaveLease(f.host).reason==='host-busy');
+ check('wave hold sticky',b.hold()&&b.release()&&acquireIntegrationWaveLease(f.host).reason==='host-reconciliation');
+ check('serial respects wave hold',(await e.run()).rows[0].status==='hold'&&!f.events.length);
+}
 return n;}
 console.log('Dark Salt Engine integration QA: '+await runQA()+' PASS');
