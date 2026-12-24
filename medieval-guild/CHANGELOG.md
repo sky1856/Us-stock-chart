@@ -6,7 +6,7 @@
 
 ## v91 — 2026-12-24 · 태그 `darksalt-v91`
 
-**캐시 버전**: `main.js?v=91` · **릴리스 PR**: [#RELEASE_PR](https://github.com/sky1856/Us-stock-chart/pull/RELEASE_PR) (`choco/release-v91`) · **기준선**: `main` `ca448cc` (v90 `98c521f` 이후 병합분)
+**캐시 버전**: `main.js?v=91` · **릴리스 PR**: [#675](https://github.com/sky1856/Us-stock-chart/pull/675) (`choco/release-v91`) · **기준선**: `main` `ca448cc` (v90 `98c521f` 이후 병합분)
 
 ### 핵심 변경 — `?v=90` 이후 병합 4건 (DOT 검수 PASS)
 
