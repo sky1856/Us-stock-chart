@@ -623,6 +623,8 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       if (!applied) {
         postfx.skipped += 1;
         postfx.reason = (res && res.reason) || 'host-not-applied';
+        // A failed host transaction is not evidence that the previous state remains applied.
+        postfx.lastSignature = ''; postfx.lastApplied = null;
         return null;
       }
       postfx.lastSignature = sig;

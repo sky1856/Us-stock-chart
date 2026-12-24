@@ -660,8 +660,23 @@ export function createLdrFxaaPipeline(renderer, opts) {
       if (rt) rt.setSize(w, h);
       if (mat) mat.uniforms.uResolution.value.set(1 / w, 1 / h);
     },
-    setGrade(g) { if (mat) mat.uniforms.uGrade.value = clamp(+g || 0, 0, 1); },
-    setFxaa(v) { if (mat) mat.uniforms.uFxaa.value = v ? 1 : 0; },
+    getPostFxState() {
+      if (!handle.active || !mat || !mat.uniforms.uFxaa || !mat.uniforms.uGrade) return null;
+      const fxaa = mat.uniforms.uFxaa.value, grade = mat.uniforms.uGrade.value;
+      return (fxaa === 0 || fxaa === 1) && Number.isFinite(grade) ? { fxaa: fxaa === 1, grade } : null;
+    },
+    setGrade(g) {
+      if (!handle.active || !mat || !mat.uniforms.uGrade) return false;
+      const value = clamp(+g || 0, 0, 1);
+      mat.uniforms.uGrade.value = value;
+      return mat.uniforms.uGrade.value === value;
+    },
+    setFxaa(v) {
+      if (!handle.active || !mat || !mat.uniforms.uFxaa) return false;
+      const value = v ? 1 : 0;
+      mat.uniforms.uFxaa.value = value;
+      return mat.uniforms.uFxaa.value === value;
+    },
     /** 장면→LDR RT→(ACES+sRGB+FXAA+그레이드) 화면. 예외 시 active=false 후 false 반환(호출부 직접 렌더 폴백) */
     render(exposure) {
       if (!handle.active) return false;
