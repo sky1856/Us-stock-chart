@@ -1127,10 +1127,10 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       return false;
     }
     function allow(stage) {
-      if (stats.truncated) return false;
       const v = now();
       if (!Number.isFinite(v) || !Number.isFinite(start) || v < last) return stop('clock');
       last = v; stats.elapsedMs = v - start;
+      if (stats.truncated) return false;
       if (stats.elapsedMs >= T.prewarmScanMs) return stop(stage + '-time');
       return true;
     }
@@ -1140,7 +1140,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       stats[key]++;
       return true;
     }
-    return { allow, unit, stop, snapshot: () => ({ ...stats, budgetMs: T.prewarmScanMs }) };
+    return { allow, unit, stop, snapshot: () => { allow('finish'); return { ...stats, budgetMs: T.prewarmScanMs }; } };
   }
 
   /** 층 구축 직후 — 씬 재질을 변형 서명으로 묶어 «대표 1개»만 프리워밍 큐에 넣는다. */
@@ -1214,9 +1214,10 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       if (!traverseOk || !budget.allow('scan')) return finishScanAbort();
       const lightSig = 'L' + lightCounts.total + ':' + lightCounts.dir + ',' + lightCounts.hemi + ',' + lightCounts.point + ',' + lightCounts.spot + ',' + lightCounts.ambient + ',' + lightCounts.rect + (envPresent ? ',env1' : ',env0');
       const jobs = []; const jobToMaterial = new Map(); const sigByJobId = new Map();
-      let candidateLimit = false;
+      let candidateLimit = false, signatureLimit = false;
       for (let i = 0; i < mats.length; i += 1) {
         if (jobs.length >= T.prewarmMaxCandidates) { candidateLimit = true; break; }
+        if (i >= T.prewarmMaxSignatureAttempts) { signatureLimit = true; break; }
         if (!budget.unit('signature', 'signatureAttempts', T.prewarmMaxSignatureAttempts)) break;
         const m = mats[i];
         const u = usageByMat.get(m) || null;
@@ -1237,7 +1238,8 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
           ok: true, theme: theme || null, requested: 0, planned: 0, avoided: 0, unshared: 0,
           enqueued: 0, confirmed: prewarm.confirmed, inflight: prewarm.inflight.length, rejected: 0, failed: prewarm.failed, retried: 0,
           skippedPlanned: prewarm.skippedPlanned, skippedInflight: prewarm.skippedInflight, reps: Object.freeze([]),
-          ...budget.snapshot(), candidateLimit,
+          ...budget.snapshot(), candidateLimit, signatureLimit,
+          coverage: 'bounded-subset', retryPolicy: 'no-auto-resume',
         });
         return prewarm.last;
       }
@@ -1277,7 +1279,8 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         ok: true, theme: theme || null, requested: plan.requested, planned: plan.planned, avoided: plan.avoided,
         unshared: plan.unshared, enqueued, confirmed: prewarm.confirmed, inflight: prewarm.inflight.length,
         rejected, failed: prewarm.failed, retried, skippedPlanned: prewarm.skippedPlanned, skippedInflight: prewarm.skippedInflight,
-        reps: Object.freeze(reps), ...budget.snapshot(), candidateLimit,
+        reps: Object.freeze(reps), ...budget.snapshot(), candidateLimit, signatureLimit,
+          coverage: 'bounded-subset', retryPolicy: 'no-auto-resume',
       });
       return prewarm.last;
     } catch (e) {
