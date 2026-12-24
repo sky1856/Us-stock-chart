@@ -720,6 +720,7 @@ window.addEventListener('unhandledrejection', function(e) {
   }
 
   const loader = new THREE.GLTFLoader();
+  const dlDoneLogged = {};
   function loadModel(key) {
     const def = MODELS.find((d) => d.key === key) || MODELS[0];
     if (modelCache[key]) { mountModel(key); return; }
@@ -732,10 +733,14 @@ window.addEventListener('unhandledrejection', function(e) {
         (gltf) => { modelCache[key] = gltf; mountModel(key); },
         (ev) => {
           if (ev && ev.lengthComputable && ev.total > 0) {
+            // GitHub Pages gzip 이면 loaded(해제 후 바이트)가 total(압축 크기)보다 커서 100%가 반복 이벤트로 온다 → 진단 로그는 1회만
             const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
-            setProgress(pct, '모델 내려받는 중… ' + pct + '% (' + mb(ev.loaded) + ' / ' + mb(ev.total) + ' MB)');
-            if (pct >= 100) window.__showDiag('4b) 다운로드 100% (' + mb(ev.loaded) + ' MB) — 파싱 중…');
-          } else if (ev && ev.loaded) {
+            if (!dlDoneLogged[key]) setProgress(pct, '모델 내려받는 중… ' + pct + '% (' + mb(ev.loaded) + ' / ' + mb(ev.total) + ' MB)');
+            if (pct >= 100 && !dlDoneLogged[key]) {
+              dlDoneLogged[key] = true;
+              window.__showDiag('4b) 다운로드 100% (' + mb(ev.loaded) + ' MB) — 파싱 중…');
+            }
+          } else if (ev && ev.loaded && !dlDoneLogged[key]) {
             loadStatus.textContent = '모델 내려받는 중… ' + mb(ev.loaded) + ' MB';
           }
         },
