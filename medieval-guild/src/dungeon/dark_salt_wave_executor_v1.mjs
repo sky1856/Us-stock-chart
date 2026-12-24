@@ -67,16 +67,16 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
     }
     // Every preparation settles before any commit or rollback starts.
     await Promise.all(recs.map(prepare));
-    let problem=recs.find(r=>!r.prepared)?.failure??null;
+    let problem=recs.find(r=>!r.prepared)?.failure??null, committing=null, sharedFailure=false;
     if(problem===null){
      try{
       await assertState(before);
       for(const r of recs){
-       r.stage='commit';if(await r.tx.commit()!==true)throw Error('commit not acknowledged:'+r.id);
+       committing=r;r.stage='commit';if(await r.tx.commit()!==true)throw Error('commit not acknowledged:'+r.id);
        r.committed=true;working.set(r.id,modules.get(r.id).version);
        r.stage='confirm';await assertState(working);
       }
-     }catch(e){problem=err(e);}
+     }catch(e){problem=err(e);if(committing)committing.failure=problem;else sharedFailure=true;}
     }
     if(problem!==null){
      let clean=true;
@@ -85,7 +85,13 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
       try{if(!r.tx||typeof r.tx.rollback!=='function'||await r.tx.rollback()!==true)clean=false;}catch{clean=false;}
      }
      try{await assertState(before);}catch{clean=false;}
-     for(const r of recs){const row=rows.find(x=>x.id===r.id);row.status=clean?'failed-rolled-back':'failed-quarantined';row.reason=r.failure!==null?r.stage:'wave-aborted';}
+     for(const r of recs){
+      const row=rows.find(x=>x.id===r.id);
+      const stage=r.failure!==null?r.stage:sharedFailure?'wave-inventory':'wave-aborted';
+      const reason=(r.failure!==null?r.failure:sharedFailure?problem:'peer failure; wave rolled back')||'empty exception';
+      row.status=clean?'failed-rolled-back':'failed-quarantined';row.reason=stage;
+      row.failure=Object.freeze({key:m.build+':'+r.id+':'+modules.get(r.id).version+':'+stage,stage,reason,rollbackOk:clean});
+     }
      for(const row of rows)if(row.status==='candidate'){row.status='hold';row.reason=clean?'replan-required':'rollback-failed';}
      waves.push({index:wave.index,mode:wave.mode,ids:wave.ids,status:clean?'rolled-back':'quarantined',error:problem});
      return report(clean?'replan-required':'cleanup-hold',rows,waves,problem);
