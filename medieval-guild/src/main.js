@@ -253,6 +253,22 @@ async function main() {
     get dungeon() { return getDungeonEngine(); },
   };
 
+  // Dark Muse v4.2.3 본편 배선 후보 — 동적 import 1지점, 실패 격리.
+  // 기본 비활성(inert). ?darkmuse=1 명시 옵트인에서만 cap 256으로 ready.
+  // 활성화 확대·기본 ON 전환은 DOT+ASTRA 검수 후 CHOCO 머지 판단.
+  import('./rpg/dark_muse_runtime_wiring_v49.js').then((dm) => {
+    try {
+      const owner = dm.createOwnerToken('dark-muse-runtime-wiring').token;
+      const enabled = new URLSearchParams(location.search).get('darkmuse') === '1';
+      const wiring = dm.createDarkMuseRuntimeWiring({
+        markInstanceNeedsUpdate: (handle) => { handle.instanceMatrix.needsUpdate = true; },
+        log: (msg) => console.info('[dark-muse]', msg),
+      }, { enabled, cap: enabled ? 256 : 0, owner });
+      window.__SW.darkMuseWiring = wiring;
+      window.__SW.darkMuseOwner = owner;
+    } catch { /* fail-closed: 게임은 다크뮤즈 없이 계속 */ }
+  }).catch(() => { /* fail-closed */ });
+
   // 실기기 검증(Device QA) 옵트인 훅 — ?devqa=1 일 때만 로드(기본 OFF · 실패해도 게임 무영향).
   if (new URLSearchParams(location.search).get('devqa') === '1') {
     import('./dungeon/device_qa_hook_v1.js').then((m) => {
