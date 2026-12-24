@@ -111,7 +111,7 @@ def start_game(pg, base):
     pg.wait_for_timeout(900)
     pg.evaluate("() => { const t=document.getElementById('trailerSkip'); if (t) t.click(); }")
     pg.wait_for_timeout(450)
-    pg.evaluate("() => { const b=document.querySelector('.cs-sprite[data-class=warrior][data-gender=M]'); if (b) b.click(); const s=document.getElementById('csStart'); if (s) s.click(); }")
+    pg.evaluate("() => { const c=document.querySelector('.cs-class[data-class=warrior]'); if(c) c.click(); const g=document.querySelector('.cs-gbtn[data-gender=M]'); if(g) g.click(); const s=document.getElementById('csStart'); if (s) s.click(); }")
     pg.wait_for_timeout(2200)
     skip_overlays(pg)
     pg.wait_for_timeout(900)

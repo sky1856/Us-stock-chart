@@ -105,7 +105,7 @@ def boot(pg, url):
         pass
     pg.evaluate("""() => { const n=document.getElementById('csNew'); if(n && !document.getElementById('csBranch').hidden) n.click(); }""")
     pg.wait_for_timeout(300)
-    pg.evaluate("document.querySelector('.cs-sprite[data-class=warrior][data-gender=M]').click()")
+    pg.evaluate("(() => { const c=document.querySelector('.cs-class[data-class=warrior]'); if(c) c.click(); const g=document.querySelector('.cs-gbtn[data-gender=M]'); if(g) g.click(); })()")
     pg.wait_for_timeout(200)
     pg.evaluate("document.getElementById('csStart').click()")
     pg.wait_for_function("window.__SW.dungeon && window.__SW.dungeon.debug && window.__SW.dungeon.debug().active === true", timeout=150000)

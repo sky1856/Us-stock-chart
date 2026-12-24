@@ -79,7 +79,7 @@ def boot(pg, base):
         pg.wait_for_timeout(600)
         freeze(pg)
     else:
-        sj(pg, "() => { document.querySelector('.cs-sprite[data-class=warrior][data-gender=M]')?.click(); }")
+        sj(pg, "() => { document.querySelector('.cs-class[data-class=warrior]')?.click(); document.querySelector('.cs-gbtn[data-gender=M]')?.click(); }")
         sj(pg, "() => { const i=document.getElementById('csNameInput'); if(i){ i.value='아셀'; i.dispatchEvent(new Event('input',{bubbles:true})); } }")
         sj(pg, "document.getElementById('csStart').click()")
         pg.wait_for_timeout(250)

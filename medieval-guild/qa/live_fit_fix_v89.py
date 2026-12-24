@@ -74,7 +74,7 @@ def boot(pg, url):
     pg.wait_for_timeout(800)
     pg.evaluate("() => { const b=document.getElementById('trailerSkip'); if(b) b.click(); }")
     pg.wait_for_timeout(300)
-    pg.evaluate("() => { const s=document.querySelector('.cs-sprite[data-class=warrior][data-gender=M]'); if(s) s.click(); }")
+    pg.evaluate("() => { const c=document.querySelector('.cs-class[data-class=warrior]'); if(c) c.click(); const g=document.querySelector('.cs-gbtn[data-gender=M]'); if(g) g.click(); }")
     pg.wait_for_timeout(200)
     pg.evaluate("() => { const b=document.getElementById('csStart'); if(b) b.click(); }")
     pg.wait_for_timeout(2200)
