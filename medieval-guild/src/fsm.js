@@ -1281,6 +1281,8 @@ export function can(state, intent, ctx) {
       const dg = Dungeon.dungeonOf(state);
       const inst = Dungeon.findInstance(dg, String(intent.uid || ''));
       if (!inst) return { ok: false, reason: '보유하지 않은 심연 장비입니다.' };
+      // #660 — catalog 미등록(구세이브 잔존) 장비는 상태를 건드리지 않고 거부한다.
+      if (!Dungeon.gearOfInstance(inst)) return { ok: false, reason: '알 수 없는 장비입니다 — 장착할 수 없습니다.' };
       return { ok: true };
     }
     case 'DUNGEON_UNEQUIP': {
@@ -1293,6 +1295,8 @@ export function can(state, intent, ctx) {
       const dg = Dungeon.dungeonOf(state);
       const inst = Dungeon.findInstance(dg, String(intent.uid || ''));
       if (!inst) return { ok: false, reason: '보유하지 않은 심연 장비입니다.' };
+      // #660 — catalog 미등록(구세이브 잔존) 장비는 상태를 건드리지 않고 거부한다.
+      if (!Dungeon.gearOfInstance(inst)) return { ok: false, reason: '알 수 없는 장비입니다 — 분해할 수 없습니다.' };
       if (Dungeon.isEquippedUid(dg, inst.uid)) return { ok: false, reason: '장착 중인 장비는 먼저 해제하세요.' };
       return { ok: true };
     }
@@ -1528,6 +1532,10 @@ export function can(state, intent, ctx) {
       if (!inVillageOrHub(state)) return { ok: false, reason: '마을에서만 타운 포탈로 복귀할 수 있습니다.' };
       const pb = state.rpg && state.rpg.guild && state.rpg.guild.portalBelt;
       if (!pb || !pb.portal || pb.portal.status !== 'returned') return { ok: false, reason: '돌아갈 타운 포탈이 없습니다.' };
+      // #661 — 진행 중인 원정이 없거나 포탈의 원정 ID와 다르면 포탈을 소모하지 않고 거부한다.
+      const run = activeRunOf(state);
+      if (!run) return { ok: false, reason: '진행 중인 심연 원정이 없어 타운 포탈로 돌아갈 수 없습니다.' };
+      if (String(run.id) !== String(pb.portal.dungeonId)) return { ok: false, reason: '다른 원정의 타운 포탈입니다.' };
       return { ok: true };
     }
     case 'GUILD_DIFFICULTY_SET': {
@@ -2386,6 +2394,8 @@ export function reduce(state, intent, ctx) {
       const dg = ensureDungeon(s);
       const inst = Dungeon.findInstance(dg, String(intent.uid));
       const g = Dungeon.gearOfInstance(inst);
+      // #660 — 공통 catalog guard(can과 동일). 미등록 장비는 원본 상태 무변경 거부.
+      if (!inst || !g) return { ok: false, reason: '알 수 없는 장비입니다 — 장착할 수 없습니다.', state };
       dg.equipped[g.slot] = inst.uid;
       effects.push({ type: 'SFX', id: 'paper' });
       // Batch 6 — 온보딩 튜토리얼 1/3 → 2/3 (첫 장착)
@@ -2410,6 +2420,8 @@ export function reduce(state, intent, ctx) {
       const dg = ensureDungeon(s);
       const inst = Dungeon.findInstance(dg, String(intent.uid));
       const g = Dungeon.gearOfInstance(inst);
+      // #660 — 공통 catalog guard(can과 동일). 미등록 장비는 원본 상태 무변경 거부.
+      if (!inst || !g) return { ok: false, reason: '알 수 없는 장비입니다 — 분해할 수 없습니다.', state };
       const val = Dungeon.salvageValue(g);
       // 뮤즈 alchemy_craft.dismantle — 등급별 연금술·대장간 재료도 함께 나온다(구세이브 안전).
       const dis = Dungeon.MUSE.AlchemyCraft.dismantle(dg.materials, { grade: g.grade });
@@ -3160,6 +3172,9 @@ export function reduce(state, intent, ctx) {
       const g = guildOf(s);
       const TB = Dungeon.MUSE.TownPortalBelt;
       const run = dg.activeRun;
+      // #661 — 무효 포탈 재입장 가드(can과 동일). activeRun 없음/ID 불일치 시 포탈 소모 없이 원본 무변경.
+      if (!run) return { ok: false, reason: '진행 중인 심연 원정이 없어 타운 포탈로 돌아갈 수 없습니다.', state };
+      if (!g.portalBelt || !g.portalBelt.portal || String(run.id) !== String(g.portalBelt.portal.dungeonId)) return { ok: false, reason: '다른 원정의 타운 포탈입니다.', state };
       const turn = g.expeditionClock;
       const res = TB.reenterDungeon(g.portalBelt, { portalId: intent.portalId || undefined, turn });
       if (!res.ok) { s.rpg.guild = g; return { ok: false, reason: res.reason === 'portal_expired' ? '타운 포탈이 만료되었습니다.' : '타운 포탈로 다시 들어갈 수 없습니다.', state }; }
@@ -3498,11 +3513,12 @@ export function reduce(state, intent, ctx) {
       const dg = ensureDungeon(s);
       const gg = guildOf(s);
       const dropId = String(intent.dropId || '');
-      const box = (gg.b6.lootBox || []).find((d) => d.dropId === dropId);
       const res = GuildModules.Batch6.b6LootTake(gg, dropId, String(intent.method || 'manual_pickup'));
       s.rpg.guild = gg;
+      // #659 — 이미 소비된 dropId(duplicate)는 지급하지 않는다. box fallback으로 재지급하지 않는다.
       if (!res.ok) return { ok: false, reason: res.reason === 'already_consumed' ? '이미 획득한 드롭입니다.' : '드롭을 획득할 수 없습니다.', state };
-      const d = res.entry || box;
+      if (res.duplicate) return { ok: false, reason: '이미 획득한 드롭입니다.', state };
+      const d = res.entry;
       let got = '';
       if (d && d.kind === 'rune') {
         const rid = GuildModules.Batch6.LOOT_RUNE_TIER ? GuildModules.Batch6.LOOT_RUNE_TIER[d.detail] : null;

@@ -889,6 +889,8 @@ export function b6LootForKill(guild, { killId, rank, act, magicFind }) {
 export function b6LootTake(guild, dropId, method) {
   const res = LootMod.consumeDrop(clone(guild.b6.loot), { dropId: String(dropId), method: method || 'manual_pickup' });
   if (!res.ok) return res;
+  // #659 — 이미 소비된 dropId는 지급 근거(entry) 없이 그대로 돌려준다(재지급·box fallback 금지).
+  if (res.duplicate) return { ...res, entry: null };
   guild.b6.loot = clone(res.state);
   const box = [...(guild.b6.lootBox || [])];
   const i = box.findIndex((d) => d.dropId === dropId);

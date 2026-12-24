@@ -336,6 +336,7 @@ function render(report, autoplay) {
     badge.className = `badge ${row.status}`;
     badge.textContent = row.statusLabel;
     td.append(badge);
+    body.append(tr);
   }
 }
 
