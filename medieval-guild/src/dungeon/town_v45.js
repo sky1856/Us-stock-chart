@@ -22,6 +22,8 @@ import {
 import { makeArdenPBRMat, ardenTile, createArdenTrees, loadArdenPBR, createFarMountainRange } from './town_v48_arden_kit.js';
 // v4.8.3 (?v=79) — 아트 폴리시: 절차 이끼 블렌딩(추가 드로우콜 0) · GPU 풀 1드로우콜 · 모서리 곡률 림
 import { buildMossMask, patchMossBlend, createCornerRimUniforms, patchCornerSoft, createTownGrass, setActiveTownMoss } from './town_art_polish_v48.js';
+// v91 — 마을 '따뜻한 휴식 공간' 기준표(잔디 피복·따뜻한 톤) — 던전 테마 무변경
+import * as VillageMeadow91 from './village_meadow_v91.js';
 
 /* ── v4.9 뉴 트리스트람 비율 기준표(시안) ─────────────────────────────
    《디아블로 3》 뉴 트리스트람(IMG_3595) 비율 참고:
@@ -33,11 +35,14 @@ import { buildMossMask, patchMossBlend, createCornerRimUniforms, patchCornerSoft
 export const TOWN_TRISTRAM_V49 = Object.freeze({
   heroHeightM: 2.0,
   eavesMinM: 5.0, eavesMaxM: 6.0,
-  keyLight: Object.freeze({ color: 0xffbe7a, intensity: 1.8, target: Object.freeze([0, 1.2, 0]), dir: Object.freeze([-0.58, 0.34, -0.74]) }),
-  ambient: Object.freeze({ color: 0x5e6b92, intensity: 0.80 }),
-  hemi: Object.freeze({ sky: 0x9db0d8, ground: 0x453b46, intensity: 0.72 }),
-  moon: Object.freeze({ color: 0xa8b8ea, intensity: 0.62 }),
-  floorFill: 0.28
+  // v91 — 마을은 따뜻한 휴식 공간(던전은 다크판타지 그대로): 노을 키라이트는 유지하고 주변광·달빛·바닥광·안개를
+  //   차가운 회청색 → 따뜻한 황혼·모닥불 호박빛으로 가볍게 기울인다(기준표: village_meadow_v91.js · 마을 전용).
+  keyLight: VillageMeadow91.VILLAGE_WARM_THEME.keySun,
+  ambient: VillageMeadow91.VILLAGE_WARM_THEME.ambient,
+  hemi: VillageMeadow91.VILLAGE_WARM_THEME.hemi,
+  moon: VillageMeadow91.VILLAGE_WARM_THEME.moon,
+  floorFill: VillageMeadow91.VILLAGE_WARM_THEME.floorFill.intensity,
+  floorFillColor: VillageMeadow91.VILLAGE_WARM_THEME.floorFill.color
 });
 
 /* ── 마을 배치 기준표(v4.5) — rules.js VILLAGE_FACILITIES·VILLAGE.obstacles 와 같은 수치 ──
@@ -167,6 +172,8 @@ function tristramMudMaskCanvas(w, h, seed) {
   const med = fbmField(S, { cells: 9, oct: 4, gain: 0.52, seed: sd + 2 });
   const fine = fbmField(S, { cells: 38, oct: 3, gain: 0.55, seed: sd + 3 });
   const AX = 0.497, AY = 0.495;
+  // v91 — 잔디 피복(villageLawnCoverage)을 빼낼 마스크 좌표계: §1b TownV49_Mud 평면(46×34 · 중심 0.4,0.4)와 동일
+  const MW = 46, MD = 34, CX = 0.4, CZ = 0.4;
   let i = 0;
   for (let y = 0; y < H; y++) {
     const vv = y / (H - 1), sy = Math.min(S - 1, Math.floor(vv * S));
@@ -174,7 +181,12 @@ function tristramMudMaskCanvas(w, h, seed) {
       const uu = x / (W - 1), sx = Math.min(S - 1, Math.floor(uu * S));
       const kf = sy * S + sx, m = med[kf], f = fine[kf];
       const rr = Math.sqrt(Math.pow((uu - 0.5) / AX, 2) + Math.pow((vv - 0.5) / AY, 2)) + (m - 0.5) * 0.14 + (f - 0.5) * 0.05;
-      const a = 1 - smooth(0.70, 0.98, rr);
+      const aBase = 1 - smooth(0.70, 0.98, rr);
+      // v91 — 마을 = 따뜻한 휴식 공간: 잔디 피복 구역은 흙 마스크를 덜어내 아래 스플랫 잔디(TownV48_Ground)를 드러낸다.
+      //   성소 판석 고리·판석 앞마당/길·흙길·모닥불·건물 밑·물 안은 coverage 0 이므로 흙·판석 그대로.
+      const wx = (CX - MW / 2) + uu * MW, wz = (CZ - MD / 2) + vv * MD;
+      const lawn = VillageMeadow91.villageLawnCoverage(wx, wz, TOWN_V45_LAYOUT);
+      const a = aBase * (1 - lawn * 0.94);
       const val = Math.round(clamp(a, 0, 1) * 255);
       d[i] = val; d[i + 1] = val; d[i + 2] = val; d[i + 3] = 255; i += 4;
     }
@@ -520,9 +532,9 @@ export function createLargeTown(opts = {}) {
   const glowGoldMat = ownSpriteMat({ name: 'v48_glowGold', map: glowTex, color: 0xffcd8c, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   const glowBlueMat = ownSpriteMat({ name: 'v48_glowBlue', map: glowTex, color: 0x86c8ff, transparent: true, opacity: 0.30, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   const glowForgeMat = ownSpriteMat({ name: 'v48_glowForge', map: glowTex, color: 0xff9a4e, transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  const hazeMat = ownSpriteMat({ name: 'v48_haze', map: glowTex, color: 0xa8cce8, transparent: true, opacity: 0.085, depthWrite: false, toneMapped: false });
+  const hazeMat = ownSpriteMat({ name: 'v48_haze', map: glowTex, color: 0xd8b594, transparent: true, opacity: 0.085, depthWrite: false, toneMapped: false });
   const smokeTex = ownedCanvasTexture(smokePuffCanvas(128, 133), true);
-  const smokeMat = ownSpriteMat({ name: 'v48_smoke', map: smokeTex, color: 0x9aa4b8, transparent: true, opacity: 0.30, depthWrite: false });
+  const smokeMat = ownSpriteMat({ name: 'v48_smoke', map: smokeTex, color: 0xb0a294, transparent: true, opacity: 0.30, depthWrite: false });
 
   const stat = { tris: 0, verts: 0, meshes: 0 };
   function buildInto(pa, grp, prefix, shadowOff) { const st = pa.build(grp, { prefix: prefix, castShadow: !shadowOff, receiveShadow: !shadowOff }); stat.tris += st.tris; stat.verts += st.verts; stat.meshes += st.meshes; return st; }
@@ -546,10 +558,11 @@ export function createLargeTown(opts = {}) {
       const n2 = 0.5 + 0.5 * Math.sin(lx * 0.37 + lz * 0.29 + 1.3);
       const m = clamp(0.42 + 0.26 * n1 + 0.12 * n2, 0, 0.86);
       // 잔디·이끼는 푸른 초록, 마른 흙 패치 쪽은 따뜻하게
-      cols[i * 3] = m * (0.94 + 0.10 * n2); cols[i * 3 + 1] = m * 1.0; cols[i * 3 + 2] = m * (0.82 + 0.12 * n1);
+      // v91 — 마을=따뜻한 휴식 공간: 대지도 따뜻한 올리브·황혼 톤으로(저채도 유지)
+      cols[i * 3] = m * (1.02 + 0.08 * n2); cols[i * 3 + 1] = m * 1.0; cols[i * 3 + 2] = m * (0.78 + 0.10 * n1);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-    const gMat = makeArdenPBRMat('v48_ground', 'forest_floor_leaves', { color: 0x6b7864, roughness: 0.95, metalness: 0.0, normalScale: 1.0, vertexColors: true, envMapIntensity: 0.10 }, pending);
+    const gMat = makeArdenPBRMat('v48_ground', 'forest_floor_leaves', { color: 0x777158, roughness: 0.95, metalness: 0.0, normalScale: 1.0, vertexColors: true, envMapIntensity: 0.10 }, pending);
     // v4.8.3 — 절차 이끼 블렌딩(나무 뿌리·성벽 밑·건물 뒤뜰 흙바닥에 은은한 올리브 이끼)
     if (!_noMoss) patchMossBlend(gMat, { texture: mossMask.texture, bounds: mossMask.bounds, rootInv: 1 / 1.5, strength: 0.9, tint: [0.92, 1.04, 0.60], mossColor: [0.085, 0.125, 0.034] });
     groundMatRef = gMat;
@@ -581,7 +594,7 @@ export function createLargeTown(opts = {}) {
     mload.wrapS = mload.wrapT = THREE.ClampToEdgeWrapping;
     mload.repeat.set(1 / tu, 1 / tv);
     const mMat = makeArdenPBRMat('v49_tristramMud', 'ground_mud_gravel', {
-      color: 0x423c35, roughness: 0.93, metalness: 0.0, normalScale: 1.05, vertexColors: true,
+      color: 0x4c3d30, roughness: 0.93, metalness: 0.0, normalScale: 1.05, vertexColors: true,
       transparent: true, depthWrite: false, alphaMap: mload, envMapIntensity: 0.16,
       polygonOffset: true, polygonOffsetFactor: -0.5, polygonOffsetUnits: -1
     }, pending);
@@ -604,14 +617,15 @@ export function createLargeTown(opts = {}) {
       const n1 = 0.5 + 0.5 * Math.sin(lx * 0.21 + lz * 0.13) * Math.cos(lz * 0.17 - lx * 0.07);
       const n2 = 0.5 + 0.5 * Math.sin(lx * 0.55 - lz * 0.47 + 0.8);
       const m = clamp(0.66 + 0.22 * n1 + 0.10 * n2, 0, 0.98);
-      cols[i * 3] = m * 0.96; cols[i * 3 + 1] = m * 1.0; cols[i * 3 + 2] = m * 1.05; // 차가운 젖은 청회색
+      // v91 — 판석도 차가운 청회색 → 따뜻한 황혼 석재(마을=따뜻한 휴식 공간)
+      cols[i * 3] = m * 1.03; cols[i * 3 + 1] = m * 1.0; cols[i * 3 + 2] = m * 0.90;
     }
     geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
     const maskTex = ownedCanvasTexture(useTristram ? tristramSlabMaskCanvas(512, 384, 4911) : ardenPlazaMaskCanvas(512, 384, 4701), false);
     maskTex.wrapS = maskTex.wrapT = THREE.ClampToEdgeWrapping;
     maskTex.repeat.set(1 / tu, 1 / tv);
     const sMat = makeArdenPBRMat('v48_plazaSlab', 'stone_slab_wet', {
-      color: useTristram ? 0x4a5360 : 0x6f7a89, roughness: useTristram ? 0.62 : 0.58, metalness: 0.03, normalScale: 1.25, vertexColors: true,
+      color: useTristram ? 0x5f5649 : 0x6f6a60, roughness: useTristram ? 0.62 : 0.58, metalness: 0.03, normalScale: 1.25, vertexColors: true,
       transparent: true, depthWrite: false, alphaMap: maskTex, envMapIntensity: useTristram ? 0.24 : 0.30,
       polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2
     }, pending);
@@ -641,7 +655,7 @@ export function createLargeTown(opts = {}) {
     for (let v = 0; v < 2; v++) {
       const pTex = ownedCanvasTexture(wetPuddleCanvas(256, 4801 + v * 733, v), true);
       pTex.wrapS = pTex.wrapT = THREE.ClampToEdgeWrapping;
-      const pm = ownBasic({ name: 'v48_puddle_' + v, map: pTex, transparent: true, opacity: 0.62, depthWrite: false, color: 0x626d7e });
+      const pm = ownBasic({ name: 'v48_puddle_' + v, map: pTex, transparent: true, opacity: 0.62, depthWrite: false, color: 0x6a6058 });
       pMats.push(pm);
     }
     const pa = new PartAssembler({ pA: pMats[0], pB: pMats[1] });
@@ -1698,12 +1712,14 @@ export function createLargeTown(opts = {}) {
   const state = { night: 1 };
   let disposed = false;
   let sceneRef = null;
-  // v4.8.1 — 맑은 푸른 하늘(V47_SKY_PALETTES) 정합: 칙칙한 남색 안개 → 지평선의 밝은 푸른 안개
-  const FOG_COLOR = 0x9fd0ec, FOG_DENSITY = 0.0024, BG_COLOR = 0x7fc0ec;
+  // v91 — 마을=따뜻한 휴식 공간: 푸른 안개·하늘 → 따뜻한 노을·황혼(기준표 village_meadow_v91.js). 모든 값은 마을 전용(다른 테마는 dungeon3d 가 재설정).
+  const FOG_COLOR = VillageMeadow91.VILLAGE_WARM_THEME.sceneFog.color, FOG_DENSITY = VillageMeadow91.VILLAGE_WARM_THEME.sceneFog.density;
+  const BG_COLOR = VillageMeadow91.VILLAGE_WARM_THEME.sceneBackground;
   // 어스름한 밤톤에 맞춘 웅덩이 물감 — dungeon3d 가 마을에 하드코딩으로 깔는 V47 물웅덩이(고정 5곳)를
   // 푸른 반사·포말만 줄여 어두운 젖은 석판으로 녹인다(모듈·uniform 은 그대로, 색·세기만 완만하게 조정).
   function lin(hex) { const r = ((hex >> 16) & 255) / 255, g = ((hex >> 8) & 255) / 255, b = (hex & 255) / 255; return [Math.pow(r, 2.2), Math.pow(g, 2.2), Math.pow(b, 2.2)]; }
-  const PUD_SHALLOW = lin(0x1e4444), PUD_DEEP = lin(0x03101a), PUD_SKY_H = lin(0x26415e), PUD_SKY_Z = lin(0x08172e), PUD_SKY_G = lin(0x05090c);
+  const PUD_ = VillageMeadow91.VILLAGE_WARM_THEME.puddles;
+  const PUD_SHALLOW = lin(PUD_.shallow), PUD_DEEP = lin(PUD_.deep), PUD_SKY_H = lin(PUD_.skyH), PUD_SKY_Z = lin(PUD_.skyZ), PUD_SKY_G = lin(PUD_.skyG);
   function tuneVillagePuddles() {
     let host = group.parent;
     if (!host) return;
@@ -1733,7 +1749,7 @@ export function createLargeTown(opts = {}) {
      마을은 dungeon3d 의 태양 그림자 라이트(dc48_sunLight)를 공유한다. 마을.update 는
      sunShadow.follow() 뒤에 불리므로, 그 라이트의 색·세기·방향(타겟=마을 중심)·섀도 프러스텀을
      여기서 다시 잡는다(다른 테마로 나가면 마을 update 가 멈춰 dungeon3d 값으로 돌아간다). */
-  const triL = { scanned: false, sun: null, amb: null, hemi: null, dirs: [], shadowTuned: false };
+  const triL = { scanned: false, sun: null, amb: null, hemi: null, moonLight: null, fillLight: null, dirs: [], shadowTuned: false };
   function scanTristramLights() {
     if (!sceneRef || triL.scanned) return;
     try {
@@ -1743,6 +1759,9 @@ export function createLargeTown(opts = {}) {
         if (o.isHemisphereLight) { triL.hemi = o; return; }
         if (o.isDirectionalLight) {
           if (o.name === 'dc48_sunLight') triL.sun = o;
+          // v91 — 따뜻한 달빛을 써도 매 프레임 분류가 흔들리지 않게 이름으로 식별한다(기존 색 분기는 폴백).
+          else if (o.name === 'dc_moonLight') triL.moonLight = o;
+          else if (o.name === 'dc_floorFill') triL.fillLight = o;
           else triL.dirs.push(o);
         }
       });
@@ -1780,6 +1799,8 @@ export function createLargeTown(opts = {}) {
         }
       } catch (e) { /* noop */ }
     }
+    if (triL.moonLight) { try { triL.moonLight.color.setHex(T.moon.color); triL.moonLight.intensity = T.moon.intensity; } catch (e) { /* noop */ } }
+    if (triL.fillLight) { try { if (T.floorFillColor) triL.fillLight.color.setHex(T.floorFillColor); triL.fillLight.intensity = T.floorFill; } catch (e) { /* noop */ } }
     for (let i = 0; i < triL.dirs.length; i++) {
       const l = triL.dirs[i];
       try {

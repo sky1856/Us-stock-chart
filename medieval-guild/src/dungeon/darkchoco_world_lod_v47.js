@@ -1084,8 +1084,10 @@ function normalizeCount(count, fallback, max) {
   return n;
 }
 
-/** 풀잎 알파컷아웃 DataTexture(RGBA · 128²) — 가운데 뿌리에서 부채꼴로 뻗은 블레이드 11장. DOM 불필요. */
-export function makeGrassBladeTexture(THREE, size) {
+/** 풀잎 알파컷아웃 DataTexture(RGBA · 128²) — 가운데 뿌리에서 부채꼴로 뻗은 블레이드 11장. DOM 불필요.
+ *  palette(선택) = [{ base:[r,g,b], tip:[r,g,b] }, …] 또는 [[r,g,b],[r,g,b]][…] — 블레이드별 색을 바꿔
+ *  마을 전용 '따뜻한 올리브·골든·마른 풀잎' 팔레트(village_meadow_v91.js)를 입힐 수 있다. 미지정 시 기존 기본 팔레트 그대로. */
+export function makeGrassBladeTexture(THREE, size, palette) {
   if (!THREE || typeof THREE.DataTexture !== 'function') return null;
   const S = isNum(size) ? clamp(Math.floor(size), 16, 256) : FOLIAGE_DEFAULTS.textureSize;
   const data = new Uint8Array(S * S * 4);
@@ -1103,6 +1105,17 @@ export function makeGrassBladeTexture(THREE, size) {
     [0.520, -0.18, 0.66, 0.034, [30, 60, 36], [114, 154, 78]],
     [0.455, 0.22, 0.52, 0.032, [32, 62, 38], [118, 158, 82]],
   ];
+  if (Array.isArray(palette) && palette.length > 0) {
+    const okRgb = (c) => Array.isArray(c) && c.length === 3 && isNum(c[0]) && isNum(c[1]) && isNum(c[2]);
+    for (let i = 0; i < blades.length; i += 1) {
+      const p = palette[i % palette.length];
+      const base = Array.isArray(p) ? p[0] : (p && typeof p === 'object' ? p.base : null);
+      const tip = Array.isArray(p) ? p[1] : (p && typeof p === 'object' ? p.tip : null);
+      if (!okRgb(base) || !okRgb(tip)) continue; // 잘못된 항목은 기본 팔레트 유지(fail-safe)
+      const bl = blades[i];
+      blades[i] = [bl[0], bl[1], bl[2], bl[3], [clamp(base[0], 0, 255), clamp(base[1], 0, 255), clamp(base[2], 0, 255)], [clamp(tip[0], 0, 255), clamp(tip[1], 0, 255), clamp(tip[2], 0, 255)]];
+    }
+  }
   for (let py = 0; py < S; py += 1) {
     const v = py / (S - 1);
     for (let b = 0; b < blades.length; b += 1) {
@@ -1337,8 +1350,8 @@ export function createWindDustParticles(THREE, options) {
  * 1드로우콜 토지 입체감 레이어 — 풀포기(InstancedMesh) + 이끼 바위(InstancedMesh) + 바람 먼지(Points).
  * opts = {
  *   area?: { minX, maxX, minZ, maxZ }, seed?,
- *   grass?: { instances?: [{x,z,scale?,rotY?,y?}], count?, area?, seed?, scaleMin?, scaleMax?, height?, width?,
- *             windSpeed?, windAmp?, alphaTest?, color?, textureSize? },
+ *   grass?: { instances?: [{x,z,scale?,rotY?,y?,color?}], count?, area?, seed?, scaleMin?, scaleMax?, height?, width?,
+ *             windSpeed?, windAmp?, alphaTest?, color?, textureSize?, bladePalette?, colorPalette?, colorVariance? },
  *   rock?:  { instances?, count?, area?, seed?, scaleMin?, scaleMax?, roughnessVar?, mossThreshold? },
  *   dust?:  { count?, area?, seed?, size?, opacity?, color?, minY?, maxY?, windX?, windZ?, bobAmp? } | false,
  *   castShadow?, receiveShadow?
@@ -1373,7 +1386,7 @@ export function createFoliageAndRockLayer(THREE, options) {
         const sc = isNum(it.scale) && it.scale > 0 ? clamp(it.scale, 0.02, 100) : 1;
         const ry = isNum(it.rotY) ? it.rotY : (isNum(it.rotationY) ? it.rotationY : 0);
         const y = isNum(it.y) ? it.y : 0;
-        out.push({ x: it.x, y, z: it.z, scale: sc, rotY: ry });
+        out.push({ x: it.x, y, z: it.z, scale: sc, rotY: ry, color: isNum(it.color) ? it.color : null });
       }
       return out;
     }
@@ -1417,7 +1430,7 @@ export function createFoliageAndRockLayer(THREE, options) {
     if (typeof group.name === 'string') group.name = 'darkchoco-foliage-rock-layer';
 
     /* ① 바람에 흔들리는 풀포기 — InstancedMesh 1콜 + onBeforeCompile vertex sway + 알파컷아웃 */
-    bladeTex = makeGrassBladeTexture(THREE, gOpt.textureSize);
+    bladeTex = makeGrassBladeTexture(THREE, gOpt.textureSize, gOpt.bladePalette);
     if (!bladeTex) throw new Error('grass texture failed');
     created.textures.push(bladeTex);
     const grassGeo = makeGrassTuftGeometry(THREE, grassHeight, grassWidth);
@@ -1481,6 +1494,23 @@ export function createFoliageAndRockLayer(THREE, options) {
       writeMatrix(gArr, i, it.x, it.y, it.z, it.rotY, it.scale, it.scale, it.scale);
     }
     grassMesh.instanceMatrix.needsUpdate = true;
+    // 인스턴스별 색조 변주(선택) — gOpt.colorPalette(hex 배열) 또는 인스턴스 it.color. 미지정 시 기존과 동일(무변화).
+    const gPalette = Array.isArray(gOpt.colorPalette) ? gOpt.colorPalette.filter((c) => isNum(c)) : null;
+    if ((gPalette && gPalette.length > 0 || grassList.some((it) => isNum(it.color))) && typeof grassMesh.setColorAt === 'function') {
+      const tmpGC = new THREE.Color();
+      const rndG = mulberry32(seed + 71);
+      const gVar = isNum(gOpt.colorVariance) ? clamp(gOpt.colorVariance, 0, 0.5) : 0.06;
+      for (let i = 0; i < grassList.length; i += 1) {
+        const it = grassList[i];
+        let hex = isNum(it.color) ? it.color : null;
+        if (hex === null && gPalette && gPalette.length > 0) hex = gPalette[Math.floor(rndG() * gPalette.length) % gPalette.length];
+        if (hex === null) hex = 0xffffff;
+        tmpGC.setHex(hex);
+        tmpGC.multiplyScalar(1 + (rndG() * 2 - 1) * gVar);
+        grassMesh.setColorAt(i, tmpGC);
+      }
+      if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
+    }
     group.add(grassMesh);
 
     /* ② 조약돌·이끼 낀 바위 조각 — InstancedMesh 1콜 + 정점 이끼색 + aRoughVar 러프니스 변조 + instanceColor */
