@@ -68,7 +68,7 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
     // Every preparation settles before any commit or rollback starts.
     await Promise.all(recs.map(prepare));
     let problem=recs.find(r=>!r.prepared)?.failure??null;
-    if(!problem){
+    if(problem===null){
      try{
       await assertState(before);
       for(const r of recs){
@@ -85,7 +85,7 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
       try{if(!r.tx||typeof r.tx.rollback!=='function'||await r.tx.rollback()!==true)clean=false;}catch{clean=false;}
      }
      try{await assertState(before);}catch{clean=false;}
-     for(const r of recs){const row=rows.find(x=>x.id===r.id);row.status=clean?'failed-rolled-back':'failed-quarantined';row.reason=r.failure?r.stage:'wave-aborted';}
+     for(const r of recs){const row=rows.find(x=>x.id===r.id);row.status=clean?'failed-rolled-back':'failed-quarantined';row.reason=r.failure!==null?r.stage:'wave-aborted';}
      for(const row of rows)if(row.status==='candidate'){row.status='hold';row.reason=clean?'replan-required':'rollback-failed';}
      waves.push({index:wave.index,mode:wave.mode,ids:wave.ids,status:clean?'rolled-back':'quarantined',error:problem});
      return report(clean?'replan-required':'cleanup-hold',rows,waves,problem);
