@@ -49,5 +49,41 @@ for(const [name,extraId,extraVersion,clean] of [
  check('descendant not begun',!f.events.includes('begin:child'));
 }
 
+
+{
+ const f=fixture(['base','child']),m=manifest(mods);
+ const a=createDarkSaltEngine(m,f.host),b=createDarkSaltEngine(m,f.host);
+ const rs=await Promise.allSettled([a.run(),b.run()]);
+ check('shared host concurrent run rejected',rs.filter(x=>x.status==='fulfilled').length===1&&rs.filter(x=>x.status==='rejected').length===1);
+ check('exactly one commit per requested module',f.events.filter(x=>x.startsWith('commit:')).length===2);
+ const again=await b.run();check('sequential same host idempotent',again.rows.filter(x=>x.id!=='peer').every(x=>x.status==='already-applied')&&f.events.filter(x=>x.startsWith('commit:')).length===2);
+}
+for(const mode of ['capability','api','request']){
+ const opts={caps:['webgl2'],apis:[{id:'host_api',version:'1.0.0'}]},requested=['base','child'];
+ const f=fixture(requested,opts),m=manifest([row('base'),row('child',{dependsOn:['base'],capabilities:['webgl2']})]),begin=f.host.begin;
+ f.host.begin=async r=>{const tx=await begin(r),commit=tx.commit;tx.commit=async()=>{const v=await commit();if(r.id==='base'){if(mode==='capability')opts.caps.length=0;if(mode==='api')opts.apis.length=0;if(mode==='request')requested.pop();}return v;};return tx;};
+ const e=createDarkSaltEngine(m,f.host),r=await e.run();
+ check(mode+' drift not successful',r.rows.find(x=>x.id==='base').status==='failed-quarantined'&&e.diagnostics().fatal);
+ check(mode+' blocks descendant',!f.events.includes('begin:child'));
+ const n=f.events.length;await createDarkSaltEngine(m,f.host).run();check(mode+' quarantine shared',f.events.length===n);
+}
+{
+ const f=fixture(['base'],{caps:['webgl2']}),m=manifest([row('base')]),begin=f.host.begin;let drift=false;
+ const read=f.host.inventory;f.host.inventory=async()=>{const v=await read();if(drift)v.capabilities=[];return v;};
+ f.host.begin=async r=>{const tx=await begin(r),verify=tx.verify;tx.verify=async()=>{const v=await verify();drift=true;return v;};return tx;};
+ const r=await createDarkSaltEngine(m,f.host).run();
+ check('precommit drift refuses commit',!f.events.includes('commit:base')&&r.rows[0].failure.stage==='precommit');
+}
+{
+ const f=fixture(['base'],{fail:'base',rollbackFail:'base'}),m=manifest([row('base')]);
+ await createDarkSaltEngine(m,f.host).run();const before=f.events.length;
+ const e=createDarkSaltEngine(m,f.host),r=await e.run();check('failed cleanup not bypassed by new instance',r.rows[0].status==='hold'&&e.diagnostics().fatal&&f.events.length===before);
+}
+{
+ const f=fixture(['base']),m=manifest([row('base')]),read=f.host.inventory;let reads=0;
+ f.host.inventory=async()=>{const v=await read();if(++reads===2)v.requested=[];return v;};
+ const e=createDarkSaltEngine(m,f.host),r=await e.run();check('preflight drift no begin',!f.events.length&&r.rows[0].reason==='inventory-drift'&&e.diagnostics().fatal);
+}
+
 return n;}
 console.log('Dark Salt Engine integration QA: '+await runQA()+' PASS');
