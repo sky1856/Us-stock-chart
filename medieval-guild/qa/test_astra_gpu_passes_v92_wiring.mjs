@@ -2,7 +2,7 @@
 // 커버: 플래그/저해상도 계산/G-buffer 필터 · 던전 한정 활성/마을 무개입 · 모바일·저사양·WebGL1 폴백 ·
 //       실제 4패스 호출 순서·합성 패스 토글 · 주기 머티리얼 체이닝/캐시키/원복 · 예외 시 즉시 폴백(무예외) ·
 //       컨텍스트 손실/복구 · dispose 자원 해제(중복 안전) · DOT #8017126266 장애 주입 8개(F1~F8) ·
-//       DOT #8017595608 마지막 3경로(a·b·c) 반례 회귀(F9~F12).
+//       DOT #8017595608 마지막 3경로(a·b·c) 반례 회귀(F9~F12) · 기본 opt-in OFF(?astra_gpu=1 명시 시만 활성).
 import { copyFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -123,9 +123,10 @@ function makeScene(T) {
 function makeCamera() { return { projectionMatrix: { __p: 1 }, projectionMatrixInverse: { __i: 1 } }; }
 
 /* ── 1. 순수 헬퍼 ───────────────────────────────────────────────────── */
-check(parseAstraGpuFlags('').enabled === true, 'default flag on');
-check(parseAstraGpuFlags('?astra_gpu=0').enabled === false, 'flag off');
-check(parseAstraGpuFlags('?astra_gpu=1').forced === true, 'flag forced');
+check(parseAstraGpuFlags('').enabled === false && parseAstraGpuFlags('').forced === false && parseAstraGpuFlags('').explicitOff === false, 'default flag off (opt-in)');
+check(parseAstraGpuFlags().enabled === false, 'missing search defaults off');
+check(parseAstraGpuFlags('?astra_gpu=0').enabled === false && parseAstraGpuFlags('?astra_gpu=0').explicitOff === true, 'flag off');
+check(parseAstraGpuFlags('?astra_gpu=1').enabled === true && parseAstraGpuFlags('?astra_gpu=1').forced === true, 'flag ?astra_gpu=1 enabled + forced');
 check(parseAstraGpuFlags('?astra_gb=0.75').gbScale === 0.75, 'flag gbScale');
 check(parseAstraGpuFlags('?astra_gb=9').gbScale === null, 'flag gbScale range reject');
 
@@ -195,7 +196,7 @@ check(shouldIncludeInGBuffer({ isMesh: true, visible: true, userData: { astraNoG
     getTheme: () => theme, isMobile: () => mobile, isLowEnd: () => lowEnd, canUseComposer: () => composerOn,
     getFloorMaterial: () => floorMat, getWorldScale: () => 1.5, getVolumeLight: () => ({ x: 1, y: 2, z: 3 }),
   };
-  const A = createAstraGpuPasses(T, renderer, hooks, { search: '' });
+  const A = createAstraGpuPasses(T, renderer, hooks, { search: '?astra_gpu=1' });
   check(A.id === ASTRA_GPU_PASSES_ID, 'adapter id');
   const pass = A.createComposerPass();
   check(!!pass && pass.enabled === false && pass.needsSwap === true, 'pass initial off');
@@ -240,8 +241,16 @@ check(shouldIncludeInGBuffer({ isMesh: true, visible: true, userData: { astraNoG
 
   // SSD/모바일/저사양/컴포저 불가 폴백
   mobile = true; check(A.prepare(scene, camera, 'crypt') === false, 'mobile fallback');
-  mobile = false; lowEnd = true; check(A.prepare(scene, camera, 'crypt') === false, 'lowEnd fallback');
-  lowEnd = false; composerOn = false; check(A.prepare(scene, camera, 'crypt') === false, 'no-composer fallback');
+  mobile = false; lowEnd = false;
+  // lowEnd 비강제 폴백 — A 는 ?astra_gpu=1(forced) 이라 저사양을 강제 시도하므로(§4 A3b) 별도 비강제 어댑터로 확인
+  {
+    const rLow = makeFakeRenderer(T, {});
+    const ALow = createAstraGpuPasses(T, rLow, { getTheme: () => 'crypt', isLowEnd: () => true, canUseComposer: () => true }, { flags: { enabled: true, forced: false, explicitOff: false, gbScale: null } });
+    check(ALow.prepare(makeScene(T), camera, 'crypt') === false, 'lowEnd fallback');
+    check(ALow.debug().sizes === null, 'lowEnd no allocations');
+    ALow.dispose();
+  }
+  composerOn = false; check(A.prepare(scene, camera, 'crypt') === false, 'no-composer fallback');
   composerOn = true;
 
   // 컨텍스트 손실 → 비활성, 복구 후 재활성
@@ -261,6 +270,46 @@ check(shouldIncludeInGBuffer({ isMesh: true, visible: true, userData: { astraNoG
   check(A.prepare(scene, camera, 'crypt') === false, 'no work after dispose');
 }
 
+/* ── 3b. 기본 opt-in OFF 경로 — GPU 자원 할당 0 · 주기 머티리얼 무패치 ── */
+{
+  const T = makeFakeTHREE();
+  const renderer = makeFakeRenderer(T, { w: 640, h: 400 });
+  const scene = makeScene(T);
+  const camera = makeCamera();
+  const floorMat = new T.ShaderMaterial({});
+  floorMat.isMeshStandardMaterial = true; floorMat.transparent = false; floorMat.userData = { dcSplat: true };
+  const priorHook = function priorHookDefaultOff() {};
+  floorMat.onBeforeCompile = priorHook;
+  let rts = 0, depths = 0, geos = 0, sms = 0;
+  const BaseRT = T.WebGLRenderTarget, BaseDT = T.DepthTexture, BaseGeo = T.PlaneGeometry, BaseSM = T.ShaderMaterial;
+  T.WebGLRenderTarget = class extends BaseRT { constructor(...a) { super(...a); rts += 1; } };
+  T.DepthTexture = class extends BaseDT { constructor(...a) { super(...a); depths += 1; } };
+  T.PlaneGeometry = class extends BaseGeo { constructor(...a) { super(...a); geos += 1; } };
+  T.ShaderMaterial = class extends BaseSM { constructor(...a) { super(...a); sms += 1; } };
+  const A = createAstraGpuPasses(T, renderer, {
+    getTheme: () => 'crypt', isMobile: () => false, isLowEnd: () => false,
+    canUseComposer: () => true, getFloorMaterial: () => floorMat,
+  }, { search: '' });
+  const pass = A.createComposerPass();
+  check(A.debug().flags.enabled === false && A.debug().flags.forced === false && A.debug().flags.explicitOff === false, 'default-off flags (enabled=false, not forced)');
+  check(A.prepare(scene, camera, 'crypt') === false, 'default-off prepare false in dungeon');
+  check(A.debug().sizes === null, 'default-off no allocations');
+  check(rts === 0 && depths === 0 && geos === 0 && sms === 0, 'default-off zero GPU objects created (' + [rts, depths, geos, sms].join('/') + ')');
+  check(renderer.calls.length === 0, 'default-off zero renderer calls');
+  check(A.debug().stats.prepassRenders === 0 && A.debug().stats.aoRenders === 0 && A.debug().stats.volumeRenders === 0 && A.debug().stats.ssrRenders === 0 && A.debug().stats.compositeRenders === 0, 'default-off no pass renders');
+  check(pass.enabled === false, 'default-off pass disabled');
+  check(!floorMat.userData.astraPeriodicV92 && floorMat.onBeforeCompile === priorHook, 'default-off periodic material untouched');
+  check(A.debug().periodic.patched === false && A.debug().stats.periodicPatches === 0, 'default-off zero periodic patches');
+  A.dispose();
+  check(!floorMat.userData.astraPeriodicV92 && floorMat.onBeforeCompile === priorHook, 'default-off dispose leaves material untouched');
+  // 옵션 자체를 생략해도 fail-closed(기본 OFF)
+  const A0 = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floorMat });
+  check(A0.debug().flags.enabled === false && A0.prepare(scene, camera, 'crypt') === false, 'omitted opts defaults off');
+  check(!floorMat.userData.astraPeriodicV92 && floorMat.onBeforeCompile === priorHook, 'omitted opts periodic untouched');
+  check(rts === 0 && depths === 0 && geos === 0 && sms === 0, 'omitted opts zero GPU objects created');
+  A0.dispose();
+}
+
 /* ── 4. 저수준 폴백: WebGL1 · 모바일 · 플래그 OFF · 예외 ────────────── */
 {
   const T = makeFakeTHREE();
@@ -268,7 +317,7 @@ check(shouldIncludeInGBuffer({ isMesh: true, visible: true, userData: { astraNoG
 
   const r1 = makeFakeRenderer(T, { webgl2: false });
   const floor1 = new T.ShaderMaterial({}); floor1.isMeshStandardMaterial = true; floor1.userData = { dcSplat: true }; floor1.onBeforeCompile = function () {};
-  const A1 = createAstraGpuPasses(T, r1, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floor1 }, { search: '' });
+  const A1 = createAstraGpuPasses(T, r1, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floor1 }, { search: '?astra_gpu=1' });
   check(A1.prepare(makeScene(T), cam, 'crypt') === false, 'webgl1 fallback');
   check(A1.debug().permanentReason === 'webgl2-required', 'webgl1 reason recorded');
   check(A1.debug().sizes === null, 'webgl1 no allocations');
@@ -276,7 +325,7 @@ check(shouldIncludeInGBuffer({ isMesh: true, visible: true, userData: { astraNoG
   A1.dispose();
 
   const r2 = makeFakeRenderer(T, {});
-  const A2 = createAstraGpuPasses(T, r2, { getTheme: () => 'crypt', isMobile: () => true, canUseComposer: () => true }, { search: '' });
+  const A2 = createAstraGpuPasses(T, r2, { getTheme: () => 'crypt', isMobile: () => true, canUseComposer: () => true }, { search: '?astra_gpu=1' });
   check(A2.prepare(makeScene(T), cam, 'crypt') === false, 'mobile hook fallback');
   check(A2.debug().sizes === null, 'mobile no allocations');
   A2.dispose();
@@ -295,7 +344,7 @@ check(shouldIncludeInGBuffer({ isMesh: true, visible: true, userData: { astraNoG
 
   // SSR float 미지원 → SSR 만 비활성, 나머지 정상
   const r4 = makeFakeRenderer(T, { noFloatExt: true });
-  const A4 = createAstraGpuPasses(T, r4, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '' });
+  const A4 = createAstraGpuPasses(T, r4, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '?astra_gpu=1' });
   check(A4.prepare(makeScene(T), cam, 'crypt') === true, 'no float ext still active');
   check(A4.debug().ssrAvailable === false && A4.debug().stats.ssrRenders === 0, 'ssr disabled without float ext');
   check(A4.debug().stats.aoRenders === 1 && A4.debug().stats.volumeRenders === 1, 'ao/volume still run without float ext');
@@ -303,14 +352,14 @@ check(shouldIncludeInGBuffer({ isMesh: true, visible: true, userData: { astraNoG
 
   // FBO 미완결 → 전체 비활성(폴백)
   const r5 = makeFakeRenderer(T, { incomplete: true });
-  const A5 = createAstraGpuPasses(T, r5, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '' });
+  const A5 = createAstraGpuPasses(T, r5, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '?astra_gpu=1' });
   check(A5.prepare(makeScene(T), cam, 'crypt') === false, 'incomplete fbo fallback');
   check(A5.debug().permanentReason && A5.debug().permanentReason.indexOf('fbo-incomplete') >= 0, 'fbo reason recorded');
   A5.dispose();
 
   // 렌더 중 예외 → 예외를 던지지 않고 즉시 폴백 + 패스 비활성
   const r6 = makeFakeRenderer(T, { throwOnRenderCall: 1 });
-  const A6 = createAstraGpuPasses(T, r6, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '' });
+  const A6 = createAstraGpuPasses(T, r6, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '?astra_gpu=1' });
   const p6 = A6.createComposerPass();
   let threw = false;
   try { A6.prepare(makeScene(T), cam, 'crypt'); } catch (e) { threw = true; }
@@ -343,7 +392,7 @@ check(shouldIncludeInGBuffer({ isMesh: true, visible: true, userData: { astraNoG
       super(...a); mats.push(this);
     }
   };
-  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '' });
+  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '?astra_gpu=1' });
   const pass = A.createComposerPass();
   const rep = A.prepare(scene, cam, 'crypt');
   const created = [...depths, ...rts, ...geos, ...mats];
@@ -367,7 +416,7 @@ check(shouldIncludeInGBuffer({ isMesh: true, visible: true, userData: { astraNoG
   T.WebGLRenderTarget = class extends BaseRT { constructor(...a) { super(...a); rts.push(this); } };
   const hostRT = { name: 'host_rt' };
   renderer.setRenderTarget(hostRT);
-  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '' });
+  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '?astra_gpu=1' });
   const ok = A.prepare(scene, cam, 'crypt');
   const d = A.debug();
   const ssrRT = rts.find((rt) => rt.texture && rt.texture.name === 'astra92_low_ssr');
@@ -455,7 +504,7 @@ const THREE169 = await loadVendoredThree169();
   const priorHook = function priorFloorHook() {};
   floorMat.onBeforeCompile = priorHook;
   let composerOn = true;
-  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => composerOn, getFloorMaterial: () => floorMat }, { search: '' });
+  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => composerOn, getFloorMaterial: () => floorMat }, { search: '?astra_gpu=1' });
   check(A.prepare(scene, cam, 'crypt') === true, 'F5 active with composer on');
   check(!!floorMat.userData.astraPeriodicV92 && floorMat.onBeforeCompile !== priorHook, 'F5 periodic patched while active');
   composerOn = false;
@@ -463,7 +512,7 @@ const THREE169 = await loadVendoredThree169();
   check(!floorMat.userData.astraPeriodicV92 && floorMat.onBeforeCompile === priorHook, 'F5 composer off → periodic released same frame');
   check(A.debug().periodic.patched === false, 'F5 debug periodic off');
   composerOn = true;
-  const Aerr = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => { throw new Error('composer probe throw'); }, getFloorMaterial: () => floorMat }, { search: '' });
+  const Aerr = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => { throw new Error('composer probe throw'); }, getFloorMaterial: () => floorMat }, { search: '?astra_gpu=1' });
   check(Aerr.prepare(scene, cam, 'crypt') === false && !floorMat.userData.astraPeriodicV92, 'F5 canUseComposer throw → fail-closed');
   Aerr.dispose();
   check(A.debug().sizes !== null, 'F5 dungeon owns RTs');
@@ -485,7 +534,7 @@ const THREE169 = await loadVendoredThree169();
   const priorHook = function priorFloorHook() {};
   floorMat.onBeforeCompile = priorHook;
   let floor = floorMat;
-  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floor }, { search: '' });
+  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floor }, { search: '?astra_gpu=1' });
   check(A.prepare(scene, cam, 'crypt') === true && !!floorMat.userData.astraPeriodicV92, 'F6 patched with floor material');
   floor = null;
   check(A.prepare(scene, cam, 'crypt') === true, 'F6 passes stay active when floor getter null');
@@ -508,7 +557,7 @@ const THREE169 = await loadVendoredThree169();
   floorMat.isMeshStandardMaterial = true; floorMat.transparent = false; floorMat.userData = { dcSplat: true };
   const priorHook = function priorFloorHook() {};
   floorMat.onBeforeCompile = priorHook;
-  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floorMat }, { search: '' });
+  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floorMat }, { search: '?astra_gpu=1' });
   const pass = A.createComposerPass();
   const hostRT = { name: 'host_rt' };
   renderer.setRenderTarget(hostRT);
@@ -540,7 +589,7 @@ const THREE169 = await loadVendoredThree169();
   const renderer = makeFakeRenderer(T, { throwOnMaterials: ['astra92_composite_material', 'astra92_copy_material'] });
   const scene = makeScene(T);
   const cam = makeCamera();
-  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '' });
+  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '?astra_gpu=1' });
   const pass = A.createComposerPass();
   check(A.prepare(scene, cam, 'crypt') === true, 'F8a prepare ok');
   const read = { texture: { name: 'read' } }, write = { texture: { name: 'write' } };
@@ -555,7 +604,7 @@ const THREE169 = await loadVendoredThree169();
 
   // (b) 합성만 throw → 복사 폴백 성공 + needsSwap=true
   const r2 = makeFakeRenderer(T, { throwOnMaterials: ['astra92_composite_material'] });
-  const A2 = createAstraGpuPasses(T, r2, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '' });
+  const A2 = createAstraGpuPasses(T, r2, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '?astra_gpu=1' });
   const p2 = A2.createComposerPass();
   check(A2.prepare(scene, cam, 'crypt') === true, 'F8b prepare ok');
   p2.render(r2, write, read);
@@ -576,7 +625,7 @@ const THREE169 = await loadVendoredThree169();
       }
     },
   });
-  const A3 = createAstraGpuPasses(T, r3, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '' });
+  const A3 = createAstraGpuPasses(T, r3, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '?astra_gpu=1' });
   const p3 = A3.createComposerPass();
   check(A3.prepare(scene, cam, 'crypt') === false, 'F8c shader diagnostic → prepare fail-closed');
   check(p3.enabled === false && A3.debug().active === false && A3.debug().stats.fallbacks === 1, 'F8c pass disabled on shader diagnostic');
@@ -603,7 +652,7 @@ const THREE169 = await loadVendoredThree169();
     isMobile: () => { throw new Error('synthetic isMobile hook throw'); },
     canUseComposer: () => true,
     getFloorMaterial: () => floor1,
-  }, { search: '' });
+  }, { search: '?astra_gpu=1' });
   const p1 = A1.createComposerPass();
   let threw1 = false, rep1 = null;
   try { rep1 = A1.prepare(makeScene(T), cam, 'crypt'); } catch (e) { threw1 = true; }
@@ -619,18 +668,18 @@ const THREE169 = await loadVendoredThree169();
   const r2 = makeFakeRenderer(T, {});
   const hooksG = { getTheme: () => 'crypt', canUseComposer: () => true };
   Object.defineProperty(hooksG, 'isMobile', { get() { throw new Error('synthetic isMobile getter throw'); } });
-  const A2 = createAstraGpuPasses(T, r2, hooksG, { search: '' });
+  const A2 = createAstraGpuPasses(T, r2, hooksG, { search: '?astra_gpu=1' });
   const p2 = A2.createComposerPass();
   check(A2.prepare(makeScene(T), cam, 'crypt') === false, 'F9b isMobile property getter throw → prepare false (fail-closed)');
   check(A2.debug().sizes === null && p2.enabled === false, 'F9b no allocation, pass disabled');
   A2.dispose();
 
-  // (iii) isLowEnd throw 도 같은 원칙(fail-closed)
+  // (iii) isLowEnd throw 도 같은 원칙(fail-closed) — 강제(forced=false) 경로에서 isLowEnd 훅이 평가돼야 한다
   const r3 = makeFakeRenderer(T, {});
   const A3 = createAstraGpuPasses(T, r3, {
     getTheme: () => 'crypt', canUseComposer: () => true,
     isLowEnd: () => { throw new Error('synthetic isLowEnd throw'); },
-  }, { search: '' });
+  }, { flags: { enabled: true, forced: false, explicitOff: false, gbScale: null } });
   check(A3.prepare(makeScene(T), cam, 'crypt') === false, 'F9c isLowEnd throw → prepare false (fail-closed)');
   check(A3.debug().sizes === null, 'F9c no allocation');
   A3.dispose();
@@ -647,7 +696,7 @@ const THREE169 = await loadVendoredThree169();
   floorMat.isMeshStandardMaterial = true; floorMat.transparent = false; floorMat.userData = { dcSplat: true };
   floorMat.onBeforeCompile = function priorFloorHook10() {};
   const renderer = makeFakeRenderer(T, { throwOnMaterials: ['astra92_composite_material'] });
-  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floorMat }, { search: '' });
+  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floorMat }, { search: '?astra_gpu=1' });
   const pass = A.createComposerPass();
   const cycle = (n) => {
     check(A.prepare(scene, cam, 'crypt') === true, 'F10 cycle' + n + ' prepare ok');
@@ -680,7 +729,7 @@ const THREE169 = await loadVendoredThree169();
       if (failComposite && m && m.name === 'astra92_composite_material') throw new Error('synthetic composite fail');
     },
   });
-  const A2 = createAstraGpuPasses(T2, r2, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floor2 }, { search: '' });
+  const A2 = createAstraGpuPasses(T2, r2, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floor2 }, { search: '?astra_gpu=1' });
   const p2 = A2.createComposerPass();
   check(A2.prepare(scene2, cam, 'crypt') === true, 'F10 reset-case prepare ok');
   p2.render(r2, write, read);
@@ -714,7 +763,7 @@ const THREE169 = await loadVendoredThree169();
       }
     },
   });
-  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '' });
+  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '?astra_gpu=1' });
   const pass = A.createComposerPass();
   check(A.prepare(scene, cam, 'crypt') === true, 'F11 prepare ok');
   pass.render(renderer, write, read);
@@ -740,7 +789,7 @@ const THREE169 = await loadVendoredThree169();
   let prevCalls = 0;
   const prevOnShaderError = function priorMainShaderError() { prevCalls += 1; };
   const renderer = makeFakeRenderer(T, { debug: { checkShaderErrors: true, onShaderError: prevOnShaderError } });
-  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floorMat }, { search: '' });
+  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floorMat }, { search: '?astra_gpu=1' });
   const pass = A.createComposerPass();
   check(A.prepare(scene, cam, 'crypt') === true, 'F12 prepare ok');
   check(!!floorMat.userData.astraPeriodicV92 && floorMat.onBeforeCompile !== priorHook, 'F12 periodic patched on prepare');
@@ -767,7 +816,7 @@ const THREE169 = await loadVendoredThree169();
   let prevCalls2 = 0;
   const prev2 = function priorMainShaderError2() { prevCalls2 += 1; };
   const r2 = makeFakeRenderer(T2, { debug: { checkShaderErrors: true, onShaderError: prev2 } });
-  const A2 = createAstraGpuPasses(T2, r2, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floor2 }, { search: '' });
+  const A2 = createAstraGpuPasses(T2, r2, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floor2 }, { search: '?astra_gpu=1' });
   const p2 = A2.createComposerPass();
   check(A2.prepare(scene2, cam, 'crypt') === true, 'F12b prepare ok');
   r2.debug.onShaderError(r2.getContext(), { name: 'MeshStandardMaterial' }, null, null);

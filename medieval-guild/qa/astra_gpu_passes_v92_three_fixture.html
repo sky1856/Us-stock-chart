@@ -84,7 +84,7 @@ try {
     getTheme: () => 'crypt', isMobile: () => false, isLowEnd: () => false, canUseComposer: () => true,
     getFloorMaterial: () => floorMat, getWorldScale: () => 1,
     getVolumeLight: () => ({ x: 0.5, y: 1.6, z: 1.0 }),
-  }, { search: '' });
+  }, { search: '?astra_gpu=1' });
   const pass = adapter.createComposerPass();
   check(!!pass, 'composer pass created');
   composer.addPass(pass);
@@ -163,7 +163,7 @@ try {
   const mobileAdapter = createAstraGpuPasses(THREE, renderer, {
     getTheme: () => 'crypt', isMobile: () => true, isLowEnd: () => false, canUseComposer: () => true,
     getFloorMaterial: () => floorMat, getWorldScale: () => 1, getVolumeLight: () => ({ x: 0, y: 1, z: 0 }),
-  }, { search: '' });
+  }, { search: '?astra_gpu=1' });
   check(mobileAdapter.prepare(scene, camera, 'crypt') === false, 'mobile fallback inactive');
   check(mobileAdapter.debug().sizes === null, 'mobile allocates nothing');
   mobileAdapter.dispose();

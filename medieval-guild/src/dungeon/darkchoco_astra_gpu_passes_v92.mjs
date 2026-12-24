@@ -20,8 +20,9 @@
  *
  * 아트 디렉션 / 안전 범위:
  *   · 던전 테마(crypt/corridor/abyss)에서만 활성화한다. 마을(village)·필드(field)는 기존 따뜻한 톤 유지(무개입).
- *   · PC(WebGL2 · highp · EXT_color_buffer_float · 비모바일 · 저사양 아님) 기본 ON, 모바일/iOS OFF.
- *     ?astra_gpu=0 으로 끄고 ?astra_gpu=1 로 저사양 점검을 강제 시도할 수 있다(모바일·iOS 는 항상 OFF).
+ *   · 기본 OFF(opt-in) — PC(WebGL2 · highp · EXT_color_buffer_float · 비모바일 · 저사양 아님)라도
+ *     ?astra_gpu=1 을 명시해야만 활성화한다(실제 브라우저/GPU 미측정 기본 ON 보류 · DOT #8018297242).
+ *     ?astra_gpu=1 은 저사양 점검을 강제 시도하고, ?astra_gpu=0 은 명시적 비활성이다(모바일·iOS 는 ?astra_gpu=1 여도 항상 OFF).
  *   · 어떤 단계든 예외/미지원/컨텍스트 손실/메모리 압박이면 즉시 비활성화하고 기존 경로만으로 그린다.
  *   · FBO·텍스처·셰이더·지오메트리·프로시저럴 머티리얼은 dispose()/onContextLost() 에서 전부 해제한다.
  * ════════════════════════════════════════════════════════════════════════════ */
@@ -93,9 +94,9 @@ const isFiniteNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const V3 = (arr) => (Array.isArray(arr) && arr.length >= 3 ? arr : [0, 0, 0]);
 
-/** ?astra_gpu=0/1 · ?astra_gb=0.25~1 쿼리 파싱(실패 시 기본값). */
+/** ?astra_gpu=0/1 · ?astra_gb=0.25~1 쿼리 파싱 — 기본 OFF(opt-in), ?astra_gpu=1 명시 시에만 활성. (파싱 실패 시에도 기본 OFF) */
 export function parseAstraGpuFlags(search) {
-  const out = { enabled: true, forced: false, gbScale: null, explicitOff: false };
+  const out = { enabled: false, forced: false, gbScale: null, explicitOff: false };
   try {
     const s = typeof search === 'string' ? search : (typeof location !== 'undefined' && location.search ? location.search : '');
     const q = new URLSearchParams(s);
