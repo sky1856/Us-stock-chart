@@ -24,6 +24,8 @@ import { makeArdenPBRMat, ardenTile, createArdenTrees, loadArdenPBR, createFarMo
 import { buildMossMask, patchMossBlend, createCornerRimUniforms, patchCornerSoft, createTownGrass, setActiveTownMoss } from './town_art_polish_v48.js';
 // v91 — 마을 '따뜻한 휴식 공간' 기준표(잔디 피복·따뜻한 톤) — 던전 테마 무변경
 import * as VillageMeadow91 from './village_meadow_v91.js';
+// v95 — 5구역 마을 리모델링: 구역 이름·방향 안내 푯말 문구 기준표(실내 3곳과 같은 이름)
+import { VILLAGE_ZONES_V95 } from './village_interiors_v95.js';
 
 /* ── v4.9 뉴 트리스트람 비율 기준표(시안) ─────────────────────────────
    《디아블로 3》 뉴 트리스트람(IMG_3595) 비율 참고:
@@ -359,6 +361,77 @@ function ardenTentCanvas(size, seed) {
   // 직조 미세선
   ctx.strokeStyle = 'rgba(40,32,20,0.07)'; ctx.lineWidth = 1;
   for (let y = 0; y < S; y += 4) { ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(S, y + 0.5); ctx.stroke(); }
+  return c;
+}
+
+/* v95 — 줄무늬 중세 천막 캔버스(256) — 시장 노점의 세로 줄무늬 천 + 주름 그늘·얼룩·밑단 흙탕 */
+function stripedClothCanvas(size, c1, c2, seed) {
+  const S = size || 256, sd = (seed || 0) | 0;
+  const c = mkCanvas(S, S), ctx = c.getContext('2d', { willReadFrequently: true });
+  const rnd = rng32(sd);
+  const n = 8, bw = S / n;
+  for (let i = 0; i < n; i++) { ctx.fillStyle = i % 2 ? c2 : c1; ctx.fillRect(i * bw, 0, bw + 0.6, S); }
+  // 세로 주름(밝고 어두운 띠)
+  for (let i = 0; i < 22; i++) {
+    const x = rnd() * S, w = 4 + rnd() * 18;
+    const gr = ctx.createLinearGradient(x, 0, x + w, 0);
+    gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.5, (i % 2 ? 'rgba(255,238,200,' : 'rgba(20,12,6,') + (0.06 + rnd() * 0.10).toFixed(3) + ')'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gr; ctx.fillRect(x, 0, w, S);
+  }
+  // 얼룩·먼지
+  for (let i = 0; i < 14; i++) {
+    const x = rnd() * S, y = rnd() * S, r = 10 + rnd() * 26;
+    const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(50,36,20,' + (0.05 + rnd() * 0.08).toFixed(3) + ')'); gr.addColorStop(1, 'rgba(50,36,20,0)');
+    ctx.fillStyle = gr; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // 직조 미세선
+  ctx.strokeStyle = 'rgba(30,22,12,0.07)'; ctx.lineWidth = 1;
+  for (let y = 0; y < S; y += 4) { ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(S, y + 0.5); ctx.stroke(); }
+  // 밑단 흙탕
+  const bg = ctx.createLinearGradient(0, S * 0.75, 0, S);
+  bg.addColorStop(0, 'rgba(30,22,12,0)'); bg.addColorStop(1, 'rgba(26,20,12,0.5)');
+  ctx.fillStyle = bg; ctx.fillRect(0, S * 0.75, S, S * 0.25);
+  return c;
+}
+
+/* v95 — 방향 안내 푯말/간판 캔버스(512×256) — 어두운 나무 판 + 황동 테두리 + 새김 글씨 + 화살표 */
+function zoneSignCanvas(label, sub, arrow, accent) {
+  const W = 512, H = 256, c = mkCanvas(W, H), ctx = c.getContext('2d', { willReadFrequently: true });
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#3a2a18'); bg.addColorStop(0.5, '#2c1f12'); bg.addColorStop(1, '#20160c');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  // 판재 이음선
+  for (let i = 0; i < 3; i++) { ctx.fillStyle = 'rgba(8,5,2,0.5)'; ctx.fillRect(0, 62 + i * 64, W, 3); }
+  // 나무결
+  const rnd = rng32(0x5195);
+  for (let i = 0; i < 28; i++) { ctx.fillStyle = 'rgba(' + (i % 2 ? '120,92,54' : '10,7,3') + ',' + (0.08 + rnd() * 0.1).toFixed(2) + ')'; ctx.fillRect(rnd() * W, rnd() * H, 60 + rnd() * 140, 1.5 + rnd() * 1.5); }
+  // 황동 테두리 + 모서리 못
+  ctx.strokeStyle = accent || '#b98f46'; ctx.lineWidth = 6; ctx.strokeRect(9, 9, W - 18, H - 18);
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 2; ctx.strokeRect(15, 15, W - 30, H - 30);
+  ctx.fillStyle = '#d9b46a';
+  for (const pt of [[26, 26], [W - 26, 26], [26, H - 26], [W - 26, H - 26]]) { ctx.beginPath(); ctx.arc(pt[0], pt[1], 4, 0, TAU); ctx.fill(); }
+  // 새김 글씨
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  let fs = 68;
+  const fnt = function (s) { return '800 ' + s + 'px "Noto Serif CJK KR","Noto Serif KR","NanumGothic",serif'; };
+  ctx.font = fnt(fs);
+  while (ctx.measureText(label).width > W - 110 && fs > 34) { fs -= 4; ctx.font = fnt(fs); }
+  ctx.lineWidth = 7; ctx.strokeStyle = 'rgba(10,6,3,0.9)'; ctx.strokeText(label, W / 2, 104);
+  ctx.fillStyle = '#ffe3ad'; ctx.fillText(label, W / 2, 104);
+  ctx.font = '700 22px "Noto Sans CJK KR","Noto Sans KR",sans-serif';
+  ctx.fillStyle = '#c9a55f'; ctx.fillText(String(sub || '').toUpperCase(), W / 2, 160);
+  // 화살표(방향) / 장식 다이아
+  ctx.strokeStyle = accent || '#d8b065'; ctx.fillStyle = accent || '#d8b065'; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const cx = W / 2, cy = 208;
+  if (arrow === 'left') { ctx.beginPath(); ctx.moveTo(cx - 22, cy); ctx.lineTo(cx + 22, cy); ctx.moveTo(cx - 8, cy - 14); ctx.lineTo(cx - 22, cy); ctx.lineTo(cx - 8, cy + 14); ctx.stroke(); }
+  else if (arrow === 'right') { ctx.beginPath(); ctx.moveTo(cx - 22, cy); ctx.lineTo(cx + 22, cy); ctx.moveTo(cx + 8, cy - 14); ctx.lineTo(cx + 22, cy); ctx.lineTo(cx + 8, cy + 14); ctx.stroke(); }
+  else if (arrow === 'up') { ctx.beginPath(); ctx.moveTo(cx, cy + 18); ctx.lineTo(cx, cy - 18); ctx.moveTo(cx - 14, cy - 4); ctx.lineTo(cx, cy - 18); ctx.lineTo(cx + 14, cy - 4); ctx.stroke(); }
+  else if (arrow === 'down') { ctx.beginPath(); ctx.moveTo(cx, cy - 18); ctx.lineTo(cx, cy + 18); ctx.moveTo(cx - 14, cy + 4); ctx.lineTo(cx, cy + 18); ctx.lineTo(cx + 14, cy + 4); ctx.stroke(); }
+  else { ctx.beginPath(); ctx.moveTo(cx, cy - 12); ctx.lineTo(cx + 18, cy); ctx.lineTo(cx, cy + 12); ctx.lineTo(cx - 18, cy); ctx.closePath(); ctx.fill(); }
+  // 상단 은은한 하이라이트
+  const hl = ctx.createLinearGradient(0, 0, 0, 70); hl.addColorStop(0, 'rgba(255,220,160,0.14)'); hl.addColorStop(1, 'rgba(255,220,160,0)');
+  ctx.fillStyle = hl; ctx.fillRect(6, 6, W - 12, 64);
   return c;
 }
 
@@ -1693,6 +1766,388 @@ export function createLargeTown(opts = {}) {
     portalGroup.userData.light = pLight;
   }
 
+  /* ═══ 12c. (v95) 5구역 마을 리모델링 — 조감도(downloads/village-remodel-5zone-concept-v1.png) 기준 ═══
+     기존 마을 좌표·건물·성소(0,0)·원형 분수(-8,1.4)·포탈/성문·NPC 동선은 그대로 두고(충돌 호환),
+     빈 자리에 새 구역 표식을 얹는다 — 추가 드로우콜은 PartAssembler 병합 + 스프라이트/푯말 평면으로 최소화.
+     ① 중앙 광장(등불 기념비·벤치·화단) ② 대장간 거리(무기 거치대·모루·담금통·화로·숯더미) ③ 여관 & 모닥불(벤치·단서 게시판)
+     ④ 시장 & 보급 거리(줄무늬 천막 노점 3·잡화점/만물상 입구) ⑤ 성문 & 감시탑(감시탑 2기·돌다리·화로) + 구역 돌길·방향 안내 푯말 7. */
+  let remodel95Info = null;
+  let remodel95Group = null;
+  {
+    const R = new THREE.Group(); R.name = 'TownV95_Remodel'; R.userData.assetId = 'village_remodel_v95'; group.add(R);
+    remodel95Group = R;
+    remodel95Info = { zones: ['plaza', 'smithy', 'inn', 'market', 'gate'], signs: [], interiors: ['inn', 'smithy', 'supply'] };
+    const structGroup = new THREE.Group(); structGroup.name = 'TownV95_Structures'; R.add(structGroup);
+    const signGroup = new THREE.Group(); signGroup.name = 'TownV95_SignFaces'; R.add(signGroup);
+    const ZG = {};
+    for (const zid of ['plaza', 'smithy', 'inn', 'market', 'gate']) {
+      const zg = new THREE.Group(); zg.name = 'TownV95_Zone_' + zid; R.add(zg); ZG[zid] = zg;
+    }
+    const pa95 = new PartAssembler(M);
+
+    // ── v95 전용 재질(소유 — dispose 는 group 트리에서 해제) ──
+    const stripeDefs = [['stripeRed', '#8a2f2a', '#d8c49a', 9501], ['stripeGreen', '#3f5a45', '#d2c69f', 9502], ['stripeOchre', '#b07b2e', '#dcc99c', 9503]];
+    for (const sd of stripeDefs) {
+      const tx = ownedCanvasTexture(stripedClothCanvas(256, sd[1], sd[2], sd[3]), true);
+      tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.anisotropy = 4;
+      M[sd[0]] = ownMat({ name: 'v95_' + sd[0], map: tx, side: THREE.DoubleSide, roughness: 0.92, metalness: 0.0, color: 0xffffff });
+    }
+    M.parch95 = ownMat({ name: 'v95_parchment', color: 0xd9c49a, roughness: 0.9, emissive: 0x3a2a10, emissiveIntensity: 0.35 });
+
+    // ── 헬퍼 ──
+    function tfAt(x, z, ry) {
+      const cs = Math.cos(ry), sn = Math.sin(ry);
+      return {
+        w: function (lx, lz) { return [x + lx * cs + lz * sn, z - lx * sn + lz * cs]; },
+        g: function (g) { g.rotateY(ry); g.translate(x, 0, z); return g; }
+      };
+    }
+    function addGlow(parent, wx, wy, wz, scale, kind, ph) {
+      const mat = kind === 'forge' ? glowForgeMat : (kind === 'gold' ? glowGoldMat : glowWarmMat);
+      const sp = new THREE.Sprite(mat); sp.position.set(wx, wy, wz); sp.scale.set(scale, scale, 1); sp.renderOrder = 8; sp.name = 'TownV95_Glow';
+      parent.add(sp);
+      windowSprites.push({ spr: sp, baseScale: scale, ph: ph === undefined ? ((Math.abs(wx) * 1.7 + Math.abs(wz) * 0.9) % 6.28) : ph });
+      return sp;
+    }
+    function addFlame(parent, x, y, z, w, h, sp, ph) {
+      const fg = new THREE.Group(); fg.position.set(x, y, z); fg.name = 'TownV95_Flame';
+      const defs = [{ mat: flameMatA, w: w, h: h }, { mat: flameMatB, w: w * 0.66, h: h * 0.74 }];
+      for (let a = 0; a < defs.length; a++) {
+        const d = defs[a], geo = new THREE.PlaneGeometry(d.w, d.h, 1, 2); geo.translate(0, d.h / 2, 0);
+        const m = new THREE.Mesh(geo, d.mat); m.rotation.y = a * Math.PI / 2; fg.add(m);
+      }
+      parent.add(fg);
+      flamesAnim.push({ grp: fg, def: { sp: sp, w: w, h: h }, ph: ph || 0 });
+      return fg;
+    }
+    function addBrazier(pa, parent, x, z, s, withFlame) {
+      const sc = s || 1;
+      pa.add('ironDark', place(G_cyl(0.30 * sc, 0.38 * sc, 0.10 * sc, 14, { tile: tt('ironDark'), keepRes: true }), x, 0.05 * sc, z), '화로 받침');
+      pa.add('ironDark', place(G_cyl(0.07 * sc, 0.10 * sc, 0.62 * sc, 8, { tile: tt('ironDark'), keepRes: true }), x, 0.40 * sc, z), '화로 기둥');
+      pa.add('iron', place(G_lathe([[0.10 * sc, 0], [0.28 * sc, 0.10 * sc], [0.35 * sc, 0.26 * sc], [0.31 * sc, 0.30 * sc]], 14, { tile: tt('iron'), keepRes: true }), x, 0.70 * sc, z), '화로 쇠그릇');
+      pa.add('coal', place(G_ico(0.21 * sc, 1), x, 0.94 * sc, z, 0, 0.4, 0, 1.15, 0.6, 1.15), '화로 숯');
+      if (withFlame) addFlame(parent, x, 0.99 * sc, z, 0.52 * sc, 0.84 * sc, 7.4, (x * 1.3 + z) % 5);
+      addGlow(parent, x, 1.05 * sc, z, 1.6 * sc, 'warm');
+    }
+    function addBench(pa, x, z, ry, len) {
+      const L = len || 1.7, T = tfAt(x, z, ry);
+      for (let i = 0; i < 3; i++) pa.add('planks', T.g(place(G_box(L, 0.07, 0.16, { tile: tt('planks') }), 0, 0.46, (i - 1) * 0.18)), '나무 벤치 널판');
+      for (let i = 0; i < 2; i++) pa.add('planks', T.g(place(G_box(L, 0.15, 0.06, { tile: tt('planks') }), 0, 0.72 + i * 0.22, -0.30 - i * 0.02, -0.12, 0, 0)), '나무 벤치 등받이');
+      for (const sx of [-1, 1]) {
+        pa.add('planksDark', T.g(place(G_box(0.12, 0.52, 0.50, { tile: tt('planksDark') }), sx * (L / 2 - 0.18), 0.26, -0.02)), '나무 벤치 다리');
+        pa.add('planksDark', T.g(place(G_box(0.10, 0.10, 0.56, { tile: tt('planksDark') }), sx * (L / 2 - 0.18), 0.66, -0.02)), '나무 벤치 팔걸이');
+      }
+    }
+    function addPlanter(pa, x, z, seed) {
+      pa.add('stoneCoolDark', place(G_box(0.72, 0.42, 0.54, { tile: tt('stoneCoolDark') }), x, 0.21, z), '광장 화단 돌 상자');
+      pa.add('rubbleDark', place(G_cyl(0.24, 0.27, 0.44, 12, { tile: tt('rubbleDark'), keepRes: true }), x, 0.25, z), '화단 흙');
+      const rnd = rng32(0x91a0 + seed * 13);
+      for (let k = 0; k < 3; k++) {
+        const g = G_plane(0.52, 0.44);
+        g.rotateX((rnd() - 0.5) * 0.9); g.rotateY(rnd() * TAU);
+        g.translate(x + (rnd() - 0.5) * 0.16, 0.62 + rnd() * 0.08, z + (rnd() - 0.5) * 0.16);
+        pa.add('shrubLeaf', g, '화단 잎 카드');
+      }
+      for (let k = 0; k < 3; k++) {
+        const fx = x + Math.cos(k * 2.1 + seed) * 0.22, fz = z + Math.sin(k * 2.1 + seed) * 0.16;
+        pa.add(k % 2 ? 'clothCrimson' : 'brass', place(G_sphere(0.05, 8, 6), fx, 0.70 + k * 0.03, fz), '화단 꽃');
+      }
+    }
+    function addSignMaterial(key, label, sub, arrow, accent) {
+      const tex = ownedCanvasTexture(zoneSignCanvas(label, sub, arrow, accent), true);
+      tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.anisotropy = 4;
+      const mat = ownMat({ name: 'v95_sign_' + key, map: tex, roughness: 0.78, metalness: 0.0, color: 0xffffff, emissive: 0x3a2a12, emissiveMap: tex, emissiveIntensity: 0.5 });
+      M['sign95_' + key] = mat;
+      return mat;
+    }
+    function addSignpost(pa, key, label, sub, arrow, accent, x, z, ry) {
+      pa.add('planksDark', place(G_cyl(0.07, 0.095, 2.5, 8, { tile: tt('planksDark'), keepRes: true }), x, 1.25, z), '방향 안내 푯말 기둥');
+      pa.add('ironDark', place(G_box(0.24, 0.08, 0.24, { tile: tt('ironDark') }), x, 2.53, z), '푯말 기둥 장식');
+      const fx = Math.sin(ry), fz = Math.cos(ry);
+      const back = G_box(1.36, 0.70, 0.07, { tile: tt('planksDark') });
+      back.rotateY(ry); back.translate(x + fx * 0.03, 2.05, z + fz * 0.03);
+      pa.add('planksDark', back, '방향 안내 푯말 판');
+      pa.add('ironDark', place(G_box(0.10, 0.10, 0.12, { tile: tt('ironDark') }), x + fx * 0.08, 2.05, z + fz * 0.08, 0, ry, 0), '푯말 고정 못');
+      const mat = addSignMaterial(key, label, sub, arrow, accent);
+      const fg = new THREE.PlaneGeometry(1.28, 0.64);
+      fg.translate(0, 0, 0.078); fg.rotateY(ry); fg.translate(x + fx * 0.03, 2.05, z + fz * 0.03);
+      const fm = new THREE.Mesh(fg, mat); fm.name = 'TownV95_SignFace_' + key; signGroup.add(fm);
+      remodel95Info.signs.push(key);
+    }
+    function addLampMonument(pa, parent, x, z) {
+      // 3단 원형 기단(스무스 원) + 모서리 쐐기돌 4(각 유지)
+      pa.add('stoneCoolDark', place(G_cyl(1.35, 1.55, 0.16, 28, { tile: tt('stoneCoolDark'), keepRes: true }), x, 0.08, z), '등불 기념비 기단 1');
+      pa.add('stoneCool', place(G_cyl(1.10, 1.24, 0.14, 24, { tile: tt('stoneCool'), keepRes: true }), x, 0.23, z), '등불 기념비 기단 2');
+      pa.add('rubbleDark', place(G_cyl(0.82, 0.95, 0.16, 20, { tile: tt('rubbleDark'), keepRes: true }), x, 0.38, z), '등불 기념비 기단 3');
+      for (let k = 0; k < 4; k++) {
+        const a = k * Math.PI / 2 + Math.PI / 4, bx = x + Math.cos(a) * 1.20, bz = z + Math.sin(a) * 1.20;
+        pa.add('rubbleDark', place(G_box(0.34, 0.26, 0.30, { tile: tt('rubbleDark') }), bx, 0.13, bz, 0, -a, 0), '기념비 모서리 쐐기돌');
+        pa.add('coal', place(G_ico(0.10, 1), bx, 0.30, bz, 0, 0, 0, 1.2, 0.65, 1.2), '기념비 모서리 화로 숯');
+      }
+      // 석주 + 황동 띠 + 철제 브래킷
+      pa.add('rubble', place(G_cyl(0.34, 0.48, 0.42, 16, { tile: tt('rubble'), keepRes: true }), x, 0.66, z), '등불 기념비 주초');
+      pa.add('stoneCool', place(G_cyl(0.30, 0.36, 2.40, 16, { tile: tt('stoneCool'), keepRes: true }), x, 2.06, z), '등불 기념비 석주');
+      pa.add('brass', place(G_torus(0.40, 0.045, 6, 24), x, 0.94, z, Math.PI / 2), '등불 기념비 황동 띠 1');
+      pa.add('brass', place(G_torus(0.34, 0.04, 6, 24), x, 3.24, z, Math.PI / 2), '등불 기념비 황동 띠 2');
+      for (let k = 0; k < 4; k++) {
+        const a = k * Math.PI / 2;
+        const g = G_box(0.09, 0.50, 0.20, { tile: tt('ironDark') });
+        g.rotateZ(-0.5); g.rotateY(a); g.translate(x + Math.cos(a) * 0.36, 3.30, z + Math.sin(a) * 0.36);
+        pa.add('ironDark', g, '등불 기념비 브래킷');
+      }
+      // 8각 등롱 — 호박빛 유리 + 철제 살
+      pa.add('ironDark', place(G_cyl(0.50, 0.56, 0.10, 8, { tile: tt('ironDark'), keepRes: true }), x, 3.44, z), '등불 기념비 등롱 바닥');
+      pa.add('lampGlass', place(G_cyl(0.38, 0.46, 0.78, 8, { tile: 0.6, keepRes: true }), x, 3.88, z), '등불 기념비 호박 유리');
+      pa.add('lampCore', place(G_cyl(0.12, 0.16, 0.44, 8, { tile: 0.3, keepRes: true }), x, 3.84, z), '등불 기념비 불꽃 심지');
+      for (let k = 0; k < 8; k++) {
+        const a = k * Math.PI / 4;
+        pa.add('ironDark', place(G_box(0.055, 0.86, 0.055, { tile: tt('ironDark'), keepRes: true }), x + Math.cos(a) * 0.45, 3.88, z + Math.sin(a) * 0.45, 0, -a, 0), '등불 기념비 등롱 철제 살');
+      }
+      pa.add('ironDark', place(G_cyl(0.62, 0.56, 0.12, 8, { tile: tt('ironDark'), keepRes: true }), x, 4.33, z), '등불 기념비 등롱 지붕 테');
+      pa.add('roofSlateDark', place(new THREE.ConeGeometry(0.66, 0.52, 8), x, 4.64, z), '등불 기념비 등롱 꼭지 지붕');
+      pa.add('brass', place(G_sphere(0.10, 12, 8), x, 4.98, z), '등불 기념비 꼭대기 황동 구슬');
+      pa.add('iron', place(G_cyl(0.025, 0.035, 0.5, 6, { tile: tt('iron'), keepRes: true }), x, 5.28, z), '등불 기념비 꼭대기 핀');
+      addGlow(parent, x, 4.05, z, 2.9, 'gold', 0.2);
+      addGlow(parent, x, 3.88, z, 1.25, 'warm', 1.7);
+      // 점광 — kind 'lampCore'(데스크톱만 켜짐 · 모바일 예산 유지)
+      const ml = new THREE.PointLight(0xffcf8a, 4.2, 9.5, 1.9); ml.position.set(x, 4.0, z); ml.name = 'TownV95_MonumentLight';
+      parent.add(ml); lights.push({ light: ml, base: 4.2, kind: 'lampCore' });
+      lampsAnim.push({ light: ml, base: 4.2, ph: 0.9, glass: null, glow: null });
+    }
+    function addWeaponRack(pa, x, z, ry) {
+      const T = tfAt(x, z, ry);
+      for (const sx of [-0.85, 0.85]) pa.add('planksDark', T.g(place(G_box(0.12, 2.0, 0.12, { tile: tt('planksDark') }), sx, 1.0, 0)), '무기 거치대 기둥');
+      for (const yy of [0.55, 1.55]) pa.add('planks', T.g(place(G_box(1.9, 0.10, 0.12, { tile: tt('planks') }), 0, yy, 0)), '무기 거치대 가로대');
+      pa.add('planksDark', T.g(place(G_box(1.7, 0.08, 0.46, { tile: tt('planksDark') }), 0, 0.12, 0.06)), '무기 거치대 밑판');
+      for (const sx of [-0.48, 0.0]) {
+        pa.add('iron', T.g(place(G_box(0.09, 1.18, 0.035, { tile: tt('iron'), keepRes: true }), sx, 1.24, 0.10)), '거치대 장검 날');
+        pa.add('brass', T.g(place(G_box(0.36, 0.06, 0.07, { tile: 0.8 }), sx, 0.64, 0.10)), '거치대 장검 가드');
+        pa.add('beam', T.g(place(G_cyl(0.035, 0.04, 0.28, 6, { tile: tt('beam', 0.6), keepRes: true }), sx, 0.47, 0.10)), '거치대 장검 손잡이');
+      }
+      pa.add('beam', T.g(place(G_cyl(0.032, 0.04, 1.05, 6, { tile: tt('beam', 0.6), keepRes: true }), 0.48, 1.02, 0.10)), '거치대 손도끼 자루');
+      pa.add('iron', T.g(place(G_box(0.34, 0.30, 0.05, { tile: tt('iron') }), 0.62, 1.42, 0.10)), '거치대 손도끼 날');
+      pa.add('ironDark', T.g(place(G_cyl(0.36, 0.36, 0.07, 18, { tile: tt('ironDark'), keepRes: true }), -0.42, 0.42, 0.32, Math.PI / 2)), '거치대 원형 방패');
+      pa.add('brass', T.g(place(G_sphere(0.08, 10, 8), -0.42, 0.42, 0.42)), '거치대 방패 돌기');
+    }
+    function addAnvil(pa, x, z, ry) {
+      const T = tfAt(x, z, ry);
+      pa.add('planksDark', T.g(place(G_cyl(0.36, 0.42, 0.52, 14, { tile: tt('planksDark'), keepRes: true }), 0, 0.26, 0)), '모루 참나무 토막');
+      pa.add('ironDark', T.g(place(G_box(0.62, 0.14, 0.28, { tile: tt('ironDark') }), 0, 0.60, 0)), '모루 몸통');
+      pa.add('ironDark', T.g(place(G_box(0.92, 0.16, 0.30, { tile: tt('ironDark') }), -0.06, 0.74, 0)), '모루 상판');
+      pa.add('iron', T.g(place(G_cyl(0.03, 0.14, 0.36, 8, { tile: tt('iron'), keepRes: true }), 0.52, 0.74, 0, 0, 0, Math.PI / 2)), '모루 뿔');
+      pa.add('beam', T.g(place(G_cyl(0.03, 0.035, 0.44, 6, { tile: tt('beam', 0.6), keepRes: true }), 0.30, 0.90, 0.16, 0, 0, 1.05)), '모루 망치 자루');
+      pa.add('ironDark', T.g(place(G_box(0.22, 0.12, 0.12, { tile: tt('ironDark') }), 0.48, 0.99, 0.16, 0, 0, 1.05)), '모루 망치 머리');
+    }
+    function addTrough(pa, x, z, ry) {
+      const T = tfAt(x, z, ry);
+      pa.add('planksDark', T.g(place(G_lathe([[0.28, 0], [0.34, 0.15], [0.36, 0.42], [0.34, 0.72], [0.28, 0.82]], 16, { tile: tt('planksDark'), keepRes: true }), 0, 0, 0)), '담금통 통');
+      pa.add('ironDark', T.g(place(G_torus(0.36, 0.03, 6, 22), 0, 0.34, 0, Math.PI / 2)), '담금통 철테');
+      pa.add('ironDark', T.g(place(G_torus(0.35, 0.03, 6, 22), 0, 0.66, 0, Math.PI / 2)), '담금통 철테 위');
+      pa.add('water', T.g(place(G_disc(0.30, 18), 0, 0.80, 0, -Math.PI / 2)), '담금통 물');
+    }
+    function addCoalHeap(pa, x, z) {
+      const rnd = rng32(0xc0a1);
+      const coals = [];
+      for (let i = 0; i < 12; i++) {
+        const a = rnd() * TAU, rr = Math.sqrt(rnd()) * 0.52;
+        const s = G_ico(0.10 + rnd() * 0.07, 1); s.scale(1.2, 0.72, 1.1);
+        place(s, x + Math.cos(a) * rr, 0.08 + (1 - rr / 0.52) * 0.16, z + Math.sin(a) * rr, rnd() * 3, rnd() * 3, rnd() * 3);
+        coals.push(s);
+      }
+      pa.add('coal', mergeGeos(coals), '대장간 숯 더미');
+      for (let i = 0; i < 3; i++) pa.add('iron', place(G_box(0.44, 0.12, 0.18, { tile: tt('iron') }), x - 0.95 + i * 0.06, 0.06 + i * 0.125, z + 0.42 + (i % 2) * 0.05, 0, 0.25, 0), '대장간 쇠주괴');
+    }
+    function addClueBoard(pa, parent, x, z, ry) {
+      const T = tfAt(x, z, ry);
+      for (const lx of [-0.98, 0.98]) pa.add('planksDark', T.g(place(G_box(0.13, 2.05, 0.13, { tile: tt('planksDark') }), lx, 1.02, 0)), '단서 게시판 기둥');
+      pa.add('planks', T.g(place(G_box(2.22, 1.08, 0.10, { tile: tt('planks') }), 0, 1.50, 0.0)), '단서 게시판 판');
+      const roof = G_box(2.56, 0.12, 0.68, { tile: tt('roofSlateDark') });
+      T.g(place(roof, 0, 2.16, 0.06, 0.16, 0, 0)); pa.add('roofSlateDark', roof, '단서 게시판 지붕');
+      const notes = [[-0.66, 1.76, 0.10, 0.34, 0.40], [-0.12, 1.62, -0.07, 0.38, 0.46], [0.46, 1.78, 0.05, 0.34, 0.40], [0.80, 1.36, -0.05, 0.30, 0.36], [-0.50, 1.30, 0.04, 0.36, 0.42]];
+      for (const nt of notes) pa.add('parch95', T.g(place(G_box(nt[3], nt[4], 0.025, { tile: 1.6 }), nt[0], nt[1], 0.075, 0, 0, nt[2])), '단서 게시판 양피지');
+      pa.add('ironDark', T.g(place(G_box(0.06, 0.06, 0.26, { tile: tt('ironDark') }), 0.98, 2.20, 0.16)), '단서 게시판 랜턴 아암');
+      pa.add('lampGlass', T.g(place(G_cyl(0.075, 0.095, 0.20, 8, { tile: 0.3, keepRes: true }), 0.98, 2.02, 0.30)), '단서 게시판 랜턴 유리');
+      pa.add('lampCore', T.g(place(G_cyl(0.03, 0.04, 0.10, 6, { tile: 0.2, keepRes: true }), 0.98, 2.01, 0.30)), '단서 게시판 랜턴 심지');
+      const wp = T.w(0.98, 0.30); addGlow(parent, wp[0], 2.02, wp[1], 0.95, 'warm', 1.3);
+      pa.add('cobble', T.g(place(G_box(2.6, 0.045, 0.9, { tile: tt('cobble') }), 0, 0.03, 0.35)), '단서 게시판 바닥 포석');
+    }
+    function addStripedStall(pa, parent, x, z, ry, w, d, matKey, seed) {
+      const T = tfAt(x, z, ry), hR = 2.78, hE = 2.06;
+      const fnF = function (u, v) {
+        const lx = lerp(-w / 2, w / 2, u), lz = lerp(d * 0.5, 0, v);
+        const sag = 0.12 * Math.sin(Math.PI * v) * (0.35 + 0.65 * Math.sin(Math.PI * u)) + 0.02 * Math.sin(u * 15 + seed);
+        const p = T.w(lx, lz);
+        return [p[0], lerp(hE, hR, v) - sag, p[1]];
+      };
+      const fnB = function (u, v) {
+        const lx = lerp(w / 2, -w / 2, u), lz = lerp(-d * 0.5, 0, v);
+        const sag = 0.10 * Math.sin(Math.PI * v) * (0.35 + 0.65 * Math.sin(Math.PI * u));
+        const p = T.w(lx, lz);
+        return [p[0], lerp(hE, hR, v) - sag, p[1]];
+      };
+      pa.add(matKey, G_patch(fnF, 4, 2, { uTile: w / 1.5, vTile: d / 1.4, thick: 0.05, keepRes: true }), '줄무늬 천막 노점 앞면');
+      pa.add(matKey, G_patch(fnB, 4, 2, { uTile: w / 1.5, vTile: d / 1.4, thick: 0.05, keepRes: true, uOff: 0.37 }), '줄무늬 천막 노점 뒷면');
+      const fnV = function (u, v) {
+        const lx = lerp(-w / 2, w / 2, u), lz = d * 0.5 + 0.05 + v * 0.06;
+        const p = T.w(lx, lz);
+        return [p[0], hE - 0.02 - v * 0.32 + 0.025 * Math.sin(u * 16 + seed), p[1]];
+      };
+      pa.add(matKey, G_patch(fnV, 5, 1, { uTile: w / 1.2, vTile: 0.5, thick: 0.03, keepRes: true }), '줄무늬 천막 앞 휘장');
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) pa.add('planksDark', T.g(place(G_cyl(0.055, 0.075, hE + 0.12, 8, { tile: tt('planksDark'), keepRes: true }), sx * (w / 2 - 0.10), (hE + 0.12) / 2, sz * (d / 2 - 0.06))), '천막 노점 기둥');
+      pa.add('oakDark', T.g(place(G_cyl(0.045, 0.05, w + 0.34, 7, { tile: tt('oakDark', 0.8), keepRes: true }), 0, hR + 0.02, 0, 0, 0, Math.PI / 2)), '천막 노점 용마루 장대');
+      pa.add('planks', T.g(place(G_box(w - 0.55, 0.09, 0.56, { tile: tt('planks') }), 0, 0.96, d * 0.5 - 0.42)), '노점 카운터 상판');
+      pa.add('planksDark', T.g(place(G_box(w - 0.55, 0.66, 0.05, { tile: tt('planksDark') }), 0, 0.60, d * 0.5 - 0.16)), '노점 카운터 앞판');
+      pa.add(matKey, T.g(place(G_box(w - 0.60, 0.52, 0.025, { tile: 0.9 }), 0, 0.62, d * 0.5 - 0.125)), '노점 카운터 천 휘장');
+      for (const sx of [-1, 1]) pa.add('planksDark', T.g(place(G_box(0.10, 0.94, 0.48, { tile: tt('planksDark') }), sx * (w / 2 - 0.34), 0.47, d * 0.5 - 0.42)), '노점 카운터 다리');
+      const rnd = rng32(0x57a0 + seed * 17);
+      const goods = [[-0.78, 1.06, 0.34, 0.26, 0.30], [0.12, 1.06, 0.30, 0.22, 0.24], [0.86, 1.08, 0.24, 0.30, 0.26]];
+      for (let i = 0; i < goods.length; i++) {
+        const g = goods[i];
+        if (i === 1) { const s = G_sphere(0.16, 10, 8); s.scale(1.1, 0.92, 1.0); pa.add('linen', T.g(place(s, g[0], 1.05, d * 0.5 - 0.42)), '노점 곡물 자루'); }
+        else pa.add(i === 0 ? 'planks' : 'planksDark', T.g(place(G_box(g[2], g[3], g[4], { tile: tt('planks') }), g[0], 0.99 + g[3] / 2, d * 0.5 - 0.42, 0, (rnd() - 0.5) * 0.4, 0)), '노점 진열 상자');
+      }
+      pa.add('planksDark', T.g(place(G_lathe([[0.20, 0], [0.24, 0.10], [0.25, 0.34], [0.24, 0.56], [0.20, 0.62]], 14, { tile: tt('planksDark'), keepRes: true }), -w * 0.28, 0, d * 0.5 + 0.22)), '노점 앞 통');
+      pa.add('planks', T.g(place(G_box(0.44, 0.40, 0.40, { tile: tt('planks') }), w * 0.26, 0.20, d * 0.5 + 0.18, 0, 0.25, 0)), '노점 앞 상자');
+      const lz0 = d * 0.5 - 0.62;
+      pa.add('ironDark', T.g(place(G_cyl(0.02, 0.02, 0.34, 5, { tile: tt('ironDark'), keepRes: true }), 0, hE - 0.22, lz0)), '노점 랜턴 사슬');
+      pa.add('ironDark', T.g(place(G_cyl(0.15, 0.11, 0.06, 8, { tile: tt('ironDark'), keepRes: true }), 0, hE - 0.42, lz0)), '노점 랜턴 등갓');
+      pa.add('lampGlass', T.g(place(G_cyl(0.09, 0.11, 0.22, 8, { tile: 0.3, keepRes: true }), 0, hE - 0.56, lz0)), '노점 랜턴 호박 유리');
+      pa.add('lampCore', T.g(place(G_cyl(0.04, 0.05, 0.12, 6, { tile: 0.2, keepRes: true }), 0, hE - 0.57, lz0)), '노점 랜턴 심지');
+      const wp = T.w(0, lz0); addGlow(parent, wp[0], hE - 0.56, wp[1], 1.1, 'warm', seed);
+      pa.add('cobble', T.g(place(G_cyl(Math.max(w, d) * 0.62, Math.max(w, d) * 0.62, 0.045, 20, { tile: tt('cobble'), keepRes: true }), 0, 0.03, 0)), '노점 바닥 포석');
+    }
+    function addSupplyShop(pa, parent) {
+      const X = 14.8, Z = 8.8, RY = -Math.PI / 2;
+      const T = tfAt(X, Z, RY);
+      for (const lx of [-1.02, 1.02]) pa.add('beam', T.g(place(G_box(0.17, 2.55, 0.17, { tile: tt('beam', 1.1) }), lx, 1.275, 0.06)), '잡화점 문 설주');
+      pa.add('beam', T.g(place(G_box(2.46, 0.22, 0.20, { tile: tt('beam', 1.1) }), 0, 2.50, 0.06)), '잡화점 상인방');
+      for (const lx of [-1.16, 1.16]) pa.add('beam', T.g(place(G_box(0.18, 0.16, 0.72, { tile: tt('beam', 1.1) }), lx, 2.24, 0.36)), '잡화점 어닝 버팀대');
+      const fnA = function (u, v) {
+        const lx = lerp(-1.20, 1.20, u), lz = lerp(0.06, 1.16, v);
+        const sag = 0.07 * Math.sin(Math.PI * v) * (0.4 + 0.6 * Math.sin(Math.PI * u));
+        const p = T.w(lx, lz);
+        return [p[0], 2.48 - v * 0.42 - sag, p[1]];
+      };
+      pa.add('stripeOchre', G_patch(fnA, 4, 2, { uTile: 2.4, vTile: 1.2, thick: 0.045, keepRes: true }), '잡화점 천막 어닝');
+      const fnAV = function (u, v) {
+        const lx = lerp(-1.20, 1.20, u), lz = 1.14 + v * 0.05;
+        const p = T.w(lx, lz);
+        return [p[0], 2.04 - v * 0.26 + 0.02 * Math.sin(u * 17), p[1]];
+      };
+      pa.add('stripeOchre', G_patch(fnAV, 5, 1, { uTile: 2.0, vTile: 0.45, thick: 0.03, keepRes: true }), '잡화점 어닝 휘장');
+      pa.add('planksDark', T.g(place(G_box(2.16, 2.28, 0.08, { tile: tt('planksDark') }), 0, 1.14, -0.18)), '잡화점 선반 뒷판');
+      for (const sy of [0.62, 1.20, 1.78]) pa.add('planks', T.g(place(G_box(2.16, 0.07, 0.30, { tile: tt('planks') }), 0, sy, -0.02)), '잡화점 선반 판');
+      const shelfY = [0.655, 1.235, 1.815];
+      for (let i = 0; i < 4; i++) { const lx = -0.82 + i * 0.30; pa.add('lampGlass', T.g(place(G_cyl(0.055, 0.075, 0.21, 10, { tile: 0.3, keepRes: true }), lx, shelfY[0] + 0.105, -0.03)), '잡화점 등불 기름 단지'); }
+      for (let i = 0; i < 3; i++) { const lx = 0.36 + i * 0.15; pa.add('linen', T.g(place(G_cyl(0.055, 0.055, 0.30, 10, { tile: 0.8, keepRes: true }), lx, shelfY[0] + 0.07, 0.0, 0, 0, Math.PI / 2)), '잡화점 붕대 뭉치'); }
+      for (let i = 0; i < 3; i++) { const lx = -0.78 + i * 0.33; const s = G_sphere(0.10, 10, 8); s.scale(1.25, 0.75, 1.0); pa.add('linen', T.g(place(s, lx, shelfY[1] + 0.07, -0.02)), '잡화점 여행 식량'); }
+      for (let i = 0; i < 4; i++) { const lx = 0.30 + i * 0.11; const g = G_cyl(0.032, 0.036, 0.36, 6, { tile: tt('planksDark', 0.7), keepRes: true }); g.rotateX(Math.PI / 2); pa.add('planksDark', T.g(place(g, lx, shelfY[1] + 0.06, -0.02)), '잡화점 야영 장작'); }
+      for (let i = 0; i < 3; i++) { const lx = -0.72 + i * 0.34; pa.add('ironDark', T.g(place(G_box(0.24, 0.07, 0.14, { tile: tt('ironDark') }), lx, shelfY[2] + 0.035, -0.02, 0, 0.2, 0)), '잡화점 단조 숫돌'); }
+      for (let i = 0; i < 3; i++) { const lx = 0.50 + i * 0.17; const s = G_sphere(0.06, 8, 6); s.scale(0.85, 1.15, 0.85); pa.add('ironDark', T.g(place(s, lx, shelfY[2] + 0.07, -0.02)), '잡화점 지도 잉크병'); }
+      pa.add('planks', T.g(place(G_box(1.5, 0.10, 0.52, { tile: tt('planks') }), -0.1, 0.92, 0.56)), '잡화점 카운터 상판');
+      pa.add('planksDark', T.g(place(G_box(1.42, 0.86, 0.44, { tile: tt('planksDark') }), -0.1, 0.45, 0.56)), '잡화점 카운터 몸통');
+      pa.add('brass', T.g(place(G_cyl(0.14, 0.16, 0.05, 14, { tile: tt('brass'), keepRes: true }), -0.52, 1.00, 0.56)), '잡화점 저울 받침');
+      pa.add('brass', T.g(place(G_box(0.04, 0.30, 0.04, { tile: 0.7 }), -0.52, 1.16, 0.56)), '잡화점 저울 기둥');
+      pa.add('brass', T.g(place(G_box(0.44, 0.04, 0.04, { tile: 0.7 }), -0.52, 1.30, 0.56)), '잡화점 저울대');
+      pa.add('ironDark', T.g(place(G_cyl(0.02, 0.02, 0.30, 5, { tile: tt('ironDark'), keepRes: true }), 0.72, 2.24, 0.56)), '잡화점 랜턴 사슬');
+      pa.add('ironDark', T.g(place(G_cyl(0.15, 0.11, 0.06, 8, { tile: tt('ironDark'), keepRes: true }), 0.72, 2.06, 0.56)), '잡화점 랜턴 등갓');
+      pa.add('lampGlass', T.g(place(G_cyl(0.09, 0.11, 0.22, 8, { tile: 0.3, keepRes: true }), 0.72, 1.92, 0.56)), '잡화점 랜턴 호박 유리');
+      pa.add('lampCore', T.g(place(G_cyl(0.04, 0.05, 0.12, 6, { tile: 0.2, keepRes: true }), 0.72, 1.91, 0.56)), '잡화점 랜턴 심지');
+      const gp = T.w(0.72, 0.56); addGlow(parent, gp[0], 1.92, gp[1], 1.25, 'warm', 0.6);
+      pa.add('cobble', T.g(place(G_box(2.5, 0.045, 1.9, { tile: tt('cobble') }), 0, 0.03, 0.55)), '잡화점 바닥 포석');
+      // 현수 간판 — 서쪽(광장 방향)을 향하는 단일 면 + 나무 뒷판
+      const mat = addSignMaterial('supply', '잡화점 · 만물상', 'GENERAL SUPPLY', 'none', '#c9a55f');
+      const sp = T.w(0, 0.02);
+      const fg = new THREE.PlaneGeometry(1.80, 0.86);
+      fg.translate(0, 0, 0.09); fg.rotateY(RY); fg.translate(sp[0], 2.98, sp[1]);
+      const fm = new THREE.Mesh(fg, mat); fm.name = 'TownV95_SignFace_supply'; signGroup.add(fm);
+      pa.add('planksDark', T.g(place(G_box(1.92, 0.94, 0.07, { tile: tt('planksDark') }), 0, 2.98, 0.0)), '잡화점 간판 판');
+      for (const lx of [-0.8, 0.8]) pa.add('ironDark', T.g(place(G_cyl(0.02, 0.02, 0.28, 5, { tile: tt('ironDark'), keepRes: true }), lx, 2.58, 0.02)), '잡화점 간판 사슬');
+      remodel95Info.signs.push('supply');
+    }
+    function addGateTower(pa, parent, x, z, h, r) {
+      pa.add('rubbleDark', place(G_cyl(r * 1.22, r * 1.34, 0.55, 20, { tile: tt('rubbleDark'), keepRes: true }), x, 0.275, z), '성문 감시탑 기단');
+      pa.add('darkStone', place(G_cyl(r * 0.92, r * 1.04, h, 24, { tile: tt('darkStone'), keepRes: true }), x, 0.55 + h / 2, z), '성문 감시탑 몸통');
+      pa.add('rubbleDark', place(G_cyl(r * 1.06, r * 1.06, 0.26, 24, { tile: tt('rubbleDark'), keepRes: true }), x, 0.55 + h * 0.62, z), '성문 감시탑 띠');
+      pa.add('rubbleDark', place(G_cyl(r * 1.16, r * 1.16, 0.38, 24, { tile: tt('rubbleDark'), keepRes: true }), x, 0.55 + h + 0.16, z), '성문 감시탑 상단');
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU + 0.2; pa.add('darkStone', place(G_box(0.36, 0.44, 0.36, { tile: tt('darkStone') }), x + Math.cos(a) * r * 0.94, 0.55 + h + 0.58, z + Math.sin(a) * r * 0.94, 0, -a, 0), '성문 감시탑 흉벽'); }
+      pa.add('roofSlateDark', place(new THREE.ConeGeometry(r * 1.24, r * 2.0, 16), x, 0.55 + h + 1.35, z), '성문 감시탑 지붕');
+      pa.add('brass', place(G_sphere(0.08, 10, 8), x, 0.55 + h + 1.35 + r + 0.05, z), '성문 감시탑 꼭대기 구슬');
+      pa.add('winB', place(new THREE.PlaneGeometry(0.34, 0.56), x + r * 0.98, 0.55 + h * 0.70, z + 0.10, 0, Math.PI / 2, 0), '성문 감시탑 창 불빛');
+      pa.add('winC', place(new THREE.PlaneGeometry(0.28, 0.46), x + r * 0.99, 0.55 + h * 0.42, z - 0.04, 0, Math.PI / 2, 0), '성문 감시탑 아래 창 불빛');
+      addGlow(parent, x + r * 1.1, 0.55 + h * 0.70, z + 0.10, 0.95, 'gold', 0.4);
+      pa.add('iron', place(G_cyl(0.025, 0.03, 1.15, 5, { tile: tt('iron') }), x, 0.55 + h + 1.35 + r * 2.0 + 0.5, z), '성문 감시탑 깃대');
+      pa.add('clothCrimson', place(G_box(0.04, 0.34, 0.62, { tile: 0.5 }), x, 0.55 + h + 1.35 + r * 2.0 + 0.82, z + 0.32), '성문 감시탑 깃발');
+    }
+    function addGateBridge(pa) {
+      for (let i = 0; i < 5; i++) {
+        const sx = -24.2 + i * 0.62, mt = i % 2 ? 'cobble' : 'stoneCoolDark';
+        pa.add(mt, place(G_box(0.54, 0.07, 2.70 - i * 0.06, { tile: tt(mt) }), sx, 0.038, 0.8), '성문 돌다리 판석');
+      }
+      for (const gx of [-24.3, -22.9]) for (const gz of [-0.55, 2.15]) {
+        pa.add('rubbleDark', place(G_box(0.26, 0.62, 0.26, { tile: tt('rubbleDark') }), gx, 0.31, gz), '성문 돌다리 난간 기둥');
+        pa.add('brass', place(G_sphere(0.07, 10, 8), gx, 0.68, gz), '성문 돌다리 난간 구슬');
+      }
+    }
+    function stonePath(pa, pts, seed) {
+      const rnd = rng32(seed);
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i], rr = 0.30 + rnd() * 0.14;
+        const mt = (i % 3 === 0) ? 'cobble' : (i % 3 === 1 ? 'stoneCoolDark' : 'rubbleDark');
+        const g = G_cyl(rr, rr * 0.86, 0.05, 9, { tile: tt(mt), keepRes: true });
+        g.rotateY(rnd() * TAU);
+        g.translate(p[0] + (rnd() - 0.5) * 0.16, 0.036 + (i % 2) * 0.004, p[1] + (rnd() - 0.5) * 0.16);
+        pa.add(mt, g, '구역 돌길 판석');
+      }
+    }
+
+    // ── ① 중앙 광장 — 원형 분수·여신 성소는 그대로, 중앙 등불 기념비·벤치·화단 추가 ──
+    addLampMonument(pa95, ZG.plaza, 2.8, 3.4);
+    addBench(pa95, 1.2, 6.4, -2.956, 1.7);
+    addBench(pa95, -2.0, 3.9, -1.966, 1.6);
+    addPlanter(pa95, 0.2, 4.6, 1);
+    addPlanter(pa95, 5.3, 2.5, 2);
+    // ── ② 대장간 거리 — 무기 거치대 2·모루·담금통·숯더미·화로 + 화덕 주황 글로우 ──
+    addWeaponRack(pa95, -7.9, -9.9, 1.041);
+    addWeaponRack(pa95, -14.4, -3.6, 1.041);
+    addAnvil(pa95, -12.0, -4.3, 0.55);
+    addTrough(pa95, -12.9, -2.3, 0.4);
+    addCoalHeap(pa95, -6.4, -11.4);
+    addBrazier(pa95, ZG.smithy, -11.4, -3.2, 1.0, true);
+    addGlow(ZG.smithy, -9.5, 1.5, -6.6, 1.9, 'forge', 0.4);
+    addGlow(ZG.smithy, -10.9, 1.4, -5.3, 1.4, 'forge', 1.8);
+    addSignpost(pa95, 'smithy', VILLAGE_ZONES_V95.smithy.sign, VILLAGE_ZONES_V95.smithy.signSub, 'left', '#c98d4e', -9.9, -1.9, 1.38);
+    // ── ③ 여관 & 모닥불 — 벤치·단서/의뢰 게시판·푯말(동료·용병 모닥불 구역) ──
+    addBench(pa95, -11.5, 3.2, 0.36, 1.7);
+    addClueBoard(pa95, ZG.inn, 7.85, -9.69, -0.965);
+    addSignpost(pa95, 'inn', VILLAGE_ZONES_V95.inn.sign, VILLAGE_ZONES_V95.inn.signSub, 'right', '#c9a55f', 4.6, -5.2, -0.724);
+    addSignpost(pa95, 'camp', '동료 · 용병 모닥불 구역', 'COMPANIONS & MERCENARIES', 'none', '#c98d4e', -12.6, 2.7, 1.782);
+    // ── ④ 시장 & 보급 거리 — 줄무늬 천막 노점 3 + 잡화점/만물상 입구 ──
+    addStripedStall(pa95, ZG.market, 17.5, 7.6, -1.95, 3.2, 2.2, 'stripeRed', 1);
+    addStripedStall(pa95, ZG.market, 16.8, 4.6, -1.35, 2.8, 2.0, 'stripeGreen', 2);
+    addStripedStall(pa95, ZG.market, 22.5, 13.2, -2.45, 3.0, 2.2, 'stripeOchre', 3);
+    addSupplyShop(pa95, ZG.market);
+    addSignpost(pa95, 'market', VILLAGE_ZONES_V95.market.sign, VILLAGE_ZONES_V95.market.signSub, 'right', '#c9a55f', 14.6, 4.6, -1.41);
+    // ── ⑤ 성문 & 감시탑 — 감시탑 2기·돌다리·화로 2·길목 안내 표지판 ──
+    addGateTower(pa95, ZG.gate, -25.3, -3.1, 6.2, 0.92);
+    addGateTower(pa95, ZG.gate, -25.3, 4.7, 6.2, 0.92);
+    addGateBridge(pa95);
+    addBrazier(pa95, ZG.gate, -23.65, -1.65, 1.05, true);
+    addBrazier(pa95, ZG.gate, -23.65, 3.25, 1.05, true);
+    addSignpost(pa95, 'gate', VILLAGE_ZONES_V95.gate.sign, VILLAGE_ZONES_V95.gate.signSub, 'left', '#b98f46', -17.4, 3.4, 1.764);
+    addSignpost(pa95, 'fieldinfo', '야외 사냥터 · 웨이포인트', 'HUNTING FIELDS & WAYPOINT', 'none', '#b98f46', -21.5, -1.4, 1.506);
+    // ── 구역 돌길(광장 ↔ 5구역) ──
+    stonePath(pa95, [[-4.6, -2.4], [-5.5, -3.4], [-6.5, -4.1], [-7.5, -5.0], [-8.3, -5.9], [-9.1, -6.5]], 9501);
+    stonePath(pa95, [[2.6, -1.4], [3.9, -2.4], [5.1, -3.4], [6.3, -4.4], [7.3, -5.7], [8.0, -6.9], [8.3, -7.8]], 9502);
+    stonePath(pa95, [[3.4, 5.6], [4.9, 6.5], [6.5, 7.2], [8.1, 7.8], [9.9, 8.2], [11.6, 8.5], [13.3, 8.8]], 9503);
+    stonePath(pa95, [[-4.8, 4.4], [-6.2, 5.0], [-7.5, 5.5], [-8.8, 5.7]], 9504);
+    stonePath(pa95, [[-9.8, 1.4], [-11.8, 1.2], [-13.8, 1.0], [-15.8, 0.9], [-17.8, 0.9], [-19.6, 0.9], [-21.2, 0.9]], 9505);
+
+    buildInto(pa95, structGroup, 'TownV95');
+    remodel95Info.signCount = remodel95Info.signs.length;
+    remodel95Info.parts = structGroup.children.length;
+  }
+
   /* ═══ 13. 굴뚝 연기 스프라이트 — 굴뚝마다 3개 ═══ */
   const smokeSprites = [];
   for (let i = 0; i < smokeEmitters.length; i++) {
@@ -1899,12 +2354,14 @@ export function createLargeTown(opts = {}) {
     stats: triStats(group),
     counts: {
       buildings: LAY.buildings.length, lamps: LAY.lamps.length, trees: LAY.trees.length, puddles: LAY.puddles.length, roads: LAY.roads.length,
-      well: 1, portal: 1, gate: 1, carts: 3, chimneys: smokeEmitters.length, smokeSprites: smokeSprites.length
+      well: 1, portal: 1, gate: 1, carts: 3, chimneys: smokeEmitters.length, smokeSprites: smokeSprites.length,
+      remodel95Zones: 5, remodel95Signs: remodel95Info ? remodel95Info.signCount : 0, interiors: 3
     },
+    remodel95: remodel95Info,
     lights: lights,
     tristram: useTristram ? { enabled: true, heroHeightM: TOWN_TRISTRAM_V49.heroHeightM, eavesMinM: TOWN_TRISTRAM_V49.eavesMinM, eavesMaxM: TOWN_TRISTRAM_V49.eavesMaxM, mud: true, flagstones: true, keyLight: TOWN_TRISTRAM_V49.keyLight } : null,
     farRange: farRange ? { spec: farRange.stats.specId, stats: farRange.stats, layers: farRange.layers, meshes: farRange.meshes.map(function (m) { return m.name; }) } : null,
-    parts: { portal: portalGroup, gate: gateWaypointGroup, well: wellGroup },
+    parts: { portal: portalGroup, gate: gateWaypointGroup, well: wellGroup, remodel95: remodel95Group },
     smokeSprites: smokeSprites, windowSprites: windowSprites,
     forest: forestStats || null,
     artPolish: { mossCoverage: mossMask.coverage, grassCount: grass.count, grassTris: grass.tris, grassDrawCalls: grass.drawCalls, rim: true,

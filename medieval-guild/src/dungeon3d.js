@@ -35,6 +35,8 @@ import { createMoveSlow, resetMoveSlow, moveSlowMultiplier, stepMoveSlow } from 
 import { createPlaza, createGoddessShrine, createOuterScenery } from './dungeon/town_plaza_v4.js';
 // v4.5 — 아르덴 성 큰 실사 마을(확정 시안 기반): S자 흙길·고대 석판 광장·중세 건물 8채·돌 우물·가로등·포탈/성문
 import { createLargeTown, TOWN_V45_LAYOUT } from './dungeon/town_v45.js';
+// v95 — 5구역 마을 리모델링: 실내 3곳(여관·대장간·보급소) 진입 프롬프트 문구 기준표
+import * as VillageInteriors95 from './dungeon/village_interiors_v95.js';
 import { createForgeProps, createTavernProps, createGateProps } from './dungeon/town_props_v4.js';
 import { createChocoGoddess, createBran, createKorvan, createRia } from './dungeon/town_npcs_v4.js';
 import { setMaxAnisotropy as setTownAnisotropy, resetQuality as resetTownQuality } from './dungeon/town_core_v4.js';
@@ -3218,6 +3220,14 @@ export function createDungeon(canvas, opts = {}) {
 
       villageFacilities = Rules.VILLAGE_FACILITIES.map((f) => ({ ...f, y: f.id === 'portal' ? 3.4 : (f.id === 'gate' ? 3.6 : 2.9), near: false }));
       villageFacilities.push({ id: 'choko', name: '✨ 초코 여신', sub: '온보딩 퀘스트 · 일일 축복', icon: '✨', x: 0, z: 0, r: 3.1, hint: '초코 여신 — 안내 퀘스트 · 여신의 축복 · 일일 릴레이', y: 4.4, near: false });
+      // ── v95 — 5구역 마을 리모델링: 실내 3곳 진입점([E]/터치: 여관·대장간·보급소 들어가기) ──
+      //   기존 시설 id(forge/campfire/merchant…)는 그대로 두고 문 앞에 별도 상호작용점만 추가한다(Rules.VILLAGE_FACILITIES 12종 계약 무변경).
+      //   좌표는 town_v45 v95 리모델링의 문·푯말 위치와 맞춘다(문턱 반경 r+1.35 · 여러 시설이 겹치면 가장 가까운 곳을 고른다).
+      villageFacilities.push(
+        { id: 'inn_door', interior: 'inn', name: '여관 들어가기', sub: '실내 · 벽난로 · 시간대 휴식', icon: '🏠', x: 8.6, z: -8.1, r: 1.45, y: 3.1, near: false, hint: VillageInteriors95.INTERIORS_V95.inn.hint },
+        { id: 'smithy_door', interior: 'smithy', name: '대장간 들어가기', sub: '실내 · 화덕 · 모루', icon: '🔨', x: -8.9, z: -8.9, r: 1.45, y: 3.1, near: false, hint: VillageInteriors95.INTERIORS_V95.smithy.hint },
+        { id: 'supply_door', interior: 'supply', name: '보급소 들어가기', sub: '실내 · 잡화점 · 만물상', icon: '🎒', x: 14.2, z: 9.1, r: 1.45, y: 3.1, near: false, hint: VillageInteriors95.INTERIORS_V95.supply.hint }
+      );
 
       // ── 15) 포인트라이트 예산(마을) ──
       //   엔진 횃불등(torchLights)은 데스크톱 2개·모바일 1개만 유지하고, v4 에셋 자체 라이트도 핵심만 켠다(WebGL 유니폼·모바일 부하 안전).
@@ -6735,12 +6745,13 @@ export function createDungeon(canvas, opts = {}) {
       }
     }
     if (cfg.isVillage && !frozen) {
-      let near = null;
+      let near = null, nearD = Infinity;
       let gateD = Infinity;
       for (const f of villageFacilities) {
         const d = Math.hypot(playerObj.x - f.x, playerObj.z - f.z);
         f.near = d <= f.r + 1.35;
-        if (f.near) near = f.id;
+        // v95 — 상호작용점이 겹칠 때(대장간 문·용병 길드·여관 문 등) 가장 가까운 시설을 고른다.
+        if (f.near && d <= nearD) { nearD = d; near = f.id; }
         if (f.id === 'gate') gateD = d;
       }
       villageNear = near;

@@ -10,7 +10,7 @@ import * as Act1FixV89 from './dungeon/act1_gameplay_fix_v89.js'; // ?v=89 — 1
 import { silverInt } from './format.js';
 import { skillIconSvg } from './dungeon/skill_icons.js';
 // ?v=89 — 오버레이(모달·컷신·드로어·설정 시트) 열림 동안 엔진 일시정지 게이트(순수 모듈)
-import { isBlockingOverlayOpen } from './dungeon/ui_pause_gate_v49.js';
+import { isBlockingOverlayOpen, topmostBlockingOverlay } from './dungeon/ui_pause_gate_v49.js';
 // ?v=89 (DOT RECHECK #7993559286) — 오버레이 감시 MutationObserver 수명주기(dispose 시 disconnect)
 import { createPauseObserverController } from './dungeon/marker_lifecycle_v49.js';
 // ⚔️ 가방(장비) 3D 회전 영웅 뷰어 v2 — 실제 3D 영웅(hero3d_v43) + 6.5~7등신 비율 리거 + v4.6 자체 화염·오라 셰이더
@@ -18,6 +18,9 @@ import { createEquipViewer3D } from './dungeon/equip_viewer_3d.js';
 // 🎒 고딕 RPG 가방 UI(v49) — 3D 영웅 '실제 장착 외형' 오버레이 + 등급/방패 기준표
 import { createBagHeroGearOverlay } from './dungeon/bag_hero_gear_3d.js';
 import { BAG_HERO_GEAR_SLOTS, normalizeGrade, shieldStyleOf } from './dungeon/bag_hero_gear_presets.js';
+// ?v=95 — 5구역 마을 리모델링: 전용 실내 3곳(여관 · 대장간 · 보급소) DOM 오버레이 — 3D 추가 0(새 드로우콜 없음).
+//   기존 캔버스·렌더 루프는 마운트 유지되므로, 열림+240ms 페이드아웃 동안 일시정지 게이트가 시뮬레이션 dt 를 0 으로 멈춘다.
+import * as VillageInteriors95 from './dungeon/village_interiors_v95.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const GRADE_LABEL = Rules.GRADE_LABEL;
@@ -80,6 +83,8 @@ function blockingOverlayFlags() {
     modal: vis(els.modal), cutscene: vis(els.cutscene), drawer: vis(els.drawer),
     sheet: vis(byId('sheet')),
     act1Modal: vis(byId('a1v48Modal')), act1Cut: vis(byId('a1v48Cut')),
+    // v95 — 실내 3곳(여관·대장간·보급소) 오버레이도 열림 + 240ms 페이드아웃 동안 엔진을 일시정지한다
+    interior: (() => { try { return !!VillageInteriors95.isActive(); } catch (e) { return false; } })(),
   };
 }
 function syncBlockingPause() {
@@ -100,7 +105,7 @@ function syncBlockingPause() {
 //   ensureOverlayPauseObserver(): 싱글톤 observer + 관찰 중 노드 재등록 0.
 //   disposeOverlayPauseObserver(): 던전 퇴장(syncDungeon !inDungeon) 시 disconnect → 100회 enter/leave 누수 0.
 let pauseObserverCtl = null;
-const PAUSE_OBSERVED_IDS = ['dgModal', 'dgCutscene', 'dgDrawer', 'sheet', 'a1v48Modal', 'a1v48Cut'];
+const PAUSE_OBSERVED_IDS = ['dgModal', 'dgCutscene', 'dgDrawer', 'sheet', 'a1v48Modal', 'a1v48Cut', 'vi95Root']; // v95 — #vi95Root 포함
 function ensureOverlayPauseObserver() {
   if (typeof MutationObserver === 'undefined' || typeof document === 'undefined') return;
   if (!pauseObserverCtl) {
@@ -177,6 +182,29 @@ export function initDungeon(opts) {
   root = document.getElementById('dungeon');
   if (!root) return null;
   buildShell();
+  // v95 — 실내 3곳 오버레이(#vi95Root)를 #dungeon 안에 붙인다(중복 mount 시 옵션만 갱신)
+  try {
+    VillageInteriors95.mountInteriors(root, {
+      // v95 (DOT P1) — env.dispatch(DUNGEON_INN) 가 true(실제 반영 ACK) 일 때만 성공을 돌려준다.
+      //   false/예외/거부는 { ok:false, reason } 로 그대로 전달해 실내가 정직한 실패 문구를 띄운다.
+      onRest: () => {
+        try {
+          const ok = env.dispatch({ type: 'DUNGEON_INN' });
+          if (ok === true) { requestAdvice(); return true; }
+          return { ok: false, reason: (ok && typeof ok.reason === 'string') ? ok.reason : '지금은 쉴 수 없습니다.' };
+        } catch (e) {
+          return { ok: false, reason: '휴식 처리 중 오류가 발생했습니다.' };
+        }
+      },
+      onForgePrepare: () => { try { env.play?.('tap'); } catch (e) { /* */ } },
+      // phase 체크 — DUNGEON 이외 phase 에서는 실내를 열지 않는다
+      getPhase: () => { try { return env.store.state.phase; } catch (e) { return null; } },
+      // v95 (DOT P1) — 마을(floor 0)에서만 열기/복원. 비마을 던전 층에서 history forward 로 실내가 되살아나지 않게 run.floor·run.id 까지 본다.
+      getFloor: () => { try { const run = env.store.state.rpg && env.store.state.rpg.dungeon ? env.store.state.rpg.dungeon.activeRun : null; return run ? run.floor : null; } catch (e) { return null; } },
+      getRunId: () => { try { const run = env.store.state.rpg && env.store.state.rpg.dungeon ? env.store.state.rpg.dungeon.activeRun : null; return run && run.id != null ? String(run.id) : null; } catch (e) { return null; } },
+      onChange: () => { try { syncBlockingPause(); } catch (e) { /* */ } try { engine?.invalidateMarkerRects?.('interior'); } catch (e) { /* */ } },
+    });
+  } catch (e) { console.warn('[village-interiors-v95] mount 실패', e); }
   canvas = document.getElementById('dungeonCanvas');
   if (!canvas) return null;
   engine = createDungeon(canvas, {
@@ -1008,6 +1036,8 @@ function tutorialFocus() {
 }
 function interactVillage(id) {
   if (!isOpen() || s().phase !== 'DUNGEON') return;
+  // v95 — 실내 오버레이가 열려 있거나 페이드아웃 중이면 E/터치 연타로 다른 시설이 겹쳐 열리지 않게 한다(ESC·나가기로 닫는다).
+  if (VillageInteriors95.isActive()) return;
   if (id === 'forge') toggleDrawer('equip', true);
   else if (id === 'alchemist') { modal = { type: 'alchemist' }; renderModal(); }
   else if (id === 'merchant') openActMap(); // 길드 보급소 → 액트 지도(웨이포인트) 안내
@@ -1027,6 +1057,16 @@ function interactVillage(id) {
     // Batch 4 — 거점 신규 시설: [모험] 탭의 해당 섹션으로 안내
     toggleDrawer('adventure', true);
     env.toast?.({ arena: '투기장 — 3:3 라이벌 결투', stash: '마을 창고 — 전설 장비 보관', cube: '호라드릭 큐브 — 룬·보석·물약 조합', appraise: '유물 감정소 — 미확인 유물 감정' }[id] || '');
+  }
+  else if (id === 'inn_door' || id === 'smithy_door' || id === 'supply_door') {
+    // v95 — 5구역 마을 리모델링: 여관 · 대장간 · 보급소 전용 실내(3D 추가 없는 가벼운 전용 화면)
+    const which = VillageInteriors95.DOOR_FACILITY_IDS[id];
+    if (which) {
+      if (modal) closeModal(true);
+      if (drawer) closeDrawer();
+      const opened = VillageInteriors95.open(which);
+      if (opened) { env.play?.('tap'); syncBlockingPause(); }
+    }
   }
 }
 function renderModalIfOpen() { if (modal) renderModal(); }
@@ -1065,6 +1105,8 @@ export function syncDungeon(state) {
   if (!root) return;
   const inDungeon = state && state.phase === 'DUNGEON';
   if (!inDungeon) {
+    // v95 — DUNGEON 이탈 시 실내 오버레이 정리 + history.state 의 vi95 marker 제거(back 없이 replaceState)
+    try { VillageInteriors95.syncPhase(state && state.phase); } catch (e) { /* */ }
     if (!root.hidden) { root.hidden = true; }
     if (engine && engine.active) engine.leave();
     disposeOverlayPauseObserver(); // ?v=89 (DOT RECHECK #7993559286) — 퇴장 시 오버레이 MutationObserver disconnect
@@ -1461,6 +1503,16 @@ export function openDungeonDrawer(tab) { toggleDrawer(tab || 'equip', true); }
  *  모달 → 드로어 순으로 Esc 1회에 1개만 닫고, 하나라도 닫았으면 true를 반환한다. */
 export function handleDungeonEscape() {
   if (!isOpen()) return false;
+  // v95 (DOT) — ESC 는 z-index 최상단 활성 오버레이 "하나"만 닫는다(연쇄 닫힘 금지).
+  //   dgDrawer 20 < dgModal 30 < #vi95Root 34 < a1v48Cut 42 < a1v48Modal 44 < dgCutscene 50.
+  //   상위(a1v48·컷신)는 각자 캡처 핸들러가 소유하므로 여기서는 건드리지 않는다.
+  const top = topmostBlockingOverlay(blockingOverlayFlags());
+  if (top === 'cutscene' || top === 'act1Modal' || top === 'act1Cut') return false;
+  if (top === 'interior' && VillageInteriors95.isOpen()) { VillageInteriors95.close(); return true; }
+  if ((top === 'modal' || top === 'interior') && els.modal && !els.modal.hidden) { closeModal(); return true; }
+  if ((top === 'drawer' || top === 'modal' || top === 'interior') && drawer) { closeDrawer(); return true; }
+  // 플래그 판정과 DOM 이 어긋난 경우(예: modal 플래그만 stale)에도 1개만 닫도록 안전 폴백
+  if (VillageInteriors95.isOpen()) { VillageInteriors95.close(); return true; }
   if (els.modal && !els.modal.hidden) { closeModal(); return true; }
   if (drawer) { closeDrawer(); return true; }
   return false;

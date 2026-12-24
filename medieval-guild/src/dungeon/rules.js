@@ -772,6 +772,24 @@ export const VILLAGE = Object.freeze({
     Object.freeze({ x: -17.2, z: 13.0, r: 1.1 }), // 유물 감정소
     Object.freeze({ x: 11.2, z: 9.2, r: 1.2 }), // 보급 마차
     Object.freeze({ x: -13.2, z: 11.2, r: 0.6 }), // 의뢰 게시판
+    // v95 — 5구역 마을 리모델링 고정 구조물(충돌 호환: 기존 18개 그대로 + 새 구역 구조물만 추가)
+    Object.freeze({ x: 2.8, z: 3.4, r: 1.35 }), // 중앙 등불 기념비
+    Object.freeze({ x: -25.3, z: -3.1, r: 1.3 }), // 성문 감시탑 — 남
+    Object.freeze({ x: -25.3, z: 4.7, r: 1.3 }), // 성문 감시탑 — 북
+    Object.freeze({ x: 17.5, z: 7.6, r: 1.45 }), // 시장 줄무늬 천막 노점 A
+    Object.freeze({ x: 16.8, z: 4.6, r: 1.3 }), // 시장 줄무늬 천막 노점 B
+    Object.freeze({ x: 22.5, z: 13.2, r: 1.45 }), // 시장 줄무늬 천막 노점 C
+    Object.freeze({ x: 14.8, z: 8.8, r: 1.15 }), // 잡화점 · 만물상 입구
+    Object.freeze({ x: 1.2, z: 6.4, r: 0.8 }), // 광장 나무 벤치 A
+    Object.freeze({ x: -2.0, z: 3.9, r: 0.8 }), // 광장 나무 벤치 B
+    Object.freeze({ x: -11.5, z: 3.2, r: 0.8 }), // 모닥불 나무 벤치
+    Object.freeze({ x: 7.85, z: -9.69, r: 0.7 }), // 여관 앞 단서 게시판
+    Object.freeze({ x: -9.9, z: -1.9, r: 0.3 }), // 방향 푯말 — 대장간 거리
+    Object.freeze({ x: 4.6, z: -5.2, r: 0.3 }), // 방향 푯말 — 여관 · 모닥불
+    Object.freeze({ x: 14.6, z: 4.6, r: 0.3 }), // 방향 푯말 — 시장 · 보급 거리
+    Object.freeze({ x: -17.4, z: 3.4, r: 0.3 }), // 방향 푯말 — 성문 · 감시탑
+    Object.freeze({ x: -12.6, z: 2.7, r: 0.3 }), // 동료 · 용병 모닥불 구역 표지
+    Object.freeze({ x: -21.5, z: -1.4, r: 0.3 }), // 길목 안내 표지판
   ]),
   // v4.7 — 회전 박스(OBB) 장애물: town_v45 주점/여관(13,-9 · ry -0.965 · w×d + 기단) 회전 벽 모서리·뒤쪽 통과 방지
   // v4.9 — 뉴 트리스트람 비율 여관 w9.4×d6.8 + 기단 → hx 4.9 · hz 3.6 (기존 5.45×3.95)
