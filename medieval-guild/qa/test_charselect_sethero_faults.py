@@ -254,6 +254,66 @@ def main():
         chk('지연 일러스트 도착 후 정상 교체 · 대체 sprite 해제', s['hero'] == 'warrior:M' and len(s['on']) == 1 and s['on'][0]['src'] == 'hero-warrior-m-v2.webp' and not s['fallback']['on'] and s['fallbackAttr'] is None, s)
         ctx.close()
 
+        # ── 7) 반례(DOT #8018613705 P0): warrior:M 표시 → 지연된 mage:F 요청 → warrior:M 재선택(조기 return) ──
+        #    늦게 도착한 mage:F 가 화면을 뒤집지 않아야 한다(선택 = 실제 표시 = data-hero 일치).
+        ctx, pg = open_page({})
+        wait_hero(pg, 'hero-warrior-m-v2.webp', 'warrior:M')
+        # 7a) 늦은 load(900ms, 400ms 안전망 경과 후) — 조기 return 후 도착해도 무시
+        FAULTS['hero-mage-f-v2.webp'] = {'delay_ms': 900}
+        before = count('hero-mage-f-v2.webp')
+        pg.evaluate("window.__CSF.select('mage', 'F')")
+        pg.wait_for_timeout(80)
+        pg.evaluate("window.__CSF.select('warrior', 'M')")  # 기존 표시 src 로 조기 return
+        pg.wait_for_timeout(550)  # 400ms 안전망 경과 시점
+        s = snap(pg)
+        chk('재선택(조기 return) + 400ms 경과: warrior:M 유지 · data-hero warrior:M · 대체 이미지 없음',
+            s['hero'] == 'warrior:M' and len(s['on']) == 1 and s['on'][0]['src'] == 'hero-warrior-m-v2.webp' and s['on'][0]['nw'] > 0
+            and not s['fallback']['on'] and s['fallbackAttr'] is None, s)
+        pg.wait_for_timeout(900)  # 늦은 mage:F 응답 도착 여유
+        s = snap(pg)
+        chk('재선택 후 늦게 온 mage:F load 무시 — 선택(warrior:M)·표시·data-hero 모두 warrior:M 유지',
+            s['hero'] == 'warrior:M' and s['on'] == [{'id': s['on'][0]['id'], 'src': 'hero-warrior-m-v2.webp', 'nw': s['on'][0]['nw'], 'alt': s['on'][0]['alt']}]
+            and s['on'][0]['nw'] > 0 and s['cls'] == 'warrior' and s['g'] == 'M' and not s['fallback']['on'] and s['fallbackAttr'] is None, s)
+        chk('재선택 후에도 mage:F 요청 자체는 1회 발생(지연 요청이 있었음)', count('hero-mage-f-v2.webp') == before + 1, {'before': before, 'after': count('hero-mage-f-v2.webp')})
+        # 조기 return 후 다음 새 선택은 정상 동작해야 한다(token 증가가 새 요청을 막지 않음)
+        FAULTS.pop('hero-mage-f-v2.webp')
+        pg.evaluate("window.__CSF.select('rogue', 'M')")
+        try:
+            wait_hero(pg, 'hero-rogue-m-v2.webp', 'rogue:M', timeout=3000)
+        except Exception:
+            pass
+        s = snap(pg)
+        chk('조기 return 이후 새 선택(rogue:M) 정상 교체', s['hero'] == 'rogue:M' and len(s['on']) == 1 and s['on'][0]['src'] == 'hero-rogue-m-v2.webp' and s['on'][0]['nw'] > 0, s)
+        ctx.close()
+
+        ctx, pg = open_page({})
+        wait_hero(pg, 'hero-warrior-m-v2.webp', 'warrior:M')
+        # 7b) 늦은 error(404 + 900ms) — 조기 return 후 도착해도 무시
+        FAULTS['hero-mage-f-v2.webp'] = {'status': 404, 'delay_ms': 900}
+        pg.evaluate("window.__CSF.select('mage', 'F')")
+        pg.wait_for_timeout(80)
+        pg.evaluate("window.__CSF.select('warrior', 'M')")
+        pg.wait_for_timeout(1100)
+        s = snap(pg)
+        chk('재선택 후 늦게 온 mage:F error 무시 — warrior:M 유지 · 대체 이미지/빈 화면 없음',
+            s['hero'] == 'warrior:M' and len(s['on']) == 1 and s['on'][0]['src'] == 'hero-warrior-m-v2.webp' and s['on'][0]['nw'] > 0
+            and not s['fallback']['on'] and s['fallbackAttr'] is None, s)
+        ctx.close()
+
+        ctx, pg = open_page({})
+        wait_hero(pg, 'hero-warrior-m-v2.webp', 'warrior:M')
+        # 7c) 400ms 전(150ms)에 도착하는 늦은 load — 조기 return 직후라도 무시
+        FAULTS['hero-mage-f-v2.webp'] = {'delay_ms': 150}
+        pg.evaluate("window.__CSF.select('mage', 'F')")
+        pg.wait_for_timeout(40)
+        pg.evaluate("window.__CSF.select('warrior', 'M')")
+        pg.wait_for_timeout(500)
+        s = snap(pg)
+        chk('재선택 후 400ms 전 도착한 mage:F load 무시 — warrior:M 유지 · 선택/표시 일치',
+            s['hero'] == 'warrior:M' and len(s['on']) == 1 and s['on'][0]['src'] == 'hero-warrior-m-v2.webp' and s['on'][0]['nw'] > 0
+            and s['cls'] == 'warrior' and s['g'] == 'M' and not s['fallback']['on'], s)
+        ctx.close()
+
         browser.close()
     srv.shutdown()
     failed = [c for c in checks if not c[1]]

@@ -219,6 +219,15 @@ function cleanupHeroRequest() {
   heroReq = null;
 }
 
+/* 대체 sprite 의 load 리스너와 표시 상태를 모두 해제한다. */
+function clearHeroFallback() {
+  if (heroFallbackReveal && els && els.fallback) els.fallback.removeEventListener('load', heroFallbackReveal);
+  heroFallbackReveal = null;
+  if (els && els.fallback) { els.fallback.classList.remove('is-on'); els.fallback.alt = ''; }
+  heroFallbackOn = false;
+  if (els && els.stage) els.stage.removeAttribute('data-hero-fallback');
+}
+
 /* 보여 줄 정상 이미지가 없을 때(초기 화면 실패·지연) 기존 sprite 로 대체 표시한다. */
 function showHeroFallback(cls, g, altText, token) {
   const fb = els && els.fallback;
@@ -250,7 +259,14 @@ function setHero(cls, g) {
   const c = CLASSES.find((x) => x.id === cls) || CLASSES[0];
   const altText = `${c.name} ${g === 'F' ? '여성' : '남성'} 일러스트`;
   // 실제로 표시 중인 이미지와 같으면 유지 — 실패·지연으로 끝난 선택은 curHeroSrc != src 이므로 재시도된다.
-  if (src === curHeroSrc) return;
+  // 단, 다른 선택의 지연 요청이 남아 있으면 늦게 도착해 화면을 뒤집지 못하도록 정리한다:
+  // pending 요청의 load/error 리스너·타이머 해제 + token 증가(늦은 콜백 무시) + 대체 sprite 리스너·상태 정리.
+  if (src === curHeroSrc) {
+    cleanupHeroRequest();
+    heroToken++;
+    clearHeroFallback();
+    return;
+  }
   // 같은 소스를 이미 불러오는 중이면 중복 요청하지 않는다(400ms 지연 후 pending=false 가 되면 재시도 허용).
   if (heroReq && heroReq.pending && heroReq.src === src) return;
 
@@ -277,18 +293,13 @@ function setHero(cls, g) {
       if (!curHeroSrc) showHeroFallback(cls, g, altText, token);
       return;
     }
-    if (heroFallbackReveal && els.fallback) { els.fallback.removeEventListener('load', heroFallbackReveal); heroFallbackReveal = null; }
-    if (els.fallback) { els.fallback.classList.remove('is-on'); els.fallback.alt = ''; }
-    heroFallbackOn = false;
+    clearHeroFallback();
     next.alt = altText;
     next.classList.add('is-on');
     if (prev && prev !== next) { prev.classList.remove('is-on'); prev.alt = ''; }
     frontImg = next;
     curHeroSrc = src;                 // 화면 표시가 확정된 시점에만 실제 표시 src 갱신
-    if (els.stage) {
-      els.stage.setAttribute('data-hero', `${cls}:${g}`);
-      els.stage.removeAttribute('data-hero-fallback');
-    }
+    if (els.stage) els.stage.setAttribute('data-hero', `${cls}:${g}`);
   }
   const onLoad = () => { if (token === heroToken) finish(true); };
   const onError = () => { if (token === heroToken) finish(false); };
