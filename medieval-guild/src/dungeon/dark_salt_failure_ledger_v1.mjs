@@ -1,0 +1,59 @@
+// Advisory failure trace and repair-candidate gate. No code edits, retries or release authority.
+import {createEngineReleaseBinding} from './astra_engine_release_binding_v1.mjs';
+export const MODULE_ID='dark_salt_failure_ledger_v1';
+export const MODULE_VERSION='1.0.0';
+export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze(['astra_engine_release_binding_v1'])});
+const sha=v=>typeof v==='string'&&/^[0-9a-f]{40}$/.test(v);
+const id=v=>typeof v==='string'&&/^[a-z][a-z0-9_]{1,63}$/.test(v);
+const ver=v=>typeof v==='string'&&v.length<=32&&/^[0-9]+\.[0-9]+\.[0-9]+$/.test(v);
+const str=(v,n)=>typeof v==='string'&&v.length>0&&v.length<=n;
+const own=(o,k)=>{const d=Object.getOwnPropertyDescriptor(o,k);if(!d||!Object.hasOwn(d,'value'))throw Error('field:'+k);return d.value;};
+function list(a,max){if(!Array.isArray(a))throw Error('list');const n=own(a,'length');if(!Number.isSafeInteger(n)||n<0||n>max)throw Error('size');return Array.from({length:n},(_,i)=>own(a,String(i)));}
+const stageInfo=Object.freeze({
+ begin:['host-initialization','CHOCO'],stage:['host-application','CHOCO'],verify:['regression-failed','ASTRA'],commit:['commit-not-confirmed','CHOCO'],confirm:['inventory-mismatch','CHOCO']
+});
+export function createFailureLedger({maxFailures=256}={}){
+ if(!Number.isSafeInteger(maxFailures)||maxFailures<1||maxFailures>4096)throw Error('capacity');
+ const entries=new Map();
+ const rowResult=(status,extra={})=>Object.freeze({status,...extra,authorized:false,attested:false,productionApplied:false});
+ function ingest(report){
+  try{
+   const build=own(report,'build'),manifestId=own(report,'manifestId');
+   if(!sha(build)||!id(manifestId)||own(report,'scope')!=='isolated'||own(report,'authorized')!==false||own(report,'productionApplied')!==false)throw Error('report identity');
+   const seen=new Set(),incoming=new Map();
+   for(const r of list(own(report,'rows'),256)){
+    const moduleId=own(r,'id'),version=own(r,'version'),status=own(r,'status');
+    if(!id(moduleId)||!ver(version)||seen.has(moduleId))throw Error('row identity');seen.add(moduleId);
+    if(!['candidate','already-applied','not-requested','hold','applied-isolated','failed-rolled-back','failed-quarantined'].includes(status))throw Error('row status');
+    if(!status.startsWith('failed-'))continue;
+    const f=own(r,'failure'),stage=own(f,'stage'),reason=own(f,'reason'),rollbackOk=own(f,'rollbackOk');
+    if(!Object.hasOwn(stageInfo,stage)||!str(reason,180)||rollbackOk!==(status==='failed-rolled-back')||own(f,'key')!==build+':'+moduleId+':'+version+':'+stage)throw Error('failure identity');
+    const key=JSON.stringify([build,manifestId,moduleId,version,stage,reason,rollbackOk]);
+    if(entries.has(key))continue;
+    const [category,owner]=stageInfo[stage];
+    incoming.set(key,Object.freeze({key,build,manifestId,moduleId,version,stage,reason,rollbackOk,category,owner:rollbackOk?owner:'CHOCO',rootCause:'unconfirmed',state:rollbackOk?'needs-repair':'cleanup-hold'}));
+   }
+   if(incoming.size>maxFailures-entries.size)return rowResult('capacity-hold',{added:0});
+   for(const [key,r] of incoming)entries.set(key,r);
+   return rowResult('recorded',{added:incoming.size,total:entries.size});
+  }catch{return rowResult('invalid',{added:0});}
+ }
+ function reviewRepair(key,repair){
+  const issue=entries.get(key);
+  if(!issue)return rowResult('unknown-failure');
+  // Quarantine requires external cleanup; this ledger cannot assert cleanup.
+  if(!issue.rollbackOk)return rowResult('cleanup-hold');
+  try{
+   const build=own(repair,'build'),moduleId=own(repair,'moduleId'),version=own(repair,'version'),reference=own(repair,'fixReference');
+   if(!sha(build)||build===issue.build||moduleId!==issue.moduleId||!ver(version)||!str(reference,256))throw Error('repair identity');
+   const binding=createEngineReleaseBinding({build,id:moduleId,requirements:[
+    {id:'reproduction',target:'isolated',scenario:'original-fault-reproduced',source:'qa'},
+    {id:'regression',target:'isolated',scenario:'repair-regression',source:'qa'},
+    {id:'rollback',target:'isolated',scenario:'repair-rollback',source:'qa'}
+   ]});
+   const evidence=own(repair,'evidence'),verdict=binding.evaluate(evidence);
+   return rowResult(verdict.status==='reported-complete'?'retest-candidate':'evidence-hold',{build,moduleId,version,fixReference:reference,evidenceStatus:verdict.status,missing:verdict.missing,failed:verdict.failed});
+  }catch{return rowResult('invalid-repair');}
+ }
+ return Object.freeze({ingest,reviewRepair,inspect:()=>Object.freeze([...entries.values()])});
+}
