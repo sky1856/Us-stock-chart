@@ -85,5 +85,36 @@ for(const mode of ['capability','api','request']){
  const e=createDarkSaltEngine(m,f.host),r=await e.run();check('preflight drift no begin',!f.events.length&&r.rows[0].reason==='inventory-drift'&&e.diagnostics().fatal);
 }
 
+
+{
+ const f=fixture(['base','child','peer'],{fail:'base'}),m=manifest(mods);
+ const first=await createDarkSaltEngine(m,f.host).run(),before=f.events.length;
+ check('clean rollback baseline',first.rows.find(x=>x.id==='base').status==='failed-rolled-back'&&first.rows.find(x=>x.id==='peer').status==='applied-isolated');
+ const e=createDarkSaltEngine(m,f.host),plan=await e.plan(),next=await e.run();
+ check('new instance same host blocked',plan.rows.find(x=>x.id==='base').reason==='quarantined'&&next.rows.find(x=>x.id==='base').status==='hold'&&f.events.length===before);
+ check('dependent stays blocked',next.rows.find(x=>x.id==='child').status==='hold');
+ check('independent installed retained',next.rows.find(x=>x.id==='peer').status==='already-applied');
+ check('shared failed module diagnostics',e.diagnostics().hostFailedModules.includes('base')&&Object.isFrozen(e.diagnostics().hostFailedModules));
+ const changed={...m,id:'other_manifest',modules:m.modules.map(x=>x.id==='base'?{...x,version:'2.0.0'}:x)};
+ check('version or manifest cannot bypass', (await createDarkSaltEngine(changed,f.host).run()).rows.find(x=>x.id==='base').reason==='quarantined'&&f.events.length===before);
+ const independent=fixture(['base']);check('different host unaffected',(await createDarkSaltEngine(manifest([row('base')]),independent.host).run()).rows[0].status==='applied-isolated');
+}
+for(const [name,extra,opts,reason] of [['approval',{approved:false},{},'unapproved'],['defaultOff',{defaultOff:true},{},'default-off'],['device',{requiresDevice:true},{},'device-evidence-required'],['api',{},{apis:[]},'host-api'],['capability',{capabilities:['webgl2']},{},'capability']]){
+ const f=fixture(['child'],{...opts,installed:[['base','1.0.0']]});
+ const e=createDarkSaltEngine(manifest([row('base',extra),row('child',{dependsOn:['base']})]),f.host),r=await e.run();
+ check('installed '+name+' not eligible',r.rows.find(x=>x.id==='base').status==='hold'&&r.rows.find(x=>x.id==='base').reason===reason);
+ check('installed '+name+' dependent blocked',r.rows.find(x=>x.id==='child').status==='hold'&&!f.events.length&&f.installed.size===1);
+}
+{
+ const f=fixture(['base','peer'],{installed:[['base','1.0.0']]});
+ const r=await createDarkSaltEngine(manifest([row('base',{conflicts:['peer']}),row('peer')]),f.host).run();
+ check('installed conflict holds',r.rows.every(x=>x.status==='hold')&&!f.events.length);
+}
+{
+ const f=fixture(['base'],{fail:'base'}),m=manifest([row('base')]);
+ await createDarkSaltEngine(m,f.host).run();f.installed.set('base','1.0.0');
+ const r=await createDarkSaltEngine(m,f.host).run();check('external installed fact cannot lift prior hold',r.rows[0].status==='hold'&&r.rows[0].reason==='quarantined');
+}
+
 return n;}
 console.log('Dark Salt Engine integration QA: '+await runQA()+' PASS');
