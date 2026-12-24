@@ -9,6 +9,9 @@ const CLASSES = [
 ];
 // v2 고해상도 일러스트(assets/charselect/hero-{cls}-{m|f}-v2.webp, 720×1280 / 864×1152)
 const HERO_SRC = (cls, g) => `./assets/charselect/hero-${cls}-${g === 'F' ? 'f' : 'm'}-v2.webp`;
+// 초기 화면에서 신규 일러스트가 실패했을 때 보여 줄 기존 2D sprite 대체 이미지
+const HERO_FALLBACK_SRC = (cls, g) => `./assets/sprites/sprite-${cls}${g === 'F' ? '-f' : ''}.png`;
+const HERO_TIMEOUT_MS = 400;
 const TRAILER_KEY = 'ds:trailerSeen:v1';
 
 let els = null;
@@ -17,8 +20,11 @@ let raf = 0;
 let t0 = 0;
 let shown = false;
 let frontImg = null;
-let curHeroSrc = '';
+let curHeroSrc = '';        // 실제로 표시가 확정된(load && naturalWidth>0) 이미지 src — 요청 src 와 분리
 let heroToken = 0;
+let heroReq = null;         // 가장 최근 요청 { token, src, pending, cleanup } — 지연 후에도 cleanup 유지
+let heroFallbackReveal = null;
+let heroFallbackOn = false;
 let preloaded = false;
 
 function $(id) { return document.getElementById(id); }
@@ -93,7 +99,7 @@ export function initCharSelect(d) {
     classes: $('csClasses'), name: $('csHeroName'), desc: $('csHeroDesc'), input: $('csNameInput'), start: $('csStart'),
     cont: $('csContinue'), newc: $('csNew'), trailer: $('trailerModal'), video: $('trailerVideo'),
     skip: $('trailerSkip'), sound: $('trailerSound'), timer: $('trailerTimer'), rewatch: $('csTrailerBtn'),
-    imgA: $('csHeroImgA'), imgB: $('csHeroImgB'), badge: $('csHeroBadge'), gtag: $('csHeroGenderTag'),
+    imgA: $('csHeroImgA'), imgB: $('csHeroImgB'), fallback: $('csHeroFallback'), badge: $('csHeroBadge'), gtag: $('csHeroGenderTag'),
     cbtns: [...document.querySelectorAll('#charSelect .cs-class')],
     gbtns: [...document.querySelectorAll('#charSelect .cs-gbtn')],
   };
@@ -201,37 +207,110 @@ function sync() {
 }
 
 /* 선택한 고해상도 일러스트를 A/B 두 층으로 교차 페이드한다.
- * decode() 는 같은 <img> 의 src 가 디코드 도중 바뀌면 약속이 끝나지 않을 수 있어
- * load/error 이벤트 + 즉시 완료 확인 + 400ms 안전망으로 전환을 보장한다. */
+ * 요청 상태(token·loading)와 실제 표시 src(curHeroSrc)를 분리한다.
+ *  - load 완료 && naturalWidth > 0 일 때만 화면을 교체하고 data-hero 를 기록한다.
+ *  - error / 400ms 지연 시에는 기존 정상 이미지를 끄지 않는다.
+ *  - 실패·지연으로 끝난 요청은 같은 선택을 다시 요청하면 재시도한다(curHeroSrc 는 성공 시에만 갱신).
+ *  - 새 요청이 시작되면 이전 요청의 load/error 리스너와 타이머를 해제하고, token 으로 늦은 콜백을 무시한다. */
+function cleanupHeroRequest() {
+  if (heroReq && typeof heroReq.cleanup === 'function') {
+    try { heroReq.cleanup(); } catch (e) { /* noop */ }
+  }
+  heroReq = null;
+}
+
+/* 보여 줄 정상 이미지가 없을 때(초기 화면 실패·지연) 기존 sprite 로 대체 표시한다. */
+function showHeroFallback(cls, g, altText, token) {
+  const fb = els && els.fallback;
+  if (!fb || token !== heroToken) return;
+  const key = `${cls}:${g}`;
+  if (heroFallbackOn && fb.classList.contains('is-on') && fb.dataset.heroFallback === key) return;
+  const fsrc = HERO_FALLBACK_SRC(cls, g);
+  if (heroFallbackReveal) { fb.removeEventListener('load', heroFallbackReveal); heroFallbackReveal = null; }
+  const reveal = () => {
+    if (token !== heroToken || heroFallbackReveal !== reveal) return;
+    heroFallbackReveal = null;
+    if (!(fb.naturalWidth > 0)) return;
+    fb.alt = altText;
+    fb.dataset.heroFallback = key;
+    fb.classList.add('is-on');
+    heroFallbackOn = true;
+    if (els.stage) els.stage.setAttribute('data-hero-fallback', key);
+  };
+  heroFallbackReveal = reveal;
+  fb.addEventListener('load', reveal, { once: true });
+  fb.removeAttribute('src');
+  fb.src = fsrc;
+  if (fb.complete && fb.naturalWidth > 0) reveal();
+}
+
 function setHero(cls, g) {
+  if (!els) return;
   const src = HERO_SRC(cls, g);
-  if (src === curHeroSrc) return;
-  curHeroSrc = src;
   const c = CLASSES.find((x) => x.id === cls) || CLASSES[0];
   const altText = `${c.name} ${g === 'F' ? '여성' : '남성'} 일러스트`;
-  const token = ++heroToken;
+  // 실제로 표시 중인 이미지와 같으면 유지 — 실패·지연으로 끝난 선택은 curHeroSrc != src 이므로 재시도된다.
+  if (src === curHeroSrc) return;
+  // 같은 소스를 이미 불러오는 중이면 중복 요청하지 않는다(400ms 지연 후 pending=false 가 되면 재시도 허용).
+  if (heroReq && heroReq.pending && heroReq.src === src) return;
+
+  cleanupHeroRequest();               // 이전 요청의 load/error 리스너·타이머 해제
+  const token = ++heroToken;          // 늦게 도착하는 이전 요청의 콜백은 token 불일치로 무시
   const next = frontImg === els.imgA ? els.imgB : els.imgA;
   const prev = frontImg;
-  let swapped = false;
-  let fallback = 0;
-  const swap = () => {
-    if (swapped || token !== heroToken || !next) return;
-    swapped = true;
-    if (fallback) clearTimeout(fallback);
+  const req = { token, src, pending: true, cleanup: () => {} };
+  let timer = 0;
+  let settled = false;
+
+  const detach = () => {
+    if (next) { next.removeEventListener('load', onLoad); next.removeEventListener('error', onError); }
+    if (timer) { clearTimeout(timer); timer = 0; }
+  };
+  function finish(ok) {
+    if (settled) return;
+    settled = true;
+    detach();
+    if (heroReq === req) heroReq = null;
+    if (token !== heroToken || !next) return;
+    if (!ok || !(next.naturalWidth > 0)) {
+      // 실패·지연: 기존 정상 이미지(prev)는 그대로 둔다. 보여 줄 정상 이미지가 없을 때만 대체 sprite.
+      if (!curHeroSrc) showHeroFallback(cls, g, altText, token);
+      return;
+    }
+    if (heroFallbackReveal && els.fallback) { els.fallback.removeEventListener('load', heroFallbackReveal); heroFallbackReveal = null; }
+    if (els.fallback) { els.fallback.classList.remove('is-on'); els.fallback.alt = ''; }
+    heroFallbackOn = false;
     next.alt = altText;
     next.classList.add('is-on');
     if (prev && prev !== next) { prev.classList.remove('is-on'); prev.alt = ''; }
     frontImg = next;
-    if (els.stage) els.stage.setAttribute('data-hero', `${cls}:${g}`);
-  };
-  next.removeEventListener('load', swap);
-  next.removeEventListener('error', swap);
-  next.addEventListener('load', swap, { once: true });
-  next.addEventListener('error', swap, { once: true });
+    curHeroSrc = src;                 // 화면 표시가 확정된 시점에만 실제 표시 src 갱신
+    if (els.stage) {
+      els.stage.setAttribute('data-hero', `${cls}:${g}`);
+      els.stage.removeAttribute('data-hero-fallback');
+    }
+  }
+  const onLoad = () => { if (token === heroToken) finish(true); };
+  const onError = () => { if (token === heroToken) finish(false); };
+  req.cleanup = detach;
+  heroReq = req;
+
+  // 같은 src 재시도(캐시된 실패 포함)에도 새로 요청되도록 src 를 비운 뒤 건다.
+  next.removeAttribute('src');
+  next.classList.remove('is-on');
   next.alt = '';
+  next.addEventListener('load', onLoad, { once: true });
+  next.addEventListener('error', onError, { once: true });
   next.src = src;
-  fallback = setTimeout(swap, 400);
-  if (next.complete && next.naturalWidth > 0) swap();
+  // 400ms 안전망: 빈 화면으로 교체하지 않는다. 지연 요청은 loading 에서 빼 재시도를 허용하되,
+  // 리스너는 남겨 느린 회선에서 도착하면 그때 정상 교체한다.
+  timer = setTimeout(() => {
+    timer = 0;
+    if (token !== heroToken) return;
+    req.pending = false;
+    if (!curHeroSrc) showHeroFallback(cls, g, altText, token);
+  }, HERO_TIMEOUT_MS);
+  if (next.complete && next.naturalWidth > 0) finish(true);
 }
 
 function updateSelection(st) {

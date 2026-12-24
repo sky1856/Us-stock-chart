@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""《다크 솔트》 첫 화면 v2 — setHero() 이미지 장애 회귀 QA (DOT #8017627883 P0 보완).
+
+실제 src/charselect.js 를 qa/charselect_sethero_faults.html 의 DOM 하네스에서 실행하고,
+로컬 HTTP 서버가 hero-*-v2.webp 요청에 404·지연을 주입해 다음 계약을 검증한다.
+  1. error  → 기존 정상 이미지 유지 · naturalWidth=0 이미지 표시 없음 · data-hero 미갱신
+  2. 400ms+ 지연 → 빈 화면으로 교체하지 않음(기존 정상 이미지 유지) → 도착하면 정상 교체
+  3. 동일 선택 재시도 → error/지연 후에도 같은 선택을 다시 요청하면 재시도되어 표시
+  4. stale 요청 무시 → 빠른 직업/성별 전환 중 마지막 선택만 반영(늦은 성공·실패 모두 무시)
+  5. 초기 화면 실패/지연 → 대체 sprite 표시, 이후 정상 이미지가 오면 교체
+
+사용: python3 qa/test_charselect_sethero_faults.py
+"""
+import functools
+import glob
+import http.server
+import json
+import os
+import socketserver
+import sys
+import threading
+import time
+
+os.environ.setdefault('LD_LIBRARY_PATH', '/workspace/.libs/chromium')
+from playwright.sync_api import sync_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
+PAGE = '/medieval-guild/qa/charselect_sethero_faults.html'
+
+
+def find_chrome():
+    cand = os.path.expanduser('~/.cache/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell')
+    if os.path.exists(cand):
+        return cand
+    hits = glob.glob(os.path.expanduser('~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell'))
+    return hits[0] if hits else None
+
+
+# 요청 장애 주입 — 파일명 → {'status': 404} / {'delay_ms': 900} (둘 다 가능)
+FAULTS = {}
+REQ_LOG = []
+LOG_LOCK = threading.Lock()
+
+
+class FaultHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        name = os.path.basename(self.path.split('?')[0])
+        if name.startswith('hero-') and name.endswith('-v2.webp'):
+            with LOG_LOCK:
+                REQ_LOG.append(name)
+            fault = FAULTS.get(name)
+            if fault:
+                d = fault.get('delay_ms', 0)
+                if d:
+                    time.sleep(d / 1000.0)
+                if fault.get('status'):
+                    self.send_response(fault['status'])
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return
+        try:
+            return super().do_GET()
+        except (BrokenPipeError, ConnectionResetError):
+            return  # 지연 중 src 가 바뀌어 브라우저가 연결을 끊은 경우
+
+
+def count(name):
+    with LOG_LOCK:
+        return sum(1 for n in REQ_LOG if n == name)
+
+
+def main():
+    class QuietServer(socketserver.ThreadingTCPServer):
+        daemon_threads = True
+        def handle_error(self, request, client_address):
+            if isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError)):
+                return
+            super().handle_error(request, client_address)
+    srv = QuietServer(('127.0.0.1', 0), functools.partial(FaultHandler, directory=ROOT))
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{port}{PAGE}'
+
+    checks = []
+
+    def chk(name, cond, detail=None):
+        checks.append((name, bool(cond)))
+        print(('PASS ' if cond else 'FAIL ') + name + ((' :: ' + json.dumps(detail, ensure_ascii=False)[:400]) if detail is not None and not cond else ''), flush=True)
+
+    chrome = find_chrome()
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=chrome, args=['--no-sandbox', '--disable-dev-shm-usage'])
+
+        def open_page(faults, wait_ready=True):
+            FAULTS.clear()
+            FAULTS.update(faults or {})
+            ctx = browser.new_context(viewport={'width': 1280, 'height': 900})
+            pg = ctx.new_page()
+            pg.goto(url, wait_until='domcontentloaded', timeout=30000)  # module 실행 직후(이미지 로드 완료 기다리지 않음)
+            if wait_ready:
+                pg.wait_for_function('window.__CSF_READY === true', timeout=10000)
+            return ctx, pg
+
+        def snap(pg):
+            return pg.evaluate('window.__CSF.snapshot()')
+
+        def wait_hero(pg, src, hero, timeout=4000):
+            pg.wait_for_function(
+                """([src, hero]) => { const s = window.__CSF.snapshot();
+                    return s.hero === hero && s.on.length === 1 && s.on[0].src === src && s.on[0].nw > 0; }""",
+                arg=[src, hero], timeout=timeout)
+
+        # ── 1) error 이벤트: 기존 정상 이미지 유지 · data-hero 미갱신 · 동일 선택 재시도 ──
+        ctx, pg = open_page({})
+        wait_hero(pg, 'hero-warrior-m-v2.webp', 'warrior:M')
+        chk('초기 정상 표시 — hero-warrior-m-v2.webp', snap(pg)['on'][0]['nw'] > 0)
+        FAULTS['hero-mage-m-v2.webp'] = {'status': 404}
+        before = count('hero-mage-m-v2.webp')
+        pg.evaluate("window.__CSF.select('mage', 'M')")
+        pg.wait_for_timeout(650)  # error 즉시 + 400ms 안전망 이후까지
+        s = snap(pg)
+        chk('error 이벤트: 기존 정상 이미지 유지 · data-hero 미갱신 · 빈 이미지 표시 없음',
+            s['on'] == [{'id': s['on'][0]['id'], 'src': 'hero-warrior-m-v2.webp', 'nw': s['on'][0]['nw'], 'alt': s['on'][0]['alt']}]
+            and s['on'][0]['nw'] > 0 and s['hero'] == 'warrior:M' and s['fallbackAttr'] is None and not s['fallback']['on'], s)
+        chk('error 이벤트: error 요청 1회 발생', count('hero-mage-m-v2.webp') == before + 1, {'before': before, 'after': count('hero-mage-m-v2.webp')})
+        FAULTS.pop('hero-mage-m-v2.webp')
+        before = count('hero-mage-m-v2.webp')
+        pg.evaluate("window.__CSF.select('mage', 'M')")  # 같은 선택 재시도
+        try:
+            wait_hero(pg, 'hero-mage-m-v2.webp', 'mage:M')
+        except Exception:
+            pass
+        s = snap(pg)
+        chk('error 후 같은 선택 재시도 → 재요청·정상 교체(data-hero mage:M · 이전 층 off)',
+            s['hero'] == 'mage:M' and len(s['on']) == 1 and s['on'][0]['src'] == 'hero-mage-m-v2.webp' and s['on'][0]['nw'] > 0
+            and count('hero-mage-m-v2.webp') > before, {'snap': s, 'before': before, 'after': count('hero-mage-m-v2.webp')})
+        ctx.close()
+
+        # ── 2) 400ms+ 지연: 빈 화면으로 바꾸지 않음 → 도착하면 정상 교체 ──
+        ctx, pg = open_page({})
+        wait_hero(pg, 'hero-warrior-m-v2.webp', 'warrior:M')
+        FAULTS['hero-rogue-m-v2.webp'] = {'delay_ms': 900}
+        pg.evaluate("window.__CSF.select('rogue', 'M')")
+        pg.wait_for_timeout(550)  # 400ms 안전망 경과
+        s = snap(pg)
+        chk('400ms+ 지연(안전망 경과): 기존 정상 이미지 유지 · data-hero 미갱신 · 대체 이미지 전환 없음',
+            len(s['on']) == 1 and s['on'][0]['src'] == 'hero-warrior-m-v2.webp' and s['on'][0]['nw'] > 0
+            and s['hero'] == 'warrior:M' and not s['fallback']['on'], s)
+        try:
+            wait_hero(pg, 'hero-rogue-m-v2.webp', 'rogue:M', timeout=4000)
+        except Exception:
+            pass
+        s = snap(pg)
+        chk('지연 이미지 도착 후 정상 교체(rogue:M · 이전 층 off)', s['hero'] == 'rogue:M' and len(s['on']) == 1 and s['on'][0]['src'] == 'hero-rogue-m-v2.webp' and s['on'][0]['nw'] > 0, s)
+        ctx.close()
+
+        # ── 3) 지연(timeout) 후 같은 선택 재시도 → 새 요청으로 즉시 교체, 늦은 첫 응답 무시 ──
+        ctx, pg = open_page({})
+        wait_hero(pg, 'hero-warrior-m-v2.webp', 'warrior:M')
+        FAULTS['hero-ranger-m-v2.webp'] = {'delay_ms': 2400}
+        before = count('hero-ranger-m-v2.webp')
+        pg.evaluate("window.__CSF.select('ranger', 'M')")
+        pg.wait_for_timeout(550)
+        s = snap(pg)
+        chk('지연 550ms: 기존 warrior:M 유지', s['hero'] == 'warrior:M' and len(s['on']) == 1 and s['on'][0]['nw'] > 0, s)
+        FAULTS.pop('hero-ranger-m-v2.webp')
+        pg.evaluate("window.__CSF.select('ranger', 'M')")  # 같은 선택 재시도
+        try:
+            wait_hero(pg, 'hero-ranger-m-v2.webp', 'ranger:M', timeout=3000)
+        except Exception:
+            pass
+        s = snap(pg)
+        chk('지연 후 같은 선택 재시도 → 재요청되어 정상 교체', s['hero'] == 'ranger:M' and len(s['on']) == 1 and s['on'][0]['src'] == 'hero-ranger-m-v2.webp'
+            and s['on'][0]['nw'] > 0 and count('hero-ranger-m-v2.webp') > before, {'snap': s, 'before': before, 'after': count('hero-ranger-m-v2.webp')})
+        pg.wait_for_timeout(2200)  # 첫 요청의 늦은 도착 여유
+        s = snap(pg)
+        chk('재시도 후 늦게 온 이전 응답이 화면을 되돌리지 않음(ranger:M 유지)', s['hero'] == 'ranger:M' and len(s['on']) == 1 and s['on'][0]['src'] == 'hero-ranger-m-v2.webp' and s['on'][0]['nw'] > 0, s)
+        ctx.close()
+
+        # ── 4) 빠른 전환(stale) — 마지막 선택만 반영, 늦은 성공·늦은 실패 모두 무시 ──
+        ctx, pg = open_page({})
+        wait_hero(pg, 'hero-warrior-m-v2.webp', 'warrior:M')
+        FAULTS['hero-warrior-f-v2.webp'] = {'delay_ms': 900}
+        FAULTS['hero-mage-f-v2.webp'] = {'delay_ms': 450}
+        pg.evaluate("window.__CSF.select('warrior', 'F')")
+        pg.wait_for_timeout(40)
+        pg.evaluate("window.__CSF.select('mage', 'F')")
+        pg.wait_for_timeout(40)
+        pg.evaluate("window.__CSF.select('rogue', 'F')")  # 마지막 선택 · 즉시 로드
+        try:
+            wait_hero(pg, 'hero-rogue-f-v2.webp', 'rogue:F', timeout=3000)
+        except Exception:
+            pass
+        pg.wait_for_timeout(1100)  # 늦은 warrior/mage 응답 도착 여유
+        s = snap(pg)
+        chk('빠른 3연속 전환: 마지막 선택(rogue:F)만 표시 · 늦은 요청 무시', s['hero'] == 'rogue:F' and len(s['on']) == 1 and s['on'][0]['src'] == 'hero-rogue-f-v2.webp' and s['on'][0]['nw'] > 0, s)
+        # 늦게 실패하는 이전 요청도 최신 선택을 건드리지 않는다
+        FAULTS.pop('hero-mage-f-v2.webp', None)  # mage 는 이번엔 정상 로드
+        FAULTS['hero-warrior-f-v2.webp'] = {'status': 404, 'delay_ms': 350}
+        pg.evaluate("window.__CSF.select('warrior', 'F')")
+        pg.wait_for_timeout(40)
+        pg.evaluate("window.__CSF.select('mage', 'F')")  # 최신 선택 · 빠른 정상 로드
+        try:
+            wait_hero(pg, 'hero-mage-f-v2.webp', 'mage:F', timeout=2500)
+        except Exception:
+            pass
+        pg.wait_for_timeout(500)  # warrior 의 늦은 404 도착 여유
+        s = snap(pg)
+        chk('늦은 실패(stale error)가 최신 선택(mage:F)을 덮지 않음', s['hero'] == 'mage:F' and len(s['on']) == 1 and s['on'][0]['src'] == 'hero-mage-f-v2.webp' and s['on'][0]['nw'] > 0, s)
+        ctx.close()
+
+        # ── 5) 초기 화면 실패 → 대체 sprite 표시 · data-hero 미기록 · 재시도로 복귀 ──
+        ctx, pg = open_page({'hero-warrior-m-v2.webp': {'status': 404}})
+        try:
+            pg.wait_for_function("(() => { const s = window.__CSF.snapshot(); return s.fallback.on && s.fallback.nw > 0; })()", timeout=3000)
+        except Exception:
+            pass
+        pg.wait_for_timeout(500)
+        s = snap(pg)
+        chk('초기 화면 404: 대체 sprite(sprite-warrior.png) 표시 · 빈 화면/깨진 이미지 없음 · data-hero 미기록',
+            s['fallback']['on'] and s['fallback']['nw'] > 0 and s['fallback']['src'] == 'sprite-warrior.png'
+            and s['fallbackAttr'] == 'warrior:M' and s['hero'] is None and len(s['on']) == 0, s)
+        FAULTS.pop('hero-warrior-m-v2.webp')
+        before = count('hero-warrior-m-v2.webp')
+        pg.evaluate("window.__CSF.select('warrior', 'M')")  # 같은 선택 재시도
+        try:
+            wait_hero(pg, 'hero-warrior-m-v2.webp', 'warrior:M', timeout=3000)
+        except Exception:
+            pass
+        s = snap(pg)
+        chk('초기 실패 후 같은 선택 재시도 → 정상 일러스트 교체 · 대체 sprite 해제',
+            s['hero'] == 'warrior:M' and len(s['on']) == 1 and s['on'][0]['src'] == 'hero-warrior-m-v2.webp' and s['on'][0]['nw'] > 0
+            and not s['fallback']['on'] and s['fallbackAttr'] is None and count('hero-warrior-m-v2.webp') > before, s)
+        ctx.close()
+
+        # ── 6) 초기 화면 지연 → 400ms 안전망에 대체 sprite, 도착하면 정상 일러스트로 교체 ──
+        ctx, pg = open_page({'hero-warrior-m-v2.webp': {'delay_ms': 900}})
+        try:
+            pg.wait_for_function("(() => { const s = window.__CSF.snapshot(); return s.fallback.on && s.fallback.nw > 0; })()", timeout=600)
+        except Exception:
+            pass
+        s = snap(pg)  # 400ms 안전망 직후(900ms 도착 전) 즉시 확인
+        chk('초기 900ms 지연: 400ms 안전망에서 대체 sprite 표시 · 빈 화면 없음 · data-hero 미기록',
+            s['fallback']['on'] and s['fallback']['nw'] > 0 and s['hero'] is None and len(s['on']) == 0, s)
+        try:
+            wait_hero(pg, 'hero-warrior-m-v2.webp', 'warrior:M', timeout=3000)
+        except Exception:
+            pass
+        s = snap(pg)
+        chk('지연 일러스트 도착 후 정상 교체 · 대체 sprite 해제', s['hero'] == 'warrior:M' and len(s['on']) == 1 and s['on'][0]['src'] == 'hero-warrior-m-v2.webp' and not s['fallback']['on'] and s['fallbackAttr'] is None, s)
+        ctx.close()
+
+        browser.close()
+    srv.shutdown()
+    failed = [c for c in checks if not c[1]]
+    print(f'TOTAL {len(checks) - len(failed)}/{len(checks)} PASS')
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

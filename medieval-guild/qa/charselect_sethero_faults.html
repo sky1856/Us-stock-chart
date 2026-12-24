@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>charselect setHero 장애 회귀 QA</title>
+<base href="../">
+<link rel="stylesheet" href="./styles/charselect.css">
+<style>html,body{margin:0;height:100%;background:#05070c;}</style>
+</head>
+<body>
+<!-- 실제 index.html 의 charselect 마크업과 같은 id 구조 — setHero() 의 DOM/이벤트 계약만 검증한다. -->
+<div id="charSelect" class="cs-root">
+  <canvas id="csCanvas" class="cs-canvas" aria-hidden="true"></canvas>
+  <canvas id="csCanvasFx" class="cs-canvas cs-canvas-fx" aria-hidden="true"></canvas>
+  <div class="cs-top">
+    <div class="cs-brand">DARK SALT <span>《다크 솔트》 — 모닥불 곁에서 길을 고른다</span></div>
+    <button type="button" id="csTrailerBtn" class="cs-link">▶ 트레일러 다시보기</button>
+  </div>
+  <div id="csBranch" class="cs-branch" hidden>
+    <h1>검은 소금의 장부가 남아 있다</h1>
+    <div class="cs-branch-btns">
+      <button type="button" id="csContinue" class="cs-big primary">⚔ 이어하기</button>
+      <button type="button" id="csNew" class="cs-big">🕯 새 캐릭터</button>
+    </div>
+  </div>
+  <div id="csSelect" class="cs-select">
+    <div id="csClasses" class="cs-rail" role="radiogroup" aria-label="직업 선택">
+      <button type="button" class="cs-class is-on" data-act="hero-class" data-class="warrior" role="radio" aria-checked="true"><span class="cs-class-ico">⚔</span><span class="cs-class-body"><b>전사</b><small>잿빛 기사</small></span></button>
+      <button type="button" class="cs-class" data-act="hero-class" data-class="mage" role="radio" aria-checked="false"><span class="cs-class-ico">🔥</span><span class="cs-class-body"><b>마법사</b><small>화염술사</small></span></button>
+      <button type="button" class="cs-class" data-act="hero-class" data-class="rogue" role="radio" aria-checked="false"><span class="cs-class-ico">🗡</span><span class="cs-class-body"><b>암살자</b><small>그림자</small></span></button>
+      <button type="button" class="cs-class" data-act="hero-class" data-class="ranger" role="radio" aria-checked="false"><span class="cs-class-ico">🏹</span><span class="cs-class-body"><b>궁수</b><small>바람의 사냥꾼</small></span></button>
+    </div>
+    <div id="csStage" class="cs-stage">
+      <div class="cs-hero-arch">
+        <div class="cs-hero-breath">
+          <img id="csHeroImgA" class="cs-hero-img" alt="" draggable="false" decoding="async">
+          <img id="csHeroImgB" class="cs-hero-img" alt="" draggable="false" decoding="async">
+          <img id="csHeroFallback" class="cs-hero-img cs-hero-fallback" alt="" draggable="false" decoding="async">
+        </div>
+        <div class="cs-hero-rim" aria-hidden="true"></div>
+        <div class="cs-hero-plate"><b id="csHeroBadge">⚔ 전사</b><i id="csHeroGenderTag">♂ 남성</i></div>
+      </div>
+    </div>
+    <div class="cs-panel">
+      <div id="csHeroName" class="cs-hero-name">⚔ 전사 · 남성 — 잿빛 기사</div>
+      <div id="csHeroDesc" class="cs-hero-desc">중갑과 대검</div>
+      <div class="cs-gender" role="radiogroup" aria-label="성별 선택">
+        <button type="button" class="cs-gbtn is-on" data-act="hero-gender" data-gender="M" role="radio" aria-checked="true">♂ 남성</button>
+        <button type="button" class="cs-gbtn" data-act="hero-gender" data-gender="F" role="radio" aria-checked="false">♀ 여성</button>
+      </div>
+      <label class="cs-name-lbl">모험자 이름<input id="csNameInput" type="text" maxlength="12" value="아셀" autocomplete="off" spellcheck="false"></label>
+      <button type="button" id="csStart" class="cs-start">모험 시작 ⚔</button>
+    </div>
+  </div>
+</div>
+<div id="trailerModal" class="cs-trailer" hidden>
+  <div class="cs-trailer-box">
+    <video id="trailerVideo" class="cs-trailer-video" muted playsinline></video>
+    <div class="cs-trailer-ctrl">
+      <span id="trailerTimer" class="cs-trailer-timer">0:00 / 0:36</span>
+      <button type="button" id="trailerSound" class="cs-tbtn">🔇 소리 켜기</button>
+      <button type="button" id="trailerSkip" class="cs-tbtn">Skip ▶</button>
+    </div>
+  </div>
+</div>
+<script>
+  // 미리받기(preloadHeroes)가 테스트의 요청 횟수·지연에 끼어들지 않도록 Image 생성만 무력화한다.
+  try { localStorage.setItem('ds:trailerSeen:v1', '1'); } catch (e) {}
+  window.Image = function FakeImage() { return { decoding: '', set src(_v) {}, get src() { return ''; } }; };
+</script>
+<script type="module">
+import { initCharSelect } from './src/charselect.js';
+
+const listeners = [];
+const state = {
+  phase: 'TITLE',
+  rpg: { heroClass: 'warrior', heroGender: 'M', heroName: '아셀' },
+  flags: { savedExists: false },
+};
+function notify() { for (const fn of listeners) fn(); }
+const deps = {
+  getState: () => state,
+  subscribe: (fn) => { listeners.push(fn); },
+  dispatch: (a) => {
+    if (a.type === 'SET_HERO_CLASS') state.rpg.heroClass = a.value;
+    else if (a.type === 'SET_HERO_GENDER') state.rpg.heroGender = a.value;
+    else if (a.type === 'SET_HERO_NAME') state.rpg.heroName = a.value;
+    else if (a.type === 'START_GAME') state.phase = 'DUNGEON';
+    notify();
+    return true;
+  },
+  play: () => {},
+};
+initCharSelect(deps);
+
+const stage = document.getElementById('csStage');
+const fallback = document.getElementById('csHeroFallback');
+const imgs = [document.getElementById('csHeroImgA'), document.getElementById('csHeroImgB')];
+
+function snapshot() {
+  const on = imgs.filter((i) => i.classList.contains('is-on')).map((i) => ({
+    id: i.id,
+    src: (i.currentSrc || i.src || '').split('/').pop(),
+    nw: i.naturalWidth,
+    alt: i.alt,
+  }));
+  return {
+    hero: stage.getAttribute('data-hero'),
+    fallbackAttr: stage.getAttribute('data-hero-fallback'),
+    on,
+    offZero: imgs.filter((i) => !i.classList.contains('is-on') && i.getAttribute('src') && i.complete && i.naturalWidth === 0).map((i) => i.id),
+    fallback: {
+      on: fallback.classList.contains('is-on'),
+      src: (fallback.currentSrc || fallback.src || '').split('/').pop(),
+      nw: fallback.naturalWidth,
+      alt: fallback.alt,
+    },
+    cls: state.rpg.heroClass,
+    g: state.rpg.heroGender,
+  };
+}
+
+window.__CSF = {
+  // 같은 선택 재시도까지 그대로 sync() 를 다시 태우기 위해 notify() 를 호출한다.
+  select(cls, g) {
+    if (cls) state.rpg.heroClass = cls;
+    if (g) state.rpg.heroGender = g;
+    notify();
+  },
+  snapshot,
+  state,
+};
+window.__CSF_READY = true;
+</script>
+</body>
+</html>
