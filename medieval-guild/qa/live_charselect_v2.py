@@ -72,7 +72,9 @@ def main():
         print(('[%5.1fs] ' % (time.time() - t_start)) + ('PASS ' if cond else 'FAIL ') + name + ((' :: ' + str(detail)[:300]) if detail and not cond else ''), flush=True)
 
     with sync_playwright() as p:
-        b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'])
+        def launch():
+            return p.chromium.launch(executable_path=CHROME, args=['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'])
+        b = launch()
         errors = []
 
         # ══ DESKTOP 1440×900 ══
@@ -210,6 +212,9 @@ def main():
         ctx2.close()
 
         # ══ 저장 상태 분기([이어하기]/[새 캐릭터]) — 세이브를 심은 새 컨텍스트 ══
+        # (같은 브라우저에 WebGL 컨텍스트가 누적되면 SwiftShader 셰이더 검증이 무너질 수 있어 브라우저를 새로 띄운다)
+        b.close()
+        b = launch()
         st_state = {'cookies': [], 'origins': [{'origin': f'http://127.0.0.1:{port}', 'localStorage': [
             {'name': 'sw:save:v1', 'value': saved or ''}, {'name': 'ds:trailerSeen:v1', 'value': '1'}]}]}
         ctxb = b.new_context(viewport={'width': 1024, 'height': 640}, storage_state=st_state)
