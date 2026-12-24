@@ -78,6 +78,7 @@
   .row { display: grid; gap: 6px; }
   .row.r5 { grid-template-columns: repeat(5, 1fr); }
   .row.r4 { grid-template-columns: repeat(4, 1fr); }
+  .row.r2 { grid-template-columns: repeat(2, 1fr); }
 
   button {
     appearance: none;
@@ -206,11 +207,16 @@
     <button type="button" data-clip="Idle_Talking_Loop">대화</button>
     <button type="button" data-clip="Idle_Torch_Loop">횃불</button>
   </div>
-  <div class="row r4">
+  <div class="row r5">
     <button type="button" class="opt" id="btnRest">A포즈 원본</button>
     <button type="button" class="opt" id="btnSlow">슬로우 0.3×</button>
     <button type="button" class="opt" id="btnReset">시점 초기화</button>
     <button type="button" class="opt" id="btnWire">와이어프레임</button>
+    <button type="button" class="opt" id="btnModel">스무딩 보기</button>
+  </div>
+  <div class="row r2">
+    <button type="button" class="opt active" id="btnHead">머리 숨기기 (소켓 보기)</button>
+    <button type="button" class="opt" id="btnNeckView">목 이음새 클로즈업</button>
   </div>
   <button type="button" class="wide" id="btnAll" aria-expanded="false" aria-controls="clipSheet">전체 모션 46개 보기 ▾</button>
 </div>
@@ -248,7 +254,10 @@ window.addEventListener('unhandledrejection', function(e) {
 <script src="./vendor/viewer-apose/GLTFLoader.r147.js" onload="window.__showDiag('2) GLTFLoader OK ('+(typeof THREE!=='undefined'?typeof THREE.GLTFLoader:'no-THREE')+')')" onerror="window.__showErr('2) GLTFLoader.r147.js 로드 실패')"></script>
 <script>
 (() => {
-  const MODEL_URL = './assets/models/test/warrior-apose-rigged.glb';
+  const MODEL_FIXED_URL = './assets/models/test/warrior-apose-rigged.glb?v=3';
+  const MODEL_SMOOTH_URL = './assets/models/test/warrior-apose-rigged-smooth.glb?v=3';
+  const HEAD_URL = './assets/models/test/warrior-m-head-sf3d.glb?v=3';
+  const MODEL_URL = MODEL_FIXED_URL;
   const loadingEl = document.getElementById('loading');
   const loadStatus = document.getElementById('loadStatus');
   const barFill = document.getElementById('barFill');
@@ -442,6 +451,89 @@ window.addEventListener('unhandledrejection', function(e) {
   let restMode = false;
   let slowMode = false;
   let wireMode = false;
+  let modelIdx = 0;
+  let currentClipName = 'Idle_Loop';
+  let currentClipOnce = false;
+  const modelCache = {};
+  const MODELS = [
+    { key: 'fixed', url: MODEL_FIXED_URL, label: '웨이트 보정', btn: '스무딩 보기' },
+    { key: 'smooth', url: MODEL_SMOOTH_URL, label: '스무딩(서브디비전+Taubin)', btn: '기본(보정) 보기' },
+  ];
+
+  // ---- 분리형 고디테일 머리: DEF-head 본 소켓 부착 ----
+  // 정렬값: Y 180°, scale 0.317, offset (0, 1.666, 0.017) — work/warrior-head-v1/NOTES.md
+  const HEAD_ALIGN = { scale: 0.317, x: 0.0, y: 1.666, z: 0.017 };
+  let headGltf = null;
+  let headRoot = null;
+  let headMeshes = [];
+  let headVisible = true;
+  let headLoading = false;
+  let restBoneWorld = null;   // DEF-head 본의 rest(A포즈) 월드 행렬 (마운트 직후 저장 — 애니메이션 중 포즈가 섞이지 않도록)
+
+  function styleHeroMesh(obj, list) {
+    if (!obj.isMesh) return;
+    obj.castShadow = true;
+    obj.receiveShadow = true;
+    obj.frustumCulled = false;
+    list.push(obj);
+    const g = obj.geometry;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    mats.forEach((m) => {
+      if (!m) return;
+      m.side = THREE.DoubleSide;
+      m.wireframe = wireMode;
+      ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap'].forEach((k) => {
+        if (m[k]) { m[k].anisotropy = maxAnisoCache; m[k].needsUpdate = true; }
+      });
+      m.needsUpdate = true;
+    });
+  }
+  let maxAnisoCache = 1;
+
+  function detachHead() {
+    if (headRoot && headRoot.parent) headRoot.parent.remove(headRoot);
+  }
+
+  function attachHead() {
+    if (!headGltf || !heroRoot) return;
+    let bone = null;
+    heroRoot.traverse((o) => { if (!bone && o.isBone && o.name === 'DEF-head') bone = o; });
+    if (!bone) { window.__showDiag('머리 소켓: DEF-head 본을 찾지 못했습니다'); return; }
+    detachHead();
+    heroRoot.updateMatrixWorld(true);
+    const boneRest = restBoneWorld || bone.matrixWorld;   // rest 기준 행렬을 써야 애니메이션 중에도 정렬이 틀어지지 않음
+    headRoot = headGltf.scene;
+    headMeshes = [];
+    headRoot.traverse((o) => styleHeroMesh(o, headMeshes));
+    const Mhead = new THREE.Matrix4()
+      .makeTranslation(HEAD_ALIGN.x, HEAD_ALIGN.y, HEAD_ALIGN.z)
+      .multiply(new THREE.Matrix4().makeRotationY(Math.PI))
+      .multiply(new THREE.Matrix4().makeScale(HEAD_ALIGN.scale, HEAD_ALIGN.scale, HEAD_ALIGN.scale));
+    const Mlocal = new THREE.Matrix4().copy(boneRest).invert().multiply(Mhead);
+    headRoot.matrixAutoUpdate = false;
+    headRoot.matrix.copy(Mlocal);
+    headRoot.visible = headVisible;
+    bone.add(headRoot);
+  }
+
+  function loadHead() {
+    if (headGltf || headLoading) return;
+    headLoading = true;
+    const hl = new THREE.GLTFLoader();
+    hl.load(HEAD_URL,
+      (gltf) => {
+        headLoading = false;
+        headGltf = gltf;
+        window.__showDiag('8) 분리형 머리 로드 완료 (' + (gltf.animations ? gltf.animations.length : 0) + ' 모션)');
+        attachHead();
+      },
+      undefined,
+      (err) => {
+        headLoading = false;
+        window.__showDiag('머리 로드 실패: ' + (err && (err.message || err.type) ? (err.message || err.type) : String(err)), true);
+      }
+    );
+  }
 
   const ONCE_CLIPS = new Set(['Sword_Attack', 'Roll', 'Hit_Chest', 'Death01', 'Interact']);
   function isOnceClip(name) {
@@ -474,6 +566,8 @@ window.addEventListener('unhandledrejection', function(e) {
     }
     next.play();
     currentAction = next;
+    currentClipName = name;
+    currentClipOnce = !!once;
     clipPill.textContent = name;
     setActiveBtn(name);
   }
@@ -558,83 +652,165 @@ window.addEventListener('unhandledrejection', function(e) {
     });
   });
 
-  const loader = new THREE.GLTFLoader();
-  try {
-    window.__showDiag('4) GLB 요청 시작: ' + MODEL_URL);
-    setProgress(0, '모델 내려받는 중… 0%');
-    loader.load(
-      MODEL_URL,
-      (gltf) => {
-        try {
-          const anims = gltf.animations || [];
-          window.__showDiag('5) GLB 파싱 완료! (' + anims.length + ' 클립)');
-          setProgress(100, '완료');
-          heroRoot = gltf.scene;
-
-          const maxAniso = renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 1;
-          let verts = 0, tris = 0, skelBones = 0, meshCount = 0;
-          heroRoot.traverse((obj) => {
-            if (obj.isMesh) {
-              meshCount++;
-              obj.castShadow = true;
-              obj.receiveShadow = true;
-              obj.frustumCulled = false;
-              heroMeshes.push(obj);
-              const g = obj.geometry;
-              if (g && g.attributes && g.attributes.position) verts += g.attributes.position.count;
-              if (g && g.index) tris += g.index.count / 3;
-              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-              mats.forEach((m) => {
-                if (!m) return;
-                m.side = THREE.DoubleSide;
-                m.wireframe = wireMode;
-                ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap'].forEach((k) => {
-                  if (m[k]) { m[k].anisotropy = maxAniso; m[k].needsUpdate = true; }
-                });
-                m.needsUpdate = true;
-              });
-            }
-            if (obj.isSkinnedMesh && obj.skeleton) skelBones = Math.max(skelBones, obj.skeleton.bones.length);
-          });
-          scene.add(heroRoot);
-          subInfo.textContent = 'SF3D ' + (Math.round(tris / 100) / 10) + 'k tris · ' + skelBones + '관절 · ' + anims.length + '모션 · WebGL 풀 GPU';
-          window.__showDiag('6) 메시 ' + meshCount + '개 · 정점 ' + verts + ' · 삼각형 ' + Math.round(tris) + ' · 뼈 ' + skelBones + '개');
-
-          mixer = new THREE.AnimationMixer(heroRoot);
-          clips = new Map();
-          anims.forEach((c) => clips.set(c.name, c));
-          mixer.addEventListener('finished', (ev) => {
-            const nm = ev.action && ev.action.getClip ? ev.action.getClip().name : '';
-            if (nm && nm !== 'Death01' && !restMode) playClip('Idle_Loop', false);
-          });
-          buildSheet(anims);
-
-          window.__showDiag('7) 애니메이션 믹서 준비 완료 (' + clips.size + ' 클립)');
-          loadingEl.style.display = 'none';
-          if (clips.has('Idle_Loop')) playClip('Idle_Loop', false);
-          else if (anims.length) playClip(anims[0].name, false);
-        } catch (err) {
-          window.__showErr('GLB 후처리 실패: ' + (err && err.message ? err.message : String(err)));
-        }
-      },
-      (ev) => {
-        if (ev && ev.lengthComputable && ev.total > 0) {
-          const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
-          setProgress(pct, '모델 내려받는 중… ' + pct + '% (' + mb(ev.loaded) + ' / ' + mb(ev.total) + ' MB)');
-          if (pct >= 100) window.__showDiag('4b) 다운로드 100% (' + mb(ev.loaded) + ' MB) — 파싱 중…');
-        } else if (ev && ev.loaded) {
-          loadStatus.textContent = '모델 내려받는 중… ' + mb(ev.loaded) + ' MB';
-        }
-      },
-      (err) => {
-        const msg = err && (err.message || err.type) ? (err.message || err.type) : String(err);
-        window.__showErr('GLB 로드 실패: ' + msg + ' — URL ' + MODEL_URL);
-        setProgress(100, 'GLB 로드 실패');
-      }
-    );
-  } catch (err) {
-    window.__showErr('GLB 로드 시작 실패: ' + (err && err.message ? err.message : String(err)));
+  function applyWireframe() {
+    heroMeshes.forEach((m) => {
+      const list = Array.isArray(m.material) ? m.material : [m.material];
+      list.forEach((mat) => { if (mat) mat.wireframe = wireMode; });
+    });
   }
+
+  function mountModel(key) {
+    const def = MODELS.find((d) => d.key === key) || MODELS[0];
+    const gltf = modelCache[key];
+    if (!gltf) return;
+    try {
+      if (heroRoot) scene.remove(heroRoot);
+      heroRoot = gltf.scene;
+      heroMeshes = [];
+      mixer = null;
+      clips = new Map();
+      currentAction = null;
+      const anims = gltf.animations || [];
+      window.__showDiag('5) GLB 파싱 완료! [' + def.key + '] ' + anims.length + ' 클립');
+      setProgress(100, '완료');
+
+      const maxAniso = renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 1;
+      maxAnisoCache = maxAniso;
+      let verts = 0, tris = 0, skelBones = 0, meshCount = 0;
+      heroRoot.traverse((obj) => {
+        if (obj.isMesh) {
+          meshCount++;
+          styleHeroMesh(obj, heroMeshes);
+          const g = obj.geometry;
+          if (g && g.attributes && g.attributes.position) verts += g.attributes.position.count;
+          if (g && g.index) tris += g.index.count / 3;
+        }
+        if (obj.isSkinnedMesh && obj.skeleton) skelBones = Math.max(skelBones, obj.skeleton.bones.length);
+      });
+      scene.add(heroRoot);
+      // 재마운트 시 이전 포즈가 남아 있을 수 있으니 rest 로 되돌린 뒤 소켓 기준 행렬을 저장
+      heroRoot.traverse((o) => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.pose(); });
+      heroRoot.updateMatrixWorld(true);
+      restBoneWorld = null;
+      heroRoot.traverse((o) => { if (!restBoneWorld && o.isBone && o.name === 'DEF-head') restBoneWorld = o.matrixWorld.clone(); });
+      subInfo.textContent = 'SF3D ' + (Math.round(tris / 100) / 10) + 'k tris · ' + skelBones + '관절 · ' + anims.length + '모션 · ' + def.label + ' · 머리 소켓 DEF-head · WebGL 풀 GPU';
+      window.__showDiag('6) 메시 ' + meshCount + '개 · 정점 ' + verts + ' · 삼각형 ' + Math.round(tris) + ' · 뼈 ' + skelBones + '개');
+      attachHead();
+      loadHead();
+
+      mixer = new THREE.AnimationMixer(heroRoot);
+      anims.forEach((c) => clips.set(c.name, c));
+      mixer.addEventListener('finished', (ev) => {
+        const nm = ev.action && ev.action.getClip ? ev.action.getClip().name : '';
+        if (nm && nm !== 'Death01' && !restMode) playClip('Idle_Loop', false);
+      });
+      buildSheet(anims);
+      window.__showDiag('7) 애니메이션 믹서 준비 완료 (' + clips.size + ' 클립)');
+      loadingEl.style.display = 'none';
+      if (restMode) {
+        heroRoot.traverse((obj) => { if (obj.isSkinnedMesh && obj.skeleton) obj.skeleton.pose(); });
+        clipPill.textContent = 'REST (A포즈 원본) · ' + def.label;
+      } else if (clips.has(currentClipName)) {
+        playClip(currentClipName, currentClipOnce);
+      } else if (clips.has('Idle_Loop')) playClip('Idle_Loop', false);
+      else if (anims.length) playClip(anims[0].name, false);
+    } catch (err) {
+      window.__showErr('GLB 후처리 실패: ' + (err && err.message ? err.message : String(err)));
+    }
+  }
+
+  const loader = new THREE.GLTFLoader();
+  function loadModel(key) {
+    const def = MODELS.find((d) => d.key === key) || MODELS[0];
+    if (modelCache[key]) { mountModel(key); return; }
+    try {
+      window.__showDiag('4) GLB 요청 시작: ' + def.url);
+      loadingEl.style.display = 'flex';
+      setProgress(0, '모델 내려받는 중… 0%');
+      loader.load(
+        def.url,
+        (gltf) => { modelCache[key] = gltf; mountModel(key); },
+        (ev) => {
+          if (ev && ev.lengthComputable && ev.total > 0) {
+            const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+            setProgress(pct, '모델 내려받는 중… ' + pct + '% (' + mb(ev.loaded) + ' / ' + mb(ev.total) + ' MB)');
+            if (pct >= 100) window.__showDiag('4b) 다운로드 100% (' + mb(ev.loaded) + ' MB) — 파싱 중…');
+          } else if (ev && ev.loaded) {
+            loadStatus.textContent = '모델 내려받는 중… ' + mb(ev.loaded) + ' MB';
+          }
+        },
+        (err) => {
+          const msg = err && (err.message || err.type) ? (err.message || err.type) : String(err);
+          window.__showErr('GLB 로드 실패: ' + msg + ' — URL ' + def.url);
+          setProgress(100, 'GLB 로드 실패');
+        }
+      );
+    } catch (err) {
+      window.__showErr('GLB 로드 시작 실패: ' + (err && err.message ? err.message : String(err)));
+    }
+  }
+
+  document.getElementById('btnModel').addEventListener('click', () => {
+    modelIdx = (modelIdx + 1) % MODELS.length;
+    const def = MODELS[modelIdx];
+    document.getElementById('btnModel').textContent = def.btn;
+    document.getElementById('btnModel').classList.toggle('active', def.key === 'smooth');
+    loadModel(def.key);
+  });
+
+  document.getElementById('btnHead').addEventListener('click', (e) => {
+    headVisible = !headVisible;
+    if (headRoot) headRoot.visible = headVisible;
+    e.currentTarget.classList.toggle('active', headVisible);
+    e.currentTarget.textContent = headVisible ? '머리 숨기기 (소켓 보기)' : '머리 보기';
+  });
+
+  // 목 이음새 클로즈업: 카메라를 목(y≈1.60)에 가깝게 이동/복귀
+  let neckZoom = false;
+  document.getElementById('btnNeckView').addEventListener('click', (e) => {
+    neckZoom = !neckZoom;
+    e.currentTarget.classList.toggle('active', neckZoom);
+    if (neckZoom) {
+      orbit.dist = 0.95; orbit.targetY = 1.60; orbit.pitch = 0.05; orbit.yaw = 0.25;
+      camera.clearViewOffset();
+      camera.updateProjectionMatrix();
+    } else {
+      fitCamera();
+      return;
+    }
+    applyCamera();
+    userTouched = true;
+  });
+
+  window.__aposeDebug = () => {
+    const out = {};
+    if (headRoot) { const b = new THREE.Box3().setFromObject(headRoot); out.headMin = b.min.toArray().map((v) => +v.toFixed(3)); out.headMax = b.max.toArray().map((v) => +v.toFixed(3)); }
+    if (heroRoot) {
+      let bh = null;
+      heroRoot.traverse((o) => { if (!bh && o.isBone && o.name === 'DEF-head') bh = o; });
+      if (bh) { const p = new THREE.Vector3(); bh.getWorldPosition(p); out.defHead = p.toArray().map((v) => +v.toFixed(3)); }
+    }
+    return out;
+  };
+
+  window.__aposeSetCam = (o) => {
+    if (typeof o.yaw === 'number') orbit.yaw = o.yaw;
+    if (typeof o.pitch === 'number') orbit.pitch = o.pitch;
+    if (typeof o.dist === 'number') orbit.dist = o.dist;
+    if (typeof o.targetY === 'number') orbit.targetY = o.targetY;
+    userTouched = true;
+    applyCamera();
+  };
+
+  window.__aposeState = () => ({
+    model: MODELS[modelIdx].key, clip: currentClipName, clips: clips.size, rest: restMode,
+    meshes: heroMeshes.length,
+    verts: heroMeshes.reduce((s, m) => s + (m.geometry.attributes.position ? m.geometry.attributes.position.count : 0), 0),
+    tris: heroMeshes.reduce((s, m) => s + (m.geometry.index ? m.geometry.index.count / 3 : 0), 0),
+    head: !!headRoot, headVisible: headVisible, neckZoom: neckZoom,
+  });
+
+  loadModel(MODELS[0].key);
 
   window.addEventListener('resize', () => {
     const W = Math.max(1, window.innerWidth), H = Math.max(1, window.innerHeight);
