@@ -40,7 +40,7 @@ function inventory(raw,build){
 const hostGuards=new WeakMap();
 function hostGuard(host){
  let g=hostGuards.get(host);
- if(!g){g={busy:false,quarantined:false};hostGuards.set(host,g);}
+ if(!g){g={busy:false,quarantined:false,failedModules:new Map()};hostGuards.set(host,g);}
  return g;
 }
 function sameSet(a,b){return a.size===b.size&&[...a].every(k=>b.has(k));}
@@ -50,6 +50,16 @@ export function createDarkSaltEngine(manifest,host){
  const m=normalize(manifest);if(!host||typeof host.inventory!=='function'||typeof host.begin!=='function')throw Error('host ports');
  const guard=hostGuard(host);let running=false,fatal=false;const failures=new Map();
  function quarantine(){fatal=true;guard.quarantined=true;}
+ // A clean rollback does not authorize a retry. Until a trusted repair
+ // admission contract exists, retain a conservative per-host module-ID hold
+ // even when a caller supplies a different version or manifest.
+ function rememberFailure(id,failure){
+  failures.set(id,failure);
+  if(!guard.failedModules.has(id)){
+   if(guard.failedModules.size>=256){quarantine();return;}
+   guard.failedModules.set(id,failure);
+  }
+ }
  const result=(rows)=>Object.freeze({engine:'Dark Salt Engine',build:m.build,manifestId:m.manifestId,scope:'isolated',authorized:false,productionApplied:false,rows:Object.freeze(rows.map(Object.freeze))});
  function exactInstalled(actual, expected){
   return actual.size===expected.size&&[...expected].every(k=>actual.get(k)===m.rows.get(k).version);
@@ -62,17 +72,18 @@ export function createDarkSaltEngine(manifest,host){
   for(const k of m.order){
    const r=m.rows.get(k);let status='candidate',reason=null;
    if(guard.quarantined&&(inv.installed.has(k)||inv.requested.has(k))){status='hold';reason='rollback-failed';}
-   else if(inv.installed.has(k)){status='already-applied';}
-   else if(!inv.requested.has(k)){status='not-requested';}
+   else if(!inv.installed.has(k)&&!inv.requested.has(k)){status='not-requested';}
    else if(fatal){status='hold';reason='rollback-failed';}
-   else if(failures.has(k)){status='hold';reason='quarantined';}
+   else if(guard.failedModules.has(k)){status='hold';reason='quarantined';}
    else if(!r.approved){status='hold';reason='unapproved';}
    else if(r.defaultOff){status='hold';reason='default-off';}
    else if(r.requiresDevice){status='hold';reason='device-evidence-required';}
    else if(inv.apis.get(r.hostApi)!==r.apiVersion){status='hold';reason='host-api';}
    else if(r.capabilities.some(c=>!inv.caps.has(c))){status='hold';reason='capability';}
    else if([...proposed].some(c=>c!==k&&(r.conflicts.includes(c)||m.rows.get(c).conflicts.includes(k)))){status='hold';reason='conflict';}
+   else if(inv.installed.has(k)&&r.dependsOn.some(d=>!inv.installed.has(d))){status='hold';reason='installed-inconsistent';}
    else if(r.dependsOn.some(d=>!['candidate','already-applied'].includes(state.get(d)))){status='hold';reason='dependency';}
+   else if(inv.installed.has(k)){status='already-applied';}
    state.set(k,status);out.push({id:k,version:r.version,layer:r.layer,status,reason});
   }
   // Report inconsistent installed state, but never modify it automatically.
@@ -80,7 +91,7 @@ export function createDarkSaltEngine(manifest,host){
    const r=m.rows.get(row.id);
    if(r.dependsOn.some(d=>!inv.installed.has(d))||[...inv.installed.keys()].some(c=>c!==row.id&&(r.conflicts.includes(c)||m.rows.get(c).conflicts.includes(row.id)))){row.status='hold';row.reason='installed-inconsistent';}
   }
-  if(out.some(x=>x.reason==='installed-inconsistent'))for(const row of out)if(row.status==='candidate'){row.status='hold';row.reason='installed-inconsistent';}
+  if(out.some(x=>inv.installed.has(x.id)&&x.status==='hold'))for(const row of out)if(row.status==='candidate'){row.status='hold';row.reason='installed-inconsistent';}
   return out;
  }
  async function plan(){if(guard.busy)throw Error('integration busy');guard.busy=true;try{return result(makePlan(inventory(await host.inventory(),m.build)));}finally{guard.busy=false;}}
@@ -94,7 +105,7 @@ export function createDarkSaltEngine(manifest,host){
     if(fatal||guard.quarantined||r.dependsOn.some(d=>!done.has(d))){row.status='hold';row.reason=(fatal||guard.quarantined)?'rollback-failed':'dependency-failed';continue;}
     // Revalidate before begin: no transaction exists yet, so do not call rollback.
     try{const before=inventory(await host.inventory(),m.build);if(!samePolicy(before,inv)||!exactInstalled(before.installed,done))throw Error('inventory or policy drift');}
-    catch(e){quarantine();row.status='hold';row.reason='inventory-drift';row.failure=Object.freeze({key:m.build+':'+r.id+':'+r.version+':preflight',stage:'preflight',reason:textError(e),rollbackOk:false});failures.set(r.id,row.failure);continue;}
+    catch(e){quarantine();row.status='hold';row.reason='inventory-drift';row.failure=Object.freeze({key:m.build+':'+r.id+':'+r.version+':preflight',stage:'preflight',reason:textError(e),rollbackOk:false});rememberFailure(r.id,row.failure);continue;}
     let tx=null,stage='begin',rollbackOk=false;
     try{
      tx=await host.begin(Object.freeze({build:m.build,id:r.id,version:r.version,scope:'isolated'}));
@@ -120,11 +131,11 @@ export function createDarkSaltEngine(manifest,host){
      }catch{rollbackOk=false;}
      if(!rollbackOk)quarantine();
      const failure=Object.freeze({key:m.build+':'+r.id+':'+r.version+':'+stage,stage,reason,rollbackOk});
-     failures.set(r.id,failure);row.status=rollbackOk?'failed-rolled-back':'failed-quarantined';row.reason=stage;row.failure=failure;
+     rememberFailure(r.id,failure);row.status=rollbackOk?'failed-rolled-back':'failed-quarantined';row.reason=stage;row.failure=failure;
     }
    }
    return result(rows);
   }finally{running=false;guard.busy=false;}
  }
- return Object.freeze({plan,run,diagnostics:()=>Object.freeze({fatal:fatal||guard.quarantined,failures:Object.freeze([...failures.values()]),authorized:false})});
+ return Object.freeze({plan,run,diagnostics:()=>Object.freeze({fatal:fatal||guard.quarantined,failures:Object.freeze([...failures.values()]),hostFailedModules:Object.freeze([...guard.failedModules.keys()]),authorized:false})});
 }
