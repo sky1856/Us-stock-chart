@@ -59,6 +59,10 @@ export const VILLAGE_WARM_THEME = Object.freeze({
 /* ── ② 마을 스플랫 따뜻한 색 보정 ────────────────────────────────────────── */
 // 기존 [0.55, 0.52, 0.48] 는 바닥 전체를 차갑고 어둡게 눌렀다 → 따뜻한 올리브·호박빛으로 살짝 올린다.
 export const VILLAGE_SPLAT_TINT = Object.freeze([0.80, 0.71, 0.56]);
+// 잔디 레이어 색조(splat `grassTint`, 기본 [0.74,0.90,0.72]) — leafy_grass 텍스처가 마른 잎색이라
+// 따뜻한 splatTint 만 곱하면 베이지·갈색이 된다 → 잔디 레이어만 초록을 살려 따뜻한 올리브·골든 그린으로.
+// 최종: ah(151,131,89 sRGB) × tint × splatTint ≈ sRGB(106,119,44) — 어두운 이끼·올리브 잔디(형광 초록 아님).
+export const VILLAGE_SPLAT_GRASS_TINT = Object.freeze([0.56, 1.14, 0.40]);
 
 /* ── ③ 입체 풀 포기 풀잎 색 팔레트 (형광 초록 금지 · 올리브·골든·마른 풀잎) ─
    base = 뿌리쪽 짙은 색, tip = 끝쪽 밝은 색(sRGB 0..255). 다크초코 기본 풀잎 팔레트의 따뜻한 변주. */
@@ -437,6 +441,6 @@ export function buildVillageGrassScatter(opts) {
 
 export default {
   MODULE_ID, MODULE_VERSION, VILLAGE_BOUNDS, VILLAGE_PLAZA, VILLAGE_CLEAR, VILLAGE_SLAB_BLOBS,
-  VILLAGE_WARM_THEME, VILLAGE_SPLAT_TINT, VILLAGE_GRASS_BLADE_PALETTE, VILLAGE_GRASS_TINTS,
+  VILLAGE_WARM_THEME, VILLAGE_SPLAT_TINT, VILLAGE_SPLAT_GRASS_TINT, VILLAGE_GRASS_BLADE_PALETTE, VILLAGE_GRASS_TINTS,
   villageRoadDist, villagePuddleFactor, villagePlazaRadius, villageLawnCoverage, buildVillageGrassScatter,
 };

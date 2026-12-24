@@ -1262,6 +1262,7 @@ export function createDungeon(canvas, opts = {}) {
         heightSharp: 10, heightContrast: 1.25, antiTile: 'auto', rotSlab: false, rotPuddle: true,
         maskScale: 1 / (WORLD_SCALE * info.L), maskOffset: [0.5, 0.5],
         splatTint: info.kind === 'village' ? VillageMeadow91.VILLAGE_SPLAT_TINT : [0.17, 0.18, 0.24],
+        grassTint: info.kind === 'village' ? VillageMeadow91.VILLAGE_SPLAT_GRASS_TINT : undefined,
         envTier: 'wet_ground', envMapIntensity: 0.55, anisotropy: MOBILE_TIER ? 1 : 4, time: animTime, name: 'v47_terrain_splat_' + info.kind,
       });
       // v4.8.3 (?v=79) — 마을 스플랫 바닥에 절차 이끼 마스크 주입(분수 주변·담장/건물 밑·석판 틈 · 추가 드로우콜 0)
@@ -1331,8 +1332,8 @@ export function createDungeon(canvas, opts = {}) {
       const fol = WorldLodV47.createFoliageAndRockLayer(THREE, {
         seed: 4711,
         area: { minX: -27, maxX: 27, minZ: -21, maxZ: 21 },
-        grass: { instances: plan.grass, height: 0.56, width: 0.72, windSpeed: 1.5, windAmp: 0.13, alphaTest: 0.42, color: 0xffffff,
-          bladePalette: VillageMeadow91.VILLAGE_GRASS_BLADE_PALETTE, colorVariance: 0.06 },
+        grass: { instances: plan.grass, height: 0.66, width: 0.86, windSpeed: 1.5, windAmp: 0.13, alphaTest: 0.42, color: 0xffffff,
+          bladePalette: VillageMeadow91.VILLAGE_GRASS_BLADE_PALETTE, colorVariance: 0.08 },
         rock: { instances: plan.rocks, roughnessVar: 0.22 },
         dust: { count: MOBILE_TIER ? 55 : 110, area: { minX: -26, maxX: 26, minZ: -20, maxZ: 20 }, seed: 4712, size: 0.34, opacity: 0.36, color: 0xffd9a8, minY: 0.4, maxY: 6.0, windX: 0.5, windZ: 0.25 },
       });

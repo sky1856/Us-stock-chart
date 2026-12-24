@@ -60,6 +60,7 @@ const D3D = readFileSync(new URL('../src/dungeon3d.js', import.meta.url), 'utf8'
 const LOD = readFileSync(new URL('../src/dungeon/darkchoco_world_lod_v47.js', import.meta.url), 'utf8');
 const TOWN = readFileSync(new URL('../src/dungeon/town_v45.js', import.meta.url), 'utf8');
 const TOWNART = readFileSync(new URL('../src/dungeon/town_art_polish_v48.js', import.meta.url), 'utf8');
+const SPLAT = readFileSync(new URL('../src/dungeon/darkchoco_splat_ibl_v46.js', import.meta.url), 'utf8');
 
 /* ════════════════ A. 정적 규율 · 아트 디렉션 기록 ════════════════ */
 check('모듈 ID/버전', M.MODULE_ID === 'village_meadow_v91' && M.MODULE_VERSION === '91.0.0');
@@ -87,6 +88,13 @@ check('상수 동결', Object.isFrozen(M.VILLAGE_WARM_THEME) && Object.isFrozen(
     && warmth(T.puddles.shallow) > 0 && warmth(T.puddles.skyH) > 0 && warmth(T.puddles.deep) > 0);
   check('스플랫 보정 따뜻([0.80, 0.71, 0.56]) — 기존 [0.55,0.52,0.48] 보다 밝고 따뜻', M.VILLAGE_SPLAT_TINT.length === 3 && M.VILLAGE_SPLAT_TINT[0] > M.VILLAGE_SPLAT_TINT[1]
     && M.VILLAGE_SPLAT_TINT[1] > M.VILLAGE_SPLAT_TINT[2] && M.VILLAGE_SPLAT_TINT[0] > 0.55);
+  // 마을 잔디 레이어: leafy_grass(마른 잎색) × grassTint × splatTint → 따뜻한 올리브·골든 그린(녹색 우세·저채도)
+  const GT = M.VILLAGE_SPLAT_GRASS_TINT;
+  check('스플랫 잔디 색조: 최종 알베도가 올리브·골든 그린(녹색 우세) · 형광 초록 아님', GT.length === 3 && GT[1] > GT[0] && GT[1] > GT[2] && GT[1] <= 1.3
+    && M.VILLAGE_SPLAT_TINT[1] * GT[1] > M.VILLAGE_SPLAT_TINT[0] * GT[0] && M.VILLAGE_SPLAT_TINT[2] * GT[2] < M.VILLAGE_SPLAT_TINT[0] * GT[0]);
+  check('splat 모듈: grassTint 옵션 추가(기본값 기존 [0.74,0.90,0.72] 유지)', SPLAT.includes("'splatTint', 'grassTint', 'envTier'") && SPLAT.includes('grassTint: Object.freeze([0.74, 0.90, 0.72])')
+    && SPLAT.includes('uGrassTint') && SPLAT.includes('vec3 spT1 = uGrassTint;') && SPLAT.includes('uniform vec3 uSplatTint; uniform vec3 uGrassTint;')
+    && !SPLAT.includes('vec3 spT1 = vec3( 0.74, 0.90, 0.72 )'));
 }
 
 /* ════════════════ C. 풀잎 팔레트 — 형광 초록 금지 · 따뜻한 올리브/골든/마른 풀잎 ════════════════ */
@@ -259,11 +267,12 @@ const mob = M.buildVillageGrassScatter({ ...scatterArgs, mobile: true });
   const bVillage = bIdx >= 0 && bEnd > bIdx ? D3D.slice(bIdx, bEnd) : '';
   check('buildVillageV47: buildVillageGrassScatter 로 배치', bVillage.includes('VillageMeadow91.buildVillageGrassScatter(') && bVillage.includes('TOWN_V45_LAYOUT')
     && bVillage.includes('Rules.VILLAGE_FACILITIES') && bVillage.includes('villageNpcs.map'));
-  check('buildVillageV47: 따뜻한 풀 팔레트·인스턴스 색조·낮은 풀(0.56)', bVillage.includes('bladePalette: VillageMeadow91.VILLAGE_GRASS_BLADE_PALETTE')
-    && bVillage.includes('colorVariance: 0.06') && bVillage.includes('height: 0.56') && bVillage.includes('V47.villageMeadow = plan.stats'));
+  check('buildVillageV47: 따뜻한 풀 팔레트·인스턴스 색조·낮은 입체 풀(0.66)', bVillage.includes('bladePalette: VillageMeadow91.VILLAGE_GRASS_BLADE_PALETTE')
+    && bVillage.includes('colorVariance: 0.08') && bVillage.includes('height: 0.66') && bVillage.includes('V47.villageMeadow = plan.stats'));
   check('buildVillageV47: 기존 색 0xbfd2a8 제거 · 기존 190/95 구 산포 제거', !bVillage.includes('0xbfd2a8') && !bVillage.includes('scatter(grass'));
   check('buildVillageV47: 마을 물웅덩이·스플랫·팔레트 주석에 아트 디렉션 기록', bVillage.includes('따뜻한 휴식 공간') && bVillage.includes('던전=다크판타지'));
-  check('스플랫: 마을만 VILLAGE_SPLAT_TINT · 던전은 [0.17,0.18,0.24] 유지', D3D.includes("splatTint: info.kind === 'village' ? VillageMeadow91.VILLAGE_SPLAT_TINT : [0.17, 0.18, 0.24]"));
+  check('스플랫: 마을만 VILLAGE_SPLAT_TINT·VILLAGE_SPLAT_GRASS_TINT · 던전은 [0.17,0.18,0.24]·기본 잔디색 유지', D3D.includes("splatTint: info.kind === 'village' ? VillageMeadow91.VILLAGE_SPLAT_TINT : [0.17, 0.18, 0.24]")
+    && D3D.includes("grassTint: info.kind === 'village' ? VillageMeadow91.VILLAGE_SPLAT_GRASS_TINT : undefined"));
   // 원인 수정 — v4.8/v4.9 대지 메시 개명(TownV45_Ground → TownV48_Ground)으로 마을 스플랫이 적용되지 않던 것
   check('스플랫 대상: TownV48_Ground 우선 조회 + 옛 이름 폴백', D3D.includes("getObjectByName('TownV48_Ground') || floorGroup.getObjectByName('TownV45_Ground')"));
   check('스플랫 마스크: 마을 잔디 = villageLawnCoverage(lx,lz,TOWN_V45_LAYOUT) · 던전 지선은 그대로', D3D.includes('grass = cov;')
