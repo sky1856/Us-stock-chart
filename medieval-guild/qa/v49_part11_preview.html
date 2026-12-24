@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9.9 (11탄) preview — 모서리 곡률 베벨 · 감성적 회화 화법 · 모바일 초경량 FXAA 3.11 (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 10px; color: #f2f5ff; font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 37px; color: #a9b8d4; font-size: 12px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 93%; line-height: 1.42; }
+  .cell .b { position: absolute; left: 14px; bottom: 9px; color: #c4cfe6; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 5px 9px; max-width: 94%; line-height: 1.48; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .tag { position: absolute; color: #e8eefc; font-size: 12.5px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+  .tag.off { color: #ff9a8a; border-color: rgba(255, 130, 110, 0.35); }
+  .tag.on { color: #8fffb4; border-color: rgba(110, 255, 150, 0.35); }
+  .tag.n { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag.b { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag.v { color: #d7a8ff; border-color: rgba(200, 150, 255, 0.38); }
+  #foot { position: absolute; right: 14px; bottom: 3px; color: #55607a; font-size: 10px; letter-spacing: 0.02em; opacity: 0.85; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9.9 (차기 11탄) — 1920×1080
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     · 좌상 bevel  : EdgeBevelSoftenerV49 — 일반 대조군 vs stone(성벽 석조)·plaster(회벽 가옥)·iron(대장간 철물) dFdx/dFdy 곡률 베벨 하이라이트 + 미세 소프트닝
+     · 우상 tone   : PainterlyToneColorV49 — 일반 대조군 vs dawn·dusk·amber_hearth·misty_arden 감성 화법 색온도·LUT (웜 키 × 쿨 섀도우 · 채도 절제 · 샴페인 베일)
+     · 좌하 fxaa   : MobileLiteFXAAV49 — 왼쪽 FXAA 없음 vs 오른쪽 1패스 FXAA 3.11 + 미세 적응형 선명화 (대각선 지붕·첨탑·캐릭터 외곽선)
+     · 우하 combined: 통합 — stone 베벨 + amber_hearth 감성 화법 + crisp 초경량 FXAA (아르덴 마을 모퉁이)
+     qa/smoke_darkchoco_v49_part11.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part11.png 저장 -->
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as V49 from '../src/dungeon/darkchoco_painterly_bevel_fxaa_v49.js';
+const THREE = window.THREE;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const W = 1920; const H = 1080;
+
+try {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+
+  /* ════════════ 라벨 오버레이 ════════════ */
+  const CELL_SPECS = {
+    bevel: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① 모서리 곡률 베벨 & 부드러운 엣지 림 — EdgeBevelSoftenerV49 (1드로우콜 onBeforeCompile)',
+      sub: '화면 공간 노멀 미분(dFdx/dFdy) 곡률 + 로컬 바운딩박스 모서리 베벨 밴드 · 베벨 노멀 틸트 · 키라이트 스펙큘러 + 프레넬 림 + 랩 · 쿨 소프트 필 + 초미세 디더 · 지오메트리 추가 0 · 드로우콜 0',
+      bottom: '<b>왼쪽</b> 일반 재질(대조군) · <i>stone</i> 성벽·석조 · <b>plaster</b> 회벽·가옥 · <em>iron</em> 대장간 철물 — 성벽·기둥·박공의 90° 모서리가 둥글게 빛을 받고, 둥근 기둥은 dFdx/dFdy 곡률로 은은한 림',
+    },
+    tone: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 감성적 회화 화법 색온도·LUT — PainterlyToneColorV49 (1드로우콜 onBeforeCompile)',
+      sub: '웜 키라이트 × 쿨 섀도우 온도 대비 · 채도 절제(눈 편한 자연 톤) · 부드러운 S 커브 대비 · 샴페인 골드·호박빛 스크린 베일 + 저주파 변조(뭉침 방지) · 하이라이트 롤오프 · 쿨 섀도우 리프트',
+      bottom: '<b>왼쪽</b> 일반 재질(대조군) · <i>dawn</i> 새벽 로즈골드 · <b>dusk</b> 석양 앰버 · <em>amber_hearth</em> 화로 호박빛 · <i>misty_arden</i> 안개 아르덴 — 하이라이트는 따뜻하게, 그림자는 서늘하게',
+    },
+    fxaa: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '③ 모바일 초경량 안티앨리어싱 & 미세 적응형 선명화 — MobileLiteFXAAV49 (1패스 FXAA 3.11)',
+      sub: 'RenderTarget 1장(UnsignedByte 기본 · halfFloat 옵션) → 전체화면 쿼드 1드로우콜 · 4 모서리 루마 방향 탐지 · 저대비 조기 종료 · rgbA/rgbB 블렌드 · subpix · 4-탭 크로스 적응형 선명화(헤일로 clamp)',
+      bottom: '<b>왼쪽</b> FXAA 없음(직접 렌더) · <em>오른쪽</em> FXAA 3.11 + 미세 선명화 — 대각선 지붕 처마·성곽 첨탑·캐릭터 외곽선·배너 밧줄의 네모 계단이 부드럽게 깎인다',
+    },
+    combined: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '④ 통합 — 모서리 곡률 베벨 + 감성 화법 + 초경량 FXAA (아르덴 마을 모퉁이)',
+      sub: 'EdgeBevelSoftenerV49(stone) + PainterlyToneColorV49(amber_hearth) + MobileLiteFXAAV49(crisp · 1패스 RT 1장) — 세 모듈이 같은 재질 위에서 함께 동작',
+      bottom: '<b>stone</b> 베벨 모서리 하이라이트 · <i>amber_hearth</i> 화로 호박빛 감성 톤 · <em>crisp</em> FXAA + 선명화 — 아르덴 마을 석조·박공·첨탑·등불',
+    },
+  };
+  const root = document.getElementById('labels');
+  {
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+    const foot = document.createElement('div'); foot.id = 'foot';
+    foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.9.9 (11탄) — darkchoco_painterly_bevel_fxaa_v49 · three.js r147 · WebGL2';
+    root.appendChild(foot);
+  }
+  const tagEls = {};
+  function mkTag(id, cls, text, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); tagEls[id] = e; return e;
+  }
+
+  /* ════════════ 공용 헬퍼 ════════════ */
+  function setView(x, y, w, h) { renderer.setViewport(x, H - (y + h), w, h); renderer.setScissor(x, H - (y + h), w, h); }
+  function renderView(x, y, w, h, scene, camera, clearHex) {
+    setView(x, y, w, h);
+    renderer.setClearColor(clearHex === undefined ? 0x070b12 : clearHex, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+  function projectIn(camera, w, h, x, y, z) {
+    if (typeof camera.updateMatrixWorld === 'function') camera.updateMatrixWorld(true);
+    if (camera.matrixWorldInverse && typeof camera.matrixWorldInverse.copy === 'function') camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    return [Math.round((v.x * 0.5 + 0.5) * w), Math.round((-v.y * 0.5 + 0.5) * h)];
+  }
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabROI(spec, rx, ry, rw, rh) {
+    const d = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    return new Uint8ClampedArray(d);
+  }
+  function statsIn(spec, rx, ry, rw, rh) {
+    const img = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    let n = 0; let sum = 0; let sum2 = 0; let bright = 0; let warm = 0; let blue = 0; let dark = 0; let sat = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1;
+      const mx = Math.max(r, g, b); const mn = Math.min(r, g, b);
+      sat += mx > 0 ? (mx - mn) / mx : 0;
+      if (l > 195) bright += 1;
+      if (r > g + 18 && r > b + 45 && r > 100) warm += 1;
+      if (b > r + 18 && b > g - 6 && b > 110) blue += 1;
+      if (l < 30) dark += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), sat: +(sat / n).toFixed(3), bright: +(bright / n).toFixed(4), warm: +(warm / n).toFixed(4), blue: +(blue / n).toFixed(4), dark: +(dark / n).toFixed(4) };
+  }
+  function diffPixels(a, b) {
+    let sum = 0; let changed = 0; let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      sum += d; n += 1;
+      if (d > 6) changed += 1;
+    }
+    return { meanAbs: +(sum / n).toFixed(3), changedFrac: +(changed / n).toFixed(4) };
+  }
+  function toneStatsIn(spec, rx, ry, rw, rh) {
+    const img = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    let n = 0; let sat = 0; let mean = 0; let hiWarm = 0; let hiN = 0; let shCool = 0; let shN = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      mean += l; n += 1;
+      const mx = Math.max(r, g, b); const mn = Math.min(r, g, b);
+      sat += mx > 0 ? (mx - mn) / mx : 0;
+      if (l >= 135) { hiWarm += (r - b); hiN += 1; }
+      if (l <= 72) { shCool += (b - r); shN += 1; }
+    }
+    return { mean: +(mean / n).toFixed(2), sat: +(sat / n).toFixed(3), hiWarm: +(hiWarm / Math.max(1, hiN)).toFixed(2), hiN, shCool: +(shCool / Math.max(1, shN)).toFixed(2), shN };
+  }
+  function toneMaskDiff(onPx, offPx) {
+    let hiOff = 0; let hiOn = 0; let hiN = 0; let shOff = 0; let shOn = 0; let shN = 0; let satOff = 0; let satOn = 0; let n = 0;
+    for (let i = 0; i < offPx.length; i += 4) {
+      const r0 = offPx[i]; const g0 = offPx[i + 1]; const b0 = offPx[i + 2]; const l0 = 0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0;
+      const r1 = onPx[i]; const g1 = onPx[i + 1]; const b1 = onPx[i + 2];
+      const mx0 = Math.max(r0, g0, b0); const mn0 = Math.min(r0, g0, b0); const mx1 = Math.max(r1, g1, b1); const mn1 = Math.min(r1, g1, b1);
+      n += 1; satOff += mx0 > 0 ? (mx0 - mn0) / mx0 : 0; satOn += mx1 > 0 ? (mx1 - mn1) / mx1 : 0;
+      if (l0 >= 135) { hiOff += r0 - b0; hiOn += r1 - b1; hiN += 1; }
+      if (l0 <= 72) { shOff += b0 - r0; shOn += b1 - r1; shN += 1; }
+    }
+    return {
+      hiWarmOff: +(hiOff / Math.max(1, hiN)).toFixed(2), hiWarmOn: +(hiOn / Math.max(1, hiN)).toFixed(2), hiN,
+      shCoolOff: +(shOff / Math.max(1, shN)).toFixed(2), shCoolOn: +(shOn / Math.max(1, shN)).toFixed(2), shN,
+      satOff: +(satOff / n).toFixed(3), satOn: +(satOn / n).toFixed(3),
+    };
+  }
+  function aliasStatsIn(spec, rx, ry, rw, rh) {
+    const img = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    const Wd = rw; const Hd = rh;
+    const lum = (x, y) => { const i = (y * Wd + x) * 4; return 0.2126 * img[i] + 0.7152 * img[i + 1] + 0.0722 * img[i + 2]; };
+    let alias = 0; let aliasN = 0; let edgeSum = 0; let edgeN = 0; let hardSteps = 0;
+    for (let y = 1; y < Hd - 1; y += 1) {
+      for (let x = 1; x < Wd - 1; x += 1) {
+        const l0 = lum(x - 1, y); const l1 = lum(x, y); const l2 = lum(x + 1, y);
+        alias += Math.abs(2 * l1 - l0 - l2); aliasN += 1;
+        const d1 = Math.abs(l2 - l0) * 0.5;
+        if (d1 > 16) { edgeSum += d1; edgeN += 1; }
+        if (Math.abs(l1 - l0) > 45) hardSteps += 1;
+      }
+    }
+    return { alias: +(alias / aliasN).toFixed(3), edgeContrast: +(edgeSum / Math.max(1, edgeN)).toFixed(2), edgePixels: edgeN, hardSteps };
+  }
+  const cacheKeyHasMarker = (m) => String(m.customProgramCacheKey() || '').indexOf('v49_') >= 0;
+  const noMarker = (m) => String(m.customProgramCacheKey() || '').indexOf('v49_') < 0;
+
+  /* ════════════ 셀 1) bevel — EdgeBevelSoftenerV49 ════════════ */
+  const bevelScene = new THREE.Scene();
+  bevelScene.background = new THREE.Color(0x090b12);
+  const BEVEL_BAYS = [
+    { id: 'plain', x: -5.25, tex: '일반 재질 (대조군)', cls: 'off', preset: null },
+    { id: 'stone', x: -1.75, tex: 'stone · 성벽 석조', cls: 'b', preset: 'stone' },
+    { id: 'plaster', x: 1.75, tex: 'plaster · 회벽·가옥', cls: 'n', preset: 'plaster' },
+    { id: 'iron', x: 5.25, tex: 'iron · 대장간 철물', cls: 'v', preset: 'iron' },
+  ];
+  const BEVEL_MATS = {};
+  const BEVEL_MGRS = {};
+  const BEVEL_T = 0.8;
+  {
+    for (const bay of BEVEL_BAYS) {
+      const bayGroup = new THREE.Group();
+      bevelScene.add(bayGroup);
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0x5f5d57, roughness: 0.86, metalness: 0.02 });
+      const pillarMat = new THREE.MeshStandardMaterial({ color: 0x565962, roughness: 0.78, metalness: 0.06 });
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0x4a342c, roughness: 0.88, metalness: 0.02 });
+      const x = bay.x;
+      // 성벽(박스) + 흉벽(merk) + 박공 지붕(기울인 박스 2장) + 둥근 기둥(원통) — 직각 모서리(박스 베벨 밴드)와 곡면(dFdx/dFdy)을 함께 보여준다
+      const addMesh = (geo, mat, px, py, pz, rz) => { const m = new THREE.Mesh(geo, mat); m.position.set(px, py, pz); if (rz) m.rotation.z = rz; bayGroup.add(m); return m; };
+      addMesh(new THREE.BoxGeometry(1.55, 1.8, 0.9), wallMat, x, 0.9, 0);
+      addMesh(new THREE.BoxGeometry(0.26, 0.28, 0.86), wallMat, x - 0.42, 1.94, 0);
+      addMesh(new THREE.BoxGeometry(0.26, 0.28, 0.86), wallMat, x + 0.1, 1.94, 0);
+      addMesh(new THREE.BoxGeometry(0.46, 0.22, 0.46), pillarMat, x - 0.46, 0.11, 0.58);
+      const shaft = addMesh(new THREE.CylinderGeometry(0.2, 0.23, 2.3, 28, 1, false), pillarMat, x - 0.46, 1.36, 0.58);
+      shaft.geometry.computeVertexNormals();
+      addMesh(new THREE.BoxGeometry(0.54, 0.14, 0.54), pillarMat, x - 0.46, 2.58, 0.58);
+      addMesh(new THREE.BoxGeometry(0.86, 0.1, 0.96), roofMat, x - 0.32, 2.12, 0, 0.56);
+      addMesh(new THREE.BoxGeometry(0.86, 0.1, 0.96), roofMat, x + 0.32, 2.12, 0, -0.56);
+      addMesh(new THREE.BoxGeometry(0.16, 0.16, 1.0), pillarMat, x, 1.84, 0);
+      // 둥근 장식(구체) — 곡률 미분 하이라이트
+      const orb = addMesh(new THREE.SphereGeometry(0.17, 24, 16), pillarMat, x - 0.46, 2.82, 0.58);
+      orb.geometry.computeVertexNormals();
+      BEVEL_MATS[bay.id] = { wall: wallMat, pillar: pillarMat, roof: roofMat };
+      if (bay.preset) {
+        const mgr = V49.createEdgeBevelSoftener(THREE, { preset: bay.preset });
+        mgr.attach(bayGroup);
+        mgr.seek(BEVEL_T);
+        BEVEL_MGRS[bay.id] = mgr;
+      }
+    }
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(17, 5), new THREE.MeshStandardMaterial({ color: 0x101216, roughness: 0.9, metalness: 0.05 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -0.01; bevelScene.add(floor);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(17, 7, 0.4), new THREE.MeshStandardMaterial({ color: 0x0b0d13, roughness: 0.96 }));
+    backWall.position.set(0, 3.1, -2.2); bevelScene.add(backWall);
+    bevelScene.add(new THREE.HemisphereLight(0x8ea6d2, 0x0f0d0b, 0.26));
+    const key = new THREE.DirectionalLight(0xffe0b6, 0.82); key.position.set(4.5, 6.5, 6.0); bevelScene.add(key);
+    const fill = new THREE.DirectionalLight(0x7f9fe0, 0.30); fill.position.set(-5, 3, 4); bevelScene.add(fill);
+  }
+  const bevelCam = new THREE.PerspectiveCamera(36, 960 / 540, 0.1, 90);
+  bevelCam.position.set(0, 2.05, 10.4); bevelCam.lookAt(0, 1.45, 0);
+  function renderBevel() { renderView(0, 0, 960, 540, bevelScene, bevelCam, 0x090b12); }
+  const BEVEL_ROIS = {};
+  {
+    const spec = CELL_SPECS.bevel;
+    for (const bay of BEVEL_BAYS) {
+      const [px, py] = projectIn(bevelCam, spec.w, spec.h, bay.x, 1.4, 0.25);
+      BEVEL_ROIS[bay.id] = { x: clamp(Math.round(px - 86), 6, spec.w - 178), y: clamp(Math.round(py - 152), 92, spec.h - 310), w: 172, h: 304 };
+    }
+    for (const bay of BEVEL_BAYS) {
+      mkTag('tag-b-' + bay.id, bay.cls, bay.tex, 0, 0);
+      const r = BEVEL_ROIS[bay.id]; const e = tagEls['tag-b-' + bay.id];
+      const estW = bay.tex.length * 10.8 + 20;
+      e.style.left = Math.round(spec.x + clamp(r.x + r.w / 2 - estW / 2, 6, spec.w - estW - 6)) + 'px';
+      e.style.top = Math.round(spec.y + 92) + 'px';
+    }
+  }
+
+  /* ════════════ 셀 2) tone — PainterlyToneColorV49 ════════════ */
+  const toneScene = new THREE.Scene();
+  toneScene.background = new THREE.Color(0x080a10);
+  const TONE_BAYS = [
+    { id: 'plain', x: -5.6, tex: '일반 재질 (대조군)', cls: 'off', preset: null },
+    { id: 'dawn', x: -2.8, tex: 'dawn · 새벽 로즈골드', cls: 'v', preset: 'dawn' },
+    { id: 'dusk', x: 0, tex: 'dusk · 석양 앰버', cls: 'n', preset: 'dusk' },
+    { id: 'amber_hearth', x: 2.8, tex: 'amber_hearth · 화로 호박빛', cls: 'on', preset: 'amber_hearth' },
+    { id: 'misty_arden', x: 5.6, tex: 'misty_arden · 안개 아르덴', cls: 'b', preset: 'misty_arden' },
+  ];
+  const TONE_MATS = {};
+  const TONE_MGRS = {};
+  const TONE_T = 0.6;
+  {
+    for (const bay of TONE_BAYS) {
+      const group = new THREE.Group();
+      toneScene.add(group);
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0xc9c8c4, roughness: 0.85, metalness: 0.02 });
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0x8f4534, roughness: 0.8, metalness: 0.02 });
+      const doorMat = new THREE.MeshStandardMaterial({ color: 0x4f3a2a, roughness: 0.88, metalness: 0.02 });
+      const lanternMat = new THREE.MeshStandardMaterial({ color: 0xffd491, roughness: 0.4, metalness: 0.08, emissive: 0x6a3c0c, emissiveIntensity: 0.6 });
+      const baseMat = new THREE.MeshStandardMaterial({ color: 0x5b6f8c, roughness: 0.88, metalness: 0.02 });
+      const x = bay.x;
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.36, 0.96), baseMat); base.position.set(x, 0.18, 0); group.add(base);
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(1.12, 1.42, 0.84), wallMat); wall.position.set(x, 1.07, 0); group.add(wall);
+      const roofL = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.1, 0.98), roofMat); roofL.position.set(x - 0.27, 1.98, 0); roofL.rotation.z = 0.56; group.add(roofL);
+      const roofR = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.1, 0.98), roofMat); roofR.position.set(x + 0.27, 1.98, 0); roofR.rotation.z = -0.56; group.add(roofR);
+      const door = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.78, 0.08), doorMat); door.position.set(x - 0.18, 0.75, 0.46); group.add(door);
+      const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.23, 18, 12), lanternMat); lantern.position.set(x + 0.62, 0.62, 0.56); group.add(lantern);
+      TONE_MATS[bay.id] = { wall: wallMat, roof: roofMat, door: doorMat, lantern: lanternMat, base: baseMat };
+      if (bay.preset) {
+        const mgr = V49.createPainterlyToneColor(THREE, { preset: bay.preset });
+        mgr.attach(group);
+        mgr.seek(TONE_T);
+        TONE_MGRS[bay.id] = mgr;
+      }
+    }
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(17, 4.5), new THREE.MeshStandardMaterial({ color: 0x1c2230, roughness: 0.92 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -0.02; toneScene.add(floor);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(17, 6, 0.4), new THREE.MeshStandardMaterial({ color: 0x1b2233, roughness: 0.95 }));
+    backWall.position.set(0, 3.0, -2.1); toneScene.add(backWall);
+    toneScene.add(new THREE.HemisphereLight(0x93a8d6, 0x15120e, 0.30));
+    const key = new THREE.DirectionalLight(0xffd9a8, 1.05); key.position.set(4, 6.5, 6); toneScene.add(key);
+    const fill = new THREE.DirectionalLight(0x7f9fe0, 0.46); fill.position.set(-5, 3, 4); toneScene.add(fill);
+  }
+  const toneCam = new THREE.PerspectiveCamera(36, 960 / 540, 0.1, 90);
+  toneCam.position.set(0, 1.9, 12.6); toneCam.lookAt(0, 1.2, 0);
+  function renderTone() { renderView(960, 0, 960, 540, toneScene, toneCam, 0x080a10); }
+  const TONE_ROIS = {};
+  {
+    const spec = CELL_SPECS.tone;
+    for (const bay of TONE_BAYS) {
+      const [px, py] = projectIn(toneCam, spec.w, spec.h, bay.x, 1.05, 0.3);
+      TONE_ROIS[bay.id] = { x: clamp(Math.round(px - 56), 6, spec.w - 118), y: clamp(Math.round(py - 112), 92, spec.h - 230), w: 112, h: 224 };
+    }
+    for (const bay of TONE_BAYS) {
+      mkTag('tag-t-' + bay.id, bay.cls, bay.tex, 0, 0);
+      const r = TONE_ROIS[bay.id]; const e = tagEls['tag-t-' + bay.id];
+      const estW = bay.tex.length * 10.8 + 20;
+      e.style.left = Math.round(spec.x + clamp(r.x + r.w / 2 - estW / 2, 6, spec.w - estW - 6)) + 'px';
+      e.style.top = Math.round(spec.y + 92) + 'px';
+    }
+  }
+
+  /* ════════════ 셀 3) fxaa — MobileLiteFXAAV49 ════════════ */
+  const fxaaScene = new THREE.Scene();
+  fxaaScene.background = new THREE.Color(0x06080d);
+  {
+    const moon = new THREE.Mesh(new THREE.CircleGeometry(0.95, 40), new THREE.MeshBasicMaterial({ color: 0xffe9c8 }));
+    moon.position.set(-0.45, 2.5, -2.9); fxaaScene.add(moon);                                     // 밝은 달 — 어두운 외곽선과 고대비 (라벨 아래로 배치)
+    const windowGlow = new THREE.Mesh(new THREE.BoxGeometry(0.86, 1.06, 0.08), new THREE.MeshBasicMaterial({ color: 0xffc978 }));
+    windowGlow.position.set(-2.0, 1.55, -1.5); fxaaScene.add(windowGlow);                           // 실루엣 뒤 창문 글로우
+    const houseMat = new THREE.MeshStandardMaterial({ color: 0x3c4352, roughness: 0.85, metalness: 0.05 });
+    const house = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.3, 1.0), houseMat); house.position.set(0.05, 0.65, -0.2); fxaaScene.add(house);
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x8a2f24, roughness: 0.76, metalness: 0.05 });
+    const roofL = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.17, 1.25), roofMat); roofL.position.set(-0.68, 1.56, -0.1); roofL.rotation.z = 0.60; fxaaScene.add(roofL);
+    const roofR = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.17, 1.25), roofMat); roofR.position.set(0.78, 1.56, -0.1); roofR.rotation.z = -0.60; fxaaScene.add(roofR);
+    const spireMat = new THREE.MeshStandardMaterial({ color: 0x6b7890, roughness: 0.6, metalness: 0.35 });
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(0.55, 2.9, 4), spireMat); spire.position.set(2.25, 2.75, -0.4); spire.rotation.y = Math.PI / 4; fxaaScene.add(spire);
+    const steeple = new THREE.Mesh(new THREE.BoxGeometry(0.56, 1.5, 0.56), new THREE.MeshStandardMaterial({ color: 0x454b59, roughness: 0.8 })); steeple.position.set(2.25, 1.0, -0.4); fxaaScene.add(steeple);
+    const bannerMat = new THREE.MeshStandardMaterial({ color: 0xd9c59a, roughness: 0.75, metalness: 0.02 });
+    for (let i = 0; i < 3; i += 1) {
+      const rope = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.055, 0.06), bannerMat);
+      rope.position.set(0.85 + i * 0.12, 2.35 + i * 0.32, -1.5 - i * 0.1); rope.rotation.z = 0.86; fxaaScene.add(rope);   // 얇은 대각선 밧줄 — 계단 현상 스트레스
+    }
+    const silMat = new THREE.MeshStandardMaterial({ color: 0x15171f, roughness: 0.9, metalness: 0.02 });
+    const sil = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.36, 1.15, 12), silMat); body.position.y = 0.86; sil.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 16, 12), silMat); head.position.y = 1.62; sil.add(head);
+    const sword = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.35, 0.04), new THREE.MeshStandardMaterial({ color: 0xd8dde8, roughness: 0.35, metalness: 0.7 }));
+    sword.position.set(0.42, 1.15, 0.05); sword.rotation.z = 0.42; sil.add(sword);
+    sil.position.set(-2.0, 0, 0.85); fxaaScene.add(sil);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(11, 4.2), new THREE.MeshStandardMaterial({ color: 0x1b1d26, roughness: 0.92 }));
+    ground.rotation.x = -Math.PI / 2; fxaaScene.add(ground);
+    fxaaScene.add(new THREE.HemisphereLight(0x7f95c4, 0x0c0d12, 0.30));
+    const key = new THREE.DirectionalLight(0xffe0b8, 1.22); key.position.set(2.5, 5.5, 5); fxaaScene.add(key);
+    const fill = new THREE.DirectionalLight(0x6f8fd0, 0.38); fill.position.set(-4, 2.5, 3); fxaaScene.add(fill);
+  }
+  const fxaaCam = new THREE.PerspectiveCamera(34, 480 / 540, 0.1, 90);
+  fxaaCam.position.set(0.25, 2.25, 9.2); fxaaCam.lookAt(0.25, 1.6, 0);
+  const fxaaMgr = V49.createMobileLiteFXAA(THREE, { preset: 'balanced', width: 480, height: 540 });
+  function renderFxaa() {
+    renderView(0, 540, 480, 540, fxaaScene, fxaaCam, 0x06080d);                                     // 왼쪽: FXAA 없음 (직접 렌더)
+    setView(480, 540, 480, 540);
+    renderer.setClearColor(0x06080d, 1);
+    renderer.clear(true, true, true);
+    fxaaMgr.render(renderer, fxaaScene, fxaaCam);                                                   // 오른쪽: RT 1패스 → FXAA 3.11 + 선별화 쿼드
+  }
+  const FXAA_ANALYSIS = { x: 24, y: 112, w: 432, h: 372 };
+  const FXAA_ROIS = { roof: { x: 96, y: 132, w: 280, h: 220 }, spire: { x: 292, y: 122, w: 150, h: 250 }, silhouette: { x: 34, y: 160, w: 160, h: 250 } };
+  {
+    const spec = CELL_SPECS.fxaa;
+    mkTag('tag-f-left', 'off', 'FXAA 없음 (직접 렌더)', spec.x + 14, spec.y + 96);
+    mkTag('tag-f-right', 'on', 'FXAA 3.11 + 미세 선명화 (1패스 · RT 1장)', spec.x + 494, spec.y + 96);
+  }
+
+  /* ════════════ 셀 4) combined — 세 모듈 통합 ════════════ */
+  const combinedScene = new THREE.Scene();
+  combinedScene.background = new THREE.Color(0x070a12);
+  const combinedGroup = new THREE.Group();
+  combinedScene.add(combinedGroup);
+  const COMBINED_MATS = {};
+  {
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x6d6b65, roughness: 0.84, metalness: 0.03 });
+    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x5e626b, roughness: 0.8, metalness: 0.08 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x6a3226, roughness: 0.78, metalness: 0.04 });
+    const glowMat = new THREE.MeshStandardMaterial({ color: 0xffd491, roughness: 0.42, metalness: 0.1, emissive: 0x6a3c0c, emissiveIntensity: 0.65 });
+    const slateMat = new THREE.MeshStandardMaterial({ color: 0x455873, roughness: 0.86, metalness: 0.03 });
+    COMBINED_MATS.stone = stoneMat; COMBINED_MATS.pillar = pillarMat; COMBINED_MATS.roof = roofMat; COMBINED_MATS.glow = glowMat; COMBINED_MATS.slate = slateMat;
+    const add = (geo, mat, x, y, z, rz) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (rz) m.rotation.z = rz; combinedGroup.add(m); return m; };
+    // 가운데 집 (석조 + 박공 지붕 + 등불)
+    add(new THREE.BoxGeometry(1.9, 3.3, 0.4), stoneMat, 0, 1.65, -1.9);
+    add(new THREE.BoxGeometry(1.85, 1.75, 1.1), stoneMat, 0, 0.88, 0);
+    add(new THREE.BoxGeometry(2.4, 1.5, 1.3), slateMat, 0, 0.75, -0.05);
+    add(new THREE.BoxGeometry(1.5, 0.16, 1.5), roofMat, -0.62, 2.15, 0.05, 0.62);
+    add(new THREE.BoxGeometry(1.5, 0.16, 1.5), roofMat, 0.62, 2.15, 0.05, -0.62);
+    add(new THREE.BoxGeometry(0.44, 3.0, 0.44), pillarMat, -1.45, 1.5, 0.85);
+    add(new THREE.BoxGeometry(0.62, 0.15, 0.62), pillarMat, -1.45, 3.05, 0.85);
+    add(new THREE.BoxGeometry(0.4, 2.7, 0.4), pillarMat, 1.45, 1.35, 0.85);
+    add(new THREE.BoxGeometry(0.58, 0.14, 0.58), pillarMat, 1.45, 2.78, 0.85);
+    add(new THREE.SphereGeometry(0.25, 18, 12), glowMat, 0.55, 1.0, 0.66);
+    add(new THREE.SphereGeometry(0.2, 18, 12), glowMat, -0.55, 1.0, 0.66);
+    add(new THREE.BoxGeometry(0.5, 0.95, 0.1), roofMat, 0, 0.9, 0.57);
+    // 오른쪽 첨탑
+    const spire = add(new THREE.ConeGeometry(0.62, 3.0, 4), slateMat, 2.55, 2.9, -0.5);
+    spire.rotation.y = Math.PI / 4;
+    add(new THREE.BoxGeometry(0.72, 2.0, 0.72), stoneMat, 2.55, 1.0, -0.5);
+    add(new THREE.BoxGeometry(0.56, 0.14, 0.56), pillarMat, 2.55, 2.05, -0.5);
+    // 왼쪽 낮은 벽 + 문
+    add(new THREE.BoxGeometry(1.9, 1.1, 0.55), stoneMat, -2.55, 0.55, -0.3);
+    add(new THREE.BoxGeometry(1.6, 0.14, 0.7), pillarMat, -2.55, 1.16, -0.3);
+    // 바닥·배경
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(12, 4.5), new THREE.MeshStandardMaterial({ color: 0x1a202c, roughness: 0.92 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -0.01; combinedScene.add(floor);
+    combinedScene.add(new THREE.HemisphereLight(0x8ea4d4, 0x120f0a, 0.30));
+    const key = new THREE.DirectionalLight(0xffd9a8, 1.02); key.position.set(4.5, 6.5, 6); combinedScene.add(key);
+    const fill = new THREE.DirectionalLight(0x7f9fe0, 0.42); fill.position.set(-5, 3, 4); combinedScene.add(fill);
+  }
+  const combinedCam = new THREE.PerspectiveCamera(36, 960 / 540, 0.1, 90);
+  combinedCam.position.set(0, 2.15, 10.2); combinedCam.lookAt(0, 1.55, 0);
+  const combinedTone = V49.createPainterlyToneColor(THREE, { preset: 'amber_hearth' });
+  const combinedBevel = V49.createEdgeBevelSoftener(THREE, { preset: 'stone' });
+  combinedBevel.attach(combinedGroup);
+  combinedTone.attach(combinedGroup);
+  combinedBevel.seek(0.9); combinedTone.seek(0.9);
+  const combinedFxaa = V49.createMobileLiteFXAA(THREE, { preset: 'crisp', width: 960, height: 540 });
+  function renderCombined() {
+    setView(960, 540, 960, 540);
+    renderer.setClearColor(0x070a12, 1);
+    renderer.clear(true, true, true);
+    combinedFxaa.render(renderer, combinedScene, combinedCam);
+  }
+  const COMBINED_ROI = { x: 20, y: 100, w: 920, h: 390 };
+  {
+    const spec = CELL_SPECS.combined;
+    mkTag('tag-c-note', 'n', 'stone 베벨 + amber_hearth 감성 화법 + crisp FXAA', spec.x + 16, spec.y + 96);
+  }
+
+  /* ════════════ renderAll ════════════ */
+  function renderAll() {
+    renderBevel();
+    renderTone();
+    renderFxaa();
+    renderCombined();
+  }
+  renderAll();
+  captureAll();
+
+  /* ════════════ 정보 수집 ════════════ */
+  const info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    programDiagnostics: findProgramDiagnostics(),
+    cells: {},
+  };
+  {
+    const c = CELL_SPECS.bevel;
+    const rois = {};
+    for (const k of Object.keys(BEVEL_ROIS)) {
+      const r = BEVEL_ROIS[k];
+      rois[k] = { roi: r, stats: statsIn(c, r.x, r.y, r.w, r.h) };
+    }
+    const mgrs = {};
+    for (const bay of BEVEL_BAYS) {
+      if (BEVEL_MGRS[bay.id]) mgrs[bay.id] = { state: BEVEL_MGRS[bay.id].getState(), stats: BEVEL_MGRS[bay.id].getStats() };
+    }
+    info.cells.bevel = {
+      full: statsIn(c, 0, 0, 960, 540), rois, managers: mgrs,
+      matKeys: Object.fromEntries(BEVEL_BAYS.map((b) => [b.id, cacheKeyHasMarker(BEVEL_MATS[b.id].wall) && cacheKeyHasMarker(BEVEL_MATS[b.id].pillar) && cacheKeyHasMarker(BEVEL_MATS[b.id].roof)])),
+    };
+  }
+  {
+    const c = CELL_SPECS.tone;
+    const rois = {};
+    for (const k of Object.keys(TONE_ROIS)) {
+      const r = TONE_ROIS[k];
+      rois[k] = { roi: r, stats: statsIn(c, r.x, r.y, r.w, r.h), tone: toneStatsIn(c, r.x, r.y, r.w, r.h) };
+    }
+    const mgrs = {};
+    for (const bay of TONE_BAYS) {
+      if (TONE_MGRS[bay.id]) mgrs[bay.id] = { state: TONE_MGRS[bay.id].getState(), stats: TONE_MGRS[bay.id].getStats() };
+    }
+    info.cells.tone = {
+      full: statsIn(c, 0, 0, 960, 540), rois, managers: mgrs,
+      matKeys: Object.fromEntries(TONE_BAYS.map((b) => {
+        const mm = TONE_MATS[b.id];
+        return [b.id, cacheKeyHasMarker(mm.wall) && cacheKeyHasMarker(mm.roof) && cacheKeyHasMarker(mm.door) && cacheKeyHasMarker(mm.lantern) && cacheKeyHasMarker(mm.base)];
+      })),
+    };
+  }
+  {
+    const c = CELL_SPECS.fxaa;
+    const rawRoi = { x: FXAA_ANALYSIS.x, y: FXAA_ANALYSIS.y, w: FXAA_ANALYSIS.w, h: FXAA_ANALYSIS.h };
+    const fxRoi = { x: FXAA_ANALYSIS.x + 480, y: FXAA_ANALYSIS.y, w: FXAA_ANALYSIS.w, h: FXAA_ANALYSIS.h };
+    info.cells.fxaa = {
+      full: statsIn(c, 0, 0, 960, 540),
+      raw: { roi: rawRoi, stats: statsIn(c, rawRoi.x, rawRoi.y, rawRoi.w, rawRoi.h), alias: aliasStatsIn(c, rawRoi.x, rawRoi.y, rawRoi.w, rawRoi.h) },
+      fxaa: { roi: fxRoi, stats: statsIn(c, fxRoi.x, fxRoi.y, fxRoi.w, fxRoi.h), alias: aliasStatsIn(c, fxRoi.x, fxRoi.y, fxRoi.w, fxRoi.h) },
+      state: fxaaMgr.getState(), stats: fxaaMgr.getStats(),
+      rt: { isWebGLRenderTarget: fxaaMgr.rt.isWebGLRenderTarget === true, width: fxaaMgr.rt.width, height: fxaaMgr.rt.height, type: fxaaMgr.rt.texture.type === THREE.UnsignedByteType ? 'UnsignedByteType' : String(fxaaMgr.rt.texture.type) },
+      material: { isShaderMaterial: fxaaMgr.material.isShaderMaterial === true, blending: fxaaMgr.material.blending, depthTest: fxaaMgr.material.depthTest, depthWrite: fxaaMgr.material.depthWrite, toneMapped: fxaaMgr.material.toneMapped },
+    };
+  }
+  {
+    const c = CELL_SPECS.combined;
+    info.cells.combined = {
+      full: statsIn(c, 0, 0, 960, 540), roi: { roi: COMBINED_ROI, stats: statsIn(c, COMBINED_ROI.x, COMBINED_ROI.y, COMBINED_ROI.w, COMBINED_ROI.h) },
+      bevel: { state: combinedBevel.getState(), stats: combinedBevel.getStats() },
+      tone: { state: combinedTone.getState(), stats: combinedTone.getStats() },
+      fxaa: { state: combinedFxaa.getState(), stats: combinedFxaa.getStats() },
+      matKeys: Object.fromEntries(Object.keys(COMBINED_MATS).map((k) => [k, cacheKeyHasMarker(COMBINED_MATS[k])])),
+    };
+  }
+
+  /* ════════════ 프로브 ════════════ */
+  V.probeBevel = function probeBevel() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const c = CELL_SPECS.bevel;
+    const onPx = {}; const onStats = {};
+    for (const k of Object.keys(BEVEL_ROIS)) {
+      const r = BEVEL_ROIS[k];
+      onPx[k] = grabROI(c, r.x, r.y, r.w, r.h);
+      onStats[k] = statsIn(c, r.x, r.y, r.w, r.h);
+    }
+    const mgrs = Object.values(BEVEL_MGRS);
+    for (const m of mgrs) m.setEnabled(false);
+    renderAll(); captureAll();
+    const offPx = {}; const offStats = {};
+    for (const k of Object.keys(BEVEL_ROIS)) {
+      const r = BEVEL_ROIS[k];
+      offPx[k] = grabROI(c, r.x, r.y, r.w, r.h);
+      offStats[k] = statsIn(c, r.x, r.y, r.w, r.h);
+    }
+    const baseDiff = {};
+    for (const k of Object.keys(BEVEL_ROIS)) baseDiff[k] = diffPixels(offPx[k], onPx[k]);
+    for (const m of mgrs) m.setEnabled(true);
+    // 호흡 모션 (+0.9s)
+    for (const m of mgrs) m.seek(BEVEL_T + 0.9);
+    renderAll(); captureAll();
+    const motion = {};
+    for (const k of ['stone', 'plaster', 'iron']) {
+      const r = BEVEL_ROIS[k];
+      motion[k] = diffPixels(onPx[k], grabROI(c, r.x, r.y, r.w, r.h));
+    }
+    for (const m of mgrs) m.seek(BEVEL_T);
+    // 프리셋 교체 시험: stone 매니저를 iron 으로
+    BEVEL_MGRS.stone.setPreset('iron');
+    renderAll(); captureAll();
+    const stoneToIron = { diff: diffPixels(onPx.stone, grabROI(c, BEVEL_ROIS.stone.x, BEVEL_ROIS.stone.y, BEVEL_ROIS.stone.w, BEVEL_ROIS.stone.h)), state: BEVEL_MGRS.stone.getState() };
+    BEVEL_MGRS.stone.setPreset('stone');
+    renderAll(); captureAll();
+    return { baseDiff, motion, onStats, offStats, stoneToIron, states: { stone: BEVEL_MGRS.stone.getState(), plaster: BEVEL_MGRS.plaster.getState(), iron: BEVEL_MGRS.iron.getState() }, stats: { stone: BEVEL_MGRS.stone.getStats(), plaster: BEVEL_MGRS.plaster.getStats(), iron: BEVEL_MGRS.iron.getStats() } };
+  };
+  V.probeTone = function probeTone() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const c = CELL_SPECS.tone;
+    const onPx = {}; const onStats = {}; const onTone = {};
+    for (const k of Object.keys(TONE_ROIS)) {
+      const r = TONE_ROIS[k];
+      onPx[k] = grabROI(c, r.x, r.y, r.w, r.h);
+      onStats[k] = statsIn(c, r.x, r.y, r.w, r.h);
+      onTone[k] = toneStatsIn(c, r.x, r.y, r.w, r.h);
+    }
+    const mgrs = Object.values(TONE_MGRS);
+    for (const m of mgrs) m.setEnabled(false);
+    renderAll(); captureAll();
+    const offPx = {}; const offStats = {}; const offTone = {};
+    for (const k of Object.keys(TONE_ROIS)) {
+      const r = TONE_ROIS[k];
+      offPx[k] = grabROI(c, r.x, r.y, r.w, r.h);
+      offStats[k] = statsIn(c, r.x, r.y, r.w, r.h);
+      offTone[k] = toneStatsIn(c, r.x, r.y, r.w, r.h);
+    }
+    const baseDiff = {};
+    const masked = {};
+    for (const k of Object.keys(TONE_ROIS)) {
+      baseDiff[k] = diffPixels(offPx[k], onPx[k]);
+      masked[k] = toneMaskDiff(onPx[k], offPx[k]);
+    }
+    for (const m of mgrs) m.setEnabled(true);
+    // 펄스 모션 (+1.4s)
+    for (const m of mgrs) m.seek(TONE_T + 1.4);
+    renderAll(); captureAll();
+    const motion = {};
+    for (const k of Object.keys(TONE_MGRS)) {
+      const r = TONE_ROIS[k];
+      motion[k] = diffPixels(onPx[k], grabROI(c, r.x, r.y, r.w, r.h));
+    }
+    for (const m of mgrs) m.seek(TONE_T);
+    // 프리셋 교체 시험: dawn → misty_arden
+    TONE_MGRS.dawn.setPreset('misty_arden');
+    renderAll(); captureAll();
+    const dawnSwap = { diff: diffPixels(onPx.dawn, grabROI(c, TONE_ROIS.dawn.x, TONE_ROIS.dawn.y, TONE_ROIS.dawn.w, TONE_ROIS.dawn.h)), state: TONE_MGRS.dawn.getState() };
+    TONE_MGRS.dawn.setPreset('dawn');
+    renderAll(); captureAll();
+    return { baseDiff, motion, onStats, offStats, onTone, offTone, masked, dawnSwap, states: Object.fromEntries(Object.keys(TONE_MGRS).map((k) => [k, TONE_MGRS[k].getState()])), stats: Object.fromEntries(Object.keys(TONE_MGRS).map((k) => [k, TONE_MGRS[k].getStats()])) };
+  };
+  V.probeFxaa = function probeFxaa() {
+    V.freeze = true;
+    fxaaMgr.setEnabled(true); fxaaMgr.setPreset('balanced'); fxaaMgr.setSize(480, 540);
+    renderAll(); captureAll();
+    const c = CELL_SPECS.fxaa;
+    const rawRoi = FXAA_ANALYSIS;
+    const fxRoi = { x: FXAA_ANALYSIS.x + 480, y: FXAA_ANALYSIS.y, w: FXAA_ANALYSIS.w, h: FXAA_ANALYSIS.h };
+    const rawPx = grabROI(c, rawRoi.x, rawRoi.y, rawRoi.w, rawRoi.h);
+    const fxPx = grabROI(c, fxRoi.x, fxRoi.y, fxRoi.w, fxRoi.h);
+    const rawAlias = aliasStatsIn(c, rawRoi.x, rawRoi.y, rawRoi.w, rawRoi.h);
+    const fxAlias = aliasStatsIn(c, fxRoi.x, fxRoi.y, fxRoi.w, fxRoi.h);
+    const diff = diffPixels(rawPx, fxPx);
+    const subDiff = {};
+    for (const k of Object.keys(FXAA_ROIS)) {
+      const r = FXAA_ROIS[k];
+      subDiff[k] = diffPixels(grabROI(c, r.x, r.y, r.w, r.h), grabROI(c, r.x + 480, r.y, r.w, r.h));
+    }
+    // 토글 OFF → 오른쪽도 직접 렌더(왼쪽과 동일해야 함)
+    fxaaMgr.setEnabled(false);
+    renderAll(); captureAll();
+    const offPx = grabROI(c, fxRoi.x, fxRoi.y, fxRoi.w, fxRoi.h);
+    const toggleDisabledDiff = diffPixels(rawPx, offPx);
+    fxaaMgr.setEnabled(true);
+    // 프리셋 교체: mobile
+    fxaaMgr.setPreset('mobile');
+    renderAll(); captureAll();
+    const mobileDiff = diffPixels(fxPx, grabROI(c, fxRoi.x, fxRoi.y, fxRoi.w, fxRoi.h));
+    const mobileAlias = aliasStatsIn(c, fxRoi.x, fxRoi.y, fxRoi.w, fxRoi.h);
+    fxaaMgr.setPreset('balanced');
+    renderAll(); captureAll();
+    // halfFloat 옵션 매니저 확인 (생성 → 타입 → dispose)
+    const hf = V49.createMobileLiteFXAA(THREE, { halfFloat: true, width: 320, height: 180 });
+    const halfFloatProbe = { type: hf.rt.texture.type, isHalfFloat: hf.rt.texture.type === THREE.HalfFloatType, state: hf.getState(), stats: hf.getStats(), report: hf.dispose() };
+    return { diff, subDiff, rawAlias, fxAlias, mobileAlias, mobileDiff, toggleDisabledDiff, halfFloatProbe, state: fxaaMgr.getState(), stats: fxaaMgr.getStats(), rt: { width: fxaaMgr.rt.width, height: fxaaMgr.rt.height, type: fxaaMgr.rt.texture.type } };
+  };
+  V.probeCombined = function probeCombined() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const c = CELL_SPECS.combined;
+    const r = COMBINED_ROI;
+    const onPx = grabROI(c, r.x, r.y, r.w, r.h);
+    const onStats = statsIn(c, r.x, r.y, r.w, r.h);
+    // FXAA OFF
+    combinedFxaa.setEnabled(false);
+    renderAll(); captureAll();
+    const fxaaOff = diffPixels(onPx, grabROI(c, r.x, r.y, r.w, r.h));
+    combinedFxaa.setEnabled(true);
+    // tone OFF
+    combinedTone.setEnabled(false);
+    renderAll(); captureAll();
+    const toneOff = { diff: diffPixels(onPx, grabROI(c, r.x, r.y, r.w, r.h)), stats: statsIn(c, r.x, r.y, r.w, r.h) };
+    combinedTone.setEnabled(true);
+    // bevel OFF
+    combinedBevel.setEnabled(false);
+    renderAll(); captureAll();
+    const bevelOff = { diff: diffPixels(onPx, grabROI(c, r.x, r.y, r.w, r.h)), stats: statsIn(c, r.x, r.y, r.w, r.h) };
+    combinedBevel.setEnabled(true);
+    renderAll(); captureAll();
+    return { onStats, fxaaOff, toneOff, bevelOff, states: { bevel: combinedBevel.getState(), tone: combinedTone.getState(), fxaa: combinedFxaa.getState() }, stats: { bevel: combinedBevel.getStats(), tone: combinedTone.getStats(), fxaa: combinedFxaa.getStats() } };
+  };
+  V.disposeAll = function disposeAll() {
+    V.freeze = true;
+    const out = { reports: [], secondIdentical: true, allDisposed: true };
+    const push = (kind, h) => {
+      const r = h.dispose(); const r2 = h.dispose();
+      out.reports.push({ kind, report: r, same: r === r2 });
+      if (r2 !== r) out.secondIdentical = false;
+      if (r.disposed !== true) out.allDisposed = false;
+    };
+    // 쌓인 패치(combined: bevel→tone)는 LIFO 로 해제
+    push('combined_tone', combinedTone);
+    push('combined_bevel', combinedBevel);
+    push('bevel_stone', BEVEL_MGRS.stone);
+    push('bevel_plaster', BEVEL_MGRS.plaster);
+    push('bevel_iron', BEVEL_MGRS.iron);
+    push('tone_dawn', TONE_MGRS.dawn);
+    push('tone_dusk', TONE_MGRS.dusk);
+    push('tone_amber', TONE_MGRS.amber_hearth);
+    push('tone_misty', TONE_MGRS.misty_arden);
+    push('fxaa_cell', fxaaMgr);
+    push('fxaa_combined', combinedFxaa);
+    out.bevelMaterialsRestored = ['stone', 'plaster', 'iron'].every((k) => noMarker(BEVEL_MATS[k].wall) && noMarker(BEVEL_MATS[k].pillar) && noMarker(BEVEL_MATS[k].roof));
+    out.bevelPlainNeverPatched = noMarker(BEVEL_MATS.plain.wall) && noMarker(BEVEL_MATS.plain.pillar) && noMarker(BEVEL_MATS.plain.roof);
+    out.toneMaterialsRestored = ['dawn', 'dusk', 'amber_hearth', 'misty_arden'].every((k) => {
+      const mm = TONE_MATS[k]; return noMarker(mm.wall) && noMarker(mm.roof) && noMarker(mm.door) && noMarker(mm.lantern) && noMarker(mm.base);
+    });
+    out.tonePlainNeverPatched = noMarker(TONE_MATS.plain.wall) && noMarker(TONE_MATS.plain.roof) && noMarker(TONE_MATS.plain.door) && noMarker(TONE_MATS.plain.lantern) && noMarker(TONE_MATS.plain.base);
+    out.combinedMaterialsRestored = Object.keys(COMBINED_MATS).every((k) => noMarker(COMBINED_MATS[k]));
+    out.fxaaScenesEmptied = fxaaMgr.quadScene.children.length === 0 && combinedFxaa.quadScene.children.length === 0;
+    return out;
+  };
+  V.renderAll = renderAll;
+  V._debug = { renderer, fxaaMgr, fxaaScene, fxaaCam, combinedFxaa, BEVEL_ROIS, TONE_ROIS, TONE_MGRS, TONE_BAYS, toneCam, toneScene, CELL_SPECS, statsIn, diffPixels, captureAll, grabROI, aliasStatsIn, toneStatsIn, toneMaskDiff };
+  V.info = info;
+  V.stage = 'ready';
+  V.ready = true;
+
+  /* ════════════ 실시간 루프 ════════════ */
+  function tick() {
+    if (V.ready && !V.freeze) renderAll();
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+  const el = document.getElementById('err');
+  if (el) el.textContent = V.error;
+  console.error(e);
+}
+</script>
+</body>
+</html>
