@@ -539,9 +539,13 @@ export function createDungeon(canvas, opts = {}) {
       },
       getCap: () => {
         try {
-          if (V49.bridge && typeof V49.bridge.capState === 'function') return V49.bridge.capState().effectiveCap;
-          return 100;
-        } catch (e) { return 100; }
+          if (!V49.bridge || typeof V49.bridge.capState !== 'function') return 0;
+          const state = V49.bridge.capState();
+          // 초기 placeholder 100은 검증된 정책이 아니다. 유효했던 정책의 fallback hold는 보존.
+          if (!state || state.everValid !== true) return 0;
+          const v = state.effectiveCap;
+          return Number.isFinite(v) && v >= 0 && v <= 100 ? v : 0;
+        } catch (e) { return 0; }
       },
       getScene: () => scene,
       getFloorMaterial: () => (floorMeshRef && floorMeshRef.material ? floorMeshRef.material : null),
