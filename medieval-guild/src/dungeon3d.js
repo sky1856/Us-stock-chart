@@ -71,6 +71,8 @@ import { GLTFLoader as GLTFLoaderESM } from 'three/addons/loaders/GLTFLoader.js'
 import * as SkeletonUtilsESM from 'three/addons/utils/SkeletonUtils.js';
 // v4.8.2 — 1막 완전 통합 브리지(스토리 10챕터·의뢰 15종·주민 12명·성소 축복·3D 컷신 4종·아즈고라스 3페이즈·에필로그)
 import * as Act1BridgeV48 from './dungeon/act1_full_bridge_v48.js';
+// ?v=93 — ASTRA 모바일 최적화 4종(Post-FX 예산·GPU 부하 예측·인스턴스 업로드·셰이더 변형 중복 제거) 본편 실배선 어댑터(실패 시 기존 경로 유지)
+import { createAstraMobileOptV93 } from './dungeon/darkchoco_astra_mobile_opt_v93.mjs';
 // ?v=89 — 1막 게임성 보완(M9 디버그 처치 대미지 표기 가드)
 import * as Act1FixV89 from './dungeon/act1_gameplay_fix_v89.js';
 // v4.9 (?v=84) — 다크초코 3D 엔진 v4.9(13~24탄) 12모듈 + ASTRA 어댑터 5종 안전 통합 브리지(기능별 try/catch · 실패 시 v83 경로 유지)
@@ -439,6 +441,87 @@ export function createDungeon(canvas, opts = {}) {
   let msaaAvailable = 0;               // 이론 지원 상한(gl.MAX_SAMPLES·WebGL2)
   let postGrade = 1.0;                 // 테마별 감성 그레이드 강도(마을 1.0 · 필드 0.85 · 던전 0.4)
   let iosFxaa = null;                  // iOS 전용 RGBA8 LDR FXAA+ACES 파이프라인(HalfFloat·Bloom 미사용)
+  /* ?v=93 — ASTRA 모바일 최적화 4종 실배선(Post-FX 예산 · GPU 부하 예측 · 인스턴스 업로드 · 셰이더 변형 중복 제거).
+     실제 합성 패스·업로드·프리워밍에 연결하되, 실패·미지원 시 기존 경로를 그대로 둔다(모든 훅 try/catch). */
+  let astraOptBloomScale = 1;                        // bloom 품질 단계 배율(high 1 · low 0.55)
+  const astraPostFxSel = { bloom: 'high', fxaa: true, grade: true }; // 현재 적용된 Post-FX 예산 구성(초기값 = 기존 화질)
+  function applyAstraPostFxState(skipBloomStrength) {
+    try {
+      if (!IS_IOS && bloom) {
+        astraOptBloomScale = astraPostFxSel.bloom === 'low' ? 0.55 : 1;
+        bloom.enabled = astraPostFxSel.bloom !== 'off';
+        if (skipBloomStrength !== true) applyBloomStrength();
+      }
+    } catch (e) { /* noop */ }
+    try {
+      if (fxaaPass && fxaaPass.uniforms) {
+        fxaaPass.enabled = !!(astraPostFxSel.fxaa || astraPostFxSel.grade);
+        if (fxaaPass.uniforms.uFxaa) fxaaPass.uniforms.uFxaa.value = astraPostFxSel.fxaa ? 1 : 0;
+        if (fxaaPass.uniforms.uGrade) fxaaPass.uniforms.uGrade.value = astraPostFxSel.grade ? postGrade : 0;
+      }
+    } catch (e) { /* noop */ }
+    try {
+      if (IS_IOS && iosFxaa && iosFxaa.active) { iosFxaa.setFxaa(!!astraPostFxSel.fxaa); iosFxaa.setGrade(astraPostFxSel.grade ? postGrade : 0); }
+    } catch (e) { /* noop */ }
+  }
+  const V93 = { opt: null, lastErr: null };
+  try {
+    V93.opt = createAstraMobileOptV93(THREE, renderer, {
+      isMobile: () => IS_IOS || MOBILE_TIER,
+      isLowEnd: () => !!(V48.deviceProfile && V48.deviceProfile.lowEnd),
+      getHostFrameStats: () => ({
+        frameMs: (V48.lastRawDt || 0) * 1000,
+        p95Ms: (V48.frame && Number.isFinite(V48.frame.p95Ms)) ? V48.frame.p95Ms : null,
+        tier: V48.frame ? V48.frame.tierName : null,
+      }),
+      getPostFxInfo: () => ({
+        ios: IS_IOS,
+        bloomSupported: !IS_IOS && !basicFallback && !!composer && !!bloom,
+        fxaaSupported: IS_IOS ? !!(iosFxaa && iosFxaa.active) : !!fxaaPass,
+        gradeSupported: IS_IOS ? !!(iosFxaa && iosFxaa.active) : !!fxaaPass,
+      }),
+      applyPostFx: (selection) => {
+        try {
+          if (!Array.isArray(selection)) return { applied: false, reason: 'bad-selection' };
+          const hasBloom = !IS_IOS && !!bloom;
+          const hasFx = !!fxaaPass || (IS_IOS && !!iosFxaa && !!iosFxaa.active);
+          if (!hasBloom && !hasFx) return { applied: false, reason: 'no-postfx' };
+          for (const s of selection) {
+            if (!s || typeof s !== 'object') continue;
+            if (s.id === 'bloom' && hasBloom) astraPostFxSel.bloom = s.level === 'off' ? 'off' : (s.level === 'low' ? 'low' : 'high');
+            else if (s.id === 'fxaa') astraPostFxSel.fxaa = s.level !== 'off';
+            else if (s.id === 'grade') astraPostFxSel.grade = s.level !== 'off';
+          }
+          applyAstraPostFxState();
+          return { applied: true };
+        } catch (e) { return { applied: false, reason: 'host-throw' }; }
+      },
+      getCap: () => {
+        try {
+          if (V49.bridge && typeof V49.bridge.capState === 'function') return V49.bridge.capState().effectiveCap;
+          return 100;
+        } catch (e) { return 100; }
+      },
+      getScene: () => scene,
+      getFloorMaterial: () => (floorMeshRef && floorMeshRef.material ? floorMeshRef.material : null),
+      enqueuePrewarm: (id, material, opts) => {
+        try {
+          if (V49.bridge && typeof V49.bridge.prewarmEnqueue === 'function') return V49.bridge.prewarmEnqueue(id, material, opts);
+        } catch (e) { /* noop */ }
+        return null;
+      },
+    });
+  } catch (e) { V93.opt = null; V93.lastErr = 'init:' + String(e && e.message || e); }
+  /** ?v=93 — 실제 렌더 호출을 GPU 타이머 표본·인스턴스 부분 업로드 flush 로 감싼다(어댑터 없으면 그대로 renderFrame). */
+  function renderFrameWithOpt() {
+    if (!V93.opt) { renderFrame(); return; }
+    try { V93.opt.beforeRender(); } catch (e) { V93.lastErr = 'pre:' + String(e && e.message || e); }
+    let gq = null;
+    try { gq = V93.opt.beginGpuSample(); } catch (e) { gq = null; }
+    try { renderFrame(); } finally {
+      if (gq) { try { V93.opt.endGpuSample(gq); } catch (e) { V93.lastErr = 'gpuEnd:' + String(e && e.message || e); } }
+    }
+  }
   // v4.3c — 합성 타깃 검증 상태(실패 원인·마지막 FBO 완결성 코드) — rtHalfFloat 플래그만으로 안전을 판정하지 않는다.
   let rtProbe = 'unchecked';     // unchecked | complete | incomplete | error | no-composer
   let rtProbeStatus = 0;         // gl.checkFramebufferStatus 반환값
@@ -491,6 +574,7 @@ export function createDungeon(canvas, opts = {}) {
       } else fxaaPass = null;
       basicFallback = false;
       rtProbe = 'unchecked'; rtProbeStatus = 0;
+      applyAstraPostFxState(true); // ?v=93 — 새 컴포저 패스에 현재 Post-FX 예산 구성 반영(초기 생성 시엔 bloom 강도 제외 — qualityBloomMult 초기화 전 TDZ 회피)
       return true;
     } catch (e) {
       composer = null; bloom = null; fxaaPass = null; composerSamples = 0; basicFallback = true;
@@ -568,7 +652,7 @@ export function createDungeon(canvas, opts = {}) {
   }
   // v4.7 — 적응형 FPS 품질 방어기(createAdaptiveQualityGovernor)의 블룸 배율 반영용
   let qualityBloomMult = 1, bloomBaseStrength = MOBILE_TIER ? 0.38 : 0.46;
-  function applyBloomStrength() { if (!IS_IOS && bloom) bloom.strength = (MOBILE_TIER ? bloomBaseStrength * 0.86 : bloomBaseStrength) * qualityBloomMult; }
+  function applyBloomStrength() { if (!IS_IOS && bloom) bloom.strength = (MOBILE_TIER ? bloomBaseStrength * 0.86 : bloomBaseStrength) * qualityBloomMult * astraOptBloomScale; }
   const bloomCtl = { set strength(v) { bloomBaseStrength = v; if (IS_IOS) return; applyBloomStrength(); }, set radius(v) { if (bloom) bloom.radius = v; }, set threshold(v) { if (bloom) bloom.threshold = v; } };
   // 매 프레임 배경 클리어 색을 명시적으로 보장(테마가 scene.background 를 바꿔도 깜박임 없이 같은 톤 유지)
   const baseClear = new THREE.Color(0x06070b);
@@ -1031,6 +1115,8 @@ export function createDungeon(canvas, opts = {}) {
     V48.contact.setFallbackMode(V48.sunShadow ? V48.sunShadow.isContactFallback() : true);
     if (V48.sunShadow) { const d = V48.sunShadow.getDirection(); V48.contact.setSunDirection({ x: d[0], y: d[1], z: d[2] }); }
   } catch (e) { V48.contact = null; V48.lastErr = 'contact:' + String(e && e.message || e); }
+  // ?v=93 — 접지 그림자 InstancedMesh: 매 프레임 앞 n개만 쓰므로 n개 구간만 부분 업로드(부분 업로드 API 없으면 전체 업로드 폴백).
+  if (V93.opt && V48.contact) { try { V93.opt.trackInstancePool(V48.contact, { name: 'contactShadows', write: 'update', mode: 'prefix', capacity: V48.contact.capacity }); } catch (e) { /* noop */ } }
   /* ② 대기 산란 프리셋(존 상태·림 유니폼) */
   try {
     V48.rim = RenderV48.createRimUniforms(THREE, {});
@@ -1072,6 +1158,9 @@ export function createDungeon(canvas, opts = {}) {
   } catch (e) { V48.particles = null; V48.lastErr = 'particles:' + String(e && e.message || e); }
   try { V48.afterimage = GpuVfxV48.createAfterimageTrail(THREE, { capacity: 16 }); V48.afterimage.mesh.name = 'dc48_afterimage'; V48.afterimage.mesh.frustumCulled = false; V48.afterimage.mesh.renderOrder = 8; fxRoot.add(V48.afterimage.mesh); } catch (e) { V48.afterimage = null; V48.lastErr = 'afterimage:' + String(e && e.message || e); }
   try { V48.footprints = GpuVfxV48.createFootprintPool(THREE, { capacity: 64 }); V48.footprints.mesh.name = 'dc48_footprints'; V48.footprints.mesh.frustumCulled = false; V48.footprints.mesh.renderOrder = 3; fxRoot.add(V48.footprints.mesh); } catch (e) { V48.footprints = null; V48.lastErr = 'footprints:' + String(e && e.message || e); }
+  // ?v=93 — 잔상·발자국 풀의 실제 쓰기(push/stamp)를 감싸 «바뀐 슬롯만» 부분 업로드 범위로 계획한다(#674 needsUpdate 수정 위에 범위 최적화).
+  if (V93.opt && V48.afterimage) { try { V93.opt.trackInstancePool(V48.afterimage, { name: 'afterimage', write: 'push', mode: 'slot', capacity: V48.afterimage.capacity }); } catch (e) { /* noop */ } }
+  if (V93.opt && V48.footprints) { try { V93.opt.trackInstancePool(V48.footprints, { name: 'footprints', write: 'stamp', mode: 'slot', capacity: V48.footprints.capacity }); } catch (e) { /* noop */ } }
   /* ⑥ 3D 공간 오디오·동적 BGM·iOS 첫 터치 언락 */
   try {
     V48.audio = AudioV48.createAudioEngineV48({ maxVoices: 16, masterVolume: 0.55, bgmVolume: 0.24, sfxVolume: 0.8, cooldownMs: 40 });
@@ -1402,8 +1491,7 @@ export function createDungeon(canvas, opts = {}) {
     // v4.8.3 — 테마별 감성 그레이드 강도(FXAA 패스의 스플릿 톤·채도)·iOS LDR 파이프라인에도 동일 적용
     try {
       postGrade = theme === 'village' ? 1.0 : theme === 'field' ? 0.85 : (theme === 'abyss' ? 0.35 : 0.42);
-      if (fxaaPass) fxaaPass.uniforms.uGrade.value = postGrade;
-      if (iosFxaa) iosFxaa.setGrade(postGrade);
+      applyAstraPostFxState(); // ?v=93 — 테마 그레이드 변경도 Post-FX 예산 구성(grade on/off · iOS LDR)을 존중해 반영
     } catch (e) { /* noop */ }
     try {
       if (theme === 'village') {
@@ -1931,6 +2019,8 @@ export function createDungeon(canvas, opts = {}) {
     try { if (V48.sunShadow) V48.sunShadow.follow({ x: playerObj.x * WORLD_SCALE, y: 1.5, z: playerObj.z * WORLD_SCALE }); } catch (e) { /* noop */ }
     // v4.9 (?v=84) — 바닥 재질 패치(마을 물웅덩이) · 마을 등불 플리커 · ASTRA 프레임 예산 경유 셰이더 프리워밍
     if (V49.bridge) { try { V49.bridge.onFloorBuilt(theme); } catch (e) { V49.lastErr = 'floorBuilt:' + String(e && e.message || e); } }
+    // ?v=93 — ASTRA 셰이더 변형 중복 제거: 씬 재질을 변형별로 묶어 대표 1개만 브리지 프리워밍 큐에 넣는다(실패 무해).
+    if (V93.opt) { try { V93.opt.onFloorBuilt(theme); } catch (e) { V93.lastErr = 'opt.floor:' + String(e && e.message || e); } }
   }
   /** v4.7/v4.8 매 프레임 갱신(v4.8 보강분) */
   function updateV48(dt) {
@@ -2081,7 +2171,7 @@ export function createDungeon(canvas, opts = {}) {
       }
       if (V48.shakeX || V48.shakeY) { camera.position.x += V48.shakeX * 2.4; camera.position.y += V48.shakeY * 2.4; }
     }
-    renderFrame();
+    renderFrameWithOpt();
     renders += 1;
     if (V49.bridge) { try { V49.bridge.render(renderer); } catch (e) { V49.lastErr = 'render:' + String(e && e.message || e); } }
     if (V47.vignette) {
@@ -6845,7 +6935,7 @@ export function createDungeon(canvas, opts = {}) {
       hudTimer += dt;
       if (hudTimer >= 0.066) { hudTimer = 0; onHud(makeHudSnapshot()); }
     }
-    renderFrame();
+    renderFrameWithOpt();
     renders += 1;
     if (V49.bridge) { try { V49.bridge.render(renderer); } catch (e) { V49.lastErr = 'render:' + String(e && e.message || e); } }
     if (V47.vignette) {
@@ -6881,6 +6971,8 @@ export function createDungeon(canvas, opts = {}) {
     } else {
       legacyFrameStep(dt);
     }
+    // ?v=93 — ASTRA 모바일 최적화: GPU 표본 수집·부하 압력 갱신·Post-FX 예산 재계획(30프레임 주기 · 실패 무해).
+    if (V93.opt) { try { V93.opt.update(dt); } catch (e) { V93.lastErr = 'upd:' + String(e && e.message || e); } }
   }
 
   /* ── 상태 동기화(스토어 → 엔진) ─────────────────────── */
@@ -7136,6 +7228,8 @@ export function createDungeon(canvas, opts = {}) {
       })(),
       // ?v=87 — ASTRA #561~#564 CPU 계획/참조 상태(권고·미리보기 전용 · GPU 패스 강제 활성화 없음)
       v87: v49Dbg && v49Dbg.v87 ? v49Dbg.v87 : null,
+      // ?v=93 — ASTRA 모바일 최적화 4종 실배선 상태(Post-FX 예산 적용·GPU 표본/압력·부분 업로드·프리워밍 중복 제거)
+      v93: V93.opt ? (() => { try { return V93.opt.debug(); } catch (e) { return { error: String(e && e.message || e) }; } })() : { error: V93.lastErr || 'not-created' },
       runId: currentRunId, time: +time.toFixed(2), frames, renders,
       player: { x: +playerObj.x.toFixed(2), z: +playerObj.z.toFixed(2), hp: rt ? rt.hp : 0, mp: rt ? Math.round(rt.mp) : 0, maxHp: rt ? rt.maxHp : 0, maxMp: rt ? rt.maxMp : 0, faceX: +playerObj.faceX.toFixed(2), faceZ: +playerObj.faceZ.toFixed(2) },
       // Batch 6 — 절차적 모션 검수용: 대기/이동/공격 포즈 값(호흡·바운스·기울임·좌우 반전)을 그대로 노출한다.
@@ -7285,6 +7379,8 @@ export function createDungeon(canvas, opts = {}) {
     v86() { return debug().v86; },
     /** QA/검수 — ?v=87 ASTRA #561~#564 CPU 계획/참조 상태 요약(권고·미리보기 전용 · applied:false) */
     v87() { return debug().v87; },
+    /** QA/검수 — ?v=93 ASTRA 모바일 최적화 4종(Post-FX 예산 · GPU 부하 예측 · 인스턴스 업로드 · 셰이더 변형 중복 제거) 실배선 상태 */
+    v93() { try { return V93.opt ? V93.opt.debug() : { error: V93.lastErr || 'not-created' }; } catch (e) { return { error: String(e && e.message || e) }; } },
     v47Tune(o = {}) {
       if (o.godrayIntensity != null && V47.godray) { const v = +o.godrayIntensity; if (Number.isFinite(v) && v >= 0) { const g = clampGodrayV47(v); V47.godrayIntensity = g; V47.godray.setIntensity(g); } }
       if (o.godrayVisible != null && V47.godray) V47.godray.setVisible(!!o.godrayVisible);
@@ -7401,6 +7497,7 @@ export function createDungeon(canvas, opts = {}) {
       try { if (V48.audio) V48.audio.dispose(); } catch (e) { /* noop */ }
       try { if (V48.preload) V48.preload.dispose(); } catch (e) { /* noop */ }
       try { if (V48.loop) V48.loop.dispose(); } catch (e) { /* noop */ }
+      try { if (V93.opt) V93.opt.dispose(); } catch (e) { /* noop */ }
       try { if (V48.feel) V48.feel.dispose(); } catch (e) { /* noop */ }
       try { if (V48.guard) V48.guard.dispose(); } catch (e) { /* noop */ }
       try { if (V48.ual.lib) V48.ual.lib.dispose(); } catch (e) { /* noop */ }

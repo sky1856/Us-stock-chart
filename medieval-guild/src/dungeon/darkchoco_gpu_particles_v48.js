@@ -1168,6 +1168,7 @@ export function createAfterimageTrail(THREE, opts) {
     scratchMat.scale(scratchScale);
     scratchMat.setPosition(x, y, z);
     mesh.setMatrixAt(slot, scratchMat);
+    mesh.instanceMatrix.needsUpdate = true; // #674 — setMatrixAt 은 CPU 배열만 쓴다. 누락 시 GPU 업로드(version++)가 일어나지 않아 첫 업로드 후 잔상이 갱신되지 않는다.
 
     const s4 = slot * 4;
     aTime[s4] = time; aTime[s4 + 1] = life; aTime[s4 + 2] = rand(); aTime[s4 + 3] = opacity;
@@ -1350,6 +1351,7 @@ export function createFootprintPool(THREE, opts) {
     scratchMat.makeRotationY(yaw);
     scratchMat.setPosition(x, y + 0.012, z);
     mesh.setMatrixAt(slot, scratchMat);
+    mesh.instanceMatrix.needsUpdate = true; // #674 — setMatrixAt 은 CPU 배열만 쓴다. 누락 시 GPU 업로드(version++)가 일어나지 않아 첫 업로드 후 발자국이 갱신되지 않는다.
 
     const s4 = slot * 4;
     const s3 = slot * 3;

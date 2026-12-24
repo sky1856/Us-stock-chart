@@ -275,6 +275,10 @@ export function createV49Bridge(THREE, renderer, hooks) {
   let prewarmEnqueueRejects = 0;
   let prewarmLastEnqueue = null;
   let prewarmFloorTag = null;
+  // ?v=93 — 모바일 최적화 어댑터가 중복 제거한 «대표 재질»만 넣는 프리워밍 잡(완료 시 스케줄러 기록 정리).
+  let prewarmV93Enqueued = 0;
+  let prewarmV93Rejected = 0;
+  const prewarmV93Jobs = [];
   let lastPlayer = null;
   let vignettePulses = 0;
   let hitCount = 0;
@@ -1199,7 +1203,8 @@ export function createV49Bridge(THREE, renderer, hooks) {
   ]);
 
   function buildV87PostFxInput() {
-    const cap = clamp(Math.round(num(wire.cap.effectiveCap) || 100), 0, 100);
+    // #671 — num(...) || 100 은 effectiveCap=0(초기 안전 폴백)을 100 으로 덮어썼다 → 0 을 그대로 보존한다.
+    const cap = clamp(Math.round(Number.isFinite(wire.cap.effectiveCap) ? wire.cap.effectiveCap : 100), 0, 100);
     const budgetUs = H.isMobile ? 6000 : 12000;
     const budgetBytes = (H.isMobile ? 64 : 192) * 1024 * 1024;
     const prev = (wire.v87.lastPostfx && Array.isArray(wire.v87.lastPostfx.selection)) ? wire.v87.lastPostfx.selection : [];
@@ -1497,6 +1502,40 @@ export function createV49Bridge(THREE, renderer, hooks) {
     try { runV87FloorPlans(theme); } catch (e) { mark('onFloorBuilt.v87', e); }
   }
 
+  /** ?v=93 — 호스트 모바일 최적화 어댑터용 경량 cap 조회(무거운 debug() 대신 effectiveCap 만 읽는다). */
+  function capState() {
+    return Object.freeze({
+      cap: wire.cap.cap, effectiveCap: wire.cap.effectiveCap, optionalEnabled: wire.cap.optionalEnabled,
+      fallback: wire.cap.fallback, everValid: wire.cap.everValid,
+    });
+  }
+
+  /** ?v=93 — 모바일 최적화 어댑터가 «중복 제거된 대표 재질»만 프리워밍 큐에 넣는다(프레임 예산 1조각 유지 · 실패 시 무해). */
+  function prewarmEnqueue(id, material, opts) {
+    if (disposed) return Object.freeze({ ok: false, reason: 'disposed' });
+    if (!m.prewarm || !material || material.isMaterial !== true) return Object.freeze({ ok: false, reason: m.prewarm ? 'no-material' : 'prewarm-unavailable' });
+    try {
+      const qid = String(id || ('v93pre_' + (++prewarmSeq)));
+      const costMs = (opts && Number.isFinite(opts.costMs)) ? clamp(opts.costMs, 0.01, 50) : 0.5;
+      const enq = m.prewarm.enqueueMaterial(qid, material, { costMs });
+      if (!enq || enq.ok !== true) {
+        prewarmV93Rejected += 1;
+        return Object.freeze({ ok: false, reason: (enq && enq.reason) || 'rejected', id: qid });
+      }
+      prewarmV93Enqueued += 1;
+      prewarmLastEnqueue = Object.freeze({ ok: true, reason: null, id: qid });
+      let scheduled = false;
+      if (astra.frameBudget && typeof astra.frameBudget.submitPrewarm === 'function') {
+        try {
+          const jid = 'v93pre_' + qid;
+          const sub = astra.frameBudget.submitPrewarm(m.prewarm, { id: jid, estimateMs: costMs, priority: 0 });
+          if (sub && sub.ok) { scheduled = true; prewarmV93Jobs.push(jid); }
+        } catch (e) { mark('prewarm.v93.submit', e); }
+      }
+      return Object.freeze({ ok: true, id: qid, scheduled });
+    } catch (e) { mark('prewarm.v93', e); return Object.freeze({ ok: false, reason: 'throw' }); }
+  }
+
   /** 매 프레임 — 모든 연출 모듈 갱신(실패한 기능은 자동으로 건너뛴다). */
   function update(dt) {
     if (disposed) return;
@@ -1554,6 +1593,15 @@ export function createV49Bridge(THREE, renderer, hooks) {
           if (pst && pst.remaining === 0) {
             if (typeof astra.frameBudget.forget === 'function') { try { astra.frameBudget.forget(prewarmJobId); } catch (e) { /* noop */ } }
             prewarmJobId = null; prewarmQueueId = null; prewarmJobPending = false;
+          }
+        }
+        // ?v=93 — 어댑터가 넣은 대표 재질 프리워밍 잡도 큐가 비면 스케줄러 기록에서 제거한다.
+        if (prewarmV93Jobs.length && m.prewarm) {
+          const pst93 = m.prewarm.getState ? m.prewarm.getState() : null;
+          if (pst93 && pst93.remaining === 0) {
+            for (const jid of prewarmV93Jobs.splice(0, prewarmV93Jobs.length)) {
+              if (typeof astra.frameBudget.forget === 'function') { try { astra.frameBudget.forget(jid); } catch (e) { /* noop */ } }
+            }
           }
         }
       } catch (e) { mark('frameBudget.runFrame', e); }
@@ -1808,6 +1856,7 @@ export function createV49Bridge(THREE, renderer, hooks) {
         pending: prewarmState.remaining, done: prewarmState.done, errors: prewarmStats ? prewarmStats.errors : 0,
         jobs: prewarmStats ? prewarmStats.jobs : 0, rejects: prewarmStats ? prewarmStats.rejects : 0,
         enqueued: prewarmEnqueued, enqueueRejects: prewarmEnqueueRejects,
+        v93Enqueued: prewarmV93Enqueued, v93Rejected: prewarmV93Rejected, v93Pending: prewarmV93Jobs.length,
       }) : null,
       attachedMaterials: Object.freeze({ glint: glintAttached, hitFeel: hitFeelAttached }),
       mats: Object.freeze({ tracked: matOwners.size, hero: heroMats.size, enemyRoots: enemyRootMats.size, attachOps: matAttachOps, detachOps: matDetachOps, enemyReleases }),
@@ -1889,6 +1938,9 @@ export function createV49Bridge(THREE, renderer, hooks) {
       try { if (typeof astra.frameBudget.forget === 'function') astra.frameBudget.forget(prewarmJobId); } catch (e) { /* noop */ }
       prewarmJobId = null; prewarmJobPending = false;
     }
+    for (const jid of prewarmV93Jobs.splice(0, prewarmV93Jobs.length)) {
+      if (astra.frameBudget && typeof astra.frameBudget.forget === 'function') { try { astra.frameBudget.forget(jid); } catch (e) { /* noop */ } }
+    }
     // v85 실배선 정리 — 씬 소유권·재질·액터·라이트 스왑 원복
     try { releasePhaseAtmo(); } catch (e) { mark('dispose.phase', e); }
     try { detachCaustics(); } catch (e) { mark('dispose.caustics', e); }
@@ -1917,6 +1969,7 @@ export function createV49Bridge(THREE, renderer, hooks) {
     id: V49_BRIDGE_ID, version: V49_BRIDGE_VERSION,
     onFloorBuilt, update, render, onCombatHit, onEnemyRemoved, pulseVignette,
     onProjectileStep, onMeleeSwing, onFootstep,
+    prewarmEnqueue, capState,
     debug, dispose,
     get disposed() { return disposed; },
     get modules() { return V49_BRIDGE_MODULES; },
