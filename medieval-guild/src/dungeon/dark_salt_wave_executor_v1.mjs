@@ -1,7 +1,7 @@
 // Isolated wave executor. Asynchronous preparation only; commit is serial.
 // Trusted host must enforce independent staging domains, exclusive inventory,
 // and eventual settlement of every call. No cancellation, live writes or release authority.
-import {createDarkSaltEngine} from './dark_salt_engine_integration_v1.mjs';
+import {createDarkSaltEngine,acquireIntegrationWaveLease} from './dark_salt_engine_integration_v1.mjs';
 import {planIntegrationWaves} from './dark_salt_parallel_plan_v1.mjs';
 import {createEngineReleaseBinding} from './astra_engine_release_binding_v1.mjs';
 export const MODULE_ID='dark_salt_wave_executor_v1';
@@ -16,11 +16,6 @@ function pairs(a,max){const m=new Map();for(const v of list(a,max)){const k=own(
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const sortedPairs=m=>[...m].sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0).map(([id,version])=>({id,version}));
 function err(e){try{return String(e?.message??e).slice(0,180)}catch{return 'unprintable error'}}
-// Same-module, same-host object only. Cross-module/process/workspace fencing
-// belongs to the real host. A failed wave requires external reconciliation;
-// constructing another executor must not implicitly retry it.
-const waveGuards=new WeakMap();
-function waveGuard(host){let g=waveGuards.get(host);if(!g){g={busy:false,hold:null};waveGuards.set(host,g);}return g;}
 export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWidth=4}={}){
  if(!host||typeof host.inventory!=='function'||typeof host.begin!=='function')throw Error('host');
  // Snapshot descriptor values before asynchronous host calls; caller cannot alter the graph mid-run.
@@ -33,7 +28,6 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
  const width=parallel?maxWidth:1;
  const inventoryFn=host.inventory.bind(host),beginFn=host.begin.bind(host);
  let current=null,promise=null;
- const guard=waveGuard(host);
  const coordinator=createDarkSaltEngine(m,{inventory:()=>current,begin(){throw Error('plan only')}});
  async function read(){
   const raw=await inventoryFn();
@@ -44,9 +38,8 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
  const report=(status,rows,waves,error=null,incident=null)=>Object.freeze({schema:'darksalt.wave-execution.v1',build:m.build,manifestId:m.id,scope:'isolated',status,rows:Object.freeze(rows.map(x=>Object.freeze({...x}))),waves:Object.freeze(waves.map(x=>Object.freeze({...x}))),error,incident,parallelMode:parallel?'host-declared':'serial',hostIsolationVerified:false,attested:false,authorized:false,productionApplied:false});
  function incident(stage,reason){return Object.freeze({stage,reason:reason||'empty exception',scope:'host',repairEligible:false});}
  async function execute(){
-  if(guard.busy)return report('execution-hold',[],[],'host busy',incident('host-busy','host busy'));
-  if(guard.hold)return report('execution-hold',[],[],'host reconciliation required',incident('host-reconciliation','host reconciliation required'));
-  guard.busy=true;
+  const lease=acquireIntegrationWaveLease(host);
+  if(!lease.ok){const reason=lease.reason==='host-busy'?'host busy':'host reconciliation required';return report('execution-hold',[],[],reason,incident(lease.reason,reason));}
   let rows=[],waves=[],initial=null;
   try{
    current=await read();initial=policy(current);
@@ -106,7 +99,7 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
      }
      for(const row of rows)if(row.status==='candidate'){row.status='hold';row.reason=clean?'replan-required':'rollback-failed';}
      waves.push({index:wave.index,mode:wave.mode,ids:wave.ids,status:clean?'rolled-back':'quarantined',error:problem,inventoryRestored,rollbackReceipts:Object.freeze(recs.map(r=>Object.freeze({id:r.id,rollbackAck:r.rollbackAck,rollbackError:r.rollbackError})))});
-     guard.hold=clean?'replan-required':'cleanup-hold';
+     lease.hold();
      return report(clean?'replan-required':'cleanup-hold',rows,waves,problem,sharedFailure?incident('wave-inventory',problem):null);
     }
     for(const r of recs){installed.set(r.id,modules.get(r.id).version);const row=rows.find(x=>x.id===r.id);row.status='applied-isolated';row.reason=null;}
@@ -115,8 +108,8 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
    const selected=new Set(current.requested);
    const status=rows.some(r=>r.status==='hold'||r.failure||!['applied-isolated','already-applied','not-requested'].includes(r.status)||selected.has(r.id)&&r.status==='not-requested')?'partial-or-held':waves.length?'applied-isolated':'no-work';
    return report(status,rows,waves);
-  }catch(e){guard.hold='execution-hold';for(const r of rows)if(r.status==='candidate'){r.status='hold';r.reason='execution-hold';}const reason=err(e)||'empty exception';return report('execution-hold',rows,waves,reason,incident('execution-hold',reason));}
-  finally{guard.busy=false;}
+  }catch(e){lease.hold();for(const r of rows)if(r.status==='candidate'){r.status='hold';r.reason='execution-hold';}const reason=err(e)||'empty exception';return report('execution-hold',rows,waves,reason,incident('execution-hold',reason));}
+  finally{lease.release();}
  }
  return Object.freeze({run(){if(!promise)promise=Promise.resolve().then(execute);return promise;}});
 }
