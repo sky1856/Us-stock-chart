@@ -1168,6 +1168,7 @@ export function createAfterimageTrail(THREE, opts) {
     scratchMat.scale(scratchScale);
     scratchMat.setPosition(x, y, z);
     mesh.setMatrixAt(slot, scratchMat);
+    mesh.instanceMatrix.needsUpdate = true; // #674 — setMatrixAt 은 CPU 배열만 쓴다. 누락 시 GPU 업로드(version++)가 일어나지 않아 첫 업로드 후 잔상이 갱신되지 않는다.
 
     const s4 = slot * 4;
     aTime[s4] = time; aTime[s4 + 1] = life; aTime[s4 + 2] = rand(); aTime[s4 + 3] = opacity;
@@ -1350,6 +1351,7 @@ export function createFootprintPool(THREE, opts) {
     scratchMat.makeRotationY(yaw);
     scratchMat.setPosition(x, y + 0.012, z);
     mesh.setMatrixAt(slot, scratchMat);
+    mesh.instanceMatrix.needsUpdate = true; // #674 — setMatrixAt 은 CPU 배열만 쓴다. 누락 시 GPU 업로드(version++)가 일어나지 않아 첫 업로드 후 발자국이 갱신되지 않는다.
 
     const s4 = slot * 4;
     const s3 = slot * 3;
@@ -1364,16 +1366,21 @@ export function createFootprintPool(THREE, opts) {
     statsObj.stamps += 1; statsObj.byType[tid] += 1;
     return slot;
   }
+  // 공개 API(api.stamp)를 경유 — v93 업로드 래퍼가 stamp 를 감쌌을 때 footstep/ripple/footprint/scratch 호출도 빠짐없이 추적된다.
+  let api = null;
+  function callPublicStamp(type, x, y, z, o2) {
+    return (api && typeof api.stamp === 'function' && api.stamp !== stamp) ? api.stamp(type, x, y, z, o2) : stamp(type, x, y, z, o2);
+  }
   function footstep(x, y, z, stepOpts) {
     let type = 'puddle';
     if (stepOpts && typeof stepOpts === 'object' && typeof stepOpts.surface === 'string' && hasOwn(SURFACE_TO_TYPE, stepOpts.surface)) {
       type = SURFACE_TO_TYPE[stepOpts.surface];
     }
-    return stamp(type, x, y, z, stepOpts);
+    return callPublicStamp(type, x, y, z, stepOpts);
   }
-  const ripple = (x, y, z, o2) => stamp('puddle', x, y, z, o2);
-  const footprint = (x, y, z, o2) => stamp('mud', x, y, z, o2);
-  const scratch = (x, y, z, o2) => stamp('scratch', x, y, z, o2);
+  const ripple = (x, y, z, o2) => callPublicStamp('puddle', x, y, z, o2);
+  const footprint = (x, y, z, o2) => callPublicStamp('mud', x, y, z, o2);
+  const scratch = (x, y, z, o2) => callPublicStamp('scratch', x, y, z, o2);
 
   function update(dt) {
     if (disposed) return 0;
@@ -1420,13 +1427,14 @@ export function createFootprintPool(THREE, opts) {
 
   if (o.parent) o.parent.add(mesh);
 
-  return {
+  api = {
     mesh, geometry, material, uniforms, capacity,
     stamp, footstep, ripple, footprint, scratch, update, clear, stats, dispose,
     getAliveCount: () => aliveCount,
     getTime: () => time,
     isDisposed: () => report !== null,
   };
+  return api;
 }
 
 export default Object.freeze({
