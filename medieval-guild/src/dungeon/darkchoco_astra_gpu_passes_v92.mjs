@@ -937,10 +937,14 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
     for (const old of passList) { try { old.__astraDead = true; old.enabled = false; } catch (e) { /* noop */ } }
     passList = [];
     const pass = {
-      enabled: false, needsSwap: true, clear: false, renderToScreen: false, __astraDead: false,
+      enabled: false, needsSwap: false, clear: false, renderToScreen: false, __astraDead: false,
       setSize() { return true; },
       dispose() { pass.__astraDead = true; pass.enabled = false; passList = passList.filter((p) => p !== pass); },
       render(rendererArg, writeBuffer, readBuffer /*, dt, mask */) {
+        // EffectComposer inspects needsSwap after render, even if enabled changed.
+        // Every invocation starts with no write acknowledgement.
+        pass.needsSwap = false;
+        if (disposed || pass.__astraDead) { pass.enabled = false; return; }
         const rr = rendererArg || renderer;
         // prepare() 이후 메인 RenderPass 구간(주기 머티리얼 셰이더 컴파일 포함)의 셰이더 오류를 여기서 닫고 판정한다(DOT #8017595608 c).
         const frameErr = endShaderDiagnostics();
@@ -954,7 +958,13 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
         }
         if (disposed || !activeNow || !res || !res.compositeMat) { pass.enabled = false; return; }
         const readTex = readBuffer && readBuffer.texture ? readBuffer.texture : null;
-        if (!readTex || !writeBuffer) { pass.enabled = false; return; }
+        if (!readTex || !writeBuffer || !writeBuffer.texture || readBuffer === writeBuffer || readTex === writeBuffer.texture) {
+          pass.enabled = false;
+          activeNow = false;
+          releasePeriodic(true);
+          suspend('compose-buffer', new Error('missing or aliased composer target'));
+          return;
+        }
         try {
           res.compositeMat.uniforms.tDiffuse.value = readTex;
           res.quadMesh.material = res.compositeMat;
