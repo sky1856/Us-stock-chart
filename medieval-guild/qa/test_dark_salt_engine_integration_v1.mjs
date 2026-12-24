@@ -28,5 +28,26 @@ for(const [name,opts] of [['wrong build',{wrongBuild:'base'}],['stage',{stageFai
 for(const [name,m] of [['cycle',[row('base',{dependsOn:['peer']}),row('peer',{dependsOn:['base']})]],['missing',[row('base',{dependsOn:['peer']})]],['duplicate',[row('base'),row('base')]],['conflict unknown',[row('base',{conflicts:['peer']})]]]){let bad=false;try{createDarkSaltEngine(manifest(m),fixture([]).host)}catch{bad=true}check(name,bad);}
 for(const [name,opts] of [['live scope',{scope:'live'}],['wrong inventory build',{build:'0'.repeat(40)}],['installed version',{installed:[['base','2.0.0']]}]]){let bad=false;const f=fixture(['base'],opts),e=createDarkSaltEngine(manifest([row('base')]),f.host);try{await e.run()}catch{bad=true}check(name,bad&&!f.events.length);}
 {const f=fixture(['child'],{installed:[['child','1.0.0']]}),e=createDarkSaltEngine(manifest(mods),f.host),r=await e.run();check('inconsistent installed',r.rows.find(x=>x.id==='child').reason==='installed-inconsistent'&&!f.events.length);}
+
+// A host may report success while touching an unrequested or wrong-version module.
+// Confirmation and rollback must check the entire installed set, not a subset.
+for(const [name,extraId,extraVersion,clean] of [
+ ['unrequested extra persists','intruder','1.0.0',false],
+ ['known unrequested extra persists','peer','1.0.0',false],
+ ['extra cleaned by rollback','intruder','1.0.0',true]
+]){
+ const f=fixture(['base']);const begin=f.host.begin;
+ f.host.begin=async r=>{const tx=await begin(r),commit=tx.commit,rollback=tx.rollback;tx.commit=async()=>{await commit();f.installed.set(extraId,extraVersion);return true;};tx.rollback=async()=>{await rollback();if(clean)f.installed.delete(extraId);return true;};return tx;};
+ const e=createDarkSaltEngine(manifest(mods),f.host),r=await e.run(),b=r.rows.find(x=>x.id==='base');
+ check(name,b.status===(clean?'failed-rolled-back':'failed-quarantined')&&e.diagnostics().fatal===!clean);
+}
+{
+ const f=fixture(['base','child']);const begin=f.host.begin;
+ f.host.begin=async r=>{const tx=await begin(r);if(r.id==='base'){tx.stage=async()=>false;tx.rollback=async()=>{f.installed.set('peer','1.0.0');return true;};}return tx;};
+ const e=createDarkSaltEngine(manifest(mods),f.host),r=await e.run();
+ check('rollback extra quarantined',e.diagnostics().fatal&&r.rows.find(x=>x.id==='base').status==='failed-quarantined');
+ check('descendant not begun',!f.events.includes('begin:child'));
+}
+
 return n;}
 console.log('Dark Salt Engine integration QA: '+await runQA()+' PASS');
