@@ -4,6 +4,48 @@
 
 ---
 
+## v92 — 2026-12-24 · 태그 `darksalt-v92`
+
+**캐시 버전**: `main.js?v=92` · **릴리스 PR**: [#683](https://github.com/sky1856/Us-stock-chart/pull/683) (`choco/release-v92`) · **기준선**: `main` `1e2179a` (v91 `a016d47` 이후 병합분)
+
+### 핵심 변경 — `?v=91` 이후 병합 6건 (DOT 검수 PASS)
+
+#### [#676](https://github.com/sky1856/Us-stock-chart/pull/676) 🌿 마을 따뜻한 휴식 공간 — 올리브/골든 그린 잔디 · 입체 풀 · 마을 전용 따뜻한 톤 (merge `6f89dc2` 2026-12-24 11:27 KST · 7파일 +902/−87)
+- **아트 디렉션**: 「던전은 다크판타지, 마을은 휴식공간 따뜻한 느낌」 — 던전(crypt/corridor/abyss) 조명·안개·스플랫 분기·야외 하늘 팔레트는 **무변경**(테스트 대조), 마을(아르덴 성 거점)만 따뜻한 올리브·골든 그린 잔디 + 황금빛/마른 풀잎 입체 풀 포기 + 노을·모닥불 호박빛 조명·안개.
+- 신규 `src/dungeon/village_meadow_v91.js`(순수 모듈) · `dungeon3d.js` 마을 스플랫 대상 `TownV45_Ground` → 실제 개명된 **`TownV48_Ground`** 수정 · 광장 타원 제외로 0포기였던 입체 풀을 따뜻한 팔레트로 재산포 · `town_v45.js` `syncAtmosphere()/syncTristramLighting()` 기준표도 마을 전용 따뜻한 값으로. 드로우콜 증가 0 · dispose 정리.
+- 테스트: `qa/test_village_grass_warm_v91.js` **76/76** · `qa/test_darkchoco_world_lod_v47.js` 288/288 · `qa/test_darkchoco_splat_ibl_v46.js` 231/231 · `qa/test_town_props_standard.js` 148/148.
+
+#### [#677](https://github.com/sky1856/Us-stock-chart/pull/677) 🎥 쿼터뷰 카메라 줌 아웃 — 던전·필드 20.5→23.0m · 실내 FOV 40→44° · 모바일 가로 +9% (merge `32c640f` 2026-12-24 11:27 KST · 2파일 +24/−16)
+- `CAM_DIST_BASE` **20.5m → 23.0m** (보스 생존 거리 28.5m·v89 보스 프레이밍 유지, 보스 사망 후 22.5→23.0m · 마을 21.5m 유지) · 실내 수직 FOV **40° → 44°** (야외 48° 유지 · `PerspectiveCamera` 초기 FOV 44) · `CAM_ZOOM_MULT` 0.82/1.0/1.25 → **0.78/1.0/1.32** · `CAM_ZOOM_MAX` 30→36m · 모바일 가로(aspect ≥ 1.6 · 짧은 변 ≤ 520px) 거리 **×1.09(+9%)**.
+- 캐릭터 화면 세로 점유율 실측(헤드리스 Chromium 131 · SwiftShader): 데스크톱 던전 1층 16.3% → 14.0% · 모바일 가로 14.8% → 11.3% · 마을 12.6% 변화 없음.
+
+#### [#678](https://github.com/sky1856/Us-stock-chart/pull/678) ⚡ ASTRA GPU 화질 패스 4종 본편 실배선 — AO·SSR·볼류메트릭·주기 머티리얼 (**`?astra_gpu=1` opt-in 기본 OFF**) (merge `d857636` 2026-12-24 12:16 KST · 6파일 +2,164/−2)
+- 신규 어댑터 `src/dungeon/darkchoco_astra_gpu_passes_v92.mjs` + `dungeon3d.js` `drawFrame()` 합성 패스 배선: 반해상도 G-buffer AO(깊이 인지 업샘플) · RGBA32F 16-step SSR(웅덩이·석판 반사) · 저해상도 볼류메트릭(플레이어 횃불 산란) · 던전 스플랫 바닥 `onBeforeCompile` 주기 머티리얼.
+- **활성 범위**: 던전 테마 한정 · PC WebGL2 · highp · 비모바일 · 비저사양 · composer 활성 · **`?astra_gpu=1` 일 때만** — 실패 시 기존 경로 폴백. `#676`·`#677`·`#681`·`#682`과 수정 영역 분리.
+- 테스트: `qa/test_astra_gpu_passes_v92_wiring.mjs` **221 PASS** · 실제 Three.js r169 브라우저 통합 픽스처 49 PASS · ASTRA GPU 모듈 단위 4종(63·29·125·218) PASS.
+
+#### [#680](https://github.com/sky1856/Us-stock-chart/pull/680) 🎭 첫 화면 v2 — 4직업 · ♂/♀ 성별 토글 · UE5 한국형 AAA v2 WebP 8종 (merge `9cf49bd` 2026-12-24 12:16 KST · 34파일 +1,110/−104)
+- 8명 나열 → **직업 4종 레일**(⚔ 전사 · 🔥 마법사 · 🗡 암살자 · 🏹 궁수) + **♂ 남성 / ♀ 여성 토글** + 선택 모험자 1명 **중앙 대형 일러스트**(데스크톱 아치 프레임 461×819px · `aspect-ratio 9/16`) — 디아블로4/로스트아크 스타일.
+- 에셋: 확정 v2 PNG 8종 → 웹 최적화 **WebP 8종**(720×1280, 141~194KB · 궁수 남 864×1152). 호흡·화로 림라이트·앞층 불씨 34개 2.5D 모션(`prefers-reduced-motion` 정지) · A/B 이미지 교차 페이드.
+- 보존 계약: 36초 자막 트레일러 · 이름 입력(1~12자) · [모험 시작] · [이어하기]/[새 캐릭터] 분기 · iOS Safari `bindTap`.
+- 테스트: `qa/live_charselect_v2.py` **21/21 PASS** · `qa/dungeon_tests.js` 132/132 · Node 정적 QA 7종 PASS.
+
+#### [#681](https://github.com/sky1856/Us-stock-chart/pull/681) 📱 ASTRA 모바일 최적화 4종 본편 실배선 + `#671/#674` 수정 (**`?astra_opt=1` opt-in 기본 OFF**) (merge `1e2179a` 2026-12-24 12:36 KST · 7파일 +2,844/−15)
+- 신규 어댑터 `src/dungeon/darkchoco_astra_mobile_opt_v93.mjs`: **Post-FX 예산**(bloom·FXAA·그레이드 선택/롤백 — 모바일 900µs·저사양 620µs·데스크톱 2000µs) · **GPU 부하 예측**(`EXT_disjoint_timer_query_webgl2` 표본 + 압력 히스테리시스, 미지원 기기는 rAF p95 보조) · **인스턴스 업로드**(잔상·발자국·접지 그림자 변경 슬롯만 r169 `addUpdateRange`/r147 `updateRange` ACK 합집합) · **셰이더 변형 중복 제거**(실제 소스·defines·usage·맵 기반 서명, 확인된 변형만 confirmed).
+- **기본 OFF** — `?astra_opt=1` 일 때만 4종 동작, 없으면 기존 경로 그대로(확장·GPU 쿼리 0). `#671` `effectiveCap=0` 수정 · `#674` 잔상 `push`/발자국 `stamp` `instanceMatrix.needsUpdate` 수정 · DOT 최종 검수 PASS(`#8019148513` — 368/368).
+- 테스트: `qa/test_astra_mobile_opt_v93_wiring.mjs` **128 PASS** · `qa/test_astra_671_674_regression_v93.mjs` **19 PASS** · ASTRA 4종 단위 PASS.
+
+#### [#682](https://github.com/sky1856/Us-stock-chart/pull/682) 🗿 곡면 스무딩 · 필요한 각/베벨 — 원형 분수대 `n:2+40분할` · 던전 기둥 28각 · 성소 48각 · 여신 아틀라스 24분할 (merge `030e76c` 2026-12-24 12:16 KST · 5파일 +358/−90)
+- 「부드럽게 vs 각 유지」: 던전 원통 기둥 8→**28각** · 반원 아치 (6,18)→(8,36) · 성소 원형 단상 24→**48각** · 성소 기둥 10→20각 · 원형 분수/우물 물그릇을 병합 정점(`n:20`→**`n:2`**) + **40분할**로(각져 보이던 진짜 원인 해소) · 기단 40각 · 테두리 토러스 (8,48) · 성문 아치 32표본 · 웨이포인트 36각 · 포탈 기단 48각 · 감시탑 24각 · 수레바퀴 32분할 · 초코 여신 360° 아틀라스 12→**24분할** — 사각 주춧돌·기둥머리·석주·룬석은 **각 유지**.
+- 새 메시·재질 0 · **드로우콜 증가 0** (지오메트리 분할 수만 변경 · 편집 블록 addBox/addCyl/Mesh 수 동일 테스트).
+- 테스트: `qa/test_smooth_edges_bevel_v92.js` **48/48** · `qa/test_fitting_fix_v89.js` 95/95.
+
+### 검증 (`main` `1e2179a` · 격리 worktree · Node v20.18.1)
+- `qa/test_astra_mobile_opt_v93_wiring.mjs` **128 PASS** · `qa/test_astra_671_674_regression_v93.mjs` **19 PASS** · `qa/test_astra_gpu_passes_v92_wiring.mjs` **221 PASS** · `qa/test_smooth_edges_bevel_v92.js` **48 pass / 0 fail** · `qa/test_fitting_fix_v89.js` **95/95** · `qa/test_mobile_ios_hud_fix.js` **176/176** · `qa/test_village_grass_warm_v91.js` **76/76**.
+- 라이브 실부팅 스모크(`?v=92` — https://sky1856.github.io/Us-stock-chart/medieval-guild/?v=92) 및 실화면 캡처 2장(첫 화면 v2 데스크톱 · 마을 따뜻한 잔디+원형 분수대)은 배포 후 PR #1 `CHOCO LIVE` 댓글과 `/workspace/downloads/live-v92-*.png` 로 보고.
+
+---
+
 ## v91 — 2026-12-24 · 태그 `darksalt-v91`
 
 **캐시 버전**: `main.js?v=91` · **릴리스 PR**: [#675](https://github.com/sky1856/Us-stock-chart/pull/675) (`choco/release-v91`) · **기준선**: `main` `ca448cc` (v90 `98c521f` 이후 병합분)
