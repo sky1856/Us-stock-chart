@@ -10,7 +10,7 @@ const str=(v,n)=>typeof v==='string'&&v.length>0&&v.length<=n;
 const own=(o,k)=>{const d=Object.getOwnPropertyDescriptor(o,k);if(!d||!Object.hasOwn(d,'value'))throw Error('field:'+k);return d.value;};
 function list(a,max){if(!Array.isArray(a))throw Error('list');const n=own(a,'length');if(!Number.isSafeInteger(n)||n<0||n>max)throw Error('size');return Array.from({length:n},(_,i)=>own(a,String(i)));}
 const stageInfo=Object.freeze({
- begin:['host-initialization','CHOCO'],stage:['host-application','CHOCO'],verify:['regression-failed','ASTRA'],commit:['commit-not-confirmed','CHOCO'],confirm:['inventory-mismatch','CHOCO']
+ begin:['host-initialization','CHOCO'],stage:['host-application','CHOCO'],verify:['regression-failed','ASTRA'],commit:['commit-not-confirmed','CHOCO'],confirm:['inventory-mismatch','CHOCO'],'wave-aborted':['peer-failure','ASTRA'],'wave-inventory':['shared-inventory-mismatch','CHOCO']
 });
 export function createFailureLedger({maxFailures=256}={}){
  if(!Number.isSafeInteger(maxFailures)||maxFailures<1||maxFailures>4096)throw Error('capacity');
@@ -31,7 +31,7 @@ export function createFailureLedger({maxFailures=256}={}){
     const key=JSON.stringify([build,manifestId,moduleId,version,stage,reason,rollbackOk]);
     if(entries.has(key))continue;
     const [category,owner]=stageInfo[stage];
-    incoming.set(key,Object.freeze({key,build,manifestId,moduleId,version,stage,reason,rollbackOk,category,owner:rollbackOk?owner:'CHOCO',rootCause:'unconfirmed',state:rollbackOk?'needs-repair':'cleanup-hold'}));
+    incoming.set(key,Object.freeze({key,build,manifestId,moduleId,version,stage,reason,rollbackOk,category,owner:rollbackOk?owner:'CHOCO',rootCause:'unconfirmed',state:rollbackOk?(stage==='wave-aborted'?'replan-hold':stage==='wave-inventory'?'host-review-hold':'needs-repair'):'cleanup-hold'}));
    }
    if(incoming.size>maxFailures-entries.size)return rowResult('capacity-hold',{added:0});
    for(const [key,r] of incoming)entries.set(key,r);
@@ -43,6 +43,8 @@ export function createFailureLedger({maxFailures=256}={}){
   if(!issue)return rowResult('unknown-failure');
   // Quarantine requires external cleanup; this ledger cannot assert cleanup.
   if(!issue.rollbackOk)return rowResult('cleanup-hold');
+  if(issue.stage==='wave-aborted')return rowResult('replan-hold');
+  if(issue.stage==='wave-inventory')return rowResult('host-review-hold');
   try{
    const build=own(repair,'build'),moduleId=own(repair,'moduleId'),version=own(repair,'version'),reference=own(repair,'fixReference');
    if(!sha(build)||build===issue.build||moduleId!==issue.moduleId||!ver(version)||!str(reference,256))throw Error('repair identity');
