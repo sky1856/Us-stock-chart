@@ -357,8 +357,9 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
     periodicPatches: 0, periodicSkips: 0, contextLost: 0, contextRestored: 0,
   };
   const themeOf = () => { try { return H.getTheme ? H.getTheme() : null; } catch (e) { return null; } };
-  const isMobile = () => { try { return H.isMobile ? !!H.isMobile() : false; } catch (e) { return false; } };
-  const isLowEnd = () => { try { return H.isLowEnd ? !!H.isLowEnd() : false; } catch (e) { return false; } };
+  // 훅이 없으면 데스크톱 가정. 그러나 훅 조회/호출이 던지면 '알 수 없음' → 모바일/저사양으로 분류해 fail-closed(DOT #8017595608 a).
+  const isMobile = () => { try { return H.isMobile ? !!H.isMobile() : false; } catch (e) { return true; } };
+  const isLowEnd = () => { try { return H.isLowEnd ? !!H.isLowEnd() : false; } catch (e) { return true; } };
   const canUseComposer = () => { try { return H.canUseComposer ? !!H.canUseComposer() : true; } catch (e) { return false; } };
   // canUseComposer 예외는 fail-closed(false) 이며, 주기 머티리얼도 같은 게이트를 따른다.
   const markError = (where, e) => { lastError = where + ':' + String(e && e.message || e); };
@@ -834,6 +835,15 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
   function prepare(scene, camera, themeArg) {
     if (disposed) return false;
     stats.frames += 1;
+    // 이전 프레임에 무장된 메인 RenderPass 구간 진단이 합성 패스 없이 남아 있으면 먼저 닫는다(오류가 있으면 fail-closed).
+    if (diagInstalled) {
+      const staleErr = endShaderDiagnostics();
+      if (staleErr) {
+        releasePeriodic(true); setPassesEnabled(false);
+        suspend('renderpass', new Error(staleErr));
+        return false;
+      }
+    }
     const theme = themeArg !== undefined ? themeArg : themeOf();
     lastTheme = theme;
     activeNow = false;
@@ -897,9 +907,13 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
         restoreRTState(renderer, hostRTState);
       }
       activeNow = true;
-      failures = 0;   // 연속 실패 정책 — 성공 프레임에서 초기화
+      // 연속 실패 카운터 초기화는 prepare 성공이 아니라 "합성까지 실제 성공한 프레임"에서만 한다(DOT #8017595608 b).
+      // 합성 패스가 없는 구성이면 prepare 성공이 그 프레임의 전체 성공이다.
+      if (passList.length === 0) failures = 0;
       stats.activeFrames += 1;
       setPassesEnabled(true);
+      // 메인 RenderPass(주기 머티리얼 셰이더 컴파일 구간)의 셰이더 오류도 감지하도록 합성 패스 직전까지 진단을 열어 둔다(DOT #8017595608 c).
+      if (passList.length > 0) beginShaderDiagnostics(renderer);
       return true;
     } catch (e) {
       activeNow = false;
@@ -927,6 +941,16 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
       dispose() { pass.__astraDead = true; pass.enabled = false; passList = passList.filter((p) => p !== pass); },
       render(rendererArg, writeBuffer, readBuffer /*, dt, mask */) {
         const rr = rendererArg || renderer;
+        // prepare() 이후 메인 RenderPass 구간(주기 머티리얼 셰이더 컴파일 포함)의 셰이더 오류를 여기서 닫고 판정한다(DOT #8017595608 c).
+        const frameErr = endShaderDiagnostics();
+        if (frameErr) {
+          pass.enabled = false;
+          pass.needsSwap = false;   // 이번 프레임 writeBuffer 미작성 → 스왑 금지(현재 씬 보존)
+          activeNow = false;
+          releasePeriodic(true);
+          suspend('renderpass', new Error(frameErr));
+          return;
+        }
         if (disposed || !activeNow || !res || !res.compositeMat) { pass.enabled = false; return; }
         const readTex = readBuffer && readBuffer.texture ? readBuffer.texture : null;
         if (!readTex || !writeBuffer) { pass.enabled = false; return; }
@@ -940,19 +964,26 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
           if (shaderErr) throw new Error(shaderErr);
           stats.compositeRenders += 1;
           pass.needsSwap = true;
+          failures = 0;   // 합성까지 실제 성공한 프레임에서만 연속 실패 카운터 초기화(DOT #8017595608 b)
         } catch (e) {
           // 한 프레임이라도 깨지지 않게 readBuffer → writeBuffer 복사 폴백 후 패스 비활성화.
+          // 복사에도 셰이더 진단(onShaderError)을 적용한다 — 진단 오류면 폴백 성공으로 치지 않는다(DOT #8017595608 c).
           // 복사마저 실패하면 writeBuffer 는 이전 프레임의 낡은 내용 → needsSwap=false 로 스왑을 막아 readBuffer(현재 씬)를 보존한다.
+          let copied = false;
           try {
             res.copyMat.uniforms.tDiffuse.value = readTex;
             res.quadMesh.material = res.copyMat;
             rr.setRenderTarget(writeBuffer);
-            rr.render(res.quadScene, res.quadCam);
+            beginShaderDiagnostics(rr);
+            let copyErr = null;
+            try { rr.render(res.quadScene, res.quadCam); } finally { copyErr = endShaderDiagnostics(); }
+            if (copyErr) throw new Error(copyErr);
             stats.compositeCopies += 1;
-            pass.needsSwap = true;
+            copied = true;
           } catch (e2) {
-            pass.needsSwap = false;
+            copied = false;
           }
+          pass.needsSwap = copied;
           pass.enabled = false;
           activeNow = false;
           releasePeriodic(true);
@@ -966,6 +997,7 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
 
   function onContextLost() {
     if (disposed) return;
+    if (diagInstalled) { try { endShaderDiagnostics(); } catch (e) { /* noop */ } }
     contextLost = true; activeNow = false; stats.contextLost += 1;
     setPassesEnabled(false);
     releasePeriodic(true);
@@ -1001,6 +1033,7 @@ export function createAstraGpuPasses(THREE, renderer, hooks, opts) {
   function dispose() {
     if (disposed) return Object.freeze({ disposed: true, already: true });
     disposed = true; activeNow = false;
+    if (diagInstalled) { try { endShaderDiagnostics(); } catch (e) { /* noop */ } }
     for (const p of passList.slice()) { try { if (p && typeof p.dispose === 'function') p.dispose(); } catch (e) { /* noop */ } }
     passList = [];
     releasePeriodic(true);

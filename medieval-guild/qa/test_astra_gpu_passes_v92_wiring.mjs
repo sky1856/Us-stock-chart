@@ -1,7 +1,8 @@
 // QA — darkchoco_astra_gpu_passes_v92.mjs 실배선 회귀 테스트(Node 전용 · THREE/renderer 모의 객체)
 // 커버: 플래그/저해상도 계산/G-buffer 필터 · 던전 한정 활성/마을 무개입 · 모바일·저사양·WebGL1 폴백 ·
 //       실제 4패스 호출 순서·합성 패스 토글 · 주기 머티리얼 체이닝/캐시키/원복 · 예외 시 즉시 폴백(무예외) ·
-//       컨텍스트 손실/복구 · dispose 자원 해제(중복 안전) · DOT #8017126266 장애 주입 8개(F1~F8).
+//       컨텍스트 손실/복구 · dispose 자원 해제(중복 안전) · DOT #8017126266 장애 주입 8개(F1~F8) ·
+//       DOT #8017595608 마지막 3경로(a·b·c) 반례 회귀(F9~F12).
 import { copyFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -522,8 +523,13 @@ const THREE169 = await loadVendoredThree169();
   check(threw === false, 'F7 same renderer renders normally after failure');
   for (let i = 0; i < 300; i += 1) A.prepare(scene, cam, 'crypt');
   check(A.prepare(scene, cam, 'crypt') === true, 'F7 resumes after suspend window');
-  check(A.debug().failures === 0, 'F7 consecutive failures reset on success');
+  // DOT #8017595608 (b): 실패 카운터는 prepare 성공이 아니라 합성까지 실제 성공한 프레임에서 초기화한다.
+  check(A.debug().failures === 1, 'F7 prepare success alone does not reset failures');
   check(!!floorMat.userData.astraPeriodicV92, 'F7 periodic re-patched on successful resume');
+  const read7 = { texture: { name: 'read' } }, write7 = { texture: { name: 'write' } };
+  pass.render(renderer, write7, read7);
+  check(A.debug().stats.compositeRenders === 1, 'F7 composite succeeded on resumed frame');
+  check(A.debug().failures === 0, 'F7 consecutive failures reset on composite-success frame');
   A.dispose();
 }
 
@@ -579,5 +585,198 @@ const THREE169 = await loadVendoredThree169();
   A3.dispose();
 }
 
-results.push('PASS ' + passCount + ' checks · ' + ASTRA_GPU_PASSES_ID + ' wiring/fallback/dispose/faults(F1~F8)');
+/* ── 6. DOT #8017595608 마지막 3경로(a·b·c) 반례 회귀 단언 (F9~F12) ─────── */
+
+// [F9] (a) isMobile 훅/getter throw → unknown을 desktop으로 분류하지 않고 모바일로 취급(fail-closed → prepare false/무할당).
+{
+  const T = makeFakeTHREE();
+  const cam = makeCamera();
+
+  // (i) isMobile 훅 함수가 throw
+  const r1 = makeFakeRenderer(T, {});
+  const floor1 = new T.ShaderMaterial({});
+  floor1.isMeshStandardMaterial = true; floor1.transparent = false; floor1.userData = { dcSplat: true };
+  const priorHook1 = function priorFloorHook9() {};
+  floor1.onBeforeCompile = priorHook1;
+  const A1 = createAstraGpuPasses(T, r1, {
+    getTheme: () => 'crypt',
+    isMobile: () => { throw new Error('synthetic isMobile hook throw'); },
+    canUseComposer: () => true,
+    getFloorMaterial: () => floor1,
+  }, { search: '' });
+  const p1 = A1.createComposerPass();
+  let threw1 = false, rep1 = null;
+  try { rep1 = A1.prepare(makeScene(T), cam, 'crypt'); } catch (e) { threw1 = true; }
+  check(threw1 === false, 'F9a isMobile throw does not propagate');
+  check(rep1 === false, 'F9a isMobile hook throw → prepare false (fail-closed)');
+  check(A1.debug().active === false && p1.enabled === false, 'F9a pass disabled');
+  check(A1.debug().sizes === null && A1.debug().failures === 0, 'F9a no allocation / gate close is not a failure');
+  check(r1.calls.length === 0, 'F9a no gpu work when mobile is unknown');
+  check(!floor1.userData.astraPeriodicV92 && floor1.onBeforeCompile === priorHook1, 'F9a periodic never patched');
+  A1.dispose();
+
+  // (ii) isMobile 프로퍼티 getter 자체가 throw
+  const r2 = makeFakeRenderer(T, {});
+  const hooksG = { getTheme: () => 'crypt', canUseComposer: () => true };
+  Object.defineProperty(hooksG, 'isMobile', { get() { throw new Error('synthetic isMobile getter throw'); } });
+  const A2 = createAstraGpuPasses(T, r2, hooksG, { search: '' });
+  const p2 = A2.createComposerPass();
+  check(A2.prepare(makeScene(T), cam, 'crypt') === false, 'F9b isMobile property getter throw → prepare false (fail-closed)');
+  check(A2.debug().sizes === null && p2.enabled === false, 'F9b no allocation, pass disabled');
+  A2.dispose();
+
+  // (iii) isLowEnd throw 도 같은 원칙(fail-closed)
+  const r3 = makeFakeRenderer(T, {});
+  const A3 = createAstraGpuPasses(T, r3, {
+    getTheme: () => 'crypt', canUseComposer: () => true,
+    isLowEnd: () => { throw new Error('synthetic isLowEnd throw'); },
+  }, { search: '' });
+  check(A3.prepare(makeScene(T), cam, 'crypt') === false, 'F9c isLowEnd throw → prepare false (fail-closed)');
+  check(A3.debug().sizes === null, 'F9c no allocation');
+  A3.dispose();
+}
+
+// [F10] (b) composite 지속 throw ×4(매회 300프레임 휴지 후 재개) → prepare 성공으로 실패 카운터가 초기화되지 않고
+//       3회 연속 composite 실패에서 영구 비활성 · composite 실제 성공 프레임에서만 초기화.
+{
+  const T = makeFakeTHREE();
+  const scene = makeScene(T);
+  const cam = makeCamera();
+  const read = { texture: { name: 'read' } }, write = { texture: { name: 'write' } };
+  const floorMat = new T.ShaderMaterial({});
+  floorMat.isMeshStandardMaterial = true; floorMat.transparent = false; floorMat.userData = { dcSplat: true };
+  floorMat.onBeforeCompile = function priorFloorHook10() {};
+  const renderer = makeFakeRenderer(T, { throwOnMaterials: ['astra92_composite_material'] });
+  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floorMat }, { search: '' });
+  const pass = A.createComposerPass();
+  const cycle = (n) => {
+    check(A.prepare(scene, cam, 'crypt') === true, 'F10 cycle' + n + ' prepare ok');
+    pass.render(renderer, write, read);   // composite throw → copy fallback
+  };
+  const pause300 = () => { for (let i = 0; i < 300; i += 1) A.prepare(scene, cam, 'crypt'); };
+
+  cycle(1);
+  check(A.debug().failures === 1 && A.debug().permanentReason === null, 'F10 1st composite failure → failures=1, permanent=null');
+  check(pass.enabled === false && A.debug().stats.fallbacks === 1, 'F10 suspended after 1st failure');
+  pause300();
+  check(A.debug().failures === 1, 'F10 failures stays 1 during 300-frame pause');
+  cycle(2);
+  check(A.debug().failures === 2 && A.debug().permanentReason === null, 'F10 prepare success did not reset failures → 2nd failure counts (failures=2)');
+  pause300();
+  cycle(3);
+  check(A.debug().failures === 3 && typeof A.debug().permanentReason === 'string' && A.debug().permanentReason.indexOf('failures:') === 0, 'F10 3rd consecutive failure → permanent disable (permanentReason)');
+  check(A.prepare(scene, cam, 'crypt') === false, 'F10 permanently disabled after 3rd failure');
+  A.dispose();
+
+  // composite 가 실제로 성공한 프레임에서는 초기화된다.
+  const T2 = makeFakeTHREE();
+  const scene2 = makeScene(T2);
+  const floor2 = new T2.ShaderMaterial({});
+  floor2.isMeshStandardMaterial = true; floor2.transparent = false; floor2.userData = { dcSplat: true };
+  let failComposite = true;
+  const r2 = makeFakeRenderer(T2, {
+    onRender: (s) => {
+      const m = s && s.children && s.children[0] && s.children[0].material;
+      if (failComposite && m && m.name === 'astra92_composite_material') throw new Error('synthetic composite fail');
+    },
+  });
+  const A2 = createAstraGpuPasses(T2, r2, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floor2 }, { search: '' });
+  const p2 = A2.createComposerPass();
+  check(A2.prepare(scene2, cam, 'crypt') === true, 'F10 reset-case prepare ok');
+  p2.render(r2, write, read);
+  check(A2.debug().failures === 1, 'F10 reset-case failure counted');
+  for (let i = 0; i < 300; i += 1) A2.prepare(scene2, cam, 'crypt');
+  check(A2.prepare(scene2, cam, 'crypt') === true, 'F10 reset-case resume prepare ok');
+  check(A2.debug().failures === 1, 'F10 reset-case still 1 before composite');
+  failComposite = false;
+  p2.render(r2, write, read);
+  check(A2.debug().stats.compositeRenders === 1 && A2.debug().failures === 0, 'F10 failures reset on composite-success frame');
+  A2.dispose();
+}
+
+// [F11] (c-1) 합성 throw → 복사 폴백 shader가 throw 없이 debug.onShaderError만 발생 → 폴백 실패로 처리(needsSwap=false, compositeCopies=0).
+{
+  const T = makeFakeTHREE();
+  const scene = makeScene(T);
+  const cam = makeCamera();
+  const read = { texture: { name: 'read' } }, write = { texture: { name: 'write' } };
+  let prevCalls = 0;
+  const prevOnShaderError = function priorCopyShaderError() { prevCalls += 1; };
+  let injectedCopy = 0;
+  const renderer = makeFakeRenderer(T, {
+    throwOnMaterials: ['astra92_composite_material'],
+    debug: { checkShaderErrors: true, onShaderError: prevOnShaderError },
+    onRender: (s, c, rr) => {
+      const m = s && s.children && s.children[0] && s.children[0].material;
+      if (m && m.name === 'astra92_copy_material' && injectedCopy === 0) {
+        injectedCopy += 1;
+        rr.debug.onShaderError(rr.getContext(), { name: 'astra92_copy_material' }, null, null);
+      }
+    },
+  });
+  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true }, { search: '' });
+  const pass = A.createComposerPass();
+  check(A.prepare(scene, cam, 'crypt') === true, 'F11 prepare ok');
+  pass.render(renderer, write, read);
+  check(injectedCopy === 1, 'F11 copy shader diagnostic injected');
+  check(A.debug().stats.compositeCopies === 0, 'F11 copy with shader diagnostic is not counted as success');
+  check(pass.needsSwap === false, 'F11 copy diagnostic failure → needsSwap=false (swap-safe)');
+  check(pass.enabled === false && A.debug().active === false, 'F11 pass disabled');
+  check(A.debug().stats.fallbacks === 1 && A.debug().failures === 1 && A.debug().suspended === true, 'F11 failure recorded');
+  check(prevCalls === 1 && renderer.debug.onShaderError === prevOnShaderError, 'F11 previous onShaderError preserved and restored');
+  A.dispose();
+}
+
+// [F12] (c-2) 메인 RenderPass(주기 머티리얼 셰이더 컴파일) 구간의 debug.onShaderError → 주기 패치 원복 + 합성 스킵(needsSwap=false) + fail-closed.
+{
+  const T = makeFakeTHREE();
+  const scene = makeScene(T);
+  const cam = makeCamera();
+  const read = { texture: { name: 'read' } }, write = { texture: { name: 'write' } };
+  const floorMat = new T.ShaderMaterial({});
+  floorMat.isMeshStandardMaterial = true; floorMat.transparent = false; floorMat.userData = { dcSplat: true };
+  const priorHook = function priorFloorHook12() {};
+  floorMat.onBeforeCompile = priorHook;
+  let prevCalls = 0;
+  const prevOnShaderError = function priorMainShaderError() { prevCalls += 1; };
+  const renderer = makeFakeRenderer(T, { debug: { checkShaderErrors: true, onShaderError: prevOnShaderError } });
+  const A = createAstraGpuPasses(T, renderer, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floorMat }, { search: '' });
+  const pass = A.createComposerPass();
+  check(A.prepare(scene, cam, 'crypt') === true, 'F12 prepare ok');
+  check(!!floorMat.userData.astraPeriodicV92 && floorMat.onBeforeCompile !== priorHook, 'F12 periodic patched on prepare');
+  check(renderer.debug.onShaderError !== prevOnShaderError, 'F12 diagnostics armed across main RenderPass window');
+  // 메인 RenderPass에서 주기 머티리얼 셰이더 컴파일 오류(throw 없음) 시뮬레이션
+  renderer.debug.onShaderError(renderer.getContext(), { name: 'MeshStandardMaterial' }, null, null);
+  check(prevCalls === 1, 'F12 previous onShaderError called');
+  pass.render(renderer, write, read);
+  check(renderer.debug.onShaderError === prevOnShaderError, 'F12 onShaderError hook restored at composite pass');
+  check(!floorMat.userData.astraPeriodicV92 && floorMat.onBeforeCompile === priorHook, 'F12 periodic patch rolled back on main RenderPass shader error');
+  check(pass.enabled === false && pass.needsSwap === false, 'F12 composite skipped (needsSwap=false, current scene preserved)');
+  check(A.debug().active === false && A.debug().stats.compositeRenders === 0 && A.debug().stats.compositeCopies === 0, 'F12 no composite/copy render');
+  check(A.debug().stats.fallbacks === 1 && A.debug().failures === 1 && A.debug().suspended === true, 'F12 fail-closed suspend recorded');
+  check(A.debug().lastError && A.debug().lastError.indexOf('shader-error') >= 0, 'F12 shader diagnostic captured in lastError');
+  A.dispose();
+
+  // 합성 패스가 실행되지 않고 다음 prepare가 시작돼도 남은 진단으로 fail-closed + 원복된다.
+  const T2 = makeFakeTHREE();
+  const scene2 = makeScene(T2);
+  const floor2 = new T2.ShaderMaterial({});
+  floor2.isMeshStandardMaterial = true; floor2.transparent = false; floor2.userData = { dcSplat: true };
+  const priorHook2 = function priorFloorHook12b() {};
+  floor2.onBeforeCompile = priorHook2;
+  let prevCalls2 = 0;
+  const prev2 = function priorMainShaderError2() { prevCalls2 += 1; };
+  const r2 = makeFakeRenderer(T2, { debug: { checkShaderErrors: true, onShaderError: prev2 } });
+  const A2 = createAstraGpuPasses(T2, r2, { getTheme: () => 'crypt', canUseComposer: () => true, getFloorMaterial: () => floor2 }, { search: '' });
+  const p2 = A2.createComposerPass();
+  check(A2.prepare(scene2, cam, 'crypt') === true, 'F12b prepare ok');
+  r2.debug.onShaderError(r2.getContext(), { name: 'MeshStandardMaterial' }, null, null);
+  check(A2.prepare(scene2, cam, 'crypt') === false, 'F12b stale main-pass diagnostic → next prepare fail-closed');
+  check(r2.debug.onShaderError === prev2 && prevCalls2 === 1, 'F12b hook restored by next prepare');
+  check(!floor2.userData.astraPeriodicV92 && floor2.onBeforeCompile === priorHook2, 'F12b periodic rolled back');
+  check(p2.enabled === false && A2.debug().failures === 1 && A2.debug().suspended === true, 'F12b fail-closed suspend recorded');
+  A2.dispose();
+}
+
+results.push('PASS ' + passCount + ' checks · ' + ASTRA_GPU_PASSES_ID + ' wiring/fallback/dispose/faults(F1~F8)+recheck3(F9~F12)');
 console.log(results.join('\n'));
