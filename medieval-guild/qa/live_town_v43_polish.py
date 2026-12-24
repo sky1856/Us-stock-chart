@@ -71,7 +71,7 @@ def boot(pg, base):
         pg.evaluate("document.getElementById('csContinue').click()")
         pg.wait_for_timeout(1400)
     else:
-        pg.evaluate("document.querySelector('.cs-sprite[data-class=warrior][data-gender=M]').click()")
+        pg.evaluate("(() => { const c=document.querySelector('.cs-class[data-class=warrior]'); if(c) c.click(); const g=document.querySelector('.cs-gbtn[data-gender=M]'); if(g) g.click(); })()")
         pg.wait_for_timeout(200)
         pg.evaluate("() => { const i=document.getElementById('csNameInput'); i.value='아셀'; i.dispatchEvent(new Event('input',{bubbles:true})); }")
         pg.evaluate("document.getElementById('csStart').click()")

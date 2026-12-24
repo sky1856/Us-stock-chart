@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>ASTRA GPU passes v92 — real Three.js r169 WebGL2 wiring fixture</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../vendor/three/three.module.min.js",
+    "three/addons/": "../vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="c" width="320" height="200"></canvas>
+<pre id="out">RUNNING</pre>
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { createAstraGpuPasses, patchAstraPeriodicMaterial, restoreAstraPeriodicMaterial } from '../src/dungeon/darkchoco_astra_gpu_passes_v92.mjs';
+
+const out = document.getElementById('out');
+let checks = 0;
+const check = (v, label) => { if (!v) throw new Error('CHECK FAIL: ' + label); checks += 1; };
+try {
+  const canvas = document.getElementById('c');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
+  check(renderer.capabilities.isWebGL2 === true, 'webgl2 renderer');
+  renderer.setPixelRatio(1);
+  renderer.setSize(320, 200, false);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.2;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  const gl = renderer.getContext();
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0a0e16);
+  const camera = new THREE.PerspectiveCamera(40, 320 / 200, 1, 220);
+  camera.position.set(0, 7.5, 10.5);
+  camera.lookAt(0, 1.0, 0);
+  scene.add(new THREE.HemisphereLight(0x8899cc, 0x221a18, 1.0));
+  const sun = new THREE.DirectionalLight(0xbfd0ff, 1.4);
+  sun.position.set(-6, 12, -8);
+  scene.add(sun);
+
+  // 바닥: 던전 스플랫 머티리얼과 같은 vSplatPosW varying 계약을 가진 MeshStandardMaterial(고정 하위 후크)
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0x6d7688, roughness: 0.72, metalness: 0.05 });
+  floorMat.userData.dcSplat = true;
+  floorMat.onBeforeCompile = function priorFixtureSplat(shader) {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSplatPosW;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSplatPosW = (modelMatrix * vec4(position, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSplatPosW;');
+  };
+  const priorHookRef = floorMat.onBeforeCompile;
+  floorMat.customProgramCacheKey = () => 'fixture-splat-v1';
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40, 1, 1), floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  scene.add(floor);
+
+  const matA = new THREE.MeshStandardMaterial({ color: 0x7f6a55, roughness: 0.8 });
+  for (let i = 0; i < 5; i++) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.4 + i * 0.2, 1.1), matA);
+    b.position.set(-4 + i * 2.0, 0.7 + i * 0.1, -2.5 + (i % 2) * 1.6);
+    b.rotation.y = i * 0.37;
+    scene.add(b);
+  }
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.8, 20, 14), new THREE.MeshStandardMaterial({ color: 0x9fb6d8, roughness: 0.25, metalness: 0.5 }));
+  orb.position.set(0.4, 0.9, 0.8);
+  scene.add(orb);
+  // 반투명 오버레이(스프라이트처럼 G-buffer 제외돼야 함)
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ color: 0xffaa55, transparent: true, opacity: 0.5, depthWrite: false }));
+  glow.position.set(0, 1.2, 0.5);
+  scene.add(glow);
+
+  const composer = new EffectComposer(renderer);
+  composer.setSize(320, 200);
+  composer.addPass(new RenderPass(scene, camera));
+  const adapter = createAstraGpuPasses(THREE, renderer, {
+    getTheme: () => 'crypt', isMobile: () => false, isLowEnd: () => false, canUseComposer: () => true,
+    getFloorMaterial: () => floorMat, getWorldScale: () => 1,
+    getVolumeLight: () => ({ x: 0.5, y: 1.6, z: 1.0 }),
+  }, { search: '?astra_gpu=1' });
+  const pass = adapter.createComposerPass();
+  check(!!pass, 'composer pass created');
+  composer.addPass(pass);
+  composer.addPass(new OutputPass());
+
+  // 마을 테마에서는 무개입(비활성) — 기존 따뜻한 톤 유지
+  check(adapter.prepare(scene, camera, 'village') === false, 'village theme inactive');
+  check(pass.enabled === false, 'pass disabled in village');
+  check(adapter.debug().periodic.patched === false, 'periodic not patched in village');
+
+  // 던전 3프레임 — 실제 G-buffer + AO/Volume/SSR + 합성 패스가 매 프레임 실행
+  for (let i = 0; i < 3; i++) {
+    const ok = adapter.prepare(scene, camera, 'crypt');
+    check(ok === true, 'prepare active frame ' + i);
+    check(pass.enabled === true, 'pass enabled frame ' + i);
+    composer.render();
+    check(gl.getError() === gl.NO_ERROR, 'no GL error frame ' + i);
+  }
+  const dbg = adapter.debug();
+  check(dbg.active === true, 'adapter active');
+  check(dbg.stats.activeFrames === 3, 'activeFrames=3');
+  check(dbg.stats.prepassRenders === 3, 'prepassRenders=3');
+  check(dbg.stats.aoRenders === 3, 'aoRenders=3');
+  check(dbg.stats.volumeRenders === 3, 'volumeRenders=3');
+  check(dbg.stats.compositeRenders === 3, 'compositeRenders=3');
+  check(dbg.sizes && dbg.sizes.gbuffer[0] === 160 && dbg.sizes.gbuffer[1] === 100, 'gbuffer half size 160x100');
+  check(dbg.sizes.low[0] === 80 && dbg.sizes.low[1] === 50, 'low size 80x50');
+  check(dbg.ssrAvailable === true, 'ssr RGBA32F available');
+  check(dbg.stats.ssrRenders === 3, 'ssrRenders=3');
+  check(dbg.periodic.patched === true, 'periodic floor patched');
+  check(floorMat.onBeforeCompile !== priorHookRef, 'periodic hook chained');
+  check(String(floorMat.customProgramCacheKey()).indexOf('astraPeriodic92') >= 0, 'periodic cache key');
+  check(floorMat.userData.astraPeriodicV92 && floorMat.userData.astraPeriodicV92.compiles >= 1, 'periodic compiled in real r169 shader');
+
+  // 실제 화면 픽셀이 검은 화면이 아님(중앙 1px + 사각 여러 점)
+  composer.render();
+  const px = new Uint8Array(4);
+  let nonBlack = 0;
+  for (const [x, y] of [[160, 150], [160, 100], [80, 120], [240, 120], [160, 40]]) {
+    gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    if (px[0] + px[1] + px[2] > 12) nonBlack += 1;
+  }
+  check(nonBlack >= 3, 'screen not black (' + nonBlack + '/5 sampled pixels lit)');
+  check(gl.getError() === gl.NO_ERROR, 'no GL error after composite');
+
+  // A/B — 같은 카메라·같은 프레임에서 베이스라인(패스 OFF)과 활성(패스 ON) 픽셀이 실제로 달라야 한다(죽은 패스 아님).
+  const snap = () => { const a = new Uint8Array(320 * 200 * 4); gl.readPixels(0, 0, 320, 200, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
+  adapter.prepare(scene, camera, 'village');
+  check(pass.enabled === false, 'AB baseline pass off');
+  composer.render();
+  check(gl.getError() === gl.NO_ERROR, 'AB baseline GL');
+  const basePx = snap();
+  check(adapter.prepare(scene, camera, 'crypt') === true, 'AB active prepare');
+  composer.render();
+  check(gl.getError() === gl.NO_ERROR, 'AB active GL');
+  const activePx = snap();
+  let diffPixels = 0, diffSum = 0;
+  for (let i = 0; i < basePx.length; i += 4) {
+    const d = Math.abs(basePx[i] - activePx[i]) + Math.abs(basePx[i + 1] - activePx[i + 1]) + Math.abs(basePx[i + 2] - activePx[i + 2]);
+    if (d > 0) { diffPixels += 1; diffSum += d; }
+  }
+  check(diffPixels > 500, 'AB pixels differ (' + diffPixels + ' px)');
+  check(diffSum / Math.max(1, diffPixels) < 180, 'AB change is subtle (avg ' + (diffSum / Math.max(1, diffPixels)).toFixed(1) + '/765)');
+
+  // 컨텍스트 손실 → 즉시 비활성, 복구 후 재활성
+  adapter.onContextLost();
+  check(adapter.debug().contextLost === true, 'contextLost flag');
+  check(adapter.prepare(scene, camera, 'crypt') === false, 'inactive while context lost');
+  adapter.onContextRestored();
+  check(adapter.debug().contextLost === false, 'context restored flag');
+  check(adapter.prepare(scene, camera, 'crypt') === true, 're-activated after context restore');
+  composer.render();
+  check(gl.getError() === gl.NO_ERROR, 'no GL error after context restore');
+
+  // 폴백: 모바일 지정 시 비활성 + 준비 호출이 예외 없이 false
+  const mobileAdapter = createAstraGpuPasses(THREE, renderer, {
+    getTheme: () => 'crypt', isMobile: () => true, isLowEnd: () => false, canUseComposer: () => true,
+    getFloorMaterial: () => floorMat, getWorldScale: () => 1, getVolumeLight: () => ({ x: 0, y: 1, z: 0 }),
+  }, { search: '?astra_gpu=1' });
+  check(mobileAdapter.prepare(scene, camera, 'crypt') === false, 'mobile fallback inactive');
+  check(mobileAdapter.debug().sizes === null, 'mobile allocates nothing');
+  mobileAdapter.dispose();
+
+  // dispose: 자원 해제 + 주기 후크 원복
+  const disp = adapter.dispose();
+  check(disp.disposed === true, 'dispose report');
+  check(adapter.debug().disposed === true, 'disposed flag');
+  check(floorMat.onBeforeCompile === priorHookRef, 'prior onBeforeCompile restored');
+  check(String(floorMat.customProgramCacheKey()) === 'fixture-splat-v1', 'prior cacheKey restored');
+  check(!floorMat.userData.astraPeriodicV92, 'periodic userData removed');
+  check(adapter.dispose().already === true, 'double dispose safe');
+
+  out.textContent = 'PASS ' + checks + ' checks; ' + gl.getParameter(gl.VERSION) + '; ssr=' + dbg.ssrAvailable;
+  window.__ASTRA92_FIXTURE__ = { ok: true, checks, debug: dbg };
+} catch (e) {
+  out.textContent = 'FAIL ' + (e && e.message || e) + (e && e.stack ? '\n' + e.stack : '');
+  window.__ASTRA92_FIXTURE__ = { ok: false, error: String(e && e.message || e) };
+}
+</script>
+</body>
+</html>

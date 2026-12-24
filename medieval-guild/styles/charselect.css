@@ -1,11 +1,12 @@
-/* charselect.css — Batch 5: 36초 자막 트레일러 모달 + 디아블로2 모닥불 캐릭터 선택 화면 */
+/* charselect.css — 첫 화면 v2: 36초 자막 트레일러 모달 + 4직업·성별 토글·대형 고해상도 일러스트 캐릭터 선택 */
 .cs-root{position:fixed; inset:0; z-index:58; overflow:hidden; background:#05070c; color:#e9dcc0; font-family:'Noto Serif KR',serif; user-select:none; -webkit-user-select:none; touch-action:manipulation; -webkit-tap-highlight-color:transparent;}
 .cs-root[hidden]{display:none;}
 .cs-canvas{position:absolute; inset:0; width:100%; height:100%; display:block;}
+.cs-canvas-fx{pointer-events:none; z-index:5;}
 .cs-top{position:absolute; left:0; right:0; top:0; display:flex; align-items:center; justify-content:space-between; padding:12px 20px; z-index:6; background:linear-gradient(180deg, rgba(4,6,12,.85), rgba(4,6,12,0));}
 .cs-brand{font-weight:800; letter-spacing:.22em; color:#f0c878; font-size:15px; text-shadow:0 0 18px rgba(240,160,60,.5);}
 .cs-brand span{font-size:11px; color:#b79866; margin-left:8px; letter-spacing:.08em;}
-.cs-link{background:rgba(12,14,22,.72); color:#e8d2a0; border:1px solid #6a5a3a; border-radius:4px; padding:6px 12px; font:600 12px 'Noto Sans KR',sans-serif; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent;}
+.cs-link{background:rgba(12,14,22,.72); color:#e8d2a0; border:1px solid #6a5a3a; border-radius:4px; padding:6px 12px; font:600 12px 'Noto Sans KR',sans-serif; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; transition:border-color .16s, color .16s;}
 .cs-link:hover{border-color:#e0b354; color:#ffe6b0;}
 /* 분기(이어하기 / 새 캐릭터) */
 .cs-branch{position:absolute; inset:0; z-index:4; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; background:radial-gradient(ellipse at 50% 62%, rgba(60,24,8,.42), rgba(3,4,8,.78) 70%);}
@@ -18,27 +19,63 @@
 .cs-big small{display:block; font:500 10.5px 'Noto Sans KR',sans-serif; color:#c9a878; margin-top:4px; pointer-events:none;}
 .cs-big > *{pointer-events:none;}
 .cs-big:active{transform:translateY(1px);}
-/* 선택 화면 */
-.cs-select{position:absolute; inset:0; z-index:4; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; padding:54px 16px 18px; gap:10px;}
+
+/* ── 선택 화면 v2: 좌측 직업 4종 · 중앙 대형 일러스트 · 우측 성별 토글/이름/모험 시작 ── */
+.cs-select{position:absolute; inset:0; z-index:4; display:grid; grid-template-columns:minmax(150px,218px) minmax(0,1fr) minmax(200px,296px); grid-template-rows:minmax(0,1fr); align-items:stretch; gap:clamp(8px,1.4vw,22px); padding:clamp(44px,7vh,64px) clamp(12px,2vw,28px) clamp(10px,2vh,20px);}
 .cs-select[hidden]{display:none;}
-.cs-stage{position:relative; flex:1; width:min(1180px,96vw); display:flex; align-items:flex-end; justify-content:center; gap:clamp(0px,0.6vw,10px); pointer-events:none;}
-.cs-sprite{position:relative; flex:0 0 auto; width:clamp(74px,8.2vw,128px); height:clamp(128px,24vh,250px); padding:0; border:0; background:none; cursor:pointer; pointer-events:auto; touch-action:manipulation; -webkit-tap-highlight-color:transparent; transition:transform .18s ease, filter .18s ease, width .18s ease; filter:drop-shadow(0 8px 8px rgba(0,0,0,.65)) brightness(.72) saturate(.9); transform-origin:50% 100%;}
-.cs-sprite > *{pointer-events:none;}
-.cs-sprite img{width:100%; height:100%; object-fit:contain; object-position:50% 100%; display:block; pointer-events:none; image-rendering:auto;}
-.cs-sprite-tag{position:absolute; left:50%; bottom:-2px; transform:translateX(-50%); padding:2px 7px; border-radius:10px; background:rgba(8,8,12,.82); border:1px solid #5a4a2a; color:#d9c398; font:600 10px 'Noto Sans KR',sans-serif; white-space:nowrap; pointer-events:none;}
-.cs-sprite:hover{filter:drop-shadow(0 8px 10px rgba(0,0,0,.7)) brightness(.92); transform:translateY(-6px) scale(1.04);}
-.cs-sprite.is-selected{width:clamp(110px,13vw,196px); height:clamp(172px,31vh,320px); z-index:3; filter:drop-shadow(0 0 18px rgba(255,150,50,.75)) brightness(1.08); transform:translateY(6px) scale(1.06);}
-.cs-sprite.is-selected .cs-sprite-tag{border-color:#e0b354; color:#ffe6b0; background:rgba(48,22,8,.9); font-size:11px;}
-.cs-sprite.is-selected::after{content:''; position:absolute; left:50%; bottom:-4px; width:82%; height:18px; transform:translateX(-50%); border-radius:50%; background:radial-gradient(ellipse, rgba(255,150,50,.55), rgba(255,120,30,0) 70%); pointer-events:none;}
-.cs-panel{position:relative; z-index:5; width:min(760px,94vw); display:grid; grid-template-columns:1fr auto; grid-template-areas:"name name" "desc start" "input start"; gap:4px 14px; align-items:center; padding:10px 16px; border:1px solid #5a4a2e; border-radius:8px; background:linear-gradient(180deg, rgba(16,14,18,.9), rgba(8,8,12,.92)); box-shadow:0 10px 30px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,220,160,.08);}
-.cs-hero-name{grid-area:name; font-weight:800; font-size:15px; color:#ffe2a8; letter-spacing:.02em;}
-.cs-hero-desc{grid-area:desc; font:500 11px/1.4 'Noto Sans KR',sans-serif; color:#b9a888;}
-.cs-name-lbl{grid-area:input; display:flex; align-items:center; gap:8px; font:600 11px 'Noto Sans KR',sans-serif; color:#d0b98a;}
-.cs-name-lbl input{flex:1; min-width:120px; max-width:220px; padding:6px 10px; border-radius:4px; border:1px solid #6a5a3a; background:#0c0c12; color:#ffe9c0; font:700 14px 'Noto Serif KR',serif; outline:none;}
+
+/* 직업 레일 */
+.cs-rail{align-self:center; display:flex; flex-direction:column; gap:clamp(6px,1.1vh,12px); min-height:0; min-width:0;}
+.cs-rail-cap{font:700 10px 'Noto Sans KR',sans-serif; letter-spacing:.32em; color:#b79866; margin:0 0 2px 3px; text-transform:uppercase;}
+.cs-class{display:flex; align-items:center; gap:clamp(7px,0.9vw,12px); width:100%; padding:clamp(8px,1.5vh,14px) clamp(8px,0.9vw,13px); border:1px solid rgba(122,100,62,.55); border-radius:6px; background:linear-gradient(180deg, rgba(24,19,15,.86), rgba(10,9,8,.9)); color:#d9c398; cursor:pointer; text-align:left; touch-action:manipulation; -webkit-tap-highlight-color:transparent; box-shadow:inset 0 1px 0 rgba(255,220,160,.05), 0 4px 14px rgba(0,0,0,.35); transition:border-color .18s ease, background .18s ease, transform .18s ease, box-shadow .18s ease, color .18s ease;}
+.cs-class > *{pointer-events:none;}
+.cs-class:hover{border-color:#c9a25a; color:#ffe6b0; transform:translateX(2px);}
+.cs-class:active{transform:translateX(2px) translateY(1px);}
+.cs-class.is-on{border-color:#e0b354; background:linear-gradient(100deg, rgba(128,54,18,.94), rgba(52,24,10,.94) 62%, rgba(18,12,8,.92)); color:#fff0d0; box-shadow:0 0 22px rgba(255,130,40,.26), inset 0 1px 0 rgba(255,220,170,.25), inset 0 0 0 1px rgba(255,200,120,.12); transform:translateX(4px);}
+.cs-class-ico{flex:0 0 auto; width:1.5em; text-align:center; font-size:clamp(16px,2.1vh,22px); line-height:1; filter:drop-shadow(0 0 6px rgba(255,150,60,.35));}
+.cs-class-body{display:flex; flex-direction:column; min-width:0;}
+.cs-class-body b{font:800 clamp(13px,1.75vh,17px) 'Noto Serif KR',serif; letter-spacing:.06em; white-space:nowrap;}
+.cs-class-body small{font:500 clamp(9px,1.15vh,11px) 'Noto Sans KR',sans-serif; color:#a8946f; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.cs-class.is-on .cs-class-body small{color:#e6c690;}
+
+/* 중앙 대형 캐릭터 스테이지 */
+.cs-stage{position:relative; min-width:0; min-height:0; display:flex; align-items:center; justify-content:center; pointer-events:none;}
+.cs-hero-arch{position:relative; height:min(100%,820px); aspect-ratio:9 / 16; max-width:100%; border-radius:50% 50% 8px 8px / 20% 20% 8px 8px; overflow:hidden; border:1px solid rgba(201,164,76,.55); background:#0a0908; box-shadow:0 0 0 1px #0a0705, 0 0 48px rgba(255,140,50,.22), 0 26px 60px rgba(0,0,0,.75); isolation:isolate;}
+.cs-hero-arch::after{content:''; position:absolute; inset:0; pointer-events:none; border-radius:inherit; box-shadow:inset 0 0 64px rgba(0,0,0,.55), inset 0 -44px 54px rgba(5,4,4,.5);}
+.cs-hero-breath{position:absolute; inset:0; animation:cs-breathe 5.2s ease-in-out infinite; will-change:transform;}
+.cs-hero-img{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 18%; display:block; opacity:0; transform:scale(1.045); transition:opacity .5s ease, transform .7s cubic-bezier(.2,.7,.2,1); pointer-events:none; user-select:none; -webkit-user-drag:none;}
+.cs-hero-img.is-on{opacity:1; transform:scale(1);}
+/* 초기 화면 신규 일러스트 실패·지연 시에만 보이는 기존 sprite 대체 이미지 */
+.cs-hero-fallback{object-fit:contain; object-position:50% 100%;}
+/* 화로 림라이트 — 아래·옆에서 번지는 따뜻한 빛의 미세한 깜빡임 */
+.cs-hero-rim{position:absolute; inset:0; pointer-events:none; mix-blend-mode:screen; background:
+  radial-gradient(ellipse 88% 58% at 50% 108%, rgba(255,150,60,.56), rgba(255,110,30,.16) 46%, rgba(255,110,30,0) 72%),
+  radial-gradient(ellipse 42% 56% at 102% 62%, rgba(255,124,44,.30), rgba(255,124,44,0) 70%),
+  radial-gradient(ellipse 42% 56% at -2% 70%, rgba(255,132,50,.22), rgba(255,132,50,0) 70%);
+  opacity:.85; animation:cs-rim 3.8s ease-in-out infinite;}
+@keyframes cs-rim{0%,100%{opacity:.7; filter:brightness(.94);} 22%{opacity:.98; filter:brightness(1.08);} 47%{opacity:.76; filter:brightness(.98);} 71%{opacity:1; filter:brightness(1.12);}}
+@keyframes cs-breathe{0%,100%{transform:translateY(0) scale(1);} 50%{transform:translateY(-5px) scale(1.012);}}
+.cs-hero-plate{position:absolute; left:50%; bottom:clamp(8px,2vh,18px); transform:translateX(-50%); display:flex; align-items:center; gap:8px; padding:clamp(4px,0.8vh,7px) clamp(10px,1.2vw,16px); border:1px solid rgba(224,179,84,.72); border-radius:4px; background:linear-gradient(180deg, rgba(22,14,8,.84), rgba(8,6,5,.86)); box-shadow:0 6px 18px rgba(0,0,0,.6), 0 0 18px rgba(255,140,50,.2); white-space:nowrap; z-index:2;}
+.cs-hero-plate b{font:800 clamp(12px,1.7vh,16px) 'Noto Serif KR',serif; color:#ffe2a8; letter-spacing:.08em;}
+.cs-hero-plate i{font:600 clamp(10px,1.3vh,12px) 'Noto Sans KR',sans-serif; font-style:normal; color:#c9ad7e; padding-left:8px; border-left:1px solid rgba(201,164,76,.4);}
+
+/* 우측 패널 — 성별 토글 · 이름 · 모험 시작 */
+.cs-panel{align-self:center; position:relative; z-index:5; display:flex; flex-direction:column; gap:clamp(8px,1.4vh,14px); padding:clamp(12px,2vh,20px) clamp(12px,1.3vw,18px); border:1px solid rgba(122,100,62,.62); border-radius:8px; background:linear-gradient(180deg, rgba(19,16,13,.9), rgba(8,7,7,.93)); box-shadow:0 12px 34px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,220,160,.08);}
+.cs-hero-name{font-weight:800; font-size:clamp(14px,1.9vh,19px); line-height:1.25; color:#ffe2a8; letter-spacing:.02em; text-shadow:0 0 14px rgba(240,160,60,.3);}
+.cs-hero-desc{font:500 clamp(10.5px,1.4vh,12.5px)/1.55 'Noto Sans KR',sans-serif; color:#b9a888; min-height:2.8em;}
+.cs-gender{display:flex; align-items:center; gap:6px;}
+.cs-gender-cap{font:700 10px 'Noto Sans KR',sans-serif; letter-spacing:.22em; color:#b79866; margin-right:2px; white-space:nowrap;}
+.cs-gbtn{flex:1; min-width:0; padding:clamp(7px,1.2vh,10px) 6px; border-radius:6px; border:1px solid rgba(122,100,62,.6); background:linear-gradient(180deg, rgba(28,22,17,.92), rgba(12,10,8,.92)); color:#cbb389; font:700 clamp(11px,1.5vh,14px) 'Noto Sans KR',sans-serif; white-space:nowrap; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; transition:border-color .16s ease, background .16s ease, color .16s ease, box-shadow .16s ease;}
+.cs-gbtn:hover{border-color:#c9a25a; color:#ffe6b0;}
+.cs-gbtn.is-on{border-color:#e0b354; background:linear-gradient(180deg,#8a3a1a,#3a1408); color:#fff0d0; box-shadow:0 0 16px rgba(255,130,40,.3), inset 0 1px 0 rgba(255,220,170,.25);}
+.cs-name-lbl{display:flex; flex-direction:column; gap:5px; font:600 11px 'Noto Sans KR',sans-serif; color:#d0b98a;}
+.cs-name-lbl input{width:100%; min-width:0; padding:clamp(7px,1.1vh,10px) 10px; border-radius:4px; border:1px solid #6a5a3a; background:#0c0c12; color:#ffe9c0; font:700 clamp(13px,1.7vh,15px) 'Noto Serif KR',serif; outline:none; box-sizing:border-box;}
 .cs-name-lbl input:focus{border-color:#e0b354; box-shadow:0 0 0 2px rgba(224,179,84,.2);}
-.cs-start{grid-area:start; padding:12px 22px; border-radius:6px; border:2px solid #e0b354; background:radial-gradient(circle at 38% 28%, #b8481e, #5a1c0c 52%, #2a0c04); color:#fff0d0; font:800 17px 'Noto Serif KR',serif; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; box-shadow:0 0 22px rgba(255,130,40,.32), inset 0 1px 0 rgba(255,220,170,.25);}
+.cs-start{width:100%; padding:clamp(11px,1.9vh,16px) 18px; border-radius:6px; border:2px solid #e0b354; background:radial-gradient(circle at 38% 28%, #b8481e, #5a1c0c 52%, #2a0c04); color:#fff0d0; font:800 clamp(15px,2.1vh,18px) 'Noto Serif KR',serif; letter-spacing:.04em; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; box-shadow:0 0 22px rgba(255,130,40,.32), inset 0 1px 0 rgba(255,220,170,.25); transition:box-shadow .16s ease, transform .12s ease;}
 .cs-start > *{pointer-events:none;}
+.cs-start:hover{box-shadow:0 0 30px rgba(255,140,50,.48), inset 0 1px 0 rgba(255,220,170,.3);}
 .cs-start:active{transform:translateY(1px);}
+
 /* 트레일러 모달 */
 .cs-trailer{position:fixed; inset:0; z-index:90; display:flex; align-items:center; justify-content:center; background:rgba(2,3,6,.94); padding:12px;}
 .cs-trailer[hidden]{display:none;}
@@ -50,17 +87,39 @@
 .cs-tbtn > *{pointer-events:none;}
 .cs-link > *{pointer-events:none;}
 .cs-tbtn.primary{border-color:#e0b354; background:linear-gradient(180deg,#8a3a1a,#3a1408); color:#fff0d0;}
-/* 모바일 가로(짧은 높이) */
+
+/* 모바일 가로(짧은 높이) — 좌측 직업 레일 + 중앙 일러스트 + 우측 토글/시작을 한 화면에 */
 @media (max-height:520px), (max-width:860px){
-  .cs-top{padding:6px 12px;} .cs-brand{font-size:12px;}
-  .cs-select{padding:38px 10px 8px; gap:4px;}
-  .cs-sprite{width:clamp(56px,7vw,90px); height:clamp(96px,25vh,168px);}
-  .cs-sprite.is-selected{width:clamp(86px,10.5vw,136px); height:clamp(136px,34vh,230px);}
-  .cs-sprite-tag{font-size:8.5px; padding:1px 5px;}
-  .cs-sprite.is-selected .cs-sprite-tag{font-size:9px;}
-  .cs-panel{padding:6px 10px; gap:2px 10px;}
-  .cs-hero-name{font-size:12px;} .cs-hero-desc{font-size:9.5px;}
-  .cs-name-lbl{font-size:9.5px; gap:5px;} .cs-name-lbl input{padding:4px 8px; font-size:12px; max-width:150px;}
-  .cs-start{padding:8px 16px; font-size:14px;}
+  .cs-top{padding:5px 10px;} .cs-brand{font-size:11px;} .cs-brand span{font-size:9px; margin-left:5px;}
+  .cs-link{padding:4px 9px; font-size:10.5px;}
+  .cs-select{grid-template-columns:92px minmax(0,1fr) minmax(160px,174px); gap:8px; padding:30px 8px 6px;}
+  .cs-rail{gap:4px;} .cs-rail-cap{display:none;}
+  .cs-class{padding:5px 6px; gap:5px; border-radius:4px;}
+  .cs-class-ico{font-size:13px; width:1.15em;}
+  .cs-class-body b{font-size:11px; letter-spacing:.02em;} .cs-class-body small{display:none;}
+  .cs-class.is-on{transform:translateX(2px);}
+  .cs-hero-arch{height:min(100%,352px); border-radius:50% 50% 5px 5px / 16% 16% 5px 5px;}
+  .cs-hero-plate{bottom:5px; gap:5px; padding:2px 8px;} .cs-hero-plate b{font-size:10px;} .cs-hero-plate i{font-size:9px; padding-left:5px;}
+  .cs-panel{padding:7px 8px; gap:5px; border-radius:6px;}
+  .cs-hero-name{font-size:11px;} .cs-hero-desc{font-size:8.6px; line-height:1.38; min-height:0;}
+  .cs-gender{gap:4px;} .cs-gender-cap{display:none;}
+  .cs-gbtn{padding:5px 3px; font-size:10px;} .cs-name-lbl{flex-direction:row; align-items:center; gap:4px; font-size:8.6px; white-space:nowrap;}
+  .cs-name-lbl input{flex:1; padding:4px 6px; font-size:11px;}
+  .cs-start{padding:7px 8px; font-size:12px; border-width:1px;}
   .cs-branch h1{font-size:22px;} .cs-big{padding:10px 18px; font-size:14px; min-width:170px;}
+}
+/* 세로 화면(비상용) */
+@media (orientation:portrait) and (max-width:700px){
+  .cs-select{grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto; padding-top:46px; gap:8px;}
+  .cs-rail{flex-direction:row; justify-content:center; order:1;} .cs-rail-cap{display:none;}
+  .cs-class{flex:1; justify-content:center; padding:6px 4px;} .cs-class-ico{width:auto;} .cs-class-body small{display:none;}
+  .cs-stage{order:2;} .cs-hero-arch{height:100%; max-height:54vh;}
+  .cs-panel{order:3;}
+}
+/* 모션 최소화 선호 존중 — 호흡·림라이트 깜빡임·전환 정지 */
+@media (prefers-reduced-motion: reduce){
+  .cs-hero-breath, .cs-hero-rim{animation:none;}
+  .cs-hero-rim{opacity:.85;}
+  .cs-hero-img, .cs-class, .cs-gbtn, .cs-start, .cs-link{transition:none;}
+  .cs-hero-img{transform:none;} .cs-hero-img.is-on{transform:none;}
 }

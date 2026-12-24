@@ -60,8 +60,8 @@ def run(mode, shot=True):
           const ts=document.getElementById('trailerSkip'); if(ts && ts.offsetParent){ ts.click(); return; }
           const tm=document.getElementById('trailerModal'); if(tm && !tm.hidden){ tm.hidden=true; }
           const cont=document.getElementById('csContinue'); if(cont && cont.offsetParent){ cont.click(); return; }
-          const sp=document.querySelector('.cs-sprite[data-class=warrior][data-gender=M]'); const st=document.getElementById('csStart');
-          if(sp && st && sp.offsetParent){ sp.click(); const i=document.getElementById('csNameInput'); if(i){ i.value='아셀'; i.dispatchEvent(new Event('input',{bubbles:true})); } st.click(); }
+          const sp=document.querySelector('.cs-class[data-class=warrior]'); const gb=document.querySelector('.cs-gbtn[data-gender=M]'); const st=document.getElementById('csStart');
+          if(sp && st && sp.offsetParent){ sp.click(); if(gb) gb.click(); const i=document.getElementById('csNameInput'); if(i){ i.value='아셀'; i.dispatchEvent(new Event('input',{bubbles:true})); } st.click(); }
         }catch(e){} }, 250); }""")
         pg.wait_for_function("window.__SW.state.phase === 'DUNGEON'", timeout=200000, polling=250)
         print(f'[{time.time()-t0:5.1f}] dungeon', flush=True)

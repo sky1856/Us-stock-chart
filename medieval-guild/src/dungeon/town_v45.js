@@ -1195,25 +1195,25 @@ export function createLargeTown(opts = {}) {
     return hg;
   }
 
-  // 아치형 문 테두리 — 문 위 반원 반링 목재 부재
+  // 아치형 문 테두리 — 문 위 반원 반링 목재 부재 (v92: 반원 곡선 curveSegments 10 → 28 스무스)
   function G_archDoorGeo(cx, y, z, rOut, rIn, thick) {
     const shape = new THREE.Shape();
     shape.absarc(0, 0, rOut, 0, Math.PI, false);
     shape.absarc(0, 0, rIn, Math.PI, 0, true);
     shape.closePath();
-    const g = new THREE.ExtrudeGeometry(shape, { depth: thick, steps: 1, bevelEnabled: false, curveSegments: 10 });
+    const g = new THREE.ExtrudeGeometry(shape, { depth: thick, steps: 1, bevelEnabled: false, curveSegments: 28 });
     g.translate(cx, y, z - thick / 2);
     const uv = g.attributes.uv;
     if (uv) for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.7, uv.getY(i) * 0.7);
     return g;
   }
-  // 아치 꼭대기 반원 판재
+  // 아치 꼭대기 반원 판재 (v92: 반원 곡선 28분할)
   function G_halfDiscGeo(cx, y, z, r, thick) {
     const shape = new THREE.Shape();
     shape.absarc(0, 0, r, 0, Math.PI, false);
     shape.lineTo(-r, 0);
     shape.closePath();
-    const g = new THREE.ExtrudeGeometry(shape, { depth: thick, steps: 1, bevelEnabled: false, curveSegments: 10 });
+    const g = new THREE.ExtrudeGeometry(shape, { depth: thick, steps: 1, bevelEnabled: false, curveSegments: 28 });
     g.translate(cx, y, z - thick / 2);
     const uv = g.attributes.uv;
     if (uv) for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.7, uv.getY(i) * 0.7);
@@ -1229,23 +1229,25 @@ export function createLargeTown(opts = {}) {
     const wg = new THREE.Group(); wg.name = 'TownV48_Well'; wg.position.set(WX, 0, WZ); group.add(wg); wellGroup = wg;
     const pa = new PartAssembler(M);
     // 원형 기단 2단 + 둥근 석조 물그릇(안팎 프로파일) — 회청색 화강암 톤
-    pa.add('stoneCoolDark', place(G_cyl(1.30, 1.40, 0.16, 20, { tile: tt('stoneCoolDark') }), 0, 0.08, 0), '분수 기단 원판');
-    pa.add('stoneCool', place(G_cyl(1.14, 1.22, 0.10, 20, { tile: tt('stoneCool') }), 0, 0.21, 0), '분수 하단 받침');
+    // v92 아트 디렉션 — 원형 분수는 40각 스무스 원으로: G_loft n:20 은 분할 수가 아니라 초타원 지수(n=2가 진짜 원)라
+    //   물그릇이 모서리 있는 사각형에 가깝게 보였다 → n:2 + 40분할. 상단 석재 단차(0.90→0.98 테두리 띠)의 필요한 각은 프로파일 그대로 유지.
+    pa.add('stoneCoolDark', place(G_cyl(1.30, 1.40, 0.16, 40, { tile: tt('stoneCoolDark'), keepRes: true }), 0, 0.08, 0), '분수 기단 원판');
+    pa.add('stoneCool', place(G_cyl(1.14, 1.22, 0.10, 40, { tile: tt('stoneCool'), keepRes: true }), 0, 0.21, 0), '분수 하단 받침');
     const basin = G_loft([
-      { y: 0.26, rx: 1.14, rz: 1.14, n: 20 }, { y: 0.40, rx: 1.12, rz: 1.12, n: 20 }, { y: 0.78, rx: 1.08, rz: 1.08, n: 20 },
-      { y: 0.90, rx: 1.15, rz: 1.15, n: 20 }, { y: 0.98, rx: 1.06, rz: 1.06, n: 20 }, { y: 0.98, rx: 0.88, rz: 0.88, n: 20 },
-      { y: 0.88, rx: 0.88, rz: 0.88, n: 20 }, { y: 0.34, rx: 0.90, rz: 0.90, n: 20 }, { y: 0.26, rx: 0.94, rz: 0.94, n: 20 }
-    ], 20, { uTile: 4.4, vTile: 1.1, keepRes: true });
+      { y: 0.26, rx: 1.14, rz: 1.14, n: 2 }, { y: 0.40, rx: 1.12, rz: 1.12, n: 2 }, { y: 0.78, rx: 1.08, rz: 1.08, n: 2 },
+      { y: 0.90, rx: 1.15, rz: 1.15, n: 2 }, { y: 0.98, rx: 1.06, rz: 1.06, n: 2 }, { y: 0.98, rx: 0.88, rz: 0.88, n: 2 },
+      { y: 0.88, rx: 0.88, rz: 0.88, n: 2 }, { y: 0.34, rx: 0.90, rz: 0.90, n: 2 }, { y: 0.26, rx: 0.94, rz: 0.94, n: 2 }
+    ], 40, { uTile: 4.4, vTile: 1.1, keepRes: true });
     pa.add('stoneCool', basin, '분수 원형 물그릇');
-    pa.add('stoneCoolDark', place(G_torus(1.11, 0.055, 6, 30), 0, 0.94, 0, Math.PI / 2), '분수 테두리 띠');
-    // 기둥 받침 + 2단 중앙 기둥 + 작은 윗그릇 + 꼭지
-    pa.add('stoneCoolDark', place(G_cyl(0.30, 0.38, 0.34, 12, { tile: tt('stoneCoolDark') }), 0, 0.50, 0), '분수 중앙 받침');
-    pa.add('stoneCool', place(G_cyl(0.16, 0.22, 0.98, 10, { tile: tt('stoneCool') }), 0, 1.12, 0), '분수 중앙 기둥');
-    const bowl = G_lathe([[0.12, 0], [0.36, 0.07], [0.52, 0.20], [0.50, 0.26], [0.42, 0.25], [0.30, 0.15], [0.14, 0.08]], 14, { uTile: 2.6, vTile: 0.7, keepRes: true });
+    pa.add('stoneCoolDark', place(G_torus(1.11, 0.055, 8, 48), 0, 0.94, 0, Math.PI / 2), '분수 테두리 띠');
+    // 기둥 받침 + 2단 중앙 기둥 + 작은 윗그릇 + 꼭지 — 원형 곡면 20~24각 스무스
+    pa.add('stoneCoolDark', place(G_cyl(0.30, 0.38, 0.34, 24, { tile: tt('stoneCoolDark'), keepRes: true }), 0, 0.50, 0), '분수 중앙 받침');
+    pa.add('stoneCool', place(G_cyl(0.16, 0.22, 0.98, 20, { tile: tt('stoneCool'), keepRes: true }), 0, 1.12, 0), '분수 중앙 기둥');
+    const bowl = G_lathe([[0.12, 0], [0.36, 0.07], [0.52, 0.20], [0.50, 0.26], [0.42, 0.25], [0.30, 0.15], [0.14, 0.08]], 24, { uTile: 2.6, vTile: 0.7, keepRes: true });
     pa.add('stoneCool', place(bowl, 0, 1.58, 0), '분수 윗그릇');
-    pa.add('stoneCoolDark', place(G_torus(0.50, 0.03, 5, 22), 0, 1.84, 0, Math.PI / 2), '윗그릇 테두리');
-    pa.add('stoneCool', place(G_lathe([[0.06, 0], [0.09, 0.16], [0.05, 0.34], [0.02, 0.44]], 8, { tile: 1.2, keepRes: true }), 0, 1.82, 0), '분수 꼭지');
-    pa.add('brass', place(G_sphere(0.07, 8, 6), 0, 2.30, 0), '분수 꼭지 구슬');
+    pa.add('stoneCoolDark', place(G_torus(0.50, 0.03, 6, 36), 0, 1.84, 0, Math.PI / 2), '윗그릇 테두리');
+    pa.add('stoneCool', place(G_lathe([[0.06, 0], [0.09, 0.16], [0.05, 0.34], [0.02, 0.44]], 16, { tile: 1.2, keepRes: true }), 0, 1.82, 0), '분수 꼭지');
+    pa.add('brass', place(G_sphere(0.07, 12, 8), 0, 2.30, 0), '분수 꼭지 구슬');
     // 물고이는 소형 멍에 물통 장식 2개(분수 옆 돌 확성)
     for (const a of [0.9, 2.4]) {
       const bx = Math.cos(a) * 1.48, bz = Math.sin(a) * 1.48;
@@ -1253,13 +1255,13 @@ export function createLargeTown(opts = {}) {
     }
     buildInto(pa, wg, 'TownFountain');
     // 물표면(아래 그릇 + 윗그릇)
-    const water = new THREE.Mesh(G_disc(0.91, 26), M.water);
+    const water = new THREE.Mesh(G_disc(0.91, 44), M.water);
     water.rotation.x = -Math.PI / 2; water.position.y = 0.80; water.name = 'TownV48_FountainWater'; wg.add(water);
-    const water2 = new THREE.Mesh(G_disc(0.43, 20), M.water);
+    const water2 = new THREE.Mesh(G_disc(0.43, 36), M.water);
     water2.rotation.x = -Math.PI / 2; water2.position.y = 1.835; water2.name = 'TownV48_FountainWaterTop'; wg.add(water2);
     // 물줄기 — 가는 푸른빛 원뿔 2겹 + 글로우
     const jetMat = ownBasic({ name: 'v48_fountainJet', color: 0xaadcff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-    const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.11, 0.62, 8, 1, true), jetMat); jet.position.set(0, 2.02, 0); wg.add(jet);
+    const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.11, 0.62, 16, 1, true), jetMat); jet.position.set(0, 2.02, 0); wg.add(jet);
     const jetTex = ownedCanvasTexture(radialGlowCanvas(128), true);
     const jetGlow = new THREE.Sprite(ownSpriteMat({ name: 'v48_fountainGlow', map: jetTex, color: 0x9fd2ff, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     jetGlow.position.set(0, 1.92, 0); jetGlow.scale.set(1.15, 1.15, 1); jetGlow.renderOrder = 8; wg.add(jetGlow);
@@ -1271,19 +1273,20 @@ export function createLargeTown(opts = {}) {
     const lp = LAY.lamps[i];
     const lg = new THREE.Group(); lg.name = 'TownV48_Lamp_' + i; lg.position.set(lp.x, 0, lp.z); group.add(lg);
     const pa = new PartAssembler(M);
-    pa.add('rubbleDark', place(G_cyl(0.24, 0.34, 0.34, 8, { tile: tt('rubbleDark') }), 0, 0.17, 0), '가로등 돌 받침');
-    pa.add('iron', place(G_cyl(0.05, 0.09, 3.15, 8, { tile: tt('iron'), keepRes: true }), 0, 1.9, 0), '가로등 철제 기둥');
+    // v92 — 가로등 원형 부재 스무스(석 받침 16 · 철제 기둥 16 · 호박 등 유리 10각). 사각 등갓 판·가로대 목재의 각은 유지.
+    pa.add('rubbleDark', place(G_cyl(0.24, 0.34, 0.34, 16, { tile: tt('rubbleDark') }), 0, 0.17, 0), '가로등 돌 받침');
+    pa.add('iron', place(G_cyl(0.05, 0.09, 3.15, 16, { tile: tt('iron'), keepRes: true }), 0, 1.9, 0), '가로등 철제 기둥');
     pa.add('iron', place(G_torus(0.095, 0.026, 6, 14), 0, 0.72, 0, Math.PI / 2), '가로등 밑 장식 띠');
     pa.add('iron', place(G_torus(0.07, 0.022, 6, 14), 0, 2.55, 0, Math.PI / 2), '가로등 중간 장식 띠');
     // 목재 가로대 + 철제 아암(시안의 나무대 위 난로등)
     pa.add('beam', place(G_box(0.10, 0.10, 0.86, { tile: tt('beam', 1.1) }), 0, 3.34, 0.38), '가로등 가로대');
     pa.add('beam', place(G_box(0.09, 0.46, 0.09, { tile: tt('beam', 1.1) }), 0, 3.14, 0.10, -0.62), '가로등 버팀대');
     pa.add('ironDark', place(G_box(0.22, 0.06, 0.22, { tile: tt('ironDark') }), 0, 3.27, 0.72), '가로등 등갓 밑판');
-    pa.add('lampGlass', place(G_cyl(0.13, 0.155, 0.32, 6, { tile: 0.3 }), 0, 3.06, 0.72), '가로등 호박 등 유리');
-    pa.add('lampCore', place(G_cyl(0.045, 0.06, 0.17, 5, { tile: 0.2 }), 0, 3.05, 0.72), '가로등 불꽃 심지');
-    pa.add('ironDark', place(G_coneUp(0.21, 0.18, 6), 0, 3.31, 0.72), '가로등 등갓 꼭지');
-    pa.add('iron', place(G_cyl(0.03, 0.06, 0.20, 6, { tile: tt('iron') }), 0, 3.48, 0), '가로등 꼭대기 장식');
-    pa.add('brass', place(G_sphere(0.05, 8, 6), 0, 3.62, 0), '가로등 꼭대기 구슬');
+    pa.add('lampGlass', place(G_cyl(0.13, 0.155, 0.32, 10, { tile: 0.3 }), 0, 3.06, 0.72), '가로등 호박 등 유리');
+    pa.add('lampCore', place(G_cyl(0.045, 0.06, 0.17, 8, { tile: 0.2 }), 0, 3.05, 0.72), '가로등 불꽃 심지');
+    pa.add('ironDark', place(G_coneUp(0.21, 0.18, 10), 0, 3.31, 0.72), '가로등 등갓 꼭지');
+    pa.add('iron', place(G_cyl(0.03, 0.06, 0.20, 10, { tile: tt('iron') }), 0, 3.48, 0), '가로등 꼭대기 장식');
+    pa.add('brass', place(G_sphere(0.05, 10, 8), 0, 3.62, 0), '가로등 꼭대기 구슬');
     buildInto(pa, lg, 'TownLamp' + i);
     const gs = new THREE.Sprite(glowWarmMat); gs.position.set(0, 3.06, 0.72); gs.scale.set(1.15, 1.15, 1); gs.renderOrder = 9; gs.name = 'TownLampGlow_' + i; lg.add(gs);
     windowSprites.push({ spr: gs, baseScale: 1.15, ph: i * 1.37 });
@@ -1299,18 +1302,18 @@ export function createLargeTown(opts = {}) {
     const cg = new THREE.Group(); cg.name = 'TownV48_Camp'; cg.position.set(CX, 0, CZ); group.add(cg);
     const pa = new PartAssembler(M);
     const rng = rng32(0xca45);
-    // 모닥불(원점) — 돌 고리·재받이·장작·숯
+    // 모닥불(원점) — 돌 고리·재받이·장작·숯 (v92: 모닥불 돌 고리 입자는 세부도 1로 둥근 조약돌 실루엣, 재받이 원반 24각)
     const stones = [];
-    for (let i = 0; i < 10; i++) { const a = i / 10 * TAU + rng() * 0.2; const s = G_ico(0.11 + rng() * 0.05, 0); s.scale(1.35, 0.8, 1.0); place(s, Math.cos(a) * 0.52, 0.08, Math.sin(a) * 0.52, rng(), a, rng()); stones.push(s); }
+    for (let i = 0; i < 10; i++) { const a = i / 10 * TAU + rng() * 0.2; const s = G_ico(0.11 + rng() * 0.05, 1); s.scale(1.35, 0.8, 1.0); place(s, Math.cos(a) * 0.52, 0.08, Math.sin(a) * 0.52, rng(), a, rng()); stones.push(s); }
     pa.add('rubbleDark', mergeGeos(stones), '모닥불 돌 고리');
-    pa.add('ironDark', place(G_cyl(0.44, 0.48, 0.04, 12, { tile: tt('ironDark') }), 0, 0.024, 0), '모닥불 재받이');
-    for (let k = 0; k < 4; k++) { const lg = G_cyl(0.055, 0.065, 0.78, 9, { tile: tt('planksDark'), keepRes: true }); lg.rotateZ(Math.PI / 2 - 0.2); lg.rotateY(k * Math.PI / 4 + 0.3); place(lg, 0, 0.14 + (k % 2 ? 0.06 : 0), 0); pa.add('planksDark', lg, '모닥불 장작'); }
+    pa.add('ironDark', place(G_cyl(0.44, 0.48, 0.04, 24, { tile: tt('ironDark') }), 0, 0.024, 0), '모닥불 재받이');
+    for (let k = 0; k < 4; k++) { const lg = G_cyl(0.055, 0.065, 0.78, 12, { tile: tt('planksDark'), keepRes: true }); lg.rotateZ(Math.PI / 2 - 0.2); lg.rotateY(k * Math.PI / 4 + 0.3); place(lg, 0, 0.14 + (k % 2 ? 0.06 : 0), 0); pa.add('planksDark', lg, '모닥불 장작'); }
     const coals = [];
     for (let i = 0; i < 14; i++) { const a = rng() * TAU, rr = Math.sqrt(rng()) * 0.30; const s = G_ico(0.045 + rng() * 0.035, 1); s.scale(1.2, 0.72, 1.1); place(s, Math.cos(a) * rr, 0.09 + (1 - rr / 0.30) * 0.10, Math.sin(a) * rr, rng() * 3, rng() * 3, rng() * 3); coals.push(s); }
     pa.add('coal', mergeGeos(coals), '모닥불 숯');
     // 통나무 의자 2 + 장작 더미
-    const b1 = G_cyl(0.19, 0.21, 1.35, 10, { tile: tt('oak', 0.8), keepRes: true }); b1.rotateZ(Math.PI / 2); b1.rotateY(0.28); place(b1, 0.35, 0.19, 1.32); pa.add('oak', b1, '통나무 의자 1');
-    const b2 = G_cyl(0.18, 0.2, 1.2, 10, { tile: tt('oak', 0.8), keepRes: true }); b2.rotateZ(Math.PI / 2); b2.rotateY(-0.62); place(b2, 1.2, 0.18, -0.55); pa.add('oak', b2, '통나무 의자 2');
+    const b1 = G_cyl(0.19, 0.21, 1.35, 16, { tile: tt('oak', 0.8), keepRes: true }); b1.rotateZ(Math.PI / 2); b1.rotateY(0.28); place(b1, 0.35, 0.19, 1.32); pa.add('oak', b1, '통나무 의자 1');
+    const b2 = G_cyl(0.18, 0.2, 1.2, 16, { tile: tt('oak', 0.8), keepRes: true }); b2.rotateZ(Math.PI / 2); b2.rotateY(-0.62); place(b2, 1.2, 0.18, -0.55); pa.add('oak', b2, '통나무 의자 2');
     for (let i = 0; i < 5; i++) {
       const lg = G_cyl(0.07, 0.075, 0.9, 7, { tile: tt('planksDark'), keepRes: true }); lg.rotateZ(Math.PI / 2); lg.rotateY(1.05);
       pa.add('planksDark', place(lg, -1.15 + (i % 2) * 0.04, 0.08 + Math.floor(i / 2) * 0.145, 1.35 + (i % 2) * 0.02), '장작 더미');
@@ -1385,14 +1388,14 @@ export function createLargeTown(opts = {}) {
     // 박리 바퀴 2 (테두리 토러스 + 바퀴살 8 + 축)
     for (const sz of [-1, 1]) {
       const wy = 0.56, wz = sz * 0.70;
-      const rim = G_torus(0.5, 0.065, 8, 20); rim.rotateY(Math.PI / 2); rim.translate(-0.35, wy, wz); pa.add('planksDark', rim, '수레 바퀴 테두리');
+      const rim = G_torus(0.5, 0.065, 8, 32); rim.rotateY(Math.PI / 2); rim.translate(-0.35, wy, wz); pa.add('planksDark', rim, '수레 바퀴 테두리');
       for (let k = 0; k < 8; k++) {
         const a = k * Math.PI / 4 + 0.2;
         const sp = G_box(0.045, 0.94, 0.05, { tile: tt('planksDark') });
         sp.rotateX(a); sp.translate(-0.35, wy, wz);
         pa.add('planksDark', sp, '수레 바퀴살');
       }
-      const hub = G_cyl(0.11, 0.11, 0.2, 8, { tile: tt('ironDark'), keepRes: true }); hub.rotateZ(Math.PI / 2); hub.translate(-0.35, wy, wz + sz * 0.03); pa.add('ironDark', hub, '바퀴 축');
+      const hub = G_cyl(0.11, 0.11, 0.2, 16, { tile: tt('ironDark'), keepRes: true }); hub.rotateZ(Math.PI / 2); hub.translate(-0.35, wy, wz + sz * 0.03); pa.add('ironDark', hub, '바퀴 축');
     }
     pa.add('planksDark', place(G_cyl(0.05, 0.05, 1.5, 6, { tile: tt('planksDark') }), -0.35, 0.56, 0, Math.PI / 2), '수레 차축');
     // 끌대(손잡이) 2
@@ -1411,18 +1414,19 @@ export function createLargeTown(opts = {}) {
 
   function barrelGeo(pa, x, z, r, h, tilt) {
     const prof = [[r * 0.80, 0], [r * 0.94, 0.12 * h], [r, 0.5 * h], [r * 0.94, 0.88 * h], [r * 0.80, h]];
-    const g = G_lathe(prof, 14, { uTile: r * 4, vTile: h / 0.6, keepRes: true });
+    // v92 — 나무 통 원형 옆판·철테·뚜껑 20/24각 스무스(통 자체의 세로 판재 각은 유지)
+    const g = G_lathe(prof, 20, { uTile: r * 4, vTile: h / 0.6, keepRes: true });
     if (tilt) { g.rotateZ(tilt); g.translate(x + (tilt > 0 ? h * 0.28 : -h * 0.28), r * 0.94, z); }
     else g.translate(x, 0, z);
     pa.add('planksDark', g, '나무 통');
     for (const k of [0.14, 0.5, 0.86]) {
-      const hoop = G_torus((k === 0.5 ? r : r * 0.90) + 0.012, 0.022, 6, 18); hoop.rotateX(Math.PI / 2);
+      const hoop = G_torus((k === 0.5 ? r : r * 0.90) + 0.012, 0.022, 6, 24); hoop.rotateX(Math.PI / 2);
       if (tilt) { hoop.rotateZ(tilt); hoop.translate(x + (tilt > 0 ? h * k * 0.98 + h * 0.28 : -h * k * 0.98 - h * 0.28), r * 0.94, z); }
       else hoop.translate(x, k * h, z);
       pa.add('ironDark', hoop, '통 철테');
     }
     // 통 뚜껑
-    const lid = G_disc(r * 0.82, 14); lid.rotateX(-Math.PI / 2); lid.translate(x, h + 0.005, z); pa.add('planks', lid, '통 뚜껑');
+    const lid = G_disc(r * 0.82, 20); lid.rotateX(-Math.PI / 2); lid.translate(x, h + 0.005, z); pa.add('planks', lid, '통 뚜껑');
   }
   function addBarrelCluster(gx, gz, ry, seed) {
     const bg = new THREE.Group(); bg.name = 'TownV48_Barrels'; bg.position.set(gx, 0, gz); bg.rotation.y = ry; group.add(bg);
@@ -1541,17 +1545,18 @@ export function createLargeTown(opts = {}) {
     pa.add('rubbleDark', place(G_box(62, 0.95, 1.0, { tile: tt('rubbleDark') }), 0, 0.475, WZ2 + 0.9), '성벽 기단');
     // 성벽 위 화로(따뜻한 점광 대신 발광 + 글로우 스프라이트)
     for (const bx of [-19.0, -5.2, 5.6, 19.2]) {
-      pa.add('ironDark', place(G_lathe([[0.1, 0], [0.26, 0.1], [0.22, 0.28]], 8, { tile: tt('ironDark') }), bx, 6.05, WZ2 + 0.05), '성벽 화로');
+      pa.add('ironDark', place(G_lathe([[0.1, 0], [0.26, 0.1], [0.22, 0.28]], 14, { tile: tt('ironDark') }), bx, 6.05, WZ2 + 0.05), '성벽 화로');
       pa.add('coal', place(G_ico(0.14, 1), bx, 6.34, WZ2 + 0.05), '성벽 화로 숯');
     }
     const towers = [[-29.6, -21.6, 8.6, 1.55], [-13.6, -22.6, 7.2, 1.3], [14.2, -22.5, 7.4, 1.35], [29.4, -21.4, 8.8, 1.6]];
     for (const t of towers) {
       const tx = t[0], tz = t[1], th = t[2], tr = t[3];
-      pa.add('darkStone', place(G_cyl(tr, tr * 1.16, th, 12, { tile: tt('darkStone') }), tx, th / 2, tz), '감시탑 몸통');
-      pa.add('rubbleDark', place(G_cyl(tr * 1.2, tr * 1.2, 0.34, 12, { tile: tt('rubbleDark') }), tx, th * 0.62, tz), '감시탑 띠');
-      pa.add('rubbleDark', place(G_cyl(tr * 1.28, tr * 1.28, 0.42, 12, { tile: tt('rubbleDark') }), tx, th + 0.2, tz), '감시탑 상단');
+      // v92 — 원형 감시탑 몸통·띠·상단·지붕(원뿔)을 24각 스무스로(흉벽 사각 총안의 각은 유지)
+      pa.add('darkStone', place(G_cyl(tr, tr * 1.16, th, 24, { tile: tt('darkStone'), keepRes: true }), tx, th / 2, tz), '감시탑 몸통');
+      pa.add('rubbleDark', place(G_cyl(tr * 1.2, tr * 1.2, 0.34, 24, { tile: tt('rubbleDark'), keepRes: true }), tx, th * 0.62, tz), '감시탑 띠');
+      pa.add('rubbleDark', place(G_cyl(tr * 1.28, tr * 1.28, 0.42, 24, { tile: tt('rubbleDark'), keepRes: true }), tx, th + 0.2, tz), '감시탑 상단');
       for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; pa.add('darkStone', place(G_box(0.5, 0.6, 0.5, { tile: tt('darkStone') }), tx + Math.cos(a) * tr * 1.05, th + 0.64, tz + Math.sin(a) * tr * 1.05, 0, -a, 0), '감시탑 흉벽'); }
-      const roof = new THREE.ConeGeometry(tr * 1.32, tr * 2.2, 12); roof.translate(tx, th + 1.6, tz); pa.add('roofSlateDark', roof, '감시탑 지붕');
+      const roof = new THREE.ConeGeometry(tr * 1.32, tr * 2.2, 24); roof.translate(tx, th + 1.6, tz); pa.add('roofSlateDark', roof, '감시탑 지붕');
       pa.add('winB', place(new THREE.PlaneGeometry(0.52, 0.86), tx, th * 0.72, tz + tr * 1.03), '감시탑 창 불빛');
       pa.add('winC', place(new THREE.PlaneGeometry(0.4, 0.66), tx, th * 0.40, tz + tr * 1.13), '감시탑 아래 창 불빛');
       // 탑 깃발
@@ -1601,8 +1606,9 @@ export function createLargeTown(opts = {}) {
       pa.add('rubbleDark', place(G_box(1.38, 0.52, 1.32, { tile: tt('rubbleDark') }), sx, 0.26, 0), '성문 석주 기단');
       pa.add('brass', place(G_ico(0.22, 0), sx, 4.8, 0, 0, 0, 0, 0.9, 1.3, 0.9), '성문 석주 보석');
     }
-    const archPts = []; for (let i = 0; i <= 14; i++) { const a = Math.PI * (i / 14); archPts.push([Math.cos(a) * 1.9, 4.2 + Math.sin(a) * 1.22, 0]); }
-    pa.add('rubble', G_tube(archPts, 0.36, { closed: false, seg: 22, rad: 7, uTile: 8, vTile: 1.2, keepRes: true }), '성문 아치');
+    // v92 — 성문 반원 아치: 32표본·관 40분할(기존 14표본·22분할)로 곡선 스무스. 석주·문루·쇠창살의 칼각은 유지.
+    const archPts = []; for (let i = 0; i <= 32; i++) { const a = Math.PI * (i / 32); archPts.push([Math.cos(a) * 1.9, 4.2 + Math.sin(a) * 1.22, 0]); }
+    pa.add('rubble', G_tube(archPts, 0.36, { closed: false, seg: 40, rad: 9, uTile: 8, vTile: 1.2, keepRes: true }), '성문 아치');
     // v4.9 뉴 트리스트람 비율 — 문루 처마 5.68m(영웅 2.0m의 2.84배)
     const fn = function (u, v) { return [lerp(-2.8, 2.8, u), 5.68 - v * 0.74, lerp(0.98, -0.98, v)]; };
     pa.add('roofSlateDark', G_patch(fn, 2, 1, { uTile: 2.6, vTile: 1.1, thick: 0.12, keepRes: true }), '성문 문루 지붕');
@@ -1623,15 +1629,16 @@ export function createLargeTown(opts = {}) {
     // 바닥 룬 웨이포인트 — 성문 안쪽(동쪽 +3.4): anchor(-22.0, 0.8) 부근 (-22.6, 0.8)
     const wpg = new THREE.Group(); wpg.name = 'TownV48_Waypoint'; wpg.position.set(LAY.gate.anchorX - 0.6, 0, LAY.gate.anchorZ); group.add(wpg);
     const wp = new PartAssembler(M);
-    wp.add('rubbleDark', place(G_cyl(0.98, 1.08, 0.09, 18, { tile: tt('rubbleDark') }), 0, 0.045, 0), '웨이포인트 기단 1');
-    wp.add('rubble', place(G_cyl(0.80, 0.90, 0.08, 18, { tile: tt('rubble') }), 0, 0.13, 0), '웨이포인트 기단 2');
-    wp.add('rune', place(G_disc(0.72, 28), 0, 0.18, 0, -Math.PI / 2), '웨이포인트 룬 원판');
-    wp.add('brass', place(G_torus(0.78, 0.028, 6, 36), 0, 0.185, 0, Math.PI / 2), '웨이포인트 황동 테두리');
+    // v92 — 바닥 룬 웨이포인트 원형 기단 36각·황동 테두리 48분할 스무스(모서리 돌기둥 4개의 각진 기둥은 유지)
+    wp.add('rubbleDark', place(G_cyl(0.98, 1.08, 0.09, 36, { tile: tt('rubbleDark'), keepRes: true }), 0, 0.045, 0), '웨이포인트 기단 1');
+    wp.add('rubble', place(G_cyl(0.80, 0.90, 0.08, 36, { tile: tt('rubble'), keepRes: true }), 0, 0.13, 0), '웨이포인트 기단 2');
+    wp.add('rune', place(G_disc(0.72, 36), 0, 0.18, 0, -Math.PI / 2), '웨이포인트 룬 원판');
+    wp.add('brass', place(G_torus(0.78, 0.028, 6, 48), 0, 0.185, 0, Math.PI / 2), '웨이포인트 황동 테두리');
     for (let k = 0; k < 4; k++) {
       const a = k * Math.PI / 2 + Math.PI / 4, mx = Math.cos(a) * 1.22, mz = Math.sin(a) * 1.22;
       wp.add('rubbleDark', place(G_box(0.20, 0.8, 0.20, { tile: tt('rubbleDark') }), mx, 0.40, mz, 0, -a, 0), '웨이포인트 모서리 돌기둥');
       wp.add('rune', place(G_box(0.215, 0.20, 0.215, { tile: 0.6 }), mx, 0.48, mz, 0, -a, 0), '웨이포인트 룬 띠');
-      wp.add('brass', place(G_sphere(0.07, 8, 6), mx, 0.86, mz), '웨이포인트 황동 구슬');
+      wp.add('brass', place(G_sphere(0.07, 12, 8), mx, 0.86, mz), '웨이포인트 황동 구슬');
     }
     buildInto(wp, wpg, 'TownWaypoint');
     const wpGlow = new THREE.Sprite(glowGoldMat); wpGlow.position.set(0, 0.5, 0); wpGlow.scale.set(2.4, 2.4, 1); wpGlow.renderOrder = 8; wpg.add(wpGlow);
@@ -1640,8 +1647,9 @@ export function createLargeTown(opts = {}) {
     const PX = LAY.portal.x, PZ = LAY.portal.z;
     const pg = new THREE.Group(); pg.name = 'TownV48_Portal'; pg.position.set(PX, 0.04, PZ); pg.rotation.y = -Math.PI / 2; group.add(pg);
     const ppa = new PartAssembler(M);
-    ppa.add('rubbleDark', place(G_cyl(2.55, 2.85, 0.16, 20, { tile: tt('rubbleDark') }), 0, 0.08, 0), '포탈 기단 1');
-    ppa.add('darkStone', place(G_cyl(2.12, 2.30, 0.16, 20, { tile: tt('darkStone') }), 0, 0.24, 0), '포탈 기단 2');
+    // v92 — 포탈 원형 기단 48각 · 수호 룬석 16각 · 빛기둥 32각 스무스 (룬석 아치 블록 12개의 각진 석재는 유지)
+    ppa.add('rubbleDark', place(G_cyl(2.55, 2.85, 0.16, 48, { tile: tt('rubbleDark'), keepRes: true }), 0, 0.08, 0), '포탈 기단 1');
+    ppa.add('darkStone', place(G_cyl(2.12, 2.30, 0.16, 48, { tile: tt('darkStone'), keepRes: true }), 0, 0.24, 0), '포탈 기단 2');
     // 거친 룬석 아치 블록 12개(원형) — 시안의 고대 석조 링
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * TAU + 0.26;
@@ -1654,7 +1662,7 @@ export function createLargeTown(opts = {}) {
     }
     // 좌우 수직 룬석 기둥
     for (const sx of [-1, 1]) {
-      ppa.add('darkStone', place(G_cyl(0.34, 0.46, 2.1, 7, { tile: tt('darkStone') }), sx * 2.35, 1.05, 0, 0, 0.4), '포탈 수호 룬석');
+      ppa.add('darkStone', place(G_cyl(0.34, 0.46, 2.1, 16, { tile: tt('darkStone') }), sx * 2.35, 1.05, 0, 0, 0.4), '포탈 수호 룬석');
       ppa.add('rune', place(G_box(0.30, 0.32, 0.30, { tile: 0.6 }), sx * 2.35, 1.2, 0.1, 0, 0.4), '수호석 룬 띠');
     }
     buildInto(ppa, pg, 'TownPortal');
@@ -1667,7 +1675,7 @@ export function createLargeTown(opts = {}) {
     const ringMatB = ownBasic({ name: 'v48_portalRingB', color: 0x6a9bff, transparent: true, opacity: 0.76, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
     const vr2 = new THREE.Mesh(new THREE.TorusGeometry(1.32, 0.07, 8, 38), ringMatB); vr2.position.set(0, 2.25, 0.10); vr2.name = 'TownPortal_Ring2'; pg.add(vr2);
     const beamMat = ownBasic({ name: 'v48_portalBeam', color: 0x7fc8ff, transparent: true, opacity: 0.40, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 1.0, 5.6, 18, 1, true), beamMat); beam.position.set(0, 1.1, 0); beam.name = 'TownPortal_Beam'; pg.add(beam);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 1.0, 5.6, 32, 1, true), beamMat); beam.position.set(0, 1.1, 0); beam.name = 'TownPortal_Beam'; pg.add(beam);
     // 바닥 룬 마법진(청람빛 원형) + 글로우
     const runeTex = ownedCanvasTexture(portalSwirlCanvas(256, 7717), true); runeTex.wrapS = runeTex.wrapT = THREE.ClampToEdgeWrapping;
     const floorRuneMat = ownBasic({ name: 'v48_portalRuneFloor', map: runeTex, color: 0x6fb8ff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
