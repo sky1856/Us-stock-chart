@@ -349,6 +349,34 @@ def main():
         ctxm.close()
         b.close()
 
+        # ══ 모바일 가로 + safe-area 주입(좌·우 64px 노치 + 하단 21px 홈 인디케이터) ══
+        b3 = p.chromium.launch(executable_path=CHROME, args=ARGS)
+        ctxs = b3.new_context(viewport={'width': 844, 'height': 390}, device_scale_factor=1, is_mobile=True, has_touch=True)
+        ps = ctxs.new_page()
+        attach_errors(ps, 'safearea ')
+        cdp = ctxs.new_cdp_session(ps)
+        sa_ok = True
+        try:
+            cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': {'top': 0, 'bottom': 21, 'left': 64, 'right': 64}})
+        except Exception as e:
+            sa_ok = False
+            print('SAFEAREA-OVERRIDE-FAIL', str(e)[:120], flush=True)
+        wait_boot(ps, base)
+        try:
+            ps.wait_for_function("window.__DS_TRAILER_V93 && !document.getElementById('trailerModal').hidden", timeout=8000)
+        except Exception:
+            pass
+        ps.wait_for_timeout(250)
+        ps.evaluate("window.__DS_TRAILER_V93.seek(22300, {still:true})")
+        ps.wait_for_timeout(300)
+        rs = rects(ps)
+        padtop = ps.evaluate("(() => { const s = getComputedStyle(document.querySelector('.tr-top')); return [parseFloat(s.paddingLeft), parseFloat(s.paddingRight)]; })()")
+        chk('모바일 safe-area 주입(좌·우 64px 노치 + 하단 21px): 컨트롤·자막 회피 · 프레임/겹침 0',
+            sa_ok and abs(padtop[0] - 74) <= 1 and abs(padtop[1] - 74) <= 1 and rs['timer']['x'] >= 64 and rs['skip']['right'] <= 844 - 64 and rs['sound']['right'] <= rs['skip']['x']
+            and rs['sub']['bottom'] <= 390 - 21 and inside(rs['sub'], rs['frame']) and not overlap(rs['sub'], rs['skip']) and not overlap(rs['skip'], rs['timer']), {'pad': padtop, 'rs': rs})
+        ctxs.close()
+        b3.close()
+
         # ══ prefers-reduced-motion ══
         b2 = p.chromium.launch(executable_path=CHROME, args=ARGS)
         ctxr = b2.new_context(viewport={'width': 1440, 'height': 900}, reduced_motion='reduce')
