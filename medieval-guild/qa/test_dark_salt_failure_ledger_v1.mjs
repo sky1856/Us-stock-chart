@@ -8,9 +8,10 @@ const l=createFailureLedger({maxFailures:3});let x=l.ingest(report([row()]));che
 check('new reason distinct',l.ingest(report([row('base','verify',true,'other reason')])).added===1);
 check('quarantine added',l.ingest(report([row('peer','commit',false)])).added===1);check('bounded ledger',l.ingest(report([row('third')])).status==='capacity-hold'&&l.inspect().length===3);
 const key=l.inspect()[0].key;
-const rec=(id,scenario,status='pass',b=next)=>({id,target:'isolated',scenario,source:'qa',status,reference:'log:'+id,build:b});
-const evidence={build:next,manifestId:'base',records:[rec('reproduction','original-fault-reproduced'),rec('regression','repair-regression'),rec('rollback','repair-rollback')]};
-const fix={build:next,moduleId:'base',version:'1.0.1',fixReference:'pr:123',evidence};
+const identity={failureKey:key,build:next,moduleId:'base',version:'1.0.1',artifactSha256:'a'.repeat(64),attemptId:'repair-attempt-1',fixReference:'pr:123'};
+const rec=(id,scenario,status='pass',b=next)=>({...identity,id,target:'isolated',scenario,source:'qa',status,reference:'log:'+id,build:b});
+const evidence={...identity,manifestId:'base',records:[rec('reproduction','original-fault-reproduced'),rec('regression','repair-regression'),rec('rollback','repair-rollback')]};
+const fix={...identity,evidence};
 x=l.reviewRepair(key,fix);check('reported retest candidate',x.status==='retest-candidate'&&!x.authorized&&!x.attested&&!x.productionApplied);
 check('same build blocked',l.reviewRepair(key,{...fix,build}).status==='invalid-repair');
 check('wrong module blocked',l.reviewRepair(key,{...fix,moduleId:'peer'}).status==='invalid-repair');
@@ -33,5 +34,31 @@ check('collateral no repair',w.reviewRepair(w.inspect()[1].key,fix).status==='re
 check('shared inventory accepted',w.ingest(report([row('base','wave-inventory')])).added===1);
 check('shared fault review hold',w.reviewRepair(w.inspect()[2].key,fix).status==='host-review-hold');
 check('quarantine overrides collateral',w.ingest(report([row('peer','wave-aborted',false)])).added===1&&w.reviewRepair(w.inspect()[3].key,fix).status==='cleanup-hold');
+// DOT counterexamples: the same log cannot move to another fault/version/artifact/attempt.
+check('different fault cannot reuse evidence',l.reviewRepair(l.inspect()[1].key,fix).status==='evidence-hold');
+for(const [field,value] of [['version','9.9.9'],['artifactSha256','b'.repeat(64)],['attemptId','repair-attempt-2'],['fixReference','pr:456']]){
+ check('repair '+field+' mismatch',l.reviewRepair(key,{...fix,[field]:value}).status==='evidence-hold');
+ check('record '+field+' mismatch',l.reviewRepair(key,{...fix,evidence:{...evidence,records:evidence.records.map((r,i)=>i===0?{...r,[field]:value}:r)}}).status==='evidence-hold');
+}
+check('wrong record failure key',l.reviewRepair(key,{...fix,evidence:{...evidence,records:evidence.records.map(r=>({...r,failureKey:l.inspect()[1].key}))}}).status==='evidence-hold');
+check('envelope only cannot pass',l.reviewRepair(key,{...fix,evidence:{...evidence,records:evidence.records.map(({failureKey,...r})=>r)}}).status==='evidence-hold');
+check('invalid artifact digest',l.reviewRepair(key,{...fix,artifactSha256:'bad'}).status==='invalid-repair');
+check('missing attempt id',l.reviewRepair(key,{...fix,attemptId:undefined}).status==='invalid-repair');
+const h=createFailureLedger();
+h.ingest(report([row('base','verify',true,'fault A')]));
+const hk=h.inspect()[0].key;
+const repairFor=(k)=>({...fix,evidence:{...evidence,failureKey:k,records:evidence.records.map(r=>({...r,failureKey:k}))}});
+check('bound repair initially candidate',h.reviewRepair(hk,repairFor(hk)).status==='retest-candidate');
+h.ingest(report([row('base','commit',false,'cleanup fault')]));
+check('later cleanup failure blocks earlier candidate',h.reviewRepair(hk,repairFor(hk)).status==='cleanup-hold');
+h.ingest(report([row('base','commit',true,'cleanup fault')]));
+const conflict=h.inspect().find(r=>r.stage==='commit'&&r.rollbackOk);
+check('conflicting success cannot lift cleanup',h.reviewRepair(conflict.key,repairFor(conflict.key)).status==='cleanup-hold');
+check('cleanup conflicting history retained',h.inspect().length===3);
+const other=h.ingest(report([row('peer','verify',true,'independent')]));
+check('independent module history recorded',other.added===1);
+const cap=createFailureLedger({maxFailures:1});
+cap.ingest(report([row('base')]));
+check('capacity rejection atomic',cap.ingest(report([row('base','commit',false)])).status==='capacity-hold'&&cap.inspect().length===1);
 return n;}
 console.log('Dark Salt failure ledger QA: '+runQA()+' PASS');
