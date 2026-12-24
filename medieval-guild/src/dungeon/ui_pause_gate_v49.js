@@ -13,6 +13,7 @@ export const PAUSE_BLOCKING_SELECTORS = Object.freeze([
   '#sheet',       // 설정·조작법 시트
   '#a1v48Modal',  // 1막 스토리/챕터/엔딩/피날레/성소/주민 모달
   '#a1v48Cut',    // 1막 3D 스토리 시네마틱 컷신
+  '#vi95Root',    // v95 마을 실내 3곳(여관·대장간·보급소) DOM 오버레이 — 열림 + 240ms 페이드아웃 중까지
 ]);
 
 /** 비차단 HUD — 일시정지 대상에서 명시적으로 제외한다(문서화·테스트용). */
@@ -27,7 +28,32 @@ export const PAUSE_NONBLOCKING_SELECTORS = Object.freeze([
 /** 오버레이 플래그 → 일시정지 여부. */
 export function isBlockingOverlayOpen(flags) {
   const f = flags || {};
-  return !!(f.modal || f.cutscene || f.drawer || f.sheet || f.act1Modal || f.act1Cut);
+  return !!(f.modal || f.cutscene || f.drawer || f.sheet || f.act1Modal || f.act1Cut || f.interior);
+}
+
+/**
+ * v95 (DOT P0 보완) — 활성 오버레이 중 "최상단" 하나를 z-index 순으로 판정한다(순수).
+ *  #dungeon 내부 스택: dgDrawer 20 < dgModal 30 < #vi95Root 34 < a1v48Cut 42 < a1v48Modal 44 < dgCutscene 50.
+ *  (#sheet 는 body.dg-on #app(z70) 레이어라 ui.js 가 단일 ESC 경로에서 먼저 처리한다.)
+ *  ESC 는 이 최상단 하나만 닫아야 한다 — 아래 오버레이까지 연쇄로 닫지 않는다.
+ */
+export const PAUSE_OVERLAY_Z_ORDER = Object.freeze([
+  Object.freeze({ key: 'cutscene', z: 50 }),
+  Object.freeze({ key: 'act1Modal', z: 44 }),
+  Object.freeze({ key: 'act1Cut', z: 42 }),
+  Object.freeze({ key: 'interior', z: 34 }),
+  Object.freeze({ key: 'modal', z: 30 }),
+  Object.freeze({ key: 'drawer', z: 20 }),
+]);
+
+/** 활성 차단 오버레이 중 최상단 1개 키를 반환한다(없으면 null). */
+export function topmostBlockingOverlay(flags) {
+  const f = flags || {};
+  for (let i = 0; i < PAUSE_OVERLAY_Z_ORDER.length; i += 1) {
+    const o = PAUSE_OVERLAY_Z_ORDER[i];
+    if (f[o.key]) return o.key;
+  }
+  return null;
 }
 
 /**

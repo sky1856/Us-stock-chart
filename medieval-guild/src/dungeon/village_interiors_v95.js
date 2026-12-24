@@ -2,7 +2,9 @@
 // ─────────────────────────────────────────────────────────────────────────
 // · 박지훈 님 확정 시안(downloads/village-remodel-5zone-concept-v1.png) 기준:
 //   ① 중앙 광장 ② 대장간 거리 ③ 여관 & 모닥불 ④ 시장 & 보급 거리 ⑤ 성문 & 감시탑
-// · 실내는 3D 를 새로 만들지 않는 가벼운 전용 화면(풀블리드 배경 일러스트 + 고딕 패널) — 모바일 FPS 부담 0.
+// · 실내는 3D 를 새로 만들지 않는 전용 DOM 오버레이(풀블리드 배경 일러스트 + 고딕 패널)다.
+//   별도 3D 렌더러·새 3D 드로우콜을 추가하지 않는다. 다만 기존 캔버스·렌더 루프는 마운트 유지되므로
+//   실내가 열려 있는 동안에는 일시정지 게이트(ui_pause_gate_v49)가 시뮬레이션 dt 를 0 으로 멈춘다.
 //   진입: 마을의 [E]/터치 상호작용(inn_door · smithy_door · supply_door) → open(id)
 //   닫기: [나가기] 버튼 · ESC · 브라우저/시스템 뒤로가기(popstate) · prefers-reduced-motion 존중.
 // · 데이터(INTERIORS_V95 · VILLAGE_ZONES_V95)는 순수 상수 — town_v45.js(3D 푯말)와 dungeon_ui.js 가 함께 읽는다.
@@ -10,11 +12,12 @@
 // ─────────────────────────────────────────────────────────────────────────
 
 export const MODULE_ID = 'village_interiors_v95';
-export const MODULE_VERSION = '95.0.0';
+export const MODULE_VERSION = '95.1.0';
 export const INTERIOR_IDS = Object.freeze(['inn', 'smithy', 'supply']);
 export const DOOR_FACILITY_IDS = Object.freeze({ inn_door: 'inn', smithy_door: 'smithy', supply_door: 'supply' });
 export const FORGE_HOOK_ID = 'forge_system_v1';
 export const FORGE_HOOK_EVENT = 'darksalt:forge-system-v1-hook';
+export const FADE_MS = 240;
 
 /* ── 5구역 기준표(시안 조감도) — 3D 푯말 라벨과 실내 화면이 같은 이름을 쓴다 ── */
 export const VILLAGE_ZONES_V95 = Object.freeze({
@@ -68,6 +71,7 @@ export const INTERIORS_V95 = Object.freeze({
     ]),
     action: Object.freeze({ id: 'rest', label: '🔥 시간대 휴식', hint: '체력·마나 회복 · 물약 보충' }),
     actionDone: '불을 지피고 잠시 눈을 붙였다 — 파티 체력·마나 회복 · 물약 보충',
+    actionFailed: '⚠ 휴식하지 못했습니다 — 지금은 쉴 수 없습니다.',
     hint: 'E/터치: 여관 들어가기 — 벽난로 · 시간대 휴식'
   }),
   smithy: Object.freeze({
@@ -86,13 +90,13 @@ export const INTERIORS_V95 = Object.freeze({
     panelKind: 'smithy',
     quote: '쇠는 거짓말을 안 해. 손이 뜨거우면 칼도 제대로 서지.',
     quoteWho: '브란 · 아르덴 성 대장장이',
-    forgeNote: '단조 준비 — 화덕 온도 980℃ · 모루 · 담금통 · 무기 선반이 준비되어 있습니다. 정식 단조 시스템(forge_system_v1)은 추후 이 화면의 훅으로 연결됩니다.',
-    action: Object.freeze({ id: 'forge', label: '🔨 단조 준비 확인', hint: 'forge_system_v1 연결 준비 훅' }),
-    actionDone: '단조 준비 훅(forge_system_v1)을 호출했습니다 — 정식 단조는 추후 연결됩니다.',
+    forgeNote: '단조 미리보기(연결 전) — 화덕 온도 980℃ · 모루 · 담금통 · 무기 선반이 준비되어 있습니다. 정식 단조 시스템(forge_system_v1) 연결 대기 — #707 검증 후 연동됩니다.',
+    action: Object.freeze({ id: 'forge', label: '🔨 단조 준비 (미리보기)', hint: 'forge_system_v1 연결 대기 · #707 검증 후 연동' }),
+    actionDone: '단조 준비 미리보기 훅(forge_system_v1)을 호출했습니다 — 정식 단조는 #707 검증 후 연결됩니다.',
     todo: Object.freeze([
       '재료 — 철광석 · 단조 숫돌',
       '설비 — 화덕 화력 · 모루 · 담금통',
-      '결과 — 무기 강화 · 장비 재단조 (forge_system_v1)'
+      '결과 — 무기 강화 · 장비 재단조 (forge_system_v1 · 연결 대기)'
     ]),
     hint: 'E/터치: 대장간 들어가기 — 화덕 · 모루 · 무기 선반'
   }),
@@ -130,20 +134,33 @@ export function interiorIds() { return INTERIOR_IDS.slice(); }
 
 /* ── DOM 오버레이 ───────────────────────────────────────────────────────── */
 const STYLE_ID = 'vi95Style';
+const HIGHER_OVERLAY_IDS = Object.freeze(['dgCutscene', 'a1v48Modal', 'a1v48Cut', 'sheet']);
+const INERT_EXEMPT_IDS = Object.freeze({ dgCutscene: 1, a1v48Modal: 1, a1v48Cut: 1 });
+const FOCUSABLE_SEL = 'button, [href], input, select, textarea, [tabindex]';
+
 let _doc = null;
 let _win = null;
 let _rootEl = null;
 let _stageEl = null;
 let _openId = null;
-let _closeTimer = 0;
-let _historyPushed = false;
+let _active = false;          // 열림 또는 240ms 페이드아웃 중 — 입력 차단 · 일시정지 유지
+let _token = null;            // 열림 1회당 고유 modal token(history.state.vi95Token)
+let _tokenSeq = 0;
+let _pendingBackToken = null; // close() 가 history.back() 을 예약한 token — 늦은 popstate 흡수용
+let _deferredPush = null;     // back 예약 중 새로 열린 실내의 marker — popstate 착지 후 push
+let _hideTimer = 0;
+let _statusTimer = 0;
+let _actionPending = false;
 let _lastFocus = null;
-let _opts = {};
+let _inertRecords = [];
 let _listenersOn = false;
+let _opts = {};
 
 const CSS = `
 #vi95Root.vi95-root{position:absolute; inset:0; z-index:34; pointer-events:auto; color:#efe2c6; font-family:var(--dg-serif,"Noto Serif KR","Noto Serif CJK KR",serif); user-select:none; -webkit-user-select:none; opacity:0; transition:opacity .24s ease;}
+#vi95Root.vi95-root, #vi95Root.vi95-root *{box-sizing:border-box;}
 #vi95Root.vi95-root.is-open{opacity:1;}
+#vi95Root.vi95-root.is-closing{pointer-events:none;}
 #vi95Root.vi95-root[hidden]{display:none!important;}
 #vi95Root .vi95-stage{position:absolute; inset:0; overflow:hidden; background:#0a0806;}
 #vi95Root .vi95-bg{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center; filter:saturate(1.02) brightness(1.02); transform:scale(1.015); pointer-events:none;}
@@ -153,7 +170,7 @@ const CSS = `
 #vi95Root .vi95-embers i{position:absolute; bottom:-8px; width:5px; height:5px; border-radius:50%; background:radial-gradient(circle,#ffe0a0 0%,#ff9a3a 45%,rgba(255,120,30,0) 72%); opacity:.0; animation:vi95Ember 7.5s linear infinite;}
 @keyframes vi95Ember{0%{transform:translate3d(0,0,0); opacity:0} 12%{opacity:.85} 70%{opacity:.55} 100%{transform:translate3d(34px,-72vh,0); opacity:0}}
 
-#vi95Root .vi95-head{position:absolute; left:0; right:0; top:0; display:flex; align-items:flex-start; gap:14px; padding:16px 22px 8px; pointer-events:none;}
+#vi95Root .vi95-head{position:absolute; left:0; right:0; top:env(safe-area-inset-top, 0px); display:flex; align-items:flex-start; gap:14px; padding:16px calc(22px + env(safe-area-inset-right, 0px)) 8px calc(22px + env(safe-area-inset-left, 0px)); pointer-events:none;}
 #vi95Root .vi95-head > *{pointer-events:auto;}
 #vi95Root .vi95-back{display:inline-flex; align-items:center; gap:7px; height:36px; padding:0 14px; border:1px solid #8a6a34; border-radius:4px; background:linear-gradient(180deg, rgba(42,30,16,.94), rgba(16,12,8,.94)); color:#ffe2a8; font:700 13px/1 "Noto Sans KR","Noto Sans CJK KR",sans-serif; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.5);}
 #vi95Root .vi95-back:hover{border-color:#e0b354; color:#fff; background:linear-gradient(180deg, rgba(66,46,20,.96), rgba(24,16,10,.96));}
@@ -164,7 +181,7 @@ const CSS = `
 #vi95Root .vi95-en{margin:0; font:600 10.5px/1 "Noto Sans KR","Noto Sans CJK KR",sans-serif; letter-spacing:.26em; color:#b79b6c; text-shadow:0 1px 2px #000;}
 #vi95Root .vi95-badge{align-self:flex-start; margin-top:2px; padding:5px 10px; border:1px solid #6a5a3a; border-radius:3px; background:rgba(14,11,8,.82); font:700 10px/1 "Noto Sans KR","Noto Sans CJK KR",sans-serif; letter-spacing:.14em; color:#d8bd86; white-space:nowrap;}
 
-#vi95Root .vi95-body{position:absolute; left:22px; right:22px; top:96px; bottom:76px; display:flex; align-items:flex-end; justify-content:space-between; gap:18px; pointer-events:none; min-height:0;}
+#vi95Root .vi95-body{position:absolute; left:calc(22px + env(safe-area-inset-left, 0px)); right:calc(22px + env(safe-area-inset-right, 0px)); top:calc(96px + env(safe-area-inset-top, 0px)); bottom:calc(76px + env(safe-area-inset-bottom, 0px)); display:flex; align-items:flex-end; justify-content:space-between; gap:18px; pointer-events:none; min-height:0;}
 #vi95Root .vi95-body > *{pointer-events:auto;}
 #vi95Root .vi95-left{max-width:min(46%, 560px); display:flex; flex-direction:column; gap:9px; padding-bottom:4px; min-width:0;}
 #vi95Root .vi95-tagline{margin:0; font:700 clamp(13px,1.5vw,17px)/1.4 var(--dg-serif,"Noto Serif KR","Noto Serif CJK KR",serif); color:#ffe0ac; text-shadow:0 2px 6px #000; letter-spacing:.01em;}
@@ -194,27 +211,29 @@ const CSS = `
 #vi95Root .vi95-goods b{display:block; font:700 11.5px/1.25 var(--dg-serif,"Noto Serif KR","Noto Serif CJK KR",serif); color:#f7e1b6; white-space:nowrap;}
 #vi95Root .vi95-goods small{display:block; margin-top:2px; font:500 9.5px/1.38 "Noto Sans KR","Noto Sans CJK KR",sans-serif; color:#b3a386;}
 
-#vi95Root .vi95-foot{position:absolute; left:22px; right:22px; bottom:16px; display:flex; align-items:center; justify-content:space-between; gap:14px; pointer-events:none;}
+#vi95Root .vi95-foot{position:absolute; left:calc(22px + env(safe-area-inset-left, 0px)); right:calc(22px + env(safe-area-inset-right, 0px)); bottom:calc(16px + env(safe-area-inset-bottom, 0px)); display:flex; align-items:center; justify-content:space-between; gap:14px; pointer-events:none;}
 #vi95Root .vi95-foot > *{pointer-events:auto;}
 #vi95Root .vi95-status{flex:1; min-width:0; font:600 11.5px/1.4 "Noto Sans KR","Noto Sans CJK KR",sans-serif; color:#ffe0a0; text-shadow:0 1px 3px #000; opacity:0; transition:opacity .2s ease; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 #vi95Root .vi95-status.is-on{opacity:1;}
+#vi95Root .vi95-status.is-err{color:#ff9b7a;}
 #vi95Root .vi95-actions{display:flex; align-items:center; gap:9px;}
 #vi95Root .vi95-btn{height:40px; padding:0 20px; border-radius:4px; border:1px solid #8a6a34; background:linear-gradient(180deg,#3c2812,#1a1008); color:#ffe2a8; font:800 13.5px/1 var(--dg-serif,"Noto Serif KR","Noto Serif CJK KR",serif); letter-spacing:.02em; cursor:pointer; box-shadow:0 5px 16px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,220,170,.14); white-space:nowrap;}
 #vi95Root .vi95-btn small{display:inline-block; margin-left:8px; font:600 10px/1 "Noto Sans KR","Noto Sans CJK KR",sans-serif; color:#c9ae7c;}
 #vi95Root .vi95-btn.primary{border-color:#e0b354; background:radial-gradient(circle at 36% 26%, #b8481e, #5a1c0c 55%, #2a0c04); color:#fff0d0; box-shadow:0 0 20px rgba(255,130,40,.28), 0 5px 16px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,220,170,.22);}
 #vi95Root .vi95-btn.ghost{background:linear-gradient(180deg, rgba(34,30,26,.92), rgba(14,12,10,.92)); color:#e6d6b6;}
 #vi95Root .vi95-btn:hover{border-color:#ffd98a; color:#fff;}
+#vi95Root .vi95-btn[disabled]{opacity:.55; cursor:wait; filter:grayscale(.2);}
 #vi95Root .vi95-btn:focus-visible,#vi95Root .vi95-back:focus-visible{outline:2px solid #ffd98a; outline-offset:2px;}
 
-/* 모바일 가로(844×390 등 짧은 화면) — 겹침 0: 좌측 소개는 최소화, 패널은 컴팩트 스크롤 */
+/* 모바일 가로(844×390 등 짧은 화면) — 겹침 0: 좌측 소개는 최소화, 패널은 컴팩트 스크롤 · safe-area insets 반영 */
 @media (max-height: 560px){
-  #vi95Root .vi95-head{padding:8px 12px 4px; gap:10px;}
+  #vi95Root .vi95-head{padding:8px calc(12px + env(safe-area-inset-right, 0px)) 4px calc(12px + env(safe-area-inset-left, 0px)); gap:10px;}
   #vi95Root .vi95-back{height:30px; padding:0 10px; font-size:11px;}
   #vi95Root .vi95-title h2{font-size:18px; margin:2px 0 1px;}
   #vi95Root .vi95-zone{font-size:9px;}
   #vi95Root .vi95-en{font-size:8px; letter-spacing:.2em;}
   #vi95Root .vi95-badge{display:none;}
-  #vi95Root .vi95-body{left:12px; right:12px; top:54px; bottom:52px; gap:10px;}
+  #vi95Root .vi95-body{left:calc(12px + env(safe-area-inset-left, 0px)); right:calc(12px + env(safe-area-inset-right, 0px)); top:calc(66px + env(safe-area-inset-top, 0px)); bottom:calc(52px + env(safe-area-inset-bottom, 0px)); gap:10px;}
   #vi95Root .vi95-left{max-width:40%; gap:5px;}
   #vi95Root .vi95-tagline{font-size:11px; line-height:1.35;}
   #vi95Root .vi95-desc{font-size:9.5px; line-height:1.45; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;}
@@ -240,9 +259,47 @@ const CSS = `
   #vi95Root .vi95-goods i{font-size:13px;}
   #vi95Root .vi95-goods b{font-size:9.5px;}
   #vi95Root .vi95-goods small{font-size:8px; line-height:1.28; margin-top:1px;}
-  #vi95Root .vi95-foot{left:12px; right:12px; bottom:8px; gap:8px;}
+  #vi95Root .vi95-foot{left:calc(12px + env(safe-area-inset-left, 0px)); right:calc(12px + env(safe-area-inset-right, 0px)); bottom:calc(8px + env(safe-area-inset-bottom, 0px)); gap:8px;}
   #vi95Root .vi95-status{font-size:9.5px;}
   #vi95Root .vi95-btn{height:32px; padding:0 12px; font-size:11.5px;}
+  #vi95Root .vi95-btn small{display:none;}
+}
+@media (max-width: 560px){
+  #vi95Root .vi95-head{gap:8px; padding:10px calc(14px + env(safe-area-inset-right, 0px)) 6px calc(14px + env(safe-area-inset-left, 0px));}
+  #vi95Root .vi95-back{height:32px; padding:0 9px; font-size:11px; flex:none;}
+  #vi95Root .vi95-zone{font-size:9px; letter-spacing:.08em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;}
+  #vi95Root .vi95-title h2{font-size:18px; margin:2px 0 1px;}
+  #vi95Root .vi95-en{font-size:8px; letter-spacing:.16em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  #vi95Root .vi95-badge{display:none;}
+  #vi95Root .vi95-body{left:calc(14px + env(safe-area-inset-left, 0px)); right:calc(14px + env(safe-area-inset-right, 0px)); top:calc(70px + env(safe-area-inset-top, 0px)); bottom:calc(60px + env(safe-area-inset-bottom, 0px)); flex-direction:column; align-items:stretch; justify-content:flex-start; gap:8px;}
+  #vi95Root .vi95-left{max-width:none; gap:4px; padding-bottom:0; flex:none;}
+  #vi95Root .vi95-tagline{font-size:12px; line-height:1.35;}
+  #vi95Root .vi95-desc{font-size:9.5px; line-height:1.4; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;}
+  #vi95Root .vi95-features{grid-template-columns:1fr 1fr; gap:4px; margin-top:2px;}
+  #vi95Root .vi95-features li{padding:3px 6px; gap:4px;}
+  #vi95Root .vi95-features i{font-size:12px;}
+  #vi95Root .vi95-features b{font-size:9.5px;}
+  #vi95Root .vi95-features small{display:none;}
+  #vi95Root .vi95-panel{width:auto; max-width:none; flex:1; min-height:0; padding:9px 11px; border-radius:4px; overflow-y:auto;}
+  #vi95Root .vi95-panel h3{font-size:12.5px; margin-bottom:6px; padding-bottom:5px;}
+  #vi95Root .vi95-rumor{padding:6px 8px; margin-top:5px;}
+  #vi95Root .vi95-rumor b{font-size:10.5px;}
+  #vi95Root .vi95-rumor em{font-size:8.5px;}
+  #vi95Root .vi95-rumor p{font-size:10px; line-height:1.4;}
+  #vi95Root .vi95-quote{padding:7px 9px; margin-bottom:6px;}
+  #vi95Root .vi95-quote p{font-size:11px;}
+  #vi95Root .vi95-quote span{font-size:8.5px;}
+  #vi95Root .vi95-note{font-size:9px; line-height:1.4; padding:6px 8px; margin-top:5px;}
+  #vi95Root .vi95-todo{gap:3px; margin-top:5px;}
+  #vi95Root .vi95-todo li{font-size:9px;}
+  #vi95Root .vi95-goods{gap:4px;}
+  #vi95Root .vi95-goods li{padding:4px 6px; gap:4px;}
+  #vi95Root .vi95-goods i{font-size:13px;}
+  #vi95Root .vi95-goods b{font-size:9.5px;}
+  #vi95Root .vi95-goods small{font-size:8px; line-height:1.3;}
+  #vi95Root .vi95-foot{left:calc(14px + env(safe-area-inset-left, 0px)); right:calc(14px + env(safe-area-inset-right, 0px)); bottom:calc(10px + env(safe-area-inset-bottom, 0px)); gap:8px;}
+  #vi95Root .vi95-status{font-size:9.5px;}
+  #vi95Root .vi95-btn{height:34px; padding:0 11px; font-size:11px; flex:none;}
   #vi95Root .vi95-btn small{display:none;}
 }
 @media (prefers-reduced-motion: reduce){
@@ -333,40 +390,207 @@ function isReducedMotion() {
   try { return !!(_win && _win.matchMedia && _win.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
 }
 
-function setStatus(text) {
+/* ── 포커스 · 배경 inert ─────────────────────────────────────────────── */
+function focusablesIn(root) {
+  if (!root || typeof root.querySelectorAll !== 'function') return [];
+  let list = [];
+  try { list = Array.prototype.slice.call(root.querySelectorAll(FOCUSABLE_SEL)); } catch (e) { return []; }
+  return list.filter((el) => el && !el.disabled && el.getAttribute && el.getAttribute('tabindex') !== '-1' && !el.hidden);
+}
+
+function trapTab(ev) {
+  const items = focusablesIn(_rootEl);
+  if (!items.length) { try { ev.preventDefault(); } catch (e) { /* noop */ } return; }
+  const active = _doc && _doc.activeElement;
+  let idx = items.indexOf(active);
+  if (idx < 0) idx = ev.shiftKey ? 0 : -1;
+  const next = ev.shiftKey
+    ? (idx <= 0 ? items.length - 1 : idx - 1)
+    : (idx >= items.length - 1 ? 0 : idx + 1);
+  try { ev.preventDefault(); ev.stopPropagation(); } catch (e) { /* noop */ }
+  try { items[next].focus({ preventScroll: true }); } catch (e) { /* noop */ }
+}
+
+function applyBackgroundInert() {
+  if (!_rootEl || !_rootEl.parentNode || _inertRecords.length) return;
+  const parent = _rootEl.parentNode;
+  const siblings = parent.children || parent.childNodes || [];
+  for (let i = 0; i < siblings.length; i += 1) {
+    const el = siblings[i];
+    if (!el || el === _rootEl || el.nodeType !== 1) continue;
+    const eid = el.id || (el.getAttribute && el.getAttribute('id')) || '';
+    if (INERT_EXEMPT_IDS[eid]) continue; // 상위 오버레이(a1v48 모달·컷신 등)는 그쪽 핸들러가 관리
+    const hadInert = typeof el.hasAttribute === 'function' ? el.hasAttribute('inert') : false;
+    const inertVal = typeof el.getAttribute === 'function' ? (el.getAttribute('inert') || '') : '';
+    const hadAria = typeof el.hasAttribute === 'function' ? el.hasAttribute('aria-hidden') : false;
+    const ariaVal = typeof el.getAttribute === 'function' ? el.getAttribute('aria-hidden') : null;
+    _inertRecords.push({ el, hadInert, inertVal, hadAria, ariaVal });
+    try { el.setAttribute('inert', ''); el.setAttribute('aria-hidden', 'true'); } catch (e) { /* noop */ }
+  }
+}
+
+function restoreBackgroundInert() {
+  while (_inertRecords.length) {
+    const r = _inertRecords.pop();
+    try {
+      if (r.hadInert) r.el.setAttribute('inert', r.inertVal); else r.el.removeAttribute('inert');
+      if (r.hadAria) r.el.setAttribute('aria-hidden', r.ariaVal); else r.el.removeAttribute('aria-hidden');
+    } catch (e) { /* noop */ }
+  }
+}
+
+/* ── history.state token (다른 키 보존 · 동일 엔트리 replace · 늦은 popstate 흡수) ── */
+function hist() {
+  try { return (_win && _win.history) ? _win.history : null; } catch (e) { return null; }
+}
+function stateObj() {
+  try { const h = hist(); const s = h && h.state; return (s && typeof s === 'object') ? s : {}; } catch (e) { return {}; }
+}
+function withMarker(base, id, token) {
+  const next = Object.assign({}, (base && typeof base === 'object') ? base : {});
+  delete next.vi95;
+  delete next.vi95Token;
+  if (id) { next.vi95 = id; next.vi95Token = token; }
+  return next;
+}
+function writePush(id, token) {
+  try { const h = hist(); if (h && typeof h.pushState === 'function') h.pushState(withMarker(stateObj(), id, token), ''); } catch (e) { /* noop */ }
+}
+function writeReplace(id, token) {
+  try { const h = hist(); if (h && typeof h.replaceState === 'function') h.replaceState(withMarker(stateObj(), id, token), ''); } catch (e) { /* noop */ }
+}
+function hasMarkerInState() {
+  const st = stateObj();
+  return !!(st.vi95 || st.vi95Token);
+}
+function stripMarkerFromState() {
+  if (!hasMarkerInState()) return false;
+  writeReplace(null, null);
+  return true;
+}
+function nextToken(id) {
+  _tokenSeq += 1;
+  return 'vi95:' + id + ':' + _tokenSeq;
+}
+
+/* ── 상태 표시 · 액션 ACK ─────────────────────────────────────────────── */
+function setStatus(text, kind) {
   if (!_stageEl) return;
   const el = _stageEl.querySelector('.vi95-status');
   if (!el) return;
   el.textContent = text || '';
-  el.classList.toggle('is-on', !!text);
-  if (text) {
-    if (_closeTimer) { try { _win.clearTimeout(_closeTimer); } catch (e) { /* noop */ } _closeTimer = 0; }
-    try { _closeTimer = _win.setTimeout(() => { if (el) { el.classList.remove('is-on'); el.textContent = ''; } }, 4200); } catch (e) { /* noop */ }
+  if (el.classList) {
+    el.classList.toggle('is-on', !!text);
+    el.classList.toggle('is-err', !!text && kind === 'error');
   }
+  if (_statusTimer) { try { _win.clearTimeout(_statusTimer); } catch (e) { /* noop */ } _statusTimer = 0; }
+  if (text) {
+    try {
+      _statusTimer = _win.setTimeout(() => {
+        _statusTimer = 0;
+        if (el) { el.classList.remove('is-on'); if (el.classList) el.classList.remove('is-err'); el.textContent = ''; }
+      }, 4200);
+    } catch (e) { /* noop */ }
+  }
+}
+
+/** onRest()/env.dispatch 결과를 ACK 로 해석한다 — 명시적 성공(true·ok:true·status:'ok')만 성공이다. */
+function ackOf(res) {
+  if (res === true) return { ok: true };
+  if (typeof res === 'number' && res > 0) return { ok: true };
+  if (res === 'ok' || res === 'accepted' || res === 'success') return { ok: true };
+  if (res && typeof res === 'object') {
+    if (res.ok === false || res.success === false || res.status === 'denied' || res.status === 'error') {
+      return { ok: false, reason: typeof res.reason === 'string' ? res.reason : (typeof res.error === 'string' ? res.error : '') };
+    }
+    if (res.ok === true || res.success === true || res.ack === true || res.status === 'ok' || res.status === 'accepted' || res.status === 'success') {
+      return { ok: true };
+    }
+    return { ok: false, reason: typeof res.reason === 'string' ? res.reason : '' };
+  }
+  return { ok: false, reason: '' };
+}
+
+function actionButton() {
+  if (!_stageEl) return null;
+  return _stageEl.querySelector('[data-vi95="action"]') || _stageEl.querySelector('.vi95-btn.primary');
+}
+
+function setActionBusy(btn, busy) {
+  if (!btn) return;
+  try {
+    btn.disabled = !!busy;
+    if (busy) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy');
+  } catch (e) { /* noop */ }
+}
+
+function finishRest(data, token, btn, ack) {
+  if (_token !== token) { _actionPending = false; return; } // 그새 닫히거나 다른 실내로 전환됨
+  if (ack && ack.ok) {
+    setStatus(data.actionDone, 'ok');
+  } else {
+    const reason = ack && typeof ack.reason === 'string' ? ack.reason.trim() : '';
+    setStatus((data.actionFailed || '⚠ 휴식하지 못했습니다 — 지금은 쉴 수 없습니다.') + (reason ? ' (' + reason + ')' : ''), 'error');
+  }
+  // 같은 틱 연타 방지 — 버튼 잠금 해제는 마이크로태스크에서(표시는 지금 동기로)
+  const unlock = () => { if (_token === token) { _actionPending = false; setActionBusy(btn, false); } };
+  if (typeof Promise === 'function') Promise.resolve().then(unlock); else unlock();
+}
+
+function startRest(data) {
+  if (_actionPending) return;
+  const token = _token;
+  const btn = actionButton();
+  _actionPending = true;
+  setActionBusy(btn, true);
+  let res;
+  let thrown = null;
+  try {
+    res = (_opts && typeof _opts.onRest === 'function') ? _opts.onRest({ id: data.id }) : undefined;
+  } catch (e) {
+    thrown = e || new Error('rest error');
+  }
+  if (thrown) {
+    finishRest(data, token, btn, { ok: false, reason: (thrown && thrown.message) || '' });
+    return;
+  }
+  if (res && typeof res.then === 'function') {
+    // 비동기 ACK — 버튼 비활성 유지한 채 확정 결과를 기다린다
+    try {
+      res.then(
+        (v) => finishRest(data, token, btn, ackOf(v)),
+        (e) => finishRest(data, token, btn, { ok: false, reason: (e && e.message) || '' })
+      );
+    } catch (e) {
+      finishRest(data, token, btn, { ok: false, reason: '' });
+    }
+    return;
+  }
+  finishRest(data, token, btn, ackOf(res));
 }
 
 function handleAction(data) {
   if (!data || !data.action) return;
-  if (data.action.id === 'rest') {
-    try { _opts.onRest && _opts.onRest({ id: data.id }); } catch (e) { /* noop */ }
-    setStatus(data.actionDone);
-    return;
-  }
+  if (data.action.id === 'rest') { startRest(data); return; }
   if (data.action.id === 'forge') {
-    const detail = { hook: FORGE_HOOK_ID, interior: data.id, at: Date.now(), connected: false };
+    if (_actionPending) return;
+    // 단조 훅은 아직 연결 전(미리보기) — 정식 단조는 forge_system_v1 연결 대기 · #707 검증 후 연동
+    const detail = { hook: FORGE_HOOK_ID, interior: data.id, at: Date.now(), connected: false, preview: true };
     try {
-      if (_opts.onForgePrepare) _opts.onForgePrepare(detail);
+      if (_opts && typeof _opts.onForgePrepare === 'function') _opts.onForgePrepare(detail);
       if (_win && typeof _win.dispatchEvent === 'function' && typeof _win.CustomEvent === 'function') {
         _win.dispatchEvent(new _win.CustomEvent(FORGE_HOOK_EVENT, { detail }));
       }
     } catch (e) { /* noop */ }
-    setStatus(data.actionDone);
+    setStatus(data.actionDone, 'preview');
     return;
   }
   closeInterior();
 }
 
+/* ── 이벤트 ───────────────────────────────────────────────────────────── */
 function onClick(ev) {
+  if (!_openId) return;
   let t = ev.target;
   while (t && t !== _stageEl) {
     if (t.getAttribute && t.getAttribute('data-vi95')) {
@@ -378,79 +602,221 @@ function onClick(ev) {
   }
 }
 
+function higherOverlayOpen() {
+  if (!_doc || typeof _doc.getElementById !== 'function') return false;
+  for (let i = 0; i < HIGHER_OVERLAY_IDS.length; i += 1) {
+    const el = _doc.getElementById(HIGHER_OVERLAY_IDS[i]);
+    if (el && !el.hidden) return true;
+  }
+  return false;
+}
+
 function onKeyDown(ev) {
-  if (!_openId) return;
+  if (!_active) return;
+  if (!phaseAllowed()) { leaveInterior(); return; }
+  if (!_openId) return; // 240ms 페이드아웃 중 — 새 입력을 받지 않는다(다른 오버레이도 건드리지 않음)
+  if (higherOverlayOpen()) return; // 상위 오버레이(a1v48 모달·컷신·설정 시트 등)가 ESC/Tab 소유
   if (ev.key === 'Escape' || ev.key === 'Esc') {
     try { ev.preventDefault(); ev.stopPropagation(); } catch (e) { /* noop */ }
     closeInterior();
+    return;
   }
+  if (ev.key === 'Tab') { trapTab(ev); return; }
 }
 
 function onPopState() {
-  if (!_openId) return;
-  // 브라우저/시스템 뒤로가기 — 다시 history.back() 을 부르지 않는다
-  closeInternal(true);
+  const st = stateObj();
+  const stTok = (typeof st.vi95Token === 'string' && st.vi95Token) ? st.vi95Token : null;
+  const stId = (typeof st.vi95 === 'string') ? st.vi95 : null;
+  if (!phaseAllowed()) { leaveInterior(); return; }
+  if (_pendingBackToken) {
+    // close() 가 예약한 history.back() 이 뒤늦게 착지 — 이 popstate 는 닫기 트래버설이다
+    _pendingBackToken = null;
+    if (_openId) {
+      // 같은 틱에 새 실내가 열렸다 — 절대 닫지 않고, marker 만 새 엔트리에 다시 붙인다
+      if (!(_deferredPush && _deferredPush.token === _token) && stTok === _token) return;
+      _deferredPush = null;
+      if (stTok !== _token) writePush(_openId, _token);
+      return;
+    }
+    _deferredPush = null;
+    return;
+  }
+  if (_openId) {
+    if (stTok === _token) return; // 현재 실내 자신의 엔트리로 착지(앞으로가기 등) — 유지
+    closeInternal({ fromHistory: true }); // 사용자가 뒤로가기로 실내 엔트리를 이탈
+    return;
+  }
+  // 닫힌 상태에서 앞으로가기로 실내 엔트리에 착지 → 실내 복원(새 엔트리 push 없음)
+  if (stTok && stId && getInterior(stId)) restoreFromHistory(stId, stTok);
 }
 
-function closeInternal(fromHistory) {
-  if (!_openId) return;
-  const opts = _opts;
-  const pushed = _historyPushed;
-  _openId = null;
-  _historyPushed = false;
-  if (_stageEl) { _stageEl.innerHTML = ''; _stageEl.removeAttribute('data-id'); }
-  if (_rootEl) {
-    _rootEl.classList.remove('is-open');
-    const hide = () => { if (!_openId && _rootEl) _rootEl.hidden = true; };
-    if (isReducedMotion()) hide();
-    else {
-      try { _win.setTimeout(hide, 240); } catch (e) { hide(); }
-    }
+/* ── 열기/닫기 ─────────────────────────────────────────────────────────── */
+function phaseAllowed() {
+  if (_opts && typeof _opts.getPhase === 'function') {
+    try { return _opts.getPhase() === 'DUNGEON'; } catch (e) { return false; }
   }
-  if (!fromHistory && pushed) {
-    try { if (_win.history && _win.history.state && _win.history.state.vi95) _win.history.back(); } catch (e) { /* noop */ }
+  return true;
+}
+
+function renderOpen(data, token) {
+  _stageEl.setAttribute('data-id', data.id);
+  _stageEl.innerHTML = buildStageHtml(data);
+  _rootEl.hidden = false;
+  _rootEl.classList.remove('is-closing');
+  try { _rootEl.setAttribute('aria-label', data.name + ' 실내'); } catch (e) { /* noop */ }
+  applyBackgroundInert();
+  const reveal = () => { if (_openId === data.id && _token === token && _rootEl) _rootEl.classList.add('is-open'); };
+  if (isReducedMotion()) reveal();
+  else {
+    try { (_win.requestAnimationFrame ? _win.requestAnimationFrame(reveal) : _win.setTimeout(reveal, 16)); } catch (e) { reveal(); }
   }
-  try { _lastFocus && _lastFocus.focus && _lastFocus.focus({ preventScroll: true }); } catch (e) { /* noop */ }
-  _lastFocus = null;
-  try { opts.onClose && opts.onClose(); } catch (e) { /* noop */ }
-  try { _opts.onChange && _opts.onChange(false, null); } catch (e) { /* noop */ }
+  try {
+    const btn = _stageEl.querySelector('.vi95-btn.primary') || _stageEl.querySelector('.vi95-back');
+    if (btn && typeof btn.focus === 'function') btn.focus({ preventScroll: true });
+  } catch (e) { /* noop */ }
 }
 
 export function openInterior(id) {
   const data = getInterior(id);
   if (!data || !_rootEl || !_stageEl) return false;
-  if (_openId === id) return true;
-  if (_openId) closeInternal(true);
-  _lastFocus = (_doc && _doc.activeElement) || null;
+  if (!phaseAllowed()) return false;
+  if (_openId === id && _active) return true;
+  const switching = !!_openId;
+  if (!switching) _lastFocus = (_doc && _doc.activeElement) || null;
+  if (_hideTimer) { try { _win.clearTimeout(_hideTimer); } catch (e) { /* noop */ } _hideTimer = 0; }
   _openId = id;
-  _stageEl.setAttribute('data-id', id);
-  _stageEl.innerHTML = buildStageHtml(data);
-  _rootEl.hidden = false;
-  // 페이드 인 — 다음 프레임에 is-open
-  const reveal = () => { if (_openId === id && _rootEl) _rootEl.classList.add('is-open'); };
-  if (isReducedMotion()) reveal();
-  else {
-    try { _win.requestAnimationFrame ? _win.requestAnimationFrame(reveal) : _win.setTimeout(reveal, 16); } catch (e) { reveal(); }
+  _active = true;
+  _actionPending = false;
+  _token = nextToken(id);
+  renderOpen(data, _token);
+
+  const st = stateObj();
+  if (_pendingBackToken) {
+    // back 트래버설이 아직 착지 전 — 새 엔트리를 지금 push 하면 늦은 popstate 가 그것을 밀어낸다.
+    // popstate 가 착지한 뒤 onPopState 가 marker 를 push 한다.
+    _deferredPush = { token: _token, id };
+  } else if (switching) {
+    // 연속 전환(inn→supply) — 같은 엔트리에서 replaceState 한 번만(엔트리 2개 누적 금지)
+    if (st.vi95 || st.vi95Token) writeReplace(id, _token);
+    else writePush(id, _token);
+  } else {
+    if (st.vi95 || st.vi95Token) writeReplace(null, null); // 이전 세션에서 남은 stale marker 제거 후
+    writePush(id, _token);
   }
-  try {
-    if (_win.history && _win.history.pushState) { _win.history.pushState({ vi95: id }, ''); _historyPushed = true; }
-  } catch (e) { _historyPushed = false; }
-  try {
-    const btn = _stageEl.querySelector('.vi95-btn.primary') || _stageEl.querySelector('.vi95-back');
-    if (btn) btn.focus({ preventScroll: true });
-  } catch (e) { /* noop */ }
   try { _opts.onOpen && _opts.onOpen({ id, data }); } catch (e) { /* noop */ }
   try { _opts.onChange && _opts.onChange(true, id); } catch (e) { /* noop */ }
   return true;
 }
 
-export function closeInterior() { closeInternal(false); }
+function restoreFromHistory(id, token) {
+  const data = getInterior(id);
+  if (!data || !_rootEl || !_stageEl) return false;
+  _lastFocus = (_doc && _doc.activeElement) || null;
+  if (_hideTimer) { try { _win.clearTimeout(_hideTimer); } catch (e) { /* noop */ } _hideTimer = 0; }
+  _openId = id;
+  _active = true;
+  _actionPending = false;
+  _token = token;
+  renderOpen(data, token);
+  try { _opts.onOpen && _opts.onOpen({ id, data, restored: true }); } catch (e) { /* noop */ }
+  try { _opts.onChange && _opts.onChange(true, id); } catch (e) { /* noop */ }
+  return true;
+}
+
+function finalizeClosed() {
+  if (_hideTimer) { try { _win.clearTimeout(_hideTimer); } catch (e) { /* noop */ } _hideTimer = 0; }
+  if (_openId) return; // 그새 다시 열림
+  if (_stageEl) { _stageEl.innerHTML = ''; _stageEl.removeAttribute('data-id'); }
+  if (_rootEl) {
+    _rootEl.hidden = true;
+    _rootEl.classList.remove('is-closing');
+    _rootEl.classList.remove('is-open');
+    try { _rootEl.removeAttribute('inert'); } catch (e) { /* noop */ }
+  }
+  restoreBackgroundInert();
+  const wasActive = _active;
+  _active = false;
+  _actionPending = false;
+  if (wasActive) { try { _opts.onChange && _opts.onChange(false, null); } catch (e) { /* noop */ } }
+}
+
+function closeInternal(opt) {
+  if (!_openId) return;
+  const o = opt || {};
+  const fromHistory = o.fromHistory === true;
+  const stripHistory = o.stripHistory === true;
+  const immediate = o.immediate === true;
+  const token = _token;
+  const id = _openId;
+  const cbOpts = _opts;
+  _openId = null;
+  _token = null;
+  _deferredPush = null;
+  _actionPending = false;
+  if (_statusTimer) { try { _win.clearTimeout(_statusTimer); } catch (e) { /* noop */ } _statusTimer = 0; }
+  if (_rootEl) {
+    _rootEl.classList.remove('is-open');
+    _rootEl.classList.add('is-closing');
+    try { _rootEl.setAttribute('inert', ''); } catch (e) { /* noop */ }
+  }
+  if (immediate || isReducedMotion()) finalizeClosed();
+  else {
+    if (_hideTimer) { try { _win.clearTimeout(_hideTimer); } catch (e) { /* noop */ } }
+    try { _hideTimer = _win.setTimeout(() => { _hideTimer = 0; finalizeClosed(); }, FADE_MS); } catch (e) { finalizeClosed(); }
+  }
+  // history 정리
+  const st = stateObj();
+  if (stripHistory) {
+    stripMarkerFromState();
+  } else if (!fromHistory) {
+    if (!_pendingBackToken && st.vi95Token === token) {
+      _pendingBackToken = token;
+      try {
+        const h = hist();
+        if (h && typeof h.back === 'function') h.back();
+        else { _pendingBackToken = null; stripMarkerFromState(); }
+      } catch (e) { _pendingBackToken = null; stripMarkerFromState(); }
+    } else if (!_pendingBackToken && (st.vi95 || st.vi95Token)) {
+      stripMarkerFromState();
+    }
+  }
+  try { if (_lastFocus && typeof _lastFocus.focus === 'function') _lastFocus.focus({ preventScroll: true }); } catch (e) { /* noop */ }
+  _lastFocus = null;
+  try { cbOpts.onClose && cbOpts.onClose({ id }); } catch (e) { /* noop */ }
+}
+
+export function closeInterior() { closeInternal({}); }
+
+/** DUNGEON 이탈 · phase 변경 시: 페이드/타이머 즉시 정리 + history marker 제거(back 없이 replaceState). */
+export function leaveInterior() {
+  if (_openId) {
+    closeInternal({ stripHistory: true, immediate: true });
+  } else {
+    if (_hideTimer) { try { _win.clearTimeout(_hideTimer); } catch (e) { /* noop */ } _hideTimer = 0; }
+    finalizeClosed();
+    stripMarkerFromState();
+  }
+  return true;
+}
+
+export function syncPhase(phase) {
+  if (phase !== 'DUNGEON') { leaveInterior(); return true; }
+  return false;
+}
+
 export function isInteriorOpen() { return !!_openId; }
 export function currentInteriorId() { return _openId; }
+/** 열림 + 240ms 페이드아웃 중까지 true — 일시정지 게이트/입력 차단이 이 값 하나를 본다. */
+export function isInteriorActive() { return !!_active; }
+export function hasHistoryMarker() { return hasMarkerInState(); }
+export function currentToken() { return _token; }
+
 // 별칭 — dungeon_ui.js 등 호출부 가독성용
 export const open = openInterior;
 export const close = closeInterior;
 export const isOpen = isInteriorOpen;
+export const isActive = isInteriorActive;
 export const currentId = currentInteriorId;
 
 /** rootEl(#dungeon) 안에 실내 오버레이 1개를 붙인다. 재호출 시 옵션만 갱신(중복 DOM 0). */
@@ -474,8 +840,8 @@ export function mountInteriors(rootEl, opts = {}) {
   el.innerHTML = '<div class="vi95-stage" data-vi95-stage="1"></div>';
   rootEl.appendChild(el);
   _rootEl = el;
-  _stageEl = el.querySelector('.vi95-stage');
-  _stageEl.addEventListener('click', onClick);
+  _stageEl = el.querySelector('.vi95-stage') || el.children[0] || null;
+  if (_stageEl && _stageEl.addEventListener) _stageEl.addEventListener('click', onClick);
   if (!_listenersOn) {
     _listenersOn = true;
     if (_win && _win.addEventListener) {
@@ -487,7 +853,14 @@ export function mountInteriors(rootEl, opts = {}) {
 }
 
 export function unmountInteriors() {
-  if (_openId) closeInternal(true);
+  if (_openId) closeInternal({ stripHistory: true, immediate: true });
+  else {
+    if (_hideTimer) { try { _win.clearTimeout(_hideTimer); } catch (e) { /* noop */ } _hideTimer = 0; }
+    if (_statusTimer) { try { _win.clearTimeout(_statusTimer); } catch (e) { /* noop */ } _statusTimer = 0; }
+    finalizeClosed();
+    stripMarkerFromState();
+  }
+  restoreBackgroundInert();
   if (_win && _win.removeEventListener) {
     _win.removeEventListener('keydown', onKeyDown, true);
     _win.removeEventListener('popstate', onPopState);
@@ -495,13 +868,16 @@ export function unmountInteriors() {
   _listenersOn = false;
   if (_rootEl && _rootEl.parentNode) _rootEl.parentNode.removeChild(_rootEl);
   _rootEl = null; _stageEl = null; _doc = null; _win = null;
+  _openId = null; _active = false; _token = null; _deferredPush = null;
+  _actionPending = false; _lastFocus = null;
 }
 
 const api = {
   MODULE_ID, MODULE_VERSION, INTERIOR_IDS, DOOR_FACILITY_IDS, VILLAGE_ZONES_V95, INTERIORS_V95,
-  FORGE_HOOK_ID, FORGE_HOOK_EVENT,
+  FORGE_HOOK_ID, FORGE_HOOK_EVENT, FADE_MS,
   getInterior, interiorIds, mountInteriors, unmountInteriors,
-  open: openInterior, close: closeInterior, isOpen: isInteriorOpen, currentId: currentInteriorId
+  open: openInterior, close: closeInterior, isOpen: isInteriorOpen, currentId: currentInteriorId,
+  isActive: isInteriorActive, isInteriorActive, leaveInterior, syncPhase, hasHistoryMarker, currentToken
 };
 
 export default api;
