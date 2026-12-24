@@ -1,6 +1,8 @@
 // Isolated wave executor. Asynchronous preparation only; commit is serial.
 // Trusted host must enforce independent staging domains, exclusive inventory,
-// and eventual settlement of every call. No cancellation, live writes or release authority.
+// and eventual settlement of every call. Deadline/cancel stops forward work;
+// it does not forcibly interrupt host calls. Keep lease until drain, and HOLD
+// after any in-flight cancellation. No live writes or release authority.
 import {createDarkSaltEngine,acquireIntegrationWaveLease} from './dark_salt_engine_integration_v1.mjs';
 import {planIntegrationWaves} from './dark_salt_parallel_plan_v1.mjs';
 import {createEngineReleaseBinding} from './astra_engine_release_binding_v1.mjs';
@@ -16,7 +18,12 @@ function pairs(a,max){const m=new Map();for(const v of list(a,max)){const k=own(
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const sortedPairs=m=>[...m].sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0).map(([id,version])=>({id,version}));
 function err(e){try{return String(e?.message??e).slice(0,180)}catch{return 'unprintable error'}}
-export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWidth=4}={}){
+// Local correlation only; not a trusted host transaction identity.
+let attemptSequence=0n;
+const defaultClock=typeof performance!=='undefined'&&typeof performance.now==='function'?performance.now.bind(performance):Date.now;
+export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWidth=4,timeoutMs=30000,now=defaultClock}={}){
+ if(timeoutMs!==null&&(!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>3600000))throw Error('timeoutMs');
+ if(typeof now!=='function')throw Error('clock');
  if(!host||typeof host.inventory!=='function'||typeof host.begin!=='function')throw Error('host');
  // Snapshot descriptor values before asynchronous host calls; caller cannot alter the graph mid-run.
  const m=Object.freeze({build:own(manifest,'build'),id:own(manifest,'id'),modules:Object.freeze(list(own(manifest,'modules'),256).map(x=>Object.freeze({
@@ -27,7 +34,19 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
  const parallel=host.parallelIsolation==='independent-staging-v1';
  const width=parallel?maxWidth:1;
  const inventoryFn=host.inventory.bind(host),beginFn=host.begin.bind(host);
- let current=null,promise=null;
+ let current=null,promise=null,work=null,stopResolve=null,stopReport=null,activeLease=null,timer=null,finished=false;
+ let attemptId=null,startedAt=null,lastTime=null,clockFault=false;
+ function sample(){
+  try{const v=now();if(!Number.isFinite(v)||(lastTime!==null&&v<lastTime))throw Error('clock');lastTime=v;return v;}
+  catch{clockFault=true;return null;}
+ }
+ function observeDeadline(){
+  if(timeoutMs===null||stopReport)return;
+  const v=sample();
+  if(clockFault||startedAt===null||v-startedAt>=timeoutMs)stop('timeout');
+ }
+ function clearDeadline(){if(timer!==null){clearTimeout(timer);timer=null;}}
+ function checkpoint(){observeDeadline();if(stopReport)throw Error(stopReport.error);}
  const coordinator=createDarkSaltEngine(m,{inventory:()=>current,begin(){throw Error('plan only')}});
  async function read(){
   const raw=await inventoryFn();
@@ -35,15 +54,27 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
   return Object.freeze({build:m.build,scope:'isolated',installed:Object.freeze(pairs(own(raw,'installed'),256)),apis:Object.freeze(pairs(own(raw,'apis'),128)),capabilities:Object.freeze([...ids(own(raw,'capabilities'))].sort()),requested:Object.freeze([...ids(own(raw,'requested'))].sort())});
  }
  const policy=x=>[x.apis,x.capabilities,x.requested];
- const report=(status,rows,waves,error=null,incident=null)=>Object.freeze({schema:'darksalt.wave-execution.v1',build:m.build,manifestId:m.id,scope:'isolated',status,rows:Object.freeze(rows.map(x=>Object.freeze({...x}))),waves:Object.freeze(waves.map(x=>Object.freeze({...x}))),error,incident,parallelMode:parallel?'host-declared':'serial',hostIsolationVerified:false,attested:false,authorized:false,productionApplied:false});
+ const report=(status,rows,waves,error=null,incident=null)=>Object.freeze({schema:'darksalt.wave-execution.v1',attemptId,build:m.build,manifestId:m.id,scope:'isolated',status,rows:Object.freeze(rows.map(x=>Object.freeze({...x}))),waves:Object.freeze(waves.map(x=>Object.freeze({...x}))),error,incident,parallelMode:parallel?'host-declared':'serial',hostIsolationVerified:false,attested:false,authorized:false,productionApplied:false});
  function incident(stage,reason){return Object.freeze({stage,reason:reason||'empty exception',scope:'host',repairEligible:false});}
+ function stop(kind){
+  if(!promise||finished||stopReport)return false;
+  clearDeadline();
+  if(activeLease)activeLease.hold();
+  const reason=kind==='timeout'?(clockFault?'execution clock invalid':'execution deadline exceeded'):'execution cancelled';
+  const touched=!!activeLease;
+  const base=report(touched?'execution-hold':'stopped-before-start',[],[],reason,touched?incident('execution-hold',reason):null);
+  stopReport=Object.freeze({...base,stopKind:kind,hostTouched:touched,completionUnknown:touched,drainRequired:touched});
+  stopResolve(stopReport);return true;
+ }
  async function execute(){
+  observeDeadline();if(stopReport){finished=true;return stopReport;}
   const lease=acquireIntegrationWaveLease(host);
-  if(!lease.ok){const reason=lease.reason==='host-busy'?'host busy':'host reconciliation required';return report('execution-hold',[],[],reason,incident(lease.reason,reason));}
+  if(!lease.ok){finished=true;const reason=lease.reason==='host-busy'?'host busy':'host reconciliation required';return report('execution-hold',[],[],reason,incident(lease.reason,reason));}
+  activeLease=lease;
   let rows=[],waves=[],initial=null;
   try{
-   current=await read();initial=policy(current);
-   const first=await coordinator.plan();rows=first.rows.map(x=>({...x}));
+   checkpoint();current=await read();checkpoint();initial=policy(current);
+   const first=await coordinator.plan();checkpoint();rows=first.rows.map(x=>({...x}));
    const plan=planIntegrationWaves(m,first,descriptors,width);
    const installed=new Map(current.installed.map(x=>[x.id,x.version]));
    const assertState=async expected=>{
@@ -52,32 +83,32 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
    };
    for(const wave of plan.waves){
     // Prior wave must be fully committed and visible before new preparation.
-    await assertState(installed);
-    const fresh=await coordinator.plan();
+    checkpoint();await assertState(installed);checkpoint();
+    const fresh=await coordinator.plan();checkpoint();
     if(wave.ids.some(k=>fresh.rows.find(r=>r.id===k)?.status!=='candidate'))throw Error('candidate changed');
     const before=new Map(installed),working=new Map(installed);
     const recs=wave.ids.map(k=>({id:k,tx:null,stage:'begin',failure:null,prepared:false,committed:false}));
     async function prepare(r){
      const mod=modules.get(r.id);
      try{
-      r.tx=await beginFn(Object.freeze({build:m.build,id:r.id,version:mod.version,scope:'isolated'}));
+      checkpoint();r.tx=await beginFn(Object.freeze({build:m.build,id:r.id,version:mod.version,scope:'isolated'}));checkpoint();
       if(!r.tx||!['stage','verify','commit','rollback'].every(k=>typeof r.tx[k]==='function'))throw Error('transaction contract');
-      r.stage='stage';if(await r.tx.stage()!==true)throw Error('stage not acknowledged');
+      checkpoint();r.stage='stage';if(await r.tx.stage()!==true)throw Error('stage not acknowledged');checkpoint();
       r.stage='verify';const binding=createEngineReleaseBinding({build:m.build,id:r.id,requirements:[{id:'regression',target:'isolated',scenario:'module-regression',source:'host'}]});
-      if(binding.evaluate(await r.tx.verify()).status!=='reported-complete')throw Error('regression not passed');
+      checkpoint();const evidence=await r.tx.verify();checkpoint();if(binding.evaluate(evidence).status!=='reported-complete')throw Error('regression not passed');
       r.prepared=true;
      }catch(e){r.failure=err(e);}
     }
     // Every preparation settles before any commit or rollback starts.
-    await Promise.all(recs.map(prepare));
-    let problem=recs.find(r=>!r.prepared)?.failure??null, committing=null, sharedFailure=false;
+    await Promise.all(recs.map(prepare));observeDeadline();
+    let problem=stopReport?.error??recs.find(r=>!r.prepared)?.failure??null, committing=null, sharedFailure=false;
     if(problem===null){
      try{
-      await assertState(before);
+      checkpoint();await assertState(before);checkpoint();
       for(const r of recs){
-       committing=r;r.stage='commit';if(await r.tx.commit()!==true)throw Error('commit not acknowledged:'+r.id);
-       r.committed=true;working.set(r.id,modules.get(r.id).version);
-       r.stage='confirm';await assertState(working);
+       checkpoint();committing=r;r.stage='commit';if(await r.tx.commit()!==true)throw Error('commit not acknowledged:'+r.id);
+       r.committed=true;working.set(r.id,modules.get(r.id).version);checkpoint();
+       checkpoint();r.stage='confirm';await assertState(working);checkpoint();
       }
      }catch(e){problem=err(e);if(committing)committing.failure=problem;else sharedFailure=true;}
     }
@@ -87,9 +118,9 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
      for(const r of recs.slice().reverse()){
       r.rollbackAck=null;r.rollbackError=null;
       try{if(!r.tx||typeof r.tx.rollback!=='function'){r.rollbackError='rollback unavailable';}else{r.rollbackAck=await r.tx.rollback()===true;if(!r.rollbackAck)r.rollbackError='rollback not acknowledged';}}catch(e){r.rollbackAck=false;r.rollbackError=err(e)||'empty exception';}
-      if(r.rollbackAck!==true)clean=false;
+      observeDeadline();if(r.rollbackAck!==true)clean=false;
      }
-     try{await assertState(before);inventoryRestored=true;}catch{clean=false;}
+     try{await assertState(before);inventoryRestored=true;}catch{clean=false;}observeDeadline();
      for(const r of recs){
       const row=rows.find(x=>x.id===r.id);
       const stage=r.failure!==null?r.stage:sharedFailure?'wave-inventory':'wave-aborted';
@@ -105,11 +136,27 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
     for(const r of recs){installed.set(r.id,modules.get(r.id).version);const row=rows.find(x=>x.id===r.id);row.status='applied-isolated';row.reason=null;}
     waves.push({index:wave.index,mode:wave.mode,ids:wave.ids,status:'committed-isolated'});
    }
-   const selected=new Set(current.requested);
+   checkpoint();const selected=new Set(current.requested);
    const status=rows.some(r=>r.status==='hold'||r.failure||!['applied-isolated','already-applied','not-requested'].includes(r.status)||selected.has(r.id)&&r.status==='not-requested')?'partial-or-held':waves.length?'applied-isolated':'no-work';
    return report(status,rows,waves);
-  }catch(e){lease.hold();for(const r of rows)if(r.status==='candidate'){r.status='hold';r.reason='execution-hold';}const reason=err(e)||'empty exception';return report('execution-hold',rows,waves,reason,incident('execution-hold',reason));}
-  finally{lease.release();}
+  }catch(e){observeDeadline();lease.hold();for(const r of rows)if(r.status==='candidate'){r.status='hold';r.reason='execution-hold';}const reason=err(e)||'empty exception';return report('execution-hold',rows,waves,reason,incident('execution-hold',reason));}
+  finally{finished=true;activeLease=null;lease.release();}
  }
- return Object.freeze({run(){if(!promise)promise=Promise.resolve().then(execute);return promise;}});
+ return Object.freeze({
+  run(){
+   if(!promise){
+    attemptId='local-wave-'+String(++attemptSequence);if(timeoutMs!==null)startedAt=sample();
+    const stopped=new Promise(resolve=>{stopResolve=resolve;});
+    work=Promise.resolve().then(execute).finally(()=>{finished=true;clearDeadline();});
+    promise=Promise.race([work,stopped]);
+    if(timeoutMs!==null){timer=setTimeout(()=>stop('timeout'),timeoutMs);observeDeadline();}
+   }
+   return promise;
+  },
+  cancel(){return stop('cancel');},
+  // A stopped public result is final, not a claim of rollback success.
+  // Drain may remain pending indefinitely if the host never settles.
+  drain(){return work;},
+  inspect(){return Object.freeze({phase:!promise?'ready':finished?'settled':stopReport?'draining':'running',attemptId,stopKind:stopReport?.stopKind??null,authorized:false,productionApplied:false});}
+ });
 }
