@@ -311,9 +311,10 @@ const hOf = (p) => (p[0] - E.x) * U.x + (p[1] - E.y) * U.y + (p[2] - E.z) * U.z;
   check('소스: 장갑 4종 세로 컵 프로파일·가로 페이드 fit 표 공개(SHIELD_GLOVE_FIT_V91)', GLOVES.every((g) => SHIELD_GLOVE_FIT_V91[g] && Array.isArray(SHIELD_GLOVE_FIT_V91[g].profile) && SHIELD_GLOVE_FIT_V91[g].profile.length >= 6 && SHIELD_GLOVE_FIT_V91[g].profile.every(([tt, pp]) => Number.isFinite(tt) && Number.isFinite(pp)) && Number.isFinite(SHIELD_GLOVE_FIT_V91[g].lat) && typeof cupProfileV91 === 'function' && Math.abs(cupProfileV91(SHIELD_GLOVE_FIT_V91[g].profile, SHIELD_GLOVE_FIT_V91[g].profile[2][0]) - SHIELD_GLOVE_FIT_V91[g].profile[2][1]) < 1e-9), {});
   // 실제 영웅 부착 경로(ual_hero_v49): 방패 빌더에 왼 장갑 id 를 넘기고, 장갑 교체·단독 해제 시 방패를 새 fit 으로 다시 피팅한다.
   //  ?v=91b: 새 방패를 먼저 빌드·검증한 뒤 교체하고, 교체 중 실패하면 이전 상태로 rollback 한다.
+  //  ?v=91c: 방패 빌드 throw 시 attach 이전 새 장갑 파츠를 정리(disposeUnusedParts)한 뒤 원 예외를 던진다.
   const heroSrc = readFileSync(new URL('../src/dungeon/ual_hero_v49.js', import.meta.url), 'utf8');
   check('소스(실제 부착 경로): ual_hero_v49 가 방패 빌더 ctx.gloveId 에 왼 장갑 id 를 전달(buildRegistryBlock)', /if \(slot === 'offhandL'\) ctx\.gloveId = gloveIdOverride !== undefined \? gloveIdOverride : currentGloveId\(\);/.test(heroSrc), {});
-  check('소스(실제 부착 경로): 왼 장갑 교체 시 새 방패를 먼저 빌드·검증 후 교체 + 실패 시 rollback', /const refit = buildRegistryBlock\('offhandL', shieldId, gloveIdOfBlock\(entry\.blockId\)\);/.test(heroSrc) && /catch \(e\) \{[\s\S]{0,400}rollback/.test(heroSrc) && !/detachBlock\('offhandL'\);\s*attachBlock\('offhandL', offBlk\);/.test(heroSrc), {});
+  check('소스(실제 부착 경로): 왼 장갑 교체 시 새 방패를 먼저 빌드·검증 후 교체 + 실패 시 rollback', /refit = buildRegistryBlock\('offhandL', shieldId, gloveIdOfBlock\(entry\.blockId\)\);/.test(heroSrc) && /catch \(e\) \{[\s\S]{0,400}rollback/.test(heroSrc) && !/detachBlock\('offhandL'\);\s*attachBlock\('offhandL', offBlk\);/.test(heroSrc), {});
   check("소스(단독 해제): detachBlock('gauntletL') 후 남은 v83 방패를 기본 fit(gloveId null)으로 재피팅", /if \(res\.detached && prevShieldId\) \{[\s\S]{0,400}buildRegistryBlock\('offhandL', prevShieldId, null\)/.test(heroSrc), {});
 }
 

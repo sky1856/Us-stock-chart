@@ -1,6 +1,10 @@
 // test_shield_refit_rollback_v91.js — ?v=91b 왼 장갑 교체/단독 해제 방패 재피팅 · rollback 계약 테스트
 //  (DOT #8001892954 · #8012134896: "단독 detachBlock('gauntletL') 후 방패가 남으면 이전 장갑 fit 잔류",
 //   "장갑 commit 이후 방패를 먼저 dispose 하고 재빌드하면 실패 시 양 슬롯 일관성이 깨진다 → 새 방패 준비/검증 후 교체 · 실패 rollback")
+//  ?v=91c (DOT #8014102436 재검수 후속 회귀):
+//   §11 weaponR longsword → v83_weapon_hellfire_axe 교체 시 trail 수명주기(hero.trail true 유지 · old dispose 1회 · update · detach)
+//   §12 새 장갑 build 후 방패 build throw 주입 — attach 이전 새 장갑 지오메트리 dispose 이벤트 2/2(누수 0)
+//   §13 방패 준비 parts 두 번째 position throw — 부분 부착 rollback(새 그룹 parent 제거 · dispose 1회 · orphan 0) + rollback 실패 명시
 //
 //  · qa/ual_hero_harness_v91.mjs 가 실제 ual_standard.glb(본 53개 + Mannequin 2 primitive)로 만든 SkinnedMesh 로
 //    실제 createUALHeroV49 를 실행하고 attachBlock / detachBlock 경로를 직접 돈다.
@@ -229,6 +233,135 @@ check('§10 변경 모듈 VERSION 핀 일관 갱신: equip_viewer_3d 2.1.0 · ba
   /EQUIP_VIEWER_3D_VERSION = '2\.1\.0'/.test(srcOf('../src/dungeon/equip_viewer_3d.js'))
   && /BAG_HERO_GEAR_3D_VERSION = '2\.1\.0'/.test(srcOf('../src/dungeon/bag_hero_gear_3d.js'))
   && /MODULE_VERSION = '49\.1\.0'/.test(srcOf('../src/dungeon/ual_hero_v49.js')), {});
+
+/* ══ §11 (DOT #8014102436-1) weaponR 교체 trail 수명주기 — longsword → v83_weapon_hellfire_axe ══ */
+{
+  const AXE_ID = 'v83_weapon_hellfire_axe';
+  let t0Dispose = 0, t1Dispose = 0, t2Dispose = 0;
+  hero.attachBlock('weaponR', 'longsword');
+  const t0 = hero.trail;
+  check('§11 longsword 장착: trail 생성 · stats.trail true', !!t0 && hero.stats().trail === true && t0.isDisposed() === false, { trail: !!t0 });
+  if (t0) t0.geometry.addEventListener('dispose', () => { t0Dispose += 1; });
+  const rSwap = hero.attachBlock('weaponR', AXE_ID);
+  const t1 = hero.trail;
+  check('§11 hellfire_axe 교체: hero.trail 유지(true) · 새 trail 인스턴스', !!t1 && t1 !== t0 && hero.stats().trail === true && rSwap.blockId === AXE_ID, { trail: !!t1, slot: hero.slots.weaponR });
+  check('§11 old trail dispose 1회 · 새 trail 살아 있음', !!t0 && !!t1 && t0.isDisposed() === true && t0Dispose === 1 && t1.isDisposed() === false, { t0Dispose, t1Disposed: t1 ? t1.isDisposed() : null });
+  let tp = t1 && t1.mesh.parent, weaponGrp = null;
+  while (tp) { if (tp.userData && tp.userData.slot === 'weaponR') { weaponGrp = tp; break; } tp = tp.parent; }
+  check('§11 새 trail 메시가 새 무기(weaponR) 그룹 하위', !!weaponGrp && weaponGrp.userData.blockId === AXE_ID, { parent: !!weaponGrp });
+  const beforeT = t1 ? t1.material.uniforms.uTime.value : -1;
+  hero.update(0.05);
+  check('§11 update 후 새 trail 시간 전진', !!t1 && t1.material.uniforms.uTime.value > beforeT, { before: beforeT, after: t1 ? t1.material.uniforms.uTime.value : null });
+  if (t1) t1.geometry.addEventListener('dispose', () => { t1Dispose += 1; });
+  hero.attachBlock('weaponR', 'longsword');
+  const t2 = hero.trail;
+  check('§11 두 번째 교체(longsword): trail true · 새 인스턴스 · 이전 trail dispose 1회', !!t2 && !!t1 && t2 !== t1 && hero.stats().trail === true && t1.isDisposed() === true && t1Dispose === 1 && t2.isDisposed() === false, { t1Dispose, trail: !!t2 });
+  hero.update(0.05);
+  if (t2) t2.geometry.addEventListener('dispose', () => { t2Dispose += 1; });
+  hero.detachBlock('weaponR');
+  check('§11 detachBlock weaponR: hero.trail null · trail dispose 1회', hero.trail === null && hero.stats().trail === false && !!t2 && t2.isDisposed() === true && t2Dispose === 1, { t2Dispose });
+  const st11 = hero.stats();
+  check('§11 weaponR 교체·해제 후 누수 0 · enchant attached 0', st11.leak === 0 && !!hero.enchant && hero.enchant.getState().attached === 0, { leak: st11.leak });
+}
+
+/* ══ §12 (DOT #8014102436-2) 새 장갑 build 후 방패 build throw — attach 이전 장갑 지오메트리 dispose 2/2 ══ */
+{
+  hero.attachBlock('gauntletL', gloveBlockId('gloves_steel_gauntlet'));
+  hero.attachBlock('offhandL', SHIELD_ID);
+  const snap = snapshot(hero);
+  const gId = gloveBlockId('gloves_cloth');
+  const gEntry = registry.warrior.gauntletL[gId];
+  const origG = gEntry.build;
+  const disposeCount = new Map();
+  const built = [];
+  gEntry.build = (ctx) => {
+    const parts = origG(ctx);
+    for (const p of parts) p.group.traverse((n) => {
+      if (!n.isMesh || !n.geometry || built.includes(n.geometry)) return;
+      built.push(n.geometry);
+      disposeCount.set(n.geometry, 0);
+      n.geometry.addEventListener('dispose', () => { disposeCount.set(n.geometry, disposeCount.get(n.geometry) + 1); });
+    });
+    return parts;
+  };
+  const entryS = registry.warrior.offhandL[SHIELD_ID];
+  entryS.build = () => { throw new Error('injected: shield build failure after glove build'); };
+  let err12 = null;
+  try { hero.attachBlock('gauntletL', gId); } catch (e) { err12 = e; }
+  gEntry.build = origG; entryS.build = origShieldBuild;
+  const now = snapshot(hero);
+  check('§12 방패 build throw: 예외 전파 · 슬롯·정점 이전 그대로', !!err12 && now.gauntlet === snap.gauntlet && now.shield === snap.shield && sameVerts(now.shieldVerts, snap.shieldVerts), { err: err12 && err12.message });
+  check('§12 새 장갑 지오메트리 2개 모두 dispose 이벤트 정확히 1회(attach 이전 파츠 누수 0)', built.length === 2 && built.every((g) => disposeCount.get(g) === 1), { built: built.length, counts: built.map((g) => disposeCount.get(g)) });
+  check('§12 장갑·방패 그룹 수 유지(orphan 0) · stats.leak 0', now.gauntletCount === snap.gauntletCount && slotGroups(hero, 'offhandL').length === 1 && hero.stats().leak === 0, { gc: now.gauntletCount, oc: slotGroups(hero, 'offhandL').length, leak: hero.stats().leak });
+}
+
+/* ══ §13 (DOT #8014102436-3) 방패 두 번째 파츠 position throw — 부분 부착 rollback · orphan 0 · dispose 1회 ══ */
+{
+  const snap = snapshot(hero);
+  const entryS = registry.warrior.offhandL[SHIELD_ID];
+  let calls = 0;
+  const disposeCount = new Map();
+  const built = [];
+  const spyParts = (parts) => {
+    for (const p of parts) p.group.traverse((n) => {
+      if (!n.isMesh || !n.geometry || built.includes(n.geometry)) return;
+      built.push(n.geometry);
+      disposeCount.set(n.geometry, 0);
+      n.geometry.addEventListener('dispose', () => { disposeCount.set(n.geometry, disposeCount.get(n.geometry) + 1); });
+    });
+  };
+  entryS.build = (ctx) => {
+    calls += 1;
+    if (calls === 1) {
+      // 방패 준비 파츠 2개: 첫 파츠는 정상 부착, 두 번째 파츠는 group.position 접근에서 throw(부분 부착 유도)
+      const a = origShieldBuild(ctx);
+      const b = origShieldBuild(ctx);
+      spyParts(a); spyParts(b);
+      const realG = b[0].group;
+      const badGroup = new Proxy(realG, {
+        get(t, p) { if (p === 'position') throw new Error('injected: second shield part position throw'); const v = t[p]; return typeof v === 'function' ? v.bind(t) : v; },
+      });
+      return [a[0], Object.assign({}, b[0], { group: badGroup })];
+    }
+    return origShieldBuild(ctx);
+  };
+  let err13 = null;
+  try { hero.attachBlock('gauntletL', gloveBlockId('gloves_cloth')); } catch (e) { err13 = e; }
+  entryS.build = origShieldBuild;
+  const now = snapshot(hero);
+  check('§13 두 번째 파츠 position throw: 예외 전파 · rollback 빌드 정상(호출 2회)', !!err13 && calls === 2, { err: err13 && err13.message, calls });
+  check('§13 rollback 후 이전 장갑·방패 슬롯·정점 유지', now.gauntlet === snap.gauntlet && now.shield === snap.shield && sameVerts(now.shieldVerts, snap.shieldVerts), { before: [snap.gauntlet, snap.shield], after: [now.gauntlet, now.shield] });
+  check('§13 root offhandL 그룹 1개 유지(부분 부착 새 그룹 parent 제거 · orphan 0)', slotGroups(hero, 'offhandL').length === 1 && now.gauntletCount === snap.gauntletCount, { og: slotGroups(hero, 'offhandL').length, gc: now.gauntletCount });
+  check('§13 실패한 새 방패 파츠 지오메트리 전부 dispose 이벤트 정확히 1회', built.length === 14 && built.every((g) => disposeCount.get(g) === 1), { built: built.length, bad: built.filter((g) => disposeCount.get(g) !== 1).map((g) => disposeCount.get(g)) });
+  check('§13 rollback 성공 명시(e.rollback.ok=true · 기존 그룹 유지) · stats.leak 0', !!err13 && err13.rollback && err13.rollback.ok === true && err13.rollback.offhandL === SHIELD_ID && hero.stats().leak === 0, { rollback: err13 && err13.rollback, leak: hero.stats().leak });
+}
+
+/* ══ §13b rollback 실패 명시 — 부분 부착 실패 후 rollback 방패 빌드도 throw → e.rollback.ok=false ══ */
+{
+  const snap = snapshot(hero);
+  const entryS = registry.warrior.offhandL[SHIELD_ID];
+  let calls = 0;
+  entryS.build = (ctx) => {
+    calls += 1;
+    if (calls === 1) {
+      const a = origShieldBuild(ctx);
+      const b = origShieldBuild(ctx);
+      const realG = b[0].group;
+      const badGroup = new Proxy(realG, { get(t, p) { if (p === 'position') throw new Error('injected: second shield part position throw'); const v = t[p]; return typeof v === 'function' ? v.bind(t) : v; } });
+      return [a[0], Object.assign({}, b[0], { group: badGroup })];
+    }
+    throw new Error('injected: rollback shield build failure');
+  };
+  let err13b = null;
+  try { hero.attachBlock('gauntletL', gloveBlockId('gloves_cloth')); } catch (e) { err13b = e; }
+  entryS.build = origShieldBuild;
+  check('§13b rollback 빌드도 실패: 예외 전파 · e.rollback.ok=false · 실패 사유 명시', !!err13b && err13b.rollback && err13b.rollback.ok === false && typeof err13b.rollback.error === 'string' && /rollback shield build failure/.test(err13b.rollback.error), { rollback: err13b && err13b.rollback });
+  check('§13b 장갑은 이전 상태(steel)로 복구 시도 · 방패 없음 명시', !!err13b && !!err13b.rollback && err13b.rollback.gauntletL === snap.gauntlet && err13b.rollback.offhandL === null, { rollback: err13b && err13b.rollback, snapGauntlet: snap.gauntlet });
+  // 복구: 방패 재부착 → 재피팅 성공·정점 일치
+  const rec = hero.attachBlock('offhandL', SHIELD_ID);
+  check('§13b 복구: 방패 재부착 시 이전 장갑 fit 정점 일치 · orphan 0', hero.slots.offhandL === SHIELD_ID && slotGroups(hero, 'offhandL').length === 1 && sameVerts(shieldVerts(hero), snap.shieldVerts), { slot: hero.slots.offhandL, og: slotGroups(hero, 'offhandL').length });
+  check('§13b 복구 후 stats.leak 0', hero.stats().leak === 0, { leak: hero.stats().leak });
+}
 
 console.log(fail ? ('FAIL ' + fail + ' / PASS ' + pass) : ('TOTAL ' + pass + '/' + (pass + fail) + ' PASS'));
 if (fail) process.exit(1);
