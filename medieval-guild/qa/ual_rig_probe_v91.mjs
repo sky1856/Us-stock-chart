@@ -73,13 +73,27 @@ export function loadUALRig(THREE, glbPath) {
   const ibm = accessor(j, bin, skin.inverseBindMatrices);
 
   const meshNodeIdx = j.nodes.findIndex((n) => n.mesh !== undefined);
-  const prim = j.meshes[j.nodes[meshNodeIdx].mesh].primitives[0];
-  const pos = accessor(j, bin, prim.attributes.POSITION);
-  const jnt = accessor(j, bin, prim.attributes.JOINTS_0);
-  const wgt = accessor(j, bin, prim.attributes.WEIGHTS_0);
-  const idx = accessor(j, bin, prim.indices);
-  const vCount = j.accessors[prim.attributes.POSITION].count;
-  const tris = idx.length / 3;
+  // 멀티-primitive GLB(ual_standard = Mannequin: M_Main + M_Joints) — 모든 primitive 를 읽는다.
+  // 같은 skin 을 공유하며 실제 게임(GLTFLoader)도 primitive 마다 SkinnedMesh 를 만들어 전부 렌더한다.
+  const primDefs = j.meshes[j.nodes[meshNodeIdx].mesh].primitives || [];
+  const primitives = primDefs.map((prim, pi) => {
+    const pPos = accessor(j, bin, prim.attributes.POSITION);
+    const pJnt = accessor(j, bin, prim.attributes.JOINTS_0);
+    const pWgt = accessor(j, bin, prim.attributes.WEIGHTS_0);
+    const pIdx = accessor(j, bin, prim.indices);
+    const pCount = j.accessors[prim.attributes.POSITION].count;
+    const matName = (prim.material !== undefined && j.materials && j.materials[prim.material]) ? (j.materials[prim.material].name || ('material' + prim.material)) : ('primitive' + pi);
+    return { index: pi, material: matName, pos: pPos, jnt: pJnt, wgt: pWgt, idx: pIdx, vCount: pCount, tris: pIdx.length / 3 };
+  });
+  if (!primitives.length) throw new Error('ual glb: no primitives');
+  const P0 = primitives[0];
+  // 하위 호환: pos/jnt/wgt/idx/vCount/tris 는 첫 primitive(M_Main = 게임 measureSkinned 기준 anchor).
+  const pos = P0.pos;
+  const jnt = P0.jnt;
+  const wgt = P0.wgt;
+  const idx = P0.idx;
+  const vCount = P0.vCount;
+  const tris = P0.tris;
 
   function computeWorld(localT, localR, localS) {
     const world = new Array(nodes.length);
@@ -112,15 +126,17 @@ export function loadUALRig(THREE, glbPath) {
     }
     return out;
   }
-  function skinnedPositions(skinMats) {
-    const out = new Float32Array(vCount * 3);
-    for (let i = 0; i < vCount; i++) {
+  function skinnedPositions(skinMats, primIndex) {
+    const pr = primIndex === undefined ? P0 : primitives[primIndex];
+    const n = pr.vCount, p = pr.pos, jt = pr.jnt, wg = pr.wgt;
+    const out = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
       let sx = 0, sy = 0, sz = 0;
-      const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+      const x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2];
       for (let k = 0; k < 4; k++) {
-        const w = wgt[i * 4 + k];
+        const w = wg[i * 4 + k];
         if (w <= 0) continue;
-        const m = skinMats[jnt[i * 4 + k]].elements;
+        const m = skinMats[jt[i * 4 + k]].elements;
         sx += (m[0] * x + m[4] * y + m[8] * z + m[12]) * w;
         sy += (m[1] * x + m[5] * y + m[9] * z + m[13]) * w;
         sz += (m[2] * x + m[6] * y + m[10] * z + m[14]) * w;
@@ -128,6 +144,10 @@ export function loadUALRig(THREE, glbPath) {
       out[i * 3] = sx; out[i * 3 + 1] = sy; out[i * 3 + 2] = sz;
     }
     return out;
+  }
+  /** 전 primitive(M_Main + M_Joints) 스킨드 정점 — 장애물 grid 용. */
+  function skinnedPositionsAll(skinMats) {
+    return primitives.map((_, pi) => skinnedPositions(skinMats, pi));
   }
 
   const clips = new Map();
@@ -229,6 +249,7 @@ export function loadUALRig(THREE, glbPath) {
 
   return {
     nodes, rootIdx, jointIdx, ibm, vCount, tris, pos, jnt, wgt, idx,
+    primitives, skinnedPositionsAll,
     worldRest, skinMatrices, skinnedPositions, clips, poseAt, blockPose, boneSkinMatrix, boneNode: (nm) => idxByName[nm],
     jointNames: jointIdx.map((ni) => nodes[ni].name),
   };

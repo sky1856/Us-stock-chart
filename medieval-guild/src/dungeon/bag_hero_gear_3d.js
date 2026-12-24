@@ -41,7 +41,7 @@ import {
 } from './bag_hero_gear_presets.js';
 
 export const BAG_HERO_GEAR_3D_SOURCE = 'bag_hero_gear_3d_ual_v2';
-export const BAG_HERO_GEAR_3D_VERSION = '2.0.0';
+export const BAG_HERO_GEAR_3D_VERSION = '2.1.0';   // ?v=91: 망토 바람 제거 · 고정 처짐
 
 const CLASS_ALIAS = Object.freeze({ warrior: 'warrior', knight: 'warrior', ranger: 'archer', archer: 'archer', mage: 'mage', wizard: 'mage', rogue: 'assassin', assassin: 'assassin' });
 

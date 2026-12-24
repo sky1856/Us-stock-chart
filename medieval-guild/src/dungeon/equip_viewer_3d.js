@@ -27,7 +27,7 @@ import {
 import { applyHeroProportions, HERO_PROPORTION_PRESET } from './hero_proportions_v48.js';
 
 export const EQUIP_VIEWER_3D_SOURCE = 'equip_viewer_3d';
-export const EQUIP_VIEWER_3D_VERSION = '2.0.0';
+export const EQUIP_VIEWER_3D_VERSION = '2.1.0';   // ?v=91: autoRotate 기본 OFF · initialYaw 0.235
 
 export const VIEWER_DEFAULTS = Object.freeze({
   width: 360, height: 460, fov: 30,

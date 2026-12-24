@@ -18,7 +18,7 @@ import { getWeapon } from '../items_3d_weapons_pack2.js';
 import { V83_SHAPES } from './bag_hero_gear_presets.js';
 
 export const GEAR_VARIETY_V83_SOURCE = 'gear_variety_v83';
-export const GEAR_VARIETY_V83_VERSION = '1.0.0';
+export const GEAR_VARIETY_V83_VERSION = '1.1.0';   // ?v=91b: 방패 장갑별 컵 프로파일·커프 손목 연장·투구/망토 보정
 
 /* ── ?v=91 방패·전완 물리 정합 배치 상수 (박지훈 님: "방패가 팔을 먹고들어가면 안된다" · "물리법칙에 안맞아") ──
  *  · 기준점은 **전완 본 로컬 외측 법선**(전완 축 e→w 에 수직인 u)이다. 방패 안쪽 면(패드)은
@@ -40,38 +40,51 @@ export const SHIELD_FIT_V91 = Object.freeze({
   depthHCap: 0.016,      // 세로 볼록 최대 깊이
 });
 
-/* ── ?v=91 장갑 두께별 방패 fit (DOT #8000295927 보완) ──
- *  천(커프 r 0.050) · 가죽(0.055) · 강철(0.062) · 룬(0.066) 장갑은 두께가 달라 같은 평면 배치 하나로는
- *  "관통 0 + 최소 간격 2mm + 접촉 최대 간극 5cm" 를 동시에 만족하지 못한다
- *  (얇은 천 장갑 위에서는 7cm 뜨고, 두꺼운 룬 건틀릿 커프에서는 2cm 까지 붙는다).
- *  그래서 장갑 종류별 fit 파라미터를 둔다:
- *   · innerH : 패드 안쪽 면 반지름 보정(m, SHIELD_FIT_V91.innerH 에 더한다) — 손 쪽 판을 장갑 두께에 맞춰 팔 쪽으로 당긴다.
- *   · tiltK  : dh/dt 기울기 보정 — 손목/커프 쪽 간극을 미세 조정.
- *   · lat    : 가로 컵 세기(0~1) — 판 가장자리(|x|→halfW)는 덜 당겨(jog 때 견갑이 옆모서리에 닿지 않게) 가운데만 밀착.
- *   · flare  : 위 참고값(= −innerH) — 팔꿈치·견갑 쪽(t ≤ flareA)과 손목 아래(t ≥ flareD)는 원위치(이동 0).
- *  유효 이동량 δh(t,x) = (innerH + tiltK·(t − tRef)) · S(t) · (1 − S2(t)) · (1 − lat·(|x|/halfW)²)
- *    S: flareA(0.015)→flareB(0.085) 0→1 smoothstep, S2: flareC(0.28)→flareD(0.35) 0→1 smoothstep.
- */
+/* ── ?v=91b 장갑 두께별 방패 fit (DOT #8001892954 · #8012134896 보완) ──
+ *  천(커프 r 0.050) · 가죽(0.055) · 강철(0.062) · 룬(0.066) 장갑은 커프 길이·두께·컵 위치가 달라
+ *  같은 평면 배치 하나로는 "교차 0 + 최소 간격 2mm + 고정 (t,s) 레이 접촉 간극 ≤5cm" 를 4장갑 모두 만족하지 못한다.
+ *  그래서 장갑 종류별로 **세로 컵 프로파일 profile(t)** 을 둔다:
+ *   · profile : [[t(전완 팔꿈치→손목 m), pull(m)], ...] — 패드 안쪽 면을 전완 축 쪽으로 당기는 양(양수 = 당김).
+ *     전완+장갑 외피 반경 프로파일에 맞춘 값이다: 맨팔 구간(t≲0.18)은 더 당겨 간극 ≤5cm,
+ *     장갑 커프·손목 스트랩·트림 링이 뛰는 구간(t≳0.19~0.27)은 덜 당겨 관통 0(≥2mm)을 지킨다.
+ *     노트 사이는 smoothstep 보간.
+ *   · lat    : 가로 컵 페이드 세기(0~1) — 절대 |x| 창(latX0→latX1) 밖의 옆모서리는 덜 당긴다(접촉밴드 |x|≤0.07 은 가득).
+ *  유효 이동량 δh(t,x) = −profile(t) · S(t) · (1−S2(t)) · latF(|x|)
+ *    S: flareA(0.015)→flareB(0.085) 0→1, S2: flareC(0.28)→flareD(0.35) 0→1 (손목 아래 원위치 복귀).
+ *  검증: qa/test_shield_clearance_v91.js (실제 GLB M_Main + M_Joints · 고정 전완 (t,s) 레이 게이지). */
 export const SHIELD_GLOVE_FIT_V91 = Object.freeze({
-  gloves_cloth:          Object.freeze({ innerH: -0.0290, tiltK: 0.000, lat: 0.95, flare: 0.0290 }),
-  gloves_leather:        Object.freeze({ innerH: -0.0225, tiltK: 0.000, lat: 0.62, flare: 0.0225 }),
-  gloves_steel_gauntlet: Object.freeze({ innerH: -0.0175, tiltK: 0.000, lat: 0.15, flare: 0.0175 }),
-  gloves_rune_gauntlet:  Object.freeze({ innerH: -0.0176, tiltK: 0.040, lat: 0.15, flare: 0.0218 }),
+  gloves_cloth: Object.freeze({ lat: 1.0, profile: Object.freeze([[0.06, 0.038], [0.10, 0.031], [0.14, 0.036], [0.18, 0.047], [0.22, 0.021], [0.26, 0.018], [0.30, 0.018]]) }),
+  gloves_leather: Object.freeze({ lat: 1.0, profile: Object.freeze([[0.06, 0.033], [0.08, 0.033], [0.10, 0.032], [0.12, 0.032], [0.14, 0.032], [0.16, 0.035], [0.18, 0.029], [0.20, 0.024], [0.22, 0.019], [0.24, 0.018], [0.26, 0.016], [0.28, 0.016]]) }),
+  gloves_steel_gauntlet: Object.freeze({ lat: 1.0, profile: Object.freeze([[0.06, 0.033], [0.08, 0.033], [0.10, 0.03], [0.12, 0.034], [0.14, 0.03], [0.16, 0.025], [0.18, 0.023], [0.20, 0.02], [0.22, 0.015], [0.24, 0.016], [0.26, 0.012], [0.28, 0.013]]) }),
+  gloves_rune_gauntlet: Object.freeze({ lat: 1.0, profile: Object.freeze([[0.06, 0.032], [0.08, 0.032], [0.10, 0.032], [0.12, 0.029], [0.14, 0.022], [0.16, 0.021], [0.18, 0.020], [0.20, 0.018], [0.22, 0.013], [0.24, 0.015], [0.26, 0.012], [0.28, 0.013]]) }),
 });
-// 세로 컵 전이 구간: flareA→flareB(0→1, 팔 쪽으로 당김) · flareC→flareD(1→0, 손목 아래 원위치 복귀)
-export const SHIELD_FIT_CUP_V91 = Object.freeze({ flareA: 0.015, flareB: 0.085, flareC: 0.280, flareD: 0.350 });
+// 세로 컵 전이 구간 · 가로 컵 절대 |x| 창(m, 방패 중심에서의 거리): |x|≤latX0 가득 당김 → latX1 에서 0
+export const SHIELD_FIT_CUP_V91 = Object.freeze({ flareA: 0.015, flareB: 0.085, flareC: 0.280, flareD: 0.350, latX0: 0.07, latX1: 0.12 });
 export const SHIELD_GLOVE_DEFAULT_V91 = 'gloves_leather';
 
-/** 장갑 id → 방패 피팅 파라미터(기준 SHIELD_FIT_V91 + 장갑별 보정). */
+/** 세로 컵 프로파일 보간 — 노트 사이는 smoothstep(0→1) 로 완만히 잇는다. */
+export function cupProfileV91(profile, t) {
+  const n = profile.length;
+  if (!n) return 0;
+  if (t <= profile[0][0]) return profile[0][1];
+  if (t >= profile[n - 1][0]) return profile[n - 1][1];
+  for (let i = 0; i < n - 1; i++) {
+    const a = profile[i], b = profile[i + 1];
+    if (t <= b[0]) {
+      const u = (t - a[0]) / Math.max(1e-9, b[0] - a[0]);
+      return a[1] + (b[1] - a[1]) * (u * u * (3 - 2 * u));
+    }
+  }
+  return profile[n - 1][1];
+}
+
+/** 장갑 id → 방패 피팅 파라미터(장갑별 세로 컵 프로파일 + 가로 페이드). */
 export function shieldGloveFitV91(gloveId) {
   const known = Object.prototype.hasOwnProperty.call(SHIELD_GLOVE_FIT_V91, gloveId);
   const g = known ? SHIELD_GLOVE_FIT_V91[gloveId] : SHIELD_GLOVE_FIT_V91[SHIELD_GLOVE_DEFAULT_V91];
   return {
     gloveId: known ? gloveId : SHIELD_GLOVE_DEFAULT_V91,
-    innerH: SHIELD_FIT_V91.innerH + g.innerH,
-    tiltK: SHIELD_FIT_V91.tiltK + g.tiltK,
-    dInnerH: g.innerH, dTiltK: g.tiltK,
-    lat: g.lat, flare: g.flare,
+    profile: g.profile, lat: g.lat,
   };
 }
 const DEG = Math.PI / 180;
@@ -1688,9 +1701,8 @@ function buildShieldV83(ctx, shieldId) {
     add(G.tube(hp, SHIELD_FIT_V91.handleR, 12, 6), M.leather);
   }
 
-  // 세로 컵(윗판 플레어) — 장갑 두께별 innerH 만큼 당긴 판을 팔꿈치·견갑 쪽(t < flareB)에서만 다시 바깥으로 젖힌다.
-  //  로컬 y 는 전완 축의 −ax 방향(위 = 팔꿈치 쪽)이므로 t ≈ tRef + axialShift + (midY − y).
-  if (gfit.dInnerH !== 0 || gfit.dTiltK !== 0) {
+  // 세로 컵(전완 외피 프로파일) — 장갑 두께별 profile(t) 만큼 판을 팔 쪽으로 당긴다(팔꿈치 쪽·손목 아래는 S/S2 로 완충).
+  {
     const t0 = tRef + SHIELD_FIT_V91.axialShift;
     const span = Math.max(1e-4, SHIELD_FIT_CUP_V91.flareB - SHIELD_FIT_CUP_V91.flareA);
     const span2 = Math.max(1e-4, SHIELD_FIT_CUP_V91.flareD - SHIELD_FIT_CUP_V91.flareC);
@@ -1702,13 +1714,14 @@ function buildShieldV83(ctx, shieldId) {
         const y = pa.getY(i), x = pa.getX(i);
         const tEst = t0 + (midY - y);
         const S = smooth((tEst - SHIELD_FIT_CUP_V91.flareA) / span);     // 0(팔꿈치·견갑 쪽) → 1(손 쪽): 팔 쪽으로 당김
-        const S2 = smooth((tEst - SHIELD_FIT_CUP_V91.flareC) / span2);   // 1 → 0(손목 아래): 원위치 복귀(손·손가락 관통 0)
-        // 가로 컵 보정 — 판 가장자리(|x|→halfW)는 덜 당긴다: 손 쪽 가운데만 전완에 밀착, 옆모서리는 견갑(jog 등)에서 띄운다
-        const vloc = clamp((y - yBot) / (yTop - yBot), 0.01, 0.99);
-        const f = Math.min(1, Math.abs(x) / Math.max(1e-6, halfW(vloc)));
-        const latF = 1 - gfit.lat * f * f;
-        const dH = gfit.dInnerH + gfit.dTiltK * (tEst - tRef);
-        pa.setZ(i, pa.getZ(i) + dH * S * (1 - S2) * latF);
+        const S2 = smooth((tEst - SHIELD_FIT_CUP_V91.flareC) / span2);       // 1 → 0(손목 아래): 원위치 복귀(손·손가락 관통 0)
+        // 가로 컵 보정 — ?v=91b: 절대 |x|(방패 중심으로부터 m) 창으로 가장자리를 덜 당긴다.
+        //  접촉밴드(|s|≤0.03 ↔ |x|≤0.07)는 가득 당기고, |x| 0.07→0.12 에서 0으로 빠진다 — 옆모서리는 견갑(jog 등)에서 띄운다.
+        const xabs = Math.abs(x);
+        const uu = clamp((xabs - SHIELD_FIT_CUP_V91.latX0) / Math.max(1e-6, SHIELD_FIT_CUP_V91.latX1 - SHIELD_FIT_CUP_V91.latX0), 0, 1);
+        const latF = 1 - gfit.lat * (uu * uu * (3 - 2 * uu));
+        const pull = cupProfileV91(gfit.profile, tEst);
+        pa.setZ(i, pa.getZ(i) - pull * S * (1 - S2) * latF);
       }
       pa.needsUpdate = true;
       it.geo.computeVertexNormals();
@@ -1768,10 +1781,16 @@ function buildGlovesV83(ctx, itemId, side) {
   const armItems = [], handItems = [];
   const put = (list, geo, mat2, pos, quat) => { G.trs(geo, pos, quat || null, null); list.push({ geo, mat: mat2 }); };
   // 소매/커프 (전완)
+  // ?v=91b: 커프를 손목 관절(W) 너머 0.012m 까지 연장한다 — 기존에는 커프가 W−0.05·cuffLen(장갑별 4~7mm)에서
+  //  끝나 그 앞(t≈0.27)은 반경 ~1cm 의 맨 손목 피부만 남아, 방패 안쪽 면과의 간극이 6~7cm 로 튀었다(고정 (t,s) 레이 게이지).
+  //  손목까지 덮는 소매로 마무리해 전완→손목 외피가 끊기지 않게 한다.
   const cuffLen = item.material === 'cloth' ? 0.085 : item.material === 'leather' ? 0.105 : item.material === 'steel' ? 0.13 : 0.145;
   const cuffR = item.material === 'cloth' ? 0.050 : item.material === 'leather' ? 0.055 : item.material === 'steel' ? 0.062 : 0.066;
-  const cuffPos = [W[0] - dir[0] * cuffLen * 0.55, W[1] - dir[1] * cuffLen * 0.55, W[2] - dir[2] * cuffLen * 0.55];
-  const cuff = G.cyl(cuffR * 0.94, cuffR, cuffLen, 14);
+  const CUFF_END_OUT = 0.012;                       // 손목 관절(W) 너머 연장
+  const cuffFull = cuffLen * 1.05 + CUFF_END_OUT;    // 팔꿈치 쪽 시작(W−1.05·cuffLen)은 그대로
+  const cuffMid = (CUFF_END_OUT - cuffLen * 1.05) * 0.5;
+  const cuffPos = [W[0] + dir[0] * cuffMid, W[1] + dir[1] * cuffMid, W[2] + dir[2] * cuffMid];
+  const cuff = G.cyl(cuffR * 0.94, cuffR, cuffFull, 14);
   put(armItems, cuff, mat, cuffPos, q);
   // 커프 트림 링
   if (item.material !== 'cloth') {

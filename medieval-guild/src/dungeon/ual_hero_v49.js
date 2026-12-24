@@ -22,7 +22,7 @@ import {
 } from './ual_cloth_enchant_v49.js';
 
 export const MODULE_ID = 'ual_hero_v49';
-export const MODULE_VERSION = '49.0.0';
+export const MODULE_VERSION = '49.1.0';   // ?v=91b: 왼 장갑 교체/단독 해제 시 방패 재피팅 + rollback
 export const R147_REVISION = '147';
 export const UAL_HERO_SLOTS = Object.freeze([
   'face', 'hair', 'helm', 'chest', 'shoulderL', 'shoulderR', 'gauntletL', 'gauntletR', 'belt',
@@ -210,8 +210,12 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
   function countGeos(group) { let n = 0, m = 0; group.traverse((x) => { if (x.isMesh) { n++; m += x.geometry ? 1 : 0; } }); return { meshes: n, geos: m }; }
 
   /* ── 슬롯 부착/해제 ── */
-  function detachBlock(slot) {
-    if (!UAL_HERO_SLOTS.includes(slot)) throw new Error('detachBlock: unknown slot ' + slot);
+  const isV83ShieldId = (id) => /^v83_shield_/.test(String(id || ''));
+  const gloveIdOfBlock = (id) => { const m = /^v83_glovesL_(.+)$/.exec(String(id || '')); return m ? m[1] : null; };
+  const currentGloveId = () => gloveIdOfBlock(blocks.gauntletL && blocks.gauntletL.blockId);
+
+  /* 슬롯만 해제한다(재피팅 없음). 공개 detachBlock 과 내부 교체가 쓴다. */
+  function detachBlockRaw(slot) {
     if (slot === 'cape') return detachCape();
     const blk = blocks[slot];
     if (!blk) return { slot, detached: false, disposedGeometries: 0 };
@@ -225,6 +229,71 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
     delete blocks[slot];
     stats.blocksDetached += 1; stats.detachCalls += 1;
     return { slot, detached: true, blockId: blk.blockId, disposedGeometries: disposedGeos };
+  }
+
+  function disposeUnusedParts(parts) {
+    for (const part of parts || []) {
+      const g = part && part.group;
+      if (!g) continue;
+      try { g.traverse((x) => { if (x.isMesh && x.geometry) x.geometry.dispose(); }); } catch (e) { /* noop */ }
+    }
+  }
+
+  /* v48/v83 레지스트리 블록 파츠를 '빌드+검증'만 한다(슬롯 상태는 건드리지 않는다).
+   *  ?v=91b: 새 방패/장갑을 먼저 준비·검증한 뒤 교체하고, 실패하면 이전 슬롯 상태를 그대로 둔다(rollback).
+   *  gloveIdOverride 는 장갑 교체 시 '새 장갑 id' 로 방패 피팅을 준비하는 데 쓴다. */
+  function buildRegistryBlock(slot, blockId, gloveIdOverride) {
+    const slotReg = registry[cls] && registry[cls][slot];
+    if (!slotReg) throw new Error('attachBlock: no registry for ' + cls + '/' + slot);
+    const entry = slotReg[blockId] || Object.values(slotReg).find((e) => e.blockId === blockId);
+    if (!entry) throw new Error('attachBlock: unknown block "' + blockId + '" for ' + cls + '/' + slot + ' (have: ' + Object.keys(slotReg).join(', ') + ')');
+    const ctx = { ...baseCtx, meta: kit.metas[cls] };
+    // ?v=91 장갑 두께별 방패 fit — 방패 빌더에 현재 왼 장갑 id('v83_glovesL_<glovesId>')를 넘긴다
+    if (slot === 'offhandL') ctx.gloveId = gloveIdOverride !== undefined ? gloveIdOverride : currentGloveId();
+    const parts = entry.build(ctx);
+    if (!Array.isArray(parts) || !parts.length) throw new Error('attachBlock: builder returned no parts for ' + entry.blockId);
+    for (const p of parts) if (!p || !boneMap[p.bone]) throw new Error('attachBlock: bone not found ' + (p && p.bone));
+    return { entry, parts };
+  }
+
+  /* 방패 재피팅: 새 방패를 준비·검증한 뒤 기존 방패를 교체한다. 교체 중 실패하면 기존 방패를 되돌린다. */
+  function swapShieldPrepared(prepared, prevShieldId) {
+    try {
+      if (blocks.offhandL) detachBlockRaw('offhandL');
+      attachParts('offhandL', prepared.entry.blockId, prepared.parts, null);
+      return { ok: true, blockId: prepared.entry.blockId };
+    } catch (e) {
+      disposeUnusedParts(prepared.parts);
+      try {
+        if (blocks.offhandL) detachBlockRaw('offhandL');
+        if (prevShieldId) {
+          const back = buildRegistryBlock('offhandL', prevShieldId, undefined);
+          attachParts('offhandL', back.entry.blockId, back.parts, null);
+        }
+      } catch (e2) { /* rollback 실패 — 원 예외 유지 */ }
+      throw e;
+    }
+  }
+
+  function detachBlock(slot) {
+    if (!UAL_HERO_SLOTS.includes(slot)) throw new Error('detachBlock: unknown slot ' + slot);
+    if (slot === 'cape') return detachCape();
+    const prevShieldId = (slot === 'gauntletL' && isV83ShieldId(blocks.offhandL && blocks.offhandL.blockId)) ? blocks.offhandL.blockId : null;
+    const res = detachBlockRaw(slot);
+    // ?v=91b: 왼 장갑만 단독 해제하면 남은 v83 방패에 이전 장갑 fit 이 그대로 남는다 → 기본 fit(gloveId null)으로 다시 피팅.
+    //  새 방패를 먼저 준비·검증한 뒤 교체, 실패하면 기존 방패 유지(rollback).
+    if (res.detached && prevShieldId) {
+      let prepared = null;
+      try { prepared = buildRegistryBlock('offhandL', prevShieldId, null); }
+      catch (e) { return Object.assign({}, res, { shieldRefit: { ok: false, blockId: prevShieldId, gloveId: null, error: String((e && e.message) || e), rolledBack: true } }); }
+      try {
+        const out = swapShieldPrepared(prepared, prevShieldId);
+        return Object.assign({}, res, { shieldRefit: { ok: true, blockId: out.blockId, gloveId: null } });
+      } catch (e) {
+        return Object.assign({}, res, { shieldRefit: { ok: false, blockId: prevShieldId, gloveId: null, error: String((e && e.message) || e), rolledBack: !!(blocks.offhandL && blocks.offhandL.blockId === prevShieldId) } });
+      }
+    }
+    return res;
   }
 
   function attachParts(slot, blockId, parts, cleanup) {
@@ -259,14 +328,14 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
       if (blockId === 'unified_head_hair_block') parts = buildUnifiedHeadHairBlockV49(baseCtx);
       else if (blockId === 'head_block_v49') parts = buildHeadBlockV49(baseCtx);
       else throw new Error('attachBlock: v49 face blockId 는 head_block_v49 | unified_head_hair_block (got ' + blockId + ')');
-      if (blocks[slot]) detachBlock(slot);
+      if (blocks[slot]) detachBlockRaw(slot);
       attachParts(slot, blockId, parts);
       return { slot, blockId, label: blockId };
     }
     if (slot === 'hair') {
       if (blockId !== 'hair_block_v49') throw new Error('attachBlock: v49 hair blockId 는 hair_block_v49 (got ' + blockId + ')');
       const parts = buildHairBlockV49(baseCtx);
-      if (blocks[slot]) detachBlock(slot);
+      if (blocks[slot]) detachBlockRaw(slot);
       attachParts(slot, blockId, parts);
       return { slot, blockId, label: blockId };
     }
@@ -274,27 +343,19 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
     if (slot === 'legendShoulderL' || slot === 'legendShoulderR' || slot === 'legendHelm' || slot === 'legendChest') {
       const part = slot === 'legendShoulderL' ? 'shoulderL' : slot === 'legendShoulderR' ? 'shoulderR' : slot === 'legendHelm' ? 'helm' : 'chest';
       const parts = buildLegendBlockV49(baseCtx, part);
-      if (blocks[slot]) detachBlock(slot);
+      if (blocks[slot]) detachBlockRaw(slot);
       attachParts(slot, blockId, parts);
       return { slot, blockId, label: blockId };
     }
 
     // ── v48 레지스트리 재사용 (helm·chest·shoulder·gauntlet·belt·greave·weaponR·offhandL) ──
-    const slotReg = registry[cls][slot];
-    if (!slotReg) throw new Error('attachBlock: no registry for ' + cls + '/' + slot);
-    const entry = slotReg[blockId] || Object.values(slotReg).find((e) => e.blockId === blockId);
-    if (!entry) throw new Error('attachBlock: unknown block "' + blockId + '" for ' + cls + '/' + slot + ' (have: ' + Object.keys(slotReg).join(', ') + ')');
-    if (blocks[slot]) detachBlock(slot);
-    const ctx = { ...baseCtx, meta: kit.metas[cls] };
-    // ?v=91 장갑 두께별 방패 fit — 방패 빌더에 현재 왼 장갑 id('v83_glovesL_<glovesId>')를 넘긴다
-    if (slot === 'offhandL') {
-      const gm = /^v83_glovesL_(.+)$/.exec(String((blocks.gauntletL && blocks.gauntletL.blockId) || ''));
-      ctx.gloveId = gm ? gm[1] : null;
-    }
-    const parts = entry.build(ctx);
-    if (!Array.isArray(parts) || !parts.length) throw new Error('attachBlock: builder returned no parts for ' + entry.blockId);
+    //  ?v=91b: 기존에는 blocks[slot] 를 먼저 detachBlock() 한 뒤 빌드했다 — 빌드가 실패하면 슬롯이 비고,
+    //  장갑 교체 뒤 방패 재빌드가 실패하면 두 슬롯(gauntletL/offhandL)의 일관성이 깨졌다.
+    //  이제 '새 파츠 빌드·검증 → 모두 성공한 뒤에만 교체(실패 시 이전 상태 유지 = rollback)' 순서다.
+    const { entry, parts } = buildRegistryBlock(slot, blockId, undefined);
 
     let cleanup = null;
+    let patched = 0;
     if (slot === 'weaponR') {
       // 무기 메시 재질을 클론해 속성 인챈트를 이 무기에만 적용(키트 공유 재질 불변)
       const clones = [];
@@ -305,7 +366,6 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
         x.material = Array.isArray(x.material) ? cloned : cloned[0];
       });
       if (!enchant) enchant = createEnchant();
-      let patched = 0;
       for (const part of parts) patched += enchant.attach(part.group);
       // 속성 궤적 (1드로우콜 가산)
       if (trail) { trail.dispose(); trail = null; }
@@ -317,17 +377,43 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
         if (trail) { trail.dispose(); trail = null; }
         for (const c of clones) { try { c.dispose(); } catch (e) { /* noop */ } }
       };
-      attachParts(slot, entry.blockId, parts, cleanup);
-      return { slot, blockId: entry.blockId, label: entry.label, enchantPatched: patched, bones: parts.map((p) => p.bone), meshes: parts.reduce((s, p) => s + countGeos(p.group).meshes, 0) };
     }
+    const result = { slot, blockId: entry.blockId, label: entry.label, bones: parts.map((p) => p.bone), meshes: parts.reduce((s, p) => s + countGeos(p.group).meshes, 0) };
+    if (slot === 'weaponR') result.enchantPatched = patched;
+
+    // ── ?v=91b: 왼 장갑 교체 + v83 방패 재피팅 — 두 슬롯을 원자적으로 교체 ──
+    if (slot === 'gauntletL' && isV83ShieldId(blocks.offhandL && blocks.offhandL.blockId)) {
+      const prevGauntletId = blocks.gauntletL ? blocks.gauntletL.blockId : null;
+      const shieldId = blocks.offhandL.blockId;
+      // 새 장갑에 맞춘 새 방패를 '먼저' 빌드·검증한다 — 여기서 실패하면 아무 슬롯도 바뀌지 않는다(기존 장갑·방패 유지).
+      const refit = buildRegistryBlock('offhandL', shieldId, gloveIdOfBlock(entry.blockId));
+      try {
+        if (blocks.gauntletL) detachBlockRaw('gauntletL');
+        attachParts('gauntletL', entry.blockId, parts, cleanup);
+        detachBlockRaw('offhandL');
+        attachParts('offhandL', refit.entry.blockId, refit.parts, null);
+      } catch (e) {
+        // 교체 도중 실패 → 이전 장갑·방패 구성으로 rollback
+        disposeUnusedParts(parts); disposeUnusedParts(refit.parts);
+        try {
+          if (blocks.gauntletL) detachBlockRaw('gauntletL');
+          if (prevGauntletId) {
+            const gBack = buildRegistryBlock('gauntletL', prevGauntletId, undefined);
+            attachParts('gauntletL', gBack.entry.blockId, gBack.parts, null);
+          }
+          if (blocks.offhandL) detachBlockRaw('offhandL');
+          const sBack = buildRegistryBlock('offhandL', shieldId, currentGloveId());
+          attachParts('offhandL', sBack.entry.blockId, sBack.parts, null);
+        } catch (e2) { /* rollback 실패 — 원 예외 유지 */ }
+        throw e;
+      }
+      result.shieldRefit = { ok: true, blockId: refit.entry.blockId, gloveId: gloveIdOfBlock(entry.blockId) };
+      return result;
+    }
+
+    if (blocks[slot]) detachBlockRaw(slot);
     attachParts(slot, entry.blockId, parts, cleanup);
-    // ?v=91: 왼 장갑이 바뀌면 장갑 두께에 맞춰 방패를 다시 피팅한다(장갑이 방패보다 늦게 붙는 순서 포함)
-    if (slot === 'gauntletL' && blocks.offhandL && /^v83_shield_/.test(String(blocks.offhandL.blockId || ''))) {
-      const offBlk = blocks.offhandL.blockId;
-      detachBlock('offhandL');
-      attachBlock('offhandL', offBlk);
-    }
-    return { slot, blockId: entry.blockId, label: entry.label, bones: parts.map((p) => p.bone), meshes: parts.reduce((s, p) => s + countGeos(p.group).meshes, 0) };
+    return result;
   }
 
   /* ── 망토 천 물리 (ClothChainV49 규약) ── */
