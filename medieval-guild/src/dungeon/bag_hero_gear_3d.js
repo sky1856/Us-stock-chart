@@ -41,7 +41,7 @@ import {
 } from './bag_hero_gear_presets.js';
 
 export const BAG_HERO_GEAR_3D_SOURCE = 'bag_hero_gear_3d_ual_v2';
-export const BAG_HERO_GEAR_3D_VERSION = '2.0.0';
+export const BAG_HERO_GEAR_3D_VERSION = '2.1.0';   // ?v=91: 망토 바람 제거 · 고정 처짐
 
 const CLASS_ALIAS = Object.freeze({ warrior: 'warrior', knight: 'warrior', ranger: 'archer', archer: 'archer', mage: 'mage', wizard: 'mage', rogue: 'assassin', assassin: 'assassin' });
 
@@ -81,7 +81,7 @@ function loadUalEnv() {
 /* UAL 7등신 영웅 키 실측 — 투구(뿔) 포함 최고점 ≈ 2.06, 기본 두상 정수리 ≈ 1.83 */
 const UAL_HEAD_TOP = 2.02;
 const UAL_FOOT_Y = 0.006;                     // 뷰어 발판 윗면(y≈0.005)
-const CAPE_WIND_LOCAL = new THREE.Vector3(0.30, 0.03, -0.40);   // 영웅 정면(+Z) 기준 뒤로 부는 바람
+const CAPE_WIND_LOCAL = new THREE.Vector3(0.02, 0.00, -0.03);   // ?v=91: 뒤로 날리던 강풍(0.30, 0.03, -0.40) 제거 — 중력으로 등 라인을 따라 처진다
 
 export function createBagHeroGearOverlay(viewer) {
   let disposed = false;
@@ -144,7 +144,7 @@ export function createBagHeroGearOverlay(viewer) {
     if (!hero || disposed) return;
     try {
       windV.copy(CAPE_WIND_LOCAL).applyQuaternion(viewer.pivot.quaternion);
-      hero.update(dt, { wind: [windV.x, windV.y, windV.z], gustScale: 0.85 });
+      hero.update(dt, { wind: [windV.x, windV.y, windV.z], gustScale: 0.30 });
     } catch (e) { /* noop */ }
   }
 

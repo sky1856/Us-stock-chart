@@ -10,7 +10,7 @@
 import { createRequire, register } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { createGeomKit } from '../src/dungeon/ual_pbr_geometry_v48.js';
-import { registerGearVarietyV83, V83_BLOCK } from '../src/dungeon/gear_variety_v83.js';
+import { registerGearVarietyV83, V83_BLOCK, SHIELD_FIT_V91 } from '../src/dungeon/gear_variety_v83.js';
 import {
   registerNoviceOutfitV89, buildNoviceHarnessV89, tuneNoviceBodyMaterialV89,
   NOVICE_V89_BLOCK, NOVICE_OUTFIT_V89_SOURCE, NOVICE_OUTFIT_V89_VERSION, NOVICE_V89_OVERLAP_CONTRACT, noviceMatsV89,
@@ -52,17 +52,20 @@ function bbox(parts) {
 }
 /* 방패 기하의 “깊이” = 방패 법선 방향(전완 축 둘레 roll 38° 반영) 두께 + 볼록 — 2D bbox Y 가 아니라 법선 투영.
  *  법선(모델) = rollArm X축 회전 0.663 라디안 적용 후 (0, cos, sin). */
-function shieldPlaneStats(parts, tilt = 0.663) {
-  const fcY = (ARML.e[1] + ARML.w[1]) / 2, fcZ = (ARML.e[2] + ARML.w[2]) / 2;
-  const ny = Math.cos(tilt), nz = Math.sin(tilt);
-  const ref = fcY * ny + fcZ * nz;   // 전완 중심선 → 법선 방향 기준값
+function shieldPlaneStats(parts) {
+  // ?v=91 물리 정합 배치 기준: 법선 n = normalize(u − tiltK·ax) · roll = SHIELD_FIT_V91.rollRad
+  const roll = SHIELD_FIT_V91.rollRad, kk = SHIELD_FIT_V91.tiltK;
+  const nl = Math.hypot(kk, 1);
+  const nx = -kk / nl, ny = Math.cos(roll) / nl, nz = Math.sin(roll) / nl;
+  const fcX = (ARML.e[0] + ARML.w[0]) / 2, fcY = (ARML.e[1] + ARML.w[1]) / 2, fcZ = (ARML.e[2] + ARML.w[2]) / 2;
+  const ref = fcX * nx + fcY * ny + fcZ * nz;   // 전완 중심선 → 법선 방향 기준값
   const ds = []; let nan = 0; const pts = [];
   for (const p of parts) p.group.traverse((n) => {
     if (!n.isMesh) return; const pa = n.geometry.attributes.position;
     for (let i = 0; i < pa.count; i++) {
       const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i);
       if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) { nan += 1; continue; }
-      ds.push(y * ny + z * nz - ref); pts.push([x, y, z]);
+      ds.push(x * nx + y * ny + z * nz - ref); pts.push([x, y, z]);
     }
   });
   ds.sort((a, b) => a - b);
@@ -106,7 +109,8 @@ for (const id of shieldIds) {
   const pts = pl.pts;
   const xs = pts.map((p) => p[0]); const mn = Math.min(...xs), mx = Math.max(...xs), span = mx - mn;
   const tt = pts.map((p) => (mx - p[0]) / span); // 작을수록 모델 +X(아래) · 1에 가까울수록 모델 -X(위)
-  const bandW = (lo, hi) => { let a = 1e9, b = -1e9, n = 0; for (let i = 0; i < pts.length; i++) { if (tt[i] < lo || tt[i] > hi) continue; const w = pts[i][1] * Math.sin(0.663) - pts[i][2] * Math.cos(0.663); if (w < a) a = w; if (w > b) b = w; n++; } return { n, w: b - a }; };
+  const rollV = SHIELD_FIT_V91.rollRad;
+  const bandW = (lo, hi) => { let a = 1e9, b = -1e9, n = 0; for (let i = 0; i < pts.length; i++) { if (tt[i] < lo || tt[i] > hi) continue; const w = -pts[i][1] * Math.sin(rollV) + pts[i][2] * Math.cos(rollV); if (w < a) a = w; if (w > b) b = w; n++; } return { n, w: b - a }; };
   const top = bandW(0.84, 1.0), bot = bandW(0, 0.16);
   check('방패 방향(180° 보존): 카이트 실드 윗변(모델 -X)이 아랫변보다 넓다', top.n > 0 && bot.n > 0 && top.w > bot.w * 1.3, { top: round3(top.w), bot: round3(bot.w) });
   const b = bbox(parts);

@@ -22,7 +22,7 @@ import {
 } from './ual_cloth_enchant_v49.js';
 
 export const MODULE_ID = 'ual_hero_v49';
-export const MODULE_VERSION = '49.0.0';
+export const MODULE_VERSION = '49.1.0';   // ?v=91b: 왼 장갑 교체/단독 해제 시 방패 재피팅 + rollback
 export const R147_REVISION = '147';
 export const UAL_HERO_SLOTS = Object.freeze([
   'face', 'hair', 'helm', 'chest', 'shoulderL', 'shoulderR', 'gauntletL', 'gauntletR', 'belt',
@@ -210,8 +210,21 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
   function countGeos(group) { let n = 0, m = 0; group.traverse((x) => { if (x.isMesh) { n++; m += x.geometry ? 1 : 0; } }); return { meshes: n, geos: m }; }
 
   /* ── 슬롯 부착/해제 ── */
-  function detachBlock(slot) {
-    if (!UAL_HERO_SLOTS.includes(slot)) throw new Error('detachBlock: unknown slot ' + slot);
+  const isV83ShieldId = (id) => /^v83_shield_/.test(String(id || ''));
+  const gloveIdOfBlock = (id) => { const m = /^v83_glovesL_(.+)$/.exec(String(id || '')); return m ? m[1] : null; };
+  const currentGloveId = () => gloveIdOfBlock(blocks.gauntletL && blocks.gauntletL.blockId);
+
+  /* ?v=91c: 지오메트리는 정확히 1회만 dispose 한다 — 부분 부착 rollback·disposeUnusedParts·detach 가 겹쳐도 중복 처분 0. */
+  const disposedGeosSet = new WeakSet();
+  function disposeGeoOnce(geo) {
+    if (!geo || disposedGeosSet.has(geo)) return false;
+    disposedGeosSet.add(geo);
+    try { geo.dispose(); } catch (e) { /* noop */ }
+    return true;
+  }
+
+  /* 슬롯만 해제한다(재피팅 없음). 공개 detachBlock 과 내부 교체가 쓴다. */
+  function detachBlockRaw(slot) {
     if (slot === 'cape') return detachCape();
     const blk = blocks[slot];
     if (!blk) return { slot, detached: false, disposedGeometries: 0 };
@@ -219,26 +232,124 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
     for (const part of blk.parts) {
       const g = part.group;
       if (g.parent) g.parent.remove(g);
-      g.traverse((x) => { if (x.isMesh && x.geometry) { x.geometry.dispose(); disposedGeos += 1; stats.geometriesDisposed += 1; } });
+      g.traverse((x) => {
+        if (!x.isMesh || !x.geometry) return;
+        if (x.userData && x.userData.v49CleanupDispose) return; // cleanup closure 가 직접 처분(weaponR 소유 trail)
+        if (disposeGeoOnce(x.geometry)) { disposedGeos += 1; stats.geometriesDisposed += 1; }
+      });
     }
-    if (blk.cleanup) blk.cleanup();
+    // ?v=91c: cleanup closure 가 직접 처분한 지오메트리 수(반환값)를 합산한다.
+    const extraDisposed = blk.cleanup ? (Number(blk.cleanup()) || 0) : 0;
+    if (extraDisposed > 0) { disposedGeos += extraDisposed; stats.geometriesDisposed += extraDisposed; }
     delete blocks[slot];
     stats.blocksDetached += 1; stats.detachCalls += 1;
     return { slot, detached: true, blockId: blk.blockId, disposedGeometries: disposedGeos };
   }
 
+  function disposeUnusedParts(parts) {
+    for (const part of parts || []) {
+      const g = part && part.group;
+      if (!g) continue;
+      try {
+        g.traverse((x) => {
+          if (!x.isMesh || !x.geometry) return;
+          if (x.userData && x.userData.v49CleanupDispose) return;
+          disposeGeoOnce(x.geometry);
+        });
+      } catch (e) { /* noop */ }
+    }
+  }
+
+  /* v48/v83 레지스트리 블록 파츠를 '빌드+검증'만 한다(슬롯 상태는 건드리지 않는다).
+   *  ?v=91b: 새 방패/장갑을 먼저 준비·검증한 뒤 교체하고, 실패하면 이전 슬롯 상태를 그대로 둔다(rollback).
+   *  gloveIdOverride 는 장갑 교체 시 '새 장갑 id' 로 방패 피팅을 준비하는 데 쓴다. */
+  function buildRegistryBlock(slot, blockId, gloveIdOverride) {
+    const slotReg = registry[cls] && registry[cls][slot];
+    if (!slotReg) throw new Error('attachBlock: no registry for ' + cls + '/' + slot);
+    const entry = slotReg[blockId] || Object.values(slotReg).find((e) => e.blockId === blockId);
+    if (!entry) throw new Error('attachBlock: unknown block "' + blockId + '" for ' + cls + '/' + slot + ' (have: ' + Object.keys(slotReg).join(', ') + ')');
+    const ctx = { ...baseCtx, meta: kit.metas[cls] };
+    // ?v=91 장갑 두께별 방패 fit — 방패 빌더에 현재 왼 장갑 id('v83_glovesL_<glovesId>')를 넘긴다
+    if (slot === 'offhandL') ctx.gloveId = gloveIdOverride !== undefined ? gloveIdOverride : currentGloveId();
+    const parts = entry.build(ctx);
+    if (!Array.isArray(parts) || !parts.length) throw new Error('attachBlock: builder returned no parts for ' + entry.blockId);
+    for (const p of parts) if (!p || !boneMap[p.bone]) throw new Error('attachBlock: bone not found ' + (p && p.bone));
+    return { entry, parts };
+  }
+
+  /* 방패 재피팅: 새 방패를 준비·검증한 뒤 기존 방패를 교체한다. 교체 중 실패하면 기존 방패를 되돌린다. */
+  function swapShieldPrepared(prepared, prevShieldId) {
+    try {
+      if (blocks.offhandL) detachBlockRaw('offhandL');
+      attachParts('offhandL', prepared.entry.blockId, prepared.parts, null);
+      return { ok: true, blockId: prepared.entry.blockId };
+    } catch (e) {
+      disposeUnusedParts(prepared.parts);
+      let rollbackOk = false, rollbackErr = null;
+      try {
+        if (blocks.offhandL) detachBlockRaw('offhandL');
+        if (prevShieldId) {
+          const back = buildRegistryBlock('offhandL', prevShieldId, undefined);
+          attachParts('offhandL', back.entry.blockId, back.parts, null);
+        }
+        rollbackOk = true;
+      } catch (e2) { rollbackErr = String((e2 && e2.message) || e2); }
+      // ?v=91c: rollback 결과를 예외에 명시(기존 그룹 유지 여부 · 실패 사유)
+      try { e.rollback = { ok: rollbackOk, error: rollbackErr, blockId: blocks.offhandL ? blocks.offhandL.blockId : null }; } catch (e3) { /* noop */ }
+      throw e;
+    }
+  }
+
+  function detachBlock(slot) {
+    if (!UAL_HERO_SLOTS.includes(slot)) throw new Error('detachBlock: unknown slot ' + slot);
+    if (slot === 'cape') return detachCape();
+    const prevShieldId = (slot === 'gauntletL' && isV83ShieldId(blocks.offhandL && blocks.offhandL.blockId)) ? blocks.offhandL.blockId : null;
+    const res = detachBlockRaw(slot);
+    // ?v=91b: 왼 장갑만 단독 해제하면 남은 v83 방패에 이전 장갑 fit 이 그대로 남는다 → 기본 fit(gloveId null)으로 다시 피팅.
+    //  새 방패를 먼저 준비·검증한 뒤 교체, 실패하면 기존 방패 유지(rollback).
+    if (res.detached && prevShieldId) {
+      let prepared = null;
+      try { prepared = buildRegistryBlock('offhandL', prevShieldId, null); }
+      catch (e) { return Object.assign({}, res, { shieldRefit: { ok: false, blockId: prevShieldId, gloveId: null, error: String((e && e.message) || e), rolledBack: true } }); }
+      try {
+        const out = swapShieldPrepared(prepared, prevShieldId);
+        return Object.assign({}, res, { shieldRefit: { ok: true, blockId: out.blockId, gloveId: null } });
+      } catch (e) {
+        return Object.assign({}, res, { shieldRefit: { ok: false, blockId: prevShieldId, gloveId: null, error: String((e && e.message) || e), rolledBack: !!(blocks.offhandL && blocks.offhandL.blockId === prevShieldId), rollbackError: e && e.rollback ? e.rollback.error : null } });
+      }
+    }
+    return res;
+  }
+
   function attachParts(slot, blockId, parts, cleanup) {
     const attached = [];
-    for (const part of parts) {
-      const bone = boneMap[part.bone];
-      if (!bone) throw new Error('attachBlock: bone not found ' + part.bone);
-      const inv = bindInv[part.bone];
-      inv.decompose(part.group.position, part.group.quaternion, part.group.scale);
-      part.group.matrixAutoUpdate = true;
-      part.group.userData.blockId = blockId;
-      part.group.userData.slot = slot;
-      bone.add(part.group);
-      attached.push({ boneName: part.bone, group: part.group });
+    try {
+      for (const part of parts) {
+        const bone = boneMap[part.bone];
+        if (!bone) throw new Error('attachBlock: bone not found ' + part.bone);
+        const inv = bindInv[part.bone];
+        inv.decompose(part.group.position, part.group.quaternion, part.group.scale);
+        part.group.matrixAutoUpdate = true;
+        part.group.userData.blockId = blockId;
+        part.group.userData.slot = slot;
+        bone.add(part.group);
+        attached.push({ boneName: part.bone, group: part.group });
+      }
+    } catch (e) {
+      // ?v=91c: 부분 부착 rollback — 이미 붙은 새 그룹을 본에서 제거하고 지오메트리를 정확히 1회 dispose 한다.
+      //  blocks[slot] 은 설정하지 않았으므로 orphan 그룹이 남지 않고 기존/rollback 그룹만 남는다.
+      for (const a of attached) {
+        const g = a.group;
+        if (g.parent) g.parent.remove(g);
+        try {
+          g.traverse((x) => {
+            if (!x.isMesh || !x.geometry) return;
+            if (x.userData && x.userData.v49CleanupDispose) return;
+            disposeGeoOnce(x.geometry);
+          });
+        } catch (e2) { /* noop */ }
+      }
+      throw e;
     }
     blocks[slot] = { blockId, parts: attached, cleanup: cleanup || null };
     stats.blocksBuilt += 1; stats.attachCalls += 1;
@@ -259,14 +370,14 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
       if (blockId === 'unified_head_hair_block') parts = buildUnifiedHeadHairBlockV49(baseCtx);
       else if (blockId === 'head_block_v49') parts = buildHeadBlockV49(baseCtx);
       else throw new Error('attachBlock: v49 face blockId 는 head_block_v49 | unified_head_hair_block (got ' + blockId + ')');
-      if (blocks[slot]) detachBlock(slot);
+      if (blocks[slot]) detachBlockRaw(slot);
       attachParts(slot, blockId, parts);
       return { slot, blockId, label: blockId };
     }
     if (slot === 'hair') {
       if (blockId !== 'hair_block_v49') throw new Error('attachBlock: v49 hair blockId 는 hair_block_v49 (got ' + blockId + ')');
       const parts = buildHairBlockV49(baseCtx);
-      if (blocks[slot]) detachBlock(slot);
+      if (blocks[slot]) detachBlockRaw(slot);
       attachParts(slot, blockId, parts);
       return { slot, blockId, label: blockId };
     }
@@ -274,22 +385,20 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
     if (slot === 'legendShoulderL' || slot === 'legendShoulderR' || slot === 'legendHelm' || slot === 'legendChest') {
       const part = slot === 'legendShoulderL' ? 'shoulderL' : slot === 'legendShoulderR' ? 'shoulderR' : slot === 'legendHelm' ? 'helm' : 'chest';
       const parts = buildLegendBlockV49(baseCtx, part);
-      if (blocks[slot]) detachBlock(slot);
+      if (blocks[slot]) detachBlockRaw(slot);
       attachParts(slot, blockId, parts);
       return { slot, blockId, label: blockId };
     }
 
     // ── v48 레지스트리 재사용 (helm·chest·shoulder·gauntlet·belt·greave·weaponR·offhandL) ──
-    const slotReg = registry[cls][slot];
-    if (!slotReg) throw new Error('attachBlock: no registry for ' + cls + '/' + slot);
-    const entry = slotReg[blockId] || Object.values(slotReg).find((e) => e.blockId === blockId);
-    if (!entry) throw new Error('attachBlock: unknown block "' + blockId + '" for ' + cls + '/' + slot + ' (have: ' + Object.keys(slotReg).join(', ') + ')');
-    if (blocks[slot]) detachBlock(slot);
-    const ctx = { ...baseCtx, meta: kit.metas[cls] };
-    const parts = entry.build(ctx);
-    if (!Array.isArray(parts) || !parts.length) throw new Error('attachBlock: builder returned no parts for ' + entry.blockId);
+    //  ?v=91b: 기존에는 blocks[slot] 를 먼저 detachBlock() 한 뒤 빌드했다 — 빌드가 실패하면 슬롯이 비고,
+    //  장갑 교체 뒤 방패 재빌드가 실패하면 두 슬롯(gauntletL/offhandL)의 일관성이 깨졌다.
+    //  이제 '새 파츠 빌드·검증 → 모두 성공한 뒤에만 교체(실패 시 이전 상태 유지 = rollback)' 순서다.
+    const { entry, parts } = buildRegistryBlock(slot, blockId, undefined);
 
     let cleanup = null;
+    let patched = 0;
+    let pendingTrail = null;
     if (slot === 'weaponR') {
       // 무기 메시 재질을 클론해 속성 인챈트를 이 무기에만 적용(키트 공유 재질 불변)
       const clones = [];
@@ -300,23 +409,87 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
         x.material = Array.isArray(x.material) ? cloned : cloned[0];
       });
       if (!enchant) enchant = createEnchant();
-      let patched = 0;
       for (const part of parts) patched += enchant.attach(part.group);
-      // 속성 궤적 (1드로우콜 가산)
-      if (trail) { trail.dispose(); trail = null; }
+      // ?v=91c: 궤적 소유권을 슬롯 cleanup closure 로 capture 하고, old detach 뒤에 전역 trail 로 commit 한다.
+      //  (이전: 새 trail 을 전역 trail 에 먼저 대입 → old cleanup 이 새 trail 을 dispose/널 → hero.trail false)
       const tg = buildWeaponTrailGeometryV49(THREE, cls, anchors.armR.hand);
-      trail = createEnchantTrailV49(THREE, { geometry: tg, type: WEAPON_ENCHANT_TYPE[cls], intensity: grade === 'legendary' ? 1.00 : 0.80, seed: { warrior: 3, archer: 7, mage: 13 }[cls], speed: 1.1, name: cls + '_enchant_trail' });
-      parts[0].group.add(trail.mesh);
+      const ownTrail = createEnchantTrailV49(THREE, { geometry: tg, type: WEAPON_ENCHANT_TYPE[cls], intensity: grade === 'legendary' ? 1.00 : 0.80, seed: { warrior: 3, archer: 7, mage: 13 }[cls], speed: 1.1, name: cls + '_enchant_trail' });
+      ownTrail.mesh.userData = Object.assign({}, ownTrail.mesh.userData, { v49CleanupDispose: true });
+      parts[0].group.add(ownTrail.mesh);
+      pendingTrail = ownTrail;
       cleanup = () => {
         if (enchant) { for (const part of parts) enchant.detach(part.group); }
-        if (trail) { trail.dispose(); trail = null; }
+        let extra = 0;
+        if (ownTrail && !(ownTrail.isDisposed && ownTrail.isDisposed())) { ownTrail.dispose(); extra = 1; }
+        if (trail === ownTrail) trail = null;
         for (const c of clones) { try { c.dispose(); } catch (e) { /* noop */ } }
+        return extra;
       };
-      attachParts(slot, entry.blockId, parts, cleanup);
-      return { slot, blockId: entry.blockId, label: entry.label, enchantPatched: patched, bones: parts.map((p) => p.bone), meshes: parts.reduce((s, p) => s + countGeos(p.group).meshes, 0) };
     }
+    const result = { slot, blockId: entry.blockId, label: entry.label, bones: parts.map((p) => p.bone), meshes: parts.reduce((s, p) => s + countGeos(p.group).meshes, 0) };
+    if (slot === 'weaponR') result.enchantPatched = patched;
+
+    // 무기: old detach(이전 cleanup 이 자기 소유 trail 만 처분) → 새 파츠 부착 → 새 trail commit
+    if (slot === 'weaponR') {
+      try {
+        if (blocks[slot]) detachBlockRaw(slot);
+        attachParts(slot, entry.blockId, parts, cleanup);
+      } catch (e) {
+        try { cleanup(); } catch (e2) { /* noop */ }
+        disposeUnusedParts(parts);
+        if (trail === pendingTrail) trail = null;
+        throw e;
+      }
+      trail = pendingTrail;
+      return result;
+    }
+
+    // ── ?v=91b: 왼 장갑 교체 + v83 방패 재피팅 — 두 슬롯을 원자적으로 교체 ──
+    if (slot === 'gauntletL' && isV83ShieldId(blocks.offhandL && blocks.offhandL.blockId)) {
+      const prevGauntletId = blocks.gauntletL ? blocks.gauntletL.blockId : null;
+      const shieldId = blocks.offhandL.blockId;
+      // 새 장갑에 맞춘 새 방패를 '먼저' 빌드·검증한다 — 여기서 실패하면 아무 슬롯도 바뀌지 않는다(기존 장갑·방패 유지).
+      let refit = null;
+      try {
+        refit = buildRegistryBlock('offhandL', shieldId, gloveIdOfBlock(entry.blockId));
+      } catch (e) {
+        // ?v=91c: 방패 빌드 실패 시 attach 이전인 새 장갑 파츠 지오메트리를 정리한다(누수 0)
+        disposeUnusedParts(parts);
+        throw e;
+      }
+      try {
+        if (blocks.gauntletL) detachBlockRaw('gauntletL');
+        attachParts('gauntletL', entry.blockId, parts, cleanup);
+        detachBlockRaw('offhandL');
+        attachParts('offhandL', refit.entry.blockId, refit.parts, null);
+      } catch (e) {
+        // 교체 도중 실패 → 새 부착분(blocks 에 올라간 것) 해제 후 이전 장갑·방패 구성으로 rollback
+        try { if (blocks.gauntletL && blocks.gauntletL.blockId === entry.blockId) detachBlockRaw('gauntletL'); } catch (e1) { /* noop */ }
+        try { if (blocks.offhandL && blocks.offhandL.blockId === refit.entry.blockId) detachBlockRaw('offhandL'); } catch (e1) { /* noop */ }
+        disposeUnusedParts(parts); disposeUnusedParts(refit.parts);
+        let rollbackOk = false, rollbackErr = null;
+        try {
+          if (blocks.gauntletL) detachBlockRaw('gauntletL');
+          if (prevGauntletId) {
+            const gBack = buildRegistryBlock('gauntletL', prevGauntletId, undefined);
+            attachParts('gauntletL', gBack.entry.blockId, gBack.parts, null);
+          }
+          if (blocks.offhandL) detachBlockRaw('offhandL');
+          const sBack = buildRegistryBlock('offhandL', shieldId, currentGloveId());
+          attachParts('offhandL', sBack.entry.blockId, sBack.parts, null);
+          rollbackOk = true;
+        } catch (e2) { rollbackErr = String((e2 && e2.message) || e2); }
+        // ?v=91c: rollback 결과를 예외에 명시(기존 그룹 유지 여부 · 실패 사유)
+        try { e.rollback = { ok: rollbackOk, error: rollbackErr, gauntletL: blocks.gauntletL ? blocks.gauntletL.blockId : null, offhandL: blocks.offhandL ? blocks.offhandL.blockId : null }; } catch (e3) { /* noop */ }
+        throw e;
+      }
+      result.shieldRefit = { ok: true, blockId: refit.entry.blockId, gloveId: gloveIdOfBlock(entry.blockId) };
+      return result;
+    }
+
+    if (blocks[slot]) detachBlockRaw(slot);
     attachParts(slot, entry.blockId, parts, cleanup);
-    return { slot, blockId: entry.blockId, label: entry.label, bones: parts.map((p) => p.bone), meshes: parts.reduce((s, p) => s + countGeos(p.group).meshes, 0) };
+    return result;
   }
 
   /* ── 망토 천 물리 (ClothChainV49 규약) ── */
@@ -330,10 +503,10 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
     const chainFactory = (v49 && v49.createClothChainV49) || createClothChainFallbackV49;
     const meshFactory = (v49 && v49.createSkinnedClothMeshV49) || createSkinnedClothMeshFallbackV49;
     const chain = chainFactory(THREE, {
-      anchor, name: cls + '_cape', segments: 5, segmentLength: 0.236, stiffness: 13, damping: 3.0,
-      gravityScale: 1.0, windScale: 1.0, maxBackAngle: 84, maxForwardAngle: 10, maxSideAngle: 42,
+      anchor, name: cls + '_cape', segments: 5, segmentLength: 0.236, stiffness: 16, damping: 3.0,
+      gravityScale: 1.0, windScale: 1.0, maxBackAngle: 34, maxForwardAngle: 10, maxSideAngle: 42,
       bodyRadius: 0.155, capsuleTop: 0.05, capsuleBottom: -1.32,
-      anchorOffset: [0, 1.478, -0.152], restLocalDir: [0, -1, -0.26], capsuleOffset: [0, 0, 0.085],
+      anchorOffset: [0, 1.478, -0.138], restLocalDir: [0, -1, -0.12], capsuleOffset: [0, 0, 0.085],
       groundY: 0.02, seed: { warrior: 0xca9e01, archer: 0x51eeae, mage: 0x6d00a1 }[cls],
     });
     root.updateMatrixWorld(true);

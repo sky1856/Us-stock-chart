@@ -1550,7 +1550,8 @@ function syncBagHeroView() {
   let v = bagHeroViewer;
   if (!v) {
     try {
-      v = createEquipViewer3D({ container: host, width: w, height: h, autoRotate: true, initialYaw: 0.48, maxPixelRatio: 2 });
+      // ?v=91 뷰어 자동 회전 OFF — 실제 caller 가 기본값(VIEWER_DEFAULTS: autoRotate false · initialYaw 0.235)을 그대로 쓴다.
+      v = createEquipViewer3D({ container: host, width: w, height: h, maxPixelRatio: 2 });
     } catch (e) {
       console.warn('[bag-hero-3d] 3D 영웅 뷰어 생성 실패', e);
       host.classList.add('failed');
