@@ -27,5 +27,11 @@ check('authorization denied',k.ingest({...report([row()]),authorized:true}).stat
 check('unknown stage denied',k.ingest(report([row('base','arbitrary')])).status==='invalid');
 check('unknown status denied',k.ingest(report([{...row(),status:'pass'}])).status==='invalid');
 check('read only history',Object.isFrozen(l.inspect())&&Object.isFrozen(l.inspect()[0]));
+const w=createFailureLedger();
+check('wave accepted',w.ingest(report([row('base','verify'),row('peer','wave-aborted')])).added===2);
+check('collateral no repair',w.reviewRepair(w.inspect()[1].key,fix).status==='replan-hold');
+check('shared inventory accepted',w.ingest(report([row('base','wave-inventory')])).added===1);
+check('shared fault review hold',w.reviewRepair(w.inspect()[2].key,fix).status==='host-review-hold');
+check('quarantine overrides collateral',w.ingest(report([row('peer','wave-aborted',false)])).added===1&&w.reviewRepair(w.inspect()[3].key,fix).status==='cleanup-hold');
 return n;}
 console.log('Dark Salt failure ledger QA: '+runQA()+' PASS');
