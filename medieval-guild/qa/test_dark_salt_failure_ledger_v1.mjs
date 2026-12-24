@@ -1,0 +1,31 @@
+import {createFailureLedger} from '../src/dungeon/dark_salt_failure_ledger_v1.mjs';
+export function runQA(){
+const build='1'.repeat(40),next='2'.repeat(40);
+const row=(id='base',stage='verify',rollbackOk=true,reason='regression not passed')=>({id,version:'1.0.0',status:rollbackOk?'failed-rolled-back':'failed-quarantined',failure:{key:build+':'+id+':1.0.0:'+stage,stage,reason,rollbackOk}});
+const report=rows=>({build,manifestId:'pilot_manifest',scope:'isolated',authorized:false,productionApplied:false,rows});
+let n=0;const check=(k,v)=>{if(!v)throw Error(k);n++};
+const l=createFailureLedger({maxFailures:3});let x=l.ingest(report([row()]));check('recorded',x.added===1&&l.inspect().length===1);check('dedupe',l.ingest(report([row()])).added===0);check('failure owner',l.inspect()[0].owner==='ASTRA'&&l.inspect()[0].rootCause==='unconfirmed');
+check('new reason distinct',l.ingest(report([row('base','verify',true,'other reason')])).added===1);
+check('quarantine added',l.ingest(report([row('peer','commit',false)])).added===1);check('bounded ledger',l.ingest(report([row('third')])).status==='capacity-hold'&&l.inspect().length===3);
+const key=l.inspect()[0].key;
+const rec=(id,scenario,status='pass',b=next)=>({id,target:'isolated',scenario,source:'qa',status,reference:'log:'+id,build:b});
+const evidence={build:next,manifestId:'base',records:[rec('reproduction','original-fault-reproduced'),rec('regression','repair-regression'),rec('rollback','repair-rollback')]};
+const fix={build:next,moduleId:'base',version:'1.0.1',fixReference:'pr:123',evidence};
+x=l.reviewRepair(key,fix);check('reported retest candidate',x.status==='retest-candidate'&&!x.authorized&&!x.attested&&!x.productionApplied);
+check('same build blocked',l.reviewRepair(key,{...fix,build}).status==='invalid-repair');
+check('wrong module blocked',l.reviewRepair(key,{...fix,moduleId:'peer'}).status==='invalid-repair');
+check('missing evidence',l.reviewRepair(key,{...fix,evidence:{...evidence,records:evidence.records.slice(1)}}).status==='evidence-hold');
+check('failure evidence',l.reviewRepair(key,{...fix,evidence:{...evidence,records:[...evidence.records.slice(0,2),rec('rollback','repair-rollback','fail')]}}).evidenceStatus==='blocked');
+check('old build evidence',l.reviewRepair(key,{...fix,evidence:{...evidence,build}}).status==='evidence-hold');
+check('quarantine cannot bypass',l.reviewRepair(l.inspect()[2].key,fix).status==='cleanup-hold');
+check('unknown failure',l.reviewRepair('missing',fix).status==='unknown-failure');
+const k=createFailureLedger();
+const bad=row('bad');bad.failure.key='forged';check('atomic malformed report',k.ingest(report([row(),bad])).status==='invalid'&&k.inspect().length===0);
+check('duplicate row invalid',k.ingest(report([row(),row()])).status==='invalid');
+check('live denied',k.ingest({...report([row()]),scope:'live'}).status==='invalid');
+check('authorization denied',k.ingest({...report([row()]),authorized:true}).status==='invalid');
+check('unknown stage denied',k.ingest(report([row('base','arbitrary')])).status==='invalid');
+check('unknown status denied',k.ingest(report([{...row(),status:'pass'}])).status==='invalid');
+check('read only history',Object.isFrozen(l.inspect())&&Object.isFrozen(l.inspect()[0]));
+return n;}
+console.log('Dark Salt failure ledger QA: '+runQA()+' PASS');
