@@ -18,6 +18,8 @@ import { createEquipViewer3D } from './dungeon/equip_viewer_3d.js';
 // 🎒 고딕 RPG 가방 UI(v49) — 3D 영웅 '실제 장착 외형' 오버레이 + 등급/방패 기준표
 import { createBagHeroGearOverlay } from './dungeon/bag_hero_gear_3d.js';
 import { BAG_HERO_GEAR_SLOTS, normalizeGrade, shieldStyleOf } from './dungeon/bag_hero_gear_presets.js';
+// ?v=95 — 5구역 마을 리모델링: 전용 실내 3곳(여관 · 대장간 · 보급소) 오버레이 — 3D 추가 없는 가벼운 화면(모바일 FPS 부담 0)
+import * as VillageInteriors95 from './dungeon/village_interiors_v95.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const GRADE_LABEL = Rules.GRADE_LABEL;
@@ -80,6 +82,8 @@ function blockingOverlayFlags() {
     modal: vis(els.modal), cutscene: vis(els.cutscene), drawer: vis(els.drawer),
     sheet: vis(byId('sheet')),
     act1Modal: vis(byId('a1v48Modal')), act1Cut: vis(byId('a1v48Cut')),
+    // v95 — 실내 3곳(여관·대장간·보급소) 오버레이도 열림 동안 엔진을 일시정지한다
+    interior: (() => { try { return !!VillageInteriors95.isOpen(); } catch (e) { return false; } })(),
   };
 }
 function syncBlockingPause() {
@@ -177,6 +181,14 @@ export function initDungeon(opts) {
   root = document.getElementById('dungeon');
   if (!root) return null;
   buildShell();
+  // v95 — 실내 3곳 오버레이(#vi95Root)를 #dungeon 안에 붙인다(중복 mount 시 옵션만 갱신)
+  try {
+    VillageInteriors95.mountInteriors(root, {
+      onRest: () => { env.dispatch({ type: 'DUNGEON_INN' }); requestAdvice(); },
+      onForgePrepare: () => { try { env.play?.('tap'); } catch (e) { /* */ } },
+      onChange: () => { try { syncBlockingPause(); } catch (e) { /* */ } try { engine?.invalidateMarkerRects?.('interior'); } catch (e) { /* */ } },
+    });
+  } catch (e) { console.warn('[village-interiors-v95] mount 실패', e); }
   canvas = document.getElementById('dungeonCanvas');
   if (!canvas) return null;
   engine = createDungeon(canvas, {
@@ -1008,6 +1020,8 @@ function tutorialFocus() {
 }
 function interactVillage(id) {
   if (!isOpen() || s().phase !== 'DUNGEON') return;
+  // v95 — 실내 오버레이가 열려 있으면 E/터치 연타로 다른 시설이 겹쳐 열리지 않게 한다(ESC·나가기로 닫는다).
+  if (VillageInteriors95.isOpen()) return;
   if (id === 'forge') toggleDrawer('equip', true);
   else if (id === 'alchemist') { modal = { type: 'alchemist' }; renderModal(); }
   else if (id === 'merchant') openActMap(); // 길드 보급소 → 액트 지도(웨이포인트) 안내
@@ -1027,6 +1041,16 @@ function interactVillage(id) {
     // Batch 4 — 거점 신규 시설: [모험] 탭의 해당 섹션으로 안내
     toggleDrawer('adventure', true);
     env.toast?.({ arena: '투기장 — 3:3 라이벌 결투', stash: '마을 창고 — 전설 장비 보관', cube: '호라드릭 큐브 — 룬·보석·물약 조합', appraise: '유물 감정소 — 미확인 유물 감정' }[id] || '');
+  }
+  else if (id === 'inn_door' || id === 'smithy_door' || id === 'supply_door') {
+    // v95 — 5구역 마을 리모델링: 여관 · 대장간 · 보급소 전용 실내(3D 추가 없는 가벼운 전용 화면)
+    const which = VillageInteriors95.DOOR_FACILITY_IDS[id];
+    if (which) {
+      if (modal) closeModal(true);
+      if (drawer) closeDrawer();
+      const opened = VillageInteriors95.open(which);
+      if (opened) { env.play?.('tap'); syncBlockingPause(); }
+    }
   }
 }
 function renderModalIfOpen() { if (modal) renderModal(); }
@@ -1065,6 +1089,7 @@ export function syncDungeon(state) {
   if (!root) return;
   const inDungeon = state && state.phase === 'DUNGEON';
   if (!inDungeon) {
+    try { if (VillageInteriors95.isOpen()) VillageInteriors95.close(); } catch (e) { /* */ } // v95 — 던전 이탈 시 실내 오버레이 정리
     if (!root.hidden) { root.hidden = true; }
     if (engine && engine.active) engine.leave();
     disposeOverlayPauseObserver(); // ?v=89 (DOT RECHECK #7993559286) — 퇴장 시 오버레이 MutationObserver disconnect
@@ -1462,6 +1487,8 @@ export function openDungeonDrawer(tab) { toggleDrawer(tab || 'equip', true); }
 export function handleDungeonEscape() {
   if (!isOpen()) return false;
   if (els.modal && !els.modal.hidden) { closeModal(); return true; }
+  // v95 — 실내 3곳(여관·대장간·보급소)이 열려 있으면 ESC 1회로 실내만 닫는다
+  if (VillageInteriors95.isOpen()) { VillageInteriors95.close(); return true; }
   if (drawer) { closeDrawer(); return true; }
   return false;
 }

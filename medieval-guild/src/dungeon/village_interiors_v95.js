@@ -1,0 +1,507 @@
+// village_interiors_v95.js — 《다크 솔트》 v95 「5구역 마을 리모델링 — 전용 실내 3곳(여관 · 대장간 · 보급소)」 (ES 모듈)
+// ─────────────────────────────────────────────────────────────────────────
+// · 박지훈 님 확정 시안(downloads/village-remodel-5zone-concept-v1.png) 기준:
+//   ① 중앙 광장 ② 대장간 거리 ③ 여관 & 모닥불 ④ 시장 & 보급 거리 ⑤ 성문 & 감시탑
+// · 실내는 3D 를 새로 만들지 않는 가벼운 전용 화면(풀블리드 배경 일러스트 + 고딕 패널) — 모바일 FPS 부담 0.
+//   진입: 마을의 [E]/터치 상호작용(inn_door · smithy_door · supply_door) → open(id)
+//   닫기: [나가기] 버튼 · ESC · 브라우저/시스템 뒤로가기(popstate) · prefers-reduced-motion 존중.
+// · 데이터(INTERIORS_V95 · VILLAGE_ZONES_V95)는 순수 상수 — town_v45.js(3D 푯말)와 dungeon_ui.js 가 함께 읽는다.
+//   DOM 조작은 mountInteriors() 이후에만 일어난다(모듈 import 시점에 document 접근 없음).
+// ─────────────────────────────────────────────────────────────────────────
+
+export const MODULE_ID = 'village_interiors_v95';
+export const MODULE_VERSION = '95.0.0';
+export const INTERIOR_IDS = Object.freeze(['inn', 'smithy', 'supply']);
+export const DOOR_FACILITY_IDS = Object.freeze({ inn_door: 'inn', smithy_door: 'smithy', supply_door: 'supply' });
+export const FORGE_HOOK_ID = 'forge_system_v1';
+export const FORGE_HOOK_EVENT = 'darksalt:forge-system-v1-hook';
+
+/* ── 5구역 기준표(시안 조감도) — 3D 푯말 라벨과 실내 화면이 같은 이름을 쓴다 ── */
+export const VILLAGE_ZONES_V95 = Object.freeze({
+  plaza: Object.freeze({
+    id: 'plaza', no: 1, icon: '✦', name: '중앙 광장', en: 'CENTRAL PLAZA',
+    sign: '중앙 광장', signSub: 'CENTRAL PLAZA',
+    desc: '원형 분수대 · 여신 성소 · 중앙 등불 기념비'
+  }),
+  smithy: Object.freeze({
+    id: 'smithy', no: 2, icon: '🔨', name: '대장간 거리', en: 'SMITHY STREET',
+    sign: '대장간 거리', signSub: 'SMITHY STREET',
+    desc: '화덕 · 모루 · 무기 거치대 · 굴뚝 연기 · 화로 조명'
+  }),
+  inn: Object.freeze({
+    id: 'inn', no: 3, icon: '🏠', name: '여관 & 모닥불', en: 'INN & CAMPFIRE',
+    sign: '여관 · 모닥불', signSub: 'INN & CAMPFIRE',
+    desc: '아늑한 여관 · 모닥불 · 나무 벤치 · 단서/의뢰 게시판'
+  }),
+  market: Object.freeze({
+    id: 'market', no: 4, icon: '⚖', name: '시장 & 보급 거리', en: 'MARKET & SUPPLY',
+    sign: '시장 · 보급 거리', signSub: 'MARKET & SUPPLY',
+    desc: '줄무늬 천막 노점 · 나무 상자/오크통 · 잡화점 · 만물상'
+  }),
+  gate: Object.freeze({
+    id: 'gate', no: 5, icon: '⛩', name: '성문 & 감시탑', en: 'GATE & WATCH',
+    sign: '성문 · 감시탑', signSub: 'GATE & WATCH',
+    desc: '묵직한 성문 · 횃불 · 돌다리 길목 안내 표지판'
+  })
+});
+
+/* ── 실내 3곳 데이터 ── */
+export const INTERIORS_V95 = Object.freeze({
+  inn: Object.freeze({
+    id: 'inn', no: '03', icon: '🏠', zone: '여관 & 모닥불', zoneEn: 'INN & CAMPFIRE',
+    name: '여관 「잿빛 멧돼지」', en: 'THE ASHEN BOAR INN',
+    image: './assets/interiors/inn_v95.webp',
+    tagline: '벽난로의 온기가 손끝까지 번지는 밤',
+    desc: '아르덴 성의 여행자와 용병들이 불을 쬐러 모이는 2층 여관입니다. 불을 지피고 잠시 눈을 붙이면 파티의 체력과 마나가 회복되고 물약이 보충됩니다.',
+    features: Object.freeze([
+      Object.freeze({ icon: '🔥', label: '벽난로', text: '장작이 넉넉히 쌓여 있다' }),
+      Object.freeze({ icon: '🍻', label: '나무 테이블', text: '촛불과 나무 잔이 놓인 긴 상' }),
+      Object.freeze({ icon: '🏮', label: '호박빛 조명', text: '철제 랜턴이 천장에 매달려 있다' }),
+      Object.freeze({ icon: '🛏', label: '2층 침실', text: '다락 침상에서 하룻밤을 쉴 수 있다' })
+    ]),
+    panelTitle: '🔥 벽난로 곁의 소문',
+    panelKind: 'rumors',
+    rumors: Object.freeze([
+      Object.freeze({ who: '여관 주인 · 마르타', role: '잿빛 멧돼지', line: '오늘 밤 장작은 넉넉해요. 길을 나설 영웅은 따뜻하게 재워 드릴게요.' }),
+      Object.freeze({ who: '코르반', role: '은빛 길드 · 전위 탱커', line: '대장간 거리의 화덕이 밤새 꺼지지 않는다. 저 안쪽에서 무언가를 벼리는 중이지.' }),
+      Object.freeze({ who: '리아', role: '소문상 · 원거리 은신 단검', line: '보급소의 지도 잉크가 잘 팔려. 잿빛 성문 너머 지형이 바뀌었다는 소문이거든.' })
+    ]),
+    action: Object.freeze({ id: 'rest', label: '🔥 시간대 휴식', hint: '체력·마나 회복 · 물약 보충' }),
+    actionDone: '불을 지피고 잠시 눈을 붙였다 — 파티 체력·마나 회복 · 물약 보충',
+    hint: 'E/터치: 여관 들어가기 — 벽난로 · 시간대 휴식'
+  }),
+  smithy: Object.freeze({
+    id: 'smithy', no: '02', icon: '🔨', zone: '대장간 거리', zoneEn: 'SMITHY STREET',
+    name: '대장간 — 브란의 화덕', en: 'BRAN\'S FORGE',
+    image: './assets/interiors/smithy_v95.webp',
+    tagline: '쇠가 달궈지는 냄새와 메아리치는 망치 소리',
+    desc: '아르덴 성의 모든 칼날이 이 화덕 앞에서 태어납니다. 모루와 담금통, 벽에 걸린 무기 선반이 한눈에 들어옵니다.',
+    features: Object.freeze([
+      Object.freeze({ icon: '🔥', label: '화덕 불꽃', text: '숯이 이글거리며 불티가 튄다' }),
+      Object.freeze({ icon: '⚒', label: '모루', text: '참나무 토막 위 검은 모루' }),
+      Object.freeze({ icon: '🗡', label: '무기 선반', text: '장검 · 손도끼 · 철퇴가 정렬돼 있다' }),
+      Object.freeze({ icon: '🪣', label: '담금통', text: '뜨거운 쇠를 식히는 물이 김을 낸다' })
+    ]),
+    panelTitle: '🔨 대장장이 브란의 한 마디',
+    panelKind: 'smithy',
+    quote: '쇠는 거짓말을 안 해. 손이 뜨거우면 칼도 제대로 서지.',
+    quoteWho: '브란 · 아르덴 성 대장장이',
+    forgeNote: '단조 준비 — 화덕 온도 980℃ · 모루 · 담금통 · 무기 선반이 준비되어 있습니다. 정식 단조 시스템(forge_system_v1)은 추후 이 화면의 훅으로 연결됩니다.',
+    action: Object.freeze({ id: 'forge', label: '🔨 단조 준비 확인', hint: 'forge_system_v1 연결 준비 훅' }),
+    actionDone: '단조 준비 훅(forge_system_v1)을 호출했습니다 — 정식 단조는 추후 연결됩니다.',
+    todo: Object.freeze([
+      '재료 — 철광석 · 단조 숫돌',
+      '설비 — 화덕 화력 · 모루 · 담금통',
+      '결과 — 무기 강화 · 장비 재단조 (forge_system_v1)'
+    ]),
+    hint: 'E/터치: 대장간 들어가기 — 화덕 · 모루 · 무기 선반'
+  }),
+  supply: Object.freeze({
+    id: 'supply', no: '04', icon: '🎒', zone: '시장 & 보급 거리', zoneEn: 'MARKET & SUPPLY',
+    name: '잡화점 · 만물상', en: 'GENERAL SUPPLY',
+    image: './assets/interiors/supply_v95.webp',
+    tagline: '여행자가 잊지 말아야 할 것들',
+    desc: '천막 조명 아래 선반마다 등불 기름과 붕대, 식량, 장작, 숫돌, 지도 잉크가 가지런히 놓여 있습니다. 잿빛 성문 너머로 떠나기 전 꼭 들러야 할 곳입니다.',
+    features: Object.freeze([
+      Object.freeze({ icon: '🏮', label: '천막 조명', text: '따뜻한 호박빛 랜턴이 선반을 비춘다' }),
+      Object.freeze({ icon: '🧺', label: '나무 선반', text: '항아리 · 말린 약초 · 등불 기름' }),
+      Object.freeze({ icon: '🧾', label: '저울과 장부', text: '상인이 은화를 세는 카운터' })
+    ]),
+    panelTitle: '🎒 여행 소모품 6종',
+    panelKind: 'supply',
+    goods: Object.freeze([
+      Object.freeze({ icon: '🪔', name: '등불 기름', desc: '묘역과 성벽 길의 횃불·등불 연료' }),
+      Object.freeze({ icon: '🩹', name: '붕대', desc: '출혈·부상 응급 처치에 쓰는 아마포' }),
+      Object.freeze({ icon: '🥖', name: '여행 식량', desc: '캠프 휴식 때 회복을 돕는 건빵과 육포' }),
+      Object.freeze({ icon: '🪵', name: '야영 장작', desc: '야외 모닥불을 피우는 마른 참나무' }),
+      Object.freeze({ icon: '🪨', name: '단조 숫돌', desc: '무기 날을 갈아 내구를 보충하는 연마석' }),
+      Object.freeze({ icon: '🖋', name: '지도 잉크', desc: '미지의 길목과 웨이포인트를 기록하는 잉크' })
+    ]),
+    supplyNote: '보급소 거래는 길드 보급소(⚖)에서 — 상단 [모험] 탭의 길드 원정 지도에서 이용하세요.',
+    action: Object.freeze({ id: 'leave', label: '나가기', hint: '시장 거리로 돌아갑니다' }),
+    hint: 'E/터치: 보급소 들어가기 — 잡화점 · 만물상'
+  })
+});
+
+export function getInterior(id) {
+  return (typeof id === 'string' && Object.prototype.hasOwnProperty.call(INTERIORS_V95, id)) ? INTERIORS_V95[id] : null;
+}
+export function interiorIds() { return INTERIOR_IDS.slice(); }
+
+/* ── DOM 오버레이 ───────────────────────────────────────────────────────── */
+const STYLE_ID = 'vi95Style';
+let _doc = null;
+let _win = null;
+let _rootEl = null;
+let _stageEl = null;
+let _openId = null;
+let _closeTimer = 0;
+let _historyPushed = false;
+let _lastFocus = null;
+let _opts = {};
+let _listenersOn = false;
+
+const CSS = `
+#vi95Root.vi95-root{position:absolute; inset:0; z-index:34; pointer-events:auto; color:#efe2c6; font-family:var(--dg-serif,"Noto Serif KR","Noto Serif CJK KR",serif); user-select:none; -webkit-user-select:none; opacity:0; transition:opacity .24s ease;}
+#vi95Root.vi95-root.is-open{opacity:1;}
+#vi95Root.vi95-root[hidden]{display:none!important;}
+#vi95Root .vi95-stage{position:absolute; inset:0; overflow:hidden; background:#0a0806;}
+#vi95Root .vi95-bg{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center; filter:saturate(1.02) brightness(1.02); transform:scale(1.015); pointer-events:none;}
+#vi95Root .vi95-shade{position:absolute; inset:0; pointer-events:none; background:linear-gradient(90deg, rgba(8,6,4,.62) 0%, rgba(8,6,4,.30) 30%, rgba(8,6,4,.08) 52%, rgba(8,6,4,.55) 100%), linear-gradient(180deg, rgba(6,5,4,.62) 0%, rgba(6,5,4,0) 18%, rgba(6,5,4,0) 72%, rgba(6,5,4,.68) 100%);}
+#vi95Root .vi95-vignette{position:absolute; inset:0; pointer-events:none; box-shadow:inset 0 0 110px 14px rgba(0,0,0,.52);}
+#vi95Root .vi95-embers{position:absolute; inset:0; pointer-events:none; overflow:hidden;}
+#vi95Root .vi95-embers i{position:absolute; bottom:-8px; width:5px; height:5px; border-radius:50%; background:radial-gradient(circle,#ffe0a0 0%,#ff9a3a 45%,rgba(255,120,30,0) 72%); opacity:.0; animation:vi95Ember 7.5s linear infinite;}
+@keyframes vi95Ember{0%{transform:translate3d(0,0,0); opacity:0} 12%{opacity:.85} 70%{opacity:.55} 100%{transform:translate3d(34px,-72vh,0); opacity:0}}
+
+#vi95Root .vi95-head{position:absolute; left:0; right:0; top:0; display:flex; align-items:flex-start; gap:14px; padding:16px 22px 8px; pointer-events:none;}
+#vi95Root .vi95-head > *{pointer-events:auto;}
+#vi95Root .vi95-back{display:inline-flex; align-items:center; gap:7px; height:36px; padding:0 14px; border:1px solid #8a6a34; border-radius:4px; background:linear-gradient(180deg, rgba(42,30,16,.94), rgba(16,12,8,.94)); color:#ffe2a8; font:700 13px/1 "Noto Sans KR","Noto Sans CJK KR",sans-serif; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.5);}
+#vi95Root .vi95-back:hover{border-color:#e0b354; color:#fff; background:linear-gradient(180deg, rgba(66,46,20,.96), rgba(24,16,10,.96));}
+#vi95Root .vi95-back kbd{font:700 9.5px/1 monospace; border:1px solid #6a5a3a; border-radius:2px; padding:2px 4px; color:#cbb283; background:rgba(8,6,4,.7);}
+#vi95Root .vi95-title{flex:1; min-width:0; padding-top:1px;}
+#vi95Root .vi95-zone{display:inline-flex; align-items:center; gap:6px; font:700 11px/1 "Noto Sans KR","Noto Sans CJK KR",sans-serif; letter-spacing:.16em; color:#e5c07a; text-shadow:0 1px 3px #000; text-transform:uppercase;}
+#vi95Root .vi95-title h2{margin:4px 0 2px; font:800 clamp(20px,2.6vw,30px)/1.12 var(--dg-serif,"Noto Serif KR","Noto Serif CJK KR",serif); letter-spacing:.02em; color:#ffe9c2; text-shadow:0 2px 8px rgba(0,0,0,.85), 0 0 22px rgba(255,170,70,.16); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+#vi95Root .vi95-en{margin:0; font:600 10.5px/1 "Noto Sans KR","Noto Sans CJK KR",sans-serif; letter-spacing:.26em; color:#b79b6c; text-shadow:0 1px 2px #000;}
+#vi95Root .vi95-badge{align-self:flex-start; margin-top:2px; padding:5px 10px; border:1px solid #6a5a3a; border-radius:3px; background:rgba(14,11,8,.82); font:700 10px/1 "Noto Sans KR","Noto Sans CJK KR",sans-serif; letter-spacing:.14em; color:#d8bd86; white-space:nowrap;}
+
+#vi95Root .vi95-body{position:absolute; left:22px; right:22px; top:96px; bottom:76px; display:flex; align-items:flex-end; justify-content:space-between; gap:18px; pointer-events:none; min-height:0;}
+#vi95Root .vi95-body > *{pointer-events:auto;}
+#vi95Root .vi95-left{max-width:min(46%, 560px); display:flex; flex-direction:column; gap:9px; padding-bottom:4px; min-width:0;}
+#vi95Root .vi95-tagline{margin:0; font:700 clamp(13px,1.5vw,17px)/1.4 var(--dg-serif,"Noto Serif KR","Noto Serif CJK KR",serif); color:#ffe0ac; text-shadow:0 2px 6px #000; letter-spacing:.01em;}
+#vi95Root .vi95-desc{margin:0; font:500 clamp(11px,1.05vw,13px)/1.62 "Noto Sans KR","Noto Sans CJK KR",sans-serif; color:#d8cbb0; text-shadow:0 1px 3px #000; max-width:52ch;}
+#vi95Root .vi95-features{list-style:none; margin:4px 0 0; padding:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 8px;}
+#vi95Root .vi95-features li{display:flex; align-items:center; gap:7px; min-width:0; padding:5px 8px; border:1px solid rgba(120,96,56,.55); border-radius:3px; background:linear-gradient(180deg, rgba(22,17,11,.86), rgba(10,8,6,.86)); box-shadow:0 2px 8px rgba(0,0,0,.35);}
+#vi95Root .vi95-features i{font-style:normal; font-size:15px; line-height:1; color:#ffcf8a;}
+#vi95Root .vi95-features b{display:block; font:700 11.5px/1.25 var(--dg-serif,"Noto Serif KR","Noto Serif CJK KR",serif); color:#f6e0b4; white-space:nowrap;}
+#vi95Root .vi95-features small{display:block; font:500 9.5px/1.3 "Noto Sans KR","Noto Sans CJK KR",sans-serif; color:#a99a80; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+
+#vi95Root .vi95-panel{width:min(430px, 44vw); max-height:100%; overflow-y:auto; padding:14px 16px 13px; border:1px solid #6d5a36; border-radius:5px; background:linear-gradient(180deg, rgba(20,15,10,.93), rgba(9,7,6,.94)); box-shadow:0 14px 38px rgba(0,0,0,.62), inset 0 0 0 1px rgba(224,179,84,.12), inset 0 0 26px rgba(0,0,0,.42); backdrop-filter:blur(2px); scrollbar-width:thin; scrollbar-color:#5a4a2c transparent;}
+#vi95Root .vi95-panel h3{margin:0 0 9px; padding-bottom:7px; border-bottom:1px solid rgba(160,130,74,.38); font:800 15px/1.25 var(--dg-serif,"Noto Serif KR","Noto Serif CJK KR",serif); color:#ffe0a4; letter-spacing:.02em;}
+#vi95Root .vi95-rumor{display:flex; flex-direction:column; gap:2px; padding:8px 9px; margin-top:7px; border-left:2px solid #b08a4a; background:linear-gradient(90deg, rgba(64,46,22,.42), rgba(20,14,8,.12)); border-radius:0 3px 3px 0;}
+#vi95Root .vi95-rumor b{font:700 11.5px/1.2 "Noto Sans KR","Noto Sans CJK KR",sans-serif; color:#f2d49a;}
+#vi95Root .vi95-rumor em{font:600 9.5px/1.2 "Noto Sans KR","Noto Sans CJK KR",sans-serif; font-style:normal; color:#a08c6a; letter-spacing:.03em;}
+#vi95Root .vi95-rumor p{margin:3px 0 0; font:500 11.5px/1.5 "Noto Sans KR","Noto Sans CJK KR",sans-serif; color:#e4d8be;}
+#vi95Root .vi95-quote{margin:2px 0 8px; padding:10px 11px; border-left:3px solid #c9963e; background:linear-gradient(90deg, rgba(84,54,20,.48), rgba(24,16,8,.10)); border-radius:0 3px 3px 0;}
+#vi95Root .vi95-quote p{margin:0; font:700 13px/1.5 var(--dg-serif,"Noto Serif KR","Noto Serif CJK KR",serif); color:#ffe3b2;}
+#vi95Root .vi95-quote span{display:block; margin-top:5px; font:600 10px/1.2 "Noto Sans KR","Noto Sans CJK KR",sans-serif; color:#b59b6f;}
+#vi95Root .vi95-note{margin:8px 0 0; padding:8px 9px; border:1px dashed rgba(160,130,74,.5); border-radius:3px; font:500 10.5px/1.5 "Noto Sans KR","Noto Sans CJK KR",sans-serif; color:#cdbb95; background:rgba(40,30,16,.35);}
+#vi95Root .vi95-todo{list-style:none; margin:8px 0 0; padding:0; display:flex; flex-direction:column; gap:4px;}
+#vi95Root .vi95-todo li{font:500 10.5px/1.35 "Noto Sans KR","Noto Sans CJK KR",sans-serif; color:#d6c5a3; padding-left:12px; position:relative;}
+#vi95Root .vi95-todo li::before{content:'◆'; position:absolute; left:0; top:0; font-size:7px; color:#c9963e; line-height:1.9;}
+#vi95Root .vi95-goods{list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px;}
+#vi95Root .vi95-goods li{display:flex; align-items:flex-start; gap:7px; padding:7px 8px; border:1px solid rgba(120,96,56,.45); border-radius:3px; background:linear-gradient(180deg, rgba(30,23,14,.72), rgba(12,9,6,.72)); min-width:0;}
+#vi95Root .vi95-goods i{font-style:normal; font-size:17px; line-height:1.1; flex:none;}
+#vi95Root .vi95-goods b{display:block; font:700 11.5px/1.25 var(--dg-serif,"Noto Serif KR","Noto Serif CJK KR",serif); color:#f7e1b6; white-space:nowrap;}
+#vi95Root .vi95-goods small{display:block; margin-top:2px; font:500 9.5px/1.38 "Noto Sans KR","Noto Sans CJK KR",sans-serif; color:#b3a386;}
+
+#vi95Root .vi95-foot{position:absolute; left:22px; right:22px; bottom:16px; display:flex; align-items:center; justify-content:space-between; gap:14px; pointer-events:none;}
+#vi95Root .vi95-foot > *{pointer-events:auto;}
+#vi95Root .vi95-status{flex:1; min-width:0; font:600 11.5px/1.4 "Noto Sans KR","Noto Sans CJK KR",sans-serif; color:#ffe0a0; text-shadow:0 1px 3px #000; opacity:0; transition:opacity .2s ease; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+#vi95Root .vi95-status.is-on{opacity:1;}
+#vi95Root .vi95-actions{display:flex; align-items:center; gap:9px;}
+#vi95Root .vi95-btn{height:40px; padding:0 20px; border-radius:4px; border:1px solid #8a6a34; background:linear-gradient(180deg,#3c2812,#1a1008); color:#ffe2a8; font:800 13.5px/1 var(--dg-serif,"Noto Serif KR","Noto Serif CJK KR",serif); letter-spacing:.02em; cursor:pointer; box-shadow:0 5px 16px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,220,170,.14); white-space:nowrap;}
+#vi95Root .vi95-btn small{display:inline-block; margin-left:8px; font:600 10px/1 "Noto Sans KR","Noto Sans CJK KR",sans-serif; color:#c9ae7c;}
+#vi95Root .vi95-btn.primary{border-color:#e0b354; background:radial-gradient(circle at 36% 26%, #b8481e, #5a1c0c 55%, #2a0c04); color:#fff0d0; box-shadow:0 0 20px rgba(255,130,40,.28), 0 5px 16px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,220,170,.22);}
+#vi95Root .vi95-btn.ghost{background:linear-gradient(180deg, rgba(34,30,26,.92), rgba(14,12,10,.92)); color:#e6d6b6;}
+#vi95Root .vi95-btn:hover{border-color:#ffd98a; color:#fff;}
+#vi95Root .vi95-btn:focus-visible,#vi95Root .vi95-back:focus-visible{outline:2px solid #ffd98a; outline-offset:2px;}
+
+/* 모바일 가로(844×390 등 짧은 화면) — 겹침 0: 좌측 소개는 최소화, 패널은 컴팩트 스크롤 */
+@media (max-height: 560px){
+  #vi95Root .vi95-head{padding:8px 12px 4px; gap:10px;}
+  #vi95Root .vi95-back{height:30px; padding:0 10px; font-size:11px;}
+  #vi95Root .vi95-title h2{font-size:18px; margin:2px 0 1px;}
+  #vi95Root .vi95-zone{font-size:9px;}
+  #vi95Root .vi95-en{font-size:8px; letter-spacing:.2em;}
+  #vi95Root .vi95-badge{display:none;}
+  #vi95Root .vi95-body{left:12px; right:12px; top:54px; bottom:52px; gap:10px;}
+  #vi95Root .vi95-left{max-width:40%; gap:5px;}
+  #vi95Root .vi95-tagline{font-size:11px; line-height:1.35;}
+  #vi95Root .vi95-desc{font-size:9.5px; line-height:1.45; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;}
+  #vi95Root .vi95-features{grid-template-columns:1fr 1fr; gap:4px;}
+  #vi95Root .vi95-features li{padding:3px 6px; gap:4px;}
+  #vi95Root .vi95-features i{font-size:12px;}
+  #vi95Root .vi95-features b{font-size:10px;}
+  #vi95Root .vi95-features small{display:none;}
+  #vi95Root .vi95-panel{width:min(330px, 42vw); padding:8px 10px; border-radius:4px;}
+  #vi95Root .vi95-panel h3{font-size:11.5px; margin-bottom:5px; padding-bottom:4px;}
+  #vi95Root .vi95-rumor{padding:5px 7px; margin-top:4px;}
+  #vi95Root .vi95-rumor b{font-size:10px;}
+  #vi95Root .vi95-rumor em{font-size:8px;}
+  #vi95Root .vi95-rumor p{font-size:9.5px; line-height:1.38; margin-top:2px;}
+  #vi95Root .vi95-quote{padding:6px 8px; margin-bottom:5px;}
+  #vi95Root .vi95-quote p{font-size:10.5px; line-height:1.4;}
+  #vi95Root .vi95-quote span{font-size:8.5px; margin-top:3px;}
+  #vi95Root .vi95-note{font-size:9px; line-height:1.4; padding:5px 7px; margin-top:5px;}
+  #vi95Root .vi95-todo{gap:2px; margin-top:5px;}
+  #vi95Root .vi95-todo li{font-size:9px;}
+  #vi95Root .vi95-goods{gap:4px;}
+  #vi95Root .vi95-goods li{padding:4px 6px; gap:4px;}
+  #vi95Root .vi95-goods i{font-size:13px;}
+  #vi95Root .vi95-goods b{font-size:9.5px;}
+  #vi95Root .vi95-goods small{font-size:8px; line-height:1.28; margin-top:1px;}
+  #vi95Root .vi95-foot{left:12px; right:12px; bottom:8px; gap:8px;}
+  #vi95Root .vi95-status{font-size:9.5px;}
+  #vi95Root .vi95-btn{height:32px; padding:0 12px; font-size:11.5px;}
+  #vi95Root .vi95-btn small{display:none;}
+}
+@media (prefers-reduced-motion: reduce){
+  #vi95Root.vi95-root{transition:none;}
+  #vi95Root .vi95-embers{display:none;}
+  #vi95Root .vi95-status{transition:none;}
+}
+`;
+
+function injectStyle(doc) {
+  if (doc.getElementById(STYLE_ID)) return;
+  const st = doc.createElement('style');
+  st.id = STYLE_ID;
+  st.textContent = CSS;
+  (doc.head || doc.documentElement).appendChild(st);
+}
+
+function escHtml(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+function buildPanelHtml(data) {
+  if (data.panelKind === 'rumors') {
+    return data.rumors.map((r) => `<div class="vi95-rumor"><b>${escHtml(r.who)}</b><em>${escHtml(r.role)}</em><p>“${escHtml(r.line)}”</p></div>`).join('');
+  }
+  if (data.panelKind === 'smithy') {
+    return `<div class="vi95-quote"><p>“${escHtml(data.quote)}”</p><span>— ${escHtml(data.quoteWho)}</span></div>`
+      + `<p class="vi95-note">${escHtml(data.forgeNote)}</p>`
+      + `<ul class="vi95-todo">${data.todo.map((t) => `<li>${escHtml(t)}</li>`).join('')}</ul>`;
+  }
+  if (data.panelKind === 'supply') {
+    return `<ul class="vi95-goods">${data.goods.map((g) => `<li><i aria-hidden="true">${g.icon}</i><span><b>${escHtml(g.name)}</b><small>${escHtml(g.desc)}</small></span></li>`).join('')}</ul>`
+      + `<p class="vi95-note">${escHtml(data.supplyNote)}</p>`;
+  }
+  return '';
+}
+
+function buildStageHtml(data) {
+  const zone = VILLAGE_ZONES_V95[data.id] || null;
+  const features = data.features.map((f) => `<li><i aria-hidden="true">${f.icon}</i><span><b>${escHtml(f.label)}</b><small>${escHtml(f.text)}</small></span></li>`).join('');
+  // 엠버 파티클 — 위치/지연은 결정론
+  let embers = '';
+  for (let i = 0; i < 10; i += 1) {
+    const left = (6 + i * 9.3) % 100;
+    const delay = (i * 0.77) % 7.5;
+    const dur = 6.4 + (i % 4) * 0.9;
+    embers += `<i style="left:${left.toFixed(1)}%; animation-delay:-${delay.toFixed(2)}s; animation-duration:${dur.toFixed(1)}s;"></i>`;
+  }
+  const actionBtn = data.action && data.action.id !== 'leave'
+    ? `<button type="button" class="vi95-btn primary" data-vi95="action">${escHtml(data.action.label)}<small>${escHtml(data.action.hint || '')}</small></button>`
+    : '';
+  return `
+    <img class="vi95-bg" src="${escHtml(data.image)}" alt="" draggable="false">
+    <div class="vi95-shade" aria-hidden="true"></div>
+    <div class="vi95-vignette" aria-hidden="true"></div>
+    <div class="vi95-embers" aria-hidden="true">${embers}</div>
+    <header class="vi95-head">
+      <button type="button" class="vi95-back" data-vi95="close" aria-label="실내에서 나가기">← 나가기<kbd>ESC</kbd></button>
+      <div class="vi95-title">
+        <span class="vi95-zone">${zone ? escHtml(zone.icon + ' ' + zone.no + '구역 · ' + zone.name) : escHtml(data.zone)}</span>
+        <h2>${escHtml(data.name)}</h2>
+        <p class="vi95-en">${escHtml(data.en)}</p>
+      </div>
+      <span class="vi95-badge">실내 · ${escHtml(data.zoneEn)}</span>
+    </header>
+    <div class="vi95-body">
+      <section class="vi95-left" aria-label="실내 소개">
+        <p class="vi95-tagline">${escHtml(data.tagline)}</p>
+        <p class="vi95-desc">${escHtml(data.desc)}</p>
+        <ul class="vi95-features">${features}</ul>
+      </section>
+      <aside class="vi95-panel" aria-label="${escHtml(data.panelTitle)}">
+        <h3>${escHtml(data.panelTitle)}</h3>
+        ${buildPanelHtml(data)}
+      </aside>
+    </div>
+    <footer class="vi95-foot">
+      <div class="vi95-status" role="status" aria-live="polite"></div>
+      <div class="vi95-actions">
+        ${actionBtn}
+        <button type="button" class="vi95-btn ghost" data-vi95="close">나가기</button>
+      </div>
+    </footer>
+  `;
+}
+
+function isReducedMotion() {
+  try { return !!(_win && _win.matchMedia && _win.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+}
+
+function setStatus(text) {
+  if (!_stageEl) return;
+  const el = _stageEl.querySelector('.vi95-status');
+  if (!el) return;
+  el.textContent = text || '';
+  el.classList.toggle('is-on', !!text);
+  if (text) {
+    if (_closeTimer) { try { _win.clearTimeout(_closeTimer); } catch (e) { /* noop */ } _closeTimer = 0; }
+    try { _closeTimer = _win.setTimeout(() => { if (el) { el.classList.remove('is-on'); el.textContent = ''; } }, 4200); } catch (e) { /* noop */ }
+  }
+}
+
+function handleAction(data) {
+  if (!data || !data.action) return;
+  if (data.action.id === 'rest') {
+    try { _opts.onRest && _opts.onRest({ id: data.id }); } catch (e) { /* noop */ }
+    setStatus(data.actionDone);
+    return;
+  }
+  if (data.action.id === 'forge') {
+    const detail = { hook: FORGE_HOOK_ID, interior: data.id, at: Date.now(), connected: false };
+    try {
+      if (_opts.onForgePrepare) _opts.onForgePrepare(detail);
+      if (_win && typeof _win.dispatchEvent === 'function' && typeof _win.CustomEvent === 'function') {
+        _win.dispatchEvent(new _win.CustomEvent(FORGE_HOOK_EVENT, { detail }));
+      }
+    } catch (e) { /* noop */ }
+    setStatus(data.actionDone);
+    return;
+  }
+  closeInterior();
+}
+
+function onClick(ev) {
+  let t = ev.target;
+  while (t && t !== _stageEl) {
+    if (t.getAttribute && t.getAttribute('data-vi95')) {
+      const act = t.getAttribute('data-vi95');
+      if (act === 'close') { closeInterior(); return; }
+      if (act === 'action') { handleAction(getInterior(_openId)); return; }
+    }
+    t = t.parentNode;
+  }
+}
+
+function onKeyDown(ev) {
+  if (!_openId) return;
+  if (ev.key === 'Escape' || ev.key === 'Esc') {
+    try { ev.preventDefault(); ev.stopPropagation(); } catch (e) { /* noop */ }
+    closeInterior();
+  }
+}
+
+function onPopState() {
+  if (!_openId) return;
+  // 브라우저/시스템 뒤로가기 — 다시 history.back() 을 부르지 않는다
+  closeInternal(true);
+}
+
+function closeInternal(fromHistory) {
+  if (!_openId) return;
+  const opts = _opts;
+  const pushed = _historyPushed;
+  _openId = null;
+  _historyPushed = false;
+  if (_stageEl) { _stageEl.innerHTML = ''; _stageEl.removeAttribute('data-id'); }
+  if (_rootEl) {
+    _rootEl.classList.remove('is-open');
+    const hide = () => { if (!_openId && _rootEl) _rootEl.hidden = true; };
+    if (isReducedMotion()) hide();
+    else {
+      try { _win.setTimeout(hide, 240); } catch (e) { hide(); }
+    }
+  }
+  if (!fromHistory && pushed) {
+    try { if (_win.history && _win.history.state && _win.history.state.vi95) _win.history.back(); } catch (e) { /* noop */ }
+  }
+  try { _lastFocus && _lastFocus.focus && _lastFocus.focus({ preventScroll: true }); } catch (e) { /* noop */ }
+  _lastFocus = null;
+  try { opts.onClose && opts.onClose(); } catch (e) { /* noop */ }
+  try { _opts.onChange && _opts.onChange(false, null); } catch (e) { /* noop */ }
+}
+
+export function openInterior(id) {
+  const data = getInterior(id);
+  if (!data || !_rootEl || !_stageEl) return false;
+  if (_openId === id) return true;
+  if (_openId) closeInternal(true);
+  _lastFocus = (_doc && _doc.activeElement) || null;
+  _openId = id;
+  _stageEl.setAttribute('data-id', id);
+  _stageEl.innerHTML = buildStageHtml(data);
+  _rootEl.hidden = false;
+  // 페이드 인 — 다음 프레임에 is-open
+  const reveal = () => { if (_openId === id && _rootEl) _rootEl.classList.add('is-open'); };
+  if (isReducedMotion()) reveal();
+  else {
+    try { _win.requestAnimationFrame ? _win.requestAnimationFrame(reveal) : _win.setTimeout(reveal, 16); } catch (e) { reveal(); }
+  }
+  try {
+    if (_win.history && _win.history.pushState) { _win.history.pushState({ vi95: id }, ''); _historyPushed = true; }
+  } catch (e) { _historyPushed = false; }
+  try {
+    const btn = _stageEl.querySelector('.vi95-btn.primary') || _stageEl.querySelector('.vi95-back');
+    if (btn) btn.focus({ preventScroll: true });
+  } catch (e) { /* noop */ }
+  try { _opts.onOpen && _opts.onOpen({ id, data }); } catch (e) { /* noop */ }
+  try { _opts.onChange && _opts.onChange(true, id); } catch (e) { /* noop */ }
+  return true;
+}
+
+export function closeInterior() { closeInternal(false); }
+export function isInteriorOpen() { return !!_openId; }
+export function currentInteriorId() { return _openId; }
+// 별칭 — dungeon_ui.js 등 호출부 가독성용
+export const open = openInterior;
+export const close = closeInterior;
+export const isOpen = isInteriorOpen;
+export const currentId = currentInteriorId;
+
+/** rootEl(#dungeon) 안에 실내 오버레이 1개를 붙인다. 재호출 시 옵션만 갱신(중복 DOM 0). */
+export function mountInteriors(rootEl, opts = {}) {
+  if (!rootEl || !rootEl.ownerDocument) return null;
+  const doc = rootEl.ownerDocument;
+  _opts = Object.assign({}, _opts, opts || {});
+  if (_rootEl && _rootEl.isConnected && _rootEl.ownerDocument === doc) {
+    _doc = doc; _win = doc.defaultView || null;
+    return api;
+  }
+  _doc = doc; _win = doc.defaultView || null;
+  injectStyle(doc);
+  const el = doc.createElement('div');
+  el.id = 'vi95Root';
+  el.className = 'vi95-root';
+  el.hidden = true;
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', '마을 실내');
+  el.innerHTML = '<div class="vi95-stage" data-vi95-stage="1"></div>';
+  rootEl.appendChild(el);
+  _rootEl = el;
+  _stageEl = el.querySelector('.vi95-stage');
+  _stageEl.addEventListener('click', onClick);
+  if (!_listenersOn) {
+    _listenersOn = true;
+    if (_win && _win.addEventListener) {
+      _win.addEventListener('keydown', onKeyDown, true);
+      _win.addEventListener('popstate', onPopState);
+    }
+  }
+  return api;
+}
+
+export function unmountInteriors() {
+  if (_openId) closeInternal(true);
+  if (_win && _win.removeEventListener) {
+    _win.removeEventListener('keydown', onKeyDown, true);
+    _win.removeEventListener('popstate', onPopState);
+  }
+  _listenersOn = false;
+  if (_rootEl && _rootEl.parentNode) _rootEl.parentNode.removeChild(_rootEl);
+  _rootEl = null; _stageEl = null; _doc = null; _win = null;
+}
+
+const api = {
+  MODULE_ID, MODULE_VERSION, INTERIOR_IDS, DOOR_FACILITY_IDS, VILLAGE_ZONES_V95, INTERIORS_V95,
+  FORGE_HOOK_ID, FORGE_HOOK_EVENT,
+  getInterior, interiorIds, mountInteriors, unmountInteriors,
+  open: openInterior, close: closeInterior, isOpen: isInteriorOpen, currentId: currentInteriorId
+};
+
+export default api;
