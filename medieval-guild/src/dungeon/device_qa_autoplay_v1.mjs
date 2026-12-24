@@ -325,11 +325,15 @@ export function normalizeAutoplay(raw) {
         prev.outcome = 'blocked'; prev.reasons.push('duplicate-step');
         outcome = 'blocked'; rowReasons.push('duplicate-step');
       }
+      const diagnosticsRaw = opt(s, 'diagnostics');
       const row = {
         id, index, outcome, claimedOutcome: claimed, receiptId,
         required: opt(s, 'required') !== false,
         startedAtMs: ms(opt(s, 'startedAtMs')), endedAtMs: ms(opt(s, 'endedAtMs')),
         reason: optStr(opt(s, 'reason')), late: false, reasons: rowReasons,
+        // diagnostics는 차단 원인 기록(bounded 사본)일 뿐 — outcome/reason 판정을 바꾸지 않는다.
+        diagnostics: diagnosticsRaw && typeof diagnosticsRaw === 'object' && !Array.isArray(diagnosticsRaw)
+          ? boundedCopy(diagnosticsRaw) : null,
       };
       if (row.startedAtMs !== null && row.endedAtMs !== null
         && row.endedAtMs < row.startedAtMs) {

@@ -31,7 +31,10 @@
 //        status:'idle'|'running'|'completed'|'failed'|'cancelled', cancelled:boolean,
 //        endReason:string|null, durationMs:number, startedAtMs, endedAtMs,
 //        steps:[ { id, index, outcome:'pass'|'fail'|'unknown'|'timeout'|'cancelled',
-//                  receiptId:string|null, required:true, startedAtMs, endedAtMs, reason:string|null } ],
+//                  receiptId:string|null, required:true, startedAtMs, endedAtMs, reason:string|null,
+//                  diagnostics:{ checks, wallDeltaMs, simDeltaMs, frozen, inputAttempts, inputAck,
+//                    position:{ start, end, maxDelta }, targetDist, blockerCounts, lastBlocker } } ],
+//      diagnostics는 timeout/fail의 차단 원인 기록일 뿐이다 — outcome·reason(timeout)을 바꾸거나 pass로 승격하지 않는다.
 //        summary:{ steps, pass, fail, unknown, timeout, cancelled },
 //        rawCaptureRef: { available, kind:'darksalt.devqa.report.v1', runId, buildId, buildExact:false, ... summary } | null,
 //        attested:false, finalPass:false, mergeAllowed:false, authorized:false, ... }
@@ -51,6 +54,11 @@ export const AUTOPLAY_SCENARIO_ID = 'darksalt-autoplay-standard-v1';
 export const AUTOPLAY_STEP_OUTCOMES = Object.freeze(['pass', 'fail', 'unknown', 'timeout', 'cancelled']);
 export const AUTOPLAY_STATUSES = Object.freeze(['idle', 'running', 'completed', 'failed', 'cancelled']);
 export const AUTOPLAY_MAX_STEPS = 128;
+// step 차단 원인 분류 — diagnostics.blockerCounts/lastBlocker에만 기록한다(판정 변경 없음).
+export const AUTOPLAY_BLOCKERS = Object.freeze([
+  'frozen', 'input-rejected', 'collision', 'no-target', 'out-of-range',
+  'mana', 'cooldown', 'cast-throws', 'receipt-unchanged',
+]);
 
 // 동결 시나리오 plan — id·timeoutMs는 이 소스에서만 온다(URL/증거 주입 불가).
 // 표준 1차 시나리오: 시작 → 마을 → 1층 진입 → 이동/공격/스킬/물약/회피 → 기존 자동 사냥(자동 전투) 확인.
@@ -104,6 +112,11 @@ export function autoplayBeatChoiceSelector(choiceIndex) {
 }
 
 const DEBUG_CACHE_MS = 200; // 무거운 engine.debug()는 초당 ~5회 이하로만 읽는다(FPS 계측 왜곡 방지)
+// village-move 4방향 — 첫 방향은 기존 (0.9, 0.25) 그대로, 이후 90°씩 회전한다.
+const VILLAGE_MOVE_DIRS = Object.freeze([
+  Object.freeze([0.9, 0.25]), Object.freeze([-0.25, 0.9]),
+  Object.freeze([-0.9, -0.25]), Object.freeze([0.25, -0.9]),
+]);
 
 export function isAutoplayRequested(search) {
   try {
@@ -431,6 +444,99 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
   // 계측 오버헤드 분리용 카운터 — tick 경로에서 full report를 부르지 않는다는 것을 보고서로 증명한다(DOT #8000145218 P1).
   const callCounts = { ticks: 0, identitySnapshotCalls: 0, hookReportCalls: 0 };
 
+  /* ── step diagnostics — checks/wall·sim delta/frozen/input ack/좌표/targetDist/blocker 기록 ──
+   * 판정에는 쓰지 않는다. timeout이면 reason:'timeout' 그대로 두고 원인만 남긴다(연장·강제 통과 없음). */
+  function newDiag() {
+    const blockerCounts = {};
+    for (const k of AUTOPLAY_BLOCKERS) blockerCounts[k] = 0;
+    return {
+      checks: 0, frozen: false, frozenChecks: 0,
+      inputAttempts: 0, inputAck: 0,
+      startPos: null, endPos: null, maxDelta: 0,
+      targetDist: null, minTargetDist: null,
+      simStartMs: null, simEndMs: null,
+      blockerCounts, lastBlocker: null, directionRotations: 0,
+    };
+  }
+  function recordBlocker(ctx, key) {
+    const d = ctx && ctx.diag;
+    if (!d || !AUTOPLAY_BLOCKERS.includes(key)) return;
+    d.blockerCounts[key] += 1;
+    d.lastBlocker = key;
+    if (key === 'frozen') d.frozenChecks += 1;
+  }
+  // cast 실패 반환의 reason을 blocker로 분류한다. throw는 engCast가 cast-throws로 이미 기록한다.
+  function recordCastBlocker(ctx, res) {
+    if (!res || res.ok === true || res.threw || res.recorded) return;
+    const reason = String(res.reason || '').toLowerCase();
+    if (/mana|(^|[^a-z])mp([^a-z]|$)/.test(reason)) recordBlocker(ctx, 'mana');
+    else if (/cool|cd/.test(reason)) recordBlocker(ctx, 'cooldown');
+    else if (/frozen|paused/.test(reason)) recordBlocker(ctx, 'frozen');
+    else if (/range|far|distance/.test(reason)) recordBlocker(ctx, 'out-of-range');
+    else if (/target/.test(reason)) recordBlocker(ctx, 'no-target');
+    else recordBlocker(ctx, 'input-rejected');
+  }
+  function observePos(ctx, p) {
+    const d = ctx && ctx.diag;
+    if (!d || !p) return;
+    const x = Number(p.x), z = Number(p.z);
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+    const pos = { x: Math.round(x * 1000) / 1000, z: Math.round(z * 1000) / 1000 };
+    if (!d.startPos) d.startPos = pos;
+    d.endPos = pos;
+    const delta = Math.hypot(pos.x - d.startPos.x, pos.z - d.startPos.z);
+    if (delta > d.maxDelta) d.maxDelta = Math.round(delta * 1000) / 1000;
+  }
+  function observeDebug(ctx, dbg) {
+    const d = ctx && ctx.diag;
+    if (!d || !dbg || typeof dbg !== 'object') return;
+    try {
+      d.frozen = dbg.frozen === true;
+      if (typeof dbg.time === 'number' && Number.isFinite(dbg.time)) {
+        const simMs = Math.round(dbg.time * 1000);
+        if (d.simStartMs === null) d.simStartMs = simMs;
+        d.simEndMs = d.simEndMs === null ? simMs : Math.max(d.simEndMs, simMs);
+      }
+      observePos(ctx, dbg.player);
+      const tgt = nearestEnemy(dbg);
+      if (tgt && Number.isFinite(tgt.dist)) {
+        d.targetDist = Math.round(tgt.dist * 1000) / 1000;
+        d.minTargetDist = d.minTargetDist === null ? d.targetDist : Math.min(d.minTargetDist, d.targetDist);
+      }
+    } catch { /* 진단 관측 실패가 핸들러 판정을 바꾸지 않는다 */ }
+  }
+  function finalizeDiag(ctx, startedAtMs, endedAtMs) {
+    const d = (ctx && ctx.diag) || newDiag();
+    if (ctx) ctx.diag = null;
+    const simDeltaMs = (d.simStartMs === null || d.simEndMs === null)
+      ? null : Math.max(0, d.simEndMs - d.simStartMs);
+    const position = { start: d.startPos, end: d.endPos, maxDelta: d.maxDelta };
+    return {
+      checks: d.checks,
+      wallDeltaMs: Math.max(0, Math.floor(endedAtMs - startedAtMs)),
+      simDeltaMs,
+      simDeltaSec: simDeltaMs === null ? null : Math.round(simDeltaMs) / 1000,
+      frozen: d.frozen,
+      frozenChecks: d.frozenChecks,
+      inputAttempts: d.inputAttempts,
+      inputAck: d.inputAck,
+      position,
+      start: position.start,
+      end: position.end,
+      maxDelta: position.maxDelta,
+      targetDist: d.targetDist,
+      minTargetDist: d.minTargetDist,
+      blockerCounts: { ...d.blockerCounts },
+      lastBlocker: d.lastBlocker,
+      directionRotations: d.directionRotations,
+    };
+  }
+  function consumeInputThrew(ctx) {
+    if (!ctx || !ctx.lastInputThrew) return false;
+    ctx.lastInputThrew = false;
+    return true;
+  }
+
   function clock() {
     let t = 0;
     try { t = Math.floor(Number(nowFn()) || 0); } catch { t = 0; }
@@ -553,9 +659,12 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
   }
   function dispatchIntent(intent) {
     const ctx = run;
-    if (!ownershipOk(ctx)) { markOwnershipLost(ctx); return false; }
+    if (ctx && ctx.diag) ctx.diag.inputAttempts += 1;
+    if (!ownershipOk(ctx)) { markOwnershipLost(ctx); recordBlocker(ctx, 'input-rejected'); return false; }
     let r = false;
     try { r = !!(game && typeof game.dispatch === 'function' && game.dispatch(intent)); } catch { r = false; }
+    if (r && ctx && ctx.diag) ctx.diag.inputAck += 1;
+    if (!r) recordBlocker(ctx, 'input-rejected');
     if (!ownershipOk(ctx)) { markOwnershipLost(ctx); }
     return r;
   }
@@ -567,28 +676,61 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
     return { type: intent && intent.type, ok, before, after };
   }
   function engSetMove(ctx, e, x, z) {
-    if (!guardAct(ctx)) return false;
-    try { if (e && typeof e.setMove === 'function') { e.setMove(x, z); return true; } } catch { /* noop */ }
+    if (ctx && ctx.diag) ctx.diag.inputAttempts += 1;
+    if (!guardAct(ctx)) { recordBlocker(ctx, 'input-rejected'); return false; }
+    try {
+      if (e && typeof e.setMove === 'function') {
+        // 명시적 false 반환은 입력 거부다(undefined 반환 엔진은 기존처럼 ack로 본다).
+        if (e.setMove(x, z) === false) { recordBlocker(ctx, 'input-rejected'); return false; }
+        if (ctx && ctx.diag) ctx.diag.inputAck += 1;
+        return true;
+      }
+    } catch { if (ctx) ctx.lastInputThrew = true; recordBlocker(ctx, 'input-rejected'); return false; }
+    recordBlocker(ctx, 'input-rejected');
     return false;
   }
   function engCast(ctx, e, id) {
-    if (!guardAct(ctx)) return null;
-    try { return e && typeof e.cast === 'function' ? e.cast(id) : null; } catch { return null; }
+    if (ctx && ctx.diag) ctx.diag.inputAttempts += 1;
+    if (!guardAct(ctx)) { recordBlocker(ctx, 'input-rejected'); return { ok: false, reason: 'input-rejected', recorded: true }; }
+    try {
+      if (!e || typeof e.cast !== 'function') { recordBlocker(ctx, 'input-rejected'); return { ok: false, reason: 'input-rejected', recorded: true }; }
+      const res = e.cast(id);
+      if (res && res.ok === true && ctx && ctx.diag) ctx.diag.inputAck += 1;
+      return res;
+    } catch (err) {
+      recordBlocker(ctx, 'cast-throws');
+      return { ok: false, reason: 'cast-throws', threw: true, error: errText(err) };
+    }
   }
   function engDodge(ctx, e) {
-    if (!guardAct(ctx)) return false;
-    try { return !!(e && typeof e.dodge === 'function' && e.dodge() === true); } catch { return false; }
+    if (ctx && ctx.diag) ctx.diag.inputAttempts += 1;
+    if (!guardAct(ctx)) { recordBlocker(ctx, 'input-rejected'); return false; }
+    try {
+      if (!e || typeof e.dodge !== 'function') { recordBlocker(ctx, 'input-rejected'); return false; }
+      const ok = e.dodge() === true;
+      if (ok && ctx && ctx.diag) ctx.diag.inputAck += 1;
+      return ok;
+    } catch { if (ctx) ctx.lastInputThrew = true; recordBlocker(ctx, 'input-rejected'); return false; }
   }
   function engSetAutoHunt(ctx, e, v) {
-    if (!guardAct(ctx)) return false;
-    try { return !!(e && typeof e.setAutoHunt === 'function' && e.setAutoHunt(v) === true); } catch { return false; }
+    if (ctx && ctx.diag) ctx.diag.inputAttempts += 1;
+    if (!guardAct(ctx)) { recordBlocker(ctx, 'input-rejected'); return false; }
+    try {
+      if (!e || typeof e.setAutoHunt !== 'function') { recordBlocker(ctx, 'input-rejected'); return false; }
+      const res = e.setAutoHunt(v);
+      const ok = res === true;
+      // 끄기(v=false)는 false 반환이 정상 ack일 수 있어 시도/ack를 분리해 센다.
+      if ((ok || (v === false && res === false)) && ctx && ctx.diag) ctx.diag.inputAck += 1;
+      return ok;
+    } catch { if (ctx) ctx.lastInputThrew = true; recordBlocker(ctx, 'input-rejected'); return false; }
   }
   function readDebug(ctx, force) {
     const t = clock();
-    if (!force && ctx && ctx.dbgCache && (t - ctx.dbgAt) < DEBUG_CACHE_MS) return ctx.dbgCache;
+    if (!force && ctx && ctx.dbgCache && (t - ctx.dbgAt) < DEBUG_CACHE_MS) { observeDebug(ctx, ctx.dbgCache); return ctx.dbgCache; }
     let d = null;
     try { const e = getEngine(); d = e && typeof e.debug === 'function' ? e.debug() : null; } catch { d = null; }
     if (ctx) { ctx.dbgCache = d; ctx.dbgAt = t; }
+    observeDebug(ctx, d);
     return d;
   }
 
@@ -663,9 +805,9 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         if (!st) return fail('state-unavailable');
         if (!game || typeof game.dispatch !== 'function') return fail('dispatch-unavailable');
         const e = getEngine();
-        if (!e) return wait();
+        if (!e) { recordBlocker(ctx, 'receipt-unchanged'); return wait(); }
         const d = readDebug(ctx, true);
-        if (!d) return wait();
+        if (!d) { recordBlocker(ctx, 'receipt-unchanged'); return wait(); }
         const after = stateIdOf(getState());
         return pass('rcpt:world-ready:hero=' + token(d.heroClass), structPair(ctx.stepBefore, after));
       },
@@ -676,7 +818,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         stepBefore(ctx);
         const st = getState();
         if (!st) { ctx.startFailReason = 'state-unavailable'; return; }
-        if (st.phase !== 'TITLE') { ctx.startFailReason = 'start-without-title:' + token(st.phase); return; }
+        if (st.phase !== 'TITLE') { ctx.startFailReason = 'start-without-title:' + token(st.phase); recordBlocker(ctx, 'input-rejected'); return; }
         const r = dispatchReceipt({ type: 'START_GAME' });
         ctx.startReceipt = r; ctx.startDispatched = r.ok === true;
         if (!r.ok) ctx.startFailReason = 'dispatch-rejected';
@@ -688,7 +830,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         if (!ctx.startDispatched) return fail(ctx.startFailReason || 'start-not-dispatched');
         const r = ctx.startReceipt;
         if (!r || r.ok !== true || r.before.phase !== 'TITLE' || !r.after.phase || r.after.phase === 'TITLE') return fail('start-receipt-invalid');
-        if (st.phase === 'TITLE') return wait();
+        if (st.phase === 'TITLE') { recordBlocker(ctx, 'receipt-unchanged'); return wait(); }
         const cur = stateIdOf(st);
         return pass('rcpt:start:fsm:START_GAME=ok', structPair(r.before, cur));
       },
@@ -744,9 +886,9 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
             return wait();
           }
         }
-        if (st.phase !== 'DUNGEON') return wait();
+        if (st.phase !== 'DUNGEON') { recordBlocker(ctx, 'receipt-unchanged'); return wait(); }
         const run0 = activeRunOf(st);
-        if (!run0) return wait();
+        if (!run0) { recordBlocker(ctx, 'receipt-unchanged'); return wait(); }
         if (run0.floor !== 0) return fail('unexpected-floor:' + String(run0.floor));
         const r = ctx.villageReceipt;
         if (!r || r.ok !== true || r.before.phase === 'DUNGEON' || r.after.phase !== 'DUNGEON'
@@ -754,38 +896,69 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         const cur = stateIdOf(st);
         if (cur.runId !== r.after.runId) return fail('run-changed');
         const d = readDebug(ctx);
-        if (!d || !d.active || d.floor !== 0) return wait();
-        if (d.frozen) return wait();
+        if (!d || !d.active || d.floor !== 0) { recordBlocker(ctx, d && d.frozen ? 'frozen' : 'receipt-unchanged'); return wait(); }
+        if (d.frozen) { recordBlocker(ctx, 'frozen'); return wait(); }
         if (d.died) return fail('player-defeated');
         const via = r.via === 'host-auto' ? 'host' : 'fsm';
         return pass('rcpt:enter-village:' + via + ':ENTER_DUNGEON:village:floor=0', structPair(r.before, cur));
       },
     },
     'village-move': {
+      // check마다 setMove를 재assert한다(엔진이 프레임마다 입력을 리셋해도 이동이 이어진다).
+      // delta<0.05가 지속되면 벽/충돌로 보고 4방향을 회전한다. timeout·pass 기준(0.35m)은 그대로다.
       enter(ctx) {
         stepBefore(ctx);
+        ctx.villageDirIndex = 0;
+        ctx.villageStuckChecks = 0;
+        ctx.villageStuckSince = null;
         const e = getEngine();
         let p = null;
         try { p = e && typeof e.playerPos === 'function' ? e.playerPos() : null; } catch { p = null; }
         ctx.moveStart = p || (readDebug(ctx, true) || {}).player || null;
-        ctx.moveInput = engSetMove(ctx, e, 0.9, 0.25);
+        if (ctx.moveStart) observePos(ctx, ctx.moveStart);
+        const dir = VILLAGE_MOVE_DIRS[0];
+        ctx.moveInput = engSetMove(ctx, e, dir[0], dir[1]);
       },
       check(ctx) {
         dismissOverlays(ctx);
+        const dirOf = () => VILLAGE_MOVE_DIRS[(ctx.villageDirIndex || 0) % VILLAGE_MOVE_DIRS.length];
+        const reassert = () => {
+          const dir = dirOf();
+          const ack = engSetMove(ctx, getEngine(), dir[0], dir[1]);
+          ctx.moveInput = ctx.moveInput || ack;
+          return ack;
+        };
         const d = readDebug(ctx);
-        if (!d) return wait();
+        if (!d) { recordBlocker(ctx, 'receipt-unchanged'); reassert(); return wait(); }
         if (d.died) return fail('player-defeated');
-        if (d.frozen) return wait();
         const cur = stateIdOf(getState());
         if (ctx.stepBefore && (cur.runId !== ctx.stepBefore.runId || cur.phase !== ctx.stepBefore.phase)) return fail('run-changed');
+        if (d.frozen) { recordBlocker(ctx, 'frozen'); reassert(); return wait(); }
         const p = d.player;
-        if (!p || !ctx.moveStart) return wait();
+        if (!p) { recordBlocker(ctx, 'receipt-unchanged'); reassert(); return wait(); }
+        if (!ctx.moveStart) ctx.moveStart = { x: p.x, z: p.z };
         const delta = Math.hypot(Number(p.x) - Number(ctx.moveStart.x), Number(p.z) - Number(ctx.moveStart.z));
         if (delta >= 0.35) {
-          if (!ctx.moveInput) return wait();
+          if (!ctx.moveInput) { reassert(); return wait(); }
           engSetMove(ctx, getEngine(), 0, 0);
           return pass('rcpt:village-move:input:setMove:delta=' + delta.toFixed(2) + 'm', structPair(ctx.stepBefore, cur));
         }
+        if (delta < 0.05) {
+          ctx.villageStuckChecks = (ctx.villageStuckChecks || 0) + 1;
+          if (ctx.villageStuckSince === null || ctx.villageStuckSince === undefined) ctx.villageStuckSince = clock();
+          if (ctx.villageStuckChecks >= 2) recordBlocker(ctx, 'collision');
+          // debug 캐시(200ms)보다 길게 막힌 경우에만 회전한다(정상 이동을 충돌로 오인 방지).
+          if (ctx.villageStuckChecks >= 4 && clock() - ctx.villageStuckSince >= 400) {
+            ctx.villageDirIndex = ((ctx.villageDirIndex || 0) + 1) % VILLAGE_MOVE_DIRS.length;
+            ctx.villageStuckChecks = 0;
+            ctx.villageStuckSince = null;
+            if (ctx.diag) ctx.diag.directionRotations += 1;
+          }
+        } else {
+          ctx.villageStuckChecks = 0;
+          ctx.villageStuckSince = null;
+        }
+        reassert();
         return wait();
       },
     },
@@ -816,7 +989,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
           if (!ctx.warpOk) return wait();
         }
         const run1 = activeRunOf(st);
-        if (st.phase !== 'DUNGEON' || !run1 || run1.floor !== 1) return wait();
+        if (st.phase !== 'DUNGEON' || !run1 || run1.floor !== 1) { recordBlocker(ctx, 'receipt-unchanged'); return wait(); }
         const r = ctx.warpReceipt;
         if (!r || r.ok !== true || r.after.floor !== 1 || r.before.floor === 1
           || r.before.phase !== 'DUNGEON' || r.after.phase !== 'DUNGEON'
@@ -824,12 +997,12 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         const cur = stateIdOf(st);
         if (cur.runId !== r.after.runId) return fail('run-changed');
         const d = readDebug(ctx);
-        if (!d || !d.active) return wait();
+        if (!d || !d.active) { recordBlocker(ctx, d && d.frozen ? 'frozen' : 'receipt-unchanged'); return wait(); }
         if (d.died) return fail('player-defeated');
-        if (d.floor !== 1) return wait();
-        if (d.frozen) return wait();
+        if (d.floor !== 1) { recordBlocker(ctx, 'receipt-unchanged'); return wait(); }
+        if (d.frozen) { recordBlocker(ctx, 'frozen'); return wait(); }
         const alive = Array.isArray(d.enemies) ? d.enemies.filter((e) => e && e.alive !== false).length : 0;
-        if (alive < 1) return wait();
+        if (alive < 1) { recordBlocker(ctx, 'no-target'); return wait(); }
         return pass('rcpt:enter-floor-1:fsm:DUNGEON_WARP:floor=' + r.before.floor + '->1:enemies=' + alive, structPair(r.before, cur));
       },
     },
@@ -843,15 +1016,16 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
       check(ctx) {
         dismissOverlays(ctx);
         const d = readDebug(ctx);
-        if (!d) return wait();
+        if (!d) { recordBlocker(ctx, 'receipt-unchanged'); return wait(); }
         if (d.died) return fail('player-defeated');
-        if (d.frozen) return wait();
+        if (d.frozen) { recordBlocker(ctx, 'frozen'); return wait(); }
         const cur = stateIdOf(getState());
         if (ctx.stepBefore && (cur.runId !== ctx.stepBefore.runId || cur.phase !== ctx.stepBefore.phase)) return fail('run-changed');
         const tgt = nearestEnemy(d);
-        if (!tgt) return wait();
+        if (!tgt) { recordBlocker(ctx, 'no-target'); return wait(); }
         const e = getEngine();
         const moved = (ctx.moveStart && d.player) ? Math.hypot(d.player.x - ctx.moveStart.x, d.player.z - ctx.moveStart.z) : 0;
+        if (ctx.stepInput && moved < 0.05) recordBlocker(ctx, 'collision');
         if (moved >= 0.5) {
           engSetMove(ctx, e, 0, 0);
           return pass('rcpt:move:input:setMove:delta=' + moved.toFixed(2) + 'm:dist=' + tgt.dist.toFixed(2), structPair(ctx.stepBefore, cur));
@@ -869,23 +1043,23 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
       check(ctx) {
         dismissOverlays(ctx);
         const d = readDebug(ctx);
-        if (!d) return wait();
+        if (!d) { recordBlocker(ctx, 'receipt-unchanged'); return wait(); }
         if (d.died) return fail('player-defeated');
-        if (d.frozen) return wait();
+        if (d.frozen) { recordBlocker(ctx, 'frozen'); return wait(); }
         const cur0 = stateIdOf(getState());
         if (ctx.stepBefore && (cur0.runId !== ctx.stepBefore.runId || cur0.phase !== ctx.stepBefore.phase)) return fail('run-changed');
         const tgt = nearestEnemy(d);
-        if (!tgt) return wait();
+        if (!tgt) { recordBlocker(ctx, 'no-target'); return wait(); }
         const e = getEngine();
         const ranged = d.heroClass === 'ranger' || d.heroClass === 'mage';
         const reach = ranged ? 7.0 : 2.3;
-        if (tgt.dist > reach) { moveToward(ctx, e, tgt); return wait(); }
+        if (tgt.dist > reach) { recordBlocker(ctx, 'out-of-range'); moveToward(ctx, e, tgt); return wait(); }
         engSetMove(ctx, e, 0, 0);
         const before = readDebug(ctx, true) || d;
         const res = engCast(ctx, e, 'attack');
-        if (!res || res.ok !== true) return wait();
+        if (!res || res.ok !== true) { recordCastBlocker(ctx, res); return wait(); }
         const after = readDebug(ctx, true);
-        if (!after || !after.rt || !after.rt.cds) return wait();
+        if (!after || !after.rt || !after.rt.cds) { recordBlocker(ctx, 'receipt-unchanged'); return wait(); }
         const cd = after.rt.cds.attack;
         const cdBefore = before.rt && before.rt.cds ? before.rt.cds.attack : undefined;
         if (typeof cd === 'number' && cd > numOr(after.time, 0) + 1e-6 && (typeof cdBefore !== 'number' || cd > cdBefore)) {
@@ -893,6 +1067,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
           if (ctx.stepBefore && (cur.runId !== ctx.stepBefore.runId || cur.phase !== ctx.stepBefore.phase)) return fail('run-changed');
           return pass('rcpt:attack:engine.cast=ok:cds=' + cd.toFixed(2) + ':t=' + numOr(after.time, 0).toFixed(2), structPair(ctx.stepBefore, cur));
         }
+        recordBlocker(ctx, 'receipt-unchanged');
         return wait();
       },
     },
@@ -901,9 +1076,9 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
       check(ctx) {
         dismissOverlays(ctx);
         const d = readDebug(ctx);
-        if (!d) return wait();
+        if (!d) { recordBlocker(ctx, 'receipt-unchanged'); return wait(); }
         if (d.died) return fail('player-defeated');
-        if (d.frozen) return wait();
+        if (d.frozen) { recordBlocker(ctx, 'frozen'); return wait(); }
         const cur0 = stateIdOf(getState());
         if (ctx.stepBefore && (cur0.runId !== ctx.stepBefore.runId || cur0.phase !== ctx.stepBefore.phase)) return fail('run-changed');
         const ids = Array.isArray(d.classSkills) ? d.classSkills.filter((x) => typeof x === 'string' && x && x !== 'attack') : [];
@@ -913,7 +1088,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         const ranged = d.heroClass === 'ranger' || d.heroClass === 'mage';
         if (tgt) {
           const reach = ranged ? 7.5 : 2.6;
-          if (tgt.dist > reach) { moveToward(ctx, e, tgt); return wait(); }
+          if (tgt.dist > reach) { recordBlocker(ctx, 'out-of-range'); moveToward(ctx, e, tgt); return wait(); }
           engSetMove(ctx, e, 0, 0);
         }
         const before = d;
@@ -921,7 +1096,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
           const res = engCast(ctx, e, id);
           if (res && res.ok === true) {
             const after = readDebug(ctx, true);
-            if (!after || !after.rt || !after.rt.cds) return wait();
+            if (!after || !after.rt || !after.rt.cds) { recordBlocker(ctx, 'receipt-unchanged'); return wait(); }
             const cd = after.rt.cds[id];
             const cdBefore = before.rt && before.rt.cds ? before.rt.cds[id] : undefined;
             if (typeof cd === 'number' && cd > numOr(after.time, 0) + 1e-6 && (typeof cdBefore !== 'number' || cd > cdBefore)) {
@@ -929,9 +1104,12 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
               if (ctx.stepBefore && (cur.runId !== ctx.stepBefore.runId || cur.phase !== ctx.stepBefore.phase)) return fail('run-changed');
               return pass('rcpt:skill:engine.cast=' + token(id) + ':cds=' + cd.toFixed(2) + ':t=' + numOr(after.time, 0).toFixed(2), structPair(ctx.stepBefore, cur));
             }
+            recordBlocker(ctx, 'receipt-unchanged');
             return wait();
           }
+          recordCastBlocker(ctx, res);
         }
+        if (!tgt) recordBlocker(ctx, 'no-target');
         return wait();
       },
     },
@@ -948,9 +1126,9 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
       check(ctx) {
         dismissOverlays(ctx);
         const d = readDebug(ctx);
-        if (!d) return wait();
+        if (!d) { recordBlocker(ctx, 'receipt-unchanged'); return wait(); }
         if (d.died) return fail('player-defeated');
-        if (d.frozen) return wait();
+        if (d.frozen) { recordBlocker(ctx, 'frozen'); return wait(); }
         const cur0 = stateIdOf(getState());
         if (ctx.stepBefore && (cur0.runId !== ctx.stepBefore.runId || cur0.phase !== ctx.stepBefore.phase)) return fail('run-changed');
         const e = getEngine();
@@ -977,14 +1155,19 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
               if (ctx.stepBefore && (cur.runId !== ctx.stepBefore.runId || cur.phase !== ctx.stepBefore.phase)) return fail('run-changed');
               return pass('rcpt:potion:engine.cast=potion_hp:potions.hp=' + base.hpPot + '->' + aPot + ':run.potionsUsed=' + aUsed, structPair(ctx.stepBefore, cur));
             }
+            recordBlocker(ctx, 'receipt-unchanged');
+          } else {
+            recordCastBlocker(ctx, res);
           }
           return wait();
         }
         // 만혈 상태 — 가짜 피해 없이 실제 적에게 맞으러 접근한다(피격은 엔진·FSM이 처리).
         const tgt = nearestEnemy(d);
         if (tgt) {
-          if (tgt.dist > 1.6) moveToward(ctx, e, tgt);
+          if (tgt.dist > 1.6) { recordBlocker(ctx, 'out-of-range'); moveToward(ctx, e, tgt); }
           else engSetMove(ctx, e, 0, 0);
+        } else {
+          recordBlocker(ctx, 'no-target');
         }
         return wait();
       },
@@ -994,24 +1177,28 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
       check(ctx) {
         dismissOverlays(ctx);
         const d = readDebug(ctx);
-        if (!d) return wait();
+        if (!d) { recordBlocker(ctx, 'receipt-unchanged'); return wait(); }
         if (d.died) return fail('player-defeated');
-        if (d.frozen) return wait();
+        if (d.frozen) { recordBlocker(ctx, 'frozen'); return wait(); }
         const e = getEngine();
         const cur0 = stateIdOf(getState());
         if (ctx.stepBefore && (cur0.runId !== ctx.stepBefore.runId || cur0.phase !== ctx.stepBefore.phase)) return fail('run-changed');
         if (!ctx.dodgeAttempted) {
           const ok = engDodge(ctx, e);
-          if (!ok) return wait();
+          if (!ok) {
+            if (!consumeInputThrew(ctx)) recordBlocker(ctx, numOr(d.dodgeReady, 0) > 0 ? 'cooldown' : 'input-rejected');
+            return wait();
+          }
           ctx.dodgeAttempted = true;
           const after = readDebug(ctx, true);
-          if (!after) return wait();
+          if (!after) { recordBlocker(ctx, 'receipt-unchanged'); return wait(); }
           const ev = (after.rolling === true) || (numOr(after.dodgeReady, 0) > 0) || (numOr(after.invuln, 0) > 0);
           if (ev) {
             const cur = stateIdOf(getState());
             if (ctx.stepBefore && (cur.runId !== ctx.stepBefore.runId || cur.phase !== ctx.stepBefore.phase)) return fail('run-changed');
             return pass('rcpt:dodge:engine.dodge=ok:rolling=' + (after.rolling === true) + ':cd=' + numOr(after.dodgeReady, 0).toFixed(2) + ':invuln=' + numOr(after.invuln, 0).toFixed(2), structPair(ctx.stepBefore, cur));
           }
+          recordBlocker(ctx, 'receipt-unchanged');
           return wait();
         }
         const after = readDebug(ctx, true);
@@ -1020,6 +1207,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
           if (ctx.stepBefore && (cur.runId !== ctx.stepBefore.runId || cur.phase !== ctx.stepBefore.phase)) return fail('run-changed');
           return pass('rcpt:dodge:engine.dodge=ok:cd=' + numOr(after.dodgeReady, 0).toFixed(2), structPair(ctx.stepBefore, cur));
         }
+        recordBlocker(ctx, 'receipt-unchanged');
         return wait();
       },
     },
@@ -1034,15 +1222,17 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
       check(ctx) {
         dismissOverlays(ctx);
         const d = readDebug(ctx);
-        if (!d) return wait();
+        if (!d) { recordBlocker(ctx, 'receipt-unchanged'); return wait(); }
         if (d.died) { engSetAutoHunt(ctx, getEngine(), false); return fail('player-defeated'); }
-        if (d.frozen) return wait();
+        if (d.frozen) { recordBlocker(ctx, 'frozen'); return wait(); }
         const cur0 = stateIdOf(getState());
         if (ctx.stepBefore && (cur0.runId !== ctx.stepBefore.runId || cur0.phase !== ctx.stepBefore.phase)) return fail('run-changed');
         if (!ctx.autoHuntOn) {
           ctx.autoHuntOn = engSetAutoHunt(ctx, getEngine(), true);
+          if (!ctx.autoHuntOn && !consumeInputThrew(ctx)) recordBlocker(ctx, 'input-rejected');
           return wait();
         }
+        if (!nearestEnemy(d)) recordBlocker(ctx, 'no-target');
         const run1 = activeRunOf(getState());
         const killed = run1 ? (Number(run1.killed) || 0) : 0;
         if (killed > ctx.killBase) {
@@ -1223,6 +1413,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
       beforePhase: s.beforePhase === undefined ? null : s.beforePhase,
       afterPhase: s.afterPhase === undefined ? null : s.afterPhase,
       startedAtMs: s.startedAtMs, endedAtMs: s.endedAtMs, reason: s.reason,
+      diagnostics: s.diagnostics ? cloneJson(s.diagnostics) : null,
     }));
     // 최초 고정(capture identity) — rawRef/현재 훅 신원이 아니라 시작 시점에 frozen한 값만 쓴다(DOT P1-5).
     const capRunId = ctx.captureRunId || null;
@@ -1292,6 +1483,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         '훅 신원이 없거나 일부(runId/epoch/sessionSeq/buildId) 누락이면 시작을 보수 중단(hook-identity-invalid)하고 기존 completion에 연결하지 않는다. 훅 자체가 없는 단위테스트만 명시적 독립 QA(hookIdentityStatus:independent-qa-no-hook, captureIdentitySource:attemptId-fallback-not-identity)로 분리한다.',
         'restorePending(이전 store.state/backend 복원 미확인)이면 메모리 backend를 유지해 원본 write를 차단하고, 새 실행을 즉시 거부하며(status:failed, restorePending:true) 페이지 새로고침 또는 복원 재시도(retryEnd) 후 안전 종료하도록 안내한다.',
         '실패·타임아웃·취소는 status:failed|cancelled와 steps[].outcome(fail|timeout|cancelled|unknown)으로 정직하게 분리한다. backend 소유권 상실은 status:failed·endReason:backend-stolen, 캡처 신원 변경은 capture-identity-changed로 분리한다.',
+        'steps[].diagnostics(checks·wall/sim delta·frozen·input attempts/ack·좌표 start/end/maxDelta·targetDist·blockerCounts·lastBlocker)는 차단 원인 기록일 뿐이다. village-move는 check마다 setMove를 재assert하고 delta<0.05 지속 시 4방향을 회전하지만, timeout 연장·강제 통과는 없으며 timeout step의 reason은 timeout 그대로다.',
         '저장 격리: save.js의 명시적 테스트 전용 메모리 backend(소유권 token 잠금)로만 읽기·쓰기·삭제하며 localStorage 원본 키(sw:save:v1·.bak)는 읽지도·쓰지도·삭제하지도 않는다(원본 복사/복원·프로토타입 패치 없음). begin은 기존 state clone 확인 전 거부하고, 종료 시 이전 store.state 복원 성공을 확인한 뒤에만 backend를 원복한다. 복원 실패 시 메모리 backend를 유지해 원본 write를 차단하고 status:failed·endReason:isolation-restore-failed로 보고한다. 모든 tick/action 전에 verify()로 소유권을 확인한다.',
         '시작 조건: 기존 state가 TITLE일 때만 시작한다(실게임 syncDungeon 안전성). 다른 phase에서는 started:false·endReason:not-title-phase로 거부한다.',
         'overlay 자동 클릭은 AUTOPLAY_ALLOWED_OVERLAY_CLICKS에 명시된 QA 허용 셀렉터만 사용한다(generic button 없음). 스토리 분기는 AUTOPLAY_BEAT_CHOICE_BRANCHES에 명시된 시나리오 분기(제목 일치 + 지정 선택지)만 클릭한다.',
@@ -1341,6 +1533,8 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
     ctx.token = tk; ctx.stepIndex = idx; ctx.stepStartedAt = t;
     ctx.active = { id: def.id, index: idx, startedAt: t };
     ctx.stepBefore = null;
+    ctx.diag = newDiag();
+    ctx.lastInputThrew = false;
     const h = HANDLERS[def.id];
     if (h && typeof h.enter === 'function') {
       try { h.enter(ctx, t); } catch (e) { ctx.enterError = errText(e); }
@@ -1377,6 +1571,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
       beforeRunId: struct.beforeRunId, afterRunId: struct.afterRunId,
       beforePhase: struct.beforePhase, afterPhase: struct.afterPhase,
       startedAtMs: startedAt, endedAtMs: endedAt, reason,
+      diagnostics: finalizeDiag(ctx, startedAt, endedAt),
     });
     ctx.token = null; ctx.active = null; ctx.stepStartedAt = null; ctx.enterError = null; ctx.pendingStructured = null;
     return true;
@@ -1716,6 +1911,7 @@ export function createDeviceQaAutoplay(env = globalThis, options = {}) {
         const h = HANDLERS[ctx.active ? ctx.active.id : ''];
         let result = null;
         if (h && typeof h.check === 'function') {
+          if (ctx.diag) ctx.diag.checks += 1;
           try { result = h.check(ctx, t); } catch (e) { result = unknown('handler-error:' + errText(e)); }
         }
         // action 수행 중 backend가 바뀌었으면 그 결과를 절대 반영하지 않고 즉시 안전 종료.

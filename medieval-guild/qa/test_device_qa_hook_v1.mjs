@@ -65,8 +65,10 @@ class FakeCanvas {
 }
 
 function makeFakeGl(opts = {}) {
+  // 실제 WebGL2 모양: QUERY_RESULT/QUERY_RESULT_AVAILABLE는 컨텍스트 상수이고 EXT 객체에는 없다.
+  // (훅이 gpuExt.QUERY_*를 읽으면 undefined → 결과 조회 실패로 resolved가 0이 되는 반례)
   const EXT = {
-    TIME_ELAPSED_EXT: 0x88BF, QUERY_RESULT: 0x8866, QUERY_RESULT_AVAILABLE: 0x8867, GPU_DISJOINT_EXT: 0x8FBB,
+    TIME_ELAPSED_EXT: 0x88BF, GPU_DISJOINT_EXT: 0x8FBB,
     UNMASKED_VENDOR_WEBGL: 0x9245, UNMASKED_RENDERER_WEBGL: 0x9246, CURRENT_QUERY: 0x8865,
   };
   const state = {
@@ -78,6 +80,7 @@ function makeFakeGl(opts = {}) {
   };
   const gl = {
     __state: state, __EXT: EXT,
+    QUERY_RESULT: 0x8866, QUERY_RESULT_AVAILABLE: 0x8867, CURRENT_QUERY: 0x8865,
     getExtension(name) {
       if (name === 'EXT_disjoint_timer_query_webgl2') return state.hasExt ? EXT : null;
       if (name === 'WEBGL_debug_renderer_info') return { UNMASKED_VENDOR_WEBGL: EXT.UNMASKED_VENDOR_WEBGL, UNMASKED_RENDERER_WEBGL: EXT.UNMASKED_RENDERER_WEBGL };
@@ -88,8 +91,8 @@ function makeFakeGl(opts = {}) {
     endQuery() { state.ended += 1; if (state.active) { state.active.ended = true; state.active = null; } },
     getQuery(target, pname) { if (pname === EXT.CURRENT_QUERY) return state.externalQuery || state.active || null; return null; },
     getQueryParameter(q, p) {
-      if (p === EXT.QUERY_RESULT_AVAILABLE) return state.available;
-      if (p === EXT.QUERY_RESULT) { if (!state.available) throw new Error('query not available'); return q.resultNs; }
+      if (p === gl.QUERY_RESULT_AVAILABLE) return state.available;
+      if (p === gl.QUERY_RESULT) { if (!state.available) throw new Error('query not available'); return q.resultNs; }
       throw new Error('bad param');
     },
     getParameter(p) {
@@ -216,6 +219,9 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   // 훅 소스는 캔버스 getContext()를 새로 만들지 않는다
   const hookSrc = fs.readFileSync(new URL('../src/dungeon/device_qa_hook_v1.js', import.meta.url), 'utf8');
   ok(!/\.getContext\s*\(/.test(hookSrc), 'hook must not call getContext()');
+  // GPU 쿼리 결과 상수는 컨텍스트(gpuGl)에서 읽는다 — EXT 객체에는 QUERY_*가 없다
+  ok(hookSrc.includes('gpuGl.QUERY_RESULT_AVAILABLE') && hookSrc.includes('gpuGl.QUERY_RESULT'), 'gpuGl.QUERY_* 사용');
+  ok(!hookSrc.includes('gpuExt.QUERY_'), 'gpuExt.QUERY_* 금지');
   // 모듈 신뢰 manifest 동결
   ok(Object.isFrozen(DEVQA_TRUSTED_POLICY)); ok(Object.isFrozen(DEVQA_TRUSTED_POLICY.metrics));
   ok(Object.isFrozen(DEVQA_TRUSTED_POLICY.metrics[0]));
@@ -482,6 +488,11 @@ eq(isDevQaRequested('?devqa=1'), true); eq(isDevQaRequested('?v=89&devqa=1'), tr
   eq(r.gpuTiming.source, 'EXT_disjoint_timer_query_webgl2');
   eq(r.gpuTiming.glContextFound, true);
   ok(r.gpuTiming.resolved > 50, 'resolved ' + r.gpuTiming.resolved);
+  // 반례 고정: EXT에는 QUERY_*가 없고 컨텍스트에만 있어도 결과가 resolve된다
+  eq(gl.__EXT.QUERY_RESULT_AVAILABLE, undefined);
+  eq(gl.__EXT.QUERY_RESULT, undefined);
+  eq(gl.QUERY_RESULT_AVAILABLE, 0x8867);
+  eq(gl.QUERY_RESULT, 0x8866);
   eq(r.gpuTiming.unknown, 0);
   near(r.gpuTiming.meanMs, 8.5, 0.01, 'gpu mean');
   near(r.gpuTiming.p95Ms, 8.5, 0.01, 'gpu p95');

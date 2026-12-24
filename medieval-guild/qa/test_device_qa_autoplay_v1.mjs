@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   AUTOPLAY_SCHEMA, AUTOPLAY_COMBINED_SCHEMA, AUTOPLAY_MODULE_ID, AUTOPLAY_VERSION, AUTOPLAY_SCENARIO_ID, AUTOPLAY_PLAN,
-  AUTOPLAY_STEP_OUTCOMES, AUTOPLAY_STATUSES, AUTOPLAY_STAGE, AUTOPLAY_ALLOWED_OVERLAY_CLICKS,
+  AUTOPLAY_STEP_OUTCOMES, AUTOPLAY_STATUSES, AUTOPLAY_STAGE, AUTOPLAY_ALLOWED_OVERLAY_CLICKS, AUTOPLAY_BLOCKERS,
   AUTOPLAY_BEAT_CHOICE_BRANCHES, autoplayBeatChoiceSelector,
   isAutoplayRequested, createDeviceQaAutoplay, createSaveIsolation, installDeviceQaAutoplay,
 } from '../src/dungeon/device_qa_autoplay_v1.js';
@@ -25,6 +25,7 @@ import {
 import * as Save from '../src/save.js';
 import { createInitialState } from '../src/state.js';
 import * as MuseAutoplay638 from './fixtures/muse638/device_qa_autoplay_v1.mjs';
+import { normalizeAutoplay as normalizeAutoplayReal } from '../src/dungeon/device_qa_autoplay_v1.mjs';
 import * as MuseReport638 from './fixtures/muse638/device_qa_report_v1.mjs';
 
 let checks = 0;
@@ -132,11 +133,17 @@ function createFakeGame(opts = {}) {
   const engine = {
     get active() { return active; },
     playerPos() { return { x: +player.x.toFixed(2), z: +player.z.toFixed(2) }; },
-    setMove(x, z) { counts.setMove += 1; joy = { x: Number(x) || 0, z: Number(z) || 0 }; },
+    setMove(x, z) {
+      counts.setMove += 1;
+      if (opts.setMoveThrows) throw new Error('boom-setMove');
+      if (opts.setMoveRejects && (Number(x) !== 0 || Number(z) !== 0)) return false;
+      joy = { x: Number(x) || 0, z: Number(z) || 0 };
+    },
     setAutoHunt(v) { counts.autoHunt += 1; autoHunt = !!v && floor >= 1 && !opts.blockAutoHunt; return autoHunt; },
     isAutoHunt() { return autoHunt; },
     cast(id) {
       counts.cast[id] = (counts.cast[id] || 0) + 1;
+      if (opts.castThrows) throw new Error('boom-cast');
       if (floor < 0 || state.phase !== 'DUNGEON') return { ok: false, reason: 'inactive' };
       if (died) return { ok: false, reason: 'frozen' };
       if (opts.rejectCasts) return { ok: false, reason: 'cooldown' };
@@ -188,11 +195,16 @@ function createFakeGame(opts = {}) {
     if (rolling && time >= rollUntil) rolling = false;
     if (floor < 0 || !active) return;
     const m = Math.hypot(joy.x, joy.z);
-    if (m > 0.01 && !opts.neverMove) {
+    // 반례: 마을 첫 방향(0.9,0.25)만 벽에 막힘 — 4방향 회전 후에만 움직인다.
+    const villageFirstDirBlocked = opts.villageBlockFirstDir && floor === 0
+      && Math.abs(joy.x - 0.9) < 1e-9 && Math.abs(joy.z - 0.25) < 1e-9;
+    if (m > 0.01 && !opts.neverMove && !villageFirstDirBlocked) {
       const sp = opts.moveSpeed || 6;
       player.x += joy.x * sp * dt; player.z += joy.z * sp * dt;
       if (floor === 0) player.x = Math.max(-10, Math.min(10, player.x));
     }
+    // 반례: 엔진이 프레임마다 이동 입력을 리셋 — check마다 재assert하지 않으면 마을 이동이 멈춘다.
+    if (opts.resetMoveEachAdvance) joy = { x: 0, z: 0 };
     if (floor >= 1 && !died && !opts.enemiesNeverHit) {
       for (const en of enemies) {
         if (!en.alive) continue;
@@ -274,6 +286,26 @@ function assertReportShape(rep) {
     ok(typeof s.startedAtMs === 'number' && typeof s.endedAtMs === 'number');
     ok(s.endedAtMs >= s.startedAtMs);
     eq(s.required, true);
+    // diagnostics — 차단 원인 기록(판정 아님): checks/wall·sim/frozen/input/좌표/targetDist/blocker
+    const dg = s.diagnostics;
+    ok(dg && typeof dg === 'object' && !Array.isArray(dg), s.id + ' diagnostics object');
+    ok(Number.isSafeInteger(dg.checks) && dg.checks >= 0, s.id + ' diagnostics.checks');
+    ok(typeof dg.wallDeltaMs === 'number' && dg.wallDeltaMs >= 0, s.id + ' diagnostics.wallDeltaMs');
+    ok(dg.simDeltaMs === null || (typeof dg.simDeltaMs === 'number' && dg.simDeltaMs >= 0), s.id + ' diagnostics.simDeltaMs');
+    eq(typeof dg.frozen, 'boolean');
+    ok(Number.isSafeInteger(dg.inputAttempts) && dg.inputAttempts >= 0, s.id + ' diagnostics.inputAttempts');
+    ok(Number.isSafeInteger(dg.inputAck) && dg.inputAck >= 0 && dg.inputAck <= dg.inputAttempts, s.id + ' diagnostics.inputAck');
+    ok(dg.position && typeof dg.position === 'object', s.id + ' diagnostics.position');
+    for (const pos of [dg.position.start, dg.position.end, dg.start, dg.end]) {
+      ok(pos === null || (typeof pos.x === 'number' && typeof pos.z === 'number'), s.id + ' diagnostics coord');
+    }
+    ok(typeof dg.position.maxDelta === 'number' && dg.position.maxDelta >= 0 && dg.maxDelta === dg.position.maxDelta, s.id + ' diagnostics.maxDelta');
+    ok(dg.targetDist === null || (typeof dg.targetDist === 'number' && dg.targetDist >= 0), s.id + ' diagnostics.targetDist');
+    ok(dg.blockerCounts && typeof dg.blockerCounts === 'object', s.id + ' diagnostics.blockerCounts');
+    for (const k of AUTOPLAY_BLOCKERS) {
+      ok(Number.isSafeInteger(dg.blockerCounts[k]) && dg.blockerCounts[k] >= 0, s.id + ' blockerCounts.' + k);
+    }
+    ok(dg.lastBlocker === null || AUTOPLAY_BLOCKERS.includes(dg.lastBlocker), s.id + ' diagnostics.lastBlocker');
     if (s.outcome === 'pass') { ok(typeof s.receiptId === 'string' && s.receiptId.length > 0, 'pass step must carry receiptId'); }
     if (s.outcome === 'fail' || s.outcome === 'timeout' || s.outcome === 'cancelled') { ok(typeof s.reason === 'string' && s.reason.length > 0, 'non-pass carries reason'); }
   }
@@ -355,6 +387,10 @@ eq(isAutoplayRequested('?v=90&devqa=1&autoplay=1'), true);
   ok(!autoplaySrc.includes('Storage.prototype.setItem') && !autoplaySrc.includes('SP.setItem'));
   ok(!autoplaySrc.includes('backupRestored') && !autoplaySrc.includes('.autoplay-temp'));
   ok(autoplaySrc.includes('setSaveBackend') && autoplaySrc.includes('createMemorySaveBackend'));
+  eq(AUTOPLAY_BLOCKERS.join(','), 'frozen,input-rejected,collision,no-target,out-of-range,mana,cooldown,cast-throws,receipt-unchanged');
+  ok(autoplaySrc.includes('VILLAGE_MOVE_DIRS') && autoplaySrc.includes('directionRotations'));
+  // timeout 연장 금지 — village-move timeout은 동결 plan 8000ms 그대로
+  eq(AUTOPLAY_PLAN.find((p) => p.id === 'village-move').timeoutMs, 8000);
 }
 
 /* ─────────────────────────────────────────────────────────────
@@ -418,6 +454,14 @@ eq(isAutoplayRequested('?v=90&devqa=1&autoplay=1'), true);
   ok(rep.steps.find((s) => s.id === 'potion').receiptId.includes('potions.hp='));
   ok(rep.steps.find((s) => s.id === 'dodge').receiptId.includes('engine.dodge=ok'));
   ok(rep.steps.find((s) => s.id === 'auto-combat').receiptId.includes('fsm:DUNGEON_KILL'));
+  // diagnostics(정상 완주): village 좌표 이동·attack 접근 out-of-range/targetDist·input ack
+  const villageDiag = rep.steps.find((s) => s.id === 'village-move').diagnostics;
+  ok(villageDiag.checks >= 1 && villageDiag.inputAttempts >= 2 && villageDiag.inputAck >= 2, 'village diagnostics input: ' + JSON.stringify(villageDiag));
+  ok(villageDiag.position.start && villageDiag.position.end && villageDiag.position.maxDelta >= 0.35, 'village diagnostics 좌표: ' + JSON.stringify(villageDiag.position));
+  const attackDiag = rep.steps.find((s) => s.id === 'attack').diagnostics;
+  ok(attackDiag.blockerCounts['out-of-range'] > 0, 'attack 접근 중 out-of-range 기록: ' + JSON.stringify(attackDiag.blockerCounts));
+  ok(typeof attackDiag.targetDist === 'number' && attackDiag.minTargetDist <= 2.3, 'attack targetDist: ' + attackDiag.targetDist + '/' + attackDiag.minTargetDist);
+  ok(rep.steps.every((s) => s.diagnostics && s.diagnostics.wallDeltaMs >= 0));
   // 완료 후 running false (이전 state 복원은 저장 격리와 함께 §6에서 검증)
   eq(ap.running, false);
   // 완료 후 tick은 no-op
@@ -486,6 +530,24 @@ eq(isAutoplayRequested('?v=90&devqa=1&autoplay=1'), true);
   ok(loops < 400);
   // timeout은 plan.timeoutMs(village-move=8000ms) 이상 경과 후에만
   ok(last.endedAtMs - last.startedAtMs >= 8000);
+  // diagnostics: reason은 timeout 그대로, 원인은 collision + 재assert/회전 기록으로 남는다(강제 통과 없음)
+  const vdg = last.diagnostics;
+  ok(vdg.checks > 10, 'village checks: ' + vdg.checks);
+  ok(vdg.inputAttempts >= vdg.checks, 'check마다 setMove 재assert: attempts=' + vdg.inputAttempts + ' checks=' + vdg.checks);
+  ok(vdg.inputAck >= vdg.checks, 'setMove ack 기록: ' + vdg.inputAck);
+  ok(vdg.blockerCounts.collision > 0, 'collision blocker: ' + JSON.stringify(vdg.blockerCounts));
+  eq(vdg.lastBlocker, 'collision');
+  ok(vdg.directionRotations >= 1, 'delta<0.05 지속 → 4방향 회전: ' + vdg.directionRotations);
+  ok(vdg.position.start && vdg.position.end && vdg.position.maxDelta < 0.05, '좌표 start/end/maxDelta: ' + JSON.stringify(vdg.position));
+  ok(vdg.wallDeltaMs >= 8000, 'wallDeltaMs: ' + vdg.wallDeltaMs);
+  ok(typeof vdg.simDeltaMs === 'number' && vdg.simDeltaMs > 0, 'simDeltaMs: ' + vdg.simDeltaMs);
+  eq(vdg.frozen, false);
+  // 실제 DTO(normalizeAutoplay)도 diagnostics를 보존하되 outcome/reason은 timeout 그대로다
+  const dto = normalizeAutoplayReal(rep);
+  ok(dto.link !== 'invalid', 'real DTO invalid 아님: ' + JSON.stringify(dto.reasons));
+  const dtoRow = dto.rows.find((r) => r.id === 'village-move');
+  eq(dtoRow.outcome, 'timeout'); eq(dtoRow.reason, 'timeout');
+  ok(dtoRow.diagnostics && dtoRow.diagnostics.blockerCounts.collision > 0 && dtoRow.diagnostics.lastBlocker === 'collision', 'DTO diagnostics 보존');
 }
 
 /* ─────────────────────────────────────────────────────────────
@@ -2558,6 +2620,128 @@ function attachHostDispatch(game, opts = {}) {
   ok(rep.steps.length >= 1, '기존 step 유지: ' + rep.steps.length);
   ok(rep.steps.slice(0, -1).every((s) => s.outcome === 'pass' || s.outcome === 'fail'));
   eq(rep.runId, goodSnap.runId, '최초 고정 runId 유지');
+}
+
+/* ─────────────────────────────────────────────────────────────
+ * 12) diagnostics blocker 반례 — frozen/input-rejected/collision/no-target/
+ *     out-of-range/mana/cooldown/cast-throws/receipt-unchanged
+ *     전부 outcome/reason은 기존 판정(timeout 등) 그대로, 원인만 diagnostics에 남는다.
+ * ───────────────────────────────────────────────────────────── */
+{
+  const runCase = (opts = {}, { stepMs = 100, mutate = null, seed = 900 } = {}) => {
+    const game = createFakeGame(opts);
+    if (mutate) mutate(game);
+    const nowRef = { t: 0 };
+    const ap = createDeviceQaAutoplay({}, { game, hook: null, now: () => nowRef.t, isolation: null, titleOnly: false, createFreshState: (s) => game.createFreshState(s), seed });
+    ap.start();
+    drive(ap, game, nowRef, { maxLoops: 800, stepMs });
+    const rep = ap.getReport();
+    assertReportShape(rep);
+    return { rep, game, ap };
+  };
+  const lastStep = (rep) => rep.steps[rep.steps.length - 1];
+
+  // frozen — enter-village에서 얼어붙으면 timeout + frozen blocker(강제 통과 없음)
+  {
+    const { rep } = runCase({ frozen: true }, { seed: 901 });
+    const last = lastStep(rep);
+    eq(rep.status, 'failed'); eq(last.id, 'enter-village');
+    eq(last.outcome, 'timeout'); eq(last.reason, 'timeout');
+    eq(last.diagnostics.frozen, true);
+    ok(last.diagnostics.blockerCounts.frozen > 0, 'frozen blocker: ' + JSON.stringify(last.diagnostics.blockerCounts));
+    eq(last.diagnostics.lastBlocker, 'frozen');
+    ok(last.diagnostics.checks > 10 && last.diagnostics.wallDeltaMs >= 12000);
+  }
+  // input-rejected — setMove가 명시적으로 false 반환하면 village-move timeout + ack 0
+  {
+    const { rep } = runCase({ setMoveRejects: true }, { seed: 902 });
+    const last = lastStep(rep);
+    eq(last.id, 'village-move'); eq(last.outcome, 'timeout'); eq(last.reason, 'timeout');
+    ok(last.diagnostics.blockerCounts['input-rejected'] > 0, 'input-rejected blocker');
+    eq(last.diagnostics.lastBlocker, 'input-rejected');
+    eq(last.diagnostics.inputAck, 0);
+    ok(last.diagnostics.inputAttempts >= last.diagnostics.checks, '거부돼도 check마다 재assert');
+    ok(last.diagnostics.position.maxDelta < 0.05);
+  }
+  // collision + 4방향 회전 — 첫 방향만 막히면 회전 후 실제 이동으로 pass(timeout 연장 아님)
+  {
+    const { rep } = runCase({ villageBlockFirstDir: true }, { seed: 903 });
+    eq(rep.status, 'completed');
+    const village = rep.steps.find((s) => s.id === 'village-move');
+    eq(village.outcome, 'pass');
+    ok(village.diagnostics.blockerCounts.collision > 0, 'collision 기록 후 회전');
+    ok(village.diagnostics.directionRotations >= 1, 'directionRotations: ' + village.diagnostics.directionRotations);
+    ok(village.diagnostics.position.maxDelta >= 0.35);
+    ok(village.diagnostics.wallDeltaMs < 8000, '기존 timeout 안에서 pass: ' + village.diagnostics.wallDeltaMs);
+  }
+  // 입력 리셋 반례 — 프레임마다 joy가 지워져도 check마다 재assert해 마을 이동이 이어진다
+  {
+    const game = createFakeGame({ resetMoveEachAdvance: true });
+    const nowRef = { t: 0 };
+    const ap = createDeviceQaAutoplay({}, { game, hook: null, now: () => nowRef.t, isolation: null, titleOnly: false, createFreshState: (s) => game.createFreshState(s), seed: 904 });
+    ap.start();
+    drive(ap, game, nowRef, {
+      maxLoops: 400, stepMs: 16,
+      onLoop: () => { if (ap.getSnapshot().activeStepId === 'enter-floor-1') ap.cancel('village-done'); },
+    });
+    const rep = ap.getReport();
+    const village = rep.steps.find((s) => s.id === 'village-move');
+    ok(village && village.outcome === 'pass', '입력 리셋에도 재assert로 village-move pass: ' + JSON.stringify(village));
+    ok(village.diagnostics.checks >= 3, '여러 check에 걸쳐 이동: checks=' + village.diagnostics.checks);
+    ok(village.diagnostics.inputAttempts >= village.diagnostics.checks, 'check마다 setMove 재assert');
+    ok(village.diagnostics.inputAck >= village.diagnostics.checks);
+  }
+  // no-target — 적 0명이면 enter-floor-1 timeout + no-target
+  {
+    const { rep } = runCase({ noEnemies: true }, { seed: 905 });
+    const last = lastStep(rep);
+    eq(last.id, 'enter-floor-1'); eq(last.outcome, 'timeout'); eq(last.reason, 'timeout');
+    ok(last.diagnostics.blockerCounts['no-target'] > 0, 'no-target blocker');
+    eq(last.diagnostics.lastBlocker, 'no-target');
+    eq(last.diagnostics.targetDist, null);
+  }
+  // cooldown — cast가 cooldown으로 거부되면 attack timeout + cooldown
+  {
+    const { rep } = runCase({ rejectCasts: true }, { seed: 906 });
+    const last = lastStep(rep);
+    eq(last.id, 'attack'); eq(last.outcome, 'timeout'); eq(last.reason, 'timeout');
+    ok(last.diagnostics.blockerCounts.cooldown > 0, 'cooldown blocker: ' + JSON.stringify(last.diagnostics.blockerCounts));
+    eq(last.diagnostics.lastBlocker, 'cooldown');
+    ok(typeof last.diagnostics.targetDist === 'number' && last.diagnostics.minTargetDist <= 2.3);
+  }
+  // cast-throws — cast 예외는 핸들러 unknown이 아니라 cast-throws blocker + timeout으로 기록
+  {
+    const { rep } = runCase({ castThrows: true }, { seed: 907 });
+    const last = lastStep(rep);
+    eq(last.id, 'attack'); eq(last.outcome, 'timeout'); eq(last.reason, 'timeout');
+    ok(last.diagnostics.blockerCounts['cast-throws'] > 0, 'cast-throws blocker');
+    eq(last.diagnostics.lastBlocker, 'cast-throws');
+    ok(last.diagnostics.inputAttempts > last.diagnostics.inputAck, 'throw한 cast는 ack 아님');
+  }
+  // mana — 스킬이 mana로 거부되면 skill timeout + mana
+  {
+    const { rep } = runCase({ blockSkills: true }, { seed: 908 });
+    const last = lastStep(rep);
+    eq(last.id, 'skill'); eq(last.outcome, 'timeout'); eq(last.reason, 'timeout');
+    ok(last.diagnostics.blockerCounts.mana > 0, 'mana blocker: ' + JSON.stringify(last.diagnostics.blockerCounts));
+    eq(last.diagnostics.lastBlocker, 'mana');
+  }
+  // receipt-unchanged — cast ok인데 쿨다운 영수증이 안 바뀌면 pass 금지 + receipt-unchanged
+  {
+    const { rep } = runCase({}, {
+      seed: 909,
+      mutate: (game) => {
+        const origCast = game.engine.cast.bind(game.engine);
+        game.engine.cast = (id) => (id === 'attack' ? { ok: true, skill: { id } } : origCast(id));
+      },
+    });
+    const last = lastStep(rep);
+    eq(last.id, 'attack'); eq(last.outcome, 'timeout'); eq(last.reason, 'timeout');
+    eq(last.receiptId, null);
+    ok(last.diagnostics.blockerCounts['receipt-unchanged'] > 0, 'receipt-unchanged blocker');
+    eq(last.diagnostics.lastBlocker, 'receipt-unchanged');
+    ok(last.diagnostics.inputAck > 0, 'cast ack는 있으나 영수증 불변이라 pass 아님');
+  }
 }
 
 console.log('Device QA autoplay v1 QA ' + checks + ' PASS');

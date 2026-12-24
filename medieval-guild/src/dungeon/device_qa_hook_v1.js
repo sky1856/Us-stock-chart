@@ -392,11 +392,12 @@ export function createDeviceQaHook(env = globalThis, options = {}) {
           const pq = pendingGpuQueries.get(f);
           if (!pq) continue;
           let available = false;
-          try { available = gpuGl.getQueryParameter(pq.query, gpuExt.QUERY_RESULT_AVAILABLE) === true; } catch { available = false; }
+          // QUERY_RESULT_AVAILABLE/QUERY_RESULT는 WebGL2 컨텍스트 상수다(EXT 객체에는 없다).
+          try { available = gpuGl.getQueryParameter(pq.query, gpuGl.QUERY_RESULT_AVAILABLE) === true; } catch { available = false; }
           if (!available) break;
           let gpuMs = null;
           try {
-            const ns = gpuGl.getQueryParameter(pq.query, gpuExt.QUERY_RESULT);
+            const ns = gpuGl.getQueryParameter(pq.query, gpuGl.QUERY_RESULT);
             if (typeof ns === 'number' && Number.isFinite(ns) && ns >= 0) gpuMs = ns / 1e6;
           } catch { gpuMs = null; }
           try { timingAlign.resolve(pq.token, gpuMs, false); } catch { /* noop */ }
