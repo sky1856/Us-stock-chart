@@ -210,7 +210,7 @@ export function villageLawnCoverage(wx, wz, layout) {
   const mix = clamp(n1 * 0.68 + n2 * 0.32, 0, 1);
   const dirt = ss(0.34, 0.64, mix);
   const outerBase = clamp(0.95 - dirt * 0.48, 0.40, 0.96);        // 광장 밖 초지 0.47~0.95 (맨흙 패치 변주)
-  const rim = ss(0.54, 0.92, pr);                                // 광장 테두리 띠
+  const rim = ss(0.46, 0.92, pr);                                // 광장 테두리 띠(성소 고리 밖에서 완만히)
   const patch = ss(0.46, 0.74, mix);                            // 이끼·풀 패치
   const innerPatch = patch * ss(0.26, 0.58, pr) * 0.50;          // 광장 안 이끼 패치(성소 고리 밖)
   const plazaW = Math.max(rim * clamp(0.42 + patch * 0.55, 0, 1), innerPatch);
