@@ -1,9 +1,9 @@
-// ASTRA Resource Core v1.0.3 — explicit ownership/leases and budget accounting.
+// ASTRA Resource Core v1.0.4 — explicit ownership/leases and budget accounting.
 // Estimated CPU/GPU bytes, not driver telemetry. Host must release leases ONLY
 // after removing all render references. Register only exclusively owned objects.
 // Synchronous disposer: success means host can no longer submit this resource.
 export const MODULE_ID='astra_resource_core_v49';
-export const MODULE_VERSION='1.0.3';
+export const MODULE_VERSION='1.0.4';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 const integer=(n,name,min=0)=>{if(!Number.isSafeInteger(n)||n<min)throw new RangeError(name);return n;};
 const sum=(a,b)=>integer(a+b,'byte overflow');
@@ -78,9 +78,17 @@ export function createResourceCore({gpuBudget,cpuBudget=Number.MAX_SAFE_INTEGER}
  }
  function admit(spec){
   guard();if(closing)return {ok:false,reason:'closed'};
-  if(!spec||typeof spec.id!=='string'||!spec.id.trim()||!spec.resource||typeof spec.resource!=='object'||typeof spec.dispose!=='function'||typeof (spec.pinned??false)!=='boolean')throw new TypeError('resource spec');
-  const g=integer(spec.gpuBytes,'gpuBytes'),c=integer(spec.cpuBytes,'cpuBytes');
-  if(entries.has(spec.id)||byObject.has(spec.resource)||retired.has(spec.resource))return {ok:false,reason:'duplicate-or-retired'};
+  // Snapshot before eviction: trusted disposal callbacks may mutate the caller's
+  // descriptor. Never re-read identity, cost or disposer after admission checks.
+  let id,resource,dispose,pinned,g,c;
+  busy=true;
+  try{
+   if(!spec||typeof spec!=='object')throw new TypeError('resource spec');
+   ({id,resource,dispose}=spec);pinned=spec.pinned??false;
+   g=integer(spec.gpuBytes,'gpuBytes');c=integer(spec.cpuBytes,'cpuBytes');
+   if(typeof id!=='string'||!id.trim()||!resource||typeof resource!=='object'||typeof dispose!=='function'||typeof pinned!=='boolean')throw new TypeError('resource spec');
+  }finally{busy=false;}
+  if(entries.has(id)||byObject.has(resource)||retired.has(resource))return {ok:false,reason:'duplicate-or-retired'};
   if(g>gpuBudget||c>cpuBudget)return {ok:false,reason:'oversized'};
   // Admission within both budgets needs no eviction candidate traversal.
   if(!fits(g,c)){
@@ -100,7 +108,7 @@ export function createResourceCore({gpuBudget,cpuBudget=Number.MAX_SAFE_INTEGER}
    }
    if(!fits(g,c))return {ok:false,reason:'disposal-failed'};
   }
-  const r={id:spec.id,resource:spec.resource,dispose:spec.dispose,gpu:g,cpu:c,refs:0,pinned:spec.pinned??false,last:0,state:'live',error:null};
+  const r={id,resource,dispose,gpu:g,cpu:c,refs:0,pinned,last:0,state:'live',error:null};
   entries.set(r.id,r);byObject.set(r.resource,r);gpu+=g;cpu+=c;
   return {ok:true,lease:lease(r)};
  }
