@@ -501,10 +501,12 @@ export function buildHairBlock(ctx, variant) {
     mage: { tex: 'silver', under: 'grey', rx: H.hx + 0.0105, ry: H.hy + 0.0155, rz: H.hz + 0.0125 },
   }[cls];
   const RX = CFG.rx, RY = CFG.ry, RZ = CFG.rz;
-  const hairCut = kit.hairMats[CFG.tex + '_cut'];
-  const hairSolid = kit.hairMats[CFG.tex + '_solid'];
-  const hairUnder = kit.hairMats[CFG.under + '_cut'];
-  const hairUnderSolid = kit.hairMats[CFG.under + '_solid'];
+  // ?v=93 — 직업 스타일 헤어(예: 마법사 소프트 애쉬·브라운, 암살자 딥 블랙)는 ctx.hairMats 로 주입된다.
+  const HM = ctx.hairMats || kit.hairMats;
+  const hairCut = HM[CFG.tex + '_cut'] || kit.hairMats[CFG.tex + '_cut'];
+  const hairSolid = HM[CFG.tex + '_solid'] || kit.hairMats[CFG.tex + '_solid'];
+  const hairUnder = HM[CFG.under + '_cut'] || kit.hairMats[CFG.under + '_cut'];
+  const hairUnderSolid = HM[CFG.under + '_solid'] || kit.hairMats[CFG.under + '_solid'];
 
   // 헤어라인(도(°)) — 정면 이마 46° · 관자놀이 42° · 귀 위 4° · 옆 -16° · 뒤통수/목덜미 -52°
   const HAIRLINE = [[0, 46], [26, 49], [44, 46], [56, 34], [64, 18], [72, 2], [84, -14], [100, -24], [125, -34], [150, -46], [180, -52]];

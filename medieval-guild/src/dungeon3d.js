@@ -87,6 +87,13 @@ const lerp = (a, b, t) => a + (b - a) * t;
 // 핫픽스 — 카메라를 뒤로 빼고(21~22.5m) 하늘을 넣으면서 사람이 건물·분수 대비 거인처럼 보이지 않게 1.45 → 1.12 로 되돌림
 const VILLAGE_ACTOR_SCALE = 1.12;
 const ACTOR_SCALE_ALL = 1.12;
+// ?v=93 — 인게임 3D 영웅(UAL) 체격 상향: 핸들 로컬 스케일 0.98 → 1.225 (= 0.98 × 1.25).
+//  · player.group(ACTOR_SCALE_ALL 1.12) × 1.225 = 1.372 — 기존 1.0976 대비 정확히 1.25× (권장 1.22~1.28× 범위).
+//  · 뿌리 원점(발바닥 y≈0) 기준 스케일이므로 발 접지 y=0 유지 · 장비/방패는 부모 스케일 상속으로 상대 좌표 불변.
+//  · 마을 NPC(VILLAGE_ACTOR_SCALE 1.12)·문·아치 비율은 그대로 둔다.
+const UAL_HERO_SCALE_V93 = 1.225;
+const UAL_HERO_SCALE_PREV = 0.98;
+const UAL_HERO_SCALE_GAIN_V93 = UAL_HERO_SCALE_V93 / UAL_HERO_SCALE_PREV;   // 1.25×
 // 핫픽스 — 지면 레이어(스플랫 바닥 0 기준) Y 간격 ≥ 0.025m: 블롭 그림자 → 물 → 데칼 → 빛내림 순으로 층을 분리해 z-fighting·밝기 스파이크를 막는다.
 const V47_LAYER_Y = Object.freeze({ blob: 0.055, waterVillage: 0.080, waterField: 0.085, waterDungeon: 0.080, decal: 0.120, godray: 0.060 });
 // v4.8.1 — 하늘 팔레트(ACES 노출 1.55 통과 후 목표 톤). 마을·야외 필드는 맑고 탁 트인 푸른 하늘:
@@ -2158,7 +2165,7 @@ export function createDungeon(canvas, opts = {}) {
       try {
         const cl = V48.contactList || (V48.contactList = []);
         cl.length = 0;
-        if (player.group.visible) cl.push({ x: playerObj.x, z: playerObj.z, radius: 0.56, opacity: 0.62 });
+        if (player.group.visible) cl.push({ x: playerObj.x, z: playerObj.z, radius: 0.56 * UAL_HERO_SCALE_GAIN_V93, opacity: 0.62 });
         for (const a of allies) if (a.alive) cl.push({ x: a.x, z: a.z, radius: 0.46, opacity: 0.5 });
         for (const en of enemies) if (en.alive) cl.push({ x: en.x, z: en.z, radius: en.def.boss ? 1.6 : (en.radius || 0.5) * 1.15, opacity: en.def.boss ? 0.66 : 0.55 });
         for (const n of villageNpcs) cl.push({ x: n.x, z: n.z, radius: 0.44, opacity: 0.46 });
@@ -2250,7 +2257,7 @@ export function createDungeon(canvas, opts = {}) {
     for (const slot of UalHeroV48.UAL_SLOTS) { try { if (eq && eq[slot]) ual.attachBlock(slot, eq[slot]); } catch (e) { /* noop */ } }
     try { ual.setShowHelm(false); } catch (e) { /* noop */ }
     const root = new THREE.Group(); root.name = 'UALHero_v48_' + engineCls; root.add(ual.root);
-    root.scale.setScalar(0.98);
+    root.scale.setScalar(UAL_HERO_SCALE_V93);
     let tris = 0, meshes = 0;
     ual.root.traverse((o2) => {
       if (!o2 || !o2.isMesh) return;
@@ -2295,7 +2302,7 @@ export function createDungeon(canvas, opts = {}) {
       setEquip(spec) {
         try { const helm = spec && spec.helmKind; const showHelm = helm === 'horn'; if (showHelm !== !!ual.showHelm) ual.setShowHelm(showHelm); } catch (e) { /* noop */ }
       },
-      debug() { return { type: 'ual_v48', cls: engineCls, gender: gender, anim, attackOn, attackT: +attackT.toFixed(3), clip: curClip, meshes, tris: Math.round(tris), blocks: (typeof ual.stats === 'function' ? ual.stats().blocks : 0), status: V48.ual.status }; },
+      debug() { return { type: 'ual_v48', cls: engineCls, gender: gender, anim, attackOn, attackT: +attackT.toFixed(3), clip: curClip, meshes, tris: Math.round(tris), blocks: (typeof ual.stats === 'function' ? ual.stats().blocks : 0), status: V48.ual.status, scale: +root.scale.x.toFixed(3), scaleGain: +UAL_HERO_SCALE_GAIN_V93.toFixed(3), style: (typeof ual.styleState === 'function' ? ual.styleState() : null) }; },
       dispose() { try { ual.dispose(); } catch (e) { /* noop */ } try { if (root.parent) root.parent.remove(root); } catch (e) { /* noop */ } },
     };
     return handle;

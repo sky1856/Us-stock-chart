@@ -54,7 +54,9 @@ export function baseClassOf(cls, hero) {
 /** 가방 직업 → UAL 영웅 클래스(warrior/archer/mage). 어쌔신은 UAL 클래스가 없어 궁수 모델을 쓴다. */
 function ualClassOf(cls) {
   const b = baseClassOf(cls, null);
-  if (b === 'archer' || b === 'assassin') return 'archer';
+  // ?v=93 — 암살자는 자체 스타일(매트 차콜 가죽·슬림 스카프)로 archer 모델을 빌린다
+  if (b === 'assassin') return 'assassin';
+  if (b === 'archer') return 'archer';
   if (b === 'mage') return 'mage';
   return 'warrior';
 }

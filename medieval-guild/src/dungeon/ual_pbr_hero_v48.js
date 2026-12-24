@@ -10,9 +10,13 @@
 import { createGeomKit } from './ual_pbr_geometry_v48.js';
 import { createUALAssetKit } from './ual_pbr_face_hair_v48.js';
 import { registerGear, DEFAULT_EQUIP } from './ual_pbr_gear_v48.js';
+import { createHeroStylerV93, modelClassOfV93, HERO_STYLE_V93_VERSION } from './hero_style_v93.js';
 
 export const UAL_SLOTS = Object.freeze(['face', 'hair', 'helm', 'chest', 'shoulderL', 'shoulderR', 'gauntletL', 'gauntletR', 'belt', 'greaveL', 'greaveR', 'cape', 'weaponR', 'offhandL']);
 export const UAL_CLASSES = Object.freeze(['warrior', 'archer', 'mage']);
+/* ?v=93 — 스타일 클래스(4직업). 'assassin' 은 archer 모델/장비 블록을 빌려 팔레트·헤어·림으로 구분한다(신규 메시 0). */
+export const UAL_STYLE_CLASSES = Object.freeze(['warrior', 'archer', 'mage', 'assassin']);
+export const HERO_STYLE_VERSION = HERO_STYLE_V93_VERSION;
 export const UAL_SLOT_BONES = Object.freeze({
   face: ['DEF-head'], hair: ['DEF-head'], helm: ['DEF-head'], chest: ['DEF-spine003', 'DEF-spine002'], shoulderL: ['DEF-upper_armL'],
   shoulderR: ['DEF-upper_armR'], gauntletL: ['DEF-forearmL', 'DEF-handL'], gauntletR: ['DEF-forearmR', 'DEF-handR'], belt: ['DEF-hips'],
@@ -69,8 +73,12 @@ function measureSkinned(THREE, mesh) {
 export function createUALHero(THREE, lib, clips, kit, opts) {
   const o = opts || {};
   const cls = o.cls;
-  if (!UAL_CLASSES.includes(cls)) throw new Error('createUALHero: cls must be warrior/archer/mage (got ' + cls + ')');
+  if (!UAL_STYLE_CLASSES.includes(cls)) throw new Error('createUALHero: cls must be warrior/archer/mage/assassin (got ' + cls + ')');
   if (!kit || !kit.mats) throw new Error('createUALHero: asset kit required');
+  /* ?v=93 스타일: 팔레트·PBR 재질·헤어·프레넬 림. 모델/블록 레지스트리는 modelCls(assassin→archer)를 쓴다. */
+  const modelCls = modelClassOfV93(cls);
+  const styler = o.styler || createHeroStylerV93(THREE, kit, cls);
+  const styleMats = styler.mats;
   const G = createGeomKit(THREE);
   if (!kit.__gearRegistry) kit.__gearRegistry = registerGear({ THREE, G, mats: kit.mats, kit });
   const registry = kit.__gearRegistry;
@@ -89,8 +97,9 @@ export function createUALHero(THREE, lib, clips, kit, opts) {
   // UAL Mannequin 은 재질 2슬롯(M_Main·M_Joints) = SkinnedMesh 2개 → 모두 어두운 체인메일 언더수트로 교체
   const originalMaterials = skinnedMeshes.map((m) => (Array.isArray(m.material) ? m.material.slice() : m.material));
   for (const m of skinnedMeshes) {
-    m.material = kit.mats.body;
+    m.material = styleMats.body || kit.mats.body;
     m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;
+    try { styler.rim.patch(m.material); } catch (e) { /* noop */ }
   }
 
   // 본 이름 맵 · 바인드 행렬 스냅샷
@@ -146,7 +155,7 @@ export function createUALHero(THREE, lib, clips, kit, opts) {
   if (Array.isArray(clips)) for (const c of clips) if (c && c.name) clipMap.set(c.name, c);
   const mixer = new THREE.AnimationMixer(actor.root);
   let currentAction = null, currentClip = null;
-  const seed = o.seed === undefined ? ({ warrior: 11, archer: 23, mage: 37 }[cls]) : o.seed;
+  const seed = o.seed === undefined ? ({ warrior: 11, archer: 23, mage: 37, assassin: 29 }[cls]) : o.seed;
   const rndFn = G.rng(seed);
   const rnd = { next: rndFn, jitter: (a, b) => a + rndFn() * (b - a) };
 
@@ -197,16 +206,18 @@ export function createUALHero(THREE, lib, clips, kit, opts) {
   function attachBlock(slot, blockId) {
     if (!UAL_SLOTS.includes(slot)) throw new Error('attachBlock: unknown slot ' + slot);
     if (blockId === null || blockId === undefined) return detachBlock(slot);
-    const slotReg = registry[cls][slot];
-    if (!slotReg) throw new Error('attachBlock: no registry for ' + cls + '/' + slot);
+    const slotReg = registry[modelCls][slot];
+    if (!slotReg) throw new Error('attachBlock: no registry for ' + modelCls + '/' + slot);
     const entry = slotReg[blockId] || Object.values(slotReg).find((e) => e.blockId === blockId);
     if (!entry) throw new Error('attachBlock: unknown block "' + blockId + '" for ' + cls + '/' + slot + ' (have: ' + Object.keys(slotReg).join(', ') + ')');
     if (blocks[slot] && blocks[slot].blockId === entry.blockId) return { slot, blockId: entry.blockId, rebuilt: false };
     if (blocks[slot]) detachBlock(slot);
 
-    const ctx = { THREE, G, mats: kit.mats, kit, meta: kit.metas[cls], anchors, cls, rnd };
+    const ctx = { THREE, G, mats: styleMats, kit, meta: kit.metas[modelCls], anchors, cls: modelCls, styleCls: cls, hairMats: styler.hairMats, rnd };
     const parts = entry.build(ctx);
     if (!Array.isArray(parts) || !parts.length) throw new Error('attachBlock: builder returned no parts for ' + entry.blockId);
+    /* ?v=93 — 블록 파츠 메시를 스타일 클론 재질로 교체 + 프레넬 림 패치(새 메시·드로우콜 0) */
+    for (const part of parts) { try { styler.applyToGroup(part.group); } catch (e) { /* noop */ } }
     const attached = [];
     for (const part of parts) {
       const bone = boneMap[part.bone];
@@ -250,11 +261,12 @@ export function createUALHero(THREE, lib, clips, kit, opts) {
   }
 
   const hero = {
-    cls, root, actor, skinned, skinnedMeshes, bones: boneMap, anchors, kit,
+    cls, modelCls, root, actor, skinned, skinnedMeshes, bones: boneMap, anchors, kit, styler, styleState: () => styler.state(),
+    get styleRim() { return styler.rim; },
     get showHelm() { return showHelm; },
     get slots() { const out = {}; for (const s of UAL_SLOTS) out[s] = blocks[s] ? blocks[s].blockId : null; return out; },
     hairGroup: null, helmGroup: null,
-    listBlocks(slot) { return slot ? Object.keys(registry[cls][slot] || {}) : registry[cls]; },
+    listBlocks(slot) { return slot ? Object.keys(registry[modelCls][slot] || {}) : registry[modelCls]; },
     blockLabel(slot) { return blocks[slot] ? blocks[slot].label : null; },
     attachBlock, detachBlock,
     setEquipBlock: attachBlock,
@@ -279,6 +291,7 @@ export function createUALHero(THREE, lib, clips, kit, opts) {
     },
     dispose() {
       for (const s of UAL_SLOTS.slice()) detachBlock(s);
+      try { styler.dispose(); } catch (e) { /* noop */ }
       try { mixer.stopAllAction(); mixer.uncacheRoot(actor.root); } catch (e) { /* noop */ }
       skinnedMeshes.forEach((m, i) => { m.material = originalMaterials[i]; });
       for (const gg of clonedGeos) { try { gg.dispose(); } catch (e) { /* noop */ } }
@@ -291,4 +304,4 @@ export function createUALHero(THREE, lib, clips, kit, opts) {
   return hero;
 }
 
-export default { createUALHero, createUALAssetKit, UAL_SLOTS, UAL_CLASSES, UAL_SLOT_BONES, DEFAULT_EQUIP };
+export default { createUALHero, createUALAssetKit, UAL_SLOTS, UAL_CLASSES, UAL_STYLE_CLASSES, UAL_SLOT_BONES, DEFAULT_EQUIP };
