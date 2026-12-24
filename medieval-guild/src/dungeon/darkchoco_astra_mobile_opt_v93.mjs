@@ -25,6 +25,11 @@
  *        4회 연속 실패 시 세션 비활성. `?devqa=1` 소유권은 매 begin 재검사. 렌더 예외 프레임은 유효 표본으로 기록하지 않는다.
  *   ③ 인스턴스 업로드 — 잔상·발자국·접지 그림자 InstancedMesh 의 실제 쓰기를 감싸 바뀐 슬롯만 부분 업로드 범위로 계산.
  *      · ACK(렌더러가 범위를 비움/updateRange.count=-1) 전에는 미업로드 범위를 합집합으로 유지한다(렌더 생략 프레임 대응).
+ *      · 전체 업로드 폴백은 빈 범위(=전체 표시)가 아니라 명시적 전체 범위(r169 [0,cap*16] · r147 updateRange [0,cap*16])로 예약해
+ *        렌더 ACK 전까지 보존한다(빈 범위는 전체 «예약»과 ACK 를 구분할 수 없음).
+ *      · wrapper 진입 전 버전이 expected/issued 와 다르면 외부 writer 변화로 보고 forceFull 확정(흡수 금지).
+ *      · 실제 uploaded 통계(uploadedSlots/Components/savedSlots)는 렌더 ACK 이후만 반영한다(예정 범위는 issued·planned 항목).
+ *      · r147 legacy 는 단일 updateRange 뿐이라 합집합을 min start~max end 한 span 으로 합쳐 올린다.
  *      · 모르는 writer/version/범위가 감지되면 범위를 clear 하고 전체 업로드로 폴백한다.
  *      · 계획 절감치와 «실제 업로드된 컴포넌트 수» 를 분리해 기록한다(실제 업로드가 더 클 수 있음).
  *   ④ 셰이더 변형 중복 제거 — 층 구축 때 재질의 실제 소스·defines·캐시키·렌더 변형(instancing/skinning/morph/tangent/맵/라이트)을
@@ -258,8 +263,9 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
   const upload = {
     pools: [], flushes: 0, rangesTotal: 0, dirtyTotal: 0, uploadedSlots: 0, savedSlots: 0,
     plannedUploadedSlots: 0, plannedSavedSlots: 0, uploadedComponents: 0,
-    fullFallbacks: 0, errors: 0, last: null,
+    fullFallbacks: 0, errors: 0, last: null, lastAck: null,
   };
+  let issueSeq = 0;
 
   /* ── ④ 셰이더 변형 중복 제거 상태 ─────────────────────────────────────── */
   const prewarm = {
@@ -520,7 +526,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
     try { gpu.predictor.reset(); } catch (e) { /* noop */ }
     resetPostFxPlanState();
     for (const rec of upload.pools) {
-      rec.pendingRanges = []; rec.issuedVersion = null; rec.forceFull = true;
+      rec.pendingRanges = []; rec.inflight = null; rec.issuedVersion = null; rec.forceFull = true;
       rec.expectedVersion = (rec.attr && isFiniteNum(rec.attr.version)) ? rec.attr.version : 0;
     }
     prewarm.inflight.length = 0;
@@ -665,7 +671,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         dirty: [], seen: new Set(),
         multi: typeof attr.addUpdateRange === 'function' && typeof attr.clearUpdateRanges === 'function',
         legacy: false,
-        pendingRanges: [], issuedVersion: null, expectedVersion: (isFiniteNum(attr.version) ? attr.version : 0),
+        pendingRanges: [], inflight: null, issuedVersion: null, expectedVersion: (isFiniteNum(attr.version) ? attr.version : 0),
         forceFull: false, unknownFull: 0,
         marks: 0, flushes: 0, ranges: 0, dirtySlots: 0,
         plannedUploadedSlots: 0, uploadedSlots: 0, plannedSavedSlots: 0, savedSlots: 0, uploadedComponents: 0,
@@ -674,12 +680,19 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       rec.legacy = !rec.multi && !!(attr.updateRange && typeof attr.updateRange === 'object');
       const wrapped = function (...args) {
         // 원래 writer 내부의 needsUpdate(예: #674) 로 인한 버전 증가만 «알려진 것»으로 기록한다.
-        // 호출 전에 이미 바뀌어 있던 외부 writer 의 버전 증가는 흡수하지 않는다(전체 업로드 폴백 대상).
+        // wrapper 진입 전 버전이 expected/issued 와 다르면 외부 writer 가 먼저 버퍼를 건드린 것 → 전체 업로드 확정,
+        // 그 변화를 «알려진 것»으로 흡수하지 않는다(다음 flush 가 전체 범위를 예약해 기존 dirty 를 잃지 않는다).
         const vBefore = (rec.attr && isFiniteNum(rec.attr.version)) ? rec.attr.version : 0;
+        const knownBefore = (vBefore === rec.expectedVersion) || (rec.issuedVersion !== null && vBefore === rec.issuedVersion);
         const out = orig.apply(this, args);
         try {
           if (!disposed && flags.enabled && flags.upload) {
-            if (rec.attr && isFiniteNum(rec.attr.version) && rec.attr.version !== vBefore) rec.expectedVersion = rec.attr.version;
+            if (!knownBefore) {
+              if (!rec.forceFull) rec.unknownFull += 1;
+              rec.forceFull = true; rec.pendingRanges = []; rec.inflight = null;
+            } else if (rec.attr && isFiniteNum(rec.attr.version) && rec.attr.version !== vBefore) {
+              rec.expectedVersion = rec.attr.version;
+            }
             if (out !== undefined && out !== null) {
               if (rec.mode === 'prefix') {
                 if (Number.isInteger(out) && out > 0) {
@@ -706,41 +719,177 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
     }
   }
 
+  /** ACK 확인 — 렌더러가 범위를 비웠을 때만 «실제 업로드» 통계에 반영한다(예정 범위로 세지 않음). */
+  function commitAck(rec) {
+    const inf = rec.inflight;
+    rec.inflight = null;
+    if (!inf) return;
+    const saved = Math.max(0, rec.capacity - inf.slots);
+    rec.uploadedSlots += inf.slots;
+    rec.uploadedComponents += inf.components;
+    rec.savedSlots += saved;
+    upload.uploadedSlots += inf.slots;
+    upload.uploadedComponents += inf.components;
+    upload.savedSlots += saved;
+    upload.lastAck = Object.freeze({
+      pool: rec.name, mode: inf.mode, dirtySlots: inf.dirtySlots,
+      plannedUploadedSlots: inf.plannedUploadedSlots, plannedSavedSlots: inf.plannedSavedSlots,
+      uploadedSlots: inf.slots, uploadedComponents: inf.components, actualSavedSlots: saved,
+      ranges: inf.ranges, full: !!inf.full, unknownWriter: !!inf.unknownWriter, issueId: inf.id,
+    });
+    if (upload.last && upload.last.issueId === inf.id && upload.last.pendingAck) {
+      upload.last = Object.freeze(Object.assign({}, upload.last, {
+        acked: true, pendingAck: false, uploadedSlots: inf.slots, uploadedComponents: inf.components, actualSavedSlots: saved,
+      }));
+    }
+  }
+
+  /** 이번 flush 에서 예약한 업로드를 기록한다(통계는 ACK 전까지 0 · issued* 는 예정 범위). */
+  function recordIssue(rec, o) {
+    const id = (issueSeq += 1);
+    const wrote = !!o.wroteRange && o.ranges > 0;
+    rec.pendingRanges = o.pendingRanges;
+    rec.inflight = wrote ? {
+      id, slots: o.slots, components: o.components, ranges: o.ranges, mode: o.mode, dirtySlots: o.dirtySlots,
+      plannedUploadedSlots: o.plannedUploadedSlots, plannedSavedSlots: o.plannedSavedSlots,
+      full: !!o.full, unknownWriter: !!o.unknownWriter,
+    } : null;
+    upload.last = Object.freeze({
+      pool: rec.name, mode: o.mode, dirtySlots: o.dirtySlots,
+      plannedUploadedSlots: o.plannedUploadedSlots, plannedSavedSlots: o.plannedSavedSlots,
+      issuedSlots: wrote ? o.slots : 0, issuedComponents: wrote ? o.components : 0,
+      uploadedSlots: 0, uploadedComponents: 0, actualSavedSlots: 0,
+      ranges: o.ranges, plannedRanges: o.plannedRanges !== undefined ? o.plannedRanges : o.ranges,
+      pendingRanges: o.pendingRanges.length, extraSlots: o.extraSlots,
+      full: !!o.full, unknownWriter: !!o.unknownWriter,
+      acked: false, pendingAck: wrote, issueId: id,
+    });
+    if (wrote) checkImmediateAck(rec);
+  }
+
+  /** needsUpdate 직후 이미 ACK 이 관측되면(동기 모의 렌더러 등) 같은 호출 안에서 확정한다. */
+  function checkImmediateAck(rec) {
+    if (!rec.inflight || rec.pendingRanges.length === 0) return;
+    const attr = rec.attr;
+    if (rec.multi) {
+      const configured = Array.isArray(attr.updateRanges) ? attr.updateRanges : [];
+      if (configured.length === 0) { rec.pendingRanges = []; commitAck(rec); }
+    } else if (rec.legacy && attr.updateRange) {
+      if (attr.updateRange.count === -1) { rec.pendingRanges = []; commitAck(rec); }
+    }
+  }
+
+  /**
+   * 전체 업로드 — 빈 범위(=전체 표시)는 «전체 예약»과 «ACK(비었음)»을 구분할 수 없으므로
+   * 명시적 전체 범위(r169 [0, cap*16] · r147 updateRange [0, cap*16])로 예약해 렌더 ACK 전까지 유지한다.
+   * 반환: 1 명시 범위 기록 · -1 범위 API 예외(빈 범위 + needsUpdate 최소 폴백 · ACK 증거 없음)
+   */
+  function writeFull(rec) {
+    const attr = rec.attr, maxComp = rec.capacity * rec.components;
+    try {
+      if (rec.multi) {
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(0, maxComp);
+        attr.needsUpdate = true;
+        return 1;
+      }
+      if (rec.legacy && attr.updateRange) {
+        attr.updateRange.offset = 0;
+        attr.updateRange.count = maxComp;
+        attr.needsUpdate = true;
+        return 1;
+      }
+      attr.needsUpdate = true;
+      return 1;
+    } catch (e) {
+      rec.lastErr = errText(e);
+      try {
+        if (rec.multi && attr.clearUpdateRanges) attr.clearUpdateRanges();
+        attr.needsUpdate = true;
+      } catch (e2) { /* noop */ }
+      return -1;
+    }
+  }
+
+  function issueFullFallback(rec, dirty, unknownWriter, errAlreadyCounted, plannedUploadedSlots) {
+    const attr = rec.attr;
+    const cap = rec.capacity, comps = rec.components, maxComp = cap * comps;
+    const curVersion = isFiniteNum(attr.version) ? attr.version : 0;
+    const wrote = writeFull(rec);
+    if (wrote === -1 && !errAlreadyCounted) upload.errors += 1;
+    const ranges = wrote === 1 ? 1 : 0;
+    const planned = plannedUploadedSlots || 0;
+    rec.flushes += 1; rec.ranges += ranges; rec.fallbackFull += 1; upload.fullFallbacks += 1; upload.flushes += 1;
+    rec.dirtySlots += dirty.length; upload.dirtyTotal += dirty.length;
+    upload.rangesTotal += ranges;
+    rec.plannedUploadedSlots += planned; upload.plannedUploadedSlots += planned;
+    rec.issuedVersion = isFiniteNum(attr.version) ? attr.version : curVersion;
+    rec.expectedVersion = rec.issuedVersion;
+    recordIssue(rec, {
+      mode: 'full-fallback', dirtySlots: dirty.length,
+      plannedUploadedSlots: planned, plannedSavedSlots: 0,
+      ranges, slots: cap, components: maxComp,
+      pendingRanges: ranges ? [{ start: 0, count: maxComp }] : [],
+      full: true, unknownWriter: !!unknownWriter, wroteRange: ranges === 1,
+    });
+  }
+
   function flushInstanceUploads() {
     if (disposed || !flags.enabled || !flags.upload) return;
     for (const rec of upload.pools) {
       try {
         if (!rec.dirty.length) {
-          // dirty 가 없어도 ACK/외부 writer 상태만 갱신한다(대기 범위 합집합 유지).
+          // dirty 가 없어도 ACK/외부 writer 상태만 갱신한다(대기 범위 합집합 유지 · ACK 커밋).
           reconcilePoolAck(rec);
           continue;
         }
         flushPool(rec);
       } catch (e) {
-        rec.lastErr = errText(e); upload.errors += 1; rec.fallbackFull += 1; upload.fullFallbacks += 1;
-        rec.pendingRanges = [];
-        try { if (rec.multi && rec.attr.clearUpdateRanges) rec.attr.clearUpdateRanges(); if (rec.legacy && rec.attr.updateRange) rec.attr.updateRange.count = -1; rec.attr.needsUpdate = true; } catch (e2) { /* noop */ }
-        rec.issuedVersion = isFiniteNum(rec.attr.version) ? rec.attr.version : rec.issuedVersion;
-        rec.expectedVersion = rec.issuedVersion;
+        rec.lastErr = errText(e); upload.errors += 1;
+        rec.pendingRanges = []; rec.inflight = null;
+        const dirty = rec.dirty.slice(); rec.dirty.length = 0; rec.seen.clear();
+        try {
+          if (rec.multi || rec.legacy) {
+            issueFullFallback(rec, dirty, false, true, 0);
+          } else {
+            rec.fallbackFull += 1; upload.fullFallbacks += 1;
+            rec.flushes += 1; upload.flushes += 1;
+            rec.attr.needsUpdate = true;
+            rec.issuedVersion = isFiniteNum(rec.attr.version) ? rec.attr.version : rec.issuedVersion;
+            rec.expectedVersion = rec.issuedVersion;
+          }
+        } catch (e2) {
+          try { rec.attr.needsUpdate = true; } catch (e3) { /* noop */ }
+          rec.issuedVersion = isFiniteNum(rec.attr.version) ? rec.attr.version : rec.issuedVersion;
+          rec.expectedVersion = rec.issuedVersion;
+        }
       }
     }
   }
 
-  /** dirty 없이도 렌더러 ACK / 외부 writer 를 판정해 대기 범위를 정리한다. */
+  /** dirty 없이도 렌더러 ACK / 외부 writer 를 판정해 대기 범위를 정리·커밋한다. */
   function reconcilePoolAck(rec) {
     const attr = rec.attr;
     const curVersion = isFiniteNum(attr.version) ? attr.version : 0;
+    const versionUnknown = (curVersion !== rec.issuedVersion && curVersion !== rec.expectedVersion);
     if (rec.multi) {
       const configured = Array.isArray(attr.updateRanges) ? attr.updateRanges : [];
-      if (rec.pendingRanges.length > 0 && configured.length === 0) rec.pendingRanges = [];
-      else if (configured.length > 0 && (curVersion !== rec.issuedVersion && curVersion !== rec.expectedVersion)) {
+      if (rec.pendingRanges.length > 0 && configured.length === 0) { rec.pendingRanges = []; commitAck(rec); } // r169 ACK
+      else if (configured.length > 0 && versionUnknown) {
         // 외부 writer 가 버퍼를 건드렸다 — 다음 flush 에서 전체 업로드로 폴백하도록 표시
-        rec.forceFull = true;
+        rec.forceFull = true; rec.inflight = null;
       } else if (configured.length > 0 && rec.pendingRanges.length > 0 && !rangesMatch(configured, rec.pendingRanges)) {
-        rec.forceFull = true;
+        rec.forceFull = true; rec.inflight = null;
       }
     } else if (rec.legacy && attr.updateRange) {
-      if (attr.updateRange.count === -1) rec.pendingRanges = [];
+      const ur = attr.updateRange;
+      if (ur.count === -1) {
+        if (rec.pendingRanges.length > 0) { rec.pendingRanges = []; commitAck(rec); } // r147 ACK
+        if (versionUnknown) rec.forceFull = true;
+      } else if (rec.pendingRanges.length > 0) {
+        const p = rec.pendingRanges[0];
+        if (ur.offset !== p.start || ur.count !== p.count || versionUnknown) { rec.forceFull = true; rec.inflight = null; }
+      } else if (versionUnknown) rec.forceFull = true;
     }
   }
 
@@ -756,26 +905,35 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
     if (rec.multi) {
       const configured = Array.isArray(attr.updateRanges) ? attr.updateRanges : [];
       if (rec.forceFull) {
-        rec.pendingRanges = []; rec.forceFull = false; fullUpload = true;
+        rec.pendingRanges = []; rec.inflight = null; rec.forceFull = false; fullUpload = true;
       } else if (configured.length === 0) {
-        if (rec.pendingRanges.length > 0) rec.pendingRanges = []; // r169 렌더러가 업로드 후 clear → ACK
+        if (rec.pendingRanges.length > 0) { rec.pendingRanges = []; commitAck(rec); } // r169 렌더러가 업로드 후 clear → ACK
         if (curVersion !== rec.issuedVersion && curVersion !== rec.expectedVersion) { unknownWriter = true; }
       } else {
-        // 아직 범위가 비워지지 않았다 → 렌더 생략(미업로드) 또는 외부 writer
+        // 아직 범위가 비워지지 않았다 → 렌더 생략(미업로드 · pending 유지) 또는 외부 writer
         if (curVersion !== rec.issuedVersion && curVersion !== rec.expectedVersion) { unknownWriter = true; }
         else if (rec.pendingRanges.length > 0 && !rangesMatch(configured, rec.pendingRanges)) { unknownWriter = true; }
       }
       if (unknownWriter) {
-        rec.unknownFull += 1; rec.pendingRanges = []; fullUpload = true;
+        rec.unknownFull += 1; rec.pendingRanges = []; rec.inflight = null; fullUpload = true;
       }
     } else if (rec.legacy) {
       const ur = attr.updateRange;
       const acked = (ur.count === -1);
-      if (rec.forceFull) { rec.pendingRanges = []; rec.forceFull = false; fullUpload = true; }
-      else if (acked) rec.pendingRanges = [];
-      else if (rec.pendingRanges.length > 0) {
+      if (rec.forceFull) {
+        rec.pendingRanges = []; rec.inflight = null; rec.forceFull = false; fullUpload = true;
+      } else if (acked) {
+        if (rec.pendingRanges.length > 0) { rec.pendingRanges = []; commitAck(rec); } // r147 렌더러가 업로드 후 count=-1 → ACK
+        if (curVersion !== rec.issuedVersion && curVersion !== rec.expectedVersion) unknownWriter = true;
+      } else if (rec.pendingRanges.length > 0) {
         const p = rec.pendingRanges[0];
-        if (ur.offset !== p.start || ur.count !== p.count) { rec.unknownFull += 1; rec.pendingRanges = []; fullUpload = true; }
+        if (ur.offset !== p.start || ur.count !== p.count) {
+          rec.unknownFull += 1; rec.pendingRanges = []; rec.inflight = null; fullUpload = true;
+        } else if (curVersion !== rec.issuedVersion && curVersion !== rec.expectedVersion) {
+          rec.unknownFull += 1; rec.pendingRanges = []; rec.inflight = null; fullUpload = true;
+        }
+      } else if (curVersion !== rec.issuedVersion && curVersion !== rec.expectedVersion) {
+        rec.unknownFull += 1; rec.inflight = null; fullUpload = true;
       }
     } else {
       // 부분 업로드 API 없음 — 계획만 세우고 기존 전체 업로드(동작 동일).
@@ -789,26 +947,21 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       if (plan) { rec.plannedUploadedSlots += plan.uploadedSlots; upload.plannedUploadedSlots += plan.uploadedSlots; rec.plannedSavedSlots += Math.max(0, cap - plan.uploadedSlots); upload.plannedSavedSlots += Math.max(0, cap - plan.uploadedSlots); }
       try { attr.needsUpdate = true; } catch (e) { /* noop */ }
       rec.uploadedSlots += cap; rec.uploadedComponents += maxComp; upload.uploadedSlots += cap; upload.uploadedComponents += maxComp;
-      upload.last = Object.freeze({ pool: rec.name, mode: 'full-fallback', dirtySlots: dirty.length, plannedUploadedSlots: plan ? plan.uploadedSlots : 0, uploadedSlots: cap, ranges: 0, unknownWriter: false, full: true });
+      upload.last = Object.freeze({
+        pool: rec.name, mode: 'full-fallback', dirtySlots: dirty.length, plannedUploadedSlots: plan ? plan.uploadedSlots : 0,
+        plannedSavedSlots: plan ? Math.max(0, cap - plan.uploadedSlots) : 0,
+        issuedSlots: cap, issuedComponents: maxComp, uploadedSlots: cap, uploadedComponents: maxComp,
+        actualSavedSlots: 0, ranges: 0, pendingRanges: 0, full: true, unknownWriter: false,
+        acked: true, pendingAck: false, issueId: 0,
+      });
       return;
     }
 
     const dirty = rec.dirty.slice(); rec.dirty.length = 0; rec.seen.clear();
 
     if (fullUpload) {
-      // 범위를 비운 채 needsUpdate → three 가 전체 버퍼 업로드
-      try {
-        if (rec.multi) attr.clearUpdateRanges();
-        if (rec.legacy && attr.updateRange) { attr.updateRange.offset = 0; attr.updateRange.count = -1; }
-        attr.needsUpdate = true;
-      } catch (e) { rec.lastErr = errText(e); upload.errors += 1; }
-      rec.issuedVersion = isFiniteNum(attr.version) ? attr.version : curVersion;
-      rec.expectedVersion = rec.issuedVersion;
-      rec.pendingRanges = [];
-      rec.flushes += 1; rec.ranges += 0; rec.fallbackFull += 1; upload.fullFallbacks += 1; upload.flushes += 1;
-      rec.dirtySlots += dirty.length; upload.dirtyTotal += dirty.length;
-      rec.uploadedSlots += cap; rec.uploadedComponents += maxComp; upload.uploadedSlots += cap; upload.uploadedComponents += maxComp;
-      upload.last = Object.freeze({ pool: rec.name, mode: 'full-fallback', dirtySlots: dirty.length, plannedUploadedSlots: 0, uploadedSlots: cap, ranges: 0, unknownWriter: !!unknownWriter, full: true });
+      // 명시적 전체 범위로 예약(빈 범위는 전체 예약과 ACK 를 구분할 수 없음) → 렌더 ACK 전까지 보존
+      issueFullFallback(rec, dirty, unknownWriter, false, 0);
       return;
     }
 
@@ -822,78 +975,56 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         rangeOverheadComponents: T.uploadRangeOverheadComponents,
       });
     } catch (e) {
-      rec.lastErr = errText(e); upload.errors += 1; rec.fallbackFull += 1; upload.fullFallbacks += 1;
-      rec.pendingRanges = [];
-      try { if (rec.multi) attr.clearUpdateRanges(); if (rec.legacy && attr.updateRange) { attr.updateRange.offset = 0; attr.updateRange.count = -1; } attr.needsUpdate = true; } catch (e2) { /* noop */ }
-      rec.issuedVersion = isFiniteNum(attr.version) ? attr.version : curVersion; rec.expectedVersion = rec.issuedVersion;
-      rec.flushes += 1; upload.flushes += 1;
-      rec.dirtySlots += dirty.length; upload.dirtyTotal += dirty.length;
-      rec.uploadedSlots += cap; rec.uploadedComponents += maxComp; upload.uploadedSlots += cap; upload.uploadedComponents += maxComp;
-      upload.last = Object.freeze({ pool: rec.name, mode: 'full-fallback', dirtySlots: dirty.length, plannedUploadedSlots: 0, uploadedSlots: cap, ranges: 0, unknownWriter: false, full: true });
+      rec.lastErr = errText(e); upload.errors += 1;
+      issueFullFallback(rec, dirty, false, true, 0);
       return;
     }
 
     const newRanges = plan.ranges.map((r) => ({ start: r.offset, count: r.count }));
     const merged = mergeRanges(rec.pendingRanges.concat(newRanges));
     if (!validateRanges(merged, cap, comps)) {
-      // 범위 예외 — clear 후 전체 업로드
-      rec.unknownFull += 1; rec.pendingRanges = [];
-      try { if (rec.multi) attr.clearUpdateRanges(); if (rec.legacy && attr.updateRange) { attr.updateRange.offset = 0; attr.updateRange.count = -1; } attr.needsUpdate = true; } catch (e) { /* noop */ }
-      rec.issuedVersion = isFiniteNum(attr.version) ? attr.version : curVersion; rec.expectedVersion = rec.issuedVersion;
-      rec.flushes += 1; rec.fallbackFull += 1; upload.fullFallbacks += 1; upload.flushes += 1;
-      rec.dirtySlots += dirty.length; upload.dirtyTotal += dirty.length;
-      rec.plannedUploadedSlots += plan.uploadedSlots; upload.plannedUploadedSlots += plan.uploadedSlots;
-      rec.uploadedSlots += cap; rec.uploadedComponents += maxComp; upload.uploadedSlots += cap; upload.uploadedComponents += maxComp;
-      upload.last = Object.freeze({ pool: rec.name, mode: 'full-fallback', dirtySlots: dirty.length, plannedUploadedSlots: plan.uploadedSlots, uploadedSlots: cap, ranges: 0, unknownWriter: true, full: true });
+      // 범위 예외 — 전체 업로드 폴백
+      rec.unknownFull += 1;
+      issueFullFallback(rec, dirty, true, false, plan.uploadedSlots);
       return;
     }
 
-    const mergedComponents = merged.reduce((s, r) => s + r.count, 0);
-    const mergedSlots = mergedComponents / comps;
+    // r169 multi 는 합집합 구간 각각 · r147 legacy 는 단일 updateRange 뿐이라 합집합의 min start ~ max end 한 span 으로 합친다.
+    const spans = rec.multi ? merged : [{ start: merged[0].start, count: (merged[merged.length - 1].start + merged[merged.length - 1].count) - merged[0].start }];
+    const components = spans.reduce((s, r) => s + r.count, 0);
+    const slots = components / comps;
     try {
       if (rec.multi) {
         attr.clearUpdateRanges();
-        for (const r of merged) attr.addUpdateRange(r.start, r.count);
+        for (const r of spans) attr.addUpdateRange(r.start, r.count);
         attr.needsUpdate = true;
       } else {
-        const span = merged[0];
+        const span = spans[0];
         attr.updateRange.offset = span.start;
         attr.updateRange.count = span.count;
         attr.needsUpdate = true;
       }
-      rec.pendingRanges = merged.map((r) => ({ start: r.start, count: r.count }));
-      rec.issuedVersion = isFiniteNum(attr.version) ? attr.version : curVersion;
-      rec.expectedVersion = rec.issuedVersion;
-      rec.flushes += 1; rec.ranges += merged.length;
-      rec.dirtySlots += plan.dirtySlots;
-      rec.plannedUploadedSlots += plan.uploadedSlots;
-      rec.uploadedSlots += mergedSlots;
-      rec.uploadedComponents += mergedComponents;
-      rec.plannedSavedSlots += Math.max(0, cap - plan.uploadedSlots);
-      rec.savedSlots += Math.max(0, cap - mergedSlots);
-      upload.flushes += 1; upload.rangesTotal += merged.length; upload.dirtyTotal += plan.dirtySlots;
-      upload.plannedUploadedSlots += plan.uploadedSlots;
-      upload.uploadedSlots += mergedSlots;
-      upload.uploadedComponents += mergedComponents;
-      upload.plannedSavedSlots += Math.max(0, cap - plan.uploadedSlots);
-      upload.savedSlots += Math.max(0, cap - mergedSlots);
-      upload.last = Object.freeze({
-        pool: rec.name, mode: rec.multi ? 'ranges' : 'single-range', dirtySlots: plan.dirtySlots,
-        plannedUploadedSlots: plan.uploadedSlots, uploadedSlots: mergedSlots, extraSlots: plan.extraSlots,
-        ranges: merged.length, plannedRanges: plan.ranges.length, pendingRanges: rec.pendingRanges.length,
-        actualSavedSlots: Math.max(0, cap - mergedSlots), plannedSavedSlots: Math.max(0, cap - plan.uploadedSlots),
-        uploadedComponents: mergedComponents, unknownWriter: false,
-      });
     } catch (e) {
-      rec.lastErr = errText(e); upload.errors += 1; rec.fallbackFull += 1; upload.fullFallbacks += 1;
-      rec.pendingRanges = [];
-      try { if (rec.multi) attr.clearUpdateRanges(); if (rec.legacy && attr.updateRange) { attr.updateRange.offset = 0; attr.updateRange.count = -1; } attr.needsUpdate = true; } catch (e2) { /* noop */ }
-      rec.issuedVersion = isFiniteNum(attr.version) ? attr.version : curVersion; rec.expectedVersion = rec.issuedVersion;
-      rec.flushes += 1; upload.flushes += 1;
-      rec.dirtySlots += dirty.length; upload.dirtyTotal += dirty.length;
-      rec.uploadedSlots += cap; rec.uploadedComponents += maxComp; upload.uploadedSlots += cap; upload.uploadedComponents += maxComp;
-      upload.last = Object.freeze({ pool: rec.name, mode: 'full-fallback', dirtySlots: dirty.length, plannedUploadedSlots: plan.uploadedSlots, uploadedSlots: cap, ranges: 0, unknownWriter: false, full: true });
+      rec.lastErr = errText(e); upload.errors += 1;
+      issueFullFallback(rec, dirty, false, true, plan.uploadedSlots);
+      return;
     }
+    rec.flushes += 1; rec.ranges += spans.length;
+    rec.dirtySlots += plan.dirtySlots;
+    rec.plannedUploadedSlots += plan.uploadedSlots;
+    rec.plannedSavedSlots += Math.max(0, cap - plan.uploadedSlots);
+    upload.flushes += 1; upload.rangesTotal += spans.length; upload.dirtyTotal += plan.dirtySlots;
+    upload.plannedUploadedSlots += plan.uploadedSlots;
+    upload.plannedSavedSlots += Math.max(0, cap - plan.uploadedSlots);
+    rec.issuedVersion = isFiniteNum(attr.version) ? attr.version : curVersion;
+    rec.expectedVersion = rec.issuedVersion;
+    recordIssue(rec, {
+      mode: rec.multi ? 'ranges' : 'single-range', dirtySlots: plan.dirtySlots,
+      plannedUploadedSlots: plan.uploadedSlots, plannedSavedSlots: Math.max(0, cap - plan.uploadedSlots),
+      ranges: spans.length, plannedRanges: plan.ranges.length,
+      pendingRanges: spans.map((r) => ({ start: r.start, count: r.count })),
+      extraSlots: plan.extraSlots, slots, components, full: false, unknownWriter: false, wroteRange: true,
+    });
   }
 
   /* ════════════════════════ 셰이더 변형 중복 제거(프리워밍) ════════════════════════ */
@@ -1157,12 +1288,12 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
           dirtyPending: p.dirty.length, marks: p.marks, flushes: p.flushes, ranges: p.ranges,
           dirtySlots: p.dirtySlots, plannedUploadedSlots: p.plannedUploadedSlots, uploadedSlots: p.uploadedSlots,
           plannedSavedSlots: p.plannedSavedSlots, savedSlots: p.savedSlots, uploadedComponents: p.uploadedComponents,
-          pendingRanges: p.pendingRanges.length, unknownFull: p.unknownFull, fallbackFull: p.fallbackFull, lastErr: p.lastErr,
+          pendingRanges: p.pendingRanges.length, pendingAck: !!p.inflight, unknownFull: p.unknownFull, fallbackFull: p.fallbackFull, lastErr: p.lastErr,
         }))),
         flushes: upload.flushes, rangesTotal: upload.rangesTotal, dirtyTotal: upload.dirtyTotal,
         plannedUploadedSlots: upload.plannedUploadedSlots, uploadedSlots: upload.uploadedSlots,
         plannedSavedSlots: upload.plannedSavedSlots, savedSlots: upload.savedSlots, uploadedComponents: upload.uploadedComponents,
-        fullFallbacks: upload.fullFallbacks, errors: upload.errors, last: upload.last,
+        fullFallbacks: upload.fullFallbacks, errors: upload.errors, last: upload.last, lastAck: upload.lastAck,
       }),
       prewarm: Object.freeze({
         runs: prewarm.runs, requested: prewarm.requested, planned: prewarm.planned, avoided: prewarm.avoided,
@@ -1181,7 +1312,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
     // 감싼 풀 메서드 원복(호스트는 원래 함수 그대로 사용)
     for (const rec of upload.pools) {
       try { if (rec.handle && rec.handle[rec.writeName] === rec.wrapped && typeof rec.orig === 'function') rec.handle[rec.writeName] = rec.orig; } catch (e) { /* noop */ }
-      rec.dirty.length = 0; rec.seen.clear(); rec.pendingRanges = [];
+      rec.dirty.length = 0; rec.seen.clear(); rec.pendingRanges = []; rec.inflight = null;
     }
     disposeSamplerQueries();
     try { gpu.predictor.reset(); } catch (e) { /* noop */ }

@@ -595,23 +595,24 @@ const FS_B = 'void main(){ gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }';
   oU.beforeRender();
   const dU = oU.debug().upload;
   check('⑦3 ACK 손실: slot0 flush 후 렌더 생략 → slot9 flush 시 [0,16] 유지 + [144,16] 합집합', firstRanges === JSON.stringify([{ start: 0, count: 16 }]) && JSON.stringify(attr.updateRanges) === JSON.stringify([{ start: 0, count: 16 }, { start: 144, count: 16 }]));
-  check('⑦3 실제 업로드(2슬롯) vs 계획(1슬롯) 분리 기록', dU.last.plannedUploadedSlots === 1 && dU.last.uploadedSlots === 2 && dU.last.ranges === 2 && dU.last.plannedSavedSlots === 15 && dU.last.actualSavedSlots === 14 && dU.last.uploadedComponents === 32 && dU.plannedSavedSlots > dU.savedSlots);
+  check('⑦3 ACK 전 실제 업로드 통계 0 · 예정 범위(issued 2슬롯 vs 계획 1슬롯) 분리 기록', dU.last.plannedUploadedSlots === 1 && dU.last.issuedSlots === 2 && dU.last.issuedComponents === 32 && dU.last.uploadedSlots === 0 && dU.last.acked === false && dU.last.pendingAck === true && dU.last.ranges === 2 && dU.last.plannedSavedSlots === 15 && dU.uploadedSlots === 0 && dU.plannedSavedSlots > dU.savedSlots);
   // ACK(렌더러가 범위를 비움) 후에는 대기 범위가 해제되어 새 범위만 올라간다
   attr.updateRanges.length = 0;
   handle.nextSlot = 1; handle.push();
   oU.beforeRender();
   check('⑦3 ACK 후: 이전 대기 범위 해제 → 새 슬롯 [16,16] 만', JSON.stringify(attr.updateRanges) === JSON.stringify([{ start: 16, count: 16 }]) && oU.debug().upload.last.ranges === 1);
-  // 모르는 writer(범위 불일치) → clear 후 전체 업로드 폴백
+  check('⑦3 ACK 후 실제 업로드 확정: 2슬롯·32컴포넌트·절약 14슬롯', oU.debug().upload.uploadedSlots === 2 && oU.debug().upload.uploadedComponents === 32 && oU.debug().upload.savedSlots === 14 && oU.debug().upload.lastAck.uploadedSlots === 2 && oU.debug().upload.lastAck.actualSavedSlots === 14);
+  // 모르는 writer(범위 불일치) → 명시적 전체 범위로 전체 업로드 폴백
   const fbBefore = oU.debug().upload.fullFallbacks;
   attr.clearUpdateRanges(); attr.addUpdateRange(0, 16); // 외부 writer 가 범위를 덮어씀
   handle.nextSlot = 2; handle.push();
   oU.beforeRender();
-  check('⑦3 모르는 writer/범위 → clear 후 전체 업로드 폴백 · unknownFull ≥ 1', oU.debug().upload.fullFallbacks === fbBefore + 1 && oU.debug().upload.last.mode === 'full-fallback' && oU.debug().upload.last.full === true && attr.updateRanges.length === 0 && oU.debug().upload.pools[0].unknownFull >= 1);
+  check('⑦3 모르는 writer/범위 → 명시적 전체 범위 [0,256] 로 폴백 · unknownFull ≥ 1', oU.debug().upload.fullFallbacks === fbBefore + 1 && oU.debug().upload.last.mode === 'full-fallback' && oU.debug().upload.last.full === true && JSON.stringify(attr.updateRanges) === JSON.stringify([{ start: 0, count: 256 }]) && oU.debug().upload.pools[0].unknownFull >= 1);
   // 모르는 version(writer 가 버전만 바꿈) → 전체 업로드 폴백
   handle.nextSlot = 3; handle.push(); oU.beforeRender(); // 정상 범위 [48,16]
   attr.version += 7; // 외부 writer
   handle.nextSlot = 4; handle.push(); oU.beforeRender();
-  check('⑦3 모르는 version → 전체 업로드 폴백(범위 clear)', oU.debug().upload.last.mode === 'full-fallback' && oU.debug().upload.pools[0].unknownFull >= 2 && attr.updateRanges.length === 0);
+  check('⑦3 모르는 version → 전체 업로드 폴백(명시적 전체 범위 [0,256])', oU.debug().upload.last.mode === 'full-fallback' && oU.debug().upload.pools[0].unknownFull >= 2 && JSON.stringify(attr.updateRanges) === JSON.stringify([{ start: 0, count: 256 }]));
   oU.dispose();
   // 공개 API(footstep) 처럼 stamp 를 우회 경유하는 래퍼도 추적돼야 한다
   const attr2 = makeAttrNoAck(8);
@@ -749,6 +750,116 @@ const FS_B = 'void main(){ gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }';
   check('⑦5 호스트 실제 컨텍스트 이벤트 → notifyContextLost/Restored 직접 연결', d3.indexOf("canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; try { if (V93.opt) V93.opt.notifyContextLost(); }") >= 0 && d3.indexOf('V93.opt.notifyContextRestored();') >= 0);
   check('⑦6 호스트 applyPostFx 검증(verify-failed) · buildComposer 재생성 시 low bloom 배율 포함 applyBloomStrength · qualityBloomMult 선언 위치', d3.indexOf('reason: \'verify-failed\'') >= 0 && d3.indexOf('if (bloom.enabled !== (astraPostFxSel.bloom !== \'off\')) ok = false;') >= 0
     && d3.indexOf('applyBloomStrength();') >= 0 && d3.indexOf('let qualityBloomMult = 1;') >= 0 && d3.indexOf('if (astraOptEnabled()) applyAstraPostFxState();') >= 0);
+}
+
+/* ═══════════════════ ⑧ DOT 독립 재검수 #8018800353 ACK 반례 3건 회귀 (r169 · r147) ═══════════════════ */
+{
+  // 실제 r169 BufferAttribute 동작: needsUpdate → version++ 만(범위는 렌더 시 업로드·clear)
+  function makeAttr169Render(capacity) {
+    const attr = {
+      count: capacity * 16, version: 0, updateRanges: [], gpuUploads: [], gpuVersion: 0,
+      addUpdateRange(s, c) { attr.updateRanges.push({ start: s, count: c }); },
+      clearUpdateRanges() { attr.updateRanges.length = 0; },
+    };
+    Object.defineProperty(attr, 'needsUpdate', { get() { return false; }, set(v) { if (v === true) attr.version += 1; } });
+    // WebGLAttributes.update 모사: version 이 다르면 updateRanges 대로 업로드 후 clear · version 동기화(빈 범위면 전체 업로드)
+    attr.render = function () {
+      if (attr.gpuVersion === attr.version) return false;
+      if (attr.updateRanges.length === 0) attr.gpuUploads.push([{ start: 0, count: attr.count, full: true }]);
+      else { attr.gpuUploads.push(attr.updateRanges.map((r) => ({ start: r.start, count: r.count }))); attr.clearUpdateRanges(); }
+      attr.gpuVersion = attr.version;
+      return true;
+    };
+    return attr;
+  }
+  // 실제 r147 BufferAttribute 동작: needsUpdate → version++ · 렌더 시 count===-1 전체 / 아니면 [offset,count] 업로드 후 count=-1
+  function makeAttr147Render(capacity) {
+    const attr = { count: capacity * 16, version: 0, updateRange: { offset: 0, count: -1 }, gpuUploads: [], gpuVersion: 0 };
+    Object.defineProperty(attr, 'needsUpdate', { get() { return false; }, set(v) { if (v === true) attr.version += 1; } });
+    attr.render = function () {
+      if (attr.gpuVersion === attr.version) return false;
+      const ur = attr.updateRange;
+      if (ur.count === -1) attr.gpuUploads.push({ offset: 0, count: attr.count, full: true });
+      else { attr.gpuUploads.push({ offset: ur.offset, count: ur.count }); ur.count = -1; }
+      attr.gpuVersion = attr.version;
+      return true;
+    };
+    return attr;
+  }
+  const optHooks = () => makeHooks().hooks;
+
+  /* 반례 1) r169: slot0 ACK 후 외부 writer slot7 → tracked slot9 flush 에서 버전 흡수 금지 · 전체 업로드 폴백 */
+  {
+    const attr = makeAttr169Render(16);
+    const mesh = { count: 16, instanceMatrix: attr };
+    const handle = { mesh, capacity: 16, nextSlot: 0, push() { const s = handle.nextSlot; handle.nextSlot = (s + 1) % 16; return s; } };
+    const o1 = createAstraMobileOptV93(THREE, makeFakeRenderer(makeFakeGpuGl({ ext: false })), optHooks());
+    o1.trackInstancePool(handle, { name: 'afterimage', write: 'push', mode: 'slot', capacity: 16 });
+    handle.push(); // slot 0
+    o1.beforeRender();
+    check('⑧1 r169 slot0 예약 [0,16] · ACK 전 실제 업로드 0', JSON.stringify(attr.updateRanges) === JSON.stringify([{ start: 0, count: 16 }]) && o1.debug().upload.uploadedSlots === 0);
+    attr.render(); // slot0 ACK
+    o1.beforeRender(); // ACK 관측 → 커밋
+    check('⑧1 slot0 렌더 ACK → uploadedSlots 1 · pendingRanges 해제', o1.debug().upload.uploadedSlots === 1 && attr.updateRanges.length === 0 && o1.debug().upload.pools[0].pendingRanges === 0);
+    // 외부 writer slot7 (setMatrixAt + needsUpdate · addUpdateRange 없음) → version 만 증가
+    attr.version += 1;
+    handle.nextSlot = 9; handle.push(); // tracked slot9
+    o1.beforeRender();
+    const d1 = o1.debug().upload;
+    check('⑧1 외부 writer slot7 + tracked slot9 → 전체 범위 [0,256] 전체 업로드 폴백(버전 흡수 금지)', d1.last.mode === 'full-fallback' && d1.last.full === true && JSON.stringify(attr.updateRanges) === JSON.stringify([{ start: 0, count: 256 }]) && d1.pools[0].unknownFull >= 1 && d1.last.issuedSlots === 16);
+    attr.render();
+    o1.beforeRender();
+    const lastUp1 = attr.gpuUploads[attr.gpuUploads.length - 1];
+    check('⑧1 렌더 업로드가 전체 버퍼(포함 slot7) · ACK 후 uploadedSlots 17(1+cap16)', lastUp1.length === 1 && lastUp1[0].start === 0 && lastUp1[0].count === 256 && o1.debug().upload.uploadedSlots === 17);
+    o1.dispose();
+  }
+
+  /* 반례 2) r169: 외부 range mismatch full 폴백 후 렌더 생략 → 다음 slot9 flush 가 full 예약을 [144,16] 으로 좁히지 않는다 */
+  {
+    const attr = makeAttr169Render(16);
+    const mesh = { count: 16, instanceMatrix: attr };
+    const handle = { mesh, capacity: 16, nextSlot: 0, push() { const s = handle.nextSlot; handle.nextSlot = (s + 1) % 16; return s; } };
+    const o2 = createAstraMobileOptV93(THREE, makeFakeRenderer(makeFakeGpuGl({ ext: false })), optHooks());
+    o2.trackInstancePool(handle, { name: 'afterimage', write: 'push', mode: 'slot', capacity: 16 });
+    handle.push(); // slot0
+    o2.beforeRender();
+    // 외부 range mismatch → 다음 flush 에서 full-fallback
+    attr.clearUpdateRanges(); attr.addUpdateRange(112, 16); // 외부 writer 가 범위를 덮어씀(pending [0,16] 과 불일치)
+    handle.nextSlot = 3; handle.push();
+    o2.beforeRender();
+    check('⑧2 외부 range mismatch → 명시적 전체 범위 [0,256] full-fallback 예약', o2.debug().upload.last.mode === 'full-fallback' && JSON.stringify(attr.updateRanges) === JSON.stringify([{ start: 0, count: 256 }]));
+    // 렌더 생략(attr.render() 호출 안 함) → 다음 slot9 flush
+    handle.nextSlot = 9; handle.push();
+    o2.beforeRender();
+    check('⑧2 렌더 생략 후 slot9 flush → full 예약 [0,256] 유지(빈 범위·[144,16] 으로 좁히지 않음)', JSON.stringify(attr.updateRanges) === JSON.stringify([{ start: 0, count: 256 }]) && o2.debug().upload.last.ranges === 1 && o2.debug().upload.last.issuedSlots === 16 && o2.debug().upload.uploadedSlots === 0);
+    attr.render();
+    o2.beforeRender();
+    const up2 = attr.gpuUploads[attr.gpuUploads.length - 1];
+    check('⑧2 렌더 업로드 전체 버퍼 · ACK 후 uploadedSlots 16', up2.length === 1 && up2[0].start === 0 && up2[0].count === 256 && o2.debug().upload.uploadedSlots === 16);
+    o2.dispose();
+  }
+
+  /* 반례 3) r147 legacy: 렌더 생략 후 slot0→slot9 합집합은 min start~max end 단일 span · 실제 통계는 ACK 이후만 */
+  {
+    const attr = makeAttr147Render(16);
+    const mesh = { count: 16, instanceMatrix: attr };
+    const handle = { mesh, capacity: 16, nextSlot: 0, push() { const s = handle.nextSlot; handle.nextSlot = (s + 1) % 16; return s; } };
+    const o3 = createAstraMobileOptV93(THREE, makeFakeRenderer(makeFakeGpuGl({ ext: false })), optHooks());
+    const info = o3.trackInstancePool(handle, { name: 'legacy', write: 'push', mode: 'slot', capacity: 16 });
+    handle.push(); // slot0
+    o3.beforeRender();
+    check('⑧3 r147 legacy slot0 예약 [0,16] · ACK 전 uploadedSlots 0', info.legacy === true && attr.updateRange.offset === 0 && attr.updateRange.count === 16 && o3.debug().upload.uploadedSlots === 0);
+    // 렌더 생략 후 slot9
+    handle.nextSlot = 9; handle.push();
+    o3.beforeRender();
+    const d3 = o3.debug().upload;
+    check('⑧3 legacy 합집합 → 단일 span [0,160](min start~max end) · ranges 1 · issued 10슬롯', attr.updateRange.offset === 0 && attr.updateRange.count === 160 && d3.last.mode === 'single-range' && d3.last.ranges === 1 && d3.last.issuedSlots === 10 && d3.last.issuedComponents === 160 && d3.uploadedSlots === 0 && d3.last.uploadedSlots === 0);
+    attr.render(); // r147: [0,160] 업로드 후 count=-1
+    o3.beforeRender(); // ACK 관측 → 커밋
+    const up3 = attr.gpuUploads[attr.gpuUploads.length - 1];
+    check('⑧3 legacy 렌더 업로드 [0,160] · ACK 후 uploadedSlots 10 · components 160 · savedSlots 6', up3.offset === 0 && up3.count === 160 && o3.debug().upload.uploadedSlots === 10 && o3.debug().upload.uploadedComponents === 160 && o3.debug().upload.savedSlots === 6 && o3.debug().upload.lastAck.uploadedSlots === 10);
+    o3.dispose();
+  }
 }
 
 if (fails.length) {
