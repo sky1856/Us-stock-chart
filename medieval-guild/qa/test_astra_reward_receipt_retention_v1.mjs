@@ -31,5 +31,29 @@ for(let i=1;i<=30;i++)check('cross-run key '+i,()=>{
  const before=s.silver;const r=recoverUnclaimedBossLoot(s,{ctx});assert.equal(r.ok,true);
  assert.ok(Math.abs(s.silver-before-(7+i))<1e-8);assert.equal(r.recovered,2);assert.equal(r.skipped,1);
 });
+// Split receipts for the same run: a grant key in the first receipt must
+// still suppress its matching drop in a second receipt after normalization.
+for(const n of [159,160,161,200,400])for(const reverse of [false,true])check('split receipt '+n+' reverse='+reverse,()=>{
+ const s=fixture(1);
+ const keys=Array.from({length:n},(_,i)=>lootGrantKey('old','d'+i));
+ const a={runId:'old',createdAtTurn:1,drops:[drop('unpaid',7)],grantedKeys:keys};
+ const b={runId:'old',createdAtTurn:2,drops:[drop('d0',12)],grantedKeys:[]};
+ s.rpg.dungeon.pendingLootReceipts=reverse?[b,a]:[a,b];
+ const before=s.silver;
+ const r=recoverUnclaimedBossLoot(s,{ctx});
+ assert.equal(r.ok,true);assert.equal(s.silver,before+7);
+ assert.equal(r.recovered,1);assert.equal(r.skipped,1);
+});
+// Each receipt individually fits the cap; their merged key set exceeds it.
+for(let n=80;n<=100;n+=5)check('merge cap '+n,()=>{
+ const s=fixture(1);
+ s.rpg.dungeon.pendingLootReceipts=[
+  {runId:'old',createdAtTurn:1,drops:[drop('d0',12)],grantedKeys:Array.from({length:n},(_,i)=>lootGrantKey('old','d'+i))},
+  {runId:'old',createdAtTurn:2,drops:[drop('unpaid',7)],grantedKeys:Array.from({length:n},(_,i)=>lootGrantKey('old','d'+(i+n)))}
+ ];
+ const before=s.silver,r=recoverUnclaimedBossLoot(s,{ctx});
+ assert.equal(r.ok,true);assert.equal(s.silver,before+7);
+ assert.equal(r.recovered,1);assert.equal(r.skipped,1);
+});
 console.log('ASTRA reward receipt QA '+pass+' PASS / '+fail+' FAIL');
 if(fail)throw Error('Reward receipt retention regression unresolved');
