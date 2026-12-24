@@ -74,13 +74,40 @@ import * as SkeletonUtilsESM from 'three/addons/utils/SkeletonUtils.js';
 // v4.8.2 — 1막 완전 통합 브리지(스토리 10챕터·의뢰 15종·주민 12명·성소 축복·3D 컷신 4종·아즈고라스 3페이즈·에필로그)
 import * as Act1BridgeV48 from './dungeon/act1_full_bridge_v48.js';
 // ?v=93 — ASTRA 모바일 최적화 4종(Post-FX 예산·GPU 부하 예측·인스턴스 업로드·셰이더 변형 중복 제거) 본편 실배선 어댑터(실패 시 기존 경로 유지)
-import { createAstraMobileOptV93 } from './dungeon/darkchoco_astra_mobile_opt_v93.mjs';
+// v93 optional module loaded below only when explicitly requested.
 // ?v=89 — 1막 게임성 보완(M9 디버그 처치 대미지 표기 가드)
 import * as Act1FixV89 from './dungeon/act1_gameplay_fix_v89.js';
 // v4.9 (?v=84) — 다크초코 3D 엔진 v4.9(13~24탄) 12모듈 + ASTRA 어댑터 5종 안전 통합 브리지(기능별 try/catch · 실패 시 v83 경로 유지)
 import { createV49Bridge } from './dungeon/darkchoco_v49_bridge.js';
 // ?v=92 — ASTRA GPU 화질 패스 4종(AO·SSR·볼류메트릭·주기 머티리얼) 본편 실배선 어댑터(던전 테마 한정 · 실패 시 기존 경로 유지)
-import { createAstraGpuPasses } from './dungeon/darkchoco_astra_gpu_passes_v92.mjs';
+// Optional adapters must not make the base dungeon module depend on their static import graph.
+function optionalAstraEnabled(search, key) {
+  try {
+    const v = new URLSearchParams(search).get(key);
+    return v === '1' || v === 'on' || v === 'true';
+  } catch { return false; }
+}
+async function loadOptionalAstra(enabled, importer, exportName, schedule = setTimeout, unschedule = clearTimeout) {
+  if (!enabled) return { factory: null, reason: 'off' };
+  let timer;
+  try {
+    const timeout = new Promise(resolve => { timer = schedule(() => resolve({ factory: null, reason: 'load-timeout' }), 5000); });
+    const attempt = Promise.resolve().then(importer).then(module => {
+      const factory = module?.[exportName];
+      return typeof factory === 'function' ? { factory, reason: null } : { factory: null, reason: 'missing-export' };
+    }).catch(() => ({ factory: null, reason: 'load-failed' }));
+    return await Promise.race([attempt, timeout]);
+  } catch { return { factory: null, reason: 'load-failed' }; }
+  finally { if (timer !== undefined) { try { unschedule(timer); } catch { /* best effort */ } } }
+}
+let astraSearch = '';
+try { astraSearch = typeof location !== 'undefined' ? location.search : ''; } catch { /* default off */ }
+const [astraGpuLoad, astraMobileLoad] = await Promise.all([
+  loadOptionalAstra(optionalAstraEnabled(astraSearch, 'astra_gpu'), () => import('./dungeon/darkchoco_astra_gpu_passes_v92.mjs'), 'createAstraGpuPasses'),
+  loadOptionalAstra(optionalAstraEnabled(astraSearch, 'astra_opt'), () => import('./dungeon/darkchoco_astra_mobile_opt_v93.mjs'), 'createAstraMobileOptV93'),
+]);
+const createAstraGpuPasses = astraGpuLoad.factory;
+const createAstraMobileOptV93 = astraMobileLoad.factory;
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -442,9 +469,9 @@ export function createDungeon(canvas, opts = {}) {
 
   /* ?v=92 — ASTRA GPU 화질 패스 4종 실배선(던전 테마 · PC WebGL2 · composer 활성 시에만 동작, 그 외 즉시 기존 경로 폴백).
      어댑터는 지연 초기화라 여기서는 훅만 묶는다 — 실패해도 게임·기존 렌더 경로는 그대로. */
-  const V92 = { passes: null, lastErr: null, composerAttached: 0 };
+  const V92 = { passes: null, lastErr: astraGpuLoad.reason, composerAttached: 0 };
   try {
-    V92.passes = createAstraGpuPasses(THREE, renderer, {
+    if (createAstraGpuPasses) V92.passes = createAstraGpuPasses(THREE, renderer, {
       getTheme: () => (cfg ? cfg.theme : null),
       isMobile: () => IS_IOS || MOBILE_TIER,
       isLowEnd: () => !!(V48.deviceProfile && V48.deviceProfile.lowEnd),
@@ -497,9 +524,9 @@ export function createDungeon(canvas, opts = {}) {
     } catch (e) { ok = false; }
     return ok;
   }
-  const V93 = { opt: null, lastErr: null };
+  const V93 = { opt: null, lastErr: astraMobileLoad.reason };
   try {
-    V93.opt = createAstraMobileOptV93(THREE, renderer, {
+    if (createAstraMobileOptV93) V93.opt = createAstraMobileOptV93(THREE, renderer, {
       isMobile: () => IS_IOS || MOBILE_TIER,
       isLowEnd: () => !!(V48.deviceProfile && V48.deviceProfile.lowEnd),
       getHostFrameStats: () => ({
