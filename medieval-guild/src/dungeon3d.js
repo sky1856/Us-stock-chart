@@ -71,6 +71,8 @@ import * as GlbV48 from './dungeon/darkchoco_glb_loader_v48.js';
 import * as UalHeroV48 from './dungeon/ual_pbr_hero_v48.js';
 import { GLTFLoader as GLTFLoaderESM } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtilsESM from 'three/addons/utils/SkeletonUtils.js';
+// ?v=93 — 기존 보유 CC0 3D 소품 GLB 3종(와인통·나무상자·랜턴) 마을 lazy-load 실배치(실패 시 절차형 소품 유지)
+import * as TownPropsGlb93 from './dungeon/town_props_glb_v93.js';
 // v4.8.2 — 1막 완전 통합 브리지(스토리 10챕터·의뢰 15종·주민 12명·성소 축복·3D 컷신 4종·아즈고라스 3페이즈·에필로그)
 import * as Act1BridgeV48 from './dungeon/act1_full_bridge_v48.js';
 // ?v=93 — ASTRA 모바일 최적화 4종(Post-FX 예산·GPU 부하 예측·인스턴스 업로드·셰이더 변형 중복 제거) 본편 실배선 어댑터(실패 시 기존 경로 유지)
@@ -2352,6 +2354,8 @@ export function createDungeon(canvas, opts = {}) {
   let gateAutoCd = 0;
   // Batch 5 — 거점 마을 리모델링 3D 에셋(대장간·선술집·개인창고·성문+웨이포인트) · 야외 필드 3D 바이옴 · 투사체 풀(40)
   let villageAssets = null;
+  // ?v=93 — CC0 소품 GLB 3종 마을 배치 컨트롤러(라이브러리 캐시 — createDungeon 생명주기 동안 1개)
+  let townProps93Ctl = null;
   let villageV4Lights = null;   // Batch 7 — 마을 v4.1 포인트라이트 예산 요약(디버그)
   let villageV4BuildMs = 0;     // Batch 7 — 마을 v4.1 생성 소요(ms)
   let chokoBlessUntil = 0;      // Batch 7 — 초코 여신 3D 'bless' 모션 종료 시각(상호작용 시 5.4초간)
@@ -2445,6 +2449,26 @@ export function createDungeon(canvas, opts = {}) {
   let fieldBiome = null;
   let projPool = null;
   let impactFx = null; // v4.4 — 풀링 충격파·스파크·먼지 임팩트(6슬롯)
+  // ?v=93 — CC0 3D 소품 GLB 3종(와인통·나무상자·랜턴) 마을 마운트.
+  //   · 2026-12-25 ?v=92 전수 점검에서 미사용으로 잡힌 assets/models/cc0/ 소품 3종을
+  //     darkchoco_glb_loader_v48(GLBAssetLibrary — 캐시·fail-closed·cloneProp) 로 읽어 마을 빈 자리에 «추가»한다.
+  //   · 실패·저사양·`?glbprops=0` 에서는 아무 일도 하지 않는다 — 기존 절차형 통·상자·가로등이 그대로 폴백.
+  //   · 컨트롤러(라이브러리 캐시)는 createDungeon 당 1개 유지 → 마을 재진입 시 재다운로드 0(캐시 키는 즉시 복제).
+  function ensureTownPropsGlb93Mount(townV45Handle, parent) {
+    try {
+      if (!townProps93Ctl) {
+        let search = ''; let saveData = false; let deviceMemory = 0;
+        try { search = (typeof location !== 'undefined' && location.search) || ''; } catch (e) { /* noop */ }
+        try { saveData = !!(typeof navigator !== 'undefined' && navigator.connection && navigator.connection.saveData); } catch (e) { /* noop */ }
+        try { deviceMemory = (typeof navigator !== 'undefined' && +navigator.deviceMemory) || 0; } catch (e) { /* noop */ }
+        const cc0Base = new URL('../assets/models/cc0/', import.meta.url).href;
+        townProps93Ctl = TownPropsGlb93.createTownPropsGlb93(THREE, GLTFLoaderESM, SkeletonUtilsESM, {
+          baseUrl: cc0Base, search, mobile: MOBILE_TIER, saveData, deviceMemory,
+        });
+      }
+      return townProps93Ctl.mount({ townGroup: townV45Handle ? townV45Handle.group : null, parent });
+    } catch (e) { V48.lastErr = 'propsGlb93:' + String(e && e.message || e); return null; }
+  }
   let hitstopT = 0;     // v4.4 — 히트스탑 잔여(ms). 캐릭터 애니메이션·연출만 잠깐 동결(전투 판정은 계속)
   let animTime = 0;     // v4.4 — 캐릭터 애니메이션 시계(히트스탑 중 동결 · 전투 시계 time과 분리)
   let animStep = 0;     // v4.4 — 이번 프레임 캐릭터 애니메이션 dt(히트스탑 중 0)
@@ -3231,7 +3255,9 @@ export function createDungeon(canvas, opts = {}) {
       if (tavernV4) { v4LightsOn += pickLights(tavernV4, (k) => (!MOBILE_TIER) && k === 'lantern'); v4LightsTotal += (tavernV4.lights || []).length; }
       if (gateV4) { v4LightsOn += pickLights(gateV4, (k) => k === 'rift'); v4LightsTotal += gateV4.lights.length; }
 
-      villageAssets = { town: townV45, shrine: shrineV4, forge: forgeV4, tavern: tavernV4, gateV4, outer: outerV4, stash, gw, choko: chokoV4, bran: branV4, korvan: korvanV4, ria: riaV4 };
+      // ?v=93 — 기존 보유 CC0 3D 소품 GLB 3종(와인통·나무상자·랜턴) 옵션 배치(실패 시 기존 절차형 소품 유지)
+      const propsGlb93 = ensureTownPropsGlb93Mount(townV45, floorGroup);
+      villageAssets = { town: townV45, shrine: shrineV4, forge: forgeV4, tavern: tavernV4, gateV4, outer: outerV4, stash, gw, choko: chokoV4, bran: branV4, korvan: korvanV4, ria: riaV4, propsGlb93 };
       villageV4Lights = { visible: v4LightsOn + torchLights.length + 1, v4Visible: v4LightsOn, v4Total: v4LightsTotal, torchBudget: torchLights.length };
       villageV4BuildMs = Math.round(performance.now() - v4t0);
       resetTownQuality();
@@ -7177,6 +7203,8 @@ export function createDungeon(canvas, opts = {}) {
         const tw = villageAssets.town;
         return { tier: DEVICE_TIER, mobile: MOBILE_TIER, buildMs: villageV4BuildMs, tris: Math.round(tris), parts, farRange: tw ? tw.farRange : null, keys: Object.keys(villageAssets).filter((k) => !!villageAssets[k]), lights: villageV4Lights, night: VILLAGE_V4_NIGHT, fogVisible: false, townId: tw && tw.spec ? tw.spec.id : null, townSpec: tw && tw.spec ? tw.spec.title : null, townCounts: tw && tw.counts ? tw.counts : null, townStats: tw && tw.stats ? tw.stats : null, townLights: tw && tw.lights ? tw.lights.map((l) => ({ kind: l.kind, on: !!(l.light && l.light.visible), base: l.base })) : null, plazaCounts: tw && tw.counts ? tw.counts : null, plazaSpec: tw && tw.spec ? tw.spec.title : null, shrine: villageAssets.shrine && villageAssets.shrine.spec ? { id: villageAssets.shrine.spec.id, stats: villageAssets.shrine.stats, counts: villageAssets.shrine.counts, pos: [villageAssets.shrine.group.position.x, villageAssets.shrine.group.position.z], visible: villageAssets.shrine.group.visible, children: villageAssets.shrine.group.children.map(function (c) { return c.name + '|' + c.type + '|' + (c.visible ? 1 : 0) + '|' + (c.geometry ? c.geometry.attributes.position.count : 0); }) } : null, env: !!scene.environment, mem: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, programs: renderer.info.programs ? renderer.info.programs.length : 0 } };
       })() : null,
+      // ?v=93 — 기존 보유 CC0 소품 GLB 3종(와인통·상자·랜턴) 마을 lazy-load 실배치 상태
+      propsGlb93: (villageAssets && villageAssets.propsGlb93) ? (() => { try { return villageAssets.propsGlb93.debug(); } catch (e) { return { error: String(e && e.message || e) }; } })() : (townProps93Ctl ? townProps93Ctl.debug() : null),
       fieldGate: fieldGate ? { x: fieldGate.x, z: fieldGate.z, r: fieldGate.r, near: !!fieldGate.near } : null,
       // v4.7 — DARK ENGINE v4.6/v4.7 통합 상태
       v47: (() => {
@@ -7557,6 +7585,7 @@ export function createDungeon(canvas, opts = {}) {
       try { if (V48.feel) V48.feel.dispose(); } catch (e) { /* noop */ }
       try { if (V48.guard) V48.guard.dispose(); } catch (e) { /* noop */ }
       try { if (V48.ual.lib) V48.ual.lib.dispose(); } catch (e) { /* noop */ }
+      try { if (townProps93Ctl) townProps93Ctl.dispose(); townProps93Ctl = null; } catch (e) { /* noop */ }
       try { if (V49.bridge) V49.bridge.dispose(); } catch (e) { /* noop */ }
       try { if (V92.passes) V92.passes.dispose(); } catch (e) { /* noop */ }
       window.removeEventListener('keydown', onKeyDown);
