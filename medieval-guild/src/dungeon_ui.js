@@ -199,6 +199,9 @@ export function initDungeon(opts) {
       onForgePrepare: () => { try { env.play?.('tap'); } catch (e) { /* */ } },
       // phase 체크 — DUNGEON 이외 phase 에서는 실내를 열지 않는다
       getPhase: () => { try { return env.store.state.phase; } catch (e) { return null; } },
+      // v95 (DOT P1) — 마을(floor 0)에서만 열기/복원. 비마을 던전 층에서 history forward 로 실내가 되살아나지 않게 run.floor·run.id 까지 본다.
+      getFloor: () => { try { const run = env.store.state.rpg && env.store.state.rpg.dungeon ? env.store.state.rpg.dungeon.activeRun : null; return run ? run.floor : null; } catch (e) { return null; } },
+      getRunId: () => { try { const run = env.store.state.rpg && env.store.state.rpg.dungeon ? env.store.state.rpg.dungeon.activeRun : null; return run && run.id != null ? String(run.id) : null; } catch (e) { return null; } },
       onChange: () => { try { syncBlockingPause(); } catch (e) { /* */ } try { engine?.invalidateMarkerRects?.('interior'); } catch (e) { /* */ } },
     });
   } catch (e) { console.warn('[village-interiors-v95] mount 실패', e); }

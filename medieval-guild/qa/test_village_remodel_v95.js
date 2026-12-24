@@ -147,6 +147,16 @@ const RULES = read('src/dungeon/rules.js');
     && UI.includes('onRest: () => {') && UI.includes("const ok = env.dispatch({ type: 'DUNGEON_INN' });")
     && UI.includes('if (ok === true) { requestAdvice(); return true; }') && UI.includes("return { ok: false, reason:")
     && UI.includes('getPhase: () => {') && UI.includes('onForgePrepare:') && UI.includes("engine?.invalidateMarkerRects?.('interior')"));
+  check('dungeon_ui: mount 옵션 getFloor/getRunId — 마을(activeRun.floor===0 · run.id) 전용 열기/복원 근거 전달',
+    UI.includes('getFloor: () => {') && UI.includes('getRunId: () => {') && UI.includes('dungeon.activeRun')
+    && UI.includes('return run ? run.floor : null;') && UI.includes("run && run.id != null ? String(run.id) : null;"));
+  check('v95 소스: renderOpen 자체 inert 해제 · finishRest 독립 restGen 소유 · finalizeClosed(restoreBackgroundInert 뒤) opener 포커스 · historyRestoreAllowed(floor 0·run 일치)',
+    VI_SRC.includes('function finishRest(data, token, gen, btn, ack)') && VI_SRC.includes('let _restGen = 0;')
+    && VI_SRC.includes('if (gen !== _restGen || _token !== token) return;')
+    && VI_SRC.includes("try { _rootEl.removeAttribute('inert'); } catch (e) { /* noop */ }")
+    && /function finalizeClosed\(\)[\s\S]*restoreBackgroundInert\(\);[\s\S]*opener\.focus\(\{ preventScroll: true \}\)/.test(VI_SRC)
+    && VI_SRC.includes('function historyRestoreAllowed()') && VI_SRC.includes('Number(f) !== 0') && VI_SRC.includes('currentRunId() !== _openRunId')
+    && VI_SRC.includes('function captureOpener()'));
   check('dungeon_ui: blockingOverlayFlags interior → 실내 열림+페이드아웃(isActive) 동안 엔진 일시정지 · 관찰 ID 에 vi95Root',
     UI.includes('interior: (() => { try { return !!VillageInteriors95.isActive(); } catch (e) { return false; } })(),')
     && UI.includes("const PAUSE_OBSERVED_IDS = ['dgModal', 'dgCutscene', 'dgDrawer', 'sheet', 'a1v48Modal', 'a1v48Cut', 'vi95Root'];"));
@@ -722,14 +732,15 @@ function makeFixture(opts = {}) {
   const escEv = fx.key('Escape');
   check('a11y: ESC 1회 → 최상단 실내만 닫힘(하위 dgModal 유지 · preventDefault)',
     VI.isOpen() === false && fx.modal.hidden === false && escEv.defaultPrevented === true && escEv._stopped === true);
-  // 240ms 페이드 중: 입력 무시 + 배경 inert 유지 + 포커스 복원됨
-  check('a11y: close 직후 페이드 중 — root inert(입력 차단) · 배경 inert 유지 · 포커스 opener 복원 · 추가 ESC 무시',
-    rootEl.getAttribute('inert') === '' && fx.canvas.hasAttribute('inert') === true && fx.doc.activeElement === fx.opener
+  // 240ms 페이드 중: 입력 무시 + 배경 inert 유지 + opener 포커스는 finalizeClosed(배경 inert 해제 후)에 복원
+  check('a11y: close 직후 페이드 중 — root inert(입력 차단) · 배경 inert 유지 · 포커스 opener 아직 미복원 · 추가 ESC 무시',
+    rootEl.getAttribute('inert') === '' && fx.canvas.hasAttribute('inert') === true && fx.doc.activeElement !== fx.opener
     && (() => { const ev2 = fx.key('Escape'); return ev2.defaultPrevented === false; })());
   fx.win.__advance(240);
-  check('a11y: 페이드 종료 → root hidden · root inert 제거 · 배경 inert/aria 원상 복구(사전 값 보존)',
+  check('a11y: 페이드 종료 → root hidden · root inert 제거 · 배경 inert/aria 원상 복구(사전 값 보존) · opener 포커스 복원',
     rootEl.hidden === true && rootEl.hasAttribute('inert') === false && fx.canvas.hasAttribute('inert') === false
-    && fx.canvas.hasAttribute('aria-hidden') === false && fx.pre.getAttribute('aria-hidden') === 'false' && fx.preInert.getAttribute('inert') === 'old');
+    && fx.canvas.hasAttribute('aria-hidden') === false && fx.pre.getAttribute('aria-hidden') === 'false' && fx.preInert.getAttribute('inert') === 'old'
+    && fx.doc.activeElement === fx.opener);
   // unmount 중 열려 있으면 원상 복구
   VI.open('smithy'); fx.win.__advance(20);
   VI.unmountInteriors();
@@ -766,6 +777,200 @@ function makeFixture(opts = {}) {
   VI.close();
   check('reduced-motion: close 즉시 hidden · isActive false', fx4.rootEl().hidden === true && VI.isActive() === false);
   fx4.cleanup();
+}
+
+/* ── F-5. DOT 재검증 3건 — ① 재개방 inert 해제 ② 늦은 비동기 ACK 격리 ③ 포커스 시점·마을 전용 복원 ── */
+{
+  // ①-a 다른 실내로 빠른 재개방(240ms 페이드 이내): close 가 건 inert 가 풀려 클릭·포커스 가능
+  const fx = makeFixture();
+  VI.open('inn'); fx.win.__advance(20);
+  VI.close();
+  fx.win.__advance(100); // 240ms 이내
+  VI.open('smithy');
+  fx.win.__advance(300);
+  const rootEl = fx.rootEl();
+  check('DOT① 재개방 inert: open(inn)→close→240ms 이내 open(smithy) → #vi95Root inert 없음 · is-open · hidden=false · is-closing 없음',
+    rootEl.hasAttribute('inert') === false && rootEl.hidden === false && rootEl.classList.contains('is-open') === true
+    && rootEl.classList.contains('is-closing') === false && VI.isOpen() === true && VI.currentId() === 'smithy' && VI.isActive() === true);
+  const btn = fx.actionBtn();
+  let hook = null;
+  fx.win.addEventListener(VI.FORGE_HOOK_EVENT, (ev) => { hook = ev.detail; });
+  btn.focus();
+  check('DOT① 재개방 inert: 재개방 후 버튼 포커스 가능(activeElement)', !!btn && fx.doc.activeElement === btn && btn.disabled === false);
+  fx.click(btn);
+  check('DOT① 재개방 inert: 재개방 후 버튼 클릭 디스패치 동작(대장간 미리보기 훅 1회 · 상태 문구)', hook && hook.interior === 'smithy'
+    && fx.forgeEvents.length === 1 && fx.status().includes('미리보기'));
+  fx.cleanup();
+
+  // ①-b 같은 실내로 빠른 재개방 open(inn)→close→open(inn)
+  const fx2 = makeFixture({ onRest: () => true });
+  VI.open('inn'); fx2.win.__advance(20);
+  VI.close(); fx2.win.__advance(60);
+  VI.open('inn'); fx2.win.__advance(300);
+  const root2 = fx2.rootEl();
+  const btn2 = fx2.actionBtn();
+  check('DOT① 재개방 inert(동일 id): open(inn)→close→open(inn) → inert 없음 · is-open · hidden=false',
+    root2.hasAttribute('inert') === false && root2.hidden === false && root2.classList.contains('is-open') === true && VI.currentId() === 'inn');
+  btn2.focus();
+  fx2.click(btn2);
+  check('DOT① 재개방 inert(동일 id): 재개방 후 버튼 포커스·클릭 → 휴식 1회 · 성공 문구', fx2.doc.activeElement === btn2 && fx2.restCalls === 1
+    && fx2.status() === VI.INTERIORS_V95.inn.actionDone);
+  fx2.cleanup();
+
+  // ①-c history forward 복원 후 inert 해제 + 버튼 동작
+  const fx3 = makeFixture();
+  VI.open('inn'); fx3.win.__advance(20);
+  fx3.win.__popDelta(-1); fx3.win.__advance(240);
+  fx3.win.__popDelta(1); fx3.win.__advance(20);
+  const root3 = fx3.rootEl();
+  const btn3 = fx3.actionBtn();
+  check('DOT① 재개방 inert(forward): history forward 복원 → inert 없음 · hidden=false · is-open',
+    VI.isOpen() === true && VI.currentId() === 'inn' && root3.hasAttribute('inert') === false && root3.hidden === false
+    && root3.classList.contains('is-open') === true);
+  btn3.focus();
+  fx3.click(btn3);
+  check('DOT① 재개방 inert(forward): 복원 후 버튼 포커스·휴식 클릭 동작', fx3.doc.activeElement === btn3 && fx3.restCalls === 1
+    && fx3.status() === VI.INTERIORS_V95.inn.actionDone);
+  fx3.cleanup();
+
+  // ② DOT 정확 회귀: 이전 Promise resolve 가 새 _actionPending 을 풀지 않는다
+  const res1 = [];
+  const fx4 = makeFixture({ onRest: () => new Promise((r) => { res1.push(r); }) });
+  VI.open('inn'); fx4.win.__advance(20);
+  fx4.click(fx4.actionBtn()); // inn 휴식 #1 pending
+  check('DOT② stale ACK: inn 휴식 #1 pending → restCalls 1 · 버튼 disabled', fx4.restCalls === 1 && res1.length === 1 && fx4.actionBtn().disabled === true);
+  VI.open('smithy');
+  VI.open('inn');
+  fx4.win.__advance(20);
+  const btnNow = fx4.actionBtn();
+  fx4.click(btnNow); // inn 휴식 #2 pending
+  check('DOT② stale ACK: smithy→inn 후 휴식 #2 pending → restCalls 2 · 새 버튼 disabled/aria-busy', fx4.restCalls === 2 && res1.length === 2
+    && btnNow.disabled === true && btnNow.getAttribute('aria-busy') === 'true');
+  res1[0](true); // 이전 #1 Promise resolve
+  await new Promise((r) => setTimeout(r, 0));
+  await Promise.resolve();
+  check('DOT② stale ACK: 이전 #1 resolve 후에도 새 잠금 유지 — 버튼 disabled·aria-busy 유지 · 성공/오류 문구 미변경',
+    btnNow.disabled === true && btnNow.getAttribute('aria-busy') === 'true' && fx4.status() === '');
+  fx4.click(btnNow);
+  check('DOT② stale ACK(DOT 정확 회귀): 이전 Promise resolve 후 actionBtn 클릭 → restCalls === 2 (3 아님)', fx4.restCalls === 2);
+  res1[1](true); // 현재 #2 resolve
+  await new Promise((r) => setTimeout(r, 0));
+  check('DOT② stale ACK: 현재 #2 resolve → 성공 문구 · 버튼 재활성 · 이후 재클릭 가능(restCalls 3)', fx4.status() === VI.INTERIORS_V95.inn.actionDone
+    && btnNow.disabled === false);
+  fx4.click(btnNow);
+  check('DOT② stale ACK: #2 완료 뒤 새 휴식 #3 시작 가능', fx4.restCalls === 3);
+  res1[2](true);
+  await new Promise((r) => setTimeout(r, 0));
+  fx4.cleanup();
+
+  // ②-b 전환 중 이전 요청 성공/거부가 현재 상태를 건드리지 않는다
+  const res2 = [];
+  const fx5 = makeFixture({ onRest: () => new Promise((r, j) => { res2.push({ r, j }); }) });
+  VI.open('inn'); fx5.win.__advance(20);
+  fx5.click(fx5.actionBtn()); // #1
+  VI.open('smithy'); fx5.win.__advance(20);
+  res2[0].r(true);
+  await new Promise((r) => setTimeout(r, 0));
+  const forgeBtn = fx5.actionBtn();
+  check('DOT② 전환 중 이전 ACK(성공): 현재 smithy 상태·버튼 미변경(성공 문구 없음 · disabled/aria-busy 없음)',
+    VI.currentId() === 'smithy' && fx5.status() === '' && forgeBtn.disabled === false && forgeBtn.getAttribute('aria-busy') === null);
+  // 거부도 새 요청 대기 중에는 오류 문구를 띄우지 않는다
+  VI.open('inn'); fx5.win.__advance(20);
+  fx5.click(fx5.actionBtn()); // #2
+  VI.open('smithy'); VI.open('inn'); fx5.win.__advance(20);
+  const b5 = fx5.actionBtn();
+  fx5.click(b5); // #3 pending
+  res2[1].j(new Error('old fail'));
+  await new Promise((r) => setTimeout(r, 0));
+  check('DOT② 전환 중 이전 ACK(거부): 현재 #3 대기 잠금 유지 · 오류 문구 미표시', b5.disabled === true && fx5.status() === '');
+  res2[2].r(true);
+  await new Promise((r) => setTimeout(r, 0));
+  check('DOT② 전환 중 이전 ACK: 현재 #3 정상 성공', fx5.status() === VI.INTERIORS_V95.inn.actionDone && b5.disabled === false);
+  fx5.cleanup();
+
+  // ②-c 닫기 페이드 중 이전 요청 완료 → 잠금/상태 미변경 · 재개방 정상
+  const res3 = [];
+  const fx6 = makeFixture({ onRest: () => new Promise((r) => { res3.push(r); }) });
+  VI.open('inn'); fx6.win.__advance(20);
+  fx6.click(fx6.actionBtn()); // #1
+  VI.close(); fx6.win.__advance(100);
+  res3[0](true);
+  await new Promise((r) => setTimeout(r, 0));
+  check('DOT② 닫기 중 이전 ACK: 페이드 중 resolve → isOpen false · root inert 유지 · 오류/성공 상태 없음',
+    VI.isOpen() === false && fx6.rootEl().hasAttribute('inert') === true);
+  VI.open('inn'); fx6.win.__advance(20);
+  const b6 = fx6.actionBtn();
+  check('DOT② 닫기 중 이전 ACK: 재개방 후 새 버튼 enabled(inert 해제 · 이전 ACK 간섭 0)', b6 && b6.disabled === false
+    && fx6.rootEl().hasAttribute('inert') === false && fx6.status() === '');
+  fx6.cleanup();
+
+  // ③-a 포커스 복원 시점: finalizeClosed + restoreBackgroundInert 뒤
+  const fx7 = makeFixture();
+  VI.open('inn'); fx7.win.__advance(20);
+  check('DOT③ focus 시점: 열림 → 초기 포커스는 실내 버튼(opener 아님)', fx7.doc.activeElement === fx7.actionBtn() && fx7.doc.activeElement !== fx7.opener);
+  VI.close();
+  check('DOT③ focus 시점: close 직후 페이드 중 — opener 로 포커스 이동 안 함 · 배경 inert 유지 · root inert',
+    fx7.doc.activeElement !== fx7.opener && fx7.canvas.hasAttribute('inert') === true && fx7.rootEl().hasAttribute('inert') === true);
+  fx7.win.__deliverBack(); // 브라우저 history.back() 착지
+  fx7.win.__advance(240);
+  check('DOT③ focus 시점: 240ms 페이드 종료 → restoreBackgroundInert 후 opener 포커스 복원',
+    fx7.canvas.hasAttribute('inert') === false && fx7.rootEl().hasAttribute('inert') === false && fx7.doc.activeElement === fx7.opener);
+  // ③-b 빠른 재개방에도 최초 opener 유지(#vi95Root·stale 버튼으로 덮어쓰지 않음)
+  VI.open('inn'); fx7.win.__advance(20);
+  VI.close(); fx7.win.__advance(100);
+  VI.open('smithy'); fx7.win.__advance(300); // 페이드 이내 재개방(back 예약 중)
+  fx7.win.__deliverBack(); // 늦은 back 착지 → defer push 복구
+  check('DOT③ opener 보존: 페이드 중 재개방 → 현재 실내 버튼 포커스', fx7.doc.activeElement === fx7.actionBtn() && VI.currentId() === 'smithy');
+  VI.close();
+  fx7.win.__deliverBack();
+  fx7.win.__advance(240);
+  check('DOT③ opener 보존: 재개방 뒤 닫아도 최초 opener 로 복원(root·stale 버튼 아님)', fx7.doc.activeElement === fx7.opener);
+  VI.open('inn'); fx7.win.__advance(20); VI.close(); fx7.win.__deliverBack(); fx7.win.__advance(240);
+  check('DOT③ opener 보존: 다음 열기/닫기도 opener 복원', fx7.doc.activeElement === fx7.opener);
+  fx7.cleanup();
+
+  // ③-c 마을(floor 0 · 같은 run) 전용 history forward 복원
+  let floor = 0;
+  let runId = 'town-1';
+  const fx8 = makeFixture({ mountOpts: { getFloor: () => floor, getRunId: () => runId } });
+  VI.open('inn'); fx8.win.__advance(20);
+  fx8.win.__popDelta(-1); fx8.win.__advance(240); // 뒤로가기 → 닫힘
+  check('DOT③ floor: 마을(floor 0) 뒤로가기 → 닫힘', VI.isOpen() === false && VI.isActive() === false);
+  floor = 1; // 비마을 던전 층
+  fx8.win.__popDelta(1); // 앞으로가기
+  check('DOT③ floor: 비마을(floor 1)에서 history forward → 실내 복원 금지 · isOpen false · marker 정리',
+    VI.isOpen() === false && VI.isActive() === false && fx8.win.history.state.vi95 === undefined && fx8.win.history.state.vi95Token === undefined);
+  check('DOT③ floor: 비마을(floor 1)에서는 open() 도 거부', VI.open('inn') === false && VI.isOpen() === false);
+  floor = 0;
+  VI.open('inn'); fx8.win.__advance(20);
+  fx8.win.__popDelta(-1); fx8.win.__advance(240);
+  floor = 2;
+  fx8.win.__popDelta(1);
+  check('DOT③ floor: floor 2 에서 history forward → 복원 금지 · marker 정리', VI.isOpen() === false && fx8.win.history.state.vi95 === undefined);
+  floor = 0;
+  VI.open('inn'); fx8.win.__advance(20); // run town-1
+  fx8.win.__popDelta(-1); fx8.win.__advance(240);
+  runId = 'town-2';
+  fx8.win.__popDelta(1);
+  check('DOT③ run: floor 0 이라도 다른 마을 run(town-2 ≠ town-1) → forward 복원 금지 · marker 정리',
+    VI.isOpen() === false && fx8.win.history.state.vi95 === undefined);
+  VI.open('inn'); fx8.win.__advance(20); // run town-2
+  fx8.win.__popDelta(-1); fx8.win.__advance(240);
+  fx8.win.__popDelta(1); fx8.win.__advance(20);
+  check('DOT③ run: 같은 run(town-2)·floor 0 forward → 정상 복원 · inert 없음', VI.isOpen() === true && VI.currentId() === 'inn'
+    && fx8.rootEl().hasAttribute('inert') === false);
+  fx8.win.__popDelta(-1); fx8.win.__advance(240);
+  floor = null; // activeRun 없음
+  fx8.win.__popDelta(1);
+  check('DOT③ floor: activeRun 없음(floor null) → forward 복원 금지 · marker 정리', VI.isOpen() === false && fx8.win.history.state.vi95 === undefined);
+  floor = 0;
+  VI.open('inn'); fx8.win.__advance(20);
+  fx8.win.__popDelta(-1); fx8.win.__advance(240);
+  fx8.setPhase('TITLE');
+  fx8.win.__popDelta(1);
+  check('DOT③ phase: phase != DUNGEON(floor 0 이라도) → forward 복원 금지 · marker 정리', VI.isOpen() === false && fx8.win.history.state.vi95 === undefined);
+  fx8.setPhase('DUNGEON');
+  fx8.cleanup();
 }
 
 console.log('VILLAGE-REMODEL v95 QA: ' + pass + ' pass, ' + fail + ' fail');

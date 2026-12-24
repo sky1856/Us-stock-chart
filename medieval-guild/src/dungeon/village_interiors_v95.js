@@ -151,6 +151,8 @@ let _deferredPush = null;     // back 예약 중 새로 열린 실내의 marker 
 let _hideTimer = 0;
 let _statusTimer = 0;
 let _actionPending = false;
+let _restGen = 0;             // 휴식 요청 소유 세대(단조 증가) — 늦게 끝난 이전 요청이 새 잠금을 풀지 못하게
+let _openRunId = null;        // 실내를 연 마을 run.id — history forward 복원 시 같은 마을 run 인지 확인
 let _lastFocus = null;
 let _inertRecords = [];
 let _listenersOn = false;
@@ -524,8 +526,9 @@ function setActionBusy(btn, busy) {
   } catch (e) { /* noop */ }
 }
 
-function finishRest(data, token, btn, ack) {
-  if (_token !== token) { _actionPending = false; return; } // 그새 닫히거나 다른 실내로 전환됨
+function finishRest(data, token, gen, btn, ack) {
+  // 소유 세대/토큰이 다르면 이 요청은 이미 버려진 것 — 새 요청의 _actionPending·버튼·상태를 절대 건드리지 않는다
+  if (gen !== _restGen || _token !== token) return;
   if (ack && ack.ok) {
     setStatus(data.actionDone, 'ok');
   } else {
@@ -533,13 +536,15 @@ function finishRest(data, token, btn, ack) {
     setStatus((data.actionFailed || '⚠ 휴식하지 못했습니다 — 지금은 쉴 수 없습니다.') + (reason ? ' (' + reason + ')' : ''), 'error');
   }
   // 같은 틱 연타 방지 — 버튼 잠금 해제는 마이크로태스크에서(표시는 지금 동기로)
-  const unlock = () => { if (_token === token) { _actionPending = false; setActionBusy(btn, false); } };
+  const unlock = () => { if (gen === _restGen && _token === token) { _actionPending = false; setActionBusy(btn, false); } };
   if (typeof Promise === 'function') Promise.resolve().then(unlock); else unlock();
 }
 
 function startRest(data) {
   if (_actionPending) return;
   const token = _token;
+  _restGen += 1;
+  const gen = _restGen;
   const btn = actionButton();
   _actionPending = true;
   setActionBusy(btn, true);
@@ -551,22 +556,22 @@ function startRest(data) {
     thrown = e || new Error('rest error');
   }
   if (thrown) {
-    finishRest(data, token, btn, { ok: false, reason: (thrown && thrown.message) || '' });
+    finishRest(data, token, gen, btn, { ok: false, reason: (thrown && thrown.message) || '' });
     return;
   }
   if (res && typeof res.then === 'function') {
     // 비동기 ACK — 버튼 비활성 유지한 채 확정 결과를 기다린다
     try {
       res.then(
-        (v) => finishRest(data, token, btn, ackOf(v)),
-        (e) => finishRest(data, token, btn, { ok: false, reason: (e && e.message) || '' })
+        (v) => finishRest(data, token, gen, btn, ackOf(v)),
+        (e) => finishRest(data, token, gen, btn, { ok: false, reason: (e && e.message) || '' })
       );
     } catch (e) {
-      finishRest(data, token, btn, { ok: false, reason: '' });
+      finishRest(data, token, gen, btn, { ok: false, reason: '' });
     }
     return;
   }
-  finishRest(data, token, btn, ackOf(res));
+  finishRest(data, token, gen, btn, ackOf(res));
 }
 
 function handleAction(data) {
@@ -629,6 +634,7 @@ function onPopState() {
   const stTok = (typeof st.vi95Token === 'string' && st.vi95Token) ? st.vi95Token : null;
   const stId = (typeof st.vi95 === 'string') ? st.vi95 : null;
   if (!phaseAllowed()) { leaveInterior(); return; }
+
   if (_pendingBackToken) {
     // close() 가 예약한 history.back() 이 뒤늦게 착지 — 이 popstate 는 닫기 트래버설이다
     _pendingBackToken = null;
@@ -647,14 +653,43 @@ function onPopState() {
     closeInternal({ fromHistory: true }); // 사용자가 뒤로가기로 실내 엔트리를 이탈
     return;
   }
-  // 닫힌 상태에서 앞으로가기로 실내 엔트리에 착지 → 실내 복원(새 엔트리 push 없음)
-  if (stTok && stId && getInterior(stId)) restoreFromHistory(stId, stTok);
+  // 닫힌 상태에서 앞으로가기로 실내 엔트리에 착지 → 마을(floor 0 · 같은 run)일 때만 실내 복원(새 엔트리 push 없음)
+  if (stTok && stId && getInterior(stId)) {
+    if (historyRestoreAllowed()) restoreFromHistory(stId, stTok);
+    else stripMarkerFromState();
+  }
 }
 
 /* ── 열기/닫기 ─────────────────────────────────────────────────────────── */
+function currentRunId() {
+  if (_opts && typeof _opts.getRunId === 'function') {
+    try { const v = _opts.getRunId(); return v == null ? null : String(v); } catch (e) { return null; }
+  }
+  return null;
+}
+
+/** 마을(floor 0)에서만 — 비마을 던전 층에서 실내가 열리거나 되살아나지 않는다. 옵션이 없으면 허용(단위 테스트 기본). */
+function townAllowed() {
+  if (_opts && typeof _opts.getFloor === 'function') {
+    try { const f = _opts.getFloor(); if (f == null || Number(f) !== 0) return false; } catch (e) { return false; }
+  } else if (_opts && typeof _opts.isVillage === 'function') {
+    try { if (_opts.isVillage() !== true) return false; } catch (e) { return false; }
+  }
+  return true;
+}
+
 function phaseAllowed() {
   if (_opts && typeof _opts.getPhase === 'function') {
-    try { return _opts.getPhase() === 'DUNGEON'; } catch (e) { return false; }
+    try { if (_opts.getPhase() !== 'DUNGEON') return false; } catch (e) { return false; }
+  }
+  return townAllowed();
+}
+
+/** history forward/popstate 복원 — phase DUNGEON + 마을 floor 0 + (있으면) 그때 연 run.id 와 현재 run.id 일치. */
+function historyRestoreAllowed() {
+  if (!phaseAllowed()) return false;
+  if (_opts && typeof _opts.getRunId === 'function' && _openRunId != null) {
+    if (currentRunId() !== _openRunId) return false;
   }
   return true;
 }
@@ -664,6 +699,8 @@ function renderOpen(data, token) {
   _stageEl.innerHTML = buildStageHtml(data);
   _rootEl.hidden = false;
   _rootEl.classList.remove('is-closing');
+  // 페이드아웃 중 close 가 건 inert 를 반드시 여기서 푼다 — finalizeClosed 가 생략되는 재개방에서도 클릭·포커스 가능
+  try { _rootEl.removeAttribute('inert'); } catch (e) { /* noop */ }
   try { _rootEl.setAttribute('aria-label', data.name + ' 실내'); } catch (e) { /* noop */ }
   applyBackgroundInert();
   const reveal = () => { if (_openId === data.id && _token === token && _rootEl) _rootEl.classList.add('is-open'); };
@@ -683,7 +720,7 @@ export function openInterior(id) {
   if (!phaseAllowed()) return false;
   if (_openId === id && _active) return true;
   const switching = !!_openId;
-  if (!switching) _lastFocus = (_doc && _doc.activeElement) || null;
+  if (!switching) { captureOpener(); _openRunId = currentRunId(); }
   if (_hideTimer) { try { _win.clearTimeout(_hideTimer); } catch (e) { /* noop */ } _hideTimer = 0; }
   _openId = id;
   _active = true;
@@ -709,14 +746,30 @@ export function openInterior(id) {
   return true;
 }
 
+function captureOpener() {
+  if (_lastFocus) return; // 페이드 중 재개방 — 최초 opener 를 유지한다(실내 내부 버튼·root 로 덮어쓰지 않음)
+  const ae = _doc && _doc.activeElement;
+  if (!ae || ae === _doc.body) return;
+  if (_rootEl && (ae === _rootEl || nodeWithin(ae, _rootEl))) return;
+  _lastFocus = ae;
+}
+
+function nodeWithin(el, ancestor) {
+  let p = el;
+  while (p) { if (p === ancestor) return true; p = p.parentNode; }
+  return false;
+}
+
 function restoreFromHistory(id, token) {
   const data = getInterior(id);
   if (!data || !_rootEl || !_stageEl) return false;
-  _lastFocus = (_doc && _doc.activeElement) || null;
+  if (!historyRestoreAllowed()) return false;
+  captureOpener();
   if (_hideTimer) { try { _win.clearTimeout(_hideTimer); } catch (e) { /* noop */ } _hideTimer = 0; }
   _openId = id;
   _active = true;
   _actionPending = false;
+  _openRunId = currentRunId();
   _token = token;
   renderOpen(data, token);
   try { _opts.onOpen && _opts.onOpen({ id, data, restored: true }); } catch (e) { /* noop */ }
@@ -735,10 +788,14 @@ function finalizeClosed() {
     try { _rootEl.removeAttribute('inert'); } catch (e) { /* noop */ }
   }
   restoreBackgroundInert();
+  const opener = _lastFocus;
+  _lastFocus = null;
   const wasActive = _active;
   _active = false;
   _actionPending = false;
   if (wasActive) { try { _opts.onChange && _opts.onChange(false, null); } catch (e) { /* noop */ } }
+  // 배경 inert 를 되돌린 뒤에야 opener 로 포커스가 들어간다(inert 자식은 focus 불가) — 페이드 종료 시점에 복원
+  if (opener) { try { if (typeof opener.focus === 'function' && opener.isConnected !== false) opener.focus({ preventScroll: true }); } catch (e) { /* noop */ } }
 }
 
 function closeInternal(opt) {
@@ -781,8 +838,7 @@ function closeInternal(opt) {
       stripMarkerFromState();
     }
   }
-  try { if (_lastFocus && typeof _lastFocus.focus === 'function') _lastFocus.focus({ preventScroll: true }); } catch (e) { /* noop */ }
-  _lastFocus = null;
+  // 포커스 복원은 finalizeClosed(배경 inert 해제 후)로 옮긴다 — 페이드 중 배경은 아직 inert
   try { cbOpts.onClose && cbOpts.onClose({ id }); } catch (e) { /* noop */ }
 }
 
@@ -868,8 +924,8 @@ export function unmountInteriors() {
   _listenersOn = false;
   if (_rootEl && _rootEl.parentNode) _rootEl.parentNode.removeChild(_rootEl);
   _rootEl = null; _stageEl = null; _doc = null; _win = null;
-  _openId = null; _active = false; _token = null; _deferredPush = null;
-  _actionPending = false; _lastFocus = null;
+  _openId = null; _active = false; _token = null; _pendingBackToken = null; _deferredPush = null;
+  _actionPending = false; _lastFocus = null; _openRunId = null;
 }
 
 const api = {
