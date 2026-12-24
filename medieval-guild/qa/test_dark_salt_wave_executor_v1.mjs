@@ -1,3 +1,4 @@
+import {createDarkSaltEngine} from '../src/dungeon/dark_salt_engine_integration_v1.mjs';
 import {createIntegrationWaveExecutor} from '../src/dungeon/dark_salt_wave_executor_v1.mjs';
 export async function runQA(){
  const build='1'.repeat(40);
@@ -70,6 +71,35 @@ export async function runQA(){
   check('host incident no module fabrication',r.incident.stage==='execution-hold'&&r.incident.scope==='host'&&!r.incident.repairEligible&&!r.rows.some(x=>x.failure)&&!f.events.length);
   check('host incident immutable',Object.isFrozen(r.incident));
   const again=await createIntegrationWaveExecutor(manifest,f.host,{partitions}).run();check('host drift not silently retried',again.incident.stage==='host-reconciliation'&&!f.events.length);
+ }
+ {
+  const f=fixture(),s=createDarkSaltEngine(manifest,f.host),w=createIntegrationWaveExecutor(manifest,f.host,{partitions});
+  const [a,b]=await Promise.all([s.run(),w.run()]);
+  check('serial first excludes wave',a.rows.every(r=>r.status==='applied-isolated')&&b.incident.stage==='host-busy');
+  check('serial first exact commits and no orphan',f.events.filter(x=>x.startsWith('commit:')).length===3&&f.installed.size===3&&!f.events.some(x=>x.startsWith('rollback:')));
+  check('serial then wave no work',(await createIntegrationWaveExecutor(manifest,f.host,{partitions}).run()).status==='no-work');
+ }
+ {
+  const f=fixture(),s=createDarkSaltEngine(manifest,f.host),w=createIntegrationWaveExecutor(manifest,f.host,{partitions}),pending=w.run();
+  await Promise.resolve();
+  const [a,b]=await Promise.allSettled([pending,s.run()]);
+  check('wave first excludes serial',a.status==='fulfilled'&&a.value.status==='applied-isolated'&&b.status==='rejected');
+  check('wave first exact commits and no orphan',f.events.filter(x=>x.startsWith('commit:')).length===3&&f.installed.size===3&&!f.events.some(x=>x.startsWith('rollback:')));
+  check('wave then serial idempotent',(await s.run()).rows.every(r=>r.status==='already-applied'));
+ }
+ {
+  const f=fixture({verifyFail:'base'}),s=createDarkSaltEngine(manifest,f.host),r=await s.run(),before=f.events.length;
+  const w=await createIntegrationWaveExecutor(manifest,f.host,{partitions}).run();
+  check('serial failed module blocks wave',r.rows.find(x=>x.id==='base').status==='failed-rolled-back'&&w.incident.stage==='host-reconciliation'&&f.events.length===before);
+ }
+ for(const opts of [{commitFail:'peer'},{commitFail:'peer',rollbackFail:'peer'}]){
+  const f=fixture(opts),w=await createIntegrationWaveExecutor(manifest,f.host,{partitions}).run(),before=f.events.length;
+  const r=await createDarkSaltEngine(manifest,f.host).run();
+  check('wave failure blocks serial',(w.status==='replan-required'||w.status==='cleanup-hold')&&r.rows.every(x=>x.status==='hold')&&f.events.length===before);
+ }
+ {
+  const a=fixture(),b=fixture(),r=await Promise.all([createDarkSaltEngine(manifest,a.host).run(),createIntegrationWaveExecutor(manifest,b.host,{partitions}).run()]);
+  check('distinct host objects independent',r[0].rows.every(x=>x.status==='applied-isolated')&&r[1].status==='applied-isolated');
  }
  return n;
 }
