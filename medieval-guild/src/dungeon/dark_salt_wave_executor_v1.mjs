@@ -16,6 +16,11 @@ function pairs(a,max){const m=new Map();for(const v of list(a,max)){const k=own(
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const sortedPairs=m=>[...m].sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0).map(([id,version])=>({id,version}));
 function err(e){try{return String(e?.message??e).slice(0,180)}catch{return 'unprintable error'}}
+// Same-module, same-host object only. Cross-module/process/workspace fencing
+// belongs to the real host. A failed wave requires external reconciliation;
+// constructing another executor must not implicitly retry it.
+const waveGuards=new WeakMap();
+function waveGuard(host){let g=waveGuards.get(host);if(!g){g={busy:false,hold:null};waveGuards.set(host,g);}return g;}
 export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWidth=4}={}){
  if(!host||typeof host.inventory!=='function'||typeof host.begin!=='function')throw Error('host');
  // Snapshot descriptor values before asynchronous host calls; caller cannot alter the graph mid-run.
@@ -28,6 +33,7 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
  const width=parallel?maxWidth:1;
  const inventoryFn=host.inventory.bind(host),beginFn=host.begin.bind(host);
  let current=null,promise=null;
+ const guard=waveGuard(host);
  const coordinator=createDarkSaltEngine(m,{inventory:()=>current,begin(){throw Error('plan only')}});
  async function read(){
   const raw=await inventoryFn();
@@ -35,8 +41,12 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
   return Object.freeze({build:m.build,scope:'isolated',installed:Object.freeze(pairs(own(raw,'installed'),256)),apis:Object.freeze(pairs(own(raw,'apis'),128)),capabilities:Object.freeze([...ids(own(raw,'capabilities'))].sort()),requested:Object.freeze([...ids(own(raw,'requested'))].sort())});
  }
  const policy=x=>[x.apis,x.capabilities,x.requested];
- const report=(status,rows,waves,error=null)=>Object.freeze({schema:'darksalt.wave-execution.v1',build:m.build,manifestId:m.id,scope:'isolated',status,rows:Object.freeze(rows.map(x=>Object.freeze({...x}))),waves:Object.freeze(waves.map(x=>Object.freeze({...x}))),error,parallelMode:parallel?'host-declared':'serial',hostIsolationVerified:false,attested:false,authorized:false,productionApplied:false});
+ const report=(status,rows,waves,error=null,incident=null)=>Object.freeze({schema:'darksalt.wave-execution.v1',build:m.build,manifestId:m.id,scope:'isolated',status,rows:Object.freeze(rows.map(x=>Object.freeze({...x}))),waves:Object.freeze(waves.map(x=>Object.freeze({...x}))),error,incident,parallelMode:parallel?'host-declared':'serial',hostIsolationVerified:false,attested:false,authorized:false,productionApplied:false});
+ function incident(stage,reason){return Object.freeze({stage,reason:reason||'empty exception',scope:'host',repairEligible:false});}
  async function execute(){
+  if(guard.busy)return report('execution-hold',[],[],'host busy',incident('host-busy','host busy'));
+  if(guard.hold)return report('execution-hold',[],[],'host reconciliation required',incident('host-reconciliation','host reconciliation required'));
+  guard.busy=true;
   let rows=[],waves=[],initial=null;
   try{
    current=await read();initial=policy(current);
@@ -79,29 +89,34 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
      }catch(e){problem=err(e);if(committing)committing.failure=problem;else sharedFailure=true;}
     }
     if(problem!==null){
-     let clean=true;
+     let clean=true,inventoryRestored=false;
      // Begin failure without a returned transaction is never assumed clean.
      for(const r of recs.slice().reverse()){
-      try{if(!r.tx||typeof r.tx.rollback!=='function'||await r.tx.rollback()!==true)clean=false;}catch{clean=false;}
+      r.rollbackAck=null;r.rollbackError=null;
+      try{if(!r.tx||typeof r.tx.rollback!=='function'){r.rollbackError='rollback unavailable';}else{r.rollbackAck=await r.tx.rollback()===true;if(!r.rollbackAck)r.rollbackError='rollback not acknowledged';}}catch(e){r.rollbackAck=false;r.rollbackError=err(e)||'empty exception';}
+      if(r.rollbackAck!==true)clean=false;
      }
-     try{await assertState(before);}catch{clean=false;}
+     try{await assertState(before);inventoryRestored=true;}catch{clean=false;}
      for(const r of recs){
       const row=rows.find(x=>x.id===r.id);
       const stage=r.failure!==null?r.stage:sharedFailure?'wave-inventory':'wave-aborted';
       const reason=(r.failure!==null?r.failure:sharedFailure?problem:'peer failure; wave rolled back')||'empty exception';
       row.status=clean?'failed-rolled-back':'failed-quarantined';row.reason=stage;
-      row.failure=Object.freeze({key:m.build+':'+r.id+':'+modules.get(r.id).version+':'+stage,stage,reason,rollbackOk:clean});
+      row.failure=Object.freeze({key:m.build+':'+r.id+':'+modules.get(r.id).version+':'+stage,stage,reason,rollbackOk:clean,rollbackAck:r.rollbackAck,rollbackError:r.rollbackError,inventoryRestored});
      }
      for(const row of rows)if(row.status==='candidate'){row.status='hold';row.reason=clean?'replan-required':'rollback-failed';}
-     waves.push({index:wave.index,mode:wave.mode,ids:wave.ids,status:clean?'rolled-back':'quarantined',error:problem});
-     return report(clean?'replan-required':'cleanup-hold',rows,waves,problem);
+     waves.push({index:wave.index,mode:wave.mode,ids:wave.ids,status:clean?'rolled-back':'quarantined',error:problem,inventoryRestored,rollbackReceipts:Object.freeze(recs.map(r=>Object.freeze({id:r.id,rollbackAck:r.rollbackAck,rollbackError:r.rollbackError})))});
+     guard.hold=clean?'replan-required':'cleanup-hold';
+     return report(clean?'replan-required':'cleanup-hold',rows,waves,problem,sharedFailure?incident('wave-inventory',problem):null);
     }
     for(const r of recs){installed.set(r.id,modules.get(r.id).version);const row=rows.find(x=>x.id===r.id);row.status='applied-isolated';row.reason=null;}
     waves.push({index:wave.index,mode:wave.mode,ids:wave.ids,status:'committed-isolated'});
    }
-   const status=rows.some(r=>r.status==='hold')?'partial-or-held':waves.length?'applied-isolated':'no-work';
+   const selected=new Set(current.requested);
+   const status=rows.some(r=>r.status==='hold'||r.failure||!['applied-isolated','already-applied','not-requested'].includes(r.status)||selected.has(r.id)&&r.status==='not-requested')?'partial-or-held':waves.length?'applied-isolated':'no-work';
    return report(status,rows,waves);
-  }catch(e){for(const r of rows)if(r.status==='candidate'){r.status='hold';r.reason='execution-hold';}return report('execution-hold',rows,waves,err(e));}
+  }catch(e){guard.hold='execution-hold';for(const r of rows)if(r.status==='candidate'){r.status='hold';r.reason='execution-hold';}const reason=err(e)||'empty exception';return report('execution-hold',rows,waves,reason,incident('execution-hold',reason));}
+  finally{guard.busy=false;}
  }
  return Object.freeze({run(){if(!promise)promise=Promise.resolve().then(execute);return promise;}});
 }
