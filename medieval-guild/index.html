@@ -60,13 +60,31 @@
   </div>
 </div>
 
-<!-- 첫 화면 v2 — 4직업 선택 + 성별 토글 + 대형 고해상도 v2 일러스트(WebP 1024~1280px). 디아블로4/로스트아크 스타일 -->
-<div id="charSelect" class="cs-root" hidden>
+<!-- 첫 화면 2단계 — 1단계: 🌅 노을 절벽 UE5 4직업 단체 키아트 + 실시간 2.5D(지팡이 불꽃·불씨·안개·호흡) / 2단계: 선택한 직업 상세(대형 아치 일러스트 · ♂/♀ 토글 · 이름 · 모험 시작) -->
+<div id="charSelect" class="cs-root" data-stage="group" hidden>
   <canvas id="csCanvas" class="cs-canvas" aria-hidden="true"></canvas>
   <canvas id="csCanvasFx" class="cs-canvas cs-canvas-fx" aria-hidden="true"></canvas>
   <div class="cs-top">
-    <div class="cs-brand">DARK SALT <span>《다크 솔트》 — 모닥불 곁에서 길을 고른다</span></div>
+    <div class="cs-top-left">
+      <button type="button" id="csBackGroup" class="cs-link cs-back" hidden>← 전체 보기</button>
+      <div class="cs-brand">DARK SALT <span>《다크 솔트》 — 노을 절벽에서 모험자를 고른다</span></div>
+    </div>
     <button type="button" id="csTrailerBtn" class="cs-link">▶ 트레일러 다시보기</button>
+  </div>
+  <!-- 1단계 — 4직업 단체 첫 화면(진입 화면). 키아트 위 투명 클릭/터치 영역 4개가 캐릭터를 정확히 덮는다 -->
+  <div id="csGroup" class="cs-group" role="group" aria-label="모험자 선택 — 네 직업 중 하나를 고르세요">
+    <img id="csGroupBg" class="cs-g-bg" src="./assets/ui/charselect-group-sunset-v3.webp" alt="" aria-hidden="true" draggable="false" decoding="async">
+    <div id="csGroupArt" class="cs-g-art">
+      <img id="csGroupImg" class="cs-g-img" src="./assets/ui/charselect-group-sunset-v3.webp" alt="노을 절벽 위에 나란히 선 네 모험자 — 전사·마법사·암살자·궁수" draggable="false" decoding="async">
+      <div class="cs-g-mist cs-g-mist--sky" aria-hidden="true"></div>
+      <div class="cs-g-mist cs-g-mist--low" aria-hidden="true"></div>
+      <div class="cs-g-flame" aria-hidden="true"></div>
+      <button type="button" class="cs-g-hot" data-act="hero-pick" data-class="warrior" aria-label="전사 · 잿빛 기사 — 이 직업으로 상세 설정 열기"><span class="cs-g-rim" aria-hidden="true"></span><span class="cs-g-badge"><b>전사</b> · <i>잿빛 기사</i></span></button>
+      <button type="button" class="cs-g-hot" data-act="hero-pick" data-class="mage" aria-label="마법사 · 화염술사 — 이 직업으로 상세 설정 열기"><span class="cs-g-rim" aria-hidden="true"></span><span class="cs-g-badge"><b>마법사</b> · <i>화염술사</i></span></button>
+      <button type="button" class="cs-g-hot" data-act="hero-pick" data-class="rogue" aria-label="암살자 · 그림자 — 이 직업으로 상세 설정 열기"><span class="cs-g-rim" aria-hidden="true"></span><span class="cs-g-badge"><b>암살자</b> · <i>그림자</i></span></button>
+      <button type="button" class="cs-g-hot" data-act="hero-pick" data-class="ranger" aria-label="궁수 · 바람의 사냥꾼 — 이 직업으로 상세 설정 열기"><span class="cs-g-rim" aria-hidden="true"></span><span class="cs-g-badge"><b>궁수</b> · <i>바람의 사냥꾼</i></span></button>
+      <canvas id="csGroupFx" class="cs-g-fx" aria-hidden="true"></canvas>
+    </div>
   </div>
   <div id="csBranch" class="cs-branch" hidden>
     <h1>검은 소금의 장부가 남아 있다</h1>

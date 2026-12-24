@@ -1,18 +1,35 @@
-// charselect.js — 《다크 솔트》 첫 화면 v2: 4직업 선택 + ♂/♀ 성별 토글 + 고해상도 v2 일러스트(WebP 1024~1280px).
-// 선택한 모험자 한 명을 화면 중앙에 크게 보여 주고(호흡·화로 림라이트·불씨), 직업 4종과 성별은 토글로 고른다.
-// 기존 36초 자막 트레일러(Skip/다시보기) · 이름 입력 · [모험 시작] · [이어하기]/[새 캐릭터] · iOS Safari bindTap 터치 디바운스 계약 유지.
+// charselect.js — 《다크 솔트》 첫 화면 2단계.
+//  1단계(진입): 🌅 노을 절벽 UE5 4직업 단체 키아트 + 실시간 2.5D(지팡이 불꽃·불씨 입자·구름 안개·호흡) + 캐릭터 4명 투명 히트박스.
+//  2단계(상세): 선택한 모험자 한 명을 중앙 대형 아치에 크게 보여 주고(호흡·화로 림라이트·불씨), 직업 4종과 ♂/♀ 성별은 토글로 고른다.
+// 기존 36초 자막 트레일러(Skip/다시보기) · 이름 입력 · [모험 시작] · [이어하기]/[새 캐릭터] · iOS Safari bindTap 터치 디바운스 · setHero 안전 계약 유지.
 const CLASSES = [
   { id: 'warrior', name: '전사', role: '잿빛 기사', desc: '중갑과 대검 — 화염 휠윈드와 지옥불 강타로 전열을 쓸어 버린다.', icon: '⚔' },
   { id: 'mage', name: '마법사', role: '화염술사', desc: '파이어볼과 메테오 — 불길로 무리를 뭉개는 원거리 폭격수.', icon: '🔥' },
   { id: 'rogue', name: '암살자', role: '그림자', desc: '회전 독단검과 그림자 질주 — 약점을 찌르는 기습수.', icon: '🗡' },
   { id: 'ranger', name: '궁수', role: '바람의 사냥꾼', desc: '장궁 멀티샷 — 부채꼴 화살비로 멀리서 관통한다.', icon: '🏹' },
 ];
-// v2 고해상도 일러스트(assets/charselect/hero-{cls}-{m|f}-v2.webp, 720×1280 / 864×1152)
-const HERO_SRC = (cls, g) => `./assets/charselect/hero-${cls}-${g === 'F' ? 'f' : 'm'}-v2.webp`;
+// 2단계 상세 일러스트(assets/charselect/hero-{cls}-{m|f}-<태그>.webp, 720×1280)
+// '노을 절벽 경갑 UE5 8종' — 1단계 키아트와 같은 노을 절벽·색온도로 통일된 최신 8종을 쓴다.
+// 경로 규칙은 하나(HERO_ART_TAG)로만 정해 두었으니 이후 아트가 바뀌면 같은 이름 규칙으로 8종을 교체하면 된다.
+const HERO_ART_TAG = 'v3-sunset';
+const HERO_SRC = (cls, g) => `./assets/charselect/hero-${cls}-${g === 'F' ? 'f' : 'm'}-${HERO_ART_TAG}.webp`;
 // 초기 화면에서 신규 일러스트가 실패했을 때 보여 줄 기존 2D sprite 대체 이미지
 const HERO_FALLBACK_SRC = (cls, g) => `./assets/sprites/sprite-${cls}${g === 'F' ? '-f' : ''}.png`;
 const HERO_TIMEOUT_MS = 400;
 const TRAILER_KEY = 'ds:trailerSeen:v1';
+// 1단계 단체 키아트 프레임(assets/ui/charselect-group-sunset-v3.webp, 1344×756 = 16:9). 히트박스·불꽃·안개·입자는 모두 이 프레임 기준 % 좌표.
+const GROUP_ART_W = 1344, GROUP_ART_H = 756;
+// 4직업 투명 클릭/터치 히트박스(%) — 키아트 속 캐릭터를 정확히 덮고 서로 겹치지 않는다.
+//  warrior: 망토 끝 4.0% ~ 오른팔 30.5%, 머리 11.5% ~ 발끝 96.0%
+//  mage   : 왼소매 30.5% ~ 오른손 49.3%, 지팡이 불꽃 7.5% ~ 발끝 96.0%
+//  rogue  : 왼 단검 49.3% ~ 오른 단검 68.5%, 머리 17.0% ~ 발끝 96.0%
+//  ranger : 왼팔 69.0% ~ 활 끝 95.5%, 후드 12.0% ~ 발끝 96.5% (ranger 오른쪽 95.5~100% 는 빈 바위)
+const GROUP_HOTS = {
+  warrior: { l: 4.0, t: 11.5, w: 26.5, h: 84.5 },
+  mage: { l: 30.5, t: 7.5, w: 18.8, h: 88.5 },
+  rogue: { l: 49.3, t: 17.0, w: 19.2, h: 79.0 },
+  ranger: { l: 69.0, t: 12.0, w: 26.5, h: 84.5 },
+};
 
 let els = null;
 let deps = null;
@@ -26,6 +43,13 @@ let heroReq = null;         // 가장 최근 요청 { token, src, pending, clean
 let heroFallbackReveal = null;
 let heroFallbackOn = false;
 let preloaded = false;
+let viewStage = 'group';     // 1단계 'group'(4직업 단체 첫 화면) · 2단계 'detail'(상세 설정)
+let gRaf = 0;                // 1단계 입자 루프
+let gT0 = 0;
+let gParts = null;
+let gSprites = null;
+let gW = 0, gH = 0, gDpr = 1;
+let gRO = null;
 
 function $(id) { return document.getElementById(id); }
 function prefersReducedMotion() { try { return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
@@ -96,15 +120,31 @@ export function initCharSelect(d) {
   deps = d;
   els = {
     root: $('charSelect'), canvas: $('csCanvas'), fx: $('csCanvasFx'), stage: $('csStage'), branch: $('csBranch'), select: $('csSelect'),
+    group: $('csGroup'), groupArt: $('csGroupArt'), groupFx: $('csGroupFx'), back: $('csBackGroup'),
     classes: $('csClasses'), name: $('csHeroName'), desc: $('csHeroDesc'), input: $('csNameInput'), start: $('csStart'),
     cont: $('csContinue'), newc: $('csNew'), trailer: $('trailerModal'), video: $('trailerVideo'),
     skip: $('trailerSkip'), sound: $('trailerSound'), timer: $('trailerTimer'), rewatch: $('csTrailerBtn'),
     imgA: $('csHeroImgA'), imgB: $('csHeroImgB'), fallback: $('csHeroFallback'), badge: $('csHeroBadge'), gtag: $('csHeroGenderTag'),
     cbtns: [...document.querySelectorAll('#charSelect .cs-class')],
     gbtns: [...document.querySelectorAll('#charSelect .cs-gbtn')],
+    hots: [...document.querySelectorAll('#charSelect .cs-g-hot')],
   };
   if (!els.root) return;
   frontImg = els.imgA;
+  // 1단계 단체 화면 — 히트박스 좌표 적용 · 현재 단계(1/2)를 DOM 상태(data-stage)와 맞춘다.
+  applyHotBoxes();
+  viewStage = els.root.getAttribute('data-stage') === 'detail' ? 'detail' : 'group';
+  applyStageDom();
+  // 1단계: 캐릭터 4명 히트박스 탭 → 그 직업으로 2단계 상세 진입. 헤더 [← 전체 보기] → 1단계 복귀.
+  els.hots.forEach((b) => bindTap(b, () => enterDetail(b.dataset.class)));
+  bindTap(els.back, () => exitDetail());
+  if (typeof ResizeObserver === 'function') {
+    try { gRO = new ResizeObserver(() => { if (viewStage === 'group') layoutGroup(); }); gRO.observe(els.root); } catch (e) { gRO = null; }
+  }
+  // 회전 등으로 safe-area 인셋이 바뀌면(env 값 변경) resize 가 함께 온다 — 16:9 프레임을 다시 맞춘다.
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('resize', () => { if (viewStage === 'group') layoutGroup(); });
+  }
 
   // 직업 4종 버튼 — 선택한 직업만 SET_HERO_CLASS 로 보낸다(성별은 별도 토글).
   bindDelegatedTap(els.classes, '.cs-class', (e, b) => {
@@ -130,7 +170,7 @@ export function initCharSelect(d) {
     deps.dispatch({ type: 'ENTER_DUNGEON', village: true });
   });
   bindTap(els.cont, () => continueGame());
-  bindTap(els.newc, () => { deps.dispatch({ type: 'RESTART' }); deps.play?.('tap'); });
+  bindTap(els.newc, () => { deps.dispatch({ type: 'RESTART' }); setStage('group'); deps.play?.('tap'); });
 
   // 트레일러
   bindTap(els.skip, () => hideTrailer());
@@ -151,7 +191,9 @@ export function initCharSelect(d) {
   if (els.trailer) bindTap(els.trailer, (e) => { if (e.target === els.trailer) hideTrailer(); });
 
   deps.getState && document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && els.trailer && !els.trailer.hidden) hideTrailer();
+    if (e.key !== 'Escape') return;
+    if (els.trailer && !els.trailer.hidden) { hideTrailer(); return; }
+    if (viewStage === 'detail' && els.root && !els.root.hidden) exitDetail(); // 2단계에서 Esc → 1단계 복귀
   });
 
   // 상태 구독 — TITLE이 아니면 오버레이 숨김, 선택 변경 시 일러스트·강조 갱신
@@ -193,7 +235,7 @@ function sync() {
   const isTitle = st && st.phase === 'TITLE';
   if (!isTitle) {
     els.root.hidden = true;
-    if (shown) { shown = false; stopLoop(); }
+    if (shown) { shown = false; stopLoop(); stopGroupFx(); }
     return;
   }
   // TITLE 안의 상태 변경도 분기/선택 화면에 즉시 반영한다.
@@ -202,8 +244,10 @@ function sync() {
   const hasSave = !!(st.flags && st.flags.savedExists);
   els.branch.hidden = !hasSave;
   els.select.hidden = hasSave;
+  // 첫 진입(오버레이가 막 열릴 때)은 항상 1단계 단체 화면부터 — 저장 분기([이어하기]/[새 캐릭터])는 그 위에 뜬다.
+  if (wasHidden) { viewStage = 'group'; applyStageDom(); }
   updateSelection(st);
-  if (wasHidden || !shown) { shown = true; startLoop(); }
+  if (wasHidden || !shown) { shown = true; startLoop(); layoutGroup(); startGroupFx(); }
 }
 
 /* 선택한 고해상도 일러스트를 A/B 두 층으로 교차 페이드한다.
@@ -338,6 +382,11 @@ function updateSelection(st) {
     b.setAttribute('aria-checked', on ? 'true' : 'false');
   }
   setHero(cls, g);
+  for (const b of els.hots || []) {
+    const on = b.dataset.class === cls;
+    b.classList.toggle('is-on', on);
+    if (on) b.setAttribute('data-selected', 'true'); else b.removeAttribute('data-selected');
+  }
   const c = CLASSES.find((x) => x.id === cls) || CLASSES[0];
   if (els.name) els.name.textContent = `${c.icon} ${c.name} · ${g === 'F' ? '여성' : '남성'} — ${c.role}`;
   if (els.desc) els.desc.textContent = c.desc;
@@ -365,11 +414,187 @@ function hideTrailer() {
 function startLoop() {
   if (raf) return;
   t0 = performance.now();
-  if (prefersReducedMotion()) { draw(0); return; } // 모션 최소화 — 정적 한 프레임만
-  const tick = (now) => { raf = requestAnimationFrame(tick); draw(now - t0); };
+  if (prefersReducedMotion()) { if (viewStage === 'detail') draw(0); return; } // 모션 최소화 — 정적 한 프레임만
+  const tick = (now) => { raf = requestAnimationFrame(tick); if (viewStage === 'detail') draw(now - t0); };
   raf = requestAnimationFrame(tick);
 }
 function stopLoop() { if (raf) cancelAnimationFrame(raf); raf = 0; }
+
+/* ── 1·2단계 전환 — 1단계(4직업 단체) ↔ 2단계(상세 설정). 전환 자체는 CSS 페이드/슬라이드가 그린다 ── */
+function applyHotBoxes() {
+  for (const b of els.hots || []) {
+    const box = GROUP_HOTS[b.dataset.class];
+    if (!box) continue;
+    b.style.setProperty('--l', box.l + '%');
+    b.style.setProperty('--t', box.t + '%');
+    b.style.setProperty('--w', box.w + '%');
+    b.style.setProperty('--h', box.h + '%');
+  }
+}
+
+/* data-stage · [← 전체 보기] · 보조기술(inert/aria-hidden)을 현재 단계와 한 번에 맞춘다. */
+function applyStageDom() {
+  if (!els || !els.root) return;
+  const detail = viewStage === 'detail';
+  els.root.setAttribute('data-stage', detail ? 'detail' : 'group');
+  if (els.back) els.back.hidden = !detail;
+  if (els.group) {
+    els.group.setAttribute('aria-hidden', detail ? 'true' : 'false');
+    els.group.toggleAttribute('inert', detail);
+  }
+  if (els.select) els.select.toggleAttribute('inert', !detail);
+}
+
+/* 1단계 → 2단계: 선택한 직업을 SET_HERO_CLASS 로 보내고(기존 계약 그대로) 상세 화면을 연다. */
+function enterDetail(cls) {
+  if (!els || !els.root) return;
+  if (cls) deps.dispatch({ type: 'SET_HERO_CLASS', value: cls });
+  deps.play?.('tap');
+  setStage('detail');
+  try { if (els.back) els.back.focus({ preventScroll: true }); } catch (e) { /* noop */ }
+}
+
+/* 2단계 → 1단계: 헤더 [← 전체 보기] / Esc. 마지막으로 보던 직업 히트박스로 초점을 돌려준다. */
+function exitDetail() {
+  if (!els || viewStage !== 'detail') return;
+  setStage('group');
+  deps.play?.('tap');
+  const st = deps.getState ? deps.getState() : null;
+  const cls = (st && st.rpg && st.rpg.heroClass) || 'warrior';
+  const hot = (els.hots || []).find((b) => b.dataset.class === cls) || (els.hots || [])[0];
+  if (hot) { try { hot.focus({ preventScroll: true }); } catch (e) { /* noop */ } }
+}
+
+function setStage(next) {
+  if (!els || (next !== 'group' && next !== 'detail')) return;
+  const changed = viewStage !== next;
+  viewStage = next;
+  applyStageDom();
+  if (!changed) return;
+  if (next === 'detail') {
+    stopGroupFx();
+    layoutGroup();
+    if (prefersReducedMotion()) draw(0); // 모션 최소화: 2단계 모닥불 배경 정적 한 프레임
+  } else {
+    layoutGroup();
+    startGroupFx();
+  }
+}
+
+/* 지금 걸린 safe-area 인셋(px)을 CSS env() 프로브로 읽는다 — 노치·다이나믹 아일랜드·홈 인디케이터. */
+function readSafeInsets() {
+  const out = { top: 0, right: 0, bottom: 0, left: 0 };
+  if (!els || !els.root || typeof document === 'undefined' || typeof getComputedStyle !== 'function') return out;
+  try {
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);';
+    els.root.appendChild(probe);
+    const cs = getComputedStyle(probe);
+    out.top = parseFloat(cs.paddingTop) || 0;
+    out.right = parseFloat(cs.paddingRight) || 0;
+    out.bottom = parseFloat(cs.paddingBottom) || 0;
+    out.left = parseFloat(cs.paddingLeft) || 0;
+    probe.remove();
+  } catch (e) { /* noop */ }
+  return out;
+}
+
+/* 16:9 키아트를 safe-area 안쪽에 fit(contain) 시켜 가운데 정렬 — 프레임 픽셀 크기에 맞춰 % 좌표(히트박스·불꽃·안개·입자)가
+ * 이미지와 정확히 겹치고, 히트박스가 노치·홈 인디케이터(safe-area) 밖으로 나가지 않는다. */
+function layoutGroup() {
+  if (!els || !els.groupArt || !els.root) return;
+  const vw = els.root.clientWidth || 0, vh = els.root.clientHeight || 0;
+  if (!vw || !vh) return;
+  const ins = readSafeInsets();
+  const safeW = Math.max(0, vw - ins.left - ins.right);
+  const safeH = Math.max(0, vh - ins.top - ins.bottom);
+  const ar = GROUP_ART_W / GROUP_ART_H;
+  let w = safeW, h = safeW / ar;
+  if (h > safeH) { h = safeH; w = safeH * ar; }
+  w = Math.round(w); h = Math.round(h);
+  const art = els.groupArt;
+  art.style.width = w + 'px';
+  art.style.height = h + 'px';
+  art.style.left = Math.round(ins.left + (safeW - w) / 2) + 'px';
+  art.style.top = Math.round(ins.top + (safeH - h) / 2) + 'px';
+  sizeGroupFx(w, h);
+}
+
+/* ── 1단계 2.5D 입자(앞층 불씨·황금 먼지) — 해시 시드(난수 모듈 없음) · GPU 가속 Canvas · 60fps 루프 ── */
+function groupPartCount(w, h) { return (w * h > 560000) ? 46 : 24; }
+function hash01(i) { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+function seedGroupParts() {
+  const n = groupPartCount(gW, gH);
+  gParts = [];
+  for (let i = 0; i < n; i += 1) {
+    const kind = i % 7 === 0 ? 2 : (i % 3 === 0 ? 1 : 0); // 0 금빛 불티 · 1 주황 불씨 · 2 큰 보케 먼지
+    gParts.push({
+      x: hash01(i * 3 + 1), y: hash01(i * 3 + 2), z: 0.45 + hash01(i * 3 + 3) * 0.75,
+      vx: 0.010 + hash01(i + 17) * 0.020, vy: 0.014 + hash01(i + 31) * 0.030,
+      sw: 0.010 + hash01(i + 43) * 0.016, ph: hash01(i + 59) * Math.PI * 2, sp: 0.5 + hash01(i + 71) * 1.2,
+      tw: hash01(i + 83) * 6.28, kind,
+    });
+  }
+}
+function buildGroupSprites() {
+  const mk = (r, gr, b) => {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+    const x = c.getContext && c.getContext('2d');
+    if (!x) return null;
+    const rg = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    rg.addColorStop(0, `rgba(${r},${gr},${b},1)`); rg.addColorStop(0.35, `rgba(${r},${gr},${b},.55)`); rg.addColorStop(1, `rgba(${r},${gr},${b},0)`);
+    x.fillStyle = rg; x.fillRect(0, 0, 64, 64);
+    return c;
+  };
+  gSprites = [mk(255, 216, 134), mk(255, 162, 74), mk(255, 116, 44)];
+}
+function sizeGroupFx(w, h) {
+  const cv = els && els.groupFx;
+  if (!cv || !w || !h || !cv.getContext) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  gW = w; gH = h; gDpr = dpr;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  cv.style.width = w + 'px'; cv.style.height = h + 'px';
+  if (!gParts || gParts.length !== groupPartCount(w, h)) seedGroupParts();
+}
+function startGroupFx() {
+  if (!els || !els.groupFx || viewStage !== 'group') return;
+  sizeGroupFx(els.groupArt && els.groupArt.clientWidth, els.groupArt && els.groupArt.clientHeight);
+  if (!gParts) seedGroupParts();
+  if (gRaf) return;
+  if (prefersReducedMotion()) { drawGroupFx(0); return; } // 모션 최소화 — 정적 한 프레임
+  gT0 = performance.now();
+  const tick = (now) => { gRaf = requestAnimationFrame(tick); drawGroupFx(now - gT0); };
+  gRaf = requestAnimationFrame(tick);
+}
+function stopGroupFx() { if (gRaf) cancelAnimationFrame(gRaf); gRaf = 0; }
+function drawGroupFx(ms) {
+  if (!els || !els.groupFx) return;
+  const cv = els.groupFx;
+  const c = cv.getContext && cv.getContext('2d');
+  if (!c || !gW || !gH) return;
+  c.setTransform(gDpr, 0, 0, gDpr, 0, 0);
+  c.clearRect(0, 0, gW, gH);
+  if (!gParts) seedGroupParts();
+  if (!gSprites) buildGroupSprites();
+  const t = (ms || 0) / 1000;
+  const k = Math.max(0.55, gH / GROUP_ART_H);
+  c.globalCompositeOperation = 'lighter';
+  for (const p of gParts) {
+    const x = (((p.x + t * p.vx * p.z + Math.sin(t * p.sp + p.ph) * p.sw * p.z) % 1) + 1) % 1;
+    const y = (((p.y - t * p.vy * p.z) % 1) + 1) % 1;
+    const tw = 0.55 + 0.45 * Math.sin(t * (1.3 + p.sp) + p.tw);
+    const edge = Math.min(1, Math.min(y, 1 - y) / 0.08); // 위·아래 끝단에서 서서히 사라져 감김 이음새를 숨긴다
+    const base = p.kind === 2 ? 30 : (p.kind === 1 ? 12 : 7);
+    const sz = base * p.z * k;
+    const a = (p.kind === 2 ? 0.15 : (p.kind === 1 ? 0.62 : 0.5)) * tw * edge;
+    if (!(sz > 0) || !(a > 0) || !gSprites[p.kind]) continue;
+    c.globalAlpha = Math.min(1, a);
+    c.drawImage(gSprites[p.kind], x * gW - sz / 2, y * gH - sz / 2, sz, sz);
+  }
+  c.globalAlpha = 1;
+  c.globalCompositeOperation = 'source-over';
+}
 
 function draw(ms) {
   const cv = els.canvas;

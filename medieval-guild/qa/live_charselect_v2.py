@@ -2,7 +2,7 @@
 """《다크 솔트》 첫 화면 v2 — 4직업·성별 토글·고해상도 일러스트 실화면 QA.
 
 헤드리스 Chromium(SwiftShader WebGL)으로 실제 첫 화면을 띄워 검증한다:
-  트레일러(Skip/다시보기) → 직업 4종 버튼 · 성별 토글 ♂/♀ → 중앙 대형 일러스트(hero-*-v2.webp, 720×1280+)
+  트레일러(Skip/다시보기) → 직업 4종 버튼 · 성별 토글 ♂/♀ → 중앙 대형 일러스트(hero-*-v3-sunset.webp, 720×1280+)
   → 8종(4직업×2성별) 교차 페이드 교체 → 이름 입력 → [모험 시작] → 거점 마을
   → 저장 상태 [이어하기]/[새 캐릭터] 분기 → 모션(호흡·림라이트) · prefers-reduced-motion
   → 데스크톱 1440×900 · 모바일 가로 844×390(터치 탭 bindTap · 겹침/잘림 0) 캡처 · 콘솔/페이지/HTTP 에러 0.
@@ -97,6 +97,13 @@ def main():
         pg.evaluate("document.getElementById('trailerSkip').click()")
         pg.wait_for_timeout(500)
 
+        # 2단계 개편 이후: 진입은 1단계 단체 화면 → 전사 히트박스 클릭으로 2단계 상세(이 스크립트의 기존 v2 검증 대상) 진입
+        g0 = pg.evaluate("({stage: document.getElementById('charSelect').getAttribute('data-stage'), hots: document.querySelectorAll('#charSelect .cs-g-hot').length, groupVis: getComputedStyle(document.getElementById('csGroup')).visibility})")
+        chk('desktop: 진입은 1단계 4직업 단체 화면(히트박스 4 · data-stage=group · 단체 화면 표시)', g0['stage'] == 'group' and g0['hots'] == 4 and g0['groupVis'] == 'visible', g0)
+        pg.evaluate("document.querySelector('#charSelect .cs-g-hot[data-class=warrior]').click()")
+        pg.wait_for_function("(() => { const s = document.getElementById('csSelect'), g = document.getElementById('csGroup'); const cs = getComputedStyle(s), cg = getComputedStyle(g); return document.getElementById('charSelect').getAttribute('data-stage') === 'detail' && cs.visibility === 'visible' && parseFloat(cs.opacity) > 0.99 && cg.visibility === 'hidden' && parseFloat(cg.opacity) < 0.01; })()", timeout=9000, polling=80)
+        pg.wait_for_timeout(200)
+
         cs = pg.evaluate("""(() => { const on=document.querySelector('#charSelect .cs-hero-img.is-on'); return {
           classes: [...document.querySelectorAll('.cs-class')].map(b=>b.dataset.class), gbtns: [...document.querySelectorAll('.cs-gbtn')].map(b=>b.dataset.gender),
           heroNat: on ? [on.naturalWidth, on.naturalHeight] : null, heroSrc: on ? on.currentSrc : '',
@@ -106,8 +113,8 @@ def main():
           cls: window.__SW.state.rpg.heroClass, g: window.__SW.state.rpg.heroGender }; })()""")
         chk('desktop: 첫 화면 v2 — 직업 4종 버튼(전사·마법사·암살자·궁수) + 성별 토글 2종 + 기존 8종 나열(.cs-sprite) 제거',
             cs['classes'] == ['warrior', 'mage', 'rogue', 'ranger'] and cs['gbtns'] == ['M', 'F'] and cs['spritesLeft'] == 0 and (not cs['rootHidden']) and cs['branchHidden'] and (not cs['selectHidden']), cs)
-        chk('desktop: 중앙 대형 고해상도 v2 일러스트(hero-warrior-m-v2.webp · 720×1280 · 표시 높이 ≥ 700px)',
-            'hero-warrior-m-v2.webp' in cs['heroSrc'] and cs['heroNat'] and cs['heroNat'][0] >= 720 and cs['heroNat'][1] >= 1152 and cs['heroBox'][1] >= 700, cs)
+        chk('desktop: 중앙 대형 고해상도 v2 일러스트(hero-warrior-m-v3-sunset.webp · 720×1280 · 표시 높이 ≥ 700px)',
+            'hero-warrior-m-v3-sunset.webp' in cs['heroSrc'] and cs['heroNat'] and cs['heroNat'][0] >= 720 and cs['heroNat'][1] >= 1152 and cs['heroBox'][1] >= 700, cs)
         sh_desktop = shot(pg, os.path.join(args.out, 'charselect-v2-desktop.png'))
         chk('desktop: 캡처 저장 — charselect-v2-desktop.png', sh_desktop and os.path.getsize(os.path.join(args.out, 'charselect-v2-desktop.png')) > 20000)
 
@@ -118,18 +125,18 @@ def main():
             pg.wait_for_timeout(150)
             for g in ['F', 'M']:
                 pg.evaluate(f"document.querySelector('.cs-gbtn[data-gender={g}]').click()")
-                exp_file = f'hero-{c}-{g.lower()}-v2.webp'
+                exp_file = f'hero-{c}-{g.lower()}-v3-sunset.webp'
                 try:
                     pg.wait_for_function(f"(() => {{ const on=document.querySelector('#charSelect .cs-hero-img.is-on'); return !!on && on.currentSrc.endsWith('{exp_file}') && on.naturalWidth > 0; }})()", timeout=6000)
                 except Exception:
                     pass
                 pg.wait_for_timeout(650)  # 교차 페이드(opacity .5s) 완료 대기
                 cur = pg.evaluate("(() => { const on=[...document.querySelectorAll('#charSelect .cs-hero-img.is-on')]; const cb=document.querySelector('.cs-class.is-on'); const gb=document.querySelector('.cs-gbtn.is-on'); return {cls:window.__SW.state.rpg.heroClass, g:window.__SW.state.rpg.heroGender, src: on[0]? on[0].currentSrc.split('/').pop() : null, n: on.length, nat: on[0] ? [on[0].naturalWidth, on[0].naturalHeight] : [0,0], onClass: cb ? cb.dataset.class : null, onGender: gb ? gb.dataset.gender : null, name: document.getElementById('csHeroName').textContent, badge: document.getElementById('csHeroBadge').textContent, gtag: document.getElementById('csHeroGenderTag').textContent}; })()")
-                ok = cur['cls'] == c and cur['g'] == g and cur['n'] == 1 and cur['src'] == f'hero-{c}-{g.lower()}-v2.webp' and cur['nat'][0] >= 700 and cur['onClass'] == c and cur['onGender'] == g and cur['gtag'].endswith('여성' if g == 'F' else '남성')
+                ok = cur['cls'] == c and cur['g'] == g and cur['n'] == 1 and cur['src'] == f'hero-{c}-{g.lower()}-v3-sunset.webp' and cur['nat'][0] >= 700 and cur['onClass'] == c and cur['onGender'] == g and cur['gtag'].endswith('여성' if g == 'F' else '남성')
                 seen[f'{c}-{g}'] = ok
                 if not ok:
                     seen[f'{c}-{g}'] = {'cls': cur['cls'], 'g': cur['g'], 'src': cur['src'], 'n': cur['n'], 'nat': cur['nat'], 'onClass': cur['onClass'], 'onGender': cur['onGender'], 'gtag': cur['gtag'], 'name': cur['name']}
-        chk('desktop: 8종 교차 페이드 교체 — 4직업×남/여 모두 hero-{cls}-{m|f}-v2.webp 표시 + 버튼 강조·배지·성별 태그 동기화', all(v is True for v in seen.values()), seen)
+        chk('desktop: 8종 교차 페이드 교체 — 4직업×남/여 모두 hero-{cls}-{m|f}-v3-sunset.webp 표시 + 버튼 강조·배지·성별 태그 동기화', all(v is True for v in seen.values()), seen)
 
         # 이름 입력 + 모션
         pg.evaluate("() => { const i=document.getElementById('csNameInput'); i.value='린'; i.dispatchEvent(new Event('input',{bubbles:true})); }")
@@ -166,6 +173,11 @@ def main():
         pm.wait_for_timeout(1200)
         skip_trailer(pm)
         pm.wait_for_timeout(200)
+        # 1단계 단체 화면 → 전사 히트박스 터치 탭으로 2단계 상세 진입
+        hb0 = pm.evaluate("(() => { const r=document.querySelector('.cs-g-hot[data-class=warrior]').getBoundingClientRect(); return {x:r.x+r.width/2, y:r.y+r.height*0.45}; })()")
+        pm.touchscreen.tap(hb0['x'], hb0['y'])
+        pm.wait_for_function("(() => { const s = document.getElementById('csSelect'), g = document.getElementById('csGroup'); const cs = getComputedStyle(s), cg = getComputedStyle(g); return document.getElementById('charSelect').getAttribute('data-stage') === 'detail' && cs.visibility === 'visible' && parseFloat(cs.opacity) > 0.99 && cg.visibility === 'hidden' && parseFloat(cg.opacity) < 0.01; })()", timeout=9000, polling=80)
+        pm.wait_for_timeout(300)
         sh_mobile = shot(pm, os.path.join(args.out, 'charselect-v2-mobile.png'))
         chk('mobile: 캡처 저장 — charselect-v2-mobile.png', sh_mobile and os.path.getsize(os.path.join(args.out, 'charselect-v2-mobile.png')) > 20000)
         # 터치 탭(bindTap: touchend 디바운스) — 궁수 · 여성
@@ -175,12 +187,12 @@ def main():
         box = pm.evaluate("(() => { const r=document.querySelector('.cs-gbtn[data-gender=F]').getBoundingClientRect(); return {x:r.x+r.width/2, y:r.y+r.height/2}; })()")
         pm.touchscreen.tap(box['x'], box['y'])
         try:
-            pm.wait_for_function("(() => { const on=document.querySelector('#charSelect .cs-hero-img.is-on'); return !!on && on.currentSrc.endsWith('hero-ranger-f-v2.webp') && on.naturalWidth > 0; })()", timeout=6000)
+            pm.wait_for_function("(() => { const on=document.querySelector('#charSelect .cs-hero-img.is-on'); return !!on && on.currentSrc.endsWith('hero-ranger-f-v3-sunset.webp') && on.naturalWidth > 0; })()", timeout=6000)
         except Exception:
             pass
         pm.wait_for_timeout(650)
         tp = pm.evaluate("({cls: window.__SW.state.rpg.heroClass, g: window.__SW.state.rpg.heroGender, src: (document.querySelector('#charSelect .cs-hero-img.is-on') || {}).currentSrc})")
-        chk('mobile: 터치 탭(bindTap touchend 디바운스) — 궁수·여성 선택 + hero-ranger-f-v2.webp 교체', tp['cls'] == 'ranger' and tp['g'] == 'F' and 'hero-ranger-f-v2.webp' in (tp['src'] or ''), tp)
+        chk('mobile: 터치 탭(bindTap touchend 디바운스) — 궁수·여성 선택 + hero-ranger-f-v3-sunset.webp 교체', tp['cls'] == 'ranger' and tp['g'] == 'F' and 'hero-ranger-f-v3-sunset.webp' in (tp['src'] or ''), tp)
         geo = pm.evaluate("""(() => { const R=s=>{const e=document.querySelector(s); if(!e) return null; const r=e.getBoundingClientRect(); return {x:r.x,y:r.y,r:r.right,b:r.bottom,w:r.width,h:r.height};};
           const vw=innerWidth, vh=innerHeight; const rail=R('.cs-rail'), arch=R('.cs-hero-arch'), panel=R('.cs-panel'), top=R('.cs-top'), start=R('#csStart'), c1=R('.cs-class'), c4=R('.cs-class:last-of-type');
           const inter=(a,b)=> a.x < b.r && a.r > b.x && a.y < b.b && a.b > b.y;
