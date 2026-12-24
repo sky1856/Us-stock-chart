@@ -12,12 +12,16 @@ const identityFields=Object.freeze(['failureKey','build','moduleId','version','a
 function matchesIdentity(o,expected){try{return identityFields.every(k=>own(o,k)===expected[k]);}catch{return false;}}
 const own=(o,k)=>{const d=Object.getOwnPropertyDescriptor(o,k);if(!d||!Object.hasOwn(d,'value'))throw Error('field:'+k);return d.value;};
 function list(a,max){if(!Array.isArray(a))throw Error('list');const n=own(a,'length');if(!Number.isSafeInteger(n)||n<0||n>max)throw Error('size');return Array.from({length:n},(_,i)=>own(a,String(i)));}
+const optional=(o,k)=>Object.hasOwn(o,k)?own(o,k):undefined;
+const hostStages=new Set(['host-busy','host-reconciliation','execution-hold','wave-inventory']);
 const stageInfo=Object.freeze({
+ preflight:['inventory-preflight','CHOCO'],precommit:['inventory-precommit','CHOCO'],
  begin:['host-initialization','CHOCO'],stage:['host-application','CHOCO'],verify:['regression-failed','ASTRA'],commit:['commit-not-confirmed','CHOCO'],confirm:['inventory-mismatch','CHOCO'],'wave-aborted':['peer-failure','ASTRA'],'wave-inventory':['shared-inventory-mismatch','CHOCO']
 });
 export function createFailureLedger({maxFailures=256}={}){
  if(!Number.isSafeInteger(maxFailures)||maxFailures<1||maxFailures>4096)throw Error('capacity');
- const entries=new Map(),cleanupHolds=new Set();
+ const entries=new Map(),incidents=new Map(),cleanupHolds=new Set(),hostHolds=new Set();let capacityHold=false;
+ const scopeKey=r=>JSON.stringify([r.build,r.manifestId]);
  // Reports lack a trusted workspace/session ID. Conservatively retain cleanup
  // holds across stages/versions for the same original build/manifest/module.
  // No local API can clear this hold or authorize an actual retry.
@@ -27,22 +31,38 @@ export function createFailureLedger({maxFailures=256}={}){
   try{
    const build=own(report,'build'),manifestId=own(report,'manifestId');
    if(!sha(build)||!id(manifestId)||own(report,'scope')!=='isolated'||own(report,'authorized')!==false||own(report,'productionApplied')!==false)throw Error('report identity');
-   const seen=new Set(),incoming=new Map();
+   const seen=new Set(),incoming=new Map(),incomingIncidents=new Map();
+   const incident=optional(report,'incident'),terminal=optional(report,'status');
+   if(incident!==undefined&&incident!==null){
+    const stage=own(incident,'stage'),reason=own(incident,'reason');
+    if(!hostStages.has(stage)||!str(reason,180)||own(incident,'scope')!=='host'||own(incident,'repairEligible')!==false||!['execution-hold','replan-required','cleanup-hold'].includes(terminal))throw Error('incident identity');
+    const key=JSON.stringify([build,manifestId,stage,reason]);
+    if(!incidents.has(key))incomingIncidents.set(key,Object.freeze({key,build,manifestId,stage,reason,scope:'host',repairEligible:false,state:stage==='host-busy'?'busy-hold':'host-review-hold'}));
+   }else if(terminal==='execution-hold')throw Error('missing host incident');
    for(const r of list(own(report,'rows'),256)){
     const moduleId=own(r,'id'),version=own(r,'version'),status=own(r,'status');
     if(!id(moduleId)||!ver(version)||seen.has(moduleId))throw Error('row identity');seen.add(moduleId);
     if(!['candidate','already-applied','not-requested','hold','applied-isolated','failed-rolled-back','failed-quarantined'].includes(status))throw Error('row status');
-    if(!status.startsWith('failed-'))continue;
-    const f=own(r,'failure'),stage=own(f,'stage'),reason=own(f,'reason'),rollbackOk=own(f,'rollbackOk');
+    const f=optional(r,'failure');
+    if(!status.startsWith('failed-')&&f==null)continue;
+    if(!status.startsWith('failed-')&&status!=='hold')throw Error('unexpected failure');
+    const stage=own(f,'stage'),rawReason=own(f,'reason'),rollbackOk=own(f,'rollbackOk');
+    if(typeof rawReason!=='string'||rawReason.length>180)throw Error('failure reason');
+    const reason=rawReason.trim()?rawReason:'empty exception';
+    if(status==='hold'&&stage!=='preflight')throw Error('unexpected hold failure');
     if(!Object.hasOwn(stageInfo,stage)||!str(reason,180)||rollbackOk!==(status==='failed-rolled-back')||own(f,'key')!==build+':'+moduleId+':'+version+':'+stage)throw Error('failure identity');
-    const key=JSON.stringify([build,manifestId,moduleId,version,stage,reason,rollbackOk]);
+    const rollbackAck=optional(f,'rollbackAck'),rollbackError=optional(f,'rollbackError'),inventoryRestored=optional(f,'inventoryRestored');
+    const hasReceipt=[rollbackAck,rollbackError,inventoryRestored].some(v=>v!==undefined);
+    if(hasReceipt&&(![true,false,null].includes(rollbackAck)||!(rollbackError===null||str(rollbackError,180))||typeof inventoryRestored!=='boolean'||(rollbackAck===true)!==(rollbackError===null)||(rollbackOk&&(rollbackAck!==true||!inventoryRestored))))throw Error('rollback receipt');
+    const key=JSON.stringify([build,manifestId,moduleId,version,stage,reason,rollbackOk,...(hasReceipt?[rollbackAck,rollbackError,inventoryRestored]:[])]);
     if(entries.has(key))continue;
     const [category,owner]=stageInfo[stage];
-    incoming.set(key,Object.freeze({key,build,manifestId,moduleId,version,stage,reason,rollbackOk,category,owner:rollbackOk?owner:'CHOCO',rootCause:'unconfirmed',state:rollbackOk?(stage==='wave-aborted'?'replan-hold':stage==='wave-inventory'?'host-review-hold':'needs-repair'):'cleanup-hold'}));
+    incoming.set(key,Object.freeze({key,build,manifestId,moduleId,version,stage,reason,rollbackOk,...(hasReceipt?{rollbackAck,rollbackError,inventoryRestored}:{}),category,owner:rollbackOk?owner:'CHOCO',rootCause:'unconfirmed',state:rollbackOk?(stage==='wave-aborted'?'replan-hold':['wave-inventory','preflight','precommit'].includes(stage)?'host-review-hold':'needs-repair'):'cleanup-hold'}));
    }
-   if(incoming.size>maxFailures-entries.size)return rowResult('capacity-hold',{added:0});
+   if(incoming.size+incomingIncidents.size>maxFailures-entries.size-incidents.size){capacityHold=true;return rowResult('capacity-hold',{added:0,incidentsAdded:0});}
    for(const [key,r] of incoming){entries.set(key,r);if(!r.rollbackOk)cleanupHolds.add(cleanupKey(r));}
-   return rowResult('recorded',{added:incoming.size,total:entries.size});
+   for(const [key,r] of incomingIncidents){incidents.set(key,r);if(r.stage!=='host-busy')hostHolds.add(scopeKey(r));}
+   return rowResult('recorded',{added:incoming.size,total:entries.size,incidentsAdded:incomingIncidents.size,incidentTotal:incidents.size});
   }catch{return rowResult('invalid',{added:0});}
  }
  function reviewRepair(key,repair){
@@ -50,8 +70,10 @@ export function createFailureLedger({maxFailures=256}={}){
   if(!issue)return rowResult('unknown-failure');
   // Quarantine requires external cleanup; this ledger cannot assert cleanup.
   if(!issue.rollbackOk||cleanupHolds.has(cleanupKey(issue)))return rowResult('cleanup-hold');
+  if(capacityHold)return rowResult('capacity-hold');
+  if(hostHolds.has(scopeKey(issue)))return rowResult('host-review-hold');
   if(issue.stage==='wave-aborted')return rowResult('replan-hold');
-  if(issue.stage==='wave-inventory')return rowResult('host-review-hold');
+  if(['wave-inventory','preflight','precommit'].includes(issue.stage))return rowResult('host-review-hold');
   try{
    const build=own(repair,'build'),moduleId=own(repair,'moduleId'),version=own(repair,'version'),reference=own(repair,'fixReference');
    const artifactSha256=own(repair,'artifactSha256'),attemptId=own(repair,'attemptId');
@@ -72,5 +94,5 @@ export function createFailureLedger({maxFailures=256}={}){
    return rowResult(verdict.status==='reported-complete'?'retest-candidate':'evidence-hold',{build,moduleId,version,fixReference:reference,artifactSha256,attemptId,failureKey:issue.key,evidenceStatus:verdict.status,missing:verdict.missing,failed:verdict.failed});
   }catch{return rowResult('invalid-repair');}
  }
- return Object.freeze({ingest,reviewRepair,inspect:()=>Object.freeze([...entries.values()])});
+ return Object.freeze({ingest,reviewRepair,inspect:()=>Object.freeze([...entries.values()]),inspectIncidents:()=>Object.freeze([...incidents.values()]),diagnostics:()=>Object.freeze({capacityHold,failures:entries.size,incidents:incidents.size,authorized:false})});
 }
