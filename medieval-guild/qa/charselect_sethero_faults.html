@@ -10,12 +10,28 @@
 </head>
 <body>
 <!-- 실제 index.html 의 charselect 마크업과 같은 id 구조 — setHero() 의 DOM/이벤트 계약만 검증한다. -->
-<div id="charSelect" class="cs-root">
+<div id="charSelect" class="cs-root" data-stage="group">
   <canvas id="csCanvas" class="cs-canvas" aria-hidden="true"></canvas>
   <canvas id="csCanvasFx" class="cs-canvas cs-canvas-fx" aria-hidden="true"></canvas>
   <div class="cs-top">
-    <div class="cs-brand">DARK SALT <span>《다크 솔트》 — 모닥불 곁에서 길을 고른다</span></div>
+    <div class="cs-top-left">
+      <button type="button" id="csBackGroup" class="cs-link cs-back" hidden>← 전체 보기</button>
+      <div class="cs-brand">DARK SALT <span>《다크 솔트》 — 노을 절벽에서 모험자를 고른다</span></div>
+    </div>
     <button type="button" id="csTrailerBtn" class="cs-link">▶ 트레일러 다시보기</button>
+  </div>
+  <div id="csGroup" class="cs-group" role="group" aria-label="모험자 선택">
+    <div id="csGroupArt" class="cs-g-art">
+      <img id="csGroupImg" class="cs-g-img" alt="" draggable="false">
+      <div class="cs-g-mist cs-g-mist--sky" aria-hidden="true"></div>
+      <div class="cs-g-mist cs-g-mist--low" aria-hidden="true"></div>
+      <div class="cs-g-flame" aria-hidden="true"></div>
+      <button type="button" class="cs-g-hot" data-act="hero-pick" data-class="warrior" aria-label="전사 · 잿빛 기사"><span class="cs-g-rim" aria-hidden="true"></span><span class="cs-g-badge"><b>전사</b> · <i>잿빛 기사</i></span></button>
+      <button type="button" class="cs-g-hot" data-act="hero-pick" data-class="mage" aria-label="마법사 · 화염술사"><span class="cs-g-rim" aria-hidden="true"></span><span class="cs-g-badge"><b>마법사</b> · <i>화염술사</i></span></button>
+      <button type="button" class="cs-g-hot" data-act="hero-pick" data-class="rogue" aria-label="암살자 · 그림자"><span class="cs-g-rim" aria-hidden="true"></span><span class="cs-g-badge"><b>암살자</b> · <i>그림자</i></span></button>
+      <button type="button" class="cs-g-hot" data-act="hero-pick" data-class="ranger" aria-label="궁수 · 바람의 사냥꾼"><span class="cs-g-rim" aria-hidden="true"></span><span class="cs-g-badge"><b>궁수</b> · <i>바람의 사냥꾼</i></span></button>
+      <canvas id="csGroupFx" class="cs-g-fx" aria-hidden="true"></canvas>
+    </div>
   </div>
   <div id="csBranch" class="cs-branch" hidden>
     <h1>검은 소금의 장부가 남아 있다</h1>
@@ -68,31 +84,39 @@
   // 미리받기(preloadHeroes)가 테스트의 요청 횟수·지연에 끼어들지 않도록 Image 생성만 무력화한다.
   try { localStorage.setItem('ds:trailerSeen:v1', '1'); } catch (e) {}
   window.Image = function FakeImage() { return { decoding: '', set src(_v) {}, get src() { return ''; } }; };
+  // ?imgfail=1 — 1단계 키아트 로드 실패(없는 파일 404) 시뮬레이션
+  if (new URLSearchParams(location.search).get('imgfail') === '1') {
+    document.getElementById('csGroupImg').src = './assets/ui/__missing-group-image-test__.webp';
+  }
 </script>
 <script type="module">
 import { initCharSelect } from './src/charselect.js';
 
 const listeners = [];
+const dispatchLog = [];
 const state = {
   phase: 'TITLE',
   rpg: { heroClass: 'warrior', heroGender: 'M', heroName: '아셀' },
-  flags: { savedExists: false },
+  flags: { savedExists: new URLSearchParams(location.search).get('saved') === '1' },
 };
 function notify() { for (const fn of listeners) fn(); }
 const deps = {
   getState: () => state,
   subscribe: (fn) => { listeners.push(fn); },
   dispatch: (a) => {
+    dispatchLog.push({ type: a.type, value: a.value });
     if (a.type === 'SET_HERO_CLASS') state.rpg.heroClass = a.value;
     else if (a.type === 'SET_HERO_GENDER') state.rpg.heroGender = a.value;
     else if (a.type === 'SET_HERO_NAME') state.rpg.heroName = a.value;
     else if (a.type === 'START_GAME') state.phase = 'DUNGEON';
+    else if (a.type === 'CONTINUE') state.phase = 'DUNGEON';
+    else if (a.type === 'RESTART') { state.flags.savedExists = false; state.phase = 'TITLE'; state.rpg = { heroClass: 'warrior', heroGender: 'M', heroName: '아셀' }; }
     notify();
     return true;
   },
   play: () => {},
 };
-initCharSelect(deps);
+const csApi = initCharSelect(deps);
 
 const stage = document.getElementById('csStage');
 const fallback = document.getElementById('csHeroFallback');
@@ -118,6 +142,22 @@ function snapshot() {
     },
     cls: state.rpg.heroClass,
     g: state.rpg.heroGender,
+    guards: {
+      stage: document.getElementById('charSelect').getAttribute('data-stage'),
+      rootHidden: document.getElementById('charSelect').hidden,
+      trailerHidden: document.getElementById('trailerModal').hidden,
+      branchHidden: document.getElementById('csBranch').hidden,
+      branchInert: document.getElementById('csBranch').hasAttribute('inert'),
+      branchAria: document.getElementById('csBranch').getAttribute('aria-hidden'),
+      groupInert: document.getElementById('csGroup').hasAttribute('inert'),
+      groupAria: document.getElementById('csGroup').getAttribute('aria-hidden'),
+      selectHidden: document.getElementById('csSelect').hidden,
+      selectInert: document.getElementById('csSelect').hasAttribute('inert'),
+      selectAria: document.getElementById('csSelect').getAttribute('aria-hidden'),
+      backHidden: document.getElementById('csBackGroup').hidden,
+      groupImgError: document.getElementById('csGroup').classList.contains('is-img-error'),
+    },
+    active: (document.activeElement && (document.activeElement.id || document.activeElement.dataset.class || document.activeElement.dataset.gender || document.activeElement.tagName)) || '',
   };
 }
 
@@ -128,6 +168,11 @@ window.__CSF = {
     if (g) state.rpg.heroGender = g;
     notify();
   },
+  setSaved(v) { state.flags.savedExists = !!v; notify(); },
+  showTrailer: () => { try { csApi.showTrailer(); } catch (e) { /* noop */ } },
+  hideTrailer: () => { try { csApi.hideTrailer(); } catch (e) { /* noop */ } },
+  dispatches: () => dispatchLog.slice(),
+  resetLog: () => { dispatchLog.length = 0; },
   snapshot,
   state,
 };
