@@ -4,7 +4,10 @@
  * 외성 공성 -> 안뜰 시가전 -> 본성 대홀 아버지 보스 정화 -> 왕 구출 ->
  * 성주 임명 -> 아르덴 공주님 결혼식 에필로그 -> 자유 플레이 전환.
  * 멱등(완료 단계 재전송=무변화·해금 재지급 없음)·역행 금지·건너뛰기 거부.
- * fail-closed·입력 무변형·반환 동결.
+ * 각 단계 완료에는 명시적 완료 영수증 ID가 필요하고 상태·스냅샷에 결합된다.
+ * 완료 영수증이 없거나 단계 순서와 어긋난 복원/해금/자유 플레이 진입은 차단한다.
+ * (영수증 ID의 권위 검증은 호스트 원장 몫이며, 본 모듈은 결합·순서·유일성을 강제한다.)
+ * fail-closed·입력 무변형(mutable 입력도 동결하지 않음)·신규 반환값만 동결.
  */
 (function (root, factory) {
   const api = factory();
@@ -12,7 +15,7 @@
   else root.EndingEpilogueStateV1 = api;
 })(typeof self !== 'undefined' ? self : this, function () {
   const MODULE_ID = 'ending_epilogue_state_v1';
-  const VERSION = '1.0.0';
+  const VERSION = '1.1.0';
   const BLOCK_META = Object.freeze({
     id: MODULE_ID, version: VERSION, kind: 'pure-logic', deterministic: true,
     failClosed: true, dependencies: Object.freeze([]),
@@ -59,10 +62,32 @@
   const exactKeys = (v, keys) => isPlain(v)
     && Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
   const isInt = (v) => typeof v === 'number' && Number.isSafeInteger(v);
-  function fail(state, reason, info) { return deepFreeze({ ok: false, reason, state, ...(info ? { info } : {}) }); }
-  function succeed(state, info) { return deepFreeze({ ok: true, reason: null, state, ...(info ? { info } : {}) }); }
+  // state는 호출자 소유일 수 있으므로 절대 동결하지 않는다(mutable 입력 보호).
+  function fail(state, reason, info) {
+    return Object.freeze({ ok: false, reason, state, ...(info ? { info: deepFreeze(info) } : {}) });
+  }
+  function succeed(state, info) {
+    return Object.freeze({ ok: true, reason: null, state, ...(info ? { info: deepFreeze(info) } : {}) });
+  }
+  function validReceiptId(v) {
+    return typeof v === 'string' && v.length >= 1 && v.length <= 128
+      && v.trim() === v && !/[\u0000-\u001f\u007f]/.test(v);
+  }
+  // 완료 영수증 목록이 stageIndex까지의 단계 순서와 정확히 결합됐는지 검사.
+  function receiptsMatch(receipts, stageIndex) {
+    if (!Array.isArray(receipts) || Object.getPrototypeOf(receipts) !== Array.prototype) return false;
+    if (Object.keys(receipts).length !== receipts.length || receipts.length !== stageIndex) return false;
+    const seen = new Set();
+    for (let i = 0; i < receipts.length; i += 1) {
+      const r = receipts[i];
+      if (!exactKeys(r, ['stageId', 'receiptId'])) return false;
+      if (r.stageId !== STAGES[i].id || !validReceiptId(r.receiptId) || seen.has(r.receiptId)) return false;
+      seen.add(r.receiptId);
+    }
+    return true;
+  }
 
-  const STATE_KEYS = ['schema', 'version', 'stageIndex', 'mode', 'freePlayEntryCount'];
+  const STATE_KEYS = ['schema', 'version', 'stageIndex', 'mode', 'freePlayEntryCount', 'completionReceipts'];
   function isValidState(s) {
     try {
       if (!exactKeys(s, STATE_KEYS) || s.schema !== MODULE_ID || s.version !== VERSION) return false;
@@ -73,19 +98,22 @@
       if (s.stageIndex < STAGES.length && s.mode !== 'story') return false;
       if (s.stageIndex === STAGES.length && s.mode === 'story') return false;
       if ((s.mode === 'free_play') !== (s.freePlayEntryCount === 1)) return false;
+      // 완료 영수증 없이 stageIndex/mode만 바꾼 위조 복원·해금을 차단한다.
+      if (!receiptsMatch(s.completionReceipts, s.stageIndex)) return false;
       return true;
     } catch { return false; }
   }
   const guard = (s) => (isValidState(s) ? s : null);
-  function buildState(stageIndex, mode, freePlayEntryCount) {
+  function buildState(stageIndex, mode, freePlayEntryCount, completionReceipts) {
     return deepFreeze({
       schema: MODULE_ID, version: VERSION, stageIndex, mode, freePlayEntryCount,
+      completionReceipts: completionReceipts.map((r) => ({ stageId: r.stageId, receiptId: r.receiptId })),
     });
   }
 
   function createState(input = {}) {
     if (!exactKeys(input, [])) return fail(null, 'invalid-input');
-    return succeed(buildState(0, 'story', 0), { changed: true });
+    return succeed(buildState(0, 'story', 0, []), { changed: true });
   }
   function listStages() {
     return deepFreeze(STAGES.map((s) => ({ id: s.id, titleKo: s.titleKo, zone: s.zone, unlocks: s.unlocks.slice() })));
@@ -94,9 +122,18 @@
   function applyAdvance(state, event) {
     const found = STAGE_BY_ID.get(event.stageId);
     if (!found) return fail(state, 'unknown-stage');
+    if (!validReceiptId(event.completionReceiptId)) return fail(state, 'completion-receipt-required');
     if (found.index < state.stageIndex) {
-      // 멱등: 완료 단계 재전송(자유 플레이 중 포함)은 무변화, 역행 아님.
+      // 멱등: 같은 완료 영수증 재전송만 무변화. 다른 영수증으로 완료 단계를
+      // 다시 주장하면 차단한다(영수증 교체·이중 해금 방지).
+      const recorded = state.completionReceipts[found.index];
+      if (!recorded || recorded.receiptId !== event.completionReceiptId) {
+        return fail(state, 'completion-receipt-mismatch', { stageId: event.stageId });
+      }
       return succeed(state, { changed: false, idempotent: true, stageId: event.stageId, unlocks: [] });
+    }
+    if (state.completionReceipts.some((r) => r.receiptId === event.completionReceiptId)) {
+      return fail(state, 'completion-receipt-reused', { stageId: event.stageId });
     }
     if (found.index > state.stageIndex) {
       return fail(state, 'out-of-order', {
@@ -106,7 +143,8 @@
     }
     const nextIndex = state.stageIndex + 1;
     const mode = nextIndex === STAGES.length ? 'epilogue_complete' : 'story';
-    const next = buildState(nextIndex, mode, state.freePlayEntryCount);
+    const next = buildState(nextIndex, mode, state.freePlayEntryCount,
+      [...state.completionReceipts, { stageId: event.stageId, receiptId: event.completionReceiptId }]);
     return succeed(next, {
       changed: true, idempotent: false, stageId: event.stageId,
       unlocks: found.stage.unlocks.slice(),
@@ -124,21 +162,27 @@
         remainingStageIds: STAGES.slice(state.stageIndex).map((s) => s.id),
       });
     }
-    const next = buildState(state.stageIndex, 'free_play', 1);
+    // guard가 결혼식 완료 영수증 결합을 이미 강제하지만, 진입점에서도 명시 차단한다.
+    const wedding = state.completionReceipts[STAGES.length - 1];
+    if (!wedding || wedding.stageId !== 'arden_princess_wedding') {
+      return fail(state, 'completion-receipt-required');
+    }
+    const next = buildState(state.stageIndex, 'free_play', 1, state.completionReceipts);
     return succeed(next, {
       changed: true, idempotent: false,
       unlocks: ['free_play'], activities: FREE_PLAY_ACTIVITIES.slice(),
     });
   }
 
-  // event: {kind:'advance', stageId} | {kind:'enter_free_play'}
+  // event: {kind:'advance', stageId, completionReceiptId} | {kind:'enter_free_play'}
   // 역행/초기화/스토리 복귀 같은 종류는 존재하지 않으며 전부 거부된다.
   function applyEvent(state, event) {
     if (!guard(state)) return fail(null, 'invalid-state');
     try {
       if (!isPlain(event) || typeof event.kind !== 'string') return fail(state, 'invalid-event');
       if (event.kind === 'advance') {
-        if (!exactKeys(event, ['kind', 'stageId']) || typeof event.stageId !== 'string') return fail(state, 'invalid-event');
+        if (!exactKeys(event, ['kind', 'stageId', 'completionReceiptId'])
+          || typeof event.stageId !== 'string') return fail(state, 'invalid-event');
         return applyAdvance(state, event);
       }
       if (event.kind === 'enter_free_play') {
@@ -148,7 +192,8 @@
       return fail(state, 'unknown-event-kind');
     } catch { return fail(state, 'invalid-event'); }
   }
-  const advanceStage = (state, stageId) => applyEvent(state, { kind: 'advance', stageId });
+  const advanceStage = (state, stageId, completionReceiptId) => applyEvent(
+    state, { kind: 'advance', stageId, completionReceiptId });
   const enterFreePlay = (state) => applyEvent(state, { kind: 'enter_free_play' });
 
   function getSummary(state) {
@@ -161,6 +206,7 @@
       ok: true, mode: state.mode,
       stageIndex: n, stageTotal: STAGES.length,
       completedStageIds: STAGES.slice(0, n).map((s) => s.id),
+      completionReceipts: state.completionReceipts.map((r) => ({ ...r })),
       nextStageId: n < STAGES.length ? STAGES[n].id : null,
       fatherPurified: n >= 3, kingRescued: n >= 4,
       lordAppointed: n >= 5, marriedArden: n >= 6,
@@ -181,6 +227,7 @@
         kind: 'snapshot', schema: MODULE_ID, version: VERSION,
         stageIndex: state.stageIndex, mode: state.mode,
         freePlayEntryCount: state.freePlayEntryCount,
+        completionReceipts: state.completionReceipts.map((r) => ({ ...r })),
       },
     });
   }
@@ -191,9 +238,11 @@
         schema: snapshot.schema, version: snapshot.version,
         stageIndex: snapshot.stageIndex, mode: snapshot.mode,
         freePlayEntryCount: snapshot.freePlayEntryCount,
+        completionReceipts: snapshot.completionReceipts,
       };
       if (!isValidState(candidate)) return fail(null, 'invalid-snapshot');
-      return succeed(buildState(candidate.stageIndex, candidate.mode, candidate.freePlayEntryCount), { changed: true });
+      return succeed(buildState(candidate.stageIndex, candidate.mode,
+        candidate.freePlayEntryCount, candidate.completionReceipts), { changed: true });
     } catch { return fail(null, 'invalid-snapshot'); }
   }
 

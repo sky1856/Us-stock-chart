@@ -4,7 +4,10 @@
  * 주 퀘스트만 순서대로 밟아도 Lv24 3단계 유품 재료 전량이 자연 지급되고
  * (서브·반복 수집 불필요), 왕의 흔적 찢긴 지도 조각 3개가 모여 해금된다.
  * 멱등(완료 이벤트 재전송=무변화)·역행 금지·건너뛰기 거부·fail-closed.
- * 입력 무변형, 반환 동결. 보상 수치는 지급 명세일 뿐 외부 원장을 건드리지 않는다.
+ * 입력 무변형(mutable 입력도 동결하지 않음), 신규 반환값만 동결.
+ * 보상 수치는 지급 명세일 뿐 외부 원장을 건드리지 않는다.
+ * Lv24 재료는 #739 act1_economy_balance_v1 RELIC_STAGES[2] 정본과 동일:
+ * steel 10 · blue_gemstone 3 · 600G. 전역 레벨 상한은 50이다.
  */
 (function (root, factory) {
   const api = factory();
@@ -12,16 +15,22 @@
   else root.Act2MineSwampQuestsV1 = api;
 })(typeof self !== 'undefined' ? self : this, function () {
   const MODULE_ID = 'act2_mine_swamp_quests_v1';
-  const VERSION = '1.0.0';
+  const VERSION = '1.1.0';
+  const MAX_LEVEL = 50;
   const BLOCK_META = Object.freeze({
     id: MODULE_ID, version: VERSION, kind: 'pure-logic', deterministic: true,
     failClosed: true, dependencies: Object.freeze([]),
   });
 
-  // Lv24 3단계 유품 요구 재료. 주 체인 지급 합계와 정확히 일치한다(QA 검증).
+  // Lv24 3단계 유품 요구 재료·골드. #739 RELIC_STAGES[2] 정본과 동일하며,
+  // 주 체인 재료 지급 합계·누적 골드 지급이 이를 정확히/충분히 덮는다(QA 검증).
   const RELIC_TIER3 = Object.freeze({
+    stage: 3,
     requiredLevel: 24,
-    materials: Object.freeze({ ancient_salt_core: 2, mist_resin: 3, oath_pearl: 1 }),
+    gold: 600,
+    materials: Object.freeze({ steel: 10, blue_gemstone: 3 }),
+    sourceModule: 'act1_economy_balance_v1',
+    sourceTable: 'RELIC_STAGES',
   });
   const MATERIAL_IDS = Object.freeze(Object.keys(RELIC_TIER3.materials));
   const MAP_FRAGMENT_IDS = Object.freeze(['mine_office', 'swamp_hut', 'drowned_shrine']);
@@ -40,13 +49,14 @@
     step('enter_abandoned_mine', 2, 'abandoned_mine', '폐광산 진입', 16, { xp: 400, gold: 120 }),
     step('clear_collapsed_gallery', 2, 'abandoned_mine', '붕괴 갱도 정리', 17, { xp: 550, gold: 160 }),
     step('defeat_mine_warden', 2, 'abandoned_mine', '광산 파수꾼 격파', 18,
-      { xp: 800, gold: 300, materials: { ancient_salt_core: 2 }, mapFragmentId: 'mine_office' }),
-    step('escape_flooded_shaft', 2, 'abandoned_mine', '침수 수직갱 탈출', 19, { xp: 650, gold: 200 }),
+      { xp: 800, gold: 300, materials: { steel: 6 }, mapFragmentId: 'mine_office' }),
+    step('escape_flooded_shaft', 2, 'abandoned_mine', '침수 수직갱 탈출', 19,
+      { xp: 650, gold: 200, materials: { steel: 4 } }),
     step('enter_mist_swamp', 3, 'mist_swamp', '안개 늪지 진입', 20, { xp: 700, gold: 220 }),
     step('rescue_swamp_guide', 3, 'mist_swamp', '늪지 길잡이 구조', 21,
-      { xp: 850, gold: 280, materials: { mist_resin: 3 }, mapFragmentId: 'swamp_hut' }),
+      { xp: 850, gold: 280, materials: { blue_gemstone: 2 }, mapFragmentId: 'swamp_hut' }),
     step('purify_drowned_shrine', 3, 'mist_swamp', '침수 사당 정화', 22,
-      { xp: 1000, gold: 360, materials: { oath_pearl: 1 }, mapFragmentId: 'drowned_shrine' }),
+      { xp: 1000, gold: 360, materials: { blue_gemstone: 1 }, mapFragmentId: 'drowned_shrine' }),
     step('follow_torn_map', 3, 'king_trace', '찢긴 지도를 따라 왕의 흔적 추적', 24, { xp: 1200, gold: 500 }),
   ]);
   const MAIN_BY_ID = new Map(MAIN_STEPS.map((s, i) => [s.id, { step: s, index: i }]));
@@ -86,12 +96,18 @@
   }
   const exactKeys = (v, keys) => isPlain(v)
     && Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
-  function fail(state, reason, info) { return deepFreeze({ ok: false, reason, state, ...(info ? { info } : {}) }); }
-  function succeed(state, info) { return deepFreeze({ ok: true, reason: null, state, ...(info ? { info } : {}) }); }
+  // state는 호출자 소유일 수 있으므로 절대 동결하지 않는다(mutable 입력 보호).
+  // 새로 만든 info와 결과 껍데기만 동결한다. 신규 state는 buildState가 동결한다.
+  function fail(state, reason, info) {
+    return Object.freeze({ ok: false, reason, state, ...(info ? { info: deepFreeze(info) } : {}) });
+  }
+  function succeed(state, info) {
+    return Object.freeze({ ok: true, reason: null, state, ...(info ? { info: deepFreeze(info) } : {}) });
+  }
 
   // mainStepIndex로부터 파생되는 기대값(복원 위조 검사용 단일 진실).
   function derived(mainStepIndex, completedSubquestIds) {
-    const materials = { ancient_salt_core: 0, mist_resin: 0, oath_pearl: 0 };
+    const materials = { steel: 0, blue_gemstone: 0 };
     const mapFragments = [];
     let xpGranted = 0; let goldGranted = 0;
     for (let i = 0; i < mainStepIndex; i += 1) {
@@ -154,7 +170,7 @@
   function listMainSteps() { return deepFreeze(MAIN_STEPS.map((s) => ({ ...s, materials: { ...s.materials } }))); }
   function listSubquests() { return deepFreeze(SUBQUESTS.map((q) => ({ ...q }))); }
 
-  function validLevel(v) { return isInt(v) && v >= 1 && v <= 99; }
+  function validLevel(v) { return isInt(v) && v >= 1 && v <= MAX_LEVEL; }
 
   function applyMain(state, event) {
     const found = MAIN_BY_ID.get(event.stepId);
@@ -177,7 +193,8 @@
       changed: true, idempotent: false, stepId: event.stepId,
       grants: grantsOf(found.step),
       tornMapJustUnlocked: !state.tornMapUnlocked && next.tornMapUnlocked,
-      relicTier3Ready: event.playerLevel >= RELIC_TIER3.requiredLevel && materialsComplete(next.materials),
+      relicTier3Ready: event.playerLevel >= RELIC_TIER3.requiredLevel
+        && materialsComplete(next.materials) && next.goldGranted >= RELIC_TIER3.gold,
     });
   }
   function emptyGrants() { return { xp: 0, gold: 0, materials: {}, mapFragmentId: null }; }
@@ -241,6 +258,9 @@
       materials: { ...state.materials }, missingMaterials: missing,
       relicTier3MaterialsComplete: materialsComplete(state.materials),
       relicTier3RequiredLevel: RELIC_TIER3.requiredLevel,
+      relicTier3GoldCost: RELIC_TIER3.gold,
+      relicTier3GoldCoveredByGrants: state.goldGranted >= RELIC_TIER3.gold,
+      maxLevel: MAX_LEVEL,
       mapFragmentCount: state.mapFragments.length, mapFragmentTotal: MAP_FRAGMENT_IDS.length,
       tornMapId: TORN_MAP_ID, tornMapUnlocked: state.tornMapUnlocked,
       xpGranted: state.xpGranted, goldGranted: state.goldGranted,
@@ -278,7 +298,7 @@
   }
 
   return Object.freeze({
-    MODULE_ID, VERSION, BLOCK_META, MAIN_STEPS, SUBQUESTS,
+    MODULE_ID, VERSION, BLOCK_META, MAX_LEVEL, MAIN_STEPS, SUBQUESTS,
     RELIC_TIER3, MATERIAL_IDS, MAP_FRAGMENT_IDS, TORN_MAP_ID,
     createState, listMainSteps, listSubquests, applyEvent,
     getSummary, snapshotState, restoreState,

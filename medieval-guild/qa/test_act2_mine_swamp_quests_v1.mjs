@@ -27,11 +27,17 @@ test('카탈로그: 주8(2막4+3막4)·서브4·레벨 단조·최종 Lv24', () 
 test('Lv24 유품 재료: 주 체인 지급 합계=요구량 정확히, 서브는 재료 없음', () => {
   const totals = {};
   for (const s of Q.MAIN_STEPS) for (const [m, c] of Object.entries(s.materials)) totals[m] = (totals[m] || 0) + c;
-  assert.deepEqual(totals, { ...Q.RELIC_TIER3.materials });
+  assert.deepEqual(totals, { steel: 10, blue_gemstone: 3 });
+  assert.deepEqual({ ...Q.RELIC_TIER3.materials }, { steel: 10, blue_gemstone: 3 });
+  assert.equal(Q.RELIC_TIER3.gold, 600);
+  assert.equal(Q.RELIC_TIER3.sourceModule, 'act1_economy_balance_v1');
   // 재료는 Lv24 단계 전에 전부 모인다(자연 지급, 반복 수집 불필요)
   const beforeFinal = playMain(7);
   assert.equal(Q.getSummary(beforeFinal).relicTier3MaterialsComplete, true);
-  assert.deepEqual({ ...beforeFinal.materials }, { ancient_salt_core: 2, mist_resin: 3, oath_pearl: 1 });
+  assert.deepEqual({ ...beforeFinal.materials }, { steel: 10, blue_gemstone: 3 });
+  assert.ok(beforeFinal.goldGranted >= 600, 'Lv24 전 누적 골드 지급이 600G 비용을 덮음');
+  assert.equal(Q.getSummary(beforeFinal).relicTier3GoldCost, 600);
+  assert.equal(Q.getSummary(beforeFinal).relicTier3GoldCoveredByGrants, true);
 });
 test('찢긴 지도: 조각3(광산·늪지 오두막·침수 사당) 수집 시 해금', () => {
   let s = playMain(6);
@@ -56,11 +62,11 @@ test('전체 체인 완주: 요약·보상 합계·유품 준비 완료', () => 
 });
 test('건너뛰기 거부: 상태 무변화·기대 단계 안내', () => {
   const s = Q.createState().state;
-  const r = main(s, 'defeat_mine_warden', 99);
+  const r = main(s, 'defeat_mine_warden', 50);
   assert.equal(r.ok, false); assert.equal(r.reason, 'out-of-order');
   assert.equal(r.info.expectedStepId, 'enter_abandoned_mine');
   assert.equal(r.state, s);
-  assert.equal(main(playMain(4), 'follow_torn_map', 99).reason, 'out-of-order');
+  assert.equal(main(playMain(4), 'follow_torn_map', 50).reason, 'out-of-order');
 });
 test('레벨 부족 거부, 경계 레벨 허용', () => {
   const s = Q.createState().state;
@@ -75,14 +81,14 @@ test('멱등: 완료 주/서브 재전송 무변화·보상 재지급 없음', (
   assert.equal(again.ok, true); assert.equal(again.info.changed, false);
   assert.equal(again.info.idempotent, true); assert.equal(again.state, s);
   assert.equal(again.info.grants.xp, 0); assert.deepEqual(again.info.grants.materials, {});
-  assert.equal(s.xpGranted, xp); assert.equal(s.materials.ancient_salt_core, 2);
+  assert.equal(s.xpGranted, xp); assert.equal(s.materials.steel, 6);
   s = sub(s, 'lost_miners', 16).state;
   const againSub = sub(s, 'lost_miners', 16);
   assert.equal(againSub.info.changed, false); assert.equal(againSub.state, s);
 });
 test('서브: 해금 전 거부, 해금 후 완료, 가용 목록', () => {
   const s0 = Q.createState().state;
-  assert.equal(sub(s0, 'lost_miners', 99).reason, 'quest-locked');
+  assert.equal(sub(s0, 'lost_miners', 50).reason, 'quest-locked');
   assert.deepEqual(Q.getSummary(s0).availableSubquestIds, []);
   const s1 = playMain(1);
   assert.deepEqual(Q.getSummary(s1).availableSubquestIds, ['lost_miners']);
@@ -92,7 +98,7 @@ test('서브: 해금 전 거부, 해금 후 완료, 가용 목록', () => {
   assert.deepEqual(Q.getSummary(done.state).availableSubquestIds, []);
   // 서브 완료가 주 진행/재료/지도에 영향 없음
   assert.equal(done.state.mainStepIndex, 1);
-  assert.deepEqual({ ...done.state.materials }, { ancient_salt_core: 0, mist_resin: 0, oath_pearl: 0 });
+  assert.deepEqual({ ...done.state.materials }, { steel: 0, blue_gemstone: 0 });
 });
 test('역행/미지 이벤트 거부', () => {
   const s = playMain(2);
@@ -114,7 +120,7 @@ test('직렬화 복원: JSON 왕복 동일, 이후 진행 가능', () => {
 test('복원 위조 거부: 재료/지도/보상/서브 해금/인덱스 모순', () => {
   const snap = Q.snapshotState(playMain(3)).snapshot;
   const forge = (fn) => { const c = JSON.parse(JSON.stringify(snap)); fn(c); return Q.restoreState(c).ok; };
-  assert.equal(forge((c) => { c.materials.ancient_salt_core = 99; }), false);
+  assert.equal(forge((c) => { c.materials.steel = 99; }), false);
   assert.equal(forge((c) => { c.tornMapUnlocked = true; }), false);
   assert.equal(forge((c) => { c.mapFragments = ['mine_office', 'swamp_hut', 'drowned_shrine']; }), false);
   assert.equal(forge((c) => { c.xpGranted += 1; }), false);
@@ -135,6 +141,39 @@ test('fail-closed·입력 무변형·동결·결정론·순수성', () => {
   assert.deepEqual(playMain(), playMain());
   const src = readFileSync(new URL('../modules/act2_mine_swamp_quests_v1.js', import.meta.url), 'utf8');
   assert.ok(!/Math\.random|\bDate\b|document\.|window\./.test(src));
+});
+
+test('닷 반례: Lv 상한 50 — Lv50 허용, Lv51/99 전 단계 거부·무변화', () => {
+  assert.equal(Q.MAX_LEVEL, 50);
+  const s = Q.createState().state;
+  assert.equal(main(s, 'enter_abandoned_mine', 50).ok, true);
+  for (const lv of [51, 99]) {
+    const r = main(s, 'enter_abandoned_mine', lv);
+    assert.equal(r.ok, false); assert.equal(r.reason, 'invalid-level'); assert.equal(r.state, s);
+    assert.equal(sub(playMain(1), 'lost_miners', lv).reason, 'invalid-level');
+    // 완료 단계 재전송이어도 상한 초과 레벨은 승인되지 않는다
+    assert.equal(main(playMain(1), 'enter_abandoned_mine', lv).reason, 'invalid-level');
+  }
+});
+test('닷 반례: mutable 입력 state를 실패/멱등 반환이 동결하지 않음', () => {
+  const snap = Q.snapshotState(playMain(3)).snapshot;
+  const mutable = JSON.parse(JSON.stringify(snap));
+  delete mutable.kind;
+  assert.equal(Object.isFrozen(mutable), false);
+  const failR = main(mutable, 'follow_torn_map', 50);
+  assert.equal(failR.ok, false); assert.equal(failR.state, mutable);
+  assert.equal(Object.isFrozen(mutable), false);
+  assert.equal(Object.isFrozen(mutable.materials), false);
+  const idemR = main(mutable, 'defeat_mine_warden', 18);
+  assert.equal(idemR.ok, true); assert.equal(idemR.info.changed, false);
+  assert.equal(Object.isFrozen(mutable), false);
+  mutable.xpGranted = 12345; // 호출자 소유 객체는 여전히 수정 가능해야 한다
+  assert.equal(mutable.xpGranted, 12345);
+});
+test('구 재료 ID 잔존 없음(정본 steel/blue_gemstone만)', () => {
+  const src = readFileSync(new URL('../modules/act2_mine_swamp_quests_v1.js', import.meta.url), 'utf8');
+  assert.ok(!/ancient_salt_core|mist_resin|oath_pearl/.test(src));
+  assert.deepEqual([...Q.MATERIAL_IDS], ['steel', 'blue_gemstone']);
 });
 
 const failed = results.filter((r) => !r.pass);

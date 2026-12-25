@@ -7,7 +7,7 @@ const test = (name, fn) => { try { fn(); results.push({ name, pass: true }); } c
 function play(upto = E.STAGES.length) {
   let s = E.createState().state;
   for (const stage of E.STAGES.slice(0, upto)) {
-    const r = E.advanceStage(s, stage.id);
+    const r = E.advanceStage(s, stage.id, `receipt-${stage.id}`);
     assert.equal(r.ok, true, stage.id);
     s = r.state;
   }
@@ -26,7 +26,7 @@ test('전체 진행: 단계별 플래그·해금 누적', () => {
   let s = play(2);
   let sum = E.getSummary(s);
   assert.equal(sum.fatherPurified, false); assert.equal(sum.nextStageId, 'great_hall_father_purify');
-  s = E.advanceStage(s, 'great_hall_father_purify').state;
+  s = E.advanceStage(s, 'great_hall_father_purify', 'receipt-great_hall_father_purify').state;
   sum = E.getSummary(s);
   assert.equal(sum.fatherPurified, true); assert.equal(sum.kingRescued, false);
   s = play(5);
@@ -35,7 +35,7 @@ test('전체 진행: 단계별 플래그·해금 누적', () => {
   assert.ok(sum.unlocks.includes('lord_title'));
 });
 test('결혼식 완료: epilogue_complete·자유 플레이 해금(아직 진입 전)', () => {
-  const r = E.advanceStage(play(5), 'arden_princess_wedding');
+  const r = E.advanceStage(play(5), 'arden_princess_wedding', 'receipt-arden_princess_wedding');
   assert.equal(r.ok, true);
   assert.equal(r.info.epilogueComplete, true);
   assert.equal(r.info.freePlayUnlocked, true);
@@ -67,14 +67,14 @@ test('자유 플레이 조기 진입 거부(남은 단계 안내)', () => {
 });
 test('건너뛰기 거부: 왕 구출/결혼식 선행 불가', () => {
   const s = E.createState().state;
-  const r = E.advanceStage(s, 'rescue_king');
+  const r = E.advanceStage(s, 'rescue_king', 'receipt-rescue_king');
   assert.equal(r.ok, false); assert.equal(r.reason, 'out-of-order');
   assert.equal(r.info.expectedStageId, 'outer_siege'); assert.equal(r.state, s);
-  assert.equal(E.advanceStage(play(4), 'arden_princess_wedding').reason, 'out-of-order');
+  assert.equal(E.advanceStage(play(4), 'arden_princess_wedding', 'receipt-wedding').reason, 'out-of-order');
 });
 test('멱등: 완료 단계·자유 플레이 재전송 무변화·해금 재지급 없음', () => {
   const s = play(3);
-  const again = E.advanceStage(s, 'outer_siege');
+  const again = E.advanceStage(s, 'outer_siege', 'receipt-outer_siege');
   assert.equal(again.ok, true); assert.equal(again.info.changed, false);
   assert.equal(again.state, s); assert.deepEqual(again.info.unlocks, []);
   const free = E.enterFreePlay(play()).state;
@@ -82,7 +82,7 @@ test('멱등: 완료 단계·자유 플레이 재전송 무변화·해금 재지
   assert.equal(againFree.info.changed, false); assert.equal(againFree.state, free);
   assert.deepEqual(againFree.info.activities, []);
   // 자유 플레이 중 과거 단계 재전송도 역행 없이 무변화
-  assert.equal(E.advanceStage(free, 'arden_princess_wedding').state, free);
+  assert.equal(E.advanceStage(free, 'arden_princess_wedding', 'receipt-arden_princess_wedding').state, free);
   assert.equal(E.getSummary(free).mode, 'free_play');
 });
 test('역행/미지 이벤트 거부', () => {
@@ -102,7 +102,7 @@ test('직렬화 복원: 중간/에필로그/자유 플레이 JSON 왕복', () =>
     assert.deepEqual(restored.state, s);
   }
   const restored = E.restoreState(JSON.parse(JSON.stringify(E.snapshotState(play(2)).snapshot))).state;
-  assert.equal(E.advanceStage(restored, 'great_hall_father_purify').ok, true);
+  assert.equal(E.advanceStage(restored, 'great_hall_father_purify', 'receipt-great_hall_father_purify').ok, true);
 });
 test('복원 위조 거부: 모드/인덱스/진입횟수 모순', () => {
   const snap = E.snapshotState(play(2)).snapshot;
@@ -118,15 +118,70 @@ test('복원 위조 거부: 모드/인덱스/진입횟수 모순', () => {
   assert.equal(E.restoreState(null).state, null);
 });
 test('fail-closed·입력 무변형·동결·결정론·순수성', () => {
-  assert.equal(E.advanceStage(null, 'outer_siege').state, null);
+  assert.equal(E.advanceStage(null, 'outer_siege', 'receipt-outer_siege').state, null);
   const evil = {}; Object.defineProperty(evil, 'kind', { enumerable: true, get() { throw new Error('x'); } });
   assert.equal(E.applyEvent(E.createState().state, evil).ok, false);
   const s = E.createState().state;
-  const r = E.advanceStage(s, 'outer_siege');
+  const r = E.advanceStage(s, 'outer_siege', 'receipt-outer_siege');
   assert.equal(s.stageIndex, 0); assert.equal(Object.isFrozen(r.state), true);
   assert.deepEqual(play(), play());
   const src = readFileSync(new URL('../modules/ending_epilogue_state_v1.js', import.meta.url), 'utf8');
   assert.ok(!/Math\.random|\bDate\b|document\.|window\./.test(src));
+});
+
+test('닷 반례: 완료 영수증 없이 단계 ID만으로는 진행/해금 불가', () => {
+  const s = E.createState().state;
+  for (const bad of [undefined, null, '', '  ', 123]) {
+    const r = E.advanceStage(s, 'outer_siege', bad);
+    assert.equal(r.ok, false); assert.equal(r.reason, 'completion-receipt-required');
+    assert.equal(r.state, s);
+  }
+  assert.equal(E.applyEvent(s, { kind: 'advance', stageId: 'outer_siege' }).ok, false);
+});
+test('닷 반례: 영수증 없는 snapshot stageIndex 0→6/mode 위조 복원·자유 플레이 차단', () => {
+  const snap = JSON.parse(JSON.stringify(E.snapshotState(E.createState().state).snapshot));
+  snap.stageIndex = 6; snap.mode = 'epilogue_complete';
+  assert.equal(E.restoreState(snap).ok, false); // completionReceipts=[]와 모순
+  const noReceipts = JSON.parse(JSON.stringify(E.snapshotState(play()).snapshot));
+  delete noReceipts.completionReceipts;
+  assert.equal(E.restoreState(noReceipts).ok, false);
+  const wrongOrder = JSON.parse(JSON.stringify(E.snapshotState(play()).snapshot));
+  wrongOrder.completionReceipts.reverse();
+  assert.equal(E.restoreState(wrongOrder).ok, false);
+  const dup = JSON.parse(JSON.stringify(E.snapshotState(play()).snapshot));
+  dup.completionReceipts[5].receiptId = dup.completionReceipts[0].receiptId;
+  assert.equal(E.restoreState(dup).ok, false);
+  // 위조 state를 직접 넣어도 guard에서 차단돼 자유 플레이 진입 불가
+  const forged = { schema: E.MODULE_ID, version: E.VERSION, stageIndex: 6,
+    mode: 'epilogue_complete', freePlayEntryCount: 0, completionReceipts: [] };
+  const r = E.enterFreePlay(forged);
+  assert.equal(r.ok, false); assert.equal(r.state, null);
+});
+test('완료 영수증 결합: 재사용/교체 차단, 요약·스냅샷에 영수증 보존', () => {
+  const s1 = E.advanceStage(E.createState().state, 'outer_siege', 'receipt-A').state;
+  assert.equal(E.advanceStage(s1, 'courtyard_street_battle', 'receipt-A').reason,
+    'completion-receipt-reused');
+  assert.equal(E.advanceStage(s1, 'outer_siege', 'receipt-B').reason,
+    'completion-receipt-mismatch');
+  assert.deepEqual(E.getSummary(play()).completionReceipts.map((x) => x.stageId),
+    E.STAGES.map((x) => x.id));
+  const restored = E.restoreState(JSON.parse(JSON.stringify(E.snapshotState(play()).snapshot)));
+  assert.equal(restored.ok, true);
+  assert.equal(E.enterFreePlay(restored.state).ok, true);
+});
+test('닷 반례: mutable 입력 state를 실패/멱등 반환이 동결하지 않음', () => {
+  const snap = JSON.parse(JSON.stringify(E.snapshotState(play(2)).snapshot));
+  delete snap.kind;
+  assert.equal(Object.isFrozen(snap), false);
+  const failR = E.advanceStage(snap, 'rescue_king', 'receipt-rescue_king');
+  assert.equal(failR.ok, false); assert.equal(failR.state, snap);
+  assert.equal(Object.isFrozen(snap), false);
+  assert.equal(Object.isFrozen(snap.completionReceipts), false);
+  const idemR = E.advanceStage(snap, 'outer_siege', 'receipt-outer_siege');
+  assert.equal(idemR.ok, true); assert.equal(idemR.info.changed, false);
+  assert.equal(Object.isFrozen(snap), false);
+  snap.stageIndex = 99;
+  assert.equal(snap.stageIndex, 99);
 });
 
 const failed = results.filter((r) => !r.pass);
