@@ -97,6 +97,8 @@ section('D. 충돌 기준표 · 스폰 좌표');
   check('COLLISION.bounds 동결 · 범위', Object.isFrozen(COLLISION) && Object.isFrozen(COLLISION.bounds) && COLLISION.bounds.minX < -30 && COLLISION.bounds.maxX > 30 && COLLISION.bounds.minZ < -25 && COLLISION.bounds.maxZ > 24);
   check('원형 충돌체 17개(건물 7·우물·모닥불·표지판·수레·가로등 6) · 전부 동결', COLLISION.circles.length === 17 && COLLISION.circles.every((c) => Object.isFrozen(c) && c.id && Number.isFinite(c.x) && Number.isFinite(c.z) && c.r > 0));
   check('isBlocked — 광장 가운데는 열림 · 모닥불/우물/건물/경계는 막힘', isBlocked(0, 4.2) === null && isBlocked(1.45, 0.75, 0.2) === 'campfire' && isBlocked(-5.5, 0.8, 0.2) === 'well' && isBlocked(-24, 16) === 'cabin' && isBlocked(100, 0) === 'bounds' && isBlocked(0, 0, 0.1) === null);
+  check('isBlocked — NaN/Infinity 좌표는 invalid 로 막힘', isBlocked(NaN, 0) === 'invalid' && isBlocked(0, Infinity) === 'invalid' && isBlocked(1.5, 1.5, NaN) === 'invalid');
+  check('COLLISION.bounds — 초보 사냥터 스폰(동쪽 x 42 · 북쪽 z -38)까지 포함', COLLISION.bounds.maxX >= 44 && COLLISION.bounds.minZ <= -40 && isBlocked(19.5, -3.6, 0.45) === null && isBlocked(42, 6, 0.45) === null && isBlocked(2.4, -37.5, 0.45) === null);
   check('SPAWNS 4곳 — cabinDoor · squareCenter · forge · fieldExit', ['cabinDoor', 'squareCenter', 'forge', 'fieldExit'].every((k) => SPAWNS[k] && Number.isFinite(SPAWNS[k].x) && Number.isFinite(SPAWNS[k].z) && Number.isFinite(SPAWNS[k].y) && Number.isFinite(SPAWNS[k].yaw)));
   check('SPAWNS.y === getHeight(x,z) (squareCenter 는 광장 자갈 높이 +0.03)', near(SPAWNS.cabinDoor.y, getHeight(SPAWNS.cabinDoor.x, SPAWNS.cabinDoor.z), 1e-9) && near(SPAWNS.forge.y, getHeight(SPAWNS.forge.x, SPAWNS.forge.z), 1e-9) && near(SPAWNS.fieldExit.y, getHeight(SPAWNS.fieldExit.x, SPAWNS.fieldExit.z), 1e-9) && near(SPAWNS.squareCenter.y, getHeight(SPAWNS.squareCenter.x, SPAWNS.squareCenter.z) + 0.03, 1e-9));
   check('모든 스폰 지점이 플레이어 반경 0.35m 로 막히지 않았다', ['cabinDoor', 'squareCenter', 'forge', 'fieldExit'].every((k) => isBlocked(SPAWNS[k].x, SPAWNS[k].z, 0.35) === null), ['cabinDoor', 'squareCenter', 'forge', 'fieldExit'].map((k) => [k, isBlocked(SPAWNS[k].x, SPAWNS[k].z, 0.35)]));
@@ -160,6 +162,9 @@ let stats1 = null;
   const liveBefore = c.context._live.length;
   c.dispose();
   check('dispose — live 자원 배열 비움 · 예외 없음', c.context._live.length === 0 && liveBefore > 100);
+  const timeAfterDispose = c.getState().time;
+  c.update(0.05); c.update(0.05);
+  check('dispose 후 update(dt) 는 no-op — 예외 없음 · 시간 진행 0', c.getState().time === timeAfterDispose && c.context.disposed === true, { before: timeAfterDispose, after: c.getState().time });
 }
 
 /* ═══════════ F. 시드 결정성 ═══════════ */
@@ -206,6 +211,7 @@ section('H. 소스 위생 · 재사용 자산');
   check('절차 PBR 텍스처 12종 존재 — grass dirt cobble stone timber beam log plaster shingle bark fur awning', ['T.grass', 'T.dirt', 'T.cobble', 'T.stone', 'T.timber', 'T.beam', 'T.log', 'T.plaster', 'T.shingle', 'T.bark', 'T.fur', 'T.awning'].every((k) => SRC.includes(k + ' = createPBR')));
   check('원경 구릉(FarHills) · FogExp2 · 분지 rim 구릉', SRC.includes('function buildFarHills') && SRC.includes('FogExp2') && SRC.includes('const rimD = Math.hypot(x, z + 4)'));
   check('3겹 화염 · 불티 · 연기 · 점광 깜빡임 · 창 발광 재질(window/windowB/windowC)', ['addFlameStack', 'addEmbers', 'addSmoke', "win('window'", "pbr('shingle'", 'emissiveMap'].every((s) => SRC.includes(s)));
+  check('외부 카메라 모드(externalCamera) — 옵션 전달 시 궤도 카메라 보간을 건너뛴다', SRC.includes('externalCamera') && SRC.includes('if (externalCamera) return;') && SRC.includes('ctx.disposed'));
   check('모듈 헤더 — 사용법·좌표계·미리보기 안내', SRC.slice(0, 4000).includes('hometown-preview.html') && SRC.slice(0, 4000).includes('getTerrainHeight'));
   check('파일 크기(실코드 100KB+)', statSync(resolve(ROOT, 'src/act1/act1_hometown_darkengine.js')).size > 100 * 1024, statSync(resolve(ROOT, 'src/act1/act1_hometown_darkengine.js')).size);
   check('금지 파일 미참조 — index.html · act1.html · act1_combat.js · viewer-apose.html · manifest.json', !/\b(index\.html|act1\.html|act1_combat\.js|viewer-apose\.html|manifest\.json)\b/.test(SRC.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')));

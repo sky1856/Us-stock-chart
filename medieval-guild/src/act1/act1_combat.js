@@ -302,6 +302,13 @@
     FLASH.phase = 'leaving';
     FLASH.skipped = !!skipped;
     flashCleanup();
+    /* 훅(회상 영상) 경로에서 외부에서 건너뛰기가 들어오면 오버레이도 즉시 정리 */
+    if (FLASH.source === 'hook') {
+      try {
+        var hs = window.ACT1_HOOKS;
+        if (hs && typeof hs.cancelFatherFlashback === 'function') hs.cancelFatherFlashback();
+      } catch (e) { /* noop */ }
+    }
     var box = el('a1Flash');
     if (FLASH.source === 'builtin' && box) { box.classList.remove('is-on'); box.classList.add('is-leaving'); }
     var done = function () {
@@ -414,6 +421,9 @@
 
   function exitCabin() {
     WORLD.exitToOutdoor(player.group);
+    /* 문밖 스폰(SPAWNS.cabinDoor) — 좌표계가 실내(로컬)에서 야외(월드)로 바뀌므로 player.x/z 도 함께 옮긴다 */
+    var sp = WORLD.getOutdoorSpawn ? WORLD.getOutdoorSpawn() : { x: -19.3, z: 16.0, yaw: Math.PI / 2 };
+    player.x = sp.x; player.z = sp.z; player.yaw = sp.yaw;
     A1.mode = 'outdoor';
     A1.doorOpening = false;
     setZone('homestead', '고향 마을 길목', '남서쪽 언덕 — 아버지의 오두막 앞');
@@ -423,6 +433,8 @@
 
   function reenterCabin() {
     WORLD.enterIndoor(player.group);
+    /* 실내 스폰(침대 옆)으로 좌표계도 되돌린다 */
+    player.x = W.cabin.spawn.x; player.z = W.cabin.spawn.z; player.yaw = W.cabin.spawn.yaw;
     A1.mode = 'indoor';
     setZone('cabin', '외진 오두막', '아버지가 남긴 집 — 등불 하나가 켜져 있다');
     A1.updateHud();
@@ -1317,7 +1329,9 @@
     var tx = player.x + Math.sin(camYaw) * camDist;
     var tz = player.z + Math.cos(camYaw) * camDist;
     var ty = WORLD.groundY(tx, tz) + 8.6;
-    camCur.lerp(new T.Vector3(tx, ty, tz), 1 - Math.pow(0.0012, dt));
+    /* 헤드리스 QA(소프트 렌더)는 카메라 추종 지연을 없애 두 레이어(뒤 다크엔진 마을 · 위 r147 아바타)의 포즈가 항상 일치하게 한다 */
+    var camK = navigator.webdriver ? 1 : (1 - Math.pow(0.0012, dt));
+    camCur.lerp(new T.Vector3(tx, ty, tz), camK);
     cam.position.copy(camCur);
     cam.lookAt(player.x, WORLD.groundY(player.x, player.z) + 1.1, player.z);
   }
@@ -1619,6 +1633,7 @@
         return { playerGroundY: Math.round(pg * 1000) / 1000, playerGroupY: Math.round(player.group.position.y * 1000) / 1000, playerBobY: Math.round(b * 1000) / 1000, playerError: Math.round(pErr * 10000) / 10000, mobsMaxError: Math.round(mErr * 10000) / 10000, mobs: list.slice(0, 20) };
       })(),
       terrain: WORLD.terrainInfo ? WORLD.terrainInfo() : null,
+      village: WORLD.villageInfo ? WORLD.villageInfo() : null,
       propSlots: (WORLD.propSlots || []).map(function (p) { return { slotId: p.slotId, type: p.type, label: p.label, source: p.source, glbPath: p.glbPath, tint: p.tint, roughness: p.roughness, metalness: p.metalness, x: p.x, z: p.z, groundY: Math.round(p.groundY * 1000) / 1000, glbError: p.glbError }; }),
       buildingSlots: (WORLD.buildingSlots || []).map(function (b) { return { slotId: b.slotId, label: b.label, source: b.source, glbPath: b.glbPath, targetHeight: b.targetHeight }; }),
       archSlotConfig: CFG.ARCH_SLOTS ? JSON.parse(JSON.stringify(CFG.ARCH_SLOTS)) : null,
@@ -1656,6 +1671,8 @@
     if (A1.mode === 'indoor') { player.x = clamp(x, W.cabin.minX, W.cabin.maxX); player.z = clamp(z, W.cabin.minZ, W.cabin.maxZ); }
   };
   A1.openDoor = function () { WORLD.INDOOR.doorOpen = true; };
+  /* QA·캡처 — 다크엔진 마을을 현재 카메라 포즈로 지금 한 번 갱신 렌더 */
+  A1.forceVillageRender = function () { return WORLD.forceVillageRender ? WORLD.forceVillageRender() : false; };
   A1.setZone = setZone;
   A1.setCamYaw = function (y) { camYaw = y; };
   A1.setCamDist = function (d) { camDist = clamp(d, 7, 16); };

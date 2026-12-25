@@ -181,7 +181,8 @@ export function getHeight(x, z) { return getTerrainHeight(x, z); }
 
 /** 충돌 기준표 — 걸을 수 있는 경계 + 원형 충돌체(건물·우물·모닥불·소품). 반경 r 여유 포함. */
 export const COLLISION = Object.freeze({
-  bounds: Object.freeze({ minX: -36, maxX: 40, minZ: -30, maxZ: 28 }),
+  // 동쪽 초원(x 42 부근)·북쪽 숲길(z -38 부근) 초보 사냥터 스폰까지 걸어 들어갈 수 있도록 경계를 포함한다
+  bounds: Object.freeze({ minX: -36, maxX: 46, minZ: -42, maxZ: 28 }),
   circles: Object.freeze([
     Object.freeze({ id: 'cabin', label: '아버지의 오두막', x: -24.4, z: 16.0, r: 3.5 }),
     Object.freeze({ id: 'tavern', label: '여관 「잿빛 멧돼지」', x: LAYOUT.tavern.x, z: LAYOUT.tavern.z, r: 4.9 }),
@@ -202,8 +203,10 @@ export const COLLISION = Object.freeze({
     Object.freeze({ id: 'lamp5', label: '가로등 6', x: LAYOUT.lamps[5].x, z: LAYOUT.lamps[5].z, r: 0.32 })
   ])
 });
-/** 점(x,z)이 경계 밖이거나 원형 충돌체(반경 r 여유)에 걸리면 해당 id(경계는 'bounds')를 돌린다 */
+/** 점(x,z)이 경계 밖이거나 원형 충돌체(반경 r 여유)에 걸리면 해당 id(경계는 'bounds')를 돌린다.
+ *  NaN·Infinity 등 비유한 좌표는 'invalid' 로 막는다. */
 export function isBlocked(x, z, r = 0) {
+  if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(r)) return 'invalid';
   const b = COLLISION.bounds;
   if (x < b.minX + r || x > b.maxX - r || z < b.minZ + r || z > b.maxZ - r) return 'bounds';
   const cs = COLLISION.circles;
@@ -1132,7 +1135,7 @@ function buildSkyAndLights(ctx) {
   const sun = new THREE.DirectionalLight(0xffc07a, 3.5);
   sun.position.copy(focus).addScaledVector(sunDir, 72);
   sun.target.position.copy(focus);
-  sun.castShadow = true;
+  sun.castShadow = ctx.shadows !== false;
   const isLow = ctx.quality === 'low';
   sun.shadow.mapSize.set(isLow ? 1024 : 2048, isLow ? 1024 : 2048);
   sun.shadow.camera.left = -36; sun.shadow.camera.right = 36;
@@ -3302,6 +3305,12 @@ export function createHometown3D(opts = {}) {
   const reducedMotion = opts.reducedMotion === true;
   const loadGLB = opts.loadGLB !== false && !headless;
   const manualLoop = opts.manualLoop === true || headless;
+  // 게임 카메라 연동 모드 — 궤도 카메라 보간을 건너뛰고, 호출측이 getCamera() 포즈를 직접 맞춰 update(dt) 를 부른다
+  const externalCamera = opts.externalCamera === true;
+  // opts.shadows === false 면 그림자 패스 생략(약한 기기·소프트웨어 렌더 QA용)
+  const shadows = opts.shadows !== false;
+  // opts.renderScale — 내부 해상도 배율(0.25~1, 기본 1). 소프트웨어 렌더 QA·저사양에서 픽셀 부담을 덜고 CSS 로 확대 표시
+  const renderScale = (Number.isFinite(+opts.renderScale) && +opts.renderScale > 0) ? Math.min(1, Math.max(0.25, +opts.renderScale)) : 1;
 
   const registry = [];
   const factory = createPBRFactory(registry);
@@ -3309,7 +3318,7 @@ export function createHometown3D(opts = {}) {
   const M = buildMaterials(T);
 
   const ctx = {
-    headless, quality, reducedMotion, loadGLB, T, M,
+    headless, quality, reducedMotion, loadGLB, externalCamera, shadows, disposed: false, T, M,
     scene: new THREE.Scene(),
     _live: [], flameStacks: [], moteMats: [], lights: [], glowMats: new Map(),
     glbSlots: [], glbStatus: {}, glbMats: new Set(), glbGeos: new Set(), buildings: [],
@@ -3357,16 +3366,19 @@ export function createHometown3D(opts = {}) {
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.36;
-      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.enabled = shadows;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.domElement.className = 'hometown-canvas';
       renderer.domElement.setAttribute('aria-label', '아버지의 오두막과 작은 고향 마을 3D 화면');
       container.appendChild(renderer.domElement);
     } catch (e) { ctx.renderError = String((e && e.message) || e); renderer = null; }
+    // 컨텍스트 생성이 조용히 실패(null 렌더러)한 경우도 오류로 남긴다 — 빈 화면을 '준비 완료'로 보고하지 않는다
+    if (!renderer && !ctx.renderError) ctx.renderError = 'webgl-renderer-unavailable';
   }
   ctx.renderer = renderer;
 
   function updateCamera(dt) {
+    if (externalCamera) return;
     const k = reducedMotion ? 1 : 1 - Math.exp(-dt * 2.8);
     cam.theta += (cam.gTheta - cam.theta) * k;
     cam.phi += (cam.gPhi - cam.phi) * k;
@@ -3392,10 +3404,10 @@ export function createHometown3D(opts = {}) {
     const h = container.clientHeight || window.innerHeight || 720;
     const pr = Math.min(window.devicePixelRatio || 1, opts.pixelRatioCap || 2);
     renderer.setPixelRatio(pr);
-    renderer.setSize(w, h, false);
+    renderer.setSize(Math.max(1, Math.round(w * renderScale)), Math.max(1, Math.round(h * renderScale)), false);
     camera.aspect = w / Math.max(1, h);
     camera.updateProjectionMatrix();
-    ctx.pointScale = h * pr * 0.5 / Math.tan((camera.fov * Math.PI / 180) / 2);
+    ctx.pointScale = (h * renderScale) * pr * 0.5 / Math.tan((camera.fov * Math.PI / 180) / 2);
     for (let i = 0; i < ctx.moteMats.length; i++) ctx.moteMats[i].uniforms.uPixelScale.value = ctx.pointScale;
   }
 
@@ -3404,6 +3416,7 @@ export function createHometown3D(opts = {}) {
   let rafId = 0;
   let last = 0;
   function update(dtRaw) {
+    if (ctx.disposed) return;
     const dt = Math.min(0.05, Math.max(0.0001, dtRaw || 0.016));
     time += dt;
     ctx.timeUniform.value = time;
@@ -3429,6 +3442,7 @@ export function createHometown3D(opts = {}) {
   }
 
   function frame(now) {
+    if (ctx.disposed) return;
     rafId = requestAnimationFrame(frame);
     const dt = last ? (now - last) / 1000 : 0.016;
     last = now;
@@ -3444,19 +3458,24 @@ export function createHometown3D(opts = {}) {
   /* 4) 비동기 준비 — GLB 소품 + 실사 숲(아덴 키트) */
   const ready = (async () => {
     if (headless) return { headless: true, glb: {}, trees: null };
+    // 렌더러 생성 실패(WebGL 컨텍스트 없음)는 빈 화면을 '준비 완료'로 보고하지 않고 거부한다
+    if (!renderer) throw new Error('renderer-unavailable: ' + (ctx.renderError || 'webgl-context-failed'));
     resize();
     update(0.016);
     if (loadGLB) { await loadGlbProps(ctx); }
+    if (ctx.disposed) return { disposed: true, glb: Object.assign({}, ctx.glbStatus), trees: null };
     attachSlotLights(ctx);
     let treeSet = null;
     if (opts.trees !== false) {
       treeSet = await loadArdenTrees(ctx);
       if (!treeSet) buildFallbackTrees(ctx);
     }
+    if (ctx.disposed) return { disposed: true, glb: Object.assign({}, ctx.glbStatus), trees: ctx.treeSource || null };
     resize();
     update(0.016);
     return { glb: Object.assign({}, ctx.glbStatus), trees: ctx.treeSource || null };
   })();
+  ready.catch(() => {}); /* 호출측이 await 하지 않아도 unhandledrejection 소음 0 */
 
   /* 5) 외부 API — 궤도 회전·확대·프리셋 전환 */
   function setPreset(id, o = {}) { return applyPreset(id, o.instant === true); }
@@ -3494,6 +3513,8 @@ export function createHometown3D(opts = {}) {
     };
   }
   function dispose() {
+    if (ctx.disposed) return;
+    ctx.disposed = true;
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     if (!headless) window.removeEventListener('resize', resize);
     if (renderer) {

@@ -13,6 +13,15 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@500;600;700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<!-- 다크엔진 3D 고향 마을(act1_hometown_darkengine.js, Three r169 ES 모듈) 로컬 벤더 importmap — 아래 classic r147 THREE 와 별도 인스턴스로 공존 -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
 <style>
 /* ═══ 1막 전용 스타일 — 흑요석 글래스 × 엔틱 골드 1px (기존 파일 0 수정) ═══ */
 :root{
@@ -28,7 +37,9 @@
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
 html,body{height:100%;overflow:hidden;background:var(--a1-ink);}
 body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user-select:none;user-select:none;}
-#a1Canvas{position:fixed;inset:0;width:100%;height:100%;display:block;}
+#a1Village3D{position:fixed;inset:0;z-index:0;background:#1a120b;pointer-events:none;overflow:hidden;}
+#a1Village3D canvas{display:block;width:100%;height:100%;}
+#a1Canvas{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:1;}
 .a1-hidden{display:none !important;}
 .a1-sr{position:absolute !important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;opacity:0;pointer-events:none;}
 
@@ -169,6 +180,18 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
 .a1-flash-bar{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(255,255,255,.07);pointer-events:none;}
 .a1-flash-bar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#b9862f,#f6d68f);box-shadow:0 0 10px rgba(246,190,110,.55);}
 
+/* ── 아버지의 회상 시네마 영상 오버레이(21:9 · 뮤즈 제공) — ended/Skip → ~0.5s 페이드아웃 → 유품 팝업 ── */
+#a1FlashVideo{position:fixed;inset:0;z-index:57;background:#000;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .42s ease;overflow:hidden;}
+#a1FlashVideo.is-on{opacity:1;}
+#a1FlashVideo.is-leaving{opacity:0;pointer-events:none;transition:opacity .5s ease;}
+#a1FlashVideo.a1-hidden{display:none !important;}
+#a1FlashVideoEl{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;}
+.a1-fv-vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(120% 100% at 50% 50%,rgba(0,0,0,0) 55%,rgba(0,0,0,.5) 100%);}
+.a1-fv-bars{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.72) 0%,rgba(0,0,0,0) 12%,rgba(0,0,0,0) 88%,rgba(0,0,0,.72) 100%);}
+#a1FlashVideo .a1-flash-skip{position:absolute;z-index:4;}
+#a1FlashVideo .a1-flash-bar{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(255,255,255,.07);pointer-events:none;}
+#a1FlashVideo .a1-flash-bar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#b9862f,#f6d68f);box-shadow:0 0 10px rgba(246,190,110,.55);}
+
 /* ── 유품 팝업(1막 최고 화면) ── */
 #a1ItemPop{position:fixed;inset:0;z-index:55;display:flex;align-items:center;justify-content:center;background:rgba(5,4,3,.62);}
 .a1-item-card{width:min(400px,calc(100vw - 48px));padding:22px 24px 20px;text-align:center;animation:a1pop .34s cubic-bezier(.2,1.4,.4,1);}
@@ -272,6 +295,7 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
 </style>
 </head>
 <body>
+<div id="a1Village3D" aria-hidden="true"></div>
 <canvas id="a1Canvas"></canvas>
 <div id="a1SafeProbe" aria-hidden="true" style="position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);"></div>
 
@@ -348,6 +372,16 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
   <div class="a1-flash-bar" aria-hidden="true"><i id="a1FlashBar"></i></div>
 </div>
 
+<!-- 아버지의 회상 — 시네마 영상(21:9 · 20초 · assets/video/father-flashback.mp4). ACT1_HOOKS.playFatherFlashback 이 재생하고
+     ended 또는 Skip(Esc·Space·Enter) → ~0.5s 페이드아웃 → done() → Lv 1 유품 팝업. 로드·재생 실패 시 내장 1.5초 정적 연출로 폴백. -->
+<div id="a1FlashVideo" class="a1-hidden" role="dialog" aria-modal="true" aria-label="아버지의 회상 영상">
+  <video id="a1FlashVideoEl" playsinline webkit-playsinline preload="none" disablepictureinpicture></video>
+  <div class="a1-fv-vignette" aria-hidden="true"></div>
+  <div class="a1-fv-bars" aria-hidden="true"></div>
+  <button type="button" id="a1FlashVideoSkip" class="a1-flash-skip" aria-label="회상 건너뛰기">Skip <span aria-hidden="true">›</span></button>
+  <div class="a1-flash-bar" aria-hidden="true"><i id="a1FlashVideoBar"></i></div>
+</div>
+
 <div id="a1ItemPop" class="a1-hidden">
   <div class="a1-item-card a1-glass">
     <div class="rarity"><span class="lv">Lv 1</span> 아버지의 유품</div>
@@ -386,10 +420,146 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
 <script src="./vendor/viewer-apose/three.min.js?v=1"></script>
 <script src="./vendor/viewer-apose/GLTFLoader.r147.js?v=1"></script>
 <script>
-/* 아버지의 유품 회상 컷신 훅 — 3D 컷신 모듈이 window.ACT1_HOOKS.playFatherFlashback(done) 을 등록하면
- * 상자 열림 시 그 컷신을 먼저 재생하고, done()/Promise 완료 후 Lv 1 아버지의 유품 팝업을 띄운다.
- * 아무 모듈도 등록하지 않으면 내장 1.5초 정적 연출(아버지는 옛날 전설의 기사였다.) 후 팝업. 영상 파일 요청 0. */
+/* 아버지의 유품 회상 훅 — 프로미스/콜백 done 계약.
+ * 이제는 시네마 영상(assets/video/father-flashback.mp4 · 21:9 · 20초)을 먼저 재생한다:
+ *   ended 또는 Skip(버튼 · Esc/Space/Enter) → ~0.5s 페이드아웃 → done()/resolve → Lv 1 아버지의 유품 팝업.
+ *   소리 있는 재생이 막히면 음소거로 1회 재시도, 로드/재생 실패·9초 무반응이면 Promise reject → 전투 모듈이 내장 1.5초 정적 연출로 폴백. */
 window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null };
+(function () {
+  var VIDEO_SRC = './assets/video/father-flashback.mp4';
+  var overlay = null, video = null, skipBtn = null, barEl = null;
+  var st = { active: false, settled: false, resolve: null, reject: null, timers: [], handlers: null, onKey: null };
+
+  function $id(id) { return document.getElementById(id); }
+  function clearTimers() { for (var i = 0; i < st.timers.length; i++) clearTimeout(st.timers[i]); st.timers = []; }
+  function removeListeners() {
+    if (st.onKey) { window.removeEventListener('keydown', st.onKey, true); st.onKey = null; }
+    var h = st.handlers;
+    if (h && video) {
+      video.removeEventListener('ended', h.onEnded);
+      video.removeEventListener('error', h.onErr);
+      video.removeEventListener('timeupdate', h.onTime);
+      video.removeEventListener('playing', h.onPlaying);
+    }
+    if (h && skipBtn) skipBtn.removeEventListener('click', h.onSkip);
+    st.handlers = null;
+  }
+  function hide(instant) {
+    if (!overlay) return;
+    if (instant) { overlay.classList.add('a1-hidden'); overlay.classList.remove('is-on', 'is-leaving'); return; }
+    overlay.classList.remove('is-on'); overlay.classList.add('is-leaving');
+    st.timers.push(setTimeout(function () { overlay.classList.add('a1-hidden'); overlay.classList.remove('is-leaving'); }, 520));
+  }
+  function prefersReduced() {
+    try { return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
+  }
+  function finish(skipped) {
+    if (st.settled) return;
+    st.settled = true;
+    var res = st.resolve; st.resolve = null; st.reject = null;
+    clearTimers(); removeListeners();
+    if (video) { try { video.pause(); } catch (e) {} }
+    st.active = false;
+    var reduced = prefersReduced();
+    hide(reduced);
+    if (reduced) {
+      /* prefers-reduced-motion — 페이드 없이 즉시 완료 */
+      if (typeof res === 'function') res({ skipped: !!skipped });
+    } else {
+      /* ~0.5s 페이드아웃이 끝난 뒤에 done()/resolve → 유품 팝업이 깔끔하게 나타난다 */
+      st.timers.push(setTimeout(function () { if (typeof res === 'function') res({ skipped: !!skipped }); }, 520));
+    }
+  }
+  function fail(err) {
+    if (st.settled) return;
+    st.settled = true;
+    var rej = st.reject; st.resolve = null; st.reject = null;
+    clearTimers(); removeListeners();
+    if (video) { try { video.pause(); } catch (e) {} }
+    st.active = false;
+    hide(true);
+    if (typeof rej === 'function') rej(err || new Error('flashback-video-unavailable'));
+  }
+  function ensureDom() {
+    if (overlay) return true;
+    overlay = $id('a1FlashVideo'); video = $id('a1FlashVideoEl'); skipBtn = $id('a1FlashVideoSkip'); barEl = $id('a1FlashVideoBar');
+    return !!(overlay && video && skipBtn);
+  }
+
+  function playFatherFlashback(done, info) {
+    if (!ensureDom()) return Promise.reject(new Error('flashback-overlay-missing'));
+    if (st.active) finish(true);
+    /* 이전 재생의 잔여 타이머·리스너 정리 */
+    clearTimers(); removeListeners();
+    st.settled = false; st.active = true;
+    var promise = new Promise(function (resolve, reject) { st.resolve = resolve; st.reject = reject; });
+
+    video.muted = false; video.volume = 1;
+    if (!video.getAttribute('src')) video.setAttribute('src', VIDEO_SRC);
+    try { video.currentTime = 0; } catch (e) {}
+    if (barEl) barEl.style.width = '0%';
+    overlay.classList.remove('a1-hidden', 'is-leaving');
+    requestAnimationFrame(function () { if (st.active && !st.settled) overlay.classList.add('is-on'); });
+    st.timers.push(setTimeout(function () { if (st.active && !st.settled) overlay.classList.add('is-on'); }, 40));
+
+    var started = false;
+    var h = {
+      onEnded: function () { finish(false); },
+      onErr: function () { fail(new Error('flashback-video-error')); },
+      onSkip: function (e) { if (e) { e.preventDefault(); e.stopPropagation(); } finish(true); },
+      onTime: function () { if (barEl && video.duration > 0) barEl.style.width = Math.max(0, Math.min(100, video.currentTime / video.duration * 100)).toFixed(1) + '%'; },
+      onPlaying: function () { started = true; }
+    };
+    st.handlers = h;
+    video.addEventListener('ended', h.onEnded);
+    video.addEventListener('error', h.onErr);
+    video.addEventListener('timeupdate', h.onTime);
+    video.addEventListener('playing', h.onPlaying, { once: true });
+    skipBtn.addEventListener('click', h.onSkip);
+    st.onKey = function (e) {
+      var k = e.key;
+      if (k === 'Escape' || k === 'Esc' || k === ' ' || k === 'Spacebar' || k === 'Enter') { e.preventDefault(); e.stopPropagation(); h.onSkip(); }
+    };
+    window.addEventListener('keydown', st.onKey, true);
+
+    /* 재생이 시작되지 않는 정지(네트워크·코덱) 가드 — 9초 안에 'playing' 이 없으면 내장 연출로 폴백 */
+    st.timers.push(setTimeout(function () { if (!started && st.active && !st.settled) fail(new Error('flashback-video-timeout')); }, 9000));
+
+    try {
+      var p = video.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(function () {
+          if (st.settled || !st.active) return;
+          /* 브라우저가 소리 있는 자동 재생을 막으면 음소거로 1회 시도 */
+          video.muted = true;
+          try {
+            var p2 = video.play();
+            if (p2 && typeof p2.catch === 'function') p2.catch(function () { fail(new Error('flashback-video-blocked')); });
+          } catch (e2) { fail(new Error('flashback-video-blocked')); }
+        });
+      }
+    } catch (e) { fail(new Error('flashback-video-play-threw')); }
+
+    /* 콜백형(hook(done, info)) 호출자도 함께 완료되게 — finishHook 이 중복 호출되어도 1회만 처리된다 */
+    promise.then(function () { if (typeof done === 'function') { try { done(); } catch (e) {} } }, function () {});
+    return promise;
+  }
+
+  /* 전투 모듈의 finishFlashback 이 훅 경로에서도 오버레이를 즉시 정리할 수 있게 */
+  function cancelFatherFlashback() {
+    if (!st.active) return;
+    st.settled = true; st.resolve = null; st.reject = null;
+    clearTimers(); removeListeners();
+    if (video) { try { video.pause(); } catch (e) {} }
+    st.active = false;
+    hide(true);
+  }
+
+  window.ACT1_HOOKS = window.ACT1_HOOKS || {};
+  window.ACT1_HOOKS.playFatherFlashback = playFatherFlashback;
+  window.ACT1_HOOKS.cancelFatherFlashback = cancelFatherFlashback;
+  window.ACT1_HOOKS.flashbackVideoSrc = VIDEO_SRC;
+})();
 </script>
 <script src="./src/act1/act1_config.js?v=2"></script>
 <script src="./src/act1/act1_world.js?v=2"></script>
