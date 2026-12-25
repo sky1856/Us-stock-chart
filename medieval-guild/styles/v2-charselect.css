@@ -1,0 +1,230 @@
+/* v2-charselect.css — 《꺼져가는 등불의 순례》 v2 첫 화면 2단계 (PR #702 확정 노을 절벽 화면 복원)
+ *  1단계 group : 🌅 노을 절벽 UE5 4직업 단체 키아트(1344×756) + 실시간 2.5D(지팡이 불꽃·불씨 입자·안개·호흡) + 직업 4명 투명 히트박스
+ *  2단계 detail: 선택한 모험자 상세 — 중앙 대형 아치 일러스트(노을 절벽 경갑 UE5 8종 = 4직업 × ♂/♀) · 직업 레일 · 아버지의 유품 · 시작하기
+ *  기준: PR #702 `styles/charselect.css` 의 확정 스타일을 v2 셸(#app 내부 absolute)에 맞춰 옮기고, 유품 미리보기·파티 규칙 한 줄만 더했다. */
+.cs-root{position:absolute; inset:0; z-index:40; overflow:hidden; background:#05070c; color:#e9dcc0; font-family:'Noto Serif KR','Nanum Myeongjo',Georgia,serif; user-select:none; -webkit-user-select:none; touch-action:manipulation; -webkit-tap-highlight-color:transparent;}
+.cs-root[hidden]{display:none;}
+.cs-canvas{position:absolute; inset:0; width:100%; height:100%; display:block;}
+.cs-canvas-fx{pointer-events:none; z-index:5;}
+/* 상단 바 — 노치·다이나믹 아일랜드 safe-area(좌/우/상)를 피한다. 테두리·박스 없이 제목만 떠 있는 무프레임 앤틱골드 세리프 */
+.cs-top{position:absolute; left:0; right:0; top:0; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:calc(12px + env(safe-area-inset-top,0px)) calc(20px + env(safe-area-inset-right,0px)) 12px calc(20px + env(safe-area-inset-left,0px)); z-index:6; background:linear-gradient(180deg, rgba(4,6,12,.66), rgba(4,6,12,0)); pointer-events:none;}
+.cs-top > *{pointer-events:auto;}
+.cs-top-left{display:flex; align-items:center; gap:14px; min-width:0;}
+.cs-title-wrap{display:flex; flex-direction:column; min-width:0; padding-left:1px;}
+.cs-kicker{margin:0 0 2px; font:600 10px 'Noto Sans KR',sans-serif; letter-spacing:.26em; color:#c9a25a; text-shadow:0 1px 4px rgba(0,0,0,.85); white-space:nowrap;}
+.cs-title{margin:0; font:800 clamp(16px,2.3vw,24px)/1.12 'Noto Serif KR','Nanum Myeongjo',Georgia,serif; letter-spacing:.14em; color:#f6d68f;
+  background:linear-gradient(180deg,#fff3d4 0%,#f0c878 46%,#c8933c 100%); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+  filter:drop-shadow(0 1px 0 rgba(0,0,0,.78)) drop-shadow(0 0 16px rgba(246,190,110,.38)); white-space:nowrap;}
+.cs-back{white-space:nowrap; flex:0 0 auto; border-color:#c9a25a; background:rgba(30,18,10,.82);}
+.cs-back:focus-visible{outline:2px solid #e0b354; outline-offset:2px;}
+.cs-link{background:rgba(12,14,22,.72); color:#e8d2a0; border:1px solid #6a5a3a; border-radius:4px; padding:6px 12px; font:600 12px 'Noto Sans KR',sans-serif; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; transition:border-color .16s, color .16s;}
+.cs-link:hover{border-color:#e0b354; color:#ffe6b0;}
+.cs-link > *{pointer-events:none;}
+
+/* ── 2단계 상세: 좌측 직업 4종 · 중앙 대형 일러스트 · 우측 성별 토글/이름/유품/시작하기 ── */
+/* 3열 그리드 — 사방 safe-area(노치·홈 인디케이터)를 padding에 더한다 */
+.cs-select{position:absolute; inset:0; z-index:4; display:grid; grid-template-columns:minmax(150px,218px) minmax(0,1fr) minmax(212px,312px); grid-template-rows:minmax(0,1fr); align-items:stretch; gap:clamp(8px,1.4vw,22px); padding:calc(clamp(46px,7vh,64px) + env(safe-area-inset-top,0px)) calc(clamp(12px,2vw,28px) + env(safe-area-inset-right,0px)) calc(clamp(10px,2vh,20px) + env(safe-area-inset-bottom,0px)) calc(clamp(12px,2vw,28px) + env(safe-area-inset-left,0px)); transition:opacity .34s ease, transform .44s cubic-bezier(.2,.7,.2,1), visibility 0s linear 0s; will-change:opacity, transform;}
+.cs-select[hidden]{display:none;}
+/* 1단계(단체 화면)에서는 2단계 상세를 오른쪽에서 밀려 들어오도록 숨긴다 */
+.cs-root[data-stage="group"] .cs-select{opacity:0; visibility:hidden; pointer-events:none; transform:translateX(3%) scale(.985); transition:opacity .26s ease, transform .3s ease, visibility 0s linear .3s;}
+
+/* 직업 레일 */
+.cs-rail{align-self:center; display:flex; flex-direction:column; gap:clamp(6px,1.1vh,12px); min-height:0; min-width:0;}
+.cs-rail-cap{font:700 10px 'Noto Sans KR',sans-serif; letter-spacing:.32em; color:#b79866; margin:0 0 2px 3px; text-transform:uppercase;}
+.cs-class{display:flex; align-items:center; gap:clamp(7px,0.9vw,12px); width:100%; padding:clamp(8px,1.5vh,14px) clamp(8px,0.9vw,13px); border:1px solid rgba(122,100,62,.55); border-radius:6px; background:linear-gradient(180deg, rgba(24,19,15,.86), rgba(10,9,8,.9)); color:#d9c398; cursor:pointer; text-align:left; touch-action:manipulation; -webkit-tap-highlight-color:transparent; box-shadow:inset 0 1px 0 rgba(255,220,160,.05), 0 4px 14px rgba(0,0,0,.35); transition:border-color .18s ease, background .18s ease, transform .18s ease, box-shadow .18s ease, color .18s ease;}
+.cs-class > *{pointer-events:none;}
+.cs-class:hover{border-color:#c9a25a; color:#ffe6b0; transform:translateX(2px);}
+.cs-class:active{transform:translateX(2px) translateY(1px);}
+.cs-class.is-on{border-color:#e0b354; background:linear-gradient(100deg, rgba(128,54,18,.94), rgba(52,24,10,.94) 62%, rgba(18,12,8,.92)); color:#fff0d0; box-shadow:0 0 22px rgba(255,130,40,.26), inset 0 1px 0 rgba(255,220,170,.25), inset 0 0 0 1px rgba(255,200,120,.12); transform:translateX(4px);}
+.cs-class-ico{flex:0 0 auto; width:1.5em; text-align:center; font-size:clamp(16px,2.1vh,22px); line-height:1; filter:drop-shadow(0 0 6px rgba(255,150,60,.35));}
+.cs-class-body{display:flex; flex-direction:column; min-width:0;}
+.cs-class-body b{font:800 clamp(13px,1.75vh,17px) 'Noto Serif KR',serif; letter-spacing:.06em; white-space:nowrap;}
+.cs-class-body small{font:500 clamp(9px,1.15vh,11px) 'Noto Sans KR',sans-serif; color:#a8946f; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.cs-class.is-on .cs-class-body small{color:#e6c690;}
+
+/* 중앙 대형 캐릭터 스테이지 */
+.cs-stage{position:relative; min-width:0; min-height:0; display:flex; align-items:center; justify-content:center; pointer-events:none;}
+.cs-hero-arch{position:relative; height:min(100%,820px); aspect-ratio:9 / 16; max-width:100%; border-radius:50% 50% 8px 8px / 20% 20% 8px 8px; overflow:hidden; border:1px solid rgba(201,164,76,.55); background:#0a0908; box-shadow:0 0 0 1px #0a0705, 0 0 48px rgba(255,140,50,.22), 0 26px 60px rgba(0,0,0,.75); isolation:isolate;}
+.cs-hero-arch::after{content:''; position:absolute; inset:0; pointer-events:none; border-radius:inherit; box-shadow:inset 0 0 64px rgba(0,0,0,.55), inset 0 -44px 54px rgba(5,4,4,.5);}
+.cs-hero-breath{position:absolute; inset:0; animation:cs-breathe 5.2s ease-in-out infinite; will-change:transform;}
+.cs-hero-img{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 18%; display:block; opacity:0; transform:scale(1.045); transition:opacity .5s ease, transform .7s cubic-bezier(.2,.7,.2,1); pointer-events:none; user-select:none; -webkit-user-drag:none;}
+.cs-hero-img.is-on{opacity:1; transform:scale(1);}
+/* 초기 화면 신규 일러스트 실패·지연 시에만 보이는 기존 sprite 대체 이미지 */
+.cs-hero-fallback{object-fit:contain; object-position:50% 100%;}
+/* 화로 림라이트 — 아래·옆에서 번지는 따뜻한 빛의 미세한 깜빡임 */
+.cs-hero-rim{position:absolute; inset:0; pointer-events:none; mix-blend-mode:screen; background:
+  radial-gradient(ellipse 88% 58% at 50% 108%, rgba(255,150,60,.56), rgba(255,110,30,.16) 46%, rgba(255,110,30,0) 72%),
+  radial-gradient(ellipse 42% 56% at 102% 62%, rgba(255,124,44,.30), rgba(255,124,44,0) 70%),
+  radial-gradient(ellipse 42% 56% at -2% 70%, rgba(255,132,50,.22), rgba(255,132,50,0) 70%);
+  opacity:.85; animation:cs-rim 3.8s ease-in-out infinite;}
+@keyframes cs-rim{0%,100%{opacity:.7; filter:brightness(.94);} 22%{opacity:.98; filter:brightness(1.08);} 47%{opacity:.76; filter:brightness(.98);} 71%{opacity:1; filter:brightness(1.12);}}
+@keyframes cs-breathe{0%,100%{transform:translateY(0) scale(1);} 50%{transform:translateY(-5px) scale(1.012);}}
+.cs-hero-plate{position:absolute; left:50%; bottom:clamp(8px,2vh,18px); transform:translateX(-50%); display:flex; align-items:center; gap:8px; padding:clamp(4px,0.8vh,7px) clamp(10px,1.2vw,16px); border:1px solid rgba(224,179,84,.72); border-radius:4px; background:linear-gradient(180deg, rgba(22,14,8,.84), rgba(8,6,5,.86)); box-shadow:0 6px 18px rgba(0,0,0,.6), 0 0 18px rgba(255,140,50,.2); white-space:nowrap; z-index:2;}
+.cs-hero-plate b{font:800 clamp(12px,1.7vh,16px) 'Noto Serif KR',serif; color:#ffe2a8; letter-spacing:.08em;}
+.cs-hero-plate i{font:600 clamp(10px,1.3vh,12px) 'Noto Sans KR',sans-serif; font-style:normal; color:#c9ad7e; padding-left:8px; border-left:1px solid rgba(201,164,76,.4);}
+
+/* 우측 패널 — 유품 미리보기 · 성별 토글 · 이름 · 시작하기 */
+.cs-panel{align-self:center; position:relative; z-index:5; display:flex; flex-direction:column; gap:clamp(7px,1.25vh,13px); padding:clamp(12px,2vh,20px) clamp(12px,1.3vw,18px); border:1px solid rgba(122,100,62,.62); border-radius:8px; background:linear-gradient(180deg, rgba(19,16,13,.9), rgba(8,7,7,.93)); box-shadow:0 12px 34px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,220,160,.08);}
+.cs-hero-name{font-weight:800; font-size:clamp(14px,1.9vh,19px); line-height:1.25; color:#ffe2a8; letter-spacing:.02em; text-shadow:0 0 14px rgba(240,160,60,.3);}
+.cs-hero-desc{font:500 clamp(10.5px,1.4vh,12.5px)/1.55 'Noto Sans KR',sans-serif; color:#b9a888; min-height:2.8em;}
+/* 아버지의 유품 — 시작 무기 미리보기 (0단계 낡은 유품 → 5단계 아버지의 완성 · 판매 불가) */
+.cs-heirloom{position:relative; padding:clamp(6px,1vh,10px) clamp(8px,0.9vw,12px) clamp(6px,1vh,10px) clamp(11px,1vw,14px); border-radius:5px; border:1px solid rgba(201,164,76,.42); background:linear-gradient(100deg, rgba(58,36,14,.62), rgba(20,14,10,.72) 62%); box-shadow:inset 0 1px 0 rgba(255,220,160,.08);}
+.cs-heirloom::before{content:''; position:absolute; left:0; top:6px; bottom:6px; width:2px; border-radius:2px; background:linear-gradient(180deg,#f6d68f,#b9862f); box-shadow:0 0 10px rgba(246,190,110,.55);}
+.cs-heirloom-cap{display:flex; align-items:baseline; gap:6px; font:700 clamp(9.5px,1.2vh,11px) 'Noto Sans KR',sans-serif; letter-spacing:.16em; color:#e0b354;}
+.cs-heirloom-cap span{font-weight:500; letter-spacing:.06em; color:#a8946f;}
+.cs-heirloom-name{margin-top:2px; font:800 clamp(12.5px,1.65vh,16px) 'Noto Serif KR',serif; color:#ffe9bd; letter-spacing:.04em; text-shadow:0 0 12px rgba(240,160,60,.28);}
+.cs-heirloom-note{margin-top:2px; font:500 clamp(9px,1.15vh,10.5px)/1.4 'Noto Sans KR',sans-serif; color:#a8946f; word-break:keep-all;}
+.cs-gender{display:flex; align-items:center; gap:6px;}
+.cs-gender-cap{font:700 10px 'Noto Sans KR',sans-serif; letter-spacing:.22em; color:#b79866; margin-right:2px; white-space:nowrap;}
+.cs-gbtn{flex:1; min-width:0; padding:clamp(7px,1.2vh,10px) 6px; border-radius:6px; border:1px solid rgba(122,100,62,.6); background:linear-gradient(180deg, rgba(28,22,17,.92), rgba(12,10,8,.92)); color:#cbb389; font:700 clamp(11px,1.5vh,14px) 'Noto Sans KR',sans-serif; white-space:nowrap; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; transition:border-color .16s ease, background .16s ease, color .16s ease, box-shadow .16s ease;}
+.cs-gbtn:hover{border-color:#c9a25a; color:#ffe6b0;}
+.cs-gbtn.is-on{border-color:#e0b354; background:linear-gradient(180deg,#8a3a1a,#3a1408); color:#fff0d0; box-shadow:0 0 16px rgba(255,130,40,.3), inset 0 1px 0 rgba(255,220,170,.25);}
+.cs-name-lbl{display:flex; flex-direction:column; gap:5px; font:600 11px 'Noto Sans KR',sans-serif; color:#d0b98a;}
+.cs-name-lbl input{width:100%; min-width:0; padding:clamp(7px,1.1vh,10px) 10px; border-radius:4px; border:1px solid #6a5a3a; background:#0c0c12; color:#ffe9c0; font:700 clamp(13px,1.7vh,15px) 'Noto Serif KR',serif; outline:none; box-sizing:border-box;}
+.cs-name-lbl input:focus{border-color:#e0b354; box-shadow:0 0 0 2px rgba(224,179,84,.2);}
+.cs-start{width:100%; padding:clamp(11px,1.9vh,16px) 18px; border-radius:6px; border:2px solid #e0b354; background:radial-gradient(circle at 38% 28%, #b8481e, #5a1c0c 52%, #2a0c04); color:#fff0d0; font:800 clamp(15px,2.1vh,18px) 'Noto Serif KR',serif; letter-spacing:.08em; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; box-shadow:0 0 22px rgba(255,130,40,.32), inset 0 1px 0 rgba(255,220,170,.25); transition:box-shadow .16s ease, transform .12s ease;}
+.cs-start > *{pointer-events:none;}
+.cs-start:hover{box-shadow:0 0 30px rgba(255,140,50,.48), inset 0 1px 0 rgba(255,220,170,.3);}
+.cs-start:active{transform:translateY(1px);}
+/* 4직업 중복 ZERO — 선택한 직업을 뺀 나머지 3직업이 고정 순서로 합류 */
+.cs-party-line{display:flex; align-items:center; justify-content:center; gap:5px; flex-wrap:wrap; margin:0; font:500 clamp(9px,1.15vh,10.5px) 'Noto Sans KR',sans-serif; color:#b9a888; letter-spacing:.02em;}
+.cs-party-line b{color:#e0b354; font-weight:700; letter-spacing:.12em;}
+.cs-party-line .cs-pl-chip{display:inline-flex; align-items:center; gap:3px; padding:1px 6px; border-radius:999px; border:1px solid rgba(201,164,76,.34); background:rgba(10,9,12,.6); color:#f0e0c0; white-space:nowrap;}
+.cs-party-line .cs-pl-chip i{font-style:normal;}
+
+/* ══ 1단계 — 4직업 단체 첫 화면(노을 절벽 UE5 키아트 · 용량 0MB GPU 2.5D 연출) ══ */
+.cs-root[data-stage="group"] .cs-canvas{visibility:hidden;} /* 모닥불 캔버스는 2단계 배경 전용 */
+/* inert 컨테이너는 포인터도 통과시키지 않는다(inert 미지원 구형 브라우저 안전망) */
+.cs-group[inert], .cs-select[inert]{pointer-events:none;}
+.cs-group{position:absolute; inset:0; z-index:3; overflow:hidden; background:#0a0806; opacity:1; transform:none; transition:opacity .34s ease, transform .44s cubic-bezier(.2,.7,.2,1), visibility 0s linear 0s; will-change:opacity, transform;}
+/* 2단계로 넘어갈 때 단체 화면은 살짝 물러나며 페이드 아웃 */
+.cs-root[data-stage="detail"] .cs-group{opacity:0; pointer-events:none; visibility:hidden; transform:scale(1.035); transition:opacity .34s ease, transform .44s ease, visibility 0s linear .44s;}
+/* 좌우 여백(데스크톱 세로 여백·모바일 가로 좌우)을 같은 키아트 블러 배경으로 채우는 시네마틱 백드롭 */
+.cs-g-bg{position:absolute; inset:-4%; width:108%; height:108%; object-fit:cover; object-position:50% 40%; filter:blur(26px) brightness(.46) saturate(1.08); transform:scale(1.06); pointer-events:none; user-select:none;}
+/* 16:9 키아트 프레임 — JS(layoutGroup)가 화면에 맞춰 정확한 픽셀 크기·좌표를 잡는다. 히트박스·불꽃·안개·입자 모두 이 프레임 안 % 좌표 */
+.cs-g-art{position:absolute; left:0; top:0; width:100%; height:100%; transform-origin:50% 58%; animation:cs-g-breathe 15s ease-in-out infinite alternate; will-change:transform;}
+@keyframes cs-g-breathe{from{transform:scale(1);} to{transform:scale(1.015);}}
+.cs-g-img{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; pointer-events:none; user-select:none; -webkit-user-drag:none;}
+/* 천천히 흐르는 구름 안개 — CSS 그라디언트 두 겹(하늘·지면 부근)이 서로 반대 방향으로 표류 */
+.cs-g-mist{position:absolute; pointer-events:none; mix-blend-mode:screen; filter:blur(18px); background-repeat:no-repeat; will-change:transform;}
+.cs-g-mist--sky{left:-15%; top:24%; width:130%; height:36%; opacity:.55; z-index:1; background:
+  radial-gradient(ellipse 30% 40% at 18% 56%, rgba(255,226,190,.34), rgba(255,226,190,0) 70%),
+  radial-gradient(ellipse 26% 36% at 55% 44%, rgba(255,214,170,.28), rgba(255,214,170,0) 70%),
+  radial-gradient(ellipse 24% 34% at 86% 60%, rgba(255,230,200,.26), rgba(255,230,200,0) 70%);
+  animation:cs-g-drift-a 46s ease-in-out infinite alternate;}
+.cs-g-mist--low{left:-15%; top:55%; width:130%; height:40%; opacity:.42; z-index:1; background:
+  radial-gradient(ellipse 28% 42% at 16% 60%, rgba(255,220,180,.30), rgba(255,220,180,0) 72%),
+  radial-gradient(ellipse 34% 46% at 52% 66%, rgba(240,220,196,.26), rgba(240,220,196,0) 72%),
+  radial-gradient(ellipse 26% 40% at 88% 58%, rgba(255,214,160,.30), rgba(255,214,160,0) 72%);
+  animation:cs-g-drift-b 58s ease-in-out infinite alternate;}
+@keyframes cs-g-drift-a{from{transform:translate3d(-3.2%,0,0) scaleX(1);} to{transform:translate3d(3.2%,-1.2%,0) scaleX(1.06);}}
+@keyframes cs-g-drift-b{from{transform:translate3d(2.6%,0,0);} to{transform:translate3d(-2.8%,1%,0);}}
+/* 마법사 지팡이 끝 불꽃 — additive(가산) 광휘가 불규칙하게 일렁인다. 중심 = 키아트 (33.05%, 12.8%) */
+.cs-g-flame{position:absolute; left:33.05%; top:12.8%; width:11%; aspect-ratio:1 / 1; transform:translate(-50%,-50%); z-index:2; pointer-events:none; mix-blend-mode:screen; border-radius:50%;
+  background:
+    radial-gradient(ellipse 13% 19% at 50% 50%, rgba(255,246,214,.96), rgba(255,208,118,.62) 46%, rgba(255,150,60,0) 78%),
+    radial-gradient(ellipse 34% 38% at 50% 52%, rgba(255,176,78,.44), rgba(255,124,42,.14) 54%, rgba(255,124,42,0) 74%),
+    radial-gradient(ellipse 100% 100% at 50% 54%, rgba(255,140,60,.17), rgba(255,140,60,0) 70%);
+  filter:blur(2.5px) saturate(1.12); opacity:.9; animation:cs-g-flame 2.4s ease-in-out infinite; will-change:transform, opacity;}
+@keyframes cs-g-flame{
+  0%,100%{opacity:.8; transform:translate(-50%,-50%) scale(.94) rotate(-1.4deg);}
+  22%{opacity:1; transform:translate(-51.5%,-52.5%) scale(1.07) rotate(1.6deg);}
+  46%{opacity:.86; transform:translate(-50%,-51%) scale(.97) rotate(-.8deg);}
+  70%{opacity:1; transform:translate(-48.4%,-53.5%) scale(1.1) rotate(2.1deg);}
+  86%{opacity:.88; transform:translate(-50.6%,-51.6%) scale(1) rotate(.4deg);}
+}
+/* 앞층 불씨·먼지 입자 캔버스(2.5D 깊이) — 터치는 통과 */
+.cs-g-fx{position:absolute; inset:0; width:100%; height:100%; display:block; z-index:3; pointer-events:none;}
+/* 캐릭터 4명 위를 정확히 덮는 투명 클릭/터치 영역 — 좌표(--l/--t/--w/--h)는 charselect.js GROUP_HOTS 가 넣는다 */
+.cs-g-hot{position:absolute; left:var(--l,0%); top:var(--t,0%); width:var(--w,10%); height:var(--h,10%); z-index:4; display:block; padding:0; border:0; background:transparent; color:inherit; font:inherit; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; border-radius:48% 48% 14% 14% / 30% 30% 6% 6%; outline:none; transition:background .22s ease;}
+.cs-g-hot:hover{background:radial-gradient(ellipse 62% 52% at 50% 46%, rgba(255,196,110,.10), rgba(255,160,70,0) 72%);}
+/* 호버/포커스 시 은은한 황금 림 광채 */
+.cs-g-rim{position:absolute; inset:0; border-radius:inherit; pointer-events:none; opacity:0; transition:opacity .24s ease;
+  box-shadow:inset 0 0 0 1.5px rgba(255,224,150,.62), inset 0 0 58px rgba(255,172,72,.30), 0 0 42px rgba(255,150,50,.32);
+  background:radial-gradient(ellipse 58% 46% at 50% 42%, rgba(255,208,124,.20), rgba(255,164,72,0) 74%);}
+.cs-g-hot:hover .cs-g-rim, .cs-g-hot:focus-visible .cs-g-rim{opacity:1;}
+.cs-g-hot:focus-visible{outline:2px solid rgba(255,224,150,.9); outline-offset:3px;}
+/* 하단 이름 배지 — '전사 · 잿빛 기사' 등. 호버/포커스에서 올라온다 */
+.cs-g-badge{position:absolute; left:50%; bottom:1.2%; transform:translateX(-50%) translateY(6px); display:flex; align-items:center; gap:4px; padding:clamp(4px,.9vh,8px) clamp(9px,1.1vw,16px); border:1px solid rgba(224,179,84,.74); border-radius:4px; background:linear-gradient(180deg, rgba(24,15,8,.9), rgba(8,6,5,.92)); box-shadow:0 6px 18px rgba(0,0,0,.62), 0 0 18px rgba(255,140,50,.24); white-space:nowrap; opacity:0; transition:opacity .22s ease, transform .24s ease; pointer-events:none; z-index:2;}
+.cs-g-badge b{font:800 clamp(11px,1.9vh,16px) 'Noto Serif KR',serif; color:#ffe2a8; letter-spacing:.06em;}
+.cs-g-badge i{font:600 clamp(9.5px,1.45vh,12px) 'Noto Sans KR',sans-serif; font-style:normal; color:#d4b782;}
+.cs-g-hot:hover .cs-g-badge, .cs-g-hot:focus-visible .cs-g-badge{opacity:1; transform:translateX(-50%) translateY(0);}
+/* 터치 기기(hover 없음)에서는 이름 배지를 항상 옅게 보여 준다 — 탭하기 전에 직업을 알 수 있게 */
+@media (hover:none){
+  .cs-g-badge{opacity:.94; transform:translateX(-50%); bottom:2.6%;}
+  .cs-g-hot.is-on .cs-g-badge{border-color:#f0c878; background:linear-gradient(180deg, rgba(58,32,14,.95), rgba(16,10,7,.95)); box-shadow:0 6px 18px rgba(0,0,0,.62), 0 0 22px rgba(255,150,60,.42);}
+}
+/* 1단계 키아트 로드 실패 시 — 투명 히트박스만 남으므로 직업 이름 배지를 상시 표시하고 윤곽을 남긴다(4직업 선택 가능) */
+.cs-group.is-img-error .cs-g-hot{background:rgba(16,12,8,.55); box-shadow:inset 0 0 0 1px rgba(224,179,84,.45);}
+.cs-group.is-img-error .cs-g-badge{opacity:.94; transform:translateX(-50%); bottom:2.6%;}
+
+/* 모바일 가로(짧은 높이) — 좌측 직업 레일 + 중앙 일러스트 + 우측 유품/토글/시작을 한 화면에 */
+@media (max-height:520px), (max-width:860px){
+  /* 헤더 — 좌우 safe-area(가로 Dynamic Island ~59px) + 10px 여유 안쪽으로 */
+  .cs-top{padding:calc(5px + env(safe-area-inset-top,0px)) calc(12px + max(env(safe-area-inset-right,0px), 16px)) 5px calc(12px + max(env(safe-area-inset-left,0px), 16px)); gap:8px;} .cs-top-left{gap:8px;}
+  .cs-kicker{font-size:8px; letter-spacing:.18em; margin-bottom:1px;}
+  .cs-title{font-size:13.5px; letter-spacing:.10em;}
+  .cs-g-badge{padding:3px 7px; gap:3px;} .cs-g-badge b{font-size:10px;} .cs-g-badge i{font-size:8.6px;}
+  .cs-link{padding:4px 9px; font-size:10.5px;}
+  /* 좌측 직업 레일·우측 패널 모두 노치/다이나믹 아일랜드 + 12px 여유만큼 안쪽으로. 상단은 헤더와 숨 쉴 간격(40px) */
+  .cs-select{grid-template-columns:92px minmax(0,1fr) minmax(172px,194px); gap:8px; padding:calc(env(safe-area-inset-top,0px) + 40px) calc(max(env(safe-area-inset-right,0px), 16px) + 12px) calc(env(safe-area-inset-bottom,0px) + 6px) calc(max(env(safe-area-inset-left,0px), 16px) + 12px);}
+  .cs-rail{gap:4px;} .cs-rail-cap{display:none;}
+  .cs-class{padding:5px 6px; gap:5px; border-radius:4px;}
+  .cs-class-ico{font-size:13px; width:1.15em;}
+  .cs-class-body b{font-size:11px; letter-spacing:.02em;} .cs-class-body small{display:none;}
+  .cs-class.is-on{transform:translateX(2px);}
+  .cs-hero-arch{height:min(100%,352px); border-radius:50% 50% 5px 5px / 16% 16% 5px 5px;}
+  .cs-hero-plate{bottom:5px; gap:5px; padding:2px 8px;} .cs-hero-plate b{font-size:10px;} .cs-hero-plate i{font-size:9px; padding-left:5px;}
+  .cs-panel{padding:7px 8px; gap:4px; border-radius:6px;}
+  .cs-hero-name{font-size:11px;} .cs-hero-desc{font-size:8.4px; line-height:1.34; min-height:0;}
+  .cs-heirloom{padding:3px 6px 3px 8px;} .cs-heirloom-cap{font-size:8px; letter-spacing:.08em;} .cs-heirloom-name{font-size:10.5px; margin-top:0;} .cs-heirloom-note{font-size:7.6px; margin-top:0;}
+  .cs-gender{gap:4px;} .cs-gender-cap{display:none;}
+  .cs-gbtn{padding:4px 3px; font-size:10px;} .cs-name-lbl{flex-direction:row; align-items:center; gap:4px; font-size:8.6px; white-space:nowrap;}
+  .cs-name-lbl input{flex:1; padding:4px 6px; font-size:11px;}
+  .cs-start{padding:6px 8px; font-size:12px; border-width:1px; letter-spacing:.06em;}
+  .cs-party-line{font-size:7.6px; gap:3px;} .cs-party-line .cs-pl-chip{padding:0 4px;}
+}
+/* 세로 화면(비상용) */
+@media (orientation:portrait) and (max-width:700px){
+  .cs-select{grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto; padding-top:calc(env(safe-area-inset-top,0px) + 50px); padding-right:calc(env(safe-area-inset-right,0px) + 8px); padding-bottom:calc(env(safe-area-inset-bottom,0px) + 6px); padding-left:calc(env(safe-area-inset-left,0px) + 8px); gap:8px;}
+  .cs-rail{flex-direction:row; justify-content:center; order:1;} .cs-rail-cap{display:none;}
+  .cs-class{flex:1; justify-content:center; padding:6px 4px;} .cs-class-ico{width:auto;} .cs-class-body small{display:none;}
+  .cs-stage{order:2;} .cs-hero-arch{height:100%; max-height:52vh;}
+  .cs-panel{order:3;}
+}
+/* 세로 좁은 화면(390×844) — 1단계 이름 배지는 직업명만(별칭 숨김)으로 줄여 4개 배지 상호 겹침 0 · 키아트가 화면 폭에 꼭 맞춘 16:9 */
+@media (orientation:portrait) and (max-width:560px){
+  .cs-top{padding:calc(6px + env(safe-area-inset-top,0px)) calc(10px + env(safe-area-inset-right,0px)) 6px calc(10px + env(safe-area-inset-left,0px));}
+  .cs-kicker{font-size:7.5px; letter-spacing:.12em; margin-bottom:1px; white-space:normal;}
+  .cs-title{font-size:13px; letter-spacing:.08em;}
+  .cs-g-badge{padding:2px 6px; gap:0;}
+  .cs-g-badge i{display:none;}
+  .cs-g-badge b{font-size:10px; letter-spacing:.02em;}
+  .cs-hero-name{font-size:13px;}
+  .cs-hero-desc{font-size:10px;}
+  .cs-heirloom-cap{font-size:9px;} .cs-heirloom-name{font-size:13px;} .cs-heirloom-note{font-size:8.6px;}
+  .cs-gbtn{padding:7px 6px; font-size:12px;}
+  .cs-name-lbl{font-size:10px;} .cs-name-lbl input{padding:7px 8px; font-size:13px;}
+  .cs-start{padding:9px 10px; font-size:14px;}
+  .cs-party-line{font-size:8.6px;}
+}
+/* 모션 최소화 선호 존중 — 호흡·림라이트·불꽃·안개·입자·전환 정지 */
+@media (prefers-reduced-motion: reduce){
+  .cs-hero-breath, .cs-hero-rim{animation:none;}
+  .cs-hero-rim{opacity:.85;}
+  .cs-hero-img, .cs-class, .cs-gbtn, .cs-start, .cs-link{transition:none;}
+  .cs-hero-img{transform:none;} .cs-hero-img.is-on{transform:none;}
+  .cs-g-art, .cs-g-flame, .cs-g-mist{animation:none;}
+  .cs-g-flame{opacity:.86; transform:translate(-50%,-50%);}
+  .cs-g-mist{opacity:.4;}
+  /* 단계별 규칙(.cs-root[data-stage]… 보다 높은 명시도)까지 모두 끊어 "즉시" 전환한다 */
+  .cs-group, .cs-select,
+  .cs-root[data-stage="group"] .cs-group, .cs-root[data-stage="detail"] .cs-group,
+  .cs-root[data-stage="group"] .cs-select, .cs-root[data-stage="detail"] .cs-select{transition:none;}
+  .cs-root[data-stage="detail"] .cs-group{transform:none;}
+  .cs-root[data-stage="group"] .cs-select{transform:none;}
+  .cs-g-rim, .cs-g-badge, .cs-g-hot{transition:none;}
+  .cs-g-badge{transform:translateX(-50%);}
+  .cs-g-hot:hover .cs-g-badge, .cs-g-hot:focus-visible .cs-g-badge{transform:translateX(-50%);}
+  .cs-g-hot:hover .cs-g-rim, .cs-g-hot:focus-visible .cs-g-rim{opacity:1;}
+}

@@ -1,6 +1,7 @@
-// src/v2/game_shell.js — 《꺼져가는 등불의 순례》 v2 진입 셸 (타이틀 → 4직업 선택 → 아르덴 성채 입장)
+// src/v2/game_shell.js — 《꺼져가는 등불의 순례》 v2 진입 셸 (타이틀 → 노을 절벽 2단계 모험자 선택 → 아르덴 성채 입장)
 // ─────────────────────────────────────────────────────────────────────────────
-// · 2단계 흐름: 타이틀 오버레이 → 4직업 선택(고유 파티 3동료 실시간 미리보기) → 마을 입장
+// · 흐름: 타이틀 오버레이 → #charSelect 1단계(노을 절벽 4직업 단체 키아트 · PR #702 확정 화면) → 2단계(모험자 상세 8종 = 4직업 × ♂/♀)
+//         → [시작하기] → 아르덴 성채 마을 (선택한 1직업 = 플레이어, 나머지 3직업 = 고정 순서 고유 동료 3인 — 4직업 중복 ZERO)
 // · 문 훅(여관·대장간·잡화점): interior3d_v95.js(#727) 병합 전에는 준비 토스트만(404 없음),
 //   config.js INTERIOR_MODULE.ready = true 한 줄이면 그대로 3D 실내가 열린다.
 // · 콘솔/페이지 에러 0 · dispose() 로 렌더러·리스너·텍스처 전부 해제.
@@ -10,12 +11,16 @@ import {
   ZONES, ZONE_ORDER, ROYAL_ROSTER,
 } from './config.js';
 import { createVillageScene } from './village_scene.js';
+import { initCharSelect } from './charselect.js';
 
 const $ = (id) => document.getElementById(id);
 
 const state = {
-  phase: 'title',          // 'title' | 'class' | 'village'
+  phase: 'title',          // 'title' | 'charselect' | 'village'
   pickId: 'warrior',
+  gender: 'M',
+  heroName: '아셀',
+  charselect: null,
   village: null,
   villageLoading: null,
   interior: null,
@@ -32,61 +37,7 @@ function showToast(msg, ms = 2600) {
   state.toastTimer = setTimeout(() => el.classList.remove('show'), ms);
 }
 
-/* ── 2단계: 4직업 카드 + 실시간 동료 미리보기 ── */
-function renderClassGrid() {
-  const grid = $('class-grid'); if (!grid) return;
-  grid.innerHTML = '';
-  for (const id of CLASS_IDS) {
-    const c = CLASSES[id];
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'class-card';
-    btn.dataset.class = id;
-    btn.setAttribute('aria-pressed', 'false');
-    btn.style.setProperty('--cc', c.color);
-    btn.innerHTML =
-      '<div class="cc-top"><span class="cc-icon">' + c.icon + '</span><span class="cc-badge" data-badge>동료 합류</span></div>' +
-      '<p class="cc-name">' + c.name + '<small>' + c.en + '</small></p>' +
-      '<p class="cc-role">' + c.role + '</p>' +
-      '<p class="cc-blurb">' + c.blurb + '</p>';
-    btn.addEventListener('click', () => selectClass(id));
-    grid.appendChild(btn);
-  }
-}
-
-function chip(c, opts = {}) {
-  const span = document.createElement('span');
-  span.className = 'pp-chip' + (opts.me ? ' me' : '');
-  span.dataset.class = c.id;
-  span.innerHTML = (opts.idx ? '<span class="idx">' + opts.idx + '</span>' : '') + '<span>' + c.icon + '</span><span>' + c.name + '</span>';
-  return span;
-}
-
-function updatePartyPreview() {
-  const p = computeParty(state.pickId);
-  // 카드 상태
-  document.querySelectorAll('#class-grid .class-card').forEach((card) => {
-    const on = card.dataset.class === state.pickId;
-    card.setAttribute('aria-pressed', on ? 'true' : 'false');
-    const badge = card.querySelector('[data-badge]');
-    if (badge) badge.textContent = on ? '나 · 선택됨' : '동료 합류';
-  });
-  // 동료 3인 (중복 0 · 고정 순서)
-  const cl = $('companion-list');
-  if (cl) {
-    cl.innerHTML = '';
-    p.companions.forEach((c, i) => cl.appendChild(chip(c, { idx: (i + 1) + '번 동료' })));
-  }
-  // LIVE 파티 한 줄: [나] + 동료 3인
-  const lp = $('live-party');
-  if (lp) {
-    lp.innerHTML = '';
-    lp.appendChild(chip(p.pick, { me: true, idx: '나' }));
-    p.companions.forEach((c, i) => lp.appendChild(chip(c, { idx: String(i + 1) })));
-  }
-  return p;
-}
-
+/* ── 좌하단 4직업 파티 엠블럼 (나 + 고유 동료 3인 · 중복 0) ── */
 function renderHudParty() {
   const p = computeParty(state.pickId);
   const el = $('hud-party'); if (!el) return;
@@ -125,19 +76,61 @@ function renderHudZones() {
   }
 }
 
-/* ── 단계 전환 ── */
+/* ── 단계 전환 (타이틀 ↔ 노을 절벽 모험자 선택 ↔ 마을) ── */
 function setPhase(phase) {
   state.phase = phase;
   $('ov-title').classList.toggle('hidden', phase !== 'title');
-  $('ov-class').classList.toggle('hidden', phase !== 'class');
-  $('hud').classList.toggle('hidden', phase !== 'village');
-  $('hud').setAttribute('aria-hidden', phase === 'village' ? 'false' : 'true');
+  if (phase === 'charselect') {
+    if (!state.charselect) initCharSelectModule();
+    state.charselect?.open();
+  } else {
+    state.charselect?.close();
+  }
+  const hud = $('hud');
+  if (hud) {
+    hud.classList.toggle('hidden', phase !== 'village');
+    hud.setAttribute('aria-hidden', phase === 'village' ? 'false' : 'true');
+  }
+}
+
+function initCharSelectModule() {
+  state.charselect = initCharSelect({
+    getState: () => ({ pickId: state.pickId, gender: state.gender, name: state.heroName }),
+    onClassChange: (id) => { if (CLASS_IDS.includes(id)) state.pickId = id; },
+    onGenderChange: (g) => { state.gender = g === 'F' ? 'F' : 'M'; },
+    onNameChange: (nm) => { state.heroName = String(nm || '아셀').replace(/[<>]/g, '').trim().slice(0, 12) || '아셀'; },
+    onBack: () => backToTitle(),
+    onStart: ({ classId, gender, name }) => {
+      if (CLASS_IDS.includes(classId)) state.pickId = classId;
+      state.gender = gender === 'F' ? 'F' : 'M';
+      state.heroName = String(name || '아셀').replace(/[<>]/g, '').trim().slice(0, 12) || '아셀';
+      enterVillage();
+    },
+  });
+  return state.charselect;
+}
+
+function openCharSelect() {
+  setPhase('charselect');
+  return state.phase;
 }
 
 function selectClass(id) {
   if (!CLASS_IDS.includes(id)) return null;
   state.pickId = id;
-  return updatePartyPreview();
+  state.charselect?.refresh();
+  return computeParty(id);
+}
+
+function setGender(g) {
+  state.gender = g === 'F' ? 'F' : 'M';
+  state.charselect?.refresh();
+  return state.gender;
+}
+
+function setHeroName(name) {
+  state.heroName = String(name || '아셀').replace(/[<>]/g, '').trim().slice(0, 12) || '아셀';
+  return state.heroName;
 }
 
 function focusZone(zoneId) {
@@ -179,12 +172,13 @@ function closeInterior() {
   $('interior-root').classList.add('hidden');
 }
 
-/* ── 마을 입장 (지연 생성) ── */
+/* ── 마을 입장 (지연 생성) — 선택한 직업 = 플레이어, 나머지 3직업 = 고유 동료 ── */
 function enterVillage() {
   if (state.phase === 'village') return Promise.resolve(state.village);
   setPhase('village');
   renderHudParty();
-  showToast('🌙 아르덴 성채 광장에 들어섰습니다');
+  const p = computeParty(state.pickId);
+  showToast('🌙 아르덴 성채 광장에 들어섰습니다 — ' + p.pick.name + ' · ' + p.companions.map((c) => c.name).join(' · '));
   const canvas = $('v2-canvas');
   state.villageLoading = new Promise((resolve) => {
     // 오버레이가 사라진 뒤 캔버스 크기로 생성
@@ -209,31 +203,28 @@ function enterVillage() {
 }
 
 function backToTitle() {
-  if (state.phase === 'class') setPhase('title');
+  if (state.phase === 'charselect') setPhase('title');
 }
 
 function dispose() {
   if (state.disposed) return;
   state.disposed = true;
   clearTimeout(state.toastTimer);
+  if (state.charselect && state.charselect.destroy) state.charselect.destroy();
   if (state.interior && state.interior.dispose) state.interior.dispose();
   if (state.village && state.village.dispose) state.village.dispose();
-  state.interior = null; state.village = null;
+  state.interior = null; state.village = null; state.charselect = null;
 }
 
 /* ── 초기화 ── */
 function init() {
-  renderClassGrid();
   renderHudZones();
-  updatePartyPreview();
+  initCharSelectModule();
   setPhase('title');
 
-  $('btn-start').addEventListener('click', () => { setPhase('class'); updatePartyPreview(); });
-  $('btn-back-title').addEventListener('click', backToTitle);
-  $('btn-enter').addEventListener('click', () => { enterVillage(); });
+  $('btn-start').addEventListener('click', () => { openCharSelect(); });
   $('btn-reset-view').addEventListener('click', () => focusZone('center'));
   document.querySelectorAll('.door-btn').forEach((b) => b.addEventListener('click', () => openDoor(b.dataset.door)));
-  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.phase === 'class') backToTitle(); });
 
   // QA / 자동 캡처 API
   window.__v2 = {
@@ -242,10 +233,17 @@ function init() {
     roster: ROYAL_ROSTER,
     get phase() { return state.phase; },
     get pickId() { return state.pickId; },
+    get gender() { return state.gender; },
+    get heroName() { return state.heroName; },
+    get charStage() { return state.charselect ? state.charselect.getStage() : null; },
+    get charselect() { return state.charselect; },
     get party() { return computeParty(state.pickId); },
     computeParty,
     selectClass,
-    goToClass: () => { setPhase('class'); updatePartyPreview(); return state.phase; },
+    setGender,
+    setHeroName,
+    goToClass: () => { openCharSelect(); return state.phase; },
+    goToDetail: (id) => { if (CLASS_IDS.includes(id)) state.pickId = id; openCharSelect(); state.charselect?.setStage('detail'); state.charselect?.refresh(); return state.charselect ? state.charselect.getStage() : null; },
     backToTitle,
     enterVillage,
     openDoor,
@@ -260,7 +258,9 @@ function init() {
     state() {
       const sc = state.village ? state.village.state() : null;
       return {
-        phase: state.phase, pickId: state.pickId, partyIds: computeParty(state.pickId).partyIds,
+        phase: state.phase, pickId: state.pickId, gender: state.gender, heroName: state.heroName,
+        charStage: state.charselect ? state.charselect.getStage() : null,
+        partyIds: computeParty(state.pickId).partyIds,
         uniqueCount: computeParty(state.pickId).uniqueCount, scene: sc,
         assets: state.village ? state.village.assetsReport : null,
       };
