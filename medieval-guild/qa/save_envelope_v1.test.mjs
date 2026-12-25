@@ -228,3 +228,101 @@ test('unicode payload round-trips through checksum and restore', () => {
   assert.deepEqual(restoreEnvelope(env).payload, data);
   assert.equal(createEnvelope({ bad: '\ud800' }, { slotId: 'slot_1' }).error.code, 'INVALID_PAYLOAD');
 });
+
+test('dangerous keys (__proto__/constructor/prototype) refused at any depth', () => {
+  const protoPayload = JSON.parse('{"__proto__":{"polluted":true},"gold":10}');
+  assert.equal(canonicalize(protoPayload).ok, false);
+  assert.equal(createEnvelope(protoPayload, { slotId: 'slot_1' }).error.code, 'INVALID_PAYLOAD');
+  for (const bad of [
+    { nested: { constructor: 1 } },
+    { list: [{ prototype: 1 }] },
+    { deep: { deeper: JSON.parse('{"__proto__":1}') } },
+  ]) {
+    assert.equal(createEnvelope(bad, { slotId: 'slot_1' }).error.code, 'INVALID_PAYLOAD', JSON.stringify(bad));
+    assert.equal(canonicalize(bad).ok, false);
+  }
+  assert.equal({}.polluted, undefined, 'no prototype pollution');
+
+  // Forged envelope carrying a dangerous key, checksum recomputed by hand
+  // over the canonical string: still refused, payload never leaks.
+  const canonical = '{"format":"darksalt-save-envelope","origin":"create",'
+    + '"payload":{"__proto__":{"polluted":true}},"previousChecksum":null,'
+    + '"revision":1,"slotId":"slot_1","version":3}';
+  const forged = {
+    format: FORMAT, version: 3, slotId: 'slot_1', revision: 1, origin: 'create',
+    previousChecksum: null,
+    payload: JSON.parse('{"__proto__":{"polluted":true}}'),
+    checksum: fnv1a64Hex(canonical).checksum,
+  };
+  const restored = restoreEnvelope(forged);
+  assert.equal(restored.ok, false);
+  assert.equal(restored.error.code, 'INVALID_PAYLOAD');
+  assert.equal('payload' in restored, false);
+  assert.equal(verifyEnvelope(forged).ok, false);
+  assert.equal(migrateEnvelope(forged).ok, false);
+  assert.equal({}.polluted, undefined);
+});
+
+test('negative numbers refused at any depth, incl. forged envelopes', () => {
+  assert.equal(canonicalize({ gold: -1 }).ok, false);
+  assert.equal(canonicalize(-1).ok, false);
+  for (const bad of [{ gold: -1 }, { player: { hp: -5 } }, { list: [1, -2] }, { ratio: -0.5 }]) {
+    assert.equal(createEnvelope(bad, { slotId: 'slot_1' }).error.code, 'INVALID_PAYLOAD', JSON.stringify(bad));
+  }
+  const env = createEnvelope(payload(), { slotId: 'slot_1' }).envelope;
+  assert.equal(updateEnvelope(env, { gold: -100 }).error.code, 'INVALID_PAYLOAD');
+
+  const canonical = '{"format":"darksalt-save-envelope","origin":"create",'
+    + '"payload":{"gold":-1},"previousChecksum":null,'
+    + '"revision":1,"slotId":"slot_1","version":3}';
+  const forged = {
+    format: FORMAT, version: 3, slotId: 'slot_1', revision: 1, origin: 'create',
+    previousChecksum: null, payload: { gold: -1 },
+    checksum: fnv1a64Hex(canonical).checksum,
+  };
+  const restored = restoreEnvelope(forged);
+  assert.equal(restored.error.code, 'INVALID_PAYLOAD');
+  assert.equal('payload' in restored, false);
+
+  // Negative / zero revision and update-origin revision 1 are schema errors.
+  const v2 = legacyV2(payload(), 'slot_1', 7);
+  assert.equal(restoreEnvelope({ ...v2, revision: -1 }).ok, false);
+  assert.equal(restoreEnvelope({ ...v2, revision: 0 }).ok, false);
+  const forge = (unsigned) => ({ ...unsigned, checksum: computeChecksum(unsigned).checksum });
+  assert.equal(restoreEnvelope(forge({
+    format: FORMAT, version: 3, slotId: 'slot_1', revision: 1, origin: 'update',
+    previousChecksum: '0123456789abcdef', payload: payload(),
+  })).error.code, 'SCHEMA_MISMATCH');
+});
+
+test('stale (old) revisions refused when host passes minRevision', () => {
+  const rev1 = createEnvelope(payload(), { slotId: 'slot_1' }).envelope;
+  const rev2 = updateEnvelope(rev1, { ...payload(), hp: 40 }).envelope;
+  const rev3 = updateEnvelope(rev2, { ...payload(), hp: 39 }).envelope;
+
+  // Without minRevision the module cannot know a newer revision exists.
+  assert.equal(restoreEnvelope(rev1).ok, true);
+  // With it, old revisions cannot roll back or fork the chain.
+  const stale = restoreEnvelope(rev1, { minRevision: 3 });
+  assert.equal(stale.ok, false);
+  assert.equal(stale.error.code, 'STALE_REVISION');
+  assert.equal('payload' in stale, false, 'stale restore must not leak payload');
+  assert.equal(restoreEnvelope(rev2, { minRevision: 3 }).error.code, 'STALE_REVISION');
+  assert.equal(restoreEnvelope(rev3, { minRevision: 3 }).ok, true);
+  assert.equal(verifyEnvelope(rev1, { minRevision: 2 }).error.code, 'STALE_REVISION');
+  assert.equal(migrateEnvelope(rev1, { minRevision: 2 }).error.code, 'STALE_REVISION');
+  assert.equal(updateEnvelope(rev1, payload(), { minRevision: 3 }).error.code, 'STALE_REVISION');
+  assert.equal(updateEnvelope(rev3, payload(), { minRevision: 3 }).envelope.revision, 4);
+
+  // Legacy envelopes obey the same floor (v1 counts as revision 1).
+  assert.equal(restoreEnvelope(legacyV1(payload()), { minRevision: 2 }).error.code, 'STALE_REVISION');
+  assert.equal(migrateEnvelope(legacyV2(payload(), 'slot_9', 7), { minRevision: 8 }).error.code, 'STALE_REVISION');
+  assert.equal(migrateEnvelope(legacyV2(payload(), 'slot_9', 7), { minRevision: 7 }).ok, true);
+
+  // Malformed options fail closed instead of silently disabling the check.
+  for (const bad of [{}, { minRevision: 0 }, { minRevision: -1 }, { minRevision: 1.5 },
+    { minRevision: '3' }, { minRevision: 3, extra: 1 }, null, 3]) {
+    assert.equal(restoreEnvelope(rev3, bad).error.code, 'INVALID_OPTIONS', JSON.stringify(bad));
+    assert.equal(updateEnvelope(rev3, payload(), bad).error.code, 'INVALID_OPTIONS');
+  }
+});

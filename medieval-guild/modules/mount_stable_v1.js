@@ -8,6 +8,18 @@
 //   returned by exact reference, untouched. No partial application, ever
 //   (e.g. upkeep for several days either fully charges or charges nothing).
 // - Immutable: inputs are never mutated; returned states are deeply frozen.
+// - Act gating: a fresh stable starts in Act 1 with the stable LOCKED.
+//   In Act 1 the scout captain grants exactly one warhorse (군마) via
+//   grantScoutWarhorse — once only, free, never purchasable, and the claim
+//   flag stays set even after the horse is later sold, so it cannot be
+//   farmed. The granted horse can be ridden (setActiveMount/travel) in
+//   Act 1, but every stable service (buy/sell/feed purchase & feeding,
+//   rest, train, capacity upgrade, upkeep) is refused with STABLE_LOCKED
+//   until unlockStable moves the state to Act 2 (2막 마구간 해금).
+//   validateState enforces the matching invariants (Act 1 holds at most
+//   the granted warhorse; a warhorse implies the claim; stableUnlocked
+//   iff act >= 2), so hand-built states cannot quietly skip the gate.
+//   A wholly forged-but-consistent state is the host/save layer's concern.
 
 export const VERSION = 1;
 export const MAX_CAPACITY = 12;
@@ -66,21 +78,30 @@ function succeed(fields) {
 export const SPECIES = deepFreeze([
   {
     id: 'pack_mule', name: '짐 노새', price: 120, speedKmh: 6, carryKg: 90,
-    upkeepPerDay: 2, staminaPer10Km: 8, trainXp: 20, trainBond: 1,
+    upkeepPerDay: 2, staminaPer10Km: 8, trainXp: 20, trainBond: 1, purchasable: true,
   },
   {
     id: 'lantern_pony', name: '등불 조랑말', price: 260, speedKmh: 8, carryKg: 70,
-    upkeepPerDay: 3, staminaPer10Km: 10, trainXp: 25, trainBond: 2,
+    upkeepPerDay: 3, staminaPer10Km: 10, trainXp: 25, trainBond: 2, purchasable: true,
   },
   {
     id: 'road_courser', name: '길잡이 준마', price: 450, speedKmh: 11, carryKg: 60,
-    upkeepPerDay: 4, staminaPer10Km: 12, trainXp: 30, trainBond: 2,
+    upkeepPerDay: 4, staminaPer10Km: 12, trainXp: 30, trainBond: 2, purchasable: true,
   },
   {
     id: 'destrier', name: '전투마', price: 900, speedKmh: 10, carryKg: 110,
-    upkeepPerDay: 7, staminaPer10Km: 14, trainXp: 35, trainBond: 1,
+    upkeepPerDay: 7, staminaPer10Km: 14, trainXp: 35, trainBond: 1, purchasable: true,
+  },
+  {
+    // 군마: Act 1 scout-captain grant only. price is its resale value basis;
+    // purchasable:false makes buyMount refuse it at any price.
+    id: 'warhorse', name: '군마', price: 700, speedKmh: 11, carryKg: 90,
+    upkeepPerDay: 5, staminaPer10Km: 12, trainXp: 30, trainBond: 2, purchasable: false,
   },
 ]);
+
+export const WARHORSE_SPECIES_ID = 'warhorse';
+export const SCOUT_CAPTAIN_ID = 'scout_captain';
 
 const SPECIES_BY_ID = new Map(SPECIES.map((species) => [species.id, species]));
 
@@ -133,6 +154,9 @@ export function createStable(options) {
       feed: options.feed,
       mounts: [],
       activeMountId: null,
+      act: 1,
+      stableUnlocked: false,
+      scoutGrantClaimed: false,
     }),
   });
 }
@@ -159,7 +183,7 @@ function mountError(mount) {
 
 export function validateState(state) {
   if (!isPlainObject(state)) return fail('INVALID_STATE', 'state must be a plain object');
-  if (!hasExactKeys(state, ['version', 'capacity', 'gold', 'feed', 'mounts', 'activeMountId'])) {
+  if (!hasExactKeys(state, ['version', 'capacity', 'gold', 'feed', 'mounts', 'activeMountId', 'act', 'stableUnlocked', 'scoutGrantClaimed'])) {
     return fail('INVALID_STATE', 'state has missing or unknown fields');
   }
   if (state.version !== VERSION) return fail('INVALID_STATE', 'unsupported state version');
@@ -178,6 +202,27 @@ export function validateState(state) {
   if (state.activeMountId !== null && !seen.has(state.activeMountId)) {
     return fail('INVALID_STATE', 'activeMountId does not reference an owned mount');
   }
+  if (!isIntIn(state.act, 1, 99)) return fail('INVALID_STATE', 'act out of range');
+  if (typeof state.stableUnlocked !== 'boolean') return fail('INVALID_STATE', 'stableUnlocked must be a boolean');
+  if (typeof state.scoutGrantClaimed !== 'boolean') return fail('INVALID_STATE', 'scoutGrantClaimed must be a boolean');
+  if (state.stableUnlocked !== (state.act >= 2)) {
+    return fail('INVALID_STATE', 'stableUnlocked must hold exactly from Act 2');
+  }
+  const warhorses = state.mounts.filter((mount) => mount.speciesId === WARHORSE_SPECIES_ID).length;
+  if (warhorses > 1) return fail('INVALID_STATE', 'at most one granted warhorse may exist');
+  if (warhorses === 1 && !state.scoutGrantClaimed) {
+    return fail('INVALID_STATE', 'warhorse present without scout grant claim');
+  }
+  if (state.act === 1) {
+    // Before the Act 2 stable unlock the only mount that can exist is the
+    // scout captain's granted warhorse: no purchases, no other species.
+    if (state.mounts.length > 1 || (state.mounts.length === 1 && warhorses !== 1)) {
+      return fail('INVALID_STATE', 'Act 1 may hold only the granted warhorse');
+    }
+    if (state.scoutGrantClaimed && warhorses !== 1) {
+      return fail('INVALID_STATE', 'claimed Act 1 grant must still hold its warhorse');
+    }
+  }
   return succeed({});
 }
 
@@ -189,6 +234,9 @@ function cloneState(state) {
     feed: state.feed,
     mounts: state.mounts.map((mount) => ({ ...mount })),
     activeMountId: state.activeMountId,
+    act: state.act,
+    stableUnlocked: state.stableUnlocked,
+    scoutGrantClaimed: state.scoutGrantClaimed,
   };
 }
 
@@ -226,11 +274,75 @@ export function getMountView(state, instanceId) {
 // Transitions (all fail-closed, all immutable)
 // ---------------------------------------------------------------------------
 
+function stableLocked(state) {
+  return state.stableUnlocked
+    ? null
+    : fail('STABLE_LOCKED', 'stable services unlock in Act 2', state);
+}
+
+// Act 1, once: the scout captain grants one warhorse (군마), free of charge.
+// The claim flag is permanent, so selling the horse after the Act 2 unlock
+// never makes a second grant available.
+export function grantScoutWarhorse(state, options) {
+  const check = validateState(state);
+  if (!check.ok) return check;
+  if (!isPlainObject(options) || !hasExactKeys(options, ['act', 'giverId', 'instanceId', 'name'])) {
+    return fail('INVALID_OPTIONS', 'options must have exactly act, giverId, instanceId, name', state);
+  }
+  if (options.act !== 1 || state.act !== 1) {
+    return fail('WRONG_ACT', 'the scout warhorse is granted in Act 1 only', state);
+  }
+  if (options.giverId !== SCOUT_CAPTAIN_ID) {
+    return fail('WRONG_GIVER', 'only the scout captain grants the warhorse', state);
+  }
+  if (state.scoutGrantClaimed) {
+    return fail('GRANT_ALREADY_CLAIMED', 'scout warhorse already granted once', state);
+  }
+  if (typeof options.instanceId !== 'string' || !INSTANCE_ID_PATTERN.test(options.instanceId)) {
+    return fail('INVALID_INSTANCE_ID', 'instanceId must match [a-z0-9][a-z0-9_-]{0,31}', state);
+  }
+  const cleanName = validName(options.name);
+  if (cleanName === null) return fail('INVALID_NAME', 'name must be 1..24 printable characters', state);
+  if (findMount(state, options.instanceId)) {
+    return fail('DUPLICATE_INSTANCE_ID', `already owned: ${options.instanceId}`, state);
+  }
+  if (state.mounts.length >= state.capacity) return fail('STABLE_FULL', 'no free stall', state);
+  const next = cloneState(state);
+  next.scoutGrantClaimed = true;
+  next.mounts.push({
+    instanceId: options.instanceId, speciesId: WARHORSE_SPECIES_ID, name: cleanName,
+    bond: 20, stamina: 100, health: 100, xp: 0, level: 1,
+  });
+  next.activeMountId = options.instanceId;
+  return finish(next, { instanceId: options.instanceId, speciesId: WARHORSE_SPECIES_ID, price: 0 });
+}
+
+// Act 2: unlock the stable (마구간 해금). One-way; a missed Act 1 grant stays
+// missed, because grantScoutWarhorse refuses every act except Act 1.
+export function unlockStable(state, options) {
+  const check = validateState(state);
+  if (!check.ok) return check;
+  if (!isPlainObject(options) || !hasExactKeys(options, ['act'])) {
+    return fail('INVALID_OPTIONS', 'options must have exactly act', state);
+  }
+  if (state.stableUnlocked) return fail('ALREADY_UNLOCKED', 'stable is already unlocked', state);
+  if (options.act !== 2) return fail('WRONG_ACT', 'the stable unlocks in Act 2', state);
+  const next = cloneState(state);
+  next.act = 2;
+  next.stableUnlocked = true;
+  return finish(next, { act: 2, stableUnlocked: true });
+}
+
 export function buyMount(state, speciesId, instanceId, name) {
   const check = validateState(state);
   if (!check.ok) return check;
+  const locked = stableLocked(state);
+  if (locked) return locked;
   const species = getSpecies(speciesId);
   if (!species) return fail('UNKNOWN_SPECIES', `unknown species: ${String(speciesId)}`, state);
+  if (!species.purchasable) {
+    return fail('NOT_PURCHASABLE', `${speciesId} is grant-only and cannot be bought`, state);
+  }
   if (typeof instanceId !== 'string' || !INSTANCE_ID_PATTERN.test(instanceId)) {
     return fail('INVALID_INSTANCE_ID', 'instanceId must match [a-z0-9][a-z0-9_-]{0,31}', state);
   }
@@ -253,6 +365,8 @@ export function buyMount(state, speciesId, instanceId, name) {
 export function sellMount(state, instanceId) {
   const check = validateState(state);
   if (!check.ok) return check;
+  const locked = stableLocked(state);
+  if (locked) return locked;
   const mount = findMount(state, instanceId);
   if (!mount) return fail('UNKNOWN_MOUNT', `unknown mount: ${String(instanceId)}`, state);
   if (state.activeMountId === instanceId) {
@@ -300,6 +414,8 @@ export function renameMount(state, instanceId, name) {
 export function buyFeed(state, units) {
   const check = validateState(state);
   if (!check.ok) return check;
+  const locked = stableLocked(state);
+  if (locked) return locked;
   if (!isIntIn(units, 1, MAX_FEED)) return fail('INVALID_UNITS', 'units must be an integer 1..999', state);
   if (state.feed + units > MAX_FEED) return fail('FEED_OVERFLOW', 'feed stock would exceed maximum', state);
   const cost = units * FEED_PRICE;
@@ -315,6 +431,8 @@ export function buyFeed(state, units) {
 export function feedMount(state, instanceId, units) {
   const check = validateState(state);
   if (!check.ok) return check;
+  const locked = stableLocked(state);
+  if (locked) return locked;
   const mount = findMount(state, instanceId);
   if (!mount) return fail('UNKNOWN_MOUNT', `unknown mount: ${String(instanceId)}`, state);
   if (!isIntIn(units, 1, 5)) return fail('INVALID_UNITS', 'units must be an integer 1..5', state);
@@ -336,6 +454,8 @@ export function feedMount(state, instanceId, units) {
 export function restMount(state, instanceId) {
   const check = validateState(state);
   if (!check.ok) return check;
+  const locked = stableLocked(state);
+  if (locked) return locked;
   const mount = findMount(state, instanceId);
   if (!mount) return fail('UNKNOWN_MOUNT', `unknown mount: ${String(instanceId)}`, state);
   if (mount.stamina >= 100 && mount.health >= 100) {
@@ -352,6 +472,8 @@ export function restMount(state, instanceId) {
 export function restAll(state) {
   const check = validateState(state);
   if (!check.ok) return check;
+  const locked = stableLocked(state);
+  if (locked) return locked;
   if (state.mounts.length === 0) return fail('STABLE_EMPTY', 'no mounts to rest', state);
   const rested = state.mounts.filter((m) => m.stamina < 100 || m.health < 100).length;
   if (rested === 0) return fail('ALREADY_RESTED', 'every mount is already fully rested', state);
@@ -366,6 +488,8 @@ export function restAll(state) {
 export function trainMount(state, instanceId) {
   const check = validateState(state);
   if (!check.ok) return check;
+  const locked = stableLocked(state);
+  if (locked) return locked;
   const mount = findMount(state, instanceId);
   if (!mount) return fail('UNKNOWN_MOUNT', `unknown mount: ${String(instanceId)}`, state);
   if (mount.health <= 0) return fail('MOUNT_UNFIT', 'mount health is zero', state);
@@ -425,6 +549,8 @@ export function travel(state, distanceKm, loadKg) {
 export function upgradeCapacity(state) {
   const check = validateState(state);
   if (!check.ok) return check;
+  const locked = stableLocked(state);
+  if (locked) return locked;
   if (state.capacity >= MAX_CAPACITY) return fail('CAPACITY_MAX', 'stable is already at maximum capacity', state);
   const cost = 150 * state.capacity;
   if (state.gold < cost) {
@@ -441,6 +567,8 @@ export function upgradeCapacity(state) {
 export function payUpkeep(state, days) {
   const check = validateState(state);
   if (!check.ok) return check;
+  const locked = stableLocked(state);
+  if (locked) return locked;
   if (!isIntIn(days, 1, 30)) return fail('INVALID_DAYS', 'days must be an integer 1..30', state);
   const perDay = state.mounts.reduce((sum, mount) => sum + getSpecies(mount.speciesId).upkeepPerDay, 0);
   const totalCost = perDay * days;
@@ -463,6 +591,9 @@ export function summarize(state) {
     gold: state.gold,
     feed: state.feed,
     activeMountId: state.activeMountId,
+    act: state.act,
+    stableUnlocked: state.stableUnlocked,
+    scoutGrantClaimed: state.scoutGrantClaimed,
     upkeepPerDay: state.mounts.reduce((sum, mount) => sum + getSpecies(mount.speciesId).upkeepPerDay, 0),
   });
 }

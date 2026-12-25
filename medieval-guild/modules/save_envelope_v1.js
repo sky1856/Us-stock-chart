@@ -29,6 +29,23 @@
 //         payload, checksum }   origin: "create" | "update" | "migration"
 // In every version, checksum = fnv1a64Hex(canonical(unsignedEnvelope))
 // where unsignedEnvelope is the envelope without its checksum field.
+//
+// Hardening (fail-closed, applies at every nesting level):
+// - Dangerous keys (__proto__, constructor, prototype) are refused anywhere
+//   in a value/payload, so a restored payload can never pollute prototypes
+//   when the host merges it into live state.
+// - Negative numbers are refused anywhere in a value/payload (save fields
+//   are counts/amounts/levels; a negative means corruption or tampering).
+//   -0 was already refused. Hosts must offset signed data before saving.
+// - Stale revisions: restore/verify/migrate/update accept an optional
+//   { minRevision } option. The host passes the newest revision it knows
+//   for the slot; any envelope older than that is refused with
+//   STALE_REVISION (no payload leaked), so an old save cannot roll back
+//   progress or fork the update chain. Without the option the module
+//   cannot know a newer revision exists, so hosts should always pass it
+//   once a slot has been written. An "update" origin must also carry
+//   revision >= 2, and previousChecksum may not equal the envelope's own
+//   checksum (self-chaining forgery).
 
 export const FORMAT = 'darksalt-save-envelope';
 export const CURRENT_VERSION = 3;
@@ -40,6 +57,7 @@ export const MAX_NODES = 10000;
 const SLOT_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const CHECKSUM_PATTERN = /^[0-9a-f]{16}$/;
 const ORIGINS = Object.freeze(['create', 'update', 'migration']);
+const DANGEROUS_KEYS = Object.freeze(['__proto__', 'constructor', 'prototype']);
 
 function deepFreeze(value) {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -99,6 +117,7 @@ function jsonProblem(value, depth, budget, seen) {
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return 'non-finite number';
     if (Object.is(value, -0)) return 'negative zero is not allowed';
+    if (value < 0) return 'negative numbers are not allowed';
     return null;
   }
   if (typeof value !== 'object') return `unsupported type: ${typeof value}`;
@@ -120,6 +139,7 @@ function jsonProblem(value, depth, budget, seen) {
     }
     if (!isPlainObject(value)) return 'only plain objects are allowed';
     for (const key of Object.keys(value)) {
+      if (DANGEROUS_KEYS.includes(key)) return `dangerous key is not allowed: ${key}`;
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
       if (!descriptor || !('value' in descriptor) || !descriptor.enumerable) {
         return 'object field must be an enumerable data property';
@@ -204,7 +224,14 @@ function deepCopyJson(value) {
   if (value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) return value.map(deepCopyJson);
   const copy = {};
-  for (const key of Object.keys(value)) copy[key] = deepCopyJson(value[key]);
+  for (const key of Object.keys(value)) {
+    // defineProperty (not assignment) so even a key that slipped past
+    // validation could never invoke the __proto__ setter. Dangerous keys
+    // are rejected in jsonProblem before this ever runs.
+    Object.defineProperty(copy, key, {
+      value: deepCopyJson(value[key]), enumerable: true, writable: true, configurable: true,
+    });
+  }
   return copy;
 }
 
@@ -228,7 +255,20 @@ function looksLikeEnvelope(value) {
 // On success returns { ok:true, version, slotId, revision, origin,
 // previousChecksum, payload (reference into input), checksum }.
 // On failure returns a fail() result; payload is never included.
-function inspectEnvelope(envelope) {
+function minRevisionProblem(options) {
+  if (options === undefined) return null;
+  if (!isPlainObject(options) || !hasExactKeys(options, ['minRevision'])) {
+    return 'options must have exactly minRevision';
+  }
+  if (!Number.isSafeInteger(options.minRevision) || options.minRevision < 1) {
+    return 'minRevision must be a positive safe integer';
+  }
+  return null;
+}
+
+function inspectEnvelope(envelope, options) {
+  const optionsProblem = minRevisionProblem(options);
+  if (optionsProblem) return fail('INVALID_OPTIONS', optionsProblem);
   if (!isPlainObject(envelope)) return fail('INVALID_ENVELOPE', 'envelope must be a plain object');
   if (envelope.format !== FORMAT) return fail('INVALID_ENVELOPE', 'unrecognized envelope format');
   if (!SUPPORTED_VERSIONS.includes(envelope.version)) {
@@ -268,6 +308,9 @@ function inspectEnvelope(envelope) {
     } else if (typeof previousChecksum !== 'string' || !CHECKSUM_PATTERN.test(previousChecksum)) {
       return fail('SCHEMA_MISMATCH', 'update/migration origin must chain a previousChecksum');
     }
+    if (origin === 'update' && revision < 2) {
+      return fail('SCHEMA_MISMATCH', 'update origin must have revision at least 2');
+    }
   }
 
   const payload = version === 1 ? envelope.data : envelope.payload;
@@ -280,6 +323,15 @@ function inspectEnvelope(envelope) {
   if (!computed.ok) return computed;
   if (computed.checksum !== envelope.checksum) {
     return fail('CHECKSUM_MISMATCH', 'envelope contents do not match its checksum');
+  }
+  if (previousChecksum !== null && previousChecksum === envelope.checksum) {
+    return fail('SCHEMA_MISMATCH', 'previousChecksum must not equal the envelope checksum');
+  }
+  if (options !== undefined && revision < options.minRevision) {
+    return fail(
+      'STALE_REVISION',
+      `envelope revision ${revision} is older than known revision ${options.minRevision}`,
+    );
   }
   return {
     ok: true, version, slotId, revision, origin, previousChecksum,
@@ -325,8 +377,8 @@ export function createEnvelope(payload, options) {
   });
 }
 
-export function updateEnvelope(previousEnvelope, payload) {
-  const inspected = inspectEnvelope(previousEnvelope);
+export function updateEnvelope(previousEnvelope, payload, options) {
+  const inspected = inspectEnvelope(previousEnvelope, options);
   if (!inspected.ok) return inspected;
   if (inspected.version !== CURRENT_VERSION) {
     return fail('MIGRATION_REQUIRED', 'migrate the legacy envelope to the current version before updating');
@@ -348,8 +400,8 @@ export function updateEnvelope(previousEnvelope, payload) {
   });
 }
 
-export function migrateEnvelope(envelope) {
-  const inspected = inspectEnvelope(envelope);
+export function migrateEnvelope(envelope, options) {
+  const inspected = inspectEnvelope(envelope, options);
   if (!inspected.ok) return inspected;
   if (inspected.version === CURRENT_VERSION) {
     // Already current: hand back a frozen copy, byte-identical contents.
@@ -370,10 +422,10 @@ export function migrateEnvelope(envelope) {
   return succeed({ migrated: true, sourceVersion: inspected.version, envelope: built.envelope });
 }
 
-export function restoreEnvelope(envelope) {
-  const inspected = inspectEnvelope(envelope);
+export function restoreEnvelope(envelope, options) {
+  const inspected = inspectEnvelope(envelope, options);
   if (!inspected.ok) return inspected;
-  const migrated = migrateEnvelope(envelope);
+  const migrated = migrateEnvelope(envelope, options);
   if (!migrated.ok) return migrated;
   return succeed({
     payload: deepFreeze(deepCopyJson(inspected.payload)),
@@ -385,8 +437,8 @@ export function restoreEnvelope(envelope) {
   });
 }
 
-export function verifyEnvelope(envelope) {
-  const inspected = inspectEnvelope(envelope);
+export function verifyEnvelope(envelope, options) {
+  const inspected = inspectEnvelope(envelope, options);
   if (!inspected.ok) return inspected;
   return succeed({
     version: inspected.version,

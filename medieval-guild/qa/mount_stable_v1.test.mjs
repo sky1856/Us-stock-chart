@@ -6,19 +6,30 @@ import {
   buyMount, sellMount, setActiveMount, clearActiveMount, renameMount,
   buyFeed, feedMount, restMount, restAll, trainMount, travel,
   upgradeCapacity, payUpkeep, summarize,
+  grantScoutWarhorse, unlockStable, WARHORSE_SPECIES_ID, SCOUT_CAPTAIN_ID,
 } from '../modules/mount_stable_v1.js';
 
-function stableWithMount(over = {}) {
+function unlockedStable(over = {}) {
   const created = createStable({ capacity: 3, gold: 2000, feed: 10, ...over });
   assert.equal(created.ok, true);
-  const bought = buyMount(created.state, 'road_courser', 'courser_1', '바람');
+  const unlocked = unlockStable(created.state, { act: 2 });
+  assert.equal(unlocked.ok, true);
+  return unlocked.state;
+}
+
+function stableWithMount(over = {}) {
+  const bought = buyMount(unlockedStable(over), 'road_courser', 'courser_1', '바람');
   assert.equal(bought.ok, true);
   return bought.state;
 }
 
-test('catalog: 4 frozen species, level thresholds', () => {
+test('catalog: frozen species incl. grant-only warhorse, level thresholds', () => {
   assert.equal(VERSION, 1);
-  assert.deepEqual(SPECIES.map((s) => s.id), ['pack_mule', 'lantern_pony', 'road_courser', 'destrier']);
+  assert.deepEqual(SPECIES.map((s) => s.id),
+    ['pack_mule', 'lantern_pony', 'road_courser', 'destrier', 'warhorse']);
+  assert.equal(getSpecies('warhorse').name, '군마');
+  assert.equal(getSpecies('warhorse').purchasable, false);
+  assert.ok(SPECIES.filter((sp) => sp.id !== 'warhorse').every((sp) => sp.purchasable === true));
   assert.ok(Object.isFrozen(SPECIES) && SPECIES.every((s) => Object.isFrozen(s)));
   assert.equal(listSpecies(), SPECIES);
   assert.equal(getSpecies('dragon'), null);
@@ -40,10 +51,15 @@ test('createStable validates options fail-closed', () => {
   const s = createStable({ capacity: 2, gold: 100, feed: 5 }).state;
   assert.ok(Object.isFrozen(s) && Object.isFrozen(s.mounts));
   assert.equal(validateState(s).ok, true);
+  assert.deepEqual(
+    { act: s.act, stableUnlocked: s.stableUnlocked, scoutGrantClaimed: s.scoutGrantClaimed },
+    { act: 1, stableUnlocked: false, scoutGrantClaimed: false },
+    'fresh stable starts Act 1, locked, grant unclaimed',
+  );
 });
 
 test('buyMount: charges price, rejects duplicates/full/unaffordable/bad ids', () => {
-  const s0 = createStable({ capacity: 1, gold: 500, feed: 0 }).state;
+  const s0 = unlockedStable({ capacity: 1, gold: 500, feed: 0 });
   const bought = buyMount(s0, 'pack_mule', 'mule_1', '  짐꾼  ');
   assert.equal(bought.ok, true);
   assert.equal(bought.price, 120);
@@ -52,7 +68,7 @@ test('buyMount: charges price, rejects duplicates/full/unaffordable/bad ids', ()
   assert.equal(s0.mounts.length, 0, 'input untouched');
 
   assert.equal(buyMount(bought.state, 'pack_mule', 'mule_2', 'x').error.code, 'STABLE_FULL');
-  const roomy = createStable({ capacity: 3, gold: 500, feed: 0 }).state;
+  const roomy = unlockedStable({ capacity: 3, gold: 500, feed: 0 });
   const one = buyMount(roomy, 'pack_mule', 'mule_1', '짐꾼').state;
   assert.equal(buyMount(one, 'pack_mule', 'mule_1', '다른').error.code, 'DUPLICATE_INSTANCE_ID');
   assert.equal(buyMount(one, 'destrier', 'war_1', '전투').error.code, 'INSUFFICIENT_GOLD');
@@ -176,7 +192,7 @@ test('buyFeed, upgradeCapacity, payUpkeep are atomic on insufficient gold', () =
   assert.equal(upkeep.state.gold, upgraded.state.gold - 28);
   assert.equal(payUpkeep(upkeep.state, 31).error.code, 'INVALID_DAYS');
 
-  const broke = createStable({ capacity: 2, gold: 10, feed: 0 }).state;
+  const broke = unlockedStable({ capacity: 2, gold: 10, feed: 0 });
   const withMule = { ...broke, mounts: [{ instanceId: 'm1', speciesId: 'pack_mule', name: '짐꾼', bond: 10, stamina: 100, health: 100, xp: 0, level: 1 }] };
   const failedUpkeep = payUpkeep(withMule, 30); // needs 60, has 10
   assert.equal(failedUpkeep.error.code, 'INSUFFICIENT_GOLD');
@@ -204,6 +220,16 @@ test('invalid states rejected wholesale (schema, dup ids, dangling active, level
     { ...s, mounts: [{ ...mount, speciesId: 'dragon' }] },
     { ...s, mounts: [{ ...mount, stamina: 101 }] },
     { ...s, mounts: [{ ...mount, name: ' padded ' }] },
+    { ...s, act: 1 }, // Act 1 but stableUnlocked (and holding a purchased mount)
+    { ...s, stableUnlocked: false }, // Act 2 but locked flag
+    { ...s, act: 0, stableUnlocked: false },
+    { ...s, scoutGrantClaimed: 'yes' },
+    // Warhorse without the claim, and two warhorses, are impossible states.
+    { ...s, mounts: [{ ...mount, speciesId: 'warhorse' }] },
+    { ...s, scoutGrantClaimed: true, mounts: [
+      { ...mount, speciesId: 'warhorse' },
+      { ...mount, instanceId: 'war_2', speciesId: 'warhorse' },
+    ] },
   ];
   for (const bad of badStates) {
     assert.equal(validateState(bad).ok, false, JSON.stringify(bad));
@@ -223,5 +249,107 @@ test('summarize and determinism', () => {
     { occupied: summary.occupied, freeStalls: summary.freeStalls, upkeepPerDay: summary.upkeepPerDay },
     { occupied: 1, freeStalls: 2, upkeepPerDay: 4 },
   );
+  assert.deepEqual(
+    { act: summary.act, stableUnlocked: summary.stableUnlocked, scoutGrantClaimed: summary.scoutGrantClaimed },
+    { act: 2, stableUnlocked: true, scoutGrantClaimed: false },
+  );
   assert.ok(Object.isFrozen(run().state.mounts[0]));
+});
+
+test('Act 1: scout captain grants one warhorse once; stable locked until Act 2', () => {
+  const s0 = createStable({ capacity: 3, gold: 1000, feed: 10 }).state;
+  const grant = (state, over = {}) => grantScoutWarhorse(state, {
+    act: 1, giverId: SCOUT_CAPTAIN_ID, instanceId: 'warhorse_1', name: '철기', ...over,
+  });
+
+  // Stable services are locked in Act 1, before and after the grant.
+  assert.equal(buyMount(s0, 'pack_mule', 'mule_1', '짐꾼').error.code, 'STABLE_LOCKED');
+  assert.equal(buyFeed(s0, 1).error.code, 'STABLE_LOCKED');
+  assert.equal(upgradeCapacity(s0).error.code, 'STABLE_LOCKED');
+  assert.equal(payUpkeep(s0, 1).error.code, 'STABLE_LOCKED');
+
+  // Only the scout captain, only in Act 1, only well-formed options.
+  assert.equal(grant(s0, { giverId: 'innkeeper' }).error.code, 'WRONG_GIVER');
+  assert.equal(grant(s0, { act: 2 }).error.code, 'WRONG_ACT');
+  assert.equal(grantScoutWarhorse(s0, { act: 1, giverId: SCOUT_CAPTAIN_ID }).error.code, 'INVALID_OPTIONS');
+  assert.equal(grant(s0, { instanceId: 'Bad Id!' }).error.code, 'INVALID_INSTANCE_ID');
+  assert.equal(grant(s0, { name: '  ' }).error.code, 'INVALID_NAME');
+  assert.equal(s0.mounts.length, 0, 'failed grants add nothing');
+
+  const granted = grant(s0);
+  assert.equal(granted.ok, true);
+  assert.equal(granted.price, 0, 'grant is free');
+  assert.equal(granted.state.gold, 1000, 'gold untouched');
+  assert.equal(granted.state.scoutGrantClaimed, true);
+  assert.equal(granted.state.activeMountId, 'warhorse_1');
+  assert.equal(granted.state.mounts[0].speciesId, WARHORSE_SPECIES_ID);
+  assert.equal(granted.state.mounts[0].bond, 20);
+  assert.equal(validateState(granted.state).ok, true);
+
+  // Exactly once.
+  const again = grant(granted.state, { instanceId: 'warhorse_2', name: '둘째' });
+  assert.equal(again.error.code, 'GRANT_ALREADY_CLAIMED');
+  assert.equal(again.state, granted.state);
+
+  // The granted horse can be ridden in Act 1: 20 km, 30 kg, carry 90,
+  // staminaPer10Km 12 -> ceil(20*12*120/900)=32, minutes ceil(1200/11)=110.
+  const trip = travel(granted.state, 20, 30);
+  assert.equal(trip.ok, true);
+  assert.equal(trip.staminaCost, 32);
+  assert.equal(trip.minutes, 110);
+  // ...but stable care/commerce stays locked even for the tired warhorse.
+  for (const result of [
+    sellMount(trip.state, 'warhorse_1'),
+    feedMount(trip.state, 'warhorse_1', 1),
+    restMount(trip.state, 'warhorse_1'),
+    restAll(trip.state),
+    trainMount(trip.state, 'warhorse_1'),
+    buyMount(trip.state, 'warhorse', 'warhorse_2', '둘째'),
+  ]) {
+    assert.equal(result.error.code, 'STABLE_LOCKED');
+    assert.equal(result.state, trip.state);
+  }
+
+  // Act 2 unlock: one-way, act must be 2.
+  assert.equal(unlockStable(trip.state, { act: 1 }).error.code, 'WRONG_ACT');
+  assert.equal(unlockStable(trip.state, {}).error.code, 'INVALID_OPTIONS');
+  const unlocked = unlockStable(trip.state, { act: 2 });
+  assert.equal(unlocked.ok, true);
+  assert.deepEqual(
+    { act: unlocked.state.act, stableUnlocked: unlocked.state.stableUnlocked },
+    { act: 2, stableUnlocked: true },
+  );
+  assert.equal(unlockStable(unlocked.state, { act: 2 }).error.code, 'ALREADY_UNLOCKED');
+
+  // After unlock: services open, but the warhorse is still not purchasable
+  // and the grant never comes back, even after selling the granted horse.
+  assert.equal(buyMount(unlocked.state, 'warhorse', 'warhorse_2', '둘째').error.code, 'NOT_PURCHASABLE');
+  assert.equal(grant(unlocked.state, { instanceId: 'warhorse_2', name: '둘째' }).error.code, 'WRONG_ACT');
+  assert.equal(feedMount(unlocked.state, 'warhorse_1', 1).ok, true);
+  let cur = clearActiveMount(unlocked.state).state;
+  const sold = sellMount(cur, 'warhorse_1');
+  assert.equal(sold.ok, true);
+  assert.equal(sold.state.scoutGrantClaimed, true, 'claim survives the sale');
+  assert.equal(grant(sold.state, { instanceId: 'warhorse_2', name: '둘째' }).error.code, 'WRONG_ACT');
+  assert.equal(buyMount(sold.state, 'pack_mule', 'mule_1', '짐꾼').ok, true, 'normal purchases open in Act 2');
+});
+
+test('missed Act 1 grant stays missed; forged Act 1 mounts are invalid', () => {
+  const s0 = createStable({ capacity: 2, gold: 500, feed: 0 }).state;
+  const unlocked = unlockStable(s0, { act: 2 }).state;
+  assert.equal(grantScoutWarhorse(unlocked, {
+    act: 1, giverId: SCOUT_CAPTAIN_ID, instanceId: 'warhorse_1', name: '철기',
+  }).error.code, 'WRONG_ACT');
+
+  const mule = { instanceId: 'm1', speciesId: 'pack_mule', name: '짐꾼', bond: 10, stamina: 100, health: 100, xp: 0, level: 1 };
+  const war = { ...mule, instanceId: 'w1', speciesId: 'warhorse' };
+  for (const forged of [
+    { ...s0, mounts: [mule] }, // purchased species before unlock
+    { ...s0, mounts: [war] }, // warhorse without claim
+    { ...s0, scoutGrantClaimed: true }, // claimed but horse missing in Act 1
+    { ...s0, scoutGrantClaimed: true, mounts: [war, { ...war, instanceId: 'w2' }] },
+  ]) {
+    assert.equal(validateState(forged).ok, false, JSON.stringify(forged.mounts));
+    assert.equal(travel(forged, 10, 0).error.code, 'INVALID_STATE');
+  }
 });

@@ -27,12 +27,15 @@ const FORBIDDEN = [
   /\bprocess\b/,
 ];
 
-test('exactly the 3 expected pure modules exist', () => {
-  assert.deepEqual(files, [
-    'act1_subquest_pack_v1.js',
-    'mount_stable_v1.js',
-    'save_envelope_v1.js',
-  ]);
+test('pure modules exist and include the known packs (no fixed count)', () => {
+  // Deliberately no hardcoded module count/list equality: adding a new pure
+  // module must not break this suite; every module present is purity-checked
+  // below. Only the packs this batch ships are required to be present.
+  assert.ok(files.length >= 1);
+  for (const expected of ['act1_subquest_pack_v1.js', 'mount_stable_v1.js', 'save_envelope_v1.js']) {
+    assert.ok(files.includes(expected), `missing ${expected}`);
+  }
+  for (const file of files) assert.match(file, /^[a-z0-9_]+\.js$/);
 });
 
 for (const file of files) {
