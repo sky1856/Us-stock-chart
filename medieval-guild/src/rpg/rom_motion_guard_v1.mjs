@@ -10,9 +10,13 @@
 //     fail-closed 리포트/null로 변환한다(예외 전파 없음).
 //  3) clampPose: ok/policyOk는 원본 정책 통과, suggestion*는 제안 존재/제안 재검증 결과로
 //     분리한다. 제안이 있다고 정책 통과가 아니다.
+// 짐벌락 주의: 쿼터니언 y=±90도에서는 오일러 표현이 유일하지 않아 z=0으로 접는다.
+// 이때 x에는 x±z가 합쳐지므로, 원래 오일러 각 축이 한계 안이어도 추출 x가 한계를
+// 넘을 수 있다(어깨 y=±90 코너). 이는 변환 오차가 아니라 표현 모호성이며
+// quaternionToleranceDeg로 덮지 않는다. 해당 자세는 오일러 입력으로 판정할 것.
 
 export const MODULE_ID = 'rom_motion_guard_v1';
-export const VERSION = '1.1.0';
+export const VERSION = '1.1.1';
 
 // 경계 오차 정책 상수(오일러/쿼터니언 분리).
 export const EULER_CONVERSION_TOLERANCE_DEG = 0;
@@ -167,13 +171,15 @@ function inspectArray(value, length, path, errors) {
     if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) {
       err(errors, 'NOT_ARRAY', path); return null;
     }
+    // 키 수 상한을 descriptor 일괄 조회보다 먼저 검사한다(추가 프로퍼티 폭탄의
+    // descriptor 객체 대량 생성/RangeError 방지).
+    const keys = Reflect.ownKeys(value);
+    if (keys.length > MAX_OBJECT_KEYS) { err(errors, 'TOO_MANY_KEYS', path); return null; }
     const descriptors = Object.getOwnPropertyDescriptors(value);
     const lenDesc = descriptors.length;
     if (!lenDesc || !('value' in lenDesc) || lenDesc.value !== length) {
       err(errors, 'BAD_ARRAY_LENGTH', path); return null;
     }
-    const keys = Reflect.ownKeys(value);
-    if (keys.length > MAX_OBJECT_KEYS) { err(errors, 'TOO_MANY_KEYS', path); return null; }
     let bad = false;
     for (const key of keys) {
       if (key === 'length') continue;

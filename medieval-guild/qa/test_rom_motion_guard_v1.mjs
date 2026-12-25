@@ -20,7 +20,7 @@ const fullPose = () => Object.fromEntries(JOINT_KEYS.map((k) => [k, zero()]));
 // --- 메타/한계표 ---
 check('meta/manifest', () => {
   assert.equal(MODULE_ID, 'rom_motion_guard_v1');
-  assert.equal(VERSION, '1.1.0');
+  assert.equal(VERSION, '1.1.1');
   assert.equal(BLOCK_META.deterministic, true);
   assert.equal(BLOCK_META.random, false);
   assert.ok(Object.isFrozen(BLOCK_META) && Object.isFrozen(JOINT_LIMITS) && Object.isFrozen(JOINT_LIMITS.elbow_left.x));
@@ -376,6 +376,84 @@ check('HOLD3 clampPose 제안/정책통과 분리', () => {
   assert.equal(r.policyOk, false); assert.equal(r.inputValid, true); assert.equal(r.suggestionAvailable, true);
   const rf = validatePose({ elbow_left: { x: Number.NaN, y: 0, z: 0 } });
   assert.equal(rf.policyOk, false); assert.equal(rf.inputValid, false); assert.equal(rf.suggestionAvailable, false);
+});
+
+
+// --- HOLD 추가 반례 (v1.1.1) ---
+check('HOLD1 경계 84개 전수: 오일러->쿼터니언(q9/q6/float32)->검증 오판 0', () => {
+  let n = 0;
+  for (const k of JOINT_KEYS) {
+    for (const axis of ['x', 'y', 'z']) {
+      for (const bound of ['minDeg', 'maxDeg']) {
+        const e = { x: 0, y: 0, z: 0 };
+        e[axis] = JOINT_LIMITS[k][axis][bound];
+        n += 1;
+        const q = eulerToQuaternion(e);
+        const variants = [
+          q,
+          Object.fromEntries(Object.entries(q).map(([a, v]) => [a, Math.round(v * 1e6) / 1e6])),
+          Object.fromEntries(Object.entries(q).map(([a, v]) => [a, Math.fround(v)])),
+          Object.fromEntries(Object.entries(q).map(([a, v]) => [a, v === 0 ? 0 : -v])), // 이중피복 -q
+        ];
+        for (const v of variants) {
+          assert.equal(validatePose({ [k]: v }).withinLimits, true, `${k}.${axis}=${e[axis]}`);
+        }
+        // 오일러 경계 정확값 통과, 0.001도 초과는 변환 허용 없이 위반.
+        assert.equal(validatePose({ [k]: e }).withinLimits, true, `${k}.${axis} euler`);
+        const over = { ...e, [axis]: e[axis] + (bound === 'maxDeg' ? 0.001 : -0.001) };
+        assert.equal(validatePose({ [k]: over }).withinLimits, false, `${k}.${axis} euler over`);
+      }
+    }
+  }
+  assert.equal(n, 84);
+  // 닷 인용 사례 고정: neck.x=60 왕복이 60.000023 등으로 오판되지 않는다.
+  assert.ok(Math.abs(quaternionToEuler(eulerToQuaternion({ x: 60, y: 0, z: 0 })).x - 60) < 1e-6);
+});
+check('HOLD2 추가 proxy/순환 반례 fail-closed', () => {
+  const revoked = (t) => { const r = Proxy.revocable(t, {}); r.revoke(); return r.proxy; };
+  // 옵션 값 자리의 revoked proxy도 예외 없이 거부.
+  assert.equal(validatePose({ neck: zero() }, { requireComplete: revoked({}) }).valid, false);
+  assert.equal(validatePose({ neck: zero() }, { symmetryMode: revoked({}) }).valid, false);
+  assert.equal(validatePose({ neck: zero() }, { limitToleranceDeg: revoked({}) }).valid, false);
+  // ownKeys 폭탄/중복, RangeError를 던지는 trap.
+  const huge = new Proxy({ neck: zero() }, { ownKeys: () => Array.from({ length: 100000 }, (_, i) => `k${i}`) });
+  assert.equal(validatePose(huge).valid, false);
+  const dup = new Proxy({}, {
+    ownKeys: () => ['neck', 'neck'],
+    getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true, value: zero() }),
+    getPrototypeOf: () => Object.prototype,
+  });
+  assert.equal(validatePose(dup).valid, false);
+  const rangeTrap = new Proxy([0, 0, 0], { getPrototypeOf() { throw new RangeError('boom'); } });
+  assert.equal(validatePose({ neck: rangeTrap }).valid, false);
+  // 배열 추가 프로퍼티 폭탄은 descriptor 조회 전에 키 상한으로 차단.
+  const bomb = [0, 0, 0];
+  for (let i = 0; i < 5000; i += 1) bomb[`k${i}`] = 1;
+  const rb = validatePose({ neck: bomb });
+  assert.equal(rb.valid, false);
+  assert.ok(rb.errors.some((e) => e.code === 'TOO_MANY_KEYS'));
+  // 포즈 자기참조, BigInt/Symbol 성분.
+  const selfPose = {}; selfPose.neck = selfPose;
+  assert.equal(validatePose(selfPose).valid, false);
+  assert.equal(validatePose({ neck: { x: 10n, y: 0, z: 0 } }).valid, false);
+  assert.equal(validatePose({ neck: { x: Symbol('s'), y: 0, z: 0 } }).valid, false);
+});
+check('HOLD3 clampPose 정책 매트릭스: 제안이 대칭을 만들어도 원본 ok 아님', () => {
+  // 클램프하면 대칭이 되는 비대칭 원본: ok=false, 제안정책=true로 분리.
+  const c = clampPose(
+    { hip_left: { x: 130, y: 0, z: 0 }, hip_right: { x: 120, y: 0, z: 0 } },
+    { requireSymmetry: true },
+  );
+  assert.equal(c.ok, false); assert.equal(c.policyOk, false);
+  assert.equal(c.suggestionAvailable, true); assert.equal(c.suggestionSymmetric, true);
+  assert.equal(c.suggestionPolicyOk, true);
+  // requireComplete+requireSymmetry 동시: 제안이 대칭이어도 불완전하면 제안정책 실패.
+  const both = clampPose(
+    { hip_left: { x: 130, y: 0, z: 0 }, hip_right: { x: 120, y: 0, z: 0 } },
+    { requireSymmetry: true, requireComplete: true },
+  );
+  assert.equal(both.ok, false); assert.equal(both.suggestionSymmetric, true);
+  assert.equal(both.suggestionComplete, false); assert.equal(both.suggestionPolicyOk, false);
 });
 
 
