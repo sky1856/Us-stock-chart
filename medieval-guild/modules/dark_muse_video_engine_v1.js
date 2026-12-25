@@ -1,7 +1,7 @@
-// 다크뮤즈 영상엔진 v4.3.4 — 순수 로직 컷신 계획 모듈 (렌더/업로드/본편 배선 없음)
-// v4.3.4: 인코딩 래더/호스트 엘리먼트 계약/1회 재생 큐 (실사용 계획 레이어)
+// 다크뮤즈 영상엔진 v4.4.0 — 순수 로직 컷신 계획 모듈 (렌더/업로드/본편 배선 없음)
+// v4.4.0: 상용화 게이트/접근성/오류복구/텔레메트리/호환 (v4.3.4 인코딩 래더 포함)
 export const MODULE_ID='dark_muse_video_engine_v1';
-export const MODULE_VERSION='4.3.4';
+export const MODULE_VERSION='4.4.0';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 
 // 중세 환경 계약: 배경 집은 현대풍 금지. 렌더 프롬프트/프레임 검수 공통 기준.
@@ -284,4 +284,98 @@ export function planCutsceneQueue(input){
   return Object.freeze({ok:true,version:MODULE_VERSION,queue:Object.freeze(queue),
     seenCount:seen.length,verified:false,applied:false,
     note:'queue plan only: host persists seen flags atomically with rewards'});
+}
+
+// ---- v4.4.0 상용화 게이트 레이어 (계획/검증 계약만, 실제 렌더·배선·기기 재생 별도) ----
+// 출시 게이트: 증거 항목이 전부 구조적으로 갖춰져도 verified/applied는 false 유지.
+// 실제 파일 바이트·체크섬 대조·기기 재생·권리 확인은 호스트/초코/닷 증거가 필요.
+export const RELEASE_GATES=Object.freeze([
+  'render-frames-checked','medieval-environment-checked','subtitle-font-checked',
+  'audio-mix-checked','encode-ladder-produced','checksum-matched',
+  'host-wiring-confirmed','device-playback-confirmed','rights-license-confirmed',
+  'accessibility-checked']);
+export function evaluateReleaseGate(input){
+  const s=snapshotKeys(input,new Set(['templateId','evidence']),['templateId','evidence']);
+  if(!s) return fail('invalid-input');
+  const plan=planCutscene({templateId:s.templateId}); if(!plan.ok) return plan;
+  const ev=s.evidence;
+  try{
+    if(ev===null||typeof ev!=='object'||Array.isArray(ev)) return fail('invalid-evidence');
+    const proto=Object.getPrototypeOf(ev);
+    if(proto!==Object.prototype&&proto!==null) return fail('invalid-evidence');
+    const d=Object.getOwnPropertyDescriptors(ev),keys=Reflect.ownKeys(d);
+    if(keys.length>RELEASE_GATES.length) return fail('invalid-evidence');
+    const passed=[],missing=[];
+    for(const k of keys){ if(typeof k!=='string'||!RELEASE_GATES.includes(k)) return fail('unknown-gate');
+      const desc=d[k]; if(!desc||!('value' in desc)||typeof desc.value!=='boolean') return fail('invalid-evidence'); }
+    for(const g of RELEASE_GATES){ const desc=d[g];
+      if(desc&&desc.value===true) passed.push(g); else missing.push(g); }
+    return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,
+      gatesTotal:RELEASE_GATES.length,gatesPassed:Object.freeze(passed),
+      gatesMissing:Object.freeze(missing),structureComplete:missing.length===0,
+      releaseReady:false,verified:false,applied:false,
+      note:'gate structure only: release requires host evidence, DOT review and merge approval'});
+  }catch{ return fail('invalid-evidence'); }
+}
+// 접근성 계획: 자막/모션/음량. 실제 렌더·기기 확인 별도.
+export function planAccessibility(input){
+  const s=snapshotKeys(input,new Set(['templateId','reducedMotion','captions']),['templateId']);
+  if(!s) return fail('invalid-input');
+  const plan=planCutscene({templateId:s.templateId}); if(!plan.ok) return plan;
+  const rm=Object.hasOwn(s,'reducedMotion')?s.reducedMotion:false;
+  const cap=Object.hasOwn(s,'captions')?s.captions:true;
+  if(typeof rm!=='boolean'||typeof cap!=='boolean') return fail('invalid-accessibility');
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,
+    captions:Object.freeze({enabled:cap,lang:'ko',font:SUBTITLE_FONT,
+      minCueSec:2.5,maxCharsPerLine:22}),
+    reducedMotion:Object.freeze({enabled:rm,
+      action:rm?'poster-plus-subtitle-text-no-autoplay':'play-with-skip'}),
+    audio:Object.freeze({dialogueGainDb:-6,musicDuckDb:-8,peakCeilingDb:-1}),
+    skip:Object.freeze({allowed:true,holdToSkipMs:600}),
+    verified:false,applied:false,
+    note:'accessibility plan only: device and assistive-tech checks separate'});
+}
+// 오류 분류/재시도 정책: 무한 재시도 금지, 승인 거부·429는 재시도 금지 계열로 분리.
+export const ERROR_POLICY=Object.freeze({
+  network:Object.freeze({retryable:true,maxAttempts:3,backoffSec:Object.freeze([1,3,9])}),
+  decode:Object.freeze({retryable:false,maxAttempts:1,fallback:'poster-plus-subtitle-text'}),
+  'not-found':Object.freeze({retryable:false,maxAttempts:1,fallback:'skip-cutscene'}),
+  'rate-limited':Object.freeze({retryable:false,maxAttempts:1,fallback:'stop-and-report'}),
+  'approval-denied':Object.freeze({retryable:false,maxAttempts:1,fallback:'stop-and-report'})});
+export function planErrorRecovery(input){
+  const s=snapshotKeys(input,new Set(['templateId','errorKind','attempt']),['templateId','errorKind','attempt']);
+  if(!s) return fail('invalid-input');
+  const plan=planCutscene({templateId:s.templateId}); if(!plan.ok) return plan;
+  if(typeof s.errorKind!=='string'||!Object.hasOwn(ERROR_POLICY,s.errorKind)) return fail('unknown-error');
+  if(!Number.isSafeInteger(s.attempt)||s.attempt<1||s.attempt>10) return fail('invalid-attempt');
+  const p=ERROR_POLICY[s.errorKind];
+  const retry=p.retryable&&s.attempt<p.maxAttempts;
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,
+    errorKind:s.errorKind,attempt:s.attempt,retry,
+    backoffSec:retry?p.backoffSec[s.attempt-1]:0,
+    fallback:retry?null:(p.fallback||'skip-cutscene'),
+    verified:false,applied:false,
+    note:'recovery plan only: host executes and persists seen state atomically'});
+}
+// 텔레메트리 스키마: 개인정보 금지, 집계 필드만.
+export function planTelemetry(input){
+  const s=snapshotKeys(input,new Set(['templateId','event']),['templateId','event']);
+  if(!s) return fail('invalid-input');
+  const plan=planCutscene({templateId:s.templateId}); if(!plan.ok) return plan;
+  const events=['queued','started','skipped','ended','error'];
+  if(typeof s.event!=='string'||!events.includes(s.event)) return fail('unknown-event');
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,
+    event:s.event,fields:Object.freeze(['templateId','event','version','tier','errorKind']),
+    piiAllowed:false,retentionDays:90,verified:false,applied:false,
+    note:'telemetry schema only: no collection performed'});
+}
+// 버전 호환: 호스트가 아는 메이저와 다르면 fail-closed.
+export function checkHostCompat(input){
+  const s=snapshotKeys(input,new Set(['hostMajor']),['hostMajor']);
+  if(!s) return fail('invalid-input');
+  if(!Number.isSafeInteger(s.hostMajor)||s.hostMajor<0||s.hostMajor>99) return fail('invalid-host-major');
+  const major=Number(MODULE_VERSION.split('.')[0]);
+  if(s.hostMajor!==major) return fail('incompatible-major');
+  return Object.freeze({ok:true,version:MODULE_VERSION,hostMajor:s.hostMajor,
+    compatible:true,verified:false,applied:false});
 }
