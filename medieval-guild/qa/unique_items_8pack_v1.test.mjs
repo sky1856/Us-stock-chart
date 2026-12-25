@@ -9,14 +9,24 @@ import {
   validateRarityAura, auraTagFor, listUniqueItems, getUniqueItem,
   validateItemDefinition, createUniqueInstance,
   validateUniqueLoadout, summarizeUniqueLoadout,
-  SHARED_SCHEMA, mapRarityTo749, mapRarityFrom749,
+  SHARED_SCHEMA, HOST_ACQUISITION_SOURCE, mapRarityTo749, mapRarityFrom749,
   convertStatsTo749, convertStatsFrom749,
-  validateAcquisitionUids, toSharedItemInstance, validateSharedItemInstance,
+  validateAcquisitionUids, toSharedItemInstance, toUnverifiedItemReference,
+  validateSharedItemInstance,
 } from '../modules/unique_items_8pack_v1.js';
 
 const OWNER = 'hero_1';
 const make = (itemId, over = {}) => createUniqueInstance({
   itemId, instanceId: `${itemId}_inst`, ownerId: OWNER, characterLevel: 50, ...over,
+});
+// Host-side proof as looked up from the host acquisition ledger.
+const proofFor = (instance, over = {}) => ({
+  acquisitionUid: instance.instanceId,
+  itemId: instance.itemId,
+  ownerId: instance.ownerId,
+  characterLevel: 50,
+  source: HOST_ACQUISITION_SOURCE,
+  ...over,
 });
 
 test('six rarity tiers in order, frozen, prototype-safe lookup', () => {
@@ -244,9 +254,11 @@ test('shared schema: slots and acquisition UID contract', () => {
     ['armor', 'gloves', 'offhand', 'potion_hp', 'potion_mp']);
   const ring = make('ash_fang_ring').instance;
   // Ring needs an explicit ring1/ring2 choice; wrong slot fails closed.
-  assert.equal(toSharedItemInstance(ring).error.code, 'SLOT_AMBIGUOUS');
-  assert.equal(toSharedItemInstance(ring, 'amulet').error.code, 'SLOT_MISMATCH');
-  const shared = toSharedItemInstance(ring, 'ring2');
+  assert.equal(toSharedItemInstance(ring, undefined, proofFor(ring)).error.code,
+    'SLOT_AMBIGUOUS');
+  assert.equal(toSharedItemInstance(ring, 'amulet', proofFor(ring)).error.code,
+    'SLOT_MISMATCH');
+  const shared = toSharedItemInstance(ring, 'ring2', proofFor(ring));
   assert.equal(shared.ok, true);
   assert.equal(shared.item.id, ring.instanceId, 'acquisition UID becomes shared item id');
   assert.equal(shared.item.catalogId, 'ash_fang_ring');
@@ -269,11 +281,138 @@ test('shared schema: slots and acquisition UID contract', () => {
   assert.equal(validateAcquisitionUids(['uid_1', 'uid_1']).error.code, 'DUPLICATE_UID');
   assert.equal(validateAcquisitionUids(['ash_fang_ring']).error.code, 'INVALID_UID');
   assert.equal(validateAcquisitionUids(['Bad UID!']).ok, false);
-  assert.equal(toSharedItemInstance(
-    make('ash_fang_ring', { instanceId: 'ash_fang_ring' }).instance, 'ring1').error.code,
-  'INVALID_UID');
+  const catalogUid = make('ash_fang_ring', { instanceId: 'ash_fang_ring' }).instance;
+  assert.equal(toSharedItemInstance(catalogUid, 'ring1', proofFor(catalogUid)).error.code,
+    'INVALID_UID');
   // Non-ring slot resolves without an explicit equippedSlot.
-  const belt = toSharedItemInstance(make('giant_ore_belt').instance);
+  const beltInstance = make('giant_ore_belt').instance;
+  const belt = toSharedItemInstance(beltInstance, undefined, proofFor(beltInstance));
   assert.equal(belt.item.equippedSlot, 'belt');
   assert.equal(validateSharedItemInstance(belt.item).ok, true);
+});
+
+test('host proof gate: arbitrary instance gets no stats/effect issuance', () => {
+  // Hand-forged instance, never acquired through the host.
+  const forged = {
+    instanceId: 'forged_uid_1', itemId: 'undying_sacred_heart_amulet',
+    rarityId: 'unique', slot: 'amulet', ownerId: 'attacker_1',
+  };
+  for (const proof of [undefined, null, {}, 'host', []]) {
+    const result = toSharedItemInstance(forged, 'amulet', proof);
+    assert.equal(result.ok, false, String(proof));
+    assert.equal(result.error.code, 'UNVERIFIED_INSTANCE');
+    assert.equal('item' in result, false, 'no shared item issued');
+    assert.equal(JSON.stringify(result).includes('uniqueEffectId'), false);
+    assert.equal(JSON.stringify(result).includes('stats'), false);
+  }
+  // Even a genuine instance is not issued without matching proof:
+  // wrong UID / itemId / owner / source, low level, extra/missing field.
+  const ring = make('ash_fang_ring').instance;
+  for (const badProof of [
+    proofFor(ring, { acquisitionUid: 'someone_elses_uid' }),
+    proofFor(ring, { itemId: 'giant_ore_belt' }),
+    proofFor(ring, { ownerId: 'other_hero' }),
+    proofFor(ring, { source: 'caller_claimed' }),
+    proofFor(ring, { characterLevel: 13 }), // ring requires 14
+    proofFor(ring, { characterLevel: 51 }),
+    proofFor(ring, { characterLevel: 14.5 }),
+    { ...proofFor(ring), extra: 1 },
+    (() => { const p = proofFor(ring); delete p.ownerId; return p; })(),
+  ]) {
+    const result = toSharedItemInstance(ring, 'ring1', badProof);
+    assert.equal(result.error.code, 'UNVERIFIED_INSTANCE', JSON.stringify(badProof));
+    assert.equal('item' in result, false);
+  }
+  // Matching host proof at exactly requiredLevel issues stats + effect.
+  const issued = toSharedItemInstance(ring, 'ring1',
+    proofFor(ring, { characterLevel: 14 }));
+  assert.equal(issued.ok, true);
+  assert.equal(issued.item.uniqueEffectId, 'ash_bleed');
+  assert.equal(issued.item.stats.critBp, 800);
+  assert.equal(validateSharedItemInstance(issued.item).ok, true);
+
+  // Unverified path is separate: catalog identity only, nothing granted.
+  const reference = toUnverifiedItemReference(forged);
+  assert.equal(reference.ok, true);
+  assert.deepEqual(reference.reference, {
+    verified: false, catalogId: 'undying_sacred_heart_amulet',
+    slot: 'amulet', rarity: 'unique',
+    requiresHostProof: true, requiresHostExtension: true,
+  });
+  for (const leaked of ['stats', 'uniqueEffectId', 'ownerId', 'id']) {
+    assert.equal(leaked in reference.reference, false, leaked);
+  }
+  assert.equal(toUnverifiedItemReference({ itemId: 'nope' }).ok, false);
+  assert.equal(toUnverifiedItemReference(null).ok, false);
+});
+
+test('descriptor snapshot: throwing itemId getter fails closed, never invoked', () => {
+  let getterCalls = 0;
+  const evil = {
+    instanceId: 'evil_uid_1', rarityId: 'unique', slot: 'ring', ownerId: OWNER,
+  };
+  Object.defineProperty(evil, 'itemId', {
+    enumerable: true,
+    get() { getterCalls += 1; throw new Error('boom'); },
+  });
+  const ring = make('ash_fang_ring').instance;
+  for (const result of [
+    toSharedItemInstance(evil, 'ring1', proofFor(ring)),
+    toUnverifiedItemReference(evil),
+    validateUniqueLoadout([evil]),
+    summarizeUniqueLoadout([evil]),
+    createUniqueInstance({
+      get itemId() { getterCalls += 1; throw new Error('boom'); },
+      instanceId: 'evil_uid_2', ownerId: OWNER, characterLevel: 50,
+    }),
+    validateSharedItemInstance({
+      ...toSharedItemInstance(ring, 'ring1', proofFor(ring)).item,
+      get catalogId() { getterCalls += 1; throw new Error('boom'); },
+    }),
+    convertStatsTo749({
+      get attack() { getterCalls += 1; throw new Error('boom'); },
+      defense: 0, hp: 0, mp: 0, critChancePct: 0, moveSpeedPct: 0,
+    }),
+  ]) {
+    assert.equal(result.ok, false);
+  }
+  assert.equal(getterCalls, 0, 'accessors are rejected, never invoked');
+  // A benign getter is rejected too (snapshot takes data properties only),
+  // and a throwing proxy fails closed instead of throwing out.
+  const benignGetter = { ...ring };
+  Object.defineProperty(benignGetter, 'itemId', {
+    enumerable: true, get: () => 'ash_fang_ring',
+  });
+  assert.equal(validateUniqueLoadout([benignGetter]).ok, false);
+  const throwingProxy = new Proxy({}, {
+    getPrototypeOf() { throw new Error('boom'); },
+    ownKeys() { throw new Error('boom'); },
+    getOwnPropertyDescriptor() { throw new Error('boom'); },
+  });
+  assert.equal(toSharedItemInstance(throwingProxy, 'ring1', proofFor(ring)).ok, false);
+  assert.equal(validateUniqueLoadout([throwingProxy]).ok, false);
+  // Hidden extra field is rejected by the exact descriptor snapshot.
+  const hidden = { ...ring };
+  Object.defineProperty(hidden, 'smuggled', { value: 1, enumerable: false });
+  assert.equal(validateUniqueLoadout([hidden]).ok, false);
+});
+
+test('#749 compatibility table is not an equipped-state extension', () => {
+  assert.equal(SHARED_SCHEMA.compatibilityTableOnly, true);
+  assert.equal(SHARED_SCHEMA.equippedExtensionImplemented, false);
+  assert.match(SHARED_SCHEMA.equippedExtensionNote,
+    /not a substitute for extending the actual equipped state/);
+  assert.equal(SHARED_SCHEMA.hostProof.requiredForStatsAndEffect, true);
+  assert.equal(SHARED_SCHEMA.hostProof.source, HOST_ACQUISITION_SOURCE);
+  assert.deepEqual([...SHARED_SCHEMA.hostProof.fields],
+    ['acquisitionUid', 'itemId', 'ownerId', 'characterLevel', 'source']);
+  // Manifest states the same limits (no equip path claimed).
+  const manifest = JSON.parse(readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), '..', 'modules',
+      'unique_items_8pack_v1.manifest.json'), 'utf8'));
+  assert.equal(manifest.sharedSchema749.compatibilityTableOnly, true);
+  assert.equal(manifest.sharedSchema749.equippedExtensionImplemented, false);
+  assert.equal(manifest.sharedSchema749.hostProof.requiredForStatsAndEffect, true);
+  assert.ok(manifest.sharedSchema749.validators.includes('toUnverifiedItemReference'));
+  assert.equal(manifest.verification.integration, 'not-verified');
 });

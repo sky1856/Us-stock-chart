@@ -18,6 +18,26 @@
 //   owner-bound instances). This module validates rarity/aura/effect
 //   definitions and unique loadouts; the host equip/bag system remains
 //   authoritative for actually equipping, trading, or destroying items.
+// - Stats/effect issuance is gated: an arbitrary caller-built instance
+//   object never receives stats or a unique effect from
+//   toSharedItemInstance. The host must present acquisition proof
+//   (acquisition UID + itemId + ownerId + characterLevel, sourced from
+//   its own acquisition ledger) matching the instance; without it the
+//   result is UNVERIFIED_INSTANCE with no stats/effect fields, and the
+//   separate toUnverifiedItemReference path exposes neither stats,
+//   effect, owner, nor UID. This module cannot cryptographically verify
+//   proof origin: the host must only pass proof it looked up in its own
+//   ledger, never caller-supplied values echoed back.
+// - Instance/proof/shared-item inputs are read through descriptor
+//   snapshots: accessor properties (getters) are rejected without being
+//   invoked, so a throwing itemId getter fails closed instead of
+//   throwing out of the module.
+// - The #749 compatibility table below is a mapping contract only. It
+//   is NOT a substitute for extending the actual equipped state: until
+//   the host extends #749 equipped_state_11plus2_v1 (unique/heirloom
+//   rarity, uniqueEffect, owner binding), no unique can really be
+//   equipped through that path and a strict #749 validator rejects the
+//   shared item by design.
 
 export const VERSION = 1;
 
@@ -51,6 +71,32 @@ function fail(code, message) {
 
 function succeed(fields) {
   return deepFreeze({ ok: true, ...fields });
+}
+
+// Descriptor snapshot: copies exact own data-descriptor values without
+// invoking any getter. Accessor properties, missing/extra/hidden/symbol
+// keys, non-plain objects, and throwing proxies all yield null
+// (fail-closed) instead of throwing or executing caller code.
+function snapshotDataObject(value, keys) {
+  try {
+    if (!isPlainObject(value)) return null;
+    if (Object.getOwnPropertySymbols(value).length !== 0) return null;
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const actual = Object.keys(descriptors);
+    if (actual.length !== keys.length) return null;
+    const fields = {};
+    for (const key of keys) {
+      const descriptor = descriptors[key];
+      if (!descriptor || !descriptor.enumerable
+        || !Object.prototype.hasOwnProperty.call(descriptor, 'value')) {
+        return null;
+      }
+      fields[key] = descriptor.value;
+    }
+    return fields;
+  } catch {
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -347,11 +393,13 @@ export function validateItemDefinition(definition) {
 // most once, respects slot limits, and belongs to a single owner.
 // ---------------------------------------------------------------------------
 
-export function createUniqueInstance(options) {
-  if (!isPlainObject(options)
-    || !hasExactKeys(options, ['itemId', 'instanceId', 'ownerId', 'characterLevel'])) {
+export function createUniqueInstance(rawOptions) {
+  const options = snapshotDataObject(rawOptions,
+    ['itemId', 'instanceId', 'ownerId', 'characterLevel']);
+  if (!options) {
     return fail('INVALID_OPTIONS',
-      'options must have exactly itemId, instanceId, ownerId, characterLevel');
+      'options must have exactly itemId, instanceId, ownerId, characterLevel '
+      + 'as plain data properties (accessors are rejected, never invoked)');
   }
   const item = getUniqueItem(options.itemId);
   if (!item) return fail('UNKNOWN_ITEM', `unknown unique item: ${String(options.itemId)}`);
@@ -380,21 +428,34 @@ export function createUniqueInstance(options) {
   });
 }
 
-function instanceProblem(instance) {
-  if (!isPlainObject(instance) || !hasExactKeys(instance, [
-    'instanceId', 'itemId', 'rarityId', 'slot', 'ownerId',
-  ])) return 'instance has missing or unknown fields';
-  const item = getUniqueItem(instance.itemId);
-  if (!item) return `unknown unique item: ${String(instance.itemId)}`;
-  if (instance.rarityId !== 'unique') return 'instance rarity must be unique';
-  if (instance.slot !== item.slot) return 'instance slot does not match the catalog';
-  if (typeof instance.instanceId !== 'string'
-    || !INSTANCE_ID_PATTERN.test(instance.instanceId)) return 'invalid instanceId';
-  if (typeof instance.ownerId !== 'string' || !OWNER_ID_PATTERN.test(instance.ownerId)) {
-    return 'invalid ownerId';
+const INSTANCE_KEYS = deepFreeze([
+  'instanceId', 'itemId', 'rarityId', 'slot', 'ownerId',
+]);
+
+// Returns { instance, item } from a descriptor snapshot, or
+// { problem }. Callers must use the snapshot, never the raw object,
+// so no getter on the caller's object is ever invoked.
+function snapshotInstance(rawInstance) {
+  const instance = snapshotDataObject(rawInstance, [...INSTANCE_KEYS]);
+  if (!instance) {
+    return { problem: 'instance has missing, unknown, or accessor fields' };
   }
-  return null;
+  const item = getUniqueItem(instance.itemId);
+  if (!item) return { problem: `unknown unique item: ${String(instance.itemId)}` };
+  if (instance.rarityId !== 'unique') return { problem: 'instance rarity must be unique' };
+  if (instance.slot !== item.slot) {
+    return { problem: 'instance slot does not match the catalog' };
+  }
+  if (typeof instance.instanceId !== 'string'
+    || !INSTANCE_ID_PATTERN.test(instance.instanceId)) {
+    return { problem: 'invalid instanceId' };
+  }
+  if (typeof instance.ownerId !== 'string' || !OWNER_ID_PATTERN.test(instance.ownerId)) {
+    return { problem: 'invalid ownerId' };
+  }
+  return { instance, item };
 }
+
 
 export function validateUniqueLoadout(instances) {
   if (!Array.isArray(instances) || instances.length > UNIQUE_ITEMS.length) {
@@ -404,8 +465,8 @@ export function validateUniqueLoadout(instances) {
   const seenInstances = new Set();
   const slotCounts = new Map();
   let ownerId = null;
-  for (const instance of instances) {
-    const problem = instanceProblem(instance);
+  for (const rawInstance of instances) {
+    const { instance, problem } = snapshotInstance(rawInstance);
     if (problem) return fail('INVALID_LOADOUT', problem);
     if (ownerId === null) ownerId = instance.ownerId;
     if (instance.ownerId !== ownerId) {
@@ -435,7 +496,8 @@ export function summarizeUniqueLoadout(instances) {
   if (!check.ok) return check;
   const totals = stats(0, 0, 0, 0, 0, 0);
   const effects = [];
-  const sorted = [...instances].sort((a, b) => (a.itemId < b.itemId ? -1 : 1));
+  const snapshots = instances.map((raw) => snapshotInstance(raw).instance);
+  const sorted = snapshots.sort((a, b) => (a.itemId < b.itemId ? -1 : 1));
   for (const instance of sorted) {
     const item = getUniqueItem(instance.itemId);
     for (const key of STAT_KEYS) totals[key] += item.baseStats[key];
@@ -482,9 +544,32 @@ export function summarizeUniqueLoadout(instances) {
 // must be enforced across the whole inventory by the host.
 // ---------------------------------------------------------------------------
 
+export const HOST_ACQUISITION_SOURCE = 'host_acquisition_ledger';
+
 export const SHARED_SCHEMA = deepFreeze({
   version: 1,
   canonicalRaritySource: 'unique_items_8pack_v1 (#751, six tiers)',
+  // Mapping contract only: this table does not extend the real equipped
+  // state. Equipping a unique still requires the host to extend #749
+  // equipped_state_11plus2_v1 (unique/heirloom rarity, uniqueEffect,
+  // owner binding); until then a strict #749 validator rejects shared
+  // unique items and no actual equip path exists through #749.
+  compatibilityTableOnly: true,
+  equippedExtensionImplemented: false,
+  equippedExtensionNote:
+    'compatibility table only, not a substitute for extending the actual '
+    + 'equipped state (#749 equipped_state_11plus2_v1 must gain '
+    + 'unique/heirloom rarity, uniqueEffect and owner binding before any '
+    + 'unique can be equipped)',
+  hostProof: {
+    requiredForStatsAndEffect: true,
+    fields: ['acquisitionUid', 'itemId', 'ownerId', 'characterLevel', 'source'],
+    source: HOST_ACQUISITION_SOURCE,
+    rule: 'host presents proof looked up from its own acquisition ledger; '
+      + 'UID/itemId/ownerId must match the instance and characterLevel '
+      + 'must meet requiredLevel, otherwise no stats/effect are issued',
+    unverifiedPath: 'toUnverifiedItemReference (no stats, effect, owner, or UID)',
+  },
   rarityTo749: {
     common: 'common', advanced: 'fine', rare: 'rare',
     legendary: 'legendary', unique: null, heirloom: null,
@@ -545,9 +630,11 @@ const SHARED_STAT_KEYS_749 = deepFreeze([
   'attack', 'defense', 'hp', 'mp', 'critBp', 'speed',
 ]);
 
-export function convertStatsTo749(baseStats) {
-  if (!isPlainObject(baseStats) || !hasExactKeys(baseStats, [...STAT_KEYS])) {
-    return fail('INVALID_STATS', `baseStats must have exactly ${STAT_KEYS.join(', ')}`);
+export function convertStatsTo749(rawBaseStats) {
+  const baseStats = snapshotDataObject(rawBaseStats, [...STAT_KEYS]);
+  if (!baseStats) {
+    return fail('INVALID_STATS',
+      `baseStats must have exactly ${STAT_KEYS.join(', ')} as plain data properties`);
   }
   for (const key of STAT_KEYS) {
     if (!isIntIn(baseStats[key], 0, 9999)) {
@@ -566,11 +653,12 @@ export function convertStatsTo749(baseStats) {
   });
 }
 
-export function convertStatsFrom749(stats749) {
-  if (!isPlainObject(stats749) || !hasExactKeys(stats749, [...SHARED_STAT_KEYS_749])) {
+export function convertStatsFrom749(rawStats749) {
+  const stats749 = snapshotDataObject(rawStats749, [...SHARED_STAT_KEYS_749]);
+  if (!stats749) {
     return fail('INVALID_STATS',
       `shared stats must have exactly ${SHARED_STAT_KEYS_749.join(', ')} `
-      + '(#749-only stats are rejected, never dropped)');
+      + 'as plain data properties (#749-only stats are rejected, never dropped)');
   }
   for (const key of SHARED_STAT_KEYS_749) {
     if (!isIntIn(stats749[key], 0, 999900)) {
@@ -621,16 +709,77 @@ export function validateAcquisitionUids(uids) {
   return succeed({ count: uids.length });
 }
 
-// Converts one unique instance to the shared item shape. equippedSlot is
-// required for ring (ring1 or ring2) and must match the item slot for
-// every other slot when given. rarity stays 'unique' with
-// rarity749 null + requiresHostExtension true: a strict #749 validator
-// will reject it until the host extends its rarity set, by design.
-export function toSharedItemInstance(instance, equippedSlot) {
-  const problem = instanceProblem(instance);
+// Host acquisition proof gate. An arbitrary caller-built instance must
+// never receive stats/effect: the host has to present proof from its
+// own acquisition ledger — acquisitionUid, itemId, ownerId and
+// characterLevel all matching the instance/catalog, source pinned to
+// the ledger. Anything missing or mismatched is UNVERIFIED_INSTANCE
+// and issues nothing. (Proof origin itself is the host's boundary:
+// this pure module checks consistency, not cryptographic provenance.)
+const HOST_PROOF_KEYS = deepFreeze([
+  'acquisitionUid', 'itemId', 'ownerId', 'characterLevel', 'source',
+]);
+
+function hostProofProblem(rawProof, instance, item) {
+  const proof = snapshotDataObject(rawProof, [...HOST_PROOF_KEYS]);
+  if (!proof) {
+    return 'host acquisition proof is required '
+      + '(acquisitionUid, itemId, ownerId, characterLevel, source)';
+  }
+  if (proof.source !== HOST_ACQUISITION_SOURCE) {
+    return `proof source must be ${HOST_ACQUISITION_SOURCE}`;
+  }
+  if (proof.acquisitionUid !== instance.instanceId) {
+    return 'proof acquisitionUid does not match the instance UID';
+  }
+  if (proof.itemId !== instance.itemId) {
+    return 'proof itemId does not match the instance itemId';
+  }
+  if (proof.ownerId !== instance.ownerId) {
+    return 'proof ownerId does not match the instance ownerId';
+  }
+  if (!isIntIn(proof.characterLevel, 1, 50)) {
+    return 'proof characterLevel must be an integer 1..50';
+  }
+  if (proof.characterLevel < item.requiredLevel) {
+    return `proof characterLevel below requiredLevel ${item.requiredLevel}`;
+  }
+  return null;
+}
+
+// Unverified path, kept separate from issuance: catalog identity only.
+// No stats, no unique effect, no owner, no acquisition UID — an
+// unverified instance asserts no ownership and grants nothing.
+export function toUnverifiedItemReference(rawInstance) {
+  const { instance, item, problem } = snapshotInstance(rawInstance);
+  if (problem) return fail('INVALID_INSTANCE', problem);
+  return succeed({
+    reference: deepFreeze({
+      verified: false,
+      catalogId: item.id,
+      slot: item.slot,
+      rarity: 'unique',
+      requiresHostProof: true,
+      requiresHostExtension: true,
+    }),
+  });
+}
+
+// Converts one host-verified unique instance to the shared item shape,
+// issuing stats + uniqueEffectId only when hostProof passes the gate
+// above. equippedSlot is required for ring (ring1 or ring2) and must
+// match the item slot for every other slot when given. rarity stays
+// 'unique' with rarity749 null + requiresHostExtension true: a strict
+// #749 validator will reject it until the host extends its rarity set
+// and equipped state, by design — this compatibility conversion is not
+// an equip path by itself.
+export function toSharedItemInstance(rawInstance, equippedSlot, hostProof) {
+  const { instance, item, problem } = snapshotInstance(rawInstance);
   if (problem) return fail('INVALID_INSTANCE', problem);
   const uidProblem = acquisitionUidProblem(instance.instanceId);
   if (uidProblem) return fail('INVALID_UID', uidProblem);
+  const proofProblem = hostProofProblem(hostProof, instance, item);
+  if (proofProblem) return fail('UNVERIFIED_INSTANCE', proofProblem);
   const allowed = SHARED_SCHEMA.slotTo749[instance.slot];
   let resolvedSlot = equippedSlot;
   if (resolvedSlot === undefined || resolvedSlot === null) {
@@ -644,7 +793,6 @@ export function toSharedItemInstance(instance, equippedSlot) {
     return fail('SLOT_MISMATCH',
       `slot ${instance.slot} cannot equip into ${String(resolvedSlot)}`);
   }
-  const item = getUniqueItem(instance.itemId);
   const converted = convertStatsTo749(item.baseStats);
   if (!converted.ok) return converted;
   return succeed({
@@ -665,13 +813,20 @@ export function toSharedItemInstance(instance, equippedSlot) {
   });
 }
 
-export function validateSharedItemInstance(item) {
-  if (!isPlainObject(item) || !hasExactKeys(item, [
+export function validateSharedItemInstance(rawItem) {
+  const item = snapshotDataObject(rawItem, [
     'id', 'catalogId', 'slot', 'equippedSlot', 'rarity', 'rarity749',
     'requiresHostExtension', 'isHeirloom', 'level', 'ownerId', 'stats',
     'uniqueEffectId',
-  ])) {
-    return fail('INVALID_SHARED_ITEM', 'shared item has missing or unknown fields');
+  ]);
+  if (!item) {
+    return fail('INVALID_SHARED_ITEM',
+      'shared item has missing, unknown, or accessor fields');
+  }
+  const sharedStats = snapshotDataObject(item.stats, [...SHARED_STAT_KEYS_749]);
+  if (!sharedStats) {
+    return fail('INVALID_STATS',
+      'shared stats must be plain data properties (accessors are rejected)');
   }
   const uidProblem = acquisitionUidProblem(item.id);
   if (uidProblem) return fail('INVALID_UID', uidProblem);
@@ -696,10 +851,10 @@ export function validateSharedItemInstance(item) {
     return fail('INVALID_SHARED_ITEM', 'uniqueEffectId does not match catalog');
   }
   const converted = convertStatsTo749(catalog.baseStats);
-  const roundTrip = convertStatsFrom749(item.stats);
+  const roundTrip = convertStatsFrom749(sharedStats);
   if (!roundTrip.ok) return roundTrip;
   for (const key of SHARED_STAT_KEYS_749) {
-    if (item.stats[key] !== converted.stats[key]) {
+    if (sharedStats[key] !== converted.stats[key]) {
       return fail('STAT_MISMATCH', `shared stat ${key} does not match catalog conversion`);
     }
   }
