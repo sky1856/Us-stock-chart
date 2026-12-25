@@ -19,20 +19,24 @@
 //   validateState enforces the matching invariants (Act 1 holds at most
 //   the granted warhorse; a warhorse implies the claim; stableUnlocked
 //   iff act >= 2), so hand-built states cannot quietly skip the gate.
-// - Ledger binding: neither gate opens on a caller assertion alone.
-//   grantScoutWarhorse requires options.ledgerReceipt, the host ledger's
-//   projection of the scout-grant quest event, bound to this state's
-//   ownerId, the giver, Act 1 and the exact mount instanceId;
-//   unlockStable requires the Act 2 stable-unlock ledger receipt bound
-//   to the owner. The consumed receiptId is stored in the state
-//   (scoutGrantReceiptId / stableUnlockReceiptId) and validateState
-//   requires claim/unlock flags to carry their receipt, so a receipt
-//   cannot be replayed for a second grant, reused across owners/kinds,
-//   or dropped to re-open a gate. The host adapter MUST source receipts
-//   from its real quest/stable ledger and consume them atomically with
-//   applying the returned state; this pure module validates the binding
-//   and replay rules, it cannot prove a receipt exists in that ledger.
-//   A wholly forged-but-consistent state is the host/save layer's concern.
+// - Ledger binding (원장결합): both one-way gates are recorded in the
+//   state's append-only `ledger`, and the flags are not trusted alone.
+//   grantScoutWarhorse appends exactly one
+//   { seq, kind:'scout_warhorse_grant', act:1, giverId, speciesId,
+//     instanceId } entry; unlockStable appends exactly one
+//   { seq, kind:'stable_unlock', act:2 } entry. seq is contiguous from 1,
+//   a grant entry always precedes an unlock entry, and validateState
+//   requires scoutGrantClaimed iff a grant entry exists, stableUnlocked
+//   (and act >= 2) iff an unlock entry exists, and a present warhorse's
+//   instanceId to equal the grant entry's. Flipping a flag, deleting or
+//   duplicating an entry, reordering entries, or substituting a different
+//   warhorse therefore makes the whole state INVALID_STATE; the grant
+//   entry also survives selling the horse, so the once-only grant cannot
+//   be re-farmed. Every other transition carries the ledger through
+//   unchanged. A wholly forged-but-consistent state (ledger included) is
+//   still the host/save layer's concern — pair this with the save
+//   envelope's checksum and required minRevision so an old pre-grant /
+//   pre-unlock save cannot be rolled back over a newer one.
 
 export const VERSION = 1;
 export const MAX_CAPACITY = 12;
@@ -42,8 +46,6 @@ export const LEVEL_XP_THRESHOLDS = Object.freeze([0, 100, 250, 450, 700]);
 
 const INSTANCE_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const SPECIES_ID_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
-const OWNER_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-const RECEIPT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 function deepFreeze(value) {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -117,8 +119,8 @@ export const SPECIES = deepFreeze([
 
 export const WARHORSE_SPECIES_ID = 'warhorse';
 export const SCOUT_CAPTAIN_ID = 'scout_captain';
-export const SCOUT_GRANT_RECEIPT_KIND = 'scout_warhorse_grant';
-export const STABLE_UNLOCK_RECEIPT_KIND = 'act2_stable_unlock';
+export const LEDGER_KIND_SCOUT_GRANT = 'scout_warhorse_grant';
+export const LEDGER_KIND_STABLE_UNLOCK = 'stable_unlock';
 
 const SPECIES_BY_ID = new Map(SPECIES.map((species) => [species.id, species]));
 
@@ -157,11 +159,8 @@ function validName(name) {
 // ---------------------------------------------------------------------------
 
 export function createStable(options) {
-  if (!isPlainObject(options) || !hasExactKeys(options, ['ownerId', 'capacity', 'gold', 'feed'])) {
-    return fail('INVALID_OPTIONS', 'options must have exactly ownerId, capacity, gold, feed');
-  }
-  if (typeof options.ownerId !== 'string' || !OWNER_ID_PATTERN.test(options.ownerId)) {
-    return fail('INVALID_OPTIONS', 'ownerId must match [a-z0-9][a-z0-9_-]{0,63}');
+  if (!isPlainObject(options) || !hasExactKeys(options, ['capacity', 'gold', 'feed'])) {
+    return fail('INVALID_OPTIONS', 'options must have exactly capacity, gold, feed');
   }
   if (!isIntIn(options.capacity, 1, MAX_CAPACITY)) return fail('INVALID_OPTIONS', 'capacity out of range');
   if (!isIntIn(options.gold, 0, 999999999)) return fail('INVALID_OPTIONS', 'gold out of range');
@@ -169,7 +168,6 @@ export function createStable(options) {
   return succeed({
     state: deepFreeze({
       version: VERSION,
-      ownerId: options.ownerId,
       capacity: options.capacity,
       gold: options.gold,
       feed: options.feed,
@@ -178,8 +176,7 @@ export function createStable(options) {
       act: 1,
       stableUnlocked: false,
       scoutGrantClaimed: false,
-      scoutGrantReceiptId: null,
-      stableUnlockReceiptId: null,
+      ledger: [],
     }),
   });
 }
@@ -204,20 +201,54 @@ function mountError(mount) {
   return null;
 }
 
+// Validates the append-only gate ledger. Returns { problem } or
+// { grant, unlock } with each entry (or null). Only two entries can ever
+// exist — one scout grant, one stable unlock — in that order, with seq
+// contiguous from 1, so any deletion/duplication/reorder is detectable.
+function ledgerCheck(ledger) {
+  if (!Array.isArray(ledger)) return { problem: 'ledger must be an array' };
+  if (ledger.length > 2) return { problem: 'ledger holds at most the grant and unlock entries' };
+  let grant = null;
+  let unlock = null;
+  for (let i = 0; i < ledger.length; i += 1) {
+    const entry = ledger[i];
+    if (!isPlainObject(entry)) return { problem: 'ledger entry must be a plain object' };
+    if (entry.kind === LEDGER_KIND_SCOUT_GRANT) {
+      if (grant) return { problem: 'duplicate scout grant ledger entry' };
+      if (!hasExactKeys(entry, ['seq', 'kind', 'act', 'giverId', 'speciesId', 'instanceId'])) {
+        return { problem: 'scout grant ledger entry has missing or unknown fields' };
+      }
+      if (entry.act !== 1 || entry.giverId !== SCOUT_CAPTAIN_ID || entry.speciesId !== WARHORSE_SPECIES_ID) {
+        return { problem: 'scout grant ledger entry does not match the Act 1 grant terms' };
+      }
+      if (typeof entry.instanceId !== 'string' || !INSTANCE_ID_PATTERN.test(entry.instanceId)) {
+        return { problem: 'scout grant ledger entry has an invalid instanceId' };
+      }
+      grant = entry;
+    } else if (entry.kind === LEDGER_KIND_STABLE_UNLOCK) {
+      if (unlock) return { problem: 'duplicate stable unlock ledger entry' };
+      if (!hasExactKeys(entry, ['seq', 'kind', 'act'])) {
+        return { problem: 'stable unlock ledger entry has missing or unknown fields' };
+      }
+      if (entry.act !== 2) return { problem: 'stable unlock ledger entry must record Act 2' };
+      unlock = entry;
+    } else {
+      return { problem: `unknown ledger entry kind: ${String(entry.kind)}` };
+    }
+    if (entry.seq !== i + 1) return { problem: 'ledger seq must be contiguous from 1' };
+  }
+  if (grant && unlock && grant.seq > unlock.seq) {
+    return { problem: 'scout grant ledger entry must precede the stable unlock entry' };
+  }
+  return { grant, unlock };
+}
+
 export function validateState(state) {
   if (!isPlainObject(state)) return fail('INVALID_STATE', 'state must be a plain object');
-  if (!hasExactKeys(state, ['version', 'ownerId', 'capacity', 'gold', 'feed', 'mounts', 'activeMountId', 'act', 'stableUnlocked', 'scoutGrantClaimed', 'scoutGrantReceiptId', 'stableUnlockReceiptId'])) {
+  if (!hasExactKeys(state, ['version', 'capacity', 'gold', 'feed', 'mounts', 'activeMountId', 'act', 'stableUnlocked', 'scoutGrantClaimed', 'ledger'])) {
     return fail('INVALID_STATE', 'state has missing or unknown fields');
   }
   if (state.version !== VERSION) return fail('INVALID_STATE', 'unsupported state version');
-  if (typeof state.ownerId !== 'string' || !OWNER_ID_PATTERN.test(state.ownerId)) {
-    return fail('INVALID_STATE', 'invalid ownerId');
-  }
-  for (const receiptId of [state.scoutGrantReceiptId, state.stableUnlockReceiptId]) {
-    if (receiptId !== null && (typeof receiptId !== 'string' || !RECEIPT_ID_PATTERN.test(receiptId))) {
-      return fail('INVALID_STATE', 'invalid ledger receipt id');
-    }
-  }
   if (!isIntIn(state.capacity, 1, MAX_CAPACITY)) return fail('INVALID_STATE', 'capacity out of range');
   if (!isIntIn(state.gold, 0, 999999999)) return fail('INVALID_STATE', 'gold out of range');
   if (!isIntIn(state.feed, 0, MAX_FEED)) return fail('INVALID_STATE', 'feed out of range');
@@ -239,22 +270,24 @@ export function validateState(state) {
   if (state.stableUnlocked !== (state.act >= 2)) {
     return fail('INVALID_STATE', 'stableUnlocked must hold exactly from Act 2');
   }
-  // Ledger binding invariants: a gate flag without its consumed receipt,
-  // or a receipt without its flag, is a forged/replayed state.
-  if (state.scoutGrantClaimed !== (state.scoutGrantReceiptId !== null)) {
-    return fail('INVALID_STATE', 'scout grant claim must carry its ledger receipt id');
+  // Ledger binding: the flags must agree with the append-only ledger, so
+  // neither gate can be opened/closed by flipping a boolean alone.
+  const ledger = ledgerCheck(state.ledger);
+  if (ledger.problem) return fail('INVALID_STATE', ledger.problem);
+  if (state.scoutGrantClaimed !== (ledger.grant !== null)) {
+    return fail('INVALID_STATE', 'scoutGrantClaimed must match the scout grant ledger entry');
   }
-  if (state.stableUnlocked !== (state.stableUnlockReceiptId !== null)) {
-    return fail('INVALID_STATE', 'stable unlock must carry its ledger receipt id');
-  }
-  if (state.scoutGrantReceiptId !== null
-    && state.scoutGrantReceiptId === state.stableUnlockReceiptId) {
-    return fail('INVALID_STATE', 'one ledger receipt cannot open both gates');
+  if (state.stableUnlocked !== (ledger.unlock !== null)) {
+    return fail('INVALID_STATE', 'stableUnlocked must match the stable unlock ledger entry');
   }
   const warhorses = state.mounts.filter((mount) => mount.speciesId === WARHORSE_SPECIES_ID).length;
   if (warhorses > 1) return fail('INVALID_STATE', 'at most one granted warhorse may exist');
   if (warhorses === 1 && !state.scoutGrantClaimed) {
     return fail('INVALID_STATE', 'warhorse present without scout grant claim');
+  }
+  if (warhorses === 1
+    && state.mounts.find((mount) => mount.speciesId === WARHORSE_SPECIES_ID).instanceId !== ledger.grant.instanceId) {
+    return fail('INVALID_STATE', 'warhorse instanceId must match the scout grant ledger entry');
   }
   if (state.act === 1) {
     // Before the Act 2 stable unlock the only mount that can exist is the
@@ -272,7 +305,6 @@ export function validateState(state) {
 function cloneState(state) {
   return {
     version: VERSION,
-    ownerId: state.ownerId,
     capacity: state.capacity,
     gold: state.gold,
     feed: state.feed,
@@ -281,8 +313,7 @@ function cloneState(state) {
     act: state.act,
     stableUnlocked: state.stableUnlocked,
     scoutGrantClaimed: state.scoutGrantClaimed,
-    scoutGrantReceiptId: state.scoutGrantReceiptId,
-    stableUnlockReceiptId: state.stableUnlockReceiptId,
+    ledger: state.ledger.map((entry) => ({ ...entry })),
   };
 }
 
@@ -326,41 +357,14 @@ function stableLocked(state) {
     : fail('STABLE_LOCKED', 'stable services unlock in Act 2', state);
 }
 
-// Validates a host-ledger receipt projection against the exact expected
-// binding. Returns an error result or null. Any missing/extra field, wrong
-// kind/owner/act/giver/instance, or malformed receiptId fails closed.
-function ledgerReceiptError(state, receipt, expected) {
-  const keys = Object.keys(expected);
-  if (!isPlainObject(receipt) || !hasExactKeys(receipt, ['receiptId', ...keys])) {
-    return fail('INVALID_LEDGER_RECEIPT',
-      `ledgerReceipt must have exactly receiptId, ${keys.join(', ')}`, state);
-  }
-  if (typeof receipt.receiptId !== 'string' || !RECEIPT_ID_PATTERN.test(receipt.receiptId)) {
-    return fail('INVALID_LEDGER_RECEIPT', 'invalid ledger receiptId', state);
-  }
-  for (const key of keys) {
-    if (receipt[key] !== expected[key]) {
-      return fail('LEDGER_RECEIPT_MISMATCH',
-        `ledger receipt ${key} does not match this gate`, state);
-    }
-  }
-  if (receipt.receiptId === state.scoutGrantReceiptId
-    || receipt.receiptId === state.stableUnlockReceiptId) {
-    return fail('LEDGER_RECEIPT_REPLAYED', 'ledger receipt already consumed', state);
-  }
-  return null;
-}
-
 // Act 1, once: the scout captain grants one warhorse (군마), free of charge.
 // The claim flag is permanent, so selling the horse after the Act 2 unlock
 // never makes a second grant available.
 export function grantScoutWarhorse(state, options) {
   const check = validateState(state);
   if (!check.ok) return check;
-  if (!isPlainObject(options)
-    || !hasExactKeys(options, ['act', 'giverId', 'instanceId', 'name', 'ledgerReceipt'])) {
-    return fail('INVALID_OPTIONS',
-      'options must have exactly act, giverId, instanceId, name, ledgerReceipt', state);
+  if (!isPlainObject(options) || !hasExactKeys(options, ['act', 'giverId', 'instanceId', 'name'])) {
+    return fail('INVALID_OPTIONS', 'options must have exactly act, giverId, instanceId, name', state);
   }
   if (options.act !== 1 || state.act !== 1) {
     return fail('WRONG_ACT', 'the scout warhorse is granted in Act 1 only', state);
@@ -368,7 +372,8 @@ export function grantScoutWarhorse(state, options) {
   if (options.giverId !== SCOUT_CAPTAIN_ID) {
     return fail('WRONG_GIVER', 'only the scout captain grants the warhorse', state);
   }
-  if (state.scoutGrantClaimed) {
+  if (state.scoutGrantClaimed
+    || state.ledger.some((entry) => entry.kind === LEDGER_KIND_SCOUT_GRANT)) {
     return fail('GRANT_ALREADY_CLAIMED', 'scout warhorse already granted once', state);
   }
   if (typeof options.instanceId !== 'string' || !INSTANCE_ID_PATTERN.test(options.instanceId)) {
@@ -380,17 +385,17 @@ export function grantScoutWarhorse(state, options) {
     return fail('DUPLICATE_INSTANCE_ID', `already owned: ${options.instanceId}`, state);
   }
   if (state.mounts.length >= state.capacity) return fail('STABLE_FULL', 'no free stall', state);
-  const receiptError = ledgerReceiptError(state, options.ledgerReceipt, {
-    kind: SCOUT_GRANT_RECEIPT_KIND,
-    ownerId: state.ownerId,
-    act: 1,
-    giverId: SCOUT_CAPTAIN_ID,
-    instanceId: options.instanceId,
-  });
-  if (receiptError) return receiptError;
   const next = cloneState(state);
   next.scoutGrantClaimed = true;
-  next.scoutGrantReceiptId = options.ledgerReceipt.receiptId;
+  const ledgerEntry = {
+    seq: next.ledger.length + 1,
+    kind: LEDGER_KIND_SCOUT_GRANT,
+    act: 1,
+    giverId: SCOUT_CAPTAIN_ID,
+    speciesId: WARHORSE_SPECIES_ID,
+    instanceId: options.instanceId,
+  };
+  next.ledger.push(ledgerEntry);
   next.mounts.push({
     instanceId: options.instanceId, speciesId: WARHORSE_SPECIES_ID, name: cleanName,
     bond: 20, stamina: 100, health: 100, xp: 0, level: 1,
@@ -398,7 +403,7 @@ export function grantScoutWarhorse(state, options) {
   next.activeMountId = options.instanceId;
   return finish(next, {
     instanceId: options.instanceId, speciesId: WARHORSE_SPECIES_ID, price: 0,
-    ledgerReceiptId: options.ledgerReceipt.receiptId,
+    ledgerEntry: { ...ledgerEntry },
   });
 }
 
@@ -407,24 +412,20 @@ export function grantScoutWarhorse(state, options) {
 export function unlockStable(state, options) {
   const check = validateState(state);
   if (!check.ok) return check;
-  if (!isPlainObject(options) || !hasExactKeys(options, ['act', 'ledgerReceipt'])) {
-    return fail('INVALID_OPTIONS', 'options must have exactly act, ledgerReceipt', state);
+  if (!isPlainObject(options) || !hasExactKeys(options, ['act'])) {
+    return fail('INVALID_OPTIONS', 'options must have exactly act', state);
   }
-  if (state.stableUnlocked) return fail('ALREADY_UNLOCKED', 'stable is already unlocked', state);
+  if (state.stableUnlocked
+    || state.ledger.some((entry) => entry.kind === LEDGER_KIND_STABLE_UNLOCK)) {
+    return fail('ALREADY_UNLOCKED', 'stable is already unlocked', state);
+  }
   if (options.act !== 2) return fail('WRONG_ACT', 'the stable unlocks in Act 2', state);
-  const receiptError = ledgerReceiptError(state, options.ledgerReceipt, {
-    kind: STABLE_UNLOCK_RECEIPT_KIND,
-    ownerId: state.ownerId,
-    act: 2,
-  });
-  if (receiptError) return receiptError;
   const next = cloneState(state);
   next.act = 2;
   next.stableUnlocked = true;
-  next.stableUnlockReceiptId = options.ledgerReceipt.receiptId;
-  return finish(next, {
-    act: 2, stableUnlocked: true, ledgerReceiptId: options.ledgerReceipt.receiptId,
-  });
+  const ledgerEntry = { seq: next.ledger.length + 1, kind: LEDGER_KIND_STABLE_UNLOCK, act: 2 };
+  next.ledger.push(ledgerEntry);
+  return finish(next, { act: 2, stableUnlocked: true, ledgerEntry: { ...ledgerEntry } });
 }
 
 export function buyMount(state, speciesId, instanceId, name) {
@@ -688,9 +689,7 @@ export function summarize(state) {
     act: state.act,
     stableUnlocked: state.stableUnlocked,
     scoutGrantClaimed: state.scoutGrantClaimed,
-    ownerId: state.ownerId,
-    scoutGrantReceiptId: state.scoutGrantReceiptId,
-    stableUnlockReceiptId: state.stableUnlockReceiptId,
+    ledger: state.ledger.map((entry) => ({ ...entry })),
     upkeepPerDay: state.mounts.reduce((sum, mount) => sum + getSpecies(mount.speciesId).upkeepPerDay, 0),
   });
 }

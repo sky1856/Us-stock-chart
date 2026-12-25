@@ -7,30 +7,13 @@ import {
   buyFeed, feedMount, restMount, restAll, trainMount, travel,
   upgradeCapacity, payUpkeep, summarize,
   grantScoutWarhorse, unlockStable, WARHORSE_SPECIES_ID, SCOUT_CAPTAIN_ID,
-  SCOUT_GRANT_RECEIPT_KIND, STABLE_UNLOCK_RECEIPT_KIND,
+  LEDGER_KIND_SCOUT_GRANT, LEDGER_KIND_STABLE_UNLOCK,
 } from '../modules/mount_stable_v1.js';
 
-const OWNER = 'hero_1';
-function grantReceipt(over = {}) {
-  return {
-    receiptId: 'grant_receipt_1', kind: SCOUT_GRANT_RECEIPT_KIND,
-    ownerId: OWNER, act: 1, giverId: SCOUT_CAPTAIN_ID, instanceId: 'warhorse_1', ...over,
-  };
-}
-function unlockReceipt(over = {}) {
-  return {
-    receiptId: 'unlock_receipt_1', kind: STABLE_UNLOCK_RECEIPT_KIND,
-    ownerId: OWNER, act: 2, ...over,
-  };
-}
-function unlock(state, over = {}) {
-  return unlockStable(state, { act: 2, ledgerReceipt: unlockReceipt(), ...over });
-}
-
 function unlockedStable(over = {}) {
-  const created = createStable({ ownerId: OWNER, capacity: 3, gold: 2000, feed: 10, ...over });
+  const created = createStable({ capacity: 3, gold: 2000, feed: 10, ...over });
   assert.equal(created.ok, true);
-  const unlocked = unlock(created.state);
+  const unlocked = unlockStable(created.state, { act: 2 });
   assert.equal(unlocked.ok, true);
   return unlocked.state;
 }
@@ -58,17 +41,15 @@ test('catalog: frozen species incl. grant-only warhorse, level thresholds', () =
 });
 
 test('createStable validates options fail-closed', () => {
-  assert.equal(createStable({ ownerId: OWNER, capacity: 2, gold: 100, feed: 5 }).ok, true);
+  assert.equal(createStable({ capacity: 2, gold: 100, feed: 5 }).ok, true);
   for (const bad of [
-    null, {}, { capacity: 2, gold: 0, feed: 0 },
-    { ownerId: 'Bad Owner!', capacity: 2, gold: 0, feed: 0 },
-    { ownerId: OWNER, capacity: 0, gold: 0, feed: 0 }, { ownerId: OWNER, capacity: 13, gold: 0, feed: 0 },
-    { ownerId: OWNER, capacity: 2, gold: -1, feed: 0 }, { ownerId: OWNER, capacity: 2, gold: 0, feed: 1000 },
-    { ownerId: OWNER, capacity: 2, gold: 0, feed: 0, bonus: 1 }, { ownerId: OWNER, capacity: 2.5, gold: 0, feed: 0 },
+    null, {}, { capacity: 0, gold: 0, feed: 0 }, { capacity: 13, gold: 0, feed: 0 },
+    { capacity: 2, gold: -1, feed: 0 }, { capacity: 2, gold: 0, feed: 1000 },
+    { capacity: 2, gold: 0, feed: 0, bonus: 1 }, { capacity: 2.5, gold: 0, feed: 0 },
   ]) {
     assert.equal(createStable(bad).ok, false, JSON.stringify(bad));
   }
-  const s = createStable({ ownerId: OWNER, capacity: 2, gold: 100, feed: 5 }).state;
+  const s = createStable({ capacity: 2, gold: 100, feed: 5 }).state;
   assert.ok(Object.isFrozen(s) && Object.isFrozen(s.mounts));
   assert.equal(validateState(s).ok, true);
   assert.deepEqual(
@@ -76,6 +57,7 @@ test('createStable validates options fail-closed', () => {
     { act: 1, stableUnlocked: false, scoutGrantClaimed: false },
     'fresh stable starts Act 1, locked, grant unclaimed',
   );
+  assert.deepEqual(s.ledger, [], 'fresh stable starts with an empty gate ledger');
 });
 
 test('buyMount: charges price, rejects duplicates/full/unaffordable/bad ids', () => {
@@ -277,10 +259,9 @@ test('summarize and determinism', () => {
 });
 
 test('Act 1: scout captain grants one warhorse once; stable locked until Act 2', () => {
-  const s0 = createStable({ ownerId: OWNER, capacity: 3, gold: 1000, feed: 10 }).state;
+  const s0 = createStable({ capacity: 3, gold: 1000, feed: 10 }).state;
   const grant = (state, over = {}) => grantScoutWarhorse(state, {
-    act: 1, giverId: SCOUT_CAPTAIN_ID, instanceId: 'warhorse_1', name: '철기',
-    ledgerReceipt: grantReceipt({ instanceId: over.instanceId ?? 'warhorse_1' }), ...over,
+    act: 1, giverId: SCOUT_CAPTAIN_ID, instanceId: 'warhorse_1', name: '철기', ...over,
   });
 
   // Stable services are locked in Act 1, before and after the grant.
@@ -302,7 +283,6 @@ test('Act 1: scout captain grants one warhorse once; stable locked until Act 2',
   assert.equal(granted.price, 0, 'grant is free');
   assert.equal(granted.state.gold, 1000, 'gold untouched');
   assert.equal(granted.state.scoutGrantClaimed, true);
-  assert.equal(granted.state.scoutGrantReceiptId, granted.ledgerReceiptId);
   assert.equal(granted.state.activeMountId, 'warhorse_1');
   assert.equal(granted.state.mounts[0].speciesId, WARHORSE_SPECIES_ID);
   assert.equal(granted.state.mounts[0].bond, 20);
@@ -333,16 +313,15 @@ test('Act 1: scout captain grants one warhorse once; stable locked until Act 2',
   }
 
   // Act 2 unlock: one-way, act must be 2.
-  assert.equal(unlockStable(trip.state, { act: 1, ledgerReceipt: unlockReceipt() }).error.code, 'WRONG_ACT');
-  assert.equal(unlockStable(trip.state, { act: 2 }).error.code, 'INVALID_OPTIONS', 'no receipt, no unlock');
+  assert.equal(unlockStable(trip.state, { act: 1 }).error.code, 'WRONG_ACT');
   assert.equal(unlockStable(trip.state, {}).error.code, 'INVALID_OPTIONS');
-  const unlocked = unlock(trip.state);
+  const unlocked = unlockStable(trip.state, { act: 2 });
   assert.equal(unlocked.ok, true);
   assert.deepEqual(
     { act: unlocked.state.act, stableUnlocked: unlocked.state.stableUnlocked },
     { act: 2, stableUnlocked: true },
   );
-  assert.equal(unlock(unlocked.state).error.code, 'ALREADY_UNLOCKED');
+  assert.equal(unlockStable(unlocked.state, { act: 2 }).error.code, 'ALREADY_UNLOCKED');
 
   // After unlock: services open, but the warhorse is still not purchasable
   // and the grant never comes back, even after selling the granted horse.
@@ -358,11 +337,10 @@ test('Act 1: scout captain grants one warhorse once; stable locked until Act 2',
 });
 
 test('missed Act 1 grant stays missed; forged Act 1 mounts are invalid', () => {
-  const s0 = createStable({ ownerId: OWNER, capacity: 2, gold: 500, feed: 0 }).state;
-  const unlocked = unlock(s0).state;
+  const s0 = createStable({ capacity: 2, gold: 500, feed: 0 }).state;
+  const unlocked = unlockStable(s0, { act: 2 }).state;
   assert.equal(grantScoutWarhorse(unlocked, {
     act: 1, giverId: SCOUT_CAPTAIN_ID, instanceId: 'warhorse_1', name: '철기',
-    ledgerReceipt: grantReceipt(),
   }).error.code, 'WRONG_ACT');
 
   const mule = { instanceId: 'm1', speciesId: 'pack_mule', name: '짐꾼', bond: 10, stamina: 100, health: 100, xp: 0, level: 1 };
@@ -378,64 +356,84 @@ test('missed Act 1 grant stays missed; forged Act 1 mounts are invalid', () => {
   }
 });
 
-test('ledger binding: gates need owner-bound receipts, replay/forgery refused', () => {
-  const s0 = createStable({ ownerId: OWNER, capacity: 3, gold: 1000, feed: 10 }).state;
-  const base = {
-    act: 1, giverId: SCOUT_CAPTAIN_ID, instanceId: 'warhorse_1', name: '철기',
-  };
-  // No receipt at all, and every binding mismatch, fail closed.
-  assert.equal(grantScoutWarhorse(s0, base).error.code, 'INVALID_OPTIONS');
-  for (const receipt of [
-    grantReceipt({ ownerId: 'other_hero' }),
-    grantReceipt({ kind: STABLE_UNLOCK_RECEIPT_KIND }),
-    grantReceipt({ act: 2 }),
-    grantReceipt({ giverId: 'innkeeper' }),
-    grantReceipt({ instanceId: 'warhorse_2' }),
-    grantReceipt({ receiptId: 'Bad Receipt!' }),
-    { ...grantReceipt(), extra: 1 },
-    null, 'grant_receipt_1',
-  ]) {
-    const result = grantScoutWarhorse(s0, { ...base, ledgerReceipt: receipt });
-    assert.equal(result.ok, false, JSON.stringify(receipt));
-    assert.equal(result.state, s0);
-  }
-  assert.equal(
-    grantScoutWarhorse(s0, { ...base, ledgerReceipt: grantReceipt({ ownerId: 'other_hero' }) })
-      .error.code, 'LEDGER_RECEIPT_MISMATCH');
+test('ledger binding: grant/unlock recorded once, flags alone cannot open gates', () => {
+  const s0 = createStable({ capacity: 3, gold: 1000, feed: 10 }).state;
+  const grant = (state, over = {}) => grantScoutWarhorse(state, {
+    act: 1, giverId: SCOUT_CAPTAIN_ID, instanceId: 'warhorse_1', name: '철기', ...over,
+  });
 
-  const granted = grantScoutWarhorse(s0, { ...base, ledgerReceipt: grantReceipt() });
+  // Grant appends exactly one ledger entry bound to the granted instance.
+  const granted = grant(s0);
   assert.equal(granted.ok, true);
-  assert.equal(granted.state.scoutGrantReceiptId, 'grant_receipt_1');
+  assert.deepEqual(granted.ledgerEntry, {
+    seq: 1, kind: LEDGER_KIND_SCOUT_GRANT, act: 1,
+    giverId: SCOUT_CAPTAIN_ID, speciesId: WARHORSE_SPECIES_ID, instanceId: 'warhorse_1',
+  });
+  assert.deepEqual(granted.state.ledger, [granted.ledgerEntry]);
+  assert.ok(Object.isFrozen(granted.state.ledger) && Object.isFrozen(granted.state.ledger[0]));
+  assert.deepEqual(s0.ledger, [], 'input ledger untouched');
 
-  // The consumed grant receipt cannot be replayed as the unlock receipt,
-  // even relabelled with the unlock kind.
-  assert.equal(unlockStable(granted.state, {
-    act: 2, ledgerReceipt: unlockReceipt({ receiptId: 'grant_receipt_1' }),
-  }).error.code, 'LEDGER_RECEIPT_REPLAYED');
-  // Unlock receipt bound to another owner / wrong kind / wrong act refused.
-  for (const receipt of [
-    unlockReceipt({ ownerId: 'other_hero' }),
-    unlockReceipt({ kind: SCOUT_GRANT_RECEIPT_KIND }),
-    unlockReceipt({ act: 1 }),
-  ]) {
-    assert.equal(unlockStable(granted.state, { act: 2, ledgerReceipt: receipt }).ok, false);
-  }
-  const unlocked = unlock(granted.state);
+  // Unlock appends the second entry; order grant -> unlock, seq contiguous.
+  const unlocked = unlockStable(granted.state, { act: 2 });
   assert.equal(unlocked.ok, true);
-  assert.equal(unlocked.state.stableUnlockReceiptId, 'unlock_receipt_1');
-  assert.equal(validateState(unlocked.state).ok, true);
+  assert.deepEqual(unlocked.ledgerEntry, { seq: 2, kind: LEDGER_KIND_STABLE_UNLOCK, act: 2 });
+  assert.deepEqual(unlocked.state.ledger.map((e) => [e.seq, e.kind]),
+    [[1, LEDGER_KIND_SCOUT_GRANT], [2, LEDGER_KIND_STABLE_UNLOCK]]);
+  assert.deepEqual(summarize(unlocked.state).ledger, unlocked.state.ledger);
 
-  // Forged states: flag without receipt, receipt without flag, one
-  // receipt opening both gates, or a swapped owner all invalid.
-  for (const forged of [
-    { ...s0, scoutGrantClaimed: true },
-    { ...s0, scoutGrantReceiptId: 'grant_receipt_1' },
-    { ...unlocked.state, stableUnlockReceiptId: null },
-    { ...unlocked.state, stableUnlockReceiptId: 'grant_receipt_1' },
-    { ...unlocked.state, ownerId: 'Bad Owner!' },
-    { ...s0, act: 2, stableUnlocked: true },
-  ]) {
-    assert.equal(validateState(forged).ok, false);
-    assert.equal(buyMount(forged, 'pack_mule', 'm1', '짐꾼').error.code, 'INVALID_STATE');
+  // Unlock without a grant is seq 1 and stays valid (missed grant).
+  const missed = unlockStable(s0, { act: 2 });
+  assert.deepEqual(missed.state.ledger, [{ seq: 1, kind: LEDGER_KIND_STABLE_UNLOCK, act: 2 }]);
+  assert.equal(validateState(missed.state).ok, true);
+
+  // Other transitions carry the ledger through unchanged.
+  const bought = buyMount(unlocked.state, 'pack_mule', 'mule_1', '짐꾼');
+  assert.equal(bought.ok, true);
+  assert.deepEqual(bought.state.ledger, unlocked.state.ledger);
+  const travelled = travel(unlocked.state, 10, 0);
+  assert.equal(travelled.ok, true);
+  assert.deepEqual(travelled.state.ledger, unlocked.state.ledger);
+
+  // Selling the warhorse keeps the grant entry: no re-grant, no substitute.
+  const sold = sellMount(clearActiveMount(unlocked.state).state, 'warhorse_1');
+  assert.equal(sold.ok, true);
+  assert.deepEqual(sold.state.ledger, unlocked.state.ledger, 'grant entry survives the sale');
+  assert.equal(validateState(sold.state).ok, true);
+  const substitute = {
+    ...sold.state,
+    mounts: [{ instanceId: 'warhorse_9', speciesId: 'warhorse', name: '대체', bond: 20, stamina: 100, health: 100, xp: 0, level: 1 }],
+  };
+  assert.equal(validateState(substitute).ok, false, 'different warhorse instance than ledger grant');
+
+  // Flag flips / entry tampering make the whole state invalid.
+  const g = granted.state;
+  const u = unlocked.state;
+  const [grantEntry, unlockEntry] = u.ledger;
+  const tampered = [
+    { ...g, scoutGrantClaimed: false }, // re-farm attempt: flag off, entry present
+    { ...g, ledger: [] }, // claimed, entry deleted
+    { ...s0, scoutGrantClaimed: true }, // claimed, no entry (and no horse)
+    { ...s0, act: 2, stableUnlocked: true }, // Act 2 unlock by flags alone
+    { ...u, stableUnlocked: false, act: 1 }, // unlock entry present, flags rewound
+    { ...u, ledger: [grantEntry] }, // unlock entry deleted, flags still open
+    { ...u, ledger: [unlockEntry, grantEntry] }, // reordered (seq also breaks)
+    { ...u, ledger: [{ ...unlockEntry, seq: 1 }, { ...grantEntry, seq: 2 }] }, // grant after unlock
+    { ...u, ledger: [grantEntry, { ...grantEntry, seq: 2 }] }, // duplicate grant
+    { ...u, ledger: [grantEntry, unlockEntry, { ...unlockEntry, seq: 3 }] }, // duplicate unlock / too long
+    { ...u, ledger: [{ ...grantEntry, seq: 2 }, { ...unlockEntry, seq: 3 }] }, // seq gap
+    { ...u, ledger: [{ ...grantEntry, instanceId: 'warhorse_9' }, unlockEntry] }, // entry/horse mismatch
+    { ...u, ledger: [{ ...grantEntry, giverId: 'innkeeper' }, unlockEntry] },
+    { ...u, ledger: [{ ...grantEntry, act: 2 }, unlockEntry] },
+    { ...u, ledger: [grantEntry, { ...unlockEntry, act: 1 }] },
+    { ...u, ledger: [grantEntry, { ...unlockEntry, extra: 1 }] },
+    { ...u, ledger: [{ seq: 1, kind: 'admin_grant', act: 1 }, unlockEntry] },
+    { ...u, ledger: 'not-an-array' },
+    (() => { const copy = { ...u }; delete copy.ledger; return copy; })(),
+  ];
+  for (const bad of tampered) {
+    assert.equal(validateState(bad).ok, false, JSON.stringify(bad.ledger));
+    assert.equal(buyFeed(bad, 1).error.code, 'INVALID_STATE');
+    assert.equal(grant(bad, { instanceId: 'warhorse_2', name: '둘째' }).error.code, 'INVALID_STATE');
+    assert.equal(unlockStable(bad, { act: 2 }).error.code, 'INVALID_STATE');
   }
 });
