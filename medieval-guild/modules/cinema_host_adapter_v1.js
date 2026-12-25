@@ -40,6 +40,14 @@
 // - 입력 객체(options/request)는 own data descriptor만 읽는다. getter는
 //   호출하지 않고 거부하며, Proxy trap이 throw해도 공개 함수는 throw하지
 //   않고 { ok:false, code }로 반환한다.
+// - 게임 완료(gameCompletion, 닷 HOLD 8070798549): 구조적 assetBinding만으로
+//   성립하지 않는다. 승인 master canonical exact tuple(durationSec strict
+//   finite positive, 가짜 assetId/임의 durationMs 거부) + 주입된
+//   hostAuthority.verifyAssetBinding 승인 + 실제 active wall time/연속
+//   progress(seek 점프·가상시각 ended 차단) + cleanupOk + hostAuthority.
+//   persistSeen의 seen persistence/host receipt 성공이 전부 필요하다.
+//   hostAuthority가 없으면 game 경로는 거부하고 preview로 분리한다
+//   (preview finished는 gameCompletion이 아니다).
 
 import {
   BLOCK_META as FSM_META,
@@ -63,7 +71,8 @@ import {
   planFallback,
   planPreload,
   validateDeliveryReceipt,
-  APPROVED_MASTERS,
+  lookupCanonicalMasterAsset,
+  isStrictPositiveDurationSec,
 } from './dark_muse_video_engine_v1.js';
 
 export const MODULE_ID = 'cinema_host_adapter_v1';
@@ -280,6 +289,32 @@ export function verifyDependencyContracts() {
     });
     check('video-receipt-rejects', badReceipt.ok === false
       && badReceipt.verified === false && badReceipt.applied === false);
+    // 승인 master canonical exact tuple: father 20.02s / goddess 13.5s.
+    const canonFather = lookupCanonicalMasterAsset({
+      templateId: 'father_flashback', tier: 'mobile', codec: 'h264', container: 'mp4',
+    });
+    const canonGoddess = lookupCanonicalMasterAsset({
+      templateId: 'goddess_descent', tier: 'mobile', codec: 'h264', container: 'mp4',
+    });
+    check('video-canonical-master-assets', canonFather.ok === true
+      && canonFather.assetId === 'father_flashback_mobile_h264'
+      && canonFather.durationSec === 20.02 && canonFather.durationMs === 20020
+      && canonGoddess.ok === true
+      && canonGoddess.assetId === 'goddess_descent_mobile_h264'
+      && canonGoddess.durationSec === 13.5 && canonGoddess.durationMs === 13500
+      && lookupCanonicalMasterAsset({
+        templateId: 'opening_trailer', tier: 'mobile', codec: 'h264', container: 'mp4',
+      }).ok === false
+      && lookupCanonicalMasterAsset({
+        templateId: 'father_flashback', tier: 'mobile', codec: 'h264', container: 'webm',
+      }).ok === false);
+    check('video-strict-duration-sec', isStrictPositiveDurationSec(20.02) === true
+      && isStrictPositiveDurationSec('bad') === false
+      && isStrictPositiveDurationSec('20.02') === false
+      && isStrictPositiveDurationSec(Number.NaN) === false
+      && isStrictPositiveDurationSec(Number.POSITIVE_INFINITY) === false
+      && isStrictPositiveDurationSec(0) === false
+      && isStrictPositiveDurationSec(-20.02) === false);
 
     // FSM 스모크: 생성→재생→종료 전이가 계약대로인지.
     const created = createCutsceneState({
@@ -342,39 +377,50 @@ function mapPlayRejectionReason(error) {
 }
 
 const OPTION_KEYS = ['media', 'timers', 'clock', 'locks', 'visibilitySource', 'onEvent',
-  'watchdogIntervalMs', 'startupTimeoutMs', 'stallTimeoutMs', 'errorPolicy'];
+  'watchdogIntervalMs', 'startupTimeoutMs', 'stallTimeoutMs', 'errorPolicy', 'hostAuthority'];
 const REQUEST_KEYS = ['attemptId', 'cutsceneId', 'templateId', 'assetId', 'durationMs', 'skippable',
   'fadeInMs', 'fadeOutMs', 'subtitles', 'startupTimeoutMs', 'stallTimeoutMs',
   'mode', 'assetBinding', 'restoreReceipt'];
 const BINDING_KEYS=['templateId','assetId','tier','codec','container','fileName','bytes','sha256','durationSec','aspect','width','height','manifestVersion','attemptId','hashAuthority','hashVerifiedAgainstBytes'];
 
 
-// 게임 경로 자산 바인딩: #776 선택 결과의 exact manifest tuple만 허용한다.
-// prefix(assetId)만으로는 승인 불가. 승인 master 길이/aspect, #759 래더
-// 파일명/해상도, attempt, 실제 파일 바이트 해시 권위 표시가 모두 맞아야 한다.
-// (loader의 claimed digest는 권위가 아니다: hashAuthority는 호스트 파일 검증만.)
+// 게임 경로 자산 바인딩: 승인 master canonical exact tuple만 허용한다.
+// - durationSec는 strict finite positive number여야 한다. 문자열 'bad'는
+//   Math.abs('bad'-20.02)=NaN이라 tolerance 비교를 우회하므로 먼저 거부한다.
+// - assetId는 canonical(`${templateId}_${tier}_${codec}`)과 정확히 같아야
+//   한다. prefix만 맞는 father_flashback_fake 같은 가짜 자산은 거부한다.
+// - durationSec/durationMs는 승인 master exact 값(father 20.02s/20020ms,
+//   goddess 13.5s/13500ms)이어야 한다. durationMs=1000 같은 임의 길이는
+//   구조적 바인딩을 꾸며도 게임 경로에 들어오지 못한다.
+// - 그래도 구조 검증일 뿐이다: bytes/sha256의 실제 파일 대조는 주입된
+//   hostAuthority.verifyAssetBinding이 승인해야 하며, hashAuthority 문자열
+//   자기주장만으로는 권위가 되지 않는다.
 function validateAssetBinding(binding, templateId, assetId, durationMs, attemptId) {
   const snap = snapshotPlain(binding);
   if (!snap.ok || snap.value === null || typeof snap.value !== 'object' || Array.isArray(snap.value)) return null;
   const b = snap.value;
   if (Object.keys(b).some((k) => !BINDING_KEYS.includes(k))
     || BINDING_KEYS.some((k) => !(k in b))) return null;
-  const master = APPROVED_MASTERS.find((m) => m.templateId === templateId);
-  if (!master || b.templateId !== templateId || b.assetId !== assetId
-    || b.attemptId !== attemptId) return null;
-  if (Math.abs(b.durationSec - master.durationSec) > 0.05
-    || Math.abs(durationMs - Math.round(b.durationSec * 1000)) > 50
-    || b.aspect !== '21:9') return null;
-  const ladder = planEncodeLadder({ templateId });
-  const tier = ladder.ok ? ladder.tiers.find((t) => t.name === b.tier) : null;
-  if (!tier || b.width !== tier.width || b.height !== tier.height
-    || b.fileName !== tier.fileName.replace(/\.mp4$/, `.${b.container}`)) return null;
-  if (!['h264','vp9','av1'].includes(b.codec) || !['mp4','webm'].includes(b.container)) return null;
+  if (!isStrictPositiveDurationSec(b.durationSec)) return null;
+  if (!Number.isSafeInteger(durationMs) || durationMs <= 0) return null;
+  const canonical = lookupCanonicalMasterAsset({
+    templateId: b.templateId, tier: b.tier, codec: b.codec, container: b.container,
+  });
+  if (!canonical.ok) return null;
+  if (b.templateId !== templateId || b.assetId !== assetId
+    || b.assetId !== canonical.assetId || b.attemptId !== attemptId) return null;
+  if (b.durationSec !== canonical.durationSec || durationMs !== canonical.durationMs
+    || b.aspect !== canonical.aspect || b.width !== canonical.width
+    || b.height !== canonical.height || b.fileName !== canonical.fileName
+    || b.manifestVersion !== canonical.manifestVersion) return null;
   if (!Number.isSafeInteger(b.bytes) || b.bytes <= 0 || b.bytes > 64*1024*1024) return null;
+  // tier 비트레이트 예산(자산 런타임과 동일): 마스터 길이×상한×1.25 초과 거부.
+  const budgetBytes = Math.floor(
+    canonical.durationSec * canonical.maxBitrateMbps * 1e6 / 8 * 1.25);
+  if (b.bytes > budgetBytes) return null;
   if (typeof b.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(b.sha256)) return null;
-  if (b.manifestVersion !== '1.0.0') return null;
   if (b.hashAuthority !== 'host-file-bytes' || b.hashVerifiedAgainstBytes !== true) return null;
-  return deepFreeze({ ...b });
+  return deepFreeze({ ...b, canonicalTuple: canonical.canonicalTuple });
 }
 
 export function createCinemaHostAdapter(options) {
@@ -425,6 +471,25 @@ export function createCinemaHostAdapter(options) {
     const onEvent = opts.onEvent === undefined ? null : opts.onEvent;
     if (onEvent !== null && typeof onEvent !== 'function') return fail('invalid-on-event');
 
+    // 호스트 권위(선택, game 경로에서는 필수): 구조적 바인딩의 실제 파일
+    // 대조와 seen persistence/host receipt를 소유한 호스트 콜백 쌍이다.
+    // 동기 계약이며 thenable 반환은 fail-closed다(잠금과 동일).
+    // 없으면 preview 전용 어댑터로 동작하고 game start를 거부한다.
+    let hostAuthority = null;
+    if (opts.hostAuthority !== undefined && opts.hostAuthority !== null) {
+      const authoritySnap = snapshotTop(opts.hostAuthority,
+        ['verifyAssetBinding', 'persistSeen', 'verifyRestoreReceipt'],
+        ['verifyAssetBinding', 'persistSeen']);
+      if (!authoritySnap
+        || typeof authoritySnap.verifyAssetBinding !== 'function'
+        || typeof authoritySnap.persistSeen !== 'function'
+        || (authoritySnap.verifyRestoreReceipt !== undefined
+          && typeof authoritySnap.verifyRestoreReceipt !== 'function')) {
+        return fail('invalid-host-authority');
+      }
+      hostAuthority = authoritySnap;
+    }
+
     // 잠금 콜백: 제공된 종류는 acquire/release 쌍이 모두 함수여야 한다.
     const lockPairs = {};
     if (opts.locks !== undefined) {
@@ -452,6 +517,7 @@ export function createCinemaHostAdapter(options) {
 
     let disposed = false;
     let generation = 0;
+    let inHostAuthority = false; // 권위 콜백 재진입 start 차단
     let active = null; // 현재 시도 세션
     const usedAttemptIds = new Set();
     let callbackErrorCount = 0;
@@ -617,6 +683,148 @@ export function createCinemaHostAdapter(options) {
       }
     }
 
+    // 호스트 권위 동기 호출: throw/thenable/true 아님은 전부 거부다.
+    // 콜백 안에서 start를 재진입하면 inHostAuthority로 차단한다.
+    function callHostAuthority(fn, arg) {
+      if (inHostAuthority) return { ok: false, value: null };
+      inHostAuthority = true;
+      try {
+        const returned = fn(deepFreeze(arg));
+        if (isThenable(returned)) {
+          swallowThenable(returned);
+          return { ok: false, value: null };
+        }
+        return { ok: true, value: returned };
+      } catch {
+        return { ok: false, value: null };
+      } finally {
+        inHostAuthority = false;
+      }
+    }
+
+    // 실제 진행 표본 기록: 위치 전진이 active wall time(숨김 제외)과 함께
+    // 움직일 때만 covered span으로 센다. 0초 playing 뒤 5ms 만에 20.02초
+    // ended 같은 가상시각 점프는 seek로 표시되고 covered에 들어가지 않는다.
+    // 뒤로 seek는 기준점만 옮긴다(다시 재생한 구간은 표본으로 다시 센다).
+    function recordProgressSample(session, positionMs, rawNow) {
+      const activeNowMs = rawNow - session.hiddenAccumMs;
+      const last = session.lastProgressSample;
+      session.progressSampleCount += 1;
+      if (last !== null) {
+        const deltaPosMs = positionMs - last.positionMs;
+        const deltaWallMs = Math.max(0, activeNowMs - last.activeNowMs);
+        if (deltaPosMs > 0) {
+          session.maxProgressGapMs = Math.max(session.maxProgressGapMs, deltaPosMs);
+          if (deltaPosMs <= deltaWallMs * 1.25 + 300) {
+            session.coveredSpanMs += deltaPosMs;
+            session.activeWallMs += Math.min(deltaWallMs, deltaPosMs * 1.25 + 300);
+          } else {
+            session.seekDetected = true;
+            session.seekJumpCount += 1;
+          }
+        } else if (deltaPosMs < 0) {
+          session.backwardSeekCount += 1;
+        }
+      }
+      session.lastProgressSample = { positionMs, activeNowMs };
+    }
+
+    function timingEvidence(session) {
+      const requiredSpanMs = Math.max(0,
+        session.durationMs - 750 - session.startPositionMs);
+      // restore segment는 끝 근처라 requiredSpan이 0이 될 수 있다. 실제
+      // 재생 구간(segmentSpan)만큼의 벽시계는 그래도 흘러야 한다.
+      const segmentSpanMs = Math.max(0, session.durationMs - session.startPositionMs);
+      return {
+        activeWallMs: Math.round(session.activeWallMs),
+        coveredSpanMs: session.coveredSpanMs,
+        requiredSpanMs,
+        segmentSpanMs,
+        progressSampleCount: session.progressSampleCount,
+        maxProgressGapMs: session.maxProgressGapMs,
+        seekDetected: session.seekDetected,
+        seekJumpCount: session.seekJumpCount,
+        backwardSeekCount: session.backwardSeekCount,
+        startPositionMs: session.startPositionMs,
+        durationMs: session.durationMs,
+      };
+    }
+
+    // 게임 완료 판정: timing/cleanup/권위/seen persistence/host receipt가
+    // 전부 성공해야 gameCompletion=true다. 하나라도 실패하면 seen을
+    // 기록하지 않는다(재시도 가능) — 특히 입력 잠금 release throw 같은
+    // cleanup 실패 뒤에 완료로 확정하지 않는다.
+    function evaluateGameCompletion(session, outcome, cleanupErrors) {
+      const timing = timingEvidence(session);
+      if (session.mode !== 'game' || outcome !== 'finished') {
+        return {
+          gameCompletion: false,
+          completionBlockedReasons: session.mode === 'preview' && outcome === 'finished'
+            ? ['preview-only'] : [],
+          seenPersisted: false, hostReceipt: null, timing,
+        };
+      }
+      const reasons = [];
+      // fallback(포스터/텍스트) 구간이 있었던 세션은 실제 영상 전 구간
+      // 재생으로 인정하지 않는다(fallback-finished와 같은 취급).
+      if (session.fallbackEntered) reasons.push('fallback-entered');
+      if (session.seekDetected) reasons.push('seek-jump-detected');
+      if (timing.coveredSpanMs < timing.requiredSpanMs) reasons.push('covered-span-too-short');
+      if (timing.activeWallMs < timing.segmentSpanMs * 0.8) reasons.push('active-wall-time-too-short');
+      const minSamples = timing.requiredSpanMs <= 1000
+        ? 2 : Math.max(4, Math.ceil(timing.requiredSpanMs / 2500));
+      if (timing.progressSampleCount < minSamples) reasons.push('progress-samples-too-few');
+      if (timing.maxProgressGapMs > Math.max(2500, timing.requiredSpanMs / 3)) {
+        reasons.push('progress-gap-too-large');
+      }
+      if (cleanupErrors.length > 0) reasons.push('cleanup-failed');
+      if (!hostAuthority) reasons.push('host-authority-required');
+      if (reasons.length > 0) {
+        return {
+          gameCompletion: false, completionBlockedReasons: reasons,
+          seenPersisted: false, hostReceipt: null, timing,
+        };
+      }
+      // 완료 시점에 권위를 다시 확인한다(시작 승인 뒤 철회/실패 차단).
+      const reverified = callHostAuthority(hostAuthority.verifyAssetBinding, {
+        attemptId: session.attemptId, generation: session.generation,
+        templateId: session.templateId, assetId: session.assetId,
+        assetBinding: session.assetBinding, phase: 'completion',
+      });
+      if (!reverified.ok || reverified.value !== true) {
+        return {
+          gameCompletion: false, completionBlockedReasons: ['host-authority-rejected'],
+          seenPersisted: false, hostReceipt: null, timing,
+        };
+      }
+      const persisted = callHostAuthority(hostAuthority.persistSeen, {
+        attemptId: session.attemptId, generation: session.generation,
+        templateId: session.templateId, assetId: session.assetId,
+        assetBinding: session.assetBinding, timingEvidence: timing,
+      });
+      const receiptSnap = persisted.ok ? snapshotPlain(persisted.value) : { ok: false };
+      const receipt = receiptSnap.ok ? receiptSnap.value : null;
+      const receiptOk = receipt !== null && typeof receipt === 'object'
+        && !Array.isArray(receipt)
+        && Object.keys(receipt).length === 5
+        && receipt.attemptId === session.attemptId
+        && receipt.templateId === session.templateId
+        && receipt.assetId === session.assetId
+        && receipt.seenPersisted === true
+        && typeof receipt.receiptId === 'string'
+        && /^[A-Za-z0-9][A-Za-z0-9_:\-]{0,127}$/.test(receipt.receiptId);
+      if (!receiptOk) {
+        return {
+          gameCompletion: false, completionBlockedReasons: ['seen-persistence-failed'],
+          seenPersisted: false, hostReceipt: null, timing,
+        };
+      }
+      return {
+        gameCompletion: true, completionBlockedReasons: [],
+        seenPersisted: true, hostReceipt: deepFreeze({ ...receipt }), timing,
+      };
+    }
+
     // settle 정확히 1회: 정리(리스너/타이머/일시정지/잠금)를 전부 시도하고,
     // 정리 실패는 cleanupErrors로 노출한 뒤에야 resolve한다. 어느 단계가
     // throw해도 active/소유권 해제와 resolve는 finally 경로로 보장한다.
@@ -663,9 +871,14 @@ export function createCinemaHostAdapter(options) {
         session.settling = false;
       }
       const cleanupErrors = [...session.cleanupErrors];
+      const completion = evaluateGameCompletion(session, outcome, cleanupErrors);
+      const completionBlocked = session.mode === 'game' && outcome === 'finished'
+        && !completion.gameCompletion;
       const result = deepFreeze({
         ...detail,
-        ok: outcome !== 'error' && cleanupErrors.length === 0,
+        ...(completionBlocked && typeof detail.code !== 'string'
+          ? { code: 'game-completion-blocked' } : {}),
+        ok: outcome !== 'error' && cleanupErrors.length === 0 && !completionBlocked,
         outcome,
         attemptId: session.attemptId,
         generation: session.generation,
@@ -680,7 +893,11 @@ export function createCinemaHostAdapter(options) {
         playedSpanMs: Math.max(0, session.lastPositionMs - session.startPositionMs),
         mode: session.mode,
         previewOnly: session.mode === 'preview',
-        gameCompletion: session.mode === 'game' && outcome === 'finished',
+        gameCompletion: completion.gameCompletion,
+        completionBlockedReasons: completion.completionBlockedReasons,
+        seenPersisted: completion.seenPersisted,
+        hostReceipt: completion.hostReceipt,
+        timingEvidence: completion.timing,
         assetBinding: session.assetBinding,
         completionEvidence: session.restoreReceipt ? 'restore-receipt+played-segment' : 'played-segment',
         playbackConfirmed: session.playbackConfirmed,
@@ -885,6 +1102,8 @@ export function createCinemaHostAdapter(options) {
     function finishFromActualEnded(session) {
       const positionMs = actualEndedPositionMs(session);
       if (positionMs === null) return false;
+      const rawNow = readClock();
+      if (rawNow !== null) recordProgressSample(session, positionMs, rawNow);
       session.lastPositionMs = Math.max(session.lastPositionMs, positionMs);
       const endAtMs = session.startedFsmAtMs + session.fadeInMs + session.durationMs;
       const atMs = Math.max(session.lastFsmAtMs, endAtMs);
@@ -1053,6 +1272,7 @@ export function createCinemaHostAdapter(options) {
             }
           }
           noteProgress(session, rawNow);
+          recordProgressSample(session, positionMs, rawNow);
           session.lastPositionMs = Math.max(session.lastPositionMs, positionMs);
           if (!recoverFromFallback(session, rawNow)) return;
           // playing도 실제 위치를 FSM에 동기화한다(seek 재진입 위치 반영).
@@ -1183,6 +1403,7 @@ export function createCinemaHostAdapter(options) {
       });
       try {
         if (disposed) return fail('disposed');
+        if (inHostAuthority) return fail('reentrant-host-authority');
         if (active) {
           return fail('busy', { activeAttemptId: active.attemptId, generation: active.generation });
         }
@@ -1238,6 +1459,16 @@ export function createCinemaHostAdapter(options) {
           assetBinding = validateAssetBinding(req.assetBinding, templateId, assetId,
             req.durationMs, req.attemptId);
           if (!assetBinding) return fail('asset-binding-mismatch');
+          // 구조적 바인딩은 권위가 아니다: 호스트 권위가 없으면 game 경로를
+          // 거부한다(preview로만 분리). attemptId는 소비하지 않는다.
+          if (!hostAuthority) return fail('host-authority-required');
+          const verified = callHostAuthority(hostAuthority.verifyAssetBinding, {
+            attemptId: req.attemptId, templateId, assetId,
+            assetBinding, phase: 'start',
+          });
+          if (!verified.ok || verified.value !== true) {
+            return fail('host-authority-rejected');
+          }
         } else if (req.assetBinding !== undefined) return fail('preview-binding-forbidden');
         const cutsceneId = req.cutsceneId === undefined
           ? (templateId || 'cinema_cutscene') : req.cutsceneId;
@@ -1308,6 +1539,23 @@ export function createCinemaHostAdapter(options) {
             return fail('media-not-reset-at-start');
           }
           restoreReceipt = deepFreeze({ ...r });
+          // restore 영수증 자기주장만으로 중간 구간을 건너뛴 게임 완료를
+          // 인정하지 않는다: game 경로는 호스트 권위 확인이 필요하다.
+          // (재생 구간 timing은 restore 위치부터의 segment로 판정한다.)
+          if (mode === 'game') {
+            if (!hostAuthority
+              || typeof hostAuthority.verifyRestoreReceipt !== 'function') {
+              return fail('restore-authority-required');
+            }
+            const restoreVerified = callHostAuthority(
+              hostAuthority.verifyRestoreReceipt, {
+                attemptId: req.attemptId, templateId, assetId,
+                restoreReceipt, assetBinding,
+              });
+            if (!restoreVerified.ok || restoreVerified.value !== true) {
+              return fail('restore-authority-rejected');
+            }
+          }
         } else if (req.restoreReceipt !== undefined) return fail('restore-receipt-unneeded');
 
         generation += 1;
@@ -1335,6 +1583,14 @@ export function createCinemaHostAdapter(options) {
           mode,
           assetBinding,
           restoreReceipt,
+          progressSampleCount: 0,
+          coveredSpanMs: 0,
+          activeWallMs: 0,
+          maxProgressGapMs: 0,
+          seekDetected: false,
+          seekJumpCount: 0,
+          backwardSeekCount: 0,
+          lastProgressSample: null,
           startedPlaying: false,
           playbackConfirmed: false,
           playRequested: false,
@@ -1592,6 +1848,7 @@ export function createCinemaHostAdapter(options) {
           lastPositionMs: session.lastPositionMs,
           playbackConfirmed: session.playbackConfirmed,
           startedPlaying: session.startedPlaying,
+          timingEvidence: timingEvidence(session),
           spuriousEventCount: session.spuriousEventCount,
           activeSubtitle: projection.ok ? projection.activeSubtitle : null,
           subtitleFont: projection.ok ? projection.subtitleFont : null,

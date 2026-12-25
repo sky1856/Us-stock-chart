@@ -124,14 +124,46 @@ function makeLocks(log, behavior = {}) {
   return locks;
 }
 
+// 호스트 권위 기본값: game 경로는 구조적 바인딩만으로 열리지 않으므로
+// QA 호스트가 파일 대조/seen persistence를 소유한 것처럼 주입한다.
+// overrides.hostAuthority === null이면 권위 없는 preview 전용 어댑터다.
+function makeHostAuthority(behavior = {}, calls = []) {
+  return {
+    verifyAssetBinding: (arg) => {
+      calls.push(`verify:${arg.phase}:${arg.attemptId}`);
+      if (behavior.verifyThrow) throw new Error('authority boom');
+      if (behavior.verifyAsync) return Promise.resolve(true);
+      return behavior.verifyResult === undefined ? true : behavior.verifyResult;
+    },
+    verifyRestoreReceipt: (arg) => {
+      calls.push(`verify-restore:${arg.attemptId}`);
+      return behavior.restoreResult === undefined ? true : behavior.restoreResult;
+    },
+    persistSeen: (arg) => {
+      calls.push(`persist:${arg.attemptId}`);
+      if (behavior.persistThrow) throw new Error('persist boom');
+      if (behavior.persistResult !== undefined) return behavior.persistResult;
+      return {
+        attemptId: arg.attemptId, templateId: arg.templateId, assetId: arg.assetId,
+        seenPersisted: true, receiptId: `receipt-${arg.attemptId}`,
+      };
+    },
+  };
+}
+
 function makeAdapter(overrides = {}) {
   const time = overrides.time || new FakeTime();
   const media = overrides.media || new FakeMedia();
   const log = overrides.log || [];
+  const authorityCalls = overrides.authorityCalls || [];
+  const hostAuthority = overrides.hostAuthority === undefined
+    ? makeHostAuthority(overrides.authorityBehavior, authorityCalls)
+    : overrides.hostAuthority;
   const created = createCinemaHostAdapter({
     media,
     timers: time.timerApi,
     clock: time.clock,
+    ...(hostAuthority ? { hostAuthority } : {}),
     locks: overrides.locks === undefined ? makeLocks(log, overrides.lockBehavior) : overrides.locks,
     ...(overrides.visibilitySource ? { visibilitySource: overrides.visibilitySource } : {}),
     ...(overrides.onEvent ? { onEvent: overrides.onEvent } : {}),
@@ -141,7 +173,22 @@ function makeAdapter(overrides = {}) {
     stallTimeoutMs: overrides.stallTimeoutMs || 1000,
   });
   assert.equal(created.ok, true, JSON.stringify(created));
-  return { adapter: created.adapter, media, time, log };
+  return { adapter: created.adapter, media, time, log, authorityCalls };
+}
+
+// 현실적 재생: 500ms 간격으로 벽시계와 미디어 위치를 함께 전진시킨다.
+function playRealistically(media, time, durationSec) {
+  media.paused = false;
+  media.emit('playing');
+  for (let sec = 0.5; sec < durationSec; sec += 0.5) {
+    time.advance(500);
+    media.currentTime = sec;
+    media.emit('timeupdate');
+  }
+  time.advance(Math.round((durationSec - Math.floor(durationSec * 2) / 2) * 1000) || 500);
+  media.currentTime = durationSec;
+  media.ended = true;
+  media.emit('ended');
 }
 
 const bindingFor = (attemptId) => ({
@@ -221,6 +268,13 @@ await test('happy path: locks, listeners, subtitle, ended, fade, settle once', a
   assert.equal(snapshot.activeSubtitle.textKo, '아버지의 검');
   assert.equal(snapshot.subtitleFont.fontFamily, 'Noto Serif KR');
   assert.deepEqual(snapshot.locksHeld, ['input', 'combat', 'save']);
+  // 나머지 구간도 벽시계와 위치를 함께 전진시켜 실제 재생으로 종료한다.
+  for (let sec = 2.5; sec <= 20; sec += 0.5) {
+    time.advance(500);
+    media.currentTime = sec;
+    media.emit('timeupdate');
+  }
+  time.advance(20);
   media.currentTime = 20.02;
   media.ended = true;
   media.emit('ended');
@@ -228,6 +282,12 @@ await test('happy path: locks, listeners, subtitle, ended, fade, settle once', a
   time.advance(1500); // father fadeOut 1.5초
   const result = await started.promise;
   assert.equal(result.outcome, 'finished');
+  assert.equal(result.gameCompletion, true);
+  assert.equal(result.seenPersisted, true);
+  assert.equal(result.hostReceipt.receiptId, 'receipt-attempt-happy');
+  assert.deepEqual(result.completionBlockedReasons, []);
+  assert.equal(result.timingEvidence.seekDetected, false);
+  assert.equal(result.timingEvidence.coveredSpanMs >= result.timingEvidence.requiredSpanMs, true);
   assert.equal(result.fsmStatus, 'completed');
   assert.equal(result.verified, false);
   assert.equal(result.applied, false);
@@ -246,6 +306,7 @@ await test('single ownership: busy adapter, busy media, duplicate attemptId', as
   assert.equal(adapter.start(baseRequest('attempt-two')).code, 'busy');
   const other = createCinemaHostAdapter({
     media, timers: time.timerApi, clock: time.clock,
+    hostAuthority: makeHostAuthority({}),
   });
   assert.equal(other.ok, true);
   assert.equal(other.adapter.start(baseRequest('attempt-other')).code, 'busy-media');
@@ -901,9 +962,6 @@ await test('regression: setTimeout reentrant cancel leaves no timer/lock/listene
   await next.promise;
 });
 
-console.log(`\n${passed} passed, ${failed} failed`);
-if (failed > 0) process.exitCode = 1;
-
 await test('DOT counterexamples: reset position, exact binding, preview separation', async () => {
   // (1) 19.95s에서 시작해 0.07s만 재생해 finished 금지
   {
@@ -915,9 +973,11 @@ await test('DOT counterexamples: reset position, exact binding, preview separati
     }));
     assert.equal(okStart.ok, true);
     media.paused = false; media.emit('playing');
+    // restore segment(70ms)만큼 실제 벽시계가 흘러야 게임 완료가 된다.
     media.currentTime = 20.02; media.ended = true; media.emit('ended');
     const r = await okStart.promise;
     assert.equal(r.outcome, 'finished');
+    assert.equal(r.gameCompletion, false); // 벽시계 0ms segment는 완료 아님
     assert.equal(r.completionEvidence, 'restore-receipt+played-segment');
     assert.equal(r.startPositionMs, 19950);
   }
@@ -938,3 +998,300 @@ await test('DOT counterexamples: reset position, exact binding, preview separati
     assert.equal(r.gameCompletion, false);
   }
 });
+
+await test('DOT HOLD 8070798549 (1): durationSec bad/fake asset/structural binding cannot enter game', async () => {
+  const { adapter } = makeAdapter();
+  // 재현 케이스 그대로: durationSec:'bad' + father_flashback_fake + durationMs 1000
+  // + 구조적 assetBinding 자기주장 -> 게임 경로 거부 (NaN 우회 차단)
+  const reproBinding = {
+    ...bindingFor('attempt-repro'), assetId: 'father_flashback_fake', durationSec: 'bad',
+  };
+  assert.equal(adapter.start(baseRequest('attempt-repro', {
+    assetId: 'father_flashback_fake', durationMs: 1000, assetBinding: reproBinding,
+  })).code, 'asset-binding-mismatch');
+  // canonical 자산이어도 durationSec가 문자열/NaN/Infinity/0/음수면 거부
+  for (const [i, bad] of ['bad', '20.02', Number.NaN, Number.POSITIVE_INFINITY, 0, -20.02].entries()) {
+    const attemptId = `attempt-bad-duration-${i}`;
+    assert.equal(adapter.start(baseRequest(attemptId, {
+      assetBinding: { ...bindingFor(attemptId), durationSec: bad },
+    })).code, 'asset-binding-mismatch', `durationSec=${String(bad)}`);
+  }
+  // 가짜 assetId / 임의 durationMs / 비canonical codec-container / 길이 변조 거부
+  assert.equal(adapter.start(baseRequest('attempt-fake-id', {
+    assetId: 'father_flashback_fake',
+    assetBinding: { ...bindingFor('attempt-fake-id'), assetId: 'father_flashback_fake' },
+  })).code, 'asset-binding-mismatch');
+  assert.equal(adapter.start(baseRequest('attempt-short', {
+    durationMs: 1000,
+  })).code, 'asset-binding-mismatch');
+  assert.equal(adapter.start(baseRequest('attempt-codec', {
+    assetBinding: { ...bindingFor('attempt-codec'), container: 'webm', fileName: 'muse-father-flashback-mobile-21x9.webm' },
+  })).code, 'asset-binding-mismatch');
+  assert.equal(adapter.start(baseRequest('attempt-near', {
+    assetBinding: { ...bindingFor('attempt-near'), durationSec: 20.0 },
+  })).code, 'asset-binding-mismatch');
+  // goddess canonical exact tuple(13.5s)은 게임 경로 진입 가능
+  const goddessBinding = {
+    templateId: 'goddess_descent', assetId: 'goddess_descent_mobile_h264',
+    tier: 'mobile', codec: 'h264', container: 'mp4',
+    fileName: 'muse-goddess-descent-mobile-21x9.mp4', bytes: 2000000,
+    sha256: 'b'.repeat(64), durationSec: 13.5, aspect: '21:9',
+    width: 1280, height: 548, manifestVersion: '1.0.0', attemptId: 'attempt-goddess',
+    hashAuthority: 'host-file-bytes', hashVerifiedAgainstBytes: true,
+  };
+  const goddess = adapter.start({
+    attemptId: 'attempt-goddess', templateId: 'goddess_descent',
+    assetId: 'goddess_descent_mobile_h264', assetBinding: goddessBinding,
+    durationMs: 13500, skippable: true, fadeInMs: 0, fadeOutMs: 0,
+  });
+  assert.equal(goddess.ok, true);
+  adapter.cancel();
+  assert.equal((await goddess.promise).gameCompletion, false);
+  // goddess canonical + 실제 13.5초 재생 -> 게임 완료
+  const g2 = makeAdapter();
+  g2.media.duration = 13.5;
+  const goddess2 = g2.adapter.start({
+    attemptId: 'attempt-goddess', templateId: 'goddess_descent',
+    assetId: 'goddess_descent_mobile_h264', assetBinding: goddessBinding,
+    durationMs: 13500, skippable: true, fadeInMs: 0, fadeOutMs: 0,
+  });
+  assert.equal(goddess2.ok, true);
+  playRealistically(g2.media, g2.time, 13.5);
+  const gr = await goddess2.promise;
+  assert.equal(gr.gameCompletion, true);
+  assert.equal(gr.hostReceipt.receiptId, 'receipt-attempt-goddess');
+});
+
+await test('DOT HOLD 8070798549 (1b): no host authority -> game rejected, preview separated', async () => {
+  const { adapter, media } = makeAdapter({ hostAuthority: null });
+  assert.equal(adapter.start(baseRequest('attempt-no-authority')).code,
+    'host-authority-required');
+  // 같은 attemptId로 preview는 가능하지만 게임 완료가 아니다
+  const prev = adapter.start(baseRequest('attempt-no-authority', {
+    mode: 'preview', assetBinding: undefined, durationMs: 1000, fadeOutMs: 0,
+  }));
+  assert.equal(prev.ok, true);
+  media.paused = false; media.emit('playing');
+  media.currentTime = 1; media.ended = true; media.emit('ended');
+  const r = await prev.promise;
+  assert.equal(r.outcome, 'finished');
+  assert.equal(r.gameCompletion, false);
+  assert.deepEqual(r.completionBlockedReasons, ['preview-only']);
+  assert.equal(r.seenPersisted, false);
+  assert.equal(r.hostReceipt, null);
+  // 권위가 거부/throw/thenable이면 game start 거부
+  for (const behavior of [{ verifyResult: false }, { verifyThrow: true }, { verifyAsync: true }]) {
+    const rejected = makeAdapter({ authorityBehavior: behavior });
+    assert.equal(rejected.adapter.start(baseRequest('attempt-authority-no')).code,
+      'host-authority-rejected');
+  }
+});
+
+await test('DOT HOLD 8070798549 (2): input release throw -> cleanupOk false, gameCompletion false, seen not persisted', async () => {
+  const authorityCalls = [];
+  const { adapter, media, time } = makeAdapter({
+    authorityCalls, lockBehavior: { releaseThrow: 'input' },
+  });
+  media.duration = 20.02;
+  const started = adapter.start(baseRequest('attempt-release-throw', { fadeOutMs: 0 }));
+  assert.equal(started.ok, true);
+  playRealistically(media, time, 20.02);
+  const r = await started.promise;
+  assert.equal(r.outcome, 'finished');
+  assert.equal(r.cleanupOk, false);
+  assert.equal(r.lockReleaseErrors.includes('input:release-threw'), true);
+  assert.equal(r.gameCompletion, false);
+  assert.equal(r.completionBlockedReasons.includes('cleanup-failed'), true);
+  assert.equal(r.seenPersisted, false);
+  assert.equal(r.hostReceipt, null);
+  assert.equal(r.ok, false);
+  assert.equal(authorityCalls.some((c) => c.startsWith('persist:')), false);
+});
+
+await test('DOT HOLD 8070798549 (2b): seen persistence / host receipt failure -> gameCompletion false', async () => {
+  const behaviors = [
+    { persistThrow: true },
+    { persistResult: false },
+    { persistResult: { attemptId: 'attempt-other', templateId: 'father_flashback', assetId: 'father_flashback_mobile_h264', seenPersisted: true, receiptId: 'receipt-x' } },
+    { persistResult: { attemptId: 'attempt-persist', templateId: 'father_flashback', assetId: 'father_flashback_mobile_h264', seenPersisted: false, receiptId: 'receipt-x' } },
+  ];
+  for (const behavior of behaviors) {
+    const { adapter, media, time } = makeAdapter({ authorityBehavior: behavior });
+    media.duration = 20.02;
+    const started = adapter.start(baseRequest('attempt-persist', { fadeOutMs: 0 }));
+    playRealistically(media, time, 20.02);
+    const r = await started.promise;
+    assert.equal(r.outcome, 'finished');
+    assert.equal(r.cleanupOk, true);
+    assert.equal(r.gameCompletion, false);
+    assert.deepEqual(r.completionBlockedReasons, ['seen-persistence-failed']);
+    assert.equal(r.seenPersisted, false);
+    assert.equal(r.hostReceipt, null);
+    assert.equal(r.ok, false);
+  }
+});
+
+await test('DOT HOLD 8070798549 (3): virtual-time ended (5ms) and seek jumps cannot complete game', async () => {
+  // 0초 playing -> 실제 5ms 뒤 20.02 ended
+  {
+    const authorityCalls = [];
+    const { adapter, media, time } = makeAdapter({ authorityCalls });
+    media.duration = 20.02;
+    const started = adapter.start(baseRequest('attempt-virtual', { fadeOutMs: 0 }));
+    media.paused = false; media.emit('playing');
+    time.advance(5);
+    media.currentTime = 20.02; media.ended = true; media.emit('ended');
+    const r = await started.promise;
+    assert.equal(r.outcome, 'finished');
+    assert.equal(r.gameCompletion, false);
+    assert.equal(r.completionBlockedReasons.includes('seek-jump-detected'), true);
+    assert.equal(r.completionBlockedReasons.includes('active-wall-time-too-short'), true);
+    assert.equal(r.timingEvidence.seekDetected, true);
+    assert.equal(r.seenPersisted, false);
+    assert.equal(authorityCalls.some((c) => c.startsWith('persist:')), false);
+  }
+  // 벽시계만 20초 흘리고 위치 점프: covered span/연속 progress 부족으로 차단
+  {
+    const { adapter, media, time } = makeAdapter({ stallTimeoutMs: 60000, startupTimeoutMs: 60000 });
+    media.duration = 20.02;
+    const started = adapter.start(baseRequest('attempt-wait-jump', { fadeOutMs: 0 }));
+    media.paused = false; media.emit('playing');
+    time.advance(20020);
+    media.currentTime = 20.02; media.ended = true; media.emit('ended');
+    const r = await started.promise;
+    assert.equal(r.gameCompletion, false);
+    // 벽시계 총량만으로는 부족하다: 연속 progress 표본이 없어 차단된다.
+    assert.equal(r.completionBlockedReasons.includes('progress-samples-too-few'), true);
+    assert.equal(r.completionBlockedReasons.includes('progress-gap-too-large'), true);
+  }
+  // 희소 표본(0/10/20초)만으로는 연속 progress로 인정하지 않는다
+  {
+    const { adapter, media, time } = makeAdapter({ stallTimeoutMs: 60000 });
+    media.duration = 20.02;
+    const started = adapter.start(baseRequest('attempt-sparse', { fadeOutMs: 0 }));
+    media.paused = false; media.emit('playing');
+    time.advance(10000); media.currentTime = 10; media.emit('timeupdate');
+    time.advance(10020); media.currentTime = 20.02; media.ended = true; media.emit('ended');
+    const r = await started.promise;
+    assert.equal(r.gameCompletion, false);
+    assert.equal(r.completionBlockedReasons.includes('progress-gap-too-large'), true);
+  }
+  // 중간 seek 점프 후 끝까지 재생해도 게임 완료 아님
+  {
+    const { adapter, media, time } = makeAdapter();
+    media.duration = 20.02;
+    const started = adapter.start(baseRequest('attempt-seek', { fadeOutMs: 0 }));
+    media.paused = false; media.emit('playing');
+    for (let sec = 0.5; sec <= 5; sec += 0.5) {
+      time.advance(500); media.currentTime = sec; media.emit('timeupdate');
+    }
+    media.currentTime = 15; media.emit('timeupdate'); // seek 점프
+    for (let sec = 15.5; sec <= 20; sec += 0.5) {
+      time.advance(500); media.currentTime = sec; media.emit('timeupdate');
+    }
+    time.advance(20); media.currentTime = 20.02; media.ended = true; media.emit('ended');
+    const r = await started.promise;
+    assert.equal(r.outcome, 'finished');
+    assert.equal(r.gameCompletion, false);
+    assert.equal(r.completionBlockedReasons.includes('seek-jump-detected'), true);
+  }
+});
+
+await test('DOT HOLD 8070798549 (3b): restore segment needs authority and its own wall time', async () => {
+  // 권위 없는 restore는 game 경로 거부
+  {
+    const media = new FakeMedia(); media.currentTime = 19.95; media.duration = 20.02;
+    const authority = makeHostAuthority({});
+    delete authority.verifyRestoreReceipt;
+    const { adapter } = makeAdapter({ media, hostAuthority: authority });
+    assert.equal(adapter.start(baseRequest('attempt-restore-noauth', {
+      fadeOutMs: 0,
+      restoreReceipt: { attemptId: 'attempt-restore-noauth', assetId: 'father_flashback_mobile_h264', positionMs: 19950, reason: 'approved-restore' },
+    })).code, 'restore-authority-required');
+  }
+  // 권위 있는 restore + segment 벽시계 경과 -> 게임 완료 가능
+  {
+    const media = new FakeMedia(); media.currentTime = 19.95; media.duration = 20.02;
+    const { adapter, time } = makeAdapter({ media });
+    const started = adapter.start(baseRequest('attempt-restore-ok', {
+      fadeOutMs: 0,
+      restoreReceipt: { attemptId: 'attempt-restore-ok', assetId: 'father_flashback_mobile_h264', positionMs: 19950, reason: 'approved-restore' },
+    }));
+    assert.equal(started.ok, true);
+    media.paused = false; media.emit('playing');
+    time.advance(100);
+    media.currentTime = 20.02; media.ended = true; media.emit('ended');
+    const r = await started.promise;
+    assert.equal(r.outcome, 'finished');
+    assert.equal(r.gameCompletion, true);
+    assert.equal(r.seenPersisted, true);
+    assert.equal(r.timingEvidence.requiredSpanMs, 0);
+  }
+});
+
+await test('DOT HOLD 8070798549 (2c): authority revoked at completion, hidden excluded, fallback/skip not completion', async () => {
+  // 시작 승인 뒤 완료 시점 권위 철회 -> 차단, seen 미기록
+  {
+    let persistCalls = 0;
+    const authority = {
+      verifyAssetBinding: (arg) => arg.phase === 'start',
+      verifyRestoreReceipt: () => true,
+      persistSeen: () => { persistCalls += 1; return false; },
+    };
+    const { adapter, media, time } = makeAdapter({ hostAuthority: authority });
+    media.duration = 20.02;
+    const started = adapter.start(baseRequest('attempt-revoked', { fadeOutMs: 0 }));
+    playRealistically(media, time, 20.02);
+    const r = await started.promise;
+    assert.equal(r.gameCompletion, false);
+    assert.deepEqual(r.completionBlockedReasons, ['host-authority-rejected']);
+    assert.equal(persistCalls, 0);
+  }
+  // hidden 구간은 active wall time에서 제외되고, 복귀 후 실제 재생이면 완료 가능
+  {
+    const { adapter, media, time } = makeAdapter();
+    media.duration = 20.02;
+    const started = adapter.start(baseRequest('attempt-hidden-game', { fadeOutMs: 0 }));
+    media.paused = false; media.emit('playing');
+    for (let sec = 0.5; sec <= 5; sec += 0.5) {
+      time.advance(500); media.currentTime = sec; media.emit('timeupdate');
+    }
+    assert.equal(adapter.notifyVisibility(true).ok, true);
+    time.advance(30000);
+    assert.equal(adapter.notifyVisibility(false).ok, true);
+    media.paused = false; media.emit('playing');
+    for (let sec = 5.5; sec <= 20; sec += 0.5) {
+      time.advance(500); media.currentTime = sec; media.emit('timeupdate');
+    }
+    time.advance(20); media.currentTime = 20.02; media.ended = true; media.emit('ended');
+    const r = await started.promise;
+    assert.equal(r.outcome, 'finished');
+    assert.equal(r.gameCompletion, true, JSON.stringify(r.completionBlockedReasons));
+  }
+  // fallback 진입 세션과 skip은 게임 완료가 아니다
+  {
+    const { adapter, media, time } = makeAdapter({ stallTimeoutMs: 1000 });
+    media.duration = 20.02;
+    const started = adapter.start(baseRequest('attempt-fallback-game', { fadeOutMs: 0 }));
+    media.paused = false; media.emit('playing');
+    time.advance(1100); // stall -> fallback
+    assert.equal(adapter.getSnapshot().fsmStatus, 'fallback');
+    adapter.cancel();
+    assert.equal((await started.promise).gameCompletion, false);
+  }
+  {
+    const authorityCalls = [];
+    const { adapter, media } = makeAdapter({ authorityCalls });
+    const started = adapter.start(baseRequest('attempt-skip-game', { fadeOutMs: 0 }));
+    media.paused = false; media.emit('playing');
+    assert.equal(adapter.skip().ok, true);
+    const r = await started.promise;
+    assert.equal(r.outcome, 'skipped');
+    assert.equal(r.gameCompletion, false);
+    assert.equal(r.seenPersisted, false);
+    assert.equal(authorityCalls.some((c) => c.startsWith('persist:')), false);
+  }
+});
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed > 0) process.exitCode = 1;

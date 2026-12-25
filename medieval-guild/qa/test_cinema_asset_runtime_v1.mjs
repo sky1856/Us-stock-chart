@@ -763,5 +763,23 @@ await test('regression: primary codec unsupported skips loader to fallback', asy
   assert.equal(result.attempts, 2);
 });
 
+await test('DOT HOLD 8070798549: fake assetId and bad durationSec rejected in manifest', () => {
+  const withAsset = (a) => validateCinemaManifest({ manifestVersion: '1.0.0', assets: [a] });
+  assert.equal(withAsset(asset('father_flashback', 'mobile', 'h264', {
+    assetId: 'father_flashback_fake',
+  })).code, 'non-canonical-asset-id');
+  assert.equal(withAsset(asset('father_flashback', 'mobile', 'h264', {
+    assetId: 'father_flashback_standard_h264',
+  })).code, 'non-canonical-asset-id');
+  for (const bad of ['bad', '20.02', Number.NaN, Number.POSITIVE_INFINITY, 0, -20.02]) {
+    assert.equal(withAsset(asset('father_flashback', 'mobile', 'h264', {
+      durationSec: bad,
+    })).code, 'invalid-duration', `durationSec=${String(bad)}`);
+  }
+  assert.equal(withAsset(asset('goddess_descent', 'mobile', 'h264', {
+    durationSec: 'bad', bytes: 4_000_000,
+  })).code, 'invalid-duration');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exitCode = 1;

@@ -1,4 +1,9 @@
 // 다크뮤즈 영상엔진 v4.7.0 — 순수 로직 컷신 계획 모듈 (렌더/업로드/본편 배선 없음)
+// v4.7.0 보완 패치(닷 HOLD 8070798549): 승인 master canonical asset exact tuple
+//   lookup(lookupCanonicalMasterAsset)과 durationSec strict 검사
+//   (isStrictPositiveDurationSec: 문자열/NaN/Infinity/0 이하 거부 — NaN 비교
+//   우회 차단)를 추가한다. 구조적 바인딩만으로 게임 완료를 주장할 수 없으며
+//   호스트 권위(host authority) 확인은 #776 어댑터 몫이다. 버전은 4.7.0 유지.
 // v4.7.0 보완 패치(닷 8068973139+8069001038 #759 부분): #776 exact 4.7.0 통합을 깨지 않기 위해
 //   MODULE_VERSION은 4.7.0으로 유지한다(버전 인상 금지). 마이그레이션 행렬/캐시 exact 키/
 //   렌더잡 canonical tuple/기기·배선 증거 바인딩 강화. 권위 증거 없이는 release-ready 금지,
@@ -301,6 +306,48 @@ export function planEncodeLadder(input){
     defaultTier:'mobile',codec:'h264',audio:'aac',verified:false,applied:false,
     note:'encode plan only: actual files and device playback unverified'});
 }
+// durationSec strict 검사: 문자열('bad'/'20.02')·NaN·Infinity·0 이하·객체는
+// 전부 거부한다. Math.abs('bad'-20.02)=NaN이라 `> tolerance` 비교를 통과하는
+// NaN 우회를 이 검사로 먼저 차단해야 한다(닷 HOLD 8070798549).
+export function isStrictPositiveDurationSec(v){
+  return typeof v==='number'&&Number.isFinite(v)&&v>0;
+}
+// 승인 master canonical asset exact tuple: template/tier/codec/container 조합마다
+// assetId·파일명·해상도·길이가 하나로 정해진다. prefix만 맞는 가짜 assetId
+// (예: father_flashback_fake)나 임의 durationMs는 canonical이 아니다.
+// bytes/sha256은 실제 파일 값이라 tuple에 없으며 호스트 권위 검증 몫이다.
+export const CANONICAL_CODEC_CONTAINERS=Object.freeze([
+  Object.freeze({codec:'h264',container:'mp4'}),
+  Object.freeze({codec:'vp9',container:'webm'}),
+  Object.freeze({codec:'av1',container:'mp4'}),
+  Object.freeze({codec:'av1',container:'webm'})]);
+export function lookupCanonicalMasterAsset(input){
+  const s=snapshotKeys(input,new Set(['templateId','tier','codec','container']),
+    ['templateId','tier','codec','container']);
+  if(!s) return fail('invalid-input');
+  const master=APPROVED_MASTERS.find(m=>m.templateId===s.templateId);
+  if(!master) return fail('no-approved-master');
+  const tier=ENCODE_TIERS.find(t=>t.name===s.tier);
+  if(!tier) return fail('unknown-tier');
+  if(!CANONICAL_CODEC_CONTAINERS.some(c=>c.codec===s.codec&&c.container===s.container))
+    return fail('non-canonical-codec-container');
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:master.templateId,
+    assetId:master.templateId+'_'+tier.name+'_'+s.codec,
+    tier:tier.name,codec:s.codec,container:s.container,
+    fileName:tierFileName(master.templateId,tier.name).replace(/\.mp4$/,'.'+s.container),
+    width:tier.width,height:tierHeight(tier.width),aspect:'21:9',
+    durationSec:master.durationSec,durationMs:Math.round(master.durationSec*1000),
+    masterDurationSec:master.durationSec,manifestVersion:'1.0.0',
+    maxBitrateMbps:tier.maxBitrateMbps,
+    canonicalTuple:JSON.stringify([master.templateId,tier.name,s.codec,s.container,
+      master.templateId+'_'+tier.name+'_'+s.codec,master.durationSec]),
+    hostAuthorityRequiredForGame:true,structureValidIsNotVerification:true,
+    verified:false,applied:false,releaseReady:false,
+    note:'canonical tuple only: file bytes/hash and game completion require host authority'});
+}
+export const CANONICAL_MASTER_ASSETS=Object.freeze(APPROVED_MASTERS.flatMap(m=>
+  ENCODE_TIERS.flatMap(t=>CANONICAL_CODEC_CONTAINERS.map(c=>
+    lookupCanonicalMasterAsset({templateId:m.templateId,tier:t.name,codec:c.codec,container:c.container})))));
 // 호스트 <video> 계약: 속성/이벤트/자막 스타일만. DOM 생성·저장은 호스트.
 export function planHostElement(input){
   const s=snapshotKeys(input,new Set(['templateId','reducedMotion']),['templateId']); if(!s) return fail('invalid-input');
@@ -814,7 +861,14 @@ export function planHostWiringContract(input){
     ownership:Object.freeze({playbackOwners:1,listenerCleanup:true,timerCleanup:true,latePromiseBlocked:true}),
     requiredEvidence:Object.freeze(['attemptId','buildSha','hostHook','moduleVersion','triggerCount','settleCount','seenPersisted','inputRestored','cleanupDone','attemptLedger']),
     attemptLedgerEntry:Object.freeze(['attemptId','triggerCount','settleCount','finalState','seenPersisted','inputRestored','cleanupDone']),
-    hostEvidenceComplete:false,verified:false,applied:false,
+    // 게임 완료(gameCompletion)는 구조적 바인딩/ended만으로 성립하지 않는다:
+    // canonical tuple + 호스트 권위 + 실제 active wall time/연속 progress +
+    // cleanupOk + seen persistence + host receipt가 전부 성공해야 한다.
+    // 호스트 권위가 없으면 game 경로는 거부하고 preview로 분리한다.
+    gameCompletionRequires:Object.freeze(['canonical-master-asset-tuple','host-authority-verify',
+      'active-wall-time','continuous-progress','cleanup-ok','seen-persisted','host-receipt']),
+    hostAuthorityRequiredForGame:true,previewSeparatedFromGame:true,
+    hostEvidenceComplete:false,verified:false,applied:false,releaseReady:false,
     note:'wiring contract only: host connects and supplies evidence'});
 }
 // attempt 원장 스냅샷: descriptor만 읽는다(Proxy get trap/TOCTOU 차단, 큐 seen과 같은 방식).

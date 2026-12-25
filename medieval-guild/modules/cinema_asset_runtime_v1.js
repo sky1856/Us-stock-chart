@@ -43,6 +43,8 @@ import {
   planFallback,
   planPreload,
   validateAssetManifest,
+  lookupCanonicalMasterAsset,
+  isStrictPositiveDurationSec,
 } from './dark_muse_video_engine_v1.js';
 import {
   BLOCK_META as FSM_META,
@@ -339,6 +341,16 @@ function validateAsset(asset, manifestVersion) {
   if (!CODECS.includes(asset.codec) || !CONTAINERS.includes(asset.container)) {
     return { ok: false, code: 'invalid-codec' };
   }
+  // canonical exact tuple: assetId는 `${templateId}_${tier}_${codec}`와
+  // 정확히 같아야 한다. father_flashback_fake 같은 prefix 가짜 자산 거부.
+  const canonical = lookupCanonicalMasterAsset({
+    templateId: asset.templateId, tier: asset.tier,
+    codec: asset.codec, container: asset.container,
+  });
+  if (!canonical.ok) return { ok: false, code: 'non-canonical-codec-container' };
+  if (asset.assetId !== canonical.assetId) {
+    return { ok: false, code: 'non-canonical-asset-id' };
+  }
   const mime = CODEC_MIME[`${asset.codec}:${asset.container}`];
   if (!mime) return { ok: false, code: 'unsupported-codec-container' };
   if (asset.aspect !== master.aspect) return { ok: false, code: 'aspect-mismatch' };
@@ -374,7 +386,8 @@ function validateAsset(asset, manifestVersion) {
     return { ok: false, code: 'invalid-sha256' };
   }
 
-  if (typeof asset.durationSec !== 'number' || !Number.isFinite(asset.durationSec)) {
+  // strict: 'bad' 문자열은 NaN 비교 우회로 tolerance 검사를 통과하므로 거부.
+  if (!isStrictPositiveDurationSec(asset.durationSec)) {
     return { ok: false, code: 'invalid-duration' };
   }
   if (Math.abs(asset.durationSec - master.templateEffectiveDurationSec)
@@ -592,6 +605,8 @@ function fallbackRejectionCode(primary, candidate, options = {}) {
   if (candidate.masterIdentity !== primary.masterIdentity
     || candidate.masterDurationSec !== primary.masterDurationSec
     || candidate.aspect !== primary.aspect
+    || !isStrictPositiveDurationSec(candidate.durationSec)
+    || !isStrictPositiveDurationSec(primary.durationSec)
     || Math.abs(candidate.durationSec - primary.durationSec) > MASTER_DURATION_TOLERANCE_SEC) {
     return 'fallback-master-mismatch';
   }
