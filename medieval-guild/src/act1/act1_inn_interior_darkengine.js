@@ -1833,7 +1833,9 @@ function buildHearth(ctx) {
 
   /* ── 굴뚝 가슴 위 「잿빛 멧돼지」 나무 문장 판 (화구 위 주인 간판) ── */
   {
-    const sy = 2.58, sx = -4.50;
+    // 2026-12-25 박지훈 님: 강돌 클래딩 돌 몇 개가 액자 위로 겹쳐 보임 → 법선(+X) 방향으로 0.10m 앞으로 빼
+    // 돌 앞면 최대 x ≈ -4.40 · 액자 앞면 x = sx + 0.035 = -4.365 → 돌이 액자를 덮지 않는다
+    const sy = 2.58, sx = -4.40;
     B.add('oakDark', bevelBoxGeo(0.07, 0.98, 1.12, 0.03, 2), m4(sx, sy, 0));
     for (const [bz, by] of [[-0.47, 0.42], [0.47, 0.42], [-0.47, -0.42], [0.47, -0.42]]) B.add('iron', sphereGeo(0.025, 7, 5), m4(sx + 0.045, sy + by, bz));
     const faceGeo = new THREE_NS.PlaneGeometry(0.92, 0.78);

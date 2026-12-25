@@ -383,10 +383,11 @@ function collectBindings() {
   const windows = [
     { material: M.window }, { material: M.windowB }, { material: M.windowC }, { material: M.windowDim }
   ];
-  // 원경 구릉 실루엣(안개·조명을 받지 않는 MeshBasicMaterial) — 밤에 밝은 지평선이 남지 않게 시간대 틴트를 곱한다
+  // 원경 구릉·산맥 실루엣(안개·조명을 받지 않는 MeshBasicMaterial) — 밤에 밝은 지평선이 남지 않게 시간대 틴트를 곱한다
   const tintMaterials = [];
-  if (ctx.farHills) {
-    ctx.farHills.traverse((o) => {
+  for (const grp of [ctx.farHills, ctx.farMountains]) {
+    if (!grp) continue;
+    grp.traverse((o) => {
       if (o.isMesh && o.material && typeof o.material.name === 'string' && o.material.name.indexOf('farHill') === 0) tintMaterials.push(o.material);
     });
   }
