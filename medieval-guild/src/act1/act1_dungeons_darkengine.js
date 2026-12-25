@@ -33,7 +33,7 @@
 import * as THREE_NS from '../../vendor/three/three.module.min.js';
 
 export const MODULE_ID = 'act1_dungeons_darkengine';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '2.0.0';
 export const DEFAULT_SEED = 0x0d0e6e05;
 export const TAU = Math.PI * 2;
 
@@ -164,7 +164,17 @@ export const WOLF = Object.freeze({
   den: Object.freeze({ cx: -4.6, cz: -8.8, rx: 5.4, rz: 4.4 }),
   shelf: Object.freeze({ cx: 1.9, cz: -1.0, rx: 3.3, rz: 2.5, top: 0.95 }),
   stream: Object.freeze([[5.4, 6.6], [4.9, 4.0], [5.3, 1.4], [4.7, -1.2], [4.9, -3.4]]),
-  streamHalf: 0.85, streamDepth: 0.55
+  streamHalf: 0.85, streamDepth: 0.55,
+  // ── v2 확장 구조 (2~3배 스케일) — 입구 전실 → 갈림길(숨은 보물방) → 숏컷 문 → 중간 정예/휴식 화로 → 철창 레버 → 보스 전실 → 보스 홀 + 복귀 포탈 ──
+  hidden: Object.freeze({ cx: 5.6, cz: -7.6, rx: 3.1, rz: 2.8 }),
+  hiddenTunnel: Object.freeze({ pts: Object.freeze([[4.3, -3.1], [4.9, -4.6], [5.5, -6.1]]), r: 1.35 }),
+  shortcutTunnel: Object.freeze({ pts: Object.freeze([[2.5, -7.8], [1.6, -7.95], [0.75, -8.1]]), r: 0.95 }),
+  shortcutDoor: Object.freeze({ hx: 1.50, hz: -7.18, yaw: 1.412, width: 1.55, height: 2.3, cx: 1.62, cz: -7.95 }),
+  gateTunnel: Object.freeze({ pts: Object.freeze([[-8.7, -11.7], [-9.3, -12.0], [-10.3, -12.2]]), r: 1.7 }),
+  gate: Object.freeze({ x: -9.3, z: -12.0, yaw: 1.27, width: 2.9, height: 2.9 }),
+  antechamber: Object.freeze({ cx: -14.0, cz: -14.0, rx: 4.0, rz: 3.4 }),
+  anteTunnel: Object.freeze({ pts: Object.freeze([[-15.0, -17.4], [-15.2, -19.2]]), r: 2.0 }),
+  bossHall: Object.freeze({ cx: -16.0, cz: -26.0, rx: 8.0, rz: 7.0 })
 });
 
 export function heightWolfDen(x, z) {
@@ -198,7 +208,17 @@ export const ORE = Object.freeze({
   west: Object.freeze({ pts: Object.freeze([[-2.2, 0.4], [-5.0, -0.4], [-8.2, -2.2], [-10.6, -4.2]]), r: 1.4, y0: 0, y1: -1.5 }),
   north: Object.freeze({ pts: Object.freeze([[0.2, -1.6], [0.2, -4.0], [0.2, -6.2]]), r: 1.4, y0: 0, y1: 0 }),
   east: Object.freeze({ pts: Object.freeze([[2.2, 0.2], [4.6, -1.4], [6.2, -4.4], [7.6, -7.0]]), r: 1.5, y0: 0, y1: -2.2 }),
-  boss: Object.freeze({ cx: 8.6, cz: -8.8, rx: 4.6, rz: 4.0, y: -2.2 })
+  boss: Object.freeze({ cx: 8.6, cz: -8.8, rx: 4.6, rz: 4.0, y: -2.2 }),
+  // ── v2 확장 구조 (2~3배 스케일) — 갈림길 → 숨은 보물방(숨은 경사 터널) → 숏컷 문 → 중간 정예/휴식 화로 → 철창 레버 → 보스 전실 → 보스 홀 + 복귀 포탈 ──
+  hiddenRamp: Object.freeze({ pts: Object.freeze([[0.4, -3.6], [2.3, -4.8], [2.9, -8.4], [2.9, -11.6]]), r: 1.35, y0: 0, y1: -2.2 }),
+  hidden: Object.freeze({ cx: 3.2, cz: -14.2, rx: 2.9, rz: 2.7, y: -2.2 }),
+  shortcutTunnel: Object.freeze({ pts: Object.freeze([[5.3, -12.3], [5.35, -11.65]]), r: 1.0 }),
+  shortcutDoor: Object.freeze({ hx: 6.07, hz: -12.04, yaw: -3.065, width: 1.5, height: 2.3, cx: 5.32, cz: -11.98 }),
+  gateTunnel: Object.freeze({ pts: Object.freeze([[8.7, -12.7], [9.2, -13.5], [9.7, -14.0]]), r: 1.6 }),
+  gate: Object.freeze({ x: 9.2, z: -13.5, yaw: -0.56, width: 2.7, height: 2.8 }),
+  antechamber: Object.freeze({ cx: 9.8, cz: -17.0, rx: 3.5, rz: 3.1, y: -2.2 }),
+  anteTunnel: Object.freeze({ pts: Object.freeze([[11.1, -19.8], [11.35, -20.3], [11.6, -20.8]]), r: 1.6 }),
+  bossHall: Object.freeze({ cx: 14.5, cz: -27.0, rx: 7.6, rz: 6.8, y: -2.2 })
 });
 
 function rampAlong(pts, x, z, y0, y1) {
@@ -209,15 +229,30 @@ function rampAlong(pts, x, z, y0, y1) {
 export function heightOreVein(x, z) {
   if (!Number.isFinite(x) || !Number.isFinite(z)) return 0;
   let h = 0.03 * Math.sin(x * 0.9 + 0.5) * Math.cos(z * 0.8);
-  // 보스 방(숨은 방) 바닥 -2.2
-  const b = ORE.boss;
-  const ub = Math.hypot((x - b.cx) / b.rx, (z - b.cz) / b.rz);
+  const b = ORE.boss, hd = ORE.hidden, an = ORE.antechamber, bh = ORE.bossHall;
+  const ub = Math.hypot((x - b.cx) / b.rx, (z - b.cz) / b.rz);            // 중간 정예/휴식 (구 보스 방) -2.2
+  const uh = Math.hypot((x - hd.cx) / hd.rx, (z - hd.cz) / hd.rz);        // 숨은 보물방 -2.2
+  const ua = Math.hypot((x - an.cx) / an.rx, (z - an.cz) / an.rz);        // 보스 전실 -2.2
+  const ubh = Math.hypot((x - bh.cx) / bh.rx, (z - bh.cz) / bh.rz);       // 보스 홀 -2.2
+  // 평지 구역은 우선순위로 딱 하나만 적용(겹침 이중 합산 방지)
+  const link0 = distToSeg(x, z, 4.7, -12.5, 5.7, -11.4) < 1.25;
+  const link1 = distToSeg(x, z, 8.6, -12.6, 9.6, -14.1) < 1.55;
+  const link2 = distToSeg(x, z, 10.9, -19.7, 11.7, -20.9) < 1.55;
   if (ub < 1) h += b.y + 0.04 * Math.sin(x * 0.8) * Math.cos(z * 0.7);
+  else if (uh < 1) h += hd.y + 0.03 * Math.sin(x * 0.7) * Math.cos(z * 0.9);
+  else if (ua < 1) h += an.y + 0.03 * Math.sin(x * 0.9) * Math.cos(z * 0.8);
+  else if (ubh < 1) h += bh.y + 0.04 * Math.sin(x * 0.8) * Math.cos(z * 0.7);
+  else if (link0 || link1 || link2) h += ORE.boss.y + 0.03 * Math.sin(x * 0.8) * Math.cos(z * 0.7);
+  const flat = ub < 1 || uh < 1 || ua < 1 || ubh < 1 || link0 || link1 || link2;
   // 경사 터널은 각각 자기 구간에서만 경사를 적용(교차로 혼선 방지)
-  const qe = polyNearest(ORE.east.pts, x, z);
-  if (qe.d < ORE.east.r && ub >= 1) h += rampAlong(ORE.east.pts, x, z, ORE.east.y0, ORE.east.y1) + 0.02 * Math.sin(x * 0.8);
-  const qw = polyNearest(ORE.west.pts, x, z);
-  if (qw.d < ORE.west.r) h += rampAlong(ORE.west.pts, x, z, ORE.west.y0, ORE.west.y1) + 0.02 * Math.cos(z * 0.9);
+  if (!flat) {
+    const qe = polyNearest(ORE.east.pts, x, z);
+    if (qe.d < ORE.east.r) h += rampAlong(ORE.east.pts, x, z, ORE.east.y0, ORE.east.y1) + 0.02 * Math.sin(x * 0.8);
+    const qw = polyNearest(ORE.west.pts, x, z);
+    if (qw.d < ORE.west.r) h += rampAlong(ORE.west.pts, x, z, ORE.west.y0, ORE.west.y1) + 0.02 * Math.cos(z * 0.9);
+    const qh = polyNearest(ORE.hiddenRamp.pts, x, z);
+    if (qh.d < ORE.hiddenRamp.r) h += rampAlong(ORE.hiddenRamp.pts, x, z, ORE.hiddenRamp.y0, ORE.hiddenRamp.y1) + 0.02 * Math.sin(x * 0.9);
+  }
   return h;
 }
 
@@ -228,7 +263,14 @@ export const CRYPT = Object.freeze({
   dais: Object.freeze({ cx: 0, cz: -11.8, r0: 2.6, r1: 3.2, h0: 0.5, h1: 0.25 }),
   columnsX: 3.7,
   columnsZ: Object.freeze([7.6, 3.6, -0.4, -4.4]),
-  gateZ: -8.05
+  gateZ: -8.05,
+  // ── v2 확장 구조 (2~3배 스케일) — 갈림길(서쪽 숨은 납골당) → 숏컷 문 → 열주 회랑 → 철창 → 중간 정예/휴식 제단 → 철창 레버 → 보스 전실 → 대성소 보스 홀 + 복귀 포탈 ──
+  hidden: Object.freeze({ cx: -13.6, cz: 5.4, rx: 3.2, rz: 3.0 }),
+  hiddenEntryZ: 7.4, hiddenShortcutZ: 3.8,
+  shortcutDoor: Object.freeze({ hx: -9.2, hz: 3.14, yaw: -Math.PI / 2, width: 1.32, height: 2.4, cx: -9.2, cz: 3.80 }),
+  gate: Object.freeze({ x: 0, z: -17.5, yaw: 0, width: 3.8, height: 3.4 }),
+  antechamber: Object.freeze({ cx: 0, cz: -22.5, rx: 4.2, rz: 3.6 }),
+  bossHall: Object.freeze({ cx: 0, cz: -35.0, rx: 9.5, rz: 8.0 })
 });
 
 export function heightCrypt(x, z) {
@@ -634,6 +676,8 @@ function buildMaterials(T, registry, id) {
     pbr('bark', T.bark, 0.9, { side: THREE_NS.DoubleSide });
     pbr('bone', T.bone, 0.6, { side: THREE_NS.DoubleSide });
     std('boneDark', { color: 0x8c8168, roughness: 0.86 });
+    // v2 — 외곽 어둠 마스킹용 짙은 암반 지면 (종이·천 껍데기 방지)
+    pbr('outerRock', T.caveRockDark, 4.2, { color: 0x77726c, side: THREE_NS.DoubleSide });
   }
   if (id === 'ore_vein') {
     pbr('timber', T.timber, 0.95, { side: THREE_NS.DoubleSide });
@@ -664,6 +708,8 @@ function buildMaterials(T, registry, id) {
     std('boneDark', { color: 0x8c8168, roughness: 0.86 });
     std('candleWax', { color: 0xe8dcc0, roughness: 0.55 });
     std('dust', { color: 0x9aa2a8, roughness: 1 });
+    // v2 — 지하 외곽 어둠 마스킹
+    std('outerVoid', { color: 0x090a0c, roughness: 1 });
   }
   return M;
 }
@@ -793,16 +839,26 @@ function createBatch(M) {
     list.push(g);
   }
   function flush(parent, name = 'batch', opts = {}) {
+    const meshes = [];
     for (const [key, list] of buckets) {
       const merged = list.length === 1 ? list[0] : mergeGeos(list);
       if (list.length > 1) for (let i = 0; i < list.length; i++) list[i].dispose();
-      const mesh = new THREE_NS.Mesh(merged, M[key]);
+      let mat = M[key];
+      if (opts.cloneMats && mat && mat.isMeshStandardMaterial) {
+        mat = mat.clone();
+        mat.name = M[key].name;
+        mat.transparent = true; mat.opacity = 1; mat.depthWrite = true;
+        if (opts.register) opts.register.push(mat);
+      }
+      const mesh = new THREE_NS.Mesh(merged, mat);
       mesh.castShadow = opts.castShadow !== false;
       mesh.receiveShadow = opts.receiveShadow !== false;
       mesh.name = name + ':' + key;
       parent.add(mesh);
+      meshes.push(mesh);
     }
     buckets.clear();
+    return meshes;
   }
   return { add, flush };
 }
@@ -1059,8 +1115,9 @@ function createSurf() {
     pushV(b, p0); pushV(b, p1); pushV(b, p2);
     b.idx.push(base, base + 1, base + 2);
   }
-  function flush(parent, M, name = 'surf') {
-    if (buckets.size === 0) return;
+  function flush(parent, M, name = 'surf', opts = {}) {
+    if (buckets.size === 0) return [];
+    const meshes = [];
     for (const [key, b] of buckets) {
       if (!M[key]) throw new Error('unknown surf material: ' + key);
       const geo = new THREE_NS.BufferGeometry();
@@ -1070,12 +1127,21 @@ function createSurf() {
       geo.computeVertexNormals();
       geo.computeBoundingBox();
       geo.computeBoundingSphere();
-      const mesh = new THREE_NS.Mesh(geo, M[key]);
+      let mat = M[key];
+      if (opts.cloneMats && mat && mat.isMeshStandardMaterial) {
+        mat = mat.clone();
+        mat.name = M[key].name;
+        mat.transparent = true; mat.opacity = 1; mat.depthWrite = true;
+        if (opts.register) opts.register.push(mat);
+      }
+      const mesh = new THREE_NS.Mesh(geo, mat);
       mesh.castShadow = true; mesh.receiveShadow = true;
       mesh.name = name + ':' + key;
       parent.add(mesh);
+      meshes.push(mesh);
     }
     buckets.clear();
+    return meshes;
   }
   return { quad, tri, flush };
 }
@@ -1168,6 +1234,34 @@ function addRockChamber(surf, o) {
     if (inHole(mx, mz)) continue;
     pickSurf(o, mx, mz, cx, cz).tri(domeMat, a, b, apex);
   }
+  // ── v2 두꺼운 입체 암반 림(상단 두께 립 + 외곽 바위 스커트) — 종이·천처럼 얇게 뚫린 껍데기 0% ──
+  if (o.thick !== false) {
+    const thick = o.thick || 1.5;
+    const rimKey = o.rimMat || 'rockDark';
+    const lipKey = o.lipMat || rimKey;
+    const topRing = rings[rows - 1];
+    const oTop = [], oMid = [], oBot = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * TAU;
+      const n1 = pfbm(Math.cos(a) * 0.7 + 0.5, Math.sin(a) * 0.7 + 0.5, 5, 5, seed + 71, 2) - 0.5;
+      const n2 = ihash2(i % 17, 5, seed + 73) - 0.5;
+      const th = thick * (0.82 + n1 * 0.7 + n2 * 0.18);
+      const k = 1 + th / avgR;
+      const bx = cx + (bnd[i].x - cx) * k, bz = cz + (bnd[i].z - cz) * k;
+      const ty = topRing[i][1];
+      oTop.push([bx, ty + 0.45 + n1 * 0.95 + n2 * 0.35, bz]);
+      oMid.push([cx + (bnd[i].x - cx) * (k + 0.12), lerp(ty, baseY, 0.52) + n1 * 0.7, cz + (bnd[i].z - cz) * (k + 0.12)]);
+      oBot.push([cx + (bnd[i].x - cx) * (k + 0.22), baseY - 2.4, cz + (bnd[i].z - cz) * (k + 0.22)]);
+    }
+    for (let i = 0; i < segs; i++) {
+      const j = (i + 1) % segs;
+      if (colOpen[i] || colOpen[j]) continue;
+      const sf = pickSurf(o, bnd[i].x, bnd[i].z, cx, cz);
+      sf.quad(lipKey, topRing[i], topRing[j], oTop[j], oTop[i]);
+      sf.quad(rimKey, oTop[i], oTop[j], oMid[j], oMid[i]);
+      sf.quad(rimKey, oMid[i], oMid[j], oBot[j], oBot[i]);
+    }
+  }
   return { bnd, rings };
 }
 
@@ -1215,6 +1309,42 @@ function addRockTunnel(surf, o) {
     const mx = (p0[0] + p1[0] + p2[0] + p3[0]) / 4, mz = (p0[2] + p1[2] + p2[2] + p3[2]) / 4;
     pickSurf(o, mx, mz, qcx, qcz).quad(mat, p0, p1, p2, p3);
   }
+  // ── v2 두꺼운 입체 암반 외피 + 터널 입구 두께 림 ──
+  if (o.thick !== false) {
+    const addT = o.thick || 1.15;
+    const rimKey = o.rimMat || 'rockDark';
+    const outer = [];
+    for (let s = 0; s <= N; s++) {
+      const t = s / N;
+      const p = curve.getPointAt(t), tg = curve.getTangentAt(t);
+      const nx = -tg.z, nz = tg.x;
+      const yF = yFn(p.x, p.z);
+      const row = [];
+      for (let c = 0; c < K; c++) {
+        const tl = prof[c][0], yf = prof[c][1];
+        const nz1 = (pn(s * 0.33, c * 0.41 + 2, 48, 16, seed + 7) - 0.5);
+        const lat = tl * (halfW + addT) * (1 + nz1 * 0.16);
+        let y;
+        if (yf < 0) y = yF - 1.6;
+        else y = yF + yf * ((yf > 0.999 ? archH : wallH) + addT * 0.95) + 0.2 + nz1 * 0.35;
+        row.push([p.x + nx * lat, y, p.z + nz * lat]);
+      }
+      outer.push(row);
+    }
+    for (let s = 0; s < N; s++) for (let c = 0; c < K - 1; c++) {
+      const p0 = outer[s][c], p1 = outer[s][c + 1], p2 = outer[s + 1][c + 1], p3 = outer[s + 1][c];
+      const mx = (p0[0] + p1[0] + p2[0] + p3[0]) / 4, mz = (p0[2] + p1[2] + p2[2] + p3[2]) / 4;
+      pickSurf(o, mx, mz, qcx, qcz).quad(rimKey, p0, p1, p2, p3);
+    }
+    // 입구·출구 단면 두께 림 (안쪽 단면 → 외곽 외피)
+    for (const si of [0, N]) {
+      for (let c = 0; c < K - 1; c++) {
+        const a = samples[si][c], b = samples[si][c + 1], c2 = outer[si][c + 1], d = outer[si][c];
+        const sf = pickSurf(o, a[0], a[2], qcx, qcz);
+        sf.quad(rimKey, a, b, c2, d);
+      }
+    }
+  }
   function cap(row, flip) {
     let mx = 0, my = 0, mz = 0;
     for (const p of row) { mx += p[0]; my += p[1]; mz += p[2]; }
@@ -1257,6 +1387,40 @@ function buildFloorMesh(ctx, parent, matKey, rect, res, heightFn, insideFn, opts
   const mesh = new THREE_NS.Mesh(g, ctx.M[matKey]);
   mesh.receiveShadow = true; mesh.castShadow = false;
   mesh.name = 'floor:' + matKey;
+  parent.add(mesh);
+  return mesh;
+}
+
+/** v2 외곽 어둠 마스킹 — 걸을 수 있는 발자국 바깥의 밝은 바닥 슬래브를 짙은 암반 지면으로 덮는다(종이 디오라마 느낌 제거) */
+function buildOuterMask(ctx, parent, matKey, rect, res, insideFn, opts = {}) {
+  const yBase = opts.y === undefined ? -1.55 : opts.y;
+  const w = rect.maxX - rect.minX, d = rect.maxZ - rect.minZ;
+  const ws = Math.max(2, Math.round(w / res)), ds = Math.max(2, Math.round(d / res));
+  const g = new THREE_NS.PlaneGeometry(w, d, ws, ds);
+  g.rotateX(-Math.PI / 2);
+  const cx = (rect.minX + rect.maxX) / 2, cz = (rect.minZ + rect.maxZ) / 2;
+  const pos = g.attributes.position, uv = g.attributes.uv;
+  const tile = opts.tile || 3.4;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) + cx, z = pos.getZ(i) + cz;
+    const n = pfbm(x * 0.14 + 3, z * 0.14 + 7, 20, 20, opts.seed || 91, 2) * (opts.rough === undefined ? 0.5 : opts.rough); // 0 이상만 — 아래 바닥 슬래브가 비치지 않게
+    pos.setXYZ(i, x, yBase + n, z);
+    if (uv) uv.setXY(i, x / tile, z / tile);
+  }
+  const idx = g.index.array;
+  const keep = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+    const mx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
+    const mz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+    if (!insideFn(mx, mz)) keep.push(a, b, c);
+  }
+  g.setIndex(keep);
+  g.computeVertexNormals();
+  g.computeBoundingBox(); g.computeBoundingSphere();
+  const mesh = new THREE_NS.Mesh(g, ctx.M[matKey]);
+  mesh.receiveShadow = true; mesh.castShadow = false;
+  mesh.name = 'outerMask';
   parent.add(mesh);
   return mesh;
 }
@@ -1484,6 +1648,156 @@ function addReturnPortal(ctx, x, y, z, yaw = 0) {
   return portal;
 }
 
+/* ═════════════════════════════════════════════════════════════════════════════
+   v2 — 시야 반투명 페이드 오클루더 · 철창 게이트/레버 · 숏컷 문 · 보물상자
+   ═════════════════════════════════════════════════════════════════════════════ */
+/** 오클루더 등록 — 월드 변환 반영 바운딩 스피어/박스(레이캐스트 전 광역 프리필터) */
+function registerOccluder(ctx, id, kind, meshes) {
+  const list = (meshes || []).filter(m => m && m.isMesh);
+  const mats = [];
+  for (const m of list) if (m.material && m.material.isMeshStandardMaterial && !mats.includes(m.material)) mats.push(m.material);
+  const oc = { id, kind, meshes: list, mats, fade: 1, blocked: false, sphere: null, box: null };
+  if (list.length) {
+    try {
+      ctx.group.updateMatrixWorld(true);
+      const box = new THREE_NS.Box3();
+      const tmp = new THREE_NS.Box3();
+      for (const m of list) {
+        m.updateWorldMatrix(true, false);
+        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+        tmp.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);
+        box.union(tmp);
+      }
+      const s = new THREE_NS.Sphere(); box.getBoundingSphere(s);
+      oc.sphere = { cx: s.center.x, cy: s.center.y, cz: s.center.z, r: s.radius };
+      oc.box = box;
+    } catch (e) { oc.sphere = null; }
+  }
+  ctx.occluders.push(oc);
+  return oc;
+}
+/** 오클루더 전용 배치 — 재질을 클론해 이 구조물만 따로 투명 페이드할 수 있게 한다 */
+function occluderBatch(ctx, id, kind) {
+  const batch = createBatch(ctx.M);
+  return {
+    batch,
+    add(...a) { return batch.add(...a); },
+    flush() {
+      const meshes = batch.flush(ctx.groups.occluders, 'occ:' + id, { cloneMats: true, register: ctx.registry.mats });
+      const oc = registerOccluder(ctx, id, kind, meshes);
+      return oc;
+    }
+  };
+}
+
+/** 철창 게이트(포트컬리스) — 닫힘 상태로 시작, 레버를 당기면 위로 들어올려진다 */
+function addIronGate(ctx, def) {
+  const { id, x, z, yaw, width, height } = def;
+  const baseY = def.y === undefined ? 0 : def.y;
+  const barKey = ctx.M.ironbar ? 'ironbar' : 'iron';
+  const grp = new THREE_NS.Group(); grp.name = 'Gate:' + id; grp.position.set(x, baseY, z); grp.rotation.y = yaw;
+  const bc = createBatch(ctx.M);
+  const half = width / 2;
+  const nBars = Math.max(4, Math.round(width / 0.3));
+  for (let i = 0; i <= nBars; i++) {
+    const bx = -half + (i / nBars) * width;
+    bc.add(barKey, bevelBoxGeo(0.1, height, 0.1, 0.02, 1), m4(bx, height / 2, 0));
+    bc.add('ironDark', new THREE_NS.ConeGeometry(0.075, 0.26, 4), m4(bx, -0.08, 0, Math.PI, 0.785, 0));
+  }
+  for (const hy of [height * 0.22, height * 0.52, height * 0.82]) bc.add(barKey, bevelBoxGeo(width + 0.18, 0.11, 0.13, 0.02, 1), m4(0, hy, 0));
+  for (const cx2 of [-half * 0.7, half * 0.7]) {
+    for (let k = 0; k < 3; k++) bc.add('ironDark', torusGeo(0.075, 0.026, 5, 9), m4(cx2, height + 0.12 + k * 0.2, 0, 0, k % 2 ? Math.PI / 2 : 0, 0));
+  }
+  const meshes = bc.flush(grp, 'gateBars:' + id, { cloneMats: true, register: ctx.registry.mats });
+  ctx.groups.props.add(grp);
+  const gate = { id, kind: 'gate', group: grp, meshes, open: false, lift: 0, targetLift: 0, baseY, travel: height + 0.45, yaw };
+  gate.occluder = registerOccluder(ctx, 'gate:' + id, 'gate', meshes);
+  gate.occluder.gateRef = gate;
+  ctx.gates.push(gate);
+  ctx.updaters.push((dt) => {
+    if (gate.open && gate.lift >= 0.995) { grp.visible = false; return; }
+    const k = 1 - Math.exp(-dt * 3.0);
+    gate.lift += (gate.targetLift - gate.lift) * k;
+    if (Math.abs(gate.lift - gate.targetLift) < 0.002) gate.lift = gate.targetLift;
+    grp.position.y = gate.baseY + gate.lift * gate.travel;
+  });
+  return gate;
+}
+
+/** 레버 — 바닥 석재 받침 + 회전하는 철봉 손잡이(푸른 룬) */
+function addLever(ctx, id, x, y, z, yaw = 0) {
+  const pb = ctx.batches.props;
+  pb.add('portalStone', bevelBoxGeo(0.5, 0.18, 0.5, 0.03, 1), m4(x, y + 0.09, z, 0, yaw, 0));
+  pb.add('ironDark', torusGeo(0.16, 0.03, 5, 12), m4(x, y + 0.2, z, Math.PI / 2, 0, 0));
+  const grp = new THREE_NS.Group(); grp.name = 'Lever:' + id; grp.position.set(x, y + 0.2, z); grp.rotation.y = yaw;
+  const bc = createBatch(ctx.M);
+  bc.add('iron', cylMGeo(0.035, 0.045, 0.55, 8), m4(0, 0.27, 0));
+  bc.add('ironDark', sphereGeo(0.085, 8, 6), m4(0, 0.57, 0));
+  bc.add('runeBlue', sphereGeo(0.05, 7, 5), m4(0, 0.62, 0.02));
+  bc.flush(grp, 'leverArm:' + id, {});
+  ctx.groups.props.add(grp);
+  const lv = { id, group: grp, pulled: false };
+  grp.rotation.x = -0.55;
+  ctx.levers.push(lv);
+  ctx.updaters.push((dt) => {
+    const target = lv.pulled ? 0.55 : -0.55;
+    grp.rotation.x += (target - grp.rotation.x) * (1 - Math.exp(-dt * 7));
+  });
+  return lv;
+}
+
+/** 숏컷 문 — 경첩(hx,hz) 중심으로 여닫히는 판재+쇠띠 문 */
+function addShortcutDoor(ctx, def) {
+  const { id, hx, hz, yaw, width, height } = def;
+  const y = def.y === undefined ? 0 : def.y;
+  const woodKey = ctx.M.planks ? 'planks' : 'woodDark';
+  const frameKey = ctx.M.timberDark ? 'timberDark' : 'woodDark';
+  const pivot = new THREE_NS.Group(); pivot.name = 'Door:' + id; pivot.position.set(hx, y, hz); pivot.rotation.y = yaw;
+  const bc = createBatch(ctx.M);
+  bc.add(woodKey, bevelBoxGeo(width, height, 0.16, 0.035, 2), m4(width / 2, height / 2, 0));
+  for (const hy of [height * 0.16, height * 0.5, height * 0.84]) bc.add('ironDark', bevelBoxGeo(width * 0.98, 0.13, 0.21, 0.02, 1), m4(width / 2, hy, 0));
+  bc.add(frameKey, bevelBoxGeo(0.14, height, 0.22, 0.03, 1), m4(width - 0.08, height / 2, 0));
+  bc.add('ironDark', torusGeo(0.12, 0.03, 6, 12), m4(width * 0.78, height * 0.5, 0.11));
+  const meshes = bc.flush(pivot, 'doorPanel:' + id, { cloneMats: true, register: ctx.registry.mats });
+  ctx.groups.props.add(pivot);
+  const door = { id, kind: 'door', group: pivot, meshes, open: false, angle: 0, targetAngle: 0, maxAngle: -1.85, yaw };
+  door.occluder = registerOccluder(ctx, 'door:' + id, 'door', meshes);
+  door.occluder.doorRef = door;
+  ctx.doors.push(door);
+  ctx.updaters.push((dt) => {
+    const k = 1 - Math.exp(-dt * 3.0);
+    door.angle += (door.targetAngle - door.angle) * k;
+    if (Math.abs(door.angle - door.targetAngle) < 0.003) door.angle = door.targetAngle;
+    pivot.rotation.y = yaw + door.angle;
+  });
+  return door;
+}
+
+/** 보물상자 — 참나무 몸통 + 둥근 뚜껑 + 쇠띠 + 푸른 룬 잠금장치 + 금화 더미 + 글로우 */
+function addTreasureChest(ctx, b, x, y, z, yaw = 0) {
+  const base = m4(x, y, z, 0, yaw, 0);
+  const L = (lx, ly, lz, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => base.clone().multiply(m4(lx, ly, lz, rx, ry, rz, sx, sy, sz));
+  const woodKey = ctx.M.planks ? 'planks' : 'woodDark';
+  const frameKey = ctx.M.timberDark ? 'timberDark' : 'woodDark';
+  b.add(frameKey, bevelBoxGeo(1.12, 0.5, 0.72, 0.04, 2), L(0, 0.25, 0));
+  b.add(woodKey, bevelBoxGeo(1.02, 0.42, 0.62, 0.03, 1), L(0, 0.26, 0));
+  b.add(frameKey, bevelBoxGeo(1.14, 0.22, 0.74, 0.07, 2), L(0, 0.6, 0));
+  b.add('ironDark', torusGeo(0.33, 0.05, 6, 14, Math.PI), L(0, 0.68, 0.02, 0, 0, 0, 1.5, 0.5, 1.05));
+  for (const lx of [-0.34, 0, 0.34]) b.add('ironDark', bevelBoxGeo(0.1, 0.74, 0.78, 0.02, 1), L(lx, 0.4, 0));
+  b.add('iron', bevelBoxGeo(0.2, 0.2, 0.08, 0.02, 1), L(0, 0.5, 0.39));
+  b.add('runeBlue', bevelBoxGeo(0.08, 0.08, 0.05, 0.015, 1), L(0, 0.5, 0.44));
+  for (let i = 0; i < 7; i++) {
+    const a = i * 0.9 + 0.3, d = 0.55 + (i % 3) * 0.14;
+    b.add('brass', sphereGeo(0.08, 7, 4), L(Math.cos(a) * d, 0.05, Math.sin(a) * d * 0.8, 0, 0, 0, 1.2, 0.45, 1.2));
+  }
+  const gm = new THREE_NS.SpriteMaterial({ map: ctx.T.glow, color: 0xffd27a, transparent: true, opacity: 0.34, blending: THREE_NS.AdditiveBlending, depthWrite: false });
+  const sp = new THREE_NS.Sprite(gm); sp.position.set(x, y + 0.55, z); sp.scale.set(1.9, 1.9, 1); sp.name = 'TreasureChestGlow';
+  ctx.groups.fx.add(sp); ctx.registry.mats.push(gm);
+  const ph = x * 1.3 + z * 0.7;
+  ctx.updaters.push((dt, t) => { gm.opacity = 0.28 + 0.08 * Math.sin(t * 2.2 + ph); });
+  return sp;
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
    공통 — 비정형 걸음 영역(원·타원·캡슐·사각 합집합) 충돌 판정
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -1522,11 +1836,18 @@ export const WOLF_SHAPES = Object.freeze([
   Object.freeze({ type: 'cap', x1: 0.1, z1: 8.8, x2: 0.05, z2: 6.9, r: 1.95 }),
   Object.freeze({ type: 'ellipse', cx: 0, cz: 1.6, rx: 7.2, rz: 6.0 }),
   Object.freeze({ type: 'cap', x1: 0.0, z1: -2.6, x2: -2.9, z2: -7.2, r: 1.95 }),
-  Object.freeze({ type: 'ellipse', cx: -4.6, cz: -8.8, rx: 5.2, rz: 4.2 })
+  Object.freeze({ type: 'ellipse', cx: -4.6, cz: -8.8, rx: 5.2, rz: 4.2 }),
+  // v2 — 숨은 보너스방 터널 → 숨은 보물방 → 숏컷 문 복도 → 중간 정예/휴식 화로 → 철창 튀널 → 보스 전실 → 보스 홀
+  Object.freeze({ type: 'cap', x1: 4.3, z1: -3.1, x2: 5.5, z2: -6.1, r: 1.3 }),
+  Object.freeze({ type: 'ellipse', cx: 5.6, cz: -7.6, rx: 3.1, rz: 2.8 }),
+  Object.freeze({ type: 'rect', minX: -0.1, maxX: 3.5, minZ: -8.85, maxZ: -7.05 }),
+  Object.freeze({ type: 'cap', x1: -8.6, z1: -11.8, x2: -10.4, z2: -12.25, r: 1.65 }),
+  Object.freeze({ type: 'ellipse', cx: -14.0, cz: -14.0, rx: 4.0, rz: 3.4 }),
+  Object.freeze({ type: 'cap', x1: -15.0, z1: -17.4, x2: -15.2, z2: -19.2, r: 1.95 }),
+  Object.freeze({ type: 'ellipse', cx: -16.0, cz: -26.0, rx: 8.0, rz: 7.0 })
 ]);
 export const WOLF_OBSTACLES = Object.freeze([
   Object.freeze({ id: 'campfire', label: '삼각대 모닥불 횃불', x: -2.2, z: 9.9, r: 0.62 }),
-  Object.freeze({ id: 'returnPortal', label: '마을 복귀 포탈', x: 2.45, z: 11.3, r: 0.98 }),
   Object.freeze({ id: 'boulderW', label: '큰 바위(서)', x: -5.4, z: 3.0, r: 1.05 }),
   Object.freeze({ id: 'boulderSE', label: '큰 바위(남동)', x: 3.1, z: 5.4, r: 0.85 }),
   Object.freeze({ id: 'boulderE', label: '큰 바위(동)', x: 6.3, z: 3.9, r: 0.75 }),
@@ -1534,56 +1855,85 @@ export const WOLF_OBSTACLES = Object.freeze([
   Object.freeze({ id: 'rockStream', label: '개울 바위', x: 5.6, z: -3.0, r: 0.6 }),
   Object.freeze({ id: 'rootArchA', label: '뿌리 아치 줄기 A', x: 0.5, z: 1.7, r: 0.42 }),
   Object.freeze({ id: 'rootArchB', label: '뿌리 아치 줄기 B', x: -1.1, z: -0.9, r: 0.4 }),
-  Object.freeze({ id: 'bonePile', label: '뼈 무더기(굴 안쪽)', x: -4.9, z: -12.2, r: 1.1 })
+  Object.freeze({ id: 'bonePile', label: '뼈 무더기(굴 안쪽)', x: -4.9, z: -12.2, r: 1.1 }),
+  // v2 확장 구역 장애물
+  Object.freeze({ id: 'returnPortal', label: '마을 복귀 포탈', x: -19.6, z: -29.8, r: 0.98 }),
+  Object.freeze({ id: 'treasureChest', label: '보물상자', x: 6.6, z: -8.1, r: 0.72 }),
+  Object.freeze({ id: 'shortcutLever', label: '숏컷 레버', x: 3.5, z: -6.5, r: 0.32 }),
+  Object.freeze({ id: 'shortcutDoor', label: '숏컷 문', x: 1.62, z: -7.95, r: 1.32 }),
+  Object.freeze({ id: 'restBrazier', label: '휴식 화로', x: -6.4, z: -7.3, r: 0.62 }),
+  Object.freeze({ id: 'eliteBones', label: '정예 늑대 뼈', x: -5.4, z: -11.5, r: 0.85 }),
+  Object.freeze({ id: 'gateLever', label: '철창 레버', x: -7.0, z: -11.8, r: 0.32 }),
+  Object.freeze({ id: 'ironGate', label: '철창 게이트', x: -9.3, z: -12.0, r: 1.55 }),
+  Object.freeze({ id: 'bossBonePile', label: '보스 굴 뼈 무더기', x: -20.5, z: -26.8, r: 1.2 })
 ]);
 
 export const CAMERA_PRESETS = Object.freeze({
   wolf_den: Object.freeze({
-    overview: Object.freeze({ id: 'overview', label: '굴 전체', icon: '🐺', theta: 0.26, phi: 0.52, dist: 22.5, fov: 56, target: [-0.7, 1.3, -1.8] }),
-    shelf: Object.freeze({ id: 'shelf', label: '햇살 바위 턱', icon: '☀️', theta: 0.2, phi: 0.34, dist: 6.4, fov: 56, target: [1.6, 1.5, -0.9] }),
-    stream: Object.freeze({ id: 'stream', label: '지하 개울', icon: '💧', theta: 1.12, phi: 0.44, dist: 7.2, fov: 52, target: [4.9, 0.15, 1.3] }),
-    boss: Object.freeze({ id: 'boss', label: '잿빛 송곳니 굴', icon: '👁️', theta: 0.86, phi: 0.32, dist: 5.0, fov: 62, target: [-4.6, 1.15, -9.8] })
+    overview: Object.freeze({ id: 'overview', label: '굴 전체', icon: '🐺', theta: 0.34, phi: 0.6, dist: 64.0, fov: 44, target: [-6.0, 1.0, -9.5] }),
+    fork: Object.freeze({ id: 'fork', label: '갈림길·바위 턱', icon: '☀️', theta: -0.35, phi: 0.42, dist: 15.5, fov: 56, target: [1.6, 1.2, 0.8] }),
+    hidden: Object.freeze({ id: 'hidden', label: '숨은 보물방', icon: '🗝️', theta: 2.6, phi: 0.8, dist: 3.3, fov: 66, target: [5.6, 0.9, -7.4] }),
+    rest: Object.freeze({ id: 'rest', label: '휴식 화로', icon: '🔥', theta: 1.15, phi: 0.42, dist: 4.6, fov: 62, target: [-5.4, 0.9, -8.4] }),
+    boss: Object.freeze({ id: 'boss', label: '잿빛 송곳니 보스 홀', icon: '👁️', theta: 0.5, phi: 0.31, dist: 7.6, fov: 62, target: [-16.0, 1.6, -25.2] })
   }),
   ore_vein: Object.freeze({
-    overview: Object.freeze({ id: 'overview', label: '갱도 전체', icon: '⛏️', theta: 0.42, phi: 0.66, dist: 30.0, fov: 46, target: [0.2, -0.4, 1.2] }),
-    junction: Object.freeze({ id: 'junction', label: 'Y자 교차로', icon: '🔀', theta: 0.5, phi: 0.32, dist: 3.5, fov: 68, target: [0.0, 1.0, 0.6] }),
-    crystal: Object.freeze({ id: 'crystal', label: '푸른 마석 광맥', icon: '💎', theta: 0.16, phi: 0.26, dist: 7.4, fov: 54, target: [0.2, 1.35, -5.2] }),
-    boss: Object.freeze({ id: 'boss', label: '녹슨 곡괭이 거인 방', icon: '🪓', theta: -0.78, phi: 0.32, dist: 4.6, fov: 64, target: [8.6, -1.1, -9.6] })
+    overview: Object.freeze({ id: 'overview', label: '갱도 전체', icon: '⛏️', theta: 0.45, phi: 0.63, dist: 74.0, fov: 44, target: [5.0, -1.0, -10.0] }),
+    junction: Object.freeze({ id: 'junction', label: '갈림길·교차로', icon: '🔀', theta: 0.5, phi: 0.34, dist: 12.0, fov: 60, target: [0.2, 0.8, 0.2] }),
+    hidden: Object.freeze({ id: 'hidden', label: '숨은 보물방', icon: '🗝️', theta: -0.85, phi: 0.66, dist: 2.5, fov: 68, target: [3.6, -1.5, -14.2] }),
+    rest: Object.freeze({ id: 'rest', label: '휴식 화로', icon: '🔥', theta: 0.92, phi: 0.45, dist: 4.4, fov: 63, target: [7.6, -1.5, -9.0] }),
+    boss: Object.freeze({ id: 'boss', label: '녹슨 곡괭이 거인 홀', icon: '🪓', theta: 0.45, phi: 0.3, dist: 7.2, fov: 64, target: [14.3, -1.2, -26.2] })
   }),
   forgotten_crypt: Object.freeze({
-    overview: Object.freeze({ id: 'overview', label: '회랑 전체', icon: '💀', theta: 0.4, phi: 0.46, dist: 24.5, fov: 54, target: [0.0, 1.8, -3.2] }),
+    overview: Object.freeze({ id: 'overview', label: '지하 묘지 전체', icon: '💀', theta: 0.36, phi: 0.6, dist: 82.0, fov: 44, target: [-3.0, 1.0, -15.0] }),
     nave: Object.freeze({ id: 'nave', label: '고딕 열주 회랑', icon: '🏛️', theta: 0.148, phi: 0.084, dist: 9.55, fov: 62, target: [0.0, 2.2, -1.0] }),
-    gate: Object.freeze({ id: 'gate', label: '철창 게이트', icon: '⛓️', theta: 0.1, phi: 0.16, dist: 7.0, fov: 56, target: [0.0, 2.1, -7.6] }),
-    boss: Object.freeze({ id: 'boss', label: '제단 보스 홀', icon: '⚔️', theta: 0.1, phi: 0.2, dist: 10.2, fov: 58, target: [0.0, 1.6, -11.6] })
+    hidden: Object.freeze({ id: 'hidden', label: '숨은 납골당', icon: '🗝️', theta: 1.9, phi: 0.62, dist: 4.2, fov: 66, target: [-13.8, 0.8, 5.9] }),
+    apse: Object.freeze({ id: 'apse', label: '제단 휴식 홀', icon: '🔥', theta: 0.3, phi: 0.32, dist: 4.6, fov: 64, target: [0.0, 1.4, -12.6] }),
+    boss: Object.freeze({ id: 'boss', label: '대성소 보스 홀', icon: '⚔️', theta: 0.25, phi: 0.3, dist: 6.5, fov: 66, target: [0.0, 1.6, -34.2] })
   })
 });
 export const PRESET_IDS = Object.freeze({
-  wolf_den: Object.freeze(['overview', 'shelf', 'stream', 'boss']),
-  ore_vein: Object.freeze(['overview', 'junction', 'crystal', 'boss']),
-  forgotten_crypt: Object.freeze(['overview', 'nave', 'gate', 'boss'])
+  wolf_den: Object.freeze(['overview', 'fork', 'hidden', 'rest', 'boss']),
+  ore_vein: Object.freeze(['overview', 'junction', 'hidden', 'rest', 'boss']),
+  forgotten_crypt: Object.freeze(['overview', 'nave', 'hidden', 'apse', 'boss'])
 });
 
 export const SPAWNS = Object.freeze({
   wolf_den: Object.freeze({
     spawn: Object.freeze({ x: 0.2, y: heightWolfDen(0.2, 12.5), z: 12.5, yaw: Math.PI }),
-    boss: Object.freeze({ x: -4.4, y: heightWolfDen(-4.4, -10.0), z: -10.0, yaw: 0 }),
+    boss: Object.freeze({ x: -16.0, y: heightWolfDen(-16.0, -24.6), z: -24.6, yaw: 0 }),
     shelfTop: Object.freeze({ x: 1.9, y: heightWolfDen(1.9, -1.0), z: -1.0 }),
     streamMid: Object.freeze({ x: 4.9, y: heightWolfDen(4.9, 1.4), z: 1.4 }),
-    campfire: Object.freeze({ x: -2.2, y: heightWolfDen(-2.2, 9.9), z: 9.9 })
+    campfire: Object.freeze({ x: -2.2, y: heightWolfDen(-2.2, 9.9), z: 9.9 }),
+    fork: Object.freeze({ x: 0.4, y: heightWolfDen(0.4, 1.4), z: 1.4 }),
+    hidden: Object.freeze({ x: 5.4, y: heightWolfDen(5.4, -6.6), z: -6.6 }),
+    rest: Object.freeze({ x: -4.6, y: heightWolfDen(-4.6, -8.8), z: -8.8 }),
+    gate: Object.freeze({ x: -9.3, y: heightWolfDen(-9.3, -12.0), z: -12.0 }),
+    antechamber: Object.freeze({ x: -14.0, y: heightWolfDen(-14.0, -14.0), z: -14.0 }),
+    portal: Object.freeze({ x: -19.6, y: heightWolfDen(-19.6, -29.8), z: -29.8 })
   }),
   ore_vein: Object.freeze({
     spawn: Object.freeze({ x: 0.4, y: heightOreVein(0.4, 12.6), z: 12.6, yaw: Math.PI }),
     junction: Object.freeze({ x: 0.0, y: heightOreVein(0.0, 0.6), z: 0.6 }),
-    boss: Object.freeze({ x: 8.4, y: heightOreVein(8.4, -8.8), z: -8.8, yaw: 0 }),
+    boss: Object.freeze({ x: 14.2, y: heightOreVein(14.2, -25.4), z: -25.4, yaw: 0 }),
     crystalWall: Object.freeze({ x: 0.2, y: heightOreVein(0.2, -5.0), z: -5.0 }),
-    westEnd: Object.freeze({ x: -10.0, y: heightOreVein(-10.0, -3.9), z: -3.9 })
+    westEnd: Object.freeze({ x: -10.0, y: heightOreVein(-10.0, -3.9), z: -3.9 }),
+    hidden: Object.freeze({ x: 3.2, y: heightOreVein(3.2, -14.2), z: -14.2 }),
+    rest: Object.freeze({ x: 8.2, y: heightOreVein(8.2, -8.6), z: -8.6 }),
+    gate: Object.freeze({ x: 9.2, y: heightOreVein(9.2, -13.5), z: -13.5 }),
+    antechamber: Object.freeze({ x: 9.8, y: heightOreVein(9.8, -17.0), z: -17.0 }),
+    portal: Object.freeze({ x: 11.4, y: heightOreVein(11.4, -30.6), z: -30.6 })
   }),
   forgotten_crypt: Object.freeze({
     spawn: Object.freeze({ x: 0.2, y: 0, z: 12.2, yaw: Math.PI }),
     nave: Object.freeze({ x: 0.0, y: 0, z: 1.4 }),
     gate: Object.freeze({ x: 0.0, y: 0, z: -7.2 }),
-    boss: Object.freeze({ x: 0.0, y: heightCrypt(0, -11.4), z: -11.4, yaw: 0 }),
-    altar: Object.freeze({ x: 0.0, y: heightCrypt(0, -13.2), z: -13.2 })
+    boss: Object.freeze({ x: 0.0, y: heightCrypt(0, -33.5), z: -33.5, yaw: 0 }),
+    altar: Object.freeze({ x: 0.0, y: heightCrypt(0, -13.2), z: -13.2 }),
+    hidden: Object.freeze({ x: -13.4, y: 0, z: 5.4 }),
+    apse: Object.freeze({ x: 0.0, y: 0, z: -11.4 }),
+    gate2: Object.freeze({ x: 0.0, y: 0, z: -17.5 }),
+    antechamber: Object.freeze({ x: 0.0, y: 0, z: -22.5 }),
+    portal: Object.freeze({ x: 0.0, y: 0, z: -40.6 })
   })
 });
 
@@ -1592,26 +1942,26 @@ export const PORTAL = Object.freeze({
     id: 'wolfDenPortal', dungeonId: 'wolf_den', label: '마을 복귀 포탈', prompt: '푸른 포탈로 마을로 복귀 — 보스 「잿빛 송곳니」 격파 후 개방',
     action: 'return_to_town', type: 'portal', to: 'village', zone: 'hometown', color: 'blue',
     entryRadius: 1.5, requiresBossDefeat: true, phaseOnEnter: 'RETURN_TO_TOWN',
-    x: 2.45, y: heightWolfDen(2.45, 11.3), z: 11.3, yaw: -1.02
+    x: -19.6, y: heightWolfDen(-19.6, -29.8), z: -29.8, yaw: 0.76
   }),
   ore_vein: Object.freeze({
     id: 'oreVeinPortal', dungeonId: 'ore_vein', label: '마을 복귀 포탈', prompt: '푸른 포탈로 마을로 복귀 — 보스 「녹슨 곡괭이 거인」 격파 후 개방',
     action: 'return_to_town', type: 'portal', to: 'village', zone: 'hometown', color: 'blue',
     entryRadius: 1.5, requiresBossDefeat: true, phaseOnEnter: 'RETURN_TO_TOWN',
-    x: -2.0, y: heightOreVein(-2.0, 12.2), z: 12.2, yaw: 0.9
+    x: 11.4, y: heightOreVein(11.4, -30.6), z: -30.6, yaw: -2.23
   }),
   forgotten_crypt: Object.freeze({
     id: 'cryptPortal', dungeonId: 'forgotten_crypt', label: '마을 복귀 포탈', prompt: '푸른 포탈로 마을로 복귀 — 보스 「묘지의 수호기사」 격파 후 개방',
     action: 'return_to_town', type: 'portal', to: 'village', zone: 'hometown', color: 'blue',
     entryRadius: 1.5, requiresBossDefeat: true, phaseOnEnter: 'RETURN_TO_TOWN',
-    x: -2.0, y: 0, z: 11.9, yaw: 0.75
+    x: 0.0, y: 0, z: -40.6, yaw: Math.PI
   })
 });
 
 export const COLLISION = Object.freeze({
   wolf_den: Object.freeze({
     shapes: WOLF_SHAPES,
-    bounds: Object.freeze({ minX: -10.6, maxX: 8.6, minZ: -13.4, maxZ: 14.6 }),
+    bounds: Object.freeze({ minX: -25.6, maxX: 9.2, minZ: -33.8, maxZ: 14.6 }),
     circles: WOLF_OBSTACLES,
     isBlocked(x, z, r = 0, y = 0) {
       if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(r)) return 'invalid';
@@ -1633,11 +1983,20 @@ export const COLLISION = Object.freeze({
       Object.freeze({ type: 'cap', x1: 2.2, z1: 0.2, x2: 4.6, z2: -1.4, r: 1.55 }),
       Object.freeze({ type: 'cap', x1: 4.6, z1: -1.4, x2: 6.2, z2: -4.4, r: 1.55 }),
       Object.freeze({ type: 'cap', x1: 6.2, z1: -4.4, x2: 7.4, z2: -6.9, r: 1.55 }),
-      Object.freeze({ type: 'ellipse', cx: 8.6, cz: -8.8, rx: 4.4, rz: 3.8 })
+      Object.freeze({ type: 'ellipse', cx: 8.6, cz: -8.8, rx: 4.4, rz: 3.8 }),
+      // v2 — 숨은 정사 굴 → 숨은 보물방 → 숏컷 문 → 중간 휴식 화로(구 보스 방) → 철창 튀널 → 보스 전실 → 보스 홀
+      Object.freeze({ type: 'cap', x1: 0.4, z1: -3.6, x2: 2.3, z2: -4.8, r: 1.3 }),
+      Object.freeze({ type: 'cap', x1: 2.3, z1: -4.8, x2: 2.9, z2: -11.6, r: 1.3 }),
+      Object.freeze({ type: 'ellipse', cx: 3.2, cz: -14.2, rx: 2.9, rz: 2.7 }),
+      Object.freeze({ type: 'cap', x1: 5.3, z1: -12.3, x2: 5.35, z2: -11.6, r: 1.0 }),
+      Object.freeze({ type: 'cap', x1: 8.7, z1: -12.6, x2: 9.7, z2: -14.05, r: 1.6 }),
+      Object.freeze({ type: 'ellipse', cx: 9.8, cz: -17.0, rx: 3.5, rz: 3.1 }),
+      Object.freeze({ type: 'cap', x1: 11.1, z1: -19.8, x2: 11.6, z2: -20.8, r: 1.6 }),
+      Object.freeze({ type: 'ellipse', cx: 14.5, cz: -27.0, rx: 7.6, rz: 6.8 })
     ]),
-    bounds: Object.freeze({ minX: -12.0, maxX: 13.4, minZ: -13.0, maxZ: 14.2 }),
+    bounds: Object.freeze({ minX: -12.0, maxX: 22.4, minZ: -34.2, maxZ: 14.2 }),
     circles: Object.freeze([
-      Object.freeze({ id: 'returnPortal', label: '마을 복귀 포탈', x: -2.0, z: 12.2, r: 0.98 }),
+      Object.freeze({ id: 'returnPortal', label: '마을 복귀 포탈', x: 11.4, z: -30.6, r: 0.98 }),
       Object.freeze({ id: 'brazier', label: '입구 화롯대', x: 1.7, z: 10.7, r: 0.5 }),
       Object.freeze({ id: 'cart', label: '광차', x: 5.1, z: -2.7, r: 0.82 }),
       Object.freeze({ id: 'crystalWallN', label: '북쪽 광맥 벽', x: 0.2, z: -6.3, r: 1.15 }),
@@ -1663,7 +2022,15 @@ export const COLLISION = Object.freeze({
       Object.freeze({ id: 'postN1', label: '북쪽 막장 기둥', x: -0.92, z: -3.2, r: 0.26 }),
       Object.freeze({ id: 'postN2', label: '북쪽 막장 기둥', x: 1.32, z: -3.2, r: 0.26 }),
       Object.freeze({ id: 'postN3', label: '북쪽 막장 기둥', x: -0.92, z: -5.2, r: 0.26 }),
-      Object.freeze({ id: 'postN4', label: '북쪽 막장 기둥', x: 1.32, z: -5.2, r: 0.26 })
+      Object.freeze({ id: 'postN4', label: '북쪽 막장 기둥', x: 1.32, z: -5.2, r: 0.26 }),
+      // v2 확장 구역
+      Object.freeze({ id: 'treasureChest', label: '보물상자', x: 4.2, z: -15.0, r: 0.72 }),
+      Object.freeze({ id: 'shortcutLever', label: '숏컷 레버', x: 2.1, z: -13.3, r: 0.32 }),
+      Object.freeze({ id: 'shortcutDoor', label: '숏컷 문', x: 5.32, z: -11.98, r: 1.42 }),
+      Object.freeze({ id: 'restBrazier', label: '휴식 화로', x: 5.9, z: -9.7, r: 0.6 }),
+      Object.freeze({ id: 'gateLever', label: '철창 레버', x: 12.0, z: -9.4, r: 0.32 }),
+      Object.freeze({ id: 'ironGate', label: '철창 게이트', x: 9.2, z: -13.5, r: 1.55 }),
+      Object.freeze({ id: 'bossMonument', label: '거대 곡광이 유적', x: 17.4, z: -30.6, r: 1.5 })
     ]),
     isBlocked(x, z, r = 0, y = 0) {
       if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(r)) return 'invalid';
@@ -1677,11 +2044,20 @@ export const COLLISION = Object.freeze({
     shapes: Object.freeze([
       Object.freeze({ type: 'rect', minX: -8.2, maxX: 8.2, minZ: -8.5, maxZ: 10.45 }),
       Object.freeze({ type: 'rect', minX: -3.05, maxX: 3.05, minZ: 9.55, maxZ: 13.0 }),
-      Object.freeze({ type: 'circle', cx: 0, cz: -11.8, r: 5.0 })
+      Object.freeze({ type: 'circle', cx: 0, cz: -11.8, r: 5.0 }),
+      // v2 — 서쪽 숨은 납골당 + 입구/숏컷 복도
+      Object.freeze({ type: 'ellipse', cx: -13.6, cz: 5.4, rx: 3.2, rz: 3.0 }),
+      Object.freeze({ type: 'rect', minX: -12.2, maxX: -7.5, minZ: 6.8, maxZ: 8.0 }),
+      Object.freeze({ type: 'rect', minX: -12.2, maxX: -7.5, minZ: 3.2, maxZ: 4.4 }),
+      // v2 — 북쪽 보스 전실 → 대성소 보스 홀
+      Object.freeze({ type: 'rect', minX: -2.2, maxX: 2.2, minZ: -20.0, maxZ: -15.8 }),
+      Object.freeze({ type: 'ellipse', cx: 0, cz: -22.5, rx: 4.2, rz: 3.6 }),
+      Object.freeze({ type: 'rect', minX: -2.2, maxX: 2.2, minZ: -28.0, maxZ: -25.0 }),
+      Object.freeze({ type: 'ellipse', cx: 0, cz: -35.0, rx: 9.5, rz: 8.0 })
     ]),
-    bounds: Object.freeze({ minX: -8.4, maxX: 8.4, minZ: -17.0, maxZ: 13.2 }),
+    bounds: Object.freeze({ minX: -17.2, maxX: 9.8, minZ: -43.6, maxZ: 13.2 }),
     circles: Object.freeze([
-      Object.freeze({ id: 'returnPortal', label: '마을 복귀 포탈', x: -2.0, z: 11.9, r: 0.98 }),
+      Object.freeze({ id: 'returnPortal', label: '마을 복귀 포탈', x: 0.0, z: -40.6, r: 0.98 }),
       Object.freeze({ id: 'colL0', label: '열주 기둥', x: -3.7, z: 7.6, r: 0.56 }),
       Object.freeze({ id: 'colL1', label: '열주 기둥', x: -3.7, z: 3.6, r: 0.56 }),
       Object.freeze({ id: 'colL2', label: '열주 기둥', x: -3.7, z: -0.4, r: 0.56 }),
@@ -1702,7 +2078,23 @@ export const COLLISION = Object.freeze({
       Object.freeze({ id: 'sarcN1', label: '신도석 석관', x: 1.35, z: 2.5, r: 0.95 }),
       Object.freeze({ id: 'sarcN2', label: '신도석 석관', x: -1.3, z: -1.0, r: 0.95 }),
       Object.freeze({ id: 'sarcN3', label: '신도석 석관', x: 1.45, z: -4.3, r: 0.95 }),
-      Object.freeze({ id: 'altar', label: '십자 제단', x: 0.0, z: -13.3, r: 1.45 })
+      Object.freeze({ id: 'altar', label: '십자 제단', x: 0.0, z: -13.3, r: 1.45 }),
+      // v2 확장 구역 — 숨은 납골당 · 대성소
+      Object.freeze({ id: 'treasureChest', label: '보물상자', x: -14.4, z: 5.8, r: 0.7 }),
+      Object.freeze({ id: 'shortcutLever', label: '숏컷 레버', x: -12.2, z: 5.2, r: 0.32 }),
+      Object.freeze({ id: 'shortcutDoor', label: '숏컷 문', x: -9.2, z: 3.8, r: 1.25 }),
+      Object.freeze({ id: 'sarcH', label: '납골당 석관', x: -14.8, z: 4.1, r: 0.95 }),
+      Object.freeze({ id: 'gateLever', label: '철창 레버', x: -2.8, z: -15.6, r: 0.32 }),
+      Object.freeze({ id: 'ironGate', label: '철창 게이트', x: 0.0, z: -17.5, r: 1.65 }),
+      Object.freeze({ id: 'grandAltar', label: '대성소 제단', x: 0.0, z: -42.4, r: 1.5 }),
+      Object.freeze({ id: 'colA0', label: '보스 전실 기둥', x: -2.9, z: -22.5, r: 0.5 }),
+      Object.freeze({ id: 'colA1', label: '보스 전실 기둥', x: 2.9, z: -22.5, r: 0.5 }),
+      Object.freeze({ id: 'colH0', label: '대성소 기둥', x: -5.6, z: -29.5, r: 0.56 }),
+      Object.freeze({ id: 'colH1', label: '대성소 기둥', x: 5.6, z: -29.5, r: 0.56 }),
+      Object.freeze({ id: 'colH2', label: '대성소 기둥', x: -5.6, z: -35.0, r: 0.56 }),
+      Object.freeze({ id: 'colH3', label: '대성소 기둥', x: 5.6, z: -35.0, r: 0.56 }),
+      Object.freeze({ id: 'colH4', label: '대성소 기둥', x: -5.6, z: -40.0, r: 0.56 }),
+      Object.freeze({ id: 'colH5', label: '대성소 기둥', x: 5.6, z: -40.0, r: 0.56 })
     ]),
     isBlocked(x, z, r = 0, y = 0) {
       if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(r)) return 'invalid';
@@ -1722,15 +2114,26 @@ function buildWolfDen(ctx) {
   const pb = batches.props;
   const rng = ctx.rng;
 
-  /* ── 비정형 암반 셸: 입구 챔버 → 짧은 터널 → 중앙 챔버(채광 구멍) → 굽은 터널 → 보스 굴 ── */
-  addRockChamber(S, { surfs: S, cx: 0.2, cz: 11.4, rx: 3.7, rz: 3.2, baseY: 0, wallH: 4.3, domeTop: 6.1, openH: 3.6, seed: 5101, segs: 36, wallMat: 'rockA', domeMat: 'rockA', openings: [[-Math.PI / 2, 0.62]] });
-  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0, pts: [[0.1, 8.9], [0.06, 6.9]], halfW: 2.05, wallH: 3.2, archH: 4.0, seed: 5111, yFn: heightWolfDen, matKey: 'rockA', step: 0.7 });
-  addRockChamber(S, { surfs: S, cx: 0, cz: 1.6, rx: 7.4, rz: 6.2, baseY: 0, wallH: 5.4, domeTop: 8.3, openH: 4.0, seed: 5121, segs: 50, wallMat: 'rockA', domeMat: 'rockB', openings: [[Math.PI / 2, 0.36], [-Math.PI / 2, 0.36]], hole: { x: 1.2, z: 0.2, r: 1.55 } });
-  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0, pts: [[0.0, -2.3], [-1.6, -5.2], [-2.9, -7.2]], halfW: 2.15, wallH: 3.6, archH: 4.1, seed: 5131, yFn: heightWolfDen, matKey: 'rockA', step: 0.7 });
-  addRockChamber(S, { surfs: S, cx: -4.6, cz: -8.8, rx: 5.4, rz: 4.4, baseY: 0, wallH: 4.9, domeTop: 7.3, openH: 3.9, seed: 5141, segs: 42, wallMat: 'rockDark', domeMat: 'rockDark', openings: [[0.76, 0.46]] });
+  /* ── 비정형 암반 셸 v2 (2~3배 확장) — 입구 전실 C1 → 터널 → 갈림길 C2(채광 구멍·바위 턱·개울) → 굽은 터널 → 중간 정예/휴식 화로 C3
+        → (숨은 보물방 H · 숏컷 문) → 철창 튀널 → 보스 전실 C4 → 터널 → 보스 홀 C5 ── */
+  addRockChamber(S, { surfs: S, cx: 0.2, cz: 11.4, rx: 3.7, rz: 3.2, baseY: 0, wallH: 4.3, domeTop: 6.1, openH: 3.6, seed: 5101, segs: 36, wallMat: 'rockA', domeMat: 'rockA', rimMat: 'rockDark', openings: [[-Math.PI / 2, 0.62]] });
+  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0, pts: [[0.1, 8.9], [0.06, 6.9]], halfW: 2.05, wallH: 3.2, archH: 4.0, seed: 5111, yFn: heightWolfDen, matKey: 'rockA', rimMat: 'rockDark', step: 0.7 });
+  addRockChamber(S, { surfs: S, cx: 0, cz: 1.6, rx: 7.4, rz: 6.2, baseY: 0, wallH: 5.4, domeTop: 8.3, openH: 4.0, seed: 5121, segs: 50, wallMat: 'rockA', domeMat: 'rockB', rimMat: 'rockDark', openings: [[Math.PI / 2, 0.36], [-Math.PI / 2, 0.36], [-0.74, 0.34]], hole: { x: 1.2, z: 0.2, r: 1.55 } });
+  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0, pts: [[0.0, -2.3], [-1.6, -5.2], [-2.9, -7.2]], halfW: 2.15, wallH: 3.6, archH: 4.1, seed: 5131, yFn: heightWolfDen, matKey: 'rockA', rimMat: 'rockDark', step: 0.7 });
+  addRockChamber(S, { surfs: S, cx: -4.6, cz: -8.8, rx: 5.4, rz: 4.4, baseY: 0, wallH: 4.9, domeTop: 7.3, openH: 3.9, seed: 5141, segs: 42, wallMat: 'rockDark', domeMat: 'rockDark', rimMat: 'rockDark', openings: [[0.76, 0.46], [0.16, 0.34], [-2.54, 0.42]] });
+  // 숨은 보너스방 터널 + 숨은 보물방 H + 숏컷 문 복도 T_s
+  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0, pts: [[4.6, -3.3], [5.1, -4.7], [5.5, -6.1]], halfW: 1.35, wallH: 2.7, archH: 3.3, seed: 5151, yFn: heightWolfDen, matKey: 'rockA', rimMat: 'rockDark', step: 0.6 });
+  addRockChamber(S, { surfs: S, cx: 5.6, cz: -7.6, rx: 3.1, rz: 2.8, baseY: 0, wallH: 3.4, domeTop: 4.9, openH: 2.9, seed: 5161, segs: 32, wallMat: 'rockA', domeMat: 'rockB', rimMat: 'rockDark', openings: [[1.74, 0.5], [-3.07, 0.55]] });
+  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0, pts: [[2.5, -7.8], [1.6, -7.95], [0.75, -8.1]], halfW: 0.95, wallH: 2.4, archH: 3.0, seed: 5171, yFn: heightWolfDen, matKey: 'rockDark', rimMat: 'rockDark', step: 0.4 });
+  // 철창 튀널 → 보스 전실 C4 → 보스 홀 C5
+  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0, pts: [[-8.7, -11.7], [-9.3, -12.0], [-10.3, -12.2]], halfW: 1.7, wallH: 3.2, archH: 3.9, seed: 5181, yFn: heightWolfDen, matKey: 'rockA', rimMat: 'rockDark', step: 0.6 });
+  addRockChamber(S, { surfs: S, cx: -14.0, cz: -14.0, rx: 4.0, rz: 3.4, baseY: 0, wallH: 4.6, domeTop: 6.8, openH: 3.7, seed: 5191, segs: 40, wallMat: 'rockA', domeMat: 'rockB', rimMat: 'rockDark', openings: [[0.45, 0.5], [-1.85, 0.5]] });
+  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0, pts: [[-15.0, -17.4], [-15.2, -19.2]], halfW: 2.0, wallH: 3.4, archH: 4.2, seed: 5201, yFn: heightWolfDen, matKey: 'rockA', rimMat: 'rockDark', step: 0.7 });
+  addRockChamber(S, { surfs: S, cx: -16.0, cz: -26.0, rx: 8.0, rz: 7.0, baseY: 0, wallH: 5.4, domeTop: 8.6, openH: 4.0, seed: 5211, segs: 54, wallMat: 'rockDark', domeMat: 'rockDark', rimMat: 'rockDark', openings: [[1.46, 0.40]] });
 
-  /* ── 바닥 (getHeight 그대로: 계단식 바위 턱 + 개울 trough) ── */
-  buildFloorMesh(ctx, groups.floor, 'gravel', { minX: -12, maxX: 12, minZ: -14.6, maxZ: 15.2 }, 0.55, heightWolfDen, (x, z) => insideShapes(WOLF_SHAPES, x, z, -0.6), { seed: 5201, rough: 0.07, outsideY: -1.6 });
+  /* ── 바닥 (getHeight 그대로: 계단식 바위 턱 + 개울 trough) + 외곽 어둠 마스킹 ── */
+  buildFloorMesh(ctx, groups.floor, 'gravel', { minX: -25.6, maxX: 9.4, minZ: -34.2, maxZ: 15.2 }, 0.55, heightWolfDen, (x, z) => insideShapes(WOLF_SHAPES, x, z, -0.6), { seed: 5201, rough: 0.07, outsideY: -1.6 });
+  buildOuterMask(ctx, groups.floor, 'outerRock', { minX: -25.6, maxX: 9.4, minZ: -34.2, maxZ: 15.2 }, 1.15, (x, z) => insideShapes(WOLF_SHAPES, x, z, -1.15), { y: -1.48, seed: 5301 });
 
   /* ── 지하 개울 — 흐르는 물 리본 + 자갈 둔덕 ── */
   {
@@ -1919,30 +2322,76 @@ function buildWolfDen(ctx) {
     addLongBone(pb, x, heightWolfDen(x, z), z, 0.2 + rng() * 0.25, rng() * TAU, rng() * 0.2);
   }
 
-  /* ── 보스 굴 — 잿빛 송곳니의 붉은 눈 2쌍 + 보스 고리 ── */
+  /* ══════════════ v2 확장 구역 — 숨은 보물방 · 숏컷 문 · 휴식 화로 · 철창 레버 · 보스 전실 · 보스 홀 ══════════════ */
+  // 1) 중간 정예/휴식 화로 (C3) — 큰 삼각대 화로 + 정예 늑대 뼈
+  addCampfireTripod(ctx, pb, -6.4, heightWolfDen(-6.4, -7.3), -7.3, { height: 1.55, flameScale: 0.7, intensity: 22, distance: 14 });
+  addRibcage(pb, -5.6, heightWolfDen(-5.6, -11.5), -11.5, 1.85, 0.35);
+  addSkull(pb, -6.7, heightWolfDen(-6.7, -11.9), -11.9, 1.15, 3.1);
+  addSkull(pb, -4.3, heightWolfDen(-4.3, -12.4), -12.4, 1.0, 5.2);
+  addTorch(ctx, pb, -8.6, 2.3, -11.0, 1.35, { light: false });
+  addTorch(ctx, pb, -0.7, 2.3, -9.2, -1.5, { light: false });
+  // 2) 숨은 보물방 (H) — 보물상자 · 금화 · 숏컷 레버 · 이끼/뿌리
+  addTreasureChest(ctx, pb, 6.6, heightWolfDen(6.6, -8.1), -8.1, -1.1);
+  for (const [gx, gz, gs] of [[5.6, -9.1, 0.22], [7.4, -9.4, 0.18], [4.9, -8.6, 0.16], [6.2, -9.3, 0.14]]) {
+    pb.add('brass', sphereGeo(gs, 7, 4), m4(gx, heightWolfDen(gx, gz) + 0.04, gz, 0, rng() * 3, 0, 1.5, 0.4, 1.2));
+  }
+  addSkull(pb, 4.3, heightWolfDen(4.3, -9.1), -9.1, 0.95, 1.4);
+  addRubble(ctx, pb, 8.1, heightWolfDen(8.1, -6.2), -6.2, 0.6, 5, 'rockDark', 0.8);
+  addLever(ctx, 'shortcutLever', 3.5, heightWolfDen(3.5, -6.5), -6.5, 0.6);
+  addTorch(ctx, pb, 8.35, 1.75, -7.0, -1.45, { light: true, intensity: 7, distance: 8 });
+  // 3) 숏컷 문 (H ↔ C3) + 철창 게이트(보스 전실 앞) + 두 레버
+  addShortcutDoor(ctx, { id: 'shortcutDoor', hx: WOLF.shortcutDoor.hx, hz: WOLF.shortcutDoor.hz, yaw: WOLF.shortcutDoor.yaw, width: WOLF.shortcutDoor.width, height: WOLF.shortcutDoor.height, y: heightWolfDen(WOLF.shortcutDoor.hx, WOLF.shortcutDoor.hz) });
+  addIronGate(ctx, { id: 'ironGate', x: WOLF.gate.x, z: WOLF.gate.z, y: heightWolfDen(WOLF.gate.x, WOLF.gate.z), yaw: WOLF.gate.yaw, width: WOLF.gate.width, height: WOLF.gate.height });
+  addLever(ctx, 'gateLever', -7.0, heightWolfDen(-7.0, -11.8), -11.8, 2.1);
+  // 4) 보스 전실 (C4) — 경고 뼈·횃불·먼지
+  addSkull(pb, -15.1, heightWolfDen(-15.1, -12.9), -12.9, 1.0, 1.8);
+  addLongBone(pb, -13.0, heightWolfDen(-13.0, -12.5), -12.5, 0.7, 0.9, 0.06);
+  addLongBone(pb, -14.8, heightWolfDen(-14.8, -15.7), -15.7, 0.65, 2.4, -0.05);
+  addRubble(ctx, pb, -16.4, heightWolfDen(-16.4, -15.6), -15.6, 0.7, 6, 'rockDark', 0.8);
+  addTorch(ctx, pb, -16.4, 2.15, -13.3, 1.25, { light: true, intensity: 9, distance: 11 });
+  addTorch(ctx, pb, -11.7, 2.15, -13.3, -1.25, { light: false });
+  // 5) 보스 홀 (C5) — 잿빛 송곳니의 붉은 눈 2쌍 + 보스 고리 + 거대 뼈 무더기
   {
     const eyeMat = ctx.extraMat('eyeGlow', { color: 0x260a06, emissive: 0xff4422, emissiveIntensity: 2.4, roughness: 0.4 });
-    const eyes = [[-5.9, 1.75, -12.0, 0.5, 0.08], [-5.35, 1.68, -11.95, -0.5, 0.07], [-3.9, 1.55, -12.25, 0.4, 0.055], [-3.48, 1.5, -12.2, -0.4, 0.05]];
+    const eyes = [[-20.6, 1.95, -30.2, 0.5, 0.09], [-20.05, 1.88, -30.55, -0.5, 0.08], [-18.4, 1.72, -31.15, 0.4, 0.065], [-17.95, 1.66, -31.35, -0.4, 0.06]];
     for (const [ex, ey, ez, tilt, er] of eyes) {
       pb.add('eyeGlow', sphereGeo(er, 8, 6), m4(ex, ey, ez, 0, 0, tilt, 1.25, 0.68, 0.6));
     }
     const ringMat = ctx.extraMat('bossRing', { color: 0x2a0c08, emissive: 0xff4a26, emissiveIntensity: 1.0, roughness: 0.6, transparent: true, opacity: 0.72, side: THREE_NS.DoubleSide });
     const ringGeo = new THREE_NS.RingGeometry(1.62, 1.9, 44); ringGeo.rotateX(-Math.PI / 2);
     const ring = new THREE_NS.Mesh(ringGeo, ringMat);
-    ring.position.set(-4.4, heightWolfDen(-4.4, -10.0) + 0.05, -10.0);
+    ring.position.set(-16.0, heightWolfDen(-16.0, -24.6) + 0.05, -24.6);
     ring.name = 'BossMarkerRing';
     groups.fx.add(ring);
     ctx.updaters.push((dt, t) => { ringMat.emissiveIntensity = 0.8 + 0.35 * Math.sin(t * 1.9); ringMat.opacity = 0.58 + 0.18 * Math.sin(t * 1.9); });
     ctx.bossMarkers.push(ringMat);
-    const denL = new THREE_NS.PointLight(0xff6a48, 8, 12, 2);
-    denL.position.set(-5.0, 2.4, -10.6);
+    const denL = new THREE_NS.PointLight(0xff6a48, 14, 16, 2);
+    denL.position.set(-16.0, 2.8, -26.0);
     groups.fx.add(denL);
-    ctx.flickers.push({ light: denL, base: 8, seed: 4.2 });
+    ctx.flickers.push({ light: denL, base: 14, seed: 4.2 });
+    // 보스 홀 뼈 무더기 · 갈비뼈 · 해골
+    addRibcage(pb, -20.5, heightWolfDen(-20.5, -26.8), -26.8, 2.0, 0.4);
+    addSkull(pb, -21.9, heightWolfDen(-21.9, -25.4), -25.4, 1.25, 3.4);
+    addSkull(pb, -18.8, heightWolfDen(-18.8, -27.9), -27.9, 1.15, 5.2);
+    addLongBone(pb, -19.6, heightWolfDen(-19.6, -26.2), -26.2, 0.9, 0.5, 0.06);
+    addLongBone(pb, -21.0, heightWolfDen(-21.0, -27.6), -27.6, 0.85, 2.3, -0.04);
+    addRubble(ctx, pb, -20.5, heightWolfDen(-20.5, -26.8), -26.8, 1.5, 12, 'boneDark', 1.1);
+    for (let i = 0; i < 8; i++) {
+      const a = rng() * TAU, rr = 0.7 + rng() * 1.5;
+      const x = -20.5 + Math.cos(a) * rr, z = -26.8 + Math.sin(a) * rr;
+      addLongBone(pb, x, heightWolfDen(x, z), z, 0.22 + rng() * 0.28, rng() * TAU, rng() * 0.2);
+    }
+    addTorch(ctx, pb, -22.1, 2.3, -24.0, 1.1, { light: false });
+    addTorch(ctx, pb, -10.6, 2.3, -23.2, -1.15, { light: false });
+    addTorch(ctx, pb, -12.2, 2.3, -30.4, -0.9, { light: false });
+    addTorch(ctx, pb, -20.1, 2.3, -30.9, 0.9, { light: false });
+    // 붉은 불티
+    groups.fx.add(makeParticles(ctx, 26, [4.2, 1.4, 3.6], 0.07, 0xff6a3a, [-16.0, 1.0, -26.4], { rise: 0.22, bob: 0.3, life: 5, opacity: 0.55, name: 'BossDenEmbers' }));
   }
 
   /* ── 조명 — 한기 도는 동굴 반구광 + 개울의 푸른 반사광 ── */
-  groups.fx.add(new THREE_NS.HemisphereLight(0xa6bcd2, 0x32281c, 0.98));
-  const fill = new THREE_NS.DirectionalLight(0x9fb8d8, 0.42); fill.position.set(6, 12, 8); groups.fx.add(fill);
+  groups.fx.add(new THREE_NS.HemisphereLight(0xa6bcd2, 0x32281c, 1.22));
+  const fill = new THREE_NS.DirectionalLight(0x9fb8d8, 0.55); fill.position.set(6, 12, 8); groups.fx.add(fill);
   const streamL = new THREE_NS.PointLight(0x5fb4c8, 9, 13, 2);
   streamL.position.set(5.0, 1.5, 1.2);
   groups.fx.add(streamL);
@@ -2123,17 +2572,27 @@ function buildOreVein(ctx) {
   const rng = ctx.rng;
   const wq = (x, z) => batches.w[quadOf(x, z, 0, 0)];
 
-  /* ── 비정형 암반 셸 — 교차로 챔버 + 입구/서/북/동 터널 + 보스 숨은 방(광맥 암반) ── */
-  addRockChamber(S, { surfs: S, cx: 0, cz: 0.6, rx: 4.4, rz: 3.8, baseY: 0, wallH: 4.2, domeTop: 6.0, openH: 3.4, seed: 6101, segs: 44, wallMat: 'rockA', domeMat: 'rockDark', openings: [[Math.PI / 2, 0.42], [-1.48, 0.42], [-3.05, 0.44], [-0.18, 0.46]] });
-  addRockChamber(S, { surfs: S, cx: 0, cz: 11.6, rx: 3.05, rz: 2.45, baseY: 0, wallH: 3.8, domeTop: 5.3, openH: 3.2, seed: 6111, segs: 34, wallMat: 'rockA', domeMat: 'rockA', openings: [[-Math.PI / 2, 0.78]] });
-  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0.5, pts: [[0, 11.2], [0, 8.4], [0.2, 5.2], [0, 2.8]], halfW: 1.5, wallH: 3.05, archH: 3.75, seed: 6121, yFn: heightOreVein, matKey: 'rockA', step: 0.8 });
-  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0.5, pts: [[-2.2, 0.4], [-5.0, -0.4], [-8.2, -2.2], [-10.6, -4.2]], halfW: 1.4, wallH: 2.95, archH: 3.55, seed: 6131, yFn: heightOreVein, matKey: 'rockA', capEnd: true, step: 0.8 });
-  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0.5, pts: [[0.2, -1.6], [0.2, -4.0], [0.2, -6.2]], halfW: 1.4, wallH: 2.95, archH: 3.55, seed: 6141, yFn: heightOreVein, matKey: 'rockA', capEnd: true, step: 0.8 });
-  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0.5, pts: [[2.2, 0.2], [4.6, -1.4], [6.2, -4.4], [7.6, -7.0]], halfW: 1.6, wallH: 3.2, archH: 3.9, seed: 6151, yFn: heightOreVein, matKey: 'rockA', step: 0.8 });
-  addRockChamber(S, { surfs: S, cx: 8.6, cz: -8.8, rx: 4.6, rz: 4.0, baseY: -2.2, wallH: 4.4, domeTop: 6.3, openH: 3.5, seed: 6161, segs: 42, wallMat: 'oreRock', domeMat: 'rockDark', openings: [[2.08, 0.46]] });
+  /* ── 비정형 암반 셸 v2 (2~3배 확장) — 갱도 교차로 갈림길(서/북/동 터널) + 숨은 경사 터널 → 숨은 보물방 H
+        → 숏컷 문 → 중간 정예/휴식 화로(구 보스 방) → 철창 터널 → 보스 전실 C4 → 보스 홀 C5 ── */
+  addRockChamber(S, { surfs: S, cx: 0, cz: 0.6, rx: 4.4, rz: 3.8, baseY: 0, wallH: 4.2, domeTop: 6.0, openH: 3.4, seed: 6101, segs: 44, wallMat: 'rockA', domeMat: 'rockDark', rimMat: 'rockDark', openings: [[Math.PI / 2, 0.42], [-1.48, 0.42], [-3.05, 0.44], [-0.18, 0.46]] });
+  addRockChamber(S, { surfs: S, cx: 0, cz: 11.6, rx: 3.05, rz: 2.45, baseY: 0, wallH: 3.8, domeTop: 5.3, openH: 3.2, seed: 6111, segs: 34, wallMat: 'rockA', domeMat: 'rockA', rimMat: 'rockDark', openings: [[-Math.PI / 2, 0.78]] });
+  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0.5, pts: [[0, 11.2], [0, 8.4], [0.2, 5.2], [0, 2.8]], halfW: 1.5, wallH: 3.05, archH: 3.75, seed: 6121, yFn: heightOreVein, matKey: 'rockA', rimMat: 'rockDark', step: 0.8 });
+  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0.5, pts: [[-2.2, 0.4], [-5.0, -0.4], [-8.2, -2.2], [-10.6, -4.2]], halfW: 1.4, wallH: 2.95, archH: 3.55, seed: 6131, yFn: heightOreVein, matKey: 'rockA', rimMat: 'rockDark', capEnd: true, step: 0.8 });
+  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0.5, pts: [[0.2, -1.6], [0.2, -4.0], [0.2, -6.2]], halfW: 1.4, wallH: 2.95, archH: 3.55, seed: 6141, yFn: heightOreVein, matKey: 'rockA', rimMat: 'rockDark', capEnd: true, step: 0.8 });
+  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0.5, pts: [[2.2, 0.2], [4.6, -1.4], [6.2, -4.4], [7.6, -7.0]], halfW: 1.6, wallH: 3.2, archH: 3.9, seed: 6151, yFn: heightOreVein, matKey: 'rockA', rimMat: 'rockDark', step: 0.8 });
+  addRockChamber(S, { surfs: S, cx: 8.6, cz: -8.8, rx: 4.6, rz: 4.0, baseY: -2.2, wallH: 4.4, domeTop: 6.3, openH: 3.5, seed: 6161, segs: 42, wallMat: 'oreRock', domeMat: 'rockDark', rimMat: 'rockDark', openings: [[2.08, 0.46], [-2.43, 0.42], [-1.52, 0.42]] });
+  // 숨은 경사 터널(0 → -2.2) + 숨은 보물방 H + 숏컷 문 통로 + 철창 터널 + 보스 전실 C4 + 보스 홀 C5
+  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0.5, pts: ORE.hiddenRamp.pts, halfW: 1.35, wallH: 2.6, archH: 3.2, seed: 6171, yFn: heightOreVein, matKey: 'rockA', rimMat: 'rockDark', step: 0.7 });
+  addRockChamber(S, { surfs: S, cx: 3.2, cz: -14.2, rx: 2.9, rz: 2.7, baseY: -2.2, wallH: 3.2, domeTop: 4.8, openH: 2.8, seed: 6181, segs: 30, wallMat: 'rockA', domeMat: 'rockB', rimMat: 'rockDark', openings: [[1.69, 0.5], [0.74, 0.55]] });
+  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0.5, pts: [[5.3, -12.3], [5.35, -11.6]], halfW: 1.0, wallH: 2.3, archH: 2.9, seed: 6191, yFn: heightOreVein, matKey: 'rockDark', rimMat: 'rockDark', step: 0.4 });
+  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0.5, pts: ORE.gateTunnel.pts, halfW: 1.6, wallH: 3.0, archH: 3.7, seed: 6201, yFn: heightOreVein, matKey: 'rockA', rimMat: 'rockDark', step: 0.5 });
+  addRockChamber(S, { surfs: S, cx: 9.8, cz: -17.0, rx: 3.5, rz: 3.1, baseY: -2.2, wallH: 3.6, domeTop: 5.4, openH: 3.1, seed: 6211, segs: 34, wallMat: 'rockA', domeMat: 'rockB', rimMat: 'rockDark', openings: [[1.74, 0.5], [-1.13, 0.5]] });
+  addRockTunnel(S, { surfs: S, qcx: 0, qcz: 0.5, pts: ORE.anteTunnel.pts, halfW: 1.6, wallH: 2.9, archH: 3.5, seed: 6221, yFn: heightOreVein, matKey: 'rockA', rimMat: 'rockDark', step: 0.5 });
+  addRockChamber(S, { surfs: S, cx: 14.5, cz: -27.0, rx: 7.6, rz: 6.8, baseY: -2.2, wallH: 4.6, domeTop: 6.8, openH: 3.6, seed: 6231, segs: 50, wallMat: 'oreRock', domeMat: 'rockDark', rimMat: 'rockDark', openings: [[2.01, 0.42]] });
 
-  /* ── 바닥 ── */
-  buildFloorMesh(ctx, groups.floor, 'gravel', { minX: -13.5, maxX: 14, minZ: -13.8, maxZ: 15 }, 0.6, heightOreVein, (x, z) => insideShapes(COLLISION.ore_vein.shapes, x, z, -0.6), { seed: 6201, rough: 0.06 });
+  /* ── 바닥 + 외곽 어둠 마스킹 ── */
+  buildFloorMesh(ctx, groups.floor, 'gravel', { minX: -13.5, maxX: 23.4, minZ: -35.2, maxZ: 15 }, 0.6, heightOreVein, (x, z) => insideShapes(COLLISION.ore_vein.shapes, x, z, -0.6), { seed: 6201, rough: 0.06 });
+  buildOuterMask(ctx, groups.floor, 'outerRock', { minX: -13.5, maxX: 23.4, minZ: -35.2, maxZ: 15 }, 1.2, (x, z) => insideShapes(COLLISION.ore_vein.shapes, x, z, -1.15), { y: -2.5, seed: 6301, rough: 0.42 });
 
   /* ── 목재 갱도 지지대 — 충돌 기준표와 같은 좌표 ── */
   const frames = [
@@ -2234,11 +2693,10 @@ function buildOreVein(ctx) {
     pb.add('puddle', g, m4(wx, heightOreVein(wx, wz) + 0.022, wz, 0, rng() * 3, 0, s, 1, s * 0.68));
   }
 
-  /* ── 보스 숨은 방 — 거대한 녹슨 곡괭이 기념비 + 보스 고리 ── */
+  /* ── 중간 정예/휴식 화로 (구 보스 방) — 녹슨 곡괭이 기념비 + 휴식 화로 + v2 확장 구역 ── */
   {
     const gy = heightOreVein(9.0, -10.3);
     // 자루 (기울어진 통나무)
-    const handle = new THREE_NS.Group();
     pb.add('rust', cylMGeo(0.1, 0.14, 4.4, 9), m4(9.0, gy + 1.75, -10.3, 0, 0, -0.3));
     // 곡괭이 머리 — 좌우로 휜 날 (토러스 호 + 쐐기)
     pb.add('rust', torusGeo(1.15, 0.13, 7, 18, 1.9), m4(7.9, gy + 3.45, -10.3, 0, 0, 0.55));
@@ -2248,17 +2706,76 @@ function buildOreVein(ctx) {
     // 발치 광석·뼈
     addRubble(ctx, pb, 9.1, gy, -10.2, 1.15, 8, 'rockDark', 1.0);
     addCrystalCluster(ctx, wq(9.6, -10.7), 9.6, gy, -10.7, 5, 0.75);
+    // 휴식 화로 (삼각대 모닥불) — 중간 거점
+    addCampfireTripod(ctx, pb, 5.9, heightOreVein(5.9, -9.7), -9.7, { height: 1.55, flameScale: 0.7, intensity: 20, distance: 13 });
+    addCrate(pb, 5.2, gy, -8.0, 0.72, 0.3);
+    addSack(ctx, pb, 4.9, gy, -8.8, 0.95, 0.6);
+    addLantern(ctx, wq(10.85, -7.4), 10.85, 1.15, -7.4, { light: false });
+  }
+  /* ── v2 숨은 보물방 H — 고대 광부의 보물상자 + 숏컷 레버 + 푸른 마석 ── */
+  {
+    const hy = heightOreVein(3.2, -14.2);
+    addTreasureChest(ctx, pb, 4.2, heightOreVein(4.2, -15.0), -15.0, -0.9);
+    for (const [gx, gz, gs] of [[3.2, -16.1, 0.2], [2.6, -15.4, 0.16], [5.1, -14.2, 0.17], [3.0, -15.9, 0.13]]) {
+      pb.add(rng() < 0.5 ? 'oreGold' : 'oreIron', icoGeo(gs, 0), m4(gx, heightOreVein(gx, gz) + 0.05, gz, rng() * 3, rng() * 6, 0, 1.2, 0.5, 1.1));
+    }
+    addCrystalCluster(ctx, wq(1.6, -15.2), 1.6, heightOreVein(1.6, -15.2), -15.2, 8, 0.95);
+    addCrystalCluster(ctx, wq(4.4, -16.2), 4.4, hy, -16.2, 5, 0.65);
+    addLever(ctx, 'shortcutLever', 2.1, heightOreVein(2.1, -13.3), -13.3, 0.5);
+    addLantern(ctx, wq(2.1, -15.6), 2.1, 0.45, -15.6, { light: false, scale: 0.95 });
+    addRubble(ctx, pb, 2.0, hy, -16.0, 0.65, 6, 'rockDark', 0.8);
+  }
+  /* ── 숏컷 문 (H ↔ 중간 화로) + 철창 게이트 + 레버 ── */
+  addShortcutDoor(ctx, { id: 'shortcutDoor', hx: ORE.shortcutDoor.hx, hz: ORE.shortcutDoor.hz, yaw: ORE.shortcutDoor.yaw, width: ORE.shortcutDoor.width, height: ORE.shortcutDoor.height, y: heightOreVein(ORE.shortcutDoor.hx, ORE.shortcutDoor.hz) });
+  addIronGate(ctx, { id: 'ironGate', x: ORE.gate.x, z: ORE.gate.z, y: heightOreVein(ORE.gate.x, ORE.gate.z), yaw: ORE.gate.yaw, width: ORE.gate.width, height: ORE.gate.height });
+  addLever(ctx, 'gateLever', 12.0, heightOreVein(12.0, -9.4), -9.4, -0.9);
+  /* ── 보스 전실 C4 — 등롱·마석·목재 지지대 ── */
+  {
+    const ay = ORE.antechamber.y;
+    addCrystalCluster(ctx, wq(8.6, -19.4), 8.6, ay, -19.4, 7, 0.8);
+    addCrystalCluster(ctx, wq(12.2, -17.6), 12.2, ay, -17.6, 5, 0.65);
+    addLantern(ctx, wq(8.1, -18.2), 8.1, ay + 2.6, -18.2, { light: false });
+    addLantern(ctx, wq(11.5, -15.7), 11.5, ay + 2.6, -15.7, { light: false });
+    addTimberFrame(ctx, pb, 7.9, -16.6, 7.9, -18.4, 2.8, { railBeam: true });
+    addCrate(pb, 12.2, ay, -15.2, 0.66, 0.4);
+    addSack(ctx, pb, 12.3, ay, -16.1, 0.9, 1.2);
+  }
+  /* ── 보스 홀 C5 — 녹슨 곡괭이 유적 + 거대 마석 광맥 + 보스 고리 ── */
+  {
+    const by = ORE.bossHall.y;
+    const mx = 17.4, mz = -30.6, gy = heightOreVein(mx, mz);
+    pb.add('rust', cylMGeo(0.14, 0.2, 6.4, 9), m4(mx, gy + 2.6, mz, 0, 0, -0.28));
+    pb.add('rust', torusGeo(1.7, 0.19, 7, 18, 2.0), m4(mx - 1.65, gy + 5.1, mz, 0.2, 0.2, 0.6));
+    pb.add('ironDark', new THREE_NS.ConeGeometry(0.2, 1.4, 6), m4(mx - 3.2, gy + 4.2, mz + 0.3, 0, 0, 2.3));
+    pb.add('ironDark', new THREE_NS.ConeGeometry(0.2, 1.4, 6), m4(mx - 0.1, gy + 5.95, mz - 0.2, 0, 0, -0.15));
+    addRubble(ctx, pb, mx, gy, mz, 1.6, 12, 'rockDark', 1.2);
+    addRubble(ctx, pb, mx, gy, mz, 1.2, 7, 'oreRock', 1.0);
+    addCrystalCluster(ctx, wq(18.8, -31.4), 18.8, by, -31.4, 20, 1.9);
+    addCrystalCluster(ctx, wq(16.4, -32.3), 16.4, by, -32.3, 11, 1.35);
+    addCrystalCluster(ctx, wq(20.2, -28.9), 20.2, by, -28.9, 10, 1.3);
+    addCrystalCluster(ctx, wq(21.0, -25.6), 21.0, by, -25.6, 7, 1.0);
+    addCrystalCluster(ctx, wq(9.8, -28.4), 9.8, by, -28.4, 6, 0.85);
+    addLantern(ctx, wq(18.9, -22.4), 18.9, by + 2.7, -22.4, { light: false, scale: 1.1 });
+    addLantern(ctx, wq(18.0, -31.6), 18.0, by + 2.7, -31.6, { light: false });
+    addLantern(ctx, wq(12.2, -33.2), 12.2, by + 2.7, -33.2, { light: false });
+    addLantern(ctx, wq(9.2, -24.2), 9.2, by + 2.7, -24.2, { light: false });
+    addTimberFrame(ctx, pb, 17.6, -23.2, 16.2, -23.9, 2.9, { railBeam: true });
+    addTimberFrame(ctx, pb, 10.4, -24.4, 11.2, -25.6, 2.9, { railBeam: true });
+    addCrate(pb, 19.6, by, -24.3, 0.75, 0.3);
+    addBarrel(ctx, pb, 20.3, by, -24.8, 0.95, 0.2);
+    // 보스 고리
     const ringMat = ctx.extraMat('bossRing', { color: 0x2a0c08, emissive: 0xff4a26, emissiveIntensity: 1.0, roughness: 0.6, transparent: true, opacity: 0.72, side: THREE_NS.DoubleSide });
     const ringGeo = new THREE_NS.RingGeometry(1.62, 1.9, 44); ringGeo.rotateX(-Math.PI / 2);
     const ring = new THREE_NS.Mesh(ringGeo, ringMat);
-    ring.position.set(8.4, gy + 0.06, -8.8); ring.name = 'BossMarkerRing';
+    ring.position.set(14.2, heightOreVein(14.2, -25.4) + 0.06, -25.4); ring.name = 'BossMarkerRing';
     groups.fx.add(ring);
     ctx.updaters.push((dt, t) => { ringMat.emissiveIntensity = 0.8 + 0.35 * Math.sin(t * 1.9); ringMat.opacity = 0.58 + 0.18 * Math.sin(t * 1.9); });
     ctx.bossMarkers.push(ringMat);
-    const bl = new THREE_NS.PointLight(0xff5a36, 6, 11, 2);
-    bl.position.set(8.6, gy + 2.6, -10.4);
-    groups.fx.add(bl);
-    ctx.flickers.push({ light: bl, base: 6, seed: 6.3 });
+    // 붉은 글로우 (점광 대신 가산 스프라이트 — 조명 예산 유지)
+    const rm = new THREE_NS.SpriteMaterial({ map: ctx.T.glow, color: 0xff5a36, transparent: true, opacity: 0.5, blending: THREE_NS.AdditiveBlending, depthWrite: false });
+    const rs = new THREE_NS.Sprite(rm); rs.position.set(14.2, 1.2, -25.4); rs.scale.set(6.5, 4.2, 1); groups.fx.add(rs);
+    ctx.registry.mats.push(rm);
+    ctx.updaters.push((dt, t) => { rm.opacity = 0.42 + 0.12 * Math.sin(t * 1.7 + 0.5); });
   }
 
   /* ── 입구 화롯대(삼각대 모닥불) — 갱도 입구를 데우는 주황빛 ── */
@@ -2271,21 +2788,21 @@ function buildOreVein(ctx) {
   groups.fx.add(new THREE_NS.HemisphereLight(0xa8bcd8, 0x322a1e, 1.05));
   const mfill = new THREE_NS.DirectionalLight(0xa8bcdc, 0.46); mfill.position.set(6, 12, 10); groups.fx.add(mfill);
   const c1 = new THREE_NS.PointLight(0x5aa8ff, 22, 13, 2); c1.position.set(0.2, 1.3, -5.4); groups.fx.add(c1);
-  const c2 = new THREE_NS.PointLight(0x5aa8ff, 30, 15, 2); c2.position.set(10.0, -0.2, -11.0); groups.fx.add(c2);
+  const c2 = new THREE_NS.PointLight(0x5aa8ff, 34, 17, 2); c2.position.set(17.2, 0.4, -30.0); groups.fx.add(c2);
   ctx.updaters.push((dt, t) => {
     const p = 1 + 0.14 * Math.sin(t * 1.6) + 0.06 * Math.sin(t * 4.3);
-    c1.intensity = 22 * p; c2.intensity = 30 * p;
+    c1.intensity = 22 * p; c2.intensity = 34 * p;
     g1.material.opacity = 0.34 + 0.1 * Math.sin(t * 1.7); g2.material.opacity = 0.4 + 0.12 * Math.sin(t * 1.4 + 0.8);
   });
   // 마석 광맥 블룸 대용 글로우 스프라이트
   const gm1 = new THREE_NS.SpriteMaterial({ map: ctx.T.glow, color: 0x56a2ff, transparent: true, opacity: 0.34, blending: THREE_NS.AdditiveBlending, depthWrite: false });
   const g1 = new THREE_NS.Sprite(gm1); g1.position.set(0.2, 1.5, -5.7); g1.scale.set(5.4, 4.2, 1); groups.fx.add(g1);
   const gm2 = new THREE_NS.SpriteMaterial({ map: ctx.T.glow, color: 0x56a2ff, transparent: true, opacity: 0.4, blending: THREE_NS.AdditiveBlending, depthWrite: false });
-  const g2 = new THREE_NS.Sprite(gm2); g2.position.set(10.2, 0.0, -11.2); g2.scale.set(8.0, 6.0, 1); groups.fx.add(g2);
+  const g2 = new THREE_NS.Sprite(gm2); g2.position.set(17.4, -0.2, -30.6); g2.scale.set(10.0, 7.4, 1); groups.fx.add(g2);
   ctx.registry.mats.push(gm1, gm2);
   // 마석 먼지 / 반짝임
   groups.fx.add(makeParticles(ctx, 26, [2.0, 2.2, 1.6], 0.06, 0x8fc8ff, [0.2, 0.4, -5.6], { rise: 0.12, bob: 0.2, life: 4.5, opacity: 0.55, name: 'CrystalMotes' }));
-  groups.fx.add(makeParticles(ctx, 34, [4.5, 3.0, 3.4], 0.075, 0x8fc8ff, [9.4, -1.8, -10.4], { rise: 0.14, bob: 0.22, life: 5, opacity: 0.55, name: 'BossCrystalMotes' }));
+  groups.fx.add(makeParticles(ctx, 40, [6.0, 3.4, 5.0], 0.075, 0x8fc8ff, [17.0, -1.8, -30.2], { rise: 0.14, bob: 0.22, life: 5, opacity: 0.55, name: 'BossCrystalMotes' }));
   // 등롱 먼지
   groups.fx.add(makeParticles(ctx, 20, [6.0, 3.0, 5.0], 0.055, 0xffd08a, [0.0, 0.6, 1.0], { rise: 0.05, bob: 0.25, life: 5.5, opacity: 0.45, name: 'MineDust' }));
 }
@@ -2405,16 +2922,32 @@ function buildForgottenCrypt(ctx) {
   const wq = (x, z) => batches.w[quadOf(x, z, 0, 0)];
   const roof = createSurf();
   const roofBatch = createBatch(M);
-  function roofQuad(key, x1, y1, z1, x2, y2, z2) { roof.quad(key, [x1, y1, z1], [x2, y1, z2], [x2, y2, z2], [x1, y2, z1]); }
+  function roofQuad(key, x1, y1, z1, x2, y2, z2) { roof.quad(key, [x1, y1, z1], [x2, y1, z1], [x2, y2, z2], [x1, y2, z2]); }
 
   /* ── 벽 — 바깥 외벽 4면 + 회랑 격벽 + 제단 후진(원형 아프스) ── */
   function wallQ(x1, y1, z1, x2, y2, z2, key = 'block') {
     const sf = pickSurf({ surfs: S }, (x1 + x2) / 2, (z1 + z2) / 2, 0, 0);
     sf.quad(key, [x1, y1, z1], [x2, y1, z2], [x2, y2, z2], [x1, y2, z1]);
   }
-  // 서벽·동벽 (회랑 높이 4.4)
-  wallQ(N.minX, 0, N.minZ, N.minX, AISLE_H, N.maxZ);
+  // 서벽 — v2 숨은 납골당 입구(z 6.8~8.0)와 숏컷 문(z 3.2~4.4) 개구부를 남기고 분할
+  wallQ(N.minX, 0, N.minZ, N.minX, AISLE_H, 3.2);
+  wallQ(N.minX, 3.05, 3.2, N.minX, AISLE_H, 4.4);
+  wallQ(N.minX, 0, 4.4, N.minX, AISLE_H, 6.8);
+  wallQ(N.minX, 3.05, 6.8, N.minX, AISLE_H, 8.0);
+  wallQ(N.minX, 0, 8.0, N.minX, AISLE_H, N.maxZ);
+  // 동벽 (회랑 높이 4.4)
   wallQ(N.maxX, 0, N.minZ, N.maxX, AISLE_H, N.maxZ);
+  // v2 — 복도(벽 2면 + 천장) 생성 헬퍼: 회랑 외벽 개구부 ↔ 새 방 연결
+  function passage(x1, z1, x2, z2, width, height) {
+    const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz) || 1;
+    const px = -dz / len * width / 2, pz = dx / len * width / 2;
+    const A = [x1 + px, z1 + pz], B = [x1 - px, z1 - pz], C = [x2 - px, z2 - pz], D = [x2 + px, z2 + pz];
+    const q1 = pickSurf({ surfs: S }, (A[0] + D[0]) / 2, (A[1] + D[1]) / 2, 0, 0);
+    q1.quad('block', [A[0], 0, A[1]], [D[0], 0, D[1]], [D[0], height, D[1]], [A[0], height, A[1]]);
+    const q2 = pickSurf({ surfs: S }, (B[0] + C[0]) / 2, (B[1] + C[1]) / 2, 0, 0);
+    q2.quad('block', [B[0], 0, B[1]], [C[0], 0, C[1]], [C[0], height, C[1]], [B[0], height, B[1]]);
+    roof.quad('blockDark', [A[0], height, A[1]], [D[0], height, D[1]], [C[0], height, C[1]], [B[0], height, B[1]]);
+  }
   // 남벽(입구 쪽 z = 10.2) — 중앙 출입문 폭 6.4 비움
   wallQ(N.minX, 0, N.maxZ, V.minX, AISLE_H, N.maxZ);
   wallQ(V.maxX, 0, N.maxZ, N.maxX, AISLE_H, N.maxZ);
@@ -2436,7 +2969,8 @@ function buildForgottenCrypt(ctx) {
     for (let i = 0; i < segs; i++) {
       const a = (i / segs) * TAU;
       let da = a - Math.PI / 2; da = Math.atan2(Math.sin(da), Math.cos(da));
-      colOpen.push(Math.abs(da) < 0.62);
+      let da2 = a + Math.PI / 2; da2 = Math.atan2(Math.sin(da2), Math.cos(da2));
+      colOpen.push(Math.abs(da) < 0.62 || Math.abs(da2) < 0.55);
     }
     const rings = [];
     for (let r = 0; r < rows; r++) {
@@ -2485,8 +3019,9 @@ function buildForgottenCrypt(ctx) {
     }
   }
 
-  /* ── 바닥 — 판석 (getHeight: 제단 2단) ── */
-  buildFloorMesh(ctx, groups.floor, 'cryptFloor', { minX: -9.2, maxX: 9.2, minZ: -17.4, maxZ: 13.8 }, 0.52, heightCrypt, (x, z) => insideShapes(COLLISION.forgotten_crypt.shapes, x, z, -0.45), { seed: 7201, rough: 0.03 });
+  /* ── 바닥 — 판석 (getHeight: 제단 2단) v2 확장 범위 + 외곽 어둠 마스킹 ── */
+  buildFloorMesh(ctx, groups.floor, 'cryptFloor', { minX: -17.4, maxX: 10.0, minZ: -43.8, maxZ: 13.8 }, 0.52, heightCrypt, (x, z) => insideShapes(COLLISION.forgotten_crypt.shapes, x, z, -0.45), { seed: 7201, rough: 0.03 });
+  buildOuterMask(ctx, groups.floor, 'outerVoid', { minX: -17.4, maxX: 10.0, minZ: -43.8, maxZ: 13.8 }, 1.25, (x, z) => insideShapes(COLLISION.forgotten_crypt.shapes, x, z, -1.15), { y: -2.5, seed: 7301, rough: 0.35 });
 
   /* ── 천장 — 회랑 중앙 납골당 볼트(격자 구멍) · 회랑 측랑 낮은 천장 ── */
   {
@@ -2502,32 +3037,61 @@ function buildForgottenCrypt(ctx) {
     roofQuad('blockDark', hx1, yN, hz0, CX, yN, hz1);
   }
 
-  /* ── 열주 기둥 8본 + 첨두 아치(열주 방향 + 가로 아치) ── */
-  for (const cx of [-CX, CX]) for (const cz of CZ) addGothicColumn(ctx, pb, cx, cz, 4.9);
-  for (const cx of [-CX, CX]) {
-    for (let i = 0; i < CZ.length - 1; i++) {
-      const z1 = CZ[i], z2 = CZ[i + 1];
-      addPointedArch(pb, 'dressed', cx, 4.92, z1, cx, 4.92, z2, 1.28, 0.11, 0.16);
-      addPointedArch(pb, 'dressedDark', cx, 4.86, z1, cx, 4.86, z2, 1.24, 0.07, 0.0);
+  /* ══════════════ v2 확장 — 서쪽 숨은 납골당 H · 복도 · 북쪽 보스 전실 C4 · 대성소 보스 홀 C5 ══════════════ */
+  // 숨은 납골당 H (회랑 서쪽 외벽 밖) — 입구 복도(항상 열림) + 숏컷 복도(숏컷 문)
+  addRockChamber(S, { surfs: S, cx: -13.6, cz: 5.4, rx: 3.2, rz: 3.0, baseY: 0, wallH: 4.2, domeTop: 5.8, openH: 3.1, seed: 7301, segs: 36, wallMat: 'block', domeMat: 'blockDark', rimMat: 'blockDark', openings: [[0.44, 0.42], [-0.38, 0.42]] });
+  passage(-11.2, 7.4, -8.3, 7.4, 1.4, 3.1);
+  passage(-11.2, 3.8, -8.3, 3.8, 1.4, 3.1);
+  // 북쪽 복도 → 보스 전실 C4 → 복도 → 대성소 보스 홀 C5 (천장 오쿨루스 구멍)
+  passage(0, -16.7, 0, -19.1, 4.4, 5.2);
+  addRockChamber(S, { surfs: S, cx: 0, cz: -22.5, rx: 4.2, rz: 3.6, baseY: 0, wallH: 5.6, domeTop: 7.6, openH: 4.6, seed: 7311, segs: 40, wallMat: 'block', domeMat: 'blockDark', rimMat: 'blockDark', openings: [[Math.PI / 2, 0.62], [-Math.PI / 2, 0.62]] });
+  passage(0, -25.8, 0, -27.8, 4.4, 5.2);
+  addRockChamber(S, { surfs: S, cx: 0, cz: -35.0, rx: 9.5, rz: 8.0, baseY: 0, wallH: 6.4, domeTop: 9.2, openH: 5.6, seed: 7321, segs: 56, wallMat: 'block', domeMat: 'blockDark', rimMat: 'blockDark', openings: [[Math.PI / 2, 0.42]], hole: { x: 0, z: -35.0, r: 1.6 } });
+
+  /* ── 열주 기둥 8본 + 첨두 아치 — 각각 오클루더 배치(시야 반투명 페이드 대상) ── */
+  {
+    let colIdx = 0;
+    for (const cx of [-CX, CX]) for (const cz of CZ) {
+      const ob = occluderBatch(ctx, 'col' + (colIdx++), 'column');
+      addGothicColumn(ctx, ob.batch, cx, cz, 4.9);
+      ob.flush();
     }
-    // 남쪽 끝 벽까지 이어지는 반 아치 (z 7.6 → 10.2)
-    addPointedArch(pb, 'dressed', cx, 4.92, CZ[0], cx, 5.4, 10.15, 0.9, 0.1, 0.14);
-    // 북쪽 게이트 쪽 아치 (z -4.4 → -8.0)
-    addPointedArch(pb, 'dressed', cx, 4.92, CZ[3], cx, 5.4, -8.0, 1.0, 0.1, 0.14);
+    // 아치 베이 3개 — 열주 방향 아치 + 가로 아치 + 측랑/종선 리브
+    for (let i = 0; i < CZ.length - 1; i++) {
+      const ob = occluderBatch(ctx, 'archBay' + i, 'arch');
+      const z1 = CZ[i], z2 = CZ[i + 1];
+      for (const cx of [-CX, CX]) {
+        addPointedArch(ob.batch, 'dressed', cx, 4.92, z1, cx, 4.92, z2, 1.28, 0.11, 0.16);
+        addPointedArch(ob.batch, 'dressedDark', cx, 4.86, z1, cx, 4.86, z2, 1.24, 0.07, 0.0);
+      }
+      addPointedArch(ob.batch, 'dressed', -CX, 4.92, z1, CX, 4.92, z1, 1.66, 0.1, 0.16);
+      addPointedArch(ob.batch, 'dressedDark', -CX, 4.9, z1, -N.maxX + 0.1, AISLE_H - 0.05, z1, 0.72, 0.07, 0);
+      addPointedArch(ob.batch, 'dressedDark', CX, 4.9, z1, N.maxX - 0.1, AISLE_H - 0.05, z1, 0.72, 0.07, 0);
+      addPointedArch(ob.batch, 'dressedDark', -CX, 4.95, z1, 0, NAVE_H - 0.12, z1, 0.85, 0.06, 0);
+      addPointedArch(ob.batch, 'dressedDark', CX, 4.95, z1, 0, NAVE_H - 0.12, z1, 0.85, 0.06, 0);
+      ob.flush();
+    }
+    // 남쪽 끝 반아치 + 남단 리브
+    {
+      const ob = occluderBatch(ctx, 'archSouth', 'arch');
+      for (const cx of [-CX, CX]) addPointedArch(ob.batch, 'dressed', cx, 4.92, CZ[0], cx, 5.4, 10.15, 0.9, 0.1, 0.14);
+      addPointedArch(ob.batch, 'dressed', -CX, 4.92, 10.1, CX, 4.92, 10.1, 1.5, 0.1, 0.14);
+      ob.flush();
+    }
+    // 북쪽 게이트 쪽 아치 + CZ[3] 가로 아치
+    {
+      const ob = occluderBatch(ctx, 'archNorth', 'arch');
+      for (const cx of [-CX, CX]) addPointedArch(ob.batch, 'dressed', cx, 4.92, CZ[3], cx, 5.4, -8.0, 1.0, 0.1, 0.14);
+      addPointedArch(ob.batch, 'dressed', -CX, 4.92, CZ[3], CX, 4.92, CZ[3], 1.66, 0.1, 0.16);
+      addPointedArch(ob.batch, 'dressedDark', -CX, 4.9, CZ[3], -N.maxX + 0.1, AISLE_H - 0.05, CZ[3], 0.72, 0.07, 0);
+      addPointedArch(ob.batch, 'dressedDark', CX, 4.9, CZ[3], N.maxX - 0.1, AISLE_H - 0.05, CZ[3], 0.72, 0.07, 0);
+      addPointedArch(ob.batch, 'dressedDark', -CX, 4.95, CZ[3], 0, NAVE_H - 0.12, CZ[3], 0.85, 0.06, 0);
+      addPointedArch(ob.batch, 'dressedDark', CX, 4.95, CZ[3], 0, NAVE_H - 0.12, CZ[3], 0.85, 0.06, 0);
+      ob.flush();
+    }
   }
-  // 가로(회랑 횡단) 아치 — 각 기둥쌍 위로 첨두 아치
-  for (const cz of CZ) {
-    addPointedArch(pb, 'dressed', -CX, 4.92, cz, CX, 4.92, cz, 1.66, 0.1, 0.16);
-    // 벽 쪽 보조 리브 (회랑 ↔ 측랑 벽 수직 리브)
-    addPointedArch(pb, 'dressedDark', -CX, 4.9, cz, -N.maxX + 0.1, AISLE_H - 0.05, cz, 0.72, 0.07, 0);
-    addPointedArch(pb, 'dressedDark', CX, 4.9, cz, N.maxX - 0.1, AISLE_H - 0.05, cz, 0.72, 0.07, 0);
-    // 종선 리브(천장 능선까지)
-    addPointedArch(pb, 'dressedDark', -CX, 4.95, cz, 0, NAVE_H - 0.12, cz, 0.85, 0.06, 0);
-    addPointedArch(pb, 'dressedDark', CX, 4.95, cz, 0, NAVE_H - 0.12, cz, 0.85, 0.06, 0);
-  }
-  // 회랑 능선 들보 + 남북 끝 리브
+  // 회랑 능선 들보
   addBeamBetween(pb, 'dressedDark', 0, NAVE_H - 0.18, -8.5, 0, NAVE_H - 0.18, 10.1, 0.26, 0.28);
-  addPointedArch(pb, 'dressed', -CX, 4.92, 10.1, CX, 4.92, 10.1, 1.5, 0.1, 0.14);
 
   /* ── 외벽 부벽(필라스터) + 벽면 블라인드 아치 ── */
   for (const wx of [-N.maxX + 0.22, N.maxX - 0.22]) {
@@ -2671,14 +3235,7 @@ function buildForgottenCrypt(ctx) {
     pb.add('dressedPale', bevelBoxGeo(1.85, 0.42, 0.32, 0.05, 2), m4(0, ay + 2.75, -13.73, -0.04, 0, 0));
     pb.add('dressed', torusGeo(0.36, 0.06, 6, 22), m4(0, ay + 2.75, -13.7, 0, 0, 0));
     addCandles(ctx, pb, 0, ay + 0.52, -13.72, 5, 0.3);
-    // 보스 고리
-    const ringMat = ctx.extraMat('bossRing', { color: 0x2a0c08, emissive: 0xff4a26, emissiveIntensity: 1.0, roughness: 0.6, transparent: true, opacity: 0.72, side: THREE_NS.DoubleSide });
-    const ringGeo = new THREE_NS.RingGeometry(1.62, 1.9, 44); ringGeo.rotateX(-Math.PI / 2);
-    const ring = new THREE_NS.Mesh(ringGeo, ringMat);
-    ring.position.set(0, heightCrypt(0, -11.4) + 0.06, -11.4); ring.name = 'BossMarkerRing';
-    groups.fx.add(ring);
-    ctx.updaters.push((dt, t) => { ringMat.emissiveIntensity = 0.8 + 0.35 * Math.sin(t * 1.9); ringMat.opacity = 0.58 + 0.18 * Math.sin(t * 1.9); });
-    ctx.bossMarkers.push(ringMat);
+    // (v2 — 보스 고리는 대성소 보스 홀 C5 로 이동)
   }
 
   /* ── 흔들리는 벽 횃불 — 기둥·외벽·게이트·전실 10개 ── */
@@ -2694,7 +3251,7 @@ function buildForgottenCrypt(ctx) {
   addTorch(ctx, wq(8.32, -2.8), 8.32, 2.55, -2.8, -Math.PI / 2, { light: false });
   addTorch(ctx, wq(-3.14, 11.8), -3.14, 2.5, 11.8, Math.PI / 2, { light: false });
   addTorch(ctx, wq(3.14, 11.8), 3.14, 2.5, 11.8, -Math.PI / 2, { light: false });
-  addTorch(ctx, pb, -2.86, 2.7, -7.68, 0.5, { light: true, intensity: 11, distance: 11 });
+  addTorch(ctx, pb, -2.86, 2.7, -7.68, 0.5, { light: false });
   addTorch(ctx, pb, 2.86, 2.7, -7.68, -0.5, { light: false });
   // 아프스 벽 횃불 2 (제단 양옆, 푸른 달빛과 대비되는 호박빛)
   addTorch(ctx, roofBatch, -4.4, 2.6, -10.6, 1.15, { light: false });
@@ -2752,19 +3309,146 @@ function buildForgottenCrypt(ctx) {
     wq(x, z).add('blockDamp', g, m4(x - side * 0.02, 0.5 + rng() * 0.8, z, 0, side > 0 ? -Math.PI / 2 : Math.PI / 2, 0));
   }
 
+  /* ══════════════ v2 확장 구역 — 숨은 납골당 · 숏컷 문 · 철창 레버 · 보스 전실 · 대성소 보스 홀 ══════════════ */
+  // 1) 숨은 납골당 H — 보물상자 · 열린 석관 · 촛불 · 숏컷 레버
+  {
+    addTreasureChest(ctx, pb, -14.4, 0, 5.8, 2.0);
+    addSarcophagus(ctx, pb, -14.8, 4.1, 0.3, { open: true });
+    addCandles(ctx, pb, -12.4, 0, 5.9, 5, 0.26);
+    addCandles(ctx, pb, -14.5, 0, 7.1, 4, 0.22);
+    addSkull(pb, -12.6, 0, 6.8, 0.95, 1.3);
+    addLongBone(pb, -13.4, 0, 7.2, 0.55, 0.8, 0.05);
+    addLever(ctx, 'shortcutLever', -12.2, 0, 5.2, 0.15);
+    addTorch(ctx, pb, -15.7, 2.1, 6.4, 2.3, { light: false });
+    const hg = new THREE_NS.PlaneGeometry(1.2, 2.6, 1, 4);
+    pb.add('banner', hg, m4(-15.2, 2.7, 5.4, 0, 2.2, 0.02));
+  }
+  // 2) 숏컷 문 (H ↔ 회랑 서쪽 측랑)
+  addShortcutDoor(ctx, { id: 'shortcutDoor', hx: CRYPT.shortcutDoor.hx, hz: CRYPT.shortcutDoor.hz, yaw: CRYPT.shortcutDoor.yaw, width: CRYPT.shortcutDoor.width, height: CRYPT.shortcutDoor.height, y: 0 });
+  // 3) 북쪽 철창 게이트 + 레버 (제단 휴식 홀 → 보스 전실)
+  addIronGate(ctx, { id: 'ironGate', x: CRYPT.gate.x, z: CRYPT.gate.z, y: 0, yaw: CRYPT.gate.yaw, width: CRYPT.gate.width, height: CRYPT.gate.height });
+  addLever(ctx, 'gateLever', -2.8, 0, -15.6, 0.5);
+  // 4) 보스 전실 C4 — 고딕 기둥 2 + 아치 + 촛불 · 횃불
+  {
+    for (const [cx2, cz2, id2] of [[-2.9, -22.5, 'colA0'], [2.9, -22.5, 'colA1']]) {
+      const ob = occluderBatch(ctx, id2, 'column'); addGothicColumn(ctx, ob.batch, cx2, cz2, 5.2); ob.flush();
+    }
+    const ob = occluderBatch(ctx, 'archAnte', 'arch');
+    addPointedArch(ob.batch, 'dressed', -2.9, 5.22, -22.5, 2.9, 5.22, -22.5, 1.3, 0.1, 0.16);
+    ob.flush();
+    addTorch(ctx, pb, -3.4, 2.7, -19.5, 0.9, { light: false });
+    addTorch(ctx, pb, 3.4, 2.7, -19.5, -0.9, { light: false });
+    addCandles(ctx, pb, -1.6, 0, -19.8, 4, 0.22);
+    addCandles(ctx, pb, 1.6, 0, -19.8, 4, 0.22);
+    addSkull(pb, 1.8, 0, -21.2, 0.95, 2.0);
+    addSkull(pb, -2.0, 0, -23.8, 0.9, 4.1);
+    addCandles(ctx, pb, 0, 0, -25.2, 5, 0.3);
+  }
+  // 5) 대성소 보스 홀 C5 — 고딕 기둥 6 + 아치 + 보스 고리 + 거대 제단·석십자 + 달빛 오쿨루스
+  {
+    for (const [cx2, cz2, id2] of [[-5.6, -29.5, 'colH0'], [5.6, -29.5, 'colH1'], [-5.6, -35.0, 'colH2'], [5.6, -35.0, 'colH3'], [-5.6, -40.0, 'colH4'], [5.6, -40.0, 'colH5']]) {
+      const ob = occluderBatch(ctx, id2, 'column'); addGothicColumn(ctx, ob.batch, cx2, cz2, 6.0); ob.flush();
+    }
+    for (const [hzA, hzB, id2] of [[-29.5, -35.0, 'archHall0'], [-35.0, -40.0, 'archHall1']]) {
+      const ob = occluderBatch(ctx, id2, 'arch');
+      addPointedArch(ob.batch, 'dressed', -5.6, 6.02, hzA, 5.6, 6.02, hzA, 1.8, 0.12, 0.2);
+      for (const sx of [-5.6, 5.6]) {
+        addPointedArch(ob.batch, 'dressed', sx, 6.02, hzA, sx, 6.02, hzB, 1.4, 0.12, 0.18);
+        addPointedArch(ob.batch, 'dressedDark', sx, 5.96, hzA, sx, 5.96, hzB, 1.36, 0.075, 0);
+        addPointedArch(ob.batch, 'dressedDark', sx, 6.05, hzA, 0, 8.8, hzA, 0.95, 0.07, 0);
+      }
+      ob.flush();
+    }
+    {
+      const ob = occluderBatch(ctx, 'archHall2', 'arch');
+      addPointedArch(ob.batch, 'dressed', -5.6, 6.02, -40.0, 5.6, 6.02, -40.0, 1.8, 0.12, 0.2);
+      ob.flush();
+    }
+    // 보스 고리
+    const ringMat = ctx.extraMat('bossRing', { color: 0x2a0c08, emissive: 0xff4a26, emissiveIntensity: 1.0, roughness: 0.6, transparent: true, opacity: 0.72, side: THREE_NS.DoubleSide });
+    const ringGeo = new THREE_NS.RingGeometry(1.62, 1.9, 44); ringGeo.rotateX(-Math.PI / 2);
+    const ring = new THREE_NS.Mesh(ringGeo, ringMat);
+    ring.position.set(0, 0.06, -33.5); ring.name = 'BossMarkerRing';
+    groups.fx.add(ring);
+    ctx.updaters.push((dt, t) => { ringMat.emissiveIntensity = 0.8 + 0.35 * Math.sin(t * 1.9); ringMat.opacity = 0.58 + 0.18 * Math.sin(t * 1.9); });
+    ctx.bossMarkers.push(ringMat);
+    // 거대 제단 · 석십자 (포탈 뒤편)
+    pb.add('sarcophagusDark', bevelBoxGeo(3.2, 0.24, 1.4, 0.05, 2), m4(0, 0.12, -42.4));
+    pb.add('sarcophagus', bevelBoxGeo(2.8, 1.0, 1.1, 0.06, 2), m4(0, 0.74, -42.4));
+    pb.add('dressedPale', bevelBoxGeo(2.96, 0.16, 1.24, 0.05, 2), m4(0, 1.3, -42.4));
+    addCandles(ctx, pb, -1.0, 1.36, -42.32, 4, 0.14);
+    addCandles(ctx, pb, 1.02, 1.36, -42.32, 4, 0.14);
+    pb.add('dressedPale', bevelBoxGeo(0.56, 4.2, 0.4, 0.06, 2), m4(0, 2.5, -43.2, -0.04, 0, 0));
+    pb.add('dressedPale', bevelBoxGeo(2.5, 0.52, 0.38, 0.06, 2), m4(0, 3.7, -43.17, -0.04, 0, 0));
+    addCandles(ctx, pb, -3.2, 0, -31.5, 5, 0.28);
+    addCandles(ctx, pb, 3.2, 0, -31.5, 5, 0.28);
+    addCandles(ctx, pb, -7.4, 0, -35.0, 4, 0.24);
+    addCandles(ctx, pb, 7.4, 0, -35.0, 4, 0.24);
+    addTorch(ctx, pb, -8.9, 3.0, -31.0, 1.2, { light: false });
+    addTorch(ctx, pb, 8.9, 3.0, -31.0, -1.2, { light: false });
+    addTorch(ctx, pb, -8.4, 3.0, -38.2, 1.0, { light: false });
+    addTorch(ctx, pb, 8.4, 3.0, -38.2, -1.0, { light: false });
+    addSkull(pb, 2.6, 0, -30.2, 1.05, 1.2);
+    addSkull(pb, -2.4, 0, -37.8, 1.0, 3.8);
+    addLongBone(pb, 1.8, 0, -35.6, 0.6, 0.9, 0.05);
+    addLongBone(pb, -3.4, 0, -33.0, 0.55, 2.1, 0.0);
+    // 달빛 오쿨루스 — 이름을 BossHallSkyDisc 로 둬 기존 밤하늘 원판 2개 계약 유지
+    {
+      const mat = new THREE_NS.MeshBasicMaterial({ map: ctx.T.night, color: 0xffffff, transparent: true, depthWrite: false, blending: THREE_NS.AdditiveBlending, side: THREE_NS.DoubleSide, toneMapped: false });
+      const disc = new THREE_NS.Mesh(new THREE_NS.CircleGeometry(3.0, 24), mat);
+      disc.rotation.x = Math.PI / 2; disc.position.set(0, 9.15, -35.0); disc.name = 'BossHallSkyDisc'; disc.renderOrder = 3;
+      ctx.registry.mats.push(mat); groups.roof.add(disc);
+      const beam3 = makeBeam(1.05, 2.75, 9.0, 0xb4d6ff, 0.42, 7.4);
+      beam3.position.set(0, 9.0, -35.0); groups.roof.add(beam3); ctx.beams.push(beam3);
+      const pool = new THREE_NS.Mesh(new THREE_NS.CircleGeometry(3.0, 26), new THREE_NS.MeshBasicMaterial({ map: ctx.T.glow, color: 0x8fc0ff, transparent: true, opacity: 0.28, blending: THREE_NS.AdditiveBlending, depthWrite: false }));
+      pool.rotation.x = -Math.PI / 2; pool.position.set(0, 0.05, -34.4); pool.renderOrder = 1;
+      ctx.registry.mats.push(pool.material); groups.fx.add(pool);
+      ctx.updaters.push((dt, t) => { pool.material.opacity = 0.28 * (0.82 + 0.18 * Math.sin(t * 0.8)); });
+      groups.fx.add(makeParticles(ctx, 36, [3.0, 6.0, 3.0], 0.07, 0xb8d4ff, [0, 1.2, -34.4], { rise: 0.04, bob: 0.26, life: 6, opacity: 0.5, name: 'MoonDustHall' }));
+    }
+  }
+
   /* ── 마을 복귀 포탈 ── */
   addReturnPortal(ctx, PORTAL.forgotten_crypt.x, PORTAL.forgotten_crypt.y, PORTAL.forgotten_crypt.z, PORTAL.forgotten_crypt.yaw);
 
-  /* ── 지붕(천장·볼트·격자·밤하늘·달빛 빔) 병합 → groups.roof (밖에서 볼 땐 통째로 숨김) ── */
-  roof.flush(groups.roof, M, 'cryptRoof');
-  roofBatch.flush(groups.roof, 'cryptRoofProps');
+  /* ── 지붕(천장·볼트·격자·밤하늘·달빛 빔) 병합 → groups.roof (밖에서 볼 땐 통째로 숨김). 시야 페이드를 위해 재질 클론 ── */
+  roof.flush(groups.roof, M, 'cryptRoof', { cloneMats: true, register: ctx.registry.mats });
+  roofBatch.flush(groups.roof, 'cryptRoofProps', { cloneMats: true, register: ctx.registry.mats });
 
   /* ── 조명 — 묘지 한기 반구광 + 푸른 달빛 ── */
   groups.fx.add(new THREE_NS.HemisphereLight(0xb0c2da, 0x34383f, 1.25));
   const cfill = new THREE_NS.DirectionalLight(0xc2cde0, 0.5); cfill.position.set(8, 14, 18); groups.fx.add(cfill);
   const naveGlow = new THREE_NS.PointLight(0xffe2bc, 34, 24, 1.7); naveGlow.position.set(0, 5.0, 1.8); groups.fx.add(naveGlow);
   const apseGlow = new THREE_NS.PointLight(0xbcd6ff, 44, 20, 1.7); apseGlow.position.set(A.cx, 4.2, A.cz + 0.5); groups.fx.add(apseGlow);
+  // v2 — 대성소 보스 홀 달빛 스포트라이트 + 푸른 홀광 (기존 게이트 횃불 점광을 재배치해 10개 유지)
+  const moon3 = new THREE_NS.SpotLight(0xb6d7ff, 150, 28, 0.72, 0.66, 1.5);
+  moon3.position.set(0, 9.3, -35.0); moon3.target.position.set(0, 0, -34.4);
+  groups.fx.add(moon3); groups.fx.add(moon3.target);
+  const hallGlow = new THREE_NS.PointLight(0xa9c8f2, 30, 24, 1.8); hallGlow.position.set(0, 4.4, -35.0); groups.fx.add(hallGlow);
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   v2 — 레버(철창 게이트·숏컷 문) · 보물상자 기준표
+   ═══════════════════════════════════════════════════════════════════════════ */
+export const LEVERS = Object.freeze({
+  wolf_den: Object.freeze([
+    Object.freeze({ id: 'gateLever', label: '철창 레버', prompt: '녹슨 철창 레버 — 당기면 보스 전실로 통하는 철창이 열린다', opens: 'ironGate', x: -7.0, y: heightWolfDen(-7.0, -11.8), z: -11.8, r: 1.4 }),
+    Object.freeze({ id: 'shortcutLever', label: '숏컷 레버', prompt: '보물방 숏컷 레버 — 당기면 휴식 화로로 통하는 숏컷 문이 열린다', opens: 'shortcutDoor', x: 3.5, y: heightWolfDen(3.5, -6.5), z: -6.5, r: 1.4 })
+  ]),
+  ore_vein: Object.freeze([
+    Object.freeze({ id: 'gateLever', label: '철창 레버', prompt: '녹슨 철창 레버 — 당기면 보스 전실로 통하는 철창이 열린다', opens: 'ironGate', x: 12.0, y: heightOreVein(12.0, -9.4), z: -9.4, r: 1.4 }),
+    Object.freeze({ id: 'shortcutLever', label: '숏컷 레버', prompt: '보물방 숏컷 레버 — 당기면 휴식 화로로 통하는 숏컷 문이 열린다', opens: 'shortcutDoor', x: 2.1, y: heightOreVein(2.1, -13.3), z: -13.3, r: 1.4 })
+  ]),
+  forgotten_crypt: Object.freeze([
+    Object.freeze({ id: 'gateLever', label: '철창 레버', prompt: '대성소 철창 레버 — 당기면 보스 전실로 통하는 철창이 열린다', opens: 'ironGate', x: -2.8, y: 0, z: -15.6, r: 1.4 }),
+    Object.freeze({ id: 'shortcutLever', label: '숏컷 레버', prompt: '납골당 숏컷 레버 — 당기면 열주 회랑으로 통하는 숏컷 문이 열린다', opens: 'shortcutDoor', x: -12.2, y: 0, z: 5.2, r: 1.4 })
+  ])
+});
+export const CHESTS = Object.freeze({
+  wolf_den: Object.freeze([Object.freeze({ id: 'treasureChest', label: '보물상자', prompt: '숨은 보물방의 오래된 참나무 보물상자', x: 6.6, y: heightWolfDen(6.6, -8.1), z: -8.1, r: 1.5, loot: Object.freeze(['고대 늑대 이빨 목걸이', '은화 35', '체력 물약 2']) })]),
+  ore_vein: Object.freeze([Object.freeze({ id: 'treasureChest', label: '보물상자', prompt: '고대 광부의 보물상자 — 푸른 마석과 광석이 가득', x: 4.2, y: heightOreVein(4.2, -15.0), z: -15.0, r: 1.5, loot: Object.freeze(['광부의 마석 램프', '푸른 마석 3', '철광석 4']) })]),
+  forgotten_crypt: Object.freeze([Object.freeze({ id: 'treasureChest', label: '보물상자', prompt: '숨은 납골당의 낡은 성물함', x: -14.4, y: 0, z: 5.8, r: 1.5, loot: Object.freeze(['성직자의 은촛대', '봉랍 2', '고급 치유 물약']) })])
+});
 
 /* ═══════════════════════════════════════════════════════════════════════════
    던전별 상호작용 지점
@@ -2774,19 +3458,29 @@ export const INTERACTABLES = Object.freeze({
     Object.freeze({ id: 'returnPortal', type: 'portal', action: 'return_to_town', label: '마을 복귀 포탈', prompt: PORTAL.wolf_den.prompt, x: PORTAL.wolf_den.x, y: PORTAL.wolf_den.y, z: PORTAL.wolf_den.z, r: 1.6 }),
     Object.freeze({ id: 'boss', type: 'boss', action: 'boss_arena', label: DUNGEON_META.wolf_den.boss.name, prompt: '보스 「잿빛 송곳니」 영역 — 격파 시 「마을 복귀 포탈」 개방', x: SPAWNS.wolf_den.boss.x, y: SPAWNS.wolf_den.boss.y, z: SPAWNS.wolf_den.boss.z, r: 2.4 }),
     Object.freeze({ id: 'skylightShelf', type: 'scenic', action: 'inspect', label: '햇살 드는 바위 턱', prompt: '천장 채광 구멍 아래 이끼 낀 바위 턱 — 뼈와 뿌리 아치', x: 1.9, y: SPAWNS.wolf_den.shelfTop.y, z: -1.0, r: 2.2 }),
-    Object.freeze({ id: 'undergroundStream', type: 'scenic', action: 'inspect', label: '지하 개울', prompt: '동굴 동쪽 벽을 따라 흐르는 차가운 개울', x: 4.9, y: SPAWNS.wolf_den.streamMid.y, z: 1.4, r: 1.8 })
+    Object.freeze({ id: 'undergroundStream', type: 'scenic', action: 'inspect', label: '지하 개울', prompt: '동굴 동쪽 벽을 따라 흐르는 차가운 개울', x: 4.9, y: SPAWNS.wolf_den.streamMid.y, z: 1.4, r: 1.8 }),
+    Object.freeze({ id: 'restBrazier', type: 'scenic', action: 'rest', label: '휴식 화로', prompt: '중간 정예 거점의 삼각대 화로 — 체력을 회복하는 휴식처', x: -6.4, y: heightWolfDen(-6.4, -7.3), z: -7.3, r: 1.8 }),
+    ...LEVERS.wolf_den.map(l => Object.freeze({ id: l.id, type: 'lever', action: 'pull_lever', label: l.label, prompt: l.prompt, x: l.x, y: l.y, z: l.z, r: l.r })),
+    ...CHESTS.wolf_den.map(c => Object.freeze({ id: c.id, type: 'chest', action: 'open_chest', label: c.label, prompt: c.prompt, x: c.x, y: c.y, z: c.z, r: c.r }))
   ]),
   ore_vein: Object.freeze([
     Object.freeze({ id: 'returnPortal', type: 'portal', action: 'return_to_town', label: '마을 복귀 포탈', prompt: PORTAL.ore_vein.prompt, x: PORTAL.ore_vein.x, y: PORTAL.ore_vein.y, z: PORTAL.ore_vein.z, r: 1.6 }),
     Object.freeze({ id: 'boss', type: 'boss', action: 'boss_arena', label: DUNGEON_META.ore_vein.boss.name, prompt: '보스 「녹슨 곡괭이 거인」 영역 — 격파 시 「마을 복귀 포탈」 개방', x: SPAWNS.ore_vein.boss.x, y: SPAWNS.ore_vein.boss.y, z: SPAWNS.ore_vein.boss.z, r: 2.4 }),
     Object.freeze({ id: 'crystalVein', type: 'harvest', action: 'mine', label: '푸른 마석 광맥', prompt: '북쪽 막장 푸른 마석 광맥 — 마석·철광석 채집', x: SPAWNS.ore_vein.crystalWall.x, y: SPAWNS.ore_vein.crystalWall.y, z: SPAWNS.ore_vein.crystalWall.z, r: 2.0 }),
-    Object.freeze({ id: 'minecart', type: 'minecart', action: 'inspect', label: '광차', prompt: '곡선 레일 위 광석을 실은 광차', x: 5.1, y: 0, z: -2.7, r: 1.5 })
+    Object.freeze({ id: 'minecart', type: 'minecart', action: 'inspect', label: '광차', prompt: '곡선 레일 위 광석을 실은 광차', x: 5.1, y: -1.2, z: -2.7, r: 1.5 }),
+    Object.freeze({ id: 'restBrazier', type: 'scenic', action: 'rest', label: '휴식 화로', prompt: '중간 정예 거점의 삼각대 화로 — 체력을 회복하는 휴식처', x: 5.9, y: heightOreVein(5.9, -9.7), z: -9.7, r: 1.8 }),
+    ...LEVERS.ore_vein.map(l => Object.freeze({ id: l.id, type: 'lever', action: 'pull_lever', label: l.label, prompt: l.prompt, x: l.x, y: l.y, z: l.z, r: l.r })),
+    ...CHESTS.ore_vein.map(c => Object.freeze({ id: c.id, type: 'chest', action: 'open_chest', label: c.label, prompt: c.prompt, x: c.x, y: c.y, z: c.z, r: c.r }))
   ]),
   forgotten_crypt: Object.freeze([
     Object.freeze({ id: 'returnPortal', type: 'portal', action: 'return_to_town', label: '마을 복귀 포탈', prompt: PORTAL.forgotten_crypt.prompt, x: PORTAL.forgotten_crypt.x, y: PORTAL.forgotten_crypt.y, z: PORTAL.forgotten_crypt.z, r: 1.6 }),
-    Object.freeze({ id: 'boss', type: 'boss', action: 'boss_arena', label: DUNGEON_META.forgotten_crypt.boss.name, prompt: '보스 「묘지의 수호기사」 영역 — 십자 제단 앞 원형 단', x: SPAWNS.forgotten_crypt.boss.x, y: SPAWNS.forgotten_crypt.boss.y, z: SPAWNS.forgotten_crypt.boss.z, r: 2.4 }),
+    Object.freeze({ id: 'boss', type: 'boss', action: 'boss_arena', label: DUNGEON_META.forgotten_crypt.boss.name, prompt: '보스 「묘지의 수호기사」 영역 — 대성소 보스 홀', x: SPAWNS.forgotten_crypt.boss.x, y: SPAWNS.forgotten_crypt.boss.y, z: SPAWNS.forgotten_crypt.boss.z, r: 2.4 }),
     Object.freeze({ id: 'altar', type: 'altar', action: 'inspect', label: '십자 제단', prompt: '달빛이 떨어지는 십자 제단 — 전설 장비·성채 도면', x: SPAWNS.forgotten_crypt.altar.x, y: SPAWNS.forgotten_crypt.altar.y, z: SPAWNS.forgotten_crypt.altar.z, r: 1.9 }),
-    Object.freeze({ id: 'portcullis', type: 'gate', action: 'inspect', label: '철창 게이트', prompt: '반쯤 올라간 철창 게이트(포트컬리스) — 제단 홀로 통하는 아치', x: 0, y: 0, z: CRYPT.gateZ, r: 2.4 })
+    Object.freeze({ id: 'portcullis', type: 'gate', action: 'inspect', label: '철창 게이트', prompt: '반쯤 올라간 철창 게이트(포트컬리스) — 제단 홀로 통하는 아치', x: 0, y: 0, z: CRYPT.gateZ, r: 2.4 }),
+    Object.freeze({ id: 'grandAltar', type: 'altar', action: 'inspect', label: '대성소 제단', prompt: '대성소 보스 홀의 거대 제단과 석십자 — 전설 유품', x: 0, y: 0, z: -42.4, r: 2.2 }),
+    Object.freeze({ id: 'restBrazier', type: 'scenic', action: 'rest', label: '제단 휴식 촛불', prompt: '제단 휴식 홀의 촛불 — 체력을 회복하는 휴식처', x: 0, y: 0, z: -11.4, r: 1.8 }),
+    ...LEVERS.forgotten_crypt.map(l => Object.freeze({ id: l.id, type: 'lever', action: 'pull_lever', label: l.label, prompt: l.prompt, x: l.x, y: l.y, z: l.z, r: l.r })),
+    ...CHESTS.forgotten_crypt.map(c => Object.freeze({ id: c.id, type: 'chest', action: 'open_chest', label: c.label, prompt: c.prompt, x: c.x, y: c.y, z: c.z, r: c.r }))
   ])
 });
 
@@ -2819,16 +3513,18 @@ export function createDungeonScene(a, b, c) {
   const gRoof = new THREE.Group(); gRoof.name = 'Roof';
   const gProps = new THREE.Group(); gProps.name = 'Props';
   const gFx = new THREE.Group(); gFx.name = 'Fx';
-  for (const g of [...gw, gFloor, gRoof, gProps, gFx]) group.add(g);
+  const gOcc = new THREE.Group(); gOcc.name = 'Occluders';
+  for (const g of [...gw, gFloor, gRoof, gProps, gFx, gOcc]) group.add(g);
 
   const ctx = {
     THREE, opts, quality, reducedMotion, seed,
     rng: mulberry32((seed ^ hashSeed('dungeon:' + dungeonId)) >>> 0),
     registry, T, M, group,
-    groups: { w: gw, floor: gFloor, roof: gRoof, props: gProps, fx: gFx },
+    groups: { w: gw, floor: gFloor, roof: gRoof, props: gProps, fx: gFx, occluders: gOcc },
     surfs: [createSurf(), createSurf(), createSurf(), createSurf()],
     batches: { props: createBatch(M), w: gw.map(() => createBatch(M)) },
     flameMats: [], beams: [], flickers: [], updaters: [], bossMarkers: [],
+    occluders: [], gates: [], doors: [], levers: [],
     portal: null,
     extraMat(key, p) {
       const m = new THREE_NS.MeshStandardMaterial(p);
@@ -2844,13 +3540,22 @@ export function createDungeonScene(a, b, c) {
   else if (dungeonId === 'ore_vein') buildOreVein(ctx);
   else buildForgottenCrypt(ctx);
 
-  /* ── 정적 병합 플러시: 사분면 벽 셸/벽부착 소품 → gw[i], 일반 소품 → gProps ── */
-  ctx.surfs.forEach((sf, i) => sf.flush(gw[i], M, 'shellQ' + i));
+  /* ── 정적 병합 플러시: 사분면 벽 셸/벽부착 소품 → gw[i], 일반 소품 → gProps (셸·지붕은 재질 클론으로 시야 페이드 대상) ── */
+  const shellMeshes = [[], [], [], []];
+  ctx.surfs.forEach((sf, i) => { shellMeshes[i] = sf.flush(gw[i], M, 'shellQ' + i, { cloneMats: true, register: registry.mats }); });
   ctx.batches.w.forEach((bt, i) => bt.flush(gw[i], 'wallPropQ' + i));
   ctx.batches.props.flush(gProps, 'props');
+  // 오클루더 등록 — 사분면 벽 셸(벽·돔) + 지붕(천장·볼트). 기둥·아치·게이트·문은 빌더에서 개별 등록됨
+  for (let i = 0; i < 4; i++) registerOccluder(ctx, 'wallQ' + i, 'wall', shellMeshes[i]);
+  {
+    const roofStd = gRoof.children.filter(m => m.isMesh && m.material && m.material.isMeshStandardMaterial && m.name !== 'NightSkyDisc' && m.name !== 'BossHallSkyDisc');
+    if (roofStd.length) registerOccluder(ctx, 'ceiling', 'ceiling', roofStd);
+  }
+  const occluders = ctx.occluders;
+  group.updateMatrixWorld(true);
 
   /* ── 상태 ── */
-  const st = { time: 0, frames: 0, disposed: false, bossDefeated: false, portalActive: false, returnCount: 0, lastReturn: null };
+  const st = { time: 0, frames: 0, disposed: false, bossDefeated: false, portalActive: false, returnCount: 0, lastReturn: null, occluded: [], occludedCount: 0, leversPulled: [], openedChests: [] };
 
   function update(dtRaw, tRaw) {
     if (st.disposed) return;
@@ -2896,6 +3601,148 @@ export function createDungeonScene(a, b, c) {
       const d = dirs[i][0] * dx + dirs[i][1] * dz;
       gw[i].visible = !(d > 0.32);
     }
+  }
+
+  /* ═══════════════════════════════════════════════════════════════════════════
+     v2 — 시야 반투명 페이드(updateOcclusionFade) · 동적 충돌 · 레버/상자
+     ═══════════════════════════════════════════════════════════════════════════ */
+  const FADE_OPACITY = 0.18;
+  const _rc = new THREE_NS.Raycaster();
+  const _rcOrig = new THREE_NS.Vector3(), _rcDir = new THREE_NS.Vector3(), _rcB = new THREE_NS.Vector3();
+  function _meshVisible(m) {
+    let o = m;
+    while (o) { if (o.visible === false) return false; o = o.parent; }
+    return true;
+  }
+  function _segPointDist2(ax, ay, az, bx, by, bz, px, py, pz) {
+    const dx = bx - ax, dy = by - ay, dz = bz - az;
+    const l2 = dx * dx + dy * dy + dz * dz;
+    let t = l2 > 1e-12 ? ((px - ax) * dx + (py - ay) * dy + (pz - az) * dz) / l2 : 0;
+    t = clamp(t, 0, 1);
+    const qx = ax + dx * t, qy = ay + dy * t, qz = az + dz * t;
+    return (px - qx) ** 2 + (py - qy) ** 2 + (pz - qz) ** 2;
+  }
+  function _applyOccluderFade(oc, f) {
+    oc.fade = f;
+    const dw = f > 0.85;
+    for (let i = 0; i < oc.mats.length; i++) {
+      const m = oc.mats[i];
+      m.opacity = f;
+      m.depthWrite = dw;
+    }
+  }
+  /**
+   * updateOcclusionFade(cameraPos, playerPos) — 카메라와 주인공 사이에 걸린 벽·기둥·아치·천장·문을
+   * 레이캐스트로 감지해 스르륵 반투명(opacity 0.18)으로 페이드. 막히지 않으면 원래 불투명으로 복구.
+   */
+  function updateOcclusionFade(cameraPos, playerPos) {
+    if (st.disposed) return { occluded: [], count: 0, opacity: FADE_OPACITY, anyFaded: false, fades: {} };
+    const camOk = cameraPos && Number.isFinite(cameraPos.x) && Number.isFinite(cameraPos.y) && Number.isFinite(cameraPos.z);
+    const plOk = playerPos && Number.isFinite(playerPos.x) && Number.isFinite(playerPos.y) && Number.isFinite(playerPos.z);
+    const hitIds = new Set();
+    if (camOk && plOk) {
+      _rcOrig.set(cameraPos.x, cameraPos.y, cameraPos.z);
+      _rcB.set(playerPos.x, playerPos.y, playerPos.z);
+      _rcDir.subVectors(_rcB, _rcOrig);
+      const dist = _rcDir.length();
+      if (dist > 0.06) {
+        _rcDir.divideScalar(dist);
+        _rc.set(_rcOrig, _rcDir);
+        _rc.near = 0.02;
+        _rc.far = Math.max(0.02, dist - 0.22);
+        for (let i = 0; i < occluders.length; i++) {
+          const oc = occluders[i];
+          if (oc.gateRef && oc.gateRef.open) continue;
+          if (oc.doorRef && oc.doorRef.open) continue;
+          if (oc.sphere) {
+            const d2 = _segPointDist2(_rcOrig.x, _rcOrig.y, _rcOrig.z, _rcB.x, _rcB.y, _rcB.z, oc.sphere.cx, oc.sphere.cy, oc.sphere.cz);
+            const rr = oc.sphere.r + 0.05;
+            if (d2 > rr * rr) continue;
+          }
+          let visible = false;
+          for (let k = 0; k < oc.meshes.length; k++) { if (_meshVisible(oc.meshes[k])) { visible = true; break; } }
+          if (!visible) continue;
+          const hits = _rc.intersectObjects(oc.meshes, false);
+          if (hits && hits.length) hitIds.add(oc.id);
+        }
+      }
+    }
+    const blocked = [];
+    let anyFaded = false;
+    const fades = {};
+    for (let i = 0; i < occluders.length; i++) {
+      const oc = occluders[i];
+      const isBlocked = hitIds.has(oc.id);
+      const target = isBlocked ? FADE_OPACITY : 1;
+      let f = oc.fade + (target - oc.fade) * 0.26;
+      if (Math.abs(f - target) < 0.004) f = target;
+      if (f !== oc.fade) _applyOccluderFade(oc, f);
+      oc.blocked = isBlocked;
+      if (isBlocked) blocked.push(oc.id);
+      if (oc.fade < 0.9) anyFaded = true;
+      fades[oc.id] = +oc.fade.toFixed(3);
+    }
+    st.occluded = blocked; st.occludedCount = blocked.length;
+    return { occluded: blocked, count: blocked.length, opacity: FADE_OPACITY, anyFaded, fades };
+  }
+  function getOcclusionState() {
+    return {
+      ids: occluders.map(o => o.id), kinds: occluders.map(o => o.kind), blocked: st.occluded.slice(),
+      fades: Object.fromEntries(occluders.map(o => [o.id, +o.fade.toFixed(3)])),
+      opacity: FADE_OPACITY, occluderCount: occluders.length
+    };
+  }
+
+  /* ── 동적 충돌 — 철창 게이트·숏컷 문이 열리면 해당 차단원(id) 통과 가능 ── */
+  function _blockerOpen(id) {
+    for (let i = 0; i < ctx.gates.length; i++) if (ctx.gates[i].id === id && ctx.gates[i].open) return true;
+    for (let i = 0; i < ctx.doors.length; i++) if (ctx.doors[i].id === id && ctx.doors[i].open) return true;
+    return false;
+  }
+  function isBlocked(x, z, r = 0, y = 0) {
+    if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(r)) return 'invalid';
+    const C = COLLISION[dungeonId];
+    if (!insideShapes(C.shapes, x, z, r)) return 'bounds';
+    const h = getHeight(x, z, dungeonId);
+    if (dungeonId === 'ore_vein') { if (Math.abs(h - y) > 0.7) return 'slope'; }
+    else if (h - y > 0.62) return 'ledge';
+    const circles = C.circles;
+    for (let i = 0; i < circles.length; i++) {
+      const c = circles[i];
+      const dx = x - c.x, dz = z - c.z;
+      if (dx * dx + dz * dz < (c.r + r) * (c.r + r)) {
+        if (_blockerOpen(c.id)) continue;
+        return c.id;
+      }
+    }
+    return null;
+  }
+
+  function pullLever(id) {
+    if (st.disposed) return { ok: false, reason: 'disposed' };
+    const lv = LEVERS[dungeonId].find(l => l.id === id);
+    if (!lv) return null;
+    const already = st.leversPulled.includes(id);
+    if (!already) st.leversPulled.push(id);
+    const lvObj = ctx.levers.find(l => l.id === id);
+    if (lvObj) lvObj.pulled = true;
+    const gate = ctx.gates.find(g => g.id === lv.opens) || null;
+    const door = ctx.doors.find(d => d.id === lv.opens) || null;
+    if (gate && !gate.open) { gate.open = true; gate.targetLift = 1; }
+    if (door && !door.open) { door.open = true; door.targetAngle = door.maxAngle; }
+    return {
+      ok: true, lever: id, opens: lv.opens, opened: true, already,
+      gateOpen: gate ? gate.open : undefined, doorOpen: door ? door.open : undefined
+    };
+  }
+
+  function openChest(id) {
+    if (st.disposed) return { ok: false, reason: 'disposed' };
+    const ch = CHESTS[dungeonId].find(c => c.id === id);
+    if (!ch) return null;
+    const already = st.openedChests.includes(id);
+    if (!already) st.openedChests.push(id);
+    return { ok: true, chest: id, opened: true, already, loot: ch.loot.slice() };
   }
 
   function emit(name, payload) {
@@ -2955,6 +3802,8 @@ export function createDungeonScene(a, b, c) {
     if (!it) return null;
     if (it.action === 'return_to_town') return returnToTown(payload);
     if (it.action === 'boss_arena') return defeatBoss();
+    if (it.action === 'pull_lever') return pullLever(id);
+    if (it.action === 'open_chest') return openChest(id);
     return { ok: true, id: it.id, type: it.type, label: it.label, action: it.action };
   }
 
@@ -2962,7 +3811,10 @@ export function createDungeonScene(a, b, c) {
     return {
       dungeonId, bossDefeated: st.bossDefeated, portalActive: st.portalActive,
       returnCount: st.returnCount, lastReturn: st.lastReturn,
-      time: st.time, frames: st.frames
+      time: st.time, frames: st.frames,
+      gates: Object.fromEntries(ctx.gates.map(g => [g.id, g.open])),
+      doors: Object.fromEntries(ctx.doors.map(d => [d.id, d.open])),
+      leversPulled: st.leversPulled.slice(), openedChests: st.openedChests.slice(), occluded: st.occluded.slice()
     };
   }
 
@@ -3028,6 +3880,14 @@ export function createDungeonScene(a, b, c) {
     getStats,
     update,
     cullForCamera,
+    updateOcclusionFade,
+    getOcclusionState,
+    isBlocked,
+    pullLever,
+    openChest,
+    gates: ctx.gates,
+    doors: ctx.doors,
+    occluderIds: occluders.map(o => o.id),
     defeatBoss,
     activatePortal,
     returnToTown,
