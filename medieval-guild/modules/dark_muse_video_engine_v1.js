@@ -1,4 +1,8 @@
 // 다크뮤즈 영상엔진 v4.7.0 — 순수 로직 컷신 계획 모듈 (렌더/업로드/본편 배선 없음)
+// v4.7.0 보완 패치(닷 8068973139+8069001038 #759 부분): #776 exact 4.7.0 통합을 깨지 않기 위해
+//   MODULE_VERSION은 4.7.0으로 유지한다(버전 인상 금지). 마이그레이션 행렬/캐시 exact 키/
+//   렌더잡 canonical tuple/기기·배선 증거 바인딩 강화. 권위 증거 없이는 release-ready 금지,
+//   verified/applied/hostEvidenceComplete=false 유지.
 // v4.7.0: 모듈 100% 계약(호스트 전용 3종 계약·증빙 검증 포함, 실제 실행/기기/배선 증거 별도)
 // v4.6.0: 모듈 90% 레이어(렌더잡/프레임검수/자막레이아웃/오디오타임라인/매니페스트/프리로드/폴백/캐시/보안/마이그레이션/커버리지)
 // v4.5.0: 제작 계획 레이어(샷리스트/색보정/라우드니스/포스터/현지화)
@@ -47,6 +51,14 @@ const TEMPLATES=Object.freeze(Object.assign(Object.create(null),{
     hostHook:'opening_trailer'})
 }));
 export const VIDEO_TEMPLATES=TEMPLATES;
+
+// 승인 마스터 실측 길이: 계획 템플릿(durationSec/effectiveDurationSec)과 별개다.
+// 마스터 길이를 템플릿 계획값으로 덮어쓰거나 그 반대로 취급하지 않는다.
+export const APPROVED_MASTERS=Object.freeze([
+  Object.freeze({templateId:'father_flashback',durationSec:20.02,source:'approved-master',
+    planDurationSec:TEMPLATES.father_flashback.durationSec}),
+  Object.freeze({templateId:'goddess_descent',durationSec:13.5,source:'approved-master',
+    planDurationSec:TEMPLATES.goddess_descent.durationSec})]);
 
 // 렌더 후 프레임 검수 체크리스트: 계획 통과가 실제 영상 품질을 보증하지 않음
 export const RENDER_QA=Object.freeze([
@@ -254,8 +266,11 @@ export function validateDeliveryReceipt(input){
   if(!Number.isSafeInteger(s.sizeBytes)||s.sizeBytes<=0||s.sizeBytes>64*1024*1024) return fail('invalid-size');
   return Object.freeze({ok:true,version:MODULE_VERSION,templateId:d.templateId,fileName:s.fileName,
     tier:matched.tier,width:matched.width,height:matched.height,checksum:s.checksum,
-    hostHook:d.hostHook,structureValid:true,verified:false,applied:false,
-    note:'structure only: host must confirm file bytes, checksum and playback'});
+    hostHook:d.hostHook,structureValid:true,structureValidIsNotVerification:true,
+    frameSheetVerified:false,checksumVerifiedAgainstBytes:false,fileHashVerified:false,
+    authoritativeVerificationRequired:true,authoritativeVerifier:'#776',
+    hostEvidenceComplete:false,verified:false,applied:false,
+    note:'structure only: actual frame sheet and file hash require #776 authoritative verification against file bytes'});
 }
 // 모바일 예산 추정 (측정 아님): 비트레이트 상한/프리로드 정책
 export function estimateMobileBudget(input){
@@ -527,9 +542,17 @@ export function planRenderJob(input){
   const seed=Object.hasOwn(s,'seed')?s.seed:20261225;
   if(!Number.isSafeInteger(seed)||seed<0||seed>2147483647) return fail('invalid-seed');
   const jobId='job-'+plan.templateId+'-'+tier+'-'+hash8(plan.templateId+tier+seed+MODULE_VERSION);
+  // 32-bit hash(jobId 접미사)는 표시용 라벨일 뿐 영수증 유일 권위가 아니다.
+  // 권위는 원본 tuple 전체를 담은 canonicalTuple의 정확 일치다.
+  const tupleFields=Object.freeze({moduleId:MODULE_ID,moduleVersion:MODULE_VERSION,
+    templateId:plan.templateId,tier,seed});
+  const canonicalTuple=JSON.stringify([MODULE_ID,MODULE_VERSION,plan.templateId,tier,seed]);
   return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,jobId,tier,seed,
+    tupleFields,canonicalTuple,receiptKey:canonicalTuple,receiptAuthority:'canonicalTuple',
+    jobIdHashBits:32,jobIdIsAuthority:false,
+    collisionPolicy:'32-bit jobId hash is a label only: receipts must match canonicalTuple exactly; a hash collision with a different tuple is a different job and must be rejected, never merged',
     stages:Object.freeze(['prompt','render','subtitle-burn-or-track','audio-mix','encode','frame-check','checksum']),
-    idempotencyKey:jobId,maxAttempts:3,verified:false,applied:false,
+    idempotencyKey:canonicalTuple,maxAttempts:3,hostEvidenceComplete:false,verified:false,applied:false,
     note:'job plan only: no render executed'});
 }
 export function planFrameCheck(input){
@@ -572,8 +595,18 @@ export function validateAssetManifest(input){
   const receipt=validateDeliveryReceipt({templateId:s.templateId,fileName:s.fileName,checksum:s.checksum,
     frameSheet:true,aspect:'21:9',durationSec:s.durationSec,sizeBytes:s.sizeBytes,tier:tier.name,width:s.width,height:s.height});
   if(!receipt.ok) return receipt;
+  // frameSheet:true는 이 함수가 내부에서 자체 주입한 값이다. 따라서 structureValid는
+  // 구조 검사 통과일 뿐 실제 프레임시트/파일 해시 검증이 아니다. 그 권위 검증은
+  // #776이 실제 파일 바이트로 수행하며, 여기서 verified로 승격하지 않는다.
   return Object.freeze({ok:true,version:MODULE_VERSION,templateId:s.templateId,tier:tier.name,
-    structureValid:true,verified:false,applied:false,note:'manifest structure only: bytes unverified'});
+    structureValid:true,structureValidIsNotVerification:true,
+    frameSheetSource:'self-injected-internal',frameSheetVerified:false,
+    checksumVerifiedAgainstBytes:false,fileHashVerified:false,
+    authoritativeVerificationRequired:true,authoritativeVerifier:'#776',
+    authorityVerification:Object.freeze({owner:'#776',frameSheet:'pending-authoritative-verification',
+      fileHash:'pending-authoritative-verification'}),
+    hostEvidenceComplete:false,verified:false,applied:false,
+    note:'manifest structure only: frameSheet was self-injected; actual frame sheet and file hash require #776 authoritative verification'});
 }
 export function planPreload(input){
   const s=snapshotKeys(input,new Set(['templateId','network']),['templateId']); if(!s) return fail('invalid-input');
@@ -598,12 +631,38 @@ export function planIntegrationChecklist(input){
       'persist seen flag atomically','verify checksum','device playback check','DOT review before merge']),
     verified:false,applied:false});
 }
+// 캐시 키: 기존 template+version 키(cacheKey)는 호환 유지. 런타임과 공유하는 exact 키는
+// asset/codec/tier/hash가 전부 주어질 때만 exactCacheKey로 만든다(부분 입력으로 exact 주장 금지).
 export function planCachePolicy(input){
-  const plan=planCutscene(input); if(!plan.ok) return plan;
+  const s=snapshotKeys(input,new Set(['templateId','halo','darkAura','assetId','fileName','codec','tier','assetHash','checksum']),
+    ['templateId']);
+  if(!s) return fail('invalid-input');
+  const plan=planCutscene({templateId:s.templateId,
+    ...(Object.hasOwn(s,'halo')?{halo:s.halo}:{}),
+    ...(Object.hasOwn(s,'darkAura')?{darkAura:s.darkAura}:{})});
+  if(!plan.ok) return plan;
+  const assetId=Object.hasOwn(s,'assetId')?s.assetId:(Object.hasOwn(s,'fileName')?s.fileName:null);
+  const assetHash=Object.hasOwn(s,'assetHash')?s.assetHash:(Object.hasOwn(s,'checksum')?s.checksum:null);
+  if(Object.hasOwn(s,'assetId')&&Object.hasOwn(s,'fileName')&&s.assetId!==s.fileName) return fail('asset-id-mismatch');
+  if(Object.hasOwn(s,'assetHash')&&Object.hasOwn(s,'checksum')&&s.assetHash!==s.checksum) return fail('asset-hash-mismatch');
+  if(assetId!==null&&(typeof assetId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(assetId))) return fail('invalid-asset-id');
+  if(Object.hasOwn(s,'codec')&&(typeof s.codec!=='string'||!/^[a-z0-9][a-z0-9._-]{0,31}$/.test(s.codec))) return fail('invalid-codec');
+  if(Object.hasOwn(s,'tier')&&![...ENCODE_TIERS.map(t=>t.name),'delivery'].includes(s.tier)) return fail('unknown-tier');
+  if(assetHash!==null&&(typeof assetHash!=='string'||!/^[0-9a-f]{32,128}$/.test(assetHash))) return fail('invalid-asset-hash');
+  const parts={moduleVersion:MODULE_VERSION,templateId:plan.templateId,
+    assetId,codec:Object.hasOwn(s,'codec')?s.codec:null,
+    tier:Object.hasOwn(s,'tier')?s.tier:null,assetHash};
+  const missing=Object.freeze(['assetId','codec','tier','assetHash'].filter(k=>parts[k]===null));
+  const exactCacheKey=missing.length===0
+    ?['dark-muse-video',MODULE_VERSION,plan.templateId,parts.assetId,parts.codec,parts.tier,parts.assetHash].join(':')
+    :null;
   return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,
     cacheKey:'dark-muse-video-'+MODULE_VERSION+'-'+plan.templateId,
+    exactCacheKey,runtimeCacheKey:exactCacheKey,exactKeyComplete:missing.length===0,
+    missingExactKeyFields:missing,exactKeyParts:Object.freeze(parts),
     strategy:'cache-first-versioned',maxAgeDays:30,evictOnVersionChange:true,
-    verified:false,applied:false});
+    hostEvidenceComplete:false,verified:false,applied:false,
+    note:'exactCacheKey is null until assetId, codec, tier and assetHash are all supplied'});
 }
 export function planSecurityPolicy(input){
   const plan=planCutscene(input); if(!plan.ok) return plan;
@@ -612,12 +671,23 @@ export function planSecurityPolicy(input){
     csp:"media-src 'self'; img-src 'self' data:",piiAllowed:false,
     verified:false,applied:false});
 }
+// 마이그레이션은 명시적 호환 행렬에 있는 버전만 허용한다. 미래/미지원 버전(예: 4.999.999,
+// 4.7.1)에서 4.7.0으로의 다운그레이드 가능을 주장하지 않는다.
+export const VERSION_MIGRATION_MATRIX=Object.freeze(Object.fromEntries(
+  ['4.3.0','4.3.1','4.3.3','4.3.4','4.4.0','4.4.1','4.5.0','4.6.0','4.7.0']
+    .map(v=>[v,Object.freeze({fromVersion:v,toVersion:MODULE_VERSION,breaking:false,downgrade:false})])));
 export function planVersionMigration(input){
   const s=snapshotKeys(input,new Set(['fromVersion']),['fromVersion']); if(!s) return fail('invalid-input');
-  if(typeof s.fromVersion!=='string'||!/^4\.\d+\.\d+$/.test(s.fromVersion)) return fail('unknown-version');
+  if(typeof s.fromVersion!=='string'||!Object.hasOwn(VERSION_MIGRATION_MATRIX,s.fromVersion))
+    return fail('unsupported-version');
+  const entry=VERSION_MIGRATION_MATRIX[s.fromVersion];
   return Object.freeze({ok:true,version:MODULE_VERSION,fromVersion:s.fromVersion,toVersion:MODULE_VERSION,
-    breaking:false,steps:Object.freeze(['keep seen flags','keep subtitle font contract','re-validate receipts']),
-    verified:false,applied:false});
+    breaking:entry.breaking,downgrade:false,
+    supportedFromVersions:Object.freeze(Object.keys(VERSION_MIGRATION_MATRIX)),
+    steps:Object.freeze(s.fromVersion===MODULE_VERSION
+      ?['no-op: already at '+MODULE_VERSION,'re-validate receipts']
+      :['keep seen flags','keep subtitle font contract','re-validate receipts']),
+    hostEvidenceComplete:false,verified:false,applied:false});
 }
 
 // ---- v4.7.0 호스트 전용 3종 계약 (계약 100%, 실제 증거는 호스트 소유) ----
@@ -633,8 +703,10 @@ export function planActualRenderContract(input){
   const tier=ENCODE_TIERS.find(t=>t.name===job.tier);
   return Object.freeze({ok:true,version:MODULE_VERSION,contractId:'actual-render',templateId:job.templateId,
     jobId:job.jobId,idempotencyKey:job.idempotencyKey,tier:job.tier,
+    canonicalTuple:job.canonicalTuple,receiptKey:job.receiptKey,receiptAuthority:'canonicalTuple',
+    jobIdHashBits:32,jobIdIsAuthority:false,collisionPolicy:job.collisionPolicy,
     hostCallbacks:Object.freeze(['render','encode','checksum','frameSheet','deliver']),
-    requiredEvidence:Object.freeze(['jobId','fileName','checksum','sizeBytes','width','height','durationSec','frameSheet']),
+    requiredEvidence:Object.freeze(['jobId','canonicalTuple','fileName','checksum','sizeBytes','width','height','durationSec','frameSheet']),
     expected:Object.freeze({fileName:tier.fileName,width:tier.width,height:tier.height,
       aspect:plan.aspect,effectiveDurationSec:plan.effectiveDurationSec,subtitleFont:SUBTITLE_FONT.family}),
     timeoutMs:900000,maxAttempts:job.maxAttempts,retryOn:Object.freeze(['transient','timeout']),
@@ -643,12 +715,14 @@ export function planActualRenderContract(input){
     note:'render contract only: host executes and supplies evidence'});
 }
 export function validateRenderEvidence(input){
-  const s=snapshotKeys(input,new Set(['templateId','tier','seed','jobId','fileName','checksum','sizeBytes','width','height','durationSec','frameSheet']),
-    ['templateId','jobId','fileName','checksum','sizeBytes','width','height','durationSec','frameSheet']);
+  const s=snapshotKeys(input,new Set(['templateId','tier','seed','jobId','canonicalTuple','fileName','checksum','sizeBytes','width','height','durationSec','frameSheet']),
+    ['templateId','jobId','canonicalTuple','fileName','checksum','sizeBytes','width','height','durationSec','frameSheet']);
   if(!s) return fail('invalid-input');
   const c=planActualRenderContract({templateId:s.templateId,tier:Object.hasOwn(s,'tier')?s.tier:'mobile',
     ...(Object.hasOwn(s,'seed')?{seed:s.seed}:{})});
   if(!c.ok) return c;
+  // 32-bit jobId 일치만으로는 부족하다: canonicalTuple 정확 일치가 영수증 권위다.
+  if(s.canonicalTuple!==c.canonicalTuple) return fail('canonical-tuple-mismatch');
   if(s.jobId!==c.jobId) return fail('job-mismatch');
   if(s.fileName!==c.expected.fileName) return fail('filename-mismatch');
   if(s.width!==c.expected.width||s.height!==c.expected.height) return fail('resolution-mismatch');
@@ -657,8 +731,12 @@ export function validateRenderEvidence(input){
   if(!Number.isSafeInteger(s.sizeBytes)||s.sizeBytes<=0||s.sizeBytes>200*1024*1024) return fail('size-invalid');
   if(!finite(s.durationSec,c.expected.effectiveDurationSec-1,c.expected.effectiveDurationSec+1)) return fail('duration-mismatch');
   return Object.freeze({ok:true,version:MODULE_VERSION,contractId:'actual-render',templateId:s.templateId,
-    structureValid:true,hostEvidenceComplete:false,verified:false,applied:false,
-    note:'evidence structure only: bytes, frames and rights unverified'});
+    canonicalTuple:c.canonicalTuple,receiptAuthority:'canonicalTuple',jobIdHashBits:32,jobIdIsAuthority:false,
+    structureValid:true,structureValidIsNotVerification:true,
+    frameSheetVerified:false,checksumVerifiedAgainstBytes:false,fileHashVerified:false,
+    authoritativeVerificationRequired:true,authoritativeVerifier:'#776',
+    hostEvidenceComplete:false,verified:false,applied:false,
+    note:'evidence structure only: bytes, frames and rights unverified; actual frame sheet/file hash require #776 authoritative verification'});
 }
 export function planDevicePlaybackContract(input){
   const s=snapshotKeys(input,new Set(['templateId','platform']),['templateId','platform']); if(!s) return fail('invalid-input');
@@ -666,26 +744,62 @@ export function planDevicePlaybackContract(input){
   if(!['ios-safari','android-chrome','desktop'].includes(s.platform)) return fail('unknown-platform');
   return Object.freeze({ok:true,version:MODULE_VERSION,contractId:'device-playback',templateId:plan.templateId,
     platform:s.platform,events:Object.freeze(['play','playing','timeupdate','waiting','stalled','ended','error','visibilitychange','skip','cancel']),
-    requiredEvidence:Object.freeze(['buildSha','device','os','browser','fpsP50','fpsP95','droppedFrames','startupMs','stallCount','completed','subtitleVisible','aspectOk']),
-    budgets:Object.freeze({startupMsMax:3000,stallCountMax:1,droppedFrameRatioMax:0.05}),
+    requiredEvidence:Object.freeze(['attemptId','buildSha','moduleVersion','tier','fileName','assetHash','device','os','browser','measuredDurationSec','fpsP50','fpsP95','droppedFrames','totalFrames','startupMs','stallCount','completed','subtitleVisible','aspectOk']),
+    expectedDurationSec:plan.effectiveDurationSec,
+    budgets:Object.freeze({startupMsMin:1,startupMsMax:3000,stallCountMax:1,droppedFrameRatioMax:0.05,
+      fpsP50Min:24,fpsP95Min:20,frameTimeP95MsMax:50,
+      minMeasuredDurationRatio:0.9,minPresentedFps:20}),
     settleOnce:true,lateCallbackBlocked:true,hostEvidenceComplete:false,verified:false,applied:false,
     note:'device contract only: no device measured by this module'});
 }
+// 기기 증거는 exact 빌드(40-hex)/모듈 버전/asset(tier·파일명·해시)/attempt에 바인딩되고,
+// 측정 구간이 실제 재생 길이를 덮으며 FPS·프레임타임·최소 프레임 수 기준을満た해야 한다.
+// 기준 미달이면 ok:false + withinBudget:false (구조 통과로 예산 통과를 주장 금지).
 export function validateDevicePlaybackEvidence(input){
-  const s=snapshotKeys(input,new Set(['templateId','platform','buildSha','device','os','browser','fpsP50','fpsP95','droppedFrames','totalFrames','startupMs','stallCount','completed','subtitleVisible','aspectOk']),
-    ['templateId','platform','buildSha','device','os','browser','fpsP50','fpsP95','droppedFrames','totalFrames','startupMs','stallCount','completed','subtitleVisible','aspectOk']);
+  const s=snapshotKeys(input,new Set(['templateId','platform','attemptId','buildSha','moduleVersion','tier','fileName','assetHash','device','os','browser','measuredDurationSec','fpsP50','fpsP95','droppedFrames','totalFrames','startupMs','stallCount','completed','subtitleVisible','aspectOk']),
+    ['templateId','platform','attemptId','buildSha','moduleVersion','tier','fileName','assetHash','device','os','browser','measuredDurationSec','fpsP50','fpsP95','droppedFrames','totalFrames','startupMs','stallCount','completed','subtitleVisible','aspectOk']);
   if(!s) return fail('invalid-input');
   const c=planDevicePlaybackContract({templateId:s.templateId,platform:s.platform}); if(!c.ok) return c;
-  if(typeof s.buildSha!=='string'||!/^[0-9a-f]{7,40}$/.test(s.buildSha)) return fail('build-sha-invalid');
+  if(typeof s.attemptId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/.test(s.attemptId)) return fail('attempt-id-invalid');
+  if(typeof s.buildSha!=='string'||!/^[0-9a-f]{40}$/.test(s.buildSha)) return fail('build-sha-invalid');
+  if(s.moduleVersion!==MODULE_VERSION) return fail('module-version-mismatch');
+  const ladder=planEncodeLadder({templateId:s.templateId});
+  const tier=ladder.tiers.find(t=>t.name===s.tier);
+  if(!tier||s.fileName!==tier.fileName) return fail('asset-binding-mismatch');
+  if(typeof s.assetHash!=='string'||!/^[0-9a-f]{64}$/.test(s.assetHash)) return fail('asset-hash-invalid');
   for(const k of ['device','os','browser']) if(typeof s[k]!=='string'||s[k].length===0||s[k].length>80) return fail('evidence-label-invalid');
-  if(!finite(s.fpsP50,1,240)||!finite(s.fpsP95,1,240)||s.fpsP95>s.fpsP50+60) return fail('fps-invalid');
+  if(s.platform==='ios-safari'&&(!/ios/i.test(s.os)||!/safari/i.test(s.browser))) return fail('platform-label-mismatch');
+  if(s.platform==='android-chrome'&&(!/android/i.test(s.os)||!/chrome/i.test(s.browser))) return fail('platform-label-mismatch');
+  if(!finite(s.measuredDurationSec,0.001,3600)) return fail('measured-duration-invalid');
+  if(!finite(s.fpsP50,0.001,240)||!finite(s.fpsP95,0.001,240)||s.fpsP95>s.fpsP50) return fail('fps-invalid');
   if(!Number.isSafeInteger(s.droppedFrames)||!Number.isSafeInteger(s.totalFrames)||s.droppedFrames<0||s.totalFrames<=0||s.droppedFrames>s.totalFrames) return fail('frames-invalid');
   if(!finite(s.startupMs,0,60000)||!Number.isSafeInteger(s.stallCount)||s.stallCount<0||s.stallCount>100) return fail('playback-metrics-invalid');
   for(const k of ['completed','subtitleVisible','aspectOk']) if(typeof s[k]!=='boolean') return fail('playback-flags-invalid');
-  const withinBudget=s.startupMs<=c.budgets.startupMsMax&&s.stallCount<=c.budgets.stallCountMax&&
-    s.droppedFrames/s.totalFrames<=c.budgets.droppedFrameRatioMax&&s.completed&&s.subtitleVisible&&s.aspectOk;
-  return Object.freeze({ok:true,version:MODULE_VERSION,contractId:'device-playback',templateId:s.templateId,
-    platform:s.platform,structureValid:true,withinBudget,hostEvidenceComplete:false,
+  const b=c.budgets,expected=c.expectedDurationSec;
+  const frameTimeP95Ms=1000/s.fpsP95;
+  const minTotalFrames=Math.ceil(s.measuredDurationSec*b.minPresentedFps);
+  const failures=[];
+  if(s.measuredDurationSec<expected*b.minMeasuredDurationRatio) failures.push('measured-duration-too-short');
+  if(s.measuredDurationSec>expected+10) failures.push('measured-duration-too-long');
+  if(s.totalFrames<minTotalFrames) failures.push('total-frames-too-few');
+  if(s.totalFrames>s.measuredDurationSec*240) failures.push('total-frames-inconsistent');
+  if(s.fpsP50<b.fpsP50Min) failures.push('fps-p50-below-min');
+  if(s.fpsP95<b.fpsP95Min||frameTimeP95Ms>b.frameTimeP95MsMax) failures.push('fps-p95-below-min');
+  if(s.startupMs<b.startupMsMin||s.startupMs>b.startupMsMax) failures.push('startup-out-of-budget');
+  if(s.stallCount>b.stallCountMax) failures.push('stall-count-over-budget');
+  if(s.droppedFrames/s.totalFrames>b.droppedFrameRatioMax) failures.push('dropped-frame-ratio-over-budget');
+  if(!s.completed) failures.push('not-completed');
+  if(!s.subtitleVisible) failures.push('subtitle-not-visible');
+  if(!s.aspectOk) failures.push('aspect-not-ok');
+  const withinBudget=failures.length===0;
+  return Object.freeze({ok:withinBudget,...(withinBudget?{}:{reason:'device-budget-not-met'}),
+    version:MODULE_VERSION,contractId:'device-playback',templateId:s.templateId,
+    platform:s.platform,attemptId:s.attemptId,buildSha:s.buildSha,moduleVersion:s.moduleVersion,
+    tier:s.tier,fileName:s.fileName,assetHash:s.assetHash,
+    measuredDurationSec:s.measuredDurationSec,expectedDurationSec:expected,
+    frameTimeP95Ms:Math.round(frameTimeP95Ms*100)/100,minTotalFrames,
+    structureValid:true,structureValidIsNotVerification:true,withinBudget,
+    failures:Object.freeze(failures),hostEvidenceComplete:false,
     verified:false,applied:false,note:'evidence structure only: device authenticity unverified'});
 }
 export function planHostWiringContract(input){
@@ -696,20 +810,65 @@ export function planHostWiringContract(input){
     hostHook:plan.hostHook,moduleVersion:MODULE_VERSION,
     lifecycle:Object.freeze(['bind-trigger','lock-input','mount','play','settle-once','persist-seen-atomically','restore-input','dispose']),
     ownership:Object.freeze({playbackOwners:1,listenerCleanup:true,timerCleanup:true,latePromiseBlocked:true}),
-    requiredEvidence:Object.freeze(['buildSha','hostHook','moduleVersion','triggerCount','settleCount','seenPersisted','inputRestored','cleanupDone']),
+    requiredEvidence:Object.freeze(['attemptId','buildSha','hostHook','moduleVersion','triggerCount','settleCount','seenPersisted','inputRestored','cleanupDone','attemptLedger']),
+    attemptLedgerEntry:Object.freeze(['attemptId','triggerCount','settleCount','finalState','seenPersisted','inputRestored','cleanupDone']),
     hostEvidenceComplete:false,verified:false,applied:false,
     note:'wiring contract only: host connects and supplies evidence'});
 }
+// attempt 원장 스냅샷: descriptor만 읽는다(Proxy get trap/TOCTOU 차단, 큐 seen과 같은 방식).
+function snapshotAttemptLedger(ledger){
+  try{
+    if(!Array.isArray(ledger)) return null;
+    const d=Object.getOwnPropertyDescriptors(ledger),lenDesc=d.length;
+    if(!lenDesc||!('value' in lenDesc)||!Number.isSafeInteger(lenDesc.value)
+      ||lenDesc.value<1||lenDesc.value>16) return null;
+    const len=lenDesc.value,keys=Reflect.ownKeys(d);
+    if(keys.length!==len+1) return null;
+    const allowed=new Set(['attemptId','triggerCount','settleCount','finalState','seenPersisted','inputRestored','cleanupDone']);
+    const out=[];
+    for(let i=0;i<len;i++){
+      const desc=d[String(i)];
+      if(!desc||!('value' in desc)) return null;
+      const entry=snapshotKeys(desc.value,allowed,[...allowed]);
+      if(!entry) return null;
+      out.push(entry);
+    }
+    for(const k of keys){ if(k!=='length'&&!(typeof k==='string'&&/^(0|[1-9]\d*)$/.test(k)&&Number(k)<len)) return null; }
+    return out;
+  }catch{ return null; }
+}
+// 배선 증거는 attempt 단위 원장과 대조한다: 각 attempt trigger/settle 1:1, 합계가
+// 원장 합과 일치, 해당 attempt가 disposed 상태로 정리 완료여야 한다.
+// triggerCount=999/settleCount=1 같은 합계만으로는 통과할 수 없다.
 export function validateHostWiringEvidence(input){
-  const s=snapshotKeys(input,new Set(['templateId','buildSha','hostHook','moduleVersion','triggerCount','settleCount','seenPersisted','inputRestored','cleanupDone']),
-    ['templateId','buildSha','hostHook','moduleVersion','triggerCount','settleCount','seenPersisted','inputRestored','cleanupDone']);
+  const s=snapshotKeys(input,new Set(['templateId','attemptId','buildSha','hostHook','moduleVersion','triggerCount','settleCount','seenPersisted','inputRestored','cleanupDone','attemptLedger']),
+    ['templateId','attemptId','buildSha','hostHook','moduleVersion','triggerCount','settleCount','seenPersisted','inputRestored','cleanupDone','attemptLedger']);
   if(!s) return fail('invalid-input');
   const c=planHostWiringContract({templateId:s.templateId,hostHook:s.hostHook}); if(!c.ok) return c;
-  if(typeof s.buildSha!=='string'||!/^[0-9a-f]{7,40}$/.test(s.buildSha)) return fail('build-sha-invalid');
+  if(typeof s.attemptId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/.test(s.attemptId)) return fail('attempt-id-invalid');
+  if(typeof s.buildSha!=='string'||!/^[0-9a-f]{40}$/.test(s.buildSha)) return fail('build-sha-invalid');
   if(s.moduleVersion!==MODULE_VERSION) return fail('module-version-mismatch');
-  if(!Number.isSafeInteger(s.triggerCount)||!Number.isSafeInteger(s.settleCount)||s.triggerCount<1||s.settleCount!==1) return fail('settle-count-invalid');
   for(const k of ['seenPersisted','inputRestored','cleanupDone']) if(s[k]!==true) return fail('wiring-evidence-incomplete');
+  const ledger=snapshotAttemptLedger(s.attemptLedger);
+  if(!ledger) return fail('attempt-ledger-invalid');
+  const ids=new Set();
+  let triggerSum=0,settleSum=0,current=null;
+  for(const e of ledger){
+    if(typeof e.attemptId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/.test(e.attemptId)) return fail('attempt-ledger-invalid');
+    if(ids.has(e.attemptId)) return fail('attempt-ledger-duplicate');
+    ids.add(e.attemptId);
+    if(e.triggerCount!==1||e.settleCount!==1) return fail('attempt-trigger-settle-not-1-to-1');
+    if(e.finalState!=='disposed') return fail('attempt-not-disposed');
+    for(const k of ['seenPersisted','inputRestored','cleanupDone']) if(e[k]!==true) return fail('attempt-cleanup-incomplete');
+    triggerSum+=e.triggerCount; settleSum+=e.settleCount;
+    if(e.attemptId===s.attemptId) current=e;
+  }
+  if(!current) return fail('attempt-not-in-ledger');
+  if(s.triggerCount!==triggerSum||s.settleCount!==settleSum||s.triggerCount!==s.settleCount)
+    return fail('trigger-settle-ledger-mismatch');
   return Object.freeze({ok:true,version:MODULE_VERSION,contractId:'host-wiring',templateId:s.templateId,
-    structureValid:true,hostEvidenceComplete:false,verified:false,applied:false,
-    note:'evidence structure only: live wiring unverified'});
+    attemptId:s.attemptId,attemptCount:ledger.length,triggerCount:s.triggerCount,settleCount:s.settleCount,
+    structureValid:true,structureValidIsNotVerification:true,
+    hostEvidenceComplete:false,verified:false,applied:false,
+    note:'evidence structure only: self-reported ledger, live wiring unverified'});
 }

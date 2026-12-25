@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import {planCutscene,planDelivery,buildRenderPrompt,planSubtitleTrack,planAudioMix,planPlayback,validateDeliveryReceipt,estimateMobileBudget,planEncodeLadder,planHostElement,planCutsceneQueue,listTemplates,evaluateReleaseGate,planAccessibility,planErrorRecovery,planTelemetry,checkHostCompat,planShotList,planColorGrade,planLoudness,planPoster,planLocalization,evaluateModuleCoverage,planRenderJob,planFrameCheck,planSubtitleLayout,planAudioTimeline,validateAssetManifest,planPreload,planFallback,planIntegrationChecklist,planCachePolicy,planSecurityPolicy,planVersionMigration,evaluateHostContracts,planActualRenderContract,validateRenderEvidence,planDevicePlaybackContract,validateDevicePlaybackEvidence,planHostWiringContract,validateHostWiringEvidence,HOST_CONTRACTS,MODULE_COVERAGE,RELEASE_GATES,QUEUE_ORDER,ENCODE_TIERS,MAX_FADE_MS,PLAYBACK_CONTRACT,MODULE_VERSION,SUBTITLE_FONT,VIDEO_TEMPLATES,MEDIEVAL_ENVIRONMENT,RENDER_QA} from '../modules/dark_muse_video_engine_v1.js';
+import {planCutscene,planDelivery,buildRenderPrompt,planSubtitleTrack,planAudioMix,planPlayback,validateDeliveryReceipt,estimateMobileBudget,planEncodeLadder,planHostElement,planCutsceneQueue,listTemplates,evaluateReleaseGate,planAccessibility,planErrorRecovery,planTelemetry,checkHostCompat,planShotList,planColorGrade,planLoudness,planPoster,planLocalization,evaluateModuleCoverage,planRenderJob,planFrameCheck,planSubtitleLayout,planAudioTimeline,validateAssetManifest,planPreload,planFallback,planIntegrationChecklist,planCachePolicy,planSecurityPolicy,planVersionMigration,evaluateHostContracts,planActualRenderContract,validateRenderEvidence,planDevicePlaybackContract,validateDevicePlaybackEvidence,planHostWiringContract,validateHostWiringEvidence,HOST_CONTRACTS,MODULE_COVERAGE,RELEASE_GATES,QUEUE_ORDER,ENCODE_TIERS,MAX_FADE_MS,PLAYBACK_CONTRACT,MODULE_VERSION,SUBTITLE_FONT,VIDEO_TEMPLATES,MEDIEVAL_ENVIRONMENT,RENDER_QA,APPROVED_MASTERS,VERSION_MIGRATION_MATRIX,BLOCK_META} from '../modules/dark_muse_video_engine_v1.js';
 let n=0; const t=(c,m)=>{assert(c,m);n++;};
 const bad=(input,m)=>t(planCutscene(input).ok===false,m);
 t(MODULE_VERSION==='4.7.0','version');
@@ -263,23 +263,94 @@ const hc=evaluateHostContracts();
 t(hc.contractPercent===100&&hc.contracts.length===3&&hc.verified===false,'host contracts 100');
 const rc470=planActualRenderContract({templateId:'goddess_descent'});
 t(rc470.ok&&rc470.selfVerifyAllowed===false&&rc470.hostEvidenceComplete===false,'render contract');
-const rev={templateId:'goddess_descent',jobId:rc470.jobId,fileName:rc470.expected.fileName,checksum:'c'.repeat(64),sizeBytes:5000000,width:rc470.expected.width,height:rc470.expected.height,durationSec:rc470.expected.effectiveDurationSec,frameSheet:true};
+const rev={templateId:'goddess_descent',jobId:rc470.jobId,canonicalTuple:rc470.canonicalTuple,fileName:rc470.expected.fileName,checksum:'c'.repeat(64),sizeBytes:5000000,width:rc470.expected.width,height:rc470.expected.height,durationSec:rc470.expected.effectiveDurationSec,frameSheet:true};
 t(validateRenderEvidence(rev).structureValid===true&&validateRenderEvidence(rev).verified===false,'render evidence structure');
 t(validateRenderEvidence({...rev,jobId:'job-fake'}).ok===false,'render evidence job mismatch');
 t(validateRenderEvidence({...rev,frameSheet:false}).ok===false,'render evidence framesheet');
 const dc=planDevicePlaybackContract({templateId:'goddess_descent',platform:'ios-safari'});
 t(dc.ok&&dc.settleOnce===true&&dc.verified===false,'device contract');
 t(planDevicePlaybackContract({templateId:'goddess_descent',platform:'constructor'}).ok===false,'device platform proto');
-const dev={templateId:'goddess_descent',platform:'ios-safari',buildSha:'497a93d',device:'iPhone',os:'iOS',browser:'Safari',fpsP50:60,fpsP95:58,droppedFrames:2,totalFrames:960,startupMs:800,stallCount:0,completed:true,subtitleVisible:true,aspectOk:true};
+const dev={templateId:'goddess_descent',platform:'ios-safari',attemptId:'attempt-dev-0001',buildSha:'497a93d'.padEnd(40,'0'),moduleVersion:MODULE_VERSION,tier:'mobile',fileName:el.tiers[0].fileName,assetHash:'d'.repeat(64),device:'iPhone',os:'iOS',browser:'Safari',measuredDurationSec:16,fpsP50:60,fpsP95:58,droppedFrames:2,totalFrames:960,startupMs:800,stallCount:0,completed:true,subtitleVisible:true,aspectOk:true};
 t(validateDevicePlaybackEvidence(dev).withinBudget===true&&validateDevicePlaybackEvidence(dev).verified===false,'device evidence structure');
 t(validateDevicePlaybackEvidence({...dev,droppedFrames:999}).ok===false,'device evidence frames');
 const wc=planHostWiringContract({templateId:'father_flashback'});
 t(wc.ok&&wc.hostHook==='act1_cottage_chest_flashback'&&wc.ownership.playbackOwners===1,'wiring contract');
 t(planHostWiringContract({templateId:'father_flashback',hostHook:'wrong'}).ok===false,'wiring hook mismatch');
-const wev={templateId:'father_flashback',buildSha:'497a93d',hostHook:wc.hostHook,moduleVersion:MODULE_VERSION,triggerCount:1,settleCount:1,seenPersisted:true,inputRestored:true,cleanupDone:true};
+const wevEntry={attemptId:'attempt-wire-0001',triggerCount:1,settleCount:1,finalState:'disposed',seenPersisted:true,inputRestored:true,cleanupDone:true};
+const wev={templateId:'father_flashback',attemptId:wevEntry.attemptId,buildSha:'497a93d'.padEnd(40,'0'),hostHook:wc.hostHook,moduleVersion:MODULE_VERSION,triggerCount:1,settleCount:1,seenPersisted:true,inputRestored:true,cleanupDone:true,attemptLedger:[wevEntry]};
 t(validateHostWiringEvidence(wev).structureValid===true&&validateHostWiringEvidence(wev).applied===false,'wiring evidence structure');
 t(validateHostWiringEvidence({...wev,settleCount:2}).ok===false,'wiring settle once');
 const evilDc={}; Object.defineProperty(evilDc,'templateId',{get(){throw new Error('x');}});
 t(planDevicePlaybackContract(evilDc).ok===false,'device getter blocked');
 t([rc470,dc,wc].every(x=>x.verified===false&&x.applied===false&&x.hostEvidenceComplete===false),'v470 not verified');
+// ---- v4.7.0 보완 패치 회귀 (닷 8068973139+8069001038 #759, 버전 4.7.0 exact 유지) ----
+t(MODULE_VERSION==='4.7.0'&&BLOCK_META.version==='4.7.0','#776 exact 4.7.0 kept');
+// 1) 마이그레이션 행렬: 미래/미지원 거부, 명시 버전만 허용
+for(const v of ['4.999.999','4.7.1','4.8.0','4.6.1','4.2.0','5.0.0','4.7','v4.6.0'])
+  t(planVersionMigration({fromVersion:v}).ok===false,'migration rejects '+v);
+for(const v of Object.keys(VERSION_MIGRATION_MATRIX)){
+  const m=planVersionMigration({fromVersion:v});
+  t(m.ok&&m.toVersion==='4.7.0'&&m.breaking===false&&m.downgrade===false,'migration allows '+v);
+}
+// 2) 매니페스트: 자체 주입 frameSheet, structureValid != 실제 검증, #776 권위 분리
+const man2=validateAssetManifest(man);
+t(man2.ok&&man2.structureValid===true&&man2.structureValidIsNotVerification===true,'manifest structure only');
+t(man2.frameSheetSource==='self-injected-internal'&&man2.frameSheetVerified===false,'manifest framesheet self-injected');
+t(man2.fileHashVerified===false&&man2.checksumVerifiedAgainstBytes===false,'manifest hash unverified');
+t(man2.authoritativeVerificationRequired===true&&man2.authoritativeVerifier==='#776','manifest authority #776');
+t(man2.verified===false&&man2.applied===false&&man2.hostEvidenceComplete===false,'manifest not verified');
+// 3) 캐시 exact 키: 기존 호출 호환 + exact 입력 시 runtime 키, 부분 입력은 exact 주장 금지
+const cacheLegacy=planCachePolicy({templateId:'goddess_descent'});
+t(cacheLegacy.ok&&cacheLegacy.cacheKey==='dark-muse-video-4.7.0-goddess_descent','cache legacy key');
+t(cacheLegacy.exactCacheKey===null&&cacheLegacy.exactKeyComplete===false&&cacheLegacy.missingExactKeyFields.length===4,'cache exact incomplete');
+const cacheExact=planCachePolicy({templateId:'goddess_descent',assetId:el.tiers[0].fileName,codec:'h264',tier:'mobile',assetHash:'e'.repeat(64)});
+t(cacheExact.ok&&cacheExact.exactKeyComplete===true&&cacheExact.exactCacheKey===cacheExact.runtimeCacheKey,'cache exact key');
+t(cacheExact.exactCacheKey.includes(el.tiers[0].fileName)&&cacheExact.exactCacheKey.includes('h264')&&cacheExact.exactCacheKey.includes('mobile')&&cacheExact.exactCacheKey.includes('e'.repeat(64)),'cache exact parts');
+t(cacheExact.exactKeyParts.assetHash==='e'.repeat(64)&&cacheExact.cacheKey===cacheLegacy.cacheKey,'cache exact keeps legacy');
+t(planCachePolicy({templateId:'goddess_descent',fileName:el.tiers[0].fileName,codec:'h264',tier:'mobile',checksum:'e'.repeat(64)}).exactCacheKey===cacheExact.exactCacheKey,'cache exact aliases');
+t(planCachePolicy({templateId:'goddess_descent',tier:'mobile'}).exactCacheKey===null,'cache partial no exact');
+t(planCachePolicy({templateId:'goddess_descent',assetId:'x.mp4',codec:'h264',tier:'4k',assetHash:'e'.repeat(64)}).ok===false,'cache bad tier');
+t(planCachePolicy({templateId:'goddess_descent',assetId:'x.mp4',codec:'h264',tier:'mobile',assetHash:'xyz'}).ok===false,'cache bad hash');
+// 4) 렌더잡: 32-bit hash는 라벨, canonical tuple이 영수증 권위
+t(job.jobIdHashBits===32&&job.jobIdIsAuthority===false&&job.receiptAuthority==='canonicalTuple','job hash not authority');
+t(job.canonicalTuple===JSON.stringify(['dark_muse_video_engine_v1','4.7.0','goddess_descent','mobile',1]),'job canonical tuple');
+t(job.receiptKey===job.canonicalTuple&&job.idempotencyKey===job.canonicalTuple,'job receipt key tuple');
+t(typeof job.collisionPolicy==='string'&&job.collisionPolicy.includes('different tuple'),'job collision policy');
+t(planRenderJob({templateId:'goddess_descent',tier:'mobile',seed:2}).canonicalTuple!==job.canonicalTuple,'job tuple seed differs');
+const {canonicalTuple:_drop,...revNoTuple}=rev;
+t(validateRenderEvidence(revNoTuple).ok===false,'render evidence tuple required');
+t(validateRenderEvidence({...rev,canonicalTuple:planRenderJob({templateId:'goddess_descent',tier:'mobile',seed:2}).canonicalTuple}).ok===false,'render evidence tuple mismatch');
+// 5) 승인 마스터 20.02/13.5초와 계획 템플릿 분리 유지
+t(APPROVED_MASTERS.length===2&&APPROVED_MASTERS[0].durationSec===20.02&&APPROVED_MASTERS[1].durationSec===13.5,'approved masters');
+t(VIDEO_TEMPLATES.father_flashback.durationSec===20&&VIDEO_TEMPLATES.goddess_descent.durationSec===12,'plan templates unchanged');
+t(APPROVED_MASTERS.every(m2=>m2.durationSec!==m2.planDurationSec&&m2.source==='approved-master'),'masters separate from plan');
+t(f.durationSec===20&&g.durationSec===12&&g.effectiveDurationSec===16,'plan durations separate from masters');
+// 6) 기기 증거 반례: 바인딩 없는 가짜 iOS 1fps/1프레임은 거부, 바인딩 있어도 기준 미달이면 ok/withinBudget false
+const devFake={templateId:'goddess_descent',platform:'ios-safari',buildSha:'497a93d',device:'iPhone',os:'iOS',browser:'Safari',fpsP50:1,fpsP95:1,droppedFrames:0,totalFrames:1,startupMs:0,stallCount:0,completed:true,subtitleVisible:true,aspectOk:true};
+t(validateDevicePlaybackEvidence(devFake).ok===false,'device fake no binding rejected');
+const devLow=validateDevicePlaybackEvidence({...dev,fpsP50:1,fpsP95:1,totalFrames:1,droppedFrames:0,startupMs:0,measuredDurationSec:16});
+t(devLow.ok===false&&devLow.withinBudget===false&&devLow.failures.length>=3,'device low fps/frames/startup not within budget');
+t(validateDevicePlaybackEvidence({...dev,measuredDurationSec:1,totalFrames:60}).ok===false,'device measured too short');
+t(validateDevicePlaybackEvidence({...dev,moduleVersion:'4.7.1'}).ok===false,'device module version binding');
+t(validateDevicePlaybackEvidence({...dev,assetHash:'xyz'}).ok===false,'device asset hash binding');
+t(validateDevicePlaybackEvidence({...dev,fileName:el.tiers[1].fileName}).ok===false,'device asset file binding');
+t(validateDevicePlaybackEvidence({...dev,buildSha:'497a93d'}).ok===false,'device exact build sha');
+t(validateDevicePlaybackEvidence({...dev,os:'Android',browser:'Chrome'}).ok===false,'device platform label binding');
+const devOk=validateDevicePlaybackEvidence(dev);
+t(devOk.ok&&devOk.withinBudget===true&&devOk.attemptId===dev.attemptId&&devOk.verified===false&&devOk.hostEvidenceComplete===false,'device normal passes structure only');
+// 7) 배선 증거 반례: trigger 999/settle 1은 원장 대조로 거부, attempt 1:1 원장만 통과
+const {attemptId:_a,attemptLedger:_l,...wevLegacy}=wev;
+t(validateHostWiringEvidence({...wevLegacy,triggerCount:999,settleCount:1}).ok===false,'wiring 999/1 no ledger rejected');
+t(validateHostWiringEvidence({...wev,triggerCount:999,settleCount:1}).ok===false,'wiring 999/1 ledger mismatch');
+t(validateHostWiringEvidence({...wev,attemptLedger:[{...wevEntry,triggerCount:999}]}).ok===false,'wiring ledger not 1-to-1');
+t(validateHostWiringEvidence({...wev,attemptLedger:[{...wevEntry,attemptId:'attempt-other-01'}]}).ok===false,'wiring attempt not in ledger');
+t(validateHostWiringEvidence({...wev,attemptLedger:[{...wevEntry,finalState:'playing'}]}).ok===false,'wiring not disposed');
+t(validateHostWiringEvidence({...wev,attemptLedger:[{...wevEntry,cleanupDone:false}]}).ok===false,'wiring cleanup incomplete');
+t(validateHostWiringEvidence({...wev,attemptLedger:[wevEntry,wevEntry],triggerCount:2,settleCount:2}).ok===false,'wiring duplicate attempt');
+const wev2Entry={...wevEntry,attemptId:'attempt-wire-0002'};
+t(validateHostWiringEvidence({...wev,attemptLedger:[wevEntry,wev2Entry],triggerCount:2,settleCount:2}).ok===true,'wiring two attempts 1-to-1 each');
+t(validateHostWiringEvidence(wev).ok===true&&validateHostWiringEvidence(wev).hostEvidenceComplete===false,'wiring normal passes structure only');
+// 8) 권위 증거 없이 release-ready 금지
+t(gate.releaseReady===false&&hc.hostEvidenceComplete===false&&cov.hostEvidenceComplete===false,'no release-ready without authority');
+t([man2,cacheExact,job,devOk].every(x=>x.verified===false&&x.applied===false),'patch outputs not verified/applied');
 console.log(`PASS ${n}/${n}`);
