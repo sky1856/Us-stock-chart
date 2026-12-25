@@ -38,7 +38,7 @@ test('MODULE_ID/VERSION/BLOCK_META', () => {
   assert.equal(VERSION, '1.0.0');
   assert.equal(BLOCK_META.slotCount, 15);
   assert.ok(Object.isFrozen(BLOCK_META));
-  assert.equal(KNOWN_CONSTRAINTS.length, 9);
+  assert.equal(KNOWN_CONSTRAINTS.length, 12);
 });
 test('15 slots, unique ids, table valid and frozen', () => {
   assert.equal(SLOT_TABLE.length, 15);
@@ -262,6 +262,103 @@ test('deterministic: same input, identical output', () => {
     getSocketTransform('shoulder_left', rig),
     getSocketTransform('shoulder_left', rig),
   );
+});
+
+// --- DOT counterexamples ---
+test('DOT1 shield far along forearm axis fails (finite segment, not infinite cylinder)', () => {
+  const base = {
+    forearmPosition: [0, 0, 0], forearmQuaternion: [0, 0, 0, 1],
+    shieldQuaternion: [0, 1, 0, 0],
+  };
+  const far = evaluateShieldContact({ ...base, shieldPosition: [0, 9, 0.06] });
+  assert.equal(far.ok, false);
+  assert.equal(far.inBand, false);
+  assert.equal(far.error.code, 'SHIELD_AXIAL_OUT_OF_SEGMENT');
+  assert.ok(far.axialOverlap < 0);
+  assert.ok(far.gap > SHIELD_CONTACT_BAND.maxGap);
+  // Just beyond segment end + shield half-height: still no overlap.
+  const beyond = evaluateShieldContact({ ...base, shieldPosition: [0, 0.30, -0.06] });
+  assert.equal(beyond.ok, false);
+  assert.equal(beyond.error.code, 'SHIELD_AXIAL_OUT_OF_SEGMENT');
+  // Edge barely overlapping (< minAxialOverlap) fails; proper overlap passes.
+  const barely = evaluateShieldContact({ ...base, shieldPosition: [0, 0.28, -0.06] });
+  assert.equal(barely.ok, false);
+  const proper = evaluateShieldContact({ ...base, shieldPosition: [0, 0.10, -0.06] });
+  assert.equal(proper.ok, true);
+  assert.ok(proper.axialOverlap >= SHIELD_CONTACT_BAND.minAxialOverlap);
+  assert.deepEqual(proper.forearmSegment,
+    [-SHIELD_CONTACT_BAND.forearmLength / 2, SHIELD_CONTACT_BAND.forearmLength / 2]);
+  // Explicit longer forearm segment can legitimately contain the shield.
+  const longArm = evaluateShieldContact({
+    ...base, shieldPosition: [0, 0.30, -0.06], forearmLength: 0.8,
+  });
+  assert.equal(longArm.ok, true);
+  // Invalid shape inputs fail closed.
+  for (const badShape of [{ forearmLength: 0 }, { forearmLength: NaN },
+    { shieldHalfHeight: -0.1 }, { shieldHalfWidth: Infinity }]) {
+    assert.equal(evaluateShieldContact(
+      { ...base, shieldPosition: [0, 0, -0.06], ...badShape }).ok, false);
+  }
+});
+test('DOT1b shield tip not parallel to forearm axis fails shape check', () => {
+  // Rotate shield 90 deg around its front axis: front still faces -Z,
+  // but tip points sideways (+X) instead of along forearm +Y.
+  const c = evaluateShieldContact({
+    forearmPosition: [0, 0, 0], forearmQuaternion: [0, 0, 0, 1],
+    shieldPosition: [0, 0, -0.06],
+    // rotZ(90) * rotY(180): front still -Z, tip sideways instead of +Y.
+    shieldQuaternion: [-S, S, 0, 0],
+  });
+  assert.equal(c.ok, false);
+  assert.ok(c.alignment > 0.99);
+  assert.ok(c.tipAlignment < 0.01);
+  assert.equal(c.error.code, 'SHIELD_SHAPE_MISALIGNED');
+});
+test('DOT1c zero penetration is never certified', () => {
+  const rig = IDENTITY_RIG();
+  const shield = getSocketTransform('forearm_left', rig);
+  const c = evaluateShieldContact({
+    forearmPosition: rig.forearm_l.position,
+    forearmQuaternion: rig.forearm_l.quaternion,
+    shieldPosition: shield.position,
+    shieldQuaternion: shield.quaternion,
+  });
+  assert.equal(c.ok, true);
+  assert.equal(c.penetration, 0);
+  assert.equal(c.zeroPenetrationCertified, false);
+  assert.ok(KNOWN_CONSTRAINTS.some((k) => k.includes('zero-penetration-not-certified')));
+  assert.ok(BLOCK_META.shieldContact.includes('NOT certified'));
+});
+test('DOT2 scale array element getter rejected and never invoked (descriptor first)', () => {
+  let invoked = false;
+  const rig = IDENTITY_RIG();
+  const scale = [1, 1, 1];
+  Object.defineProperty(scale, '0', { get() { invoked = true; return 1; } });
+  rig.hand_r = { position: [0, 0, 0], quaternion: [0, 0, 0, 1], scale };
+  const r = getSocketTransform('hand_right', rig);
+  assert.equal(r.ok, false);
+  assert.equal(r.error.code, 'SCALE_FORBIDDEN');
+  assert.equal(invoked, false);
+  // Getter on scale property itself also never invoked.
+  const rig2 = IDENTITY_RIG();
+  rig2.hand_r = { position: [0, 0, 0], quaternion: [0, 0, 0, 1] };
+  Object.defineProperty(rig2.hand_r, 'scale', { get() { invoked = true; return [1, 1, 1]; } });
+  assert.equal(getSocketTransform('hand_right', rig2).ok, false);
+  assert.equal(invoked, false);
+  // Getter inside slot table mirrorOf never invoked by validateSlotTable.
+  const table = SLOT_TABLE.map((entry) => ({ ...entry }));
+  Object.defineProperty(table[2], 'mirrorOf', { get() { invoked = true; return 'shoulder_right'; } });
+  assert.equal(validateSlotTable(table).ok, false);
+  assert.equal(invoked, false);
+});
+test('DOT3 SHIELD_MOUNT #684/#730 difference and fixture requirement are explicit', () => {
+  assert.ok(KNOWN_CONSTRAINTS.some(
+    (k) => k.includes('shield-mount-differs-between-684-and-730')
+      && k.includes('fixture-required')));
+  assert.ok(BLOCK_META.shieldMount.includes('#684'));
+  assert.ok(BLOCK_META.shieldMount.includes('#730'));
+  assert.ok(BLOCK_META.shieldMount.includes('fixture required'));
+  assert.ok(BLOCK_META.shieldMount.includes('not certified'));
 });
 
 console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total`);

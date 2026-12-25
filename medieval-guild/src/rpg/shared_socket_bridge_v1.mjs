@@ -45,7 +45,7 @@ export const EQUIPMENT_AXES = Object.freeze({
 });
 
 export const KNOWN_CONSTRAINTS = Object.freeze([
-  'getter-properties-rejected-never-invoked',
+  'getter-properties-rejected-never-invoked-including-scale-array-elements-descriptor-first',
   'non-finite-numbers-rejected',
   'non-normalized-quaternion-rejected-norm-tolerance-1e-3',
   'determinant-minus-1-scale-and-matrix-input-rejected',
@@ -54,6 +54,17 @@ export const KNOWN_CONSTRAINTS = Object.freeze([
   'left-right-mirror-by-quaternion-never-scale-minus-1',
   'position-range-10m-slot-offset-range-0.5m',
   'frozen-input-accepted-never-mutated-output-deep-frozen',
+  // DOT 반례: forearm is a FINITE segment (default length 0.28 m centred on the
+  // bone origin), not an infinite cylinder; shield shape (half-height/width,
+  // tip parallel to forearm axis, axial span overlap) is checked too.
+  'shield-contact-finite-forearm-segment-and-shield-shape-checked-not-infinite-cylinder',
+  // 관통 0 인증 금지: gap/penetration are centre/shape approximations only.
+  // ok=true must never be read as a certified zero-penetration guarantee.
+  'zero-penetration-not-certified-gap-is-approximation-only',
+  // #684/#730 SHIELD_MOUNT 상이: the two mount definitions differ and no
+  // authoritative fixture was available; a fixture from #684/#730 is required
+  // before integration. This module does not certify mount compatibility.
+  'shield-mount-differs-between-684-and-730-authoritative-fixture-required-before-integration',
 ]);
 
 export const BLOCK_META = Object.freeze({
@@ -68,6 +79,8 @@ export const BLOCK_META = Object.freeze({
   slotCount: 15,
   knownConstraints: KNOWN_CONSTRAINTS,
   dotHold684: 'actual 9 counterexamples unavailable; 9 general counterexamples handled, DOT re-review required',
+  shieldMount: 'SHIELD_MOUNT differs between #684 and #730; authoritative fixture required before integration; mount compatibility not certified',
+  shieldContact: 'finite forearm segment + shield shape proximity approximation; zero penetration is NOT certified',
 });
 
 const SQRT1_2 = Math.SQRT1_2;
@@ -125,6 +138,15 @@ export const SHIELD_CONTACT_BAND = Object.freeze({
   minGap: 0.002, // closer than this counts as not-clear / penetration risk
   maxGap: 0.012, // farther than this is visibly floating
   targetGap: 0.005,
+  // Finite forearm segment along local +Y, centred on the bone origin.
+  forearmLength: 0.28,
+  // Shield shape extents (tip direction / right direction).
+  shieldHalfHeight: 0.15,
+  shieldHalfWidth: 0.11,
+  // Shield axial span must overlap the forearm segment by at least this much.
+  minAxialOverlap: 0.02,
+  // |shield tip . forearm axis| must exceed this (tip parallel to forearm).
+  minTipAlignment: 0.99,
 });
 
 const MAX_BONE_POSITION = 10;
@@ -251,7 +273,8 @@ export function validateSlotTable(table) {
     if (readQuaternion(entry.quaternion) === null) errors.push(`quaternion-invalid:${entry.id}`);
   }
   for (const entry of table) {
-    if (!isPlainObject(entry) || typeof entry.id !== 'string') continue;
+    if (!isPlainObject(entry) || hasAccessorOrSymbolKeys(entry)
+        || typeof entry.id !== 'string') continue;
     if (entry.side === 'center') {
       if (entry.mirrorOf !== null) errors.push(`center-mirrorOf-not-null:${entry.id}`);
     } else {
@@ -305,10 +328,15 @@ export function getSocketTransform(slotId, rig) {
     }
   }
   if ('scale' in bone) {
-    const s = bone.scale;
-    const unit = s === 1
-      || (Array.isArray(s) && s.length === 3 && s[0] === 1 && s[1] === 1 && s[2] === 1
-        && !hasAccessorOrSymbolKeys(s));
+    // Descriptor inspection FIRST: reading s[0] before checking descriptors
+    // would invoke a getter defined on a scale array element (DOT 반례).
+    const scaleDesc = Object.getOwnPropertyDescriptor(bone, 'scale');
+    const s = scaleDesc && 'value' in scaleDesc ? scaleDesc.value : undefined;
+    let unit = s === 1;
+    if (!unit && Array.isArray(s) && s.length === 3 && !hasAccessorOrSymbolKeys(s)) {
+      const elements = [0, 1, 2].map((i) => Object.getOwnPropertyDescriptor(s, i));
+      unit = elements.every((d) => d && 'value' in d && d.value === 1);
+    }
     if (!unit) {
       return fail(slotId, 'SCALE_FORBIDDEN', 'scale must be exactly 1; mirror scale -1 (determinant -1) is forbidden');
     }
@@ -351,17 +379,27 @@ export function getSocketTransform(slotId, rig) {
 
 // evaluateShieldContact({ forearmPosition, forearmQuaternion,
 //                         shieldPosition, shieldQuaternion,
-//                         forearmRadius?, shieldHalfThickness? })
-// Forearm is a cylinder around its local +Y axis. The shield centre is moved
-// into the forearm frame; gap = radial distance from the axis
-//   - forearmRadius - shieldHalfThickness.
-// penetration = max(0, -gap). ok only when the shield front faces radially
-// outward (alignment > 0.99) and minGap <= gap <= maxGap (close contact band).
+//                         forearmRadius?, shieldHalfThickness?,
+//                         forearmLength?, shieldHalfHeight?, shieldHalfWidth? })
+// Forearm is a FINITE capsule segment along its local +Y axis (length
+// forearmLength, centred on the bone origin) — NOT an infinite cylinder
+// (DOT 반례: shieldPosition [0,9,0.06] must not pass). The shield is a
+// rectangle (half-height along tip, half-width along right, half-thickness
+// along front). Checks: front faces radially outward (alignment > 0.99),
+// tip parallel to forearm axis, shield axial span overlaps the forearm
+// segment by >= minAxialOverlap, and the shape-proximity gap
+//   hypot(radialDistance, axialExcess) - forearmRadius - shieldHalfThickness
+// is within [minGap, maxGap]. gap/penetration are approximations only:
+// zero penetration is NOT certified (zeroPenetrationCertified is always
+// false), and SHIELD_MOUNT compatibility with #684/#730 is NOT certified —
+// an authoritative fixture is required before integration.
 export function evaluateShieldContact(input) {
   const bad = (code, message) => Object.freeze({
     ok: false,
     gap: null,
     penetration: null,
+    penetrationEstimate: null,
+    zeroPenetrationCertified: false,
     inBand: false,
     error: Object.freeze({ code, message }),
   });
@@ -376,12 +414,22 @@ export function evaluateShieldContact(input) {
     ? SHIELD_CONTACT_BAND.forearmRadius : input.forearmRadius;
   const shieldHalfThickness = input.shieldHalfThickness === undefined
     ? SHIELD_CONTACT_BAND.shieldHalfThickness : input.shieldHalfThickness;
+  const forearmLength = input.forearmLength === undefined
+    ? SHIELD_CONTACT_BAND.forearmLength : input.forearmLength;
+  const shieldHalfHeight = input.shieldHalfHeight === undefined
+    ? SHIELD_CONTACT_BAND.shieldHalfHeight : input.shieldHalfHeight;
+  const shieldHalfWidth = input.shieldHalfWidth === undefined
+    ? SHIELD_CONTACT_BAND.shieldHalfWidth : input.shieldHalfWidth;
+  const positiveInRange = (v, max) => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= max;
   if (forearmPosition === null || shieldPosition === null
     || forearmQuaternion === null || shieldQuaternion === null
-    || typeof forearmRadius !== 'number' || !Number.isFinite(forearmRadius) || forearmRadius <= 0 || forearmRadius > 0.5
+    || !positiveInRange(forearmRadius, 0.5)
     || typeof shieldHalfThickness !== 'number' || !Number.isFinite(shieldHalfThickness)
-    || shieldHalfThickness < 0 || shieldHalfThickness > 0.5) {
-    return bad('INPUT_INVALID', 'positions/quaternions/radii must be finite and in range');
+    || shieldHalfThickness < 0 || shieldHalfThickness > 0.5
+    || !positiveInRange(forearmLength, 1)
+    || !positiveInRange(shieldHalfHeight, 0.5)
+    || !positiveInRange(shieldHalfWidth, 0.5)) {
+    return bad('INPUT_INVALID', 'positions/quaternions/radii/shape must be finite and in range');
   }
 
   const delta = [
@@ -398,21 +446,50 @@ export function evaluateShieldContact(input) {
   const frontLocal = quatRotate(inverse, shieldFront);
   const alignment = (frontLocal[0] * local[0] + frontLocal[2] * local[2]) / radialDistance;
 
-  const gap = radialDistance - forearmRadius - shieldHalfThickness;
+  // Shield shape in forearm frame: tip/right axes and axial (Y) span.
+  const tipLocal = quatRotate(inverse, quatRotate(shieldQuaternion, EQUIPMENT_AXES.tip));
+  const rightLocal = quatRotate(inverse, quatRotate(shieldQuaternion, EQUIPMENT_AXES.right));
+  const tipAlignment = Math.abs(tipLocal[1]);
+  const axialHalfExtent = Math.abs(tipLocal[1]) * shieldHalfHeight
+    + Math.abs(rightLocal[1]) * shieldHalfWidth;
+  const shieldAxialSpan = [local[1] - axialHalfExtent, local[1] + axialHalfExtent];
+  const forearmSegment = [-forearmLength / 2, forearmLength / 2];
+  const axialOverlap = Math.min(shieldAxialSpan[1], forearmSegment[1])
+    - Math.max(shieldAxialSpan[0], forearmSegment[0]);
+  const axialExcess = Math.max(0, -axialOverlap);
+
+  const effectiveDistance = Math.hypot(radialDistance, axialExcess);
+  const gap = effectiveDistance - forearmRadius - shieldHalfThickness;
   const penetration = Math.max(0, -gap);
-  const inBand = alignment > 0.99
+  const axialOk = axialOverlap >= SHIELD_CONTACT_BAND.minAxialOverlap;
+  const shapeOk = tipAlignment > SHIELD_CONTACT_BAND.minTipAlignment;
+  const inBand = alignment > 0.99 && axialOk && shapeOk
     && gap >= SHIELD_CONTACT_BAND.minGap
     && gap <= SHIELD_CONTACT_BAND.maxGap;
+  const errorCode = penetration > 0 && axialOk
+    ? 'SHIELD_PENETRATION'
+    : (!axialOk ? 'SHIELD_AXIAL_OUT_OF_SEGMENT'
+      : (!shapeOk ? 'SHIELD_SHAPE_MISALIGNED' : 'SHIELD_OUT_OF_BAND'));
   return Object.freeze({
     ok: inBand && penetration === 0,
     gap,
+    // Approximation only — 관통 0 인증 금지: never certified.
     penetration,
+    penetrationEstimate: penetration,
+    zeroPenetrationCertified: false,
     inBand,
     alignment,
+    tipAlignment,
     radialDistance,
+    axialPosition: local[1],
+    axialOverlap,
+    forearmSegment: Object.freeze(forearmSegment),
+    shieldAxialSpan: Object.freeze(shieldAxialSpan),
     error: inBand ? null : Object.freeze({
-      code: penetration > 0 ? 'SHIELD_PENETRATION' : 'SHIELD_OUT_OF_BAND',
-      message: `gap ${gap} m outside band [${SHIELD_CONTACT_BAND.minGap}, ${SHIELD_CONTACT_BAND.maxGap}] or misaligned`,
+      code: errorCode,
+      message: `gap ${gap} m, axialOverlap ${axialOverlap} m, tipAlignment ${tipAlignment}; `
+        + `band [${SHIELD_CONTACT_BAND.minGap}, ${SHIELD_CONTACT_BAND.maxGap}], `
+        + `minAxialOverlap ${SHIELD_CONTACT_BAND.minAxialOverlap}`,
     }),
   });
 }
