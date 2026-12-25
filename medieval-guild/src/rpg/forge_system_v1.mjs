@@ -8,11 +8,37 @@
 // reuse all return { ok: false, code, message, state } where `state` is an
 // unchanged clone of the caller's state (or null when the state itself is
 // invalid). Inputs are never mutated.
+//
+// Ledger contract (v1.1.0, state version 2; DOT HOLD fix):
+// - itemId is exactly `item_<craftId>`, so distinct craftIds always yield
+//   distinct item UIDs (no hash collision). Hash-derived v1 itemIds and
+//   state version 1 are rejected fail-closed: the host must migrate such a
+//   save explicitly instead of this module guessing.
+// - receipts and craftedItems must be 1:1 (same craftIds, unique itemIds),
+//   and every receipt/item field (name, region, chapter, quality, score,
+//   stageScores, materialsConsumed, stats) must match the recipe and the
+//   deterministic recomputation from seed+craftId. Orphan, duplicate, or
+//   forged records make the whole state INVALID_STATE; nothing is paid out.
+// - Atomicity is the host's save contract: persist the returned state
+//   (inventory deduction + receipt + item together) in one save; on save
+//   failure retry with the same craftId. This module alone cannot make a
+//   host save atomic.
+// - Region/chapter access authorization is NOT checked here; the host must
+//   verify the player may use that region's forge before calling craftItem.
 
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const MATERIAL_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 const EVENT_PATTERN = /^event:[a-z][a-z0-9_]{0,79}$/;
+export const FORGE_STATE_VERSION = 2;
+// hidden_events_v1 blueprint id -> forge recipeId (cross-module contract;
+// the same table is pinned in hidden_events_v1, cross-import test after
+// both Drafts land on main).
+export const BLUEPRINT_TO_RECIPE_ID = deepFreeze({
+  shadow_weave_cloak: 'ash_inn_assassin_dagger',
+  quenched_edge: 'mist_monastery_fire_rune_staff',
+  royal_crest_blade: 'bell_tower_rally_shield',
+});
 
 function deepFreeze(value) {
   if (value !== null && typeof value === 'object') {
@@ -41,7 +67,11 @@ export const FORGE_STAGES = deepFreeze([
 
 export const BLOCK_META = deepFreeze({
   id: 'forge_system_v1',
-  version: '1.0.0',
+  version: '1.1.0',
+  stateVersion: FORGE_STATE_VERSION,
+  itemIdScheme: 'item_<craftId>',
+  blueprintToRecipeId: { ...BLUEPRINT_TO_RECIPE_ID },
+  regionAccess: 'host_responsibility',
   name: '지역 대장간 단조 시스템',
   deterministic: true,
   qualities: [...QUALITIES],
@@ -67,6 +97,7 @@ export const RECIPES = deepFreeze([
     chapter: 1,
     hidden: false,
     recipeUnlockedByEvent: null,
+    blueprintId: null,
     materials: { iron: 2, coal: 1, leather: 1 },
     baseStats: { attack: 8, speed: 6 },
     description: '여관 대장간에서 벼린 기본 단검.',
@@ -79,6 +110,7 @@ export const RECIPES = deepFreeze([
     chapter: 1,
     hidden: false,
     recipeUnlockedByEvent: null,
+    blueprintId: null,
     materials: { iron: 4, coal: 2, leather: 2 },
     baseStats: { defense: 10, hp: 12 },
     description: '경비병 표준 흉갑.',
@@ -91,6 +123,7 @@ export const RECIPES = deepFreeze([
     chapter: 1,
     hidden: true,
     recipeUnlockedByEvent: 'event:market_shadow_dealer',
+    blueprintId: 'shadow_weave_cloak',
     materials: { iron: 3, coal: 2, leather: 1, venom_sac: 1 },
     baseStats: { attack: 14, speed: 11, crit: 8 },
     description: '숨은도면으로만 만들 수 있는 암살용 강화단검.',
@@ -104,6 +137,7 @@ export const RECIPES = deepFreeze([
     chapter: 2,
     hidden: false,
     recipeUnlockedByEvent: null,
+    blueprintId: null,
     materials: { iron: 3, silver: 2, holy_water: 1 },
     baseStats: { attack: 11, magic: 6 },
     description: '수도원의 정화 의식을 거친 메이스.',
@@ -116,6 +150,7 @@ export const RECIPES = deepFreeze([
     chapter: 2,
     hidden: false,
     recipeUnlockedByEvent: null,
+    blueprintId: null,
     materials: { cloth: 4, mist_essence: 2, silver: 1 },
     baseStats: { defense: 7, magic: 9, hp: 8 },
     description: '안개 정수를 짜 넣은 수도복.',
@@ -128,6 +163,7 @@ export const RECIPES = deepFreeze([
     chapter: 2,
     hidden: true,
     recipeUnlockedByEvent: 'event:smithy_quench_secret',
+    blueprintId: 'quenched_edge',
     materials: { oak_wood: 2, fire_rune: 1, ruby: 1 },
     baseStats: { magic: 16, attack: 5 },
     description: '숨은도면으로만 만들 수 있는 화력 룬지팡이.',
@@ -141,6 +177,7 @@ export const RECIPES = deepFreeze([
     chapter: 3,
     hidden: false,
     recipeUnlockedByEvent: null,
+    blueprintId: null,
     materials: { steel: 5, iron: 2, coal: 3 },
     baseStats: { attack: 18, speed: 3 },
     description: '고성 대장간의 양손 대검.',
@@ -153,6 +190,7 @@ export const RECIPES = deepFreeze([
     chapter: 3,
     hidden: false,
     recipeUnlockedByEvent: null,
+    blueprintId: null,
     materials: { steel: 6, leather: 2, coal: 3 },
     baseStats: { defense: 16, hp: 18 },
     description: '종탑고성 기사단 판금갑옷.',
@@ -165,6 +203,7 @@ export const RECIPES = deepFreeze([
     chapter: 3,
     hidden: true,
     recipeUnlockedByEvent: 'event:rusted_royal_crest',
+    blueprintId: 'royal_crest_blade',
     materials: { steel: 4, bell_bronze: 2, oak_wood: 2 },
     baseStats: { defense: 14, hp: 14, focus: 10 },
     description: '숨은도면으로만 만들 수 있는 집결의 방패.',
@@ -305,56 +344,101 @@ function validateStats(stats) {
   return true;
 }
 
+function deepEqualPlain(a, b) {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length
+      && a.every((value, index) => deepEqualPlain(value, b[index]));
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const keysA = Object.keys(a);
+    return keysA.length === Object.keys(b).length
+      && keysA.every((key) => Object.prototype.hasOwnProperty.call(b, key)
+        && deepEqualPlain(a[key], b[key]));
+  }
+  return false;
+}
+
+function expectedStats(recipe, craftId, seed, quality) {
+  const variance = (hashString(`${recipe.id}|${craftId}|${seed}`) % 5) - 2;
+  const multiplier = QUALITY_MULTIPLIERS[quality];
+  const stats = {};
+  for (const [key, base] of Object.entries(recipe.baseStats)) {
+    stats[key] = Math.max(1, Math.round(base * multiplier) + variance);
+  }
+  return stats;
+}
+
+function qualityForScore(score) {
+  return score >= 0.92 ? '전설' : score >= 0.78 ? '명품' : score >= 0.58 ? '정교' : '일반';
+}
+
+// Every receipt field must agree with the recipe and with the deterministic
+// recomputation; a forged name/region/chapter/materials/quality/score/stats
+// invalidates the whole state instead of being returned on duplicate replay.
 function validateReceipt(receipt, expectedCraftId) {
   if (!isPlainObject(receipt)) return false;
   const allowed = [
     'craftId', 'recipeId', 'itemId', 'name', 'regionId', 'chapter',
     'quality', 'score', 'stageScores', 'seed', 'materialsConsumed', 'stats',
   ];
-  if (!hasOnlyKeys(receipt, allowed)) return false;
+  if (!hasOnlyKeys(receipt, allowed) || Object.keys(receipt).length !== allowed.length) return false;
   if (receipt.craftId !== expectedCraftId || !isValidId(receipt.craftId)) return false;
-  if (!RECIPE_BY_ID.has(receipt.recipeId)) return false;
-  if (!isValidId(receipt.itemId)) return false;
-  if (typeof receipt.name !== 'string' || receipt.name.length === 0) return false;
-  if (typeof receipt.regionId !== 'string') return false;
-  if (!Number.isSafeInteger(receipt.chapter) || receipt.chapter < 1) return false;
+  const recipe = RECIPE_BY_ID.get(receipt.recipeId);
+  if (!recipe) return false;
+  if (receipt.itemId !== `item_${receipt.craftId}`) return false;
+  if (receipt.name !== recipe.name || receipt.regionId !== recipe.regionId
+    || receipt.chapter !== recipe.chapter) return false;
   if (!QUALITIES.includes(receipt.quality)) return false;
   if (typeof receipt.score !== 'number' || receipt.score < 0 || receipt.score > 1) return false;
+  if (qualityForScore(receipt.score) !== receipt.quality) return false;
   if (!isPlainObject(receipt.stageScores)) return false;
+  if (!hasOnlyKeys(receipt.stageScores, FORGE_STAGES.map((stage) => stage.id))
+    || Object.keys(receipt.stageScores).length !== FORGE_STAGES.length) return false;
+  let weighted = 0;
   for (const stage of FORGE_STAGES) {
     const stageScore = receipt.stageScores[stage.id];
     if (typeof stageScore !== 'number' || stageScore < 0 || stageScore > 1) return false;
+    weighted += stageScore * stage.weight;
   }
-  if (!hasOnlyKeys(receipt.stageScores, FORGE_STAGES.map((stage) => stage.id))) return false;
+  // stageScores are stored rounded to 4 decimals, so allow that rounding slack.
+  if (Math.abs(round4(weighted) - receipt.score) > 0.0001) return false;
   if (!isNonNegativeSafeInt(receipt.seed)) return false;
-  if (!validateInventory(receipt.materialsConsumed)) return false;
+  if (!deepEqualPlain(receipt.materialsConsumed, recipe.materials)) return false;
   if (!validateStats(receipt.stats)) return false;
-  return true;
+  return deepEqualPlain(
+    receipt.stats,
+    expectedStats(recipe, receipt.craftId, receipt.seed, receipt.quality),
+  );
 }
 
-function validateCraftedItem(item) {
-  if (!isPlainObject(item)) return false;
+function validateCraftedItem(item, receipt) {
+  if (!isPlainObject(item) || !receipt) return false;
   const allowed = ['id', 'craftId', 'recipeId', 'name', 'regionId', 'chapter', 'quality', 'stats'];
-  if (!hasOnlyKeys(item, allowed)) return false;
-  if (!isValidId(item.id) || !isValidId(item.craftId)) return false;
-  if (!RECIPE_BY_ID.has(item.recipeId)) return false;
-  if (typeof item.name !== 'string' || item.name.length === 0) return false;
-  if (typeof item.regionId !== 'string') return false;
-  if (!Number.isSafeInteger(item.chapter) || item.chapter < 1) return false;
-  if (!QUALITIES.includes(item.quality)) return false;
-  return validateStats(item.stats);
+  if (!hasOnlyKeys(item, allowed) || Object.keys(item).length !== allowed.length) return false;
+  return item.id === receipt.itemId
+    && item.craftId === receipt.craftId
+    && item.recipeId === receipt.recipeId
+    && item.name === receipt.name
+    && item.regionId === receipt.regionId
+    && item.chapter === receipt.chapter
+    && item.quality === receipt.quality
+    && validateStats(item.stats)
+    && deepEqualPlain(item.stats, receipt.stats);
 }
 
 // Returns a normalized deep clone of the state, or null when invalid.
 // Missing optional sections default to empty so a fresh
-// { inventory: {...} } literal is acceptable.
+// { inventory: {...} } literal is acceptable, but a present version must be
+// the current state version (v1 saves are rejected, not silently migrated),
+// and receipts/craftedItems must form an exact 1:1 ledger.
 function normalizeState(rawState) {
   const snapped = snapshot(rawState);
   if (!snapped.ok || !isPlainObject(snapped.value)) return null;
   const state = snapped.value;
   const allowed = ['version', 'inventory', 'unlockedEvents', 'receipts', 'craftedItems'];
   if (!hasOnlyKeys(state, allowed)) return null;
-  if (state.version !== undefined && state.version !== 1) return null;
+  if (state.version !== undefined && state.version !== FORGE_STATE_VERSION) return null;
 
   const inventory = state.inventory === undefined ? {} : state.inventory;
   if (!validateInventory(inventory)) return null;
@@ -366,15 +450,42 @@ function normalizeState(rawState) {
   if (!isPlainObject(receipts)) return null;
   for (const [craftId, receipt] of Object.entries(receipts)) {
     if (!validateReceipt(receipt, craftId)) return null;
+    const recipe = RECIPE_BY_ID.get(receipt.recipeId);
+    if (recipe.hidden && !unlockedEvents.includes(recipe.recipeUnlockedByEvent)) return null;
   }
 
   const craftedItems = state.craftedItems === undefined ? [] : state.craftedItems;
   if (!Array.isArray(craftedItems)) return null;
+  if (craftedItems.length !== Object.keys(receipts).length) return null;
+  const seenCraftIds = new Set();
+  const seenItemIds = new Set();
   for (const item of craftedItems) {
-    if (!validateCraftedItem(item)) return null;
+    if (!isPlainObject(item) || !isValidId(item.craftId)) return null;
+    if (seenCraftIds.has(item.craftId) || seenItemIds.has(item.id)) return null;
+    seenCraftIds.add(item.craftId);
+    seenItemIds.add(item.id);
+    if (!validateCraftedItem(item, receipts[item.craftId])) return null;
   }
 
-  return { version: 1, inventory, unlockedEvents, receipts, craftedItems };
+  return { version: FORGE_STATE_VERSION, inventory, unlockedEvents, receipts, craftedItems };
+}
+
+export function validateForgeState(state) {
+  try {
+    return normalizeState(state) !== null;
+  } catch {
+    return false;
+  }
+}
+
+export function recipeIdForBlueprint(blueprintId) {
+  try {
+    if (typeof blueprintId !== 'string' || DANGEROUS_KEYS.has(blueprintId)) return null;
+    return Object.prototype.hasOwnProperty.call(BLUEPRINT_TO_RECIPE_ID, blueprintId)
+      ? BLUEPRINT_TO_RECIPE_ID[blueprintId] : null;
+  } catch {
+    return null;
+  }
 }
 
 function failure(code, message, state) {
@@ -583,18 +694,16 @@ export function craftItem(state, request) {
       }
     }
 
-    const variance = (hashString(`${recipe.id}|${req.craftId}|${seed}`) % 5) - 2;
-    const multiplier = QUALITY_MULTIPLIERS[timing.quality];
-    const stats = {};
-    for (const [key, base] of Object.entries(recipe.baseStats)) {
-      stats[key] = Math.max(1, Math.round(base * multiplier) + variance);
-    }
+    const stats = expectedStats(recipe, req.craftId, seed, timing.quality);
 
     for (const [materialId, needed] of Object.entries(recipe.materials)) {
       normalized.inventory[materialId] -= needed;
     }
 
-    const itemId = `item_${hashString(`${req.craftId}|${recipe.id}`).toString(16)}`;
+    const itemId = `item_${req.craftId}`;
+    if (normalized.craftedItems.some((entry) => entry.id === itemId)) {
+      return failure('ITEM_ID_CONFLICT', '이미 존재하는 아이템 UID입니다.', normalized);
+    }
     const item = {
       id: itemId,
       craftId: req.craftId,

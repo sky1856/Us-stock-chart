@@ -13,6 +13,10 @@ import {
   evaluateForgeTiming,
   getReceipt,
   craftItem,
+  BLUEPRINT_TO_RECIPE_ID,
+  FORGE_STATE_VERSION,
+  validateForgeState,
+  recipeIdForBlueprint,
 } from '../src/rpg/forge_system_v1.mjs';
 
 let checks = 0;
@@ -44,7 +48,7 @@ check('BLOCK_META frozen', Object.isFrozen(BLOCK_META));
 check('BLOCK_META regions frozen', Object.isFrozen(BLOCK_META.regions) && Object.isFrozen(BLOCK_META.regions[0]));
 let metaMutationThrew = false;
 try { BLOCK_META.version = '9.9.9'; } catch { metaMutationThrew = true; }
-check('BLOCK_META mutation blocked', metaMutationThrew && BLOCK_META.version === '1.0.0');
+check('BLOCK_META mutation blocked', metaMutationThrew && BLOCK_META.version === '1.1.0');
 check('RECIPES frozen deep', Object.isFrozen(RECIPES) && Object.isFrozen(RECIPES[0]) && Object.isFrozen(RECIPES[0].materials));
 check('QUALITIES order', deepEqual([...QUALITIES], ['일반', '정교', '명품', '전설']));
 check('FORGE_STAGES order', deepEqual(FORGE_STAGES.map((s) => s.id), ['heat', 'hammer', 'quench']));
@@ -79,7 +83,7 @@ check('isRecipeUnlocked invalid events false', isRecipeUnlocked('bell_tower_rall
 
 // --- createForgeState validation ---
 const baseState = createForgeState({ inventory: { ...richInventory } });
-check('createForgeState ok', baseState !== null && baseState.version === 1);
+check('createForgeState ok', baseState !== null && baseState.version === FORGE_STATE_VERSION && FORGE_STATE_VERSION === 2);
 check('createForgeState negative rejected', createForgeState({ inventory: { iron: -1 } }) === null);
 check('createForgeState fraction rejected', createForgeState({ inventory: { iron: 1.5 } }) === null);
 check('createForgeState NaN rejected', createForgeState({ inventory: { iron: NaN } }) === null);
@@ -266,6 +270,78 @@ const exact = craftItem(exactState, {
 });
 check('exact materials drain to zero', exact.ok === true
   && exact.state.inventory.iron === 0 && exact.state.inventory.coal === 0);
+
+
+// --- DOT HOLD: itemId collision / ledger 1:1 / forged save ---
+// (1) real FNV32 collision pair from DOT review: distinct craftIds, same old hash
+const collisionA = craftItem(createForgeState({ inventory: { ...richInventory } }), {
+  craftId: 'craft_1ml8kmo', recipeId: 'ash_inn_iron_dagger', seed: 0, stages: perfect,
+});
+const collisionB = craftItem(collisionA.state, {
+  craftId: 'craft_1g96e32', recipeId: 'ash_inn_iron_dagger', seed: 0, stages: perfect,
+});
+check('DOT collision pair both craft', collisionA.ok && collisionB.ok);
+check('DOT collision pair distinct itemIds',
+  collisionA.item.id !== collisionB.item.id
+  && collisionA.item.id === 'item_craft_1ml8kmo'
+  && collisionB.item.id === 'item_craft_1g96e32'
+  && new Set(collisionB.state.craftedItems.map((i) => i.id)).size === 2);
+// (2) receipt lost after a completed craft: replay must fail closed, no re-deduct
+const receiptLost = JSON.parse(JSON.stringify(crafted.state));
+delete receiptLost.receipts['craft-001'];
+const receiptLostReplay = craftItem(receiptLost, {
+  craftId: 'craft-001', recipeId: 'ash_inn_iron_dagger', seed: 7, stages: perfect,
+});
+check('DOT receipt-lost replay fail-closed',
+  receiptLostReplay.ok === false && receiptLostReplay.code === 'INVALID_STATE'
+  && receiptLostReplay.state === null && validateForgeState(receiptLost) === false);
+const itemLost = JSON.parse(JSON.stringify(crafted.state));
+itemLost.craftedItems = [];
+check('DOT item-lost state fail-closed', validateForgeState(itemLost) === false
+  && craftItem(itemLost, {
+    craftId: 'craft-001', recipeId: 'ash_inn_iron_dagger', seed: 7, stages: perfect,
+  }).ok === false);
+const extraItem = JSON.parse(JSON.stringify(crafted.state));
+extraItem.craftedItems.push({ ...extraItem.craftedItems[0] });
+check('DOT duplicate item/craftId in items fail-closed', validateForgeState(extraItem) === false);
+// (3) forged saved item/receipt fields: duplicate replay must not return them
+for (const [label, mutate] of [
+  ['item stats', (st) => { st.craftedItems[0].stats.attack = 999999; }],
+  ['receipt stats', (st) => { st.receipts['craft-001'].stats.attack = 999999; st.craftedItems[0].stats.attack = 999999; }],
+  ['name', (st) => { st.receipts['craft-001'].name = '위조'; st.craftedItems[0].name = '위조'; }],
+  ['region', (st) => { st.receipts['craft-001'].regionId = 'bell_tower_castle'; st.craftedItems[0].regionId = 'bell_tower_castle'; }],
+  ['chapter', (st) => { st.receipts['craft-001'].chapter = 3; st.craftedItems[0].chapter = 3; }],
+  ['materialsConsumed', (st) => { st.receipts['craft-001'].materialsConsumed = { iron: 0 }; }],
+  ['quality', (st) => { st.receipts['craft-001'].quality = '일반'; st.craftedItems[0].quality = '일반'; }],
+  ['score', (st) => { st.receipts['craft-001'].score = 0.1; }],
+  ['stageScores', (st) => { st.receipts['craft-001'].stageScores.heat = 0; }],
+  ['itemId hash form', (st) => { st.receipts['craft-001'].itemId = 'item_6262e13f'; st.craftedItems[0].id = 'item_6262e13f'; }],
+  ['seed', (st) => { st.receipts['craft-001'].seed = 12345; }],
+]) {
+  const forged = JSON.parse(JSON.stringify(crafted.state));
+  mutate(forged);
+  const replay = craftItem(forged, {
+    craftId: 'craft-001', recipeId: 'ash_inn_iron_dagger', seed: 7, stages: perfect,
+  });
+  check(`DOT forged ${label} fail-closed`, replay.ok === false && replay.code === 'INVALID_STATE');
+}
+// old state version 1 rejected explicitly (host migration, no silent guess)
+const oldVersion = JSON.parse(JSON.stringify(crafted.state));
+oldVersion.version = 1;
+check('DOT state v1 rejected', validateForgeState(oldVersion) === false);
+check('validateForgeState accepts own state', validateForgeState(crafted.state) === true
+  && validateForgeState(JSON.parse(JSON.stringify(crafted.state))) === true);
+// blueprint <-> recipeId cross-module contract table (pinned identically in #708)
+check('blueprint map exact', deepEqual({ ...BLUEPRINT_TO_RECIPE_ID }, {
+  shadow_weave_cloak: 'ash_inn_assassin_dagger',
+  quenched_edge: 'mist_monastery_fire_rune_staff',
+  royal_crest_blade: 'bell_tower_rally_shield',
+}));
+check('recipe blueprintId matches map', RECIPES.filter((r) => r.hidden)
+  .every((r) => BLUEPRINT_TO_RECIPE_ID[r.blueprintId] === r.id
+    && recipeIdForBlueprint(r.blueprintId) === r.id));
+check('recipeIdForBlueprint unknown/proto null',
+  recipeIdForBlueprint('nope') === null && recipeIdForBlueprint('__proto__') === null);
 
 // source hygiene: no ambient randomness / clock in the module
 const source = readFileSync(new URL('../src/rpg/forge_system_v1.mjs', import.meta.url), 'utf8');
