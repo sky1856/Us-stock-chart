@@ -61,7 +61,9 @@ export function getTerrainHeight(x, z) {
                Math.sin(x * 0.023 - 1.1) * Math.sin(z * 0.027 + 0.5) * 0.55;
   let east = smoothstep01((x - 16) / 18) * 1.45 + smoothstep01((x - 33) / 15) * 2.35;
   east *= 0.82 + 0.18 * Math.sin(z * 0.09 + 0.6);
-  let north = smoothstep01((-14 - z) / 18) * 1.65 + smoothstep01((-30 - z) / 16) * 2.45;
+  // 2026-12-25 박지훈 님: "뒤쪽 가까운 초록 언덕이 하늘을 가린다" → 북쪽 구릉 높이를 살짝 낮춰
+  // (2.45→1.35 · 1.65→0.90) 마을 뒤로 먼산 능선과 하늘이 보이게 한다. 광장·오두막 평지·동쪽 사냥터 구릉은 그대로.
+  let north = smoothstep01((-14 - z) / 18) * 0.90 + smoothstep01((-30 - z) / 16) * 1.35;
   north *= 0.82 + 0.18 * Math.sin(x * 0.085 - 0.4);
   let h = roll + east + north;
   // 분지 둘레의 완만한 구릉(반경 26m 밖부터 서서히 솟아 지평선을 자연스럽게 가린다) — 마을 핵심 반경은 그대로 평평
@@ -232,7 +234,7 @@ export const SPAWNS = Object.freeze({
 
 /** 카메라 프리셋 — 궤도(구면) 좌표: target 기준 theta(방위, 0=+Z 남쪽) · phi(고도각, 0=수평) · dist(m) · fov(도) */
 export const CAMERA_PRESETS = Object.freeze({
-  overview: Object.freeze({ label: '전체 조감', icon: '🏞️', target: [-9.5, 2.2, 5.0], theta: 0.40, phi: 0.36, dist: 50.0, fov: 42 }),
+  overview: Object.freeze({ label: '전체 조감', icon: '🏞️', target: [-9.5, 2.2, 5.0], theta: 0.40, phi: 0.235, dist: 50.0, fov: 42 }),
   cabin: Object.freeze({ label: '아버지 오두막', icon: '🏡', target: [-22.6, 2.3, 15.6], theta: 0.8, phi: 0.17, dist: 13.5, fov: 40 }),
   square: Object.freeze({ label: '마을 광장', icon: '🔥', target: [0.4, 1.6, 0.5], theta: 0.62, phi: 0.30, dist: 20.5, fov: 42 }),
   forge: Object.freeze({ label: '대장간', icon: '🔨', target: [8.2, 1.7, -6.2], theta: -0.74, phi: 0.27, dist: 13.6, fov: 40 })
@@ -1092,6 +1094,8 @@ function buildSkyAndLights(ctx) {
   ctx.sunDir = sunDir;
 
   // 하늘 돔 — 수평선 황금빛 → 연분홍 → 위쪽은 부드러운 푸른 하늘 + 태양 글로우
+  // 2026-12-25: 절차 구름결(낮 뭉게구름 · 노을 붉은 띠 구름) + 밤 별빛 + 보름달을 셰이더에 후가공 0으로 얹는다.
+  //  · 낮/노을/밤 판정은 daynight 사이클이 이미 넣는 uSunDir·uTop·uMid·uHorizon 색만 읽어 스스로 따른다(배선 추가 0).
   const skyGeo = ctx.track(new THREE.SphereGeometry(260, 32, 16));
   const skyMat = ctx.track(new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
@@ -1100,19 +1104,67 @@ function buildSkyAndLights(ctx) {
       uTop: { value: new THREE.Color(0x6a92c8) },
       uMid: { value: new THREE.Color(0xf6bc90) },
       uHorizon: { value: new THREE.Color(0xffdfae) },
-      uGround: { value: new THREE.Color(0xeab98c) }
+      uGround: { value: new THREE.Color(0xeab98c) },
+      uTime: { value: 0 }
     },
     vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: [
       'uniform vec3 uSunDir, uTop, uMid, uHorizon, uGround;',
+      'uniform float uTime;',
       'varying vec3 vDir;',
+      'float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }',
+      'float vnoise(vec2 p){',
+      '  vec2 i = floor(p), f = fract(p);',
+      '  f = f * f * (3.0 - 2.0 * f);',
+      '  float a = hash21(i), b = hash21(i + vec2(1.0, 0.0)), c = hash21(i + vec2(0.0, 1.0)), d = hash21(i + vec2(1.0, 1.0));',
+      '  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);',
+      '}',
+      'float fbm4(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(11.7, 5.3); a *= 0.5; } return s; }',
+      'float fbm3(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { s += a * vnoise(p); p = p * 2.07 + vec2(5.1, 13.4); a *= 0.5; } return s; }',
+      'float hash31(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }',
       'void main(){',
       '  vec3 d = normalize(vDir);',
       '  float h = d.y;',
+      '  vec3 sd = normalize(uSunDir);',
       '  vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.18, h));',
       '  col = mix(col, uTop, smoothstep(0.14, 0.68, h));',
-      '  float sd = max(dot(d, normalize(uSunDir)), 0.0);',
-      '  col += vec3(1.0, 0.72, 0.40) * (pow(sd, 5.0) * 0.42 + pow(sd, 38.0) * 0.85 + pow(sd, 320.0) * 2.6);',
+      '  float sdot = max(dot(d, sd), 0.0);',
+      '  col += vec3(1.0, 0.72, 0.40) * (pow(sdot, 5.0) * 0.42 + pow(sdot, 38.0) * 0.85 + pow(sdot, 320.0) * 2.6);',
+      // 밤(글로우 방향이 지평선 아래로 돌아간 정도) · 노을(수평선·중간 하늘이 붉게 물든 정도)
+      '  float night = smoothstep(0.52, 0.92, -sd.y);',
+      '  float warm = clamp((uMid.r - uMid.b) * 1.5 + (uHorizon.r - uHorizon.b) * 0.5, 0.0, 1.0);',
+      // 구름 — 하늘 평면 투영. 낮엔 뭉게구름, 노을엔 가로로 긴 붉은 띠 구름, 밤엔 옅은 남색 구름
+      '  float skyMask = smoothstep(0.008, 0.075, h);',
+      '  vec2 cuv = d.xz / max(h + 0.10, 0.06);',
+      '  vec2 puv = cuv * 0.80 + vec2(uTime * 0.008, 0.0);',
+      '  float cb = fbm4(puv * 1.20 + vec2(3.1, 7.4));',
+      '  float cd = fbm3(puv * 3.20 - vec2(1.7, 4.2));',
+      '  float puff = smoothstep(0.50, 0.76, cb * 0.84 + cd * 0.34);',
+      '  vec2 suv = vec2(cuv.x * 0.30 + uTime * 0.006, cuv.y * 1.45);',
+      '  float streak = smoothstep(0.40, 0.64, fbm3(suv + vec2(9.3, 2.6)) * 0.80 + cb * 0.42);',
+      '  float cov = mix(puff, streak, clamp(warm * 1.35, 0.0, 1.0));',
+      '  cov *= skyMask * mix(1.0, 0.30, night);',
+      '  vec3 dayCloud = mix(uMid, vec3(1.0), 0.72);',
+      '  vec3 duskCloud = mix(vec3(1.0, 0.60, 0.42), uHorizon, 0.22);',
+      '  vec3 nightCloud = mix(uTop, uMid, 0.45) * 1.25;',
+      '  vec3 ccol = mix(dayCloud, duskCloud, clamp(warm * 1.25, 0.0, 1.0));',
+      '  ccol = mix(ccol, nightCloud, night);',
+      '  ccol *= 0.80 + 0.36 * cd;',
+      '  col = mix(col, ccol, cov * 0.92);',
+      // 별 — 결정적 3D 격자 셀 하나당 한 점, 밤에만 반짝임
+      '  vec3 sp3 = d * 92.0;',
+      '  vec3 cell = floor(sp3);',
+      '  float sr = hash31(cell);',
+      '  float star = smoothstep(0.9895, 0.9980, sr) * smoothstep(0.50, 0.06, length(fract(sp3) - 0.5));',
+      '  star *= 0.55 + 0.45 * sin(uTime * 1.3 + sr * 74.0);',
+      '  col += vec3(0.82, 0.90, 1.0) * star * night * 1.7 * smoothstep(0.025, 0.10, h);',
+      // 보름달 — 북서쪽 낮은 하늘(화면 위쪽 약 8%·가시 고도 ~4.2°) 고정, 밤에만 뜬다
+      '  vec3 mdir = normalize(vec3(-0.34, 0.145, -0.94));',
+      '  float md = dot(d, mdir);',
+      '  float mdisc = smoothstep(0.99970, 0.99978, md);',
+      '  float mhalo = pow(max(md, 0.0), 1400.0) * 0.50 + pow(max(md, 0.0), 180.0) * 0.10;',
+      '  float mmaria = 0.86 + 0.14 * fbm3(d.xy * 26.0 + 3.0);',
+      '  col += (vec3(1.0, 0.96, 0.86) * mdisc * mmaria * 1.15 + vec3(0.55, 0.66, 0.85) * mhalo) * night;',
       '  col = mix(uGround, col, smoothstep(-0.14, 0.01, h));',
       '  gl_FragColor = vec4(col, 1.0);',
       '}'
@@ -1164,10 +1216,11 @@ function buildSkyAndLights(ctx) {
    FogExp2 따뜻한 안개에 잠겨 멀수록 엷어진다(단색 실루엣 + 안개).
    ═══════════════════════════════════════════════════════════════════════════ */
 function buildFarHills(ctx) {
+  // 2026-12-25: 하늘을 덮던 높은 구릉 링을 낮은 앞마당 구릉(발치)으로 낮췄다 — 먼산 능선은 buildFarMountains 4겹이 맡는다.
   const layers = [
-    { r: 96, h0: 7, amp: 9, color: 0x8d7c6c, seed: 11 },
-    { r: 142, h0: 11, amp: 13, color: 0xa7907e, seed: 23 },
-    { r: 202, h0: 16, amp: 18, color: 0xc0a790, seed: 37 }
+    { r: 74, h0: 1.3, amp: 2.4, color: 0x5d6d5e, seed: 11 },
+    { r: 90, h0: 1.8, amp: 3.0, color: 0x6d7c6c, seed: 23 },
+    { r: 106, h0: 2.3, amp: 3.6, color: 0x808f7e, seed: 37 }
   ];
   const grp = new THREE.Group();
   grp.name = 'FarHills';
@@ -1208,6 +1261,70 @@ function buildFarHills(ctx) {
   }
   ctx.scene.add(grp);
   ctx.farHills = grp;
+}
+
+/* ═════════════════════════════════════════════════════════════════════════════
+   원경 다크판타지 산맥 능선 4겹 — 날카로운 봉우리 실루엣 + 공기 원근감(가까울수록 진하고
+   푸르고, 멀수록 엷고 연하다). 꼭대기 높이는 개요 카메라(고도각 13°)의 시야에 맞춰
+   먼 능선이 프레임 위쪽 1/5 부근까지만 올라와 그 위로 하늘·구름·보름달이 보인다.
+   · MeshBasicMaterial(fog:false) + 정점 색 — 재질 이름 'farHillPeak*' 는 밤낮 틴트 대상이다.
+   ═════════════════════════════════════════════════════════════════════════════ */
+function buildFarMountains(ctx) {
+  const layers = [
+    { r: 88,  h0: 1.0, amp: 5.2,  color: 0x3f4f58, seed: 41, jag: 1.25 },
+    { r: 118, h0: 2.6, amp: 7.4,  color: 0x566a78, seed: 53, jag: 1.45 },
+    { r: 160, h0: 5.0, amp: 11.8, color: 0x768d9f, seed: 67, jag: 1.65 },
+    { r: 210, h0: 11.0, amp: 12.0, color: 0x9db0c0, seed: 79, jag: 1.85 }
+  ];
+  const grp = new THREE.Group();
+  grp.name = 'FarMountains';
+  for (let li = 0; li < layers.length; li++) {
+    const L = layers[li];
+    const seg = 220;
+    const pos = new Float32Array((seg + 1) * 2 * 3);
+    const col = new Float32Array((seg + 1) * 2 * 3);
+    const idx = [];
+    const base = new THREE.Color(L.color);
+    // 공기 원근감 — 발치(아래)는 엷게, 봉우리(위)는 조금 진하게(빛을 받은 능선)
+    const haze = new THREE.Color(li >= 2 ? 0xc7d6e2 : 0x9fb0b8);
+    const baseCol = base.clone().lerp(haze, li >= 2 ? 0.35 : 0.28);
+    const topCol = base.clone().multiplyScalar(1.10);
+    for (let i = 0; i <= seg; i++) {
+      const a = (i / seg) * TAU;
+      const u = i / seg;
+      const x = Math.cos(a) * L.r, z = Math.sin(a) * L.r - 4;
+      // 능선(ridged) 다중 옥타브 — 13/37/97 주기 뾰족한 암봉 + 사이드 스파이어 + 잔능선(시야 60° 안에 봉우리 2~3개)
+      const n1 = pfbm(u, 0.5, 13, 1, L.seed, 3);
+      const n2 = pfbm(u, 0.5, 37, 1, L.seed + 31, 2);
+      const n3 = pfbm(u, 0.5, 97, 1, L.seed + 67, 2);
+      const rid1 = Math.pow(Math.max(0, 1 - Math.abs(2 * n1 - 1)), 1.55);
+      const rid2 = Math.pow(Math.max(0, 1 - Math.abs(2 * n2 - 1)), 2.0);
+      const rid3 = Math.pow(Math.max(0, 1 - Math.abs(2 * n3 - 1)), 2.4);
+      const ridge = (0.56 * rid1 + 0.30 * rid2 + 0.14 * rid3);
+      const topY = L.h0 + Math.pow(ridge / 0.78, L.jag) * L.amp + (n1 - 0.5) * L.amp * 0.14;
+      const k = i * 6;
+      pos[k] = x; pos[k + 1] = -6; pos[k + 2] = z;
+      pos[k + 3] = x; pos[k + 4] = topY; pos[k + 5] = z;
+      const shade = 0.86 + 0.26 * clamp((topY - L.h0) / Math.max(0.01, L.amp), 0, 1);
+      col[k] = baseCol.r; col[k + 1] = baseCol.g; col[k + 2] = baseCol.b;
+      col[k + 3] = topCol.r * shade; col[k + 4] = topCol.g * shade; col[k + 5] = topCol.b * shade;
+      if (i < seg) { const b = i * 2; idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); }
+    }
+    const geo = ctx.track(new THREE.BufferGeometry());
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+    const mat = ctx.track(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide, fog: false }));
+    mat.name = 'farHillPeak' + li;
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'FarMountainLayer' + li;
+    mesh.renderOrder = -1;
+    grp.add(mesh);
+  }
+  ctx.scene.add(grp);
+  ctx.farMountains = grp;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -3331,6 +3448,7 @@ export function createHometown3D(opts = {}) {
   /* 1) 하늘·조명 → 지형 → 길 → 광장 → 마을(오두막·대장간·여관·잡화점·민가·노점·우물·모닥불·울타리) → 풀 → 파수견 */
   buildSkyAndLights(ctx);
   buildFarHills(ctx);
+  buildFarMountains(ctx);
   buildTerrain(ctx);
   buildPaths(ctx);
   buildPlaza(ctx);
@@ -3420,6 +3538,7 @@ export function createHometown3D(opts = {}) {
     const dt = Math.min(0.05, Math.max(0.0001, dtRaw || 0.016));
     time += dt;
     ctx.timeUniform.value = time;
+    if (ctx.sky && ctx.sky.material && ctx.sky.material.uniforms && ctx.sky.material.uniforms.uTime) ctx.sky.material.uniforms.uTime.value = time;
     for (let i = 0; i < ctx.flameStacks.length; i++) {
       const g = ctx.flameStacks[i];
       const mats = g.userData.mats, ph = g.userData.phase;
