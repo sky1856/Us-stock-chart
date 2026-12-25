@@ -441,7 +441,9 @@ function buildTextures(f) {
 
   // 12) 여관 간판 문장 — 「잿빛 멧돼지」: 잿빛 청록 바탕 · 금 테두리 · 밝은 잿빛 멧돼지(등털·엄니·꼬리)
   T.heraldry = f.createPBR(208, (u, v) => {
-    const x = u, y = 1 - v; // y 위쪽
+    // 2026-12-25 박지훈 님: 벽난로 위 문장이 뒤집혀 네 발이 위로 솟았다 →
+    // DataTexture(v=0 = 첫 데이터 행 = 아래) 에서 v 가 곧 위쪽 좌표다. 종전 y = 1 - v 가 텍스처를 상하 반전시켰다.
+    const x = u, y = v; // y 위쪽(0 = 아래·발굽, 1 = 위·등털)
     const weave = ((Math.floor(u * 140) + Math.floor(v * 140)) % 2) * 0.05 - 0.025;
     const n = (pfbm(u, v, 6, 6, 1201, 2) - 0.5) * 0.1;
     let r = 34, g = 46, b = 50, h = 0.4;

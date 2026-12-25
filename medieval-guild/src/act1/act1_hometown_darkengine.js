@@ -1175,6 +1175,9 @@ function buildSkyAndLights(ctx) {
   sky.frustumCulled = false;
   scene.add(sky);
   ctx.sky = sky;
+  // 원경 입체 산맥(buildFarMountains)이 하늘의 uSunDir·uTop·uMid·uHorizon 유니폼 객체를 그대로 공유한다 —
+  // daynight 사이클이 하늘 유니폼 색을 갱신하면 산맥도 낮/노을/밤 틴트·태양 방향을 자동으로 따라간다.
+  ctx.skyU = skyMat.uniforms;
 
   scene.fog = new THREE.FogExp2(0xf2bb88, 0.0066);
 
@@ -1218,9 +1221,9 @@ function buildSkyAndLights(ctx) {
 function buildFarHills(ctx) {
   // 2026-12-25: 하늘을 덮던 높은 구릉 링을 낮은 앞마당 구릉(발치)으로 낮췄다 — 먼산 능선은 buildFarMountains 4겹이 맡는다.
   const layers = [
-    { r: 74, h0: 1.3, amp: 2.4, color: 0x5d6d5e, seed: 11 },
-    { r: 90, h0: 1.8, amp: 3.0, color: 0x6d7c6c, seed: 23 },
-    { r: 106, h0: 2.3, amp: 3.6, color: 0x808f7e, seed: 37 }
+    { r: 74, h0: 1.3, amp: 2.4, color: 0x5f7a58, seed: 11 },
+    { r: 90, h0: 1.8, amp: 3.0, color: 0x708c66, seed: 23 },
+    { r: 106, h0: 2.3, amp: 3.6, color: 0x839e75, seed: 37 }
   ];
   const grp = new THREE.Group();
   grp.name = 'FarHills';
@@ -1264,60 +1267,169 @@ function buildFarHills(ctx) {
 }
 
 /* ═════════════════════════════════════════════════════════════════════════════
-   원경 다크판타지 산맥 능선 4겹 — 날카로운 봉우리 실루엣 + 공기 원근감(가까울수록 진하고
-   푸르고, 멀수록 엷고 연하다). 꼭대기 높이는 개요 카메라(고도각 13°)의 시야에 맞춰
-   먼 능선이 프레임 위쪽 1/5 부근까지만 올라와 그 위로 하늘·구름·보름달이 보인다.
-   · MeshBasicMaterial(fog:false) + 정점 색 — 재질 이름 'farHillPeak*' 는 밤낮 틴트 대상이다.
+   원경 다크판타지 입체 산맥 4겹 — 2026-12-25 박지훈 님 "단색 종이를 오려 붙인 것 같다"(IMG_3617 기준)
+   → 능선·사면을 실제 3D 격자(각도 288 × 사면 12행)로 올리고 정점 법선(computeVertexNormals)을
+     커스텀 셰이더에서 태양 방향(uSunDir)과 내적해 해 받는 면 / 그늘진 면을 입체 음영한다.
+   · 하늘 셰이더의 uSunDir·uTop·uMid·uHorizon 유니폼 객체를 공유 → 낮/노을/밤 자동 틴트
+     (daynight-preview 가 하늘 유니폼을 갱신하면 산맥도 같이 따라간다 — FarHills 3겹의
+      farHill* MeshBasicMaterial 틴트 호환은 종전 그대로).
+   · 발치 높이 페이드로 골짜기 대기 원근 안개 · 낮은 해에는 능선 림라이트 · 밤에는 달빛 실루엣.
+   · EffectComposer/블룸 없음 — 셰이더 1종 · 레이어당 1드로우콜.
    ═════════════════════════════════════════════════════════════════════════════ */
+const GLSL_RIDGE_VERT = [
+  'varying vec3 vN;',
+  'varying vec3 vW;',
+  'varying vec2 vUv;',
+  'void main(){',
+  '  vN = normalize(normal);',
+  '  vec4 wp = modelMatrix * vec4(position, 1.0);',
+  '  vW = wp.xyz;',
+  '  vUv = uv;',
+  '  gl_Position = projectionMatrix * viewMatrix * wp;',
+  '}'
+].join('\n');
+const GLSL_RIDGE_FRAG = [
+  'uniform vec3 uSunDir, uTop, uMid, uHorizon, uFog, uRock, uTint;',
+  'uniform float uHaze, uMistLo, uMistHi, uPeakH, uBaseY;',
+  'varying vec3 vN;',
+  'varying vec3 vW;',
+  'varying vec2 vUv;',
+  'float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }',
+  'float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
+  '  float a = hash21(i), b = hash21(i + vec2(1.0, 0.0)), c = hash21(i + vec2(0.0, 1.0)), d = hash21(i + vec2(1.0, 1.0));',
+  '  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }',
+  'void main(){',
+  '  vec3 N = normalize(vN);',
+  '  vec3 L = normalize(uSunDir);',
+  '  vec3 V = normalize(cameraPosition - vW);',
+  '  float warm = clamp((uMid.r - uMid.b) * 0.9 + (uHorizon.r - uHorizon.b) * 0.5, 0.0, 1.0);',
+  '  float night = smoothstep(0.30, 0.80, -L.y);',
+  '  float lowSun = 1.0 - smoothstep(0.03, 0.55, L.y);',
+  '  float hN = clamp((vW.y - uBaseY) / max(1.0, uPeakH - uBaseY), 0.0, 1.0);',
+  // ── 암반 알베도: 지층 결(strata) · 입자 · 경사 · 정상부 바랜 암질
+  '  float strata = vnoise(vec2(vW.x * 0.07 + vW.z * 0.05, vW.y * 0.46)) * 0.55 + vnoise(vec2(vW.x * 0.21 - vW.z * 0.17, vW.y * 1.15)) * 0.45;',
+  '  float grain = vnoise(vW.xz * 0.62 + vW.y * 1.9);',
+  '  vec3 rock = uRock * (0.78 + 0.34 * strata + 0.14 * grain);',
+  '  rock *= 1.0 - (1.0 - smoothstep(0.28, 0.86, N.y)) * 0.20;',
+  '  rock = mix(rock, rock * 1.14 + vec3(0.015, 0.02, 0.028), smoothstep(0.72, 1.0, hN));',
+  // ── 태양 방향 입체 음영 — 해 받는 사면(밝고 따뜻) / 그늘진 사면(차가운 하늘빛)
+  '  float ndl = dot(N, L);',
+  '  float dif = clamp(ndl, 0.0, 1.0);',
+  '  float wrap = clamp(ndl * 0.5 + 0.5, 0.0, 1.0);',
+  '  float warmF = clamp(warm * 0.92 + lowSun * 0.22, 0.0, 1.0);',
+  '  vec3 shadeCol = mix(vec3(0.50, 0.58, 0.80), vec3(0.40, 0.30, 0.42), warmF);',
+  '  vec3 sunCol = mix(vec3(1.30, 1.20, 1.05), vec3(1.70, 0.92, 0.50), warmF);',
+  '  vec3 light = shadeCol * (0.55 + 0.45 * wrap) + sunCol * dif * (0.50 + 0.50 * wrap);',
+  '  vec3 col = rock * light;',
+  // ── 노을·아침 림라이트 — 능선·바람맞는 모서리가 금빛으로 번진다
+  '  float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.3);',
+  '  float rimSun = clamp(ndl * 0.6 + 0.4, 0.0, 1.0);',
+  '  vec3 rimCol = mix(vec3(1.0, 0.86, 0.64), vec3(1.0, 0.56, 0.28), warm);',
+  '  col += rimCol * rim * rimSun * (0.04 + 0.50 * warm) * (0.30 + 0.70 * smoothstep(0.30, 0.95, hN));',
+  '  col += rimCol * smoothstep(0.86, 1.0, hN) * (0.02 + 0.26 * warm) * (0.35 + 0.65 * rimSun);',
+  // ── 밤 — 달빛 실루엣(달은 북서쪽 낮은 하늘 · 하늘 셰이더 보름달 방향과 같다)
+  '  vec3 moonDir = normalize(vec3(-0.34, 0.16, -0.94));',
+  '  float mndl = max(dot(N, moonDir), 0.0);',
+  '  vec3 nightCol = mix(vec3(0.085, 0.11, 0.20), vec3(0.20, 0.26, 0.42), clamp(wrap * 0.40 + mndl * 0.80, 0.0, 1.0));',
+  '  nightCol += vec3(0.40, 0.50, 0.72) * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.0) * mndl * 0.30;',
+  '  col = mix(col, nightCol, night);',
+  // ── 공기 원근 — 먼 능선일수록 지평선·안개 색으로 엷어진다
+  '  vec3 hazeCol = mix(uHorizon, uFog, 0.45);',
+  '  col = mix(col, hazeCol * 0.95, clamp(uHaze * (1.0 - night * 0.80), 0.0, 0.9));',
+  // ── 골짜기 대기 원근 안개 — 발치에서 차오르는 높이 페이드 + 흐르는 물결
+  '  float mist = 1.0 - smoothstep(uMistLo, uMistHi, vW.y);',
+  '  mist = pow(clamp(mist, 0.0, 1.0), 1.3);',
+  '  float flow = 0.82 + 0.18 * vnoise(vec2(vUv.x * 24.0 + vUv.y * 9.0, vUv.y * 7.0));',
+  '  vec3 mistCol = mix(uHorizon, uFog, 0.32) * (0.96 + 0.10 * flow);',
+  '  col = mix(col, mistCol, clamp(mist * (0.82 - night * 0.50) * flow, 0.0, 0.90));',
+  '  col *= uTint;',
+  '  gl_FragColor = vec4(col, 1.0);',
+  '}'
+].join('\n');
+
 function buildFarMountains(ctx) {
+  // 4겹 — 가까울수록 낮고 푸르며, 멀수록 높고 엷다. crest = 능선 정점의 사면 위치(0=안쪽 발치, 1=바깥 발치)
   const layers = [
-    { r: 88,  h0: 1.0, amp: 5.2,  color: 0x3f4f58, seed: 41, jag: 1.25 },
-    { r: 118, h0: 2.6, amp: 7.4,  color: 0x566a78, seed: 53, jag: 1.45 },
-    { r: 160, h0: 5.0, amp: 11.8, color: 0x768d9f, seed: 67, jag: 1.65 },
-    { r: 210, h0: 11.0, amp: 12.0, color: 0x9db0c0, seed: 79, jag: 1.85 }
+    { rIn: 88,  rOut: 122, h0: 0.8, amp: 6.2,  y0: -2.0, seed: 41, jag: 1.25, rock: 0x56707f, haze: 0.06, mistLo: 0.5, mistHi: 7.0,  crest: 0.40 },
+    { rIn: 116, rOut: 158, h0: 2.4, amp: 9.6,  y0: -2.0, seed: 53, jag: 1.45, rock: 0x627d8e, haze: 0.13, mistLo: 1.5, mistHi: 10.0, crest: 0.42 },
+    { rIn: 152, rOut: 202, h0: 4.8, amp: 13.4, y0: -2.0, seed: 67, jag: 1.65, rock: 0x708d9e, haze: 0.22, mistLo: 3.0, mistHi: 14.0, crest: 0.44 },
+    { rIn: 194, rOut: 254, h0: 8.5, amp: 17.5, y0: -2.0, seed: 79, jag: 1.85, rock: 0x829eae, haze: 0.32, mistLo: 5.5, mistHi: 20.0, crest: 0.46 }
   ];
   const grp = new THREE.Group();
   grp.name = 'FarMountains';
+  // 하늘 유니폼 객체 공유(없으면 하늘 기본값과 같은 값으로 대체)
+  const skyU = ctx.skyU || {};
+  const sunU = skyU.uSunDir || { value: new THREE.Vector3(0.50, 0.35, 0.66).normalize() };
+  const topU = skyU.uTop || { value: new THREE.Color(0x6a92c8) };
+  const midU = skyU.uMid || { value: new THREE.Color(0xf6bc90) };
+  const horU = skyU.uHorizon || { value: new THREE.Color(0xffdfae) };
+  const fogU = { value: ctx.scene.fog ? ctx.scene.fog.color : new THREE.Color(0xf2bb88) };
+  const SEG = 288, RSEG = 12, rows = RSEG + 1;
   for (let li = 0; li < layers.length; li++) {
     const L = layers[li];
-    const seg = 220;
-    const pos = new Float32Array((seg + 1) * 2 * 3);
-    const col = new Float32Array((seg + 1) * 2 * 3);
+    const vc = L.crest;
+    const cols = SEG + 1;
+    const pos = new Float32Array(cols * rows * 3);
+    const uv = new Float32Array(cols * rows * 2);
     const idx = [];
-    const base = new THREE.Color(L.color);
-    // 공기 원근감 — 발치(아래)는 엷게, 봉우리(위)는 조금 진하게(빛을 받은 능선)
-    const haze = new THREE.Color(li >= 2 ? 0xc7d6e2 : 0x9fb0b8);
-    const baseCol = base.clone().lerp(haze, li >= 2 ? 0.35 : 0.28);
-    const topCol = base.clone().multiplyScalar(1.10);
-    for (let i = 0; i <= seg; i++) {
-      const a = (i / seg) * TAU;
-      const u = i / seg;
-      const x = Math.cos(a) * L.r, z = Math.sin(a) * L.r - 4;
-      // 능선(ridged) 다중 옥타브 — 13/37/97 주기 뾰족한 암봉 + 사이드 스파이어 + 잔능선(시야 60° 안에 봉우리 2~3개)
-      const n1 = pfbm(u, 0.5, 13, 1, L.seed, 3);
-      const n2 = pfbm(u, 0.5, 37, 1, L.seed + 31, 2);
-      const n3 = pfbm(u, 0.5, 97, 1, L.seed + 67, 2);
+    // 각도별 능선 정점 높이 — 이전 4겹 실루엣의 ridged fbm 봉우리 곡선을 그대로 잇는다
+    const ridgeAt = (u) => {
+      const n1 = pfbm(u, 0.5, 11, 1, L.seed, 3);
+      const n2 = pfbm(u, 0.5, 31, 1, L.seed + 31, 2);
+      const n3 = pfbm(u, 0.5, 71, 1, L.seed + 67, 2);
       const rid1 = Math.pow(Math.max(0, 1 - Math.abs(2 * n1 - 1)), 1.55);
       const rid2 = Math.pow(Math.max(0, 1 - Math.abs(2 * n2 - 1)), 2.0);
       const rid3 = Math.pow(Math.max(0, 1 - Math.abs(2 * n3 - 1)), 2.4);
-      const ridge = (0.56 * rid1 + 0.30 * rid2 + 0.14 * rid3);
-      const topY = L.h0 + Math.pow(ridge / 0.78, L.jag) * L.amp + (n1 - 0.5) * L.amp * 0.14;
-      const k = i * 6;
-      pos[k] = x; pos[k + 1] = -6; pos[k + 2] = z;
-      pos[k + 3] = x; pos[k + 4] = topY; pos[k + 5] = z;
-      const shade = 0.86 + 0.26 * clamp((topY - L.h0) / Math.max(0.01, L.amp), 0, 1);
-      col[k] = baseCol.r; col[k + 1] = baseCol.g; col[k + 2] = baseCol.b;
-      col[k + 3] = topCol.r * shade; col[k + 4] = topCol.g * shade; col[k + 5] = topCol.b * shade;
-      if (i < seg) { const b = i * 2; idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); }
+      const ridge = 0.56 * rid1 + 0.30 * rid2 + 0.14 * rid3;
+      return L.h0 + Math.pow(ridge / 0.78, L.jag) * L.amp + (n1 - 0.5) * L.amp * 0.14;
+    };
+    let peakY = L.h0;
+    for (let ci = 0; ci <= SEG; ci++) {
+      const u = (ci % SEG) / SEG;                    // 폐곡선 — 마지막 열 = 첫 열 위치(이음매 없음)
+      const a = (ci / SEG) * TAU;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const topY = ridgeAt(u);
+      if (topY > peakY) peakY = topY;
+      for (let rj = 0; rj <= RSEG; rj++) {
+        const v = rj / RSEG;
+        const r = L.rIn + (L.rOut - L.rIn) * v;
+        const u01 = v < vc ? v / vc : (1 - v) / (1 - vc);
+        const cross = Math.pow(Math.max(0, u01), 1.22);         // 뾰족한 능선 단면(안쪽 사면이 조금 더 길다)
+        // 사면을 타고 흘러내리는 골·능(ribs) — 해 받는 면/그늘 면을 쪼개 입체 음영을 살린다
+        const ribN = pfbm(u, v * 0.62 + li * 0.13, 47, 2, L.seed + 131, 2);
+        const rib = Math.pow(Math.max(0, 1 - Math.abs(2 * ribN - 1)), 1.7);
+        const fan = Math.pow(Math.max(0, Math.sin(Math.PI * Math.min(1, u01))), 0.8);
+        const detail = (rib - 0.42) * L.amp * 0.46 * fan;
+        const y = L.y0 + cross * (topY - L.y0) + detail;
+        const k = (ci * rows + rj) * 3, ku = (ci * rows + rj) * 2;
+        pos[k] = ca * r; pos[k + 1] = y; pos[k + 2] = sa * r - 4;
+        uv[ku] = ci / SEG; uv[ku + 1] = v;
+      }
+    }
+    for (let ci = 0; ci < SEG; ci++) for (let rj = 0; rj < RSEG; rj++) {
+      const a = ci * rows + rj, b = (ci + 1) * rows + rj;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
     }
     const geo = ctx.track(new THREE.BufferGeometry());
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setIndex(idx);
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
-    const mat = ctx.track(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide, fog: false }));
-    mat.name = 'farHillPeak' + li;
+    // 틴트 색 객체 — uTint 유니폼과 같은 Color 인스턴스(daynight-preview 가 tintMaterials 에 넣어도 안전)
+    const tintCol = new THREE.Color(0xffffff);
+    const mat = ctx.track(new THREE.ShaderMaterial({
+      uniforms: {
+        uSunDir: sunU, uTop: topU, uMid: midU, uHorizon: horU, uFog: fogU,
+        uRock: { value: new THREE.Color(L.rock) }, uTint: { value: tintCol },
+        uHaze: { value: L.haze }, uMistLo: { value: L.mistLo }, uMistHi: { value: L.mistHi },
+        uBaseY: { value: L.y0 }, uPeakH: { value: peakY + L.amp * 0.05 }
+      },
+      vertexShader: GLSL_RIDGE_VERT, fragmentShader: GLSL_RIDGE_FRAG,
+      side: THREE.DoubleSide, fog: false, toneMapped: false
+    }));
+    mat.color = tintCol;   // tintMaterials 호환용(같은 Color 인스턴스 — uTint 와 연동)
+    mat.name = 'ridgePeak' + li;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = 'FarMountainLayer' + li;
     mesh.renderOrder = -1;
@@ -1325,6 +1437,183 @@ function buildFarMountains(ctx) {
   }
   ctx.scene.add(grp);
   ctx.farMountains = grp;
+}
+
+/* ═════════════════════════════════════════════════════════════════════════════
+   중경 외곽 구릉(마을 바로 뒤 민둥한 초록 언덕) 위의 소나무 군락 + 이끼 낀 바위
+   — 박지훈 님 "약간 먼 언덕에도 나무나 돌좀 넣자"(IMG_3617): 골프장처럼 밋밋한 구릉 사면에
+     낮은 다각형 소나무 56그루(cluster)와 이끼 바위 18개를 InstancedMesh 로 흩어 배치한다.
+   · 경로·기존 나무·오두막·목책 반경 안은 피하고 시드 고정(결정적) · 지형 높이에 접지
+   ═════════════════════════════════════════════════════════════════════════════ */
+function makeHillPineGeo() {
+  // 7층 원뿔 소나무 — 전체 높이 약 1.0(인스턴스 스케일 = 미터 키), 층마다 살짝 비틀고 가늘게
+  const tiers = [
+    [0.215, 0.215, 0.30], [0.192, 0.325, 0.27], [0.168, 0.435, 0.25], [0.142, 0.545, 0.225],
+    [0.116, 0.650, 0.205], [0.092, 0.748, 0.19], [0.066, 0.838, 0.175]
+  ];
+  const parts = [];
+  for (let i = 0; i < tiers.length; i++) {
+    const [r, y0, h] = tiers[i];
+    const g = new THREE.ConeGeometry(r, h, 8, 1, true);
+    g.rotateY(i * 0.47);
+    g.scale(1 + (i % 2 ? 0.10 : -0.07), 1, 1 - (i % 3 ? 0.05 : 0.09));
+    g.translate(0, y0 + h * 0.5, 0);
+    parts.push(g.toNonIndexed());
+  }
+  const geo = mergeGeos(parts);
+  for (let i = 0; i < parts.length; i++) parts[i].dispose();
+  // 가지결 텍스처가 멀리서도 옹이처럼 보이게 UV 를 두 번 반복
+  const puv = geo.attributes.uv;
+  if (puv) for (let i = 0; i < puv.count; i++) puv.setXY(i, puv.getX(i) * 2.0, puv.getY(i) * 2.4);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/** 소나무 가지결 절차 텍스처 — 바늘 결이 세로로 흐르는 어두운 솔잎 무늬(0원 · DataTexture) */
+function makePineNeedleTex() {
+  const S = 64, data = new Uint8Array(S * S * 4);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = (x + 0.5) / S, v = (y + 0.5) / S;
+    const streak = pfbm(u, v * 0.22, 26, 3, 731, 2);
+    const clump = pfbm(u, v, 7, 6, 741, 2);
+    const t = clamp(0.22 + streak * 0.54 + clump * 0.40, 0, 1);
+    const i = (y * S + x) * 4;
+    data[i] = c8(16 + t * 42); data[i + 1] = c8(36 + t * 66); data[i + 2] = c8(22 + t * 42); data[i + 3] = 255;
+  }
+  const tex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true; tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true;
+  return tex;
+}
+
+function buildHillVegetation(ctx) {
+  const rng = mulberry32(0x4e17);
+  const CX = 0, CZ = -4;                              // 구릉 중심(마을 광장과 같은 기준점)
+  const distToPath = (x, z) => {
+    let best = 99;
+    for (const def of LAYOUT.paths) for (let i = 0; i < def.pts.length - 1; i++) {
+      const ax = def.pts[i][0], az = def.pts[i][1], bx = def.pts[i + 1][0], bz = def.pts[i + 1][1];
+      const vx = bx - ax, vz = bz - az;
+      const t = clamp(((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz), 0, 1);
+      const d = Math.hypot(x - (ax + vx * t), z - (az + vz * t));
+      if (d < best) best = d;
+    }
+    return best;
+  };
+  const nearTree = (x, z, minD) => {
+    for (let i = 0; i < LAYOUT.trees.length; i++) {
+      const t = LAYOUT.trees[i];
+      if ((x - t.x) * (x - t.x) + (z - t.z) * (z - t.z) < minD * minD) return true;
+    }
+    return false;
+  };
+  const clearSpot = (x, z, pad) => {
+    const r = Math.hypot(x - CX, z - CZ);
+    if (r < 30 || r > 56) return false;
+    if (x < -58 || x > 53 || z < -58 || z > 53) return false;
+    if (Math.hypot(x + 24, z - 16) < 9.0) return false;         // 오두막 일대
+    if (distToPath(x, z) < pad) return false;
+    if (nearTree(x, z, 3.4)) return false;
+    return true;
+  };
+
+  /* ── 소나무 군락 56그루 — 북쪽(마을 뒤) 구릉에 5덩이 + 서·동·남 구릉에 작은 군락 ── */
+  const clusters = [
+    { deg: -122, r: 45, n: 10, sa: 0.062, sr: 2.6 },
+    { deg: -104, r: 41, n: 10, sa: 0.055, sr: 2.6 },
+    { deg: -86,  r: 47, n: 8,  sa: 0.058, sr: 2.5 },
+    { deg: -138, r: 50, n: 8,  sa: 0.048, sr: 2.2 },
+    { deg: -64,  r: 44, n: 7,  sa: 0.052, sr: 2.4 },
+    { deg: 164,  r: 47, n: 5,  sa: 0.055, sr: 2.3 },
+    { deg: -24,  r: 50, n: 4,  sa: 0.045, sr: 2.2 },
+    { deg: 112,  r: 46, n: 4,  sa: 0.055, sr: 2.3 }
+  ];
+  const pines = [];
+  for (const c of clusters) {
+    let made = 0, tries = 0;
+    while (made < c.n && tries++ < c.n * 16) {
+      const a = (c.deg * Math.PI) / 180 + (rng() * 2 - 1) * c.sa;
+      const rad = c.r + (rng() * 2 - 1) * c.sr;
+      const x = CX + Math.cos(a) * rad, z = CZ + Math.sin(a) * rad;
+      if (!clearSpot(x, z, 2.6)) continue;
+      pines.push({ x, z, h: 7.4 + rng() * 3.4, ry: rng() * TAU, tx: (rng() - 0.5) * 0.06, tz: (rng() - 0.5) * 0.06, tone: rng(), kind: rng() });
+      made++;
+    }
+  }
+  const pineGeo = ctx.track(makeHillPineGeo());
+  const pineTex = ctx.track(makePineNeedleTex());
+  const trunkGeo = ctx.track((() => {
+    const g = new THREE.CylinderGeometry(0.022, 0.042, 0.42, 5, 1);
+    g.translate(0, 0.21, 0);
+    return g;
+  })());
+  const pineMat = ctx.track(new THREE.MeshStandardMaterial({ map: pineTex, color: 0xffffff, roughness: 0.95, metalness: 0 }));
+  pineMat.name = 'hillPineFoliage';
+  const trunkMat = ctx.track(new THREE.MeshStandardMaterial({ color: 0x40301f, roughness: 1, metalness: 0 }));
+  trunkMat.name = 'hillPineTrunk';
+  const pinesMesh = new THREE.InstancedMesh(pineGeo, pineMat, Math.max(1, pines.length));
+  const trunksMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, Math.max(1, pines.length));
+  pinesMesh.name = 'HillPines'; trunksMesh.name = 'HillPineTrunks';
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+  for (let i = 0; i < pines.length; i++) {
+    const P = pines[i];
+    const gy = getTerrainHeight(P.x, P.z);
+    _e.set(P.tx, P.ry, P.tz); _q.setFromEuler(_e);
+    _p.set(P.x, gy - 0.18, P.z); _s.set(P.h, P.h, P.h);
+    _m.compose(_p, _q, _s);
+    pinesMesh.setMatrixAt(i, _m); trunksMesh.setMatrixAt(i, _m);
+    // 황록 ~ 짙은 솔잎 ~ 청록 변주(텍스처에 곱해짐)
+    if (P.kind < 0.34) _c.setRGB(0.80 + P.tone * 0.20, 0.86 + P.tone * 0.16, 0.68 + P.tone * 0.14);
+    else if (P.kind < 0.72) _c.setRGB(0.68 + P.tone * 0.18, 0.80 + P.tone * 0.16, 0.68 + P.tone * 0.12);
+    else _c.setRGB(0.62 + P.tone * 0.18, 0.78 + P.tone * 0.18, 0.78 + P.tone * 0.18);
+    pinesMesh.setColorAt(i, _c);
+  }
+  pinesMesh.count = pines.length; trunksMesh.count = pines.length;
+  pinesMesh.castShadow = true; pinesMesh.receiveShadow = true; pinesMesh.frustumCulled = false;
+  trunksMesh.castShadow = true; trunksMesh.receiveShadow = false; trunksMesh.frustumCulled = false;
+  pinesMesh.instanceMatrix.needsUpdate = true; trunksMesh.instanceMatrix.needsUpdate = true;
+  if (pinesMesh.instanceColor) pinesMesh.instanceColor.needsUpdate = true;
+  ctx.scene.add(pinesMesh); ctx.scene.add(trunksMesh);
+  ctx.hillPines = pinesMesh;
+
+  /* ── 이끼 낀 바위 18개 ── */
+  const rockGeo = ctx.track(new THREE.DodecahedronGeometry(0.5, 1));
+  const ruv = rockGeo.attributes.uv;
+  if (ruv) for (let i = 0; i < ruv.count; i++) ruv.setXY(i, ruv.getX(i) * 1.6, ruv.getY(i) * 1.2);
+  const mossMat = ctx.track(ctx.M.stone.clone());
+  mossMat.name = 'hillRockMoss';
+  mossMat.color = new THREE.Color(0x99a674);
+  const rocksMesh = new THREE.InstancedMesh(rockGeo, mossMat, 18);
+  rocksMesh.name = 'HillRocks';
+  let ri = 0, guard = 0;
+  while (ri < 18 && guard++ < 400) {
+    // 북쪽(마을 뒤) 구릉에 60% — 나머지는 사방 구릉에 흩어
+    let deg, rad;
+    if (ri < 11) { deg = -152 + rng() * 96; rad = 31 + rng() * 23; }
+    else { deg = rng() * 360 - 180; rad = 32 + rng() * 22; }
+    const a = (deg * Math.PI) / 180;
+    const x = CX + Math.cos(a) * rad, z = CZ + Math.sin(a) * rad;
+    if (!clearSpot(x, z, 2.2)) continue;
+    const sc = 0.85 + rng() * 1.25;
+    const gy = getTerrainHeight(x, z);
+    _e.set(rng() * 0.6 - 0.3, rng() * TAU, rng() * 0.6 - 0.3); _q.setFromEuler(_e);
+    _p.set(x, gy + sc * 0.12, z); _s.set(sc * (0.9 + rng() * 0.7), sc * (0.62 + rng() * 0.4), sc * (0.9 + rng() * 0.6));
+    _m.compose(_p, _q, _s);
+    rocksMesh.setMatrixAt(ri, _m);
+    const mossy = rng();
+    if (mossy < 0.55) _c.setRGB(0.70 + rng() * 0.18, 0.86 + rng() * 0.16, 0.58 + rng() * 0.14); // 이끼 덮인 면
+    else _c.setRGB(0.92 + rng() * 0.12, 0.94 + rng() * 0.1, 0.92 + rng() * 0.1);                 // 회색 암면
+    rocksMesh.setColorAt(ri, _c);
+    ri++;
+  }
+  rocksMesh.count = ri;
+  rocksMesh.castShadow = true; rocksMesh.receiveShadow = true; rocksMesh.frustumCulled = false;
+  rocksMesh.instanceMatrix.needsUpdate = true;
+  if (rocksMesh.instanceColor) rocksMesh.instanceColor.needsUpdate = true;
+  ctx.scene.add(rocksMesh);
+  ctx.hillRocks = rocksMesh;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -3256,6 +3545,337 @@ async function loadGlbProps(ctx) {
   }
 }
 
+/* ═════════════════════════════════════════════════════════════════════════════
+   마을 외곽 통나무 목책(palisade) — 2026-12-25 박지훈 님 "우리도 마을주변 나무 울타리좀 치자"(IMG_3617)
+   · 마을을 감싸는 타원 목책(남동 잡화점 채마밭은 바깥 굽이로 감싼다) — 통나무 말뚝 + 가로대 2줄 InstancedMesh.
+   · 길이 목책과 만나는 4곳에 열린 나무 문: 동쪽 초보 사냥터 길(+X) = 주 문(아치 들보·현수 깃발·등롱·현판),
+     남서 오두막 길(-X/-Z) = 나무 문, 북쪽 숲길 · 남쪽 들길도 작은 문으로 열어 동선을 절대 막지 않는다.
+   · 동쪽 주 문 양옆에 소형 목재 망루 2기 — 향후 남작→백작 성채 성장의 출발점 실루엣.
+   · 시각 전용(COLLISION 무변경 — 통행·스폰·충돌 기준표는 종전 그대로).
+   ═════════════════════════════════════════════════════════════════════════════ */
+const PALISADE = Object.freeze({
+  rx: 19.5, rz: 18.5, cz: -0.5,
+  bulge: Object.freeze({ phi: 0.58, half: 0.26, amount: 4.6 }),   // 남동 잡화점 채마밭 바깥 굽이
+  gates: Object.freeze([
+    Object.freeze({ id: 'east', path: 'east', halfW: 2.15, style: 'main' }),
+    Object.freeze({ id: 'cabin', path: 'cabin', halfW: 1.45, style: 'cabin' }),
+    Object.freeze({ id: 'north', path: 'north', halfW: 1.55, style: 'minor' }),
+    Object.freeze({ id: 'south', path: 'south', halfW: 1.55, style: 'minor' })
+  ])
+});
+
+function palisadeRadius(phi) {
+  const r = 1 / Math.hypot(Math.cos(phi) / PALISADE.rx, Math.sin(phi) / PALISADE.rz);
+  const B = PALISADE.bulge;
+  const t = (phi - B.phi) / B.half;
+  return r + (t > -1 && t < 1 ? B.amount * (0.5 + 0.5 * Math.cos(t * Math.PI)) : 0);
+}
+function palisadePoint(phi) {
+  const r = palisadeRadius(phi);
+  return [Math.cos(phi) * r, PALISADE.cz + Math.sin(phi) * r];
+}
+/** 길 폴리라인과 목책 타원의 교차점 — 문의 중심과 진행 방향 */
+function findPalisadeGate(pathDef) {
+  if (!pathDef) return null;
+  const f = (a, b, t) => {
+    const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
+    const phi = Math.atan2(z - PALISADE.cz, x);
+    return Math.hypot(x, z - PALISADE.cz) - palisadeRadius(phi);
+  };
+  for (let i = 0; i < pathDef.pts.length - 1; i++) {
+    const a = pathDef.pts[i], b = pathDef.pts[i + 1];
+    const fa = f(a, b, 0), fb = f(a, b, 1);
+    if (fa * fb > 0) continue;
+    let lo = 0, hi = 1;
+    for (let k = 0; k < 36; k++) { const m = (lo + hi) / 2; if (f(a, b, m) * fa > 0) lo = m; else hi = m; }
+    const t = (lo + hi) / 2;
+    const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return { x, z, phi: Math.atan2(z - PALISADE.cz, x), tx: (b[0] - a[0]) / len, tz: (b[1] - a[1]) / len };
+  }
+  return null;
+}
+
+/** 문 기둥·아치 들보·현수 깃발·등롱·열린 문짝 (로컬 프레임: X = 목책 접선, Z = 반경 방향) */
+function addPalisadeGate(ctx, b, grp, g, F) {
+  const hw = g.halfW;
+  const out = (g.tx * Math.cos(g.phi) + g.tz * Math.sin(g.phi)) > 0 ? -1 : 1;   // 바깥 쪽 로컬 Z 부호
+  const main = g.style === 'main', cabin = g.style === 'cabin';
+  const postH = main ? 4.7 : cabin ? 4.15 : 3.55;
+  const postW = main ? 0.36 : cabin ? 0.30 : 0.25;
+  const topY = postH - 0.4;                       // 기둥 꼭대기(지면 아래 0.4m 박힘)
+  const lintelY = main ? 3.82 : cabin ? 3.42 : 2.95;
+  // 주 기둥 + 굽 돌 + 철띠
+  for (const sx of [-1, 1]) {
+    b.add('timberDark', bevelBoxGeo(postW, postH, postW + 0.02, 0.04), mMul(F, mM(sx * hw, postH / 2 - 0.4, 0)));
+    b.add('stoneDark', bevelBoxGeo(postW + 0.22, 0.22, postW + 0.24, 0.04), mMul(F, mM(sx * hw, 0.08, 0)));
+    if (main || cabin) b.add('ironDark', bevelBoxGeo(postW + 0.05, 0.10, postW + 0.07, 0.02), mMul(F, mM(sx * hw, lintelY + 0.42, 0)));
+    if (!main && !cabin) b.add('shingleDark', (() => { const cg = new THREE.ConeGeometry(0.26, 0.34, 4, 1); cg.rotateY(Math.PI / 4); return cg; })(), mMul(F, mM(sx * hw, topY + 0.14, 0)));
+  }
+  // 아치 들보 2겹 + 무릎 버팀대
+  b.add('beam', bevelBoxGeo(2 * hw + 1.25, main ? 0.34 : cabin ? 0.28 : 0.24, main ? 0.42 : 0.32, 0.04), mMul(F, mM(0, lintelY, 0)));
+  b.add('beam', bevelBoxGeo(2 * hw + (main ? 0.7 : 0.5), 0.18, 0.24, 0.03), mMul(F, mM(0, lintelY - 0.50, 0)));
+  for (const sx of [-1, 1]) {
+    b.add('beam', bevelBoxGeo(0.90, 0.15, 0.17, 0.025), mMul(F, mM(sx * (hw - 0.48), lintelY - 0.30, 0, 0, 0, sx * 0.78)));
+  }
+  // 목조 지붕 캡(맞배 — 처마가 깊게 덮는 맞배지붕)
+  const slabLen = 2 * hw + (main ? 1.75 : 1.35);
+  const ridgeY = lintelY + 0.62;
+  const slabD = main ? 1.02 : 0.86, pitch = 0.68;
+  for (const s of [-1, 1]) b.add(main ? 'shingle' : 'shingleDark', bevelBoxGeo(slabLen, 0.085, slabD, 0.02), mMul(F, mM(0, ridgeY - Math.sin(pitch) * slabD * 0.5, s * Math.cos(pitch) * slabD * 0.5, s * pitch, 0, 0)));
+  b.add('timberDark', bevelBoxGeo(slabLen + 0.1, 0.15, 0.15, 0.025), mMul(F, mM(0, ridgeY + 0.03, 0)));
+  // 열린 나무 문짝(동쪽 주 문·오두막 문) — 경첩 기둥에 붙어 바깥으로 활짝
+  if (main || cabin) {
+    const leafW = main ? 1.02 : 0.72;
+    for (const sx of [-1, 1]) {
+      const hingeX = sx * (hw - postW * 0.55);
+      const swing = main ? 1.98 : 1.78;
+      const L = mMul(F, mM(hingeX, 0.10, out * 0.16, 0, sx < 0 ? swing : Math.PI - swing, 0));
+      const nP = 3;
+      for (let i = 0; i < nP; i++) {
+        const px = 0.08 + (i + 0.5) * ((leafW - 0.08) / nP);
+        b.add(i % 2 ? 'timber' : 'timberDark', bevelBoxGeo((leafW - 0.1) / nP - 0.02, 2.02, 0.065, 0.018), mMul(L, mM(px, 1.01, 0)));
+      }
+      for (const by of [0.42, 1.62]) {
+        b.add('beam', bevelBoxGeo(leafW - 0.06, 0.12, 0.055, 0.015), mMul(L, mM(leafW / 2 + 0.01, by, 0.045)));
+        b.add('ironDark', bevelBoxGeo(0.16, 0.08, 0.075, 0.012), mMul(L, mM(0.08, by, 0.05)));
+      }
+      b.add('iron', (() => { const sg = new THREE.SphereGeometry(0.05, 7, 5); return sg; })(), mMul(L, mM(leafW - 0.1, 1.68, 0.07)));
+    }
+  }
+  // 현수 깃발(들보 아래) + 꼭대기 깃대
+  if (main || cabin) {
+    for (const sx of (main ? [-1, 1] : [-1])) {
+      const bx = sx * (hw - 0.66);
+      b.add('brass', cylGeo(0.022, 0.022, 0.66, 8), mMul(F, mM(bx, lintelY - 0.62, out * 0.16, 0, 0, Math.PI / 2)));
+      b.add('clothRed', bevelBoxGeo(0.48, 1.30, 0.035, 0.012), mMul(F, mM(bx, lintelY - 1.26, out * 0.16, 0.04, 0, sx * 0.015)));
+      b.add('brass', cylGeo(0.115, 0.115, 0.022, 14), mMul(F, mM(bx, lintelY - 1.10, out * 0.17, Math.PI / 2, 0, 0)));
+    }
+  }
+  if (main) {
+    // 꼭대기 깃대 2기(붉은 기) + 청동 구슬
+    for (const sx of [-1, 1]) {
+      const px = sx * (hw + 0.35);
+      b.add('timberDark', cylGeo(0.028, 0.038, 1.5, 6), mMul(F, mM(px, ridgeY + 0.55, 0)));
+      b.add('brass', (() => { const sg = new THREE.SphereGeometry(0.055, 8, 6); return sg; })(), mMul(F, mM(px, ridgeY + 1.32, 0)));
+      b.add('clothRed', bevelBoxGeo(0.04, 0.34, 0.74, 0.012), mMul(F, mM(px, ridgeY + 1.04, sx * 0.40, 0.10, 0, 0)));
+    }
+  } else if (cabin) {
+    // 오두막 문 — 성벽 표식 깃대 1기
+    b.add('timberDark', cylGeo(0.026, 0.036, 1.4, 6), mMul(F, mM(hw + 0.32, ridgeY + 0.48, 0)));
+    b.add('clothCream', bevelBoxGeo(0.04, 0.32, 0.66, 0.012), mMul(F, mM(hw + 0.32, ridgeY + 0.94, 0.33, 0.10, 0, 0)));
+  }
+  // 문 기둥 등롱(동쪽 주 문·오두막 문) — 유리 등롱 + 따뜻한 글로우 스프라이트
+  if (main || cabin) {
+    for (const sx of [-1, 1]) {
+      const lx = sx * hw, ly = lintelY - 0.86, lz = out * 0.44;
+      b.add('ironDark', bevelBoxGeo(0.06, 0.06, 0.55, 0.012), mMul(F, mM(lx, ly + 0.37, lz * 0.55)));
+      b.add('lanternGlass', bevelBoxGeo(0.17, 0.26, 0.17, 0.02), mMul(F, mM(lx, ly + 0.04, lz)));
+      b.add('ironDark', (() => { const cg = new THREE.ConeGeometry(0.17, 0.15, 4, 1); cg.rotateY(Math.PI / 4); return cg; })(), mMul(F, mM(lx, ly + 0.24, lz)));
+      b.add('ironDark', bevelBoxGeo(0.20, 0.035, 0.20, 0.01), mMul(F, mM(lx, ly - 0.10, lz)));
+      const wp = new THREE.Vector3(lx, ly + 0.04, lz).applyMatrix4(F);
+      addGlowSpritePatch(ctx, grp, wp.x, wp.y, wp.z, 1.5, 0xffb050, 0.42);
+    }
+  }
+  // 주 문 현판 — 「고향 마을」(브라우저에서만 글씨 캔버스, 헤드리스는 나무 들보만)
+  if (main) {
+    const tex = makeSignTexture('고향 마을', { w: 512, h: 168, px: 84 });
+    if (tex) {
+      ctx.track(tex);
+      const sm = ctx.track(new THREE.MeshStandardMaterial({ map: tex, color: 0xffffff, roughness: 0.72, metalness: 0.05, emissive: 0x2a1a08, emissiveIntensity: 0.5 }));
+      sm.userData.tile = 1;
+      const pgeo = ctx.track(new THREE.PlaneGeometry(1.72, 0.56));
+      const plaque = new THREE.Mesh(pgeo, sm);
+      const pw = new THREE.Vector3(0, lintelY + 0.02, out * 0.24).applyMatrix4(F);
+      plaque.position.copy(pw);
+      plaque.rotation.y = Math.atan2(Math.cos(g.phi), Math.sin(g.phi));   // +Z 법선이 바깥 반경 방향
+      plaque.name = 'PalisadeGatePlaque';
+      grp.add(plaque);
+    }
+  }
+}
+
+/** 소형 목재 망루 — 다리 4 · 대각 버팀 · 계단 마루 · 난간 · 피라미드 지붕 · 사다리 · 깃발 */
+function addWatchtower(ctx, b, grp, x, z, ry) {
+  const F = mFrame(x, getTerrainHeight(x, z) - 0.15, z, ry);
+  // 기단 돌 + 다리 4(아래 0.95 → 위 0.72 로 살짝 모아 세운다)
+  b.add('stoneDark', bevelBoxGeo(2.9, 0.34, 2.9, 0.05), mMul(F, mM(0, 0.12, 0)));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    b.add('beam', bevelBoxGeo(0.20, 4.55, 0.20, 0.03), mMul(F, mM(sx * 0.88, 2.22, sz * 0.88, 0, 0, -sx * 0.045)));
+    b.add('timberDark', bevelBoxGeo(0.16, 1.9, 0.16, 0.025), mMul(F, mM(sx * 0.70, 5.35, sz * 0.70)));
+  }
+  // 가로대 3단
+  for (const ty of [1.45, 2.85, 4.2]) for (const s of [-1, 1]) {
+    b.add('timberDark', bevelBoxGeo(1.95 - (ty > 2 ? 0.12 : 0), 0.14, 0.14, 0.022), mMul(F, mM(0, ty, s * 0.90)));
+    b.add('timberDark', bevelBoxGeo(0.14, 0.14, 1.95 - (ty > 2 ? 0.12 : 0), 0.022), mMul(F, mM(s * 0.90, ty, 0)));
+  }
+  // 대각 버팀대
+  for (const s of [-1, 1]) {
+    b.add('beam', bevelBoxGeo(0.11, 2.5, 0.11, 0.02), mMul(F, mM(0, 2.1, s * 0.86, 0, 0, s * 0.82)));
+    b.add('beam', bevelBoxGeo(0.11, 0.11, 2.5, 0.02), mMul(F, mM(s * 0.86, 2.1, 0, s * 0.82, 0, 0)));
+  }
+  // 마루 + 난간
+  b.add('timber', bevelBoxGeo(2.75, 0.15, 2.75, 0.03), mMul(F, mM(0, 4.55, 0)));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.add('timberDark', bevelBoxGeo(0.12, 1.08, 0.12, 0.02), mMul(F, mM(sx * 1.22, 5.16, sz * 1.22)));
+  for (const s of [-1, 1]) {
+    b.add('timber', bevelBoxGeo(2.52, 0.09, 0.09, 0.02), mMul(F, mM(0, 5.68, s * 1.22)));
+    b.add('timber', bevelBoxGeo(0.09, 0.09, 2.52, 0.02), mMul(F, mM(s * 1.22, 5.68, 0)));
+    b.add('timberDark', bevelBoxGeo(2.52, 0.08, 0.08, 0.02), mMul(F, mM(0, 5.22, s * 1.22)));
+    b.add('timberDark', bevelBoxGeo(0.08, 0.08, 2.52, 0.02), mMul(F, mM(s * 1.22, 5.22, 0)));
+  }
+  // 지붕(피라미드) + 꼭대기 고리
+  b.add('beam', bevelBoxGeo(2.1, 0.13, 2.1, 0.03), mMul(F, mM(0, 6.28, 0)));
+  b.add('shingleDark', (() => { const cg = new THREE.ConeGeometry(1.82, 1.30, 4, 1); cg.rotateY(Math.PI / 4); return cg; })(), mMul(F, mM(0, 7.0, 0)));
+  b.add('ironDark', cylGeo(0.03, 0.03, 0.55, 6), mMul(F, mM(0, 7.85, 0)));
+  // 사다리(로컬 +Z 쪽 — 마을 안쪽을 향함)
+  const LAD = mMul(F, mM(0, 0.15, 1.52, -0.27, 0, 0));
+  for (const sx of [-1, 1]) b.add('timber', bevelBoxGeo(0.085, 5.0, 0.085, 0.02), mMul(LAD, mM(sx * 0.29, 2.5, 0)));
+  for (let i = 0; i < 11; i++) b.add('timberDark', bevelBoxGeo(0.60, 0.055, 0.07, 0.014), mMul(LAD, mM(0, 0.42 + i * 0.42, 0)));
+  // 꼭대기 깃발(붉은 기) + 마루 등롱 글로우
+  b.add('timberDark', cylGeo(0.026, 0.034, 1.05, 6), mMul(F, mM(0, 8.32, 0)));
+  b.add('clothRed', bevelBoxGeo(0.04, 0.30, 0.62, 0.012), mMul(F, mM(0, 8.56, 0.34, 0.10, 0, 0)));
+  const wp = new THREE.Vector3(0, 5.52, 0).applyMatrix4(F);
+  addGlowSpritePatch(ctx, grp, wp.x, wp.y, wp.z, 1.7, 0xffb050, 0.36);
+}
+
+function buildPalisade(ctx) {
+  const M = ctx.M;
+  const rng = mulberry32(0x9a17);
+  const grp = new THREE.Group();
+  grp.name = 'Palisade';
+  ctx.scene.add(grp);
+  // 1) 문 4곳 — 길이 목책과 만나는 점
+  const gates = [];
+  for (const g of PALISADE.gates) {
+    const hit = findPalisadeGate(LAYOUT.paths.find((p) => p.id === g.path));
+    if (!hit) continue;
+    const R = palisadeRadius(hit.phi);
+    gates.push(Object.assign({}, g, hit, { R, dPhi: g.halfW / R }));
+  }
+  const inGate = (phi, padRad) => {
+    for (let i = 0; i < gates.length; i++) {
+      const g = gates[i];
+      let d = phi - g.phi;
+      while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU;
+      if (Math.abs(d) < g.dPhi + padRad / g.R) return g;
+    }
+    return null;
+  };
+  // 2) 통나무 말뚝 — InstancedMesh 1콜(높낮이·굵기·기울기·색을 조금씩 불규칙하게)
+  const stakeGeo = ctx.track((() => {
+    const shaft = new THREE.CylinderGeometry(0.086, 0.118, 1.9, 6, 1);
+    shaft.translate(0, 0.95, 0);
+    const tip = new THREE.ConeGeometry(0.102, 0.34, 6, 1);
+    tip.translate(0, 1.9 + 0.17, 0);
+    const parts = [shaft.toNonIndexed(), tip.toNonIndexed()];
+    const g = mergeGeos(parts);
+    shaft.dispose(); tip.dispose(); parts[0].dispose(); parts[1].dispose();
+    const uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 2.0, uv.getY(i) / 2.0);   // M.log tile 2.0m
+    g.computeBoundingSphere();
+    return g;
+  })());
+  const MAX_LOGS = 420;
+  const logs = new THREE.InstancedMesh(stakeGeo, M.log, MAX_LOGS);
+  logs.name = 'PalisadeLogs';
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+  let nLogs = 0;
+  for (let phi = -Math.PI; phi < Math.PI && nLogs < MAX_LOGS;) {
+    const R = palisadeRadius(phi);
+    const step = 0.335 / R;
+    const p = phi + (rng() - 0.5) * step * 0.25;
+    if (!inGate(p, 0.16)) {
+      const rr = palisadeRadius(p) + (rng() - 0.5) * 0.08;
+      const x = Math.cos(p) * rr, z = PALISADE.cz + Math.sin(p) * rr;
+      const sy = (1.96 + rng() * 0.54) / 2.24;              // 말뚝 높이 1.96~2.50m
+      const sxz = 0.84 + rng() * 0.38;                       // 굵기 변주
+      _e.set((rng() - 0.5) * 0.06, -p + (rng() - 0.5) * 0.5, (rng() - 0.5) * 0.06);
+      _q.setFromEuler(_e);
+      _p.set(x, getTerrainHeight(x, z) - 0.30, z);
+      _s.set(sxz, sy, sxz);
+      _m.compose(_p, _q, _s);
+      logs.setMatrixAt(nLogs, _m);
+      const tone = 0.80 + rng() * 0.34;
+      if (rng() < 0.22) _c.setRGB(tone * 0.86, tone * 0.93, tone * 0.82);   // 햇볕에 바랜 회갈색
+      else _c.setRGB(tone, tone * 0.95, tone * 0.86);
+      logs.setColorAt(nLogs, _c);
+      nLogs++;
+    }
+    phi += step;
+  }
+  logs.count = nLogs;
+  logs.castShadow = true; logs.receiveShadow = true; logs.frustumCulled = false;
+  logs.instanceMatrix.needsUpdate = true;
+  if (logs.instanceColor) logs.instanceColor.needsUpdate = true;
+  grp.add(logs);
+  ctx.palisadeLogs = logs;
+
+  // 3) 가로대 2줄 × 안/밖 — InstancedMesh 1콜
+  const railGeo = ctx.track(bevelBoxGeo(0.075, 0.12, 2.4, 0.016));
+  { const uv = railGeo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 1.35, uv.getY(i) / 1.35); }  // M.beam tile 1.35m
+  const MAX_RAILS = 320;
+  const rails = new THREE.InstancedMesh(railGeo, M.beam, MAX_RAILS);
+  rails.name = 'PalisadeRails';
+  const nodes = [];
+  {
+    let phi = -Math.PI;
+    while (phi < Math.PI) {
+      nodes.push(phi);
+      phi += 2.35 / palisadeRadius(phi);
+    }
+    nodes.push(nodes[0] + TAU);     // 닫힘 구간
+  }
+  let nRails = 0;
+  for (let i = 0; i < nodes.length - 1 && nRails < MAX_RAILS - 4; i++) {
+    const pa = nodes[i], pb = nodes[i + 1];
+    const mid = (pa + pb) / 2;
+    if (inGate(mid > Math.PI ? mid - TAU : mid, 0.30)) continue;
+    const ra = palisadeRadius(pa), rb = palisadeRadius(pb);
+    for (const off of [-0.105, 0.105]) {
+      for (const hh of [0.58, 1.30]) {
+        const ax = Math.cos(pa) * (ra + off), az = PALISADE.cz + Math.sin(pa) * (ra + off);
+        const bx = Math.cos(pb) * (rb + off), bz = PALISADE.cz + Math.sin(pb) * (rb + off);
+        const ay = getTerrainHeight(ax, az) + hh, by = getTerrainHeight(bx, bz) + hh;
+        const dx = bx - ax, dy = by - ay, dz = bz - az;
+        const len = Math.hypot(dx, dz), l3 = Math.hypot(dx, dy, dz) || 1;
+        _e.set(-Math.asin(clamp(dy / l3, -1, 1)), Math.atan2(dx, dz), 0);
+        _q.setFromEuler(_e);
+        _p.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2);
+        _s.set(1, 1, (len + 0.16) / 2.4);
+        _m.compose(_p, _q, _s);
+        rails.setMatrixAt(nRails++, _m);
+      }
+    }
+  }
+  rails.count = nRails;
+  rails.castShadow = true; rails.receiveShadow = true; rails.frustumCulled = false;
+  rails.instanceMatrix.needsUpdate = true;
+  grp.add(rails);
+  ctx.palisadeRails = rails;
+
+  // 4) 문 구조물 + 동쪽 입구 양옆 소형 망루 2기(배치 병합 — 재질별 1메시)
+  const b = createBatch(M);
+  for (const g of gates) {
+    const txT = -g.tz, tzT = g.tx;                    // 목책 접선
+    const F = mFrame(g.x, getTerrainHeight(g.x, g.z), g.z, Math.atan2(-tzT, txT));
+    addPalisadeGate(ctx, b, grp, g, F);
+  }
+  const east = gates.find((g) => g.id === 'east');
+  if (east) {
+    // 주 문 남북 양옆 + 반경 바깥 1.75m — 향후 성채 성장의 출발점
+    for (const sgn of [-1, 1]) {
+      const tp = east.phi + sgn * (east.halfW + 1.9) / east.R;
+      const rr = palisadeRadius(tp) + 1.75;
+      const tx = Math.cos(tp) * rr, tz = PALISADE.cz + Math.sin(tp) * rr;
+      const ryT = Math.atan2(-tx, -tz);                // 사다리(+Z)가 마을 안쪽을 향하게
+      addWatchtower(ctx, b, grp, tx, tz, ryT);
+    }
+  }
+  b.flush(grp, { name: 'palisade' });
+  ctx.palisade = grp;
+  ctx.palisadeGates = gates.map((g) => ({ id: g.id, style: g.style, x: g.x, z: g.z, phi: g.phi, halfW: g.halfW }));
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
    마을 조립 — 건물 정의표(여관·잡화점·민가 2채) + 오두막·대장간·노점·우물·모닥불·울타리·세계 소품
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -3380,6 +4000,12 @@ function buildVillage(ctx) {
 
   /* 8) 관목 · 바위 */
   buildBushesAndRocks(ctx);
+
+  /* 9) 마을 외곽 통나무 목책·문·동쪽 망루 — 시각 전용(COLLISION 무변경) */
+  buildPalisade(ctx);
+
+  /* 10) 마을 뒤 외곽 구릉의 소나무 군락 + 이끼 바위(InstancedMesh) */
+  buildHillVegetation(ctx);
 }
 
 /** GLB 슬롯에 딸린 가로등 글로우·점광 — GLB 배치 직후 호출 */
