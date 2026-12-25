@@ -1,0 +1,647 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#120c07">
+<title>직위 · 칭호 · 서임 배너 — 《다크 솔트: 꺼져가는 등불의 순례》 미리보기</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;700;800;900&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --gold: #ffd88c;
+    --gold-hi: #fff0c4;
+    --gold-2: #e8c06a;
+    --gold-dim: #c9a45c;
+    --gold-deep: #8c6426;
+    --ink: #f1e2c2;
+    --ink-dim: rgba(241, 226, 194, 0.70);
+    --ink-faint: rgba(241, 226, 194, 0.46);
+    --panel: rgba(20, 13, 8, 0.82);
+    --panel-2: rgba(30, 20, 12, 0.86);
+    --line: rgba(214, 168, 92, 0.42);
+    --line-strong: rgba(232, 192, 106, 0.68);
+    --btn: linear-gradient(180deg, rgba(44, 31, 18, 0.95), rgba(22, 15, 9, 0.95));
+    --red: #d9584a;
+    --green: #8fd18a;
+    --serif: "Noto Serif KR", "Nanum Myeongjo", "Apple SD Gothic Neo", serif;
+    --sans: "Noto Sans KR", "NanumGothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+    --sat: env(safe-area-inset-top, 0px);
+    --sal: env(safe-area-inset-left, 0px);
+    --sar: env(safe-area-inset-right, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background:
+      radial-gradient(120% 90% at 50% 0%, #2b1c0f 0%, #170f08 46%, #0a0604 100%) fixed;
+    color: var(--ink);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background:
+      radial-gradient(120% 90% at 50% 40%, rgba(0,0,0,0) 52%, rgba(6,4,2,0.55) 100%),
+      repeating-linear-gradient(0deg, rgba(255, 224, 160, 0.015) 0 1px, rgba(0,0,0,0) 1px 3px);
+  }
+  .page {
+    position: relative; z-index: 1;
+    width: min(1440px, 100%); margin: 0 auto;
+    padding: calc(14px + var(--sat)) calc(24px + var(--sar)) calc(14px + var(--sab)) calc(24px + var(--sal));
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  button { font: inherit; color: inherit; }
+
+  /* ── 상단 바 ── */
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .brand__crown {
+    width: 44px; height: 44px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 22px;
+    background: radial-gradient(circle at 35% 28%, rgba(255, 236, 190, 0.28), rgba(24, 15, 8, 0.94) 70%);
+    border: 1px solid var(--gold-dim); box-shadow: inset 0 0 0 2px rgba(0,0,0,0.5), 0 4px 14px rgba(0,0,0,0.5);
+  }
+  .brand h1 { margin: 0; font-family: var(--serif); font-size: 21px; font-weight: 800; letter-spacing: 0.02em; color: var(--gold-hi); white-space: nowrap; }
+  .brand h1 em { font-style: normal; color: var(--gold-dim); font-weight: 600; font-size: 14px; margin-left: 8px; letter-spacing: 0.14em; }
+  .brand p { margin: 2px 0 0; font-size: 11.5px; color: var(--ink-dim); letter-spacing: 0.01em; }
+
+  /* ── HUD 뱃지 미리보기 ── */
+  .hudMock { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .hudMock__cap { font-size: 10.5px; letter-spacing: 0.18em; color: var(--ink-faint); white-space: nowrap; }
+  .hudPlate {
+    display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px 7px 10px; min-height: 40px;
+    background: linear-gradient(180deg, rgba(34, 22, 11, 0.92), rgba(14, 10, 6, 0.92));
+    border: 1px solid var(--line-strong); border-radius: 12px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255, 224, 160, 0.16);
+    white-space: nowrap; transition: border-color 200ms ease, box-shadow 200ms ease;
+  }
+  .hudPlate[data-level="4"], .hudPlate[data-level="5"] {
+    border-color: #f2c96b;
+    box-shadow: 0 0 0 1px rgba(242, 201, 107, 0.45), 0 4px 18px rgba(0,0,0,0.55), 0 0 22px rgba(242, 201, 107, 0.28), inset 0 1px 0 rgba(255, 240, 196, 0.3);
+  }
+  .hudPlate[data-level="5"] { border-color: #ffe9a8; box-shadow: 0 0 0 1px rgba(255, 233, 168, 0.6), 0 4px 18px rgba(0,0,0,0.55), 0 0 28px rgba(255, 233, 168, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+  .hudPlate__emblem { font-size: 16px; line-height: 1; }
+  .hudPlate__emblem--silver_shield { filter: drop-shadow(0 0 4px rgba(207, 217, 230, 0.8)); }
+  .hudPlate__emblem--antique_gold { filter: drop-shadow(0 0 5px rgba(217, 176, 95, 0.85)); }
+  .hudPlate__emblem--gold_frame { filter: drop-shadow(0 0 6px rgba(242, 201, 107, 0.9)); }
+  .hudPlate__emblem--starlight_ribbon { filter: drop-shadow(0 0 7px rgba(255, 233, 168, 0.95)); }
+  .hudPlate__name { font-size: 13px; font-weight: 700; color: var(--ink); }
+  .hudPlate__rank {
+    font-family: var(--serif); font-size: 13px; font-weight: 800; letter-spacing: 0.02em; padding: 2px 9px; border-radius: 7px;
+    color: #fff3d2; background: linear-gradient(180deg, rgba(232, 192, 106, 0.32), rgba(122, 85, 32, 0.42));
+    border: 1px solid rgba(232, 192, 106, 0.55);
+  }
+  .hudPlate__title {
+    font-family: var(--serif); font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px;
+    color: #2a1a08; background: linear-gradient(180deg, #f6dc9a, #d9a84e);
+    box-shadow: 0 0 10px rgba(232, 192, 106, 0.35);
+  }
+  .hudPlate__tag {
+    font-size: 10px; font-weight: 700; color: var(--gold-dim); letter-spacing: 0.02em;
+    border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; white-space: nowrap;
+  }
+  .hudMock__salute {
+    font-family: var(--serif); font-size: 13px; font-weight: 800; color: var(--gold-hi); letter-spacing: 0.04em;
+    padding: 5px 11px; border-radius: 999px; background: rgba(70, 44, 16, 0.72); border: 1px solid var(--line-strong);
+    opacity: 0; transform: translateX(-6px); transition: opacity 220ms ease, transform 220ms ease; pointer-events: none;
+  }
+  .hudMock__salute.show { opacity: 1; transform: translateX(0); }
+
+  /* ── 공통 섹션 ── */
+  .secHead { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+  .secHead h2 { margin: 0; font-family: var(--serif); font-size: 15px; font-weight: 800; color: var(--gold-hi); letter-spacing: 0.03em; }
+  .secHead h2 small { font-family: var(--sans); font-size: 11px; font-weight: 500; color: var(--ink-faint); margin-left: 8px; letter-spacing: 0; }
+  .secHint { font-size: 11px; color: var(--ink-faint); }
+  .secActions { display: flex; gap: 6px; }
+  .ghostBtn {
+    appearance: none; cursor: pointer; padding: 5px 11px; border-radius: 8px; font-size: 11.5px; font-weight: 600;
+    background: rgba(34, 24, 13, 0.85); border: 1px solid var(--line); color: var(--gold); letter-spacing: 0.01em;
+    transition: border-color 150ms ease, background 150ms ease;
+  }
+  .ghostBtn:hover { border-color: var(--gold-hi); background: rgba(60, 42, 20, 0.9); }
+  .ghostBtn.on { background: linear-gradient(180deg, #e8b95a, #b9842f); color: #241506; border-color: #ffe3a4; font-weight: 700; }
+
+  /* ── 5단계 직위 카드 ── */
+  .rankGrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  .rankCard {
+    position: relative; display: flex; flex-direction: column; gap: 6px; padding: 12px 12px 11px;
+    background: linear-gradient(180deg, rgba(32, 22, 12, 0.9), rgba(14, 10, 6, 0.92));
+    border: 1px solid var(--line); border-top: 2px solid var(--accent, var(--gold-dim)); border-radius: 4px 4px 10px 10px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 232, 180, 0.06);
+    transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease, opacity 200ms ease;
+    cursor: pointer; min-width: 0; outline: none;
+  }
+  .rankCard:hover, .rankCard:focus-visible { transform: translateY(-2px); border-color: var(--line-strong); box-shadow: 0 10px 24px rgba(0,0,0,0.5), 0 0 0 1px rgba(232,192,106,0.22); }
+  .rankCard.is-current {
+    border-color: var(--accent, var(--gold-2)); border-top-color: var(--accent, var(--gold-2));
+    box-shadow: 0 0 0 1px var(--accent, var(--gold-2)), 0 10px 26px rgba(0,0,0,0.55), 0 0 26px rgba(232, 192, 106, 0.22);
+    background: linear-gradient(180deg, rgba(50, 34, 17, 0.94), rgba(18, 12, 7, 0.95));
+  }
+  .rankCard.is-past { opacity: 0.68; }
+  .rankCard__top { display: flex; align-items: center; gap: 6px; }
+  .rankMedal {
+    width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center;
+    font-family: var(--serif); font-size: 12.5px; font-weight: 900; color: #1b1208;
+    background: radial-gradient(circle at 34% 28%, #fff2cc, var(--accent, #e8c06a) 62%, var(--accent-deep, #8a5f1c));
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,0.35), 0 2px 6px rgba(0,0,0,0.5);
+  }
+  .rankTier { font-size: 10.5px; font-weight: 600; color: var(--ink-dim); letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rankStatus {
+    margin-left: auto; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; white-space: nowrap;
+    border: 1px solid var(--line); color: var(--ink-dim); background: rgba(0,0,0,0.25);
+  }
+  .rankCard.is-current .rankStatus { color: #241506; background: linear-gradient(180deg, #ffe3a4, #d9a84e); border-color: #ffe3a4; }
+  .rankCard.is-past .rankStatus { color: var(--ink-faint); }
+  .rankCard__name {
+    margin: 2px 0 0; font-family: var(--serif); font-size: 17px; font-weight: 800; line-height: 1.24; letter-spacing: 0.01em;
+    color: var(--accent, var(--gold-hi)); text-shadow: 0 1px 2px rgba(0,0,0,0.6); min-height: 42px; display: flex; align-items: center;
+  }
+  .rankCard[data-rank="hero_duke"] .rankCard__name { font-size: 14.5px; }
+  .rankCard__chapter { font-size: 10.5px; color: var(--ink-faint); letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rankCard__rows { margin: 2px 0 0; display: flex; flex-direction: column; gap: 4px; }
+  .rankCard__rows > div { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 5px; align-items: start; }
+  .rankCard__rows dt { font-size: 10px; font-weight: 700; color: var(--gold-dim); letter-spacing: 0.02em; padding-top: 1px; white-space: nowrap; }
+  .rankCard__rows dd { margin: 0; font-size: 11px; line-height: 1.42; color: var(--ink); word-break: keep-all; }
+  .rankCard__gates { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .chip { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px; white-space: nowrap; border: 1px solid transparent; }
+  .chip--on { color: #2a1a08; background: linear-gradient(180deg, #f2dca6, #d2a750); border-color: #ffe8b8; }
+  .chip--off { color: var(--ink-faint); background: rgba(0,0,0,0.3); border-color: rgba(214, 168, 92, 0.2); }
+  .rankCard__foot { margin-top: auto; padding-top: 7px; }
+  .rankBtn {
+    width: 100%; appearance: none; cursor: pointer; padding: 7px 8px; border-radius: 8px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.02em;
+    background: var(--btn); border: 1px solid var(--line); color: var(--gold); transition: border-color 150ms ease, filter 150ms ease;
+  }
+  .rankBtn:hover:not(:disabled) { border-color: var(--gold-hi); }
+  .rankBtn.primary { background: linear-gradient(180deg, #f3d693, #c6943c); border-color: #ffe8b8; color: #241506; box-shadow: 0 3px 10px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.45); }
+  .rankBtn.primary:hover { filter: brightness(1.06); }
+  .rankBtn:disabled { cursor: default; opacity: 0.55; color: var(--ink-dim); }
+  .rankCard.is-current .rankBtn:disabled { opacity: 0.9; color: var(--gold-hi); border-color: var(--line-strong); }
+
+  /* ── 하단 2단: 칭호 보관함 + 해금 조건 ── */
+  .lower { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; align-items: stretch; }
+  .panel {
+    background: linear-gradient(180deg, rgba(26, 18, 10, 0.78), rgba(12, 8, 5, 0.82));
+    border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px 12px;
+    box-shadow: 0 8px 22px rgba(0,0,0,0.38), inset 0 1px 0 rgba(255, 232, 180, 0.05);
+    min-width: 0; display: flex; flex-direction: column;
+  }
+  .titleGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 7px; flex: 1; }
+  .titleCard {
+    position: relative; display: flex; flex-direction: column; gap: 3px; padding: 8px 9px 8px 10px; min-width: 0;
+    background: rgba(20, 14, 8, 0.78); border: 1px solid rgba(214, 168, 92, 0.26); border-radius: 8px;
+    transition: border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
+  }
+  .titleCard.is-unlocked { border-color: var(--line); }
+  .titleCard.is-equipped {
+    border-color: #f2c96b; background: linear-gradient(180deg, rgba(62, 42, 19, 0.86), rgba(22, 14, 8, 0.9));
+    box-shadow: 0 0 0 1px rgba(242, 201, 107, 0.55), 0 0 18px rgba(232, 192, 106, 0.25);
+  }
+  .titleCard.is-locked { opacity: 0.82; }
+  .titleCard__head { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .titleCard__icon { font-size: 14px; line-height: 1; flex: none; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.6)); }
+  .titleCard__name { font-family: var(--serif); font-size: 12.5px; font-weight: 800; color: var(--gold-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0.01em; }
+  .titleCard.is-locked .titleCard__name { color: var(--ink-dim); }
+  .titleToggle {
+    margin-left: auto; flex: none; appearance: none; cursor: pointer; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px;
+    background: rgba(0, 0, 0, 0.3); border: 1px solid var(--line); color: var(--gold); white-space: nowrap;
+    transition: border-color 150ms ease, background 150ms ease;
+  }
+  .titleToggle:hover { border-color: var(--gold-hi); color: var(--gold-hi); }
+  .titleToggle.on { background: rgba(232, 192, 106, 0.10); border-color: var(--line-strong); color: var(--gold-hi); }
+  .titleToggle.on:hover { background: rgba(232, 192, 106, 0.22); }
+  .titleToggle.equipped { background: linear-gradient(180deg, #ffe8b8, #d9a84e); border-color: #ffe8b8; color: #2a1a08; }
+  .titleCard__cond { font-size: 10px; line-height: 1.36; color: var(--ink-dim); word-break: keep-all; }
+  .titleCard__passive { font-size: 10px; line-height: 1.36; color: var(--gold-2); font-weight: 600; word-break: keep-all; }
+  .titleCard__cond::before { content: "조건 "; color: var(--gold-dim); font-weight: 700; }
+  .titleCard__passive::before { content: "패시브 "; color: var(--gold-dim); font-weight: 700; }
+
+  /* ── 해금 조건 패널 ── */
+  .gateList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+  .gateRow {
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px;
+    background: rgba(18, 12, 7, 0.72); border: 1px solid rgba(214, 168, 92, 0.22);
+  }
+  .gateRow.is-on { border-color: rgba(232, 192, 106, 0.62); background: linear-gradient(180deg, rgba(52, 36, 17, 0.82), rgba(20, 13, 8, 0.82)); }
+  .gateRow__icon { font-size: 15px; flex: none; line-height: 1; }
+  .gateRow__main { min-width: 0; flex: 1; }
+  .gateRow__main b { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+  .gateRow__main b small { font-weight: 600; font-size: 10px; color: var(--gold-dim); }
+  .gateRow__main p { margin: 1px 0 0; font-size: 10px; line-height: 1.35; color: var(--ink-dim); word-break: keep-all; }
+  .gateRow__state { flex: none; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; white-space: nowrap; border: 1px solid; }
+  .gateRow.is-on .gateRow__state { color: #2a1a08; background: linear-gradient(180deg, #f2dca6, #d2a750); border-color: #ffe8b8; }
+  .gateRow.is-off .gateRow__state { color: var(--ink-faint); border-color: rgba(214, 168, 92, 0.25); background: rgba(0,0,0,0.25); }
+  .nowBox {
+    margin-top: 8px; padding: 8px 10px; border-radius: 8px; border: 1px dashed var(--line);
+    background: rgba(0, 0, 0, 0.24); display: flex; flex-direction: column; gap: 3px;
+  }
+  .nowBox__rank { font-family: var(--serif); font-size: 14px; font-weight: 800; color: var(--gold-hi); letter-spacing: 0.02em; }
+  .nowBox__rank small { font-family: var(--sans); font-size: 10.5px; font-weight: 600; color: var(--ink-faint); margin-left: 6px; }
+  .nowBox__line { font-size: 10.5px; line-height: 1.4; color: var(--ink-dim); }
+  .nowBox__line b { color: var(--gold-2); font-weight: 700; }
+
+  /* ── 하단 힌트 ── */
+  .hint { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 10.5px; color: var(--ink-faint); flex-wrap: wrap; }
+  .hint kbd {
+    display: inline-block; padding: 1px 5px; margin: 0 1px; border-radius: 4px; font-family: var(--sans); font-size: 10px; font-weight: 700;
+    color: var(--gold); background: rgba(34, 24, 13, 0.9); border: 1px solid var(--line);
+  }
+  .hint__right { display: flex; align-items: center; gap: 6px; }
+
+  #toast {
+    position: fixed; left: 50%; bottom: calc(16px + var(--sab)); transform: translateX(-50%) translateY(8px);
+    padding: 8px 16px; border-radius: 999px; font-size: 12px; font-weight: 600; z-index: 40;
+    background: rgba(16, 11, 6, 0.92); border: 1px solid var(--line-strong); color: var(--gold-hi);
+    opacity: 0; pointer-events: none; transition: opacity 180ms ease, transform 180ms ease; white-space: nowrap;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  button:focus-visible, .rankCard:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+  /* ── 반응형 ── */
+  @media (max-width: 1180px) {
+    .rankGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .lower { grid-template-columns: minmax(0, 1fr); }
+    .titleGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 760px) {
+    .page { padding-left: calc(12px + var(--sal)); padding-right: calc(12px + var(--sar)); }
+    .rankGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .titleGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .brand h1 { font-size: 17px; }
+    .brand h1 em { display: block; margin: 2px 0 0; }
+  }
+  @media (max-width: 460px) {
+    .rankGrid, .titleGrid { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .rankCard, .titleCard, #toast, .hudMock__salute, .hudPlate { transition: none; }
+    .rankCard:hover, .rankCard:focus-visible { transform: none; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand__crown" aria-hidden="true">👑</span>
+      <div>
+        <h1>직위 · 칭호 · 서임 <em>다크엔진 모듈 미리보기</em></h1>
+        <p>《다크 솔트: 꺼져가는 등불의 순례》 — 5단계 직위(작위) · 수집형 칭호 · 병력/공성 해금 · 2.5초 앤틱골드 명조 서임 배너</p>
+      </div>
+    </div>
+    <div class="hudMock" aria-label="HUD 뱃지 미리보기">
+      <span class="hudMock__cap">HUD 뱃지</span>
+      <div class="hudPlate" id="hudPlate" role="status" aria-live="polite"></div>
+      <span class="hudMock__salute" id="hudSalute" aria-hidden="true"></span>
+    </div>
+  </header>
+
+  <main style="display:flex;flex-direction:column;gap:12px;">
+    <section aria-label="5단계 직위(작위)">
+      <div class="secHead">
+        <h2>5단계 직위(작위) <small>카드를 누르면 서임 · 승급은 앞으로만 (역행 방지)</small></h2>
+        <span class="secHint">키 <kbd>1</kbd>~<kbd>5</kbd> 서임 · <kbd>B</kbd> 현재 직위 배너 다시 보기</span>
+      </div>
+      <div class="rankGrid" id="rankGrid"></div>
+    </section>
+
+    <section class="lower" aria-label="칭호와 해금 조건">
+      <div class="panel">
+        <div class="secHead">
+          <h2>수집형 칭호 <small>장착 1슬롯 · 미세 패시브</small></h2>
+          <div class="secActions">
+            <button type="button" class="ghostBtn" id="unlockAll">전체 해금</button>
+            <button type="button" class="ghostBtn" id="unequip">칭호 해제</button>
+          </div>
+        </div>
+        <div class="titleGrid" id="titleGrid"></div>
+      </div>
+
+      <aside class="panel" aria-label="해금 조건 확인">
+        <div class="secHead">
+          <h2>해금 조건 확인</h2>
+          <span class="secHint">직위 승급 시 자동 해금</span>
+        </div>
+        <ul class="gateList" id="gateList"></ul>
+        <div class="nowBox" id="nowBox"></div>
+      </aside>
+    </section>
+  </main>
+
+  <footer class="hint">
+    <span>🛡️ 수습 순례 기사 = 은빛 방패 문장 · ⚜️ 남작 = 병력 모집 + 성벽 방어 · 👑 백작 · 대성주 = 공성 병기 + 「영주님!」 · 🌟 영웅 → 공작 = 성광 리본 + 대형 트레뷰셋</span>
+    <span class="hint__right">
+      <button type="button" class="ghostBtn on" id="soundBtn" aria-pressed="true">🔔 팡파르 ON</button>
+      <button type="button" class="ghostBtn" id="ceremonyBtn">🎺 서임 배너 미리보기</button>
+    </span>
+  </footer>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script type="module">
+import {
+  createRankTitleState, createCeremonyBanner, createRankFanfare, buildCeremonyDescriptor,
+  RANKS, RANK_ORDER, TITLE_CATALOG, UNLOCK_GATES, GATE_ORDER
+} from './src/act1/act1_rank_titles.js';
+
+const params = new URLSearchParams(location.search);
+const reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+/* ── QA 프로브 ── */
+const probe = {
+  ready: false, errors: [],
+  rankId: 'youth', level: 0, gates: null, equippedTitleId: null,
+  titlesUnlocked: 0, titlesEquipped: 0,
+  ceremony: { active: false, rankId: null, nameKo: null },
+  lastPromote: null, lastAction: null, state: null
+};
+window.__RANK_TITLES_PREVIEW__ = probe;
+window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
+window.addEventListener('unhandledrejection', (e) => probe.errors.push('unhandledrejection: ' + String(e.reason)));
+
+const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+/* ── 초기 상태 (?rank=baron&unlocked=a,b&title=dog_hunter) ── */
+const startRank = params.get('rank') || 'youth';
+const unlockedParam = (params.get('unlocked') || '').split(',').map((s) => s.trim()).filter(Boolean);
+const startTitle = params.get('title') || null;
+const initialUnlocked = startTitle ? unlockedParam.concat([startTitle]) : unlockedParam;
+const state = createRankTitleState({ rankId: startRank, unlockedTitles: initialUnlocked, equippedTitleId: startTitle });
+
+const banner = createCeremonyBanner({
+  onShow(desc) { probe.ceremony = { active: true, rankId: desc.rankId, nameKo: desc.nameKo, level: desc.level }; },
+  onEnd(desc) { probe.ceremony = { active: false, rankId: desc.rankId, nameKo: desc.nameKo, level: desc.level, ended: true }; }
+});
+const fanfare = createRankFanfare({ enabled: true });
+
+const rankGrid = document.getElementById('rankGrid');
+const titleGrid = document.getElementById('titleGrid');
+const gateList = document.getElementById('gateList');
+const nowBox = document.getElementById('nowBox');
+const hudPlate = document.getElementById('hudPlate');
+const hudSalute = document.getElementById('hudSalute');
+const toastEl = document.getElementById('toast');
+const soundBtn = document.getElementById('soundBtn');
+
+let toastTimer = 0;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1600);
+}
+
+function gateChip(on, icon, label) {
+  return '<span class="chip ' + (on ? 'chip--on' : 'chip--off') + '">' + (on ? icon : '🔒') + ' ' + esc(label) + '</span>';
+}
+
+function renderRanks() {
+  const curLevel = state.getRankLevel();
+  rankGrid.innerHTML = RANK_ORDER.map((id) => {
+    const r = RANKS[id];
+    const isCur = r.level === curLevel;
+    const isPast = r.level < curLevel;
+    const status = isCur ? '현재 직위' : isPast ? '통과' : '서임 대기';
+    let btn;
+    if (isCur) btn = '<button type="button" class="rankBtn" disabled>현재 직위</button>';
+    else if (isPast) btn = '<button type="button" class="rankBtn" disabled title="역행 방지 — 되돌릴 수 없음">역행 불가</button>';
+    else btn = '<button type="button" class="rankBtn primary" data-promote="' + id + '">' + (r.level === curLevel + 1 ? '서임하기' : '건너뛰어 서임') + '</button>';
+    return (
+      '<article class="rankCard' + (isCur ? ' is-current' : '') + (isPast ? ' is-past' : '') + '" data-rank="' + id + '" data-level="' + r.level + '" ' +
+        'tabindex="0" role="button" aria-label="' + esc(r.level + '단계 ' + r.nameKo + ' — ' + status) + '" ' +
+        'style="--accent:' + r.accent + ';--accent-deep:' + r.accentDeep + '">' +
+        '<div class="rankCard__top">' +
+          '<span class="rankMedal">' + r.level + '</span>' +
+          '<span class="rankTier">' + esc(r.tierKo) + '</span>' +
+          '<span class="rankStatus">' + status + '</span>' +
+        '</div>' +
+        '<h3 class="rankCard__name">' + esc(r.nameKo) + '</h3>' +
+        '<div class="rankCard__chapter">' + esc(r.chapterLabelKo) + '</div>' +
+        '<dl class="rankCard__rows">' +
+          '<div><dt>서임 조건</dt><dd>' + esc(r.requirementKo) + '</dd></div>' +
+          '<div><dt>문장·복식</dt><dd>' + esc(r.visualKo) + '</dd></div>' +
+          '<div><dt>동행·병력</dt><dd>' + esc(r.companionsKo) + '</dd></div>' +
+        '</dl>' +
+        '<div class="rankCard__gates" aria-label="해금 게이트">' +
+          gateChip(r.canRecruitTroops, '⚔️', '병력 모집') +
+          gateChip(r.wallDefense, '🏹', '성벽 방어') +
+          gateChip(r.siegeOffense, '🪨', '공성 병기') +
+        '</div>' +
+        '<div class="rankCard__foot">' + btn + '</div>' +
+      '</article>'
+    );
+  }).join('');
+}
+
+function renderHud() {
+  const b = state.getHudBadge();
+  hudPlate.dataset.level = String(b.rankLevel);
+  hudPlate.dataset.emblem = b.emblem.kind;
+  hudPlate.setAttribute('aria-label', b.ariaLabel);
+  hudPlate.innerHTML =
+    (b.emblem.show ? '<span class="hudPlate__emblem hudPlate__emblem--' + b.emblem.kind + '" title="' + esc(b.emblem.labelKo) + '">' + esc(b.emblem.glyph) + '</span>' : '') +
+    '<b class="hudPlate__name">박지훈</b>' +
+    '<span class="hudPlate__rank" style="--rc-gold:' + b.colors.accent + '">' + esc(b.rankNameKo) + '</span>' +
+    (b.equippedTitle ? '<span class="hudPlate__title">' + esc(b.equippedTitle.icon + ' ' + b.equippedTitle.nameKo) + '</span>' : '') +
+    (b.showFamilyFlag ? '<span class="hudPlate__tag" title="성문 가문 깃발">⚑ 가문 깃발</span>' : '') +
+    (b.showCape ? '<span class="hudPlate__tag" title="망토">망토</span>' : '');
+  hudSalute.textContent = b.saluteKo || '';
+  hudSalute.classList.toggle('show', !!b.saluteKo);
+}
+
+function renderTitles() {
+  const list = state.getTitles();
+  titleGrid.innerHTML = list.map((t) => {
+    const cls = 'titleCard' + (t.equipped ? ' is-equipped' : '') + (t.unlocked ? ' is-unlocked' : ' is-locked');
+    let btn;
+    if (t.equipped) btn = '<button type="button" class="titleToggle equipped" data-title="' + t.id + '" aria-pressed="true">장착 중 · 해제</button>';
+    else if (t.unlocked) btn = '<button type="button" class="titleToggle on" data-title="' + t.id + '" aria-pressed="false">장착</button>';
+    else btn = '<button type="button" class="titleToggle" data-title="' + t.id + '" data-unlock="1" aria-pressed="false">해금(미리보기)</button>';
+    return (
+      '<div class="' + cls + '" data-title="' + t.id + '">' +
+        '<div class="titleCard__head">' +
+          '<span class="titleCard__icon" aria-hidden="true">' + esc(t.icon) + '</span>' +
+          '<span class="titleCard__name">' + esc(t.nameKo) + '</span>' +
+          btn +
+        '</div>' +
+        '<div class="titleCard__cond">' + esc(t.conditionKo) + '</div>' +
+        '<div class="titleCard__passive">' + esc(t.passiveKo) + '</div>' +
+      '</div>'
+    );
+  }).join('');
+}
+
+function renderGates() {
+  const curLevel = state.getRankLevel();
+  gateList.innerHTML = GATE_ORDER.map((key) => {
+    const g = UNLOCK_GATES[key];
+    const on = state.isGateUnlocked(key);
+    return (
+      '<li class="gateRow ' + (on ? 'is-on' : 'is-off') + '" data-gate="' + key + '">' +
+        '<span class="gateRow__icon" aria-hidden="true">' + g.icon + '</span>' +
+        '<div class="gateRow__main">' +
+          '<b>' + esc(g.labelKo) + ' <small>' + esc(g.fromShortKo || g.fromRankKo) + ' · Lv.' + g.fromLevel + '</small></b>' +
+          '<p>' + esc(g.descriptionKo) + '</p>' +
+        '</div>' +
+        '<span class="gateRow__state">' + (on ? '해금' : '잠김') + '</span>' +
+      '</li>'
+    );
+  }).join('');
+
+  const r = state.getRank();
+  const eq = state.getEquippedTitle();
+  const g = state.getGates();
+  const mark = (v) => v ? '<b>해금 ✓</b>' : '잠김';
+  nowBox.innerHTML =
+    '<div class="nowBox__rank">' + r.level + '/5 · ' + esc(r.nameKo) + '<small>' + esc(r.chapterLabelKo) + '</small></div>' +
+    '<div class="nowBox__line">병력 모집 ' + mark(g.canRecruitTroops) + ' · 성벽 방어 ' + mark(g.wallDefense) + ' · 공성 병기 ' + mark(g.siegeOffense) + ' · 대형 트레뷰셋 ' + mark(g.royalTrebuchet) + '</div>' +
+    '<div class="nowBox__line">장착 칭호 ' + (eq ? '<b>' + esc(eq.icon + ' ' + eq.nameKo) + '</b> — ' + esc(eq.passiveKo) : '없음') + '</div>';
+  probe.rankId = state.getRankId();
+  probe.level = curLevel;
+  probe.gates = g;
+  probe.equippedTitleId = state.getState().equippedTitleId;
+  const st = state.getState();
+  probe.titlesUnlocked = st.unlockedTitles.length;
+  probe.titlesEquipped = st.equippedTitleId ? 1 : 0;
+  probe.state = st;
+}
+
+function renderAll() {
+  renderRanks();
+  renderHud();
+  renderTitles();
+  renderGates();
+}
+
+/* ── 동작 ── */
+function promote(rankId) {
+  const res = state.promoteTo(rankId);
+  probe.lastPromote = { ok: res.ok, reason: res.reason || null, rankId: res.rankId || null, previousRankId: res.previousRankId || null };
+  if (!res.ok) {
+    if (res.reason === 'regression_blocked') toast('역행 방지 — 직위는 앞으로만 올라갑니다');
+    else if (res.reason === 'already_at_rank') toast('이미 이 직위입니다');
+    else toast('알 수 없는 직위입니다');
+  } else {
+    toast('서임 — ' + res.rank.nameKo + (res.newlyUnlocked.canRecruitTroops ? ' · 병력 모집 해금!' : res.newlyUnlocked.wallDefense ? ' · 성벽 방어 해금!' : res.newlyUnlocked.siegeOffense ? ' · 공성 병기 해금!' : ''));
+  }
+  renderAll();
+  return res;
+}
+
+function unlockTitle(titleId) {
+  const res = state.unlockTitle(titleId);
+  probe.lastAction = { action: 'unlockTitle', ok: res.ok, titleId: titleId, newlyUnlocked: !!res.newlyUnlocked };
+  if (res.ok && res.newlyUnlocked) toast('칭호 해금 — ' + res.title.icon + ' ' + res.title.nameKo);
+  renderAll();
+  return res;
+}
+
+function equipTitle(titleId) {
+  const res = state.equipTitle(titleId);
+  probe.lastAction = { action: 'equipTitle', ok: res.ok, reason: res.reason || null, titleId: titleId || null };
+  if (res.ok) toast(res.equippedTitleId ? '칭호 장착 — ' + res.title.icon + ' ' + res.title.nameKo : '칭호 해제');
+  else if (res.reason === 'locked') toast('아직 잠긴 칭호입니다 — 먼저 해금하세요');
+  renderAll();
+  return res;
+}
+
+function unlockAll() {
+  const list = TITLE_CATALOG.map((t) => t.id);
+  let added = 0;
+  for (const id of list) { const r = state.unlockTitle(id); if (r.newlyUnlocked) added += 1; }
+  probe.lastAction = { action: 'unlockAll', added };
+  toast(added ? '칭호 ' + added + '종 해금' : '모든 칭호가 이미 해금되어 있습니다');
+  renderAll();
+}
+
+/* ── 서임 이벤트 → 배너 + 팡파르 ── */
+state.onCeremony((desc) => {
+  banner.show(desc);
+  fanfare.play(desc.rankId);
+});
+
+rankGrid.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-promote]');
+  if (btn) { ev.stopPropagation(); promote(btn.dataset.promote); return; }
+  const card = ev.target.closest('.rankCard');
+  if (!card) return;
+  if (card.classList.contains('is-current')) { showCeremony(card.dataset.rank); return; }
+  if (card.classList.contains('is-past')) { toast('역행 방지 — ' + RANKS[card.dataset.rank].nameKo + ' (지나온 직위)'); return; }
+  promote(card.dataset.rank);
+});
+rankGrid.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Enter' && ev.key !== ' ') return;
+  const card = ev.target.closest('.rankCard');
+  if (!card) return;
+  ev.preventDefault();
+  const btn = card.querySelector('[data-promote]');
+  if (btn) promote(btn.dataset.promote);
+});
+
+titleGrid.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-title]');
+  if (!btn) return;
+  const id = btn.dataset.title;
+  if (btn.dataset.unlock === '1') { unlockTitle(id); return; }
+  const st = state.getState();
+  if (st.equippedTitleId === id) equipTitle(null);
+  else equipTitle(id);
+});
+
+document.getElementById('unlockAll').addEventListener('click', unlockAll);
+document.getElementById('unequip').addEventListener('click', () => equipTitle(null));
+
+soundBtn.addEventListener('click', () => {
+  const on = fanfare.setEnabled(!fanfare.isEnabled());
+  soundBtn.classList.toggle('on', on);
+  soundBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  soundBtn.textContent = on ? '🔔 팡파르 ON' : '🔕 팡파르 OFF';
+  toast(on ? '팡파르 켜짐 — 서임 시 북/나팔 재생' : '팡파르 꺼짐');
+});
+
+function showCeremony(rankId, hold) {
+  const desc = buildCeremonyDescriptor(rankId);
+  if (!desc) return null;
+  banner.show(desc, hold ? { hold: true } : undefined);
+  if (!hold) fanfare.play(desc.rankId);
+  return desc;
+}
+document.getElementById('ceremonyBtn').addEventListener('click', () => showCeremony(state.getRankId()));
+
+window.addEventListener('keydown', (ev) => {
+  if (ev.target && (ev.target.tagName === 'INPUT' || ev.target.tagName === 'TEXTAREA')) return;
+  if (ev.key >= '1' && ev.key <= '5') { const id = RANK_ORDER[Number(ev.key) - 1]; if (id) promote(id); }
+  else if (ev.key === 'b' || ev.key === 'B') showCeremony(state.getRankId());
+  else if (ev.key === 'u' || ev.key === 'U') unlockAll();
+  else if (ev.key === 'Escape') banner.hide();
+});
+
+window.__rankPreview = {
+  state, banner, fanfare, promote, unlockTitle, equipTitle, unlockAll, showCeremony,
+  RANKS, TITLE_CATALOG, UNLOCK_GATES, RANK_ORDER
+};
+
+/* ── 부팅 ── */
+renderAll();
+probe.lastAction = { action: 'boot', rankId: state.getRankId() };
+
+const ceremonyParam = params.get('ceremony');
+const holdMode = params.get('hold') === '1';
+if (ceremonyParam) {
+  const desc = buildCeremonyDescriptor(ceremonyParam);
+  if (desc) banner.show(desc, holdMode ? { hold: true } : undefined);
+}
+
+const fontsReady = (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve();
+Promise.race([fontsReady, new Promise((resolve) => setTimeout(resolve, 1800))]).then(() => {
+  requestAnimationFrame(() => {
+    probe.ready = true;
+  });
+}).catch(() => { probe.ready = true; });
+</script>
+</body>
+</html>
