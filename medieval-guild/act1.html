@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0d0b09">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="등불의 순례 1막">
+<title>등불의 순례 1막 — 외진 오두막 · 작은 고향</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@500;600;700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* ═══ 1막 전용 스타일 — 흑요석 글래스 × 엔틱 골드 1px (기존 파일 0 수정) ═══ */
+:root{
+  --a1-ink:#0d0b09; --a1-plate:rgba(16,13,10,.72); --a1-line:rgba(201,164,76,.55);
+  --a1-gold:#c9a44c; --a1-gold-hi:#f2dca6; --a1-gold-lo:#8b6137;
+  --a1-salt:#f3e7ce; --a1-muted:#a5977f; --a1-hp:#a3362c; --a1-mp:#3e6f9e; --a1-exp:#7a5f2e;
+  --a1-pos:#4e8c4a; --a1-shadow:0 10px 26px rgba(0,0,0,.5);
+  --safe-top:env(safe-area-inset-top,0px); --safe-bottom:env(safe-area-inset-bottom,0px);
+  --safe-left:env(safe-area-inset-left,0px); --safe-right:env(safe-area-inset-right,0px);
+  --serif:"Noto Serif KR","Nanum Myeongjo","Apple SD Gothic Neo",serif;
+  --sans:"Noto Sans KR","Apple SD Gothic Neo",system-ui,sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+html,body{height:100%;overflow:hidden;background:var(--a1-ink);}
+body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user-select:none;user-select:none;}
+#a1Canvas{position:fixed;inset:0;width:100%;height:100%;display:block;}
+.a1-hidden{display:none !important;}
+
+/* ── 로딩 ── */
+#a1Boot{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(120% 100% at 50% 20%, #171310 0%, #0d0b09 70%);z-index:60;flex-direction:column;gap:14px;}
+#a1Boot .boot-card{border:1px solid var(--a1-line);border-radius:12px;padding:18px 30px;background:var(--a1-plate);text-align:center;font-family:var(--serif);}
+#a1Boot b{display:block;font-size:16px;letter-spacing:.04em;color:var(--a1-gold-hi);}
+#a1Boot span{display:block;margin-top:6px;font-size:12px;color:var(--a1-muted);letter-spacing:.14em;}
+#a1BootBar{width:220px;height:3px;border-radius:2px;background:rgba(201,164,76,.16);overflow:hidden;margin-top:4px;}
+#a1BootBar i{display:block;height:100%;width:34%;border-radius:2px;background:linear-gradient(90deg,var(--a1-gold-lo),var(--a1-gold-hi));animation:a1boot 1.1s ease-in-out infinite alternate;}
+@keyframes a1boot{from{transform:translateX(-60%)}to{transform:translateX(260%)}}
+
+/* ── HUD 공통 골자: 흑요석 글래스 + 1px 엔틱 골드 ── */
+.a1-glass{background:linear-gradient(180deg,rgba(20,16,12,.86),rgba(12,10,8,.78));border:1px solid var(--a1-line);border-radius:10px;box-shadow:var(--a1-shadow), inset 0 0 0 1px rgba(0,0,0,.55), inset 0 1px 0 rgba(242,220,166,.10);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);}
+.a1-btn{font-family:var(--sans);color:var(--a1-salt);background:linear-gradient(180deg,rgba(34,27,20,.92),rgba(18,14,10,.92));border:1px solid var(--a1-line);border-radius:9px;cursor:pointer;letter-spacing:.02em;transition:border-color .15s, background .15s;}
+.a1-btn:hover{border-color:var(--a1-gold-hi);}
+.a1-btn:active{background:rgba(201,164,76,.16);}
+.a1-btn.primary{color:#17120b;background:linear-gradient(180deg,var(--a1-gold-hi),var(--a1-gold));border-color:var(--a1-gold-hi);font-weight:700;}
+
+/* ── 좌상단 스탯 게이지 ── */
+#a1Stats{position:fixed;top:calc(10px + var(--safe-top));left:calc(12px + var(--safe-left));z-index:30;padding:9px 12px 10px;min-width:236px;}
+.a1-row1{display:flex;align-items:center;gap:9px;}
+#a1LvBadge{font-family:var(--serif);font-weight:800;font-size:15px;color:#17120b;background:linear-gradient(180deg,var(--a1-gold-hi),var(--a1-gold));border-radius:7px;padding:2px 8px;letter-spacing:.02em;}
+.a1-class{font-family:var(--serif);font-size:12.5px;color:var(--a1-gold-hi);letter-spacing:.06em;}
+.a1-bars{margin-top:7px;display:grid;gap:5px;}
+.a1-bar{position:relative;height:10px;border-radius:5px;background:rgba(255,255,255,.07);border:1px solid rgba(201,164,76,.28);overflow:hidden;}
+.a1-bar>i{position:absolute;inset:0;transform-origin:left center;border-radius:4px;transition:transform .18s ease-out;}
+#barHp>i{background:linear-gradient(180deg,#c6483c,var(--a1-hp));}
+#barMp>i{background:linear-gradient(180deg,#5d8fc4,var(--a1-mp));}
+#barExp>i{background:linear-gradient(180deg,#9a7a3a,var(--a1-exp));}
+.a1-bar em{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:8.5px;font-weight:700;color:rgba(255,255,255,.88);text-shadow:0 1px 2px rgba(0,0,0,.8);letter-spacing:.04em;line-height:1;}
+.a1-res{margin-top:7px;display:flex;align-items:center;gap:8px;font-size:12px;}
+.a1-res .gold{color:var(--a1-gold-hi);font-weight:700;}
+.a1-res .heir{color:var(--a1-salt);opacity:.92;}
+.a1-heir-badge{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--a1-line);border-radius:6px;padding:1px 7px 2px;font-size:10.5px;color:var(--a1-gold-hi);background:rgba(201,164,76,.10);}
+.a1-heir-badge.unsold{border-color:rgba(163,54,44,.65);color:#e8b1a8;}
+
+/* ── 우상단 퀘스트 ── */
+#a1Quests{position:fixed;top:calc(10px + var(--safe-top));right:calc(12px + var(--safe-right));z-index:30;width:252px;padding:10px 12px;}
+.a1-q-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;}
+.a1-q-head b{font-family:var(--serif);font-size:12px;color:var(--a1-gold-hi);letter-spacing:.10em;}
+.a1-q-head .cnt{font-size:11px;color:var(--a1-muted);}
+.a1-q{display:flex;gap:8px;align-items:flex-start;padding:5px 0;border-top:1px solid rgba(201,164,76,.14);}
+.a1-q:first-of-type{border-top:0;}
+.a1-q .mk{width:15px;height:15px;flex:none;margin-top:1px;border-radius:50%;border:1px solid var(--a1-line);display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--a1-gold);background:rgba(0,0,0,.35);}
+.a1-q.done .mk{background:linear-gradient(180deg,var(--a1-gold-hi),var(--a1-gold));color:#17120b;border-color:var(--a1-gold-hi);}
+.a1-q .tx{font-size:11.8px;line-height:1.38;color:var(--a1-salt);}
+.a1-q.done .tx{color:var(--a1-muted);text-decoration:line-through;}
+.a1-q .tx small{display:block;font-size:10px;color:var(--a1-muted);}
+.a1-q-btns{margin-top:8px;display:flex;gap:6px;}
+.a1-q-btns .a1-btn{flex:1;padding:6px 4px;font-size:11px;}
+
+/* ── 지역 안내 ── */
+#a1Zone{position:fixed;top:calc(10px + var(--safe-top));left:50%;transform:translateX(-50%);z-index:29;text-align:center;pointer-events:none;transition:opacity .6s;}
+#a1Zone b{display:block;font-family:var(--serif);font-size:17px;letter-spacing:.30em;color:var(--a1-gold-hi);text-shadow:0 2px 10px rgba(0,0,0,.85);}
+#a1Zone i{display:block;margin-top:3px;font-style:normal;font-size:10px;letter-spacing:.42em;color:var(--a1-muted);}
+#a1Zone .a1-zone-line{display:block;margin:6px auto 0;width:130px;height:1px;background:linear-gradient(90deg,transparent,var(--a1-gold),transparent);}
+
+/* ── 하단 좌: 스킬 힌트(데스크톱) / 우: 엄지 버튼(모바일) ── */
+#a1Keys{position:fixed;bottom:calc(10px + var(--safe-bottom));left:50%;transform:translateX(-50%);z-index:28;display:flex;gap:7px;pointer-events:none;}
+.a1-key{border:1px solid rgba(201,164,76,.4);border-radius:7px;padding:4px 9px;font-size:10.5px;color:var(--a1-salt);background:rgba(12,10,8,.66);}
+.a1-key b{color:var(--a1-gold-hi);font-weight:700;margin-right:4px;}
+#a1Touch{position:fixed;z-index:35;inset:0;pointer-events:none;}
+#a1Stick{position:fixed;left:calc(20px + var(--safe-left));bottom:calc(18px + var(--safe-bottom));width:118px;height:118px;border-radius:50%;border:1px solid rgba(201,164,76,.45);background:radial-gradient(circle at 50% 50%,rgba(20,16,12,.55),rgba(10,8,6,.62));pointer-events:auto;touch-action:none;}
+#a1StickKnob{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;border:1px solid var(--a1-line);background:radial-gradient(circle at 38% 32%,rgba(242,220,166,.5),rgba(201,164,76,.22));box-shadow:0 4px 12px rgba(0,0,0,.5);}
+.a1-thumb{position:fixed;right:calc(18px + var(--safe-right));bottom:calc(16px + var(--safe-bottom));display:grid;grid-template-columns:64px 64px;gap:10px;pointer-events:auto;}
+.a1-tbtn{width:64px;height:64px;border-radius:50%;font-size:12px;font-weight:700;font-family:var(--sans);color:var(--a1-salt);background:radial-gradient(circle at 50% 34%,rgba(40,32,22,.94),rgba(14,11,8,.94));border:1px solid var(--a1-line);box-shadow:var(--a1-shadow);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;}
+.a1-tbtn small{font-size:8.5px;color:var(--a1-muted);font-weight:500;}
+.a1-tbtn.atk{border-color:rgba(201,164,76,.85);}
+.a1-tbtn.dodge{border-color:rgba(163,54,44,.7);}
+
+/* ── 상호작용 프롬프트 ── */
+#a1Prompt{position:fixed;left:50%;bottom:30%;transform:translateX(-50%);z-index:31;padding:8px 16px;font-size:13px;text-align:center;}
+#a1Prompt b{color:var(--a1-gold-hi);}
+/* ── 강화 버튼 ── */
+#a1Upgrade{position:fixed;left:50%;bottom:calc(64px + var(--safe-bottom));transform:translateX(-50%);z-index:32;padding:10px 20px;font-size:13.5px;font-family:var(--serif);letter-spacing:.06em;}
+/* ── 토스트 ── */
+#a1Toast{position:fixed;left:50%;top:19%;transform:translateX(-50%);z-index:50;display:grid;gap:8px;justify-items:center;pointer-events:none;}
+.a1-toast{padding:9px 20px;font-size:13px;font-family:var(--serif);color:var(--a1-gold-hi);letter-spacing:.03em;animation:a1toast 2.6s ease forwards;}
+@keyframes a1toast{0%{opacity:0;transform:translateY(10px);}12%{opacity:1;transform:none;}80%{opacity:1;}100%{opacity:0;transform:translateY(-8px);}}
+/* ── 데미지 숫자 ── */
+.a1-dmg{position:fixed;z-index:26;font-family:var(--serif);font-weight:800;font-size:17px;color:#f6e6b8;text-shadow:0 2px 4px rgba(0,0,0,.9),0 0 10px rgba(201,164,76,.5);pointer-events:none;animation:a1dmg .8s ease-out forwards;}
+.a1-dmg.crit{color:#ffcf6e;font-size:22px;}
+.a1-dmg.player{color:#ff8d7e;}
+.a1-dmg.gold{color:var(--a1-gold-hi);font-size:12px;font-weight:700;}
+.a1-dmg.heal{color:#9ad08e;}
+@keyframes a1dmg{0%{opacity:0;transform:translate(-50%,6px) scale(.8);}18%{opacity:1;transform:translate(-50%,-4px) scale(1.06);}100%{opacity:0;transform:translate(-50%,-34px) scale(1);}}
+/* ── 히트 플래시 ── */
+#a1HitFx{position:fixed;inset:0;z-index:24;pointer-events:none;background:radial-gradient(120% 100% at 50% 50%,transparent 55%,rgba(163,54,44,.42));opacity:0;transition:opacity .09s;}
+/* ── 세로 화면 안내 ── */
+#a1Rotate{position:fixed;inset:0;z-index:70;display:none;align-items:center;justify-content:center;background:#0d0b09;}
+#a1Rotate .in{text-align:center;}
+#a1Rotate .phone{width:46px;height:82px;border:2px solid var(--a1-gold);border-radius:9px;margin:0 auto 18px;position:relative;animation:a1rot 2s ease-in-out infinite;}
+#a1Rotate .phone::after{content:'';position:absolute;bottom:5px;left:50%;width:14px;height:3px;margin-left:-7px;border-radius:2px;background:var(--a1-gold);}
+@keyframes a1rot{0%,20%{transform:rotate(0);}55%,80%{transform:rotate(-90deg);}100%{transform:rotate(-90deg);}}
+#a1Rotate b{font-family:var(--serif);font-size:17px;color:var(--a1-gold-hi);letter-spacing:.1em;display:block;}
+#a1Rotate i{display:block;margin-top:8px;font-style:normal;font-size:12px;color:var(--a1-muted);}
+@media (orientation:portrait){#a1Rotate{display:flex;}}
+
+/* ── 유품 팝업(1막 최고 화면) ── */
+#a1ItemPop{position:fixed;inset:0;z-index:55;display:flex;align-items:center;justify-content:center;background:rgba(5,4,3,.62);}
+.a1-item-card{width:min(400px,calc(100vw - 48px));padding:22px 24px 20px;text-align:center;animation:a1pop .34s cubic-bezier(.2,1.4,.4,1);}
+@keyframes a1pop{from{opacity:0;transform:scale(.86) translateY(12px);}to{opacity:1;transform:none;}}
+.a1-item-card .rarity{font-size:10px;letter-spacing:.4em;color:var(--a1-gold);margin-bottom:10px;}
+.a1-item-card h2{font-family:var(--serif);font-size:20px;color:var(--a1-gold-hi);letter-spacing:.04em;}
+.a1-item-card .tier{margin-top:4px;font-size:11px;color:var(--a1-muted);letter-spacing:.2em;}
+.a1-item-card p{margin:13px 0 14px;font-size:12.8px;line-height:1.72;color:var(--a1-salt);opacity:.94;}
+.a1-item-card .unsell{display:inline-block;font-size:10.5px;letter-spacing:.16em;color:#e8b1a8;border:1px solid rgba(163,54,44,.65);border-radius:6px;padding:3px 12px;background:rgba(163,54,44,.12);}
+.a1-item-card .a1-btn{margin-top:16px;padding:10px 30px;font-size:13px;}
+
+/* ═══ A안 3단 가방창 · 물약 퀵슬롯 (디아블로·엘든 링 블랙-골드) ═══ */
+#a1Pots{position:fixed;right:calc(172px + var(--safe-right));bottom:calc(24px + var(--safe-bottom));z-index:34;display:grid;gap:8px;}
+.a1-potbtn{position:relative;width:44px;height:44px;border-radius:50%;font-size:17px;background:radial-gradient(circle at 50% 32%,rgba(40,32,22,.94),rgba(14,11,8,.94));border:1px solid var(--a1-line);box-shadow:var(--a1-shadow);cursor:pointer;}
+.a1-potbtn.hp{border-color:rgba(198,72,60,.75);}
+.a1-potbtn.mp{border-color:rgba(78,127,191,.75);}
+.a1-potbtn i{position:absolute;right:-3px;bottom:-3px;min-width:16px;height:16px;border-radius:8px;background:linear-gradient(180deg,var(--a1-gold-hi),var(--a1-gold));color:#17120b;font-style:normal;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 3px;}
+#a1Bag{position:fixed;inset:0;z-index:58;display:flex;align-items:center;justify-content:center;background:rgba(5,4,3,.66);}
+.a1-bag-card{width:min(880px,calc(100vw - 24px));max-height:calc(100vh - 20px);display:flex;flex-direction:column;padding:12px 14px;animation:a1pop .28s cubic-bezier(.2,1.4,.4,1);}
+.a1-bag-head{display:flex;align-items:center;gap:14px;padding:0 2px 10px;border-bottom:1px solid rgba(201,164,76,.3);}
+.a1-bag-head b{font-family:var(--serif);font-size:15px;color:var(--a1-gold-hi);letter-spacing:.08em;}
+.a1-bag-gold{margin-left:auto;font-size:12.5px;color:var(--a1-gold-hi);font-weight:700;}
+#bagClose{padding:5px 12px;font-size:11.5px;}
+.a1-bag-body{display:flex;gap:12px;padding-top:12px;flex:1;min-height:0;}
+/* 좌측 — 실루엣 + 11착용 슬롯 + 물약 2칸 */
+.a1-bag-left{display:flex;flex-direction:column;gap:8px;}
+.a1-bag-left-row{display:flex;gap:8px;align-items:stretch;}
+.a1-slot-col{display:grid;gap:6px;align-content:start;}
+.a1-hero{width:104px;border:1px solid rgba(201,164,76,.35);border-radius:10px;background:radial-gradient(80% 70% at 50% 30%,rgba(201,164,76,.10),rgba(0,0,0,.34));display:flex;align-items:flex-end;justify-content:center;overflow:hidden;}
+.a1-hero svg{filter:drop-shadow(0 4px 8px rgba(0,0,0,.6));}
+.a1-slot{position:relative;width:46px;height:46px;border-radius:8px;border:1px dashed rgba(201,164,76,.30);background:rgba(0,0,0,.30);display:flex;align-items:center;justify-content:center;font-size:19px;cursor:default;}
+.a1-slot.filled{border:1px solid var(--a1-line);background:rgba(201,164,76,.10);box-shadow:inset 0 0 12px rgba(201,164,76,.18);}
+.a1-slot.pot{cursor:pointer;}
+.a1-slot em{position:absolute;left:50%;bottom:-2px;transform:translateX(-50%);font-style:normal;font-size:7.5px;white-space:nowrap;color:var(--a1-muted);letter-spacing:0;text-shadow:0 1px 2px #000;pointer-events:none;}
+.a1-qty{position:absolute;right:2px;bottom:2px;min-width:14px;height:13px;border-radius:7px;background:rgba(12,10,8,.92);border:1px solid rgba(201,164,76,.5);color:var(--a1-gold-hi);font-size:8px;font-weight:700;font-style:normal;display:flex;align-items:center;justify-content:center;padding:0 3px;}
+.a1-pot-row{display:flex;gap:8px;padding:2px 0 4px;border-top:1px solid rgba(201,164,76,.22);}
+/* 중앙 — 4×4 그리드 */
+.a1-bag-mid{display:flex;flex-direction:column;}
+.a1-grid{display:grid;grid-template-columns:repeat(4,58px);grid-auto-rows:58px;gap:8px;align-content:start;}
+.a1-cell{position:relative;border-radius:9px;border:1px solid rgba(201,164,76,.22);background:rgba(0,0,0,.30);display:flex;align-items:center;justify-content:center;font-size:24px;cursor:pointer;}
+.a1-cell.empty{border-style:dashed;border-color:rgba(201,164,76,.14);cursor:default;}
+.a1-cell.r-gold{border:1px solid var(--a1-gold);box-shadow:inset 0 0 14px rgba(201,164,76,.25);}
+.a1-cell.r-silver{border:1px solid rgba(201,198,191,.55);}
+.a1-cell.r-blue{border:1px solid rgba(120,160,220,.6);}
+.a1-cell.sel{outline:1px solid var(--a1-gold-hi);outline-offset:1px;}
+/* 우측 — 상세 */
+.a1-bag-right{flex:1;min-width:196px;border-left:1px solid rgba(201,164,76,.25);padding-left:14px;display:flex;flex-direction:column;gap:8px;}
+.a1-d-empty{color:var(--a1-muted);font-size:12px;padding-top:30px;text-align:center;}
+.a1-d-ico{width:52px;height:52px;border-radius:10px;border:1px solid var(--a1-line);background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-size:26px;}
+.a1-d-ico.r-gold{border-color:var(--a1-gold);box-shadow:inset 0 0 14px rgba(201,164,76,.3);}
+.a1-bag-right h3{font-family:var(--serif);font-size:15px;color:var(--a1-gold-hi);letter-spacing:.02em;line-height:1.3;}
+.a1-d-tier{font-size:10px;color:var(--a1-muted);letter-spacing:.08em;}
+.a1-d-story{font-size:11.8px;line-height:1.66;color:var(--a1-salt);opacity:.93;}
+.a1-d-stat{font-size:12px;color:var(--a1-salt);}
+.a1-d-stat b{color:var(--a1-gold-hi);}
+.a1-d-stat .a1-arrow{color:var(--a1-pos);font-weight:700;padding:0 2px;}
+.a1-d-stat .up{color:#9ad08e;}
+.a1-bag-right .unsell{display:inline-block;width:fit-content;font-size:9.5px;letter-spacing:.12em;color:#e8b1a8;border:1px solid rgba(163,54,44,.65);border-radius:6px;padding:3px 10px;background:rgba(163,54,44,.12);}
+.a1-d-btns{display:flex;gap:8px;margin-top:auto;padding-top:10px;flex-wrap:wrap;}
+.a1-d-btns .a1-btn{padding:9px 14px;font-size:11.5px;}
+.a1-d-btns .a1-btn:disabled{opacity:.45;cursor:default;}
+/* 모바일 가로 844×390 — 컴팩트(겹침·잘림 0) */
+@media (max-width:960px){
+  .a1-bag-card{padding:8px 10px;}
+  .a1-bag-body{gap:8px;padding-top:8px;}
+  .a1-hero{width:76px;}
+  .a1-slot{width:38px;height:38px;font-size:16px;}
+  .a1-slot em{font-size:6.5px;}
+  .a1-grid{grid-template-columns:repeat(4,50px);grid-auto-rows:50px;gap:6px;}
+  .a1-cell{font-size:20px;}
+  .a1-bag-right{min-width:172px;padding-left:10px;}
+  .a1-bag-right h3{font-size:13.5px;}
+  .a1-d-story{font-size:10.8px;line-height:1.55;}
+  .a1-d-btns .a1-btn{padding:7px 10px;font-size:10.5px;}
+  .a1-potbtn{width:40px;height:40px;font-size:15px;}
+  #a1Pots{right:calc(168px + var(--safe-right));bottom:calc(20px + var(--safe-bottom));}
+}
+</style>
+</head>
+<body>
+<canvas id="a1Canvas"></canvas>
+
+<div id="a1Boot">
+  <div class="boot-card"><b>꺼져가는 등불의 순례 — 1막</b><span>외진 오두막 · 작은 고향 · 초보 사냥터</span><div id="a1BootBar"><i></i></div></div>
+</div>
+
+<div id="a1Rotate"><div class="in"><div class="phone"></div><b>가로로 돌려 주세요</b><i>1막은 가로 화면에 맞춰 만들어졌습니다</i></div></div>
+
+<div id="a1Stats" class="a1-glass a1-hidden">
+  <div class="a1-row1">
+    <span id="a1LvBadge">Lv 1</span>
+    <span class="a1-class" id="a1ClassName">⚔️ 전사</span>
+    <span class="a1-class" style="margin-left:auto;font-size:10.5px;" id="a1WeapName"></span>
+  </div>
+  <div class="a1-bars">
+    <div class="a1-bar" id="barHp"><i></i><em id="txtHp"></em></div>
+    <div class="a1-bar" id="barMp"><i></i><em id="txtMp"></em></div>
+    <div class="a1-bar" id="barExp"><i></i><em id="txtExp"></em></div>
+  </div>
+  <div class="a1-res">
+    <span class="gold">🪙 <b id="a1Gold">0</b> G</span>
+    <span class="heir"><span class="a1-heir-badge" id="a1HeirBadge">유품 미수령</span></span>
+    <span class="heir" id="a1MatCount" style="display:none;"></span>
+  </div>
+</div>
+
+<div id="a1Quests" class="a1-glass a1-hidden">
+  <div class="a1-q-head"><b>📜 미니 퀘스트</b><span class="cnt" id="a1QCnt">0 / 3</span></div>
+  <div id="a1QList"></div>
+  <div class="a1-q-btns"><button type="button" class="a1-btn" id="a1BagBtn">⚔️ 가방 / 유품</button></div>
+</div>
+
+<div id="a1Zone" class="a1-hidden"><b id="a1ZoneName">외진 오두막</b><i id="a1ZoneSub">아버지가 남긴 집 — 등불 하나가 켜져 있다</i><span class="a1-zone-line"></span></div>
+
+<div id="a1Keys" class="a1-hidden">
+  <span class="a1-key"><b>WASD</b>이동</span><span class="a1-key"><b>Space</b>공격</span><span class="a1-key"><b>Shift</b>회피</span><span class="a1-key"><b>E</b>상호작용</span><span class="a1-key"><b>Q</b>강공격</span>
+</div>
+
+<div id="a1Touch" class="a1-hidden">
+  <div id="a1Stick"><div id="a1StickKnob"></div></div>
+  <div class="a1-thumb">
+    <button type="button" class="a1-tbtn" id="tDodge">💨<small>회피</small></button>
+    <button type="button" class="a1-tbtn atk" id="tAtk">⚔️<small>공격</small></button>
+    <button type="button" class="a1-tbtn" id="tHeavy">🔥<small>강공격</small></button>
+    <button type="button" class="a1-tbtn" id="tAct">✋<small>상호작용</small></button>
+  </div>
+</div>
+
+<div id="a1Pots" class="a1-hidden">
+  <button type="button" class="a1-potbtn hp" id="pBtnHp">🧪<i id="pCntHp">2</i></button>
+  <button type="button" class="a1-potbtn mp" id="pBtnMp">🧴<i id="pCntMp">1</i></button>
+</div>
+<button type="button" id="a1Upgrade" class="a1-btn primary a1-hidden">🔨 아버지의 유품 연마 · 강화</button>
+<div id="a1Prompt" class="a1-glass a1-hidden"></div>
+<div id="a1Toast"></div>
+<div id="a1HitFx"></div>
+
+<div id="a1ItemPop" class="a1-hidden">
+  <div class="a1-item-card a1-glass">
+    <div class="rarity">✦ 아버지의 유품 ✦</div>
+    <h2 id="popName"></h2>
+    <div class="tier" id="popTier"></div>
+    <p id="popDesc"></p>
+    <div class="unsell">판매 불가 · 분해 불가 · 강화 100% 확정</div><br>
+    <button type="button" class="a1-btn primary" id="popOk">유품 받아 들다</button>
+  </div>
+</div>
+
+<div id="a1Bag" class="a1-hidden">
+  <div class="a1-bag-card a1-glass">
+    <div class="a1-bag-head">
+      <b>⚔️ 가방 · 유품</b>
+      <span class="a1-bag-gold">🪙 <i id="bagGold">0</i> G</span>
+      <button type="button" id="bagClose" class="a1-btn">✕ 닫기</button>
+    </div>
+    <div class="a1-bag-body">
+      <div class="a1-bag-left">
+        <div class="a1-bag-left-row">
+          <div class="a1-slot-col" id="slotsL"></div>
+          <div class="a1-hero" id="bagHero"></div>
+          <div class="a1-slot-col" id="slotsR"></div>
+        </div>
+        <div class="a1-pot-row" id="potRow"></div>
+      </div>
+      <div class="a1-bag-mid">
+        <div class="a1-grid" id="bagGrid"></div>
+      </div>
+      <div class="a1-bag-right" id="bagDetail"></div>
+    </div>
+  </div>
+</div>
+
+<script src="./vendor/viewer-apose/three.min.js?v=1"></script>
+<script src="./vendor/viewer-apose/GLTFLoader.r147.js?v=1"></script>
+<script src="./src/act1/act1_config.js?v=1"></script>
+<script src="./src/act1/act1_world.js?v=1"></script>
+<script src="./src/act1/act1_combat.js?v=1"></script>
+</body>
+</html>
