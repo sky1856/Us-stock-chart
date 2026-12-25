@@ -1,0 +1,100 @@
+/* trailer_v93.css — 《다크 솔트: 꺼져가는 등불의 순례》 28초 5컷 21:9 시네마틱 오프닝 트레일러
+   기존 36초 mp4 트레일러(#trailerModal)를 charselect.css 수정 없이 대체하는 독립 스타일시트.
+   · 21:9 와이드 레터박스 프레임 · env(safe-area-inset-*) · prefers-reduced-motion 존중
+   · 컨트롤(#trailerSkip/#trailerSound) 우상단, 자막 하단 중앙 — 겹침 0
+   · 저모션에서는 #trailerSound 가 disabled(aria-label/title 로 무음 안내) */
+
+.tr-root{position:fixed; inset:0; z-index:90; display:flex; align-items:center; justify-content:center; background:#000; color:#f2e4c4; font-family:'Noto Serif KR', Georgia, 'Times New Roman', serif; overflow:hidden; opacity:1; user-select:none; -webkit-user-select:none; touch-action:manipulation; -webkit-tap-highlight-color:transparent;}
+.tr-root[hidden]{display:none !important;}
+
+/* 21:9 레터박스 프레임 — 1440×900 이면 1440×617 중앙(위아래 검은 레터박스), 844×390 이면 844×361.7 */
+.tr-frame{position:relative; width:min(100vw, 233.333vh); aspect-ratio:21 / 9; max-height:100vh; background:#000; overflow:hidden; isolation:isolate;}
+
+/* 컷 공통 */
+.tr-cut{position:absolute; inset:0; opacity:0; visibility:hidden; overflow:hidden;}
+.tr-cut.is-on{visibility:visible;}
+.tr-img{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 50%; display:block; pointer-events:none; user-select:none; -webkit-user-select:none; -webkit-user-drag:none;}
+
+/* 컷 1 — 완전 암전 → 성벽 등불 3개 */
+.tr-c1-canvas{position:absolute; inset:0; width:100%; height:100%; display:block;}
+
+/* 컷 2 — 노을 절벽 4인 키아트 서서히 줌인 + 구름 안개 */
+.tr-ken{position:absolute; inset:0; transform-origin:50% 40%; will-change:transform;}
+.tr-cut2 .tr-img{object-position:50% 16%;}
+.tr-mist{position:absolute; inset:-12%; pointer-events:none; z-index:2; mix-blend-mode:screen; will-change:transform,opacity;}
+.tr-mist-a{background:radial-gradient(ellipse 58% 38% at 20% 80%, rgba(255,198,130,.22), rgba(255,170,90,0) 70%), radial-gradient(ellipse 44% 34% at 80% 72%, rgba(255,176,98,.16), rgba(255,150,70,0) 72%);}
+.tr-mist-b{background:radial-gradient(ellipse 72% 30% at 62% 90%, rgba(196,176,156,.16), rgba(120,110,100,0) 76%);}
+
+/* 컷 3 — 세 장면 실루엣 교차 + 챕터 타이포 + 색온도 */
+.tr-sil{position:absolute; inset:0; opacity:0; will-change:opacity,transform;}
+.tr-sil .tr-img{inset:0;}
+.tr-sil-0 .tr-img{object-position:50% 18%;}
+.tr-sil-1 .tr-img{object-position:50% 10%;}
+.tr-sil-2 .tr-img{object-position:50% 14%;}
+.tr-sil-tint{position:absolute; inset:0; pointer-events:none; z-index:2;}
+.tr-sil-0 .tr-sil-tint{background:radial-gradient(ellipse at 46% 56%, rgba(255,178,98,.22), rgba(255,150,70,0) 58%), linear-gradient(180deg, rgba(8,7,6,.48), rgba(36,26,16,.12) 48%, rgba(0,0,0,.58));}
+.tr-sil-1 .tr-sil-tint{background:radial-gradient(ellipse at 42% 50%, rgba(128,170,222,.22), rgba(90,130,190,0) 60%), linear-gradient(180deg, rgba(4,8,16,.5), rgba(10,22,40,.12) 48%, rgba(0,0,0,.58));}
+.tr-sil-2 .tr-sil-tint{background:radial-gradient(ellipse at 60% 44%, rgba(255,112,62,.22), rgba(190,50,30,0) 60%), linear-gradient(180deg, rgba(12,4,4,.48), rgba(64,12,10,.14) 48%, rgba(0,0,0,.58));}
+.tr-chap{position:absolute; left:max(6%, 18px); bottom:28%; z-index:3; display:flex; flex-direction:column; gap:4px; opacity:0; will-change:opacity,transform; text-shadow:0 2px 18px rgba(0,0,0,.9), 0 0 30px rgba(0,0,0,.6); pointer-events:none;}
+.tr-chap small{font:700 clamp(9px, 1.05vw, 13px) 'Noto Sans KR', sans-serif; letter-spacing:.42em; color:#e8c47e;}
+.tr-chap b{font:800 clamp(18px, 2.9vw, 40px) 'Noto Serif KR', serif; letter-spacing:.16em; color:#f4e6c8; line-height:1.15;}
+.tr-sil-1 .tr-chap small{color:#a9c6e4;}
+.tr-sil-2 .tr-chap small{color:#f0a075;}
+
+/* 컷 4 — 작은 등불 클로즈업 + 흔들리는 불씨 */
+.tr-c4-ken{position:absolute; inset:0; transform-origin:49.85% 81.1%; will-change:transform;}
+.tr-flame-glow{position:absolute; left:49.85%; top:81.1%; width:34%; height:64%; transform:translate(-50%,-50%); pointer-events:none; mix-blend-mode:screen; background:radial-gradient(closest-side, rgba(255,214,140,.85), rgba(255,166,72,.36) 34%, rgba(255,130,24,0) 72%); will-change:opacity,transform; z-index:3;}
+.tr-flame-core{position:absolute; left:49.85%; top:81.1%; width:5.5%; height:16%; transform:translate(-50%,-50%); pointer-events:none; mix-blend-mode:screen; background:radial-gradient(closest-side, rgba(255,246,214,.95), rgba(255,190,90,.45) 45%, rgba(255,160,40,0) 76%); will-change:opacity,transform; z-index:3;}
+.tr-c4-vig{position:absolute; inset:0; pointer-events:none; z-index:4; background:radial-gradient(ellipse at 50% 58%, rgba(0,0,0,0) 42%, rgba(0,0,0,.62) 100%);}
+.tr-glint{position:absolute; right:7%; bottom:16%; width:24%; height:2px; transform-origin:100% 50%; transform:rotate(-30deg); pointer-events:none; mix-blend-mode:screen; opacity:0; background:linear-gradient(90deg, rgba(220,236,255,0), rgba(225,240,255,.95) 55%, rgba(220,236,255,0)); filter:drop-shadow(0 0 6px rgba(190,220,255,.8)); z-index:5; will-change:opacity;}
+
+/* 컷 5 — DARK SALT / 꺼져가는 등불의 순례 타이틀 */
+.tr-cut5{display:flex; align-items:center; justify-content:center; background:#000;}
+.tr-c5-bg{position:absolute; inset:0; pointer-events:none; background:radial-gradient(ellipse 62% 58% at 50% 72%, rgba(124,60,20,.44), rgba(40,18,6,.18) 46%, rgba(0,0,0,0) 72%); will-change:opacity;}
+.tr-title-wrap{position:relative; z-index:2; display:flex; flex-direction:column; align-items:center; gap:clamp(7px, 1.5vh, 18px); text-align:center; padding:0 6%;}
+.tr-title{margin:0; padding-left:.34em; font-family:'Noto Serif KR', Georgia, 'Times New Roman', serif; font-weight:800; font-size:clamp(30px, 6.6vw, 94px); line-height:1.05; letter-spacing:.34em; color:#f7e7c2; text-shadow:0 0 26px rgba(255,178,86,.42), 0 0 74px rgba(255,140,40,.26), 0 3px 0 rgba(0,0,0,.8); opacity:0; will-change:opacity,transform,filter;}
+.tr-title-rule{width:clamp(90px, 16vw, 250px); height:1px; background:linear-gradient(90deg, rgba(224,179,84,0), rgba(240,196,112,.95) 50%, rgba(224,179,84,0)); opacity:0; will-change:opacity,transform;}
+.tr-title-sub{margin:0; padding-left:.5em; font-family:'Noto Serif KR', serif; font-weight:600; font-size:clamp(12px, 1.65vw, 24px); letter-spacing:.5em; color:#e2c083; text-shadow:0 0 18px rgba(255,160,70,.35), 0 2px 8px rgba(0,0,0,.9); opacity:0; will-change:opacity,transform;}
+
+/* 전역 오버레이 — 불씨 파티클 · 비네트 · 그레인 */
+.tr-fx{position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:none; z-index:6; mix-blend-mode:screen;}
+.tr-vignette{position:absolute; inset:0; z-index:8; pointer-events:none; background:radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0) 52%, rgba(0,0,0,.52) 100%);}
+.tr-grain{position:absolute; inset:0; z-index:9; pointer-events:none; opacity:.055; mix-blend-mode:overlay; background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='140' height='140' filter='url(%23n)' opacity='0.9'/></svg>"); background-size:140px 140px;}
+
+/* 상단 컨트롤 — safe-area 회피(노치/다이내믹 아일랜드) */
+.tr-top{position:absolute; top:0; left:0; right:0; z-index:12; display:flex; align-items:flex-start; justify-content:space-between; gap:10px; padding:max(10px, calc(env(safe-area-inset-top, 0px) + 4px)) max(14px, calc(env(safe-area-inset-right, 0px) + 10px)) 0 max(14px, calc(env(safe-area-inset-left, 0px) + 10px)); pointer-events:none;}
+.tr-timer{font:600 11px/1 'Noto Sans KR', sans-serif; letter-spacing:.12em; color:rgba(240,222,188,.74); text-shadow:0 1px 6px rgba(0,0,0,.9); padding-top:9px; font-variant-numeric:tabular-nums;}
+.tr-ctrls{display:flex; align-items:center; gap:8px; pointer-events:auto;}
+.tr-btn{appearance:none; -webkit-appearance:none; border:1px solid rgba(206,166,96,.62); border-radius:4px; background:linear-gradient(180deg, rgba(20,15,11,.78), rgba(8,7,6,.84)); color:#f0dcb2; font:700 clamp(11px, 1.05vw, 13px) 'Noto Sans KR', sans-serif; letter-spacing:.04em; padding:8px 13px; min-height:36px; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; box-shadow:0 2px 12px rgba(0,0,0,.55); transition:border-color .16s ease, color .16s ease, background .16s ease;}
+.tr-btn:hover{border-color:#f0c068; color:#fff2d2;}
+.tr-btn:active{transform:translateY(1px);}
+/* 저모션(prefers-reduced-motion) — 소리를 쓰지 않으므로 소리 버튼은 비활성 + 이유 툴팁 */
+.tr-btn:disabled{opacity:.5; cursor:default; border-color:rgba(206,166,96,.34); color:rgba(240,220,178,.74); background:linear-gradient(180deg, rgba(20,15,11,.6), rgba(8,7,6,.66)); box-shadow:none;}
+.tr-btn:disabled:hover{border-color:rgba(206,166,96,.34); color:rgba(240,220,178,.74);}
+.tr-btn:disabled:active{transform:none;}
+.tr-btn.tr-skip{border-color:#e0b354; background:linear-gradient(180deg, rgba(122,52,20,.9), rgba(50,18,6,.92)); color:#fff0d2; box-shadow:0 0 18px rgba(255,130,40,.25), 0 2px 12px rgba(0,0,0,.55);}
+.tr-btn > *{pointer-events:none;}
+
+/* 자막 — 하단 중앙, safe-area + 레터박스 안쪽 */
+.tr-sub{position:absolute; left:50%; bottom:calc(6.5% + env(safe-area-inset-bottom, 0px)); transform:translate(-50%, var(--tr-rise, 0px)); width:max-content; max-width:86%; margin:0; z-index:11; text-align:center; font:600 clamp(14px, 2.15vw, 29px)/1.45 'Noto Serif KR', serif; letter-spacing:.045em; color:#f6ead2; text-shadow:0 2px 16px rgba(0,0,0,.92), 0 0 28px rgba(0,0,0,.65); pointer-events:none; opacity:0; will-change:opacity,transform;}
+
+/* 진행 바 */
+.tr-progress{position:absolute; left:0; right:0; bottom:0; height:2px; z-index:12; background:rgba(255,222,170,.10); pointer-events:none;}
+.tr-progress > i{display:block; height:100%; width:0%; background:linear-gradient(90deg, #8a5626, #f0c068); box-shadow:0 0 8px rgba(255,170,70,.55);}
+
+/* charselect.js 가 #trailerVideo 를 참조하므로 남겨 두는 무음 더미(실제 재생 없음) */
+.tr-dummy{position:absolute; width:1px; height:1px; opacity:0; pointer-events:none;}
+
+/* 모바일 가로(짧은 높이) — 버튼·챕터 타이포 축소 */
+@media (max-height: 460px), (max-width: 900px){
+  .tr-btn{padding:6px 10px; min-height:32px; font-size:11px;}
+  .tr-timer{font-size:10px; padding-top:8px;}
+  .tr-top{padding-top:max(6px, calc(env(safe-area-inset-top, 0px) + 2px));}
+  .tr-sub{bottom:calc(5.5% + env(safe-area-inset-bottom, 0px)); font-size:clamp(13px, 2.2vw, 19px);}
+  .tr-chap{bottom:29%;}
+  .tr-chap b{font-size:clamp(16px, 2.9vw, 26px);}
+}
+@media (prefers-reduced-motion: reduce){
+  .tr-grain{display:none;}
+  .tr-btn{transition:none;}
+}

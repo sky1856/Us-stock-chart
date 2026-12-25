@@ -24,6 +24,7 @@
 <link rel="stylesheet" href="./styles/motion.css">
 <link rel="stylesheet" href="./styles/dungeon.css">
 <link rel="stylesheet" href="./styles/charselect.css">
+<link rel="stylesheet" href="./styles/trailer_v93.css">
 </head>
 <body>
 <div id="boot" class="sw-boot">
@@ -48,15 +49,49 @@
 <!-- 다크 RPG 메인 무대 — 심연 던전 / 거점 마을 HUD (dungeon_ui.js가 내부를 구성) -->
 <div id="dungeon" class="dg-root" hidden></div>
 
-<!-- Batch 5 — 36초 자막 트레일러 모달(첫 진입 재생 · Skip · 다시보기) -->
-<div id="trailerModal" class="cs-trailer" hidden role="dialog" aria-label="다크 솔트 트레일러">
-  <div class="cs-trailer-box">
-    <video id="trailerVideo" class="cs-trailer-video" playsinline preload="metadata" muted src="./assets/videos/dark-salt-trailer-complete.mp4"></video>
-    <div class="cs-trailer-ctrl">
-      <span id="trailerTimer" class="cs-trailer-timer">0:00 / 0:36</span>
-      <button type="button" id="trailerSound" class="cs-tbtn">🔇 소리 켜기</button>
-      <button type="button" id="trailerSkip" class="cs-tbtn primary">건너뛰기 Skip ▸</button>
+<!-- v93 — 《다크 솔트: 꺼져가는 등불의 순례》 28초 5컷 21:9 시네마틱 오프닝 트레일러(기존 36초 mp4 전면 교체) -->
+<div id="trailerModal" class="tr-root" hidden role="dialog" aria-modal="true" aria-label="다크 솔트 오프닝 트레일러 — 꺼져가는 등불의 순례">
+  <div class="tr-frame">
+    <div class="tr-cut tr-cut1" data-cut="1" aria-hidden="true"><canvas id="trCanvas1" class="tr-c1-canvas"></canvas></div>
+    <div class="tr-cut tr-cut2" data-cut="2" aria-hidden="true">
+      <div class="tr-ken"><img class="tr-img" src="./assets/trailer/trailer-cut2-group-sunset-v93.webp" alt="" draggable="false" decoding="async"></div>
+      <div class="tr-mist tr-mist-a"></div>
+      <div class="tr-mist tr-mist-b"></div>
     </div>
+    <div class="tr-cut tr-cut3" data-cut="3" aria-hidden="true">
+      <div class="tr-sil tr-sil-0"><img class="tr-img" src="./assets/trailer/trailer-cut3-inn-v93.webp" alt="" draggable="false" decoding="async"><div class="tr-sil-tint"></div><div class="tr-chap"><small>제1장</small><b>잿빛 여관</b></div></div>
+      <div class="tr-sil tr-sil-1"><img class="tr-img" src="./assets/trailer/trailer-cut3-monastery-v93.webp" alt="" draggable="false" decoding="async"><div class="tr-sil-tint"></div><div class="tr-chap"><small>제2장</small><b>안개 수도원</b></div></div>
+      <div class="tr-sil tr-sil-2"><img class="tr-img" src="./assets/trailer/trailer-cut3-castle-v93.webp" alt="" draggable="false" decoding="async"><div class="tr-sil-tint"></div><div class="tr-chap"><small>제3장</small><b>종탑의 고성</b></div></div>
+    </div>
+    <div class="tr-cut tr-cut4" data-cut="4" aria-hidden="true">
+      <div class="tr-c4-ken"><img class="tr-img" src="./assets/trailer/trailer-cut4-lantern-v93.webp" alt="" draggable="false" decoding="async"></div>
+      <div class="tr-flame-glow"></div>
+      <div class="tr-flame-core"></div>
+      <div class="tr-c4-vig"></div>
+      <div class="tr-glint"></div>
+    </div>
+    <div class="tr-cut tr-cut5" data-cut="5" aria-hidden="true">
+      <div class="tr-c5-bg"></div>
+      <div class="tr-title-wrap">
+        <h1 class="tr-title">DARK SALT</h1>
+        <div class="tr-title-rule"></div>
+        <p class="tr-title-sub">꺼져가는 등불의 순례</p>
+      </div>
+    </div>
+    <canvas id="trFx" class="tr-fx" aria-hidden="true"></canvas>
+    <div class="tr-vignette" aria-hidden="true"></div>
+    <div class="tr-grain" aria-hidden="true"></div>
+    <div class="tr-top">
+      <span id="trailerTimer" class="tr-timer" aria-hidden="true">0:00 / 0:28</span>
+      <div class="tr-ctrls">
+        <button type="button" id="trailerSound" class="tr-btn tr-sound" aria-label="트레일러 소리 켜기" aria-pressed="false">🔇 소리</button>
+        <button type="button" id="trailerSkip" class="tr-btn tr-skip" aria-label="트레일러 건너뛰기">건너뛰기 Skip ▸</button>
+      </div>
+    </div>
+    <p id="trSubtitle" class="tr-sub" aria-live="polite"></p>
+    <div class="tr-progress" aria-hidden="true"><i id="trProgressBar"></i></div>
+    <!-- charselect.js 가 #trailerVideo 를 참조하므로 남겨 두는 무음 더미(실제 재생 없음) -->
+    <video id="trailerVideo" class="tr-dummy" hidden muted playsinline preload="none"></video>
   </div>
 </div>
 

@@ -26,8 +26,24 @@ let heroReq = null;         // 가장 최근 요청 { token, src, pending, clean
 let heroFallbackReveal = null;
 let heroFallbackOn = false;
 let preloaded = false;
+let autoTrailerTimer = 0;   // 첫 진입 자동 재생 대기 타이머(420ms) — TITLE 을 벗어나면 즉시 취소
+let autoTrailerToken = 0;   // 가장 최신 init 만 자동 재생을 예약한다
 
 function $(id) { return document.getElementById(id); }
+
+/* ── v93 트레일러 모달 계약 — 열려 있는 동안 배경 선택/시작 액션을 차단한다 ──
+ * 배경 inert 는 trailer_v93.js 가 모달 소유자로 걸고, 여기는 phase·modal 가드로 이중 방어한다.
+ * (#702 2단계 선택 화면과 같은 공통 계약 — backgroundBlocked() 하나만 쓰면 된다.) */
+function trailerModalOpen() { return !!(els && els.trailer && !els.trailer.hidden); }
+function titlePhase() {
+  try { const st = deps && typeof deps.getState === 'function' ? deps.getState() : null; return !!(st && st.phase === 'TITLE'); } catch (e) { return false; }
+}
+function inTrailer(el) { return !!(els && els.trailer && el && typeof els.trailer.contains === 'function' && els.trailer.contains(el)); }
+function backgroundBlocked(el) {
+  if (inTrailer(el)) return false;            // 모달 내부 컨트롤(Skip/소리)은 예외
+  return trailerModalOpen() || !titlePhase();  // 트레일러 열림 중이거나 TITLE 이 아니면 배경 액션 불가
+}
+function cancelAutoTrailer() { if (autoTrailerTimer) { clearTimeout(autoTrailerTimer); autoTrailerTimer = 0; } }
 function prefersReducedMotion() { try { return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
 
 /* ── iOS Safari 터치 탭 핫픽스 — click + touchend 동시 바인딩(350ms 중복 실행 방지) ──
@@ -59,10 +75,14 @@ function bindTap(el, fn) {
   }, { passive: true });
   el.addEventListener('touchend', (e) => {
     if (moved || (e.touches && e.touches.length)) return;
+    if (backgroundBlocked(el)) return; // 트레일러 열림/비-TITLE 배경 입력 차단(이중 방어)
     if (e.cancelable) e.preventDefault(); // iOS 고스트 click 억제
     tapDebounced(el, fn, e);
   }, { passive: false });
-  el.addEventListener('click', (e) => { tapDebounced(el, fn, e); });
+  el.addEventListener('click', (e) => {
+    if (backgroundBlocked(el)) return;
+    tapDebounced(el, fn, e);
+  });
 }
 /** 컨테이너 위임용 — 선택자에 맞는 자식마다 따로 디바운스한다. */
 function bindDelegatedTap(container, selector, fn) {
@@ -82,18 +102,21 @@ function bindDelegatedTap(container, selector, fn) {
     if (moved || (e.touches && e.touches.length)) return;
     const b = pick(e);
     if (!b || !container.contains(b)) return;
+    if (backgroundBlocked(b)) return; // 트레일러 열림/비-TITLE 배경 입력 차단(이중 방어)
     if (e.cancelable) e.preventDefault(); // iOS 고스트 click 억제
     tapDebounced(b, (ev) => fn(ev, b), e);
   }, { passive: false });
   container.addEventListener('click', (e) => {
     const b = pick(e);
     if (!b || !container.contains(b)) return;
+    if (backgroundBlocked(b)) return;
     tapDebounced(b, (ev) => fn(ev, b), e);
   });
 }
 
 export function initCharSelect(d) {
   deps = d;
+  const autoToken = ++autoTrailerToken;
   els = {
     root: $('charSelect'), canvas: $('csCanvas'), fx: $('csCanvasFx'), stage: $('csStage'), branch: $('csBranch'), select: $('csSelect'),
     classes: $('csClasses'), name: $('csHeroName'), desc: $('csHeroDesc'), input: $('csNameInput'), start: $('csStart'),
@@ -118,10 +141,14 @@ export function initCharSelect(d) {
   }));
 
   els.input.addEventListener('input', () => {
+    if (backgroundBlocked(els.input)) return;
     const v = els.input.value.replace(/[<>]/g, '').trim().slice(0, 12);
     deps.dispatch({ type: 'SET_HERO_NAME', value: v || '아셀' });
   });
-  els.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); els.start.click(); } });
+  els.input.addEventListener('keydown', (e) => {
+    if (backgroundBlocked(els.input)) return;
+    if (e.key === 'Enter') { e.preventDefault(); els.start.click(); }
+  });
   bindTap(els.start, () => {
     const nm = els.input.value.replace(/[<>]/g, '').trim().slice(0, 12) || '아셀';
     deps.dispatch({ type: 'SET_HERO_NAME', value: nm });
@@ -132,17 +159,12 @@ export function initCharSelect(d) {
   bindTap(els.cont, () => continueGame());
   bindTap(els.newc, () => { deps.dispatch({ type: 'RESTART' }); deps.play?.('tap'); });
 
-  // 트레일러
+  // 트레일러 — v93 모듈(trailer_v93.js)이 미디어·소리·타이머·모달 계약을 소유한다.
+  // 여기서는 #trailerModal.hidden · ds:trailerSeen:v1 · #csTrailerBtn 계약만 유지한다.
+  // 구버전 더미 <video> 의 ended/error/loadeddata/timeupdate 레거시 바인딩은 v93 소유권과 충돌하므로 제거했다.
   bindTap(els.skip, () => hideTrailer());
-  els.video.addEventListener('ended', () => hideTrailer());
-  els.video.addEventListener('error', () => hideTrailer());
-  els.video.addEventListener('timeupdate', () => {
-    const cur = Math.floor(els.video.currentTime || 0);
-    const dur = Math.floor(els.video.duration || 36);
-    if (els.timer) els.timer.textContent = `${Math.floor(cur / 60)}:${String(cur % 60).padStart(2, '0')} / ${Math.floor(dur / 60)}:${String(dur % 60).padStart(2, '0')}`;
-  });
-  els.video.addEventListener('loadeddata', () => { els.video.play?.().catch(() => {}); });
   bindTap(els.sound, () => {
+    if (window.__DS_TRAILER_V93 || !els.video) return; // v93 로드 시 소리 토글은 트레일러 모듈이 소유
     els.video.muted = !els.video.muted;
     els.video.volume = 0.9;
     els.sound.textContent = els.video.muted ? '🔇 소리 켜기' : '🔊 소리 끄기';
@@ -159,10 +181,23 @@ export function initCharSelect(d) {
   sync();
   // 나머지 7종 일러스트는 트레일러가 뜨는 동안 미리 받아 직업/성별 전환이 즉시 이뤄지게 한다.
   setTimeout(preloadHeroes, 700);
-  // 첫 진입이면 트레일러 자동 재생
+  // 첫 진입이면 트레일러 자동 재생 — TITLE 을 벗어나면 취소되고, 콜백 직전 최신 phase/seen/token 을 다시 검증한다.
   let seen = false;
   try { seen = localStorage.getItem(TRAILER_KEY) === '1'; } catch (e) { seen = false; }
-  if (!seen) setTimeout(() => showTrailer(), 420);
+  if (!seen) {
+    autoTrailerTimer = setTimeout(() => {
+      autoTrailerTimer = 0;
+      if (autoToken !== autoTrailerToken) return;                 // 이후 재초기화된 구 토큰
+      if (!els || !els.trailer || !els.trailer.hidden) return;     // 이미 열렸다
+      if (els.root && els.root.hidden) return;                     // 첫 화면이 닫힌 상태
+      let seenNow = false;
+      try { seenNow = localStorage.getItem(TRAILER_KEY) === '1'; } catch (e) { seenNow = false; }
+      if (seenNow) return;                                         // 그 사이 한 번 봤다
+      const st = deps && typeof deps.getState === 'function' ? deps.getState() : null;
+      if (!st || st.phase !== 'TITLE') return;                     // GAME 등으로 전환됐으면 재오픈 금지
+      showTrailer();
+    }, 420);
+  }
   return { sync, showTrailer, hideTrailer };
 }
 
@@ -183,6 +218,7 @@ function preloadHeroes() {
 function dispatch() { return deps.getState(); }
 
 function continueGame() {
+  if (backgroundBlocked(els && els.cont)) return;
   const ok = deps.dispatch({ type: 'CONTINUE' });
   deps.play?.(ok ? 'portal' : 'tap');
 }
@@ -192,6 +228,8 @@ function sync() {
   const st = deps.getState();
   const isTitle = st && st.phase === 'TITLE';
   if (!isTitle) {
+    cancelAutoTrailer(); // TITLE 을 벗어나면 대기 중 자동 재생 즉시 취소
+    if (els.trailer && !els.trailer.hidden) hideTrailer(); // 열려 있던 트레일러/RAF/모달 계약 정리
     els.root.hidden = true;
     if (shown) { shown = false; stopLoop(); }
     return;
@@ -347,18 +385,22 @@ function updateSelection(st) {
 }
 
 function showTrailer() {
-  if (!els.trailer) return;
+  if (!els || !els.trailer) return;
+  if (!titlePhase()) return; // 첫 화면(TITLE)에서만 연다
+  cancelAutoTrailer();
+  if (!els.trailer.hidden) return;
   els.trailer.hidden = false;
-  try { els.video.currentTime = 0; } catch (e) { /* noop */ }
-  els.video.muted = true;
-  if (els.sound) els.sound.textContent = '🔇 소리 켜기';
-  els.video.play?.().catch(() => {});
+  // v93 모듈이 있으면 즉시(동기) 모달 계약(배경 inert·포커스 이동·타임라인 시작)을 걸고,
+  // 없으면 MutationObserver 경로로만 동작한다.
+  try { document.dispatchEvent(new CustomEvent('ds:trailer-show')); } catch (e) { /* noop */ }
 }
 function hideTrailer() {
-  if (!els.trailer) return;
+  if (!els || !els.trailer) return;
+  cancelAutoTrailer();
   els.trailer.hidden = true;
-  try { els.video.pause?.(); } catch (e) { /* noop */ }
   try { localStorage.setItem(TRAILER_KEY, '1'); } catch (e) { /* noop */ }
+  // v93 모듈 teardown(RAF·오디오·배경 복원·포커스 복원)을 즉시 실행한다.
+  try { document.dispatchEvent(new CustomEvent('ds:trailer-hide')); } catch (e) { /* noop */ }
 }
 
 /* ── 모닥불 캔버스 배경(고품질 다크 2D) + 앞층 불씨/화로 광휘 ── */

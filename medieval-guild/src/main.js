@@ -9,7 +9,8 @@ import { mount, handleEffects, toast } from './ui.js';
 import { getDungeonEngine } from './dungeon_ui.js';
 import * as DgRules from './dungeon/rules.js';
 import { applyContinue } from './resume.js';
-import { initCharSelect } from './charselect.js';
+import { initCharSelect } from './charselect.js?v=93';
+import { initTrailerV93 } from './trailer_v93.js?v=93';
 
 const dom = {
   top: document.getElementById('hudTop'),
@@ -221,8 +222,10 @@ async function main() {
     window.addEventListener('resize', syncViewport);
     syncViewport();
   } catch (e) { /* 구형 브라우저 안전 */ }
-  // Batch 5 — 첫 진입 36초 자막 트레일러(Skip) + 디아2 모닥불 캐릭터 선택 화면
+  // Batch 5 — 첫 화면(이름 입력·직업 선택·모험 시작·이어하기/새 캐릭터) + v93 오프닝 트레일러 모달 계약
   try { initCharSelect({ dispatch, getState: () => store.state, subscribe: (fn) => store.subscribe(fn), play, toast }); } catch (e) { /* 선택 화면 실패 시 기존 타이틀 유지 */ }
+  // v93 — 《꺼져가는 등불의 순례》 21:9 시네마틱 오프닝 트레일러(기존 36초 mp4 교체 · 독립 모듈이 모달 inert/포커스 계약까지 소유)
+  try { initTrailerV93(); } catch (e) { /* 트레일러 초기화 실패 시 기존 화면 유지 */ }
 
   document.addEventListener('pointerdown', () => initAudio(), { once: true });
 
