@@ -1,8 +1,28 @@
 export const MODULE_ID = 'ai_courtyard_skirmish_v1';
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 
 export const TOTAL_WAVES = 3;
 export const ENCIRCLE_SLOTS = 6;
+// Ring 1 (rosterIndex >= 6 in the 8/10-enemy waves) stands on its own
+// radius, half a slot-step rotated from ring 0, so every enemy in a wave
+// gets a unique fixed coordinate. A survivor's slot/ring/radius/angle
+// depend only on its rosterIndex, never on who else is still alive.
+export const ENCIRCLE_RING_RADIUS_STEP = 1.6;
+export const TOTAL_ENEMIES = 24; // 6 + 8 + 10
+
+// Authority brand: only state objects actually issued by
+// createCourtyardSkirmishState / stepCourtyardSkirmish /
+// restoreCourtyardFromLedger carry host authority. A plain restored or
+// forged object that merely declares hostAuthority:'verified' (or
+// verified/applied:true) is self-declared and grants nothing: step
+// rejects it and the host must rebuild the state from its exact defeat
+// ledger via restoreCourtyardFromLedger. The brand is object identity,
+// so it does not survive JSON serialization by design.
+const issuedStates = new WeakSet();
+function issueState(state) {
+  issuedStates.add(state);
+  return state;
+}
 // Bounded snapshot cap for every externally supplied array (receipts,
 // restored processedReceiptIds / encircleAssignments / rosters).
 export const MAX_SNAPSHOT_ITEMS = 64;
@@ -187,27 +207,74 @@ function createInner(seed, options) {
     }
   }
   const auth = authorityFields(verified);
+  const state = issueState({
+    waveIndex: 0,
+    remainingEnemies: WAVE_SPECS[0].enemyCount,
+    status: 'in_progress',
+    encircleAssignments: [],
+    processedReceiptIds: [],
+    processedReceipts: [],
+    slotAngleOffset: null,
+    seed,
+    tickCount: 0,
+    sessionId,
+    waveEnemyUids: roster,
+    currentWaveEnemyUids: roster[0].slice(),
+    defeatedEnemyUids: [],
+    ...auth,
+  });
   return deepFreeze({
     ok: true,
     moduleId: MODULE_ID,
     version: VERSION,
     ...auth,
-    state: {
-      waveIndex: 0,
-      remainingEnemies: WAVE_SPECS[0].enemyCount,
-      status: 'in_progress',
-      encircleAssignments: [],
-      processedReceiptIds: [],
-      slotAngleOffset: null,
-      seed,
-      tickCount: 0,
-      sessionId,
-      waveEnemyUids: roster,
-      currentWaveEnemyUids: roster[0].slice(),
-      defeatedEnemyUids: [],
-      ...auth,
-    },
+    state,
   });
+}
+
+// Parse one structured host-confirmed defeat receipt:
+// { receiptId, sessionId, wave (or waveIndex), enemyUid, hostConfirmed:true }
+// Bare strings are never receipts. Returns { ok:true, receipt } with the
+// normalized { receiptId, sessionId, wave, enemyUid, hostConfirmed:true }
+// or { ok:false, reason }. Never throws on hostile input.
+function parseReceipt(raw) {
+  if (typeof raw === 'string') return { ok: false, reason: 'STRING_RECEIPT_FORBIDDEN' };
+  if (raw === null || typeof raw !== 'object') return { ok: false, reason: 'INVALID_DEFEAT_RECEIPT' };
+  const rId = readOwnValue(raw, 'receiptId');
+  const rSession = readOwnValue(raw, 'sessionId');
+  const rWave = readOwnValue(raw, 'wave');
+  const rWaveIndex = readOwnValue(raw, 'waveIndex');
+  const rEnemy = readOwnValue(raw, 'enemyUid');
+  const rHost = readOwnValue(raw, 'hostConfirmed');
+  if (!rId.ok || !rSession.ok || !rWave.ok || !rWaveIndex.ok || !rEnemy.ok || !rHost.ok) {
+    return { ok: false, reason: 'ACCESSOR_OR_PROXY_FORBIDDEN' };
+  }
+  let wave = null;
+  if (rWave.exists && rWave.value !== undefined) wave = rWave.value;
+  if (rWaveIndex.exists && rWaveIndex.value !== undefined) {
+    if (!Number.isInteger(rWaveIndex.value)) return { ok: false, reason: 'INVALID_DEFEAT_RECEIPT' };
+    if (wave !== null && wave !== rWaveIndex.value + 1) {
+      return { ok: false, reason: 'INVALID_DEFEAT_RECEIPT' };
+    }
+    wave = rWaveIndex.value + 1;
+  }
+  if (!rId.exists || !isNonEmptyString(rId.value)
+    || !rSession.exists || !isNonEmptyString(rSession.value)
+    || !Number.isInteger(wave)
+    || !rEnemy.exists || !isNonEmptyString(rEnemy.value)
+    || !rHost.exists || rHost.value !== true) {
+    return { ok: false, reason: 'INVALID_DEFEAT_RECEIPT' };
+  }
+  return {
+    ok: true,
+    receipt: {
+      receiptId: rId.value,
+      sessionId: rSession.value,
+      wave,
+      enemyUid: rEnemy.value,
+      hostConfirmed: true,
+    },
+  };
 }
 
 // Snapshot + fully validate a (possibly restored / hostile) state.
@@ -275,6 +342,35 @@ function snapshotState(state) {
     }
   }
 
+  // Self-declared verified/applied/wiringHeld must match the derived
+  // authority exactly; claiming verified:true on an unverified state (or
+  // vice versa) is a forged state, never a source of authority.
+  const auth = authorityFields(verified);
+  for (const k of ['verified', 'applied', 'wiringHeld']) {
+    const r = readOwnValue(state, k);
+    if (!r.ok) return null;
+    if (r.exists && r.value !== auth[k]) return null;
+  }
+
+  // Full processed-receipt ledger carried in the state. Required for
+  // verified states; must be empty otherwise.
+  const rProcessedReceipts = readOwnValue(state, 'processedReceipts');
+  if (!rProcessedReceipts.ok) return null;
+  let processedReceipts = [];
+  if (verified) {
+    if (!rProcessedReceipts.exists) return null;
+    const snap = snapshotArray(rProcessedReceipts.value, TOTAL_ENEMIES);
+    if (!snap.ok) return null;
+    for (const raw of snap.items) {
+      const parsed = parseReceipt(raw);
+      if (!parsed.ok) return null;
+      processedReceipts.push(parsed.receipt);
+    }
+  } else if (rProcessedReceipts.exists) {
+    const snap = snapshotArray(rProcessedReceipts.value, TOTAL_ENEMIES);
+    if (!snap.ok || snap.items.length !== 0) return null;
+  }
+
   if (verified) {
     // Cross-check progress against the roster: defeated UIDs must belong
     // to waves up to the current one, every earlier wave fully defeated,
@@ -294,6 +390,19 @@ function snapshotState(state) {
     const aliveCurrent = roster[sv.waveIndex].filter((uid) => !defeatedSet[uid]).length;
     if (sv.remainingEnemies !== aliveCurrent) return null;
     if (processedReceiptIds.length !== defeatedEnemyUids.length) return null;
+    // Exact ledger correspondence, in application order: receipt i must
+    // be the host-confirmed receipt for defeated enemy i, in this
+    // session, in that enemy's own wave. Arbitrary processedReceiptIds
+    // with no matching ledger entries are rejected here even before the
+    // issued-state brand check in step.
+    if (processedReceipts.length !== defeatedEnemyUids.length) return null;
+    for (let i = 0; i < processedReceipts.length; i += 1) {
+      const rc = processedReceipts[i];
+      if (rc.receiptId !== processedReceiptIds[i]) return null;
+      if (rc.enemyUid !== defeatedEnemyUids[i]) return null;
+      if (rc.sessionId !== sessionId) return null;
+      if (rc.wave !== waveOf[rc.enemyUid] + 1) return null;
+    }
     if (sv.status === 'cleared') {
       if (sv.waveIndex !== TOTAL_WAVES - 1 || sv.remainingEnemies !== 0) return null;
     } else if (sv.remainingEnemies === 0) {
@@ -316,7 +425,11 @@ function snapshotState(state) {
     const rZ = readOwnValue(entry, 'targetZ');
     const rRole = readOwnValue(entry, 'role');
     const rUid = readOwnValue(entry, 'enemyUid');
-    if (!rSlot.ok || !rX.ok || !rZ.ok || !rRole.ok || !rUid.ok) return null;
+    const rRing = readOwnValue(entry, 'ring');
+    const rRadius = readOwnValue(entry, 'radius');
+    const rUniqueSlot = readOwnValue(entry, 'uniqueSlotIndex');
+    if (!rSlot.ok || !rX.ok || !rZ.ok || !rRole.ok || !rUid.ok
+      || !rRing.ok || !rRadius.ok || !rUniqueSlot.ok) return null;
     if (!rSlot.exists || !Number.isInteger(rSlot.value) || rSlot.value < 0 || rSlot.value >= ENCIRCLE_SLOTS) return null;
     if (!rX.exists || typeof rX.value !== 'number' || !Number.isFinite(rX.value)) return null;
     if (!rZ.exists || typeof rZ.value !== 'number' || !Number.isFinite(rZ.value)) return null;
@@ -325,6 +438,15 @@ function snapshotState(state) {
       const idx = roster[sv.waveIndex].indexOf(rUid.value);
       if (idx < 0 || defeatedSet[rUid.value]) return null;
       if (rSlot.value !== idx % ENCIRCLE_SLOTS) return null;
+      // Ring / unique slot / radius are fixed by rosterIndex: ring 1
+      // enemies may not claim ring 0's radius (the old overlap).
+      const ring = Math.floor(idx / ENCIRCLE_SLOTS);
+      if (rRing.exists && rRing.value !== ring) return null;
+      if (rUniqueSlot.exists && rUniqueSlot.value !== idx) return null;
+      if (rRadius.exists) {
+        const expected = WAVE_SPECS[sv.waveIndex].radius + ring * ENCIRCLE_RING_RADIUS_STEP;
+        if (typeof rRadius.value !== 'number' || Math.abs(rRadius.value - expected) > 1e-9) return null;
+      }
       if (seenAssignUid[rUid.value]) return null;
       seenAssignUid[rUid.value] = true;
     }
@@ -335,6 +457,7 @@ function snapshotState(state) {
     remainingEnemies: sv.remainingEnemies,
     status: sv.status,
     processedReceiptIds: processedReceiptIds.slice(),
+    processedReceipts: processedReceipts.map((rc) => ({ ...rc })),
     slotAngleOffset: sv.slotAngleOffset,
     seed: sv.seed,
     tickCount: sv.tickCount,
@@ -358,22 +481,30 @@ function snapshotRosterShapeOnly(value) {
   return out;
 }
 
-// Fixed-slot assignments: each enemy keeps slotIndex = rosterIndex % 6 for
-// the whole wave (8/10-enemy waves share slots), angle depends only on the
-// slot, never on how many enemies are still alive. A survivor's target
-// therefore does not move when a neighbour dies (same anchor assumed).
+// Fixed-slot assignments: each enemy keeps slotIndex = rosterIndex % 6
+// and ring = floor(rosterIndex / 6) for the whole wave. Ring 1 stands
+// ENCIRCLE_RING_RADIUS_STEP further out and half a slot-step rotated, so
+// ring0 slot0 and ring1 slot0 never share a coordinate: all 8 (wave 2)
+// and 10 (wave 3) targets are unique. Slot/ring/radius/angle depend only
+// on rosterIndex, never on how many enemies are still alive, so a
+// survivor's target does not move when a neighbour dies (same anchor).
 function buildAssignments(st, waveIndex, defeatedSet, angleOffset, ax, az) {
   const spec = WAVE_SPECS[waveIndex];
   const assignments = [];
   const pushSlot = (slotIndex, enemyUid, rosterIndex) => {
-    const angle = angleOffset + (slotIndex / ENCIRCLE_SLOTS) * Math.PI * 2;
+    const ring = rosterIndex === null ? 0 : Math.floor(rosterIndex / ENCIRCLE_SLOTS);
+    const radius = spec.radius + ring * ENCIRCLE_RING_RADIUS_STEP;
+    const angle = angleOffset
+      + ((slotIndex + ring * 0.5) / ENCIRCLE_SLOTS) * Math.PI * 2;
     assignments.push({
       slotIndex,
+      uniqueSlotIndex: rosterIndex === null ? slotIndex : rosterIndex,
       enemyUid,
       rosterIndex,
-      ring: rosterIndex === null ? 0 : Math.floor(rosterIndex / ENCIRCLE_SLOTS),
-      targetX: Number((ax + Math.cos(angle) * spec.radius).toFixed(3)),
-      targetZ: Number((az + Math.sin(angle) * spec.radius).toFixed(3)),
+      ring,
+      radius,
+      targetX: Number((ax + Math.cos(angle) * radius).toFixed(3)),
+      targetZ: Number((az + Math.sin(angle) * radius).toFixed(3)),
       role: slotIndex % 2 === 0 ? 'PIN_FRONT' : 'FLANK_REAR',
     });
   };
@@ -392,12 +523,13 @@ function buildAssignments(st, waveIndex, defeatedSet, angleOffset, ax, az) {
 
 function publicState(st, patch) {
   const auth = authorityFields(st.verified);
-  return {
+  return issueState({
     waveIndex: patch.waveIndex,
     remainingEnemies: patch.remainingEnemies,
     status: patch.status,
     encircleAssignments: patch.encircleAssignments,
     processedReceiptIds: patch.processedReceiptIds,
+    processedReceipts: patch.processedReceipts,
     slotAngleOffset: patch.slotAngleOffset,
     seed: st.seed,
     tickCount: st.tickCount + 1,
@@ -406,7 +538,7 @@ function publicState(st, patch) {
     currentWaveEnemyUids: st.roster[patch.waveIndex].slice(),
     defeatedEnemyUids: patch.defeatedEnemyUids,
     ...auth,
-  };
+  });
 }
 
 export function stepCourtyardSkirmish(state, input) {
@@ -422,6 +554,27 @@ export function stepCourtyardSkirmish(state, input) {
 function stepInner(state, input) {
   if (!state || typeof state !== 'object' || !input || typeof input !== 'object') {
     return deepFreeze({ ok: false, reason: 'INVALID_INPUT' });
+  }
+  // Self-declared authority is not authority: a state object this module
+  // did not issue (restored from JSON, spread-copied, or forged with
+  // waveIndex/status/defeated/processedReceiptIds filled in) may not
+  // claim verified host authority, however consistent it looks. The host
+  // rebuilds such a state from its exact ledger with
+  // restoreCourtyardFromLedger. Unverified/legacy starts carry no
+  // authority and are still accepted as unverified below.
+  if (!issuedStates.has(state)) {
+    const rAuthority = readOwnValue(state, 'hostAuthority');
+    const rVerified = readOwnValue(state, 'verified');
+    const rApplied = readOwnValue(state, 'applied');
+    if ((rAuthority.ok && rAuthority.exists && rAuthority.value === 'verified')
+      || (rVerified.ok && rVerified.exists && rVerified.value === true)
+      || (rApplied.ok && rApplied.exists && rApplied.value === true)) {
+      return deepFreeze({
+        ok: false,
+        reason: 'RESTORED_STATE_REQUIRES_HOST_LEDGER',
+        ...authorityFields(false),
+      });
+    }
   }
   const st = snapshotState(state);
   if (!st) return deepFreeze({ ok: false, reason: 'INVALID_STATE' });
@@ -459,42 +612,9 @@ function stepInner(state, input) {
 
   const receipts = [];
   for (const raw of rawReceipts) {
-    if (typeof raw === 'string') {
-      return deepFreeze({ ok: false, reason: 'STRING_RECEIPT_FORBIDDEN' });
-    }
-    if (raw === null || typeof raw !== 'object') {
-      return deepFreeze({ ok: false, reason: 'INVALID_DEFEAT_RECEIPT' });
-    }
-    const rId = readOwnValue(raw, 'receiptId');
-    const rSession = readOwnValue(raw, 'sessionId');
-    const rWave = readOwnValue(raw, 'wave');
-    const rWaveIndex = readOwnValue(raw, 'waveIndex');
-    const rEnemy = readOwnValue(raw, 'enemyUid');
-    const rHost = readOwnValue(raw, 'hostConfirmed');
-    if (!rId.ok || !rSession.ok || !rWave.ok || !rWaveIndex.ok || !rEnemy.ok || !rHost.ok) {
-      return deepFreeze({ ok: false, reason: 'ACCESSOR_OR_PROXY_FORBIDDEN' });
-    }
-    let wave = null;
-    if (rWave.exists && rWave.value !== undefined) wave = rWave.value;
-    if (rWaveIndex.exists && rWaveIndex.value !== undefined) {
-      if (!Number.isInteger(rWaveIndex.value)) {
-        return deepFreeze({ ok: false, reason: 'INVALID_DEFEAT_RECEIPT' });
-      }
-      if (wave !== null && wave !== rWaveIndex.value + 1) {
-        return deepFreeze({ ok: false, reason: 'INVALID_DEFEAT_RECEIPT' });
-      }
-      wave = rWaveIndex.value + 1;
-    }
-    if (!rId.exists || !isNonEmptyString(rId.value)
-      || !rSession.exists || !isNonEmptyString(rSession.value)
-      || !Number.isInteger(wave)
-      || !rEnemy.exists || !isNonEmptyString(rEnemy.value)
-      || !rHost.exists || rHost.value !== true) {
-      return deepFreeze({ ok: false, reason: 'INVALID_DEFEAT_RECEIPT' });
-    }
-    receipts.push({
-      receiptId: rId.value, sessionId: rSession.value, wave, enemyUid: rEnemy.value,
-    });
+    const parsed = parseReceipt(raw);
+    if (!parsed.ok) return deepFreeze({ ok: false, reason: parsed.reason });
+    receipts.push(parsed.receipt);
   }
 
   if (receipts.length > 0) {
@@ -560,6 +680,7 @@ function stepInner(state, input) {
         status: st.status,
         encircleAssignments: [],
         processedReceiptIds: st.processedReceiptIds.slice(),
+        processedReceipts: st.processedReceipts.map((rc) => ({ ...rc })),
         slotAngleOffset: st.slotAngleOffset,
         defeatedEnemyUids: st.defeatedEnemyUids.slice(),
       }),
@@ -570,6 +691,7 @@ function stepInner(state, input) {
   let waveIndex = st.waveIndex;
   const defeatedEnemyUids = st.defeatedEnemyUids.concat(receipts.map((rc) => rc.enemyUid));
   const processedReceiptIds = st.processedReceiptIds.concat(receipts.map((rc) => rc.receiptId));
+  const processedReceipts = st.processedReceipts.concat(receipts.map((rc) => ({ ...rc })));
   let remaining = st.remainingEnemies - receipts.length;
   let status = st.status;
 
@@ -606,11 +728,184 @@ function stepInner(state, input) {
       status,
       encircleAssignments,
       processedReceiptIds,
+      processedReceipts,
       slotAngleOffset,
       defeatedEnemyUids,
     }),
   });
 }
+
+// --- Host-ledger restore / verify -------------------------------------
+// The only way back from a serialized or otherwise unissued state.
+// restoreCourtyardFromLedger(seed, { sessionId, waves }, ledger,
+// claimedState?) replays the host's exact defeat ledger (array of
+// structured receipts, or { receipts: [...] } / { defeatReceipts: [...] })
+// through create+step, so every receipt's UID, session, wave and
+// hostConfirmed flag is checked against the roster and receipts must
+// form a valid in-order prefix (a wave's receipts only after every
+// earlier wave is fully defeated). The returned state is issued by this
+// module and can be stepped normally, including a legitimately cleared
+// state rebuilt from all 24 receipts.
+//
+// If claimedState is supplied (4th argument, or options.claimedState),
+// its progress fields (waveIndex / status / remainingEnemies /
+// defeatedEnemyUids / processedReceiptIds, and processedReceipts when
+// present) must match the ledger reconstruction exactly, otherwise the
+// restore fails with LEDGER_STATE_MISMATCH. claimedState's own
+// hostAuthority/verified/applied declarations are ignored: they are
+// never a source of authority, only the ledger is.
+export function restoreCourtyardFromLedger(seed, options, ledger, claimedState = undefined) {
+  try {
+    return restoreInner(seed, options, ledger, claimedState);
+  } catch {
+    return deepFreeze({ ok: false, reason: 'PROXY_TRAP_ERROR', ...authorityFields(false) });
+  }
+}
+
+function restoreInner(seed, options, ledger, claimedState) {
+  const failRestore = (reason) => deepFreeze({
+    ok: false, reason, moduleId: MODULE_ID, version: VERSION, ...authorityFields(false),
+  });
+  if (!options || typeof options !== 'object') return failRestore('HOST_ROSTER_INCOMPLETE');
+  let claimed = claimedState;
+  if (claimed === undefined) {
+    const rClaimed = readOwnValue(options, 'claimedState');
+    if (!rClaimed.ok) return failRestore('ACCESSOR_OR_PROXY_FORBIDDEN');
+    if (rClaimed.exists) claimed = rClaimed.value;
+  }
+  const created = createCourtyardSkirmishState(seed, options);
+  if (!created.ok) return failRestore(created.reason || 'INVALID_HOST_BINDING');
+  if (!created.verified) return failRestore('HOST_ROSTER_INCOMPLETE');
+
+  // Ledger snapshot: array, or { receipts } / { defeatReceipts } wrapper.
+  let ledgerValue = ledger;
+  if (ledger !== null && typeof ledger === 'object') {
+    let isArr = false;
+    try { isArr = Array.isArray(ledger); } catch { return failRestore('PROXY_TRAP_ERROR'); }
+    if (!isArr) {
+      const rReceipts = readOwnValue(ledger, 'receipts');
+      const rDefeat = readOwnValue(ledger, 'defeatReceipts');
+      if (!rReceipts.ok || !rDefeat.ok) return failRestore('ACCESSOR_OR_PROXY_FORBIDDEN');
+      if (rReceipts.exists && rDefeat.exists) return failRestore('INVALID_LEDGER');
+      if (rReceipts.exists) ledgerValue = rReceipts.value;
+      else if (rDefeat.exists) ledgerValue = rDefeat.value;
+      else return failRestore('INVALID_LEDGER');
+    }
+  }
+  const snap = snapshotArray(ledgerValue, TOTAL_ENEMIES);
+  if (!snap.ok) return failRestore('INVALID_LEDGER');
+  const receipts = [];
+  for (const raw of snap.items) {
+    const parsed = parseReceipt(raw);
+    if (!parsed.ok) return failRestore(parsed.reason);
+    receipts.push(parsed.receipt);
+  }
+  // Exact pre-checks with ledger-specific reasons (replay below enforces
+  // the same rules again through the normal step path).
+  const roster = created.state.waveEnemyUids;
+  const waveOf = Object.create(null);
+  roster.forEach((uids, w) => uids.forEach((uid) => { waveOf[uid] = w + 1; }));
+  const seenReceipt = Object.create(null);
+  const seenEnemy = Object.create(null);
+  let lastWave = 1;
+  for (const rc of receipts) {
+    if (rc.sessionId !== created.state.sessionId) return failRestore('LEDGER_SESSION_MISMATCH');
+    if (!(rc.enemyUid in waveOf)) return failRestore('LEDGER_ENEMY_NOT_IN_ROSTER');
+    if (rc.wave !== waveOf[rc.enemyUid]) return failRestore('LEDGER_WAVE_MISMATCH');
+    if (seenReceipt[rc.receiptId]) return failRestore('LEDGER_DUPLICATE_RECEIPT');
+    if (seenEnemy[rc.enemyUid]) return failRestore('LEDGER_DUPLICATE_ENEMY');
+    if (rc.wave < lastWave) return failRestore('LEDGER_WAVE_ORDER_INVALID');
+    seenReceipt[rc.receiptId] = true;
+    seenEnemy[rc.enemyUid] = true;
+    lastWave = rc.wave;
+  }
+
+  // Replay wave by wave through the normal step path.
+  let state = created.state;
+  const events = [];
+  let i = 0;
+  while (i < receipts.length) {
+    const wave = receipts[i].wave;
+    const batch = [];
+    while (i < receipts.length && receipts[i].wave === wave) {
+      batch.push(receipts[i]);
+      i += 1;
+    }
+    const r = stepCourtyardSkirmish(state, { defeatReceiptIds: batch });
+    if (!r.ok) return failRestore(r.reason || 'LEDGER_REPLAY_FAILED');
+    state = r.state;
+    events.push(...r.events);
+  }
+
+  if (claimed !== undefined && claimed !== null) {
+    if (!claimedMatchesLedger(claimed, state)) return failRestore('LEDGER_STATE_MISMATCH');
+  }
+  return deepFreeze({
+    ok: true,
+    moduleId: MODULE_ID,
+    version: VERSION,
+    ...authorityFields(true),
+    events,
+    state,
+  });
+}
+
+function claimedMatchesLedger(claimed, state) {
+  if (!claimed || typeof claimed !== 'object') return false;
+  const scalar = (key, expected) => {
+    const r = readOwnValue(claimed, key);
+    return r.ok && r.exists && r.value === expected;
+  };
+  if (!scalar('waveIndex', state.waveIndex)) return false;
+  if (!scalar('status', state.status)) return false;
+  if (!scalar('remainingEnemies', state.remainingEnemies)) return false;
+  const stringList = (key, expected) => {
+    const r = readOwnValue(claimed, key);
+    if (!r.ok || !r.exists) return false;
+    const snap = snapshotStringArray(r.value, TOTAL_ENEMIES);
+    if (!snap.ok || snap.items.length !== expected.length) return false;
+    return snap.items.every((v, idx) => v === expected[idx]);
+  };
+  if (!stringList('defeatedEnemyUids', state.defeatedEnemyUids)) return false;
+  if (!stringList('processedReceiptIds', state.processedReceiptIds)) return false;
+  const rReceipts = readOwnValue(claimed, 'processedReceipts');
+  if (!rReceipts.ok) return false;
+  if (rReceipts.exists) {
+    const snap = snapshotArray(rReceipts.value, TOTAL_ENEMIES);
+    if (!snap.ok || snap.items.length !== state.processedReceipts.length) return false;
+    for (let idx = 0; idx < snap.items.length; idx += 1) {
+      const parsed = parseReceipt(snap.items[idx]);
+      if (!parsed.ok) return false;
+      const exp = state.processedReceipts[idx];
+      const got = parsed.receipt;
+      if (got.receiptId !== exp.receiptId || got.sessionId !== exp.sessionId
+        || got.wave !== exp.wave || got.enemyUid !== exp.enemyUid) return false;
+    }
+  }
+  return true;
+}
+
+// Verify-only form: reconstructs from the ledger and reports the exact
+// progress it proves, without handing back a steppable state. With a
+// claimedState, ok:true additionally requires an exact match.
+export function verifyCourtyardFromLedger(seed, options, ledger, claimedState = undefined) {
+  const r = restoreCourtyardFromLedger(seed, options, ledger, claimedState);
+  if (!r.ok) return r;
+  return deepFreeze({
+    ok: true,
+    moduleId: MODULE_ID,
+    version: VERSION,
+    ...authorityFields(true),
+    matchesClaimedState: claimedState !== undefined && claimedState !== null
+      ? true : null,
+    waveIndex: r.state.waveIndex,
+    status: r.state.status,
+    remainingEnemies: r.state.remainingEnemies,
+    defeatedEnemyUids: r.state.defeatedEnemyUids.slice(),
+    processedReceiptIds: r.state.processedReceiptIds.slice(),
+  });
+}
+export const verifyCourtyardLedger = verifyCourtyardFromLedger;
 
 export const CANONICAL = deepFreeze({
   siegePhase: 'courtyard_skirmish',
@@ -618,4 +913,7 @@ export const CANONICAL = deepFreeze({
   roleMap: { PIN_FRONT: 'infantry', FLANK_REAR: 'cavalry' },
   defeatReceipt: 'host_confirmed_structured_only',
   unverifiedWiring: 'held',
+  encircleSlots: 'ring_radius_unique_fixed_slots',
+  restoredState: 'host_ledger_reconstruction_only',
+  selfDeclaredVerified: 'not_authority',
 });

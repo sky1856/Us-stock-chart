@@ -2,8 +2,12 @@ import assert from 'node:assert/strict';
 import {
   TOTAL_WAVES,
   ENCIRCLE_SLOTS,
+  ENCIRCLE_RING_RADIUS_STEP,
+  VERSION,
   createCourtyardSkirmishState,
   stepCourtyardSkirmish,
+  restoreCourtyardFromLedger,
+  verifyCourtyardFromLedger,
 } from '../modules/ai_courtyard_skirmish_v1.js';
 
 let passed = 0;
@@ -160,18 +164,38 @@ test('Fixed slots: survivors do not move when neighbours die (8 and 10 enemy wav
   for (const a of after.state.encircleAssignments) {
     const b = before.get(a.enemyUid);
     assert.equal(a.slotIndex, b.slotIndex, a.enemyUid);
+    assert.equal(a.ring, b.ring, a.enemyUid);
+    assert.equal(a.radius, b.radius, a.enemyUid);
+    assert.equal(a.uniqueSlotIndex, b.uniqueSlotIndex, a.enemyUid);
     assert.equal(a.targetX, b.targetX, a.enemyUid);
     assert.equal(a.targetZ, b.targetZ, a.enemyUid);
     assert.equal(a.role, b.role, a.enemyUid);
   }
-  // Angle depends on slot only: roster 0 and 6 share slot 0 coords.
-  assert.equal(before.get('w2a').targetX, before.get('w2g').targetX);
-  assert.equal(before.get('w2a').targetZ, before.get('w2g').targetZ);
+  // Ring 0 slot 0 and ring 1 slot 0 must NOT share a coordinate (#766):
+  // ring 1 stands further out, half a slot-step rotated.
+  assert.equal(before.get('w2a').slotIndex, before.get('w2g').slotIndex);
+  assert.equal(before.get('w2a').ring, 0);
+  assert.equal(before.get('w2g').ring, 1);
+  assert.ok(Math.abs((before.get('w2g').radius - before.get('w2a').radius) - ENCIRCLE_RING_RADIUS_STEP) < 1e-9);
+  assert.notEqual(
+    `${before.get('w2a').targetX},${before.get('w2a').targetZ}`,
+    `${before.get('w2g').targetX},${before.get('w2g').targetZ}`,
+  );
+  // All 8 wave-2 coordinates are unique.
+  const coords8 = new Set([...before.values()].map((a) => `${a.targetX},${a.targetZ}`));
+  assert.equal(coords8.size, 8);
   // Wave 3 (10 enemies): same invariant.
   let s3 = stepCourtyardSkirmish(after.state, {
     defeatReceiptIds: ROSTER[1].slice(2).map((uid) => receipt(2, uid)), anchorX: 3, anchorZ: 5,
   }).state;
   assert.equal(s3.encircleAssignments.length, 10);
+  // All 10 wave-3 coordinates are unique, ring1 = roster 6..9.
+  const coords10 = new Set(s3.encircleAssignments.map((a) => `${a.targetX},${a.targetZ}`));
+  assert.equal(coords10.size, 10);
+  s3.encircleAssignments.forEach((a, i) => {
+    assert.equal(a.uniqueSlotIndex, i);
+    assert.equal(a.ring, i < ENCIRCLE_SLOTS ? 0 : 1);
+  });
   const before3 = new Map(s3.encircleAssignments.map((a) => [a.enemyUid, a]));
   const after3 = stepCourtyardSkirmish(s3, {
     defeatReceiptIds: [receipt(3, 'w3a'), receipt(3, 'w3g')], anchorX: 3, anchorZ: 5,
@@ -243,6 +267,108 @@ test('Restored state cannot forge progress without host receipts', () => {
   assert.equal(r.ok, true);
   assert.equal(r.state.hostAuthority, 'unverified');
   assert.equal(stepCourtyardSkirmish(legacy, { defeatReceiptIds: ['a', 'b', 'c', 'd', 'e', 'f'] }).ok, false);
+});
+
+
+test('Forged restored cleared state is blocked; only host ledger restores (#766)', () => {
+  assert.equal(VERSION, '1.2.0');
+  const s = createCourtyardSkirmishState(5, hostOpts()).state;
+  // Exact dot counterexample shape: self-declared verified progress with
+  // 24 arbitrary processedReceiptIds and no host ledger behind it.
+  const forged = {
+    ...s,
+    waveIndex: 2,
+    status: 'cleared',
+    remainingEnemies: 0,
+    defeatedEnemyUids: ROSTER.flat(),
+    processedReceiptIds: Array.from({ length: 24 }, (_, i) => `arbitrary-${i}`),
+  };
+  const rForged = stepCourtyardSkirmish(forged, {});
+  assert.equal(rForged.ok, false);
+  assert.equal(rForged.reason, 'RESTORED_STATE_REQUIRES_HOST_LEDGER');
+  assert.equal(rForged.verified, false);
+  assert.equal(rForged.applied, false);
+  // Even a genuine state loses authority once serialized / spread-copied:
+  // identity brand does not survive, ledger restore is required.
+  let genuine = createCourtyardSkirmishState(5, hostOpts()).state;
+  const ledgerByWave = [1, 2, 3].map((w) => receiptsFor(w));
+  const ledgerAll = ledgerByWave.flat();
+  for (const batch of ledgerByWave) {
+    genuine = stepCourtyardSkirmish(genuine, { defeatReceiptIds: batch }).state;
+  }
+  assert.equal(genuine.status, 'cleared');
+  assert.equal(stepCourtyardSkirmish(genuine, {}).ok, true); // issued state steps fine
+  const revived = JSON.parse(JSON.stringify(genuine));
+  const rRevived = stepCourtyardSkirmish(revived, {});
+  assert.equal(rRevived.ok, false);
+  assert.equal(rRevived.reason, 'RESTORED_STATE_REQUIRES_HOST_LEDGER');
+  assert.equal(stepCourtyardSkirmish({ ...genuine }, {}).ok, false);
+  // Self-declared verified/applied on an unverified state grants nothing.
+  const unverified = createCourtyardSkirmishState(5).state;
+  assert.equal(stepCourtyardSkirmish({ ...unverified, verified: true, applied: true }, {}).ok, false);
+
+  // Ledger restore: full exact ledger rebuilds a steppable cleared state,
+  // and a claimed state matching the ledger exactly is accepted.
+  const restored = restoreCourtyardFromLedger(5, hostOpts(), ledgerAll, revived);
+  assert.equal(restored.ok, true, JSON.stringify(restored));
+  assert.equal(restored.verified, true);
+  assert.equal(restored.state.status, 'cleared');
+  assert.equal(restored.state.defeatedEnemyUids.length, 24);
+  assert.deepEqual(restored.state.processedReceiptIds, ledgerAll.map((rc) => rc.receiptId));
+  assert.equal(stepCourtyardSkirmish(restored.state, {}).ok, true);
+  // Claimed cleared state against a partial ledger: mismatch, blocked.
+  const partial = ledgerAll.slice(0, 9); // wave 1 full + 3 of wave 2
+  const mismatch = restoreCourtyardFromLedger(5, hostOpts(), partial, revived);
+  assert.equal(mismatch.ok, false);
+  assert.equal(mismatch.reason, 'LEDGER_STATE_MISMATCH');
+  // Partial ledger alone restores mid-wave progress and stepping continues.
+  const mid = restoreCourtyardFromLedger(5, hostOpts(), { receipts: partial });
+  assert.equal(mid.ok, true);
+  assert.equal(mid.state.waveIndex, 1);
+  assert.equal(mid.state.remainingEnemies, 5);
+  assert.equal(mid.state.encircleAssignments.length, 5);
+  const cont = stepCourtyardSkirmish(mid.state, { defeatReceiptIds: [receipt(2, 'w2d')] });
+  assert.equal(cont.ok, true);
+  assert.equal(cont.state.remainingEnemies, 4);
+  // Empty ledger restores the verified start; verify API reports progress.
+  const empty = restoreCourtyardFromLedger(5, hostOpts(), []);
+  assert.equal(empty.ok, true);
+  assert.equal(empty.state.remainingEnemies, 6);
+  const verified = verifyCourtyardFromLedger(5, hostOpts(), partial);
+  assert.equal(verified.ok, true);
+  assert.equal(verified.waveIndex, 1);
+  assert.equal(verified.remainingEnemies, 5);
+  assert.equal(verifyCourtyardFromLedger(5, hostOpts(), partial, revived).ok, false);
+});
+
+test('Ledger restore rejects inexact receipts (session/wave/UID/dup/order/host)', () => {
+  const w1 = receiptsFor(1);
+  const bad = (ledger, reason) => {
+    const r = restoreCourtyardFromLedger(5, hostOpts(), ledger);
+    assert.equal(r.ok, false, JSON.stringify(ledger));
+    if (reason) assert.equal(r.reason, reason);
+    assert.equal(r.verified, false);
+  };
+  bad([receipt(1, 'w1a', { sessionId: 'other' })], 'LEDGER_SESSION_MISMATCH');
+  bad([receipt(2, 'w1a')], 'LEDGER_WAVE_MISMATCH'); // UID belongs to wave 1
+  bad([receipt(1, 'not-registered')], 'LEDGER_ENEMY_NOT_IN_ROSTER');
+  const dup = receipt(1, 'w1a');
+  bad([dup, { ...dup, enemyUid: 'w1b' }], 'LEDGER_DUPLICATE_RECEIPT');
+  bad([receipt(1, 'w1a'), receipt(1, 'w1a')], 'LEDGER_DUPLICATE_ENEMY');
+  bad([receipt(1, 'w1a', { hostConfirmed: false })], 'INVALID_DEFEAT_RECEIPT');
+  bad(['w1a'], 'STRING_RECEIPT_FORBIDDEN');
+  // Wave 2 receipt before wave 1 is fully defeated: replay rejects it.
+  bad([receipt(2, 'w2a')], 'RECEIPT_WAVE_MISMATCH');
+  bad([...w1.slice(0, 5), receipt(2, 'w2a')], 'RECEIPT_WAVE_MISMATCH');
+  // Out-of-order waves in the ledger.
+  bad([...receiptsFor(2), ...receiptsFor(1)], 'LEDGER_WAVE_ORDER_INVALID');
+  // Ledger longer than the whole roster / not an array.
+  bad(Array.from({ length: 25 }, (_, i) => receipt(1, 'w1a', { receiptId: `x-${i}` })), 'INVALID_LEDGER');
+  bad('not-a-ledger', 'INVALID_LEDGER');
+  bad(null, 'INVALID_LEDGER');
+  // No host binding at all cannot restore.
+  assert.equal(restoreCourtyardFromLedger(5, {}, []).ok, false);
+  assert.equal(restoreCourtyardFromLedger(5, { sessionId: SESSION }, []).ok, false);
 });
 
 console.log(`AI_COURTYARD_SKIRMISH_V1_QA_TOTAL: ${passed}/${passed} PASS`);
