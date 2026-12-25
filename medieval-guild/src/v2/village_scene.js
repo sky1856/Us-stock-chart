@@ -15,7 +15,7 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { GLTFLoader } from '../../vendor/three/addons/loaders/GLTFLoader.js';
 import { createVfx, rng } from './vfx_core.js';
-import { VILLAGE_SLOTS, VFX_ANCHORS, getSlot, SLOT_BY_ID, REQUIRED_SLOT_KINDS, RAMPART, RAMPART_GUARDS } from './asset_slots.js';
+import { VILLAGE_SLOTS, VFX_ANCHORS, getSlot, SLOT_BY_ID, REQUIRED_SLOT_KINDS, RAMPART, RAMPART_GUARDS, GATEHOUSE } from './asset_slots.js';
 import { CLASSES, ROYAL_ROSTER, ZONES, VILLAGE_BOUNDS, CAMERA_PRESETS, HERO_START } from './config.js';
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -634,45 +634,312 @@ function buildRoundTower(M) {
   return g;
 }
 
-function buildGatehouse(M) {
-  const g = new THREE.Group();
-  const D = 4.2;
-  // 좌우 쌍탑
-  for (const sx of [-4.25, 4.25]) {
-    g.add(box(2.75, 8.3, D, M.brick, sx, 4.15, 0));
-    g.add(box(2.95, 1.1, D + 0.2, M.stonePlain, sx, 0.55, 0));
-    g.add(box(3.05, 0.42, D + 0.28, M.stoneLight, sx, 8.3, 0));
-    for (const dx of [-0.92, 0, 0.92]) g.add(box(0.62, 0.86, D + 0.06, M.brick, sx + dx, 8.93, 0));
-    for (const sz of [D / 2 + 0.01, -D / 2 - 0.01]) {
-      g.add(box(0.16, 1.0, 0.03, M.darkVoid, sx, 5.6, sz));
-      g.add(box(0.16, 1.0, 0.03, M.darkVoid, sx, 3.1, sz));
+/* ═══════════════════════════════════════════════════════════════════════════
+   2-c) 「잿빛 성문」 직선 석조 쌍탑 성문 (crispGatehouse) — 2026-12-25
+        뭉개진 arch-gatehouse-sf3d.glb 폐지 → 애슐러 심리스 절차 성문 (석조 1 + 철제 1 + 참나무 문 1 메시)
+        · 로컬 프레임: +Z = 마을 안쪽 · -Z = 성 바깥 · +X = 북쪽(월드 -Z) · 슬롯 [-24,0,0] rotY π/2
+        · M.ashlar(0.53) · 3.6m 애슐러 타일 월드 연속 UV · 커튼월과 같은 정점 색 톤 → 이음부 틈·색차 0
+        · 쌍탑 원형 망루(메를론 10.60m = 모서리 망루) + 아치 3.10m 완전 관통 + 올린 포트컬리스
+        · 활짝 연 참나무 양문(철띠·못·고리 손잡이) + 벽면 횃불 2기(마을 쪽) + 바깥 등롱 2기
+   ═══════════════════════════════════════════════════════════════════════════ */
+function _gateStoneUV(x, y, z, nx, ny, nz) {
+  // 커튼월과 같은 월드 연속 UV (서쪽 성벽: u = 로컬 x / 3.6 = -월드 z / 3.6 · v = y / 3.6)
+  const T = GATEHOUSE.tileM, K = 4.0;
+  if (Math.abs(nx) > 0.5) return [(z + K) / T, y / T];          // 옆면(북·남): z–y 평면
+  if (Math.abs(ny) > 0.5) return [x / T, (z + K) / T];          // 윗면·바닥: x–z 평면
+  return [x / T, y / T];                                        // 앞·뒤(동·서)면: 커튼월과 위상 연속
+}
+
+/** 성문 석조 박스 — 성문 로컬 좌표로 옮긴 뒤 월드 연속 UV → (중심 기준) 회전 */
+function _gateStoneBox(acc, w, h, d, cx, cy, cz, color, rx = 0, ry = 0, rz = 0) {
+  const g = new THREE.BoxGeometry(w, h, d).translate(cx, cy, cz);
+  _uvRemap(g, _gateStoneUV);
+  if (rx || ry || rz) {
+    g.translate(-cx, -cy, -cz);
+    g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)));
+    g.translate(cx, cy, cz);
+  }
+  _pushGeo(acc, g, color);
+  g.dispose();
+}
+
+/** 성문 원형 탑 실린더 — 둘레를 정수 타일(nU)로 감아 심리스 랩 · 상/하 단면은 평면 UV */
+function _gateStoneCylinder(acc, rTop, rBot, h, seg, cx, yBase, cz, color) {
+  const g = new THREE.CylinderGeometry(rTop, rBot, h, seg, 1, false);
+  const T = GATEHOUSE.tileM, rAvg = (rTop + rBot) / 2;
+  const nU = Math.max(1, Math.round((Math.PI * 2 * rAvg) / T));
+  const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (Math.abs(nor.getY(i)) > 0.5) {
+      uv.setXY(i, (x + cx) / T, (z + cz) / T);
+    } else {
+      const a = Math.atan2(x, z);
+      uv.setXY(i, ((a + Math.PI) / (Math.PI * 2)) * nU, (yBase + h / 2 + y) / T);
     }
-    // 붉은 배너 + 금장
-    const banner = box(1.0, 2.3, 0.06, M.clothRed, sx, 6.05, D / 2 + 0.09);
-    g.add(banner);
-    const emblem = box(0.36, 0.36, 0.04, M.gold, sx, 6.55, D / 2 + 0.13, 0, 0, Math.PI / 4);
-    g.add(emblem);
   }
-  // 중앙 성문 블록
-  const gateW = 6.0;
-  g.add(box(gateW, 6.4, D - 0.5, M.brickDark, 0, 3.2, 0));
-  g.add(box(gateW + 0.2, 0.42, D - 0.2, M.stoneLight, 0, 6.42, 0));
-  for (const dx of [-2.35, -1.2, 0, 1.2, 2.35]) g.add(box(0.66, 0.8, D - 0.4, M.brick, dx, 7.02, 0));
-  // 아치 출입구 (앞뒤 관통)
-  g.add(box(3.1, 3.2, D - 0.4, M.darkVoid, 0, 1.6, 0));
-  for (const sz of [D / 2 - 0.24, -(D / 2 - 0.24)]) {
-    const arch = new THREE.Mesh(new THREE.CircleGeometry(1.55, 28, 0, Math.PI), M.darkVoid);
-    arch.position.set(0, 3.2, sz); g.add(arch);
-    const frame = new THREE.Mesh(new THREE.TorusGeometry(1.68, 0.24, 8, 26, Math.PI), M.stoneLight);
-    frame.position.set(0, 3.2, sz + (sz > 0 ? 0.06 : -0.06)); g.add(frame);
-    for (const sx of [-1.72, 1.72]) g.add(box(0.5, 3.25, 0.4, M.stoneLight, sx, 1.62, sz + (sz > 0 ? 0.02 : -0.02)));
+  uv.needsUpdate = true;
+  g.translate(cx, yBase + h / 2, cz);
+  _pushGeo(acc, g, color);
+  g.dispose();
+}
+
+/** 성문 석조 지오메트리 (애슐러 · 정점 색 · 월드 연속 UV) — 1 메시 */
+function makeGatehouseStoneGeometry() {
+  const G = GATEHOUSE;
+  const acc = { pos: [], nor: [], uv: [], col: [] };
+  const C_MAIN = [0.97, 0.97, 0.97], C_BASE = [0.80, 0.79, 0.77], C_CAP = [1.09, 1.09, 1.06];
+  const C_FLOOR = [1.07, 1.06, 1.03], C_VOUS = [1.05, 1.04, 1.01], C_KEY = [1.15, 1.13, 1.08];
+  const C_QUOIN = [1.03, 1.02, 1.00], C_QUOIN2 = [0.96, 0.96, 0.94], C_SLIT = [0.20, 0.19, 0.18];
+  const HD = G.depth / 2, S = G.archSpring, R = G.archHalf, BX = G.blockHalfX;
+  const sb = (w, h, d, cx, cy, cz, color, rx = 0, ry = 0, rz = 0) => _gateStoneBox(acc, w, h, d, cx, cy, cz, color, rx, ry, rz);
+
+  /* 1) 중앙 성문 블록 — 아치 개구(반폭 1.55m · 스프링 3.30m)를 뚫은 단일 폴리곤을 앞뒤(±Z)로 4.0m 관통 압출 */
+  {
+    const shape = new THREE.Shape();
+    shape.moveTo(-BX, 0); shape.lineTo(-R, 0); shape.lineTo(-R, S);
+    shape.absarc(0, S, R, Math.PI, 0, true);
+    shape.lineTo(R, 0); shape.lineTo(BX, 0); shape.lineTo(BX, G.blockTop); shape.lineTo(-BX, G.blockTop);
+    shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: G.depth, bevelEnabled: false, steps: 1, curveSegments: 20 });
+    geo.translate(0, 0, -HD);
+    _uvRemap(geo, _gateStoneUV);
+    _pushGeo(acc, geo, C_MAIN);
+    geo.dispose();
   }
-  // 문짝 (반쯤 열린 목재 문) + 포트컬리스
-  for (const sx of [-0.78, 0.78]) {
-    const door = box(1.42, 3.05, 0.18, M.woodDark, sx, 1.55, 0.4, 0, sx < 0 ? 0.32 : -0.32, 0);
-    g.add(door);
+
+  /* 2) 처마 판 + 앞·뒤 배틀먼트 (커튼월과 같은 0.90m 피치 · 4메를론) */
+  sb(BX * 2 + 0.30, 0.22, G.depth + 0.30, 0, G.blockTop + 0.11, 0, C_CAP);
+  for (const sz of [1, -1]) {
+    const mh = G.parapetTop - 0.09 - G.corniceTop;
+    for (const mx of [-1.35, -0.45, 0.45, 1.35]) {
+      sb(0.60, mh, 0.50, mx, G.corniceTop + mh / 2, sz * (HD - 0.05), C_MAIN);
+      sb(0.68, 0.09, 0.58, mx, G.parapetTop - 0.045, sz * (HD - 0.05), C_CAP);
+    }
   }
-  for (let i = -2; i <= 2; i++) g.add(box(0.07, 2.5, 0.07, M.iron, i * 0.5, 3.4, D / 2 - 0.18));
+
+  /* 3) 아치 보올라드 13석 + 키스톤 + 문설주 쿼인 5단 + 스프링 임포스트 (앞·뒤 양면) */
+  const NV = 13, R2 = R + G.archRing, Rmid = (R + R2) / 2;
+  for (const sz of [1, -1]) {
+    for (let i = 0; i < NV; i++) {
+      const phi = ((i + 0.5) / NV) * Math.PI;
+      const isKey = i === Math.floor(NV / 2);           // i=6 → 정중앙 키스톤
+      const rr = isKey ? Rmid + 0.08 : Rmid;
+      const vw = (Math.PI * Rmid / NV) - 0.03;
+      sb(isKey ? 0.52 : vw, isKey ? G.archRing + 0.16 : G.archRing, isKey ? 0.34 : 0.24,
+        Math.cos(phi) * rr, S + Math.sin(phi) * rr, sz * (HD + (isKey ? 0.06 : 0.02)),
+        isKey ? C_KEY : C_VOUS, 0, 0, phi - Math.PI / 2);
+    }
+    const qy = S / 5;
+    for (let i = 0; i < 5; i++) {
+      const qw = (i % 2 === 0) ? 0.50 : 0.42;
+      sb(qw, qy - 0.035, 0.24, R + qw / 2, qy * (i + 0.5), sz * (HD + 0.02), i % 2 ? C_QUOIN2 : C_QUOIN);
+      sb(qw, qy - 0.035, 0.24, -(R + qw / 2), qy * (i + 0.5), sz * (HD + 0.02), i % 2 ? C_QUOIN2 : C_QUOIN);
+    }
+    for (const sx of [-1, 1]) sb(0.64, 0.18, 0.30, sx * (R + 0.26), S + 0.06, sz * (HD + 0.03), C_CAP);
+  }
+
+  /* 4) 좌우 날개 벽 — 커튼월 끝(x=±5.40)에 2cm 겹침 · 커튼월 단면·기단·sill·난간·메를론 리듬 그대로 */
+  const WX0 = G.wingX0, WX1 = G.halfW + G.wingOverlap, WW = WX1 - WX0, WC = (WX0 + WX1) / 2;
+  const WALK = RAMPART.walkwayY, SILL = RAMPART.sillTop, MTOP = RAMPART.merlonTop, RTOP = RAMPART.railTop;
+  for (const sx of [-1, 1]) {
+    const cx = sx * WC;
+    sb(WW, 0.55, RAMPART.wallDepth + 0.54, cx, 0.275, 0, C_BASE);
+    sb(WW, 0.50, RAMPART.wallDepth + 0.34, cx, 0.80, 0, C_BASE);
+    sb(WW, WALK - 0.12 - 1.05, RAMPART.wallDepth + 0.08, cx, (1.05 + WALK - 0.12) / 2, 0, C_MAIN);
+    sb(WW, 0.12, RAMPART.wallDepth + 0.08, cx, WALK - 0.06, 0, C_FLOOR);
+    sb(WW, SILL - WALK, 0.55, cx, (WALK + SILL) / 2, -1.175, C_MAIN);
+    sb(WW, 0.07, 0.63, cx, SILL + 0.035, -1.15, C_CAP);
+    sb(0.56, MTOP - 0.09 - SILL, 0.55, sx * 4.95, (SILL + MTOP - 0.09) / 2, -1.175, C_MAIN);
+    sb(0.64, 0.09, 0.63, sx * 4.95, MTOP - 0.045, -1.15, C_CAP);
+    sb(WW, RTOP - WALK, 0.35, cx, (WALK + RTOP) / 2, 1.275, C_MAIN);
+    sb(WW, 0.08, 0.44, cx, RTOP + 0.04, 1.275, C_CAP);
+  }
+
+  /* 5) 쌍탑 — 원형 석조 망루 (기단 배터 · 몸통 · 줄대 2겹 · 코르벨 처마 · 메를론 10개 · 화살 구멍) */
+  for (const sx of [-1, 1]) {
+    const tx = sx * G.towerOffsetX;
+    _gateStoneCylinder(acc, G.towerPlinthRadius - 0.08, G.towerPlinthRadius, 0.55, 28, tx, 0, 0, C_BASE);
+    _gateStoneCylinder(acc, G.towerPlinthRadius - 0.18, G.towerPlinthRadius - 0.08, 0.50, 28, tx, 0.55, 0, C_BASE);
+    const y0 = 1.05, y1 = G.towerWallTop;
+    _gateStoneCylinder(acc, G.towerRadiusTop, G.towerRadius, y1 - y0, 30, tx, y0, 0, C_MAIN);
+    const rAt = (y) => G.towerRadius - (G.towerRadius - G.towerRadiusTop) * (y - y0) / (y1 - y0);
+    // 줄대(스트링 코스) 2겹
+    for (const cy of [4.55, 7.35]) _gateStoneCylinder(acc, rAt(cy) + 0.07, rAt(cy) + 0.07, 0.18, 30, tx, cy, 0, C_CAP);
+    // 코르벨 처마 링 (9.30 → 9.56) + 상단 통로 바닥
+    _gateStoneCylinder(acc, G.towerRadiusTop + 0.22, G.towerRadiusTop + 0.02, 0.26, 30, tx, y1, 0, C_CAP);
+    // 메를론 10개 (상단 = 10.60m · 모서리 원형 망루와 같은 높이)
+    const NM = 10, MR = G.towerRadiusTop + 0.10, mh = G.towerMerlonTop - 0.09 - (y1 + 0.26);
+    for (let i = 0; i < NM; i++) {
+      const a = (i / NM) * Math.PI * 2;
+      const mx = tx + Math.sin(a) * MR, mz = Math.cos(a) * MR;
+      sb(0.62, mh, 0.46, mx, y1 + 0.26 + mh / 2, mz, C_MAIN, 0, a, 0);
+      sb(0.70, 0.09, 0.54, mx, G.towerMerlonTop - 0.045, mz, C_CAP, 0, a, 0);
+    }
+    // 화살 구멍 (앞 +Z · 뒤 -Z)
+    for (const a of [0, Math.PI]) {
+      for (const sy of [3.75, 6.35]) {
+        const rr = rAt(sy) - 0.03;
+        sb(0.17, 0.98, 0.10, tx + Math.sin(a) * rr, sy, Math.cos(a) * rr, C_SLIT, 0, a, 0);
+      }
+    }
+  }
+
+  /* 6) 통로 바닥 판석 + 앞·뒤 문지방 판석 (마을 자갈길이 성문 안까지 이어지도록) */
+  sb(2 * R + 0.10, 0.10, G.depth, 0, 0.05, 0, C_FLOOR);
+  sb(4.20, 0.08, 1.20, 0, 0.04, HD + 0.55, C_FLOOR);        // 앞(z 2.0 → 3.15) · 자갈길 끝 x=-20.9 와 맞닿음
+  sb(4.20, 0.08, 0.95, 0, 0.04, -(HD + 0.42), C_FLOOR);     // 뒤(z -2.0 → -2.85)
+  return _finishGeo(acc);
+}
+
+/** 성문 철제 (올린 포트컬리스 · 문 철띠·못·고리손잡이·경첩 · 횃불 쇠틀 · 등롱 쇠틀) — 1 메시 */
+function makeGatehouseIronGeometry() {
+  const G = GATEHOUSE;
+  const acc = { pos: [], nor: [], uv: [], col: [] };
+  const I = [1, 1, 1];
+  const HD = G.depth / 2, S = G.archSpring, R = G.archHalf;
+  const ib = (w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) => _addMesh(acc, new THREE.BoxGeometry(w, h, d), I, x, y, z, rx, ry, rz);
+
+  /* 1) 올린 철제 포트컬리스 — 아치 안 z = -1.55 · 하단 3.30m(머리 위) · 수직 15 + 수평 5 + 아래 창살촉 */
+  const PZ = G.portcullisZ, PB = G.portcullisBottom;
+  for (let i = -7; i <= 7; i++) {
+    const bx = i * 0.20;
+    const top = S + Math.sqrt(Math.max(0.04, R * R - bx * bx)) - 0.06;
+    const hh = top - PB;
+    if (hh > 0.12) ib(0.075, hh, 0.075, bx, PB + hh / 2, PZ);
+    _addMesh(acc, new THREE.ConeGeometry(0.058, 0.22, 4).rotateX(Math.PI), I, bx, PB - 0.10, PZ);
+  }
+  for (const hy of [3.36, 3.74, 4.10, 4.44, 4.70]) {
+    const half = Math.sqrt(Math.max(0.05, R * R - Math.pow(hy - S, 2))) - 0.06;
+    if (half > 0.12) ib(half * 2, 0.08, 0.085, 0, hy, PZ);
+  }
+
+  /* 2) 양문 철띠(3줄) · 못(5×3) · 고리 손잡이(양면) · 경첩 통 — 문짝과 같은 힌지 회전 */
+  const leafGeo = (sx, geo, lx, ly, lz) => {
+    geo.translate(lx, ly, lz);
+    _addMesh(acc, geo, I, sx * G.doorHingeX, 0, G.doorHingeZ, 0, sx > 0 ? Math.PI + G.doorOpenAngle : -G.doorOpenAngle, 0);
+  };
+  const LW = G.doorLeafW, LT = G.doorLeafT;
+  for (const sx of [-1, 1]) {
+    for (const sy of [0.62, 1.72, 2.82]) {
+      leafGeo(sx, new THREE.BoxGeometry(LW - 0.06, 0.13, LT + 0.055), LW / 2, sy, 0);
+      for (const bx of [0.16, 0.44, 0.71, 0.98, 1.26]) leafGeo(sx, new THREE.BoxGeometry(0.06, 0.06, LT + 0.085), bx, sy, 0);
+    }
+    for (const zs of [1, -1]) {
+      leafGeo(sx, new THREE.CylinderGeometry(0.085, 0.085, 0.05, 12).rotateX(Math.PI / 2), 1.20, 1.52, zs * (LT / 2 + 0.03));
+      leafGeo(sx, new THREE.TorusGeometry(0.125, 0.022, 6, 16), 1.20, 1.38, zs * (LT / 2 + 0.07));
+      leafGeo(sx, new THREE.BoxGeometry(0.045, 0.12, 0.05), 1.20, 1.52, zs * (LT / 2 + 0.085));
+    }
+    for (const sy of [0.55, 1.72, 2.88]) leafGeo(sx, new THREE.CylinderGeometry(0.052, 0.052, 0.34, 8), -0.02, sy, 0);
+  }
+
+  /* 3) 마을 쪽 벽면 횃불 쇠틀 2기 (문설주 쿼인 면 z≈2.14 에서 0.45m 돌출) */
+  for (const sx of [-1, 1]) {
+    const tx = sx * G.torchX;
+    ib(0.28, 0.44, 0.05, tx, 2.74, HD + 0.155);
+    ib(0.07, 0.07, 0.50, tx, 2.96, HD + 0.38);
+    ib(0.05, 0.05, 0.50, tx, 2.72, HD + 0.30, -0.78, 0, 0);
+    ib(0.34, 0.06, 0.34, tx, 2.99, G.torchZ);
+    _addMesh(acc, new THREE.CylinderGeometry(0.16, 0.10, 0.16, 12), I, tx, 3.09, G.torchZ);
+    for (const [px, pz] of [[-0.14, -0.14], [0.14, -0.14], [-0.14, 0.14], [0.14, 0.14]]) ib(0.035, 0.26, 0.035, tx + px, 3.17, G.torchZ + pz);
+    _addMesh(acc, new THREE.TorusGeometry(0.155, 0.022, 6, 14).rotateX(Math.PI / 2), I, tx, 3.24, G.torchZ);
+  }
+  /* 4) 바깥(-Z) 등롱 쇠틀 2기 — 브래킷 + 사슬 + 쇠창살 등롱 + 지붕 */
+  for (const sx of [-1, 1]) {
+    const tx = sx * G.torchX, lz = G.lanternZ;
+    ib(0.24, 0.36, 0.05, tx, 3.26, -(HD + 0.155));
+    ib(0.06, 0.06, 0.40, tx, 3.40, -(HD + 0.22));
+    ib(0.035, 0.16, 0.035, tx, 3.30, lz);
+    ib(0.30, 0.045, 0.30, tx, 3.20, lz);
+    ib(0.30, 0.045, 0.30, tx, 2.66, lz);
+    for (const [px, pz] of [[-0.13, -0.13], [0.13, -0.13], [-0.13, 0.13], [0.13, 0.13]]) ib(0.032, 0.50, 0.032, tx + px, 2.93, lz + pz);
+    _addMesh(acc, new THREE.ConeGeometry(0.24, 0.14, 4).rotateY(Math.PI / 4), I, tx, 3.29, lz);
+  }
+  return _finishGeo(acc);
+}
+
+/** 활짝 연 참나무 양문 — 판자 5장 × 2짝 (우드 텍스처 판자 줄과 1:1 · 같은 힌지 회전) — 1 메시 */
+function makeGatehouseWoodGeometry() {
+  const G = GATEHOUSE;
+  const acc = { pos: [], nor: [], uv: [], col: [] };
+  const W = [1, 1, 1];
+  const LW = G.doorLeafW, LH = G.doorLeafH, LT = G.doorLeafT, Y0 = 0.14, NP = 5, pw = LW / NP;
+  const uvDoor = (x, y, z, nx, ny, nz) => {
+    if (Math.abs(nz) > 0.5) return [(x / LW) * 0.667, ((y - Y0) / LH) * 0.5];   // tex.wood repeat 1.5 → 판자 5줄
+    return [(x / LW) * 0.667, 0.02];
+  };
+  for (const sx of [-1, 1]) {
+    const hx = sx * G.doorHingeX, ry = sx > 0 ? Math.PI + G.doorOpenAngle : -G.doorOpenAngle;
+    for (let i = 0; i < NP; i++) {
+      const t = LT - (i % 2 ? 0.012 : 0);
+      const g = _uvRemap(new THREE.BoxGeometry(pw - 0.010, LH, t).translate(i * pw + pw / 2, Y0 + LH / 2, 0), uvDoor);
+      _addMesh(acc, g, W, hx, 0, G.doorHingeZ, 0, ry, 0);
+    }
+  }
+  return _finishGeo(acc);
+}
+
+/** 성문 불빛 — 마을 쪽 벽면 횃불 2기(3겹 화염 + 글로우 + 불티 + 따뜻한 점광원) · 바깥 등롱 2기(발광 코어) */
+function buildGatehouseTorches(group, ctx, M) {
+  const G = GATEHOUSE, vfx = ctx.vfx;
+  const fx = ctx.gateFx || (ctx.gateFx = []);
+  for (const sx of [-1, 1]) {
+    const tx = sx * G.torchX, ty = 3.12, tz = G.torchZ;
+    const seed = sx < 0 ? 2.4 : 5.7;
+    const coal = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.085, 0.10, 10), M.hearthGlow);
+    coal.position.set(tx, 3.18, tz); group.add(coal);
+    const fl = vfx.makeFlameStack(0.46);
+    fl.group.position.set(tx, ty, tz); group.add(fl.group);
+    const glowMat = vfx.makeGlowMaterial(0xffb45c, 0.95);
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.25), glowMat);
+    glow.position.set(tx, ty + 0.38, tz + 0.02); glow.renderOrder = 1; group.add(glow);
+    const emMat = vfx.makeMoteMaterial({ span: 1.3, size: 1, opacity: 0.95, colA: 0xffd98a, colB: 0xff3c0a, style: 0 });
+    const embers = vfx.makePoints(vfx.makeMoteGeometry(22, 0.04, 0.16, 0.020, 0.045, 2100 + Math.round(seed * 97)), emMat);
+    embers.position.set(tx, ty + 0.10, tz); embers.renderOrder = 6; group.add(embers);
+    const light = new THREE.PointLight(0xffa052, 26, 15, 2.0);
+    light.position.set(tx, ty + 0.45, tz + 0.12); group.add(light);
+    fx.push({ flames: fl.mats, glows: [glowMat], embers: emMat, light, base: 26, seed, px: tx, py: ty + 0.45, pz: tz + 0.12 });
+  }
+  for (const sx of [-1, 1]) {
+    const tx = sx * G.torchX, lz = G.lanternZ;
+    const seed = sx < 0 ? 3.1 : 6.8;
+    const core = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.30, 0.17), M.hearthGlow);
+    core.position.set(tx, 2.93, lz); group.add(core);
+    const glowMat = vfx.makeGlowMaterial(0xffa050, 0.9);
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.0), glowMat);
+    glow.position.set(tx, 2.95, lz - 0.03); glow.renderOrder = 1; group.add(glow);
+    fx.push({ flames: [], glows: [glowMat], embers: null, light: null, base: 0, seed });
+  }
+}
+
+/** 성문 불빛 깜빡임 — 화염·글로우 셰이더 uTime/uPulse + 점광원 미세 흔들림 */
+function tickGatehouseFx(fx, t) {
+  for (let i = 0; i < fx.length; i++) {
+    const f = fx[i];
+    const pulse = 0.90 + 0.08 * Math.sin(t * (5.6 + f.seed * 0.41) + f.seed * 3.1) + 0.045 * Math.sin(t * 12.7 + f.seed * 7.3);
+    const tt = t + f.seed * 9.0;
+    for (let k = 0; k < f.flames.length; k++) { f.flames[k].uniforms.uTime.value = tt; f.flames[k].uniforms.uPulse.value = pulse; }
+    for (let k = 0; k < f.glows.length; k++) { f.glows[k].uniforms.uTime.value = tt; f.glows[k].uniforms.uPulse.value = pulse; }
+    if (f.embers) f.embers.uniforms.uTime.value = tt;
+    if (f.light) {
+      f.light.intensity = f.base * pulse;
+      f.light.position.x = f.px + Math.sin(t * 7.1 + f.seed) * 0.05;
+      f.light.position.z = f.pz + Math.cos(t * 6.3 + f.seed) * 0.04;
+    }
+  }
+}
+
+/** 직선 석조 성문(crispGatehouse) 절차 폴백 빌더 — 석조 1 + 철제 1 + 참나무 문 1 메시 (+ 횃불·등롱) */
+function buildCrispGatehouse(M, ctx, slot) {
+  const g = new THREE.Group();
+  g.name = 'crispGatehouse';
+  const stone = new THREE.Mesh(makeGatehouseStoneGeometry(), M.ashlar);
+  stone.name = 'crispGatehouse:stone'; stone.castShadow = true; stone.receiveShadow = true; g.add(stone);
+  const iron = new THREE.Mesh(makeGatehouseIronGeometry(), M.iron);
+  iron.name = 'crispGatehouse:iron'; iron.castShadow = true; iron.receiveShadow = true; g.add(iron);
+  const wood = new THREE.Mesh(makeGatehouseWoodGeometry(), M.woodDark);
+  wood.name = 'crispGatehouse:doors'; wood.castShadow = true; wood.receiveShadow = true; g.add(wood);
+  buildGatehouseTorches(g, ctx, M);
   return g;
 }
 
@@ -1133,7 +1400,7 @@ const FALLBACK_BUILDERS = {
   stoneWall: buildStoneWall,
   crispCurtainWall: buildCrispCurtainWall,
   roundTower: buildRoundTower,
-  gatehouse: buildGatehouse,
+  crispGatehouse: buildCrispGatehouse,
   innHouse: buildInnHouse,
   forgeHouse: buildForgeHouse,
   shopHouse: buildShopHouse,
@@ -1748,6 +2015,7 @@ export function createVillageScene({ canvas, container, pickId = 'warrior', onZo
     rampartGuards.update(animT);
     vfx.update(animT);
     if (ctx.chimneySmokeTick) ctx.chimneySmokeTick(animT);
+    if (ctx.gateFx && ctx.gateFx.length) tickGatehouseFx(ctx.gateFx, animT);
     // 달빛·별 은은한 호흡
     stars.rotation.y = animT * 0.004;
     renderer.render(scene, camera);

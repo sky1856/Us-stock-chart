@@ -16,7 +16,7 @@ export const GLB_PATHS = Object.freeze({
   // 성곽 키트 (PR #723 ?v=94 계측 동일본)
   curtainWall: 'assets/models/arch/arch-curtain-wall-sf3d.glb',   // ext 0.536×0.908×0.555 · tint .53 · zScale .50
   roundTower: 'assets/models/arch/arch-round-tower-sf3d.glb',     // ext 0.313×0.878×0.325 · tint .50
-  gatehouse: 'assets/models/arch/arch-gatehouse-sf3d.glb',        // ext 0.935×0.712×0.454 · tint .60
+  // gatehouse(arch-gatehouse-sf3d.glb) 폐지 — 2026-12-25 v2: 뭉개진 SF3D 메시(문·아치 없음) → crispGatehouse 절차 성문
   // 마을 소품 6종 + 모닥불 강아지
   anvil: 'assets/models/props/prop-anvil-sf3d.glb',               // tint .47 rough .42 metal .45
   weaponRack: 'assets/models/props/prop-weapon-rack-sf3d.glb',    // tint .48 rough .92 metal 0
@@ -104,6 +104,45 @@ export const RAMPART = Object.freeze({
   ]),
 });
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   「잿빛 성문」 직선 석조 쌍탑 성문 비율 기준표 (2026-12-25 · village_scene 과 공유하는 단일 기준표)
+   · 로컬 프레임: +Z = 마을 안쪽 · -Z = 성 바깥 · +X = 북쪽(월드 -Z) · 슬롯 pos [-24,0,0] · rotY π/2
+   · 폭 10.80m = 서쪽 성벽 끝 모듈(w±7.2) 사이 간격과 정확히 일치 (양쪽 날개가 커튼월 끝에 2cm 겹침 → 틈 0)
+   · 커튼월과 같은 M.ashlar(0.53) · 같은 3.6m 애슐러 타일 · 같은 메를론 높이(모서리 망루 10.60m)
+   ═══════════════════════════════════════════════════════════════════════════ */
+export const GATEHOUSE = Object.freeze({
+  slotPos: Object.freeze([-24, 0, 0]),
+  rotY: Math.PI / 2,
+  width: WALL_STEP * 3,          // 10.80m (성벽 끝 간격)
+  halfW: WALL_STEP * 1.5,        // 5.40m
+  wingX0: 4.45,                  // 날개 벽 안쪽 x
+  wingOverlap: 0.02,             // 날개 끝 x = 5.42 → 커튼월 끝(5.40)에 2cm 겹침
+  depth: 4.0,                    // 중앙 성문 블록 두께 (z ±2.0 · 커튼월 두께 2.90 보다 0.55 씩 두껍다)
+  blockHalfX: 2.05,              // 아치 개구 + 문설주 두께 (x ±2.05)
+  towerOffsetX: 3.55,            // 쌍탑 중심 x (±)
+  towerRadius: 1.72,             // 몸통 하단 반경 (기단에서 x 1.83 → 문설주 블록과 0.22 겹침)
+  towerRadiusTop: 1.62,          // 몸통 상단 반경 (미세 물매)
+  towerPlinthRadius: 1.94,       // 기단 배터 하단 반경 (안쪽 x 1.61 > 아치 반폭 1.55 → 통로 침범 0)
+  towerWallTop: 9.30,            // 몸통 상단(코르벨 링 시작)
+  towerMerlonTop: 10.60,         // 탑 메를론 상단 = 모서리 원형 망루(TOWER_H)와 동일
+  blockTop: 7.00,                // 중앙 성문 블록 상단
+  corniceTop: 7.22,              // 처마 판 상단
+  parapetTop: 8.26,              // 중앙 배틀먼트(메를론) 상단
+  archHalf: 1.55,                // 아치 통로 반폭 = 개구 폭 3.10m
+  archSpring: 3.30,              // 아치 스프링(문설주 상단)
+  archApex: 4.85,                // 아치 정점 = spring + archHalf
+  archRing: 0.42,                // 아치 보올라드(voussoir) 두께
+  passageDepth: 4.0,             // 앞·뒤 완전 관통 (z -2.0 … +2.0)
+  portcullisZ: -1.55,            // 올린 철제 격자 위치 (바깥쪽 문가)
+  portcullisBottom: 3.30,        // 격자 하단 = 머리 위 (통과 여유 3.30m)
+  portcullisBars: 15,            // 수직 창살 수
+  doorLeafW: 1.42, doorLeafH: 3.20, doorLeafT: 0.11,
+  doorHingeX: 1.47, doorHingeZ: -0.45, doorOpenAngle: 1.22, // 양문 활짝 (≈70° · 자유단 x ±0.98 · 통과 폭 1.97m — 정면 경사 시야에서도 양짝 다 보임)
+  torchX: 1.80, torchY: 3.32, torchZ: 2.56,                 // 마을 쪽 벽면 횃불 2기 (화염 위치)
+  lanternY: 2.86, lanternZ: -2.42,                          // 바깥쪽 등롱 2기
+  tileM: 3.6,                    // = RAMPART.tileM (애슐러 1타일 = 3.6m)
+});
+
 const cw = (id, x, z, rotY, extra = {}) => slot({
   slotId: 'curtainWall-' + id, category: 'arch', glbPath: null, fallbackType: 'crispCurtainWall',
   targetHeight: CURTAIN_H, pos: [x, 0, z], rotY, tint: 0.53, roughness: 0.85, metalness: 0.0,
@@ -153,11 +192,12 @@ export const VILLAGE_SLOTS = Object.freeze([
   ...roundTowers,
   ...curtainWalls,
 
-  /* ── WEST: 주 성문 「잿빛 성문」 (쌍탑 아치 게이트하우스) ── */
+  /* ── WEST: 주 성문 「잿빛 성문」 — 직선 석조 쌍탑 성문 (아치 통로 관통 · 올린 포트컬리스 · 활짝 연 양문 · 벽 횃불) ── */
   slot({
-    slotId: 'gatehouse', category: 'arch', glbPath: GLB_PATHS.gatehouse, fallbackType: 'gatehouse',
-    targetHeight: 9.0, pos: [-24, 0, 0], rotY: Math.PI / 2, tint: 0.60, roughness: 0.85, metalness: 0.0,
-    label: '잿빛 성문 (쌍탑 성문)',
+    slotId: 'gatehouse', category: 'arch', glbPath: null, fallbackType: 'crispGatehouse',
+    targetHeight: GATEHOUSE.towerMerlonTop, pos: [-24, 0, 0], rotY: Math.PI / 2, tint: 0.60, roughness: 0.85, metalness: 0.0,
+    label: '잿빛 성문 (직선 석조 쌍탑 성문)',
+    note: '2026-12-25 v2 — 뭉개진 arch-gatehouse-sf3d.glb 폐지 → crispGatehouse 절차 성문 (애슐러 심리스 · 아치 관통 · 양문 · 포트컬리스 · 벽 횃불)',
   }),
 
   /* ── CENTER: 여신 초코 신전 광장 ── */
@@ -255,6 +295,16 @@ export const VFX_ANCHORS = Object.freeze({
   forgeFire: Object.freeze({ pos: [17.2, 0, -5.2], scale: 1.32, seed: 2.6 }),
   innCampfire: Object.freeze({ pos: [-7.2, 0.26, 12.9], scale: 0.82, seed: 4.4 }),
   forgeChimneySmoke: Object.freeze({ pos: [20.9, 6.5, -6.3], seed: 6.2 }),
+  // 성문 벽면 횃불 2기 (마을 쪽 앞면 · 로컬 ±x → 월드 ∓z · 로컬 z → 월드 x = -24 + z)
+  gateTorches: Object.freeze([
+    Object.freeze({ pos: Object.freeze([-24 + GATEHOUSE.torchZ, GATEHOUSE.torchY, -GATEHOUSE.torchX]), seed: 2.4 }),
+    Object.freeze({ pos: Object.freeze([-24 + GATEHOUSE.torchZ, GATEHOUSE.torchY, GATEHOUSE.torchX]), seed: 5.7 }),
+  ]),
+  // 성문 바깥 등롱 2기 (뒷면 · 화염 없이 발광 코어만)
+  gateLanterns: Object.freeze([
+    Object.freeze({ pos: Object.freeze([-24 + GATEHOUSE.lanternZ, GATEHOUSE.lanternY, -GATEHOUSE.torchX]), seed: 3.1 }),
+    Object.freeze({ pos: Object.freeze([-24 + GATEHOUSE.lanternZ, GATEHOUSE.lanternY, GATEHOUSE.torchX]), seed: 6.8 }),
+  ]),
 });
 
 /** 카메라 프리셋을 구역별로 — config.js CAMERA_PRESETS 와 짝 */

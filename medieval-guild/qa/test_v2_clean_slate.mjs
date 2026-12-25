@@ -4,6 +4,7 @@
 //   1) 4직업 고유 파티 규칙 — 4직업 각각 선택 시 [나 1 + 동료 3] = 4명 전원 고유 (중복 0)
 //   2) 로열 로스터 메타(여신 초코 v3 · 아르덴 공주 v6) · 문 훅(inn/forge/shop) · 5구역 기준표
 //   3) 블록 슬롯 매니페스트 — 필수 슬롯 종류 18종 존재 · 필수 필드 형식 · glbPath 실제 파일 존재 · 폴백 타입 유효
+//      (+ crispGatehouse 직선 석조 성문 비율 기준표 · 이음부 틈 0 · 아치 관통 · 양문 · 포트컬리스 · 횃불)
 //   4) src/v2/ 에 EffectComposer · UnrealBloomPass · HalfFloat · postprocessing 흔적 0
 //   5) archive/v93-legacy/ 보관(구 index.html + src/) / 새 index.html / 보존 대상(viewer-*.html) 무변경
 import fs from 'node:fs';
@@ -107,7 +108,33 @@ for (const st of R.stairs) {
 check('램파트 석조 계단 2기 · 폭 1.5~1.7m · rise ~0.22m · 통로 높이와 정확 일치', R.stairs.length === 2 && stairsOk, stairNotes.join(' | '));
 const railGaps = cwSlots.filter((s) => Array.isArray(s.railGap));
 check('계단 착지부 2곳에 난간 개방(railGap) + 안쪽 버트레스 생략 모듈', railGaps.length === 2 && cwSlots.filter((s) => s.innerButtress === false).length >= 4, railGaps.map((s) => s.slotId + '[' + s.railGap.join(',') + ']').join(' · '));
-check('성곽(GL B + 절차 성벽) roughness 0.85 · metalness 0.0 · tint 0.50~0.60', all.filter((s) => s.slotId === 'gatehouse' || s.slotId.startsWith('roundTower-') || s.slotId.startsWith('curtainWall-')).every((s) => s.roughness === 0.85 && s.metalness === 0 && s.tint >= 0.5 && s.tint <= 0.6));
+check('성곽(성문·망루·절차 성벽) roughness 0.85 · metalness 0.0 · tint 0.50~0.60', all.filter((s) => s.slotId === 'gatehouse' || s.slotId.startsWith('roundTower-') || s.slotId.startsWith('curtainWall-')).every((s) => s.roughness === 0.85 && s.metalness === 0 && s.tint >= 0.5 && s.tint <= 0.6));
+// 2026-12-25 패치 — 뭉개진 arch-gatehouse-sf3d.glb 폐지 → crispGatehouse 직선 석조 쌍탑 성문
+//   (애슐러 심리스 · 아치 3.10m 완전 관통 · 올린 포트컬리스 · 활짝 연 참나무 양문 · 벽면 횃불/등롱 · 날개 2cm 겹침)
+const gh = slots.getSlot('gatehouse');
+const GH = slots.GATEHOUSE;
+check('성문 슬롯 = crispGatehouse 절차 폴백 (glbPath null · 뭉개진 SF3D 메시 폐지)',
+  !!gh && gh.glbPath === null && gh.fallbackType === 'crispGatehouse'
+  && all.every((s) => !s.glbPath || !/gatehouse/i.test(s.glbPath)) && !('gatehouse' in slots.GLB_PATHS),
+  gh ? `${gh.fallbackType} · glbPath ${gh.glbPath}` : 'missing');
+const westEdge = Math.min(...cwSlots.filter((s) => s.slotId.startsWith('curtainWall-w')).map((s) => Math.abs(s.pos[2]) - R.moduleW / 2));
+check('성문 폭 = 서쪽 성벽 끝 간격 10.8m 정확 일치 + 양쪽 날개 2cm 겹침 (틈 0)',
+  Math.abs(GH.width - westEdge * 2) < 1e-9 && GH.halfW + GH.wingOverlap > westEdge && GH.wingX0 < GH.towerOffsetX + GH.towerRadius
+  && !!gh && Math.abs(gh.pos[0] - GH.slotPos[0]) < 1e-9 && Math.abs(gh.pos[2] - GH.slotPos[2]) < 1e-9 && Math.abs(gh.rotY - GH.rotY) < 1e-9,
+  `성벽 끝 간격 ${(westEdge * 2).toFixed(2)}m · 성문 폭 ${GH.width}m · 날개 끝 ${(GH.halfW + GH.wingOverlap).toFixed(2)}m`);
+check('성문 = 쌍탑 원형 망루(메를론 10.60m = 모서리 망루) + 아치 통로 3.10m 앞뒤 완전 관통 (관통 깊이 = 블록 두께)',
+  GH.towerMerlonTop === 10.6 && GH.towerOffsetX - GH.towerRadius > GH.archHalf + 0.1 && GH.towerOffsetX + GH.towerRadius > westEdge - 0.2
+  && GH.archHalf * 2 >= 3.0 && GH.archSpring > 3.0 && GH.archApex >= 4.5 && GH.passageDepth >= GH.depth && GH.archRing > 0.3,
+  `탑 반경 ${GH.towerRadius}m · 아치 폭 ${(GH.archHalf * 2).toFixed(2)}m · 정점 ${GH.archApex}m · 관통 ${GH.passageDepth}m`);
+check('성문 = 올린 철제 포트컬리스 (하단 3.30m 머리 위 · 수직 15살) + 활짝 연 양문 (판자 5장 · 개방 ≈70° · 통과 폭 1.97m)',
+  GH.portcullisBottom >= 3.2 && GH.portcullisBars === 15 && GH.doorLeafW * 2 >= 2.6 && GH.doorLeafH >= 3.0
+  && Math.abs(GH.doorHingeX - GH.doorLeafW * Math.cos(GH.doorOpenAngle) - 0.98) < 0.03 && GH.doorOpenAngle > 1.1 && GH.doorOpenAngle < 1.45,
+  `격자 하단 ${GH.portcullisBottom}m · 문 ${GH.doorLeafW}×${GH.doorLeafH}m · 개방 ${(GH.doorOpenAngle * 180 / Math.PI).toFixed(0)}°`);
+check('성문 = 벽면 횃불 앵커 2기(마을 쪽 앞면 ±x) + 바깥 등롱 앵커 2기(뒷면)', (() => {
+  const tf = slots.VFX_ANCHORS.gateTorches, tl = slots.VFX_ANCHORS.gateLanterns;
+  if (!tf || !tl || tf.length !== 2 || tl.length !== 2) return false;
+  return tf.every((t) => t.pos[0] > -24 && Math.abs(t.pos[2]) > 1.5 && t.pos[1] > 3.0) && tl.every((t) => t.pos[0] < -24 && Math.abs(t.pos[2]) > 1.5);
+})(), `앞면 x=${slots.VFX_ANCHORS.gateTorches[0].pos[0]} · 뒷면 x=${slots.VFX_ANCHORS.gateLanterns[0].pos[0]}`);
 // GLB 슬롯의 소품 tint 0.47~0.60
 const propIds = ['anvil', 'weaponRack', 'woodenCart', 'campfirePot', 'signpost', 'dog'];
 check('소품 GLB tint 0.47~0.60', propIds.every((id) => { const s = slots.getSlot(id); return s && s.tint >= 0.47 && s.tint <= 0.60; }));
@@ -142,6 +169,21 @@ check('crispCurtainWall: 심리스 애슐러 텍스처(RepeatWrapping) + 월드 
   && /const ux = \(x\) => \(phaseOffset \+ \(x \+ W \/ 2\)\) \/ TILE/.test(villageSrc) && /merlonPitch|\[-1\.35, -0\.45, 0\.45, 1\.35\]/.test(villageSrc) && /REPEAT|RepeatWrapping/.test(villageSrc));
 check('crispCurtainWall 재질 = 망루·성문과 동일 톤 (ashlar map + bumpMap · roughness 0.85 · metalness 0)',
   /ashlar: S\('ashlar'[^\n]*map: tex\.ashlar, bumpMap: tex\.ashlarBump[^\n]*roughness: 0\.85, metalness: 0\.0, vertexColors: true/.test(villageSrc));
+// 직선 석조 성문(crispGatehouse) 정적 확인 — 2026-12-25
+check('crispGatehouse: 아치 관통 압출(ExtrudeGeometry + absarc) + 애슐러 월드 연속 UV + 같은 M.ashlar 재질',
+  /function buildCrispGatehouse/.test(villageSrc) && /function makeGatehouseStoneGeometry/.test(villageSrc) && /function _gateStoneUV/.test(villageSrc)
+  && /shape\.absarc\(0, S, R, Math\.PI, 0, true\)/.test(villageSrc) && /new THREE\.ExtrudeGeometry\(shape/.test(villageSrc)
+  && /const stone = new THREE\.Mesh\(makeGatehouseStoneGeometry\(\), M\.ashlar\)/.test(villageSrc) && /crispGatehouse: buildCrispGatehouse/.test(villageSrc));
+check('crispGatehouse: 쌍탑 원형 망루(_gateStoneCylinder · 정수 타일 랩) + 메를론 + 날개 벽(커튼월 +4cm 겹침)',
+  /function _gateStoneCylinder/.test(villageSrc) && /_gateStoneCylinder\(acc, G\.towerRadiusTop, G\.towerRadius,/.test(villageSrc)
+  && /RAMPART\.wallDepth \+ 0\.08/.test(villageSrc) && /sx \* 4\.95/.test(villageSrc) && /G\.towerMerlonTop - 0\.09/.test(villageSrc));
+check('crispGatehouse: 올린 포트컬리스(수직 창살 + 수평 가로대 + 창살촉) · 참나무 양문(판자 5장 + 철띠·못·고리 손잡이)',
+  /function makeGatehouseIronGeometry/.test(villageSrc) && /G\.portcullisZ/.test(villageSrc) && /ConeGeometry\(0\.058, 0\.22, 4\)\.rotateX\(Math\.PI\)/.test(villageSrc)
+  && /function makeGatehouseWoodGeometry/.test(villageSrc) && /TorusGeometry\(0\.125, 0\.022/.test(villageSrc) && /NP = 5/.test(villageSrc)
+  && /crispGatehouse:doors/.test(villageSrc));
+check('crispGatehouse: 벽면 횃불 2기(3겹 화염 + 글로우 + 불티 + 따뜻한 점광원) + 바깥 등롱 2기 + 셰이더 깜빡임',
+  /function buildGatehouseTorches/.test(villageSrc) && /vfx\.makeFlameStack\(/.test(villageSrc) && /new THREE\.PointLight\(0xffa052/.test(villageSrc)
+  && /vfx\.makeGlowMaterial\(/.test(villageSrc) && /function tickGatehouseFx/.test(villageSrc) && /tickGatehouseFx\(ctx\.gateFx, animT\)/.test(villageSrc));
 check('원경: 3겹 먼 산 실루엣 링 + FogExp2', /new THREE\.FogExp2\(/.test(villageSrc) && /createMountainRings/.test(villageSrc) && /distant-mountain-rings/.test(villageSrc) && /new THREE\.PlaneGeometry\(560, 560/.test(villageSrc));
 check('램파트: 성벽 위 병사 순찰(createRampartGuards · 공유 지오메트리) + 계단 2기(buildRampartStairGeometry)',
   /function createRampartGuards/.test(villageSrc) && /rampartGuards\.update\(animT\)/.test(villageSrc) && /function buildRampartStairGeometry/.test(villageSrc) && /RAMPART\.stairs/.test(villageSrc) && /RAMPART_GUARDS/.test(villageSrc));
