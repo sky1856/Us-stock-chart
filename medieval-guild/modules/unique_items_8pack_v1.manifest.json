@@ -1,1 +1,156 @@
-{"canonical": {"legendaryAura": {"elements": ["flame", "frost", "lightning", "holy"], "rule": "legendary carries exactly one aura element; every other tier forbids aura"}, "path": "medieval-guild/modules/unique_items_8pack_v1.js", "rarityTiers": ["common", "advanced", "rare", "legendary", "unique", "heirloom"], "source": "#751", "uniqueItemCount": 8, "uniqueItemIds": ["ash_fang_ring", "giant_ore_belt", "swamp_black_knight_cloak", "ash_commander_helm", "dawn_hearth_greatsword", "frostmoon_star_staff", "wind_tearing_boots", "undying_sacred_heart_amulet"]}, "deprecatedDuplicates": [{"path": "medieval-guild/modules/unique_items_8pack_v1.js", "reason": "중복 구현 폐기 대상: #752는 magic/epic 포함 다른 6등급과 전설 속성 4개 규칙을 써서 #751 정본(advanced/heirloom, 전설 오라 1개)과 충돌한다. 병합·배선·참조 금지, #751 정본만 사용한다.", "source": "#752", "status": "discard"}], "files": [{"path": "medieval-guild/modules/unique_items_8pack_v1.js", "role": "module"}, {"path": "medieval-guild/modules/unique_items_8pack_v1.manifest.json", "role": "manifest"}, {"path": "medieval-guild/qa/unique_items_8pack_v1.test.mjs", "role": "qa"}], "id": "unique_items_8pack_v1", "kind": "pure-logic", "qa": {"command": "node --test medieval-guild/qa/unique_items_8pack_v1.test.mjs", "importPath": "../modules/unique_items_8pack_v1.js", "result": "pass", "tests": 14}, "sharedSchema749": {"acquisitionUid": {"catalogIdField": "itemId", "field": "instanceId", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "rule": "획득 시 호스트 발급·저장, 분해/판매 후에도 재사용 금지, 카탈로그 itemId와 동일 값 금지, 인벤토리 전체 유일성은 호스트 강제", "sharedItemIdField": "id"}, "compatibilityTableOnly": true, "constant": "SHARED_SCHEMA", "counterparts": ["item_affix_generator_v1", "equipped_state_11plus2_v1", "craft_forge_recipes_v1"], "equippedExtensionImplemented": false, "equippedExtensionNote": "#749 호환표는 매핑 계약일 뿐 실장착 확장 대체가 아니다. 유니크를 실제로 장착하려면 호스트가 #749 equipped_state_11plus2_v1에 unique/heirloom 등급·uniqueEffect·owner 바인딩을 확장해야 하며, 그 전에는 엄격한 #749 검증기가 공유 아이템을 거부한다(설계상).", "hostProof": {"fields": ["acquisitionUid", "itemId", "ownerId", "characterLevel", "source"], "requiredForStatsAndEffect": true, "rule": "임의 instance 단독으로는 stats/effect 발급 금지. 호스트가 자체 획득 원장에서 조회한 증빙(acquisitionUid·itemId·ownerId 일치, characterLevel이 requiredLevel 이상, source=host_acquisition_ledger)을 제시해야 발급. 미인증은 toUnverifiedItemReference로 분리되어 stats/effect/owner/UID를 노출하지 않는다. 증빙 출처의 암호학적 검증은 호스트 경계.", "source": "host_acquisition_ledger", "unverifiedPath": "toUnverifiedItemReference"}, "rarity": {"rule": "unique/heirloom은 #749 4등급에 대응 없음. legendary로 강등 금지, 호스트가 등급 집합을 확장하거나 유니크를 옵션/제작 경로 밖에 둔다. heirloom은 isHeirloom 플래그 병행.", "to749": {"advanced": "fine", "common": "common", "heirloom": null, "legendary": "legendary", "rare": "rare", "unique": null}}, "slots": {"identical": ["weapon", "helm", "cloak", "belt", "boots", "amulet"], "ring": "아이템 slot은 ring 유지, 착용 슬롯은 ring1/ring2 중 명시 선택", "slots749Only": ["armor", "gloves", "offhand", "potion_hp", "potion_mp"]}, "statUnits": {"critChancePct": "critBp = critChancePct * 100 (역변환은 100의 배수만, 반올림 금지)", "flat": ["attack", "defense", "hp", "mp"], "moveSpeedPct": "speed = moveSpeedPct (1점 = 1%, 재스케일 없음)", "stats749OnlyRejectedOnReverse": ["strength", "dexterity", "intelligence", "vitality"]}, "validators": ["mapRarityTo749", "mapRarityFrom749", "convertStatsTo749", "convertStatsFrom749", "validateAcquisitionUids", "toSharedItemInstance", "validateSharedItemInstance", "toUnverifiedItemReference"]}, "verification": {"device": "not-verified", "integration": "not-verified", "module": "module-qa-only"}, "version": "1.1.0"}
+{
+  "canonical": {
+    "legendaryAura": {
+      "elements": [
+        "flame",
+        "frost",
+        "lightning",
+        "holy"
+      ],
+      "rule": "legendary carries exactly one aura element; every other tier forbids aura"
+    },
+    "path": "medieval-guild/modules/unique_items_8pack_v1.js",
+    "rarityTiers": [
+      "common",
+      "advanced",
+      "rare",
+      "legendary",
+      "unique",
+      "heirloom"
+    ],
+    "source": "#751",
+    "uniqueItemCount": 8,
+    "uniqueItemIds": [
+      "ash_fang_ring",
+      "giant_ore_belt",
+      "swamp_black_knight_cloak",
+      "ash_commander_helm",
+      "dawn_hearth_greatsword",
+      "frostmoon_star_staff",
+      "wind_tearing_boots",
+      "undying_sacred_heart_amulet"
+    ]
+  },
+  "deprecatedDuplicates": [
+    {
+      "path": "medieval-guild/modules/unique_items_8pack_v1.js",
+      "reason": "중복 구현 폐기 대상: #752는 magic/epic 포함 다른 6등급과 전설 속성 4개 규칙을 써서 #751 정본(advanced/heirloom, 전설 오라 1개)과 충돌한다. 병합·배선·참조 금지, #751 정본만 사용한다.",
+      "source": "#752",
+      "status": "discard"
+    }
+  ],
+  "files": [
+    {
+      "path": "medieval-guild/modules/unique_items_8pack_v1.js",
+      "role": "module"
+    },
+    {
+      "path": "medieval-guild/modules/unique_items_8pack_v1.manifest.json",
+      "role": "manifest"
+    },
+    {
+      "path": "medieval-guild/qa/unique_items_8pack_v1.test.mjs",
+      "role": "qa"
+    }
+  ],
+  "id": "unique_items_8pack_v1",
+  "kind": "pure-logic",
+  "qa": {
+    "command": "node --test medieval-guild/qa/unique_items_8pack_v1.test.mjs",
+    "importPath": "../modules/unique_items_8pack_v1.js",
+    "result": "pass",
+    "tests": 15
+  },
+  "sharedSchema749": {
+    "acquisitionUid": {
+      "catalogIdField": "itemId",
+      "field": "instanceId",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+      "rule": "획득 시 호스트 발급·저장, 분해/판매 후에도 재사용 금지, 카탈로그 itemId와 동일 값 금지, 인벤토리 전체 유일성은 호스트 강제",
+      "sharedItemIdField": "id"
+    },
+    "compatibilityTableOnly": true,
+    "constant": "SHARED_SCHEMA",
+    "counterparts": [
+      "item_affix_generator_v1",
+      "equipped_state_11plus2_v1",
+      "craft_forge_recipes_v1"
+    ],
+    "equippedExtensionImplemented": false,
+    "equippedExtensionNote": "#749 호환표는 매핑 계약일 뿐 실장착 확장 대체가 아니다. 유니크를 실제로 장착하려면 호스트가 #749 equipped_state_11plus2_v1에 unique/heirloom 등급·uniqueEffect·owner 바인딩을 확장해야 하며, 그 전에는 엄격한 #749 검증기가 공유 아이템을 거부한다(설계상).",
+    "hostProof": {
+      "fields": [
+        "acquisitionUid",
+        "itemId",
+        "ownerId",
+        "characterLevel",
+        "source"
+      ],
+      "requiredForStatsAndEffect": true,
+      "rule": "임의 instance 단독으로는 stats/effect 발급 금지. 호스트가 자체 획득 원장에서 조회한 증빙(acquisitionUid·itemId·ownerId 일치, characterLevel이 requiredLevel 이상, source=host_acquisition_ledger)을 제시해야 발급. 미인증은 toUnverifiedItemReference로 분리되어 stats/effect/owner/UID를 노출하지 않는다. 증빙 출처의 암호학적 검증은 호스트 경계.",
+      "source": "host_acquisition_ledger",
+      "unverifiedPath": "toUnverifiedItemReference"
+    },
+    "rarity": {
+      "rule": "unique/heirloom은 #749 4등급에 대응 없음. legendary로 강등 금지, 호스트가 등급 집합을 확장하거나 유니크를 옵션/제작 경로 밖에 둔다. heirloom은 isHeirloom 플래그 병행.",
+      "to749": {
+        "advanced": "fine",
+        "common": "common",
+        "heirloom": null,
+        "legendary": "legendary",
+        "rare": "rare",
+        "unique": null
+      }
+    },
+    "slots": {
+      "identical": [
+        "weapon",
+        "helm",
+        "cloak",
+        "belt",
+        "boots",
+        "amulet"
+      ],
+      "ring": "아이템 slot은 ring 유지, 착용 슬롯은 ring1/ring2 중 명시 선택",
+      "slots749Only": [
+        "armor",
+        "gloves",
+        "offhand",
+        "potion_hp",
+        "potion_mp"
+      ]
+    },
+    "statUnits": {
+      "critChancePct": "critBp = critChancePct * 100 (역변환은 100의 배수만, 반올림 금지)",
+      "flat": [
+        "attack",
+        "defense",
+        "hp",
+        "mp"
+      ],
+      "moveSpeedPct": "speed = moveSpeedPct (1점 = 1%, 재스케일 없음)",
+      "stats749OnlyRejectedOnReverse": [
+        "strength",
+        "dexterity",
+        "intelligence",
+        "vitality"
+      ]
+    },
+    "validators": [
+      "mapRarityTo749",
+      "mapRarityFrom749",
+      "convertStatsTo749",
+      "convertStatsFrom749",
+      "validateAcquisitionUids",
+      "toSharedItemInstance",
+      "validateSharedItemInstance",
+      "toUnverifiedItemReference"
+    ]
+  },
+  "verification": {
+    "device": "not-verified",
+    "integration": "not-verified",
+    "module": "module-qa-only"
+  },
+  "version": "1.1.0"
+}

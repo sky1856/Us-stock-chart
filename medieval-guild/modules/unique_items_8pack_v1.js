@@ -105,6 +105,29 @@ function snapshotDataObject(value, keys) {
   }
 }
 
+
+// Descriptor snapshot of an array: copies element values from own data
+// descriptors only. Element/length accessors, holes, extra/symbol keys,
+// and throwing proxies yield null without invoking any getter.
+function snapshotDataArray(value, expectedLength) {
+  try {
+    if (!Array.isArray(value)) return null;
+    if (Object.getOwnPropertySymbols(value).length !== 0) return null;
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const lengthDesc = descriptors.length;
+    if (!lengthDesc || !Object.prototype.hasOwnProperty.call(lengthDesc, 'value')
+      || lengthDesc.value !== expectedLength) return null;
+    if (Object.keys(descriptors).length !== expectedLength + 1) return null;
+    const out = [];
+    for (let i = 0; i < expectedLength; i += 1) {
+      const d = descriptors[String(i)];
+      if (!d || !d.enumerable || !Object.prototype.hasOwnProperty.call(d, 'value')) return null;
+      out.push(d.value);
+    }
+    return out;
+  } catch { return null; }
+}
+
 // ---------------------------------------------------------------------------
 // Six rarity tiers
 // affixSlots: rolled-affix budget the host generator may use per tier.
@@ -529,15 +552,16 @@ export function summarizeUniqueLoadout(instances) {
 export function summarizeVerifiedUniqueLoadout(instances, hostProofs) {
   const check = validateUniqueLoadout(instances);
   if (!check.ok) return check;
-  if (!Array.isArray(hostProofs) || hostProofs.length !== instances.length) {
+  const proofs = snapshotDataArray(hostProofs, instances.length);
+  if (!proofs) {
     return fail('UNVERIFIED_INSTANCE',
-      'one host acquisition proof per instance is required');
+      'one host acquisition proof per instance is required (data array, no accessors)');
   }
   const totals = stats(0, 0, 0, 0, 0, 0);
   const effects = [];
   const pairs = instances.map((raw, i) => {
     const { instance, item } = snapshotInstance(raw);
-    return { instance, item, proof: hostProofs[i] };
+    return { instance, item, proof: proofs[i] };
   }).sort((a, b) => (a.instance.itemId < b.instance.itemId ? -1 : 1));
   for (const { instance, item, proof } of pairs) {
     const uidProblem = acquisitionUidProblem(instance.instanceId);

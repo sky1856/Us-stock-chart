@@ -447,3 +447,22 @@ test('#749 compatibility table is not an equipped-state extension', () => {
   assert.ok(manifest.sharedSchema749.validators.includes('toUnverifiedItemReference'));
   assert.equal(manifest.verification.integration, 'not-verified');
 });
+
+
+test('proofs array getter/proxy/hole blocked without invocation', () => {
+  const ring = make('ash_fang_ring').instance;
+  let calls = 0;
+  const evil = [];
+  Object.defineProperty(evil, '0', { enumerable: true, get() { calls += 1; throw new Error('boom'); } });
+  evil.length = 1;
+  assert.equal(summarizeVerifiedUniqueLoadout([ring], evil).ok, false);
+  assert.equal(calls, 0);
+  const sparse = new Array(1);
+  assert.equal(summarizeVerifiedUniqueLoadout([ring], sparse).ok, false);
+  const extra = [proofFor(ring)]; extra.extra = 1;
+  assert.equal(summarizeVerifiedUniqueLoadout([ring], extra).ok, false);
+  const proxy = new Proxy([proofFor(ring)], { getOwnPropertyDescriptor() { calls += 1; throw new Error('boom'); } });
+  assert.equal(summarizeVerifiedUniqueLoadout([ring], proxy).ok, false);
+  // genuine data array still passes
+  assert.equal(summarizeVerifiedUniqueLoadout([ring], [proofFor(ring)]).ok, true);
+});
