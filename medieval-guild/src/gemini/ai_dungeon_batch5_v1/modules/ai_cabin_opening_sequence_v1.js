@@ -1,4 +1,10 @@
-// ai_cabin_opening_sequence_v1 v1.1.0 — 오두막 오프닝 5단계 순수 상태기 (본편 미배선)
+// ai_cabin_opening_sequence_v1 v1.2.0 — 오두막 오프닝 5단계 순수 상태기 (본편 미배선)
+// v1.2.0 (닷 HOLD 8070749446): 시네마 receipt를 #759/#776 canonical 규칙으로
+//   자체 검증한다 — attempt 원장 단위 trigger/settle 1:1(합계=원장 합, 임의
+//   카운트 금지), 승인 마스터 duration(20.02s ±50ms)만 인정(1ms 종료 금지),
+//   ended는 실제 진행 구간(start<=250ms, playedSpan=last-start, 끝 근처 도달,
+//   playbackConfirmed)이 있어야 하며, receipt attemptId가 원장에 바인딩돼야
+//   한다. 구조 검증일 뿐 서명이 아니므로 verified/applied=false 유지.
 // v1.1.0 (닷 검수 반영):
 //  1) stepIndex/heirloomGranted 등 플래그만 조작한 state로는 완료 불가 —
 //     단계·플래그·receipt가 정확히 1:1로 맞는 state만 인정한다.
@@ -15,7 +21,7 @@
 // 주의: receipt는 구조·순서 검증일 뿐 위조 불가능한 서명이 아니다.
 //       실제 영상 재생·저장·정리는 호스트 책임이며 이 모듈은 검증하지 못한다.
 export const MODULE_ID = 'ai_cabin_opening_sequence_v1';
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 
 export const OPENING_STEPS = Object.freeze([
   'bed_wakeup_closeup',
@@ -30,6 +36,22 @@ export const CINEMA_TEMPLATE_ID = 'father_flashback';
 export const CINEMA_HOST_HOOK = 'act1_cottage_chest_flashback';
 export const HEIRLOOM_LEVEL = 1;
 export const MIN_HOLD_TO_SKIP_MS = 600;
+// #759 APPROVED_MASTERS father_flashback 승인 마스터 실측 길이와 #776 자산
+// 바인딩 허용폭(±50ms). 계획 템플릿 길이(20s)나 임의 길이는 정본이 아니다.
+export const CINEMA_APPROVED_DURATION_SEC = 20.02;
+export const CINEMA_DURATION_TOLERANCE_MS = 50;
+export const CINEMA_RECEIPT_CONTRACT = Object.freeze({
+  contractId: 'cabin-cinema-receipt-canonical-v1',
+  canonicalSources: Object.freeze(['#759 validateHostWiringEvidence', '#776 cinema host adapter']),
+  attemptBinding: 'receipt.attemptId must appear exactly once in attemptLedger',
+  triggerSettle: 'each attempt triggerCount===1 && settleCount===1; totals equal ledger sums',
+  approvedDurationSec: CINEMA_APPROVED_DURATION_SEC,
+  durationToleranceMs: CINEMA_DURATION_TOLERANCE_MS,
+  endedProgress: 'playbackConfirmed, startPositionMs<=250 (no restore receipt path), '
+    + 'playedSpanMs===lastPositionMs-startPositionMs reaching duration-750ms',
+  verified: false,
+  applied: false,
+});
 
 const STATE_KEYS = new Set([
   'stepIndex', 'step', 'cinemaAssetId', 'cinemaSkipped',
@@ -39,8 +61,14 @@ const RECEIPTS_KEYS = new Set(['cinema', 'heirloomClaim', 'heirloomTooltip', 'ca
 const INPUT_KEYS = new Set(['action', 'receipt']);
 const CINEMA_BASE_KEYS = [
   'kind', 'templateId', 'assetId', 'hostHook', 'event', 'from', 'to',
+  'attemptId', 'attemptLedger',
   'triggerCount', 'settleCount', 'seenPersisted', 'inputRestored', 'cleanupDone',
 ];
+const ATTEMPT_LEDGER_ENTRY_KEYS = [
+  'attemptId', 'triggerCount', 'settleCount', 'finalState',
+  'seenPersisted', 'inputRestored', 'cleanupDone',
+];
+const ATTEMPT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/;
 const ACTIONS = new Set([
   'next', 'cinema_ended', 'skip_cinema',
   'claim_heirloom', 'show_heirloom_tooltip', 'exit_to_village',
@@ -54,7 +82,10 @@ function deepFreeze(value) {
 }
 
 function fail(reason) {
-  return deepFreeze({ ok: false, moduleId: MODULE_ID, version: VERSION, reason });
+  return deepFreeze({
+    ok: false, moduleId: MODULE_ID, version: VERSION, reason,
+    verified: false, applied: false,
+  });
 }
 
 // own data descriptor만 한 번 읽어 null-proto 복사본을 만든다.
@@ -91,13 +122,58 @@ function isFiniteIn(value, min, max) {
 // --- receipt 검증: 입력 receipt(seq 없음)와 저장된 receipt(seq 포함) 공용 ---
 // 통과하면 정규화된 plain 복사본을, 아니면 null을 반환한다. 원본은 보관하지 않는다.
 
+// #759 snapshotAttemptLedger와 동일 규칙: descriptor만 읽고, 각 attempt는
+// trigger/settle 1:1 + disposed + 정리 완료, attemptId 중복 금지.
+function snapshotAttemptLedger(ledger) {
+  try {
+    if (!Array.isArray(ledger)) return null;
+    const descriptors = Object.getOwnPropertyDescriptors(ledger);
+    const lengthDesc = descriptors.length;
+    if (!lengthDesc || !('value' in lengthDesc)
+      || !Number.isSafeInteger(lengthDesc.value)
+      || lengthDesc.value < 1 || lengthDesc.value > 16) return null;
+    const length = lengthDesc.value;
+    const keys = Reflect.ownKeys(descriptors);
+    if (keys.length !== length + 1) return null;
+    for (const key of keys) {
+      if (key !== 'length'
+        && !(typeof key === 'string' && /^(0|[1-9]\d*)$/.test(key) && Number(key) < length)) {
+        return null;
+      }
+    }
+    const allowed = new Set(ATTEMPT_LEDGER_ENTRY_KEYS);
+    const out = [];
+    const ids = new Set();
+    for (let i = 0; i < length; i += 1) {
+      const desc = descriptors[String(i)];
+      if (!desc || !('value' in desc) || desc.enumerable !== true) return null;
+      const entry = snapshotExact(desc.value, allowed, ATTEMPT_LEDGER_ENTRY_KEYS);
+      if (!entry) return null;
+      if (typeof entry.attemptId !== 'string' || !ATTEMPT_ID_RE.test(entry.attemptId)) return null;
+      if (ids.has(entry.attemptId)) return null;
+      ids.add(entry.attemptId);
+      if (entry.triggerCount !== 1 || entry.settleCount !== 1) return null;
+      if (entry.finalState !== 'disposed') return null;
+      if (entry.seenPersisted !== true || entry.inputRestored !== true
+        || entry.cleanupDone !== true) return null;
+      const copy = {};
+      for (const key of ATTEMPT_LEDGER_ENTRY_KEYS) copy[key] = entry[key];
+      out.push(copy);
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 function validateCinemaReceipt(raw, seq) {
   const ended = raw !== null && typeof raw === 'object' && !Array.isArray(raw)
     ? (() => { try { const d = Object.getOwnPropertyDescriptor(raw, 'event'); return d && 'value' in d ? d.value : undefined; } catch { return undefined; } })()
     : undefined;
   if (ended !== 'ended' && ended !== 'skip') return null;
   const extra = ended === 'ended'
-    ? ['ended', 'durationSec', 'currentTimeSec']
+    ? ['ended', 'durationSec', 'currentTimeSec', 'playbackConfirmed',
+      'startPositionMs', 'lastPositionMs', 'playedSpanMs']
     : ['holdToSkipMs', 'marksSeenOnSkip'];
   const keys = [...CINEMA_BASE_KEYS, ...extra, ...(seq === null ? [] : ['seq'])];
   const r = snapshotExact(raw, new Set(keys), keys);
@@ -109,15 +185,38 @@ function validateCinemaReceipt(raw, seq) {
   if (r.templateId !== CINEMA_TEMPLATE_ID) return null;
   if (r.assetId !== CINEMA_ASSET_ID) return null;
   if (r.hostHook !== CINEMA_HOST_HOOK) return null;
-  if (!Number.isSafeInteger(r.triggerCount) || r.triggerCount < 1 || r.triggerCount > 1000) return null;
-  if (r.settleCount !== 1) return null;
   if (r.seenPersisted !== true || r.inputRestored !== true || r.cleanupDone !== true) return null;
+  // attempt 바인딩 + trigger/settle 1:1 (#759): 합계만으로는 통과할 수 없고
+  // triggerCount=999/settleCount=1 같은 임의 카운트는 원장과 어긋나 탈락한다.
+  if (typeof r.attemptId !== 'string' || !ATTEMPT_ID_RE.test(r.attemptId)) return null;
+  const attemptLedger = snapshotAttemptLedger(r.attemptLedger);
+  if (!attemptLedger) return null;
+  if (!attemptLedger.some((entry) => entry.attemptId === r.attemptId)) return null;
+  if (r.triggerCount !== attemptLedger.length || r.settleCount !== attemptLedger.length) return null;
   if (ended === 'ended') {
     // #759 FSM: playing 에서만 ended 로 전이. 실제 종료 위치까지 재생됐어야 한다.
     if (r.from !== 'playing' || r.to !== 'ended' || r.ended !== true) return null;
-    if (!isFiniteIn(r.durationSec, 0.001, 3600)) return null;
+    // 승인 duration만 인정 (#759 승인 마스터 20.02s, #776 바인딩 ±50ms):
+    // durationSec=0.001 같은 1ms짜리 가짜 종료는 여기서 탈락한다.
+    if (!isFiniteIn(r.durationSec, 0, 3600)) return null;
+    const durationMs = Math.round(r.durationSec * 1000);
+    if (Math.abs(durationMs - Math.round(CINEMA_APPROVED_DURATION_SEC * 1000))
+      > CINEMA_DURATION_TOLERANCE_MS) return null;
     if (!isFiniteIn(r.currentTimeSec, 0, 3601)) return null;
-    if (r.currentTimeSec < r.durationSec - 0.25 || r.currentTimeSec > r.durationSec + 1) return null;
+    const currentMs = Math.round(r.currentTimeSec * 1000);
+    if (currentMs < durationMs - 250 || currentMs > durationMs + 1000) return null;
+    // 실제 진행 (#776): 이 세션에서 처음(<=250ms, restore receipt 경로 없음)
+    // 부터 끝 근처까지 실제로 전진한 구간이 있어야 한다. currentTimeSec=0
+    // 이거나 끝 근처에서 시작해 잠깐만 재생한 receipt는 탈락한다.
+    if (r.playbackConfirmed !== true) return null;
+    for (const key of ['startPositionMs', 'lastPositionMs', 'playedSpanMs']) {
+      if (!Number.isSafeInteger(r[key]) || r[key] < 0 || r[key] > durationMs + 1000) return null;
+    }
+    if (r.startPositionMs > 250) return null;
+    if (Math.abs(r.lastPositionMs - currentMs) > 250) return null;
+    if (r.playedSpanMs !== r.lastPositionMs - r.startPositionMs) return null;
+    if (r.lastPositionMs < durationMs - 750) return null;
+    if (r.playedSpanMs < durationMs - 750 - r.startPositionMs) return null;
   } else {
     // #759 FSM/호스트 계약: loading|playing|paused 에서만 skip, 600ms 홀드, seen 표시.
     if (!['loading', 'playing', 'paused'].includes(r.from) || r.to !== 'skipped') return null;
@@ -125,10 +224,27 @@ function validateCinemaReceipt(raw, seq) {
     if (r.marksSeenOnSkip !== true) return null;
   }
   const out = {};
-  for (const key of keys) out[key] = r[key];
+  for (const key of keys) out[key] = key === 'attemptLedger' ? attemptLedger : r[key];
   if (seq === null) out.seq = 1;
   // seq를 맨 뒤가 아닌 고정 위치로: 키 순서는 계약이 아니므로 그대로 둔다.
   return out;
+}
+
+// 호스트/타 모듈이 재사용하는 canonical receipt 검증 계약. 입력 receipt
+// (seq 없음)만 받으며, 통과해도 구조 검증일 뿐 실제 재생 증명이 아니므로
+// verified/applied=false를 유지한다.
+export function validateCabinCinemaReceipt(receipt) {
+  const normalized = validateCinemaReceipt(receipt, null);
+  if (!normalized) return fail('INVALID_RECEIPT');
+  return deepFreeze({
+    ok: true,
+    moduleId: MODULE_ID,
+    version: VERSION,
+    contractId: CINEMA_RECEIPT_CONTRACT.contractId,
+    receipt: normalized,
+    verified: false,
+    applied: false,
+  });
 }
 
 function validateSimpleReceipt(raw, seq, spec) {
@@ -237,6 +353,8 @@ export function createCabinOpeningState() {
     ok: true,
     moduleId: MODULE_ID,
     version: VERSION,
+    verified: false,
+    applied: false,
     state: buildState({
       stepIndex: 0,
       cinemaAssetId: null,
@@ -327,6 +445,8 @@ export function advanceCabinOpening(state, input) {
     ok: true,
     moduleId: MODULE_ID,
     version: VERSION,
+    verified: false,
+    applied: false,
     events,
     state: buildState(next),
   });

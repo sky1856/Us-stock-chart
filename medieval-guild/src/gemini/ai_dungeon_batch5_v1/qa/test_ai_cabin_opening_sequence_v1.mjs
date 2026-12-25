@@ -2,22 +2,32 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MODULE_ID, VERSION, OPENING_STEPS, CINEMA_ASSET_ID,
-  createCabinOpeningState, advanceCabinOpening,
+  CINEMA_APPROVED_DURATION_SEC, CINEMA_RECEIPT_CONTRACT,
+  createCabinOpeningState, advanceCabinOpening, validateCabinCinemaReceipt,
 } from '../modules/ai_cabin_opening_sequence_v1.js';
 
-// #759 재생 FSM + #776 호스트 배선 증빙 형태의 시네마 receipt
+// #759 재생 FSM + #776 호스트 배선 증빙 canonical 형태의 시네마 receipt:
+// attempt 원장 1:1 바인딩 + 승인 마스터 duration + 실제 진행 구간 포함.
+const attemptEntry = (attemptId = 'attempt-cabin-0001', over = {}) => ({
+  attemptId, triggerCount: 1, settleCount: 1, finalState: 'disposed',
+  seenPersisted: true, inputRestored: true, cleanupDone: true, ...over,
+});
 const endedReceipt = (over = {}) => ({
   kind: 'cinema-playback', templateId: 'father_flashback',
   assetId: 'father-flashback.mp4', hostHook: 'act1_cottage_chest_flashback',
   event: 'ended', from: 'playing', to: 'ended',
+  attemptId: 'attempt-cabin-0001', attemptLedger: [attemptEntry()],
   triggerCount: 1, settleCount: 1,
   seenPersisted: true, inputRestored: true, cleanupDone: true,
-  ended: true, durationSec: 20, currentTimeSec: 20, ...over,
+  ended: true, durationSec: 20.02, currentTimeSec: 20.02,
+  playbackConfirmed: true, startPositionMs: 0, lastPositionMs: 20020,
+  playedSpanMs: 20020, ...over,
 });
 const skipReceipt = (over = {}) => ({
   kind: 'cinema-playback', templateId: 'father_flashback',
   assetId: 'father-flashback.mp4', hostHook: 'act1_cottage_chest_flashback',
   event: 'skip', from: 'playing', to: 'skipped',
+  attemptId: 'attempt-cabin-0001', attemptLedger: [attemptEntry()],
   triggerCount: 1, settleCount: 1,
   seenPersisted: true, inputRestored: true, cleanupDone: true,
   holdToSkipMs: 600, marksSeenOnSkip: true, ...over,
@@ -51,9 +61,9 @@ function toTooltip() {
 }
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('v1.1.0: ended receipt -> claim -> tooltip -> exit 순차 완료, seq 1..4', () => {
+test('v1.2.0: ended receipt -> claim -> tooltip -> exit 순차 완료, seq 1..4', () => {
   assert.equal(MODULE_ID, 'ai_cabin_opening_sequence_v1');
-  assert.equal(VERSION, '1.1.0');
+  assert.equal(VERSION, '1.2.0');
   assert.deepEqual([...OPENING_STEPS], [
     'bed_wakeup_closeup', 'look_at_chest', 'chest_closeup_cinema',
     'open_chest_heirloom', 'exit_to_village',
@@ -171,7 +181,7 @@ test('닷 반례: 시네마 receipt 위조/미달 차단 (#759/#776 형태)', ()
     endedReceipt({ to: 'skipped' }),
     endedReceipt({ ended: false }),
     endedReceipt({ currentTimeSec: 3 }), // 끝까지 재생 안 됨
-    endedReceipt({ currentTimeSec: 19.7 }), // duration-0.25 미만
+    endedReceipt({ currentTimeSec: 19.7, lastPositionMs: 19700, playedSpanMs: 19700 }), // duration-0.25 미만
     endedReceipt({ currentTimeSec: 25 }),
     endedReceipt({ durationSec: 0 }),
     endedReceipt({ durationSec: NaN }),
@@ -202,7 +212,7 @@ test('닷 반례: 시네마 receipt 위조/미달 차단 (#759/#776 형태)', ()
   delete missing.cleanupDone;
   assert.equal(advanceCabinOpening(cin, { action: 'cinema_ended', receipt: missing }).ok, false);
   // 경계: 종료 0.25초 이내, 홀드 정확히 600ms 허용
-  assert.equal(advanceCabinOpening(cin, { action: 'cinema_ended', receipt: endedReceipt({ currentTimeSec: 19.75 }) }).ok, true);
+  assert.equal(advanceCabinOpening(cin, { action: 'cinema_ended', receipt: endedReceipt({ currentTimeSec: 19.77, lastPositionMs: 19770, playedSpanMs: 19770 }) }).ok, true);
   assert.equal(advanceCabinOpening(cin, { action: 'skip_cinema', receipt: skipReceipt({ holdToSkipMs: 600 }) }).ok, true);
 });
 
@@ -312,4 +322,74 @@ test('입력 불변·receipt 복사본 보관·잘못된 단계 action', () => {
   const badInput = {};
   Object.defineProperty(badInput, 'action', { enumerable: true, get() { throw new Error('boom'); } });
   assert.equal(advanceCabinOpening(s0, badInput).ok, false);
+});
+
+test('닷 HOLD 8070749446: canonical receipt 반례 (999/1·1ms 종료·attempt 바인딩)', () => {
+  const cin = toCinema();
+  assert.equal(CINEMA_APPROVED_DURATION_SEC, 20.02);
+  assert.equal(CINEMA_RECEIPT_CONTRACT.verified, false);
+  assert.equal(CINEMA_RECEIPT_CONTRACT.applied, false);
+  // 닷 반례 원문: triggerCount=999, settleCount=1, durationSec=.001,
+  // currentTimeSec=0, ended=true — 통과하면 안 된다.
+  const dot = endedReceipt({
+    triggerCount: 999, settleCount: 1, durationSec: 0.001,
+    currentTimeSec: 0, ended: true,
+    lastPositionMs: 0, playedSpanMs: 0,
+  });
+  assert.equal(advanceCabinOpening(cin, { action: 'cinema_ended', receipt: dot }).ok, false);
+  assert.equal(validateCabinCinemaReceipt(dot).ok, false);
+  const bad = [
+    endedReceipt({ triggerCount: 999 }), // 원장 합과 불일치 (999/1)
+    endedReceipt({ triggerCount: 2, settleCount: 2 }), // 원장 1건인데 합계 2/2
+    endedReceipt({ // attemptId가 원장에 없음 (바인딩 실패)
+      attemptId: 'attempt-cabin-9999',
+    }),
+    endedReceipt({ // 원장 항목 자체가 1:1 위반
+      attemptLedger: [attemptEntry('attempt-cabin-0001', { triggerCount: 999 })],
+    }),
+    endedReceipt({ // 중복 attempt 원장
+      triggerCount: 2, settleCount: 2,
+      attemptLedger: [attemptEntry(), attemptEntry()],
+    }),
+    endedReceipt({ attemptLedger: [] }),
+    endedReceipt({ attemptId: 'x' }), // attemptId 형식 위반
+    endedReceipt({ durationSec: 0.001, currentTimeSec: 0, lastPositionMs: 0, playedSpanMs: 0 }),
+    endedReceipt({ durationSec: 19, currentTimeSec: 19, lastPositionMs: 19000, playedSpanMs: 19000 }),
+    endedReceipt({ durationSec: 21, currentTimeSec: 21, lastPositionMs: 21000, playedSpanMs: 21000 }),
+    endedReceipt({ currentTimeSec: 0, lastPositionMs: 0, playedSpanMs: 0 }), // 진행 없음
+    endedReceipt({ // 끝 근처에서 시작해 잠깐만 재생 (restore receipt 없음)
+      startPositionMs: 19950, lastPositionMs: 20020, playedSpanMs: 70,
+    }),
+    endedReceipt({ playedSpanMs: 100 }), // span != last-start
+    endedReceipt({ playbackConfirmed: false }),
+    endedReceipt({ lastPositionMs: 10000, playedSpanMs: 10000 }), // currentTime과 불일치
+    skipReceipt({ triggerCount: 999 }), // skip도 1:1 바인딩 적용
+    skipReceipt({ attemptId: 'attempt-cabin-9999' }),
+  ];
+  for (const receipt of bad) {
+    const action = receipt.event === 'skip' ? 'skip_cinema' : 'cinema_ended';
+    assert.equal(advanceCabinOpening(cin, { action, receipt }).ok, false, JSON.stringify(receipt));
+    assert.equal(validateCabinCinemaReceipt(receipt).ok, false, JSON.stringify(receipt));
+  }
+  // canonical 정상: attempt 2건 각각 1:1이면 합계 2/2 허용 (#759 규칙)
+  const twoAttempts = endedReceipt({
+    attemptId: 'attempt-cabin-0002', triggerCount: 2, settleCount: 2,
+    attemptLedger: [attemptEntry('attempt-cabin-0001'), attemptEntry('attempt-cabin-0002')],
+  });
+  assert.equal(advanceCabinOpening(cin, { action: 'cinema_ended', receipt: twoAttempts }).ok, true);
+  // 자체 검증 함수: 통과해도 verified/applied=false 유지
+  const checked = validateCabinCinemaReceipt(endedReceipt());
+  assert.equal(checked.ok, true);
+  assert.equal(checked.verified, false);
+  assert.equal(checked.applied, false);
+  const out = advanceCabinOpening(cin, { action: 'cinema_ended', receipt: endedReceipt() });
+  assert.equal(out.verified, false);
+  assert.equal(out.applied, false);
+  // 저장된 receipt 변조(999/1로 편집)된 state도 재검증에서 탈락
+  const tampered = clone(out.state);
+  tampered.receipts.cinema.triggerCount = 999;
+  assert.equal(
+    advanceCabinOpening(tampered, { action: 'claim_heirloom', receipt: claimReceipt() }).reason,
+    'INVALID_STATE',
+  );
 });

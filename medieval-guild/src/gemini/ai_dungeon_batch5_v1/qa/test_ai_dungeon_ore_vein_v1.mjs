@@ -7,25 +7,38 @@ import {
   UNIQUE_DROP_ID,
   UNIQUE_DROP_RATE,
   VERSION,
+  ORE_VEIN_LEDGER_CONTRACT,
   canonicalDayOf,
+  createOreVeinRewardLedgerReference,
   createOreVeinState,
   stepOreVein,
   uniqueDropRoll,
 } from '../modules/ai_dungeon_ore_vein_v1.js';
 
-function hostReceipt(dayKey, receiptId = `host-${dayKey}`) {
-  return { receiptId, dungeonId: DUNGEON_ID, bossId: BOSS_ID, dayKey };
+const ACCOUNT_ID = 'acct-1';
+
+function hostReceipt(dayKey, receiptId = `host-${dayKey}`, expectedSaveRevision = 0) {
+  return {
+    receiptId, accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID, bossId: BOSS_ID,
+    dayKey, expectedSaveRevision,
+  };
 }
 
-function defeat(state, receiptId) {
+function boundState(dayKey = 'day_1', seed = 2) {
+  return createOreVeinState(dayKey, seed, { accountId: ACCOUNT_ID }).state;
+}
+
+// 보상 지급은 호스트 영속 원장 CAS 성공 후에만 일어난다. 테스트에서는
+// 참조 원장 하나를 시나리오 내내 공유한다 (복제 save도 같은 원장을 본다).
+function defeat(state, receiptId, ledger) {
   return stepOreVein(state, {
     action: 'defeat_boss',
-    hostReceipt: hostReceipt(state.dayKey, receiptId),
-  });
+    hostReceipt: hostReceipt(state.dayKey, receiptId, state.saveRevision),
+  }, { rewardLedger: ledger });
 }
 
 test('Canonical IDs, version, and 35% rate', () => {
-  assert.equal(VERSION, '1.1.0');
+  assert.equal(VERSION, '1.2.0');
   assert.equal(DUNGEON_ID, 'ore_vein');
   assert.equal(BOSS_ID, 'boss_rustpick');
   assert.equal(UNIQUE_DROP_ID, 'wind_boots');
@@ -37,6 +50,12 @@ test('Canonical IDs, version, and 35% rate', () => {
   assert.equal(created.state.highestCanonicalDay, 1);
   assert.deepEqual(created.state.rewardReceipts, []);
   assert.equal(created.state.uniqueDropGranted, false);
+  assert.equal(created.state.accountId, null); // 계정 미바인딩: 보상 불가
+  assert.equal(created.state.saveRevision, 0);
+  assert.equal(created.verified, false);
+  assert.equal(created.applied, false);
+  assert.equal(boundState().accountId, ACCOUNT_ID);
+  assert.equal(createOreVeinState('day_1', 2, { accountId: '' }).reason, 'INVALID_ACCOUNT_ID');
   // Non-canonical day keys (aliases / other formats) fail closed.
   for (const bad of ['day_0', 'day_01', 'Day_1', '2026-12-26', '', 1, null]) {
     assert.equal(canonicalDayOf(bad), null, String(bad));
@@ -45,15 +64,21 @@ test('Canonical IDs, version, and 35% rate', () => {
 });
 
 test('seed 2: day_1 defeat -> day_2 -> day_1 rollback cannot re-grant', () => {
-  const s0 = createOreVeinState('day_1', 2).state;
-  const beat = defeat(s0, 'host-day1');
+  const ledger = createOreVeinRewardLedgerReference();
+  const s0 = boundState('day_1', 2);
+  const beat = defeat(s0, 'host-day1', ledger);
   assert.equal(beat.ok, true);
   assert.deepEqual(beat.state.drops, ['wind_boots']);
   assert.equal(beat.receipt.dayKey, 'day_1');
   assert.equal(beat.receipt.grantedDropId, 'wind_boots');
   assert.equal(beat.state.rewardReceipts.length, 1);
   assert.equal(beat.state.uniqueDropGranted, true);
-  assert.equal(defeat(beat.state, 'host-again').reason, 'DAILY_LIMIT_REACHED');
+  assert.equal(beat.state.saveRevision, 1);
+  assert.equal(beat.receipt.accountId, ACCOUNT_ID);
+  assert.equal(beat.receipt.saveRevision, 1);
+  assert.equal(beat.verified, false);
+  assert.equal(beat.applied, false);
+  assert.equal(defeat(beat.state, 'host-again', ledger).reason, 'DAILY_LIMIT_REACHED');
 
   const reset = stepOreVein(beat.state, { action: 'daily_reset', dayKey: 'day_2' });
   assert.equal(reset.ok, true);
@@ -84,10 +109,11 @@ test('Unique drop is granted at most once across days', () => {
   // seed 2 rolls the unique on both day_1 and day_2.
   assert.ok(uniqueDropRoll(2, 'day_1') < UNIQUE_DROP_RATE);
   assert.ok(uniqueDropRoll(2, 'day_2') < UNIQUE_DROP_RATE);
-  let s = createOreVeinState('day_1', 2).state;
-  s = defeat(s, 'host-day1').state;
+  const ledger = createOreVeinRewardLedgerReference();
+  let s = boundState('day_1', 2);
+  s = defeat(s, 'host-day1', ledger).state;
   s = stepOreVein(s, { action: 'daily_reset', dayKey: 'day_2' }).state;
-  const beat2 = defeat(s, 'host-day2');
+  const beat2 = defeat(s, 'host-day2', ledger);
   assert.equal(beat2.ok, true);
   assert.deepEqual(beat2.state.drops, []);
   assert.ok(beat2.events.includes('UNIQUE_DROP_ALREADY_GRANTED:wind_boots'));
@@ -98,7 +124,8 @@ test('Unique drop is granted at most once across days', () => {
 });
 
 test('Defeat requires a host receipt matching the current dayKey', () => {
-  const s = createOreVeinState('day_1', 2).state;
+  const ledger = createOreVeinRewardLedgerReference();
+  const s = boundState('day_1', 2);
   assert.equal(stepOreVein(s, { action: 'defeat_boss' }).reason, 'HOST_RECEIPT_REQUIRED');
   assert.equal(
     stepOreVein(s, { action: 'defeat_boss', hostReceipt: hostReceipt('day_2') }).reason,
@@ -120,12 +147,15 @@ test('Defeat requires a host receipt matching the current dayKey', () => {
   );
   // A host receipt id already recorded in the persistent receipts cannot
   // be replayed on a later day.
-  let s2 = defeat(s, 'host-day1').state;
+  let s2 = defeat(s, 'host-day1', ledger).state;
   s2 = stepOreVein(s2, { action: 'daily_reset', dayKey: 'day_2' }).state;
-  assert.equal(defeat(s2, 'host-day1').reason, 'HOST_RECEIPT_REPLAYED');
+  assert.equal(defeat(s2, 'host-day1', ledger).reason, 'HOST_RECEIPT_REPLAYED');
   // Caller-owned host receipt is neither mutated nor frozen.
-  const receipt = hostReceipt('day_2', 'host-day2');
-  assert.equal(stepOreVein(s2, { action: 'defeat_boss', hostReceipt: receipt }).ok, true);
+  const receipt = hostReceipt('day_2', 'host-day2', 1);
+  assert.equal(
+    stepOreVein(s2, { action: 'defeat_boss', hostReceipt: receipt }, { rewardLedger: ledger }).ok,
+    true,
+  );
   assert.equal(Object.isFrozen(receipt), false);
 });
 
@@ -196,7 +226,8 @@ test('State is taken as one consistent descriptor snapshot (Proxy-safe)', () => 
 });
 
 test('Tampered state / receipts fail closed', () => {
-  const beat = defeat(createOreVeinState('day_1', 2).state, 'host-day1').state;
+  const ledger = createOreVeinRewardLedgerReference();
+  const beat = defeat(boundState('day_1', 2), 'host-day1', ledger).state;
   const day2 = stepOreVein(beat, { action: 'daily_reset', dayKey: 'day_2' }).state;
   const cases = [
     // Legacy non-canonical IDs.
@@ -216,6 +247,13 @@ test('Tampered state / receipts fail closed', () => {
     { ...beat, drops: ['wind_boots', 'wind_boots'] },
     // Defeated today but no receipt for today.
     { ...beat, rewardReceipts: [] },
+    // saveRevision / account binding tampering.
+    { ...beat, saveRevision: 0 },
+    { ...beat, saveRevision: 2 },
+    { ...beat, accountId: 'acct-2' },
+    { ...beat, accountId: null },
+    { ...beat, rewardReceipts: [{ ...beat.rewardReceipts[0], saveRevision: 7 }] },
+    { ...beat, rewardReceipts: [{ ...beat.rewardReceipts[0], accountId: 'acct-2' }] },
   ];
   for (const bad of cases) {
     assert.equal(stepOreVein(bad, { action: 'mine_blue_ore' }).reason, 'INVALID_STATE');
@@ -232,4 +270,90 @@ test('Fails closed on getter and throwing Proxy inputs', () => {
   const badReceipt = { action: 'defeat_boss' };
   Object.defineProperty(badReceipt, 'hostReceipt', { get() { throw new Error('boom'); } });
   assert.equal(stepOreVein(s, badReceipt).ok, false);
+});
+
+test('닷 HOLD 8070749446: 초기 save 복제 두 개 + 같은 receiptId DROP 두 번 차단', () => {
+  const ledger = createOreVeinRewardLedgerReference();
+  const initial = boundState('day_1', 2); // seed 2 day_1은 DROP 롤
+  const cloneA = JSON.parse(JSON.stringify(initial));
+  const cloneB = JSON.parse(JSON.stringify(initial));
+  const first = defeat(cloneA, 'host-shared', ledger);
+  assert.equal(first.ok, true);
+  assert.deepEqual(first.state.drops, ['wind_boots']);
+  assert.ok(first.events.includes('DROP:wind_boots'));
+  // 복제본 B는 같은 receiptId·같은 revision으로 다시 지급받을 수 없다.
+  const second = defeat(cloneB, 'host-shared', ledger);
+  assert.equal(second.ok, false);
+  assert.equal(second.reason, 'LEDGER_COMMIT_REJECTED');
+  assert.equal(second.ledgerReason, 'SAVE_REVISION_CONFLICT');
+  assert.equal(second.state, undefined);
+  assert.equal(second.events, undefined);
+  // receiptId만 바꿔도 stale revision + 같은 day 커밋이라 차단된다.
+  const third = defeat(cloneB, 'host-other', ledger);
+  assert.equal(third.ok, false);
+  assert.equal(third.ledgerReason, 'SAVE_REVISION_CONFLICT');
+  // 원장 계약 명시: 키/비교 필드와 무지급 정책, verified/applied=false.
+  assert.deepEqual([...ORE_VEIN_LEDGER_CONTRACT.keyFields],
+    ['accountId', 'dungeonId', 'dayKey', 'receiptId']);
+  assert.ok(ORE_VEIN_LEDGER_CONTRACT.compareFields.includes('expectedSaveRevision'));
+  assert.equal(ORE_VEIN_LEDGER_CONTRACT.verified, false);
+  assert.equal(ORE_VEIN_LEDGER_CONTRACT.applied, false);
+});
+
+test('닷 HOLD 8070749446: 원장 없음/계정·revision 불일치/실패·롤백 시 무지급', () => {
+  const s = boundState('day_1', 2);
+  const before = JSON.stringify(s);
+  const input = { action: 'defeat_boss', hostReceipt: hostReceipt('day_1', 'host-x', 0) };
+  // 원장 포트 없이 순수 step만으로 DROP 불가
+  assert.equal(stepOreVein(s, input).reason, 'REWARD_LEDGER_REQUIRED');
+  assert.equal(stepOreVein(s, input, {}).reason, 'REWARD_LEDGER_REQUIRED');
+  assert.equal(stepOreVein(s, input, { rewardLedger: {} }).reason, 'REWARD_LEDGER_REQUIRED');
+  // 계정 미바인딩 state / 다른 계정 receipt / stale expected revision
+  const unbound = createOreVeinState('day_1', 2).state;
+  const ledger = createOreVeinRewardLedgerReference();
+  assert.equal(
+    stepOreVein(unbound, input, { rewardLedger: ledger }).reason,
+    'HOST_RECEIPT_ACCOUNT_MISMATCH',
+  );
+  assert.equal(
+    stepOreVein(s, {
+      action: 'defeat_boss',
+      hostReceipt: { ...hostReceipt('day_1', 'host-x', 0), accountId: 'acct-2' },
+    }, { rewardLedger: ledger }).reason,
+    'HOST_RECEIPT_ACCOUNT_MISMATCH',
+  );
+  assert.equal(
+    stepOreVein(s, {
+      action: 'defeat_boss', hostReceipt: hostReceipt('day_1', 'host-x', 5),
+    }, { rewardLedger: ledger }).reason,
+    'SAVE_REVISION_CONFLICT',
+  );
+  // 원장 실패/롤백/예외/비동기/결과 불일치: 전부 무지급, state 무변경
+  const failingLedgers = [
+    { compareAndCommit: () => ({ ok: false, reason: 'ROLLBACK' }) },
+    { compareAndCommit: () => { throw new Error('db down'); } },
+    { compareAndCommit: () => Promise.resolve({ ok: true, committed: true }) },
+    {
+      compareAndCommit: (req) => ({
+        ok: true, committed: true, accountId: req.accountId,
+        dungeonId: req.dungeonId, dayKey: req.dayKey, receiptId: req.receiptId,
+        previousRevision: req.expectedSaveRevision, committedRevision: 99,
+      }),
+    },
+    { compareAndCommit: () => ({ ok: true, committed: false }) },
+    { compareAndCommit: () => null },
+  ];
+  for (const rewardLedger of failingLedgers) {
+    const out = stepOreVein(s, input, { rewardLedger });
+    assert.equal(out.ok, false);
+    assert.equal(out.state, undefined);
+    assert.equal(out.events, undefined);
+    assert.equal(out.verified, false);
+    assert.equal(out.applied, false);
+  }
+  assert.equal(JSON.stringify(s), before);
+  // 실패 뒤 같은 receipt로 정상 원장에 재시도하면 지급된다 (실패는 소모 아님)
+  const retry = stepOreVein(s, input, { rewardLedger: createOreVeinRewardLedgerReference() });
+  assert.equal(retry.ok, true);
+  assert.deepEqual(retry.state.drops, ['wind_boots']);
 });

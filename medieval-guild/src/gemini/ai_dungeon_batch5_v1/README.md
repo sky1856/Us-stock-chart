@@ -94,3 +94,16 @@ node medieval-guild/src/gemini/ai_dungeon_batch5_v1/qa/test_ai_dungeon_wolf_den_
 - 간판: host LAYOUT 주입, 반올림 전 판정, 동거리 active null, 기본 previewOnly/applied=false.
 - 오두막: 영상 ended/skip·수령·설명·이탈 순차 receipt, 조작 state 차단.
 - 공통 state/input descriptor snapshot, Proxy getter fail-closed. 본편 미배선·실기기 미검증, receipt는 구조 검증이며 호스트 원장 연결 별도.
+
+## MUSE v1.2.0 닷 HOLD 8070749446 보완 (오두막·광맥만, 나머지 3종 v1.1.0 무변경)
+- **오두막 `ai_cabin_opening_sequence_v1` v1.2.0**: 시네마 receipt를 #759/#776 canonical 규칙으로 자체 검증(`validateCabinCinemaReceipt` + `CINEMA_RECEIPT_CONTRACT`).
+  - attempt 바인딩: `attemptId`가 `attemptLedger`(1..16건)에 정확히 1회 존재, 각 attempt `triggerCount===1 && settleCount===1`·`finalState:'disposed'`·정리 3종 true, 합계 카운트는 원장 합과 일치 — `triggerCount=999,settleCount=1` 같은 임의 카운트 차단.
+  - 승인 duration: `father_flashback` 승인 마스터 20.02s ±50ms만 인정 — `durationSec=0.001`(1ms 종료) 차단.
+  - 실제 진행(ended): `playbackConfirmed:true`, `startPositionMs<=250`(restore receipt 경로 없음), `playedSpanMs===lastPositionMs-startPositionMs`, 끝 근처(duration-750ms) 도달, `currentTimeSec` 끝 ±허용폭 — `currentTimeSec=0` 차단. skip도 attempt 1:1 바인딩 적용.
+  - 구조 검증일 뿐 서명/실재생 증명이 아니므로 모든 출력 `verified:false, applied:false` 유지.
+- **광맥 `ai_dungeon_ore_vein_v1` v1.2.0**: 초기 save 복제 두 개에 같은 host receiptId를 각각 전달해 DROP 두 번 받는 경로 차단.
+  - state에 `accountId`(생성 시 바인딩, 미바인딩 시 보상 불가)·`saveRevision`(원장 커밋 횟수와 1:1) 추가, host receipt에 `accountId`·`expectedSaveRevision` 필수, 보상 receipt에 계정·커밋 revision 기록.
+  - 공통 영속 원장 계약 `ORE_VEIN_LEDGER_CONTRACT`: 키 `accountId+dungeonId+dayKey+receiptId`, `expectedSaveRevision` compare-and-commit을 한 원자 연산으로 수행하는 호스트 포트 `ports.rewardLedger.compareAndCommit(request)`(동기 반환)가 성공한 뒤에만 DROP/보상 확정. 원장 없음·실패·롤백·예외·Promise 반환·결과 불일치는 전부 무지급·state 무변경.
+  - `createOreVeinRewardLedgerReference()`는 계약 테스트용 인메모리 참조 구현일 뿐 영속 원장이 아니다 — 실제 호스트는 유일 제약+트랜잭션 등 영속 저장소로 같은 CAS 의미를 구현해야 하며, save 복제·재시작에도 원장이 살아남아야 한다.
+  - 지급 확률 35%·정본 ID·정책 무변경, 모든 출력 `verified:false, applied:false` 유지.
+- QA: 기존 5파일 전부 통과 + 닷 반례 추가(오두막 999/1·1ms·attempt 바인딩, 광맥 복제 save 동일 receiptId·원장 실패/롤백 무지급). 본편 파일 무수정·미배선, 실기기 미검증.
