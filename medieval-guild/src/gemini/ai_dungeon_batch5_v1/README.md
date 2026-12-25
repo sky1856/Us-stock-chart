@@ -86,3 +86,11 @@ node medieval-guild/src/gemini/ai_dungeon_batch5_v1/qa/test_ai_dungeon_wolf_den_
    - **관찰 — main 배선 현황**: 현재 main `act1.html` 오두막 흐름은 「상자 상호작용 → `playFatherFlashback` → Lv 1 유품 팝업」이고 침대 기상 클로즈업(`bed_wakeup_closeup`)·`look_at_chest`·`exit_to_village` 단계와 툴팁 상태는 아직 없다 → 모듈은 새 5단계 규격의 순수 상태기로, 호스트 어댑터 배선 필요.
    - **관찰 — 완료 state + getter 입력**: `ACCESSOR_OR_PROXY_FORBIDDEN`이 `SEQUENCE_ALREADY_COMPLETED`보다 먼저 반환(검증 순서). `heirloomTooltipShown`은 `heirloomGranted`와 항상 동일(설명창 닫기 등 별도 해제 경로 없음). stepIndex 4·미완료 비정상 state → `INVALID_STEP`. 조작 state(`heirloomGranted:true`)로 claim 없이 완료 가능(state 신뢰).
 6. **공통** — 5모듈 모두 `{ok, moduleId, version, events?, state?}` 반환·`deepFreeze` 출력. **입력 객체**는 `readOwnValue`(own descriptor)로 getter/Proxy fail-closed + 상속 속성 무시 + 입력 불변. **`state` 객체**는 모듈이 만든 동결 state 전제로 필드를 직접 읽는다(외부 조작 state 검증 없음 — 배선 시 신뢰 경계 주의). `MODULE_ID`는 파일 stem과 동일, `VERSION '1.0.0'`.
+
+## MUSE v1.1.0 DOT 8070087986 보완
+- 늑대 굴: clear_fork 중복 차단, 조작 cleared/HP 불일치 차단, combat/clear/chest host receipt 1회.
+- 광맥 굴: monotonic day 역행 차단, 영속 reward receipt, dayKey 내용 기반 시드(35% 유지), unique 1회.
+- 지하 묘지: ironGateOpen 조작 차단, lever/defeat host receipt, canonical ID 정렬.
+- 간판: host LAYOUT 주입, 반올림 전 판정, 동거리 active null, 기본 previewOnly/applied=false.
+- 오두막: 영상 ended/skip·수령·설명·이탈 순차 receipt, 조작 state 차단.
+- 공통 state/input descriptor snapshot, Proxy getter fail-closed. 본편 미배선·실기기 미검증, receipt는 구조 검증이며 호스트 원장 연결 별도.
