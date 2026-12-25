@@ -44,10 +44,12 @@ os.makedirs(OUT, exist_ok=True)
 
 RESULTS = []
 EMOJI_RE = re.compile('[\U0001F000-\U0001FAFF\u2600-\u26FF\uFE0F]')
-PROP_TYPES = {'prop-anvil', 'prop-weapon-rack', 'prop-wooden-cart', 'prop-campfire-pot', 'prop-lamp-post', 'prop-signpost'}
+PROP_TYPES = {'prop-anvil', 'prop-weaponRack', 'prop-woodenCart', 'prop-campfirePot', 'prop-lampPost', 'prop-signpost'}
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
+    timeout = 5.0
+
     def log_message(self, *a):
         pass
 
@@ -56,9 +58,15 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
 
+class ThreadedServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+    request_queue_size = 64
+
+
 def start_server():
-    srv = socketserver.TCPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=ROOT))
-    srv.daemon_threads = True
+    # 회상 시네마 영상(assets/video/father-flashback.mp4) 스트리밍 중에도 다른 요청이 막히지 않도록 스레드 서버
+    srv = ThreadedServer(('127.0.0.1', 0), functools.partial(Quiet, directory=ROOT))
     port = srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, port
@@ -191,57 +199,75 @@ def run_desktop(p, base):
         record('A.interact-idle-hidden', hc['tActHidden'] and hc['promptHidden'] and hc['questHidden'],
                '스폰 직후 상호작용 버튼·프롬프트·퀘스트 패널 숨김 (tAct=%s prompt=%s quest=%s)' % (hc['tActHidden'], hc['promptHidden'], hc['questHidden']))
 
-        # ── A2) 실존 GLB 소품 6종 · 건물 슬롯 훅 · 지형 높이맵 ──
+        # ── A2) 다크엔진 3D 고향 마을 — 절차 건물 7동 · GLB 6종 11슬롯 · 실사 숲 · 충돌/스폰/높이 단일 기준 ──
         try:
-            pg.wait_for_function("() => { const s = window.A1.debugState().propSlots; return s.length >= 9 && s.every(p => p.source === 'glb' || p.glbError); }", timeout=45000)
+            pg.wait_for_function("() => { const v = window.A1.debugState().village; return !!(v && v.ready === true && v.glb && Object.keys(v.glb).length === 6 && Object.values(v.glb).every(x => x === 'glb')); }", timeout=60000)
         except Exception as e:
-            print('prop wait timeout: %s' % e, flush=True)
+            print('village wait timeout: %s' % e, flush=True)
         st = read_state(pg)
+        vil = st['village'] or {}
         props = st['propSlots']
         ptypes = set(p['type'] for p in props)
-        record('A.prop-six-glb', len(props) == 9 and ptypes == PROP_TYPES and all(p['source'] == 'glb' for p in props),
-               'slots=%d types=%s sources=%s' % (len(props), sorted(ptypes), sorted(set(p['source'] for p in props))))
-        record('A.prop-normalized', all(0.50 <= p['tint'] <= 0.60 and abs(p['roughness'] - 0.85) < 1e-6 and p['metalness'] == 0 for p in props),
-               'tints=%s rough=%s metal=%s' % (sorted(set(p['tint'] for p in props)), sorted(set(p['roughness'] for p in props)), sorted(set(p['metalness'] for p in props))))
-        bslots = st['buildingSlots']
-        arch = (st['archSlotConfig'] or {}).get('halfTimberHouse') or {}
-        record('A.building-slots', len(bslots) == 4 and all(b['source'] == 'placeholder' for b in bslots) and 'halfTimberHouse' in (st['archSlotConfig'] or {}) and arch.get('glbPath') is None,
-               'slots=%s · ARCH_SLOTS.halfTimberHouse(gLB=%s tint=%s) — 1줄 교체 대기' % ([b['slotId'] for b in bslots], arch.get('glbPath'), arch.get('tint')))
+        record('A.village-ready', vil.get('ready') is True and vil.get('hasRenderer') is True and vil.get('externalCamera') is True and not vil.get('error'),
+               'ready=%s renderer=%s externalCamera=%s quality=%s scale=%s' % (vil.get('ready'), vil.get('hasRenderer'), vil.get('externalCamera'), vil.get('quality'), vil.get('renderScale')))
+        record('A.village-buildings', vil.get('buildings') == 7 and len(st['buildingSlots']) == 7 and all(b['source'] == 'darkengine' for b in st['buildingSlots']),
+               '절차 건물 %d동: %s' % (vil.get('buildings', 0), [b['slotId'] for b in st['buildingSlots']]))
+        record('A.village-glb-props', len(props) == 11 and ptypes == PROP_TYPES and all(p['source'] == 'glb' for p in props),
+               'GLB 슬롯=%d types=%s sources=%s' % (len(props), sorted(ptypes), sorted(set(p['source'] for p in props))))
+        record('A.village-trees', vil.get('treeSource') == 'arden-kit' and ((vil.get('stats') or {}).get('meshes', 0) > 150),
+               'treeSource=%s meshes=%s instanced=%s' % (vil.get('treeSource'), (vil.get('stats') or {}).get('meshes'), (vil.get('stats') or {}).get('instanced')))
+        spw = vil.get('spawns') or {}
+        cd = spw.get('cabinDoor') or {}
+        bnd = vil.get('bounds') or {}
+        record('A.village-collision', vil.get('circles') == 17 and bnd.get('maxX', 0) >= 44 and bnd.get('minZ', 0) <= -40,
+               'circles=%s bounds=%s' % (vil.get('circles'), bnd))
+        record('A.village-spawn-cabinDoor', abs(cd.get('x', 0) - (-19.3)) < 1e-6 and abs(cd.get('z', 0) - 16.0) < 1e-6 and abs((cd.get('yaw') or 0) - 1.5707963) < 1e-4 and all(spw.get(k) is not None for k in ('cabinDoor', 'squareCenter', 'forge', 'fieldExit')),
+               'SPAWNS.cabinDoor=%s · 4곳=%s' % (json.dumps(cd, ensure_ascii=False), sorted(spw.keys())))
         ter = st['terrain'] or {}
         pts = ter.get('pts', {})
         flat_ok = all(abs(pts.get(k, 9)) < 0.01 for k in ('plaza', 'cabin', 'cabinExit', 'forge'))
         hill_ok = pts.get('eastField', 0) > 0.8 and pts.get('eastBehind', 0) > 2.0 and pts.get('northRidge', 0) > 1.5
-        record('A.heightmap', flat_ok and hill_ok and ter.get('meshErrorMax', 1) < 0.001,
-               'flat(광장/오두막)=%s 구릉(east=%.2f behind=%.2f north=%.2f) meshErr=%.6f' % (flat_ok, pts.get('eastField', 0), pts.get('eastBehind', 0), pts.get('northRidge', 0), ter.get('meshErrorMax', -1)))
+        parity = vil.get('heightParity')
+        record('A.heightmap', flat_ok and hill_ok and 0 <= ter.get('meshErrorMax', 9) < 0.001 and ter.get('heightSource') == 'act1_hometown_darkengine.getHeight' and parity is not None and parity < 1e-9,
+               'flat(광장/오두막)=%s 구릉(east=%.2f behind=%.2f north=%.2f) meshErr=%s src=%s parity=%s' % (flat_ok, pts.get('eastField', 0), pts.get('eastBehind', 0), pts.get('northRidge', 0), ter.get('meshErrorMax'), ter.get('heightSource'), parity))
         record('A.errors-after-glb', not bucket['console'] and not bucket['page'] and not bucket['http'],
                json.dumps(bucket, ensure_ascii=False)[:400])
 
-        # ── B) 상자 → 유품 수령 ──
+        # ── B) 상자 → 아버지의 회상 시네마 영상(ACT1_HOOKS.playFatherFlashback) → Skip → 유품 수령 ──
         pg.evaluate("() => { const p = window.A1.player; p.x = -0.15; p.z = -0.3; }")  # 상자 앞으로 걸어감
         pg.wait_for_timeout(300)
         tgt = pg.evaluate("() => window.A1.debugState().interactTarget")
         t_act_on = pg.evaluate("() => !document.getElementById('tAct').classList.contains('a1-hidden') && !document.getElementById('a1Prompt').classList.contains('a1-hidden')")
         record('B.interact-chest-popup', t_act_on and tgt == 'chest', '상자 근처에서만 상호작용 버튼 팝업 (tAct=%s target=%s)' % (t_act_on, tgt))
-        pg.evaluate("() => window.A1.interactNow()")   # E 상호작용 → 아버지의 유품 회상 훅(내장 1.5초 정적 연출)
-        pg.wait_for_timeout(450)
+        pg.evaluate("() => window.A1.interactNow()")   # E 상호작용 → 회상 훅(허가된 시네마 영상 assets/video/father-flashback.mp4)
+        pg.wait_for_function("() => { const o = document.getElementById('a1FlashVideo'); return !!o && !o.classList.contains('a1-hidden') && o.classList.contains('is-on'); }", timeout=6000)
+        pg.wait_for_timeout(900)
         fb = pg.evaluate("() => window.A1.flashback()")
-        flash_vis = pg.evaluate("() => { const e = document.getElementById('a1Flash'); return !e.classList.contains('a1-hidden') && e.classList.contains('is-on'); }")
-        flash_txt = pg.evaluate("() => ({ line: document.getElementById('a1FlashLine').textContent.trim(), sub: document.getElementById('a1FlashSub').textContent.trim(), video: document.querySelectorAll('#a1Flash video').length, hooks: typeof (window.ACT1_HOOKS && window.ACT1_HOOKS.playFatherFlashback) })")
-        record('B.flashback-open', flash_vis and fb['active'] and fb['source'] == 'builtin' and fb['holdMs'] == 1500 and '아버지는 옛날 전설의 기사였다' in flash_txt['line'] and flash_txt['video'] == 0,
-               '회상 오픈=%s source=%s holdMs=%s line=%s videoElem=%d hooks=%s' % (flash_vis, fb['source'], fb['holdMs'], flash_txt['line'], flash_txt['video'], flash_txt['hooks']))
-        record('B.flashback-ui', pg.evaluate("""() => {
-          const s = document.getElementById('a1FlashSkip'), b = document.getElementById('a1FlashBar');
-          const r = s.getBoundingClientRect(), vw = innerWidth, vh = innerHeight;
-          return { skip: s.textContent.replace(/\\s+/g, ' ').trim(), skipInside: r.left >= 0 && r.top >= 0 && r.right <= vw && r.bottom <= vh && r.width >= 44 && r.height >= 40, bar: !!b };
-        }"""),
-               'Skip · 진행 바 UI')
-        pg.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=4000)
-        pg.wait_for_timeout(300)
-        flash_hidden = pg.evaluate("() => document.getElementById('a1Flash').classList.contains('a1-hidden')")
+        vid = pg.evaluate(r"""() => { const o = document.getElementById('a1FlashVideo'), v = document.getElementById('a1FlashVideoEl'), s = document.getElementById('a1FlashVideoSkip'), b = document.getElementById('a1FlashVideoBar');
+          const r = o.getBoundingClientRect(), sr = s.getBoundingClientRect();
+          return { full: Math.round(r.width) + 'x' + Math.round(r.height), src: v.getAttribute('src'), paused: v.paused, muted: v.muted,
+            t: Math.round(v.currentTime * 100) / 100, dur: Math.round((v.duration || 0) * 100) / 100, ready: v.readyState, err: v.error ? v.error.code : null,
+            skipText: s.textContent.replace(/\s+/g, ' ').trim(), skipIn: sr.left >= 0 && sr.top >= 0 && sr.right <= innerWidth && sr.bottom <= innerHeight && sr.width >= 44 && sr.height >= 40,
+            fit: getComputedStyle(v).objectFit, bg: getComputedStyle(o).backgroundColor, builtinHidden: document.getElementById('a1Flash').classList.contains('a1-hidden'), bar: !!b }; }""")
+        record('B.hook-video-open', fb['active'] and fb['source'] == 'hook' and fb['hookRegistered'] is True and fb['phase'] == 'running' and vid['builtinHidden'],
+               'source=%s hookRegistered=%s phase=%s builtinHidden=%s' % (fb['source'], fb['hookRegistered'], fb['phase'], vid['builtinHidden']))
+        record('B.video-overlay', vid['full'] == '1280x720' and str(vid['src']).endswith('assets/video/father-flashback.mp4') and (not vid['paused']) and vid['ready'] >= 2 and vid['err'] is None and vid['t'] > 0.05 and vid['dur'] > 15,
+               json.dumps(vid, ensure_ascii=False))
+        record('B.video-skip-ui', vid['skipIn'] and vid['skipText'].startswith('Skip') and vid['fit'] == 'contain' and vid['bg'] == 'rgb(0, 0, 0)' and vid['bar'],
+               'Skip=%s(%s) fit=%s bg=%s bar=%s' % (vid['skipText'], vid['skipIn'], vid['fit'], vid['bg'], vid['bar']))
+        pg.screenshot(path=os.path.join(OUT, 'live-act1-flashback-video.png'))
+        # Skip › → ~0.5s 페이드아웃 → Lv 1 아버지의 유품 팝업
+        t_skip = time.time()
+        pg.evaluate("() => document.getElementById('a1FlashVideoSkip').click()")
+        pg.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=5000)
+        dt_skip = time.time() - t_skip
+        pg.wait_for_timeout(350)
         fb3 = pg.evaluate("() => window.A1.flashback()")
-        record('B.flashback-auto-to-popup', flash_hidden and not fb3['active'] and fb3['skipped'] is False and fb3['phase'] == 'done',
-               '1.5초 정적 연출 자동 종료 → 회상 닫힘=%s skipped=%s phase=%s' % (flash_hidden, fb3['skipped'], fb3['phase']))
-        record('B.no-video-requests', not any('flashback' in u for u in bucket['http']), '회상 영상 요청 0 · http 실패=%s' % bucket['http'])
+        vid_hidden = pg.evaluate("() => document.getElementById('a1FlashVideo').classList.contains('a1-hidden')")
+        record('B.video-skip-to-popup', fb3['active'] is False and fb3['phase'] == 'done' and vid_hidden and 0.3 <= dt_skip <= 3.0,
+               'Skip → 팝업 %.2fs · 회상 overlay 숨김=%s phase=%s' % (dt_skip, vid_hidden, fb3['phase']))
+        res_vid = pg.evaluate("() => performance.getEntriesByType('resource').map(e => e.name.split('/').pop()).filter(n => n.endsWith('.mp4'))")
+        record('B.video-requested', 'father-flashback.mp4' in res_vid, '회상 영상 요청=%s (허가된 assets/video/father-flashback.mp4)' % res_vid)
         pop_visible = pg.evaluate("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')")
         pop_text = pg.evaluate("() => document.getElementById('popName').textContent + '|' + document.getElementById('a1ItemPop').textContent")
         record('B.popup', pop_visible and '녹슨 아버지의 쇠검' in pop_text and '판매 불가' in pop_text and 'Lv 1' in pop_text and '아버지의 유품' in pop_text, pop_text[:200])
@@ -255,7 +281,7 @@ def run_desktop(p, base):
         record('B.heirloom', st['heirloom'] and st['heirloom']['stage'] == 1 and st['quests'][0]['done'],
                json.dumps({'heirloom': st['heirloom'], 'q1': st['quests'][0]}, ensure_ascii=False))
 
-        # ── C) 문 개방 → 실외 진출 ──
+        # ── C) 문 개방 → 실외 진출 — 모듈 SPAWNS.cabinDoor(-19.3, 16.0) 에 선다 ──
         pg.evaluate("() => { const p = window.A1.player; p.x = 2.6; p.z = 1.45; }")
         pg.wait_for_timeout(250)
         pg.evaluate("() => window.A1.interactNow()")   # 문 열기
@@ -263,26 +289,30 @@ def run_desktop(p, base):
         door_open = pg.evaluate("() => window.A1.debugState().indoor.doorOpen")
         record('C.door-open', door_open, 'doorOpen=%s' % door_open)
         # 문 앞에서 바깥으로 걸어 나가기(실제 이동)
-        for _ in range(14):
-            pg.evaluate("() => window.A1.setMoveVector(1, 0)")
-            pg.wait_for_timeout(120)
+        pg.evaluate("() => window.A1.setMoveVector(1, 0)")
+        pg.wait_for_function("() => window.A1.debugState().mode === 'outdoor'", timeout=20000)
         pg.evaluate("() => window.A1.setMoveVector(0, 0)")
-        pg.wait_for_timeout(400)
+        pg.wait_for_timeout(500)
         st = read_state(pg)
-        record('C.outdoor', st['mode'] == 'outdoor' and st['zone'] in ('homestead', 'village'),
+        record('C.outdoor', st['mode'] == 'outdoor' and st['zone'] == 'homestead',
                json.dumps({'mode': st['mode'], 'zone': st['zone'], 'pos': st['playerPos']}, ensure_ascii=False))
+        record('C.outdoor-spawn-cabinDoor', abs(st['playerPos']['x'] - (-19.3)) < 1.2 and abs(st['playerPos']['z'] - 16.0) < 1.2 and st['grounding']['playerError'] < 0.002,
+               '문밖 스폰=%s groundErr=%s' % (st['playerPos'], st['grounding']['playerError']))
 
         # ── D) 초보 사냥터 — 실제 이동·공격·드랍·퀘스트 ──
         gold0, exp0, q2_0, kills0 = st['gold'], st['exp'], st['quests'][1]['count'], st['kills']
         level0 = st['level']
-        # 동쪽 사냥터의 들개 앞까지 실제 이동(마을 동쪽 흙길)
-        for _ in range(30):
+        # 문밖(SPAWNS.cabinDoor)에서 동쪽으로 실제 이동 — 이제 문밖이 마을 진입 흙길 시작점이다
+        pg.evaluate("() => window.A1.setCamYaw(0)")
+        for _ in range(60):
             pg.evaluate("() => window.A1.setMoveVector(1, 0)")
             pg.wait_for_timeout(100)
+            if pg.evaluate("() => window.A1.debugState().playerPos.x") > -13.5:
+                break
         pg.evaluate("() => window.A1.setMoveVector(0, 0)")
         pg.wait_for_timeout(300)
         st = read_state(pg)
-        record('D.field-move', st['playerPos']['x'] > 6, 'pos=%s zone=%s' % (st['playerPos'], st['zone']))
+        record('D.field-move', st['playerPos']['x'] > -13.5, '문밖 스폰(-19.3,16)에서 동쪽으로 실제 이동 → pos=%s zone=%s' % (st['playerPos'], st['zone']))
         t_act_field = pg.evaluate("() => document.getElementById('tAct').classList.contains('a1-hidden') && document.getElementById('a1Prompt').classList.contains('a1-hidden')")
         record('D.interact-hidden-field', t_act_field, '사냥터(대상 없음)에서 상호작용 버튼·프롬프트 숨김=%s' % t_act_field)
 
@@ -368,6 +398,8 @@ def run_desktop(p, base):
         # ── D4) 마을 전경(대장간·모닝불·입구 소품 6종) 새 카메라 앵글 캡처 ──
         pg.evaluate("() => { const p = window.A1.player; p.x = 5.2; p.z = -4.2; window.A1.setCamYaw(-2.05); window.A1.setCamDist(12.5); }")
         pg.wait_for_timeout(1100)
+        pg.evaluate("() => window.A1.forceVillageRender()")
+        pg.wait_for_timeout(250)
         pg.screenshot(path=os.path.join(OUT, 'act1-v2-village-desktop.png'))
         pg.screenshot(path=os.path.join(OUT, 'live-act1-village-desktop.png'))
         pg.screenshot(path=os.path.join(OUT, 'act1-v89hud-desktop.png'))
@@ -405,19 +437,10 @@ def run_desktop(p, base):
         record('E.interact-forge-popup', t_act_forge['vis'] and t_act_forge['tgt'] == 'forge' and t_act_forge['lay']['overlaps'] == [],
                '대장간 화덕 근처 상호작용 버튼 팝업=%s target=%s overlaps=%s' % (t_act_forge['vis'], t_act_forge['tgt'], t_act_forge['lay']['overlaps']))
 
-        # ── E2) 건물 GLB 슬롯 훅 1줄 교체 메커니즘 검증 (실존 GLB 임시 장착 → 원복) ──
-        pg.evaluate("() => { window.Act1Config.ARCH_SLOTS.halfTimberHouse.glbPath = './assets/models/props/prop-signpost-sf3d.glb'; window.Act1World.reloadBuildingSlots(); }")
-        swapped = False
-        try:
-            pg.wait_for_function("() => window.A1.debugState().buildingSlots.every(b => b.source === 'glb')", timeout=20000)
-            swapped = True
-        except Exception as e:
-            print('arch swap wait failed: %s' % e, flush=True)
-        st = read_state(pg)
-        record('E2.arch-swap-hook', swapped and len(st['buildingSlots']) == 4,
-               'ARCH_SLOTS 한 줄 교체 시 4동 교체=%s (%s)' % (swapped, [b['source'] for b in st['buildingSlots']]))
-        pg.evaluate("() => { window.Act1Config.ARCH_SLOTS.halfTimberHouse.glbPath = null; window.Act1World.reloadBuildingSlots(); }")
-        pg.wait_for_function("() => window.A1.debugState().buildingSlots.every(b => b.source === 'placeholder')", timeout=20000)
+        # ── E2) 다크엔진 마을 배선 계약 — 닻·충돌·경계·스폰·접지 그림자 ──
+        anc = pg.evaluate("""() => { const W = window.Act1World; const v = W.villageInfo(); return { bounds: window.Act1Config.WORLD.bounds, campfire: W.campfirePos, circles: (W.colliders || []).length, spawn: W.getOutdoorSpawn(), blob: !!window.A1.player.group.getObjectByName('a1Blob'), heightSource: v.heightSource, error: v.error }; }""")
+        record('E2.village-anchors', anc['campfire']['x'] == 1.45 and anc['campfire']['z'] == 0.75 and anc['circles'] == 17 and abs(anc['spawn']['x'] - (-19.3)) < 1e-6 and anc['bounds']['maxX'] >= 44 and anc['bounds']['minZ'] <= -40 and anc['blob'] and anc['heightSource'] == 'act1_hometown_darkengine.getHeight' and not anc['error'],
+               json.dumps(anc, ensure_ascii=False))
         record('E2.errors-still0', not bucket['console'] and not bucket['page'] and not bucket['http'],
                json.dumps(bucket, ensure_ascii=False)[:400])
     except Exception as e:
@@ -482,6 +505,8 @@ def run_mobile(p, base):
         pg.wait_for_timeout(250)  # 피격 넉백이 지면 높이에 재접지될 때까지 한 프레임 여유
         st = read_state(pg)
         record('F.mobile-combat', mob_killed, 'kills=%d→%d (엄지 공격 버튼)' % (kills0, st['kills']))
+        pg.evaluate("() => window.A1.forceVillageRender()")
+        pg.wait_for_timeout(250)
         pg.screenshot(path=os.path.join(OUT, 'live-act1-mobile-landscape.png'))
         pg.screenshot(path=os.path.join(OUT, 'act1-v2-mobile-landscape.png'))
         pg.screenshot(path=os.path.join(OUT, 'act1-v89hud-mobile-landscape.png'))

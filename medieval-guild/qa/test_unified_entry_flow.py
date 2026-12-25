@@ -299,22 +299,22 @@ def run_desktop(p, base):
                '유품 없이 상자 미개봉 오두막 실내 시작 (heirloom=%s q1=%s)' % (st['heirloom'], st['quests'][0]['done']))
         record('A.act1-spawn-cabin', abs(st['playerPos']['x'] - (-0.25)) < 0.6 and abs(st['playerPos']['z'] - 1.55) < 0.6,
                'spawn=%s (오두막 침대 옆)' % st['playerPos'])
-        ui = pg.evaluate("() => ({ hero: document.getElementById('a1HeroName').textContent, gender: document.getElementById('a1Gender').textContent, bodyName: document.body.dataset.heroName, bodyG: document.body.dataset.gender, cls: document.getElementById('a1ClassName').textContent, weap: document.getElementById('a1WeapName').textContent, hook: typeof (window.ACT1_HOOKS && window.ACT1_HOOKS.playFatherFlashback), hookObj: !!window.ACT1_HOOKS })")
+        ui = pg.evaluate("() => ({ hero: document.getElementById('a1HeroName').textContent, gender: document.getElementById('a1Gender').textContent, bodyName: document.body.dataset.heroName, bodyG: document.body.dataset.gender, cls: document.getElementById('a1ClassName').textContent, weap: document.getElementById('a1WeapName').textContent, hook: typeof (window.ACT1_HOOKS && window.ACT1_HOOKS.playFatherFlashback), hookObj: !!window.ACT1_HOOKS, hookSrc: String((window.ACT1_HOOKS && window.ACT1_HOOKS.flashbackVideoSrc) || '') })")
         record('A.act1-hero-ui', ui['hero'] == '별빛' and ui['gender'] == '여성' and ui['bodyName'] == '별빛' and ui['bodyG'] == 'f' and ui['cls'] == '마법사' and ui['weap'] == HEIRLOOM['mage']['name'],
                json.dumps(ui, ensure_ascii=False))
-        record('A.act1-hook-global', ui['hookObj'] and ui['hook'] == 'object', 'window.ACT1_HOOKS.playFatherFlashback 기본값=%s (3D 컷신 모듈 등록 대기)' % ui['hook'])
+        record('A.act1-hook-global', ui['hookObj'] and ui['hook'] == 'function' and ui['hookSrc'].endswith('assets/video/father-flashback.mp4'), 'window.ACT1_HOOKS.playFatherFlashback=%s · 회상 영상=%s (뮤즈 시네마 영상 배선)' % (ui['hook'], ui['hookSrc']))
         hud = pg.evaluate(HUD_JS)
         record('A.act1-hud-v89', hud['roots'] == ['a1Minimap'] and hud['canvas'] == 1 and hud['mmDrawn'] > 3000 and hud['belt'] == 0 and hud['layout']['overlaps'] == [] and hud['layout']['outOfViewport'] == [],
                '미니맵 %s·캔버스 %d·픽셀 %d·벨트 %d·overlaps=%s' % (hud['roots'], hud['canvas'], hud['mmDrawn'], hud['belt'], hud['layout']['overlaps']))
-        # 실존 GLB 소품 6종 · 건물 슬롯 훅 유지
+        # 다크엔진 3D 고향 마을 — 절차 건물 7동 · GLB 6종 11슬롯 · 실사 숲
         try:
-            pg.wait_for_function("() => { const s = window.A1.debugState().propSlots; return s.length >= 9 && s.every(p => p.source === 'glb' || p.glbError); }", timeout=45000)
+            pg.wait_for_function("() => { const v = window.A1.debugState().village; return !!(v && v.ready === true && v.glb && Object.keys(v.glb).length === 6 && Object.values(v.glb).every(x => x === 'glb')); }", timeout=60000)
         except Exception as e:
-            print('prop wait timeout: %s' % e, flush=True)
-        st2 = pg.evaluate("() => ({ props: window.A1.debugState().propSlots, arch: window.A1.debugState().archSlotConfig })")
+            print('village wait timeout: %s' % e, flush=True)
+        st2 = pg.evaluate("() => ({ props: window.A1.debugState().propSlots, v: window.A1.debugState().village, bs: window.A1.debugState().buildingSlots })")
         gpro = [x for x in st2['props'] if x['source'] == 'glb']
-        record('A.act1-props-and-arch', len(st2['props']) == 9 and len(gpro) == 9 and 'halfTimberHouse' in (st2['arch'] or {}) and st2['arch']['halfTimberHouse']['glbPath'] is None,
-               'prop-* GLB %d/9 · ARCH_SLOTS.halfTimberHouse 유지' % len(gpro))
+        record('A.act1-village-darkengine', len(st2['props']) == 11 and len(gpro) == 11 and st2['v']['ready'] is True and st2['v']['buildings'] == 7 and len(st2['bs']) == 7 and st2['v']['treeSource'] == 'arden-kit',
+               '다크엔진 마을 ready=%s · 건물 %d동 · GLB %d/11 · treeSource=%s' % (st2['v']['ready'], st2['v']['buildings'], len(gpro), st2['v']['treeSource']))
 
         # 실제 이동으로 참나무 상자까지 걸어가기
         walked = walk_to_chest(pg)
@@ -322,28 +322,34 @@ def run_desktop(p, base):
         record('A.walk-to-chest', walked and t_act['vis'] and '참나무 상자' in t_act['pr'],
                '이동 → 상호작용 팝업 target=chest · 버튼=%s · 문구=%s' % (t_act['vis'], t_act['pr']))
 
-        # E 상호작용 → 내장 1.5초 정적 회상 연출
+        # E 상호작용 → 아버지의 회상 시네마 영상(ACT1_HOOKS.playFatherFlashback · assets/video/father-flashback.mp4)
         t0 = time.time()
         pg.keyboard.press('e')
-        pg.wait_for_function("() => { const e = document.getElementById('a1Flash'); return !e.classList.contains('a1-hidden') && e.classList.contains('is-on'); }", timeout=5000)
-        pg.wait_for_timeout(450)
-        fu = pg.evaluate(flash_ui_JS(1280, 720), [1280, 720])
+        pg.wait_for_function("() => { const o = document.getElementById('a1FlashVideo'); return !!o && !o.classList.contains('a1-hidden') && o.classList.contains('is-on'); }", timeout=6000)
+        pg.wait_for_timeout(900)
         fb = pg.evaluate("() => window.A1.flashback()")
-        record('A.flash-open', fu['visible'] and fb['active'] and fb['source'] == 'builtin' and fu['line'] == '아버지는 옛날 전설의 기사였다.' and '참나무 상자' in fu['sub'],
-               '회상 연출 오픈=%s source=%s line=%s' % (fu['visible'], fb['source'], fu['line']))
-        record('A.flash-no-video', fu['videoCount'] == 0 and fu['barEl'] and fu['bar'] not in ('', '0%') and fu['lineFits'] and fu['lineFont'] != '',
-               'video 요소=%d · 진행바=%s · 문장 뷰포트 안=%s · 폰트=%s' % (fu['videoCount'], fu['bar'], fu['lineFits'], fu['lineFont']))
-        record('A.flash-ui', fu['skipIn'] and fu['skipText'].startswith('Skip'), 'Skip=%s · 뷰포트 안=%s' % (fu['skipText'], fu['skipIn']))
+        vd = pg.evaluate(r"""() => { const o = document.getElementById('a1FlashVideo'), v = document.getElementById('a1FlashVideoEl'), s = document.getElementById('a1FlashVideoSkip'), b = document.getElementById('a1FlashVideoBar');
+          const r = o.getBoundingClientRect(), sr = s.getBoundingClientRect();
+          return { full: Math.round(r.width) + 'x' + Math.round(r.height), src: v.getAttribute('src'), paused: v.paused, t: v.currentTime, dur: v.duration || 0, ready: v.readyState, err: v.error ? v.error.code : null,
+            fit: getComputedStyle(v).objectFit, bg: getComputedStyle(o).backgroundColor, bar: !!b,
+            skipText: s.textContent.replace(/\s+/g, ' ').trim(), skipIn: sr.left >= 0 && sr.top >= 0 && sr.right <= innerWidth && sr.bottom <= innerHeight && sr.width >= 44 && sr.height >= 40 }; }""")
+        record('A.video-flash-open', fb['active'] and fb['source'] == 'hook' and fb['hookRegistered'] is True and vd['full'] == '1280x720' and str(vd['src']).endswith('assets/video/father-flashback.mp4'),
+               '회상 영상 오픈 source=%s hookRegistered=%s size=%s src=%s' % (fb['source'], fb['hookRegistered'], vd['full'], vd['src']))
+        record('A.video-playing', (not vd['paused']) and vd['ready'] >= 2 and vd['err'] is None and vd['t'] > 0.05 and vd['dur'] > 15 and vd['fit'] == 'contain' and vd['bg'] == 'rgb(0, 0, 0)' and vd['bar'],
+               'played=%.2fs/%.2fs ready=%d paused=%s err=%s fit=%s bg=%s bar=%s' % (vd['t'], vd['dur'], vd['ready'], vd['paused'], vd['err'], vd['fit'], vd['bg'], vd['bar']))
+        record('A.video-skip-ui', vd['skipIn'] and vd['skipText'].startswith('Skip'), 'Skip=%s · 뷰포트 안=%s' % (vd['skipText'], vd['skipIn']))
         shot(pg, 'unified-e2e-flashback-desktop.png')
 
-        # Skip 없이 1.5초 뒤 자동으로 Lv 1 아버지의 유품 팝업
+        # 키보드 Enter 로 건너뛰기(버튼과 동일 경로) → ~0.5s 페이드아웃 → Lv 1 아버지의 유품 팝업
+        t_skip = time.time()
+        pg.keyboard.press('Enter')
         pg.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=5000)
-        dt = time.time() - t0
+        dt = time.time() - t_skip
         pg.wait_for_timeout(350)
-        fb2 = pg.evaluate("() => ({ fb: window.A1.flashback(), flashHidden: document.getElementById('a1Flash').classList.contains('a1-hidden'), heirloom: window.A1.debugState().heirloom })")
+        fb2 = pg.evaluate("() => ({ fb: window.A1.flashback(), flashHidden: document.getElementById('a1Flash').classList.contains('a1-hidden'), videoHidden: document.getElementById('a1FlashVideo').classList.contains('a1-hidden'), heirloom: window.A1.debugState().heirloom })")
         pop = pg.evaluate(POPUP_JS)
-        record('A.flash-auto-to-popup', fb2['flashHidden'] and fb2['fb']['active'] is False and fb2['fb']['phase'] == 'done' and fb2['fb']['skipped'] is False and 1.2 <= dt <= 3.2,
-               '상자 열림 → 회상 %.2fs → 자동으로 팝업 (skipped=%s phase=%s)' % (dt, fb2['fb']['skipped'], fb2['fb']['phase']))
+        record('A.video-skip-to-popup', fb2['flashHidden'] and fb2['videoHidden'] and fb2['fb']['active'] is False and fb2['fb']['phase'] == 'done' and 0.3 <= dt <= 3.2,
+               '상자 열림 → 영상 → Enter Skip → %.2fs 뒤 팝업 (phase=%s videoHidden=%s)' % (dt, fb2['fb']['phase'], fb2['videoHidden']))
         record('A.popup-lv1-heirloom', pop['visible'] and 'Lv 1 아버지의 유품' in pop['rarity'] and HEIRLOOM['mage']['name'] in pop['name'] and HEIRLOOM['mage']['desc'] in pop['desc'] and '판매 불가' in pop['unsell'] and pop['fits'],
                'rarity=%s · name=%s · unsell=%s' % (pop['rarity'], pop['name'], pop['unsell']))
         record('A.popup-before-claim-state', fb2['heirloom'] is None, '팝업 표시 중에는 아직 유품 미획득 (heirloom=%s)' % fb2['heirloom'])
@@ -375,9 +381,11 @@ def run_desktop(p, base):
         hud4 = pg.evaluate(HUD_JS)
         record('A.exit-to-village', outdoor and st4['mode'] == 'outdoor' and st4['zone'] in ('homestead', 'village') and hud4['layout']['overlaps'] == [] and hud4['layout']['outOfViewport'] == [] and hud4['layout']['centerClear'],
                json.dumps({'mode': st4['mode'], 'zone': st4['zone'], 'pos': st4['playerPos'], 'overlaps': hud4['layout']['overlaps'], 'oov': hud4['layout']['outOfViewport']}, ensure_ascii=False))
+        pg.evaluate("() => window.A1.forceVillageRender && window.A1.forceVillageRender()")
+        pg.wait_for_timeout(250)
         shot(pg, 'unified-e2e-village-after-claim-desktop.png')
-        act1_media = [m for m in bucket['media'] if m != 'opening-trailer.mp4']
-        record('A.no-act1-media-request', act1_media == [], 'act1 미디어 요청(트레일러 제외)=%s' % act1_media)
+        act1_media = [m for m in bucket['media'] if m not in ('opening-trailer.mp4', 'father-flashback.mp4')]
+        record('A.no-act1-media-request', act1_media == [] and 'father-flashback.mp4' in bucket['media'], 'act1 미디어 요청(트레일러·허가된 회상 영상 제외)=%s · 회상 영상 요청=%s' % (act1_media, 'father-flashback.mp4' in bucket['media']))
         record('A.errors0', errs_zero(bucket), json.dumps({k: bucket[k] for k in ('console', 'page', 'http')}, ensure_ascii=False)[:300])
     except Exception as e:
         record('A.exception', False, str(e)[:300])
@@ -467,17 +475,19 @@ def run_mobile(p, base):
         walked = walk_to_chest(pg)
         record('C.walk-to-chest-mobile', walked, '조이스틱 벡터로 상자 근처까지 이동')
         pg.tap('#tAct')
-        pg.wait_for_function("() => { const e = document.getElementById('a1Flash'); return !e.classList.contains('a1-hidden') && e.classList.contains('is-on'); }", timeout=5000)
-        pg.wait_for_timeout(350)
-        fu = pg.evaluate(flash_ui_JS(844, 390), [844, 390])
+        pg.wait_for_function("() => { const o = document.getElementById('a1FlashVideo'); return !!o && !o.classList.contains('a1-hidden') && o.classList.contains('is-on'); }", timeout=6000)
+        pg.wait_for_timeout(800)
+        fu = pg.evaluate(r"""() => { const o = document.getElementById('a1FlashVideo'), v = document.getElementById('a1FlashVideoEl'), s = document.getElementById('a1FlashVideoSkip');
+          const r = o.getBoundingClientRect(), sr = s.getBoundingClientRect();
+          return { full: Math.round(r.width) + 'x' + Math.round(r.height), paused: v.paused, t: v.currentTime, dur: v.duration || 0, ready: v.readyState, err: v.error ? v.error.code : null,
+            fit: getComputedStyle(v).objectFit, skipIn: sr.left >= 0 && sr.top >= 0 && sr.right <= innerWidth && sr.bottom <= innerHeight && sr.width >= 44 && sr.height >= 36, skipText: s.textContent.replace(/\s+/g, ' ').trim() }; }""")
         fb = pg.evaluate("() => window.A1.flashback()")
-        record('C.flash-mobile', fu['visible'] and fb['source'] == 'builtin' and fu['line'] == '아버지는 옛날 전설의 기사였다.' and fu['videoCount'] == 0,
-               '모바일 회상 연출 source=%s line=%s video=%d' % (fb['source'], fu['line'], fu['videoCount']))
-        record('C.flash-mobile-ui', fu['skipIn'] and fu['lineFits'] and fu['skipText'].startswith('Skip'),
-               'Skip=%s in=%s · 문장 fits=%s · font=%s' % (fu['skipText'], fu['skipIn'], fu['lineFits'], fu['lineFont']))
+        record('C.flash-mobile', fu['full'] == '844x390' and fb['source'] == 'hook' and (not fu['paused']) and fu['ready'] >= 2 and fu['err'] is None and fu['dur'] > 15 and fu['fit'] == 'contain',
+               '모바일 회상 영상 %s source=%s played=%.2fs/%.2fs ready=%d err=%s' % (fu['full'], fb['source'], fu['t'], fu['dur'], fu['ready'], fu['err']))
+        record('C.flash-mobile-ui', fu['skipIn'] and fu['skipText'].startswith('Skip'), 'Skip=%s in=%s' % (fu['skipText'], fu['skipIn']))
         shot(pg, 'unified-e2e-flashback-mobile.png')
-        # 1.5초 정적 연출 동안 Skip 버튼 클릭(헤드리스 저프레임에서 Playwright 탭 대기 시간이 연출보다 길어져 DOM click 으로 즉시 실행)
-        pg.evaluate("() => { const b = document.getElementById('a1FlashSkip'); if (b) b.click(); }")
+        # Skip › 버튼 클릭 → ~0.5s 페이드아웃 → 유품 팝업 (헤드리스 저프레임 보정으로 DOM click)
+        pg.evaluate("() => document.getElementById('a1FlashVideoSkip').click()")
         pg.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=3000)
         pg.wait_for_timeout(350)
         fb2 = pg.evaluate("() => window.A1.flashback()")
@@ -507,9 +517,11 @@ def run_mobile(p, base):
         st3 = pg.evaluate("() => window.A1.debugState()")
         record('C.exit-mobile', outdoor and st3['mode'] == 'outdoor' and st3['zone'] in ('homestead', 'village') and st3['overlaps'] == [] and st3['outOfViewport'] == [],
                json.dumps({'mode': st3['mode'], 'zone': st3['zone'], 'overlaps': st3['overlaps'], 'oov': st3['outOfViewport']}, ensure_ascii=False))
+        pg.evaluate("() => window.A1.forceVillageRender && window.A1.forceVillageRender()")
+        pg.wait_for_timeout(250)
         shot(pg, 'unified-e2e-village-mobile.png')
-        act1_media = [m for m in bucket['media'] if m != 'opening-trailer.mp4']
-        record('C.no-act1-media-request', act1_media == [], 'act1 미디어 요청(트레일러 제외)=%s' % act1_media)
+        act1_media = [m for m in bucket['media'] if m not in ('opening-trailer.mp4', 'father-flashback.mp4')]
+        record('C.no-act1-media-request', act1_media == [] and 'father-flashback.mp4' in bucket['media'], 'act1 미디어 요청(트레일러·허가된 회상 영상 제외)=%s · 회상 영상 요청=%s' % (act1_media, 'father-flashback.mp4' in bucket['media']))
         record('C.errors0', errs_zero(bucket), json.dumps({k: bucket[k] for k in ('console', 'page', 'http')}, ensure_ascii=False)[:300])
     except Exception as e:
         record('C.exception', False, str(e)[:300])
@@ -638,13 +650,13 @@ def run_reduced_motion(p, base):
         pg.evaluate("() => { const p = window.A1.player; p.x = -0.15; p.z = -0.3; }")
         pg.wait_for_timeout(300)
         pg.evaluate("() => window.A1.interactNow()")
-        pg.wait_for_function("() => { const e = document.getElementById('a1Flash'); return !e.classList.contains('a1-hidden'); }", timeout=5000)
+        pg.wait_for_function("() => { const o = document.getElementById('a1FlashVideo'); return !!o && !o.classList.contains('a1-hidden') && o.classList.contains('is-on'); }", timeout=6000)
         pg.wait_for_timeout(250)
-        pg.evaluate("() => document.getElementById('a1FlashSkip').click()")
-        pg.wait_for_timeout(150)
-        fast = pg.evaluate("() => ({ pop: !document.getElementById('a1ItemPop').classList.contains('a1-hidden'), flashHidden: document.getElementById('a1Flash').classList.contains('a1-hidden'), fb: window.A1.flashback() })")
-        record('F.reduced-motion-instant', fast['pop'] and fast['flashHidden'] and fast['fb']['phase'] == 'done' and fast['fb']['active'] is False,
-               'Skip → 즉시 팝업(페이드 0) pop=%s hidden=%s phase=%s' % (fast['pop'], fast['flashHidden'], fast['fb']['phase']))
+        pg.evaluate("() => document.getElementById('a1FlashVideoSkip').click()")
+        pg.wait_for_timeout(250)
+        fast = pg.evaluate("() => ({ pop: !document.getElementById('a1ItemPop').classList.contains('a1-hidden'), videoHidden: document.getElementById('a1FlashVideo').classList.contains('a1-hidden'), fb: window.A1.flashback() })")
+        record('F.reduced-motion-instant', fast['pop'] and fast['videoHidden'] and fast['fb']['phase'] == 'done' and fast['fb']['active'] is False,
+               'Skip → 즉시 팝업(페이드 0) pop=%s videoHidden=%s phase=%s' % (fast['pop'], fast['videoHidden'], fast['fb']['phase']))
         record('F.errors0', errs_zero(bucket), json.dumps({k: bucket[k] for k in ('console', 'page', 'http')}, ensure_ascii=False)[:300])
     except Exception as e:
         record('F.exception', False, str(e)[:300])
