@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
 <meta name="robots" content="noindex, nofollow" />
 <meta name="theme-color" content="#120e0b" />
-<title>3D 전사 독립 뷰어 — A포즈 (53관절 · 53모션 · Mixamo)</title>
+<title>3D 전사 독립 뷰어 — A포즈 (53관절 · 63모션 · Mixamo 17)</title>
 <style>
   :root {
     --gold: #e6be75;
@@ -217,12 +217,26 @@
     <button type="button" data-clip="Mx_Idle" class="active">대기</button>
     <button type="button" data-clip="Mx_Walk">걷기</button>
     <button type="button" data-clip="Mx_Run">질주</button>
-    <button type="button" data-clip="Mx_Slash_Down">베기</button>
-    <button type="button" data-clip="Mx_Slash_Cross">대각 베기</button>
+    <button type="button" data-clip="Mx_Block_Idle">방어</button>
+    <button type="button" data-clip="Mx_Block_Enter">방어 진입</button>
   </div>
   <div class="row r5">
-    <button type="button" data-clip="Mx_Block_Idle">방어</button>
+    <button type="button" data-clip="Mx_Slash_Down">베기</button>
+    <button type="button" data-clip="Mx_Slash_Cross">대각 베기</button>
+    <button type="button" data-clip="Mx_Slash_Power">힘 베기</button>
+    <button type="button" data-clip="Mx_Slash_Combo">연속 베기</button>
+    <button type="button" data-clip="Mx_Block_Exit">방어 해제</button>
+  </div>
+  <div class="row r5">
+    <button type="button" data-clip="Mx_Attack_High">상단 공격</button>
+    <button type="button" data-clip="Mx_Attack_Low">하단 공격</button>
+    <button type="button" data-clip="Mx_Cast_Spell">주문 시전</button>
     <button type="button" data-clip="Mx_Impact">피격</button>
+    <button type="button" data-clip="Mx_Impact_Blocked">방패 피격</button>
+  </div>
+  <div class="row r5">
+    <button type="button" data-clip="Mx_Impact_Head">머리 피격</button>
+    <button type="button" data-clip="Mx_Death_Back">뒤로 사망</button>
     <button type="button" data-clip="Roll">구르기</button>
     <button type="button" data-clip="Death01">사망</button>
     <button type="button" data-clip="Interact">상호작용</button>
@@ -244,7 +258,7 @@
     <button type="button" class="opt active" id="btnShield">방패</button>
     <button type="button" class="opt active" id="btnCape">망토</button>
   </div>
-  <button type="button" class="wide" id="btnAll" aria-expanded="false" aria-controls="clipSheet">전체 모션 53개 보기 ▾</button>
+  <button type="button" class="wide" id="btnAll" aria-expanded="false" aria-controls="clipSheet">전체 모션 63개 보기 ▾</button>
   </div>
 </div>
 
@@ -562,6 +576,157 @@ window.addEventListener('unhandledrejection', function(e) {
     });
   }
 
+  // ============================================================================
+  // v11 (IMG_3613/3615): 어깨·상완 웨이트 완화 + 상완·어깨 법선 스무딩
+  //  - 팔을 크게 올리면 shoulder(쇄골)↔upper_arm 전이가 6cm 안에 몰려 상완이 사탕포장지처럼 오그라든다.
+  //  - 양쪽 어깨 관절 주변 정점의 skinWeight 를 메시 인접 그래프에서 라플라시안 확산해 완만한 그라디언트로 바꾼다.
+  //  - 정점 위치·본·애니메이션 키프레임은 그대로(순수 스킨 웨이트만 수정).
+  // ============================================================================
+  const SHOULDER_SOFT = { tMin: -0.075, tMax: 0.165, perp: 0.155, wIters: 8, wAlpha: 0.50, nIters: 8, nAlpha: 0.50, nRadius: 0.22 };
+  function _bodyAdjacency(g) {
+    if (g.userData.adj) return g.userData.adj;
+    const n = g.attributes.position.count, idx = g.index ? g.index.array : null;
+    if (!idx) return null;
+    const cnt = new Uint16Array(n);
+    for (let t = 0; t < idx.length; t += 3) { cnt[idx[t]] += 2; cnt[idx[t + 1]] += 2; cnt[idx[t + 2]] += 2; }
+    const start = new Int32Array(n + 1);
+    for (let i = 0; i < n; i++) start[i + 1] = start[i] + cnt[i];
+    const nbr = new Int32Array(start[n]);
+    const fill = new Int32Array(n);
+    for (let t = 0; t < idx.length; t += 3) {
+      const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+      nbr[start[a] + fill[a]++] = b; nbr[start[a] + fill[a]++] = c;
+      nbr[start[b] + fill[b]++] = c; nbr[start[b] + fill[b]++] = a;
+      nbr[start[c] + fill[c]++] = b; nbr[start[c] + fill[c]++] = a;
+    }
+    g.userData.adj = { start: start, nbr: nbr };
+    return g.userData.adj;
+  }
+  function softenShoulderWeights(root) {
+    let mesh = null;
+    root.traverse((o) => { if (!mesh && o.isSkinnedMesh && o.geometry && o.geometry.attributes.skinWeight && o.geometry.index) mesh = o; });
+    if (!mesh) return;
+    const g = mesh.geometry;
+    if (!g.userData.shoulderOrig) {
+      g.userData.shoulderOrig = { index: new Uint16Array(g.attributes.skinIndex.array), weight: new Float32Array(g.attributes.skinWeight.array) };
+    }
+    const ja = g.attributes.skinIndex, wa = g.attributes.skinWeight;
+    ja.array.set(g.userData.shoulderOrig.index); wa.array.set(g.userData.shoulderOrig.weight);
+    const adj = _bodyAdjacency(g); if (!adj) return;
+    const n = g.attributes.position.count, B = mesh.skeleton.bones.length;
+    const pa = g.attributes.position;
+    root.updateMatrixWorld(true);
+    const bp = {};
+    mesh.skeleton.bones.forEach((b) => { const v = new THREE.Vector3(); b.getWorldPosition(v); bp[b.name.replace(/\./g, '')] = v; });
+    const region = new Uint8Array(n);
+    ['R', 'L'].forEach((S) => {
+      const ua = bp['DEF-upper_arm' + S], fa = bp['DEF-forearm' + S];
+      if (!ua || !fa) return;
+      const ax = new THREE.Vector3().subVectors(fa, ua).normalize();
+      const tmp = new THREE.Vector3();
+      for (let i = 0; i < n; i++) {
+        tmp.set(pa.getX(i) - ua.x, pa.getY(i) - ua.y, pa.getZ(i) - ua.z);
+        const t = tmp.dot(ax);
+        if (t < SHOULDER_SOFT.tMin || t > SHOULDER_SOFT.tMax) continue;
+        const perp = Math.sqrt(Math.max(0, tmp.lengthSq() - t * t));
+        if (perp < SHOULDER_SOFT.perp) region[i] = 1;
+      }
+    });
+    let src = new Float32Array(n * B), dst = new Float32Array(n * B);
+    const jaA = ja.array, waA = wa.array, js = ja.itemSize, ws = wa.itemSize;
+    for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) { const w = waA[i * ws + k]; if (w > 0) src[i * B + jaA[i * js + k]] += w; }
+    const iters = SHOULDER_SOFT.wIters, alpha = SHOULDER_SOFT.wAlpha, start = adj.start, nbr = adj.nbr;
+    for (let it = 0; it < iters; it++) {
+      for (let i = 0; i < n; i++) {
+        const o = i * B;
+        // v11: 영역 경계에서 웨이트가 불연속으로 끊기지 않도록 전 정점을 확산한다(균일 웨이트 구간은 평균=자기 자신이라 불변).
+        const s = start[i], e = start[i + 1], d = e - s;
+        if (!d) { dst.set(src.subarray(o, o + B), o); continue; }
+        for (let j = 0; j < B; j++) {
+          let sum = 0;
+          for (let p = s; p < e; p++) sum += src[nbr[p] * B + j];
+          dst[o + j] = (1 - alpha) * src[o + j] + alpha * sum / d;
+        }
+      }
+      const sw = src; src = dst; dst = sw;
+    }
+    for (let i = 0; i < n; i++) {
+      if (!region[i]) continue;
+      const o = i * B;
+      let i0 = 0, i1 = 0, i2 = 0, i3 = 0, w0 = 0, w1 = 0, w2 = 0, w3 = 0;
+      for (let j = 0; j < B; j++) {
+        const w = src[o + j]; if (w <= 1e-5) continue;
+        if (w > w0) { w3 = w2; i3 = i2; w2 = w1; i2 = i1; w1 = w0; i1 = i0; w0 = w; i0 = j; }
+        else if (w > w1) { w3 = w2; i3 = i2; w2 = w1; i2 = i1; w1 = w; i1 = j; }
+        else if (w > w2) { w3 = w2; i3 = i2; w2 = w; i2 = j; }
+        else if (w > w3) { w3 = w; i3 = j; }
+      }
+      const tot = w0 + w1 + w2 + w3 || 1;
+      jaA[i * js] = i0; waA[i * ws] = w0 / tot;
+      jaA[i * js + 1] = i1; waA[i * ws + 1] = w1 / tot;
+      jaA[i * js + 2] = i2; waA[i * ws + 2] = w2 / tot;
+      jaA[i * js + 3] = i3; waA[i * ws + 3] = w3 / tot;
+    }
+    ja.needsUpdate = true; wa.needsUpdate = true;
+    g.userData.shoulderSoftened = { iters: iters, alpha: alpha, regionVerts: region.reduce((s, v) => s + v, 0) };
+    window.__showDiag('v11 어깨 웨이트 완화: ' + g.userData.shoulderSoftened.regionVerts + '정점 · ' + iters + '회 확산');
+  }
+  window.__aposeResmoothShoulder = (iters, alpha) => {
+    if (typeof iters === 'number') SHOULDER_SOFT.wIters = iters;
+    if (typeof alpha === 'number') SHOULDER_SOFT.wAlpha = alpha;
+    if (heroRoot) { const g0 = heroRoot.getObjectByProperty('isSkinnedMesh', true); if (g0) { delete g0.geometry.userData.shoulderOrig; delete g0.geometry.userData.shoulderSoftened; } softenShoulderWeights(heroRoot); }
+    return SHOULDER_SOFT;
+  };
+  // v11: 상완·어깨 법선 스무딩 — 저폴리 각진 음영 완화(피부는 무광 유지). 정점 위치·웨이트 불변.
+  function softenArmNormals(root) {
+    let mesh = null;
+    root.traverse((o) => { if (!mesh && o.isSkinnedMesh && o.geometry && o.geometry.attributes.normal && o.geometry.index) mesh = o; });
+    if (!mesh) return;
+    const g = mesh.geometry;
+    if (g.userData.normalsSoftened) return;
+    g.userData.normalsSoftened = true;
+    const adj = _bodyAdjacency(g); if (!adj) return;
+    const na = g.attributes.normal, pa = g.attributes.position;
+    const n = pa.count, start = adj.start, nbr = adj.nbr;
+    root.updateMatrixWorld(true);
+    const bp = {};
+    mesh.skeleton.bones.forEach((b) => { const v = new THREE.Vector3(); b.getWorldPosition(v); bp[b.name.replace(/\./g, '')] = v; });
+    // 팔·어깨 영역(상완·전완·어깨 관절 반경)만
+    const sel = new Uint8Array(n);
+    ['R', 'L'].forEach((S) => {
+      const ua = bp['DEF-upper_arm' + S], fo = bp['DEF-hand' + S];
+      if (!ua || !fo) return;
+      const ax = new THREE.Vector3().subVectors(fo, ua).normalize();
+      const t0 = new THREE.Vector3();
+      for (let i = 0; i < n; i++) {
+        t0.set(pa.getX(i) - ua.x, pa.getY(i) - ua.y, pa.getZ(i) - ua.z);
+        const t = t0.dot(ax);
+        if (t < -0.10 || t > 0.62) continue;
+        const perp = Math.sqrt(Math.max(0, t0.lengthSq() - t * t));
+        if (perp < SHOULDER_SOFT.nRadius) sel[i] = 1;
+      }
+    });
+    let cur = new Float32Array(n * 3), nxt = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { cur[i * 3] = na.getX(i); cur[i * 3 + 1] = na.getY(i); cur[i * 3 + 2] = na.getZ(i); }
+    const iters = SHOULDER_SOFT.nIters, alpha = SHOULDER_SOFT.nAlpha;
+    for (let it = 0; it < iters; it++) {
+      for (let i = 0; i < n; i++) {
+        if (!sel[i]) { nxt[i * 3] = cur[i * 3]; nxt[i * 3 + 1] = cur[i * 3 + 1]; nxt[i * 3 + 2] = cur[i * 3 + 2]; continue; }
+        const s = start[i], e = start[i + 1], d = e - s || 1;
+        let sx = 0, sy = 0, sz = 0;
+        for (let p = s; p < e; p++) { const q = nbr[p] * 3; sx += cur[q]; sy += cur[q + 1]; sz += cur[q + 2]; }
+        let x = (1 - alpha) * cur[i * 3] + alpha * sx / d;
+        let y = (1 - alpha) * cur[i * 3 + 1] + alpha * sy / d;
+        let z = (1 - alpha) * cur[i * 3 + 2] + alpha * sz / d;
+        const l = Math.hypot(x, y, z) || 1;
+        nxt[i * 3] = x / l; nxt[i * 3 + 1] = y / l; nxt[i * 3 + 2] = z / l;
+      }
+      const swp = cur; cur = nxt; nxt = swp;
+    }
+    for (let i = 0; i < n; i++) { na.setXYZ(i, cur[i * 3], cur[i * 3 + 1], cur[i * 3 + 2]); }
+    na.needsUpdate = true;
+  }
+
   function styleHeroMesh(obj, list) {
     if (!obj.isMesh) return;
     obj.castShadow = true;
@@ -586,6 +751,36 @@ window.addEventListener('unhandledrejection', function(e) {
     if (headRoot && headRoot.parent) headRoot.parent.remove(headRoot);
   }
 
+  // v11 (IMG_3612 · "턱밑에 살짝 살색으로 터치업"): warrior-m 머리 메시의 턱·목 이음새(머리 목 메시 가장자리)에서
+  //   어두운 이음선 픽셀만 주변 피부 톤(웜 스킨)으로 부드럽게 덮는다. 밴드 밖(머리카락·눈·입)은 무변경.
+  //   머리 정점 로컬 → 정지 월드: wy = 0.300*ly + 1.645, wz = 0.017 - 0.300*lz (HEAD_ALIGN·Ry180°).
+  function applyHeadSeamTouchup(m) {
+    if (!m || m.userData.seamTouch) return;
+    m.userData.seamTouch = true;
+    m.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vHeadLocal;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHeadLocal = position;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vHeadLocal;')
+        .replace('#include <map_fragment>', [
+          '#include <map_fragment>',
+          '{',
+          '  float wy = 0.300 * vHeadLocal.y + 1.645;',
+          '  float wz = 0.017 - 0.300 * vHeadLocal.z;',
+          '  float zoneY = smoothstep(1.492, 1.512, wy) * (1.0 - smoothstep(1.566, 1.600, wy));',
+          '  float zoneZ = smoothstep(-0.075, -0.030, wz);',
+          '  float luma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));',
+          '  float dark = smoothstep(0.30, 0.10, luma);',
+          '  float k = zoneY * zoneZ * dark * 0.62;',
+          '  vec3 warmSkin = vec3(0.70, 0.46, 0.29);',
+          '  diffuseColor.rgb = mix(diffuseColor.rgb, warmSkin, k);',
+          '}'
+        ].join('\n'));
+    };
+    m.needsUpdate = true;
+  }
+
   function attachHead() {
     if (!headGltf || !heroRoot) return;
     let bone = null;
@@ -607,6 +802,7 @@ window.addEventListener('unhandledrejection', function(e) {
         m.roughness = 0.94;   // v6: 얼굴·피부 매트(광택/하이라이트 번짐 제거)
         m.metalness = 0.0;
         m.envMapIntensity = 0.3;
+        applyHeadSeamTouchup(m);   // v11: 턱밑 이음새 어두운 선 살색 터치업
         m.needsUpdate = true;
       });
     });
@@ -641,8 +837,15 @@ window.addEventListener('unhandledrejection', function(e) {
   }
 
   const DEFAULT_CLIP = 'Mx_Idle';
-  const ONCE_CLIPS = new Set(['Sword_Attack', 'Roll', 'Hit_Chest', 'Death01', 'Interact', 'Mx_Slash_Down', 'Mx_Slash_Cross', 'Mx_Impact']);
+  const ONCE_CLIPS = new Set(['Sword_Attack', 'Roll', 'Hit_Chest', 'Death01', 'Interact',
+    'Mx_Slash_Down', 'Mx_Slash_Cross', 'Mx_Impact',
+    // v11: Mixamo 17종 풀팩 — 나머지 10클립
+    'Mx_Slash_Power', 'Mx_Slash_Combo', 'Mx_Attack_High', 'Mx_Attack_Low', 'Mx_Cast_Spell',
+    'Mx_Death_Back', 'Mx_Block_Enter', 'Mx_Block_Exit', 'Mx_Impact_Blocked', 'Mx_Impact_Head']);
   const LOOP_CLIPS = new Set(['Mx_Idle', 'Mx_Walk', 'Mx_Run', 'Mx_Block_Idle']);
+  // v11: 원샷 종료 후 이동할 클립 (지정 없으면 기본 Mx_Idle 로 복귀, 사망은 최종 포즈 유지)
+  const ONCE_END_CLIP = { Mx_Block_Enter: 'Mx_Block_Idle', Mx_Block_Exit: 'Mx_Idle' };
+  const ONCE_HOLD_CLIPS = new Set(['Death01', 'Mx_Death_Back']);
   function isOnceClip(name) {
     if (LOOP_CLIPS.has(name)) return false;
     if (ONCE_CLIPS.has(name)) return true;
@@ -814,7 +1017,7 @@ window.addEventListener('unhandledrejection', function(e) {
         if (obj.isMesh) {
           meshCount++;
           styleHeroMesh(obj, heroMeshes);
-          { const _sm = Array.isArray(obj.material) ? obj.material : [obj.material]; _sm.forEach((m) => { if (!m) return; m.roughness = Math.max(m.roughness === undefined ? 0.5 : m.roughness, 0.90); m.metalness = 0.0; m.envMapIntensity = 0.3; m.needsUpdate = true; }); }   // v6: 몸통 피부·런닝 매트
+          { const _sm = Array.isArray(obj.material) ? obj.material : [obj.material]; _sm.forEach((m) => { if (!m) return; m.roughness = Math.max(m.roughness === undefined ? 0.5 : m.roughness, 0.92); m.metalness = 0.0; m.envMapIntensity = 0.3; m.needsUpdate = true; }); }   // v11: 몸통 피부 무광(0.92)·금속 0 유지
           const g = obj.geometry;
           if (g && g.attributes && g.attributes.position) verts += g.attributes.position.count;
           if (g && g.index) tris += g.index.count / 3;
@@ -835,6 +1038,9 @@ window.addEventListener('unhandledrejection', function(e) {
         if (!restBoneWorld && o.isBone && o.name === 'DEF-head') restBoneWorld = o.matrixWorld.clone();
       });
       taperBodyNeck(heroRoot);   // v8: 목-승모근 접합부 슬림(1회만, 정점 위치만)
+      // v11: 어깨 웨이트 라플라시안 확산은 겨드랑이 피부를 더 찢어(2026-12-25 검수) OFF — 기본 웨이트 유지
+      //      (softenShoulderWeights 는 진단용으로만 남겨 두고 window.__aposeResmoothShoulder 로 호출)
+      softenArmNormals(heroRoot);        // v11: 상완·어깨 법선 스무딩 (저폴리 각진 음영 완화)
       lastAnimsCount = anims.length;
       if (mixamoData) buildMixamoClips();   // v10: 요약 문구·믹서 등록 전에 Mixamo 리타게팅 클립부터 생성
       subInfo.textContent = 'SF3D ' + (Math.round(tris / 100) / 10) + 'k tris · ' + skelBones + '관절 · ' + (anims.length + mixamoClips.length) + '모션(Mixamo ' + mixamoClips.length + ') · ' + def.label + ' · 머리 소켓 DEF-head · 기사 풀세트 · WebGL 풀 GPU';
@@ -850,7 +1056,7 @@ window.addEventListener('unhandledrejection', function(e) {
       mixamoClips.forEach((c) => clips.set(c.name, c));
       mixer.addEventListener('finished', (ev) => {
         const nm = ev.action && ev.action.getClip ? ev.action.getClip().name : '';
-        if (nm && nm !== 'Death01' && !restMode) playClip(DEFAULT_CLIP, false);
+        if (nm && !ONCE_HOLD_CLIPS.has(nm) && !restMode) playClip(ONCE_END_CLIP[nm] || DEFAULT_CLIP, false);
       });
       buildSheet(Array.from(clips.values()));
       window.__showDiag('7) 애니메이션 믹서 준비 완료 (' + clips.size + ' 클립 · Mixamo ' + mixamoClips.length + ')');
@@ -1007,14 +1213,16 @@ window.addEventListener('unhandledrejection', function(e) {
     bone: 'DEF-hand.R', socket: [0.0021, 0.3820, 0.0296], scale: 1.06, pos: [0.010, 0.100, 0.012],
     cols: [[0, -1, 0], [0, 0, 1], [-1, 0, 0]], twist: 0,
   };
-  // ---- 2) 카이트 방패 소켓 (DEF-forearm.L) — v8: 전완 밀착(스트랩) 마운트 ----
+  // ---- 2) 카이트 방패 소켓 (DEF-forearm.L) — v11: 전완 밀착(스트랩) + 전완 테이퍼 기울기 보정 ----
   // weapon_metrics.json: shield socketOffset_applyToMesh [0, 0, 0.0064] → 뒷면 중심이 원점, -Z = 등불 문장 정면
   // forearm.L 로컬: -X = 팔 바깥쪽(outer), +Y = 손 방향, +Z = 앞쪽
   //   방패 +Y(상단) → forearm -Y(팔꿈치 쪽) = 팔뚝을 따라 세로로 세워지고, 방패 -Z(문장 정면) → forearm -X(바깥), 방패 +X(폭) → forearm +Z(앞)
-  // pos: x = 전완 축에서 방패 뒷면까지의 거리(밀착값 — 팔뚝 피부 반지름 + 0~1cm), y = 팔꿈치→손 방향 위치, z = 앞뒤 오프셋
+  // v11 (IMG_3612): v10 마운트는 방패 안쪽 면이 전완 축과 나란해 손목 쪽에서 2~5cm 뜸 →
+  //   전완 근육 테이퍼(팔꿈치 8.7cm → 손목 5.0cm)를 따라 preRotZ -11.4° 기울이고 x를 +1.5cm 밀어
+  //   안쪽 면이 전완 피부에 2~8mm 간극으로 나란히 밀착되게 조정(관통 0 기준으로 검증).
   const SHIELD_MOUNT = {
-    bone: 'DEF-forearm.L', socket: [0, 0, 0.0064], scale: 0.76, pos: [-0.090, 0.170, -0.012],
-    cols: [[0, 0, 1], [0, -1, 0], [1, 0, 0]], twist: 0,
+    bone: 'DEF-forearm.L', socket: [0, 0, 0.0064], scale: 0.76, pos: [-0.0750, 0.170, -0.012],
+    cols: [[0, 0, 1], [0, -1, 0], [1, 0, 0]], twist: 0, preRotZ: -11.4 * Math.PI / 180,
   };
 
   function makeStudioEnv() {
@@ -1047,6 +1255,7 @@ window.addEventListener('unhandledrejection', function(e) {
       new THREE.Vector3(mount.cols[1][0], mount.cols[1][1], mount.cols[1][2]),
       new THREE.Vector3(mount.cols[2][0], mount.cols[2][1], mount.cols[2][2]));
     if (mount.twist) R.premultiply(new THREE.Matrix4().makeRotationY(mount.twist));
+    if (mount.preRotZ) R.premultiply(new THREE.Matrix4().makeRotationZ(mount.preRotZ));   // v11: 방패—전완 테이퍼 맞춤 기울기(전완 로컬 Z축)
     const S = mount.scale;
     root.matrix.compose(
       new THREE.Vector3(mount.pos[0], mount.pos[1], mount.pos[2]),
@@ -1251,7 +1460,9 @@ window.addEventListener('unhandledrejection', function(e) {
       else if (nm === 'Mx_Run' || nm === 'Sprint_Loop') { speedTarget = 1.00; gaitP = 0.022; gaitS = 0.028; rippleTarget = 0.055; }   // v10: Mixamo 질주 — 망토 ~42° 어깨 밀착
       else if (nm === 'Jog_Fwd_Loop') { speedTarget = 0.72; gaitP = 0.026; gaitS = 0.030; rippleTarget = 0.034; }
       else if (nm === 'Mx_Slash_Down' || nm === 'Mx_Slash_Cross' || nm === 'Sword_Attack') { speedTarget = 0.34; rippleTarget = 0.022; }
-      else if (nm === 'Mx_Impact' || nm === 'Mx_Block_Idle') { speedTarget = 0.20; rippleTarget = 0.010; }
+      else if (nm === 'Mx_Slash_Power' || nm === 'Mx_Slash_Combo' || nm === 'Mx_Attack_High' || nm === 'Mx_Attack_Low') { speedTarget = 0.44; rippleTarget = 0.030; }   // v11: 강공격·연속 베기 — 망토 ~18°
+      else if (nm === 'Mx_Impact' || nm === 'Mx_Block_Idle' || nm === 'Mx_Impact_Blocked' || nm === 'Mx_Impact_Head' || nm === 'Mx_Cast_Spell' || nm === 'Mx_Block_Enter' || nm === 'Mx_Block_Exit') { speedTarget = 0.20; rippleTarget = 0.010; }
+      else if (nm === 'Mx_Death_Back') { speedTarget = 0.16; rippleTarget = 0.008; }   // v11: 뒤로 사망 — 망토 정지에 가깝게
     }
     capeSim.speed += (speedTarget - capeSim.speed) * Math.min(1, dt * 5.0);
     capeSim.ripple += (rippleTarget - capeSim.ripple) * Math.min(1, dt * 4.0);
@@ -1351,53 +1562,103 @@ window.addEventListener('unhandledrejection', function(e) {
     const wScale = halfTop / topHalf;
     const lastChain = CAPE_CHAIN.length - 1;
 
-    // 1) 행별 등 기준점·법선·필요 오프셋(프로브 실측으로 몸통이 굽어도 뚫지 않게)
+    // 1) v11: 중력 드레이프 행 기준점 — 상단 앵커(윗등)에서 아래로 내려가며 방향이 척추 접선 → 중력(시뮬 방향 d)으로 전환.
+    //    몸을 크게 숙여도 망토가 등 위로 부풀어 뒤집히지 않고 아래로 처진다.
+    //    몸 관통 방지: 등 법선 B 방향으로 척추 체인(골반 아래는 수직 연장)에서 최소 req 이상 떨어뜨린다 + 프로브 실측.
+    const segLen = len / (rows - 1);
+    const chainN = CAPE_CHAIN.length;
+    const chainT = [];
+    for (let i = 0; i < chainN; i++) {
+      const tv = new THREE.Vector3();
+      if (i < chainN - 1) tv.subVectors(_ccP[i + 1], _ccP[i]); else tv.set(0, -1, 0);
+      if (tv.lengthSq() < 1e-8) tv.set(0, -1, 0);
+      chainT.push(tv.normalize());
+    }
+    // 체인 + 골반 아래 수직 연장 가상점
+    const chainExt = new THREE.Vector3(_ccP[chainN - 1].x, _ccP[chainN - 1].y - len, _ccP[chainN - 1].z);
+    const chainTangentAt = (hRest) => {
+      if (hRest >= CAPE_CHAIN[0][0]) return chainT[0].clone();
+      for (let i = 0; i < chainN - 1; i++) {
+        const y0 = CAPE_CHAIN[i][0], y1 = CAPE_CHAIN[i + 1][0];
+        if (hRest <= y0 && hRest >= y1) {
+          const t = (y0 - hRest) / (y0 - y1);
+          const out = chainT[i].clone().lerp(chainT[i + 1], t);
+          if (out.lengthSq() < 1e-8) out.set(0, -1, 0);
+          return out.normalize();
+        }
+      }
+      return new THREE.Vector3(0, -1, 0);
+    };
+    const chainBackAt = (hRest, out) => {
+      if (hRest >= CAPE_CHAIN[0][0]) return out.copy(_ccB[0]);
+      for (let i = 0; i < chainN - 1; i++) {
+        const y0 = CAPE_CHAIN[i][0], y1 = CAPE_CHAIN[i + 1][0];
+        if (hRest <= y0 && hRest >= y1) {
+          const t = (y0 - hRest) / (y0 - y1);
+          return out.copy(_ccB[i]).lerp(_ccB[i + 1], t).normalize();
+        }
+      }
+      return out.copy(_ccB[chainN - 1]);
+    };
+    const _drQ = new THREE.Vector3(), _drSeg = new THREE.Vector3(), _drDir = new THREE.Vector3(), _drRad = new THREE.Vector3();
+    const closestOnChain = (pt) => {
+      let best = 1e9;
+      for (let i = 0; i <= chainN - 1; i++) {
+        const a = _ccP[Math.min(i, chainN - 1)], b = (i < chainN - 1) ? _ccP[i + 1] : chainExt;
+        _drSeg.subVectors(b, a);
+        const ll = _drSeg.lengthSq() || 1e-9;
+        let t = ((pt.x - a.x) * _drSeg.x + (pt.y - a.y) * _drSeg.y + (pt.z - a.z) * _drSeg.z) / ll;
+        t = Math.max(0, Math.min(1, t));
+        const qx = a.x + _drSeg.x * t, qy = a.y + _drSeg.y * t, qz = a.z + _drSeg.z * t;
+        const d2 = (pt.x - qx) * (pt.x - qx) + (pt.y - qy) * (pt.y - qy) + (pt.z - qz) * (pt.z - qz);
+        if (d2 < best) { best = d2; _drQ.set(qx, qy, qz); }
+      }
+      return Math.sqrt(best);
+    };
+    const sm01 = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+    const _drPrev = new THREE.Vector3();
+    const _drB0 = _ccB[0].clone();
     for (let r = 0; r < rows; r++) {
       const v = r / (rows - 1);
-      const hRest = CAPE.restTopY - v * len;   // rest 기준 행 높이
+      const hRest = CAPE.restTopY - v * len;
       const row = _capeRows[r];
-      if (hRest >= CAPE_CHAIN[0][0]) {
-        row.P.copy(_ccP[0]); row.B.copy(_ccB[0]);
-      } else if (hRest >= CAPE_CHAIN[lastChain][0]) {
-        let i = 0;
-        while (i < lastChain - 1 && hRest < CAPE_CHAIN[i + 1][0]) i++;
-        const y0 = CAPE_CHAIN[i][0], y1 = CAPE_CHAIN[i + 1][0];
-        const t = (y0 - hRest) / (y0 - y1);
-        row.P.copy(_ccP[i]).lerp(_ccP[i + 1], t);
-        row.B.copy(_ccB[i]).lerp(_ccB[i + 1], t).normalize();
-      } else {
-        const dh = CAPE_CHAIN[lastChain][0] - hRest;   // 골반 아래는 중력 수직 낙하
-        row.P.copy(_ccP[lastChain]); row.P.y -= dh;
-        row.B.copy(_ccB[lastChain]);
-      }
       row.halfW = (topHalf + (botHalf - topHalf) * Math.pow(v, 1.25)) * wScale;
-      let off = 0.012 + 0.050 * Math.pow(v, 1.30);    // 등에서 서서히 떨어져 내리는 여유
-      // v8: 상단(0~2행)도 등·어깨 피부를 실측해 밀착 앙커 — 상단 테두리가 등에서 뜨지 않는다
-      const topRow = r <= 2;
+      const req = 0.014 + 0.048 * Math.pow(v, 1.30);     // 등 표면에서 서서히 떨어져 내리는 여유
+      if (r === 0) {
+        _drPrev.copy(_ccP[0]).addScaledVector(_drB0, req);
+        row.P.copy(_drPrev); row.B.copy(_drB0); row.off = 0;
+        continue;
+      }
+      chainBackAt(hRest, _drRad);   // B = 이 높이의 등 법선(골반 아래는 마지막 체인 법선)
+      const w = sm01((v - 0.03) / 0.20);   // 상단 3~23% 구간에서 척추 접선 → 중력으로 전환
+      _drDir.copy(chainTangentAt(hRest)).multiplyScalar(1 - w).addScaledVector(d, w);
+      if (_drDir.lengthSq() < 1e-8) _drDir.copy(d);
+      _drDir.normalize();
+      row.P.copy(_drPrev).addScaledVector(_drDir, segLen);
+      // 2) 등 법선 B 방향으로 최소 req 확보 (척추 체인 + 골반 아래 수직 연장 기준)
+      closestOnChain(row.P);
+      const sB = (row.P.x - _drQ.x) * _drRad.x + (row.P.y - _drQ.y) * _drRad.y + (row.P.z - _drQ.z) * _drRad.z;
+      if (sB < req) row.P.addScaledVector(_drRad, req - sB);
+      // 3) 실측 프로브(현재 포즈 몸통 표면) — 이 행 단면(월드) 주변만 보고 바깥으로 더 밀어낸다
       if (probesOK) {
         const pp = _probePos;
-        let maxD = -1e9;
-        const lo = hRest - (topRow ? 0.050 : 0.040), hi = hRest + (topRow ? 0.070 : 0.060);
+        let maxProj = -1e9;
         for (let pi = 0; pi < capeProbes.length; pi++) {
-          const pr = capeProbes[pi];
-          if (pr.y < lo || pr.y > hi) continue;
-          const dx = pp[pi * 3] - row.P.x, dy = pp[pi * 3 + 1] - row.P.y, dz = pp[pi * 3 + 2] - row.P.z;
-          if (Math.abs(dx * e.x + dy * e.y + dz * e.z) > row.halfW + 0.07) continue;
-          const dd = dx * row.B.x + dy * row.B.y + dz * row.B.z;
-          if (dd > maxD) maxD = dd;
+          const dxp = pp[pi * 3] - row.P.x, dyp = pp[pi * 3 + 1] - row.P.y, dzp = pp[pi * 3 + 2] - row.P.z;
+          if (Math.abs(dxp * _drDir.x + dyp * _drDir.y + dzp * _drDir.z) > 0.065) continue;
+          if (Math.abs(dxp * e.x + dyp * e.y + dzp * e.z) > row.halfW + 0.08) continue;
+          const dd = dxp * _drRad.x + dyp * _drRad.y + dzp * _drRad.z;
+          if (dd > maxProj) maxProj = dd;
         }
-        if (maxD > -1e8) {
-          const margin = r === 0 ? 0.005 : (r === 1 ? 0.008 : (r === 2 ? 0.013 : 0.024));
-          const cap = topRow ? 0.060 : 0.105;
-          off = Math.max(off, Math.min(cap, maxD + margin));
+        if (maxProj > 0) {
+          const margin = r <= 2 ? 0.006 : 0.014;
+          const cap = r <= 2 ? 0.055 : 0.14;
+          row.P.addScaledVector(_drRad, Math.min(cap, maxProj + margin));
         }
       }
-      row.off = off;
-    }
-    // 완만한 보정(이웃 행과 평균) — 상단 3행은 앙커라 이웃 평균으로 밀려나지 않게 고정
-    for (let r = 3; r < rows; r++) {
-      const a = _capeRows[Math.max(0, r - 1)].off, c = _capeRows[Math.min(rows - 1, r + 1)].off;
-      _capeRows[r].off = Math.max(_capeRows[r].off, 0.5 * (a + c));
+      if (row.P.y < 0.02) row.P.y = 0.02;   // 바닥 클램프
+      row.B.copy(_drRad); row.off = 0;
+      _drPrev.copy(row.P);
     }
 
     // 2) 정점 생성
@@ -1408,7 +1669,6 @@ window.addEventListener('unhandledrejection', function(e) {
       const halfW = row.halfW;
       const zOff = row.off;
       const topLift = 0.018 * (1 - v) * (1 - v);
-      const sw = v * len;
       for (let c = 0; c < cols; c++) {
         const u = (c / (cols - 1)) * 2 - 1;
         const fold = (0.010 + 0.012 * v) * (0.55 * Math.sin(u * Math.PI * 2.1 + 0.7) + 0.30 * Math.sin(u * Math.PI * 3.7 + 2.1)) * (0.25 + 0.75 * v);
@@ -1420,9 +1680,10 @@ window.addEventListener('unhandledrejection', function(e) {
         const rPh = capeSim.t * (4.6 + 4.6 * capeSim.speed);
         const billow = rA * (0.55 + 0.45 * Math.sin(v * 5.4 - rPh + u * 0.9)) * Math.pow(v, 1.45);
         const sideW = rA * 0.35 * Math.sin(v * 4.2 - rPh * 0.8 + 1.7 + u * 1.6) * Math.pow(v, 1.6);
-        const px = rowP.x + e.x * u * halfW + rowB.x * off + swX * sw + rowB.x * billow + e.x * sideW;
-        const py = rowP.y + e.y * u * halfW + rowB.y * off + swY * sw + topLift * (1 - u * u) + rowB.y * billow + 0.30 * billow;
-        const pz = rowP.z + e.z * u * halfW + rowB.z * off + swZ * sw + rowB.z * billow + e.z * sideW;
+        let px = rowP.x + e.x * u * halfW + rowB.x * off + rowB.x * billow + e.x * sideW;
+        let py = rowP.y + e.y * u * halfW + rowB.y * off + topLift * (1 - u * u) + rowB.y * billow + 0.30 * billow;
+        let pz = rowP.z + e.z * u * halfW + rowB.z * off + rowB.z * billow + e.z * sideW;
+        if (py < 0.014) py = 0.014;   // v11: 바닥 클램프 — 깊은 숙임에서 망토가 바닥을 뚫지 않게
         const i3 = (r * cols + c) * 3;
         out[i3] = px; out[i3 + 1] = py; out[i3 + 2] = pz;
         inn[i3] = px - rowB.x * thick; inn[i3 + 1] = py - rowB.y * thick; inn[i3 + 2] = pz - rowB.z * thick;
@@ -1588,6 +1849,27 @@ window.addEventListener('unhandledrejection', function(e) {
     return { R: +( (Math.atan2(Math.sin(axialTwistY(fore.quaternion) - armTwist.R.restTwist), Math.cos(axialTwistY(fore.quaternion) - armTwist.R.restTwist)) * 180 / Math.PI).toFixed(1)) };
   };
 
+  // v11: QA — bone world positions/quaternions for closeup framing and diagnostics
+  window.__aposeBoneInfo = (names) => {
+    const out = {};
+    const list = names && names.length ? names : ['DEF-root', 'DEF-hips', 'DEF-spine.001', 'DEF-spine.002', 'DEF-spine.003', 'DEF-neck', 'DEF-head',
+      'DEF-shoulder.L', 'DEF-upper_arm.L', 'DEF-forearm.L', 'DEF-hand.L', 'DEF-shoulder.R', 'DEF-upper_arm.R', 'DEF-forearm.R', 'DEF-hand.R',
+      'DEF-thigh.L', 'DEF-shin.L', 'DEF-foot.L', 'DEF-toe.L', 'DEF-thigh.R', 'DEF-shin.R', 'DEF-foot.R', 'DEF-toe.R'];
+    list.forEach((n) => {
+      const b = findHeroBone(n); if (!b) { out[n] = null; return; }
+      b.updateWorldMatrix(true, false);
+      const p = new THREE.Vector3(); b.getWorldPosition(p);
+      const q = new THREE.Quaternion(); b.getWorldQuaternion(q);
+      out[n] = { p: p.toArray().map((v) => +v.toFixed(4)), q: q.toArray().map((v) => +v.toFixed(5)) };
+    });
+    return out;
+  };
+  // v11: QA — hide body/head independently for neck seam diagnosis
+  window.__aposeVis = (o) => {
+    if (o && typeof o.body === 'boolean') heroMeshes.forEach((m) => { m.visible = o.body; });
+    if (o && typeof o.head === 'boolean') { if (headRoot) headRoot.visible = o.head; headVisible = o.head; }
+    return { body: heroMeshes.length ? heroMeshes[0].visible : null, head: headRoot ? headRoot.visible : null };
+  };
   window.__aposeSetGear = (patch) => {
     if (patch && typeof patch === 'object') {
       if (typeof patch.master === 'boolean') gearOn.master = patch.master;
@@ -1972,17 +2254,26 @@ window.addEventListener('unhandledrejection', function(e) {
     head: !!headRoot, headVisible: headVisible, neckZoom: neckZoom,
   });
 
-  // ---- 6) v10: Mixamo 'Sword And Shield' 모션캡처 리타게팅 클립 (30fps, 7종) ----
-  // work/mixamo-sword-shield/*.fbx (mixamorig:* 65본) → retarget.py (월드-델타 + 휴지 방향 정렬: A포즈↔T포즈 보정,
-  //   Hips 이동은 다리 길이 비율로 스케일 · 지면 접지 보정 · 베기/대각 베기는 전방 Z 이동 제거 In Place)
-  //   → knight-mixamo-retarget.json (DEF-* 52본 로컬 쿼터니언 + DEF-hips 위치, 30fps). 생성 스크립트: assets/anim/mixamo/retarget.py · 원본 FBX: work/mixamo-sword-shield/.
-  const MIXAMO_URL = './assets/anim/mixamo/knight-mixamo-retarget.json?v=10';
+  // ---- 6) v11: Mixamo 'Sword And Shield' 모션캡처 리타게팅 클립 (30fps, 17종 풀팩) ----
+  // work/mixamo-sword-shield/*.fbx (mixamorig:* 65본) → retarget.py (월드-델타 + 해부학적 휴지 프레임 정렬: A포즈↔T포즈 보정,
+  //   Hips 이동은 다리 길이 비율로 스케일 · 지면 접지 보정 · 공격/방어 전환/사망은 수평 이동 잠금 In Place)
+  //   → knight-mixamo-retarget.json (DEF-* 52본 로컬 쿼터니언 + DEF-hips 위치, 30fps · int16 base64 양자화). 생성 스크립트: assets/anim/mixamo/retarget.py · 원본 FBX: work/mixamo-sword-shield/.
+  const MIXAMO_URL = './assets/anim/mixamo/knight-mixamo-retarget.json?v=11';
   let mixamoData = null;
   let mixamoClips = [];
   let lastAnimsCount = 46;
+  // v11: JSON 양자화 — int16 리틀엔디언 → base64 (쿼터니언 ×qScale, hips 위치 ×posScale). v10 이전 배열 형식도 그대로 읽는다.
+  function _decI16(b64, scale) {
+    const bin = atob(b64); const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const i16 = new Int16Array(u8.buffer); const out = new Float32Array(i16.length);
+    for (let i = 0; i < i16.length; i++) out[i] = i16[i] / scale;
+    return out;
+  }
   function buildMixamoClips() {
     if (mixamoClips.length || !mixamoData || !heroRoot) return false;
     const out = [];
+    const qScale = mixamoData.qScale || 32767, posScale = mixamoData.posScale || 20000;
     Object.keys(mixamoData.clips).forEach((key) => {
       const c = mixamoData.clips[key];
       const n = c.frames;
@@ -1992,12 +2283,16 @@ window.addEventListener('unhandledrejection', function(e) {
       c.bones.forEach((t) => {
         const bone = findHeroBone(t.bone);
         if (!bone) { window.__showDiag('Mixamo 본 매핑 없음: ' + t.bone, true); return; }
-        tracks.push(new THREE.QuaternionKeyframeTrack(bone.name + '.quaternion', times, new Float32Array(t.q)));
+        const qarr = (typeof t.q === 'string') ? _decI16(t.q, qScale) : new Float32Array(t.q);
+        tracks.push(new THREE.QuaternionKeyframeTrack(bone.name + '.quaternion', times, qarr));
       });
       const hips = findHeroBone('DEF-hips');
       if (hips && c.hips && c.hips.length) {
-        const pv = new Float32Array(n * 3);
-        for (let i = 0; i < n; i++) { pv[i * 3] = c.hips[i][0]; pv[i * 3 + 1] = c.hips[i][1]; pv[i * 3 + 2] = c.hips[i][2]; }
+        const pv = (typeof c.hips === 'string') ? _decI16(c.hips, posScale) : (() => {
+          const v = new Float32Array(n * 3);
+          for (let i = 0; i < n; i++) { v[i * 3] = c.hips[i][0]; v[i * 3 + 1] = c.hips[i][1]; v[i * 3 + 2] = c.hips[i][2]; }
+          return v;
+        })();
         tracks.push(new THREE.VectorKeyframeTrack(hips.name + '.position', times, pv));
       }
       const clip = new THREE.AnimationClip(c.name, c.duration, tracks);
