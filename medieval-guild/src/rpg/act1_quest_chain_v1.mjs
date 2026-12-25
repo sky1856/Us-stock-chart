@@ -1,19 +1,37 @@
 // act1_quest_chain_v1.mjs
 // 1막 오프닝 퀘스트 체인 순수 로직. DOM/I/O/난수/시계 읽기 없음.
-// 체인: 오두막 상자 열기 → 유품 획득 → 마을 진출 → 소탕 0/5 → 대장간 연마 준비 → 완료
+// 체인: 오두막 상자 열기 → 직업별 유품 수령 → 마을 진출 → 소탕 0/5
+//       → 대장간 연마 준비(prepareForgePolish) → 완료
 //
-// 계약:
+// #741 보완 계약 (v1.1.0, state version 2):
+// - prepareForgePolish ≠ forgeUpgradeReady:
+//   prepareForgePolish는 퀘스트 단계 "연마 준비" 완료일 뿐이다. 레벨/재료를
+//   요구하지도 소비하지도 않으며, 업그레이드 가능을 뜻하지 않는다.
+//   실제 업그레이드 가능 여부는 별도 순수 판정 forgeUpgradeReady()가
+//   (연마 준비 완료 AND 레벨>=12 AND 요구 재료 충족)일 때만 true다.
+//   요구 재료 수량은 본편 경제 확정값이 아니므로 호출자가 requiredMaterials로
+//   넘긴다(이 모듈이 수량을 발명하지 않는다).
+// - 공통 eventId: 모든 이벤트가 eventId를 필수로 가진다. 수락된 eventId는
+//   종류를 가리지 않고 재전송 시 duplicate로 중복 제거된다.
+//   거부(prerequisite/invalid)된 이벤트는 eventId를 소비하지 않으므로
+//   같은 eventId로 나중에 재시도할 수 있다. 이미 완료한 단계의 재전송
+//   (의미상 중복)도 eventId를 소비하지 않는다.
+// - mutable input 비변이: 입력 state/event/context(재료 맵 포함)를 mutate하지
+//   않고, 필드를 한 번만 읽어 스냅샷을 뜬다(getter가 값을 바꿔도 일관성 유지).
+//   반환 state는 거부/중복 시에도 입력과 별개의 deep-frozen 복사본이다.
+// - 직업별 유품: 상태 생성 시 jobId를 확정하고 유품ID는 heirloom_<jobId>로
+//   직업마다 다르다. 수령 시 수령영수증(heirloomReceipt)이 상태에 기록되어
+//   중복 재전송 시에도 원래 영수증이 그대로 유지된다(재지급 없음).
+//   직업 로스터는 본편 확정 전이라 allowlist를 발명하지 않고 jobId 패턴만
+//   검증한다.
 // - fail-closed: 공개 함수는 throw하지 않는다. 잘못된 입력/순서 위반은
-//   { ok:false, code, state } 로 반환하고 state는 입력과 동일한(변경 없는) 상태다.
-//   단, 상태 자체가 무효면 state:null.
-// - 멱등: 이미 완료한 단계의 이벤트 재전송은 ok:true, changed:false,
-//   duplicate:true, effects:[] 이며 유품 등 보상을 다시 지급하지 않는다.
-//   소탕 처치는 eventId로 중복 제거한다(같은 eventId 재전송은 카운트 안 함).
+//   { ok:false, code, state } 로 반환한다. 상태 자체가 무효면 state:null.
 // - 역행금지: 선행 단계 미완료 상태의 후행 이벤트는 거부하고 상태를 바꾸지
 //   않는다. 완료된 단계는 어떤 이벤트로도 되돌아가지 않는다.
-// - 입력 불변: 입력 state/event를 mutate하지 않고, 반환 state는 deep-frozen.
 // - JSON 라운드트립: serializeState/deserializeState. 역직렬화는 단계 간
-//   모순(예: 유품 없이 마을 진출, 소탕 미완인데 연마 준비)을 거부한다.
+//   모순, 영수증/직업 불일치, eventId 수 불일치를 거부한다.
+//   state version 1(영수증/jobId 없음)은 본편 미배선 상태라 마이그레이션 없이
+//   거부한다(없는 영수증을 지어내지 않는다).
 // - 본편 배선·실기기 검증은 이 모듈 범위 밖(module-qa-only).
 
 function deepFreeze(value) {
@@ -26,14 +44,14 @@ function deepFreeze(value) {
 
 export const BLOCK_META = deepFreeze({
   id: 'act1_quest_chain_v1',
-  version: '1.0.0',
+  version: '1.1.0',
   name: '1막 오프닝 퀘스트 체인',
   deterministic: true,
   verification: { module: 'module-qa-only', integration: 'not-verified', device: 'not-verified' },
 });
 
 export const SWEEP_TARGET = 5;
-export const HEIRLOOM_ITEM_ID = 'heirloom';
+export const FORGE_UPGRADE_MIN_LEVEL = 12;
 
 export const STEPS = deepFreeze([
   { id: 'cabin_chest', titleKo: '오두막 상자 열기', objectiveKo: '오두막의 상자를 열어 유품을 챙겨라.' },
@@ -48,10 +66,24 @@ const EVENT_TYPES = deepFreeze([
   'open_cabin_chest', 'enter_village', 'sweep_defeat', 'prepare_forge_polish',
 ]);
 const EVENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+const JOB_ID_PATTERN = /^[a-z][a-z0-9_]{1,31}$/;
+const MATERIAL_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const STATE_KEYS = [
-  'version', 'stage', 'heirloomObtained', 'villageEntered',
-  'sweepCount', 'forgePolishReady', 'processedSweepEventIds',
+  'version', 'jobId', 'stage', 'heirloomObtained', 'heirloomReceipt',
+  'villageEntered', 'sweepCount', 'forgePolishPrepared', 'processedEventIds',
 ];
+const RECEIPT_KEYS = ['receiptId', 'itemId', 'jobId', 'eventId'];
+const MAX_PROCESSED_EVENT_IDS = 1 + 1 + SWEEP_TARGET + 1; // 상자+마을+소탕+연마준비
+
+export function isValidJobId(jobId) {
+  return typeof jobId === 'string' && JOB_ID_PATTERN.test(jobId);
+}
+export function heirloomItemIdForJob(jobId) {
+  return isValidJobId(jobId) ? `heirloom_${jobId}` : null;
+}
+function receiptIdForEvent(eventId) {
+  return `heirloom_receipt_${eventId}`;
+}
 
 function isPlainObject(v) {
   if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
@@ -63,13 +95,45 @@ function exactKeys(obj, allowed) {
   return keys.length === allowed.length && keys.every((k) => allowed.includes(k));
 }
 
+// mutable 입력을 한 번만 읽어 내부 스냅샷으로 복사한다. 이후 검증/반환은
+// 전부 스냅샷 기준이라 입력 getter/후속 mutate가 결과를 바꾸지 못한다.
+function snapshotState(raw) {
+  if (!isPlainObject(raw) || !exactKeys(raw, STATE_KEYS)) return null;
+  const snap = {};
+  for (const k of STATE_KEYS) snap[k] = raw[k]; // 각 필드 1회 읽기
+  if (Array.isArray(snap.processedEventIds)) snap.processedEventIds = [...snap.processedEventIds];
+  if (isPlainObject(snap.heirloomReceipt)) {
+    const r = snap.heirloomReceipt;
+    const receipt = {};
+    for (const k of Object.keys(r)) receipt[k] = r[k];
+    snap.heirloomReceipt = receipt;
+  }
+  return snap;
+}
+function snapshotEvent(raw) {
+  if (!isPlainObject(raw) || !exactKeys(raw, ['type', 'eventId'])) return null;
+  return { type: raw.type, eventId: raw.eventId };
+}
+function snapshotMaterials(raw) {
+  if (!isPlainObject(raw)) return null;
+  const entries = Object.entries(raw); // 1회 읽기
+  if (entries.length > 32) return null;
+  const out = {};
+  for (const [k, v] of entries) {
+    if (!MATERIAL_ID_PATTERN.test(k)) return null;
+    if (!Number.isInteger(v) || v < 0 || v > 1000000) return null;
+    out[k] = v;
+  }
+  return out;
+}
+
 // 플래그로부터 현재 단계를 파생한다. 모순이면 null.
 function deriveStage(s) {
-  const { heirloomObtained: h, villageEntered: v, sweepCount: n, forgePolishReady: f } = s;
+  const { heirloomObtained: h, villageEntered: v, sweepCount: n, forgePolishPrepared: f } = s;
   if (typeof h !== 'boolean' || typeof v !== 'boolean' || typeof f !== 'boolean') return null;
   if (!Number.isInteger(n) || n < 0 || n > SWEEP_TARGET) return null;
-  if (v && !h) return null;              // 유품 없이 마을 진출 불가
-  if (n > 0 && !v) return null;          // 마을 진출 전 소탕 불가
+  if (v && !h) return null;               // 유품 없이 마을 진출 불가
+  if (n > 0 && !v) return null;           // 마을 진출 전 소탕 불가
   if (f && n < SWEEP_TARGET) return null; // 소탕 완료 전 연마 준비 불가
   if (f) return 'complete';
   if (n >= SWEEP_TARGET) return 'forge_polish';
@@ -78,53 +142,85 @@ function deriveStage(s) {
   return 'cabin_chest';
 }
 
-function validateState(state) {
-  if (!isPlainObject(state) || !exactKeys(state, STATE_KEYS)) return false;
-  if (state.version !== 1) return false;
-  const ids = state.processedSweepEventIds;
-  if (!Array.isArray(ids) || ids.length > SWEEP_TARGET) return false;
+function validateSnapshot(s) {
+  if (s === null || s.version !== 2 || !isValidJobId(s.jobId)) return false;
+  const ids = s.processedEventIds;
+  if (!Array.isArray(ids) || ids.length > MAX_PROCESSED_EVENT_IDS) return false;
   if (!ids.every((id) => typeof id === 'string' && EVENT_ID_PATTERN.test(id))) return false;
   if (new Set(ids).size !== ids.length) return false;
-  // 소탕 카운트와 처리된 eventId 수는 항상 일치해야 한다(중복/유실 방지).
-  if (ids.length !== state.sweepCount) return false;
-  const stage = deriveStage(state);
-  return stage !== null && stage === state.stage;
+  const stage = deriveStage(s);
+  if (stage === null || stage !== s.stage) return false;
+  // 수락된 이벤트 수와 단계 진행이 항상 일치해야 한다(중복/유실 방지).
+  const accepted = (s.heirloomObtained ? 1 : 0) + (s.villageEntered ? 1 : 0)
+    + s.sweepCount + (s.forgePolishPrepared ? 1 : 0);
+  if (ids.length !== accepted) return false;
+  // 수령영수증: 유품 수령과 동치이며 직업/아이템/최초 eventId와 일치해야 한다.
+  if (!s.heirloomObtained) return s.heirloomReceipt === null;
+  const r = s.heirloomReceipt;
+  if (!isPlainObject(r) || !exactKeys(r, RECEIPT_KEYS)) return false;
+  return r.jobId === s.jobId
+    && r.itemId === heirloomItemIdForJob(s.jobId)
+    && typeof r.eventId === 'string' && EVENT_ID_PATTERN.test(r.eventId)
+    && r.receiptId === receiptIdForEvent(r.eventId)
+    && ids[0] === r.eventId; // 상자 열기가 항상 첫 수락 이벤트
 }
 
 function buildState(fields) {
-  const s = { version: 1, ...fields };
+  const s = { version: 2, ...fields };
   s.stage = deriveStage(s);
   // 키 순서를 STATE_KEYS로 고정해 직렬화를 결정적으로 만든다.
+  // 중첩 배열/영수증도 복사해 입력과 참조를 공유하지 않는다.
   const ordered = {};
-  for (const k of STATE_KEYS) ordered[k] = k === 'processedSweepEventIds' ? [...s[k]] : s[k];
+  for (const k of STATE_KEYS) {
+    if (k === 'processedEventIds') ordered[k] = [...s[k]];
+    else if (k === 'heirloomReceipt') ordered[k] = s[k] === null ? null : { ...s[k] };
+    else ordered[k] = s[k];
+  }
   return deepFreeze(ordered);
 }
 
-export function createAct1QuestChainState() {
-  return buildState({
-    heirloomObtained: false, villageEntered: false,
-    sweepCount: 0, forgePolishReady: false, processedSweepEventIds: [],
-  });
+export function createAct1QuestChainState(jobId) {
+  try {
+    if (!isValidJobId(jobId)) return null;
+    return buildState({
+      jobId, heirloomObtained: false, heirloomReceipt: null,
+      villageEntered: false, sweepCount: 0,
+      forgePolishPrepared: false, processedEventIds: [],
+    });
+  } catch { return null; }
 }
 
 export function isValidAct1QuestChainState(state) {
-  try { return validateState(state); } catch { return false; }
+  try { return validateSnapshot(snapshotState(state)); } catch { return false; }
+}
+
+export function getHeirloomReceipt(state) {
+  try {
+    const snap = snapshotState(state);
+    if (!validateSnapshot(snap) || snap.heirloomReceipt === null) return null;
+    return deepFreeze({ ...snap.heirloomReceipt });
+  } catch { return null; }
 }
 
 export function getCurrentObjective(state) {
   try {
-    if (!validateState(state)) return null;
-    if (state.stage === 'complete') {
+    const snap = snapshotState(state);
+    if (!validateSnapshot(snap)) return null;
+    const heirloomItemId = heirloomItemIdForJob(snap.jobId);
+    if (snap.stage === 'complete') {
       return deepFreeze({
         stepId: 'complete', titleKo: '1막 오프닝 완료', objectiveKo: '연마 준비를 마쳤다.',
-        progress: { current: SWEEP_TARGET, target: SWEEP_TARGET }, complete: true,
+        progress: { current: SWEEP_TARGET, target: SWEEP_TARGET }, complete: true, heirloomItemId,
       });
     }
-    const step = STEPS.find((s) => s.id === state.stage);
-    const progress = state.stage === 'sweep'
-      ? { current: state.sweepCount, target: SWEEP_TARGET }
+    const step = STEPS.find((s) => s.id === snap.stage);
+    const progress = snap.stage === 'sweep'
+      ? { current: snap.sweepCount, target: SWEEP_TARGET }
       : { current: 0, target: 1 };
-    return deepFreeze({ stepId: step.id, titleKo: step.titleKo, objectiveKo: step.objectiveKo, progress, complete: false });
+    return deepFreeze({
+      stepId: step.id, titleKo: step.titleKo, objectiveKo: step.objectiveKo,
+      progress, complete: false, heirloomItemId,
+    });
   } catch { return null; }
 }
 
@@ -140,68 +236,136 @@ function duplicate(state) {
 
 export function applyAct1QuestEvent(state, event) {
   try {
-    if (!validateState(state)) return reject('invalid_state', null);
-    if (!isPlainObject(event) || typeof event.type !== 'string' || !EVENT_TYPES.includes(event.type)) {
-      return reject('invalid_event', state);
-    }
-    // 이벤트별 허용 키만 받는다(여분 키 = 거부).
-    const allowed = event.type === 'sweep_defeat' ? ['type', 'eventId'] : ['type'];
-    if (!exactKeys(event, allowed)) return reject('invalid_event', state);
+    const snap = snapshotState(state);
+    if (!validateSnapshot(snap)) return reject('invalid_state', null);
+    // 거부/중복 시에도 입력과 별개의 동결 복사본을 돌려준다.
+    const unchanged = () => buildState(snap);
 
-    switch (event.type) {
+    const ev = snapshotEvent(event);
+    if (ev === null || typeof ev.type !== 'string' || !EVENT_TYPES.includes(ev.type)
+      || typeof ev.eventId !== 'string' || !EVENT_ID_PATTERN.test(ev.eventId)) {
+      return reject('invalid_event', unchanged());
+    }
+    // 공통 eventId 중복 제거: 종류가 달라도 수락된 eventId 재전송은 중복이다.
+    if (snap.processedEventIds.includes(ev.eventId)) return duplicate(unchanged());
+
+    const processedEventIds = [...snap.processedEventIds, ev.eventId];
+    switch (ev.type) {
       case 'open_cabin_chest': {
-        if (state.heirloomObtained) return duplicate(state);
-        const next = buildState({ ...state, heirloomObtained: true });
-        return accept(next, [{ type: 'grant_item', itemId: HEIRLOOM_ITEM_ID, quantity: 1 }]);
+        if (snap.heirloomObtained) return duplicate(unchanged()); // 영수증 유지, 재지급 없음
+        const receipt = {
+          receiptId: receiptIdForEvent(ev.eventId),
+          itemId: heirloomItemIdForJob(snap.jobId),
+          jobId: snap.jobId,
+          eventId: ev.eventId,
+        };
+        const next = buildState({
+          ...snap, heirloomObtained: true, heirloomReceipt: receipt, processedEventIds,
+        });
+        return accept(next, [{
+          type: 'grant_item', itemId: receipt.itemId, quantity: 1, receipt: { ...receipt },
+        }]);
       }
       case 'enter_village': {
-        if (state.villageEntered) return duplicate(state);
-        if (!state.heirloomObtained) return reject('prerequisite_not_met', state);
-        const next = buildState({ ...state, villageEntered: true });
+        if (snap.villageEntered) return duplicate(unchanged());
+        if (!snap.heirloomObtained) return reject('prerequisite_not_met', unchanged());
+        const next = buildState({ ...snap, villageEntered: true, processedEventIds });
         return accept(next, [{ type: 'unlock_zone', zoneId: 'village' }]);
       }
       case 'sweep_defeat': {
-        if (typeof event.eventId !== 'string' || !EVENT_ID_PATTERN.test(event.eventId)) {
-          return reject('invalid_event', state);
-        }
-        if (state.processedSweepEventIds.includes(event.eventId)) return duplicate(state);
-        if (!state.villageEntered) return reject('prerequisite_not_met', state);
-        if (state.sweepCount >= SWEEP_TARGET) return duplicate(state); // 초과 처치는 무효(역행/초과 없음)
-        const sweepCount = state.sweepCount + 1;
-        const next = buildState({
-          ...state, sweepCount,
-          processedSweepEventIds: [...state.processedSweepEventIds, event.eventId],
-        });
+        if (!snap.villageEntered) return reject('prerequisite_not_met', unchanged());
+        if (snap.sweepCount >= SWEEP_TARGET) return duplicate(unchanged()); // 초과 처치는 무효
+        const sweepCount = snap.sweepCount + 1;
+        const next = buildState({ ...snap, sweepCount, processedEventIds });
         const effects = [{ type: 'sweep_progress', current: sweepCount, target: SWEEP_TARGET }];
         if (sweepCount >= SWEEP_TARGET) effects.push({ type: 'unlock_step', stepId: 'forge_polish' });
         return accept(next, effects);
       }
       case 'prepare_forge_polish': {
-        if (state.forgePolishReady) return duplicate(state);
-        if (state.sweepCount < SWEEP_TARGET) return reject('prerequisite_not_met', state);
-        const next = buildState({ ...state, forgePolishReady: true });
-        return accept(next, [{ type: 'forge_polish_ready', itemId: HEIRLOOM_ITEM_ID }]);
+        // 퀘스트 "연마 준비" 완료일 뿐이다. 레벨/재료 요구·소비 없음.
+        // 업그레이드 가능 여부는 forgeUpgradeReady()가 따로 판정한다.
+        if (snap.forgePolishPrepared) return duplicate(unchanged());
+        if (snap.sweepCount < SWEEP_TARGET) return reject('prerequisite_not_met', unchanged());
+        const next = buildState({ ...snap, forgePolishPrepared: true, processedEventIds });
+        return accept(next, [{
+          type: 'forge_polish_prepared',
+          itemId: heirloomItemIdForJob(snap.jobId),
+          upgradeReady: false, // 준비 완료 ≠ 업그레이드 가능 (Lv12+재료 별도)
+        }]);
       }
       default:
-        return reject('invalid_event', state);
+        return reject('invalid_event', unchanged());
     }
   } catch {
     return reject('invalid_input', null);
   }
 }
 
-// 편의 래퍼(호출자 가독성용, 전부 applyAct1QuestEvent 경유).
-export const openCabinChest = (state) => applyAct1QuestEvent(state, { type: 'open_cabin_chest' });
-export const enterVillage = (state) => applyAct1QuestEvent(state, { type: 'enter_village' });
+// 편의 래퍼(호출자 가독성용, 전부 applyAct1QuestEvent 경유). eventId 필수.
+export const openCabinChest = (state, eventId) => applyAct1QuestEvent(state, { type: 'open_cabin_chest', eventId });
+export const enterVillage = (state, eventId) => applyAct1QuestEvent(state, { type: 'enter_village', eventId });
 export const recordSweepDefeat = (state, eventId) => applyAct1QuestEvent(state, { type: 'sweep_defeat', eventId });
-export const prepareForgePolish = (state) => applyAct1QuestEvent(state, { type: 'prepare_forge_polish' });
+export const prepareForgePolish = (state, eventId) => applyAct1QuestEvent(state, { type: 'prepare_forge_polish', eventId });
+
+// 실제 대장간 업그레이드 가능 판정. prepareForgePolish(퀘스트 준비)와 분리된
+// 순수 판정으로, 상태를 바꾸지 않고 eventId도 소비하지 않는다.
+// ready = 연마 준비 완료 AND level>=12 AND ownedMaterials가 requiredMaterials 충족.
+// requiredMaterials가 비어 있으면(요구 미정) fail-closed로 ready:false.
+export function forgeUpgradeReady(state, context) {
+  try {
+    const snap = snapshotState(state);
+    if (!validateSnapshot(snap)) {
+      return deepFreeze({
+        ready: false, code: 'invalid_state', minLevel: FORGE_UPGRADE_MIN_LEVEL,
+        reasons: ['invalid_state'], missingMaterials: [],
+      });
+    }
+    if (!isPlainObject(context) || !exactKeys(context, ['level', 'ownedMaterials', 'requiredMaterials'])) {
+      return deepFreeze({
+        ready: false, code: 'invalid_context', minLevel: FORGE_UPGRADE_MIN_LEVEL,
+        reasons: ['invalid_context'], missingMaterials: [],
+      });
+    }
+    const level = context.level; // 각 필드 1회 읽기
+    const owned = snapshotMaterials(context.ownedMaterials);
+    const required = snapshotMaterials(context.requiredMaterials);
+    const requiredEntries = required === null ? [] : Object.entries(required).filter(([, v]) => v > 0);
+    if (!Number.isInteger(level) || level < 0 || level > 999
+      || owned === null || required === null || requiredEntries.length === 0) {
+      return deepFreeze({
+        ready: false, code: 'invalid_context', minLevel: FORGE_UPGRADE_MIN_LEVEL,
+        reasons: ['invalid_context'], missingMaterials: [],
+      });
+    }
+    const reasons = [];
+    if (!snap.forgePolishPrepared) reasons.push('forge_polish_not_prepared');
+    if (level < FORGE_UPGRADE_MIN_LEVEL) reasons.push('level_below_minimum');
+    const missingMaterials = requiredEntries
+      .map(([itemId, req]) => {
+        const have = owned[itemId] ?? 0;
+        return { itemId, required: req, owned: have, missing: Math.max(0, req - have) };
+      })
+      .filter((m) => m.missing > 0)
+      .sort((a, b) => (a.itemId < b.itemId ? -1 : 1));
+    if (missingMaterials.length > 0) reasons.push('materials_missing');
+    const ready = reasons.length === 0;
+    return deepFreeze({
+      ready, code: ready ? 'ready' : 'not_ready', minLevel: FORGE_UPGRADE_MIN_LEVEL,
+      reasons, missingMaterials,
+    });
+  } catch {
+    return deepFreeze({
+      ready: false, code: 'invalid_input', minLevel: FORGE_UPGRADE_MIN_LEVEL,
+      reasons: ['invalid_input'], missingMaterials: [],
+    });
+  }
+}
 
 export function serializeState(state) {
   try {
-    if (!validateState(state)) return null;
-    const ordered = {};
-    for (const k of STATE_KEYS) ordered[k] = state[k];
-    return JSON.stringify(ordered);
+    const snap = snapshotState(state);
+    if (!validateSnapshot(snap)) return null;
+    return JSON.stringify(buildState(snap));
   } catch { return null; }
 }
 
@@ -209,7 +373,8 @@ export function deserializeState(json) {
   try {
     if (typeof json !== 'string' || json.length === 0 || json.length > 4096) return null;
     const parsed = JSON.parse(json);
-    if (!validateState(parsed)) return null;
-    return buildState(parsed);
+    const snap = snapshotState(parsed);
+    if (!validateSnapshot(snap)) return null;
+    return buildState(snap);
   } catch { return null; }
 }
