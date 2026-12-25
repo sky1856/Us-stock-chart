@@ -7,6 +7,7 @@
 <meta name="description" content="《꺼져가는 등불의 순례》 새 판 v2 — 아르덴 성채 마을. 4직업 고유 파티 · 여신 초코 신전 광장 · 잿빛 성문 · 브란의 화덕 · 잿빛 멧돼지 · 만물상.">
 <title>꺼져가는 등불의 순례 — 새 판 v2</title>
 <link rel="manifest" href="./manifest.webmanifest">
+<link rel="stylesheet" href="./styles/v2-charselect.css">
 <style>
   :root {
     --serif: "Noto Serif KR", "Nanum Myeongjo", "Apple SD Gothic Neo", Georgia, serif;
@@ -94,56 +95,7 @@
   }
   .ov-corner-links a:hover { color: var(--gold-bright); border-color: var(--gold); }
 
-  /* ───────────────────────── 2단계: 4직업 선택 ───────────────────────── */
-  #ov-class { align-items: center; }
-  .class-wrap { position: relative; z-index: 2; width: min(1180px, 96vw); display: flex; flex-direction: column; gap: 14px; text-align: left; }
-  .class-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-  .class-head .kicker { margin: 0 0 4px; font-size: 11px; }
-  .class-head h2 { font-family: var(--serif); margin: 0; font-size: clamp(22px, 3vw, 34px); color: #f8ecd2; letter-spacing: 0.02em; }
-  .class-head p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
-  .class-live { text-align: right; }
-  .class-live .live-tag { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; letter-spacing: 0.14em; color: var(--gold); }
-  .class-live .live-tag::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #8fe6a8; box-shadow: 0 0 10px #8fe6a8; }
-  .class-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-  .class-card {
-    position: relative; text-align: left; border-radius: 14px; padding: 14px 14px 12px;
-    background: linear-gradient(180deg, rgba(22, 18, 26, 0.92), rgba(12, 10, 12, 0.92));
-    border: 1px solid rgba(217, 179, 106, 0.24);
-    box-shadow: 0 12px 30px -18px rgba(0, 0, 0, 0.9);
-    transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
-    overflow: hidden;
-  }
-  .class-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--cc, #d9b36a); opacity: 0.85; }
-  .class-card:hover { transform: translateY(-2px); border-color: rgba(246, 214, 143, 0.6); }
-  .class-card[aria-pressed="true"] {
-    border-color: var(--gold-bright);
-    box-shadow: 0 0 0 1px var(--gold-bright), 0 14px 30px -14px var(--cc, #d9b36a), inset 0 0 34px -18px var(--cc, #d9b36a);
-    background: linear-gradient(180deg, rgba(34, 26, 30, 0.96), rgba(16, 12, 14, 0.96));
-  }
-  .cc-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .cc-icon { font-size: 26px; line-height: 1; filter: drop-shadow(0 0 10px var(--cc, #d9b36a)); }
-  .cc-badge {
-    font-size: 10.5px; letter-spacing: 0.08em; padding: 3px 8px; border-radius: 999px; border: 1px solid rgba(217, 179, 106, 0.35);
-    color: var(--muted); white-space: nowrap;
-  }
-  .class-card[aria-pressed="true"] .cc-badge { color: #241708; background: var(--gold-bright); border-color: var(--gold-bright); font-weight: 700; }
-  .cc-name { margin: 10px 0 0; font-family: var(--serif); font-size: 21px; font-weight: 800; color: var(--cream); display: flex; align-items: baseline; gap: 7px; }
-  .cc-name small { font-family: var(--sans); font-size: 10.5px; letter-spacing: 0.16em; color: var(--gold-soft); text-transform: uppercase; font-weight: 600; }
-  .cc-role { margin: 2px 0 0; font-size: 12px; color: var(--cc, var(--gold)); font-weight: 700; letter-spacing: 0.05em; }
-  .cc-blurb { margin: 7px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); word-break: keep-all; }
-
-  .class-foot { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
-  .party-preview { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .pp-label { font-size: 11px; letter-spacing: 0.12em; color: var(--gold); text-transform: uppercase; }
-  .pp-list { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
-  .pp-chip {
-    display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px; font-size: 13px;
-    border: 1px solid rgba(217, 179, 106, 0.3); background: rgba(12, 10, 12, 0.72); color: var(--cream); white-space: nowrap;
-  }
-  .pp-chip.me { border-color: var(--gold-bright); background: linear-gradient(180deg, rgba(246, 214, 143, 0.22), rgba(217, 169, 78, 0.14)); color: #ffe9bd; font-weight: 700; }
-  .pp-chip .idx { font-size: 10px; color: var(--gold-soft); font-weight: 700; }
-  .pp-chip.empty { opacity: 0.45; border-style: dashed; }
-  .class-actions { display: flex; gap: 10px; align-items: center; }
+  /* ───────────────────────── 2단계: 노을 절벽 2단계 모험자 선택 (styles/v2-charselect.css) ───────────────────────── */
 
   /* ───────────────────────── 3D 마을 HUD (AAA 다크 판타지 · 미니멀 · 겹침 0) ───────────────────────── */
   #hud { position: absolute; inset: 0; z-index: 10; pointer-events: none; font-family: var(--serif); }
@@ -249,23 +201,6 @@
     .ov-corner-links { top: calc(8px + var(--safe-t)); right: calc(10px + var(--safe-r)); }
     .ov-corner-links a { font-size: 10px; padding: 4px 8px; }
 
-    .class-wrap { gap: 7px; }
-    .class-head h2 { font-size: 19px; }
-    .class-head p { font-size: 11px; margin-top: 2px; }
-    .class-head .kicker { font-size: 9.5px; }
-    .class-grid { gap: 7px; }
-    .class-card { padding: 8px 9px 7px; border-radius: 10px; }
-    .cc-icon { font-size: 18px; }
-    .cc-badge { font-size: 9px; padding: 2px 6px; }
-    .cc-name { font-size: 15px; margin-top: 4px; gap: 4px; }
-    .cc-name small { font-size: 8.5px; }
-    .cc-role { font-size: 10px; }
-    .cc-blurb { font-size: 10px; line-height: 1.35; margin-top: 4px; }
-    .class-foot { gap: 8px; }
-    .pp-label { font-size: 9.5px; }
-    .pp-chip { font-size: 11px; padding: 4px 8px; }
-    .class-actions .btn { padding: 8px 16px; font-size: 12.5px; }
-
     .hud-tl { top: calc(7px + var(--safe-t)); left: calc(10px + var(--safe-l)); }
     .hud-title { font-size: 12.5px; letter-spacing: 0.11em; }
     .hud-crumb { font-size: 7.5px; margin-top: 2px; gap: 5px; letter-spacing: 0.16em; }
@@ -286,6 +221,38 @@
     .z-chip { font-size: 8px; padding: 3px 5px; letter-spacing: 0.06em; gap: 3px; }
     .hud-hint { display: none; }
     #toast { bottom: calc(46px + var(--safe-b)); font-size: 11px; padding: 7px 12px; }
+  }
+
+  /* ───────────────────────── 세로 화면 (아이폰 390×844 · max-width 560) ───────────────────────── */
+  /* IMG_3610 수정: 상단 제목 ↔ 우상단 버튼 겹침 0 · 하단 독 ↔ 구역 탭 겹침 0 (구역 탭은 독 위 전용 줄 · 파티 엠블럼은 그 위) */
+  @media (orientation: portrait) and (max-width: 560px) {
+    /* 상단 — 제목은 작게 한 줄(넘치면 말줄임), 우상단 3버튼은 그보다 작게 */
+    .hud-tl { top: calc(12px + var(--safe-t)); left: calc(12px + var(--safe-l)); max-width: calc(100vw - var(--safe-l) - var(--safe-r) - 204px); }
+    .hud-title { font-size: 12.5px; letter-spacing: .06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hud-crumb { font-size: 7.5px; margin-top: 3px; gap: 5px; letter-spacing: .12em; }
+    .hud-crumb i { width: 14px; }
+    .hud-tr { top: calc(10px + var(--safe-t)); right: calc(8px + var(--safe-r)); gap: 3px; }
+    .hud-link { font-size: 8px; padding: 4px 5px; letter-spacing: .06em; gap: 3px; }
+
+    /* 하단 3단 분리 — ① 독(여관·대장간·잡화점) 맨 아래 · ② 구역 탭은 독 위 전용 줄 · ③ 파티 엠블럼은 그 위 왼쪽 */
+    .hud-bc { left: 8px; right: 8px; bottom: calc(8px + var(--safe-b)); transform: none; max-width: none; justify-content: center; }
+    .dock { padding: 1px 2px; }
+    .dock-sep { margin: 5px 0; }
+    .door-btn { padding: 5px 8px; gap: 4px; }
+    .door-btn span { font-size: 11px; }
+    .door-btn b { font-size: 10.5px; letter-spacing: .05em; }
+    .door-btn small { display: none; }
+
+    .hud-br { left: 8px; right: 8px; bottom: calc(44px + var(--safe-b)); transform: none; justify-content: center; max-width: none; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; white-space: nowrap; gap: 1px; padding: 0 2px; }
+    .hud-br::-webkit-scrollbar { display: none; }
+    .z-chip { flex: 0 0 auto; font-size: 8px; padding: 3px 5px; letter-spacing: .06em; gap: 3px; }
+
+    .hud-bl { left: calc(10px + var(--safe-l)); bottom: calc(76px + var(--safe-b)); gap: 5px; }
+    .pt-emblem { width: 26px; height: 26px; font-size: 11px; }
+    .pt-emblem .pt-idx { min-width: 12px; height: 12px; font-size: 7px; right: -2px; bottom: -2px; }
+
+    .hud-hint { display: none; }
+    #toast { bottom: calc(112px + var(--safe-b)); font-size: 11px; padding: 7px 12px; }
   }
 </style>
 <script type="importmap">
@@ -343,37 +310,75 @@
     </div>
   </section>
 
-  <!-- ── 2단계: 4직업 선택 ── -->
-  <section id="ov-class" class="overlay hidden" aria-label="4직업 선택">
-    <div class="class-wrap">
-      <div class="class-head">
-        <div>
-          <p class="kicker">1장 · 네 사람의 첫걸음</p>
-          <h2>직업을 선택하세요</h2>
-          <p>플레이어가 1직업을 고르면 — 나머지 3직업이 <b>고정 순서로 자동 합류</b>합니다. 같은 직업은 겹치지 않습니다.</p>
-        </div>
-        <div class="class-live">
-          <span class="live-tag">LIVE · 파티 편성</span>
-          <div class="pp-list" id="live-party" style="justify-content:flex-end;margin-top:4px"></div>
-        </div>
-      </div>
-
-      <div class="class-grid" id="class-grid" role="group" aria-label="4직업">
-        <!-- game_shell.js 가 CLASSES 로 렌더 -->
-      </div>
-
-      <div class="class-foot">
-        <div class="party-preview">
-          <span class="pp-label">함께할 동료 3인</span>
-          <div class="pp-list" id="companion-list" aria-live="polite"></div>
-        </div>
-        <div class="class-actions">
-          <button class="btn ghost" id="btn-back-title" type="button">← 뒤로</button>
-          <button class="btn" id="btn-enter" type="button">아르덴 성채 광장으로 입장 →</button>
+  <!-- ── 2단계: 노을 절벽 2단계 모험자 선택 (PR #702 확정 화면 복원) ──
+       1단계: 🌅 노을 절벽 UE5 4직업 단체 키아트 + 실시간 2.5D(지팡이 불꽃·불씨·안개·호흡) + 직업 4명 투명 히트박스
+       2단계: 선택한 모험자 상세 — 중앙 대형 아치 일러스트(노을 절벽 경갑 UE5 8종 = 4직업 × ♂/♀) · 직업 레일 · 아버지의 유품 · 시작하기 -->
+  <div id="charSelect" class="cs-root" data-stage="group" hidden aria-label="모험자 선택">
+    <canvas id="csCanvas" class="cs-canvas" aria-hidden="true"></canvas>
+    <canvas id="csCanvasFx" class="cs-canvas cs-canvas-fx" aria-hidden="true"></canvas>
+    <div class="cs-top">
+      <div class="cs-top-left">
+        <button type="button" id="csBackGroup" class="cs-link cs-back" hidden>← 전체 보기</button>
+        <div class="cs-title-wrap">
+          <p class="cs-kicker">DARK SALT · 노을 절벽에서 모험자를 고른다</p>
+          <h1 class="cs-title">꺼져가는 등불의 순례</h1>
         </div>
       </div>
     </div>
-  </section>
+    <!-- 1단계 — 4직업 단체 첫 화면. 키아트 위 투명 클릭/터치 영역 4개가 캐릭터를 정확히 덮는다 -->
+    <div id="csGroup" class="cs-group" role="group" aria-label="모험자 선택 — 네 직업 중 하나를 고르세요">
+      <img id="csGroupBg" class="cs-g-bg" src="./assets/ui/charselect-group-sunset-v3.webp" alt="" aria-hidden="true" draggable="false" decoding="async">
+      <div id="csGroupArt" class="cs-g-art">
+        <img id="csGroupImg" class="cs-g-img" src="./assets/ui/charselect-group-sunset-v3.webp" alt="노을 절벽 위에 나란히 선 네 모험자 — 전사·마법사·도적·궁수" draggable="false" decoding="async">
+        <div class="cs-g-mist cs-g-mist--sky" aria-hidden="true"></div>
+        <div class="cs-g-mist cs-g-mist--low" aria-hidden="true"></div>
+        <div class="cs-g-flame" aria-hidden="true"></div>
+        <button type="button" class="cs-g-hot" data-class="warrior" aria-label="전사 · 잿빛 기사 — 이 직업으로 상세 설정 열기"><span class="cs-g-rim" aria-hidden="true"></span><span class="cs-g-badge"><b>전사</b> · <i>잿빛 기사</i></span></button>
+        <button type="button" class="cs-g-hot" data-class="mage" aria-label="마법사 · 화염술사 — 이 직업으로 상세 설정 열기"><span class="cs-g-rim" aria-hidden="true"></span><span class="cs-g-badge"><b>마법사</b> · <i>화염술사</i></span></button>
+        <button type="button" class="cs-g-hot" data-class="rogue" aria-label="도적 · 그림자 — 이 직업으로 상세 설정 열기"><span class="cs-g-rim" aria-hidden="true"></span><span class="cs-g-badge"><b>도적</b> · <i>그림자</i></span></button>
+        <button type="button" class="cs-g-hot" data-class="ranger" aria-label="궁수 · 바람의 사냥꾼 — 이 직업으로 상세 설정 열기"><span class="cs-g-rim" aria-hidden="true"></span><span class="cs-g-badge"><b>궁수</b> · <i>바람의 사냥꾼</i></span></button>
+        <canvas id="csGroupFx" class="cs-g-fx" aria-hidden="true"></canvas>
+      </div>
+    </div>
+    <!-- 2단계 — 선택한 모험자 상세: 좌측 직업 레일 · 중앙 대형 아치 · 우측 유품/성별/이름/시작하기 -->
+    <div id="csSelect" class="cs-select">
+      <div id="csClasses" class="cs-rail" role="radiogroup" aria-label="직업 선택 — 전사·마법사·도적·궁수">
+        <div class="cs-rail-cap">직업</div>
+        <button type="button" class="cs-class is-on" data-class="warrior" role="radio" aria-checked="true"><span class="cs-class-ico">⚔️</span><span class="cs-class-body"><b>전사</b><small>잿빛 기사</small></span></button>
+        <button type="button" class="cs-class" data-class="mage" role="radio" aria-checked="false"><span class="cs-class-ico">🔮</span><span class="cs-class-body"><b>마법사</b><small>화염술사</small></span></button>
+        <button type="button" class="cs-class" data-class="rogue" role="radio" aria-checked="false"><span class="cs-class-ico">🗡️</span><span class="cs-class-body"><b>도적</b><small>그림자</small></span></button>
+        <button type="button" class="cs-class" data-class="ranger" role="radio" aria-checked="false"><span class="cs-class-ico">🏹</span><span class="cs-class-body"><b>궁수</b><small>바람의 사냥꾼</small></span></button>
+      </div>
+      <div id="csStage" class="cs-stage">
+        <div class="cs-hero-arch">
+          <div class="cs-hero-breath">
+            <img id="csHeroImgA" class="cs-hero-img" alt="" draggable="false" decoding="async">
+            <img id="csHeroImgB" class="cs-hero-img" alt="" draggable="false" decoding="async">
+            <img id="csHeroFallback" class="cs-hero-img cs-hero-fallback" alt="" draggable="false" decoding="async">
+          </div>
+          <div class="cs-hero-rim" aria-hidden="true"></div>
+          <div class="cs-hero-plate"><b id="csHeroBadge">⚔️ 전사</b><i id="csHeroGenderTag">♂ 남성</i></div>
+        </div>
+      </div>
+      <div class="cs-panel">
+        <div id="csHeroName" class="cs-hero-name">⚔️ 전사 · 남성 — 잿빛 기사</div>
+        <div id="csHeroDesc" class="cs-hero-desc">중갑과 대검 — 화염 휠윈드와 지옥불 강타로 전열을 쓸어 버린다.</div>
+        <div class="cs-heirloom" aria-label="아버지의 유품 — 시작 무기">
+          <div class="cs-heirloom-cap">아버지의 유품 <span>· 시작 무기</span></div>
+          <div class="cs-heirloom-name" id="csHeirloomName">녹슨 쇠검</div>
+          <div class="cs-heirloom-note" id="csHeirloomNote">0단계 낡은 유품 → 5단계 아버지의 완성 · 판매 불가</div>
+        </div>
+        <div class="cs-gender" role="radiogroup" aria-label="성별 선택">
+          <span class="cs-gender-cap">성별</span>
+          <button type="button" class="cs-gbtn is-on" data-gender="M" role="radio" aria-checked="true">♂ 남성</button>
+          <button type="button" class="cs-gbtn" data-gender="F" role="radio" aria-checked="false">♀ 여성</button>
+        </div>
+        <label class="cs-name-lbl">모험자 이름<input id="csNameInput" type="text" maxlength="12" value="아셀" autocomplete="off" spellcheck="false"></label>
+        <button type="button" id="csStart" class="cs-start">시작하기</button>
+        <p class="cs-party-line" id="csPartyLine" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
 
   <!-- 3D 실내(#727 interior3d_v95.js) 마운트 자리 -->
   <div id="interior-root" class="hidden"></div>

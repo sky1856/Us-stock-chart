@@ -204,8 +204,11 @@ for (const f of ['viewer-apose.html', 'viewer-vfx.html', 'viewer-goddess.html', 
 // git 으로 보존 대상 무변경 확인 (가능할 때만)
 try {
   const changed = execFileSync('git', ['-C', REPO, 'diff', '--name-only', 'origin/main', '--', 'medieval-guild/viewer-apose.html', 'medieval-guild/viewer-vfx.html', 'medieval-guild/viewer-goddess.html', 'medieval-guild/viewer-trex-proc.html', 'medieval-guild/vendor', 'medieval-guild/assets'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean);
-  // assets/models 아래 새 GLB 추가는 허용(스티어링 지시), 그 외 변경 0
-  const illegal = changed.filter((p) => !p.startsWith('medieval-guild/assets/models/'));
+  // assets/models 아래 새 GLB 추가 + PR #702 확정 노을 절벽 선택 화면 자산 복원(hero-*-v3-sunset ×8 · charselect-group-sunset-v3.webp)은 허용, 그 외 변경 0
+  const allowedAsset = (p) => p.startsWith('medieval-guild/assets/models/')
+    || /^medieval-guild\/assets\/charselect\/hero-(warrior|mage|rogue|ranger)-(m|f)-v3-sunset\.webp$/.test(p)
+    || p === 'medieval-guild/assets/ui/charselect-group-sunset-v3.webp';
+  const illegal = changed.filter((p) => !allowedAsset(p));
   check('보존 대상(viewer-*.html · vendor) git diff 무변경', illegal.length === 0, illegal.join(', ') || 'clean');
 } catch (e) {
   console.log('SKIP  git 보존 대상 비교 (git 사용 불가)');

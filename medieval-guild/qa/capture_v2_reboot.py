@@ -54,22 +54,26 @@ def run_flow(page, tag, pick_id, shot_village, shot_class=None, shot_title=None)
     if shot_title:
         page.screenshot(path=os.path.join(OUT, shot_title))
     page.click('#btn-start')
-    page.wait_for_selector('#ov-class:not(.hidden)', timeout=10000)
-    page.wait_for_timeout(250)
-    # 4직업 모두 클릭 → 실시간 동료 3인 고유 확인
+    page.wait_for_function('() => window.__v2 && window.__v2.phase === "charselect" && !document.getElementById("charSelect").hidden', timeout=10000)
+    page.wait_for_timeout(900)
+    # 1단계 노을 절벽 단체 화면 → 첫 히트박스(전사) 클릭으로 2단계 상세 진입
+    page.evaluate('() => document.querySelector(".cs-g-hot[data-class=\\"warrior\\"]").click()')
+    page.wait_for_function('() => document.getElementById("charSelect").getAttribute("data-stage") === "detail"', timeout=10000)
+    page.wait_for_timeout(500)
+    # 4직업 모두 클릭 → 실시간 동료 3인 고유 확인 (4직업 중복 ZERO)
     party_checks = []
     for cid in ['warrior', 'mage', 'rogue', 'ranger']:
-        page.click(f'#class-grid [data-class="{cid}"]')
-        page.wait_for_timeout(80)
-        texts = page.eval_on_selector_all('#companion-list .pp-chip, #live-party .pp-chip', 'els => els.map(e => e.dataset.class)')
-        comp = page.eval_on_selector_all('#companion-list .pp-chip', 'els => els.map(e => e.dataset.class)')
-        live = page.eval_on_selector_all('#live-party .pp-chip', 'els => els.map(e => e.dataset.class)')
+        page.wait_for_timeout(420)  # iOS 고스트 click 방지 350ms 디바운스 간격
+        page.evaluate('(c) => document.querySelector("#csSelect .cs-class[data-class=\\"" + c + "\\"]").click()', cid)
+        page.wait_for_timeout(120)
+        comp = page.eval_on_selector_all('#csPartyLine .cs-pl-chip', 'els => els.map(e => e.dataset.class)')
+        live = page.evaluate('() => window.__v2.party.partyIds')
         party_checks.append({'pick': cid, 'companions': comp, 'liveParty': live, 'uniqueCompanions': len(set(comp)) == 3 and cid not in comp and len(comp) == 3, 'uniqueLive': len(set(live)) == 4})
-    page.click(f'#class-grid [data-class="{pick_id}"]')
-    page.wait_for_timeout(250)
+    page.evaluate('(c) => document.querySelector("#csSelect .cs-class[data-class=\\"" + c + "\\"]").click()', pick_id)
+    page.wait_for_timeout(650)
     if shot_class:
         page.screenshot(path=os.path.join(OUT, shot_class))
-    page.click('#btn-enter')
+    page.click('#csStart')
     page.wait_for_function('() => window.__v2 && window.__v2.phase === "village"', timeout=15000)
     page.evaluate('async () => { await window.__v2.ready(); }')
     page.wait_for_timeout(2500)
