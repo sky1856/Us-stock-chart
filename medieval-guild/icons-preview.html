@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0906">
+<title>A안 컬러 다크판타지 아이템 아이콘 팩 — 《꺼져가는 등불의 순례》 미리보기</title>
+<style>
+  :root {
+    --gold: #f2c65a;
+    --gold-hi: #fff0c0;
+    --gold-dim: #c9a45c;
+    --gold-deep: #8a5f20;
+    --ink: #efe0c2;
+    --ink-dim: rgba(239, 224, 194, 0.72);
+    --ink-faint: rgba(239, 224, 194, 0.46);
+    --line: rgba(214, 168, 92, 0.34);
+    --line-strong: rgba(232, 192, 106, 0.62);
+    --panel: rgba(22, 16, 11, 0.82);
+    --panel-2: rgba(30, 22, 14, 0.86);
+    --serif: "Noto Serif KR", "Noto Serif CJK KR", "Nanum Myeongjo", "Apple SD Gothic Neo", serif;
+    --sans: "Noto Sans KR", "Noto Sans CJK KR", "NanumGothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    position: relative;
+    min-height: 100vh;
+    color: var(--ink);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+    background: #0a0705 radial-gradient(120% 900px at 50% 0%, #241a12 0%, #15100b 46%, #0a0705 100%);
+    overflow-x: hidden;
+  }
+  body::before {
+    content: "";
+    position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(115% 95% at 50% 38%, rgba(0,0,0,0) 46%, rgba(4,3,2,0.62) 100%),
+      repeating-linear-gradient(0deg, rgba(255, 224, 160, 0.014) 0 1px, rgba(0,0,0,0) 1px 3px);
+  }
+  .page { position: relative; z-index: 1; width: min(1400px, 100%); margin: 0 auto; padding: 22px 30px 34px; display: flex; flex-direction: column; gap: 18px; }
+  code { font-family: ui-monospace, "Noto Sans Mono CJK KR", Menlo, monospace; font-size: 0.92em; color: #f6d68f; background: rgba(255, 214, 120, 0.08); border: 1px solid rgba(214, 168, 92, 0.22); border-radius: 4px; padding: 0 4px; }
+
+  /* ── 헤더 ── */
+  .pv-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+  .pv-head h1 { margin: 0; font: 800 25px/1.25 var(--serif); letter-spacing: 0.01em; color: var(--gold-hi); text-shadow: 0 2px 12px rgba(0,0,0,0.6); }
+  .pv-head h1 em { font-style: normal; color: var(--gold); }
+  .pv-head p { margin: 7px 0 0; font-size: 12.5px; color: var(--ink-dim); line-height: 1.6; }
+  .pv-meta { text-align: right; font-size: 11.5px; color: var(--ink-faint); line-height: 1.75; white-space: nowrap; }
+  .pv-meta b { color: var(--gold); font-weight: 700; }
+
+  /* ── 실제 상단 메뉴 바 예시 ── */
+  .pv-topbar-demo {
+    position: relative;
+    display: flex; align-items: center; justify-content: space-between; gap: 18px;
+    padding: 10px 16px;
+    border-radius: 16px;
+    background:
+      linear-gradient(180deg, rgba(38, 27, 16, 0.96) 0%, rgba(18, 13, 8, 0.97) 100%);
+    border: 1px solid rgba(201, 154, 68, 0.62);
+    box-shadow: inset 0 1px 0 rgba(255, 240, 190, 0.22), inset 0 -14px 28px rgba(0, 0, 0, 0.55), 0 12px 30px rgba(0, 0, 0, 0.55), 0 0 34px -14px rgba(242, 198, 90, 0.6);
+  }
+  .pv-topbar-demo::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px;
+    background: linear-gradient(90deg, rgba(0,0,0,0), rgba(242, 198, 90, 0.75), rgba(0,0,0,0));
+  }
+  .pv-brand { display: flex; align-items: center; gap: 11px; min-width: 210px; }
+  .pv-brand__crest { width: 42px; height: 42px; flex: none; border-radius: 10px; display: grid; place-items: center; background: radial-gradient(80% 70% at 50% 28%, #f6dfa4 0%, #b8862c 46%, #4a2f0c 100%); box-shadow: inset 0 1px 0 rgba(255,255,255,0.55), 0 3px 8px rgba(0,0,0,0.6); color: #241506; }
+  .pv-brand__crest svg { width: 27px; height: 27px; }
+  .pv-brand b { display: block; font: 800 16px/1.1 var(--serif); color: var(--gold-hi); letter-spacing: 0.14em; }
+  .pv-brand small { display: block; margin-top: 3px; font-size: 10px; color: var(--ink-faint); letter-spacing: 0.22em; }
+  .pv-topbar-demo .hd-menubar { flex: 1; justify-content: center; max-width: 720px; }
+  .pv-topbar-demo .hd-menubtn { flex: 1; justify-content: flex-start; min-width: 0; }
+  .pv-chips { display: flex; align-items: center; gap: 10px; min-width: 190px; justify-content: flex-end; }
+  .pv-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 15px; border: 1px solid rgba(201, 154, 68, 0.45); background: rgba(0, 0, 0, 0.35); font: 700 12px var(--serif); color: var(--gold-hi); letter-spacing: 0.04em; }
+  .pv-chip i { width: 9px; height: 9px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff3b0, #f2c65a 45%, #8a5f20); box-shadow: 0 0 6px rgba(242, 198, 90, 0.7); display: block; }
+  .pv-chip.ruby i { background: radial-gradient(circle at 35% 30%, #ffd2c4, #e22a25 50%, #5c070c); box-shadow: 0 0 6px rgba(255, 90, 70, 0.7); }
+  .pv-chip.sapp i { background: radial-gradient(circle at 35% 30%, #d6edff, #3d7ce6 50%, #0a1d59); box-shadow: 0 0 6px rgba(90, 150, 255, 0.7); }
+
+  /* ── 섹션 공통 ── */
+  .pv-sec { position: relative; padding: 16px 18px 18px; border-radius: 16px; background: linear-gradient(180deg, rgba(24, 17, 11, 0.86), rgba(13, 10, 7, 0.88)); border: 1px solid var(--line); box-shadow: inset 0 1px 0 rgba(255, 240, 190, 0.07), 0 8px 22px rgba(0, 0, 0, 0.35); }
+  .pv-sec::before { content: ""; position: absolute; inset: 4px; border-radius: 12px; border: 1px solid rgba(255, 224, 150, 0.09); pointer-events: none; }
+  .pv-sec-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 13px; flex-wrap: wrap; }
+  .pv-sec-head h2 { margin: 0; font: 800 16px/1.2 var(--serif); color: var(--gold-hi); letter-spacing: 0.04em; }
+  .pv-sec-head h2 span { color: var(--gold); margin-right: 6px; }
+  .pv-sec-head p { margin: 0; font-size: 11.5px; color: var(--ink-faint); }
+  .pv-sec-head p b { color: var(--gold-dim); font-weight: 600; }
+
+  /* ── ① 희귀도 프레임 비교 ── */
+  .pv-rar-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+  .pv-rar { position: relative; display: flex; flex-direction: column; align-items: center; gap: 9px; padding: 14px 8px 12px; border-radius: 12px; background: radial-gradient(90% 80% at 50% 0%, rgba(255, 214, 120, 0.05), rgba(0, 0, 0, 0.25)); border: 1px solid rgba(214, 168, 92, 0.16); }
+  .pv-rar b { font: 700 14px var(--serif); letter-spacing: 0.06em; color: var(--gold-hi); }
+  .pv-rar small { font-size: 10px; color: var(--ink-faint); letter-spacing: 0.08em; text-align: center; line-height: 1.5; }
+  .pv-rar code { font-size: 10px; }
+  .pv-rar .hd-ico { --hd-size: 86px; }
+
+  /* ── 아이콘 타일 그리드 ── */
+  .pv-grid { display: grid; gap: 12px 10px; }
+  .pv-grid.g7 { grid-template-columns: repeat(7, 1fr); }
+  .pv-grid.g6 { grid-template-columns: repeat(6, 1fr); }
+  .pv-tile { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 9px 4px 7px; border-radius: 11px; background: radial-gradient(95% 85% at 50% 0%, rgba(255, 214, 120, 0.045), rgba(0, 0, 0, 0.22)); border: 1px solid rgba(214, 168, 92, 0.13); }
+  .pv-tile .hd-ico { --hd-size: 74px; }
+  .pv-tile b { font: 700 12.5px/1.25 var(--serif); color: var(--ink); letter-spacing: 0.02em; text-align: center; }
+  .pv-tile small { font-size: 9.5px; color: var(--ink-faint); letter-spacing: 0.04em; text-align: center; line-height: 1.4; }
+  .pv-grid.g6 .pv-tile .hd-ico { --hd-size: 78px; }
+
+  /* ── ③ 유품 비교 행 ── */
+  .pv-heir-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .pv-heir { display: flex; align-items: center; gap: 12px; padding: 12px 14px 13px; border-radius: 12px; background: radial-gradient(90% 100% at 24% 50%, rgba(255, 190, 80, 0.06), rgba(0, 0, 0, 0.24)); border: 1px solid rgba(214, 168, 92, 0.16); min-height: 124px; }
+  .pv-heir__cls { flex: none; width: 76px; display: flex; flex-direction: column; gap: 5px; }
+  .pv-heir__cls b { font: 800 14px var(--serif); color: var(--gold-hi); letter-spacing: 0.06em; }
+  .pv-heir__cls small { font-size: 10px; color: var(--ink-faint); letter-spacing: 0.14em; }
+  .pv-heir__cls i { display: inline-block; width: 26px; height: 2px; border-radius: 1px; background: linear-gradient(90deg, var(--gold), rgba(242, 198, 90, 0)); }
+  .pv-heir__pair { flex: 1; display: flex; align-items: center; justify-content: space-around; gap: 6px; min-width: 0; }
+  .pv-heir__item { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; }
+  .pv-heir__item .hd-ico { --hd-size: 62px; }
+  .pv-heir__item.dawn .hd-ico { --hd-size: 74px; }
+  .pv-heir__item b { font: 700 11px/1.25 var(--serif); color: var(--ink); text-align: center; white-space: nowrap; }
+  .pv-heir__item em { font-style: normal; font-size: 9px; letter-spacing: 0.1em; color: var(--ink-faint); }
+  .pv-heir__item.dawn em { color: #ffc27a; }
+  .pv-heir__arrow { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--gold); font-size: 10px; letter-spacing: 0.08em; }
+  .pv-heir__arrow svg { width: 30px; height: 12px; display: block; }
+
+  /* ── ⑤ 슬롯 실루엣 ── */
+  .pv-sil-row { display: grid; grid-template-columns: repeat(11, 1fr); gap: 8px; }
+  .pv-sil { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 2px 8px; border-radius: 10px; background: rgba(0, 0, 0, 0.3); border: 1px dashed rgba(201, 164, 76, 0.32); }
+  .pv-sil svg { width: 46px; height: 46px; color: #c9a86a; opacity: 0.68; display: block; }
+  .pv-sil small { font-size: 10px; color: var(--ink-dim); letter-spacing: 0.04em; }
+
+  /* ── ⑥ 메뉴 아이콘 상세 ── */
+  .pv-menu-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+  .pv-menu-card { display: flex; align-items: center; gap: 11px; padding: 11px 12px; border-radius: 12px; background: linear-gradient(180deg, rgba(46, 32, 17, 0.72), rgba(16, 11, 7, 0.85)); border: 1px solid rgba(214, 168, 92, 0.24); box-shadow: inset 0 1px 0 rgba(255, 240, 190, 0.12), 0 4px 10px rgba(0, 0, 0, 0.35); }
+  .pv-menu-card__ico { flex: none; width: 74px; height: 74px; border-radius: 12px; display: grid; place-items: center; background: radial-gradient(85% 80% at 50% 28%, #3b2a17 0%, #1a120a 62%, #090604 100%); border: 1.5px solid #c99a44; box-shadow: inset 0 1px 0 rgba(255, 240, 190, 0.32), inset 0 -8px 14px rgba(0, 0, 0, 0.55), 0 0 16px -4px rgba(242, 198, 90, 0.55); }
+  .pv-menu-card__ico svg { width: 58px; height: 58px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.65)); }
+  .pv-menu-card__txt { min-width: 0; }
+  .pv-menu-card__txt b { display: block; font: 800 13.5px var(--serif); color: var(--gold-hi); letter-spacing: 0.04em; }
+  .pv-menu-card__txt code { display: inline-block; margin: 3px 0 4px; font-size: 9.5px; }
+  .pv-menu-card__txt small { display: block; font-size: 10.5px; color: var(--ink-dim); line-height: 1.5; }
+
+  /* ── 푸터 ── */
+  .pv-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 4px 4px 0; font-size: 10.5px; color: var(--ink-faint); line-height: 1.7; }
+  .pv-foot b { color: var(--gold-dim); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="pv-head">
+    <div>
+      <h1>《꺼져가는 등불의 순례》 · <em>A안 컬러 다크판타지 아이콘 팩</em></h1>
+      <p>박지훈 님 확정 가방 <code>A안</code>(<code>downloads/bag-ui-concept-a-diablo.png</code>) 기준 — 다층 <code>&lt;linearGradient&gt;/&lt;radialGradient&gt;</code> 입체 인라인 SVG <b>아이템 34종 + 상단 메뉴 5종</b> + 6단계 희귀도 앤틱골드 프레임 · 외부 CDN 0 · 실행 중 <code>act1.html</code> 무수정</p>
+    </div>
+    <div class="pv-meta">
+      <div><b>act1_item_icons_hd.js</b> · v1.0.0</div>
+      <div>ICON_CATALOG 34 · MENU_ICON_CATALOG 5 · RARITY 6</div>
+      <div>getItemIconSvg · getMenuIconSvg · getSlotSilhouetteSvg</div>
+    </div>
+  </header>
+
+  <!-- ① 상단 메뉴 바 예시 -->
+  <section class="pv-topbar-demo" aria-label="상단 메뉴 바 예시">
+    <div class="pv-brand">
+      <span class="pv-brand__crest" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 2.6l8.4 2.8v6.4c0 4.6-3.2 8.2-8.4 10-5.2-1.8-8.4-5.4-8.4-10V5.4z"/><path d="M12 7v9.4M12 11l3.2-2.6M12 11L8.8 8.4"/></svg>
+      </span>
+      <span><b>DARK SALT</b><small>꺼져가는 등불의 순례</small></span>
+    </div>
+    <nav class="hd-menubar" id="menuBar" aria-label="상단 메뉴 예시 (5버튼)"></nav>
+    <div class="pv-chips" aria-hidden="true">
+      <span class="pv-chip"><i></i>12,450 G</span>
+      <span class="pv-chip ruby"><i></i>3</span>
+      <span class="pv-chip sapp"><i></i>2</span>
+    </div>
+  </section>
+
+  <!-- ① 희귀도 프레임 -->
+  <section class="pv-sec" id="sec-rarity">
+    <div class="pv-sec-head">
+      <h2><span>①</span>6단계 희귀도 앤틱골드 프레임 — <code>RARITY_STYLES</code></h2>
+      <p>같은 검 아이콘에 6등급 프레임 적용 · <b>유품</b>은 이중 코너 장식 + 은은한 금빛 광택(sheen) · <b>전설</b>은 불씨 숨결</p>
+    </div>
+    <div class="pv-rar-grid" id="rarityGrid"></div>
+  </section>
+
+  <!-- ② 장비 슬롯 -->
+  <section class="pv-sec" id="sec-slots">
+    <div class="pv-sec-head">
+      <h2><span>②</span>장비 슬롯 &amp; 대표 아이템 — 11슬롯 · 14아이콘</h2>
+      <p>투구 · 망토 · 갑옷 · 장갑 · 신발 · 검/지팡이/쌍단검/활(유품 무기 4직업) · 방패/보조 · 허리띠 · 목걸이 · 반지1 · 반지2</p>
+    </div>
+    <div class="pv-grid g7" id="slotGrid"></div>
+  </section>
+
+  <!-- ③ 아버지의 유품 -->
+  <section class="pv-sec" id="sec-heirloom">
+    <div class="pv-sec-head">
+      <h2><span>③</span>아버지의 유품 4직업 — Lv 1 원형 → Lv 45 불꽃 오라 최종형</h2>
+      <p>녹슨 쇠검 · 참나무 지팡이 · 이빨 나간 쌍단검 · 사냥 나무활 → <code>opts.tier:5</code>/<code>lv45:true</code> 시 불꽃 오라 + <b>Lv45 변형 배지</b> 최종형</p>
+    </div>
+    <div class="pv-heir-grid" id="heirGrid"></div>
+  </section>
+
+  <!-- ④ 물약 & 재료 -->
+  <section class="pv-sec" id="sec-items">
+    <div class="pv-sec-head">
+      <h2><span>④</span>물약 &amp; 재료 — 루비 HP · 사파이어 MP · 재료 10종</h2>
+      <p>HP · MP 플라스크(밀랍 봉인 코르크) · 철조각 · 가죽 · 강철 주괴 · 푸른 마석 · 성광 광석 · 꺼지지 않는 불씨 · 열쇠 · 편지 + 적 간부 증표 · 성유물 파편</p>
+    </div>
+    <div class="pv-grid g6" id="itemGrid"></div>
+  </section>
+
+  <!-- ⑤ 슬롯 실루엣 -->
+  <section class="pv-sec" id="sec-silhouette">
+    <div class="pv-sec-head">
+      <h2><span>⑤</span>빈 장비 슬롯 실루엣 — <code>getSlotSilhouetteSvg(slotId)</code> 11슬롯</h2>
+      <p><code>currentColor</code> 스트로크 · 빈 슬롯 점선 칸에 그대로 얹는 단색 실루엣(미착용 상태)</p>
+    </div>
+    <div class="pv-sil-row" id="silRow"></div>
+  </section>
+
+  <!-- ⑥ 메뉴 아이콘 상세 -->
+  <section class="pv-sec" id="sec-menu">
+    <div class="pv-sec-head">
+      <h2><span>⑥</span>상단 메뉴 아이콘 5종 — <code>MENU_ICON_CATALOG</code> / <code>getMenuIconSvg(id, opts)</code></h2>
+      <p>「상단 메뉴도 이미지화 고급버튼」 — 가방 · 스킬 · 퀘스트 · 직위 · 설정 전부 입체 컬러 SVG</p>
+    </div>
+    <div class="pv-menu-grid" id="menuGrid"></div>
+  </section>
+
+  <footer class="pv-foot">
+    <div><b>파일</b> medieval-guild/src/act1/act1_item_icons_hd.js · medieval-guild/icons-preview.html · medieval-guild/qa/test_item_icons_hd.js &nbsp;|&nbsp; <b>QA</b> <code>node medieval-guild/qa/test_item_icons_hd.js</code></div>
+    <div><b>미리보기</b> medieval-guild/icons-preview.html &nbsp;|&nbsp; 배선은 다음 PR(1줄 import) · act1.html 무수정</div>
+  </footer>
+</div>
+
+<script type="module">
+  import {
+    ICON_CATALOG, MENU_ICON_CATALOG, RARITY_STYLES, RARITY_ORDER, SLOT_IDS,
+    getItemIconSvg, getMenuIconSvg, getSlotSilhouetteSvg, injectRarityCss, validateIconCatalog
+  } from './src/act1/act1_item_icons_hd.js';
+
+  injectRarityCss(document);
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const cat = (id) => ICON_CATALOG.find((e) => e.id === id);
+
+  /* ① 상단 메뉴 바 예시 (5버튼 · 첫 버튼 활성) */
+  const EN_LABEL = { menu_bag: 'INVENTORY', menu_skills: 'SKILLS', menu_quests: 'QUESTS', menu_rank: 'RANK', menu_settings: 'SETTINGS' };
+  const menuBar = $('menuBar');
+  MENU_ICON_CATALOG.forEach((m, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'hd-menubtn' + (i === 0 ? ' is-active' : '');
+    b.setAttribute('data-menu', m.id);
+    b.innerHTML = '<span class="hd-menubtn__ico" aria-hidden="true">' + getMenuIconSvg(m.id, { size: 30, idPrefix: 'mb' }) + '</span>' +
+      '<span class="hd-menubtn__lbl">' + esc(m.menuLabel) + '<small>' + EN_LABEL[m.id] + '</small></span>';
+    b.addEventListener('click', () => {
+      menuBar.querySelectorAll('.hd-menubtn').forEach((x) => x.classList.remove('is-active'));
+      b.classList.add('is-active');
+    });
+    menuBar.appendChild(b);
+  });
+
+  /* ① 희귀도 6단계 프레임 (같은 검 아이콘 비교) */
+  const rarGrid = $('rarityGrid');
+  const TONE = { common: '회갈 · 차분한 기본', uncommon: '에메랄드', rare: '사파이어', legendary: '불꽃 주황 · 호박', unique: '신비 보라', heirloom: '앤틱골드 이중 코너 + 광택' };
+  RARITY_ORDER.forEach((k, i) => {
+    const r = RARITY_STYLES[k];
+    const div = document.createElement('div');
+    div.className = 'pv-rar';
+    const icon = k === 'heirloom' ? 'heirloom_dawn_sword' : 'sword';
+    div.innerHTML = getItemIconSvg(icon, { frame: true, size: 86, rarity: k, idPrefix: 'rar' + i, label: r.nameKo + ' 프레임' }) +
+      '<b>' + esc(r.nameKo) + ' <small style="font-size:9px;letter-spacing:.12em;color:var(--ink-faint)">' + esc(r.nameEn.toUpperCase()) + '</small></b>' +
+      '<small>' + esc(TONE[k]) + '<br><code>' + esc(k) + '</code></small>';
+    rarGrid.appendChild(div);
+  });
+
+  /* ② 장비 슬롯 14종 */
+  const slotGrid = $('slotGrid');
+  ICON_CATALOG.filter((e) => e.category === 'slot').forEach((e, i) => {
+    const div = document.createElement('div');
+    div.className = 'pv-tile';
+    div.innerHTML = getItemIconSvg(e.id, { frame: true, size: 74, rarity: e.rarity, idPrefix: 'sl' + i, label: e.nameKo }) +
+      '<b>' + esc(e.nameKo) + '</b><small>' + esc(e.id) + '</small>';
+    slotGrid.appendChild(div);
+  });
+
+  /* ③ 아버지의 유품 4직업 */
+  const CLS = [
+    { key: 'warrior', ko: '전사', en: 'WARRIOR', lv1: 'heirloom_rusty_sword', lv45: 'heirloom_dawn_sword' },
+    { key: 'mage', ko: '마법사', en: 'MAGE', lv1: 'heirloom_oak_staff', lv45: 'heirloom_dawn_staff' },
+    { key: 'rogue', ko: '도적', en: 'ROGUE', lv1: 'heirloom_tooth_daggers', lv45: 'heirloom_dawn_daggers' },
+    { key: 'ranger', ko: '궁수', en: 'RANGER', lv1: 'heirloom_hunt_bow', lv45: 'heirloom_dawn_bow' }
+  ];
+  const heirGrid = $('heirGrid');
+  CLS.forEach((c, i) => {
+    const a = cat(c.lv1), b = cat(c.lv45);
+    const div = document.createElement('div');
+    div.className = 'pv-heir';
+    div.innerHTML =
+      '<div class="pv-heir__cls"><b>' + c.ko + '</b><small>' + c.en + '</small><i></i></div>' +
+      '<div class="pv-heir__pair">' +
+        '<div class="pv-heir__item"><span class="hd-ico r-heirloom" style="--hd-size:62px">' + getItemIconSvg(c.lv1, { size: 62, idPrefix: 'hl' + i + 'a' }) + '<span class="hd-gloss"></span><i class="hd-corner tl"></i><i class="hd-corner tr"></i><i class="hd-corner bl"></i><i class="hd-corner br"></i></span><b>' + esc(a.nameKo) + '</b><em>LV 1 · 유품</em></div>' +
+        '<div class="pv-heir__arrow"><svg viewBox="0 0 30 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 6h25M21 1.6 26.4 6 21 10.4"/></svg>LV 45</div>' +
+        '<div class="pv-heir__item dawn"><span class="hd-ico r-heirloom" style="--hd-size:74px">' + getItemIconSvg(c.lv45, { size: 74, idPrefix: 'hl' + i + 'b' }) + '<span class="hd-gloss"></span><i class="hd-corner tl"></i><i class="hd-corner tr"></i><i class="hd-corner bl"></i><i class="hd-corner br"></i></span><b>' + esc(b.nameKo) + '</b><em>LV 45 · 불꽃 오라</em></div>' +
+      '</div>';
+    heirGrid.appendChild(div);
+  });
+
+  /* ④ 물약 & 재료 12종 */
+  const itemGrid = $('itemGrid');
+  ICON_CATALOG.filter((e) => e.category === 'potion' || e.category === 'material').forEach((e, i) => {
+    const div = document.createElement('div');
+    div.className = 'pv-tile';
+    div.innerHTML = getItemIconSvg(e.id, { frame: true, size: 78, rarity: e.rarity, idPrefix: 'it' + i, label: e.nameKo }) +
+      '<b>' + esc(e.nameKo) + '</b><small>' + esc(e.id) + ' · ' + esc(RARITY_STYLES[e.rarity].nameKo) + '</small>';
+    itemGrid.appendChild(div);
+  });
+
+  /* ⑤ 빈 슬롯 실루엣 11 */
+  const SIL_NAME = { helm: '투구', cape: '망토', armor: '갑옷', gloves: '장갑', boots: '신발', weapon: '무기', offhand: '보조', belt: '허리띠', amulet: '목걸이', ring1: '반지1', ring2: '반지2' };
+  const silRow = $('silRow');
+  SLOT_IDS.forEach((s) => {
+    const div = document.createElement('div');
+    div.className = 'pv-sil';
+    div.innerHTML = getSlotSilhouetteSvg(s) + '<small>' + SIL_NAME[s] + '</small>';
+    silRow.appendChild(div);
+  });
+
+  /* ⑥ 메뉴 아이콘 상세 5 */
+  const menuGrid = $('menuGrid');
+  MENU_ICON_CATALOG.forEach((m, i) => {
+    const div = document.createElement('div');
+    div.className = 'pv-menu-card';
+    div.innerHTML = '<span class="pv-menu-card__ico">' + getMenuIconSvg(m.id, { size: 58, idPrefix: 'mn' + i }) + '</span>' +
+      '<span class="pv-menu-card__txt"><b>' + esc(m.nameKo) + '</b><code>' + esc(m.id) + '</code><small>' + esc(m.desc) + '</small></span>';
+    menuGrid.appendChild(div);
+  });
+
+  const v = validateIconCatalog();
+  document.documentElement.setAttribute('data-hd-qa', v.ok ? 'pass' : 'fail');
+  document.documentElement.setAttribute('data-hd-checked', String(v.checked));
+  window.__HD_PREVIEW__ = { ok: v.ok, errors: v.errors, checked: v.checked };
+</script>
+</body>
+</html>
