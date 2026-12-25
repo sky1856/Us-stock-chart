@@ -469,7 +469,7 @@ window.addEventListener('unhandledrejection', function(e) {
 
   // ---- 분리형 고디테일 머리: DEF-head 본 소켓 부착 ----
   // 정렬값: Y 180°, scale 0.317, offset (0, 1.666, 0.017) — work/warrior-head-v1/NOTES.md
-  const HEAD_ALIGN = { scale: 0.317, x: 0.0, y: 1.666, z: 0.017 };
+  const HEAD_ALIGN = { scale: 0.317, x: 0.0, y: 1.656, z: 0.017 };   // v5: 목 겹침(오버랩)을 위해 10mm 내려 앉힘 (1.666→1.656)
   let headGltf = null;
   let headRoot = null;
   let headMeshes = [];
@@ -582,6 +582,7 @@ window.addEventListener('unhandledrejection', function(e) {
     if (currentAction && currentAction !== next) {
       next.crossFadeFrom(currentAction, 0.22, false);
     }
+    resetArmTwistState();
     next.play();
     currentAction = next;
     currentClipName = name;
@@ -644,6 +645,7 @@ window.addEventListener('unhandledrejection', function(e) {
         });
       }
       clipPill.textContent = 'REST (A포즈 원본)';
+      resetArmTwistState();
       document.querySelectorAll('button[data-clip]').forEach((b) => b.classList.remove('active'));
     } else {
       playClip('Idle_Loop', false);
@@ -827,7 +829,7 @@ window.addEventListener('unhandledrejection', function(e) {
   const gearLoading = { sword: false, shield: false };
   const gearRoot = { sword: null, shield: null };
   let bodySkinned = null;
-  let neckSleeve = null, neckCollar = null;
+  let neckSleeve = null;   // v5: 돌출 가죽 칼라(neck-collar)는 완전히 제거 — 머리·몸통 목 경계를 겹침 브리지로만 마감
   let envTex = null;
   const MAT = {};
 
@@ -856,38 +858,38 @@ window.addEventListener('unhandledrejection', function(e) {
     return t;
   }
 
-  // ---- 목 슬리브용 미세 피부톤 텍스처 ----
-  function makeSkinTex(base) {
+  // ---- 목 브리지용 피부톤 그라디언트 텍스처 (v5) ----
+  // 아래(가슴·몸통 목 실측색 RGB 242,182,146) → 위(머리 목 rim 실측색 RGB 250,205,174) 로 부드럽게 페이드 + 미세한 피부 결
+  function makeNeckBridgeTex() {
     const c = document.createElement('canvas');
-    c.width = c.height = 128;
+    c.width = 64; c.height = 256;
     const g = c.getContext('2d');
-    g.fillStyle = base; g.fillRect(0, 0, 128, 128);
-    for (let k = 0; k < 500; k++) {
-      g.globalAlpha = 0.035 + Math.random() * 0.05;
-      g.fillStyle = Math.random() < 0.5 ? '#8f5f42' : '#d4a07b';
-      const w = 2 + (Math.random() * 6 | 0), h = 1 + (Math.random() * 2 | 0);
-      g.fillRect((Math.random() * 128) | 0, (Math.random() * 128) | 0, w, h);
+    const grd = g.createLinearGradient(0, 0, 0, 256);
+    grd.addColorStop(0.0, 'rgb(250,205,174)');   // canvas top = uv v=1 = 브리지 상단(머리 목 rim 색)
+    grd.addColorStop(0.55, 'rgb(248,197,163)');
+    grd.addColorStop(1.0, 'rgb(242,182,146)');   // canvas bottom = uv v=0 = 브리지 하단(몸통 목 색)
+    g.fillStyle = grd; g.fillRect(0, 0, 64, 256);
+    for (let k = 0; k < 700; k++) {
+      g.globalAlpha = 0.025 + Math.random() * 0.035;
+      g.fillStyle = Math.random() < 0.5 ? '#b98a68' : '#ffe0c4';
+      const w = 2 + (Math.random() * 7 | 0), h = 1 + (Math.random() * 3 | 0);
+      g.fillRect((Math.random() * 64) | 0, (Math.random() * 256) | 0, w, h);
     }
     g.globalAlpha = 1;
     const t = new THREE.CanvasTexture(c);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
     t.encoding = THREE.sRGBEncoding;
+    t.anisotropy = Math.min(8, maxAnisoCache || 1);
     return t;
   }
 
   function ensureGearMaterials() {
     if (MAT.sleeve) return;
-    // 피부톤 랩 슬리브: 머리 베이스 텍스처 목 부위 실측색을 렌더 조명에 맞춘 톤으로 (흰 티처럼 뜨지 않게)
+    // v5 목 브리지(자연 오버랩): 머리 목 rim 실측색 → 몸통 목 실측색 그라디언트, 머리 피부와 같은 매트 roughness
     MAT.sleeve = new THREE.MeshStandardMaterial({
-      map: makeSkinTex('#bd8663'),
-      color: 0xffffff, roughness: 0.88, metalness: 0.0, side: THREE.DoubleSide,
+      map: makeNeckBridgeTex(),
+      color: 0xffffff, roughness: 0.86, metalness: 0.0, side: THREE.DoubleSide,
     });
-    MAT.sleeve.map.repeat.set(3, 2);
-    MAT.collar = new THREE.MeshStandardMaterial({
-      map: makeWeaveTex('#2b2119', '#150e09', '#4a3728', 0.16),
-      color: 0xffffff, roughness: 0.86, metalness: 0.04, side: THREE.DoubleSide,
-    });
-    MAT.collar.map.repeat.set(10, 3);
     MAT.capeOut = new THREE.MeshStandardMaterial({
       map: makeWeaveTex('#5a161b', '#280609', '#8a2a2e', 0.14),
       color: 0xffffff, roughness: 0.9, metalness: 0.0, side: THREE.DoubleSide,
@@ -1009,46 +1011,48 @@ window.addEventListener('unhandledrejection', function(e) {
     });
   }
 
-  // ---- 3) 목 랩핑: 스킨톤 슬리브 + 어두운 가죽 넥 칼라 (본체 스켈레톤 공유 SkinnedMesh) ----
-  // 실측(rest): 본체 목 컷 y 1.56(앞)~1.585(뒤) r≈0.055 / 분리형 머리 목 rim y 1.51~1.54 r 0.055~0.075
-  // 프로파일 [y, rx, rzFront, rzBack, zc] — 슬리브는 rim 을 덮고 위로는 머리 목 안으로 감춰짐
-  const NECK_SLEEVE_PROFILE = [
-    [1.492, 0.062, 0.056, 0.060, -0.010],
-    [1.512, 0.068, 0.058, 0.066, -0.008],
-    [1.530, 0.076, 0.062, 0.080, -0.006],
-    [1.548, 0.074, 0.064, 0.076, -0.004],
-    [1.565, 0.070, 0.064, 0.070, -0.002],
-    [1.580, 0.069, 0.062, 0.069, 0.000],
-    [1.592, 0.064, 0.060, 0.069, 0.000],
-    [1.604, 0.062, 0.058, 0.069, 0.000],
-    [1.614, 0.054, 0.052, 0.060, 0.000],
-  ];
-  const NECK_COLLAR_PROFILE = [
-    [1.498, 0.112, 0.088, 0.100, -0.020],
-    [1.512, 0.096, 0.080, 0.088, -0.016],
-    [1.528, 0.084, 0.074, 0.084, -0.010],
-    [1.540, 0.080, 0.072, 0.082, -0.006],
-    [1.554, 0.080, 0.072, 0.082, -0.004],
-    [1.559, 0.076, 0.068, 0.078, -0.004],
-    [1.551, 0.073, 0.065, 0.074, -0.004],
+  // ---- 3) 목 경계 자연 오버랩 (v5): 돌출 가죽 칼라 없음 ----
+  // 머리 목(warrior-m-head-sf3d.glb, 10mm 내려 앉힘)의 아래 rim 과 몸통 목 컷을 실린더-실린더 겹침으로 마감한다.
+  // 실측(rest, 머리 -10mm 기준) 외곽 반경 표: 행(높이) × 24섹터. 위로는 턱밑/머리카락 안(머리 목 반경-6mm)으로,
+  // 아래로는 가슴(앞 V넥)·튜닉 칼라(옆·뒤) 안(43~56mm)으로 감춰지고, 중간 대역은 머리 rim·몸통 목 컷 바깥 +3~4mm 로 덮는다.
+  const NECK_BRIDGE_SECTORS = 24;  // 15° 간격, 0°=+x, 90°=+z(정면)
+  const NECK_BRIDGE_ROWS = [1.486, 1.494, 1.502, 1.510, 1.518, 1.526, 1.534, 1.542, 1.550, 1.558, 1.566, 1.574, 1.582, 1.590, 1.598];
+  const NECK_BRIDGE_R = [ // mm — 행(높이) × 24섹터
+    [44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44],
+    [44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44],
+    [50,49,48,46,45,45,45,45,45,46,47,49,53,55,55,54,52,51,51,52,52,53,54,53],
+    [67,63,59,48,46,46,45,45,46,48,52,58,69,72,72,69,66,65,65,66,69,71,72,70],
+    [74,69,64,54,51,50,50,50,51,53,56,62,72,77,80,79,76,71,69,69,71,75,79,80],
+    [77,73,67,60,54,53,53,52,53,55,58,64,77,80,79,76,71,68,68,70,75,79,80,79],
+    [77,73,67,64,61,60,60,59,60,62,64,68,74,77,76,73,69,67,66,69,73,77,79,79],
+    [74,69,66,67,68,69,68,66,64,63,64,67,71,74,73,71,68,65,64,66,69,73,77,77],
+    [69,67,67,70,73,74,73,70,67,66,65,67,70,73,74,73,71,66,65,66,69,74,76,73],
+    [67,67,68,68,69,72,71,67,66,67,66,66,69,71,73,74,71,66,65,68,70,74,74,70],
+    [68,67,65,63,65,71,70,63,61,64,66,66,66,69,71,71,67,60,60,64,66,69,71,70],
+    [69,66,61,59,64,71,70,61,56,60,65,65,62,64,66,64,59,55,55,58,59,61,65,69],
+    [70,67,60,58,64,71,70,61,55,57,64,65,60,59,60,58,55,54,54,55,57,57,61,67],
+    [68,66,59,58,64,71,70,61,55,55,60,65,61,57,58,57,55,54,54,55,57,57,58,63],
+    [65,60,56,58,64,71,70,61,55,54,59,64,61,57,58,57,55,54,54,55,57,57,57,61]
   ];
 
-  function buildBandGeometry(profile, segs, uRep, vRep) {
+  function buildNeckBridgeGeometry(segs) {
+    const rowsN = NECK_BRIDGE_ROWS.length, NS = NECK_BRIDGE_SECTORS;
     const pos = [], uv = [], idx = [];
-    const rows = profile.length;
-    const y0 = profile[0][0], y1 = profile[rows - 1][0];
-    for (let r = 0; r < rows; r++) {
-      const p = profile[r];
+    const y0 = NECK_BRIDGE_ROWS[0], y1 = NECK_BRIDGE_ROWS[rowsN - 1];
+    for (let r = 0; r < rowsN; r++) {
       for (let s = 0; s <= segs; s++) {
         const a = (s / segs) * Math.PI * 2;
-        const cs = Math.cos(a), sn = Math.sin(a);
-        const rz = sn >= 0 ? p[2] : p[3];
-        pos.push(cs * p[1], p[0], p[4] + sn * rz);
-        uv.push((s / segs) * uRep, ((p[0] - y0) / (y1 - y0)) * vRep);
+        const fsec = (s / segs) * NS;
+        const i0 = Math.floor(fsec + 1e-9) % NS, i1 = (i0 + 1) % NS;
+        const fr = fsec - Math.floor(fsec + 1e-9);
+        const fs = fr * fr * (3 - 2 * fr);   // 섹터 사이 부드러운 보간
+        const rad = (NECK_BRIDGE_R[r][i0] * (1 - fs) + NECK_BRIDGE_R[r][i1] * fs) / 1000;
+        pos.push(Math.cos(a) * rad, NECK_BRIDGE_ROWS[r], Math.sin(a) * rad);
+        uv.push((s / segs) * 3, (NECK_BRIDGE_ROWS[r] - y0) / (y1 - y0));
       }
     }
     const W = segs + 1;
-    for (let r = 0; r < rows - 1; r++) {
+    for (let r = 0; r < rowsN - 1; r++) {
       for (let s = 0; s < segs; s++) {
         const a = r * W + s, b = r * W + s + 1, c = (r + 1) * W + s, d = (r + 1) * W + s + 1;
         idx.push(a, c, b, b, c, d);
@@ -1059,18 +1063,28 @@ window.addEventListener('unhandledrejection', function(e) {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx);
     g.computeVertexNormals();
+    // 실린더 이음매(s=0 ↔ s=segs) 노멀 용접 → 세로 방향 하드 스텝/라인 제거
+    const nrm = g.attributes.normal;
+    for (let r = 0; r < rowsN; r++) {
+      const a = r * W, b = r * W + segs;
+      const nx = nrm.getX(a) + nrm.getX(b), ny = nrm.getY(a) + nrm.getY(b), nz = nrm.getZ(a) + nrm.getZ(b);
+      const l = Math.hypot(nx, ny, nz) || 1;
+      nrm.setXYZ(a, nx / l, ny / l, nz / l);
+      nrm.setXYZ(b, nx / l, ny / l, nz / l);
+    }
+    nrm.needsUpdate = true;
     return g;
   }
 
   function neckSkinWeights(y) {
-    // [y, DEF-head, DEF-spine.003, 양어깨] — 본체 목 스킨 실측 블렌드(상단은 분리형 머리 DEF-head 쪽으로 강화)
+    // [y, DEF-head, DEF-spine.003, 양어깨] — 머리를 10mm 내려 앉힌 좌표 기준. 상단은 머리(DEF-head)를 따라가고 하단은 척추/어깨
     const T = [
-      [1.48, 0.05, 0.72, 0.23],
-      [1.53, 0.35, 0.36, 0.29],
-      [1.56, 0.68, 0.25, 0.07],
-      [1.585, 0.80, 0.17, 0.03],
-      [1.60, 0.95, 0.05, 0.00],
-      [1.62, 1.00, 0.00, 0.00],
+      [1.47, 0.05, 0.72, 0.23],
+      [1.52, 0.35, 0.36, 0.29],
+      [1.55, 0.68, 0.25, 0.07],
+      [1.575, 0.80, 0.17, 0.03],
+      [1.59, 0.95, 0.05, 0.00],
+      [1.61, 1.00, 0.00, 0.00],
     ];
     if (y <= T[0][0]) return T[0];
     for (let i = 0; i < T.length - 1; i++) {
@@ -1119,15 +1133,12 @@ window.addEventListener('unhandledrejection', function(e) {
     ensureGearMaterials();
     bodySkinned = null;
     heroRoot.traverse((o) => {
-      if (!bodySkinned && o.isSkinnedMesh && o.name !== 'neck-sleeve' && o.name !== 'neck-collar') bodySkinned = o;
+      if (!bodySkinned && o.isSkinnedMesh && o.name !== 'neck-sleeve') bodySkinned = o;
     });
     if (!bodySkinned || !bodySkinned.skeleton) return;
     if (neckSleeve && neckSleeve.parent) neckSleeve.parent.remove(neckSleeve);
-    if (neckCollar && neckCollar.parent) neckCollar.parent.remove(neckCollar);
-    neckSleeve = makeNeckSkinned(buildBandGeometry(NECK_SLEEVE_PROFILE, 28, 4, 3), MAT.sleeve, bodySkinned, 'neck-sleeve');
-    neckCollar = makeNeckSkinned(buildBandGeometry(NECK_COLLAR_PROFILE, 28, 8, 2), MAT.collar, bodySkinned, 'neck-collar');
+    neckSleeve = makeNeckSkinned(buildNeckBridgeGeometry(72), MAT.sleeve, bodySkinned, 'neck-sleeve');
     heroRoot.add(neckSleeve);
-    heroRoot.add(neckCollar);
   }
 
   // ---- 4) 무게감 있는 기사 망토 (척추 본을 따라 등을 감싸고 중력으로 낙하 — 관성 스웨이) ----
@@ -1166,6 +1177,9 @@ window.addEventListener('unhandledrejection', function(e) {
   })();
   let capeOuterMesh = null, capeInnerMesh = null, capeRimMesh = null;
   let capeBone = null, capeInvRest = null;
+  let capeThighL = null, capeThighR = null;   // v5: 골반 '뒤' 벡터 기준(망토 앞뒤집힘 방지)
+  const CAPE_BACK_MAX = 45 * Math.PI / 180;
+  const _cTL = new THREE.Vector3(), _cTR = new THREE.Vector3(), _cE = new THREE.Vector3(), _cPB = new THREE.Vector3();
   let capeProbes = null;          // 등 표면 실측용 몸통 정점 표본(CPU 스키닝)
   let _probePos = null;
   const _capeRows = [];
@@ -1297,6 +1311,31 @@ window.addEventListener('unhandledrejection', function(e) {
       } else {
         pt.set(0, CAPE_CHAIN[i][0], CAPE_CHAIN[i][1]);
         _ccB[i].set(0, 0, -1);
+      }
+    }
+
+    // v5: 몸통을 크게 비틀거나 숙일 때 척추 본의 '등' 법선이 앞·위로 뒤집혀 망토가 앞으로 넘어가는 문제 방지 —
+    // 양 다리뿌리(DEF-thigh.L/R)로 골반의 수평 '뒤' 벡터를 구해 체인 법선을 ±45° 이내로 클램프한다.
+    if (capeThighL && capeThighR) {
+      _cTL.setFromMatrixPosition(capeThighL.matrixWorld);
+      _cTR.setFromMatrixPosition(capeThighR.matrixWorld);
+      _cE.set(_cTL.x - _cTR.x, 0, _cTL.z - _cTR.z);
+      if (_cE.lengthSq() > 1e-8) {
+        _cE.normalize();
+        _cPB.set(0, 1, 0).cross(_cE);   // up × lateral = pelvis back
+        if (_cPB.lengthSq() > 1e-8) {
+          _cPB.normalize();
+          const pcx = (_cTL.x + _cTR.x) / 2, pcz = (_cTL.z + _cTR.z) / 2;   // 골반 중심(수평)
+          for (let i = 0; i < CAPE_CHAIN.length; i++) {
+            const B = _ccB[i];
+            const ang = Math.acos(THREE.MathUtils.clamp(B.dot(_cPB), -1, 1));
+            if (ang > CAPE_BACK_MAX) B.lerp(_cPB, 1 - CAPE_BACK_MAX / ang).normalize();
+            // 클램프: 체인 기준점이 골반 앞쪽으로 넘어가면(큰 숙임·비틀림) 골반 '뒤' 선(수평) 바깥으로 최소 3cm 유지
+            const P = _ccP[i];
+            const f = (P.x - pcx) * _cPB.x + (P.z - pcz) * _cPB.z;
+            if (f < 0.03) { P.x += _cPB.x * (0.03 - f); P.z += _cPB.z * (0.03 - f); }
+          }
+        }
       }
     }
 
@@ -1438,7 +1477,10 @@ window.addEventListener('unhandledrejection', function(e) {
     if (gearAsset.shield) attachWeapon('shield', SHIELD_MOUNT);
     attachNeckWrap();
     if (bodySkinned) buildCapeProbes(bodySkinned);
+    setupArmTwist();
     capeBone = findHeroBone('DEF-spine.003');
+    capeThighL = findHeroBone('DEF-thigh.L');
+    capeThighR = findHeroBone('DEF-thigh.R');
     capeInvRest = restBoneWorlds['DEF-spine.003'] ? restBoneWorlds['DEF-spine.003'].clone().invert() : null;
     for (let i = 0; i < CAPE_CHAIN.length; i++) {
       const bn = CAPE_CHAIN[i][2];
@@ -1470,6 +1512,86 @@ window.addEventListener('unhandledrejection', function(e) {
     });
   })();
 
+  // ---- 5) 팔 비틀림(트위스트) 클램프 (v5) ----
+  // Sword_Attack 에서 DEF-forearm.R 의 로컬 Y(뼈 길이축) 롤이 +167°~+180°까지 꼬여
+  // 팔꿈치(전완↔상완 블렌드 밴드)가 사탕포장지처럼 오그라드는 문제를 재생 루프에서 보정한다.
+  // 전완의 축방향 롤(rest 대비)을 ±85° 로 제한하고, 남는 롤(Δ)은 손목(DEF-hand)으로 넘겨
+  // 손·검의 월드 방향(휘두르는 궤적)은 그대로 유지한다. (전완 뼈 로컬 Y = 뼈 길이축 → 손 위치는 불변)
+  const ARM_TWIST_MAX = 85 * Math.PI / 180;
+  const armTwist = { R: null, L: null };
+  const _twV = new THREE.Vector3(), _twSw = new THREE.Quaternion(), _twTmp = new THREE.Quaternion(), _twYAxis = new THREE.Vector3(0, 1, 0);
+
+  function axialTwistY(q) {
+    // q = S' · Tw_Y(τ) : a = q·Y, S' = Y→a 최소회전, Tw = S'⁻¹ q ⇒ τ (−π, π]
+    _twV.set(0, 1, 0).applyQuaternion(q);
+    const c = Math.max(-1, Math.min(1, _twV.y));
+    const s = Math.hypot(_twV.x, _twV.z);
+    if (s < 1e-8) {
+      _twSw.identity();
+    } else {
+      const ang = Math.atan2(s, c);
+      const h = Math.sin(ang / 2);
+      _twSw.set((_twV.z / s) * h, 0, (-_twV.x / s) * h, Math.cos(ang / 2));
+    }
+    _twTmp.copy(_twSw).invert().multiply(q);
+    let y = _twTmp.y, w = _twTmp.w;
+    if (w < 0) { y = -y; w = -w; }
+    return 2 * Math.atan2(y, w);
+  }
+
+  function setupArmTwist() {
+    ['R', 'L'].forEach((side) => {
+      const fore = findHeroBone('DEF-forearm.' + side) || findHeroBone('DEF-forearm' + side);
+      const hand = findHeroBone('DEF-hand.' + side) || findHeroBone('DEF-hand' + side);
+      if (!fore || !hand) { armTwist[side] = null; return; }
+      armTwist[side] = { fore: fore, hand: hand, restTwist: axialTwistY(fore.quaternion), prevRel: 0, hasPrev: false, lastDelta: 0 };
+    });
+  }
+  function resetArmTwistState() {
+    ['R', 'L'].forEach((side) => { if (armTwist[side]) { armTwist[side].hasPrev = false; armTwist[side].prevRel = 0; armTwist[side].lastDelta = 0; } });
+  }
+  function applyArmTwistClamp() {
+    ['R', 'L'].forEach((side) => {
+      const st = armTwist[side];
+      if (!st) return;
+      let tau = axialTwistY(st.fore.quaternion) - st.restTwist;
+      tau = Math.atan2(Math.sin(tau), Math.cos(tau));       // (−π, π]
+      let rel = tau;
+      if (st.hasPrev) {                                      // 시간 연속성(±180° 경계에서 부호가 튀지 않게 언랩)
+        while (rel - st.prevRel > Math.PI) rel -= 2 * Math.PI;
+        while (rel - st.prevRel < -Math.PI) rel += 2 * Math.PI;
+      }
+      st.prevRel = rel; st.hasPrev = true;
+      st.lastDelta = 0;
+      if (Math.abs(rel) > ARM_TWIST_MAX) {
+        const tc = Math.sign(rel) * ARM_TWIST_MAX;
+        const delta = tc - rel;                            // 전완에서 덜어낼 추가 롤
+        _twTmp.setFromAxisAngle(_twYAxis, delta);
+        st.fore.quaternion.multiply(_twTmp);               // q_fore' = q_fore · Tw_Y(Δ)
+        _twTmp.setFromAxisAngle(_twYAxis, -delta);
+        st.hand.quaternion.premultiply(_twTmp);            // q_hand' = Tw_Y(−Δ) · q_hand  (손·검 월드 자세 유지)
+        st.lastDelta = delta;
+      }
+    });
+  }
+  window.__aposeTwistState = () => {
+    const out = { max: Math.round(ARM_TWIST_MAX * 180 / Math.PI) };
+    ['R', 'L'].forEach((side) => {
+      const st = armTwist[side];
+      if (!st) { out[side] = null; return; }
+      let tau = axialTwistY(st.fore.quaternion) - st.restTwist;
+      tau = Math.atan2(Math.sin(tau), Math.cos(tau));
+      out[side] = { forearmRelDeg: +(tau * 180 / Math.PI).toFixed(1), handCompDeg: +(st.lastDelta * 180 / Math.PI).toFixed(1), unwrappedDeg: +(st.prevRel * 180 / Math.PI).toFixed(1) };
+    });
+    return out;
+  };
+  window.__aposeTwistRaw = (clipName, frac) => {
+    // 클램프 없이 원본 애니메이션의 전완 축방향 롤(rest 대비)을 재는 진단용
+    const fore = armTwist.R && armTwist.R.fore; const hand = armTwist.R && armTwist.R.hand;
+    if (!fore || !hand) return null;
+    return { R: +( (Math.atan2(Math.sin(axialTwistY(fore.quaternion) - armTwist.R.restTwist), Math.cos(axialTwistY(fore.quaternion) - armTwist.R.restTwist)) * 180 / Math.PI).toFixed(1)) };
+  };
+
   window.__aposeSetGear = (patch) => {
     if (patch && typeof patch === 'object') {
       if (typeof patch.master === 'boolean') gearOn.master = patch.master;
@@ -1481,7 +1603,7 @@ window.addEventListener('unhandledrejection', function(e) {
   window.__aposeGearState = () => ({
     master: gearOn.master, sword: gearOn.sword, shield: gearOn.shield, cape: gearOn.cape,
     swordAttached: !!(gearRoot.sword && gearRoot.sword.parent), shieldAttached: !!(gearRoot.shield && gearRoot.shield.parent),
-    sleeve: !!neckSleeve, collar: !!neckCollar, capeBone: capeBone ? capeBone.name : null,
+    sleeve: !!neckSleeve, collar: false, capeBone: capeBone ? capeBone.name : null,
     capeThP: +capeSim.thP.toFixed(4), capeThS: +capeSim.thS.toFixed(4),
   });
   window.__aposeCapeRows = () => _capeRows.map((r, i) => ({
@@ -1505,6 +1627,7 @@ window.addEventListener('unhandledrejection', function(e) {
     if (!clip || !mixer) return false;
     pausedForShot = true;
     mixer.stopAllAction();
+    resetArmTwistState();
     const act = mixer.clipAction(clip);
     act.reset();
     act.setLoop(THREE.LoopOnce, 1);
@@ -1522,6 +1645,7 @@ window.addEventListener('unhandledrejection', function(e) {
     for (let i = 0; i < steps; i++) {
       const h = T / steps;
       mixer.update(h);
+      applyArmTwistClamp();
       if (heroRoot) heroRoot.updateMatrixWorld(true);
       if (gearOn.master && gearOn.cape) updateCape(h);
     }
@@ -1586,7 +1710,7 @@ window.addEventListener('unhandledrejection', function(e) {
       fpsTxt.textContent = Math.round(fpsFrames / fpsAcc);
       fpsAcc = 0; fpsFrames = 0;
     }
-    if (mixer && !restMode && !pausedForShot) mixer.update(dt);
+    if (mixer && !restMode && !pausedForShot) { mixer.update(dt); applyArmTwistClamp(); }
     if (heroRoot && gearOn.master && gearOn.cape && !pausedForShot) {
       heroRoot.updateMatrixWorld(true);
       updateCape(dt);
