@@ -3,8 +3,13 @@ import { createRequire } from 'node:module';
 const P = createRequire(import.meta.url)('../modules/party_squad_formation_v1.js');
 const results = [];
 const test = (name, fn) => { try { fn(); results.push({ name, pass: true }); } catch (e) { results.push({ name, pass: false, error: String(e.message || e) }); } };
+const ROSTER = [
+  { memberId: 'a', classId: 'warrior' }, { memberId: 'b', classId: 'rogue' },
+  { memberId: 'c', classId: 'mage' }, { memberId: 'd', classId: 'ranger' },
+];
+const mk = () => P.createState({ formationId: 'line', recruitedMembers: ROSTER }).state;
 const fullLine = () => {
-  let s = P.createState({ formationId: 'line' }).state;
+  let s = mk();
   for (const m of [
     { memberId: 'a', classId: 'warrior', slotIndex: 0 }, { memberId: 'b', classId: 'rogue', slotIndex: 1 },
     { memberId: 'c', classId: 'mage', slotIndex: 2 }, { memberId: 'd', classId: 'ranger', slotIndex: 3 },
@@ -21,10 +26,10 @@ test('메타: #724 확장, 스탯 원장 미소유, 진형5종x슬롯4', () => {
 test('생성: 기본 line, 미지 진형 거부', () => {
   assert.equal(P.createState().state.formationId, 'line');
   assert.equal(P.createState({ formationId: 'nope' }).reason, 'unknown-formation');
-  assert.equal(P.createState({ hp: 10 }).reason, 'invalid-input');
+  assert.equal(P.createState({ hp: 10 }).reason, 'stat-ledger-forbidden');
 });
 test('배치: 첫 멤버=리더, 슬롯 정렬 유지', () => {
-  let s = P.createState().state;
+  let s = mk();
   s = P.assign(s, { memberId: 'c', classId: 'mage', slotIndex: 2 }).state;
   assert.equal(s.leaderId, 'c');
   s = P.assign(s, { memberId: 'a', classId: 'warrior', slotIndex: 0 }).state;
@@ -34,7 +39,7 @@ test('배치: 첫 멤버=리더, 슬롯 정렬 유지', () => {
 test('배치 거부: 중복 멤버/직업/슬롯, 만석, 범위 밖', () => {
   const s = fullLine();
   assert.equal(P.assign(s, { memberId: 'e', classId: 'warrior', slotIndex: 0 }).reason, 'squad-full');
-  const s1 = P.assign(P.createState().state, { memberId: 'a', classId: 'warrior', slotIndex: 0 }).state;
+  const s1 = P.assign(mk(), { memberId: 'a', classId: 'warrior', slotIndex: 0 }).state;
   assert.equal(P.assign(s1, { memberId: 'a', classId: 'mage', slotIndex: 2 }).reason, 'duplicate-member');
   assert.equal(P.assign(s1, { memberId: 'b', classId: 'warrior', slotIndex: 1 }).reason, 'duplicate-class');
   assert.equal(P.assign(s1, { memberId: 'b', classId: 'rogue', slotIndex: 0 }).reason, 'slot-occupied');
@@ -42,7 +47,7 @@ test('배치 거부: 중복 멤버/직업/슬롯, 만석, 범위 밖', () => {
   assert.equal(P.assign(s1, { memberId: 'b', classId: 'paladin', slotIndex: 1 }).reason, 'unknown-class');
 });
 test('역할 규칙: 마법사/궁수 전열 금지, 전사 후열 금지', () => {
-  const s = P.createState().state;
+  const s = mk();
   assert.equal(P.assign(s, { memberId: 'c', classId: 'mage', slotIndex: 0 }).reason, 'role-mismatch');
   assert.equal(P.assign(s, { memberId: 'd', classId: 'ranger', slotIndex: 1 }).reason, 'role-mismatch');
   assert.equal(P.assign(s, { memberId: 'a', classId: 'warrior', slotIndex: 2 }).reason, 'role-mismatch');
@@ -59,7 +64,7 @@ test('평가: line 만석 보너스 1150bp 정확 분해', () => {
 });
 test('평가: 빈 분대 0bp, 부분 배치 비완성', () => {
   assert.equal(P.evaluate(P.createState().state).bonusBp, 0);
-  const s = P.assign(P.createState().state, { memberId: 'a', classId: 'warrior', slotIndex: 0 }).state;
+  const s = P.assign(mk(), { memberId: 'a', classId: 'warrior', slotIndex: 0 }).state;
   const e = P.evaluate(s);
   assert.equal(e.complete, false); assert.equal(e.bonusBp, 200 + 100 + 100);
 });
@@ -109,7 +114,7 @@ test('fail-closed: 손상 state/getter throw 없음, 입력 무변형·동결', 
   assert.equal(P.assign(null, { memberId: 'a', classId: 'warrior', slotIndex: 0 }).state, null);
   const evil = {}; Object.defineProperty(evil, 'memberId', { enumerable: true, get() { throw new Error('x'); } });
   assert.equal(P.assign(P.createState().state, evil).ok, false);
-  const s = P.createState().state;
+  const s = mk();
   const r = P.assign(s, { memberId: 'a', classId: 'warrior', slotIndex: 0 });
   assert.deepEqual(s.members, []); assert.equal(Object.isFrozen(r.state.members), true);
 });
@@ -117,6 +122,45 @@ test('결정론: 동일 배치 동일 평가', () => {
   assert.deepEqual(P.evaluate(fullLine()), P.evaluate(fullLine()));
 });
 
+test('미영입 멤버 거부: 로스터 없음/미포함/직업 불일치, 무변경', () => {
+  const empty = P.createState().state;
+  const r1 = P.assign(empty, { memberId: 'a', classId: 'warrior', slotIndex: 0 });
+  assert.equal(r1.reason, 'member-not-recruited'); assert.equal(r1.state, empty);
+  const s = mk();
+  const r2 = P.assign(s, { memberId: 'zz', classId: 'warrior', slotIndex: 0 });
+  assert.equal(r2.reason, 'member-not-recruited'); assert.equal(r2.state, s);
+  const r3 = P.assign(s, { memberId: 'a', classId: 'mage', slotIndex: 2 }); // a는 warrior로 영입
+  assert.equal(r3.reason, 'recruited-class-mismatch'); assert.equal(r3.info.recruitedClassId, 'warrior');
+  assert.deepEqual(s.members, []);
+});
+test('영입 투영 동기화: 동기화 후 배치 가능, 배치 멤버 제거/직업변경 충돌 거부', () => {
+  let s = P.createState().state;
+  assert.equal(P.assign(s, { memberId: 'a', classId: 'warrior', slotIndex: 0 }).ok, false);
+  s = P.syncRecruitedRoster(s, { recruitedMembers: ROSTER }).state;
+  s = P.assign(s, { memberId: 'a', classId: 'warrior', slotIndex: 0 }).state;
+  const drop = P.syncRecruitedRoster(s, { recruitedMembers: ROSTER.slice(1) });
+  assert.equal(drop.reason, 'recruited-roster-conflict'); assert.equal(drop.state, s);
+  const reclass = P.syncRecruitedRoster(s, { recruitedMembers: [{ memberId: 'a', classId: 'mage' }, ...ROSTER.slice(1)] });
+  assert.equal(reclass.reason, 'recruited-roster-conflict');
+  const grown = P.syncRecruitedRoster(s, { recruitedMembers: [...ROSTER, { memberId: 'e', classId: 'warrior' }] });
+  assert.equal(grown.ok, true); assert.equal(grown.info.recruitedCount, 5);
+  assert.equal(P.syncRecruitedRoster(s, { recruitedMembers: [...ROSTER, ...ROSTER] }).reason, 'invalid-recruited-roster');
+  assert.equal(P.syncRecruitedRoster(s, { recruitedMembers: [{ memberId: 'x', classId: 'paladin' }] }).reason, 'invalid-recruited-roster');
+  assert.equal(P.syncRecruitedRoster(s, { recruitedMembers: [{ memberId: 'x', classId: 'mage', hp: 1 }] }).reason, 'invalid-recruited-roster');
+});
+test('영입 투영 정규형: 입력 순서 무관 정렬, 위조 스냅샷(미영입 배치) 거부', () => {
+  const s = P.createState({ recruitedMembers: [...ROSTER].reverse() }).state;
+  assert.deepEqual(s.recruitedMembers.map((m) => m.memberId), ['a', 'b', 'c', 'd']);
+  assert.equal(P.evaluate(fullLine()).recruitedCount, 4);
+  const snap = () => JSON.parse(JSON.stringify(P.snapshotState(fullLine()).snapshot));
+  const f1 = snap(); f1.recruitedMembers = f1.recruitedMembers.filter((m) => m.memberId !== 'd');
+  assert.equal(P.restoreState(f1).ok, false); // d 배치됐으나 미영입
+  const f2 = snap(); f2.recruitedMembers[0].classId = 'mage';
+  assert.equal(P.restoreState(f2).ok, false); // 직업 불일치
+  const f3 = snap(); f3.recruitedMembers.reverse();
+  assert.equal(P.restoreState(f3).ok, false); // 비정규 순서
+  assert.equal(P.createState({ recruitedMembers: [{ memberId: 'a', classId: 'warrior' }, { memberId: 'a', classId: 'mage' }] }).reason, 'invalid-recruited-roster');
+});
 const failed = results.filter((r) => !r.pass);
 if (process.argv.includes('--json')) console.log(JSON.stringify({ module: P.MODULE_ID, results }));
 else { for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'} ${r.name}${r.error ? ' :: ' + r.error : ''}`); console.log(`${results.length - failed.length}/${results.length} passed`); }

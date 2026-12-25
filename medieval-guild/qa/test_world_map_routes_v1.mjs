@@ -98,6 +98,61 @@ test('fail-closed: 손상 state/getter, 입력 무변형·동결·결정론', ()
   assert.deepEqual(W.findRoute({ from: 'hometown', to: 'abyss_mouth' }), W.findRoute({ from: 'hometown', to: 'abyss_mouth' }));
 });
 
+test('mounted: 속도 x2로 틱 절반, 비용/위험/보급 불변, 잘못된 mode 거부', () => {
+  const foot = W.findRoute({ from: 'hometown', to: 'fortress_gate' });
+  const mounted = W.findRoute({ from: 'hometown', to: 'fortress_gate', mode: 'mounted' });
+  assert.equal(foot.mode, 'foot'); assert.equal(foot.travelTicks, 28);
+  assert.equal(mounted.mode, 'mounted'); assert.equal(mounted.speedMultiplier, 2);
+  assert.equal(mounted.travelTicks, 14);
+  assert.equal(mounted.totalCost, foot.totalCost);
+  assert.equal(mounted.totalDanger, foot.totalDanger);
+  assert.equal(mounted.suppliesEstimate, foot.suppliesEstimate);
+  assert.deepEqual(mounted.path, foot.path);
+  assert.equal(mounted.legs.reduce((sum, l) => sum + l.travelTicks, 0), 14);
+  assert.equal(W.findRoute({ from: 'hometown', to: 'ash_village', mode: 'fly' }).reason, 'invalid-mode');
+  assert.equal(W.neighbors('hometown', 'mounted')[0].travelTicks, 3); // 거리3
+  assert.equal(W.neighbors('hometown', 'fly'), null);
+  assert.equal(W.moveTo(W.createState().state, { to: 'ash_village', mode: 'fly' }).reason, 'invalid-mode');
+});
+test('미리보기/실행 분리: preview는 무변경, execute만 전진', () => {
+  const s = W.createState().state;
+  const pv = W.previewRoute(s, { to: 'fortress_gate', mode: 'mounted' });
+  assert.equal(pv.ok, true); assert.equal(pv.state, s);
+  assert.equal(pv.info.preview, true); assert.equal(pv.info.executed, false);
+  assert.equal(pv.info.travelTicks, 14);
+  assert.equal(s.currentNodeId, 'hometown'); assert.equal(s.moveCount, 0);
+  const ex = W.executeRoute(s, { to: 'fortress_gate', mode: 'mounted', expectedPath: pv.info.path });
+  assert.equal(ex.ok, true);
+  assert.equal(ex.info.preview, false); assert.equal(ex.info.executed, true);
+  assert.equal(ex.info.travelTicks, 14);
+  assert.equal(ex.state.currentNodeId, 'fortress_gate');
+  assert.equal(ex.state.moveCount, 3);
+  assert.deepEqual(ex.state.visitedNodeIds, ['ash_village', 'fortress_gate', 'hometown', 'pilgrim_shrine']);
+  assert.deepEqual(ex.info.newlyVisited, ['ash_village', 'pilgrim_shrine', 'fortress_gate']);
+  assert.equal(s.currentNodeId, 'hometown'); // 입력 무변형
+  const route = W.findRoute({ from: 'hometown', to: 'ash_village' });
+  assert.equal(route.preview, true); assert.equal(route.executed, false);
+});
+test('실행 거부: stale 미리보기/잠긴 목적지/경로없음/이미 도착, 무변경', () => {
+  const s = W.createState().state;
+  const stale = W.executeRoute(s, { to: 'fortress_gate', expectedPath: ['hometown', 'ember_forest', 'pilgrim_shrine', 'fortress_gate'] });
+  assert.equal(stale.reason, 'route-preview-stale'); assert.equal(stale.state, s);
+  assert.equal(W.previewRoute(s, { to: 'ash_village', unlockedNodeIds: ['hometown'] }).reason, 'node-locked');
+  assert.equal(W.executeRoute(s, { to: 'ash_village', unlockedNodeIds: ['hometown'] }).reason, 'node-locked');
+  const noRoute = W.executeRoute(s, { to: 'abyss_mouth', maxDanger: 7 });
+  assert.equal(noRoute.reason, 'no-route'); assert.equal(noRoute.state, s);
+  assert.equal(W.executeRoute(s, { to: 'hometown' }).reason, 'already-there');
+  assert.equal(W.previewRoute(s, { to: 'hometown' }).info.travelTicks, 0);
+  assert.equal(s.moveCount, 0);
+});
+test('moveTo mounted: 1칸 실행 틱 절반 + executed 표시', () => {
+  const s = W.createState().state;
+  const foot = W.moveTo(s, { to: 'ash_village' });
+  const mounted = W.moveTo(s, { to: 'ash_village', mode: 'mounted' });
+  assert.equal(foot.info.travelTicks, 6); assert.equal(mounted.info.travelTicks, 3);
+  assert.equal(mounted.info.executed, true); assert.equal(mounted.info.preview, false);
+  assert.deepEqual(mounted.state, foot.state); // mode는 state에 저장되지 않음
+});
 const failed = results.filter((r) => !r.pass);
 if (process.argv.includes('--json')) console.log(JSON.stringify({ module: W.MODULE_ID, results }));
 else { for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'} ${r.name}${r.error ? ' :: ' + r.error : ''}`); console.log(`${results.length - failed.length}/${results.length} passed`); }

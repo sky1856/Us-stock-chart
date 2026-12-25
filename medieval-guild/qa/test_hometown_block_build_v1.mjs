@@ -3,7 +3,10 @@ import { createRequire } from 'node:module';
 const H = createRequire(import.meta.url)('../modules/hometown_block_build_v1.js');
 const results = [];
 const test = (name, fn) => { try { fn(); results.push({ name, pass: true }); } catch (e) { results.push({ name, pass: false, error: String(e.message || e) }); } };
-const receipt = (id, kind, plotId, blockType) => ({ receipt: { receiptId: id, kind, plotId, blockType, ledgerOwner: 'wall_defense_build_v1', confirmed: true } });
+const receipt = (id, kind, plotId, blockType, extra = {}) => {
+  const tiers = { place: [0, 1], upgrade: [1, 2], remove: [1, 0] }[kind];
+  return { receipt: { receiptId: id, kind, plotId, blockType, fromTier: extra.fromTier ?? tiers[0], toTier: extra.toTier ?? tiers[1], rotation: extra.rotation ?? 0, ledgerOwner: 'wall_defense_build_v1', confirmed: true } };
+};
 
 test('메타: #732 확장·중복원장 금지 명시', () => {
   assert.equal(H.BLOCK_META.extends, 'wall_defense_build_v1 (#732)');
@@ -30,7 +33,7 @@ test('계획→영수증 확정: 민가 배치, 의도만으로는 미반영', (
   assert.equal(p.ok, true); assert.equal(p.state.placements.length, 0);
   assert.equal(p.info.intent.requiresExternalConfirm, true);
   assert.equal(p.info.intent.ledgerOwner, 'wall_defense_build_v1');
-  const c = H.confirmIntent(p.state, receipt('rcpt_1', 'place', 'plot_01', 'house'));
+  const c = H.confirmIntent(p.state, receipt('rcpt_1', 'place', 'plot_01', 'house', { rotation: 90 }));
   assert.equal(c.ok, true);
   assert.deepEqual(c.state.placements, [{ plotId: 'plot_01', blockType: 'house', tier: 1, rotation: 90 }]);
   assert.deepEqual(s0.placements, []); // 입력 무변형
@@ -83,7 +86,7 @@ test('업그레이드: 1→2→3, 최고등급 거부, 단계 건너뛰기 불�
   for (const [id, tier] of [['u1', 2], ['u2', 3]]) {
     s = H.planUpgrade(s, { plotId: 'plot_06' }).state;
     assert.equal(s.pendingIntent.toTier, tier);
-    s = H.confirmIntent(s, receipt(id, 'upgrade', 'plot_06', 'well')).state;
+    s = H.confirmIntent(s, receipt(id, 'upgrade', 'plot_06', 'well', { fromTier: tier - 1, toTier: tier })).state;
   }
   assert.equal(H.planUpgrade(s, { plotId: 'plot_06' }).reason, 'max-tier');
   assert.equal(H.planUpgrade(s, { plotId: 'plot_01' }).reason, 'plot-empty');
@@ -132,6 +135,61 @@ test('결정론: 동일 입력 동일 출력 + 반환 동결', () => {
   assert.equal(Object.isFrozen(a.state.pendingIntent), true);
 });
 
+test('영수증 전문 대조: rotation/toTier 불일치·필드 누락 거부, pending 유지', () => {
+  const p = H.planPlace(H.createState().state, { plotId: 'plot_01', blockType: 'house', rotation: 90 }).state;
+  assert.equal(H.confirmIntent(p, receipt('x1', 'place', 'plot_01', 'house')).reason, 'receipt-mismatch'); // rotation 0 != 90
+  assert.equal(H.confirmIntent(p, receipt('x2', 'place', 'plot_01', 'house', { rotation: 90, toTier: 3 })).reason, 'receipt-mismatch');
+  const missing = receipt('x3', 'place', 'plot_01', 'house', { rotation: 90 }); delete missing.receipt.fromTier;
+  assert.equal(H.confirmIntent(p, missing).reason, 'invalid-receipt');
+  assert.equal(H.confirmIntent(p, receipt('x4', 'place', 'plot_01', 'house', { rotation: 90 })).ok, true);
+});
+test('appliedReceiptIds 대조: 영수증 없는 배치/로그 불일치/리플레이 불일치 위조 거부', () => {
+  let s = H.planPlace(H.createState().state, { plotId: 'plot_01', blockType: 'house' }).state;
+  s = H.confirmIntent(s, receipt('k1', 'place', 'plot_01', 'house')).state;
+  const snap = () => JSON.parse(JSON.stringify(H.snapshotState(s).snapshot));
+  const f1 = snap(); f1.appliedReceiptIds = []; f1.receiptLog = []; // 배치만 위조
+  assert.equal(H.restoreState(f1).ok, false);
+  const f2 = snap(); f2.appliedReceiptIds = ['zz']; // 로그 id와 불일치
+  assert.equal(H.restoreState(f2).ok, false);
+  const f3 = snap(); f3.placements[0].tier = 2; // 리플레이 결과(tier1)와 불일치
+  assert.equal(H.restoreState(f3).ok, false);
+  const f4 = snap(); f4.receiptLog[0].rotation = 90; // 리플레이 회전 불일치
+  assert.equal(H.restoreState(f4).ok, false);
+  const f5 = snap(); f5.placements = []; // 영수증만 남고 배치 삭제
+  assert.equal(H.restoreState(f5).ok, false);
+  assert.equal(H.restoreState(snap()).ok, true);
+});
+test('외부 목록 대조: reconcileReceipts 일치/누락/미지/중복', () => {
+  let s = H.planPlace(H.createState().state, { plotId: 'plot_01', blockType: 'house' }).state;
+  s = H.confirmIntent(s, receipt('k1', 'place', 'plot_01', 'house')).state;
+  const ok = H.reconcileReceipts(s, { externalReceiptIds: ['k1'] });
+  assert.equal(ok.ok, true); assert.equal(ok.state, s); assert.equal(ok.info.matched, 1);
+  const miss = H.reconcileReceipts(s, { externalReceiptIds: ['k1', 'k2'] });
+  assert.equal(miss.reason, 'receipt-reconciliation-mismatch');
+  assert.deepEqual(miss.info.missingLocally, ['k2']); assert.equal(miss.state, s);
+  const unk = H.reconcileReceipts(s, { externalReceiptIds: [] });
+  assert.deepEqual(unk.info.unknownExternally, ['k1']);
+  assert.equal(H.reconcileReceipts(s, { externalReceiptIds: ['k1', 'k1'] }).reason, 'invalid-external-receipts');
+  assert.equal(H.getSummary(s).appliedReceiptCount, 1);
+});
+test('확정 시 외부 목록 대조: 정확히 일치할 때만 확정', () => {
+  const p = H.planPlace(H.createState().state, { plotId: 'plot_01', blockType: 'house' }).state;
+  const r = receipt('n1', 'place', 'plot_01', 'house');
+  assert.equal(H.confirmIntent(p, { ...r, externalReceiptIds: [] }).reason, 'receipt-reconciliation-mismatch');
+  assert.equal(H.confirmIntent(p, { ...r, externalReceiptIds: ['n1', 'other'] }).reason, 'receipt-reconciliation-mismatch');
+  const ok = H.confirmIntent(p, { ...r, externalReceiptIds: ['n1'] });
+  assert.equal(ok.ok, true); assert.deepEqual(ok.state.appliedReceiptIds, ['n1']);
+  assert.equal(ok.state.receiptLog.length, 1);
+});
+test('철거 후 재배치: receiptLog 리플레이 정합 유지', () => {
+  let s = H.planPlace(H.createState().state, { plotId: 'plot_01', blockType: 'house' }).state;
+  s = H.confirmIntent(s, receipt('a1', 'place', 'plot_01', 'house')).state;
+  s = H.confirmIntent(H.planRemove(s, { plotId: 'plot_01' }).state, receipt('a2', 'remove', 'plot_01', 'house')).state;
+  s = H.confirmIntent(H.planPlace(s, { plotId: 'plot_01', blockType: 'well' }).state, receipt('a3', 'place', 'plot_01', 'well')).state;
+  assert.deepEqual(s.placements, [{ plotId: 'plot_01', blockType: 'well', tier: 1, rotation: 0 }]);
+  assert.deepEqual(s.appliedReceiptIds, ['a1', 'a2', 'a3']);
+  assert.equal(H.restoreState(JSON.parse(JSON.stringify(H.snapshotState(s).snapshot))).ok, true);
+});
 const failed = results.filter((r) => !r.pass);
 if (process.argv.includes('--json')) console.log(JSON.stringify({ module: H.MODULE_ID, results }));
 else { for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'} ${r.name}${r.error ? ' :: ' + r.error : ''}`); console.log(`${results.length - failed.length}/${results.length} passed`); }

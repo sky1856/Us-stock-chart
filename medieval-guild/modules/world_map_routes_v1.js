@@ -4,6 +4,12 @@
  * 고정 그래프에서 결정론 Dijkstra(동점 시 경로 사전순)로 경로를 계산한다.
  * 보급품/골드 원장은 소유하지 않는다: 필요량은 파생 추정치로만 반환하고
  * 차감하지 않는다(입력에 원장 키가 있으면 거부).
+ * 이동 모드(v1.1.0): mode 'foot'(기본, 거리1=2틱) / 'mounted'(기마, 속도 x2,
+ * 거리1=1틱). 속도는 travelTicks에만 반영하고 비용/위험/보급 추정치는 불변.
+ * 미리보기/실행 분리: findRoute·previewRoute는 preview:true·executed:false로
+ * state를 바꾸지 않고, moveTo·executeRoute만 executed:true로 state를 전진시킨다.
+ * executeRoute는 경로를 내부 재계산하며 expectedPath(미리보기 경로)를 주면
+ * 재계산 경로와 다를 때 'route-preview-stale'로 무변경 거부한다.
  * fail-closed·입력 무변형·반환 동결. 손상 state면 state:null.
  */
 (function (root, factory) {
@@ -12,10 +18,12 @@
   else root.WorldMapRoutesV1 = api;
 })(typeof self !== 'undefined' ? self : this, function () {
   const MODULE_ID = 'world_map_routes_v1';
-  const VERSION = '1.0.0';
+  const VERSION = '1.1.0';
   const BLOCK_META = Object.freeze({
     id: MODULE_ID, version: VERSION, kind: 'pure-logic', deterministic: true,
     failClosed: true, dependencies: Object.freeze([]), ownsSupplyLedger: false,
+    modes: Object.freeze(['foot', 'mounted']), mountedSpeedMultiplier: 2,
+    previewExecutionSeparated: true,
   });
   const NODES = Object.freeze([
     node('hometown', '고향 마을', 'town'), node('ash_village', '잿빛 마을', 'town'),
@@ -53,6 +61,14 @@
   }
   for (const list of ADJ.values()) list.sort((x, y) => (x.to < y.to ? -1 : 1));
   const LEDGER_KEYS = Object.freeze(['resources', 'gold', 'supplies', 'food', 'inventory']);
+  // 속도 배율: foot x1(거리1=2틱), mounted x2(거리1=1틱)
+  const MODES = Object.freeze(['foot', 'mounted']);
+  const SPEED_MULTIPLIER = Object.freeze({ foot: 1, mounted: 2 });
+  const ticksFor = (distance, mode) => (distance * 2) / SPEED_MULTIPLIER[mode];
+  const parseMode = (input) => {
+    const mode = Object.hasOwn(input, 'mode') ? input.mode : 'foot';
+    return MODES.includes(mode) ? mode : null;
+  };
 
   const isInt = (v) => typeof v === 'number' && Number.isSafeInteger(v);
   function deepFreeze(v) {
@@ -147,10 +163,11 @@
   }
   function listNodes() { return deepFreeze(NODES.map((n) => ({ ...n }))); }
   function listEdges() { return deepFreeze(EDGES.map((e) => ({ ...e }))); }
-  function neighbors(nodeId) {
-    if (!NODE_BY_ID.has(nodeId)) return null;
+  function neighbors(nodeId, mode = 'foot') {
+    if (!NODE_BY_ID.has(nodeId) || !MODES.includes(mode)) return null;
     return deepFreeze(ADJ.get(nodeId).map(({ to, edge: e }) => ({
       to, distance: e.distance, terrain: e.terrain, danger: e.danger, cost: e.cost,
+      mode, travelTicks: ticksFor(e.distance, mode),
     })));
   }
 
@@ -158,7 +175,7 @@
   // 무관하게 허용하되 중간 노드는 해금된 것만 통과한다.
   function findRoute(input) {
     if (hasLedgerKey(input)) return deepFreeze({ ok: false, reason: 'supply-ledger-forbidden' });
-    if (!subsetKeys(input, ['from', 'to', 'unlockedNodeIds', 'maxDanger', 'avoidTerrains'])) {
+    if (!subsetKeys(input, ['from', 'to', 'unlockedNodeIds', 'maxDanger', 'avoidTerrains', 'mode'])) {
       return deepFreeze({ ok: false, reason: 'invalid-input' });
     }
     if (!NODE_BY_ID.has(input.from) || !NODE_BY_ID.has(input.to)) {
@@ -171,9 +188,13 @@
     if (!isInt(maxDanger) || maxDanger < 0 || maxDanger > 10) return deepFreeze({ ok: false, reason: 'invalid-max-danger' });
     const avoid = Object.hasOwn(input, 'avoidTerrains') ? terrainSet(input.avoidTerrains) : new Set();
     if (!avoid) return deepFreeze({ ok: false, reason: 'invalid-avoid-terrains' });
+    const mode = parseMode(input);
+    if (!mode) return deepFreeze({ ok: false, reason: 'invalid-mode' });
     if (input.from === input.to) {
       return deepFreeze({
-        ok: true, reason: null, path: [input.from], legs: [], totalCost: 0,
+        ok: true, reason: null, preview: true, executed: false, mode,
+        speedMultiplier: SPEED_MULTIPLIER[mode],
+        path: [input.from], legs: [], totalCost: 0,
         totalDistance: 0, totalDanger: 0, maxLegDanger: 0, travelTicks: 0, suppliesEstimate: 0,
       });
     }
@@ -212,24 +233,85 @@
       legs.push({
         from: found.path[i], to: found.path[i + 1], distance: step.edge.distance,
         terrain: step.edge.terrain, danger: step.edge.danger, cost: step.edge.cost,
+        travelTicks: ticksFor(step.edge.distance, mode),
       });
       totalDistance += step.edge.distance;
       totalDanger += step.edge.danger;
       maxLegDanger = Math.max(maxLegDanger, step.edge.danger);
     }
     return deepFreeze({
-      ok: true, reason: null, path: found.path, legs, totalCost: found.cost,
+      ok: true, reason: null, preview: true, executed: false, mode,
+      speedMultiplier: SPEED_MULTIPLIER[mode],
+      path: found.path, legs, totalCost: found.cost,
       totalDistance, totalDanger, maxLegDanger,
-      travelTicks: totalDistance * 2, // 거리 1칸 = 2틱(파생값)
+      travelTicks: ticksFor(totalDistance, mode), // foot 거리1=2틱, mounted x2 속도=1틱
       suppliesEstimate: Math.ceil(totalDistance / 3), // 추정치일 뿐 차감 아님
     });
   }
 
-  // 인접 노드로만 1칸 이동. 장거리 이동은 findRoute 경로를 한 칸씩 밟는다.
+  // 미리보기: 현재 위치 기준 경로만 계산하고 state는 동일 참조로 무변경 반환.
+  // 실행 가능성과 어긋나지 않도록 목적지 잠금도 미리보기에서 거부한다.
+  function previewRoute(state, input) {
+    if (!guard(state)) return fail(null, 'invalid-state');
+    if (hasLedgerKey(input)) return fail(state, 'supply-ledger-forbidden');
+    if (!subsetKeys(input, ['to', 'unlockedNodeIds', 'maxDanger', 'avoidTerrains', 'mode'])
+      || !Object.hasOwn(input, 'to')) return fail(state, 'invalid-input');
+    if (!NODE_BY_ID.has(input.to)) return fail(state, 'unknown-node');
+    if (Object.hasOwn(input, 'unlockedNodeIds')) {
+      const unlocked = nodeIdSet(input.unlockedNodeIds, true);
+      if (!unlocked) return fail(state, 'invalid-unlocked');
+      if (input.to !== state.currentNodeId && !unlocked.has(input.to)) return fail(state, 'node-locked', { to: input.to });
+    }
+    const route = findRoute({ from: state.currentNodeId, ...input });
+    if (!route.ok) return fail(state, route.reason);
+    return succeed(state, { ...route, from: state.currentNodeId, to: input.to });
+  }
+  // 실행: 경로를 내부 재계산해 원자적으로 전 구간 이동. 미리보기 결과를
+  // 그대로 신뢰하지 않으며, expectedPath가 재계산과 다르면 무변경 거부.
+  function executeRoute(state, input) {
+    if (!guard(state)) return fail(null, 'invalid-state');
+    if (hasLedgerKey(input)) return fail(state, 'supply-ledger-forbidden');
+    if (!subsetKeys(input, ['to', 'unlockedNodeIds', 'maxDanger', 'avoidTerrains', 'mode', 'expectedPath'])
+      || !Object.hasOwn(input, 'to')) return fail(state, 'invalid-input');
+    if (!NODE_BY_ID.has(input.to)) return fail(state, 'unknown-node');
+    if (input.to === state.currentNodeId) return fail(state, 'already-there');
+    const { expectedPath, ...routeInput } = input;
+    const preview = previewRoute(state, routeInput);
+    if (!preview.ok) return preview;
+    const route = preview.info;
+    if (Object.hasOwn(input, 'expectedPath')) {
+      const expected = nodeIdSet(expectedPath, true);
+      if (!expected || expectedPath.length !== route.path.length
+        || expectedPath.some((id, i) => id !== route.path[i])) {
+        return fail(state, 'route-preview-stale', { path: route.path.slice() });
+      }
+    }
+    if (state.moveCount + route.legs.length > 1000000) return fail(state, 'move-count-overflow');
+    const next = clone(state);
+    const newlyVisited = [];
+    for (const id of route.path.slice(1)) {
+      if (!next.visitedNodeIds.includes(id)) { next.visitedNodeIds.push(id); newlyVisited.push(id); }
+    }
+    next.visitedNodeIds.sort();
+    next.currentNodeId = input.to;
+    next.moveCount += route.legs.length;
+    return succeed(make(next), {
+      preview: false, executed: true, mode: route.mode, speedMultiplier: route.speedMultiplier,
+      from: state.currentNodeId, to: input.to, path: route.path.slice(), legs: route.legs,
+      totalCost: route.totalCost, totalDistance: route.totalDistance,
+      totalDanger: route.totalDanger, maxLegDanger: route.maxLegDanger,
+      travelTicks: route.travelTicks, suppliesEstimate: route.suppliesEstimate,
+      newlyVisited,
+    });
+  }
+
+  // 인접 노드로만 1칸 이동(실행). 장거리 이동은 executeRoute 또는 한 칸씩.
   function moveTo(state, input) {
     if (!guard(state)) return fail(null, 'invalid-state');
     if (hasLedgerKey(input)) return fail(state, 'supply-ledger-forbidden');
-    if (!subsetKeys(input, ['to', 'unlockedNodeIds']) || !Object.hasOwn(input, 'to')) return fail(state, 'invalid-input');
+    if (!subsetKeys(input, ['to', 'unlockedNodeIds', 'mode']) || !Object.hasOwn(input, 'to')) return fail(state, 'invalid-input');
+    const mode = parseMode(input);
+    if (!mode) return fail(state, 'invalid-mode');
     if (!NODE_BY_ID.has(input.to)) return fail(state, 'unknown-node');
     if (input.to === state.currentNodeId) return fail(state, 'already-there');
     const unlocked = Object.hasOwn(input, 'unlockedNodeIds')
@@ -245,9 +327,10 @@
     if (firstVisit) { next.visitedNodeIds.push(input.to); next.visitedNodeIds.sort(); }
     next.moveCount += 1;
     return succeed(make(next), {
+      preview: false, executed: true, mode, speedMultiplier: SPEED_MULTIPLIER[mode],
       from: state.currentNodeId, to: input.to, firstVisit,
       distance: step.edge.distance, terrain: step.edge.terrain,
-      danger: step.edge.danger, cost: step.edge.cost, travelTicks: step.edge.distance * 2,
+      danger: step.edge.danger, cost: step.edge.cost, travelTicks: ticksFor(step.edge.distance, mode),
     });
   }
   function getSummary(state) {
@@ -278,7 +361,8 @@
 
   return Object.freeze({
     MODULE_ID, VERSION, BLOCK_META, NODES, EDGES, TERRAIN_BP,
-    createState, listNodes, listEdges, neighbors, findRoute, moveTo,
+    MODES, SPEED_MULTIPLIER, createState, listNodes, listEdges, neighbors,
+    findRoute, previewRoute, executeRoute, moveTo,
     getSummary, snapshotState, restoreState,
   });
 });

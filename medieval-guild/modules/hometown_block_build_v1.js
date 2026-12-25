@@ -9,6 +9,11 @@
  *     'duplicate-ledger-forbidden'으로 fail-closed 거부한다.
  *   - 이 모듈이 소유하는 것은 마을 부지(plot) 배치와 pending "의도(intent)"뿐.
  *     실제 건설 확정은 외부(#732 측) 영수증(receipt)이 있어야만 반영된다.
+ *   - appliedReceiptIds 대조(v1.1.0): 확정 영수증 전문을 receiptLog에 남기고,
+ *     appliedReceiptIds == receiptLog id 정렬집합, receiptLog를 빈 상태에서
+ *     리플레이한 결과 == placements 를 state 검증에서 강제한다. 영수증 없이
+ *     배치만 위조하거나 영수증만 남긴 스냅샷은 거부된다. 외부(#732) 목록과의
+ *     대조는 reconcileReceipts / confirmIntent의 externalReceiptIds로 한다.
  *   - #732 단계 해금은 읽기 전용 투영 completedStageIds(접두사)로만 받는다.
  * 결정론: 난수/시간/DOM/네트워크 없음. 모든 반환 동결, 입력 무변형.
  * 실패: { ok:false, reason, state } — 손상 state면 state:null, 그 외 입력 state 동일 참조.
@@ -19,7 +24,7 @@
   else root.HometownBlockBuildV1 = api;
 })(typeof self !== 'undefined' ? self : this, function () {
   const MODULE_ID = 'hometown_block_build_v1';
-  const VERSION = '1.0.0';
+  const VERSION = '1.1.0';
   const BLOCK_META = Object.freeze({
     id: MODULE_ID, version: VERSION, kind: 'pure-logic', deterministic: true,
     failClosed: true, dependencies: Object.freeze([]),
@@ -27,6 +32,7 @@
     ledgerOwner: 'wall_defense_build_v1',
     ownsResourceLedger: false, ownsBuildingLedger: false,
     duplicateLedgerForbidden: true, emitsIntentsOnly: true,
+    receiptReconciliation: 'appliedReceiptIds==sorted(receiptLog.ids) && replay(receiptLog)==placements',
   });
   // #732 STAGE_ORDER와 동일한 단계 id (읽기 전용 투영 검증용, 원장 아님)
   const EXTERNAL_STAGE_ORDER = Object.freeze(['cabin', 'palisade', 'stone_fortress', 'grand_castle']);
@@ -111,7 +117,9 @@
     return completed.includes(required);
   }
 
-  const STATE_KEYS = ['schema', 'version', 'placements', 'pendingIntent', 'appliedReceiptIds'];
+  const STATE_KEYS = ['schema', 'version', 'placements', 'pendingIntent', 'appliedReceiptIds', 'receiptLog'];
+  const RECEIPT_KEYS = ['receiptId', 'kind', 'plotId', 'blockType', 'fromTier', 'toTier', 'rotation', 'ledgerOwner', 'confirmed'];
+  const RECEIPT_LOG_KEYS = ['receiptId', 'kind', 'plotId', 'blockType', 'fromTier', 'toTier', 'rotation'];
   const PLACEMENT_KEYS = ['plotId', 'blockType', 'tier', 'rotation'];
   const INTENT_KEYS = ['kind', 'plotId', 'blockType', 'fromTier', 'toTier', 'rotation', 'ledgerOwner', 'requiresExternalConfirm'];
 
@@ -129,6 +137,45 @@
     if (p.kind === 'upgrade') return existing.tier === p.fromTier && p.toTier === p.fromTier + 1 && p.toTier <= MAX_TIER && existing.rotation === p.rotation;
     if (p.kind === 'remove') return existing.tier === p.fromTier && p.toTier === 0 && existing.rotation === p.rotation;
     return false;
+  }
+  // receiptLog 리플레이 대조: 빈 배치에서 순서대로 적용한 결과가 placements와
+  // 정확히 같아야 하고, appliedReceiptIds는 로그 id의 정렬집합과 같아야 한다.
+  function receiptLogReconciles(placements, appliedReceiptIds, receiptLog) {
+    if (!Array.isArray(receiptLog) || receiptLog.length > 10000) return false;
+    if (appliedReceiptIds.length !== receiptLog.length) return false;
+    const ids = new Set();
+    const replay = new Map(); // plotId -> placement
+    for (const r of receiptLog) {
+      if (!exactKeys(r, RECEIPT_LOG_KEYS)) return false;
+      if (typeof r.receiptId !== 'string' || !ID_RE.test(r.receiptId) || ids.has(r.receiptId)) return false;
+      ids.add(r.receiptId);
+      const plotDef = PLOT_BY_ID.get(r.plotId);
+      const blkDef = BLOCK_BY_ID.get(r.blockType);
+      if (!plotDef || !blkDef || !blkDef.districts.includes(plotDef.district)) return false;
+      if (!ROTATIONS.includes(r.rotation)) return false;
+      const cur = replay.get(r.plotId) || null;
+      if (r.kind === 'place') {
+        if (cur || r.fromTier !== 0 || r.toTier !== 1) return false;
+        replay.set(r.plotId, { plotId: r.plotId, blockType: r.blockType, tier: 1, rotation: r.rotation });
+      } else if (r.kind === 'upgrade') {
+        if (!cur || cur.blockType !== r.blockType || cur.rotation !== r.rotation) return false;
+        if (cur.tier !== r.fromTier || r.toTier !== r.fromTier + 1 || r.toTier > MAX_TIER) return false;
+        cur.tier = r.toTier;
+      } else if (r.kind === 'remove') {
+        if (!cur || cur.blockType !== r.blockType || cur.rotation !== r.rotation) return false;
+        if (cur.tier !== r.fromTier || r.toTier !== 0) return false;
+        replay.delete(r.plotId);
+      } else return false;
+    }
+    const sortedIds = [...ids].sort();
+    for (let i = 0; i < sortedIds.length; i += 1) if (appliedReceiptIds[i] !== sortedIds[i]) return false;
+    const replayed = [...replay.values()].sort((a, b) => (a.plotId < b.plotId ? -1 : 1));
+    if (replayed.length !== placements.length) return false;
+    for (let i = 0; i < replayed.length; i += 1) {
+      const a = replayed[i]; const b = placements[i];
+      if (a.plotId !== b.plotId || a.blockType !== b.blockType || a.tier !== b.tier || a.rotation !== b.rotation) return false;
+    }
+    return true;
   }
   function isValidState(s) {
     try {
@@ -152,6 +199,7 @@
         if (typeof r !== 'string' || !ID_RE.test(r) || r <= prevR) return false;
         prevR = r;
       }
+      if (!receiptLogReconciles(s.placements, s.appliedReceiptIds, s.receiptLog)) return false;
       return validIntent(s.pendingIntent, s.placements);
     } catch { return false; }
   }
@@ -162,6 +210,7 @@
       placements: s.placements.map((p) => ({ ...p })),
       pendingIntent: s.pendingIntent ? { ...s.pendingIntent } : null,
       appliedReceiptIds: s.appliedReceiptIds.slice(),
+      receiptLog: s.receiptLog.map((r) => ({ ...r })),
     };
   }
   const make = (s) => deepFreeze(clone(s));
@@ -169,7 +218,7 @@
   function createState(input = {}) {
     if (hasLedgerKey(input)) return fail(null, 'duplicate-ledger-forbidden');
     if (!exactKeys(input, [])) return fail(null, 'invalid-input');
-    return succeed(make({ placements: [], pendingIntent: null, appliedReceiptIds: [] }));
+    return succeed(make({ placements: [], pendingIntent: null, appliedReceiptIds: [], receiptLog: [] }));
   }
   function listPlots() { return deepFreeze(PLOTS.map((p) => ({ ...p }))); }
   function listBlockTypes() {
@@ -235,22 +284,70 @@
     return withIntent(state, intentBase('remove', existing.plotId, existing.blockType, existing.tier, 0, existing.rotation));
   }
 
-  // 외부 영수증으로만 확정. 영수증 재사용(중복 확정) 거부.
+  // 외부(#732) appliedReceiptIds 목록 파싱: 중복/미지형식/getter 거부 -> Set|null
+  function receiptIdSet(v) {
+    try {
+      if (!Array.isArray(v) || v.length > 10000) return null;
+      if (Object.getPrototypeOf(v) !== Array.prototype || Object.keys(v).length !== v.length) return null;
+      const out = new Set();
+      for (let i = 0; i < v.length; i += 1) {
+        const d = Object.getOwnPropertyDescriptor(v, String(i));
+        if (!d || !('value' in d) || typeof d.value !== 'string' || !ID_RE.test(d.value) || out.has(d.value)) return null;
+        out.add(d.value);
+      }
+      return out;
+    } catch { return null; }
+  }
+  // 외부 원장 목록과 로컬 appliedReceiptIds 대조(읽기 전용, state 무변경).
+  // 일치해야만 ok:true. 누락(외부에만 있음)/미지(로컬에만 있음)를 info로 보고.
+  function reconcileReceipts(state, input) {
+    if (!guard(state)) return fail(null, 'invalid-state');
+    if (hasLedgerKey(input)) return fail(state, 'duplicate-ledger-forbidden');
+    if (!exactKeys(input, ['externalReceiptIds'])) return fail(state, 'invalid-input');
+    const external = receiptIdSet(input.externalReceiptIds);
+    if (!external) return fail(state, 'invalid-external-receipts');
+    const local = new Set(state.appliedReceiptIds);
+    const missingLocally = [...external].filter((id) => !local.has(id)).sort();
+    const unknownExternally = [...local].filter((id) => !external.has(id)).sort();
+    const info = {
+      matched: state.appliedReceiptIds.length - unknownExternally.length,
+      localCount: local.size, externalCount: external.size, missingLocally, unknownExternally,
+    };
+    if (missingLocally.length || unknownExternally.length) return fail(state, 'receipt-reconciliation-mismatch', info);
+    return succeed(state, info);
+  }
+
+  // 외부 영수증으로만 확정. 영수증은 의도 전문(kind/plot/block/from/to/rotation)과
+  // 일치해야 하고 재사용(중복 확정)은 거부. externalReceiptIds를 주면 외부 목록이
+  // 로컬 적용분 + 이번 영수증과 정확히 같아야 확정된다(대조 실패 시 무변경).
   function confirmIntent(state, input) {
     if (!guard(state)) return fail(null, 'invalid-state');
     if (hasLedgerKey(input)) return fail(state, 'duplicate-ledger-forbidden');
-    if (!exactKeys(input, ['receipt'])) return fail(state, 'invalid-input');
+    if (!subsetKeys(input, ['receipt', 'externalReceiptIds']) || !Object.hasOwn(input, 'receipt')) {
+      return fail(state, 'invalid-input');
+    }
     const r = input.receipt;
     if (hasLedgerKey(r)) return fail(state, 'duplicate-ledger-forbidden');
-    if (!exactKeys(r, ['receiptId', 'kind', 'plotId', 'blockType', 'ledgerOwner', 'confirmed'])) {
-      return fail(state, 'invalid-receipt');
-    }
+    if (!exactKeys(r, RECEIPT_KEYS)) return fail(state, 'invalid-receipt');
     const p = state.pendingIntent;
     if (!p) return fail(state, 'no-pending-intent');
     if (typeof r.receiptId !== 'string' || !ID_RE.test(r.receiptId)) return fail(state, 'invalid-receipt');
     if (r.ledgerOwner !== 'wall_defense_build_v1' || r.confirmed !== true) return fail(state, 'invalid-receipt');
-    if (r.kind !== p.kind || r.plotId !== p.plotId || r.blockType !== p.blockType) return fail(state, 'receipt-mismatch');
+    if (r.kind !== p.kind || r.plotId !== p.plotId || r.blockType !== p.blockType
+      || r.fromTier !== p.fromTier || r.toTier !== p.toTier || r.rotation !== p.rotation) {
+      return fail(state, 'receipt-mismatch');
+    }
     if (state.appliedReceiptIds.includes(r.receiptId)) return fail(state, 'duplicate-receipt');
+    if (Object.hasOwn(input, 'externalReceiptIds')) {
+      const external = receiptIdSet(input.externalReceiptIds);
+      if (!external) return fail(state, 'invalid-external-receipts');
+      const expected = new Set(state.appliedReceiptIds); expected.add(r.receiptId);
+      const missingLocally = [...external].filter((id) => !expected.has(id)).sort();
+      const unknownExternally = [...expected].filter((id) => !external.has(id)).sort();
+      if (missingLocally.length || unknownExternally.length) {
+        return fail(state, 'receipt-reconciliation-mismatch', { missingLocally, unknownExternally });
+      }
+    }
     const next = clone(state);
     if (p.kind === 'place') {
       next.placements.push({ plotId: p.plotId, blockType: p.blockType, tier: 1, rotation: p.rotation });
@@ -262,6 +359,10 @@
     }
     next.appliedReceiptIds.push(r.receiptId);
     next.appliedReceiptIds.sort();
+    next.receiptLog.push({
+      receiptId: r.receiptId, kind: r.kind, plotId: r.plotId, blockType: r.blockType,
+      fromTier: r.fromTier, toTier: r.toTier, rotation: r.rotation,
+    });
     next.pendingIntent = null;
     return succeed(make(next), { applied: deepFreeze({ ...p }), receiptId: r.receiptId });
   }
@@ -298,6 +399,7 @@
       ok: true, placed: state.placements.length, emptyPlots: PLOTS.length - state.placements.length,
       byType, byDistrict, synergyScore, synergyPairs: pairs,
       hasPendingIntent: state.pendingIntent !== null,
+      appliedReceiptCount: state.appliedReceiptIds.length,
       ledgerOwner: 'wall_defense_build_v1', ownsResourceLedger: false,
     });
   }
@@ -312,6 +414,7 @@
       const candidate = {
         schema: snapshot.schema, version: snapshot.version, placements: snapshot.placements,
         pendingIntent: snapshot.pendingIntent, appliedReceiptIds: snapshot.appliedReceiptIds,
+        receiptLog: snapshot.receiptLog,
       };
       if (!isValidState(candidate)) return fail(null, 'invalid-snapshot');
       return succeed(make(candidate));
@@ -321,7 +424,7 @@
   return Object.freeze({
     MODULE_ID, VERSION, BLOCK_META, EXTERNAL_STAGE_ORDER, ROTATIONS, MAX_TIER,
     PLOTS, BLOCK_TYPES, createState, listPlots, listBlockTypes,
-    planPlace, planUpgrade, planRemove, confirmIntent, cancelIntent,
+    planPlace, planUpgrade, planRemove, confirmIntent, cancelIntent, reconcileReceipts,
     getSummary, snapshotState, restoreState,
   });
 });
