@@ -77,6 +77,8 @@ import * as SkeletonUtilsESM from 'three/addons/utils/SkeletonUtils.js';
 import * as Act1BridgeV48 from './dungeon/act1_full_bridge_v48.js';
 // ?v=93 — ASTRA 모바일 최적화 4종(Post-FX 예산·GPU 부하 예측·인스턴스 업로드·셰이더 변형 중복 제거) 본편 실배선 어댑터(실패 시 기존 경로 유지)
 import { createAstraMobileOptV93 } from './dungeon/darkchoco_astra_mobile_opt_v93.mjs';
+// ?v=93 — 타격감 혁명(Hit-feel: 히트스톱 구간표·방향 셰이크·피격 플래시·크리티컬 슬로우/링) + 원테이크 시네마틱 진입·보스 레터박스(실패 시 기존 V48.feel 경로 유지)
+import { createHitFeelV93, createEntryCinematicV93, createEntryVignetteOverlay, createBossIntroV93, attachSkipInput, shouldYieldBossIntroToExisting, getActiveSkipInputCount } from './dungeon/darkchoco_hitfeel_v93.mjs';
 // ?v=89 — 1막 게임성 보완(M9 디버그 처치 대미지 표기 가드)
 import * as Act1FixV89 from './dungeon/act1_gameplay_fix_v89.js';
 // v4.9 (?v=84) — 다크초코 3D 엔진 v4.9(13~24탄) 12모듈 + ASTRA 어댑터 5종 안전 통합 브리지(기능별 try/catch · 실패 시 v83 경로 유지)
@@ -499,7 +501,7 @@ export function createDungeon(canvas, opts = {}) {
     } catch (e) { ok = false; }
     return ok;
   }
-  const V93 = { opt: null, lastErr: null };
+  const V93 = { opt: null, lastErr: null, hitfeel: null, hitfeelErr: null, entry: null };
   try {
     V93.opt = createAstraMobileOptV93(THREE, renderer, {
       isMobile: () => IS_IOS || MOBILE_TIER,
@@ -1185,6 +1187,23 @@ export function createDungeon(canvas, opts = {}) {
   try { V48.feel = CombatFeelV48.createCombatFeelCore({ hitstop: { minMs: 30, maxMs: 70 }, shake: { maxOffset: 0.055 } }); } catch (e) { V48.feel = null; V48.lastErr = 'feel:' + String(e && e.message || e); }
   try { V48.fresnel = CombatFeelV48.createFresnelRimBank(THREE, { power: 3.0 }); } catch (e) { V48.fresnel = null; V48.lastErr = 'fresnel:' + String(e && e.message || e); }
   try { V48.matCache = CombatFeelV48.createMaterialCache(THREE, { maxMaterials: 128, maxGeometries: 64 }); } catch (e) { V48.matCache = null; V48.lastErr = 'matCache:' + String(e && e.message || e); }
+  /* ?v=93 ③-b — 타격감 혁명(Hit-feel) + 원테이크 시네마틱 진입·보스 레터박스. 실패하면 V48.feel 경로 그대로(안전 폴백). */
+  try {
+    V93.hitfeel = createHitFeelV93(THREE, { reducedMotion: reduced, ringCapacity: MOBILE_TIER ? 3 : 5 });
+    if (V93.hitfeel && V93.hitfeel.group) fxRoot.add(V93.hitfeel.group);
+    try { if (typeof window !== 'undefined') window.DARKSALT_HITFEEL = V93.hitfeel; } catch (e) { /* noop */ }
+  } catch (e) { V93.hitfeel = null; V93.hitfeelErr = String(e && e.message || e); }
+  try {
+    V93.entry = {
+      cine: createEntryCinematicV93({ reducedMotion: reduced, durationMs: 1100 }), overlay: null, unbind: null,
+      boss: null, bossUnbind: null, bossPending: null, bossSeen: {}, startReason: null, lastEnd: null,
+      stats: { plays: 0, skips: 0, reduced: 0, bossPlays: 0, bossYielded: 0, bossSkipped: 0 },
+    };
+    if (typeof document !== 'undefined' && fxEl) {
+      V93.entry.overlay = createEntryVignetteOverlay(document, fxEl);
+      V93.entry.boss = createBossIntroV93({ doc: document, parent: fxEl, reducedMotion: reduced });
+    }
+  } catch (e) { V93.entry = null; V93.lastErr = 'entry:' + String(e && e.message || e); }
   /* ④ 1드로우콜 GPU 데미지 텍스트(한글 아틀라스) · 3D 거리 마커 브리지 · 미니맵 레이더 */
   try {
     V48.damage = SpatialUiV48.createDamageTextSystem(THREE, { capacity: SpatialUiV48.MAX_DAMAGE_SLOTS, lineHeight: 0.62, renderOrder: 9990, time: 0 });
@@ -2125,8 +2144,105 @@ export function createDungeon(canvas, opts = {}) {
     // v4.9 (?v=84) — 플리커·글린트·림 플래시·비네트·물웅덩이·날씨/이동 상태·프레임 예산 프리워밍 갱신(브리지가 try/catch 격리)
     if (V49.bridge) { try { V49.bridge.update(dt); } catch (e) { V49.lastErr = 'upd:' + String(e && e.message || e); } }
   }
+  /* ── ?v=93 원테이크 진입 카메라 워킹 · 보스 레터박스 헬퍼 ─────────────── */
+  function v93EndEntryOverlay(reason) {
+    const E = V93.entry; if (!E) return;
+    if (E.unbind) { try { E.unbind(); } catch (e) { /* noop */ } E.unbind = null; }
+    if (E.overlay) { try { E.overlay.hide(); } catch (e) { /* noop */ } }
+    E.lastEnd = reason || 'done';
+  }
+  /** 퇴장·층 이동·재입장·dispose 시 진입 연출 전체를 즉시 해제 — 카메라 워킹·입력 리스너·오버레이·보스 레터박스 잔류 0. */
+  function v93ResetEntry(reason) {
+    const E = V93.entry; if (!E) return;
+    if (E.unbind) { try { E.unbind(); } catch (e) { /* noop */ } E.unbind = null; }
+    if (E.overlay) { try { E.overlay.hide(); } catch (e) { /* noop */ } }
+    try { if (E.cine) E.cine.reset(); } catch (e) { /* noop */ }
+    try { if (E.boss && E.boss.isActive()) E.boss.skip(reason || 'reset'); } catch (e) { /* noop */ }
+    try { if (E.bossUnbind) { E.bossUnbind(); E.bossUnbind = null; } } catch (e) { /* noop */ }
+    E.bossPending = null;
+    E.lastEnd = reason || 'reset';
+  }
+  function v93StartEntryCinematic(reason) {
+    const E = V93.entry; if (!E || !E.cine) return false;
+    if (!cfg || !cfg.isVillage) return false; // 첫 화면이 마을/성소일 때만 — 던전 전투 중 카메라 워킹 금지
+    try {
+      try { v93ResetEntry('enter'); } catch (e) { /* noop */ } // 재입장 시 이전 워킹·리스너·보스 레터박스 잔류 제거
+      const began = E.cine.begin();
+      if (!began) { E.stats.reduced += 1; v93EndEntryOverlay('reduced-motion'); return false; }
+      E.stats.plays += 1;
+      E.lastEnd = null;
+      const s = E.cine.sample();
+      if (E.overlay) { try { E.overlay.show(); E.overlay.setAlpha(s.vignette); } catch (e) { /* noop */ } }
+      if (E.unbind) { try { E.unbind(); } catch (e) { /* noop */ } E.unbind = null; }
+      if (typeof document !== 'undefined') {
+        E.unbind = attachSkipInput(document, () => { try { if (E.cine.isActive()) { E.cine.skip('input'); E.stats.skips += 1; } v93EndEntryOverlay('input'); } catch (e) { /* noop */ } });
+      }
+      E.startReason = reason || 'enter';
+      return true;
+    } catch (e) { V93.lastErr = 'entryStart:' + String(e && e.message || e); return false; }
+  }
+  function v93StepEntry(dt) {
+    const E = V93.entry; if (!E || !E.cine) return null;
+    try {
+      if (E.cine.isActive()) {
+        const out = E.cine.step((dt || 0) * 1000);
+        if (E.overlay) E.overlay.setAlpha(out.vignette);
+        if (!out.active) v93EndEntryOverlay('done');
+        return out;
+      }
+    } catch (e) { V93.lastErr = 'entryStep:' + String(e && e.message || e); }
+    return null;
+  }
+  function v93UpdateBossIntro(dt) {
+    const E = V93.entry; if (!E || !E.boss) return;
+    try {
+      if (E.boss.isActive()) {
+        E.boss.step((dt || 0) * 1000);
+        if (!E.boss.isActive() && E.bossUnbind) { try { E.bossUnbind(); } catch (e) { /* noop */ } E.bossUnbind = null; }
+        return;
+      }
+      const isBossNow = !!(cfg && cfg.isBoss && boss && boss.alive);
+      if (!isBossNow) { E.bossPending = null; return; }
+      if (!E.bossPending) {
+        const key = (currentRunId || 'run') + ':' + (currentFloor || 0);
+        if (E.bossSeen[key]) return;
+        E.bossPending = { key, atMs: 1300 }; // 1.3s 유예 — 기존 1막 보스 컷신/모달이 먼저 뜰 시간을 준다
+        return;
+      }
+      E.bossPending.atMs -= (dt || 0) * 1000;
+      if (E.bossPending.atMs > 0) return;
+      const pend = E.bossPending; const key = pend.key; E.bossPending = null;
+      if (E.bossSeen[key]) return;
+      // 유예 중 엔진이 동결(기존 1막 컷신/모달이 열렸다 닫힘)됐다면 이미 기존 연출이 담당한 것 → 양보.
+      if (pend.covered) { E.bossSeen[key] = true; E.stats.bossYielded += 1; return; }
+      if (shouldYieldBossIntroToExisting(typeof document !== 'undefined' ? document : null, { frozen, uiPaused })) {
+        E.bossSeen[key] = true; E.stats.bossYielded += 1; return; // 기존 1막 컷신/모달 레터박스가 담당(중복 금지)
+      }
+      E.bossSeen[key] = true;
+      const def = boss.def || {};
+      const full = String(def.ko || '아즈고라스');
+      const title = full.includes('아즈고라스') ? '아즈고라스' : full;
+      const sub = full.includes('아즈고라스') ? (full.replace('아즈고라스', '').trim() || '불타는 심연의 군주') : '심연의 군주';
+      const played = E.boss.play({ title, sub, durationMs: 2000 });
+      if (played) {
+        E.stats.bossPlays += 1;
+        if (E.bossUnbind) { try { E.bossUnbind(); } catch (e) { /* noop */ } }
+        if (typeof document !== 'undefined') {
+          E.bossUnbind = attachSkipInput(document, () => { try { if (E.boss.isActive()) { E.boss.skip('input'); E.stats.bossSkipped += 1; } if (E.bossUnbind) { E.bossUnbind(); E.bossUnbind = null; } } catch (e) { /* noop */ } });
+        }
+      } else E.stats.reduced += 1;
+    } catch (e) { V93.lastErr = 'bossIntro:' + String(e && e.message || e); }
+  }
   /* ── v4.8 프레임 오케스트레이터 서브시스템 6종 ─────────────── */
   function v48SubCombatFeel(rawDt) {
+    // ?v=93 — v93 히트필이 있으면 그것이 히트스톱·셰이크·슬로우 채널의 단일 진실 원천(이중 동결 0).
+    if (V93.hitfeel) {
+      try {
+        const r = V93.hitfeel.step(rawDt);
+        V48.shakeX = r.shakeX || 0; V48.shakeY = r.shakeY || 0;
+        return r;
+      } catch (e) { V93.lastErr = 'hitfeelStep:' + String(e && e.message || e); }
+    }
     if (!V48.feel) return null;
     try {
       const r = V48.feel.step(rawDt);
@@ -2156,6 +2272,8 @@ export function createDungeon(canvas, opts = {}) {
   }
   function v48SubParticles(dtP) {
     const d = dtP != null ? dtP : V48.lastRawDt;
+    // ?v=93 — 피격 플래시·임팩트 링은 액터 갱신 뒤(파티클 채널 dt)에 갱신 — 액터 applyFlash 덮어쓰기 방지.
+    if (V93.hitfeel) { try { V93.hitfeel.updateFx(d); } catch (e) { V93.lastErr = 'hitfeelFx:' + String(e && e.message || e); } }
     if (V48.contact) {
       try {
         const cl = V48.contactList || (V48.contactList = []);
@@ -3992,6 +4110,8 @@ export function createDungeon(canvas, opts = {}) {
   function applyFrozenFromFlags() {
     const run = lastState && lastState.rpg && lastState.rpg.dungeon ? lastState.rpg.dungeon.activeRun : null;
     frozen = resolveEngineFrozen({ uiPaused, forced: forcedFrozen, died, victory: !!(run && run.victory), defeated: !!(run && run.defeated) });
+    // ?v=93 — 보스방 유예 중 엔진이 동결(기존 1막 컷신/모달)됐으면 v93 레터박스는 양보한다(중복 금지).
+    if (frozen && V93.entry && V93.entry.bossPending) V93.entry.bossPending.covered = true;
     return frozen;
   }
   let rt = null, stats = null, statsKey = '';
@@ -4910,6 +5030,8 @@ export function createDungeon(canvas, opts = {}) {
     hitstopT = 0; animStep = 0; vfxStep = 0;
     resetMoveSlow(playerObj.moveSlow); // 이전 층 타격 감속 타이머가 다음 맵으로 이어지지 않게
     if (impactFx) impactFx.reset(); // 이전 맵 충격파·스파크·먼지 슬롯이 다음 맵·재입장으로 이어지지 않게
+    if (V93.hitfeel) { try { V93.hitfeel.resetFx(); } catch (e) { /* noop */ } } // ?v=93 — 플래시 복원·링 회수
+    try { if (V93.entry) v93ResetEntry('floor'); } catch (e) { /* noop */ } // ?v=93 — 층 이동 시 진입 워킹·입력 리스너·보스 레터박스 잔류 0
     lastHitTarget = null; lastHitT = -99;
   }
 
@@ -5324,7 +5446,7 @@ export function createDungeon(canvas, opts = {}) {
           fireBurst(tx, tz, 1.0);
           // v4.4 — 강타 지면 충격파 링(2겹)+섬광+스파크·먼지 + 히트스탑
           if (impactFx) impactFx.spawn({ x: tx, z: tz, power: 2.7, radius: Math.max(2.5, (sk.radius || 3) * 0.82), element: impactTierFor(skillId, { cls: curHeroClass }).element, strength: 1 });
-          hitstopT = Math.max(hitstopT, 46);
+          if (V93.hitfeel) { try { V93.hitfeel.requestHitstop('heavy'); } catch (e) { /* noop */ } } else hitstopT = Math.max(hitstopT, 46);
           flashLight(tx, 1.4, tz, 5, 16, 0xff7a1a);
           shake = Math.max(shake, 0.4);
         } });
@@ -5379,7 +5501,7 @@ export function createDungeon(canvas, opts = {}) {
         fireBurst(tx, tz, 2.4);
         // v4.4 — 운석 폭발: 대형 충격파(3겹 링·2차 파문)+섬광+스파크·먼지 + 히트스탑 52ms
         if (impactFx) impactFx.spawn({ x: tx, z: tz, power: 3, radius: Math.max(3.2, (sk.radius || 3.6) * 0.9), element: impactTierFor(skillId, { cls: curHeroClass }).element, strength: 1 });
-        hitstopT = Math.max(hitstopT, 52);
+        if (V93.hitfeel) { try { V93.hitfeel.requestHitstop('heavy', 48); } catch (e) { /* noop */ } } else hitstopT = Math.max(hitstopT, 52);
         flashLight(tx, 1.8, tz, 11, 22, 0xff6a1a);
         shake = Math.max(shake, 0.55);
       } });
@@ -5569,12 +5691,32 @@ export function createDungeon(canvas, opts = {}) {
     if (en.marked > 0) dmg = Math.round(dmg * (1 + markedBonus)); // 약점 간파 표식 — 받는 피해 +15%
     if (fixedCrit) { dmg = Math.round(dmg * 1.5); roll.crit = true; }
     en.hp = Math.max(0, en.hp - dmg);
-    en.flash = 0.16;
+    // ?v=93 — 치명타 피격 반동을 조금 더 묵직하게(기존 액터 플래시·스케일 팝 경로 그대로 활용).
+    en.flash = Math.max(en.flash || 0, roll.crit ? 0.22 : 0.16);
     en.stagger = Math.min(0.18, en.stagger + 0.05);
     // v4.8 — 전투 타격감 코어(히트스톱·방향 마이크로 쉐이크) · 프레넬 피격 · 외곽선 피석 섬광 · GPU 파티클 · 공간 SFX
     if (atkOverride == null && source !== 'debug') {
       const v48kind = roll.crit ? 'crit' : (en.def.boss ? 'boss' : ((source === 'smash' || source === 'meteor' || source === 'whirlwind' || source === 'pierce_shot') ? 'heavy' : 'light'));
-      if (V48.feel) { try { V48.feel.onHit({ kind: v48kind, dir: { x: en.x - playerObj.x, z: en.z - playerObj.z }, power: roll.crit ? 1.25 : (v48kind === 'light' ? 0.55 : 0.9) }); V48.hitSeq = (V48.hitSeq || 0) + 1; } catch (e) { V48.lastErr = 'onHit:' + String(e && e.message || e); } }
+      const hitDir = { x: en.x - playerObj.x, y: 0, z: en.z - playerObj.z };
+      let v93hit = null;
+      if (V93.hitfeel) {
+        try {
+          v93hit = V93.hitfeel.onHit({
+            kind: v48kind, crit: !!roll.crit, dir: hitDir,
+            power: roll.crit ? 1.25 : (v48kind === 'light' ? 0.55 : 0.9),
+            root: en.model && en.model.group ? en.model.group : null,
+            materials: en.model && Array.isArray(en.model.matsList) ? en.model.matsList : null,
+            hitPoint: { x: en.x, y: (en.height || 1) * 0.62, z: en.z },
+            strength: v48kind === 'light' ? 0.7 : (v48kind === 'crit' ? 1.1 : 0.9),
+          });
+          V48.hitSeq = (V48.hitSeq || 0) + 1;
+        } catch (e) { V93.lastErr = 'hit:' + String(e && e.message || e); }
+      }
+      if (!v93hit && V48.feel) { try { V48.feel.onHit({ kind: v48kind, dir: hitDir, power: roll.crit ? 1.25 : (v48kind === 'light' ? 0.55 : 0.9) }); V48.hitSeq = (V48.hitSeq || 0) + 1; } catch (e) { V48.lastErr = 'onHit:' + String(e && e.message || e); } }
+      // ?v=93 — 치명타: 기존 검기 트레일을 잠시 더 밝게(사운드는 아래 단일 호출만 — 중복 실행 0).
+      if (roll.crit && v93hit && V47.trail && typeof V47.trail.setIntensity === 'function') {
+        try { const ti = typeof V47.trail.getIntensity === 'function' ? V47.trail.getIntensity() : 0.3; V47.trail.setIntensity(Math.min(0.9, Math.max(0.52, ti * 1.3))); } catch (e) { /* noop */ }
+      }
       if (V48.fresnel) { try { V48.fresnel.triggerHit(); } catch (e) { /* noop */ } }
       if (V49.bridge) { try { V49.bridge.onCombatHit({ dir: { x: en.x - playerObj.x, z: en.z - playerObj.z }, power: roll.crit ? 1 : (v48kind === 'light' ? 0.45 : 0.85), heavy: v48kind === 'heavy' || v48kind === 'crit' || v48kind === 'boss', targetRoot: en.model && en.model.group ? en.model.group : null, targetId: 'en' + (en.id != null ? en.id : (en.slot != null ? en.slot : 0)), dmg: Math.max(0, Math.round(dmg)), crit: !!roll.crit, source: String(source || 'hit') }); } catch (e) { V49.lastErr = 'hit:' + String(e && e.message || e); } }
       if (V48.outline && en.model && en.model.group) { try { V48.outline.flash(en.model.group, time, 1); } catch (e) { /* noop */ } }
@@ -5601,7 +5743,8 @@ export function createDungeon(canvas, opts = {}) {
         en._impT = time;
         const str = since < 0.24 ? 0.62 : 1; // 휠윈드 3연타 같은 연속 타격은 강도를 낮춰 과밀 방지
         if (impactFx) impactFx.spawn({ x: en.x, z: en.z, power: tier.power, radius: Math.max(tier.radius, (en.radius || 0.5) + 0.75), element: tier.element, strength: str });
-        hitstopT = Math.max(hitstopT, Math.round(tier.hitstopMs * (str < 1 ? 0.72 : 1)));
+        // ?v=93 — 히트스톱은 v93 히트필이 단일화(구간표·중첩 쿨다운). v93 가 없을 때만 레거시 타이머로 폴백.
+        if (!V93.hitfeel) hitstopT = Math.max(hitstopT, Math.round(tier.hitstopMs * (str < 1 ? 0.72 : 1)));
         shake = Math.max(shake, tier.shake * str);
       }
     }
@@ -5641,6 +5784,8 @@ export function createDungeon(canvas, opts = {}) {
     if (!en.alive) return;
     en.alive = false;
     en.deathT = 0;
+    // ?v=93 — 처치된 적의 피격 플래시를 즉시 원래 재질 값으로 복원(발광 잔상 0).
+    if (V93.hitfeel) { try { V93.hitfeel.clearForRoot(en.model && en.model.group ? en.model.group : null); } catch (e) { /* noop */ } }
     // v4.9 (?v=84) — 적 퇴장 알림: 붙여 둔 hitFeel 재질 패치를 해제한다(DOT 반례① 자원 수명).
     // v85 — 전투 액터·가시성·근접 표적 정리 + 리플레이 처치 입력을 위해 적 id 도 넘긴다.
     if (V49.bridge) { try { V49.bridge.onEnemyRemoved(en.model && en.model.group, en.id); } catch (e) { /* noop */ } }
@@ -5696,7 +5841,8 @@ export function createDungeon(canvas, opts = {}) {
     shake = Math.max(shake, 0.3);
     v47HurtFx(dmg);
     if (V48.fresnel) { try { V48.fresnel.triggerHit(); } catch (e) { /* noop */ } }
-    if (V48.feel) { try { V48.feel.onHit({ kind: 'light', dir: { x: -(playerObj.x - (fromX != null ? fromX : playerObj.x)), z: -(playerObj.z - (fromZ != null ? fromZ : playerObj.z)) }, power: 0.45 }); } catch (e) { /* noop */ } }
+    if (V93.hitfeel) { try { V93.hitfeel.onHit({ kind: 'light', dir: { x: -(playerObj.x - (fromX != null ? fromX : playerObj.x)), y: 0, z: -(playerObj.z - (fromZ != null ? fromZ : playerObj.z)) }, power: 0.45 }); } catch (e) { /* noop */ } }
+    else if (V48.feel) { try { V48.feel.onHit({ kind: 'light', dir: { x: -(playerObj.x - (fromX != null ? fromX : playerObj.x)), z: -(playerObj.z - (fromZ != null ? fromZ : playerObj.z)) }, power: 0.45 }); } catch (e) { /* noop */ } }
     if (V49.bridge) { try { V49.bridge.pulseVignette(clamp(0.55 + dmg / Math.max(1, rt.maxHp || 1) * 3, 0.55, 1.1), 0.42); } catch (e) { /* noop */ } }
     v48Sfx('hit', playerObj.x, playerObj.z, 0.8);
     onIntent({ type: 'DUNGEON_HIT' }); // Batch 3 시즌 시련 — 피격 직접 기록(보호막 흡수 0 피해는 위에서 반환)
@@ -6864,10 +7010,14 @@ export function createDungeon(canvas, opts = {}) {
     const tz = cfg.isVillage ? playerObj.z * 0.8 - 0.5 : playerObj.z + leadZ + 0.45 + bossBiasZ;
     camTarget.x = lerp(camTarget.x, tx, Math.min(1, dt * 3.2));
     camTarget.z = lerp(camTarget.z, tz, Math.min(1, dt * 3.2));
+    // ?v=93 — 원테이크 진입 카메라 워킹(1.1s ease-out 하강·줌인) + 보스방 최초 조우 슬림 레터박스 갱신
+    const INTRO_V93 = v93StepEntry(dt);
+    const introOn = !!(INTRO_V93 && INTRO_V93.active);
+    v93UpdateBossIntro(dt);
     // 핫픽스 — 마을·야외 필드: 수직 FOV 48° + 피치 18° + 시선 고도 2→6m 로 넓혀 건물 지붕 너머 하늘·원경이 살짝 걸린다.
     //  실내 던전·보스방은 완만한 30°를 유지해 벽·제단 너머가 보이지 않게 하고, v91 에서 수직 FOV 40°→44° 로 넓혀 쿼터뷰 답답함을 줄인다.
     const OUTDOOR_VIEW = !!(cfg && (cfg.isVillage || cfg.isField));
-    const wantFov = OUTDOOR_VIEW ? 48 : 44;
+    const wantFov = (OUTDOOR_VIEW ? 48 : 44) + (introOn ? INTRO_V93.fovDelta : 0);
     if (Math.abs(camera.fov - wantFov) > 0.01) { camera.fov = wantFov; camera.updateProjectionMatrix(); }
     const PORTRAIT_VIEW = camera.aspect < 0.8;
     // v4.8.3 (?v=79) — 사용자 회전(요 360° · 피치 클램프) + 관성 감쇠 + 핀치/휠 줌
@@ -6900,7 +7050,7 @@ export function createDungeon(canvas, opts = {}) {
     const CAM_DIST = clamp(CAM_DIST_BASE * camZoomMult * camView.distM * CAM_DIST_LANDSCAPE, CAM_ZOOM_MIN, CAM_ZOOM_MAX);
     // 가까이 줌인하면 시선 고도를 낮춰 영웅을 화면 중앙에 둔다(기본 거리 21.5 → 6.0 유지)
     const CAM_LOOK_Y = OUTDOOR_VIEW ? clamp(2.4 + (CAM_DIST - CAM_ZOOM_MIN) * 0.28, 2.4, 6.0) : (BOSS_FOCUS ? BOSS_FOCUS_V89.lookY : 2.5);
-    const lookX = camTarget.x * WORLD_SCALE, lookY = CAM_LOOK_Y, lookZ = camTarget.z * WORLD_SCALE - 0.8;
+    const lookX = camTarget.x * WORLD_SCALE, lookY = CAM_LOOK_Y + (introOn ? INTRO_V93.lookLift : 0), lookZ = camTarget.z * WORLD_SCALE - 0.8;
     const camHoriz = CAM_DIST * Math.cos(CAM_PITCH), camVert = CAM_DIST * Math.sin(CAM_PITCH);
     const _yaw = CAM_YAW0 + camView.smYaw, _yux = Math.sin(_yaw), _yuz = Math.cos(_yaw);
     const _followK = Math.min(1, dt * (camView.dragging ? 9.0 : 3.2));
@@ -6913,6 +7063,12 @@ export function createDungeon(canvas, opts = {}) {
       camera.position.set(camPos.x + Math.sin(time * 61) * s, camPos.y + Math.cos(time * 53) * s, camPos.z + Math.sin(time * 47) * s);
     } else {
       camera.position.copy(camPos);
+    }
+    // ?v=93 — 진입 워킹: 높은 하늘 + 먼 뒤쪽에서 마을/성소로 스르륵 내려앉는 오프셋(첫 화면 컷 최소화)
+    if (introOn) {
+      camera.position.x += _yux * INTRO_V93.back;
+      camera.position.z += _yuz * INTRO_V93.back;
+      camera.position.y += INTRO_V93.lift;
     }
     camera.lookAt(lookX, lookY, lookZ);
     // v4.7 — 전투 FX 카메라 리그(미세 흔들림·롤)를 기본 카메라 위에 합성
@@ -6986,7 +7142,13 @@ export function createDungeon(canvas, opts = {}) {
       if (!frozen) {
         const hs = stepHitstop(hitstopT, V48.lastRawDt);
         hitstopT = hs.hitstopT;
-        update(dt, { animDt: dt * hs.scale, vfxDt: dt * hs.scale });
+        let v93h = null;
+        if (V93.hitfeel) { try { v93h = V93.hitfeel.step(V48.lastRawDt); } catch (e) { v93h = null; } }
+        if (v93h) {
+          V48.shakeX = v93h.shakeX || 0; V48.shakeY = v93h.shakeY || 0;
+          update(dt, { animDt: v93h.animDt, vfxDt: v93h.particleDt });
+          try { V93.hitfeel.updateFx(v93h.particleDt); } catch (e) { /* noop */ }
+        } else update(dt, { animDt: dt * hs.scale, vfxDt: dt * hs.scale });
       } else {
         // ?v=89 (DOT HOLD #2) — v48SubActors 와 같은 규칙: 정지 중 전투 시계 0 · 연출 시계만 ×0.4.
         time += combatClockDt(dt, true);
@@ -6995,6 +7157,7 @@ export function createDungeon(canvas, opts = {}) {
         if (impactFx) impactFx.update(dt * 0.5);
         updateArcFx(dt * 0.5);
         updateShaderFx(dt * 0.5);
+        try { if (V93.hitfeel) V93.hitfeel.updateFx(dt * 0.5); } catch (e) { /* noop */ }
       }
       hudTimer += dt;
       if (hudTimer >= 0.066) { hudTimer = 0; onHud(makeHudSnapshot()); }
@@ -7123,6 +7286,8 @@ export function createDungeon(canvas, opts = {}) {
     if (!raf) { lastT = performance.now(); raf = requestAnimationFrame(frame); }
     resize();
     syncState(state);
+    // ?v=93 — 첫 화면(마을/성소)은 즉시 컷 대신 원테이크 진입 카메라 워킹(스킵·입력 즉시 해제·reduced-motion 즉시 완료).
+    try { v93StartEntryCinematic('enter'); } catch (e) { V93.lastErr = 'entryEnter:' + String(e && e.message || e); }
   }
   function leave() {
     active = false;
@@ -7130,6 +7295,8 @@ export function createDungeon(canvas, opts = {}) {
     hitstopT = 0; animStep = 0; vfxStep = 0;
     resetMoveSlow(playerObj.moveSlow); // 퇴장 시 타격 이동 감속 타이머 초기화
     if (impactFx) impactFx.reset(); // 활성 임팩트 슬롯만 초기화(풀은 재사용)
+    try { v93ResetEntry('leave'); } catch (e) { /* noop */ }
+    try { if (V93.hitfeel) V93.hitfeel.resetFx(); } catch (e) { /* noop */ }
     for (const f of floats) clearNode(f.el); floats.length = 0;
     for (const d of dropObjs.values()) clearNode(d.labelEl);
     // ?v=89 (DOT RECHECK #7993559286) — 퇴장 시 marker 감시자·리스너 명시 해제(재입장 시 첫 프레임에 재부착). 캐시도 비운다.
@@ -7295,6 +7462,9 @@ export function createDungeon(canvas, opts = {}) {
       v87: v49Dbg && v49Dbg.v87 ? v49Dbg.v87 : null,
       // ?v=93 — ASTRA 모바일 최적화 4종 실배선 상태(Post-FX 예산 적용·GPU 표본/압력·부분 업로드·프리워밍 중복 제거)
       v93: V93.opt ? (() => { try { return V93.opt.debug(); } catch (e) { return { error: String(e && e.message || e) }; } })() : { error: V93.lastErr || 'not-created' },
+      // ?v=93 — 타격감 혁명(히트스톱·셰이크·플래시 복원·링) + 원테이크 진입/보스 레터박스 계측
+      hitfeel: V93.hitfeel ? (() => { try { return V93.hitfeel.debug(); } catch (e) { return { error: String(e && e.message || e) }; } })() : { error: V93.hitfeelErr || 'not-created' },
+      entry: V93.entry ? (() => { try { return { cine: V93.entry.cine.stats(), overlay: V93.entry.overlay ? V93.entry.overlay.isShown() : false, boss: V93.entry.boss ? V93.entry.boss.stats() : null, stats: { ...V93.entry.stats }, lastEnd: V93.entry.lastEnd, startReason: V93.entry.startReason, skipInputActive: getActiveSkipInputCount(), unbindAttached: !!V93.entry.unbind, bossUnbindAttached: !!V93.entry.bossUnbind }; } catch (e) { return { error: String(e && e.message || e) }; } })() : null,
       runId: currentRunId, time: +time.toFixed(2), frames, renders,
       player: { x: +playerObj.x.toFixed(2), z: +playerObj.z.toFixed(2), hp: rt ? rt.hp : 0, mp: rt ? Math.round(rt.mp) : 0, maxHp: rt ? rt.maxHp : 0, maxMp: rt ? rt.maxMp : 0, faceX: +playerObj.faceX.toFixed(2), faceZ: +playerObj.faceZ.toFixed(2) },
       // Batch 6 — 절차적 모션 검수용: 대기/이동/공격 포즈 값(호흡·바운스·기울임·좌우 반전)을 그대로 노출한다.
@@ -7448,6 +7618,10 @@ export function createDungeon(canvas, opts = {}) {
     v87() { return debug().v87; },
     /** QA/검수 — ?v=93 ASTRA 모바일 최적화 4종(Post-FX 예산 · GPU 부하 예측 · 인스턴스 업로드 · 셰이더 변형 중복 제거) 실배선 상태 */
     v93() { try { return V93.opt ? V93.opt.debug() : { error: V93.lastErr || 'not-created' }; } catch (e) { return { error: String(e && e.message || e) }; } },
+    /** QA/검수 — ?v=93 타격감 혁명(히트스톱 구간표·방향 셰이크·피격 플래시·크리티컬 슬로우/링) 상태 */
+    hitfeel() { try { return V93.hitfeel ? V93.hitfeel.debug() : { error: V93.hitfeelErr || 'not-created' }; } catch (e) { return { error: String(e && e.message || e) }; } },
+    /** QA/검수 — ?v=93 원테이크 진입 카메라 워킹·보스 레터박스 상태 */
+    entryV93() { try { return debug().entry; } catch (e) { return { error: String(e && e.message || e) }; } },
     v47Tune(o = {}) {
       if (o.godrayIntensity != null && V47.godray) { const v = +o.godrayIntensity; if (Number.isFinite(v) && v >= 0) { const g = clampGodrayV47(v); V47.godrayIntensity = g; V47.godray.setIntensity(g); } }
       if (o.godrayVisible != null && V47.godray) V47.godray.setVisible(!!o.godrayVisible);
@@ -7565,6 +7739,10 @@ export function createDungeon(canvas, opts = {}) {
       try { if (V48.preload) V48.preload.dispose(); } catch (e) { /* noop */ }
       try { if (V48.loop) V48.loop.dispose(); } catch (e) { /* noop */ }
       try { if (V93.opt) V93.opt.dispose(); } catch (e) { /* noop */ }
+      try { v93ResetEntry('dispose'); } catch (e) { /* noop */ }
+      try { if (V93.entry && V93.entry.overlay) V93.entry.overlay.dispose(); if (V93.entry && V93.entry.boss) V93.entry.boss.dispose(); } catch (e) { /* noop */ }
+      try { if (V93.hitfeel) V93.hitfeel.dispose(); } catch (e) { /* noop */ }
+      try { if (typeof window !== 'undefined' && window.DARKSALT_HITFEEL === V93.hitfeel) window.DARKSALT_HITFEEL = null; } catch (e) { /* noop */ }
       try { if (V48.feel) V48.feel.dispose(); } catch (e) { /* noop */ }
       try { if (V48.guard) V48.guard.dispose(); } catch (e) { /* noop */ }
       try { if (V48.ual.lib) V48.ual.lib.dispose(); } catch (e) { /* noop */ }
