@@ -1,9 +1,9 @@
-// 다크뮤즈 영상엔진 v4.3.0 — 순수 로직 컷신 계획 모듈 (렌더/업로드/본편 배선 없음)
+// 다크뮤즈 영상엔진 v4.3.1 — 순수 로직 컷신 계획 모듈 (렌더/업로드/본편 배선 없음)
 export const MODULE_ID='dark_muse_video_engine_v1';
-export const MODULE_VERSION='4.3.0';
+export const MODULE_VERSION='4.3.1';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 
-const TEMPLATES=Object.freeze({
+const TEMPLATES=Object.freeze(Object.assign(Object.create(null),{
   father_flashback:Object.freeze({id:'father_flashback',aspect:'21:9',durationSec:20,shots:Object.freeze([
     Object.freeze({id:'sword_in_chest',from:0,to:7,action:'legendary knight father places sword in oak chest with both hands, closes lid'}),
     Object.freeze({id:'dark_aura',from:7,to:13,action:'demon-consumed soul: dark aura rises, eyes glow red'}),
@@ -24,41 +24,60 @@ const TEMPLATES=Object.freeze({
     Object.freeze({id:'siege_title',from:28,to:41,action:'siege, lord oath, DARK SALT title'})]),
     music:Object.freeze({style:'grand orchestral trailer',cue:'choir and brass climax'}),
     sfx:Object.freeze(['wind','bells']),dialogue:Object.freeze([])})
-});
+}));
 export const VIDEO_TEMPLATES=TEMPLATES;
 
-function snap(v,depth=0){
-  if(depth>6) return undefined;
-  if(v===null||typeof v==='number'||typeof v==='boolean') return v;
-  if(typeof v==='string') return v.length<=500?v:undefined;
-  if(Array.isArray(v)){
-    if(Object.getPrototypeOf(v)!==Array.prototype) return undefined;
-    const d=Object.getOwnPropertyDescriptors(v);
-    for(const k of Object.keys(d)){ if(k==='length')continue; if(!/^\d+$/.test(k)||!('value'in d[k])) return undefined; }
-    if(Object.keys(d).length-1!==v.length) return undefined;
-    const out=[]; for(let i=0;i<v.length;i++){const s=snap(d[String(i)].value,depth+1); if(s===undefined&&d[String(i)].value!==undefined)return undefined; out.push(s);} return out;
-  }
-  if(typeof v==='object'){
-    const p=Object.getPrototypeOf(v); if(p!==Object.prototype&&p!==null) return undefined;
-    const d=Object.getOwnPropertyDescriptors(v); const out={};
-    for(const k of Object.keys(d)){ if(!('value'in d[k])) return undefined; const s=snap(d[k].value,depth+1); if(s===undefined&&d[k].value!==undefined)return undefined; out[k]=s; }
+// 자막 폰트 계약 (초코 폰트 통일): 렌더러는 이 값만 사용, 임의 폰트/색/그림자 금지
+export const SUBTITLE_FONT=Object.freeze({
+  family:'Noto Serif KR',
+  fallbacks:Object.freeze(['Gowun Batang','AppleMyungjo','serif']),
+  fontFamily:"'Noto Serif KR','Gowun Batang','AppleMyungjo',serif",
+  weightMin:500,weightMax:600,
+  letterSpacingMinEm:0.04,letterSpacingMaxEm:0.08,letterSpacingEm:0.06,
+  color:'#f2e6cf',accentColor:'#e8cfa0',
+  textShadow:'0 2px 10px rgba(0,0,0,0.85)'});
+
+const ALLOWED_KEYS=new Set(['templateId','halo','darkAura']);
+// 입력은 own data descriptor인 세 키만 null-prototype 스냅샷으로 복사한다.
+// 그 외 키(문자열/symbol/__proto__/toString 등), getter, 상속값은 전부 거부.
+// Proxy trap(getPrototypeOf/ownKeys/getOwnPropertyDescriptor)이 던지면 fail-closed.
+function snapshotInput(input){
+  try{
+    if(input===null||typeof input!=='object'||Array.isArray(input)) return null;
+    const proto=Object.getPrototypeOf(input);
+    if(proto!==Object.prototype&&proto!==null) return null;
+    const descriptors=Object.getOwnPropertyDescriptors(input);
+    const keys=Reflect.ownKeys(descriptors);
+    if(keys.length===0||keys.length>ALLOWED_KEYS.size) return null;
+    const out=Object.create(null);
+    for(const k of keys){
+      if(typeof k!=='string'||!ALLOWED_KEYS.has(k)) return null;
+      const d=descriptors[k];
+      if(!d||typeof d!=='object'||!('value' in d)) return null;
+      out[k]=d.value;
+    }
+    if(!Object.hasOwn(out,'templateId')) return null;
     return out;
-  }
-  return undefined;
+  }catch{ return null; }
 }
 const fail=r=>Object.freeze({ok:false,reason:r,verified:false,applied:false});
 
 export function planCutscene(input){
-  const s=snap(input); if(!s||typeof s!=='object'||Array.isArray(s)) return fail('invalid-input');
-  const t=TEMPLATES[s.templateId]; if(!t) return fail('unknown-template');
-  const halo=s.halo===undefined?(s.templateId==='goddess_descent'):s.halo;
-  const aura=s.darkAura===undefined?(s.templateId==='father_flashback'):s.darkAura;
-  if(typeof halo!=='boolean'||typeof aura!=='boolean') return fail('invalid-fx');
-  const subs=t.dialogue.map(d=>Object.freeze({from:d.at,to:Math.min(t.durationSec,d.at+3),text:d.subtitleKo,lang:'ko'}));
-  return Object.freeze({ok:true,moduleId:MODULE_ID,version:MODULE_VERSION,templateId:t.id,aspect:t.aspect,
-    durationSec:t.durationSec,shots:t.shots,music:t.music,sfx:t.sfx,dialogue:t.dialogue,subtitles:Object.freeze(subs),
-    fx:Object.freeze({halo,darkAura:aura,grandeur:'grand-luxurious'}),
-    renderRequired:true,verified:false,applied:false,
-    note:'plan only: actual video render, host wiring and merge are separate'});
+  try{
+    const s=snapshotInput(input);
+    if(!s) return fail('invalid-input');
+    if(typeof s.templateId!=='string'||!Object.hasOwn(TEMPLATES,s.templateId)) return fail('unknown-template');
+    const t=TEMPLATES[s.templateId];
+    const halo=Object.hasOwn(s,'halo')?s.halo:(s.templateId==='goddess_descent');
+    const aura=Object.hasOwn(s,'darkAura')?s.darkAura:(s.templateId==='father_flashback');
+    if(typeof halo!=='boolean'||typeof aura!=='boolean') return fail('invalid-fx');
+    const subs=t.dialogue.map(d=>Object.freeze({from:d.at,to:Math.min(t.durationSec,d.at+3),text:d.subtitleKo,lang:'ko',style:SUBTITLE_FONT}));
+    return Object.freeze({ok:true,moduleId:MODULE_ID,version:MODULE_VERSION,templateId:t.id,aspect:t.aspect,
+      durationSec:t.durationSec,shots:t.shots,music:t.music,sfx:t.sfx,dialogue:t.dialogue,subtitles:Object.freeze(subs),
+      subtitleFont:SUBTITLE_FONT,
+      fx:Object.freeze({halo,darkAura:aura,grandeur:'grand-luxurious'}),
+      renderRequired:true,verified:false,applied:false,
+      note:'plan only: actual video render, host wiring and merge are separate'});
+  }catch{ return fail('invalid-input'); }
 }
 export function listTemplates(){return Object.freeze(Object.keys(TEMPLATES));}
