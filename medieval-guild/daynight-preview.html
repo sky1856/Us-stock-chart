@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a120b">
+<title>고향 마을 밤낮 사이클 &amp; 등불 자동 점등 — 다크엔진 3D 미리보기</title>
+<style>
+  :root {
+    --gold: #ffd88c;
+    --gold-dim: #c9a45c;
+    --gold-deep: #8c6426;
+    --ink: #f1e2c2;
+    --panel: rgba(20, 13, 8, 0.80);
+    --panel-line: rgba(214, 168, 92, 0.42);
+    --sat: env(safe-area-inset-top, 0px);
+    --sal: env(safe-area-inset-left, 0px);
+    --sar: env(safe-area-inset-right, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #1a120b; overflow: hidden; }
+  body {
+    font-family: "NanumGothic", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    user-select: none; -webkit-user-select: none;
+    touch-action: none;
+  }
+  #stage { position: fixed; inset: 0; }
+  #stage .hometown-canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; cursor: grab; }
+  #stage .hometown-canvas:active { cursor: grabbing; }
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(125% 100% at 50% 46%, rgba(0,0,0,0) 55%, rgba(22,10,3,0.42) 100%),
+      linear-gradient(180deg, rgba(20,10,4,0.42) 0%, rgba(0,0,0,0) 14%, rgba(0,0,0,0) 82%, rgba(16,8,3,0.52) 100%);
+  }
+
+  /* ── 상단 HUD ── */
+  #hudTop {
+    position: fixed; left: 0; right: 0; top: 0;
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+    padding: calc(12px + var(--sat)) calc(14px + var(--sar)) 0 calc(14px + var(--sal));
+    pointer-events: none; z-index: 5;
+  }
+  #hudTop > * { pointer-events: auto; }
+  #leftBox { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+  #placeTitle {
+    display: inline-flex; align-items: center; gap: 9px; align-self: flex-start;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 8px 13px 8px 11px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    min-width: 0;
+  }
+  #placeIcon { font-size: 21px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.7)); }
+  #placeName { display: block; font-size: 14px; letter-spacing: -0.2px; color: var(--gold); white-space: nowrap; }
+  #placeTag { display: block; font-size: 11px; color: rgba(241, 226, 194, 0.8); margin-top: 2px; white-space: nowrap; }
+
+  #presetTabs {
+    display: inline-flex; align-self: flex-start; gap: 3px; padding: 3px;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 999px;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  #presetTabs button, #phaseTabs button, #playBtn {
+    appearance: none; border: 0; cursor: pointer; background: transparent; color: var(--ink);
+    font: inherit; font-weight: 700; letter-spacing: -0.2px; white-space: nowrap;
+    border-radius: 999px; transition: background 150ms ease, color 150ms ease, box-shadow 150ms ease;
+  }
+  #presetTabs button { font-size: 12px; padding: 6px 11px; }
+  #presetTabs button:hover, #phaseTabs button:hover, #playBtn:hover { background: rgba(255, 216, 140, 0.12); }
+  #presetTabs button.on, #phaseTabs button.on {
+    background: linear-gradient(180deg, #e8b95a, #b9842f); color: #241506;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.35);
+  }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+  /* ── 우상단 미니멀 앤틱골드 시계 뱃지 (미니맵 모서리 뱃지와 같은 서식) ── */
+  #clockBadge {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 7px 13px 7px 10px; border-radius: 12px;
+    background: linear-gradient(180deg, rgba(34, 22, 11, 0.88), rgba(16, 10, 5, 0.88));
+    border: 1px solid rgba(214, 168, 92, 0.62);
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 224, 160, 0.18), inset 0 0 0 1px rgba(0,0,0,0.35);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    white-space: nowrap;
+  }
+  #clockBadge::before {
+    content: ""; position: absolute; inset: 2px; border-radius: 9px; pointer-events: none;
+    border: 1px solid rgba(214, 168, 92, 0.16);
+  }
+  #clockBadge { position: relative; }
+  #clockIcon { font-size: 16px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.8)); }
+  #clockPhase { font-size: 12.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--gold-dim); }
+  #clockTime {
+    font-size: 16px; font-weight: 800; letter-spacing: 0.05em; font-variant-numeric: tabular-nums;
+    background: linear-gradient(180deg, #fff0c4 0%, #f0c56c 48%, #b9842f 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 1px 1px rgba(0,0,0,0.6));
+  }
+  #clockSep { width: 1px; height: 16px; background: linear-gradient(180deg, rgba(214,168,92,0), rgba(214,168,92,0.6), rgba(214,168,92,0)); }
+  #clockBadge.night { border-color: rgba(150, 178, 240, 0.55); }
+  #clockBadge.night #clockPhase { color: #a9bde8; }
+  #clockBadge.night #clockTime { background: linear-gradient(180deg, #f2f6ff 0%, #c6d6f6 50%, #8ea6d8 100%); -webkit-background-clip: text; background-clip: text; }
+
+  #rightBox { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  #zoomBox { display: flex; gap: 6px; }
+  .zoomBtn {
+    appearance: none; cursor: pointer; width: 34px; height: 34px; border-radius: 10px;
+    background: var(--panel); border: 1px solid var(--panel-line); color: var(--gold);
+    font-size: 18px; line-height: 1; font-weight: 700;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    box-shadow: 0 3px 10px rgba(0,0,0,0.35);
+    touch-action: none; -webkit-tap-highlight-color: transparent;
+  }
+  .zoomBtn:active { background: rgba(232, 185, 90, 0.85); color: #241506; }
+
+  /* ── 하단 시간 컨트롤 바 ── */
+  #timeBar {
+    position: fixed; left: 50%; bottom: calc(12px + var(--sab)); transform: translateX(-50%);
+    display: flex; align-items: center; gap: 10px;
+    max-width: calc(100vw - 24px - var(--sal) - var(--sar));
+    padding: 7px 11px; border-radius: 999px;
+    background: var(--panel); border: 1px solid var(--panel-line);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.42);
+    z-index: 6;
+  }
+  #phaseTabs { display: flex; gap: 3px; padding: 3px; background: rgba(255, 216, 140, 0.06); border-radius: 999px; }
+  #phaseTabs button { font-size: 12px; padding: 7px 11px; }
+  #hourSlider {
+    -webkit-appearance: none; appearance: none; width: clamp(120px, 24vw, 240px); height: 22px;
+    background: transparent; cursor: pointer; touch-action: pan-x;
+  }
+  #hourSlider::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 999px;
+    background: linear-gradient(90deg, #26335c 0%, #26335c 20%, #ffb070 41%, #ffe7b0 52%, #7fb0e8 66%, #2a3558 82%, #26335c 100%);
+  }
+  #hourSlider::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #fff0c4, #d8a54e 60%, #8c6426);
+    border: 1px solid rgba(255, 236, 190, 0.85); box-shadow: 0 1px 5px rgba(0,0,0,0.6);
+  }
+  #hourSlider::-moz-range-track { height: 4px; border-radius: 999px; background: linear-gradient(90deg, #26335c 0%, #26335c 20%, #ffb070 41%, #ffe7b0 52%, #7fb0e8 66%, #2a3558 82%, #26335c 100%); }
+  #hourSlider::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff0c4, #d8a54e 60%, #8c6426); border: 1px solid rgba(255, 236, 190, 0.85); }
+  #hourReadout { font-size: 12px; font-weight: 700; color: var(--gold); font-variant-numeric: tabular-nums; min-width: 42px; text-align: center; }
+  #playBtn { font-size: 12px; padding: 7px 11px; border: 1px solid var(--panel-line); border-radius: 999px; }
+  #playBtn[aria-pressed="true"] { background: linear-gradient(180deg, #e8b95a, #b9842f); color: #241506; border-color: transparent; }
+
+  #hint {
+    position: fixed; left: 50%; bottom: calc(66px + var(--sab)); transform: translateX(-50%);
+    background: rgba(14, 9, 5, 0.62); border: 1px solid rgba(214, 168, 92, 0.22); border-radius: 999px;
+    padding: 6px 13px; font-size: 12px; color: rgba(241, 226, 194, 0.88);
+    white-space: nowrap; pointer-events: none; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+    z-index: 4;
+  }
+  #hint b { color: var(--gold); font-weight: 700; }
+  #hint .touch-only { display: none; }
+
+  #toast {
+    position: fixed; left: 50%; top: calc(74px + var(--sat)); transform: translate(-50%, -8px);
+    background: rgba(16, 10, 6, 0.86); border: 1px solid var(--panel-line); border-radius: 999px;
+    padding: 7px 15px; font-size: 12px; color: var(--gold);
+    opacity: 0; transition: opacity 220ms ease, transform 220ms ease; pointer-events: none; z-index: 15;
+    white-space: nowrap;
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  #boot {
+    position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px;
+    background: radial-gradient(90% 90% at 50% 45%, #2a1a0e, #120b06);
+    color: var(--gold-dim); font-size: 14px; letter-spacing: 0.02em; text-align: center; padding: 20px;
+    transition: opacity 320ms ease;
+  }
+  #boot.done { opacity: 0; pointer-events: none; }
+  #boot.hide { display: none; }
+  #boot small { color: rgba(241,226,194,0.6); font-size: 12px; }
+
+  @media (max-height: 540px) {
+    #hudTop { padding-top: calc(6px + var(--sat)); padding-left: calc(10px + var(--sal)); padding-right: calc(10px + var(--sar)); gap: 6px; }
+    #placeTitle { padding: 5px 9px; gap: 6px; border-radius: 10px; }
+    #placeIcon { font-size: 17px; }
+    #placeName { font-size: 12.5px; }
+    #placeTag { display: none; }
+    #presetTabs button { padding: 5px 8px; font-size: 11px; }
+    #clockBadge { padding: 5px 10px 5px 8px; gap: 6px; }
+    #clockTime { font-size: 14px; }
+    #clockPhase { font-size: 11.5px; }
+    .zoomBtn { width: 30px; height: 30px; font-size: 16px; border-radius: 9px; }
+    #timeBar { gap: 6px; padding: 5px 8px; bottom: calc(7px + var(--sab)); }
+    #phaseTabs button { padding: 6px 8px; font-size: 11px; }
+    #playBtn { padding: 6px 8px; font-size: 11px; }
+    #hourReadout { font-size: 11px; min-width: 36px; }
+    #hint { display: none; }
+    #toast { top: calc(48px + var(--sat)); }
+  }
+  @media (max-width: 720px) {
+    #hint .desk-only { display: none; }
+    #hint .touch-only { display: inline; }
+    #placeTag { display: none; }
+  }
+  @media (pointer: coarse) {
+    #hint .desk-only { display: none; }
+    #hint .touch-only { display: inline; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #toast, #boot, #presetTabs button, #phaseTabs button, #playBtn { transition: none; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="stage" aria-label="3D 고향 마을 밤낮 화면"></div>
+<div id="vignette"></div>
+
+<header id="hudTop">
+  <div id="leftBox">
+    <div id="placeTitle">
+      <span id="placeIcon" aria-hidden="true">🏞️</span>
+      <div>
+        <b id="placeName">전체 조감</b>
+        <small id="placeTag">0원 다크엔진 밤낮 사이클 · 등불 자동 점등</small>
+      </div>
+    </div>
+    <nav id="presetTabs" aria-label="시점 전환">
+      <button type="button" data-preset="overview" class="on">🏞️ 조감</button>
+      <button type="button" data-preset="cabin">🏡 오두막</button>
+      <button type="button" data-preset="square">🔥 광장</button>
+      <button type="button" data-preset="forge">🔨 대장간</button>
+    </nav>
+  </div>
+
+  <div id="rightBox">
+    <!-- 미니멀 앤틱골드 시계 뱃지 — 해/달 아이콘 + 시간대 + HH:MM -->
+    <div id="clockBadge" role="status" aria-live="polite" title="게임 시간">
+      <span id="clockIcon" aria-hidden="true">🌇</span>
+      <span id="clockPhase">노을</span>
+      <span id="clockSep" aria-hidden="true"></span>
+      <b id="clockTime">17:40</b>
+    </div>
+    <div id="zoomBox" aria-label="확대·축소">
+      <button type="button" class="zoomBtn" id="zoomIn" aria-label="확대">＋</button>
+      <button type="button" class="zoomBtn" id="zoomOut" aria-label="축소">－</button>
+    </div>
+  </div>
+</header>
+
+<div id="hint">
+  <span class="desk-only"><b>드래그</b> 회전 · <b>휠</b> 확대 · <b>1~4</b> 시점 · <b>Q/W/E/R</b> 아침·낮·노을·밤 · <b>[ ]</b> 시각 ±30분 · <b>Space</b> 자동</span>
+  <span class="touch-only">드래그 회전 · 두 손가락 확대 · 아래 <b>시간 슬라이더</b>로 밤낮 이동</span>
+</div>
+
+<div id="timeBar" role="group" aria-label="시간대와 시각">
+  <nav id="phaseTabs" aria-label="시간대 전환">
+    <button type="button" data-phase="morning">🌅 아침</button>
+    <button type="button" data-phase="day">☀️ 낮</button>
+    <button type="button" data-phase="sunset" class="on">🌇 노을</button>
+    <button type="button" data-phase="night">🌙 밤</button>
+  </nav>
+  <input id="hourSlider" type="range" min="0" max="24" step="0.05" value="17.67" aria-label="시각 (0~24시)">
+  <span id="hourReadout">17:40</span>
+  <button type="button" id="playBtn" aria-pressed="false" title="게임 시간 자동 흐름">▶ 자동</button>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="boot">고향 마을 밤낮 사이클을 불러오는 중…<small>0원 다크엔진 · 태양광·반구광·안개·하늘 색온도 보간 · 등불 자동 점등</small></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { createHometown3D, CAMERA_PRESETS, PRESET_IDS } from './src/act1/act1_hometown_darkengine.js';
+import { createDayNightCycle, PHASES, PHASE_ORDER, formatHud, clamp } from './src/act1/act1_daynight_cycle.js';
+
+const params = new URLSearchParams(location.search);
+const startPreset = PRESET_IDS.includes(params.get('preset')) ? params.get('preset') : 'overview';
+const quality = params.get('quality') === 'low' ? 'low' : 'high';
+const useGlb = params.get('glb') !== '0';
+const useTrees = params.get('trees') !== '0';
+const manual = params.get('manual') === '1';
+const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* 시작 시각 — ?hour=17.67 또는 ?phase=night (기본 노을 17:40) */
+let startHour = 17.67;
+if (PHASES[params.get('phase')]) startHour = PHASES[params.get('phase')].anchor;
+if (params.get('hour') !== null && params.get('hour') !== '' && Number.isFinite(Number(params.get('hour')))) startHour = Number(params.get('hour'));
+
+const stage = document.getElementById('stage');
+const boot = document.getElementById('boot');
+const toastEl = document.getElementById('toast');
+const placeIcon = document.getElementById('placeIcon');
+const placeName = document.getElementById('placeName');
+const placeTag = document.getElementById('placeTag');
+const presetTabs = document.getElementById('presetTabs');
+const phaseTabs = document.getElementById('phaseTabs');
+const hourSlider = document.getElementById('hourSlider');
+const hourReadout = document.getElementById('hourReadout');
+const playBtn = document.getElementById('playBtn');
+const clockBadge = document.getElementById('clockBadge');
+const clockIcon = document.getElementById('clockIcon');
+const clockPhase = document.getElementById('clockPhase');
+const clockTime = document.getElementById('clockTime');
+
+const TAGLINES = {
+  overview: '아침·낮·노을·밤 — 등불이 저절로 켜지고 꺼지는 고향 마을',
+  cabin: '숲가 외진 오두막 — 낮엔 꺼진 창, 밤엔 불 켜진 격자창',
+  square: '따뜻한 휴식 공간 — 모닥불은 24시간 활활(alwaysOn)',
+  forge: '대장간 「브란의 화덕」 — 화덕 불은 밤낮없이 타오른다'
+};
+
+/* QA 프로브 */
+const probe = { ready: false, preset: startPreset, phase: 'sunset', hour: startHour, errors: [], frames: 0, state: null, clockText: '' };
+window.__DAYNIGHT__ = probe;
+window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
+window.addEventListener('unhandledrejection', (e) => probe.errors.push('unhandledrejection: ' + String(e.reason)));
+if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
+if (navigator.maxTouchPoints > 0 || 'ontouchstart' in window) document.body.classList.add('touch');
+
+let toastTimer = 0;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1400);
+}
+
+/* ── 3D 고향 마을 (수동 루프) + 밤낮 사이클 ── */
+const town = createHometown3D({
+  container: stage, preset: startPreset, quality, loadGLB: useGlb, trees: useTrees,
+  reducedMotion, manualLoop: true
+});
+window.__HOMETOWN3D__ = town;
+
+const daynight = createDayNightCycle({ hour: startHour, dayLengthSeconds: 240 });
+window.__DAYNIGHT_CYCLE__ = daynight;
+
+/* ── 씬 바인딩 수집 — 고향 마을 모듈은 손대지 않고 ctx(공개 context)에서 등불·창문·화덕을 분류한다 ── */
+function collectBindings() {
+  const ctx = town.context;
+  const scene = town.getScene();
+  const M = ctx.M;
+  let hemi = null, amb = null;
+  scene.traverse((o) => {
+    if (o.isHemisphereLight) hemi = o;
+    else if (o.isAmbientLight) amb = o;
+  });
+  const lights = ctx.lights || [];
+  // 화덕·모닥불 점광은 flicker 0.2/0.22 — 벽등·가로등·노점 등롱은 flicker 없음
+  const fireEntries = lights.filter((L) => (L.flicker || 0) >= 0.15);
+  const lanternEntries = lights.filter((L) => (L.flicker || 0) < 0.15);
+
+  // 등롱 글로우 스프라이트(따뜻한 0xffb45c·0xffb050 계열) vs 화덕 주황 글로우(0xff8a3c)
+  const lanternGlows = [], fireGlows = [];
+  ctx.glowMats.forEach((mat) => {
+    const hex = mat.color && mat.color.getHex ? mat.color.getHex() : 0;
+    if (hex === 0xff8a3c) fireGlows.push({ material: mat, baseOpacity: mat.userData.baseOpacity });
+    else lanternGlows.push({ material: mat, baseOpacity: mat.userData.baseOpacity });
+  });
+
+  // 광장 모닥불 바닥 빛풀 (additive MeshBasicMaterial)
+  let poolMat = null;
+  if (ctx.campfire) {
+    ctx.campfire.traverse((o) => {
+      if (o.isMesh && o.material && o.material.isMeshBasicMaterial && o.material.transparent) poolMat = o.material;
+    });
+  }
+
+  const alwaysOnFires = [
+    ...fireEntries.map((L) => ({ light: L.light, flickerEntry: L })),
+    { material: M.emberCoals },
+    ...fireGlows,
+    ...(poolMat ? [{ material: poolMat, baseOpacity: poolMat.opacity }] : [])
+  ];
+  const lanterns = [
+    ...lanternEntries.map((L) => ({ light: L.light, flickerEntry: L })),
+    { material: M.lanternGlass },
+    ...lanternGlows
+  ];
+  const windows = [
+    { material: M.window }, { material: M.windowB }, { material: M.windowC }, { material: M.windowDim }
+  ];
+  // 원경 구릉 실루엣(안개·조명을 받지 않는 MeshBasicMaterial) — 밤에 밝은 지평선이 남지 않게 시간대 틴트를 곱한다
+  const tintMaterials = [];
+  if (ctx.farHills) {
+    ctx.farHills.traverse((o) => {
+      if (o.isMesh && o.material && typeof o.material.name === 'string' && o.material.name.indexOf('farHill') === 0) tintMaterials.push(o.material);
+    });
+  }
+  return {
+    sunLight: ctx.sun,
+    hemiLight: hemi,
+    ambientLight: amb,
+    fog: scene.fog,
+    skyDome: ctx.sky || scene.getObjectByName('SkyDome'),
+    lanterns, windows, alwaysOnFires, tintMaterials
+  };
+}
+
+/* ── 밤하늘 별 (프리뷰 전용 · 결정적 LCG · 등불 배율에 맞춰 은은하게) ── */
+let starMat = null;
+function buildStars() {
+  const scene = town.getScene();
+  const COUNT = 420;
+  const pos = new Float32Array(COUNT * 3);
+  let s = 0x5eed1234;
+  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  for (let i = 0; i < COUNT; i++) {
+    const az = rnd() * Math.PI * 2;
+    const y = 0.10 + rnd() * 0.90;
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    pos[i * 3] = Math.cos(az) * r * 244;
+    pos[i * 3 + 1] = y * 244;
+    pos[i * 3 + 2] = Math.sin(az) * r * 244;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  starMat = new THREE.PointsMaterial({ color: 0xd6e4ff, size: 1.5, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false });
+  const stars = new THREE.Points(geo, starMat);
+  stars.name = 'NightStars';
+  stars.frustumCulled = false;
+  scene.add(stars);
+}
+function syncStars() {
+  if (starMat) starMat.opacity = clamp((daynight.getState().lanternIntensity - 0.35) / 0.65, 0, 1) * 0.85;
+}
+
+/* ── HUD 동기화 ── */
+function syncHud(h) {
+  const hud = formatHud(h === undefined ? daynight.getHour() : h);
+  const def = PHASES[hud.phase];
+  clockIcon.textContent = def.icon;
+  clockPhase.textContent = hud.phaseLabelKo;
+  clockTime.textContent = hud.clockText;
+  hourReadout.textContent = hud.clockText;
+  hourSlider.value = String(hud.hour.toFixed(2));
+  hourSlider.setAttribute('aria-valuetext', hud.displayBadge);
+  for (const b of phaseTabs.querySelectorAll('button')) b.classList.toggle('on', b.dataset.phase === hud.phase);
+  placeIcon.textContent = hud.phase === 'night' ? '🌙' : hud.phase === 'sunset' ? '🏞️' : hud.phase === 'morning' ? '🌅' : '☀️';
+  clockBadge.classList.toggle('night', hud.isNightEventOpen);
+  clockBadge.setAttribute('aria-label', '게임 시간 ' + hud.displayBadge + (hud.isNightEventOpen ? ' · 밤 이벤트 열림' : ''));
+  probe.hour = hud.hour;
+  probe.phase = hud.phase;
+  probe.clockText = hud.clockText;
+  probe.badge = hud.displayBadge;
+  probe.state = daynight.getState();
+}
+
+function setHourSafe(h) {
+  daynight.setHour(h);
+  daynight.applyToScene();
+  syncStars();
+  syncHud(daynight.getHour());
+  probe.hour = daynight.getHour();
+  probe.state = daynight.getState();
+}
+function setPhaseSafe(name) {
+  daynight.setPhase(name);
+  daynight.applyToScene();
+  syncStars();
+  syncHud(daynight.getHour());
+  probe.hour = daynight.getHour();
+  probe.state = daynight.getState();
+}
+
+/* ── 시점 전환 ── */
+function syncPreset(id) {
+  const def = CAMERA_PRESETS[id];
+  if (!def) return;
+  placeName.textContent = def.label;
+  placeTag.textContent = TAGLINES[id] || '';
+  for (const b of presetTabs.querySelectorAll('button')) b.classList.toggle('on', b.dataset.preset === id);
+  probe.preset = id;
+}
+function choose(id, instant) {
+  if (!PRESET_IDS.includes(id)) return;
+  town.setPreset(id, { instant: !!instant });
+  syncPreset(id);
+  if (!instant) toast(CAMERA_PRESETS[id].icon + ' ' + CAMERA_PRESETS[id].label);
+}
+for (const b of presetTabs.querySelectorAll('button')) b.addEventListener('click', () => choose(b.dataset.preset));
+for (const b of phaseTabs.querySelectorAll('button')) b.addEventListener('click', () => { setAuto(false); setPhaseSafe(b.dataset.phase); toast(PHASES[b.dataset.phase].icon + ' ' + PHASES[b.dataset.phase].labelKo); });
+window.__DNchoose = choose;
+window.__DNsetHour = setHourSafe;
+window.__DNsetPhase = setPhaseSafe;
+
+hourSlider.addEventListener('input', () => { setAuto(false); setHourSafe(Number(hourSlider.value)); });
+
+/* 자동 흐름 */
+let autoPlay = params.get('auto') === '1' && !reducedMotion && !manual;
+function setAuto(on) {
+  autoPlay = !!on;
+  playBtn.setAttribute('aria-pressed', autoPlay ? 'true' : 'false');
+  playBtn.textContent = autoPlay ? '⏸ 자동' : '▶ 자동';
+}
+setAuto(autoPlay);
+playBtn.addEventListener('click', () => setAuto(!autoPlay));
+
+document.getElementById('zoomIn').addEventListener('click', () => town.zoom(0.86));
+document.getElementById('zoomOut').addEventListener('click', () => town.zoom(1.16));
+
+/* 포인터 궤도 회전 + 핀치 확대 */
+const pointers = new Map();
+let lastPinch = 0;
+function onDown(ev) {
+  const c = stage.querySelector('canvas'); if (!c) return;
+  pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  try { c.setPointerCapture(ev.pointerId); } catch (e) {}
+  if (pointers.size === 2) {
+    const arr = [...pointers.values()];
+    lastPinch = Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y);
+  }
+}
+function onMove(ev) {
+  const p = pointers.get(ev.pointerId); if (!p) return;
+  const dx = ev.clientX - p.x, dy = ev.clientY - p.y;
+  p.x = ev.clientX; p.y = ev.clientY;
+  if (pointers.size === 1) {
+    town.orbit(dx, dy);
+    if (probe.preset !== 'free') { probe.preset = 'free'; for (const b of presetTabs.querySelectorAll('button')) b.classList.remove('on'); }
+  } else if (pointers.size === 2) {
+    const arr = [...pointers.values()];
+    const d = Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y);
+    if (lastPinch > 0 && d > 0) town.zoom(lastPinch / d);
+    lastPinch = d;
+  }
+}
+function onUp(ev) { pointers.delete(ev.pointerId); if (pointers.size < 2) lastPinch = 0; }
+stage.addEventListener('pointerdown', onDown);
+window.addEventListener('pointermove', onMove);
+window.addEventListener('pointerup', onUp);
+window.addEventListener('pointercancel', onUp);
+stage.addEventListener('wheel', (ev) => { ev.preventDefault(); town.zoom(ev.deltaY > 0 ? 1.1 : 0.91); }, { passive: false });
+
+window.addEventListener('keydown', (ev) => {
+  if (ev.target && ev.target.tagName === 'INPUT') return;
+  if (ev.key === '1') choose('overview');
+  else if (ev.key === '2') choose('cabin');
+  else if (ev.key === '3') choose('square');
+  else if (ev.key === '4') choose('forge');
+  else if (ev.key === 'q' || ev.key === 'Q') { setAuto(false); setPhaseSafe('morning'); }
+  else if (ev.key === 'w' || ev.key === 'W') { setAuto(false); setPhaseSafe('day'); }
+  else if (ev.key === 'e' || ev.key === 'E') { setAuto(false); setPhaseSafe('sunset'); }
+  else if (ev.key === 'r' || ev.key === 'R') { setAuto(false); setPhaseSafe('night'); }
+  else if (ev.key === '[') { setAuto(false); setHourSafe(daynight.getHour() - 0.5); }
+  else if (ev.key === ']') { setAuto(false); setHourSafe(daynight.getHour() + 0.5); }
+  else if (ev.key === ' ') { ev.preventDefault(); setAuto(!autoPlay); }
+  else if (ev.key === 'ArrowLeft') town.orbit(-26, 0);
+  else if (ev.key === 'ArrowRight') town.orbit(26, 0);
+  else if (ev.key === 'ArrowUp') town.orbit(0, -18);
+  else if (ev.key === 'ArrowDown') town.orbit(0, 18);
+});
+
+/* ── 프레임 루프 — daynight 적용 → town.update(깜빡임·렌더) ── */
+let last = 0;
+function tick(now) {
+  if (!probe.ready) { last = now; requestAnimationFrame(tick); return; }
+  const dt = last ? Math.min(0.05, Math.max(0, (now - last) / 1000)) : 0;
+  last = now;
+  if (!manual) {
+    if (autoPlay) { daynight.advance(dt); syncHud(); }
+    daynight.applyToScene();
+    syncStars();
+    town.update(dt);
+    probe.frames += 1;
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+/* 수동 렌더(QA 캡처): ?manual=1 일 때 한 번씩 적용·업데이트한다 */
+window.__DNstep = (n) => {
+  const k = Math.max(1, n | 0);
+  for (let i = 0; i < k; i++) {
+    daynight.applyToScene();
+    syncStars();
+    town.update(0.05);
+    probe.frames += 1;
+  }
+  probe.state = daynight.getState();
+  return probe.state;
+};
+
+/* ── 부팅 ── */
+town.ready.then(() => {
+  try { buildStars(); } catch (e) { /* 별은 선택 장식 — 실패해도 밤낮 사이클은 동작 */ }
+  daynight.applyToScene(collectBindings());
+  daynight.setHour(startHour);
+  daynight.applyToScene();
+  syncStars();
+  syncPreset(startPreset);
+  syncHud();
+  probe.ready = true;
+  boot.classList.add('done');
+  setTimeout(() => boot.classList.add('hide'), 360);
+  if (!manual) { window.__DNstep(2); }
+}).catch((e) => {
+  probe.errors.push('ready: ' + String(e && e.message || e));
+  boot.innerHTML = '고향 마을을 불러오지 못했습니다.<small>' + String(e && e.message || e) + '</small>';
+});
+</script>
+</body>
+</html>
