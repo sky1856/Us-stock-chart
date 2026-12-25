@@ -20,7 +20,7 @@ const fullPose = () => Object.fromEntries(JOINT_KEYS.map((k) => [k, zero()]));
 // --- 메타/한계표 ---
 check('meta/manifest', () => {
   assert.equal(MODULE_ID, 'rom_motion_guard_v1');
-  assert.equal(VERSION, '1.0.0');
+  assert.equal(VERSION, '1.1.0');
   assert.equal(BLOCK_META.deterministic, true);
   assert.equal(BLOCK_META.random, false);
   assert.ok(Object.isFrozen(BLOCK_META) && Object.isFrozen(JOINT_LIMITS) && Object.isFrozen(JOINT_LIMITS.elbow_left.x));
@@ -97,12 +97,16 @@ check('maxViolations 절단해도 총개수 유지', () => {
 });
 check('clampPose 분리 반환 + 위조 거부', () => {
   const c = clampPose({ ankle_left: { x: -80, y: 0, z: 0 } });
-  assert.equal(c.ok, true); assert.equal(c.withinLimits, false);
+  // ok/policyOk는 원본 정책 통과(위반이라 false), 제안 존재는 suggestionAvailable로 분리.
+  assert.equal(c.ok, false); assert.equal(c.policyOk, false); assert.equal(c.withinLimits, false);
+  assert.equal(c.suggestionAvailable, true); assert.equal(c.suggestionPolicyOk, true);
   assert.equal(c.clampedPose.ankle_left.x, -50);
   assert.ok(isClampSuggestion(c));
   assert.equal(isClampSuggestion({ ...c }), false);
   const bad = clampPose({ ankle_left: { x: Number.NaN, y: 0, z: 0 } });
   assert.equal(bad.ok, false); assert.equal(bad.clampedPose, null);
+  assert.equal(bad.suggestionAvailable, false); assert.equal(bad.suggestion, null);
+  assert.equal(bad.suggestionPolicyOk, false);
 });
 
 // --- 쿼터니언 ---
@@ -127,7 +131,9 @@ check('쿼터니언 포즈 검증(배열/래퍼 형태 포함)', () => {
   const r = validatePose({ knee_left: q });
   assert.equal(r.joints.knee_left.source, 'quaternion');
   assert.equal(r.withinLimits, false);
-  assert.ok(Math.abs(r.violations[0].excessDeg - 25) < 1e-4);
+  // 정책 초과량은 변환 허용 0.01을 차감한 24.99, 엄격 초과량은 25로 분리된다.
+  assert.ok(Math.abs(r.violations[0].excessDeg - 24.99) < 1e-4);
+  assert.ok(Math.abs(r.violations[0].strictExcessDeg - 25) < 1e-4);
   assert.equal(validatePose({ neck: [10, 0, 0], spine: { euler: [0, 10, 0] }, hip_left: { quaternion: [0, 0, 0, 1] } }).ok, true);
 });
 check('비단위/영 쿼터니언 거부', () => {
@@ -242,6 +248,136 @@ check('키 순서 무관 결정론 + 입력 불변', () => {
   assert.equal(r.ok, true);
   assert.ok(Object.is(r.joints.neck.eulerDeg.x, 0)); // -0 정규화
 });
+
+// --- 닷 HOLD 보완 v1.1.0 ---
+check('HOLD1 경계: 쿼터니언 변환 오차만 허용, 오일러는 정확 판정', () => {
+  // 경계각 135도 오일러->쿼터니언(외부 6자리 반올림 포함) 왕복이 위반이 되면 안 된다.
+  const q6 = { x: 0.92388, y: 0, z: 0, w: 0.382683 }; // 추출하면 135.000066도
+  const rq = validatePose({ knee_left: q6 });
+  assert.equal(rq.withinLimits, true);
+  assert.equal(rq.joints.knee_left.strictWithinLimits, false); // 엄격 기준 초과는 숨기지 않음
+  assert.equal(rq.joints.knee_left.conversionToleranceDeg, 0.01);
+  assert.equal(rq.joints.knee_left.appliedToleranceDeg, 0.01);
+  // 같은 각을 오일러로 주면 변환 허용 없이 위반.
+  const re = validatePose({ knee_left: { x: 135.005, y: 0, z: 0 } });
+  assert.equal(re.withinLimits, false);
+  assert.equal(re.joints.knee_left.conversionToleranceDeg, 0);
+  // 쿼터니언 허용을 0으로 끄면 엄격 판정으로 복귀.
+  assert.equal(validatePose({ knee_left: q6 }, { quaternionToleranceDeg: 0 }).withinLimits, false);
+  // 허용(0.01) 밖 쿼터니언 초과는 정책 초과량만 위반, 제안 목표는 엄격 경계 135.
+  const qOver = eulerToQuaternion({ x: 135.02, y: 0, z: 0 });
+  const ro = validatePose({ knee_left: qOver });
+  assert.equal(ro.withinLimits, false);
+  assert.ok(Math.abs(ro.violations[0].excessDeg - 0.01) < 1e-4, String(ro.violations[0].excessDeg));
+  assert.ok(Math.abs(ro.violations[0].strictExcessDeg - 0.02) < 1e-4);
+  assert.equal(ro.violations[0].clampedDeg, 135);
+  assert.equal(ro.violations[0].source, 'quaternion');
+  // 허용 안쪽 쿼터니언도 제안은 엄격 경계로 당겨 오일러 재적용 시 깨끗하다.
+  const qIn = eulerToQuaternion({ x: 135.005, y: 0, z: 0 });
+  const ri = validatePose({ knee_left: qIn });
+  assert.equal(ri.withinLimits, true);
+  assert.equal(ri.clampedPose.knee_left.x, 135);
+  assert.equal(validatePose(ri.clampedPose).withinLimits, true);
+  // limitTolerance와 변환 허용은 합산되되 필드로 분리 노출된다.
+  const both = validatePose({ knee_left: eulerToQuaternion({ x: 138.005, y: 0, z: 0 }) }, { limitToleranceDeg: 3 });
+  assert.equal(both.withinLimits, true);
+  assert.equal(both.joints.knee_left.appliedToleranceDeg, 3.01);
+  // 옵션 상한/손상 거부: 변환 허용으로 한계를 넓힐 수 없다.
+  for (const bad of [-0.1, 1.1, Number.NaN, '0.01']) {
+    assert.equal(validatePose({ neck: zero() }, { quaternionToleranceDeg: bad }).valid, false, String(bad));
+  }
+  assert.equal(validatePose({ neck: zero() }, { quaternionToleranceDeg: 1 }).valid, true);
+});
+check('HOLD1 경계: 180도 정규화는 쿼터니언 추출에만 적용', () => {
+  const q = eulerToQuaternion({ x: 180, y: 0, z: 0 });
+  assert.equal(quaternionToEuler(q).x, 180);
+  assert.equal(validatePose({ shoulder_left: q }).withinLimits, true); // 어깨 x 상한 180
+  assert.equal(validatePose({ shoulder_left: { x: -180, y: 0, z: 0 } }).withinLimits, false); // 오일러 -180은 그대로
+  // 내부 왕복 오차는 변환 허용보다 훨씬 작다.
+  const back = quaternionToEuler(eulerToQuaternion({ x: 135, y: 0, z: 0 }));
+  assert.ok(Math.abs(back.x - 135) < 1e-6, String(back.x));
+});
+check('HOLD2 순환/깊이 fail-closed(예외 없음)', () => {
+  const circ = {}; circ.euler = circ;
+  const rc = validatePose({ neck: circ });
+  assert.equal(rc.valid, false); assert.equal(rc.ok, false); assert.equal(rc.clampedPose, null);
+  assert.ok(rc.errors.some((e) => e.code === 'CIRCULAR_INPUT'));
+  const circQ = {}; circQ.quaternion = circQ;
+  assert.equal(validatePose({ neck: circQ }).valid, false);
+  let deep = { x: 0, y: 0, z: 0 };
+  for (let i = 0; i < 10000; i += 1) deep = { euler: deep };
+  const rd = validatePose({ neck: deep });
+  assert.equal(rd.valid, false);
+  assert.ok(rd.errors.some((e) => e.code === 'MAX_DEPTH_EXCEEDED'));
+  // 래퍼 1단계는 정상, 2단계는 거부.
+  assert.equal(validatePose({ neck: { euler: { x: 0, y: 0, z: 0 } } }).valid, true);
+  assert.equal(validatePose({ neck: { euler: { euler: { x: 0, y: 0, z: 0 } } } }).valid, false);
+  // 포즈 자기참조/공유 객체: 자기참조 거부, 같은 중립 객체 공유는 허용.
+  const selfPose = { neck: zero() }; selfPose.spine = selfPose;
+  assert.equal(validatePose(selfPose).valid, false);
+  const shared = zero();
+  assert.equal(validatePose({ neck: shared, spine: shared }).valid, true);
+  assert.equal(clampPose({ neck: circ }).suggestionAvailable, false);
+  assert.equal(eulerToQuaternion(circ), null);
+});
+check('HOLD2 proxy 예외 fail-closed(예외 없음, getter 미호출)', () => {
+  const revoked = (target) => { const r = Proxy.revocable(target, {}); r.revoke(); return r.proxy; };
+  assert.equal(validatePose(revoked({ neck: zero() })).valid, false);
+  assert.equal(validatePose({ neck: revoked(zero()) }).valid, false);
+  assert.equal(validatePose({ neck: revoked([0, 0, 0]) }).valid, false);
+  assert.equal(validatePose({ neck: zero() }, revoked({})).valid, false);
+  assert.equal(clampPose(revoked({ neck: zero() })).ok, false);
+  assert.equal(checkSymmetry(revoked({ neck: zero() })).ok, false);
+  assert.equal(eulerToQuaternion(revoked(zero())), null);
+  assert.equal(quaternionToEuler(revoked([0, 0, 0, 1])), null);
+  assert.equal(isRomReport(revoked({})), false);
+  const throwTrap = (target, trap) => new Proxy(target, { [trap]() { throw new Error('boom'); } });
+  for (const trap of ['getPrototypeOf', 'ownKeys', 'getOwnPropertyDescriptor']) {
+    assert.equal(validatePose(throwTrap({ neck: zero() }, trap)).valid, false, trap);
+    assert.equal(validatePose({ neck: throwTrap(zero(), trap) }).valid, false, trap);
+    assert.equal(validatePose({ neck: throwTrap([0, 0, 0], trap) }).valid, false, trap);
+  }
+  // 키 폭탄 proxy/객체는 상한에서 차단.
+  const many = { neck: zero() };
+  for (let i = 0; i < 100; i += 1) many[`k${i}`] = 0;
+  const rm = validatePose(many);
+  assert.equal(rm.valid, false);
+  assert.ok(rm.errors.some((e) => e.code === 'TOO_MANY_KEYS'));
+});
+check('HOLD3 clampPose 제안/정책통과 분리', () => {
+  // 위반 원본: 정책 실패 + 제안 존재 + 제안 재검증 통과가 동시에 분리 노출된다.
+  const c = clampPose({ ankle_left: { x: -80, y: 0, z: 0 } });
+  assert.equal(c.policyOk, false); assert.equal(c.suggestionAvailable, true);
+  assert.equal(c.suggestionWithinLimits, true); assert.equal(c.suggestionStrictWithinLimits, true);
+  assert.equal(c.suggestion.pose.ankle_left.x, -50);
+  assert.ok(Object.isFrozen(c.suggestion));
+  // requireComplete: 부분 포즈 제안이 있어도 정책/제안정책 모두 실패, 제안 자체는 존재.
+  const partial = clampPose({ neck: zero() }, { requireComplete: true });
+  assert.equal(partial.ok, false); assert.equal(partial.suggestionAvailable, true);
+  assert.equal(partial.suggestionComplete, false); assert.equal(partial.suggestionPolicyOk, false);
+  assert.equal(partial.suggestionWithinLimits, true);
+  // requireSymmetry 비대칭: 클램프해도 비대칭이면 제안정책 실패.
+  const asym = clampPose(
+    { hip_left: { x: 10, y: 0, z: 0 }, hip_right: { x: 60, y: 0, z: 0 } },
+    { requireSymmetry: true },
+  );
+  assert.equal(asym.policyOk, false); assert.equal(asym.suggestionSymmetric, false);
+  assert.equal(asym.suggestionPolicyOk, false);
+  // tolerance 안쪽: 원본 정책 통과, 제안은 tolerance 경계까지만 깨끗하고 엄격 기준은 실패로 분리.
+  const tol = clampPose({ knee_left: { x: 138, y: 0, z: 0 } }, { limitToleranceDeg: 3 });
+  assert.equal(tol.policyOk, true); assert.equal(tol.suggestionWithinLimits, true);
+  assert.equal(tol.suggestionStrictWithinLimits, false);
+  // 완전 정상 포즈: 정책 통과 + 제안정책 통과.
+  const good = clampPose(fullPose(), { requireComplete: true, requireSymmetry: true });
+  assert.equal(good.ok, true); assert.equal(good.suggestionPolicyOk, true);
+  assert.equal(good.suggestionComplete, true); assert.equal(good.suggestionSymmetric, true);
+  // 리포트 쪽도 같은 분리 필드를 가진다.
+  const r = validatePose({ elbow_left: { x: 200, y: 0, z: 0 } });
+  assert.equal(r.policyOk, false); assert.equal(r.inputValid, true); assert.equal(r.suggestionAvailable, true);
+  const rf = validatePose({ elbow_left: { x: Number.NaN, y: 0, z: 0 } });
+  assert.equal(rf.policyOk, false); assert.equal(rf.inputValid, false); assert.equal(rf.suggestionAvailable, false);
+});
+
 
 console.log(`rom_motion_guard_v1 QA: ${passed}/${total} passed`);
 if (passed !== total) process.exit(1);

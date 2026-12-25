@@ -1,9 +1,28 @@
 // rom_motion_guard_v1 — 관절 가동범위(ROM) 가드. 순수 로직/메타데이터 전용.
 // 렌더 실행 없음, 입력 변형 없음, 난수/시계 사용 없음, 결정론적.
 // 단위: 도(degree). 오일러 순서: XYZ (q = qx * qy * qz). 한계표는 게임용 가드값이며 의학 기준이 아님.
+// 정책 분리(v1.1.0, 닷 HOLD 보완):
+//  1) 경계 판정: 오일러 입력은 정확 판정(변환 오차 허용 0), 쿼터니언 입력만 변환 오차
+//     허용(quaternionToleranceDeg, 기본 0.01도)을 limitToleranceDeg와 별도로 적용한다.
+//     단 클램프 제안 목표는 변환 허용을 빼고 엄격 한계+limitToleranceDeg로 당긴다
+//     (제안은 오일러로 재적용되므로 오일러 기준 깨끗해야 한다).
+//  2) 순환/깊이/proxy 예외: 래퍼 깊이 1 제한 + 순환 탐지 + 모든 공개 진입점 예외를
+//     fail-closed 리포트/null로 변환한다(예외 전파 없음).
+//  3) clampPose: ok/policyOk는 원본 정책 통과, suggestion*는 제안 존재/제안 재검증 결과로
+//     분리한다. 제안이 있다고 정책 통과가 아니다.
 
 export const MODULE_ID = 'rom_motion_guard_v1';
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
+
+// 경계 오차 정책 상수(오일러/쿼터니언 분리).
+export const EULER_CONVERSION_TOLERANCE_DEG = 0;
+export const DEFAULT_QUATERNION_TOLERANCE_DEG = 0.01;
+export const MAX_QUATERNION_TOLERANCE_DEG = 1;
+export const QUATERNION_NORM_TOLERANCE = 1e-3;
+export const QUATERNION_OUTPUT_DECIMALS = 9;
+// 손상 입력 상한.
+export const MAX_ROTATION_WRAPPER_DEPTH = 1;
+export const MAX_OBJECT_KEYS = 64;
 
 const AXES = Object.freeze(['x', 'y', 'z']);
 
@@ -61,13 +80,24 @@ export const BLOCK_META = deepFreeze({
   pairedJoints: [...PAIRED_JOINTS],
   centerJoints: [...CENTER_JOINTS],
   failClosed: true,
+  boundaryPolicy: {
+    eulerConversionToleranceDeg: EULER_CONVERSION_TOLERANCE_DEG,
+    defaultQuaternionToleranceDeg: DEFAULT_QUATERNION_TOLERANCE_DEG,
+    quaternionNormTolerance: QUATERNION_NORM_TOLERANCE,
+    clampTarget: 'strict-limits-plus-limit-tolerance',
+    suggestionSeparateFromPolicy: true,
+  },
+  inputLimits: {
+    maxRotationWrapperDepth: MAX_ROTATION_WRAPPER_DEPTH,
+    maxObjectKeys: MAX_OBJECT_KEYS,
+  },
 });
 
 export function getManifest() {
   return deepFreeze({
     id: MODULE_ID,
     version: VERSION,
-    schemaVersion: 1,
+    schemaVersion: 2,
     kind: 'pure-logic',
     files: [
       'medieval-guild/src/rpg/rom_motion_guard_v1.mjs',
@@ -78,16 +108,23 @@ export function getManifest() {
       'getManifest', 'getJointLimits', 'severityForExcess',
       'eulerToQuaternion', 'quaternionToEuler',
       'validatePose', 'clampPose', 'checkSymmetry', 'isRomReport', 'isClampSuggestion',
+      'EULER_CONVERSION_TOLERANCE_DEG', 'DEFAULT_QUATERNION_TOLERANCE_DEG',
+      'MAX_QUATERNION_TOLERANCE_DEG', 'QUATERNION_NORM_TOLERANCE',
+      'QUATERNION_OUTPUT_DECIMALS', 'MAX_ROTATION_WRAPPER_DEPTH', 'MAX_OBJECT_KEYS',
     ],
     joints: [...JOINT_KEYS],
     eulerOrder: 'XYZ',
     units: 'degrees',
+    boundaryPolicy: { ...BLOCK_META.boundaryPolicy },
+    inputLimits: { ...BLOCK_META.inputLimits },
   });
 }
 
 export function getJointLimits(jointKey) {
-  if (typeof jointKey !== 'string') return null;
-  return Object.prototype.hasOwnProperty.call(JOINT_LIMITS, jointKey) ? JOINT_LIMITS[jointKey] : null;
+  try {
+    if (typeof jointKey !== 'string') return null;
+    return Object.prototype.hasOwnProperty.call(JOINT_LIMITS, jointKey) ? JOINT_LIMITS[jointKey] : null;
+  } catch { return null; }
 }
 
 // ---------- 손상 입력 검사: descriptor만 읽고 getter는 절대 호출하지 않는다 ----------
@@ -97,60 +134,63 @@ function err(errors, code, path) { errors.push({ code, path }); }
 // plain object(프로토타입 Object.prototype 또는 null)의 own enumerable data property만 Map으로 반환.
 // accessor/비열거/심볼/미지 키/위조 상태 키(ok, pass 등)는 전부 오류. 실패 시 null.
 function inspectObject(value, allowedKeys, path, errors) {
-  let proto;
-  try { proto = Object.getPrototypeOf(value); } catch { err(errors, 'UNREADABLE_INPUT', path); return null; }
-  if (value === null || typeof value !== 'object' || Array.isArray(value) ||
-      (proto !== Object.prototype && proto !== null)) {
-    err(errors, 'NOT_PLAIN_OBJECT', path); return null;
-  }
-  let keys, descriptors;
+  // proxy trap/revoked 등 어떤 예외도 여기서 fail-closed로 흡수한다.
+  // descriptor를 한 번만 읽어 Map 스냅샷으로 고정한다(읽을 때마다 바뀌는 proxy 차단).
   try {
-    keys = Reflect.ownKeys(value);
-    descriptors = Object.getOwnPropertyDescriptors(value);
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      err(errors, 'NOT_PLAIN_OBJECT', path); return null;
+    }
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) {
+      err(errors, 'NOT_PLAIN_OBJECT', path); return null;
+    }
+    const keys = Reflect.ownKeys(value);
+    if (keys.length > MAX_OBJECT_KEYS) { err(errors, 'TOO_MANY_KEYS', path); return null; }
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const out = new Map();
+    let bad = false;
+    for (const key of keys.slice().sort((a, b) => String(a).localeCompare(String(b)))) {
+      if (typeof key === 'symbol') { err(errors, 'SYMBOL_KEY', path); bad = true; continue; }
+      const desc = descriptors[key];
+      if (!desc || !('value' in desc)) { err(errors, 'GETTER_NOT_ALLOWED', `${path}.${key}`); bad = true; continue; }
+      if (!desc.enumerable) { err(errors, 'NON_ENUMERABLE_KEY', `${path}.${key}`); bad = true; continue; }
+      if (allowedKeys !== null && !allowedKeys.has(key)) { err(errors, 'UNKNOWN_KEY', `${path}.${key}`); bad = true; continue; }
+      out.set(key, desc.value);
+    }
+    return bad ? null : out;
   } catch { err(errors, 'UNREADABLE_INPUT', path); return null; }
-  const out = new Map();
-  let bad = false;
-  for (const key of keys.slice().sort((a, b) => String(a).localeCompare(String(b)))) {
-    if (typeof key === 'symbol') { err(errors, 'SYMBOL_KEY', path); bad = true; continue; }
-    const desc = descriptors[key];
-    if (!desc || !('value' in desc)) { err(errors, 'GETTER_NOT_ALLOWED', `${path}.${key}`); bad = true; continue; }
-    if (!desc.enumerable) { err(errors, 'NON_ENUMERABLE_KEY', `${path}.${key}`); bad = true; continue; }
-    if (allowedKeys !== null && !allowedKeys.has(key)) { err(errors, 'UNKNOWN_KEY', `${path}.${key}`); bad = true; continue; }
-    out.set(key, desc.value);
-  }
-  return bad ? null : out;
 }
 
 // 고정 길이 배열: sparse/ accessor / 추가 프로퍼티 거부. 값 배열 또는 null.
 function inspectArray(value, length, path, errors) {
-  let proto, descriptors;
   try {
-    proto = Object.getPrototypeOf(value);
-    descriptors = Object.getOwnPropertyDescriptors(value);
-  } catch { err(errors, 'UNREADABLE_INPUT', path); return null; }
-  if (!Array.isArray(value) || proto !== Array.prototype) {
-    err(errors, 'NOT_ARRAY', path); return null;
-  }
-  const lenDesc = descriptors.length;
-  if (!lenDesc || !('value' in lenDesc) || lenDesc.value !== length) {
-    err(errors, 'BAD_ARRAY_LENGTH', path); return null;
-  }
-  let bad = false;
-  for (const key of Reflect.ownKeys(value)) {
-    if (key === 'length') continue;
-    if (typeof key === 'symbol' || !/^(0|[1-9]\d*)$/.test(key) || Number(key) >= length) {
-      err(errors, 'UNKNOWN_KEY', `${path}.${String(key)}`); bad = true;
+    if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) {
+      err(errors, 'NOT_ARRAY', path); return null;
     }
-  }
-  const out = [];
-  for (let i = 0; i < length; i += 1) {
-    const desc = descriptors[String(i)];
-    if (!desc) { err(errors, 'SPARSE_ARRAY', `${path}[${i}]`); bad = true; out.push(undefined); continue; }
-    if (!('value' in desc)) { err(errors, 'GETTER_NOT_ALLOWED', `${path}[${i}]`); bad = true; out.push(undefined); continue; }
-    if (!desc.enumerable) { err(errors, 'NON_ENUMERABLE_KEY', `${path}[${i}]`); bad = true; out.push(undefined); continue; }
-    out.push(desc.value);
-  }
-  return bad ? null : out;
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const lenDesc = descriptors.length;
+    if (!lenDesc || !('value' in lenDesc) || lenDesc.value !== length) {
+      err(errors, 'BAD_ARRAY_LENGTH', path); return null;
+    }
+    const keys = Reflect.ownKeys(value);
+    if (keys.length > MAX_OBJECT_KEYS) { err(errors, 'TOO_MANY_KEYS', path); return null; }
+    let bad = false;
+    for (const key of keys) {
+      if (key === 'length') continue;
+      if (typeof key === 'symbol' || !/^(0|[1-9]\d*)$/.test(key) || Number(key) >= length) {
+        err(errors, 'UNKNOWN_KEY', `${path}.${String(key)}`); bad = true;
+      }
+    }
+    const out = [];
+    for (let i = 0; i < length; i += 1) {
+      const desc = descriptors[String(i)];
+      if (!desc) { err(errors, 'SPARSE_ARRAY', `${path}[${i}]`); bad = true; out.push(undefined); continue; }
+      if (!('value' in desc)) { err(errors, 'GETTER_NOT_ALLOWED', `${path}[${i}]`); bad = true; out.push(undefined); continue; }
+      if (!desc.enumerable) { err(errors, 'NON_ENUMERABLE_KEY', `${path}[${i}]`); bad = true; out.push(undefined); continue; }
+      out.push(desc.value);
+    }
+    return bad ? null : out;
+  } catch { err(errors, 'UNREADABLE_INPUT', path); return null; }
 }
 
 function finiteNumber(value, path, errors, maxAbs) {
@@ -170,14 +210,21 @@ function round6(n) {
 
 // 오일러 {x,y,z}|[x,y,z] 또는 쿼터니언 {x,y,z,w}|[x,y,z,w] 또는 {euler:..}|{quaternion:..}
 // 반환: { eulerDeg:{x,y,z}, source } 또는 null(오류 누적).
-function parseRotation(value, path, errors) {
-  if (Array.isArray(value)) {
+function parseRotation(value, path, errors, depth = 0, seen = new Set()) {
+  // 순환 참조와 래퍼 중첩 깊이를 재귀 전에 차단한다(스택 오버플로 없음).
+  if (value !== null && typeof value === 'object') {
+    if (seen.has(value)) { err(errors, 'CIRCULAR_INPUT', path); return null; }
+    seen.add(value);
+  }
+  let isArr;
+  try { isArr = Array.isArray(value); } catch { err(errors, 'UNREADABLE_INPUT', path); return null; }
+  if (isArr) {
     // 길이는 descriptor로만 확인한다(value.length 직접 접근은 getter성 프록시를 탈 수 있어 회피).
     let len = null;
     try {
       const d = Object.getOwnPropertyDescriptor(value, 'length');
       if (d && 'value' in d) len = d.value;
-    } catch { /* 아래에서 오류 처리 */ }
+    } catch { err(errors, 'UNREADABLE_INPUT', path); return null; }
     if (len === 3) {
       const a = inspectArray(value, 3, path, errors);
       if (!a) return null;
@@ -194,9 +241,9 @@ function parseRotation(value, path, errors) {
   if (!map) return null;
   if (map.has('euler') || map.has('quaternion')) {
     if (map.size !== 1) { err(errors, 'AMBIGUOUS_ROTATION', path); return null; }
+    if (depth >= MAX_ROTATION_WRAPPER_DEPTH) { err(errors, 'MAX_DEPTH_EXCEEDED', path); return null; }
     const kind = map.has('euler') ? 'euler' : 'quaternion';
-    const inner = map.get(kind);
-    const parsed = parseRotation(inner, `${path}.${kind}`, errors);
+    const parsed = parseRotation(map.get(kind), `${path}.${kind}`, errors, depth + 1, seen);
     if (!parsed) return null;
     if (parsed.source !== kind) { err(errors, 'AMBIGUOUS_ROTATION', path); return null; }
     return parsed;
@@ -224,7 +271,7 @@ function quatFromParts(x, y, z, w, path, errors) {
   const qw = finiteNumber(w, `${path}.w`, errors, 1.001);
   if (qx === null || qy === null || qz === null || qw === null) return null;
   const norm = Math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw);
-  if (!Number.isFinite(norm) || Math.abs(norm - 1) > 1e-3) {
+  if (!Number.isFinite(norm) || Math.abs(norm - 1) > QUATERNION_NORM_TOLERANCE) {
     err(errors, 'NON_UNIT_QUATERNION', path); return null;
   }
   const eulerDeg = quatToEulerDeg(qx / norm, qy / norm, qz / norm, qw / norm);
@@ -249,33 +296,46 @@ function quatToEulerDeg(x, y, z, w) {
     const r11 = 1 - 2 * (x * x + z * z);
     ex = sy > 0 ? Math.atan2(r10, r11) : -Math.atan2(r10, r11);
   }
-  return { x: round6(ex * DEG), y: round6(ey * DEG), z: round6(ez * DEG) };
+  // 쿼터니언 추출 경계 정책: -180도는 +180도로 정규화한다(같은 회전의 부호 모호성 제거).
+  // 오일러 직접 입력의 -180도는 정규화하지 않고 입력 그대로 판정한다(소스별 정책 분리).
+  const canon = (deg) => (deg === -180 ? 180 : deg);
+  return { x: canon(round6(ex * DEG)), y: round6(ey * DEG), z: canon(round6(ez * DEG)) };
+}
+
+function round9(n) {
+  const r = Math.round(n * 1e9) / 1e9;
+  return r === 0 ? 0 : r;
 }
 
 export function eulerToQuaternion(euler) {
-  const errors = [];
-  const parsed = parseRotation(euler, 'euler', errors);
-  if (!parsed || parsed.source !== 'euler') return null;
-  const hx = (parsed.eulerDeg.x * RAD) / 2;
-  const hy = (parsed.eulerDeg.y * RAD) / 2;
-  const hz = (parsed.eulerDeg.z * RAD) / 2;
-  const sx = Math.sin(hx); const cx = Math.cos(hx);
-  const sy = Math.sin(hy); const cy = Math.cos(hy);
-  const sz = Math.sin(hz); const cz = Math.cos(hz);
-  // q = qx * qy * qz
-  return deepFreeze({
-    x: round6(sx * cy * cz + cx * sy * sz),
-    y: round6(cx * sy * cz - sx * cy * sz),
-    z: round6(cx * cy * sz + sx * sy * cz),
-    w: round6(cx * cy * cz - sx * sy * sz),
-  });
+  try {
+    const errors = [];
+    const parsed = parseRotation(euler, 'euler', errors);
+    if (!parsed || parsed.source !== 'euler') return null;
+    const hx = (parsed.eulerDeg.x * RAD) / 2;
+    const hy = (parsed.eulerDeg.y * RAD) / 2;
+    const hz = (parsed.eulerDeg.z * RAD) / 2;
+    const sx = Math.sin(hx); const cx = Math.cos(hx);
+    const sy = Math.sin(hy); const cy = Math.cos(hy);
+    const sz = Math.sin(hz); const cz = Math.cos(hz);
+    // q = qx * qy * qz. 출력 9자리: 경계각 왕복 오차를 변환 허용(기본 0.01도)보다
+    // 훨씬 작게 유지한다(6자리에서는 135도 경계가 0.000066도 초과로 오판됐음).
+    return deepFreeze({
+      x: round9(sx * cy * cz + cx * sy * sz),
+      y: round9(cx * sy * cz - sx * cy * sz),
+      z: round9(cx * cy * sz + sx * sy * cz),
+      w: round9(cx * cy * cz - sx * sy * sz),
+    });
+  } catch { return null; }
 }
 
 export function quaternionToEuler(quaternion) {
-  const errors = [];
-  const parsed = parseRotation(quaternion, 'quaternion', errors);
-  if (!parsed || parsed.source !== 'quaternion') return null;
-  return deepFreeze({ ...parsed.eulerDeg });
+  try {
+    const errors = [];
+    const parsed = parseRotation(quaternion, 'quaternion', errors);
+    if (!parsed || parsed.source !== 'quaternion') return null;
+    return deepFreeze({ ...parsed.eulerDeg });
+  } catch { return null; }
 }
 
 // ---------- 심각도 ----------
@@ -292,21 +352,24 @@ export function severityForExcess(excessDeg) {
 // ---------- 옵션 ----------
 
 const OPTION_KEYS = new Set([
-  'limitToleranceDeg', 'symmetryToleranceDeg', 'symmetryMode',
+  'limitToleranceDeg', 'quaternionToleranceDeg', 'symmetryToleranceDeg', 'symmetryMode',
   'requireComplete', 'requireSymmetry', 'maxViolations',
 ]);
 
 function parseOptions(options, errors) {
   const out = {
-    limitToleranceDeg: 0, symmetryToleranceDeg: 5, symmetryMode: 'mirror',
+    limitToleranceDeg: 0, quaternionToleranceDeg: DEFAULT_QUATERNION_TOLERANCE_DEG,
+    symmetryToleranceDeg: 5, symmetryMode: 'mirror',
     requireComplete: false, requireSymmetry: false, maxViolations: 42,
   };
   if (options === undefined) return out;
   const map = inspectObject(options, OPTION_KEYS, 'options', errors);
   if (!map) return null;
-  for (const key of ['limitToleranceDeg', 'symmetryToleranceDeg']) {
+  for (const key of ['limitToleranceDeg', 'quaternionToleranceDeg', 'symmetryToleranceDeg']) {
     if (!map.has(key)) continue;
-    const v = finiteNumber(map.get(key), `options.${key}`, errors, 45);
+    // 변환 오차 허용은 상한 1도로 캡한다(한계 자체를 넓히는 용도 금지).
+    const cap = key === 'quaternionToleranceDeg' ? MAX_QUATERNION_TOLERANCE_DEG : 45;
+    const v = finiteNumber(map.get(key), `options.${key}`, errors, cap);
     if (v === null || v < 0) { if (v !== null) err(errors, 'VALUE_OUT_OF_RANGE', `options.${key}`); return null; }
     out[key] = v;
   }
@@ -337,16 +400,18 @@ function parseOptions(options, errors) {
 const REPORTS = new WeakSet();
 const CLAMPS = new WeakSet();
 export function isRomReport(value) {
-  return value !== null && typeof value === 'object' && REPORTS.has(value);
+  try { return value !== null && typeof value === 'object' && REPORTS.has(value); } catch { return false; }
 }
 export function isClampSuggestion(value) {
-  return value !== null && typeof value === 'object' && CLAMPS.has(value);
+  try { return value !== null && typeof value === 'object' && CLAMPS.has(value); } catch { return false; }
 }
 
 function failReport(errors) {
   const report = deepFreeze({
     moduleId: MODULE_ID, version: VERSION,
-    ok: false, valid: false, withinLimits: false, complete: false, symmetric: false,
+    ok: false, policyOk: false, valid: false, inputValid: false,
+    suggestionAvailable: false,
+    withinLimits: false, complete: false, symmetric: false,
     errors, joints: {}, violations: [], violationsTruncated: false,
     clampedPose: null, symmetry: [], missingJoints: [...JOINT_KEYS],
     summary: {
@@ -359,9 +424,18 @@ function failReport(errors) {
 }
 
 export function validatePose(pose, options) {
+  try {
+    const errors = [];
+    const opts = parseOptions(options, errors);
+    if (!opts) return failReport(errors);
+    return validatePoseWithOptions(pose, opts);
+  } catch {
+    return failReport([{ code: 'UNREADABLE_INPUT', path: 'input' }]);
+  }
+}
+
+function validatePoseWithOptions(pose, opts) {
   const errors = [];
-  const opts = parseOptions(options, errors);
-  if (!opts) return failReport(errors);
 
   const poseMap = inspectObject(pose, new Set(JOINT_KEYS), 'pose', errors);
   if (!poseMap) return failReport(errors);
@@ -386,19 +460,32 @@ export function validatePose(pose, options) {
     const limits = JOINT_LIMITS[key];
     const clamped = {};
     let jointMaxExcess = 0;
+    let jointMaxStrictExcess = 0;
+    // 판정 허용: 오일러=limitTolerance만, 쿼터니언=limitTolerance+변환 오차 허용.
+    const conversionToleranceDeg = source === 'quaternion'
+      ? opts.quaternionToleranceDeg : EULER_CONVERSION_TOLERANCE_DEG;
+    const appliedToleranceDeg = round6(opts.limitToleranceDeg + conversionToleranceDeg);
     for (const axis of AXES) {
       const value = eulerDeg[axis];
       const { minDeg, maxDeg } = limits[axis];
-      const lo = minDeg - opts.limitToleranceDeg;
-      const hi = maxDeg + opts.limitToleranceDeg;
-      const clampedDeg = Math.max(lo, Math.min(hi, value));
+      // 제안 목표 경계: 변환 허용 제외(엄격 한계+limitTolerance). 제안은 오일러로
+      // 재적용되므로 변환 허용 안에 있던 값도 이 경계까지 당겨 깨끗하게 만든다.
+      const targetLo = minDeg - opts.limitToleranceDeg;
+      const targetHi = maxDeg + opts.limitToleranceDeg;
+      const clampedDeg = Math.max(targetLo, Math.min(targetHi, value));
       clamped[axis] = round6(clampedDeg);
-      const excess = round6(Math.abs(value - clampedDeg));
+      const strictExcess = round6(Math.max(0, value - maxDeg, minDeg - value));
+      jointMaxStrictExcess = Math.max(jointMaxStrictExcess, strictExcess);
+      // 정책 초과량: 판정 경계(엄격+적용 허용) 밖으로 나간 양만 위반이다.
+      const excess = round6(Math.max(
+        0, value - (maxDeg + appliedToleranceDeg), (minDeg - appliedToleranceDeg) - value,
+      ));
       if (excess > 0) {
         const sev = severityForExcess(excess);
         violations.push({
-          joint: key, axis, valueDeg: round6(value), minDeg, maxDeg,
-          excessDeg: excess, clampedDeg: round6(clampedDeg),
+          joint: key, axis, source, valueDeg: round6(value), minDeg, maxDeg,
+          excessDeg: excess, strictExcessDeg: strictExcess,
+          appliedToleranceDeg, clampedDeg: round6(clampedDeg),
           severity: sev.label, severityLevel: sev.level,
         });
         jointMaxExcess = Math.max(jointMaxExcess, excess);
@@ -409,7 +496,10 @@ export function validatePose(pose, options) {
     joints[key] = {
       eulerDeg: { x: round6(eulerDeg.x), y: round6(eulerDeg.y), z: round6(eulerDeg.z) },
       source, withinLimits: jointMaxExcess === 0,
-      maxExcessDeg: jointMaxExcess, severity: sev.label, severityLevel: sev.level,
+      strictWithinLimits: jointMaxStrictExcess === 0,
+      appliedToleranceDeg, conversionToleranceDeg: round6(conversionToleranceDeg),
+      maxExcessDeg: jointMaxExcess, maxStrictExcessDeg: jointMaxStrictExcess,
+      severity: sev.label, severityLevel: sev.level,
     };
     clampedPose[key] = clamped;
   }
@@ -447,10 +537,13 @@ export function validatePose(pose, options) {
   const worst = severityForExcess(maxExcess);
   const truncated = violations.length > opts.maxViolations;
 
+  const policyOk = withinLimits && (!opts.requireComplete || complete) && (!opts.requireSymmetry || symmetric);
   const report = deepFreeze({
     moduleId: MODULE_ID, version: VERSION,
-    ok: withinLimits && (!opts.requireComplete || complete) && (!opts.requireSymmetry || symmetric),
-    valid: true, withinLimits, complete, symmetric,
+    // ok/policyOk = 원본 정책 통과. clampedPose는 제안일 뿐 통과 증거가 아니다.
+    ok: policyOk, policyOk,
+    valid: true, inputValid: true, suggestionAvailable: true,
+    withinLimits, complete, symmetric,
     errors: [],
     joints,
     violations: truncated ? violations.slice(0, opts.maxViolations) : violations,
@@ -469,13 +562,59 @@ export function validatePose(pose, options) {
   return report;
 }
 
-// 클램프 제안만 분리 반환. 손상 입력이면 ok=false, clampedPose=null (fail-closed).
+// 클램프 제안과 정책 통과를 분리 반환한다.
+//  - ok/policyOk: 원본 포즈의 정책 통과(withinLimits + requireComplete/requireSymmetry).
+//  - suggestionAvailable/suggestion*: 제안 존재 여부와, 제안을 같은 옵션으로 재검증한 결과.
+// 제안이 생성됐다고 ok가 되지 않으며, 원본이 통과해도 제안 재검증 결과는 별도로 본다.
+// 손상 입력이면 전부 false, clampedPose/suggestion=null (fail-closed).
 export function clampPose(pose, options) {
-  const report = validatePose(pose, options);
+  let report;
+  let suggestionReport = null;
+  let strictSuggestionReport = null;
+  try {
+    const errors = [];
+    const opts = parseOptions(options, errors);
+    if (!opts) {
+      report = failReport(errors);
+    } else {
+      report = validatePoseWithOptions(pose, opts);
+      if (report.valid && report.clampedPose !== null) {
+        // 옵션 객체를 다시 읽지 않고 파싱된 스냅샷으로 재검증한다(proxy 변동 차단).
+        suggestionReport = validatePoseWithOptions(report.clampedPose, opts);
+        strictSuggestionReport = validatePoseWithOptions(report.clampedPose, {
+          ...opts, limitToleranceDeg: 0, quaternionToleranceDeg: 0,
+        });
+      }
+    }
+  } catch {
+    report = failReport([{ code: 'UNREADABLE_INPUT', path: 'input' }]);
+    suggestionReport = null;
+    strictSuggestionReport = null;
+  }
+  const suggestionAvailable = suggestionReport !== null;
   const out = deepFreeze({
     moduleId: MODULE_ID, version: VERSION,
-    ok: report.valid,
+    ok: report.policyOk,
+    policyOk: report.policyOk,
+    valid: report.valid,
+    inputValid: report.valid,
     withinLimits: report.withinLimits,
+    complete: report.complete,
+    symmetric: report.symmetric,
+    suggestionAvailable,
+    suggestionWithinLimits: suggestionAvailable ? suggestionReport.withinLimits : false,
+    suggestionStrictWithinLimits: suggestionAvailable ? strictSuggestionReport.withinLimits : false,
+    suggestionComplete: suggestionAvailable ? suggestionReport.complete : false,
+    suggestionSymmetric: suggestionAvailable ? suggestionReport.symmetric : false,
+    suggestionPolicyOk: suggestionAvailable ? suggestionReport.policyOk : false,
+    suggestion: suggestionAvailable ? {
+      pose: report.clampedPose,
+      withinLimits: suggestionReport.withinLimits,
+      strictWithinLimits: strictSuggestionReport.withinLimits,
+      complete: suggestionReport.complete,
+      symmetric: suggestionReport.symmetric,
+      policyOk: suggestionReport.policyOk,
+    } : null,
     clampedPose: report.clampedPose,
     violations: report.violations,
     violationsTruncated: report.violationsTruncated,
@@ -486,13 +625,23 @@ export function clampPose(pose, options) {
 }
 
 export function checkSymmetry(pose, options) {
-  const report = validatePose(pose, options);
-  return deepFreeze({
-    moduleId: MODULE_ID, version: VERSION,
-    ok: report.valid && report.symmetric,
-    valid: report.valid,
-    symmetric: report.symmetric,
-    symmetry: report.symmetry,
-    errors: report.errors,
-  });
+  try {
+    const report = validatePose(pose, options);
+    const policyOk = report.valid && report.symmetric;
+    return deepFreeze({
+      moduleId: MODULE_ID, version: VERSION,
+      ok: policyOk, policyOk,
+      valid: report.valid, inputValid: report.valid,
+      symmetric: report.symmetric,
+      symmetry: report.symmetry,
+      errors: report.errors,
+    });
+  } catch {
+    return deepFreeze({
+      moduleId: MODULE_ID, version: VERSION,
+      ok: false, policyOk: false, valid: false, inputValid: false,
+      symmetric: false, symmetry: [],
+      errors: [{ code: 'UNREADABLE_INPUT', path: 'input' }],
+    });
+  }
 }
