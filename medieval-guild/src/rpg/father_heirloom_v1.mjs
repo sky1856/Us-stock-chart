@@ -101,7 +101,66 @@ function isNonNegInt(v) { return Number.isSafeInteger(v) && v >= 0; }
 
 const STATE_KEYS = Object.freeze([
   'heirloomId', 'stage', 'equipped', 'stored', 'gold', 'questPoints', 'questFlags', 'materials',
+  'awakeningReceipts',
 ]);
+const RECEIPT_KEYS = Object.freeze([
+  'stage', 'questFlag', 'questPointsAtAwakening', 'materials', 'goldCost',
+]);
+
+// 단계 정합성(DOT 반례): stage 숫자만 올린 위조 상태는 각성 영수증이 없어 거부된다.
+// 영수증은 attemptAwakening만 발급하며 단계별로 1장씩, 해금 플래그/포인트/재료/골드가
+// AWAKENING_TABLE과 정확히 일치하고, 현재 플래그·포인트가 그 해금을 여전히 만족해야 한다.
+function snapshotReceipts(state, stage, questPoints, questFlags) {
+  if (!Array.isArray(state.awakeningReceipts)) return { error: 'INVALID_AWAKENING_RECEIPTS' };
+  // 배열 자체의 접근자/심볼 키도 호출 없이 거부
+  if (Object.getOwnPropertySymbols(state.awakeningReceipts).length > 0) {
+    return { error: 'INVALID_AWAKENING_RECEIPTS' };
+  }
+  for (const d of Object.values(Object.getOwnPropertyDescriptors(state.awakeningReceipts))) {
+    if (d.get !== undefined || d.set !== undefined) return { error: 'INVALID_AWAKENING_RECEIPTS' };
+  }
+  if (state.awakeningReceipts.length !== stage) return { error: 'INVALID_AWAKENING_RECEIPTS' };
+  const receipts = [];
+  let prevPoints = 0;
+  for (let i = 0; i < stage; i += 1) {
+    const target = i + 1;
+    const row = AWAKENING_TABLE[target];
+    const receipt = state.awakeningReceipts[i];
+    const err = inspectPlainObject(receipt, RECEIPT_KEYS);
+    if (err) return { error: 'INVALID_AWAKENING_RECEIPTS' };
+    if (receipt.stage !== target) return { error: 'INVALID_AWAKENING_RECEIPTS' };
+    if (receipt.questFlag !== row.unlock.questFlag) return { error: 'INVALID_AWAKENING_RECEIPTS' };
+    if (questFlags[row.unlock.questFlag] !== true) return { error: 'INVALID_STAGE_UNLOCK' };
+    if (!isNonNegInt(receipt.questPointsAtAwakening)
+        || receipt.questPointsAtAwakening < row.unlock.minQuestPoints
+        || receipt.questPointsAtAwakening < prevPoints
+        || receipt.questPointsAtAwakening > questPoints) {
+      return { error: 'INVALID_AWAKENING_RECEIPTS' };
+    }
+    prevPoints = receipt.questPointsAtAwakening;
+    if (receipt.goldCost !== row.goldCost) return { error: 'INVALID_AWAKENING_RECEIPTS' };
+    const matKeys = Object.keys(row.materials);
+    const matErr = inspectPlainObject(receipt.materials, matKeys);
+    if (matErr) return { error: 'INVALID_AWAKENING_RECEIPTS' };
+    const materials = {};
+    for (const id of matKeys) {
+      if (receipt.materials[id] !== row.materials[id]) return { error: 'INVALID_AWAKENING_RECEIPTS' };
+      materials[id] = row.materials[id];
+    }
+    receipts.push({
+      stage: target,
+      questFlag: row.unlock.questFlag,
+      questPointsAtAwakening: receipt.questPointsAtAwakening,
+      materials,
+      goldCost: row.goldCost,
+    });
+  }
+  // 현재 포인트도 도달 단계의 해금 하한을 만족해야 한다(영수증 하한에서 도출되지만 명시 검증)
+  if (stage > 0 && questPoints < AWAKENING_TABLE[stage].unlock.minQuestPoints) {
+    return { error: 'INVALID_STAGE_UNLOCK' };
+  }
+  return { receipts };
+}
 
 // 검증 통과 시에만 값을 읽어 독립 스냅샷을 만든다. 실패 시 {error}
 function snapshotState(state) {
@@ -137,6 +196,9 @@ function snapshotState(state) {
     materials[id] = d.value;
   }
 
+  const receiptResult = snapshotReceipts(state, state.stage, state.questPoints, questFlags);
+  if (receiptResult.error) return { error: receiptResult.error };
+
   return {
     snapshot: {
       heirloomId: HEIRLOOM_ID,
@@ -147,13 +209,40 @@ function snapshotState(state) {
       questPoints: state.questPoints,
       questFlags,
       materials,
+      awakeningReceipts: receiptResult.receipts,
     },
   };
 }
 
 const ENCOUNTER_KEYS = Object.freeze(['phase', 'sealHp', 'resonance', 'encounterCount']);
 
-function snapshotEncounter(encounter) {
+// phase별 상태/카운터/공명 정합성(DOT 반례): 도달 불가능한 조합은 fail-closed.
+// - dormant: 공명 0, 봉인 0, 카운터는 0(초기) 또는 양수(후퇴 후)
+// - encountered: 카운터>=1, 공명=조우 당시 단계*20 (단계는 후퇴 불가라 현재 단계*20 이하, 20의 배수)
+// - resonating/gimmick_active/gimmick_broken: 카운터>=1, 공명 100, 단계>=3
+// - resolved: 카운터>=1, 공명 0, 봉인 0, 단계>=3 (기믹 파괴를 거친 경우만 도달)
+function encounterPhaseConsistent(enc, stage) {
+  const { phase, sealHp, resonance, encounterCount } = enc;
+  switch (phase) {
+    case 'dormant':
+      return sealHp === 0 && resonance === 0;
+    case 'encountered':
+      return sealHp === 0 && encounterCount >= 1
+        && resonance % 20 === 0 && resonance <= stage * 20;
+    case 'resonating':
+      return sealHp === 0 && encounterCount >= 1 && resonance === 100 && stage >= 3;
+    case 'gimmick_active':
+      return sealHp >= 1 && sealHp <= 3 && encounterCount >= 1 && resonance === 100 && stage >= 3;
+    case 'gimmick_broken':
+      return sealHp === 0 && encounterCount >= 1 && resonance === 100 && stage >= 3;
+    case 'resolved':
+      return sealHp === 0 && encounterCount >= 1 && resonance === 0 && stage >= 3;
+    default:
+      return false;
+  }
+}
+
+function snapshotEncounter(encounter, stage) {
   const err = inspectPlainObject(encounter, ENCOUNTER_KEYS);
   if (err) return { error: err };
   if (!BOSS_PHASES.includes(encounter.phase)) return { error: 'INVALID_BOSS_PHASE' };
@@ -163,6 +252,7 @@ function snapshotEncounter(encounter) {
   // 단계-봉인 정합성: 봉인은 기믹 활성 중에만 양수
   if (encounter.phase === 'gimmick_active' && encounter.sealHp === 0) return { error: 'INVALID_SEAL_HP' };
   if (encounter.phase !== 'gimmick_active' && encounter.sealHp !== 0) return { error: 'INVALID_SEAL_HP' };
+  if (!encounterPhaseConsistent(encounter, stage)) return { error: 'INVALID_ENCOUNTER_STATE' };
   return {
     snapshot: {
       phase: encounter.phase,
@@ -183,6 +273,7 @@ export function createInitialState() {
       gold: 0, questPoints: 0,
       questFlags: Object.fromEntries(QUEST_FLAGS.map((f) => [f, false])),
       materials: Object.fromEntries(MATERIAL_IDS.map((m) => [m, 0])),
+      awakeningReceipts: [],
     },
   });
 }
@@ -283,8 +374,17 @@ export function attemptAwakening(state, targetStage) {
   snapshot.gold -= row.goldCost;
   const fromStage = snapshot.stage;
   snapshot.stage = targetStage;
+  const receipt = {
+    stage: targetStage,
+    questFlag: row.unlock.questFlag,
+    questPointsAtAwakening: snapshot.questPoints,
+    materials: { ...row.materials },
+    goldCost: row.goldCost,
+  };
+  snapshot.awakeningReceipts = [...snapshot.awakeningReceipts, receipt];
   return deepFreeze({
     ok: true, fromStage, stage: targetStage, name: row.name,
+    receipt,
     consumed: { materials: { ...row.materials }, gold: row.goldCost },
     stats: { ...row.stats },
     state: snapshot,
@@ -310,7 +410,7 @@ function reactionFor(stage, phase) {
 export function getFinalBossReaction(state, encounter) {
   const s = snapshotState(state);
   if (s.error) return fail(s.error);
-  const e = snapshotEncounter(encounter);
+  const e = snapshotEncounter(encounter, s.snapshot.stage);
   if (e.error) return fail(e.error);
   return deepFreeze({
     ok: true, stage: s.snapshot.stage, phase: e.snapshot.phase,
@@ -322,7 +422,7 @@ export function getFinalBossReaction(state, encounter) {
 export function transitionFinalBoss(state, encounter, event) {
   const s = snapshotState(state);
   if (s.error) return fail(s.error);
-  const e = snapshotEncounter(encounter);
+  const e = snapshotEncounter(encounter, s.snapshot.stage);
   if (e.error) return fail(e.error);
   if (typeof event !== 'string' || !BOSS_EVENTS.includes(event)) {
     return fail('UNKNOWN_BOSS_EVENT', { encounter: e.snapshot });
@@ -342,6 +442,10 @@ export function transitionFinalBoss(state, encounter, event) {
   switch (next.phase) {
     case 'dormant':
       if (event !== 'encounter_final_boss') return invalid();
+      // 카운터 overflow 사전 차단: 증가 전에 검사, 실패 시 조우 상태 무변경
+      if (next.encounterCount >= Number.MAX_SAFE_INTEGER) {
+        return invalid('ENCOUNTER_COUNT_OVERFLOW');
+      }
       next.phase = 'encountered';
       next.encounterCount += 1;
       next.resonance = stage * 20;

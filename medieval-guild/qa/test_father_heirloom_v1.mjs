@@ -16,8 +16,18 @@ function isFrozenDeep(v) {
   if (v === null || typeof v !== 'object') return true;
   return Object.isFrozen(v) && Object.keys(v).every((k) => isFrozenDeep(v[k]));
 }
+function receiptsUpTo(stage, questPoints = 200) {
+  return AWAKENING_TABLE.slice(1, stage + 1).map((row) => ({
+    stage: row.stage,
+    questFlag: row.unlock.questFlag,
+    questPointsAtAwakening: questPoints,
+    materials: { ...row.materials },
+    goldCost: row.goldCost,
+  }));
+}
 function richState(overrides = {}) {
   const base = createInitialState().state;
+  const stage = overrides.stage ?? 0;
   return {
     ...base, gold: 10000, questPoints: 200,
     questFlags: {
@@ -25,6 +35,7 @@ function richState(overrides = {}) {
       abyss_merchant_defeated: true, final_boss_gate_open: true,
     },
     materials: { iron_shard: 99, memory_thread: 99, oath_steel: 99, ember_core: 99, ancestral_rune: 99 },
+    awakeningReceipts: receiptsUpTo(stage),
     ...overrides,
   };
 }
@@ -240,6 +251,116 @@ let bossGetterCalls = 0;
 const getterEnc = { phase: 'dormant', sealHp: 0, resonance: 0 };
 Object.defineProperty(getterEnc, 'encounterCount', { enumerable: true, get() { bossGetterCalls += 1; return 0; } });
 check('조우 getter 거부+미호출', transitionFinalBoss(boss5, getterEnc, 'encounter_final_boss').ok === false && bossGetterCalls === 0);
+
+// --- DOT 반례 마감 ---
+// (1) stage만 5로 위조: 퀘스트 false/points 0, 영수증 없음 → 전 API 거부
+{
+  const forged = {
+    ...createInitialState().state, stage: 5, questPoints: 0,
+    questFlags: {
+      father_letter_read: false, village_restored: false, guild_oath_sworn: false,
+      abyss_merchant_defeated: false, final_boss_gate_open: false,
+    },
+  };
+  const reaction = getFinalBossReaction(forged, createFinalBossEncounter().encounter);
+  check('DOT1 stage위조 반응 거부', reaction.ok === false && reaction.reaction === undefined);
+  check('DOT1 stage위조 전이 거부', transitionFinalBoss(forged, createFinalBossEncounter().encounter, 'encounter_final_boss').ok === false);
+  check('DOT1 stage위조 행동/각성 거부', evaluateAction(forged, 'store').ok === false
+    && previewAwakening(forged, 5).ok === false && attemptAwakening(forged, 5).ok === false);
+  // 플래그/포인트까지 채워도 영수증 없으면 거부
+  const forged2 = richState({ stage: 5, awakeningReceipts: [] });
+  check('DOT1 영수증 없는 5단계 거부', getFinalBossReaction(forged2, createFinalBossEncounter().encounter).ok === false);
+  // 영수증 위조 변형: 개수 부족/재료 변조/골드 변조/포인트 하한 미달/순서 뒤바뀜/플래그 해제
+  const variants = [
+    receiptsUpTo(4),
+    receiptsUpTo(5).map((r, i) => (i === 4 ? { ...r, materials: { ...r.materials, ember_core: 0 } } : r)),
+    receiptsUpTo(5).map((r, i) => (i === 0 ? { ...r, goldCost: 0 } : r)),
+    receiptsUpTo(5).map((r, i) => (i === 4 ? { ...r, questPointsAtAwakening: 149 } : r)),
+    [...receiptsUpTo(5)].reverse(),
+    receiptsUpTo(5).map((r, i) => (i === 2 ? { ...r, questFlag: 'father_letter_read' } : r)),
+  ];
+  variants.forEach((receipts, i) => {
+    check(`DOT1 영수증 위조 거부 ${i}`,
+      getFinalBossReaction(richState({ stage: 5, awakeningReceipts: receipts }),
+        createFinalBossEncounter().encounter).ok === false);
+  });
+  const flagOff = richState({ stage: 5 });
+  flagOff.questFlags = { ...flagOff.questFlags, final_boss_gate_open: false };
+  check('DOT1 해금 플래그 해제 상태 거부',
+    getFinalBossReaction(flagOff, createFinalBossEncounter().encounter).reason === 'INVALID_STAGE_UNLOCK');
+  check('DOT1 현재 포인트 하한 미달 거부',
+    getFinalBossReaction(richState({ stage: 5, questPoints: 100 }),
+      createFinalBossEncounter().encounter).ok === false);
+  // 정상 각성 경로는 영수증이 쌓이고 그 상태로 보스 반응 허용
+  let legit = richState();
+  for (let t = 1; t <= 5; t += 1) legit = attemptAwakening(legit, t).state;
+  check('DOT1 정상 각성 영수증 5장', legit.awakeningReceipts.length === 5
+    && legit.awakeningReceipts[4].stage === 5 && isFrozenDeep(legit));
+  const legitReaction = getFinalBossReaction(legit, createFinalBossEncounter().encounter);
+  check('DOT1 정상 5단계 full_awakening_echo', legitReaction.ok === true
+    && legitReaction.reaction === 'full_awakening_echo');
+  // 영수증 getter 미호출 거부
+  let receiptGetterCalls = 0;
+  const getterReceipt = richState({ stage: 1 });
+  Object.defineProperty(getterReceipt.awakeningReceipts[0], 'goldCost',
+    { enumerable: true, get() { receiptGetterCalls += 1; return 100; } });
+  check('DOT1 영수증 getter 거부+미호출',
+    evaluateAction(getterReceipt, 'store').ok === false && receiptGetterCalls === 0);
+}
+// (2) 도달 불가능한 조우 조합: gimmick_broken인데 resonance 0/카운터 0 등
+{
+  const impossible = [
+    { phase: 'gimmick_broken', sealHp: 0, resonance: 0, encounterCount: 0 },
+    { phase: 'gimmick_broken', sealHp: 0, resonance: 100, encounterCount: 0 },
+    { phase: 'gimmick_broken', sealHp: 0, resonance: 99, encounterCount: 1 },
+    { phase: 'resolved', sealHp: 0, resonance: 0, encounterCount: 0 },
+    { phase: 'resolved', sealHp: 0, resonance: 100, encounterCount: 1 },
+    { phase: 'encountered', sealHp: 0, resonance: 100, encounterCount: 0 },
+    { phase: 'encountered', sealHp: 0, resonance: 30, encounterCount: 1 },
+    { phase: 'resonating', sealHp: 0, resonance: 100, encounterCount: 0 },
+    { phase: 'gimmick_active', sealHp: 3, resonance: 0, encounterCount: 1 },
+    { phase: 'dormant', sealHp: 0, resonance: 20, encounterCount: 1 },
+  ];
+  impossible.forEach((enc, i) => {
+    check(`DOT2 불가능 조우 거부 ${i}`,
+      transitionFinalBoss(boss5, enc, 'boss_defeated').ok === false
+      && getFinalBossReaction(boss5, enc).ok === false);
+  });
+  check('DOT2 gimmick_broken 위조 boss_defeated 차단',
+    transitionFinalBoss(boss5,
+      { phase: 'gimmick_broken', sealHp: 0, resonance: 0, encounterCount: 0 },
+      'boss_defeated').reason === 'INVALID_ENCOUNTER_STATE');
+  // 단계 부족 상태에서는 공명 이후 phase 자체가 불가능
+  check('DOT2 저단계 resonating 거부',
+    transitionFinalBoss(boss0, { phase: 'resonating', sealHp: 0, resonance: 100, encounterCount: 1 },
+      'activate_gimmick').ok === false);
+  check('DOT2 저단계 resolved 거부',
+    getFinalBossReaction(boss0, { phase: 'resolved', sealHp: 0, resonance: 0, encounterCount: 1 }).ok === false);
+  check('DOT2 encountered 공명이 현재 단계 초과 거부',
+    getFinalBossReaction(boss0, { phase: 'encountered', sealHp: 0, resonance: 20, encounterCount: 1 }).ok === false);
+  // 정상 도달 가능 조합은 허용
+  check('DOT2 정상 gimmick_broken 허용',
+    transitionFinalBoss(boss5, { phase: 'gimmick_broken', sealHp: 0, resonance: 100, encounterCount: 1 },
+      'boss_defeated').ok === true);
+}
+// (3) encounterCount overflow 사전 차단
+{
+  const maxed = { phase: 'dormant', sealHp: 0, resonance: 0, encounterCount: Number.MAX_SAFE_INTEGER };
+  const r = transitionFinalBoss(boss5, maxed, 'encounter_final_boss');
+  check('DOT3 overflow 사전 차단', r.ok === false && r.reason === 'ENCOUNTER_COUNT_OVERFLOW'
+    && r.encounter.encounterCount === Number.MAX_SAFE_INTEGER
+    && Number.isSafeInteger(r.encounter.encounterCount));
+  const nearMax = { phase: 'dormant', sealHp: 0, resonance: 0, encounterCount: Number.MAX_SAFE_INTEGER - 1 };
+  const okStep = transitionFinalBoss(boss5, nearMax, 'encounter_final_boss');
+  check('DOT3 MAX-1 조우는 MAX까지 허용', okStep.ok === true
+    && okStep.encounter.encounterCount === Number.MAX_SAFE_INTEGER);
+  const retreatedMax = transitionFinalBoss(boss5,
+    { phase: 'encountered', sealHp: 0, resonance: 100, encounterCount: Number.MAX_SAFE_INTEGER },
+    'retreat');
+  check('DOT3 MAX 후퇴 후 재조우 차단', retreatedMax.ok === true
+    && transitionFinalBoss(boss5, retreatedMax.encounter, 'encounter_final_boss').reason
+      === 'ENCOUNTER_COUNT_OVERFLOW');
+}
 
 // 금지 토큰 소스 검사
 const src = readFileSync(new URL('../src/rpg/father_heirloom_v1.mjs', import.meta.url), 'utf8');
