@@ -73,15 +73,15 @@ node medieval-guild/src/gemini/batch6_v1/qa/test_ai_village_safe_zone_leash_v1.m
    - **관찰 — main에 대응 시스템 없음**: main에는 마을 확장 단계·복원 상태 테이블이 아직 없다(목책 18m대·망루는 시각 요소뿐). 새 시스템으로 호스트 어댑터·저장 스키마 필요.
    - **관찰 — 대성채 조건**: `grand_citadel`도 `requiredRestored 5`(석조 성벽과 동일) + `citadelCharter === true`만 요구. 자원·골드·선행 퀘스트 없음. `citadelCharter`는 boolean 외 값(1·'true'·{} 등) 전부 거부.
    - **관찰 — `fenceRadius` 18은 모듈 원 반경과 같은 값**이지만 main 타원 목책(19.5×18.5)과는 다름. `restored` 배열 순서는 복원 순서대로 남음(업그레이드 판정은 개수만). `state.restored.slice()` 전제(배열 가정), `tierId`/`fenceRadius`는 `tierIndex`로 재계산.
-3. **`ai_heirloom_5tier_balance_v1`** — 유품 5단계·실패/파괴 0%·Lv 45 정화, 골드 비용 0/150/600/2000/5000이 main `act1_config.js` `HEIRLOOM`·`UPGRADE_COSTS`(95~135행)와 대응 ✓
-   - **⚠️ 공격력 수치 불일치**: main `TIER_ATK = [0, 8, 22, 46, 84]`(단계별 공격력 보너스) vs 모듈 `attackBonus = [18, 64, 145, 235, 340]`. 누적/무기 공격력 기준인지 합의 필요.
+3. **`ai_heirloom_5tier_balance_v1`** — 유품 5단계·실패/파괴 0%·Lv 45 정화, 골드 비용 0/150/600/2000/5000이 main `act1_config.js` `HEIRLOOM`·`UPGRADE_COSTS`(95~135행)와 대응 ✓ · 배정서 수치(Lv 1 +18 ~ Lv 45 +340 · 치명 +22% · 1~4단계 `mid_high` · 5단계 정화)와 **일치 ✓**
+   - **⚠️ main 현행 값과 불일치**: main `TIER_ATK = [0, 8, 22, 46, 84]`(단계별 공격력 보너스) vs 모듈 `attackBonus = [18, 64, 145, 235, 340]`(배정서 확정 수치). 배선 시 main 기준표를 이 확정 수치로 교체할지, 매핑할지 합의 필요.
    - **⚠️ Lv 요구 불일치**: main `TIER_LABEL = Lv 1/12/24/36/45`·`UPGRADE_COSTS[4].lv 36` vs 모듈 tier4 `reqLevel 35`(tier1·2·3·5는 일치).
    - **관찰 — 신규 필드**: `critBonusPct`(2/6/11/16/22)·`auraActive`(4~5단계)·`bossPurifyReady`(5단계)·`powerGrade`(`mid_high`/`mythic_purify`)는 main에 없는 값. main의 재료 비용(`mats`: rustIron·roughLeather·steelIngot·blueCrystal·starlightOre·officerToken·eternalEmber·relicShard)은 모듈에 없다. main `HEIRLOOM`은 4직업(classId)별 이름표인데 모듈은 직업 구분 없음.
    - `{ tier:1, heroLevel: undefined }`는 own property가 존재하므로 `INVALID_HERO_LEVEL`(생략만 기본값) · `1e100` 같은 비안전 정수도 `Number.isInteger` 통과.
 4. **`ai_resident_npc_daily_v1`** — 주민 일과의 대상은 main 고향 마을 NPC(대장간 「브란의 화덕」의 브란·여관 「잿빛 멧돼지」의 여관 주인 — `act1_inn_interior_darkengine.js` 2902행 `innkeeper` 상호작용)와 대응 ✓
    - **⚠️ 시간대 경계 불일치**: main `act1_daynight_cycle.js`(56~59·92~94행)는 **4구간** `morning [06:00,10:00) · day [10:00,16:30) · sunset [16:30,19:30) · night [19:30,06:00)`. 모듈 `resolveTimeBand`는 **3구간** `day [6.0,17.5) · sunset [17.5,19.5) · night [19.5,6.0)`. 아침 구간이 없고 06~10시가 day, 16:30~17:30 구간이 main은 sunset·모듈은 day.
    - **관찰 — NPC·활동 이름**: 모듈 `bran`(브란·대장장이) · `innkeeper`(여관주인 — main 표기 「여관 주인」 공백 차이) · `grocer`(잡화상 — main 잡화점 「만물상」) · `farmer`(농부 — main 서쪽 농장 신설) · `child`(아이). 농부·아이·잡화상 NPC는 main에 아직 액티브 NPC가 없고, 활동 문자열(`forge_anvil`·`inn_counter`·`market_stall` 등)은 main 좌표·건물 ID와 대응표가 없다.
-   - **관찰 — 정착민 1가구 고정**: `createSettlerState`의 `householdId 'settler_family_1'` 하나뿐, `arrived → housed → settled` 3단계 전이만. 1가구당 배정·보상·다세대 없음.
+   - **관찰 — 정착민 1가구**: 배정서의 「이주민 1가구 정착 상태머신」과 일치 ✓ — `createSettlerState`의 `householdId 'settler_family_1'` 하나, `arrived → housed → settled` 3단계 전이만(다세대·배정·보상은 범위 밖).
 5. **`ai_dungeon_puzzle_lever_v1`** — 던전 퍼즐(갈림길·숨은 보물방·숏컷 문·철창 게이트·휴식 화로)은 main `act1_dungeons_darkengine.js` 3개 던전 모두에 실재하는 요소(`hidden`·`shortcutDoor`·`gate`·`restBrazier` — 168~174·213~218·267~271·1862~1866·2028~2031·2084~2087행)와 같은 주제 ✓
    - **⚠️ 레버 2개 vs 1개**: main은 던전마다 **`shortcutLever`**(숏컷 문 전용)와 **`gateLever`**(철창 게이트용)를 따로 둔다. 모듈은 `pull_lever` 하나가 `ironGateOpen`을 열고 `open_shortcut`이 `ironGateOpen`만 확인 → main의 `shortcutLever`에 대응하는 action이 없다.
    - **⚠️ 숨은 방 게이트**: 모듈은 `visit_fork` 후 `unlock_hidden_room`을 요구하지만 main은 갈림길에서 숨은 터널로 자유롭게 진입하는 구조(별도 해금 상호작용 없음) → 해금 조건을 「갈림길 방문」으로 볼지 새 기믹으로 볼지 계약 결정 필요.
