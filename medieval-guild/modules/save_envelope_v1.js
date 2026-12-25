@@ -37,13 +37,15 @@
 // - Negative numbers are refused anywhere in a value/payload (save fields
 //   are counts/amounts/levels; a negative means corruption or tampering).
 //   -0 was already refused. Hosts must offset signed data before saving.
-// - Stale revisions: restore/verify/migrate/update accept an optional
-//   { minRevision } option. The host passes the newest revision it knows
-//   for the slot; any envelope older than that is refused with
-//   STALE_REVISION (no payload leaked), so an old save cannot roll back
-//   progress or fork the update chain. Without the option the module
-//   cannot know a newer revision exists, so hosts should always pass it
-//   once a slot has been written. An "update" origin must also carry
+// - Stale revisions: restoreEnvelope, migrateEnvelope and updateEnvelope
+//   REQUIRE a { minRevision } option (the host's canonical head revision
+//   for the slot; pass 1 for a slot never written past creation). Omitting
+//   it is INVALID_OPTIONS, never a silent pass: an old save (e.g. revision
+//   1 after the host head reached revision 2) cannot be restored, migrated
+//   or forked by simply leaving the option out. Any envelope older than
+//   minRevision is refused with STALE_REVISION (no payload leaked).
+//   verifyEnvelope alone keeps it optional because it returns no payload
+//   and mints nothing. An "update" origin must also carry
 //   revision >= 2, and previousChecksum may not equal the envelope's own
 //   checksum (self-chaining forgery).
 
@@ -255,8 +257,10 @@ function looksLikeEnvelope(value) {
 // On success returns { ok:true, version, slotId, revision, origin,
 // previousChecksum, payload (reference into input), checksum }.
 // On failure returns a fail() result; payload is never included.
-function minRevisionProblem(options) {
-  if (options === undefined) return null;
+function minRevisionProblem(options, required) {
+  if (options === undefined) {
+    return required ? 'options with minRevision (host canonical head) are required' : null;
+  }
   if (!isPlainObject(options) || !hasExactKeys(options, ['minRevision'])) {
     return 'options must have exactly minRevision';
   }
@@ -266,8 +270,8 @@ function minRevisionProblem(options) {
   return null;
 }
 
-function inspectEnvelope(envelope, options) {
-  const optionsProblem = minRevisionProblem(options);
+function inspectEnvelope(envelope, options, requireMinRevision = false) {
+  const optionsProblem = minRevisionProblem(options, requireMinRevision);
   if (optionsProblem) return fail('INVALID_OPTIONS', optionsProblem);
   if (!isPlainObject(envelope)) return fail('INVALID_ENVELOPE', 'envelope must be a plain object');
   if (envelope.format !== FORMAT) return fail('INVALID_ENVELOPE', 'unrecognized envelope format');
@@ -378,7 +382,7 @@ export function createEnvelope(payload, options) {
 }
 
 export function updateEnvelope(previousEnvelope, payload, options) {
-  const inspected = inspectEnvelope(previousEnvelope, options);
+  const inspected = inspectEnvelope(previousEnvelope, options, true);
   if (!inspected.ok) return inspected;
   if (inspected.version !== CURRENT_VERSION) {
     return fail('MIGRATION_REQUIRED', 'migrate the legacy envelope to the current version before updating');
@@ -401,7 +405,7 @@ export function updateEnvelope(previousEnvelope, payload, options) {
 }
 
 export function migrateEnvelope(envelope, options) {
-  const inspected = inspectEnvelope(envelope, options);
+  const inspected = inspectEnvelope(envelope, options, true);
   if (!inspected.ok) return inspected;
   if (inspected.version === CURRENT_VERSION) {
     // Already current: hand back a frozen copy, byte-identical contents.
@@ -423,7 +427,7 @@ export function migrateEnvelope(envelope, options) {
 }
 
 export function restoreEnvelope(envelope, options) {
-  const inspected = inspectEnvelope(envelope, options);
+  const inspected = inspectEnvelope(envelope, options, true);
   if (!inspected.ok) return inspected;
   const migrated = migrateEnvelope(envelope, options);
   if (!migrated.ok) return migrated;

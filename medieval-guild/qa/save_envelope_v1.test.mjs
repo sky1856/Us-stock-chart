@@ -74,7 +74,7 @@ test('create refuses bad slot, bad payload, and double-wrapping', () => {
   assert.equal(createEnvelope({ gold: NaN }, { slotId: 'slot_1' }).error.code, 'INVALID_PAYLOAD');
   const env = createEnvelope(payload(), { slotId: 'slot_1' }).envelope;
   assert.equal(createEnvelope(env, { slotId: 'slot_2' }).error.code, 'DOUBLE_WRAP');
-  assert.equal(updateEnvelope(env, env).error.code, 'DOUBLE_WRAP');
+  assert.equal(updateEnvelope(env, env, { minRevision: 1 }).error.code, 'DOUBLE_WRAP');
 });
 
 test('create does not alias the caller payload', () => {
@@ -90,7 +90,7 @@ test('create does not alias the caller payload', () => {
 test('restore: returns frozen payload copy, mints nothing, mutates nothing', () => {
   const env = createEnvelope(payload(), { slotId: 'slot_1' }).envelope;
   const before = JSON.stringify(env);
-  const restored = restoreEnvelope(env);
+  const restored = restoreEnvelope(env, { minRevision: 1 });
   assert.equal(restored.ok, true);
   assert.deepEqual(restored.payload, payload());
   assert.equal(restored.revision, 1);
@@ -101,24 +101,24 @@ test('restore: returns frozen payload copy, mints nothing, mutates nothing', () 
   assert.ok(Object.isFrozen(restored.payload) && Object.isFrozen(restored.payload.flags));
   assert.equal(JSON.stringify(env), before, 'input envelope untouched');
   // A raw payload is not a save: restore must refuse it.
-  assert.equal(restoreEnvelope(payload()).ok, false);
-  assert.equal(restoreEnvelope(null).error.code, 'INVALID_ENVELOPE');
+  assert.equal(restoreEnvelope(payload(), { minRevision: 1 }).ok, false);
+  assert.equal(restoreEnvelope(null, { minRevision: 1 }).error.code, 'INVALID_ENVELOPE');
 });
 
 test('update: revision chain via previousChecksum, slot immutable', () => {
   const v1 = createEnvelope(payload(), { slotId: 'slot_1' }).envelope;
   const nextPayload = { ...payload(), hp: 40 };
-  const v2 = updateEnvelope(v1, nextPayload);
+  const v2 = updateEnvelope(v1, nextPayload, { minRevision: 1 });
   assert.equal(v2.ok, true);
   assert.equal(v2.envelope.revision, 2);
   assert.equal(v2.envelope.origin, 'update');
   assert.equal(v2.envelope.slotId, 'slot_1');
   assert.equal(v2.envelope.previousChecksum, v1.checksum);
-  const v3 = updateEnvelope(v2.envelope, { ...nextPayload, hp: 39 }).envelope;
+  const v3 = updateEnvelope(v2.envelope, { ...nextPayload, hp: 39 }, { minRevision: 2 }).envelope;
   assert.equal(v3.revision, 3);
   assert.equal(v3.previousChecksum, v2.envelope.checksum);
-  assert.equal(restoreEnvelope(v3).payload.hp, 39);
-  assert.equal(updateEnvelope(v1, { bad: undefined }).error.code, 'INVALID_PAYLOAD');
+  assert.equal(restoreEnvelope(v3, { minRevision: 3 }).payload.hp, 39);
+  assert.equal(updateEnvelope(v1, { bad: undefined }, { minRevision: 1 }).error.code, 'INVALID_PAYLOAD');
 });
 
 test('tamper rejection: every field flip breaks restore, payload never leaks', () => {
@@ -138,16 +138,16 @@ test('tamper rejection: every field flip breaks restore, payload never leaks', (
     { ...env, checksum: 'ZZZZ' },
   ];
   for (const bad of tampered) {
-    const restored = restoreEnvelope(bad);
+    const restored = restoreEnvelope(bad, { minRevision: 1 });
     assert.equal(restored.ok, false, JSON.stringify(Object.keys(bad)));
     assert.equal('payload' in restored, false, 'tampered restore must not leak payload');
     assert.equal(verifyEnvelope(bad).ok, false);
-    assert.equal(migrateEnvelope(bad).ok, false);
-    assert.equal(updateEnvelope(bad, payload()).ok, false);
+    assert.equal(migrateEnvelope(bad, { minRevision: 1 }).ok, false);
+    assert.equal(updateEnvelope(bad, payload(), { minRevision: 1 }).ok, false);
   }
-  assert.equal(restoreEnvelope({ ...env, payload: { ...env.payload, hp: 1 } }).error.code, 'CHECKSUM_MISMATCH');
-  assert.equal(restoreEnvelope({ ...env, version: 4 }).error.code, 'UNSUPPORTED_VERSION');
-  assert.equal(restoreEnvelope({ ...env, extraField: 1 }).error.code, 'SCHEMA_MISMATCH');
+  assert.equal(restoreEnvelope({ ...env, payload: { ...env.payload, hp: 1 } }, { minRevision: 1 }).error.code, 'CHECKSUM_MISMATCH');
+  assert.equal(restoreEnvelope({ ...env, version: 4 }, { minRevision: 1 }).error.code, 'UNSUPPORTED_VERSION');
+  assert.equal(restoreEnvelope({ ...env, extraField: 1 }, { minRevision: 1 }).error.code, 'SCHEMA_MISMATCH');
 });
 
 test('forged origin/revision combos rejected even with recomputed checksum', () => {
@@ -156,23 +156,23 @@ test('forged origin/revision combos rejected even with recomputed checksum', () 
     format: FORMAT, version: 3, slotId: 'slot_1', revision: 1,
     origin: 'create', previousChecksum: null, payload: payload(),
   };
-  assert.equal(restoreEnvelope(forge({ ...base, revision: 5 })).error.code, 'SCHEMA_MISMATCH');
+  assert.equal(restoreEnvelope(forge({ ...base, revision: 5 }), { minRevision: 1 }).error.code, 'SCHEMA_MISMATCH');
   assert.equal(
-    restoreEnvelope(forge({ ...base, previousChecksum: '0123456789abcdef' })).error.code,
+    restoreEnvelope(forge({ ...base, previousChecksum: '0123456789abcdef' }), { minRevision: 1 }).error.code,
     'SCHEMA_MISMATCH',
   );
   assert.equal(
-    restoreEnvelope(forge({ ...base, origin: 'update', revision: 2, previousChecksum: null })).error.code,
+    restoreEnvelope(forge({ ...base, origin: 'update', revision: 2, previousChecksum: null }), { minRevision: 1 }).error.code,
     'SCHEMA_MISMATCH',
   );
-  assert.equal(restoreEnvelope(forge({ ...base, origin: 'admin' })).error.code, 'SCHEMA_MISMATCH');
+  assert.equal(restoreEnvelope(forge({ ...base, origin: 'admin' }), { minRevision: 1 }).error.code, 'SCHEMA_MISMATCH');
 });
 
 test('migration v1 -> v3: slot/data renamed, payload preserved, origin migration', () => {
   const data = payload();
   const v1 = legacyV1(data);
   assert.equal(verifyEnvelope(v1).version, 1);
-  const migrated = migrateEnvelope(v1);
+  const migrated = migrateEnvelope(v1, { minRevision: 1 });
   assert.equal(migrated.ok, true);
   assert.equal(migrated.migrated, true);
   assert.equal(migrated.sourceVersion, 1);
@@ -185,28 +185,28 @@ test('migration v1 -> v3: slot/data renamed, payload preserved, origin migration
   assert.deepEqual(env.payload, data);
   assert.equal(verifyEnvelope(env).ok, true);
   // Restoring the legacy envelope directly migrates in memory only.
-  const restored = restoreEnvelope(v1);
+  const restored = restoreEnvelope(v1, { minRevision: 1 });
   assert.equal(restored.migrated, true);
   assert.equal(restored.sourceVersion, 1);
   assert.deepEqual(restored.payload, data);
   assert.deepEqual(v1.data, data, 'legacy input untouched');
   // Updates require explicit migration first.
-  assert.equal(updateEnvelope(v1, payload()).error.code, 'MIGRATION_REQUIRED');
-  assert.equal(updateEnvelope(env, payload()).ok, true);
+  assert.equal(updateEnvelope(v1, payload(), { minRevision: 1 }).error.code, 'MIGRATION_REQUIRED');
+  assert.equal(updateEnvelope(env, payload(), { minRevision: 1 }).ok, true);
 });
 
 test('migration v2 -> v3 keeps revision; v3 migration is a no-op copy', () => {
   const v2 = legacyV2(payload(), 'slot_9', 7);
-  const migrated = migrateEnvelope(v2);
+  const migrated = migrateEnvelope(v2, { minRevision: 7 });
   assert.equal(migrated.envelope.revision, 7);
   assert.equal(migrated.envelope.slotId, 'slot_9');
   assert.equal(migrated.envelope.origin, 'migration');
   assert.equal(migrated.envelope.previousChecksum, v2.checksum);
-  const updated = updateEnvelope(migrated.envelope, payload());
+  const updated = updateEnvelope(migrated.envelope, payload(), { minRevision: 7 });
   assert.equal(updated.envelope.revision, 8);
 
   const current = createEnvelope(payload(), { slotId: 'slot_1' }).envelope;
-  const noop = migrateEnvelope(current);
+  const noop = migrateEnvelope(current, { minRevision: 1 });
   assert.equal(noop.migrated, false);
   assert.deepEqual(noop.envelope, current);
   assert.notEqual(noop.envelope, current);
@@ -215,17 +215,17 @@ test('migration v2 -> v3 keeps revision; v3 migration is a no-op copy', () => {
 test('tampered legacy envelopes are refused, not migrated', () => {
   const v1 = legacyV1(payload());
   const badV1 = { ...v1, data: { ...v1.data, hp: 9999 } };
-  assert.equal(migrateEnvelope(badV1).error.code, 'CHECKSUM_MISMATCH');
-  assert.equal(restoreEnvelope(badV1).ok, false);
+  assert.equal(migrateEnvelope(badV1, { minRevision: 1 }).error.code, 'CHECKSUM_MISMATCH');
+  assert.equal(restoreEnvelope(badV1, { minRevision: 1 }).ok, false);
   const v2 = legacyV2(payload());
-  assert.equal(restoreEnvelope({ ...v2, revision: 100 }).error.code, 'CHECKSUM_MISMATCH');
-  assert.equal(restoreEnvelope({ ...v2, slotId: 'slot_2' }).error.code, 'CHECKSUM_MISMATCH');
+  assert.equal(restoreEnvelope({ ...v2, revision: 100 }, { minRevision: 1 }).error.code, 'CHECKSUM_MISMATCH');
+  assert.equal(restoreEnvelope({ ...v2, slotId: 'slot_2' }, { minRevision: 1 }).error.code, 'CHECKSUM_MISMATCH');
 });
 
 test('unicode payload round-trips through checksum and restore', () => {
   const data = { 이름: '잿빛 길드', emoji: '🕯️', nested: { 깊은: ['값', 1.5, true] } };
   const env = createEnvelope(data, { slotId: 'slot_kr' }).envelope;
-  assert.deepEqual(restoreEnvelope(env).payload, data);
+  assert.deepEqual(restoreEnvelope(env, { minRevision: 1 }).payload, data);
   assert.equal(createEnvelope({ bad: '\ud800' }, { slotId: 'slot_1' }).error.code, 'INVALID_PAYLOAD');
 });
 
@@ -254,12 +254,12 @@ test('dangerous keys (__proto__/constructor/prototype) refused at any depth', ()
     payload: JSON.parse('{"__proto__":{"polluted":true}}'),
     checksum: fnv1a64Hex(canonical).checksum,
   };
-  const restored = restoreEnvelope(forged);
+  const restored = restoreEnvelope(forged, { minRevision: 1 });
   assert.equal(restored.ok, false);
   assert.equal(restored.error.code, 'INVALID_PAYLOAD');
   assert.equal('payload' in restored, false);
   assert.equal(verifyEnvelope(forged).ok, false);
-  assert.equal(migrateEnvelope(forged).ok, false);
+  assert.equal(migrateEnvelope(forged, { minRevision: 1 }).ok, false);
   assert.equal({}.polluted, undefined);
 });
 
@@ -270,7 +270,7 @@ test('negative numbers refused at any depth, incl. forged envelopes', () => {
     assert.equal(createEnvelope(bad, { slotId: 'slot_1' }).error.code, 'INVALID_PAYLOAD', JSON.stringify(bad));
   }
   const env = createEnvelope(payload(), { slotId: 'slot_1' }).envelope;
-  assert.equal(updateEnvelope(env, { gold: -100 }).error.code, 'INVALID_PAYLOAD');
+  assert.equal(updateEnvelope(env, { gold: -100 }, { minRevision: 1 }).error.code, 'INVALID_PAYLOAD');
 
   const canonical = '{"format":"darksalt-save-envelope","origin":"create",'
     + '"payload":{"gold":-1},"previousChecksum":null,'
@@ -280,28 +280,36 @@ test('negative numbers refused at any depth, incl. forged envelopes', () => {
     previousChecksum: null, payload: { gold: -1 },
     checksum: fnv1a64Hex(canonical).checksum,
   };
-  const restored = restoreEnvelope(forged);
+  const restored = restoreEnvelope(forged, { minRevision: 1 });
   assert.equal(restored.error.code, 'INVALID_PAYLOAD');
   assert.equal('payload' in restored, false);
 
   // Negative / zero revision and update-origin revision 1 are schema errors.
   const v2 = legacyV2(payload(), 'slot_1', 7);
-  assert.equal(restoreEnvelope({ ...v2, revision: -1 }).ok, false);
-  assert.equal(restoreEnvelope({ ...v2, revision: 0 }).ok, false);
+  assert.equal(restoreEnvelope({ ...v2, revision: -1 }, { minRevision: 1 }).ok, false);
+  assert.equal(restoreEnvelope({ ...v2, revision: 0 }, { minRevision: 1 }).ok, false);
   const forge = (unsigned) => ({ ...unsigned, checksum: computeChecksum(unsigned).checksum });
   assert.equal(restoreEnvelope(forge({
     format: FORMAT, version: 3, slotId: 'slot_1', revision: 1, origin: 'update',
     previousChecksum: '0123456789abcdef', payload: payload(),
-  })).error.code, 'SCHEMA_MISMATCH');
+  }), { minRevision: 1 }).error.code, 'SCHEMA_MISMATCH');
 });
 
-test('stale (old) revisions refused when host passes minRevision', () => {
+test('minRevision (host head) is required; stale revisions refused', () => {
   const rev1 = createEnvelope(payload(), { slotId: 'slot_1' }).envelope;
-  const rev2 = updateEnvelope(rev1, { ...payload(), hp: 40 }).envelope;
-  const rev3 = updateEnvelope(rev2, { ...payload(), hp: 39 }).envelope;
+  const rev2 = updateEnvelope(rev1, { ...payload(), hp: 40 }, { minRevision: 1 }).envelope;
+  const rev3 = updateEnvelope(rev2, { ...payload(), hp: 39 }, { minRevision: 2 }).envelope;
 
-  // Without minRevision the module cannot know a newer revision exists.
-  assert.equal(restoreEnvelope(rev1).ok, true);
+  // DOT counterexample: omitting minRevision must never restore/migrate/
+  // update an old save once the host head has moved on.
+  for (const result of [
+    restoreEnvelope(rev1), restoreEnvelope(rev3), migrateEnvelope(rev1),
+    updateEnvelope(rev1, payload()), restoreEnvelope(rev1, undefined),
+  ]) {
+    assert.equal(result.ok, false);
+    assert.equal(result.error.code, 'INVALID_OPTIONS');
+    assert.equal('payload' in result, false);
+  }
   // With it, old revisions cannot roll back or fork the chain.
   const stale = restoreEnvelope(rev1, { minRevision: 3 });
   assert.equal(stale.ok, false);
