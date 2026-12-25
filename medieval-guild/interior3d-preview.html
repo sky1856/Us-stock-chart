@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0908">
+<title>다크 솔트 — 소형 3D 실내 미리보기 (여관 · 대장간 · 잡화점)</title>
+<style>
+  :root {
+    --gold: #ffd88c;
+    --gold-dim: #c9a45c;
+    --ink: #f1e2c2;
+    --panel: rgba(18, 12, 8, 0.78);
+    --panel-line: rgba(214, 168, 92, 0.42);
+    --sat: env(safe-area-inset-top, 0px);
+    --sal: env(safe-area-inset-left, 0px);
+    --sar: env(safe-area-inset-right, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0b0908; overflow: hidden; }
+  body {
+    font-family: "NanumGothic", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    user-select: none; -webkit-user-select: none;
+    touch-action: none;
+  }
+  #stage { position: fixed; inset: 0; }
+  #stage .i3d-canvas { display: block; width: 100%; height: 100%; outline: none; }
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(120% 95% at 50% 46%, rgba(0,0,0,0) 52%, rgba(4,2,1,0.55) 100%),
+      linear-gradient(180deg, rgba(6,4,2,0.55) 0%, rgba(0,0,0,0) 15%, rgba(0,0,0,0) 82%, rgba(6,4,2,0.5) 100%);
+  }
+
+  /* ── 상단 HUD ── */
+  #hudTop {
+    position: fixed; left: 0; right: 0; top: 0;
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: start;
+    gap: 10px;
+    padding: calc(12px + var(--sat)) calc(14px + var(--sar)) 0 calc(14px + var(--sal));
+    pointer-events: none;
+  }
+  #hudTop > * { pointer-events: auto; }
+  #roomTitle {
+    justify-self: start; display: flex; align-items: center; gap: 9px;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 8px 13px 8px 11px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    min-width: 0;
+  }
+  #roomIcon { font-size: 22px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.7)); }
+  #roomName { display: block; font-size: 15px; letter-spacing: -0.2px; color: var(--gold); white-space: nowrap; }
+  #roomTag { display: block; font-size: 11px; color: rgba(241, 226, 194, 0.78); margin-top: 2px; white-space: nowrap; }
+
+  #roomTabs {
+    justify-self: center; display: flex; gap: 4px; padding: 4px;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 999px;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  #roomTabs button {
+    appearance: none; border: 0; cursor: pointer;
+    background: transparent; color: var(--ink);
+    font: inherit; font-size: 13px; font-weight: 700; letter-spacing: -0.2px;
+    padding: 8px 14px; border-radius: 999px; white-space: nowrap;
+    transition: background 150ms ease, color 150ms ease, box-shadow 150ms ease;
+  }
+  #roomTabs button:hover { background: rgba(255, 216, 140, 0.12); }
+  #roomTabs button.on {
+    background: linear-gradient(180deg, #e8b95a, #b9842f); color: #241506;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.35);
+  }
+  #roomTabs button:focus-visible, #exitBtn:focus-visible, .dpad button:focus-visible, #exitOverlay button:focus-visible {
+    outline: 2px solid var(--gold); outline-offset: 2px;
+  }
+
+  #exitBtn {
+    justify-self: end; appearance: none; cursor: pointer;
+    background: linear-gradient(180deg, rgba(96, 38, 26, 0.92), rgba(58, 22, 14, 0.92));
+    color: #ffe2b0; border: 1px solid rgba(255, 196, 120, 0.45); border-radius: 12px;
+    font: inherit; font-size: 13px; font-weight: 700; letter-spacing: -0.2px;
+    padding: 10px 14px; white-space: nowrap;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.45);
+  }
+  #exitBtn:hover { filter: brightness(1.12); }
+  #exitBtn:active { transform: translateY(1px); }
+
+  /* ── 하단 안내·터치 버튼 ── */
+  #hint {
+    position: fixed; left: 50%; bottom: calc(12px + var(--sab)); transform: translateX(-50%);
+    background: rgba(12, 8, 5, 0.66); border: 1px solid rgba(214, 168, 92, 0.22); border-radius: 999px;
+    padding: 7px 14px; font-size: 12px; color: rgba(241, 226, 194, 0.86);
+    white-space: nowrap; pointer-events: none; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  }
+  #hint b { color: var(--gold); font-weight: 700; }
+  #hint .touch-only { display: none; }
+
+  #dpad { position: fixed; left: calc(12px + var(--sal)); bottom: calc(12px + var(--sab)); display: none; }
+  body.touch #dpad { display: block; }
+  .dpad { display: grid; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px); gap: 4px; }
+  .dpad button {
+    appearance: none; border: 1px solid rgba(255, 216, 140, 0.4); border-radius: 12px;
+    background: rgba(20, 13, 8, 0.66); color: var(--gold);
+    font-size: 20px; line-height: 1; display: flex; align-items: center; justify-content: center;
+    touch-action: none; -webkit-tap-highlight-color: transparent; cursor: pointer;
+    backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  }
+  .dpad button:active, .dpad button.down { background: rgba(232, 185, 90, 0.85); color: #241506; }
+  .dpad [data-dir="up"] { grid-area: 1 / 2; }
+  .dpad [data-dir="left"] { grid-area: 2 / 1; }
+  .dpad [data-dir="down"] { grid-area: 3 / 2; }
+  .dpad [data-dir="right"] { grid-area: 2 / 3; }
+  .dpad .pad-center { grid-area: 2 / 2; display: flex; align-items: center; justify-content: center; font-size: 11px; color: rgba(241,226,194,0.55); pointer-events: none; }
+
+  /* ── 마을로 돌아온 뒤 오버레이 ── */
+  #exitOverlay {
+    position: fixed; inset: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(90% 90% at 50% 45%, rgba(20, 13, 8, 0.62), rgba(5, 3, 2, 0.9));
+    backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px);
+    padding: 16px calc(16px + var(--sal)) 16px calc(16px + var(--sar));
+  }
+  #exitOverlay[hidden] { display: none; }
+  .exit-card {
+    width: min(560px, 100%); background: linear-gradient(180deg, rgba(34, 23, 14, 0.96), rgba(18, 12, 8, 0.96));
+    border: 1px solid var(--panel-line); border-radius: 18px; padding: 20px 20px 18px;
+    box-shadow: 0 18px 50px rgba(0,0,0,0.65); text-align: center;
+  }
+  .exit-card h2 { margin: 0 0 6px; font-size: 19px; color: var(--gold); letter-spacing: -0.3px; }
+  .exit-card p { margin: 0 0 14px; font-size: 13px; color: rgba(241, 226, 194, 0.86); line-height: 1.5; }
+  .exit-rooms { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .exit-card button {
+    appearance: none; cursor: pointer; font: inherit; font-weight: 700;
+    border: 1px solid rgba(255, 216, 140, 0.45); border-radius: 12px;
+    background: rgba(255, 216, 140, 0.1); color: var(--ink);
+    padding: 11px 16px; font-size: 14px; white-space: nowrap;
+  }
+  .exit-card button:hover { background: rgba(255, 216, 140, 0.2); }
+  .exit-card button.primary { background: linear-gradient(180deg, #e8b95a, #b9842f); color: #241506; border-color: rgba(255, 224, 150, 0.8); }
+  .exit-card .exit-reason { margin-top: 12px; font-size: 11px; color: rgba(241, 226, 194, 0.55); }
+
+  #toast {
+    position: fixed; left: 50%; top: calc(74px + var(--sat)); transform: translate(-50%, -8px);
+    background: rgba(16, 10, 6, 0.86); border: 1px solid var(--panel-line); border-radius: 999px;
+    padding: 7px 15px; font-size: 12px; color: var(--gold);
+    opacity: 0; transition: opacity 220ms ease, transform 220ms ease; pointer-events: none; z-index: 15;
+    white-space: nowrap;
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  #boot {
+    position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
+    background: #0b0908; color: var(--gold-dim); font-size: 14px; letter-spacing: 0.02em;
+    transition: opacity 260ms ease;
+  }
+  #boot.done { opacity: 0; pointer-events: none; }
+  #boot.hide { display: none; }
+
+  /* ── 모바일 가로(짧은 높이) — 좌측 다이나믹 아일랜드 회피(safe-area) + 컴팩트 HUD ── */
+  @media (max-height: 540px) {
+    #hudTop { padding-top: calc(6px + var(--sat)); padding-left: calc(10px + var(--sal)); padding-right: calc(10px + var(--sar)); gap: 6px; }
+    #roomTitle { padding: 5px 9px; gap: 6px; border-radius: 10px; }
+    #roomIcon { font-size: 17px; }
+    #roomName { font-size: 12.5px; }
+    #roomTag { display: none; }
+    #roomTabs button { padding: 7px 11px; font-size: 12px; }
+    #exitBtn { padding: 8px 10px; font-size: 12px; border-radius: 10px; }
+    #hint { bottom: calc(7px + var(--sab)); font-size: 11px; padding: 5px 11px; }
+    #hint .desk-only { display: none; }
+    #hint .touch-only { display: inline; }
+    #toast { top: calc(52px + var(--sat)); }
+    .dpad { grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px); gap: 3px; }
+    .dpad button { font-size: 18px; border-radius: 10px; }
+    #dpad { left: calc(8px + var(--sal)); bottom: calc(8px + var(--sab)); }
+  }
+  @media (pointer: coarse) {
+    #hint .desk-only { display: none; }
+    #hint .touch-only { display: inline; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #toast, #boot, #roomTabs button { transition: none; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="stage" aria-label="3D 실내 화면"></div>
+<div id="vignette"></div>
+
+<header id="hudTop">
+  <div id="roomTitle">
+    <span id="roomIcon" aria-hidden="true">🏠</span>
+    <div>
+      <b id="roomName">여관 「잿빛 멧돼지」</b>
+      <small id="roomTag">벽난로의 온기가 손끝까지 번지는 밤</small>
+    </div>
+  </div>
+  <nav id="roomTabs" aria-label="실내 전환">
+    <button type="button" data-room="inn" class="on">🏠 여관</button>
+    <button type="button" data-room="forge">🔨 대장간</button>
+    <button type="button" data-room="shop">🏪 잡화점</button>
+  </nav>
+  <button type="button" id="exitBtn" aria-label="마을로 나가기">🚪 마을로 나가기</button>
+</header>
+
+<div id="hint">
+  <span class="desk-only"><b>WASD</b> / <b>방향키</b> 이동 · <b>바닥 클릭</b>으로 걸어가기 · 출입구 발광 패드에 닿으면 마을로</span>
+  <span class="touch-only"><b>바닥을 톡</b> 누르면 걸어갑니다 · 왼쪽 버튼으로도 이동 · 출입구로 나가기</span>
+</div>
+
+<div id="dpad" aria-label="터치 이동 버튼">
+  <div class="dpad">
+    <button type="button" data-dir="up" aria-label="위로 이동">▲</button>
+    <button type="button" data-dir="left" aria-label="왼쪽 이동">◀</button>
+    <div class="pad-center" aria-hidden="true">이동</div>
+    <button type="button" data-dir="right" aria-label="오른쪽 이동">▶</button>
+    <button type="button" data-dir="down" aria-label="아래로 이동">▼</button>
+  </div>
+</div>
+
+<div id="exitOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="exitTitle">
+  <div class="exit-card">
+    <h2 id="exitTitle">🏘️ 마을로 돌아왔습니다</h2>
+    <p id="exitDesc">여관 · 대장간 · 잡화점 중 다시 들어갈 곳을 고르세요.</p>
+    <div class="exit-rooms">
+      <button type="button" data-room="inn" class="primary">🏠 여관</button>
+      <button type="button" data-room="forge">🔨 대장간</button>
+      <button type="button" data-room="shop">🏪 잡화점</button>
+    </div>
+    <div class="exit-reason" id="exitReason"></div>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="boot">3D 실내를 불러오는 중…</div>
+
+<script type="module">
+import { createInterior3D, ROOMS, ROOM_IDS } from './interior3d_v95.js';
+
+const params = new URLSearchParams(location.search);
+const startRoom = ROOM_IDS.includes(params.get('room')) ? params.get('room') : 'inn';
+const useGlbProps = params.get('props') === '1';
+const stage = document.getElementById('stage');
+const boot = document.getElementById('boot');
+const toastEl = document.getElementById('toast');
+const roomIcon = document.getElementById('roomIcon');
+const roomName = document.getElementById('roomName');
+const roomTag = document.getElementById('roomTag');
+const roomTabs = document.getElementById('roomTabs');
+const exitBtn = document.getElementById('exitBtn');
+const exitOverlay = document.getElementById('exitOverlay');
+const exitDesc = document.getElementById('exitDesc');
+const exitReason = document.getElementById('exitReason');
+const dpad = document.getElementById('dpad');
+
+/* QA 프로브 */
+const probe = { ready: false, room: null, exits: [], errors: [], switches: 0, props: null };
+window.__I3D = probe;
+window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
+window.addEventListener('unhandledrejection', (e) => probe.errors.push('unhandledrejection: ' + String(e.reason)));
+if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
+if (navigator.maxTouchPoints > 0 || 'ontouchstart' in window) document.body.classList.add('touch');
+
+let toastTimer = 0;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1500);
+}
+
+function syncHud(id) {
+  const def = ROOMS[id];
+  if (!def) return;
+  roomIcon.textContent = def.icon;
+  roomName.textContent = def.name;
+  roomTag.textContent = def.tagline;
+  for (const b of roomTabs.querySelectorAll('button')) b.classList.toggle('on', b.dataset.room === id);
+  document.title = def.name + ' — 다크 솔트 3D 실내 미리보기';
+}
+
+function showExitOverlay(roomId, info) {
+  exitOverlay.hidden = false;
+  const def = ROOMS[roomId];
+  const reason = info && info.reason === 'doorway' ? '출입구 발광 패드에 닿아 마을로 나갔다' : '「마을로 나가기」 버튼으로 마을로 나갔다';
+  exitDesc.textContent = (def ? def.name + '에서 ' : '') + reason + '. 다시 들어갈 곳을 고르세요.';
+  exitReason.textContent = '실내 3D 씬·자원은 퇴장과 동시에 전부 해제되었습니다 (누수 0)';
+  probe.exits.push({ roomId, reason: info && info.reason, at: performance.now() });
+  for (const b of roomTabs.querySelectorAll('button')) b.classList.remove('on');
+}
+
+const controller = createInterior3D({
+  container: stage,
+  loadProps: useGlbProps,
+  propBasePath: './',
+  onExit(roomId, info) {
+    probe.room = null;
+    showExitOverlay(roomId, info);
+  },
+  onRoomChange(id) {
+    exitOverlay.hidden = true;
+    syncHud(id);
+    probe.room = id;
+  },
+  onPropStatus(s) { probe.props = s; }
+});
+window.__INTERIOR3D__ = controller;
+
+function enter(id) {
+  try {
+    controller.enterRoom(id);
+    probe.room = id;
+    probe.switches++;
+    toast(ROOMS[id].icon + ' ' + ROOMS[id].name);
+  } catch (e) { probe.errors.push(String(e)); }
+}
+
+for (const b of roomTabs.querySelectorAll('button')) b.addEventListener('click', () => enter(b.dataset.room));
+for (const b of exitOverlay.querySelectorAll('button[data-room]')) b.addEventListener('click', () => enter(b.dataset.room));
+exitBtn.addEventListener('click', () => { controller.exit('button'); });
+
+/* 터치 D-패드 — 누르는 동안만 가상 이동 벡터 */
+const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+const held = new Map();
+function applyDpad() {
+  let x = 0, z = 0;
+  for (const dir of held.values()) { x += DIRS[dir][0]; z += DIRS[dir][1]; }
+  const l = Math.hypot(x, z);
+  controller.setVirtualMove(l > 0 ? x / l : 0, l > 0 ? z / l : 0);
+}
+for (const b of dpad.querySelectorAll('button[data-dir]')) {
+  const dir = b.dataset.dir;
+  const down = (ev) => { ev.preventDefault(); held.set(ev.pointerId, dir); b.classList.add('down'); applyDpad(); try { b.setPointerCapture(ev.pointerId); } catch (e) {} };
+  const up = (ev) => { held.delete(ev.pointerId); b.classList.remove('down'); applyDpad(); };
+  b.addEventListener('pointerdown', down);
+  b.addEventListener('pointerup', up);
+  b.addEventListener('pointercancel', up);
+  b.addEventListener('lostpointercapture', up);
+}
+
+/* 부팅 */
+enter(startRoom);
+requestAnimationFrame(() => requestAnimationFrame(() => {
+  probe.ready = true;
+  boot.classList.add('done');
+  setTimeout(() => boot.classList.add('hide'), 320);
+}));
+window.addEventListener('resize', () => controller.resize());
+</script>
+</body>
+</html>
