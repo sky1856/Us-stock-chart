@@ -320,6 +320,9 @@ function setBanner(alpha, text) {
   bannerEl.style.transform = `translate(-50%, ${((1 - alpha) * 14).toFixed(1)}px)`;
 }
 window.__EFsetBanner = setBanner;
+/* QA·캡처용 즉시 시점 지정 — window.__EFview({ target:[x,y,z], theta, phi, dist, fov }) */
+window.__EFview = (v) => controller.setView(v);
+window.__EFglb = () => ({ status: Object.assign({}, controller.context.glbStatus), done: !!controller.context.glbDone, error: controller.context.glbError || null, bossGlb: !!(controller.context.boss && controller.context.boss.glb), mobs: (controller.context.creatures || []).filter((c) => c.glb).map((c) => c.id + ':' + c.type) });
 
 function choose(id, instant) {
   if (!PRESET_IDS.includes(id)) return;
@@ -485,7 +488,7 @@ window.__EFinfo = () => ({
   preset: probe.preset, frames: probe.frames, errors: probe.errors.slice(0, 6), stats: controller.getStats(),
   state: controller.getState(), bannerAlpha: probe.bannerAlpha, bannerText: probe.bannerText,
   shadowCheck: probe.shadowCheck, bossDefeated: probe.bossDefeated, lastReturn: probe.lastReturn,
-  introResult: probe.introResult
+  introResult: probe.introResult, glb: Object.assign({}, controller.context.glbStatus), glbError: controller.context.glbError || null
 });
 
 /* 부팅 */
