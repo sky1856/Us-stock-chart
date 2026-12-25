@@ -12,7 +12,7 @@ test('Assigns distinct role actions and triggers mage heal when hero is low HP',
   const r = planCompanionActions({
     heroRole: 'warrior',
     heroHpRatio: 0.4,
-    focusTargetId: 'boss_1',
+    focusTargetId: 'boss_1', focusTargetAlive: true,
     companions: [
       { id: 'c_mage', role: 'mage', hp: 100, maxHp: 100 },
       { id: 'c_rogue', role: 'rogue', hp: 100, maxHp: 100 },

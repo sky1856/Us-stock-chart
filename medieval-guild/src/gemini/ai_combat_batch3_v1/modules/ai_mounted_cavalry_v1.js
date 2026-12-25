@@ -57,11 +57,12 @@ export function computeCavalryFormationSlots(input) {
     let offsetX = 0;
     let offsetZ = 0;
     if (formation === 'wedge') {
-      const rank = Math.ceil((Math.sqrt(8 * i + 1) - 1) / 2);
+      const rank = Math.floor((Math.sqrt(8 * i + 1) - 1) / 2);
       const firstInRank = (rank * (rank + 1)) / 2;
       const posInRank = i - firstInRank;
+      const rankSize = Math.min(rank + 1, count - firstInRank);
       offsetZ = -rank * spacing;
-      offsetX = (posInRank - rank / 2) * spacing;
+      offsetX = (posInRank - (rankSize - 1) / 2) * spacing;
     } else if (formation === 'line') {
       offsetX = (i - (count - 1) / 2) * spacing;
       offsetZ = 0;
@@ -117,6 +118,7 @@ export function evaluateMountedAction(input) {
       damageMultiplier,
       knockbackForce: Number((speed * 0.85).toFixed(2)),
       nextCooldownSec: CHARGE_COOLDOWN_SEC,
+      stunSec: 0.8, // 승인된 짧은 기절 계약 (호스트 적용)
     });
   }
   if (dist < 3.0) {
@@ -125,6 +127,7 @@ export function evaluateMountedAction(input) {
       action: 'MOUNTED_SLASH',
       damageMultiplier: 1.2,
       knockbackForce: 2.0,
+      stunSec: 0,
       nextCooldownSec: cd,
     });
   }
@@ -133,6 +136,7 @@ export function evaluateMountedAction(input) {
     action: 'APPROACH',
     damageMultiplier: 0,
     knockbackForce: 0,
+    stunSec: 0,
     nextCooldownSec: cd,
   });
 }

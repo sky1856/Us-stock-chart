@@ -104,18 +104,39 @@ export function createFieldBossState(bossId, seed = 4101) {
       fsm: 'Idle',
       stateTimer: 0,
       signatureReady: true,
+      telegraphPattern: null,
       seed,
       tickCount: 0,
     },
   });
 }
 
+function snapshotFieldState(state) {
+  const keys = ['bossId','nameKo','archetype','hp','maxHp','enraged','fsm','stateTimer','signatureReady','telegraphPattern','seed','tickCount'];
+  const out = {};
+  for (const k of keys) { const r = readOwnValue(state, k); if (!r.ok || !r.exists) return null; out[k] = r.value; }
+  const spec = getFieldBossSpec(out.bossId);
+  if (!spec || out.nameKo !== spec.nameKo || out.archetype !== spec.archetype || out.maxHp !== spec.maxHp) return null;
+  if (typeof out.hp !== 'number' || !Number.isFinite(out.hp) || out.hp < 0 || out.hp > spec.maxHp) return null;
+  if (typeof out.enraged !== 'boolean' || typeof out.signatureReady !== 'boolean') return null;
+  if (!['Idle','Chase','Telegraph','Attack','Recover','Dead'].includes(out.fsm)) return null;
+  if (typeof out.stateTimer !== 'number' || !Number.isFinite(out.stateTimer) || out.stateTimer < 0) return null;
+  if (!Number.isInteger(out.seed) || out.seed < 0 || out.seed > 0xffffffff) return null;
+  if (!Number.isInteger(out.tickCount) || out.tickCount < 0) return null;
+  if (['Telegraph','Attack'].includes(out.fsm) && out.telegraphPattern !== 'basic' && out.telegraphPattern !== spec.signaturePattern) return null;
+  if (!['Telegraph','Attack'].includes(out.fsm) && out.telegraphPattern !== null) return null;
+  if (out.fsm === 'Dead' && out.hp !== 0) return null;
+  return { spec, state: out };
+}
+
 export function stepFieldBoss(state, input) {
   if (!state || typeof state !== 'object' || !input || typeof input !== 'object') {
     return deepFreeze({ ok: false, reason: 'INVALID_INPUT' });
   }
-  const spec = getFieldBossSpec(state.bossId);
-  if (!spec) return deepFreeze({ ok: false, reason: 'UNKNOWN_FIELD_BOSS_ID' });
+  const snap = snapshotFieldState(state);
+  if (!snap) return deepFreeze({ ok: false, reason: 'INVALID_STATE' });
+  state = snap.state;
+  const spec = snap.spec;
 
   const rDt = readOwnValue(input, 'dt');
   const rDmg = readOwnValue(input, 'damageTaken');
@@ -150,16 +171,17 @@ export function stepFieldBoss(state, input) {
   let fsm = state.fsm;
   let timer = state.stateTimer + rDt.value;
   let signatureReady = state.signatureReady;
+  let telegraphPattern = state.telegraphPattern;
 
   if (hp <= 0) {
-    fsm = 'Dead';
+    fsm = 'Dead'; telegraphPattern = null;
     events.push(`FIELD_BOSS_DEFEATED:${spec.bossId}`);
   } else if (homeDist > spec.leashRange) {
     fsm = 'Idle';
     hp = spec.maxHp;
     enraged = false;
     timer = 0;
-    signatureReady = true;
+    signatureReady = true; telegraphPattern = null;
     events.push('LEASH_RESET');
   } else {
     if (!enraged && hp / spec.maxHp <= spec.enrageRatio) {
@@ -175,24 +197,25 @@ export function stepFieldBoss(state, input) {
     } else if (fsm === 'Chase' && dist <= 5.5) {
       fsm = 'Telegraph';
       timer = 0;
+      telegraphPattern = signatureReady ? spec.signaturePattern : 'basic';
       events.push(signatureReady ? `TELEGRAPH_SIG:${spec.signaturePattern}` : 'TELEGRAPH_BASIC');
     } else if (fsm === 'Telegraph' && timer >= telegraph) {
       fsm = 'Attack';
       timer = 0;
-      if (signatureReady) {
+      if (telegraphPattern === spec.signaturePattern) {
         events.push(`EXECUTE_SIG:${spec.signaturePattern}`);
         signatureReady = false;
       } else {
         events.push('EXECUTE_BASIC');
       }
     } else if (fsm === 'Attack' && timer >= 0.35) {
-      fsm = 'Recover';
+      fsm = 'Recover'; telegraphPattern = null;
       timer = 0;
       events.push('RECOVER');
     } else if (fsm === 'Recover' && timer >= spec.recoverSec) {
       fsm = dist <= 5.5 ? 'Telegraph' : 'Chase';
       timer = 0;
-      if (fsm === 'Telegraph') events.push('TELEGRAPH_BASIC');
+      if (fsm === 'Telegraph') { telegraphPattern = 'basic'; events.push('TELEGRAPH_BASIC'); }
     }
   }
 
@@ -208,7 +231,10 @@ export function stepFieldBoss(state, input) {
       fsm,
       stateTimer: Number(timer.toFixed(4)),
       signatureReady,
+      telegraphPattern,
       tickCount: state.tickCount + 1,
     },
   });
 }
+
+export const CANONICAL = deepFreeze({ fieldBossIds: FIELD_BOSS_IDS, dropTableRef: '#755' });

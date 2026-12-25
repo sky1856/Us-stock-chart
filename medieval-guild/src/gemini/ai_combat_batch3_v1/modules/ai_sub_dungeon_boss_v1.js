@@ -16,7 +16,7 @@ export const DUNGEON_BOSSES = Object.freeze({
   }),
   hidden_vein: Object.freeze({
     dungeonId: 'hidden_vein',
-    dungeonNameKo: '숨겨진 광맥',
+    dungeonNameKo: '숨겨진 광맥 굴',
     bossId: 'vein_colossus',
     bossNameKo: '광맥의 거신',
     maxHp: 4100,
@@ -92,6 +92,26 @@ export function createSubDungeonBossState(dungeonId, seed = 3101) {
   });
 }
 
+function snapshotBossState(state) {
+  const keys = ['dungeonId','bossId','bossNameKo','hp','maxHp','phase','fsm','activePattern','patternCursor','stateTimer','seed','tickCount'];
+  const out = {};
+  for (const k of keys) { const r = readOwnValue(state, k); if (!r.ok || !r.exists) return null; out[k] = r.value; }
+  const spec = BOSS_REGISTRY[out.dungeonId];
+  if (!spec || out.bossId !== spec.bossId || out.bossNameKo !== spec.bossNameKo) return null;
+  if (out.maxHp !== spec.maxHp || typeof out.hp !== 'number' || !Number.isFinite(out.hp) || out.hp < 0 || out.hp > spec.maxHp) return null;
+  if (out.phase !== 1 && out.phase !== 2) return null;
+  if (!['Idle','PhaseTransition','Telegraph','Execute','Recover','Dead'].includes(out.fsm)) return null;
+  if (!Number.isInteger(out.patternCursor) || out.patternCursor < 0) return null;
+  if (typeof out.stateTimer !== 'number' || !Number.isFinite(out.stateTimer) || out.stateTimer < 0) return null;
+  if (!Number.isInteger(out.seed) || out.seed < 0 || out.seed > 0xffffffff) return null;
+  if (!Number.isInteger(out.tickCount) || out.tickCount < 0) return null;
+  const cycle = out.phase === 2 ? spec.patterns.phase2 : spec.patterns.phase1;
+  if (['Telegraph','Execute','Recover'].includes(out.fsm) && !cycle.includes(out.activePattern)) return null;
+  if (['Idle','PhaseTransition','Dead'].includes(out.fsm) && out.activePattern !== null) return null;
+  if (out.fsm === 'Dead' && out.hp !== 0) return null;
+  return { spec, state: out };
+}
+
 export function stepSubDungeonBoss(state, input) {
   if (!state || typeof state !== 'object' || !input || typeof input !== 'object') {
     return deepFreeze({ ok: false, reason: 'INVALID_INPUT' });
@@ -109,8 +129,10 @@ export function stepSubDungeonBoss(state, input) {
   if (typeof dmg !== 'number' || !Number.isFinite(dmg) || dmg < 0) {
     return deepFreeze({ ok: false, reason: 'INVALID_DAMAGE' });
   }
-  const spec = BOSS_REGISTRY[state.dungeonId];
-  if (!spec) return deepFreeze({ ok: false, reason: 'UNKNOWN_DUNGEON_ID' });
+  const snap = snapshotBossState(state);
+  if (!snap) return deepFreeze({ ok: false, reason: 'INVALID_STATE' });
+  state = snap.state;
+  const spec = snap.spec;
 
   if (state.fsm === 'Dead') {
     return deepFreeze({ ok: true, events: [], state: { ...state, tickCount: state.tickCount + 1 } });
@@ -193,3 +215,5 @@ export function stepSubDungeonBoss(state, input) {
     },
   });
 }
+
+export const CANONICAL = deepFreeze({ dungeonIds: ['forgotten_crypt','hidden_vein'], dungeonNamesKo: ['잊혀진 지하 묘지','숨겨진 광맥 굴'], dropTableRef: '#755', companionRef: '#724' });

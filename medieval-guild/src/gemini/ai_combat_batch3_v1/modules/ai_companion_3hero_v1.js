@@ -41,6 +41,7 @@ function snapshotParty(raw) {
     return { ok: false, reason: len === 0 ? 'EMPTY_COMPANIONS' : 'COMPANION_CAP_EXCEEDED' };
   }
   const seen = Object.create(null);
+  const seenIds = Object.create(null);
   const items = [];
   for (let i = 0; i < len; i += 1) {
     let desc;
@@ -65,6 +66,8 @@ function snapshotParty(raw) {
     if (typeof rRole.value !== 'string' || CLASS_ORDER.indexOf(rRole.value) === -1) {
       return { ok: false, reason: 'INVALID_ROLE' };
     }
+    if (seenIds[rId.value]) return { ok: false, reason: 'DUPLICATE_COMPANION_ID' };
+    seenIds[rId.value] = true;
     if (seen[rRole.value]) return { ok: false, reason: 'DUPLICATE_COMPANION_ROLE' };
     seen[rRole.value] = true;
     if (typeof rHp.value !== 'number' || !Number.isFinite(rHp.value) || rHp.value < 0) {
@@ -108,7 +111,13 @@ export function planCompanionActions(input) {
     return deepFreeze({ ok: false, reason: 'DUPLICATE_HERO_ROLE' });
   }
 
-  const focusTargetId = typeof rTargetId.value === 'string' && rTargetId.value ? rTargetId.value : null;
+  if (rTargetId.exists && (typeof rTargetId.value !== 'string' || !rTargetId.value)) return deepFreeze({ ok: false, reason: 'INVALID_FOCUS_TARGET' });
+  const focusTargetId = rTargetId.exists ? rTargetId.value : null;
+  // 살아있는 적 타깃 증명: focus는 동료/영웅 자신이 아니어야 하고, 호스트가 focusTargetAlive=true로 증명해야 한다.
+  const rAlive = readOwnValue(input, 'focusTargetAlive');
+  if (!rAlive.ok) return deepFreeze({ ok: false, reason: 'ACCESSOR_OR_PROXY_FORBIDDEN' });
+  if (focusTargetId && (focusTargetId === 'hero' || snap.items.some((c) => c.id === focusTargetId))) return deepFreeze({ ok: false, reason: 'SELF_TARGET_FORBIDDEN' });
+  if (focusTargetId && rAlive.value !== true) return deepFreeze({ ok: false, reason: 'FOCUS_TARGET_NOT_PROVEN_ALIVE' });
   const actions = [];
 
   for (let i = 0; i < snap.items.length; i += 1) {
@@ -121,7 +130,7 @@ export function planCompanionActions(input) {
       actions.push({ companionId: c.id, role: c.role, action: 'RETREAT', targetId: null, aggroWeight: 0.2 });
       continue;
     }
-    if (c.role === 'mage' && heroHpRatio <= HEAL_TRIGGER_RATIO) {
+    if (c.role === 'mage' && heroHpRatio > 0 && heroHpRatio <= HEAL_TRIGGER_RATIO) {
       actions.push({ companionId: c.id, role: c.role, action: 'HEAL_HERO', targetId: 'hero', aggroWeight: 0.6 });
       continue;
     }
@@ -169,3 +178,5 @@ export function planCompanionActions(input) {
     actions,
   });
 }
+
+export const CANONICAL = deepFreeze({ classOrder: CLASS_ORDER, partyRef: '#724', actionMap: { TAUNT_ENGAGE:'ENGAGE', FLANK_STRIKE:'FLANK', HEAL_HERO:'HEAL', RETREAT:'RETREAT', DOWN:'DOWN' } });
