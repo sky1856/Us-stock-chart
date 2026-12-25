@@ -1,4 +1,4 @@
-// cinema_integration_qa_v1.js — 다크뮤즈 시네마 통합 QA 하니스 v1.1.0
+// cinema_integration_qa_v1.js — 다크뮤즈 시네마 통합 QA 하니스 v1.2.0
 //
 // 목적: 실제 어댑터(cinema_host_adapter_v1 / cinema_asset_runtime_v1)를
 // 동적 import로 불러 실제 API 그대로 계약 시나리오를 가상 시간으로 검증한다.
@@ -7,7 +7,7 @@
 // unverified에 남는다. mock 통과를 실제 통합 검증으로 주장하지 않는다
 // (verified:false, applied:false 고정).
 //
-// 실제 어댑터 API (v1.0.0, 이 하니스가 맞춘 기준):
+// 실제 어댑터 API (v1.1.0, #759 영상엔진 v4.7.0 exact, 이 하니스가 맞춘 기준):
 //   host:  createCinemaHostAdapter({ media, timers, clock, onEvent,
 //            watchdogIntervalMs, startupTimeoutMs, stallTimeoutMs })
 //          -> { ok:true, adapter } | { ok:false, code }
@@ -25,12 +25,13 @@
 //          숨김 구간은 타임라인에서 제외, media error는 fallback(자막
 //          타임라인 유지) 후 playing으로 복귀, 정지 stallTimeoutMs면
 //          watchdog 1회 후 fallback, settle은 시도당 1회.
-//   asset: createCinemaAssetRuntime({ manifest, loader })
+//   asset: createCinemaAssetRuntime({ manifest, loader, canPlayType })
 //          -> { ok:true, runtime } | { ok:false, code }
 //          runtime = { preload({assetId,fallbackAssetIds}|{selection})
 //                        -> {ok,preloadId,promise,abort},
-//                      abort(preloadId), setManifest(m), getSnapshot() }
-//          load/dispose는 없다. 선택은 selectCinemaAsset, 매니페스트는
+//                      abort(preloadId), setManifest(m), getSnapshot(),
+//                      dispose() }
+//          load는 없다. 선택은 selectCinemaAsset, 매니페스트는
 //          validateCinemaManifest 계약(승인 마스터/21:9 tier 치수)을 따른다.
 //          규칙: 완료된 자산 재-preload는 cache-hit(loader 재호출 없음),
 //          미지 assetId는 fail-closed, abort 뒤 늦은 완료는 캐시에 안 남음.
@@ -45,7 +46,7 @@
 // 검증되지 않는다(unverified 고정).
 
 export const MODULE_ID = 'cinema_integration_qa_v1';
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
 
 function deepFreeze(value) {
   try {
@@ -65,7 +66,7 @@ export const BLOCK_META = deepFreeze({
   imports: ['./cinema_host_adapter_v1.js', './cinema_asset_runtime_v1.js'],
   verification: { module: 'module-qa-only', integration: 'not-verified', device: 'not-verified' },
   hostApi: 'start/skip/cancel/notifyVisibility/getSnapshot/dispose',
-  assetApi: 'preload/abort/setManifest/getSnapshot',
+  assetApi: 'preload/abort/setManifest/getSnapshot/dispose',
 });
 
 export const QA_BUDGETS = deepFreeze({
@@ -978,8 +979,8 @@ async function createAssetDriver(assetFactory, moduleFns = {}, options = {}) {
   };
   let created = null;
   try {
-    // 실제 런타임 옵션은 manifest/loader만 허용한다(그 외 키는 거부).
-    created = await assetFactory({ manifest: QA_MANIFEST, loader });
+    // 실제 런타임은 fallback codec 지원 확인용 canPlayType을 받는다.
+    created = await assetFactory({ manifest: QA_MANIFEST, loader, canPlayType: () => 'probably' });
   } catch { created = null; }
 
   let kind = 'failed';
@@ -1077,7 +1078,6 @@ async function createAssetDriver(assetFactory, moduleFns = {}, options = {}) {
 
     async dispose() {
       if (kind === 'failed') return { ok: false, code: creationCode };
-      if (isReal()) return { ok: false, code: 'no-dispose-api' };
       const fn = pickFn(runtime, ['dispose', 'destroy', 'teardown', 'close']);
       return fn ? call(fn.fn, undefined) : { ok: false, code: 'missing-method' };
     },
@@ -1435,8 +1435,8 @@ export async function runCinemaIntegrationQa(options = {}) {
       'ratio=' + wide.ratio + ' fit=' + (wide.fit ? wide.fit.width + 'x' + wide.fit.height : 'none'));
   }
 
-  // 10) 에셋 런타임: 실제는 select+preload(캐시 dedupe/미지 id 거부/abort),
-  // mock은 load/dispose. 실제 런타임에는 dispose가 없어 abort로 검증한다.
+  // 10) 에셋 런타임: 실제는 select+preload(캐시 dedupe/미지 id 거부/abort/dispose),
+  // mock은 load/dispose.
   {
     const asset = await createAssetDriver(assetFactory, assetModuleFns);
     assetKind = asset.kind;
@@ -1467,7 +1467,7 @@ export async function runCinemaIntegrationQa(options = {}) {
       'unknownCode=' + (unknown.code || 'none') + ' retryOk=' + (retry.ok === true)
       + ' retryStatus=' + (retry.status || 'ok'));
     if (asset.kind === 'real') {
-      // dispose API가 없으므로 진행 중 preload abort + 늦은 완료 무시를 본다.
+      // 진행 중 preload abort + 늦은 완료 무시 + dispose 뒤 거부까지 본다.
       const gated = await createAssetDriver(assetFactory, assetModuleFns, { gated: true });
       const handle = gated.preloadHandle('fatherMobile');
       const abortResult = handle && handle.ok ? gated.abort(handle.preloadId) : { ok: false };
@@ -1476,13 +1476,17 @@ export async function runCinemaIntegrationQa(options = {}) {
       await flushMicrotasks();
       const gatedState = await gated.state();
       const abortAgain = handle && handle.ok ? gated.abort(handle.preloadId) : { ok: false };
+      const disposeResult = await gated.dispose();
+      const afterDispose = gated.preloadHandle('fatherMobile');
       check('asset-teardown-rejects-load', abortResult.ok === true
         && aborted.ok === false && aborted.status === 'aborted'
         && gatedState && gatedState.cacheEntries === 0
-        && abortAgain.ok === false,
-        'via=abort status=' + aborted.status
+        && abortAgain.ok === false
+        && disposeResult.ok === true && afterDispose.ok === false,
+        'via=abort+dispose status=' + aborted.status
         + ' cacheEntries=' + (gatedState ? gatedState.cacheEntries : 'none')
-        + ' abortAgainCode=' + (abortAgain.code || 'none') + ' (dispose API 없음)');
+        + ' abortAgainCode=' + (abortAgain.code || 'none')
+        + ' afterDisposeCode=' + (afterDispose.code || 'none'));
     } else {
       await asset.dispose();
       const afterDispose = await asset.loadLogical('standard21x9');
@@ -1518,8 +1522,8 @@ export async function runCinemaIntegrationQa(options = {}) {
       methods: ['play', 'tick', 'skip', 'handleVisibility', 'dispatch', 'getState', 'serialize', 'restore', 'dispose'],
       tick: true, dispatch: true, serialize: true, restore: true };
   const assetApi = assetKind === 'real'
-    ? { kind: 'real', methods: ['preload', 'abort', 'setManifest', 'getSnapshot'],
-      load: false, dispose: false }
+    ? { kind: 'real', methods: ['preload', 'abort', 'setManifest', 'getSnapshot', 'dispose'],
+      load: false, dispose: true }
     : { kind: assetKind || 'unknown', methods: ['load', 'getState', 'dispose'],
       load: true, dispose: true };
 
@@ -1541,7 +1545,7 @@ export async function runCinemaIntegrationQa(options = {}) {
     applied: false,
     unverified,
     note: mode === 'real'
-      ? '실제 cinema_host_adapter_v1(start/notifyVisibility/getSnapshot, tick/dispatch/serialize 없음: 재진입은 호스트 저장 기록+media seek)과 cinema_asset_runtime_v1(select/preload/abort, load/dispose 없음) import 경로로 실행. GPU/iPhone 실기기/본편 배선/실제 디코딩은 미검증.'
+      ? '실제 cinema_host_adapter_v1(start/notifyVisibility/getSnapshot, tick/dispatch/serialize 없음: 재진입은 호스트 저장 기록+media seek)과 cinema_asset_runtime_v1(select/preload/abort/dispose, load 없음) import 경로로 실행. GPU/iPhone 실기기/본편 배선/실제 디코딩은 미검증.'
       : '어댑터 부재/주입 시 계약 mock 기준 QA. 실제 어댑터/GPU/iPhone 실기기 검증 아님.',
   });
 }

@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   APPROVED_MASTERS,
+  BLOCK_META,
+  EXPECTED_DEPENDENCIES,
+  validateCinemaFallback,
   verifyDependencyContracts,
   validateCinemaManifest,
   selectTierForDevice,
@@ -10,7 +13,9 @@ import {
   buildCacheKey,
   createCinemaAssetRuntime,
 } from '../modules/cinema_asset_runtime_v1.js';
-import { planEncodeLadder } from '../modules/dark_muse_video_engine_v1.js';
+import {
+  planCachePolicy, planEncodeLadder, planFallback, planPreload,
+} from '../modules/dark_muse_video_engine_v1.js';
 
 let passed = 0;
 let failed = 0;
@@ -86,6 +91,9 @@ await test('approved master constants distinct from template effective durations
   const contract = verifyDependencyContracts();
   assert.equal(contract.ok, true, JSON.stringify(contract.checks));
   assert.equal(contract.verified, false);
+  assert.equal(BLOCK_META.version, '1.1.0');
+  assert.equal(BLOCK_META.deps.includes('dark_muse_video_engine_v1@4.7.0'), true);
+  assert.equal(EXPECTED_DEPENDENCIES.dark_muse_video_engine_v1.version, '4.7.0');
 });
 
 await test('source has no DOM globals / random / fetch', () => {
@@ -104,8 +112,14 @@ await test('valid manifest normalized with cache key, never verified', () => {
   assert.equal(JSON.stringify(result).includes('PASS'), false);
   const father = result.assets[0];
   assert.equal(father.width, 1280);
-  assert.equal(father.cacheKey,
-    `cinema:v1.0.0:father_flashback_mobile_h264:mobile:h264:${'a'.repeat(16)}:5000000`);
+  const exactKey = planCachePolicy({
+    templateId: 'father_flashback', assetId: 'father_flashback_mobile_h264',
+    codec: 'h264', tier: 'mobile', assetHash: 'a'.repeat(64),
+  }).exactCacheKey;
+  assert.equal(father.planExactCacheKey, exactKey);
+  assert.equal(father.cacheKey, `${exactKey}:v1.0.0:5000000`);
+  assert.equal(father.planCacheKey, planCachePolicy({ templateId: 'father_flashback' }).cacheKey);
+  assert.equal(result.releaseReady, false);
   assert.equal(father.cachePath.endsWith(`?v=${'a'.repeat(16)}`), true);
   assert.equal(father.masterDurationSec, 20.02);
   assert.equal(father.templateEffectiveDurationSec, 22);
@@ -268,6 +282,7 @@ await test('preload loaded claim stays unverified; second is cache-hit', async (
   let calls = 0;
   const created = createCinemaAssetRuntime({
     manifest: manifest(),
+    canPlayType: canPlayAll,
     loader: {
       load: async ({ asset: a }) => {
         calls += 1;
@@ -285,6 +300,9 @@ await test('preload loaded claim stays unverified; second is cache-hit', async (
   const firstResult = await first.promise;
   assert.equal(firstResult.status, 'loaded');
   assert.equal(firstResult.claimedSha256Matches, true);
+  assert.equal(firstResult.verification, 'loader-claimed-sha256');
+  assert.equal(firstResult.hashVerified, false);
+  assert.equal(firstResult.releaseReady, false);
   assert.equal(firstResult.verified, false); // 로더 주장은 권위 증빙이 아님
   assert.equal(firstResult.applied, false);
   const second = created.runtime.preload({ selection });
@@ -297,9 +315,10 @@ await test('preload loaded claim stays unverified; second is cache-hit', async (
 await test('preload fallback on bytes mismatch / rejection / bad claim', async () => {
   const created = createCinemaAssetRuntime({
     manifest: manifest(),
+    canPlayType: canPlayAll,
     loader: async ({ asset: a }) => {
       if (a.codec === 'h264') return { bytes: a.bytes - 1 };
-      return { bytes: a.bytes };
+      return { bytes: a.bytes, sha256: a.sha256 };
     },
   });
   const handle = created.runtime.preload({
@@ -313,6 +332,7 @@ await test('preload fallback on bytes mismatch / rejection / bad claim', async (
 
   const failing = createCinemaAssetRuntime({
     manifest: manifest(),
+    canPlayType: canPlayAll,
     loader: async () => { throw new Error('network'); },
   });
   const failedHandle = failing.runtime.preload({
@@ -372,7 +392,7 @@ await test('preload concurrency, queue limit, queued abort, byte budget', async 
   assert.equal(created.runtime.abort(second.preloadId).ok, true);
   assert.equal((await second.promise).status, 'aborted');
   gates[0].gate.resolve({ bytes: gates[0].asset.bytes });
-  assert.equal((await first.promise).status, 'loaded');
+  assert.equal((await first.promise).status, 'loaded-unverified'); // bytes만 주장
   assert.equal(created.runtime.getSnapshot().reservedBytes, 0);
 
   const tiny = createCinemaAssetRuntime({
@@ -406,13 +426,15 @@ await test('setManifest with new hash invalidates cache entry via new key', asyn
   let calls = 0;
   const created = createCinemaAssetRuntime({
     manifest: manifest(),
-    loader: async ({ asset: a }) => { calls += 1; return { bytes: a.bytes }; },
+    loader: async ({ asset: a }) => { calls += 1; return { bytes: a.bytes, sha256: a.sha256 }; },
   });
   const first = created.runtime.preload({ assetId: 'father_flashback_mobile_h264' });
   assert.equal((await first.promise).status, 'loaded');
   const next = manifest();
   next.assets[0] = asset('father_flashback', 'mobile', 'h264', { sha256: '9'.repeat(64) });
-  assert.equal(created.runtime.setManifest(next).ok, true);
+  const replaced = created.runtime.setManifest(next);
+  assert.equal(replaced.ok, true);
+  assert.equal(replaced.cachePruned, 1); // 옛 해시 캐시 즉시 제거
   const second = created.runtime.preload({ assetId: 'father_flashback_mobile_h264' });
   assert.equal((await second.promise).status, 'loaded'); // 새 해시라 캐시 미스
   assert.equal(calls, 2);
@@ -421,9 +443,10 @@ await test('setManifest with new hash invalidates cache entry via new key', asyn
 await test('loader then() throwing falls back instead of leaking job', async () => {
   const created = createCinemaAssetRuntime({
     manifest: manifest(),
+    canPlayType: canPlayAll,
     loader: ({ asset: a }) => (a.codec === 'h264'
       ? { then() { throw new Error('then boom'); } }
-      : Promise.resolve({ bytes: a.bytes })),
+      : Promise.resolve({ bytes: a.bytes, sha256: a.sha256 })),
   });
   const handle = created.runtime.preload({
     assetId: 'father_flashback_mobile_h264',
@@ -433,6 +456,311 @@ await test('loader then() throwing falls back instead of leaking job', async () 
   assert.equal(result.status, 'fallback-loaded');
   assert.equal(created.runtime.getSnapshot().activeCount, 0);
   assert.equal(created.runtime.getSnapshot().reservedBytes, 0);
+});
+
+await test('regression: cross-template/tier/codec fallback rejected before loader', async () => {
+  let calls = 0;
+  const created = createCinemaAssetRuntime({
+    manifest: manifest(),
+    canPlayType: canPlayAll,
+    loader: async ({ asset: a }) => { calls += 1; return { bytes: a.bytes, sha256: a.sha256 }; },
+  });
+  const cross = created.runtime.preload({
+    assetId: 'father_flashback_mobile_h264',
+    fallbackAssetIds: ['goddess_descent_mobile_h264'],
+  });
+  assert.equal(cross.ok, false);
+  assert.equal(cross.code, 'fallback-template-mismatch');
+  assert.equal(calls, 0);
+  assert.equal(validateCinemaFallback({
+    manifest: manifest(),
+    primaryAssetId: 'father_flashback_mobile_h264',
+    fallbackAssetId: 'goddess_descent_mobile_h264',
+    canPlayType: canPlayAll,
+  }).code, 'fallback-template-mismatch');
+  assert.equal(created.runtime.preload({
+    assetId: 'father_flashback_mobile_h264',
+    fallbackAssetIds: ['father_flashback_standard_h264'],
+  }).code, 'fallback-tier-not-allowed');
+  assert.equal(calls, 0);
+
+  const h264Only = createCinemaAssetRuntime({
+    manifest: manifest(),
+    canPlayType: (mime) => (mime.includes('avc1') ? 'probably' : ''),
+    loader: async ({ asset: a }) => ({ bytes: a.bytes, sha256: a.sha256 }),
+  });
+  assert.equal(h264Only.runtime.preload({
+    assetId: 'father_flashback_mobile_h264',
+    fallbackAssetIds: ['father_flashback_mobile_vp9'],
+  }).code, 'fallback-codec-unsupported');
+
+  const noCodecCheck = createCinemaAssetRuntime({
+    manifest: manifest(),
+    loader: async ({ asset: a }) => ({ bytes: a.bytes, sha256: a.sha256 }),
+  });
+  assert.equal(noCodecCheck.runtime.preload({
+    assetId: 'father_flashback_mobile_h264',
+    fallbackAssetIds: ['father_flashback_mobile_vp9'],
+  }).code, 'fallback-codec-unverified');
+});
+
+await test('regression: same asset parallel preload coalesces, cancel isolated', async () => {
+  const gate = deferred();
+  let calls = 0;
+  let abortCalls = 0;
+  const created = createCinemaAssetRuntime({
+    manifest: manifest(),
+    canPlayType: canPlayAll,
+    loader: ({ asset: a }) => {
+      calls += 1;
+      return {
+        promise: gate.promise.then(() => ({ bytes: a.bytes, sha256: a.sha256 })),
+        abort: () => { abortCalls += 1; },
+      };
+    },
+  });
+  const first = created.runtime.preload({ assetId: 'father_flashback_mobile_h264' });
+  const second = created.runtime.preload({ assetId: 'father_flashback_mobile_h264' });
+  assert.equal(first.ok, true);
+  assert.equal(second.ok, true);
+  assert.equal(calls, 1); // 즉시 병렬 두 요청, loader 1회
+  assert.equal(created.runtime.getSnapshot().inflightCount, 1);
+  assert.equal(created.runtime.getSnapshot().coalescedCount, 1);
+  assert.equal(first.abort().ok, true);
+  assert.equal((await first.promise).status, 'aborted');
+  assert.equal(abortCalls, 0); // 다른 대기자가 있어 실제 로드 유지
+  gate.resolve();
+  const secondResult = await second.promise;
+  assert.equal(secondResult.status, 'loaded');
+  assert.equal(secondResult.coalesced, true);
+  assert.equal(calls, 1);
+  const third = created.runtime.preload({ assetId: 'father_flashback_mobile_h264' });
+  assert.equal((await third.promise).status, 'cache-hit');
+  assert.equal(calls, 1);
+});
+
+await test('regression: bytes-only claim is loaded-unverified and not cached', async () => {
+  let calls = 0;
+  const created = createCinemaAssetRuntime({
+    manifest: manifest(),
+    loader: async ({ asset: a }) => {
+      calls += 1;
+      return calls === 1 ? { bytes: a.bytes } : { bytes: a.bytes, sha256: a.sha256 };
+    },
+  });
+  const first = await created.runtime.preload({
+    assetId: 'father_flashback_mobile_h264',
+  }).promise;
+  assert.equal(first.status, 'loaded-unverified');
+  assert.equal(first.claimedSha256Matches, null);
+  assert.equal(first.verification, 'bytes-only-unverified');
+  assert.equal(first.hashVerified, false);
+  assert.equal(first.releaseReady, false);
+  assert.equal(first.cached, false);
+  assert.equal(created.runtime.getSnapshot().cacheEntries, 0);
+  const second = await created.runtime.preload({
+    assetId: 'father_flashback_mobile_h264',
+  }).promise;
+  assert.equal(second.status, 'loaded');
+  assert.equal(second.cached, true);
+  assert.equal(calls, 2);
+  const third = await created.runtime.preload({
+    assetId: 'father_flashback_mobile_h264',
+  }).promise;
+  assert.equal(third.status, 'cache-hit');
+  assert.equal(third.releaseReady, false);
+  assert.equal(calls, 2);
+});
+
+await test('regression: loader timeout falls back, late result ignored', async () => {
+  const timers = new Map();
+  let nextId = 1;
+  const fakeTimers = {
+    setTimeout: (cb, ms) => {
+      const id = nextId++;
+      timers.set(id, { cb, ms });
+      return id;
+    },
+    clearTimeout: (id) => { timers.delete(id); },
+  };
+  const gate = deferred();
+  let abortCalls = 0;
+  const created = createCinemaAssetRuntime({
+    manifest: manifest(),
+    canPlayType: canPlayAll,
+    timers: fakeTimers,
+    loadTimeoutMs: 1000,
+    loader: ({ asset: a }) => (a.codec === 'h264'
+      ? { promise: gate.promise, abort: () => { abortCalls += 1; } }
+      : Promise.resolve({ bytes: a.bytes, sha256: a.sha256 })),
+  });
+  const handle = created.runtime.preload({
+    assetId: 'father_flashback_mobile_h264',
+    fallbackAssetIds: ['father_flashback_mobile_vp9'],
+  });
+  assert.equal(timers.size, 1);
+  const [timer] = [...timers.values()];
+  timers.clear();
+  timer.cb(); // 무응답 타임아웃
+  const result = await handle.promise;
+  assert.equal(result.status, 'fallback-loaded');
+  assert.equal(result.assetId, 'father_flashback_mobile_vp9');
+  assert.equal(result.attempts, 2);
+  assert.equal(abortCalls, 1);
+  gate.resolve({ bytes: 5_000_000, sha256: 'a'.repeat(64) });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(created.runtime.getSnapshot().cacheEntries, 1); // vp9만, 늦은 h264 무시
+  assert.equal(created.runtime.getSnapshot().inflightCount, 0);
+});
+
+await test('regression: runtime dispose aborts all and rejects later work', async () => {
+  const gates = [];
+  let abortCalls = 0;
+  const created = createCinemaAssetRuntime({
+    manifest: manifest(),
+    canPlayType: canPlayAll,
+    loader: () => {
+      const gate = deferred();
+      gates.push(gate);
+      return { promise: gate.promise, abort: () => { abortCalls += 1; } };
+    },
+  });
+  const first = created.runtime.preload({ assetId: 'father_flashback_mobile_h264' });
+  const second = created.runtime.preload({ assetId: 'goddess_descent_mobile_h264' });
+  const disposed = created.runtime.dispose();
+  assert.equal(disposed.ok, true);
+  assert.equal(disposed.abortedCount, 2);
+  assert.equal(abortCalls, 2);
+  assert.equal((await first.promise).code, 'runtime-disposed');
+  assert.equal((await second.promise).code, 'runtime-disposed');
+  const snapshot = created.runtime.getSnapshot();
+  assert.equal(snapshot.disposed, true);
+  assert.equal(snapshot.inflightCount, 0);
+  assert.equal(snapshot.cacheEntries, 0);
+  assert.equal(snapshot.reservedBytes, 0);
+  assert.equal(created.runtime.preload({ assetId: 'father_flashback_mobile_h264' }).code, 'disposed');
+  assert.equal(created.runtime.setManifest(manifest()).code, 'disposed');
+  assert.equal(created.runtime.dispose().alreadyDisposed, true);
+  for (const gate of gates) gate.resolve({ bytes: 1 });
+});
+
+await test('regression: manifest replacement isolates late inflight result', async () => {
+  const gate = deferred();
+  let calls = 0;
+  const created = createCinemaAssetRuntime({
+    manifest: manifest(),
+    loader: ({ asset: a }) => {
+      calls += 1;
+      if (calls === 1) {
+        return gate.promise.then(() => ({ bytes: a.bytes, sha256: a.sha256 }));
+      }
+      return Promise.resolve({ bytes: a.bytes, sha256: a.sha256 });
+    },
+  });
+  const first = created.runtime.preload({ assetId: 'father_flashback_mobile_h264' });
+  const next = manifest();
+  next.assets[0] = asset('father_flashback', 'mobile', 'h264', { sha256: '9'.repeat(64) });
+  assert.equal(created.runtime.setManifest(next).ok, true);
+  gate.resolve();
+  const firstResult = await first.promise;
+  assert.equal(firstResult.status, 'loaded');
+  assert.equal(firstResult.staleManifest, true);
+  assert.equal(firstResult.cached, false); // 옛 결과가 새 캐시 오염 금지
+  assert.equal(created.runtime.getSnapshot().cacheEntries, 0);
+  const second = await created.runtime.preload({
+    assetId: 'father_flashback_mobile_h264',
+  }).promise;
+  assert.equal(second.status, 'loaded');
+  assert.equal(second.staleManifest, false);
+  assert.equal(calls, 2);
+  assert.equal(created.runtime.getSnapshot().cacheEntries, 1);
+});
+
+await test('regression: planCachePolicy/planFallback/planPreload single contract', () => {
+  const built = buildCacheKey({
+    manifestVersion: '1.0.0', asset: asset('father_flashback', 'mobile', 'h264'),
+  });
+  assert.equal(built.planCacheKey, planCachePolicy({ templateId: 'father_flashback' }).cacheKey);
+  // #759 v4.7.0 보완본 exactCacheKey(asset/codec/tier/hash 전부 있을 때만)를 정본으로 쓴다.
+  const exactKey = planCachePolicy({
+    templateId: 'father_flashback', assetId: 'father_flashback_mobile_h264',
+    codec: 'h264', tier: 'mobile', assetHash: 'a'.repeat(64),
+  }).exactCacheKey;
+  assert.equal(built.planExactCacheKey, exactKey);
+  assert.equal(built.cacheKey, `${exactKey}:v1.0.0:5000000`);
+  assert.equal(built.cachePolicy.strategy, 'cache-first-versioned');
+  assert.equal(built.videoEngineVersion, '4.7.0');
+  assert.equal(built.releaseReady, false);
+  const contract = verifyDependencyContracts();
+  assert.equal(contract.checks.some((c) => c.name
+    === 'asset-manifest-structure-not-verification' && c.ok), true);
+  const selection = selectCinemaAsset({
+    manifest: manifest(), templateId: 'father_flashback',
+    device: mobileDevice, canPlayType: canPlayAll,
+  });
+  assert.deepEqual(selection.fallbackPlan.show,
+    planFallback({ templateId: 'father_flashback', errorKind: 'decode' }).show);
+  assert.equal(selection.fallbackPlan.marksSeen, false);
+  assert.equal(selection.preloadPlan.preload,
+    planPreload({ templateId: 'father_flashback', network: 'wifi' }).preload);
+  const created = createCinemaAssetRuntime({
+    manifest: manifest(),
+    canPlayType: canPlayAll,
+    network: '4g',
+    loader: async ({ asset: a }) => ({ bytes: a.bytes, sha256: a.sha256 }),
+  });
+  assert.equal(created.runtime.getSnapshot().preloadPolicies.father_flashback.preload,
+    'metadata-only');
+  const offline = createCinemaAssetRuntime({
+    manifest: manifest(),
+    network: 'offline',
+    loader: async ({ asset: a }) => ({ bytes: a.bytes, sha256: a.sha256 }),
+  });
+  const rejected = offline.runtime.preload({ assetId: 'father_flashback_mobile_h264' });
+  assert.equal(rejected.code, 'preload-not-allowed-on-network');
+  assert.equal(rejected.preloadPlan.preload, 'poster-plus-text');
+});
+
+await test('regression: loader abort failure exposed in result and snapshot', async () => {
+  const gate = deferred();
+  const created = createCinemaAssetRuntime({
+    manifest: manifest(),
+    loader: () => ({
+      promise: gate.promise,
+      abort: () => { throw new Error('abort boom'); },
+    }),
+  });
+  const handle = created.runtime.preload({ assetId: 'father_flashback_mobile_h264' });
+  const abortResult = handle.abort();
+  assert.equal(abortResult.ok, false);
+  assert.equal(abortResult.code, 'cleanup-failed');
+  assert.deepEqual(abortResult.cleanupErrors,
+    ['loader-abort-failed:father_flashback_mobile_h264']);
+  const result = await handle.promise;
+  assert.equal(result.status, 'aborted');
+  assert.deepEqual(result.cleanupErrors, abortResult.cleanupErrors);
+  assert.deepEqual(created.runtime.getSnapshot().cleanupErrors, abortResult.cleanupErrors);
+  gate.resolve({ bytes: 5_000_000 });
+});
+
+await test('regression: primary codec unsupported skips loader to fallback', async () => {
+  const loadedCodecs = [];
+  const created = createCinemaAssetRuntime({
+    manifest: manifest(),
+    canPlayType: (mime) => (mime.includes('vp9') ? 'probably' : ''),
+    loader: async ({ asset: a }) => {
+      loadedCodecs.push(a.codec);
+      return { bytes: a.bytes, sha256: a.sha256 };
+    },
+  });
+  const result = await created.runtime.preload({
+    assetId: 'father_flashback_mobile_h264',
+    fallbackAssetIds: ['father_flashback_mobile_vp9'],
+  }).promise;
+  assert.equal(result.status, 'fallback-loaded');
+  assert.deepEqual(loadedCodecs, ['vp9']);
+  assert.equal(result.attempts, 2);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

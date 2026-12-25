@@ -99,10 +99,11 @@ if (report.adapterProbe && report.adapterProbe.host.present
     && report.hostApi.methods.includes('notifyVisibility')
     && report.hostApi.methods.includes('getSnapshot'), 'real host API surface');
   eq(report.assetApi.kind, 'real');
-  eq(report.assetApi.dispose, false, 'real asset runtime has no dispose');
+  eq(report.assetApi.dispose, true, 'real asset runtime has dispose');
   eq(report.assetApi.load, false, 'real asset runtime has no load');
   ok(report.assetApi.methods.includes('preload')
-    && report.assetApi.methods.includes('abort'), 'real asset API surface');
+    && report.assetApi.methods.includes('abort')
+    && report.assetApi.methods.includes('dispose'), 'real asset API surface');
 } else {
   eq(report.mode, 'mock-contract', 'adapters absent -> mock-contract');
 }

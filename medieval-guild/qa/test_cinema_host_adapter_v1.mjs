@@ -157,9 +157,10 @@ await test('dependency contract exact versions', () => {
   const contract = verifyDependencyContracts();
   assert.equal(contract.ok, true, JSON.stringify(contract.checks));
   assert.equal(contract.verified, false);
-  assert.equal(BLOCK_META.version, '1.0.0');
+  assert.equal(BLOCK_META.version, '1.1.0');
+  assert.equal(BLOCK_META.deps.includes('dark_muse_video_engine_v1@4.7.0'), true);
   assert.equal(EXPECTED_DEPENDENCIES.cutscene_playback_fsm_v1.version, '1.1.0');
-  assert.equal(EXPECTED_DEPENDENCIES.dark_muse_video_engine_v1.version, '4.4.1');
+  assert.equal(EXPECTED_DEPENDENCIES.dark_muse_video_engine_v1.version, '4.7.0');
   assert.deepEqual([...MEDIA_EVENTS],
     ['play', 'playing', 'timeupdate', 'waiting', 'stalled', 'ended', 'error']);
 });
@@ -321,6 +322,7 @@ await test('waiting/stalled watchdog -> fallback, playing recovers, ended finish
   let snapshot = adapter.getSnapshot();
   assert.equal(snapshot.fsmStatus, 'fallback');
   assert.equal(snapshot.fallbackReason, 'load_timeout');
+  media.paused = false; // 실제 재생 재개 상태
   media.emit('playing'); // 복구
   snapshot = adapter.getSnapshot();
   assert.equal(snapshot.fsmStatus, 'playing');
@@ -478,6 +480,415 @@ await test('async lock acquire rejected promise is swallowed, fail-closed', asyn
   assert.equal(result.code, 'lock-acquire-async:combat');
   assert.equal(media.playCount, 0);
   assert.deepEqual(log, ['acquire:input', 'release:input']);
+});
+
+await test('regression: initial watchdog setTimeout throw settles and next start works', async () => {
+  const time = new FakeTime();
+  const realSet = time.timerApi.setTimeout;
+  let throwTimers = true;
+  time.timerApi.setTimeout = (cb, ms) => {
+    if (throwTimers) throw new Error('timer boom');
+    return realSet(cb, ms);
+  };
+  const { adapter, media, log } = makeAdapter({ time });
+  const started = adapter.start(baseRequest('attempt-timer-throw', { fadeOutMs: 0 }));
+  assert.equal(started.ok, true);
+  const result = await started.promise;
+  assert.equal(result.outcome, 'error');
+  assert.equal(result.code, 'timer-schedule-failed:watchdog');
+  assert.equal(result.cleanupErrors.includes('timer-schedule-failed:watchdog'), true);
+  assert.equal(adapter.getSnapshot().active, false);
+  assert.equal(media.listenerCount(), 0);
+  assert.deepEqual(log.slice(3), ['release:save', 'release:combat', 'release:input']);
+  throwTimers = false;
+  const next = adapter.start(baseRequest('attempt-timer-next', { fadeOutMs: 0 }));
+  assert.equal(next.ok, true);
+  assert.equal(adapter.getSnapshot().active, true);
+  adapter.cancel();
+  assert.equal((await next.promise).outcome, 'cancelled');
+});
+
+await test('regression: watchdog reschedule throw settles once and cleans up', async () => {
+  const time = new FakeTime();
+  const realSet = time.timerApi.setTimeout;
+  let calls = 0;
+  time.timerApi.setTimeout = (cb, ms) => {
+    calls += 1;
+    if (calls === 2) throw new Error('reschedule boom');
+    return realSet(cb, ms);
+  };
+  const { adapter, media, log } = makeAdapter({ time });
+  const started = adapter.start(baseRequest('attempt-watchdog-throw', { fadeOutMs: 0 }));
+  media.emit('playing');
+  time.advance(100); // watchdog tick -> 재예약 throw
+  const result = await started.promise;
+  assert.equal(result.outcome, 'error');
+  assert.equal(result.code, 'timer-schedule-failed:watchdog');
+  assert.equal(adapter.getSnapshot().active, false);
+  assert.equal(media.listenerCount(), 0);
+  assert.deepEqual(log.slice(3), ['release:save', 'release:combat', 'release:input']);
+  const next = adapter.start(baseRequest('attempt-watchdog-next', { fadeOutMs: 0 }));
+  assert.equal(next.ok, true);
+  adapter.cancel();
+  await next.promise;
+});
+
+await test('regression: fade reschedule throw on ended and skip settles error', async () => {
+  const time = new FakeTime();
+  const realSet = time.timerApi.setTimeout;
+  let throwTimers = false;
+  time.timerApi.setTimeout = (cb, ms) => {
+    if (throwTimers) throw new Error('fade timer boom');
+    return realSet(cb, ms);
+  };
+  const { adapter, media } = makeAdapter({ time });
+  const started = adapter.start(baseRequest('attempt-fade-throw', {
+    durationMs: 12000, fadeOutMs: 1500,
+  }));
+  media.emit('playing');
+  media.currentTime = 12;
+  media.ended = true;
+  throwTimers = true;
+  media.emit('ended');
+  const result = await started.promise;
+  assert.equal(result.outcome, 'error');
+  assert.equal(result.code, 'timer-schedule-failed:fade');
+  assert.equal(adapter.getSnapshot().active, false);
+  assert.equal(media.listenerCount(), 0);
+
+  throwTimers = false;
+  media.ended = false;
+  media.currentTime = 0;
+  media.paused = true;
+  const second = adapter.start(baseRequest('attempt-skip-fade-throw', { fadeOutMs: 1000 }));
+  media.emit('playing');
+  throwTimers = true;
+  const skipResult = adapter.skip();
+  assert.equal(skipResult.ok, false);
+  assert.equal(skipResult.code, 'timer-schedule-failed:fade');
+  assert.equal((await second.promise).outcome, 'error');
+  assert.equal(adapter.getSnapshot().active, false);
+  assert.equal(media.listenerCount(), 0);
+});
+
+await test('regression: lock acquire reentrant cancel rolls back late lock', async () => {
+  const log = [];
+  let adapterRef = null;
+  let reenter = true;
+  let releaseThrowOnce = false;
+  const locks = makeLocks(log);
+  const inputAcquire = locks.input.acquire;
+  locks.input.acquire = () => {
+    const acquired = inputAcquire();
+    if (reenter && adapterRef) adapterRef.cancel();
+    return acquired;
+  };
+  const inputRelease = locks.input.release;
+  locks.input.release = () => {
+    if (releaseThrowOnce) {
+      releaseThrowOnce = false;
+      log.push('release:input');
+      throw new Error('late release boom');
+    }
+    return inputRelease();
+  };
+  const { adapter, media } = makeAdapter({ locks, log });
+  adapterRef = adapter;
+  const started = adapter.start(baseRequest('attempt-lock-reenter', { fadeOutMs: 0 }));
+  const result = await started.promise;
+  assert.equal(result.outcome, 'cancelled');
+  assert.deepEqual(log, ['acquire:input', 'release:input']); // combat/save 미획득, 늦은 input 롤백
+  assert.equal(media.listenerCount(), 0);
+  assert.equal(adapter.getSnapshot().active, false);
+  assert.deepEqual(adapter.getSnapshot().lastCleanupErrors, []);
+
+  // 늦은 롤백 release 실패는 취소 promise 뒤 스냅샷에 노출된다.
+  log.length = 0;
+  releaseThrowOnce = true;
+  const second = adapter.start(baseRequest('attempt-lock-reenter-2', { fadeOutMs: 0 }));
+  assert.equal((await second.promise).outcome, 'cancelled');
+  assert.deepEqual(log, ['acquire:input', 'release:input']);
+  assert.deepEqual(adapter.getSnapshot().lastCleanupErrors, ['input:release-threw']);
+  assert.equal(adapter.getSnapshot().cleanupOk, false);
+
+  reenter = false;
+  const third = adapter.start(baseRequest('attempt-lock-next', { fadeOutMs: 0 }));
+  assert.equal(third.ok, true);
+  assert.equal(adapter.getSnapshot().locksHeld.length, 3);
+  adapter.cancel();
+  await third.promise;
+});
+
+await test('regression: listener remove and lock release failures exposed, settle once', async () => {
+  const media = new FakeMedia();
+  const realRemove = media.removeEventListener.bind(media);
+  media.removeEventListener = (type, handler) => {
+    if (type === 'ended') throw new Error('remove boom');
+    return realRemove(type, handler);
+  };
+  const { adapter } = makeAdapter({
+    media, lockBehavior: { releaseThrow: 'combat' },
+  });
+  const started = adapter.start(baseRequest('attempt-cleanup-errors', { fadeOutMs: 0 }));
+  media.emit('playing');
+  const cancelResult = adapter.cancel();
+  assert.equal(cancelResult.ok, false);
+  assert.equal(cancelResult.code, 'cleanup-failed');
+  const result = await started.promise;
+  assert.equal(result.outcome, 'cancelled');
+  assert.equal(result.ok, false);
+  assert.equal(result.cleanupOk, false);
+  assert.equal(result.cleanupErrors.includes('listener-remove-failed:ended'), true);
+  assert.equal(result.cleanupErrors.includes('combat:release-threw'), true);
+  assert.deepEqual(adapter.getSnapshot().lastCleanupErrors, result.cleanupErrors);
+  assert.equal(adapter.cancel().code, 'not-active'); // settle 1회
+});
+
+await test('regression: listener attach partial failure cleans partial listeners', async () => {
+  const media = new FakeMedia();
+  const realAdd = media.addEventListener.bind(media);
+  let failAttach = true;
+  media.addEventListener = (type, handler) => {
+    realAdd(type, handler);
+    if (failAttach && type === 'stalled') throw new Error('attach boom');
+  };
+  const { adapter, log } = makeAdapter({ media });
+  const started = adapter.start(baseRequest('attempt-attach-fail', { fadeOutMs: 0 }));
+  const result = await started.promise;
+  assert.equal(result.outcome, 'error');
+  assert.equal(result.code, 'listener-attach-failed');
+  assert.equal(media.listenerCount(), 0);
+  assert.deepEqual(log.slice(3), ['release:save', 'release:combat', 'release:input']);
+  failAttach = false;
+  const next = adapter.start(baseRequest('attempt-attach-next', { fadeOutMs: 0 }));
+  assert.equal(next.ok, true);
+  adapter.cancel();
+  await next.promise;
+});
+
+await test('regression: spurious ended without actual end does not finish', async () => {
+  const { adapter, media } = makeAdapter();
+  const started = adapter.start(baseRequest('attempt-spurious-ended', {
+    durationMs: 12000, fadeOutMs: 0, assetId: 'father_flashback_mobile_h264',
+  }));
+  media.ended = false;
+  media.currentTime = 0;
+  media.emit('ended');
+  let snapshot = adapter.getSnapshot();
+  assert.equal(snapshot.active, true);
+  assert.equal(snapshot.spuriousEventCount, 1);
+  assert.notEqual(snapshot.positionMs, 12000);
+  media.emit('playing');
+  media.ended = true; // 플래그만 있고 위치는 0
+  media.emit('ended');
+  snapshot = adapter.getSnapshot();
+  assert.equal(snapshot.active, true);
+  assert.equal(snapshot.spuriousEventCount, 2);
+  media.currentTime = 12;
+  media.emit('ended');
+  const result = await started.promise;
+  assert.equal(result.outcome, 'finished');
+  assert.equal(result.positionMs, 12000);
+  assert.equal(result.assetId, 'father_flashback_mobile_h264');
+});
+
+await test('regression: previous source/asset/old handler cannot reach next session', async () => {
+  const media = new FakeMedia();
+  media.src = 'father.mp4';
+  media.assetId = 'father_flashback_mobile_h264';
+  const { adapter } = makeAdapter({ media });
+  const first = adapter.start(baseRequest('attempt-source-1', {
+    durationMs: 12000, fadeOutMs: 0, assetId: 'father_flashback_mobile_h264',
+  }));
+  const oldEnded = media.handlerFor('ended');
+  media.emit('playing');
+  media.currentTime = 12;
+  media.ended = true;
+  oldEnded({
+    assetId: 'goddess_descent_mobile_h264',
+    attemptId: 'attempt-source-1',
+    generation: 1,
+  });
+  assert.equal(adapter.getSnapshot().active, true); // 다른 자산 이벤트 무시
+  media.src = 'goddess.mp4';
+  media.emit('ended');
+  assert.equal(adapter.getSnapshot().active, true); // 소스 교체 이벤트 무시
+  assert.equal(adapter.getSnapshot().spuriousEventCount, 2);
+  media.src = 'father.mp4';
+  media.emit('ended');
+  assert.equal((await first.promise).outcome, 'finished');
+
+  media.ended = false;
+  media.currentTime = 0;
+  media.paused = true;
+  const second = adapter.start(baseRequest('attempt-source-2', {
+    durationMs: 12000, fadeOutMs: 0, assetId: 'father_flashback_mobile_h264',
+  }));
+  assert.equal(second.generation, 2);
+  media.currentTime = 12;
+  media.ended = true;
+  oldEnded(); // 이전 세션 핸들러
+  assert.equal(adapter.getSnapshot().active, true);
+  assert.equal(adapter.getSnapshot().playbackConfirmed, false);
+  media.currentTime = 0;
+  media.ended = false;
+  media.emit('playing');
+  media.currentTime = 12;
+  media.ended = true;
+  media.emit('ended');
+  assert.equal((await second.promise).outcome, 'finished');
+});
+
+await test('regression: hidden at start rejected without consuming attempt', async () => {
+  const source = new FakeMedia();
+  source.hidden = true;
+  const { adapter, media, log } = makeAdapter({ visibilitySource: source });
+  const rejected = adapter.start(baseRequest('attempt-hidden-start', { fadeOutMs: 0 }));
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.code, 'hidden-at-start');
+  assert.equal(media.listenerCount(), 0);
+  assert.equal(media.playCount, 0);
+  assert.deepEqual(log, []);
+  source.hidden = false;
+  const started = adapter.start(baseRequest('attempt-hidden-start', { fadeOutMs: 0 }));
+  assert.equal(started.ok, true); // 같은 attemptId 재사용 가능
+  adapter.cancel();
+  await started.promise;
+
+  const second = makeAdapter();
+  assert.equal(second.adapter.notifyVisibility(true).ok, true);
+  assert.equal(second.adapter.start(baseRequest('attempt-hidden-notify')).code, 'hidden-at-start');
+  assert.equal(second.adapter.notifyVisibility(false).ok, true);
+  const restarted = second.adapter.start(baseRequest('attempt-hidden-notify', { fadeOutMs: 0 }));
+  assert.equal(restarted.ok, true);
+  second.adapter.cancel();
+  await restarted.promise;
+});
+
+await test('regression: hidden before playing, visible replays but confirms only on progress', async () => {
+  const { adapter, media, time } = makeAdapter();
+  const started = adapter.start(baseRequest('attempt-hidden-early', {
+    durationMs: 5000, fadeOutMs: 0,
+  }));
+  assert.equal(adapter.getSnapshot().playbackConfirmed, false);
+  assert.equal(adapter.notifyVisibility(true).ok, true);
+  media.paused = false;
+  media.emit('playing'); // 숨김 중 신호는 확정 금지
+  assert.equal(adapter.getSnapshot().playbackConfirmed, false);
+  assert.equal(adapter.getSnapshot().spuriousEventCount, 1);
+  time.advance(10000);
+  const playBefore = media.playCount;
+  assert.equal(adapter.notifyVisibility(false).ok, true);
+  assert.equal(media.playCount, playBefore + 1); // 재생 전 숨김도 복귀 시 재요청
+  assert.equal(adapter.getSnapshot().playbackConfirmed, false);
+  media.emit('playing');
+  assert.equal(adapter.getSnapshot().playbackConfirmed, true);
+  media.currentTime = 5;
+  media.ended = true;
+  media.emit('ended');
+  assert.equal((await started.promise).outcome, 'finished');
+});
+
+await test('regression: cancel while hidden cleans up and restart needs actual progress', async () => {
+  const { adapter, media } = makeAdapter();
+  const started = adapter.start(baseRequest('attempt-hidden-cancel', {
+    durationMs: 5000, fadeOutMs: 0,
+  }));
+  const oldPlaying = media.handlerFor('playing');
+  adapter.notifyVisibility(true);
+  assert.equal(adapter.cancel().ok, true);
+  assert.equal((await started.promise).outcome, 'cancelled');
+  assert.equal(media.listenerCount(), 0);
+  oldPlaying();
+  assert.equal(adapter.getSnapshot().active, false);
+  assert.equal(adapter.start(baseRequest('attempt-hidden-restart')).code, 'hidden-at-start');
+  adapter.notifyVisibility(false);
+  media.currentTime = 0;
+  media.ended = false;
+  const restarted = adapter.start(baseRequest('attempt-hidden-restart', {
+    durationMs: 5000, fadeOutMs: 0,
+  }));
+  assert.equal(restarted.ok, true);
+  assert.equal(adapter.getSnapshot().playbackConfirmed, false);
+  media.emit('playing');
+  media.currentTime = 5;
+  media.ended = true;
+  media.emit('ended');
+  assert.equal((await restarted.promise).outcome, 'finished');
+});
+
+await test('regression: error restart blocked until media reset, then actual progress', async () => {
+  const { adapter, media } = makeAdapter({ errorPolicy: 'settle-error' });
+  const started = adapter.start(baseRequest('attempt-error-1', {
+    durationMs: 5000, fadeOutMs: 0,
+  }));
+  media.emit('playing');
+  media.error = { code: 3 };
+  media.emit('error');
+  assert.equal((await started.promise).outcome, 'error');
+  assert.equal(adapter.start(baseRequest('attempt-error-2')).code, 'media-error-at-start');
+  media.error = null;
+  media.currentTime = 0;
+  media.ended = false;
+  media.paused = true;
+  const restarted = adapter.start(baseRequest('attempt-error-2', {
+    durationMs: 5000, fadeOutMs: 0,
+  }));
+  assert.equal(restarted.ok, true);
+  media.emit('ended'); // 가짜 ended
+  assert.equal(adapter.getSnapshot().active, true);
+  media.emit('playing');
+  media.currentTime = 5;
+  media.ended = true;
+  media.emit('ended');
+  assert.equal((await restarted.promise).outcome, 'finished');
+});
+
+await test('regression: playing/timeupdate while paused are not progress', async () => {
+  const { adapter, media } = makeAdapter();
+  const started = adapter.start(baseRequest('attempt-paused-signal', {
+    durationMs: 5000, fadeOutMs: 0,
+  }));
+  media.paused = true;
+  media.emit('playing');
+  media.currentTime = 1;
+  media.emit('timeupdate');
+  let snapshot = adapter.getSnapshot();
+  assert.equal(snapshot.playbackConfirmed, false);
+  assert.equal(snapshot.lastPositionMs, 0);
+  assert.equal(snapshot.spuriousEventCount, 2);
+  media.paused = false;
+  media.emit('playing');
+  media.emit('timeupdate');
+  snapshot = adapter.getSnapshot();
+  assert.equal(snapshot.playbackConfirmed, true);
+  assert.equal(snapshot.lastPositionMs, 1000);
+  adapter.cancel();
+  await started.promise;
+});
+
+await test('regression: setTimeout reentrant cancel leaves no timer/lock/listener', async () => {
+  const time = new FakeTime();
+  const realSet = time.timerApi.setTimeout;
+  let adapterRef = null;
+  let reenter = true;
+  time.timerApi.setTimeout = (cb, ms) => {
+    if (reenter && adapterRef) adapterRef.cancel();
+    return realSet(cb, ms);
+  };
+  const { adapter, media, log } = makeAdapter({ time });
+  adapterRef = adapter;
+  const started = adapter.start(baseRequest('attempt-timer-reenter', { fadeOutMs: 0 }));
+  assert.equal((await started.promise).outcome, 'cancelled');
+  assert.equal(time.timers.size, 0);
+  assert.equal(media.listenerCount(), 0);
+  assert.deepEqual(log.slice(3), ['release:save', 'release:combat', 'release:input']);
+  assert.equal(adapter.getSnapshot().active, false);
+  reenter = false;
+  const next = adapter.start(baseRequest('attempt-timer-reenter-next', { fadeOutMs: 0 }));
+  assert.equal(next.ok, true);
+  adapter.cancel();
+  await next.promise;
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
