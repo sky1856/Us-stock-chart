@@ -1,7 +1,8 @@
-// 다크뮤즈 영상엔진 v4.4.0 — 순수 로직 컷신 계획 모듈 (렌더/업로드/본편 배선 없음)
+// 다크뮤즈 영상엔진 v4.4.1 — 순수 로직 컷신 계획 모듈 (렌더/업로드/본편 배선 없음)
+// v4.4.1: 닷 잔여 3건 — 큐 정본 순서(오프닝→회상→여신)+장면 트리거, tier 영수증 매핑, FSM/fade 단일 계약
 // v4.4.0: 상용화 게이트/접근성/오류복구/텔레메트리/호환 (v4.3.4 인코딩 래더 포함)
 export const MODULE_ID='dark_muse_video_engine_v1';
-export const MODULE_VERSION='4.4.0';
+export const MODULE_VERSION='4.4.1';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 
 // 중세 환경 계약: 배경 집은 현대풍 금지. 렌더 프롬프트/프레임 검수 공통 기준.
@@ -189,10 +190,19 @@ export function planAudioMix(input){
 }
 // 호스트 재생 FSM 계약: 순수 전이만, 실제 video 엘리먼트는 호스트
 export const PLAYBACK_STATES=Object.freeze(['idle','loading','playing','paused','skipped','ended','error']);
+// FSM/fade 단일 정본 계약: #764 cutscene_playback_fsm_v1 등 중복 FSM은 이 값을 따른다.
+// 여신 엔딩 fade 3초가 정본이므로 MAX_FADE_MS=3000 (#764의 2000은 이 값으로 정렬 필요).
+export const MAX_FADE_MS=3000;
+export const PLAYBACK_CONTRACT=Object.freeze({
+  states:PLAYBACK_STATES,maxFadeMs:MAX_FADE_MS,
+  skippableStates:Object.freeze(['loading','playing','paused']),
+  resetFromStates:Object.freeze(['loading','playing','paused','skipped','ended','error']),
+  fadeMsByTemplate:Object.freeze(Object.fromEntries(Object.values(TEMPLATES).map(t=>[t.id,Math.round(t.ending.fadeSec*1000)]))),
+  holdMsByTemplate:Object.freeze(Object.fromEntries(Object.values(TEMPLATES).map(t=>[t.id,Math.round(t.ending.holdSec*1000)])))});
 const TRANSITIONS=Object.freeze({idle:Object.freeze(['loading','error']),
-  loading:Object.freeze(['playing','error','skipped']),
-  playing:Object.freeze(['paused','skipped','ended','error']),
-  paused:Object.freeze(['playing','skipped','error']),
+  loading:Object.freeze(['playing','error','skipped','idle']),
+  playing:Object.freeze(['paused','skipped','ended','error','idle']),
+  paused:Object.freeze(['playing','skipped','error','idle']),
   skipped:Object.freeze(['idle']),ended:Object.freeze(['idle']),error:Object.freeze(['idle','loading'])});
 export function planPlayback(input){
   const s=snapshotKeys(input,new Set(['templateId','state','event']),['templateId','state','event']);
@@ -203,23 +213,44 @@ export function planPlayback(input){
   if(typeof s.event!=='string'||!Object.hasOwn(map,s.event)) return fail('unknown-event');
   const next=map[s.event];
   if(!TRANSITIONS[s.state].includes(next)) return fail('invalid-transition');
+  // skippable은 전이 후 상태 기준: idle->loading 결과도 스킵 가능해야 한다.
   return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,from:s.state,to:next,
-    hostHook:plan.hostHook,skippable:next!=='skipped'&&['loading','playing','paused'].includes(s.state),
+    hostHook:plan.hostHook,skippable:PLAYBACK_CONTRACT.skippableStates.includes(next),
+    fadeMs:PLAYBACK_CONTRACT.fadeMsByTemplate[plan.templateId],
+    holdMs:PLAYBACK_CONTRACT.holdMsByTemplate[plan.templateId],maxFadeMs:MAX_FADE_MS,
     verified:false,applied:false,note:'transition plan only: host owns media element and save state'});
 }
-// 전달 영수증 구조 검증: 체크섬/프레임시트/길이/종횡비 대조 (파일 실존은 호스트)
+// 인코딩 tier 정본: planEncodeLadder와 영수증 검증이 같은 표를 쓴다.
+export const ENCODE_TIERS=Object.freeze([
+  Object.freeze({name:'mobile',width:1280,maxBitrateMbps:2.5}),
+  Object.freeze({name:'standard',width:1680,maxBitrateMbps:4}),
+  Object.freeze({name:'master',width:2560,maxBitrateMbps:8})]);
+const tierHeight=width=>Math.round(width*9/21/2)*2;
+const tierFileName=(templateId,tier)=>'muse-'+templateId.replaceAll('_','-')+'-'+tier+'-21x9.mp4';
+// 전달 영수증 구조 검증: tier별 파일명/해상도/체크섬 매핑 (파일 실존은 호스트)
+// tier를 생략하면 파일명에서 tier를 추론한다. tier/width/height를 주면 정본 표와 정확히 일치해야 한다.
+// planDelivery의 기본 파일명(tier 표기 없음)은 'delivery' tier로 받는다.
 export function validateDeliveryReceipt(input){
-  const s=snapshotKeys(input,new Set(['templateId','fileName','checksum','frameSheet','aspect','durationSec','sizeBytes']),
+  const s=snapshotKeys(input,new Set(['templateId','fileName','checksum','frameSheet','aspect','durationSec','sizeBytes','tier','width','height']),
     ['templateId','fileName','checksum','frameSheet','aspect','durationSec','sizeBytes']);
   if(!s) return fail('invalid-input');
   const d=planDelivery({templateId:s.templateId}); if(!d.ok) return d;
-  if(s.fileName!==d.fileName) return fail('filename-mismatch');
+  if(typeof s.fileName!=='string') return fail('filename-mismatch');
+  let matched=null;
+  if(s.fileName===d.fileName) matched={tier:'delivery',width:null,height:null};
+  else for(const t of ENCODE_TIERS){ if(s.fileName===tierFileName(d.templateId,t.name)){
+    matched={tier:t.name,width:t.width,height:tierHeight(t.width)}; break; } }
+  if(!matched) return fail('filename-mismatch');
+  if(Object.hasOwn(s,'tier')&&s.tier!==matched.tier) return fail('tier-mismatch');
+  if(Object.hasOwn(s,'width')&&s.width!==matched.width) return fail('resolution-mismatch');
+  if(Object.hasOwn(s,'height')&&s.height!==matched.height) return fail('resolution-mismatch');
   if(typeof s.checksum!=='string'||!/^[a-f0-9]{64}$/.test(s.checksum)) return fail('invalid-checksum');
   if(s.frameSheet!==true) return fail('framesheet-required');
   if(s.aspect!==d.aspect) return fail('aspect-mismatch');
   if(!finite(s.durationSec,d.effectiveDurationSec-1,d.effectiveDurationSec+1)) return fail('duration-mismatch');
   if(!Number.isSafeInteger(s.sizeBytes)||s.sizeBytes<=0||s.sizeBytes>64*1024*1024) return fail('invalid-size');
-  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:d.templateId,fileName:d.fileName,
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:d.templateId,fileName:s.fileName,
+    tier:matched.tier,width:matched.width,height:matched.height,checksum:s.checksum,
     hostHook:d.hostHook,structureValid:true,verified:false,applied:false,
     note:'structure only: host must confirm file bytes, checksum and playback'});
 }
@@ -242,10 +273,12 @@ export function estimateMobileBudget(input){
 export function planEncodeLadder(input){
   const s=snapshotKeys(input,new Set(['templateId']),['templateId']); if(!s) return fail('invalid-input');
   const plan=planCutscene({templateId:s.templateId}); if(!plan.ok) return plan;
-  const tiers=[['mobile',1280,2.5],['standard',1680,4],['master',2560,8]].map(([name,width,mbps])=>Object.freeze({
-    name,width,height:Math.round(width*9/21/2)*2,aspect:plan.aspect,maxBitrateMbps:mbps,
+  const tiers=ENCODE_TIERS.map(({name,width,maxBitrateMbps:mbps})=>Object.freeze({
+    name,width,height:tierHeight(width),aspect:plan.aspect,maxBitrateMbps:mbps,
     estimatedSizeMB:Math.round(plan.effectiveDurationSec*mbps/8*10)/10,
-    fileName:'muse-'+plan.templateId.replaceAll('_','-')+'-'+name+'-21x9.mp4'}));
+    fileName:tierFileName(plan.templateId,name),
+    receipt:Object.freeze({tier:name,fileName:tierFileName(plan.templateId,name),
+      width,height:tierHeight(width),aspect:plan.aspect})}));
   return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,tiers:Object.freeze(tiers),
     defaultTier:'mobile',codec:'h264',audio:'aac',verified:false,applied:false,
     note:'encode plan only: actual files and device playback unverified'});
@@ -269,6 +302,12 @@ export function planHostElement(input){
 // 1회 재생 큐: 본 적 있는 컷신은 재큐잉 금지 (seen 목록은 호스트 저장값 스냅샷)
 // P1: seen 배열은 descriptor 스냅샷만 읽는다. seen.length/seen[i]/이터레이션을 다시 읽으면
 // Proxy get trap이 descriptor와 다른 값을 반환해 본 컷신이 재큐잉되는 TOCTOU가 생긴다.
+// 큐 정본 순서: 오프닝 트레일러 -> 아버지 회상 -> 여신 강림.
+// 순서가 곧 연속 재생이 아니다. 각 항목은 trigger 장면 조건이 성립할 때만 호스트가 실행한다.
+export const QUEUE_ORDER=Object.freeze([
+  Object.freeze({order:1,templateId:'opening_trailer',trigger:'game-start-title'}),
+  Object.freeze({order:2,templateId:'father_flashback',trigger:'act1-cottage-chest-open'}),
+  Object.freeze({order:3,templateId:'goddess_descent',trigger:'act1-village-plaza-first-arrival'})]);
 export function planCutsceneQueue(input){
   const s=snapshotKeys(input,new Set(['seenTemplateIds']),['seenTemplateIds']); if(!s) return fail('invalid-input');
   const seen=s.seenTemplateIds;
@@ -289,11 +328,12 @@ export function planCutsceneQueue(input){
   }catch{ return fail('invalid-seen'); }
   const seenSet=new Set(seenIds);
   if(seenSet.size!==seenIds.length) return fail('duplicate-seen');
-  const queue=listTemplates().filter(id=>!seenSet.has(id)).map(id=>Object.freeze({
-    templateId:id,hostHook:TEMPLATES[id].hostHook,effectiveDurationSec:timelineCheck(TEMPLATES[id]).effectiveDurationSec}));
+  const queue=QUEUE_ORDER.filter(e=>!seenSet.has(e.templateId)).map(e=>Object.freeze({
+    order:e.order,templateId:e.templateId,trigger:e.trigger,hostHook:TEMPLATES[e.templateId].hostHook,
+    effectiveDurationSec:timelineCheck(TEMPLATES[e.templateId]).effectiveDurationSec}));
   return Object.freeze({ok:true,version:MODULE_VERSION,queue:Object.freeze(queue),
     seenCount:seenIds.length,verified:false,applied:false,
-    note:'queue plan only: host persists seen flags atomically with rewards'});
+    note:'queue plan only: host runs each item only when its scene trigger fires, persists seen flags atomically with rewards'});
 }
 
 // ---- v4.4.0 상용화 게이트 레이어 (계획/검증 계약만, 실제 렌더·배선·기기 재생 별도) ----
