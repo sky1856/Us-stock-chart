@@ -1,8 +1,9 @@
-// 다크뮤즈 영상엔진 v4.4.1 — 순수 로직 컷신 계획 모듈 (렌더/업로드/본편 배선 없음)
+// 다크뮤즈 영상엔진 v4.5.0 — 순수 로직 컷신 계획 모듈 (렌더/업로드/본편 배선 없음)
+// v4.5.0: 제작 계획 레이어(샷리스트/색보정/라우드니스/포스터/현지화)
 // v4.4.1: 닷 잔여 3건 — 큐 정본 순서(오프닝→회상→여신)+장면 트리거, tier 영수증 매핑, FSM/fade 단일 계약
 // v4.4.0: 상용화 게이트/접근성/오류복구/텔레메트리/호환 (v4.3.4 인코딩 래더 포함)
 export const MODULE_ID='dark_muse_video_engine_v1';
-export const MODULE_VERSION='4.4.1';
+export const MODULE_VERSION='4.5.0';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 
 // 중세 환경 계약: 배경 집은 현대풍 금지. 렌더 프롬프트/프레임 검수 공통 기준.
@@ -428,4 +429,69 @@ export function checkHostCompat(input){
   if(s.hostMajor!==major) return fail('incompatible-major');
   return Object.freeze({ok:true,version:MODULE_VERSION,hostMajor:s.hostMajor,
     compatible:true,verified:false,applied:false});
+}
+
+// ---- v4.5.0 제작 계획 레이어 (샷/색/음량/포스터/현지화, 전부 계획만) ----
+// 카메라 샷리스트: 템플릿 샷에서만 파생. 실제 촬영/렌더 카메라 아님.
+const CAMERA_BY_SHOT=Object.freeze(Object.assign(Object.create(null),{
+  sword_in_chest:'slow push-in, medium close-up, chest centered',
+  dark_aura:'locked-off, aura backlight, face half in shadow',
+  leave:'slow dolly back, door frame foreground',
+  bonfire:'wide locked-off, bonfire lower third',
+  descent:'slow tilt up then settle, halo centered',
+  line:'slow push-in to medium close-up, eye contact',
+  empty_throne:'slow crane down to empty throne',
+  heirloom:'over-shoulder push-in to sword grip',
+  pilgrims:'lateral tracking wide, lantern leading',
+  siege_title:'aerial pull-back to title card space'}));
+export function planShotList(input){
+  const plan=planCutscene(input); if(!plan.ok) return plan;
+  const shots=plan.shots.map(s=>Object.freeze({id:s.id,from:s.from,to:s.to,
+    durationSec:s.to-s.from,camera:CAMERA_BY_SHOT[s.id]||'locked-off wide',
+    action:s.action,transition:'continuous-take'}));
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,
+    aspect:plan.aspect,shots:Object.freeze(shots),totalSec:plan.durationSec,
+    verified:false,applied:false,note:'shot plan only: render camera unverified'});
+}
+// 색보정 계획: 템플릿별 룩. 실제 LUT 적용은 렌더 호스트.
+const GRADE=Object.freeze(Object.assign(Object.create(null),{
+  father_flashback:Object.freeze({look:'warm hearth amber to cold storm blue',contrast:1.08,saturation:0.92,halation:0.3}),
+  goddess_descent:Object.freeze({look:'dusk teal shadows, golden halo highlights',contrast:1.05,saturation:1.0,halation:0.6}),
+  opening_trailer:Object.freeze({look:'desaturated ash, ember accents',contrast:1.12,saturation:0.85,halation:0.4})}));
+export function planColorGrade(input){
+  const plan=planCutscene(input); if(!plan.ok) return plan;
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,
+    grade:GRADE[plan.templateId],skinToneProtect:true,subtitleSafeBottom:true,
+    verified:false,applied:false,note:'grade plan only: no LUT applied'});
+}
+// 라우드니스 계획: 모바일 스피커 기준 목표치 (측정 아님)
+export function planLoudness(input){
+  const plan=planCutscene(input); if(!plan.ok) return plan;
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,
+    integratedLufs:-16,truePeakDb:-1,loudnessRangeLu:plan.dialogue.length?8:12,
+    dialogueIntelligibility:plan.dialogue.length?'priority':'n/a',
+    verified:false,applied:false,note:'loudness targets only: mix not measured'});
+}
+// 포스터/썸네일 계획: 대표 프레임 시점과 안전 영역
+export function planPoster(input){
+  const plan=planCutscene(input); if(!plan.ok) return plan;
+  const mid=plan.shots[Math.floor(plan.shots.length/2)];
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,
+    frameAtSec:Math.round((mid.from+mid.to)/2*10)/10,shotId:mid.id,aspect:plan.aspect,
+    safeArea:Object.freeze({titleBottomPct:18,subtitleBottomPct:12}),
+    fileName:'muse-'+plan.templateId.replaceAll('_','-')+'-poster-21x9.jpg',
+    verified:false,applied:false,note:'poster plan only: frame not extracted'});
+}
+// 현지화 계획: 대사 원문(en)과 자막(ko) 쌍 구조 검증. 번역 품질은 별도 검수.
+export function planLocalization(input){
+  const s=snapshotKeys(input,new Set(['templateId','subtitleLang']),['templateId']);
+  if(!s) return fail('invalid-input');
+  const plan=planCutscene({templateId:s.templateId}); if(!plan.ok) return plan;
+  const lang=Object.hasOwn(s,'subtitleLang')?s.subtitleLang:'ko';
+  if(lang!=='ko'&&lang!=='en') return fail('unknown-subtitle-lang');
+  const pairs=plan.dialogue.map(d=>Object.freeze({at:d.at,voiceLang:d.lang,
+    subtitleLang:lang,subtitleText:lang==='ko'?d.subtitleKo:d.text,font:SUBTITLE_FONT}));
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,
+    subtitleLang:lang,pairs:Object.freeze(pairs),maxCharsPerLine:22,
+    verified:false,applied:false,note:'localization structure only: translation review separate'});
 }

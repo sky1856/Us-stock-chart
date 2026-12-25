@@ -1,8 +1,8 @@
 import assert from 'node:assert';
-import {planCutscene,planDelivery,buildRenderPrompt,planSubtitleTrack,planAudioMix,planPlayback,validateDeliveryReceipt,estimateMobileBudget,planEncodeLadder,planHostElement,planCutsceneQueue,listTemplates,evaluateReleaseGate,planAccessibility,planErrorRecovery,planTelemetry,checkHostCompat,RELEASE_GATES,QUEUE_ORDER,ENCODE_TIERS,MAX_FADE_MS,PLAYBACK_CONTRACT,MODULE_VERSION,SUBTITLE_FONT,VIDEO_TEMPLATES,MEDIEVAL_ENVIRONMENT,RENDER_QA} from '../modules/dark_muse_video_engine_v1.js';
+import {planCutscene,planDelivery,buildRenderPrompt,planSubtitleTrack,planAudioMix,planPlayback,validateDeliveryReceipt,estimateMobileBudget,planEncodeLadder,planHostElement,planCutsceneQueue,listTemplates,evaluateReleaseGate,planAccessibility,planErrorRecovery,planTelemetry,checkHostCompat,planShotList,planColorGrade,planLoudness,planPoster,planLocalization,RELEASE_GATES,QUEUE_ORDER,ENCODE_TIERS,MAX_FADE_MS,PLAYBACK_CONTRACT,MODULE_VERSION,SUBTITLE_FONT,VIDEO_TEMPLATES,MEDIEVAL_ENVIRONMENT,RENDER_QA} from '../modules/dark_muse_video_engine_v1.js';
 let n=0; const t=(c,m)=>{assert(c,m);n++;};
 const bad=(input,m)=>t(planCutscene(input).ok===false,m);
-t(MODULE_VERSION==='4.4.1','version');
+t(MODULE_VERSION==='4.5.0','version');
 t(listTemplates().length===3,'templates');
 const f=planCutscene({templateId:'father_flashback'});
 t(f.ok&&f.aspect==='21:9'&&f.fx.darkAura===true&&f.sfx.includes('door creak'),'father');
@@ -201,4 +201,21 @@ t(planPlayback({templateId:'goddess_descent',state:'playing',event:'skip'}).skip
 t(pbLoad.fadeMs===3000&&pbLoad.maxFadeMs===3000&&MAX_FADE_MS===3000,'fade single contract 3000');
 t(Object.values(PLAYBACK_CONTRACT.fadeMsByTemplate).every(v=>v<=MAX_FADE_MS),'all fades within max');
 t(PLAYBACK_CONTRACT.skippableStates.join(',')==='loading,playing,paused','skippable states contract');
+
+// v4.5.0
+const sl=planShotList({templateId:'goddess_descent'});
+t(sl.ok&&sl.shots.length===3&&sl.totalSec===12&&sl.shots[1].camera.includes('tilt'),'shot list');
+t(planShotList({templateId:'constructor'}).ok===false,'shot inherited blocked');
+t(planColorGrade({templateId:'father_flashback'}).grade.look.includes('amber'),'grade');
+t(planLoudness({templateId:'goddess_descent'}).integratedLufs===-16,'loudness');
+t(planLoudness({templateId:'opening_trailer'}).loudnessRangeLu===12,'loudness trailer');
+const po=planPoster({templateId:'goddess_descent'});
+t(po.ok&&po.frameAtSec===6&&po.fileName.endsWith('poster-21x9.jpg'),'poster');
+const lo=planLocalization({templateId:'goddess_descent'});
+t(lo.ok&&lo.pairs[0].subtitleText.includes('등불')&&lo.pairs[0].font.family==='Noto Serif KR','localization ko');
+t(planLocalization({templateId:'goddess_descent',subtitleLang:'en'}).pairs[0].subtitleText.includes('lantern'),'localization en');
+t(planLocalization({templateId:'goddess_descent',subtitleLang:'ja'}).ok===false,'localization bad lang');
+const evilLoc={}; Object.defineProperty(evilLoc,'templateId',{get(){throw new Error('x');}});
+t(planLocalization(evilLoc).ok===false,'localization getter blocked');
+t([sl,po,lo].every(x=>x.verified===false&&x.applied===false),'v450 not verified');
 console.log(`PASS ${n}/${n}`);
