@@ -58,14 +58,20 @@ function slot(def) {
 
 /* ═══════════════════════════════════════════════════════════════════════════
    성곽 외곽 — 4모서리 원형 망루 + 커튼월 (겹침 스냅 · 모서리 틀어짐 0)
-   · 커튼월: targetHeight 6.1 → 폭 3.60m · zScale 0.50 (두께 보정) · 13+9+6+4 = 32모듈
+   · 커튼월(2026-12-25 패치): 둥근 GLB(arch-curtain-wall-sf3d.glb) 폐지 → glbPath: null,
+     fallbackType 'crispCurtainWall' 직선 석조(애슐러) 절차 성벽.
+     - 모듈 폭 3.60m · 벽체 두께 2.90m · 통로 바닥 y 5.40m · 통로 유효 폭 2.0m
+     - 바깥 메를론 높이 1.68m(흉벽 sill 0.70 + 크레넬 개구 0.98) · 피치 0.90m(모듈당 4개)
+     - 안쪽 낮은 난간 0.55m · 버트레스(모듈 중앙) · UV 는 모듈 경계에서 연속
+   · 계단 2기(북쪽 신전 옆 + 서/남 모서리) — RAMPART.stairs 기준표를 village_scene 이 그대로 사용
    · 망루:   targetHeight 10.6 → 반경 1.87m, 모서리 중심(±24, ±16), 커튼월 끝이 망루 안으로 0.6m 겹침
    ═══════════════════════════════════════════════════════════════════════════ */
 const HALF_W = 24;
 const HALF_D = 16;
-const CURTAIN_H = 6.1;
+const RAMPART_MERLON_TOP = 7.08; // 통로 5.40 + 메를론 1.68
+const CURTAIN_H = RAMPART_MERLON_TOP;
 const TOWER_H = 10.6;
-const WALL_STEP = 3.6;
+const WALL_STEP = 3.6; // = RAMPART.moduleW (아래 RAMPART 정의와 동일 값)
 
 const tower = (id, x, z, rotY) => slot({
   slotId: 'roundTower-' + id, category: 'arch', glbPath: GLB_PATHS.roundTower, fallbackType: 'roundTower',
@@ -79,21 +85,65 @@ const roundTowers = [
   tower('sw', -HALF_W, HALF_D, -Math.PI / 2),
 ];
 
-const cw = (id, x, z, rotY) => slot({
-  slotId: 'curtainWall-' + id, category: 'arch', glbPath: GLB_PATHS.curtainWall, fallbackType: 'stoneWall',
+/* ── 성벽·병사·계단 비율 기준표 (m 단위 · village_scene 과 공유하는 단일 기준표) ── */
+export const RAMPART = Object.freeze({
+  moduleW: WALL_STEP,            // 모듈 폭 3.60m = 텍스처 타일 1장(3.6m) → UV 위상 연속
+  wallDepth: 2.90,               // 성벽 전체 두께
+  walkwayY: 5.40,                // 통로 바닥 높이 (지면 0 기준 · 5.2~6.0m)
+  walkwayDepth: 2.0,             // 통로 유효 폭 (안쪽 난간 ~ 바깥 sill)
+  sillTop: 6.10,                 // 바깥 sill 상단 (통로 +0.70)
+  merlonTop: RAMPART_MERLON_TOP, // 메를론 상단 (통로 +1.68 · 크레넬 개구 0.98)
+  railTop: 5.95,                 // 안쪽 낮은 난간 상단 (통로 +0.55)
+  merlonPitch: 0.90,             // 메를론 피치 (모듈당 4개 · 모듈 경계 = 크레넬 중앙)
+  merlonW: 0.56,
+  tileM: 3.6,                    // 애슐러 텍스처 1타일 = 3.6m 정사각
+  guardHeight: 1.80,             // 병사 키 (주인공 1.84m 급)
+  stairs: Object.freeze([
+    Object.freeze({ id: 'north', axis: 'x', dir: 1, start: -13.62, end: -6.90, faceMin: -14.55, faceOut: -12.95, landingMin: -14.90, landingEnd: -5.50, width: 1.60, steps: 24, rise: 0.225, tread: 0.28, top: 5.40 }),
+    Object.freeze({ id: 'west', axis: 'z', dir: 1, start: 6.78, end: 13.50, faceMin: -22.55, faceOut: -20.95, landingMin: -22.90, landingEnd: 14.90, width: 1.60, steps: 24, rise: 0.225, tread: 0.28, top: 5.40 }),
+  ]),
+});
+
+const cw = (id, x, z, rotY, extra = {}) => slot({
+  slotId: 'curtainWall-' + id, category: 'arch', glbPath: null, fallbackType: 'crispCurtainWall',
   targetHeight: CURTAIN_H, pos: [x, 0, z], rotY, tint: 0.53, roughness: 0.85, metalness: 0.0,
-  zScale: 0.5, label: '석조 커튼월',
+  zScale: 0.5, label: '직선 석조 커튼월(애슐러)', ...extra,
 });
 
 const curtainWalls = [];
-// 북쪽 벽 — 13모듈 (x -21.6 … 21.6)
-for (let i = 0; i < 13; i++) curtainWalls.push(cw('n' + String(i + 1).padStart(2, '0'), -21.6 + i * WALL_STEP, -HALF_D, 0));
+// 북쪽 벽 — 13모듈 (x -21.6 … 21.6) · n03·n04 는 북쪽 계단 자리(안쪽 버트레스 생략), n04 는 난간 개방
+const NORTH_WALL_EXTRA = { n03: { innerButtress: false }, n04: { innerButtress: false, railGap: [0.30, 1.70] } };
+for (let i = 0; i < 13; i++) {
+  const id = String(i + 1).padStart(2, '0');
+  curtainWalls.push(cw('n' + id, -21.6 + i * WALL_STEP, -HALF_D, 0, NORTH_WALL_EXTRA['n' + id] || {}));
+}
 // 동쪽 벽 — 9모듈 (z -14.4 … 14.4)
 for (let i = 0; i < 9; i++) curtainWalls.push(cw('e' + String(i + 1).padStart(2, '0'), HALF_W, -14.4 + i * WALL_STEP, Math.PI / 2));
 // 서쪽 벽 — 성문 양옆 3+3모듈 (성문 폭 11.8m 가운데, 성문↔신전 시야 완전 개방)
-for (const z of [-14.4, -10.8, -7.2, 7.2, 10.8, 14.4]) curtainWalls.push(cw('w' + (z < 0 ? 'n' : 's') + Math.abs(z), -HALF_W, z, Math.PI / 2));
+// ws7.2·ws10.8·ws14.4 는 서쪽 계단 자리(안쪽 버트레스 생략), ws14.4 는 난간 개방
+const WEST_WALL_EXTRA = {
+  'ws7.2': { innerButtress: false }, 'ws10.8': { innerButtress: false },
+  'ws14.4': { innerButtress: false, railGap: [-0.50, 0.90] },
+};
+for (const z of [-14.4, -10.8, -7.2, 7.2, 10.8, 14.4]) {
+  const id = 'w' + (z < 0 ? 'n' : 's') + Math.abs(z);
+  curtainWalls.push(cw(id, -HALF_W, z, Math.PI / 2, WEST_WALL_EXTRA[id] || {}));
+}
 // 남쪽 벽 — 좌우 모서리 쪽 2+2모듈만 (가운데 x -14.4 … 14.4 는 카메라 마주보는 열린 광장 입구)
 for (const x of [-21.6, -18.0, 18.0, 21.6]) curtainWalls.push(cw('s' + (x < 0 ? 'w' : 'e') + Math.abs(x), x, HALF_D, 0));
+
+/* ── 성벽 위 병사(램파트 가드) 배치 — 성벽 로컬 프레임 기준 (hostCenter·rotY · localX 는 통행 방향) ── */
+export const RAMPART_GUARDS = Object.freeze([
+  { id: 'g-n1', kind: 'spear', host: [-14.4, -HALF_D, 0], localZ: 0.15, amp: 3.4, speed: 0.30, phase: 0.2 },
+  { id: 'g-n2', kind: 'bow', host: [-5.4, -HALF_D, 0], localZ: 0.15, amp: 3.4, speed: 0.26, phase: 2.1 },
+  { id: 'g-n3', kind: 'spear', host: [1.8, -HALF_D, 0], localZ: 0.15, amp: 3.4, speed: 0.33, phase: 4.0 },
+  { id: 'g-n4', kind: 'bow', host: [9.0, -HALF_D, 0], localZ: 0.15, amp: 3.4, speed: 0.28, phase: 1.3 },
+  { id: 'g-n5', kind: 'spear', host: [16.2, -HALF_D, 0], localZ: 0.15, amp: 3.4, speed: 0.31, phase: 5.2 },
+  { id: 'g-w1', kind: 'bow', host: [-HALF_W, -10.5, Math.PI / 2], localZ: 0.15, amp: 3.2, speed: 0.27, phase: 3.1 },
+  { id: 'g-w2', kind: 'spear', host: [-HALF_W, 10.2, Math.PI / 2], localZ: 0.15, amp: 3.1, speed: 0.29, phase: 0.7 },
+  { id: 'g-e1', kind: 'spear', host: [HALF_W, -7.2, Math.PI / 2], localZ: -0.15, amp: 5.0, speed: 0.32, phase: 2.8 },
+  { id: 'g-e2', kind: 'bow', host: [HALF_W, 7.2, Math.PI / 2], localZ: -0.15, amp: 5.0, speed: 0.25, phase: 4.6 },
+]);
 
 /* ═══════════════════════════════════════════════════════════════════════════
    마을 건물 · 캐릭터 · 소품 슬롯 (5구역 배치)

@@ -91,9 +91,23 @@ function renderHudParty() {
   const p = computeParty(state.pickId);
   const el = $('hud-party'); if (!el) return;
   el.innerHTML = '';
-  el.appendChild(chip(p.pick, { me: true, idx: '나' }));
-  p.companions.forEach((c, i) => el.appendChild(chip(c, { idx: String(i + 1) })));
+  const emblem = (c, me, idx) => {
+    const d = document.createElement('span');
+    d.className = 'pt-emblem' + (me ? ' me' : '');
+    d.dataset.class = c.id;
+    d.title = (me ? '나 · ' : '') + c.name + ' · ' + c.role;
+    d.innerHTML = '<span class="pt-icon">' + c.icon + '</span><span class="pt-idx">' + idx + '</span>';
+    el.appendChild(d);
+  };
+  emblem(p.pick, true, '나');
+  p.companions.forEach((c, i) => emblem(c, false, String(i + 1)));
   el.dataset.unique = String(p.uniqueCount);
+}
+
+function updateBreadcrumb(zoneId) {
+  const z = ZONES[zoneId];
+  const el = $('hud-zone-name');
+  if (el && z) el.textContent = z.name;
 }
 
 function renderHudZones() {
@@ -104,7 +118,8 @@ function renderHudZones() {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'z-chip'; b.dataset.zone = zid;
     b.style.setProperty('--zc', z.accent);
-    b.innerHTML = '<span class="z-dot"></span><span>' + z.icon + ' ' + z.short + '</span>';
+    b.title = z.name;
+    b.innerHTML = '<span class="z-dot"></span><span>' + z.short + '</span>';
     b.addEventListener('click', () => focusZone(zid));
     el.appendChild(b);
   }
@@ -177,7 +192,7 @@ function enterVillage() {
       try {
         state.village = createVillageScene({
           canvas, container: $('app'), pickId: state.pickId,
-          onZoneChange: () => {},
+          onZoneChange: (zid) => updateBreadcrumb(zid),
           onToast: showToast,
         });
         window.__v2Scene = state.village;

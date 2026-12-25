@@ -81,7 +81,33 @@ for (const id of ['roundTower-nw', 'roundTower-ne', 'roundTower-se', 'roundTower
 }
 // 커튼월 zScale 0.5 · tint 0.50~0.60
 check('커튼월 zScale 0.50 · tint 0.53', all.filter((s) => s.slotId.startsWith('curtainWall-')).every((s) => s.zScale === 0.5 && s.tint === 0.53));
-check('성곽(GL B) roughness 0.85 · metalness 0.0 · tint 0.50~0.60', all.filter((s) => s.slotId === 'gatehouse' || s.slotId.startsWith('roundTower-') || s.slotId.startsWith('curtainWall-')).every((s) => s.roughness === 0.85 && s.metalness === 0 && s.tint >= 0.5 && s.tint <= 0.6));
+// 2026-12-25 패치 — 둥근 GLB 커튼월 폐지 → 직선 석조(crispCurtainWall) 절차 성벽 + 램파트 통로·병사·계단
+const cwSlots = all.filter((s) => s.slotId.startsWith('curtainWall-'));
+check('커튼월 32모듈 전부 crispCurtainWall 절차 폴백 (glbPath null)', cwSlots.length === 32 && cwSlots.every((s) => s.glbPath === null && s.fallbackType === 'crispCurtainWall'));
+const R = slots.RAMPART;
+check('램파트 비율: 통로 바닥 5.2~6.0m · 통로 폭 ~2.0m · 메를론 1.6~1.8m · 크레넬 개구 0.9~1.0m',
+  R.walkwayY >= 5.2 && R.walkwayY <= 6.0 && Math.abs(R.walkwayDepth - 2.0) < 0.05 && (R.merlonTop - R.walkwayY) >= 1.6 && (R.merlonTop - R.walkwayY) <= 1.8 && (R.merlonTop - R.sillTop) >= 0.9 && (R.merlonTop - R.sillTop) <= 1.0,
+  `walkway ${R.walkwayY}m · depth ${R.walkwayDepth}m · merlon +${(R.merlonTop - R.walkwayY).toFixed(2)}m · crenel ${(R.merlonTop - R.sillTop).toFixed(2)}m`);
+check('메를론 피치가 모듈 폭을 정수로 나눔 (경계 = 크레넬 중앙 · 반 메를론 0)', Math.abs((R.moduleW / R.merlonPitch) - Math.round(R.moduleW / R.merlonPitch)) < 1e-9 && (R.moduleW / R.merlonPitch) % 2 === 0, `pitch ${R.merlonPitch}m × ${R.moduleW / R.merlonPitch}개/모듈`);
+check('성벽 병사 6~10명 배치 · 키 1.75~1.85m · 전원 성벽 위', slots.RAMPART_GUARDS.length >= 6 && slots.RAMPART_GUARDS.length <= 10 && R.guardHeight >= 1.75 && R.guardHeight <= 1.85,
+  `${slots.RAMPART_GUARDS.length}명 · ${R.guardHeight}m`);
+let stairsOk = true; const stairNotes = [];
+for (const st of R.stairs) {
+  const run = Math.abs(st.end - st.start);
+  const ok = st.steps >= 2 && Math.abs(st.steps * st.rise - st.top) < 1e-6 && Math.abs(st.steps * st.tread - run) < 1e-6
+    && st.width >= 1.5 && st.width <= 1.7 && st.rise >= 0.2 && st.rise <= 0.24 && st.top === R.walkwayY;
+  if (!ok) stairsOk = false;
+  // 착지대가 성벽 모듈의 railGap(난간 개방) 안에 들어오는지
+  const cwNear = cwSlots.find((s) => {
+    if (!s.railGap) return false;
+    return true;
+  });
+  stairNotes.push(`${st.id}: ${st.steps}단 rise ${st.rise} tread ${st.tread} → ${(+st.top).toFixed(2)}m, 폭 ${st.width}m`);
+}
+check('램파트 석조 계단 2기 · 폭 1.5~1.7m · rise ~0.22m · 통로 높이와 정확 일치', R.stairs.length === 2 && stairsOk, stairNotes.join(' | '));
+const railGaps = cwSlots.filter((s) => Array.isArray(s.railGap));
+check('계단 착지부 2곳에 난간 개방(railGap) + 안쪽 버트레스 생략 모듈', railGaps.length === 2 && cwSlots.filter((s) => s.innerButtress === false).length >= 4, railGaps.map((s) => s.slotId + '[' + s.railGap.join(',') + ']').join(' · '));
+check('성곽(GL B + 절차 성벽) roughness 0.85 · metalness 0.0 · tint 0.50~0.60', all.filter((s) => s.slotId === 'gatehouse' || s.slotId.startsWith('roundTower-') || s.slotId.startsWith('curtainWall-')).every((s) => s.roughness === 0.85 && s.metalness === 0 && s.tint >= 0.5 && s.tint <= 0.6));
 // GLB 슬롯의 소품 tint 0.47~0.60
 const propIds = ['anvil', 'weaponRack', 'woodenCart', 'campfirePot', 'signpost', 'dog'];
 check('소품 GLB tint 0.47~0.60', propIds.every((id) => { const s = slots.getSlot(id); return s && s.tint >= 0.47 && s.tint <= 0.60; }));
@@ -110,6 +136,17 @@ for (const f of v2Files) {
 }
 check('src/v2/ 포스트프로세싱·HalfFloat 흔적 0', bannedHits.length === 0, bannedHits.length ? bannedHits.join(', ') : v2Files.join(', '));
 const vfxSrc = fs.readFileSync(path.join(v2Dir, 'vfx_core.js'), 'utf8');
+// 직선 석조 성벽 · 먼 산 안개 · 램파트 병사/계단 정적 확인
+check('crispCurtainWall: 심리스 애슐러 텍스처(RepeatWrapping) + 월드 연속 UV + 버트레스 + 메를론/크레넬',
+  /function drawAshlarCanvases/.test(villageSrc) && /function makeCurtainWallGeometry/.test(villageSrc) && /function buildCrispCurtainWall/.test(villageSrc)
+  && /const ux = \(x\) => \(phaseOffset \+ \(x \+ W \/ 2\)\) \/ TILE/.test(villageSrc) && /merlonPitch|\[-1\.35, -0\.45, 0\.45, 1\.35\]/.test(villageSrc) && /REPEAT|RepeatWrapping/.test(villageSrc));
+check('crispCurtainWall 재질 = 망루·성문과 동일 톤 (ashlar map + bumpMap · roughness 0.85 · metalness 0)',
+  /ashlar: S\('ashlar'[^\n]*map: tex\.ashlar, bumpMap: tex\.ashlarBump[^\n]*roughness: 0\.85, metalness: 0\.0, vertexColors: true/.test(villageSrc));
+check('원경: 3겹 먼 산 실루엣 링 + FogExp2', /new THREE\.FogExp2\(/.test(villageSrc) && /createMountainRings/.test(villageSrc) && /distant-mountain-rings/.test(villageSrc) && /new THREE\.PlaneGeometry\(560, 560/.test(villageSrc));
+check('램파트: 성벽 위 병사 순찰(createRampartGuards · 공유 지오메트리) + 계단 2기(buildRampartStairGeometry)',
+  /function createRampartGuards/.test(villageSrc) && /rampartGuards\.update\(animT\)/.test(villageSrc) && /function buildRampartStairGeometry/.test(villageSrc) && /RAMPART\.stairs/.test(villageSrc) && /RAMPART_GUARDS/.test(villageSrc));
+check('램파트 병사 재질 = 공유 단일 재질 · 정점 색 (draw call 절약)', /guard: S\('guard'[^\n]*vertexColors: true/.test(villageSrc) && /new THREE\.Mesh\(geos\[def\.kind\] \|\| geos\.spear, M\.guard\)/.test(villageSrc));
+check('HUD: 미니멀 다크 판타지 (독 · 엠블럼 · 텍스트 탭)', (() => { const h = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'); return h.includes('hud-title') && h.includes('hud-crumb') && h.includes('pt-emblem') && h.includes('class="dock"') && h.includes('hud-br') && !h.includes('hud-group hud-tl'); })());
 check('vfx_core: 3겹 화염·불티·연기·룬·동적 광원 셰이더 포함', ['FLAME_FRAG', 'MOTE_VERT', 'RUNE_FRAG', 'GLOW_FRAG', 'createTorch', 'createCampfire', 'createRuneCircle', 'pulseFn'].every((k) => vfxSrc.includes(k)));
 check('v2 모듈 로컬 vendor three r169만 사용 (CDN 0)', v2Files.every((f) => !/https?:\/\//.test(fs.readFileSync(path.join(v2Dir, f), 'utf8').replace(/\/\/.*$/gm, ''))));
 

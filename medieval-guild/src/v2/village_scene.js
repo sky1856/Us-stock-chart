@@ -15,7 +15,7 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { GLTFLoader } from '../../vendor/three/addons/loaders/GLTFLoader.js';
 import { createVfx, rng } from './vfx_core.js';
-import { VILLAGE_SLOTS, VFX_ANCHORS, getSlot, SLOT_BY_ID, REQUIRED_SLOT_KINDS } from './asset_slots.js';
+import { VILLAGE_SLOTS, VFX_ANCHORS, getSlot, SLOT_BY_ID, REQUIRED_SLOT_KINDS, RAMPART, RAMPART_GUARDS } from './asset_slots.js';
 import { CLASSES, ROYAL_ROSTER, ZONES, VILLAGE_BOUNDS, CAMERA_PRESETS, HERO_START } from './config.js';
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -96,6 +96,94 @@ function drawBrickCanvas(S) {
     }
   }
   return c;
+}
+
+/* ── 애슐러(직사각 석재) 텍스처 1타일 = 3.6m × 3.6m · 상하좌우 완전 심리스 + 대응 범프맵 ── */
+const ASHLAR_COURSES = 8, ASHLAR_COLS = 4;
+function drawAshlarCanvases(S) {
+  const cc = _canvas(S), cg = cc.getContext('2d');
+  const bc = _canvas(S), bg = bc.getContext('2d');
+  const rnd = rng(4242);
+  // 모르타르 바탕
+  cg.fillStyle = '#59534a'; cg.fillRect(0, 0, S, S);
+  bg.fillStyle = 'rgb(24,24,24)'; bg.fillRect(0, 0, S, S);
+  const rowH = S / ASHLAR_COURSES;
+  const colW = S / ASHLAR_COLS;
+  for (let r = 0; r < ASHLAR_COURSES; r++) {
+    const y0 = r * rowH;
+    // 줄마다 반 블록 엇갈림 + 경계 지터 (cuts 가 S 를 한 바퀴 감싸므로 심리스 유지)
+    const off = (r % 2) * colW * 0.5 + (rnd() - 0.5) * 60;
+    const cuts = [];
+    for (let k = 0; k < ASHLAR_COLS; k++) cuts.push(((off + k * colW + (rnd() - 0.5) * 46) % S + S) % S);
+    cuts.sort((a, b) => a - b);
+    for (let k = 0; k < cuts.length; k++) {
+      const x0 = cuts[k];
+      const x1 = (k + 1 < cuts.length ? cuts[k + 1] : cuts[0] + S);
+      const bw = x1 - x0;
+      // 따뜻한 회백색 석재 — 원형 망루·성문 GLB 석재와 같은 계열
+      const v = 166 + Math.floor(rnd() * 40);
+      const warm = rnd() < 0.5 ? 1 : 0.93;
+      const colC = 'rgb(' + Math.round(v + 5) + ',' + Math.round(v + 3) + ',' + Math.round((v - 9) * warm) + ')';
+      const bv = 176 + Math.floor(rnd() * 56);
+      const bump = 'rgb(' + bv + ',' + bv + ',' + bv + ')';
+      const gap = 5 + rnd() * 2;
+      for (const dx of [-S, 0, S]) {
+        const bx = x0 + dx + gap / 2, by = y0 + gap / 2, ww = bw - gap, hh = rowH - gap;
+        cg.fillStyle = colC; cg.fillRect(bx, by, ww, hh);
+        // 면취 하이라이트 · 그림자
+        cg.fillStyle = 'rgba(255,248,232,0.16)'; cg.fillRect(bx, by, ww, 3);
+        cg.fillStyle = 'rgba(20,16,12,0.30)'; cg.fillRect(bx, by + hh - 4, ww, 4);
+        cg.fillStyle = 'rgba(255,248,232,0.10)'; cg.fillRect(bx, by, 3, hh);
+        cg.fillStyle = 'rgba(20,16,12,0.22)'; cg.fillRect(bx + ww - 3, by, 3, hh);
+        // 범프: 석면(高) · 가장자리 사면(低)
+        bg.fillStyle = bump; bg.fillRect(bx + 2, by + 2, ww - 4, hh - 4);
+        bg.fillStyle = 'rgba(0,0,0,0.5)'; bg.fillRect(bx, by, ww, 2); bg.fillRect(bx, by + hh - 2, ww, 2);
+        bg.fillRect(bx, by, 2, hh); bg.fillRect(bx + ww - 2, by, 2, hh);
+        bg.fillStyle = 'rgba(255,255,255,0.18)'; bg.fillRect(bx + 2, by + 2, ww - 4, 2);
+        // 석재 표면 얼룩 · 기공
+        for (let s = 0; s < 14; s++) {
+          const px = bx + 4 + rnd() * (ww - 8), py = by + 4 + rnd() * (hh - 8), rr = 2 + rnd() * 13;
+          const dark = rnd() < 0.55;
+          cg.fillStyle = dark ? 'rgba(52,44,34,0.10)' : 'rgba(255,246,226,0.09)';
+          cg.beginPath(); cg.ellipse(px, py, rr, rr * (0.4 + rnd() * 0.5), rnd() * 3.1, 0, Math.PI * 2); cg.fill();
+          bg.fillStyle = dark ? 'rgba(0,0,0,0.14)' : 'rgba(255,255,255,0.12)';
+          bg.beginPath(); bg.arc(px, py, rr * 0.8, 0, Math.PI * 2); bg.fill();
+        }
+        // 모서리 결손
+        if (rnd() < 0.4) {
+          const cn = rnd() < 0.5, cd = rnd() < 0.5, sz = 5 + rnd() * 9;
+          const cx = cn ? bx : bx + ww, cy = cd ? by : by + hh;
+          cg.fillStyle = 'rgba(40,34,26,0.55)';
+          cg.beginPath(); cg.moveTo(cx, cy); cg.lineTo(cx + (cn ? sz : -sz), cy); cg.lineTo(cx, cy + (cd ? sz : -sz)); cg.closePath(); cg.fill();
+        }
+        // 가는 균열
+        if (rnd() < 0.22) {
+          cg.strokeStyle = 'rgba(36,30,24,0.42)'; cg.lineWidth = 1 + rnd();
+          let cx2 = bx + 8 + rnd() * (ww - 16), cy2 = by + 2;
+          cg.beginPath(); cg.moveTo(cx2, cy2);
+          for (let q = 0; q < 4; q++) { cx2 += (rnd() - 0.5) * 16; cy2 += (hh - 4) / 4; cg.lineTo(cx2, cy2); }
+          cg.stroke();
+        }
+      }
+    }
+    // 수평 줄눈 음영
+    cg.fillStyle = 'rgba(20,16,12,0.35)'; cg.fillRect(0, y0, S, 2.5);
+    cg.fillStyle = 'rgba(255,246,228,0.08)'; cg.fillRect(0, y0 + rowH - 2, S, 2);
+  }
+  // 빗물 세로 얼룩 (랩 어라운드)
+  for (let i = 0; i < 26; i++) {
+    const x = rnd() * S, w = 10 + rnd() * 46, a = 0.05 + rnd() * 0.06;
+    const gr = cg.createLinearGradient(x, 0, x + w, 0);
+    gr.addColorStop(0, 'rgba(30,24,18,0)'); gr.addColorStop(0.5, 'rgba(30,24,18,' + a + ')'); gr.addColorStop(1, 'rgba(30,24,18,0)');
+    cg.fillStyle = gr; cg.fillRect(x, 0, w, S);
+  }
+  // 미세 입자
+  for (let i = 0; i < 5200; i++) {
+    const x = rnd() * S, y = rnd() * S;
+    cg.fillStyle = rnd() < 0.5 ? 'rgba(255,250,238,0.06)' : 'rgba(20,16,12,0.07)';
+    cg.fillRect(x, y, 1 + rnd() * 1.6, 1 + rnd() * 1.6);
+  }
+  return { color: cc, bump: bc };
 }
 
 function drawRoofCanvas(S) {
@@ -180,6 +268,10 @@ function makeMaterials(tex) {
     brick: S('brick', { map: tex.brick, color: 0xa89c8c, roughness: 0.92, metalness: 0.03 }),
     brickDark: S('brickDark', { map: tex.brick, color: 0x7c7266, roughness: 0.94, metalness: 0.03 }),
     stone: S('stone', { map: tex.brick, color: 0xa79e90, roughness: 0.9, metalness: 0.05 }),
+    // 직선 석조 커튼월 · 램파트 계단 공용 (정점 색으로 부위별 명도 미세 조절 · 망루 GLB 석재와 동일 톤)
+    ashlar: S('ashlar', { map: tex.ashlar, bumpMap: tex.ashlarBump, bumpScale: 0.8, color: new THREE.Color().setScalar(0.53), roughness: 0.85, metalness: 0.0, vertexColors: true }),
+    // 성벽 위 병사(가드) 공용 — 정점 색 · 1 드로우콜
+    guard: S('guard', { color: 0xffffff, roughness: 0.74, metalness: 0.16, vertexColors: true }),
     stonePlain: S('stonePlain', { color: 0x4c463f, roughness: 0.95, metalness: 0.03 }),
     stoneLight: S('stoneLight', { color: 0xb9b0a0, roughness: 0.86, metalness: 0.05 }),
     plaster: S('plaster', { map: tex.plaster, color: 0xf0e2c6, roughness: 0.9, metalness: 0.0 }),
@@ -248,6 +340,273 @@ function buildStoneWall(M) {
     g.add(box(0.14, 0.78, 0.02, M.darkVoid, 0.95, 3.15, z));
   }
   return g;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   2-b) 직선 석조 커튼월 (crispCurtainWall) · 램파트 계단 · 성벽 병사
+        — 병합 지오메트리(1 메시) · 정점 색 · 월드 연속 UV 로 모듈 경계 심리스
+   ═══════════════════════════════════════════════════════════════════════════ */
+function _pushGeo(acc, geo, color) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    acc.pos.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+    acc.nor.push(nor.getX(i), nor.getY(i), nor.getZ(i));
+    acc.uv.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
+    acc.col.push(color[0], color[1], color[2]);
+  }
+  if (g !== geo) g.dispose();
+}
+function _finishGeo(acc) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(acc.pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(acc.nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(acc.uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(acc.col, 3));
+  g.computeBoundingSphere();
+  return g;
+}
+function _uvRemap(geo, fn) {
+  const p = geo.attributes.position, n = geo.attributes.normal, uv = geo.attributes.uv;
+  for (let i = 0; i < p.count; i++) {
+    const r = fn(p.getX(i), p.getY(i), p.getZ(i), n.getX(i), n.getY(i), n.getZ(i));
+    uv.setXY(i, r[0], r[1]);
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+function _addMesh(acc, geo, color, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
+  if (rx || ry || rz || sx !== 1 || sy !== 1 || sz !== 1) {
+    const m = new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+      new THREE.Vector3(sx, sy, sz));
+    geo.applyMatrix4(m);
+  } else if (x || y || z) geo.translate(x, y, z);
+  _pushGeo(acc, geo, color);
+  geo.dispose();
+}
+
+/** 직선 석조 커튼월 1모듈 지오메트리 (로컬 좌표 · 1 메시로 병합) — 모듈 경계 UV 연속 */
+function makeCurtainWallGeometry(outerSign, phaseOffset, opts = {}) {
+  const s = outerSign;                       // +1 → 로컬 +Z 가 바깥(성 밖)
+  const W = RAMPART.moduleW, HD = RAMPART.wallDepth / 2, TILE = RAMPART.tileM;
+  const WALK = RAMPART.walkwayY, SILL = RAMPART.sillTop, MTOP = RAMPART.merlonTop, RTOP = RAMPART.railTop;
+  const railGap = opts.railGap || null;      // 계단 착지부 난간 개방 [x0,x1]
+  // 월드 진행 좌표(runStart + localX) 기반 연속 UV: 이웃 모듈과 줄눈이 정확히 맞물린다
+  const ux = (x) => (phaseOffset + (x + W / 2)) / TILE;
+  const vy = (y) => y / TILE;
+  const vz = (z) => (z + HD) / TILE;
+  const uvFn = (x, y, z, nx, ny, nz) => {
+    if (Math.abs(nx) > 0.5) return [vz(z), vy(y)];
+    if (Math.abs(ny) > 0.5) return [ux(x), vz(z)];
+    return [ux(x), vy(y)];
+  };
+  const acc = { pos: [], nor: [], uv: [], col: [] };
+  const add = (w, h, d, cx, cy, cz, color) => {
+    const g = _uvRemap(new THREE.BoxGeometry(w, h, d).translate(cx, cy, cz), uvFn);
+    _pushGeo(acc, g, color); g.dispose();
+  };
+  const C_MAIN = [0.97, 0.97, 0.97], C_BASE = [0.80, 0.79, 0.77], C_FLOOR = [1.07, 1.06, 1.03];
+  const C_CAP = [1.09, 1.09, 1.06], C_BUTT = [0.92, 0.92, 0.92], C_RAIL = [1.0, 1.0, 0.98];
+  // 1) 계단식 기단 배터 (y 0 .. 1.05)
+  add(W, 0.55, RAMPART.wallDepth + 0.50, 0, 0.275, 0, C_BASE);
+  add(W, 0.50, RAMPART.wallDepth + 0.30, 0, 0.80, 0, C_BASE);
+  // 2) 본체 석축 (y 1.05 .. WALK-0.12)
+  const shaftTop = WALK - 0.12;
+  add(W, shaftTop - 1.05, RAMPART.wallDepth, 0, (1.05 + shaftTop) / 2, 0, C_MAIN);
+  // 3) 통로 바닥 슬라브 (y shaftTop .. WALK · 전 두께)
+  add(W, 0.12, RAMPART.wallDepth, 0, WALK - 0.06, 0, C_FLOOR);
+  // 4) 바깥쪽 연속 sill (z s*0.90 .. s*1.45 · y WALK .. SILL)
+  add(W, SILL - WALK, 0.55, 0, (WALK + SILL) / 2, s * 1.175, C_MAIN);
+  add(W, 0.07, 0.63, 0, SILL + 0.035, s * 1.15, C_CAP);
+  // 5) 메를론 4개 (pitch 0.90 · 폭 0.56 · x ±0.45/±1.35 → 모듈 경계 x=±1.8 은 크레넬 중앙)
+  for (const mx of [-1.35, -0.45, 0.45, 1.35]) {
+    add(0.56, MTOP - 0.09 - SILL, 0.55, mx, (SILL + MTOP - 0.09) / 2, s * 1.175, C_MAIN);
+    add(0.64, 0.09, 0.63, mx, MTOP - 0.045, s * 1.15, C_CAP);
+  }
+  // 6) 안쪽 낮은 난간 (z -s*1.45 .. -s*1.10 · y WALK .. railTop) — 계단 자리만 개방
+  const railSegs = railGap ? [[-W / 2, railGap[0]], [railGap[1], W / 2]] : [[-W / 2, W / 2]];
+  for (const [a, b] of railSegs) {
+    if (b - a < 0.02) continue;
+    add(b - a, RTOP - WALK, 0.35, (a + b) / 2, (WALK + RTOP) / 2, -s * 1.275, C_RAIL);
+    add(b - a, 0.08, 0.44, (a + b) / 2, RTOP + 0.04, -s * 1.275, C_CAP);
+  }
+  // 7) 바깥 버트레스 (모듈 중앙 x=0 · 3단 물매 상단)
+  add(0.80, 3.70, 0.34, 0, 2.90, s * (HD + 0.17), C_BUTT);
+  add(0.64, 0.24, 0.22, 0, 4.87, s * (HD + 0.11), C_BUTT);
+  add(0.48, 0.20, 0.12, 0, 5.09, s * (HD + 0.06), C_BUTT);
+  // 8) 안쪽 버트레스 (계단 자리 모듈은 생략)
+  if (opts.innerButtress !== false) {
+    add(0.80, 3.40, 0.30, 0, 2.75, -s * (HD + 0.15), C_BUTT);
+    add(0.64, 0.22, 0.18, 0, 4.56, -s * (HD + 0.09), C_BUTT);
+    add(0.48, 0.18, 0.10, 0, 4.76, -s * (HD + 0.05), C_BUTT);
+  }
+  return _finishGeo(acc);
+}
+
+/* 성벽 슬롯 절차 폴백 빌더 — 공유 지오메트리 캐시(보통 outerSign 2종만 생성) */
+function buildCrispCurtainWall(M, ctx, slot) {
+  const g = new THREE.Group();
+  if (!slot) return g;
+  const rotY = slot.rotY || 0;
+  // 진행 방향(로컬 +X) 의 월드 벡터 · 월드 좌표 기반 UV 위상
+  const ax = Math.cos(rotY), az = -Math.sin(rotY);
+  const runStart = slot.pos[0] * ax + slot.pos[2] * az - RAMPART.moduleW / 2;
+  const TILE = RAMPART.tileM;
+  const phase = ((runStart % TILE) + TILE) % TILE;
+  // 바깥쪽 부호: 로컬 +Z 월드 벡터 (sin, cos) 와 바깥 방사 벡터의 내적
+  let nx = slot.pos[0], nz = slot.pos[2]; const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
+  const outerSign = (Math.sin(rotY) * nx + Math.cos(rotY) * nz) >= 0 ? 1 : -1;
+  const railGap = slot.railGap || null;
+  const innerButtress = slot.innerButtress !== false;
+  const key = outerSign + '|' + phase.toFixed(3) + '|' + (railGap ? railGap.join(',') : '-') + '|' + (innerButtress ? '1' : '0');
+  if (!ctx.geoCache) ctx.geoCache = new Map();
+  if (!ctx.geoCache.has(key)) ctx.geoCache.set(key, makeCurtainWallGeometry(outerSign, phase, { railGap, innerButtress }));
+  const mesh = new THREE.Mesh(ctx.geoCache.get(key), M.ashlar);
+  mesh.name = 'crispCurtainWall:' + slot.slotId;
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  g.add(mesh);
+  return g;
+}
+
+/* 램파트 석조 계단 (월드 좌표 · 1 메시) — 디딤석 + 계단식 낮은 난간 + 신주(新柱) + 착지대 */
+function buildRampartStairGeometry(st) {
+  const acc = { pos: [], nor: [], uv: [], col: [] };
+  const TILE = RAMPART.tileM, K = 64;
+  const uvFn = (x, y, z, nx, ny, nz) => {
+    if (Math.abs(nx) > 0.5) return [(z + K) / TILE, y / TILE];
+    if (Math.abs(ny) > 0.5) return [(x + K) / TILE, (z + K) / TILE];
+    return [(x + K) / TILE, y / TILE];
+  };
+  const boxW = (x0, x1, y0, y1, z0, z1, color) => {
+    const g = _uvRemap(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), uvFn);
+    _pushGeo(acc, g, color); g.dispose();
+  };
+  const place = (a0, a1, l0, l1, y0, y1, color) => {
+    if (a1 < a0) [a0, a1] = [a1, a0];
+    if (l1 < l0) [l0, l1] = [l1, l0];
+    if (st.axis === 'x') boxW(a0, a1, y0, y1, l0, l1, color);
+    else boxW(l0, l1, y0, y1, a0, a1, color);
+  };
+  const C_STEP = [1.04, 1.03, 1.0], C_RISER = [0.96, 0.96, 0.94], C_CAP = [1.10, 1.10, 1.06], C_PARA = [1.0, 1.0, 0.98];
+  const railT = 0.28; // 바깥쪽 난간 두께
+  const paraH = 0.85;
+  const latInner = st.faceOut - railT;
+  // 1) 디딤석 — solid stepped boxes (앞에서 꼭대기까지)
+  for (let i = 0; i < st.steps; i++) {
+    const a0 = st.start + st.dir * i * st.tread;
+    const y = (i + 1) * st.rise;
+    place(a0, st.end, st.faceMin, latInner, 0, y, i % 2 ? C_STEP : C_RISER);
+  }
+  // 2) 계단식 낮은 난간 (바깥쪽) + 돌 cap
+  for (let i = 0; i < st.steps; i++) {
+    const a0 = st.start + st.dir * i * st.tread, a1 = a0 + st.dir * st.tread;
+    const yTop = (i + 1) * st.rise;
+    place(a0, a1, latInner, st.faceOut, yTop, yTop + paraH, C_PARA);
+    place(a0 - st.dir * 0.02, a1 + st.dir * 0.02, latInner - 0.04, st.faceOut + 0.04, yTop + paraH, yTop + paraH + 0.08, C_CAP);
+  }
+  // 3) 꼭대기 착지대 (통로 높이 · 통로 쪽 난간 개방부로 0.35m 들어감 · 6mm 낮춰 z-fight 방지)
+  const landTop = st.top - 0.006;
+  place(st.end, st.landingEnd, st.landingMin, st.faceOut, 0, landTop, C_STEP);
+  place(st.end, st.landingEnd, latInner, st.faceOut, landTop, landTop + paraH, C_PARA);
+  place(st.end - st.dir * 0.02, st.landingEnd + st.dir * 0.04, latInner - 0.04, st.faceOut + 0.04, landTop + paraH, landTop + paraH + 0.08, C_CAP);
+  // 4) 바닥 신주(新柱) — 난간 시작점
+  const na0 = st.start - st.dir * 0.42, na1 = st.start + st.dir * 0.06;
+  place(na0, na1, latInner - 0.06, st.faceOut + 0.06, 0, 1.34, C_PARA);
+  place(na0 - st.dir * 0.05, na1 + st.dir * 0.05, latInner - 0.10, st.faceOut + 0.10, 1.34, 1.46, C_CAP);
+  return _finishGeo(acc);
+}
+
+/* 성벽 위 병사 (가드) 지오메트리 — 발바닥 y=0 · 정면 +Z · 키 1.80m · kind: 'spear' | 'bow' */
+function buildGuardGeometry(kind) {
+  const acc = { pos: [], nor: [], uv: [], col: [] };
+  const L = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
+  const IRON = L('#33373f'), IRON_L = L('#4a4f5a'), LEATHER = L('#2b241d'), BOOT = L('#191614');
+  const SKIN = L('#c39a76'), WOOD = L('#4a3524'), STEEL = L('#b6c0cc'), CLOAK = L('#7c2228'), CLOAK_D = L('#5a171d');
+  const box = (w, h, d, color, x, y, z, rx = 0, ry = 0, rz = 0) => _addMesh(acc, new THREE.BoxGeometry(w, h, d), color, x, y, z, rx, ry, rz);
+  // 다리 · 장화
+  for (const sx of [-0.115, 0.115]) {
+    box(0.17, 0.76, 0.21, LEATHER, sx, 0.40, 0);
+    box(0.19, 0.15, 0.28, BOOT, sx, 0.075, 0.025);
+  }
+  // 몸통 · 벨트 · 앞뒤 옷자락
+  box(0.46, 0.54, 0.29, IRON, 0, 1.05, 0);
+  box(0.49, 0.08, 0.31, BOOT, 0, 0.80, 0);
+  box(0.28, 0.46, 0.03, CLOAK, 0, 0.86, 0.157);
+  // 망토 (등) · 어깨 망토 · 아래로 퍼지는 자락
+  box(0.52, 1.00, 0.07, CLOAK_D, 0, 0.96, -0.185, -0.07, 0, 0);
+  box(0.62, 0.36, 0.08, CLOAK_D, 0, 0.38, -0.235, -0.12, 0, 0);
+  box(0.58, 0.15, 0.44, CLOAK, 0, 1.35, 0);
+  // 견갑 · 팔 · 장갑
+  for (const sx of [-1, 1]) {
+    _addMesh(acc, new THREE.SphereGeometry(0.12, 10, 8), IRON_L, sx * 0.305, 1.335, 0, 0, 0, 0, 1.15, 0.72, 1.15);
+    box(0.13, 0.56, 0.15, LEATHER, sx * 0.31, 1.02, 0.03);
+    box(0.125, 0.13, 0.135, SKIN, sx * 0.31, 0.72, 0.05);
+  }
+  // 목 · 머리 · 철모(챙 · 돌기 · 콧쇠)
+  _addMesh(acc, new THREE.CylinderGeometry(0.07, 0.075, 0.10, 10), SKIN, 0, 1.46, 0);
+  _addMesh(acc, new THREE.SphereGeometry(0.118, 12, 10), SKIN, 0, 1.60, 0.01, 0, 0, 0, 0.95, 1.05, 0.98);
+  _addMesh(acc, new THREE.CylinderGeometry(0.125, 0.142, 0.20, 14), IRON, 0, 1.70, 0);
+  _addMesh(acc, new THREE.CylinderGeometry(0.188, 0.188, 0.035, 16), IRON, 0, 1.615, 0);
+  box(0.035, 0.17, 0.03, IRON, 0, 1.60, 0.132);
+  _addMesh(acc, new THREE.CylinderGeometry(0.015, 0.03, 0.06, 8), IRON_L, 0, 1.83, 0);
+  // 무기
+  if (kind === 'bow') {
+    const bow = new THREE.TorusGeometry(0.60, 0.022, 6, 18, Math.PI);
+    bow.rotateZ(Math.PI / 2); bow.rotateY(Math.PI / 2);
+    _addMesh(acc, bow, WOOD, 0.42, 1.16, 0.14);
+    box(0.014, 1.20, 0.014, L('#d8d2c0'), 0.42, 1.16, 0.14);
+    // 등 뒤 화살통
+    box(0.15, 0.56, 0.13, WOOD, -0.17, 1.14, -0.27, 0, 0, 0.24);
+    for (const qx of [-0.21, -0.16, -0.11]) box(0.035, 0.12, 0.035, L('#d9d2c4'), qx, 1.44, -0.21, 0, 0, 0.24);
+  } else {
+    _addMesh(acc, new THREE.CylinderGeometry(0.024, 0.026, 2.42, 8), WOOD, 0.46, 1.24, 0.06);
+    _addMesh(acc, new THREE.CylinderGeometry(0.036, 0.036, 0.10, 8), IRON, 0.46, 2.44, 0.06);
+    _addMesh(acc, new THREE.ConeGeometry(0.058, 0.26, 8), STEEL, 0.46, 2.62, 0.06);
+    _addMesh(acc, new THREE.CylinderGeometry(0.032, 0.032, 0.07, 8), IRON, 0.46, 0.04, 0.06);
+    // 왼손 방패 (작은 원형 버클러)
+    _addMesh(acc, new THREE.CylinderGeometry(0.22, 0.22, 0.045, 14), WOOD, -0.40, 1.02, 0.14, Math.PI / 2, 0, 0);
+    _addMesh(acc, new THREE.CylinderGeometry(0.07, 0.07, 0.06, 10), IRON_L, -0.40, 1.02, 0.16, Math.PI / 2, 0, 0);
+  }
+  return _finishGeo(acc);
+}
+
+/** 성벽 통로 병사 + 천천히 순찰/호흡 sway — 공유 지오메트리 2종 · 공유 재질 1종 */
+function createRampartGuards(M, scene) {
+  const root = new THREE.Group(); root.name = 'rampart-guards';
+  const geos = { spear: buildGuardGeometry('spear'), bow: buildGuardGeometry('bow') };
+  const guards = [];
+  for (const def of RAMPART_GUARDS) {
+    const host = new THREE.Group();
+    host.position.set(def.host[0], RAMPART.walkwayY, def.host[1]);
+    host.rotation.y = def.host[2] || 0;
+    const mesh = new THREE.Mesh(geos[def.kind] || geos.spear, M.guard);
+    mesh.castShadow = true; mesh.receiveShadow = false;
+    mesh.name = 'guard:' + def.id;
+    host.add(mesh); root.add(host);
+    guards.push({ def, host, mesh });
+  }
+  scene.add(root);
+  return {
+    root, guards,
+    update(t) {
+      for (const g of guards) {
+        const d = g.def;
+        const ph = t * d.speed + d.phase;
+        const x = Math.sin(ph) * d.amp;
+        const dir = Math.cos(ph) >= 0 ? 1 : -1;
+        // 순찰 방향(로컬 ±X)을 바라본다 · 끝에서 천천히 회전
+        const turn = Math.cos(ph) / 0.18; // -1..1 부근에서 부드럽게
+        const baseFace = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+        g.mesh.rotation.y = baseFace + Math.max(-0.9, Math.min(0.9, turn)) * 0.55;
+        g.mesh.rotation.z = Math.sin(t * 0.9 + d.phase) * 0.018;
+        g.mesh.position.x = x;
+        g.mesh.position.z = d.localZ;
+        g.mesh.position.y = Math.abs(Math.sin(ph * 2)) * 0.022 + Math.sin(t * 1.7 + d.phase) * 0.006;
+      }
+    },
+  };
 }
 
 function buildRoundTower(M) {
@@ -772,6 +1131,7 @@ function buildDogFigure(M) {
 /* 폴백 타입 → 빌더 */
 const FALLBACK_BUILDERS = {
   stoneWall: buildStoneWall,
+  crispCurtainWall: buildCrispCurtainWall,
   roundTower: buildRoundTower,
   gatehouse: buildGatehouse,
   innHouse: buildInnHouse,
@@ -814,7 +1174,7 @@ export async function mountSlot(slot, parent, ctx) {
   const builder = FALLBACK_BUILDERS[slot.fallbackType] || FALLBACK_BUILDERS.none;
   let fallback = null;
   if (slot.fallbackType !== 'none') {
-    fallback = builder(ctx.M, ctx);
+    fallback = builder(ctx.M, ctx, slot);
     holder.add(fallback);
   }
 
@@ -945,6 +1305,58 @@ function createStars() {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
+   4-b) 먼 산 실루엣 링 (3겹 저폴리 능선 · 짙은 남보라 → 초저녁 하늘로 잠김)
+   ═══════════════════════════════════════════════════════════════════════════ */
+function createMountainRings() {
+  const group = new THREE.Group(); group.name = 'distant-mountain-rings';
+  const layers = [
+    { r: 104, hMin: 9, hMax: 21, base: 0x262148, top: 0x342e5e, freqs: [5, 11, 19, 31], seed: 1301, seg: 96 },
+    { r: 134, hMin: 13, hMax: 30, base: 0x352e5c, top: 0x463d78, freqs: [3, 9, 17, 29], seed: 1302, seg: 84 },
+    { r: 168, hMin: 18, hMax: 42, base: 0x4c4274, top: 0x635488, freqs: [4, 7, 15, 27], seed: 1303, seg: 72 },
+  ];
+  const haze = new THREE.Color(0x6b4f6e);
+  for (const L of layers) {
+    const rnd = rng(L.seed);
+    const ph = L.freqs.map(() => rnd() * Math.PI * 2);
+    const cBase = new THREE.Color(L.base), cTop = new THREE.Color(L.top);
+    const bot = cBase.clone().lerp(haze, 0.55);
+    const mid = cBase.clone().lerp(cTop, 0.45);
+    const pos = [], col = [], idx = [];
+    const seg = L.seg;
+    for (let i = 0; i <= seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      let n = 0.48 + 0.30 * Math.sin(a * L.freqs[0] + ph[0]) + 0.18 * Math.sin(a * L.freqs[1] + ph[1])
+        + 0.11 * Math.sin(a * L.freqs[2] + ph[2]) + 0.07 * Math.sin(a * L.freqs[3] + ph[3]);
+      n = Math.max(0, Math.min(1, n));
+      // 뾰족한 봉우리 느낌: 제곱으로 능선을 날카롭게
+      const k = 0.35 * n + 0.65 * n * n;
+      const h = L.hMin + (L.hMax - L.hMin) * k;
+      const x = Math.cos(a) * L.r, z = Math.sin(a) * L.r;
+      pos.push(x, -3, z); col.push(bot.r, bot.g, bot.b);
+      pos.push(x, -3 + h * 0.55, z); col.push(mid.r, mid.g, mid.b);
+      pos.push(x, -3 + h, z); col.push(cTop.r, cTop.g, cTop.b);
+    }
+    for (let i = 0; i < seg; i++) {
+      const a = i * 3, b = (i + 1) * 3;
+      for (let q = 0; q < 2; q++) {
+        idx.push(a + q, b + q, a + q + 1, b + q, b + q + 1, a + q + 1);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: true, depthWrite: true });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'mountain-ring-' + Math.round(L.r);
+    mesh.frustumCulled = false;
+    group.add(mesh);
+  }
+  return group;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
    5) createVillageScene
    ═══════════════════════════════════════════════════════════════════════════ */
 export function createVillageScene({ canvas, container, pickId = 'warrior', onZoneChange = null, onToast = null } = {}) {
@@ -961,17 +1373,24 @@ export function createVillageScene({ canvas, container, pickId = 'warrior', onZo
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(0x2a2542, 54, 150);
-  const camera = new THREE.PerspectiveCamera(42, 1, 0.3, 420);
+  // 부드러운 황혼 안개 (FogExp2) — 성채 초원이 먼 산·지평선으로 자연스럽게 잠김
+  scene.fog = new THREE.FogExp2(0x584468, 0.0052);
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.3, 460);
 
   const vfx = createVfx({ anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 4) });
 
   /* ── 텍스처·재질 ── */
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 4);
+  const ashlarCanvases = drawAshlarCanvases(1024);
+  const ashlarBumpTex = new THREE.CanvasTexture(ashlarCanvases.bump);
+  ashlarBumpTex.wrapS = ashlarBumpTex.wrapT = THREE.RepeatWrapping;
+  ashlarBumpTex.anisotropy = aniso; ashlarBumpTex.colorSpace = THREE.NoColorSpace; ashlarBumpTex.needsUpdate = true;
   const tex = {
-    grass: _tex(drawGrassCanvas(512), aniso, { repeat: [16, 16] }),
+    grass: _tex(drawGrassCanvas(512), aniso, { repeat: [52, 52] }),
     cobble: _tex(drawCobbleCanvas(512), aniso, { repeat: [1, 1] }),
     brick: _tex(drawBrickCanvas(512), aniso, { repeat: [2.2, 1.6] }),
+    ashlar: _tex(ashlarCanvases.color, aniso, { repeat: [1, 1] }),
+    ashlarBump: ashlarBumpTex,
     roof: _tex(drawRoofCanvas(512), aniso, { repeat: [3.4, 2.4] }),
     plaster: _tex(drawPlasterCanvas(512), aniso, { repeat: [2.5, 1.8] }),
     wood: _tex(drawWoodCanvas(512), aniso, { repeat: [1.5, 1.5] }),
@@ -995,18 +1414,20 @@ export function createVillageScene({ canvas, container, pickId = 'warrior', onZo
   moonKey.shadow.camera.left = -34; moonKey.shadow.camera.right = 34; moonKey.shadow.camera.top = 30; moonKey.shadow.camera.bottom = -30;
   moonKey.shadow.bias = -0.0006;
   scene.add(moonKey); scene.add(moonKey.target); moonKey.target.position.set(0, 0, 0);
-  const duskFill = new THREE.DirectionalLight(0xff9a5a, 0.62);
+  const duskFill = new THREE.DirectionalLight(0xff9a5a, 0.50);
   duskFill.position.set(-30, 9, -8);
   scene.add(duskFill);
   const rimLight = new THREE.DirectionalLight(0x8ea8ff, 0.5);
   rimLight.position.set(14, 16, -26);
   scene.add(rimLight);
 
-  /* ── 하늘 돔 + 별 + 지면 ── */
+  /* ── 하늘 돔 + 별 + 먼 산 링 + 지면 ── */
   const sky = createSkyDome(); scene.add(sky);
   const stars = createStars(); scene.add(stars);
+  const mountains = createMountainRings(); scene.add(mountains);
 
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(170, 170, 1, 1), M.grass);
+  // 지면은 560m 대평면 — 먼 가장자리는 FogExp2 + 먼 산 링 뒤로 잠겨 사각 경계선이 보이지 않는다
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(560, 560, 1, 1), M.grass);
   ground.rotation.x = -Math.PI / 2; ground.position.y = 0; ground.receiveShadow = true;
   scene.add(ground);
 
@@ -1111,8 +1532,8 @@ export function createVillageScene({ canvas, container, pickId = 'warrior', onZo
     ctx.chimneySmokeTick = tick;
   }
 
-  // 정원수 2그루 (북서·북동 모서리 앞 — 시야 방해 없음)
-  for (const [tx, tz, sc] of [[-19.6, -11.6, 1.0], [13.2, -12.3, 1.08], [-20.4, 11.2, 0.9]]) {
+  // 정원수 2그루 (북서·북동 모서리 앞 — 시야 방해 없음 · 남서 나무는 서쪽 계단 자리를 피해 1m 안쪽으로)
+  for (const [tx, tz, sc] of [[-19.6, -11.6, 1.0], [13.2, -12.3, 1.08], [-19.0, 10.4, 0.9]]) {
     const tr = new THREE.Group();
     tr.add(cyl(0.26 * sc, 0.4 * sc, 3.2 * sc, 8, M.trunk, 0, 1.6 * sc, 0));
     tr.add(sph(1.55 * sc, M.leaf, 0, 4.1 * sc, 0, 1, 0.9, 1));
@@ -1120,6 +1541,19 @@ export function createVillageScene({ canvas, container, pickId = 'warrior', onZo
     tr.add(sph(1.05 * sc, M.leaf, -0.85 * sc, 3.6 * sc, -0.35 * sc));
     tr.position.set(tx, 0, tz); scene.add(tr);
   }
+
+  /* ── 램파트 석조 계단 2기 (북쪽 신전 옆 + 서/남 모서리 · 성벽 안쪽 면에 밀착) ── */
+  const rampartStairs = new THREE.Group(); rampartStairs.name = 'rampart-stairs'; scene.add(rampartStairs);
+  for (const st of RAMPART.stairs) {
+    const geo = buildRampartStairGeometry(st);
+    const mesh = new THREE.Mesh(geo, M.ashlar);
+    mesh.name = 'rampart-stair:' + st.id;
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    rampartStairs.add(mesh);
+  }
+
+  /* ── 성벽 위 병사 9인 (통로 바닥 y=5.40 · 발끝 정확히 접지 · 느린 순찰) ── */
+  const rampartGuards = createRampartGuards(M, scene);
 
   /* ── 슬롯 마운트 (GLB + 폴백) ── */
   const worldRoot = new THREE.Group(); worldRoot.name = 'village-slots'; scene.add(worldRoot);
@@ -1311,6 +1745,7 @@ export function createVillageScene({ canvas, container, pickId = 'warrior', onZo
       if (k >= 1) camState.tween = null;
     }
     updateHero(dt);
+    rampartGuards.update(animT);
     vfx.update(animT);
     if (ctx.chimneySmokeTick) ctx.chimneySmokeTick(animT);
     // 달빛·별 은은한 호흡
@@ -1409,6 +1844,7 @@ export function createVillageScene({ canvas, container, pickId = 'warrior', onZo
         hero: { x: +heroMove.x.toFixed(2), z: +heroMove.z.toFixed(2) },
         renderer: { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, size: [renderer.domElement.width, renderer.domElement.height], dpr: renderer.getPixelRatio() },
         vfx: { ...vfx.stats },
+        rampart: { guards: rampartGuards.guards.length, stairs: RAMPART.stairs.length, walkwayY: RAMPART.walkwayY, merlonTop: RAMPART.merlonTop },
         pickId,
       };
     },
