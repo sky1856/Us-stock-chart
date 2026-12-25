@@ -4,12 +4,13 @@
 //                        Skip 상시 표시 · 무음 자동재생(+음소거 해제 버튼) · 재생이 막히면 [▶ 오프닝 재생] 폴백(검은 화면 멈춤 0).
 //                        종료/Skip → 페이드로 노을 절벽 1단계(charselect group) 전환.
 // · 1단계 우상단       : [🎬 오프닝 다시 보기] → 트레일러 재생 후 1단계 복귀 · [📢 공지] → 공지사항 모달.
-// · 3단계 #ov-cabin   : 오두막 프롤로그 — 아버지의 유품 Lv 1 수령 카드(선택 직업의 유품 이름·설명란·판매 불가 배지) + [모험 시작]/Skip.
+// · 3단계 #ov-cabin   : 오두막 영화 프롤로그 씬 — "아버지는 옛날 전설의 기사였다." 서사만 보여주고
+//                        [모험 시작]/Skip → game_shell 이 ./act1.html?class&gender&name 으로 이동한다.
+//                        (유품 수령 카드는 여기서 그리지 않는다 — act1.html 오두막 실내에서 상자를 직접 열어 받는다.)
 // · #rotate-gate      : 모바일 세로((orientation: portrait) and (max-width: 760px))에서만 최상단 「가로로 돌려 주세요」 게이트.
 //                        #app inert + 재생 중 트레일러 일시정지(소리 없는 차단). 가로·데스크톱에서는 표시 0.
 // · #noticeModal      : 공지사항(아이폰 전체화면 실행 팁 + 가로 전용 안내) — ×/바깥 클릭/Esc 닫기 · [다시 보지 않기] localStorage.
 // · 유품 이름·설명·공통 태그는 config.js FATHER_HEIRLOOMS · HEIRLOOM_TAG 단일 기준표를 그대로 쓴다.
-import { CLASSES, FATHER_HEIRLOOMS, HEIRLOOM_TAG } from './config.js';
 
 const LS_TRAILER = 'darksalt.v2.openingTrailerSeen';
 const LS_NOTICE = 'darksalt.v2.noticeDismissed';
@@ -55,9 +56,8 @@ export function initOpening(hooks = {}) {
     // 트레일러
     trailer: $('trailer'), video: $('trailerVideo'), skip: $('trailerSkip'), sound: $('trailerSound'),
     play: $('trailerPlay'), hint: $('trailerHint'), bar: $('trailerBar'),
-    // 오두막 프롤로그
+    // 오두막 프롤로그 (영화 씬 — 카드 없음)
     cabin: $('ov-cabin'), cabinSkip: $('cabinSkip'), cabinGo: $('cabinGo'), cabinGoIco: $('cabinGoIco'),
-    cabinIco: $('cabinIco'), cabinName: $('cabinHeirloomName'), cabinDesc: $('cabinHeirloomDesc'), cabinNote: $('cabinHeirloomNote'),
     // 1단계 우상단
     replay: $('csReplay'), noticeBtn: $('csNoticeBtn'),
     // 공지 모달
@@ -275,23 +275,20 @@ export function initOpening(hooks = {}) {
   }
   els.replay?.addEventListener('click', () => { if (!trailerOpen) showTrailer('replay'); });
 
-  /* ════════════════════════ 3) 오두막 프롤로그 (아버지의 유품) ════════════════════════ */
+  /* ════════════════════════ 3) 오두막 영화 프롤로그 씬 ════════════════════════
+   * 서사 2줄("아버지는 옛날 전설의 기사였다.") + [모험 시작]/Skip 만 보여준다.
+   * Lv 1 유품 수령 카드는 act1.html 오두막 실내(참나무 상자 상호작용)로 옮겼다. */
+  const CABIN_ICONS = { warrior: '⚔️', mage: '🔮', rogue: '🗡️', ranger: '🏹' };
   function openCabin({ classId = 'warrior', heroName = '' } = {}) {
     if (!els.cabin) return false;
-    const id = FATHER_HEIRLOOMS[classId] ? classId : 'warrior';
-    const cls = CLASSES[id];
-    const h = FATHER_HEIRLOOMS[id];
+    const id = CABIN_ICONS[classId] ? classId : 'warrior';
     clearTimeout(cabinTimer);
-    if (els.cabinIco) els.cabinIco.textContent = cls.icon;
-    if (els.cabinName) els.cabinName.textContent = h.name;
-    if (els.cabinDesc) els.cabinDesc.textContent = h.desc;
-    if (els.cabinNote) els.cabinNote.textContent = HEIRLOOM_TAG;
-    if (els.cabinGoIco) els.cabinGoIco.textContent = cls.icon;
+    if (els.cabinGoIco) els.cabinGoIco.textContent = CABIN_ICONS[id];
     els.cabin.dataset.class = id;
     els.cabin.dataset.heroName = String(heroName || '');
     cabinOpen = true;
     els.cabin.hidden = false;
-    // 숨김 → 표시 시 CSS 등장 애니메이션(서사 2줄 → 카드)이 처음부터 다시 흐른다.
+    // 숨김 → 표시 시 CSS 등장 애니메이션(서사 2줄 → 버튼)이 처음부터 다시 흐른다.
     nextFrame(() => { if (cabinOpen) els.cabin.classList.add('is-on'); });
     try { els.cabinGo?.focus({ preventScroll: true }); } catch (e) { /* noop */ }
     return true;

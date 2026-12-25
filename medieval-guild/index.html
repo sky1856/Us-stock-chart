@@ -318,7 +318,8 @@
 
   <!-- ── 2단계: 노을 절벽 2단계 모험자 선택 (PR #702 확정 화면 복원) ──
        1단계: 🌅 노을 절벽 UE5 4직업 단체 키아트 + 실시간 2.5D(지팡이 불꽃·불씨·안개·호흡) + 직업 4명 투명 히트박스
-       2단계: 선택한 모험자 상세 — 중앙 대형 아치 일러스트(노을 절벽 경갑 UE5 8종 = 4직업 × ♂/♀) · 직업 레일 · 아버지의 유품 · 시작하기 -->
+       2단계: 선택한 모험자 상세 — 중앙 대형 아치 일러스트(노을 절벽 경갑 UE5 8종 = 4직업 × ♂/♀) · 직업 레일 · 아버지의 유품 이름·설명란 · 이름입력 · 시작하기
+       [시작하기] → 3단계 오두막 영화 프롤로그 씬 → [모험 시작]/Skip → ./act1.html?class&gender&name -->
   <div id="charSelect" class="cs-root" data-stage="group" hidden aria-label="모험자 선택">
     <canvas id="csCanvas" class="cs-canvas" aria-hidden="true"></canvas>
     <canvas id="csCanvasFx" class="cs-canvas cs-canvas-fx" aria-hidden="true"></canvas>
@@ -392,32 +393,19 @@
     </div>
   </div>
 
-  <!-- ── 3단계: 오두막 프롤로그 — 아버지의 유품 수령 (시작하기 → 모험 시작 → 마을) ── -->
-  <section id="ov-cabin" class="cabin" hidden aria-label="오두막 프롤로그 — 아버지의 유품">
+  <!-- ── 3단계: 오두막 영화 프롤로그 씬 (선택 → 모험 시작/Skip → act1.html 오두막 실내) ──
+       · 유품 수령 카드 없음 — 유품은 act1.html 오두막 실내에서 참나무 상자를 직접 열어 받는다.
+       · [모험 시작]·[Skip] → ./act1.html?class=…&gender=m|f&name=… (선택한 직업·성별·이름 그대로) -->
+  <section id="ov-cabin" class="cabin" hidden aria-label="오두막 프롤로그 — 아버지의 옛이야기">
     <div class="cabin-bg" aria-hidden="true"></div>
     <div class="cabin-light" aria-hidden="true"></div>
     <div class="cabin-shade" aria-hidden="true"></div>
     <div class="cabin-embers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-    <button type="button" id="cabinSkip" class="cabin-skip" aria-label="건너뛰고 바로 마을로">Skip <span aria-hidden="true">›</span></button>
+    <button type="button" id="cabinSkip" class="cabin-skip" aria-label="건너뛰고 오두막으로 들어가기">Skip <span aria-hidden="true">›</span></button>
     <div class="cabin-inner">
       <p class="cabin-kicker">PROLOGUE · 오래된 오두막</p>
       <p class="cabin-line cabin-line-1" id="cabinLine1">아버지는 옛날 전설의 기사였다.</p>
       <p class="cabin-line cabin-line-2" id="cabinLine2">오늘, 오래된 오두막의 참나무 상자에서 아버지의 유품을 꺼낸다.</p>
-      <div class="cabin-card" id="cabinCard">
-        <div class="cc-head">
-          <span class="cc-lv">Lv 1</span>
-          <span class="cc-cap">아버지의 유품 수령</span>
-          <span class="cc-badge">판매 불가</span>
-        </div>
-        <div class="cc-body">
-          <span class="cc-ico" id="cabinIco" aria-hidden="true">⚔️</span>
-          <div class="cc-text">
-            <div class="cc-name" id="cabinHeirloomName">녹슨 아버지의 쇠검</div>
-            <p class="cc-desc" id="cabinHeirloomDesc">오두막 참나무 상자에 남겨진 낡은 검. 날은 무디고 녹이 슬었지만, 자루를 쥐면 이상할 만큼 손에 익숙하다.</p>
-          </div>
-        </div>
-        <p class="cc-note" id="cabinHeirloomNote">판매·분해 불가 · 퀘스트 진행 시 5단계(불꽃 오라)까지 자연 진화</p>
-      </div>
       <div class="cabin-actions">
         <button type="button" id="cabinGo" class="btn cabin-go"><span id="cabinGoIco" aria-hidden="true">⚔️</span> 모험 시작</button>
       </div>

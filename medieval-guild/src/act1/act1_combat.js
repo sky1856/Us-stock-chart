@@ -20,10 +20,20 @@
   function rnd(a, b) { return a + Math.random() * (b - a); }
   function dist(ax, az, bx, bz) { return Math.sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz)); }
   function normAngle(a) { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
+  function nowMs() { return Math.round((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()); }
+  /** 노을 절벽에서 고른 모험자 이름 — 태그 제거 · 공백 정리 · 12자 제한 · 비었으면 기본값 */
+  function cleanHeroName(v) {
+    var s = String(v == null ? '' : v).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 12);
+    return s || CFG.DEFAULT_HERO.name;
+  }
+  function cleanGender(v) {
+    var g = String(v == null ? '' : v).toLowerCase();
+    return (g === 'f' || g === 'female' || g === 'woman' || g === 'w') ? 'f' : 'm';
+  }
 
   /* ------------------------------------------------------------ 상태 */
   var S = {
-    classId: 'warrior', level: 1, exp: 0, gold: 0,
+    classId: 'warrior', gender: 'm', heroName: CFG.DEFAULT_HERO.name, level: 1, exp: 0, gold: 0,
     hp: 0, mp: 0, maxHp: 0, maxMp: 0, atk: 0, crit: 0.05, speed: 4.5,
     mats: { rustIron: 0, roughLeather: 0 },
     potions: { hp: 2, mp: 1 },
@@ -248,7 +258,7 @@
   function showHeirloomPopup(cb) {
     var h = CFG.HEIRLOOM[S.classId][0];
     el('popName').innerHTML = icoSvg(classIco()) + ' ' + h.name;
-    el('popTier').textContent = CFG.TIER_LABEL[0] + ' · 1단계 유품 · 공격력 +' + CFG.TIER_ATK[0];
+    el('popTier').textContent = '1단계 유품 · 공격력 +' + CFG.TIER_ATK[0];
     el('popDesc').textContent = h.desc;
     var pop = el('a1ItemPop');
     pop.classList.remove('a1-hidden');
@@ -261,21 +271,136 @@
     ok.addEventListener('click', handler);
   }
 
+  /* ------------------------------------------------------ 아버지의 유품 회상 훅
+   * 상자 상호작용 →
+   *   ① window.ACT1_HOOKS.playFatherFlashback(done) 에 3D 컷신 모듈이 등록돼 있으면 먼저 재생(모듈이 done()/Promise 완료)
+   *   ② 없으면 내장 1.5초 정적 연출("아버지는 옛날 전설의 기사였다." · Skip) → Lv 1 아버지의 유품 수령 팝업.
+   * 영상 파일·<video> 미사용(요청 0 · 404 0 · 추가 MB 0). 훅이 던지거나 거부하면 내장 연출로 폴백. */
+  var FLASH = {
+    active: false, phase: 'idle', source: null, skipped: false, hookError: null,
+    holdTimer: 0, fadeTimer: 0, progressTimer: 0, pending: null, bound: false, startedAt: 0, finishedAt: 0
+  };
+  A1.flashback = function () {
+    var cfg = CFG.FATHER_FLASH || {};
+    var hooks = (typeof window !== 'undefined' && window.ACT1_HOOKS) || null;
+    return {
+      active: FLASH.active, phase: FLASH.phase, source: FLASH.source, skipped: FLASH.skipped,
+      hookError: FLASH.hookError, holdMs: cfg.holdMs || 1500,
+      hookRegistered: !!(hooks && typeof hooks[cfg.hookName || 'playFatherFlashback'] === 'function'),
+      startedAt: FLASH.startedAt, finishedAt: FLASH.finishedAt
+    };
+  };
+  function flashPrefersReduced() {
+    try { return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
+  }
+  function flashCleanup() {
+    clearTimeout(FLASH.holdTimer); clearTimeout(FLASH.fadeTimer); clearInterval(FLASH.progressTimer);
+    FLASH.holdTimer = 0; FLASH.fadeTimer = 0; FLASH.progressTimer = 0;
+  }
+  function finishFlashback(skipped) {
+    if (!FLASH.active || FLASH.phase === 'leaving') return false;
+    FLASH.phase = 'leaving';
+    FLASH.skipped = !!skipped;
+    flashCleanup();
+    var box = el('a1Flash');
+    if (FLASH.source === 'builtin' && box) { box.classList.remove('is-on'); box.classList.add('is-leaving'); }
+    var done = function () {
+      if (FLASH.phase !== 'leaving') return;
+      if (box) { box.classList.add('a1-hidden'); box.classList.remove('is-leaving', 'is-on'); }
+      FLASH.active = false; FLASH.phase = 'done'; FLASH.finishedAt = nowMs();
+      var cb = FLASH.pending; FLASH.pending = null;
+      try { if (typeof cb === 'function') cb(); } catch (e) { console.error('[act1] flashback callback', e); }
+    };
+    if (FLASH.source === 'builtin' && box && !flashPrefersReduced()) FLASH.fadeTimer = setTimeout(done, (CFG.FATHER_FLASH && CFG.FATHER_FLASH.fadeMs) || 320);
+    else done();
+    return true;
+  }
+  function startBuiltinFlash() {
+    var cfg = CFG.FATHER_FLASH || {};
+    FLASH.source = 'builtin';
+    var box = el('a1Flash');
+    if (!box) { finishFlashback(true); return; }
+    if (el('a1FlashLine')) el('a1FlashLine').textContent = cfg.line || '아버지는 옛날 전설의 기사였다.';
+    if (el('a1FlashSub')) el('a1FlashSub').textContent = cfg.sub || '';
+    var bar = el('a1FlashBar'); if (bar) bar.style.width = '0%';
+    box.classList.remove('a1-hidden', 'is-leaving');
+    requestAnimationFrame(function () { if (FLASH.active && FLASH.source === 'builtin') box.classList.add('is-on'); });
+    setTimeout(function () { if (FLASH.active && FLASH.source === 'builtin') box.classList.add('is-on'); }, 60);
+    var hold = cfg.holdMs || 1500, t0 = nowMs();
+    clearInterval(FLASH.progressTimer);
+    FLASH.progressTimer = setInterval(function () {
+      if (!FLASH.active || FLASH.source !== 'builtin') return;
+      var k = Math.min(1, (nowMs() - t0) / hold);
+      if (bar) bar.style.width = (k * 100).toFixed(1) + '%';
+    }, 60);
+    clearTimeout(FLASH.holdTimer);
+    FLASH.holdTimer = setTimeout(function () {
+      if (FLASH.active && FLASH.source === 'builtin' && FLASH.phase === 'running') finishFlashback(false);
+    }, hold);
+  }
+  function playFlashback(onDone) {
+    var cfg = CFG.FATHER_FLASH || {};
+    if (!cfg.enabled) { if (typeof onDone === 'function') onDone(); return false; }
+    if (FLASH.active) return false;
+    flashCleanup();
+    FLASH.active = true; FLASH.phase = 'running'; FLASH.source = null; FLASH.skipped = false; FLASH.hookError = null;
+    FLASH.pending = onDone; FLASH.startedAt = nowMs(); FLASH.finishedAt = 0;
+
+    /* ① 3D 컷신 모듈 훅 — 등록돼 있으면 먼저 실행, done()/Promise 완료 후에만 팝업 */
+    var hooks = (typeof window !== 'undefined' && window.ACT1_HOOKS) || null;
+    var hook = hooks && hooks[cfg.hookName || 'playFatherFlashback'];
+    if (typeof hook === 'function') {
+      FLASH.source = 'hook';
+      var settled = false;
+      var finishHook = function () {
+        if (settled) return; settled = true;
+        if (FLASH.active) finishFlashback(false);
+      };
+      try {
+        var ret = hook.call(hooks, finishHook, { classId: S.classId, gender: S.gender, heroName: S.heroName });
+        if (ret && typeof ret.then === 'function') {
+          ret.then(finishHook, function (err) {
+            FLASH.hookError = String((err && err.message) || err);
+            if (settled) return; settled = true;
+            if (FLASH.active) { FLASH.phase = 'running'; startBuiltinFlash(); }   // 훅 실패 → 내장 연출 폴백
+          });
+        }
+        return true;
+      } catch (err) {
+        FLASH.hookError = String((err && err.message) || err);
+        /* 훅 예외 → 내장 연출로 폴백 */
+      }
+    }
+    startBuiltinFlash();
+    return true;
+  }
+  function bindFlashback() {
+    if (FLASH.bound) return; FLASH.bound = true;
+    var skip = el('a1FlashSkip');
+    skip?.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); finishFlashback(true); });
+  }
+  A1.skipFlashback = function () { return finishFlashback(true); };
+  A1.playFlashback = function (cb) { return playFlashback(cb); };
+
   /* ------------------------------------------------------ 상자·문 상호작용 */
+  function receiveHeirloom() {
+    S.heirloom = { stage: 1 };
+    recalcStats();
+    attachWeapon();
+    sfx('pickup');
+    questProgress(0, 1);
+    toast(icoSvg(classIco()) + ' 아버지의 유품을 받아 들었다 — ' + CFG.HEIRLOOM[S.classId][0].name);
+    INDOOR_STATE.chestDone = true;
+    if (WORLD.INDOOR.chestLight) WORLD.INDOOR.chestLight.intensity = 0.25;
+    if (WORLD.INDOOR.chestLock) WORLD.INDOOR.chestLock.material = new T.MeshBasicMaterial({ color: '#5a4326' });
+  }
   function interactChest() {
     if (S.quest[0].done) { toast('상자는 이미 비어 있다.'); return; }
-    showHeirloomPopup(function () {
-      S.heirloom = { stage: 1 };
-      recalcStats();
-      attachWeapon();
-      sfx('pickup');
-      questProgress(0, 1);
-      toast(icoSvg(classIco()) + ' 아버지의 유품을 받아 들었다 — ' + CFG.HEIRLOOM[S.classId][0].name);
-      INDOOR_STATE.chestDone = true;
-      if (WORLD.INDOOR.chestLight) WORLD.INDOOR.chestLight.intensity = 0.25;
-      if (WORLD.INDOOR.chestLock) WORLD.INDOOR.chestLock.material = new T.MeshBasicMaterial({ color: '#5a4326' });
+    if (FLASH.active) return;
+    playFlashback(function () {
+      showHeirloomPopup(receiveHeirloom);
+      A1.updateHud();
     });
-    A1.updateHud();
   }
 
   function interactDoor() {
@@ -718,7 +843,7 @@
 
   /* ------------------------------------------------------ 상호작용 라우팅 */
   function doInteract() {
-    if (S.dead) return;
+    if (S.dead || FLASH.active || A1.bagOpen) return;
     if (A1.mode === 'indoor') {
       var tgt = WORLD.indoorTarget(player.x, player.z, INDOOR_STATE.chestDone);
       if (tgt === 'chest') interactChest();
@@ -731,6 +856,10 @@
   /* ------------------------------------------------------ 입력 바인딩 */
   function bindInput(canvas) {
     window.addEventListener('keydown', function (e) {
+      if (FLASH.active) {
+        if (e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter') { finishFlashback(true); e.preventDefault(); }
+        return;
+      }
       keys[e.code] = true;
       if (e.code === 'Space') { doAttack(false); e.preventDefault(); }
       if (e.code === 'KeyQ') { doAttack(true); e.preventDefault(); }
@@ -1437,6 +1566,9 @@
       mode: A1.mode,
       classId: S.classId,
       className: CFG.CLASSES[S.classId].name,
+      gender: S.gender,
+      heroName: S.heroName,
+      flashback: A1.flashback(),
       level: S.level,
       exp: S.exp,
       gold: S.gold,
@@ -1748,6 +1880,7 @@
     /* 히트스톱 — 타격 순간 세계가 아주 잠깐 멈춘다 */
     if (hitstopT > 0) { hitstopT -= dt; dt *= 0.14; }
     if (A1.bagOpen) { WORLD.renderer.render(A1.mode === 'indoor' ? WORLD.INDOOR.scene : WORLD.scene, WORLD.camera); return; }
+    if (FLASH.active) { WORLD.renderer.render(A1.mode === 'indoor' ? WORLD.INDOOR.scene : WORLD.scene, WORLD.camera); return; }
 
     if (A1.mode === 'indoor') {
       updatePlayer(dt);
@@ -1781,6 +1914,9 @@
       var cls = (params.get('class') || 'warrior').toLowerCase();
       if (!CFG.CLASSES[cls]) cls = 'warrior';
       S.classId = cls;
+      /* 노을 절벽에서 고른 성별(m|f) · 이름 — URL 쿼리 그대로 오두막 실내 모험자로 시작 */
+      S.gender = cleanGender(params.get('gender'));
+      S.heroName = cleanHeroName(params.get('name'));
       if (params.get('act1qa') === '1') S.qaFast = true;
 
       var c = CFG.CLASSES[cls];
@@ -1791,8 +1927,8 @@
       WORLD.build(canvas);
       bindInput(canvas);
 
-      /* 플레이어 캐릭터(절차적 슬림 메쉬 — 직업별 색) */
-      var fig = WORLD.buildFigure({ cloth: c.cloth, cloak: c.cloak, skin: '#caa27e', trim: c.trim, cape: c.cloak });
+      /* 플레이어 캐릭터(절차적 슬림 메쉬 — 직업별 색 · 선택한 성별 실루엣) */
+      var fig = WORLD.buildFigure({ cloth: c.cloth, cloak: c.cloak, skin: '#caa27e', trim: c.trim, cape: c.cloak, gender: S.gender });
       player.group = new T.Group();
       player.group.add(fig);
       player.fig = fig;
@@ -1810,6 +1946,12 @@
       el('a1Emblem').innerHTML = icoSvg(classIco());
       el('a1ClassName').textContent = c.name;
       el('a1WeapName').textContent = CFG.HEIRLOOM[cls][0].name;
+      if (el('a1HeroName')) el('a1HeroName').textContent = S.heroName;
+      if (el('a1Gender')) el('a1Gender').textContent = S.gender === 'f' ? '여성' : '남성';
+      if (el('a1Emblem')) el('a1Emblem').setAttribute('aria-label', S.heroName + ' · ' + c.name);
+      document.body.dataset.heroName = S.heroName;
+      document.body.dataset.gender = S.gender;
+      bindFlashback();
       /* 직업별 강공격 스킬 아이콘 */
       var heavyIco = { warrior: 'flame', mage: 'flame', rogue: 'daggers', ranger: 'bow' }[cls] || 'flame';
       var hv = el('tHeavy');

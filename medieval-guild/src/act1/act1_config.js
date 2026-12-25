@@ -12,6 +12,24 @@
   ACT1.TITLE = '꺼져가는 등불의 순례';
   ACT1.ACT_LABEL = '1막 · 외진 오두막과 작은 고향';
 
+  /* ------------------------------------------------------ 모험자 기본값 · 아버지의 유품 회상 훅
+   * index.html 노을 절벽에서 고른 class·gender(m|f)·name 이 URL 쿼리로 들어온다.
+   * (파라미터 없이 직접 열어도 기본값으로 안전하게 시작)
+   * · FATHER_FLASH : 오두막 참나무 상자 상호작용 시
+   *   ① window.ACT1_HOOKS.playFatherFlashback(done) 에 3D 컷신 모듈이 등록돼 있으면 그것을 먼저 재생,
+   *   ② 없으면 내장 1.5초 정적 연출("아버지는 옛날 전설의 기사였다.") → Lv 1 아버지의 유품 수령 팝업.
+   *   AI 영상 파일·<video> 미사용(영상 요청 0 · 404 0 · 추가 MB 0). */
+  ACT1.DEFAULT_HERO = { gender: 'm', name: '아셀' };
+  ACT1.FATHER_FLASH = {
+    id: 'father-leaving',
+    enabled: true,
+    hookName: 'playFatherFlashback',
+    holdMs: 1500,
+    fadeMs: 320,
+    line: '아버지는 옛날 전설의 기사였다.',
+    sub: '오래된 오두막, 참나무 상자에서 아버지의 유품을 꺼낸다.'
+  };
+
   /* ------------------------------------------------------------------ 직업 4종
    * 모험자 스탯: hp/mp/atk/def/speed/crit. 레벨당 성장 growth.
    * 공격: type 'melee' | 'ranged' · range(사거리 m) · arc(부채꼴 rad) · cd(초) · mult(배율)
