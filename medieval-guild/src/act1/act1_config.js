@@ -150,7 +150,7 @@
   ACT1.MONSTERS = {
     dog: {
       id: 'dog', name: '들개', lv: 2, hp: 34, atk: 11, def: 0, speed: 4.25, radius: 0.55, height: 1.5,
-      aggro: 8.5, attackRange: 1.7, windup: 0.50, recover: 0.62, cd: 1.05, lunge: 0.55,
+      aggro: 5.2, attackRange: 1.7, windup: 0.50, recover: 0.62, cd: 1.05, lunge: 0.55,
       exp: 18, gold: [7, 13],
       drops: [{ id: 'roughLeather', chance: 0.66, qty: [1, 1] }, { id: 'rustIron', chance: 0.18, qty: [1, 1] }],
       color: '#5b4a3c', accent: '#c9924a',
@@ -158,7 +158,7 @@
     },
     slime: {
       id: 'slime', name: '잿빛 슬라임', lv: 3, hp: 48, atk: 14, def: 2, speed: 2.65, radius: 0.62, height: 1.35,
-      aggro: 7.5, attackRange: 1.65, windup: 0.66, recover: 0.86, cd: 1.4, lunge: 0.35,
+      aggro: 4.2, attackRange: 1.65, windup: 0.66, recover: 0.86, cd: 1.4, lunge: 0.35,
       exp: 22, gold: [8, 14],
       drops: [{ id: 'rustIron', chance: 0.74, qty: [1, 1] }, { id: 'roughLeather', chance: 0.08, qty: [1, 1] }],
       color: '#7f8a92', accent: '#aebfc8',
@@ -166,11 +166,33 @@
     },
     bandit: {
       id: 'bandit', name: '들판 도적', lv: 5, hp: 86, atk: 19, def: 4, speed: 3.7, radius: 0.56, height: 1.85,
-      aggro: 9.5, attackRange: 1.9, windup: 0.62, recover: 0.8, cd: 1.2, lunge: 0.6,
+      aggro: 6.2, attackRange: 1.9, windup: 0.62, recover: 0.8, cd: 1.2, lunge: 0.6,
       exp: 42, gold: [22, 34],
       drops: [{ id: 'rustIron', chance: 0.85, qty: [1, 2] }, { id: 'roughLeather', chance: 0.5, qty: [1, 1] }],
       color: '#3c3a36', accent: '#a3362c',
       label: '들판 도적'
+    }
+  };
+
+  /* ------------------------------------------------------ 몬스터 AI 밸런스 (2026-12-26 박지훈 님 "몹이 너무 달려들더라")
+   *  · 인식(aggro) 반경 — 기존 8.5/7.5/9.5 → 약 60~65% (5.2/4.2/6.2) · 초보 몹(들개·슬라임)은 더 짧게
+   *  · 동시 추격 상한 maxChasers 3 — 한 번에 최대 3마리만 달려들고 나머지는 대기·배회(개떼 방지)
+   *  · 리쉬 leashDist — 스폰 지점에서 이 거리 이상 멀어지면 즉시 해제 후 제자리 복귀(타입별 leashMul)
+   *  · 안전지대(VILLAGE_SAFE_ZONE) 경계·플레이어 안전지대 진입 → 즉시 어그로 해제
+   *  · 첫 공격 텀 firstAttackDelay — 달려든 직후 바로 두들기지 않고 짧은 준비 동작 후 첫 공격
+   *  · 재인식 쿨 calmTime — 어그로가 풀린 직후 이 시간 동안은 다시 달려들지 않는다 */
+  ACT1.AGGRO = {
+    maxChasers: 3,
+    leashDist: 11.0,
+    firstAttackDelay: 0.85,
+    calmTime: 2.6,
+    reAggroDelay: 0.55,
+    returnSpeedMul: 1.15,
+    safeMargin: 0.45,
+    byType: {
+      dog: { aggroMul: 1.0, leashMul: 1.0, firstAttackDelay: 0.80 },
+      slime: { aggroMul: 1.0, leashMul: 0.9, firstAttackDelay: 0.95 },
+      bandit: { aggroMul: 1.0, leashMul: 1.15, firstAttackDelay: 0.85 }
     }
   };
 
@@ -232,8 +254,9 @@
     blessing: '그 등불은 아직 꺼지지 않았어. 내가 네 길을 비춰 줄게.'
   };
 
-  /* 레벨 1→10 경험치 테이블: 레벨 n에서 n+1로 가는 데 필요한 경험치 */
-  ACT1.EXP_TO_NEXT = [30, 48, 66, 86, 108, 132, 160, 190, 225];
+  /* 레벨 1→10 경험치 테이블: 레벨 n에서 n+1로 가는 데 필요한 경험치
+   * 2026-12-26 박지훈 님 "레벨업 속도가 너무빨라" → "2배 줄여" — 기존 [30,48,66,86,108,132,160,190,225] × 2 */
+  ACT1.EXP_TO_NEXT = [60, 96, 132, 172, 216, 264, 320, 380, 450];
   ACT1.MAX_LEVEL = 10;
 
   /* -------------------------------------------------------------- 월드 좌표(기준) */
@@ -284,8 +307,9 @@
     { type: 'bandit', x: -9.0, z: -36.5, field: 'north' }
   ];
 
-  ACT1.SPAWN_DELAY_MIN = 5.5;
-  ACT1.SPAWN_DELAY_VAR = 3.0;
+  /* 2026-12-26 박지훈 님 "몹 리젠이 빠른데" — 기존 5.5~8.5초 → 약 2배(18~24초) + 플레이어 5m 근접 시 리젠 대기(act1_combat) */
+  ACT1.SPAWN_DELAY_MIN = 18.0;
+  ACT1.SPAWN_DELAY_VAR = 6.0;
 
   /* ------------------------------------------------------------ 실존 GLB 소품 슬롯 6종
    * · 모든 항목은 리포에 실제로 있는 1K watertight GLB (assets/models/props/prop-*-sf3d.glb).

@@ -454,6 +454,75 @@ export function isValidMonsterSpawn(x, z, r = 0.45) {
   return true;
 }
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   목책 울타리 실제 충돌 — 2026-12-26 박지훈 님 실플레이 지적("울타리 통과하더라") 반영
+     · VILLAGE_SAFE_ZONE 의 목책 타원(19.5 × 18.5)과 문 4곳 통로(depth 2.6m)를 그대로 재사용
+     · 문 통로(|v| ≤ halfW - r) 밖에서는 타원 벽 반경 방향으로만 클램프 → 접선 이동은 유지(부드러운 슬라이드)
+     · 문 기둥 쪽(|v| > halfW - r)은 통로 안쪽으로 밀어 문틀 통과를 막는다
+   ═══════════════════════════════════════════════════════════════════════════ */
+export const PALISADE_WALL = Object.freeze({ thickness: 0.36, playerRadius: 0.38, gateDepth: SAFE_ZONE_GATE_DEPTH, gateInsideStart: 0.75 });
+/** 점(x,z)이 문 통로(문 중심에서 반경 방향 u · 접선 방향 v) 안인지 — 없으면 null */
+export function palisadeGateAt(x, z, rad = 0) {
+  if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(rad)) return null;
+  const gates = VILLAGE_SAFE_ZONE.gates;
+  for (let i = 0; i < gates.length; i++) {
+    const g = gates[i];
+    const dx = x - g.x, dz = z - g.z;
+    const u = dx * g.dirX + dz * g.dirZ;
+    const v = -dx * g.dirZ + dz * g.dirX;
+    if (u >= -PALISADE_WALL.gateInsideStart && u <= g.depth + 0.02 && Math.abs(v) <= g.halfW + rad) return { gate: g, u, v };
+  }
+  return null;
+}
+/** 플레이어 이동 해석 — 이전(px,pz) → 제안(nx,nz). 반환 { x, z, blocked, slide, gate, side }
+ *  · 문 4곳 통로 안: 통과 허용, 문 기둥(반폭 - r) 안쪽으로만 클램프
+ *  · 그 밖: 시작점이 안쪽이면 d ≤ R(φ) - r, 바깥쪽이면 d ≥ R(φ) + 두께 + r 로 클램프(접선 성분은 그대로 = 벽을 따라 미끄러짐) */
+export function resolvePalisadeMove(px, pz, nx, nz, r = PALISADE_WALL.playerRadius) {
+  const out = { x: nx, z: nz, blocked: false, slide: false, gate: null, side: null };
+  if (!Number.isFinite(px) || !Number.isFinite(pz) || !Number.isFinite(nx) || !Number.isFinite(nz) || !Number.isFinite(r)) return out;
+  const C = VILLAGE_SAFE_ZONE, T = PALISADE_WALL.thickness;
+  /* 1) 후보가 문 통로 안 — 문 통로 폭(|v| ≤ halfW)까지 들어오면 통과, 문 기둥은 막는다 */
+  const gc = palisadeGateAt(nx, nz, 0);
+  if (gc) {
+    const lim = Math.max(0.2, gc.gate.halfW - r);
+    out.gate = gc.gate.id;
+    if (Math.abs(gc.v) > lim) {
+      const v = Math.sign(gc.v) * lim;
+      const g = gc.gate;
+      out.x = g.x + gc.u * g.dirX - v * g.dirZ;
+      out.z = g.z + gc.u * g.dirZ + v * g.dirX;
+      out.blocked = true; out.slide = true; out.side = 'gate-post';
+    }
+    return out;
+  }
+  /* 2) 통로 밖 — 타원 벽 반경 방향 클램프 */
+  const d0x = px - C.cx, d0z = pz - C.cz;
+  const d0 = Math.hypot(d0x, d0z);
+  const R0 = palisadeRadius(Math.atan2(d0z, d0x));
+  const inside = d0 <= R0;                       // 시작점이 벽 안쪽인가(벽 두께 대역 포함)
+  out.side = inside ? 'inside' : 'outside';
+  const dx = nx - C.cx, dz = nz - C.cz;
+  const d = Math.hypot(dx, dz);
+  if (d < 1e-6) return out;
+  const R = palisadeRadius(Math.atan2(dz, dx));
+  const dd = inside ? Math.min(d, Math.max(0.5, R - r)) : Math.max(d, R + T + r);
+  if (Math.abs(dd - d) > 1e-9) {
+    out.x = C.cx + (dx / d) * dd;
+    out.z = C.cz + (dz / d) * dd;
+    out.blocked = true; out.slide = true;
+  }
+  return out;
+}
+/** 점(x,z)이 목책 벽 두께 대역(통로 제외)에 걸리는가 — QA·프리필터용 */
+export function isAtPalisadeWall(x, z, r = PALISADE_WALL.playerRadius) {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+  if (palisadeGateAt(x, z, 0)) return false;
+  const C = VILLAGE_SAFE_ZONE;
+  const dx = x - C.cx, dz = z - C.cz;
+  const d = Math.hypot(dx, dz), R = palisadeRadius(Math.atan2(dz, dx));
+  return d > R - r && d < R + PALISADE_WALL.thickness + r;
+}
+
 /** 1막 진입·전환 스폰 좌표 — y 는 지형 높이 질의로 계산, yaw 는 바라보는 방향(rad) */
 export const SPAWNS = Object.freeze({
   // 오두막 문밖(흙길 시작점) — 동쪽(+X)을 바라보며 마을 길로 나선다
@@ -5452,6 +5521,69 @@ function buildVillage(ctx) {
   buildFarm(ctx);
   buildBrook(ctx);
   buildVillageLife(ctx);
+
+  /* 12) 시야 반투명 오클루더 — 카메라와 주인공 사이를 가리는 건물·지붕·풍차·물레방아 (2026-12-26 "나무나 건물이 가려지면 투명화") */
+  registerHometownOccluders(ctx);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   시야 반투명 오클루더 — 건물·지붕·풍차·물레방아 그룹마다 재질을 클론해 따로 페이드한다
+   (PR #781 던전 v2 updateOcclusionFade 패턴 그대로: opacity 0.22 · fade += (target-fade)*0.26 · depthWrite 는 fade>0.85)
+   · InstancedMesh(아덴 참나무·소나무 41그루, 구릉 소나무 60+)는 개별 인스턴스 투명이 불가해
+     이 오클루더에 넣지 않는다 — 건물·지붕·구조물만 확실히 페이드하고, 나무 한계는 결과에 솔직히 보고.
+   ═══════════════════════════════════════════════════════════════════════════ */
+export const OCCLUDER_GROUPS = Object.freeze([
+  Object.freeze({ id: 'inn', name: 'Inn', label: '여관 「잿빛 멧돼지」' }),
+  Object.freeze({ id: 'shop', name: 'GeneralStore', label: '잡화점 「만물상」' }),
+  Object.freeze({ id: 'chief', name: 'CottageNorth', label: '촌장집(민가 북)' }),
+  Object.freeze({ id: 'cottage', name: 'CottageSouth', label: '민가(남)' }),
+  Object.freeze({ id: 'cabin', name: 'FatherCabin', label: '아버지의 오두막' }),
+  Object.freeze({ id: 'smithy', name: 'Blacksmith', label: '대장간 「브란의 화덕」' }),
+  Object.freeze({ id: 'stall', name: 'StoreStall', label: '잡화점 노점' }),
+  Object.freeze({ id: 'windmill', name: 'Windmill', label: '서쪽 풍차' }),
+  Object.freeze({ id: 'watermill', name: 'Watermill', label: '물레방아 방앗간' })
+]);
+export const OCCLUSION_FADE_OPACITY = 0.22;
+function registerHometownOccluders(ctx) {
+  const occluders = [];
+  const cloned = [];
+  try { ctx.scene.updateMatrixWorld(true); } catch (e) { /* noop */ }
+  for (let gi = 0; gi < OCCLUDER_GROUPS.length; gi++) {
+    const def = OCCLUDER_GROUPS[gi];
+    const group = ctx.scene.getObjectByName(def.name);
+    if (!group) continue;
+    const meshes = [], mats = [], map = new Map();
+    group.traverse((o) => {
+      if (!o.isMesh || o.isInstancedMesh) return;
+      const m = o.material;
+      if (!m || !m.isMeshStandardMaterial) return;      // 불꽃·연기 셰이더(ShaderMaterial)·스프라이트는 제외
+      let cm = map.get(m);
+      if (!cm) {
+        cm = m.clone();
+        cm.name = (m.name || 'mat') + '__occ_' + def.id;
+        cm.transparent = false; cm.depthWrite = true; cm.opacity = 1;
+        if (cm.userData) cm.userData.occluderClone = def.id;
+        map.set(m, cm); mats.push(cm); cloned.push(cm);
+      }
+      o.material = cm;
+      meshes.push(o);
+    });
+    if (!meshes.length || !mats.length) continue;
+    const box = new THREE.Box3(), tmp = new THREE.Box3();
+    for (let i = 0; i < meshes.length; i++) {
+      const m = meshes[i];
+      m.updateWorldMatrix(true, false);
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      tmp.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);
+      box.union(tmp);
+    }
+    const sph = new THREE.Sphere(); box.getBoundingSphere(sph);
+    occluders.push({ id: def.id, kind: 'building', label: def.label, meshes, mats, fade: 1, blocked: false, sphere: { cx: sph.center.x, cy: sph.center.y, cz: sph.center.z, r: sph.radius } });
+  }
+  for (let i = 0; i < cloned.length; i++) ctx.track(cloned[i]);
+  ctx.occluders = occluders;
+  ctx.occluderState = { occluded: [], occludedCount: 0, fades: {} };
+  return occluders;
 }
 
 /** GLB 슬롯에 딸린 가로등 글로우·점광 — GLB 배치 직후 호출 */
@@ -5602,6 +5734,87 @@ export function createHometown3D(opts = {}) {
     for (let i = 0; i < ctx.moteMats.length; i++) ctx.moteMats[i].uniforms.uPixelScale.value = ctx.pointScale;
   }
 
+  /* ── 시야 반투명 페이드(updateOcclusionFade) — 던전 v2 패턴(PR #781) 그대로 ── */
+  const OCC_FADE = OCCLUSION_FADE_OPACITY;
+  const _occRc = new THREE.Raycaster();
+  const _occO = new THREE.Vector3(), _occB = new THREE.Vector3(), _occD = new THREE.Vector3();
+  function _occMeshVisible(m) { let o = m; while (o) { if (o.visible === false) return false; o = o.parent; } return true; }
+  function _occSegPointDist2(ax, ay, az, bx, by, bz, px, py, pz) {
+    const dx = bx - ax, dy = by - ay, dz = bz - az;
+    const l2 = dx * dx + dy * dy + dz * dz;
+    let t = l2 > 1e-12 ? ((px - ax) * dx + (py - ay) * dy + (pz - az) * dz) / l2 : 0;
+    t = clamp(t, 0, 1);
+    const qx = ax + dx * t, qy = ay + dy * t, qz = az + dz * t;
+    return (px - qx) ** 2 + (py - qy) ** 2 + (pz - qz) ** 2;
+  }
+  function _applyOccluderFade(oc, f) {
+    oc.fade = f;
+    const transparent = f < 0.999, dw = f > 0.85;
+    for (let i = 0; i < oc.mats.length; i++) {
+      const m = oc.mats[i];
+      m.opacity = f; m.transparent = transparent; m.depthWrite = dw;
+    }
+  }
+  /** updateOcclusionFade(cameraPos, playerPos) — 카메라→주인공 사이를 가리는 건물·지붕을 반투명(0.22)으로 스르륵 페이드, 벗어나면 1.0 복귀 */
+  function updateOcclusionFade(cameraPos, playerPos) {
+    const ocs = ctx.occluders || [];
+    const os = ctx.occluderState;
+    if (ctx.disposed) return { occluded: [], count: 0, opacity: OCC_FADE, anyFaded: false, fades: {} };
+    const camOk = cameraPos && Number.isFinite(cameraPos.x) && Number.isFinite(cameraPos.y) && Number.isFinite(cameraPos.z);
+    const plOk = playerPos && Number.isFinite(playerPos.x) && Number.isFinite(playerPos.y) && Number.isFinite(playerPos.z);
+    const hitIds = new Set();
+    if (camOk && plOk && ocs.length) {
+      _occO.set(cameraPos.x, cameraPos.y, cameraPos.z);
+      _occB.set(playerPos.x, playerPos.y, playerPos.z);
+      _occD.subVectors(_occB, _occO);
+      const dist = _occD.length();
+      if (dist > 0.06) {
+        _occD.divideScalar(dist);
+        _occRc.set(_occO, _occD);
+        _occRc.near = 0.02;
+        _occRc.far = Math.max(0.02, dist - 0.22);
+        for (let i = 0; i < ocs.length; i++) {
+          const oc = ocs[i];
+          if (oc.sphere) {
+            const d2 = _occSegPointDist2(_occO.x, _occO.y, _occO.z, _occB.x, _occB.y, _occB.z, oc.sphere.cx, oc.sphere.cy, oc.sphere.cz);
+            const rr = oc.sphere.r + 0.05;
+            if (d2 > rr * rr) continue;
+          }
+          let vis = false;
+          for (let k = 0; k < oc.meshes.length; k++) { if (_occMeshVisible(oc.meshes[k])) { vis = true; break; } }
+          if (!vis) continue;
+          const hits = _occRc.intersectObjects(oc.meshes, false);
+          if (hits && hits.length) hitIds.add(oc.id);
+        }
+      }
+    }
+    const blocked = [], fades = {};
+    let anyFaded = false;
+    for (let i = 0; i < ocs.length; i++) {
+      const oc = ocs[i];
+      const isBlocked = hitIds.has(oc.id);
+      const target = isBlocked ? OCC_FADE : 1;
+      let f = oc.fade + (target - oc.fade) * 0.26;
+      if (Math.abs(f - target) < 0.004) f = target;
+      if (f !== oc.fade) _applyOccluderFade(oc, f);
+      oc.blocked = isBlocked;
+      if (isBlocked) blocked.push(oc.id);
+      if (oc.fade < 0.9) anyFaded = true;
+      fades[oc.id] = +oc.fade.toFixed(3);
+    }
+    os.occluded = blocked; os.occludedCount = blocked.length; os.fades = fades;
+    return { occluded: blocked, count: blocked.length, opacity: OCC_FADE, anyFaded, fades };
+  }
+  function getOcclusionState() {
+    const ocs = ctx.occluders || [];
+    const os = ctx.occluderState;
+    return {
+      ids: ocs.map((o) => o.id), labels: ocs.map((o) => o.label), kinds: ocs.map((o) => o.kind),
+      blocked: os.occluded.slice(), fades: Object.assign({}, os.fades),
+      opacity: OCC_FADE, occluderCount: ocs.length, anyFaded: (os.occludedCount || 0) > 0 || Object.values(os.fades).some((v) => v < 0.9)
+    };
+  }
+
   /* 3) 업데이트 — 화염·불티·연기·점광 깜빡임 · 나무 바람 · 파수견 순찰 · 카메라 보간 · 렌더 */
   let time = 0;
   let rafId = 0;
@@ -5737,7 +5950,8 @@ export function createHometown3D(opts = {}) {
       hill: ctx.hillStats ? Object.assign({}, ctx.hillStats) : null,
       woodenSigns: Object.keys(ctx.woodenSigns).length,
       safeZoneGates: VILLAGE_SAFE_ZONE.gates.length,
-      laundryCloths: ctx.laundry ? ctx.laundry.count : 0
+      laundryCloths: ctx.laundry ? ctx.laundry.count : 0,
+      occluders: (ctx.occluders || []).length
     };
   }
   function dispose() {
@@ -5759,6 +5973,7 @@ export function createHometown3D(opts = {}) {
   return {
     ready, update, resize, setPreset, orbit, zoom, getState, getStats, dispose,
     setSignProbe, clearSignProbe, getSignLabel, sampleSignLabel,
+    updateOcclusionFade, getOcclusionState,
     getPreset: () => cam.preset,
     getScene: () => ctx.scene,
     getCamera: () => camera,

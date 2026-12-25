@@ -88,9 +88,15 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 /* ── 우상단: 미니맵 1개(원형) + 가방 아이콘 ── */
 #a1MiniWrap{position:fixed;top:calc(8px + var(--safe-top));right:calc(10px + var(--safe-right));z-index:30;display:flex;flex-direction:column;align-items:flex-end;gap:5px;}
 .a1-mini-row{display:flex;align-items:flex-start;gap:6px;}
-#a1BagBtn{width:46px;height:46px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0;position:relative;}
-#a1BagBtn .a1-svg{width:20px;height:20px;color:var(--a1-gold-hi);}
-#a1BagBtn .a1-baglbl{font-size:8px;line-height:1;color:var(--a1-muted);letter-spacing:.06em;}
+#a1BagBtn,#a1MuteBtn{width:46px;height:46px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0;position:relative;}
+#a1BagBtn .a1-svg,#a1MuteBtn .a1-svg{width:20px;height:20px;color:var(--a1-gold-hi);}
+#a1BagBtn .a1-baglbl,#a1MuteBtn .a1-baglbl{font-size:8px;line-height:1;color:var(--a1-muted);letter-spacing:.06em;}
+/* 음소거 토글(우상단 · 2026-12-26) — 켜짐: 소리 아이콘 / 음소거: X 아이콘 + 붉은 테두리 */
+#a1MuteBtn .ico-mute{display:none;}
+body.a1-muted #a1MuteBtn .ico-sound{display:none;}
+body.a1-muted #a1MuteBtn .ico-mute{display:inline-flex;}
+#a1MuteBtn.is-muted{border-color:rgba(163,54,44,.8);}
+#a1MuteBtn.is-muted .a1-svg{color:#e8b1a8;}
 #a1Minimap{width:78px;height:78px;flex:none;border-radius:50%;border:1px solid var(--a1-line);background:radial-gradient(circle at 50% 45%,rgba(22,17,12,.88),rgba(8,7,5,.92));box-shadow:var(--a1-shadow), inset 0 0 0 2px rgba(0,0,0,.55);overflow:hidden;position:relative;}
 #a1MinimapCv{display:block;width:100%;height:100%;}
 /* ── 좌상단: 반투명 흑요석 퀘스트 추적기 (HP/MP 바 바로 아래) — 금줄이 이 퀘스트를 가리킨다 ── */
@@ -125,13 +131,24 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 @media (max-width:960px){#a1Zone{padding:calc(6px + var(--safe-top)) 36px 11px;}#a1Zone b{font-size:13px;letter-spacing:.22em;}#a1Zone i{font-size:8px;letter-spacing:.22em;}}
 
 /* ── 하단: 데스크톱 키 힌트 / 모바일·데스크톱 공용 v89 썸 팬 ── */
-#a1Keys{position:fixed;bottom:calc(12px + var(--safe-bottom));left:50%;transform:translateX(-50%);z-index:28;display:flex;gap:6px;pointer-events:none;}
+#a1Keys{position:fixed;bottom:calc(32px + var(--safe-bottom));left:50%;transform:translateX(-50%);z-index:28;display:flex;gap:6px;pointer-events:none;}
 .a1-key{border:1px solid rgba(201,164,76,.35);border-radius:6px;padding:3px 7px;font-size:10px;color:var(--a1-salt);background:rgba(12,10,8,.6);white-space:nowrap;}
 .a1-key b{color:var(--a1-gold-hi);font-weight:700;margin-right:3px;}
 #a1Touch{position:fixed;z-index:35;inset:0;pointer-events:none;}
 #a1Stick{position:fixed;border-radius:50%;border:1px solid rgba(201,164,76,.5);background:radial-gradient(circle at 50% 42%,rgba(40,30,18,.42),rgba(10,8,6,.58) 72%);pointer-events:auto;touch-action:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.55), 0 6px 18px rgba(0,0,0,.35);}
 #a1Stick::before{content:'';position:absolute;inset:13%;border-radius:50%;border:1px dashed rgba(201,164,76,.22);pointer-events:none;}
 #a1StickKnob{position:absolute;left:50%;top:50%;border-radius:50%;border:1px solid var(--a1-gold);background:radial-gradient(circle at 38% 32%,rgba(255,236,184,.95),rgba(201,164,76,.6) 55%,rgba(90,66,30,.8));box-shadow:0 4px 12px rgba(0,0,0,.55);pointer-events:none;}
+/* 플로팅(다이나믹) 조이스틱(2026-12-26) — 터치 지점으로 반투명 베이스가 떠오르고, 손을 떼면 홈으로 미끄러져 복귀 */
+#a1Stick.is-floating{border-color:rgba(246,220,160,.9);background:radial-gradient(circle at 50% 42%,rgba(64,46,22,.52),rgba(10,8,6,.64) 72%);box-shadow:inset 0 0 0 1px rgba(0,0,0,.55),0 8px 26px rgba(0,0,0,.5),0 0 24px rgba(242,220,166,.30);}
+#a1Stick.is-returning{transition:left .16s ease-out, top .16s ease-out;}
+#a1Stick.is-returning #a1StickKnob{transition:transform .16s ease-out;}
+
+/* ── 하단 정중앙: 경험치 바 (2026-12-26 박지훈 님 "경험치바를 밑에 중간") — 조이스틱(좌)·썸 팬(우)과 겹침 0 ── */
+#a1ExpBar{position:fixed;left:50%;bottom:max(env(safe-area-inset-bottom,0px),6px);transform:translateX(-50%);z-index:29;width:clamp(150px,38vw,420px);display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:none;}
+#a1ExpBar em{font-style:normal;font:700 8.5px/1 var(--sans);letter-spacing:.14em;color:var(--a1-gold-hi);text-shadow:0 1px 3px rgba(0,0,0,.95),0 0 8px rgba(0,0,0,.8);white-space:nowrap;}
+#barExp{position:relative;width:100%;height:5px;border-radius:4px;background:linear-gradient(180deg,rgba(12,10,8,.84),rgba(20,16,12,.74));border:1px solid rgba(201,164,76,.6);box-shadow:0 2px 8px rgba(0,0,0,.55),inset 0 0 0 1px rgba(0,0,0,.6),inset 0 1px 0 rgba(242,220,166,.12);overflow:hidden;}
+#barExp>i{position:absolute;left:0;top:0;bottom:0;width:100%;transform-origin:left center;transform:scaleX(0);border-radius:3px;background:linear-gradient(90deg,#8b6137 0%,var(--a1-gold) 45%,var(--a1-gold-hi) 100%);box-shadow:0 0 8px rgba(242,220,166,.45);transition:transform .18s ease-out;}
+#barExp::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(255,255,255,.22),rgba(255,255,255,0) 55%);}
 
 /* ── v89 방사형 썸 팬 — v3 고급화: 순수 전투 버튼만(공격·회피·강공격·동적 상호작용) + 물약 2연슬롯 트레이 분리 ── */
 .a1-fbtn{position:fixed;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-family:var(--sans);color:var(--a1-salt);cursor:pointer;padding:0;z-index:36;touch-action:none;pointer-events:auto;overflow:visible;border:1px solid rgba(0,0,0,.85);
@@ -166,14 +183,14 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 .a1-fbtn.pot i{position:absolute;right:-4px;bottom:-4px;z-index:4;min-width:16px;height:16px;border-radius:9px;background:linear-gradient(180deg,#f6e2ae,#c9a44c);border:1px solid rgba(30,20,8,.9);color:#17120b;font-style:normal;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 3px;line-height:1;box-shadow:0 2px 5px rgba(0,0,0,.6);}
 
 /* ── 상호작용 프롬프트(동적) ── */
-#a1Prompt{position:fixed;left:50%;bottom:calc(14px + var(--safe-bottom));transform:translateX(-50%);z-index:31;padding:4px 12px;font-size:11.5px;text-align:center;display:flex;align-items:center;gap:5px;white-space:nowrap;pointer-events:none;}
+#a1Prompt{position:fixed;left:50%;bottom:calc(34px + var(--safe-bottom));transform:translateX(-50%);z-index:31;padding:4px 12px;font-size:11.5px;text-align:center;display:flex;align-items:center;gap:5px;white-space:nowrap;pointer-events:none;}
 #a1Prompt b{color:var(--a1-gold-hi);}
 #a1Prompt .a1-svg{width:13px;height:13px;color:var(--a1-gold-hi);}
-body.a1-desk #a1Prompt{bottom:calc(44px + var(--safe-bottom));}
+body.a1-desk #a1Prompt{bottom:calc(50px + var(--safe-bottom));}
 /* ── 강화 버튼 ── */
 #a1Upgrade{position:fixed;left:50%;bottom:calc(46px + var(--safe-bottom));transform:translateX(-50%);z-index:32;padding:7px 16px;font-size:12.5px;font-family:var(--serif);letter-spacing:.05em;display:flex;align-items:center;gap:6px;white-space:nowrap;}
 #a1Upgrade .a1-svg{width:15px;height:15px;}
-body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
+body.a1-desk #a1Upgrade{bottom:calc(60px + var(--safe-bottom));}
 /* ── 토스트 ── */
 #a1Toast{position:fixed;left:50%;top:19%;transform:translateX(-50%);z-index:50;display:grid;gap:8px;justify-items:center;pointer-events:none;}
 .a1-toast{padding:8px 18px;font-size:12.5px;font-family:var(--serif);color:var(--a1-gold-hi);letter-spacing:.03em;animation:a1toast 2.6s ease forwards;display:flex;align-items:center;gap:6px;}
@@ -360,7 +377,6 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
     <div class="a1-bars">
       <div class="a1-bar" id="barHp"><i></i><em id="txtHp"></em></div>
       <div class="a1-bar" id="barMp"><i></i><em id="txtMp"></em></div>
-      <div class="a1-bar" id="barExp"><i></i><em id="txtExp"></em></div>
     </div>
   </div>
   <span id="a1WeapName" class="a1-sr"></span>
@@ -385,6 +401,7 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
 <!-- 우상단: 원형 미니맵 1개 + 가방 아이콘 -->
 <div id="a1MiniWrap" class="a1-hidden">
   <div class="a1-mini-row">
+    <button type="button" id="a1MuteBtn" class="a1-btn" aria-label="소리 끄기" aria-pressed="false" title="소리 끄기"><span class="a1-ico ico-sound" data-ico="sound"></span><span class="a1-ico ico-mute" data-ico="mute"></span><span class="a1-baglbl" id="a1MuteLbl">소리</span></button>
     <button type="button" id="a1BagBtn" class="a1-btn" aria-label="가방"><span class="a1-ico" data-ico="bag"></span><span class="a1-baglbl">가방</span></button>
     <div id="a1Minimap"><canvas id="a1MinimapCv" width="192" height="192"></canvas></div>
   </div>
@@ -415,6 +432,9 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
 <div id="a1Prompt" class="a1-glass a1-hidden"></div>
 <div id="a1Toast"></div>
 <div id="a1HitFx"></div>
+
+<!-- 하단 정중앙: 경험치 바 — 단일(좌상단 HP/MP 옆 중복 제거) · 2026-12-26 박지훈 님 "경험치바를 밑에 중간" -->
+<div id="a1ExpBar" role="progressbar" aria-label="경험치" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" title="경험치"><em id="txtExp">EXP 0%</em><div id="barExp"><i></i></div></div>
 
 <!-- 아버지의 유품 회상 — 참나무 상자 상호작용 → window.ACT1_HOOKS.playFatherFlashback (등록된 3D 컷신 모듈이 있으면 먼저 재생)
      → 없으면 내장 1.5초 정적 연출("아버지는 옛날 전설의 기사였다.") → Lv 1 아버지의 유품 수령 팝업 -->
@@ -646,9 +666,10 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
   window.ACT1_HOOKS.cinemaState = cinemaState;
 })();
 </script>
-<script src="./src/act1/act1_config.js?v=3"></script>
-<script src="./src/act1/act1_world.js?v=3"></script>
-<script src="./src/act1/act1_hero_mixamo.js?v=1"></script>
-<script src="./src/act1/act1_combat.js?v=3"></script>
+<script src="./src/act1/act1_config.js?v=4"></script>
+<script src="./src/act1/act1_world.js?v=4"></script>
+<script src="./src/act1/act1_hero_mixamo.js?v=2"></script>
+<script src="./src/act1/act1_audio.js?v=1"></script>
+<script src="./src/act1/act1_combat.js?v=4"></script>
 </body>
 </html>

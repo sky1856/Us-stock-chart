@@ -317,8 +317,8 @@ def run_desktop(p, base):
         ptypes = set(p['type'] for p in props)
         record('A.village-ready', vil.get('ready') is True and vil.get('hasRenderer') is True and vil.get('externalCamera') is True and not vil.get('error'),
                'ready=%s renderer=%s externalCamera=%s quality=%s scale=%s' % (vil.get('ready'), vil.get('hasRenderer'), vil.get('externalCamera'), vil.get('quality'), vil.get('renderScale')))
-        record('A.village-buildings', vil.get('buildings') == 7 and len(st['buildingSlots']) == 7 and all(b['source'] == 'darkengine' for b in st['buildingSlots']),
-               '절차 건물 %d동: %s' % (vil.get('buildings', 0), [b['slotId'] for b in st['buildingSlots']]))
+        record('A.village-buildings', vil.get('buildings') == 8 and len(st['buildingSlots']) == 8 and all(b['source'] == 'darkengine' for b in st['buildingSlots']),
+               '절차 건물 %d동(여관·잡화점·민가2·오두막·대장간·노점 + PR #782 물레방아 방앗간): %s' % (vil.get('buildings', 0), [b['slotId'] for b in st['buildingSlots']]))
         record('A.village-glb-props', len(props) == 11 and ptypes == PROP_TYPES and all(p['source'] == 'glb' for p in props),
                'GLB 슬롯=%d types=%s sources=%s' % (len(props), sorted(ptypes), sorted(set(p['source'] for p in props))))
         record('A.village-trees', vil.get('treeSource') == 'arden-kit' and ((vil.get('stats') or {}).get('meshes', 0) > 150),
@@ -326,7 +326,7 @@ def run_desktop(p, base):
         spw = vil.get('spawns') or {}
         cd = spw.get('cabinDoor') or {}
         bnd = vil.get('bounds') or {}
-        record('A.village-collision', vil.get('circles') == 17 and bnd.get('maxX', 0) >= 44 and bnd.get('minZ', 0) <= -40,
+        record('A.village-collision', vil.get('circles') == 35 and bnd.get('maxX', 0) >= 44 and bnd.get('minZ', 0) <= -40,
                'circles=%s bounds=%s' % (vil.get('circles'), bnd))
         record('A.village-spawn-cabinDoor', abs(cd.get('x', 0) - (-19.3)) < 1e-6 and abs(cd.get('z', 0) - 16.0) < 1e-6 and abs((cd.get('yaw') or 0) - 1.5707963) < 1e-4 and all(spw.get(k) is not None for k in ('cabinDoor', 'squareCenter', 'forge', 'fieldExit')),
                'SPAWNS.cabinDoor=%s · 4곳=%s' % (json.dumps(cd, ensure_ascii=False), sorted(spw.keys())))
@@ -382,7 +382,7 @@ def run_desktop(p, base):
         record('B.popup', pop_visible and '녹슨 아버지의 쇠검' in pop_text and '판매 불가' in pop_text and 'Lv 1' in pop_text and '아버지의 유품' in pop_text, pop_text[:200])
         pg.evaluate("() => document.getElementById('popOk').click()")  # 유품 받아 들다
         try:
-            pg.wait_for_function("() => window.A1.debugState().cabin.chestOpen > 0.85", timeout=12000)
+            pg.wait_for_function("() => window.A1.debugState().cabin.chestOpen > 0.85", timeout=30000)
         except Exception as e:
             print('chest open wait timeout: %s' % e, flush=True)
         lid_open = pg.evaluate("() => window.A1.debugState().cabin")
@@ -433,8 +433,8 @@ def run_desktop(p, base):
         record('D.interact-hidden-field', t_act_field, '사냥터(대상 없음)에서 상호작용 버튼·프롬프트 숨김=%s' % t_act_field)
 
         # 가장 가까운 몬스터에게 접근해 실제 공격
-        # 스폰 지점 근처로 이동(들개 1번 자리 19.5,-3.6 부근) — 실제 이동 프레임
-        pg.evaluate("() => { const p = window.A1.player; p.x = 17.4; p.z = -3.4; }")
+        # 스폰 지점 근처로 이동(들개 1번 자리 19.5,-3.6 → 스폰 가드로 20,-3.6 이주) — 목책 밖 사냥터에서 실제 공격
+        pg.evaluate("() => { const p = window.A1.player; p.x = 21.6; p.z = -3.4; }")
         pg.wait_for_timeout(400)
         attack_ok = False
         for swing in range(30):  # 헤드리스 저프레임(dt 클램프) 보정 — 조준 후 실제 기본 공격
@@ -623,7 +623,7 @@ def run_desktop(p, base):
 
         # ── E2) 다크엔진 마을 배선 계약 — 닻·충돌·경계·스폰·접지 그림자 ──
         anc = pg.evaluate("""() => { const W = window.Act1World; const v = W.villageInfo(); return { bounds: window.Act1Config.WORLD.bounds, campfire: W.campfirePos, circles: (W.colliders || []).length, spawn: W.getOutdoorSpawn(), blob: !!window.A1.player.group.getObjectByName('a1Blob'), heightSource: v.heightSource, error: v.error }; }""")
-        record('E2.village-anchors', anc['campfire']['x'] == 1.45 and anc['campfire']['z'] == 0.75 and anc['circles'] == 17 and abs(anc['spawn']['x'] - (-19.3)) < 1e-6 and anc['bounds']['maxX'] >= 44 and anc['bounds']['minZ'] <= -40 and anc['blob'] and anc['heightSource'] == 'act1_hometown_darkengine.getHeight' and not anc['error'],
+        record('E2.village-anchors', anc['campfire']['x'] == 1.45 and anc['campfire']['z'] == 0.75 and anc['circles'] == 35 and abs(anc['spawn']['x'] - (-19.3)) < 1e-6 and anc['bounds']['maxX'] >= 44 and anc['bounds']['minZ'] <= -40 and anc['blob'] and anc['heightSource'] == 'act1_hometown_darkengine.getHeight' and not anc['error'],
                json.dumps(anc, ensure_ascii=False))
         record('E2.errors-still0', not bucket['console'] and not bucket['page'] and not bucket['http'],
                json.dumps(bucket, ensure_ascii=False)[:400])
@@ -856,11 +856,426 @@ def run_portrait(p, base):
         browser.close()
 
 
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  v4 (2026-12-26 밤) — 맨몸 출발·유품 자동 착용 · 평화 구역 직립 대기 · 플로팅 조이스틱 ·
+#       7곡 BGM + 0원 Web Audio SFX + 음소거 토글 · PR #782 확장 마을 · 스폰 가드 ·
+#       목책 울타리 실제 충돌(문 4곳 통과·벽 4면 차단) · 시야 투명화 · 하단 중앙 EXP 바 ·
+#       몹 AI 밸런스(aggro 축소·동시 추격 3·리쉬·안전지대 해제·첫 공격 텀) · 리스폰 완화(18~24초·근접 대기)
+# ═══════════════════════════════════════════════════════════════════════════════
+def run_v4_desktop(p, base):
+    bucket = {'console': [], 'page': [], 'http': []}
+    browser = p.chromium.launch(headless=True, executable_path=CHROME, args=BASE_ARGS)
+    ctx = browser.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1)
+    pg = ctx.new_page()
+    track_errors(pg, bucket)
+    try:
+        r = pg.goto(base + '/medieval-guild/act1.html?class=warrior&a1time=day', wait_until='domcontentloaded', timeout=90000)
+        record('V4.http200', r.status == 200, 'status=%d' % r.status)
+        pg.wait_for_function('window.A1 && window.A1.booted === true', timeout=90000)
+        pg.wait_for_function("() => { const s = window.A1.debugState(); return s.hero && s.hero.ready === true; }", timeout=90000)
+        try:
+            pg.wait_for_function("() => { const v = window.A1.debugState().village; return !!(v && v.ready === true); }", timeout=90000)
+        except Exception as e:
+            print('v4 village wait timeout: %s' % e, flush=True)
+        pg.wait_for_function("() => { const s = window.A1.debugState(); return s.stand && s.stand.blend >= 0.95; }", timeout=20000)
+        pg.wait_for_timeout(500)
+        st = read_state(pg)
+        hh = st['hero']
+
+        # ── V4.1 맨몸 천옷 출발 (검·방패 숨김) + 직립 대기 ──
+        record('V4.cabin-unarmed', st['armed'] is False and hh.get('armed') is False and hh.get('swordVisible') is False and hh.get('shieldVisible') is False
+               and st['weapon']['procVisible'] is False and (hh.get('grip') or {}).get('sword') is True and (hh.get('grip') or {}).get('shield') is True
+               and (hh.get('cloth') or {}).get('mode') == 'cloth' and (hh.get('cloth') or {}).get('clothVisible', 0) >= 20,
+               'armed=%s swordVisible=%s shieldVisible=%s procWeapon=%s grip=%s cloth=%s' % (st['armed'], hh.get('swordVisible'), hh.get('shieldVisible'), st['weapon']['procVisible'], hh.get('grip'), (hh.get('cloth') or {}).get('clothVisible')))
+        record('V4.stand-cabin', st['stand']['pose'] == 'stand' and st['stand']['blend'] >= 0.95 and st['stand']['bones'] == 53 and hh.get('clip') == 'Mx_Idle' and st['peaceful'] is True,
+               '오두막 평화 구역 → 직립 대기 pose=%s blend=%s clip=%s (전투 웅크림 Mx_Idle 위에 직립 자세 덮어씀)' % (st['stand']['pose'], st['stand']['blend'], hh.get('clip')))
+        pg.screenshot(path=os.path.join(OUT, 'act1-v4-cabin-unarmed.png'))
+
+        # ── V4.2 유품 수령 즉시 무기·방패 자동 착용 ──
+        pg.evaluate("() => { const p = window.A1.player; p.x = -0.15; p.z = -0.3; }")
+        pg.wait_for_timeout(350)
+        pg.evaluate("() => window.A1.interactNow()")
+        pg.wait_for_function("() => { const o = document.getElementById('a1FlashVideo'); return !!o && !o.classList.contains('a1-hidden') && o.classList.contains('is-on'); }", timeout=9000)
+        pg.wait_for_timeout(700)
+        pg.evaluate("() => document.getElementById('a1FlashVideoSkip').click()")
+        pg.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=8000)
+        pg.wait_for_timeout(300)
+        pre = pg.evaluate("() => { const s = window.A1.debugState(); return { armed: s.armed, swordVis: s.hero.swordVisible, pop: !document.getElementById('a1ItemPop').classList.contains('a1-hidden') }; }")
+        pg.evaluate("() => document.getElementById('popOk').click()")
+        try:
+            pg.wait_for_function("() => { const s = window.A1.debugState(); return s.armed === true && s.hero.armed === true && s.hero.swordVisible === true && s.hero.shieldVisible === true; }", timeout=6000)
+        except Exception as e:
+            print('heirloom equip wait timeout: %s' % e, flush=True)
+        pg.wait_for_timeout(600)
+        st = read_state(pg)
+        record('V4.heirloom-equip', pre['armed'] is False and pre['swordVis'] is False and pre['pop'] and st['armed'] is True and st['hero']['swordVisible'] and st['hero']['shieldVisible'] and st['heirloom']['stage'] == 1,
+               '팝업 전 armed=%s → 유품 수령 직후 armed=%s swordVisible=%s shieldVisible=%s (자동 착용)' % (pre['armed'], st['armed'], st['hero']['swordVisible'], st['hero']['shieldVisible']))
+        record('V4.stand-after-claim', st['stand']['pose'] == 'stand' and st['hero']['clip'] == 'Mx_Idle', '유품 수령 후에도 평화 구역 직립 대기 유지 pose=%s' % st['stand']['pose'])
+
+        # ── V4.3 하단 중앙 EXP 바 + expToNext ×2 곡선 ──
+        exp = pg.evaluate("""() => {
+          const A = window.Act1Config; const wrap = document.getElementById('a1ExpBar').getBoundingClientRect(), bar = document.getElementById('barExp').getBoundingClientRect();
+          const inStats = document.getElementById('a1Stats').contains(document.getElementById('barExp')) || document.getElementById('a1Stats').contains(document.getElementById('a1ExpBar'));
+          const S = window.A1.S; const old = S.exp; S.exp = 30; window.A1.updateHud();
+          const txt = document.getElementById('txtExp').textContent, aria = document.getElementById('a1ExpBar').getAttribute('aria-valuenow'), scale = document.querySelector('#barExp > i').style.transform;
+          S.exp = old; window.A1.updateHud();
+          const cs = getComputedStyle(document.querySelector('#barExp > i'));
+          return { curve: A.EXP_TO_NEXT.slice(), max: A.MAX_LEVEL, exps: { dog: A.MONSTERS.dog.exp, slime: A.MONSTERS.slime.exp, bandit: A.MONSTERS.bandit.exp }, aggro: { dog: A.MONSTERS.dog.aggro, slime: A.MONSTERS.slime.aggro, bandit: A.MONSTERS.bandit.aggro }, aggroCfg: A.AGGRO,
+            wrap: wrap.toJSON(), bar: bar.toJSON(), inStats: inStats, count: document.querySelectorAll('#barExp').length, txt: txt, aria: aria, scale: scale, bg: cs.backgroundImage.slice(0, 130), h: bar.height, vw: window.innerWidth, vh: window.innerHeight,
+            statsBars: document.querySelectorAll('#a1Stats .a1-bar').length };
+        }""")
+        record('V4.exp-curve-x2', exp['curve'] == [60, 96, 132, 172, 216, 264, 320, 380, 450] and exp['max'] == 10 and exp['exps'] == {'dog': 18, 'slime': 22, 'bandit': 42},
+               'EXP_TO_NEXT ×2 = %s (Lv1→2 60 = 들개 %.1f마리·슬라임 %.1f마리 / 2→3 96 = 들개 %.1f마리) · 몹 EXP %s' % (exp['curve'], 60 / 18.0, 60 / 22.0, 96 / 18.0, exp['exps']))
+        record('V4.exp-progress', exp['txt'] == 'EXP 50%' and exp['aria'] == '50' and 'scaleX(0.5)' in exp['scale'], 'exp 30/60 → %s · aria=%s · %s (하단 바가 곡선과 같은 비율)' % (exp['txt'], exp['aria'], exp['scale']))
+        record('V4.exp-bar-bottom-center', abs((exp['bar']['left'] + exp['bar']['right']) / 2 - exp['vw'] / 2) <= 2 and exp['bar']['bottom'] <= exp['vh'] - 4 and exp['bar']['top'] > exp['vh'] * 0.9 and 4 <= exp['bar']['height'] <= 6 and exp['count'] == 1 and not exp['inStats'] and 0.30 <= exp['bar']['width'] / exp['vw'] <= 0.46 and 'linear-gradient' in exp['bg'] and exp['statsBars'] == 2,
+               'EXP 바 하단 정중앙 중심x=%.0f(화면중앙 %.0f) bottom=%.0f(여백 %d) 높이 %.0fpx 폭 %.0f(%.0f%%) · 단일(좌상단 HP/MP 바 %d개만) · 금빛 그라데이션' % ((exp['bar']['left'] + exp['bar']['right']) / 2, exp['vw'] / 2, exp['bar']['bottom'], exp['vh'] - exp['bar']['bottom'], exp['h'], exp['bar']['width'], exp['bar']['width'] / exp['vw'] * 100, exp['statsBars']))
+        lay0 = pg.evaluate('() => window.A1.checkLayout()')
+        record('V4.exp-layout', lay0['overlaps'] == [] and lay0['outOfViewport'] == [] and lay0['centerClear'], 'EXP 바 포함 HUD overlaps=%s oov=%s 점유 %.1f%%' % (lay0['overlaps'], lay0['outOfViewport'], lay0['coverage'] * 100))
+
+        # ── V4.4 7곡 BGM + 크로스페이드 + 음소거 토글 ──
+        au = st['audio']
+        record('V4.audio-tracks7', au['trackIds'] == ['village', 'village-night', 'field', 'dungeon1', 'dungeon2', 'dungeon3', 'boss'] and len(au['tracks']) == 7 and all(t['file'].endswith('.mp3') for t in au['tracks']),
+               'BGM 7곡 등록 = %s' % [t['file'] for t in au['tracks']])
+        files = pg.evaluate("""async () => { const A = window.Act1Audio; const out = {}; for (const id of A.MUSIC_TRACK_IDS) { try { const r = await fetch(A.BASE + A.TRACKS[id].file, { method: 'HEAD' }); out[id] = r.status; } catch (e) { out[id] = String(e); } } return out; }""")
+        record('V4.audio-files', len(files) == 7 and all(v == 200 for v in files.values()), 'assets/audio/*.mp3 HEAD %s' % files)
+        record('V4.audio-autoplay', au['current'] == 'village' and au['playing'] and au['playing']['paused'] is False and au['playing']['src'] == 'bgm-act1-village.mp3' and au['unlocked'] is True and au['muted'] is False,
+               '오두막 진입 → 자동 재생 current=%s src=%s paused=%s vol=%s (a1time=day)' % (au['current'], (au['playing'] or {}).get('src'), (au['playing'] or {}).get('paused'), (au['playing'] or {}).get('volume')))
+        pg.evaluate("() => window.Act1Audio.setTimeOfDay('night')")
+        try:
+            pg.wait_for_function("() => { const a = window.Act1Audio.debugState(); return a.current === 'village-night' && a.players['village-night'] && a.players['village-night'].volume > 0.35 && a.players['village'] && a.players['village'].paused === true; }", timeout=9000)
+        except Exception as e:
+            print('crossfade night wait timeout: %s' % e, flush=True)
+        aun = pg.evaluate("() => window.Act1Audio.debugState()")
+        record('V4.audio-crossfade-night', aun['current'] == 'village-night' and aun['timeOfDay'] == 'night' and aun['playing']['src'] == 'bgm-act1-village-night.mp3' and aun['playing']['paused'] is False and aun['players']['village']['paused'] is True and aun['players']['village-night']['volume'] > 0.35 and aun['players']['village']['volume'] < 0.05,
+               '밤 전환 → 크로스페이드 village(vol %s·정지 %s) → village-night(vol %s·재생 %s)' % (aun['players']['village']['volume'], aun['players']['village']['paused'], aun['players']['village-night']['volume'], aun['playing']['paused'] is False))
+        pg.evaluate("() => window.Act1Audio.setTimeOfDay('day')")
+        pg.wait_for_timeout(300)
+        pg.evaluate("() => document.getElementById('a1MuteBtn').click()")
+        pg.wait_for_timeout(300)
+        m1 = pg.evaluate("() => { const a = window.Act1Audio.debugState(); const b = document.getElementById('a1MuteBtn'); return { muted: a.muted, paused: a.playing.paused, label: b.getAttribute('aria-label'), pressed: b.getAttribute('aria-pressed'), body: document.body.classList.contains('a1-muted'), lbl: document.getElementById('a1MuteLbl').textContent, stored: a.mutedStored, rect: b.getBoundingClientRect().toJSON() }; }")
+        record('V4.audio-mute-on', m1['muted'] and m1['paused'] and m1['label'] == '소리 켜기' and m1['pressed'] == 'true' and m1['body'] and m1['lbl'] == '음소거' and m1['stored'],
+               '우상단 음소거 토글 → muted=%s paused=%s aria=%s 라벨=%s' % (m1['muted'], m1['paused'], m1['label'], m1['lbl']))
+        pg.evaluate("() => document.getElementById('a1MuteBtn').click()")
+        pg.wait_for_timeout(600)
+        m2 = pg.evaluate("() => { const a = window.Act1Audio.debugState(); return { muted: a.muted, paused: a.playing.paused, label: document.getElementById('a1MuteBtn').getAttribute('aria-label'), lbl: document.getElementById('a1MuteLbl').textContent, vol: a.playing.volume }; }")
+        record('V4.audio-mute-off', (not m2['muted']) and (not m2['paused']) and m2['label'] == '소리 끄기' and m2['lbl'] == '소리', '다시 누르면 소리 켜짐 muted=%s paused=%s vol=%s' % (m2['muted'], m2['paused'], m2['vol']))
+
+        # ── V4.5 PR #782 확장 마을 자동 반영 + 스폰 가드(지붕·안전지대 0건) ──
+        st = read_state(pg)
+        v = st['village']; ex = v.get('expanded') or {}
+        record('V4.village-expanded', v.get('buildings') == 8 and v.get('circles') == 35 and ex.get('windmill') is True and ex.get('waterwheel') is True and ex.get('woodenSigns') == 4 and ex.get('safeZoneGates') == 4 and (ex.get('hillNorthPines') or 0) >= 60 and (ex.get('wheat') or 0) >= 700 and ex.get('occluders') == 9,
+               'PR #782 확장 자동 노출 — 밀밭 %s·풍차 %s·물레방아 %s·북쪽 소나무 %s·조각 간판 %s·안전지대 문 %s·오클루더 %s · 건물 %d·충돌체 %d' % (ex.get('wheat'), ex.get('windmill'), ex.get('waterwheel'), ex.get('hillNorthPines'), ex.get('woodenSigns'), ex.get('safeZoneGates'), ex.get('occluders'), v.get('buildings'), v.get('circles')))
+        sg = st['spawnGuard']
+        record('V4.spawn-guard', sg['total'] == 15 and sg['invalidAlive'] == 0 and sg['inSafeZone'] == 0 and sg['skipped'] == 0 and sg['relocated'] >= 1,
+               '스폰 15마리 중 %d마리 이주(지붕·안전지대·문 통로) · 살아있는 유효성 위반 %d · 안전지대 안 %d' % (sg['relocated'], sg['invalidAlive'], sg['inSafeZone']))
+        bad = pg.evaluate("""() => { const before = window.A1.debugState().spawnGuard; const r1 = window.A1.spawnMob('dog', 0, 0.5); const r2 = window.A1.spawnMob('dog', -8.6, -9.2); const r3 = window.A1.spawnMob('slime', -47.0, -7.5); const W = window.Act1World; const chk = (m) => m ? { home: [Math.round(m.homeX * 100) / 100, Math.round(m.homeZ * 100) / 100], valid: W.isValidMonsterSpawn(m.homeX, m.homeZ, 0.3), safe: W.isInVillageSafeZone(m.homeX, m.homeZ, 0) } : null; const st = window.A1.debugState(); return { r1: chk(r1), r2: chk(r2), r3: chk(r3), sg: st.spawnGuard, before: before }; }""")
+        skipped_n = (1 if bad['r1'] is None else 0) + (1 if bad['r2'] is None else 0)
+        bads_ok = all((r is None) or (r['valid'] and not r['safe']) for r in (bad['r1'], bad['r2'], bad['r3'])) and bad['r3'] is not None and (bad['r1'] is None or bad['r1']['valid'])
+        record('V4.spawn-guard-reject', bads_ok and bad['sg']['invalidAlive'] == 0 and bad['sg']['inSafeZone'] == 0 and bad['sg']['skipped'] == bad['before']['skipped'] + skipped_n,
+               '광장(0,0.5)=%s · 여관 지붕(-8.6,-9.2)=%s · 풍차(-47,-7.5)=%s — 지붕·안전지대 안 스폰 0건 (skipped %d→%d)' % (bad['r1'], bad['r2'], bad['r3'], bad['before']['skipped'], bad['sg']['skipped']))
+
+        # ── 오두막 문 열고 밖(고향 마을 길목)으로 실제 이동 — 마을 실외(평화 구역) ──
+        pg.evaluate("() => { const p = window.A1.player; p.x = 2.6; p.z = 1.45; }")
+        pg.wait_for_timeout(350)
+        pg.evaluate("() => window.A1.interactNow()")
+        pg.wait_for_timeout(500)
+        pg.evaluate("() => window.A1.setMoveVector(1, 0)")
+        try:
+            pg.wait_for_function("() => window.A1.debugState().mode === 'outdoor'", timeout=16000)
+        except Exception as e:
+            print('v4 exit outdoor wait timeout: %s' % e, flush=True)
+        pg.evaluate("() => window.A1.setMoveVector(0, 0)")
+        pg.wait_for_timeout(500)
+        exo = pg.evaluate("() => { const s = window.A1.debugState(); return { mode: s.mode, zone: s.zone, pos: s.playerPos, peaceful: s.peaceful, stand: s.stand.pose, audioZone: s.audioZone, current: s.audio.current }; }")
+        record('V4.outdoor-homestead', exo['mode'] == 'outdoor' and exo['zone'] == 'homestead' and exo['peaceful'] is True and exo['audioZone'] == 'village' and exo['current'] == 'village',
+               '오두막 문밖(고향 마을 길목) → 평화 구역(직립 대기 %s) · BGM zone=%s current=%s · pos=%s' % (exo['stand'], exo['audioZone'], exo['current'], exo['pos']))
+
+        # ── V4.6 목책 울타리 실제 충돌 — 문 4곳 통과 · 벽 차단 · 실제 이동 ──
+        fz = pg.evaluate("""() => {
+          const W = window.Act1World; const v = W.villageInfo(); const gs = v.safeZone ? v.safeZone.gates : []; const resolve = W.resolvePalisadeMove; const inSafe = W.isInVillageSafeZone;
+          const out = { gates: {}, wallBlocked: 0, wallTested: 0, wallEscaped: 0 };
+          for (const g of gs) {
+            let x = g.x - g.dirX * 2.5, z = g.z - g.dirZ * 2.5; const tx = g.x + g.dirX * 3.4, tz = g.z + g.dirZ * 3.4; let n = 0, blocked = 0;
+            while (Math.hypot(tx - x, tz - z) > 0.03 && n < 300) { const d = Math.hypot(tx - x, tz - z), stp = Math.min(0.15, d); const r = resolve(x, z, x + (tx - x) / d * stp, z + (tz - z) / d * stp, 0.38); if (r.blocked) blocked++; x = r.x; z = r.z; n++; }
+            const dLeft = Math.hypot(tx - x, tz - z);
+            out.gates[g.id] = { dist: +dLeft.toFixed(2), blocked: blocked, inside: inSafe(x, z, 0), ok: dLeft < 0.05 && blocked === 0 && !inSafe(x, z, 0) };
+          }
+          for (let i = 0; i < 16; i++) {
+            const phi = i * Math.PI / 8; const R = window.Act1World ? 0 : 0;
+            const dx = Math.cos(phi), dz = Math.sin(phi);
+            const x0 = dx * 19.5 * 0.9, z0 = -0.5 + dz * 18.5 * 0.9;
+            if (inSafe(x0 + dx * 2.4, z0 + dz * 2.4, 2.6) && inSafe(x0 + dx * 3.4, z0 + dz * 3.4, 0) === false && inSafe(x0 + dx * 1.0, z0 + dz * 1.0, 3.0)) { /* near gate corridor: skip */ }
+            let x = x0, z = z0, blocked = 0;
+            for (let s = 0; s < 30; s++) { const r = resolve(x, z, x + dx * 0.15, z + dz * 0.15, 0.38); if (r.blocked) blocked++; x = r.x; z = r.z; }
+            out.wallTested++;
+            if (blocked > 10 && inSafe(x, z, 0)) out.wallBlocked++; else out.wallEscaped++;
+          }
+          return out;
+        }""")
+        gates_ok = all(g.get('ok') for g in fz['gates'].values()) and len(fz['gates']) == 4
+        record('V4.fence-resolver-gates', gates_ok, '문 4곳 통과 %s' % json.dumps(fz['gates'], ensure_ascii=False))
+        record('V4.fence-resolver-walls', fz['wallTested'] >= 12 and fz['wallEscaped'] == 0 and fz['wallBlocked'] == fz['wallTested'], '벽 16방위 중 차단 %d/%d · 탈출 %d' % (fz['wallBlocked'], fz['wallTested'], fz['wallEscaped']))
+        # 실제 이동: 서쪽 벽으로 걸어가면 막힘
+        pg.evaluate("() => { const p = window.A1.player; p.x = -16.0; p.z = -0.5; window.A1.setCamYaw(0); window.A1.setCamDist(11.5); window.A1.setMoveVector(0, 0); }")
+        pg.wait_for_timeout(350)
+        pg.evaluate("() => window.A1.setMoveVector(-1, 0)")
+        try:
+            pg.wait_for_function("() => window.A1.debugState().fence.blocked >= 1", timeout=14000)
+        except Exception as e:
+            print('fence wall walk wait timeout: %s' % e, flush=True)
+        pg.wait_for_timeout(600)
+        pg.evaluate("() => window.A1.setMoveVector(0, 0)")
+        pg.wait_for_timeout(250)
+        fw = pg.evaluate("() => { const s = window.A1.debugState(); return { pos: s.playerPos, inside: s.fence.inside, blocked: s.fence.blocked, side: s.fence.side, last: s.fence.lastBlockedAt }; }")
+        record('V4.fence-wall-real', fw['inside'] and fw['blocked'] >= 1 and -19.25 <= fw['pos']['x'] <= -18.4, '실제 이동: (-16,-0.5)에서 서쪽 벽으로 계속 걸어감 → pos=%s (벽 R-r≈-19.1) 차단 %d회 inside=%s' % (fw['pos'], fw['blocked'], fw['inside']))
+        # 실제 이동: 동쪽 문으로는 걸어 나갈 수 있다
+        pg.evaluate("() => { const g = window.Act1World.villageInfo().safeZone.gates.find(q => q.id === 'east'); const p = window.A1.player; p.x = g.x - g.dirX * 1.4; p.z = g.z - g.dirZ * 1.4; window.A1.setCamYaw(-Math.atan2(g.dirZ, g.dirX)); window.A1.setMoveVector(0, 0); }")
+        pg.wait_for_timeout(350)
+        pg.evaluate("() => window.A1.setMoveVector(1, 0)")
+        try:
+            pg.wait_for_function("() => window.A1.debugState().fence.inside === false", timeout=14000)
+        except Exception as e:
+            print('gate walk wait timeout: %s' % e, flush=True)
+        pg.evaluate("() => window.A1.setMoveVector(0, 0)")
+        pg.wait_for_timeout(250)
+        fg = pg.evaluate("() => { const s = window.A1.debugState(); return { pos: s.playerPos, inside: s.fence.inside, gate: s.fence.gate, zone: s.zone }; }")
+        record('V4.fence-gate-real', (fg['inside'] is False) and fg['gate'] == 'east' and fg['pos']['x'] > 20.5, '실제 이동: 동쪽 문 통로로 걸어 나감 → pos=%s inside=%s gate=%s zone=%s' % (fg['pos'], fg['inside'], fg['gate'], fg['zone']))
+
+        # ── V4.7 시야 반투명 페이드(오클루더) — 여관이 카메라→주인공을 가리면 0.22 · 벗어나면 1.0 ──
+        pg.evaluate("() => { const p = window.A1.player; p.x = -8.6; p.z = -14.6; window.A1.setCamYaw(0); window.A1.setCamDist(11.5); }")
+        try:
+            pg.wait_for_function("() => { const o = window.A1.debugState().occlusion; return !!(o && o.fades && o.fades.inn < 0.35); }", timeout=15000)
+        except Exception as e:
+            print('occlusion fade wait timeout: %s' % e, flush=True)
+        oc1 = pg.evaluate("() => { const o = window.A1.debugState().occlusion; return { blocked: o.blocked, fades: o.fades, opacity: o.opacity, count: o.occluderCount, ids: o.ids }; }")
+        record('V4.occlusion-fade', 'inn' in oc1['blocked'] and oc1['fades'].get('inn', 9) < 0.35 and oc1['opacity'] == 0.22 and oc1['count'] == 9,
+               '여관 뒤 주인공 → inn fade=%.3f (opacity 목표 %.2f) blocked=%s' % (oc1['fades'].get('inn', -1), oc1['opacity'], oc1['blocked']))
+        pg.evaluate("() => { const p = window.A1.player; p.x = 0; p.z = 3; window.A1.setCamYaw(0.62); }")
+        try:
+            pg.wait_for_function("() => { const o = window.A1.debugState().occlusion; return !!(o && o.fades && o.fades.inn >= 0.99 && o.blocked.length === 0); }", timeout=18000)
+        except Exception as e:
+            print('occlusion restore wait timeout: %s' % e, flush=True)
+        oc2 = pg.evaluate("() => { const o = window.A1.debugState().occlusion; return { blocked: o.blocked, fades: o.fades }; }")
+        record('V4.occlusion-restore', oc2['fades'].get('inn', 0) >= 0.99 and oc2['blocked'] == [], '광장으로 나오면 자동 복귀 inn fade=%.3f blocked=%s' % (oc2['fades'].get('inn', -1), oc2['blocked']))
+
+        # ── V4.8 몹 AI 밸런스 — aggro 축소 · 동시 추격 3 · 리쉬 · 안전지대 해제 · 첫 공격 텀 ──
+        record('V4.ai-config', exp['aggro'] == {'dog': 5.2, 'slime': 4.2, 'bandit': 6.2} and exp['aggroCfg']['maxChasers'] == 3 and exp['aggroCfg']['leashDist'] == 11.0 and exp['aggroCfg']['firstAttackDelay'] == 0.85 and exp['aggroCfg']['calmTime'] == 2.6,
+               'aggro 8.5→5.2(61%%) · 7.5→4.2(56%%) · 9.5→6.2(65%%) · maxChasers=%s · leash=%s · firstAttackDelay=%s · calm=%s' % (exp['aggroCfg']['maxChasers'], exp['aggroCfg']['leashDist'], exp['aggroCfg']['firstAttackDelay'], exp['aggroCfg']['calmTime']))
+        pg.evaluate("() => { const p = window.A1.player; p.x = 34; p.z = -12; window.A1.setCamYaw(0.6); window.A1.S.hp = window.A1.S.maxHp; }")
+        pg.wait_for_timeout(400)
+        sp = pg.evaluate("() => { const a = window.A1.spawnMob('dog', 40.4, -12); const b = window.A1.spawnMob('dog', 38.0, -12); return { far: a ? [a.homeX, a.homeZ] : null, near: b ? [b.homeX, b.homeZ] : null }; }")
+        pg.wait_for_timeout(900)
+        sa = pg.evaluate("""() => { const s = window.A1.debugState(); const by = (x0, z0) => s.ai.mobs.filter(m => Math.hypot(m.x - x0, m.z - z0) < 1.6).map(m => ({ st: m.state, eng: m.engageT }))[0] || null; const near = s.ai.mobs.filter(m => m.type === 'dog' && m.state !== 'idle' && Math.hypot(m.x - 34, m.z + 12) < 7).map(m => ({ st: m.state, eng: m.engageT, x: m.x, z: m.z }))[0] || null; return { far: by(40.4, -12), near: near, aggro: s.ai.perType.dog.aggro }; }""")
+        record('V4.ai-aggro-radius', sp['far'] is not None and sp['near'] is not None and sa['far'] and sa['far']['st'] == 'idle' and sa['near'] and sa['near']['st'] in ('chase', 'windup', 'attack'),
+               '들개 aggro 5.2m — 6.4m 거리=%s(유지) · 4.0m 거리=%s(추격)' % (sa['far'], sa['near']))
+        record('V4.ai-first-attack-delay', sa['near'] and sa['near']['eng'] > 0.15, '달려든 직후 첫 공격 텀 engageT=%.2f 남음 (0.80초 준비 동작 후에만 windup)' % ((sa['near'] or {}).get('eng', -1)))
+        try:
+            t_wind = [time.time()]
+            pg.wait_for_function("() => window.A1.debugState().ai.mobs.some(m => m.type === 'dog' && Math.hypot(m.x - 34, m.z + 12) < 4.5 && (m.state === 'windup' || m.state === 'attack'))", timeout=18000)
+            d_wind = time.time() - t_wind[0]
+        except Exception as e:
+            d_wind = -1
+            print('windup wait timeout: %s' % e, flush=True)
+        record('V4.ai-windup-telegraphed', d_wind >= 0, '달려든 뒤 windup/attack 까지 %.2fs(헤드리스 실시간) — 준비 동작 후 공격' % d_wind)
+
+        # 동시 추격 상한 3 — 주변에 4마리 더 소환
+        pg.evaluate("() => { const S = window.A1.S; S.hp = S.maxHp; window.A1.spawnMob('dog', 36.4, -9.6); window.A1.spawnMob('dog', 34.1, -10.3); window.A1.spawnMob('dog', 34.3, -13.8); window.A1.spawnMob('dog', 38.7, -10.4); }")
+        for _ in range(5):
+            pg.wait_for_timeout(330)
+            pg.evaluate("() => { const S = window.A1.S; if (S.hp < 60) S.hp = S.maxHp; }")
+        cap = pg.evaluate("""() => { const s = window.A1.debugState(); const st = s.ai.states || {}; return { chasers: s.ai.chasers, maxSeen: s.ai.maxChasersSeen, idle: st.idle || 0, states: st, near: s.ai.mobs.filter(m => m.type === 'dog' && Math.hypot(m.x - 36, m.z + 12) < 9).length }; }""")
+        record('V4.ai-chaser-cap', 2 <= cap['chasers'] <= 3 and cap['maxSeen'] <= 3 and cap['idle'] >= 1,
+               '주변 들개 %d마리 중 동시 추격 %d마리(상한 3) · 최대 관측 %d · idle 대기 %d · states=%s' % (cap['near'], cap['chasers'], cap['maxSeen'], cap['idle'], cap['states']))
+
+        # 리쉬(leash) — 스폰 지점에서 11m 이상 멀어지면 해제 후 복귀
+        pg.evaluate("() => { const p = window.A1.player; p.x = 24; p.z = -12; const S = window.A1.S; S.hp = S.maxHp; }")
+        rel = {'leash': 0}
+        for _ in range(50):
+            pg.wait_for_timeout(450)
+            pg.evaluate("() => { const S = window.A1.S; S.hp = S.maxHp; }")
+            rel = pg.evaluate("() => { const s = window.A1.debugState(); return { leash: s.ai.releasesByReason.leash || 0, last: s.ai.lastRelease, chasers: s.ai.chasers, states: s.ai.states }; }")
+            if rel['leash'] >= 1:
+                break
+        pg.wait_for_timeout(1200)
+        rel2 = pg.evaluate("() => { const s = window.A1.debugState(); return { chasers: s.ai.chasers, states: s.ai.states, maxHome: Math.max.apply(null, s.ai.mobs.filter(m => m.type === 'dog' && m.x > 20).map(m => m.distHome).concat([0])) }; }")
+        record('V4.ai-leash', rel['leash'] >= 1 and (rel['last'] or {}).get('reason') == 'leash' and rel2['chasers'] <= 2,
+               '스폰에서 11m 넘게 유인 → 리쉬 해제 %d회 (last=%s) · 해제 후 추격 %d · states=%s · 최대 홈거리 %.1fm' % (rel['leash'], (rel['last'] or {}).get('reason'), rel2['chasers'], rel2['states'], rel2['maxHome']))
+
+        # 안전지대 — 플레이어가 안에 있으면 밖의 몹은 달려들지 않는다 / 추격 중에도 즉시 해제
+        pg.evaluate("() => { const p = window.A1.player; p.x = 17.5; p.z = 2.5; window.A1.setCamYaw(0.6); window.A1.S.hp = window.A1.S.maxHp; }")
+        try:
+            pg.wait_for_function("() => window.A1.debugState().ai.chasers === 0", timeout=6000)
+        except Exception as e:
+            print('calm before safe-zone test timeout: %s' % e, flush=True)
+        pg.wait_for_timeout(300)
+        sz1 = pg.evaluate("() => { const m = window.A1.spawnMob('dog', 21.5, 2.5); return m ? [m.homeX, m.homeZ] : null; }")
+        pg.wait_for_timeout(1500)
+        szA = pg.evaluate("""() => { const s = window.A1.debugState(); const mm = s.ai.mobs.filter(m => Math.abs(m.x - 21.5) < 1.8 && Math.abs(m.z - 2.5) < 1.8); return { states: mm.map(m => m.state), chasers: s.ai.chasers, byReason: s.ai.releasesByReason }; }""")
+        record('V4.ai-safe-zone-no-aggro', sz1 is not None and len(szA['states']) >= 1 and all(x == 'idle' for x in szA['states']) and szA['chasers'] == 0,
+               '플레이어 안전지대(17.5,2.5) · 문 밖 1.0m 들개(21.5,2.5)는 달려들지 않음 states=%s chasers=%d' % (szA['states'], szA['chasers']))
+        pg.evaluate("() => { const p = window.A1.player; p.x = 23.0; p.z = 2.5; window.A1.setCamYaw(0.6); }")
+        try:
+            pg.wait_for_function("() => window.A1.debugState().ai.chasers >= 1", timeout=7000)
+        except Exception as e:
+            print('safe-zone step-out chase wait timeout: %s' % e, flush=True)
+        ch_out = pg.evaluate("() => window.A1.debugState().ai.chasers")
+        pg.evaluate("() => { const p = window.A1.player; p.x = 17.5; p.z = 2.5; window.A1.S.hp = window.A1.S.maxHp; }")
+        try:
+            pg.wait_for_function("() => { const r = window.A1.debugState().ai.releasesByReason; return !!(r['safe-zone-player'] || r['safe-zone-wall']); }", timeout=7000)
+        except Exception as e:
+            print('safe-zone release wait timeout: %s' % e, flush=True)
+        try:
+            pg.wait_for_function("() => window.A1.debugState().ai.chasers === 0", timeout=6000)
+        except Exception as e:
+            print('safe-zone chasers0 wait timeout: %s' % e, flush=True)
+        pg.wait_for_timeout(200)
+        szB = pg.evaluate("() => { const s = window.A1.debugState(); return { byReason: s.ai.releasesByReason, chasers: s.ai.chasers, last: s.ai.lastRelease }; }")
+        record('V4.ai-safe-zone-release', ch_out >= 1 and ((szB['byReason'].get('safe-zone-player') or 0) + (szB['byReason'].get('safe-zone-wall') or 0)) >= 1 and szB['chasers'] == 0,
+               '밖으로 나가 추격 %d → 안전지대로 복귀 즉시 해제 (%s) · 남은 추격 %d' % (ch_out, json.dumps(szB['byReason'], ensure_ascii=False), szB['chasers']))
+
+        # ── V4.9 리스폰 완화 — 18~24초(기존 5.5~8.5초) + 플레이어 5m 근접 시 대기 ──
+        rsp = st['respawn']
+        record('V4.respawn-config', rsp['delayMin'] == 18.0 and rsp['delayVar'] == 6.0 and rsp['guardRadius'] == 5.0, '리스폰 18~24초(기존 5.5~8.5초의 약 2배) · 근접 대기 반경 5m')
+        killed = pg.evaluate("() => { const n = window.A1.cheatKillNearest(3); const q = window.A1.qaRespawn(); return { n: n, q: q }; }")
+        qt = [x['t'] for x in killed['q']]
+        record('V4.respawn-timer', len(qt) >= 1 and all(17.5 <= t <= 24.2 for t in qt), '처치 %d마리 → 리스폰 타이머 %s초' % (killed['n'], qt))
+        # 플레이어가 리스폰 자리 옆(5m 안)에 서 있으면 대기
+        first = killed['q'][0] if killed['q'] else None
+        if first:
+            pg.evaluate("([x, z]) => { const p = window.A1.player; p.x = x - 1.2; p.z = z + 0.4; window.Act1World.noop = 0; }", [first['x'], first['z']])
+            # 텔레포트가 울타리 밖일 수 있음 — 해석기는 다음 이동에만 적용
+            pg.wait_for_timeout(300)
+            pg.evaluate("() => window.A1.qaRespawn(0, 0.05)")
+            pg.wait_for_timeout(1600)
+            pg.evaluate("() => { window.A1.S.hp = window.A1.S.maxHp; }")
+            g1 = pg.evaluate("() => { const s = window.A1.debugState(); return { q: s.respawn.queue, deferred: s.respawn.deferred, last: s.respawn.lastDeferred, done: s.respawn.done }; }")
+            record('V4.respawn-near-guard', len(g1['q']) >= 1 and g1['deferred'] >= 1 and g1['q'][0]['deferred'] >= 1 and g1['last'] is not None and g1['last']['d'] < 5.0,
+                   '리스폰 0.05초 남김 + 플레이어 %.1fm 옆 → 대기 %d회 (queue 남음=%d · deferred=%s)' % ((g1['last'] or {}).get('d', -1), g1['deferred'], len(g1['q']), g1['q'][0]['deferred'] if g1['q'] else None))
+            # 멀리 비키면 소환
+            pg.evaluate("() => { const p = window.A1.player; p.x = 0; p.z = 2.5; }")
+            try:
+                pg.wait_for_function("([x, z]) => { const s = window.A1.debugState(); return s.respawn.done >= 1 && !s.respawn.queue.some(q => Math.abs(q.x - x) < 0.2 && Math.abs(q.z - z) < 0.2); }", arg=[first['x'], first['z']], timeout=12000)
+            except Exception as e:
+                print('respawn far wait timeout: %s' % e, flush=True)
+            g2 = pg.evaluate("() => { const s = window.A1.debugState(); return { q: s.respawn.queue.length, done: s.respawn.done, sg: s.spawnGuard }; }")
+            bad_off = lambda g: json.dumps(g['sg'].get('offenders', []), ensure_ascii=False)[:240]
+            record('V4.respawn-after-leave', g2['done'] >= 1 and g2['sg']['invalidAlive'] == 0 and g2['sg']['inSafeZone'] == 0, '멀리 비키자 리스폰 %d회 완료(남은 대기열 %d) · 유효성 위반 %d/%d offenders=%s' % (g2['done'], g2['q'], g2['sg']['invalidAlive'], g2['sg']['inSafeZone'], bad_off(g2)))
+
+        # ── V4.10 SFX — 베기·타격·강타·스킬·가드·회피·드랍·줍기·레벨업·포탈 ──
+        pg.evaluate("() => { const p = window.A1.player; p.x = 30; p.z = -14; window.A1.setCamYaw(0.6); window.A1.S.mp = window.A1.S.maxMp; window.A1.S.hp = window.A1.S.maxHp; window.Act1Audio.setMuted(false); }")
+        pg.wait_for_timeout(500)
+        pg.evaluate("() => { window.A1.pressAttack('light'); }")
+        pg.wait_for_timeout(600)
+        pg.evaluate("() => { window.A1.S.hp = window.A1.S.maxHp; window.A1.pressAttack('heavy'); }")
+        try:
+            pg.wait_for_function("() => (window.Act1Audio.debugState().sfx.counts.heavy || 0) >= 1", timeout=6000)
+        except Exception as e:
+            print('heavy sfx wait timeout: %s' % e, flush=True)
+        pg.wait_for_timeout(200)
+        pg.evaluate("() => { window.A1.pressDodge(); }")
+        pg.wait_for_timeout(500)
+        pg.evaluate("() => { window.A1.S.exp = 55; window.A1.cheatKillNearest(1); }")
+        pg.wait_for_timeout(600)
+        sfx = pg.evaluate("() => { const s = window.Act1Audio.debugState().sfx; return { counts: s.counts, names: s.names, count: s.count, last: s.last, log: s.log }; }")
+        need = ['swing', 'heavy', 'dodge', 'pickup', 'portal', 'hit', 'drop', 'levelup', 'guard', 'skill']
+        missing = [n for n in ('swing', 'heavy', 'dodge', 'pickup', 'portal') if (sfx['counts'].get(n) or 0) < 1]
+        record('V4.sfx-core', not missing and all(n in sfx['names'] for n in need), 'SFX 합성 레시피 %d종 %s · 호출 카운트 %s' % (len(sfx['names']), sfx['names'], json.dumps(sfx['counts'], ensure_ascii=False)))
+        record('V4.sfx-heavy-dodge-portal', (sfx['counts'].get('heavy') or 0) >= 1 and (sfx['counts'].get('dodge') or 0) >= 1 and (sfx['counts'].get('portal') or 0) >= 1, '강타=%s · 회피=%s · 포탈=%s (문밖 진출)' % (sfx['counts'].get('heavy'), sfx['counts'].get('dodge'), sfx['counts'].get('portal')))
+        # 필드 BGM 자동 전환 + 던전·보스 수동 override
+        pg.wait_for_timeout(300)
+        az = pg.evaluate("() => { const s = window.A1.debugState(); return { zone: s.audioZone, cur: s.audio.current }; }")
+        record('V4.audio-zone-field', az['zone'] == 'field' and az['cur'] == 'field', '사냥터(안전지대 밖) → BGM field 자동 전환 zone=%s current=%s' % (az['zone'], az['cur']))
+        md = pg.evaluate("() => { const out = {}; for (const id of ['dungeon1', 'dungeon2', 'dungeon3', 'boss']) { window.A1.setMusicZone(id); out[id] = window.Act1Audio.debugState().current; } return out; }")
+        pg.wait_for_timeout(1700)
+        bp = pg.evaluate("() => window.Act1Audio.debugState().playing")
+        cl = pg.evaluate("() => { const c = window.A1.setMusicZone(null); return c; }")
+        record('V4.audio-dungeon-boss-manual', md == {'dungeon1': 'dungeon1', 'dungeon2': 'dungeon2', 'dungeon3': 'dungeon3', 'boss': 'boss'} and bp['src'] == 'bgm-boss-scout-captain.mp3' and bp['paused'] is False and cl == 'field',
+               '던전 3곡·보스곡 수동 전환=%s → 재생 %s (paused=%s) · 해제 시 field 복귀=%s' % (md, bp['src'], bp['paused'], cl))
+
+        # ── V4.11 캡처: 확장 마을 라이브(서쪽 밀밭·풍차) ──
+        pg.evaluate("() => { const p = window.A1.player; p.x = -34.5; p.z = 0.5; window.A1.setCamYaw(1.35); window.A1.setCamDist(13.5); window.A1.setMoveVector(0, 0); }")
+        pg.wait_for_timeout(1500)
+        pg.evaluate("() => { window.A1.forceVillageRender && window.A1.forceVillageRender(); }")
+        pg.wait_for_timeout(300)
+        pg.screenshot(path=os.path.join(OUT, 'act1-v4-village-expanded-live.png'))
+        st = read_state(pg)
+        record('V4.village-expanded-live', st['village']['ready'] and st['village']['expanded']['windmill'] is True and st['overlaps'] == [] and st['outOfViewport'] == [], '확장 마을 라이브 캡처 act1-v4-village-expanded-live.png · overlaps=%s' % st['overlaps'])
+        record('V4.errors0', not bucket['console'] and not bucket['page'] and not bucket['http'], json.dumps(bucket, ensure_ascii=False)[:500])
+    except Exception as e:
+        record('v4-desktop-exception', False, str(e)[:300])
+        raise
+    finally:
+        browser.close()
+
+
+def run_v4_mobile(p, base):
+    bucket = {'console': [], 'page': [], 'http': []}
+    browser = p.chromium.launch(headless=True, executable_path=CHROME, args=BASE_ARGS)
+    ctx = browser.new_context(viewport={'width': 844, 'height': 390}, user_agent=ANDROID_UA, has_touch=True, is_mobile=True)
+    pg = ctx.new_page()
+    track_errors(pg, bucket)
+    cdp = ctx.new_cdp_session(pg)
+    try:
+        pg.goto(base + '/medieval-guild/act1.html?class=warrior&a1time=day', wait_until='domcontentloaded', timeout=90000)
+        pg.wait_for_function('window.A1 && window.A1.booted === true', timeout=90000)
+        pg.wait_for_timeout(900)
+        # EXP 바 모바일 폭 36~44% · 하단 중앙 · 겹침 0
+        exm = pg.evaluate("""() => { const w = document.getElementById('a1ExpBar').getBoundingClientRect(), b = document.getElementById('barExp').getBoundingClientRect(); const st = document.getElementById('a1Stick').getBoundingClientRect(), atk = document.getElementById('tAtk').getBoundingClientRect(); const lay = window.A1.checkLayout(); return { w: w.width, bw: b.width, h: b.height, cx: (b.left + b.right) / 2, by: b.bottom, vw: innerWidth, vh: innerHeight, stickRight: st.right, atkLeft: atk.left, lay: lay }; }""")
+        record('V4.exp-mobile-size', 0.36 <= exm['bw'] / exm['vw'] <= 0.44 and abs(exm['cx'] - exm['vw'] / 2) <= 2 and 4 <= exm['h'] <= 6 and exm['by'] <= exm['vh'] - 4 and exm['bw'] + 0 > 0 and exm['lay']['overlaps'] == [] and exm['lay']['outOfViewport'] == [] and exm['lay']['centerClear'],
+               '모바일 844×390 EXP 바 폭 %.0fpx(%.0f%%) 높이 %.0fpx 중심 %.0f(중앙 %.0f) bottom %.0f(여백 %d) · overlaps=%s' % (exm['bw'], exm['bw'] / exm['vw'] * 100, exm['h'], exm['cx'], exm['vw'] / 2, exm['by'], exm['vh'] - exm['by'], exm['lay']['overlaps']))
+        jump0 = pg.evaluate("() => window.A1.debugState().joystick")
+
+        # 플로팅 조이스틱 — 왼편(210,250) 터치 → 그 지점이 기준점
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': 210, 'y': 250, 'id': 1, 'radiusX': 4, 'radiusY': 4, 'force': 1}]})
+        pg.wait_for_timeout(180)
+        j1 = pg.evaluate("() => window.A1.debugState().joystick")
+        record('V4.joy-float-engage', j1['active'] and abs(j1['origin']['x'] - 210) <= 4 and abs(j1['origin']['y'] - 250) <= 4 and j1['floatingClass'] and j1['rect'] and abs(j1['rect']['cx'] - j1['origin']['x']) <= 2 and abs(j1['rect']['cy'] - j1['origin']['y']) <= 2 and (j1['home']['x'] != j1['origin']['x']),
+               '왼편 (210,250) 터치 → 기준점 (%d,%d) · 베이스 중심 (%d,%d) · 홈(%d,%d)에서 떠오름' % (j1['origin']['x'], j1['origin']['y'], j1['rect']['cx'], j1['rect']['cy'], j1['home']['x'], j1['home']['y']))
+        # 데드존 — 2px 미세 이동 → 벡터 0
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': 212, 'y': 251, 'id': 1, 'radiusX': 4, 'radiusY': 4, 'force': 1}]})
+        pg.wait_for_timeout(150)
+        jdz = pg.evaluate("() => window.A1.debugState().joystick")
+        record('V4.joy-deadzone', jdz['active'] and jdz['len'] == 0 and jdz['vec'] == {'x': 0, 'y': 0} and jdz['deadzone'] == 0.12, '데드존 0.12 — 2.2px 미세 이동 → 이동 벡터 0 (%s)' % jdz['vec'])
+        # 360° 아날로그 — (250,220) 대각(오른쪽 위)으로 40,30px → max travel 클램프 + 방향 (0.8,-0.6)
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': 250, 'y': 220, 'id': 1, 'radiusX': 4, 'radiusY': 4, 'force': 1}]})
+        pg.wait_for_timeout(220)
+        j2 = pg.evaluate("() => window.A1.debugState().joystick")
+        record('V4.joy-analog-360', j2['active'] and abs(j2['vec']['x'] - 0.8) <= 0.06 and abs(j2['vec']['y'] + 0.6) <= 0.06 and j2['len'] >= 0.98 and j2['dist'] <= j2['travel'] + 0.5 and abs(j2['moveVec']['x'] - j2['vec']['x']) <= 0.02 and abs(j2['moveVec']['y'] - j2['vec']['y']) <= 0.02,
+               '40,30px → 손잡이 클램프 dist=%.1f/%.1f · 방향 (%.2f, %.2f) 크기 %.2f · setMoveVector 일치 %s' % (j2['dist'], j2['travel'], j2['vec']['x'], j2['vec']['y'], j2['len'], j2['moveVec']))
+        pg.screenshot(path=os.path.join(OUT, 'act1-v4-mobile-floating-pad.png'))
+        # 손 떼면 자동 복귀 — 홈(좌하단)으로
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        try:
+            pg.wait_for_function("() => { const j = window.A1.debugState().joystick; return !j.active && j.len === 0 && Math.abs(j.rect.cx - j.home.x) <= 2 && Math.abs(j.rect.cy - j.home.y) <= 2 && !j.returningClass && !j.floatingClass; }", timeout=5000)
+        except Exception as e:
+            print('joy return wait timeout: %s' % e, flush=True)
+        j3 = pg.evaluate("() => window.A1.debugState().joystick")
+        record('V4.joy-release-return', (not j3['active']) and j3['len'] == 0 and j3['vec'] == {'x': 0, 'y': 0} and not j3['floatingClass'] and not j3['returningClass'] and abs(j3['rect']['cx'] - j3['home']['x']) <= 2 and abs(j3['rect']['cy'] - j3['home']['y']) <= 2 and j3['returns'] == j1['returns'] + 1,
+               '손 떼자 이동 0 → 베이스 자동 복귀 홈(%d,%d) 현재(%d,%d) · engages=%d releases=%d returns=%d' % (j3['home']['x'], j3['home']['y'], j3['rect']['cx'], j3['rect']['cy'], j3['engages'], j3['releases'], j3['returns']))
+        # 오른편 터치는 조이스틱을 띄우지 않는다 (썸 버튼 영역 분리)
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': 640, 'y': 200, 'id': 2, 'radiusX': 4, 'radiusY': 4, 'force': 1}]})
+        pg.wait_for_timeout(150)
+        j4 = pg.evaluate("() => window.A1.debugState().joystick")
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        pg.wait_for_timeout(120)
+        record('V4.joy-right-ignored', j4['active'] is False and j4['engages'] == j1['engages'], '오른편(640,200) 터치 → 조이스틱 미개입 active=%s engages=%d' % (j4['active'], j4['engages']))
+        # 겹침·에러 최종
+        lay = pg.evaluate('() => window.A1.checkLayout()')
+        record('V4.mobile-layout', lay['overlaps'] == [] and lay['outOfViewport'] == [] and lay['centerClear'], '모바일 HUD overlaps=%s oov=%s 점유 %.1f%%' % (lay['overlaps'], lay['outOfViewport'], lay['coverage'] * 100))
+        record('V4.mobile-errors0', not bucket['console'] and not bucket['page'] and not bucket['http'], json.dumps(bucket, ensure_ascii=False)[:400])
+    except Exception as e:
+        record('v4-mobile-exception', False, str(e)[:300])
+        raise
+    finally:
+        browser.close()
+
+
 def main():
     srv, port = start_server()
     base = 'http://127.0.0.1:%d' % port
     with sync_playwright() as p:
-        for fn in (run_desktop, run_mobile, run_portrait):
+        for fn in (run_desktop, run_mobile, run_portrait, run_v4_desktop, run_v4_mobile):
             start = len(RESULTS)
             ok = False
             for attempt in range(3):

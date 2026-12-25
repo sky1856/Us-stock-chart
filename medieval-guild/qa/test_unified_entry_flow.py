@@ -316,6 +316,23 @@ def run_desktop(p, base):
         record('A.act1-cabin-darkengine', cab['ready'] is True and cab['moduleId'] == 'act1_cabin_interior_darkengine' and cab['colliders'] == 12 and cab['active'] is True and not cab['error'],
                '다크엔진 3D 오두막 실내(PR #757) ready=%s module=%s colliders=%s triangles=%s' % (cab['ready'], cab['moduleId'], cab['colliders'], (cab['stats'] or {}).get('triangles')))
         hud = pg.evaluate(HUD_JS)
+        # v4 — 맨몸 출발 · 직립 대기 · 7곡 BGM/음소거 · 하단 중앙 EXP 바
+        try:
+            pg.wait_for_function("() => { const s = window.A1.debugState(); return s.hero && s.hero.ready === true; }", timeout=60000)
+        except Exception as e:
+            print('unified hero ready timeout: %s' % e, flush=True)
+        pg.wait_for_function("() => { const s = window.A1.debugState(); return s.stand && s.stand.blend >= 0.9; }", timeout=15000)
+        v4a = pg.evaluate("""() => { const s = window.A1.debugState(); const a = s.audio || {}; const eb = document.getElementById('a1ExpBar').getBoundingClientRect(); const bar = document.getElementById('barExp').getBoundingClientRect(); return { armed: s.armed, swordVis: s.hero.swordVisible, shieldVis: s.hero.shieldVisible, proc: s.weapon.procVisible, stand: s.stand.pose, blend: s.stand.blend, clip: s.hero.clip, muted: a.muted, current: a.current, paused: a.playing && a.playing.paused, src: a.playing && a.playing.src, tracks: a.trackIds, muteBtn: !!document.getElementById('a1MuteBtn'), expCx: (bar.left + bar.right) / 2, expBy: bar.bottom, expH: bar.height, vw: innerWidth, vh: innerHeight, curve: window.Act1Config.EXP_TO_NEXT[0] }; }""")
+        record('A.act1-v4-unarmed-stand', v4a['armed'] is False and v4a['swordVis'] is False and v4a['shieldVis'] is False and v4a['proc'] is False and v4a['stand'] == 'stand' and v4a['clip'] == 'Mx_Idle',
+               '맨몸 출발(검·방패 숨김 armed=%s sword=%s shield=%s) · 평화 구역 직립 대기 pose=%s blend=%s' % (v4a['armed'], v4a['swordVis'], v4a['shieldVis'], v4a['stand'], v4a['blend']))
+        record('A.act1-v4-audio-exp', v4a['muteBtn'] and len(v4a['tracks'] or []) == 7 and v4a['current'] in ('village', 'village-night') and v4a['paused'] is False and (v4a['src'] or '').startswith('bgm-act1-village') and abs(v4a['expCx'] - v4a['vw'] / 2) <= 2 and v4a['expBy'] <= v4a['vh'] - 4 and 4 <= v4a['expH'] <= 6 and v4a['curve'] == 60,
+               'BGM %s 재생(src=%s paused=%s) · 음소거 버튼=%s · EXP 바 하단 중앙(중심 %.0f/%.0f bottom %.0f 높이 %.0fpx) · expToNext[0]=%s' % (v4a['current'], v4a['src'], v4a['paused'], v4a['muteBtn'], v4a['expCx'], v4a['vw'] / 2, v4a['expBy'], v4a['expH'], v4a['curve']))
+        pg.evaluate("() => document.getElementById('a1MuteBtn').click()")
+        pg.wait_for_timeout(250)
+        v4m = pg.evaluate("() => { const a = window.Act1Audio.debugState(); return { muted: a.muted, paused: a.playing.paused, label: document.getElementById('a1MuteBtn').getAttribute('aria-label') }; }")
+        pg.evaluate("() => document.getElementById('a1MuteBtn').click()")
+        pg.wait_for_timeout(300)
+        record('A.act1-v4-mute-toggle', v4m['muted'] and v4m['paused'] and v4m['label'] == '소리 켜기', '음소거 토글 → muted=%s paused=%s aria=%s' % (v4m['muted'], v4m['paused'], v4m['label']))
         record('A.act1-hud-v89', hud['roots'] == ['a1Minimap'] and hud['canvas'] == 1 and hud['mmDrawn'] > 3000 and hud['belt'] == 0 and hud['layout']['overlaps'] == [] and hud['layout']['outOfViewport'] == [],
                '미니맵 %s·캔버스 %d·픽셀 %d·벨트 %d·overlaps=%s' % (hud['roots'], hud['canvas'], hud['mmDrawn'], hud['belt'], hud['layout']['overlaps']))
         # 다크엔진 3D 고향 마을 — 절차 건물 7동 · GLB 6종 11슬롯 · 실사 숲
@@ -325,7 +342,7 @@ def run_desktop(p, base):
             print('village wait timeout: %s' % e, flush=True)
         st2 = pg.evaluate("() => ({ props: window.A1.debugState().propSlots, v: window.A1.debugState().village, bs: window.A1.debugState().buildingSlots })")
         gpro = [x for x in st2['props'] if x['source'] == 'glb']
-        record('A.act1-village-darkengine', len(st2['props']) == 11 and len(gpro) == 11 and st2['v']['ready'] is True and st2['v']['buildings'] == 7 and len(st2['bs']) == 7 and st2['v']['treeSource'] == 'arden-kit',
+        record('A.act1-village-darkengine', len(st2['props']) == 11 and len(gpro) == 11 and st2['v']['ready'] is True and st2['v']['buildings'] == 8 and len(st2['bs']) == 8 and st2['v']['treeSource'] == 'arden-kit' and st2['v'].get('expanded', {}).get('windmill') is True and st2['v'].get('expanded', {}).get('waterwheel') is True and st2['v'].get('expanded', {}).get('woodenSigns') == 4,
                '다크엔진 마을 ready=%s · 건물 %d동 · GLB %d/11 · treeSource=%s' % (st2['v']['ready'], st2['v']['buildings'], len(gpro), st2['v']['treeSource']))
 
         # 실제 이동으로 참나무 상자까지 걸어가기
@@ -371,6 +388,12 @@ def run_desktop(p, base):
         st3 = pg.evaluate("() => window.A1.debugState()")
         record('A.claim-heirloom', st3['heirloom'] and st3['heirloom']['stage'] == 1 and st3['heirloom']['name'] == HEIRLOOM['mage']['name'] and st3['quests'][0]['done'] and st3['indoor']['chestDone'],
                json.dumps({'heirloom': st3['heirloom'], 'q1': st3['quests'][0], 'indoor': st3['indoor']}, ensure_ascii=False))
+        try:
+            pg.wait_for_function("() => { const s = window.A1.debugState(); return s.armed === true && s.hero.armed === true && s.hero.swordVisible === true; }", timeout=6000)
+        except Exception as e:
+            print('unified equip wait timeout: %s' % e, flush=True)
+        v4eq = pg.evaluate("() => { const s = window.A1.debugState(); return { armed: s.armed, sword: s.hero.swordVisible, shield: s.hero.shieldVisible, stand: s.stand.pose }; }")
+        record('A.act1-v4-heirloom-equip', v4eq['armed'] and v4eq['sword'] and v4eq['shield'] and v4eq['stand'] == 'stand', '유품 수령 즉시 무기·방패 자동 착용 armed=%s sword=%s shield=%s (평화 구역 직립 대기 %s)' % (v4eq['armed'], v4eq['sword'], v4eq['shield'], v4eq['stand']))
 
         # 나무 문 열기 → 통과 → 고향 마을
         pg.evaluate("() => { const p = window.A1.player; p.x = 2.6; p.z = 1.45; }")
@@ -396,8 +419,9 @@ def run_desktop(p, base):
         pg.evaluate("() => window.A1.forceVillageRender && window.A1.forceVillageRender()")
         pg.wait_for_timeout(250)
         shot(pg, 'unified-e2e-village-after-claim-desktop.png')
-        act1_media = [m for m in bucket['media'] if m not in ('opening-trailer.mp4', 'father-flashback.mp4', 'goddess-descent.mp4')]
-        record('A.no-act1-media-request', act1_media == [] and 'father-flashback.mp4' in bucket['media'], 'act1 미디어 요청(트레일러·허가된 회상 영상 제외)=%s · 회상 영상 요청=%s' % (act1_media, 'father-flashback.mp4' in bucket['media']))
+        bgm_req = sorted(set(m for m in bucket['media'] if m.startswith('bgm-act1-') or m.startswith('bgm-dungeon') or m.startswith('bgm-boss')))
+        act1_media = [m for m in bucket['media'] if m not in ('opening-trailer.mp4', 'father-flashback.mp4', 'goddess-descent.mp4') and m not in bgm_req]
+        record('A.no-act1-media-request', act1_media == [] and 'father-flashback.mp4' in bucket['media'] and len(bgm_req) >= 1, 'act1 미디어 요청(트레일러·허가된 회상 영상·7곡 BGM 제외)=%s · 회상 영상 요청=%s · BGM 요청=%s' % (act1_media, 'father-flashback.mp4' in bucket['media'], bgm_req))
         record('A.errors0', errs_zero(bucket), json.dumps({k: bucket[k] for k in ('console', 'page', 'http')}, ensure_ascii=False)[:300])
     except Exception as e:
         record('A.exception', False, str(e)[:300])
@@ -484,6 +508,22 @@ def run_mobile(p, base):
         hud = pg.evaluate(HUD_JS)
         record('C.hud-mobile', hud['roots'] == ['a1Minimap'] and hud['canvas'] == 1 and hud['belt'] == 0 and hud['layout']['overlaps'] == [] and hud['layout']['outOfViewport'] == [],
                'overlaps=%s oov=%s 점유=%.1f%%' % (hud['layout']['overlaps'], hud['layout']['outOfViewport'], hud['layout']['coverage'] * 100))
+        # v4 — 모바일 플로팅(다이나믹) 조이스틱: 왼편 아무 곳이나 터치 → 그 지점이 기준점 · 손 떼면 홈 복귀
+        cdp = ctx.new_cdp_session(pg)
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': 230, 'y': 250, 'id': 1, 'radiusX': 4, 'radiusY': 4, 'force': 1}]})
+        pg.wait_for_timeout(160)
+        j1 = pg.evaluate("() => window.A1.debugState().joystick")
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': 270, 'y': 220, 'id': 1, 'radiusX': 4, 'radiusY': 4, 'force': 1}]})
+        pg.wait_for_timeout(180)
+        j2 = pg.evaluate("() => window.A1.debugState().joystick")
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        try:
+            pg.wait_for_function("() => { const j = window.A1.debugState().joystick; return !j.active && j.len === 0 && Math.abs(j.rect.cx - j.home.x) <= 2 && Math.abs(j.rect.cy - j.home.y) <= 2 && !j.returningClass && !j.floatingClass; }", timeout=6000)
+        except Exception as e:
+            print('unified joy return wait timeout: %s' % e, flush=True)
+        j3 = pg.evaluate("() => window.A1.debugState().joystick")
+        record('C.floating-joystick-mobile', j1['mode'] == 'floating' and j1['active'] and abs(j1['origin']['x'] - 230) <= 4 and abs(j1['origin']['y'] - 250) <= 4 and j2['len'] > 0.9 and j2['vec']['x'] > 0.6 and j2['vec']['y'] < -0.4 and (not j3['active']) and j3['len'] == 0 and abs(j3['rect']['cx'] - j3['home']['x']) <= 2,
+               '플로팅 조이스틱 (230,250) 터치 → 기준점(%d,%d) · 40,-30px → 벡터(%.2f,%.2f) · 손 떼자 홈(%d,%d) 복귀 현재(%d,%d)' % (j1['origin']['x'], j1['origin']['y'], j2['vec']['x'], j2['vec']['y'], j3['home']['x'], j3['home']['y'], j3['rect']['cx'], j3['rect']['cy']))
         walked = walk_to_chest(pg)
         record('C.walk-to-chest-mobile', walked, '조이스틱 벡터로 상자 근처까지 이동')
         pg.tap('#tAct')
@@ -510,8 +550,8 @@ def run_mobile(p, base):
         pg.tap('#popOk')
         pg.wait_for_timeout(450)
         st2 = pg.evaluate("() => window.A1.debugState()")
-        record('C.claim-mobile', st2['heirloom'] and st2['heirloom']['stage'] == 1 and st2['heirloom']['name'] == HEIRLOOM['warrior']['name'] and st2['quests'][0]['done'],
-               json.dumps({'heirloom': st2['heirloom'], 'q1': st2['quests'][0]}, ensure_ascii=False))
+        record('C.claim-mobile', st2['heirloom'] and st2['heirloom']['stage'] == 1 and st2['heirloom']['name'] == HEIRLOOM['warrior']['name'] and st2['quests'][0]['done'] and st2['armed'] is True and (st2['weapon']['rigArmed'] is True or st2['hero'].get('ready') is not True),
+               json.dumps({'heirloom': st2['heirloom'], 'q1': st2['quests'][0], 'armed': st2['armed'], 'rigArmed': st2['weapon']['rigArmed']}, ensure_ascii=False))
         # 문 → 마을
         pg.evaluate("() => { const p = window.A1.player; p.x = 2.6; p.z = 1.45; }")
         pg.wait_for_timeout(300)
@@ -532,8 +572,9 @@ def run_mobile(p, base):
         pg.evaluate("() => window.A1.forceVillageRender && window.A1.forceVillageRender()")
         pg.wait_for_timeout(250)
         shot(pg, 'unified-e2e-village-mobile.png')
-        act1_media = [m for m in bucket['media'] if m not in ('opening-trailer.mp4', 'father-flashback.mp4', 'goddess-descent.mp4')]
-        record('C.no-act1-media-request', act1_media == [] and 'father-flashback.mp4' in bucket['media'], 'act1 미디어 요청(트레일러·허가된 회상 영상 제외)=%s · 회상 영상 요청=%s' % (act1_media, 'father-flashback.mp4' in bucket['media']))
+        bgm_req = sorted(set(m for m in bucket['media'] if m.startswith('bgm-act1-') or m.startswith('bgm-dungeon') or m.startswith('bgm-boss')))
+        act1_media = [m for m in bucket['media'] if m not in ('opening-trailer.mp4', 'father-flashback.mp4', 'goddess-descent.mp4') and m not in bgm_req]
+        record('C.no-act1-media-request', act1_media == [] and 'father-flashback.mp4' in bucket['media'] and len(bgm_req) >= 1, 'act1 미디어 요청(트레일러·허가된 회상 영상·7곡 BGM 제외)=%s · 회상 영상 요청=%s · BGM 요청=%s' % (act1_media, 'father-flashback.mp4' in bucket['media'], bgm_req))
         record('C.errors0', errs_zero(bucket), json.dumps({k: bucket[k] for k in ('console', 'page', 'http')}, ensure_ascii=False)[:300])
     except Exception as e:
         record('C.exception', False, str(e)[:300])

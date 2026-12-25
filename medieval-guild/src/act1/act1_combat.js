@@ -53,6 +53,7 @@
     group: null, weapon: null, x: 0, z: 0, yaw: Math.PI,
     atkCd: 0, heavyCd: 0, dodgeCd: 0, dodgeT: 0, iframeT: 0,
     swingT: 0, heavyWindupT: 0, walkT: 0, hitT: 0, regenT: 0,
+    combatT: 0,               // 2026-12-26: 마지막 전투 입력 후 남은 전투 태세 시간(평화 구역 직립 대기와 대비)
     pendingHits: [], afterimages: []
   };
   var mobs = [];
@@ -68,10 +69,21 @@
   var interactTarget = null;
   var zoneTimer = 0;
   var rafT = 0, lastT = 0;
+  /* ── 2026-12-26 v4: 목책 충돌 통계 · 사운드 구역 · 몬스터 AI 밸런스 · 리스폰 가드 ── */
+  var FENCE = { blocked: 0, gate: null, side: null, lastBlockedAt: null };
+  var audioZoneLast = null;
+  var RESPAWN_GUARD_RADIUS = 5.0;
+  var AI = { chasers: 0, maxChasersSeen: 0, releases: 0, lastRelease: null, releasesByReason: {}, chaseStarts: 0, attacks: 0, states: {}, respawnsDeferred: 0, respawnsDone: 0, respawnLastDeferred: null };
+  var SPAWN = { total: 0, relocated: 0, skipped: 0, relocatedList: [] };
+  var AGG = CFG.AGGRO || { maxChasers: 3, leashDist: 11, firstAttackDelay: 0.85, calmTime: 2.6, reAggroDelay: 0.55, returnSpeedMul: 1.15, safeMargin: 0.45, byType: {} };
+  var _occP = null;
 
   /* ------------------------------------------------------ 사운드(무료, WebAudio 합성) */
   var AC = null;
+  var SFX_MAP = { gold: 'drop', level: 'levelup' };
   function sfx(kind) {
+    /* 2026-12-26 — 1막 사운드 풀세트(Act1Audio: 0원 Web Audio 합성 + iOS 터치 언락)로 일원화 */
+    if (window.Act1Audio && typeof window.Act1Audio.sfx === 'function') { window.Act1Audio.sfx(SFX_MAP[kind] || kind); return; }
     try {
       if (navigator.webdriver) return; /* QA 헤드리스 — 오디오 디바이스 에러 원천 차단 */
       if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
@@ -182,8 +194,16 @@
     el('barMp').querySelector('i').style.transform = 'scaleX(' + clamp(S.mp / S.maxMp, 0, 1) + ')';
     el('txtMp').textContent = 'MP ' + Math.floor(S.mp) + ' / ' + Math.ceil(S.maxMp);
     var expNext = CFG.EXP_TO_NEXT[Math.min(S.level - 1, CFG.EXP_TO_NEXT.length - 1)] || 9999;
-    el('barExp').querySelector('i').style.transform = 'scaleX(' + clamp(S.exp / expNext, 0, 1) + ')';
-    el('txtExp').textContent = 'EXP ' + S.exp + ' / ' + (S.level >= CFG.MAX_LEVEL ? 'MAX' : expNext);
+    /* 하단 중앙 EXP 바 — expToNext 곡선(2026-12-26 ×2)과 같은 비율로 진행률 표시 */
+    var expFrac = S.level >= CFG.MAX_LEVEL ? 1 : clamp(S.exp / expNext, 0, 1);
+    var expPct = Math.round(expFrac * 100);
+    el('barExp').querySelector('i').style.transform = 'scaleX(' + expFrac + ')';
+    el('txtExp').textContent = S.level >= CFG.MAX_LEVEL ? 'EXP MAX' : ('EXP ' + expPct + '%');
+    var expBox = el('a1ExpBar');
+    if (expBox) {
+      expBox.setAttribute('aria-valuenow', String(expPct));
+      expBox.title = '경험치 ' + S.exp + ' / ' + (S.level >= CFG.MAX_LEVEL ? 'MAX' : expNext) + ' · Lv ' + S.level + ' → ' + Math.min(CFG.MAX_LEVEL, S.level + 1);
+    }
     el('a1LvBadge').textContent = 'Lv.' + S.level;
     el('a1Gold').textContent = S.gold;
     var badge = el('a1HeirBadge');
@@ -463,6 +483,7 @@
     S.heirloom = { stage: 1 };
     recalcStats();
     attachWeapon();
+    if (player.heroRig && player.heroRig.setArmed) player.heroRig.setArmed(true);   // 유품 수령 즉시 무기·방패 자동 착용
     sfx('pickup');
     questProgress(0, 1);
     toast(icoSvg(classIco()) + ' 아버지의 유품을 받아 들었다 — ' + CFG.HEIRLOOM[S.classId][0].name);
@@ -500,6 +521,7 @@
     player.x = sp.x; player.z = sp.z; player.yaw = sp.yaw;
     A1.mode = 'outdoor';
     A1.doorOpening = false;
+    sfx('portal');
     setZone('homestead', '고향 마을 길목', '남서쪽 언덕 — 아버지의 오두막 앞');
     toast('바깥 — 익숙한 흙냄새가 난다');
     A1.updateHud();
@@ -511,6 +533,7 @@
     /* 실내 스폰(침대 옆)으로 좌표계도 되돌린다 */
     player.x = W.cabin.spawn.x; player.z = W.cabin.spawn.z; player.yaw = W.cabin.spawn.yaw;
     A1.mode = 'indoor';
+    sfx('portal');
     setZone('cabin', '외진 오두막', '아버지가 남긴 집 — 등불 하나가 켜져 있다');
     A1.updateHud();
   }
@@ -532,7 +555,7 @@
     CHIEF_STATE.visits++;
     setZone('chiefHouse', '촌장집', '촌장의 서재 — 벽난로와 아덴 지도가 놓인 방');
     toast(icoSvg('door') + ' 촌장집에 들어섰다');
-    sfx('door');
+    sfx('door'); sfx('portal');
     A1.updateHud();
   }
   function exitChiefHouse() {
@@ -544,7 +567,7 @@
     A1.mode = 'outdoor';
     setZone('village', '작은 고향 마을', '촌장집 앞 — 촌장의 서재에서 돌아왔다');
     toast(icoSvg('door') + ' 촌장집 밖으로 나섰다');
-    sfx('door');
+    sfx('door'); sfx('portal');
     A1.updateHud();
   }
   var LETTER_POP = { open: false };
@@ -913,7 +936,8 @@
     var glow = S.heirloom ? CFG.TIER_GLOW[S.heirloom.stage - 1] : null;
     player.weapon = WORLD.buildWeapon(S.classId, S.heirloom ? CFG.TIER_GLOW[S.heirloom.stage - 1] : null);
     player.weapon.position.set(0.3, 0.95, 0.05);
-    player.weapon.visible = !(player.heroRig && player.heroRig.ready);
+    /* 2026-12-26 맨몸 출발 — 유품 수령 전에는 절차 검도 숨김(천옷 맨몸) · 유품 수령 후에만 표시 */
+    player.weapon.visible = !!S.heirloom && !(player.heroRig && player.heroRig.ready);
     player.group.add(player.weapon);
   }
 
@@ -930,6 +954,7 @@
       onReady: function (r) { onHeroReady(r); }
     });
     player.heroRig = rig;
+    if (rig.setArmed) rig.setArmed(!!S.heirloom);   // 유품 수령 전 = 맨몸(검·방패 숨김)
     rig.group.visible = false;   // 준비 전에는 빈 그룹
     player.group.add(rig.group);
   }
@@ -941,11 +966,28 @@
       rig.group.visible = true;
       player.fig = rig.group;
       if (player.weapon) player.weapon.visible = false;   // 절차 도형 검 숨김 — 장검은 DEF-hand.R 소켓
+      if (rig.setArmed) rig.setArmed(!!S.heirloom);        // 맨몸 출발: 유품 전 검·방패 숨김 / 유품 후 자동 착용
       rig.setScene(A1.mode === 'outdoor' ? WORLD.scene : WORLD.INDOOR.scene);
       rig.setBase('Mx_Idle', 1);
       rig.update(0.016);
       A1.heroReadyAt = nowMs();
     } catch (e) { A1._heroError = String((e && e.message) || e); }
+  }
+  /* ── 2026-12-26: 평화 구역(오두막·촌장집·마을 안전지대) 판정 · 적 위협 감지 ── */
+  function heroPeaceful() {
+    if (A1.mode !== 'outdoor') return true;
+    /* 마을 안전지대(목책 안·문 통로) · 오두막 마당·서쪽 농장·남쪽 냇가(homestead) · 촌장집 앞은 평화 구역.
+     * 사냥터 구역(east · north)이고 안전지대 밖일 때만 전투 태세. */
+    if (WORLD.isInVillageSafeZone && WORLD.isInVillageSafeZone(player.x, player.z, 0)) return true;
+    return S.zone !== 'east' && S.zone !== 'north';
+  }
+  function mobThreatNear() {
+    for (var i = 0; i < mobs.length; i++) {
+      var m = mobs[i];
+      if (m.state === 'dead' || m.state === 'return' || m.state === 'idle') continue;
+      if (dist(m.group.position.x, m.group.position.z, player.x, player.z) < 9) return true;
+    }
+    return false;
   }
   function updateHeroRig(dt, moving) {
     var rig = player.heroRig;
@@ -953,6 +995,12 @@
     if (!S.dead) {
       if (moving) rig.setBase('Mx_Walk', 1.3);
       else rig.setBase('Mx_Idle', 1);
+    }
+    /* 2026-12-26 직립 대기(standing idle) — 평화 구역에서 멈춰 있으면 전투 웅크림 대신 자연스럽게 서 있는 자세.
+     * 사냥터(안전지대 밖)·전투 입력(combatT)·적 위협이 있을 때만 전투 태세(Mx_Idle). */
+    if (rig.setStandIdle) {
+      var stand = !S.dead && !moving && heroPeaceful() && player.combatT <= 0 && player.swingT <= 0 && player.heavyWindupT <= 0 && !mobThreatNear();
+      rig.setStandIdle(stand);
     }
     rig.update(dt);
   }
@@ -963,18 +1011,21 @@
     st.engine = 'act1_hero_mixamo'; st.assetSource = 'viewer-apose?v=12'; st.layer = 'r147';
     st.dummyHidden = !!(player.fig === rig.group);
     st.error = st.error || rig.error || null;
+    st.peaceful = heroPeaceful();
     return st;
   }
 
   /* ------------------------------------------------------ 플레이어 피격 */
   function hurtPlayer(dmg, fromX, fromZ) {
     if (player.iframeT > 0 || S.dead) return;
+    player.combatT = 1.5;
     var c = CFG.CLASSES[S.classId];
     var real = Math.max(1, Math.round(dmg - c.base.def * 0.8));
     S.hp -= real;
     player.hitT = 0.18;
     dmgNumber(player.x, player.group.position.y + 1.7, player.z, '-' + real, 'player');
     sfx('hurt');
+    if (S.heirloom) sfx('guard');   // 방패로 받아내는 금속성 '쨍' (유품 수령 후)
     /* 피격 플래시 */
     var h = el('a1HitFx');
     h.style.opacity = '0.9';
@@ -1004,6 +1055,7 @@
     mob.hitT = 0.16;
     mob.aggroT = 6;
     if (mob.state === 'idle') mob.state = 'chase';
+    else if (mob.state === 'return') { mob.state = 'chase'; mob.engageT = 0.4; }
     dmgNumber(mob.group.position.x, mob.group.position.y + mob.cfg.height, mob.group.position.z, real, isCrit ? 'crit' : '');
     hitstopT = Math.max(hitstopT, isCrit ? 0.085 : 0.055);
     sfx('hit');
@@ -1040,7 +1092,7 @@
     /* 퀘스트 2 — 들개·슬라임만 카운트 */
     if (mob.type === 'dog' || mob.type === 'slime') questProgress(1, 1);
     gainExp(mob.cfg.exp);
-    respawnQueue.push({ type: mob.type, x: mob.homeX, z: mob.homeZ, t: CFG.SPAWN_DELAY_MIN + rnd(0, CFG.SPAWN_DELAY_VAR) });
+    respawnQueue.push({ type: mob.type, x: mob.homeX, z: mob.homeZ, t: CFG.SPAWN_DELAY_MIN + rnd(0, CFG.SPAWN_DELAY_VAR), deferred: 0 });
   }
 
   /* ------------------------------------------------------ 드랍 (자석 획득) */
@@ -1133,8 +1185,61 @@
     return { group: g, barBg: barBg, barFg: barFg };
   }
 
+  /* ------------------------------------------------------ 몬스터 스폰 가드 (2026-12-26)
+   *  PR #782 isValidMonsterSpawn(안전지대·건물 지붕 발자국·경계·충돌체)을 통과하는 가장 가까운 자리로 이주시켜
+   *  "지붕 위·울타리 안 몬스터 스폰 0건"을 보장한다. 유효 자리가 없으면 스폰을 건너뛴다(SPAWN.skipped). */
+  function mobTune(type, cfg) {
+    var t = (AGG.byType && AGG.byType[type]) || {};
+    return { aggro: Math.round((cfg.aggro || 5) * (t.aggroMul || 1) * 100) / 100, leash: Math.round((AGG.leashDist || 11) * (t.leashMul || 1) * 100) / 100, firstDelay: t.firstAttackDelay || AGG.firstAttackDelay || 0.85 };
+  }
+  function findSafeSpawnPoint(x, z, r) {
+    if (!WORLD.isValidMonsterSpawn) return { x: x, z: z, relocated: false, moved: 0 };
+    if (WORLD.isValidMonsterSpawn(x, z, r)) return { x: x, z: z, relocated: false, moved: 0 };
+    for (var ring = 1; ring <= 26; ring++) {
+      var rad = ring * 0.5;
+      for (var k = 0; k < 24; k++) {
+        var a = (k / 24) * Math.PI * 2;
+        var cx = x + Math.cos(a) * rad, cz = z + Math.sin(a) * rad;
+        if (WORLD.isValidMonsterSpawn(cx, cz, r)) return { x: Math.round(cx * 100) / 100, z: Math.round(cz * 100) / 100, relocated: true, moved: rad };
+      }
+    }
+    return null;
+  }
+  /* 다크엔진 마을 모듈 로드 직후 재검증 — 부트 직후(모듈 로드 전) 대체 판정으로 소환된 몹 중
+   * 실제 isValidMonsterSpawn(안전지대·문 통로·지붕 발자국)에 걸리는 몹을 가장 가까운 유효 자리로 옮긴다 */
+  function resanitizeMobs() {
+    if (!WORLD.isValidMonsterSpawn) return 0;
+    var moved = 0;
+    for (var i = mobs.length - 1; i >= 0; i--) {
+      var m = mobs[i];
+      if (m.state === 'dead') continue;
+      var gx = m.group.position.x, gz = m.group.position.z;
+      if (WORLD.isValidMonsterSpawn(gx, gz, 0.3) && WORLD.isValidMonsterSpawn(m.homeX, m.homeZ, 0.3)) continue;
+      var sp = findSafeSpawnPoint(m.homeX, m.homeZ, Math.max(0.45, m.cfg.radius || 0.45));
+      if (!sp) { WORLD.scene.remove(m.group); mobs.splice(i, 1); SPAWN.skipped++; continue; }
+      m.homeX = sp.x; m.homeZ = sp.z; m.wanderX = sp.x; m.wanderZ = sp.z;
+      var gy = WORLD.groundY(sp.x, sp.z);
+      m.group.position.set(sp.x, gy, sp.z); m.groundY = gy;
+      m.state = 'idle'; m.hp = m.maxHp; m.calmT = 0.5;
+      if (m.barBg) { m.barBg.visible = false; m.barFg.visible = false; }
+      SPAWN.relocated++; moved++;
+      SPAWN.relocatedList.push({ type: m.type, from: [Math.round(gx * 100) / 100, Math.round(gz * 100) / 100], to: [sp.x, sp.z], moved: sp.moved, phase: 'village-ready' });
+    }
+    return moved;
+  }
+  WORLD.onVillageReady = function () { return resanitizeMobs(); };
   function spawnMob(type, x, z) {
     var cfg = CFG.MONSTERS[type];
+    if (!cfg) return null;
+    var sr = Math.max(0.45, cfg.radius || 0.45);
+    var sp = findSafeSpawnPoint(x, z, sr);
+    SPAWN.total++;
+    if (!sp) { SPAWN.skipped++; return null; }
+    if (sp.relocated) {
+      SPAWN.relocated++;
+      if (SPAWN.relocatedList.length < 24) SPAWN.relocatedList.push({ type: type, from: [Math.round(x * 100) / 100, Math.round(z * 100) / 100], to: [sp.x, sp.z], moved: sp.moved });
+    }
+    x = sp.x; z = sp.z;
     var mm = buildMobMesh(type);
     var gy = WORLD.groundY(x, z);
     mm.group.position.set(x, gy, z);
@@ -1142,9 +1247,10 @@
     var mob = {
       type: type, cfg: cfg, group: mm.group, barBg: mm.barBg, barFg: mm.barFg,
       x: x, z: z, homeX: x, homeZ: z, hp: cfg.hp, maxHp: cfg.hp,
-      state: 'idle', t: 0, cdT: rnd(0, 0.6), aggroT: 0, hitT: 0, deadT: 0,
+      state: 'idle', t: 0, cdT: rnd(0.3, 1.2), aggroT: 0, hitT: 0, deadT: 0,
       bobT: rnd(0, 6), wanderX: x, wanderZ: z, wanderT: 0,
-      groundY: gy, bobY: 0, deadBaseY: gy
+      groundY: gy, bobY: 0, deadBaseY: gy,
+      engageT: 0, calmT: 0, releasedBy: null, tune: mobTune(type, cfg), spawnRelocated: !!sp.relocated
     };
     mobs.push(mob);
     return mob;
@@ -1207,6 +1313,7 @@
   /* ------------------------------------------------------ 공격 입력 */
   function doAttack(heavy) {
     if (S.dead || A1.mode !== 'outdoor') return;
+    player.combatT = 1.5;                         // 전투 입력 → 잠시 전투 태세 유지
     var c = CFG.CLASSES[S.classId];
     var spec = heavy ? c.heavy : c.attack;
     if (!heavy && player.atkCd > 0) return;
@@ -1219,7 +1326,7 @@
     } else {
       player.atkCd = spec.cd;
       player.swingT = 0.001;
-      sfx('swing');
+      sfx(c.attack.type === 'ranged' ? 'skill' : 'swing');
     }
     /* 실제 3D 기사 — Mixamo 17종 베기 연동(근접: Mx_Slash_Down / 원거리: Mx_Cast_Spell · 강공격: Mx_Slash_Power) */
     if (player.heroRig && player.heroRig.ready) {
@@ -1272,13 +1379,14 @@
 
   function doDodge() {
     if (S.dead || player.dodgeCd > 0) return;
+    player.combatT = 1.2;
     var c = CFG.CLASSES[S.classId];
     player.dodgeCd = c.dodge.cd;
     player.dodgeT = c.dodge.dur;
     player.iframeT = c.dodge.iframes;
     player.dodgeDx = player.moveDx || Math.sin(player.yaw);
     player.dodgeDz = player.moveDz || Math.cos(player.yaw);
-    sfx('swing');
+    sfx('dodge');
     if (player.heroRig && player.heroRig.ready) player.heroRig.playOnce('Roll', 0.55);   // 구르기 회피(Roll — 리그 GLB 내장 클립)
     /* 잔상 */
     for (var i = 0; i < 3; i++) {
@@ -1302,6 +1410,88 @@
     if (A1.mode === 'chief') { chiefInteract(); return; }
     outdoorInteract();
   }
+
+  /* ------------------------------------------------------ 모바일 플로팅(다이나믹) 조이스틱 (2026-12-26)
+   *  박지훈 님 "조이스틱 패드 조작감 별로" → 왼편 화면 아무 곳이나 터치하면 그 지점이 기준점(플로팅)
+   *  + 작은 데드존 0.12 + 360° 부드러운 아날로그 감도(곡선 pow 0.9) + 손 떼면 좌하단 홈으로 자동 복귀
+   *  + 이동 시작 시 약한 햅틱(navigator.vibrate) · 오른편 썸 버튼과 멀티터치 분리(왼편 50%만 조이스틱 영역) */
+  var JOY = {
+    mode: 'floating', active: false, pointerId: null, ox: 0, oy: 0, dx: 0, dy: 0, dist: 0,
+    vecX: 0, vecY: 0, len: 0, deadzone: 0.12, engages: 0, releases: 0, returns: 0,
+    returnT: 0, blockedTaps: 0, lastOrigin: null
+  };
+  A1.joy = JOY;
+  function joySize() { return HUD.joy || 105; }
+  function joyTravel() { return HUD.joyTravel || 30; }
+  function joyEngage(x, y, id) {
+    if (JOY.active) return false;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+    var R = joySize() / 2, vw = window.innerWidth, vh = window.innerHeight;
+    var cx = clamp(x, R + 4, Math.max(R + 4, vw - R - 4)), cy = clamp(y, R + 4, Math.max(R + 4, vh - R - 4));
+    JOY.active = true; JOY.pointerId = id == null ? 'm' : id;
+    JOY.ox = cx; JOY.oy = cy; JOY.dx = 0; JOY.dy = 0; JOY.dist = 0; JOY.vecX = 0; JOY.vecY = 0; JOY.len = 0;
+    JOY.engages++; JOY.lastOrigin = { x: Math.round(cx), y: Math.round(cy), touchX: Math.round(x), touchY: Math.round(y) };
+    var st = el('a1Stick'), kn = el('a1StickKnob');
+    if (st) {
+      clearTimeout(JOY.returnT);
+      st.classList.remove('is-returning'); st.classList.add('is-floating');
+      st.style.left = Math.round(cx - R) + 'px'; st.style.top = Math.round(cy - R) + 'px';
+    }
+    if (kn) kn.style.transform = '';
+    A1.setMoveVector(0, 0);
+    try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) { /* noop */ }
+    return true;
+  }
+  function joyMove(x, y) {
+    if (!JOY.active) return;
+    var dx = x - JOY.ox, dy = y - JOY.oy;
+    var d = Math.sqrt(dx * dx + dy * dy), travel = joyTravel();
+    if (d > travel && d > 0) { dx = dx / d * travel; dy = dy / d * travel; }
+    JOY.dx = dx; JOY.dy = dy; JOY.dist = Math.min(d, travel);
+    var kn = el('a1StickKnob');
+    if (kn) kn.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)';
+    var norm = Math.min(1, JOY.dist / travel);
+    var dz = JOY.deadzone;
+    var n = norm <= dz ? 0 : (norm - dz) / (1 - dz);
+    if (n <= 0) { JOY.vecX = 0; JOY.vecY = 0; JOY.len = 0; A1.setMoveVector(0, 0); return; }
+    var mag = Math.pow(n, 0.9);                    /* 부드러운 아날로그 곡선 — 360° 연속 방향 */
+    var ang = Math.atan2(dy, dx);
+    JOY.vecX = Math.cos(ang) * mag; JOY.vecY = Math.sin(ang) * mag; JOY.len = mag;
+    A1.setMoveVector(JOY.vecX, JOY.vecY);
+  }
+  function joyReturnHome() {
+    var st = el('a1Stick'), kn = el('a1StickKnob');
+    if (kn) kn.style.transform = '';
+    if (st) {
+      st.classList.remove('is-floating'); st.classList.add('is-returning');
+      if (HUD.joyHome) { st.style.left = Math.round(HUD.joyHome.x - joySize() / 2) + 'px'; st.style.top = Math.round(HUD.joyHome.y - joySize() / 2) + 'px'; }
+    }
+    JOY.returns++;
+    clearTimeout(JOY.returnT);
+    JOY.returnT = setTimeout(function () { var s2 = el('a1Stick'); if (s2) s2.classList.remove('is-returning'); }, 240);
+  }
+  function joyRelease() {
+    if (!JOY.active) return;
+    JOY.active = false; JOY.pointerId = null; JOY.releases++;
+    JOY.dx = 0; JOY.dy = 0; JOY.dist = 0; JOY.vecX = 0; JOY.vecY = 0; JOY.len = 0;
+    A1.setMoveVector(0, 0);
+    joyReturnHome();
+  }
+  A1.joyEngage = joyEngage; A1.joyMove = joyMove; A1.joyRelease = joyRelease;
+  A1.joyInfo = function () {
+    var st = el('a1Stick'), r = st ? st.getBoundingClientRect() : null;
+    return {
+      mode: 'floating', active: JOY.active, origin: { x: Math.round(JOY.ox), y: Math.round(JOY.oy) }, lastOrigin: JOY.lastOrigin,
+      dx: Math.round(JOY.dx), dy: Math.round(JOY.dy), dist: Math.round(JOY.dist * 10) / 10,
+      vec: { x: Math.round(JOY.vecX * 100) / 100, y: Math.round(JOY.vecY * 100) / 100 }, len: Math.round(JOY.len * 100) / 100,
+      moveVec: { x: Math.round(moveVec.x * 1000) / 1000, y: Math.round(moveVec.y * 1000) / 1000 },
+      deadzone: JOY.deadzone, travel: joyTravel(), engages: JOY.engages, releases: JOY.releases, returns: JOY.returns, blockedTaps: JOY.blockedTaps,
+      floatingClass: !!(st && st.classList.contains('is-floating')), returningClass: !!(st && st.classList.contains('is-returning')),
+      rect: r ? { cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + r.height / 2), w: Math.round(r.width), left: Math.round(r.left), top: Math.round(r.top) } : null,
+      home: HUD.joyHome ? { x: Math.round(HUD.joyHome.x), y: Math.round(HUD.joyHome.y) } : null,
+      stick: st ? { left: st.style.left, top: st.style.top } : null
+    };
+  };
 
   /* ------------------------------------------------------ 입력 바인딩 */
   function bindInput(canvas) {
@@ -1336,48 +1526,49 @@
       camDist = clamp(camDist + (e.deltaY > 0 ? 0.9 : -0.9), 7, 16);
     }, { passive: true });
 
-    /* 모바일 조이스틱 */
+    /* 모바일 플로팅(다이나믹) 조이스틱 — 왼편 화면 아무 곳이나 터치 = 그 지점이 기준점 */
     var stick = el('a1Stick'), knob = el('a1StickKnob');
-    var stickId = null, sc = { x: 0, y: 0 };
-    function stickStart(e) {
-      var t = e.changedTouches ? e.changedTouches[0] : e;
-      stickId = t.identifier != null ? t.identifier : 'm';
+    function isInteractiveTarget(t) {
+      if (!t || !t.closest) return false;
+      return !!t.closest('.a1-fbtn, #a1Stats, #a1QuestBox, #a1MiniWrap, #a1BagBtn, #a1MuteBtn, #a1Upgrade, #a1Prompt, #a1Bag, #a1ItemPop, #a1LetterPop, #a1Flash, #a1FlashVideo, #a1Rotate, button, a, input');
+    }
+    function touchById(list, id) { for (var i = 0; i < list.length; i++) if (list[i].identifier === id) return list[i]; return null; }
+    window.addEventListener('touchstart', function (e) {
+      if (JOY.active) return;
+      if (A1.bagOpen || LETTER_POP.open || FLASH.active) return;
+      var list = e.changedTouches || [];
+      var vw = window.innerWidth;
+      for (var i = 0; i < list.length; i++) {
+        var t = list[i];
+        if (t.clientX > vw * 0.5) continue;             /* 왼편 50%만 조이스틱 — 오른편 썸 버튼과 멀티터치 분리 */
+        if (isInteractiveTarget(e.target)) { JOY.blockedTaps++; continue; }
+        if (joyEngage(t.clientX, t.clientY, t.identifier)) { if (e.cancelable) e.preventDefault(); break; }
+      }
+    }, { capture: true, passive: false });
+    window.addEventListener('touchmove', function (e) {
+      if (!JOY.active) return;
+      var t = touchById(e.changedTouches || [], JOY.pointerId);
+      if (!t) return;
+      joyMove(t.clientX, t.clientY);
+      if (e.cancelable) e.preventDefault();
+    }, { capture: true, passive: false });
+    function joyTouchEnd(e) {
+      if (!JOY.active) return;
+      if (touchById(e.changedTouches || [], JOY.pointerId)) joyRelease();
+    }
+    window.addEventListener('touchend', joyTouchEnd, { capture: true });
+    window.addEventListener('touchcancel', joyTouchEnd, { capture: true });
+    /* 데스크톱: 좌하단 홈 링을 마우스로 눌러 끌기 */
+    var stickId = null;
+    stick.addEventListener('mousedown', function (e) {
+      if (JOY.active) return;
+      e.preventDefault(); e.stopPropagation();
       var r = stick.getBoundingClientRect();
-      sc = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-      e.preventDefault();
-    }
-    function stickMove(e) {
-      var list = e.changedTouches || [e];
-      for (var i = 0; i < list.length; i++) {
-        var t = list[i];
-        if ((t.identifier != null ? t.identifier : 'm') !== stickId) continue;
-        var dx = t.clientX - sc.x, dy = t.clientY - sc.y;
-        var d = Math.sqrt(dx * dx + dy * dy), max = HUD.joyTravel || 44;
-        if (d > max) { dx = dx / d * max; dy = dy / d * max; }
-        knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
-        A1.setMoveVector(dx / max, dy / max);
-      }
-      e.preventDefault();
-    }
-    function stickEnd(e) {
-      var list = e.changedTouches || [e];
-      for (var i = 0; i < list.length; i++) {
-        var t = list[i];
-        if ((t.identifier != null ? t.identifier : 'm') === stickId) {
-          stickId = null;
-          knob.style.transform = '';
-          A1.setMoveVector(0, 0);
-        }
-      }
-    }
-    stick.addEventListener('touchstart', stickStart, { passive: false });
-    window.addEventListener('touchmove', stickMove, { passive: false });
-    window.addEventListener('touchend', stickEnd);
-    window.addEventListener('touchcancel', stickEnd);
-    /* 데스크톱: 마우스로도 조이스틱 드래그 */
-    stick.addEventListener('mousedown', function (e) { e.preventDefault(); stickStart(e); });
-    window.addEventListener('mousemove', function (e) { if (stickId === 'm') stickMove(e); });
-    window.addEventListener('mouseup', function (e) { if (stickId === 'm') stickEnd(e); });
+      stickId = 'm';
+      joyEngage(r.left + r.width / 2, r.top + r.height / 2, 'm');
+    });
+    window.addEventListener('mousemove', function (e) { if (stickId === 'm' && JOY.active) joyMove(e.clientX, e.clientY); });
+    window.addEventListener('mouseup', function () { if (stickId === 'm') { stickId = null; if (JOY.active) joyRelease(); } });
 
     function bindBtn(id, fn) {
       var b = el(id);
@@ -1428,6 +1619,7 @@
     player.dodgeCd = Math.max(0, player.dodgeCd - dt);
     player.iframeT = Math.max(0, player.iframeT - dt);
     player.hitT = Math.max(0, player.hitT - dt);
+    player.combatT = Math.max(0, player.combatT - dt);
     /* 마력 재생 */
     player.regenT += dt;
     if (player.regenT > 1) { player.regenT = 0; S.mp = Math.min(S.maxMp, S.mp + c.mpRegen); A1.updateHud(); }
@@ -1497,6 +1689,16 @@
       }
       player.x = clamp(player.x, W.bounds.minX, W.bounds.maxX);
       player.z = clamp(player.z, W.bounds.minZ, W.bounds.maxZ);
+      /* 2026-12-26 목책 울타리 실제 충돌 — 문 4곳 통로로만 통과, 벽면은 부드럽게 슬라이드(박지훈 님 "울타리 통과하더라") */
+      if (WORLD.resolvePalisadeMove) {
+        var pal = WORLD.resolvePalisadeMove(p0x, p0z, player.x, player.z, 0.38);
+        if (pal && pal.blocked) {
+          player.x = clamp(pal.x, W.bounds.minX, W.bounds.maxX);
+          player.z = clamp(pal.z, W.bounds.minZ, W.bounds.maxZ);
+          FENCE.blocked++; FENCE.side = pal.side; FENCE.lastBlockedAt = { x: Math.round(player.x * 100) / 100, z: Math.round(player.z * 100) / 100 };
+        }
+        if (pal && pal.gate) { FENCE.gate = pal.gate; FENCE.inGate = player.x !== undefined; }
+      }
       /* 오두막 문으로 재입장 */
       if (dist(player.x, player.z, W.cabinExterior.doorX, W.cabinExterior.doorZ) < 0.9) {
         /* 통과 방지 — 상호작용 유도 */
@@ -1538,7 +1740,7 @@
       if (player.weapon) player.weapon.rotation.x = -2.6;
       if (player.heavyWindupT <= 0) {
         var hc = c.heavy;
-        sfx('swing');
+        sfx(hc.type === 'melee' ? 'heavy' : 'skill');
         if (hc.type === 'melee') meleeHit(hc.range, hc.arc, S.atk * hc.mult, hc.knock || 2);
         else fireProjectile(hc.projectile, S.atk * hc.mult, hc.aoe, hc.pierce);
         if (player.weapon) player.weapon.rotation.x = 0.4;
@@ -1579,14 +1781,44 @@
     }
   }
 
-  /* ------------------------------------------------------ 몬스터 AI */
+  /* ------------------------------------------------------ 몬스터 AI (2026-12-26 밸런스: "몹이 너무 달려들더라")
+   *  · aggro 반경 축소(들개 8.5→5.2 · 슬라임 7.5→4.2 · 도적 9.5→6.2 = 약 60~65%)
+   *  · 동시 추격 상한 AGG.maxChasers(3) — 이미 3마리가 달려들면 나머지는 idle 배회만(개떼 방지)
+   *  · 리쉬: 스폰 지점에서 leash(11m·타입별 배율) 넘으면 즉시 해제 → 'return' 상태로 제자리 복귀
+   *  · 안전지대(VILLAGE_SAFE_ZONE) 경계·플레이어 안전지대 진입 → 즉시 해제
+   *  · 첫 공격 텀(engageT 0.80~0.95s) + windup + recover/cd — 달려든 직후 바로 두들기지 않는다
+   *  · 해제 직후 calmTime(2.6s) 동안 재인식 금지 */
+  function mobIsChaser(m) { return m.state === 'chase' || m.state === 'windup' || m.state === 'attack'; }
+  function chaserCount(exclude) {
+    var n = 0;
+    for (var i = 0; i < mobs.length; i++) { var m = mobs[i]; if (m !== exclude && mobIsChaser(m)) n++; }
+    return n;
+  }
+  function playerSafeNow() {
+    return !!(WORLD.isInVillageSafeZone && WORLD.isInVillageSafeZone(player.x, player.z, 0));
+  }
+  function dropMobAggro(m, reason) {
+    if (mobIsChaser(m)) {
+      AI.releases++; AI.lastRelease = { type: m.type, reason: reason, at: Math.round(rafT * 10) / 10 };
+      AI.releasesByReason[reason] = (AI.releasesByReason[reason] || 0) + 1;
+    }
+    m.state = 'return'; m.engageT = 0; m.calmT = AGG.calmTime || 2.6; m.aggroT = 0; m.releasedBy = reason; m.t = 0;
+    m.group.scale.setScalar(1);
+    m.group.traverse(function (o) { if (o.material && o.material.emissive) o.material.emissive.setHex(0x000000); });
+    if (m.barBg) m.barBg.visible = false;
+    if (m.barFg) m.barFg.visible = false;
+  }
+
   function updateMobs(dt) {
+    var safePlayer = playerSafeNow();
     for (var i = mobs.length - 1; i >= 0; i--) {
       var m = mobs[i];
       var gp = m.group.position;
       m.hitT = Math.max(0, m.hitT - dt);
       m.cdT = Math.max(0, m.cdT - dt);
       m.aggroT = Math.max(0, m.aggroT - dt);
+      m.engageT = Math.max(0, m.engageT - dt);
+      m.calmT = Math.max(0, m.calmT - dt);
 
       if (m.state === 'dead') {
         m.deadT -= dt;
@@ -1599,61 +1831,88 @@
         continue;
       }
 
+      var cfg = m.cfg, tune = m.tune || (m.tune = mobTune(m.type, cfg));
       var pd = A1.mode === 'outdoor' && !S.dead ? dist(gp.x, gp.z, player.x, player.z) : 9999;
-      var cfg = m.cfg;
+      var dHome = dist(gp.x, gp.z, m.homeX, m.homeZ);
 
-      /* 상태 머신: idle → chase → windup → attack → chase */
       if (m.state === 'idle') {
+        /* 배회 — 안전지대 안으로는 걸어 들어가지 않는다 */
         m.wanderT -= dt;
         if (m.wanderT <= 0) {
-          m.wanderT = rnd(2, 4.5);
-          m.wanderX = m.homeX + rnd(-2, 2);
-          m.wanderZ = m.homeZ + rnd(-2, 2);
+          m.wanderT = rnd(2.5, 5.0);
+          var wa = rnd(0, Math.PI * 2), wr = rnd(1.2, 2.4);
+          var wx0 = m.homeX + Math.cos(wa) * wr, wz0 = m.homeZ + Math.sin(wa) * wr;
+          if (!WORLD.isInVillageSafeZone || !WORLD.isInVillageSafeZone(wx0, wz0, 0.3)) { m.wanderX = wx0; m.wanderZ = wz0; }
         }
-        var wx = m.wanderX - gp.x, wz = m.wanderZ - gp.z;
-        var wl = Math.sqrt(wx * wx + wz * wz);
+        var wx = m.wanderX - gp.x, wz = m.wanderZ - gp.z, wl = Math.sqrt(wx * wx + wz * wz);
         if (wl > 0.3) {
-          gp.x += wx / wl * cfg.speed * 0.3 * dt;
-          gp.z += wz / wl * cfg.speed * 0.3 * dt;
-          m.group.rotation.y = Math.atan2(wx, wz);
+          var wnx = gp.x + wx / wl * cfg.speed * 0.3 * dt, wnz = gp.z + wz / wl * cfg.speed * 0.3 * dt;
+          if (!WORLD.isInVillageSafeZone || !WORLD.isInVillageSafeZone(wnx, wnz, 0.3)) { gp.x = wnx; gp.z = wnz; m.group.rotation.y = Math.atan2(wx, wz); }
         }
-        if (pd < cfg.aggro) { m.state = 'chase'; if (m.barBg) { m.barBg.visible = true; m.barFg.visible = true; } }
+        /* 인식 — 축소된 aggro 반경 안 + 플레이어가 안전지대 밖 + 동시 추격 상한 미달 + 해제 직후 쿨 경과 */
+        if (m.calmT <= 0 && !safePlayer && pd < tune.aggro && chaserCount(m) < (AGG.maxChasers || 3)) {
+          m.state = 'chase'; m.engageT = tune.firstDelay; m.releasedBy = null; AI.chaseStarts++;
+          if (m.barBg) { m.barBg.visible = true; m.barFg.visible = true; }
+        }
       } else if (m.state === 'chase') {
-        if (pd > cfg.aggro * 2.4 && m.aggroT <= 0) { m.state = 'idle'; m.barBg.visible = false; m.barFg.visible = false; var hy = WORLD.groundY(m.homeX, m.homeZ); gp.set(m.homeX, hy, m.homeZ); m.groundY = hy; m.bobY = 0; m.hp = m.maxHp; updateMobBar(m); }
+        var dx = player.x - gp.x, dz = player.z - gp.z, dl = Math.sqrt(dx * dx + dz * dz) || 0.001;
+        var nx = gp.x + dx / dl * cfg.speed * dt, nz = gp.z + dz / dl * cfg.speed * dt;
+        /* 리쉬 · 안전지대 해제 → 즉시 어그로 해제 후 제자리 복귀 */
+        if (safePlayer) dropMobAggro(m, 'safe-zone-player');
+        else if (dHome > tune.leash) dropMobAggro(m, 'leash');
+        else if (WORLD.isInVillageSafeZone && (WORLD.isInVillageSafeZone(nx, nz, AGG.safeMargin || 0.45) || WORLD.isInVillageSafeZone(gp.x, gp.z, 0.1))) dropMobAggro(m, 'safe-zone-wall');
+        else if (pd > tune.aggro * 1.9 && m.aggroT <= 0) dropMobAggro(m, 'lost');
         else {
-          var dx = player.x - gp.x, dz = player.z - gp.z;
-          var dl = Math.sqrt(dx * dx + dz * dz) || 0.001;
-          if (dl > cfg.attackRange * 0.85) {
-            gp.x += dx / dl * cfg.speed * dt;
-            gp.z += dz / dl * cfg.speed * dt;
-          }
+          if (dl > cfg.attackRange * 0.85) { gp.x = nx; gp.z = nz; }
           m.group.rotation.y = Math.atan2(dx, dz);
-          if (dl < cfg.attackRange && m.cdT <= 0) { m.state = 'windup'; m.t = 0; }
+          /* 첫 공격 텀(engageT)이 지나고 사거리 안 + 쿨타임 0 → windup */
+          if (m.engageT <= 0 && dl < cfg.attackRange && m.cdT <= 0) { m.state = 'windup'; m.t = 0; }
         }
       } else if (m.state === 'windup') {
-        m.t += dt;
-        /* 공격 전조 — 몸을 웅크리고 붉게 플래시 */
-        m.group.scale.setScalar(1 + Math.sin(m.t / cfg.windup * Math.PI) * 0.09);
-        m.group.traverse(function (o) { if (o.material && o.material.emissive) o.material.emissive.setHex(0x551100); });
-        if (m.t >= cfg.windup) {
-          m.state = 'attack'; m.t = 0;
-          m.group.scale.setScalar(1);
-          m.group.traverse(function (o) { if (o.material && o.material.emissive) o.material.emissive.setHex(0x000000); });
-          /* 실제 타격 */
-          if (dist(gp.x, gp.z, player.x, player.z) < cfg.attackRange * 1.35) {
-            hurtPlayer(cfg.atk, gp.x, gp.z);
+        if (safePlayer || dHome > tune.leash) { dropMobAggro(m, safePlayer ? 'safe-zone-player' : 'leash'); }
+        else {
+          m.t += dt;
+          /* 공격 전조 — 몸을 웅크리고 붉게 플래시 */
+          m.group.scale.setScalar(1 + Math.sin(m.t / cfg.windup * Math.PI) * 0.09);
+          m.group.traverse(function (o) { if (o.material && o.material.emissive) o.material.emissive.setHex(0x551100); });
+          if (m.t >= cfg.windup) {
+            m.state = 'attack'; m.t = 0;
+            m.group.scale.setScalar(1);
+            m.group.traverse(function (o) { if (o.material && o.material.emissive) o.material.emissive.setHex(0x000000); });
+            AI.attacks++;
+            /* 실제 타격 */
+            if (dist(gp.x, gp.z, player.x, player.z) < cfg.attackRange * 1.35) {
+              hurtPlayer(cfg.atk, gp.x, gp.z);
+            }
           }
         }
       } else if (m.state === 'attack') {
-        m.t += dt;
-        /* 파고들기 */
-        var adx = player.x - gp.x, adz = player.z - gp.z;
-        var adl = Math.sqrt(adx * adx + adz * adz) || 0.001;
-        if (m.t < cfg.lunge && adl > 0.4) {
-          gp.x += adx / adl * cfg.speed * 1.6 * dt;
-          gp.z += adz / adl * cfg.speed * 1.6 * dt;
+        if (safePlayer || dHome > tune.leash) { dropMobAggro(m, safePlayer ? 'safe-zone-player' : 'leash'); }
+        else {
+          m.t += dt;
+          /* 파고들기 */
+          var adx = player.x - gp.x, adz = player.z - gp.z;
+          var adl = Math.sqrt(adx * adx + adz * adz) || 0.001;
+          if (m.t < cfg.lunge && adl > 0.4) {
+            var anx = gp.x + adx / adl * cfg.speed * 1.6 * dt, anz = gp.z + adz / adl * cfg.speed * 1.6 * dt;
+            if (!WORLD.isInVillageSafeZone || !WORLD.isInVillageSafeZone(anx, anz, AGG.safeMargin || 0.45)) { gp.x = anx; gp.z = anz; }
+          }
+          if (m.t >= cfg.recover) { m.state = 'chase'; m.cdT = cfg.cd; m.engageT = 0.35; }
         }
-        if (m.t >= cfg.recover) { m.state = 'chase'; m.cdT = cfg.cd; }
+      } else if (m.state === 'return') {
+        /* 제자리 복귀 — 플레이어를 무시하고 스폰 자리로 걸어 돌아간다 */
+        var hx = m.homeX - gp.x, hz = m.homeZ - gp.z, hl = Math.sqrt(hx * hx + hz * hz);
+        if (hl < 0.5) {
+          gp.set(m.homeX, WORLD.groundY(m.homeX, m.homeZ), m.homeZ);
+          m.groundY = gp.y; m.bobY = 0; updateMobBar(m);
+          /* 2026-12-26: 복귀 시 HP 를 되돌리지 않는다 — 안전지대 안에서 원거리 공격으로 잡는 경우
+           * 리쉬 복귀마다 풀피 회복해 영영 죽지 않던 문제 방지(맞은 피해는 그대로 유지) */
+          m.state = 'idle'; m.t = 0; m.wanderT = 0; m.wanderX = m.homeX; m.wanderZ = m.homeZ;
+        } else {
+          var rs = cfg.speed * (AGG.returnSpeedMul || 1.15);
+          gp.x += hx / hl * rs * dt; gp.z += hz / hl * rs * dt;
+          m.group.rotation.y = Math.atan2(hx, hz);
+        }
       }
 
       /* 걷기 바운스 + 지형 접지 — 몬스터 발밑은 항상 getTerrainHeight (공중부양·함몰 0) */
@@ -1693,14 +1952,30 @@
       }
     }
 
-    /* 리스폰 큐 */
+    /* 리스폰 큐 — 2026-12-26 완화: 18~24초(기존 5.5~8.5초) + 플레이어가 5m 안에 서 있으면 잠시 대기(코앞 팝인 방지) */
     for (var r = respawnQueue.length - 1; r >= 0; r--) {
-      respawnQueue[r].t -= dt;
-      if (respawnQueue[r].t <= 0) {
-        var rq = respawnQueue.splice(r, 1)[0];
-        spawnMob(rq.type, rq.x, rq.z);
+      var rq = respawnQueue[r];
+      rq.t -= dt;
+      if (rq.t <= 0) {
+        if (A1.mode === 'outdoor' && !S.dead && dist(player.x, player.z, rq.x, rq.z) < RESPAWN_GUARD_RADIUS) {
+          rq.t = 0.5; rq.deferred = (rq.deferred || 0) + 1; AI.respawnsDeferred++;
+          AI.respawnLastDeferred = { type: rq.type, x: Math.round(rq.x * 100) / 100, z: Math.round(rq.z * 100) / 100, d: Math.round(dist(player.x, player.z, rq.x, rq.z) * 10) / 10 };
+          continue;
+        }
+        respawnQueue.splice(r, 1);
+        if (spawnMob(rq.type, rq.x, rq.z)) AI.respawnsDone++;
       }
     }
+
+    /* AI 지표 갱신 */
+    var ch = 0, stt = {};
+    for (var k = 0; k < mobs.length; k++) {
+      var mm2 = mobs[k];
+      stt[mm2.state] = (stt[mm2.state] || 0) + 1;
+      if (mobIsChaser(mm2)) ch++;
+    }
+    AI.chasers = ch; AI.states = stt;
+    if (ch > AI.maxChasersSeen) AI.maxChasersSeen = ch;
   }
 
   /* ------------------------------------------------------ 투사체/드랍/FX 갱신 */
@@ -1862,6 +2137,9 @@
       knob.style.marginLeft = (-kd / 2) + 'px'; knob.style.marginTop = (-kd / 2) + 'px';
     }
     HUD.joyTravel = Math.round(joy / 2 - kd / 2);
+    /* 2026-12-26 플로팅 조이스틱 — 홈(복귀) 중심 · 활성 중이 아니면 홈으로 재배치 */
+    HUD.joyHome = { x: Math.round(safe.left + (desk ? 14 : 10) + joy / 2), y: Math.round(vh - safe.bottom - (desk ? 16 : 14) - joy / 2) };
+    if (st && JOY && !JOY.active) { st.style.left = Math.round(HUD.joyHome.x - joy / 2) + 'px'; st.style.top = Math.round(HUD.joyHome.y - joy / 2) + 'px'; }
 
     /* 우상단 — 원형 미니맵 1개 */
     var mmEl = el('a1Minimap');
@@ -2039,7 +2317,7 @@
 
   /* ------------------------------------------------------ HUD 겹침/화면이탈/개방면적 검사 */
   function hudRects() {
-    var ids = ['a1Stats', 'a1BagBtn', 'a1Minimap', 'a1QuestToggle', 'a1Quests', 'a1Keys', 'a1Upgrade', 'a1Prompt',
+    var ids = ['a1Stats', 'a1BagBtn', 'a1MuteBtn', 'a1Minimap', 'a1QuestToggle', 'a1Quests', 'a1Keys', 'a1Upgrade', 'a1Prompt', 'a1ExpBar',
       'a1Stick', 'tAtk', 'tDodge', 'tHeavy', 'pBtnHp', 'pBtnMp', 'tAct'];
     var out = [];
     ids.forEach(function (id) {
@@ -2116,6 +2394,35 @@
       cabin: WORLD.cabinInfo ? WORLD.cabinInfo() : null,
       chief: WORLD.chiefInfo ? WORLD.chiefInfo() : null,
       hero: heroInfo(),
+      armed: !!S.heirloom,
+      weapon: { procVisible: !!(player.weapon && player.weapon.visible), rigArmed: !!(player.heroRig && player.heroRig.isArmed && player.heroRig.isArmed()) },
+      stand: (player.heroRig && player.heroRig.standInfo) ? player.heroRig.standInfo() : null,
+      peaceful: heroPeaceful(),
+      combatT: Math.round(player.combatT * 100) / 100,
+      joystick: A1.joyInfo(),
+      audio: (window.Act1Audio && window.Act1Audio.debugState) ? window.Act1Audio.debugState() : null,
+      audioZone: audioZoneLast,
+      ai: {
+        maxChasers: AGG.maxChasers, leashDist: AGG.leashDist, firstAttackDelay: AGG.firstAttackDelay, calmTime: AGG.calmTime, reAggroDelay: AGG.reAggroDelay, safeMargin: AGG.safeMargin,
+        aggro: { dog: CFG.MONSTERS.dog.aggro, slime: CFG.MONSTERS.slime.aggro, bandit: CFG.MONSTERS.bandit.aggro },
+        perType: (function () { var o = {}; Object.keys(CFG.MONSTERS).forEach(function (k) { o[k] = mobTune(k, CFG.MONSTERS[k]); }); return o; })(),
+        chasers: AI.chasers, maxChasersSeen: AI.maxChasersSeen, releases: AI.releases, releasesByReason: AI.releasesByReason, lastRelease: AI.lastRelease,
+        chaseStarts: AI.chaseStarts, attacks: AI.attacks, states: AI.states,
+        mobs: mobs.filter(function (m) { return m.state !== 'dead'; }).map(function (m) { return { type: m.type, x: Math.round(m.group.position.x * 100) / 100, z: Math.round(m.group.position.z * 100) / 100, state: m.state, home: [Math.round(m.homeX * 100) / 100, Math.round(m.homeZ * 100) / 100], distHome: Math.round(dist(m.group.position.x, m.group.position.z, m.homeX, m.homeZ) * 100) / 100, engageT: Math.round(m.engageT * 100) / 100, calmT: Math.round(m.calmT * 100) / 100, releasedBy: m.releasedBy || null }; })
+      },
+      respawn: {
+        delayMin: CFG.SPAWN_DELAY_MIN, delayVar: CFG.SPAWN_DELAY_VAR, guardRadius: RESPAWN_GUARD_RADIUS, queued: respawnQueue.length,
+        queue: respawnQueue.map(function (q) { return { type: q.type, x: Math.round(q.x * 100) / 100, z: Math.round(q.z * 100) / 100, t: Math.round(q.t * 100) / 100, deferred: q.deferred || 0 }; }),
+        deferred: AI.respawnsDeferred, done: AI.respawnsDone, lastDeferred: AI.respawnLastDeferred
+      },
+      fence: { blocked: FENCE.blocked, gate: FENCE.gate, side: FENCE.side, lastBlockedAt: FENCE.lastBlockedAt, inside: !!(WORLD.isInVillageSafeZone ? WORLD.isInVillageSafeZone(player.x, player.z, 0) : false) },
+      occlusion: WORLD.occlusionInfo ? WORLD.occlusionInfo() : null,
+      spawnGuard: {
+        total: SPAWN.total, relocated: SPAWN.relocated, skipped: SPAWN.skipped, list: SPAWN.relocatedList.slice(),
+        invalidAlive: (function () { var n = 0; for (var i = 0; i < mobs.length; i++) { var m = mobs[i]; if (m.state !== 'dead' && WORLD.isValidMonsterSpawn && !WORLD.isValidMonsterSpawn(m.group.position.x, m.group.position.z, 0.3)) n++; } return n; })(),
+        inSafeZone: (function () { var n = 0; for (var i = 0; i < mobs.length; i++) { var m = mobs[i]; if (m.state !== 'dead' && WORLD.isInVillageSafeZone && WORLD.isInVillageSafeZone(m.group.position.x, m.group.position.z, 0)) n++; } return n; })(),
+        offenders: (function () { var list = []; for (var i = 0; i < mobs.length; i++) { var m = mobs[i]; if (m.state === 'dead') continue; var gx = Math.round(m.group.position.x * 100) / 100, gz = Math.round(m.group.position.z * 100) / 100; var bad1 = WORLD.isValidMonsterSpawn && !WORLD.isValidMonsterSpawn(gx, gz, 0.3); var bad2 = WORLD.isInVillageSafeZone && WORLD.isInVillageSafeZone(gx, gz, 0); if (bad1 || bad2) list.push({ type: m.type, x: gx, z: gz, state: m.state, home: [Math.round(m.homeX * 100) / 100, Math.round(m.homeZ * 100) / 100], bad1: !!bad1, bad2: !!bad2 }); } return list; })()
+      },
       letter: { received: CHIEF_STATE.letterDone, popupOpen: !!LETTER_POP.open },
       kills: S.kills,
       zone: S.zone,
@@ -2185,7 +2492,7 @@
     var q = S.quest[idx], cfg = CFG.QUESTS[idx];
     q.count = cfg.target; q.done = true;
     if (S.tracked === 'm' + idx) S.tracked = null;
-    if (idx === 0) { S.heirloom = S.heirloom || { stage: 1 }; INDOOR_STATE.chestDone = true; recalcStats(); attachWeapon(); if (WORLD.setCabinChestOpen) WORLD.setCabinChestOpen(1); }
+    if (idx === 0) { S.heirloom = S.heirloom || { stage: 1 }; INDOOR_STATE.chestDone = true; recalcStats(); attachWeapon(); if (player.heroRig && player.heroRig.setArmed) player.heroRig.setArmed(true); if (WORLD.setCabinChestOpen) WORLD.setCabinChestOpen(1); }
     A1.updateHud();
   };
   A1.giveMats = function () {
@@ -2209,6 +2516,10 @@
   A1.setCamDist = function (d) { camDist = clamp(d, 7, 16); };
   A1.player = player;
   A1.spawnMob = spawnMob;
+  A1.qaRespawn = function (idx, t) {
+    if (typeof idx === 'number' && respawnQueue[idx] && typeof t === 'number') respawnQueue[idx].t = t;
+    return respawnQueue.map(function (q) { return { type: q.type, x: Math.round(q.x * 100) / 100, z: Math.round(q.z * 100) / 100, t: Math.round(q.t * 100) / 100, deferred: q.deferred || 0 }; });
+  };
 
 
   /* ════════════════════════════════════════════════════════════════════════
@@ -2239,6 +2550,8 @@
     leather: '<path d="M5 5.2c3 1.5 4.5-1.2 7-1.2s4 2.7 7 1.2c-1.2 3 .8 4.4.8 6.8s-2 3.9-2 5.9c-2.6-1.5-3.6.8-5.8.8S8 17.2 5.4 18.7c0-2-2-3.5-2-5.9s2-3.8.8-6.8z"/>',
     hammer: '<path d="M4.2 8.2 8.4 4l4.2 4.2-1.9 1.9 6.6 6.6-2.3 2.3-6.6-6.6-1.9 1.9z"/><path d="M8.4 4 6.6 2.2"/>',
     bag: '<path d="M5 8.4h14l1.4 11.8h-16.8z"/><path d="M8.6 8.4V6.2a3.4 3.4 0 0 1 6.8 0v2.2"/>',
+    sound: '<path d="M4 9.4h3.2L12 5.6v12.8L7.2 14.6H4z"/><path d="M15.4 9a4.2 4.2 0 0 1 0 6"/><path d="M17.8 6.6a7.6 7.6 0 0 1 0 10.8"/>',
+    mute: '<path d="M4 9.4h3.2L12 5.6v12.8L7.2 14.6H4z"/><path d="M15.6 9.4l4.8 5.2M20.4 9.4l-4.8 5.2"/>',
     scroll: '<path d="M6.4 4.4h11.2v15.2H6.4z"/><path d="M9.2 8.4h5.6M9.2 12h5.6M9.2 15.6h3.8"/>',
     dodge: '<path d="M4 9h9a3 3 0 1 0-3-3"/><path d="M4 13h13a3 3 0 1 1-3 3"/><path d="M4 17.2h6"/>',
     flame: '<path d="M12 3c1 3 5 4.5 5 9a5 5 0 0 1-10 0c0-2 1-3.2 2-4 .3 1.2 1 2 1.8 2.2C10.3 8 10.8 5.5 12 3z"/>',
@@ -2490,6 +2803,29 @@
 
 /* ==== END BAG ==== */
 
+  /* ------------------------------------------------------ 사운드 구역 동기화 — 7곡 BGM 자동 크로스페이드 */
+  function audioZoneNow() {
+    if (A1.mode === 'indoor') return 'cabin';
+    if (A1.mode === 'chief') return 'chief';
+    if (!heroPeaceful()) return 'field';
+    return 'village';
+  }
+  function syncAudioZone() {
+    var AA = window.Act1Audio;
+    if (!AA || !AA.setZone) return;
+    var z = audioZoneNow();
+    if (z !== audioZoneLast) { audioZoneLast = z; AA.setZone(z); }
+  }
+  /* QA·던전 배선용 — 'dungeon1' | 'dungeon2' | 'dungeon3' | 'boss' 수동 override(null 이면 자동 복귀) */
+  A1.setMusicZone = function (id) {
+    var AA = window.Act1Audio;
+    if (!AA) return null;
+    if (id == null) { var c = AA.clearManual(); audioZoneLast = null; return c; }
+    audioZoneLast = 'manual:' + id;
+    return AA.setMusic(id);
+  };
+  A1.audioZoneNow = audioZoneNow;
+
   /* ------------------------------------------------------ 메인 루프 */
   function loop(ts) {
     requestAnimationFrame(loop);
@@ -2528,10 +2864,17 @@
       updateDrops(dt);
       updateOutdoorCamera(dt);
       updateQuestGuide(rafT);
+      /* 2026-12-26 시야 반투명 페이드 — 카메라→주인공 사이를 가리는 건물·지붕(다크엔진 오클루더) */
+      if (WORLD.updateOutdoorOcclusionFade) {
+        if (!_occP) _occP = new T.Vector3();
+        _occP.set(player.x, WORLD.groundY(player.x, player.z) + 1.15, player.z);
+        WORLD.updateOutdoorOcclusionFade(WORLD.cam.position, _occP);
+      }
     }
     updateFx(dt);
     WORLD.tick(rafT, dt);
     updateFanCooldown();   // v3 쿨타임 원형 게이지(--cd) · 잔여 초
+    syncAudioZone();       // 2026-12-26: 장소별 BGM 자동 크로스페이드(오두막·마을·사냥터 + 낮/밤)
 
     /* 지역 타이틀 페이드 */
     if (zoneTimer > 0) {
@@ -2561,6 +2904,7 @@
       S.hp = S.maxHp; S.mp = S.maxMp;
 
       var canvas = el('a1Canvas');
+      if (window.Act1Audio && window.Act1Audio.init) window.Act1Audio.init();
       WORLD.build(canvas);
       bindInput(canvas);
 

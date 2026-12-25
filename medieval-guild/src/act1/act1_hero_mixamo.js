@@ -339,6 +339,7 @@
   const REST_BONE_NAMES = ['DEF-head', 'DEF-spine.003', 'DEF-spine.002', 'DEF-spine.001', 'DEF-hips', 'DEF-hand.R', 'DEF-forearm.L', 'DEF-hand.L'];
   let restBoneWorlds = {};
   const gearOn = { master: true, sword: true, shield: true, cape: true };
+  let armed = true;   /* 맨몸 출발: 전투 모듈이 setArmed(false) 로 시작하고 유품 수령 즉시 setArmed(true) */
   const gearAsset = { sword: null, shield: null };
   const gearLoading = { sword: false, shield: false };
   const gearRoot = { sword: null, shield: null };
@@ -1057,8 +1058,9 @@
 
   function applyGearVisibility() {
     const on = gearOn.master;
-    if (gearRoot.sword) gearRoot.sword.visible = on && gearOn.sword;
-    if (gearRoot.shield) gearRoot.shield.visible = on && gearOn.shield;
+    /* 2026-12-26 맨몸 출발 — armed=false 이면 검·방패를 숨긴다(천옷·망토는 그대로). 유품 수령 시 true */
+    if (gearRoot.sword) gearRoot.sword.visible = on && armed && gearOn.sword;
+    if (gearRoot.shield) gearRoot.shield.visible = on && armed && gearOn.shield;
     const capeVis = on && gearOn.cape;
     if (capeOuterMesh) capeOuterMesh.visible = capeVis;
     if (capeInnerMesh) capeInnerMesh.visible = capeVis;
@@ -1066,8 +1068,8 @@
     const bG = document.getElementById('btnGear'), bS = document.getElementById('btnSword');
     const bSh = document.getElementById('btnShield'), bC = document.getElementById('btnCape');
     if (bG) { bG.classList.toggle('active', on); bG.textContent = on ? '기사 장비 ON' : '기사 장비 OFF'; }
-    if (bS) bS.classList.toggle('active', on && gearOn.sword);
-    if (bSh) bSh.classList.toggle('active', on && gearOn.shield);
+    if (bS) bS.classList.toggle('active', on && armed && gearOn.sword);
+    if (bSh) bSh.classList.toggle('active', on && armed && gearOn.shield);
     if (bC) bC.classList.toggle('active', on && gearOn.cape);
   }
 
@@ -1935,6 +1937,92 @@
     });
   }
 
+  /* ---- 7) 2026-12-26: 평화 구역 직립 대기(standing idle) ----
+   *  Mx_Idle 은 Mixamo 'Sword And Shield Idle' 이라 검을 치켜들고 무릎을 굽힌 전투 웅크림 자세다.
+   *  박지훈 님 지적("캐릭터 대기는 그냥 서있게")에 따라 오두막·마을 안전지대에서 멈춰 있으면
+   *  rest(직립) 로컬 쿼터니언 + 팔을 몸 옆으로 내린 자세(STAND)로 믹서 포즈를 덮어쓴다.
+   *  전투 입력·사냥터 진입 시 STAND.target=0 → 0.15초 안에 원래 전투 태세로 돌아간다. */
+  const STAND = { ready: false, bones: [], restQ: new Map(), standQ: new Map(), pairs: [], sp2: null, sp3: null, hips: null, hipsRest: null, time: 0, blend: 0, target: 0 };
+  const _stQ = new THREE.Quaternion(), _stX = new THREE.Vector3(1, 0, 0), _stY = new THREE.Vector3(0, 1, 0);
+  function captureStandPose() {
+    STAND.bones = []; STAND.restQ.clear(); STAND.standQ.clear(); STAND.ready = false;
+    if (!heroRoot) return;
+    const bones = [];
+    heroRoot.traverse((o) => { if (o.isBone) bones.push(o); });
+    rig.group.updateMatrixWorld(true);
+    heroRoot.updateMatrixWorld(true);
+    for (let i = 0; i < bones.length; i++) {
+      const b = bones[i];
+      STAND.restQ.set(b, b.quaternion.clone());
+      STAND.standQ.set(b, b.quaternion.clone());
+    }
+    const hips = findHeroBone('DEF-hips');
+    STAND.hips = hips; STAND.hipsRest = hips ? hips.position.clone() : null;
+    /* 위팔을 몸 옆으로 내린다 — 월드 공간에서 목표 방향(아래 + 약간 바깥)까지 반복 보정(4회) */
+    const gQ = new THREE.Quaternion(); rig.group.getWorldQuaternion(gQ);
+    const gQi = gQ.clone().invert();
+    const gP = new THREE.Vector3(); rig.group.getWorldPosition(gP);
+    const a = new THREE.Vector3(), b2 = new THREE.Vector3();
+    ['L', 'R'].forEach((side) => {
+      const up = findHeroBone('DEF-upper_arm.' + side), fo = findHeroBone('DEF-forearm.' + side);
+      if (!up || !fo) return;
+      const wUp = new THREE.Quaternion(); up.getWorldQuaternion(wUp);
+      const wFo = new THREE.Quaternion(); fo.getWorldQuaternion(wFo);
+      const par = up.parent;
+      const wPar = new THREE.Quaternion(); if (par) par.getWorldQuaternion(wPar);
+      up.getWorldPosition(a);
+      const heroX = a.clone().sub(gP).applyQuaternion(gQi).x;
+      const sideSign = heroX >= 0 ? 1 : -1;
+      const targetW = new THREE.Vector3(sideSign * 0.16, -1, 0.03).normalize().applyQuaternion(gQ);
+      const D = new THREE.Quaternion();      // 누적 월드 회전
+      const wParInv = wPar.clone().invert();
+      for (let iter = 0; iter < 4; iter++) {
+        up.quaternion.copy(wParInv).multiply(D).multiply(wUp);
+        heroRoot.updateMatrixWorld(true);
+        up.getWorldPosition(a); fo.getWorldPosition(b2);
+        const dir = b2.sub(a);
+        if (dir.lengthSq() < 1e-9) break;
+        dir.normalize();
+        const Dw = new THREE.Quaternion().setFromUnitVectors(dir, targetW);
+        D.premultiply(Dw);
+      }
+      const wUpNew = D.clone().multiply(wUp);
+      STAND.standQ.set(up, wParInv.clone().multiply(wUpNew));
+      /* 전완은 살짝 앞으로 굽힌다 — 월드 좌우축(그룹 X) 회전 */
+      const rightW = new THREE.Vector3(1, 0, 0).applyQuaternion(gQ);
+      const bend = new THREE.Quaternion().setFromAxisAngle(rightW, -(side === 'L' ? 0.26 : 0.18));
+      const wFoNew = bend.multiply(D.clone().multiply(wFo));
+      STAND.standQ.set(fo, wUpNew.clone().invert().multiply(wFoNew));
+    });
+    /* 임시로 옮긴 뼈를 rest 로 되돌린다 */
+    for (let i = 0; i < bones.length; i++) { const b = bones[i]; const rq = STAND.restQ.get(b); if (rq) b.quaternion.copy(rq); }
+    heroRoot.updateMatrixWorld(true);
+    STAND.bones = bones;
+    /* 매 프레임 Map 조회 없이 쓰도록 [뼈, 목표 쿼터니언] 배열로 캐시 (findHeroBone traversal 제거) */
+    STAND.pairs = [];
+    for (let i = 0; i < bones.length; i++) { const b = bones[i]; const sq = STAND.standQ.get(b); if (sq) STAND.pairs.push({ b: b, q: sq }); }
+    STAND.sp2 = findHeroBone('DEF-spine.002'); STAND.sp3 = findHeroBone('DEF-spine.003');
+    STAND.ready = true;
+  }
+  function applyStandPose(blend, time) {
+    if (!STAND.ready) return;
+    const pairs = STAND.pairs, full = blend >= 0.999;
+    for (let i = 0; i < pairs.length; i++) {
+      const b = pairs[i].b, sq = pairs[i].q;
+      if (full) b.quaternion.copy(sq);
+      else b.quaternion.slerp(sq, blend);
+    }
+    /* 호흡 — 척추 미세한 상하 호흡 + 골반 높이 미세 흔들림 */
+    const br = Math.sin(time * 1.6) * 0.014 * blend;
+    const sp2 = STAND.sp2, sp3 = STAND.sp3;
+    if (sp2) { _stQ.setFromAxisAngle(_stX, br); sp2.quaternion.multiply(_stQ); }
+    if (sp3) { _stQ.setFromAxisAngle(_stX, br * 0.7); sp3.quaternion.multiply(_stQ); }
+    if (STAND.hips && STAND.hipsRest) {
+      STAND.hips.position.lerp(STAND.hipsRest, blend);
+      STAND.hips.position.y += Math.sin(time * 1.6) * 0.004 * blend;
+    }
+  }
+
   // ---- 6) v11: Mixamo 'Sword And Shield' 모션캡처 리타게팅 클립 (30fps, 17종 풀팩) ----
   // work/mixamo-sword-shield/*.fbx (mixamorig:* 65본) → retarget.py (월드-델타 + 해부학적 휴지 프레임 정렬: A포즈↔T포즈 보정,
   //   Hips 이동은 다리 길이 비율로 스케일 · 지면 접지 보정 · 공격/방어 전환/사망은 수평 이동 잠금 In Place)
@@ -2054,7 +2142,12 @@
     rig.update = function (dt) {
       if (!rig.ready || !heroRoot || !mixer) return;
       dt = Math.min(0.05, Math.max(0.0001, dt || 0.016));
+      STAND.time += dt;
+      const sk = Math.min(1, dt * 7);
+      STAND.blend += (STAND.target - STAND.blend) * sk;
+      if (Math.abs(STAND.blend - STAND.target) < 0.002) STAND.blend = STAND.target;
       mixer.update(dt);
+      if (STAND.blend > 0.002 && !oneShotName && STAND.ready) applyStandPose(STAND.blend, STAND.time);
       applyArmTwistClamp();
       applyShieldGuard();
       heroRoot.updateMatrixWorld(true);
@@ -2062,6 +2155,14 @@
       if (gearOn.master && gearOn.cape) updateCape(dt);
     };
     rig.setOutfit = function (mode) { setOutfit(mode); };
+    /* ── 2026-12-26: 맨몸 출발 — 유품 수령 전 검·방패 숨김 / 수령 즉시 표시 ── */
+    rig.setArmed = function (on) { armed = !!on; applyGearVisibility(); };
+    rig.isArmed = function () { return !!armed; };
+    /* ── 2026-12-26: 평화 구역(오두막·마을) 직립 대기 — setStandIdle(true) 면 Mx_Idle 위에 직립 자세를 덮어쓴다 ── */
+    rig.setStandIdle = function (on) { STAND.target = on ? 1 : 0; };
+    rig.standInfo = function () {
+      return { enabled: STAND.target >= 0.5, target: STAND.target, blend: Math.round(STAND.blend * 1000) / 1000, active: STAND.blend > 0.5, pose: STAND.blend >= 0.5 ? 'stand' : (STAND.blend <= 0.05 ? 'combat' : 'blend'), bones: STAND.bones.length, ready: STAND.ready };
+    };
     rig.outfitState = function () {
       return {
         mode: OUTFIT.mode, helm: OUTFIT.helm,
@@ -2105,6 +2206,8 @@
         clips: clips.size, mixamoClips: mixamoClips.length, cloth: rig.outfitState(),
         cape: !!capeOuterMesh, capeScene: !!(capeOuterMesh && capeOuterMesh.parent),
         grip: rig.gripInfo(), shield: rig.shieldInfo(),
+        armed: !!armed, swordVisible: !!(gearRoot.sword && gearRoot.sword.visible), shieldVisible: !!(gearRoot.shield && gearRoot.shield.visible),
+        stand: rig.standInfo(),
         bones: heroRoot ? (function () { var n = 0; heroRoot.traverse(function (o) { if (o.isBone) n++; }); return n; })() : 0
       };
     };
@@ -2138,6 +2241,7 @@
             if (!restBoneWorld && o.isBone && o.name === 'DEF-head') restBoneWorld = heroSpaceMatrix(o);
           }
         });
+        captureStandPose();          // 2026-12-26: 평화 구역 직립 대기(standing idle) 기준 포즈 — rest 로컬 쿼터니언 + 팔 내린 자세
         taperBodyNeck(heroRoot);      // v8 목-승모근 접합부 슬림
         softenArmNormals(heroRoot);   // v11 상완·어깨 법선 스무딩
         lastAnimsCount = anims.length;

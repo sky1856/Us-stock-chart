@@ -583,7 +583,15 @@
       if (!H || typeof H.createHometown3D !== 'function' || typeof H.getHeight !== 'function') {
         VILLAGE.loading = false; VILLAGE.error = 'module-invalid'; return;
       }
-      VILLAGE.api = { getHeight: H.getHeight, isBlocked: H.isBlocked, COLLISION: H.COLLISION, SPAWNS: H.SPAWNS, LAYOUT: H.LAYOUT };
+      VILLAGE.api = { getHeight: H.getHeight, isBlocked: H.isBlocked, COLLISION: H.COLLISION, SPAWNS: H.SPAWNS, LAYOUT: H.LAYOUT,
+        /* 2026-12-26 — PR #782 확장 마을 자동 반영 + 목책 울타리 충돌 + 시야 오클루더 */
+        isInVillageSafeZone: H.isInVillageSafeZone, isValidMonsterSpawn: H.isValidMonsterSpawn, BUILDING_FOOTPRINTS: H.BUILDING_FOOTPRINTS,
+        VILLAGE_SAFE_ZONE: H.VILLAGE_SAFE_ZONE, PALISADE: H.PALISADE, PALISADE_WALL: H.PALISADE_WALL,
+        resolvePalisadeMove: H.resolvePalisadeMove, palisadeGateAt: H.palisadeGateAt, isAtPalisadeWall: H.isAtPalisadeWall,
+        FARM: H.FARM, BROOK: H.BROOK, WOODEN_SIGNS: H.WOODEN_SIGNS, sampleSignLabel: H.sampleSignLabel, OCCLUDER_GROUPS: H.OCCLUDER_GROUPS };
+      WORLD.isInVillageSafeZone = function (x, z, r) { return H.isInVillageSafeZone(x, z, r || 0); };
+      WORLD.isValidMonsterSpawn = function (x, z, r) { return H.isValidMonsterSpawn(x, z, r == null ? 0.45 : r); };
+      WORLD.resolvePalisadeMove = function (px, pz, nx, nz, r) { return H.resolvePalisadeMove(px, pz, nx, nz, r == null ? 0.38 : r); };
       /* 단일 기준표 — 높이·경계·충돌·스폰이 전부 모듈 값을 쓴다 */
       WORLD.groundY = H.getHeight;
       WORLD.campfirePos = { x: H.LAYOUT.campfire.x, z: H.LAYOUT.campfire.z };
@@ -615,6 +623,8 @@
         addChiefHouseExterior(town);
         VILLAGE.ready = true;
         VILLAGE.loading = false;
+        /* 2026-12-26 — 모듈 로드 직후 몬스터 스폰 재검증(지붕·안전지대·문 통로 밖으로 이주) */
+        if (typeof WORLD.onVillageReady === 'function') { try { WORLD.onVillageReady(); } catch (e) { /* noop */ } }
       }).catch(function (e) {
         /* 렌더러 생성 실패 등 — 빈 화면을 준비 완료로 보고하지 않는다 */
         VILLAGE.readyError = String((e && e.message) || e);
@@ -1773,6 +1783,51 @@
     return mx;
   };
 
+  /* ══════════ 2026-12-26: 안전지대 · 스폰 검증 · 목책 충돌 · 시야 오클루더 — 다크엔진 모듈 로드 전 대체 구현 포함 ══════════ */
+  /* 마을 안전지대(목책 타원 19.5×18.5 · 중심 0,-0.5) 판정 — 모듈 로드 후에는 모듈 단일 기준(H.contains) */
+  if (typeof WORLD.isInVillageSafeZone !== 'function') {
+    WORLD.isInVillageSafeZone = function (x, z, r) {
+      r = r || 0;
+      var ex = 19.5 + r, ez = 18.5 + r;
+      return ((x * x) / (ex * ex) + ((z + 0.5) * (z + 0.5)) / (ez * ez)) <= 1;
+    };
+  }
+  /* 몬스터 스폰 적합 — 모듈 로드 전에는 안전지대·충돌체·경계만 보수적으로 막는다 */
+  if (typeof WORLD.isValidMonsterSpawn !== 'function') {
+    WORLD.isValidMonsterSpawn = function (x, z, r) {
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+      r = r == null ? 0.45 : r;
+      var b = W.bounds;
+      if (x < b.minX + r || x > b.maxX - r || z < b.minZ + r || z > b.maxZ - r) return false;
+      if (WORLD.isInVillageSafeZone(x, z, r)) return false;
+      var cs = WORLD.colliders || [];
+      for (var i = 0; i < cs.length; i++) {
+        var c = cs[i];
+        if (Math.hypot(x - c.x, z - c.z) < c.r + r + 1.2) return false;
+      }
+      return true;
+    };
+  }
+  /* 목책 울타리 충돌 — 모듈 로드 전에는 항등(그대로 통과) */
+  if (typeof WORLD.resolvePalisadeMove !== 'function') {
+    WORLD.resolvePalisadeMove = function (px, pz, nx, nz, r) { return { x: nx, z: nz, blocked: false, slide: false, gate: null, side: null }; };
+  }
+  /* 시야 반투명 페이드 — 카메라→주인공 사이를 가리는 건물·지붕(다크엔진 오클루더) */
+  WORLD.updateOutdoorOcclusionFade = function (cameraPos, playerPos) {
+    var town = VILLAGE.town;
+    if (!town || typeof town.updateOcclusionFade !== 'function') return null;
+    var r = town.updateOcclusionFade(cameraPos, playerPos);
+    WORLD.occlusion = r;
+    return r;
+  };
+  WORLD.occlusionInfo = function () {
+    var town = VILLAGE.town;
+    if (!town || typeof town.getOcclusionState !== 'function') return { occluderCount: 0, ids: [], blocked: [], fades: {}, opacity: 0.22, anyFaded: false };
+    var st = town.getOcclusionState();
+    st.lastRun = WORLD.occlusion || null;
+    return st;
+  };
+
   /* QA·디버그 — 다크엔진 3D 마을 상태 */
   WORLD.villageInfo = function () {
     var town = VILLAGE.town, ctx = town ? town.context : null;
@@ -1791,6 +1846,15 @@
       bounds: VILLAGE.bounds,
       circles: VILLAGE.api ? VILLAGE.api.COLLISION.circles.length : 0,
       spawns: VILLAGE.api ? JSON.parse(JSON.stringify(VILLAGE.api.SPAWNS)) : null,
+      /* 2026-12-26 — PR #782 확장 마을(밀밭·풍차·시냇물·물레방아·북쪽 소나무·조각 간판 4종)·안전지대 문 4곳·오클루더 9 */
+      expanded: stats ? { wheat: stats.wheat, windmill: stats.windmill, waterwheel: stats.waterwheel, woodenSigns: stats.woodenSigns, safeZoneGates: stats.safeZoneGates, laundryCloths: stats.laundryCloths, hillNorthPines: stats.hill ? stats.hill.northPines : null, occluders: stats.occluders } : null,
+      safeZoneGates: stats ? stats.safeZoneGates : null,
+      occluders: stats ? stats.occluders : null,
+      /* QA·충돌 검증용 — 목책 타원 + 문 4곳 통로(위치·방향·반폭·깊이) */
+      safeZone: (VILLAGE.api && VILLAGE.api.VILLAGE_SAFE_ZONE) ? {
+        cx: VILLAGE.api.VILLAGE_SAFE_ZONE.cx, cz: VILLAGE.api.VILLAGE_SAFE_ZONE.cz, rx: VILLAGE.api.VILLAGE_SAFE_ZONE.rx, rz: VILLAGE.api.VILLAGE_SAFE_ZONE.rz,
+        gates: VILLAGE.api.VILLAGE_SAFE_ZONE.gates.map(function (g) { return { id: g.id, x: Math.round(g.x * 1000) / 1000, z: Math.round(g.z * 1000) / 1000, dirX: g.dirX, dirZ: g.dirZ, halfW: g.halfW, depth: g.depth }; })
+      } : null,
       heightSource: VILLAGE.api ? 'act1_hometown_darkengine.getHeight' : 'fallback-identical',
       heightParity: WORLD.heightParity()
     };
