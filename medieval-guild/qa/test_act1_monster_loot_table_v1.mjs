@@ -2,7 +2,7 @@
 // node medieval-guild/qa/test_act1_monster_loot_table_v1.mjs
 import { readFileSync } from 'node:fs';
 import {
-  BLOCK_META, MONSTER_DEFS, PITY,
+  BLOCK_META, MONSTER_DEFS, PITY, EVENT_KEY_MAX_LENGTH, isValidEventKey,
   createLootState, expectedLoot, getMonsterDef, listMonsterIds,
   rollLoot, rollMonsterLoot,
 } from '../src/rpg/act1_monster_loot_table_v1.mjs';
@@ -20,6 +20,7 @@ const totalsOf = (loots) => ({
   gold: loots.reduce((s, l) => s + l.gold, 0),
 });
 const meetsPity = (t) => t.iron >= 8 && t.leather >= 4 && t.gold >= 150;
+const eqArr = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // ---------- 메타/테이블 ----------
 check('BLOCK_META 동결', Object.isFrozen(BLOCK_META));
@@ -132,39 +133,47 @@ const run40 = runKills(555, Array.from({ length: 40 }, () => 'ash_slime'));
 check('40마리 블록별 pity 충족', meetsPity(totalsOf(run40.loots.slice(0, 20)))
   && meetsPity(totalsOf(run40.loots.slice(20, 40))));
 
-// 인위적 최악 상태: 19마리 누적 0 -> 20번째에 정확히 최소치까지 보충
+// legit 19마리 누적 -> 20번째 보충 공식 정확 대조
 const seenOf = (n, prefix = 's') => Object.fromEntries(
   Array.from({ length: n }, (_, i) => [`${prefix}-${i}`, 'ash_slime']));
-const worst = {
-  ...createLootState(9), windowKills: 19, totalKills: 19,
-  windowTotals: { iron: 0, leather: 0, gold: 38 },
-  lifetimeTotals: { iron: 0, leather: 0, gold: 38 },
-  seenKillIds: seenOf(19),
-};
-const worstR = rollMonsterLoot({ monsterId: 'ash_slime', killId: 'worst-20' }, worst);
-const worstTotals = {
-  iron: qtyOf(worstR.loot, 'iron'),
-  leather: qtyOf(worstR.loot, 'leather'),
-  gold: worstR.loot.gold,
-};
-check('최악 상태 20번째 정확히 최소치 보충', worstR.pity.completedWindow
-  && worstTotals.iron === 8 && worstTotals.leather === 4 && worstTotals.gold === 112
-  && 38 + worstTotals.gold === 150);
-check('보충분 = 최소치 - 누적 - 기본루트', worstR.pity.topUp.iron === 8 - qtyOf(worstR.baseLoot, 'iron')
-  && worstR.pity.topUp.gold === 112 - worstR.baseLoot.gold);
-check('보충 후 블록 리셋+lifetime 반영', worstR.state.windowKills === 0
-  && worstR.state.lifetimeTotals.gold === 150 && worstR.state.lifetimeTotals.iron === 8);
-
-// 이미 최소치 초과한 블록: 보충 0, 그래도 리셋
-const rich = {
-  ...createLootState(9), windowKills: 19, totalKills: 19,
-  windowTotals: { iron: 20, leather: 10, gold: 400 },
-  lifetimeTotals: { iron: 20, leather: 10, gold: 400 },
-  seenKillIds: seenOf(19),
-};
-const richR = rollMonsterLoot({ monsterId: 'wild_dog', killId: 'rich-20' }, rich);
-check('초과 블록 보충0+리셋', richR.pity.completedWindow && !richR.pity.topUpApplied
-  && richR.loot.gold === richR.baseLoot.gold && richR.state.windowKills === 0);
+const orderOf = (n, prefix = 's') => Array.from({ length: n }, (_, i) => `${prefix}-${i}`);
+{
+  let state = createLootState(9);
+  for (let i = 0; i < 19; i += 1) {
+    state = rollMonsterLoot({ monsterId: 'ash_slime', killId: `worst-${i}` }, state).state;
+  }
+  const before = { ...state.windowTotals };
+  const r = rollMonsterLoot({ monsterId: 'ash_slime', killId: 'worst-19' }, state);
+  const baseTotals = {
+    iron: before.iron + qtyOf(r.baseLoot, 'iron'),
+    leather: before.leather + qtyOf(r.baseLoot, 'leather'),
+    gold: before.gold + r.baseLoot.gold,
+  };
+  check('20번째 보충 = 최소치 부족분 정확히', r.pity.completedWindow
+    && r.pity.topUp.iron === Math.max(0, 8 - baseTotals.iron)
+    && r.pity.topUp.leather === Math.max(0, 4 - baseTotals.leather)
+    && r.pity.topUp.gold === Math.max(0, 150 - baseTotals.gold)
+    && meetsPity({
+      iron: before.iron + qtyOf(r.loot, 'iron'),
+      leather: before.leather + qtyOf(r.loot, 'leather'),
+      gold: before.gold + r.loot.gold,
+    }));
+  check('보충 후 블록 리셋+lifetime 반영', r.state.windowKills === 0
+    && r.state.lifetimeTotals.gold === before.gold + r.loot.gold
+    && r.state.killOrder.length === 20 && r.state.killOrder[19] === 'worst-19');
+}
+// 이미 최소치 초과한 블록(정찰대장 19마리): 보충 0, 그래도 리셋
+{
+  let state = createLootState(9);
+  for (let i = 0; i < 19; i += 1) {
+    state = rollMonsterLoot(
+      { monsterId: 'enemy_scout_captain_small', killId: `rich-${i}` }, state).state;
+  }
+  check('정찰대장 19마리 누적 최소치 초과', meetsPity(state.windowTotals));
+  const richR = rollMonsterLoot({ monsterId: 'wild_dog', killId: 'rich-19' }, state);
+  check('초과 블록 보충0+리셋', richR.pity.completedWindow && !richR.pity.topUpApplied
+    && richR.loot.gold === richR.baseLoot.gold && richR.state.windowKills === 0);
+}
 
 // 블록 중간에는 보충 없음
 const midR = rollMonsterLoot({ monsterId: 'ash_slime', killId: 'mid-1' }, createLootState(3));
@@ -186,11 +195,17 @@ const afterDup = rollMonsterLoot({ monsterId: 'field_bandit', killId: 'dup-2' },
 const noDupPath = rollMonsterLoot({ monsterId: 'field_bandit', killId: 'dup-2' }, first.state);
 check('멱등 호출이 RNG 흐름 안 바꿈', JSON.stringify(afterDup.loot) === JSON.stringify(noDupPath.loot));
 
-// 반환 루트 수정이 테이블/다음 굴림에 영향 없음
-first.loot.materials.push({ id: 'iron', qty: 999 });
-first.loot.gold = 99999;
-check('반환 루트 격리', getMonsterDef('field_bandit').gold[1] === 18
-  && rollMonsterLoot({ monsterId: 'field_bandit', killId: 'dup-1' }, createLootState(77)).loot.gold !== 99999);
+// 반환값 deep-frozen (state/loot/pity/create/단발)
+check('반환 deep-frozen', Object.isFrozen(first) && Object.isFrozen(first.state)
+  && Object.isFrozen(first.state.seenKillIds) && Object.isFrozen(first.state.killOrder)
+  && Object.isFrozen(first.state.windowTotals) && Object.isFrozen(first.loot)
+  && Object.isFrozen(first.loot.materials) && Object.isFrozen(first.pity)
+  && Object.isFrozen(st0) && Object.isFrozen(rollLoot({ monsterId: 'wild_dog', seed: 1 }))
+  && Object.isFrozen(listMonsterIds()) && Object.isFrozen(expectedLoot('wild_dog')));
+let freezeThrew = false;
+try { first.loot.gold = 99999; } catch { freezeThrew = true; }
+check('동결 루트 수정 불가+테이블 격리', freezeThrew
+  && getMonsterDef('field_bandit').gold[1] === 18);
 
 // ---------- fail-closed ----------
 check('createLootState 불량 seed=null', createLootState(null) === null
@@ -234,10 +249,10 @@ try { evilResult = rollMonsterLoot(evil, createLootState(1)); } catch { evilResu
 check('던지는 getter 방어', evilResult !== null && evilResult.ok === false);
 
 // 프로토타입 오염 방어
-const pollutedState = JSON.parse('{"version":2,"seed":1,"rngState":1,"totalKills":1,"windowKills":1,'
+const pollutedState = JSON.parse('{"version":3,"seed":1,"rngState":1,"totalKills":1,"windowKills":1,'
   + '"windowTotals":{"iron":0,"leather":0,"gold":3},'
   + '"lifetimeTotals":{"iron":0,"leather":0,"gold":3},'
-  + '"seenKillIds":{"__proto__":"wild_dog"}}');
+  + '"seenKillIds":{"__proto__":"wild_dog"},"killOrder":["__proto__"]}');
 const pr = rollMonsterLoot({ monsterId: 'wild_dog', killId: 'p-1' }, pollutedState);
 check('오염 state 전체 무효+오염0+fresh대체0', !pr.ok && pr.state === null
   && pr.reason === 'invalid_state' && ({}).polluted === undefined);
@@ -252,7 +267,7 @@ check('재료 id iron/leather 통일(구 id 없음)',
   && Object.keys(PITY.minimums).sort().join(',') === 'gold,iron,leather'
   && Object.keys(createLootState(1).windowTotals).sort().join(',') === 'gold,iron,leather'
   && !src.includes('iron' + '_shard'));
-check('stateVersion 2', BLOCK_META.stateVersion === 2 && createLootState(1).version === 2);
+check('stateVersion 3 / version 2.1.0', BLOCK_META.stateVersion === 3 && BLOCK_META.version === '2.1.0' && createLootState(1).version === 3 && eqArr(createLootState(1).killOrder, []));
 
 // ---------- #740 보완: seenKillIds/몬스터ID 불일치 ----------
 const mmFirst = rollMonsterLoot({ monsterId: 'wild_dog', killId: 'mm-1' }, createLootState(31));
@@ -274,15 +289,19 @@ check('state 없음 fresh 대체 금지(state:null)', noState.every((st) => {
 }));
 const corruptStates = [
   { ...createLootState(5), version: 1 },
-  { ...createLootState(5), version: 3 },
+  { ...createLootState(5), version: 2 },
+  { ...createLootState(5), version: 4 },
   { ...createLootState(5), extraKey: 1 },
   { ...createLootState(5), totalKills: 1 },
   { ...createLootState(5), windowKills: 1 },
-  { ...createLootState(5), seenKillIds: { 'x-1': 'nope' }, totalKills: 1, windowKills: 1,
+  { ...createLootState(5), seenKillIds: { 'x-1': 'nope' }, killOrder: ['x-1'],
+    totalKills: 1, windowKills: 1,
     windowTotals: { iron: 0, leather: 0, gold: 3 }, lifetimeTotals: { iron: 0, leather: 0, gold: 3 } },
-  { ...createLootState(5), seenKillIds: { 'bad key!': 'wild_dog' }, totalKills: 1, windowKills: 1,
+  { ...createLootState(5), seenKillIds: { 'bad key!': 'wild_dog' }, killOrder: ['bad key!'],
+    totalKills: 1, windowKills: 1,
     windowTotals: { iron: 0, leather: 0, gold: 3 }, lifetimeTotals: { iron: 0, leather: 0, gold: 3 } },
   { ...createLootState(5), windowTotals: { iron: 0, leather: 0, gold: 0, bonus: 1 } },
+  { ...createLootState(5), killOrder: ['ghost-1'] },
 ];
 check('손상/구버전/불일치 저장 state:null', corruptStates.every((st) => {
   const r = rollMonsterLoot({ monsterId: 'wild_dog', killId: 'cs-1' }, st);
@@ -296,10 +315,13 @@ check('input만 무효면 유효 state 불변 반환', !badInputKeep.ok
 
 // 도달 불가능한 누적 조합 무효
 const unreachable = [
-  { ...createLootState(5), totalKills: 20, windowKills: 0, seenKillIds: seenOf(20) },
-  { ...createLootState(5), totalKills: 1, windowKills: 1, seenKillIds: seenOf(1),
+  { ...createLootState(5), totalKills: 20, windowKills: 0,
+    seenKillIds: seenOf(20), killOrder: orderOf(20) },
+  { ...createLootState(5), totalKills: 1, windowKills: 1,
+    seenKillIds: seenOf(1), killOrder: orderOf(1),
     windowTotals: { iron: 99, leather: 0, gold: 3 }, lifetimeTotals: { iron: 99, leather: 0, gold: 3 } },
-  { ...createLootState(5), totalKills: 1, windowKills: 1, seenKillIds: seenOf(1),
+  { ...createLootState(5), totalKills: 1, windowKills: 1,
+    seenKillIds: seenOf(1), killOrder: orderOf(1),
     windowTotals: { iron: 0, leather: 0, gold: 1 }, lifetimeTotals: { iron: 0, leather: 0, gold: 1 } },
 ];
 check('도달 불가능 누적 state:null', unreachable.every((st) => {
@@ -327,6 +349,7 @@ const getterSeen = {
   windowTotals: { iron: 0, leather: 0, gold: 3 },
   lifetimeTotals: { iron: 0, leather: 0, gold: 3 },
   seenKillIds: {},
+  killOrder: ['g-0'],
 };
 Object.defineProperty(getterSeen.seenKillIds, 'g-0', countingGetter('wild_dog'));
 const getterRoll = { seed: 1 };
@@ -349,58 +372,126 @@ check('비열거/심볼 키 state 무효',
   rollMonsterLoot({ monsterId: 'wild_dog', killId: 'ne-1' }, nonEnumState).state === null
   && rollMonsterLoot({ monsterId: 'wild_dog', killId: 'ne-2' }, symbolState).state === null);
 
-// ---------- #740 보완: 골드상한 커밋전 검사 + MAX 경계 ----------
+// ---------- #740 보완: rngState/누적 골드 변조 대조(replay) ----------
+check('상한 명세 노출', BLOCK_META.caps.maxTotal === 1000000000
+  && BLOCK_META.caps.maxSeenKills === 50000);
 const MAX_TOTAL = BLOCK_META.caps.maxTotal;
 const MAX_SEEN = BLOCK_META.caps.maxSeenKills;
-check('상한 명세 노출', MAX_TOTAL === 1000000000 && MAX_SEEN === 50000);
-const probe = rollMonsterLoot({ monsterId: 'wild_dog', killId: 'cap-1' }, createLootState(9));
-const exactCapState = {
-  ...createLootState(9),
-  lifetimeTotals: { iron: 0, leather: 0, gold: MAX_TOTAL - probe.loot.gold },
-};
-const exactCap = rollMonsterLoot({ monsterId: 'wild_dog', killId: 'cap-1' }, exactCapState);
-check('골드 lifetime 정확히 MAX 커밋 가능', exactCap.ok
-  && exactCap.state.lifetimeTotals.gold === MAX_TOTAL);
-const overCapState = {
-  ...createLootState(9),
-  lifetimeTotals: { iron: 0, leather: 0, gold: MAX_TOTAL - probe.loot.gold + 1 },
-};
-const overCap = rollMonsterLoot({ monsterId: 'wild_dog', killId: 'cap-1' }, overCapState);
-check('골드 MAX+1 커밋전 차단(지급0/state불변)', !overCap.ok
-  && overCap.reason === 'cap_exceeded' && overCap.loot.gold === 0
-  && overCap.loot.materials.length === 0
-  && overCap.state.lifetimeTotals.gold === MAX_TOTAL - probe.loot.gold + 1
-  && overCap.state.totalKills === 0
-  && Object.keys(overCap.state.seenKillIds).length === 0);
-const ironCap = rollMonsterLoot(
-  { monsterId: 'enemy_scout_captain_small', killId: 'cap-iron' },
-  { ...createLootState(9), lifetimeTotals: { iron: MAX_TOTAL, leather: 0, gold: 0 } });
-const leatherCap = rollMonsterLoot(
-  { monsterId: 'enemy_scout_captain_small', killId: 'cap-leather' },
-  { ...createLootState(9), lifetimeTotals: { iron: 0, leather: MAX_TOTAL, gold: 0 } });
-check('철/가죽 상한도 커밋전 차단', !ironCap.ok && ironCap.reason === 'cap_exceeded'
-  && !leatherCap.ok && leatherCap.reason === 'cap_exceeded');
-// pity 보충 골드까지 상한 검사에 포함
-const pityCapState = {
-  ...createLootState(9), totalKills: 19, windowKills: 19, seenKillIds: seenOf(19),
-  windowTotals: { iron: 0, leather: 0, gold: 38 },
-  lifetimeTotals: { iron: 0, leather: 0, gold: MAX_TOTAL - 111 },
-};
-const pityCap = rollMonsterLoot({ monsterId: 'ash_slime', killId: 'cap-pity' }, pityCapState);
-check('pity 보충 포함 골드 상한 차단', !pityCap.ok && pityCap.reason === 'cap_exceeded'
-  && pityCap.state.totalKills === 19 && pityCap.state.windowKills === 19);
+{
+  // legit 25마리(블록 1개 완료 + 5마리) 상태 기준 변조 전부 거부
+  let legit = createLootState(2024);
+  const seq = Array.from({ length: 25 }, (_, i) => listMonsterIds()[i % 4]);
+  seq.forEach((monsterId, i) => {
+    legit = rollMonsterLoot({ monsterId, killId: `battle:${i + 1}` }, legit).state;
+  });
+  check('legit 상태 재생 대조 통과+duplicate', rollMonsterLoot(
+    { monsterId: seq[0], killId: 'battle:1' }, legit).duplicate === true);
+  const cloneState = () => JSON.parse(JSON.stringify(legit));
+  const tampered = [
+    ['rngState +1', (c) => { c.rngState = (c.rngState + 1) >>> 0; }],
+    ['rngState seed로 리셋', (c) => { c.rngState = c.seed; }],
+    ['seed +1', (c) => { c.seed += 1; }],
+    ['누적 골드 +1', (c) => { c.lifetimeTotals.gold += 1; }],
+    ['누적 골드 -1', (c) => { c.lifetimeTotals.gold -= 1; }],
+    ['누적 골드 상한 근처로 위조', (c) => { c.lifetimeTotals.gold = MAX_TOTAL - 1; }],
+    ['누적 철 +1', (c) => { c.lifetimeTotals.iron += 1; }],
+    ['누적 가죽 +1', (c) => { c.lifetimeTotals.leather += 1; }],
+    ['window 골드 +1', (c) => { c.windowTotals.gold += 1; }],
+    ['window 철 +1', (c) => { c.windowTotals.iron += 1; }],
+    ['windowKills 변조', (c) => { c.windowKills += 1; }],
+    ['killOrder 순서 교체', (c) => { [c.killOrder[0], c.killOrder[2]] = [c.killOrder[2], c.killOrder[0]]; }],
+    ['killOrder 중복', (c) => { c.killOrder[1] = c.killOrder[0]; }],
+    ['killOrder 누락', (c) => { c.killOrder.pop(); }],
+    ['seen 몬스터 교체', (c) => { c.seenKillIds[c.killOrder[0]] = 'enemy_scout_captain_small'; }],
+    ['totalKills 변조', (c) => { c.totalKills += 1; }],
+  ];
+  for (const [label, mutate] of tampered) {
+    const copy = cloneState();
+    mutate(copy);
+    const r = rollMonsterLoot({ monsterId: 'wild_dog', killId: 'tamper-next' }, copy);
+    check(`변조 거부 ${label}`, !r.ok && r.state === null && r.reason === 'invalid_state'
+      && r.loot.gold === 0);
+    const dupTry = rollMonsterLoot({ monsterId: seq[0], killId: 'battle:1' }, copy);
+    check(`변조 상태 duplicate 조회도 거부 ${label}`, !dupTry.ok && dupTry.state === null);
+  }
+  // JSON 라운드트립 후에도 재생 대조 통과
+  const restored = cloneState();
+  check('JSON 라운드트립 상태 유효', rollMonsterLoot(
+    { monsterId: 'wild_dog', killId: 'battle:26' }, restored).ok);
+}
+// 공통 eventKey 규격 (#741 eventId 와 동일)
+check('eventKey 규격 상수', EVENT_KEY_MAX_LENGTH === 80
+  && isValidEventKey('battle:1') && isValidEventKey('a'.repeat(80))
+  && !isValidEventKey('a'.repeat(81)) && !isValidEventKey('-battle')
+  && !isValidEventKey('_battle') && !isValidEventKey('bad key')
+  && !isValidEventKey('') && !isValidEventKey('__proto__') && !isValidEventKey(42));
+check('killId battle:1 / 80자 수락', rollMonsterLoot(
+  { monsterId: 'wild_dog', killId: 'battle:1' }, createLootState(1)).ok
+  && rollMonsterLoot({ monsterId: 'wild_dog', killId: 'k'.repeat(80) },
+    createLootState(1)).ok);
+check('killId 81자/선행기호 거부', !rollMonsterLoot(
+  { monsterId: 'wild_dog', killId: 'k'.repeat(81) }, createLootState(1)).ok
+  && !rollMonsterLoot({ monsterId: 'wild_dog', killId: '-k1' }, createLootState(1)).ok);
 
-// seenKillIds 경계: 49999 -> 50000 커밋 가능, 50000 에서 신규 차단/duplicate 가능
+// seenKillIds 경계: 재생 대조를 통과하는 legit 49999 상태 구성
+// (QA 쪽에서 mulberry32+테이블을 독립 재생해 기대 누적을 계산한다)
+function replayExpected(seed, monsterIds) {
+  let rng = seed >>> 0;
+  const next = () => {
+    const t = (rng + 0x6d2b79f5) >>> 0;
+    rng = t;
+    let r = t;
+    r = Math.imul(r ^ (r >>> 15), r | 1);
+    r ^= r + Math.imul(r ^ (r >>> 7), r | 61);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+  const windowTotals = { iron: 0, leather: 0, gold: 0 };
+  const lifetimeTotals = { iron: 0, leather: 0, gold: 0 };
+  let windowKills = 0;
+  for (const monsterId of monsterIds) {
+    const def = MONSTER_DEFS.find((d) => d.id === monsterId);
+    let gold = def.gold[0] + Math.floor(next() * (def.gold[1] - def.gold[0] + 1));
+    const mats = { iron: 0, leather: 0 };
+    for (const drop of def.drops) {
+      const chance = next();
+      const qty = drop.qty[0] + Math.floor(next() * (drop.qty[1] - drop.qty[0] + 1));
+      if (chance < drop.chance && (drop.id === 'iron' || drop.id === 'leather')) {
+        mats[drop.id] += qty;
+      }
+    }
+    windowTotals.iron += mats.iron;
+    windowTotals.leather += mats.leather;
+    windowTotals.gold += gold;
+    windowKills += 1;
+    if (windowKills >= 20) {
+      mats.iron += Math.max(0, 8 - windowTotals.iron);
+      mats.leather += Math.max(0, 4 - windowTotals.leather);
+      gold += Math.max(0, 150 - windowTotals.gold);
+      windowTotals.iron = 0; windowTotals.leather = 0; windowTotals.gold = 0;
+      windowKills = 0;
+    }
+    lifetimeTotals.iron += mats.iron;
+    lifetimeTotals.leather += mats.leather;
+    lifetimeTotals.gold += gold;
+  }
+  return { rngState: rng, windowKills, windowTotals, lifetimeTotals };
+}
+const almostIds = Array.from({ length: MAX_SEEN - 1 }, () => 'ash_slime');
+const almostExpected = replayExpected(9, almostIds);
 const almostFull = {
-  ...createLootState(9), totalKills: MAX_SEEN - 1, windowKills: (MAX_SEEN - 1) % 20,
+  ...createLootState(9), totalKills: MAX_SEEN - 1,
+  windowKills: almostExpected.windowKills,
+  rngState: almostExpected.rngState,
   seenKillIds: seenOf(MAX_SEEN - 1),
-  windowTotals: { iron: 0, leather: 0, gold: 38 },
-  lifetimeTotals: { iron: 19992, leather: 9996, gold: 374888 },
+  killOrder: orderOf(MAX_SEEN - 1),
+  windowTotals: almostExpected.windowTotals,
+  lifetimeTotals: almostExpected.lifetimeTotals,
 };
 const fillLast = rollMonsterLoot({ monsterId: 'ash_slime', killId: 'cap-last' }, almostFull);
-check('seen 49999->50000 커밋 가능', fillLast.ok
+check('seen 49999->50000 커밋 가능(재생 대조 통과)', fillLast.ok
   && fillLast.state.totalKills === MAX_SEEN
-  && Object.keys(fillLast.state.seenKillIds).length === MAX_SEEN);
+  && Object.keys(fillLast.state.seenKillIds).length === MAX_SEEN
+  && fillLast.state.killOrder.length === MAX_SEEN);
 const fullNew = rollMonsterLoot({ monsterId: 'ash_slime', killId: 'cap-new' }, fillLast.state);
 const fullDup = rollMonsterLoot({ monsterId: 'ash_slime', killId: 's-0' }, fillLast.state);
 check('seen 50000 신규 cap 차단/duplicate 조회 가능', !fullNew.ok
@@ -408,7 +499,7 @@ check('seen 50000 신규 cap 차단/duplicate 조회 가능', !fullNew.ok
   && fullDup.ok && fullDup.duplicate);
 const overSeen = {
   ...fillLast.state, totalKills: MAX_SEEN + 1, windowKills: (MAX_SEEN + 1) % 20,
-  seenKillIds: seenOf(MAX_SEEN + 1),
+  seenKillIds: seenOf(MAX_SEEN + 1), killOrder: orderOf(MAX_SEEN + 1),
 };
 check('seen 50001 저장 무효',
   rollMonsterLoot({ monsterId: 'ash_slime', killId: 'cap-over' }, overSeen).state === null);

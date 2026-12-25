@@ -23,20 +23,31 @@
 // - descriptor snapshot: input/state/totals/seenKillIds 는 own data descriptor
 //   만 읽는다. accessor(getter) descriptor 가 하나라도 있으면 getter 를 단
 //   한 번도 호출하지 않고 무효로 닫힌다. 비열거/심볼/미지 키도 무효다.
+// - 변조 대조(replay): state v3 는 처치 순서 killOrder 를 보관한다.
+//   검증 시 seed 부터 killOrder 순서로 전 처치를 재생해 rngState,
+//   windowKills, windowTotals, lifetimeTotals(누적 골드 포함)가 정확히
+//   일치하는지 대조한다. rngState/누적 골드 단독 변조, 순서 교체,
+//   몬스터 교체는 전부 invalid_state 로 닫힌다. (구 v2 저장은 본편
+//   미배선이라 마이그레이션 없이 무효다.)
+// - 공통 eventKey 규격: killId 는 #741 eventId 와 같은 규격이다.
+//   영숫자 시작, 영숫자·_·:·- 허용, 최대 80자 (예: 'battle:1').
+// - 반환 동결: state/loot/pity 등 모든 반환값은 deep-frozen 이다.
 // - 상한 커밋전 검사: 골드/철/가죽 lifetime·window 누적, totalKills,
 //   seenKillIds 크기가 상한을 넘는 처치는 커밋 전에 cap_exceeded 로 닫힌다
 //   (루트 지급 0, state 불변). 상한을 넘긴 state 를 만들어 다음 호출에서
 //   무효화되는 일은 없다. seenKillIds 상한(50000)에 닿으면 새 처치는
 //   닫히고 duplicate 조회만 가능하다 — 배선 시 그 전에 epoch/보관 정책 필요.
 
-const KILL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_:\-]{0,79}$/;
+export const EVENT_KEY_MAX_LENGTH = 80;
+const EVENT_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9_:\-]{0,79}$/;
+export function isValidEventKey(value) {
+  return typeof value === 'string' && EVENT_KEY_RE.test(value)
+    && value !== '__proto__' && value !== 'constructor' && value !== 'prototype';
+}
 const DANGEROUS = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_SEEN_KILLS = 50000;
 const MAX_TOTAL = 1000000000;
-const STATE_VERSION = 2;
-// 처치 1회 기본 루트 상/하한 (windowTotals 도달 가능 범위 검사용)
-const PER_KILL_MAX = { iron: 3, leather: 2, gold: 60 };
-const PER_KILL_MIN_GOLD = 2;
+const STATE_VERSION = 3;
 
 function deepFreeze(value) {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -96,7 +107,7 @@ const MONSTER_BY_ID = new Map(MONSTER_DEFS.map((d) => [d.id, d]));
 
 export const BLOCK_META = deepFreeze({
   id: 'act1_monster_loot_table_v1',
-  version: '2.0.0',
+  version: '2.1.0',
   kind: 'pure-logic',
   deterministic: true,
   failClosed: true,
@@ -107,10 +118,12 @@ export const BLOCK_META = deepFreeze({
   pity: { windowKills: PITY.windowKills, minimums: { ...PITY.minimums } },
   stateVersion: STATE_VERSION,
   caps: { maxTotal: MAX_TOTAL, maxSeenKills: MAX_SEEN_KILLS },
+  eventKey: 'alnum_start_[A-Za-z0-9_:-]_max80',
+  reconciliation: 'seed_killOrder_replay_rngState_window_lifetime_exact',
 });
 
 export function listMonsterIds() {
-  return MONSTER_DEFS.map((d) => d.id);
+  return deepFreeze(MONSTER_DEFS.map((d) => d.id));
 }
 
 export function getMonsterDef(monsterId) {
@@ -129,7 +142,7 @@ export function expectedLoot(monsterId) {
     for (const drop of def.drops) {
       materials[drop.id] = drop.chance * ((drop.qty[0] + drop.qty[1]) / 2);
     }
-    return { monsterId: def.id, gold: (def.gold[0] + def.gold[1]) / 2, materials };
+    return deepFreeze({ monsterId: def.id, gold: (def.gold[0] + def.gold[1]) / 2, materials });
   } catch { return null; }
 }
 
@@ -234,6 +247,33 @@ function snapshotObject(raw, allowedKeys = null, requiredKeys = null) {
   return out;
 }
 
+// 배열도 descriptor snapshot: accessor/홀/비열거/심볼/추가 키는 getter
+// 호출 없이 null.
+function snapshotArray(raw, maxLen) {
+  try {
+    if (!Array.isArray(raw) || Object.getPrototypeOf(raw) !== Array.prototype) return null;
+    if (Object.getOwnPropertySymbols(raw).length > 0) return null;
+    const descriptors = Object.getOwnPropertyDescriptors(raw);
+    const lenDesc = descriptors.length;
+    if (!lenDesc || !('value' in lenDesc)) return null;
+    const len = lenDesc.value;
+    if (!Number.isInteger(len) || len < 0 || len > maxLen) return null;
+    const out = [];
+    for (const key of Object.keys(descriptors)) {
+      if (key === 'length') continue;
+      if (!/^(0|[1-9][0-9]*)$/.test(key) || Number(key) >= len) return null;
+      const desc = descriptors[key];
+      if (!desc.enumerable || !('value' in desc)) return null;
+      out[Number(key)] = desc.value;
+    }
+    if (out.length !== len) return null;
+    for (let i = 0; i < len; i += 1) {
+      if (!Object.prototype.hasOwnProperty.call(out, i)) return null;
+    }
+    return out;
+  } catch { return null; }
+}
+
 // ---------- 상태 ----------
 
 function freshState(seedUint) {
@@ -246,6 +286,7 @@ function freshState(seedUint) {
     windowTotals: { iron: 0, leather: 0, gold: 0 },
     lifetimeTotals: { iron: 0, leather: 0, gold: 0 },
     seenKillIds: {},
+    killOrder: [],
   };
 }
 
@@ -254,7 +295,7 @@ export function createLootState(seed = 1) {
   try {
     const seedUint = normalizeSeed(seed);
     if (seedUint === null) return null;
-    return freshState(seedUint);
+    return deepFreeze(freshState(seedUint));
   } catch { return null; }
 }
 
@@ -278,7 +319,7 @@ function sanitizeTotals(raw) {
 
 const STATE_KEYS = new Set([
   'version', 'seed', 'rngState', 'totalKills', 'windowKills',
-  'windowTotals', 'lifetimeTotals', 'seenKillIds',
+  'windowTotals', 'lifetimeTotals', 'seenKillIds', 'killOrder',
 ]);
 
 // 외부 state 를 검증해 새 객체로 복사한다. 이상하면 null (fail-closed).
@@ -304,24 +345,63 @@ function sanitizeState(raw) {
   if (seenKeys.length > MAX_SEEN_KILLS) return null;
   const seenKillIds = {};
   for (const key of seenKeys) {
-    if (DANGEROUS.has(key) || !KILL_ID_RE.test(key)) return null;
+    if (!isValidEventKey(key)) return null;
     const monsterId = seenSnap[key];
     if (typeof monsterId !== 'string' || !MONSTER_BY_ID.has(monsterId)) return null;
     seenKillIds[key] = monsterId;
   }
 
-  // 도달 가능성 불변식: 이 모듈이 만든 state 만 통과한다.
-  if (seenKeys.length !== snap.totalKills) return null;
-  if (snap.windowKills !== snap.totalKills % PITY.windowKills) return null;
-  const wk = snap.windowKills;
-  if (windowTotals.iron > PER_KILL_MAX.iron * wk
-    || windowTotals.leather > PER_KILL_MAX.leather * wk
-    || windowTotals.gold > PER_KILL_MAX.gold * wk
-    || windowTotals.gold < PER_KILL_MIN_GOLD * wk) return null;
-  const blocks = Math.floor(snap.totalKills / PITY.windowKills);
-  if (lifetimeTotals.iron < PITY.minimums.iron * blocks + windowTotals.iron
-    || lifetimeTotals.leather < PITY.minimums.leather * blocks + windowTotals.leather
-    || lifetimeTotals.gold < PITY.minimums.gold * blocks + windowTotals.gold) return null;
+  // killOrder: seenKillIds 와 정확히 같은 집합을 처치 순서로 보관한다.
+  const killOrder = snapshotArray(snap.killOrder, MAX_SEEN_KILLS);
+  if (!killOrder) return null;
+  if (seenKeys.length !== snap.totalKills || killOrder.length !== snap.totalKills) return null;
+  const orderedSeen = new Set();
+  for (const killId of killOrder) {
+    if (!isValidEventKey(killId) || orderedSeen.has(killId)
+      || !Object.prototype.hasOwnProperty.call(seenKillIds, killId)) return null;
+    orderedSeen.add(killId);
+  }
+
+  // 변조 대조: seed 부터 전 처치를 재생해 rngState/window/lifetime
+  // 누적이 정확히 일치해야 한다. 범위 안의 +1 변조도 여기서 걸린다.
+  let rngState = snap.seed;
+  let replayWindowKills = 0;
+  const replayWindow = { iron: 0, leather: 0, gold: 0 };
+  const replayLifetime = { iron: 0, leather: 0, gold: 0 };
+  for (const killId of killOrder) {
+    const def = MONSTER_BY_ID.get(seenKillIds[killId]);
+    const rolled = rollBaseLoot(def, rngState);
+    rngState = rolled.rngState;
+    const loot = {
+      gold: rolled.gold,
+      materials: rolled.materials.map((m) => ({ id: m.id, qty: m.qty })),
+    };
+    replayWindow.iron += materialQty(loot.materials, 'iron');
+    replayWindow.leather += materialQty(loot.materials, 'leather');
+    replayWindow.gold += loot.gold;
+    replayWindowKills += 1;
+    if (replayWindowKills >= PITY.windowKills) {
+      addMaterial(loot.materials, 'iron',
+        Math.max(0, PITY.minimums.iron - replayWindow.iron));
+      addMaterial(loot.materials, 'leather',
+        Math.max(0, PITY.minimums.leather - replayWindow.leather));
+      loot.gold += Math.max(0, PITY.minimums.gold - replayWindow.gold);
+      replayWindow.iron = 0;
+      replayWindow.leather = 0;
+      replayWindow.gold = 0;
+      replayWindowKills = 0;
+    }
+    replayLifetime.iron += materialQty(loot.materials, 'iron');
+    replayLifetime.leather += materialQty(loot.materials, 'leather');
+    replayLifetime.gold += loot.gold;
+  }
+  if (rngState !== snap.rngState || replayWindowKills !== snap.windowKills
+    || replayWindow.iron !== windowTotals.iron
+    || replayWindow.leather !== windowTotals.leather
+    || replayWindow.gold !== windowTotals.gold
+    || replayLifetime.iron !== lifetimeTotals.iron
+    || replayLifetime.leather !== lifetimeTotals.leather
+    || replayLifetime.gold !== lifetimeTotals.gold) return null;
 
   return {
     version: STATE_VERSION,
@@ -332,6 +412,7 @@ function sanitizeState(raw) {
     windowTotals,
     lifetimeTotals,
     seenKillIds,
+    killOrder: [...killOrder],
   };
 }
 
@@ -341,8 +422,7 @@ function normalizeInput(raw) {
   const snap = snapshotObject(raw, INPUT_KEYS, INPUT_KEYS);
   if (!snap) return null;
   if (typeof snap.monsterId !== 'string' || !MONSTER_BY_ID.has(snap.monsterId)) return null;
-  if (typeof snap.killId !== 'string' || !KILL_ID_RE.test(snap.killId)
-    || DANGEROUS.has(snap.killId)) return null;
+  if (!isValidEventKey(snap.killId)) return null;
   return { monsterId: snap.monsterId, killId: snap.killId };
 }
 
@@ -364,7 +444,7 @@ const ROLL_KEYS = new Set(['monsterId', 'seed', 'rollIndex']);
 
 // 상태 없는 단발 굴림 (pity 미적용, 미리보기/밸런스 시뮬용).
 // input: { monsterId, seed, rollIndex } — 같은 입력이면 항상 같은 결과.
-export function rollLoot(input) {
+function rollLootInner(input) {
   try {
     const snap = snapshotObject(input, ROLL_KEYS, new Set(['monsterId']));
     if (!snap) return { ok: false, loot: emptyLoot(), reason: 'invalid_input' };
@@ -392,11 +472,15 @@ export function rollLoot(input) {
   }
 }
 
+export function rollLoot(input) {
+  return deepFreeze(rollLootInner(input));
+}
+
 // 처치 1회 루트 (pity 적용). input: { monsterId, killId }
 // 반환 state 를 호출자가 저장해야 pity 블록/멱등/RNG 연속성이 유지된다.
 // state 가 무효면 state:null (fresh 대체 없음). 상한 초과 처치는 커밋 전에
 // cap_exceeded 로 닫히고 state 는 불변 복사본이다.
-export function rollMonsterLoot(input, state) {
+function rollMonsterLootInner(input, state) {
   let clean = null;
   let phase = 'invalid_input';
   try {
@@ -498,6 +582,7 @@ export function rollMonsterLoot(input, state) {
         : windowTotals,
       lifetimeTotals,
       seenKillIds: { ...clean.seenKillIds, [norm.killId]: norm.monsterId },
+      killOrder: [...clean.killOrder, norm.killId],
     };
 
     return {
@@ -512,4 +597,8 @@ export function rollMonsterLoot(input, state) {
       baseLoot: emptyLoot(), pity: null, state: clean, reason: phase,
     };
   }
+}
+
+export function rollMonsterLoot(input, state) {
+  return deepFreeze(rollMonsterLootInner(input, state));
 }
