@@ -20,6 +20,7 @@ import {
   createClothChainFallbackV49, createSkinnedClothMeshFallbackV49,
   createWeaponEnchantFallbackV49, createEnchantTrailV49,
 } from './ual_cloth_enchant_v49.js';
+import { createHeroStylerV93, modelClassOfV93, HERO_STYLE_V93_VERSION } from './hero_style_v93.js';
 
 export const MODULE_ID = 'ual_hero_v49';
 export const MODULE_VERSION = '49.1.0';   // ?v=91b: 왼 장갑 교체/단독 해제 시 방패 재피팅 + rollback
@@ -29,12 +30,14 @@ export const UAL_HERO_SLOTS = Object.freeze([
   'greaveL', 'greaveR', 'cape', 'weaponR', 'offhandL',
   'legendShoulderL', 'legendShoulderR', 'legendHelm', 'legendChest',
 ]);
-export const UAL_HERO_CLASSES = Object.freeze(['warrior', 'archer', 'mage']);
+/* ?v=93 — 'assassin' 스타일 클래스 추가(archer 모델/블록을 빌려 팔레트·헤어·림으로 구분 · 신규 메시 0) */
+export const UAL_HERO_CLASSES = Object.freeze(['warrior', 'archer', 'mage', 'assassin']);
+export const HERO_STYLE_VERSION = HERO_STYLE_V93_VERSION;
 export const UAL_HERO_GRADES = Object.freeze(['common', 'legendary']);
 export const WEAPON_ENCHANT_TYPE = Object.freeze({ warrior: 'fire', archer: 'lightning', mage: 'holy' });
 
 /* 망토 색/재질 키 · 인챈트 씨드 */
-const CAPE_MAT = { warrior: 'clothCrimson', archer: 'clothGreen', mage: 'clothIndigo' };
+const CAPE_MAT = { warrior: 'clothCrimson', archer: 'clothGreen', mage: 'clothIndigo', assassin: 'clothGreen' };
 const HEAD_HIDE_BONE = Object.freeze({ 'DEF-head': true, 'DEF-neck': true });
 
 /* ── v48 measureSkinned 와 동일한 바인드 포즈 실측(구름·본 좌표) ── */
@@ -125,16 +128,20 @@ export function collapseMannequinHeadV49(THREE, mesh, bones) {
 export function createUALHeroV49(THREE, lib, clips, kit, opts) {
   const o = opts || {};
   const cls = o.cls;
-  if (!UAL_HERO_CLASSES.includes(cls)) throw new Error('createUALHeroV49: cls must be warrior/archer/mage (got ' + cls + ')');
+  if (!UAL_HERO_CLASSES.includes(cls)) throw new Error('createUALHeroV49: cls must be warrior/archer/mage/assassin (got ' + cls + ')');
   if (!kit || !kit.mats) throw new Error('createUALHeroV49: asset kit required');
+  /* ?v=93 — 직업 스타일(팔레트·PBR 재질·헤어·프레넬 림). 모델/블록 레지스트리 키는 modelCls(assassin→archer). */
+  const modelCls = modelClassOfV93(cls);
+  const styler = o.styler || createHeroStylerV93(THREE, kit, cls);
+  const styleMats = styler.mats;
   const G = createGeomKit(THREE);
   if (!kit.__gearRegistry) kit.__gearRegistry = registerGear({ THREE, G, mats: kit.mats, kit });
   const registry = kit.__gearRegistry;
   const v49 = o.v49 || {};
 
   if (!kit.__v49CapeTex) kit.__v49CapeTex = {};
-  const headMats = o.headMats || createHeadMaterialsV49(THREE, kit, cls, o);
-  const legendMats = createLegendMaterialsV49(THREE, kit, cls);
+  const headMats = o.headMats || createHeadMaterialsV49(THREE, kit, modelCls, Object.assign({}, o, { styleCls: cls }));
+  const legendMats = createLegendMaterialsV49(THREE, kit, modelCls);
 
   const root = new THREE.Group();
   root.name = 'UALHeroV49_' + cls;
@@ -149,8 +156,9 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
   const skinned = skinnedMeshes[0];
   const originalMaterials = skinnedMeshes.map((m) => (Array.isArray(m.material) ? m.material.slice() : m.material));
   for (const m of skinnedMeshes) {
-    m.material = kit.mats.body;
+    m.material = styleMats.body || kit.mats.body;
     m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;
+    try { styler.rim.patch(m.material); } catch (e) { /* noop */ }
   }
 
   // 본 이름 맵 · 바인드 행렬 스냅샷
@@ -192,7 +200,7 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
   if (Array.isArray(clips)) for (const c of clips) if (c && c.name) clipMap.set(c.name, c);
   const mixer = new THREE.AnimationMixer(actor.root);
   let currentAction = null, currentClip = null;
-  const seed = o.seed === undefined ? ({ warrior: 11, archer: 23, mage: 37 }[cls]) : o.seed;
+  const seed = o.seed === undefined ? ({ warrior: 11, archer: 23, mage: 37, assassin: 29 }[cls]) : o.seed;
   const rndFn = G.rng(seed);
   const rnd = { next: rndFn, jitter: (a, b) => a + rndFn() * (b - a) };
 
@@ -203,8 +211,8 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
   let grade = o.grade === 'legendary' ? 'legendary' : 'common';
   let disposed = false;
 
-  // 두상·헤어·전설 블록 ctx
-  const baseCtx = { THREE, G, mats: kit.mats, kit, meta: kit.metas[cls], anchors, cls, rnd, headMats, legendMats };
+  // 두상·헤어·전설 블록 ctx — ?v=93: 스타일 재질/헤어를 주입한다(블록 레지스트리·메타는 modelCls)
+  const baseCtx = { THREE, G, mats: styleMats, kit, meta: kit.metas[modelCls], anchors, cls: modelCls, styleCls: cls, hairMats: styler.hairMats, rnd, headMats, legendMats };
   const headShape = createHeadShape(baseCtx);
 
   function countGeos(group) { let n = 0, m = 0; group.traverse((x) => { if (x.isMesh) { n++; m += x.geometry ? 1 : 0; } }); return { meshes: n, geos: m }; }
@@ -264,11 +272,11 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
    *  ?v=91b: 새 방패/장갑을 먼저 준비·검증한 뒤 교체하고, 실패하면 이전 슬롯 상태를 그대로 둔다(rollback).
    *  gloveIdOverride 는 장갑 교체 시 '새 장갑 id' 로 방패 피팅을 준비하는 데 쓴다. */
   function buildRegistryBlock(slot, blockId, gloveIdOverride) {
-    const slotReg = registry[cls] && registry[cls][slot];
-    if (!slotReg) throw new Error('attachBlock: no registry for ' + cls + '/' + slot);
+    const slotReg = registry[modelCls] && registry[modelCls][slot];
+    if (!slotReg) throw new Error('attachBlock: no registry for ' + modelCls + '/' + slot);
     const entry = slotReg[blockId] || Object.values(slotReg).find((e) => e.blockId === blockId);
     if (!entry) throw new Error('attachBlock: unknown block "' + blockId + '" for ' + cls + '/' + slot + ' (have: ' + Object.keys(slotReg).join(', ') + ')');
-    const ctx = { ...baseCtx, meta: kit.metas[cls] };
+    const ctx = { ...baseCtx, meta: kit.metas[modelCls] };
     // ?v=91 장갑 두께별 방패 fit — 방패 빌더에 현재 왼 장갑 id('v83_glovesL_<glovesId>')를 넘긴다
     if (slot === 'offhandL') ctx.gloveId = gloveIdOverride !== undefined ? gloveIdOverride : currentGloveId();
     const parts = entry.build(ctx);
@@ -323,6 +331,10 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
 
   function attachParts(slot, blockId, parts, cleanup) {
     const attached = [];
+    /* ?v=93 — 붙는 파츠 메시의 재질을 직업 스타일 클론으로 교체 + 프레넬 림 패치(새 메시·드로우콜 0) */
+    for (const part of parts) {
+      try { styler.applyToGroup(part.group); } catch (e) { /* noop */ }
+    }
     try {
       for (const part of parts) {
         const bone = boneMap[part.bone];
@@ -516,10 +528,11 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
       parent: root, across: 10, widthTop: 0.32, widthBottom: 0.58, bulge: 0.055,
       transparent: false, side: 'double', material: clothMat, name: cls + '_cape_v49_mesh',
     });
+    try { styler.rim.patch(clothMat); } catch (e) { /* noop */ }
     return { anchor, chain, mesh: mesh.mesh || mesh, meshHandle: mesh, material: clothMat, ownsMaterial: true, clothMatKey: grade };
   }
   function makeCapeMaterial(THREE, g) {
-    const base = kit.mats[CAPE_MAT[cls]];
+    const base = styleMats[CAPE_MAT[cls]] || kit.mats[CAPE_MAT[cls]];
     const mat = base.clone();
     mat.side = THREE.DoubleSide; mat.shadowSide = THREE.DoubleSide;
     mat.name = 'ual_v49_cape_' + cls + '_' + g;
@@ -611,8 +624,8 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
   function setGrade(g) {
     grade = g === 'legendary' ? 'legendary' : 'common';
     const ids = {
-      legendShoulderL: cls + '_legend_pauldron_L', legendShoulderR: cls + '_legend_pauldron_R',
-      legendHelm: cls + '_legend_helm_ornament', legendChest: cls + '_legend_chest_sigil',
+      legendShoulderL: modelCls + '_legend_pauldron_L', legendShoulderR: modelCls + '_legend_pauldron_R',
+      legendHelm: modelCls + '_legend_helm_ornament', legendChest: modelCls + '_legend_chest_sigil',
     };
     for (const slot of ['legendShoulderL', 'legendShoulderR', 'legendHelm', 'legendChest']) {
       if (grade === 'legendary') attachBlock(slot, ids[slot]); else if (blocks[slot]) detachBlock(slot);
@@ -670,7 +683,8 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
   }
 
   const hero = {
-    cls, root, actor, skinned, skinnedMeshes, bones: boneMap, anchors, kit, headMats, legendMats, headShape,
+    cls, modelCls, root, actor, skinned, skinnedMeshes, bones: boneMap, anchors, kit, headMats, legendMats, headShape, styler, styleState: () => styler.state(),
+    get styleRim() { return styler.rim; },
     get showHelm() { return showHelm; },
     get headMode() { return headMode; },
     get grade() { return grade; },
@@ -679,7 +693,7 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
     get enchant() { return enchant; },
     get trail() { return trail; },
     headSwap,
-    listBlocks(slot) { return slot ? Object.keys(registry[cls][slot] || {}) : registry[cls]; },
+    listBlocks(slot) { return slot ? Object.keys(registry[modelCls][slot] || {}) : registry[modelCls]; },
     blockLabel(slot) { return blocks[slot] ? blocks[slot].blockId : null; },
     attachBlock, detachBlock,
     setEquipBlock: attachBlock,
@@ -707,6 +721,7 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
       if (disposed) return hero.stats();
       disposed = true;
       for (const s of UAL_HERO_SLOTS.slice()) { if (blocks[s]) detachBlock(s); }
+      try { styler.dispose(); } catch (e) { /* noop */ }
       if (enchant) { try { enchant.dispose(); } catch (e) { /* noop */ } enchant = null; }
       if (trail) { try { trail.dispose(); } catch (e) { /* noop */ } trail = null; }
       try { mixer.stopAllAction(); mixer.uncacheRoot(actor.root); } catch (e) { /* noop */ }
@@ -722,7 +737,7 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
   };
 
   // 기본 장착
-  const eq = Object.assign({}, DEFAULT_EQUIP[cls]);
+  const eq = Object.assign({}, DEFAULT_EQUIP[modelCls]);
   if (o.autoEquip !== false) {
     const equipList = o.equip || ['face', 'hair', 'helm', 'chest', 'shoulderL', 'shoulderR', 'gauntletL', 'gauntletR', 'belt', 'greaveL', 'greaveR', 'cape', 'weaponR', 'offhandL'];
     for (const slot of equipList) {
@@ -741,7 +756,7 @@ export function createUALHeroV49(THREE, lib, clips, kit, opts) {
 export function createLegendCapeTextureV49(THREE, cls) {
   const N = 96;
   const data = new Uint8Array(N * N * 4);
-  const base = { warrior: [112, 18, 22], archer: [32, 62, 38], mage: [26, 28, 72] }[cls] || [108, 20, 20];
+  const base = { warrior: [112, 18, 22], archer: [32, 62, 38], mage: [26, 28, 72], assassin: [34, 42, 60] }[cls] || [108, 20, 20];
   const gold = [206, 162, 70];
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {

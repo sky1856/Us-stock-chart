@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>다크 솔트 ?v=93 — 4직업 젊은 스타일 팔레트·PBR·프레넬 림 프리뷰 (QA)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #07070a; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #labels { position: absolute; inset: 0; pointer-events: none; display: flex; font-family: "Noto Sans KR", system-ui, sans-serif; }
+  #labels div { flex: 1; text-align: center; padding-top: 22px; color: #f4e3bd; font-size: 18px; font-weight: 800; letter-spacing: .04em; text-shadow: 0 2px 8px #000; }
+  #labels small { display: block; font-size: 11.5px; font-weight: 500; color: #cbbd9f; margin-top: 3px; }
+  #status { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); color: #ffd98a; font-size: 16px; font-family: system-ui, sans-serif; }
+  #err { position: absolute; left: 12px; bottom: 12px; right: 12px; color: #ffd6d6; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; display: none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "../vendor/three/three.module.min.js", "three/addons/": "../vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="labels"></div>
+<div id="status">로딩 중…</div>
+<div id="err"></div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { createGLBAssetLibrary } from '../src/dungeon/darkchoco_glb_loader_v48.js';
+import { createUALAssetKit } from '../src/dungeon/ual_pbr_face_hair_v48.js';
+import { createGeomKit } from '../src/dungeon/ual_pbr_geometry_v48.js';
+import { createUALHeroV49 } from '../src/dungeon/ual_hero_v49.js';
+import { DEFAULT_EQUIP } from '../src/dungeon/ual_pbr_gear_v48.js';
+import { HERO_STYLES_V93 } from '../src/dungeon/hero_style_v93.js';
+
+const ORDER = ['warrior', 'mage', 'assassin', 'archer'];
+const P = window.__PREVIEW = { ready: false, error: null, heroes: {}, styles: {} };
+P._debug = {};
+
+(async () => {
+  try {
+    const canvas = document.getElementById('view');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(1);
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.2;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    P._debug.renderer = renderer;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b0c10);
+    scene.fog = new THREE.FogExp2(0x0b0c10, 0.028);
+
+    const camera = new THREE.PerspectiveCamera(30, window.innerWidth / window.innerHeight, 0.1, 80);
+    camera.position.set(0, 1.35, 7.4);
+    camera.lookAt(0, 1.02, 0);
+
+    scene.add(new THREE.HemisphereLight(0xbcd2ff, 0x3a2a18, 1.0));
+    const key = new THREE.DirectionalLight(0xfff1dc, 3.2); key.position.set(-3.4, 5.2, 4.6); key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048); key.shadow.camera.left = -6; key.shadow.camera.right = 6; key.shadow.camera.top = 4; key.shadow.camera.bottom = -1;
+    key.shadow.camera.near = 0.5; key.shadow.camera.far = 22; key.shadow.bias = -0.0006; key.shadow.normalBias = 0.02;
+    scene.add(key); scene.add(key.target); key.target.position.set(0, 1.0, 0);
+    const fill = new THREE.DirectionalLight(0x9db6e8, 0.85); fill.position.set(4.2, 2.2, 3.2); scene.add(fill);
+    const rim = new THREE.DirectionalLight(0xffb066, 1.25); rim.position.set(0.4, 3.0, -4.2); scene.add(rim);
+
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(9, 48), new THREE.MeshStandardMaterial({ color: 0x14130f, roughness: 0.86, metalness: 0.0 }));
+    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+    const base = new URL('../assets/models/ual-pbr/', import.meta.url).href;
+    const cc0Base = new URL('../assets/models/cc0/', import.meta.url).href;
+    const kit = await createUALAssetKit(THREE, base);
+    const lib = createGLBAssetLibrary(THREE, GLTFLoader, SkeletonUtils, { baseUrl: cc0Base });
+    await lib.preload(['ual_standard']);
+    const gltf = await new Promise((res, rej) => new GLTFLoader().load(cc0Base + 'ual_standard.glb', res, undefined, rej));
+    const clips = gltf.animations || [];
+
+    const labels = document.getElementById('labels');
+    ORDER.forEach((cls, i) => {
+      const hero = createUALHeroV49(THREE, lib, clips, kit, { cls, headMode: 'separate', grade: 'common', showHelm: false, autoEquip: true });
+      const x = (i - 1.5) * 1.9;
+      hero.root.position.set(x, 0.006, 0);
+      hero.root.rotation.y = 0.26 * (1.5 - i) * 0.6;
+      scene.add(hero.root);
+      hero.setPose('Idle_Loop', 0.30 + i * 0.05);
+      hero.update(0.016);
+      P.heroes[cls] = hero;
+      P.styles[cls] = hero.styleState();
+      const d = document.createElement('div');
+      d.innerHTML = HERO_STYLES_V93[cls].ko + '<small>' + HERO_STYLES_V93[cls].tag + '</small>';
+      labels.appendChild(d);
+    });
+    P.heroes.archer.root.visible = true;
+
+    let frames = 0;
+    P.sample = () => {
+      const out = {};
+      for (const cls of ORDER) {
+        const h = P.heroes[cls]; const list = {};
+        h.root.traverse((n) => {
+          if (!n.isMesh) return; const ms = Array.isArray(n.material) ? n.material : [n.material];
+          for (const m of ms) {
+            const k = m.name || ('noname:' + (m.color ? m.color.getHexString() : ''));
+            list[k] = { color: m.color ? [m.color.r, m.color.g, m.color.b].map((v) => +v.toFixed(3)) : null, rough: m.roughness, metal: m.metalness, map: m.map ? (m.map.name || 'tex') : null, emissive: m.emissive ? m.emissive.getHexString() : null };
+          }
+        });
+        out[cls] = list;
+      }
+      return out;
+    };
+    function loop() {
+      for (const cls of ORDER) { try { P.heroes[cls].update(1 / 60); } catch (e) { /* noop */ } }
+      renderer.render(scene, camera);
+      frames += 1; P.frames = frames;
+      requestAnimationFrame(loop);
+    }
+    loop();
+    document.getElementById('status').style.display = 'none';
+    P.ready = true;
+  } catch (e) {
+    P.error = String((e && e.stack) || e);
+    document.getElementById('status').style.display = 'none';
+    const err = document.getElementById('err'); err.style.display = 'block'; err.textContent = P.error;
+  }
+})();
+</script>
+</body>
+</html>

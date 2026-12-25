@@ -5,6 +5,8 @@
 // · 실사 얼굴 UV(20대 훈남·미녀 3직업)는 정면에 정투영 + 정점 변위(턱·광대·안와·콧대·입술)로 조각하고,
 //   가장자리는 피부색으로 셰이더 블렌드해 텍스처의 어두운 테두리·이음매를 없앤다.
 // · THREE 는 인자로 주입(import 없음) · Math.random 없음 · DOM 없음 · 결정론.
+// · ?v=93 — 직업별 젊은 스타일 헤어(텍스처·톤·광택)는 hero_style_v93.js 단일 기준표에서 읽는다.
+import { getStyleHairV93 } from './hero_style_v93.js';
 
 const DEG = Math.PI / 180;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -263,18 +265,21 @@ export function createHeadMaterialsV49(THREE, kit, cls, opts) {
   faceMat.customProgramCacheKey = function () { return 'ual_v49_face_skin_blend_v3'; };
   faceMat.needsUpdate = true;
   const skinMat = new THREE.MeshStandardMaterial({ color: skin.clone(), roughness: 0.60, metalness: 0.0, envMapIntensity: 0.45, side: THREE.DoubleSide, name: 'ual_v49_skin_' + cls });
-  const hairKey = { warrior: 'black', archer: 'brown', mage: 'silver' }[cls];
+  /* ?v=93 — 스타일 헤어: 전사 다크 챠콜/흙발 · 마법사 소프트 애쉬/브라운 · 암살자 딥 블랙 · 궁수 내추럴 브라운 */
+  const styleKey = (opts && opts.styleCls) || cls;
+  const hairStyle = getStyleHairV93(styleKey);
+  const hairKey = hairStyle.source;
   const hairMat = kit.hairMats[hairKey + '_solid'].clone();
-  if (hi && hi.hair) hairMat.map = hi.hair;
+  const hairMapKey = 'hair_' + hairStyle.texture;
+  if (hi && hi.hair && hairStyle.texture === hairKey) hairMat.map = hi.hair;
+  else if (kit.T && kit.T[hairMapKey]) hairMat.map = kit.T[hairMapKey];
   hairMat.alphaTest = 0; hairMat.transparent = false; hairMat.side = THREE.DoubleSide;
-  hairMat.roughness = 0.72; hairMat.metalness = 0.0; hairMat.envMapIntensity = 0.28;
-  // 마법사 플래티넘 실버는 텍스처가 밝아 하얗게 뜨지 않도록 톤 다운(결·명암 유지)
-  const tint = { warrior: [0.86, 0.84, 0.82], archer: [0.92, 0.88, 0.84], mage: [0.095, 0.105, 0.145] }[cls];
-  hairMat.color.setRGB(tint[0], tint[1], tint[2]);
-  hairMat.name = 'ual_v49_hair_' + cls;
+  hairMat.roughness = hairStyle.roughness; hairMat.metalness = hairStyle.metalness; hairMat.envMapIntensity = hairStyle.env;
+  hairMat.color.setRGB(hairStyle.tint[0], hairStyle.tint[1], hairStyle.tint[2]);
+  hairMat.name = 'ual_v49_hair_' + styleKey;
   for (const tex of [faceMat.map, faceMat.normalMap, faceMat.roughnessMap, hairMat.map]) { if (tex) tex.anisotropy = 8; }
   return {
-    cls, skinColor: skin, skinMat, faceMat, hairMat, hiRes: !!hi,
+    cls, skinColor: skin, skinMat, faceMat, hairMat, hiRes: !!hi, hairStyle,
     setSkin(v) { skin.copy(v); skinMat.color.copy(v); },
     dispose() { try { faceMat.dispose(); skinMat.dispose(); hairMat.dispose(); } catch (e) { /* noop */ } },
   };
