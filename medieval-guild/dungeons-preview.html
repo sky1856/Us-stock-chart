@@ -207,8 +207,8 @@
 <nav id="presetTabs" aria-label="카메라 시점"></nav>
 
 <div id="hint">
-  <span class="desk-only"><b>드래그</b> 회전 · <b>휠</b> 확대 · 위 탭으로 던전·시점 전환 · <b>보스 격파</b> 후 <b>마을로 복귀</b></span>
-  <span class="touch-only"><b>드래그</b> 회전 · <b>핀치</b> 확대 · 위 탭으로 던전·시점 전환</span>
+  <span class="desk-only"><b>드래그</b> 360° 회전 · <b>휠</b> 확대 · 위 탭으로 던전·시점 전환 · <b>보스 격파</b> 후 <b>마을로 복귀</b></span>
+  <span class="touch-only"><b>드래그</b> 360° 회전 · <b>두 손가락 핀치</b> 줌 · 위 탭으로 던전·시점 전환</span>
 </div>
 <div id="stateChip"><span id="dunVal">늑대 굴</span> · 보스 <b id="bossVal" class="closed">미격파</b> · 포탈 <b id="portalVal" class="closed">닫힘</b> · 복귀 <b id="retVal">0</b></div>
 
@@ -252,7 +252,7 @@ const probe = {
   ready: false, manual, quality, dungeon: startDungeon, preset: 'overview',
   bossDefeated: false, portalActive: false, returnCount: 0, lastReturn: null,
   fallback: false, errors: [], frames: 0, drawCalls: 0, triangles: 0, camera: null,
-  built: {}, stats: {}
+  occluded: [], built: {}, stats: {}
 };
 window.__DUN__ = probe;
 window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
@@ -295,7 +295,7 @@ try {
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x07090b);
 
-const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.05, 140);
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.05, 280);
 camera.name = 'DungeonPreviewCamera';
 
 /* ── 던전 씬 3종 (지연 생성 · 전환 시 표시만 토글) ── */
@@ -335,10 +335,11 @@ function ensureBuilt(id) {
   return st.inst;
 }
 
-/* ── 궤도 카메라 (프리셋 · 드래그 · 휠/핀치) ── */
-const ORBIT = { minTheta: -1.5, maxTheta: 1.6, minPhi: 0.04, maxPhi: 1.25, minDist: 1.6, maxDist: 42.0 };
+/* ── 궤도 카메라 (프리셋 · 드래그 360° 회전 · 휠/핀치 줌) ── */
+const ORBIT = { minPhi: 0.04, maxPhi: 1.32, minDist: 1.6, maxDist: 96.0 }; // v2 — theta 상하한 없음(드래그 360° 자유 회전)
 const cam = { theta: 0, phi: 0, dist: 8, fov: 50, tx: 0, ty: 1, tz: 0 };
 const goal = { theta: 0, phi: 0, dist: 8, fov: 50, tx: 0, ty: 1, tz: 0 };
+function wrapPi(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
 
 let activeInst = null;
 
@@ -373,7 +374,7 @@ function updateCamera(dt) {
   if (manual) Object.assign(cam, goal);
   else {
     const k = 1 - Math.exp(-dt * 8.5);
-    cam.theta += (goal.theta - cam.theta) * k;
+    cam.theta += wrapPi(goal.theta - cam.theta) * k; // 최단 각도 보간 → 360° 연속 회전
     cam.phi += (goal.phi - cam.phi) * k;
     cam.dist += (goal.dist - cam.dist) * k;
     cam.fov += (goal.fov - cam.fov) * k;
@@ -390,7 +391,12 @@ function updateCamera(dt) {
   camera.fov = cam.fov;
   camera.updateProjectionMatrix();
   camera.lookAt(cam.tx, cam.ty, cam.tz);
-  if (activeInst) activeInst.cullForCamera(camera.position);
+  if (activeInst) {
+    activeInst.cullForCamera(camera.position);
+    // v2 — 카메라와 시점 대상(주인공) 사이에 걸린 벽·기둥·아치·천장을 반투명 페이드(시야 가림 0%)
+    const occ = activeInst.updateOcclusionFade(camera.position, { x: cam.tx, y: cam.ty, z: cam.tz });
+    probe.occluded = occ ? occ.occluded : [];
+  }
 }
 
 /* 포인터 궤도 · 핀치 */
@@ -408,11 +414,11 @@ stage.addEventListener('pointermove', (ev) => {
   const dx = ev.clientX - p.x, dy = ev.clientY - p.y;
   p.x = ev.clientX; p.y = ev.clientY;
   if (pointers.size === 1) {
-    goal.theta = Math.max(ORBIT.minTheta, Math.min(ORBIT.maxTheta, goal.theta - dx * 0.0058));
+    goal.theta -= dx * 0.0058; // v2 — 상하한 없음: 드래그 360° 자유 회전
     goal.phi = Math.max(ORBIT.minPhi, Math.min(ORBIT.maxPhi, goal.phi + dy * 0.0048));
   } else if (pointers.size === 2) {
     const d = pDist();
-    if (pinchD > 0) goal.dist = Math.max(ORBIT.minDist, Math.min(ORBIT.maxDist, goal.dist * (pinchD / d)));
+    if (pinchD > 0 && d > 0) goal.dist = Math.max(ORBIT.minDist, Math.min(ORBIT.maxDist, goal.dist * (pinchD / d))); // 두 손가락 핀치 줌 인/아웃
     pinchD = d;
   }
 });
@@ -508,11 +514,27 @@ window.__DUNsetView = (tx, ty, tz, theta, phi, dist, fov) => {
 window.__DUNdefeat = () => { const st = scenes[probe.dungeon]; const r = st && st.inst ? st.inst.defeatBoss() : null; probe.bossDefeated = st ? st.bossDefeated : false; probe.portalActive = st ? st.portalActive : false; syncUI(); return r; };
 window.__DUNreturn = () => { const st = scenes[probe.dungeon]; const r = st && st.inst ? st.inst.returnToTown({ via: 'explicit' }) : null; if (r && r.ok) { probe.returnCount = st.returnCount; probe.lastReturn = r; } syncUI(); return r; };
 window.__DUNstep = (frames = 1, dt = 1 / 30) => { for (let i = 0; i < frames; i++) frame(dt); };
+window.__DUNorbit = () => ({ theta: +cam.theta.toFixed(4), phi: +cam.phi.toFixed(4), dist: +cam.dist.toFixed(3), fov: +cam.fov.toFixed(2), goalTheta: +goal.theta.toFixed(4), goalPhi: +goal.phi.toFixed(4), goalDist: +goal.dist.toFixed(3) });
+window.__DUNsetOrbit = (theta, phi, dist) => {
+  goal.theta = cam.theta = theta;
+  if (Number.isFinite(phi)) goal.phi = cam.phi = Math.max(ORBIT.minPhi, Math.min(ORBIT.maxPhi, phi));
+  if (Number.isFinite(dist)) goal.dist = cam.dist = Math.max(ORBIT.minDist, Math.min(ORBIT.maxDist, dist));
+  updateCamera(0);
+  return window.__DUNorbit();
+};
+window.__DUNocclusion = () => (activeInst ? activeInst.getOcclusionState() : null);
+window.__DUNoccludeCheck = (cx, cy, cz, px, py, pz, steps = 40) => {
+  if (!activeInst) return null;
+  let r = null;
+  for (let i = 0; i < steps; i++) r = activeInst.updateOcclusionFade({ x: cx, y: cy, z: cz }, { x: px, y: py, z: pz });
+  probe.occluded = r ? r.occluded : [];
+  return r;
+};
 window.__DUNinfo = () => {
   const id = probe.dungeon;
   const inst = activeInst;
   return {
-    probe: { ready: probe.ready, fallback: probe.fallback, dungeon: id, preset: probe.preset, bossDefeated: probe.bossDefeated, portalActive: probe.portalActive, returnCount: probe.returnCount, frames: probe.frames, errors: probe.errors, drawCalls: probe.drawCalls, triangles: probe.triangles, built: probe.built, stats: probe.stats },
+    probe: { ready: probe.ready, fallback: probe.fallback, dungeon: id, preset: probe.preset, bossDefeated: probe.bossDefeated, portalActive: probe.portalActive, returnCount: probe.returnCount, frames: probe.frames, errors: probe.errors, drawCalls: probe.drawCalls, triangles: probe.triangles, occluded: probe.occluded, occluderCount: inst ? inst.occluderIds.length : 0, built: probe.built, stats: probe.stats },
     camera: { x: +camera.position.x.toFixed(3), y: +camera.position.y.toFixed(3), z: +camera.position.z.toFixed(3), fov: +camera.fov.toFixed(1) },
     dungeon: id,
     meta: DUNGEON_META[id],
