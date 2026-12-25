@@ -137,6 +137,21 @@ t(planCutsceneQueue({seenTemplateIds:sparse}).ok===false,'queue sparse seen');
 const getterSeen=[]; Object.defineProperty(getterSeen,'0',{get(){throw new Error('x');},enumerable:true,configurable:true}); getterSeen.length=1;
 t(planCutsceneQueue({seenTemplateIds:getterSeen}).ok===false,'queue getter seen');
 t(planCutsceneQueue({seenTemplateIds:'father_flashback'}).ok===false,'queue seen type');
+// P1 큐 Proxy: descriptor 스냅샷만 읽고 get trap은 호출하지 않음 (TOCTOU 재큐잉 차단)
+let queueGets=0;
+const lyingSeen=new Proxy(['father_flashback'],{get(t2,k,r){queueGets++;return k==='0'?'goddess_descent':Reflect.get(t2,k,r);}});
+const qProxy=planCutsceneQueue({seenTemplateIds:lyingSeen});
+t(qProxy.ok&&queueGets===0&&qProxy.seenCount===1&&!qProxy.queue.some(x=>x.templateId==='father_flashback'),'queue proxy get not invoked, seen not requeued');
+t(planCutsceneQueue({seenTemplateIds:new Proxy(['father_flashback'],{get(){throw new Error('get');}})}).ok===true,'queue proxy get-throw not invoked');
+t(planCutsceneQueue({seenTemplateIds:new Proxy(['father_flashback'],{ownKeys(){throw new Error('ownKeys');}})}).ok===false,'queue proxy ownKeys throw fail-closed');
+t(planCutsceneQueue({seenTemplateIds:new Proxy(['father_flashback'],{getOwnPropertyDescriptor(){throw new Error('desc');}})}).ok===false,'queue proxy descriptor throw fail-closed');
+const revokedSeen=Proxy.revocable(['father_flashback'],{}); revokedSeen.revoke();
+t(planCutsceneQueue({seenTemplateIds:revokedSeen.proxy}).ok===false,'queue revoked proxy fail-closed');
+const extraSeen=['father_flashback']; extraSeen.extra='x';
+t(planCutsceneQueue({seenTemplateIds:extraSeen}).ok===false,'queue extra prop');
+const symbolSeen=['father_flashback']; symbolSeen[Symbol('s')]='x';
+t(planCutsceneQueue({seenTemplateIds:symbolSeen}).ok===false,'queue symbol prop');
+t(planCutsceneQueue({seenTemplateIds:Object.freeze(['father_flashback','goddess_descent'])}).queue.length===1,'queue frozen seen');
 
 // v4.4.0 상용화 게이트
 const allEv={}; for(const g of RELEASE_GATES) allEv[g]=true;

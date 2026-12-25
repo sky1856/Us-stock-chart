@@ -267,22 +267,32 @@ export function planHostElement(input){
     verified:false,applied:false,note:'host contract only: no DOM, save or wiring performed'});
 }
 // 1회 재생 큐: 본 적 있는 컷신은 재큐잉 금지 (seen 목록은 호스트 저장값 스냅샷)
+// P1: seen 배열은 descriptor 스냅샷만 읽는다. seen.length/seen[i]/이터레이션을 다시 읽으면
+// Proxy get trap이 descriptor와 다른 값을 반환해 본 컷신이 재큐잉되는 TOCTOU가 생긴다.
 export function planCutsceneQueue(input){
   const s=snapshotKeys(input,new Set(['seenTemplateIds']),['seenTemplateIds']); if(!s) return fail('invalid-input');
   const seen=s.seenTemplateIds;
+  let seenIds;
   try{
-    if(!Array.isArray(seen)||seen.length>16) return fail('invalid-seen');
+    if(!Array.isArray(seen)) return fail('invalid-seen');
     const d=Object.getOwnPropertyDescriptors(seen);
-    for(let i=0;i<seen.length;i++){ const desc=d[String(i)];
-      if(!desc||!('value' in desc)||typeof desc.value!=='string'||!Object.hasOwn(TEMPLATES,desc.value)) return fail('invalid-seen'); }
-    if(Reflect.ownKeys(d).length!==seen.length+1) return fail('invalid-seen');
+    const lenDesc=d.length;
+    if(!lenDesc||!('value' in lenDesc)||!Number.isSafeInteger(lenDesc.value)
+      ||lenDesc.value<0||lenDesc.value>16) return fail('invalid-seen');
+    const len=lenDesc.value,keys=Reflect.ownKeys(d);
+    if(keys.length!==len+1) return fail('invalid-seen');
+    seenIds=[];
+    for(let i=0;i<len;i++){ const desc=d[String(i)];
+      if(!desc||!('value' in desc)||typeof desc.value!=='string'||!Object.hasOwn(TEMPLATES,desc.value)) return fail('invalid-seen');
+      seenIds.push(desc.value); }
+    for(const k of keys){ if(k!=='length'&&!(typeof k==='string'&&/^(0|[1-9]\d*)$/.test(k)&&Number(k)<len)) return fail('invalid-seen'); }
   }catch{ return fail('invalid-seen'); }
-  const seenSet=new Set(seen);
-  if(seenSet.size!==seen.length) return fail('duplicate-seen');
+  const seenSet=new Set(seenIds);
+  if(seenSet.size!==seenIds.length) return fail('duplicate-seen');
   const queue=listTemplates().filter(id=>!seenSet.has(id)).map(id=>Object.freeze({
     templateId:id,hostHook:TEMPLATES[id].hostHook,effectiveDurationSec:timelineCheck(TEMPLATES[id]).effectiveDurationSec}));
   return Object.freeze({ok:true,version:MODULE_VERSION,queue:Object.freeze(queue),
-    seenCount:seen.length,verified:false,applied:false,
+    seenCount:seenIds.length,verified:false,applied:false,
     note:'queue plan only: host persists seen flags atomically with rewards'});
 }
 
