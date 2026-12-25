@@ -1,4 +1,4 @@
-// QA for cutscene_playback_fsm_v1 v1.0.0 (module-qa-only)
+// QA for cutscene_playback_fsm_v1 v1.0.2 (module-qa-only)
 // run: node medieval-guild/qa/test_cutscene_playback_fsm_v1.mjs
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +18,7 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-check('meta', BLOCK_META.id === 'cutscene_playback_fsm_v1' && BLOCK_META.version === '1.0.1'
+check('meta', BLOCK_META.id === 'cutscene_playback_fsm_v1' && BLOCK_META.version === '1.0.2'
   && BLOCK_META.verification.module === 'module-qa-only'
   && BLOCK_META.verification.integration === 'not-verified');
 check('subtitle font contract Noto Serif KR',
@@ -211,5 +211,212 @@ for (const banned of ['Date.now', 'Math.random', 'document.', 'window.', 'fetch(
 }
 
 check('fade 3000 accepted (#759 goddess linger)', createCutsceneState({ ...CONFIG, fadeOutMs: 3000 }).ok);
+
+// --- #764: 60fps tick은 영수증을 채우지 않는다 (13.5초 + fadeOut 3000 = 16.5초)
+{
+  const cfg60 = {
+    cutsceneId: 'goddess_descent', durationMs: 13500, skippable: true,
+    fadeInMs: 0, fadeOutMs: 3000,
+    subtitles: [{ cueId: 'cue_1', startMs: 0, endMs: 13500, textKo: '용사여, 등불을 밝혀라' }],
+  };
+  let st = createCutsceneState(cfg60).state;
+  st = applyCutsceneEvent(st, { eventId: 'play60', type: 'play', atMs: 0 }).state;
+  const effectTypes = [];
+  let ticks = 0; let allOk = true; let projMid = null;
+  for (let atMs = 16; st.status !== 'completed' && atMs <= 20000; atMs += 16) {
+    const rr = applyCutsceneEvent(st, { eventId: `tick_${ticks}`, type: 'tick', atMs });
+    if (!rr.ok) { allOk = false; break; }
+    ticks += 1;
+    effectTypes.push(...rr.effects.map((e) => e.type));
+    st = rr.state;
+    if (atMs === 8000) projMid = getPlaybackProjection(st, atMs);
+  }
+  check('60fps 16.5s full playback completes (no event-log-full)',
+    allOk && ticks > 1000 && st.status === 'completed' && st.outcome === 'finished');
+  check('60fps transition effects exactly once',
+    eq(effectTypes, ['media_complete', 'fade_out_started', 'fade_out_complete', 'completed']));
+  check('60fps ticks not recorded in processedEventIds',
+    eq(st.processedEventIds, ['play60']));
+  check('60fps mid projection progress/subtitle separated from receipts',
+    projMid.ok && projMid.positionMs === 8000 && projMid.activeSubtitle.cueId === 'cue_1');
+  check('60fps completed state serializes/deserializes',
+    deserializeState(serializeState(st).json).ok);
+}
+
+// tick 재전송 멱등: 전환 tick 재전송은 효과 없음, 지난 tick은 time-regression
+{
+  let st = createCutsceneState(CONFIG).state;
+  st = applyCutsceneEvent(st, { eventId: 't0', type: 'play', atMs: 0 }).state;
+  const first = applyCutsceneEvent(st, { eventId: 't1', type: 'tick', atMs: 400 });
+  const resent = applyCutsceneEvent(first.state, { eventId: 't1', type: 'tick', atMs: 400 });
+  check('transition tick resent: ok, no effects, no advance',
+    resent.ok && resent.effects.length === 0 && resent.state.status === 'playing'
+    && eq(resent.state.processedEventIds, ['t0']));
+  check('stale tick resent: time-regression',
+    applyCutsceneEvent(first.state, { eventId: 't_old', type: 'tick', atMs: 399 }).code === 'time-regression');
+}
+
+// 128 tick 이후 skip / error·retry도 막히지 않는다
+{
+  const cfg = { cutsceneId: 'skip60', durationMs: 13500, skippable: true, fadeInMs: 0, fadeOutMs: 3000 };
+  let st = createCutsceneState(cfg).state;
+  st = applyCutsceneEvent(st, { eventId: 'sp', type: 'play', atMs: 0 }).state;
+  for (let i = 1; i <= 300; i += 1) {
+    st = applyCutsceneEvent(st, { eventId: `st_${i}`, type: 'tick', atMs: i * 16 }).state;
+  }
+  let rr = applyCutsceneEvent(st, { eventId: 'skip1', type: 'skip', atMs: 4816 });
+  check('skip after 300 ticks', rr.ok && rr.state.status === 'fading_out' && rr.state.outcome === 'skipped');
+  st = rr.state;
+  for (let atMs = 4832; st.status !== 'completed' && atMs <= 12000; atMs += 16) {
+    rr = applyCutsceneEvent(st, { eventId: `sf_${atMs}`, type: 'tick', atMs });
+    if (!rr.ok) break;
+    st = rr.state;
+  }
+  check('skip fade-out completes via ticks', rr.ok && st.status === 'completed'
+    && eq(st.processedEventIds, ['sp', 'skip1']));
+}
+{
+  const cfg = { cutsceneId: 'retry60', durationMs: 20000, skippable: true, fadeInMs: 0, fadeOutMs: 0 };
+  let st = createCutsceneState(cfg).state;
+  st = applyCutsceneEvent(st, { eventId: 'rp', type: 'play', atMs: 0 }).state;
+  for (let i = 1; i <= 200; i += 1) {
+    st = applyCutsceneEvent(st, { eventId: `rt_${i}`, type: 'tick', atMs: i * 16 }).state;
+  }
+  let rr = applyCutsceneEvent(st, { eventId: 'rerr', type: 'media_error', atMs: 3216, reason: 'decode_error' });
+  check('media_error after 200 ticks', rr.ok && rr.state.status === 'fallback');
+  st = rr.state;
+  for (let i = 1; i <= 200; i += 1) {
+    st = applyCutsceneEvent(st, { eventId: `rft_${i}`, type: 'tick', atMs: 3216 + i * 16 }).state;
+  }
+  rr = applyCutsceneEvent(st, { eventId: 'rrec', type: 'media_recovered', atMs: 6432 });
+  check('media_recovered after fallback ticks', rr.ok && rr.state.status === 'playing');
+  rr = applyCutsceneEvent(rr.state, { eventId: 'rend', type: 'tick', atMs: 20000 });
+  check('error/retry playback completes', rr.ok && rr.state.status === 'completed'
+    && eq(rr.state.processedEventIds, ['rp', 'rerr', 'rrec']));
+}
+
+// error/recovered 반복 200회: ring 128 상한, 완료 tick 가능
+{
+  const cfg = { cutsceneId: 'ring1', durationMs: 60000, skippable: true, fadeInMs: 0, fadeOutMs: 0 };
+  let st = applyCutsceneEvent(createCutsceneState(cfg).state,
+    { eventId: 'ring_play', type: 'play', atMs: 0 }).state;
+  let atMs = 0; let allOk = true;
+  for (let i = 0; i < 200; i += 1) {
+    atMs += 16;
+    let rr = applyCutsceneEvent(st, { eventId: `err_${i}`, type: 'media_error', atMs, reason: 'media_error' });
+    if (!rr.ok) { allOk = false; break; }
+    st = rr.state;
+    atMs += 16;
+    rr = applyCutsceneEvent(st, { eventId: `rec_${i}`, type: 'media_recovered', atMs });
+    if (!rr.ok) { allOk = false; break; }
+    st = rr.state;
+  }
+  check('200x error/recovered never log-full', allOk && st.status === 'playing');
+  check('processedEventIds ring capped at 128, oldest evicted',
+    st.processedEventIds.length === 128 && !st.processedEventIds.includes('ring_play')
+    && st.processedEventIds.includes('rec_199'));
+  check('recent duplicate still duplicate',
+    applyCutsceneEvent(st, { eventId: 'rec_199', type: 'media_recovered', atMs }).duplicate === true);
+  const rr = applyCutsceneEvent(st, { eventId: 'ring_end', type: 'tick', atMs: 60000 });
+  check('completion tick after ring full', rr.ok && rr.state.status === 'completed');
+  check('evicted play resent after completed: invalid-transition',
+    applyCutsceneEvent(rr.state, { eventId: 'ring_play', type: 'play', atMs: 60016 }).code === 'invalid-transition');
+}
+
+// 구버전 stuck 상태(영수증 128개 가득)도 deserialize 후 tick/skip 가능
+{
+  let st = createCutsceneState({ cutsceneId: 'legacy1', durationMs: 13500, skippable: true, fadeInMs: 0, fadeOutMs: 3000 }).state;
+  st = applyCutsceneEvent(st, { eventId: 'lp', type: 'play', atMs: 0 }).state;
+  const legacy = clone(st);
+  legacy.processedEventIds = Array.from({ length: 128 }, (_, i) => `legacy_tick_${i}`);
+  legacy.lastAtMs = 2048;
+  const de = deserializeState(JSON.stringify(legacy));
+  check('legacy full-log state deserializes', de.ok);
+  const rr = applyCutsceneEvent(de.state, { eventId: 'legacy_end', type: 'tick', atMs: 16500 });
+  check('legacy full-log completion tick not stuck', rr.ok && rr.state.status === 'completed');
+  const rs = applyCutsceneEvent(de.state, { eventId: 'legacy_skip', type: 'skip', atMs: 2064 });
+  check('legacy full-log skip ring-evicts', rs.ok && rs.state.outcome === 'skipped'
+    && rs.state.processedEventIds.length === 128
+    && rs.state.processedEventIds[127] === 'legacy_skip');
+}
+
+// --- #764: Proxy trap fail-closed (공개 함수 throw 금지)
+function noThrow(label, fn, pred) {
+  let out; let threw = false;
+  try { out = fn(); } catch { threw = true; }
+  check(label, !threw && pred(out));
+}
+{
+  const throwProto = new Proxy({}, { getPrototypeOf() { throw new Error('trap'); } });
+  noThrow('proxy getPrototypeOf create fail-closed',
+    () => createCutsceneState(throwProto), (o) => o.ok === false && o.code === 'invalid_input');
+  noThrow('proxy getPrototypeOf isValid false', () => isValidCutsceneState(throwProto), (o) => o === false);
+  noThrow('proxy getPrototypeOf style fail-closed',
+    () => validateSubtitleStyle(throwProto), (o) => o.ok === false);
+  const validState = createCutsceneState(CONFIG).state;
+  noThrow('proxy getPrototypeOf event fail-closed, state kept',
+    () => applyCutsceneEvent(validState, throwProto),
+    (o) => o.ok === false && o.code === 'invalid_input' && o.state.status === 'idle');
+
+  const throwOwnKeys = new Proxy({ ...CONFIG }, { ownKeys() { throw new Error('trap'); } });
+  noThrow('proxy ownKeys create fail-closed', () => createCutsceneState(throwOwnKeys), (o) => o.ok === false);
+  noThrow('proxy ownKeys state apply fail-closed',
+    () => applyCutsceneEvent(throwOwnKeys, { eventId: 'x1', type: 'play', atMs: 0 }),
+    (o) => o.ok === false && o.code === 'invalid_state' && o.state === null);
+  noThrow('proxy ownKeys serialize fail-closed', () => serializeState(throwOwnKeys), (o) => o.ok === false);
+  noThrow('proxy ownKeys projection fail-closed',
+    () => getPlaybackProjection(throwOwnKeys, 0), (o) => o.ok === false);
+
+  const throwDesc = new Proxy({ ...CONFIG }, {
+    getOwnPropertyDescriptor() { throw new Error('trap'); },
+  });
+  noThrow('proxy descriptor create fail-closed', () => createCutsceneState(throwDesc), (o) => o.ok === false);
+
+  const { proxy: revoked, revoke } = Proxy.revocable({ ...CONFIG }, {});
+  revoke();
+  noThrow('revoked proxy create fail-closed', () => createCutsceneState(revoked), (o) => o.ok === false);
+  noThrow('revoked proxy isValid false', () => isValidCutsceneState(revoked), (o) => o === false);
+  noThrow('revoked proxy deserialize fail-closed', () => deserializeState(revoked), (o) => o.ok === false);
+  noThrow('proxy atMs projection fail-closed',
+    () => getPlaybackProjection(validState, revoked), (o) => o.ok === false);
+
+  // 중첩 배열 Proxy: ownKeys/descriptor trap
+  const cuesOwnKeys = new Proxy([...CONFIG.subtitles], { ownKeys() { throw new Error('trap'); } });
+  noThrow('nested array proxy ownKeys fail-closed',
+    () => createCutsceneState({ ...CONFIG, subtitles: cuesOwnKeys }), (o) => o.ok === false);
+  const cuesDesc = new Proxy([...CONFIG.subtitles], {
+    getOwnPropertyDescriptor() { throw new Error('trap'); },
+  });
+  noThrow('nested array proxy descriptor fail-closed',
+    () => createCutsceneState({ ...CONFIG, subtitles: cuesDesc }), (o) => o.ok === false);
+  // length get trap: descriptor로만 읽으므로 getter/trap 호출 없이 처리된다
+  let lengthGets = 0;
+  const cuesGet = new Proxy([...CONFIG.subtitles], {
+    get(target, prop, receiver) {
+      if (prop === 'length') { lengthGets += 1; throw new Error('trap'); }
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+  noThrow('array length get trap never invoked',
+    () => createCutsceneState({ ...CONFIG, subtitles: cuesGet }),
+    (o) => o.ok === true && lengthGets === 0);
+  // descriptor가 accessor를 주장해도 getter는 호출하지 않고 거부
+  let trapGetterCalls = 0;
+  const accessorDesc = new Proxy({ ...CONFIG }, {
+    getOwnPropertyDescriptor(target, prop) {
+      if (prop === 'durationMs') {
+        return { configurable: true, enumerable: true, get() { trapGetterCalls += 1; throw new Error('trap'); } };
+      }
+      return Reflect.getOwnPropertyDescriptor(target, prop);
+    },
+  });
+  noThrow('proxy accessor descriptor rejected, getter not called',
+    () => createCutsceneState(accessorDesc), (o) => o.ok === false && trapGetterCalls === 0);
+  // 순환 입력도 throw 없이 거부
+  const cyclic = { cutsceneId: 'x_1', durationMs: 1000, skippable: true };
+  cyclic.self = cyclic;
+  noThrow('cyclic config fail-closed', () => createCutsceneState(cyclic), (o) => o.ok === false);
+}
+
 console.log(`cutscene_playback_fsm_v1: ${checks - failures}/${checks} PASS`);
 if (failures > 0) process.exit(1);

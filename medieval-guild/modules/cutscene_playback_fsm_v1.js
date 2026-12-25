@@ -17,22 +17,36 @@
 // - tick: atMs 기준으로 단계를 한 번에 여러 개 건너뛸 수 있다(캐스케이드).
 //   예) fading_in에서 종료+fade_out 이후 시각으로 tick하면 completed까지
 //   전이하고 fade_in_complete/media_complete/fade_out_complete를 순서대로
-//   각 1회만 방출한다. 같은 tick 재전송은 eventId 중복으로 제거된다.
+//   각 1회만 방출한다. tick은 고빈도(60fps) progress/watchdog 신호이므로
+//   processedEventIds에 기록하지 않는다(#764): 전환은 상태 자체로 멱등해
+//   같은 tick 재전송은 추가 전이·효과가 없고, 지난 시각 재전송은
+//   time-regression으로 거부된다. 따라서 tick 수와 무관하게 종료 tick이
+//   event-log-full로 막히지 않는다.
 // - 자막: cue는 [startMs, endMs) 구간, 시작 오름차순·겹침 금지, 영상 길이
 //   이내. 자막 폰트는 초코 폰트로 통일된 Noto Serif KR 계약을 따르며
 //   (SUBTITLE_FONT_CONTRACT), 호스트 스타일 투영이 다른 폰트를 주장하면
 //   validateSubtitleStyle이 'subtitle-font-mismatch'로 거부한다.
-// - 공통: eventId 필수, 수락된 eventId 재전송은 duplicate, 거부된 이벤트는
-//   eventId를 소비하지 않는다. atMs 역행 금지. 공개 함수는 throw하지 않고
-//   { ok:false, code, state }로 반환한다(상태 자체가 무효면 state:null).
-//   입력은 mutate하지 않으며 accessor(getter)·비열거/심볼/미지 키는
-//   getter를 호출하지 않고 거부한다. 반환 상태는 deep-frozen 복사본이다.
+// - 공통: eventId 필수, 수락된 비-tick eventId 재전송은 duplicate, 거부된
+//   이벤트는 eventId를 소비하지 않는다. 비-tick 영수증은 최근 128개 ring
+//   으로만 보관한다(error/recovered 반복으로도 막히지 않음). ring에서 밀려난
+//   오래된 재전송은 현재 상태 전이 규칙으로 거부되거나, 전이가 다시 유효한
+//   경우에만 새 이벤트로 취급된다. atMs 역행 금지. 공개 함수는 throw하지
+//   않고 { ok:false, code, state }로 반환한다(상태 자체가 무효면 state:null).
+//   Proxy trap(getPrototypeOf/ownKeys/descriptor/length 등)이 throw해도
+//   snapshot 단계에서 격리해 fail-closed로 거부한다. 입력은 mutate하지
+//   않으며 accessor(getter)·비열거/심볼/미지 키는 getter를 호출하지 않고
+//   거부한다. 반환 상태는 deep-frozen 복사본이다. 상태 필드 구성은
+//   v1.0.1과 동일해 기존 serialize/deserialize와 호환된다.
 
 function deepFreeze(value) {
-  if (value !== null && typeof value === 'object') {
-    for (const key of Object.keys(value)) deepFreeze(value[key]);
-    Object.freeze(value);
-  }
+  // 내부에서 만든 plain 복사본에만 쓰지만, 혹시 모를 trap/동결 실패에도
+  // 공개 함수가 throw하지 않도록 격리한다.
+  try {
+    if (value !== null && typeof value === 'object') {
+      for (const key of Object.keys(value)) deepFreeze(value[key]);
+      Object.freeze(value);
+    }
+  } catch { /* fail-closed: 값 자체는 그대로 반환 */ }
   return value;
 }
 
@@ -45,7 +59,7 @@ export const SUBTITLE_FONT_CONTRACT = deepFreeze({
 
 export const BLOCK_META = deepFreeze({
   id: 'cutscene_playback_fsm_v1',
-  version: '1.0.1',
+  version: '1.0.2',
   name: '컷신 재생 FSM(play/skip/fade/fallback)',
   deterministic: true,
   subtitleFontFamily: SUBTITLE_FONT_CONTRACT.fontFamily,
@@ -71,40 +85,55 @@ export function isValidId(value) {
 }
 
 // --- 입력 스냅샷: own data descriptor만 읽고 getter는 호출하지 않는다 ---
+// Proxy trap은 어느 지점에서든 throw할 수 있다: Array.isArray(취소된 Proxy),
+// getPrototypeOf, ownKeys, getOwnPropertyDescriptor(s), length 접근 등.
+// 전체를 try/catch로 격리해 어떤 trap 실패도 { ok:false } fail-closed로
+// 바꾼다. 배열 length도 value.length(get trap 가능)가 아니라 length
+// descriptor의 data 값으로만 읽는다.
 function snapshot(value, depth = 0) {
-  if (value === null || typeof value !== 'object') return { ok: true, value };
-  if (depth > 8) return { ok: false };
-  if (Array.isArray(value)) {
-    const descriptors = Object.getOwnPropertyDescriptors(value);
-    for (const key of Reflect.ownKeys(descriptors)) {
-      if (key === 'length') continue;
-      if (typeof key !== 'string' || !/^(0|[1-9][0-9]*)$/.test(key)) return { ok: false };
-      const d = descriptors[key];
-      if (!('value' in d) || !d.enumerable) return { ok: false };
+  try {
+    if (value === null || typeof value !== 'object') return { ok: true, value };
+    if (depth > 8) return { ok: false };
+    if (Array.isArray(value)) {
+      const descriptors = Object.getOwnPropertyDescriptors(value);
+      const lengthDesc = descriptors.length;
+      if (!lengthDesc || !('value' in lengthDesc)
+        || !Number.isInteger(lengthDesc.value) || lengthDesc.value < 0) return { ok: false };
+      const length = lengthDesc.value;
+      for (const key of Reflect.ownKeys(descriptors)) {
+        if (key === 'length') continue;
+        if (typeof key !== 'string' || !/^(0|[1-9][0-9]*)$/.test(key)) return { ok: false };
+        const d = descriptors[key];
+        if (!d || !('value' in d) || !d.enumerable) return { ok: false };
+      }
+      if (Object.keys(descriptors).length !== length + 1) return { ok: false };
+      const out = [];
+      for (let i = 0; i < length; i += 1) {
+        const desc = descriptors[String(i)];
+        if (!desc || !('value' in desc)) return { ok: false };
+        const item = snapshot(desc.value, depth + 1);
+        if (!item.ok) return { ok: false };
+        out.push(item.value);
+      }
+      return { ok: true, value: out };
     }
-    if (Object.keys(descriptors).length !== value.length + 1) return { ok: false };
-    const out = [];
-    for (let i = 0; i < value.length; i += 1) {
-      const item = snapshot(descriptors[String(i)].value, depth + 1);
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return { ok: false };
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const out = {};
+    for (const key of Reflect.ownKeys(descriptors)) {
+      if (typeof key !== 'string') return { ok: false };
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') return { ok: false };
+      const d = descriptors[key];
+      if (!d || !('value' in d) || !d.enumerable) return { ok: false };
+      const item = snapshot(d.value, depth + 1);
       if (!item.ok) return { ok: false };
-      out.push(item.value);
+      out[key] = item.value;
     }
     return { ok: true, value: out };
+  } catch {
+    return { ok: false };
   }
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) return { ok: false };
-  const descriptors = Object.getOwnPropertyDescriptors(value);
-  const out = {};
-  for (const key of Reflect.ownKeys(descriptors)) {
-    if (typeof key !== 'string') return { ok: false };
-    if (key === '__proto__' || key === 'constructor' || key === 'prototype') return { ok: false };
-    const d = descriptors[key];
-    if (!('value' in d) || !d.enumerable) return { ok: false };
-    const item = snapshot(d.value, depth + 1);
-    if (!item.ok) return { ok: false };
-    out[key] = item.value;
-  }
-  return { ok: true, value: out };
 }
 
 function isPlainObject(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
@@ -207,8 +236,12 @@ function validState(s) {
 }
 
 export function isValidCutsceneState(input) {
-  const snap = snapshot(input);
-  return snap.ok && validState(snap.value);
+  try {
+    const snap = snapshot(input);
+    return snap.ok && validState(snap.value);
+  } catch {
+    return false;
+  }
 }
 
 export function createCutsceneState(input) {
@@ -292,11 +325,13 @@ export function applyCutsceneEvent(inputState, inputEvent) {
     if (!FALLBACK_REASONS.includes(ev.reason)) return fail('invalid_input', frozenState());
   } else if ('reason' in ev) return fail('invalid_input', frozenState());
 
-  if (s.processedEventIds.includes(ev.eventId)) {
+  // tick은 영수증 검사를 받지 않는다(#764): 60fps tick이 로그를 채워
+  // 종료 tick까지 막는 stuck을 막고, 재전송 tick은 상태 전이의 멱등성과
+  // time-regression으로 무해하게 처리된다.
+  if (ev.type !== 'tick' && s.processedEventIds.includes(ev.eventId)) {
     return deepFreeze({ ok: true, duplicate: true, state: frozenState(), effects: [] });
   }
   if (s.lastAtMs !== null && ev.atMs < s.lastAtMs) return fail('time-regression', frozenState());
-  if (s.processedEventIds.length >= MAX_PROCESSED_EVENT_IDS) return fail('event-log-full', frozenState());
 
   const cfg = s.config;
   const next = JSON.parse(JSON.stringify(s));
@@ -411,7 +446,12 @@ export function applyCutsceneEvent(inputState, inputEvent) {
   }
 
   next.lastAtMs = ev.atMs;
-  next.processedEventIds = [...s.processedEventIds, ev.eventId];
+  // 비-tick 전환 이벤트만 최근 128개 ring으로 기록한다. 상한 도달 시
+  // 가장 오래된 영수증을 밀어내므로 error/recovered 반복으로도 완료가
+  // 막히지 않는다. tick은 기록하지 않는다.
+  next.processedEventIds = ev.type === 'tick'
+    ? [...s.processedEventIds]
+    : [...s.processedEventIds, ev.eventId].slice(-MAX_PROCESSED_EVENT_IDS);
   if (!validState(next)) return fail('invalid_state', frozenState());
   return deepFreeze({ ok: true, duplicate: false, state: next, effects });
 }
