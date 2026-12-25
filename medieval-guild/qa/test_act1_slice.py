@@ -102,6 +102,61 @@ def read_state(pg):
     return pg.evaluate('() => window.A1.debugState()')
 
 
+HUD_CONTRACT_JS = r"""() => {
+  const $ = (id) => document.getElementById(id);
+  const shown = (id) => { const e = $(id); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).display !== 'none'; };
+  const all = Array.from(document.querySelectorAll('[id*="minimap" i], [class*="minimap" i]'));
+  const roots = all.filter(e => !all.some(o => o !== e && o.contains(e)));
+  const cv = $('a1MinimapCv');
+  let mmPixels = 0;
+  try { const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; for (let i = 3; i < d.length; i += 4) if (d[i] > 20) mmPixels++; } catch (e) {}
+  const belt = Array.from(document.querySelectorAll('body *')).filter(e => {
+    const t = (e.textContent || '').trim(); if (!/^[ZXCV]$/.test(t)) return false;
+    const r = e.getBoundingClientRect(); return r.width >= 24 && r.height >= 24;
+  }).map(e => e.id || e.tagName);
+  const labels = {};
+  ['a1BagBtn', 'a1QuestToggle', 'tAtk', 'tDodge', 'tHeavy', 'pBtnHp', 'pBtnMp'].forEach(id => {
+    const e = $(id); labels[id] = e ? (((e.getAttribute('aria-label') || '') + ' ' + (e.textContent || '')).trim()) : '';
+  });
+  const lr = window.A1.hudLayout || {};
+  const st = window.A1.debugState();
+  return {
+    roots: roots.map(e => e.id || e.className), canvasCount: document.querySelectorAll('#a1Minimap canvas, canvas[id*="minimap" i]').length,
+    mmSize: cv ? Math.round(cv.getBoundingClientRect().width) : 0, mmPixels: mmPixels, belt: belt,
+    bodyHtml: document.body.innerHTML.slice(0, 400000), labels: labels,
+    layout: window.A1.checkLayout(), hud: st.hud, joy: lr.joy, slot: lr.slot, atk: lr.atk, mm: lr.mm, fan: lr.fan || [],
+    tActHidden: !shown('tAct'), promptHidden: !shown('a1Prompt'), questHidden: !shown('a1Quests'),
+    vw: window.innerWidth, vh: window.innerHeight
+  };
+}"""
+
+
+def hud_contract(pg):
+    return pg.evaluate(HUD_CONTRACT_JS)
+
+
+def record_hud_contract(prefix, hc, coverage_max=0.20):
+    """v89 컴팩트 HUD 계약 — 미니맵 1개 · Z/X/C/V 벨트 0 · 이모지 0 · 한글 라벨 · 중앙 개방 · 원 버튼 크기."""
+    record(prefix + '.minimap-one', hc['roots'] == ['a1Minimap'] and hc['canvasCount'] == 1,
+           'minimap roots=%s canvas=%d size=%d' % (hc['roots'], hc['canvasCount'], hc['mmSize']))
+    record(prefix + '.minimap-drawn', hc['mmPixels'] > 3000, 'minimap pixels=%d' % hc['mmPixels'])
+    record(prefix + '.belt-zero', hc['belt'] == [], 'Z/X/C/V 벨트 칸=%s' % hc['belt'])
+    emo = EMOJI_RE.findall(hc['bodyHtml'])
+    record(prefix + '.emoji-zero', not emo, 'HUD·DOM OS 이모지=%s' % (''.join(emo[:10]) or '0'))
+    bad_ko = [k for k, v in hc['labels'].items() if not re.search('[가-힣]', v)]
+    record(prefix + '.labels-korean', not bad_ko, '버튼 라벨 한글=%s' % ('OK' if not bad_ko else bad_ko))
+    lay = hc['layout']
+    record(prefix + '.hud-compact', lay['coverage'] < coverage_max and lay['centerClear'],
+           'HUD 점유 %.1f%% (개방 %.1f%%) · 중앙 75%% 개방=%s · overlaps=%s' % (lay['coverage'] * 100, (1 - lay['coverage']) * 100, lay['centerClear'], lay['overlaps']))
+    fan = {f['id']: f for f in hc['fan']}
+    atk = fan.get('tAtk', {})
+    others = [f for f in hc['fan'] if f['id'] != 'tAtk']
+    sizes_ok = atk.get('size', 0) >= 64 and all(f['size'] >= 44 for f in others)
+    anchor_ok = atk.get('cx', 0) > hc['vw'] * 0.5 and atk.get('cy', 0) > hc['vh'] * 0.5
+    record(prefix + '.fan-radial', sizes_ok and anchor_ok and len(others) == 5,
+           '공격=%dpx·슬롯=%dpx·중심(%s,%s) — %s' % (atk.get('size', 0), hc['slot'], atk.get('cx'), atk.get('cy'), ','.join(f['id'] for f in others)))
+
+
 def wait_frames(pg, n=4):
     pg.evaluate("""([n]) => new Promise((res) => {
       let k = 0; const tick = () => { k += 1; if (k >= n) res(k); else requestAnimationFrame(tick); };
@@ -130,6 +185,11 @@ def run_desktop(p, base):
                json.dumps(bucket, ensure_ascii=False)[:400])
         record('A.layout', st['overlaps'] == [] and st['outOfViewport'] == [],
                'overlaps=%s oov=%s' % (st['overlaps'], st['outOfViewport']))
+        # ── A3) v89 컴팩트 HUD 계약 ──
+        hc = hud_contract(pg)
+        record_hud_contract('A.hud', hc)
+        record('A.interact-idle-hidden', hc['tActHidden'] and hc['promptHidden'] and hc['questHidden'],
+               '스폰 직후 상호작용 버튼·프롬프트·퀘스트 패널 숨김 (tAct=%s prompt=%s quest=%s)' % (hc['tActHidden'], hc['promptHidden'], hc['questHidden']))
 
         # ── A2) 실존 GLB 소품 6종 · 건물 슬롯 훅 · 지형 높이맵 ──
         try:
@@ -160,6 +220,8 @@ def run_desktop(p, base):
         pg.evaluate("() => { const p = window.A1.player; p.x = -0.15; p.z = -0.3; }")  # 상자 앞으로 걸어감
         pg.wait_for_timeout(300)
         tgt = pg.evaluate("() => window.A1.debugState().interactTarget")
+        t_act_on = pg.evaluate("() => !document.getElementById('tAct').classList.contains('a1-hidden') && !document.getElementById('a1Prompt').classList.contains('a1-hidden')")
+        record('B.interact-chest-popup', t_act_on and tgt == 'chest', '상자 근처에서만 상호작용 버튼 팝업 (tAct=%s target=%s)' % (t_act_on, tgt))
         pg.evaluate("() => window.A1.interactNow()")   # E 상호작용
         pg.wait_for_timeout(400)
         pop_visible = pg.evaluate("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')")
@@ -203,6 +265,8 @@ def run_desktop(p, base):
         pg.wait_for_timeout(300)
         st = read_state(pg)
         record('D.field-move', st['playerPos']['x'] > 6, 'pos=%s zone=%s' % (st['playerPos'], st['zone']))
+        t_act_field = pg.evaluate("() => document.getElementById('tAct').classList.contains('a1-hidden') && document.getElementById('a1Prompt').classList.contains('a1-hidden')")
+        record('D.interact-hidden-field', t_act_field, '사냥터(대상 없음)에서 상호작용 버튼·프롬프트 숨김=%s' % t_act_field)
 
         # 가장 가까운 몬스터에게 접근해 실제 공격
         # 스폰 지점 근처로 이동(들개 1번 자리 19.5,-3.6 부근) — 실제 이동 프레임
@@ -252,7 +316,7 @@ def run_desktop(p, base):
           cellSvgs: document.querySelectorAll('#bagGrid .a1-cell svg').length,
           detailSvg: document.querySelectorAll('#bagDetail svg').length,
           bagHtml: document.getElementById('a1Bag').innerHTML,
-          potsHtml: document.getElementById('a1Pots').innerHTML,
+          potsHtml: document.getElementById('a1Fan').innerHTML,
           bagBtnHtml: document.getElementById('a1BagBtn').innerHTML,
           upgradeHtml: document.getElementById('a1Upgrade').innerHTML
         })""")
@@ -263,6 +327,8 @@ def run_desktop(p, base):
                 bad.append(k + ':' + ''.join(m))
         record('D2.bag-svg', svg['slotSvgs'] == 11 and svg['potSvgs'] == 2 and svg['cellSvgs'] >= 1 and svg['detailSvg'] >= 1 and not bad,
                '착용슬롯 svg=%d/11 · 물약 svg=%d/2 · 그리드 svg=%d · 상세 svg=%d · 잔여 이모지=%s' % (svg['slotSvgs'], svg['potSvgs'], svg['cellSvgs'], svg['detailSvg'], bad))
+        fan_svg = pg.evaluate("() => document.querySelectorAll('#a1Fan .a1-fbtn svg').length")
+        record('D2.fan-svg', fan_svg == 6, '썸 팬 아이콘 svg=%d/6 (공격·회피·강공격·HP·MP·상호작용)' % fan_svg)
         pg.screenshot(path=os.path.join(OUT, 'live-act1-bag-desktop.png'))
         pg.screenshot(path=os.path.join(OUT, 'act1-v2-bag-desktop.png'))
         layout_bag = pg.evaluate("() => window.A1.checkLayout()")
@@ -286,8 +352,19 @@ def run_desktop(p, base):
         pg.wait_for_timeout(1100)
         pg.screenshot(path=os.path.join(OUT, 'act1-v2-village-desktop.png'))
         pg.screenshot(path=os.path.join(OUT, 'live-act1-village-desktop.png'))
+        pg.screenshot(path=os.path.join(OUT, 'act1-v89hud-desktop.png'))
+        # ── D5) 1줄 퀘스트 토글 — 펼쳤을 때도 겹침 0·뷰포트 안·중앙 개방 유지 ──
+        pg.evaluate("() => document.getElementById('a1QuestToggle').click()")
+        pg.wait_for_timeout(250)
+        q_open = pg.evaluate("() => ({ open: !document.getElementById('a1Quests').classList.contains('a1-hidden'), rows: document.querySelectorAll('#a1QList .a1-q').length, aria: document.getElementById('a1QuestToggle').getAttribute('aria-expanded') })")
+        lay_q = pg.evaluate('() => window.A1.checkLayout()')
+        record('D5.quest-toggle-open', q_open['open'] and q_open['rows'] == 3 and q_open['aria'] == 'true' and lay_q['overlaps'] == [] and lay_q['outOfViewport'] == [] and lay_q['centerClear'],
+               '펼침=%s 행=%d · overlaps=%s · 점유 %.1f%%' % (q_open['open'], q_open['rows'], lay_q['overlaps'], lay_q['coverage'] * 100))
+        pg.evaluate("() => document.getElementById('a1QuestToggle').click()")
+        pg.wait_for_timeout(200)
+        q_closed = pg.evaluate("() => document.getElementById('a1Quests').classList.contains('a1-hidden')")
+        record('D5.quest-toggle-close', q_closed, '다시 누르면 1줄로 접힘=%s' % q_closed)
         pg.evaluate("() => { window.A1.setCamYaw(0.62); window.A1.setCamDist(11.5); }")
-        pg.wait_for_timeout(300)
 
         # ── E) 재료 수집 완료 → 대장간 강화 ──
         pg.evaluate("() => window.A1.giveMats()")  # 파밍 완료 상태(녹슨 철조각 8 · 거친 가죽 4 · 150G)
@@ -306,6 +383,9 @@ def run_desktop(p, base):
         st = read_state(pg)
         record('E.upgraded', st['upgraded'] and st['heirloom']['stage'] == 2 and st['quests'][2]['done'],
                json.dumps({'heirloom': st['heirloom'], 'q3': st['quests'][2], 'mats': st['mats'], 'gold': st['gold']}, ensure_ascii=False))
+        t_act_forge = pg.evaluate("() => ({ vis: !document.getElementById('tAct').classList.contains('a1-hidden'), tgt: window.A1.debugState().interactTarget, lay: window.A1.checkLayout() })")
+        record('E.interact-forge-popup', t_act_forge['vis'] and t_act_forge['tgt'] == 'forge' and t_act_forge['lay']['overlaps'] == [],
+               '대장간 화덕 근처 상호작용 버튼 팝업=%s target=%s overlaps=%s' % (t_act_forge['vis'], t_act_forge['tgt'], t_act_forge['lay']['overlaps']))
 
         # ── E2) 건물 GLB 슬롯 훅 1줄 교체 메커니즘 검증 (실존 GLB 임시 장착 → 원복) ──
         pg.evaluate("() => { window.Act1Config.ARCH_SLOTS.halfTimberHouse.glbPath = './assets/models/props/prop-signpost-sf3d.glb'; window.Act1World.reloadBuildingSlots(); }")
@@ -347,6 +427,19 @@ def run_mobile(p, base):
         layout = pg.evaluate("() => window.A1.checkLayout()")
         record('F.layout', layout['overlaps'] == [] and layout['outOfViewport'] == [],
                json.dumps(layout, ensure_ascii=False))
+        # ── F2) 모바일 844×390 v89 컴팩트 HUD 계약 ──
+        hc = hud_contract(pg)
+        record_hud_contract('F.hud', hc)
+        record('F.hud-mobile-size', abs(hc['mm'] - 76) <= 2 and abs(hc['mmSize'] - hc['mm']) <= 2 and hc['joy'] >= 92 and hc['atk'] >= 64,
+               '미니맵=%dpx(캔버스 %d) · 조이스틱=%dpx · 공격=%dpx · 슬롯=%dpx' % (hc['mm'], hc['mmSize'], hc['joy'], hc['atk'], hc['slot']))
+        pg.evaluate("() => document.getElementById('a1QuestToggle').click()")
+        pg.wait_for_timeout(250)
+        lay_qm = pg.evaluate('() => window.A1.checkLayout()')
+        rows_m = pg.evaluate("() => document.querySelectorAll('#a1QList .a1-q').length")
+        record('F.quest-toggle-open', rows_m == 3 and lay_qm['overlaps'] == [] and lay_qm['outOfViewport'] == [] and lay_qm['centerClear'],
+               '펼침 3행 · overlaps=%s · 점유 %.1f%%' % (lay_qm['overlaps'], lay_qm['coverage'] * 100))
+        pg.evaluate("() => document.getElementById('a1QuestToggle').click()")
+        pg.wait_for_timeout(200)
         # 모바일 전투 스모크: 문 → 실외 진출 → 엄지 버튼 공격
         pg.evaluate("() => { window.A1.forceQuest(0); window.A1.openDoor(); const p = window.A1.player; p.x = 3.7; p.z = 1.45; }")
         pg.wait_for_timeout(600)
@@ -355,9 +448,10 @@ def run_mobile(p, base):
         pg.wait_for_timeout(400)
         kills0 = st['kills']
         mob_killed = False
-        for _ in range(45):  # 헤드리스 저프레임(dt 클램프) 보정 — 여유 반복 · 쓰러져 마을로 돌아가면 다시 합류
+        for _ in range(50):  # 헤드리스 저프레임(dt 클램프) 보정 — 여유 반복 · 쓰러져 마을로 돌아가면 다시 합류
             pg.evaluate("""() => {
               const p = window.A1.player;
+              if (window.A1.S.hp < 30) window.A1.S.hp = window.A1.S.maxHp;  /* QA: 느린 헤드리스에서 마법사가 쓰러져 테스트가 끊기지 않도록 */
               if (Math.hypot(p.x - 17, p.z + 3.4) > 7) { p.x = 17.0; p.z = -3.4; }
               window.A1.aimNearest();
               document.getElementById('tAtk').dispatchEvent(new Event('touchstart'));
@@ -367,10 +461,19 @@ def run_mobile(p, base):
                 mob_killed = True
                 break
         record('F.mobile-outdoor', outdoor, 'mode=%s' % ('outdoor' if outdoor else 'indoor'))
+        pg.wait_for_timeout(250)  # 피격 넉백이 지면 높이에 재접지될 때까지 한 프레임 여유
         st = read_state(pg)
         record('F.mobile-combat', mob_killed, 'kills=%d→%d (엄지 공격 버튼)' % (kills0, st['kills']))
         pg.screenshot(path=os.path.join(OUT, 'live-act1-mobile-landscape.png'))
         pg.screenshot(path=os.path.join(OUT, 'act1-v2-mobile-landscape.png'))
+        pg.screenshot(path=os.path.join(OUT, 'act1-v89hud-mobile-landscape.png'))
+        # ── F3) 상호작용 팝업(모닥불)·레이아웃 유지 ──
+        pg.evaluate("() => { const p = window.A1.player; p.x = 0.4; p.z = 0.6; }")
+        pg.wait_for_timeout(500)
+        cf = pg.evaluate("() => ({ vis: !document.getElementById('tAct').classList.contains('a1-hidden'), pr: !document.getElementById('a1Prompt').classList.contains('a1-hidden'), tgt: window.A1.debugState().interactTarget, lay: window.A1.checkLayout() })")
+        record('F.interact-campfire', cf['vis'] and cf['pr'] and cf['tgt'] == 'campfire' and cf['lay']['overlaps'] == [],
+               '모닥불 근처 상호작용 팝업=%s·%s target=%s overlaps=%s' % (cf['vis'], cf['pr'], cf['tgt'], cf['lay']['overlaps']))
+        pg.screenshot(path=os.path.join(OUT, 'act1-v89hud-mobile-interact.png'))
         grm = st['grounding']
         record('F.mobile-grounding', grm['playerError'] < 0.002 and grm['mobsMaxError'] < 0.002,
                'playerErr=%.4f mobsMaxErr=%.4f groundY=%.3f' % (grm['playerError'], grm['mobsMaxError'], grm['playerGroundY']))

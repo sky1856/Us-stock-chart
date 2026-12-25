@@ -75,22 +75,46 @@
     } catch (e) { /* 사운드 실패는 무시 */ }
   }
 
-  /* ------------------------------------------------------ UI 렌더 */
+  /* ------------------------------------------------------ UI 렌더 (v89 컴팩트 HUD) */
+  /* 퀘스트 — 1줄 토글(현재 진행 중 1개) + 펼침 패널(3줄 컴팩트) */
+  function questStatusText(q, st) {
+    if (st.done) return '완료';
+    if (q.id === 2) return Math.min(st.count, q.target) + '/' + q.target;
+    return '진행';
+  }
   function renderQuests() {
     var box = el('a1QList');
-    var html = '';
+    var html = '', cur = null;
     CFG.QUESTS.forEach(function (q, i) {
       var st = S.quest[i];
-      var cnt = q.id === 2 ? (st.count + ' / ' + q.target) : (st.done ? '완료' : '');
+      if (!st.done && !cur) cur = q;
       html += '<div class="a1-q' + (st.done ? ' done' : '') + '" data-q="' + q.id + '">' +
         '<span class="mk">' + (st.done ? '✓' : (i + 1)) + '</span>' +
-        '<span class="tx">' + q.text + (q.id === 2 && !st.done ? ' <b style="color:var(--a1-gold)">(' + cnt + ')</b>' : '') +
-        '<small>' + q.sub + '</small></span></div>';
+        '<span class="tx">' + q.title + '</span>' +
+        '<span class="ct">' + questStatusText(q, st) + '</span></div>';
     });
     box.innerHTML = html;
     var doneN = S.quest.filter(function (q) { return q.done; }).length;
-    el('a1QCnt').textContent = doneN + ' / 3';
+    el('a1QCnt').textContent = doneN + '/' + CFG.QUESTS.length;
+    /* 토글 1줄 — 현재 진행 중 퀘스트(짧은 제목 + 소탕 카운트) */
+    var qcur = el('a1QCur');
+    if (qcur) {
+      if (cur) qcur.textContent = cur.title + (cur.id === 2 ? ' ' + Math.min(S.quest[1].count, cur.target) + '/' + cur.target : '');
+      else qcur.textContent = '모든 퀘스트 완료';
+    }
   }
+
+  function toggleQuests(force) {
+    var panel = el('a1Quests'), tog = el('a1QuestToggle');
+    if (!panel || !tog) return false;
+    var open = typeof force === 'boolean' ? force : panel.classList.contains('a1-hidden');
+    panel.classList.toggle('a1-hidden', !open);
+    tog.setAttribute('aria-expanded', open ? 'true' : 'false');
+    A1.questOpen = open;
+    checkLayout();
+    return open;
+  }
+  A1.toggleQuests = toggleQuests;
 
   A1.updateHud = function () {
     el('barHp').querySelector('i').style.transform = 'scaleX(' + clamp(S.hp / S.maxHp, 0, 1) + ')';
@@ -100,7 +124,7 @@
     var expNext = CFG.EXP_TO_NEXT[Math.min(S.level - 1, CFG.EXP_TO_NEXT.length - 1)] || 9999;
     el('barExp').querySelector('i').style.transform = 'scaleX(' + clamp(S.exp / expNext, 0, 1) + ')';
     el('txtExp').textContent = 'EXP ' + S.exp + ' / ' + (S.level >= CFG.MAX_LEVEL ? 'MAX' : expNext);
-    el('a1LvBadge').textContent = 'Lv ' + S.level;
+    el('a1LvBadge').textContent = 'Lv.' + S.level;
     el('a1Gold').textContent = S.gold;
     var badge = el('a1HeirBadge');
     if (S.heirloom) {
@@ -130,10 +154,10 @@
     return S.mats.rustIron >= c.mats.rustIron && S.mats.roughLeather >= c.mats.roughLeather && S.gold >= c.gold;
   };
 
-  function toast(msg) {
+  function toast(html) {
     var d = document.createElement('div');
     d.className = 'a1-toast a1-glass';
-    d.textContent = msg;
+    d.innerHTML = html;   /* 미니멀 SVG 아이콘 + 한글 — OS 이모지 0 */
     el('a1Toast').appendChild(d);
     setTimeout(function () { d.remove(); }, 2700);
   }
@@ -176,9 +200,9 @@
     q.count += (n || 1);
     if (q.count >= cfg.target) {
       q.done = true;
-      toast('📜 퀘스트 완료 — ' + cfg.text);
+      toast(icoSvg('scroll') + ' 퀘스트 완료 — ' + cfg.text);
       if (idx === 0) { gainExp(12); }
-      if (idx === 1) { gainExp(30); S.gold += 40; toast('🪙 보상 +40G'); }
+      if (idx === 1) { gainExp(30); S.gold += 40; toast(icoSvg('coin') + ' 보상 +40G'); }
       if (idx === 2) { gainExp(40); }
     }
     A1.updateHud();
@@ -206,7 +230,7 @@
     if (S.level >= CFG.MAX_LEVEL) S.exp = 0;
     if (leveled) {
       recalcStats(); S.hp = S.maxHp; S.mp = S.maxMp;
-      toast('✨ 레벨 업! Lv ' + S.level);
+      toast(icoSvg('star') + ' 레벨 업! Lv ' + S.level);
       sfx('level');
       levelRing();
     }
@@ -246,7 +270,7 @@
       attachWeapon();
       sfx('pickup');
       questProgress(0, 1);
-      toast('🗡 아버지의 유품을 받아 들었다 — ' + CFG.HEIRLOOM[S.classId][0].name);
+      toast(icoSvg(classIco()) + ' 아버지의 유품을 받아 들었다 — ' + CFG.HEIRLOOM[S.classId][0].name);
       INDOOR_STATE.chestDone = true;
       if (WORLD.INDOOR.chestLight) WORLD.INDOOR.chestLight.intensity = 0.25;
       if (WORLD.INDOOR.chestLock) WORLD.INDOOR.chestLock.material = new T.MeshBasicMaterial({ color: '#5a4326' });
@@ -258,7 +282,7 @@
     if (!WORLD.INDOOR.doorOpen) {
       WORLD.INDOOR.doorOpen = true;
       sfx('door');
-      toast('🚪 나무 문을 열었다 — 고향 마을이 보인다');
+      toast(icoSvg('door') + ' 나무 문을 열었다 — 고향 마을이 보인다');
       A1.doorOpening = true;
     }
   }
@@ -287,20 +311,20 @@
     if (dist(player.x, player.z, W.forge.x, W.forge.z) < W.forge.r) {
       if (A1.upgradeReady()) { doUpgrade(); return; }
       var c = CFG.UPGRADE_COSTS[2];
-      toast('대장간 화덕 — 연마 재료: ⛓녹슨 철조각 ' + S.mats.rustIron + '/' + c.mats.rustIron + ' · 🟫거친 가죽 ' + S.mats.roughLeather + '/' + c.mats.roughLeather + ' · 🪙' + S.gold + '/' + c.gold);
+      toast(icoSvg('hammer') + ' 대장간 화덕 — 연마 재료: ' + icoSvg('iron') + '녹슨 철조각 ' + S.mats.rustIron + '/' + c.mats.rustIron + ' · ' + icoSvg('leather') + '거친 가죽 ' + S.mats.roughLeather + '/' + c.mats.roughLeather + ' · ' + icoSvg('coin') + S.gold + '/' + c.gold);
       return;
     }
     if (dist(player.x, player.z, W.well.x, W.well.z) < W.well.r) {
       S.hp = Math.min(S.maxHp, S.hp + 30);
       dmgNumber(player.x, 1.6, player.z, '+30', 'heal');
-      toast('🪣 우물물 한 모금 — 몸이 조금 나아졌다');
+      toast(icoSvg('water') + ' 우물물 한 모금 — 몸이 조금 나아졌다');
       sfx('pickup');
       A1.updateHud();
       return;
     }
     if (dist(player.x, player.z, WORLD.campfirePos.x, WORLD.campfirePos.z) < 2.2) {
       S.mp = S.maxMp;
-      toast('🔥 모닥불 — 마력이 차오른다');
+      toast(icoSvg('flame') + ' 모닥불 — 마력이 차오른다');
       A1.updateHud();
       return;
     }
@@ -308,6 +332,46 @@
       reenterCabin();
       return;
     }
+  }
+
+  /* ------------------------------------------------------ 동적 상호작용 버튼 (v89)
+   * 상호작용 버튼·프롬프트는 상자·문·화덕·우물·모닥불·오두막 문 근처일 때만 팝업. */
+  var INTERACT_TEXT = {
+    chest: '참나무 상자 열기',
+    door: '나무 문 열기',
+    exit: '문 밖으로 나가기',
+    forge: '대장간 화덕 살펴보기',
+    forge_up: '유품 연마 · 강화',
+    well: '우물물 마시기',
+    campfire: '모닥불에 몸 녹이기',
+    cabin: '오두막으로 들어가기'
+  };
+  var lastInteractKey = '@';
+  function outdoorTarget() {
+    if (dist(player.x, player.z, W.forge.x, W.forge.z) < W.forge.r) return 'forge';
+    if (dist(player.x, player.z, W.well.x, W.well.z) < W.well.r) return 'well';
+    if (WORLD.campfirePos && dist(player.x, player.z, WORLD.campfirePos.x, WORLD.campfirePos.z) < 2.2) return 'campfire';
+    if (dist(player.x, player.z, W.cabinExterior.doorX, W.cabinExterior.doorZ) < W.cabinExterior.doorR) return 'cabin';
+    return null;
+  }
+  function setInteract(target) {
+    interactTarget = target;
+    var key = target || '';
+    if (target === 'door' && WORLD.INDOOR.doorOpen) key = 'exit';
+    if (target === 'forge' && A1.upgradeReady()) key = 'forge_up';
+    if (key === lastInteractKey) return;
+    lastInteractKey = key;
+    var btn = el('tAct'), pr = el('a1Prompt');
+    if (!key) {
+      btn.classList.add('a1-hidden'); pr.classList.add('a1-hidden');
+      A1.interactVisible = false;
+    } else {
+      btn.classList.remove('a1-hidden');
+      pr.innerHTML = icoSvg('hand') + '<b>상호작용</b> · ' + INTERACT_TEXT[key];
+      pr.classList.remove('a1-hidden');
+      A1.interactVisible = true;
+    }
+    checkLayout();
   }
 
   /* ------------------------------------------------------ 유품 강화(1탭 확정) */
@@ -324,7 +388,7 @@
     sfx('forge');
     questProgress(2, 1);
     var h = CFG.HEIRLOOM[S.classId][1];
-    toast('🔨 ' + h.name + ' — 유품이 은빛으로 빛난다! (공격력 +' + CFG.TIER_ATK[1] + ')');
+    toast(icoSvg('hammer') + ' ' + h.name + ' — 유품이 은빛으로 빛난다! (공격력 +' + CFG.TIER_ATK[1] + ')');
     A1.updateHud();
   }
   A1.tryUpgrade = function () { doUpgrade(); };
@@ -358,7 +422,7 @@
     player.z += (player.z - fromZ) / d * kb;
     if (S.hp <= 0) {
       S.hp = 0; S.dead = true; S.deadT = 1.6;
-      toast('☠ 쓰러졌다… 마을 모닥불에서 정신을 차린다');
+      toast(icoSvg('skull') + ' 쓰러졌다… 마을 모닥불에서 정신을 차린다');
     }
     A1.updateHud();
   }
@@ -705,7 +769,7 @@
         var t = list[i];
         if ((t.identifier != null ? t.identifier : 'm') !== stickId) continue;
         var dx = t.clientX - sc.x, dy = t.clientY - sc.y;
-        var d = Math.sqrt(dx * dx + dy * dy), max = 44;
+        var d = Math.sqrt(dx * dx + dy * dy), max = HUD.joyTravel || 44;
         if (d > max) { dx = dx / d * max; dy = dy / d * max; }
         knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
         A1.setMoveVector(dx / max, dy / max);
@@ -727,6 +791,10 @@
     window.addEventListener('touchmove', stickMove, { passive: false });
     window.addEventListener('touchend', stickEnd);
     window.addEventListener('touchcancel', stickEnd);
+    /* 데스크톱: 마우스로도 조이스틱 드래그 */
+    stick.addEventListener('mousedown', function (e) { e.preventDefault(); stickStart(e); });
+    window.addEventListener('mousemove', function (e) { if (stickId === 'm') stickMove(e); });
+    window.addEventListener('mouseup', function (e) { if (stickId === 'm') stickEnd(e); });
 
     function bindBtn(id, fn) {
       var b = el(id);
@@ -742,6 +810,10 @@
 
     el('a1Upgrade').addEventListener('click', doUpgrade);
     el('a1BagBtn').addEventListener('click', function () { A1.openBag(); });
+    var qt = el('a1QuestToggle');
+    if (qt) qt.addEventListener('click', function (e) { e.preventDefault(); toggleQuests(); });
+    window.addEventListener('resize', function () { layoutHud(); drawMinimap(); checkLayout(); });
+    window.addEventListener('orientationchange', function () { setTimeout(function () { layoutHud(); drawMinimap(); checkLayout(); }, 120); });
   }
 
   /* ------------------------------------------------------ 이동/카메라 */
@@ -891,22 +963,11 @@
       }
     }
 
-    /* 실내 상호작용 프롬프트 */
+    /* 동적 상호작용 — 실내는 상자·문, 실외는 화덕·우물·모닥불·오두막 문 근처에서만 버튼 팝업 */
     if (A1.mode === 'indoor') {
-      var tgt = WORLD.indoorTarget(player.x, player.z, INDOOR_STATE.chestDone);
-      interactTarget = tgt;
-      var pr = el('a1Prompt');
-      if (tgt === 'chest' && !INDOOR_STATE.chestDone) {
-        pr.classList.remove('a1-hidden');
-        pr.innerHTML = '<b>E</b> / 상호작용 — 참나무 상자 열기 <span style="color:var(--a1-gold)">✦ 황금빛이 감돈다</span>';
-      } else if (tgt === 'door') {
-        pr.classList.remove('a1-hidden');
-        pr.innerHTML = WORLD.INDOOR.doorOpen ? '문 밖으로 나가기 — 걸어 나가면 <b>고향 마을</b>' : '<b>E</b> / 상호작용 — 나무 문 열기';
-      } else {
-        pr.classList.add('a1-hidden');
-      }
+      setInteract(WORLD.indoorTarget(player.x, player.z, INDOOR_STATE.chestDone));
     } else {
-      el('a1Prompt').classList.add('a1-hidden');
+      setInteract(outdoorTarget());
       /* 지역 감지 */
       if (dist(player.x, player.z, W.plaza.x, W.plaza.z) < 13) setZone('village', '작은 고향 마을', '여관 · 대장간 · 우물 · 모닥불 — 언젠가 성채가 될 내 터전');
       else if (player.x > 14) setZone('east', '동쪽 초원 사냥터', '들개 · 잿빛 슬라임 · 들판 도적');
@@ -1132,29 +1193,212 @@
     cam.lookAt(player.x, WORLD.groundY(player.x, player.z) + 1.1, player.z);
   }
 
-  /* ------------------------------------------------------ HUD 겹침/화면이탈 검사 */
+  /* ------------------------------------------------------ v89 컴팩트 HUD 레이아웃 (결정론적 배치)
+   * 좌상단 직업 문장+HP/MP/EXP · 우상단 원형 미니맵 1개+가방+1줄 퀘스트 토글 ·
+   * 하단 좌 골드 조이스틱 · 하단 우 방사형 썸 팬(공격·회피·강공격·물약2·동적 상호작용).
+   * Z·X·C·V 벨트 없음 · 미니맵 중복 없음. */
+  var HUD = { joy: 105, slot: 46, atk: 74, fanR1: 79, fanR2: 137, mm: 78, fan: [], joyTravel: 44 };
+  A1.hudLayout = HUD;
+
+  function readSafeInsets() {
+    var p = el('a1SafeProbe');
+    if (!p) return { top: 0, right: 0, bottom: 0, left: 0 };
+    var cs = getComputedStyle(p);
+    return {
+      top: parseFloat(cs.paddingTop) || 0, right: parseFloat(cs.paddingRight) || 0,
+      bottom: parseFloat(cs.paddingBottom) || 0, left: parseFloat(cs.paddingLeft) || 0
+    };
+  }
+
+  function placeBtn(node, cx, cy, size) {
+    if (!node) return;
+    node.style.width = size + 'px';
+    node.style.height = size + 'px';
+    node.style.left = Math.round((cx - size / 2) * 10) / 10 + 'px';
+    node.style.top = Math.round((cy - size / 2) * 10) / 10 + 'px';
+  }
+
+  function layoutHud() {
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var safe = readSafeInsets();
+    var short = Math.min(vw, vh);
+    var desk = short >= 560;
+    document.body.classList.toggle('a1-desk', desk);
+    var joy = Math.round(clamp(short * 0.27, 92, 136));
+    var slot = Math.round(clamp(short * 0.118, 44, 56));
+    var atk = Math.round(clamp(short * 0.19, 64, 90));
+    var mm = desk ? 96 : 76;
+    var gap1 = Math.round(slot * 0.42);
+    var gap2 = Math.round(slot * 0.26);
+    var r1 = (atk + slot) / 2 + gap1;
+    var r2 = r1 + slot + gap2;
+    var mR = desk ? 14 : 10, mB = desk ? 14 : 12;
+    var atkCx = vw - safe.right - mR - atk / 2;
+    var atkCy = vh - safe.bottom - mB - atk / 2;
+    function at(deg, r) { var a = deg * Math.PI / 180; return { x: atkCx + Math.cos(a) * r, y: atkCy + Math.sin(a) * r }; }
+
+    /* 하단 좌 — 조이스틱 */
+    var st = el('a1Stick');
+    if (st) {
+      st.style.width = joy + 'px'; st.style.height = joy + 'px';
+      st.style.left = Math.round(safe.left + (desk ? 14 : 10)) + 'px';
+      st.style.top = Math.round(vh - safe.bottom - (desk ? 16 : 14) - joy) + 'px';
+    }
+    var knob = el('a1StickKnob');
+    var kd = Math.round(joy * 0.42);
+    if (knob) {
+      knob.style.width = kd + 'px'; knob.style.height = kd + 'px';
+      knob.style.marginLeft = (-kd / 2) + 'px'; knob.style.marginTop = (-kd / 2) + 'px';
+    }
+    HUD.joyTravel = Math.round(joy / 2 - kd / 2);
+
+    /* 우상단 — 원형 미니맵 1개 */
+    var mmEl = el('a1Minimap');
+    var cv = el('a1MinimapCv');
+    if (mmEl) { mmEl.style.width = mm + 'px'; mmEl.style.height = mm + 'px'; }
+    if (cv) {
+      var back = mm * 2;
+      if (cv.width !== back) { cv.width = back; cv.height = back; }
+    }
+
+    /* 하단 우 — v89 방사형 썸 팬: 공격 중심 · 회피(-90) · 강공격(-135) · HP 물약(-180)
+     * · MP 물약(-90 외곽) · 상호작용(-140 외곽, 대상 근처일 때만 표시) */
+    var fan = [
+      { id: 'tAtk', deg: 0, r: 0, size: atk },
+      { id: 'tDodge', deg: -90, r: r1, size: slot },
+      { id: 'tHeavy', deg: -135, r: r1, size: slot },
+      { id: 'pBtnHp', deg: -180, r: r1, size: slot },
+      { id: 'pBtnMp', deg: -90, r: r2, size: slot },
+      { id: 'tAct', deg: -140, r: r2, size: slot }
+    ];
+    HUD.fan = [];
+    fan.forEach(function (f) {
+      var p = f.r === 0 ? { x: atkCx, y: atkCy } : at(f.deg, f.r);
+      placeBtn(el(f.id), p.x, p.y, f.size);
+      HUD.fan.push({ id: f.id, deg: f.deg, r: Math.round(f.r), size: f.size, cx: Math.round(p.x), cy: Math.round(p.y) });
+    });
+    HUD.joy = joy; HUD.slot = slot; HUD.atk = atk; HUD.mm = mm;
+    HUD.fanR1 = Math.round(r1); HUD.fanR2 = Math.round(r2);
+    HUD.viewport = { w: vw, h: vh, safe: safe, desk: desk };
+    return HUD;
+  }
+  A1.layoutHud = layoutHud;
+
+  /* ------------------------------------------------------ 미니맵 (원형 1개 · v89)
+   * 플레이어 점 · 오두막 · 대장간 · 모닥불 · 우물 · 몬스터 · 퀘스트 마커(밖이면 가장자리 화살표) */
+  var mmCtx = null, mmLastT = -1;
+  function drawMinimap() {
+    var cv = el('a1MinimapCv'); if (!cv) return;
+    if (!mmCtx) mmCtx = cv.getContext('2d');
+    if (!mmCtx) return;
+    var ctx = mmCtx, SZ = cv.width || 192, c = SZ / 2, u = SZ / 192, R = c - 3 * u;
+    ctx.clearRect(0, 0, SZ, SZ);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(c, c, R, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = 'rgba(9,7,5,0.90)'; ctx.fillRect(0, 0, SZ, SZ);
+
+    var indoor = A1.mode === 'indoor', cx, cy, sc;
+    var rminX = W.cabin.minX - 0.5, rmaxX = W.cabin.maxX + 0.9, rminZ = W.cabin.minZ - 0.5, rmaxZ = W.cabin.maxZ + 0.5;
+    if (indoor) {
+      sc = (R * 1.8) / Math.max(rmaxX - rminX, rmaxZ - rminZ);
+      cx = (rminX + rmaxX) / 2; cy = (rminZ + rmaxZ) / 2;
+    } else { cx = player.x; cy = player.z; sc = R / 17; }   /* 반경 17m 시야 */
+    function X(x) { return c + (x - cx) * sc; }
+    function Z(z) { return c + (z - cy) * sc; }
+    function dot(x, y, r, fill, stroke) {
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = fill; ctx.fill();
+      if (stroke) { ctx.lineWidth = 1.3 * u; ctx.strokeStyle = stroke; ctx.stroke(); }
+    }
+    function questMark(x, z) {
+      var qx = X(x), qz = Z(z), dx = qx - c, dy = qz - c, d = Math.sqrt(dx * dx + dy * dy) || 0.001;
+      var out = d > R - 12 * u;
+      if (out) { var k = (R - 9 * u) / d; qx = c + dx * k; qz = c + dy * k; }
+      var s = (out ? 7.6 : 7) * u;
+      ctx.save(); ctx.translate(qx, qz); ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = '#f2dca6'; ctx.strokeStyle = '#17120b'; ctx.lineWidth = 1.2 * u;
+      ctx.fillRect(-s, -s, s * 2, s * 2); ctx.strokeRect(-s, -s, s * 2, s * 2);
+      ctx.restore();
+    }
+    ctx.strokeStyle = 'rgba(201,164,76,0.15)'; ctx.lineWidth = 1 * u;
+    ctx.beginPath(); ctx.arc(c, c, R * 0.55, 0, Math.PI * 2); ctx.stroke();
+
+    if (indoor) {
+      /* 오두막 실내 — 방 윤곽 · 벽난로 · 상자 · 문 */
+      ctx.fillStyle = 'rgba(201,164,76,0.10)'; ctx.strokeStyle = 'rgba(201,164,76,0.55)'; ctx.lineWidth = 1.4 * u;
+      ctx.fillRect(X(rminX), Z(rminZ), (rmaxX - rminX) * sc, (rmaxZ - rminZ) * sc);
+      ctx.strokeRect(X(rminX), Z(rminZ), (rmaxX - rminX) * sc, (rmaxZ - rminZ) * sc);
+      dot(X(-2.4), Z(-2.2), 5.2 * u, '#ff9a3c', '#3a1a08');
+      dot(X(W.cabin.chest.x), Z(W.cabin.chest.z), 5.8 * u, INDOOR_STATE.chestDone ? '#6b6152' : '#f2dca6', '#17120b');
+      dot(X(W.cabin.door.x), Z(W.cabin.door.z), 5.2 * u, WORLD.INDOOR.doorOpen ? '#9ad08e' : '#c9a44c', '#17120b');
+      if (!S.quest[0].done) questMark(W.cabin.chest.x, W.cabin.chest.z);
+      else if (!S.quest[1].done) questMark(W.cabin.door.x, W.cabin.door.z);
+      else if (!S.quest[2].done) questMark(W.cabin.door.x, W.cabin.door.z);
+    } else {
+      /* 야외 — 광장 · 오두막 · 대장간 · 모닥불 · 우물 · 몬스터 · 퀘스트 마커 */
+      ctx.strokeStyle = 'rgba(201,164,76,0.18)'; ctx.lineWidth = 1.2 * u;
+      ctx.beginPath(); ctx.arc(X(W.plaza.x), Z(W.plaza.z), 12.5 * sc, 0, Math.PI * 2); ctx.stroke();
+      var cf = WORLD.campfirePos || { x: 0, z: 0 };
+      dot(X(W.cabinExterior.x), Z(W.cabinExterior.z), 6.4 * u, '#c9a44c', '#17120b');
+      dot(X(W.forge.x), Z(W.forge.z), 6 * u, '#e0803a', '#17120b');
+      dot(X(cf.x), Z(cf.z), 5.4 * u, '#f2b24c', '#17120b');
+      dot(X(W.well.x), Z(W.well.z), 4.8 * u, '#5d8fc4', '#17120b');
+      var questMob = null, qd = 1e9;
+      mobs.forEach(function (m) {
+        if (m.state === 'dead') return;
+        var gx = m.group.position.x, gz = m.group.position.z;
+        var col = m.type === 'bandit' ? '#e0533c' : (m.type === 'slime' ? '#9ab8d0' : '#d25548');
+        dot(X(gx), Z(gz), (m.type === 'bandit' ? 6 : 5) * u, col, '#17120b');
+        if (!S.quest[1].done && (m.type === 'dog' || m.type === 'slime')) {
+          var dd = dist(gx, gz, player.x, player.z);
+          if (dd < qd) { qd = dd; questMob = m; }
+        }
+      });
+      if (!S.quest[0].done) questMark(W.cabinExterior.doorX, W.cabinExterior.doorZ);
+      else if (!S.quest[1].done) {
+        if (questMob) {
+          var mgx = questMob.group.position.x, mgz = questMob.group.position.z;
+          ctx.strokeStyle = 'rgba(242,220,166,0.95)'; ctx.lineWidth = 1.6 * u;
+          ctx.beginPath(); ctx.arc(X(mgx), Z(mgz), 11 * u, 0, Math.PI * 2); ctx.stroke();
+          questMark(mgx, mgz);
+        } else questMark(26, 0);
+      } else if (!S.quest[2].done) questMark(W.forge.x, W.forge.z);
+    }
+    /* 플레이어 점 + 시선 방향 */
+    var ppx = Math.max(9 * u, Math.min(SZ - 9 * u, X(player.x)));
+    var ppz = Math.max(9 * u, Math.min(SZ - 9 * u, Z(player.z)));
+    ctx.save();
+    ctx.translate(ppx, ppz); ctx.rotate(Math.atan2(Math.cos(player.yaw), Math.sin(player.yaw)));
+    ctx.beginPath(); ctx.moveTo(13 * u, 0); ctx.lineTo(4.5 * u, -5.4 * u); ctx.lineTo(4.5 * u, 5.4 * u); ctx.closePath();
+    ctx.fillStyle = 'rgba(242,220,166,0.8)'; ctx.fill();
+    ctx.restore();
+    dot(ppx, ppz, 6.2 * u, '#fff3cf', '#17120b');
+    ctx.restore();
+    /* 북쪽 눈금 */
+    ctx.beginPath(); ctx.moveTo(c, 1.5 * u); ctx.lineTo(c - 3.4 * u, 7 * u); ctx.lineTo(c + 3.4 * u, 7 * u); ctx.closePath();
+    ctx.fillStyle = 'rgba(201,164,76,0.9)'; ctx.fill();
+  }
+  A1.drawMinimap = drawMinimap;
+
+  /* ------------------------------------------------------ HUD 겹침/화면이탈/개방면적 검사 */
   function hudRects() {
-    var ids = ['a1Stats', 'a1Quests', 'a1Keys', 'a1Upgrade', 'a1Prompt'];
+    var ids = ['a1Stats', 'a1BagBtn', 'a1Minimap', 'a1QuestToggle', 'a1Quests', 'a1Keys', 'a1Upgrade', 'a1Prompt',
+      'a1Stick', 'tAtk', 'tDodge', 'tHeavy', 'pBtnHp', 'pBtnMp', 'tAct'];
     var out = [];
     ids.forEach(function (id) {
       var e = el(id);
       if (!e || e.classList.contains('a1-hidden') || e.hidden) return;
+      if (!e.getClientRects().length) return;
       var r = e.getBoundingClientRect();
-      if (r.width === 0 && r.height === 0) return;
+      if (r.width < 1 || r.height < 1) return;
       out.push({ id: id, rect: r });
     });
-    if (el('a1Touch') && !el('a1Touch').classList.contains('a1-hidden')) {
-      ['a1Stick', 'tAtk', 'tDodge', 'tHeavy', 'tAct'].forEach(function (id) {
-        var e = el(id);
-        var r = e.getBoundingClientRect();
-        if (r.width > 0) out.push({ id: id, rect: r });
-      });
-    }
     return out;
   }
   function checkLayout() {
     var rs = hudRects(), overlaps = [], oov = [];
     var vw = window.innerWidth, vh = window.innerHeight;
+    var area = 0;
     for (var i = 0; i < rs.length; i++) {
       for (var j = i + 1; j < rs.length; j++) {
         var a = rs[i].rect, b = rs[j].rect;
@@ -1164,10 +1408,22 @@
       }
       var r = rs[i].rect;
       if (r.left < -2 || r.top < -2 || r.right > vw + 2 || r.bottom > vh + 2) oov.push(rs[i].id);
+      area += Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
     }
+    /* 중앙 75% 개방 — 중앙 영역(가로 25~75% · 세로 20~80%)을 점유하는 HUD 금지 */
+    var cc = { l: vw * 0.25, r: vw * 0.75, t: vh * 0.20, b: vh * 0.80 };
+    var centerHits = [];
+    rs.forEach(function (o) {
+      var r = o.rect;
+      var ix = Math.max(0, Math.min(r.right, cc.r) - Math.max(r.left, cc.l));
+      var iy = Math.max(0, Math.min(r.bottom, cc.b) - Math.max(r.top, cc.t));
+      if (ix > 0 && iy > 0) centerHits.push(o.id);
+    });
+    var coverage = Math.round(area / (vw * vh) * 1000) / 1000;
     A1.overlaps = overlaps;
     A1.outOfViewport = oov;
-    return { overlaps: overlaps, outOfViewport: oov };
+    A1.hudMeta = { coverage: coverage, open: Math.round((1 - coverage) * 1000) / 1000, centerClear: centerHits.length === 0, centerHits: centerHits, count: rs.length, viewport: vw + 'x' + vh };
+    return { overlaps: overlaps, outOfViewport: oov, coverage: coverage, centerClear: centerHits.length === 0, centerHits: centerHits };
   }
   A1.checkLayout = checkLayout;
 
@@ -1203,6 +1459,18 @@
       renderer: { triangles: WORLD.renderer ? WORLD.renderer.info.render.triangles : null, calls: WORLD.renderer ? WORLD.renderer.info.render.calls : null },
       overlaps: A1.overlaps || [],
       outOfViewport: A1.outOfViewport || [],
+      hud: {
+        version: 'v89',
+        interactTarget: interactTarget,
+        interactVisible: !!A1.interactVisible,
+        questOpen: !!A1.questOpen,
+        layout: A1.hudMeta || null,
+        fan: (A1.hudLayout && A1.hudLayout.fan) || [],
+        joy: A1.hudLayout ? A1.hudLayout.joy : null,
+        slot: A1.hudLayout ? A1.hudLayout.slot : null,
+        atk: A1.hudLayout ? A1.hudLayout.atk : null,
+        minimap: A1.hudLayout ? A1.hudLayout.mm : null
+      },
       camYaw: Math.round(camYaw * 1000) / 1000,
       grounding: (function () {
         var pg = WORLD.groundY(player.x, player.z);
@@ -1297,7 +1565,11 @@
     hand: '<path d="M8.2 12V5.6a1.5 1.5 0 0 1 3 0V11V4.6a1.5 1.5 0 0 1 3 0V11V6.2a1.5 1.5 0 0 1 3 0v7l1.3-1.3a1.4 1.4 0 0 1 2 2L15.8 19.4H9.2l-2.7-3.6 1.7-1.6z"/>',
     staff: '<path d="M5.6 21 15 8.2"/><circle cx="17.2" cy="5.4" r="2.6"/><path d="M13.2 7.6l4.2 3"/>',
     daggers: '<path d="M4.2 4.2 9.4 9.4 7.8 11 3.2 6.4z"/><path d="M19.8 4.2 14.6 9.4 16.2 11l4.6-4.6z"/><path d="M8.4 11.6 12 20l3.6-8.4-3.6-1.8z"/>',
-    bow: '<path d="M7.4 3.2c5.8 3 5.8 14.6 0 17.6"/><path d="M7.4 3.2v17.6"/><path d="M4.4 12h12.4"/><path d="M17 12l-3-2v4z"/>'
+    bow: '<path d="M7.4 3.2c5.8 3 5.8 14.6 0 17.6"/><path d="M7.4 3.2v17.6"/><path d="M4.4 12h12.4"/><path d="M17 12l-3-2v4z"/>',
+    door: '<path d="M7.2 20.4V5.8a2 2 0 0 1 2-2h5.6a2 2 0 0 1 2 2v14.6"/><path d="M4.6 20.4h14.8"/><circle cx="13.7" cy="12.6" r=".9"/>',
+    star: '<path d="M12 3l2.4 5.4 5.9.6-4.4 4 1.3 5.8L12 15.9 6.8 18.8 8.1 13 3.7 9l5.9-.6z"/>',
+    skull: '<path d="M12 3.2a7 7 0 0 0-7 7c0 2.6 1.5 4.2 3.2 5.1v2.4h7.6v-2.4c1.7-.9 3.2-2.5 3.2-5.1a7 7 0 0 0-7-7z"/><circle cx="9.4" cy="10.4" r="1.4"/><circle cx="14.6" cy="10.4" r="1.4"/><path d="M10.6 17.7v3.1M13.4 17.7v3.1"/>',
+    water: '<path d="M12 3.4c3.4 4.3 5.6 7.1 5.6 10.1a5.6 5.6 0 0 1-11.2 0c0-3 2.2-5.8 5.6-10.1z"/><path d="M9.2 14.6a2.8 2.8 0 0 0 2.2 2.6"/>'
   };
   function icoSvg(name, cls) {
     var p = ICO_PATHS[name] || ICO_PATHS.bag;
@@ -1498,6 +1770,8 @@
     }
 
     WORLD.renderer.render(A1.mode === 'indoor' ? WORLD.INDOOR.scene : WORLD.scene, WORLD.camera);
+    /* 미니맵 — 약 8fps 제한 갱신 */
+    if (rafT - mmLastT > 0.12) { mmLastT = rafT; drawMinimap(); }
   }
 
   /* ------------------------------------------------------ 부트 */
@@ -1532,23 +1806,33 @@
       /* 몬스터 스폰 */
       CFG.SPAWNS.forEach(function (sp) { spawnMob(sp.type, sp.x, sp.z); });
 
-      /* HUD 표시 */
-      el('a1ClassName').innerHTML = icoSvg(classIco()) + ' ' + c.name;
+      /* HUD 표시 — v89 컴팩트 (좌상단 문장 · 우상단 미니맵+가방+퀘스트 · 하단 좌 조이스틱 · 하단 우 썸 팬) */
+      el('a1Emblem').innerHTML = icoSvg(classIco());
+      el('a1ClassName').textContent = c.name;
       el('a1WeapName').textContent = CFG.HEIRLOOM[cls][0].name;
-      /* 정적 HTML 의 data-ico 자리들(동전·가방·퀘스트·엄지버튼·물약·강화)에 SVG 실루엣 주입 */
+      /* 직업별 강공격 스킬 아이콘 */
+      var heavyIco = { warrior: 'flame', mage: 'flame', rogue: 'daggers', ranger: 'bow' }[cls] || 'flame';
+      var hv = el('tHeavy');
+      if (hv) {
+        var hi = hv.querySelector('[data-ico]');
+        if (hi) hi.setAttribute('data-ico', heavyIco);
+      }
+      /* 정적 HTML 의 data-ico 자리들(동전·가방·퀘스트·회피·공격·상호작용·물약·강화)에 SVG 실루엣 주입 */
       Array.prototype.forEach.call(document.querySelectorAll('[data-ico]'), function (node) {
         node.innerHTML = icoSvg(node.getAttribute('data-ico'));
       });
-      el('a1Stats').classList.remove('a1-hidden');
-      el('a1Quests').classList.remove('a1-hidden');
-      el('a1Zone').classList.remove('a1-hidden');
       var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-      if (isTouch) el('a1Touch').classList.remove('a1-hidden');
-      else el('a1Keys').classList.remove('a1-hidden');
-      el('a1Pots').classList.remove('a1-hidden');
+      document.body.classList.toggle('a1-touch', isTouch);
+      el('a1Stats').classList.remove('a1-hidden');
+      el('a1MiniWrap').classList.remove('a1-hidden');
+      el('a1Zone').classList.remove('a1-hidden');
+      el('a1Touch').classList.remove('a1-hidden');
+      if (!isTouch) el('a1Keys').classList.remove('a1-hidden');
 
+      layoutHud();
       A1.updateHud();
       renderQuests();
+      drawMinimap();
       checkLayout();
       setZone('cabin', '외진 오두막', '아버지가 남긴 집 — 등불 하나가 켜져 있다');
 
@@ -1557,7 +1841,7 @@
       A1.booted = true;
       requestAnimationFrame(loop);
     } catch (e) {
-      A1._bootError = String(e && e.message || e);
+      A1._bootError = String(e && (e.stack || e.message) || e);
       var bc = document.querySelector('#a1Boot .boot-card b');
       if (bc) bc.textContent = '시작 실패: ' + A1._bootError;
     }

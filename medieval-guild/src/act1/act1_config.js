@@ -20,7 +20,7 @@
    * ------------------------------------------------------------------------ */
   ACT1.CLASSES = {
     warrior: {
-      id: 'warrior', name: '전사', epithet: '잿빛 기사의 후예', icon: '⚔️',
+      id: 'warrior', name: '전사', epithet: '잿빛 기사의 후예', icon: 'sword',
       color: '#c9a44c', cloak: '#5a4630', cloth: '#6f5236', trim: '#d8b46a',
       desc: '묵직한 한 방과 단단한 몸. 녹슨 아버지의 쇠검을 쥐면 자루가 손에 익는다.',
       base: { hp: 128, mp: 40, atk: 17, def: 6, speed: 4.55, crit: 0.05 },
@@ -32,7 +32,7 @@
       hint: '기본 공격은 넓은 베기, 강공격은 전방을 쓸어 버리는 회전 베기.'
     },
     mage: {
-      id: 'mage', name: '마법사', epithet: '금 간 수정의 계승자', icon: '🔮',
+      id: 'mage', name: '마법사', epithet: '금 간 수정의 계승자', icon: 'staff',
       color: '#8fb4e8', cloak: '#2c3556', cloth: '#3b4670', trim: '#d8b46a',
       desc: '멀리서 쏘는 비전 탄환과 폭발하는 화염. 체력은 가볍지만 화력은 크다.',
       base: { hp: 88, mp: 92, atk: 18, def: 3, speed: 4.35, crit: 0.08 },
@@ -44,7 +44,7 @@
       hint: '기본 공격은 비전 탄환, 강공격은 착탄 지점에서 터지는 화염구.'
     },
     rogue: {
-      id: 'rogue', name: '도적', epithet: '그림자에 익은 손', icon: '🗡️',
+      id: 'rogue', name: '도적', epithet: '그림자에 익은 손', icon: 'daggers',
       color: '#d08a7a', cloak: '#3a2626', cloth: '#2c2523', trim: '#b9a58a',
       desc: '빠른 연격과 높은 치명타. 짧은 사거리를 발놀림으로 벌충한다.',
       base: { hp: 104, mp: 48, atk: 15, def: 4, speed: 5.35, crit: 0.22 },
@@ -56,7 +56,7 @@
       hint: '기본 공격은 쌍단검 연격, 강공격은 앞으로 파고드는 십자 베기.'
     },
     ranger: {
-      id: 'ranger', name: '궁수', epithet: '숲바람의 사냥꾼', icon: '🏹',
+      id: 'ranger', name: '궁수', epithet: '숲바람의 사냥꾼', icon: 'bow',
       color: '#a8c37a', cloak: '#33452b', cloth: '#5a5a3a', trim: '#d8c08a',
       desc: '긴 사거리의 화살로 먼저 맞히고, 발걸음으로 거리를 만든다.',
       base: { hp: 98, mp: 55, atk: 16, def: 4, speed: 4.95, crit: 0.15 },
@@ -118,13 +118,13 @@
 
   /* ---------------------------------------------------------------- 재료·골드 */
   ACT1.MATERIALS = {
-    rustIron: { id: 'rustIron', name: '녹슨 철조각', icon: '⛓', color: '#9a8f84', act: 1, desc: '들판의 잡동사니와 버려진 쇠붙이에서 주워 모은 오래된 철조각.' },
-    roughLeather: { id: 'roughLeather', name: '거친 가죽', icon: '🟫', color: '#a8764a', act: 1, desc: '들개의 털가죽을 말려 다듬은 거친 가죽. 두르면 자루가 미끄러지지 않는다.' },
+    rustIron: { id: 'rustIron', name: '녹슨 철조각', icon: 'iron', color: '#9a8f84', act: 1, desc: '들판의 잡동사니와 버려진 쇠붙이에서 주워 모은 오래된 철조각.' },
+    roughLeather: { id: 'roughLeather', name: '거친 가죽', icon: 'leather', color: '#a8764a', act: 1, desc: '들개의 털가죽을 말려 다듬은 거친 가죽. 두르면 자루가 미끄러지지 않는다.' },
     steelIngot: { id: 'steelIngot', name: '강철 주괴', icon: '▰', color: '#b7c0c9', act: 2, desc: '2~3막 폐광산·늪지에서 얻는 단단한 강철 덩이.' },
     blueCrystal: { id: 'blueCrystal', name: '푸른 마석', icon: '◆', color: '#6fa8ff', act: 2, desc: '2~3막 폐광산·늪지에서 얻는 푸른 마력 결정.' },
     starlightOre: { id: 'starlightOre', name: '성광 광석', icon: '✦', color: '#ffe08a', act: 4, desc: '4막 적 간부가 지니고 있는 별빛이 밴 광석.' },
-    officerToken: { id: 'officerToken', name: '적 간부 증표', icon: '🛡', color: '#b4503f', act: 4, desc: '4막 적 간부를 쓰러뜨려 얻는 증표.' },
-    eternalEmber: { id: 'eternalEmber', name: '꺼지지 않는 불씨', icon: '🔥', color: '#ff9a3c', act: 5, desc: '5막 진입 전 최종 각성에 쓰이는 마지막 불씨.' },
+    officerToken: { id: 'officerToken', name: '적 간부 증표', icon: 'token', color: '#b4503f', act: 4, desc: '4막 적 간부를 쓰러뜨려 얻는 증표.' },
+    eternalEmber: { id: 'eternalEmber', name: '꺼지지 않는 불씨', icon: 'ember', color: '#ff9a3c', act: 5, desc: '5막 진입 전 최종 각성에 쓰이는 마지막 불씨.' },
     relicShard: { id: 'relicShard', name: '성유물 파편', icon: '❖', color: '#d8c89a', act: 5, desc: '5막 진입 전 최종 각성에 쓰이는 성유물 조각.' }
   };
 
