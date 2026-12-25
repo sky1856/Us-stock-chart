@@ -105,7 +105,7 @@
     var badge = el('a1HeirBadge');
     if (S.heirloom) {
       var h = CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1];
-      badge.textContent = '🗡 ' + h.name + ' · ' + CFG.TIER_LABEL[S.heirloom.stage - 1];
+      badge.innerHTML = icoSvg(classIco()) + ' ' + h.name + ' · ' + CFG.TIER_LABEL[S.heirloom.stage - 1];
       badge.classList.remove('unsold');
       badge.title = h.desc;
     } else {
@@ -116,7 +116,7 @@
     var mc = el('a1MatCount');
     if (S.mats.rustIron + S.mats.roughLeather > 0) {
       mc.style.display = '';
-      mc.innerHTML = '<span title="녹슨 철조각">⛓' + S.mats.rustIron + '</span> <span title="거친 가죽">🟫' + S.mats.roughLeather + '</span>';
+      mc.innerHTML = '<span title="녹슨 철조각" class="a1-ico">' + icoSvg('iron') + '</span>' + S.mats.rustIron + ' <span title="거친 가죽" class="a1-ico">' + icoSvg('leather') + '</span>' + S.mats.roughLeather;
     } else mc.style.display = 'none';
     renderQuests();
     /* 강화 버튼 */
@@ -215,7 +215,7 @@
   function levelRing() {
     var m = new T.Mesh(new T.TorusGeometry(1.0, 0.06, 8, 32), new T.MeshBasicMaterial({ color: '#ffd76a', transparent: true, opacity: 0.9 }));
     m.rotation.x = -Math.PI / 2;
-    m.position.set(player.x, 0.3, player.z);
+    m.position.set(player.x, WORLD.groundY(player.x, player.z) + 0.3, player.z);
     WORLD.scene.add(m);
     fx.push({ mesh: m, t: 0, dur: 0.9, kind: 'ring' });
   }
@@ -223,7 +223,7 @@
   /* ------------------------------------------------------ 아이템 팝업(유품 수령) */
   function showHeirloomPopup(cb) {
     var h = CFG.HEIRLOOM[S.classId][0];
-    el('popName').textContent = (CFG.CLASSES[S.classId].icon) + ' ' + h.name;
+    el('popName').innerHTML = icoSvg(classIco()) + ' ' + h.name;
     el('popTier').textContent = CFG.TIER_LABEL[0] + ' · 1단계 유품 · 공격력 +' + CFG.TIER_ATK[0];
     el('popDesc').textContent = h.desc;
     var pop = el('a1ItemPop');
@@ -345,7 +345,7 @@
     var real = Math.max(1, Math.round(dmg - c.base.def * 0.8));
     S.hp -= real;
     player.hitT = 0.18;
-    dmgNumber(player.x, 1.7, player.z, '-' + real, 'player');
+    dmgNumber(player.x, player.group.position.y + 1.7, player.z, '-' + real, 'player');
     sfx('hurt');
     /* 피격 플래시 */
     var h = el('a1HitFx');
@@ -373,7 +373,7 @@
     mob.hitT = 0.16;
     mob.aggroT = 6;
     if (mob.state === 'idle') mob.state = 'chase';
-    dmgNumber(mob.group.position.x, mob.cfg.height, mob.group.position.z, real, isCrit ? 'crit' : '');
+    dmgNumber(mob.group.position.x, mob.group.position.y + mob.cfg.height, mob.group.position.z, real, isCrit ? 'crit' : '');
     hitstopT = Math.max(hitstopT, isCrit ? 0.085 : 0.055);
     sfx('hit');
     if (opts.knock) {
@@ -393,6 +393,7 @@
   function killMob(mob) {
     mob.state = 'dead';
     mob.deadT = 1.1;
+    mob.deadBaseY = mob.groundY != null ? mob.groundY : WORLD.groundY(mob.group.position.x, mob.group.position.z);
     S.kills++;
     /* 드랍 */
     var g = Math.round(rnd(mob.cfg.gold[0], mob.cfg.gold[1]));
@@ -423,21 +424,22 @@
       var m = CFG.MATERIALS[val];
       mesh = new T.Mesh(new T.BoxGeometry(0.18, 0.18, 0.1), new T.MeshLambertMaterial({ color: m.color, emissive: new T.Color(m.color), emissiveIntensity: 0.35 }));
     }
-    mesh.position.set(x, 0.4, z);
+    mesh.position.set(x, WORLD.groundY(x, z) + 0.4, z);
     WORLD.scene.add(mesh);
     drops.push({ mesh: mesh, kind: kind, val: val, x: x, z: z, t: 0, mag: false });
   }
 
   function collectDrop(d) {
+    var dy = d.mesh.position.y + 0.55;
     if (d.kind === 'gold') {
       S.gold += d.val;
-      dmgNumber(d.mesh.position.x, 0.9, d.mesh.position.z, '+' + d.val + 'G', 'gold');
+      dmgNumber(d.mesh.position.x, dy, d.mesh.position.z, '+' + d.val + 'G', 'gold');
     } else if (d.kind === 'pot') {
       S.potions[d.val] = (S.potions[d.val] || 0) + 1;
-      dmgNumber(d.mesh.position.x, 0.9, d.mesh.position.z, '+ ' + (d.val === 'hp' ? 'HP 물약' : 'MP 물약'), 'heal');
+      dmgNumber(d.mesh.position.x, dy, d.mesh.position.z, '+ ' + (d.val === 'hp' ? 'HP 물약' : 'MP 물약'), 'heal');
     } else {
       S.mats[d.val] = (S.mats[d.val] || 0) + 1;
-      dmgNumber(d.mesh.position.x, 0.9, d.mesh.position.z, '+ ' + CFG.MATERIALS[d.val].name, 'gold');
+      dmgNumber(d.mesh.position.x, dy, d.mesh.position.z, '+ ' + CFG.MATERIALS[d.val].name, 'gold');
     }
     sfx('gold');
     WORLD.scene.remove(d.mesh);
@@ -503,13 +505,15 @@
   function spawnMob(type, x, z) {
     var cfg = CFG.MONSTERS[type];
     var mm = buildMobMesh(type);
-    mm.group.position.set(x, 0, z);
+    var gy = WORLD.groundY(x, z);
+    mm.group.position.set(x, gy, z);
     WORLD.scene.add(mm.group);
     var mob = {
       type: type, cfg: cfg, group: mm.group, barBg: mm.barBg, barFg: mm.barFg,
       x: x, z: z, homeX: x, homeZ: z, hp: cfg.hp, maxHp: cfg.hp,
       state: 'idle', t: 0, cdT: rnd(0, 0.6), aggroT: 0, hitT: 0, deadT: 0,
-      bobT: rnd(0, 6), wanderX: x, wanderZ: z, wanderT: 0
+      bobT: rnd(0, 6), wanderX: x, wanderZ: z, wanderT: 0,
+      groundY: gy, bobY: 0, deadBaseY: gy
     };
     mobs.push(mob);
     return mob;
@@ -527,7 +531,7 @@
       mesh = new T.Mesh(new T.SphereGeometry(kind === 'fireorb' ? 0.22 : 0.13, 8, 7), new T.MeshBasicMaterial({ color: color }));
     }
     var start = kind === 'arrow' || kind === 'pierce' ? 0.7 : 0.85; /* 근접점박이 빗나감 방지 — 몹 안쪽에서도 히트 */
-    mesh.position.set(player.x + dir.x * start, 1.15, player.z + dir.z * start);
+    mesh.position.set(player.x + dir.x * start, WORLD.groundY(player.x, player.z) + 1.15, player.z + dir.z * start);
     mesh.rotation.y = player.yaw;
     WORLD.scene.add(mesh);
     projectiles.push({
@@ -543,7 +547,7 @@
     if (p.aoe > 0) {
       var ring = new T.Mesh(new T.RingGeometry(0.2, p.aoe, 20), new T.MeshBasicMaterial({ color: '#ff8a3c', transparent: true, opacity: 0.7, side: T.DoubleSide }));
       ring.rotation.x = -Math.PI / 2;
-      ring.position.set(p.x, 0.12, p.z);
+      ring.position.set(p.x, WORLD.groundY(p.x, p.z) + 0.12, p.z);
       WORLD.scene.add(ring);
       fx.push({ mesh: ring, t: 0, dur: 0.4, kind: 'ring' });
       mobs.forEach(function (m) {
@@ -598,11 +602,11 @@
     if (kind === 'hp') {
       var before = S.hp;
       S.hp = Math.min(S.maxHp, S.hp + 40);
-      dmgNumber(player.x, 1.7, player.z, '+' + Math.round(S.hp - before), 'heal');
+      dmgNumber(player.x, player.group.position.y + 1.7, player.z, '+' + Math.round(S.hp - before), 'heal');
     } else {
       var bm = S.mp;
       S.mp = Math.min(S.maxMp, S.mp + 30);
-      dmgNumber(player.x, 1.7, player.z, '+' + Math.round(S.mp - bm) + ' MP', 'heal');
+      dmgNumber(player.x, player.group.position.y + 1.7, player.z, '+' + Math.round(S.mp - bm) + ' MP', 'heal');
     }
     sfx('pickup');
     A1.updateHud();
@@ -641,7 +645,8 @@
     /* 잔상 */
     for (var i = 0; i < 3; i++) {
       var ghost = new T.Mesh(new T.CylinderGeometry(0.22, 0.26, 1.2, 7), new T.MeshBasicMaterial({ color: c.color, transparent: true, opacity: 0.3 }));
-      ghost.position.set(player.x - player.dodgeDx * i * 0.4, 0.6, player.z - player.dodgeDz * i * 0.4);
+      var gx2 = player.x - player.dodgeDx * i * 0.4, gz2 = player.z - player.dodgeDz * i * 0.4;
+      ghost.position.set(gx2, WORLD.groundY(gx2, gz2) + 0.6, gz2);
       WORLD.scene.add(ghost);
       fx.push({ mesh: ghost, t: -i * 0.04, dur: 0.32, kind: 'fade' });
     }
@@ -769,7 +774,8 @@
       if (S.deadT <= 0) {
         S.dead = false; S.hp = S.maxHp; S.mp = S.maxMp;
         player.group.rotation.z = 0;
-        player.group.position.set(2, 0, 2.5);
+        var ry = A1.mode === 'outdoor' ? WORLD.groundY(2, 2.5) : 0;
+        player.group.position.set(2, ry, 2.5);
         player.x = 2; player.z = 2.5;
         setZone('village', '작은 고향 마을', '모닥불이 덥혀 주는 광장');
         A1.updateHud();
@@ -779,6 +785,7 @@
 
     var inp = readMoveInput();
     var moving = inp.len > 0.08;
+    var p0x = player.x, p0z = player.z;
 
     if (player.dodgeT > 0) {
       player.dodgeT -= dt;
@@ -814,8 +821,12 @@
         return;
       }
     } else {
-      var col = WORLD.outdoorCollide(player.x, player.z);
-      if (col) { player.x = col.x; player.z = col.z; }
+      var col = WORLD.outdoorCollide(player.x, player.z, p0x, p0z);
+      if (col) {
+        player.x = col.x; player.z = col.z;
+        var cdx = player.x - p0x, cdz = player.z - p0z;
+        if (cdx * cdx + cdz * cdz > 1e-6 && moving) player.yaw = Math.atan2(cdx, cdz); /* 보정 이동 방향으로 yaw 정렬(physics v46 규약) */
+      }
       player.x = clamp(player.x, W.bounds.minX, W.bounds.maxX);
       player.z = clamp(player.z, W.bounds.minZ, W.bounds.maxZ);
       /* 오두막 문으로 재입장 */
@@ -824,14 +835,16 @@
       }
     }
 
-    /* 지면 높이 */
+    /* 지면 높이 — getTerrainHeight 단일 기준 */
     var gy = A1.mode === 'outdoor' ? WORLD.groundY(player.x, player.z) : 0;
     player.group.position.set(player.x, gy, player.z);
     player.group.rotation.y = player.yaw;
 
     /* 걷기 애니메이션 */
     var bob = moving ? Math.sin(player.walkT) * 0.05 : Math.sin(player.walkT * 0.6) * 0.015;
-    player.group.position.y = gy + Math.abs(bob);
+    player.bobY = Math.abs(bob);
+    player.groundY = gy;
+    player.group.position.y = gy + player.bobY;
     var fig = player.fig;
     if (fig) {
       if (fig.userData.legL) { fig.userData.legL.rotation.x = moving ? Math.sin(player.walkT) * 0.55 : 0; }
@@ -913,7 +926,7 @@
 
       if (m.state === 'dead') {
         m.deadT -= dt;
-        gp.y = -(1 - m.deadT / 1.1) * 1.4;
+        gp.y = (m.deadBaseY != null ? m.deadBaseY : WORLD.groundY(gp.x, gp.z)) - (1 - m.deadT / 1.1) * 1.4;
         m.group.traverse(function (o) { if (o.material && o.material.opacity !== undefined) { o.material.transparent = true; o.material.opacity = Math.max(0, m.deadT / 1.1); } });
         if (m.deadT <= 0) {
           WORLD.scene.remove(m.group);
@@ -942,7 +955,7 @@
         }
         if (pd < cfg.aggro) { m.state = 'chase'; if (m.barBg) { m.barBg.visible = true; m.barFg.visible = true; } }
       } else if (m.state === 'chase') {
-        if (pd > cfg.aggro * 2.4 && m.aggroT <= 0) { m.state = 'idle'; m.barBg.visible = false; m.barFg.visible = false; gp.set(m.homeX, 0, m.homeZ); m.hp = m.maxHp; updateMobBar(m); }
+        if (pd > cfg.aggro * 2.4 && m.aggroT <= 0) { m.state = 'idle'; m.barBg.visible = false; m.barFg.visible = false; var hy = WORLD.groundY(m.homeX, m.homeZ); gp.set(m.homeX, hy, m.homeZ); m.groundY = hy; m.bobY = 0; m.hp = m.maxHp; updateMobBar(m); }
         else {
           var dx = player.x - gp.x, dz = player.z - gp.z;
           var dl = Math.sqrt(dx * dx + dz * dz) || 0.001;
@@ -979,14 +992,15 @@
         if (m.t >= cfg.recover) { m.state = 'chase'; m.cdT = cfg.cd; }
       }
 
-      /* 걷기 바운스 */
+      /* 걷기 바운스 + 지형 접지 — 몬스터 발밑은 항상 getTerrainHeight (공중부양·함몰 0) */
       m.bobT += dt * 7;
+      var mBob = 0;
       if (m.type === 'slime') {
         var blob = m.group.userData.parts.blob;
         if (blob) blob.scale.y = 0.72 + Math.sin(m.bobT) * 0.08;
-        gp.y = Math.abs(Math.sin(m.bobT)) * 0.08;
+        mBob = Math.abs(Math.sin(m.bobT)) * 0.08;
       } else if (m.type === 'dog') {
-        gp.y = Math.abs(Math.sin(m.bobT)) * 0.05;
+        mBob = Math.abs(Math.sin(m.bobT)) * 0.05;
       }
 
       /* 충돌 밀어내기(몬스터끼리) */
@@ -1002,6 +1016,11 @@
           o.group.position.x -= ddx / ddl * push; o.group.position.z -= ddz / ddl * push;
         }
       }
+
+      /* 접지 — 밀어내기 뒤 최종 XZ 에서 높이를 샘플한다 */
+      var mBase = WORLD.groundY(gp.x, gp.z);
+      gp.y = mBase + mBob;
+      m.groundY = mBase; m.bobY = mBob;
 
       /* 체력바 빌보드 */
       if (m.barBg.visible) {
@@ -1041,7 +1060,7 @@
         }
       }
       if (!dead && p.traveled >= p.range) { dead = projectileHit(p) || true; }
-      if (p.mesh.position.y < 0.4) p.mesh.position.y = 1.15;
+      if (!dead) p.mesh.position.y = WORLD.groundY(p.mesh.position.x, p.mesh.position.z) + 1.15;
       if (dead) {
         WORLD.scene.remove(p.mesh);
         projectiles.splice(i, 1);
@@ -1054,7 +1073,7 @@
       var d = drops[i];
       d.t += dt;
       d.mesh.rotation.y += dt * 3;
-      d.mesh.position.y = 0.35 + Math.sin(d.t * 3) * 0.08;
+      d.mesh.position.y = WORLD.groundY(d.x, d.z) + 0.35 + Math.sin(d.t * 3) * 0.08;
       var pd = dist(d.x, d.z, player.x, player.z);
       if (pd < 3.4 && A1.mode === 'outdoor') {
         /* 자석 */
@@ -1110,7 +1129,7 @@
     var ty = WORLD.groundY(tx, tz) + 8.6;
     camCur.lerp(new T.Vector3(tx, ty, tz), 1 - Math.pow(0.0012, dt));
     cam.position.copy(camCur);
-    cam.lookAt(player.x, 1.1, player.z);
+    cam.lookAt(player.x, WORLD.groundY(player.x, player.z) + 1.1, player.z);
   }
 
   /* ------------------------------------------------------ HUD 겹침/화면이탈 검사 */
@@ -1184,6 +1203,25 @@
       renderer: { triangles: WORLD.renderer ? WORLD.renderer.info.render.triangles : null, calls: WORLD.renderer ? WORLD.renderer.info.render.calls : null },
       overlaps: A1.overlaps || [],
       outOfViewport: A1.outOfViewport || [],
+      camYaw: Math.round(camYaw * 1000) / 1000,
+      grounding: (function () {
+        var pg = WORLD.groundY(player.x, player.z);
+        var b = player.bobY || 0;
+        var pErr = Math.abs((player.group.position.y - b) - pg);
+        var alive = mobs.filter(function (m) { return m.state !== 'dead'; });
+        var mErr = 0, list = [];
+        alive.forEach(function (m) {
+          var gy = WORLD.groundY(m.group.position.x, m.group.position.z);
+          var e = Math.abs((m.group.position.y - (m.bobY || 0)) - gy);
+          if (e > mErr) mErr = e;
+          list.push({ type: m.type, x: Math.round(m.group.position.x * 100) / 100, z: Math.round(m.group.position.z * 100) / 100, groundY: Math.round(gy * 1000) / 1000, groupY: Math.round(m.group.position.y * 1000) / 1000, err: Math.round(e * 10000) / 10000 });
+        });
+        return { playerGroundY: Math.round(pg * 1000) / 1000, playerGroupY: Math.round(player.group.position.y * 1000) / 1000, playerBobY: Math.round(b * 1000) / 1000, playerError: Math.round(pErr * 10000) / 10000, mobsMaxError: Math.round(mErr * 10000) / 10000, mobs: list.slice(0, 20) };
+      })(),
+      terrain: WORLD.terrainInfo ? WORLD.terrainInfo() : null,
+      propSlots: (WORLD.propSlots || []).map(function (p) { return { slotId: p.slotId, type: p.type, label: p.label, source: p.source, glbPath: p.glbPath, tint: p.tint, roughness: p.roughness, metalness: p.metalness, x: p.x, z: p.z, groundY: Math.round(p.groundY * 1000) / 1000, glbError: p.glbError }; }),
+      buildingSlots: (WORLD.buildingSlots || []).map(function (b) { return { slotId: b.slotId, label: b.label, source: b.source, glbPath: b.glbPath, targetHeight: b.targetHeight }; }),
+      archSlotConfig: CFG.ARCH_SLOTS ? JSON.parse(JSON.stringify(CFG.ARCH_SLOTS)) : null,
       interactTarget: interactTarget
     };
   };
@@ -1219,6 +1257,8 @@
   };
   A1.openDoor = function () { WORLD.INDOOR.doorOpen = true; };
   A1.setZone = setZone;
+  A1.setCamYaw = function (y) { camYaw = y; };
+  A1.setCamDist = function (d) { camDist = clamp(d, 7, 16); };
   A1.player = player;
   A1.spawnMob = spawnMob;
 
@@ -1230,18 +1270,55 @@
    *  중앙: 4×4 아이콘 그리드(희귀도 얇은 테두리 + 소형 수량 배지)
    *  우측: 아이템 상세(서사 문구 · 스탯 비교 화살표 · 판매 불가 · 강화 골드 버튼)
    * ════════════════════════════════════════════════════════════════════════ */
+  /* ════════════════════════════════════════════════════════════════════════
+   *  미니멀 SVG 벡터 실루엣 아이콘 — OS 이모지 0 (가방 11슬롯 · 물약 2종 · HUD 공용)
+   * ════════════════════════════════════════════════════════════════════════ */
+  var ICO_PATHS = {
+    helm: '<path d="M5.2 13.2a6.8 6.8 0 0 1 13.6 0v4.4l-2.6 1.6H7.8l-2.6-1.6z"/><path d="M12 6.4v6.4"/><path d="M7.6 12.8h2.2M14.2 12.8h2.2"/><path d="M9.4 16.6h5.2"/>',
+    cape: '<path d="M8 4.4c1.2 1 2.6 1.5 4 1.5s2.8-.5 4-1.5l3.6 2.4L18 20l-3-2-3 2-3-2-3 2L4.4 6.8z"/><path d="M9.2 5.2 12 9l2.8-3.8"/>',
+    armor: '<path d="M8.4 4.2 12 6l3.6-1.8 3.2 1.9-1 4.1-1.6-1v9.6H7.8v-9.6L6.2 10.2 5.2 6.1z"/><path d="M9.8 9.4h4.4M12 8.6v7.4"/>',
+    gloves: '<path d="M7.2 20.2v-5.8L5.6 11l1.8-.8 1.5 2.3V5.6a1.4 1.4 0 0 1 2.8 0v5.6h.7V4.6a1.4 1.4 0 0 1 2.8 0v6.6h.7V6.2a1.3 1.3 0 0 1 2.6 0V16l-1.8 4.2z"/><path d="M7.2 17.2h8.7"/>',
+    boots: '<path d="M8 3.2h5v9.4c1.3.4 3.1 1.3 4.6 2.5 1.4 1 2 2.2 2 3.8v1.3H8z"/><path d="M8 17.4h11.6"/>',
+    sword: '<path d="M12 2.4 14.3 5v11H9.7V5z"/><path d="M6.4 16h11.2"/><path d="M12 16v4.4"/><circle cx="12" cy="21.3" r="1.1"/>',
+    shield: '<path d="M12 2.6 19.4 5.2v6.2c0 4.6-3 8-7.4 10-4.4-2-7.4-5.4-7.4-10V5.2z"/><path d="M12 6.2v12"/><path d="M9.2 9.6h5.6"/>',
+    belt: '<path d="M2.6 9.6h18.8v4.8H2.6z"/><rect x="9" y="8.1" width="6" height="7.8" rx="1.2"/><path d="M11 12h2"/><circle cx="5.4" cy="12" r=".5"/><circle cx="18.6" cy="12" r=".5"/>',
+    amulet: '<path d="M5 4c0 5 3 8 7 8s7-3 7-8"/><path d="M12 12l3 3.2-3 5.4-3-5.4z"/><circle cx="12" cy="16.3" r="1"/>',
+    ring: '<circle cx="12" cy="14.8" r="5.4"/><path d="M9.4 8.6 12 5.2l2.6 3.4z"/><path d="M9.4 8.6h5.2"/>',
+    'potion-hp': '<path d="M9.6 3h4.8v2.6h-1.2v2.8l3.4 5.1a5.6 5.6 0 1 1-9.2 0l3.4-5.1V5.6H9.6z"/><path d="M7.8 15.2a4.9 4.9 0 0 0 8.4 0c-1.1 2-2.6 3-4.2 3s-3.1-1-4.2-3z" fill="currentColor" stroke="none" opacity=".75"/>',
+    'potion-mp': '<path d="M9.6 3h4.8v2.6h-1.2v2.8l3.4 5.1a5.6 5.6 0 1 1-9.2 0l3.4-5.1V5.6H9.6z"/><path d="M7.8 15.2a4.9 4.9 0 0 0 8.4 0c-1.1 2-2.6 3-4.2 3s-3.1-1-4.2-3z" fill="currentColor" stroke="none" opacity=".75"/><path d="M12 13.6v3.2M10.4 15.2h3.2"/>',
+    coin: '<circle cx="12" cy="12" r="8.4"/><circle cx="12" cy="12" r="5.2"/><path d="M12 9.2v5.6"/>',
+    iron: '<path d="M4 15.4 7 6l5 3 4-4 4 7-3 6-5-1z"/><path d="M9 9.4l2 4.8M14 8.4l-1 5.6"/>',
+    leather: '<path d="M5 5.2c3 1.5 4.5-1.2 7-1.2s4 2.7 7 1.2c-1.2 3 .8 4.4.8 6.8s-2 3.9-2 5.9c-2.6-1.5-3.6.8-5.8.8S8 17.2 5.4 18.7c0-2-2-3.5-2-5.9s2-3.8.8-6.8z"/>',
+    hammer: '<path d="M4.2 8.2 8.4 4l4.2 4.2-1.9 1.9 6.6 6.6-2.3 2.3-6.6-6.6-1.9 1.9z"/><path d="M8.4 4 6.6 2.2"/>',
+    bag: '<path d="M5 8.4h14l1.4 11.8h-16.8z"/><path d="M8.6 8.4V6.2a3.4 3.4 0 0 1 6.8 0v2.2"/>',
+    scroll: '<path d="M6.4 4.4h11.2v15.2H6.4z"/><path d="M9.2 8.4h5.6M9.2 12h5.6M9.2 15.6h3.8"/>',
+    dodge: '<path d="M4 9h9a3 3 0 1 0-3-3"/><path d="M4 13h13a3 3 0 1 1-3 3"/><path d="M4 17.2h6"/>',
+    flame: '<path d="M12 3c1 3 5 4.5 5 9a5 5 0 0 1-10 0c0-2 1-3.2 2-4 .3 1.2 1 2 1.8 2.2C10.3 8 10.8 5.5 12 3z"/>',
+    hand: '<path d="M8.2 12V5.6a1.5 1.5 0 0 1 3 0V11V4.6a1.5 1.5 0 0 1 3 0V11V6.2a1.5 1.5 0 0 1 3 0v7l1.3-1.3a1.4 1.4 0 0 1 2 2L15.8 19.4H9.2l-2.7-3.6 1.7-1.6z"/>',
+    staff: '<path d="M5.6 21 15 8.2"/><circle cx="17.2" cy="5.4" r="2.6"/><path d="M13.2 7.6l4.2 3"/>',
+    daggers: '<path d="M4.2 4.2 9.4 9.4 7.8 11 3.2 6.4z"/><path d="M19.8 4.2 14.6 9.4 16.2 11l4.6-4.6z"/><path d="M8.4 11.6 12 20l3.6-8.4-3.6-1.8z"/>',
+    bow: '<path d="M7.4 3.2c5.8 3 5.8 14.6 0 17.6"/><path d="M7.4 3.2v17.6"/><path d="M4.4 12h12.4"/><path d="M17 12l-3-2v4z"/>'
+  };
+  function icoSvg(name, cls) {
+    var p = ICO_PATHS[name] || ICO_PATHS.bag;
+    return '<svg class="a1-svg ico-' + name + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
+  }
+  var CLASS_ICO = { warrior: 'sword', mage: 'staff', rogue: 'daggers', ranger: 'bow' };
+  function classIco() { return CLASS_ICO[S.classId] || 'sword'; }
+  A1.icoSvg = icoSvg;
+
   var SLOT_DEFS = [
-    { col: 'L', id: 'helm', name: '투구', icon: '⛑️' },
-    { col: 'L', id: 'cape', name: '망토', icon: '🧣' },
-    { col: 'L', id: 'armor', name: '갑옷', icon: '🦺' },
-    { col: 'L', id: 'gloves', name: '장갑', icon: '🧤' },
-    { col: 'L', id: 'boots', name: '신발', icon: '👢' },
-    { col: 'R', id: 'weapon', name: '무기(유품)', icon: '⚔️' },
-    { col: 'R', id: 'offhand', name: '보조/방패', icon: '🛡️' },
-    { col: 'R', id: 'belt', name: '허리띠', icon: '🪢' },
-    { col: 'R', id: 'amulet', name: '목걸이', icon: '📿' },
-    { col: 'R', id: 'ring1', name: '반지1', icon: '💍' },
-    { col: 'R', id: 'ring2', name: '반지2', icon: '💍' }
+    { col: 'L', id: 'helm', name: '투구', ico: 'helm' },
+    { col: 'L', id: 'cape', name: '망토', ico: 'cape' },
+    { col: 'L', id: 'armor', name: '갑옷', ico: 'armor' },
+    { col: 'L', id: 'gloves', name: '장갑', ico: 'gloves' },
+    { col: 'L', id: 'boots', name: '신발', ico: 'boots' },
+    { col: 'R', id: 'weapon', name: '무기(유품)', ico: 'sword' },
+    { col: 'R', id: 'offhand', name: '보조/방패', ico: 'shield' },
+    { col: 'R', id: 'belt', name: '허리띠', ico: 'belt' },
+    { col: 'R', id: 'amulet', name: '목걸이', ico: 'amulet' },
+    { col: 'R', id: 'ring1', name: '반지1', ico: 'ring' },
+    { col: 'R', id: 'ring2', name: '반지2', ico: 'ring' }
   ];
   var bagSel = null;
 
@@ -1265,12 +1342,12 @@
   function bagItems() {
     var items = [];
     if (S.heirloom) {
-      items.push({ kind: 'heirloom', icon: CFG.CLASSES[S.classId].icon, name: CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1].name, qty: 1, rarity: 'gold' });
+      items.push({ kind: 'heirloom', ico: classIco(), name: CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1].name, qty: 1, rarity: 'gold' });
     }
-    if (S.mats.rustIron > 0) items.push({ kind: 'mat', id: 'rustIron', icon: '⛓', name: '녹슨 철조각', qty: S.mats.rustIron, rarity: 'silver' });
-    if (S.mats.roughLeather > 0) items.push({ kind: 'mat', id: 'roughLeather', icon: '🟫', name: '거친 가죽', qty: S.mats.roughLeather, rarity: 'silver' });
-    if (S.potions.hp > 0) items.push({ kind: 'pot', id: 'hp', icon: '🧪', name: 'HP 물약', qty: S.potions.hp, rarity: 'blue' });
-    if (S.potions.mp > 0) items.push({ kind: 'pot', id: 'mp', icon: '🧴', name: 'MP 물약', qty: S.potions.mp, rarity: 'blue' });
+    if (S.mats.rustIron > 0) items.push({ kind: 'mat', id: 'rustIron', ico: 'iron', name: '녹슨 철조각', qty: S.mats.rustIron, rarity: 'silver' });
+    if (S.mats.roughLeather > 0) items.push({ kind: 'mat', id: 'roughLeather', ico: 'leather', name: '거친 가죽', qty: S.mats.roughLeather, rarity: 'silver' });
+    if (S.potions.hp > 0) items.push({ kind: 'pot', id: 'hp', ico: 'potion-hp', name: 'HP 물약', qty: S.potions.hp, rarity: 'blue' });
+    if (S.potions.mp > 0) items.push({ kind: 'pot', id: 'mp', ico: 'potion-mp', name: 'MP 물약', qty: S.potions.mp, rarity: 'blue' });
     return items;
   }
 
@@ -1283,7 +1360,7 @@
         var div = document.createElement('div');
         div.className = 'a1-slot' + (filled ? ' filled' : '');
         div.title = d.name;
-        div.innerHTML = '<span>' + (filled ? CFG.CLASSES[S.classId].icon : d.icon) + '</span>' +
+        div.innerHTML = '<span class="a1-ico">' + icoSvg(filled ? classIco() : d.ico) + '</span>' +
           (filled ? '<i class="a1-slot-glow"></i>' : '') +
           '<em>' + d.name + '</em>';
         box.appendChild(div);
@@ -1292,13 +1369,13 @@
     /* 물약 2칸 */
     var pr = el('potRow');
     pr.innerHTML = '';
-    [{ id: 'hp', icon: '🧪', name: 'HP 물약' }, { id: 'mp', icon: '🧴', name: 'MP 물약' }].forEach(function (d) {
+    [{ id: 'hp', ico: 'potion-hp', name: 'HP 물약' }, { id: 'mp', ico: 'potion-mp', name: 'MP 물약' }].forEach(function (d) {
       var n = S.potions[d.id] || 0;
       var div = document.createElement('div');
       div.className = 'a1-slot pot' + (n > 0 ? ' filled' : '');
       div.title = d.name;
-      div.innerHTML = '<span>' + d.icon + '</span><b class="a1-qty">' + n + '</b><em>' + d.name + '</em>';
-      div.addEventListener('click', function () { renderDetail({ kind: 'pot', id: d.id, icon: d.icon, name: d.name, qty: n, rarity: 'blue' }); });
+      div.innerHTML = '<span class="a1-ico">' + icoSvg(d.ico) + '</span><b class="a1-qty">' + n + '</b><em>' + d.name + '</em>';
+      div.addEventListener('click', function () { renderDetail({ kind: 'pot', id: d.id, ico: d.ico, name: d.name, qty: n, rarity: 'blue' }); });
       pr.appendChild(div);
     });
   }
@@ -1312,7 +1389,7 @@
       if (i < items.length) {
         var it = items[i];
         cell.className = 'a1-cell r-' + it.rarity + (bagSel && bagSel.kind === it.kind && bagSel.id === it.id ? ' sel' : '');
-        cell.innerHTML = '<span>' + it.icon + '</span>' + (it.qty > 1 || it.kind !== 'heirloom' ? '<b class="a1-qty">' + it.qty + '</b>' : '');
+        cell.innerHTML = '<span class="a1-ico">' + icoSvg(it.ico) + '</span>' + (it.qty > 1 || it.kind !== 'heirloom' ? '<b class="a1-qty">' + it.qty + '</b>' : '');
         cell.addEventListener('click', function (it) { return function () { bagSel = it; renderDetail(it); renderGrid(); }; }(it));
       } else {
         cell.className = 'a1-cell empty';
@@ -1325,7 +1402,7 @@
   function renderDetail(it) {
     var d = el('bagDetail');
     if (!it) { d.innerHTML = '<div class="a1-d-empty">아이템을 눌러 자세히 보기</div>'; return; }
-    var html = '<div class="a1-d-ico r-' + it.rarity + '">' + it.icon + '</div>';
+    var html = '<div class="a1-d-ico r-' + it.rarity + '">' + icoSvg(it.ico) + '</div>';
     if (it.kind === 'heirloom') {
       var h = CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1];
       var cur = CFG.TIER_ATK[S.heirloom.stage - 1], nxt = CFG.TIER_ATK[S.heirloom.stage] || null;
@@ -1338,7 +1415,7 @@
       if (S.heirloom.stage === 1) {
         var c = CFG.UPGRADE_COSTS[2];
         var ok = A1.upgradeReady();
-        html += '<button class="a1-btn primary" id="dUpBtn"' + (ok ? '' : ' disabled') + '>🔨 유품 강화 · ⛓' + Math.min(S.mats.rustIron, c.mats.rustIron) + '/' + c.mats.rustIron + ' 🟫' + Math.min(S.mats.roughLeather, c.mats.roughLeather) + '/' + c.mats.roughLeather + ' · 🪙' + c.gold + '</button>';
+        html += '<button class="a1-btn primary" id="dUpBtn"' + (ok ? '' : ' disabled') + '>' + icoSvg('hammer') + ' 유품 강화 · ' + icoSvg('iron') + Math.min(S.mats.rustIron, c.mats.rustIron) + '/' + c.mats.rustIron + ' ' + icoSvg('leather') + Math.min(S.mats.roughLeather, c.mats.roughLeather) + '/' + c.mats.roughLeather + ' · ' + icoSvg('coin') + c.gold + '</button>';
       }
       html += '</div>';
     } else if (it.kind === 'pot') {
@@ -1456,8 +1533,12 @@
       CFG.SPAWNS.forEach(function (sp) { spawnMob(sp.type, sp.x, sp.z); });
 
       /* HUD 표시 */
-      el('a1ClassName').textContent = c.icon + ' ' + c.name;
+      el('a1ClassName').innerHTML = icoSvg(classIco()) + ' ' + c.name;
       el('a1WeapName').textContent = CFG.HEIRLOOM[cls][0].name;
+      /* 정적 HTML 의 data-ico 자리들(동전·가방·퀘스트·엄지버튼·물약·강화)에 SVG 실루엣 주입 */
+      Array.prototype.forEach.call(document.querySelectorAll('[data-ico]'), function (node) {
+        node.innerHTML = icoSvg(node.getAttribute('data-ico'));
+      });
       el('a1Stats').classList.remove('a1-hidden');
       el('a1Quests').classList.remove('a1-hidden');
       el('a1Zone').classList.remove('a1-hidden');
