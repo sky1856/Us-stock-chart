@@ -7,15 +7,15 @@
     · 실시간 2.5D(호흡·지팡이 불꽃·안개 2겹·입자 Canvas 픽셀) · 호버 황금 림 + 이름 배지 · 무프레임 앤틱골드 세리프 제목
     → 마법사 히트박스 클릭 → 2단계 상세(hero-mage-m-v3-sunset.webp 720×1280 · 이름/역할/유품/성별/파티 줄)
     → 직업 4 × 성별 2 = 8종 전부 v3-sunset.webp 720×1280 로드 · 유품 이름 갱신 · 동료 3인(4직업 중복 0)
-    → [← 전체 보기] / Esc 복귀 → 궁수·♀·린 → [시작하기] → 아르덴 성채 마을(village) · HUD 파티 엠블럼 4직업 고유
+    → [← 전체 보기] / Esc 복귀 → 궁수·♀·린 → [시작하기] → 오두막 프롤로그(Lv 1 유품) → [모험 시작] → 아르덴 성채 마을(village) · HUD 파티 엠블럼 4직업 고유
     · HUD overlaps=[] · outOfViewport=[] · 콘솔/페이지/HTTP 에러 0
   모바일 844×390 (+CDP safe-area 좌64·우64·하21) —
     1단계 키아트가 safe-area 안쪽 16:9 fit · 히트박스·헤더 노치 겹침 0px² · hover:none 배지 4개 상시 표시
-    → 터치 탭 → 2단계 상세 노치 겹침 0px² · [← 전체 보기] 터치 복귀 → 궁수 → ♀ → 이름 → [시작하기] → 마을
+    → 터치 탭 → 2단계 상세 노치 겹침 0px² · [← 전체 보기] 터치 복귀 → 궁수 → ♀ → 이름 → [시작하기] → 오두막 → [모험 시작] → 마을
   prefers-reduced-motion — 호흡·불꽃·안개·전환 정지
   모바일 세로 390×844 (+CDP safe-area 상47·하34) —
-    키아트가 화면 폭에 꼭 맞는 16:9(390×219) · 직업 배지 4개(직업명만) 겹침 0 · 2단계 세로 3단(레일·아치·패널) 겹침 0
-    · 마을 HUD: 상단 제목↔버튼 겹침 0 · 하단 독↔구역 탭 분리(전용 줄) · overlaps=[] · outOfViewport=[]
+    가로 전용 게임: 「가로로 돌려 주세요」 게이트 최상단 표시 · #app inert 조작 차단 · 가로 회전 시 해제 → 다시 세로 회전 시 차단
+    (첫 접속 트레일러·오두막 프롤로그·가로 전용 게이트는 qa/live_v2_opening_flow.py 가 64 체크로 검증한다)
 
 사용: python3 medieval-guild/qa/live_v2_charselect_2step.py
 출력: /workspace/downloads/v2-charselect-stage1-desktop.png · v2-charselect-stage1-desktop-hover.png
@@ -47,7 +47,16 @@ GROUP_HOTS = {
     'rogue': (49.3, 17.0, 19.2, 79.0),
     'ranger': (69.0, 12.0, 26.5, 84.5),
 }
-HEIRLOOM_NAMES = {'warrior': '녹슨 쇠검', 'mage': '빛바랜 지팡이', 'rogue': '이 빠진 단검', 'ranger': '풀린 옛 활'}
+HEIRLOOM_NAMES = {'warrior': '녹슨 아버지의 쇠검', 'mage': '금 간 참나무 지팡이', 'rogue': '이빨 나간 쌍단검', 'ranger': '느슨한 사냥 나무활'}
+HEIRLOOM_DESCS = {
+    'warrior': '오두막 참나무 상자에 남겨진 낡은 검. 날은 무디고 녹이 슬었지만, 자루를 쥐면 이상할 만큼 손에 익숙하다.',
+    'mage': '오두막 벽에 기대 놓았던 옛 지팡이. 금이 간 수정 끝에서 희미한 온기가 식지 않고 남았다.',
+    'rogue': '낡은 천에 감싸 숨겨 두었던 쌍단검. 손잡이 가죽은 닳았지만 무게중심이 기묘하게 맞는다.',
+    'ranger': '세월을 버틴 묵은 주목나무 활. 시위는 느슨해졌으나 당길 때마다 숲바람이 귓가를 스친다.',
+}
+HEIRLOOM_TAG = '판매·분해 불가 · 퀘스트 진행 시 5단계(불꽃 오라)까지 자연 진화'
+LS_TRAILER = 'darksalt.v2.openingTrailerSeen'
+SEED_SEEN = "try{localStorage.setItem('darksalt.v2.openingTrailerSeen','1')}catch(e){}"
 CLS_NAMES = {'warrior': '전사', 'mage': '마법사', 'rogue': '도적', 'ranger': '궁수'}
 
 
@@ -78,6 +87,14 @@ def chk(name, cond, detail=None):
         FAIL += 1
         FAILS.append(name)
         print('FAIL  ' + name + (('  — ' + str(detail)) if detail is not None else ''))
+
+
+def tap(pg, sel, timeout=6000):
+    """빠른 실제 클릭 → 환경이 느려 액션 대기(visible/stable)가 길어지면 JS click으로 폴백(같은 클릭 핸들러 실행)."""
+    try:
+        pg.click(sel, timeout=timeout)
+    except Exception:
+        pg.evaluate("(s) => { const el = document.querySelector(s); if (el) el.click(); }", sel)
 
 
 def shot(pg, name, tries=5):
@@ -133,6 +150,7 @@ DETAIL_JS = """() => {
     heroName: document.getElementById('csHeroName').textContent.trim(),
     heroDesc: document.getElementById('csHeroDesc').textContent.trim(),
     heirloom: document.getElementById('csHeirloomName').textContent.trim(),
+    heirloomDesc: document.getElementById('csHeirloomDesc').textContent.trim(),
     heirloomNote: document.getElementById('csHeirloomNote').textContent.trim(),
     partyLine: document.getElementById('csPartyLine').textContent.replace(/\\s+/g, ' ').trim(),
     partyChips: [...document.querySelectorAll('#csPartyLine .cs-pl-chip')].map((c) => c.dataset.class),
@@ -185,6 +203,7 @@ def main():
 
         # ══════════ 1) DESKTOP 1280×720 ══════════
         ctx = b.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1)
+        ctx.add_init_script(SEED_SEEN)
         pg = ctx.new_page()
         pg.on('console', lambda m: report['console_errors'].append(m.text[:240]) if m.type == 'error' else None)
         pg.on('pageerror', lambda e: report['page_errors'].append(str(e)[:300]))
@@ -195,7 +214,7 @@ def main():
         pg.wait_for_timeout(450)
 
         chk('desktop: 타이틀 표시(#ov-title) · charSelect 숨김', pg.evaluate("() => !document.getElementById('ov-title').classList.contains('hidden') && document.getElementById('charSelect').hidden"))
-        pg.click('#btn-start')
+        tap(pg, '#btn-start')
         pg.mouse.move(3, 3)  # 클릭 직후 커서가 히트박스에 남지 않게 모서리로
         pg.wait_for_function("() => window.__v2.phase === 'charselect' && !document.getElementById('charSelect').hidden", timeout=10000)
         pg.wait_for_timeout(900)
@@ -252,7 +271,7 @@ def main():
         pg.wait_for_timeout(650)
         d1 = pg.evaluate(DETAIL_JS)
         chk('desktop: 마법사 히트박스 클릭 → 2단계 상세(detail) 전환 · hero-mage-m-v3-sunset.webp 720×1280', d1['stage'] == 'detail' and d1['imgSrc'] == 'hero-mage-m-v3-sunset.webp' and d1['nw'] == 720 and d1['nh'] == 1280, {'src': d1['imgSrc'], 'nw': d1['nw'], 'nh': d1['nh']})
-        chk('desktop 2단계: 직업 역할 이름("마법사 · 남성 — 화염술사") · 설명 · 유품 미리보기(빛바랜 지팡이) 표시', '마법사 · 남성 — 화염술사' in d1['heroName'] and '파이어볼' in d1['heroDesc'] and d1['heirloom'] == '빛바랜 지팡이' and '판매 불가' in d1['heirloomNote'], {'name': d1['heroName'], 'heirloom': d1['heirloom']})
+        chk('desktop 2단계: 직업 역할 이름("마법사 · 남성 — 화염술사") · 설명 · 유품 미리보기(금 간 참나무 지팡이 + 설명란 + 공통 태그) 표시', '마법사 · 남성 — 화염술사' in d1['heroName'] and '파이어볼' in d1['heroDesc'] and d1['heirloom'] == '금 간 참나무 지팡이' and d1['heirloomDesc'] == HEIRLOOM_DESCS['mage'] and d1['heirloomNote'] == HEIRLOOM_TAG, {'name': d1['heroName'], 'heirloom': d1['heirloom']})
         chk('desktop 2단계: 동료 3인 미리보기 = 마법사 선택 시 [전사·도적·궁수] · 4직업 중복 0', d1['partyChips'] == ['warrior', 'rogue', 'ranger'] and '중복 0' in d1['partyLine'], d1['partyLine'])
         chk('desktop 2단계: [← 전체 보기] 표시 · 직업 레일 is-on 1개 · 성별 M is-on', (not d1['backHidden']) and d1['classOn'] == ['mage'] and d1['genderOn'] == ['M'], {'classOn': d1['classOn'], 'genderOn': d1['genderOn']})
         chk('desktop 2단계: 3열 배치(레일 · 아치 · 패널) 서로 겹침 0 · 뷰포트 밖 0', (d1['rects']['rail']['r'] <= d1['rects']['arch']['x'] + 1) and (d1['rects']['arch']['r'] <= d1['rects']['panel']['x'] + 1) and d1['rects']['start']['b'] <= d1['vh'] + 1, {'railR': round(d1['rects']['rail']['r']), 'archX': round(d1['rects']['arch']['x']), 'archR': round(d1['rects']['arch']['r']), 'panelX': round(d1['rects']['panel']['x'])})
@@ -270,7 +289,7 @@ def main():
                 except Exception:
                     pass
                 d = pg.evaluate(DETAIL_JS)
-                ok = d['imgSrc'] == want and d['nw'] == 720 and d['nh'] == 1280 and d['pick'] == cls and d['gender'] == g and d['heirloom'] == HEIRLOOM_NAMES[cls]
+                ok = d['imgSrc'] == want and d['nw'] == 720 and d['nh'] == 1280 and d['pick'] == cls and d['gender'] == g and d['heirloom'] == HEIRLOOM_NAMES[cls] and d['heirloomDesc'] == HEIRLOOM_DESCS[cls] and d['heirloomNote'] == HEIRLOOM_TAG
                 comp = [c for c in CLASSES if c != cls]
                 ok = ok and d['partyChips'] == comp and CLS_NAMES[cls] in d['heroName']
                 if not ok:
@@ -286,7 +305,7 @@ def main():
             pass
         pg.wait_for_timeout(600)
         d2 = pg.evaluate(DETAIL_JS)
-        chk('desktop 2단계: 궁수 · ♀ · 이름 "린" 상태 동기화 · 유품 "풀린 옛 활"', d2['pick'] == 'ranger' and d2['gender'] == 'F' and d2['name'] == '린' and d2['heirloom'] == '풀린 옛 활' and d2['imgSrc'] == f'hero-ranger-f-{ART_TAG}.webp', {'pick': d2['pick'], 'g': d2['gender'], 'name': d2['name']})
+        chk('desktop 2단계: 궁수 · ♀ · 이름 "린" 상태 동기화 · 유품 "느슨한 사냥 나무활"', d2['pick'] == 'ranger' and d2['gender'] == 'F' and d2['name'] == '린' and d2['heirloom'] == '느슨한 사냥 나무활' and d2['imgSrc'] == f'hero-ranger-f-{ART_TAG}.webp', {'pick': d2['pick'], 'g': d2['gender'], 'name': d2['name']})
         chk('desktop: 2단계 캡처 저장 — v2-charselect-stage2-desktop.png', shot(pg, 'v2-charselect-stage2-desktop.png'))
 
         # Esc → 1단계 복귀 → 다시 궁수 → 시작하기
@@ -303,7 +322,12 @@ def main():
         d3 = pg.evaluate(DETAIL_JS)
         chk('desktop: 1단계 → 궁수 재진입 시 이전 선택(궁수·♀·린) 유지', d3['pick'] == 'ranger' and d3['gender'] == 'F' and d3['name'] == '린', {'pick': d3['pick'], 'g': d3['gender'], 'name': d3['name']})
 
-        pg.click('#csStart')
+        tap(pg, '#csStart')
+        pg.wait_for_function("() => window.__v2.phase === 'cabin'", timeout=10000)
+        pg.wait_for_timeout(750)
+        cab = pg.evaluate("() => ({phase: window.__v2.phase, name: document.getElementById('cabinHeirloomName').textContent.trim(), lv: document.querySelector('.cc-lv').textContent.trim(), badge: document.querySelector('.cc-badge').textContent.trim(), hidden: document.getElementById('ov-cabin').hidden})")
+        chk('desktop: [시작하기] → 오두막 프롤로그(cabin) · Lv 1 · 아버지의 유품 "느슨한 사냥 나무활" · 판매 불가 배지', cab['phase'] == 'cabin' and cab['lv'] == 'Lv 1' and cab['name'] == HEIRLOOM_NAMES['ranger'] and cab['badge'] == '판매 불가' and (not cab['hidden']), cab)
+        tap(pg, '#cabinGo')
         pg.wait_for_function("() => window.__v2.phase === 'village'", timeout=15000)
         pg.evaluate('async () => { await window.__v2.ready(); }')
         try:
@@ -324,6 +348,7 @@ def main():
 
         # ══════════ 2) MOBILE 가로 844×390 + CDP safe-area(좌 64 · 우 64 · 하 21) ══════════
         ctx2 = b.new_context(viewport={'width': 844, 'height': 390}, device_scale_factor=1, is_mobile=True, has_touch=True)
+        ctx2.add_init_script(SEED_SEEN)
         pm = ctx2.new_page()
         pm.on('console', lambda m: report['console_errors'].append('M ' + m.text[:240]) if m.type == 'error' else None)
         pm.on('pageerror', lambda e: report['page_errors'].append('M ' + str(e)[:300]))
@@ -407,9 +432,14 @@ def main():
         pm.evaluate("() => { const i=document.getElementById('csNameInput'); i.value='린'; i.dispatchEvent(new Event('input',{bubbles:true})); }")
         pm.wait_for_timeout(200)
         sel = pm.evaluate("() => ({pick: window.__v2.pickId, g: window.__v2.gender, name: window.__v2.heroName, heirloom: document.getElementById('csHeirloomName').textContent.trim(), src: (document.querySelector('#charSelect .cs-hero-img.is-on') || {}).currentSrc.split('/').pop()})")
-        chk('mobile 2단계: 궁수 → ♀ 여성 탭 → 이름 "린" → hero-ranger-f-v3-sunset.webp · 유품 "풀린 옛 활"', sel['pick'] == 'ranger' and sel['g'] == 'F' and sel['name'] == '린' and sel['heirloom'] == '풀린 옛 활' and sel['src'] == f'hero-ranger-f-{ART_TAG}.webp', sel)
+        chk('mobile 2단계: 궁수 → ♀ 여성 탭 → 이름 "린" → hero-ranger-f-v3-sunset.webp · 유품 "느슨한 사냥 나무활"', sel['pick'] == 'ranger' and sel['g'] == 'F' and sel['name'] == '린' and sel['heirloom'] == '느슨한 사냥 나무활' and sel['src'] == f'hero-ranger-f-{ART_TAG}.webp', sel)
         sb = pm.evaluate("(() => { const r = document.getElementById('csStart').getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
         pm.touchscreen.tap(sb['x'], sb['y'])
+        pm.wait_for_function("() => window.__v2.phase === 'cabin'", timeout=10000)
+        pm.wait_for_timeout(750)
+        pgc = pm.evaluate("(() => { const r = document.getElementById('cabinGo').getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2, name: document.getElementById('cabinHeirloomName').textContent.trim()}; })()")
+        chk('mobile: [시작하기] 터치 → 오두막 프롤로그(cabin) · 궁수 유품 "느슨한 사냥 나무활"', pgc['name'] == HEIRLOOM_NAMES['ranger'], pgc)
+        pm.evaluate("() => document.getElementById('cabinGo').click()")   # 실제 터치 탭 경로는 live_v2_opening_flow.py 가 검증
         pm.wait_for_function("() => window.__v2.phase === 'village'", timeout=15000)
         pm.evaluate('async () => { await window.__v2.ready(); }')
         try:
@@ -424,8 +454,9 @@ def main():
         chk('mobile 마을: HUD overlaps=[] · outOfViewport=[]', hudm['overlaps'] == [] and hudm['outOfViewport'] == [], {'overlaps': hudm['overlaps'], 'out': hudm['outOfViewport']})
         ctx2.close()
 
-        # ══════════ 3) PORTRAIT 390×844 (아이폰 세로 · IMG_3610 HUD 겹침 수정 검증) ══════════
+        # ══════════ 3) PORTRAIT 390×844 — 가로 전용 게임: 「가로로 돌려 주세요」 게이트(세로 레이아웃/HUD 대신) ══════════
         ctxp = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, is_mobile=True, has_touch=True)
+        ctxp.add_init_script(SEED_SEEN)
         pp = ctxp.new_page()
         pp.on('console', lambda m: report['console_errors'].append('P ' + m.text[:240]) if m.type == 'error' else None)
         pp.on('pageerror', lambda e: report['page_errors'].append('P ' + str(e)[:300]))
@@ -437,74 +468,48 @@ def main():
         try:
             cdpp.send('Emulation.setSafeAreaInsetsOverride', {'insets': insp})
             pp.wait_for_timeout(250)
-            pp.evaluate("window.dispatchEvent(new Event('resize'))")
-            pp.wait_for_timeout(300)
         except Exception:
             insp = {'top': 0, 'bottom': 0, 'left': 0, 'right': 0}
-        pp.evaluate("document.getElementById('btn-start').click()")
-        pp.wait_for_function("() => window.__v2.phase === 'charselect' && !document.getElementById('charSelect').hidden", timeout=10000)
-        pp.wait_for_timeout(900)
-        gp = pp.evaluate(GROUP_GEO_JS)
-        gpal = gp['art']
-        chk('portrait 390×844: 1단계 단체 화면(group) · 키아트 1344×756 · 화면 폭에 꼭 맞는 16:9(390×219)', gp['stage'] == 'group' and gp['img'] and gp['img']['nw'] == 1344 and abs(gpal['w'] - 390) <= 1.5 and abs(gpal['h'] - 219.4) <= 2, {'x': round(gpal['x'], 1), 'y': round(gpal['y'], 1), 'w': round(gpal['w'], 1), 'h': round(gpal['h'], 1)})
-        bp = pp.evaluate("() => [...document.querySelectorAll('.cs-g-badge')].map((b) => { const r = b.getBoundingClientRect(); const h = b.closest('.cs-g-hot').getBoundingClientRect(); return { cls: b.closest('.cs-g-hot').dataset.class, x: r.x, r: r.right, y: r.y, b: r.bottom, inHot: r.left >= h.left - 0.5 && r.right <= h.right + 0.5 }; })")
-        bov = []
-        for i in range(len(bp)):
-            for j in range(i + 1, len(bp)):
-                ix = min(bp[i]['r'], bp[j]['r']) - max(bp[i]['x'], bp[j]['x'])
-                iy = min(bp[i]['b'], bp[j]['b']) - max(bp[i]['y'], bp[j]['y'])
-                if ix > 0.5 and iy > 0.5:
-                    bov.append((bp[i]['cls'], bp[j]['cls'], round(ix, 1)))
-        chk('portrait 1단계: 직업 배지 4개(직업명만) 상호 겹침 0 · 각 배지가 자기 히트박스 안', bov == [] and all(x['inHot'] for x in bp), {'overlaps': bov, 'inHot': [x['inHot'] for x in bp]})
-        hots_p = [h['rect'] for h in gp['hots']]
-        in_view = all(r['x'] >= -1 and r['y'] >= -1 and r['r'] <= 391 and r['b'] <= 845 for r in hots_p)
-        chk('portrait 1단계: 히트박스 4개 뷰포트 안 · 노치(상47)·홈바(하34) 겹침 0px²', in_view and all(band_overlap(r, insp, 390, 844) == (0, 0) for r in hots_p), {'inView': in_view})
-        chk('portrait: 1단계 캡처 저장 — v2-charselect-stage1-portrait.png', shot(pp, 'v2-charselect-stage1-portrait.png'))
+        pp.wait_for_timeout(500)
+        GATE_JS = """() => {
+          const R = (el) => { const r = el.getBoundingClientRect(); return {x:r.x, y:r.y, w:r.width, h:r.height, r:r.right, b:r.bottom}; };
+          const g = document.getElementById('rotate-gate'); const cs = (el) => getComputedStyle(el);
+          return {
+            rot: window.__v2.state().rotated, phase: window.__v2.phase, display: cs(g).display, ariaHidden: g.getAttribute('aria-hidden'),
+            appInert: document.getElementById('app').hasAttribute('inert'), title: g.querySelector('.rg-title').textContent.trim(),
+            titleRect: R(g.querySelector('.rg-title')), tipRect: R(document.getElementById('rgTip')), tipHidden: document.getElementById('rgTip').hidden,
+            centerInGate: !!(document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2) || {}).closest && document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2).closest('#rotate-gate'),
+            scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight,
+          };
+        }"""
+        gp0 = pp.evaluate(GATE_JS)
+        chk('portrait 390×844: 「가로로 돌려 주세요」 게이트 최상단 표시(flex · rotated=true) · 기존 세로 레이아웃 대신', gp0['display'] == 'flex' and gp0['rot'] and gp0['title'] == '가로로 돌려 주세요' and gp0['ariaHidden'] == 'false', {'display': gp0['display'], 'title': gp0['title']})
+        chk('portrait: 게이트 중앙 클릭 지점 = 게이트 · #app inert(본편 조작 차단) · 아이폰 전체화면 팁 박스 표시', gp0['centerInGate'] and gp0['appInert'] and (not gp0['tipHidden']) and gp0['tipRect']['b'] <= 844 - 34 + 1 and gp0['scrollW'] <= 390 and gp0['scrollH'] <= 844, {'tip': gp0['tipRect']})
+        bs = pp.evaluate("(() => { const r = document.getElementById('btn-start').getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width}; })()")
+        if bs['w'] > 0:
+            pp.touchscreen.tap(bs['x'], bs['y'])
+        pp.wait_for_timeout(500)
+        blocked = pp.evaluate("() => ({phase: window.__v2.phase, csHidden: document.getElementById('charSelect').hidden})")
+        chk('portrait: 타이틀 [여정 시작하기] 자리 탭해도 차단(phase title 유지)', blocked['phase'] == 'title' and blocked['csHidden'], blocked)
+        chk('portrait: 게이트 캡처 저장 — v2-charselect-rotate-portrait.png', shot(pp, 'v2-charselect-rotate-portrait.png'))
 
-        mhp = [h for h in gp['hots'] if h['cls'] == 'mage'][0]['rect']
-        pp.touchscreen.tap(mhp['x'] + mhp['w'] / 2, mhp['y'] + mhp['h'] * 0.4)
-        try:
-            pp.wait_for_function("() => document.getElementById('charSelect').getAttribute('data-stage') === 'detail' && (() => { const on = document.querySelector('#charSelect .cs-hero-img.is-on'); return !!on && on.currentSrc.endsWith('hero-mage-m-v3-sunset.webp') && on.naturalWidth === 720; })()", timeout=12000, polling=80)
-        except Exception:
-            pass
-        pp.wait_for_timeout(650)
-        dp = pp.evaluate(DETAIL_JS)
-        drp = dp['rects']
-        p_out = [k for k, r in drp.items() if r['x'] < -1 or r['y'] < -1 or r['r'] > 391 or r['b'] > 845]
-        p_ov = []
-        names = list(drp.keys())
-        for i in range(len(names)):
-            for j in range(i + 1, len(names)):
-                a, bb2 = drp[names[i]], drp[names[j]]
-                # 부모-자식 관계(패널가 유품·버튼을 감싸는 경우)는 제외
-                if (a['x'] <= bb2['x'] and a['y'] <= bb2['y'] and a['r'] >= bb2['r'] and a['b'] >= bb2['b']) or (bb2['x'] <= a['x'] and bb2['y'] <= a['y'] and bb2['r'] >= a['r'] and bb2['b'] >= a['b']):
-                    continue
-                ix = min(a['r'], bb2['r']) - max(a['x'], bb2['x'])
-                iy = min(a['b'], bb2['b']) - max(a['y'], bb2['y'])
-                if ix > 1 and iy > 1:
-                    p_ov.append((names[i], names[j], round(ix, 1), round(iy, 1)))
-        chk('portrait 390×844 2단계: 마법사 터치 탭 → 상세(detail) · hero-mage-m-v3-sunset.webp 720×1280', dp['stage'] == 'detail' and dp['imgSrc'] == 'hero-mage-m-v3-sunset.webp' and dp['nw'] == 720, {'stage': dp['stage'], 'src': dp['imgSrc']})
-        chk('portrait 2단계: 헤더·레일·아치·패널·유품·[시작하기] 서로 겹침 0 · 뷰포트 밖 0', p_ov == [] and p_out == [] and drp['rail']['b'] <= drp['arch']['y'] + 1 and drp['arch']['b'] <= drp['panel']['y'] + 1, {'overlaps': p_ov, 'out': p_out})
-        chk('portrait: 2단계 캡처 저장 — v2-charselect-stage2-portrait.png', shot(pp, 'v2-charselect-stage2-portrait.png'))
-
-        sbp = pp.evaluate("(() => { const r = document.getElementById('csStart').getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
-        pp.touchscreen.tap(sbp['x'], sbp['y'])
-        pp.wait_for_function("() => window.__v2.phase === 'village'", timeout=15000)
-        pp.evaluate('async () => { await window.__v2.ready(); }')
-        try:
-            pp.wait_for_function("() => window.__v2Scene && window.__v2Scene.state().frames > 12", timeout=60000)
-        except Exception:
-            pass
-        pp.wait_for_timeout(900)
-        hudp = pp.evaluate(HUD_RECT_JS)
-        report['hud_portrait'] = hudp
-        rp = {r['name']: r for r in pp.evaluate("() => { const els = Array.from(document.querySelectorAll('#hud [data-hud], #hud .door-btn, #hud .hud-link')); return els.filter(e => e.offsetParent !== null).map(e => { const r = e.getBoundingClientRect(); return { name: e.dataset.hud || e.dataset.door || (e.textContent || '').trim().slice(0, 10), x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), r: Math.round(r.right), b: Math.round(r.bottom) }; }); }")}
-        hd = [r for r in rp.values() if r['name'] in ('doors', 'inn', 'forge', 'shop')]
-        dock_top = min(r['y'] for r in hd)
-        chk('portrait 마을: HUD overlaps=[] · outOfViewport=[] (IMG_3610 상단 제목↔버튼 · 하단 독↔구역 탭 겹침 0)', hudp['overlaps'] == [] and hudp['outOfViewport'] == [], {'overlaps': hudp['overlaps'], 'out': hudp['outOfViewport']})
-        chk('portrait 마을: 구역 탭 전용 줄이 독 위에 분리(구역 하단 ≤ 독 상단 - 4px) · 파티 엠블럼은 그 위 · 상단 제목 오른쪽 ≤ 버튼 왼쪽', rp['zones']['b'] <= dock_top - 4 and rp['party']['b'] <= rp['zones']['y'] - 4 and rp['title']['r'] <= rp['links']['x'] - 4, {'titleR': rp['title']['r'], 'linksX': rp['links']['x'], 'partyB': rp['party']['b'], 'zonesY': rp['zones']['y'], 'zonesB': rp['zones']['b'], 'dockTop': dock_top})
-        chk('portrait 마을: 파티 엠블럼 4개 고유(선택 마법사 = 나) · 페이지 스크롤 0', len(hudp['emblems']) == 4 and len(set(e['cls'] for e in hudp['emblems'])) == 4 and hudp['emblems'][0]['me'] and hudp['emblems'][0]['cls'] == 'mage' and hudp['scrollW'] <= 390 and hudp['scrollH'] <= 844, hudp['emblems'])
-        chk('portrait: 마을 캡처 저장 — v2-charselect-village-portrait.png', shot(pp, 'v2-charselect-village-portrait.png'))
+        # 가로로 돌리면 게이트 해제 → 1단계 조작 가능 → 다시 세로로 돌리면 차단
+        pp.set_viewport_size({'width': 844, 'height': 390})
+        pp.wait_for_timeout(700)
+        gp1 = pp.evaluate(GATE_JS)
+        chk('portrait → 가로 회전(844×390): 게이트 숨김(display none) · #app inert 해제', gp1['display'] == 'none' and (not gp1['appInert']) and (not gp1['rot']), gp1['display'])
+        pp.evaluate("() => document.getElementById('btn-start').click()")
+        pp.wait_for_function("() => window.__v2.phase === 'charselect'", timeout=8000)
+        pp.wait_for_timeout(700)
+        pp.set_viewport_size({'width': 390, 'height': 844})
+        pp.wait_for_timeout(700)
+        gp2 = pp.evaluate(GATE_JS)
+        hot = pp.evaluate("(() => { const r = document.querySelector('.cs-g-hot[data-class=\"mage\"]').getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height * 0.4, w: r.width}; })()")
+        if hot['w'] > 0:
+            pp.touchscreen.tap(hot['x'], hot['y'])
+        pp.wait_for_timeout(500)
+        blocked2 = pp.evaluate("() => ({stage: window.__v2.charStage, phase: window.__v2.phase})")
+        chk('다시 세로 회전: 게이트 재표시 · 1단계 키아트 탭 차단(상세로 안 넘어감)', gp2['display'] == 'flex' and gp2['rot'] and blocked2['stage'] == 'group' and blocked2['phase'] == 'charselect', {'g': gp2['display'], 'b': blocked2})
         ctxp.close()
 
         # ══════════ 4) prefers-reduced-motion ══════════

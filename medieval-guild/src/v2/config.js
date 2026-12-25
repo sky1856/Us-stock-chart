@@ -44,6 +44,16 @@ export const CLASSES = Object.freeze({
   }),
 });
 
+/* 아버지의 유품(시작 무기) 단일 기준표 — 2단계 미리보기(charselect.js)와 3단계 오두막 프롤로그(opening.js)가 같은 값을 쓴다.
+ * 2026-12-25 박지훈 님 확정본: 이름·설명란·공통 태그는 이 표가 유일한 원본이다. */
+export const HEIRLOOM_TAG = '판매·분해 불가 · 퀘스트 진행 시 5단계(불꽃 오라)까지 자연 진화';
+export const FATHER_HEIRLOOMS = Object.freeze({
+  warrior: Object.freeze({ name: '녹슨 아버지의 쇠검', desc: '오두막 참나무 상자에 남겨진 낡은 검. 날은 무디고 녹이 슬었지만, 자루를 쥐면 이상할 만큼 손에 익숙하다.' }),
+  mage: Object.freeze({ name: '금 간 참나무 지팡이', desc: '오두막 벽에 기대 놓았던 옛 지팡이. 금이 간 수정 끝에서 희미한 온기가 식지 않고 남았다.' }),
+  rogue: Object.freeze({ name: '이빨 나간 쌍단검', desc: '낡은 천에 감싸 숨겨 두었던 쌍단검. 손잡이 가죽은 닳았지만 무게중심이 기묘하게 맞는다.' }),
+  ranger: Object.freeze({ name: '느슨한 사냥 나무활', desc: '세월을 버틴 묵은 주목나무 활. 시위는 느슨해졌으나 당길 때마다 숲바람이 귓가를 스친다.' }),
+});
+
 /**
  * 4직업 고유 파티 규칙 — 플레이어가 1직업 선택 → 나머지 3직업이 '고정 순서'(CLASS_IDS 순)로 자동 합류.
  * 같은 직업은 절대 겹치지 않는다 (ZERO duplicate class).

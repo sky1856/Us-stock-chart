@@ -204,15 +204,69 @@ for (const f of ['viewer-apose.html', 'viewer-vfx.html', 'viewer-goddess.html', 
 // git 으로 보존 대상 무변경 확인 (가능할 때만)
 try {
   const changed = execFileSync('git', ['-C', REPO, 'diff', '--name-only', 'origin/main', '--', 'medieval-guild/viewer-apose.html', 'medieval-guild/viewer-vfx.html', 'medieval-guild/viewer-goddess.html', 'medieval-guild/viewer-trex-proc.html', 'medieval-guild/vendor', 'medieval-guild/assets'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean);
-  // assets/models 아래 새 GLB 추가 + PR #702 확정 노을 절벽 선택 화면 자산 복원(hero-*-v3-sunset ×8 · charselect-group-sunset-v3.webp)은 허용, 그 외 변경 0
+  // assets/models 아래 새 GLB 추가 + PR #702 확정 노을 절벽 선택 화면 자산 복원(hero-*-v3-sunset ×8 · charselect-group-sunset-v3.webp) +
+  // 2026-12-25 첫 접속 흐름 자산(오프닝 트레일러·포스터·오두막 스틸·홈 화면 앱 아이콘 3종)은 허용, 그 외 변경 0
   const allowedAsset = (p) => p.startsWith('medieval-guild/assets/models/')
     || /^medieval-guild\/assets\/charselect\/hero-(warrior|mage|rogue|ranger)-(m|f)-v3-sunset\.webp$/.test(p)
-    || p === 'medieval-guild/assets/ui/charselect-group-sunset-v3.webp';
+    || p === 'medieval-guild/assets/ui/charselect-group-sunset-v3.webp'
+    || p === 'medieval-guild/assets/video/opening-trailer.mp4'
+    || p === 'medieval-guild/assets/video/opening-trailer-poster.webp'
+    || p === 'medieval-guild/assets/video/cabin-prologue.webp'
+    || p === 'medieval-guild/assets/ui/apple-touch-icon.png'
+    || p === 'medieval-guild/assets/ui/icon-192.png'
+    || p === 'medieval-guild/assets/ui/icon-512.png';
   const illegal = changed.filter((p) => !allowedAsset(p));
   check('보존 대상(viewer-*.html · vendor) git diff 무변경', illegal.length === 0, illegal.join(', ') || 'clean');
 } catch (e) {
   console.log('SKIP  git 보존 대상 비교 (git 사용 불가)');
 }
+
+/* ── 6) 첫 접속 4단계 흐름(오프닝 트레일러 → 노을 절벽 → 오두막 프롤로그 → 마을) · 가로 전용 게이트 · PWA 정적 확인 ── */
+const idxHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+const openingCss = fs.readFileSync(path.join(ROOT, 'styles/v2-opening.css'), 'utf8');
+const openingSrc = fs.readFileSync(path.join(ROOT, 'src/v2/opening.js'), 'utf8');
+const trailerPath = path.join(ROOT, 'assets/video/opening-trailer.mp4');
+const trailerSize = fs.existsSync(trailerPath) ? fs.statSync(trailerPath).size : 0;
+check('오프닝 트레일러 자산: assets/video/opening-trailer.mp4 (≤10MB) + 포스터 webp + 오두막 스틸 webp',
+  trailerSize > 1000000 && trailerSize <= 10 * 1024 * 1024
+  && fs.existsSync(path.join(ROOT, 'assets/video/opening-trailer-poster.webp')) && fs.existsSync(path.join(ROOT, 'assets/video/cabin-prologue.webp')),
+  `${(trailerSize / 1048576).toFixed(2)}MB`);
+check('index.html PWA: apple-mobile-web-app-capable · mobile-web-app-capable · black-translucent · title · apple-touch-icon · manifest.json',
+  idxHtml.includes('<meta name="apple-mobile-web-app-capable" content="yes">')
+  && idxHtml.includes('<meta name="mobile-web-app-capable" content="yes">')
+  && idxHtml.includes('<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">')
+  && idxHtml.includes('<meta name="apple-mobile-web-app-title" content="등불의 순례">')
+  && idxHtml.includes('<link rel="apple-touch-icon" sizes="180x180" href="./assets/ui/apple-touch-icon.png">')
+  && idxHtml.includes('<link rel="manifest" href="./manifest.json">'));
+check('홈 화면 앱 아이콘 3종 실재(180·192·512 PNG)',
+  [["apple-touch-icon.png", 180], ["icon-192.png", 192], ["icon-512.png", 512]].every(([f]) => fs.existsSync(path.join(ROOT, 'assets/ui', f)) && fs.statSync(path.join(ROOT, 'assets/ui', f)).size > 5000));
+let manifest = null; try { manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8')); } catch (e) { manifest = null; }
+check('manifest.json: name/short_name · display standalone · orientation landscape · 색상 · start_url · icons 192·512',
+  !!manifest && manifest.name === '꺼져가는 등불의 순례' && manifest.short_name === '등불의 순례' && manifest.display === 'standalone'
+  && manifest.orientation === 'landscape' && manifest.background_color === '#0b0d14' && manifest.theme_color === '#0b0d14' && manifest.start_url === './'
+  && Array.isArray(manifest.icons) && manifest.icons.some((i) => i.sizes === '192x192') && manifest.icons.some((i) => i.sizes === '512x512'));
+check('가로 전용 게이트: (orientation: portrait) and (max-width: 760px) · 「가로로 돌려 주세요」 최상단 · 흑요석+앤틱골드',
+  idxHtml.includes('id="rotate-gate"') && idxHtml.includes('가로로 돌려 주세요') && /@media\(orientation:portrait\)and\(max-width:760px\)\{#rotate-gate\{[^}]*z-index:10000/.test(openingCss.replace(/\s+/g, ''))
+  && openingSrc.includes("matchMedia('(orientation: portrait) and (max-width: 760px)')") && openingSrc.includes("els.app.toggleAttribute('inert', on)"));
+check('첫 접속 4단계 마크업: #charSelect(🎬 오프닝 다시 보기 · 📢 공지 · 유품 설명란) → #ov-cabin(Lv 1 · 판매 불가 · 모험 시작) → #trailer(Skip) DOM 순서',
+  idxHtml.indexOf('id="charSelect"') < idxHtml.indexOf('id="ov-cabin"') && idxHtml.indexOf('id="ov-cabin"') < idxHtml.indexOf('id="trailer"')
+  && idxHtml.includes('id="hud"') && idxHtml.includes('id="trailerSkip"') && idxHtml.includes('id="trailerSound"') && idxHtml.includes('id="trailerPlay"') && idxHtml.includes('🎬 오프닝 다시 보기') && idxHtml.includes('📢 공지')
+  && idxHtml.includes('id="csHeirloomDesc"') && idxHtml.includes('id="cabinSkip"') && idxHtml.includes('id="cabinGo"'));
+check('공지사항 모달: 아이폰 전체화면 팁(공유(□↑) → 홈 화면에 추가) + 가로 전용 안내',
+  idxHtml.includes('id="noticeModal"') && idxHtml.includes('아이폰 전체화면 팁: Safari 하단 공유(□↑) → 「홈 화면에 추가」 후 아이콘으로 실행하면 주소창 없이 전체화면으로 즐길 수 있어요!')
+  && idxHtml.includes('본 게임은 가로 화면에 최적화되어 있어요.'));
+const FH = cfg.FATHER_HEIRLOOMS;
+check('FATHER_HEIRLOOMS 단일 기준표: 4직업 확정 이름·설명 + HEIRLOOM_TAG',
+  !!FH && FH.warrior.name === '녹슨 아버지의 쇠검' && FH.mage.name === '금 간 참나무 지팡이' && FH.rogue.name === '이빨 나간 쌍단검' && FH.ranger.name === '느슨한 사냥 나무활'
+  && FH.warrior.desc === '오두막 참나무 상자에 남겨진 낡은 검. 날은 무디고 녹이 슬었지만, 자루를 쥐면 이상할 만큼 손에 익숙하다.'
+  && FH.mage.desc === '오두막 벽에 기대 놓았던 옛 지팡이. 금이 간 수정 끝에서 희미한 온기가 식지 않고 남았다.'
+  && FH.rogue.desc === '낡은 천에 감싸 숨겨 두었던 쌍단검. 손잡이 가죽은 닳았지만 무게중심이 기묘하게 맞는다.'
+  && FH.ranger.desc === '세월을 버틴 묵은 주목나무 활. 시위는 느슨해졌으나 당길 때마다 숲바람이 귓가를 스친다.'
+  && cfg.HEIRLOOM_TAG === '판매·분해 불가 · 퀘스트 진행 시 5단계(불꽃 오라)까지 자연 진화');
+check('charselect.js · opening.js 모두 config.js FATHER_HEIRLOOMS/HEIRLOOM_TAG 를 그대로 사용(중복 정의 0)',
+  fs.readFileSync(path.join(ROOT, 'src/v2/charselect.js'), 'utf8').includes('FATHER_HEIRLOOMS')
+  && openingSrc.includes('FATHER_HEIRLOOMS') && openingSrc.includes('HEIRLOOM_TAG')
+  && !fs.readFileSync(path.join(ROOT, 'src/v2/charselect.js'), 'utf8').includes('heirloom: \'녹슨'));
 
 console.log('\n────────────────────────────────');
 console.log(`v2 clean-slate QA: ${pass} PASS · ${fail} FAIL`);
