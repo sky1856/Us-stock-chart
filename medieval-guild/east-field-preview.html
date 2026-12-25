@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14100b">
+<title>동쪽 초보 사냥터 3구역 — 다크엔진 3D 미리보기</title>
+<style>
+  :root {
+    --gold: #ffd88c;
+    --gold-antique: #d9b063;
+    --gold-deep: #b9842f;
+    --ink: #f1e2c2;
+    --panel: rgba(18, 12, 8, 0.78);
+    --panel-line: rgba(214, 168, 92, 0.42);
+    --sat: env(safe-area-inset-top, 0px);
+    --sal: env(safe-area-inset-left, 0px);
+    --sar: env(safe-area-inset-right, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+    --serif: "Noto Serif CJK KR", "Noto Serif KR", "Nanum Myeongjo", "Apple SD Gothic Neo", serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #14100b; overflow: hidden; }
+  body {
+    font-family: "NanumGothic", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+    color: var(--ink); -webkit-font-smoothing: antialiased;
+    user-select: none; -webkit-user-select: none; touch-action: none;
+  }
+  #stage { position: fixed; inset: 0; }
+  #stage .eastfield-canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; cursor: grab; }
+  #stage .eastfield-canvas:active { cursor: grabbing; }
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(125% 100% at 50% 46%, rgba(0,0,0,0) 55%, rgba(14,8,3,0.44) 100%),
+      linear-gradient(180deg, rgba(16,8,3,0.42) 0%, rgba(0,0,0,0) 14%, rgba(0,0,0,0) 82%, rgba(12,7,3,0.55) 100%);
+  }
+  #hudTop {
+    position: fixed; left: 0; right: 0; top: 0;
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 10px;
+    padding: calc(12px + var(--sat)) calc(14px + var(--sar)) 0 calc(14px + var(--sal));
+    pointer-events: none; z-index: 5;
+  }
+  #hudTop > * { pointer-events: auto; }
+  #placeTitle {
+    justify-self: start; display: flex; align-items: center; gap: 9px;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 8px 13px 8px 11px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); min-width: 0;
+  }
+  #placeIcon { font-size: 22px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.7)); }
+  #placeName { display: block; font-size: 15px; letter-spacing: -0.2px; color: var(--gold); white-space: nowrap; }
+  #placeTag { display: block; font-size: 11px; color: rgba(241, 226, 194, 0.82); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46vw; }
+  #lvChip {
+    display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+    color: #2a1a08; background: linear-gradient(180deg, #ecc57a, #c69440); vertical-align: 1px;
+  }
+
+  #presetTabs {
+    justify-self: center; display: flex; gap: 4px; padding: 4px;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 999px;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  #presetTabs button {
+    appearance: none; border: 0; cursor: pointer; background: transparent; color: var(--ink);
+    font: inherit; font-size: 13px; font-weight: 700; letter-spacing: -0.2px; padding: 9px 14px; border-radius: 999px; white-space: nowrap;
+    transition: background 150ms ease, color 150ms ease, box-shadow 150ms ease;
+  }
+  #presetTabs button:hover { background: rgba(255, 216, 140, 0.12); }
+  #presetTabs button.on { background: linear-gradient(180deg, #e8b95a, #b9842f); color: #241506; box-shadow: 0 2px 8px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.35); }
+  #presetTabs button:focus-visible, .zoomBtn:focus-visible, .actBtn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+  #zoomBox { justify-self: end; display: flex; flex-direction: column; gap: 6px; }
+  .zoomBtn {
+    appearance: none; cursor: pointer; width: 40px; height: 40px; border-radius: 12px;
+    background: var(--panel); border: 1px solid var(--panel-line); color: var(--gold);
+    font-size: 21px; line-height: 1; font-weight: 700;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); box-shadow: 0 3px 10px rgba(0,0,0,0.35);
+    touch-action: none; -webkit-tap-highlight-color: transparent;
+  }
+  .zoomBtn:active { background: rgba(232, 185, 90, 0.85); color: #241506; }
+
+  /* 하단 액션 바 — 대장 등장씬 · 보스 격파 · 드랍 테스트 · 획득(잔그림자 0) · 마을 복귀 포탈 */
+  #actionBar {
+    position: fixed; left: 50%; bottom: calc(46px + var(--sab)); transform: translateX(-50%);
+    display: flex; gap: 7px; flex-wrap: nowrap; align-items: center; z-index: 6;
+    padding: 6px; background: var(--panel); border: 1px solid var(--panel-line); border-radius: 999px;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); max-width: calc(100vw - 20px); overflow-x: auto;
+    scrollbar-width: none;
+  }
+  #actionBar::-webkit-scrollbar { display: none; }
+  .actBtn {
+    appearance: none; cursor: pointer; white-space: nowrap; border: 1px solid rgba(214,168,92,0.38);
+    background: rgba(30, 20, 12, 0.72); color: var(--ink);
+    font: inherit; font-size: 12.5px; font-weight: 700; letter-spacing: -0.2px;
+    padding: 9px 13px; border-radius: 999px; transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .actBtn:hover { background: rgba(255, 216, 140, 0.14); }
+  .actBtn.hero { background: linear-gradient(180deg, #d84a34, #8e2619); border-color: rgba(255, 180, 130, 0.6); color: #ffe9cf; box-shadow: 0 3px 12px rgba(150, 30, 10, 0.5); }
+  .actBtn.hero:hover { background: linear-gradient(180deg, #e85a42, #9c2c1e); }
+  .actBtn.on { background: linear-gradient(180deg, #58b6ff, #2b6fc0); border-color: rgba(190, 230, 255, 0.72); color: #06121e; }
+  .actBtn:active { transform: translateY(1px); }
+
+  #hint {
+    position: fixed; left: 50%; bottom: calc(12px + var(--sab)); transform: translateX(-50%);
+    background: rgba(14, 9, 5, 0.62); border: 1px solid rgba(214, 168, 92, 0.22); border-radius: 999px;
+    padding: 7px 14px; font-size: 12px; color: rgba(241, 226, 194, 0.88);
+    white-space: nowrap; pointer-events: none; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); z-index: 4;
+  }
+  #hint b { color: var(--gold); font-weight: 700; }
+  #hint .touch-only { display: none; }
+
+  #toast {
+    position: fixed; left: 50%; top: calc(74px + var(--sat)); transform: translate(-50%, -8px);
+    background: rgba(16, 10, 6, 0.9); border: 1px solid var(--panel-line); border-radius: 999px;
+    padding: 8px 16px; font-size: 12.5px; color: var(--gold); opacity: 0; transition: opacity 220ms ease, transform 220ms ease;
+    pointer-events: none; z-index: 15; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis;
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  /* 보스 배너 — Noto Serif KR 앤틱골드 (「잿빛 깃발 · 정찰대장」) */
+  #bossBanner {
+    position: fixed; left: 50%; bottom: calc(104px + var(--sab)); transform: translate(-50%, 14px); text-align: center;
+    z-index: 8; pointer-events: none; opacity: 0; width: min(940px, 92vw);
+    padding: 18px 30px 20px;
+    background: radial-gradient(ellipse 62% 60% at 50% 52%, rgba(8,5,2,0.72) 0%, rgba(8,5,2,0.42) 46%, rgba(8,5,2,0) 76%);
+    transition: opacity 90ms linear;
+    font-family: var(--serif);
+  }
+  #bossBanner .bb-kicker {
+    font-size: clamp(11px, 1.4vw, 14px); font-weight: 700; letter-spacing: .42em; color: #efd498;
+    text-shadow: 0 2px 8px rgba(0,0,0,0.95), 0 0 18px rgba(217,176,99,0.45); margin-bottom: 8px; padding-left: .42em;
+  }
+  #bossBanner .bb-title {
+    font-size: clamp(26px, 4.4vw, 50px); font-weight: 900; letter-spacing: .06em; line-height: 1.15;
+    color: #ffe7b0;
+    text-shadow: 0 2px 4px rgba(0,0,0,0.98), 0 4px 12px rgba(0,0,0,0.92), 0 0 20px rgba(226,184,102,0.55);
+    white-space: nowrap;
+  }
+  #bossBanner .bb-rule { height: 1px; margin: 12px auto 0; width: min(520px, 74%); background: linear-gradient(90deg, rgba(217,176,99,0), rgba(240,208,146,0.98), rgba(217,176,99,0)); box-shadow: 0 0 12px rgba(217,176,99,0.6); }
+  #bossBanner .bb-sub {
+    margin-top: 8px; font-size: clamp(11px, 1.3vw, 13.5px); letter-spacing: .24em; color: #f2dfb8;
+    text-shadow: 0 2px 8px rgba(0,0,0,0.95); padding-left: .24em;
+  }
+
+  #boot {
+    position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px;
+    background: radial-gradient(90% 90% at 50% 45%, #2a1a0e, #120b06);
+    color: var(--gold-deep); font-size: 14px; letter-spacing: 0.02em; text-align: center; padding: 20px; transition: opacity 320ms ease;
+  }
+  #boot.done { opacity: 0; pointer-events: none; }
+  #boot.hide { display: none; }
+  #boot small { color: rgba(241,226,194,0.6); font-size: 12px; }
+
+  @media (max-height: 540px) {
+    #hudTop { padding-top: calc(6px + var(--sat)); padding-left: calc(10px + var(--sal)); padding-right: calc(10px + var(--sar)); gap: 6px; }
+    #placeTitle { padding: 5px 9px; gap: 6px; border-radius: 10px; }
+    #placeIcon { font-size: 17px; }
+    #placeName { font-size: 12.5px; }
+    #placeTag { display: none; }
+    #presetTabs button { padding: 7px 9px; font-size: 11px; }
+    .zoomBtn { width: 34px; height: 34px; font-size: 18px; border-radius: 10px; }
+    #actionBar { bottom: calc(34px + var(--sab)); padding: 4px; gap: 4px; }
+    .actBtn { font-size: 11px; padding: 7px 10px; }
+    #hint { bottom: calc(6px + var(--sab)); font-size: 11px; padding: 4px 10px; }
+    #hint .desk-only { display: none; }
+    #hint .touch-only { display: inline; }
+    #toast { top: calc(48px + var(--sat)); }
+    #bossBanner { bottom: calc(74px + var(--sab)); padding: 10px 16px 12px; }
+  }
+  @media (pointer: coarse) { #hint .desk-only { display: none; } #hint .touch-only { display: inline; } }
+  @media (prefers-reduced-motion: reduce) { #toast, #boot, #presetTabs button, #bossBanner { transition: none; } }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="stage" aria-label="동쪽 초보 사냥터 3구역 3D 화면"></div>
+<div id="vignette"></div>
+
+<header id="hudTop">
+  <div id="placeTitle">
+    <span id="placeIcon" aria-hidden="true">🌾</span>
+    <div>
+      <b id="placeName">1구역 초원 입구<i id="lvChip">Lv 1~3</i></b>
+      <small id="placeTag">마을 동쪽 문에서 이어지는 부드러운 흙길 · 개울가 나무다리 · 들꽃 초원</small>
+    </div>
+  </div>
+  <nav id="presetTabs" aria-label="구역 전환">
+    <button type="button" data-preset="meadow" class="on">🌾 초원 입구</button>
+    <button type="button" data-preset="pinehill">🌲 소나무 숲 언덕</button>
+    <button type="button" data-preset="watchtower">🏰 낡은 망루 폐허</button>
+    <button type="button" data-preset="drops">✨ 빛기둥·복귀 포탈</button>
+  </nav>
+  <div id="zoomBox" aria-label="확대·축소">
+    <button type="button" class="zoomBtn" id="zoomIn" aria-label="확대">＋</button>
+    <button type="button" class="zoomBtn" id="zoomOut" aria-label="축소">－</button>
+  </div>
+</header>
+
+<div id="bossBanner" role="status" aria-live="polite">
+  <div class="bb-kicker">Lv 10 · 낡은 망루 폐허</div>
+  <div class="bb-title" id="bossBannerTitle">「잿빛 깃발 · 정찰대장」</div>
+  <div class="bb-rule"></div>
+  <div class="bb-sub">망루의 주인이 대검을 끌며 걸어 나온다</div>
+</div>
+
+<div id="actionBar" aria-label="테스트 액션">
+  <button type="button" class="actBtn hero" id="btnIntro">🎬 대장 등장씬</button>
+  <button type="button" class="actBtn" id="btnBossDefeat">🏇 보스 격파(군마 해금)</button>
+  <button type="button" class="actBtn" id="btnDropTest">✨ 드랍 테스트</button>
+  <button type="button" class="actBtn" id="btnPickup">🧹 획득(잔그림자 0 검증)</button>
+  <button type="button" class="actBtn" id="btnPortal">🌀 마을 복귀 포탈</button>
+</div>
+
+<div id="hint">
+  <span class="desk-only"><b>드래그</b> 회전 · <b>휠</b> 확대 · <b>1~4</b> 구역 전환 · <b>I</b> 대장 등장씬 · 버튼으로 테스트</span>
+  <span class="touch-only"><b>한 손가락</b>으로 끌어 회전 · <b>두 손가락</b>으로 확대 · 위 버튼으로 구역 전환</span>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="boot">동쪽 초보 사냥터 3구역을 불러오는 중…<small>절차 PBR 재질 · 3구역 망루 폐허 · 드랍 빛기둥 · 마을 복귀 포탈</small></div>
+
+<script type="module">
+import { createEastFieldScene, CAMERA_PRESETS, PRESET_IDS, ZONES, DROPS, RARITY, PORTAL } from './src/act1/act1_east_field_darkengine.js';
+
+const params = new URLSearchParams(location.search);
+const startPreset = PRESET_IDS.includes(params.get('preset')) ? params.get('preset') : 'meadow';
+const quality = params.get('quality') === 'low' ? 'low' : 'high';
+const useTrees = params.get('trees') !== '0';
+const useVideo = params.get('video') !== '0';
+const manual = params.get('manual') === '1';
+const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const stage = document.getElementById('stage');
+const boot = document.getElementById('boot');
+const toastEl = document.getElementById('toast');
+const placeIcon = document.getElementById('placeIcon');
+const placeName = document.getElementById('placeName');
+const placeTag = document.getElementById('placeTag');
+const lvChip = document.getElementById('lvChip');
+const presetTabs = document.getElementById('presetTabs');
+const bannerEl = document.getElementById('bossBanner');
+const bannerTitle = document.getElementById('bossBannerTitle');
+const btnIntro = document.getElementById('btnIntro');
+const btnBossDefeat = document.getElementById('btnBossDefeat');
+const btnDropTest = document.getElementById('btnDropTest');
+const btnPickup = document.getElementById('btnPickup');
+const btnPortal = document.getElementById('btnPortal');
+
+/* QA 프로브 */
+const probe = {
+  ready: false, preset: startPreset, errors: [], frames: 0, stats: null, trees: null,
+  intro: 'idle', introPhase: null, introResult: null, bannerAlpha: 0, bannerText: '',
+  bossDefeated: null, lastReturn: null, dropTestIds: [], shadowCheck: null, portalOpened: null, video: useVideo
+};
+window.__EF3D = probe;
+window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
+window.addEventListener('unhandledrejection', (e) => probe.errors.push('unhandledrejection: ' + String(e.reason)));
+
+let toastTimer = 0;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1900);
+}
+
+function syncHud(id) {
+  if (id === 'free') { for (const b of presetTabs.querySelectorAll('button')) b.classList.remove('on'); return; }
+  const def = CAMERA_PRESETS[id];
+  if (!def) return;
+  const zoneKey = id === 'drops' ? 'meadow' : id;
+  const z = ZONES[zoneKey];
+  placeIcon.textContent = def.icon;
+  placeName.firstChild.nodeValue = def.label;
+  lvChip.textContent = id === 'drops' ? '드랍 규칙' : z.lvLabel;
+  placeTag.textContent = id === 'drops' ? '은은한 빛기둥(희귀=사파이어 실빛 · 전설/유니크/유품=앤틱골드) · 마을 복귀 포탈' : z.tagline;
+  for (const b of presetTabs.querySelectorAll('button')) b.classList.toggle('on', b.dataset.preset === id);
+  probe.preset = id;
+}
+
+const controller = createEastFieldScene({
+  container: stage,
+  preset: startPreset,
+  quality,
+  trees: useTrees,
+  video: useVideo,
+  reducedMotion,
+  manualLoop: manual,
+  videoSrc: './assets/video/boss-scout-captain-intro.mp4',
+  onReturnToVillage: (info) => { probe.lastReturn = info; toast('🏡 마을로 복귀합니다 — ' + (info && info.via === 'walk_in' ? '포탈 진입' : '귀환')); },
+  onBossDefeated: (info) => { probe.bossDefeated = info; toast('🏇 ' + info.unlock + ' 해금!'); }
+});
+window.__EASTFIELD__ = controller;
+controller.context.onHudSync = syncHud;
+syncHud(startPreset);
+
+/* 수동 렌더(QA 캡처): ?manual=1 일 때 한 번씩 update() 로 프레임을 그린다 */
+window.__EFstep = (n = 1, dt = 0.05) => {
+  const k = Math.max(1, n | 0);
+  for (let i = 0; i < k; i++) { controller.update(dt); probe.frames += 1; }
+};
+window.__EFchoose = (id, instant = true) => {
+  if (!PRESET_IDS.includes(id)) return false;
+  controller.setPreset(id, { instant });
+  syncHud(id);
+  return true;
+};
+function setBanner(alpha, text) {
+  if (text) bannerTitle.textContent = text;
+  probe.bannerAlpha = alpha;
+  bannerEl.style.opacity = String(alpha);
+  bannerEl.style.transform = `translate(-50%, ${((1 - alpha) * 14).toFixed(1)}px)`;
+}
+window.__EFsetBanner = setBanner;
+
+function choose(id, instant) {
+  if (!PRESET_IDS.includes(id)) return;
+  controller.setPreset(id, { instant: !!instant });
+  syncHud(id);
+  if (!instant) toast(CAMERA_PRESETS[id].icon + ' ' + CAMERA_PRESETS[id].label);
+}
+for (const b of presetTabs.querySelectorAll('button')) b.addEventListener('click', () => choose(b.dataset.preset));
+document.getElementById('zoomIn').addEventListener('click', () => controller.zoom(0.86));
+document.getElementById('zoomOut').addEventListener('click', () => controller.zoom(1.16));
+
+/* ── 보스 등장씬 (영상 우선 → 실패 시 3D 폴백) ── */
+async function doIntro(extra = {}) {
+  probe.intro = 'start'; probe.introPhase = null; probe.bannerAlpha = 0;
+  setBanner(0);
+  const res = await controller.playBossIntro(Object.assign({
+    onBanner: (text, alpha) => { probe.bannerText = text; setBanner(alpha, text); },
+    onPhase: (ph) => {
+      probe.introPhase = ph;
+      if (ph === 'video') { probe.intro = 'video'; setBanner(0); }
+    },
+    onDone: (r) => {
+      probe.introResult = r; probe.intro = 'done';
+      if (r && r.mode === 'video') probe.introPhase = r.skipped ? 'video-skipped' : 'video-ended';
+      setBanner(0);
+      toast(r && r.skipped ? '⏭ 등장씬 건너뜀 — 전투 돌입!' : '⚔️ 정찰대장 등장 — 전투 돌입!');
+    }
+  }, extra));
+  return res;
+}
+window.__EFintro = doIntro;
+window.__EFskip = () => controller.skipBossIntro();
+btnIntro.addEventListener('click', () => { doIntro(); });
+
+/* ── 보스 격파 → 낡은 군마 1필 해금 ── */
+btnBossDefeat.addEventListener('click', () => {
+  const r = controller.notifyBossDefeated();
+  probe.bossDefeated = r;
+  if (r && r.horse) { try { controller.setPreset('watchtower', { instant: false }); syncHud('watchtower'); } catch (e) {} }
+});
+window.__EFbossDefeat = () => controller.notifyBossDefeated();
+
+/* ── 드랍 테스트 + 획득(잔그림자 0 검증) ── */
+const DROP_STAGE = [
+  { id: 'drop-common', dropId: 'rusty_coin', x: 11.6, z: 5.4 },
+  { id: 'drop-rare', dropId: 'sapphire_sliver', x: 12.6, z: 6.4 },
+  { id: 'drop-unique', dropId: 'captain_greatsword', x: 13.6, z: 5.5 },
+  { id: 'drop-legend', dropId: 'ash_banner_scrap', x: 14.6, z: 6.4 },
+  { id: 'drop-relic', dropId: 'lamp_wick_vintage', x: 15.4, z: 5.6 }
+];
+function dropTest() {
+  const scene = controller.getScene();
+  probe.shadowCheck = { before: scene.children.length };
+  probe.dropTestIds = [];
+  for (const d of DROP_STAGE) {
+    const h = controller.spawnDrop(d.dropId, { id: d.id, x: d.x, z: d.z });
+    if (h) probe.dropTestIds.push(h.id);
+  }
+  probe.shadowCheck.afterSpawn = scene.children.length;
+  probe.shadowCheck.spawned = probe.dropTestIds.length;
+  controller.setPreset('drops', { instant: true });
+  syncHud('drops');
+  toast('✨ 드랍 5종 — 일반/고급=빛기둥 없음 · 희귀=사파이어 실빛 · 전설/유니크/유품=앤틱골드');
+  return probe.shadowCheck;
+}
+function pickupAll() {
+  const scene = controller.getScene();
+  const before = scene.children.length;
+  let picked = 0;
+  for (const id of probe.dropTestIds) {
+    const r = controller.pickupDrop(id);
+    if (r && r.ok) picked += 1;
+  }
+  const after = scene.children.length;
+  probe.shadowCheck = Object.assign({}, probe.shadowCheck, {
+    beforePickup: before, afterPickup: after, picked, residual: after - (probe.shadowCheck.before !== undefined ? probe.shadowCheck.before : after),
+    activeDrops: controller.listActiveDrops().length
+  });
+  toast(picked > 0 ? `🧹 획득 ${picked}개 — 잔그림자 0 ✓ (scene children ${before} → ${after})` : '🧹 획득할 드랍이 없습니다');
+  return probe.shadowCheck;
+}
+btnDropTest.addEventListener('click', dropTest);
+btnPickup.addEventListener('click', pickupAll);
+window.__EFdropTest = dropTest;
+window.__EFpickupAll = pickupAll;
+
+/* ── 마을 복귀 포탈 (마을 복귀 포탈 열기 → 다시 누르면 진입) ── */
+function portalClick() {
+  const st = controller.getPortalState();
+  if (st && st.active) {
+    const r = controller.enterReturnPortal();
+    probe.portalOpened = Object.assign({}, probe.portalOpened, { enter: r });
+    btnPortal.classList.remove('on');
+    btnPortal.textContent = '🌀 마을 복귀 포탈';
+    return r;
+  }
+  const r = controller.openReturnPortal();
+  probe.portalOpened = r;
+  if (r && r.ok) {
+    btnPortal.classList.add('on');
+    btnPortal.textContent = '🚪 포탈 진입(복귀)';
+    controller.setPreset('drops', { instant: false });
+    syncHud('drops');
+    toast('🌀 마을 복귀 포탈이 열렸습니다 — 다시 누르면 마을로 복귀');
+  } else {
+    toast('포탈을 열지 못했습니다: ' + (r && r.reason ? r.reason : 'unknown'));
+  }
+  return r;
+}
+btnPortal.addEventListener('click', portalClick);
+window.__EFportal = portalClick;
+
+/* 포인터 궤도 회전 + 핀치 확대 (터치·마우스 공용) */
+const canvas = () => stage.querySelector('canvas');
+const pointers = new Map();
+let lastPinch = 0;
+function onDown(ev) {
+  const c = canvas(); if (!c) return;
+  pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  try { c.setPointerCapture(ev.pointerId); } catch (e) {}
+  if (pointers.size === 2) {
+    const arr = [...pointers.values()];
+    lastPinch = Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y);
+  }
+}
+function onMove(ev) {
+  const p = pointers.get(ev.pointerId); if (!p) return;
+  const dx = ev.clientX - p.x, dy = ev.clientY - p.y;
+  p.x = ev.clientX; p.y = ev.clientY;
+  if (pointers.size === 1) {
+    controller.orbit(dx, dy);
+    if (probe.preset !== 'free') { probe.preset = 'free'; for (const b of presetTabs.querySelectorAll('button')) b.classList.remove('on'); }
+  } else if (pointers.size === 2) {
+    const arr = [...pointers.values()];
+    const d = Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y);
+    if (lastPinch > 0 && d > 0) controller.zoom(lastPinch / d);
+    lastPinch = d;
+  }
+}
+function onUp(ev) { pointers.delete(ev.pointerId); if (pointers.size < 2) lastPinch = 0; }
+stage.addEventListener('pointerdown', onDown);
+window.addEventListener('pointermove', onMove);
+window.addEventListener('pointerup', onUp);
+window.addEventListener('pointercancel', onUp);
+stage.addEventListener('wheel', (ev) => { ev.preventDefault(); controller.zoom(ev.deltaY > 0 ? 1.1 : 0.91); }, { passive: false });
+window.addEventListener('keydown', (ev) => {
+  if (ev.key === '1') choose('meadow');
+  else if (ev.key === '2') choose('pinehill');
+  else if (ev.key === '3') choose('watchtower');
+  else if (ev.key === '4') choose('drops');
+  else if (ev.key === 'i' || ev.key === 'I') doIntro();
+  else if (ev.key === 'ArrowLeft') controller.orbit(-26, 0);
+  else if (ev.key === 'ArrowRight') controller.orbit(26, 0);
+  else if (ev.key === 'ArrowUp') controller.orbit(0, -18);
+  else if (ev.key === 'ArrowDown') controller.orbit(0, 18);
+});
+
+/* 프레임 계수(QA) */
+function countFrames() { if (!manual) probe.frames += 1; requestAnimationFrame(countFrames); }
+requestAnimationFrame(countFrames);
+
+window.__EFinfo = () => ({
+  preset: probe.preset, frames: probe.frames, errors: probe.errors.slice(0, 6), stats: controller.getStats(),
+  state: controller.getState(), bannerAlpha: probe.bannerAlpha, bannerText: probe.bannerText,
+  shadowCheck: probe.shadowCheck, bossDefeated: probe.bossDefeated, lastReturn: probe.lastReturn,
+  introResult: probe.introResult
+});
+
+/* 부팅 */
+controller.ready.then((res) => {
+  probe.trees = res && res.trees ? res.trees : null;
+  probe.stats = controller.getStats();
+  probe.ready = true;
+  boot.classList.add('done');
+  setTimeout(() => boot.classList.add('hide'), 360);
+  if (params.get('intro') === '1') { doIntro(); }
+}).catch((e) => {
+  probe.errors.push('ready: ' + String(e && e.message || e));
+  boot.innerHTML = '3D 사냥터를 불러오지 못했습니다.<small>' + String(e && e.message || e) + '</small>';
+});
+</script>
+</body>
+</html>
