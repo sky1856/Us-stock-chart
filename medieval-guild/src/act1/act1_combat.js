@@ -629,7 +629,7 @@
   /* ------------------------------------------------------ 여신 초코 (광장 모닥불 곁 사당) — 강림 시네마(@MUSE · 13.5초) · 축복
    * window.ACT1_HOOKS.playGoddessDescent 는 act1.html 의 공용 시네마 오버레이(#a1FlashVideo · Skip ›)로
    * assets/video/goddess-descent.mp4 를 재생한다.
-   *  · 첫 마을 광장 진입 시 자동 1회(maybeAutoGoddessDescent) — 영상 없이 지나치거나 Skip 했으면 사당 상호작용에서 다시 재생
+   *  · 광장 중앙 여신 성소 바로 앞(반경 ~4m) 도달 시 자동 1회(maybeAutoGoddessDescent) — 영상 없이 지나치거나 Skip 했으면 사당 상호작용에서 다시 재생
    *  · 마지막엔 언제나 축복(HP/MP 완전 회복 + 황금 메시지 + 서브 퀘스트 완료). 영상이 실패해도 축복은 그대로.
    *  · A1.replayGoddessDescent() — 언제든 강림 영상 다시 보기 */
   var GODDESS_FX = {
@@ -669,8 +669,9 @@
     var pop = el('a1ItemPop'); if (pop && !pop.classList.contains('a1-hidden')) return;
     var hooks = window.ACT1_HOOKS || {};
     if (typeof hooks.playGoddessDescent !== 'function') return;
-    var dG = dist(player.x, player.z, G.x, G.z), dP = dist(player.x, player.z, W.plaza.x, W.plaza.z);
-    if (dG > G.r + 4.8 && dP > 10.8) return;
+    /* 2026-12-25 지시: 마을 문(입구)을 들어오자마자 재생하지 않고, 광장 중앙 여신 성소 바로 앞(반경 ~4m)까지 걸어가야 강림 시네마 재생 */
+    var autoR = (G.autoR || 4.0);
+    if (dist(player.x, player.z, G.x, G.z) > autoR) return;
     GODDESS_FX.autoPlayed = true; GODDESS_FX.autoSeen = true;
     var played = playGoddessDescentCinema('auto', function (ok) {
       if (ok) toast(icoSvg('lantern') + ' 여신 초코가 광장에 내려섰다 — 모닥불 곁 사당');
@@ -1707,22 +1708,28 @@
     for (var i = projectiles.length - 1; i >= 0; i--) {
       var p = projectiles[i];
       var step = p.speed * dt;
-      p.mesh.position.x += p.dx * step;
-      p.mesh.position.z += p.dz * step;
-      p.traveled += step;
+      /* 저프레임(dt 0.05 클램프)에서도 빠른 탄(24m/s × 0.05 = 1.2m/프레임)이 몹을 관통하지 않도록
+       * 0.4m 이하 서브스텝으로 나춠 이동·충돌 판정(실기기 저FPS 에서도 명중률 불변) */
+      var sub = Math.max(1, Math.ceil(step / 0.4));
+      var sStep = step / sub;
       var dead = false;
-      for (var j = 0; j < mobs.length; j++) {
-        var m = mobs[j];
-        if (m.state === 'dead' || p.hitSet[j]) continue;
-        if (dist(m.group.position.x, m.group.position.z, p.mesh.position.x, p.mesh.position.z) < m.cfg.radius + 0.3) {
-          p.hitSet[j] = 1;
-          hitMob(m, p.dmg, { knock: 0.6 });
-          if (p.aoe > 0) { dead = projectileHit(p); break; }
-          if (p.pierce > 0) { p.pierce--; continue; }
-          dead = true; break;
+      for (var s = 0; s < sub && !dead; s++) {
+        p.mesh.position.x += p.dx * sStep;
+        p.mesh.position.z += p.dz * sStep;
+        p.traveled += sStep;
+        for (var j = 0; j < mobs.length; j++) {
+          var m = mobs[j];
+          if (m.state === 'dead' || p.hitSet[j]) continue;
+          if (dist(m.group.position.x, m.group.position.z, p.mesh.position.x, p.mesh.position.z) < m.cfg.radius + 0.3) {
+            p.hitSet[j] = 1;
+            hitMob(m, p.dmg, { knock: 0.6 });
+            if (p.aoe > 0) { dead = projectileHit(p); break; }
+            if (p.pierce > 0) { p.pierce--; continue; }
+            dead = true; break;
+          }
         }
+        if (!dead && p.traveled >= p.range) { dead = projectileHit(p) || true; }
       }
-      if (!dead && p.traveled >= p.range) { dead = projectileHit(p) || true; }
       if (!dead) p.mesh.position.y = WORLD.groundY(p.mesh.position.x, p.mesh.position.z) + 1.15;
       if (dead) {
         WORLD.scene.remove(p.mesh);
@@ -2096,6 +2103,7 @@
       mats: { rustIron: S.mats.rustIron, roughLeather: S.mats.roughLeather },
       hp: Math.ceil(S.hp), maxHp: Math.ceil(S.maxHp), mp: Math.floor(S.mp), maxMp: Math.ceil(S.maxMp),
       atk: Math.round(S.atk * 10) / 10,
+      cooldowns: { atk: Math.round(player.atkCd * 100) / 100, heavy: Math.round(player.heavyCd * 100) / 100, dodge: Math.round(player.dodgeCd * 100) / 100 },
       heirloom: S.heirloom ? { stage: S.heirloom.stage, name: CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1].name } : null,
       quests: CFG.QUESTS.map(function (q, i) { return { id: q.id, done: S.quest[i].done, count: S.quest[i].count, target: q.target }; }),
       subQuests: CFG.SUB_QUESTS.map(function (q, i) { return { id: q.id, title: q.title, done: S.subQuest[i].done, count: S.subQuest[i].count, target: q.target }; }),

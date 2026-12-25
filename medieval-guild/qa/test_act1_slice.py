@@ -48,6 +48,7 @@ PROP_TYPES = {'prop-anvil', 'prop-weaponRack', 'prop-woodenCart', 'prop-campfire
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'   # keep-alive — HTTP/1.0 연결 종료 경쟁으로 인한 간헐적 ERR_EMPTY_RESPONSE 방지
     timeout = 5.0
 
     def log_message(self, *a):
@@ -512,12 +513,23 @@ def run_desktop(p, base):
 
         # ── D4) 마을 전경(대장간·모닝불·입구 소품 6종) 새 카메라 앵글 캡처 ──
         # ── D4) 마을 광장 첫 진입 → 여신 초코 강림 시네마 자동 1회(@MUSE 승인 goddess-descent.mp4) ──
-        pg.evaluate("() => { const p = window.A1.player; p.x = 5.2; p.z = -4.2; window.A1.setCamYaw(-2.05); window.A1.setCamDist(12.5); }")
+        # 2026-12-25 지시: 자동 강림은 마을 입구가 아니라 광장 중앙 여신 성소 반경 ~4m 도달 시 —
+        #  (1) 성소에서 먼 사냥터에 있을 때는 아직 재생되지 않았아야 하고
+        far_g = pg.evaluate("() => { const g = window.A1.goddessShrine(), s = window.A1.debugState(); return { auto: g.autoPlayed, descents: g.descents, dG: Math.round(Math.hypot(s.playerPos.x - 4.0, s.playerPos.z - 0.35) * 10) / 10 }; }")
+        record('D4.auto-not-at-entrance', far_g['auto'] is False and far_g['descents'] == 0 and far_g['dG'] > 4.0,
+               '광장 밖(여신까지 %.1fm)에서는 강림 미재생 auto=%s descents=%s' % (far_g['dG'], far_g['auto'], far_g['descents']))
+        #  (2) 성소 바로 앞(4.6, -2.6 → 여신까지 3.0m)으로 가면 자동 1회 재생
+        pg.evaluate("() => { const p = window.A1.player; p.x = 4.6; p.z = -2.6; window.A1.setCamYaw(-2.05); window.A1.setCamDist(12.5); }")
         try:
             pg.wait_for_function("() => { const o = document.getElementById('a1FlashVideo'); return !!o && !o.classList.contains('a1-hidden') && o.classList.contains('is-on'); }", timeout=10000)
         except Exception as e:
             print('goddess descent auto wait timeout: %s' % e, flush=True)
-        pg.wait_for_timeout(900)
+        # 실제 3D 기사 리그로 프레임이 무거워져 영상 디코딩 시작이 늦을 수 있다 — 재생 시각이 흐를 때까지 기다린다
+        try:
+            pg.wait_for_function("() => { const v = document.getElementById('a1FlashVideoEl'); return v && v.currentTime > 0.12; }", timeout=8000)
+        except Exception as e:
+            print('goddess video currentTime wait timeout: %s' % e, flush=True)
+        pg.wait_for_timeout(300)
         gdv = pg.evaluate(r"""() => { const o = document.getElementById('a1FlashVideo'), v = document.getElementById('a1FlashVideoEl'), s = document.getElementById('a1FlashVideoSkip'), g = window.A1.goddessShrine();
           const r = o.getBoundingClientRect(); return { full: Math.round(r.width) + 'x' + Math.round(r.height), src: v.getAttribute('src'), paused: v.paused, muted: v.muted, t: Math.round(v.currentTime * 100) / 100, dur: Math.round((v.duration || 0) * 100) / 100, ready: v.readyState, err: v.error ? v.error.code : null, label: o.getAttribute('aria-label'), skip: s.textContent.replace(/\s+/g, ' ').trim(), autoPlayed: g.autoPlayed, descents: g.descents, source: g.source, active: g.active }; }""")
         record('D4.goddess-descent-auto', gdv['full'] == '1280x720' and str(gdv['src']).endswith('assets/video/goddess-descent.mp4') and (not gdv['paused']) and gdv['ready'] >= 2 and gdv['err'] is None and gdv['t'] > 0.05 and gdv['dur'] > 10 and gdv['autoPlayed'] and gdv['descents'] == 1 and gdv['source'] == 'auto' and gdv['active'],
@@ -758,10 +770,11 @@ def run_mobile(p, base):
         pg.wait_for_timeout(400)
         kills0 = st['kills']
         mob_killed = False
-        for _ in range(70):  # 헤드리스 저프레임(dt 클램프) 보정 — 여유 반복 · 쓰러져 마을로 돌아가면 다시 합류
+        for _ in range(130):  # 헤드리스 저프레임(dt 클램프) 보정 — 실제 3D 기사 리그로 프레임이 무거워져(≈6fps) 공격 쿨타임이 게임시간으로 느리게 흐른다
             pg.evaluate("""() => {
-              const p = window.A1.player;
-              if (window.A1.S.hp < 30) window.A1.S.hp = window.A1.S.maxHp;  /* QA: 느린 헤드리스에서 마법사가 쓰러져 테스트가 끊기지 않도록 */
+              const p = window.A1.player, S = window.A1.S;
+              if (S.hp < 30) S.hp = S.maxHp;  /* QA: 느린 헤드리스에서 마법사가 쓰러져 테스트가 끊기지 않도록 */
+              if (S.mp < 20) S.mp = S.maxMp;  /* QA: 저프레임에서 마력 재생이 공격 소모를 못 따라가는 것 방지 */
               if (Math.hypot(p.x - 17, p.z + 3.4) > 7) { p.x = 17.0; p.z = -3.4; }
               window.A1.aimNearest();
               document.getElementById('tAtk').dispatchEvent(new Event('touchstart'));
@@ -770,6 +783,8 @@ def run_mobile(p, base):
             if pg.evaluate("() => window.A1.debugState().kills") > kills0:
                 mob_killed = True
                 break
+        if not mob_killed:
+            print('MOBILE-COMBAT-DIAG', pg.evaluate("() => { const s = window.A1.debugState(); return { mode: s.mode, pos: s.playerPos, hp: s.hp, mp: s.mp, kills: s.kills, hero: s.hero.clip, frames: s.frames, fps: Math.round(s.fps || 0), mobsAlive: s.mobsAlive, proj: s.projectiles }; }"), flush=True)
         record('F.mobile-outdoor', outdoor, 'mode=%s' % ('outdoor' if outdoor else 'indoor'))
         pg.wait_for_timeout(250)  # 피격 넉백이 지면 높이에 재접지될 때까지 한 프레임 여유
         st = read_state(pg)

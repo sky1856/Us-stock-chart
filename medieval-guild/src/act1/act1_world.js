@@ -84,7 +84,8 @@
                Math.sin(x * 0.023 - 1.1) * Math.sin(z * 0.027 + 0.5) * 0.55;
     var east = smoothstep01((x - 16) / 18) * 1.45 + smoothstep01((x - 33) / 15) * 2.35;
     east *= 0.82 + 0.18 * Math.sin(z * 0.09 + 0.6);
-    var north = smoothstep01((-14 - z) / 18) * 1.65 + smoothstep01((-30 - z) / 16) * 2.45;
+    /* 북쪽 구릉 높이 — 모듈 getHeight 와 동일(2026-12-25 지시: "뒤쪽 초록 언덕이 하늘을 가린다" → 2.45→1.35 · 1.65→0.90) */
+    var north = smoothstep01((-14 - z) / 18) * 0.90 + smoothstep01((-30 - z) / 16) * 1.35;
     north *= 0.82 + 0.18 * Math.sin(x * 0.085 - 0.4);
     var h = roll + east + north;
     var rimD = Math.sqrt(x * x + (z + 4) * (z + 4));

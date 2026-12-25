@@ -58,6 +58,7 @@ RESULTS = []
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'   # keep-alive — HTTP/1.0 연결 종료 경쟁으로 인한 간헐적 ERR_EMPTY_RESPONSE 방지
     timeout = 5.0
 
     def log_message(self, *a):
@@ -556,7 +557,7 @@ def run_hooks(p, base):
           window.__hookCalls = [];
           window.ACT1_HOOKS.playFatherFlashback = function (done, info) {
             window.__hookCalls.push(Object.assign({ mode: 'callback' }, info || {}));
-            setTimeout(function () { window.__hookDone = true; done(); }, 900);
+            setTimeout(function () { window.__hookDone = true; done(); }, 2600);
           };
         }""")
         pg.evaluate("() => { const p = window.A1.player; p.x = -0.15; p.z = -0.3; }")
@@ -566,10 +567,10 @@ def run_hooks(p, base):
         early = pg.evaluate("() => ({ fb: window.A1.flashback(), pop: !document.getElementById('a1ItemPop').classList.contains('a1-hidden'), builtin: !document.getElementById('a1Flash').classList.contains('a1-hidden') })")
         record('D1.hook-starts-first', early['fb']['active'] and early['fb']['source'] == 'hook' and early['fb']['hookRegistered'] and (not early['pop']) and (not early['builtin']),
                '상자 열림 → 3D 훅 먼저 실행(source=%s) · 내장 연출=%s · 팝업 지연=%s' % (early['fb']['source'], early['builtin'], early['pop']))
-        pg.wait_for_timeout(200)
+        pg.wait_for_timeout(300)
         mid = pg.evaluate("() => ({ done: !!window.__hookDone, pop: !document.getElementById('a1ItemPop').classList.contains('a1-hidden') })")
-        record('D1.waits-for-done', mid['done'] is False and mid['pop'] is False, '훅 진행 중 팝업 미표시 (450ms 시점 done=%s pop=%s)' % (mid['done'], mid['pop']))
-        pg.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=6000)
+        record('D1.waits-for-done', mid['done'] is False and mid['pop'] is False, '훅 진행 중 팝업 미표시 (약 0.5초 시점 done=%s pop=%s)' % (mid['done'], mid['pop']))
+        pg.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=20000)
         pg.wait_for_timeout(250)
         late = pg.evaluate("() => ({ fb: window.A1.flashback(), calls: window.__hookCalls || [], done: !!window.__hookDone, heirloom: window.A1.debugState().heirloom, popName: document.getElementById('popName').textContent.trim(), rarity: document.querySelector('#a1ItemPop .rarity').textContent.replace(/\\s+/g,' ').trim() })")
         # D2

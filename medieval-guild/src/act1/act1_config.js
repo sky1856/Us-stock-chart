@@ -224,6 +224,7 @@
     id: 'choco-goddess',
     name: '여신 초코',
     x: 4.0, z: 0.35, r: 2.35,
+    autoR: 4.0,   // 2026-12-25 지시: 강림 시네마 자동 트리거는 '마을 입구'가 아니라 광장 중앙 여신 성소 바로 앞 반경 ~4m 도달 시
     spriteTex: './assets/refs/goddess-choco-ethereal-v3-sprite.png',
     glbPath: null, // ← 한 줄 교체: './assets/models/...-sf3d.glb'
     height: 2.85,
