@@ -299,10 +299,19 @@ def run_desktop(p, base):
                '유품 없이 상자 미개봉 오두막 실내 시작 (heirloom=%s q1=%s)' % (st['heirloom'], st['quests'][0]['done']))
         record('A.act1-spawn-cabin', abs(st['playerPos']['x'] - (-0.25)) < 0.6 and abs(st['playerPos']['z'] - 1.55) < 0.6,
                'spawn=%s (오두막 침대 옆)' % st['playerPos'])
-        ui = pg.evaluate("() => ({ hero: document.getElementById('a1HeroName').textContent, gender: document.getElementById('a1Gender').textContent, bodyName: document.body.dataset.heroName, bodyG: document.body.dataset.gender, cls: document.getElementById('a1ClassName').textContent, weap: document.getElementById('a1WeapName').textContent, hook: typeof (window.ACT1_HOOKS && window.ACT1_HOOKS.playFatherFlashback), hookObj: !!window.ACT1_HOOKS, hookSrc: String((window.ACT1_HOOKS && window.ACT1_HOOKS.flashbackVideoSrc) || '') })")
+        ui = pg.evaluate("() => ({ hero: document.getElementById('a1HeroName').textContent, gender: document.getElementById('a1Gender').textContent, bodyName: document.body.dataset.heroName, bodyG: document.body.dataset.gender, cls: document.getElementById('a1ClassName').textContent, weap: document.getElementById('a1WeapName').textContent, hook: typeof (window.ACT1_HOOKS && window.ACT1_HOOKS.playFatherFlashback), hookObj: !!window.ACT1_HOOKS, hookSrc: String((window.ACT1_HOOKS && window.ACT1_HOOKS.flashbackVideoSrc) || ''), goddessHookSlot: 'playGoddessDescent' in (window.ACT1_HOOKS || {}), goddessHook: typeof (window.ACT1_HOOKS && window.ACT1_HOOKS.playGoddessDescent), goddessVideo: String((window.ACT1_HOOKS && window.ACT1_HOOKS.goddessDescentVideoSrc) || ''), qbox: !!document.getElementById('a1QuestBox') && document.getElementById('a1QuestBox').classList.contains('a1-hidden') === false })")
         record('A.act1-hero-ui', ui['hero'] == '별빛' and ui['gender'] == '여성' and ui['bodyName'] == '별빛' and ui['bodyG'] == 'f' and ui['cls'] == '마법사' and ui['weap'] == HEIRLOOM['mage']['name'],
                json.dumps(ui, ensure_ascii=False))
         record('A.act1-hook-global', ui['hookObj'] and ui['hook'] == 'function' and ui['hookSrc'].endswith('assets/video/father-flashback.mp4'), 'window.ACT1_HOOKS.playFatherFlashback=%s · 회상 영상=%s (뮤즈 시네마 영상 배선)' % (ui['hook'], ui['hookSrc']))
+        record('A.act1-goddess-hook', ui['goddessHookSlot'] and ui['goddessHook'] == 'function' and ui['goddessVideo'].endswith('assets/video/goddess-descent.mp4') and ui['qbox'],
+               'window.ACT1_HOOKS.playGoddessDescent=%s(승인 강림 시네마 · 자동 1회) · 영상=%s · 좌상단 퀘스트 추적기=%s' % (ui['goddessHook'], ui['goddessVideo'], ui['qbox']))
+        try:
+            pg.wait_for_function("() => { const c = window.A1.debugState().cabin; return !!(c && c.ready === true); }", timeout=25000)
+        except Exception as e:
+            print('cabin wait timeout: %s' % e, flush=True)
+        cab = pg.evaluate("() => window.A1.debugState().cabin")
+        record('A.act1-cabin-darkengine', cab['ready'] is True and cab['moduleId'] == 'act1_cabin_interior_darkengine' and cab['colliders'] == 12 and cab['active'] is True and not cab['error'],
+               '다크엔진 3D 오두막 실내(PR #757) ready=%s module=%s colliders=%s triangles=%s' % (cab['ready'], cab['moduleId'], cab['colliders'], (cab['stats'] or {}).get('triangles')))
         hud = pg.evaluate(HUD_JS)
         record('A.act1-hud-v89', hud['roots'] == ['a1Minimap'] and hud['canvas'] == 1 and hud['mmDrawn'] > 3000 and hud['belt'] == 0 and hud['layout']['overlaps'] == [] and hud['layout']['outOfViewport'] == [],
                '미니맵 %s·캔버스 %d·픽셀 %d·벨트 %d·overlaps=%s' % (hud['roots'], hud['canvas'], hud['mmDrawn'], hud['belt'], hud['layout']['overlaps']))
@@ -384,7 +393,7 @@ def run_desktop(p, base):
         pg.evaluate("() => window.A1.forceVillageRender && window.A1.forceVillageRender()")
         pg.wait_for_timeout(250)
         shot(pg, 'unified-e2e-village-after-claim-desktop.png')
-        act1_media = [m for m in bucket['media'] if m not in ('opening-trailer.mp4', 'father-flashback.mp4')]
+        act1_media = [m for m in bucket['media'] if m not in ('opening-trailer.mp4', 'father-flashback.mp4', 'goddess-descent.mp4')]
         record('A.no-act1-media-request', act1_media == [] and 'father-flashback.mp4' in bucket['media'], 'act1 미디어 요청(트레일러·허가된 회상 영상 제외)=%s · 회상 영상 요청=%s' % (act1_media, 'father-flashback.mp4' in bucket['media']))
         record('A.errors0', errs_zero(bucket), json.dumps({k: bucket[k] for k in ('console', 'page', 'http')}, ensure_ascii=False)[:300])
     except Exception as e:
@@ -520,7 +529,7 @@ def run_mobile(p, base):
         pg.evaluate("() => window.A1.forceVillageRender && window.A1.forceVillageRender()")
         pg.wait_for_timeout(250)
         shot(pg, 'unified-e2e-village-mobile.png')
-        act1_media = [m for m in bucket['media'] if m not in ('opening-trailer.mp4', 'father-flashback.mp4')]
+        act1_media = [m for m in bucket['media'] if m not in ('opening-trailer.mp4', 'father-flashback.mp4', 'goddess-descent.mp4')]
         record('C.no-act1-media-request', act1_media == [] and 'father-flashback.mp4' in bucket['media'], 'act1 미디어 요청(트레일러·허가된 회상 영상 제외)=%s · 회상 영상 요청=%s' % (act1_media, 'father-flashback.mp4' in bucket['media']))
         record('C.errors0', errs_zero(bucket), json.dumps({k: bucket[k] for k in ('console', 'page', 'http')}, ensure_ascii=False)[:300])
     except Exception as e:
@@ -545,7 +554,7 @@ def run_hooks(p, base):
           window.__hookCalls = [];
           window.ACT1_HOOKS.playFatherFlashback = function (done, info) {
             window.__hookCalls.push(Object.assign({ mode: 'callback' }, info || {}));
-            setTimeout(function () { window.__hookDone = true; done(); }, 420);
+            setTimeout(function () { window.__hookDone = true; done(); }, 900);
           };
         }""")
         pg.evaluate("() => { const p = window.A1.player; p.x = -0.15; p.z = -0.3; }")

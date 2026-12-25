@@ -39,6 +39,23 @@
   };
   WORLD.village = VILLAGE;
 
+  /* 다크엔진 3D 오두막 실내(PR #757 act1_cabin_interior_darkengine.js · Three r169 ES 모듈) —
+   * 실내 모드에서 작은 r169 렌더러가 #a1Cabin3D 레이어에 그리고, r147 레이어(#a1Canvas)는 플레이어·금줄·마커만 투명 배경으로 위에 겹친다(실외 마을과 같은 2레이어 구조). */
+  var CABIN3D = {
+    enabled: true, loading: false, ready: false, error: null, cabin: null, scene: null, camera: null,
+    renderer: null, container: null, quality: 'high', renderScale: 1, moduleVersion: null, stats: null,
+    anchors: null, bounds: null, colliderCount: 0, frames: 0,
+    chestTarget: 0, chestOpen: 0, doorGlowT: 0, doorGlowMat: null, forceRender: false
+  };
+  WORLD.cabin3d = CABIN3D;
+  function cabinLive() {
+    return !!(CABIN3D.ready && CABIN3D.cabin && CABIN3D.renderer && !CABIN3D.error);
+  }
+  function setCabinLayerVisible(on) {
+    var c = CABIN3D.container || document.getElementById('a1Cabin3D');
+    if (c) c.classList.toggle('a1-hidden', !on);
+  }
+
   function darkHeightFallback(x, z) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return 0;
     var roll = Math.sin(x * 0.055 + 0.7) * Math.cos(z * 0.05 - 0.4) * 0.38 +
@@ -523,6 +540,9 @@
     WORLD.ground = null; WORLD.grass = null; WORLD.trees = [];
 
     WORLD.cam = new THREE.PerspectiveCamera(46, 16 / 9, 0.1, 220);
+
+    /* 여신 초코 사당 — 광장 모닥불(1.45, 0.75) 곁, ethereal-v3 실사 알파 빌보드 + 광휘 + 바닥 금문양 */
+    buildGoddessShrine(scene);
   }
 
   /* ============================================== 다크엔진 3D 마을 부트 (비동기 ES 모듈)
@@ -648,6 +668,8 @@
     if (playerGroup.parent !== INDOOR.scene) INDOOR.scene.add(playerGroup);
     var blobIn = playerGroup.getObjectByName('a1Blob');
     if (blobIn) blobIn.visible = false;
+    setCabinLayerVisible(cabinLive());
+    if (cabinLive()) CABIN3D.forceRender = true;
   };
   WORLD.exitToOutdoor = function (playerGroup) {
     WORLD.mode = 'outdoor';
@@ -659,6 +681,7 @@
     if (playerGroup.parent !== WORLD.scene) WORLD.scene.add(playerGroup);
     var blobOut = playerGroup.getObjectByName('a1Blob');
     if (blobOut) blobOut.visible = true;
+    setCabinLayerVisible(false);
     VILLAGE.forceRender = true;
   };
   /* 문밖 스폰 좌표 단일 기준 — 모듈 SPAWNS.cabinDoor (로드 전에는 같은 좌표의 대체값) */
@@ -723,8 +746,35 @@
     return (bx !== px || bz !== pz) ? { x: bx, z: bz, hit: true } : null;   // 모듈 로드 전 임시 경계
   };
 
-  /* 실내 충돌 — 문은 문 열림 전 벽 취급 */
+  /* 실내 충돌 — 다크엔진 실내 모듈의 colliders(12원) + bounds 단일 기준. 모듈 로드 전에는 대체값.
+   *  · 문(동벽 z 1.45 ± 0.5)이 열려 있으면 그 폭만큼 x 를 밖(3.95)까지 통과 허용 → 문밖 전환
+   *  · 벽 안쪽 여유 R = 0.30m */
   WORLD.indoorCollide = function (px, pz) {
+    if (cabinLive() && CABIN3D.cabin.colliders && CABIN3D.cabin.bounds) {
+      var R = 0.30, b2 = CABIN3D.cabin.bounds, cs2 = CABIN3D.cabin.colliders;
+      var doorC = W.cabin.door, dz = doorC.zSpan || 0.5;
+      var atDoor = Math.abs(pz - doorC.z) < dz;
+      var maxX2 = (INDOOR.doorOpen && atDoor) ? 3.95 : Math.max(b2.maxX - R, W.cabin.maxX - 0.38);
+      var hit2 = false;
+      if (px < b2.minX + R) { px = b2.minX + R; hit2 = true; }
+      if (px > maxX2) { px = maxX2; hit2 = true; }
+      if (pz < b2.minZ + R) { pz = b2.minZ + R; hit2 = true; }
+      if (pz > b2.maxZ + R) { pz = b2.maxZ + R; hit2 = true; }
+      for (var it = 0; it < 2; it++) {
+        for (var i = 0; i < cs2.length; i++) {
+          var c = cs2[i], ox = px - c.x, oz = pz - c.z, rr = c.r + R;
+          if (ox * ox + oz * oz < rr * rr) {
+            var d = Math.sqrt(ox * ox + oz * oz) || 0.001;
+            px = c.x + ox / d * rr; pz = c.z + oz / d * rr; hit2 = true;
+          }
+        }
+      }
+      if (px < b2.minX + R) px = b2.minX + R;
+      if (pz < b2.minZ + R) pz = b2.minZ + R;
+      if (pz > b2.maxZ + R) pz = b2.maxZ + R;
+      if (!(INDOOR.doorOpen && atDoor) && px > maxX2) px = maxX2;
+      return { x: px, z: pz, hit: hit2 };
+    }
     var minX = W.cabin.minX, maxX = W.cabin.maxX, minZ = W.cabin.minZ, maxZ = W.cabin.maxZ;
     if (!INDOOR.doorOpen && px > maxX - 0.4) px = maxX - 0.4;
     var moved = false;
@@ -739,13 +789,13 @@
       { x: -2.4, z: -2.2, r: 1.05 }
     ];
     furn.push({ x: W.cabin.chest.x, z: W.cabin.chest.z, r: 0.72 });
-    for (var i = 0; i < furn.length; i++) {
-      var c = furn[i];
-      var dx = px - c.x, dz = pz - c.z;
-      var rr = c.r;
-      if (dx * dx + dz * dz < rr * rr) {
-        var d = Math.sqrt(dx * dx + dz * dz) || 0.001;
-        px = c.x + dx / d * rr; pz = c.z + dz / d * rr;
+    for (var j = 0; j < furn.length; j++) {
+      var fc = furn[j];
+      var dx = px - fc.x, dz2 = pz - fc.z;
+      var rr2 = fc.r;
+      if (dx * dx + dz2 * dz2 < rr2 * rr2) {
+        var dd = Math.sqrt(dx * dx + dz2 * dz2) || 0.001;
+        px = fc.x + dx / dd * rr2; pz = fc.z + dz2 / dd * rr2;
       }
     }
     return { x: px, z: pz, hit: moved };
@@ -767,6 +817,22 @@
       var li2 = WORLD.fires[i].lightObj;
       if (li2) li2.intensity = WORLD.fires[i].light * (0.88 + Math.sin(t * 9 + i * 2.7) * 0.12);
     }
+    /* 여신 초코 사당 — 알파 빌보드 둥실거림 · 광휘 맥박 · 바닥 금문양 */
+    if (GODDESS.grp) {
+      var GD = CFG.GODDESS || {};
+      if (GODDESS.fig) GODDESS.fig.position.y = GD.height * 0.5 + 0.08 + Math.sin(t * 1.15) * (GD.bob || 0);
+      if (GODDESS.aura) GODDESS.aura.material.opacity = 0.42 + 0.12 * Math.sin(t * 1.7);
+      if (GODDESS.ring) GODDESS.ring.material.opacity = 0.36 + 0.14 * Math.sin(t * 2.1);
+      if (GODDESS.ring2) GODDESS.ring2.material.opacity = 0.2 + 0.1 * Math.sin(t * 1.3 + 1.0);
+      if (GODDESS.light) GODDESS.light.intensity = 0.82 + 0.14 * Math.sin(t * 2.3);
+    }
+    /* 실내 — 다크엔진 3D 오두막 실내(PR #757)를 r169 렌더러로 그린다(뒤 레이어 #a1Cabin3D).
+     * 헤드리스 QA(SwiftShader)는 부담을 줄여 4프레임에 1번만 그린다(실기기·일반 브라우저는 매 프레임). */
+    if (WORLD.mode === 'indoor' && cabinLive()) {
+      cFrame++;
+      var cDue = !navigator.webdriver || (cFrame % C_RENDER_MODULO === 0) || CABIN3D.forceRender === true;
+      if (cDue) { CABIN3D.forceRender = false; renderCabin(dt); }
+    }
     /* 실외 — 다크엔진 3D 마을을 게임 카메라 포즈로 갱신·렌더(뒤 레이어). 실내에서는 쉰다.
      * 헤드리스 QA(SwiftShader)는 마을 렌더가 프레임당 ~0.3초로 비싸므로 4프레임에 1번만 그린다(검증용 조건부).
      * 실기기·일반 브라우저는 매 프레임. */
@@ -780,9 +846,14 @@
       }
     }
   };
-  var V_RENDER_MODULO = 12, vFrame = 0;
+  var V_RENDER_MODULO = 12, vFrame = 0, C_RENDER_MODULO = 4, cFrame = 0;
   /* QA·캡처용: 지금 이 카메라 포즈로 마을을 즉시 한 번 그리고 두 레이어를 맞춘다 */
   WORLD.forceVillageRender = function () {
+    if (WORLD.mode === 'indoor') {
+      if (cabinLive()) renderCabin(0.016);
+      if (WORLD.renderer && WORLD.camera) WORLD.renderer.render(WORLD.camera === INDOOR.cam ? INDOOR.scene : WORLD.scene, WORLD.camera);
+      return cabinLive();
+    }
     if (!villageLive()) return false;
     syncVillageCamera();
     VILLAGE.town.update(0.016);
@@ -790,6 +861,473 @@
     if (WORLD.renderer && WORLD.camera) WORLD.renderer.render(WORLD.mode === 'indoor' ? INDOOR.scene : WORLD.scene, WORLD.camera);
     return true;
   };
+  WORLD.forceCabinRender = function () {
+    if (!cabinLive()) return false;
+    renderCabin(0.016);
+    if (WORLD.renderer && INDOOR.cam) WORLD.renderer.render(INDOOR.scene, INDOOR.cam);
+    return true;
+  };
+
+  /* ============================================== 다크엔진 3D 오두막 실내 부트 (ES 모듈 · Three r169)
+   * act1_cabin_interior_darkengine.js 의 createDarkEngineCabinInterior — 방 6.5×5.5m 절차 PBR·강돌 벽난로·3겹 GLSL 불꽃·
+   * 유품 상자 뚜껑(setChestOpen 0..1)·서벽 창가 햇살·컷어웨이(cullForCamera).
+   * 닫을 때: 이전 박스형 실내(INDOOR.root)를 숨기고 r147 실내 씬은 투명 배경으로 플레이어·금줄·마커만 그린다. */
+  function makeDoorPortalTexture(T3) {
+    var cv = document.createElement('canvas'); cv.width = 64; cv.height = 128;
+    var c2 = cv.getContext('2d');
+    var g = c2.createLinearGradient(0, 0, 0, 128);
+    g.addColorStop(0, 'rgba(255,242,210,1)'); g.addColorStop(0.45, 'rgba(255,215,152,0.96)'); g.addColorStop(1, 'rgba(255,182,106,0.9)');
+    c2.fillStyle = g; c2.fillRect(0, 0, 64, 128);
+    var v = c2.createLinearGradient(0, 0, 64, 0);
+    v.addColorStop(0, 'rgba(52,30,12,0.6)'); v.addColorStop(0.14, 'rgba(52,30,12,0)'); v.addColorStop(0.86, 'rgba(52,30,12,0)'); v.addColorStop(1, 'rgba(52,30,12,0.6)');
+    c2.fillStyle = v; c2.fillRect(0, 0, 64, 128);
+    var t = new T3.CanvasTexture(cv); t.colorSpace = T3.SRGBColorSpace; t.needsUpdate = true; return t;
+  }
+
+  function applyCabinActive() {
+    if (INDOOR.root) INDOOR.root.visible = false;          // 이전 박스형 실내 placeholder 숨김
+    if (INDOOR.scene) { INDOOR.scene.background = null; INDOOR.scene.fog = null; }
+    for (var i = 0; i < INDOOR.flames.length; i++) {
+      var f = INDOOR.flames[i];
+      if (f.pts) f.pts.visible = false;
+      if (f.lightObj) { f.lightObj.position.set(-1.85, 0.75, -1.95); f.lightObj.intensity = 1.25; f.light = 0; }
+    }
+    /* 플레이어 아바타가 다크엔진 실내의 화덕·촛불 색감과 어울리게 따뜨한 보조광 */
+    if (!INDOOR.fillLight) {
+      INDOOR.fillLight = new THREE.PointLight('#ffcf96', 0.86, 11, 2);
+      INDOOR.fillLight.position.set(0.3, 2.3, 0.8);
+      INDOOR.scene.add(INDOOR.fillLight);
+      INDOOR.cabinAmbient = new THREE.AmbientLight('#806a54', 0.34);
+      INDOOR.scene.add(INDOOR.cabinAmbient);
+    }
+    INDOOR.cabinActive = true;
+  }
+
+  function resizeCabin() {
+    var r = CABIN3D.renderer; if (!r) return;
+    var w = window.innerWidth || 1280, h = window.innerHeight || 720;
+    var pr = Math.min(window.devicePixelRatio || 1, 2);
+    var s = CABIN3D.renderScale || 1;
+    r.setPixelRatio(pr);
+    r.setSize(Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s)), false);
+    var c = CABIN3D.camera;
+    if (c) { c.aspect = w / Math.max(1, h); c.updateProjectionMatrix(); }
+  }
+
+  function renderCabin(dt) {
+    if (!cabinLive()) return;
+    var C = CABIN3D, cam = INDOOR.cam;
+    if (!cam) return;
+    /* 유품 상자 뚜껑 — setChestOpen(0..1)을 부드럽게 이어 진다(상호작용 → 회상 → 유품 수령 동기화) */
+    var k = Math.min(1, dt * 3.4);
+    if (C.chestOpen !== C.chestTarget) {
+      C.chestOpen += (C.chestTarget - C.chestOpen) * k;
+      if (Math.abs(C.chestTarget - C.chestOpen) < 0.004) C.chestOpen = C.chestTarget;
+    }
+    C.cabin.setChestOpen(C.chestOpen);
+    /* 나무 문 열림 — 모듈 문은 배치 고정이라, 문 열림 시 문틈을 따뜨한 역광 포털로 채워 연린 문을 보여 준다 */
+    var dTarget = INDOOR.doorOpen ? 1 : 0;
+    C.doorGlowT += (dTarget - C.doorGlowT) * Math.min(1, dt * 4.2);
+    if (C.doorGlowMat) C.doorGlowMat.opacity = C.doorGlowT * 0.92;
+    cam.updateMatrixWorld(true);
+    var c3 = C.camera;
+    c3.position.set(cam.position.x, cam.position.y, cam.position.z);
+    c3.quaternion.set(cam.quaternion.x, cam.quaternion.y, cam.quaternion.z, cam.quaternion.w);
+    c3.fov = cam.fov; c3.aspect = cam.aspect; c3.near = 0.05; c3.far = 80;
+    c3.updateProjectionMatrix(); c3.updateMatrixWorld(true);
+    C.cabin.cullForCamera(c3.position);
+    C.cabin.update(dt);
+    C.renderer.render(C.scene, c3);
+    C.frames++;
+  }
+
+  WORLD.initCabin3D = function () {
+    if (!CABIN3D.enabled || CABIN3D.loading || CABIN3D.cabin || CABIN3D.error) return;
+    CABIN3D.loading = true;
+    var container = document.getElementById('a1Cabin3D');
+    if (!container) { CABIN3D.error = 'no-container'; CABIN3D.loading = false; return; }
+    var shortSide = Math.min(window.innerWidth || 1280, window.innerHeight || 720);
+    var qParam = new URLSearchParams(location.search).get('v3dquality');
+    CABIN3D.quality = (qParam === 'high' || qParam === 'low') ? qParam : ((shortSide < 560 || navigator.webdriver) ? 'low' : 'high');
+    var reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    var scaleParam = parseFloat(new URLSearchParams(location.search).get('v3dscale'));
+    CABIN3D.renderScale = Number.isFinite(scaleParam) && scaleParam > 0 ? Math.min(1, scaleParam) : (navigator.webdriver ? 0.5 : 1);
+    Promise.all([import('./act1_cabin_interior_darkengine.js'), import('three')]).then(function (mods) {
+      var M = mods[0], T3 = mods[1];
+      if (!M || typeof M.createDarkEngineCabinInterior !== 'function' || !T3 || !T3.WebGLRenderer) {
+        CABIN3D.error = 'module-invalid'; CABIN3D.loading = false; return;
+      }
+      if (CABIN3D.cabin) { CABIN3D.loading = false; return; }
+      var cabin = null, renderer3 = null, scene3 = null, camera3 = null, portalMat = null;
+      try {
+        cabin = M.createDarkEngineCabinInterior({ quality: CABIN3D.quality, shadows: CABIN3D.quality !== 'low' && !navigator.webdriver, reducedMotion: reduced });
+        scene3 = new T3.Scene();
+        scene3.background = new T3.Color(0x120d09);
+        scene3.add(cabin.group);
+        camera3 = new T3.PerspectiveCamera(50, (window.innerWidth || 1280) / Math.max(1, window.innerHeight || 720), 0.05, 80);
+        camera3.name = 'Act1CabinCamera';
+        renderer3 = new T3.WebGLRenderer({ antialias: CABIN3D.quality !== 'low', alpha: false, powerPreference: 'high-performance' });
+        renderer3.outputColorSpace = T3.SRGBColorSpace;
+        renderer3.toneMapping = T3.ACESFilmicToneMapping;
+        renderer3.toneMappingExposure = 1.14;
+        renderer3.shadowMap.enabled = CABIN3D.quality !== 'low' && !navigator.webdriver;
+        renderer3.shadowMap.type = T3.PCFSoftShadowMap;
+        renderer3.domElement.className = 'cabin3d-canvas';
+        renderer3.domElement.setAttribute('aria-hidden', 'true');
+        container.appendChild(renderer3.domElement);
+        portalMat = new T3.MeshBasicMaterial({ map: makeDoorPortalTexture(T3), color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, toneMapped: false, side: T3.DoubleSide });
+        var portal = new T3.Mesh(new T3.PlaneGeometry(0.97, 2.02), portalMat);
+        portal.position.set(3.204, 1.04, 1.45); portal.rotation.y = -Math.PI / 2; portal.renderOrder = 4; portal.name = 'OpenDoorPortal';
+        scene3.add(portal);
+      } catch (e) {
+        CABIN3D.error = 'init: ' + String((e && e.message) || e); CABIN3D.loading = false;
+        try { if (cabin) cabin.dispose(); } catch (e2) {}
+        try { if (renderer3 && renderer3.domElement && renderer3.domElement.parentNode) renderer3.domElement.parentNode.removeChild(renderer3.domElement); } catch (e3) {}
+        return;
+      }
+      CABIN3D.cabin = cabin; CABIN3D.scene = scene3; CABIN3D.camera = camera3; CABIN3D.renderer = renderer3;
+      CABIN3D.container = container; CABIN3D.doorGlowMat = portalMat; CABIN3D.moduleVersion = cabin.version;
+      CABIN3D.stats = cabin.getStats(); CABIN3D.anchors = cabin.anchors; CABIN3D.bounds = cabin.bounds;
+      CABIN3D.colliderCount = cabin.colliders ? cabin.colliders.length : 0;
+      resizeCabin();
+      applyCabinActive();
+      CABIN3D.cabin.setChestOpen(CABIN3D.chestOpen);
+      CABIN3D.ready = true; CABIN3D.loading = false;
+      if (WORLD.mode === 'indoor') { setCabinLayerVisible(true); CABIN3D.forceRender = true; }
+    }).catch(function (e) {
+      CABIN3D.error = 'import: ' + String((e && e.message) || e); CABIN3D.loading = false;
+    });
+  };
+
+  WORLD.setCabinChestOpen = function (p) {
+    CABIN3D.chestTarget = clamp(Number(p) || 0, 0, 1);
+    return CABIN3D.chestTarget;
+  };
+  WORLD.cabinInfo = function () {
+    return {
+      enabled: CABIN3D.enabled, loading: CABIN3D.loading, ready: CABIN3D.ready, error: CABIN3D.error,
+      moduleId: CABIN3D.cabin ? CABIN3D.cabin.moduleId : null, version: CABIN3D.moduleVersion,
+      quality: CABIN3D.quality, renderScale: CABIN3D.renderScale, stats: CABIN3D.stats,
+      chestOpen: Math.round(CABIN3D.chestOpen * 1000) / 1000, chestTarget: CABIN3D.chestTarget,
+      doorGlow: Math.round(CABIN3D.doorGlowT * 1000) / 1000,
+      bounds: CABIN3D.bounds, colliders: CABIN3D.colliderCount, anchors: CABIN3D.anchors,
+      active: !!INDOOR.cabinActive, frames: CABIN3D.frames || 0, layerVisible: !!(CABIN3D.container && !CABIN3D.container.classList.contains('a1-hidden'))
+    };
+  };
+
+  /* ============================================== 여신 초코 사당 (광장 모닥불 곁 · ethereal-v3 알파 빌보드)
+   * config GODDESS.glbPath 한 줄만 채우면 스프라이트 대신 SF3D GLB 로 교체된다(접지·높이 자동 스케일). */
+  var GODDESS = { grp: null, fig: null, aura: null, ring: null, ring2: null, tex: null, light: null, glb: null, error: null, source: 'sprite' };
+  WORLD.goddess3d = GODDESS;
+
+  function makeGlowTexture() {
+    var cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    var c2 = cv.getContext('2d');
+    var g = c2.createRadialGradient(64, 64, 2, 64, 64, 62);
+    g.addColorStop(0, 'rgba(255,238,196,0.95)');
+    g.addColorStop(0.35, 'rgba(255,208,124,0.55)');
+    g.addColorStop(0.7, 'rgba(224,150,66,0.16)');
+    g.addColorStop(1, 'rgba(224,150,66,0)');
+    c2.fillStyle = g; c2.fillRect(0, 0, 128, 128);
+    var t = new THREE.CanvasTexture(cv); t.needsUpdate = true; return t;
+  }
+
+  function buildGoddessShrine(scene) {
+    var G = CFG.GODDESS;
+    if (!G || !scene) return null;
+    var gy = worldHeight(G.x, G.z);
+    var grp = new THREE.Group(); grp.name = 'GoddessChocoShrine';
+    grp.position.set(G.x, gy, G.z);
+    var auraMat = new THREE.SpriteMaterial({ map: makeGlowTexture(), color: 0xffd89a, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
+    var aura = new THREE.Sprite(auraMat); aura.scale.set(G.height * 1.62, G.height * 1.8, 1); aura.position.set(0, G.height * 0.55, 0); aura.renderOrder = 2; grp.add(aura); GODDESS.aura = aura;
+    var ringMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.46, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+    var ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 1.06, 48), ringMat); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.035; ring.renderOrder = 2; grp.add(ring); GODDESS.ring = ring;
+    var ringMat2 = ringMat.clone(); ringMat2.opacity = 0.24;
+    var ring2 = new THREE.Mesh(new THREE.RingGeometry(1.3, 1.38, 48), ringMat2); ring2.rotation.x = -Math.PI / 2; ring2.position.y = 0.03; ring2.renderOrder = 2; grp.add(ring2); GODDESS.ring2 = ring2;
+    var light = new THREE.PointLight('#ffd28a', 0.85, 6.5, 2); light.position.set(0, G.height * 0.55, 0); grp.add(light); GODDESS.light = light;
+    scene.add(grp);
+    GODDESS.grp = grp;
+    if (G.glbPath) {
+      GODDESS.source = 'glb';
+      loadGLB(G.glbPath, function (g) {
+        try {
+          var obj = (g.scene || (g.scenes && g.scenes[0]));
+          if (!obj) return;
+          var bb = new THREE.Box3().setFromObject(obj);
+          var size = new THREE.Vector3(); bb.getSize(size);
+          obj.scale.multiplyScalar(G.height / Math.max(0.01, size.y));
+          bb.setFromObject(obj);
+          obj.position.y -= bb.min.y;
+          var wrap = new THREE.Group(); wrap.add(obj); grp.add(wrap);
+          GODDESS.glb = wrap;
+          if (GODDESS.fig) GODDESS.fig.visible = false;
+          if (GODDESS.aura) GODDESS.aura.visible = false;
+        } catch (e) { /* 실패 → 스프라이트 유지 */ }
+      }, function () { /* 없거나 실패 → 스프라이트 유지 */ });
+    }
+    var sprMat = new THREE.SpriteMaterial({ map: null, transparent: true, opacity: 1, depthWrite: false, alphaTest: 0.02 });
+    var spr = new THREE.Sprite(sprMat);
+    spr.position.set(0, G.height * 0.5 + 0.08, 0);
+    spr.scale.set(G.height * (431 / 640), G.height, 1);
+    spr.renderOrder = 3; spr.name = 'GoddessChocoSprite';
+    grp.add(spr); GODDESS.fig = spr;
+    if (G.spriteTex) {
+      new THREE.TextureLoader().load(G.spriteTex, function (tex) {
+        tex.encoding = THREE.sRGBEncoding;
+        tex.anisotropy = 4;
+        tex.needsUpdate = true;
+        GODDESS.tex = tex;
+        sprMat.map = tex; sprMat.needsUpdate = true;
+        var iw = (tex.image && tex.image.width) || 431, ih = (tex.image && tex.image.height) || 640;
+        spr.scale.set(G.height * (iw / ih), G.height, 1);
+      }, undefined, function () { GODDESS.error = 'sprite-load-failed'; });
+    }
+    return GODDESS;
+  }
+
+  WORLD.goddessInfo = function () {
+    var G = CFG.GODDESS || {};
+    return {
+      id: G.id, name: G.name, x: G.x, z: G.z, r: G.r, height: G.height, blessing: G.blessing,
+      glbPath: G.glbPath || null, source: GODDESS.source, built: !!GODDESS.grp, texLoaded: !!GODDESS.tex,
+      error: GODDESS.error, hookRegistered: !!(window.ACT1_HOOKS && typeof window.ACT1_HOOKS.playGoddessDescent === 'function'),
+      hookName: 'playGoddessDescent', videoSrc: (window.ACT1_HOOKS && window.ACT1_HOOKS.goddessDescentVideoSrc) || null
+    };
+  };
+
+  /* ============================================== 금줄(황금 등불 안내 길) + 머리 위 !/? 마커 (r147 레이어)
+   * · 엘든 링·디아블로식 가는 황금 실타래: 바닥에 0.11m 폭의 얇은 리본을 깔고
+   *   가는 금실 대시가 흐르며(쉐이더 대신 반복 텍스처 offset 애니메이션), 1.3m 간격의 작은 다이아몬드 반짝임이 은은히 맥박친다.
+   *   outdoor: getHeight(x,z)+0.06 · indoor: y=0.05. 월드 좌표만 주입받아 그린다(목표 결정은 전투 모듈). */
+  var GUIDE = {
+    built: false, markersMax: 6, sparksMax: 28, sparkGap: 1.3, ribbonMax: 96, ribbonStep: 0.28, ribbonWidth: 0.13,
+    tex: {}, ribbonTex: null,
+    outdoor: { ribbon: null, ribbonPos: null, ribbonUv: null, ribbonGeo: null, ribbonMat: null, sparks: null, sparkPos: null, sparkCol: null, sprites: [] },
+    indoor: { ribbon: null, ribbonPos: null, ribbonUv: null, ribbonGeo: null, ribbonMat: null, sparks: null, sparkPos: null, sparkCol: null, sprites: [] },
+    debug: { mode: null, trailVisible: false, trailLen: 0, markers: 0, key: null }
+  };
+  WORLD.guide = GUIDE;
+
+  /* 가는 금실 리본 텍스처 — x: 대시·가느다란 점선(1주기), y: 가운데만 밝은 얇은 선 */
+  function makeRibbonTexture() {
+    var Wd = 256, Ht = 32;
+    var cv = document.createElement('canvas'); cv.width = Wd; cv.height = Ht;
+    var c2 = cv.getContext('2d');
+    var img = c2.createImageData(Wd, Ht);
+    var data = img.data;
+    function band(x, a, b, f) {
+      if (x < a - f || x > b + f) return 0;
+      if (x < a) return (x - (a - f)) / f;
+      if (x > b) return ((b + f) - x) / f;
+      return 1;
+    }
+    function smooth(t) { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); }
+    for (var y = 0; y < Ht; y++) {
+      var v = (y + 0.5) / Ht - 0.5;
+      var lineV = Math.exp(-(v * v) / (2 * 0.115 * 0.115));      // 얇은 금실(중심선)
+      var haloV = Math.exp(-(v * v) / (2 * 0.27 * 0.27)) * 0.36;  // 아주 옅은 번짐
+      for (var x = 0; x < Wd; x++) {
+        var u = (x + 0.5) / Wd;
+        var prof = Math.max(
+          smooth(band(u, 0.03, 0.34, 0.035)),       // 긴 대시
+          smooth(band(u, 0.43, 0.47, 0.012)) * 0.9, // 짧은 점
+          smooth(band(u, 0.55, 0.86, 0.035)),       // 긴 대시
+          Math.exp(-Math.pow((u - 0.51) / 0.018, 2)) * 1.15 // 그 사이 작은 반짝임
+        );
+        var a = Math.min(1, prof * (lineV + haloV));
+        var i = (y * Wd + x) * 4;
+        data[i] = 255;
+        data[i + 1] = Math.round(166 + 52 * lineV);
+        data[i + 2] = Math.round(48 + 82 * lineV);
+        data[i + 3] = Math.round(a * 255);
+      }
+    }
+    c2.putImageData(img, 0, 0);
+    var t = new THREE.CanvasTexture(cv);
+    t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
+    t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter;
+    t.generateMipmaps = false;
+    t.needsUpdate = true;
+    return t;
+  }
+
+  /* 작은 다이아몬드 반짝임 텍스처 — 또렷한 마름모 금빛 */
+  function makeSparkTexture() {
+    var cv = document.createElement('canvas'); cv.width = cv.height = 32;
+    var c2 = cv.getContext('2d');
+    c2.clearRect(0, 0, 32, 32);
+    c2.translate(16, 16);
+    c2.beginPath(); c2.moveTo(0, -13); c2.lineTo(10, 0); c2.lineTo(0, 13); c2.lineTo(-10, 0); c2.closePath();
+    c2.lineWidth = 2.4; c2.strokeStyle = 'rgba(70,36,8,0.9)'; c2.stroke();
+    var g = c2.createLinearGradient(0, -12, 0, 12);
+    g.addColorStop(0, '#ffe9a6'); g.addColorStop(0.45, '#f2b544'); g.addColorStop(1, '#b96f1c');
+    c2.fillStyle = g; c2.fill();
+    c2.beginPath(); c2.moveTo(0, -6); c2.lineTo(4, 0); c2.lineTo(0, 1.5); c2.lineTo(-4, 0); c2.closePath();
+    c2.fillStyle = 'rgba(255,246,214,0.95)'; c2.fill();
+    var t = new THREE.CanvasTexture(cv); t.needsUpdate = true; return t;
+  }
+
+  function makeMarkTexture(ch) {
+    var cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    var c2 = cv.getContext('2d');
+    var g = c2.createRadialGradient(64, 62, 6, 64, 62, 60);
+    g.addColorStop(0, 'rgba(255,214,120,0.42)');
+    g.addColorStop(0.6, 'rgba(255,190,90,0.14)');
+    g.addColorStop(1, 'rgba(255,170,60,0)');
+    c2.fillStyle = g; c2.fillRect(0, 0, 128, 128);
+    c2.font = '900 86px "Noto Serif KR", Georgia, "Times New Roman", serif';
+    c2.textAlign = 'center'; c2.textBaseline = 'middle';
+    c2.lineJoin = 'round';
+    c2.lineWidth = 12; c2.strokeStyle = 'rgba(24,14,6,0.92)'; c2.strokeText(ch, 64, 68);
+    var lg = c2.createLinearGradient(0, 18, 0, 112);
+    lg.addColorStop(0, '#fff3c8'); lg.addColorStop(0.55, '#f2cf7a'); lg.addColorStop(1, '#d69a3a');
+    c2.fillStyle = lg; c2.fillText(ch, 64, 68);
+    var t = new THREE.CanvasTexture(cv); t.needsUpdate = true; return t;
+  }
+
+  function ensureGuide() {
+    if (GUIDE.built) return;
+    GUIDE.built = true;
+    GUIDE.ribbonTex = makeRibbonTexture();
+    var sparkTex = makeSparkTexture();
+    GUIDE.tex = { bang: makeMarkTexture('!'), ask: makeMarkTexture('?'), spark: sparkTex };
+    [['outdoor', WORLD.scene], ['indoor', INDOOR.scene]].forEach(function (pair) {
+      var key = pair[0], scene = pair[1];
+      if (!scene) return;
+      var set = GUIDE[key];
+      /* ── 가는 금실 리본(삼각 스트립) ── */
+      var MAXS = GUIDE.ribbonMax;
+      var verts = MAXS * 2;
+      var pos = new Float32Array(verts * 3), uv = new Float32Array(verts * 2);
+      for (var i = 0; i < MAXS; i++) { uv[i * 4] = 0; uv[i * 4 + 1] = 0; uv[i * 4 + 2] = 0; uv[i * 4 + 3] = 1; }
+      var idx = [];
+      for (var s = 0; s < MAXS - 1; s++) {
+        var a = s * 2, b = a + 1, c = a + 2, d = a + 3;
+        idx.push(a, b, c, b, d, c);
+      }
+      var geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      geo.setIndex(idx);
+      geo.setDrawRange(0, 0);
+      var rmat = new THREE.MeshBasicMaterial({ map: GUIDE.ribbonTex, color: 0xffffff, transparent: true, opacity: 0.92, depthWrite: false, side: THREE.DoubleSide, blending: THREE.NormalBlending });
+      var ribbon = new THREE.Mesh(geo, rmat);
+      ribbon.frustumCulled = false; ribbon.visible = false; ribbon.renderOrder = 5; ribbon.name = 'GoldenThreadRibbon_' + key;
+      scene.add(ribbon);
+      set.ribbon = ribbon; set.ribbonGeo = geo; set.ribbonPos = pos; set.ribbonUv = uv; set.ribbonMat = rmat;
+      /* ── 작은 다이아몬드 반짝임 ── */
+      var smax = GUIDE.sparksMax;
+      var spos = new Float32Array(smax * 3), scol = new Float32Array(smax * 3);
+      var sgeo = new THREE.BufferGeometry();
+      sgeo.setAttribute('position', new THREE.BufferAttribute(spos, 3));
+      sgeo.setAttribute('color', new THREE.BufferAttribute(scol, 3));
+      var smat = new THREE.PointsMaterial({ map: sparkTex, size: 17, sizeAttenuation: false, transparent: true, opacity: 0.98, depthWrite: false, blending: THREE.NormalBlending, vertexColors: true });
+      var sparks = new THREE.Points(sgeo, smat);
+      sparks.frustumCulled = false; sparks.visible = false; sparks.renderOrder = 6; sparks.name = 'GoldenThreadSparks_' + key;
+      scene.add(sparks);
+      set.sparks = sparks; set.sparkPos = spos; set.sparkCol = scol;
+      /* ── 머리 위 !/? 마커 ── */
+      for (var m = 0; m < GUIDE.markersMax; m++) {
+        var mm = new THREE.SpriteMaterial({ map: GUIDE.tex.bang, transparent: true, depthWrite: false, opacity: 0.95 });
+        var sp = new THREE.Sprite(mm);
+        sp.visible = false; sp.renderOrder = 7; sp.scale.set(0.62, 0.62, 1); sp.name = 'QuestMarker_' + key + '_' + m;
+        scene.add(sp); set.sprites.push(sp);
+      }
+    });
+  }
+
+  WORLD.updateQuestGuide = function (o) {
+    ensureGuide();
+    o = o || {};
+    var indoor = o.mode === 'indoor';
+    var active = indoor ? GUIDE.indoor : GUIDE.outdoor;
+    var inactive = indoor ? GUIDE.outdoor : GUIDE.indoor;
+    if (inactive.ribbon) inactive.ribbon.visible = false;
+    if (inactive.sparks) inactive.sparks.visible = false;
+    for (var q = 0; q < inactive.sprites.length; q++) inactive.sprites[q].visible = false;
+    var t = o.t || 0, px = o.px || 0, pz = o.pz || 0;
+    var groundFn = o.groundFn || worldHeight;
+    var vis = false, len = 0;
+    var trail = o.trail;
+    if (trail && trail.pts && trail.pts.length && active.ribbon) {
+      var xs = [px], zs = [pz];
+      for (var i = 0; i < trail.pts.length; i++) { xs.push(trail.pts[i][0]); zs.push(trail.pts[i][1]); }
+      var cum = [0], total = 0;
+      for (var i2 = 1; i2 < xs.length; i2++) {
+        total += Math.sqrt((xs[i2] - xs[i2 - 1]) * (xs[i2] - xs[i2 - 1]) + (zs[i2] - zs[i2 - 1]) * (zs[i2] - zs[i2 - 1]));
+        cum.push(total);
+      }
+      len = total;
+      var stop = trail.stop != null ? trail.stop : 0.85, start = 0.5, end = total - stop;
+      if (end - start >= 0.9) {
+        vis = true;
+        function sample(s) {
+          var seg = 1;
+          while (seg < cum.length - 1 && cum[seg] < s) seg++;
+          var sl = (cum[seg] - cum[seg - 1]) || 1e-6, k = (s - cum[seg - 1]) / sl;
+          return [xs[seg - 1] + (xs[seg] - xs[seg - 1]) * k, zs[seg - 1] + (zs[seg] - zs[seg - 1]) * k];
+        }
+        function surfY(x, z) { return indoor ? 0.05 : groundFn(x, z) + 0.06; }
+        /* ── 가는 금실 리본 ── */
+        var useLen = end - start;
+        var nSeg = Math.max(2, Math.min(GUIDE.ribbonMax, Math.ceil(useLen / GUIDE.ribbonStep) + 1));
+        var rpos = active.ribbonPos, ruv = active.ribbonUv, half = GUIDE.ribbonWidth * 0.5;
+        for (var j = 0; j < nSeg; j++) {
+          var s = start + (j / (nSeg - 1)) * useLen;
+          var p = sample(s), p2 = sample(Math.min(end, s + 0.12)), p0 = sample(Math.max(start, s - 0.12));
+          var tx = p2[0] - p0[0], tz = p2[1] - p0[1], tl = Math.sqrt(tx * tx + tz * tz) || 1e-6;
+          var nx = -tz / tl, nz = tx / tl;   // 진행 방향의 수직(리본 폭)
+          var y = surfY(p[0], p[1]);
+          var v0 = j * 2, v1 = v0 + 1;
+          rpos[v0 * 3] = p[0] + nx * half; rpos[v0 * 3 + 1] = y; rpos[v0 * 3 + 2] = p[1] + nz * half;
+          rpos[v1 * 3] = p[0] - nx * half; rpos[v1 * 3 + 1] = y; rpos[v1 * 3 + 2] = p[1] - nz * half;
+          ruv[v0 * 2] = s / 1.05; ruv[v0 * 2 + 1] = 0;
+          ruv[v1 * 2] = s / 1.05; ruv[v1 * 2 + 1] = 1;
+        }
+        active.ribbonGeo.setDrawRange(0, (nSeg - 1) * 6);
+        active.ribbonGeo.attributes.position.needsUpdate = true;
+        active.ribbonGeo.attributes.uv.needsUpdate = true;
+        active.ribbonGeo.computeBoundingSphere();
+        /* 금실이 목표 쪽으로 잔잔히 흐르고 숨 쉬듯 밝아진다 */
+        if (GUIDE.ribbonTex) GUIDE.ribbonTex.offset.x = -t * 0.42;
+        active.ribbonMat.opacity = 0.72 + 0.22 * (0.5 + 0.5 * Math.sin(t * 2.4));
+        active.ribbon.visible = true;
+        /* ── 1.3m 간격 다이아몬드 반짝임 ── */
+        var nSp = Math.max(1, Math.min(GUIDE.sparksMax, Math.floor(useLen / GUIDE.sparkGap)));
+        var spPos = active.sparkPos, spCol = active.sparkCol;
+        for (var k2 = 0; k2 < GUIDE.sparksMax; k2++) {
+          if (k2 >= nSp) { spCol[k2 * 3] = 0; spCol[k2 * 3 + 1] = 0; spCol[k2 * 3 + 2] = 0; spPos[k2 * 3 + 1] = -50; continue; }
+          var ss = start + (k2 + 0.5) * (useLen / nSp);
+          var sp = sample(ss);
+          spPos[k2 * 3] = sp[0]; spPos[k2 * 3 + 1] = surfY(sp[0], sp[1]) + 0.012; spPos[k2 * 3 + 2] = sp[1];
+          var tw = 0.68 + 0.32 * Math.pow(0.5 + 0.5 * Math.sin(t * 3.6 - k2 * 1.15), 1.6);
+          var edgeFade = (k2 === 0 || k2 === nSp - 1) ? 0.75 : 1;
+          spCol[k2 * 3] = 1.0 * tw * edgeFade; spCol[k2 * 3 + 1] = 0.92 * tw * edgeFade; spCol[k2 * 3 + 2] = 0.62 * tw * edgeFade;
+        }
+        active.sparks.geometry.attributes.position.needsUpdate = true;
+        active.sparks.geometry.attributes.color.needsUpdate = true;
+        active.sparks.visible = true;
+      }
+    }
+    if (active.ribbon && !vis) active.ribbon.visible = false;
+    if (active.sparks && !vis) active.sparks.visible = false;
+    /* 머리 위 ! / ? 마커 */
+    var mk = o.markers || [], shown = 0;
+    for (var m = 0; m < active.sprites.length; m++) {
+      var spr = active.sprites[m], item = mk[m];
+      if (!item) { spr.visible = false; continue; }
+      var gy = indoor ? 0 : groundFn(item.x, item.z);
+      spr.position.set(item.x, gy + item.y + Math.sin(t * 2.4 + m * 1.7) * 0.07, item.z);
+      var tex = GUIDE.tex[item.tex === 'ask' ? 'ask' : 'bang'];
+      if (spr.material.map !== tex) { spr.material.map = tex; spr.material.needsUpdate = true; }
+      var sc = item.tex === 'ask' ? 0.8 : 0.6;
+      spr.scale.set(sc, sc, 1);
+      spr.material.opacity = 0.86 + 0.14 * Math.sin(t * 2.8 + m);
+      spr.visible = true; shown++;
+    }
+    GUIDE.debug = { mode: o.mode || null, trailVisible: vis, trailLen: Math.round(len * 10) / 10, markers: shown, key: o.key || null, ribbonSegs: vis ? Math.max(2, Math.min(GUIDE.ribbonMax, Math.ceil((len - (trail && trail.stop != null ? trail.stop : 0.85) - 0.5) / GUIDE.ribbonStep) + 1)) : 0 };
+  };
+
 
   /* ============================================== 부트 */
   WORLD.build = function (canvas, onProgress) {
@@ -817,12 +1355,14 @@
         c.aspect = w / h;
         c.updateProjectionMatrix();
       });
+      resizeCabin();
     }
     window.addEventListener('resize', resize);
     resize();
 
     if (onProgress) onProgress(1);
-    /* 다크엔진 3D 마을은 부트 완료 뒤 비동기로 조립(부트 화면·A1.booted 를 막지 않는다) */
+    /* 다크엔진 3D 오두막 실내(실내 시작 모드)를 먼저 띄우고, 3D 고향 마을은 부트 완료 뒤 비동기로 조립 */
+    setTimeout(function () { WORLD.initCabin3D(); }, 0);
     setTimeout(function () { WORLD.initVillage3D(); }, 80);
     return WORLD;
   };
