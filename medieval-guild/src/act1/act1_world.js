@@ -16,6 +16,8 @@
     trees: [], bushes: [], grass: null,
     cabinExitWarp: { x: W.cabinExit.x, z: W.cabinExit.z, r: 1.6 },
     interactables: [],
+    propSlots: [],      // 실존 GLB 소품 슬롯 6종(9 인스턴스) — source 'glb' | 'fallback'
+    buildingSlots: [],  // 건물 GLB 슬롯 훅 — arch-half-timber-house.glb 1줄 교체 대기
     setZone: null,  // (id, name, sub) — combat이 주입
     onLoadProgress: null,
     _rafTime: 0
@@ -24,6 +26,33 @@
   /* ------------------------------------------------------------ 헬퍼 */
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
   function rnd(a, b) { return a + Math.random() * (b - a); }
+  function smoothstep01(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+
+  /* ============================================== 지형 높이맵 — 단일 기준 getTerrainHeight(x, z)
+   * 플레이어 · 몬스터 · 소품 · 풀 · 돌길 · 드랍 · 투사체 · 카메라가 모두 이 함수만 샘플한다.
+   *  · 마을 광장(반경 12.5m)과 오두막 터(반경 5.5m)는 정확히 평평한 0m (걷기 편한 광장)
+   *  · 동쪽 사냥터 뒤편(x 16→48)과 북쪽 능선(z -14→-46)은 완만히 솟는 구릉
+   *  · 그 사이 완만한 물결(roll)로 단조로운 평면 인상을 없앤다. */
+  var TERRAIN = {
+    plazaCenter: { x: W.plaza.x, z: W.plaza.z - 0.5 },
+    plazaFlatR0: 12.5, plazaFlatR1: 20.0,
+    cabinFlatR0: 5.5, cabinFlatR1: 12.5
+  };
+  function getTerrainHeight(x, z) {
+    var roll = Math.sin(x * 0.055 + 0.7) * Math.cos(z * 0.05 - 0.4) * 0.38 +
+               Math.sin(x * 0.023 - 1.1) * Math.sin(z * 0.027 + 0.5) * 0.55;
+    var east = smoothstep01((x - 16) / 18) * 1.45 + smoothstep01((x - 33) / 15) * 2.35;
+    east *= 0.82 + 0.18 * Math.sin(z * 0.09 + 0.6);
+    var north = smoothstep01((-14 - z) / 18) * 1.65 + smoothstep01((-30 - z) / 16) * 2.45;
+    north *= 0.82 + 0.18 * Math.sin(x * 0.085 - 0.4);
+    var h = roll + east + north;
+    var dp = Math.sqrt(Math.pow(x - TERRAIN.plazaCenter.x, 2) + Math.pow(z - TERRAIN.plazaCenter.z, 2));
+    var dc = Math.sqrt(Math.pow(x - W.cabinExterior.x, 2) + Math.pow(z - W.cabinExterior.z, 2));
+    var flat = smoothstep01((dp - TERRAIN.plazaFlatR0) / (TERRAIN.plazaFlatR1 - TERRAIN.plazaFlatR0)) *
+               smoothstep01((dc - TERRAIN.cabinFlatR0) / (TERRAIN.cabinFlatR1 - TERRAIN.cabinFlatR0));
+    return h * flat;
+  }
+  WORLD.getTerrainHeight = getTerrainHeight;
 
   function mat(color, opts) {
     var m = new THREE.MeshLambertMaterial({ color: color });
@@ -452,41 +481,47 @@
     var root = new THREE.Group(); scene.add(root);
     WORLD.scene = scene;
 
-    /* 지면 — 마을은 따뜻한 올리브/골든 그린 잔디(사용자 확정) */
-    var g = new THREE.PlaneGeometry(240, 240, 48, 48);
+    /* 지면 — 단일 getTerrainHeight(x, z) 샘플 (마을·오두막 평지 → 사냥터 뒤편·북쪽 능선 완만한 구릉) */
+    var g = new THREE.PlaneGeometry(240, 240, 96, 96);
+    g.rotateX(-Math.PI / 2);
     var pos = g.attributes.position;
+    var col = new Float32Array(pos.count * 3);
+    var cDark = [0.27, 0.34, 0.19], cLite = [0.45, 0.51, 0.31];
     for (var i = 0; i < pos.count; i++) {
-      var x = pos.getX(i), y = pos.getY(i);
-      var d = Math.sqrt(x * x + y * y);
-      var hill = Math.max(0, (Math.sqrt(Math.pow(x - (-26), 2) + Math.pow(y - (18), 2)) - 14)) * 0.055; // 오두막 언덕
-      hill += Math.max(0, (46 - Math.sqrt(x * x + y * y))) * 0.012;
-      var n = Math.sin(x * 0.13 + 1.7) * Math.cos(y * 0.11) * 0.35 + Math.sin(x * 0.045) * Math.cos(y * 0.05 + 0.8) * 0.9;
-      pos.setZ(i, n * (0.25 + hill * 2.2) - hill);
+      var x = pos.getX(i), z = pos.getZ(i);
+      var th = getTerrainHeight(x, z);
+      pos.setY(i, th);
+      var n = Math.sin(x * 0.17 + 0.4) * Math.cos(z * 0.15 - 0.8) * 0.5 + 0.5;
+      var k = clamp(0.42 + th * 0.10 + (n - 0.5) * 0.55, 0, 1);
+      col[i * 3] = cDark[0] + (cLite[0] - cDark[0]) * k;
+      col[i * 3 + 1] = cDark[1] + (cLite[1] - cDark[1]) * k;
+      col[i * 3 + 2] = cDark[2] + (cLite[2] - cDark[2]) * k;
     }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.computeVertexNormals();
-    var groundM = new THREE.MeshLambertMaterial({ color: '#5a6b3a' });
+    var groundM = new THREE.MeshLambertMaterial({ color: '#ffffff', vertexColors: true });
     var ground = new THREE.Mesh(g, groundM);
-    ground.rotation.x = -Math.PI / 2;
     scene.add(ground);
     WORLD.ground = ground;
 
-    /* 잔디 뭉치(마을 주변 밀도↑) */
+    /* 잔디 뭉치(마을 주변 밀도↑) — 지형 높이에 정확히 심는다 */
     var grassG = new THREE.Group();
     var gm = new THREE.MeshLambertMaterial({ color: '#6e8442', side: THREE.DoubleSide });
     var bladeGeo = new THREE.ConeGeometry(0.035, 0.42, 3);
-    var nGrass = 420;
+    var nGrass = 460;
     for (var gi = 0; gi < nGrass; gi++) {
-      var gx = rnd(-34, 44), gz = rnd(-42, 24);
+      var gx = rnd(-34, 44), gz = rnd(-44, 24);
       var gmMesh = new THREE.Mesh(bladeGeo, gm);
-      gmMesh.position.set(gx, 0.2, gz);
-      gmMesh.rotation.z = rnd(-0.2, 0.2);
       var sc = rnd(0.7, 1.6);
       gmMesh.scale.set(1, sc, 1);
+      gmMesh.position.set(gx, getTerrainHeight(gx, gz) + 0.19 * sc, gz);
+      gmMesh.rotation.z = rnd(-0.2, 0.2);
       grassG.add(gmMesh);
     }
     scene.add(grassG);
+    WORLD.grass = grassG;
 
-    /* 돌길 — 오두막→마을, 마을→동쪽, 마을→북쪽 */
+    /* 돌길 — 오두막→마을, 마을→동쪽, 마을→북쪽 (돌마다 지형 높이 샘플) */
     var pathM = mat('#7a6a4a');
     function path(x1, z1, x2, z2, width) {
       var dx = x2 - x1, dz = z2 - z1, len = Math.sqrt(dx * dx + dz * dz);
@@ -496,7 +531,7 @@
         var px = x1 + dx * t + rnd(-0.3, 0.3), pz = z1 + dz * t + rnd(-0.3, 0.3);
         var st = new THREE.Mesh(new THREE.CircleGeometry(rnd(0.42, 0.62) * (width || 1), 6), pathM);
         st.rotation.x = -Math.PI / 2;
-        st.position.set(px, 0.045, pz);
+        st.position.set(px, getTerrainHeight(px, pz) + 0.045, pz);
         st.rotation.z = rnd(0, 6.28);
         scene.add(st);
       }
@@ -529,8 +564,55 @@
       return grp;
     }
     var inn = house(-8, -9, 0.5, 1.18, '#c9b48e');           // 여관(가장 큼)
-    house(6.5, 7.5, -0.4, 0.92, '#bfa87f');
-    house(9.5, -3.5, 0.9, 0.8, '#c2a97e');
+    var houseS = house(6.5, 7.5, -0.4, 0.92, '#bfa87f');
+    var houseNE = house(9.5, -3.5, 0.9, 0.8, '#c2a97e');
+
+    /* ── 건물 GLB 슬롯 훅 ──
+     * 지금은 기존 절차 플레이스홀더(더미)를 그대로 둔다(기하 무수정).
+     * ACT1.ARCH_SLOTS.halfTimberHouse.glbPath 한 줄만 켜면 4곳이 자동 교체된다. */
+    var PRIM_REFS = WORLD._primRefs || (WORLD._primRefs = {});
+    function registerBuildingSlot(def) {
+      var slot = {
+        slotId: def.slotId, label: def.label, x: def.x, z: def.z, rotY: def.rotY,
+        targetHeight: def.targetHeight, placeholder: def.placeholder, glbHolder: null,
+        source: 'placeholder', glbPath: null, tint: 0.55, roughness: 0.85, metalness: 0.0
+      };
+      WORLD.buildingSlots.push(slot);
+      mountBuildingSlot(slot, CFG.ARCH_SLOTS && CFG.ARCH_SLOTS.halfTimberHouse);
+      return slot;
+    }
+    function mountBuildingSlot(slot, cfg) {
+      if (slot.glbHolder && slot.glbHolder.parent) { slot.glbHolder.parent.remove(slot.glbHolder); slot.glbHolder = null; }
+      if (slot.placeholder && !slot.placeholder.parent) root.add(slot.placeholder);
+      slot.source = 'placeholder';
+      var glbPath = cfg && cfg.glbPath ? cfg.glbPath : null;
+      slot.glbPath = glbPath;
+      if (!glbPath) return;
+      slot.tint = cfg.tint != null ? cfg.tint : 0.55;
+      slot.roughness = cfg.roughness != null ? cfg.roughness : 0.85;
+      slot.metalness = cfg.metalness != null ? cfg.metalness : 0.0;
+      loadGLB(glbPath, function (gltf) {
+        try {
+          var inst = prepareGlbInstance(gltf.scene, { targetHeight: slot.targetHeight, tint: slot.tint, roughness: slot.roughness, metalness: slot.metalness });
+          var holder = new THREE.Group();
+          holder.name = 'arch:' + slot.slotId;
+          holder.position.set(slot.x, getTerrainHeight(slot.x, slot.z), slot.z);
+          holder.rotation.y = slot.rotY;
+          holder.add(inst);
+          root.add(holder);
+          if (slot.placeholder && slot.placeholder.parent) slot.placeholder.parent.remove(slot.placeholder);
+          slot.glbHolder = holder; slot.source = 'glb';
+        } catch (e) { slot.source = 'placeholder'; }
+      }, function () { slot.source = 'placeholder'; });
+    }
+    WORLD.reloadBuildingSlots = function () {
+      var cfg = CFG.ARCH_SLOTS && CFG.ARCH_SLOTS.halfTimberHouse;
+      for (var s = 0; s < WORLD.buildingSlots.length; s++) mountBuildingSlot(WORLD.buildingSlots[s], cfg);
+      return WORLD.buildingSlots.map(function (b) { return b.slotId + ':' + b.source; });
+    };
+    registerBuildingSlot({ slotId: 'house-inn', label: '여관 「잿빛 멧돼지」', x: -8, z: -9, rotY: 0.5, targetHeight: 5.2, placeholder: inn });
+    registerBuildingSlot({ slotId: 'house-village-s', label: '마을 민가(남)', x: 6.5, z: 7.5, rotY: -0.4, targetHeight: 4.1, placeholder: houseS });
+    registerBuildingSlot({ slotId: 'house-village-ne', label: '마을 민가(동북)', x: 9.5, z: -3.5, rotY: 0.9, targetHeight: 3.6, placeholder: houseNE });
 
     /* 여관 간판 */
     var signP = cyl(0.05, 0.05, 1.5, 5, mat('#3f2c17'), -8.8, 1.5, -6.2);
@@ -551,10 +633,14 @@
     /* 무기 거치대 */
     var rack = box(1.6, 0.08, 0.08, mat('#4a3620'), W.forge.x + 1.9, 1.1, W.forge.z + 0.4);
     root.add(rack);
+    var rackBlades = [];
     for (var ri = 0; ri < 3; ri++) {
       var dsp = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.8, 0.02), mat('#8d8478'));
       dsp.position.set(W.forge.x + 1.55 + ri * 0.35, 0.7, W.forge.z + 0.4); root.add(dsp);
+      rackBlades.push(dsp);
     }
+    PRIM_REFS.forgeAnvil = [anvil, anvilFoot];
+    PRIM_REFS.forgeRack = [rack].concat(rackBlades);
 
     /* ── 우물 ── */
     var well = new THREE.Group();
@@ -629,6 +715,7 @@
     cab.add(box(3.9, 0.07, 0.07, fenceM, -1.75, 0.7, 3.9));
     root.add(cab);
     WORLD.colliders.push({ x: W.cabinExterior.x, z: W.cabinExterior.z, r: 3.0 });
+    registerBuildingSlot({ slotId: 'house-cabin-exterior', label: '아버지의 오두막(외관)', x: W.cabinExterior.x, z: W.cabinExterior.z, rotY: 0.62, targetHeight: 5.0, placeholder: cab });
 
     /* ── 나무·바위·울타리 ── */
     var trunkC = '#4a3620';
@@ -651,7 +738,7 @@
       var isPine = Math.random() < 0.6;
       var h = rnd(0.9, 1.7);
       var tr = sharedTreeMesh(trunkC, isPine ? (Math.random() < 0.5 ? '#2e4a2e' : '#3a5638') : '#5a6e3a', h);
-      tr.position.set(tx, 0, tz);
+      tr.position.set(tx, getTerrainHeight(tx, tz), tz);
       tr.rotation.y = rnd(0, 6.28);
       scene.add(tr);
       WORLD.colliders.push({ x: tx, z: tz, r: 0.5 });
@@ -662,7 +749,7 @@
       var vx = -12 + vi * 2.6, vz = (vi % 2 ? 5.5 : -6.5);
       if (!clearOf(vx, vz)) continue;
       var vt = sharedTreeMesh(trunkC, '#4e6634', rnd(0.7, 1.0));
-      vt.position.set(vx, 0, vz);
+      vt.position.set(vx, getTerrainHeight(vx, vz), vz);
       scene.add(vt);
       WORLD.colliders.push({ x: vx, z: vz, r: 0.42 });
     }
@@ -670,42 +757,46 @@
     for (var ri2 = 0; ri2 < 26; ri2++) {
       var rx = rnd(-34, 46), rz = rnd(-44, 24);
       if (!clearOf(rx, rz)) continue;
-      var rk = new THREE.Mesh(new THREE.DodecahedronGeometry(rnd(0.25, 0.75), 0), rockM);
-      rk.position.set(rx, rnd(0.1, 0.3), rz);
+      var rGeom = new THREE.DodecahedronGeometry(rnd(0.25, 0.75), 0);
+      var rk = new THREE.Mesh(rGeom, rockM);
+      rk.position.set(rx, getTerrainHeight(rx, rz) + rGeom.parameters.radius * 0.35, rz);
       rk.rotation.set(rnd(0, 3), rnd(0, 3), rnd(0, 3));
       scene.add(rk);
-      if (rk.geometry.parameters.radius > 0.5) WORLD.colliders.push({ x: rx, z: rz, r: 0.6 });
+      if (rGeom.parameters.radius > 0.5) WORLD.colliders.push({ x: rx, z: rz, r: 0.6 });
     }
-    /* 사냥터 경계 울타리(마을 ↔ 필드 사이 2곳) */
+    /* 사냥터 경계 울타리 — 입구 길은 즐겁게 트여 있고, 기둥·가로대는 지형을 따라간다 */
     function fenceLine(x1, z1, x2, z2) {
       var dx = x2 - x1, dz = z2 - z1, len = Math.sqrt(dx * dx + dz * dz);
-      var n = Math.ceil(len / 1.6);
+      var n = Math.max(1, Math.ceil(len / 1.6));
+      var prev = null;
       for (var i = 0; i <= n; i++) {
         var t = i / n;
         var px = x1 + dx * t, pz = z1 + dz * t;
-        var post = cyl(0.07, 0.07, 1.0, 5, fenceM, px, 0.5, pz);
+        var py = getTerrainHeight(px, pz);
+        var post = cyl(0.07, 0.07, 1.0, 5, fenceM, px, py + 0.5, pz);
         scene.add(post);
-        if (i > 0) {
-          var rail = box(1.62, 0.07, 0.07, fenceM, (x1 + dx * (t - 1 / n / n * 0)) , 0.72, 0);
+        if (prev) {
+          var segLen = Math.sqrt(Math.pow(px - prev.x, 2) + Math.pow(pz - prev.z, 2));
+          var rail = box(segLen, 0.07, 0.07, fenceM, (prev.x + px) / 2, (prev.y + py) / 2 + 0.72, (prev.z + pz) / 2);
+          rail.rotation.y = -Math.atan2(pz - prev.z, px - prev.x);
+          rail.rotation.z = Math.atan2(py - prev.y, Math.sqrt(Math.pow(px - prev.x, 2) + Math.pow(pz - prev.z, 2)));
+          scene.add(rail);
         }
+        prev = { x: px, y: py, z: pz };
       }
-      var railAll = box(len, 0.07, 0.07, fenceM, (x1 + x2) / 2, 0.72, (z1 + z2) / 2);
-      railAll.rotation.y = -Math.atan2(dz, dx);
-      scene.add(railAll);
     }
-    fenceLine(13.5, -9.5, 13.5, 9.5);   // 동쪽 입구
-    fenceLine(-9.5, -13.5, 9.5, -13.5); // 북쪽 입구
+    fenceLine(13.5, -9.5, 13.5, -2.3); fenceLine(13.5, 3.7, 13.5, 9.5);   // 동쪽 입구(길 간격)
+    fenceLine(-9.5, -13.5, -2.2, -13.5); fenceLine(4.8, -13.5, 9.5, -13.5); // 북쪽 입구(길 간격)
 
-    /* ── 길잡이 횃불(마을 입양 2개) ── */
+    /* ── 길잡이 횃불(오두막 문) — 입구 가로등 4개는 실존 prop-lamp-post GLB 슬롯으로 교체됨 ── */
     function torch(x, z) {
-      var post = cyl(0.06, 0.07, 2.0, 5, fenceM, x, 1.0, z);
+      var ty = getTerrainHeight(x, z);
+      var post = cyl(0.06, 0.07, 2.0, 5, fenceM, x, ty + 1.0, z);
       scene.add(post);
-      var head = cyl(0.09, 0.07, 0.22, 6, mat('#3a2a16'), x, 2.05, z);
+      var head = cyl(0.09, 0.07, 0.22, 6, mat('#3a2a16'), x, ty + 2.05, z);
       scene.add(head);
-      addFlame(WORLD.torches, { count: 22, radius: 0.12, height: 0.7, spread: 0.5, core: '#ffe08a', tip: '#e2502a', pos: { x: x, y: 2.1, z: z }, light: 0.55, lightDist: 6, lightColor: '#ffb457' }, scene);
+      addFlame(WORLD.torches, { count: 22, radius: 0.12, height: 0.7, spread: 0.5, core: '#ffe08a', tip: '#e2502a', pos: { x: x, y: ty + 2.1, z: z }, light: 0.55, lightDist: 6, lightColor: '#ffb457' }, scene);
     }
-    torch(12.6, -1.6); torch(12.6, 3.4);
-    torch(-1.6, -12.6); torch(3.4, -12.6);
     torch(W.cabinExterior.doorX - 1.2, W.cabinExterior.doorZ + 1.0);
 
     /* 하늘 — 반투명 별 + 달(기본 재질만) */
@@ -734,29 +825,157 @@
     WORLD.cam = new THREE.PerspectiveCamera(46, 16 / 9, 0.1, 220);
   }
 
+  /* ============================================== GLB 인스턴스 정규화
+   * src/v2/village_scene.js prepareGlbInstance 와 동일한 규약(중앙정렬 XZ · 바닥 Y=0 접지 · targetHeight 스케일 ·
+   * tint/roughness/metalness 적용). 원본 gltf.scene 은 건드리지 않고 복제한다. */
+  function prepareGlbInstance(srcScene, slot) {
+    var obj = srcScene.clone(true);
+    obj.traverse(function (n) {
+      if (!n.isMesh) return;
+      var mats = Array.isArray(n.material) ? n.material : [n.material];
+      var cloned = mats.map(function (m) {
+        var c = m.clone();
+        if (slot.tint != null && c.color) c.color.setScalar(slot.tint);
+        if (slot.roughness != null && ('roughness' in c)) c.roughness = slot.roughness;
+        if (slot.metalness != null && ('metalness' in c)) c.metalness = slot.metalness;
+        return c;
+      });
+      n.material = Array.isArray(n.material) ? cloned : cloned[0];
+    });
+    obj.updateMatrixWorld(true);
+    var bb = new THREE.Box3().setFromObject(obj);
+    var size = new THREE.Vector3(); bb.getSize(size);
+    var s = (slot.targetHeight && size.y > 1e-6) ? slot.targetHeight / size.y : 1;
+    if (s !== 1) obj.scale.multiplyScalar(s);
+    obj.updateMatrixWorld(true);
+    bb.setFromObject(obj);
+    var center = new THREE.Vector3(); bb.getCenter(center);
+    obj.position.x -= center.x; obj.position.z -= center.z; obj.position.y -= bb.min.y;
+    obj.updateMatrixWorld(true);
+    return obj;
+  }
+
+  /* ============================================== GLB 소품 폴백(로드 전·실패 시 자리 지킴) */
+  var PROP_FALLBACK = {
+    anvil: function () {
+      var g = new THREE.Group();
+      g.add(box(0.7, 0.22, 0.3, mat('#4a4a50'), 0, 0.62, 0));
+      g.add(box(0.3, 0.5, 0.26, mat('#5a4326'), 0, 0.26, 0));
+      return g;
+    },
+    weaponRack: function () {
+      var g = new THREE.Group(); var wood = mat('#4a3620'), iron = mat('#8d8478');
+      g.add(box(1.5, 0.08, 0.08, wood, 0, 1.1, 0));
+      [-0.7, 0.7].forEach(function (x) { g.add(box(0.09, 1.2, 0.09, wood, x, 0.6, 0)); });
+      for (var i = 0; i < 3; i++) g.add(box(0.05, 0.85, 0.02, iron, -0.4 + i * 0.4, 0.95, 0.03));
+      return g;
+    },
+    woodenCart: function () {
+      var g = new THREE.Group(); var wood = mat('#5c4327'), rim = mat('#3f2c17');
+      g.add(box(1.25, 0.16, 0.72, wood, 0, 0.62, 0));
+      g.add(box(1.25, 0.32, 0.07, wood, 0, 0.82, 0.36)); g.add(box(1.25, 0.32, 0.07, wood, 0, 0.82, -0.36));
+      [-0.42, 0.42].forEach(function (x) {
+        var wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.08, 10), rim);
+        wheel.rotation.x = Math.PI / 2; wheel.position.set(x, 0.32, 0.44); g.add(wheel);
+        var wheel2 = wheel.clone(); wheel2.position.z = -0.44; g.add(wheel2);
+      });
+      return g;
+    },
+    campfirePot: function () {
+      var g = new THREE.Group(); var iron = mat('#3a3a40'), wood = mat('#3a2a16');
+      var pot = cyl(0.34, 0.26, 0.42, 10, iron, 0, 0.78, 0); g.add(pot);
+      for (var i = 0; i < 3; i++) {
+        var a = i * Math.PI * 2 / 3;
+        var leg = box(0.06, 1.35, 0.06, wood, Math.cos(a) * 0.36, 0.62, Math.sin(a) * 0.36);
+        leg.rotation.z = -Math.cos(a) * 0.22; leg.rotation.x = Math.sin(a) * 0.22; g.add(leg);
+      }
+      g.add(cyl(0.03, 0.03, 0.9, 5, iron, 0, 1.32, 0));
+      return g;
+    },
+    lampPost: function () {
+      var g = new THREE.Group(); var wood = mat('#4a3620');
+      g.add(cyl(0.07, 0.09, 2.4, 6, wood, 0, 1.2, 0));
+      g.add(box(0.34, 0.42, 0.34, mat('#2e2418'), 0, 2.62, 0));
+      g.add(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, 0.24), new THREE.MeshBasicMaterial({ color: '#ffca7a' })));
+      g.children[2].position.set(0, 2.62, 0);
+      return g;
+    },
+    signpost: function () {
+      var g = new THREE.Group(); var wood = mat('#4a3620'), board = mat('#5a4326');
+      g.add(cyl(0.07, 0.08, 2.1, 6, wood, 0, 1.05, 0));
+      var b1 = box(0.95, 0.24, 0.06, board, 0.12, 1.75, 0.05); b1.rotation.z = 0.06; g.add(b1);
+      var b2 = box(0.8, 0.22, 0.06, board, -0.1, 1.42, -0.05); b2.rotation.z = -0.08; g.add(b2);
+      return g;
+    }
+  };
+
+  function mountPropSlots(root) {
+    var defs = CFG.PROP_SLOTS || [];
+    for (var i = 0; i < defs.length; i++) {
+      (function (def) {
+        var gy = getTerrainHeight(def.x, def.z);
+        var holder = new THREE.Group();
+        holder.name = 'prop:' + def.slotId;
+        holder.position.set(def.x, gy, def.z);
+        holder.rotation.y = def.rotY || 0;
+        root.add(holder);
+        var slot = {
+          slotId: def.slotId, type: def.type, label: def.label, glbPath: def.glbPath, holder: holder,
+          x: def.x, z: def.z, groundY: gy, targetHeight: def.targetHeight, tint: def.tint, roughness: def.roughness,
+          metalness: def.metalness, source: 'fallback', glbError: null, flame: null
+        };
+        var fb = def.fallback && PROP_FALLBACK[def.fallback] ? PROP_FALLBACK[def.fallback](def) : null;
+        if (fb) holder.add(fb);
+        if (def.kind === 'lamp') {
+          slot.flame = addFlame(WORLD.torches, { count: 22, radius: 0.12, height: 0.7, spread: 0.5, core: '#ffe08a', tip: '#e2502a', pos: { x: def.x, y: gy + 2.62, z: def.z }, light: 0.55, lightDist: 6, lightColor: '#ffb457' }, WORLD.scene);
+        }
+        WORLD.propSlots.push(slot);
+        if (def.colliderR) WORLD.colliders.push({ x: def.x, z: def.z, r: def.colliderR });
+        loadGLB(def.glbPath, function (gltf) {
+          try {
+            var inst = prepareGlbInstance(gltf.scene, def);
+            if (fb && fb.parent) holder.remove(fb);
+            holder.add(inst);
+            slot.source = 'glb';
+            if (slot.flame) {
+              var top = gy + def.targetHeight + 0.12;
+              slot.flame.pts.position.y = top;
+              if (slot.flame.lightObj) slot.flame.lightObj.position.y = top + 0.25;
+            }
+            if (def.hide && WORLD._primRefs && WORLD._primRefs[def.hide]) {
+              WORLD._primRefs[def.hide].forEach(function (m) { m.visible = false; });
+            }
+          } catch (e) { slot.glbError = String(e && e.message || e); }
+        }, function () { slot.source = 'fallback'; slot.glbError = 'load-failed'; });
+      })(defs[i]);
+    }
+  }
+
   /* ============================================== GLB 옵션 로드(있으면 교체) */
   function tryLoadProps(scene, root) {
     /* 상자: 참나무 상자 = wooden_crate_01.glb (실존 확인) — 실내 상자는 프리미티브 유지(상호작용 일관성) */
     loadGLB('./assets/models/cc0/wooden_lantern_01.glb', function (gltf) {
       try {
-        var m = gltf.scene;
-        m.scale.setScalar(1.6);
-        m.position.set(W.plaza.x + 2.2, 0, W.plaza.z + 1.8);
+        var m = prepareGlbInstance(gltf.scene, { targetHeight: 1.05, tint: 0.72, roughness: 0.85, metalness: 0 });
+        m.position.x += W.plaza.x + 2.2; m.position.z += W.plaza.z + 1.8;
+        m.position.y += getTerrainHeight(W.plaza.x + 2.2, W.plaza.z + 1.8);
         root.add(m);
       } catch (e) { /* 폴백 무시 */ }
     }, null);
     loadGLB('./assets/models/cc0/wine_barrel_01.glb', function (gltf) {
       try {
-        var m = gltf.scene;
-        m.scale.setScalar(1.35);
-        m.position.set(W.forge.x + 2.6, 0, W.forge.z + 1.1);
+        var m = prepareGlbInstance(gltf.scene, { targetHeight: 1.15, tint: 0.62, roughness: 0.85, metalness: 0 });
+        m.position.x += W.forge.x + 2.6; m.position.z += W.forge.z + 1.1;
+        m.position.y += getTerrainHeight(W.forge.x + 2.6, W.forge.z + 1.1);
         root.add(m);
-        var m2 = gltf.scene.clone();
-        m2.scale.setScalar(1.1);
-        m2.position.set(-9.6, 0, -6.6);
+        var m2 = prepareGlbInstance(gltf.scene, { targetHeight: 0.95, tint: 0.62, roughness: 0.85, metalness: 0 });
+        m2.position.x += -9.6; m2.position.z += -6.6;
+        m2.position.y += getTerrainHeight(-9.6, -6.6);
         root.add(m2);
       } catch (e) { /* 폴백 무시 */ }
     }, null);
+    /* 실존 1K 소품 6종 GLB — 모루 · 무기 거치대 · 짐수레 · 모닥불 가마솥 · 가로등 · 표지판 */
+    mountPropSlots(root);
   }
 
   /* ============================================== 진입/전환 */
@@ -769,7 +988,7 @@
   };
   WORLD.exitToOutdoor = function (playerGroup) {
     WORLD.mode = 'outdoor';
-    playerGroup.position.set(W.cabinExit.x, 0, W.cabinExit.z);
+    playerGroup.position.set(W.cabinExit.x, getTerrainHeight(W.cabinExit.x, W.cabinExit.z), W.cabinExit.z);
     playerGroup.rotation.y = W.cabinExit.yaw;
     WORLD.camera = WORLD.cam;
     if (playerGroup.parent !== WORLD.scene) WORLD.scene.add(playerGroup);
@@ -782,18 +1001,35 @@
     return null;
   };
 
-  /* 실외 충돌 */
-  WORLD.outdoorCollide = function (px, pz) {
-    for (var i = 0; i < WORLD.colliders.length; i++) {
-      var c = WORLD.colliders[i];
-      var dx = px - c.x, dz = pz - c.z;
-      var rr = c.r + 0.45;
-      if (dx * dx + dz * dz < rr * rr) {
-        var d = Math.sqrt(dx * dx + dz * dz) || 0.001;
-        return { x: c.x + dx / d * rr, z: c.z + dz / d * rr, hit: true };
+  /* 실외 충돌 — darkchoco_physics_v46 규약을 경량 재사용:
+   *  · 원형 콜라이더 깊이 밀어내기 pen + 0.001(SKIN) · 최대 3회 반복
+   *  · r*0.5 초과 이동(회피 구르기 등)은 서브스텝으로 나눠 얇은 장애물 관통 방지
+   *  · fromX/fromZ 가 있으면 swept 서브스텝, 없으면 현재 위치 디피넨트레이션 */
+  var SKIN = 0.001, SUBSTEP_FACTOR = 0.5, PLAYER_R = 0.45;
+  WORLD.outdoorCollide = function (px, pz, fromX, fromZ) {
+    var x = px, z = pz, hit = false;
+    var sx = (fromX == null ? px : fromX), sz = (fromZ == null ? pz : fromZ);
+    var dx = x - sx, dz = z - sz, moveDist = Math.sqrt(dx * dx + dz * dz);
+    var steps = moveDist > PLAYER_R * SUBSTEP_FACTOR ? Math.min(8, Math.ceil(moveDist / (PLAYER_R * SUBSTEP_FACTOR))) : 1;
+    for (var s = 1; s <= steps; s++) {
+      var cx = sx + dx * s / steps, cz = sz + dz * s / steps;
+      for (var it = 0; it < 3; it++) {
+        var pushed = false;
+        for (var i = 0; i < WORLD.colliders.length; i++) {
+          var c = WORLD.colliders[i];
+          var ox = cx - c.x, oz = cz - c.z, rr = c.r + PLAYER_R + SKIN;
+          var d2 = ox * ox + oz * oz;
+          if (d2 < rr * rr) {
+            var d = Math.sqrt(d2) || 0.001;
+            cx = c.x + ox / d * rr; cz = c.z + oz / d * rr;
+            pushed = true; hit = true;
+          }
+        }
+        if (!pushed) break;
       }
+      x = cx; z = cz;
     }
-    return null;
+    return hit ? { x: x, z: z, hit: true } : null;
   };
 
   /* 실내 충돌 — 문은 문 열림 전 벽 취급 */
@@ -876,14 +1112,30 @@
     return WORLD;
   };
 
-  /* 그림자 투명 대체: 지면 y 샘플(간단 0 기반 — 지형 완만) */
-  WORLD.groundY = function (x, z) {
-    var y = 0;
-    var hill = Math.max(0, (Math.sqrt(Math.pow(x - (-26), 2) + Math.pow(z - (18), 2)) - 14)) * 0.055;
-    hill += Math.max(0, (46 - Math.sqrt(x * x + z * z))) * 0.012;
-    var n = Math.sin(x * 0.13 + 1.7) * Math.cos(z * 0.11) * 0.35 + Math.sin(x * 0.045) * Math.cos(z * 0.05 + 0.8) * 0.9;
-    y = n * (0.25 + hill * 2.2) - hill;
-    return y;
+  /* 지형 높이 샘플 — 전부 getTerrainHeight 단일 기준을 쓴다 */
+  WORLD.groundY = getTerrainHeight;
+
+  /* QA 계약: 지형 높이·평지·메시 일치도 */
+  WORLD.terrainInfo = function () {
+    var pts = {
+      plaza: getTerrainHeight(W.plaza.x, W.plaza.z - 0.5),
+      cabin: getTerrainHeight(W.cabinExterior.x, W.cabinExterior.z),
+      cabinExit: getTerrainHeight(W.cabinExit.x, W.cabinExit.z),
+      forge: getTerrainHeight(W.forge.x, W.forge.z),
+      eastField: getTerrainHeight(36, 0),
+      eastBehind: getTerrainHeight(46, 0),
+      northRidge: getTerrainHeight(0, -40),
+      northEdge: getTerrainHeight(0, -46)
+    };
+    var meshErr = 0;
+    if (WORLD.ground) {
+      var gp = WORLD.ground.geometry.attributes.position;
+      for (var i = 0; i < gp.count; i++) {
+        var e = Math.abs(gp.getY(i) - getTerrainHeight(gp.getX(i), gp.getZ(i)));
+        if (e > meshErr) meshErr = e;
+      }
+    }
+    return { pts: pts, meshErrorMax: meshErr, plazaFlatRadius: TERRAIN.plazaFlatR0, cabinFlatRadius: TERRAIN.cabinFlatR0, meshSegments: 96 };
   };
 
   WORLD.updateIndoorCamera = updateIndoorCamera;

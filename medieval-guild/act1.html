@@ -140,7 +140,7 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 
 /* ═══ A안 3단 가방창 · 물약 퀵슬롯 (디아블로·엘든 링 블랙-골드) ═══ */
 #a1Pots{position:fixed;right:calc(172px + var(--safe-right));bottom:calc(24px + var(--safe-bottom));z-index:34;display:grid;gap:8px;}
-.a1-potbtn{position:relative;width:44px;height:44px;border-radius:50%;font-size:17px;background:radial-gradient(circle at 50% 32%,rgba(40,32,22,.94),rgba(14,11,8,.94));border:1px solid var(--a1-line);box-shadow:var(--a1-shadow);cursor:pointer;}
+.a1-potbtn{position:relative;width:44px;height:44px;border-radius:50%;font-size:17px;background:radial-gradient(circle at 50% 32%,rgba(40,32,22,.94),rgba(14,11,8,.94));border:1px solid var(--a1-line);box-shadow:var(--a1-shadow);cursor:pointer;display:flex;align-items:center;justify-content:center;}
 .a1-potbtn.hp{border-color:rgba(198,72,60,.75);}
 .a1-potbtn.mp{border-color:rgba(78,127,191,.75);}
 .a1-potbtn i{position:absolute;right:-3px;bottom:-3px;min-width:16px;height:16px;border-radius:8px;background:linear-gradient(180deg,var(--a1-gold-hi),var(--a1-gold));color:#17120b;font-style:normal;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 3px;}
@@ -158,6 +158,25 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 .a1-hero{width:104px;border:1px solid rgba(201,164,76,.35);border-radius:10px;background:radial-gradient(80% 70% at 50% 30%,rgba(201,164,76,.10),rgba(0,0,0,.34));display:flex;align-items:flex-end;justify-content:center;overflow:hidden;}
 .a1-hero svg{filter:drop-shadow(0 4px 8px rgba(0,0,0,.6));}
 .a1-slot{position:relative;width:46px;height:46px;border-radius:8px;border:1px dashed rgba(201,164,76,.30);background:rgba(0,0,0,.30);display:flex;align-items:center;justify-content:center;font-size:19px;cursor:default;}
+/* ── 미니멀 SVG 벡터 아이콘 (OS 이모지 0) ── */
+.a1-svg{display:block;width:22px;height:22px;flex:none;}
+.a1-ico{display:inline-flex;align-items:center;justify-content:center;line-height:0;vertical-align:middle;}
+.a1-slot .a1-ico{width:100%;height:100%;}
+.a1-slot .a1-svg{width:24px;height:24px;}
+.a1-slot.pot .a1-svg{width:20px;height:20px;}
+.a1-slot:not(.filled) .a1-svg{opacity:.42;}
+.a1-cell .a1-svg{width:28px;height:28px;}
+.a1-d-ico .a1-svg{width:30px;height:30px;}
+.a1-potbtn .a1-svg{width:24px;height:24px;}
+.a1-tbtn .a1-svg{width:22px;height:22px;}
+.a1-class .a1-svg,.a1-res .a1-svg,.a1-q-head .a1-svg,.a1-bag-head .a1-svg,.a1-bag-gold .a1-svg,.a1-btn .a1-svg,.a1-heir-badge .a1-svg{display:inline-block;width:14px;height:14px;vertical-align:-2px;}
+.a1-heir-badge .a1-svg{width:12px;height:12px;}
+.ico-potion-hp{color:#e06a58;}
+.ico-potion-mp{color:#6fa0e0;}
+.ico-coin{color:var(--a1-gold-hi);}
+.ico-hammer{color:var(--a1-gold-hi);}
+.ico-iron{color:#b9b2a6;}
+.ico-leather{color:#b98052;}
 .a1-slot.filled{border:1px solid var(--a1-line);background:rgba(201,164,76,.10);box-shadow:inset 0 0 12px rgba(201,164,76,.18);}
 .a1-slot.pot{cursor:pointer;}
 .a1-slot em{position:absolute;left:50%;bottom:-2px;transform:translateX(-50%);font-style:normal;font-size:7.5px;white-space:nowrap;color:var(--a1-muted);letter-spacing:0;text-shadow:0 1px 2px #000;pointer-events:none;}
@@ -202,6 +221,10 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
   .a1-d-story{font-size:10.8px;line-height:1.55;}
   .a1-d-btns .a1-btn{padding:7px 10px;font-size:10.5px;}
   .a1-potbtn{width:40px;height:40px;font-size:15px;}
+  .a1-slot .a1-svg{width:19px;height:19px;}
+  .a1-slot.pot .a1-svg{width:17px;height:17px;}
+  .a1-cell .a1-svg{width:24px;height:24px;}
+  .a1-potbtn .a1-svg{width:20px;height:20px;}
   #a1Pots{right:calc(168px + var(--safe-right));bottom:calc(20px + var(--safe-bottom));}
 }
 </style>
@@ -218,7 +241,7 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 <div id="a1Stats" class="a1-glass a1-hidden">
   <div class="a1-row1">
     <span id="a1LvBadge">Lv 1</span>
-    <span class="a1-class" id="a1ClassName">⚔️ 전사</span>
+    <span class="a1-class" id="a1ClassName">전사</span>
     <span class="a1-class" style="margin-left:auto;font-size:10.5px;" id="a1WeapName"></span>
   </div>
   <div class="a1-bars">
@@ -227,16 +250,16 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
     <div class="a1-bar" id="barExp"><i></i><em id="txtExp"></em></div>
   </div>
   <div class="a1-res">
-    <span class="gold">🪙 <b id="a1Gold">0</b> G</span>
+    <span class="gold"><span class="a1-ico" data-ico="coin"></span> <b id="a1Gold">0</b> G</span>
     <span class="heir"><span class="a1-heir-badge" id="a1HeirBadge">유품 미수령</span></span>
     <span class="heir" id="a1MatCount" style="display:none;"></span>
   </div>
 </div>
 
 <div id="a1Quests" class="a1-glass a1-hidden">
-  <div class="a1-q-head"><b>📜 미니 퀘스트</b><span class="cnt" id="a1QCnt">0 / 3</span></div>
+  <div class="a1-q-head"><b><span class="a1-ico" data-ico="scroll"></span> 미니 퀘스트</b><span class="cnt" id="a1QCnt">0 / 3</span></div>
   <div id="a1QList"></div>
-  <div class="a1-q-btns"><button type="button" class="a1-btn" id="a1BagBtn">⚔️ 가방 / 유품</button></div>
+  <div class="a1-q-btns"><button type="button" class="a1-btn" id="a1BagBtn"><span class="a1-ico" data-ico="bag"></span> 가방 / 유품</button></div>
 </div>
 
 <div id="a1Zone" class="a1-hidden"><b id="a1ZoneName">외진 오두막</b><i id="a1ZoneSub">아버지가 남긴 집 — 등불 하나가 켜져 있다</i><span class="a1-zone-line"></span></div>
@@ -248,18 +271,18 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 <div id="a1Touch" class="a1-hidden">
   <div id="a1Stick"><div id="a1StickKnob"></div></div>
   <div class="a1-thumb">
-    <button type="button" class="a1-tbtn" id="tDodge">💨<small>회피</small></button>
-    <button type="button" class="a1-tbtn atk" id="tAtk">⚔️<small>공격</small></button>
-    <button type="button" class="a1-tbtn" id="tHeavy">🔥<small>강공격</small></button>
-    <button type="button" class="a1-tbtn" id="tAct">✋<small>상호작용</small></button>
+    <button type="button" class="a1-tbtn" id="tDodge"><span class="a1-ico" data-ico="dodge"></span><small>회피</small></button>
+    <button type="button" class="a1-tbtn atk" id="tAtk"><span class="a1-ico" data-ico="sword"></span><small>공격</small></button>
+    <button type="button" class="a1-tbtn" id="tHeavy"><span class="a1-ico" data-ico="flame"></span><small>강공격</small></button>
+    <button type="button" class="a1-tbtn" id="tAct"><span class="a1-ico" data-ico="hand"></span><small>상호작용</small></button>
   </div>
 </div>
 
 <div id="a1Pots" class="a1-hidden">
-  <button type="button" class="a1-potbtn hp" id="pBtnHp">🧪<i id="pCntHp">2</i></button>
-  <button type="button" class="a1-potbtn mp" id="pBtnMp">🧴<i id="pCntMp">1</i></button>
+  <button type="button" class="a1-potbtn hp" id="pBtnHp"><span class="a1-ico" data-ico="potion-hp"></span><i id="pCntHp">2</i></button>
+  <button type="button" class="a1-potbtn mp" id="pBtnMp"><span class="a1-ico" data-ico="potion-mp"></span><i id="pCntMp">1</i></button>
 </div>
-<button type="button" id="a1Upgrade" class="a1-btn primary a1-hidden">🔨 아버지의 유품 연마 · 강화</button>
+<button type="button" id="a1Upgrade" class="a1-btn primary a1-hidden"><span class="a1-ico" data-ico="hammer"></span> 아버지의 유품 연마 · 강화</button>
 <div id="a1Prompt" class="a1-glass a1-hidden"></div>
 <div id="a1Toast"></div>
 <div id="a1HitFx"></div>
@@ -278,8 +301,8 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 <div id="a1Bag" class="a1-hidden">
   <div class="a1-bag-card a1-glass">
     <div class="a1-bag-head">
-      <b>⚔️ 가방 · 유품</b>
-      <span class="a1-bag-gold">🪙 <i id="bagGold">0</i> G</span>
+      <b><span class="a1-ico" data-ico="bag"></span> 가방 · 유품</b>
+      <span class="a1-bag-gold"><span class="a1-ico" data-ico="coin"></span> <i id="bagGold">0</i> G</span>
       <button type="button" id="bagClose" class="a1-btn">✕ 닫기</button>
     </div>
     <div class="a1-bag-body">
@@ -301,8 +324,8 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 
 <script src="./vendor/viewer-apose/three.min.js?v=1"></script>
 <script src="./vendor/viewer-apose/GLTFLoader.r147.js?v=1"></script>
-<script src="./src/act1/act1_config.js?v=1"></script>
-<script src="./src/act1/act1_world.js?v=1"></script>
-<script src="./src/act1/act1_combat.js?v=1"></script>
+<script src="./src/act1/act1_config.js?v=2"></script>
+<script src="./src/act1/act1_world.js?v=2"></script>
+<script src="./src/act1/act1_combat.js?v=2"></script>
 </body>
 </html>

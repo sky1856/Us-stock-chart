@@ -24,6 +24,7 @@ import http.server as _hs
 HTTPServer = _hs.HTTPServer
 import json
 import os
+import re
 import socketserver
 import sys
 import threading
@@ -42,6 +43,8 @@ ANDROID_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML
 os.makedirs(OUT, exist_ok=True)
 
 RESULTS = []
+EMOJI_RE = re.compile('[\U0001F000-\U0001FAFF\u2600-\u26FF\uFE0F]')
+PROP_TYPES = {'prop-anvil', 'prop-weapon-rack', 'prop-wooden-cart', 'prop-campfire-pot', 'prop-lamp-post', 'prop-signpost'}
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -127,6 +130,31 @@ def run_desktop(p, base):
                json.dumps(bucket, ensure_ascii=False)[:400])
         record('A.layout', st['overlaps'] == [] and st['outOfViewport'] == [],
                'overlaps=%s oov=%s' % (st['overlaps'], st['outOfViewport']))
+
+        # ── A2) 실존 GLB 소품 6종 · 건물 슬롯 훅 · 지형 높이맵 ──
+        try:
+            pg.wait_for_function("() => { const s = window.A1.debugState().propSlots; return s.length >= 9 && s.every(p => p.source === 'glb' || p.glbError); }", timeout=45000)
+        except Exception as e:
+            print('prop wait timeout: %s' % e, flush=True)
+        st = read_state(pg)
+        props = st['propSlots']
+        ptypes = set(p['type'] for p in props)
+        record('A.prop-six-glb', len(props) == 9 and ptypes == PROP_TYPES and all(p['source'] == 'glb' for p in props),
+               'slots=%d types=%s sources=%s' % (len(props), sorted(ptypes), sorted(set(p['source'] for p in props))))
+        record('A.prop-normalized', all(0.50 <= p['tint'] <= 0.60 and abs(p['roughness'] - 0.85) < 1e-6 and p['metalness'] == 0 for p in props),
+               'tints=%s rough=%s metal=%s' % (sorted(set(p['tint'] for p in props)), sorted(set(p['roughness'] for p in props)), sorted(set(p['metalness'] for p in props))))
+        bslots = st['buildingSlots']
+        arch = (st['archSlotConfig'] or {}).get('halfTimberHouse') or {}
+        record('A.building-slots', len(bslots) == 4 and all(b['source'] == 'placeholder' for b in bslots) and 'halfTimberHouse' in (st['archSlotConfig'] or {}) and arch.get('glbPath') is None,
+               'slots=%s · ARCH_SLOTS.halfTimberHouse(gLB=%s tint=%s) — 1줄 교체 대기' % ([b['slotId'] for b in bslots], arch.get('glbPath'), arch.get('tint')))
+        ter = st['terrain'] or {}
+        pts = ter.get('pts', {})
+        flat_ok = all(abs(pts.get(k, 9)) < 0.01 for k in ('plaza', 'cabin', 'cabinExit', 'forge'))
+        hill_ok = pts.get('eastField', 0) > 0.8 and pts.get('eastBehind', 0) > 2.0 and pts.get('northRidge', 0) > 1.5
+        record('A.heightmap', flat_ok and hill_ok and ter.get('meshErrorMax', 1) < 0.001,
+               'flat(광장/오두막)=%s 구릉(east=%.2f behind=%.2f north=%.2f) meshErr=%.6f' % (flat_ok, pts.get('eastField', 0), pts.get('eastBehind', 0), pts.get('northRidge', 0), ter.get('meshErrorMax', -1)))
+        record('A.errors-after-glb', not bucket['console'] and not bucket['page'] and not bucket['http'],
+               json.dumps(bucket, ensure_ascii=False)[:400])
 
         # ── B) 상자 → 유품 수령 ──
         pg.evaluate("() => { const p = window.A1.player; p.x = -0.15; p.z = -0.3; }")  # 상자 앞으로 걸어감
@@ -218,11 +246,47 @@ def run_desktop(p, base):
         record('D2.bag-grid', bag['cells'] == 16, '그리드 %d칸(4×4)' % bag['cells'])
         record('D2.bag-detail', '아버지의 유품' in bag['detail'] and '판매 불가' in bag['detail'] and '장착 중' in bag['detail'],
                '상세: 유품 서사·판매불가·장착중 확인')
+        svg = pg.evaluate("""() => ({
+          slotSvgs: document.querySelectorAll('#slotsL .a1-slot svg, #slotsR .a1-slot svg').length,
+          potSvgs: document.querySelectorAll('#potRow .a1-slot svg').length,
+          cellSvgs: document.querySelectorAll('#bagGrid .a1-cell svg').length,
+          detailSvg: document.querySelectorAll('#bagDetail svg').length,
+          bagHtml: document.getElementById('a1Bag').innerHTML,
+          potsHtml: document.getElementById('a1Pots').innerHTML,
+          bagBtnHtml: document.getElementById('a1BagBtn').innerHTML,
+          upgradeHtml: document.getElementById('a1Upgrade').innerHTML
+        })""")
+        bad = []
+        for k in ('bagHtml', 'potsHtml', 'bagBtnHtml', 'upgradeHtml'):
+            m = EMOJI_RE.findall(svg[k])
+            if m:
+                bad.append(k + ':' + ''.join(m))
+        record('D2.bag-svg', svg['slotSvgs'] == 11 and svg['potSvgs'] == 2 and svg['cellSvgs'] >= 1 and svg['detailSvg'] >= 1 and not bad,
+               '착용슬롯 svg=%d/11 · 물약 svg=%d/2 · 그리드 svg=%d · 상세 svg=%d · 잔여 이모지=%s' % (svg['slotSvgs'], svg['potSvgs'], svg['cellSvgs'], svg['detailSvg'], bad))
         pg.screenshot(path=os.path.join(OUT, 'live-act1-bag-desktop.png'))
+        pg.screenshot(path=os.path.join(OUT, 'act1-v2-bag-desktop.png'))
         layout_bag = pg.evaluate("() => window.A1.checkLayout()")
         record('D2.bag-layout', layout_bag['overlaps'] == [] and layout_bag['outOfViewport'] == [],
                json.dumps(layout_bag, ensure_ascii=False))
         pg.evaluate("() => window.A1.closeBag()")
+        pg.wait_for_timeout(300)
+
+        # ── D3) 지형 높이맵 접지 — 들판 구릉 위에서 플레이어·몬스터가 지면에 정확히 붙는지 ──
+        pg.evaluate("() => { const p = window.A1.player; p.x = 30; p.z = 0; }")
+        pg.wait_for_timeout(600)
+        st = read_state(pg)
+        gr = st['grounding']
+        record('D3.ground-hill', gr['playerError'] < 0.002 and gr['playerGroundY'] > 0.5,
+               'hill(30,0) groundY=%.3f groupY=%.3f bob=%.3f err=%.4f' % (gr['playerGroundY'], gr['playerGroupY'], gr['playerBobY'], gr['playerError']))
+        record('D3.ground-mobs', len(gr['mobs']) > 0 and gr['mobsMaxError'] < 0.002,
+               'monsters alive=%d ground maxErr=%.4f' % (len(gr['mobs']), gr['mobsMaxError']))
+
+        # ── D4) 마을 전경(대장간·모닝불·입구 소품 6종) 새 카메라 앵글 캡처 ──
+        pg.evaluate("() => { const p = window.A1.player; p.x = 5.2; p.z = -4.2; window.A1.setCamYaw(-2.05); window.A1.setCamDist(12.5); }")
+        pg.wait_for_timeout(1100)
+        pg.screenshot(path=os.path.join(OUT, 'act1-v2-village-desktop.png'))
+        pg.screenshot(path=os.path.join(OUT, 'live-act1-village-desktop.png'))
+        pg.evaluate("() => { window.A1.setCamYaw(0.62); window.A1.setCamDist(11.5); }")
         pg.wait_for_timeout(300)
 
         # ── E) 재료 수집 완료 → 대장간 강화 ──
@@ -234,7 +298,6 @@ def run_desktop(p, base):
         btn_visible = pg.evaluate("() => !document.getElementById('a1Upgrade').classList.contains('a1-hidden')")
         pg.evaluate("() => { const p = window.A1.player; p.x = 6.0; p.z = -5.6; }")
         pg.wait_for_timeout(300)
-        pg.screenshot(path=os.path.join(OUT, 'live-act1-village-desktop.png'))
         if btn_visible:
             pg.evaluate("() => document.getElementById('a1Upgrade').click()")
         else:
@@ -243,6 +306,22 @@ def run_desktop(p, base):
         st = read_state(pg)
         record('E.upgraded', st['upgraded'] and st['heirloom']['stage'] == 2 and st['quests'][2]['done'],
                json.dumps({'heirloom': st['heirloom'], 'q3': st['quests'][2], 'mats': st['mats'], 'gold': st['gold']}, ensure_ascii=False))
+
+        # ── E2) 건물 GLB 슬롯 훅 1줄 교체 메커니즘 검증 (실존 GLB 임시 장착 → 원복) ──
+        pg.evaluate("() => { window.Act1Config.ARCH_SLOTS.halfTimberHouse.glbPath = './assets/models/props/prop-signpost-sf3d.glb'; window.Act1World.reloadBuildingSlots(); }")
+        swapped = False
+        try:
+            pg.wait_for_function("() => window.A1.debugState().buildingSlots.every(b => b.source === 'glb')", timeout=20000)
+            swapped = True
+        except Exception as e:
+            print('arch swap wait failed: %s' % e, flush=True)
+        st = read_state(pg)
+        record('E2.arch-swap-hook', swapped and len(st['buildingSlots']) == 4,
+               'ARCH_SLOTS 한 줄 교체 시 4동 교체=%s (%s)' % (swapped, [b['source'] for b in st['buildingSlots']]))
+        pg.evaluate("() => { window.Act1Config.ARCH_SLOTS.halfTimberHouse.glbPath = null; window.Act1World.reloadBuildingSlots(); }")
+        pg.wait_for_function("() => window.A1.debugState().buildingSlots.every(b => b.source === 'placeholder')", timeout=20000)
+        record('E2.errors-still0', not bucket['console'] and not bucket['page'] and not bucket['http'],
+               json.dumps(bucket, ensure_ascii=False)[:400])
     except Exception as e:
         record('desktop-exception', False, str(e)[:300])
         raise
@@ -276,9 +355,13 @@ def run_mobile(p, base):
         pg.wait_for_timeout(400)
         kills0 = st['kills']
         mob_killed = False
-        for _ in range(30):  # 헤드리스 저프레임(dt 클램프) 보정 — 여유 반복
-            pg.evaluate("() => { window.A1.aimNearest(); }")
-            pg.evaluate("() => document.getElementById('tAtk').dispatchEvent(new Event('touchstart'))")
+        for _ in range(45):  # 헤드리스 저프레임(dt 클램프) 보정 — 여유 반복 · 쓰러져 마을로 돌아가면 다시 합류
+            pg.evaluate("""() => {
+              const p = window.A1.player;
+              if (Math.hypot(p.x - 17, p.z + 3.4) > 7) { p.x = 17.0; p.z = -3.4; }
+              window.A1.aimNearest();
+              document.getElementById('tAtk').dispatchEvent(new Event('touchstart'));
+            }""")
             pg.wait_for_timeout(320)
             if pg.evaluate("() => window.A1.debugState().kills") > kills0:
                 mob_killed = True
@@ -287,6 +370,10 @@ def run_mobile(p, base):
         st = read_state(pg)
         record('F.mobile-combat', mob_killed, 'kills=%d→%d (엄지 공격 버튼)' % (kills0, st['kills']))
         pg.screenshot(path=os.path.join(OUT, 'live-act1-mobile-landscape.png'))
+        pg.screenshot(path=os.path.join(OUT, 'act1-v2-mobile-landscape.png'))
+        grm = st['grounding']
+        record('F.mobile-grounding', grm['playerError'] < 0.002 and grm['mobsMaxError'] < 0.002,
+               'playerErr=%.4f mobsMaxErr=%.4f groundY=%.3f' % (grm['playerError'], grm['mobsMaxError'], grm['playerGroundY']))
         # 모바일 가로 844×390 — 가방 3단이 한눈에 들어오는지
         pg.evaluate("() => window.A1.openBag()")
         pg.wait_for_timeout(400)
@@ -332,13 +419,20 @@ def main():
     base = 'http://127.0.0.1:%d' % port
     with sync_playwright() as p:
         for fn in (run_desktop, run_mobile, run_portrait):
+            start = len(RESULTS)
+            ok = False
             for attempt in range(3):
                 try:
                     fn(p, base)
+                    ok = True
                     break
                 except Exception:
+                    # 브라우저 크래시 등으로 중단된 시도의 미완성 기록은 폐기하고 재시도
+                    del RESULTS[start:]
                     print('RETRY %s attempt=%d (브라우저 크래시 복구)' % (fn.__name__, attempt + 1), flush=True)
                     time.sleep(12)
+            if not ok:
+                record(fn.__name__ + '-exception', False, '3회 모두 브라우저 크래시/예외로 중단')
     srv.shutdown()
     # 케이스명 기준 마지막 기록만 유지(재시도 중복 정리)
     seen = {}

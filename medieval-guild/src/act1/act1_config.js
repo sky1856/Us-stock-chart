@@ -207,5 +207,53 @@
   ACT1.SPAWN_DELAY_MIN = 5.5;
   ACT1.SPAWN_DELAY_VAR = 3.0;
 
+  /* ------------------------------------------------------------ 실존 GLB 소품 슬롯 6종
+   * · 모든 항목은 리포에 실제로 있는 1K watertight GLB (assets/models/props/prop-*-sf3d.glb).
+   * · tint 0.50~0.60 · roughness 0.85 · metalness 0 → 다크 판타지 팔레트에 맞춘 무광 정규화.
+   * · act1_world.js 의 mountPropSlots 가 자동 XZ 중앙정렬 · 바닥 접지(지형 높이) · targetHeight 스케일 · 틴트 적용.
+   * · 로드 실패 시 같은 자리에 절차 폴백(fallback)이 남는다. */
+  ACT1.PROP_SLOTS = [
+    { slotId: 'anvil', type: 'prop-anvil', label: '대장간 모루', glbPath: './assets/models/props/prop-anvil-sf3d.glb',
+      x: 5.55, z: -5.3, rotY: 0.65, targetHeight: 0.95, tint: 0.55, roughness: 0.85, metalness: 0.0,
+      fallback: 'anvil', colliderR: 0.55, hide: 'forgeAnvil' },
+    { slotId: 'weapon-rack', type: 'prop-weapon-rack', label: '무기 거치대', glbPath: './assets/models/props/prop-weapon-rack-sf3d.glb',
+      x: 9.45, z: -7.8, rotY: -0.55, targetHeight: 1.74, tint: 0.52, roughness: 0.85, metalness: 0.0,
+      fallback: 'weaponRack', colliderR: 0.7, hide: 'forgeRack' },
+    { slotId: 'wooden-cart', type: 'prop-wooden-cart', label: '나무 짐수레', glbPath: './assets/models/props/prop-wooden-cart-sf3d.glb',
+      x: 10.7, z: 5.3, rotY: 0.9, targetHeight: 1.38, tint: 0.56, roughness: 0.85, metalness: 0.0,
+      fallback: 'woodenCart', colliderR: 0.95 },
+    { slotId: 'campfire-pot', type: 'prop-campfire-pot', label: '모닥불 가마솥', glbPath: './assets/models/props/prop-campfire-pot-sf3d.glb',
+      x: 1.45, z: 0.75, rotY: 0.25, targetHeight: 1.35, tint: 0.56, roughness: 0.85, metalness: 0.0,
+      fallback: 'campfirePot', colliderR: 0.55 },
+    { slotId: 'lamp-post-east-n', type: 'prop-lamp-post', label: '동쪽 입구 가로등(북)', glbPath: './assets/models/props/prop-lamp-post-sf3d.glb',
+      x: 12.6, z: -2.5, rotY: 0.35, targetHeight: 3.15, tint: 0.55, roughness: 0.85, metalness: 0.0,
+      fallback: 'lampPost', colliderR: 0.3, kind: 'lamp' },
+    { slotId: 'lamp-post-east-s', type: 'prop-lamp-post', label: '동쪽 입구 가로등(남)', glbPath: './assets/models/props/prop-lamp-post-sf3d.glb',
+      x: 12.6, z: 3.9, rotY: -0.35, targetHeight: 3.15, tint: 0.55, roughness: 0.85, metalness: 0.0,
+      fallback: 'lampPost', colliderR: 0.3, kind: 'lamp' },
+    { slotId: 'lamp-post-north-w', type: 'prop-lamp-post', label: '북쪽 입구 가로등(서)', glbPath: './assets/models/props/prop-lamp-post-sf3d.glb',
+      x: -2.4, z: -12.6, rotY: 0.3, targetHeight: 3.15, tint: 0.55, roughness: 0.85, metalness: 0.0,
+      fallback: 'lampPost', colliderR: 0.3, kind: 'lamp' },
+    { slotId: 'lamp-post-north-e', type: 'prop-lamp-post', label: '북쪽 입구 가로등(동)', glbPath: './assets/models/props/prop-lamp-post-sf3d.glb',
+      x: 5.0, z: -12.6, rotY: -0.3, targetHeight: 3.15, tint: 0.55, roughness: 0.85, metalness: 0.0,
+      fallback: 'lampPost', colliderR: 0.3, kind: 'lamp' },
+    { slotId: 'signpost', type: 'prop-signpost', label: '갈림길 표지판', glbPath: './assets/models/props/prop-signpost-sf3d.glb',
+      x: 8.9, z: 2.2, rotY: -0.35, targetHeight: 2.12, tint: 0.60, roughness: 0.85, metalness: 0.0,
+      fallback: 'signpost', colliderR: 0.45 }
+  ];
+
+  /* ------------------------------------------------------------ 건물 GLB 슬롯 훅
+   * · 지금은 절차 플레이스홀더(더미) 그대로. 00:05 HF 리셋 후 arch-half-timber-house.glb 가 생성되면
+   *   서버/자산 폴더에 올린 뒤 아래 glbPath 한 줄만 켜면 여관·민가 2채·오두막 외관 4곳이 한 번에 교체된다.
+   *   (act1_world.js registerBuildingSlot → prepareGlbInstance 자동 중앙정렬·접지·높이 스케일·틴트) */
+  ACT1.ARCH_SLOTS = {
+    halfTimberHouse: {
+      slotId: 'arch-half-timber-house',
+      label: '하프팀버 중세 민가',
+      glbPath: null, // ← 한 줄 교체: './assets/models/arch/arch-half-timber-house.glb'
+      tint: 0.55, roughness: 0.85, metalness: 0.0
+    }
+  };
+
   window.Act1Config = ACT1;
 })();
