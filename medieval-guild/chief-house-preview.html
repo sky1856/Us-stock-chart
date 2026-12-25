@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0805">
+<title>촌장집 — 다크엔진 3D 실내 미리보기</title>
+<style>
+  :root {
+    --gold: #ffd88c;
+    --gold-dim: #c9a45c;
+    --ink: #f1e2c2;
+    --panel: rgba(20, 13, 8, 0.78);
+    --panel-line: rgba(214, 168, 92, 0.42);
+    --sat: env(safe-area-inset-top, 0px);
+    --sal: env(safe-area-inset-left, 0px);
+    --sar: env(safe-area-inset-right, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0c0805; overflow: hidden; }
+  body {
+    font-family: "NanumGothic", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    user-select: none; -webkit-user-select: none;
+    touch-action: none;
+  }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; width: 100%; height: 100%; outline: none; }
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(120% 95% at 50% 46%, rgba(0,0,0,0) 52%, rgba(4,2,1,0.55) 100%),
+      linear-gradient(180deg, rgba(6,4,2,0.5) 0%, rgba(0,0,0,0) 14%, rgba(0,0,0,0) 84%, rgba(6,4,2,0.45) 100%);
+  }
+
+  #hudTop {
+    position: fixed; left: 0; right: 0; top: 0;
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: start;
+    gap: 10px;
+    padding: calc(12px + var(--sat)) calc(14px + var(--sar)) 0 calc(14px + var(--sal));
+    pointer-events: none;
+  }
+  #hudTop > * { pointer-events: auto; }
+  #titlePanel {
+    justify-self: start; display: flex; align-items: center; gap: 9px;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 8px 13px 8px 11px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    min-width: 0;
+  }
+  #titleIcon { font-size: 22px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.7)); }
+  #placeName { display: block; font-size: 15px; letter-spacing: -0.2px; color: var(--gold); white-space: nowrap; }
+  #placeTag { display: block; font-size: 11px; color: rgba(241, 226, 194, 0.78); margin-top: 2px; white-space: nowrap; }
+
+  #presetTabs {
+    justify-self: center; display: flex; gap: 4px; padding: 4px;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 999px;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  #presetTabs button {
+    appearance: none; border: 0; cursor: pointer;
+    background: transparent; color: var(--ink);
+    font: inherit; font-size: 13px; font-weight: 700; letter-spacing: -0.2px;
+    padding: 8px 14px; border-radius: 999px; white-space: nowrap;
+    transition: background 150ms ease, color 150ms ease, box-shadow 150ms ease;
+  }
+  #presetTabs button:hover { background: rgba(255, 216, 140, 0.12); }
+  #presetTabs button.on {
+    background: linear-gradient(180deg, #e8b95a, #b9842f); color: #241506;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.35);
+  }
+  #presetTabs button:focus-visible, #letterBtn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+  #letterBtn {
+    justify-self: end; appearance: none; cursor: pointer;
+    background: linear-gradient(180deg, rgba(96, 58, 26, 0.94), rgba(58, 32, 14, 0.94));
+    color: #ffe2b0; border: 1px solid rgba(255, 196, 120, 0.5); border-radius: 12px;
+    font: inherit; font-size: 13px; font-weight: 700; letter-spacing: -0.2px;
+    padding: 10px 14px; white-space: nowrap;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.45);
+  }
+  #letterBtn:hover { filter: brightness(1.12); }
+  #letterBtn:active { transform: translateY(1px); }
+  #letterBtn.open {
+    background: linear-gradient(180deg, #e8b95a, #b9842f); color: #241506;
+    border-color: rgba(255, 224, 150, 0.85);
+  }
+
+  #hint {
+    position: fixed; left: 50%; bottom: calc(12px + var(--sab)); transform: translateX(-50%);
+    background: rgba(12, 8, 5, 0.66); border: 1px solid rgba(214, 168, 92, 0.22); border-radius: 999px;
+    padding: 7px 14px; font-size: 12px; color: rgba(241, 226, 194, 0.86);
+    white-space: nowrap; pointer-events: none; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  }
+  #hint b { color: var(--gold); font-weight: 700; }
+  #hint .touch-only { display: none; }
+
+  #stateChip {
+    position: fixed; right: calc(14px + var(--sar)); bottom: calc(12px + var(--sab));
+    background: rgba(12, 8, 5, 0.66); border: 1px solid rgba(214, 168, 92, 0.28); border-radius: 999px;
+    padding: 7px 12px; font-size: 12px; color: var(--gold);
+    pointer-events: none; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+    transition: opacity 200ms ease;
+  }
+  #stateChip b { color: #ffe9bd; font-weight: 700; }
+
+  #boot {
+    position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center;
+    background: radial-gradient(80% 80% at 50% 45%, #1a110a, #0a0705); color: var(--gold-dim); font-size: 14px; letter-spacing: 0.02em;
+    transition: opacity 300ms ease;
+  }
+  #boot b { color: var(--gold); font-size: 17px; letter-spacing: -0.2px; }
+  #boot.done { opacity: 0; pointer-events: none; }
+  #boot.hide { display: none; }
+  #bootErr { color: #ff9b7a; font-size: 12px; max-width: 80vw; white-space: pre-wrap; text-align: center; }
+
+  @media (max-width: 640px) {
+    #hudTop { grid-template-columns: 1fr auto; grid-template-rows: auto auto; row-gap: 8px; }
+    #titlePanel { grid-column: 1; grid-row: 1; padding: 6px 10px; gap: 7px; max-width: calc(100vw - 168px); }
+    #titleIcon { font-size: 18px; }
+    #placeName { font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+    #placeTag { display: none; }
+    #letterBtn { grid-column: 2; grid-row: 1; padding: 8px 11px; font-size: 12.5px; }
+    #presetTabs { grid-column: 1 / -1; grid-row: 2; justify-self: center; }
+    #presetTabs button { padding: 7px 10px; font-size: 12px; }
+    #hint { bottom: calc(48px + var(--sab)); }
+  }
+  @media (max-height: 540px) {
+    #hudTop { padding-top: calc(6px + var(--sat)); padding-left: calc(10px + var(--sal)); padding-right: calc(10px + var(--sar)); gap: 6px; }
+    #titlePanel { padding: 5px 9px; gap: 6px; border-radius: 10px; }
+    #titleIcon { font-size: 17px; }
+    #placeName { font-size: 12.5px; }
+    #placeTag { display: none; }
+    #presetTabs button { padding: 7px 10px; font-size: 12px; }
+    #letterBtn { padding: 8px 10px; font-size: 12px; border-radius: 10px; }
+    #hint { bottom: calc(7px + var(--sab)); font-size: 11px; padding: 5px 11px; }
+    #hint .desk-only { display: none; }
+    #hint .touch-only { display: inline; }
+    #stateChip { bottom: calc(7px + var(--sab)); font-size: 11px; padding: 5px 10px; }
+  }
+  @media (pointer: coarse) {
+    #hint .desk-only { display: none; }
+    #hint .touch-only { display: inline; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #boot, #presetTabs button, #stateChip { transition: none; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="stage" aria-label="촌장집 실내 3D 화면"></div>
+<div id="vignette"></div>
+
+<header id="hudTop">
+  <div id="titlePanel">
+    <span id="titleIcon" aria-hidden="true">🏛️</span>
+    <div>
+      <b id="placeName">촌장집 — 실내</b>
+      <small id="placeTag">다크엔진 3D · 반목조 회벽 · 3겹 GLSL 벽난로 불꽃</small>
+    </div>
+  </div>
+  <nav id="presetTabs" aria-label="카메라 시점">
+    <button type="button" data-preset="overview" class="on">🏠 전체 실내</button>
+    <button type="button" data-preset="desk">🗺️ 촌장 책상 &amp; 지도</button>
+    <button type="button" data-preset="hearth">🔥 벽난로 &amp; 창가</button>
+  </nav>
+  <button type="button" id="letterBtn" aria-pressed="false">✉️ 아버지의 편지</button>
+</header>
+
+<div id="hint">
+  <span class="desk-only"><b>드래그</b> 회전 · <b>휠</b> 확대 · <b>버튼</b>으로 시점 전환 · <b>아버지의 편지</b>로 금빛 확인</span>
+  <span class="touch-only"><b>드래그</b> 회전 · <b>핀치</b> 확대 · 위 버튼으로 시점·편지 확인</span>
+</div>
+<div id="stateChip">아버지의 편지 · <b id="stateLetter">은은함</b></div>
+
+<div id="boot">
+  <b>🏛️ 촌장집 — 실내</b>
+  <span id="bootMsg">다크엔진 3D 실내를 불러오는 중…</span>
+  <span id="bootErr"></span>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { createDarkEngineChiefHouse, CAMERA_PRESETS, PRESET_IDS, ROOM } from './src/act1/act1_chief_house_darkengine.js';
+
+const params = new URLSearchParams(location.search);
+const manual = params.get('manual') === '1';
+const startPreset = PRESET_IDS.includes(params.get('preset')) ? params.get('preset') : 'overview';
+const quality = params.get('quality') === 'low' ? 'low' : 'high';
+
+const stage = document.getElementById('stage');
+const boot = document.getElementById('boot');
+const bootMsg = document.getElementById('bootMsg');
+const bootErr = document.getElementById('bootErr');
+const presetTabs = document.getElementById('presetTabs');
+const letterBtn = document.getElementById('letterBtn');
+const stateLetter = document.getElementById('stateLetter');
+
+const probe = {
+  ready: false, manual, quality, preset: startPreset, letterHL: 0,
+  errors: [], frames: 0, stats: null, drawCalls: 0, triangles: 0,
+  camera: null, api: null
+};
+window.__CHIEF = probe;
+window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
+window.addEventListener('unhandledrejection', (e) => probe.errors.push('unhandledrejection: ' + String(e.reason)));
+
+/* ── 렌더러 · 씬 ── */
+let renderer = null;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: quality !== 'low', alpha: false, powerPreference: 'high-performance' });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  renderer.shadowMap.enabled = quality !== 'low';
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  stage.appendChild(renderer.domElement);
+} catch (e) {
+  renderer = null;
+  probe.errors.push('renderer: ' + String((e && e.message) || e));
+  bootErr.textContent = '이 브라우저에서 WebGL 을 열지 못했습니다: ' + String((e && e.message) || e);
+}
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a130d);
+
+const camera = new THREE.PerspectiveCamera(CAMERA_PRESETS[startPreset].fov, window.innerWidth / window.innerHeight, 0.05, 80);
+camera.name = 'ChiefHousePreviewCamera';
+
+/* ── 촌장집 실내 모듈 ── */
+let chiefHouse = null;
+try {
+  chiefHouse = createDarkEngineChiefHouse(THREE, {
+    quality,
+    shadows: quality !== 'low',
+    reducedMotion: window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  });
+  scene.add(chiefHouse.group);
+  probe.stats = chiefHouse.getStats();
+  probe.api = { moduleId: chiefHouse.moduleId, version: chiefHouse.version, anchors: chiefHouse.anchors, room: chiefHouse.room };
+} catch (e) {
+  probe.errors.push('chiefHouse: ' + String((e && e.stack) || e));
+  bootErr.textContent = '실내 모듈을 만들지 못했습니다: ' + String((e && e.message) || e);
+}
+window.__CHIEF3D__ = chiefHouse;
+
+/* ── 궤도 카메라 (프리셋 · 드래그 · 휠/핀치) ── */
+const ORBIT = { minTheta: -1.35, maxTheta: 1.55, minPhi: 0.05, maxPhi: 1.12, minDist: 1.6, maxDist: 13.5 };
+const cam = { theta: 0, phi: 0, dist: 5, fov: 50, tx: 0, ty: 1, tz: 0 };
+const goal = { theta: 0, phi: 0, dist: 5, fov: 50, tx: 0, ty: 1, tz: 0 };
+
+function applyPreset(id, instant = false) {
+  const p = CAMERA_PRESETS[id];
+  if (!p) return false;
+  goal.theta = p.theta; goal.phi = p.phi; goal.dist = p.dist; goal.fov = p.fov;
+  goal.tx = p.target[0]; goal.ty = p.target[1]; goal.tz = p.target[2];
+  if (instant) { Object.assign(cam, goal); }
+  probe.preset = id;
+  for (const b of presetTabs.querySelectorAll('button')) b.classList.toggle('on', b.dataset.preset === id);
+  return true;
+}
+applyPreset(startPreset, true);
+
+function updateCamera(dt) {
+  const k = manual ? 1 : 1 - Math.exp(-dt * 8.5);
+  cam.theta += (goal.theta - cam.theta) * k;
+  cam.phi += (goal.phi - cam.phi) * k;
+  cam.dist += (goal.dist - cam.dist) * k;
+  cam.fov += (goal.fov - cam.fov) * k;
+  cam.tx += (goal.tx - cam.tx) * k;
+  cam.ty += (goal.ty - cam.ty) * k;
+  cam.tz += (goal.tz - cam.tz) * k;
+  const cp = Math.cos(cam.phi), sp = Math.sin(cam.phi);
+  camera.position.set(
+    cam.tx + cam.dist * cp * Math.sin(cam.theta),
+    cam.ty + cam.dist * sp,
+    cam.tz + cam.dist * cp * Math.cos(cam.theta)
+  );
+  camera.fov = cam.fov;
+  camera.updateProjectionMatrix();
+  camera.lookAt(cam.tx, cam.ty, cam.tz);
+  if (chiefHouse) chiefHouse.cullForCamera(camera.position);
+}
+
+/* 포인터 궤도 · 핀치 */
+const pointers = new Map();
+let pinchD = 0;
+function pDist() { const a = [...pointers.values()]; return Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); }
+stage.addEventListener('pointerdown', (ev) => {
+  pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  try { stage.setPointerCapture(ev.pointerId); } catch (e) {}
+  if (pointers.size === 2) pinchD = pDist();
+});
+stage.addEventListener('pointermove', (ev) => {
+  const p = pointers.get(ev.pointerId);
+  if (!p) return;
+  const dx = ev.clientX - p.x, dy = ev.clientY - p.y;
+  p.x = ev.clientX; p.y = ev.clientY;
+  if (pointers.size === 1) {
+    goal.theta = Math.max(ORBIT.minTheta, Math.min(ORBIT.maxTheta, goal.theta - dx * 0.0058));
+    goal.phi = Math.max(ORBIT.minPhi, Math.min(ORBIT.maxPhi, goal.phi + dy * 0.0048));
+  } else if (pointers.size === 2) {
+    const d = pDist();
+    if (pinchD > 0) goal.dist = Math.max(ORBIT.minDist, Math.min(ORBIT.maxDist, goal.dist * (pinchD / d)));
+    pinchD = d;
+  }
+});
+function endPointer(ev) { pointers.delete(ev.pointerId); if (pointers.size < 2) pinchD = 0; }
+stage.addEventListener('pointerup', endPointer);
+stage.addEventListener('pointercancel', endPointer);
+stage.addEventListener('lostpointercapture', endPointer);
+stage.addEventListener('wheel', (ev) => {
+  ev.preventDefault();
+  goal.dist = Math.max(ORBIT.minDist, Math.min(ORBIT.maxDist, goal.dist * Math.exp(ev.deltaY * 0.0011)));
+}, { passive: false });
+
+/* ── 아버지의 편지 금빛 강조 (부드러운 애니메이션) ── */
+let letterTarget = 0, letterP = 0;
+function syncLetterUi() {
+  const on = letterTarget > 0.5;
+  letterBtn.classList.toggle('open', on);
+  letterBtn.setAttribute('aria-pressed', String(on));
+  letterBtn.textContent = on ? '✉️ 편지 빛 되돌리기' : '✉️ 아버지의 편지';
+  stateLetter.textContent = on ? '금빛 빛남' : '은은함';
+  probe.letterHL = +letterP.toFixed(3);
+}
+function setLetterInstant(p) {
+  letterP = Math.max(0, Math.min(1, Number(p) || 0));
+  letterTarget = letterP;
+  if (chiefHouse) chiefHouse.setLetterHighlight(letterP * 0.9);
+  syncLetterUi();
+}
+letterBtn.addEventListener('click', () => {
+  letterTarget = letterTarget > 0.5 ? 0 : 1;
+  syncLetterUi();
+});
+function updateLetter(dt) {
+  if (letterP !== letterTarget) {
+    const step = dt / 0.7;
+    letterP += Math.sign(letterTarget - letterP) * Math.min(step, Math.abs(letterTarget - letterP));
+    letterP = Math.max(0, Math.min(1, letterP));
+    if (chiefHouse) chiefHouse.setLetterHighlight(letterP * 0.9);
+    syncLetterUi();
+  }
+}
+
+for (const b of presetTabs.querySelectorAll('button')) {
+  b.addEventListener('click', () => applyPreset(b.dataset.preset, false));
+}
+
+/* ── QA 훅 (헤드리스 캡처용) ── */
+window.__CHIEFsetPreset = (id, instant = true) => applyPreset(id, instant);
+window.__CHIEFsetLetter = (p) => setLetterInstant(p);
+window.__CHIEFsetOrbit = (theta, phi, dist) => {
+  goal.theta = theta; goal.phi = phi; if (dist) goal.dist = dist;
+  cam.theta = theta; cam.phi = phi; if (dist) cam.dist = dist;
+};
+window.__CHIEFsetView = (tx, ty, tz, theta, phi, dist, fov) => {
+  goal.tx = cam.tx = tx; goal.ty = cam.ty = ty; goal.tz = cam.tz = tz;
+  goal.theta = cam.theta = theta; goal.phi = cam.phi = phi; goal.dist = cam.dist = dist;
+  if (fov) { goal.fov = cam.fov = fov; }
+  probe.preset = 'custom';
+  for (const b of presetTabs.querySelectorAll('button')) b.classList.remove('on');
+};
+window.__CHIEFstep = (frames = 1, dt = 1 / 30) => {
+  for (let i = 0; i < frames; i++) frame(dt);
+};
+window.__CHIEFinfo = () => ({
+  probe: { ready: probe.ready, preset: probe.preset, letterHL: probe.letterHL, frames: probe.frames, errors: probe.errors, drawCalls: probe.drawCalls, triangles: probe.triangles, stats: probe.stats },
+  camera: { x: +camera.position.x.toFixed(3), y: +camera.position.y.toFixed(3), z: +camera.position.z.toFixed(3), fov: +camera.fov.toFixed(1) },
+  letter: chiefHouse ? chiefHouse.getLetterHighlight() : null
+});
+
+/* ── 메인 루프 ── */
+let lastT = 0, rafId = 0;
+function frame(dt) {
+  updateCamera(dt);
+  updateLetter(dt);
+  if (chiefHouse) chiefHouse.update(dt);
+  if (renderer) {
+    renderer.render(scene, camera);
+    probe.drawCalls = renderer.info.render.calls;
+    probe.triangles = renderer.info.render.triangles;
+  }
+  probe.frames++;
+  probe.camera = { x: +camera.position.x.toFixed(2), y: +camera.position.y.toFixed(2), z: +camera.position.z.toFixed(2) };
+}
+function loop(now) {
+  rafId = requestAnimationFrame(loop);
+  const t = now * 0.001;
+  const dt = Math.min(0.05, Math.max(0, t - lastT || 0.016));
+  lastT = t;
+  frame(dt);
+}
+function onResize() {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  if (renderer) renderer.setSize(window.innerWidth, window.innerHeight);
+}
+window.addEventListener('resize', onResize);
+
+/* 부팅 */
+function bootDone() {
+  probe.ready = true;
+  boot.classList.add('done');
+  setTimeout(() => boot.classList.add('hide'), 340);
+  window.__CHIEFready = true;
+}
+try {
+  if (renderer) {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    updateCamera(0);
+    if (chiefHouse) chiefHouse.update(0);
+    renderer.render(scene, camera);
+    probe.frames = 1;
+    probe.drawCalls = renderer.info.render.calls;
+    probe.triangles = renderer.info.render.triangles;
+    if (manual) {
+      boot.classList.add('hide');
+      probe.ready = true;
+      window.__CHIEFready = true;
+    } else {
+      lastT = performance.now() * 0.001;
+      rafId = requestAnimationFrame(loop);
+      requestAnimationFrame(() => requestAnimationFrame(() => bootDone()));
+    }
+  } else {
+    bootMsg.textContent = 'WebGL 없음';
+    probe.ready = true;
+  }
+} catch (e) {
+  probe.errors.push('boot: ' + String((e && e.stack) || e));
+  bootErr.textContent = String((e && e.message) || e);
+}
+</script>
+</body>
+</html>
