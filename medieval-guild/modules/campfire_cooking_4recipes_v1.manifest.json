@@ -1,1 +1,41 @@
-{"id":"campfire_cooking_4recipes_v1","path":"medieval-guild/modules/campfire_cooking_4recipes_v1.js","version":"1.1.0"}
+{
+  "id": "campfire_cooking_4recipes_v1",
+  "path": "medieval-guild/modules/campfire_cooking_4recipes_v1.js",
+  "version": "2.0.0",
+  "kind": "pure-module",
+  "qa": "medieval-guild/qa/test_campfire_cooking_4recipes_v1.mjs",
+  "ledgerPolicy": {
+    "canonicalStore": "host-ledger",
+    "localWindowCap": 10000,
+    "pruneOnlyAfterHostCheckpoint": true,
+    "receiptDeletionForbidden": true,
+    "watermarkRejectsReplay": true,
+    "hostMustNotReissueConsumedIds": true
+  },
+  "hostBinding": {
+    "ownerFixedInState": true,
+    "stockVersionBound": true,
+    "receiptSeqHostIssuedMonotonic": true,
+    "checkpointFunction": "applyLedgerCheckpoint"
+  },
+  "verification": {
+    "data": "module-qa-only",
+    "integration": "unverified",
+    "render": "unverified",
+    "device": "unverified"
+  },
+  "files": [
+    {
+      "path": "medieval-guild/modules/campfire_cooking_4recipes_v1.js",
+      "sha256": "08dc3fd0e4672965099f42a6f1066221cb98b4eb4315ecd8b78afb357df3e548"
+    },
+    {
+      "path": "medieval-guild/qa/test_campfire_cooking_4recipes_v1.mjs",
+      "sha256": "30937c454a44f9a76499c226f331896cd3379eb18f5171258de199a34a8f60ad"
+    }
+  ],
+  "limitations": [
+    "숫자는 테스트 가설이며 본편 통합·밸런스·실기기 검증 전이다.",
+    "순수 모듈은 평문 영수증의 발급 진위를 검증할 수 없다. 호스트가 owner별 receiptSeq를 단조 발급하고 같은 receiptId를 새 seq로 재발급하지 않으며, 체크포인트는 그 이하 seq가 전부 소비·호스트 원장 보관된 뒤에만 전진시켜야 한다."
+  ]
+}

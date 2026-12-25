@@ -1,6 +1,6 @@
 {
   "id": "sub_dungeons_and_field_bosses_v1",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "kind": "pure-module",
   "entry": "medieval-guild/modules/sub_dungeons_and_field_bosses_v1.js",
   "qa": "medieval-guild/qa/test_sub_dungeons_and_field_bosses_v1.js",
@@ -15,13 +15,13 @@
     ],
     "fieldBossIds": [
       "ash_fang",
-      "swamp_goblin_giant",
+      "red_pickaxe_giant",
       "swamp_black_knight",
       "ash_commander"
     ],
     "fieldBossNamesKo": [
       "잿빛 송곳니",
-      "늪 고블린 거인",
+      "붉은 곡괭이 거인",
       "늪의 흑기사",
       "잿빛 사령관"
     ]
@@ -38,13 +38,18 @@
     "dailyResetResetsOnly": [
       "entries",
       "clears",
-      "fieldBossClaims"
+      "fieldBossClaims",
+      "pendingSessions"
     ],
     "duplicateClaimReward": {
       "silver": 0,
       "xp": 0
     },
-    "receiptMustBeCurrentGameDay": true
+    "receiptMustBeCurrentGameDay": true,
+    "ownerFixedInState": true,
+    "receiptAndClaimConsumedTogether": true,
+    "sessionBinding": true,
+    "ledgerSeqHostIssuedMonotonic": true
   },
   "verification": {
     "data": "module-qa-only",
@@ -55,16 +60,25 @@
   "files": [
     {
       "path": "medieval-guild/modules/sub_dungeons_and_field_bosses_v1.js",
-      "sha256": "61134890bfe77eeee0a964f6ff6514d784e8fc9ef6c89647e78a2171be696d5a"
+      "sha256": "e3bb2df65bf31ffbcf77e1f2e2c74ada45424018ef2ef2b3e8a722b0f02fde11"
     },
     {
       "path": "medieval-guild/qa/test_sub_dungeons_and_field_bosses_v1.js",
-      "sha256": "4e5828aec1bf33b918917aed3ab4562ea7720d7bffcfb4a605e463c435079888"
+      "sha256": "24f4fe14db014912f3023a102b3b53d9b236f9b88726dc9dbca79ade37f9ac9c"
     }
   ],
   "limitations": [
     "숫자는 테스트 가설이며 본편 통합·밸런스·실기기 검증 전이다.",
     "순수 모듈은 평문 영수증의 발급 진위를 암호학적으로 검증할 수 없다. 통합 시 영수증은 호스트/서버가 실제 완료 시점에만 발급하고, 클라이언트 제출 영수증을 그대로 신뢰하지 않는다.",
-    "claimedIds 원장은 호출자가 state와 함께 영속 보관해야 하며, 원장이 가득 차면(maxClaimedIds) 신규 보상은 지급 전에 거부된다."
-  ]
+    "정본 원장은 호스트가 보관한다. 로컬 claimLedger(최대 512건)는 호스트 체크포인트(throughSeq) 확인 후에만 워터마크 이하를 정리할 수 있고 영수증은 삭제하지 않는다. 호스트는 같은 claimId/receiptId를 새 ledgerSeq로 재발급하지 않으며, 체크포인트는 그 이하 seq가 전부 소비·보관된 뒤에만 전진시킨다."
+  ],
+  "ledgerPolicy": {
+    "canonicalStore": "host-ledger",
+    "localWindowCap": 512,
+    "pruneOnlyAfterHostCheckpoint": true,
+    "receiptDeletionForbidden": true,
+    "watermarkRejectsReplay": true,
+    "hostMustNotReissueConsumedIds": true,
+    "checkpointFunction": "applyLedgerCheckpoint"
+  }
 }

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * campfire_cooking_4recipes_v1 — 모닥불 요리 4종 순수 로직. (v1.1.0 닷 보완)
+ * campfire_cooking_4recipes_v1 — 모닥불 요리 4종 순수 로직. (v2.0.0 닷 보완)
  *
  * 확정 요리 4종:
  *  - 구운고기(grilled_meat): HP 풀회복 + 공격 +15%(attackBp 1500)
@@ -31,6 +31,18 @@
  *    다시 적용하는 것은 순수 함수가 막을 수 없으므로, 호출자는 항상
  *    최신 state를 이어받아야 한다.
  *
+ * 호스트 바인딩 + 원장 정책(던전 모듈과 통일):
+ *  - ownerId는 createState에서 고정되며 모든 재고 연산 입력의 ownerId가
+ *    일치해야 한다. stockVersion은 호스트 재고 원장의 버전으로, 연산은
+ *    expectedStockVersion이 현재 버전과 일치할 때만 성공하고 성공 시
+ *    1 증가한다(옛 사본/동시 연산의 stale 입력 거부).
+ *  - 정본은 호스트 원장이고 processedReceipts는 최근 소비 윈도우
+ *    (최대 10000건)다. 영수증은 삭제하지 않는다 — 호스트 보관 확인
+ *    체크포인트(applyLedgerCheckpoint, throughSeq 워터마크) 제시 시에만
+ *    워터마크 이하 로컬 항목을 정리하고, 그 이하 receiptSeq 재제시는
+ *    워터마크가 영원히 거부한다. receiptSeq는 호스트가 owner별로
+ *    단조 발급하며, 같은 receiptId를 새 seq로 재발급해서는 안 된다.
+ *
  * 시간은 호출자가 주는 정수 분(nowMinute)으로만 흐른다 — Date/난수 없음.
  * 재료·물약·완성품 재고는 이 모듈 state가 소유하고, 골드 등 외부 자원
  * 원장 키(gold/resources/...)가 입력에 있으면 거부한다.
@@ -43,7 +55,7 @@
   else root.CampfireCooking4RecipesV1 = api;
 })(typeof self !== 'undefined' ? self : this, function () {
   const MODULE_ID = 'campfire_cooking_4recipes_v1';
-  const VERSION = '1.1.0';
+  const VERSION = '2.0.0';
   const COOK_MINUTES = 10;
   const BUFF_MINUTES = 10;
   const AUTO_EAT_HP_THRESHOLD_PERCENT = 35;
@@ -60,7 +72,18 @@
     autoEatHpThresholdPercent: AUTO_EAT_HP_THRESHOLD_PERCENT,
     autoEatToggle: 'autoEatEnabled', autoPotionToggle: 'autoPotionEnabled',
     receiptRequiredForStockChange: true, duplicateReceiptRejected: true,
+    ownerBound: true, hostStockVersionBound: true,
     ownsResourceLedger: false,
+  });
+
+  // 던전 모듈과 통일한 원장 정책: 정본=호스트 원장, 로컬은 윈도우, 삭제 금지.
+  const LEDGER_POLICY = Object.freeze({
+    canonicalStore: 'host-ledger',
+    localWindowCap: MAX_RECEIPTS,
+    pruneOnlyAfterHostCheckpoint: true,
+    receiptDeletionForbidden: true,
+    watermarkRejectsReplay: true,
+    hostMustNotReissueConsumedIds: true,
   });
 
   // buffBp 단위: 100bp = 1%. hpRestoreFull이면 HP를 최대치까지 회복한다
@@ -116,22 +139,32 @@
   function fail(state, reason, info) { return deepFreeze({ ok: false, reason, state, ...(info ? { info } : {}) }); }
   function succeed(state, info) { return deepFreeze({ ok: true, reason: null, state, ...(info ? { info } : {}) }); }
 
-  const STATE_KEYS = ['schema', 'version', 'autoEatEnabled', 'autoPotionEnabled', 'lastMinute',
+  const STATE_KEYS = ['schema', 'version', 'ownerId', 'stockVersion', 'ledgerCheckpoint',
+    'autoEatEnabled', 'autoPotionEnabled', 'lastMinute',
     'ingredients', 'potions', 'servings', 'pendingCook', 'activeBuff', 'processedReceipts'];
   const zeroMap = (ids) => Object.fromEntries(ids.map((id) => [id, 0]));
   const isCountMap = (v, ids, max) => exactKeys(v, ids) && ids.every((id) => isInt(v[id]) && v[id] >= 0 && v[id] <= max);
-  const isReceiptList = (v) => Array.isArray(v) && v.length <= MAX_RECEIPTS
-    && v.every(isReceiptId) && new Set(v).size === v.length;
+  const isCheckpoint = (c) => c === null || (isPlain(c)
+    && exactKeys(c, ['throughSeq', 'checkpointId'])
+    && isInt(c.throughSeq) && c.throughSeq >= 0 && isReceiptId(c.checkpointId));
+  const isReceiptList = (v, watermark) => Array.isArray(v) && v.length <= MAX_RECEIPTS
+    && v.every((e) => exactKeys(e, ['receiptId', 'seq']) && isReceiptId(e.receiptId)
+      && isInt(e.seq) && e.seq > watermark)
+    && new Set(v.map((e) => e.receiptId)).size === v.length
+    && new Set(v.map((e) => e.seq)).size === v.length;
 
   function isValidState(s) {
     try {
       if (!exactKeys(s, STATE_KEYS) || s.schema !== MODULE_ID || s.version !== VERSION) return false;
+      if (!isReceiptId(s.ownerId)) return false;
+      if (!isInt(s.stockVersion) || s.stockVersion < 0) return false;
+      if (!isCheckpoint(s.ledgerCheckpoint)) return false;
       if (typeof s.autoEatEnabled !== 'boolean' || typeof s.autoPotionEnabled !== 'boolean') return false;
       if (!isInt(s.lastMinute) || s.lastMinute < 0) return false;
       if (!isCountMap(s.ingredients, INGREDIENT_IDS, MAX_STOCK)) return false;
       if (!isCountMap(s.potions, POTIONS.map((p) => p.id), MAX_STOCK)) return false;
       if (!isCountMap(s.servings, RECIPES.map((r) => r.id), MAX_SERVINGS)) return false;
-      if (!isReceiptList(s.processedReceipts)) return false;
+      if (!isReceiptList(s.processedReceipts, s.ledgerCheckpoint?.throughSeq ?? 0)) return false;
       if (s.pendingCook !== null) {
         const p = s.pendingCook;
         if (!exactKeys(p, ['recipeId', 'startedAtMinute', 'readyAtMinute'])) return false;
@@ -152,12 +185,14 @@
   function clone(s, patch) {
     return deepFreeze({
       schema: MODULE_ID, version: VERSION,
+      ownerId: s.ownerId, stockVersion: s.stockVersion,
+      ledgerCheckpoint: s.ledgerCheckpoint ? { ...s.ledgerCheckpoint } : null,
       autoEatEnabled: s.autoEatEnabled, autoPotionEnabled: s.autoPotionEnabled,
       lastMinute: s.lastMinute,
       ingredients: { ...s.ingredients }, potions: { ...s.potions }, servings: { ...s.servings },
       pendingCook: s.pendingCook ? { ...s.pendingCook } : null,
       activeBuff: s.activeBuff ? { ...s.activeBuff } : null,
-      processedReceipts: [...s.processedReceipts],
+      processedReceipts: s.processedReceipts.map((e) => ({ ...e })),
       ...patch,
     });
   }
@@ -168,18 +203,41 @@
     if (!exactKeys(input, keys)) return fail(state, 'invalid-input');
     return null;
   }
-  // 영수증 사전 검사: 형식 오류/중복은 다른 검증보다 먼저 거부한다(재전송 탐지).
-  // 성공 시에만 기록하므로, 여기서 통과해도 실패 연산은 receiptId를 소모하지 않는다.
-  function checkReceipt(state, receiptId) {
-    if (!isReceiptId(receiptId)) return fail(state, 'invalid-receipt');
-    if (state.processedReceipts.includes(receiptId)) {
-      return fail(state, 'duplicate-receipt', { receiptId });
+  // 호스트 바인딩+영수증 사전 검사. 순서: owner → 중복 receiptId →
+  // 워터마크 → 중복 seq → 윈도우 캡 → stockVersion(stale).
+  // 성공 시에만 기록하므로 실패 연산은 receiptId/seq를 소모하지 않는다.
+  function checkReceipt(state, input) {
+    if (!isReceiptId(input.ownerId)) return fail(state, 'missing-owner');
+    if (input.ownerId !== state.ownerId) return fail(state, 'owner-mismatch');
+    if (!isReceiptId(input.receiptId)) return fail(state, 'invalid-receipt');
+    if (state.processedReceipts.some((e) => e.receiptId === input.receiptId)) {
+      return fail(state, 'duplicate-receipt', { receiptId: input.receiptId });
     }
-    if (state.processedReceipts.length >= MAX_RECEIPTS) return fail(state, 'receipt-capacity-exceeded');
+    if (!isInt(input.receiptSeq) || input.receiptSeq < 1) return fail(state, 'invalid-receipt-seq');
+    if (input.receiptSeq <= (state.ledgerCheckpoint?.throughSeq ?? 0)) {
+      return fail(state, 'already-checkpointed', { receiptId: input.receiptId, receiptSeq: input.receiptSeq });
+    }
+    if (state.processedReceipts.some((e) => e.seq === input.receiptSeq)) {
+      return fail(state, 'duplicate-receipt-seq', { receiptSeq: input.receiptSeq });
+    }
+    if (state.processedReceipts.length >= MAX_RECEIPTS) {
+      return fail(state, 'receipt-capacity-exceeded', { requiresCheckpoint: true, localWindowCap: MAX_RECEIPTS });
+    }
+    if (!isInt(input.expectedStockVersion) || input.expectedStockVersion !== state.stockVersion) {
+      return fail(state, 'stale-stock-version', { stockVersion: state.stockVersion });
+    }
     return null;
   }
-  const withReceipt = (state, receiptId, patch) =>
-    clone(state, { ...patch, processedReceipts: [...state.processedReceipts, receiptId] });
+  const withReceipt = (state, input, patch) =>
+    clone(state, {
+      ...patch,
+      stockVersion: state.stockVersion + 1,
+      processedReceipts: [...state.processedReceipts, { receiptId: input.receiptId, seq: input.receiptSeq }],
+    });
+  const receiptMeta = (state, input) => ({
+    ownerId: state.ownerId, seq: input.receiptSeq,
+    stockVersionBefore: state.stockVersion, stockVersionAfter: state.stockVersion + 1,
+  });
   function checkMinute(state, nowMinute) {
     if (!isInt(nowMinute) || nowMinute < 0) return fail(state, 'invalid-minute');
     if (nowMinute < state.lastMinute) return fail(state, 'time-regression');
@@ -198,7 +256,12 @@
   function createState(input) {
     const opts = input === undefined ? {} : input;
     if (hasLedgerKey(opts)) return fail(null, 'resource-ledger-forbidden');
-    if (!isPlain(opts) || !Object.keys(opts).every((k) => k === 'autoEatEnabled' || k === 'autoPotionEnabled')) {
+    if (!isPlain(opts) || !Object.keys(opts).every((k) => ['autoEatEnabled', 'autoPotionEnabled', 'ownerId', 'hostStockVersion'].includes(k))) {
+      return fail(null, 'invalid-input');
+    }
+    if (!isReceiptId(opts.ownerId)) return fail(null, 'missing-owner');
+    if (Object.hasOwn(opts, 'hostStockVersion')
+      && (!isInt(opts.hostStockVersion) || opts.hostStockVersion < 0)) {
       return fail(null, 'invalid-input');
     }
     for (const k of ['autoEatEnabled', 'autoPotionEnabled']) {
@@ -206,6 +269,9 @@
     }
     return succeed(deepFreeze({
       schema: MODULE_ID, version: VERSION,
+      ownerId: opts.ownerId,
+      stockVersion: Object.hasOwn(opts, 'hostStockVersion') ? opts.hostStockVersion : 0,
+      ledgerCheckpoint: null,
       autoEatEnabled: Object.hasOwn(opts, 'autoEatEnabled') ? opts.autoEatEnabled : true,
       autoPotionEnabled: Object.hasOwn(opts, 'autoPotionEnabled') ? opts.autoPotionEnabled : true,
       lastMinute: 0,
@@ -233,33 +299,33 @@
   // 동일 입력(receiptId 포함) 재전송은 duplicate-receipt로 거부되어
   // 재고가 중복 증가하지 않는다.
   function addStock(state, input) {
-    const g = guard(state, input, ['kind', 'id', 'qty', 'receiptId']); if (g) return g;
-    const rc = checkReceipt(state, input.receiptId); if (rc) return rc;
+    const g = guard(state, input, ['kind', 'id', 'qty', 'receiptId', 'ownerId', 'receiptSeq', 'expectedStockVersion']); if (g) return g;
+    const rc = checkReceipt(state, input); if (rc) return rc;
     if (!isInt(input.qty) || input.qty < 1) return fail(state, 'invalid-qty');
     if (input.kind === 'ingredient') {
       if (!INGREDIENT_IDS.includes(input.id)) return fail(state, 'unknown-ingredient');
       if (state.ingredients[input.id] + input.qty > MAX_STOCK) return fail(state, 'stock-capacity-exceeded');
       const ingredients = { ...state.ingredients, [input.id]: state.ingredients[input.id] + input.qty };
-      return succeed(withReceipt(state, input.receiptId, { ingredients }), {
+      return succeed(withReceipt(state, input, { ingredients }), {
         kind: input.kind, id: input.id, addedQty: input.qty, qty: ingredients[input.id],
-        receipt: { receiptId: input.receiptId, type: 'stock-in', itemKind: 'ingredient', itemId: input.id, qty: input.qty },
+        receipt: { receiptId: input.receiptId, ...receiptMeta(state, input), type: 'stock-in', itemKind: 'ingredient', itemId: input.id, qty: input.qty },
       });
     }
     if (input.kind === 'potion') {
       if (!POTION_BY_ID.has(input.id)) return fail(state, 'unknown-potion');
       if (state.potions[input.id] + input.qty > MAX_STOCK) return fail(state, 'stock-capacity-exceeded');
       const potions = { ...state.potions, [input.id]: state.potions[input.id] + input.qty };
-      return succeed(withReceipt(state, input.receiptId, { potions }), {
+      return succeed(withReceipt(state, input, { potions }), {
         kind: input.kind, id: input.id, addedQty: input.qty, qty: potions[input.id],
-        receipt: { receiptId: input.receiptId, type: 'stock-in', itemKind: 'potion', itemId: input.id, qty: input.qty },
+        receipt: { receiptId: input.receiptId, ...receiptMeta(state, input), type: 'stock-in', itemKind: 'potion', itemId: input.id, qty: input.qty },
       });
     }
     return fail(state, 'unknown-stock-kind');
   }
 
   function startCook(state, input) {
-    const g = guard(state, input, ['recipeId', 'nowMinute', 'receiptId']); if (g) return g;
-    const rc = checkReceipt(state, input.receiptId); if (rc) return rc;
+    const g = guard(state, input, ['recipeId', 'nowMinute', 'receiptId', 'ownerId', 'receiptSeq', 'expectedStockVersion']); if (g) return g;
+    const rc = checkReceipt(state, input); if (rc) return rc;
     const t = checkMinute(state, input.nowMinute); if (t) return t;
     const r = RECIPE_BY_ID.get(input.recipeId);
     if (!r) return fail(state, 'unknown-recipe');
@@ -272,15 +338,15 @@
     const ingredients = { ...state.ingredients };
     for (const [id, need] of Object.entries(r.ingredients)) ingredients[id] -= need;
     const pendingCook = { recipeId: r.id, startedAtMinute: input.nowMinute, readyAtMinute: input.nowMinute + COOK_MINUTES };
-    return succeed(withReceipt(state, input.receiptId, { ingredients, pendingCook, lastMinute: input.nowMinute }), {
+    return succeed(withReceipt(state, input, { ingredients, pendingCook, lastMinute: input.nowMinute }), {
       recipeId: r.id, readyAtMinute: pendingCook.readyAtMinute, cookMinutes: COOK_MINUTES,
-      receipt: { receiptId: input.receiptId, type: 'ingredient-consumption', itemKind: 'recipe', itemId: r.id, ingredients: { ...r.ingredients }, atMinute: input.nowMinute },
+      receipt: { receiptId: input.receiptId, ...receiptMeta(state, input), type: 'ingredient-consumption', itemKind: 'recipe', itemId: r.id, ingredients: { ...r.ingredients }, atMinute: input.nowMinute },
     });
   }
 
   function cancelCook(state, input) {
-    const g = guard(state, input, ['nowMinute', 'receiptId']); if (g) return g;
-    const rc = checkReceipt(state, input.receiptId); if (rc) return rc;
+    const g = guard(state, input, ['nowMinute', 'receiptId', 'ownerId', 'receiptSeq', 'expectedStockVersion']); if (g) return g;
+    const rc = checkReceipt(state, input); if (rc) return rc;
     const t = checkMinute(state, input.nowMinute); if (t) return t;
     if (!state.pendingCook) return fail(state, 'no-pending-cook');
     if (input.nowMinute >= state.pendingCook.readyAtMinute) return fail(state, 'already-ready');
@@ -290,15 +356,15 @@
       if (ingredients[id] + need > MAX_STOCK) return fail(state, 'stock-capacity-exceeded');
       ingredients[id] += need;
     }
-    return succeed(withReceipt(state, input.receiptId, { ingredients, pendingCook: null, lastMinute: input.nowMinute }), {
+    return succeed(withReceipt(state, input, { ingredients, pendingCook: null, lastMinute: input.nowMinute }), {
       recipeId: r.id, refunded: { ...r.ingredients },
-      receipt: { receiptId: input.receiptId, type: 'cook-cancel-refund', itemKind: 'recipe', itemId: r.id, ingredients: { ...r.ingredients }, atMinute: input.nowMinute },
+      receipt: { receiptId: input.receiptId, ...receiptMeta(state, input), type: 'cook-cancel-refund', itemKind: 'recipe', itemId: r.id, ingredients: { ...r.ingredients }, atMinute: input.nowMinute },
     });
   }
 
   function completeCook(state, input) {
-    const g = guard(state, input, ['nowMinute', 'receiptId']); if (g) return g;
-    const rc = checkReceipt(state, input.receiptId); if (rc) return rc;
+    const g = guard(state, input, ['nowMinute', 'receiptId', 'ownerId', 'receiptSeq', 'expectedStockVersion']); if (g) return g;
+    const rc = checkReceipt(state, input); if (rc) return rc;
     const t = checkMinute(state, input.nowMinute); if (t) return t;
     if (!state.pendingCook) return fail(state, 'no-pending-cook');
     if (input.nowMinute < state.pendingCook.readyAtMinute) {
@@ -307,9 +373,9 @@
     const r = RECIPE_BY_ID.get(state.pendingCook.recipeId);
     if (state.servings[r.id] >= MAX_SERVINGS) return fail(state, 'servings-capacity-exceeded');
     const servings = { ...state.servings, [r.id]: state.servings[r.id] + 1 };
-    return succeed(withReceipt(state, input.receiptId, { servings, pendingCook: null, lastMinute: input.nowMinute }), {
+    return succeed(withReceipt(state, input, { servings, pendingCook: null, lastMinute: input.nowMinute }), {
       recipeId: r.id, servings: servings[r.id],
-      receipt: { receiptId: input.receiptId, type: 'cook-complete', itemKind: 'recipe', itemId: r.id, qty: 1, atMinute: input.nowMinute },
+      receipt: { receiptId: input.receiptId, ...receiptMeta(state, input), type: 'cook-complete', itemKind: 'recipe', itemId: r.id, qty: 1, atMinute: input.nowMinute },
     });
   }
 
@@ -318,18 +384,18 @@
     const mpRestored = cappedRestore(input.mp, input.maxMp, r.mpRestore);
     const servings = { ...state.servings, [r.id]: state.servings[r.id] - 1 };
     const activeBuff = { recipeId: r.id, startedAtMinute: input.nowMinute, expiresAtMinute: input.nowMinute + BUFF_MINUTES };
-    const next = withReceipt(state, input.receiptId, { servings, activeBuff, lastMinute: input.nowMinute });
+    const next = withReceipt(state, input, { servings, activeBuff, lastMinute: input.nowMinute });
     return succeed(next, {
       action: 'eat', recipeId: r.id, hpRestored, mpRestored,
       hp: input.hp + hpRestored, mp: input.mp + mpRestored,
       buff: { ...r.buff }, buffExpiresAtMinute: activeBuff.expiresAtMinute,
-      receipt: { receiptId: input.receiptId, type: 'consumption', itemKind: 'recipe', itemId: r.id, qty: 1, via, atMinute: input.nowMinute },
+      receipt: { receiptId: input.receiptId, ...receiptMeta(state, input), type: 'consumption', itemKind: 'recipe', itemId: r.id, qty: 1, via, atMinute: input.nowMinute },
     });
   }
 
   function eat(state, input) {
-    const g = guard(state, input, ['recipeId', 'nowMinute', 'hp', 'maxHp', 'mp', 'maxMp', 'receiptId']); if (g) return g;
-    const rc = checkReceipt(state, input.receiptId); if (rc) return rc;
+    const g = guard(state, input, ['recipeId', 'nowMinute', 'hp', 'maxHp', 'mp', 'maxMp', 'receiptId', 'ownerId', 'receiptSeq', 'expectedStockVersion']); if (g) return g;
+    const rc = checkReceipt(state, input); if (rc) return rc;
     const t = checkMinute(state, input.nowMinute); if (t) return t;
     const v = checkVitals(state, input); if (v) return v;
     const r = RECIPE_BY_ID.get(input.recipeId);
@@ -343,17 +409,17 @@
     const hpRestored = cappedRestore(input.hp, input.maxHp, p.hpRestore);
     const mpRestored = cappedRestore(input.mp, input.maxMp, p.mpRestore);
     const potions = { ...state.potions, [p.id]: state.potions[p.id] - 1 };
-    const next = withReceipt(state, input.receiptId, { potions, lastMinute: input.nowMinute });
+    const next = withReceipt(state, input, { potions, lastMinute: input.nowMinute });
     return succeed(next, {
       action: 'potion', potionId: p.id, hpRestored, mpRestored,
       hp: input.hp + hpRestored, mp: input.mp + mpRestored,
-      receipt: { receiptId: input.receiptId, type: 'consumption', itemKind: 'potion', itemId: p.id, qty: 1, via, atMinute: input.nowMinute },
+      receipt: { receiptId: input.receiptId, ...receiptMeta(state, input), type: 'consumption', itemKind: 'potion', itemId: p.id, qty: 1, via, atMinute: input.nowMinute },
     });
   }
 
   function usePotion(state, input) {
-    const g = guard(state, input, ['potionId', 'nowMinute', 'hp', 'maxHp', 'mp', 'maxMp', 'receiptId']); if (g) return g;
-    const rc = checkReceipt(state, input.receiptId); if (rc) return rc;
+    const g = guard(state, input, ['potionId', 'nowMinute', 'hp', 'maxHp', 'mp', 'maxMp', 'receiptId', 'ownerId', 'receiptSeq', 'expectedStockVersion']); if (g) return g;
+    const rc = checkReceipt(state, input); if (rc) return rc;
     const t = checkMinute(state, input.nowMinute); if (t) return t;
     const v = checkVitals(state, input); if (v) return v;
     const p = POTION_BY_ID.get(input.potionId);
@@ -370,8 +436,8 @@
   // autoEatEnabled=요리, autoPotionEnabled=HP 물약을 각각 따로 켜고 끈다.
   // 실제 소비가 있을 때만 receiptId를 기록하고, none이면 소모하지 않는다.
   function autoEatTick(state, input) {
-    const g = guard(state, input, ['nowMinute', 'hp', 'maxHp', 'mp', 'maxMp', 'receiptId']); if (g) return g;
-    const rc = checkReceipt(state, input.receiptId); if (rc) return rc;
+    const g = guard(state, input, ['nowMinute', 'hp', 'maxHp', 'mp', 'maxMp', 'receiptId', 'ownerId', 'receiptSeq', 'expectedStockVersion']); if (g) return g;
+    const rc = checkReceipt(state, input); if (rc) return rc;
     const t = checkMinute(state, input.nowMinute); if (t) return t;
     const v = checkVitals(state, input); if (v) return v;
     const none = (why, triggered) => succeed(clone(state, { lastMinute: input.nowMinute }), {
@@ -415,12 +481,39 @@
         remainingMinutes: Math.max(0, state.pendingCook.readyAtMinute - input.nowMinute) } : null,
       activeBuff: buff,
       servings: { ...state.servings }, potions: { ...state.potions },
+      ownerId: state.ownerId, stockVersion: state.stockVersion,
+      ledgerCheckpoint: state.ledgerCheckpoint ? { ...state.ledgerCheckpoint } : null,
       processedReceiptCount: state.processedReceipts.length,
     });
   }
 
   function hasProcessedReceipt(state, receiptId) {
-    return isValidState(state) && isReceiptId(receiptId) && state.processedReceipts.includes(receiptId);
+    return isValidState(state) && isReceiptId(receiptId)
+      && state.processedReceipts.some((e) => e.receiptId === receiptId);
+  }
+  // 호스트 체크포인트: 호스트 원장이 throughSeq 이하를 보관 완료한 경우에만
+  // 로컬 윈도우를 정리한다. 영수증은 삭제하지 않으며(호스트 보관) 워터마크
+  // 이하 재제시는 checkReceipt가 영원히 거부한다. stockVersion은 바꾸지 않는다.
+  function applyLedgerCheckpoint(state, input) {
+    const g = guard(state, input, ['ownerId', 'checkpointId', 'throughSeq']); if (g) return g;
+    if (!isReceiptId(input.ownerId)) return fail(state, 'missing-owner');
+    if (input.ownerId !== state.ownerId) return fail(state, 'owner-mismatch');
+    if (!isReceiptId(input.checkpointId) || !isInt(input.throughSeq) || input.throughSeq < 0) {
+      return fail(state, 'invalid-checkpoint');
+    }
+    const watermark = state.ledgerCheckpoint?.throughSeq ?? 0;
+    if (input.throughSeq < watermark) return fail(state, 'checkpoint-regression');
+    const maxSeq = state.processedReceipts.reduce((m, e) => Math.max(m, e.seq), watermark);
+    if (state.processedReceipts.length > 0 && input.throughSeq > maxSeq) {
+      return fail(state, 'checkpoint-beyond-ledger');
+    }
+    const kept = state.processedReceipts.filter((e) => e.seq > input.throughSeq);
+    const ledgerCheckpoint = { throughSeq: input.throughSeq, checkpointId: input.checkpointId };
+    return succeed(clone(state, { processedReceipts: kept, ledgerCheckpoint }), {
+      ownerId: state.ownerId, ledgerCheckpoint: { ...ledgerCheckpoint },
+      prunedCount: state.processedReceipts.length - kept.length,
+      remainingCount: kept.length, stockVersion: state.stockVersion,
+    });
   }
   function snapshot(state) {
     if (!isValidState(state)) return fail(null, 'invalid-state');
@@ -432,7 +525,7 @@
   }
 
   return deepFreeze({
-    MODULE_ID, VERSION, BLOCK_META,
+    MODULE_ID, VERSION, BLOCK_META, LEDGER_POLICY,
     COOK_MINUTES, BUFF_MINUTES, AUTO_EAT_HP_THRESHOLD_PERCENT, MAX_RECEIPTS,
     listRecipes: () => RECIPES,
     getRecipe: (id) => RECIPE_BY_ID.get(id) || null,
@@ -442,6 +535,6 @@
     isReceiptId, hasProcessedReceipt,
     createState, setAutoEat, setAutoPotion, addStock,
     startCook, cancelCook, completeCook,
-    eat, usePotion, autoEatTick, summary, snapshot, restore,
+    eat, usePotion, autoEatTick, summary, snapshot, restore, applyLedgerCheckpoint,
   });
 });

@@ -7,12 +7,23 @@
 // 발급하는 정본 보상 이벤트이며, claimId가 그 이벤트 ID다. 순수 모듈은 평문 객체의
 // 발급 진위를 암호학적으로 검증할 수 없으므로, 통합 시 클라이언트가 만든 영수증을
 // 그대로 신뢰해서는 안 되고 호스트/서버가 발급·보관해야 한다.
-// 일일 리셋은 이용 횟수(entries/clears/fieldBossClaims)만 초기화한다. claimedIds는
-// 정본 보상 이벤트 소비 원장으로 리셋 후에도 보존되어 같은 claimId 재지급을 막는다.
-// 따라서 호출자는 state(특히 claimedIds)를 버리지 말고 영속 보관해야 한다.
+// 일일 리셋은 이용 횟수(entries/clears/fieldBossClaims/pendingSessions)만 초기화한다.
+// ownerId는 state 생성 시 고정되며 리셋·체크포인트로 바뀌지 않는다.
+// 원장 정책(요리 모듈과 통일): 정본은 호스트 원장(host ledger)이고 모듈의
+// claimLedger는 최근 소비 윈도우(최대 512건)일 뿐이다. 영수증/claim 기록은
+// 삭제하지 않는다 — 호스트가 자기 원장에 보관 완료를 확인한 체크포인트
+// (applyLedgerCheckpoint, throughSeq 워터마크)를 제시할 때만 워터마크 이하의
+// 로컬 윈도우 항목을 정리한다. 워터마크 이하 seq의 영수증 재제시는 영원히
+// 거부되므로 정리 후에도 재지급이 불가능하고, 호스트가 새 seq를 발급하는
+// 신규 보상은 캡에 막히지 않는다. 호스트는 같은 claimId/receiptId를 새 seq로
+// 재발급해서는 안 되며, 체크포인트는 그 이하 seq가 전부 소비·보관된 뒤에만
+// 전진시킨다. receiptId와 claimId는 같은 apply에서 동시 소비된다.
+// 세션: 던전 입장이 sessionId를 pendingSessions에 고정하고 클리어 영수증의
+// sessionId가 그 세션과 일치해야 하며, 필드보스는 영수증 sessionId와 청구
+// sessionId가 일치해야 한다.
 
 export const MODULE_ID = 'sub_dungeons_and_field_bosses_v1';
-export const VERSION = '2.0.0'; // 보상 API에 영수증·owner 필수화(호출 규격 변경)
+export const VERSION = '3.0.0'; // owner 고정·세션·호스트 원장 체크포인트 계약(호출 규격 변경)
 
 export const VERIFICATION_LEVELS = Object.freeze({
   data: 'module-qa-only',
@@ -29,15 +40,26 @@ export const LIMITS = Object.freeze({
   maxSilver: 5000, maxXp: 20000, minLevel: 1, maxLevel: 60,
   maxDailyEntryLimit: 5, maxPartySize: 6, maxStagesPerDungeon: 6,
   maxEnemyCountPerStage: 40, maxRespawnMinutes: 1440, maxEnrageSeconds: 3600,
-  maxClaimedIds: 512, maxNowMs: 4102444800000, // 2100-01-01T00:00:00Z
+  maxClaimedIds: 512, // 로컬 소비 윈도우 캡(정본은 호스트 원장, 체크포인트로 정리)
+  maxNowMs: 4102444800000, // 2100-01-01T00:00:00Z
+});
+
+// 요리 모듈과 통일한 원장 정책: 정본=호스트 원장, 로컬은 윈도우, 삭제 금지.
+export const LEDGER_POLICY = Object.freeze({
+  canonicalStore: 'host-ledger',
+  localWindowCap: LIMITS.maxClaimedIds,
+  pruneOnlyAfterHostCheckpoint: true,
+  receiptDeletionForbidden: true,
+  watermarkRejectsReplay: true,
+  hostMustNotReissueConsumedIds: true,
 });
 
 // 확정 명단(닷 보완): 순서 포함 정확히 일치해야 카탈로그가 유효하다.
 export const CONFIRMED_ROSTER = Object.freeze({
   dungeonIds: Object.freeze(['hidden_vein_cave', 'forgotten_underground_cemetery']),
   dungeonNamesKo: Object.freeze(['숨겨진 광맥 굴', '잊혀진 지하 묘지']),
-  fieldBossIds: Object.freeze(['ash_fang', 'swamp_goblin_giant', 'swamp_black_knight', 'ash_commander']),
-  fieldBossNamesKo: Object.freeze(['잿빛 송곳니', '늪 고블린 거인', '늪의 흑기사', '잿빛 사령관']),
+  fieldBossIds: Object.freeze(['ash_fang', 'red_pickaxe_giant', 'swamp_black_knight', 'ash_commander']),
+  fieldBossNamesKo: Object.freeze(['잿빛 송곳니', '붉은 곡괭이 거인', '늪의 흑기사', '잿빛 사령관']),
 });
 
 const ID_RE = /^[a-z][a-z0-9_]{2,63}$/;
@@ -94,7 +116,7 @@ export const FIELD_BOSSES = Object.freeze([
     ],
   },
   {
-    id: 'swamp_goblin_giant', nameKo: '늪 고블린 거인', zone: 'swamp', level: 28,
+    id: 'red_pickaxe_giant', nameKo: '붉은 곡괭이 거인', zone: 'swamp', level: 28,
     hp: 96000, atk: 1420, def: 500, respawnMinutes: 180, enrageSeconds: 600,
     phasePcts: [70, 40, 15], dailyRewardCap: 1,
     rewardTiers: [
@@ -309,16 +331,18 @@ export function listFieldBosses() { return FIELD_BOSSES; }
 
 // --- 일일 리셋 시간 계산 (순수: nowMs 주입) ---
 function resolveResetOpts(opts) {
-  if (opts === undefined) return { ...DAILY_RESET };
+  if (opts === undefined) return { ...DAILY_RESET, ownerId: undefined, sessionId: undefined };
   let o;
   try { o = snapshot(opts); } catch { return null; }
   if (o === null || typeof o !== 'object' || Array.isArray(o)) return null;
-  if (!Object.keys(o).every((k) => k === 'tzOffsetMinutes' || k === 'resetHour')) return null;
+  if (!Object.keys(o).every((k) => ['tzOffsetMinutes', 'resetHour', 'ownerId', 'sessionId'].includes(k))) return null;
+  if (o.ownerId !== undefined && (typeof o.ownerId !== 'string' || !CLAIM_ID_RE.test(o.ownerId))) return null;
+  if (o.sessionId !== undefined && (typeof o.sessionId !== 'string' || !CLAIM_ID_RE.test(o.sessionId))) return null;
   const tzOffsetMinutes = o.tzOffsetMinutes ?? DAILY_RESET.tzOffsetMinutes;
   const resetHour = o.resetHour ?? DAILY_RESET.resetHour;
   if (!inRange(tzOffsetMinutes, -720, 840)) return null;
   if (!inRange(resetHour, 0, 23)) return null;
-  return { tzOffsetMinutes, resetHour };
+  return { tzOffsetMinutes, resetHour, ownerId: o.ownerId, sessionId: o.sessionId };
 }
 
 const validNowMs = (v) => isInt(v) && v >= 0 && v <= LIMITS.maxNowMs;
@@ -352,25 +376,37 @@ export function msUntilDailyReset(nowMs, opts) {
 }
 
 // --- 일일 상태 ---
-// state = { dayKey, entries:{dungeonId:n}, clears:{dungeonId:n},
-//           fieldBossClaims:{bossId:n}, claimedIds:[claimId] }
-// claimedIds는 정본 보상 이벤트 소비 원장이다. 일일 리셋은 이용 횟수
-// (entries/clears/fieldBossClaims)만 초기화하고 claimedIds는 보존한다.
-// 같은 claimId는 리셋 후에도 다시 지급되지 않는다. claimId에 날짜를 넣을 필요는 없으며,
-// 오히려 정본 이벤트 ID를 날짜별로 바꿔 재발급하면 중복 소비 방지가 무력해진다.
-export function createDailyState(dayKey) {
+// state = { dayKey, ownerId, entries, clears, fieldBossClaims,
+//           pendingSessions:{dungeonId:[sessionId]},
+//           claimLedger:[{claimId, receiptId, seq}],
+//           ledgerCheckpoint:{throughSeq, checkpointId}|null }
+// ownerId는 생성 시 고정된다. claimLedger는 호스트 원장의 로컬 소비 윈도우이며
+// 일일 리셋 후에도 보존된다. 체크포인트 워터마크 이하 항목만 로컬에서 정리할
+// 수 있고(호스트 원장 보관 확인 후), 그 이하 seq 재제시는 워터마크가 막는다.
+export function createDailyState(dayKey, ownerId) {
   if (typeof dayKey !== 'string' || !DAY_KEY_RE.test(dayKey)) return null;
-  return { dayKey, entries: {}, clears: {}, fieldBossClaims: {}, claimedIds: [] };
+  if (typeof ownerId !== 'string' || !CLAIM_ID_RE.test(ownerId)) return null;
+  return {
+    dayKey, ownerId, entries: {}, clears: {}, fieldBossClaims: {},
+    pendingSessions: {}, claimLedger: [], ledgerCheckpoint: null,
+  };
 }
+
+const validCheckpoint = (c) => c === null || (c !== null && typeof c === 'object' && !Array.isArray(c)
+  && exactKeys(c, ['throughSeq', 'checkpointId'])
+  && isInt(c.throughSeq) && c.throughSeq >= 0
+  && typeof c.checkpointId === 'string' && CLAIM_ID_RE.test(c.checkpointId));
 
 function validateStateShape(s) {
   if (s === null || typeof s !== 'object' || Array.isArray(s)
-    || !exactKeys(s, ['dayKey', 'entries', 'clears', 'fieldBossClaims', 'claimedIds'])) return false;
+    || !exactKeys(s, ['dayKey', 'ownerId', 'entries', 'clears', 'fieldBossClaims',
+      'pendingSessions', 'claimLedger', 'ledgerCheckpoint'])) return false;
   if (typeof s.dayKey !== 'string' || !DAY_KEY_RE.test(s.dayKey)) return false;
+  if (typeof s.ownerId !== 'string' || !CLAIM_ID_RE.test(s.ownerId)) return false;
   const [y, m, d] = s.dayKey.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d));
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return false;
-  for (const field of ['entries', 'clears', 'fieldBossClaims']) {
+  for (const field of ['entries', 'clears', 'fieldBossClaims', 'pendingSessions']) {
     const v = s[field];
     if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
   }
@@ -387,34 +423,63 @@ function validateStateShape(s) {
     const fb = FIELD_BOSS_BY_ID.get(id);
     if (!fb || !inRange(n, 0, fb.dailyRewardCap)) return false;
   }
-  if (!Array.isArray(s.claimedIds) || s.claimedIds.length > LIMITS.maxClaimedIds) return false;
-  const seen = new Set();
-  for (const id of s.claimedIds) {
-    if (typeof id !== 'string' || !CLAIM_ID_RE.test(id) || seen.has(id)) return false;
-    seen.add(id);
+  // pending 세션 수 = 입장-클리어 (세션은 입장에서 고정, 클리어에서 소비)
+  for (const dg of DUNGEONS) {
+    const pending = s.pendingSessions[dg.id];
+    const expected = (s.entries[dg.id] ?? 0) - (s.clears[dg.id] ?? 0);
+    if (pending === undefined) { if (expected !== 0) return false; continue; }
+    if (!Array.isArray(pending) || pending.length !== expected) return false;
+    if (!pending.every((x) => typeof x === 'string' && CLAIM_ID_RE.test(x))) return false;
+    // 같은 호스트 세션으로 복수 입장 가능(항목 수=미소비 입장 수)
+  }
+  if (!Object.keys(s.pendingSessions).every((id) => DUNGEON_BY_ID.has(id))) return false;
+  if (!validCheckpoint(s.ledgerCheckpoint)) return false;
+  const watermark = s.ledgerCheckpoint?.throughSeq ?? 0;
+  if (!Array.isArray(s.claimLedger) || s.claimLedger.length > LIMITS.maxClaimedIds) return false;
+  const seenClaim = new Set(); const seenReceipt = new Set(); const seenSeq = new Set();
+  for (const e of s.claimLedger) {
+    if (e === null || typeof e !== 'object' || Array.isArray(e)
+      || !exactKeys(e, ['claimId', 'receiptId', 'seq'])) return false;
+    if (typeof e.claimId !== 'string' || !CLAIM_ID_RE.test(e.claimId)
+      || typeof e.receiptId !== 'string' || !CLAIM_ID_RE.test(e.receiptId)
+      || !isInt(e.seq) || e.seq <= watermark) return false;
+    if (seenClaim.has(e.claimId) || seenReceipt.has(e.receiptId) || seenSeq.has(e.seq)) return false;
+    seenClaim.add(e.claimId); seenReceipt.add(e.receiptId); seenSeq.add(e.seq);
   }
   return true;
 }
 
 // 유효한 상태를 오늘 기준으로 정규화. 지난 날짜면 리셋된 새 상태, 미래 날짜면 null(fail-closed).
+// state가 없으면 opts.ownerId로 owner를 고정해 새로 만든다(owner 없으면 null).
 function normalizeState(state, nowMs, opts) {
   const today = dailyKey(nowMs, opts);
-  if (today === null) return null;
+  const o = resolveResetOpts(opts);
+  if (today === null || !o) return null;
   if (state === null || state === undefined) {
-    return { state: createDailyState(today), dayKey: today, wasReset: true };
+    const created = createDailyState(today, o.ownerId);
+    return created ? { state: created, dayKey: today, wasReset: true } : null;
   }
   let s;
   try { s = snapshot(state); } catch { return null; }
   if (!validateStateShape(s)) return null;
   if (s.dayKey > today) return null;
   if (s.dayKey < today) {
-    // 리셋은 이용 횟수만: 정본 보상 이벤트 원장(claimedIds)은 그대로 이월한다.
-    return {
-      state: { ...createDailyState(today), claimedIds: [...s.claimedIds] },
-      dayKey: today, wasReset: true,
-    };
+    // 리셋은 이용 횟수만: owner·소비 윈도우·체크포인트는 그대로 이월한다.
+    const next = createDailyState(today, s.ownerId);
+    next.claimLedger = s.claimLedger.map((e) => ({ ...e }));
+    next.ledgerCheckpoint = s.ledgerCheckpoint ? { ...s.ledgerCheckpoint } : null;
+    return { state: next, dayKey: today, wasReset: true };
   }
   return { state: s, dayKey: today, wasReset: false };
+}
+
+// owner/세션 바인딩 검사: opts.ownerId는 고정 owner와, opts.sessionId는 필수.
+function checkBinding(norm, opts) {
+  const o = resolveResetOpts(opts);
+  if (!o || o.ownerId === undefined) return 'missing-owner';
+  if (o.ownerId !== norm.state.ownerId) return 'owner-mismatch';
+  if (o.sessionId === undefined) return 'missing-session';
+  return null;
 }
 
 const fail = (reason, extra = {}) => ({ ok: false, reason, ...extra });
@@ -425,10 +490,14 @@ export function planDungeonEntry(state, dungeonId, nowMs, opts) {
   if (!dg) return fail('unknown-dungeon');
   const norm = normalizeState(state, nowMs, opts);
   if (!norm) return fail('invalid-state-or-time');
+  const bind = checkBinding(norm, opts);
+  if (bind) return fail(bind, { dungeonId, dayKey: norm.dayKey });
+  const o = resolveResetOpts(opts);
   const usedToday = norm.state.entries[dungeonId] ?? 0;
   const remainingToday = dg.dailyEntryLimit - usedToday;
   const base = {
     dungeonId, dayKey: norm.dayKey, wasReset: norm.wasReset,
+    ownerId: norm.state.ownerId, sessionId: o.sessionId,
     usedToday, remainingToday, dailyEntryLimit: dg.dailyEntryLimit,
     resetsAtMs: nextDailyResetMs(nowMs, opts),
   };
@@ -442,6 +511,7 @@ export function applyDungeonEntry(state, dungeonId, nowMs, opts) {
   const norm = normalizeState(state, nowMs, opts);
   const next = norm.state;
   next.entries[dungeonId] = (next.entries[dungeonId] ?? 0) + 1;
+  next.pendingSessions[dungeonId] = [...(next.pendingSessions[dungeonId] ?? []), plan.sessionId];
   return {
     ...plan, state: next,
     usedToday: next.entries[dungeonId],
@@ -450,7 +520,8 @@ export function applyDungeonEntry(state, dungeonId, nowMs, opts) {
 }
 
 // --- 완료 영수증 검증 ---
-// receipt = { receiptId, claimId, ownerId, kind, targetId, completedAtMs }
+// receipt = { receiptId, claimId, ownerId, sessionId, ledgerSeq, kind, targetId, completedAtMs }
+// ledgerSeq는 호스트 원장이 owner별로 단조 발급하는 순번이다.
 // 필드 보스 영수증은 contributionPct를 추가로 포함한다(기여도는 호출자 신고가 아니라
 // 영수증에 기록된 값을 쓴다). kind: 'dungeon_clear' | 'field_boss_defeat'.
 // ownerId(청구자)는 영수증 ownerId와 정확히 일치해야 한다.
@@ -470,11 +541,13 @@ function validateReceipt(receipt, { kind, targetId, claimId, ownerId, nowMs }) {
     return { ok: false, reason: 'missing-owner' };
   }
   const keys = kind === 'field_boss_defeat'
-    ? ['receiptId', 'claimId', 'ownerId', 'kind', 'targetId', 'completedAtMs', 'contributionPct']
-    : ['receiptId', 'claimId', 'ownerId', 'kind', 'targetId', 'completedAtMs'];
+    ? ['receiptId', 'claimId', 'ownerId', 'sessionId', 'ledgerSeq', 'kind', 'targetId', 'completedAtMs', 'contributionPct']
+    : ['receiptId', 'claimId', 'ownerId', 'sessionId', 'ledgerSeq', 'kind', 'targetId', 'completedAtMs'];
   if (!exactKeys(r, keys)) return { ok: false, reason: 'invalid-completion-receipt' };
   if (typeof r.receiptId !== 'string' || !CLAIM_ID_RE.test(r.receiptId)
     || typeof r.claimId !== 'string' || !CLAIM_ID_RE.test(r.claimId)
+    || typeof r.sessionId !== 'string' || !CLAIM_ID_RE.test(r.sessionId)
+    || !isInt(r.ledgerSeq) || r.ledgerSeq < 1
     || typeof r.ownerId !== 'string' || !CLAIM_ID_RE.test(r.ownerId)) {
     return { ok: false, reason: 'invalid-completion-receipt' };
   }
@@ -495,6 +568,53 @@ function validateReceipt(receipt, { kind, targetId, claimId, ownerId, nowMs }) {
 
 const NO_REWARD = Object.freeze({ silver: 0, xp: 0 });
 
+// receipt+claim 동시소비 사전검사: 어느 한쪽이라도 이미 소비됐거나
+// 체크포인트 워터마크 이하 seq면 거부한다(정리 후 재제시 포함).
+function checkLedgerConsumption(state, receipt) {
+  if (state.claimLedger.some((e) => e.claimId === receipt.claimId)) return 'duplicate-claim';
+  if (state.claimLedger.some((e) => e.receiptId === receipt.receiptId)) return 'duplicate-receipt';
+  if (receipt.ledgerSeq <= (state.ledgerCheckpoint?.throughSeq ?? 0)) return 'already-checkpointed';
+  if (state.claimLedger.some((e) => e.seq === receipt.ledgerSeq)) return 'duplicate-ledger-seq';
+  return null;
+}
+const ledgerFull = (state) => state.claimLedger.length >= LIMITS.maxClaimedIds;
+const consumeLedger = (state, receipt) => {
+  state.claimLedger.push({ claimId: receipt.claimId, receiptId: receipt.receiptId, seq: receipt.ledgerSeq });
+};
+
+// 호스트 체크포인트: 호스트 원장이 throughSeq 이하를 보관 완료했음을 확인한
+// 경우에만 로컬 윈도우를 정리한다. 영수증 자체는 삭제하지 않으며(호스트 보관),
+// 워터마크 이하 재제시는 checkLedgerConsumption이 영원히 거부한다.
+export function applyLedgerCheckpoint(state, checkpoint, nowMs, opts) {
+  const norm = normalizeState(state, nowMs, opts);
+  if (!norm) return fail('invalid-state-or-time', { state: null });
+  let c;
+  try { c = snapshot(checkpoint); } catch { return fail('invalid-checkpoint', { state: null }); }
+  if (c === null || typeof c !== 'object' || Array.isArray(c)
+    || !exactKeys(c, ['checkpointId', 'ownerId', 'throughSeq'])
+    || typeof c.checkpointId !== 'string' || !CLAIM_ID_RE.test(c.checkpointId)
+    || !isInt(c.throughSeq) || c.throughSeq < 0) {
+    return fail('invalid-checkpoint', { state: null });
+  }
+  if (c.ownerId !== norm.state.ownerId) return fail('owner-mismatch', { state: null });
+  const watermark = norm.state.ledgerCheckpoint?.throughSeq ?? 0;
+  if (c.throughSeq < watermark) return fail('checkpoint-regression', { state: null });
+  const maxSeq = norm.state.claimLedger.reduce((m, e) => Math.max(m, e.seq), watermark);
+  if (norm.state.claimLedger.length > 0 && c.throughSeq > maxSeq) {
+    return fail('checkpoint-beyond-ledger', { state: null });
+  }
+  const next = norm.state;
+  const before = next.claimLedger.length;
+  next.claimLedger = next.claimLedger.filter((e) => e.seq > c.throughSeq);
+  next.ledgerCheckpoint = { throughSeq: c.throughSeq, checkpointId: c.checkpointId };
+  return {
+    ok: true, reason: 'ok', state: next, ownerId: next.ownerId,
+    ledgerCheckpoint: { ...next.ledgerCheckpoint },
+    prunedCount: before - next.claimLedger.length,
+    remainingCount: next.claimLedger.length,
+  };
+}
+
 export function planDungeonClear(state, dungeonId, claimId, receipt, ownerId, nowMs, opts) {
   const dg = getDungeon(dungeonId);
   if (!dg) return fail('unknown-dungeon');
@@ -506,25 +626,37 @@ export function planDungeonClear(state, dungeonId, claimId, receipt, ownerId, no
     ownerId: (typeof ownerId === 'string' && CLAIM_ID_RE.test(ownerId)) ? ownerId : null,
     dayKey: norm.dayKey, wasReset: norm.wasReset,
   };
+  const bind = checkBinding(norm, opts);
+  if (bind) return fail(bind, { ...base, reward: { ...NO_REWARD } });
   const v = validateReceipt(receipt, {
     kind: 'dungeon_clear', targetId: dungeonId, claimId, ownerId, nowMs,
   });
   if (!v.ok) return fail(v.reason, { ...base, reward: { ...NO_REWARD } });
-  const withReceipt = { ...base, receiptId: v.receipt.receiptId };
-  // 정본 보상 이벤트 중복 소비 금지: 리셋 후에도 claimedIds에 남아 있으면 재지급하지 않는다.
-  if (norm.state.claimedIds.includes(claimId)) {
-    return fail('duplicate-claim', { ...withReceipt, reward: { ...NO_REWARD } });
+  const o = resolveResetOpts(opts);
+  const withReceipt = {
+    ...base, receiptId: v.receipt.receiptId, sessionId: v.receipt.sessionId, ledgerSeq: v.receipt.ledgerSeq,
+  };
+  if (ownerId !== norm.state.ownerId) {
+    return fail('owner-mismatch', { ...withReceipt, reward: { ...NO_REWARD } });
   }
-  // 미소비 영수증이라도 지난 게임 날짜의 완료를 오늘 이용 횟수에 얹어 청구할 수 없다
-  // (영수증 비축으로 일일 제한 우회 방지). 같은 claimId 재청구는 위에서 duplicate로 거부된다.
-  if (dailyKey(v.receipt.completedAtMs, opts) !== norm.dayKey) {
-    return fail('receipt-not-current-day', { ...withReceipt, reward: { ...NO_REWARD } });
-  }
+  const consumed = checkLedgerConsumption(norm.state, v.receipt);
+  if (consumed) return fail(consumed, { ...withReceipt, reward: { ...NO_REWARD } });
   const entries = norm.state.entries[dungeonId] ?? 0;
   const clears = norm.state.clears[dungeonId] ?? 0;
   if (entries <= clears) return fail('no-pending-entry', withReceipt);
-  if (norm.state.claimedIds.length >= LIMITS.maxClaimedIds) {
-    return fail('claim-ledger-full', { ...withReceipt, reward: { ...NO_REWARD } });
+  // 세션 고정: 입장 세션과 영수증/청구 세션이 모두 일치해야 한다.
+  if (v.receipt.sessionId !== o.sessionId
+    || !(norm.state.pendingSessions[dungeonId] ?? []).includes(v.receipt.sessionId)) {
+    return fail('session-mismatch', { ...withReceipt, reward: { ...NO_REWARD } });
+  }
+  // 미소비 영수증이라도 지난 게임 날짜의 완료를 오늘 이용 횟수에 얹어 청구할 수 없다
+  if (dailyKey(v.receipt.completedAtMs, opts) !== norm.dayKey) {
+    return fail('receipt-not-current-day', { ...withReceipt, reward: { ...NO_REWARD } });
+  }
+  if (ledgerFull(norm.state)) {
+    return fail('claim-ledger-full', {
+      ...withReceipt, reward: { ...NO_REWARD }, requiresCheckpoint: true, localWindowCap: LIMITS.maxClaimedIds,
+    });
   }
   const firstClearToday = clears === 0;
   const reward = {
@@ -540,7 +672,11 @@ export function applyDungeonClear(state, dungeonId, claimId, receipt, ownerId, n
   const norm = normalizeState(state, nowMs, opts);
   const next = norm.state;
   next.clears[dungeonId] = (next.clears[dungeonId] ?? 0) + 1;
-  next.claimedIds.push(claimId);
+  const pending = [...(next.pendingSessions[dungeonId] ?? [])];
+  pending.splice(pending.indexOf(plan.sessionId), 1);
+  next.pendingSessions[dungeonId] = pending;
+  if (next.pendingSessions[dungeonId].length === 0) delete next.pendingSessions[dungeonId];
+  consumeLedger(next, { claimId, receiptId: plan.receiptId, ledgerSeq: plan.ledgerSeq });
   return { ...plan, state: next };
 }
 
@@ -573,14 +709,23 @@ export function planFieldBossReward(state, bossId, claimId, receipt, ownerId, no
     ownerId: (typeof ownerId === 'string' && CLAIM_ID_RE.test(ownerId)) ? ownerId : null,
     dayKey: norm.dayKey, wasReset: norm.wasReset,
   };
+  const bind = checkBinding(norm, opts);
+  if (bind) return fail(bind, { ...base, reward: { ...NO_REWARD } });
   const v = validateReceipt(receipt, {
     kind: 'field_boss_defeat', targetId: bossId, claimId, ownerId, nowMs,
   });
   if (!v.ok) return fail(v.reason, { ...base, reward: { ...NO_REWARD } });
-  const withReceipt = { ...base, receiptId: v.receipt.receiptId };
-  // 정본 보상 이벤트 중복 소비 금지: 일일 보상 캡이 리셋돼도 같은 claimId는 재지급하지 않는다.
-  if (norm.state.claimedIds.includes(claimId)) {
-    return fail('duplicate-claim', { ...withReceipt, reward: { ...NO_REWARD } });
+  const o = resolveResetOpts(opts);
+  const withReceipt = {
+    ...base, receiptId: v.receipt.receiptId, sessionId: v.receipt.sessionId, ledgerSeq: v.receipt.ledgerSeq,
+  };
+  if (ownerId !== norm.state.ownerId) {
+    return fail('owner-mismatch', { ...withReceipt, reward: { ...NO_REWARD } });
+  }
+  const consumed = checkLedgerConsumption(norm.state, v.receipt);
+  if (consumed) return fail(consumed, { ...withReceipt, reward: { ...NO_REWARD } });
+  if (v.receipt.sessionId !== o.sessionId) {
+    return fail('session-mismatch', { ...withReceipt, reward: { ...NO_REWARD } });
   }
   if (dailyKey(v.receipt.completedAtMs, opts) !== norm.dayKey) {
     return fail('receipt-not-current-day', { ...withReceipt, reward: { ...NO_REWARD } });
@@ -592,8 +737,10 @@ export function planFieldBossReward(state, bossId, claimId, receipt, ownerId, no
   const contributionPct = v.receipt.contributionPct;
   const tier = fb.rewardTiers.find((t) => contributionPct >= t.minContributionPct) ?? null;
   if (!tier) return fail('contribution-too-low', { ...withReceipt, reward: { ...NO_REWARD } });
-  if (norm.state.claimedIds.length >= LIMITS.maxClaimedIds) {
-    return fail('claim-ledger-full', { ...withReceipt, reward: { ...NO_REWARD } });
+  if (ledgerFull(norm.state)) {
+    return fail('claim-ledger-full', {
+      ...withReceipt, reward: { ...NO_REWARD }, requiresCheckpoint: true, localWindowCap: LIMITS.maxClaimedIds,
+    });
   }
   return {
     ok: true, reason: 'ok', ...withReceipt,
@@ -610,6 +757,6 @@ export function applyFieldBossClaim(state, bossId, claimId, receipt, ownerId, no
   const norm = normalizeState(state, nowMs, opts);
   const next = norm.state;
   next.fieldBossClaims[bossId] = (next.fieldBossClaims[bossId] ?? 0) + 1;
-  next.claimedIds.push(claimId);
+  consumeLedger(next, { claimId, receiptId: plan.receiptId, ledgerSeq: plan.ledgerSeq });
   return { ...plan, state: next, claimedToday: next.fieldBossClaims[bossId] };
 }
