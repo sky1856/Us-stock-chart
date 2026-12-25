@@ -9,6 +9,9 @@ import {
   validateRarityAura, auraTagFor, listUniqueItems, getUniqueItem,
   validateItemDefinition, createUniqueInstance,
   validateUniqueLoadout, summarizeUniqueLoadout,
+  SHARED_SCHEMA, mapRarityTo749, mapRarityFrom749,
+  convertStatsTo749, convertStatsFrom749,
+  validateAcquisitionUids, toSharedItemInstance, validateSharedItemInstance,
 } from '../modules/unique_items_8pack_v1.js';
 
 const OWNER = 'hero_1';
@@ -194,4 +197,83 @@ test('purity: no randomness/clock/browser/IO tokens, no imports', () => {
   ]) {
     assert.equal(pattern.test(source), false, `matches forbidden ${pattern}`);
   }
+});
+
+test('shared schema: #751 six tiers vs #749 four tiers, no coercion', () => {
+  assert.ok(Object.isFrozen(SHARED_SCHEMA));
+  assert.deepEqual(
+    ['common', 'advanced', 'rare', 'legendary'].map((r) => mapRarityTo749(r).rarity749),
+    ['common', 'fine', 'rare', 'legendary']);
+  // Counterexample: unique/heirloom must not collapse into legendary.
+  for (const rarityId of ['unique', 'heirloom']) {
+    const mapped = mapRarityTo749(rarityId);
+    assert.equal(mapped.ok, true);
+    assert.equal(mapped.rarity749, null);
+    assert.equal(mapped.requiresHostExtension, true);
+  }
+  assert.equal(mapRarityTo749('heirloom').isHeirloom, true);
+  assert.equal(mapRarityTo749('unique').isHeirloom, false);
+  assert.equal(mapRarityFrom749('fine').rarityId, 'advanced');
+  for (const bad of ['magic', 'epic', 'unique', 'constructor', null]) {
+    assert.equal(mapRarityFrom749(bad).ok, false, String(bad));
+  }
+  assert.equal(mapRarityTo749('fine').ok, false, '#749 name is not canonical here');
+});
+
+test('shared schema: stat units convert exactly or fail closed', () => {
+  const ring = getUniqueItem('ash_fang_ring');
+  const converted = convertStatsTo749(ring.baseStats);
+  assert.deepEqual(converted.stats, {
+    attack: 4, defense: 0, hp: 20, mp: 0, critBp: 800, speed: 0,
+  });
+  assert.deepEqual(convertStatsFrom749(converted.stats).baseStats, ring.baseStats);
+  const boots = convertStatsTo749(getUniqueItem('wind_tearing_boots').baseStats);
+  assert.equal(boots.stats.speed, 12, '1 speed point = 1 moveSpeedPct, no rescaling');
+  // Counterexamples: lossy critBp, #749-only stat, float, missing key.
+  assert.equal(convertStatsFrom749({ ...converted.stats, critBp: 850 }).error.code,
+    'LOSSY_CONVERSION');
+  assert.equal(convertStatsFrom749({ ...converted.stats, strength: 3 }).ok, false);
+  assert.equal(convertStatsTo749({ ...ring.baseStats, attack: 1.5 }).ok, false);
+  assert.equal(convertStatsTo749({ attack: 1 }).ok, false);
+  assert.equal(convertStatsFrom749({ ...converted.stats, critBp: -100 }).ok, false);
+});
+
+test('shared schema: slots and acquisition UID contract', () => {
+  assert.deepEqual(SHARED_SCHEMA.slotTo749.ring, ['ring1', 'ring2']);
+  assert.deepEqual(SHARED_SCHEMA.slots749Only,
+    ['armor', 'gloves', 'offhand', 'potion_hp', 'potion_mp']);
+  const ring = make('ash_fang_ring').instance;
+  // Ring needs an explicit ring1/ring2 choice; wrong slot fails closed.
+  assert.equal(toSharedItemInstance(ring).error.code, 'SLOT_AMBIGUOUS');
+  assert.equal(toSharedItemInstance(ring, 'amulet').error.code, 'SLOT_MISMATCH');
+  const shared = toSharedItemInstance(ring, 'ring2');
+  assert.equal(shared.ok, true);
+  assert.equal(shared.item.id, ring.instanceId, 'acquisition UID becomes shared item id');
+  assert.equal(shared.item.catalogId, 'ash_fang_ring');
+  assert.equal(shared.item.slot, 'ring');
+  assert.equal(shared.item.equippedSlot, 'ring2');
+  assert.equal(shared.item.rarity, 'unique');
+  assert.equal(shared.item.rarity749, null);
+  assert.equal(shared.item.requiresHostExtension, true);
+  assert.equal(validateSharedItemInstance(shared.item).ok, true);
+  // Counterexamples: rarity coerced to legendary, tampered stats, extra key.
+  assert.equal(validateSharedItemInstance(
+    { ...shared.item, rarity: 'legendary', rarity749: 'legendary' }).error.code,
+  'RARITY_COERCION');
+  assert.equal(validateSharedItemInstance(
+    { ...shared.item, stats: { ...shared.item.stats, critBp: 900 } }).error.code,
+  'STAT_MISMATCH');
+  assert.equal(validateSharedItemInstance({ ...shared.item, extra: 1 }).ok, false);
+  // UID counterexamples: reuse, catalog-id collision, malformed.
+  assert.equal(validateAcquisitionUids(['uid_1', 'uid_2']).ok, true);
+  assert.equal(validateAcquisitionUids(['uid_1', 'uid_1']).error.code, 'DUPLICATE_UID');
+  assert.equal(validateAcquisitionUids(['ash_fang_ring']).error.code, 'INVALID_UID');
+  assert.equal(validateAcquisitionUids(['Bad UID!']).ok, false);
+  assert.equal(toSharedItemInstance(
+    make('ash_fang_ring', { instanceId: 'ash_fang_ring' }).instance, 'ring1').error.code,
+  'INVALID_UID');
+  // Non-ring slot resolves without an explicit equippedSlot.
+  const belt = toSharedItemInstance(make('giant_ore_belt').instance);
+  assert.equal(belt.item.equippedSlot, 'belt');
+  assert.equal(validateSharedItemInstance(belt.item).ok, true);
 });

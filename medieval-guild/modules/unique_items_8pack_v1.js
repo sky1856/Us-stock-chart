@@ -447,3 +447,261 @@ export function summarizeUniqueLoadout(instances) {
     ownerId: check.ownerId, count: check.count, totals, effects,
   });
 }
+
+// ---------------------------------------------------------------------------
+// Shared schema reconciliation with the #749 four-tier modules
+// (item_affix_generator_v1 / equipped_state_11plus2_v1 /
+// craft_forge_recipes_v1). This module (#751) is canonical for rarity:
+// six tiers common/advanced/rare/legendary/unique/heirloom. #749 knows
+// only common/fine/rare/legendary, so:
+// - advanced <-> fine is the one renamed tier (same tier 2, affixSlots 1).
+// - unique/heirloom have NO #749 equivalent. They must never be coerced
+//   down to legendary (that would invent an aura and drop the unique
+//   effect); the host must extend the #749 rarity set, or keep uniques
+//   outside the affix/forge path. Heirloom additionally maps to the
+//   isHeirloom flag #749 equipped_state already carries.
+// Stat units: attack/defense/hp/mp are flat integers in both schemas.
+// critChancePct (integer percent, here) <-> critBp (basis points, #749):
+// 1 percent = 100bp, exact both ways; a critBp not divisible by 100 is
+// rejected instead of rounded. moveSpeedPct (integer percent, here)
+// <-> speed (flat points, #749): 1 speed point = 1 percent point by
+// contract, no rescaling; unique boots at 12 therefore stay stronger
+// than a #749 swift affix (1..3) until the host rebalances explicitly.
+// #749-only stats (strength/dexterity/intelligence/vitality) are not
+// silently dropped: reverse conversion rejects them.
+// Slots: weapon/helm/cloak/belt/boots/amulet are identical. The item
+// slot 'ring' here stays 'ring' in the shared item (as #749 accepts)
+// and equips into exactly one of ring1/ring2. armor/gloves/offhand and
+// potion_hp/potion_mp are #749-only; no unique uses them.
+// Acquisition UID: instanceId here is the per-acquisition UID and maps
+// to the shared item 'id' field #749 uses (same id pattern). It is
+// host-generated at acquisition, persisted with the save, never reused
+// (even after dismantle/sell), and distinct from the catalog itemId;
+// a UID equal to any catalog id is rejected so the two namespaces can
+// never be confused. Uniqueness is enforced across a loadout here and
+// must be enforced across the whole inventory by the host.
+// ---------------------------------------------------------------------------
+
+export const SHARED_SCHEMA = deepFreeze({
+  version: 1,
+  canonicalRaritySource: 'unique_items_8pack_v1 (#751, six tiers)',
+  rarityTo749: {
+    common: 'common', advanced: 'fine', rare: 'rare',
+    legendary: 'legendary', unique: null, heirloom: null,
+  },
+  rarityFrom749: {
+    common: 'common', fine: 'advanced', rare: 'rare', legendary: 'legendary',
+  },
+  tiersRequiringHostExtension: ['unique', 'heirloom'],
+  heirloomFlagField: 'isHeirloom',
+  equipmentSlots749: [
+    'helm', 'cloak', 'armor', 'gloves', 'boots',
+    'weapon', 'offhand', 'belt', 'amulet', 'ring1', 'ring2',
+  ],
+  slotTo749: {
+    weapon: ['weapon'], helm: ['helm'], cloak: ['cloak'], belt: ['belt'],
+    boots: ['boots'], amulet: ['amulet'], ring: ['ring1', 'ring2'],
+  },
+  slots749Only: ['armor', 'gloves', 'offhand', 'potion_hp', 'potion_mp'],
+  statUnits: {
+    attack: 'flat', defense: 'flat', hp: 'flat', mp: 'flat',
+    critChancePct: 'percent -> critBp = critChancePct * 100',
+    moveSpeedPct: 'percent -> speed = moveSpeedPct (1 point = 1 percent)',
+  },
+  critBpPerCritPct: 100,
+  stats749Only: ['strength', 'dexterity', 'intelligence', 'vitality'],
+  acquisitionUid: {
+    field: 'instanceId',
+    sharedItemIdField: 'id',
+    catalogIdField: 'itemId',
+    pattern: '^[a-z0-9][a-z0-9_-]{0,63}$',
+    generatedBy: 'host at acquisition',
+    reuse: 'forbidden, even after dismantle or sell',
+  },
+});
+
+export function mapRarityTo749(rarityId) {
+  if (!getRarity(rarityId)) {
+    return fail('UNKNOWN_RARITY', `unknown rarity: ${String(rarityId)}`);
+  }
+  const rarity749 = SHARED_SCHEMA.rarityTo749[rarityId];
+  return succeed({
+    rarityId,
+    rarity749,
+    requiresHostExtension: rarity749 === null,
+    isHeirloom: rarityId === 'heirloom',
+  });
+}
+
+export function mapRarityFrom749(rarity749) {
+  if (typeof rarity749 !== 'string'
+    || !Object.prototype.hasOwnProperty.call(SHARED_SCHEMA.rarityFrom749, rarity749)) {
+    return fail('UNKNOWN_RARITY', `unknown #749 rarity: ${String(rarity749)}`);
+  }
+  return succeed({ rarity749, rarityId: SHARED_SCHEMA.rarityFrom749[rarity749] });
+}
+
+const SHARED_STAT_KEYS_749 = deepFreeze([
+  'attack', 'defense', 'hp', 'mp', 'critBp', 'speed',
+]);
+
+export function convertStatsTo749(baseStats) {
+  if (!isPlainObject(baseStats) || !hasExactKeys(baseStats, [...STAT_KEYS])) {
+    return fail('INVALID_STATS', `baseStats must have exactly ${STAT_KEYS.join(', ')}`);
+  }
+  for (const key of STAT_KEYS) {
+    if (!isIntIn(baseStats[key], 0, 9999)) {
+      return fail('INVALID_STATS', `base stat out of range: ${key}`);
+    }
+  }
+  return succeed({
+    stats: deepFreeze({
+      attack: baseStats.attack,
+      defense: baseStats.defense,
+      hp: baseStats.hp,
+      mp: baseStats.mp,
+      critBp: baseStats.critChancePct * SHARED_SCHEMA.critBpPerCritPct,
+      speed: baseStats.moveSpeedPct,
+    }),
+  });
+}
+
+export function convertStatsFrom749(stats749) {
+  if (!isPlainObject(stats749) || !hasExactKeys(stats749, [...SHARED_STAT_KEYS_749])) {
+    return fail('INVALID_STATS',
+      `shared stats must have exactly ${SHARED_STAT_KEYS_749.join(', ')} `
+      + '(#749-only stats are rejected, never dropped)');
+  }
+  for (const key of SHARED_STAT_KEYS_749) {
+    if (!isIntIn(stats749[key], 0, 999900)) {
+      return fail('INVALID_STATS', `shared stat out of range: ${key}`);
+    }
+  }
+  if (stats749.critBp % SHARED_SCHEMA.critBpPerCritPct !== 0) {
+    return fail('LOSSY_CONVERSION',
+      'critBp must be a multiple of 100 to convert to critChancePct without rounding');
+  }
+  const baseStats = {
+    attack: stats749.attack,
+    defense: stats749.defense,
+    hp: stats749.hp,
+    mp: stats749.mp,
+    critChancePct: stats749.critBp / SHARED_SCHEMA.critBpPerCritPct,
+    moveSpeedPct: stats749.speed,
+  };
+  for (const key of STAT_KEYS) {
+    if (!isIntIn(baseStats[key], 0, 9999)) {
+      return fail('INVALID_STATS', `converted stat out of range: ${key}`);
+    }
+  }
+  return succeed({ baseStats: deepFreeze(baseStats) });
+}
+
+function acquisitionUidProblem(uid) {
+  if (typeof uid !== 'string' || !INSTANCE_ID_PATTERN.test(uid)) {
+    return 'acquisition UID must match ^[a-z0-9][a-z0-9_-]{0,63}$';
+  }
+  if (UNIQUE_BY_ID.has(uid)) {
+    return 'acquisition UID must not equal a catalog itemId';
+  }
+  return null;
+}
+
+// Validates a set of acquisition UIDs (e.g. every instance in a bag):
+// well-formed, outside the catalog namespace, and never repeated.
+export function validateAcquisitionUids(uids) {
+  if (!Array.isArray(uids)) return fail('INVALID_UIDS', 'uids must be an array');
+  const seen = new Set();
+  for (const uid of uids) {
+    const problem = acquisitionUidProblem(uid);
+    if (problem) return fail('INVALID_UID', problem);
+    if (seen.has(uid)) return fail('DUPLICATE_UID', `acquisition UID reused: ${uid}`);
+    seen.add(uid);
+  }
+  return succeed({ count: uids.length });
+}
+
+// Converts one unique instance to the shared item shape. equippedSlot is
+// required for ring (ring1 or ring2) and must match the item slot for
+// every other slot when given. rarity stays 'unique' with
+// rarity749 null + requiresHostExtension true: a strict #749 validator
+// will reject it until the host extends its rarity set, by design.
+export function toSharedItemInstance(instance, equippedSlot) {
+  const problem = instanceProblem(instance);
+  if (problem) return fail('INVALID_INSTANCE', problem);
+  const uidProblem = acquisitionUidProblem(instance.instanceId);
+  if (uidProblem) return fail('INVALID_UID', uidProblem);
+  const allowed = SHARED_SCHEMA.slotTo749[instance.slot];
+  let resolvedSlot = equippedSlot;
+  if (resolvedSlot === undefined || resolvedSlot === null) {
+    if (allowed.length !== 1) {
+      return fail('SLOT_AMBIGUOUS',
+        `slot ${instance.slot} equips into one of ${allowed.join('/')}; pass equippedSlot`);
+    }
+    resolvedSlot = allowed[0];
+  }
+  if (!allowed.includes(resolvedSlot)) {
+    return fail('SLOT_MISMATCH',
+      `slot ${instance.slot} cannot equip into ${String(resolvedSlot)}`);
+  }
+  const item = getUniqueItem(instance.itemId);
+  const converted = convertStatsTo749(item.baseStats);
+  if (!converted.ok) return converted;
+  return succeed({
+    item: deepFreeze({
+      id: instance.instanceId,
+      catalogId: item.id,
+      slot: item.slot,
+      equippedSlot: resolvedSlot,
+      rarity: 'unique',
+      rarity749: null,
+      requiresHostExtension: true,
+      isHeirloom: false,
+      level: item.requiredLevel,
+      ownerId: instance.ownerId,
+      stats: converted.stats,
+      uniqueEffectId: item.uniqueEffect.id,
+    }),
+  });
+}
+
+export function validateSharedItemInstance(item) {
+  if (!isPlainObject(item) || !hasExactKeys(item, [
+    'id', 'catalogId', 'slot', 'equippedSlot', 'rarity', 'rarity749',
+    'requiresHostExtension', 'isHeirloom', 'level', 'ownerId', 'stats',
+    'uniqueEffectId',
+  ])) {
+    return fail('INVALID_SHARED_ITEM', 'shared item has missing or unknown fields');
+  }
+  const uidProblem = acquisitionUidProblem(item.id);
+  if (uidProblem) return fail('INVALID_UID', uidProblem);
+  const catalog = getUniqueItem(item.catalogId);
+  if (!catalog) return fail('UNKNOWN_ITEM', `unknown unique item: ${String(item.catalogId)}`);
+  if (item.slot !== catalog.slot) return fail('SLOT_MISMATCH', 'slot does not match catalog');
+  if (!SHARED_SCHEMA.slotTo749[item.slot].includes(item.equippedSlot)) {
+    return fail('SLOT_MISMATCH', `slot ${item.slot} cannot equip into ${String(item.equippedSlot)}`);
+  }
+  if (item.rarity !== 'unique' || item.rarity749 !== null
+    || item.requiresHostExtension !== true || item.isHeirloom !== false) {
+    return fail('RARITY_COERCION',
+      'unique items keep rarity unique with rarity749 null; never coerce to legendary');
+  }
+  if (item.level !== catalog.requiredLevel) {
+    return fail('INVALID_SHARED_ITEM', 'level does not match catalog requiredLevel');
+  }
+  if (typeof item.ownerId !== 'string' || !OWNER_ID_PATTERN.test(item.ownerId)) {
+    return fail('INVALID_SHARED_ITEM', 'invalid ownerId');
+  }
+  if (item.uniqueEffectId !== catalog.uniqueEffect.id) {
+    return fail('INVALID_SHARED_ITEM', 'uniqueEffectId does not match catalog');
+  }
+  const converted = convertStatsTo749(catalog.baseStats);
+  const roundTrip = convertStatsFrom749(item.stats);
+  if (!roundTrip.ok) return roundTrip;
+  for (const key of SHARED_STAT_KEYS_749) {
+    if (item.stats[key] !== converted.stats[key]) {
+      return fail('STAT_MISMATCH', `shared stat ${key} does not match catalog conversion`);
+    }
+  }
+  return succeed({ id: item.id, catalogId: item.catalogId });
+}
