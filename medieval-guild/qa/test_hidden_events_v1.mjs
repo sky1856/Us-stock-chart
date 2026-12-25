@@ -4,6 +4,7 @@ import {
   BLOCK_META, EVENT_DEFS, TIME_SLOTS, ZONES, UNLOCK_KEYS, RECIPE_UNLOCK_KEYS,
   createHiddenEventState, listEligible, triggerHiddenEvent,
   unlockKeyForEvent, isRecipeUnlockKey,
+  BLUEPRINT_TO_RECIPE_ID, HIDDEN_STATE_VERSION, MAX_TICK, REQUIRED_ITEMS_POLICY,
 } from '../src/rpg/hidden_events_v1.mjs';
 
 let pass = 0;
@@ -117,11 +118,79 @@ const pr = trig(polluted, createHiddenEventState());
 check('__proto__ 아이템 차단', pr.ok === false && ({}).polluted === undefined);
 const pollutedState = JSON.parse('{"triggered":{"__proto__":{"count":9,"lastTick":0}},"seenTriggerIds":{"__proto__":{"eventId":"fountain_wish","tick":0}}}');
 const ps = trig({ time: 'dawn', zone: 'plaza', tick: 0, triggerId: 'p-2', eventId: 'fountain_wish', items: { lucky_coin: 1 } }, pollutedState);
-check('오염 state 정화 후 정상 발동', ps.triggered && ({}).count === undefined);
+check('오염 state fail-closed (DOT)', ps.ok === false && ps.reason === 'invalid_state'
+  && !ps.triggered && ps.state === null && ({}).count === undefined);
 
 // 보상 복사본: 반환값 수정이 정의에 영향 없음
 c1.rewards.materials[0].qty = 999;
 check('보상 복사본 격리', EVENT_DEFS.find((d) => d.id === 'rusted_royal_crest').rewards.materials[0].qty === 2);
+
+
+// --- DOT HOLD: 원장 오염 / tick overflow / blueprint 매핑 ---
+check('state version 2', createHiddenEventState().version === HIDDEN_STATE_VERSION
+  && HIDDEN_STATE_VERSION === 2 && BLOCK_META.version === '1.1.0');
+// (1) count 를 문자열 '1' 로 오염 -> 재지급 없이 invalid_state
+const countCorrupt = JSON.parse(JSON.stringify(r1.state));
+countCorrupt.triggered.night_messenger.count = '1';
+const cc = trig({ time: 'night', zone: 'gate', tick: 12, triggerId: 't-2b', eventId: 'night_messenger' }, countCorrupt);
+check('DOT count 문자열 오염 fail-closed', cc.ok === false && cc.reason === 'invalid_state'
+  && !cc.triggered && cc.rewards.clues.length === 0 && cc.state === null);
+for (const [label, mutate] of [
+  ['version 1', (st) => { st.version = 1; }],
+  ['version 누락', (st) => { delete st.version; }],
+  ['receipt 유실', (st) => { delete st.receipts['t-1']; }],
+  ['seen 유실', (st) => { delete st.seenTriggerIds['t-1']; }],
+  ['triggered 유실', (st) => { delete st.triggered.night_messenger; }],
+  ['count 불일치', (st) => { st.triggered.night_messenger.count = 2; }],
+  ['lastTick 불일치', (st) => { st.triggered.night_messenger.lastTick = 11; }],
+  ['receipt 보상 위조', (st) => { st.receipts['t-1'].rewards.clues = ['forged']; }],
+  ['미지 이벤트 레코드', (st) => { st.triggered.unknown_event = { count: 1, lastTick: 1 }; }],
+  ['추가 필드', (st) => { st.extra = {}; }],
+  ['레코드 추가 필드', (st) => { st.triggered.night_messenger.extra = 1; }],
+]) {
+  const corrupted = JSON.parse(JSON.stringify(r1.state));
+  mutate(corrupted);
+  const r = trig({ time: 'night', zone: 'gate', tick: 12, triggerId: 't-x', eventId: 'night_messenger' }, corrupted);
+  check(`DOT 오염 ${label} fail-closed`, r.ok === false && r.reason === 'invalid_state' && !r.triggered);
+}
+// 같은 triggerId + 다른 eventId = conflict (기존 이벤트를 duplicate 로 반환하지 않음)
+const conflict = trig({ time: 'night', zone: 'camp', tick: 12, triggerId: 't-1', eventId: 'campfire_rumor', clues: ['boss_track'] }, r1.state);
+check('DOT triggerId conflict', conflict.ok === false && conflict.reason === 'trigger_id_conflict'
+  && conflict.conflict.existingEventId === 'night_messenger'
+  && conflict.conflict.requestedEventId === 'campfire_rumor'
+  && conflict.rewards.clues.length === 0);
+// duplicate 는 receipt 대조용 반환, rewards 는 비어 재지급 없음
+check('duplicate receipt 반환+보상0', r1dup.receipt.triggerId === 't-1'
+  && r1dup.receipt.grantStatus === 'spec_issued_not_applied'
+  && JSON.stringify(r1dup.receipt.rewards.clues) === JSON.stringify(['night_messenger_mark']));
+const reloaded = JSON.parse(JSON.stringify(r1.state));
+const dupReload = trig({ time: 'night', zone: 'gate', tick: 20, triggerId: 't-1', eventId: 'night_messenger' }, reloaded);
+check('JSON reload 후 duplicate 유지', dupReload.duplicate && !dupReload.triggered);
+// (2) tick safe-integer / overflow / 단조성
+check('DOT MAX_SAFE+128 tick 차단',
+  trig({ time: 'night', zone: 'gate', tick: Number.MAX_SAFE_INTEGER + 128, triggerId: 'big-1', eventId: 'night_messenger' }, createHiddenEventState()).ok === false);
+check('DOT MAX_TICK+1 차단',
+  trig({ time: 'night', zone: 'gate', tick: MAX_TICK + 1, triggerId: 'big-2', eventId: 'night_messenger' }, createHiddenEventState()).ok === false);
+check('MAX_TICK 발동 가능',
+  trig({ time: 'night', zone: 'gate', tick: MAX_TICK, triggerId: 'big-3', eventId: 'night_messenger' }, createHiddenEventState()).triggered);
+check('tick 역행 차단', (() => {
+  const r = trig({ time: 'dawn', zone: 'plaza', tick: 5, triggerId: 'reg-1', eventId: 'fountain_wish', items: { lucky_coin: 1 } }, r1.state);
+  return r.ok === false && r.reason === 'tick_regressed' && !r.triggered;
+})());
+check('listEligible 오염 state fail-closed',
+  listEligible({ time: 'night', zone: 'gate', tick: 0 }, countCorrupt).reason === 'invalid_state');
+// (3) blueprint -> recipeId 매핑 (forge 와 동일 표 고정) + requiredItems 정책
+check('blueprint 매핑 정확', JSON.stringify({ ...BLUEPRINT_TO_RECIPE_ID }) === JSON.stringify({
+  royal_crest_blade: 'bell_tower_rally_shield',
+  quenched_edge: 'mist_monastery_fire_rune_staff',
+  shadow_weave_cloak: 'ash_inn_assassin_dagger',
+  oathbound_guard: null,
+}));
+check('보상 blueprint recipeId 포함', c1.rewards.blueprints[0].recipeId === 'bell_tower_rally_shield'
+  && c1.receipt.rewards.blueprints[0].recipeId === 'bell_tower_rally_shield');
+check('requiredItems 소유확인만 정책', REQUIRED_ITEMS_POLICY === 'check_only_not_consumed'
+  && BLOCK_META.requiredItemsPolicy === REQUIRED_ITEMS_POLICY
+  && f1.requiredItemsPolicy === REQUIRED_ITEMS_POLICY);
 
 console.log(`hidden_events_v1 QA: ${pass}/${pass + fail} checks passed`);
 process.exit(fail === 0 ? 0 : 1);
