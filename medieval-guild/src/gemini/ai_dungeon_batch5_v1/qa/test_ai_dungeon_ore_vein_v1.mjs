@@ -38,7 +38,7 @@ function defeat(state, receiptId, ledger) {
 }
 
 test('Canonical IDs, version, and 35% rate', () => {
-  assert.equal(VERSION, '1.2.0');
+  assert.equal(VERSION, '1.3.0');
   assert.equal(DUNGEON_ID, 'ore_vein');
   assert.equal(BOSS_ID, 'boss_rustpick');
   assert.equal(UNIQUE_DROP_ID, 'wind_boots');
@@ -356,4 +356,26 @@ test('닷 HOLD 8070749446: 원장 없음/계정·revision 불일치/실패·롤�
   const retry = stepOreVein(s, input, { rewardLedger: createOreVeinRewardLedgerReference() });
   assert.equal(retry.ok, true);
   assert.deepEqual(retry.state.drops, ['wind_boots']);
+});
+
+test('닷 교차 QA: CAS+inventory/save 단일 트랜잭션, 중단 후 재전송 무중복', () => {
+  const ledger = createOreVeinRewardLedgerReference();
+  const ports = { rewardLedger: ledger };
+  let state = null;
+  for (let seed = 0; seed < 200 && !state; seed += 1) {
+    const c = createOreVeinState('day_1', seed, { accountId: ACCOUNT_ID });
+    if (uniqueDropRoll(seed, 'day_1') < UNIQUE_DROP_RATE) state = c.state;
+  }
+  const beat = stepOreVein(state, { action: 'defeat_boss', hostReceipt: hostReceipt('day_1', 'tx-1', 0) }, ports);
+  assert.equal(beat.ok, true);
+  assert.deepEqual(beat.events.includes(`DROP:${UNIQUE_DROP_ID}`), true);
+  // 새로고침 시뮬레이션: 커밋된 state JSON 복원 후 같은 receipt 재전송
+  const restored = JSON.parse(JSON.stringify(beat.state));
+  const replay = stepOreVein(restored, { action: 'defeat_boss', hostReceipt: hostReceipt('day_1', 'tx-1', 1) }, ports);
+  assert.equal(replay.ok, false);
+  // inventory/save 미커밋 응답은 무지급
+  const partial = { compareAndCommit: (req) => ({ ok: true, committed: true, inventoryCommitted: false, saveCommitted: true, grantedDropId: req.grantedDropId, accountId: req.accountId, dungeonId: req.dungeonId, dayKey: req.dayKey, receiptId: req.receiptId, previousRevision: req.expectedSaveRevision, committedRevision: req.nextSaveRevision }) };
+  const c2 = createOreVeinState('day_1', state.seed, { accountId: ACCOUNT_ID }).state;
+  const denied = stepOreVein(c2, { action: 'defeat_boss', hostReceipt: hostReceipt('day_1', 'tx-2', 0) }, { rewardLedger: partial });
+  assert.equal(denied.ok, false);
 });

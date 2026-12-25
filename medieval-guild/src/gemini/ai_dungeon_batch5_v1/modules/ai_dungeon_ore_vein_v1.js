@@ -6,7 +6,7 @@
 //   계약은 ORE_VEIN_LEDGER_CONTRACT 참조. 지급 확률(35%)·정본 정책은 무변경,
 //   verified/applied=false 유지.
 export const MODULE_ID = 'ai_dungeon_ore_vein_v1';
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 
 // Canonical IDs (main DUNGEON_META.ore_vein). Legacy aliases
 // ('hidden_ore_vein' / 'rusty_pickaxe_giant' / 'wind_ripper_boots')
@@ -23,7 +23,7 @@ export const UNIQUE_DROP_RATE = 0.35;
 // 들고 와도, 먼저 커밋한 쪽만 지급되고 나머지는 revision 충돌 또는
 // receipt/day 중복으로 무지급이다.
 export const ORE_VEIN_LEDGER_CONTRACT = Object.freeze({
-  contractId: 'ore-vein-reward-ledger-cas-v1',
+  contractId: 'ore-vein-reward-ledger-cas-v2',
   // 원장 레코드의 유일 키. 같은 계정·던전·day 또는 같은 receiptId의
   // 두 번째 커밋은 반드시 실패해야 한다 (DB unique 제약/트랜잭션 등).
   keyFields: Object.freeze(['accountId', 'dungeonId', 'dayKey', 'receiptId']),
@@ -33,8 +33,11 @@ export const ORE_VEIN_LEDGER_CONTRACT = Object.freeze({
   // await/콜백 등 끼어들 지점이 있으면 계약 위반이다.
   compareFields: Object.freeze(['accountId', 'dungeonId', 'expectedSaveRevision']),
   port: 'ports.rewardLedger.compareAndCommit(request) -> '
-    + '{ ok:true, committed:true, accountId, dungeonId, dayKey, receiptId, '
+    + '{ ok:true, committed:true, inventoryCommitted:true, saveCommitted:true, '
+    + 'accountId, dungeonId, dayKey, receiptId, grantedDropId, '
     + 'previousRevision, committedRevision } | { ok:false, reason } (동기 반환)',
+  transaction: 'CAS+inventory grant+save revision are one atomic commit; '
+    + 'interrupt/refresh after commit replays receipt, never re-grants or loses drop',
   // 실패/롤백/예외/비동기(Promise) 반환/결과 불일치는 전부 무지급이며
   // 모듈 state는 바뀌지 않는다. 호스트는 실패한 커밋의 부분 기록을
   // 롤백해야 하고, 원장은 save 복제·프로세스 재시작에도 살아남는
@@ -348,7 +351,7 @@ export function createOreVeinRewardLedgerReference() {
       const req = snapshotFields(request, [
         'contractId', 'accountId', 'dungeonId', 'bossId', 'dayKey',
         'canonicalDay', 'receiptId', 'expectedSaveRevision',
-        'nextSaveRevision', 'grantedDropId', 'roll',
+        'nextSaveRevision', 'grantedDropId', 'roll', 'inventoryGrant', 'saveCommit',
       ]);
       if (!req || req.contractId !== ORE_VEIN_LEDGER_CONTRACT.contractId
         || !isValidAccountId(req.accountId) || req.dungeonId !== DUNGEON_ID
@@ -360,7 +363,7 @@ export function createOreVeinRewardLedgerReference() {
       }
       const key = `${req.accountId}|${req.dungeonId}`;
       const record = accounts.get(key)
-        ?? { revision: 0, receiptIds: new Set(), dayKeys: new Set() };
+        ?? { revision: 0, receiptIds: new Set(), dayKeys: new Set(), inventory: [], savedRevision: 0 };
       // compare: 복제 save의 stale revision, 이미 커밋된 receiptId/day는
       // 전부 여기서 막힌다. 아래 기록까지 동기 구간이라 원자적이다.
       if (req.expectedSaveRevision !== record.revision) {
@@ -372,13 +375,25 @@ export function createOreVeinRewardLedgerReference() {
       if (record.dayKeys.has(req.dayKey)) {
         return deepFreeze({ ok: false, reason: 'DAY_ALREADY_COMMITTED' });
       }
+      // inventory/save 반영까지 같은 동기 구간에서 함께 커밋한다.
+      if (req.inventoryGrant !== req.grantedDropId
+        || req.saveCommit !== req.nextSaveRevision) {
+        return deepFreeze({ ok: false, reason: 'TRANSACTION_FIELDS_MISMATCH' });
+      }
       record.receiptIds.add(req.receiptId);
       record.dayKeys.add(req.dayKey);
+      if (req.grantedDropId && !record.inventory.includes(req.grantedDropId)) {
+        record.inventory.push(req.grantedDropId);
+      }
       record.revision = req.nextSaveRevision;
+      record.savedRevision = req.nextSaveRevision;
       accounts.set(key, record);
       return deepFreeze({
         ok: true,
         committed: true,
+        inventoryCommitted: true,
+        saveCommitted: true,
+        grantedDropId: req.grantedDropId,
         accountId: req.accountId,
         dungeonId: req.dungeonId,
         dayKey: req.dayKey,
@@ -420,7 +435,7 @@ function commitRewardToLedger(ports, request) {
     return { ok: false, reason: 'LEDGER_COMMIT_FAILED' };
   }
   const res = snapshotFields(result, [
-    'ok', 'committed', 'accountId', 'dungeonId', 'dayKey', 'receiptId',
+    'ok', 'committed', 'inventoryCommitted', 'saveCommitted', 'grantedDropId', 'accountId', 'dungeonId', 'dayKey', 'receiptId',
     'previousRevision', 'committedRevision', 'reason',
   ], { requireAll: false });
   if (!res || res.ok !== true) {
@@ -428,7 +443,9 @@ function commitRewardToLedger(ports, request) {
       ? 'LEDGER_COMMIT_REJECTED' : 'LEDGER_COMMIT_FAILED';
     return { ok: false, reason, ledgerReason: res?.reason };
   }
-  if (res.committed !== true || res.accountId !== request.accountId
+  if (res.committed !== true || res.inventoryCommitted !== true
+    || res.saveCommitted !== true || res.grantedDropId !== request.grantedDropId
+    || res.accountId !== request.accountId
     || res.dungeonId !== request.dungeonId || res.dayKey !== request.dayKey
     || res.receiptId !== request.receiptId
     || res.previousRevision !== request.expectedSaveRevision
@@ -525,6 +542,8 @@ export function stepOreVein(state, input, ports = undefined) {
       nextSaveRevision: snap.saveRevision + 1,
       grantedDropId,
       roll,
+      inventoryGrant: grantedDropId,
+      saveCommit: snap.saveRevision + 1,
     });
     if (!commit.ok) return fail(commit.reason, commit.ledgerReason);
     receipt = {
