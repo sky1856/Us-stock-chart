@@ -1,0 +1,263 @@
+'use strict';
+/**
+ * party_squad_formation_v1 — 파티/분대 진형 배치 순수 로직 (#724 확장).
+ * #724 계열(4직업 중복 ZERO 파티)이 정한 직업 풀/합류 규칙은 다시 정하지 않는다.
+ * 이 모듈은 주어진 로스터를 진형 슬롯에 배치하고 진형 보너스(bp)만 계산한다.
+ * HP/공격력/레벨 등 스탯 원장은 소유하지 않는다(입력에 있으면 거부).
+ * 결정론·fail-closed·입력 무변형·반환 동결. 실패 시 입력 state 동일 참조,
+ * 손상 state면 state:null.
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.PartySquadFormationV1 = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  const MODULE_ID = 'party_squad_formation_v1';
+  const VERSION = '1.0.0';
+  const BLOCK_META = Object.freeze({
+    id: MODULE_ID, version: VERSION, kind: 'pure-logic', deterministic: true,
+    failClosed: true, dependencies: Object.freeze([]),
+    extends: '#724 party/squad concept', ownsStatLedger: false,
+    duplicateClassForbidden: true,
+  });
+  const CLASSES = Object.freeze(['warrior', 'mage', 'rogue', 'ranger']);
+  const MAX_MEMBERS = 4;
+  // 슬롯 역할: front/mid/flank/back. 직업별 허용 역할(마법사·궁수 전열 금지).
+  const CLASS_ROLES = Object.freeze({
+    warrior: Object.freeze(['front', 'mid']),
+    mage: Object.freeze(['mid', 'back']),
+    rogue: Object.freeze(['front', 'mid', 'flank', 'back']),
+    ranger: Object.freeze(['flank', 'back', 'mid']),
+  });
+  // 진형: 슬롯 4개 좌표+역할, 기본 보너스 bp. 좌표는 렌더 힌트 데이터일 뿐.
+  const FORMATIONS = Object.freeze([
+    form('line', '횡대', 200, [['front', 0, 0], ['front', 1, 0], ['back', 0, 1], ['back', 1, 1]]),
+    form('wedge', '쐐기', 350, [['front', 1, 0], ['flank', 0, 1], ['flank', 2, 1], ['back', 1, 2]]),
+    form('shield_wall', '방패벽', 300, [['front', 0, 0], ['front', 1, 0], ['mid', 0, 1], ['mid', 1, 1]]),
+    form('skirmish', '산개', 250, [['flank', 0, 0], ['flank', 3, 0], ['mid', 1, 1], ['back', 2, 2]]),
+    form('echelon', '제대', 275, [['front', 0, 0], ['flank', 1, 1], ['mid', 2, 1], ['back', 3, 2]]),
+  ]);
+  function form(id, labelKo, baseBonusBp, slots) {
+    return Object.freeze({
+      id, labelKo, baseBonusBp,
+      slots: Object.freeze(slots.map(([role, x, y], i) => Object.freeze({ slotIndex: i, role, x, y }))),
+    });
+  }
+  const FORM_BY_ID = new Map(FORMATIONS.map((f) => [f.id, f]));
+  // 역할 적합 보너스 / 인접(맨해튼1) 직업쌍 시너지 bp
+  const ROLE_FIT_BP = 100;
+  const PAIR_BP = Object.freeze({ 'mage|warrior': 150, 'ranger|warrior': 100, 'mage|rogue': 100, 'ranger|rogue': 150, 'mage|ranger': 50, 'rogue|warrior': 100 });
+  const MAX_BONUS_BP = 1500;
+  const STAT_KEYS = Object.freeze(['hp', 'atk', 'def', 'level', 'exp', 'gold', 'stats']);
+
+  const isInt = (v) => typeof v === 'number' && Number.isSafeInteger(v);
+  function deepFreeze(v) {
+    if (v && typeof v === 'object' && !Object.isFrozen(v)) {
+      for (const k of Object.keys(v)) deepFreeze(v[k]);
+      Object.freeze(v);
+    }
+    return v;
+  }
+  function isPlain(v) {
+    try {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+      const p = Object.getPrototypeOf(v);
+      if (p !== Object.prototype && p !== null) return false;
+      for (const k of Object.keys(v)) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') return false;
+        const d = Object.getOwnPropertyDescriptor(v, k);
+        if (!d || !('value' in d)) return false;
+      }
+      return true;
+    } catch { return false; }
+  }
+  const exactKeys = (v, keys) => isPlain(v) && Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
+  const subsetKeys = (v, keys) => isPlain(v) && Object.keys(v).every((k) => keys.includes(k));
+  const hasStatKey = (v) => isPlain(v) && Object.keys(v).some((k) => STAT_KEYS.includes(k));
+  const ID_RE = /^[a-z][a-z0-9_-]{0,63}$/;
+  function fail(state, reason, info) { return deepFreeze({ ok: false, reason, state, ...(info ? { info } : {}) }); }
+  function succeed(state, info) { return deepFreeze({ ok: true, reason: null, state, ...(info ? { info } : {}) }); }
+
+  const STATE_KEYS = ['schema', 'version', 'formationId', 'members', 'leaderId'];
+  const MEMBER_KEYS = ['memberId', 'classId', 'slotIndex'];
+
+  function roleAllowed(classId, formation, slotIndex) {
+    const slot = formation.slots[slotIndex];
+    return !!slot && CLASS_ROLES[classId].includes(slot.role);
+  }
+  function isValidState(s) {
+    try {
+      if (!exactKeys(s, STATE_KEYS) || s.schema !== MODULE_ID || s.version !== VERSION) return false;
+      const formation = FORM_BY_ID.get(s.formationId);
+      if (!formation) return false;
+      if (!Array.isArray(s.members) || s.members.length > MAX_MEMBERS) return false;
+      const ids = new Set(); const classes = new Set(); const slots = new Set();
+      let prevSlot = -1;
+      for (const m of s.members) {
+        if (!exactKeys(m, MEMBER_KEYS)) return false;
+        if (typeof m.memberId !== 'string' || !ID_RE.test(m.memberId)) return false;
+        if (!CLASSES.includes(m.classId)) return false;
+        if (!isInt(m.slotIndex) || m.slotIndex < 0 || m.slotIndex >= formation.slots.length) return false;
+        if (m.slotIndex <= prevSlot) return false; // slot 오름차순+중복금지
+        prevSlot = m.slotIndex;
+        if (ids.has(m.memberId) || classes.has(m.classId) || slots.has(m.slotIndex)) return false;
+        ids.add(m.memberId); classes.add(m.classId); slots.add(m.slotIndex);
+        if (!roleAllowed(m.classId, formation, m.slotIndex)) return false;
+      }
+      if (s.members.length === 0) return s.leaderId === null;
+      return typeof s.leaderId === 'string' && ids.has(s.leaderId);
+    } catch { return false; }
+  }
+  const guard = (s) => (isValidState(s) ? s : null);
+  function clone(s) {
+    return {
+      schema: MODULE_ID, version: VERSION, formationId: s.formationId,
+      members: s.members.map((m) => ({ ...m })), leaderId: s.leaderId,
+    };
+  }
+  const make = (s) => deepFreeze(clone(s));
+  const sortMembers = (ms) => ms.sort((a, b) => a.slotIndex - b.slotIndex);
+
+  function createState(input = {}) {
+    if (!subsetKeys(input, ['formationId'])) return fail(null, 'invalid-input');
+    const formationId = Object.hasOwn(input, 'formationId') ? input.formationId : 'line';
+    if (!FORM_BY_ID.has(formationId)) return fail(null, 'unknown-formation');
+    return succeed(make({ formationId, members: [], leaderId: null }));
+  }
+  function listFormations() {
+    return deepFreeze(FORMATIONS.map((f) => ({ ...f, slots: f.slots.map((s) => ({ ...s })) })));
+  }
+
+  function assign(state, input) {
+    if (!guard(state)) return fail(null, 'invalid-state');
+    if (hasStatKey(input)) return fail(state, 'stat-ledger-forbidden');
+    if (!exactKeys(input, MEMBER_KEYS)) return fail(state, 'invalid-input');
+    if (typeof input.memberId !== 'string' || !ID_RE.test(input.memberId)) return fail(state, 'invalid-member-id');
+    if (!CLASSES.includes(input.classId)) return fail(state, 'unknown-class');
+    const formation = FORM_BY_ID.get(state.formationId);
+    if (!isInt(input.slotIndex) || input.slotIndex < 0 || input.slotIndex >= formation.slots.length) {
+      return fail(state, 'slot-out-of-range');
+    }
+    if (state.members.length >= MAX_MEMBERS) return fail(state, 'squad-full');
+    if (state.members.some((m) => m.memberId === input.memberId)) return fail(state, 'duplicate-member');
+    if (state.members.some((m) => m.classId === input.classId)) return fail(state, 'duplicate-class');
+    if (state.members.some((m) => m.slotIndex === input.slotIndex)) return fail(state, 'slot-occupied');
+    if (!roleAllowed(input.classId, formation, input.slotIndex)) {
+      return fail(state, 'role-mismatch', { role: formation.slots[input.slotIndex].role, classId: input.classId });
+    }
+    const next = clone(state);
+    next.members.push({ memberId: input.memberId, classId: input.classId, slotIndex: input.slotIndex });
+    sortMembers(next.members);
+    if (next.leaderId === null) next.leaderId = input.memberId; // 첫 배치 = 리더(결정론)
+    return succeed(make(next));
+  }
+  function unassign(state, input) {
+    if (!guard(state)) return fail(null, 'invalid-state');
+    if (!exactKeys(input, ['memberId'])) return fail(state, 'invalid-input');
+    if (!state.members.some((m) => m.memberId === input.memberId)) return fail(state, 'unknown-member');
+    const next = clone(state);
+    next.members = next.members.filter((m) => m.memberId !== input.memberId);
+    if (next.leaderId === input.memberId) {
+      next.leaderId = next.members.length ? next.members[0].memberId : null; // 최저 슬롯 승계
+    }
+    return succeed(make(next));
+  }
+  function swapSlots(state, input) {
+    if (!guard(state)) return fail(null, 'invalid-state');
+    if (!exactKeys(input, ['memberIdA', 'memberIdB'])) return fail(state, 'invalid-input');
+    if (input.memberIdA === input.memberIdB) return fail(state, 'invalid-input');
+    const a = state.members.find((m) => m.memberId === input.memberIdA);
+    const b = state.members.find((m) => m.memberId === input.memberIdB);
+    if (!a || !b) return fail(state, 'unknown-member');
+    const formation = FORM_BY_ID.get(state.formationId);
+    if (!roleAllowed(a.classId, formation, b.slotIndex) || !roleAllowed(b.classId, formation, a.slotIndex)) {
+      return fail(state, 'role-mismatch');
+    }
+    const next = clone(state);
+    const na = next.members.find((m) => m.memberId === a.memberId);
+    const nb = next.members.find((m) => m.memberId === b.memberId);
+    const t = na.slotIndex; na.slotIndex = nb.slotIndex; nb.slotIndex = t;
+    sortMembers(next.members);
+    return succeed(make(next));
+  }
+  function setFormation(state, input) {
+    if (!guard(state)) return fail(null, 'invalid-state');
+    if (!exactKeys(input, ['formationId'])) return fail(state, 'invalid-input');
+    const formation = FORM_BY_ID.get(input.formationId);
+    if (!formation) return fail(state, 'unknown-formation');
+    if (input.formationId === state.formationId) return fail(state, 'same-formation');
+    // 슬롯 번호 유지 전제: 전원이 새 진형 역할에 맞아야 변경 가능(부분 변경 금지)
+    for (const m of state.members) {
+      if (!roleAllowed(m.classId, formation, m.slotIndex)) {
+        return fail(state, 'role-mismatch', { memberId: m.memberId, slotIndex: m.slotIndex, role: formation.slots[m.slotIndex].role });
+      }
+    }
+    const next = clone(state);
+    next.formationId = input.formationId;
+    return succeed(make(next));
+  }
+  function setLeader(state, input) {
+    if (!guard(state)) return fail(null, 'invalid-state');
+    if (!exactKeys(input, ['memberId'])) return fail(state, 'invalid-input');
+    if (!state.members.some((m) => m.memberId === input.memberId)) return fail(state, 'unknown-member');
+    if (state.leaderId === input.memberId) return fail(state, 'same-leader');
+    const next = clone(state);
+    next.leaderId = input.memberId;
+    return succeed(make(next));
+  }
+
+  function evaluate(state) {
+    if (!guard(state)) return deepFreeze({ ok: false, reason: 'invalid-state' });
+    const formation = FORM_BY_ID.get(state.formationId);
+    const n = state.members.length;
+    if (n === 0) {
+      return deepFreeze({ ok: true, formationId: formation.id, memberCount: 0, complete: false, bonusBp: 0, breakdown: { baseBp: 0, roleFitBp: 0, pairBp: 0, leaderBp: 0 }, capped: false });
+    }
+    const baseBp = formation.baseBonusBp;
+    const roleFitBp = n * ROLE_FIT_BP; // 배치 자체가 역할 적합을 보장
+    let pairBp = 0;
+    const pairs = [];
+    for (let i = 0; i < n; i += 1) {
+      for (let j = i + 1; j < n; j += 1) {
+        const a = state.members[i]; const b = state.members[j];
+        const sa = formation.slots[a.slotIndex]; const sb = formation.slots[b.slotIndex];
+        if (Math.abs(sa.x - sb.x) + Math.abs(sa.y - sb.y) !== 1) continue;
+        const bp = PAIR_BP[[a.classId, b.classId].sort().join('|')] || 0;
+        if (bp > 0) { pairBp += bp; pairs.push({ a: a.memberId, b: b.memberId, bp }); }
+      }
+    }
+    const leader = state.members.find((m) => m.memberId === state.leaderId);
+    const leaderBp = formation.slots[leader.slotIndex].role === 'front' ? 100 : 50;
+    const raw = baseBp + roleFitBp + pairBp + leaderBp;
+    const bonusBp = Math.min(raw, MAX_BONUS_BP);
+    return deepFreeze({
+      ok: true, formationId: formation.id, memberCount: n,
+      complete: n === MAX_MEMBERS, bonusBp, capped: raw > MAX_BONUS_BP,
+      breakdown: { baseBp, roleFitBp, pairBp, leaderBp }, pairs,
+      leaderId: state.leaderId,
+      frontlineCount: state.members.filter((m) => formation.slots[m.slotIndex].role === 'front').length,
+    });
+  }
+  function snapshotState(state) {
+    if (!guard(state)) return deepFreeze({ ok: false, reason: 'invalid-state', snapshot: null });
+    return deepFreeze({ ok: true, reason: null, snapshot: { kind: 'snapshot', ...clone(state) } });
+  }
+  function restoreState(snapshot) {
+    try {
+      if (!exactKeys(snapshot, ['kind', ...STATE_KEYS]) || snapshot.kind !== 'snapshot') return fail(null, 'invalid-snapshot');
+      const candidate = {
+        schema: snapshot.schema, version: snapshot.version, formationId: snapshot.formationId,
+        members: snapshot.members, leaderId: snapshot.leaderId,
+      };
+      if (!isValidState(candidate)) return fail(null, 'invalid-snapshot');
+      return succeed(make(candidate));
+    } catch { return fail(null, 'invalid-snapshot'); }
+  }
+
+  return Object.freeze({
+    MODULE_ID, VERSION, BLOCK_META, CLASSES, CLASS_ROLES, FORMATIONS,
+    MAX_MEMBERS, MAX_BONUS_BP, createState, listFormations,
+    assign, unassign, swapSlots, setFormation, setLeader, evaluate,
+    snapshotState, restoreState,
+  });
+});
