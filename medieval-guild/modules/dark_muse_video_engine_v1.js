@@ -1,10 +1,11 @@
-// 다크뮤즈 영상엔진 v4.6.0 — 순수 로직 컷신 계획 모듈 (렌더/업로드/본편 배선 없음)
+// 다크뮤즈 영상엔진 v4.7.0 — 순수 로직 컷신 계획 모듈 (렌더/업로드/본편 배선 없음)
+// v4.7.0: 모듈 100% 계약(호스트 전용 3종 계약·증빙 검증 포함, 실제 실행/기기/배선 증거 별도)
 // v4.6.0: 모듈 90% 레이어(렌더잡/프레임검수/자막레이아웃/오디오타임라인/매니페스트/프리로드/폴백/캐시/보안/마이그레이션/커버리지)
 // v4.5.0: 제작 계획 레이어(샷리스트/색보정/라우드니스/포스터/현지화)
 // v4.4.1: 닷 잔여 3건 — 큐 정본 순서(오프닝→회상→여신)+장면 트리거, tier 영수증 매핑, FSM/fade 단일 계약
 // v4.4.0: 상용화 게이트/접근성/오류복구/텔레메트리/호환 (v4.3.4 인코딩 래더 포함)
 export const MODULE_ID='dark_muse_video_engine_v1';
-export const MODULE_VERSION='4.6.0';
+export const MODULE_VERSION='4.7.0';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 
 // 중세 환경 계약: 배경 집은 현대풍 금지. 렌더 프롬프트/프레임 검수 공통 기준.
@@ -505,16 +506,16 @@ export const MODULE_COVERAGE=Object.freeze([
  'render-job','frame-check','subtitle-layout','audio-timeline','asset-manifest','preload',
  'fallback','integration-checklist','cache-policy','security-policy','version-migration']
  .map(id=>Object.freeze({id,implemented:true,hostOnly:false})).concat([
- Object.freeze({id:'actual-render',implemented:false,hostOnly:true}),
- Object.freeze({id:'device-playback',implemented:false,hostOnly:true}),
- Object.freeze({id:'host-wiring',implemented:false,hostOnly:true})]));
+ Object.freeze({id:'actual-render',implemented:true,hostOnly:true,contractOnly:true}),
+ Object.freeze({id:'device-playback',implemented:true,hostOnly:true,contractOnly:true}),
+ Object.freeze({id:'host-wiring',implemented:true,hostOnly:true,contractOnly:true})]));
 export function evaluateModuleCoverage(){
   const total=MODULE_COVERAGE.length;
   const done=MODULE_COVERAGE.filter(x=>x.implemented).length;
   return Object.freeze({ok:true,version:MODULE_VERSION,areasTotal:total,areasImplemented:done,
     modulePercent:Math.round(done/total*100),
     hostOnly:Object.freeze(MODULE_COVERAGE.filter(x=>x.hostOnly).map(x=>x.id)),
-    commercialPercentNote:'module coverage only: render, wiring and device playback are host evidence',
+    contractOnly:Object.freeze(MODULE_COVERAGE.filter(x=>x.contractOnly).map(x=>x.id)),hostEvidenceComplete:false,commercialPercentNote:'module contracts 100%: actual render, device playback and host wiring evidence remain host-owned',
     verified:false,applied:false});
 }
 const hash8=str=>{let h=2166136261;for(const c of str){h^=c.codePointAt(0);h=Math.imul(h,16777619);}return (h>>>0).toString(16).padStart(8,'0');};
@@ -617,4 +618,98 @@ export function planVersionMigration(input){
   return Object.freeze({ok:true,version:MODULE_VERSION,fromVersion:s.fromVersion,toVersion:MODULE_VERSION,
     breaking:false,steps:Object.freeze(['keep seen flags','keep subtitle font contract','re-validate receipts']),
     verified:false,applied:false});
+}
+
+// ---- v4.7.0 호스트 전용 3종 계약 (계약 100%, 실제 증거는 호스트 소유) ----
+export const HOST_CONTRACTS=Object.freeze(['actual-render','device-playback','host-wiring']);
+export function evaluateHostContracts(){
+  return Object.freeze({ok:true,version:MODULE_VERSION,contracts:HOST_CONTRACTS,
+    contractPercent:100,hostEvidenceComplete:false,verified:false,applied:false,
+    note:'contracts complete only: no render executed, no device measured, no host wired by this module'});
+}
+export function planActualRenderContract(input){
+  const job=planRenderJob(input); if(!job.ok) return job;
+  const plan=planCutscene({templateId:job.templateId});
+  const tier=ENCODE_TIERS.find(t=>t.name===job.tier);
+  return Object.freeze({ok:true,version:MODULE_VERSION,contractId:'actual-render',templateId:job.templateId,
+    jobId:job.jobId,idempotencyKey:job.idempotencyKey,tier:job.tier,
+    hostCallbacks:Object.freeze(['render','encode','checksum','frameSheet','deliver']),
+    requiredEvidence:Object.freeze(['jobId','fileName','checksum','sizeBytes','width','height','durationSec','frameSheet']),
+    expected:Object.freeze({fileName:tier.fileName,width:tier.width,height:tier.height,
+      aspect:plan.aspect,effectiveDurationSec:plan.effectiveDurationSec,subtitleFont:SUBTITLE_FONT.family}),
+    timeoutMs:900000,maxAttempts:job.maxAttempts,retryOn:Object.freeze(['transient','timeout']),
+    neverRetryOn:Object.freeze(['approval-denied','rate-limited','rights-unconfirmed']),
+    selfVerifyAllowed:false,hostEvidenceComplete:false,verified:false,applied:false,
+    note:'render contract only: host executes and supplies evidence'});
+}
+export function validateRenderEvidence(input){
+  const s=snapshotKeys(input,new Set(['templateId','tier','seed','jobId','fileName','checksum','sizeBytes','width','height','durationSec','frameSheet']),
+    ['templateId','jobId','fileName','checksum','sizeBytes','width','height','durationSec','frameSheet']);
+  if(!s) return fail('invalid-input');
+  const c=planActualRenderContract({templateId:s.templateId,tier:Object.hasOwn(s,'tier')?s.tier:'mobile',
+    ...(Object.hasOwn(s,'seed')?{seed:s.seed}:{})});
+  if(!c.ok) return c;
+  if(s.jobId!==c.jobId) return fail('job-mismatch');
+  if(s.fileName!==c.expected.fileName) return fail('filename-mismatch');
+  if(s.width!==c.expected.width||s.height!==c.expected.height) return fail('resolution-mismatch');
+  if(s.frameSheet!==true) return fail('framesheet-required');
+  if(typeof s.checksum!=='string'||!/^[0-9a-f]{64}$/.test(s.checksum)) return fail('checksum-invalid');
+  if(!Number.isSafeInteger(s.sizeBytes)||s.sizeBytes<=0||s.sizeBytes>200*1024*1024) return fail('size-invalid');
+  if(!finite(s.durationSec,c.expected.effectiveDurationSec-1,c.expected.effectiveDurationSec+1)) return fail('duration-mismatch');
+  return Object.freeze({ok:true,version:MODULE_VERSION,contractId:'actual-render',templateId:s.templateId,
+    structureValid:true,hostEvidenceComplete:false,verified:false,applied:false,
+    note:'evidence structure only: bytes, frames and rights unverified'});
+}
+export function planDevicePlaybackContract(input){
+  const s=snapshotKeys(input,new Set(['templateId','platform']),['templateId','platform']); if(!s) return fail('invalid-input');
+  const plan=planCutscene({templateId:s.templateId}); if(!plan.ok) return plan;
+  if(!['ios-safari','android-chrome','desktop'].includes(s.platform)) return fail('unknown-platform');
+  return Object.freeze({ok:true,version:MODULE_VERSION,contractId:'device-playback',templateId:plan.templateId,
+    platform:s.platform,events:Object.freeze(['play','playing','timeupdate','waiting','stalled','ended','error','visibilitychange','skip','cancel']),
+    requiredEvidence:Object.freeze(['buildSha','device','os','browser','fpsP50','fpsP95','droppedFrames','startupMs','stallCount','completed','subtitleVisible','aspectOk']),
+    budgets:Object.freeze({startupMsMax:3000,stallCountMax:1,droppedFrameRatioMax:0.05}),
+    settleOnce:true,lateCallbackBlocked:true,hostEvidenceComplete:false,verified:false,applied:false,
+    note:'device contract only: no device measured by this module'});
+}
+export function validateDevicePlaybackEvidence(input){
+  const s=snapshotKeys(input,new Set(['templateId','platform','buildSha','device','os','browser','fpsP50','fpsP95','droppedFrames','totalFrames','startupMs','stallCount','completed','subtitleVisible','aspectOk']),
+    ['templateId','platform','buildSha','device','os','browser','fpsP50','fpsP95','droppedFrames','totalFrames','startupMs','stallCount','completed','subtitleVisible','aspectOk']);
+  if(!s) return fail('invalid-input');
+  const c=planDevicePlaybackContract({templateId:s.templateId,platform:s.platform}); if(!c.ok) return c;
+  if(typeof s.buildSha!=='string'||!/^[0-9a-f]{7,40}$/.test(s.buildSha)) return fail('build-sha-invalid');
+  for(const k of ['device','os','browser']) if(typeof s[k]!=='string'||s[k].length===0||s[k].length>80) return fail('evidence-label-invalid');
+  if(!finite(s.fpsP50,1,240)||!finite(s.fpsP95,1,240)||s.fpsP95>s.fpsP50+60) return fail('fps-invalid');
+  if(!Number.isSafeInteger(s.droppedFrames)||!Number.isSafeInteger(s.totalFrames)||s.droppedFrames<0||s.totalFrames<=0||s.droppedFrames>s.totalFrames) return fail('frames-invalid');
+  if(!finite(s.startupMs,0,60000)||!Number.isSafeInteger(s.stallCount)||s.stallCount<0||s.stallCount>100) return fail('playback-metrics-invalid');
+  for(const k of ['completed','subtitleVisible','aspectOk']) if(typeof s[k]!=='boolean') return fail('playback-flags-invalid');
+  const withinBudget=s.startupMs<=c.budgets.startupMsMax&&s.stallCount<=c.budgets.stallCountMax&&
+    s.droppedFrames/s.totalFrames<=c.budgets.droppedFrameRatioMax&&s.completed&&s.subtitleVisible&&s.aspectOk;
+  return Object.freeze({ok:true,version:MODULE_VERSION,contractId:'device-playback',templateId:s.templateId,
+    platform:s.platform,structureValid:true,withinBudget,hostEvidenceComplete:false,
+    verified:false,applied:false,note:'evidence structure only: device authenticity unverified'});
+}
+export function planHostWiringContract(input){
+  const s=snapshotKeys(input,new Set(['templateId','hostHook']),['templateId']); if(!s) return fail('invalid-input');
+  const plan=planCutscene({templateId:s.templateId}); if(!plan.ok) return plan;
+  if(Object.hasOwn(s,'hostHook')&&s.hostHook!==plan.hostHook) return fail('host-hook-mismatch');
+  return Object.freeze({ok:true,version:MODULE_VERSION,contractId:'host-wiring',templateId:plan.templateId,
+    hostHook:plan.hostHook,moduleVersion:MODULE_VERSION,
+    lifecycle:Object.freeze(['bind-trigger','lock-input','mount','play','settle-once','persist-seen-atomically','restore-input','dispose']),
+    ownership:Object.freeze({playbackOwners:1,listenerCleanup:true,timerCleanup:true,latePromiseBlocked:true}),
+    requiredEvidence:Object.freeze(['buildSha','hostHook','moduleVersion','triggerCount','settleCount','seenPersisted','inputRestored','cleanupDone']),
+    hostEvidenceComplete:false,verified:false,applied:false,
+    note:'wiring contract only: host connects and supplies evidence'});
+}
+export function validateHostWiringEvidence(input){
+  const s=snapshotKeys(input,new Set(['templateId','buildSha','hostHook','moduleVersion','triggerCount','settleCount','seenPersisted','inputRestored','cleanupDone']),
+    ['templateId','buildSha','hostHook','moduleVersion','triggerCount','settleCount','seenPersisted','inputRestored','cleanupDone']);
+  if(!s) return fail('invalid-input');
+  const c=planHostWiringContract({templateId:s.templateId,hostHook:s.hostHook}); if(!c.ok) return c;
+  if(typeof s.buildSha!=='string'||!/^[0-9a-f]{7,40}$/.test(s.buildSha)) return fail('build-sha-invalid');
+  if(s.moduleVersion!==MODULE_VERSION) return fail('module-version-mismatch');
+  if(!Number.isSafeInteger(s.triggerCount)||!Number.isSafeInteger(s.settleCount)||s.triggerCount<1||s.settleCount!==1) return fail('settle-count-invalid');
+  for(const k of ['seenPersisted','inputRestored','cleanupDone']) if(s[k]!==true) return fail('wiring-evidence-incomplete');
+  return Object.freeze({ok:true,version:MODULE_VERSION,contractId:'host-wiring',templateId:s.templateId,
+    structureValid:true,hostEvidenceComplete:false,verified:false,applied:false,
+    note:'evidence structure only: live wiring unverified'});
 }
