@@ -8,7 +8,7 @@ import {
   listRarities, getRarity, listAuraElements, getAuraElement,
   validateRarityAura, auraTagFor, listUniqueItems, getUniqueItem,
   validateItemDefinition, createUniqueInstance,
-  validateUniqueLoadout, summarizeUniqueLoadout,
+  validateUniqueLoadout, summarizeUniqueLoadout, summarizeVerifiedUniqueLoadout,
   SHARED_SCHEMA, HOST_ACQUISITION_SOURCE, mapRarityTo749, mapRarityFrom749,
   convertStatsTo749, convertStatsFrom749,
   validateAcquisitionUids, toSharedItemInstance, toUnverifiedItemReference,
@@ -194,6 +194,37 @@ test('summarize: deterministic totals and effects regardless of order', () => {
     ['ash_bleed', 'giant_stance', 'wind_dash']);
   assert.deepEqual(summarizeUniqueLoadout([...loadout].reverse()), summary);
   assert.equal(summarizeUniqueLoadout([loadout[0], loadout[0]]).ok, false);
+  // Catalog-only preview contract (DOT counterexample): a fabricated
+  // instance may appear in the preview, but it is explicitly not
+  // verified/applied and must never feed combat calculation.
+  assert.equal(summary.previewOnly, true);
+  assert.equal(summary.catalogOnly, true);
+  assert.equal(summary.verified, false);
+  assert.equal(summary.applied, false);
+  const fake = {
+    instanceId: 'made_up', itemId: 'frostmoon_star_staff',
+    rarityId: 'unique', slot: 'weapon', ownerId: 'no_receipt',
+  };
+  const preview = summarizeUniqueLoadout([fake]);
+  assert.equal(preview.ok, true);
+  assert.equal(preview.previewOnly, true);
+  assert.equal(preview.verified, false);
+  assert.equal(preview.applied, false);
+  // Verified path: no proof / mismatched proof fails closed, no totals.
+  for (const proofs of [undefined, [], [null], [proofFor(fake, { ownerId: 'other' })]]) {
+    const denied = summarizeVerifiedUniqueLoadout([fake], proofs);
+    assert.equal(denied.ok, false);
+    assert.equal(denied.error.code, 'UNVERIFIED_INSTANCE');
+    assert.equal('totals' in denied, false);
+    assert.equal('effects' in denied, false);
+  }
+  const verified = summarizeVerifiedUniqueLoadout(
+    loadout, loadout.map((i) => proofFor(i)));
+  assert.equal(verified.ok, true);
+  assert.equal(verified.verified, true);
+  assert.equal(verified.previewOnly, false);
+  assert.deepEqual(verified.totals, summary.totals);
+  assert.deepEqual(verified.effects, summary.effects);
 });
 
 test('purity: no randomness/clock/browser/IO tokens, no imports', () => {

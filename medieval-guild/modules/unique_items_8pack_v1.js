@@ -28,6 +28,12 @@
 //   effect, owner, nor UID. This module cannot cryptographically verify
 //   proof origin: the host must only pass proof it looked up in its own
 //   ledger, never caller-supplied values echoed back.
+// - summarizeUniqueLoadout is catalog-only/preview: it sums catalog
+//   numbers for display and returns previewOnly/catalogOnly true,
+//   verified/applied false. Its totals/effects must never be applied
+//   to combat. Actual combat totals come only from
+//   summarizeVerifiedUniqueLoadout, where every instance passes the
+//   host acquisition proof gate below.
 // - Instance/proof/shared-item inputs are read through descriptor
 //   snapshots: accessor properties (getters) are rejected without being
 //   invoked, so a throwing itemId getter fails closed instead of
@@ -489,8 +495,12 @@ export function validateUniqueLoadout(instances) {
   return succeed({ ownerId, count: instances.length });
 }
 
-// Deterministic summary: summed base stats plus the active unique
-// effects, sorted by itemId so input order never changes the output.
+// CATALOG-ONLY PREVIEW. Deterministic catalog summary: summed catalog
+// base stats plus catalog unique effects, sorted by itemId. This takes
+// no host proof, so an arbitrary caller-built instance can appear here;
+// the result is explicitly previewOnly/catalogOnly and NOT verified or
+// applied. Never feed these totals/effects into combat calculation —
+// use summarizeVerifiedUniqueLoadout for that.
 export function summarizeUniqueLoadout(instances) {
   const check = validateUniqueLoadout(instances);
   if (!check.ok) return check;
@@ -507,6 +517,42 @@ export function summarizeUniqueLoadout(instances) {
   }
   return succeed({
     ownerId: check.ownerId, count: check.count, totals, effects,
+    previewOnly: true, catalogOnly: true, verified: false, applied: false,
+    usage: 'catalog-preview-only; do not apply to combat',
+  });
+}
+
+// Verified loadout summary for actual combat calculation. hostProofs is
+// an array parallel to instances; EVERY instance must pass the host
+// acquisition proof gate (hostProofProblem) or the whole summary fails
+// closed with UNVERIFIED_INSTANCE and issues no totals/effects.
+export function summarizeVerifiedUniqueLoadout(instances, hostProofs) {
+  const check = validateUniqueLoadout(instances);
+  if (!check.ok) return check;
+  if (!Array.isArray(hostProofs) || hostProofs.length !== instances.length) {
+    return fail('UNVERIFIED_INSTANCE',
+      'one host acquisition proof per instance is required');
+  }
+  const totals = stats(0, 0, 0, 0, 0, 0);
+  const effects = [];
+  const pairs = instances.map((raw, i) => {
+    const { instance, item } = snapshotInstance(raw);
+    return { instance, item, proof: hostProofs[i] };
+  }).sort((a, b) => (a.instance.itemId < b.instance.itemId ? -1 : 1));
+  for (const { instance, item, proof } of pairs) {
+    const uidProblem = acquisitionUidProblem(instance.instanceId);
+    if (uidProblem) return fail('INVALID_UID', uidProblem);
+    const proofProblem = hostProofProblem(proof, instance, item);
+    if (proofProblem) return fail('UNVERIFIED_INSTANCE', proofProblem);
+    for (const key of STAT_KEYS) totals[key] += item.baseStats[key];
+    effects.push({
+      itemId: item.id, effectId: item.uniqueEffect.id, trigger: item.uniqueEffect.trigger,
+    });
+  }
+  return succeed({
+    ownerId: check.ownerId, count: check.count, totals, effects,
+    previewOnly: false, catalogOnly: false, verified: true, applied: false,
+    usage: 'host-proof-verified totals; host applies to combat',
   });
 }
 
