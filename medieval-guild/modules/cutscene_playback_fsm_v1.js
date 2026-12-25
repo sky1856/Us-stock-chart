@@ -45,7 +45,7 @@ export const SUBTITLE_FONT_CONTRACT = deepFreeze({
 
 export const BLOCK_META = deepFreeze({
   id: 'cutscene_playback_fsm_v1',
-  version: '1.0.0',
+  version: '1.0.1',
   name: '컷신 재생 FSM(play/skip/fade/fallback)',
   deterministic: true,
   subtitleFontFamily: SUBTITLE_FONT_CONTRACT.fontFamily,
@@ -54,7 +54,7 @@ export const BLOCK_META = deepFreeze({
 
 export const STATUSES = deepFreeze(['idle', 'fading_in', 'playing', 'fallback', 'fading_out', 'completed']);
 export const FALLBACK_REASONS = deepFreeze(['media_error', 'decode_error', 'unsupported_format', 'load_timeout']);
-export const MAX_FADE_MS = 2000;
+export const MAX_FADE_MS = 3000; // #759 여신 3초 여운 페이드와 단일 기준
 export const DEFAULT_FADE_MS = 400;
 export const MAX_DURATION_MS = 600000;
 export const MAX_SUBTITLE_CUES = 200;

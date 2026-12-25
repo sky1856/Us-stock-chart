@@ -18,7 +18,7 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-check('meta', BLOCK_META.id === 'cutscene_playback_fsm_v1' && BLOCK_META.version === '1.0.0'
+check('meta', BLOCK_META.id === 'cutscene_playback_fsm_v1' && BLOCK_META.version === '1.0.1'
   && BLOCK_META.verification.module === 'module-qa-only'
   && BLOCK_META.verification.integration === 'not-verified');
 check('subtitle font contract Noto Serif KR',
@@ -58,7 +58,7 @@ for (const [label, bad] of [
   ['dup cueId', { ...CONFIG, subtitles: [
     { cueId: 'a_1', startMs: 0, endMs: 100, textKo: 'x' },
     { cueId: 'a_1', startMs: 100, endMs: 200, textKo: 'y' }] }],
-  ['fade too long', { ...CONFIG, fadeInMs: 2001 }],
+  ['fade too long', { ...CONFIG, fadeInMs: 3001 }],
   ['duration 0', { ...CONFIG, durationMs: 0 }],
   ['extra key', { ...CONFIG, autoplay: true }],
   ['skippable non-bool', { ...CONFIG, skippable: 'yes' }],
@@ -210,5 +210,6 @@ for (const banned of ['Date.now', 'Math.random', 'document.', 'window.', 'fetch(
   check(`purity no ${banned}`, !src.includes(banned));
 }
 
+check('fade 3000 accepted (#759 goddess linger)', createCutsceneState({ ...CONFIG, fadeOutMs: 3000 }).ok);
 console.log(`cutscene_playback_fsm_v1: ${checks - failures}/${checks} PASS`);
 if (failures > 0) process.exit(1);
