@@ -249,6 +249,40 @@ export function createUALHero(THREE, lib, clips, kit, opts) {
     return { clip: clipName, duration: clip.duration, time: time || 0 };
   }
 
+  /* ?v=93 — 필수 모션 7종 연결용 클립 재생기(ual_essential_anims_v93.js 가 사용).
+     · loop:true  → LoopRepeat (이미 같은 클립이면 끊지 않고 timeScale 만 갱신)
+     · loop:false → LoopOnce + clampWhenFinished(옵션) — 1회성 모션 끝나면 마지막 자세 유지 또는 다음 클립으로 복귀
+     · fade>0     → 이전 액션에서 crossFadeFrom 으로 자연스럽게 전환 */
+  function playClip(clipName, opts) {
+    const clip = clipMap.get(clipName);
+    if (!clip) throw new Error('playClip: clip not found "' + clipName + '"');
+    const o = opts || {};
+    const loop = o.loop !== false;
+    const fade = Math.max(0, +o.fade || 0);
+    const ts = Number.isFinite(+o.timeScale) && +o.timeScale > 0 ? +o.timeScale : 1;
+    const action = mixer.clipAction(clip);
+    const same = currentAction === action;
+    const loopingSame = same && loop && currentClip === clipName && !o.restart;
+    if (loopingSame) {
+      action.setEffectiveTimeScale(ts);
+    } else {
+      action.reset();
+      action.enabled = true;
+      action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+      action.clampWhenFinished = !loop && !!o.clampWhenFinished;
+      action.setEffectiveTimeScale(ts);
+      action.setEffectiveWeight(1);
+      action.play();
+      if (!same && currentAction) {
+        if (fade > 0) { try { action.crossFadeFrom(currentAction, fade, false); } catch (e) { /* noop */ } }
+        else { try { currentAction.stop(); } catch (e) { /* noop */ } }
+      }
+      currentAction = action; currentClip = clipName;
+    }
+    root.updateMatrixWorld(true);
+    return { clip: clipName, duration: clip.duration, loop, clampWhenFinished: action.clampWhenFinished, timeScale: ts, fade };
+  }
+
   const hero = {
     cls, root, actor, skinned, skinnedMeshes, bones: boneMap, anchors, kit,
     get showHelm() { return showHelm; },
@@ -260,7 +294,23 @@ export function createUALHero(THREE, lib, clips, kit, opts) {
     setEquipBlock: attachBlock,
     setShowHelm,
     setPose,
+    playClip,
     clipNames() { return Array.from(clipMap.keys()); },
+    hasClip(name) { return clipMap.has(name); },
+    clipDuration(name) { const c = clipMap.get(name); return c ? c.duration : 0; },
+    animationState() {
+      return {
+        clip: currentClip,
+        time: currentAction ? currentAction.time : 0,
+        paused: !!(currentAction && currentAction.paused),
+        enabled: !!(currentAction && currentAction.enabled),
+        loop: currentAction ? currentAction.loop : null,
+        clampWhenFinished: !!(currentAction && currentAction.clampWhenFinished),
+        timeScale: currentAction ? currentAction.getEffectiveTimeScale() : 0,
+        weight: currentAction ? currentAction.getEffectiveWeight() : 0,
+        running: !!(currentAction && currentAction.isRunning()),
+      };
+    },
     update(dt) { mixer.update(dt); root.updateMatrixWorld(true); },
     stats() {
       let liveMeshes = 0, liveGeos = 0;
