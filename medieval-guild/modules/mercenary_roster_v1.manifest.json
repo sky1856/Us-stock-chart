@@ -1,0 +1,34 @@
+{
+  "id": "mercenary_roster_v1",
+  "path": "medieval-guild/modules/mercenary_roster_v1.js",
+  "version": "1.0.0",
+  "kind": "pure-logic",
+  "description": "용병 고용 최대2/특성6/해고(퇴직금 일당x3)/장비 내구·마모·전량수리(파손 단가x2). 유료행동은 host_ledger 영수증 결합 필수, 특성 투영 applied:false",
+  "qa": "medieval-guild/qa/test_mercenary_roster_v1.mjs",
+  "qaResult": "20/20 PASS",
+  "verification": {
+    "data": "module-qa-only",
+    "integration": "unverified",
+    "render": "unverified",
+    "device": "unverified"
+  },
+  "approval": {
+    "finalPass": false,
+    "mergeAllowed": false,
+    "integrationApproved": false
+  },
+  "files": [
+    {
+      "path": "medieval-guild/modules/mercenary_roster_v1.js",
+      "sha256": "a40da2d73fa97cc0d2065cbe2074b061dbf7b2166764cb1c34d474f4430d90fd"
+    },
+    {
+      "path": "medieval-guild/qa/test_mercenary_roster_v1.mjs",
+      "sha256": "727102eac676030407b49ea54bd69fdc750b1f0acf36116f2731dc2eabad1f0c"
+    }
+  ],
+  "limitations": [
+    "숫자는 테스트 가설, 본편 통합·밸런스·실기기 미검증.",
+    "순수 모듈은 영수증/proof 발급 진위를 검증할 수 없음 — 호스트 원장 재확인 경계."
+  ]
+}
