@@ -252,7 +252,7 @@ const probe = {
   ready: false, manual, quality, dungeon: startDungeon, preset: 'overview',
   bossDefeated: false, portalActive: false, returnCount: 0, lastReturn: null,
   fallback: false, errors: [], frames: 0, drawCalls: 0, triangles: 0, camera: null,
-  occluded: [], built: {}, stats: {}
+  occluded: [], built: {}, stats: {}, glb: {}
 };
 window.__DUN__ = probe;
 window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
@@ -328,6 +328,17 @@ function ensureBuilt(id) {
     st.buildMs = Math.round(performance.now() - t0);
     probe.built[id] = st.buildMs;
     probe.stats[id] = st.inst.getStats();
+    /* HF SF3D 실사 GLB 보스·몹(동적 GLTFLoader) — 실패하면 절차 연출(고리·발광) 폴백 유지 */
+    if (typeof st.inst.loadGlbs === 'function') {
+      st.glbPromise = st.inst.loadGlbs().then((status) => {
+        probe.glb[id] = Object.assign({}, status);
+        probe.stats[id] = st.inst.getStats();
+        return status;
+      }).catch((e) => {
+        probe.errors.push('glb ' + id + ': ' + String((e && e.message) || e));
+        return null;
+      });
+    }
   } catch (e) {
     probe.errors.push('build ' + id + ': ' + String((e && e.stack) || e));
     bootErr.textContent = '던전 모듈을 만들지 못했습니다: ' + String((e && e.message) || e);
@@ -534,7 +545,7 @@ window.__DUNinfo = () => {
   const id = probe.dungeon;
   const inst = activeInst;
   return {
-    probe: { ready: probe.ready, fallback: probe.fallback, dungeon: id, preset: probe.preset, bossDefeated: probe.bossDefeated, portalActive: probe.portalActive, returnCount: probe.returnCount, frames: probe.frames, errors: probe.errors, drawCalls: probe.drawCalls, triangles: probe.triangles, occluded: probe.occluded, occluderCount: inst ? inst.occluderIds.length : 0, built: probe.built, stats: probe.stats },
+    probe: { ready: probe.ready, fallback: probe.fallback, dungeon: id, preset: probe.preset, bossDefeated: probe.bossDefeated, portalActive: probe.portalActive, returnCount: probe.returnCount, frames: probe.frames, errors: probe.errors, drawCalls: probe.drawCalls, triangles: probe.triangles, occluded: probe.occluded, occluderCount: inst ? inst.occluderIds.length : 0, built: probe.built, stats: probe.stats, glb: probe.glb },
     camera: { x: +camera.position.x.toFixed(3), y: +camera.position.y.toFixed(3), z: +camera.position.z.toFixed(3), fov: +camera.fov.toFixed(1) },
     dungeon: id,
     meta: DUNGEON_META[id],
@@ -546,8 +557,25 @@ window.__DUNinfo = () => {
       boss: +inst.getHeight(inst.bossAnchor.x, inst.bossAnchor.z).toFixed(3),
       mid: +inst.getHeight(0, 1.5).toFixed(3)
     } : null,
-    state: inst ? inst.getState() : null
+    state: inst ? inst.getState() : null,
+    glb: inst ? inst.getGlbState() : null
   };
+};
+/* HF SF3D GLB 프로브 — 현재(또는 지정) 던전의 보스·몹 GLB 로드 상태 */
+window.__DUNglb = (id) => {
+  const k = DUNGEON_IDS.includes(id) ? id : probe.dungeon;
+  const st = scenes[k];
+  if (!st || !st.inst) return null;
+  return Object.assign({}, st.inst.getGlbState(), { dungeon: k });
+};
+window.__DUNwaitGlb = (id) => {
+  const ks = id ? [id] : DUNGEON_IDS.slice();
+  return Promise.all(ks.map((k) => {
+    const st = scenes[k];
+    if (!st) return null;
+    if (!st.inst) { const i = ensureBuilt(k); if (!i) return null; }
+    return st.glbPromise || null;
+  })).then(() => ks.map((k) => window.__DUNglb(k)));
 };
 
 /* ── 메인 루프 ── */
