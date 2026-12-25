@@ -51,7 +51,7 @@ ok(getDungeon('hidden_vein_cave')?.dailyEntryLimit === 2, 'dungeon lookup');
 ok(getFieldBoss('ash_commander')?.level === 44, 'field boss lookup');
 // 확정 명단 (닷 보완): 이름·id·순서 정확히 일치
 ok(JSON.stringify(DUNGEONS.map((d) => d.nameKo)) === JSON.stringify(['숨겨진 광맥 굴', '잊혀진 지하 묘지']), 'confirmed dungeon names');
-ok(JSON.stringify(FIELD_BOSSES.map((b) => b.nameKo)) === JSON.stringify(['잿빛 송곳니', '늙은 곡괭이 거인', '늪의 흑기사', '잿빛 사령관']), 'confirmed field boss names');
+ok(JSON.stringify(FIELD_BOSSES.map((b) => b.nameKo)) === JSON.stringify(['잿빛 송곳니', '녹슨 곡괭이 거인', '늪의 흑기사', '잿빛 사령관']), 'confirmed field boss names');
 ok(JSON.stringify(DUNGEONS.map((d) => d.id)) === JSON.stringify(CONFIRMED_ROSTER.dungeonIds), 'confirmed dungeon ids');
 ok(JSON.stringify(FIELD_BOSSES.map((b) => b.id)) === JSON.stringify(CONFIRMED_ROSTER.fieldBossIds), 'confirmed field boss ids');
 ok(getDungeon('constructor') === null && getDungeon(42) === null && getFieldBoss('__proto__') === null, 'lookup guards');
@@ -300,7 +300,7 @@ ok(bothConsumed.claimLedger.length === 1
   && bothConsumed.claimLedger[0].claimId === 'evt-both-1'
   && bothConsumed.claimLedger[0].receiptId === 'rcpt-evt-both-1',
   'receipt and claim consumed together in one ledger entry');
-ok(getFieldBoss('red_pickaxe_giant')?.nameKo === '늙은 곡괭이 거인'
+ok(getFieldBoss('red_pickaxe_giant')?.nameKo === '녹슨 곡괭이 거인'
   && getFieldBoss('swamp_goblin_giant') === null, 'red pickaxe giant id/name synced');
 ok(LEDGER_POLICY.canonicalStore === 'host-ledger' && LEDGER_POLICY.localWindowCap === 512
   && LEDGER_POLICY.pruneOnlyAfterHostCheckpoint && LEDGER_POLICY.receiptDeletionForbidden

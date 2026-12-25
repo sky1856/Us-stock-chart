@@ -59,7 +59,7 @@ export const CONFIRMED_ROSTER = Object.freeze({
   dungeonIds: Object.freeze(['hidden_vein_cave', 'forgotten_underground_cemetery']),
   dungeonNamesKo: Object.freeze(['숨겨진 광맥 굴', '잊혀진 지하 묘지']),
   fieldBossIds: Object.freeze(['ash_fang', 'red_pickaxe_giant', 'swamp_black_knight', 'ash_commander']),
-  fieldBossNamesKo: Object.freeze(['잿빛 송곳니', '늙은 곡괭이 거인', '늪의 흑기사', '잿빛 사령관']),
+  fieldBossNamesKo: Object.freeze(['잿빛 송곳니', '녹슨 곡괭이 거인', '늪의 흑기사', '잿빛 사령관']),
 });
 
 const ID_RE = /^[a-z][a-z0-9_]{2,63}$/;
@@ -116,7 +116,7 @@ export const FIELD_BOSSES = Object.freeze([
     ],
   },
   {
-    id: 'red_pickaxe_giant', nameKo: '늙은 곡괭이 거인', zone: 'swamp', level: 28,
+    id: 'red_pickaxe_giant', nameKo: '녹슨 곡괭이 거인', zone: 'swamp', level: 28,
     hp: 96000, atk: 1420, def: 500, respawnMinutes: 180, enrageSeconds: 600,
     phasePcts: [70, 40, 15], dailyRewardCap: 1,
     rewardTiers: [
