@@ -218,6 +218,12 @@
     <button type="button" class="opt active" id="btnHead">머리 숨기기 (소켓 보기)</button>
     <button type="button" class="opt" id="btnNeckView">목 이음새 클로즈업</button>
   </div>
+  <div class="row r4">
+    <button type="button" class="opt active" id="btnGear">기사 장비 ON</button>
+    <button type="button" class="opt active" id="btnSword">장검</button>
+    <button type="button" class="opt active" id="btnShield">방패</button>
+    <button type="button" class="opt active" id="btnCape">망토</button>
+  </div>
   <button type="button" class="wide" id="btnAll" aria-expanded="false" aria-controls="clipSheet">전체 모션 46개 보기 ▾</button>
 </div>
 
@@ -254,9 +260,9 @@ window.addEventListener('unhandledrejection', function(e) {
 <script src="./vendor/viewer-apose/GLTFLoader.r147.js" onload="window.__showDiag('2) GLTFLoader OK ('+(typeof THREE!=='undefined'?typeof THREE.GLTFLoader:'no-THREE')+')')" onerror="window.__showErr('2) GLTFLoader.r147.js 로드 실패')"></script>
 <script>
 (() => {
-  const MODEL_FIXED_URL = './assets/models/test/warrior-apose-rigged.glb?v=3';
-  const MODEL_SMOOTH_URL = './assets/models/test/warrior-apose-rigged-smooth.glb?v=3';
-  const HEAD_URL = './assets/models/test/warrior-m-head-sf3d.glb?v=3';
+  const MODEL_FIXED_URL = './assets/models/test/warrior-apose-rigged.glb?v=4';
+  const MODEL_SMOOTH_URL = './assets/models/test/warrior-apose-rigged-smooth.glb?v=4';
+  const HEAD_URL = './assets/models/test/warrior-m-head-sf3d.glb?v=4';
   const MODEL_URL = MODEL_FIXED_URL;
   const loadingEl = document.getElementById('loading');
   const loadStatus = document.getElementById('loadStatus');
@@ -454,6 +460,7 @@ window.addEventListener('unhandledrejection', function(e) {
   let modelIdx = 0;
   let currentClipName = 'Idle_Loop';
   let currentClipOnce = false;
+  let pausedForShot = false;
   const modelCache = {};
   const MODELS = [
     { key: 'fixed', url: MODEL_FIXED_URL, label: '웨이트 보정', btn: '스무딩 보기' },
@@ -505,6 +512,17 @@ window.addEventListener('unhandledrejection', function(e) {
     headRoot = headGltf.scene;
     headMeshes = [];
     headRoot.traverse((o) => styleHeroMesh(o, headMeshes));
+    // 머리카락·피부 매트 보정: SF3D 원본(roughness 0.32)의 젖은 플라스틱 광택 제거
+    headRoot.traverse((o) => {
+      if (!o.isMesh) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach((m) => {
+        if (!m) return;
+        m.roughness = 0.84;
+        m.metalness = 0.0;
+        m.needsUpdate = true;
+      });
+    });
     const Mhead = new THREE.Matrix4()
       .makeTranslation(HEAD_ALIGN.x, HEAD_ALIGN.y, HEAD_ALIGN.z)
       .multiply(new THREE.Matrix4().makeRotationY(Math.PI))
@@ -692,11 +710,19 @@ window.addEventListener('unhandledrejection', function(e) {
       heroRoot.traverse((o) => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.pose(); });
       heroRoot.updateMatrixWorld(true);
       restBoneWorld = null;
-      heroRoot.traverse((o) => { if (!restBoneWorld && o.isBone && o.name === 'DEF-head') restBoneWorld = o.matrixWorld.clone(); });
-      subInfo.textContent = 'SF3D ' + (Math.round(tris / 100) / 10) + 'k tris · ' + skelBones + '관절 · ' + anims.length + '모션 · ' + def.label + ' · 머리 소켓 DEF-head · WebGL 풀 GPU';
+      restBoneWorlds = {};
+      heroRoot.traverse((o) => {
+        if (o.isBone) {
+          const k = REST_BONE_NAMES.find((n) => n === o.name || n.replace(/\./g, '') === o.name);
+          if (k) restBoneWorlds[k] = o.matrixWorld.clone();
+        }
+        if (!restBoneWorld && o.isBone && o.name === 'DEF-head') restBoneWorld = o.matrixWorld.clone();
+      });
+      subInfo.textContent = 'SF3D ' + (Math.round(tris / 100) / 10) + 'k tris · ' + skelBones + '관절 · ' + anims.length + '모션 · ' + def.label + ' · 머리 소켓 DEF-head · 기사 풀세트 · WebGL 풀 GPU';
       window.__showDiag('6) 메시 ' + meshCount + '개 · 정점 ' + verts + ' · 삼각형 ' + Math.round(tris) + ' · 뼈 ' + skelBones + '개');
       attachHead();
       loadHead();
+      attachGear();
 
       mixer = new THREE.AnimationMixer(heroRoot);
       anims.forEach((c) => clips.set(c.name, c));
@@ -777,7 +803,7 @@ window.addEventListener('unhandledrejection', function(e) {
     e.currentTarget.classList.toggle('active', neckZoom);
     if (neckZoom) {
       orbit.dist = 0.95; orbit.targetY = 1.60; orbit.pitch = 0.05; orbit.yaw = 0.25;
-      camera.clearViewOffset();
+      updateViewOffset();
       camera.updateProjectionMatrix();
     } else {
       fitCamera();
@@ -786,6 +812,725 @@ window.addEventListener('unhandledrejection', function(e) {
     applyCamera();
     userTouched = true;
   });
+
+  // ============================================================================
+  // 기사 풀세트 장비 (장검 · 카이트 방패 · 목 랩핑 · 무게감 있는 망토) — 이 뷰어 전용
+  // ============================================================================
+  const GEAR_URL = {
+    sword: './assets/models/test/wpn-longsword-sf3d.glb?v=4',
+    shield: './assets/models/test/wpn-shield-sf3d.glb?v=4',
+  };
+  const REST_BONE_NAMES = ['DEF-head', 'DEF-spine.003', 'DEF-spine.002', 'DEF-spine.001', 'DEF-hips', 'DEF-hand.R', 'DEF-forearm.L', 'DEF-hand.L'];
+  let restBoneWorlds = {};
+  const gearOn = { master: true, sword: true, shield: true, cape: true };
+  const gearAsset = { sword: null, shield: null };
+  const gearLoading = { sword: false, shield: false };
+  const gearRoot = { sword: null, shield: null };
+  let bodySkinned = null;
+  let neckSleeve = null, neckCollar = null;
+  let envTex = null;
+  const MAT = {};
+
+  // ---- 절차적 직물 텍스처(가죽·린넨·크림슨 울) ----
+  function makeWeaveTex(base, dark, light, weaveAlpha) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = base; g.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 128; i += 4) {
+      g.globalAlpha = weaveAlpha;
+      g.fillStyle = (i % 8 === 0) ? dark : light;
+      g.fillRect(0, i, 128, 2);
+      g.fillRect(i, 0, 2, 128);
+    }
+    for (let k = 0; k < 900; k++) {
+      g.globalAlpha = 0.03 + Math.random() * 0.05;
+      g.fillStyle = Math.random() < 0.5 ? dark : light;
+      g.fillRect((Math.random() * 128) | 0, (Math.random() * 128) | 0, 2, 1);
+    }
+    g.globalAlpha = 1;
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.encoding = THREE.sRGBEncoding;
+    t.anisotropy = Math.min(8, maxAnisoCache || 1);
+    return t;
+  }
+
+  // ---- 목 슬리브용 미세 피부톤 텍스처 ----
+  function makeSkinTex(base) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = base; g.fillRect(0, 0, 128, 128);
+    for (let k = 0; k < 500; k++) {
+      g.globalAlpha = 0.035 + Math.random() * 0.05;
+      g.fillStyle = Math.random() < 0.5 ? '#8f5f42' : '#d4a07b';
+      const w = 2 + (Math.random() * 6 | 0), h = 1 + (Math.random() * 2 | 0);
+      g.fillRect((Math.random() * 128) | 0, (Math.random() * 128) | 0, w, h);
+    }
+    g.globalAlpha = 1;
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.encoding = THREE.sRGBEncoding;
+    return t;
+  }
+
+  function ensureGearMaterials() {
+    if (MAT.sleeve) return;
+    // 피부톤 랩 슬리브: 머리 베이스 텍스처 목 부위 실측색을 렌더 조명에 맞춘 톤으로 (흰 티처럼 뜨지 않게)
+    MAT.sleeve = new THREE.MeshStandardMaterial({
+      map: makeSkinTex('#bd8663'),
+      color: 0xffffff, roughness: 0.88, metalness: 0.0, side: THREE.DoubleSide,
+    });
+    MAT.sleeve.map.repeat.set(3, 2);
+    MAT.collar = new THREE.MeshStandardMaterial({
+      map: makeWeaveTex('#2b2119', '#150e09', '#4a3728', 0.16),
+      color: 0xffffff, roughness: 0.86, metalness: 0.04, side: THREE.DoubleSide,
+    });
+    MAT.collar.map.repeat.set(10, 3);
+    MAT.capeOut = new THREE.MeshStandardMaterial({
+      map: makeWeaveTex('#5a161b', '#280609', '#8a2a2e', 0.14),
+      color: 0xffffff, roughness: 0.9, metalness: 0.0, side: THREE.DoubleSide,
+    });
+    MAT.capeOut.map.repeat.set(4, 6);
+    MAT.capeIn = new THREE.MeshStandardMaterial({
+      map: makeWeaveTex('#241d19', '#110d0a', '#3c3029', 0.12),
+      color: 0xffffff, roughness: 0.93, metalness: 0.0, side: THREE.DoubleSide,
+    });
+    MAT.capeIn.map.repeat.set(4, 6);
+    MAT.capeRim = new THREE.MeshStandardMaterial({ color: 0x1d1512, roughness: 0.9, metalness: 0.02, side: THREE.DoubleSide });
+  }
+
+  function findHeroBone(name) {
+    let b = null;
+    const plain = name.replace(/\./g, '');   // GLTFLoader 는 노드명의 '.' 을 제거한다 (DEF-hand.R → DEF-handR)
+    if (heroRoot) heroRoot.traverse((o) => { if (!b && o.isBone && (o.name === name || o.name === plain)) b = o; });
+    return b;
+  }
+
+  // ---- 1) 장검 소켓 (DEF-hand.R) ----
+  // weapon_metrics.json: longsword socketOffset_applyToMesh [0.0021, 0.3820, 0.0296] → 그립 중심이 원점
+  // hand.R 로컬: 그립 중심 = 팜 중앙(0.010, 0.100, 0.012), +Y(칼끝) → hand +Z(엄지·검지 쪽), ±Z(평면 법선) → hand ∓X(손바닥 법선)
+  const SWORD_MOUNT = {
+    bone: 'DEF-hand.R', socket: [0.0021, 0.3820, 0.0296], scale: 1.06, pos: [0.010, 0.100, 0.012],
+    cols: [[0, -1, 0], [0, 0, 1], [-1, 0, 0]], twist: 0,
+  };
+  // ---- 2) 카이트 방패 소켓 (DEF-forearm.L) ----
+  // weapon_metrics.json: shield socketOffset_applyToMesh [0, 0, 0.0064] → 뒷면 중심이 원점, -Z = 등불 문장 정면
+  // forearm.L 로컬: -X = 팔 바깥쪽(outer), +Y = 손 방향, +Z = 앞쪽
+  //   방패 +Y(위) → forearm -Y(팔꿈치 쪽), 방패 -Z(문장 정면) → forearm -X(바깥) → +Z → +X, 방패 +X → +Z
+  const SHIELD_MOUNT = {
+    bone: 'DEF-forearm.L', socket: [0, 0, 0.0064], scale: 0.76, pos: [-0.094, 0.170, -0.012],
+    cols: [[0, 0, 1], [0, -1, 0], [1, 0, 0]], twist: 0,
+  };
+
+  function makeStudioEnv() {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 64;
+    const g = c.getContext('2d');
+    const grd = g.createLinearGradient(0, 0, 0, 64);
+    grd.addColorStop(0.0, '#4a5f86');
+    grd.addColorStop(0.42, '#ffd9a8');
+    grd.addColorStop(0.55, '#6e5137');
+    grd.addColorStop(1.0, '#16110d');
+    g.fillStyle = grd; g.fillRect(0, 0, 128, 64);
+    const rg = g.createRadialGradient(92, 20, 2, 92, 20, 26);
+    rg.addColorStop(0, 'rgba(255,240,210,0.95)');
+    rg.addColorStop(1, 'rgba(255,240,210,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, 128, 64);
+    const t = new THREE.CanvasTexture(c);
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    t.encoding = THREE.sRGBEncoding;
+    return t;
+  }
+
+  function buildWeaponRoot(mount, gltf) {
+    const root = new THREE.Group();
+    root.matrixAutoUpdate = false;
+    const inner = gltf.scene;
+    inner.position.set(mount.socket[0], mount.socket[1], mount.socket[2]);
+    root.add(inner);
+    const R = new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(mount.cols[0][0], mount.cols[0][1], mount.cols[0][2]),
+      new THREE.Vector3(mount.cols[1][0], mount.cols[1][1], mount.cols[1][2]),
+      new THREE.Vector3(mount.cols[2][0], mount.cols[2][1], mount.cols[2][2]));
+    if (mount.twist) R.premultiply(new THREE.Matrix4().makeRotationY(mount.twist));
+    const S = mount.scale;
+    root.matrix.compose(
+      new THREE.Vector3(mount.pos[0], mount.pos[1], mount.pos[2]),
+      new THREE.Quaternion().setFromRotationMatrix(R),
+      new THREE.Vector3(S, S, S));
+    if (!envTex) envTex = makeStudioEnv();
+    inner.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach((m) => {
+        if (!m) return;
+        // SF3D 금속 재질 그대로면 환경맵 없는 씬에서 metalness≈1 → 검게 죽음: 하이라이트가 살아나게 보정
+        m.roughness = Math.max(m.roughness === undefined ? 0.4 : m.roughness, 0.36);
+        m.metalness = Math.min(m.metalness === undefined ? 0.5 : m.metalness, 0.72);
+        if (m.map) { m.map.anisotropy = maxAnisoCache; m.map.needsUpdate = true; }
+        if (m.normalMap) { m.normalMap.anisotropy = maxAnisoCache; m.normalMap.needsUpdate = true; }
+        m.envMap = envTex; m.envMapIntensity = 0.8;
+        m.needsUpdate = true;
+      });
+    });
+    return root;
+  }
+
+  function attachWeapon(key, mount) {
+    if (!heroRoot || !gearAsset[key]) return;
+    const bone = findHeroBone(mount.bone);
+    if (!bone) { window.__showDiag('장비 소켓 본 없음: ' + mount.bone, true); return; }
+    if (gearRoot[key] && gearRoot[key].parent) gearRoot[key].parent.remove(gearRoot[key]);
+    gearRoot[key] = buildWeaponRoot(mount, gearAsset[key]);
+    gearRoot[key].name = 'gear-' + key;
+    bone.add(gearRoot[key]);
+    applyGearVisibility();
+  }
+
+  const gearGLTFLoader = new THREE.GLTFLoader();
+  function loadGearAssets() {
+    ['sword', 'shield'].forEach((key) => {
+      if (gearAsset[key] || gearLoading[key]) return;
+      gearLoading[key] = true;
+      gearGLTFLoader.load(GEAR_URL[key],
+        (gltf) => {
+          gearLoading[key] = false;
+          gearAsset[key] = gltf;
+          window.__showDiag('9) 기사 장비 로드 완료: ' + key);
+          attachWeapon(key, key === 'sword' ? SWORD_MOUNT : SHIELD_MOUNT);
+        },
+        undefined,
+        (err) => {
+          gearLoading[key] = false;
+          window.__showDiag('장비 로드 실패(' + key + '): ' + (err && (err.message || err.type) ? (err.message || err.type) : String(err)), true);
+        });
+    });
+  }
+
+  // ---- 3) 목 랩핑: 스킨톤 슬리브 + 어두운 가죽 넥 칼라 (본체 스켈레톤 공유 SkinnedMesh) ----
+  // 실측(rest): 본체 목 컷 y 1.56(앞)~1.585(뒤) r≈0.055 / 분리형 머리 목 rim y 1.51~1.54 r 0.055~0.075
+  // 프로파일 [y, rx, rzFront, rzBack, zc] — 슬리브는 rim 을 덮고 위로는 머리 목 안으로 감춰짐
+  const NECK_SLEEVE_PROFILE = [
+    [1.492, 0.062, 0.056, 0.060, -0.010],
+    [1.512, 0.068, 0.058, 0.066, -0.008],
+    [1.530, 0.076, 0.062, 0.080, -0.006],
+    [1.548, 0.074, 0.064, 0.076, -0.004],
+    [1.565, 0.070, 0.064, 0.070, -0.002],
+    [1.580, 0.069, 0.062, 0.069, 0.000],
+    [1.592, 0.064, 0.060, 0.069, 0.000],
+    [1.604, 0.062, 0.058, 0.069, 0.000],
+    [1.614, 0.054, 0.052, 0.060, 0.000],
+  ];
+  const NECK_COLLAR_PROFILE = [
+    [1.498, 0.112, 0.088, 0.100, -0.020],
+    [1.512, 0.096, 0.080, 0.088, -0.016],
+    [1.528, 0.084, 0.074, 0.084, -0.010],
+    [1.540, 0.080, 0.072, 0.082, -0.006],
+    [1.554, 0.080, 0.072, 0.082, -0.004],
+    [1.559, 0.076, 0.068, 0.078, -0.004],
+    [1.551, 0.073, 0.065, 0.074, -0.004],
+  ];
+
+  function buildBandGeometry(profile, segs, uRep, vRep) {
+    const pos = [], uv = [], idx = [];
+    const rows = profile.length;
+    const y0 = profile[0][0], y1 = profile[rows - 1][0];
+    for (let r = 0; r < rows; r++) {
+      const p = profile[r];
+      for (let s = 0; s <= segs; s++) {
+        const a = (s / segs) * Math.PI * 2;
+        const cs = Math.cos(a), sn = Math.sin(a);
+        const rz = sn >= 0 ? p[2] : p[3];
+        pos.push(cs * p[1], p[0], p[4] + sn * rz);
+        uv.push((s / segs) * uRep, ((p[0] - y0) / (y1 - y0)) * vRep);
+      }
+    }
+    const W = segs + 1;
+    for (let r = 0; r < rows - 1; r++) {
+      for (let s = 0; s < segs; s++) {
+        const a = r * W + s, b = r * W + s + 1, c = (r + 1) * W + s, d = (r + 1) * W + s + 1;
+        idx.push(a, c, b, b, c, d);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  function neckSkinWeights(y) {
+    // [y, DEF-head, DEF-spine.003, 양어깨] — 본체 목 스킨 실측 블렌드(상단은 분리형 머리 DEF-head 쪽으로 강화)
+    const T = [
+      [1.48, 0.05, 0.72, 0.23],
+      [1.53, 0.35, 0.36, 0.29],
+      [1.56, 0.68, 0.25, 0.07],
+      [1.585, 0.80, 0.17, 0.03],
+      [1.60, 0.95, 0.05, 0.00],
+      [1.62, 1.00, 0.00, 0.00],
+    ];
+    if (y <= T[0][0]) return T[0];
+    for (let i = 0; i < T.length - 1; i++) {
+      if (y <= T[i + 1][0]) {
+        const f = (y - T[i][0]) / (T[i + 1][0] - T[i][0]);
+        return [y, T[i][1] + (T[i + 1][1] - T[i][1]) * f, T[i][2] + (T[i + 1][2] - T[i][2]) * f, T[i][3] + (T[i + 1][3] - T[i][3]) * f];
+      }
+    }
+    return T[T.length - 1];
+  }
+
+  function makeNeckSkinned(geo, mat, body, nameStr) {
+    const skel = body.skeleton;
+    const nameToIdx = {};
+    skel.bones.forEach((b, i) => { nameToIdx[b.name.replace(/\./g, '')] = i; });
+    const pos = geo.attributes.position;
+    const si = new Uint16Array(pos.count * 4);
+    const sw = new Float32Array(pos.count * 4);
+    const iHead = nameToIdx['DEF-head'], iSpine = nameToIdx['DEF-spine003'];
+    const iSL = nameToIdx['DEF-shoulderL'], iSR = nameToIdx['DEF-shoulderR'];
+    for (let i = 0; i < pos.count; i++) {
+      const w = neckSkinWeights(pos.getY(i));
+      const x = pos.getX(i);
+      const shL = w[3] * (x >= 0 ? 1 : 0);
+      const shR = w[3] * (x < 0 ? 1 : 0);
+      const list = [[iHead, w[1]], [iSpine, w[2]], [iSL, shL], [iSR, shR]];
+      list.sort((a, b) => b[1] - a[1]);
+      for (let k = 0; k < 4; k++) {
+        si[i * 4 + k] = (list[k][0] == null ? 0 : list[k][0]);
+        sw[i * 4 + k] = list[k][1] || 0;
+      }
+    }
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    const mesh = new THREE.SkinnedMesh(geo, mat);
+    mesh.name = nameStr;
+    mesh.frustumCulled = false;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.bind(skel, body.bindMatrix);
+    return mesh;
+  }
+
+  function attachNeckWrap() {
+    if (!heroRoot) return;
+    ensureGearMaterials();
+    bodySkinned = null;
+    heroRoot.traverse((o) => {
+      if (!bodySkinned && o.isSkinnedMesh && o.name !== 'neck-sleeve' && o.name !== 'neck-collar') bodySkinned = o;
+    });
+    if (!bodySkinned || !bodySkinned.skeleton) return;
+    if (neckSleeve && neckSleeve.parent) neckSleeve.parent.remove(neckSleeve);
+    if (neckCollar && neckCollar.parent) neckCollar.parent.remove(neckCollar);
+    neckSleeve = makeNeckSkinned(buildBandGeometry(NECK_SLEEVE_PROFILE, 28, 4, 3), MAT.sleeve, bodySkinned, 'neck-sleeve');
+    neckCollar = makeNeckSkinned(buildBandGeometry(NECK_COLLAR_PROFILE, 28, 8, 2), MAT.collar, bodySkinned, 'neck-collar');
+    heroRoot.add(neckSleeve);
+    heroRoot.add(neckCollar);
+  }
+
+  // ---- 4) 무게감 있는 기사 망토 (척추 본을 따라 등을 감싸고 중력으로 낙하 — 관성 스웨이) ----
+  // rest 기준 등 피부선(z)을 높이별로 샘플링 — 실행 중에는 각 높이의 척추 본으로 변환해 현재 등 표면을 따라간다.
+  const CAPE = {
+    cols: 15, rows: 17, len: 1.06, topHalf: 0.185, botHalf: 0.275, thick: 0.014,
+    restL: new THREE.Vector3(-0.185, 1.452, -0.130),
+    restR: new THREE.Vector3(0.185, 1.452, -0.130),
+    restC: new THREE.Vector3(0.0, 1.464, -0.132),
+    restTopY: 1.464,
+  };
+  const CAPE_CHAIN = [
+    // [y(rest), zback(rest), bone]
+    [1.464, -0.132, 'DEF-spine.003'],
+    [1.430, -0.148, 'DEF-spine.003'],
+    [1.385, -0.155, 'DEF-spine.003'],
+    [1.315, -0.155, 'DEF-spine.003'],
+    [1.175, -0.147, 'DEF-spine.002'],
+    [1.050, -0.137, 'DEF-spine.001'],
+    [0.920, -0.149, 'DEF-hips'],
+  ];
+  const _ccP = [], _ccB = [];
+  for (let i = 0; i < CAPE_CHAIN.length; i++) { _ccP.push(new THREE.Vector3()); _ccB.push(new THREE.Vector3()); }
+  const capeChainBones = [];
+  for (let i = 0; i < CAPE_CHAIN.length; i++) {
+    capeChainBones.push({ bone: null, inv: null });
+  }
+  const CAPE_RIM = (() => {
+    const pts = [];
+    const { cols, rows } = CAPE;
+    for (let c = 0; c < cols; c++) pts.push([0, c]);
+    for (let r = 1; r < rows; r++) pts.push([r, cols - 1]);
+    for (let c = cols - 2; c >= 0; c--) pts.push([rows - 1, c]);
+    for (let r = rows - 2; r >= 1; r--) pts.push([r, 0]);
+    return pts;
+  })();
+  let capeOuterMesh = null, capeInnerMesh = null, capeRimMesh = null;
+  let capeBone = null, capeInvRest = null;
+  let capeProbes = null;          // 등 표면 실측용 몸통 정점 표본(CPU 스키닝)
+  let _probePos = null;
+  const _capeRows = [];
+  const capeSim = { thP: 0, thPd: 0, thS: 0, thSd: 0, axS: 0, azS: 0, prevA: null, prevV: null, t: 0, primed: false };
+  const _capeM = new THREE.Matrix4();
+  const _capeTmp = new THREE.Matrix4();
+  const _rp = new THREE.Vector3(), _rb = new THREE.Vector3();
+  const _cL = new THREE.Vector3(), _cR = new THREE.Vector3(), _cC = new THREE.Vector3();
+  const _ce = new THREE.Vector3(), _cb = new THREE.Vector3(), _cd = new THREE.Vector3();
+  const _cup = new THREE.Vector3(0, 1, 0), _cx = new THREE.Vector3(1, 0, 0), _cz = new THREE.Vector3(0, 0, 1);
+
+  function buildCapeGeoms() {
+    const { cols, rows } = CAPE;
+    const n = cols * rows;
+    const mk = () => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+      const idx = [];
+      for (let r = 0; r < rows - 1; r++) for (let c = 0; c < cols - 1; c++) {
+        const a = r * cols + c, b = a + 1, d = a + cols, e = d + 1;
+        idx.push(a, b, d, b, e, d);
+      }
+      g.setIndex(idx);
+      return g;
+    };
+    capeOuterMesh = new THREE.Mesh(mk(), MAT.capeOut);
+    capeInnerMesh = new THREE.Mesh(mk(), MAT.capeIn);
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(CAPE_RIM.length * 6 * 3), 3));
+    capeRimMesh = new THREE.Mesh(rg, MAT.capeRim);
+    [capeOuterMesh, capeInnerMesh, capeRimMesh].forEach((m) => {
+      m.frustumCulled = false;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.matrixAutoUpdate = false;   // 월드 좌표로 직접 갱신
+      scene.add(m);
+    });
+  }
+
+  function buildCapeProbes(body) {
+    const geo = body.geometry;
+    const pa = geo.attributes.position, ja = geo.attributes.skinIndex, wa = geo.attributes.skinWeight;
+    const bones = body.skeleton.bones;
+    const torsoSet = {};
+    ['DEF-hips', 'DEF-spine.001', 'DEF-spine.002', 'DEF-spine.003'].forEach((n) => {
+      const k = bones.findIndex((bb) => bb.name.replace(/\./g, '') === n.replace(/\./g, ''));
+      if (k >= 0) torsoSet[k] = 1;
+    });
+    const list = [];
+    for (let i = 0; i < pa.count; i += 3) {
+      const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i);
+      if (y < 0.40 || y > 1.47 || Math.abs(x) > 0.24 || z > -0.03) continue;
+      let tw = 0;
+      const j = [ja.getX(i), ja.getY(i), ja.getZ(i), ja.getW(i)];
+      const w = [wa.getX(i), wa.getY(i), wa.getZ(i), wa.getW(i)];
+      for (let k = 0; k < 4; k++) {
+        if (torsoSet[j[k]]) tw += w[k];
+      }
+      if (tw < 0.6) continue;
+      list.push({ x: x, y: y, z: z, j: j, w: w });
+    }
+    capeProbes = list;
+    _probePos = new Float32Array(list.length * 3);
+    for (let r = 0; r < CAPE.rows; r++) _capeRows.push({ P: new THREE.Vector3(), B: new THREE.Vector3(), e: null, halfW: 0, off: 0 });
+    window.__showDiag('기사 맘토 등 프로브 ' + list.length + '개');
+  }
+
+  function updateCape(dt) {
+    if (!capeBone || !capeInvRest || !capeOuterMesh) return;
+    dt = Math.max(1 / 240, Math.min(0.05, dt || 0.016));
+    _capeM.copy(capeBone.matrixWorld).multiply(capeInvRest);
+    const L = _cL.copy(CAPE.restL).applyMatrix4(_capeM);
+    const R = _cR.copy(CAPE.restR).applyMatrix4(_capeM);
+    const C0 = _cC.copy(CAPE.restC).applyMatrix4(_capeM);
+
+    if (capeSim.primed && capeSim.prevA) {
+      const vx = (C0.x - capeSim.prevA.x) / dt, vy = (C0.y - capeSim.prevA.y) / dt, vz = (C0.z - capeSim.prevA.z) / dt;
+      if (capeSim.prevV) {
+        const ax = (vx - capeSim.prevV.x) / dt, ay = (vy - capeSim.prevV.y) / dt, az = (vz - capeSim.prevV.z) / dt;
+        const k = Math.min(1, dt * 9);
+        capeSim.axS += (Math.max(-30, Math.min(30, ax)) - capeSim.axS) * k;
+        capeSim.azS += (Math.max(-30, Math.min(30, az)) - capeSim.azS) * k;
+      }
+      capeSim.prevV = { x: vx, y: vy, z: vz };
+    }
+    capeSim.prevA = { x: C0.x, y: C0.y, z: C0.z };
+    capeSim.primed = true;
+    capeSim.t += dt;
+
+    // Idle: 미세한 호흡 흔들림만. Walk/Sprint/Roll/Sword_Attack 에서만 작고 묵직한 관성 스웨이.
+    const clipObj = clips.get(currentClipName);
+    const dur = clipObj ? Math.max(0.2, clipObj.duration) : 1.3;
+    let drag = 0, gaitP = 0, gaitS = 0;
+    const nm = currentClipName;
+    if (!restMode) {
+      if (nm === 'Walk_Loop' || nm === 'Walk_Formal_Loop') { drag = 0.040; gaitP = 0.010; gaitS = 0.016; }
+      else if (nm === 'Sprint_Loop') { drag = 0.060; gaitP = 0.014; gaitS = 0.022; }
+      else if (nm === 'Jog_Fwd_Loop') { drag = 0.050; gaitP = 0.012; gaitS = 0.020; }
+      else if (nm === 'Sword_Attack' || nm === 'Sword_Attack_RM') { drag = 0.012; }
+    }
+    const at = (currentAction && currentAction.time) || 0;
+    const breathP = 0.0045 * Math.sin(capeSim.t * 1.45);
+    const breathS = 0.0025 * Math.sin(capeSim.t * 1.05 + 0.6);
+    const tgtP = THREE.MathUtils.clamp(0.032 * capeSim.azS + drag + gaitP * Math.sin(at * Math.PI * 4 / dur) + breathP, -0.030, 0.150);
+    const tgtS = THREE.MathUtils.clamp(-0.028 * capeSim.axS + gaitS * Math.sin(at * Math.PI * 2 / dur) + breathS, -0.105, 0.105);
+    const KP = 46, KD = 8.4;
+    capeSim.thPd += (-KP * (capeSim.thP - tgtP) - KD * capeSim.thPd) * dt;
+    capeSim.thP += capeSim.thPd * dt;
+    capeSim.thSd += (-KP * (capeSim.thS - tgtS) - KD * capeSim.thSd) * dt;
+    capeSim.thS += capeSim.thSd * dt;
+    capeSim.thP = THREE.MathUtils.clamp(capeSim.thP, -0.035, 0.165);
+    capeSim.thS = THREE.MathUtils.clamp(capeSim.thS, -0.110, 0.110);
+
+    const e = _ce.subVectors(R, L);
+    const halfTop = e.length() / 2;
+    e.normalize();
+    const d = _cd.set(0, -1, 0).applyAxisAngle(_cx, capeSim.thP).applyAxisAngle(_cz, capeSim.thS);
+    // 관성 스웨이: 매달린 방향 d 와 수직 낙하(0,-1,0) 의 차이를 아래로 갈수록 반영
+    const swX = d.x, swY = d.y + 1, swZ = d.z;
+
+    // 척추 본 체인을 따라 현재 "등 표면 점 + 등쪽 법선" 샘플 갱신 (몸통이 굽어도 망토가 등을 뚫지 않게)
+    for (let i = 0; i < CAPE_CHAIN.length; i++) {
+      const cb = capeChainBones[i];
+      const pt = _ccP[i];
+      if (cb.bone && cb.inv) {
+        _capeTmp.copy(cb.bone.matrixWorld).multiply(cb.inv);
+        pt.set(0, CAPE_CHAIN[i][0], CAPE_CHAIN[i][1]).applyMatrix4(_capeTmp);
+        _ccB[i].set(0, 0, -1).transformDirection(_capeTmp);
+      } else {
+        pt.set(0, CAPE_CHAIN[i][0], CAPE_CHAIN[i][1]);
+        _ccB[i].set(0, 0, -1);
+      }
+    }
+
+    // 등 표면 프로브 스키닝 (몸통이 굽어도 망토가 몸을 뚫지 않게 행별 오프셋 보정)
+    let probesOK = false;
+    if (capeProbes && capeProbes.length && bodySkinned && bodySkinned.skeleton) {
+      const skel = bodySkinned.skeleton;
+      skel.update();
+      const bm = skel.boneMatrices;
+      const pp = _probePos;
+      for (let pi = 0; pi < capeProbes.length; pi++) {
+        const pr = capeProbes[pi];
+        let sx = 0, sy = 0, sz = 0;
+        for (let k = 0; k < 4; k++) {
+          const w = pr.w[k];
+          if (w <= 0) continue;
+          const o = pr.j[k] * 16;
+          sx += w * (bm[o] * pr.x + bm[o + 4] * pr.y + bm[o + 8] * pr.z + bm[o + 12]);
+          sy += w * (bm[o + 1] * pr.x + bm[o + 5] * pr.y + bm[o + 9] * pr.z + bm[o + 13]);
+          sz += w * (bm[o + 2] * pr.x + bm[o + 6] * pr.y + bm[o + 10] * pr.z + bm[o + 14]);
+        }
+        pp[pi * 3] = sx; pp[pi * 3 + 1] = sy; pp[pi * 3 + 2] = sz;
+      }
+      probesOK = true;
+    }
+
+    const out = capeOuterMesh.geometry.attributes.position.array;
+    const inn = capeInnerMesh.geometry.attributes.position.array;
+    const rim = capeRimMesh.geometry.attributes.position.array;
+    const { cols, rows, len, topHalf, botHalf, thick } = CAPE;
+    const wScale = halfTop / topHalf;
+    const lastChain = CAPE_CHAIN.length - 1;
+
+    // 1) 행별 등 기준점·법선·필요 오프셋(프로브 실측으로 몸통이 굽어도 뚫지 않게)
+    for (let r = 0; r < rows; r++) {
+      const v = r / (rows - 1);
+      const hRest = CAPE.restTopY - v * len;   // rest 기준 행 높이
+      const row = _capeRows[r];
+      if (hRest >= CAPE_CHAIN[0][0]) {
+        row.P.copy(_ccP[0]); row.B.copy(_ccB[0]);
+      } else if (hRest >= CAPE_CHAIN[lastChain][0]) {
+        let i = 0;
+        while (i < lastChain - 1 && hRest < CAPE_CHAIN[i + 1][0]) i++;
+        const y0 = CAPE_CHAIN[i][0], y1 = CAPE_CHAIN[i + 1][0];
+        const t = (y0 - hRest) / (y0 - y1);
+        row.P.copy(_ccP[i]).lerp(_ccP[i + 1], t);
+        row.B.copy(_ccB[i]).lerp(_ccB[i + 1], t).normalize();
+      } else {
+        const dh = CAPE_CHAIN[lastChain][0] - hRest;   // 골반 아래는 중력 수직 낙하
+        row.P.copy(_ccP[lastChain]); row.P.y -= dh;
+        row.B.copy(_ccB[lastChain]);
+      }
+      row.halfW = (topHalf + (botHalf - topHalf) * Math.pow(v, 1.25)) * wScale;
+      let off = 0.008 + 0.050 * Math.pow(v, 1.30);    // 등에서 서서히 떨어져 내리는 여유
+      if (probesOK && r >= 2) {
+        const pp = _probePos;
+        let maxD = -1e9;
+        const lo = hRest - 0.022, hi = hRest + 0.028;
+        for (let pi = 0; pi < capeProbes.length; pi++) {
+          const pr = capeProbes[pi];
+          if (pr.y < lo || pr.y > hi) continue;
+          const dx = pp[pi * 3] - row.P.x, dy = pp[pi * 3 + 1] - row.P.y, dz = pp[pi * 3 + 2] - row.P.z;
+          if (Math.abs(dx * e.x + dy * e.y + dz * e.z) > row.halfW + 0.03) continue;
+          const dd = dx * row.B.x + dy * row.B.y + dz * row.B.z;
+          if (dd > maxD) maxD = dd;
+        }
+        if (maxD > -1e8) off = Math.max(off, Math.min(0.095, maxD + 0.016));
+      }
+      row.off = off;
+    }
+    // 완만한 보정(이웃 행과 평균)
+    for (let r = 0; r < rows; r++) {
+      const a = _capeRows[Math.max(0, r - 1)].off, c = _capeRows[Math.min(rows - 1, r + 1)].off;
+      _capeRows[r].off = Math.max(_capeRows[r].off, 0.5 * (a + c));
+    }
+
+    // 2) 정점 생성
+    for (let r = 0; r < rows; r++) {
+      const v = r / (rows - 1);
+      const row = _capeRows[r];
+      const rowP = row.P, rowB = row.B;
+      const halfW = row.halfW;
+      const zOff = row.off;
+      const topLift = 0.018 * (1 - v) * (1 - v);
+      const sw = v * len;
+      for (let c = 0; c < cols; c++) {
+        const u = (c / (cols - 1)) * 2 - 1;
+        const fold = (0.010 + 0.012 * v) * (0.55 * Math.sin(u * Math.PI * 2.1 + 0.7) + 0.30 * Math.sin(u * Math.PI * 3.7 + 2.1)) * (0.25 + 0.75 * v);
+        // 상단 가장자리는 등을 따라 타원형으로 감싼다: 가운데는 뒤로, 양어깨 끝은 앞으로 말림
+        const topCurve = (0.010 * (1 - u * u) - 0.046 * u * u) * (1 - v) * (1 - v);
+        const off = zOff + fold + topCurve;
+        const px = rowP.x + e.x * u * halfW + rowB.x * off + swX * sw;
+        const py = rowP.y + e.y * u * halfW + rowB.y * off + swY * sw + topLift * (1 - u * u);
+        const pz = rowP.z + e.z * u * halfW + rowB.z * off + swZ * sw;
+        const i3 = (r * cols + c) * 3;
+        out[i3] = px; out[i3 + 1] = py; out[i3 + 2] = pz;
+        inn[i3] = px - rowB.x * thick; inn[i3 + 1] = py - rowB.y * thick; inn[i3 + 2] = pz - rowB.z * thick;
+      }
+    }
+    let k = 0;
+    for (let i = 0; i < CAPE_RIM.length; i++) {
+      const a = CAPE_RIM[i], bb = CAPE_RIM[(i + 1) % CAPE_RIM.length];
+      const a3 = (a[0] * cols + a[1]) * 3, b3 = (bb[0] * cols + bb[1]) * 3;
+      const quad = [
+        out[a3], out[a3 + 1], out[a3 + 2], inn[a3], inn[a3 + 1], inn[a3 + 2], out[b3], out[b3 + 1], out[b3 + 2],
+        out[b3], out[b3 + 1], out[b3 + 2], inn[a3], inn[a3 + 1], inn[a3 + 2], inn[b3], inn[b3 + 1], inn[b3 + 2],
+      ];
+      for (let q = 0; q < 18; q++) rim[k++] = quad[q];
+    }
+    capeOuterMesh.geometry.attributes.position.needsUpdate = true;
+    capeInnerMesh.geometry.attributes.position.needsUpdate = true;
+    capeRimMesh.geometry.attributes.position.needsUpdate = true;
+    capeOuterMesh.geometry.computeVertexNormals();
+    capeInnerMesh.geometry.computeVertexNormals();
+    capeRimMesh.geometry.computeVertexNormals();
+  }
+
+  function applyGearVisibility() {
+    const on = gearOn.master;
+    if (gearRoot.sword) gearRoot.sword.visible = on && gearOn.sword;
+    if (gearRoot.shield) gearRoot.shield.visible = on && gearOn.shield;
+    const capeVis = on && gearOn.cape;
+    if (capeOuterMesh) capeOuterMesh.visible = capeVis;
+    if (capeInnerMesh) capeInnerMesh.visible = capeVis;
+    if (capeRimMesh) capeRimMesh.visible = capeVis;
+    const bG = document.getElementById('btnGear'), bS = document.getElementById('btnSword');
+    const bSh = document.getElementById('btnShield'), bC = document.getElementById('btnCape');
+    if (bG) { bG.classList.toggle('active', on); bG.textContent = on ? '기사 장비 ON' : '기사 장비 OFF'; }
+    if (bS) bS.classList.toggle('active', on && gearOn.sword);
+    if (bSh) bSh.classList.toggle('active', on && gearOn.shield);
+    if (bC) bC.classList.toggle('active', on && gearOn.cape);
+  }
+
+  function attachGear() {
+    if (!heroRoot) return;
+    ensureGearMaterials();
+    if (!capeOuterMesh) buildCapeGeoms();
+    if (gearAsset.sword) attachWeapon('sword', SWORD_MOUNT);
+    if (gearAsset.shield) attachWeapon('shield', SHIELD_MOUNT);
+    attachNeckWrap();
+    if (bodySkinned) buildCapeProbes(bodySkinned);
+    capeBone = findHeroBone('DEF-spine.003');
+    capeInvRest = restBoneWorlds['DEF-spine.003'] ? restBoneWorlds['DEF-spine.003'].clone().invert() : null;
+    for (let i = 0; i < CAPE_CHAIN.length; i++) {
+      const bn = CAPE_CHAIN[i][2];
+      capeChainBones[i].bone = findHeroBone(bn);
+      capeChainBones[i].inv = restBoneWorlds[bn] ? restBoneWorlds[bn].clone().invert() : null;
+    }
+    capeSim.prevA = null; capeSim.prevV = null; capeSim.axS = 0; capeSim.azS = 0; capeSim.thPd = 0; capeSim.thSd = 0; capeSim.primed = false;
+    applyGearVisibility();
+    updateCape(0.016);
+  }
+
+  (function bindGearButtons() {
+    const bG = document.getElementById('btnGear');
+    if (!bG) return;
+    bG.addEventListener('click', () => {
+      gearOn.master = !gearOn.master;
+      if (gearOn.master) { gearOn.sword = true; gearOn.shield = true; gearOn.cape = true; }
+      applyGearVisibility();
+    });
+    [['btnSword', 'sword'], ['btnShield', 'shield'], ['btnCape', 'cape']].forEach((pair) => {
+      const el = document.getElementById(pair[0]);
+      if (!el) return;
+      el.addEventListener('click', () => {
+        const key = pair[1];
+        gearOn[key] = !(gearOn.master && gearOn[key]);
+        gearOn.master = true;
+        applyGearVisibility();
+      });
+    });
+  })();
+
+  window.__aposeSetGear = (patch) => {
+    if (patch && typeof patch === 'object') {
+      if (typeof patch.master === 'boolean') gearOn.master = patch.master;
+      ['sword', 'shield', 'cape'].forEach((k) => { if (typeof patch[k] === 'boolean') gearOn[k] = patch[k]; });
+      applyGearVisibility();
+    }
+    return Object.assign({}, gearOn);
+  };
+  window.__aposeGearState = () => ({
+    master: gearOn.master, sword: gearOn.sword, shield: gearOn.shield, cape: gearOn.cape,
+    swordAttached: !!(gearRoot.sword && gearRoot.sword.parent), shieldAttached: !!(gearRoot.shield && gearRoot.shield.parent),
+    sleeve: !!neckSleeve, collar: !!neckCollar, capeBone: capeBone ? capeBone.name : null,
+    capeThP: +capeSim.thP.toFixed(4), capeThS: +capeSim.thS.toFixed(4),
+  });
+  window.__aposeCapeRows = () => _capeRows.map((r, i) => ({
+    i: i, off: +r.off.toFixed(4), hw: +r.halfW.toFixed(3),
+    p: r.P.toArray().map((v) => +v.toFixed(3)), b: r.B.toArray().map((v) => +v.toFixed(3)),
+  }));
+  window.__aposeCapeProbe = () => {
+    if (!capeOuterMesh) return null;
+    const p = capeOuterMesh.geometry.attributes.position.array;
+    const q = capeInnerMesh.geometry.attributes.position.array;
+    const { cols, rows } = CAPE;
+    const pick = (arr, r, c) => { const i = (r * cols + c) * 3; return [+arr[i].toFixed(3), +arr[i + 1].toFixed(3), +arr[i + 2].toFixed(3)]; };
+    return {
+      top: pick(p, 0, 7), mid: pick(p, 8, 7), bottom: pick(p, rows - 1, 7), left: pick(p, 8, 0), right: pick(p, 8, cols - 1),
+      innerMid: pick(q, 8, 7), thP: +capeSim.thP.toFixed(4), thS: +capeSim.thS.toFixed(4),
+      vis: capeOuterMesh.visible, parent: capeOuterMesh.parent ? capeOuterMesh.parent.type : null,
+    };
+  };
+  window.__aposePauseAt = (name, frac) => {
+    const clip = clips.get(name);
+    if (!clip || !mixer) return false;
+    pausedForShot = true;
+    mixer.stopAllAction();
+    const act = mixer.clipAction(clip);
+    act.reset();
+    act.setLoop(THREE.LoopOnce, 1);
+    act.clampWhenFinished = true;
+    act.play();
+    currentAction = act;
+    currentClipName = name;
+    currentClipOnce = true;
+    restMode = false;
+    document.getElementById('btnRest').classList.remove('active');
+    clipPill.textContent = name + ' ' + Math.round(frac * 100) + '%';
+    setActiveBtn(name);
+    const T = clip.duration * frac;
+    const steps = Math.max(1, Math.round(T / 0.016));
+    for (let i = 0; i < steps; i++) {
+      const h = T / steps;
+      mixer.update(h);
+      if (heroRoot) heroRoot.updateMatrixWorld(true);
+      if (gearOn.master && gearOn.cape) updateCape(h);
+    }
+    return true;
+  };
+  window.__aposeResume = () => {
+    pausedForShot = false;
+    playClip('Idle_Loop', false);
+  };
 
   window.__aposeDebug = () => {
     const out = {};
@@ -797,13 +1542,13 @@ window.addEventListener('unhandledrejection', function(e) {
     }
     return out;
   };
-
   window.__aposeSetCam = (o) => {
     if (typeof o.yaw === 'number') orbit.yaw = o.yaw;
     if (typeof o.pitch === 'number') orbit.pitch = o.pitch;
     if (typeof o.dist === 'number') orbit.dist = o.dist;
     if (typeof o.targetY === 'number') orbit.targetY = o.targetY;
     userTouched = true;
+    updateViewOffset();
     applyCamera();
   };
 
@@ -816,6 +1561,7 @@ window.addEventListener('unhandledrejection', function(e) {
   });
 
   loadModel(MODELS[0].key);
+  loadGearAssets();
 
   window.addEventListener('resize', () => {
     const W = Math.max(1, window.innerWidth), H = Math.max(1, window.innerHeight);
@@ -840,7 +1586,11 @@ window.addEventListener('unhandledrejection', function(e) {
       fpsTxt.textContent = Math.round(fpsFrames / fpsAcc);
       fpsAcc = 0; fpsFrames = 0;
     }
-    if (mixer && !restMode) mixer.update(dt);
+    if (mixer && !restMode && !pausedForShot) mixer.update(dt);
+    if (heroRoot && gearOn.master && gearOn.cape && !pausedForShot) {
+      heroRoot.updateMatrixWorld(true);
+      updateCape(dt);
+    }
     renderer.render(scene, camera);
   }
   animate();
