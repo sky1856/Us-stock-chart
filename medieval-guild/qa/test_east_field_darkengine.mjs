@@ -12,17 +12,18 @@
 //  G. 드랍 빛기둥 규칙 — 일반/고급 없음 · 희귀 사파이어 실빛 · 전설/유니크/유품 앤틱골드 · pickup 즉시 잔그림자 0(scene children diff 0)
 //  H. 마을 복귀 포탈 — town_portal_return.js 상태기계 재사용 · 진입 감지(walk-in/explicit) · onReturnToVillage · 만료
 //  I. 보스 등장씬 playBossIntro(3D 폴백) — zoom→reveal→banner→return→done · Skip · 배너 「잿빛 깃발 · 정찰대장」 · 승인 영상 연결
-//  J. 시드 결정성 · K. 미리보기 HTML 계약 · L. 소스 위생(금지 패스·외부 URL·재사용 자산)
+//  K. 미리보기 HTML 계약 · L. 소스 위생(금지 패스·외부 URL·재사용 자산) · M. HF SF3D 실사 GLB 4종
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import * as THREE from '../vendor/three/three.module.min.js';
 import * as EF from '../src/act1/act1_east_field_darkengine.js';
 
 const {
   createEastFieldScene, getHeight, getTerrainHeight, isBlocked, getZoneAt, getZoneAt: zoneAt,
   COLLISION, ZONES, ZONE_IDS, SPAWNS, DROPS, RARITY, PORTAL, CAMERA_PRESETS, PRESET_IDS, LAYOUT, TERRAIN,
   VILLAGE_SAFE_X, MOB_LEASH, isVillageSafeZone, clampMobToField, ATMOS, BOSS_INTRO_VIDEO,
-  MODULE_ID, MODULE_VERSION, DEFAULT_SEED, TAU
+  MODULE_ID, MODULE_VERSION, DEFAULT_SEED, TAU, FIELD_GLB, FIELD_GLB_KEYS
 } = EF;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -136,10 +137,39 @@ let stats1 = null;
   const names = new Set();
   sc.traverse((o) => { if (o.name) names.add(o.name); });
   check('씬 주요 오브젝트 — SkyDome · FarHills · FarMountains · Terrain · Paths · MeadowStream · WoodenBridge · EastFieldGate', ['SkyDome', 'FarHills', 'FarMountains', 'Terrain', 'Paths', 'MeadowStream', 'WoodenBridge', 'EastFieldGate', 'path:east_trail', 'path:camp_spur'].every((n) => names.has(n)));
-  check('3구역 오브젝트 — WatchtowerRuins · ScoutCaptain · OldWarhorse · SafeZoneRing · TownReturnPortal · Drops · BossIntroFx', ['WatchtowerRuins', 'ScoutCaptain', 'OldWarhorse', 'SafeZoneRing', 'TownReturnPortal', 'Drops', 'BossIntroFx', 'RedBanner', 'TowerBanner', 'FlagPole', 'TowerInteriorShell'].every((n) => names.has(n)));
+  check('3구역 오브젝트 — WatchtowerRuins · TowerCore · ScoutCaptain · OldWarhorse · SafeZoneRing · TownReturnPortal · Drops · BossIntroFx', ['WatchtowerRuins', 'TowerCore', 'ScoutCaptain', 'OldWarhorse', 'SafeZoneRing', 'TownReturnPortal', 'Drops', 'BossIntroFx', 'RedBanner', 'TowerBanner', 'FlagPole', 'TowerInteriorShell'].every((n) => names.has(n)));
   check('1·2구역 생물 10 — creature:mouse/slime/wolf/goblin', c.context.creatures.length === 10 && ['field_mouse', 'ash_slime', 'young_wolf', 'goblin'].every((t) => c.context.creatures.some((x) => x.type === t)) && names.has('creature:mouse-1') && names.has('creature:goblin-2'));
   check('지형 메시 — 정점 180² 이상 · 정점 색 · 하늘 셰이더 · FogExp2', (() => { const t = sc.getObjectByName('Terrain'); return t && t.geometry.attributes.position.count > 180 * 144 && !!t.geometry.attributes.color && sc.getObjectByName('SkyDome').material.type === 'ShaderMaterial' && sc.fog && sc.fog.isFogExp2 === true; })());
-  check('보스가 보스 자리에 서 있다 — root = (109.8, y, 1.4) · 망루 문 앞(introFrom)에서 걸어 나옴', near(c.context.boss.root.position.x, ZONES.watchtower.boss.x, 1e-6) && near(c.context.boss.root.position.z, ZONES.watchtower.boss.z, 1e-6) && near(c.context.boss.root.position.y, getHeight(ZONES.watchtower.boss.x, ZONES.watchtower.boss.z), 1e-6) && ZONES.watchtower.boss.introFrom.x > 116);
+  // 3구역 돌 망루 리모델링 — 사각 석조 keep
+  check('돌 망루 코어 — TowerCore 그룹 · 계단식 기단 · 흉벽 · 5개 아치창 · 공중 부양 0', (() => {
+    const ts = c.context.towerStats;
+    const core = sc.getObjectByName('TowerCore');
+    return !!ts && !!core && ts.half === 4.6 && ts.depth === 1 && ts.course === 0.62 && ts.wallLevels === 14
+      && ts.plinthBlocks >= 40 && ts.wallBlocks >= 280 && ts.merlons >= 12 && ts.quoins >= 20 && ts.windows === 5
+      && ts.audited >= 240 && ts.floating === 0 && ts.archSupported >= 10 && ts.capStones >= 6;
+  })(), c.context.towerStats);
+  check('돌 망루 기하 — TowerCore 바운딩박스: 기단 풋프린트(±5.3m+) · 높이 y0+11.2~11.9 · 바닥은 지면(y0−0.08)에 밀착', (() => {
+    const core = sc.getObjectByName('TowerCore');
+    const bb = new THREE.Box3().setFromObject(core);
+    const y0 = c.context.towerBaseY;
+    return bb.min.x <= 122.4 - 5.3 && bb.min.z <= -2.4 - 5.3 && bb.max.z >= -2.4 + 5.3 && bb.max.x >= 122.4 + 5.3
+      && bb.max.y > y0 + 11.2 && bb.max.y < y0 + 11.95 && bb.min.y >= y0 - 0.09 && bb.min.y <= y0 + 0.02;
+  })());
+  check('돌 망루 흉벽·총안·북동 붕괴 — 벽체 상단 띠 + 총안(merlon)은 북동 모서리에서 계단식으로 낮아진다', (() => {
+    const core = sc.getObjectByName('TowerCore');
+    const p = core.getObjectByName('TowerCore:stone') || core.children.find((o) => o.isMesh && o.material === c.context.M.stone);
+    if (!p) return false;
+    const pos = p.geometry.attributes.position;
+    const y0 = c.context.towerBaseY;
+    let neTop = 0, seTop = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      if (x > 122.4 + 3.0 && z < -2.4 - 3.0) neTop = Math.max(neTop, y);          // 북동 모서리 3m 안(붕괴)
+      if (x > 122.4 + 3.0 && z > -2.4 + 3.0) seTop = Math.max(seTop, y);          // 남동 모서리 3m 안(정상 최고)
+    }
+    return seTop > y0 + 11.0 && neTop < y0 + 9.0 && neTop > y0 + 7.0;
+  })());
+  check('보스가 보스 자리에 서 있다 — root = (109.8, y, 1.4) · 망루 문 앞 계단 밑(introFrom)에서 걸어 나옴', near(c.context.boss.root.position.x, ZONES.watchtower.boss.x, 1e-6) && near(c.context.boss.root.position.z, ZONES.watchtower.boss.z, 1e-6) && near(c.context.boss.root.position.y, getHeight(ZONES.watchtower.boss.x, ZONES.watchtower.boss.z), 1e-6) && ZONES.watchtower.boss.introFrom.x > 114.5 && ZONES.watchtower.boss.introFrom.x < 117.6);
   check('보스 리그 — 다리 2·팔 2·대검·망토·정점 파도 기반', c.context.boss.legs.length === 2 && c.context.boss.arms.length === 2 && !!c.context.boss.sword && !!c.context.boss.cloak && c.context.boss.cloakBase.length > 100);
   check('군마 — OldWarhorse(다리 4·머리·꼬리) · 보스 격파 전 잠금 상태', !!c.context.horse && c.context.horse.legs.length === 4 && c.context.horseUnlocked === false);
   // 구역 대기 전환
@@ -348,13 +378,44 @@ section('L. 소스 위생 · 재사용 자산');
   check('절차 PBR — 알베도 + 노멀 + 거칠기 3맵(createPBR) + DataTexture only(canvas 0)', SRC.includes('function createPBR') && SRC.includes('normalMap') && SRC.includes('roughnessMap') && !/document\.createElement\(['"]canvas/.test(code));
   check('절차 PBR 텍스처 — grass dirt cobble stone timber beam log bark fur banner water', ['T.grass = createPBR', 'T.dirt = createPBR', 'T.cobble = createPBR', 'T.stone = createPBR', 'T.timber = createPBR', 'T.beam = createPBR', 'T.log = createPBR', 'T.bark = createPBR', 'T.fur = createPBR', 'T.banner = createPBR', 'T.water = createPBR'].every((s) => SRC.includes(s)));
   check('원경 산맥·구릉·안개 — FarHills 3겹 · FarMountains 4겹 · FogExp2', SRC.includes('function buildFarHills') && SRC.includes('function buildFarMountains') && SRC.includes('FogExp2'));
-  check('망루 돌 블록 접지 규칙 — colTopLevel(colTop) 기반 · 총안/부러진 돌은 최고 석조 위 +0.36/hCap/2 에만', SRC.includes('function colTopLevel') && SRC.includes('colTop[k] = lv') && SRC.includes('topSurf + 0.36 - 0.02') && SRC.includes('topSurf + hCap / 2 - 0.02') && SRC.includes('drumBase = py + 0.62'));
+  check('망루 돌 블록 접지 규칙 — 계단식 기단(plinthRows) + 러닝 본드 벽체 + cornerCut 붕괴 + 접지 감사 floating 0', SRC.includes('const HALF = 4.6, DEPTH = 1.0, COURSE = 0.62, PLINTH_H = 1.25, WALL_LV = 14') && SRC.includes('const plinthRows = [') && SRC.includes('function cornerCut(lv)') && SRC.includes('function cornerDistMin(faceId, a0, a1)') && SRC.includes('let floating = 0, audited = 0;') && SRC.includes('ctx.towerStats = {') && SRC.includes('drumBase = py + 0.62'));
+  check('돌 망루 구성 요소 소스 — 아치 돌 11(키스톤) · 문틀석 · 좁은 아치창 · 찢긴 깃발 · 흉벽 · 목제 전망대 · 화로/등롱', ['쐐기 아치돌 11', 'function archedWindow(face, t, sillY)', 'function makeRaggedBannerGeo(w, h, cols, rows, seed)', '흉벽(배틀먼트)', '꼭대기 목제 전망대', 'BrazierLight', 'lanternGlow'].every((s) => SRC.includes(s)));
   check('보스 조명 — 화로 반사광 BossKeyLight + 노을 림라이트 BossRimLight', SRC.includes("kl.name = 'BossKeyLight'") && SRC.includes("rl.name = 'BossRimLight'"));
   check('마을 복귀 포탈 연출 재사용 — 룬석 아치 · 소용돌이 · 푸른 링/앤틱골드 링 · 바닥 룬(토운 v45 방식)', SRC.includes('makeSwirlTexture') && SRC.includes('Portal_Swirl') && SRC.includes('Portal_Ring1') && SRC.includes('Portal_Ring2') && SRC.includes('Portal_FloorRune') && SRC.includes('Portal_Beam'));
   check('드랍 빛기둥 세이더 — 은은한 세로 페이드(dropBeam)', SRC.includes('DROP_BEAM_FRAG') && SRC.includes("bm.name = 'dropBeam'"));
   check('금지 파일 참조 없음 — index.html · act1.html · act1_hometown_darkengine.js · manifest.json 미수정', !/\b(index\.html|act1\.html|act1_hometown_darkengine\.js|act1_inn_interior_darkengine\.js|manifest\.json)\b/.test(code));
   check('파일 크기 — 실코드 150KB+', statSync(resolve(ROOT, 'src/act1/act1_east_field_darkengine.js')).size > 150 * 1024, statSync(resolve(ROOT, 'src/act1/act1_east_field_darkengine.js')).size);
   check('영상 에셋 — assets/video/boss-scout-captain-intro.mp4 (2MB+)', existsSync(resolve(ROOT, 'assets/video/boss-scout-captain-intro.mp4')) && statSync(resolve(ROOT, 'assets/video/boss-scout-captain-intro.mp4')).size > 2 * 1024 * 1024);
+}
+
+/* ═══════════ M. HF SF3D 실사 GLB 4종 — 정찰대장 · 고블린 · 어린 늑대 · 들쥐 ═══════════ */
+section('M. HF SF3D 실사 GLB 4종');
+{
+  const keys = ['scout_captain', 'goblin', 'young_wolf', 'field_mouse'];
+  check('FIELD_GLB 기준표 — 4종 동결 · boss 1 + mob 3 · targetHeight 양수 · url assets/models/field/*.glb', Object.isFrozen(FIELD_GLB) && FIELD_GLB_KEYS.join(',') === keys.join(',') && keys.every((k) => {
+    const d = FIELD_GLB[k];
+    return d && d.key === k && typeof d.url === 'string' && d.url.startsWith('assets/models/field/') && d.url.endsWith('.glb') && d.targetHeight > 0.3 && d.targetHeight < 4;
+  }) && FIELD_GLB.scout_captain.kind === 'boss' && keys.slice(1).every((k) => FIELD_GLB[k].kind === 'mob'));
+  check('GLB 4파일 실존 — assets/models/field/ · 400KB+ · glTF 매직 · downloads 원본과 크기 동일', keys.every((k) => {
+    const rel = FIELD_GLB[k].url;
+    const p = resolve(ROOT, rel);
+    if (!existsSync(p)) return false;
+    const buf = readFileSync(p);
+    const dl = resolve('/workspace/downloads', rel.split('/').pop());
+    const same = existsSync(dl) ? statSync(dl).size === buf.length : true;
+    return buf.length > 400 * 1024 && buf.toString('ascii', 0, 4) === 'glTF' && same;
+  }));
+  check('슬라임은 GLB 제외 — FIELD_GLB 에 ash_slime 없음 · 절차 젤리 셰이더 유지', !('ash_slime' in FIELD_GLB) && SRC.includes('function makeSlime(ctx, g)'));
+  check('동적 GLTFLoader 배선 — loadFieldGlbs · vendor addons 경로 · 정면 −Z→+Z 보정 · targetHeight 정규화', SRC.includes('async function loadFieldGlbs(ctx)') && SRC.includes("await import('../../vendor/three/addons/loaders/GLTFLoader.js')") && SRC.includes('function normalizeFieldGlb(ctx, srcScene, def)') && SRC.includes('obj.rotation.y = Math.PI;') && SRC.includes('def.targetHeight / size.y'));
+  check('보스·몹 배치 규칙 — 보스는 절차 리그 유지 + body 숨김 + glb 홀더 · 몹은 proc 숨김 + glb 부착 · 실패 시 폴백', SRC.includes("holder.name = 'bossGlb'") && SRC.includes('ctx.boss.body.visible = false') && SRC.includes("holder.name = 'glb:' + c.id") && SRC.includes('if (c.proc) c.proc.visible = false;') && SRC.includes("ctx.glbStatus[k] = srcs[k] ? 'glb' : 'fallback'"));
+  check('ready — 아덴 숲과 GLB 병렬 로드 · opts.glbs === false 로 끌 수 있음 · 결과에 glb 상태', SRC.includes('jobs.push(loadFieldGlbs(ctx)') && SRC.includes('opts.glbs !== false') && SRC.includes('glb: Object.assign({}, ctx.glbStatus)'));
+  const cGlb = createEastFieldScene({ container: null });
+  const gst = cGlb.getStats();
+  check('헤드리스 — GLB 미로드(절차 폴백 유지) 상태 · glbStatus 객체 · getStats().glb 객체', gst.glb && typeof gst.glb === 'object' && gst.glbDone === false && cGlb.context.glbStatus && typeof cGlb.context.glbStatus === 'object' && cGlb.context.boss.body.visible === true && cGlb.context.creatures.every((cr) => cr.proc && cr.proc.visible === true && cr.glb === null));
+  cGlb.dispose();
+  check('미리보기 HTML — __EFview · __EFglb 프로브 · __EFinfo glb 포함', HTML.includes('window.__EFview = (v) => controller.setView(v)') && HTML.includes('window.__EFglb = () =>') && HTML.includes('glb: Object.assign({}, controller.context.glbStatus)'));
+  check('setView API — target·theta·phi·dist·fov 즉시 반영(캡처용)', (() => { const c2 = createEastFieldScene({ container: null }); const r = c2.setView({ target: [110, 11, 1.4], theta: -1.3, phi: 0.1, dist: 6, fov: 40 }); c2.dispose(); return r && r.preset === 'free' && near(r.dist, 6, 1e-9) && near(r.theta, -1.3, 1e-9) && near(r.target[0], 110, 1e-9); })());
+  check('정적 import 늘지 않음 — GLTFLoader 는 동적 import 만(체크 L 정적 import 2줄 유지)', (() => { const code = SRC.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, ''); const imports = [...code.matchAll(/^\s*import\s+[^'"\n]*['"]([^'"]+)['"]/gm)].map((m) => m[1]); return imports.length === 2; })());
 }
 
 /* ═══════════ 결과 ═══════════ */
