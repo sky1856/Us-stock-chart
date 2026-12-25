@@ -4,6 +4,25 @@
 
 ---
 
+## v94 — 2026-12-25 · Draft PR `choco/v94-castle-props` (미병합 · 리뷰 대기)
+
+**캐시 버전**: `main.js?v=94` · **브랜치**: `choco/v94-castle-props` · **기준선**: `main` `4672aae`
+
+### 핵심 변경 — 성곽 3종·소품 6종 1K GLB 실전 배치 + 모바일 마을 라벨 겹침 0
+
+- **신규 `assets/models/arch/` 3종** — `arch-curtain-wall-sf3d.glb`(0.63MB) · `arch-round-tower-sf3d.glb`(0.57MB) · `arch-gatehouse-sf3d.glb`(0.78MB). 전부 단일 메시(≈1K 지오메트리·1K 텍스처) 수밀어셈 GLB.
+- **신규 `assets/models/props/` 6종** — `prop-anvil` · `prop-weapon-rack` · `prop-wooden-cart` · `prop-campfire-pot` · `prop-lamp-post` · `prop-signpost` (각 0.57~0.85MB).
+- **신규 `src/dungeon/town_v94_castle_layout.js`** (THREE 의존 0 순수 데이터·Node QA 공용) — 계측(`castle_metrics.json`·`prop_metrics.json`)의 `floorOffsetY`·`centerXZ`·`tint`·`roughness`·`metalness`·`scale` 기준표 `ARCH_V94`/`PROPS_V94` · 성곽 배치 `buildCastleLayoutV94()`(북벽 15＋서/동 날개 3+3＝21모듈, 원형 망루 6기: NW·NE 90° 모서리 앵커 ＋ 날개 끝 2＋ 중간 2) · 모서리 snap overlap 수치 검증 `verifyCastleSnapOverlap()` · 소품 배치 12점 `PROP_PLACEMENTS_V94` · 문 배지 통합 매핑 `DOOR_HOST_LABEL_V94`.
+- **신규 `src/dungeon/town_v94_castle_props.js`** — `attachTownV94()` **지연 로딩**(부팅 비차단: `setTimeout(…, 90)` 뒤 9종 병렬 로드) · **단계별 우아한 폴백**(자산별 실패 시 그 자산의 절차 플레이스홀더를 그대로 두고 예외를 밖으로 던지지 않음 — `ready` 는 항상 resolve, 상태 `pending/ready/partial/failed`) · 커튼월·망루·소품 `InstancedMesh`(드로우콜 1) · 재질 `color.setScalar(tint)`·`roughness 0.85`·`metalness 0.0`(성곽) · 커튼월 Z 스케일 0.50 베이크 · `floorOffsetY` 접지 · `centerXZ` 중심 보정 · 가로등 등불 글로우 스프라이트(점광 추가 없음 · 라이트 예산 불변) · `dispose`.
+- **`src/dungeon/town_v45.js`** — 절차 성벽·탑(§11a: `TownV94_WallPlaceholder`·`TownV94_TowerPlaceholder`) · 절차 성문(`TownV94_GatePlaceholder`) · v95 감시탑 2기(`TownV95_GateTowerPlaceholder`) · v95 모루·무기 거치대(`TownV95_AnvilPlaceholder`·`TownV95_RackPlaceholder`)를 **숨길 수 있는 플레이스홀더 그룹**으로 분리. GLB 성공 시 해당 그룹만 숨김(실패 시 그대로 폴백). 기존 소스 계약(문자열 테스트)은 유지. `handle.v94`·`v94State()`·`parts.v94` 노출.
+- **`src/dungeon3d.js`** — `debug().villageV4.v94`(상태·로드 키·인스턴스 수·tris·숨긴 플레이스홀더·오류) 노출 · `v87CollectDynamicLabelBlockers()` 에 `.dg-vdoor` 추가.
+- **`src/dungeon_ui.js` · `styles/dungeon.css`** — **모바일 844×390 라벨 겹침 0**: 문(`smithy_door`/`inn_door`/`supply_door`) "들어가기" 배지를 별도 `.dg-vlabel` 대신 주 시설 라벨 옆 **[🚪 들어가기] 칩(`.dg-vdoor`)** 으로 통합 · 라벨 우선순위(`near` → 문 주인 → 원래 순서) · **라벨끼리 충돌 회피**(`placedRects` 블로커, 6~36px 밀기 후 자리 없으면 숨김) · 칩 좌/우 자동 배치.
+- **`index.html`** — `main.js?v=93` → `?v=94`.
+- **검증**: `qa/test_town_v94_castle_props.js` 신규 · 기존 마을 회귀 PASS(`test_village_remodel_v95.js` 134/134 · `test_mobile_ios_hud_fix.js` 176/176 · `test_village_grass_warm_v91.js` 76/76 · `test_smooth_edges_bevel_v92.js` 48/48 · `test_town_props_standard.js` 148/148 · `test_v87_ui_overlap.js` 17/17 · `test_hud_korean_compact_tt2.js` 109/109). 실렌더 캡처 3장(`downloads/v94-live-village-desktop.png` 1280×720 · `downloads/v94-live-village-mobile.png` 844×390 · `downloads/v94-corner-gate-closeup.png`) — console/page error 0 · v94 `ready`(9/9) · 모바일 라벨 겹침 0.
+- **미수정**: `viewer-apose.html` · `viewer-goddess.html` 무변경. **main 병합 금지**(Draft 리뷰 대기).
+
+---
+
 ## v93 — 2026-12-25 · 태그 `darksalt-v93`
 
 **캐시 버전**: `main.js?v=93` · **릴리스 PR**: [#715](https://github.com/sky1856/Us-stock-chart/pull/715) (`choco/release-v93`) · **기준선**: `main` `45d36d0` (v92 `1726e28` 이후 병합분 — 부분 배포)

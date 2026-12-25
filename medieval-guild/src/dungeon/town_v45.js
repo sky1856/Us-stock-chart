@@ -26,6 +26,8 @@ import { buildMossMask, patchMossBlend, createCornerRimUniforms, patchCornerSoft
 import * as VillageMeadow91 from './village_meadow_v91.js';
 // v95 — 5구역 마을 리모델링: 구역 이름·방향 안내 푯말 문구 기준표(실내 3곳과 같은 이름)
 import { VILLAGE_ZONES_V95 } from './village_interiors_v95.js';
+// v94 — 성곽 3종·소품 6종 1K GLB 실전 배치(지연 로딩 · 자산별 우아한 폴백). 기준표는 town_v94_castle_layout.js
+import { attachTownV94 } from './town_v94_castle_props.js';
 
 /* ── v4.9 뉴 트리스트람 비율 기준표(시안) ─────────────────────────────
    《디아블로 3》 뉴 트리스트람(IMG_3595) 비율 참고:
@@ -1610,42 +1612,57 @@ export function createLargeTown(opts = {}) {
         pa.add(i % 2 ? 'rubbleDark' : 'cobble', bg, '무너진 외곽 석벽');
       }
     }
+    buildInto(pa, group, 'TownBoundary');
+  }
+
+  /* ═══ 11a. (v94) 북쪽 아르덴 성벽·감시탑 절차 플레이스홀더 — 별도 그룹 2개(성벽 몸체 · 망루) ═══
+     ?v=94 GLB 성곽(커튼월·원형 망루)이 로드에 성공하면 해당 그룹만 숨긴다. 실패하면 이 절차 성벽·탑이 그대로 남아 우아하게 폴백. */
+  let v94WallPlaceholder = null, v94TowerPlaceholder = null;
+  {
     // 북쪽 아르덴 성벽 — 어스름한 밤에 맞춘 어두운 석조 커튼월(±31) + 흉벽 + 감시탑 4기
     const WZ2 = -22.8;
-    pa.add('darkStone', place(G_box(62, 5.6, 1.15, { tile: tt('darkStone') }), 0, 2.8, WZ2), '아르덴 성벽 몸통');
-    pa.add('rubbleDark', place(G_box(62.6, 0.28, 1.4, { tile: tt('rubbleDark') }), 0, 5.72, WZ2), '성벽 상단 평단 띠');
-    for (let i = 0; i < 38; i++) { const mx = -30.5 + i * 1.65; pa.add('darkStone', place(G_box(0.86, 0.74, 1.02, { tile: tt('darkStone') }), mx, 6.22, WZ2), '성벽 흉벽'); }
-    pa.add('rubbleDark', place(G_box(62, 0.95, 1.0, { tile: tt('rubbleDark') }), 0, 0.475, WZ2 + 0.9), '성벽 기단');
+    const wallPh = new THREE.Group(); wallPh.name = 'TownV94_WallPlaceholder'; group.add(wallPh);
+    const paW = new PartAssembler(M);
+    paW.add('darkStone', place(G_box(62, 5.6, 1.15, { tile: tt('darkStone') }), 0, 2.8, WZ2), '아르덴 성벽 몸통');
+    paW.add('rubbleDark', place(G_box(62.6, 0.28, 1.4, { tile: tt('rubbleDark') }), 0, 5.72, WZ2), '성벽 상단 평단 띠');
+    for (let i = 0; i < 38; i++) { const mx = -30.5 + i * 1.65; paW.add('darkStone', place(G_box(0.86, 0.74, 1.02, { tile: tt('darkStone') }), mx, 6.22, WZ2), '성벽 흉벽'); }
+    paW.add('rubbleDark', place(G_box(62, 0.95, 1.0, { tile: tt('rubbleDark') }), 0, 0.475, WZ2 + 0.9), '성벽 기단');
     // 성벽 위 화로(따뜻한 점광 대신 발광 + 글로우 스프라이트)
     for (const bx of [-19.0, -5.2, 5.6, 19.2]) {
-      pa.add('ironDark', place(G_lathe([[0.1, 0], [0.26, 0.1], [0.22, 0.28]], 14, { tile: tt('ironDark') }), bx, 6.05, WZ2 + 0.05), '성벽 화로');
-      pa.add('coal', place(G_ico(0.14, 1), bx, 6.34, WZ2 + 0.05), '성벽 화로 숯');
+      paW.add('ironDark', place(G_lathe([[0.1, 0], [0.26, 0.1], [0.22, 0.28]], 14, { tile: tt('ironDark') }), bx, 6.05, WZ2 + 0.05), '성벽 화로');
+      paW.add('coal', place(G_ico(0.14, 1), bx, 6.34, WZ2 + 0.05), '성벽 화로 숯');
     }
+    buildInto(paW, wallPh, 'TownBoundaryWallPh');
+    // 성벽 화로 글로우(따뜻한 점) — 플레이스홀더 그룹에 넣어 함께 숨긴다
+    for (const bx of [-19.0, -5.2, 5.6, 19.2]) {
+      const sp = new THREE.Sprite(glowWarmMat); sp.position.set(bx, 6.5, WZ2 + 0.3); sp.scale.set(1.3, 1.3, 1); sp.renderOrder = 8; sp.name = 'TownWallBrazierGlow'; wallPh.add(sp);
+      windowSprites.push({ spr: sp, baseScale: 1.3, ph: bx });
+    }
+    v94WallPlaceholder = wallPh;
+
+    const towerPh = new THREE.Group(); towerPh.name = 'TownV94_TowerPlaceholder'; group.add(towerPh);
+    const paT = new PartAssembler(M);
     const towers = [[-29.6, -21.6, 8.6, 1.55], [-13.6, -22.6, 7.2, 1.3], [14.2, -22.5, 7.4, 1.35], [29.4, -21.4, 8.8, 1.6]];
     for (const t of towers) {
       const tx = t[0], tz = t[1], th = t[2], tr = t[3];
       // v92 — 원형 감시탑 몸통·띠·상단·지붕(원뿔)을 24각 스무스로(흉벽 사각 총안의 각은 유지)
-      pa.add('darkStone', place(G_cyl(tr, tr * 1.16, th, 24, { tile: tt('darkStone'), keepRes: true }), tx, th / 2, tz), '감시탑 몸통');
-      pa.add('rubbleDark', place(G_cyl(tr * 1.2, tr * 1.2, 0.34, 24, { tile: tt('rubbleDark'), keepRes: true }), tx, th * 0.62, tz), '감시탑 띠');
-      pa.add('rubbleDark', place(G_cyl(tr * 1.28, tr * 1.28, 0.42, 24, { tile: tt('rubbleDark'), keepRes: true }), tx, th + 0.2, tz), '감시탑 상단');
-      for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; pa.add('darkStone', place(G_box(0.5, 0.6, 0.5, { tile: tt('darkStone') }), tx + Math.cos(a) * tr * 1.05, th + 0.64, tz + Math.sin(a) * tr * 1.05, 0, -a, 0), '감시탑 흉벽'); }
-      const roof = new THREE.ConeGeometry(tr * 1.32, tr * 2.2, 24); roof.translate(tx, th + 1.6, tz); pa.add('roofSlateDark', roof, '감시탑 지붕');
-      pa.add('winB', place(new THREE.PlaneGeometry(0.52, 0.86), tx, th * 0.72, tz + tr * 1.03), '감시탑 창 불빛');
-      pa.add('winC', place(new THREE.PlaneGeometry(0.4, 0.66), tx, th * 0.40, tz + tr * 1.13), '감시탑 아래 창 불빛');
+      paT.add('darkStone', place(G_cyl(tr, tr * 1.16, th, 24, { tile: tt('darkStone'), keepRes: true }), tx, th / 2, tz), '감시탑 몸통');
+      paT.add('rubbleDark', place(G_cyl(tr * 1.2, tr * 1.2, 0.34, 24, { tile: tt('rubbleDark'), keepRes: true }), tx, th * 0.62, tz), '감시탑 띠');
+      paT.add('rubbleDark', place(G_cyl(tr * 1.28, tr * 1.28, 0.42, 24, { tile: tt('rubbleDark'), keepRes: true }), tx, th + 0.2, tz), '감시탑 상단');
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; paT.add('darkStone', place(G_box(0.5, 0.6, 0.5, { tile: tt('darkStone') }), tx + Math.cos(a) * tr * 1.05, th + 0.64, tz + Math.sin(a) * tr * 1.05, 0, -a, 0), '감시탑 흉벽'); }
+      const roof = new THREE.ConeGeometry(tr * 1.32, tr * 2.2, 24); roof.translate(tx, th + 1.6, tz); paT.add('roofSlateDark', roof, '감시탑 지붕');
+      paT.add('winB', place(new THREE.PlaneGeometry(0.52, 0.86), tx, th * 0.72, tz + tr * 1.03), '감시탑 창 불빛');
+      paT.add('winC', place(new THREE.PlaneGeometry(0.4, 0.66), tx, th * 0.40, tz + tr * 1.13), '감시탑 아래 창 불빛');
       // 탑 깃발
-      pa.add('iron', place(G_cyl(0.03, 0.04, 1.3, 5, { tile: tt('iron') }), tx, th + tr * 2.2 + 1.0, tz), '탑 깃대');
-      const flag = G_box(0.05, 0.4, 0.72, { tile: 0.5 }); flag.translate(tx + 0.03, th + tr * 2.2 + 1.35, tz + 0.38); pa.add('clothCrimson', flag, '탑 깃발');
+      paT.add('iron', place(G_cyl(0.03, 0.04, 1.3, 5, { tile: tt('iron') }), tx, th + tr * 2.2 + 1.0, tz), '탑 깃대');
+      const flag = G_box(0.05, 0.4, 0.72, { tile: 0.5 }); flag.translate(tx + 0.03, th + tr * 2.2 + 1.35, tz + 0.38); paT.add('clothCrimson', flag, '탑 깃발');
     }
-    buildInto(pa, group, 'TownBoundary');
-    // 성벽 화로 글로우(따뜻한 점)
-    for (const bx of [-19.0, -5.2, 5.6, 19.2]) {
-      const sp = new THREE.Sprite(glowWarmMat); sp.position.set(bx, 6.5, WZ2 + 0.3); sp.scale.set(1.3, 1.3, 1); sp.renderOrder = 8; sp.name = 'TownWallBrazierGlow'; group.add(sp);
-      windowSprites.push({ spr: sp, baseScale: 1.3, ph: bx });
-    }
+    buildInto(paT, towerPh, 'TownBoundaryTowerPh');
     for (const t of towers) {
-      const sp = new THREE.Sprite(glowGoldMat); sp.position.set(t[0], t[2] * 0.72, t[1] + t[3] * 1.12); sp.scale.set(1.15, 1.15, 1); sp.renderOrder = 8; sp.name = 'TownTowerWindowGlow'; group.add(sp);
+      const sp = new THREE.Sprite(glowGoldMat); sp.position.set(t[0], t[2] * 0.72, t[1] + t[3] * 1.12); sp.scale.set(1.15, 1.15, 1); sp.renderOrder = 8; sp.name = 'TownTowerWindowGlow'; towerPh.add(sp);
       windowSprites.push({ spr: sp, baseScale: 1.15, ph: t[0] });
     }
+    v94TowerPlaceholder = towerPh;
   }
 
   /* ═══ 11b. 원경 산맥 v4.8.1 — FBM 리지 지형 링 3겹(near 숲 능선 → mid 산맥 → far 고봉) ═══
@@ -1668,10 +1685,13 @@ export function createLargeTown(opts = {}) {
   /* ═══ 12. 잿빛 성문 + 웨이포인트(서쪽)와 심연 규열 포탈(동쪽) ═══ */
   let portalGroup = null;
   let gateWaypointGroup = null;
+  let v94GatePlaceholder = null;
   {
     // ── 서쪽 잿빛 성문(야외 필드 출정문) + 바닥 룬 웨이포인트
     const GXG = LAY.gate.x, GZG = LAY.gate.z;
     const gg = new THREE.Group(); gg.name = 'TownV48_Gate'; gg.position.set(GXG, 0, GZG); gg.rotation.y = Math.PI / 2; group.add(gg);
+    // v94 — 절차 성문은 별도 플레이스홀더 그룹에 모은다(쌍탑 성문 GLB 로드 성공 시 숨김 · 실패 시 그대로 폴백)
+    const gatePhGroup = new THREE.Group(); gatePhGroup.name = 'TownV94_GatePlaceholder'; gg.add(gatePhGroup); v94GatePlaceholder = gatePhGroup;
     const pa = new PartAssembler(M);
     for (const sx of [-1.9, 1.9]) {
       pa.add('darkStone', place(G_box(1.05, 4.3, 1.0, { tile: tt('darkStone') }), sx, 2.15, 0), '성문 석주');
@@ -1694,8 +1714,8 @@ export function createLargeTown(opts = {}) {
       pa.add('iron', place(G_cyl(0.035, 0.045, 1.25, 6, { tile: tt('iron') }), sx, 5.52, 0), '문루 깃대');
       const flag = G_box(0.04, 0.44, 0.8, { tile: 0.5 }); flag.translate(sx + 0.02, 5.86, 0.43); pa.add('clothCrimson', flag, '길드 깃발');
     }
-    buildInto(pa, gg, 'TownGate');
-    const gGlow = new THREE.Sprite(glowWarmMat); gGlow.position.set(0, 4.05, 0.2); gGlow.scale.set(1.7, 1.7, 1); gGlow.renderOrder = 9; gGlow.name = 'TownGateGlow'; gg.add(gGlow);
+    buildInto(pa, gatePhGroup, 'TownGate');
+    const gGlow = new THREE.Sprite(glowWarmMat); gGlow.position.set(0, 4.05, 0.2); gGlow.scale.set(1.7, 1.7, 1); gGlow.renderOrder = 9; gGlow.name = 'TownGateGlow'; gatePhGroup.add(gGlow);
     windowSprites.push({ spr: gGlow, baseScale: 1.7, ph: 1.7 });
     gateWaypointGroup = gg;
 
@@ -1773,6 +1793,7 @@ export function createLargeTown(opts = {}) {
      ④ 시장 & 보급 거리(줄무늬 천막 노점 3·잡화점/만물상 입구) ⑤ 성문 & 감시탑(감시탑 2기·돌다리·화로) + 구역 돌길·방향 안내 푯말 7. */
   let remodel95Info = null;
   let remodel95Group = null;
+  let v94AnvilPlaceholder = null, v94RackPlaceholder = null, v94GateTowersPlaceholder = null;
   {
     const R = new THREE.Group(); R.name = 'TownV95_Remodel'; R.userData.assetId = 'village_remodel_v95'; group.add(R);
     remodel95Group = R;
@@ -1783,6 +1804,12 @@ export function createLargeTown(opts = {}) {
     for (const zid of ['plaza', 'smithy', 'inn', 'market', 'gate']) {
       const zg = new THREE.Group(); zg.name = 'TownV95_Zone_' + zid; R.add(zg); ZG[zid] = zg;
     }
+    // ?v=94 — GLB 로 성공 시 숨길 절차 플레이스홀더 전용 그룹(대장간 모루·무기 거치대 / 성문 감시탑 2기). 실패 시 그대로 남아 폴백.
+    const v95AnvilPh = new THREE.Group(); v95AnvilPh.name = 'TownV95_AnvilPlaceholder'; ZG.smithy.add(v95AnvilPh);
+    const v95RackPh = new THREE.Group(); v95RackPh.name = 'TownV95_RackPlaceholder'; ZG.smithy.add(v95RackPh);
+    const v95GateTowerPh = new THREE.Group(); v95GateTowerPh.name = 'TownV95_GateTowerPlaceholder'; ZG.gate.add(v95GateTowerPh);
+    const paAnvilPh = new PartAssembler(M), paRackPh = new PartAssembler(M), paGateTowerPh = new PartAssembler(M);
+    v94AnvilPlaceholder = v95AnvilPh; v94RackPlaceholder = v95RackPh; v94GateTowersPlaceholder = v95GateTowerPh;
     const pa95 = new PartAssembler(M);
 
     // ── v95 전용 재질(소유 — dispose 는 group 트리에서 해제) ──
@@ -1914,29 +1941,32 @@ export function createLargeTown(opts = {}) {
       parent.add(ml); lights.push({ light: ml, base: 4.2, kind: 'lampCore' });
       lampsAnim.push({ light: ml, base: 4.2, ph: 0.9, glass: null, glow: null });
     }
-    function addWeaponRack(pa, x, z, ry) {
+    // ?v=94 — targetPa 를 넘기면 절차 모델을 '숨길 수 있는 플레이스홀더 전용 PartAssembler' 로 보낸다(GLB 성공 시 숨김 · 실패 시 폴백).
+    function addWeaponRack(pa, x, z, ry, targetPa) {
+      const P = targetPa || pa;
       const T = tfAt(x, z, ry);
-      for (const sx of [-0.85, 0.85]) pa.add('planksDark', T.g(place(G_box(0.12, 2.0, 0.12, { tile: tt('planksDark') }), sx, 1.0, 0)), '무기 거치대 기둥');
-      for (const yy of [0.55, 1.55]) pa.add('planks', T.g(place(G_box(1.9, 0.10, 0.12, { tile: tt('planks') }), 0, yy, 0)), '무기 거치대 가로대');
-      pa.add('planksDark', T.g(place(G_box(1.7, 0.08, 0.46, { tile: tt('planksDark') }), 0, 0.12, 0.06)), '무기 거치대 밑판');
+      for (const sx of [-0.85, 0.85]) P.add('planksDark', T.g(place(G_box(0.12, 2.0, 0.12, { tile: tt('planksDark') }), sx, 1.0, 0)), '무기 거치대 기둥');
+      for (const yy of [0.55, 1.55]) P.add('planks', T.g(place(G_box(1.9, 0.10, 0.12, { tile: tt('planks') }), 0, yy, 0)), '무기 거치대 가로대');
+      P.add('planksDark', T.g(place(G_box(1.7, 0.08, 0.46, { tile: tt('planksDark') }), 0, 0.12, 0.06)), '무기 거치대 밑판');
       for (const sx of [-0.48, 0.0]) {
-        pa.add('iron', T.g(place(G_box(0.09, 1.18, 0.035, { tile: tt('iron'), keepRes: true }), sx, 1.24, 0.10)), '거치대 장검 날');
-        pa.add('brass', T.g(place(G_box(0.36, 0.06, 0.07, { tile: 0.8 }), sx, 0.64, 0.10)), '거치대 장검 가드');
-        pa.add('beam', T.g(place(G_cyl(0.035, 0.04, 0.28, 6, { tile: tt('beam', 0.6), keepRes: true }), sx, 0.47, 0.10)), '거치대 장검 손잡이');
+        P.add('iron', T.g(place(G_box(0.09, 1.18, 0.035, { tile: tt('iron'), keepRes: true }), sx, 1.24, 0.10)), '거치대 장검 날');
+        P.add('brass', T.g(place(G_box(0.36, 0.06, 0.07, { tile: 0.8 }), sx, 0.64, 0.10)), '거치대 장검 가드');
+        P.add('beam', T.g(place(G_cyl(0.035, 0.04, 0.28, 6, { tile: tt('beam', 0.6), keepRes: true }), sx, 0.47, 0.10)), '거치대 장검 손잡이');
       }
-      pa.add('beam', T.g(place(G_cyl(0.032, 0.04, 1.05, 6, { tile: tt('beam', 0.6), keepRes: true }), 0.48, 1.02, 0.10)), '거치대 손도끼 자루');
-      pa.add('iron', T.g(place(G_box(0.34, 0.30, 0.05, { tile: tt('iron') }), 0.62, 1.42, 0.10)), '거치대 손도끼 날');
-      pa.add('ironDark', T.g(place(G_cyl(0.36, 0.36, 0.07, 18, { tile: tt('ironDark'), keepRes: true }), -0.42, 0.42, 0.32, Math.PI / 2)), '거치대 원형 방패');
-      pa.add('brass', T.g(place(G_sphere(0.08, 10, 8), -0.42, 0.42, 0.42)), '거치대 방패 돌기');
+      P.add('beam', T.g(place(G_cyl(0.032, 0.04, 1.05, 6, { tile: tt('beam', 0.6), keepRes: true }), 0.48, 1.02, 0.10)), '거치대 손도끼 자루');
+      P.add('iron', T.g(place(G_box(0.34, 0.30, 0.05, { tile: tt('iron') }), 0.62, 1.42, 0.10)), '거치대 손도끼 날');
+      P.add('ironDark', T.g(place(G_cyl(0.36, 0.36, 0.07, 18, { tile: tt('ironDark'), keepRes: true }), -0.42, 0.42, 0.32, Math.PI / 2)), '거치대 원형 방패');
+      P.add('brass', T.g(place(G_sphere(0.08, 10, 8), -0.42, 0.42, 0.42)), '거치대 방패 돌기');
     }
-    function addAnvil(pa, x, z, ry) {
+    function addAnvil(pa, x, z, ry, targetPa) {
+      const P = targetPa || pa;
       const T = tfAt(x, z, ry);
-      pa.add('planksDark', T.g(place(G_cyl(0.36, 0.42, 0.52, 14, { tile: tt('planksDark'), keepRes: true }), 0, 0.26, 0)), '모루 참나무 토막');
-      pa.add('ironDark', T.g(place(G_box(0.62, 0.14, 0.28, { tile: tt('ironDark') }), 0, 0.60, 0)), '모루 몸통');
-      pa.add('ironDark', T.g(place(G_box(0.92, 0.16, 0.30, { tile: tt('ironDark') }), -0.06, 0.74, 0)), '모루 상판');
-      pa.add('iron', T.g(place(G_cyl(0.03, 0.14, 0.36, 8, { tile: tt('iron'), keepRes: true }), 0.52, 0.74, 0, 0, 0, Math.PI / 2)), '모루 뿔');
-      pa.add('beam', T.g(place(G_cyl(0.03, 0.035, 0.44, 6, { tile: tt('beam', 0.6), keepRes: true }), 0.30, 0.90, 0.16, 0, 0, 1.05)), '모루 망치 자루');
-      pa.add('ironDark', T.g(place(G_box(0.22, 0.12, 0.12, { tile: tt('ironDark') }), 0.48, 0.99, 0.16, 0, 0, 1.05)), '모루 망치 머리');
+      P.add('planksDark', T.g(place(G_cyl(0.36, 0.42, 0.52, 14, { tile: tt('planksDark'), keepRes: true }), 0, 0.26, 0)), '모루 참나무 토막');
+      P.add('ironDark', T.g(place(G_box(0.62, 0.14, 0.28, { tile: tt('ironDark') }), 0, 0.60, 0)), '모루 몸통');
+      P.add('ironDark', T.g(place(G_box(0.92, 0.16, 0.30, { tile: tt('ironDark') }), -0.06, 0.74, 0)), '모루 상판');
+      P.add('iron', T.g(place(G_cyl(0.03, 0.14, 0.36, 8, { tile: tt('iron'), keepRes: true }), 0.52, 0.74, 0, 0, 0, Math.PI / 2)), '모루 뿔');
+      P.add('beam', T.g(place(G_cyl(0.03, 0.035, 0.44, 6, { tile: tt('beam', 0.6), keepRes: true }), 0.30, 0.90, 0.16, 0, 0, 1.05)), '모루 망치 자루');
+      P.add('ironDark', T.g(place(G_box(0.22, 0.12, 0.12, { tile: tt('ironDark') }), 0.48, 0.99, 0.16, 0, 0, 1.05)), '모루 망치 머리');
     }
     function addTrough(pa, x, z, ry) {
       const T = tfAt(x, z, ry);
@@ -2065,19 +2095,21 @@ export function createLargeTown(opts = {}) {
       for (const lx of [-0.8, 0.8]) pa.add('ironDark', T.g(place(G_cyl(0.02, 0.02, 0.28, 5, { tile: tt('ironDark'), keepRes: true }), lx, 2.58, 0.02)), '잡화점 간판 사슬');
       remodel95Info.signs.push('supply');
     }
-    function addGateTower(pa, parent, x, z, h, r) {
-      pa.add('rubbleDark', place(G_cyl(r * 1.22, r * 1.34, 0.55, 20, { tile: tt('rubbleDark'), keepRes: true }), x, 0.275, z), '성문 감시탑 기단');
-      pa.add('darkStone', place(G_cyl(r * 0.92, r * 1.04, h, 24, { tile: tt('darkStone'), keepRes: true }), x, 0.55 + h / 2, z), '성문 감시탑 몸통');
-      pa.add('rubbleDark', place(G_cyl(r * 1.06, r * 1.06, 0.26, 24, { tile: tt('rubbleDark'), keepRes: true }), x, 0.55 + h * 0.62, z), '성문 감시탑 띠');
-      pa.add('rubbleDark', place(G_cyl(r * 1.16, r * 1.16, 0.38, 24, { tile: tt('rubbleDark'), keepRes: true }), x, 0.55 + h + 0.16, z), '성문 감시탑 상단');
-      for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU + 0.2; pa.add('darkStone', place(G_box(0.36, 0.44, 0.36, { tile: tt('darkStone') }), x + Math.cos(a) * r * 0.94, 0.55 + h + 0.58, z + Math.sin(a) * r * 0.94, 0, -a, 0), '성문 감시탑 흉벽'); }
-      pa.add('roofSlateDark', place(new THREE.ConeGeometry(r * 1.24, r * 2.0, 16), x, 0.55 + h + 1.35, z), '성문 감시탑 지붕');
-      pa.add('brass', place(G_sphere(0.08, 10, 8), x, 0.55 + h + 1.35 + r + 0.05, z), '성문 감시탑 꼭대기 구슬');
-      pa.add('winB', place(new THREE.PlaneGeometry(0.34, 0.56), x + r * 0.98, 0.55 + h * 0.70, z + 0.10, 0, Math.PI / 2, 0), '성문 감시탑 창 불빛');
-      pa.add('winC', place(new THREE.PlaneGeometry(0.28, 0.46), x + r * 0.99, 0.55 + h * 0.42, z - 0.04, 0, Math.PI / 2, 0), '성문 감시탑 아래 창 불빛');
-      addGlow(parent, x + r * 1.1, 0.55 + h * 0.70, z + 0.10, 0.95, 'gold', 0.4);
-      pa.add('iron', place(G_cyl(0.025, 0.03, 1.15, 5, { tile: tt('iron') }), x, 0.55 + h + 1.35 + r * 2.0 + 0.5, z), '성문 감시탑 깃대');
-      pa.add('clothCrimson', place(G_box(0.04, 0.34, 0.62, { tile: 0.5 }), x, 0.55 + h + 1.35 + r * 2.0 + 0.82, z + 0.32), '성문 감시탑 깃발');
+    // ?v=94 — targetPa·glowParent 를 넘기면 절차 감시탑을 숨길 수 있는 플레이스홀더 전용 그룹으로 보낸다(쌍탑 성문 GLB 성공 시 숨김 · 실패 시 폴백).
+    function addGateTower(pa, parent, x, z, h, r, targetPa, glowParent) {
+      const P = targetPa || pa, GP = glowParent || parent;
+      P.add('rubbleDark', place(G_cyl(r * 1.22, r * 1.34, 0.55, 20, { tile: tt('rubbleDark'), keepRes: true }), x, 0.275, z), '성문 감시탑 기단');
+      P.add('darkStone', place(G_cyl(r * 0.92, r * 1.04, h, 24, { tile: tt('darkStone'), keepRes: true }), x, 0.55 + h / 2, z), '성문 감시탑 몸통');
+      P.add('rubbleDark', place(G_cyl(r * 1.06, r * 1.06, 0.26, 24, { tile: tt('rubbleDark'), keepRes: true }), x, 0.55 + h * 0.62, z), '성문 감시탑 띠');
+      P.add('rubbleDark', place(G_cyl(r * 1.16, r * 1.16, 0.38, 24, { tile: tt('rubbleDark'), keepRes: true }), x, 0.55 + h + 0.16, z), '성문 감시탑 상단');
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU + 0.2; P.add('darkStone', place(G_box(0.36, 0.44, 0.36, { tile: tt('darkStone') }), x + Math.cos(a) * r * 0.94, 0.55 + h + 0.58, z + Math.sin(a) * r * 0.94, 0, -a, 0), '성문 감시탑 흉벽'); }
+      P.add('roofSlateDark', place(new THREE.ConeGeometry(r * 1.24, r * 2.0, 16), x, 0.55 + h + 1.35, z), '성문 감시탑 지붕');
+      P.add('brass', place(G_sphere(0.08, 10, 8), x, 0.55 + h + 1.35 + r + 0.05, z), '성문 감시탑 꼭대기 구슬');
+      P.add('winB', place(new THREE.PlaneGeometry(0.34, 0.56), x + r * 0.98, 0.55 + h * 0.70, z + 0.10, 0, Math.PI / 2, 0), '성문 감시탑 창 불빛');
+      P.add('winC', place(new THREE.PlaneGeometry(0.28, 0.46), x + r * 0.99, 0.55 + h * 0.42, z - 0.04, 0, Math.PI / 2, 0), '성문 감시탑 아래 창 불빛');
+      addGlow(GP, x + r * 1.1, 0.55 + h * 0.70, z + 0.10, 0.95, 'gold', 0.4);
+      P.add('iron', place(G_cyl(0.025, 0.03, 1.15, 5, { tile: tt('iron') }), x, 0.55 + h + 1.35 + r * 2.0 + 0.5, z), '성문 감시탑 깃대');
+      P.add('clothCrimson', place(G_box(0.04, 0.34, 0.62, { tile: 0.5 }), x, 0.55 + h + 1.35 + r * 2.0 + 0.82, z + 0.32), '성문 감시탑 깃발');
     }
     function addGateBridge(pa) {
       for (let i = 0; i < 5; i++) {
@@ -2108,9 +2140,10 @@ export function createLargeTown(opts = {}) {
     addPlanter(pa95, 0.2, 4.6, 1);
     addPlanter(pa95, 5.3, 2.5, 2);
     // ── ② 대장간 거리 — 무기 거치대 2·모루·담금통·숯더미·화로 + 화덕 주황 글로우 ──
-    addWeaponRack(pa95, -7.9, -9.9, 1.041);
-    addWeaponRack(pa95, -14.4, -3.6, 1.041);
-    addAnvil(pa95, -12.0, -4.3, 0.55);
+    //   ?v=94 — 무기 거치대·모루는 GLB 로 대체(절차 버전은 paRackPh·paAnvilPh 에 빌드 후 성공 시 숨김)
+    addWeaponRack(pa95, -7.9, -9.9, 1.041, paRackPh);
+    addWeaponRack(pa95, -14.4, -3.6, 1.041, paRackPh);
+    addAnvil(pa95, -12.0, -4.3, 0.55, paAnvilPh);
     addTrough(pa95, -12.9, -2.3, 0.4);
     addCoalHeap(pa95, -6.4, -11.4);
     addBrazier(pa95, ZG.smithy, -11.4, -3.2, 1.0, true);
@@ -2129,8 +2162,9 @@ export function createLargeTown(opts = {}) {
     addSupplyShop(pa95, ZG.market);
     addSignpost(pa95, 'market', VILLAGE_ZONES_V95.market.sign, VILLAGE_ZONES_V95.market.signSub, 'right', '#c9a55f', 14.6, 4.6, -1.41);
     // ── ⑤ 성문 & 감시탑 — 감시탑 2기·돌다리·화로 2·길목 안내 표지판 ──
-    addGateTower(pa95, ZG.gate, -25.3, -3.1, 6.2, 0.92);
-    addGateTower(pa95, ZG.gate, -25.3, 4.7, 6.2, 0.92);
+    //   ?v=94 — 감시탑 2기는 쌍탑 성문(gatehouse) GLB 로 대체(절차 버전은 paGateTowerPh 에 빌드 후 성공 시 숨김)
+    addGateTower(pa95, ZG.gate, -25.3, -3.1, 6.2, 0.92, paGateTowerPh, v95GateTowerPh);
+    addGateTower(pa95, ZG.gate, -25.3, 4.7, 6.2, 0.92, paGateTowerPh, v95GateTowerPh);
     addGateBridge(pa95);
     addBrazier(pa95, ZG.gate, -23.65, -1.65, 1.05, true);
     addBrazier(pa95, ZG.gate, -23.65, 3.25, 1.05, true);
@@ -2144,6 +2178,9 @@ export function createLargeTown(opts = {}) {
     stonePath(pa95, [[-9.8, 1.4], [-11.8, 1.2], [-13.8, 1.0], [-15.8, 0.9], [-17.8, 0.9], [-19.6, 0.9], [-21.2, 0.9]], 9505);
 
     buildInto(pa95, structGroup, 'TownV95');
+    buildInto(paAnvilPh, v95AnvilPh, 'TownV95_AnvilPh');
+    buildInto(paRackPh, v95RackPh, 'TownV95_RackPh');
+    buildInto(paGateTowerPh, v95GateTowerPh, 'TownV95_GateTowerPh');
     remodel95Info.signCount = remodel95Info.signs.length;
     remodel95Info.parts = structGroup.children.length;
   }
@@ -2345,6 +2382,21 @@ export function createLargeTown(opts = {}) {
     }
     if (forestHandle && leafCpuUpdate) forestHandle.update(t);
   }
+  /* ═══ 15. (v94) 성곽 3종·소품 6종 1K GLB 실전 배치 — 지연 로딩 · 자산별 우아한 폴백 ═══
+     attachTownV94 는 동기 반환(부팅 비차단) · GLB 로드가 성공한 자산의 절차 플레이스홀더만 숨긴다. */
+  let townV94 = null;
+  try {
+    townV94 = attachTownV94({
+      group,
+      placeholders: {
+        wall: v94WallPlaceholder, towers: v94TowerPlaceholder,
+        gate: v94GatePlaceholder, gateTowers: v94GateTowersPlaceholder,
+        anvil: v94AnvilPlaceholder, racks: v94RackPlaceholder
+      },
+      windowSprites
+    });
+  } catch (e) { townV94 = null; try { console.warn('[town-v94] attach 실패 — 절차 성곽·소품 유지', e); } catch (e2) { /* noop */ } }
+
   update(0, 1 / 60);
 
   const ready = Promise.all(pending.map(function (p) { return p.then(function () { return true; }, function () { return false; }); })).then(function () { return handle; });
@@ -2361,7 +2413,9 @@ export function createLargeTown(opts = {}) {
     lights: lights,
     tristram: useTristram ? { enabled: true, heroHeightM: TOWN_TRISTRAM_V49.heroHeightM, eavesMinM: TOWN_TRISTRAM_V49.eavesMinM, eavesMaxM: TOWN_TRISTRAM_V49.eavesMaxM, mud: true, flagstones: true, keyLight: TOWN_TRISTRAM_V49.keyLight } : null,
     farRange: farRange ? { spec: farRange.stats.specId, stats: farRange.stats, layers: farRange.layers, meshes: farRange.meshes.map(function (m) { return m.name; }) } : null,
-    parts: { portal: portalGroup, gate: gateWaypointGroup, well: wellGroup, remodel95: remodel95Group },
+    parts: { portal: portalGroup, gate: gateWaypointGroup, well: wellGroup, remodel95: remodel95Group, v94: townV94 ? townV94.root : null },
+    v94: townV94,
+    v94State: function () { return townV94 ? townV94.getStatus() : null; },
     smokeSprites: smokeSprites, windowSprites: windowSprites,
     forest: forestStats || null,
     artPolish: { mossCoverage: mossMask.coverage, grassCount: grass.count, grassTris: grass.tris, grassDrawCalls: grass.drawCalls, rim: true,
@@ -2374,6 +2428,7 @@ export function createLargeTown(opts = {}) {
     dispose: function () {
       if (disposed) return;
       disposed = true;
+      try { if (townV94 && townV94.dispose) townV94.dispose(); } catch (e) { /* noop */ }
       disposeObject(group);
       try { if (mossMask && mossMask.texture) mossMask.texture.dispose(); } catch (e) { /* noop */ }
       for (const m of Object.values(M)) { if (m && m.userData && m.userData.ownMaterial) m.userData.ownDisposed = true; }

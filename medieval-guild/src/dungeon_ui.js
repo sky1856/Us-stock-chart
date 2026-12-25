@@ -69,6 +69,8 @@ let modal = null;   // null | { type: 'portal'|'alchemist'|'beat'|'victory'|'def
 let beatQueueShown = null;
 let cutscene = null; // { act, videoEl }
 let villageLabels = new Map();
+// ?v=94 — 문(여관·대장간·보급소 들어가기) 배지 칩: 주 시설 라벨 옆에 붙는 별도 버튼(호스트 id → 칩 엘리먼트)
+const villageDoorChips = new Map();
 let vlabelThrottle = 0;
 let banterBusy = false;
 let cutsceneSeen = new Set();
@@ -1305,7 +1307,7 @@ function onHud(h) {
   }
   // 마을 시설 라벨
   if (h.village) updateVillageLabels(h);
-  else if (villageLabels.size) { els.vlabels.innerHTML = ''; villageLabels.clear(); }
+  else if (villageLabels.size) { els.vlabels.innerHTML = ''; villageLabels.clear(); villageDoorChips.clear(); }
   // 근접 상호작용 프롬프트
   if (h.villageNear) {
     const f = h.village ? h.village.find((x) => x.id === h.villageNear) : null;
@@ -1379,7 +1381,20 @@ function updateVillageLabels(h) {
       const r = n.getBoundingClientRect(); if (r.width > 2 && r.height > 2) hideRects.push(r);
     }
   } catch (e) { /* noop */ }
-  for (const f of h.village) {
+  // ?v=94 — 모바일 라벨 겹침 0: "들어가기" 배지를 별도 .dg-vlabel 로 띄우지 않고 주 시설 라벨 옆의 [🚪 들어가기] 칩으로 합친다.
+  //   (대장간 들어가기 ↔ 대장간 · 여관 들어가기 ↔ 용병 길드 · 보급소 들어가기 ↔ 길드 보급소)
+  const DOOR_HOST = { smithy_door: 'forge', inn_door: 'merc', supply_door: 'merchant' };
+  const doorOf = {};
+  for (let di = 0; di < h.village.length; di += 1) { const df = h.village[di]; const hostId = DOOR_HOST[df.id]; if (hostId) doorOf[hostId] = df; }
+  const labelOrder = [];
+  for (let li = 0; li < h.village.length; li += 1) { if (!DOOR_HOST[h.village[li].id]) labelOrder.push({ f: h.village[li], i: li }); }
+  // ?v=94 — near 라벨 우선 → 문 칩이 붙은 주 시설 라벨 → 나머지(원래 순서). 라벨끼리 겹치면 뒤 순서 라벨이 비키거나 숨는다.
+  labelOrder.sort((a, b) => ((b.f.near ? 1 : 0) - (a.f.near ? 1 : 0)) || ((doorOf[b.f.id] ? 1 : 0) - (doorOf[a.f.id] ? 1 : 0)) || (a.i - b.i));
+  const placedRects = []; // 이번 프레임 먼저 배치된 라벨(·문 칩) 사각형 — 겹침 0 보장
+  const CHIP_GAP = 5;
+  for (const item of labelOrder) {
+    const f = item.f;
+    const doorFac = doorOf[f.id] || null;
     let el = villageLabels.get(f.id);
     if (!el) {
       el = document.createElement('button');
@@ -1389,6 +1404,22 @@ function updateVillageLabels(h) {
       el.innerHTML = `<i>${f.icon}</i><b>${esc(f.name)}</b><em>${esc(f.sub)}</em>`;
       els.vlabels.appendChild(el);
       villageLabels.set(f.id, el);
+    }
+    let doorChip = null;
+    if (doorFac) {
+      doorChip = villageDoorChips.get(f.id);
+      if (!doorChip) {
+        doorChip = document.createElement('button');
+        doorChip.type = 'button';
+        doorChip.className = 'dg-vdoor';
+        doorChip.dataset.village = doorFac.id;
+        doorChip.textContent = '🚪 들어가기';
+        doorChip.setAttribute('aria-label', doorFac.name || '들어가기');
+        els.vlabels.appendChild(doorChip);
+        villageDoorChips.set(f.id, doorChip);
+      }
+      const dNear = !!doorFac.near;
+      if (doorChip.classList.contains('near') !== dNear) doorChip.classList.toggle('near', dNear);
     }
     const sc = engine.project(f.x, f.y, f.z);
     // v87 — near/talk 클래스를 측정보다 먼저 반영한다. 대화 배지가 라벨 플레이트 안(in-flow)으로 들어와
@@ -1401,14 +1432,35 @@ function updateVillageLabels(h) {
     // ?v=89 (DOT HOLD #3) — near 전환(금색 강조·크기 변동)은 마커 라벨/블로커 캐시를 즉시 무효화한다.
     if (nearChanged) { try { engine?.invalidateMarkerRects?.('near'); } catch (e) { /* */ } }
     const elW = el.offsetWidth || 72, elH = el.offsetHeight || 34;
+    const chipW = doorChip ? (doorChip.offsetWidth || 58) : 0;
+    const chipH = doorChip ? (doorChip.offsetHeight || 18) : 0;
     let cx = Math.min(Math.max(sc.x, padL + elW * 0.5), Math.max(padL + elW * 0.5, vw - padR - elW * 0.5));
     const cy = Math.min(Math.max(sc.y, padT + elH), Math.max(padT + elH, vh - 6));
     const inside = sc.visible && sc.x >= padL + elW * 0.5 && sc.x <= vw - padR - elW * 0.5 && sc.y >= padT + elH * 0.6 && sc.y <= vh - 4;
     const hitsRect = (R, l, r, t, b) => !!R && (r > R.left - 4 && l < R.right + 4 && b > R.top - 4 && t < R.bottom + 4);
+    // ?v=94 — 문 칩은 주 라벨 오른쪽(자리가 없으면 왼쪽)에 라벨과 같은 높이 중심으로 붙는다.
+    const chipRectsAt = (x) => {
+      if (!doorChip) return null;
+      const cyc = Math.round(cy - elH * 0.5 - chipH * 0.5);
+      const right = { left: x + elW * 0.5 + CHIP_GAP, right: x + elW * 0.5 + CHIP_GAP + chipW, top: cyc, bottom: cyc + chipH };
+      const left = { left: x - elW * 0.5 - CHIP_GAP - chipW, right: x - elW * 0.5 - CHIP_GAP, top: cyc, bottom: cyc + chipH };
+      return { right: right, left: left };
+    };
+    const rectFree = (R) => {
+      if (!R) return true;
+      if (R.left < padL || R.right > vw - padR || R.top < padT || R.bottom > vh - 6) return false;
+      if (hitsRect(tutR, R.left, R.right, R.top, R.bottom) || hitsRect(chipR, R.left, R.right, R.top, R.bottom)) return false;
+      for (let hi = 0; hi < hideRects.length; hi += 1) if (hitsRect(hideRects[hi], R.left, R.right, R.top, R.bottom)) return false;
+      for (let pi = 0; pi < placedRects.length; pi += 1) if (hitsRect(placedRects[pi], R.left, R.right, R.top, R.bottom)) return false;
+      return true;
+    };
     const blockedAt = (x) => {
       const l = x - elW / 2, r = x + elW / 2, t = cy - elH, b = cy;
       if (hitsRect(tutR, l, r, t, b) || hitsRect(chipR, l, r, t, b)) return true;
       for (let hi = 0; hi < hideRects.length; hi += 1) if (hitsRect(hideRects[hi], l, r, t, b)) return true;
+      // ?v=94 — 라벨끼리 겹침: 먼저 배치된 라벨 사각형도 블로커로 본다(겹침 0).
+      for (let pi = 0; pi < placedRects.length; pi += 1) if (hitsRect(placedRects[pi], l, r, t, b)) return true;
+      if (doorChip) { const cr = chipRectsAt(x); if (!rectFree(cr.right) && !rectFree(cr.left)) return true; }
       return false;
     };
     let overlapPanel = inside && blockedAt(cx);
@@ -1426,6 +1478,19 @@ function updateVillageLabels(h) {
     el.style.transform = `translate(-50%,-100%) translate(${cx.toFixed(0)}px, ${cy.toFixed(0)}px)`;
     el.style.opacity = show ? '1' : '0';
     el.style.pointerEvents = show ? 'auto' : 'none';
+    if (show) {
+      placedRects.push({ left: cx - elW / 2, right: cx + elW / 2, top: cy - elH, bottom: cy });
+      if (doorChip) {
+        const cr = chipRectsAt(cx);
+        const useR = rectFree(cr.right) ? cr.right : (rectFree(cr.left) ? cr.left : null);
+        if (useR) {
+          doorChip.style.transform = `translate(${useR.left.toFixed(0)}px, ${useR.top.toFixed(0)}px)`;
+          doorChip.style.opacity = '1';
+          doorChip.style.pointerEvents = 'auto';
+          placedRects.push(useR);
+        } else { doorChip.style.opacity = '0'; doorChip.style.pointerEvents = 'none'; }
+      }
+    } else if (doorChip) { doorChip.style.opacity = '0'; doorChip.style.pointerEvents = 'none'; }
   }
 }
 
