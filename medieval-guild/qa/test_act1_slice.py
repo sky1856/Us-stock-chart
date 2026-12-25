@@ -48,6 +48,7 @@ PROP_TYPES = {'prop-anvil', 'prop-weaponRack', 'prop-woodenCart', 'prop-campfire
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'   # keep-alive — HTTP/1.0 연결 종료 경쟁으로 인한 간헐적 ERR_EMPTY_RESPONSE 방지
     timeout = 5.0
 
     def log_message(self, *a):
@@ -128,11 +129,27 @@ HUD_CONTRACT_JS = r"""() => {
   });
   const lr = window.A1.hudLayout || {};
   const st = window.A1.debugState();
+  const cdVars = ['tAtk', 'tHeavy', 'tDodge', 'pBtnHp', 'pBtnMp'].map(id => {
+    const e = $(id); if (!e) return { id: id, missing: true };
+    const b = getComputedStyle(e, '::before'), a = getComputedStyle(e, '::after');
+    const cdt = e.querySelector('.a1-cd');
+    return { id: id, cd: (e.style.getPropertyValue('--cd') || '').trim(), cdText: cdt ? cdt.textContent : null, cooling: e.classList.contains('cooling'),
+      before: b.backgroundImage.slice(0, 80), after: a.backgroundImage.slice(0, 80), mask: (b.webkitMaskImage || b.maskImage || '').slice(0, 60) };
+  });
+  const svgs = Array.from(document.querySelectorAll('#a1Fan .a1-fbtn svg, #a1Tray .a1-fbtn svg'));
+  const skillGrads = { sword: document.querySelectorAll('#tAtk svg linearGradient, #tAtk svg radialGradient').length,
+    flame: document.querySelectorAll('#tHeavy svg linearGradient, #tHeavy svg radialGradient').length,
+    dodge: document.querySelectorAll('#tDodge svg linearGradient, #tDodge svg radialGradient').length,
+    hp: document.querySelectorAll('#pBtnHp svg linearGradient, #pBtnHp svg radialGradient').length,
+    mp: document.querySelectorAll('#pBtnMp svg linearGradient, #pBtnMp svg radialGradient').length,
+    extHref: svgs.filter(s => s.querySelector('[href], image')).length };
   return {
     roots: roots.map(e => e.id || e.className), canvasCount: document.querySelectorAll('#a1Minimap canvas, canvas[id*="minimap" i]').length,
     mmSize: cv ? Math.round(cv.getBoundingClientRect().width) : 0, mmPixels: mmPixels, belt: belt,
     bodyHtml: document.body.innerHTML.slice(0, 400000), labels: labels,
-    layout: window.A1.checkLayout(), hud: st.hud, joy: lr.joy, slot: lr.slot, atk: lr.atk, mm: lr.mm, fan: lr.fan || [],
+    layout: window.A1.checkLayout(), hud: st.hud, joy: lr.joy, slot: lr.slot, atk: lr.atk, mm: lr.mm, fan: lr.fan || [], tray: lr.tray || [],
+    fanSvg: document.querySelectorAll('#a1Fan .a1-fbtn svg').length, traySvg: document.querySelectorAll('#a1Tray .a1-fbtn svg').length,
+    cdVars: cdVars, skillGrads: skillGrads,
     tActHidden: !shown('tAct'), promptHidden: !shown('a1Prompt'), questHidden: !shown('a1Quests'),
     vw: window.innerWidth, vh: window.innerHeight
   };
@@ -161,8 +178,47 @@ def record_hud_contract(prefix, hc, coverage_max=0.20):
     others = [f for f in hc['fan'] if f['id'] != 'tAtk']
     sizes_ok = atk.get('size', 0) >= 64 and all(f['size'] >= 44 for f in others)
     anchor_ok = atk.get('cx', 0) > hc['vw'] * 0.5 and atk.get('cy', 0) > hc['vh'] * 0.5
-    record(prefix + '.fan-radial', sizes_ok and anchor_ok and len(others) == 5,
-           '공격=%dpx·슬롯=%dpx·중심(%s,%s) — %s' % (atk.get('size', 0), hc['slot'], atk.get('cx'), atk.get('cy'), ','.join(f['id'] for f in others)))
+    # v3: 부채꼴 아크는 순수 전투 버튼만(회피·강공격·상호작용) — 대칭 호 + 버튼 간 겹침 없음(중심 거리 >= 반지름 합 - 1)
+    arc = list(hc['fan'])
+    arc_sep = True
+    for i in range(len(arc)):
+        for j in range(i + 1, len(arc)):
+            d = ((arc[i]['cx'] - arc[j]['cx']) ** 2 + (arc[i]['cy'] - arc[j]['cy']) ** 2) ** 0.5
+            if d < (arc[i]['size'] + arc[j]['size']) / 2 - 1:
+                arc_sep = False
+    arc_ids = [f['id'] for f in others]
+    record(prefix + '.fan-radial', sizes_ok and anchor_ok and len(others) == 3 and arc_sep and set(arc_ids) == {'tDodge', 'tHeavy', 'tAct'},
+           '공격=%dpx·슬롯=%dpx·중심(%s,%s) — 아크 [%s] 분리=%s' % (atk.get('size', 0), hc['slot'], atk.get('cx'), atk.get('cy'), ','.join(arc_ids), arc_sep))
+    # v3: HP·MP 물약 2연슬롯 트레이 — 부채꼴에서 분리, 공격 버튼 왼쪽 아래, 아크·조이스틱과 겹침 0
+    tray = list(hc['tray'])
+    tray_ids = [f['id'] for f in tray]
+    tray_ok = tray_ids == ['pBtnHp', 'pBtnMp'] and all(f['size'] >= 44 and f['cx'] > hc['vw'] * 0.5 and f['cy'] > hc['vh'] * 0.5 for f in tray)
+    tray_left_of_atk = bool(tray) and atk.get('cx', 0) - atk.get('size', 0) / 2 > max(f['cx'] for f in tray) + 4
+    tray_sep = True
+    for t in tray:
+        for a in arc:
+            d = ((t['cx'] - a['cx']) ** 2 + (t['cy'] - a['cy']) ** 2) ** 0.5
+            if d < (t['size'] + a['size']) / 2 - 1:
+                tray_sep = False
+    j = hc.get('joy') or 0
+    if j:
+        jx, jy, js = 10 + j / 2, hc['vh'] - 14 - j / 2, j
+        for t in tray:
+            d = ((t['cx'] - jx) ** 2 + (t['cy'] - jy) ** 2) ** 0.5
+            if d < (t['size'] + js) / 2:
+                tray_sep = False
+    record(prefix + '.potion-tray', tray_ok and tray_left_of_atk and tray_sep,
+           '트레이=%s · 공격 왼쪽=%s · 분리=%s' % ([(f['id'], f['cx'], f['cy'], f['size']) for f in tray], tray_left_of_atk, tray_sep))
+    # v3: 앤틱골드 이중 베젤(::after conic-gradient + mask) · 쿨타임 원형 게이지(::before conic-gradient + --cd 0..1 + .a1-cd)
+    cdv = hc.get('cdVars') or []
+    cd_ok = len(cdv) == 5 and all((not c.get('missing')) and 'conic-gradient' in (c.get('before') or '') and 'conic-gradient' in (c.get('after') or '') and c.get('cdText') is not None for c in cdv)
+    cd_ok = cd_ok and any(c.get('cd') not in ('', None) for c in cdv)
+    record(prefix + '.hud-cd-gauge', cd_ok, '쿨타임 게이지·이중 베젤 5버튼: %s' % ','.join('%s(cd=%s)' % (c.get('id'), c.get('cd')) for c in cdv))
+    # v3: 다층 그라데이션 스킬 아이콘(인라인 SVG · 외부 CDN 0)
+    sg = hc.get('skillGrads') or {}
+    grad_ok = sg.get('sword', 0) >= 3 and sg.get('flame', 0) >= 3 and sg.get('dodge', 0) >= 2 and sg.get('hp', 0) >= 3 and sg.get('mp', 0) >= 3 and sg.get('extHref', 1) == 0
+    record(prefix + '.hud-skill-icons', grad_ok and hc.get('fanSvg') == 4 and hc.get('traySvg') == 2, '그라데이션=%s · 아크svg=%d/4 · 트레이svg=%d/2' % (sg, hc.get('fanSvg', -1), hc.get('traySvg', -1)))
+
 
 
 def wait_frames(pg, n=4):
@@ -235,7 +291,7 @@ def run_desktop(p, base):
           trk: (document.querySelector('#a1QList .a1-q .trk') || {}).textContent || '',
           lay: window.A1.checkLayout()
         })""")
-        record('A4.quest-selector-tabs', sel['tabs'] == ['주 퀘스트', '서브 퀘스트'] and sel['rows'] == 3 and sel['trk'] == '추적' and '오두막의 참나무 상자' in sel['tracked'] and sel['lay']['overlaps'] == [] and sel['lay']['centerClear'],
+        record('A4.quest-selector-tabs', sel['tabs'] == ['주 퀘스트', '서브 퀘스트'] and sel['rows'] == 4 and sel['trk'] == '추적' and '오두막의 참나무 상자' in sel['tracked'] and sel['lay']['overlaps'] == [] and sel['lay']['centerClear'],
                '퀘스트 선택기 탭=%s 주 퀘스트 %d행 · 추적중=%s · overlaps=%s' % (sel['tabs'], sel['rows'], sel['tracked'], sel['lay']['overlaps']))
         pg.evaluate("() => document.getElementById('a1TabSub').click()")
         pg.wait_for_timeout(250)
@@ -435,8 +491,8 @@ def run_desktop(p, base):
                 bad.append(k + ':' + ''.join(m))
         record('D2.bag-svg', svg['slotSvgs'] == 11 and svg['potSvgs'] == 2 and svg['cellSvgs'] >= 1 and svg['detailSvg'] >= 1 and not bad,
                '착용슬롯 svg=%d/11 · 물약 svg=%d/2 · 그리드 svg=%d · 상세 svg=%d · 잔여 이모지=%s' % (svg['slotSvgs'], svg['potSvgs'], svg['cellSvgs'], svg['detailSvg'], bad))
-        fan_svg = pg.evaluate("() => document.querySelectorAll('#a1Fan .a1-fbtn svg').length")
-        record('D2.fan-svg', fan_svg == 6, '썸 팬 아이콘 svg=%d/6 (공격·회피·강공격·HP·MP·상호작용)' % fan_svg)
+        fan_svg = pg.evaluate("() => ({ arc: document.querySelectorAll('#a1Fan .a1-fbtn svg').length, tray: document.querySelectorAll('#a1Tray .a1-fbtn svg').length })")
+        record('D2.fan-svg', fan_svg['arc'] == 4 and fan_svg['tray'] == 2, '썸 아크 아이콘 svg=%d/4 · 물약 트레이 svg=%d/2 (공격·회피·강공격·상호작용 / HP·MP)' % (fan_svg['arc'], fan_svg['tray']))
         pg.screenshot(path=os.path.join(OUT, 'live-act1-bag-desktop.png'))
         pg.screenshot(path=os.path.join(OUT, 'act1-v2-bag-desktop.png'))
         layout_bag = pg.evaluate("() => window.A1.checkLayout()")
@@ -457,12 +513,23 @@ def run_desktop(p, base):
 
         # ── D4) 마을 전경(대장간·모닝불·입구 소품 6종) 새 카메라 앵글 캡처 ──
         # ── D4) 마을 광장 첫 진입 → 여신 초코 강림 시네마 자동 1회(@MUSE 승인 goddess-descent.mp4) ──
-        pg.evaluate("() => { const p = window.A1.player; p.x = 5.2; p.z = -4.2; window.A1.setCamYaw(-2.05); window.A1.setCamDist(12.5); }")
+        # 2026-12-25 지시: 자동 강림은 마을 입구가 아니라 광장 중앙 여신 성소 반경 ~4m 도달 시 —
+        #  (1) 성소에서 먼 사냥터에 있을 때는 아직 재생되지 않았아야 하고
+        far_g = pg.evaluate("() => { const g = window.A1.goddessShrine(), s = window.A1.debugState(); return { auto: g.autoPlayed, descents: g.descents, dG: Math.round(Math.hypot(s.playerPos.x - 4.0, s.playerPos.z - 0.35) * 10) / 10 }; }")
+        record('D4.auto-not-at-entrance', far_g['auto'] is False and far_g['descents'] == 0 and far_g['dG'] > 4.0,
+               '광장 밖(여신까지 %.1fm)에서는 강림 미재생 auto=%s descents=%s' % (far_g['dG'], far_g['auto'], far_g['descents']))
+        #  (2) 성소 바로 앞(4.6, -2.6 → 여신까지 3.0m)으로 가면 자동 1회 재생
+        pg.evaluate("() => { const p = window.A1.player; p.x = 4.6; p.z = -2.6; window.A1.setCamYaw(-2.05); window.A1.setCamDist(12.5); }")
         try:
             pg.wait_for_function("() => { const o = document.getElementById('a1FlashVideo'); return !!o && !o.classList.contains('a1-hidden') && o.classList.contains('is-on'); }", timeout=10000)
         except Exception as e:
             print('goddess descent auto wait timeout: %s' % e, flush=True)
-        pg.wait_for_timeout(900)
+        # 실제 3D 기사 리그로 프레임이 무거워져 영상 디코딩 시작이 늦을 수 있다 — 재생 시각이 흐를 때까지 기다린다
+        try:
+            pg.wait_for_function("() => { const v = document.getElementById('a1FlashVideoEl'); return v && v.currentTime > 0.12; }", timeout=8000)
+        except Exception as e:
+            print('goddess video currentTime wait timeout: %s' % e, flush=True)
+        pg.wait_for_timeout(300)
         gdv = pg.evaluate(r"""() => { const o = document.getElementById('a1FlashVideo'), v = document.getElementById('a1FlashVideoEl'), s = document.getElementById('a1FlashVideoSkip'), g = window.A1.goddessShrine();
           const r = o.getBoundingClientRect(); return { full: Math.round(r.width) + 'x' + Math.round(r.height), src: v.getAttribute('src'), paused: v.paused, muted: v.muted, t: Math.round(v.currentTime * 100) / 100, dur: Math.round((v.duration || 0) * 100) / 100, ready: v.readyState, err: v.error ? v.error.code : null, label: o.getAttribute('aria-label'), skip: s.textContent.replace(/\s+/g, ' ').trim(), autoPlayed: g.autoPlayed, descents: g.descents, source: g.source, active: g.active }; }""")
         record('D4.goddess-descent-auto', gdv['full'] == '1280x720' and str(gdv['src']).endswith('assets/video/goddess-descent.mp4') and (not gdv['paused']) and gdv['ready'] >= 2 and gdv['err'] is None and gdv['t'] > 0.05 and gdv['dur'] > 10 and gdv['autoPlayed'] and gdv['descents'] == 1 and gdv['source'] == 'auto' and gdv['active'],
@@ -483,11 +550,13 @@ def run_desktop(p, base):
         pg.screenshot(path=os.path.join(OUT, 'live-act1-village-desktop.png'))
         pg.screenshot(path=os.path.join(OUT, 'act1-v89hud-desktop.png'))
         # ── D5) 1줄 퀘스트 토글 — 펼쳤을 때도 겹침 0·뷰포트 안·중앙 개방 유지 ──
+        pg.evaluate("() => { const tm = document.getElementById('a1TabMain'); if (tm) tm.click(); }")
+        pg.wait_for_timeout(200)
         pg.evaluate("() => document.getElementById('a1QuestToggle').click()")
         pg.wait_for_timeout(250)
         q_open = pg.evaluate("() => ({ open: !document.getElementById('a1Quests').classList.contains('a1-hidden'), rows: document.querySelectorAll('#a1QList .a1-q').length, aria: document.getElementById('a1QuestToggle').getAttribute('aria-expanded') })")
         lay_q = pg.evaluate('() => window.A1.checkLayout()')
-        record('D5.quest-toggle-open', q_open['open'] and q_open['rows'] == 3 and q_open['aria'] == 'true' and lay_q['overlaps'] == [] and lay_q['outOfViewport'] == [] and lay_q['centerClear'],
+        record('D5.quest-toggle-open', q_open['open'] and q_open['rows'] == 4 and q_open['aria'] == 'true' and lay_q['overlaps'] == [] and lay_q['outOfViewport'] == [] and lay_q['centerClear'],
                '펼침=%s 행=%d · overlaps=%s · 점유 %.1f%%' % (q_open['open'], q_open['rows'], lay_q['overlaps'], lay_q['coverage'] * 100))
         pg.evaluate("() => document.getElementById('a1QuestToggle').click()")
         pg.wait_for_timeout(200)
@@ -558,6 +627,100 @@ def run_desktop(p, base):
                json.dumps(anc, ensure_ascii=False))
         record('E2.errors-still0', not bucket['console'] and not bucket['page'] and not bucket['http'],
                json.dumps(bucket, ensure_ascii=False)[:400])
+
+        # ── H) 실제 3D 주인공(Mixamo 17종 · viewer-apose v12) + 촌장집 실내 + 촌장님 빌보드 + 「아버지의 편지」 + 황금 리본 길잡이 ──
+        pg.evaluate("() => { const p = window.A1.player; p.x = 18.5; p.z = -3.0; }")
+        pg.wait_for_timeout(500)
+        try:
+            pg.wait_for_function("() => { const s = window.A1.debugState(); return s.hero && s.hero.ready === true; }", timeout=60000)
+        except Exception:
+            pass
+        hst = pg.evaluate("() => { const s = window.A1.debugState(); const r = window.A1.player.heroRig; return { hero: s.hero, fig: !!r && window.A1.player.fig === r.group, gender: window.A1.player.fig.userData.gender, hair: !!window.A1.player.fig.userData.hair, procWeaponVisible: window.A1.player.weapon ? window.A1.player.weapon.visible : null }; }")
+        hh = hst['hero'] or {}
+        record('H.hero-mixamo-ready', hh.get('ready') is True and hh.get('engine') == 'act1_hero_mixamo' and hh.get('mixamoClips') == 17 and hh.get('clips', 0) >= 60 and hh.get('bones') == 53 and not hh.get('error'),
+               json.dumps({k: hh.get(k) for k in ('ready', 'engine', 'clips', 'mixamoClips', 'bones', 'error')}, ensure_ascii=False))
+        record('H.hero-replaces-dummy', hst['fig'] and hst['gender'] in ('m', 'f') and (bool(hst['hair']) == (hst['gender'] == 'f')) and hst['procWeaponVisible'] is False,
+               '더미→3D 기사 교체=%s · 절차 검 숨김=%s · gender=%s · hair=%s' % (hst['fig'], hst['procWeaponVisible'], hst['gender'], hst['hair']))
+        record('H.hero-assets', (hh.get('cloth') or {}).get('mode') == 'cloth' and (hh.get('cloth') or {}).get('armorMeshes') == 0 and (hh.get('cloth') or {}).get('clothVisible', 0) >= 20 and hh.get('cape') and (hh.get('grip') or {}).get('sword') and (hh.get('grip') or {}).get('shield') and (hh.get('grip') or {}).get('head') and (hh.get('shield') or {}).get('topTiltDeg', 9) < 2.5,
+               json.dumps({'cloth': hh.get('cloth'), 'grip': hh.get('grip'), 'shield': hh.get('shield')}, ensure_ascii=False)[:280])
+        pg.evaluate("() => window.A1.pressAttack('light')")
+        pg.wait_for_timeout(160)
+        h_atk = pg.evaluate("() => { const h = window.A1.debugState().hero; return { clip: h.clip, one: h.oneShot }; }")
+        record('H.hero-attack-clip', h_atk['clip'] in ('Mx_Slash_Down', 'Mx_Cast_Spell') and h_atk['one'] == h_atk['clip'], json.dumps(h_atk))
+        pg.wait_for_timeout(900)
+        pg.evaluate("() => window.A1.pressDodge()")
+        pg.wait_for_timeout(150)
+        h_dodge = pg.evaluate("() => { const h = window.A1.debugState().hero; return h.oneShot || h.clip; }")
+        record('H.hero-dodge-clip', h_dodge in ('Roll', 'Mx_Run'), '회피 클립=%s' % h_dodge)
+        try:
+            pg.wait_for_function("() => { const h = window.A1.debugState().hero; return !h.oneShot; }", timeout=8000)
+        except Exception:
+            pass
+        pg.evaluate("() => window.A1.setMoveVector(1, 0)")
+        try:
+            pg.wait_for_function("() => window.A1.debugState().hero.clip === 'Mx_Walk'", timeout=5000)
+        except Exception:
+            pass
+        h_walk = pg.evaluate("() => window.A1.debugState().hero.clip")
+        pg.evaluate("() => window.A1.setMoveVector(0, 0)")
+        record('H.hero-walk-clip', h_walk == 'Mx_Walk', '이동 클립=%s' % h_walk)
+        # 황금 리본 길잡이 — CatmullRom GLSL 2겹 리본 + 미세 입자 16 · 점/다이아몬드 0
+        pg.evaluate("() => { const p = window.A1.player; p.x = 1.0; p.z = 3.0; window.A1.trackQuest('m1'); }")
+        pg.wait_for_timeout(700)
+        gd = pg.evaluate("() => { window.A1.refreshGuide(); return window.A1.debugState().guide; }")
+        record('H.guide-ribbon', bool(gd) and gd.get('trailVisible') and gd.get('ribbonType') == 'catmull-glsl-2layer' and gd.get('ribbonLayers') == 2 and gd.get('particles') == 16 and gd.get('dots') == 0 and gd.get('floatBand') == [0.55, 0.95] and gd.get('ribbonSegs', 0) >= 8,
+               json.dumps(gd, ensure_ascii=False)[:300])
+        # 촌장집 문 → 실내 진입
+        pg.evaluate("() => window.A1.trackQuest('m3')")
+        pg.evaluate("() => { const p = window.A1.player; p.x = 1.9; p.z = -10.6; }")
+        pg.wait_for_timeout(500)
+        d_chief = pg.evaluate("() => ({ tgt: window.A1.debugState().interactTarget, pr: document.getElementById('a1Prompt').textContent.replace(/\\s+/g,' ').trim(), g: window.A1.debugState().guide.key, t: window.A1.debugState().guide.trailVisible })")
+        record('H.chiefdoor-prompt', d_chief['tgt'] == 'chiefDoor' and '촌장집' in d_chief['pr'] and d_chief['g'] == 'm3' and d_chief['t'],
+               json.dumps(d_chief, ensure_ascii=False))
+        try:
+            pg.wait_for_function("() => { const c = window.A1.debugState().chief; return c && c.ready === true; }", timeout=40000)
+        except Exception:
+            pass
+        pg.evaluate("() => window.A1.interactNow()")
+        try:
+            pg.wait_for_function("() => window.A1.debugState().mode === 'chief'", timeout=10000)
+        except Exception:
+            pass
+        pg.wait_for_timeout(800)
+        ch = pg.evaluate("() => { const s = window.A1.debugState(); return { mode: s.mode, pos: s.playerPos, chief: s.chief, guide: s.guide, zone: s.zone, overlaps: window.A1.checkLayout().overlaps }; }")
+        chh = ch['chief'] or {}
+        record('H.chief-enter', ch['mode'] == 'chief' and chh.get('moduleId') == 'act1_chief_house_darkengine' and chh.get('ready') and chh.get('layerVisible') and chh.get('colliders') == 13 and abs(ch['pos']['x'] - 2.82) < 0.2,
+               json.dumps({k: ch[k] for k in ('mode', 'pos', 'zone')}, ensure_ascii=False))
+        record('H.chief-billboard', (chh.get('chief') or {}).get('sprite') and (chh.get('chief') or {}).get('texLoaded') and abs((chh.get('chief') or {}).get('x', 0) - 0.62) < 0.05 and (chh.get('chief') or {}).get('height', 0) >= 1.5 and chh.get('letterHi', 1) <= 0.25,
+               json.dumps(chh.get('chief'), ensure_ascii=False))
+        record('H.chief-guide-indoor', ch['guide']['mode'] == 'indoor' and ch['guide']['key'] == 'm3' and ch['guide']['ribbonLayers'] == 2 and ch['overlaps'] == [],
+               json.dumps(ch['guide'], ensure_ascii=False)[:240])
+        # 촌장님 상호작용 → 「아버지의 편지」 팝업 → 수령 → 주퀘스트 done
+        pg.evaluate("() => { const p = window.A1.player; p.x = 0.85; p.z = -0.4; }")
+        pg.wait_for_timeout(500)
+        c_near = pg.evaluate("() => ({ tgt: window.A1.debugState().interactTarget, pr: document.getElementById('a1Prompt').textContent.replace(/\\s+/g,' ').trim() })")
+        record('H.chief-npc-prompt', c_near['tgt'] == 'chief' and '촌장' in c_near['pr'], json.dumps(c_near, ensure_ascii=False))
+        pg.evaluate("() => window.A1.interactNow()")
+        pg.wait_for_timeout(500)
+        lg = pg.evaluate("() => ({ pop: !document.getElementById('a1LetterPop').classList.contains('a1-hidden'), txt: document.getElementById('letterName').textContent + ' / ' + document.getElementById('letterDesc').textContent.slice(0, 30), hi: window.A1.debugState().chief.letterHiTarget, open: window.A1.debugState().letter.popupOpen, received: window.A1.debugState().letter.received })")
+        record('H.letter-popup', lg['pop'] and '아버지의 편지' in lg['txt'] and lg['hi'] == 1 and lg['open'] and not lg['received'],
+               json.dumps(lg, ensure_ascii=False))
+        pg.evaluate("() => document.getElementById('letterOk').click()")
+        pg.wait_for_timeout(500)
+        la = pg.evaluate("() => { const s = window.A1.debugState(); return { received: s.letter.received, q4: s.quests[3], tracked: s.tracked, pop: !document.getElementById('a1LetterPop').classList.contains('a1-hidden'), hi: s.chief.letterHi }; }")
+        record('H.letter-receive-quest', la['received'] and la['q4']['done'] and not la['pop'] and not (la['tracked'] and la['tracked']['key'] == 'm3') and la['hi'] >= 0.9,
+               json.dumps(la, ensure_ascii=False))
+        # 나가기 → 실외 복귀(촌장집 앞)
+        pg.evaluate("() => { const p = window.A1.player; p.x = 3.1; p.z = 1.5; }")
+        pg.wait_for_timeout(400)
+        d_out = pg.evaluate("() => window.A1.debugState().interactTarget")
+        pg.evaluate("() => window.A1.interactNow()")
+        pg.wait_for_timeout(600)
+        ex = pg.evaluate("() => { const s = window.A1.debugState(); return { mode: s.mode, pos: s.playerPos, zone: s.zone, chiefActive: s.chief.active, layer: s.chief.layerVisible, overlaps: window.A1.checkLayout().overlaps }; }")
+        record('H.chief-exit', d_out == 'chiefDoor' and ex['mode'] == 'outdoor' and abs(ex['pos']['x'] - 1.86) < 0.15 and abs(ex['pos']['z'] - (-10.19)) < 0.2 and not ex['chiefActive'] and not ex['layer'],
+               json.dumps(ex, ensure_ascii=False))
+        record('H.errors0', not bucket['console'] and not bucket['page'] and not bucket['http'],
+               json.dumps(bucket, ensure_ascii=False)[:400])
     except Exception as e:
         record('desktop-exception', False, str(e)[:300])
         raise
@@ -595,7 +758,7 @@ def run_mobile(p, base):
         pg.wait_for_timeout(250)
         lay_qm = pg.evaluate('() => window.A1.checkLayout()')
         rows_m = pg.evaluate("() => document.querySelectorAll('#a1QList .a1-q').length")
-        record('F.quest-toggle-open', rows_m == 3 and lay_qm['overlaps'] == [] and lay_qm['outOfViewport'] == [] and lay_qm['centerClear'],
+        record('F.quest-toggle-open', rows_m == 4 and lay_qm['overlaps'] == [] and lay_qm['outOfViewport'] == [] and lay_qm['centerClear'],
                '펼침 3행 · overlaps=%s · 점유 %.1f%%' % (lay_qm['overlaps'], lay_qm['coverage'] * 100))
         pg.evaluate("() => document.getElementById('a1QuestToggle').click()")
         pg.wait_for_timeout(200)
@@ -607,10 +770,11 @@ def run_mobile(p, base):
         pg.wait_for_timeout(400)
         kills0 = st['kills']
         mob_killed = False
-        for _ in range(50):  # 헤드리스 저프레임(dt 클램프) 보정 — 여유 반복 · 쓰러져 마을로 돌아가면 다시 합류
+        for _ in range(130):  # 헤드리스 저프레임(dt 클램프) 보정 — 실제 3D 기사 리그로 프레임이 무거워져(≈6fps) 공격 쿨타임이 게임시간으로 느리게 흐른다
             pg.evaluate("""() => {
-              const p = window.A1.player;
-              if (window.A1.S.hp < 30) window.A1.S.hp = window.A1.S.maxHp;  /* QA: 느린 헤드리스에서 마법사가 쓰러져 테스트가 끊기지 않도록 */
+              const p = window.A1.player, S = window.A1.S;
+              if (S.hp < 30) S.hp = S.maxHp;  /* QA: 느린 헤드리스에서 마법사가 쓰러져 테스트가 끊기지 않도록 */
+              if (S.mp < 20) S.mp = S.maxMp;  /* QA: 저프레임에서 마력 재생이 공격 소모를 못 따라가는 것 방지 */
               if (Math.hypot(p.x - 17, p.z + 3.4) > 7) { p.x = 17.0; p.z = -3.4; }
               window.A1.aimNearest();
               document.getElementById('tAtk').dispatchEvent(new Event('touchstart'));
@@ -619,6 +783,8 @@ def run_mobile(p, base):
             if pg.evaluate("() => window.A1.debugState().kills") > kills0:
                 mob_killed = True
                 break
+        if not mob_killed:
+            print('MOBILE-COMBAT-DIAG', pg.evaluate("() => { const s = window.A1.debugState(); return { mode: s.mode, pos: s.playerPos, hp: s.hp, mp: s.mp, kills: s.kills, hero: s.hero.clip, frames: s.frames, fps: Math.round(s.fps || 0), mobsAlive: s.mobsAlive, proj: s.projectiles }; }"), flush=True)
         record('F.mobile-outdoor', outdoor, 'mode=%s' % ('outdoor' if outdoor else 'indoor'))
         pg.wait_for_timeout(250)  # 피격 넉백이 지면 높이에 재접지될 때까지 한 프레임 여유
         st = read_state(pg)

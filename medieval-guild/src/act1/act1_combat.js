@@ -38,10 +38,10 @@
     mats: { rustIron: 0, roughLeather: 0 },
     potions: { hp: 2, mp: 1 },
     heirloom: null,           // null | { stage: 1..2 }
-    quest: [{ count: 0, done: false }, { count: 0, done: false }, { count: 0, done: false }],
+    quest: CFG.QUESTS.map(function () { return { count: 0, done: false }; }),
     subQuest: CFG.SUB_QUESTS.map(function (q) { return { id: q.id, count: 0, done: false }; }),
-    tracked: null,            // 명시 추적 키 'm0'|'s1' … null = 자동(첫 미완료 주 퀘스트 → 서브)
-    kills: 0, upgraded: false,
+    tracked: null,            // 명시 추적 키 'm0'|'s1' … null = 자동(QUEST_ORDER 순서 첫 미완료 주 퀘스트 → 서브)
+    kills: 0, upgraded: false, letter: false,
     zone: 'cabin', zoneName: '외진 오두막',
     dead: false, deadT: 0,
     frames: 0, fps: 60
@@ -104,7 +104,10 @@
       if (kind === 'sub' && CFG.SUB_QUESTS[idx] && S.subQuest[idx] && !S.subQuest[idx].done) return { key: S.tracked, kind: kind, idx: idx, quest: CFG.SUB_QUESTS[idx], st: S.subQuest[idx] };
       S.tracked = null;
     }
-    for (var i = 0; i < CFG.QUESTS.length; i++) if (!S.quest[i].done) return { key: 'm' + i, kind: 'main', idx: i, quest: CFG.QUESTS[i], st: S.quest[i] };
+    for (var oi = 0; oi < (CFG.QUEST_ORDER || [0, 1, 2]).length; oi++) {
+      var qi = CFG.QUEST_ORDER[oi];
+      if (CFG.QUESTS[qi] && S.quest[qi] && !S.quest[qi].done) return { key: 'm' + qi, kind: 'main', idx: qi, quest: CFG.QUESTS[qi], st: S.quest[qi] };
+    }
     for (var j = 0; j < CFG.SUB_QUESTS.length; j++) if (!S.subQuest[j].done) return { key: 's' + j, kind: 'sub', idx: j, quest: CFG.SUB_QUESTS[j], st: S.subQuest[j] };
     return null;
   }
@@ -491,6 +494,7 @@
 
   function exitCabin() {
     WORLD.exitToOutdoor(player.group);
+    if (player.heroRig && player.heroRig.setScene) player.heroRig.setScene(WORLD.scene);
     /* 문밖 스폰(SPAWNS.cabinDoor) — 좌표계가 실내(로컬)에서 야외(월드)로 바뀌므로 player.x/z 도 함께 옮긴다 */
     var sp = WORLD.getOutdoorSpawn ? WORLD.getOutdoorSpawn() : { x: -19.3, z: 16.0, yaw: Math.PI / 2 };
     player.x = sp.x; player.z = sp.z; player.yaw = sp.yaw;
@@ -503,6 +507,7 @@
 
   function reenterCabin() {
     WORLD.enterIndoor(player.group);
+    if (player.heroRig && player.heroRig.setScene) player.heroRig.setScene(WORLD.INDOOR.scene);
     /* 실내 스폰(침대 옆)으로 좌표계도 되돌린다 */
     player.x = W.cabin.spawn.x; player.z = W.cabin.spawn.z; player.yaw = W.cabin.spawn.yaw;
     A1.mode = 'indoor';
@@ -511,10 +516,86 @@
   }
 
   var INDOOR_STATE = { chestDone: false, doorOpen: false };
+  var CHIEF_STATE = { letterDone: false, visits: 0 };
   Object.defineProperty(A1, 'indoor', { get: function () { return { chestDone: INDOOR_STATE.chestDone, doorOpen: WORLD.INDOOR.doorOpen }; } });
+  Object.defineProperty(A1, 'chief', { get: function () { return { letterDone: CHIEF_STATE.letterDone, visits: CHIEF_STATE.visits }; } });
+
+  /* ── 촌장집 실내 진입/퇴장 + 「아버지의 편지」 수령 팝업 ── */
+  function enterChiefHouse() {
+    if (A1.mode !== 'outdoor') return;
+    if (!WORLD.enterChiefHouse) return;
+    WORLD.enterChiefHouse(player.group);
+    if (player.heroRig && player.heroRig.setScene) player.heroRig.setScene(WORLD.INDOOR.scene);
+    var an = WORLD.getChiefAnchors ? WORLD.getChiefAnchors() : { spawn: W.chiefHouse ? { x: 2.82, z: 1.52, yaw: -2.59 } : null };
+    player.x = an.spawn.x; player.z = an.spawn.z; player.yaw = an.spawn.yaw;
+    A1.mode = 'chief';
+    CHIEF_STATE.visits++;
+    setZone('chiefHouse', '촌장집', '촌장의 서재 — 벽난로와 아덴 지도가 놓인 방');
+    toast(icoSvg('door') + ' 촌장집에 들어섰다');
+    sfx('door');
+    A1.updateHud();
+  }
+  function exitChiefHouse() {
+    if (A1.mode !== 'chief') return;
+    WORLD.exitChiefHouse(player.group);
+    if (player.heroRig && player.heroRig.setScene) player.heroRig.setScene(WORLD.scene);
+    var sp = (CFG.CHIEF_HOUSE && CFG.CHIEF_HOUSE.exit) || { x: 1.86, z: -10.19, yaw: -0.134 };
+    player.x = sp.x; player.z = sp.z; player.yaw = sp.yaw;
+    A1.mode = 'outdoor';
+    setZone('village', '작은 고향 마을', '촌장집 앞 — 촌장의 서재에서 돌아왔다');
+    toast(icoSvg('door') + ' 촌장집 밖으로 나섰다');
+    sfx('door');
+    A1.updateHud();
+  }
+  var LETTER_POP = { open: false };
+  function openLetterPopup() {
+    var L = (CFG.CHIEF_HOUSE && CFG.CHIEF_HOUSE.letter) || { name: '아버지의 편지', tier: '봉랍 봉인 — 아버지의 필적', desc: '' };
+    var pop = el('a1LetterPop');
+    if (!pop) { receiveLetter(); return; }
+    if (el('letterName')) el('letterName').textContent = L.name;
+    if (el('letterTier')) el('letterTier').textContent = L.tier;
+    if (el('letterDesc')) el('letterDesc').textContent = L.desc;
+    pop.classList.remove('a1-hidden');
+    LETTER_POP.open = true;
+    if (WORLD.setChiefLetterHighlight) WORLD.setChiefLetterHighlight(1, 9);
+    A1.letterOpen = true;
+  }
+  function closeLetterPopup(accepted) {
+    var pop = el('a1LetterPop');
+    if (pop) pop.classList.add('a1-hidden');
+    LETTER_POP.open = false; A1.letterOpen = false;
+    if (accepted) receiveLetter();
+  }
+  function receiveLetter() {
+    if (CHIEF_STATE.letterDone) return;
+    CHIEF_STATE.letterDone = true;
+    S.letter = true;
+    questProgress(3, 1);   // 주 퀘스트 4 「촌장님의 편지」 완료
+    if (WORLD.setChiefLetterHighlight) WORLD.setChiefLetterHighlight(1, 9);
+    sfx('level');
+    toast(icoSvg('lantern') + ' 「아버지의 편지」를 받았다 — 주 퀘스트 「고향의 아침」을 이어가자');
+    A1.updateHud();
+  }
+  function chiefInteract() {
+    var tgt = WORLD.chiefTarget ? WORLD.chiefTarget(player.x, player.z, CHIEF_STATE.letterDone) : null;
+    if (tgt === 'chiefDoor') { exitChiefHouse(); return; }
+    if (tgt === 'chief' || tgt === 'chiefAfter') {
+      var C = CFG.CHIEF_HOUSE || {};
+      if (!CHIEF_STATE.letterDone) {
+        toast(icoSvg('scroll') + ' 촌장 — ' + (C.greeting || '…자네 왔는가. 네 아버지가 남긴 편지를 맡겨 두었지.'));
+        openLetterPopup();
+      } else {
+        toast(icoSvg('scroll') + ' 촌장 — ' + (C.afterLine || '편지는 잘 보았나? 네 아버지는 끝까지 고향을 지킨 기사였네.'));
+      }
+    }
+  }
+  A1.enterChiefNow = function () { if (A1.mode === 'chief') exitChiefHouse(); else if (A1.mode === 'outdoor') enterChiefHouse(); return A1.mode; };
+  A1.showLetterNow = function () { openLetterPopup(); return LETTER_POP.open; };
+  A1.closeLetterNow = function (accept) { closeLetterPopup(accept !== false); return CHIEF_STATE.letterDone; };
 
   /* ------------------------------------------------------ 실외 상호작용 */
   function outdoorInteract() {
+    if (W.chiefHouse && dist(player.x, player.z, W.chiefHouse.doorX, W.chiefHouse.doorZ) < W.chiefHouse.doorR) { enterChiefHouse(); return; }
     var G = CFG.GODDESS;
     if (G && dist(player.x, player.z, G.x, G.z) < G.r) { interactGoddess(); return; }
     if (dist(player.x, player.z, W.forge.x, W.forge.z) < W.forge.r) {
@@ -548,7 +629,7 @@
   /* ------------------------------------------------------ 여신 초코 (광장 모닥불 곁 사당) — 강림 시네마(@MUSE · 13.5초) · 축복
    * window.ACT1_HOOKS.playGoddessDescent 는 act1.html 의 공용 시네마 오버레이(#a1FlashVideo · Skip ›)로
    * assets/video/goddess-descent.mp4 를 재생한다.
-   *  · 첫 마을 광장 진입 시 자동 1회(maybeAutoGoddessDescent) — 영상 없이 지나치거나 Skip 했으면 사당 상호작용에서 다시 재생
+   *  · 광장 중앙 여신 성소 바로 앞(반경 ~4m) 도달 시 자동 1회(maybeAutoGoddessDescent) — 영상 없이 지나치거나 Skip 했으면 사당 상호작용에서 다시 재생
    *  · 마지막엔 언제나 축복(HP/MP 완전 회복 + 황금 메시지 + 서브 퀘스트 완료). 영상이 실패해도 축복은 그대로.
    *  · A1.replayGoddessDescent() — 언제든 강림 영상 다시 보기 */
   var GODDESS_FX = {
@@ -588,8 +669,9 @@
     var pop = el('a1ItemPop'); if (pop && !pop.classList.contains('a1-hidden')) return;
     var hooks = window.ACT1_HOOKS || {};
     if (typeof hooks.playGoddessDescent !== 'function') return;
-    var dG = dist(player.x, player.z, G.x, G.z), dP = dist(player.x, player.z, W.plaza.x, W.plaza.z);
-    if (dG > G.r + 4.8 && dP > 10.8) return;
+    /* 2026-12-25 지시: 마을 문(입구)을 들어오자마자 재생하지 않고, 광장 중앙 여신 성소 바로 앞(반경 ~4m)까지 걸어가야 강림 시네마 재생 */
+    var autoR = (G.autoR || 4.0);
+    if (dist(player.x, player.z, G.x, G.z) > autoR) return;
     GODDESS_FX.autoPlayed = true; GODDESS_FX.autoSeen = true;
     var played = playGoddessDescentCinema('auto', function (ok) {
       if (ok) toast(icoSvg('lantern') + ' 여신 초코가 광장에 내려섰다 — 모닥불 곁 사당');
@@ -667,9 +749,15 @@
   }
   function buildGuide() {
     var indoor = A1.mode === 'indoor';
+    var chiefMode = A1.mode === 'chief';
+    var interior = indoor || chiefMode;
     var tr = resolveTracked();
     var G = CFG.GODDESS || {};
     var GW = W.guideWays || {};
+    var CH = CFG.CHIEF_HOUSE || {};
+    var ca = WORLD.getChiefAnchors ? WORLD.getChiefAnchors() : { chief: { x: 0.62, z: -2.60 }, door: { x: 4.0, z: 1.515 } };
+    var chiefDoorX = CH.door ? CH.door.x : 2.113, chiefDoorZ = CH.door ? CH.door.z : -12.068;
+    var chiefStand = CH.exit ? { x: CH.exit.x, z: CH.exit.z } : { x: 1.86, z: -10.19 };
     var trail = null, markers = [];
     function addM(m) {
       for (var i = 0; i < markers.length; i++) if (Math.abs(markers[i].x - m.x) < 0.4 && Math.abs(markers[i].z - m.z) < 0.4) return;
@@ -678,9 +766,13 @@
     if (indoor) {
       if (!S.quest[0].done) addM({ tex: 'bang', x: W.cabin.chest.x, y: 1.72, z: W.cabin.chest.z });
       else addM({ tex: 'bang', x: W.cabin.door.x, y: 2.42, z: W.cabin.door.z });
+    } else if (chiefMode) {
+      if (!CHIEF_STATE.letterDone) addM({ tex: 'bang', x: ca.chief.x, y: 2.28, z: ca.chief.z });
+      addM({ tex: 'ask', x: ca.door.x - 0.35, y: 2.35, z: ca.door.z });
     } else {
       if (G && S.subQuest[0] && !S.subQuest[0].done) addM({ tex: 'ask', x: G.x, y: 3.14, z: G.z });
       if (!S.quest[2].done) addM({ tex: 'bang', x: W.forge.x, y: 2.9, z: W.forge.z });
+      if (!S.quest[3].done) addM({ tex: 'bang', x: chiefDoorX, y: 3.0, z: chiefDoorZ });
     }
     if (tr) {
       var kind = tr.kind, idx = tr.idx, quest = tr.quest;
@@ -688,11 +780,26 @@
         trail = { pts: [[W.cabin.door.x, W.cabin.door.z]], stop: 0.6 };
         addM({ tex: 'bang', x: W.cabin.door.x, y: 2.42, z: W.cabin.door.z });
       };
+      var exitChief = function () {
+        trail = { pts: [[ca.door.x - 0.4, ca.door.z]], stop: 0.45 };
+        addM({ tex: 'ask', x: ca.door.x - 0.35, y: 2.35, z: ca.door.z });
+      };
       if (kind === 'main' && idx === 0) {
         if (indoor) { trail = { pts: [[W.cabin.chest.x, W.cabin.chest.z]], stop: 0.75 }; addM({ tex: 'bang', x: W.cabin.chest.x, y: 1.72, z: W.cabin.chest.z }); }
+        else if (chiefMode) { exitChief(); }
         else { trail = { pts: [[W.cabinExterior.doorX, W.cabinExterior.doorZ]], stop: 1.5 }; addM({ tex: 'bang', x: W.cabinExterior.doorX, y: 2.9, z: W.cabinExterior.doorZ }); }
-      } else if (kind === 'main' && idx === 1) {
+      } else if (kind === 'main' && idx === 3) {
+        /* 촌장님의 편지 — 오두막이면 문으로, 마을이면 촌장집 문으로, 촌장집이면 촌장님 앞으로 */
         if (indoor) exitIndoor();
+        else if (chiefMode) { trail = { pts: [[ca.chief.x, ca.chief.z]], stop: 1.2 }; addM({ tex: 'bang', x: ca.chief.x, y: 2.28, z: ca.chief.z }); }
+        else {
+          var ptsC = waypointFilter(GW.chief || [], player.x, player.z, chiefStand.x, chiefStand.z);
+          ptsC.push([chiefStand.x, chiefStand.z]);
+          trail = { pts: ptsC, stop: 0.7 };
+          addM({ tex: 'bang', x: chiefDoorX, y: 3.0, z: chiefDoorZ });
+        }
+      } else if (kind === 'main' && idx === 1) {
+        if (interior) { if (indoor) exitIndoor(); else exitChief(); }
         else {
           var home = nearestHuntHome() || W.eastField || { x: 19.5, z: 2.6 };
           var pts1 = waypointFilter(GW.east, player.x, player.z, home.x, home.z); pts1.push([home.x, home.z]);
@@ -700,7 +807,7 @@
           addM({ tex: 'bang', x: home.x, y: 2.0, z: home.z });
         }
       } else if ((kind === 'main' && idx === 2) || (kind === 'sub' && quest.id === 'forge')) {
-        if (indoor) exitIndoor();
+        if (interior) { if (indoor) exitIndoor(); else exitChief(); }
         else {
           var ap = W.forgeApproach || { x: 5.72, z: -5.15 };
           var pts2 = waypointFilter(GW.forge, player.x, player.z, ap.x, ap.z); pts2.push([ap.x, ap.z]);
@@ -708,14 +815,14 @@
           addM({ tex: 'bang', x: W.forge.x, y: 2.9, z: W.forge.z });
         }
       } else if (kind === 'sub' && quest.id === 'goddess') {
-        if (indoor) exitIndoor();
+        if (interior) { if (indoor) exitIndoor(); else exitChief(); }
         else {
           var pts3 = waypointFilter(GW.west, player.x, player.z, G.x, G.z); pts3.push([G.x, G.z]);
           trail = { pts: pts3, stop: 1.25 };
           addM({ tex: 'ask', x: G.x, y: 3.14, z: G.z });
         }
       } else if (kind === 'sub' && quest.id === 'well') {
-        if (indoor) exitIndoor();
+        if (interior) { if (indoor) exitIndoor(); else exitChief(); }
         else {
           var pts4 = waypointFilter(GW.well, player.x, player.z, W.well.x, W.well.z); pts4.push([W.well.x, W.well.z]);
           trail = { pts: pts4, stop: 2.05 };
@@ -723,7 +830,7 @@
         }
       }
     }
-    return { mode: indoor ? 'indoor' : 'outdoor', trail: trail, markers: markers.slice(0, 6), key: tr ? tr.key : null };
+    return { mode: interior ? 'indoor' : 'outdoor', trail: trail, markers: markers.slice(0, 6), key: tr ? tr.key : null };
   }
   function updateQuestGuide(t) {
     if (!WORLD.updateQuestGuide) return;
@@ -744,10 +851,15 @@
     well: '우물물 마시기',
     campfire: '모닥불에 몸 녹이기',
     goddess: '여신 초코에게 기도하기',
-    cabin: '오두막으로 들어가기'
+    cabin: '오두막으로 들어가기',
+    chiefDoor: '촌장집에 들어가기',
+    chief: '촌장님께 말 걸기',
+    chiefAfter: '촌장님과 이야기 나누기',
+    chiefDoorOut: '촌장집 밖으로 나가기'
   };
   var lastInteractKey = '@';
   function outdoorTarget() {
+    if (W.chiefHouse && dist(player.x, player.z, W.chiefHouse.doorX, W.chiefHouse.doorZ) < W.chiefHouse.doorR) return 'chiefDoor';
     if (dist(player.x, player.z, W.forge.x, W.forge.z) < W.forge.r) return 'forge';
     if (dist(player.x, player.z, W.well.x, W.well.z) < W.well.r) return 'well';
     if (CFG.GODDESS && dist(player.x, player.z, CFG.GODDESS.x, CFG.GODDESS.z) < CFG.GODDESS.r) return 'goddess';
@@ -760,6 +872,7 @@
     var key = target || '';
     if (target === 'door' && WORLD.INDOOR.doorOpen) key = 'exit';
     if (target === 'forge' && A1.upgradeReady()) key = 'forge_up';
+    if (target === 'chiefDoorOut') key = 'chiefDoorOut';
     if (key === lastInteractKey) return;
     lastInteractKey = key;
     var btn = el('tAct'), pr = el('a1Prompt');
@@ -794,13 +907,63 @@
   }
   A1.tryUpgrade = function () { doUpgrade(); };
 
-  /* ------------------------------------------------------ 무기 부착 */
+  /* ------------------------------------------------------ 무기 부착 (실제 3D 기사 리그가 있으면 절차 검은 숨긴다 — 장검은 rig 의 DEF-hand.R 소켓에 있음) */
   function attachWeapon() {
     if (player.weapon && player.weapon.parent) player.weapon.parent.remove(player.weapon);
     var glow = S.heirloom ? CFG.TIER_GLOW[S.heirloom.stage - 1] : null;
     player.weapon = WORLD.buildWeapon(S.classId, S.heirloom ? CFG.TIER_GLOW[S.heirloom.stage - 1] : null);
     player.weapon.position.set(0.3, 0.95, 0.05);
+    player.weapon.visible = !(player.heroRig && player.heroRig.ready);
     player.group.add(player.weapon);
+  }
+
+  /* ── 실제 3D 주인공(Mixamo 17종 · viewer-apose ?v=12) 배선 ──
+   * r147 레이어(플레이어·기존 더미와 같은 THREE)에 올린다 — viewer-apose 와 동일 리비전·동일 자산.
+   * 로드 완료(onReady)되면 회색 절차 더미를 숨기고 rig.group 을 player.fig 로 교체, 절차 검도 숨긴다. */
+  function initHeroRig() {
+    if (!window.Act1HeroMixamo || typeof window.Act1HeroMixamo.create !== 'function') return;
+    if (player.heroRig) return;
+    var maxAniso = 4;
+    try { if (WORLD.renderer && WORLD.renderer.capabilities && WORLD.renderer.capabilities.getMaxAnisotropy) maxAniso = WORLD.renderer.capabilities.getMaxAnisotropy(); } catch (e) {}
+    var rig = window.Act1HeroMixamo.create({
+      maxAnisotropy: maxAniso,
+      onReady: function (r) { onHeroReady(r); }
+    });
+    player.heroRig = rig;
+    rig.group.visible = false;   // 준비 전에는 빈 그룹
+    player.group.add(rig.group);
+  }
+  function onHeroReady(rig) {
+    try {
+      if (player.fig && player.fig !== rig.group) player.fig.visible = false;   // 임시 회색 원기둥 더미 숨김
+      rig.group.userData.gender = S.gender;
+      rig.group.userData.hair = (S.gender === 'f') ? true : null;
+      rig.group.visible = true;
+      player.fig = rig.group;
+      if (player.weapon) player.weapon.visible = false;   // 절차 도형 검 숨김 — 장검은 DEF-hand.R 소켓
+      rig.setScene(A1.mode === 'outdoor' ? WORLD.scene : WORLD.INDOOR.scene);
+      rig.setBase('Mx_Idle', 1);
+      rig.update(0.016);
+      A1.heroReadyAt = nowMs();
+    } catch (e) { A1._heroError = String((e && e.message) || e); }
+  }
+  function updateHeroRig(dt, moving) {
+    var rig = player.heroRig;
+    if (!rig || !rig.ready) return;
+    if (!S.dead) {
+      if (moving) rig.setBase('Mx_Walk', 1.3);
+      else rig.setBase('Mx_Idle', 1);
+    }
+    rig.update(dt);
+  }
+  function heroInfo() {
+    var rig = player.heroRig;
+    if (!rig) return { engine: 'fallback-procedural', ready: false };
+    var st = rig.state ? rig.state() : { ready: !!rig.ready };
+    st.engine = 'act1_hero_mixamo'; st.assetSource = 'viewer-apose?v=12'; st.layer = 'r147';
+    st.dummyHidden = !!(player.fig === rig.group);
+    st.error = st.error || rig.error || null;
+    return st;
   }
 
   /* ------------------------------------------------------ 플레이어 피격 */
@@ -816,6 +979,8 @@
     var h = el('a1HitFx');
     h.style.opacity = '0.9';
     setTimeout(function () { h.style.opacity = '0'; }, 110);
+    /* 실제 3D 기사 — 피격 모션 */
+    if (player.heroRig && player.heroRig.ready) player.heroRig.playOnce('Mx_Impact', 0.45);
     /* 넉백 */
     var d = dist(player.x, player.z, fromX, fromZ) || 0.001;
     var kb = 0.55;
@@ -823,6 +988,7 @@
     player.z += (player.z - fromZ) / d * kb;
     if (S.hp <= 0) {
       S.hp = 0; S.dead = true; S.deadT = 1.6;
+      if (player.heroRig && player.heroRig.ready) player.heroRig.playOnce('Mx_Death_Back', 1.9, { clamp: true });
       toast(icoSvg('skull') + ' 쓰러졌다… 마을 모닥불에서 정신을 차린다');
     }
     A1.updateHud();
@@ -1040,7 +1206,7 @@
 
   /* ------------------------------------------------------ 공격 입력 */
   function doAttack(heavy) {
-    if (S.dead || A1.mode === 'indoor') return;
+    if (S.dead || A1.mode !== 'outdoor') return;
     var c = CFG.CLASSES[S.classId];
     var spec = heavy ? c.heavy : c.attack;
     if (!heavy && player.atkCd > 0) return;
@@ -1054,6 +1220,12 @@
       player.atkCd = spec.cd;
       player.swingT = 0.001;
       sfx('swing');
+    }
+    /* 실제 3D 기사 — Mixamo 17종 베기 연동(근접: Mx_Slash_Down / 원거리: Mx_Cast_Spell · 강공격: Mx_Slash_Power) */
+    if (player.heroRig && player.heroRig.ready) {
+      var ranged = (c.attack.type === 'ranged');
+      if (heavy) player.heroRig.playOnce(S.classId === 'rogue' ? 'Mx_Slash_Combo' : 'Mx_Slash_Power', S.classId === 'rogue' ? 0.9 : 0.95);
+      else player.heroRig.playOnce(ranged ? 'Mx_Cast_Spell' : 'Mx_Slash_Down', ranged ? 0.55 : 0.6);
     }
     A1.updateHud();
     /* 타격 판정은 windup 뒤 pendingHits로 */
@@ -1107,6 +1279,7 @@
     player.dodgeDx = player.moveDx || Math.sin(player.yaw);
     player.dodgeDz = player.moveDz || Math.cos(player.yaw);
     sfx('swing');
+    if (player.heroRig && player.heroRig.ready) player.heroRig.playOnce('Roll', 0.55);   // 구르기 회피(Roll — 리그 GLB 내장 클립)
     /* 잔상 */
     for (var i = 0; i < 3; i++) {
       var ghost = new T.Mesh(new T.CylinderGeometry(0.22, 0.26, 1.2, 7), new T.MeshBasicMaterial({ color: c.color, transparent: true, opacity: 0.3 }));
@@ -1119,19 +1292,24 @@
 
   /* ------------------------------------------------------ 상호작용 라우팅 */
   function doInteract() {
-    if (S.dead || FLASH.active || A1.bagOpen) return;
+    if (S.dead || FLASH.active || A1.bagOpen || LETTER_POP.open) return;
     if (A1.mode === 'indoor') {
       var tgt = WORLD.indoorTarget(player.x, player.z, INDOOR_STATE.chestDone);
       if (tgt === 'chest') interactChest();
       else if (tgt === 'door') interactDoor();
       return;
     }
+    if (A1.mode === 'chief') { chiefInteract(); return; }
     outdoorInteract();
   }
 
   /* ------------------------------------------------------ 입력 바인딩 */
   function bindInput(canvas) {
     window.addEventListener('keydown', function (e) {
+      if (LETTER_POP.open) {
+        if (e.code === 'Enter' || e.code === 'Escape' || e.code === 'Space') { closeLetterPopup(true); e.preventDefault(); }
+        return;
+      }
       if (FLASH.active) {
         if (e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter') { finishFlashback(true); e.preventDefault(); }
         return;
@@ -1260,6 +1438,7 @@
       if (S.deadT <= 0) {
         S.dead = false; S.hp = S.maxHp; S.mp = S.maxMp;
         player.group.rotation.z = 0;
+        if (player.heroRig && player.heroRig.ready) player.heroRig.releaseOneShot();
         var ry = A1.mode === 'outdoor' ? WORLD.groundY(2, 2.5) : 0;
         player.group.position.set(2, ry, 2.5);
         player.x = 2; player.z = 2.5;
@@ -1306,6 +1485,9 @@
         exitCabin();
         return;
       }
+    } else if (A1.mode === 'chief') {
+      var rc = WORLD.chiefCollide(player.x, player.z);
+      player.x = rc.x; player.z = rc.z;
     } else {
       var col = WORLD.outdoorCollide(player.x, player.z, p0x, p0z);
       if (col) {
@@ -1332,11 +1514,13 @@
     player.groundY = gy;
     player.group.position.y = gy + player.bobY;
     var fig = player.fig;
-    if (fig) {
+    if (fig && !(player.heroRig && fig === player.heroRig.group)) {
       if (fig.userData.legL) { fig.userData.legL.rotation.x = moving ? Math.sin(player.walkT) * 0.55 : 0; }
       if (fig.userData.armL) fig.userData.armL.rotation.x = moving ? Math.sin(player.walkT + Math.PI) * 0.4 : 0;
       if (fig.userData.armR) fig.userData.armR.rotation.x = moving ? Math.sin(player.walkT) * 0.4 : 0;
     }
+    /* 실제 3D 기사 리그 — Mixamo 17종 대기/걷기 + 원샷(베기·회피·피격·사망) */
+    updateHeroRig(dt, moving);
 
     /* 공격 애니메이션(무기 스윙) */
     if (player.swingT > 0) {
@@ -1377,15 +1561,18 @@
       }
     }
 
-    /* 동적 상호작용 — 실내는 상자·문, 실외는 화덕·우물·모닥불·오두막 문 근처에서만 버튼 팝업 */
+    /* 동적 상호작용 — 실내는 상자·문, 촌장집은 촌장님·출구, 실외는 화덕·우물·모닥불·오두막/촌장집 문 근처에서만 버튼 팝업 */
     if (A1.mode === 'indoor') {
       setInteract(WORLD.indoorTarget(player.x, player.z, INDOOR_STATE.chestDone));
+    } else if (A1.mode === 'chief') {
+      setInteract(WORLD.chiefTarget(player.x, player.z, CHIEF_STATE.letterDone));
     } else {
       setInteract(outdoorTarget());
       /* 지역 감지 */
       if (dist(player.x, player.z, W.plaza.x, W.plaza.z) < 13) setZone('village', '작은 고향 마을', '여관 · 대장간 · 우물 · 모닥불 — 언젠가 성채가 될 내 터전');
       else if (player.x > 14) setZone('east', '동쪽 초원 사냥터', '들개 · 잿빛 슬라임 · 들판 도적');
       else if (player.z < -14) setZone('north', '북쪽 숲길 사냥터', '숲 사이 흙길 — 발소리에 귀를 기울여라');
+      else if (player.z < -9.5 && Math.abs(player.x - 2) < 6) setZone('chief', '촌장집 앞', '작은 고향 마을 북쪽 — 촌장의 서재');
       else setZone('homestead', '고향 마을 길목', '남서쪽 언덕 — 아버지의 오두막');
       /* 마을 광장 첫 진입 → 여신 초코 강림 시네마 자동 1회 */
       maybeAutoGoddessDescent();
@@ -1521,22 +1708,28 @@
     for (var i = projectiles.length - 1; i >= 0; i--) {
       var p = projectiles[i];
       var step = p.speed * dt;
-      p.mesh.position.x += p.dx * step;
-      p.mesh.position.z += p.dz * step;
-      p.traveled += step;
+      /* 저프레임(dt 0.05 클램프)에서도 빠른 탄(24m/s × 0.05 = 1.2m/프레임)이 몹을 관통하지 않도록
+       * 0.4m 이하 서브스텝으로 나춠 이동·충돌 판정(실기기 저FPS 에서도 명중률 불변) */
+      var sub = Math.max(1, Math.ceil(step / 0.4));
+      var sStep = step / sub;
       var dead = false;
-      for (var j = 0; j < mobs.length; j++) {
-        var m = mobs[j];
-        if (m.state === 'dead' || p.hitSet[j]) continue;
-        if (dist(m.group.position.x, m.group.position.z, p.mesh.position.x, p.mesh.position.z) < m.cfg.radius + 0.3) {
-          p.hitSet[j] = 1;
-          hitMob(m, p.dmg, { knock: 0.6 });
-          if (p.aoe > 0) { dead = projectileHit(p); break; }
-          if (p.pierce > 0) { p.pierce--; continue; }
-          dead = true; break;
+      for (var s = 0; s < sub && !dead; s++) {
+        p.mesh.position.x += p.dx * sStep;
+        p.mesh.position.z += p.dz * sStep;
+        p.traveled += sStep;
+        for (var j = 0; j < mobs.length; j++) {
+          var m = mobs[j];
+          if (m.state === 'dead' || p.hitSet[j]) continue;
+          if (dist(m.group.position.x, m.group.position.z, p.mesh.position.x, p.mesh.position.z) < m.cfg.radius + 0.3) {
+            p.hitSet[j] = 1;
+            hitMob(m, p.dmg, { knock: 0.6 });
+            if (p.aoe > 0) { dead = projectileHit(p); break; }
+            if (p.pierce > 0) { p.pierce--; continue; }
+            dead = true; break;
+          }
         }
+        if (!dead && p.traveled >= p.range) { dead = projectileHit(p) || true; }
       }
-      if (!dead && p.traveled >= p.range) { dead = projectileHit(p) || true; }
       if (!dead) p.mesh.position.y = WORLD.groundY(p.mesh.position.x, p.mesh.position.z) + 1.15;
       if (dead) {
         WORLD.scene.remove(p.mesh);
@@ -1679,28 +1872,60 @@
       if (cv.width !== back) { cv.width = back; cv.height = back; }
     }
 
-    /* 하단 우 — v89 방사형 썸 팬: 공격 중심 · 회피(-90) · 강공격(-135) · HP 물약(-180)
-     * · MP 물약(-90 외곽) · 상호작용(-140 외곽, 대상 근처일 때만 표시) */
+    /* 하단 우 — v3 부채꼴 아크: 순수 전투 버튼만(공격 중심 · 회피(-90) · 강공격(-142) · 상호작용(-132 외곽, 대상 근처일 때만 표시))
+     * 물약 2종(HP·MP)은 부채꼴에서 분리해 공격 버튼 왼쪽 아래 2연슬롯 트레이로 나란히 — 조이스틱과 겹침 0. */
     var fan = [
       { id: 'tAtk', deg: 0, r: 0, size: atk },
       { id: 'tDodge', deg: -90, r: r1, size: slot },
-      { id: 'tHeavy', deg: -135, r: r1, size: slot },
-      { id: 'pBtnHp', deg: -180, r: r1, size: slot },
-      { id: 'pBtnMp', deg: -90, r: r2, size: slot },
-      { id: 'tAct', deg: -140, r: r2, size: slot }
+      { id: 'tHeavy', deg: -142, r: r1, size: slot },
+      { id: 'tAct', deg: -132, r: r2, size: slot }
     ];
     HUD.fan = [];
     fan.forEach(function (f) {
       var p = f.r === 0 ? { x: atkCx, y: atkCy } : at(f.deg, f.r);
       placeBtn(el(f.id), p.x, p.y, f.size);
-      HUD.fan.push({ id: f.id, deg: f.deg, r: Math.round(f.r), size: f.size, cx: Math.round(p.x), cy: Math.round(p.y) });
+      HUD.fan.push({ id: f.id, deg: f.deg, r: Math.round(f.r), size: f.size, cx: Math.round(p.x), cy: Math.round(p.y), group: 'arc' });
+    });
+    /* 물약 2연슬롯 트레이 — 공격 버튼 왼쪽, 하단 기준 정렬 (HP 왼쪽·가운데, MP 바깥 왼쪽) */
+    var trayGap = Math.round(slot * 0.16);
+    var trayY = vh - safe.bottom - mB - slot / 2;
+    var trayX0 = atkCx - atk / 2 - Math.round(slot * 0.26) - slot / 2;
+    var tray = [
+      { id: 'pBtnHp', cx: trayX0, cy: trayY, size: slot },
+      { id: 'pBtnMp', cx: trayX0 - slot - trayGap, cy: trayY, size: slot }
+    ];
+    HUD.tray = [];
+    tray.forEach(function (f) {
+      placeBtn(el(f.id), f.cx, f.cy, f.size);
+      HUD.tray.push({ id: f.id, cx: Math.round(f.cx), cy: Math.round(f.cy), size: f.size, group: 'tray' });
     });
     HUD.joy = joy; HUD.slot = slot; HUD.atk = atk; HUD.mm = mm;
     HUD.fanR1 = Math.round(r1); HUD.fanR2 = Math.round(r2);
+    HUD.trayGap = trayGap;
     HUD.viewport = { w: vw, h: vh, safe: safe, desk: desk };
     return HUD;
   }
   A1.layoutHud = layoutHud;
+
+  /* ── v3 쿨타임 원형 게이지( --cd 0..1 · conic-gradient ) + 잔여 초 표시 ── */
+  var CD_LAST = {};
+  function setCd(id, frac, sec) {
+    var e = el(id); if (!e) return;
+    var cd = Math.max(0, Math.min(1, frac || 0));
+    var key = id + ':' + cd.toFixed(2) + ':' + (sec || 0);
+    if (CD_LAST[id] === key) return;
+    CD_LAST[id] = key;
+    e.style.setProperty('--cd', cd.toFixed(3));
+    e.classList.toggle('cooling', cd > 0.004);
+    var t = e.querySelector('.a1-cd');
+    if (t) t.textContent = cd > 0.004 ? String(Math.max(0.1, Math.round((sec || 0) * 10) / 10).toFixed(1)) : '';
+  }
+  function updateFanCooldown() {
+    var c = CFG.CLASSES[S.classId];
+    setCd('tAtk', player.atkCd / Math.max(0.05, c.attack.cd), player.atkCd);
+    setCd('tHeavy', player.heavyCd / Math.max(0.05, c.heavy.cd), player.heavyCd);
+    setCd('tDodge', player.dodgeCd / Math.max(0.05, c.dodge.cd), player.dodgeCd);
+  }
 
   /* ------------------------------------------------------ 미니맵 (원형 1개 · v89)
    * 플레이어 점 · 오두막 · 대장간 · 모닥불 · 우물 · 몬스터 · 퀘스트 마커(밖이면 가장자리 화살표) */
@@ -1715,9 +1940,9 @@
     ctx.beginPath(); ctx.arc(c, c, R, 0, Math.PI * 2); ctx.clip();
     ctx.fillStyle = 'rgba(9,7,5,0.90)'; ctx.fillRect(0, 0, SZ, SZ);
 
-    var indoor = A1.mode === 'indoor', cx, cy, sc;
-    var rminX = W.cabin.minX - 0.5, rmaxX = W.cabin.maxX + 0.9, rminZ = W.cabin.minZ - 0.5, rmaxZ = W.cabin.maxZ + 0.5;
-    if (indoor) {
+    var indoor = A1.mode === 'indoor', chiefMode = A1.mode === 'chief', cx, cy, sc;
+    var rminX = chiefMode ? -4.0 : W.cabin.minX - 0.5, rmaxX = chiefMode ? 4.0 : W.cabin.maxX + 0.9, rminZ = chiefMode ? -3.4 : W.cabin.minZ - 0.5, rmaxZ = chiefMode ? 3.4 : W.cabin.maxZ + 0.5;
+    if (indoor || chiefMode) {
       sc = (R * 1.8) / Math.max(rmaxX - rminX, rmaxZ - rminZ);
       cx = (rminX + rmaxX) / 2; cy = (rminZ + rmaxZ) / 2;
     } else { cx = player.x; cy = player.z; sc = R / 17; }   /* 반경 17m 시야 */
@@ -1750,10 +1975,21 @@
       dot(X(W.cabin.chest.x), Z(W.cabin.chest.z), 5.8 * u, INDOOR_STATE.chestDone ? '#6b6152' : '#f2dca6', '#17120b');
       dot(X(W.cabin.door.x), Z(W.cabin.door.z), 5.2 * u, WORLD.INDOOR.doorOpen ? '#9ad08e' : '#c9a44c', '#17120b');
       if (!S.quest[0].done) questMark(W.cabin.chest.x, W.cabin.chest.z);
+      else if (!S.quest[3].done) questMark(W.cabin.door.x, W.cabin.door.z);
       else if (!S.quest[1].done) questMark(W.cabin.door.x, W.cabin.door.z);
       else if (!S.quest[2].done) questMark(W.cabin.door.x, W.cabin.door.z);
+    } else if (chiefMode) {
+      /* 촌장집 실내 — 방 윤곽 · 벽난로 · 책상 · 촌장님 · 문 */
+      ctx.fillStyle = 'rgba(201,164,76,0.10)'; ctx.strokeStyle = 'rgba(201,164,76,0.55)'; ctx.lineWidth = 1.4 * u;
+      ctx.fillRect(X(rminX), Z(rminZ), (rmaxX - rminX) * sc, (rmaxZ - rminZ) * sc);
+      ctx.strokeRect(X(rminX), Z(rminZ), (rmaxX - rminX) * sc, (rmaxZ - rminZ) * sc);
+      dot(X(-2.55), Z(-2.8), 5.2 * u, '#ff9a3c', '#3a1a08');
+      dot(X(0.85), Z(-1.75), 5.4 * u, '#c9a44c', '#17120b');
+      dot(X(0.62), Z(-2.60), 5.6 * u, CHIEF_STATE.letterDone ? '#9ad08e' : '#f2dca6', '#17120b');
+      dot(X(4.0), Z(1.515), 5.2 * u, '#c9a44c', '#17120b');
+      if (!CHIEF_STATE.letterDone) questMark(0.62, -2.60);
     } else {
-      /* 야외 — 광장 · 오두막 · 대장간 · 모닥불 · 우물 · 몬스터 · 퀘스트 마커 */
+      /* 야외 — 광장 · 오두막 · 대장간 · 모닥불 · 우물 · 촌장집 · 몬스터 · 퀘스트 마커 */
       ctx.strokeStyle = 'rgba(201,164,76,0.18)'; ctx.lineWidth = 1.2 * u;
       ctx.beginPath(); ctx.arc(X(W.plaza.x), Z(W.plaza.z), 12.5 * sc, 0, Math.PI * 2); ctx.stroke();
       var cf = WORLD.campfirePos || { x: 0, z: 0 };
@@ -1761,6 +1997,8 @@
       dot(X(W.forge.x), Z(W.forge.z), 6 * u, '#e0803a', '#17120b');
       dot(X(cf.x), Z(cf.z), 5.4 * u, '#f2b24c', '#17120b');
       dot(X(W.well.x), Z(W.well.z), 4.8 * u, '#5d8fc4', '#17120b');
+      var CHM = CFG.CHIEF_HOUSE || {};
+      if (CHM.building) dot(X(CHM.building.x), Z(CHM.building.z), 6 * u, '#8fb48a', '#17120b');
       var questMob = null, qd = 1e9;
       mobs.forEach(function (m) {
         if (m.state === 'dead') return;
@@ -1773,6 +2011,7 @@
         }
       });
       if (!S.quest[0].done) questMark(W.cabinExterior.doorX, W.cabinExterior.doorZ);
+      else if (!S.quest[3].done && CHM.door) questMark(CHM.door.x, CHM.door.z);
       else if (!S.quest[1].done) {
         if (questMob) {
           var mgx = questMob.group.position.x, mgz = questMob.group.position.z;
@@ -1864,6 +2103,7 @@
       mats: { rustIron: S.mats.rustIron, roughLeather: S.mats.roughLeather },
       hp: Math.ceil(S.hp), maxHp: Math.ceil(S.maxHp), mp: Math.floor(S.mp), maxMp: Math.ceil(S.maxMp),
       atk: Math.round(S.atk * 10) / 10,
+      cooldowns: { atk: Math.round(player.atkCd * 100) / 100, heavy: Math.round(player.heavyCd * 100) / 100, dodge: Math.round(player.dodgeCd * 100) / 100 },
       heirloom: S.heirloom ? { stage: S.heirloom.stage, name: CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1].name } : null,
       quests: CFG.QUESTS.map(function (q, i) { return { id: q.id, done: S.quest[i].done, count: S.quest[i].count, target: q.target }; }),
       subQuests: CFG.SUB_QUESTS.map(function (q, i) { return { id: q.id, title: q.title, done: S.subQuest[i].done, count: S.subQuest[i].count, target: q.target }; }),
@@ -1874,6 +2114,9 @@
       guideTarget: A1.guideTarget ? { key: A1.guideTarget.key, mode: A1.guideTarget.mode, trail: !!A1.guideTarget.trail, markers: (A1.guideTarget.markers || []).length } : null,
       goddess: A1.goddessShrine(),
       cabin: WORLD.cabinInfo ? WORLD.cabinInfo() : null,
+      chief: WORLD.chiefInfo ? WORLD.chiefInfo() : null,
+      hero: heroInfo(),
+      letter: { received: CHIEF_STATE.letterDone, popupOpen: !!LETTER_POP.open },
       kills: S.kills,
       zone: S.zone,
       zoneName: S.zoneName,
@@ -1895,6 +2138,7 @@
         questOpen: !!A1.questOpen,
         layout: A1.hudMeta || null,
         fan: (A1.hudLayout && A1.hudLayout.fan) || [],
+        tray: (A1.hudLayout && A1.hudLayout.tray) || [],
         joy: A1.hudLayout ? A1.hudLayout.joy : null,
         slot: A1.hudLayout ? A1.hudLayout.slot : null,
         atk: A1.hudLayout ? A1.hudLayout.atk : null,
@@ -1953,11 +2197,13 @@
   A1.warp = function (x, z) {
     player.x = x; player.z = z;
     if (A1.mode === 'indoor') { player.x = clamp(x, W.cabin.minX, W.cabin.maxX); player.z = clamp(z, W.cabin.minZ, W.cabin.maxZ); }
+    if (A1.mode === 'chief') { player.x = clamp(x, -3.74, 3.74); player.z = clamp(z, -3.14, 3.14); }
   };
   A1.openDoor = function () { WORLD.INDOOR.doorOpen = true; };
   /* QA·캡처 — 다크엔진 마을을 현재 카메라 포즈로 지금 한 번 갱신 렌더 */
   A1.forceVillageRender = function () { return WORLD.forceVillageRender ? WORLD.forceVillageRender() : false; };
   A1.forceCabinRender = function () { return WORLD.forceCabinRender ? WORLD.forceCabinRender() : false; };
+  A1.forceChiefRender = function (t) { return WORLD.forceChiefRender ? WORLD.forceChiefRender(t) : false; };
   A1.setZone = setZone;
   A1.setCamYaw = function (y) { camYaw = y; };
   A1.setCamDist = function (d) { camDist = clamp(d, 7, 16); };
@@ -2006,8 +2252,83 @@
     water: '<path d="M12 3.4c3.4 4.3 5.6 7.1 5.6 10.1a5.6 5.6 0 0 1-11.2 0c0-3 2.2-5.8 5.6-10.1z"/><path d="M9.2 14.6a2.8 2.8 0 0 0 2.2 2.6"/>',
     lantern: '<path d="M12 2.6v2.2"/><path d="M8.4 6.2h7.2l1.8 2.6v8.4H6.6V8.8z"/><path d="M6.2 20.6h11.6"/><path d="M10 12.2c.6-1.6 1.4-1.6 2 0 .3-.6.8-.6 1.2-.2-1 3-3.6 3.4-4.6.6.4-.6 1-.7 1.4-.4z"/>'
   };
+  /* ═══ 다크판타지 스킬 아이콘(인라인 SVG · 다층 그라데이션·하이라이트) — 외부 CDN 0 · iOS Safari 선명 ═══
+   * 공격=광택 강철 검날+앤틱골드 가드 · 강공격=불꽃/황금 호 내려지기 · 회피=바람·잔상 궤적 ·
+   * HP 물약=루비 유리 플라스크 반사광 · MP 물약=사파이어 유리 플라스크 반사광.
+   * 그라데이션 id 는 @U → 인스턴스별 고유 suffix 로 중복 id 충돌을 막는다. */
+  var _icoSeq = 0;
+  var SKILL_PATHS = {
+    sword: [
+      '<defs>',
+      '<linearGradient id="bl@U" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="0.35" stop-color="#dfe8f2"/><stop offset="0.72" stop-color="#9fb0c4"/><stop offset="1" stop-color="#6d7f96"/></linearGradient>',
+      '<linearGradient id="ed@U" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#b9c7d8"/></linearGradient>',
+      '<linearGradient id="gd@U" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff0c2"/><stop offset="0.5" stop-color="#d9ab52"/><stop offset="1" stop-color="#8b6137"/></linearGradient>',
+      '<linearGradient id="gr@U" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a4b25"/><stop offset="1" stop-color="#3a2110"/></linearGradient>',
+      '</defs>',
+      '<path d="M12 1.4 14.5 4.6 14 17.2H10L9.5 4.6z" fill="url(#bl@U)" stroke="#2a323d" stroke-width="0.7"/>',
+      '<path d="M12 1.8 12 17.2" stroke="url(#ed@U)" stroke-width="0.8" opacity="0.9"/>',
+      '<path d="M6.2 17.2h11.6c.5 0 .8.4.8.9v1c0 .5-.3.9-.8.9H6.2c-.5 0-.8-.4-.8-.9v-1c0-.5.3-.9.8-.9z" fill="url(#gd@U)" stroke="#4a2f12" stroke-width="0.7"/>',
+      '<circle cx="12" cy="19" r="0.9" fill="#7a2b1c"/>',
+      '<path d="M10.6 19.9h2.8v2.1l-1.4.9-1.4-.9z" fill="url(#gr@U)" stroke="#2a180a" stroke-width="0.6"/>',
+      '<rect x="11.2" y="3.4" width="0.7" height="12.6" rx="0.3" fill="#ffffff" opacity="0.55"/>'
+    ].join(''),
+    flame: [
+      '<defs>',
+      '<radialGradient id="fg@U" cx="0.5" cy="0.72" r="0.7"><stop offset="0" stop-color="#fff6cf"/><stop offset="0.35" stop-color="#ffd45e"/><stop offset="0.7" stop-color="#ff8a2a"/><stop offset="1" stop-color="#c42e12"/></radialGradient>',
+      '<radialGradient id="fc@U" cx="0.5" cy="0.75" r="0.55"><stop offset="0" stop-color="#ffffff"/><stop offset="0.6" stop-color="#ffe58a"/><stop offset="1" stop-color="#ffb03a" stop-opacity="0"/></radialGradient>',
+      '<linearGradient id="arr@U" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff2c2"/><stop offset="0.55" stop-color="#e8b85c"/><stop offset="1" stop-color="#a86a24" stop-opacity="0"/></linearGradient>',
+      '</defs>',
+      '<path d="M3.2 4.2C7.6 3.4 12.4 5 15.6 9.2" stroke="url(#arr@U)" stroke-width="1.9" fill="none" stroke-linecap="round"/>',
+      '<path d="M20.4 6.2c-4.6.2-8.8 2.4-11.2 6.2" stroke="url(#arr@U)" stroke-width="1.5" fill="none" stroke-linecap="round" opacity="0.85"/>',
+      '<path d="M12 4.2c1.4 2.6 5.2 4.2 5.2 8.6a5.2 5.2 0 0 1-10.4 0c0-2.2 1-3.4 2.2-4.4.2 1.3 1 2.1 1.8 2.3C10.5 8.6 10.8 6.2 12 4.2z" fill="url(#fg@U)" stroke="#5a2408" stroke-width="0.7"/>',
+      '<ellipse cx="12" cy="14.2" rx="2.7" ry="3.4" fill="url(#fc@U)" opacity="0.9"/>',
+      '<path d="M15.4 16.4 19.6 20.4" stroke="#ffe7b0" stroke-width="1.8" stroke-linecap="round"/>',
+      '<path d="M19.8 20.6 16 18.9M19.8 20.6l-.5-4.6" stroke="#f2cf7a" stroke-width="1.2" stroke-linecap="round"/>'
+    ].join(''),
+    dodge: [
+      '<defs>',
+      '<linearGradient id="wg@U" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff2c2" stop-opacity="0"/><stop offset="0.45" stop-color="#f2d28a"/><stop offset="1" stop-color="#fff8dd"/></linearGradient>',
+      '<linearGradient id="wd@U" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e9f0f8"/><stop offset="1" stop-color="#8fa6c2"/></linearGradient>',
+      '</defs>',
+      '<path d="M2.6 8.2c4.6-1.4 8.4-.6 12.2 1.4" stroke="url(#wg@U)" stroke-width="1.7" fill="none" stroke-linecap="round"/>',
+      '<path d="M2.2 12.4c5.2-1.8 9.6-1.2 15 .8" stroke="url(#wg@U)" stroke-width="2.1" fill="none" stroke-linecap="round"/>',
+      '<path d="M3.4 16.8c4-.9 7.4-.7 10.8.6" stroke="url(#wg@U)" stroke-width="1.4" fill="none" stroke-linecap="round" opacity="0.8"/>',
+      '<path d="M18.6 4.2 20.2 6.2 17.4 13.4 18.9 14.3 13.2 19.2 12.4 15.2 10.7 14.3 14.6 6.4z" fill="url(#wd@U)" stroke="#2b3a4d" stroke-width="0.7"/>',
+      '<path d="M15.2 7.2 13.4 12.6" stroke="#ffffff" stroke-width="0.8" opacity="0.7"/>',
+      '<circle cx="19.8" cy="18.4" r="0.9" fill="#ffe7a8" opacity="0.9"/>',
+      '<circle cx="7.2" cy="5.6" r="0.7" fill="#f6dc9a" opacity="0.8"/>',
+      '<path d="M20.8 10.4l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z" fill="#fff2c2" opacity="0.85"/>'
+    ].join(''),
+    'potion-hp': [
+      '<defs>',
+      '<linearGradient id="pgh@U" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb3a6"/><stop offset="0.45" stop-color="#e2534a"/><stop offset="1" stop-color="#7e1c1c"/></linearGradient>',
+      '<radialGradient id="pgr@U" cx="0.35" cy="0.3" r="0.7"><stop offset="0" stop-color="#ffffff" stop-opacity="0.9"/><stop offset="0.5" stop-color="#ffd9d2" stop-opacity="0.25"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>',
+      '<linearGradient id="pgk@U" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8a6a3a"/><stop offset="0.5" stop-color="#e6c88a"/><stop offset="1" stop-color="#6f5226"/></linearGradient>',
+      '</defs>',
+      '<path d="M10 2.6h4v2.2h-.9v2.4l3.3 5.4a5.6 5.6 0 1 1-8.8 0l3.3-5.4V4.8H10z" fill="url(#pgh@U)" stroke="#3a1210" stroke-width="0.8"/>',
+      '<path d="M8.4 14.8a4.9 4.9 0 0 0 7.2 0c-.9 2.2-2.2 3.2-3.6 3.2s-2.7-1-3.6-3.2z" fill="#ff8f80" opacity="0.55"/>',
+      '<ellipse cx="9.9" cy="11.4" rx="1.3" ry="2.6" fill="url(#pgr@U)" transform="rotate(-18 9.9 11.4)"/>',
+      '<rect x="9.2" y="1.5" width="5.6" height="2.1" rx="0.9" fill="url(#pgk@U)" stroke="#3a2410" stroke-width="0.6"/>',
+      '<circle cx="13.4" cy="15.8" r="0.8" fill="#ffe1da" opacity="0.9"/>',
+      '<circle cx="11.2" cy="17.4" r="0.55" fill="#ffd0c8" opacity="0.8"/>'
+    ].join(''),
+    'potion-mp': [
+      '<defs>',
+      '<linearGradient id="pgb@U" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a9ccff"/><stop offset="0.45" stop-color="#3f7fd0"/><stop offset="1" stop-color="#152b5e"/></linearGradient>',
+      '<radialGradient id="pgr2@U" cx="0.35" cy="0.3" r="0.7"><stop offset="0" stop-color="#ffffff" stop-opacity="0.9"/><stop offset="0.5" stop-color="#d6e8ff" stop-opacity="0.25"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>',
+      '<linearGradient id="pgk2@U" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1e3a6a"/><stop offset="0.5" stop-color="#8fb8f0"/><stop offset="1" stop-color="#1c3057"/></linearGradient>',
+      '</defs>',
+      '<path d="M10 2.6h4v2.2h-.9v2.4l3.3 5.4a5.6 5.6 0 1 1-8.8 0l3.3-5.4V4.8H10z" fill="url(#pgb@U)" stroke="#0c1b3a" stroke-width="0.8"/>',
+      '<path d="M8.4 14.8a4.9 4.9 0 0 0 7.2 0c-.9 2.2-2.2 3.2-3.6 3.2s-2.7-1-3.6-3.2z" fill="#7fb4ff" opacity="0.55"/>',
+      '<ellipse cx="9.9" cy="11.4" rx="1.3" ry="2.6" fill="url(#pgr2@U)" transform="rotate(-18 9.9 11.4)"/>',
+      '<rect x="9.2" y="1.5" width="5.6" height="2.1" rx="0.9" fill="url(#pgk2@U)" stroke="#0c1b3a" stroke-width="0.6"/>',
+      '<path d="M12 13.4l.7 1.7 1.7.7-1.7.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7z" fill="#eaf3ff" opacity="0.95"/>',
+      '<circle cx="13.8" cy="16.4" r="0.6" fill="#cfe3ff" opacity="0.9"/>'
+    ].join('')
+  };
   function icoSvg(name, cls) {
-    var p = ICO_PATHS[name] || ICO_PATHS.bag;
+    var p = SKILL_PATHS[name] || ICO_PATHS[name] || ICO_PATHS.bag;
+    if (SKILL_PATHS[name]) p = p.replace(/@U/g, String(++_icoSeq));
     return '<svg class="a1-svg ico-' + name + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
   }
   var CLASS_ICO = { warrior: 'sword', mage: 'staff', rogue: 'daggers', ranger: 'bow' };
@@ -2182,15 +2503,22 @@
 
     /* 히트스톱 — 타격 순간 세계가 아주 잠깐 멈춘다 */
     if (hitstopT > 0) { hitstopT -= dt; dt *= 0.14; }
-    if (A1.bagOpen) { WORLD.renderer.render(A1.mode === 'indoor' ? WORLD.INDOOR.scene : WORLD.scene, WORLD.camera); return; }
-    if (FLASH.active) { WORLD.renderer.render(A1.mode === 'indoor' ? WORLD.INDOOR.scene : WORLD.scene, WORLD.camera); return; }
+    var interiorScene = (A1.mode === 'indoor' || A1.mode === 'chief') ? WORLD.INDOOR.scene : WORLD.scene;
+    if (A1.bagOpen) { WORLD.renderer.render(interiorScene, WORLD.camera); return; }
+    if (A1.letterOpen) { WORLD.renderer.render(interiorScene, WORLD.camera); return; }
+    if (FLASH.active) { WORLD.renderer.render(interiorScene, WORLD.camera); return; }
     /* 여신 강림 시네마 재생 중 — 풀블리드 영상 오버레이 뒤 세계를 잠시 멈춘다(종료·Skip → 재개) */
     var cin = (window.ACT1_HOOKS && window.ACT1_HOOKS.cinemaState) ? window.ACT1_HOOKS.cinemaState() : null;
-    if (cin && cin.active && cin.kind === 'goddess') { WORLD.renderer.render(A1.mode === 'indoor' ? WORLD.INDOOR.scene : WORLD.scene, WORLD.camera); return; }
+    if (cin && cin.active && cin.kind === 'goddess') { WORLD.renderer.render(interiorScene, WORLD.camera); return; }
 
     if (A1.mode === 'indoor') {
       updatePlayer(dt);
       if (A1.mode === 'indoor') WORLD.updateIndoorCamera(dt, player.x, player.z, rafT);
+      updateIndoorFx(dt, rafT);
+      updateQuestGuide(rafT);
+    } else if (A1.mode === 'chief') {
+      updatePlayer(dt);
+      if (A1.mode === 'chief') WORLD.updateChiefCamera(dt, player.x, player.z, rafT);
       updateIndoorFx(dt, rafT);
       updateQuestGuide(rafT);
     } else {
@@ -2203,6 +2531,7 @@
     }
     updateFx(dt);
     WORLD.tick(rafT, dt);
+    updateFanCooldown();   // v3 쿨타임 원형 게이지(--cd) · 잔여 초
 
     /* 지역 타이틀 페이드 */
     if (zoneTimer > 0) {
@@ -2210,7 +2539,7 @@
       if (zoneTimer <= 0) el('a1Zone').style.opacity = '0';
     }
 
-    WORLD.renderer.render(A1.mode === 'indoor' ? WORLD.INDOOR.scene : WORLD.scene, WORLD.camera);
+    WORLD.renderer.render((A1.mode === 'indoor' || A1.mode === 'chief') ? WORLD.INDOOR.scene : WORLD.scene, WORLD.camera);
     /* 미니맵 — 약 8fps 제한 갱신 */
     if (rafT - mmLastT > 0.12) { mmLastT = rafT; drawMinimap(); }
   }
@@ -2242,6 +2571,7 @@
       player.fig = fig;
       WORLD.INDOOR.scene.add(player.group);
       attachWeapon();
+      initHeroRig();   // 실제 3D 기사(Mixamo 17종 · viewer-apose ?v=12) 비동기 장착 — 준비 전까지는 절차 더미가 임시로 보인다
 
       WORLD.enterIndoor(player.group);
       player.x = W.cabin.spawn.x; player.z = W.cabin.spawn.z; player.yaw = W.cabin.spawn.yaw;
@@ -2260,6 +2590,9 @@
       document.body.dataset.heroName = S.heroName;
       document.body.dataset.gender = S.gender;
       bindFlashback();
+      /* 촌장님 「아버지의 편지」 팝업 버튼(수령) — 열기 전에 바인딩 */
+      if (el('letterOk')) el('letterOk').addEventListener('click', function () { closeLetterPopup(true); });
+      if (el('a1LetterPop')) el('a1LetterPop').addEventListener('click', function (e) { if (e.target === el('a1LetterPop')) closeLetterPopup(true); });
       /* 직업별 강공격 스킬 아이콘 */
       var heavyIco = { warrior: 'flame', mage: 'flame', rogue: 'daggers', ranger: 'bow' }[cls] || 'flame';
       var hv = el('tHeavy');

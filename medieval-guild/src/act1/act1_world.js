@@ -56,13 +56,36 @@
     if (c) c.classList.toggle('a1-hidden', !on);
   }
 
+  /* 다크엔진 3D 촌장집 실내(PR #762 act1_chief_house_darkengine.js · Three r169 ES 모듈) —
+   * 오두막과 같은 2레이어 구조: r169 렌더러가 #a1Chief3D 에 그리고, r147 레이어(#a1Canvas)는 플레이어·리본·마커만 겹친다.
+   * 촌장님 알파 누끼 빌보드(npc-village-chief-sprite.png)를 앵커 chief(책상 뒤)에 세우고,
+   * 상호작용 시 「아버지의 편지」 수령 팝업 → 주퀘스트 갱신(전투 모듈). */
+  var CHIEF3D = {
+    enabled: true, loading: false, ready: false, error: null, house: null, scene: null, camera: null,
+    renderer: null, container: null, quality: 'high', renderScale: 1, moduleVersion: null, stats: null,
+    anchors: null, bounds: null, colliderCount: 0, frames: 0, forceRender: false,
+    letterHi: 0.22, letterHiTarget: 0.22, letterDecayAt: 0,
+    chiefSprite: null, chiefGlow: null, chiefLight: null, chiefBaseY: 0.81, chiefTex: null, chiefTexLoaded: false, chiefError: null,
+    plaque: null, doorGlow: null
+  };
+  WORLD.chief3d = CHIEF3D;
+  function chiefLive() {
+    return !!(CHIEF3D.ready && CHIEF3D.house && CHIEF3D.renderer && !CHIEF3D.error);
+  }
+  function setChiefLayerVisible(on) {
+    var c = CHIEF3D.container || document.getElementById('a1Chief3D');
+    if (c) c.classList.toggle('a1-hidden', !on);
+  }
+  var CHIEF = CFG.CHIEF_HOUSE || { chief: { x: 0.62, z: -2.60, r: 2.72 }, doorIn: { x: 4.0, z: 1.515, r: 1.45 }, spawn: { x: 2.82, z: 1.52, yaw: -2.59 }, exit: { x: 1.86, z: -10.19, yaw: -0.134 }, door: { x: 2.113, z: -12.068, r: 2.45 } };
+
   function darkHeightFallback(x, z) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return 0;
     var roll = Math.sin(x * 0.055 + 0.7) * Math.cos(z * 0.05 - 0.4) * 0.38 +
                Math.sin(x * 0.023 - 1.1) * Math.sin(z * 0.027 + 0.5) * 0.55;
     var east = smoothstep01((x - 16) / 18) * 1.45 + smoothstep01((x - 33) / 15) * 2.35;
     east *= 0.82 + 0.18 * Math.sin(z * 0.09 + 0.6);
-    var north = smoothstep01((-14 - z) / 18) * 1.65 + smoothstep01((-30 - z) / 16) * 2.45;
+    /* 북쪽 구릉 높이 — 모듈 getHeight 와 동일(2026-12-25 지시: "뒤쪽 초록 언덕이 하늘을 가린다" → 2.45→1.35 · 1.65→0.90) */
+    var north = smoothstep01((-14 - z) / 18) * 0.90 + smoothstep01((-30 - z) / 16) * 1.35;
     north *= 0.82 + 0.18 * Math.sin(x * 0.085 - 0.4);
     var h = roll + east + north;
     var rimD = Math.sqrt(x * x + (z + 4) * (z + 4));
@@ -589,6 +612,7 @@
       town.ready.then(function () {
         if (VILLAGE.town !== town) return;
         syncVillagePropSlots(town);
+        addChiefHouseExterior(town);
         VILLAGE.ready = true;
         VILLAGE.loading = false;
       }).catch(function (e) {
@@ -669,6 +693,7 @@
     var blobIn = playerGroup.getObjectByName('a1Blob');
     if (blobIn) blobIn.visible = false;
     setCabinLayerVisible(cabinLive());
+    setChiefLayerVisible(false);
     if (cabinLive()) CABIN3D.forceRender = true;
   };
   WORLD.exitToOutdoor = function (playerGroup) {
@@ -682,8 +707,88 @@
     var blobOut = playerGroup.getObjectByName('a1Blob');
     if (blobOut) blobOut.visible = true;
     setCabinLayerVisible(false);
+    setChiefLayerVisible(false);
     VILLAGE.forceRender = true;
   };
+  /* ── 촌장집 실내 진입/퇴장 — 오두막과 같은 r147 오버레이 · r169 촌장집 레이어 ── */
+  WORLD.getChiefAnchors = function () {
+    var a = (CHIEF3D.house && CHIEF3D.house.anchors) || null;
+    return {
+      spawn: { x: CHIEF.spawn.x, z: CHIEF.spawn.z, yaw: CHIEF.spawn.yaw },
+      chief: a && a.chief ? { x: a.chief.x, z: a.chief.z, yaw: a.chief.yaw || 0 } : { x: CHIEF.chief.x, z: CHIEF.chief.z, yaw: 0 },
+      desk: a && a.desk ? { x: a.desk.x, z: a.desk.z, topY: a.desk.topY } : { x: 0.85, z: -1.75, topY: 0.86 },
+      door: a && a.door ? { x: a.door.x, z: a.door.z } : { x: CHIEF.doorIn.x, z: CHIEF.doorIn.z }
+    };
+  };
+  WORLD.enterChiefHouse = function (playerGroup) {
+    WORLD.mode = 'chief';
+    var an = WORLD.getChiefAnchors();
+    playerGroup.position.set(an.spawn.x, 0, an.spawn.z);
+    playerGroup.rotation.y = an.spawn.yaw;
+    WORLD.camera = INDOOR.cam;
+    if (playerGroup.parent !== INDOOR.scene) INDOOR.scene.add(playerGroup);
+    var blobIn = playerGroup.getObjectByName('a1Blob');
+    if (blobIn) blobIn.visible = false;
+    setCabinLayerVisible(false);
+    setChiefLayerVisible(chiefLive());
+    if (chiefLive()) CHIEF3D.forceRender = true;
+  };
+  WORLD.exitChiefHouse = function (playerGroup) {
+    WORLD.mode = 'outdoor';
+    var sp = CHIEF.exit || { x: 1.86, z: -10.19, yaw: -0.134 };
+    playerGroup.position.set(sp.x, worldHeight(sp.x, sp.z), sp.z);
+    playerGroup.rotation.y = sp.yaw;
+    WORLD.camera = WORLD.cam;
+    if (playerGroup.parent !== WORLD.scene) WORLD.scene.add(playerGroup);
+    var blobOut = playerGroup.getObjectByName('a1Blob');
+    if (blobOut) blobOut.visible = true;
+    setChiefLayerVisible(false);
+    VILLAGE.forceRender = true;
+  };
+  /* 촌장집 상호작용 대상: 'chief'(촌장님) | 'chiefDoor'(밖으로 나가기) | null */
+  WORLD.chiefTarget = function (px, pz, letterDone) {
+    if (Math.sqrt(Math.pow(px - CHIEF.chief.x, 2) + Math.pow(pz - CHIEF.chief.z, 2)) < CHIEF.chief.r) return letterDone ? 'chiefAfter' : 'chief';
+    if (Math.sqrt(Math.pow(px - CHIEF.doorIn.x, 2) + Math.pow(pz - CHIEF.doorIn.z, 2)) < CHIEF.doorIn.r) return 'chiefDoor';
+    return null;
+  };
+  /* 실내(촌장집) 충돌 — 모듈 colliders(13원) + bounds(±3.74·±3.14) · R 0.30 */
+  WORLD.chiefCollide = function (px, pz) {
+    var R = 0.30, b = (CHIEF3D.house && CHIEF3D.house.bounds) || { minX: -3.74, maxX: 3.74, minZ: -3.14, maxZ: 3.14 };
+    var cs = (CHIEF3D.house && CHIEF3D.house.colliders) || [];
+    var hit = false;
+    if (px < b.minX + R) { px = b.minX + R; hit = true; }
+    if (px > b.maxX - R) { px = b.maxX - R; hit = true; }
+    if (pz < b.minZ + R) { pz = b.minZ + R; hit = true; }
+    if (pz > b.maxZ - R) { pz = b.maxZ - R; hit = true; }
+    for (var it = 0; it < 2; it++) {
+      for (var i = 0; i < cs.length; i++) {
+        var c = cs[i], ox = px - c.x, oz = pz - c.z, rr = c.r + R;
+        if (ox * ox + oz * oz < rr * rr) {
+          var d = Math.sqrt(ox * ox + oz * oz) || 0.001;
+          px = c.x + ox / d * rr; pz = c.z + oz / d * rr; hit = true;
+        }
+      }
+    }
+    if (px < b.minX + R) px = b.minX + R;
+    if (px > b.maxX - R) px = b.maxX - R;
+    if (pz < b.minZ + R) pz = b.minZ + R;
+    if (pz > b.maxZ - R) pz = b.maxZ - R;
+    return { x: px, z: pz, hit: hit };
+  };
+  /* 촌장집 카메라 — 8.0×6.8m 서재를 남쪽에서 내려다보는 디오라마 팔로우(남벽·천장은 cullForCamera 가 숨김) */
+  function updateChiefCamera(dt, px, pz, t) {
+    var cam = INDOOR.cam;
+    if (!cam) return;
+    var tx = clamp(px, -2.4, 2.6), tz = clamp(pz, -1.6, 2.2);
+    var gx = tx * 0.40 + 0.85, gz = tz + 3.15 + 1.75;
+    camPos.set(clamp(gx, -1.6, 3.0), 3.45, clamp(gz, 5.2, 6.55));
+    camAim.set(tx * 0.46 + 0.22, 0.86, tz * 0.46 - 0.32);
+    if (!WORLD._chiefCamInit) { cam.position.copy(camPos); WORLD._chiefCamInit = true; }
+    cam.position.lerp(camPos, 1 - Math.pow(0.0001, dt));
+    cam.lookAt(camAim.x, camAim.y, camAim.z);
+    if (INDOOR.southWall) INDOOR.southWall.visible = false;
+  }
+  WORLD.updateChiefCamera = updateChiefCamera;
   /* 문밖 스폰 좌표 단일 기준 — 모듈 SPAWNS.cabinDoor (로드 전에는 같은 좌표의 대체값) */
   WORLD.getOutdoorSpawn = function () {
     var sp = VILLAGE.api && VILLAGE.api.SPAWNS && VILLAGE.api.SPAWNS.cabinDoor;
@@ -804,6 +909,7 @@
   /* ============================================== 애니메이션 루프용 틱 */
   WORLD.tick = function (t, dt) {
     var i;
+    WORLD._rafTime = t;
     for (i = 0; i < WORLD.fires.length; i++) { WORLD.fires[i].uni.uTime.value = t; }
     for (i = 0; i < WORLD.torches.length; i++) { WORLD.torches[i].uni.uTime.value = t; }
     for (i = 0; i < INDOOR.flames.length; i++) { INDOOR.flames[i].uni.uTime.value = t; }
@@ -833,6 +939,12 @@
       var cDue = !navigator.webdriver || (cFrame % C_RENDER_MODULO === 0) || CABIN3D.forceRender === true;
       if (cDue) { CABIN3D.forceRender = false; renderCabin(dt); }
     }
+    /* 촌장집 실내(PR #762) — r169 렌더러(#a1Chief3D). 헤드리스 QA는 4프레임에 1번(실기기·일반 브라우저는 매 프레임). */
+    if (WORLD.mode === 'chief') {
+      chFrame++;
+      var chDue = !navigator.webdriver || (chFrame % C_RENDER_MODULO === 0) || CHIEF3D.forceRender === true;
+      if (chDue) { CHIEF3D.forceRender = false; renderChief(dt, t); }
+    }
     /* 실외 — 다크엔진 3D 마을을 게임 카메라 포즈로 갱신·렌더(뒤 레이어). 실내에서는 쉰다.
      * 헤드리스 QA(SwiftShader)는 마을 렌더가 프레임당 ~0.3초로 비싸므로 4프레임에 1번만 그린다(검증용 조건부).
      * 실기기·일반 브라우저는 매 프레임. */
@@ -846,24 +958,31 @@
       }
     }
   };
-  var V_RENDER_MODULO = 12, vFrame = 0, C_RENDER_MODULO = 4, cFrame = 0;
+  var V_RENDER_MODULO = 12, vFrame = 0, C_RENDER_MODULO = 4, cFrame = 0, chFrame = 0;
   /* QA·캡처용: 지금 이 카메라 포즈로 마을을 즉시 한 번 그리고 두 레이어를 맞춘다 */
   WORLD.forceVillageRender = function () {
-    if (WORLD.mode === 'indoor') {
-      if (cabinLive()) renderCabin(0.016);
-      if (WORLD.renderer && WORLD.camera) WORLD.renderer.render(WORLD.camera === INDOOR.cam ? INDOOR.scene : WORLD.scene, WORLD.camera);
-      return cabinLive();
+    if (WORLD.mode !== 'outdoor') {
+      if (WORLD.mode === 'chief') { if (chiefLive()) renderChief(0.016, WORLD._rafTime || 0); }
+      else if (cabinLive()) renderCabin(0.016);
+      if (WORLD.renderer && WORLD.camera) WORLD.renderer.render(INDOOR.scene, WORLD.camera);
+      return WORLD.mode === 'chief' ? chiefLive() : cabinLive();
     }
     if (!villageLive()) return false;
     syncVillageCamera();
     VILLAGE.town.update(0.016);
     VILLAGE.forceRender = false;
-    if (WORLD.renderer && WORLD.camera) WORLD.renderer.render(WORLD.mode === 'indoor' ? INDOOR.scene : WORLD.scene, WORLD.camera);
+    if (WORLD.renderer && WORLD.camera) WORLD.renderer.render(WORLD.scene, WORLD.camera);
     return true;
   };
   WORLD.forceCabinRender = function () {
     if (!cabinLive()) return false;
     renderCabin(0.016);
+    if (WORLD.renderer && INDOOR.cam) WORLD.renderer.render(INDOOR.scene, INDOOR.cam);
+    return true;
+  };
+  WORLD.forceChiefRender = function (t) {
+    if (!chiefLive()) return false;
+    renderChief(0.016, typeof t === 'number' ? t : (WORLD._rafTime || 0));
     if (WORLD.renderer && INDOOR.cam) WORLD.renderer.render(INDOOR.scene, INDOOR.cam);
     return true;
   };
@@ -1015,6 +1134,219 @@
     };
   };
 
+  /* ============================================== 다크엔진 3D 촌장집 실내 부트 (ES 모듈 · Three r169)
+   * act1_chief_house_darkengine.js 의 createDarkEngineChiefHouse(THREE, opts) — 8.0×6.8m 촌장의 서재:
+   * 반목조 회벽 · 강돌 아치 벽난로 3겹 GLSL 불꽃 · 아덴 지도 책상 · 봉랍 아버지의 편지(금빛 잔광) · 출입문.
+   * + 촌장님 알파 누끼 빌보드(npc-village-chief-sprite.png · 274×640) 를 책상 뒤 anchors.chief 에 세운다. */
+  function makeChiefPortalTexture(T3) {
+    var cv = document.createElement('canvas'); cv.width = 64; cv.height = 128;
+    var c2 = cv.getContext('2d');
+    var g = c2.createLinearGradient(0, 0, 0, 128);
+    g.addColorStop(0, 'rgba(255,242,210,1)'); g.addColorStop(0.45, 'rgba(255,215,152,0.96)'); g.addColorStop(1, 'rgba(255,182,106,0.9)');
+    c2.fillStyle = g; c2.fillRect(0, 0, 64, 128);
+    var v = c2.createLinearGradient(0, 0, 64, 0);
+    v.addColorStop(0, 'rgba(52,30,12,0.6)'); v.addColorStop(0.14, 'rgba(52,30,12,0)'); v.addColorStop(0.86, 'rgba(52,30,12,0)'); v.addColorStop(1, 'rgba(52,30,12,0.6)');
+    c2.fillStyle = v; c2.fillRect(0, 0, 64, 128);
+    var t = new T3.CanvasTexture(cv); t.colorSpace = T3.SRGBColorSpace; t.needsUpdate = true; return t;
+  }
+  function makeChiefGlowTexture(T3) {
+    var cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    var c2 = cv.getContext('2d');
+    var g = c2.createRadialGradient(64, 64, 2, 64, 64, 62);
+    g.addColorStop(0, 'rgba(255,226,168,0.72)'); g.addColorStop(0.4, 'rgba(255,190,110,0.34)'); g.addColorStop(1, 'rgba(255,170,80,0)');
+    c2.fillStyle = g; c2.fillRect(0, 0, 128, 128);
+    var t = new T3.CanvasTexture(cv); t.colorSpace = T3.SRGBColorSpace; t.needsUpdate = true; return t;
+  }
+  /* 촌장님 알파 누끼 빌보드 — 초코여신 사당 goddess-choco-ethereal-v3-sprite.png 와 동일한 SpriteMaterial 방식 */
+  function buildChiefBillboard(T3, scene3) {
+    var C = CHIEF;
+    var an = WORLD.getChiefAnchors();
+    var grp = new T3.Group(); grp.name = 'ChiefBillboardGroup';
+    grp.position.set(an.chief.x, 0, an.chief.z);
+    var H = C.height || 1.62;
+    var glow = new T3.Sprite(new T3.SpriteMaterial({ map: makeChiefGlowTexture(T3), color: 0xffd89a, transparent: true, opacity: 0.46, blending: T3.AdditiveBlending, depthWrite: false }));
+    glow.position.set(0, H * 0.55, -0.08); glow.scale.set(H * 1.5, H * 1.65, 1); glow.renderOrder = 2; grp.add(glow);
+    CHIEF3D.chiefGlow = glow;
+    var mat = new T3.SpriteMaterial({ map: null, transparent: true, opacity: 1, depthWrite: false, alphaTest: 0.02 });
+    var spr = new T3.Sprite(mat);
+    spr.position.set(0, H * 0.5 + 0.02, 0);
+    spr.scale.set(H * (274 / 640), H, 1);
+    spr.renderOrder = 3; spr.name = 'ChiefSprite';
+    grp.add(spr);
+    CHIEF3D.chiefSprite = spr; CHIEF3D.chiefBaseY = H * 0.5 + 0.02;
+    new T3.TextureLoader().load(C.spriteTex || './assets/refs/npc-village-chief-sprite.png', function (tex) {
+      tex.colorSpace = T3.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
+      CHIEF3D.chiefTex = tex; CHIEF3D.chiefTexLoaded = true;
+      mat.map = tex; mat.needsUpdate = true;
+      var iw = (tex.image && tex.image.width) || 274, ih = (tex.image && tex.image.height) || 640;
+      spr.scale.set(H * (iw / ih), H, 1);
+    }, undefined, function () { CHIEF3D.chiefError = 'chief-sprite-load-failed'; });
+    var li = new T3.PointLight(0xffca7a, 0.75, 4.2, 2); li.position.set(0, 1.55, 0.55); grp.add(li); CHIEF3D.chiefLight = li;
+    scene3.add(grp);
+    return grp;
+  }
+
+  function resizeChief() {
+    var r = CHIEF3D.renderer; if (!r) return;
+    var w = window.innerWidth || 1280, h = window.innerHeight || 720;
+    var pr = Math.min(window.devicePixelRatio || 1, 2);
+    var s = CHIEF3D.renderScale || 1;
+    r.setPixelRatio(pr);
+    r.setSize(Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s)), false);
+    var c = CHIEF3D.camera;
+    if (c) { c.aspect = w / Math.max(1, h); c.updateProjectionMatrix(); }
+  }
+
+  function renderChief(dt, t) {
+    if (!chiefLive()) return;
+    var C = CHIEF3D, cam = INDOOR.cam;
+    if (!cam) return;
+    if (t == null) t = WORLD._rafTime || 0;
+    if (C.letterDecayAt && t > C.letterDecayAt) { C.letterHiTarget = 0.22; C.letterDecayAt = 0; }
+    var k = Math.min(1, dt * 2.2);
+    C.letterHi += (C.letterHiTarget - C.letterHi) * k;
+    if (Math.abs(C.letterHiTarget - C.letterHi) < 0.002) C.letterHi = C.letterHiTarget;
+    C.house.setLetterHighlight(C.letterHi);
+    if (C.chiefSprite) C.chiefSprite.position.y = C.chiefBaseY + Math.sin(t * 1.15) * 0.018;
+    if (C.chiefGlow) C.chiefGlow.material.opacity = 0.40 + 0.10 * Math.sin(t * 1.7);
+    if (C.chiefLight) C.chiefLight.intensity = 0.72 + 0.10 * Math.sin(t * 2.1);
+    cam.updateMatrixWorld(true);
+    var c3 = C.camera;
+    c3.position.set(cam.position.x, cam.position.y, cam.position.z);
+    c3.quaternion.set(cam.quaternion.x, cam.quaternion.y, cam.quaternion.z, cam.quaternion.w);
+    c3.fov = cam.fov; c3.aspect = cam.aspect; c3.near = 0.05; c3.far = 80;
+    c3.updateProjectionMatrix(); c3.updateMatrixWorld(true);
+    C.house.cullForCamera(c3.position);
+    C.house.update(dt);
+    C.renderer.render(C.scene, c3);
+    C.frames++;
+  }
+
+  WORLD.initChief3D = function () {
+    if (!CHIEF3D.enabled || CHIEF3D.loading || CHIEF3D.house || CHIEF3D.error) return;
+    CHIEF3D.loading = true;
+    var container = document.getElementById('a1Chief3D');
+    if (!container) { CHIEF3D.error = 'no-container'; CHIEF3D.loading = false; return; }
+    var shortSide = Math.min(window.innerWidth || 1280, window.innerHeight || 720);
+    var qParam = new URLSearchParams(location.search).get('v3dquality');
+    CHIEF3D.quality = (qParam === 'high' || qParam === 'low') ? qParam : ((shortSide < 560 || navigator.webdriver) ? 'low' : 'high');
+    var reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    var scaleParam = parseFloat(new URLSearchParams(location.search).get('v3dscale'));
+    CHIEF3D.renderScale = Number.isFinite(scaleParam) && scaleParam > 0 ? Math.min(1, scaleParam) : (navigator.webdriver ? 0.5 : 1);
+    Promise.all([import('./act1_chief_house_darkengine.js'), import('three')]).then(function (mods) {
+      var M = mods[0], T3 = mods[1];
+      if (!M || typeof M.createDarkEngineChiefHouse !== 'function' || !T3 || !T3.WebGLRenderer) {
+        CHIEF3D.error = 'module-invalid'; CHIEF3D.loading = false; return;
+      }
+      if (CHIEF3D.house) { CHIEF3D.loading = false; return; }
+      var house = null, renderer3 = null, scene3 = null, camera3 = null, portalMat = null;
+      try {
+        house = M.createDarkEngineChiefHouse(T3, { quality: CHIEF3D.quality, shadows: CHIEF3D.quality !== 'low' && !navigator.webdriver, reducedMotion: reduced });
+        scene3 = new T3.Scene();
+        scene3.background = new T3.Color(0x120d09);
+        scene3.add(house.group);
+        camera3 = new T3.PerspectiveCamera(50, (window.innerWidth || 1280) / Math.max(1, window.innerHeight || 720), 0.05, 80);
+        camera3.name = 'Act1ChiefCamera';
+        renderer3 = new T3.WebGLRenderer({ antialias: CHIEF3D.quality !== 'low', alpha: false, powerPreference: 'high-performance' });
+        renderer3.outputColorSpace = T3.SRGBColorSpace;
+        renderer3.toneMapping = T3.ACESFilmicToneMapping;
+        renderer3.toneMappingExposure = 1.14;
+        renderer3.shadowMap.enabled = CHIEF3D.quality !== 'low' && !navigator.webdriver;
+        renderer3.shadowMap.type = T3.PCFSoftShadowMap;
+        renderer3.domElement.className = 'chief3d-canvas';
+        renderer3.domElement.setAttribute('aria-hidden', 'true');
+        container.appendChild(renderer3.domElement);
+        portalMat = new T3.MeshBasicMaterial({ map: makeChiefPortalTexture(T3), color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false, side: T3.DoubleSide });
+        var portal = new T3.Mesh(new T3.PlaneGeometry(0.95, 2.0), portalMat);
+        portal.position.set(3.80, 1.05, 1.515); portal.rotation.y = -Math.PI / 2; portal.renderOrder = 4; portal.name = 'ChiefDoorPortal';
+        scene3.add(portal);
+        CHIEF3D.portalMat = portalMat;
+      } catch (e) {
+        CHIEF3D.error = 'init: ' + String((e && e.message) || e); CHIEF3D.loading = false;
+        try { if (house) house.dispose(); } catch (e2) {}
+        try { if (renderer3 && renderer3.domElement && renderer3.domElement.parentNode) renderer3.domElement.parentNode.removeChild(renderer3.domElement); } catch (e3) {}
+        return;
+      }
+      CHIEF3D.house = house; CHIEF3D.scene = scene3; CHIEF3D.camera = camera3; CHIEF3D.renderer = renderer3;
+      CHIEF3D.container = container; CHIEF3D.moduleVersion = house.version;
+      CHIEF3D.stats = house.getStats(); CHIEF3D.anchors = house.anchors; CHIEF3D.bounds = house.bounds;
+      CHIEF3D.colliderCount = house.colliders ? house.colliders.length : 0;
+      buildChiefBillboard(T3, scene3);
+      house.setLetterHighlight(CHIEF3D.letterHi);
+      resizeChief();
+      CHIEF3D.ready = true; CHIEF3D.loading = false;
+      if (WORLD.mode === 'chief') { setChiefLayerVisible(true); CHIEF3D.forceRender = true; }
+    }).catch(function (e) {
+      CHIEF3D.error = 'import: ' + String((e && e.message) || e); CHIEF3D.loading = false;
+    });
+  };
+
+  WORLD.setChiefLetterHighlight = function (p, holdSec) {
+    var v = clamp(Number(p) || 0, 0, 1);
+    CHIEF3D.letterHiTarget = v;
+    CHIEF3D.letterDecayAt = (v >= 0.9 && holdSec !== 0) ? ((WORLD._rafTime || 0) + (holdSec || 9)) : 0;
+    if (CHIEF3D.house) CHIEF3D.house.setLetterHighlight(v);
+    if (v > CHIEF3D.letterHi) CHIEF3D.letterHi = v;
+    return v;
+  };
+  WORLD.chiefInfo = function () {
+    var c = CHIEF3D;
+    var grp = c.chiefSprite && c.chiefSprite.parent;
+    return {
+      enabled: c.enabled, loading: c.loading, ready: c.ready, error: c.error,
+      moduleId: c.house ? c.house.moduleId : null, version: c.moduleVersion, quality: c.quality, renderScale: c.renderScale,
+      stats: c.stats, bounds: c.bounds, colliders: c.colliderCount, anchors: c.anchors,
+      active: WORLD.mode === 'chief', frames: c.frames || 0,
+      layerVisible: !!(c.container && !c.container.classList.contains('a1-hidden')),
+      letterHi: Math.round(c.letterHi * 1000) / 1000, letterHiTarget: c.letterHiTarget,
+      chief: {
+        sprite: !!c.chiefSprite, texLoaded: !!c.chiefTexLoaded, error: c.chiefError,
+        x: grp ? grp.position.x : null, z: grp ? grp.position.z : null, height: CHIEF.height, baseY: c.chiefBaseY
+      },
+      door: CHIEF.door, exit: CHIEF.exit, chiefSpot: CHIEF.chief, doorIn: CHIEF.doorIn, spawn: CHIEF.spawn,
+      spriteTex: CHIEF.spriteTex
+    };
+  };
+
+  /* 촌장집 외관 표식(마을 r169 씬) — 촌장집 현판 스프라이트 + 금빛 문 포털 + 문가 점광 */
+  function addChiefHouseExterior(town) {
+    var C = CFG.CHIEF_HOUSE || CHIEF;
+    if (!town || !town.getScene) return;
+    import('three').then(function (T3) {
+      try {
+        var scene = town.getScene();
+        if (!scene || !C || !C.door) return;
+        var b = C.building || { x: 2.4, z: -14.2, ry: -0.1618 };
+        var dirx = Math.sin(b.ry), dirz = Math.cos(b.ry);
+        var gy = worldHeight(C.door.x, C.door.z);
+        var cv = document.createElement('canvas'); cv.width = 128; cv.height = 64;
+        var c2 = cv.getContext('2d');
+        var g = c2.createLinearGradient(0, 0, 0, 64); g.addColorStop(0, 'rgba(255,240,205,1)'); g.addColorStop(0.5, 'rgba(255,210,140,0.9)'); g.addColorStop(1, 'rgba(255,180,100,0.8)');
+        c2.fillStyle = g; c2.fillRect(0, 0, 128, 64);
+        c2.fillStyle = 'rgba(46,26,10,0.85)'; c2.fillRect(0, 0, 128, 5); c2.fillRect(0, 59, 128, 5);
+        var tex = new T3.CanvasTexture(cv); tex.colorSpace = T3.SRGBColorSpace;
+        var mat = new T3.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false, side: T3.DoubleSide });
+        var portal = new T3.Mesh(new T3.PlaneGeometry(0.88, 1.95), mat);
+        portal.position.set(C.door.x + dirx * 0.08, gy + 1.02, C.door.z + dirz * 0.08);
+        portal.rotation.y = b.ry; portal.renderOrder = 5; portal.name = 'ChiefHouseDoorGlow';
+        scene.add(portal);
+        var sc = document.createElement('canvas'); sc.width = 512; sc.height = 192;
+        var s2 = sc.getContext('2d');
+        s2.fillStyle = 'rgba(34,22,12,0.94)'; s2.fillRect(0, 0, 512, 192);
+        s2.strokeStyle = '#c9a44c'; s2.lineWidth = 12; s2.strokeRect(10, 10, 492, 172);
+        s2.fillStyle = '#f2dca6'; s2.font = '800 108px "Noto Serif KR", Georgia, serif'; s2.textAlign = 'center'; s2.textBaseline = 'middle';
+        s2.fillText('촌장집', 256, 104);
+        var stex = new T3.CanvasTexture(sc); stex.colorSpace = T3.SRGBColorSpace;
+        var smat = new T3.SpriteMaterial({ map: stex, transparent: true, depthWrite: false });
+        var spr = new T3.Sprite(smat); spr.scale.set(1.45, 0.54, 1);
+        spr.position.set(C.door.x + dirx * 0.30, gy + 3.05, C.door.z + dirz * 0.30); spr.renderOrder = 6; spr.name = 'ChiefHousePlaque';
+        scene.add(spr);
+        var light = new T3.PointLight(0xffc070, 8, 7.5, 2); light.position.set(C.door.x + dirx * 0.7, gy + 2.2, C.door.z + dirz * 0.7); scene.add(light);
+        CHIEF3D.plaque = spr; CHIEF3D.doorGlow = portal;
+      } catch (e) { /* noop */ }
+    }).catch(function () {});
+  }
+
   /* ============================================== 여신 초코 사당 (광장 모닥불 곁 · ethereal-v3 알파 빌보드)
    * config GODDESS.glbPath 한 줄만 채우면 스프라이트 대신 SF3D GLB 로 교체된다(접지·높이 자동 스케일). */
   var GODDESS = { grp: null, fig: null, aura: null, ring: null, ring2: null, tex: null, light: null, glb: null, error: null, source: 'sprite' };
@@ -1095,75 +1427,64 @@
     };
   };
 
-  /* ============================================== 금줄(황금 등불 안내 길) + 머리 위 !/? 마커 (r147 레이어)
-   * · 엘든 링·디아블로식 가는 황금 실타래: 바닥에 0.11m 폭의 얇은 리본을 깔고
-   *   가는 금실 대시가 흐르며(쉐이더 대신 반복 텍스처 offset 애니메이션), 1.3m 간격의 작은 다이아몬드 반짝임이 은은히 맥박친다.
-   *   outdoor: getHeight(x,z)+0.06 · indoor: y=0.05. 월드 좌표만 주입받아 그린다(목표 결정은 전투 모듈). */
+  /* ============================================== 황금 리본 길잡이(황금 등불 안내 길) + 머리 위 !/? 마커 (r147 레이어)
+   * · 엘든 링 축복의 인도 · 츠시마 바람 황금 실타래 — 바닥 점선·마름모 0.
+   * · CatmullRomCurve3 완만한 S자 공중 곡선(y = 지면 + 0.55~0.95m)을 2겹 반투명 곡선 리본이 흐른다:
+   *     외곽(폭 0.34m · 가우시안 소프트 글로우) + 안쪽(폭 0.13m · 앤틱골드 코어 #fff2c2→#e8b85c)
+   *     GLSL 커스텀 셰이더(AdditiveBlending · depthWrite false) — 길이 방향(uv.x)으로 흐르는 빛줄기 파동 +
+   *     양끝(0.0·1.0) 투명 페이드 + 가장자리(uv.y) 가우시안 글로우.
+   * · 곡선 주변을 따라 천천히 흩날리는 아주 작은 금빛 미세 입자 16개(Points · 크기 극소).
+   * · outdoor: getHeight(x,z)+0.55~0.95 · indoor: 0+0.55~0.95. 월드 좌표만 주입받아 그린다(목표 결정은 전투 모듈). */
   var GUIDE = {
-    built: false, markersMax: 6, sparksMax: 28, sparkGap: 1.3, ribbonMax: 96, ribbonStep: 0.28, ribbonWidth: 0.13,
-    tex: {}, ribbonTex: null,
-    outdoor: { ribbon: null, ribbonPos: null, ribbonUv: null, ribbonGeo: null, ribbonMat: null, sparks: null, sparkPos: null, sparkCol: null, sprites: [] },
-    indoor: { ribbon: null, ribbonPos: null, ribbonUv: null, ribbonGeo: null, ribbonMat: null, sparks: null, sparkPos: null, sparkCol: null, sprites: [] },
+    built: false, markersMax: 6, ribbonSegs: 72, ribbonCols: 3, particleCount: 16,
+    outerWidth: 0.34, innerWidth: 0.13, floatMin: 0.55, floatMax: 0.95,
+    tex: {}, shader: {},
+    outdoor: { outer: null, inner: null, outerMat: null, innerMat: null, particles: null, curve: null, pPos: null, pSeed: null, sig: null, sprites: [] },
+    indoor: { outer: null, inner: null, outerMat: null, innerMat: null, particles: null, curve: null, pPos: null, pSeed: null, sig: null, sprites: [] },
     debug: { mode: null, trailVisible: false, trailLen: 0, markers: 0, key: null }
   };
   WORLD.guide = GUIDE;
 
-  /* 가는 금실 리본 텍스처 — x: 대시·가느다란 점선(1주기), y: 가운데만 밝은 얇은 선 */
-  function makeRibbonTexture() {
-    var Wd = 256, Ht = 32;
-    var cv = document.createElement('canvas'); cv.width = Wd; cv.height = Ht;
-    var c2 = cv.getContext('2d');
-    var img = c2.createImageData(Wd, Ht);
-    var data = img.data;
-    function band(x, a, b, f) {
-      if (x < a - f || x > b + f) return 0;
-      if (x < a) return (x - (a - f)) / f;
-      if (x > b) return ((b + f) - x) / f;
-      return 1;
-    }
-    function smooth(t) { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); }
-    for (var y = 0; y < Ht; y++) {
-      var v = (y + 0.5) / Ht - 0.5;
-      var lineV = Math.exp(-(v * v) / (2 * 0.115 * 0.115));      // 얇은 금실(중심선)
-      var haloV = Math.exp(-(v * v) / (2 * 0.27 * 0.27)) * 0.36;  // 아주 옅은 번짐
-      for (var x = 0; x < Wd; x++) {
-        var u = (x + 0.5) / Wd;
-        var prof = Math.max(
-          smooth(band(u, 0.03, 0.34, 0.035)),       // 긴 대시
-          smooth(band(u, 0.43, 0.47, 0.012)) * 0.9, // 짧은 점
-          smooth(band(u, 0.55, 0.86, 0.035)),       // 긴 대시
-          Math.exp(-Math.pow((u - 0.51) / 0.018, 2)) * 1.15 // 그 사이 작은 반짝임
-        );
-        var a = Math.min(1, prof * (lineV + haloV));
-        var i = (y * Wd + x) * 4;
-        data[i] = 255;
-        data[i + 1] = Math.round(166 + 52 * lineV);
-        data[i + 2] = Math.round(48 + 82 * lineV);
-        data[i + 3] = Math.round(a * 255);
-      }
-    }
-    c2.putImageData(img, 0, 0);
-    var t = new THREE.CanvasTexture(cv);
-    t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
-    t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter;
-    t.generateMipmaps = false;
-    t.needsUpdate = true;
-    return t;
+  var RIBBON_VS = [
+    'varying vec2 vUv;',
+    'void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
+  ].join('\n');
+  var RIBBON_FS = [
+    'precision mediump float;',
+    'uniform float uTime; uniform float uOpacity; uniform vec3 uColorA; uniform vec3 uColorB;',
+    'varying vec2 vUv;',
+    'void main(){',
+    '  float v = abs(vUv.y - 0.5) * 2.0;',
+    '  float glow = exp(-v * v * 6.5);',
+    '  float core = exp(-v * v * 34.0);',
+    '  float ends = smoothstep(0.0, 0.10, vUv.x) * (1.0 - smoothstep(0.90, 1.0, vUv.x));',
+    '  float flow = 0.60 + 0.40 * sin(vUv.x * 15.0 - uTime * 2.35);',
+    '  float pulse = 0.80 + 0.20 * sin(vUv.x * 4.6 - uTime * 1.15 + 1.3);',
+    '  vec3 col = mix(uColorB, uColorA, core);',
+    '  float a = (glow * 0.46 + core * 0.80) * ends * flow * pulse * uOpacity;',
+    '  gl_FragColor = vec4(col, a);',
+    '}'
+  ].join('\n');
+
+  function makeRibbonMaterial(kind) {
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 }, uOpacity: { value: kind === 'outer' ? 0.62 : 0.96 },
+        uColorA: { value: new THREE.Color(kind === 'outer' ? '#f4d488' : '#fff2c2') },
+        uColorB: { value: new THREE.Color(kind === 'outer' ? '#c9872e' : '#e8b85c') }
+      },
+      vertexShader: RIBBON_VS, fragmentShader: RIBBON_FS,
+      transparent: true, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+    });
   }
 
-  /* 작은 다이아몬드 반짝임 텍스처 — 또렷한 마름모 금빛 */
-  function makeSparkTexture() {
+  /* 미세 금빛 입자 텍스처 — 아주 작은 라디얼 글로우 */
+  function makeGuideParticleTexture() {
     var cv = document.createElement('canvas'); cv.width = cv.height = 32;
     var c2 = cv.getContext('2d');
-    c2.clearRect(0, 0, 32, 32);
-    c2.translate(16, 16);
-    c2.beginPath(); c2.moveTo(0, -13); c2.lineTo(10, 0); c2.lineTo(0, 13); c2.lineTo(-10, 0); c2.closePath();
-    c2.lineWidth = 2.4; c2.strokeStyle = 'rgba(70,36,8,0.9)'; c2.stroke();
-    var g = c2.createLinearGradient(0, -12, 0, 12);
-    g.addColorStop(0, '#ffe9a6'); g.addColorStop(0.45, '#f2b544'); g.addColorStop(1, '#b96f1c');
-    c2.fillStyle = g; c2.fill();
-    c2.beginPath(); c2.moveTo(0, -6); c2.lineTo(4, 0); c2.lineTo(0, 1.5); c2.lineTo(-4, 0); c2.closePath();
-    c2.fillStyle = 'rgba(255,246,214,0.95)'; c2.fill();
+    var g = c2.createRadialGradient(16, 16, 0.5, 16, 16, 15);
+    g.addColorStop(0, 'rgba(255,244,206,1)'); g.addColorStop(0.35, 'rgba(244,206,120,0.72)'); g.addColorStop(1, 'rgba(232,184,92,0)');
+    c2.fillStyle = g; c2.fillRect(0, 0, 32, 32);
     var t = new THREE.CanvasTexture(cv); t.needsUpdate = true; return t;
   }
 
@@ -1185,48 +1506,54 @@
     var t = new THREE.CanvasTexture(cv); t.needsUpdate = true; return t;
   }
 
+  function makeRibbonGeometry(maxSegs) {
+    var cols = GUIDE.ribbonCols, rows = maxSegs;
+    var mk = new THREE.BufferGeometry();
+    mk.setAttribute('position', new THREE.BufferAttribute(new Float32Array(rows * cols * 3), 3));
+    mk.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(rows * cols * 2), 2));
+    var idx = [];
+    for (var r = 0; r < rows - 1; r++) for (var c = 0; c < cols - 1; c++) {
+      var a = r * cols + c, b = a + 1, d = a + cols, e = d + 1;
+      idx.push(a, b, d, b, e, d);
+    }
+    mk.setIndex(idx); mk.setDrawRange(0, 0);
+    return mk;
+  }
+
   function ensureGuide() {
     if (GUIDE.built) return;
     GUIDE.built = true;
-    GUIDE.ribbonTex = makeRibbonTexture();
-    var sparkTex = makeSparkTexture();
-    GUIDE.tex = { bang: makeMarkTexture('!'), ask: makeMarkTexture('?'), spark: sparkTex };
+    var ptex = makeGuideParticleTexture();
+    GUIDE.tex = { bang: makeMarkTexture('!'), ask: makeMarkTexture('?'), particle: ptex };
     [['outdoor', WORLD.scene], ['indoor', INDOOR.scene]].forEach(function (pair) {
       var key = pair[0], scene = pair[1];
       if (!scene) return;
       var set = GUIDE[key];
-      /* ── 가는 금실 리본(삼각 스트립) ── */
-      var MAXS = GUIDE.ribbonMax;
-      var verts = MAXS * 2;
-      var pos = new Float32Array(verts * 3), uv = new Float32Array(verts * 2);
-      for (var i = 0; i < MAXS; i++) { uv[i * 4] = 0; uv[i * 4 + 1] = 0; uv[i * 4 + 2] = 0; uv[i * 4 + 3] = 1; }
-      var idx = [];
-      for (var s = 0; s < MAXS - 1; s++) {
-        var a = s * 2, b = a + 1, c = a + 2, d = a + 3;
-        idx.push(a, b, c, b, d, c);
+      ['outer', 'inner'].forEach(function (kind) {
+        var mat = makeRibbonMaterial(kind);
+        var mesh = new THREE.Mesh(makeRibbonGeometry(GUIDE.ribbonSegs), mat);
+        mesh.frustumCulled = false; mesh.visible = false; mesh.renderOrder = 5;
+        mesh.name = 'GoldenRibbon' + (kind === 'outer' ? 'Outer' : 'Inner') + '_' + key;
+        mesh.userData.kind = 'golden-ribbon-' + kind; mesh.userData.particle = false;
+        scene.add(mesh);
+        set[kind] = mesh; set[kind + 'Mat'] = mat;
+      });
+      /* 미세 금빛 입자 16개 */
+      var n = GUIDE.particleCount;
+      var ppos = new Float32Array(n * 3), pseed = new Float32Array(n * 3);
+      for (var i = 0; i < n; i++) {
+        pseed[i * 3] = i / n; pseed[i * 3 + 1] = Math.sin(i * 2.399 + 0.4); pseed[i * 3 + 2] = Math.cos(i * 2.399 + 0.4);
+        ppos[i * 3 + 1] = -50;
       }
-      var geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-      geo.setIndex(idx);
-      geo.setDrawRange(0, 0);
-      var rmat = new THREE.MeshBasicMaterial({ map: GUIDE.ribbonTex, color: 0xffffff, transparent: true, opacity: 0.92, depthWrite: false, side: THREE.DoubleSide, blending: THREE.NormalBlending });
-      var ribbon = new THREE.Mesh(geo, rmat);
-      ribbon.frustumCulled = false; ribbon.visible = false; ribbon.renderOrder = 5; ribbon.name = 'GoldenThreadRibbon_' + key;
-      scene.add(ribbon);
-      set.ribbon = ribbon; set.ribbonGeo = geo; set.ribbonPos = pos; set.ribbonUv = uv; set.ribbonMat = rmat;
-      /* ── 작은 다이아몬드 반짝임 ── */
-      var smax = GUIDE.sparksMax;
-      var spos = new Float32Array(smax * 3), scol = new Float32Array(smax * 3);
-      var sgeo = new THREE.BufferGeometry();
-      sgeo.setAttribute('position', new THREE.BufferAttribute(spos, 3));
-      sgeo.setAttribute('color', new THREE.BufferAttribute(scol, 3));
-      var smat = new THREE.PointsMaterial({ map: sparkTex, size: 17, sizeAttenuation: false, transparent: true, opacity: 0.98, depthWrite: false, blending: THREE.NormalBlending, vertexColors: true });
-      var sparks = new THREE.Points(sgeo, smat);
-      sparks.frustumCulled = false; sparks.visible = false; sparks.renderOrder = 6; sparks.name = 'GoldenThreadSparks_' + key;
-      scene.add(sparks);
-      set.sparks = sparks; set.sparkPos = spos; set.sparkCol = scol;
-      /* ── 머리 위 !/? 마커 ── */
+      var pgeo = new THREE.BufferGeometry();
+      pgeo.setAttribute('position', new THREE.BufferAttribute(ppos, 3));
+      var pmat = new THREE.PointsMaterial({ map: ptex, color: 0xffe6a8, size: 0.075, sizeAttenuation: true, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
+      var pts = new THREE.Points(pgeo, pmat);
+      pts.frustumCulled = false; pts.visible = false; pts.renderOrder = 6; pts.name = 'GoldenRibbonParticles_' + key;
+      pts.userData.kind = 'golden-ribbon-particle';
+      scene.add(pts);
+      set.particles = pts; set.pPos = ppos; set.pSeed = pseed;
+      /* 머리 위 !/? 마커 */
       for (var m = 0; m < GUIDE.markersMax; m++) {
         var mm = new THREE.SpriteMaterial({ map: GUIDE.tex.bang, transparent: true, depthWrite: false, opacity: 0.95 });
         var sp = new THREE.Sprite(mm);
@@ -1236,81 +1563,115 @@
     });
   }
 
+  /* 완만한 S자 공중 곡선(CatmullRomCurve3) — 시작은 플레이어 0.9m 앞, 끝은 목표 stop 전 */
+  function buildRibbonCurve(set, pts2d, px, pz, groundFn, indoor, stop) {
+    function gy(x, z) { return indoor ? 0 : groundFn(x, z); }
+    function hAt(t) { return GUIDE.floatMin + (GUIDE.floatMax - GUIDE.floatMin) * (0.5 + 0.5 * Math.sin(t * 5.2 + 0.6)); }
+    var first = pts2d[0] || [px, pz];
+    var dx = first[0] - px, dz = first[1] - pz, dl = Math.sqrt(dx * dx + dz * dz) || 1;
+    var list = pts2d.map(function (p) { return [p[0], p[1]]; });
+    /* 목표 직전 stop 만큼 잘라 리본 끝을 목표 앞에 세운다 */
+    if (list.length >= 1 && stop > 0) {
+      var L = list[list.length - 1], P = list.length >= 2 ? list[list.length - 2] : [px, pz];
+      var sx = L[0] - P[0], sz = L[1] - P[1], sl = Math.sqrt(sx * sx + sz * sz) || 1;
+      var cut = Math.min(stop, sl * 0.7);
+      list[list.length - 1] = [L[0] - sx / sl * cut, L[1] - sz / sl * cut];
+    }
+    var v = [new THREE.Vector3(px + dx / dl * 0.9, gy(px, pz) + hAt(0.05) + 0.05, pz + dz / dl * 0.9)];
+    var n = list.length;
+    for (var i = 0; i < n; i++) {
+      var t = (i + 1) / (n + 1);
+      v.push(new THREE.Vector3(list[i][0], gy(list[i][0], list[i][1]) + hAt(t), list[i][1]));
+    }
+    var uniq = [v[0]];
+    for (var k = 1; k < v.length; k++) {
+      if (uniq[uniq.length - 1].distanceTo(v[k]) > 0.32) uniq.push(v[k]);
+    }
+    if (uniq.length < 2) return null;
+    return new THREE.CatmullRomCurve3(uniq, false, 'catmullrom', 0.5);
+  }
+
+  /* 2겹 리본 정점 갱신 — uv: x=길이(t), y=폭(0..1). 외곽 0.34m · 안쪽 0.13m */
+  function rebuildRibbon(set, curve, indoor) {
+    var SEG = GUIDE.ribbonSegs, cols = GUIDE.ribbonCols;
+    var p = curve.getSpacedPoints(SEG);
+    var rows = Math.min(SEG + 1, p.length);
+    var up = new THREE.Vector3(0, 1, 0), tan = new THREE.Vector3(), side = new THREE.Vector3();
+    ['outer', 'inner'].forEach(function (kind) {
+      var mesh = set[kind]; if (!mesh) return;
+      var halfW = (kind === 'outer' ? GUIDE.outerWidth : GUIDE.innerWidth) * 0.5;
+      var pa = mesh.geometry.attributes.position, ua = mesh.geometry.attributes.uv;
+      for (var r = 0; r < rows; r++) {
+        var a = p[Math.max(0, r - 1)], b = p[Math.min(rows - 1, r + 1)];
+        tan.subVectors(b, a); if (tan.lengthSq() < 1e-8) tan.set(0, 0, 1); tan.normalize();
+        side.crossVectors(tan, up); if (side.lengthSq() < 1e-8) side.set(1, 0, 0); side.normalize();
+        var t = rows > 1 ? r / (rows - 1) : 0;
+        for (var c = 0; c < cols; c++) {
+          var cv = cols > 1 ? c / (cols - 1) : 0.5;
+          var w = (cv - 0.5) * 2;
+          var i = r * cols + c;
+          pa.setXYZ(i, p[r].x + side.x * w * halfW, p[r].y + side.y * w * halfW, p[r].z + side.z * w * halfW);
+          ua.setXY(i, t, cv);
+        }
+      }
+      pa.needsUpdate = true; ua.needsUpdate = true;
+      mesh.geometry.setDrawRange(0, (rows - 1) * (cols - 1) * 6);
+      mesh.geometry.computeBoundingSphere();
+    });
+    return rows;
+  }
+
   WORLD.updateQuestGuide = function (o) {
     ensureGuide();
     o = o || {};
     var indoor = o.mode === 'indoor';
     var active = indoor ? GUIDE.indoor : GUIDE.outdoor;
     var inactive = indoor ? GUIDE.outdoor : GUIDE.indoor;
-    if (inactive.ribbon) inactive.ribbon.visible = false;
-    if (inactive.sparks) inactive.sparks.visible = false;
+    [inactive.outer, inactive.inner, inactive.particles].forEach(function (m) { if (m) m.visible = false; });
     for (var q = 0; q < inactive.sprites.length; q++) inactive.sprites[q].visible = false;
+
     var t = o.t || 0, px = o.px || 0, pz = o.pz || 0;
     var groundFn = o.groundFn || worldHeight;
-    var vis = false, len = 0;
+    var vis = false, len = 0, segs = 0;
     var trail = o.trail;
-    if (trail && trail.pts && trail.pts.length && active.ribbon) {
-      var xs = [px], zs = [pz];
-      for (var i = 0; i < trail.pts.length; i++) { xs.push(trail.pts[i][0]); zs.push(trail.pts[i][1]); }
-      var cum = [0], total = 0;
-      for (var i2 = 1; i2 < xs.length; i2++) {
-        total += Math.sqrt((xs[i2] - xs[i2 - 1]) * (xs[i2] - xs[i2 - 1]) + (zs[i2] - zs[i2 - 1]) * (zs[i2] - zs[i2 - 1]));
-        cum.push(total);
+    if (trail && trail.pts && trail.pts.length && active.outer) {
+      var lx = px, lz = pz; len = 0;
+      for (var i = 0; i < trail.pts.length; i++) {
+        len += Math.sqrt(Math.pow(trail.pts[i][0] - lx, 2) + Math.pow(trail.pts[i][1] - lz, 2));
+        lx = trail.pts[i][0]; lz = trail.pts[i][1];
       }
-      len = total;
-      var stop = trail.stop != null ? trail.stop : 0.85, start = 0.5, end = total - stop;
-      if (end - start >= 0.9) {
+      var stop = trail.stop != null ? trail.stop : 0.85;
+      var sig = (o.key || '') + '|' + px.toFixed(2) + ',' + pz.toFixed(2) + '|' + (o.mode || '') + '|' +
+        trail.pts.map(function (p) { return p[0].toFixed(2) + ':' + p[1].toFixed(2); }).join(';') + '|' + stop;
+      if (sig !== active.sig) {
+        var curve = buildRibbonCurve(active, trail.pts, px, pz, groundFn, indoor, stop);
+        if (curve) { segs = rebuildRibbon(active, curve, indoor); active.curve = curve; active.sig = sig; }
+        else { active.curve = null; active.sig = sig; }
+      } else if (active.curve) segs = GUIDE.ribbonSegs;
+      if (active.curve) {
         vis = true;
-        function sample(s) {
-          var seg = 1;
-          while (seg < cum.length - 1 && cum[seg] < s) seg++;
-          var sl = (cum[seg] - cum[seg - 1]) || 1e-6, k = (s - cum[seg - 1]) / sl;
-          return [xs[seg - 1] + (xs[seg] - xs[seg - 1]) * k, zs[seg - 1] + (zs[seg] - zs[seg - 1]) * k];
+        if (active.outerMat) active.outerMat.uniforms.uTime.value = t;
+        if (active.innerMat) active.innerMat.uniforms.uTime.value = t;
+        active.outer.visible = true; active.inner.visible = true;
+        /* 아주 작은 금빛 미세 입자 16개 — 곡선 주변을 따라 천천히 흩날린다 */
+        var cu = active.curve, n = GUIDE.particleCount, pp = active.pPos, sd = active.pSeed;
+        var pv = new THREE.Vector3();
+        for (var k = 0; k < n; k++) {
+          var u = ((t * 0.045) + sd[k * 3]) % 1;
+          if (u < 0) u += 1;
+          cu.getPointAt(u, pv);
+          var ang = t * (0.8 + 0.35 * Math.sin(k * 1.7)) + k * 2.4;
+          var rad = 0.10 + 0.12 * (0.5 + 0.5 * Math.sin(t * 1.7 + k * 1.1));
+          pp[k * 3] = pv.x + Math.cos(ang) * rad;
+          pp[k * 3 + 1] = pv.y + Math.sin(t * 1.9 + k * 0.9) * 0.10 + 0.04;
+          pp[k * 3 + 2] = pv.z + Math.sin(ang) * rad;
         }
-        function surfY(x, z) { return indoor ? 0.05 : groundFn(x, z) + 0.06; }
-        /* ── 가는 금실 리본 ── */
-        var useLen = end - start;
-        var nSeg = Math.max(2, Math.min(GUIDE.ribbonMax, Math.ceil(useLen / GUIDE.ribbonStep) + 1));
-        var rpos = active.ribbonPos, ruv = active.ribbonUv, half = GUIDE.ribbonWidth * 0.5;
-        for (var j = 0; j < nSeg; j++) {
-          var s = start + (j / (nSeg - 1)) * useLen;
-          var p = sample(s), p2 = sample(Math.min(end, s + 0.12)), p0 = sample(Math.max(start, s - 0.12));
-          var tx = p2[0] - p0[0], tz = p2[1] - p0[1], tl = Math.sqrt(tx * tx + tz * tz) || 1e-6;
-          var nx = -tz / tl, nz = tx / tl;   // 진행 방향의 수직(리본 폭)
-          var y = surfY(p[0], p[1]);
-          var v0 = j * 2, v1 = v0 + 1;
-          rpos[v0 * 3] = p[0] + nx * half; rpos[v0 * 3 + 1] = y; rpos[v0 * 3 + 2] = p[1] + nz * half;
-          rpos[v1 * 3] = p[0] - nx * half; rpos[v1 * 3 + 1] = y; rpos[v1 * 3 + 2] = p[1] - nz * half;
-          ruv[v0 * 2] = s / 1.05; ruv[v0 * 2 + 1] = 0;
-          ruv[v1 * 2] = s / 1.05; ruv[v1 * 2 + 1] = 1;
-        }
-        active.ribbonGeo.setDrawRange(0, (nSeg - 1) * 6);
-        active.ribbonGeo.attributes.position.needsUpdate = true;
-        active.ribbonGeo.attributes.uv.needsUpdate = true;
-        active.ribbonGeo.computeBoundingSphere();
-        /* 금실이 목표 쪽으로 잔잔히 흐르고 숨 쉬듯 밝아진다 */
-        if (GUIDE.ribbonTex) GUIDE.ribbonTex.offset.x = -t * 0.42;
-        active.ribbonMat.opacity = 0.72 + 0.22 * (0.5 + 0.5 * Math.sin(t * 2.4));
-        active.ribbon.visible = true;
-        /* ── 1.3m 간격 다이아몬드 반짝임 ── */
-        var nSp = Math.max(1, Math.min(GUIDE.sparksMax, Math.floor(useLen / GUIDE.sparkGap)));
-        var spPos = active.sparkPos, spCol = active.sparkCol;
-        for (var k2 = 0; k2 < GUIDE.sparksMax; k2++) {
-          if (k2 >= nSp) { spCol[k2 * 3] = 0; spCol[k2 * 3 + 1] = 0; spCol[k2 * 3 + 2] = 0; spPos[k2 * 3 + 1] = -50; continue; }
-          var ss = start + (k2 + 0.5) * (useLen / nSp);
-          var sp = sample(ss);
-          spPos[k2 * 3] = sp[0]; spPos[k2 * 3 + 1] = surfY(sp[0], sp[1]) + 0.012; spPos[k2 * 3 + 2] = sp[1];
-          var tw = 0.68 + 0.32 * Math.pow(0.5 + 0.5 * Math.sin(t * 3.6 - k2 * 1.15), 1.6);
-          var edgeFade = (k2 === 0 || k2 === nSp - 1) ? 0.75 : 1;
-          spCol[k2 * 3] = 1.0 * tw * edgeFade; spCol[k2 * 3 + 1] = 0.92 * tw * edgeFade; spCol[k2 * 3 + 2] = 0.62 * tw * edgeFade;
-        }
-        active.sparks.geometry.attributes.position.needsUpdate = true;
-        active.sparks.geometry.attributes.color.needsUpdate = true;
-        active.sparks.visible = true;
+        active.particles.geometry.attributes.position.needsUpdate = true;
+        active.particles.material.opacity = 0.72 + 0.22 * Math.sin(t * 2.2);
+        active.particles.visible = true;
       }
     }
-    if (active.ribbon && !vis) active.ribbon.visible = false;
-    if (active.sparks && !vis) active.sparks.visible = false;
+    if (!vis) { active.outer.visible = false; active.inner.visible = false; active.particles.visible = false; }
     /* 머리 위 ! / ? 마커 */
     var mk = o.markers || [], shown = 0;
     for (var m = 0; m < active.sprites.length; m++) {
@@ -1325,7 +1686,11 @@
       spr.material.opacity = 0.86 + 0.14 * Math.sin(t * 2.8 + m);
       spr.visible = true; shown++;
     }
-    GUIDE.debug = { mode: o.mode || null, trailVisible: vis, trailLen: Math.round(len * 10) / 10, markers: shown, key: o.key || null, ribbonSegs: vis ? Math.max(2, Math.min(GUIDE.ribbonMax, Math.ceil((len - (trail && trail.stop != null ? trail.stop : 0.85) - 0.5) / GUIDE.ribbonStep) + 1)) : 0 };
+    GUIDE.debug = {
+      mode: o.mode || null, trailVisible: vis, trailLen: Math.round(len * 10) / 10, markers: shown, key: o.key || null,
+      ribbonSegs: vis ? segs : 0, ribbonType: 'catmull-glsl-2layer', ribbonLayers: vis ? 2 : 0,
+      particles: vis ? GUIDE.particleCount : 0, floatBand: [GUIDE.floatMin, GUIDE.floatMax], dots: 0
+    };
   };
 
 
@@ -1356,6 +1721,7 @@
         c.updateProjectionMatrix();
       });
       resizeCabin();
+      resizeChief();
     }
     window.addEventListener('resize', resize);
     resize();
@@ -1363,6 +1729,7 @@
     if (onProgress) onProgress(1);
     /* 다크엔진 3D 오두막 실내(실내 시작 모드)를 먼저 띄우고, 3D 고향 마을은 부트 완료 뒤 비동기로 조립 */
     setTimeout(function () { WORLD.initCabin3D(); }, 0);
+    setTimeout(function () { WORLD.initChief3D(); }, 40);
     setTimeout(function () { WORLD.initVillage3D(); }, 80);
     return WORLD;
   };
