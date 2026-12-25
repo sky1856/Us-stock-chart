@@ -26,7 +26,9 @@ const {
   // 2026-12-26 확장 — 안전지대 · 농장/시냇물/생활 소품/조각 간판 기준표 · 확장 시점
   PALISADE, VILLAGE_SAFE_ZONE, SAFE_ZONE_GATE_DEPTH, isInVillageSafeZone, BUILDING_FOOTPRINTS, isValidMonsterSpawn,
   FARM, BROOK, VILLAGE_LIFE, WOODEN_SIGNS, sampleSignLabel, SIGN_LABEL_RADIUS, SIGN_LABEL_FONT,
-  VIEW_PRESETS, ALL_VIEW_PRESETS, VIEW_PRESET_IDS
+  VIEW_PRESETS, ALL_VIEW_PRESETS, VIEW_PRESET_IDS,
+  // 2026-12-26 밤 — 목책 울타리 실제 충돌 · 시야 반투명 오클루더
+  PALISADE_WALL, resolvePalisadeMove, palisadeGateAt, isAtPalisadeWall, OCCLUDER_GROUPS, OCCLUSION_FADE_OPACITY
 } = H3D;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -420,6 +422,136 @@ section('Q. 절차 하프팀버 유지 · 엔진 안전');
   check('getStats 확장 지표 — wheat 2400 · windmill/waterwheel true · woodenSigns 4 · safeZoneGates 4 · laundryCloths 22', XS.wheat === 2400 && XS.windmill === true && XS.waterwheel === true && XS.woodenSigns === 4 && XS.safeZoneGates === 4 && XS.laundryCloths === 22 && !!XS.hill && XS.hill.northPines >= 60);
   X.dispose();
   check('dispose — 확장 자원 포함 _live 전부 해제 · update no-op', XCTX._live.length === 0 && XCTX.disposed === true);
+}
+
+/* ═══════════ R. 목책 울타리 실제 충돌 — 문 4곳만 통과 · 벽 4면 차단 · 슬라이드 ═══════════ */
+section('R. 목책 울타리 충돌 — 문 4곳 통과 · 벽면 차단');
+{
+  check('PALISADE_WALL 기준표 동결 — 두께 0.36 · 플레이어 반경 0.38 · 문 통로 2.6m', Object.isFrozen(PALISADE_WALL) && PALISADE_WALL.thickness === 0.36 && PALISADE_WALL.playerRadius === 0.38 && PALISADE_WALL.gateDepth === 2.6 && PALISADE_WALL.gateDepth === SAFE_ZONE_GATE_DEPTH);
+  check('resolvePalisadeMove · palisadeGateAt · isAtPalisadeWall export', typeof resolvePalisadeMove === 'function' && typeof palisadeGateAt === 'function' && typeof isAtPalisadeWall === 'function');
+  /* 문 4곳 — 안쪽(문 중심 - 2.5m)에서 바깥(문 중심 + 3.4m)까지 0.15m 씩 걸어 통과 */
+  let gatePass = 0; const gateDetail = [];
+  for (const g of VILLAGE_SAFE_ZONE.gates) {
+    let x = g.x - g.dirX * 2.5, z = g.z - g.dirZ * 2.5;
+    const tx = g.x + g.dirX * 3.4, tz = g.z + g.dirZ * 3.4;
+    let blockedSteps = 0, n = 0;
+    while (Math.hypot(tx - x, tz - z) > 0.02 && n < 300) {
+      const d = Math.hypot(tx - x, tz - z), st = Math.min(0.15, d);
+      const r = resolvePalisadeMove(x, z, x + (tx - x) / d * st, z + (tz - z) / d * st, 0.38);
+      if (r.blocked) blockedSteps++;
+      x = r.x; z = r.z; n++;
+    }
+    gateDetail.push([g.id, +Math.hypot(x - tx, z - tz).toFixed(2), blockedSteps]);
+    if (Math.hypot(x - tx, z - tz) < 0.05 && !isInVillageSafeZone(x, z) && blockedSteps === 0) gatePass++;
+  }
+  check('문 4곳(east · cabin · north · south) 모두 통과 — 0.15m 보폭으로 막힘 0 · 바깥 도달', gatePass === 4, gateDetail);
+  /* 벽 4면 — 문에서 벗어난 16방위에서 바깥으로 40스텝(6m) 밀어도 타원 밖으로 못 나간다 */
+  let wallSides = 0, wallBlocked = 0; const wallDetail = [];
+  for (let i = 0; i < 16; i++) {
+    const phi = i * Math.PI / 8, R = VILLAGE_SAFE_ZONE.radiusAt(phi);
+    const x0 = Math.cos(phi) * (R - 1.5), z0 = VILLAGE_SAFE_ZONE.cz + Math.sin(phi) * (R - 1.5);
+    if (palisadeGateAt(x0, z0, 1.5)) continue;
+    wallSides++;
+    let x = x0, z = z0, escaped = false, blocked = 0;
+    for (let s = 0; s < 40; s++) {
+      const r = resolvePalisadeMove(x, z, x + Math.cos(phi) * 0.15, z + Math.sin(phi) * 0.15, 0.38);
+      if (r.blocked) blocked++;
+      x = r.x; z = r.z;
+      const d = Math.hypot(x, z - VILLAGE_SAFE_ZONE.cz), RR = VILLAGE_SAFE_ZONE.radiusAt(Math.atan2(z - VILLAGE_SAFE_ZONE.cz, x));
+      if (d > RR || !isInVillageSafeZone(x, z)) { escaped = true; break; }
+    }
+    if (!escaped && blocked > 20) wallBlocked++;
+    wallDetail.push([Math.round(phi * 180 / Math.PI), escaped, blocked]);
+  }
+  check('벽 4면(16방위, 문 제외) 전부 차단 — 안쪽에서 바깥으로 못 빠져나온다', wallSides >= 12 && wallBlocked === wallSides, wallDetail);
+  /* 바깥에서 안쪽으로도 못 들어온다 */
+  let outTested = 0, outBlocked = 0;
+  for (let i = 0; i < 16; i++) {
+    const phi = i * Math.PI / 8, R = VILLAGE_SAFE_ZONE.radiusAt(phi);
+    const x0 = Math.cos(phi) * (R + 3.0), z0 = VILLAGE_SAFE_ZONE.cz + Math.sin(phi) * (R + 3.0);
+    if (palisadeGateAt(x0, z0, 0)) continue;
+    outTested++;
+    let x = x0, z = z0, entered = false;
+    for (let s = 0; s < 40; s++) {
+      const r = resolvePalisadeMove(x, z, x - Math.cos(phi) * 0.15, z - Math.sin(phi) * 0.15, 0.38);
+      x = r.x; z = r.z;
+      if (isInVillageSafeZone(x, z)) { entered = true; break; }
+    }
+    if (!entered) outBlocked++;
+  }
+  check('바깥에서 안쪽으로도 벽 차단 — 문 아닌 16방위 전부 못 들어온다', outTested >= 12 && outBlocked === outTested, [outTested, outBlocked]);
+  /* 부드러운 슬라이드 — 벽면에 비스듬히 밀면 반경은 막히고 접선 진행은 유지 */
+  {
+    const phi = Math.PI, R = VILLAGE_SAFE_ZONE.radiusAt(phi); // 서쪽 벽(문에서 36° 이상 떨어진 곳)
+    let x = Math.cos(phi) * (R - 1.2), z = VILLAGE_SAFE_ZONE.cz + Math.sin(phi) * (R - 1.2);
+    const tx = -Math.sin(phi) * 0.15, tz = Math.cos(phi) * 0.15; // 접선 방향
+    const startPhi = Math.atan2(z - VILLAGE_SAFE_ZONE.cz, x);
+    let rFirst = null;
+    for (let s = 0; s < 30; s++) {
+      const nx = x + Math.cos(phi) * 0.10 + tx * 0.6, nz = z + Math.sin(phi) * 0.10 + tz * 0.6;
+      const r = resolvePalisadeMove(x, z, nx, nz, 0.38);
+      if (r.blocked && r.slide) rFirst = r;
+      x = r.x; z = r.z;
+    }
+    const endPhi = Math.atan2(z - VILLAGE_SAFE_ZONE.cz, x);
+    const tProg = Math.abs(Math.atan2(Math.sin(endPhi - startPhi), Math.cos(endPhi - startPhi)));
+    const dEnd = Math.hypot(x, z - VILLAGE_SAFE_ZONE.cz), REnd = VILLAGE_SAFE_ZONE.radiusAt(endPhi);
+    check('벽면 슬라이드 — 비스듬히 밀면 반경은 R(φ)-r 에 붙어 막히고 접선으로 0.1rad+ 미끄러진다', !!rFirst && dEnd <= REnd - 0.37 && dEnd > REnd - 0.45 && tProg > 0.1, { tProg: +tProg.toFixed(3), dEnd: +dEnd.toFixed(2), REnd: +REnd.toFixed(2) });
+  }
+  /* 문 기둥 — 문 통로 가장자리(|v| = halfW - 0.1)로 걸으면 안쪽으로 클램프 */
+  {
+    const g = VILLAGE_SAFE_ZONE.gates.find((q) => q.id === 'east');
+    const v0 = g.halfW - 0.1, u0 = 0.4;
+    const px = g.x + u0 * g.dirX - v0 * g.dirZ, pz = g.z + u0 * g.dirZ + v0 * g.dirX;
+    const nx = px + g.dirX * 0.1, nz = pz + g.dirZ * 0.1;
+    const r = resolvePalisadeMove(px, pz, nx, nz, 0.38);
+    const vAfter = -(r.x - g.x) * g.dirZ + (r.z - g.z) * g.dirX;
+    check('문 기둥 클램프 — 통로 폭 끝(|v| > halfW-r)은 halfW-r 로 밀려 문틀 통과 차단', r.blocked && r.slide && Math.abs(vAfter) <= g.halfW - 0.38 + 1e-6, { vAfter: +vAfter.toFixed(3), lim: +(g.halfW - 0.38).toFixed(3) });
+  }
+  check('isAtPalisadeWall — 벽 대역 true · 문 통로 false · 광장 false', (() => { const phi = Math.PI / 2, R = VILLAGE_SAFE_ZONE.radiusAt(phi); const wx = Math.cos(phi) * R, wz = VILLAGE_SAFE_ZONE.cz + Math.sin(phi) * R; const g = VILLAGE_SAFE_ZONE.gates[0]; return isAtPalisadeWall(wx, wz) === true && isAtPalisadeWall(g.x, g.z) === false && isAtPalisadeWall(0, 0.5) === false; })());
+  check('비유한 좌표는 그대로 통과(크래시 0)', (() => { const r = resolvePalisadeMove(NaN, 0, 1, 2, 0.38); return r.x === 1 && r.z === 2 && r.blocked === false; })());
+  check('오두막 문밖 스폰(-19.3,16) → 마을 길(경로 폴리라인)을 따라 걸으면 문을 통해 광장까지 도달', (() => {
+    const pts = [[-19.3, 16], [-19.0, 14.9], [-16.6, 12.3], [-14.0, 9.2], [-11.2, 6.3], [-8.8, 3.9], [-7.3, 1.9]];
+    let x = pts[0][0], z = pts[0][1];
+    for (let i = 1; i < pts.length; i++) {
+      let n = 0;
+      while (Math.hypot(pts[i][0] - x, pts[i][1] - z) > 0.06 && n < 250) {
+        const d = Math.hypot(pts[i][0] - x, pts[i][1] - z), st = Math.min(0.12, d);
+        const r = resolvePalisadeMove(x, z, x + (pts[i][0] - x) / d * st, z + (pts[i][1] - z) / d * st, 0.38);
+        x = r.x; z = r.z; n++;
+      }
+      if (Math.hypot(pts[i][0] - x, pts[i][1] - z) > 0.1) return false;
+    }
+    return isInVillageSafeZone(x, z) === true;
+  })());
+}
+
+/* ═══════════ S. 시야 반투명 오클루더 — 가리는 건물·지붕 페이드 · 벗어나면 복귀 ═══════════ */
+section('S. 시야 반투명 오클루더 — 건물·지붕 updateOcclusionFade');
+{
+  /* Q 섹션에서 X 를 dispose 했으므로 새 인스턴스로 검증 */
+  const XO = createHometown3D({ container: null });
+  const XOX = XO.context;
+  const OCS = XO.getOcclusionState();
+  check('OCCLUDER_GROUPS 9곳 동결 — inn·shop·chief·cottage·cabin·smithy·stall·windmill·watermill', Object.isFrozen(OCCLUDER_GROUPS) && OCCLUDER_GROUPS.length === 9 && OCCLUDER_GROUPS.map((o) => o.id).join(',') === 'inn,shop,chief,cottage,cabin,smithy,stall,windmill,watermill');
+  check('getOcclusionState — 오클루더 9개 등록 · opacity 0.22 · updateOcclusionFade/getOcclusionState 공개', OCS.occluderCount === 9 && OCS.opacity === 0.22 && OCCLUSION_FADE_OPACITY === 0.22 && typeof XO.updateOcclusionFade === 'function' && typeof XO.getOcclusionState === 'function');
+  check('건물 재질은 오클루더별 클론 — 공유 재질(M.shingle 등) opacity/transparent 오염 0', XOX.M.shingle.opacity === 1 && XOX.M.shingle.transparent === false && XOX.M.plaster.opacity === 1 && XOX.occluders.every((oc) => oc.mats.every((m) => Object.values(XOX.M).indexOf(m) < 0)));
+  /* 카메라(남) → 주인공(여관 북쪽) 사이를 여관이 가림 */
+  const camP = new THREE.Vector3(-8.6, 9.0, -3.0), plP = new THREE.Vector3(-8.6, 1.1, -14.6);
+  let r = null;
+  for (let i = 0; i < 12; i++) r = XO.updateOcclusionFade(camP, plP);
+  const stBlocked = XO.getOcclusionState();
+  check('여관이 가릴 때 — occluded=[inn] · fade < 0.35 (opacity 0.22 목표) · 나머지 건물 fade >= 0.99', r.occluded.indexOf('inn') >= 0 && stBlocked.fades.inn < 0.35 && stBlocked.fades.inn > 0.15 && stBlocked.fades.shop >= 0.99, stBlocked.fades);
+  const innOcc = XOX.occluders.find((o) => o.id === 'inn');
+  check('여관 재질 opacity 0.22 부근 · transparent=true · depthWrite=false (fade<0.85)', innOcc.mats.every((m) => m.opacity < 0.35 && m.transparent === true && m.depthWrite === false) && innOcc.mats.length >= 5, { mats: innOcc.mats.length, op: innOcc.mats[0].opacity });
+  /* 밖으로 나오면 원래대로 */
+  camP.set(0, 9.0, 12.0); plP.set(0, 1.1, 3.0);
+  for (let i = 0; i < 24; i++) r = XO.updateOcclusionFade(camP, plP);
+  const stBack = XO.getOcclusionState();
+  check('가림이 벗어나면 자동 복귀 — occluded=[] · 여관 fade >= 0.99 · opacity 1 · transparent=false · depthWrite=true', r.occluded.length === 0 && stBack.fades.inn >= 0.99 && innOcc.fade >= 0.99 && innOcc.mats.every((m) => m.opacity >= 0.99 && m.transparent === false && m.depthWrite === true), { fades: stBack.fades, op: innOcc.mats[0].opacity });
+  check('비유한 좌표 — 전부 복귀 처리(크래시 0)', (() => { const rr = XO.updateOcclusionFade({ x: NaN, y: 0, z: 0 }, plP); return rr.count === 0 && Object.values(rr.fades).every((v) => v >= 0.99); })());
+  check('getStats().occluders === 9 (등록 지표)', XO.getStats().occluders === 9);
+  XO.dispose();
 }
 
 function distToBrookJS(x, z) {
