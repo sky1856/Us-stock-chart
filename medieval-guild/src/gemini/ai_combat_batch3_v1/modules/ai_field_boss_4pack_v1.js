@@ -77,11 +77,26 @@ function deepFreeze(value) {
   return value;
 }
 
-export function getFieldBossSpec(bossId) {
-  if (typeof bossId !== 'string' || !Object.prototype.hasOwnProperty.call(FIELD_BOSS_SPECS, bossId)) {
-    return null;
+// #755 drop-table canonical id is red_pickaxe_giant; this module's internal
+// canonical id is rusty_pickaxe_giant. The alias adapter bridges the two:
+// create/step accept the #755 id and normalize state.bossId to rusty_*.
+export const FIELD_BOSS_ID_ALIASES = Object.freeze({
+  red_pickaxe_giant: 'rusty_pickaxe_giant',
+});
+
+export function resolveFieldBossId(bossId) {
+  if (typeof bossId !== 'string') return null;
+  if (Object.prototype.hasOwnProperty.call(FIELD_BOSS_SPECS, bossId)) return bossId;
+  if (Object.prototype.hasOwnProperty.call(FIELD_BOSS_ID_ALIASES, bossId)) {
+    return FIELD_BOSS_ID_ALIASES[bossId];
   }
-  return FIELD_BOSS_SPECS[bossId];
+  return null;
+}
+
+export function getFieldBossSpec(bossId) {
+  const canonicalId = resolveFieldBossId(bossId);
+  if (!canonicalId) return null;
+  return FIELD_BOSS_SPECS[canonicalId];
 }
 
 export function createFieldBossState(bossId, seed = 4101) {
@@ -94,6 +109,9 @@ export function createFieldBossState(bossId, seed = 4101) {
     ok: true,
     moduleId: MODULE_ID,
     version: VERSION,
+    requestedBossId: bossId,
+    canonicalBossId: spec.bossId,
+    aliasApplied: bossId !== spec.bossId,
     state: {
       bossId: spec.bossId,
       nameKo: spec.nameKo,
@@ -117,6 +135,7 @@ function snapshotFieldState(state) {
   for (const k of keys) { const r = readOwnValue(state, k); if (!r.ok || !r.exists) return null; out[k] = r.value; }
   const spec = getFieldBossSpec(out.bossId);
   if (!spec || out.nameKo !== spec.nameKo || out.archetype !== spec.archetype || out.maxHp !== spec.maxHp) return null;
+  out.bossId = spec.bossId; // normalize #755 alias red_* -> canonical rusty_*
   if (typeof out.hp !== 'number' || !Number.isFinite(out.hp) || out.hp < 0 || out.hp > spec.maxHp) return null;
   if (typeof out.enraged !== 'boolean' || typeof out.signatureReady !== 'boolean') return null;
   if (!['Idle','Chase','Telegraph','Attack','Recover','Dead'].includes(out.fsm)) return null;
@@ -237,4 +256,9 @@ export function stepFieldBoss(state, input) {
   });
 }
 
-export const CANONICAL = deepFreeze({ fieldBossIds: FIELD_BOSS_IDS, dropTableRef: '#755' });
+export const CANONICAL = deepFreeze({
+  fieldBossIds: FIELD_BOSS_IDS,
+  dropTableRef: '#755',
+  dropTableBossId: 'red_pickaxe_giant',
+  fieldBossIdAliases: FIELD_BOSS_ID_ALIASES,
+});
