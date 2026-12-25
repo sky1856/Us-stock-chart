@@ -76,3 +76,11 @@ node medieval-guild/src/gemini/ai_combat_batch4_v1/qa/test_ai_night_herald_event
    - **관찰 — 단계 사이 무기 교체 허용**: `usedWeaponId`는 매 호출 덮어쓰이므로 greatbow → greatstaff → greatsword 진행이 통과한다(같은 직업 유품 1종을 고정하려면 호스트 가드 필요).
    - **관찰 — `state` 카운터 신뢰**: `{...state, purifyHits: 2}` 같은 손상/조작 state로 1회 호출에 완료된다(실측). #766 DOT 지적(서브/필드 보스 state 검증)과 같은 종류로, 배선 전 `state` own-descriptor/단계 정합성 검증 추가 검토. `weaponLevel`은 상한 없음(999 통과). 완료된 state는 어떤 입력에도 `ALREADY_COMPLETED`를 우선 반환.
 6. **공통** — 5모듈 모두 `{ok, moduleId, version, events?, state?}` 반환·`deepFreeze` 출력, `step*`은 `res.state`로 상태 교체 전제. **입력 객체**는 `readOwnValue`(own descriptor)로 getter/Proxy fail-closed + 상속 속성 무시, 비불리언/비정수는 엄격 거부. **`state` 객체**는 모듈이 만든 동결 state 전제로 필드를 직접 읽는다(외부 조작 state 검증 없음 — 배선 시 신뢰 경계 주의). `MODULE_ID`는 파일 stem과 동일, `VERSION '1.0.0'`.
+
+## DOT 8068442677 수정 인계 반영 (v1.1.0, MUSE)
+- 밤의 전령: 밤별 3조각 정책 확정(새 밤/새벽 stage 리셋, 완료 밤 재완료 금지), fragmentUid+sessionId+receiptId 필수·중복 거부, 해질녘 기준 nightId 검증, state descriptor snapshot, 원장 가득 차면 삭제 없이 fail-closed(호스트 체크포인트 필요).
+- 대장간: isHeirloom===false 엄격+itemUid/ownerId, unique/heirloom 차단, gold safe-integer, 유품 레벨/재료 canonical 검증, 결과 plan verified/applied=false(호스트 원장 차감).
+- 엔딩 정화: hits=receipt 원장 정합, receipt/session/weapon/owner 바인딩·중복 거부·무기 교체 금지, 완료 이벤트 1회. 구 state 마이그레이션 필요.
+- 여관: restReceipt 없으면 previewOnly/settlementEligible=false, 있으면 구조 검증 후에도 applied=false.
+- 공성: WALL_BREACHED 1회·돌파 후 발사 거부, shotReceiptId 중복 거부, state snapshot.
+- QA: node --test qa/*.mjs 45/45. 본편 배선·실기기·호스트 원장 연결 미검증, verified/applied=false 유지.
