@@ -29,6 +29,16 @@
 //   글씨 간판만 DOM canvas 사용(헤드리스에서는 생략).
 // · 헤드리스(Node)에서는 컨테이너가 없으면 WebGL 렌더러 없이 씬 그래프·지형·배치·개수 계약만 만들고
 //   qa/test_act1_hometown_darkengine.js 로 검증한다.
+//
+// · 2026-12-26 확장 — 박지훈 님 최고 승인("마을 바로작업" · "저걸 기준으로", 기준 시안 downloads/act1-village-expanded-concept.png):
+//     ① 서쪽 농장·목가 — 황금 밀밭 2400포기(정점 바람 물결) · 목조 풍차(4날개 천 돛 회전) · 허수아비 · 건초 더미 · 낮은 돌담 · 손수레
+//     ② 남쪽 시냇물 — 흐르는 맑은 물 셰이더(UV/노멀 스크롤) · 아치형 나무 다리 · 회전하는 물레방아 방앗간
+//     ③ 북쪽 구릉 소나무 60그루 이상(실측 98) + 덤불 + 이끼 낀 바위 — 민둥산 0%
+//     ④ 중세 조각 나무 간판 4종(여관 멧돼지+맥주잔 · 대장간 망치+모루 · 잡화점 돈주머니+등불 · 촌장집 등불+두루마리)
+//        + 빨랫줄(바람 흔들림) · 나무 게시판 · 오크통/장작/돌 벤치 · 5m 근접 1줄 라벨(Noto Serif KR) API
+//     ⑤ 민가는 "다크엔진이 낫네" 확정에 따라 HF .glb 교체 없이 절차 하프팀버 유지(골든아워 조명 통일)
+//     ⑥ VILLAGE_SAFE_ZONE(목책 타원 + 문 4곳 100% 차단) · isValidMonsterSpawn/BUILDING_FOOTPRINTS — 몹 마을 진입·지붕 스폰 차단
+//     · getHeight 조형 함수 불변(100% 하위 호환), COLLISION.circles 는 기존 17개 유지 + 확장 18개 추가, SPAWNS 기존 4 + 2 추가
 // ─────────────────────────────────────────────────────────────────────────────
 import * as THREE from '../../vendor/three/three.module.min.js';
 
@@ -126,13 +136,13 @@ export const LAYOUT = Object.freeze({
   trees: Object.freeze([
     // 오두막 뒤 서·북서 숲
     { x: -34.0, z: 26.5, species: 'oak', scale: 1.05, seed: 1101 },
-    { x: -34.5, z: 3.5, species: 'oak', scale: 0.95, seed: 1102 },
-    { x: -33.5, z: 10.5, species: 'pine', scale: 0.9, seed: 1103 },
+    { x: -51.0, z: 7.0, species: 'oak', scale: 0.95, seed: 1102 },
+    { x: -45.5, z: 14.5, species: 'pine', scale: 0.9, seed: 1103 },
     { x: -28.0, z: 24.0, species: 'oak', scale: 1.12, seed: 1104 },
     { x: -33.0, z: 25.5, species: 'pine', scale: 0.95, seed: 1105 },
     { x: -39.0, z: 27.0, species: 'oak', scale: 1.08, seed: 1106 },
-    { x: -30.5, z: 6.0, species: 'oak', scale: 0.9, seed: 1107 },
-    { x: -36.0, z: 5.0, species: 'pine', scale: 0.92, seed: 1108 },
+    { x: -26.5, z: -11.5, species: 'oak', scale: 0.9, seed: 1107 },
+    { x: -43.5, z: -13.5, species: 'pine', scale: 0.92, seed: 1108 },
     { x: -26.5, z: 29.0, species: 'oak', scale: 1.0, seed: 1109 },
     // 오두막 앞 큰 참나무(시안의 상징수) — 오두막 서·남쪽을 프레임
     { x: -28.6, z: 22.8, species: 'oak', scale: 1.22, seed: 1110 },
@@ -152,10 +162,10 @@ export const LAYOUT = Object.freeze({
     { x: 22.5, z: -8.5, species: 'pine', scale: 0.96, seed: 1304 },
     { x: 24.5, z: 2.5, species: 'oak', scale: 0.92, seed: 1305 },
     // 남쪽 숲
-    { x: -30.0, z: 8.5, species: 'oak', scale: 0.92, seed: 1401 },
-    { x: 14.5, z: 17.5, species: 'oak', scale: 1.0, seed: 1402 },
-    { x: 7.5, z: 19.5, species: 'oak', scale: 0.96, seed: 1403 },
-    { x: 14.5, z: 23.0, species: 'pine', scale: 0.9, seed: 1404 },
+    { x: -46.0, z: 19.5, species: 'oak', scale: 0.92, seed: 1401 },
+    { x: 18.5, z: 17.0, species: 'oak', scale: 1.0, seed: 1402 },
+    { x: 6.4, z: 18.4, species: 'oak', scale: 0.96, seed: 1403 },
+    { x: 20.5, z: 30.5, species: 'pine', scale: 0.9, seed: 1404 },
     { x: -19.5, z: 27.0, species: 'oak', scale: 0.95, seed: 1405 },
     { x: 22.0, z: 20.0, species: 'pine', scale: 0.94, seed: 1406 },
     // 구릉(동쪽 사냥터 길가·북쪽 능선) 침엽수
@@ -170,9 +180,189 @@ export const LAYOUT = Object.freeze({
     { x: -17.0, z: -24.0, species: 'pine', scale: 0.95, seed: 1509 },
     { x: -12.0, z: -31.5, species: 'pine', scale: 0.9, seed: 1510 },
     { x: 17.0, z: 28.0, species: 'pine', scale: 0.92, seed: 1511 },
-    { x: -28.0, z: 1.0, species: 'pine', scale: 0.92, seed: 1512 }
+    { x: -52.5, z: -1.5, species: 'pine', scale: 0.92, seed: 1512 }
   ])
 });
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   2026-12-26 확장 기준표 — 목책·마을 안전지대 / 서쪽 농장·밀밭·풍차 /
+   남쪽 시냇물·아치 다리·물레방아 / 생활 소품 / 중세 조각 나무 간판 4종
+   ═══════════════════════════════════════════════════════════════════════════ */
+/** 마을 외곽 통나무 목책(palisade) 형상 — 목책 메시·안전지대·문 4곳이 모두 이 표 하나를 읽는다. */
+export const PALISADE = Object.freeze({
+  rx: 19.5, rz: 18.5, cz: -0.5,
+  bulge: Object.freeze({ phi: 0.58, half: 0.26, amount: 4.6 }),   // 남동 잡화점 채마밭 바깥 굽이
+  gates: Object.freeze([
+    Object.freeze({ id: 'east', path: 'east', halfW: 2.15, style: 'main' }),
+    Object.freeze({ id: 'cabin', path: 'cabin', halfW: 1.45, style: 'cabin' }),
+    Object.freeze({ id: 'north', path: 'north', halfW: 1.55, style: 'minor' }),
+    Object.freeze({ id: 'south', path: 'south', halfW: 1.55, style: 'minor' })
+  ])
+});
+
+export function palisadeRadius(phi) {
+  const r = 1 / Math.hypot(Math.cos(phi) / PALISADE.rx, Math.sin(phi) / PALISADE.rz);
+  const B = PALISADE.bulge;
+  const t = (phi - B.phi) / B.half;
+  return r + (t > -1 && t < 1 ? B.amount * (0.5 + 0.5 * Math.cos(t * Math.PI)) : 0);
+}
+export function palisadePoint(phi) {
+  const r = palisadeRadius(phi);
+  return [Math.cos(phi) * r, PALISADE.cz + Math.sin(phi) * r];
+}
+/** 길 폴리라인과 목책 타원의 교차점 — 문의 중심과 진행 방향 */
+export function findPalisadeGate(pathDef) {
+  if (!pathDef) return null;
+  const f = (a, b, t) => {
+    const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
+    const phi = Math.atan2(z - PALISADE.cz, x);
+    return Math.hypot(x, z - PALISADE.cz) - palisadeRadius(phi);
+  };
+  for (let i = 0; i < pathDef.pts.length - 1; i++) {
+    const a = pathDef.pts[i], b = pathDef.pts[i + 1];
+    const fa = f(a, b, 0), fb = f(a, b, 1);
+    if (fa * fb > 0) continue;
+    let lo = 0, hi = 1;
+    for (let k = 0; k < 36; k++) { const m = (lo + hi) / 2; if (f(a, b, m) * fa > 0) lo = m; else hi = m; }
+    const t = (lo + hi) / 2;
+    const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return { x, z, phi: Math.atan2(z - PALISADE.cz, x), tx: (b[0] - a[0]) / len, tz: (b[1] - a[1]) / len };
+  }
+  return null;
+}
+
+/** 마을 안전지대 — 목책 타원 안쪽 + 문 4곳 통로(문 기둥 사이 ~ 바깥 2.6m)까지 100% 차단.
+ *  박지훈 님 지시(2026-12-25): "몹들이 마을로 못 들어오게 해" · "울타리 안으로 못 오게".
+ *  적 몬스터(늑대·들개 등) 스폰·추격 가드는 isInVillageSafeZone(x, z) 한 줄이면 된다. */
+export const SAFE_ZONE_GATE_DEPTH = 2.6;
+export const VILLAGE_SAFE_ZONE = Object.freeze({
+  id: 'hometown_palisade_safe_zone',
+  cx: 0, cz: PALISADE.cz, rx: PALISADE.rx, rz: PALISADE.rz,
+  bulge: PALISADE.bulge,
+  gateDepth: SAFE_ZONE_GATE_DEPTH,
+  gates: Object.freeze(PALISADE.gates.map((g) => {
+    const hit = findPalisadeGate(LAYOUT.paths.find((p) => p.id === g.path));
+    const phi = hit ? hit.phi : 0;
+    const R = palisadeRadius(phi);
+    return Object.freeze({
+      id: g.id, style: g.style, path: g.path, halfW: g.halfW, depth: SAFE_ZONE_GATE_DEPTH,
+      x: hit ? hit.x : 0, z: hit ? hit.z : PALISADE.cz + R, phi, R,
+      dirX: Math.cos(phi), dirZ: Math.sin(phi)
+    });
+  })),
+  radiusAt: palisadeRadius,
+  /** 점(x,z)이 안전지대 안쪽(반경 r 여유 포함)인가 — 목책 타원 내부 또는 문 4곳 통로 */
+  contains(x, z, r = 0) {
+    if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(r)) return false;
+    const dx = x - this.cx, dz = z - this.cz;
+    const d = Math.hypot(dx, dz);
+    if (d <= palisadeRadius(Math.atan2(dz, dx)) + r) return true;
+    // 문 4곳 통로 — 문 중심에서 반경 방향 u(바깥 +), 접선 방향 v
+    for (let i = 0; i < this.gates.length; i++) {
+      const g = this.gates[i];
+      const u = (x - g.x) * g.dirX + (z - g.z) * g.dirZ;
+      const v = -(x - g.x) * g.dirZ + (z - g.z) * g.dirX;
+      if (u >= -0.5 && u <= g.depth + r && Math.abs(v) <= g.halfW + r) return true;
+    }
+    return false;
+  }
+});
+/** 점(x,z)이 마을 안전지대 안쪽인가 — 몹(늑대·들개) 진입/스폰 차단용 공개 API */
+export function isInVillageSafeZone(x, z, r = 0) { return VILLAGE_SAFE_ZONE.contains(x, z, r); }
+
+/** 서쪽 농장·목가 구역 기준표 — 황금 밀밭 · 풍차 · 허수아비 · 건초 더미 · 낮은 돌담 · 손수레 */
+export const FARM = Object.freeze({
+  field: Object.freeze({ x: -37.5, z: 2.5, rx: 11.0, rz: 12.0, wheatHMin: 0.92, wheatHMax: 1.26, count: 2400, countLow: 720 }),
+  windmill: Object.freeze({ x: -47.0, z: -7.5, ry: 0.62, towerH: 6.0, sailRadius: 5.4, hubY: 7.45, spin: 0.42 }),
+  scarecrow: Object.freeze({ x: -39.4, z: 7.6, ry: 0.42, h: 1.95 }),
+  haystacks: Object.freeze([
+    Object.freeze({ x: -30.4, z: 12.0, r: 1.05, h: 1.65 }),
+    Object.freeze({ x: -28.6, z: 13.6, r: 0.92, h: 1.42 }),
+    Object.freeze({ x: -31.2, z: 14.0, r: 0.88, h: 1.32 }),
+    Object.freeze({ x: -42.6, z: 11.8, r: 0.78, h: 1.1 })
+  ]),
+  cart: Object.freeze({ x: -28.3, z: 10.5, ry: -0.62 }),
+  stoneWall: Object.freeze([
+    Object.freeze({ id: 'south', pts: Object.freeze([Object.freeze([-46.6, 10.6]), Object.freeze([-42.4, 13.4]), Object.freeze([-38.0, 15.1]), Object.freeze([-33.6, 15.9]), Object.freeze([-30.0, 15.2])]) }),
+    Object.freeze({ id: 'west', pts: Object.freeze([Object.freeze([-50.2, 6.4]), Object.freeze([-49.6, 0.8]), Object.freeze([-47.6, -4.0])]) })
+  ])
+});
+
+/** 남쪽 시냇물 · 아치형 나무 다리 · 물레방아 방앗간 기준표 */
+export const BROOK = Object.freeze({
+  width: 4.3,
+  pts: Object.freeze([
+    Object.freeze([-21.2, 27.1]), Object.freeze([-17.0, 26.4]), Object.freeze([-12.0, 25.4]), Object.freeze([-7.0, 24.5]),
+    Object.freeze([-2.5, 23.9]), Object.freeze([0.15, 23.5]), Object.freeze([4.6, 22.8]), Object.freeze([9.0, 22.1]),
+    Object.freeze([12.4, 21.6]), Object.freeze([15.2, 22.4]), Object.freeze([18.6, 24.3]), Object.freeze([22.0, 26.9]),
+    Object.freeze([25.4, 29.7]), Object.freeze([28.2, 32.6])
+  ]),
+  pond: Object.freeze({ x: -23.5, z: 27.4, rx: 3.4, rz: 2.5 }),
+  bridge: Object.freeze({ x: 0.15, z: 23.5, ry: 0.331, span: 7.4, width: 2.6, rise: 0.72 }),
+  watermill: Object.freeze({ x: 12.6, z: 17.8, ry: Math.PI, w: 4.6, d: 3.6, wallH: 2.3 }),
+  waterwheel: Object.freeze({ x: 12.6, z: 21.5, r: 1.85, hubY: 1.92, spin: 0.62, paddles: 12 })
+});
+
+/** 생활 소품 기준표 — 빨랫줄 3 · 나무 게시판 · 돌 벤치 2 (실제 메시는 buildVillageLife 가 만든다) */
+export const VILLAGE_LIFE = Object.freeze({
+  clotheslines: Object.freeze([
+    Object.freeze({ id: 'inn', a: Object.freeze([-12.0, -5.3]), b: Object.freeze([-9.4, -3.3]), h: 2.42, sag: 0.42, cloths: 8 }),
+    Object.freeze({ id: 'south', a: Object.freeze([-7.2, 8.0]), b: Object.freeze([-5.0, 6.4]), h: 2.35, sag: 0.38, cloths: 7 }),
+    Object.freeze({ id: 'store', a: Object.freeze([9.2, 7.6]), b: Object.freeze([11.0, 8.4]), h: 2.4, sag: 0.4, cloths: 7 })
+  ]),
+  noticeBoard: Object.freeze({ x: 7.7, z: 6.3, ry: facePlaza(7.7, 6.3), w: 1.85, h: 1.12 }),
+  stoneBenches: Object.freeze([
+    Object.freeze({ x: 5.0, z: 7.9, ry: facePlaza(5.0, 7.9), len: 1.5 }),
+    Object.freeze({ x: -8.0, z: 9.6, ry: facePlaza(-8.0, 9.6), len: 1.5 })
+  ])
+});
+
+/** 건물 로컬 XZ → 월드 XZ (그룹 rotation.y = b.ry) */
+function buildingWorldPoint(b, lx, lz) {
+  const c = Math.cos(b.ry), s = Math.sin(b.ry);
+  return { x: b.x + c * lx + s * lz, z: b.z - s * lx + c * lz };
+}
+
+/** 중세 조각 나무 간판 4종 — 단철 브래킷 + 사슬 + 조각 문양 나무판.
+ *  평소에는 떠 있는 아이콘 0개(월드 표식 없음) · 플레이어가 5m 안에 오면
+ *  sampleSignLabel(x, z) 가 1줄 라벨(Noto Serif KR)을 페이드인 값과 함께 돌려준다. */
+export const SIGN_LABEL_RADIUS = 5.0;
+export const SIGN_LABEL_FADE_MARGIN = 1.6;
+export const SIGN_LABEL_FONT = '"Noto Serif KR", "Nanum Myeongjo", Georgia, serif';
+const WOODEN_SIGN_DEFS = [
+  { key: 'tavern', name: '여관 「잿빛 멧돼지」', line: '여관 「잿빛 멧돼지」 — 따뜻한 불과 스튜, 여행자의 잠자리', emblem: 'boarMug', shape: 'arch', buildingId: 'tavern', lx: -1.72, ly: 3.05, lz: 3.02, armLen: 0.92, hw: 0.42, hh: 0.47 },
+  { key: 'blacksmith', name: '대장간 「브란의 화덕」', line: '대장간 「브란의 화덕」 — 말굽과 농기구를 벼려 내는 곳', emblem: 'hammerAnvil', shape: 'shield', buildingId: 'blacksmith', lx: 0.72, ly: 3.05, lz: 2.06, armLen: 0.95, hw: 0.42, hh: 0.47 },
+  { key: 'store', name: '잡화점 「만물상」', line: '잡화점 「만물상」 — 산나물·양초·쇠못, 없는 게 없는 잡화', emblem: 'pouchLantern', shape: 'notch', buildingId: 'store', lx: 1.96, ly: 2.92, lz: 2.17, armLen: 0.82, hw: 0.40, hh: 0.46 },
+  { key: 'chief', name: '촌장집', line: '촌장집 — 마을의 촌장이 사는 오래된 하프팀버 집', emblem: 'lanternScroll', shape: 'oval', buildingId: 'cottageNorth', lx: -2.58, ly: 2.95, lz: 2.17, armLen: 0.80, hw: 0.40, hh: 0.46 }
+];
+export const WOODEN_SIGNS = Object.freeze(Object.fromEntries(WOODEN_SIGN_DEFS.map((d) => {
+  const b = LAYOUT[d.buildingId];
+  const wall = buildingWorldPoint(b, d.lx, d.lz);
+  const bcx = (d.armLen || 0.92) - (d.hw || 0.42) - 0.07;      // 나무판 중심의 벽면 로컬 x
+  const g = buildingWorldPoint(b, d.lx + bcx, d.lz + 1.0);    // 나무판 앞 지면 — 5m 근접 판정 닻
+  return [d.key, Object.freeze({
+    id: d.key, key: d.key, name: d.name, line: d.line, emblem: d.emblem, shape: d.shape, buildingId: d.buildingId,
+    local: Object.freeze({ x: d.lx, y: d.ly, z: d.lz }),
+    wall: Object.freeze({ x: wall.x, y: getTerrainHeight(b.x, b.z) - 0.02 + d.ly, z: wall.z }),
+    anchor: Object.freeze({ x: g.x, z: g.z }),
+    radius: SIGN_LABEL_RADIUS
+  })];
+})));
+/** 5m 근접 1줄 라벨 — 반경 안이면 { id, name, text, font, dist, alpha(0..1), visible }, 밖이면 null */
+export function sampleSignLabel(x, z) {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  let best = null, bestD = Infinity;
+  const keys = Object.keys(WOODEN_SIGNS);
+  for (let i = 0; i < keys.length; i++) {
+    const s = WOODEN_SIGNS[keys[i]];
+    const d = Math.hypot(x - s.anchor.x, z - s.anchor.z);
+    if (d < bestD) { bestD = d; best = s; }
+  }
+  if (!best || bestD >= SIGN_LABEL_RADIUS) return null;
+  const alpha = 1 - smoothstep01((bestD - (SIGN_LABEL_RADIUS - SIGN_LABEL_FADE_MARGIN)) / SIGN_LABEL_FADE_MARGIN);
+  return { id: best.id, name: best.name, text: best.line, font: SIGN_LABEL_FONT, dist: +bestD.toFixed(3), alpha: +alpha.toFixed(3), visible: alpha > 0.004 };
+}
 
 /* ═══════════════════════════════════════════════════════════════════════════
    본편 1막(act1.html) 직결합용 공개 API — 지형 높이 · 충돌 경계 · 스폰 좌표
@@ -181,29 +371,47 @@ export const LAYOUT = Object.freeze({
 /** 지형 높이 질의 — getTerrainHeight 의 공개 별칭(플레이어·몬스터·소품·카메라가 모두 이 함수만 샘플) */
 export function getHeight(x, z) { return getTerrainHeight(x, z); }
 
-/** 충돌 기준표 — 걸을 수 있는 경계 + 원형 충돌체(건물·우물·모닥불·소품). 반경 r 여유 포함. */
-export const COLLISION = Object.freeze({
-  // 동쪽 초원(x 42 부근)·북쪽 숲길(z -38 부근) 초보 사냥터 스폰까지 걸어 들어갈 수 있도록 경계를 포함한다
-  bounds: Object.freeze({ minX: -36, maxX: 46, minZ: -42, maxZ: 28 }),
-  circles: Object.freeze([
-    Object.freeze({ id: 'cabin', label: '아버지의 오두막', x: -24.4, z: 16.0, r: 3.5 }),
-    Object.freeze({ id: 'tavern', label: '여관 「잿빛 멧돼지」', x: LAYOUT.tavern.x, z: LAYOUT.tavern.z, r: 4.9 }),
-    Object.freeze({ id: 'blacksmith', label: '대장장간 「브란의 화덕」', x: LAYOUT.blacksmith.x, z: LAYOUT.blacksmith.z, r: 3.9 }),
-    Object.freeze({ id: 'store', label: '잡화점 「만물상」', x: LAYOUT.store.x, z: LAYOUT.store.z, r: 3.7 }),
-    Object.freeze({ id: 'storeStall', label: '잡화점 노점', x: LAYOUT.storeStall.x, z: LAYOUT.storeStall.z, r: 2.1 }),
-    Object.freeze({ id: 'cottageNorth', label: '민가(복)', x: LAYOUT.cottageNorth.x, z: LAYOUT.cottageNorth.z, r: 3.5 }),
-    Object.freeze({ id: 'cottageSouth', label: '민가(남)', x: LAYOUT.cottageSouth.x, z: LAYOUT.cottageSouth.z, r: 3.4 }),
-    Object.freeze({ id: 'well', label: '강돌 우물', x: LAYOUT.well.x, z: LAYOUT.well.z, r: 1.35 }),
-    Object.freeze({ id: 'campfire', label: '모닥불', x: LAYOUT.campfire.x, z: LAYOUT.campfire.z, r: 1.0 }),
-    Object.freeze({ id: 'signpost', label: '갈림길 표지판', x: LAYOUT.signpost.x, z: LAYOUT.signpost.z, r: 0.4 }),
-    Object.freeze({ id: 'cart', label: '나무 수레', x: LAYOUT.cart.x, z: LAYOUT.cart.z, r: 1.15 }),
-    Object.freeze({ id: 'lamp0', label: '가로등 1', x: LAYOUT.lamps[0].x, z: LAYOUT.lamps[0].z, r: 0.32 }),
-    Object.freeze({ id: 'lamp1', label: '가로등 2', x: LAYOUT.lamps[1].x, z: LAYOUT.lamps[1].z, r: 0.32 }),
-    Object.freeze({ id: 'lamp2', label: '가로등 3', x: LAYOUT.lamps[2].x, z: LAYOUT.lamps[2].z, r: 0.32 }),
-    Object.freeze({ id: 'lamp3', label: '가로등 4', x: LAYOUT.lamps[3].x, z: LAYOUT.lamps[3].z, r: 0.32 }),
-    Object.freeze({ id: 'lamp4', label: '가로등 5', x: LAYOUT.lamps[4].x, z: LAYOUT.lamps[4].z, r: 0.32 }),
-    Object.freeze({ id: 'lamp5', label: '가로등 6', x: LAYOUT.lamps[5].x, z: LAYOUT.lamps[5].z, r: 0.32 })
+/** 원형 충돌체 17개(기존 마을) — 동결. 2026-12-26 확장 충돌체는 EXPANSION_CIRCLES 로 뒤에 붙는다. */
+const BASE_CIRCLES = Object.freeze([
+  Object.freeze({ id: 'cabin', label: '아버지의 오두막', x: -24.4, z: 16.0, r: 3.5 }),
+  Object.freeze({ id: 'tavern', label: '여관 「잿빛 멧돼지」', x: LAYOUT.tavern.x, z: LAYOUT.tavern.z, r: 4.9 }),
+  Object.freeze({ id: 'blacksmith', label: '대장장간 「브란의 화덕」', x: LAYOUT.blacksmith.x, z: LAYOUT.blacksmith.z, r: 3.9 }),
+  Object.freeze({ id: 'store', label: '잡화점 「만물상」', x: LAYOUT.store.x, z: LAYOUT.store.z, r: 3.7 }),
+  Object.freeze({ id: 'storeStall', label: '잡화점 노점', x: LAYOUT.storeStall.x, z: LAYOUT.storeStall.z, r: 2.1 }),
+  Object.freeze({ id: 'cottageNorth', label: '민가(복)', x: LAYOUT.cottageNorth.x, z: LAYOUT.cottageNorth.z, r: 3.5 }),
+  Object.freeze({ id: 'cottageSouth', label: '민가(남)', x: LAYOUT.cottageSouth.x, z: LAYOUT.cottageSouth.z, r: 3.4 }),
+  Object.freeze({ id: 'well', label: '강돌 우물', x: LAYOUT.well.x, z: LAYOUT.well.z, r: 1.35 }),
+  Object.freeze({ id: 'campfire', label: '모닥불', x: LAYOUT.campfire.x, z: LAYOUT.campfire.z, r: 1.0 }),
+  Object.freeze({ id: 'signpost', label: '갈림길 표지판', x: LAYOUT.signpost.x, z: LAYOUT.signpost.z, r: 0.4 }),
+  Object.freeze({ id: 'cart', label: '나무 수레', x: LAYOUT.cart.x, z: LAYOUT.cart.z, r: 1.15 }),
+  Object.freeze({ id: 'lamp0', label: '가로등 1', x: LAYOUT.lamps[0].x, z: LAYOUT.lamps[0].z, r: 0.32 }),
+  Object.freeze({ id: 'lamp1', label: '가로등 2', x: LAYOUT.lamps[1].x, z: LAYOUT.lamps[1].z, r: 0.32 }),
+  Object.freeze({ id: 'lamp2', label: '가로등 3', x: LAYOUT.lamps[2].x, z: LAYOUT.lamps[2].z, r: 0.32 }),
+  Object.freeze({ id: 'lamp3', label: '가로등 4', x: LAYOUT.lamps[3].x, z: LAYOUT.lamps[3].z, r: 0.32 }),
+  Object.freeze({ id: 'lamp4', label: '가로등 5', x: LAYOUT.lamps[4].x, z: LAYOUT.lamps[4].z, r: 0.32 }),
+  Object.freeze({ id: 'lamp5', label: '가로등 6', x: LAYOUT.lamps[5].x, z: LAYOUT.lamps[5].z, r: 0.32 })
+]);
+/** 2026-12-26 확장 충돌체 — 농장(풍차·건초·허수아비·손수레) · 물레방아 · 게시판 · 돌 벤치 · 빨랫줄 기둥 */
+const EXPANSION_CIRCLES = Object.freeze([
+  Object.freeze({ id: 'windmill', label: '서쪽 풍차', x: FARM.windmill.x, z: FARM.windmill.z, r: 2.75 }),
+  ...FARM.haystacks.map((h, i) => Object.freeze({ id: 'haystack' + i, label: '건초 더미 ' + (i + 1), x: h.x, z: h.z, r: +(h.r + 0.08).toFixed(2) })),
+  Object.freeze({ id: 'scarecrow', label: '허수아비', x: FARM.scarecrow.x, z: FARM.scarecrow.z, r: 0.42 }),
+  Object.freeze({ id: 'farmCart', label: '농장 손수레', x: FARM.cart.x, z: FARM.cart.z, r: 1.1 }),
+  Object.freeze({ id: 'watermill', label: '물레방아 방앗간', x: BROOK.watermill.x, z: BROOK.watermill.z, r: 2.9 }),
+  Object.freeze({ id: 'waterwheel', label: '물레방아 바퀴', x: BROOK.waterwheel.x, z: BROOK.waterwheel.z, r: 1.15 }),
+  Object.freeze({ id: 'noticeBoard', label: '나무 게시판', x: VILLAGE_LIFE.noticeBoard.x, z: VILLAGE_LIFE.noticeBoard.z, r: 0.95 }),
+  ...VILLAGE_LIFE.stoneBenches.map((b, i) => Object.freeze({ id: 'stoneBench' + i, label: '돌 벤치 ' + (i + 1), x: b.x, z: b.z, r: 0.72 })),
+  ...VILLAGE_LIFE.clotheslines.flatMap((cl) => [
+    Object.freeze({ id: 'clothPost_' + cl.id + '0', label: '빨랫줄 기둥', x: cl.a[0], z: cl.a[1], r: 0.22 }),
+    Object.freeze({ id: 'clothPost_' + cl.id + '1', label: '빨랫줄 기둥', x: cl.b[0], z: cl.b[1], r: 0.22 })
   ])
+]);
+
+/** 충돌 기준표 — 걸을 수 있는 경계 + 원형 충돌체(건물·우물·모닥불·소품·2026-12-26 확장 구역). 반경 r 여유 포함. */
+export const COLLISION = Object.freeze({
+  // 서쪽 농장·풍차(x -53)·남쪽 시냇물 다리(z 40)·동쪽 초원(x 42)·북쪽 숲길(z -38)까지 걸어 다닐 수 있다
+  bounds: Object.freeze({ minX: -54, maxX: 46, minZ: -42, maxZ: 40 }),
+  circles: Object.freeze([...BASE_CIRCLES, ...EXPANSION_CIRCLES])
 });
 /** 점(x,z)이 경계 밖이거나 원형 충돌체(반경 r 여유)에 걸리면 해당 id(경계는 'bounds')를 돌린다.
  *  NaN·Infinity 등 비유한 좌표는 'invalid' 로 막는다. */
@@ -220,6 +428,32 @@ export function isBlocked(x, z, r = 0) {
   return null;
 }
 
+/** 건물 지붕·기단 발자국(처마 여유 포함 원) — "지붕 위 늑대/들개 스폰" 사전 차단 검증에 쓴다. */
+export const BUILDING_FOOTPRINTS = Object.freeze([
+  Object.freeze({ id: 'cabin', label: '아버지의 오두막', x: -24.4, z: 16.0, r: 4.7 }),
+  Object.freeze({ id: 'tavern', label: '여관 「잿빛 멧돼지」', x: LAYOUT.tavern.x, z: LAYOUT.tavern.z, r: 5.9 }),
+  Object.freeze({ id: 'blacksmith', label: '대장간 「브란의 화덕」', x: LAYOUT.blacksmith.x, z: LAYOUT.blacksmith.z, r: 4.3 }),
+  Object.freeze({ id: 'store', label: '잡화점 「만물상」', x: LAYOUT.store.x, z: LAYOUT.store.z, r: 4.2 }),
+  Object.freeze({ id: 'storeStall', label: '잡화점 노점', x: LAYOUT.storeStall.x, z: LAYOUT.storeStall.z, r: 2.6 }),
+  Object.freeze({ id: 'cottageNorth', label: '촌장집(민가 북)', x: LAYOUT.cottageNorth.x, z: LAYOUT.cottageNorth.z, r: 4.0 }),
+  Object.freeze({ id: 'cottageSouth', label: '민가(남)', x: LAYOUT.cottageSouth.x, z: LAYOUT.cottageSouth.z, r: 3.9 }),
+  Object.freeze({ id: 'watermill', label: '물레방아 방앗간', x: BROOK.watermill.x, z: BROOK.watermill.z, r: 3.2 }),
+  Object.freeze({ id: 'windmill', label: '서쪽 풍차', x: FARM.windmill.x, z: FARM.windmill.z, r: 3.1 })
+]);
+/** 몬스터 스폰 적합 판정 — 비유한 좌표 · 경계/충돌체 · 마을 안전지대(목책 안+문 4곳) · 건물 지붕 발자국이면 false.
+ *  act1 몬스터 스포너가 늑대·들개를 소환하기 전에 한 번 부르면 지붕 위·울타리 안 스폰 0건이 보장된다. */
+export function isValidMonsterSpawn(x, z, r = 0.45) {
+  if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(r)) return false;
+  if (isBlocked(x, z, r) !== null) return false;
+  if (isInVillageSafeZone(x, z, r)) return false;
+  for (let i = 0; i < BUILDING_FOOTPRINTS.length; i++) {
+    const f = BUILDING_FOOTPRINTS[i];
+    const dx = x - f.x, dz = z - f.z;
+    if (dx * dx + dz * dz < (f.r + r) * (f.r + r)) return false;
+  }
+  return true;
+}
+
 /** 1막 진입·전환 스폰 좌표 — y 는 지형 높이 질의로 계산, yaw 는 바라보는 방향(rad) */
 export const SPAWNS = Object.freeze({
   // 오두막 문밖(흙길 시작점) — 동쪽(+X)을 바라보며 마을 길로 나선다
@@ -229,17 +463,30 @@ export const SPAWNS = Object.freeze({
   // 대장간 앞 빈터 — 화덕을 향해 북동쪽
   forge: Object.freeze({ x: 6.0, z: -5.3, y: getTerrainHeight(6.0, -5.3), yaw: 2.34 }),
   // 동쪽 사냥터 출구(동쪽 초원으로 이어지는 흙길 위) — 동쪽(+X)
-  fieldExit: Object.freeze({ x: 17.0, z: 2.3, y: getTerrainHeight(17.0, 2.3), yaw: -Math.PI / 2 })
+  fieldExit: Object.freeze({ x: 17.0, z: 2.3, y: getTerrainHeight(17.0, 2.3), yaw: -Math.PI / 2 }),
+  // 2026-12-26 확장 — 남쪽 시냇물 아치 다리 북단(마을 남문 쪽) · 서쪽 농장 밀밭 입구
+  bridgeNorth: Object.freeze({ x: 0.15, z: 20.0, y: getTerrainHeight(0.15, 20.0), yaw: 0.33 }),
+  farmGate: Object.freeze({ x: -26.8, z: 8.6, y: getTerrainHeight(-26.8, 8.6), yaw: -Math.PI / 2 })
 });
 
 /** 카메라 프리셋 — 궤도(구면) 좌표: target 기준 theta(방위, 0=+Z 남쪽) · phi(고도각, 0=수평) · dist(m) · fov(도) */
 export const CAMERA_PRESETS = Object.freeze({
-  overview: Object.freeze({ label: '전체 조감', icon: '🏞️', target: [-9.5, 2.2, 5.0], theta: 0.40, phi: 0.235, dist: 50.0, fov: 42 }),
+  overview: Object.freeze({ label: '전체 조감', icon: '🏞️', target: [-14.5, 2.4, 6.0], theta: 0.44, phi: 0.26, dist: 60.0, fov: 44 }),
   cabin: Object.freeze({ label: '아버지 오두막', icon: '🏡', target: [-22.6, 2.3, 15.6], theta: 0.8, phi: 0.17, dist: 13.5, fov: 40 }),
   square: Object.freeze({ label: '마을 광장', icon: '🔥', target: [0.4, 1.6, 0.5], theta: 0.62, phi: 0.30, dist: 20.5, fov: 42 }),
   forge: Object.freeze({ label: '대장간', icon: '🔨', target: [8.2, 1.7, -6.2], theta: -0.74, phi: 0.27, dist: 13.6, fov: 40 })
 });
 export const PRESET_IDS = Object.freeze(Object.keys(CAMERA_PRESETS));
+
+/** 2026-12-26 확장 시점 프리셋 — 서쪽 밀밭·풍차 / 남쪽 시냇물·물레방아 / 북쪽 소나무 숲 / 여관 조각 간판 */
+export const VIEW_PRESETS = Object.freeze({
+  wheatWindmill: Object.freeze({ label: '서쪽 밀밭·풍차', icon: '🌾', target: [-41.0, 2.4, 1.5], theta: 0.559, phi: 0.336, dist: 20.0, fov: 46 }),
+  brookWaterwheel: Object.freeze({ label: '시냇물·물레방아', icon: '💧', target: [7.2, 1.8, 22.0], theta: -0.40, phi: 0.24, dist: 18.5, fov: 42 }),
+  northPines: Object.freeze({ label: '북쪽 소나무 숲', icon: '🌲', target: [0.5, 3.2, -27.0], theta: 0.10, phi: 0.27, dist: 40.0, fov: 44 }),
+  innSign: Object.freeze({ label: '여관 조각 간판', icon: '🪧', target: [-6.4, 2.5, -6.7], theta: 0.72, phi: 0.10, dist: 9.5, fov: 40 })
+});
+export const ALL_VIEW_PRESETS = Object.freeze(Object.assign({}, CAMERA_PRESETS, VIEW_PRESETS));
+export const VIEW_PRESET_IDS = Object.freeze(Object.keys(ALL_VIEW_PRESETS));
 
 /** 실존 GLB (assets/models/props/) — 상대 경로는 모듈 위치 기준으로 해석한다. */
 export const ASSET_PATHS = Object.freeze({
@@ -839,6 +1086,54 @@ function buildTextures(factory) {
     })()));
   }
 
+  /* 14) 2026-12-26 확장 — 볏짚/이엉(straw) · 황금 밀 이삭 카드(wheat) · 밭 가장자리 알파 마스크 · 양피지(게시판) */
+  T.straw = createPBR(128, (u, v) => {
+    const streak = pfbm(u, v * 0.16, 22, 3, 2201, 2);
+    const clump = pfbm(u, v, 6, 5, 2203, 2);
+    const fiber = pn(u, v * 0.25, 70, 2, 2205);
+    const t = clamp(0.45 * streak + 0.35 * clump + 0.2 * fiber, 0, 1);
+    return { r: 150 + t * 96, g: 116 + t * 84, b: 46 + t * 44, h: 0.4 * streak + 0.4 * clump + 0.2 * fiber, rough: 0.86 + 0.1 * (1 - t) };
+  }, { strength: 2.0 });
+
+  T.wheat = createAlphaTex(64, 64, (u, v) => {
+    let best = 0, r = 0, g = 0, b = 0;
+    for (let s = 0; s < 9; s++) {
+      const base = 0.11 + s * 0.097 + (ihash2(s, 3, 77) - 0.5) * 0.05;
+      const lean = (ihash2(s, 5, 77) - 0.5) * 0.36;
+      const topH = 0.70 + ihash2(s, 7, 77) * 0.28;
+      const bend = Math.pow(clamp(v / topH, 0, 1), 2) * lean;
+      const du = Math.abs(u - (base + bend));
+      let cov = 0, shade = 0.5;
+      if (v <= topH) {
+        const stalkW = v > 0.55 ? 0.019 : 0.026;
+        cov = clamp((stalkW - du) / 0.012 + 0.5, 0, 1);
+        shade = 0.55 + 0.35 * v;
+      }
+      // 이삭 — 꼭대기 30%에 알갱이 뭉치
+      const e0 = topH - 0.30;
+      if (v > e0 && v <= topH + 0.02) {
+        const t = (v - e0) / 0.32;
+        const earW = 0.058 * Math.sin(Math.PI * clamp(t * 0.86 + 0.12, 0, 1));
+        const earU = base + lean + (t - 0.5) * lean * 0.18;
+        const ecov = clamp((earW - Math.abs(u - earU)) / 0.022 + 0.4, 0, 1);
+        if (ecov > cov) { cov = ecov; shade = 0.82 + 0.18 * Math.sin(v * 120 + s * 2.1); }
+      }
+      if (cov > best) { best = cov; r = 202 * (0.72 + 0.5 * shade); g = 154 * (0.7 + 0.5 * shade); b = 50 * (0.66 + 0.5 * shade); }
+    }
+    return [c8(r), c8(g), c8(b), Math.round(clamp(best, 0, 1) * 255)];
+  }, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, srgb: true });
+
+  T.fieldMask = createAlphaTex(64, 64, (u, v) => {
+    const d = Math.hypot(u - 0.5, v - 0.5) * 2;
+    return [255, 255, 255, c8(255 * (1 - smoothstep01((d - 0.80) / 0.20)))];
+  }, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
+
+  T.parchment = createAlphaTex(64, 64, (u, v) => {
+    const n = pfbm(u, v, 8, 8, 3301, 2), n2 = pn(u, v, 40, 40, 3303);
+    const t = 0.82 + 0.18 * n + 0.05 * n2;
+    return [c8(232 * t), c8(214 * t), c8(168 * t), 255];
+  }, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, srgb: true });
+
   return T;
 }
 
@@ -1052,6 +1347,8 @@ function buildMaterials(T) {
   pbr('shingle', T.shingle, 1.7, { normalScale: new THREE.Vector2(1.5, 1.5) });
   pbr('shingleDark', T.shingle, 1.7, { normalScale: new THREE.Vector2(1.5, 1.5), color: 0x9c968c });
   pbr('bark', T.bark, 1.4);
+  pbr('straw', T.straw, 1.9);
+  pbr('strawDark', T.straw, 1.9, { color: 0xc9b48a });
   pbr('fur', T.fur, 0.7);
   pbr('awning', T.awning, 1.7, { side: THREE.DoubleSide });
 
@@ -1511,33 +1808,59 @@ function buildHillVegetation(ctx) {
   };
   const clearSpot = (x, z, pad) => {
     const r = Math.hypot(x - CX, z - CZ);
-    if (r < 30 || r > 56) return false;
-    if (x < -58 || x > 53 || z < -58 || z > 53) return false;
+    if (r < 30 || r > 60) return false;
+    if (x < -60 || x > 55 || z < -60 || z > 52) return false;
     if (Math.hypot(x + 24, z - 16) < 9.0) return false;         // 오두막 일대
     if (distToPath(x, z) < pad) return false;
     if (nearTree(x, z, 3.4)) return false;
+    if (inFarmOrBrook(x, z, 0.4)) return false;                 // 2026-12-26 확장 — 밀밭·시냇물·풍차·물레방아 제외
     return true;
   };
 
-  /* ── 소나무 군락 56그루 — 북쪽(마을 뒤) 구릉에 5덩이 + 서·동·남 구릉에 작은 군락 ── */
+  /* ── 소나무 군락 — 2026-12-26 박지훈 님 "민둥산에 나무 좀 더 넣어" · "북쪽 구릉 전체를 빽빽하게":
+   *   북쪽·북서·북동 구릉 17덩이로 빽빽이(북쪽만 60그루 이상) + 서·동·남 구릉에 작은 군락 3덩이 ── */
   const clusters = [
-    { deg: -122, r: 45, n: 10, sa: 0.062, sr: 2.6 },
-    { deg: -104, r: 41, n: 10, sa: 0.055, sr: 2.6 },
-    { deg: -86,  r: 47, n: 8,  sa: 0.058, sr: 2.5 },
-    { deg: -138, r: 50, n: 8,  sa: 0.048, sr: 2.2 },
-    { deg: -64,  r: 44, n: 7,  sa: 0.052, sr: 2.4 },
+    { deg: -162, r: 37, n: 8,  sa: 0.060, sr: 2.4 },
+    { deg: -155, r: 46, n: 7,  sa: 0.055, sr: 2.4 },
+    { deg: -166, r: 58, n: 6,  sa: 0.050, sr: 2.2 },
+    { deg: -124, r: 45, n: 13, sa: 0.075, sr: 3.2 },
+    { deg: -106, r: 41, n: 12, sa: 0.070, sr: 3.0 },
+    { deg: -88,  r: 46, n: 12, sa: 0.070, sr: 3.0 },
+    { deg: -139, r: 49, n: 11, sa: 0.060, sr: 2.8 },
+    { deg: -70,  r: 43, n: 11, sa: 0.065, sr: 2.8 },
+    { deg: -152, r: 41, n: 8,  sa: 0.050, sr: 2.4 },
+    { deg: -52,  r: 39, n: 8,  sa: 0.050, sr: 2.4 },
+    { deg: -118, r: 34, n: 9,  sa: 0.090, sr: 2.0 },
+    { deg: -78,  r: 34, n: 9,  sa: 0.090, sr: 2.0 },
+    { deg: -98,  r: 36, n: 10, sa: 0.100, sr: 2.2 },
+    { deg: -36,  r: 36, n: 6,  sa: 0.050, sr: 2.2 },
+    // 북서·서북 능선과 바깥 능선 — 민둥한 초록 언덕을 남기지 않는다
+    { deg: -168, r: 50, n: 9,  sa: 0.055, sr: 2.6 },
+    { deg: -176, r: 55, n: 7,  sa: 0.050, sr: 2.4 },
+    { deg: -120, r: 56, n: 8,  sa: 0.060, sr: 2.2 },
+    { deg: -90,  r: 57, n: 8,  sa: 0.070, sr: 2.2 },
+    { deg: -60,  r: 55, n: 7,  sa: 0.060, sr: 2.2 },
+    { deg: -145, r: 56, n: 6,  sa: 0.050, sr: 2.2 },
     { deg: 164,  r: 47, n: 5,  sa: 0.055, sr: 2.3 },
     { deg: -24,  r: 50, n: 4,  sa: 0.045, sr: 2.2 },
     { deg: 112,  r: 46, n: 4,  sa: 0.055, sr: 2.3 }
   ];
   const pines = [];
+  const tooClosePine = (x, z) => {
+    for (let i = 0; i < pines.length; i++) {
+      const p = pines[i];
+      if ((x - p.x) * (x - p.x) + (z - p.z) * (z - p.z) < 2.1 * 2.1) return true;
+    }
+    return false;
+  };
   for (const c of clusters) {
     let made = 0, tries = 0;
-    while (made < c.n && tries++ < c.n * 16) {
+    while (made < c.n && tries++ < c.n * 22) {
       const a = (c.deg * Math.PI) / 180 + (rng() * 2 - 1) * c.sa;
       const rad = c.r + (rng() * 2 - 1) * c.sr;
       const x = CX + Math.cos(a) * rad, z = CZ + Math.sin(a) * rad;
       if (!clearSpot(x, z, 2.6)) continue;
+      if (tooClosePine(x, z)) continue;
       pines.push({ x, z, h: 7.4 + rng() * 3.4, ry: rng() * TAU, tx: (rng() - 0.5) * 0.06, tz: (rng() - 0.5) * 0.06, tone: rng(), kind: rng() });
       made++;
     }
@@ -1578,20 +1901,20 @@ function buildHillVegetation(ctx) {
   ctx.scene.add(pinesMesh); ctx.scene.add(trunksMesh);
   ctx.hillPines = pinesMesh;
 
-  /* ── 이끼 낀 바위 18개 ── */
+  /* ── 이끼 낀 바위 30개 ── */
   const rockGeo = ctx.track(new THREE.DodecahedronGeometry(0.5, 1));
   const ruv = rockGeo.attributes.uv;
   if (ruv) for (let i = 0; i < ruv.count; i++) ruv.setXY(i, ruv.getX(i) * 1.6, ruv.getY(i) * 1.2);
   const mossMat = ctx.track(ctx.M.stone.clone());
   mossMat.name = 'hillRockMoss';
   mossMat.color = new THREE.Color(0x99a674);
-  const rocksMesh = new THREE.InstancedMesh(rockGeo, mossMat, 18);
+  const rocksMesh = new THREE.InstancedMesh(rockGeo, mossMat, 30);
   rocksMesh.name = 'HillRocks';
   let ri = 0, guard = 0;
-  while (ri < 18 && guard++ < 400) {
+  while (ri < 30 && guard++ < 700) {
     // 북쪽(마을 뒤) 구릉에 60% — 나머지는 사방 구릉에 흩어
     let deg, rad;
-    if (ri < 11) { deg = -152 + rng() * 96; rad = 31 + rng() * 23; }
+    if (ri < 18) { deg = -155 + rng() * 115; rad = 31 + rng() * 23; }
     else { deg = rng() * 360 - 180; rad = 32 + rng() * 22; }
     const a = (deg * Math.PI) / 180;
     const x = CX + Math.cos(a) * rad, z = CZ + Math.sin(a) * rad;
@@ -1603,7 +1926,7 @@ function buildHillVegetation(ctx) {
     _m.compose(_p, _q, _s);
     rocksMesh.setMatrixAt(ri, _m);
     const mossy = rng();
-    if (mossy < 0.55) _c.setRGB(0.70 + rng() * 0.18, 0.86 + rng() * 0.16, 0.58 + rng() * 0.14); // 이끼 덮인 면
+    if (mossy < 0.6) _c.setRGB(0.70 + rng() * 0.18, 0.86 + rng() * 0.16, 0.58 + rng() * 0.14); // 이끼 덮인 면
     else _c.setRGB(0.92 + rng() * 0.12, 0.94 + rng() * 0.1, 0.92 + rng() * 0.1);                 // 회색 암면
     rocksMesh.setColorAt(ri, _c);
     ri++;
@@ -1614,6 +1937,56 @@ function buildHillVegetation(ctx) {
   if (rocksMesh.instanceColor) rocksMesh.instanceColor.needsUpdate = true;
   ctx.scene.add(rocksMesh);
   ctx.hillRocks = rocksMesh;
+
+  /* ── 북쪽 구릉 덤불 36그루 — 소나무 사이사이 낮은 잎 카드(InstancedMesh 1콜) ── */
+  const hillBushGeo = ctx.track((() => {
+    const g1 = new THREE.PlaneGeometry(1, 1); g1.translate(0, 0.42, 0);
+    const g2 = g1.clone(); g2.rotateY(Math.PI / 3);
+    const g3 = g1.clone(); g3.rotateY(-Math.PI / 3);
+    return mergeGeos([g1.toNonIndexed(), g2.toNonIndexed(), g3.toNonIndexed()]);
+  })());
+  const MAX_BUSH = 36;
+  const hillBush = new THREE.InstancedMesh(hillBushGeo, ctx.M.leafClump, MAX_BUSH);
+  hillBush.name = 'HillBushes';
+  let hi = 0; guard = 0;
+  const hillBushClear = (x, z) => {
+    const r = Math.hypot(x - CX, z - CZ);
+    if (r < 25.5 || r > 55) return false;
+    if (z > 2) return false;                                   // 남쪽(마을 앞·밀밭·시냇물 쪽)에는 심지 않는다
+    if (x < -58 || x > 53 || z < -58 || z > 53) return false;
+    if (Math.hypot(x + 24, z - 16) < 8.0) return false;
+    if (distToPath(x, z) < 1.9) return false;
+    if (inFarmOrBrook(x, z, 0.3)) return false;
+    return true;
+  };
+  while (hi < MAX_BUSH && guard++ < 900) {
+    // 80% 는 북쪽 구릉(deg -158..-36), 나머지는 둘레 구릉
+    let deg, rad;
+    if (hi < 28) { deg = -158 + rng() * 122; rad = 26 + rng() * 26; }
+    else { deg = rng() * 360 - 180; rad = 27 + rng() * 25; }
+    const a = (deg * Math.PI) / 180;
+    const x = CX + Math.cos(a) * rad, z = CZ + Math.sin(a) * rad;
+    if (!hillBushClear(x, z)) continue;
+    const sc = 1.25 + rng() * 1.5;
+    _e.set(0, rng() * TAU, 0); _q.setFromEuler(_e);
+    _p.set(x, getTerrainHeight(x, z) - 0.05, z);
+    _s.set(sc, sc * (0.72 + rng() * 0.3), sc);
+    _m.compose(_p, _q, _s); hillBush.setMatrixAt(hi, _m);
+    const tone = 0.66 + rng() * 0.38;
+    _c.setRGB(tone * 0.88, tone * 1.02, tone * 0.78);
+    hillBush.setColorAt(hi, _c);
+    hi++;
+  }
+  hillBush.count = hi;
+  hillBush.castShadow = true; hillBush.receiveShadow = true; hillBush.frustumCulled = false;
+  hillBush.instanceMatrix.needsUpdate = true;
+  if (hillBush.instanceColor) hillBush.instanceColor.needsUpdate = true;
+  ctx.scene.add(hillBush);
+  ctx.hillBushes = hillBush;
+
+  /* 통계 — QA·보고용 (북쪽 구릉 소나무 >= 60 그루 요구) */
+  const northPines = pines.filter((p) => p.z < -18).length;
+  ctx.hillStats = { pines: pines.length, northPines, bushes: hi, rocks: ri, mossyRocks: Math.round(ri * 0.6) };
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -1857,6 +2230,9 @@ function buildGrassTufts(ctx) {
     if (inPlaza(x, z)) continue;
     if (Math.hypot(x - C.x, z - C.z) < 5.4) continue;
     if (distToPath(x, z) < 1.25) continue;
+    // 2026-12-26 확장 — 밀밭·시냇물·풍차·물레방아 자리에는 풀을 심지 않는다
+    if (inFarmField(x, z, 1.05) || inBrookChannel(x, z, 0.45) || inBrookPond(x, z, 0.35)) continue;
+    if (Math.hypot(x - FARM.windmill.x, z - FARM.windmill.z) < 3.4 || Math.hypot(x - BROOK.watermill.x, z - BROOK.watermill.z) < 3.6) continue;
     // 건물 발치 제외
     let blocked = false;
     for (const key of ['tavern', 'blacksmith', 'store', 'cottageNorth', 'cottageSouth']) {
@@ -1879,6 +2255,8 @@ function buildGrassTufts(ctx) {
     const ang = rng() * TAU, rad = 5 + Math.pow(rng(), 0.7) * 26;
     const x = P.x + Math.cos(ang) * rad, z = P.z + Math.sin(ang) * rad;
     if (inPlaza(x, z) || distToPath(x, z) < 1.2 || Math.hypot(x - C.x, z - C.z) < 5.6) continue;
+    if (inFarmField(x, z, 1.05) || inBrookChannel(x, z, 0.45) || inBrookPond(x, z, 0.35)) continue;
+    if (Math.hypot(x - FARM.windmill.x, z - FARM.windmill.z) < 3.4 || Math.hypot(x - BROOK.watermill.x, z - BROOK.watermill.z) < 3.6) continue;
     const y = getTerrainHeight(x, z);
     const sc = 0.34 + rng() * 0.3;
     _e.set(0, rng() * TAU, 0); _q.setFromEuler(_e);
@@ -2714,8 +3092,13 @@ function buildHalfTimberHouse(ctx, def) {
     smokeAnchor = addChimney(ctx, b, f0, { x: ch.x, z: ch.z, bottom: roofBaseY - 0.7, top: roof.ridgeY + (def.chimneyExtra || 1.05) });
   }
 
-  /* 8) 걸이 간판 */
-  if (def.sign) {
+  /* 8) 조각 나무 간판(문양 문판 + 단철 브래킷) 또는 글씨 걸이 간판 */
+  if (def.carvedSign) {
+    const cs = WOODEN_SIGNS[def.carvedSign];
+    const sf = mFrame(cs.local.x, cs.local.y, cs.local.z, 0);
+    addCarvedWoodenSign(ctx, group, b, sf, def.carvedSign);
+    ctx.woodenSigns[def.carvedSign] = { key: def.carvedSign, group: def.name, mesh: group };
+  } else if (def.sign) {
     const sf = mFrame(def.sign.x === undefined ? 0 : def.sign.x, (def.sign.y === undefined ? (y0 + wallH - 0.05) : def.sign.y), d / 2 + 0.02, 0);
     addHangingSign(ctx, group, b, sf, { text: def.sign.text, emblem: def.sign.emblem, w: def.sign.w, h: def.sign.h, px: def.sign.px });
   }
@@ -2960,8 +3343,12 @@ function buildSmithy(ctx) {
     b.add('ironDark', gc, mM(1.0 + Math.cos(a) * rr, 0.08 + sc * 0.4, -1.72 + Math.sin(a) * rr * 0.6, rngCoal() * 2, rngCoal() * 6, rngCoal() * 2));
   }
 
-  /* 간판 */
-  addHangingSign(ctx, group, b, mFrame(0.55, baseY + wallH - 0.02, postZ + 0.02, 0), { text: '브란의 화덕', emblem: true, w: 1.0, h: 0.6, px: 76 });
+  /* 간판 — 중세 조각 나무 간판(망치+모루) 단철 브래킷 */
+  {
+    const cs = WOODEN_SIGNS.blacksmith;
+    addCarvedWoodenSign(ctx, group, b, mFrame(cs.local.x, cs.local.y, cs.local.z, 0), 'blacksmith');
+    ctx.woodenSigns.blacksmith = { key: 'blacksmith', group: group.name, mesh: group };
+  }
 
   b.flush(group, { name: 'smithy' });
   group.position.set(def.x, getTerrainHeight(def.x, def.z) - 0.02, def.z);
@@ -3014,6 +3401,9 @@ function addExtraMaterials(ctx) {
   std('soil', { color: 0x4a3524, roughness: 1 });
   std('clothGreen', { color: 0x3f5a34, roughness: 0.94 });
   std('clothPurple', { color: 0x5a3a5e, roughness: 0.94 });
+  std('woodCarved', { color: 0xb18a54, roughness: 0.84 });
+  std('parchment', { map: T.parchment, color: 0xffffff, roughness: 0.92 });
+  std('ink', { color: 0x2a1c10, roughness: 0.9 });
   const leaf = new THREE.MeshStandardMaterial({ map: T.leafClump, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.86, metalness: 0 });
   leaf.name = 'leafClump'; leaf.userData.tile = 1; M.leafClump = leaf; ctx.track(leaf);
 }
@@ -3398,6 +3788,7 @@ function buildBushesAndRocks(ctx) {
       if (Math.hypot(x - B.x, z - B.z) < Math.max(B.w || 3, B.d || 3) * 0.8) { blocked = true; break; }
     }
     if (blocked) continue;
+    if (inFarmOrBrook(x, z, 0.8)) continue;   // 2026-12-26 확장 구역(밀밭·시냇물·풍차·물레방아) 제외
     const sc = 0.9 + rng() * 0.9;
     _e.set(0, rng() * TAU, 0); _q.setFromEuler(_e);
     _p.set(x, getTerrainHeight(x, z), z); _s.set(sc, sc * (0.8 + rng() * 0.3), sc);
@@ -3423,6 +3814,7 @@ function buildBushesAndRocks(ctx) {
     const x = P.x + Math.cos(ang) * rad, z = P.z + Math.sin(ang) * rad;
     if (inPlaza(x, z, 0.8)) continue;
     if (Math.hypot(x - C.x, z - C.z) < 6.4) continue;
+    if (inFarmOrBrook(x, z, 0.6)) continue;
     const sc = 0.35 + rng() * 0.95;
     _e.set(rng() * 2, rng() * TAU, rng() * 2); _q.setFromEuler(_e);
     _p.set(x, getTerrainHeight(x, z) + sc * 0.16, z); _s.set(sc * (0.9 + rng() * 0.6), sc * (0.6 + rng() * 0.4), sc * (0.9 + rng() * 0.5));
@@ -3551,50 +3943,10 @@ async function loadGlbProps(ctx) {
    · 길이 목책과 만나는 4곳에 열린 나무 문: 동쪽 초보 사냥터 길(+X) = 주 문(아치 들보·현수 깃발·등롱·현판),
      남서 오두막 길(-X/-Z) = 나무 문, 북쪽 숲길 · 남쪽 들길도 작은 문으로 열어 동선을 절대 막지 않는다.
    · 동쪽 주 문 양옆에 소형 목재 망루 2기 — 향후 남작→백작 성채 성장의 출발점 실루엣.
-   · 시각 전용(COLLISION 무변경 — 통행·스폰·충돌 기준표는 종전 그대로).
+   · 플레이어 통행은 막지 않는다(COLLISION 원형 충돌체와 별개) — 목책 타원은 VILLAGE_SAFE_ZONE 안전지대로
+     몬스터 스폰·추격만 막는다.
    ═════════════════════════════════════════════════════════════════════════════ */
-const PALISADE = Object.freeze({
-  rx: 19.5, rz: 18.5, cz: -0.5,
-  bulge: Object.freeze({ phi: 0.58, half: 0.26, amount: 4.6 }),   // 남동 잡화점 채마밭 바깥 굽이
-  gates: Object.freeze([
-    Object.freeze({ id: 'east', path: 'east', halfW: 2.15, style: 'main' }),
-    Object.freeze({ id: 'cabin', path: 'cabin', halfW: 1.45, style: 'cabin' }),
-    Object.freeze({ id: 'north', path: 'north', halfW: 1.55, style: 'minor' }),
-    Object.freeze({ id: 'south', path: 'south', halfW: 1.55, style: 'minor' })
-  ])
-});
-
-function palisadeRadius(phi) {
-  const r = 1 / Math.hypot(Math.cos(phi) / PALISADE.rx, Math.sin(phi) / PALISADE.rz);
-  const B = PALISADE.bulge;
-  const t = (phi - B.phi) / B.half;
-  return r + (t > -1 && t < 1 ? B.amount * (0.5 + 0.5 * Math.cos(t * Math.PI)) : 0);
-}
-function palisadePoint(phi) {
-  const r = palisadeRadius(phi);
-  return [Math.cos(phi) * r, PALISADE.cz + Math.sin(phi) * r];
-}
-/** 길 폴리라인과 목책 타원의 교차점 — 문의 중심과 진행 방향 */
-function findPalisadeGate(pathDef) {
-  if (!pathDef) return null;
-  const f = (a, b, t) => {
-    const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
-    const phi = Math.atan2(z - PALISADE.cz, x);
-    return Math.hypot(x, z - PALISADE.cz) - palisadeRadius(phi);
-  };
-  for (let i = 0; i < pathDef.pts.length - 1; i++) {
-    const a = pathDef.pts[i], b = pathDef.pts[i + 1];
-    const fa = f(a, b, 0), fb = f(a, b, 1);
-    if (fa * fb > 0) continue;
-    let lo = 0, hi = 1;
-    for (let k = 0; k < 36; k++) { const m = (lo + hi) / 2; if (f(a, b, m) * fa > 0) lo = m; else hi = m; }
-    const t = (lo + hi) / 2;
-    const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    return { x, z, phi: Math.atan2(z - PALISADE.cz, x), tx: (b[0] - a[0]) / len, tz: (b[1] - a[1]) / len };
-  }
-  return null;
-}
+/* PALISADE · palisadeRadius · palisadePoint · findPalisadeGate 는 상단 확장 기준표(VILLAGE_SAFE_ZONE)에 있다 */
 
 /** 문 기둥·아치 들보·현수 깃발·등롱·열린 문짝 (로컬 프레임: X = 목책 접선, Z = 반경 방향) */
 function addPalisadeGate(ctx, b, grp, g, F) {
@@ -3877,6 +4229,1094 @@ function buildPalisade(ctx) {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
+   2026-12-26 확장 ① 서쪽 농장·목가 구역 — 황금 밀밭(바람 물결 InstancedMesh) · 중세 목조 풍차(4날개 천 돛 회전) ·
+   허수아비 · 건초 더미 · 낮은 돌담 · 나무 손수레 (0원 다크엔진 절차 — 외부 자산 0)
+   ═══════════════════════════════════════════════════════════════════════════ */
+function farmFieldR(x, z) {
+  const F = FARM.field;
+  return Math.hypot((x - F.x) / F.rx, (z - F.z) / F.rz);
+}
+function inFarmField(x, z, margin = 1) { return farmFieldR(x, z) < margin; }
+function distToPolylinePts(x, z, pts) {
+  let best = 99;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const ax = pts[i][0], az = pts[i][1], bx = pts[i + 1][0], bz = pts[i + 1][1];
+    const vx = bx - ax, vz = bz - az;
+    const vv = vx * vx + vz * vz || 1;
+    const t = clamp(((x - ax) * vx + (z - az) * vz) / vv, 0, 1);
+    const d = Math.hypot(x - (ax + vx * t), z - (az + vz * t));
+    if (d < best) best = d;
+  }
+  return best;
+}
+function distToBrook(x, z) { return distToPolylinePts(x, z, BROOK.pts); }
+function inBrookChannel(x, z, pad = 0) { return distToBrook(x, z) < BROOK.width / 2 + pad; }
+function inBrookPond(x, z, pad = 0) {
+  const P = BROOK.pond;
+  return Math.hypot((x - P.x) / (P.rx + pad), (z - P.z) / (P.rz + pad)) < 1;
+}
+/** 밀밭·풍차·건초·허수아비·손수레·돌담·시냇물·물레방아 주변인가 — 풀·관목·바위·소나무 산포에서 비켜 간다 */
+function inFarmOrBrook(x, z, pad = 0.8) {
+  if (farmFieldR(x, z) < 1.02 + pad / 11) return true;
+  if (Math.hypot(x - FARM.windmill.x, z - FARM.windmill.z) < 4.6 + pad) return true;
+  if (Math.hypot(x - BROOK.watermill.x, z - BROOK.watermill.z) < 4.4 + pad) return true;
+  if (inBrookChannel(x, z, 0.8 + pad)) return true;
+  if (inBrookPond(x, z, 0.8 + pad)) return true;
+  for (const h of FARM.haystacks) if (Math.hypot(x - h.x, z - h.z) < h.r + 0.6 + pad) return true;
+  if (Math.hypot(x - FARM.cart.x, z - FARM.cart.z) < 1.9 + pad) return true;
+  for (const w of FARM.stoneWall) if (distToPolylinePts(x, z, w.pts) < 0.9 + pad) return true;
+  return false;
+}
+
+/** 황금 밀밭 — 발치 흙 단단한 원형 그리드(가장자리 페더 알파) + 밀 이삭 카드 InstancedMesh(정점 셰이더 바람 물결) */
+function buildWheatField(ctx, farmGroup) {
+  const F = FARM.field;
+  /* 1) 밭 바닥 — 지형 높이를 따라가는 방사형 그리드(가장자리 알파 페더) */
+  const RINGS = 12, SEG = 44;
+  const pos = [], uv = [], idx = [];
+  for (let r = 0; r <= RINGS; r++) {
+    const rr = r / RINGS;
+    for (let s = 0; s <= SEG; s++) {
+      const a = (s / SEG) * TAU;
+      const x = F.x + Math.cos(a) * F.rx * rr, z = F.z + Math.sin(a) * F.rz * rr;
+      pos.push(x, getTerrainHeight(x, z) + 0.05, z);
+      uv.push(0.5 + Math.cos(a) * rr * 0.5, 0.5 + Math.sin(a) * rr * 0.5);
+    }
+  }
+  for (let r = 0; r < RINGS; r++) for (let s = 0; s < SEG; s++) {
+    const a = r * (SEG + 1) + s, b = a + SEG + 1;
+    idx.push(a, b, a + 1, a + 1, b, b + 1);
+  }
+  const fgeo = ctx.track(new THREE.BufferGeometry());
+  fgeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  fgeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  fgeo.setIndex(idx);
+  fgeo.computeVertexNormals();
+  fgeo.computeBoundingSphere();
+  const mapT = ctx.T.straw.map.clone(); mapT.repeat.set(10, 10); mapT.needsUpdate = true; ctx.track(mapT);
+  const nrmT = ctx.T.straw.normalMap.clone(); nrmT.repeat.set(10, 10); nrmT.needsUpdate = true; ctx.track(nrmT);
+  const fmat = ctx.track(new THREE.MeshStandardMaterial({
+    map: mapT, normalMap: nrmT, roughnessMap: ctx.T.straw.roughnessMap,
+    alphaMap: ctx.T.fieldMask, transparent: true, depthWrite: false,
+    color: 0xd8b35e, roughness: 1, metalness: 0,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+  }));
+  fmat.name = 'wheatFieldGround';
+  const fmesh = new THREE.Mesh(fgeo, fmat);
+  fmesh.name = 'WheatFieldGround';
+  fmesh.receiveShadow = true;
+  fmesh.renderOrder = 1;
+  farmGroup.add(fmesh);
+
+  /* 2) 밀 이삭 카드 — 십자 3장(0.72×1.0m) InstancedMesh, 바람에 밭 전체가 물결친다 */
+  const low = ctx.quality === 'low';
+  const N = low ? F.countLow : F.count;
+  const rng = mulberry32(0x4ea7);
+  const cardGeo = ctx.track((() => {
+    const g1 = new THREE.PlaneGeometry(0.72, 1.0); g1.translate(0, 0.5, 0);
+    const g2 = new THREE.PlaneGeometry(0.72, 1.0); g2.rotateY(Math.PI / 2); g2.translate(0, 0.5, 0);
+    const g3 = new THREE.PlaneGeometry(0.72, 1.0); g3.rotateY(Math.PI / 4); g3.translate(0, 0.5, 0);
+    return mergeGeos([g1.toNonIndexed(), g2.toNonIndexed(), g3.toNonIndexed()]);
+  })());
+  const mat = ctx.track(new THREE.MeshStandardMaterial({
+    map: ctx.T.wheat, alphaTest: 0.32, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, color: 0xffffff
+  }));
+  mat.name = 'wheatBlade';
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = ctx.timeUniform;
+    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', [
+      '#include <begin_vertex>',
+      'vec4 wpos = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);',
+      'float wv = sin(uTime * 1.25 + wpos.x * 0.20 + wpos.z * 0.16) * 0.60 + sin(uTime * 2.15 + wpos.x * 0.55 + wpos.z * 0.33) * 0.25 + sin(uTime * 0.62 + wpos.z * 0.9) * 0.15;',
+      'float wf = transformed.y * transformed.y;',
+      'transformed.x += wv * 0.17 * wf;',
+      'transformed.z += wv * 0.11 * wf;'
+    ].join('\n'));
+  };
+  ctx.wheatMat = mat;
+  const wheat = new THREE.InstancedMesh(cardGeo, mat, N);
+  wheat.name = 'WheatField';
+  wheat.castShadow = false; wheat.receiveShadow = false; wheat.frustumCulled = false;
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+  let wi = 0, guard = 0;
+  while (wi < N && guard++ < N * 12) {
+    // 균일 난수 대신 저편향: 원 안 금빛 밀밭 + 가장자리 약간 흩뿌림
+    const a = rng() * TAU, rr = Math.sqrt(rng()) * 0.97;
+    const x = F.x + Math.cos(a) * F.rx * rr, z = F.z + Math.sin(a) * F.rz * rr;
+    if (Math.hypot(x - FARM.scarecrow.x, z - FARM.scarecrow.z) < 1.35) continue;
+    let skip = false;
+    for (const h of FARM.haystacks) if (Math.hypot(x - h.x, z - h.z) < h.r + 0.55) { skip = true; break; }
+    if (skip) continue;
+    if (Math.hypot(x - FARM.cart.x, z - FARM.cart.z) < 2.0) continue;
+    for (const w of FARM.stoneWall) if (distToPolylinePts(x, z, w.pts) < 0.8) { skip = true; break; }
+    if (skip) continue;
+    const hgt = F.wheatHMin + rng() * (F.wheatHMax - F.wheatHMin);
+    const sxz = 0.82 + rng() * 0.42;
+    _e.set(0, rng() * TAU, 0); _q.setFromEuler(_e);
+    _p.set(x, getTerrainHeight(x, z) - 0.03, z); _s.set(sxz, hgt, sxz);
+    _m.compose(_p, _q, _s);
+    wheat.setMatrixAt(wi, _m);
+    const tone = rng();
+    _c.setRGB(0.86 + tone * 0.26, 0.82 + tone * 0.24, 0.62 + tone * 0.24);
+    wheat.setColorAt(wi, _c);
+    wi++;
+  }
+  wheat.count = wi;
+  wheat.instanceMatrix.needsUpdate = true;
+  if (wheat.instanceColor) wheat.instanceColor.needsUpdate = true;
+  farmGroup.add(wheat);
+  ctx.wheat = wheat;
+  ctx.wheatCount = wi;
+}
+
+/** 중세 목조 풍차 — 강돌 기단 + 통나무 타워 + 회전 갤러리 + 원뿔 지붕 + 4날개 천 돛(회전) */
+function buildWindmill(ctx, farmGroup) {
+  const W = FARM.windmill, M = ctx.M;
+  const gy = getTerrainHeight(W.x, W.z);
+  const grp = new THREE.Group();
+  grp.name = 'Windmill';
+  grp.position.set(W.x, gy, W.z);
+  grp.rotation.y = W.ry;
+  farmGroup.add(grp);
+  const b = createBatch(M);
+  const f0 = new THREE.Matrix4();
+
+  /* 1) 강돌 기단(테이퍼 16각) + 문 앞 돌계단 */
+  const baseGeo = new THREE.LatheGeometry([new THREE.Vector2(2.62, -0.8), new THREE.Vector2(2.5, 0.2), new THREE.Vector2(2.32, 0.9), new THREE.Vector2(2.2, 1.45)], 16);
+  scaleUV(baseGeo, 6.4, 1.5);
+  b.add('stone', baseGeo, mM(0, 0, 0));
+  b.add('stoneLight', bevelBoxGeo(2.0, 1.38, 1.05, 0.06), mM(0, 0.69, 2.78));
+  b.add('stone', bevelBoxGeo(1.5, 0.42, 0.5, 0.05), mM(0, 0.21, 3.5));
+
+  /* 2) 목조 타워(위로 가늘어지는 16각 통나무 몸체) + 어두운 들보 띠 4줄 */
+  const towerH = W.towerH;
+  const towerGeo = new THREE.LatheGeometry([new THREE.Vector2(1.95, 1.45), new THREE.Vector2(1.9, 2.2), new THREE.Vector2(1.72, 3.4), new THREE.Vector2(1.5, 5.0), new THREE.Vector2(1.34, 1.45 + towerH)], 16);
+  scaleUV(towerGeo, 9.0, 3.4);
+  b.add('timber', towerGeo, mM(0, 0, 0));
+  for (const [ty, rr] of [[1.5, 1.97], [2.9, 1.82], [4.3, 1.62], [5.4, 1.45], [1.45 + towerH, 1.36]]) {
+    b.add('beam', new THREE.TorusGeometry(rr, 0.075, 6, 22), mM(0, ty, 0, Math.PI / 2, 0, 0));
+  }
+  // 세로 기둥 8본(외벽 요철)
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * TAU + 0.21;
+    const cx = Math.cos(a), cz = Math.sin(a);
+    const r0 = 1.98, r1 = 1.37;
+    const x0 = cx * r0, z0 = cz * r0, x1 = cx * r1, z1 = cz * r1;
+    const dy = (1.45 + towerH) - 1.45, dx = x1 - x0, dz = z1 - z0;
+    const len = Math.hypot(dx, dy, dz);
+    b.add('beam', bevelBoxGeo(0.12, len, 0.12, 0.02), mM((x0 + x1) / 2, (1.45 + (1.45 + towerH)) / 2, (z0 + z1) / 2, Math.atan2(dz, dy), 0, -Math.atan2(dx, dy)));
+  }
+
+  /* 3) 회전 갤러리(나무 발코니) — 2.55m 높이 링 데크 + 난간 기둥 10 + 난간대 */
+  const galY = 2.55;
+  const deck = new THREE.RingGeometry(1.72, 2.42, 22, 1);
+  const duv = deck.attributes.uv;
+  for (let i = 0; i < duv.count; i++) duv.setXY(i, duv.getX(i) * 3.0, duv.getY(i) * 3.0);
+  b.add('timber', deck, mM(0, galY, 0, -Math.PI / 2, 0, 0));
+  b.add('beam', new THREE.TorusGeometry(2.4, 0.07, 5, 22), mM(0, galY - 0.02, 0, Math.PI / 2, 0, 0));
+  for (let k = 0; k < 10; k++) {
+    const a = (k / 10) * TAU + 0.15;
+    const px = Math.cos(a) * 2.32, pz = Math.sin(a) * 2.32;
+    b.add('beam', bevelBoxGeo(0.09, 0.95, 0.09, 0.015), mM(px, galY + 0.48, pz));
+    // 받침 버팀대(데크 밑 → 타워)
+    b.add('beam', bevelBoxGeo(0.08, 0.8, 0.08, 0.015), mM(Math.cos(a) * 2.02, galY - 0.36, Math.sin(a) * 2.02, 0, -a, 0.72));
+  }
+  b.add('beam', new THREE.TorusGeometry(2.32, 0.055, 5, 22), mM(0, galY + 0.95, 0, Math.PI / 2, 0, 0));
+  b.add('beam', new THREE.TorusGeometry(2.32, 0.045, 5, 22), mM(0, galY + 0.55, 0, Math.PI / 2, 0, 0));
+
+  /* 4) 원뿔 지붕(shingleDark) + 꼭대기 청동 풍향구 + 꼬리 장대 */
+  const capGeo = new THREE.ConeGeometry(1.66, 2.15, 16, 1);
+  scaleUV(capGeo, 8.6, 2.1);
+  b.add('shingleDark', capGeo, mM(0, 1.45 + towerH + 1.02, 0));
+  b.add('beam', new THREE.TorusGeometry(1.68, 0.07, 5, 20), mM(0, 1.45 + towerH + 0.02, 0, Math.PI / 2, 0, 0));
+  b.add('brass', new THREE.SphereGeometry(0.16, 10, 8), mM(0, 1.45 + towerH + 2.1 + 0.12, 0));
+  b.add('iron', cylGeo(0.03, 0.03, 0.7, 6), mM(0, 1.45 + towerH + 2.1 + 0.42, 0));
+  // 꼬리 장대(바람 방향으로 돌리는 장대) — 타워 꼭대기 뒤쪽
+  b.add('log', cylGeo(0.08, 0.1, 4.4, 8), mM(0, 5.4, -3.2, 0.95, 0, 0));
+  b.add('beam', bevelBoxGeo(1.5, 0.1, 0.1, 0.015), mM(0, 3.3, -5.05, 0, 0, 0));
+
+  /* 5) 축(로컬 +Z) · 문(타워 정면) · 창 2개 */
+  const hubZ = 2.55;
+  b.add('log', cylGeo(0.15, 0.19, 3.5, 10), mM(0, W.hubY, 0.9, Math.PI / 2, 0, 0));
+  addDoor(ctx, b, mFrame(0, 1.42, 1.97, 0), { w: 0.86, h: 1.72, arch: true });
+  addWindow(ctx, b, mFrame(0, 4.15, 1.72, 0), { w: 0.72, h: 0.82, mat: 'windowB' });
+  addWindow(ctx, b, mFrame(1.86, 3.6, 0, Math.PI / 2), { w: 0.64, h: 0.72, mat: 'window' });
+
+  b.flush(grp, { name: 'windmill' });
+
+  /* 6) 4날개 천 돛 — 회전 그룹(정면 +Z 평면, 축은 Z). 돛 4장: 나무 발 + 격자 살 + 천(보(elclothCream)) */
+  const sails = new THREE.Group();
+  sails.name = 'WindmillSails';
+  sails.position.set(0, W.hubY, hubZ);
+  grp.add(sails);
+  const sb = createBatch(M);
+  const R = W.sailRadius;
+  sb.add('log', cylGeo(0.24, 0.3, 0.62, 12), mM(0, 0, 0.05, Math.PI / 2, 0, 0));       // 허브
+  sb.add('brass', cylGeo(0.1, 0.1, 0.2, 10), mM(0, 0, 0.38, Math.PI / 2, 0, 0));
+  const sailLen = R - 0.5;
+  for (let i = 0; i < 4; i++) {
+    const a = i * (Math.PI / 2) + 0.42;
+    const Fb = mM(0, 0, 0.12, 0, 0, a - Math.PI / 2);       // 블레이드 로컬 +Y = 바깥 방향
+    sb.add('beam', bevelBoxGeo(0.16, sailLen, 0.13, 0.02), mMul(Fb, mM(0, 0.35 + sailLen / 2, 0)));                 // 발(주 날)
+    sb.add('beam', bevelBoxGeo(0.1, R - 0.6, 0.1, 0.015), mMul(Fb, mM(0.92, 0.5 + (R - 0.6) / 2, 0)));              // 바깥 레일
+    for (let k = 0; k < 6; k++) {                                                                                    // 격자 살 6개
+      const yy = 1.05 + k * ((sailLen - 0.9) / 5);
+      sb.add('beam', bevelBoxGeo(1.55, 0.065, 0.07, 0.012), mMul(Fb, mM(0.14, yy, 0)));
+    }
+    // 천 돛 — 발 옆 직사각형, 축 주위로 살짝 비틀어(0.24rad) 바람을 받는다
+    sb.add('clothCream', boxGeo(1.5, sailLen - 1.15, 0.03), mMul(Fb, mM(0.16, 0.35 + 0.85 + (sailLen - 1.15) / 2, 0.02, 0, 0.24, 0)));
+    sb.add('clothRed', boxGeo(0.22, 0.5, 0.05), mMul(Fb, mM(0.02, R - 0.1, 0.04, 0, 0, 0.0)));
+  }
+  sb.flush(sails, { name: 'windmillSail' });
+  ctx.windmillSails = sails;
+  ctx.windmill = grp;
+}
+
+/** 허수아비 — 기둥 · 십자 막대 · 천옷 몸통 · 베 자루 머리 · 밀짚모자 · 밀짚 손 (농장 배치에 병합) */
+function addScarecrow(ctx, b) {
+  const S = FARM.scarecrow;
+  const gy = getTerrainHeight(S.x, S.z);
+  const F = mFrame(S.x, gy, S.z, S.ry);
+  const s = S.h / 1.95;
+  b.add('log', cylGeo(0.06 * s, 0.075 * s, 1.9 * s, 8), mMul(F, mM(0, 0.93 * s, 0)));
+  b.add('beam', bevelBoxGeo(1.6 * s, 0.085, 0.085, 0.018), mMul(F, mM(0, 1.32 * s, 0)));
+  // 몸통(찢어진 남색 외투) + 밑단 밀짚
+  const torso = new THREE.CylinderGeometry(0.26 * s, 0.42 * s, 0.82 * s, 10);
+  b.add('clothBlue', torso, mMul(F, mM(0, 1.02 * s, 0)));
+  b.add('straw', new THREE.ConeGeometry(0.46 * s, 0.28 * s, 10), mMul(F, mM(0, 0.56 * s, 0)));
+  // 소매 2개 + 밀짚 손
+  for (const sx of [-1, 1]) {
+    b.add('clothBlue', cylGeo(0.1 * s, 0.14 * s, 0.52 * s, 8), mMul(F, mM(sx * 0.48 * s, 1.32 * s, 0, 0, 0, sx * Math.PI / 2)));
+    b.add('straw', new THREE.ConeGeometry(0.11 * s, 0.24 * s, 8), mMul(F, mM(sx * 0.86 * s, 1.32 * s, 0, 0, 0, -sx * Math.PI / 2)));
+  }
+  // 머리(베 자루) + 눈·코·입 + 밀짚모자
+  b.add('sackCloth', new THREE.SphereGeometry(0.2 * s, 10, 8), mMul(F, mM(0, 1.62 * s, 0)));
+  for (const sx of [-1, 1]) b.add('dark', new THREE.SphereGeometry(0.032 * s, 6, 5), mMul(F, mM(sx * 0.07 * s, 1.66 * s, 0.175 * s)));
+  b.add('clothRed', new THREE.ConeGeometry(0.045 * s, 0.13 * s, 6), mMul(F, mM(0, 1.6 * s, 0.21 * s, Math.PI / 2, 0, 0)));
+  b.add('dark', boxGeo(0.14 * s, 0.03 * s, 0.03 * s), mMul(F, mM(0, 1.54 * s, 0.18 * s)));
+  b.add('straw', new THREE.ConeGeometry(0.32 * s, 0.3 * s, 12), mMul(F, mM(0, 1.94 * s, 0)));
+  b.add('strawDark', cylGeo(0.46 * s, 0.46 * s, 0.035 * s, 14), mMul(F, mM(0, 1.82 * s, 0)));
+  b.add('rope', cylGeo(0.215 * s, 0.215 * s, 0.035 * s, 10), mMul(F, mM(0, 1.46 * s, 0)));
+  for (const by of [1.12, 0.94]) b.add('brass', new THREE.SphereGeometry(0.03 * s, 6, 5), mMul(F, mM(0, by * s, 0.31 * s * (by > 1 ? 0.92 : 1.0))));
+}
+
+/** 건초 더미 — 라테 돔 InstancedMesh(볏짚 재질) + 꼭대기 노끈 */
+function buildHaystacks(ctx, farmGroup) {
+  const prof = [new THREE.Vector2(0.86, 0), new THREE.Vector2(1.0, 0.16), new THREE.Vector2(0.98, 0.36), new THREE.Vector2(0.78, 0.58), new THREE.Vector2(0.5, 0.78), new THREE.Vector2(0.22, 0.93), new THREE.Vector2(0.0, 1.0)];
+  const geo = ctx.track(new THREE.LatheGeometry(prof, 12));
+  scaleUV(geo, 3.0, 1.5);
+  const mesh = new THREE.InstancedMesh(geo, ctx.M.straw, FARM.haystacks.length);
+  mesh.name = 'Haystacks';
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+  for (let i = 0; i < FARM.haystacks.length; i++) {
+    const h = FARM.haystacks[i];
+    _e.set((i % 2 ? 0.06 : -0.05), i * 1.7, (i % 3 - 1) * 0.05); _q.setFromEuler(_e);
+    _p.set(h.x, getTerrainHeight(h.x, h.z) - 0.04, h.z); _s.set(h.r, h.h, h.r);
+    _m.compose(_p, _q, _s);
+    mesh.setMatrixAt(i, _m);
+    const tone = 0.86 + (i % 3) * 0.07;
+    _c.setRGB(tone * 1.04, tone, tone * 0.82);
+    mesh.setColorAt(i, _c);
+  }
+  mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  farmGroup.add(mesh);
+  ctx.haystacks = mesh;
+}
+
+/** 낮은 돌담 — 길을 따라 2단 쌓은 강돌 + 덮개돌(지형 경사 추적, 농장 배치에 병합) */
+function buildFarmStoneWall(ctx, b) {
+  const rng = mulberry32(0x57a1);
+  for (const w of FARM.stoneWall) {
+    const pts = w.pts;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const ax = pts[i][0], az = pts[i][1], bx = pts[i + 1][0], bz = pts[i + 1][1];
+      const len = Math.hypot(bx - ax, bz - az);
+      const n = Math.max(1, Math.round(len / 0.58));
+      const ry = Math.atan2(bx - ax, bz - az);
+      for (let k = 0; k < n; k++) {
+        const t = (k + 0.5) / n;
+        const x = ax + (bx - ax) * t + (rng() - 0.5) * 0.08, z = az + (bz - az) * t + (rng() - 0.5) * 0.08;
+        const gy = getTerrainHeight(x, z);
+        const sw = 0.5 + rng() * 0.16, sd = 0.44 + rng() * 0.12;
+        b.add(rng() < 0.3 ? 'stoneLight' : (rng() < 0.15 ? 'stoneDark' : 'stone'), bevelBoxGeo(sd, 0.25 + rng() * 0.05, sw, 0.045), mM(x, gy + 0.11, z, (rng() - 0.5) * 0.05, ry + (rng() - 0.5) * 0.12, (rng() - 0.5) * 0.05));
+        if (rng() < 0.86) b.add(rng() < 0.4 ? 'stoneLight' : 'stone', bevelBoxGeo(sd * 0.92, 0.22 + rng() * 0.05, sw * 0.92, 0.045), mM(x + (rng() - 0.5) * 0.06, gy + 0.36, z + (rng() - 0.5) * 0.06, (rng() - 0.5) * 0.06, ry + (rng() - 0.5) * 0.16, (rng() - 0.5) * 0.05));
+        if (rng() < 0.6) b.add('stoneLight', bevelBoxGeo(sd * 0.8, 0.13, sw * 1.05, 0.05), mM(x, gy + 0.55, z, 0, ry + (rng() - 0.5) * 0.2, (rng() - 0.5) * 0.08));
+      }
+    }
+  }
+}
+
+/** 농장 손수레 — 경사진 나무 수레 + 바퀴 2 + 밀 단 2묶음 + 자루 (농장 배치에 병합) */
+function addFarmCart(ctx, b) {
+  const C = FARM.cart;
+  const gy = getTerrainHeight(C.x, C.z);
+  const F = mFrame(C.x, gy, C.z, C.ry);
+  const T = mMul(F, mM(0, 0.0, 0, 0, 0, 0.10));        // 손잡이 쪽으로 살짝 기울여 세워 둔 수레
+  // 수레판 + 옆판
+  b.add('timber', bevelBoxGeo(1.5, 0.1, 0.92, 0.025), mMul(T, mM(0, 0.68, 0)));
+  for (const sz of [-0.46, 0.46]) b.add('timber', bevelBoxGeo(1.5, 0.34, 0.06, 0.018), mMul(T, mM(0, 0.9, sz)));
+  b.add('timber', bevelBoxGeo(0.06, 0.34, 0.9, 0.018), mMul(T, mM(-0.73, 0.9, 0)));
+  b.add('timberDark', bevelBoxGeo(0.06, 0.3, 0.9, 0.018), mMul(T, mM(0.73, 0.86, 0)));
+  // 바퀴 2개(테 + 살 6 + 허브)
+  for (const sz of [-0.58, 0.58]) {
+    const Wc = mMul(T, mM(0, 0.46, sz, Math.PI / 2, 0, 0));
+    b.add('timberDark', new THREE.TorusGeometry(0.42, 0.055, 6, 16), Wc);
+    b.add('iron', new THREE.TorusGeometry(0.47, 0.02, 4, 16), Wc);
+    for (let k = 0; k < 6; k++) b.add('beam', bevelBoxGeo(0.06, 0.82, 0.06, 0.012), mMul(Wc, mM(0, 0, 0, 0, 0, (k / 6) * Math.PI)));
+    b.add('log', cylGeo(0.09, 0.09, 0.2, 8), Wc);
+  }
+  // 축 + 손잡이 자루 2개
+  b.add('log', cylGeo(0.05, 0.05, 1.36, 8), mMul(T, mM(0, 0.46, 0, Math.PI / 2, 0, 0)));
+  for (const sz of [-0.3, 0.3]) b.add('beam', bevelBoxGeo(1.0, 0.075, 0.075, 0.015), mMul(T, mM(1.25, 0.72, sz, 0, 0, -0.24)));
+  // 실린 밀 단 2묶음 + 포대
+  for (const [hx, hz, hr] of [[-0.28, -0.12, 0.21], [0.22, 0.16, 0.19]]) {
+    b.add('straw', cylGeo(hr, hr * 1.12, 0.95, 10), mMul(T, mM(hx, 1.18, hz, 0, 0.3, Math.PI / 2)));
+    b.add('rope', cylGeo(hr * 1.13, hr * 1.13, 0.05, 10), mMul(T, mM(hx, 1.18, hz, 0, 0.3, Math.PI / 2)));
+  }
+  addSack(ctx, b, T, -0.42, 0.74, 0.2, 0.62, 0.5);
+}
+
+function buildFarm(ctx) {
+  const F = FARM;
+  const grp = new THREE.Group();
+  grp.name = 'Farm';
+  ctx.scene.add(grp);
+  buildWheatField(ctx, grp);
+  buildWindmill(ctx, grp);
+  buildHaystacks(ctx, grp);
+  const b = createBatch(ctx.M);
+  addScarecrow(ctx, b);
+  buildFarmStoneWall(ctx, b);
+  addFarmCart(ctx, b);
+  b.flush(grp, { name: 'farm' });
+  ctx.farm = grp;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   2026-12-26 확장 ② 남쪽 시냇물 — 흐르는 맑은 물 셰이더(노멀·UV 스크롤) + 아치형 나무 다리 + 물레방아 방앗간
+   ═══════════════════════════════════════════════════════════════════════════ */
+const GLSL_BROOK_VERT = [
+  'uniform float uTime;',
+  'varying vec2 vUv;',
+  'varying vec3 vW;',
+  'varying vec3 vView;',
+  'void main(){',
+  '  vUv = uv;',
+  '  vec3 p = position;',
+  '  float edge = sin(clamp(uv.x, 0.0, 1.0) * 3.14159265);',
+  '  p.y += (sin(uv.y * 3.1 - uTime * 2.6 + uv.x * 2.0) * 0.5 + sin(uv.y * 6.4 - uTime * 3.7) * 0.5) * 0.03 * edge;',
+  '  vec4 wp = modelMatrix * vec4(p, 1.0);',
+  '  vW = wp.xyz;',
+  '  vView = normalize(cameraPosition - wp.xyz);',
+  '  gl_Position = projectionMatrix * viewMatrix * wp;',
+  '}'
+].join('\n');
+const GLSL_BROOK_FRAG = [
+  'uniform float uTime, uFlow, uOpacity;',
+  'uniform vec3 uDeep, uShallow, uSky, uSunDir, uFoam;',
+  'varying vec2 vUv;',
+  'varying vec3 vW;',
+  'varying vec3 vView;',
+  'float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }',
+  'float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
+  '  float a = hash21(i), b = hash21(i + vec2(1.0, 0.0)), c = hash21(i + vec2(0.0, 1.0)), d = hash21(i + vec2(1.0, 1.0));',
+  '  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }',
+  'void main(){',
+  '  float x = vUv.x, y = vUv.y;',
+  '  float edge = min(x, 1.0 - x) * 2.0;',
+  '  float t = uTime;',
+  '  vec2 flow = vec2(x * 3.0, y * 0.62 - t * uFlow);',
+  '  float n1 = vnoise(flow * vec2(2.2, 2.6));',
+  '  float n2 = vnoise(flow * vec2(5.1, 6.3) + vec2(4.2, 1.7));',
+  '  float n3 = vnoise(flow * vec2(11.0, 13.0) + vec2(9.1, 3.3));',
+  '  vec3 nrm = normalize(vec3((n1 - 0.5) * 0.6 + (n2 - 0.5) * 0.36, 1.0, (n2 - 0.5) * 0.52 + (n3 - 0.5) * 0.22));',
+  '  vec3 V = normalize(vView);',
+  '  float fres = pow(1.0 - clamp(dot(nrm, V), 0.0, 1.0), 2.6);',
+  '  vec3 col = mix(uDeep, uShallow, clamp(edge * 0.9 + (n1 - 0.5) * 0.35, 0.0, 1.0));',
+  '  col = mix(col, uSky, clamp(fres * 0.85 + 0.08, 0.0, 0.80));',
+  '  vec3 L = normalize(uSunDir);',
+  '  vec3 H = normalize(L + V);',
+  '  float spec = pow(max(dot(nrm, H), 0.0), 70.0) * (0.55 + 0.45 * n3);',
+  '  col += vec3(1.0, 0.86, 0.62) * spec * 1.35;',
+  '  float ripple = smoothstep(0.62, 0.86, n2 * 0.62 + n3 * 0.42 + (1.0 - edge) * 0.18);',
+  '  float foamEdge = smoothstep(0.55, 0.0, edge) * smoothstep(0.45, 0.8, n1 + n3 * 0.5);',
+  '  col = mix(col, uFoam, clamp(ripple * 0.26 + foamEdge * 0.55, 0.0, 0.85));',
+  '  float a = smoothstep(0.0, 0.22, edge) * uOpacity;',
+  '  gl_FragColor = vec4(col, a);',
+  '}'
+].join('\n');
+
+/** 시냇물 띠 지오메트리 — Catmull-Rom 중심선을 폭원으로 쓸고 지형 높이 + lift 에 앉힌다. uv.x=폭 0..1, uv.y=흐른 거리(m) */
+function brookRibbonGeo(pts, width, lift) {
+  const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], 0, p[1])), false, 'catmullrom', 0.5);
+  const steps = Math.max(16, Math.round(curve.getLength() / 0.7));
+  const sampled = curve.getSpacedPoints(steps);
+  const positions = new Float32Array((steps + 1) * 2 * 3);
+  const uvs = new Float32Array((steps + 1) * 2 * 2);
+  const indices = [];
+  let acc = 0;
+  for (let i = 0; i <= steps; i++) {
+    const p = sampled[i], p2 = sampled[Math.min(steps, i + 1)], p0 = sampled[Math.max(0, i - 1)];
+    let tx = p2.x - p0.x, tz = p2.z - p0.z;
+    const tl = Math.hypot(tx, tz) || 1;
+    tx /= tl; tz /= tl;
+    const nx = -tz, nz = tx;
+    if (i > 0) acc += Math.hypot(p.x - sampled[i - 1].x, p.z - sampled[i - 1].z);
+    const t = i / steps;
+    const taper = Math.min(smoothstep01(t / 0.05), smoothstep01((1 - t) / 0.05));
+    const w = width * (0.5 + 0.5 * taper);
+    const lx = p.x + nx * w / 2, lz = p.z + nz * w / 2;
+    const rx = p.x - nx * w / 2, rz = p.z - nz * w / 2;
+    const k = i * 6;
+    positions[k] = lx; positions[k + 1] = getTerrainHeight(lx, lz) + lift; positions[k + 2] = lz;
+    positions[k + 3] = rx; positions[k + 4] = getTerrainHeight(rx, rz) + lift; positions[k + 5] = rz;
+    const ku = i * 4;
+    uvs[ku] = 0; uvs[ku + 1] = acc; uvs[ku + 2] = 1; uvs[ku + 3] = acc;
+    if (i < steps) {
+      const a = i * 2, b = i * 2 + 1, c = (i + 1) * 2, d = (i + 1) * 2 + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/** 연못 원형 그리드 — uv.x = 반지름 비(0.5=중심 → 1=가장자리) 로 물 셰이더 가장자리 페더를 그대로 쓴다 */
+function brookPondGeo(P, lift) {
+  const RINGS = 6, SEG = 26;
+  const pos = [], uv = [], idx = [];
+  for (let r = 0; r <= RINGS; r++) {
+    const rr = r / RINGS;
+    for (let s = 0; s <= SEG; s++) {
+      const a = (s / SEG) * TAU;
+      const x = P.x + Math.cos(a) * P.rx * rr, z = P.z + Math.sin(a) * P.rz * rr;
+      pos.push(x, getTerrainHeight(x, z) + lift, z);
+      uv.push(0.5 + 0.5 * rr, a * rr * 3.0);
+    }
+  }
+  for (let r = 0; r < RINGS; r++) for (let s = 0; s < SEG; s++) {
+    const a = r * (SEG + 1) + s, b = a + SEG + 1;
+    idx.push(a, b, a + 1, a + 1, b, b + 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/** 아치형 나무 다리 — 남쪽 길이 시냇물을 건너는 곳(0.15, 23.5), 완만한 아치 판자 + 난간 + 돌 교각 */
+function buildBrookBridge(ctx, b) {
+  const B = BROOK.bridge;
+  const sinR = Math.sin(B.ry), cosR = Math.cos(B.ry);
+  const gyN = getTerrainHeight(B.x - sinR * B.span / 2, B.z - cosR * B.span / 2);
+  const gyS = getTerrainHeight(B.x + sinR * B.span / 2, B.z + cosR * B.span / 2);
+  const F = mFrame(B.x, 0, B.z, B.ry);
+  const deckAt = (t) => lerp(gyN, gyS, t) + Math.sin(Math.PI * t) * B.rise + 0.11;
+  const slopeAt = (t) => -Math.atan2((gyS - gyN) + B.rise * Math.PI * Math.cos(Math.PI * t), B.span);
+  /* 판자 22장 */
+  const nP = 22;
+  for (let i = 0; i < nP; i++) {
+    const t = (i + 0.5) / nP;
+    b.add(i % 5 === 0 ? 'timberDark' : 'timber', boxGeo(B.width, 0.075, B.span / nP - 0.02), mMul(F, mM((i % 2 ? 0.03 : -0.03), deckAt(t), -B.span / 2 + t * B.span, slopeAt(t), 0, 0)));
+  }
+  /* 옆 아치 들보 2줄(8분할) + 난간 기둥·난간대 */
+  const seg = 8;
+  for (const sx of [-1, 1]) {
+    const px = sx * (B.width / 2 - 0.1);
+    for (let i = 0; i < seg; i++) {
+      const t0 = i / seg, t1 = (i + 1) / seg, tm = (t0 + t1) / 2;
+      const z0 = -B.span / 2 + t0 * B.span, z1 = -B.span / 2 + t1 * B.span;
+      const y0 = deckAt(t0) - 0.17, y1 = deckAt(t1) - 0.17;
+      const len = Math.hypot(z1 - z0, y1 - y0);
+      b.add('beam', bevelBoxGeo(0.16, 0.22, len + 0.06, 0.025), mMul(F, mM(px, (y0 + y1) / 2, tm * B.span - B.span / 2, -Math.atan2(y1 - y0, z1 - z0), 0, 0)));
+      // 난간대(위 손잡이)
+      const ry0 = deckAt(t0) + 0.98, ry1 = deckAt(t1) + 0.98;
+      const rlen = Math.hypot(z1 - z0, ry1 - ry0);
+      b.add('timber', bevelBoxGeo(0.1, 0.1, rlen + 0.05, 0.02), mMul(F, mM(px, (ry0 + ry1) / 2, tm * B.span - B.span / 2, -Math.atan2(ry1 - ry0, z1 - z0), 0, 0)));
+      const my0 = deckAt(t0) + 0.52, my1 = deckAt(t1) + 0.52;
+      b.add('beam', bevelBoxGeo(0.07, 0.07, rlen, 0.015), mMul(F, mM(px, (my0 + my1) / 2, tm * B.span - B.span / 2, -Math.atan2(my1 - my0, z1 - z0), 0, 0)));
+    }
+    for (const t of [0.03, 0.26, 0.5, 0.74, 0.97]) {
+      const y = deckAt(t);
+      b.add('timberDark', bevelBoxGeo(0.13, 1.16, 0.13, 0.022), mMul(F, mM(px, y + 0.52, -B.span / 2 + t * B.span)));
+      b.add('beam', bevelBoxGeo(0.2, 0.12, 0.2, 0.02), mMul(F, mM(px, y + 1.11, -B.span / 2 + t * B.span)));
+    }
+  }
+  /* 양 끝 돌 교각 + 디딤돌 */
+  for (const sgn of [-1, 1]) {
+    const ez = sgn * (B.span / 2 - 0.35);
+    const ey = (sgn < 0 ? gyN : gyS) - 0.03;
+    b.add('stoneDark', bevelBoxGeo(B.width + 0.7, 0.46, 1.1, 0.05), mMul(F, mM(0, ey - 0.05, ez)));
+    b.add('stone', bevelBoxGeo(B.width + 0.35, 0.16, 0.62, 0.04), mMul(F, mM(0, ey + 0.22, ez + sgn * 0.72)));
+  }
+}
+
+/** 물레방아 — 방앗간(강돌 기단 + 하프팀버 + 널지붕 + 문·창·등롱) + 회전하는 나무 물레방아 바퀴(물에 잠긴 아래·12 물두)
+ *  바퀴는 월드 좌표 (12.6, hubY, 21.5) 의 회전 그룹 — 축은 Z(동서로 흐르는 시냇물과 평행한 바퀴면 XY) */
+function buildWatermill(ctx) {
+  const W = BROOK.watermill, WH = BROOK.waterwheel, M = ctx.M;
+  const gy = getTerrainHeight(W.x, W.z);
+  const grp = new THREE.Group();
+  grp.name = 'Watermill';
+  grp.position.set(W.x, gy - 0.02, W.z);
+  grp.rotation.y = W.ry;
+  ctx.scene.add(grp);
+  const b = createBatch(M);
+  const f0 = new THREE.Matrix4();
+  const w = W.w, d = W.d, wallH = W.wallH, plinthH = 0.55;
+  /* 기단 + 회벽 + 하프팀버 골조 4면 */
+  b.add('stone', bevelBoxGeo(w + 0.32, plinthH + 0.44, d + 0.32, 0.055), mM(0, (plinthH - 0.44) / 2, 0));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.add('stoneLight', bevelBoxGeo(0.42, plinthH + 0.1, 0.42, 0.05), mM(sx * (w / 2 + 0.1), plinthH / 2 - 0.02, sz * (d / 2 + 0.1)));
+  b.add('plaster', boxGeo(w, wallH, d), mM(0, plinthH + wallH / 2, 0));
+  frameHalfTimberWall(b, mFrame(0, plinthH + wallH / 2, d / 2 + 0.01, 0), { w: w + 0.04, h: wallH, studs: [-1.5, 1.5], braces: true });
+  frameHalfTimberWall(b, mFrame(0, plinthH + wallH / 2, -d / 2 - 0.01, Math.PI), { w: w + 0.04, h: wallH, studs: [-1.2, 1.2], braces: true });
+  frameHalfTimberWall(b, mFrame(w / 2 + 0.01, plinthH + wallH / 2, 0, Math.PI / 2), { w: d + 0.04, h: wallH, studs: [-0.8, 0.8], braces: true });
+  frameHalfTimberWall(b, mFrame(-w / 2 - 0.01, plinthH + wallH / 2, 0, -Math.PI / 2), { w: d + 0.04, h: wallH, studs: [-0.8, 0.8], braces: true });
+  /* 박공지붕 + 박공 삼각벽 */
+  const roof = buildGableRoof(ctx, b, f0, { len: w + 0.96, span: d, wallTopY: plinthH + wallH, pitch: 0.72, ov: 0.58, strips: 4, matKey: 'shingle' });
+  const rise = roof.ridgeY - (plinthH + wallH);
+  for (const sx of [1, -1]) {
+    b.add('timber', gableTriangleGeo(d / 2, plinthH + wallH, rise), mM(sx * (w / 2 + 0.005), 0, 0, 0, sx * Math.PI / 2, 0));
+    const gx = sx * (w / 2 + 0.07);
+    for (const zk of [-d * 0.24, 0, d * 0.24]) {
+      const hk = (d / 2 - Math.abs(zk)) * Math.tan(0.72) - 0.05;
+      if (hk > 0.2) b.add('beam', bevelBoxGeo(0.1, hk, 0.11, 0.016), mM(gx, plinthH + wallH + hk / 2, zk));
+    }
+  }
+  /* 문(북쪽=마을 쪽) · 창 · 벽등 · 등롱 글로우 */
+  addDoor(ctx, b, mFrame(-0.95, plinthH, d / 2 + 0.012, 0), { w: 0.9, h: 1.82, arch: true });
+  addWindow(ctx, b, mFrame(1.0, plinthH + 1.36, d / 2 + 0.012, 0), { w: 0.86, h: 0.9, mat: 'windowB', flowerBox: false });
+  addWindow(ctx, b, mFrame(w / 2 + 0.012, plinthH + 1.36, -0.2, Math.PI / 2), { w: 0.8, h: 0.86, mat: 'windowC' });
+  const lanF = mFrame(0.25, plinthH + 1.66, d / 2 + 0.012, 0);
+  addWallLantern(ctx, b, lanF, {});
+  /* 축받침 + 밀 축(방앗간 남쪽 벽 → 바퀴 허브까지, 로컬 -Z) — 월드 +Z(남쪽) */
+  const hubLocalY = WH.hubY + (getTerrainHeight(WH.x, WH.z) - (gy - 0.02));
+  const axleLen = 1.95;
+  b.add('log', cylGeo(0.13, 0.13, axleLen, 10), mM(0, hubLocalY, -d / 2 - axleLen / 2 + 0.05, Math.PI / 2, 0, 0));
+  b.add('beam', bevelBoxGeo(0.26, 1.7, 0.26, 0.03), mM(0, hubLocalY - 0.5, -d / 2 - 1.35));
+  /* 맷돌(그라인드스톤) 기대어 둔 돌 2장 + 자루 */
+  b.add('stone', cylGeo(0.62, 0.62, 0.16, 18), mM(1.55, 0.62, d / 2 + 0.72, 0, 0, Math.PI / 2 - 0.24));
+  b.add('stoneDark', cylGeo(0.58, 0.58, 0.15, 18), mM(2.05, 0.58, d / 2 + 0.66, 0, 0, Math.PI / 2 - 0.24));
+  addSack(ctx, b, f0, -1.85, 0, d / 2 + 0.58, 0.8, 0.3);
+  b.flush(grp, { name: 'watermill' });
+  // 벽등 글로우
+  addGlowSpriteLocal(ctx, grp, mMul(lanF, mM(0, 0.02, 0.48)), 1.3, 0xffb45c, 0.5);
+  addFlameStacklessLight(ctx, grp, 0.25, plinthH + 1.7, d / 2 + 0.55, 0xffb45c, 8, 8.5);
+  ctx.buildings.push(grp);
+  ctx.watermill = grp;
+
+  /* 물레방아 바퀴 — 회전 그룹(월드: 12.6, hubY, 21.5), 바퀴면 XY, 축 Z */
+  const hubY = getTerrainHeight(WH.x, WH.z) + WH.hubY;
+  const wheel = new THREE.Group();
+  wheel.name = 'Waterwheel';
+  wheel.position.set(WH.x, hubY, WH.z);
+  ctx.scene.add(wheel);
+  const wb = createBatch(M);
+  const r = WH.r;
+  for (const zz of [-0.46, 0.46]) {
+    wb.add('timber', new THREE.TorusGeometry(r - 0.07, 0.075, 6, 24), mM(0, 0, zz));
+    wb.add('timberDark', new THREE.TorusGeometry(r * 0.56, 0.05, 5, 20), mM(0, 0, zz));
+    wb.add('iron', new THREE.TorusGeometry(r - 0.02, 0.022, 4, 24), mM(0, 0, zz));
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * TAU + (zz > 0 ? 0.1 : 0.0);
+      wb.add('beam', bevelBoxGeo(0.085, r - 0.16, 0.085, 0.015), mM(Math.cos(a) * (r / 2), Math.sin(a) * (r / 2), zz, 0, 0, a - Math.PI / 2));
+    }
+  }
+  for (let k = 0; k < WH.paddles; k++) {
+    const a = (k / WH.paddles) * TAU;
+    wb.add('timber', bevelBoxGeo(0.56, 0.06, 0.98, 0.015), mM(Math.cos(a) * (r - 0.26), Math.sin(a) * (r - 0.26), 0, 0, 0, a));
+    wb.add('beam', bevelBoxGeo(0.56, 0.05, 0.07, 0.012), mM(Math.cos(a) * (r - 0.26), Math.sin(a) * (r - 0.26), 0.46, 0, 0, a));
+    wb.add('beam', bevelBoxGeo(0.56, 0.05, 0.07, 0.012), mM(Math.cos(a) * (r - 0.26), Math.sin(a) * (r - 0.26), -0.46, 0, 0, a));
+  }
+  wb.add('log', cylGeo(0.24, 0.27, 1.1, 12), mM(0, 0, 0.0, Math.PI / 2, 0, 0));
+  wb.add('iron', new THREE.TorusGeometry(0.265, 0.035, 5, 14), mM(0, 0, 0.72));
+  wb.flush(wheel, { name: 'waterwheel' });
+  ctx.waterwheel = wheel;
+}
+
+function buildBrook(ctx) {
+  const grp = new THREE.Group();
+  grp.name = 'Brook';
+  ctx.scene.add(grp);
+  const T = ctx.T;
+  /* 1) 물 셰이더 재질 — 노멀·UV 스크롤(흐름) · 프레넬 하늘 반사 · 태양 반짝임 · 여울 흰물결 */
+  const waterMat = ctx.track(new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: ctx.timeUniform,
+      uFlow: { value: 0.95 },
+      uOpacity: { value: 0.93 },
+      uDeep: { value: new THREE.Color(0x154a5a) },
+      uShallow: { value: new THREE.Color(0x4f9fa6) },
+      uSky: { value: new THREE.Color(0xffd4a0) },
+      uSunDir: { value: ctx.sunDir || new THREE.Vector3(0.5, 0.35, 0.66) },
+      uFoam: { value: new THREE.Color(0xf6f1df) }
+    },
+    vertexShader: GLSL_BROOK_VERT,
+    fragmentShader: GLSL_BROOK_FRAG,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide
+  }));
+  waterMat.name = 'brookWater';
+  ctx.brookWaterMat = waterMat;
+
+  /* 2) 물 띠(시냇물) + 연못 — 지형 높이 + 0.085 */
+  const waterGeo = ctx.track(brookRibbonGeo(BROOK.pts, BROOK.width, 0.085));
+  const water = new THREE.Mesh(waterGeo, waterMat);
+  water.name = 'BrookWater';
+  water.renderOrder = 2;
+  grp.add(water);
+  const pondGeo = ctx.track(brookPondGeo(BROOK.pond, 0.085));
+  const pond = new THREE.Mesh(pondGeo, waterMat);
+  pond.name = 'BrookPond';
+  pond.renderOrder = 2;
+  grp.add(pond);
+
+  /* 3) 물밑 자갈·모래 침대(어두운 흙 띠) — 물 가장자리 알파로 부드럽게 */
+  const bedMat = ctx.track(new THREE.MeshStandardMaterial({
+    map: T.dirt.map, normalMap: T.dirt.normalMap, roughnessMap: T.dirt.roughnessMap,
+    alphaMap: T.ribbonAlpha, transparent: true, depthWrite: false, color: 0x56675a, roughness: 1, metalness: 0,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
+  }));
+  bedMat.name = 'brookBed';
+  const bedGeo = ctx.track(brookRibbonGeo(BROOK.pts, BROOK.width + 1.5, 0.045));
+  const bed = new THREE.Mesh(bedGeo, bedMat);
+  bed.name = 'BrookBed';
+  bed.receiveShadow = true;
+  bed.renderOrder = 1;
+  grp.add(bed);
+
+  /* 4) 냇가 강돌 — 물가 둘레 + 물속 여울돌 InstancedMesh 1콜 */
+  const rng = mulberry32(0xb00c);
+  const rockGeo = ctx.track(new THREE.DodecahedronGeometry(0.5, 1));
+  { const ruv = rockGeo.attributes.uv; if (ruv) for (let i = 0; i < ruv.count; i++) ruv.setXY(i, ruv.getX(i) * 1.6, ruv.getY(i) * 1.2); }
+  const rockMat = ctx.track(ctx.M.stone.clone());
+  rockMat.name = 'brookStone';
+  rockMat.color = new THREE.Color(0x9aa09a);
+  const MAXS = 130;
+  const stones = new THREE.InstancedMesh(rockGeo, rockMat, MAXS);
+  stones.name = 'BrookStones';
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+  let si = 0;
+  const curve = new THREE.CatmullRomCurve3(BROOK.pts.map((p) => new THREE.Vector3(p[0], 0, p[1])), false, 'catmullrom', 0.5);
+  const cLen = curve.getLength();
+  const cSteps = Math.round(cLen / 1.35);
+  const cSamples = curve.getSpacedPoints(cSteps);
+  for (let i = 0; i <= cSteps && si < MAXS; i++) {
+    const p = cSamples[i];
+    const p2 = cSamples[Math.min(cSteps, i + 1)], p0 = cSamples[Math.max(0, i - 1)];
+    let tx = p2.x - p0.x, tz = p2.z - p0.z; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+    const nx = -tz, nz = tx;
+    for (const side of [-1, 1]) {
+      if (si >= MAXS) break;
+      if (rng() < 0.16) continue;
+      const off = side * (BROOK.width / 2 + 0.05 + rng() * 0.62);
+      const x = p.x + nx * off + (rng() - 0.5) * 0.3, z = p.z + nz * off + (rng() - 0.5) * 0.3;
+      if (Math.hypot(x - BROOK.bridge.x, z - BROOK.bridge.z) < 3.6) continue;   // 다리 교각 자리 비움
+      if (Math.hypot(x - BROOK.waterwheel.x, z - BROOK.waterwheel.z) < 1.5) continue;
+      const sc = 0.42 + rng() * 0.62;
+      _e.set(rng() * 1.2 - 0.6, rng() * TAU, rng() * 1.2 - 0.6); _q.setFromEuler(_e);
+      _p.set(x, getTerrainHeight(x, z) + sc * 0.16, z); _s.set(sc * (0.95 + rng() * 0.6), sc * (0.62 + rng() * 0.4), sc * (0.95 + rng() * 0.5));
+      _m.compose(_p, _q, _s); stones.setMatrixAt(si, _m);
+      const tone = 0.8 + rng() * 0.3;
+      if (rng() < 0.3) _c.setRGB(tone * 0.78, tone * 0.86, tone * 0.72); else _c.setRGB(tone, tone * 0.98, tone * 0.93);
+      stones.setColorAt(si, _c); si++;
+    }
+    // 물속 여울돌 1개 꼴
+    if (si < MAXS && rng() < 0.72) {
+      const off = (rng() * 2 - 1) * (BROOK.width * 0.32);
+      const x = p.x + nx * off + (rng() - 0.5) * 0.25, z = p.z + nz * off + (rng() - 0.5) * 0.25;
+      if (Math.hypot(x - BROOK.bridge.x, z - BROOK.bridge.z) > 3.4 && Math.hypot(x - BROOK.waterwheel.x, z - BROOK.waterwheel.z) > 1.4 && !inBrookPond(x, z, -0.8)) {
+        const sc = 0.26 + rng() * 0.34;
+        _e.set(rng() * 1.2 - 0.6, rng() * TAU, rng() * 1.2 - 0.6); _q.setFromEuler(_e);
+        _p.set(x, getTerrainHeight(x, z) + sc * 0.14, z); _s.set(sc * 1.1, sc * 0.6, sc * 1.0);
+        _m.compose(_p, _q, _s); stones.setMatrixAt(si, _m);
+        const tone = 0.72 + rng() * 0.24;
+        _c.setRGB(tone * 0.9, tone * 0.96, tone * 0.92);
+        stones.setColorAt(si, _c); si++;
+      }
+    }
+  }
+  stones.count = si;
+  stones.castShadow = true; stones.receiveShadow = true; stones.frustumCulled = false;
+  stones.instanceMatrix.needsUpdate = true;
+  if (stones.instanceColor) stones.instanceColor.needsUpdate = true;
+  grp.add(stones);
+  ctx.brookStones = stones;
+
+  /* 5) 아치형 나무 다리 + 물레방아 방앗간 — 다른 세계 배치와 같은 배치로 합친다 */
+  const b = createBatch(ctx.M);
+  buildBrookBridge(ctx, b);
+  b.flush(grp, { name: 'bridge' });
+  buildWatermill(ctx);
+  ctx.brook = grp;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   2026-12-26 확장 ③ 중세 조각 나무 간판 4종 — 단철 브래킷(소용돌이 곱슬) + 사슬 2줄 + 조각 문양 나무판
+   · 여관(멧돼지 머리+맥주잔) · 대장간(망치+모루) · 잡화점(돈주머니+등불) · 촌장집(등불+두루마리)
+   · 평소 떠 있는 아이콘 0개 — 5m 근접 시 sampleSignLabel() 이 1줄 라벨(Noto Serif KR)을 페이드인으로 돌려준다
+   ═══════════════════════════════════════════════════════════════════════════ */
+/** 간판 나무판 모양 4종(로컬 XY 평면 shape → 두께 X 방향 Extrude, 판면은 ±X 를 향한다) */
+function signBoardShape(kind, hw = 0.42, hh = 0.47) {
+  const s = new THREE.Shape();
+  if (kind === 'arch') {
+    s.moveTo(-hw, -hh); s.lineTo(hw, -hh); s.lineTo(hw, hh * 0.42);
+    s.absarc(0, hh * 0.42, hw, 0, Math.PI, false);
+    s.lineTo(-hw, -hh);
+    return s;
+  }
+  if (kind === 'shield') {
+    s.moveTo(-hw, hh); s.lineTo(hw, hh); s.lineTo(hw, -hh * 0.38);
+    s.quadraticCurveTo(hw * 0.82, -hh * 0.86, 0, -hh);
+    s.quadraticCurveTo(-hw * 0.82, -hh * 0.86, -hw, -hh * 0.38);
+    s.lineTo(-hw, hh);
+    return s;
+  }
+  if (kind === 'notch') {
+    const c = 0.17;
+    s.moveTo(-hw + c, -hh); s.lineTo(hw - c, -hh); s.lineTo(hw, -hh + c); s.lineTo(hw, hh - c); s.lineTo(hw - c, hh);
+    s.lineTo(-hw + c, hh); s.lineTo(-hw, hh - c); s.lineTo(-hw, -hh + c); s.lineTo(-hw + c, -hh);
+    return s;
+  }
+  // oval — 촌장집
+  s.absellipse(0, 0, hw, hh, 0, TAU, false, 0);
+  return s;
+}
+
+/** 조각 문양 — 판 양면(±X)에 같은 문양을 대칭으로 얹는다.
+ *  emblemFrame 로컬: x=두께방향(앞면 +x → 판 바깥쪽), y=높이, z=판 폭 방향 */
+function addSignEmblem(b, L, kind) {
+  const faceX = 0.056;
+  for (const side of [-1, 1]) {
+    const E = (dx, y, dz, rx = 0, ry = 0, rz = 0) => mMul(L, mM(side * (faceX + dx), y, dz, rx, ry, rz));
+    const X = (geo, mat, dx, y, dz, rx, ry, rz, sx = 1, sy = 1, sz = 1) => {
+      const m = E(dx, y, dz, rx, ry, rz);
+      if (sx !== 1 || sy !== 1 || sz !== 1) m.multiply(new THREE.Matrix4().makeScale(sx, sy, sz));
+      b.add(mat, geo, m);
+    };
+    if (kind === 'boarMug') {
+      // 멧돼지 머리(왼쪽) — 얼굴·주둥이·엄니·귀·눈 + 옆에 맥주잔(거품)
+      X(new THREE.SphereGeometry(0.15, 10, 8), 'woodCarved', 0.02, 0.08, -0.14, 0, 0, 0, 0.55, 1, 1.05);
+      X(new THREE.CylinderGeometry(0.05, 0.065, 0.13, 10), 'woodCarved', 0.05, -0.01, -0.3, Math.PI / 2, 0, 0, 1, 1, 0.9);
+      for (const s of [-1, 1]) {
+        X(new THREE.ConeGeometry(0.03, 0.11, 6), 'woodCarved', 0.04, 0.06, -0.34 + s * 0.055, 0, 0, s * 0.6);
+        X(new THREE.ConeGeometry(0.055, 0.12, 6), 'woodCarved', 0.02, 0.22, -0.2 + s * 0.09, 0, 0, -s * 0.5);
+        X(new THREE.SphereGeometry(0.018, 6, 5), 'ink', 0.055, 0.13, -0.2 + s * 0.06);
+      }
+      // 맥주잔(오른쪽) — 나무잔·손잡이·거품
+      X(new THREE.CylinderGeometry(0.085, 0.075, 0.22, 10), 'woodCarved', 0.04, -0.06, 0.2);
+      X(new THREE.TorusGeometry(0.06, 0.02, 5, 10), 'woodCarved', 0.04, -0.05, 0.31, 0, 0, 0);
+      for (const [fy, fs] of [[0.075, 0.065], [0.11, 0.05], [0.14, 0.035]]) X(new THREE.SphereGeometry(fs, 8, 6), 'strawDark', 0.02, fy, 0.2 + (fy - 0.1) * 0.3);
+      X(new THREE.TorusGeometry(0.085, 0.014, 4, 10), 'brass', 0.06, -0.06, 0.2, Math.PI / 2, 0, 0);
+    } else if (kind === 'hammerAnvil') {
+      // 모루(아래) — 받침·몸체·뿔 + 망치(위, 대각)
+      X(new THREE.BoxGeometry(0.05, 0.1, 0.3), 'woodCarved', 0.03, -0.28, 0);
+      X(new THREE.BoxGeometry(0.05, 0.12, 0.2), 'woodCarved', 0.03, -0.19, 0);
+      X(new THREE.BoxGeometry(0.06, 0.08, 0.42), 'woodCarved', 0.03, -0.1, 0);
+      X(new THREE.ConeGeometry(0.055, 0.18, 8), 'woodCarved', 0.03, -0.1, 0.28, Math.PI / 2, 0, 0);
+      X(new THREE.BoxGeometry(0.045, 0.42, 0.06), 'woodCarved', 0.04, 0.1, -0.08, 0, 0.78, 0);
+      X(new THREE.BoxGeometry(0.07, 0.15, 0.22), 'brass', 0.055, 0.25, 0.06, 0, 0.78, 0);
+      X(new THREE.BoxGeometry(0.05, 0.1, 0.2), 'woodCarved', 0.04, 0.02, 0.13, 0, -0.7, 0);
+    } else if (kind === 'pouchLantern') {
+      // 돈주머니(왼쪽) + 동전 3 + 등불(오른쪽)
+      X(new THREE.SphereGeometry(0.16, 10, 8), 'woodCarved', 0.03, -0.1, -0.17, 0, 0, 0, 0.55, 1.05, 1);
+      X(new THREE.CylinderGeometry(0.06, 0.1, 0.1, 8), 'woodCarved', 0.03, 0.08, -0.17);
+      X(new THREE.TorusGeometry(0.062, 0.018, 5, 10), 'brass', 0.04, 0.09, -0.17, Math.PI / 2, 0, 0);
+      for (const [cx, cyy] of [[-0.3, -0.3], [-0.18, -0.34], [-0.06, -0.3]]) X(new THREE.CylinderGeometry(0.045, 0.045, 0.022, 10), 'brass', 0.05, cyy, cx, 0, 0, Math.PI / 2);
+      X(new THREE.BoxGeometry(0.06, 0.2, 0.15), 'lanternGlass', 0.04, -0.08, 0.2);
+      X(new THREE.ConeGeometry(0.12, 0.09, 4), 'ironDark', 0.05, 0.07, 0.2, 0, Math.PI / 4, 0);
+      X(new THREE.BoxGeometry(0.07, 0.035, 0.17), 'ironDark', 0.05, -0.2, 0.2);
+      X(new THREE.TorusGeometry(0.06, 0.015, 4, 10), 'ironDark', 0.05, 0.15, 0.2);
+      for (const s of [-1, 1]) X(new THREE.BoxGeometry(0.06, 0.22, 0.022), 'ironDark', 0.05, -0.08, 0.2 + s * 0.075);
+    } else {
+      // 촌장집 — 등불(왼쪽) + 두루마리(오른쪽, 붉은 봉랍)
+      X(new THREE.BoxGeometry(0.06, 0.2, 0.14), 'lanternGlass', 0.04, 0.05, -0.2);
+      X(new THREE.ConeGeometry(0.11, 0.085, 4), 'ironDark', 0.05, 0.19, -0.2, 0, Math.PI / 4, 0);
+      X(new THREE.BoxGeometry(0.07, 0.035, 0.16), 'ironDark', 0.05, -0.07, -0.2);
+      X(new THREE.TorusGeometry(0.055, 0.015, 4, 10), 'ironDark', 0.05, 0.27, -0.2);
+      X(new THREE.CylinderGeometry(0.035, 0.035, 0.3, 8), 'parchment', 0.045, 0.02, 0.2, 0, 0, Math.PI / 2);
+      X(new THREE.CylinderGeometry(0.045, 0.045, 0.33, 8), 'woodCarved', 0.035, 0.02, 0.2, 0, 0, Math.PI / 2);
+      X(new THREE.BoxGeometry(0.03, 0.26, 0.2), 'parchment', 0.05, -0.02, 0.21);
+      X(new THREE.SphereGeometry(0.036, 6, 5), 'clothRed', 0.075, -0.12, 0.24);
+    }
+  }
+}
+
+/** 조각 나무 간판 1종 — wallFrame(벽면 로컬: x=벽을 따라, y=높이, z=벽 바깥) 에 부착.
+ *  시안(village-wooden-signs-concept.png)처럼 단철 브래킷 팔이 벽을 따라 옆으로 뻗고, 사슬 2줄에 매단
+ *  나무판이 벽 바깥(+Z)을 향해 문 앞에서 정면으로 읽힌다. 문양은 앞뒤 양면 조각. */
+function addCarvedWoodenSign(ctx, group, b, frame, kind) {
+  const def = WOODEN_SIGN_DEFS.find((d) => d.key === kind) || WOODEN_SIGN_DEFS[0];
+  const hw = def.hw || 0.42, hh = def.hh || 0.47, armLen = def.armLen || 0.92;
+  const F = frame;
+  const yTop = 0;
+  const cx = armLen - hw - 0.07;                // 나무판 중심 x(브래킷 팔 끝에 맞춤)
+  const boardZ = 0.14;
+  const topExtent = def.shape === 'arch' ? hh * 0.42 + hw : hh;   // 판 윗변 높이(중심 기준)
+  const boardTopY = yTop - 0.27;
+  const boardCY = boardTopY - topExtent;
+
+  /* 1) 단철 브래킷 — 벽 접시판·볼트 + 수평 팔(벽을 따라) + 대각 버팀대 + 소용돌이 곱슬 3 + 끝 고리 */
+  b.add('ironDark', bevelBoxGeo(0.2, 0.74, 0.07, 0.02), mMul(F, mM(0, yTop - 0.22, 0.035)));
+  for (const dy of [-0.54, -0.02]) b.add('ironDark', new THREE.SphereGeometry(0.03, 6, 5), mMul(F, mM(0, yTop + dy, 0.078)));
+  b.add('iron', bevelBoxGeo(armLen, 0.062, 0.06, 0.014), mMul(F, mM(armLen / 2, yTop, 0.075)));
+  {
+    const bx0 = 0.05, by0 = yTop - 0.56, bx1 = armLen * 0.66, by1 = yTop - 0.03;
+    const bl = Math.hypot(bx1 - bx0, by1 - by0);
+    b.add('iron', bevelBoxGeo(bl, 0.045, 0.05, 0.012), mMul(F, mM((bx0 + bx1) / 2, (by0 + by1) / 2, 0.075, 0, 0, Math.atan2(by1 - by0, bx1 - bx0))));
+  }
+  b.add('iron', new THREE.TorusGeometry(0.115, 0.02, 5, 14, Math.PI * 1.45), mMul(F, mM(0.24, yTop - 0.19, 0.075, 0, 0, 0.6)));
+  b.add('iron', new THREE.TorusGeometry(0.125, 0.02, 5, 14, Math.PI * 1.45), mMul(F, mM(armLen * 0.44, yTop + 0.14, 0.075, 0, 0, 0.35)));
+  b.add('iron', new THREE.TorusGeometry(0.085, 0.018, 5, 12, Math.PI * 1.4), mMul(F, mM(armLen - 0.28, yTop + 0.11, 0.075, 0, 0, -0.5)));
+  b.add('iron', new THREE.TorusGeometry(0.07, 0.02, 5, 12, Math.PI * 1.3), mMul(F, mM(armLen - 0.02, yTop - 0.05, 0.075, 0, 0, 2.5)));
+  b.add('iron', new THREE.SphereGeometry(0.04, 8, 6), mMul(F, mM(armLen + 0.03, yTop + 0.02, 0.075)));
+
+  /* 2) 나무판 — shape 를 XY 평면에 두고 Z 로 0.085 두께 압출(앞면 +Z 가 벽 바깥) */
+  const shape = signBoardShape(def.shape, hw, hh);
+  const boardGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.085, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.014, bevelSegments: 1, steps: 1, curveSegments: 12 });
+  boardGeo.translate(0, 0, -0.0425);
+  {
+    const uv = boardGeo.attributes.uv;
+    if (uv) for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 1.4, uv.getY(i) * 1.4);
+  }
+  b.add('timberDark', boardGeo, mMul(F, mM(cx, boardCY, boardZ)));
+  // 철띠(위·아래) + 모서리 징 + 청동 곱슬 장식
+  for (const sy of [-1, 1]) {
+    b.add('ironDark', bevelBoxGeo(hw * 1.94, 0.055, 0.118, 0.014), mMul(F, mM(cx, boardCY + sy * (hh - 0.06), boardZ)));
+    for (const s of [-1, 1]) {
+      b.add('ironDark', new THREE.SphereGeometry(0.026, 6, 5), mMul(F, mM(cx + s * hw * 0.82, boardCY + sy * (hh - 0.06), boardZ + 0.065)));
+      b.add('ironDark', new THREE.SphereGeometry(0.026, 6, 5), mMul(F, mM(cx + s * hw * 0.82, boardCY + sy * (hh - 0.06), boardZ - 0.065)));
+      b.add('brass', new THREE.TorusGeometry(0.06, 0.013, 4, 8, Math.PI / 2), mMul(F, mM(cx + s * (hw - 0.12), boardCY + sy * (hh - 0.16), boardZ + 0.058, 0, 0, sy > 0 ? (s > 0 ? Math.PI : Math.PI / 2) : (s > 0 ? -Math.PI / 2 : 0))));
+    }
+  }
+  // 사슬 고리 4~5개 × 2줄 — 브래킷 팔(y=yTop) → 나무판 윗변(사슬 위치의 판 윤곽)
+  const hullAtChain = def.shape === 'arch' ? hh * 0.42 + Math.sqrt(Math.max(0, hw * hw - (0.58 * hw) * (0.58 * hw))) : hh;
+  const chainBottom = boardCY + hullAtChain;
+  const linkSpan = (yTop - 0.02) - (chainBottom + 0.03);
+  const nLinks = Math.max(2, Math.round(linkSpan / 0.075));
+  for (const s of [-1, 1]) {
+    const chx = cx + s * hw * 0.58;
+    for (let i = 0; i < nLinks; i++) {
+      const ly = yTop - 0.02 - (i + 0.5) * (linkSpan / nLinks);
+      b.add('iron', new THREE.TorusGeometry(0.042, 0.013, 4, 8), mMul(F, mM(chx, ly, boardZ, 0, i % 2 ? Math.PI / 2 : 0, 0)));
+    }
+    b.add('iron', new THREE.TorusGeometry(0.03, 0.012, 4, 8), mMul(F, mM(chx, chainBottom + 0.018, boardZ, 0, 0, 0)));
+  }
+  /* 3) 조각 문양 양면 — x=두께(x_emb→판 +Z), z=판 폭(z_emb→판 -X) 이 되게 RotY(-π/2) 프레임 */
+  const emblemFrame = mMul(F, mM(cx, boardCY, boardZ, 0, -Math.PI / 2, 0));
+  addSignEmblem(b, emblemFrame, def.emblem);
+  return def;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   2026-12-26 확장 ④ 생활 소품 — 빨랫줄(바람 흔들림) · 나무 게시판(서브퀘/현상수배 종이) · 오크통 · 장작 · 돌 벤치
+   ═══════════════════════════════════════════════════════════════════════════ */
+/** 게시판 종이 글씨(브라우저 캔버스, 헤드리스 null) — 양피지 바탕 + 먹글씨 */
+function makeNoticeTexture(title, lines) {
+  if (typeof document === 'undefined') return null;
+  try {
+    const c = document.createElement('canvas');
+    const w = 256, h = 320; c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    if (!g) return null;
+    g.fillStyle = '#e6d3a4'; g.fillRect(0, 0, w, h);
+    const rng = mulberry32(hashSeed(title) ^ 0x9a17);
+    g.globalAlpha = 0.10;
+    for (let i = 0; i < 18; i++) { g.fillStyle = i % 2 ? '#b99c66' : '#fff2d0'; g.fillRect(rng() * w, rng() * h, 14 + rng() * 40, 3 + rng() * 5); }
+    g.globalAlpha = 1;
+    g.strokeStyle = 'rgba(70,42,18,0.65)'; g.lineWidth = 3; g.strokeRect(9, 9, w - 18, h - 18);
+    g.fillStyle = '#2a1a0c'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '800 38px "Noto Serif KR","Nanum Myeongjo",Georgia,serif';
+    g.fillText(title, w / 2, 62);
+    g.fillRect(w * 0.16, 92, w * 0.68, 3);
+    g.font = '600 24px "Noto Serif KR","Nanum Myeongjo",Georgia,serif';
+    for (let i = 0; i < lines.length; i++) g.fillText(lines[i], w / 2, 138 + i * 38);
+    g.fillStyle = '#8e2a1e'; g.beginPath(); g.arc(w - 46, h - 44, 17, 0, TAU); g.fill();
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
+    return tex;
+  } catch (e) { return null; }
+}
+/** 한 점 → 한 점 잡아 주는 각도 프레임(밧줄·막대 세그먼트용) */
+function segMatrix(ax, ay, az, bx, by, bz) {
+  const dx = bx - ax, dy = by - ay, dz = bz - az;
+  const len = Math.hypot(dx, dy, dz) || 1e-3;
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx / len, dy / len, dz / len));
+  const m = new THREE.Matrix4().makeRotationFromQuaternion(q);
+  m.setPosition((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2);
+  return { m, len };
+}
+
+function buildVillageLife(ctx) {
+  const M = ctx.M, T = ctx.T;
+  const grp = new THREE.Group();
+  grp.name = 'VillageLife';
+  ctx.scene.add(grp);
+  const b = createBatch(M);
+
+  /* 1) 빨랫줄 3개 — 나무 기둥 2 + 처진 밧줄(현수곡선) + 바람에 흔들리는 빨래 InstancedMesh */
+  const laundryGeo = ctx.track((() => {
+    const g = new THREE.PlaneGeometry(0.46, 0.66);
+    g.translate(0, -0.33, 0);         // 윗변이 밧줄에 매달린다(로컬 y=0)
+    return g;
+  })());
+  const laundryMat = ctx.track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0, side: THREE.DoubleSide }));
+  laundryMat.name = 'laundry';
+  laundryMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = ctx.timeUniform;
+    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', [
+      '#include <begin_vertex>',
+      'vec4 wpos = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);',
+      'float wcl = clamp(1.0 - uv.y, 0.0, 1.0);',
+      'float sw = sin(uTime * 2.3 + wpos.x * 0.8 + wpos.z * 0.7) * 0.12 + sin(uTime * 3.9 + wpos.z * 1.6) * 0.045;',
+      'transformed.x += sw * wcl * (0.45 + 0.55 * wcl);',
+      'transformed.z += sw * 0.55 * wcl;'
+    ].join('\n'));
+  };
+  ctx.laundryMat = laundryMat;
+  const palette = [0x9c3b2e, 0x3d5680, 0xd9c9a4, 0x4d6b47, 0x6a4c74, 0xc9a45c, 0xb5643a, 0x7f8f6b];
+  const totalCloths = VILLAGE_LIFE.clotheslines.reduce((s, c) => s + c.cloths, 0);
+  const laundry = new THREE.InstancedMesh(laundryGeo, laundryMat, totalCloths);
+  laundry.name = 'Laundry';
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+  const rng = mulberry32(0x1a0d);
+  let li = 0;
+  for (const cl of VILLAGE_LIFE.clotheslines) {
+    const [ax, az] = cl.a, [bx, bz] = cl.b;
+    const ay = getTerrainHeight(ax, az), by = getTerrainHeight(bx, bz);
+    // 기둥 2개 + 돌 밑동 + 가로대
+    for (const [px, pz, py] of [[ax, az, ay], [bx, bz, by]]) {
+      b.add('beam', bevelBoxGeo(0.15, cl.h + 0.2, 0.15, 0.025), mM(px, py + (cl.h + 0.2) / 2 - 0.2, pz));
+      b.add('stoneDark', bevelBoxGeo(0.36, 0.2, 0.36, 0.04), mM(px, py + 0.08, pz));
+      b.add('beam', bevelBoxGeo(0.5, 0.08, 0.08, 0.015), mM(px, py + cl.h - 0.16, pz));
+    }
+    // 처진 밧줄 — 현수곡선 14분할
+    const topA = ay + cl.h, topB = by + cl.h;
+    const N = 14;
+    let prev = [ax, topA, az];
+    for (let k = 1; k <= N; k++) {
+      const t = k / N;
+      const x = lerp(ax, bx, t), z = lerp(az, bz, t);
+      const y = lerp(topA, topB, t) - cl.sag * 4 * t * (1 - t);
+      const sg = segMatrix(prev[0], prev[1], prev[2], x, y, z);
+      b.add('rope', cylGeo(0.022, 0.022, sg.len, 5), sg.m);
+      prev = [x, y, z];
+    }
+    // 빨래 — 밧줄 현수곡선을 따라 매달린다
+    const lineRy = Math.atan2(bx - ax, bz - az) + Math.PI / 2;
+    for (let k = 0; k < cl.cloths; k++) {
+      const t = (k + 0.7) / (cl.cloths + 0.4);
+      const x = lerp(ax, bx, t), z = lerp(az, bz, t);
+      const y = lerp(topA, topB, t) - cl.sag * 4 * t * (1 - t) - 0.015;
+      _e.set(0, lineRy + (rng() - 0.5) * 0.25, 0); _q.setFromEuler(_e);
+      _p.set(x, y, z);
+      const cw = 0.75 + rng() * 0.55, chh = 0.82 + rng() * 0.5;
+      _s.set(cw, chh, 1);
+      _m.compose(_p, _q, _s);
+      laundry.setMatrixAt(li, _m);
+      _c.set(palette[(li * 3 + k) % palette.length]);
+      laundry.setColorAt(li, _c);
+      li++;
+    }
+  }
+  laundry.count = li;
+  laundry.castShadow = true; laundry.receiveShadow = false; laundry.frustumCulled = false;
+  laundry.instanceMatrix.needsUpdate = true;
+  if (laundry.instanceColor) laundry.instanceColor.needsUpdate = true;
+  grp.add(laundry);
+  ctx.laundry = laundry;
+
+  /* 2) 나무 게시판 — 기둥 2 + 판 + 작은 널 지붕 + 양피지 공고문(서브퀘·현상수배) + 압정 */
+  const NB = VILLAGE_LIFE.noticeBoard;
+  const ngy = getTerrainHeight(NB.x, NB.z);
+  const nF = mFrame(NB.x, ngy, NB.z, NB.ry);
+  for (const sx of [-1, 1]) {
+    b.add('beam', bevelBoxGeo(0.14, 2.3, 0.14, 0.022), mMul(nF, mM(sx * (NB.w / 2 - 0.09), 1.15, 0)));
+    b.add('stoneDark', bevelBoxGeo(0.32, 0.16, 0.32, 0.035), mMul(nF, mM(sx * (NB.w / 2 - 0.09), 0.06, 0)));
+  }
+  b.add('timber', boxGeo(NB.w, NB.h, 0.07), mMul(nF, mM(0, 1.36, 0.06)));
+  b.add('beam', bevelBoxGeo(NB.w + 0.12, 0.11, 0.12, 0.02), mMul(nF, mM(0, 1.36 + NB.h / 2 + 0.03, 0.06)));
+  b.add('beam', bevelBoxGeo(NB.w + 0.12, 0.11, 0.12, 0.02), mMul(nF, mM(0, 1.36 - NB.h / 2 - 0.03, 0.06)));
+  // 널 지붕(맞배)— 판 위 작은 처마
+  for (const s of [-1, 1]) b.add('shingle', boxGeo(NB.w + 0.5, 0.05, 0.42), mMul(nF, mM(0, 2.2, 0.05 + s * 0.16, s * 0.5, 0, 0)));
+  b.add('timberDark', bevelBoxGeo(NB.w + 0.55, 0.08, 0.1, 0.02), mMul(nF, mM(0, 2.31, 0.05)));
+  // 양피지 공고문 5장 — 판 앞면(z=0.105)에 살짝 기울여
+  const papers = [
+    { x: -0.62, y: 1.68, w: 0.42, h: 0.52, r: -0.05, title: '현상수배', lines: ['잿빛 늑대', '포상 30 은화'] },
+    { x: -0.16, y: 1.6, w: 0.38, h: 0.46, r: 0.035, title: '모집', lines: ['대장간 견습', '브란의 화덕'] },
+    { x: 0.28, y: 1.7, w: 0.4, h: 0.5, r: -0.03, title: '광장의 여신', lines: ['초코에게 기도', '등불의 축복'] },
+    { x: 0.68, y: 1.62, w: 0.36, h: 0.44, r: 0.06, title: '정찰', lines: ['동쪽 초원', '정찰대장 주의'] },
+    { x: -0.36, y: 1.2, w: 0.5, h: 0.3, r: 0.02, title: '수확 일손', lines: ['서쪽 밀밭'] }
+  ];
+  for (let i = 0; i < papers.length; i++) {
+    const p = papers[i];
+    const tex = makeNoticeTexture(p.title, p.lines);
+    if (tex) {
+      ctx.track(tex);
+      const pm = ctx.track(new THREE.MeshStandardMaterial({ map: tex, color: 0xffffff, roughness: 0.92, metalness: 0 }));
+      pm.userData.tile = 1;
+      const pg = ctx.track(new THREE.PlaneGeometry(p.w, p.h));
+      const mesh = new THREE.Mesh(pg, pm);
+      const pos = new THREE.Vector3(p.x, p.y, 0.102).applyMatrix4(nF);
+      mesh.position.copy(pos);
+      mesh.quaternion.setFromRotationMatrix(mMul(nF, mM(0, 0, 0, 0, 0, p.r)));
+      mesh.name = 'noticePaper:' + p.title;
+      mesh.castShadow = false; mesh.receiveShadow = true;
+      grp.add(mesh);
+    } else {
+      b.add('parchment', boxGeo(p.w, p.h, 0.012), mMul(nF, mM(p.x, p.y, 0.101, 0, 0, p.r)));
+    }
+    b.add('brass', new THREE.SphereGeometry(0.022, 6, 5), mMul(nF, mM(p.x, p.y + p.h / 2 - 0.04, 0.115)));
+  }
+  ctx.noticeBoard = { x: NB.x, z: NB.z };
+
+  /* 3) 돌 벤치 2개 */
+  for (const sb of VILLAGE_LIFE.stoneBenches) {
+    const gy = getTerrainHeight(sb.x, sb.z);
+    const F = mFrame(sb.x, gy, sb.z, sb.ry);
+    b.add('stoneLight', bevelBoxGeo(sb.len, 0.15, 0.5, 0.04), mMul(F, mM(0, 0.45, 0)));
+    for (const s of [-1, 1]) b.add('stone', bevelBoxGeo(0.26, 0.42, 0.44, 0.035), mMul(F, mM(s * (sb.len / 2 - 0.24), 0.21, 0)));
+    if (sb.x > 0) addSack(ctx, b, F, sb.len / 2 - 0.36, 0.52, 0.02, 0.55, 0.4);   // 광장 쪽 벤치엔 자루 하나
+  }
+
+  /* 4) 오크통 3 + 장작 더미 2 — 건물 충돌체 안쪽(발치)에 놓아 새 충돌체 없이도 막힌다 */
+  addBarrel(ctx, b, null, -9.9, -4.6, 0.72, 0.9, { water: true });
+  addBarrel(ctx, b, null, -10.5, -5.2, 0.66, 0.84);
+  addBarrel(ctx, b, null, -6.3, 1.6, 0.62, 0.8);
+  addBarrel(ctx, b, null, -9.2, 8.4, 0.64, 0.82);
+  // 장작 더미 — 여관 앞 오른쪽(로컬 좌표) · 남쪽 민가 옆
+  const woodStack = (cx, cz, ry) => {
+    const gy = getTerrainHeight(cx, cz);
+    const F = mFrame(cx, gy, cz, ry);
+    for (let col = 0; col < 4; col++) {
+      const zc = -0.28 + col * 0.185;
+      const rows = 5 - (col % 2);
+      for (let r = 0; r < rows; r++) {
+        const rr = 0.062 + ((col + r) % 3) * 0.006;
+        b.add('bark', cylGeo(rr, rr, 0.78 + ((col * 3 + r) % 4) * 0.03, 7), mMul(F, mM(0, 0.08 + r * 0.14, zc, 0, (col * 3 + r) * 0.7, Math.PI / 2)));
+      }
+    }
+    for (const zc of [-0.36, 0.32]) b.add('beam', bevelBoxGeo(0.08, 0.85, 0.08, 0.015), mMul(F, mM(0, 0.42, zc)));
+  };
+  woodStack(-3.55, -8.62, 0.725);        // 여관 앞 오른쪽(문에서 동쪽 옆)
+  woodStack(-4.69, 9.30, 2.84 + Math.PI / 2);   // 남쪽 민가 서쪽 옆
+  woodStack(-21.6, 13.6, 0.15);          // 오두막 문 앞 왼쪽(장작 보강)
+
+  b.flush(grp, { name: 'life' });
+  ctx.life = grp;
+  ctx.villageLife = { clotheslines: VILLAGE_LIFE.clotheslines.length, noticeBoard: true, benches: VILLAGE_LIFE.stoneBenches.length, laundry: li };
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
    마을 조립 — 건물 정의표(여관·잡화점·민가 2채) + 오두막·대장간·노점·우물·모닥불·울타리·세계 소품
    ═══════════════════════════════════════════════════════════════════════════ */
 function buildVillage(ctx) {
@@ -3901,7 +5341,7 @@ function buildVillage(ctx) {
       { face: 'right', z: -1.1, y: 0.1, w: 0.9, h: 1.0, mat: 'windowB' },
       { face: 'left', z: 0.9, y: 0.1, w: 0.9, h: 1.0, mat: 'windowC' }
     ],
-    sign: { x: 1.95, y: 2.86, text: '잿빛 멧돼지', emblem: true, w: 1.12, h: 0.7, px: 68 },
+    carvedSign: 'tavern',
     chimney: { x: -2.7, z: -0.4 }, chimneyExtra: 1.15, smokeCount: 30, smokeSpan: 5.2, seed: 41,
     barrels: [{ x: -3.65, z: 3.4, d: 0.72, h: 0.9 }, { x: -4.3, z: 3.2, d: 0.66, h: 0.82 }, { x: 3.95, z: 3.35, d: 0.7, h: 0.88 }],
     crates: [{ x: -3.05, z: 3.4, w: 0.62, h: 0.56, d: 0.6, ry: 0.2 }, { x: -3.1, z: 3.5, y: 0.56, w: 0.5, h: 0.46, d: 0.5, ry: -0.3 }],
@@ -3917,7 +5357,7 @@ function buildVillage(ctx) {
       { face: 'front', x: 1.38, y: 0.06, w: 0.88, h: 0.95, mat: 'windowC' },
       { face: 'right', z: 0.35, y: 0.06, w: 0.85, h: 0.95, mat: 'window' }
     ],
-    sign: { x: 1.72, y: 2.68, text: '만물상', emblem: false, w: 1.02, h: 0.62, px: 76 },
+    carvedSign: 'store',
     chimney: { x: 1.65, z: -0.3 }, chimneyExtra: 1.0, smokeCount: 22, seed: 51,
     barrels: [{ x: -2.12, z: 2.55, d: 0.62, h: 0.8 }], crates: [{ x: 2.25, z: 2.5, w: 0.56, h: 0.5, d: 0.56, ry: 0.4 }]
   });
@@ -3925,6 +5365,7 @@ function buildVillage(ctx) {
   /* 4) 민가 2채 */
   buildHalfTimberHouse(ctx, {
     name: 'CottageNorth', x: CN.x, z: CN.z, ry: CN.ry, w: CN.w, d: CN.d, floors: 1, wallH: 2.4, pitch: 0.77,
+    carvedSign: 'chief',
     doorX: 0.06, doorW: 0.9, doorH: 1.95, frontStuds: [-2.0, 1.95],
     windows: [
       { face: 'front', x: -1.3, y: 0.08, w: 0.85, h: 0.92, mat: 'window' },
@@ -4001,11 +5442,16 @@ function buildVillage(ctx) {
   /* 8) 관목 · 바위 */
   buildBushesAndRocks(ctx);
 
-  /* 9) 마을 외곽 통나무 목책·문·동쪽 망루 — 시각 전용(COLLISION 무변경) */
+  /* 9) 마을 외곽 통나무 목책·문·동쪽 망루 — 플레이어 통행은 막지 않고 안전지대(VILLAGE_SAFE_ZONE)만 몬스터를 막는다 */
   buildPalisade(ctx);
 
-  /* 10) 마을 뒤 외곽 구릉의 소나무 군락 + 이끼 바위(InstancedMesh) */
+  /* 10) 마을 뒤 외곽 구릉의 소나무 군락 + 덤불 + 이끼 바위(InstancedMesh) — 민둥산 0% */
   buildHillVegetation(ctx);
+
+  /* 11) 2026-12-26 확장 — 서쪽 농장·밀밭·풍차 / 남쪽 시냇물·아치 다리·물레방아 / 생활 소품(빨랫줄·게시판·돌 벤치·통·장작) */
+  buildFarm(ctx);
+  buildBrook(ctx);
+  buildVillageLife(ctx);
 }
 
 /** GLB 슬롯에 딸린 가로등 글로우·점광 — GLB 배치 직후 호출 */
@@ -4064,7 +5510,8 @@ export function createHometown3D(opts = {}) {
     headless, quality, reducedMotion, loadGLB, externalCamera, shadows, disposed: false, T, M,
     scene: new THREE.Scene(),
     _live: [], flameStacks: [], moteMats: [], lights: [], glowMats: new Map(),
-    glbSlots: [], glbStatus: {}, glbMats: new Set(), glbGeos: new Set(), buildings: [],
+    glbSlots: [], glbStatus: {}, glbMats: new Set(), glbGeos: new Set(), buildings: [], woodenSigns: {},
+    signProbe: { x: NaN, z: NaN, active: false, ring: null, sample: null },
     pointScale: 600, timeUniform: { value: 0 },
     assetBase: (() => { try { return new URL('../../', import.meta.url).href; } catch (e) { return './'; } })(),
     track(o) { this._live.push(o); return o; }
@@ -4082,11 +5529,11 @@ export function createHometown3D(opts = {}) {
   buildGrassTufts(ctx);
   buildDog(ctx);
 
-  /* 2) 궤도 카메라 리그 — 프리셋(전체 조감 · 아버지 오두막 · 마을 광장 · 대장간) + 자유 회전·확대 */
-  const preset0 = PRESET_IDS.includes(opts.preset) ? opts.preset : 'overview';
+  /* 2) 궤도 카메라 리그 — 프리셋(전체 조감 · 아버지 오두막 · 마을 광장 · 대장간 + 확장 4시점) + 자유 회전·확대 */
+  const preset0 = VIEW_PRESET_IDS.includes(opts.preset) ? opts.preset : 'overview';
   const cam = { preset: preset0, theta: 0, phi: 0, dist: 20, fov: 42, tx: 0, ty: 0, tz: 0, gTheta: 0, gPhi: 0, gDist: 20, gFov: 42, gx: 0, gy: 0, gz: 0 };
   function applyPreset(id, instant) {
-    const p = CAMERA_PRESETS[id];
+    const p = ALL_VIEW_PRESETS[id];
     if (!p) return false;
     cam.preset = id;
     cam.gTheta = p.theta; cam.gPhi = p.phi; cam.gDist = p.dist; cam.gFov = p.fov;
@@ -4181,6 +5628,12 @@ export function createHometown3D(opts = {}) {
       L.light.intensity = L.base * (1 + n * (L.flicker || 0.12));
     }
     if (ctx.trees && typeof ctx.trees.update === 'function') ctx.trees.update(reducedMotion ? 0 : time);
+    // 풍차 4날개 천 돛 · 물레방아 바퀴 천천히 회전 (reduced-motion 이면 정지)
+    if (!reducedMotion) {
+      if (ctx.windmillSails) ctx.windmillSails.rotation.z += dt * FARM.windmill.spin;
+      if (ctx.waterwheel) ctx.waterwheel.rotation.z -= dt * BROOK.waterwheel.spin;
+    }
+    if (ctx.signProbe.ring && ctx.signProbe.ring.visible) ctx.signProbe.ring.material.opacity = 0.4 + 0.16 * Math.sin(time * 2.6);
     updateDog(ctx, dt, time);
     updateCamera(dt);
     if (renderer) renderer.render(ctx.scene, camera);
@@ -4222,8 +5675,32 @@ export function createHometown3D(opts = {}) {
   })();
   ready.catch(() => {}); /* 호출측이 await 하지 않아도 unhandledrejection 소음 0 */
 
-  /* 5) 외부 API — 궤도 회전·확대·프리셋 전환 */
+  /* 5) 외부 API — 궤도 회전·확대·프리셋 전환 · 간판 근접 라벨 프로브 */
   function setPreset(id, o = {}) { return applyPreset(id, o.instant === true); }
+  /* 간판 근접 프로브 — 플레이어(또는 둘러보는 표식)가 선 지면 좌표 (x,z). 반경 5m 안이면 1줄 라벨 샘플을 돌려준다 */
+  const probeMat = ctx.track(new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }));
+  probeMat.name = 'signProbeRing';
+  const probeRing = new THREE.Mesh(ctx.track(new THREE.RingGeometry(0.34, 0.46, 28)), probeMat);
+  probeRing.name = 'SignProbeRing';
+  probeRing.rotation.x = -Math.PI / 2; probeRing.visible = false; probeRing.renderOrder = 4;
+  ctx.scene.add(probeRing);
+  ctx.signProbe.ring = probeRing;
+  function clearSignProbe() {
+    const P = ctx.signProbe;
+    P.x = NaN; P.z = NaN; P.active = false; P.sample = null;
+    probeRing.visible = false;
+    return null;
+  }
+  function setSignProbe(x, z) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return clearSignProbe();
+    const P = ctx.signProbe;
+    P.x = x; P.z = z; P.active = true;
+    probeRing.position.set(x, getTerrainHeight(x, z) + 0.07, z);
+    probeRing.visible = true;
+    P.sample = sampleSignLabel(x, z);
+    return P.sample;
+  }
+  function getSignLabel() { return ctx.signProbe.active ? sampleSignLabel(ctx.signProbe.x, ctx.signProbe.z) : null; }
   function orbit(dx, dy) {
     cam.gTheta -= dx * 0.0052;
     cam.gPhi = clamp(cam.gPhi - dy * 0.0042, 0.06, 1.24);
@@ -4254,7 +5731,13 @@ export function createHometown3D(opts = {}) {
       module: MODULE_ID, version: MODULE_VERSION, meshes, instanced, points, sprites, lights,
       buildings: ctx.buildings.length, glbSlots: ctx.glbSlots.length, glb: Object.assign({}, ctx.glbStatus),
       treeSource: ctx.treeSource || null,
-      liveResources: ctx._live.length, textures: registry.length
+      liveResources: ctx._live.length, textures: registry.length,
+      // 2026-12-26 확장 지표
+      wheat: ctx.wheatCount || 0, windmill: !!ctx.windmillSails, waterwheel: !!ctx.waterwheel,
+      hill: ctx.hillStats ? Object.assign({}, ctx.hillStats) : null,
+      woodenSigns: Object.keys(ctx.woodenSigns).length,
+      safeZoneGates: VILLAGE_SAFE_ZONE.gates.length,
+      laundryCloths: ctx.laundry ? ctx.laundry.count : 0
     };
   }
   function dispose() {
@@ -4275,13 +5758,16 @@ export function createHometown3D(opts = {}) {
 
   return {
     ready, update, resize, setPreset, orbit, zoom, getState, getStats, dispose,
+    setSignProbe, clearSignProbe, getSignLabel, sampleSignLabel,
     getPreset: () => cam.preset,
     getScene: () => ctx.scene,
     getCamera: () => camera,
     getRenderer: () => renderer,
     getTerrainHeight,
-    presets: CAMERA_PRESETS,
+    presets: ALL_VIEW_PRESETS,
     layout: LAYOUT,
+    safeZone: VILLAGE_SAFE_ZONE,
+    woodenSigns: WOODEN_SIGNS,
     context: ctx
   };
 }
