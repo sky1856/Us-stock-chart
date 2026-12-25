@@ -1,7 +1,7 @@
-// 다크뮤즈 영상엔진 v4.3.2 — 순수 로직 컷신 계획 모듈 (렌더/업로드/본편 배선 없음)
-// v4.3.2: 여운 엔딩(홀드+페이드), 중세 환경 계약, 호스트 훅/전달 매니페스트, 타임라인 검증
+// 다크뮤즈 영상엔진 v4.3.3 — 순수 로직 컷신 계획 모듈 (렌더/업로드/본편 배선 없음)
+// v4.3.3: 렌더 프롬프트/자막트랙/오디오믹스/재생FSM/전달영수증 검증/모바일예산 (실사용 계획 레이어)
 export const MODULE_ID='dark_muse_video_engine_v1';
-export const MODULE_VERSION='4.3.2';
+export const MODULE_VERSION='4.3.3';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 
 // 중세 환경 계약: 배경 집은 현대풍 금지. 렌더 프롬프트/프레임 검수 공통 기준.
@@ -132,3 +132,107 @@ export function planDelivery(input){
   }catch{ return fail('invalid-input'); }
 }
 export function listTemplates(){return Object.freeze(Object.keys(TEMPLATES));}
+
+// ---- v4.3.3 실사용 계획 레이어 ----
+function snapshotKeys(input,allowed,required){
+  try{
+    if(input===null||typeof input!=='object'||Array.isArray(input)) return null;
+    const proto=Object.getPrototypeOf(input);
+    if(proto!==Object.prototype&&proto!==null) return null;
+    const d=Object.getOwnPropertyDescriptors(input),keys=Reflect.ownKeys(d);
+    if(keys.length===0||keys.length>allowed.size) return null;
+    const out=Object.create(null);
+    for(const k of keys){ if(typeof k!=='string'||!allowed.has(k)) return null;
+      const desc=d[k]; if(!desc||!('value' in desc)) return null; out[k]=desc.value; }
+    for(const r of required) if(!Object.hasOwn(out,r)) return null;
+    return out;
+  }catch{ return null; }
+}
+const finite=(v,lo,hi)=>typeof v==='number'&&Number.isFinite(v)&&v>=lo&&v<=hi;
+const ts=sec=>{const m=Math.floor(sec/60),s2=(sec-m*60).toFixed(3).padStart(6,'0');return '00:'+String(m).padStart(2,'0')+':'+s2;};
+
+// 렌더 도구용 프롬프트: 템플릿에서만 생성 (외부 텍스트 주입 금지)
+export function buildRenderPrompt(input){
+  const plan=planCutscene(input); if(!plan.ok) return plan;
+  const shots=plan.shots.map(s=>s.from+'-'+s.to+'s: '+s.action).join('; ');
+  const fx=[plan.fx.halo?'golden halo':'',plan.fx.darkAura?'dark aura, red glowing eyes':''].filter(Boolean).join(', ');
+  const prompt=[plan.aspect+' cinematic, grand luxurious dark fantasy, single continuous take.',
+    plan.environment.setting+'. Houses: '+plan.environment.houses+'; roofs: '+plan.environment.roofs+'; windows: '+plan.environment.windows+'.',
+    'Forbidden: '+MEDIEVAL_ENVIRONMENT.forbidden.join(', ')+'.',
+    'Shots: '+shots+'.',fx?('FX: '+fx+'.'):'',
+    'Music: '+plan.music.style+' ('+plan.music.cue+'). SFX: '+plan.sfx.join(', ')+'.',
+    plan.dialogue.length?('Dialogue ('+plan.dialogue[0].voice+'): "'+plan.dialogue[0].text+'"'):'No dialogue.',
+    'Ending: hold '+plan.ending.holdSec+'s, fade '+plan.ending.fadeSec+'s to '+plan.ending.fadeTo+', music fade '+plan.ending.musicFadeSec+'s. No hard cut.',
+    'No text, logo or UI in frame. Subtitles added separately in '+SUBTITLE_FONT.family+'.'].filter(Boolean).join(' ');
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,prompt,
+    negativePrompt:MEDIEVAL_ENVIRONMENT.forbidden.join(', ')+', cartoon, low quality, watermark',
+    effectiveDurationSec:plan.effectiveDurationSec,verified:false,applied:false});
+}
+// 자막 트랙 계획 (WebVTT 본문 생성, 폰트는 호스트 CSS 계약)
+export function planSubtitleTrack(input){
+  const plan=planCutscene(input); if(!plan.ok) return plan;
+  const cues=plan.subtitles.map(c=>Object.freeze({from:c.from,to:c.to,text:c.text,lang:c.lang}));
+  const vtt='WEBVTT\n\n'+cues.map(c=>ts(c.from)+' --> '+ts(c.to)+'\n'+c.text).join('\n\n')+(cues.length?'\n':'');
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,cues:Object.freeze(cues),
+    webvtt:vtt,font:SUBTITLE_FONT,verified:false,applied:false});
+}
+// 오디오 믹스 계획: 대사 구간 음악 덕킹, 엔딩 페이드
+export function planAudioMix(input){
+  const plan=planCutscene(input); if(!plan.ok) return plan;
+  const duck=plan.dialogue.map(d=>Object.freeze({from:Math.max(0,d.at-0.3),to:Math.min(plan.durationSec,d.at+3.3),musicGainDb:-8}));
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,
+    music:Object.freeze({style:plan.music.style,cue:plan.music.cue,gainDb:-14,
+      fadeOutFromSec:plan.durationSec+plan.ending.holdSec,fadeOutSec:plan.ending.musicFadeSec}),
+    dialogue:Object.freeze(plan.dialogue.map(d=>Object.freeze({at:d.at,lang:d.lang,voice:d.voice,gainDb:-6}))),
+    sfx:Object.freeze(plan.sfx.map(name=>Object.freeze({name,gainDb:-18}))),
+    ducking:Object.freeze(duck),verified:false,applied:false});
+}
+// 호스트 재생 FSM 계약: 순수 전이만, 실제 video 엘리먼트는 호스트
+export const PLAYBACK_STATES=Object.freeze(['idle','loading','playing','paused','skipped','ended','error']);
+const TRANSITIONS=Object.freeze({idle:Object.freeze(['loading','error']),
+  loading:Object.freeze(['playing','error','skipped']),
+  playing:Object.freeze(['paused','skipped','ended','error']),
+  paused:Object.freeze(['playing','skipped','error']),
+  skipped:Object.freeze(['idle']),ended:Object.freeze(['idle']),error:Object.freeze(['idle','loading'])});
+export function planPlayback(input){
+  const s=snapshotKeys(input,new Set(['templateId','state','event']),['templateId','state','event']);
+  if(!s) return fail('invalid-input');
+  const plan=planCutscene({templateId:s.templateId}); if(!plan.ok) return plan;
+  if(!PLAYBACK_STATES.includes(s.state)) return fail('unknown-state');
+  const map={load:'loading',play:'playing',pause:'paused',skip:'skipped',end:'ended',fail:'error',reset:'idle'};
+  if(typeof s.event!=='string'||!Object.hasOwn(map,s.event)) return fail('unknown-event');
+  const next=map[s.event];
+  if(!TRANSITIONS[s.state].includes(next)) return fail('invalid-transition');
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,from:s.state,to:next,
+    hostHook:plan.hostHook,skippable:next!=='skipped'&&['loading','playing','paused'].includes(s.state),
+    verified:false,applied:false,note:'transition plan only: host owns media element and save state'});
+}
+// 전달 영수증 구조 검증: 체크섬/프레임시트/길이/종횡비 대조 (파일 실존은 호스트)
+export function validateDeliveryReceipt(input){
+  const s=snapshotKeys(input,new Set(['templateId','fileName','checksum','frameSheet','aspect','durationSec','sizeBytes']),
+    ['templateId','fileName','checksum','frameSheet','aspect','durationSec','sizeBytes']);
+  if(!s) return fail('invalid-input');
+  const d=planDelivery({templateId:s.templateId}); if(!d.ok) return d;
+  if(s.fileName!==d.fileName) return fail('filename-mismatch');
+  if(typeof s.checksum!=='string'||!/^[a-f0-9]{64}$/.test(s.checksum)) return fail('invalid-checksum');
+  if(s.frameSheet!==true) return fail('framesheet-required');
+  if(s.aspect!==d.aspect) return fail('aspect-mismatch');
+  if(!finite(s.durationSec,d.effectiveDurationSec-1,d.effectiveDurationSec+1)) return fail('duration-mismatch');
+  if(!Number.isSafeInteger(s.sizeBytes)||s.sizeBytes<=0||s.sizeBytes>64*1024*1024) return fail('invalid-size');
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:d.templateId,fileName:d.fileName,
+    hostHook:d.hostHook,structureValid:true,verified:false,applied:false,
+    note:'structure only: host must confirm file bytes, checksum and playback'});
+}
+// 모바일 예산 추정 (측정 아님): 비트레이트 상한/프리로드 정책
+export function estimateMobileBudget(input){
+  const s=snapshotKeys(input,new Set(['templateId','maxBitrateMbps']),['templateId']);
+  if(!s) return fail('invalid-input');
+  const plan=planCutscene({templateId:s.templateId}); if(!plan.ok) return plan;
+  const mbps=Object.hasOwn(s,'maxBitrateMbps')?s.maxBitrateMbps:2.5;
+  if(!finite(mbps,0.5,8)) return fail('invalid-bitrate');
+  const estMB=Math.round(plan.effectiveDurationSec*mbps/8*10)/10;
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,
+    effectiveDurationSec:plan.effectiveDurationSec,maxBitrateMbps:mbps,estimatedSizeMB:estMB,
+    preload:'metadata',autoplay:'muted-only-or-user-gesture',verified:false,applied:false,
+    note:'estimate only: actual encode size and device playback unverified'});
+}

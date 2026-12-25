@@ -1,8 +1,8 @@
 import assert from 'node:assert';
-import {planCutscene,planDelivery,listTemplates,MODULE_VERSION,SUBTITLE_FONT,VIDEO_TEMPLATES,MEDIEVAL_ENVIRONMENT,RENDER_QA} from '../modules/dark_muse_video_engine_v1.js';
+import {planCutscene,planDelivery,buildRenderPrompt,planSubtitleTrack,planAudioMix,planPlayback,validateDeliveryReceipt,estimateMobileBudget,listTemplates,MODULE_VERSION,SUBTITLE_FONT,VIDEO_TEMPLATES,MEDIEVAL_ENVIRONMENT,RENDER_QA} from '../modules/dark_muse_video_engine_v1.js';
 let n=0; const t=(c,m)=>{assert(c,m);n++;};
 const bad=(input,m)=>t(planCutscene(input).ok===false,m);
-t(MODULE_VERSION==='4.3.2','version');
+t(MODULE_VERSION==='4.3.3','version');
 t(listTemplates().length===3,'templates');
 const f=planCutscene({templateId:'father_flashback'});
 t(f.ok&&f.aspect==='21:9'&&f.fx.darkAura===true&&f.sfx.includes('door creak'),'father');
@@ -59,7 +59,7 @@ t(SUBTITLE_FONT.textShadow==='0 2px 10px rgba(0,0,0,0.85)','subtitle shadow');
 t(g.subtitleFont===SUBTITLE_FONT&&g.subtitles[0].style===SUBTITLE_FONT,'subtitle style attached');
 t(planCutscene({templateId:'opening_trailer'}).subtitleFont===SUBTITLE_FONT,'trailer subtitle font contract');
 
-// v4.3.2 여운 엔딩: 바로 끊지 않음
+// v4.3.3 여운 엔딩: 바로 끊지 않음
 t(g.ending.holdSec===1&&g.ending.fadeSec===3&&g.ending.musicFadeSec===3,'goddess lingering ending');
 t(g.effectiveDurationSec===16,'goddess effective 16s');
 t(f.ending.fadeSec===1.5&&f.effectiveDurationSec===22,'father ending');
@@ -86,4 +86,33 @@ const dEvil={}; Object.defineProperty(dEvil,'templateId',{get(){throw new Error(
 t(planDelivery(dEvil).ok===false,'delivery getter blocked');
 t(planDelivery({templateId:'__proto__'}).ok===false,'delivery proto fail');
 t(RENDER_QA.length>=5&&Object.isFrozen(RENDER_QA),'render qa checklist');
+
+// v4.3.3 실사용 레이어
+const rp=buildRenderPrompt({templateId:'goddess_descent'});
+t(rp.ok&&rp.prompt.includes('half-timber')&&rp.prompt.includes('Brave hero'),'render prompt');
+t(rp.negativePrompt.includes('modern suburban'),'negative prompt');
+t(buildRenderPrompt({templateId:'__proto__'}).ok===false,'prompt proto fail');
+const st=planSubtitleTrack({templateId:'goddess_descent'});
+t(st.ok&&st.webvtt.startsWith('WEBVTT')&&st.webvtt.includes('등불'),'vtt');
+t(st.cues[0].from===8.5,'cue timing');
+t(planSubtitleTrack({templateId:'father_flashback'}).cues.length===0,'no cues father');
+const am=planAudioMix({templateId:'goddess_descent'});
+t(am.ok&&am.ducking.length===1&&am.music.fadeOutSec===3,'audio mix duck/fade');
+t(planAudioMix({templateId:'father_flashback'}).sfx.some(x=>x.name==='door creak'),'door sfx mix');
+t(planPlayback({templateId:'goddess_descent',state:'idle',event:'load'}).to==='loading','fsm load');
+t(planPlayback({templateId:'goddess_descent',state:'playing',event:'skip'}).ok,'fsm skip');
+t(planPlayback({templateId:'goddess_descent',state:'idle',event:'end'}).ok===false,'fsm invalid');
+t(planPlayback({templateId:'goddess_descent',state:'playing',event:'constructor'}).ok===false,'fsm event proto');
+const pbEvil={templateId:'goddess_descent',state:'playing'}; Object.defineProperty(pbEvil,'event',{get(){throw new Error('x');}});
+t(planPlayback(pbEvil).ok===false,'fsm getter blocked');
+const rc={templateId:'goddess_descent',fileName:'muse-goddess-descent-21x9.mp4',checksum:'a'.repeat(64),frameSheet:true,aspect:'21:9',durationSec:16,sizeBytes:9000000};
+t(validateDeliveryReceipt(rc).ok&&validateDeliveryReceipt(rc).verified===false,'receipt structure');
+t(validateDeliveryReceipt({...rc,checksum:'xyz'}).ok===false,'receipt checksum');
+t(validateDeliveryReceipt({...rc,durationSec:12}).ok===false,'receipt duration');
+t(validateDeliveryReceipt({...rc,frameSheet:false}).ok===false,'receipt framesheet');
+t(validateDeliveryReceipt({...rc,sizeBytes:NaN}).ok===false,'receipt NaN size');
+const mb=estimateMobileBudget({templateId:'goddess_descent'});
+t(mb.ok&&mb.estimatedSizeMB===5&&mb.preload==='metadata','mobile budget');
+t(estimateMobileBudget({templateId:'goddess_descent',maxBitrateMbps:99}).ok===false,'bitrate cap');
+t(estimateMobileBudget({templateId:'goddess_descent',maxBitrateMbps:Infinity}).ok===false,'bitrate inf');
 console.log(`PASS ${n}/${n}`);
