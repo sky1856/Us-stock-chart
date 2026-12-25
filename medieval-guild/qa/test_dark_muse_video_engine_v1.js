@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import {planCutscene,planDelivery,buildRenderPrompt,planSubtitleTrack,planAudioMix,planPlayback,validateDeliveryReceipt,estimateMobileBudget,planEncodeLadder,planHostElement,planCutsceneQueue,listTemplates,evaluateReleaseGate,planAccessibility,planErrorRecovery,planTelemetry,checkHostCompat,planShotList,planColorGrade,planLoudness,planPoster,planLocalization,evaluateModuleCoverage,planRenderJob,planFrameCheck,planSubtitleLayout,planAudioTimeline,validateAssetManifest,planPreload,planFallback,planIntegrationChecklist,planCachePolicy,planSecurityPolicy,planVersionMigration,evaluateHostContracts,planActualRenderContract,validateRenderEvidence,planDevicePlaybackContract,validateDevicePlaybackEvidence,planHostWiringContract,validateHostWiringEvidence,HOST_CONTRACTS,MODULE_COVERAGE,RELEASE_GATES,QUEUE_ORDER,ENCODE_TIERS,MAX_FADE_MS,PLAYBACK_CONTRACT,MODULE_VERSION,SUBTITLE_FONT,VIDEO_TEMPLATES,MEDIEVAL_ENVIRONMENT,RENDER_QA,APPROVED_MASTERS,VERSION_MIGRATION_MATRIX,BLOCK_META} from '../modules/dark_muse_video_engine_v1.js';
+import {planCutscene,planDelivery,buildRenderPrompt,planSubtitleTrack,planAudioMix,planPlayback,validateDeliveryReceipt,estimateMobileBudget,planEncodeLadder,planHostElement,planCutsceneQueue,listTemplates,evaluateReleaseGate,planAccessibility,planErrorRecovery,planTelemetry,checkHostCompat,planShotList,planColorGrade,planLoudness,planPoster,planLocalization,evaluateModuleCoverage,planRenderJob,planFrameCheck,planSubtitleLayout,planAudioTimeline,validateAssetManifest,planPreload,planFallback,planIntegrationChecklist,planCachePolicy,planSecurityPolicy,planVersionMigration,evaluateHostContracts,planActualRenderContract,validateRenderEvidence,planDevicePlaybackContract,validateDevicePlaybackEvidence,planHostWiringContract,validateHostWiringEvidence,HOST_CONTRACTS,MODULE_COVERAGE,RELEASE_GATES,QUEUE_ORDER,ENCODE_TIERS,MAX_FADE_MS,PLAYBACK_CONTRACT,MODULE_VERSION,SUBTITLE_FONT,VIDEO_TEMPLATES,MEDIEVAL_ENVIRONMENT,RENDER_QA,APPROVED_MASTERS,VERSION_MIGRATION_MATRIX,BLOCK_META,lookupCanonicalMasterAsset,isStrictPositiveDurationSec,CANONICAL_MASTER_ASSETS,CANONICAL_CODEC_CONTAINERS} from '../modules/dark_muse_video_engine_v1.js';
 let n=0; const t=(c,m)=>{assert(c,m);n++;};
 const bad=(input,m)=>t(planCutscene(input).ok===false,m);
 t(MODULE_VERSION==='4.7.0','version');
@@ -360,4 +360,29 @@ const devMaster=validateDevicePlaybackEvidence({...dev,measuredDurationSec:13.5,
 t(devMaster.ok===true&&devMaster.withinBudget===true,'goddess approved master 13.5 within budget');
 t(devMaster.expectedDurationSec===13.5&&devMaster.planEffectiveDurationSec===16&&devMaster.measurementScope==='approved-master','master vs plan scope separated');
 t(dc.expectedDurationSec===13.5&&dc.planEffectiveDurationSec===16,'device contract master scope');
+// 닷 HOLD 8070798549: canonical master exact tuple + durationSec strict
+const canonF=lookupCanonicalMasterAsset({templateId:'father_flashback',tier:'mobile',codec:'h264',container:'mp4'});
+t(canonF.ok&&canonF.assetId==='father_flashback_mobile_h264'&&canonF.durationSec===20.02&&canonF.durationMs===20020,'canonical father 20.02 exact');
+t(canonF.fileName==='muse-father-flashback-mobile-21x9.mp4'&&canonF.width===1280&&canonF.height===548&&canonF.aspect==='21:9','canonical father file/resolution');
+const canonG=lookupCanonicalMasterAsset({templateId:'goddess_descent',tier:'mobile',codec:'h264',container:'mp4'});
+t(canonG.ok&&canonG.assetId==='goddess_descent_mobile_h264'&&canonG.durationSec===13.5&&canonG.durationMs===13500,'canonical goddess 13.5 exact');
+t(CANONICAL_MASTER_ASSETS.length===24&&CANONICAL_CODEC_CONTAINERS.length===4,'canonical tuple count 2x3x4');
+t(CANONICAL_MASTER_ASSETS.every(a=>a.ok&&a.assetId===a.templateId+'_'+a.tier+'_'+a.codec&&a.verified===false&&a.applied===false&&a.releaseReady===false),'canonical assetIds exact, not verified');
+t(!CANONICAL_MASTER_ASSETS.some(a=>a.assetId==='father_flashback_fake'),'fake assetId not canonical');
+t(lookupCanonicalMasterAsset({templateId:'opening_trailer',tier:'mobile',codec:'h264',container:'mp4'}).ok===false,'no master no canonical');
+t(lookupCanonicalMasterAsset({templateId:'father_flashback',tier:'mobile',codec:'h264',container:'webm'}).ok===false,'h264/webm non-canonical');
+t(lookupCanonicalMasterAsset({templateId:'father_flashback',tier:'4k',codec:'h264',container:'mp4'}).ok===false,'unknown tier non-canonical');
+t(lookupCanonicalMasterAsset({templateId:'father_flashback',tier:'mobile',codec:'h264'}).ok===false,'canonical requires container');
+t(canonF.hostAuthorityRequiredForGame===true&&canonF.structureValidIsNotVerification===true,'canonical is not authority');
+for(const v of ['bad','20.02',NaN,Infinity,-Infinity,0,-20.02,null,undefined,{},[]]) t(isStrictPositiveDurationSec(v)===false,'strict duration rejects '+String(v));
+t(isStrictPositiveDurationSec(20.02)===true&&isStrictPositiveDurationSec(13.5)===true,'strict duration accepts masters');
+// durationSec:'bad' NaN 우회: 영수증/렌더증거/매니페스트 전부 거부
+const receiptBase={templateId:'father_flashback',fileName:'muse-father-flashback-mobile-21x9.mp4',checksum:'a'.repeat(64),frameSheet:true,aspect:'21:9',sizeBytes:5000000,tier:'mobile',width:1280,height:548};
+t(validateDeliveryReceipt({...receiptBase,durationSec:'bad'}).ok===false,'receipt durationSec bad string rejected');
+t(validateDeliveryReceipt({...receiptBase,durationSec:NaN}).ok===false,'receipt durationSec NaN rejected');
+t(validateAssetManifest({templateId:'father_flashback',fileName:'muse-father-flashback-mobile-21x9.mp4',checksum:'a'.repeat(64),sizeBytes:5000000,width:1280,height:548,durationSec:'bad'}).ok===false,'manifest durationSec bad string rejected');
+t(validateRenderEvidence({...rev,durationSec:'bad'}).ok===false,'render evidence durationSec bad string rejected');
+const wc2=planHostWiringContract({templateId:'father_flashback'});
+t(wc2.hostAuthorityRequiredForGame===true&&wc2.previewSeparatedFromGame===true&&wc2.releaseReady===false,'wiring contract host authority + preview separation');
+t(wc2.gameCompletionRequires.includes('cleanup-ok')&&wc2.gameCompletionRequires.includes('seen-persisted')&&wc2.gameCompletionRequires.includes('host-receipt')&&wc2.gameCompletionRequires.includes('active-wall-time'),'game completion requires cleanup/seen/receipt/wall-time');
 console.log(`PASS ${n}/${n}`);
