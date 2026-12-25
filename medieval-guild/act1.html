@@ -39,6 +39,9 @@ html,body{height:100%;overflow:hidden;background:var(--a1-ink);}
 body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user-select:none;user-select:none;}
 #a1Village3D{position:fixed;inset:0;z-index:0;background:#1a120b;pointer-events:none;overflow:hidden;}
 #a1Village3D canvas{display:block;width:100%;height:100%;}
+/* 다크엔진 3D 오두막 실내(PR #757) — 마을과 같은 뒤 레이어. 실외에서는 숨긴다 */
+#a1Cabin3D{position:fixed;inset:0;z-index:0;background:#0a0806;pointer-events:none;overflow:hidden;}
+#a1Cabin3D canvas{display:block;width:100%;height:100%;}
 #a1Canvas{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:1;}
 .a1-hidden{display:none !important;}
 .a1-sr{position:absolute !important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;opacity:0;pointer-events:none;}
@@ -79,7 +82,7 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 #barExp{height:4px;border-radius:3px;border-color:rgba(201,164,76,.22);}
 #barExp em{display:none;}
 
-/* ── 우상단: 미니맵 1개(원형) + 가방 아이콘 + 1줄 퀘스트 토글 ── */
+/* ── 우상단: 미니맵 1개(원형) + 가방 아이콘 ── */
 #a1MiniWrap{position:fixed;top:calc(8px + var(--safe-top));right:calc(10px + var(--safe-right));z-index:30;display:flex;flex-direction:column;align-items:flex-end;gap:5px;}
 .a1-mini-row{display:flex;align-items:flex-start;gap:6px;}
 #a1BagBtn{width:46px;height:46px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0;position:relative;}
@@ -87,18 +90,29 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 #a1BagBtn .a1-baglbl{font-size:8px;line-height:1;color:var(--a1-muted);letter-spacing:.06em;}
 #a1Minimap{width:78px;height:78px;flex:none;border-radius:50%;border:1px solid var(--a1-line);background:radial-gradient(circle at 50% 45%,rgba(22,17,12,.88),rgba(8,7,5,.92));box-shadow:var(--a1-shadow), inset 0 0 0 2px rgba(0,0,0,.55);overflow:hidden;position:relative;}
 #a1MinimapCv{display:block;width:100%;height:100%;}
-#a1QuestToggle{height:24px;max-width:190px;display:flex;align-items:center;gap:5px;padding:0 8px;border-radius:12px;font-size:10.5px;color:var(--a1-salt);white-space:nowrap;cursor:pointer;}#a1QuestToggle .a1-svg{width:12px;height:12px;color:var(--a1-gold);}
+/* ── 좌상단: 반투명 흑요석 퀘스트 추적기 (HP/MP 바 바로 아래) — 금줄이 이 퀘스트를 가리킨다 ── */
+#a1QuestBox{position:fixed;top:calc(72px + var(--safe-top));left:calc(10px + var(--safe-left));z-index:30;width:228px;display:flex;flex-direction:column;align-items:stretch;gap:5px;}
+#a1QuestToggle{width:100%;height:26px;display:flex;align-items:center;gap:5px;padding:0 9px;border-radius:13px;font-size:10.5px;color:var(--a1-salt);white-space:nowrap;cursor:pointer;background:rgba(14,12,18,0.48);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid rgba(201,164,76,.72);box-shadow:0 6px 16px rgba(0,0,0,.32), inset 0 1px 0 rgba(242,220,166,.12);}
+#a1QuestToggle .a1-svg{width:13px;height:13px;color:var(--a1-gold-hi);}
 #a1QuestToggle b{color:var(--a1-gold-hi);font-weight:700;font-size:10.5px;flex:none;}
 #a1QCur{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1;text-align:left;}
 .a1-caret{font-style:normal;color:var(--a1-gold);font-size:8px;flex:none;transition:transform .15s;}
 #a1QuestToggle[aria-expanded="true"] .a1-caret{transform:rotate(180deg);}
-#a1Quests{width:190px;padding:3px 6px;border-radius:10px;position:relative;}
-.a1-q{display:flex;align-items:center;gap:5px;height:16px;font-size:10px;line-height:16px;color:var(--a1-salt);}
-.a1-q .mk{flex:none;width:12px;height:12px;border-radius:50%;border:1px solid var(--a1-line);display:flex;align-items:center;justify-content:center;font-size:7.5px;color:var(--a1-gold);background:rgba(0,0,0,.35);line-height:1;}
+#a1Quests{width:100%;padding:6px;border-radius:10px;position:relative;background:rgba(14,12,18,0.52);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid rgba(201,164,76,.72);box-shadow:0 10px 24px rgba(0,0,0,.42), inset 0 1px 0 rgba(242,220,166,.12);}
+.a1-qtabs{display:flex;gap:4px;margin-bottom:5px;}
+.a1-qtab{flex:1;height:23px;border-radius:7px;border:1px solid rgba(201,164,76,.34);background:rgba(8,7,5,.32);color:var(--a1-muted);font:700 10.5px var(--sans);letter-spacing:.02em;cursor:pointer;}
+.a1-qtab.on{color:#17120b;background:linear-gradient(180deg,var(--a1-gold-hi),var(--a1-gold));border-color:var(--a1-gold-hi);}
+.a1-q{display:flex;align-items:center;gap:5px;height:23px;font-size:10.5px;line-height:23px;color:var(--a1-salt);cursor:pointer;border-radius:6px;padding:0 3px;}
+.a1-q.tracked{background:rgba(201,164,76,.16);box-shadow:inset 0 0 0 1px rgba(201,164,76,.5);}
+.a1-q .mk{flex:none;width:13px;height:13px;border-radius:50%;border:1px solid var(--a1-line);display:flex;align-items:center;justify-content:center;font-size:8px;color:var(--a1-gold);background:rgba(0,0,0,.35);line-height:1;}
 .a1-q.done .mk{background:linear-gradient(180deg,var(--a1-gold-hi),var(--a1-gold));color:#17120b;border-color:var(--a1-gold-hi);}
 .a1-q .tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .a1-q.done .tx{color:var(--a1-muted);text-decoration:line-through;}
 .a1-q .ct{flex:none;font-size:9px;color:var(--a1-gold-hi);font-weight:700;}
+.a1-q .trk{flex:none;font-size:8.5px;line-height:1;padding:2px 5px;border-radius:6px;border:1px solid rgba(201,164,76,.4);color:var(--a1-gold-hi);opacity:.72;}
+.a1-q.tracked .trk{background:linear-gradient(180deg,var(--a1-gold-hi),var(--a1-gold));color:#17120b;opacity:1;border-color:var(--a1-gold-hi);font-weight:700;}
+.a1-q.done{cursor:default;}
+.a1-q.done .trk{display:none;}
 
 /* ── 지역 안내 ── */
 #a1Zone{position:fixed;top:calc(8px + var(--safe-top));left:50%;transform:translateX(-50%);z-index:29;text-align:center;pointer-events:none;transition:opacity .6s;}
@@ -268,6 +282,11 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
 .a1-d-btns .a1-btn:disabled{opacity:.45;cursor:default;}
 /* 모바일 가로 844×390 — 컴팩트(겹침·잘림 0) */
 @media (max-width:960px){
+  #a1QuestBox{top:calc(71px + var(--safe-top));width:190px;}
+  #a1QuestToggle{height:24px;font-size:10px;padding:0 8px;}
+  #a1QuestToggle b{font-size:10px;}
+  .a1-q{font-size:10px;height:22px;line-height:22px;gap:4px;}
+  .a1-qtab{height:22px;font-size:10px;}
   .a1-fbtn .a1-svg{width:18px;height:18px;}
   .a1-fbtn.atk .a1-svg{width:26px;height:26px;}
   .a1-fbtn em{font-size:7px;}
@@ -296,6 +315,7 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
 </head>
 <body>
 <div id="a1Village3D" aria-hidden="true"></div>
+<div id="a1Cabin3D" aria-hidden="true"></div>
 <canvas id="a1Canvas"></canvas>
 <div id="a1SafeProbe" aria-hidden="true" style="position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);"></div>
 
@@ -327,14 +347,24 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
   <span id="a1MatCount" class="a1-sr" style="display:none;"></span>
 </div>
 
-<!-- 우상단: 원형 미니맵 1개 + 가방 아이콘 + 1줄 퀘스트 토글 -->
+<!-- 좌상단: HP/MP 바 바로 아래 반투명 흑요석 퀘스트 추적기 + 컴팩트 퀘스트 선택기(주 퀘스트 / 서브 퀘스트 · [추적]) -->
+<div id="a1QuestBox" class="a1-hidden">
+  <button type="button" id="a1QuestToggle" aria-expanded="false" aria-label="퀘스트 추적기"><span class="a1-ico" data-ico="lantern"></span><b id="a1QCnt">0/3</b><span id="a1QCur"></span><i class="a1-caret">▾</i></button>
+  <div id="a1Quests" class="a1-glass a1-hidden">
+    <div class="a1-qtabs" role="tablist">
+      <button type="button" class="a1-qtab on" id="a1TabMain" data-qtab="main" role="tab" aria-selected="true">주 퀘스트</button>
+      <button type="button" class="a1-qtab" id="a1TabSub" data-qtab="sub" role="tab" aria-selected="false">서브 퀘스트</button>
+    </div>
+    <div id="a1QList"></div>
+  </div>
+</div>
+
+<!-- 우상단: 원형 미니맵 1개 + 가방 아이콘 -->
 <div id="a1MiniWrap" class="a1-hidden">
   <div class="a1-mini-row">
     <button type="button" id="a1BagBtn" class="a1-btn" aria-label="가방"><span class="a1-ico" data-ico="bag"></span><span class="a1-baglbl">가방</span></button>
     <div id="a1Minimap"><canvas id="a1MinimapCv" width="192" height="192"></canvas></div>
   </div>
-  <button type="button" id="a1QuestToggle" class="a1-glass" aria-expanded="false"><span class="a1-ico" data-ico="scroll"></span><b id="a1QCnt">0/3</b><span id="a1QCur"></span><i class="a1-caret">▾</i></button>
-  <div id="a1Quests" class="a1-glass a1-hidden"><div id="a1QList"></div></div>
 </div>
 
 <div id="a1Zone" class="a1-hidden"><b id="a1ZoneName">외진 오두막</b><i id="a1ZoneSub">아버지가 남긴 집 — 등불 하나가 켜져 있다</i><span class="a1-zone-line"></span></div>
@@ -420,15 +450,19 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
 <script src="./vendor/viewer-apose/three.min.js?v=1"></script>
 <script src="./vendor/viewer-apose/GLTFLoader.r147.js?v=1"></script>
 <script>
-/* 아버지의 유품 회상 훅 — 프로미스/콜백 done 계약.
- * 이제는 시네마 영상(assets/video/father-flashback.mp4 · 21:9 · 20초)을 먼저 재생한다:
- *   ended 또는 Skip(버튼 · Esc/Space/Enter) → ~0.5s 페이드아웃 → done()/resolve → Lv 1 아버지의 유품 팝업.
- *   소리 있는 재생이 막히면 음소거로 1회 재시도, 로드/재생 실패·9초 무반응이면 Promise reject → 전투 모듈이 내장 1.5초 정적 연출로 폴백. */
-window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null };
+/* 1막 시네마 영상 오버레이(#a1FlashVideo · 풀블리드 · Skip › · 진행 막대) — 두 훅이 같은 오버레이를 쓴다.
+ *  · window.ACT1_HOOKS.playFatherFlashback(done, info) — assets/video/father-flashback.mp4 (21:9 · 20초)
+ *      ended 또는 Skip(버튼 · Esc/Space/Enter) → ~0.5s 페이드아웃 → done()/resolve → Lv 1 아버지의 유품 팝업.
+ *      실패·9초 무반응 → Promise reject → 전투 모듈이 내장 1.5초 정적 연출로 폴백.
+ *  · window.ACT1_HOOKS.playGoddessDescent(done, info) — assets/video/goddess-descent.mp4 (16:9 · 13.5초 · @MUSE 강림)
+ *      박지훈 님 승인(#93585) — 첫 마을 광장 진입 시 자동 1회, 사당 상호작용으로 다시 보기 가능. 실패해도 축복은 그대로.
+ *  · preload="none" — 영상은 재생하기 전까지 요청하지 않는다(부트 비용 0). 소리 있는 자동 재생이 막히면 음소거로 1회 재시도. */
+window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddessDescent: null };
 (function () {
-  var VIDEO_SRC = './assets/video/father-flashback.mp4';
+  var FATHER_SRC = './assets/video/father-flashback.mp4';
+  var GODDESS_SRC = './assets/video/goddess-descent.mp4';
   var overlay = null, video = null, skipBtn = null, barEl = null;
-  var st = { active: false, settled: false, resolve: null, reject: null, timers: [], handlers: null, onKey: null };
+  var st = { active: false, settled: false, kind: null, src: null, startedAt: 0, resolve: null, reject: null, timers: [], handlers: null, onKey: null };
 
   function $id(id) { return document.getElementById(id); }
   function clearTimers() { for (var i = 0; i < st.timers.length; i++) clearTimeout(st.timers[i]); st.timers = []; }
@@ -466,7 +500,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null };
       /* prefers-reduced-motion — 페이드 없이 즉시 완료 */
       if (typeof res === 'function') res({ skipped: !!skipped });
     } else {
-      /* ~0.5s 페이드아웃이 끝난 뒤에 done()/resolve → 유품 팝업이 깔끔하게 나타난다 */
+      /* ~0.5s 페이드아웃이 끝난 뒤에 done()/resolve → 팝업·축복이 깔끔하게 나타난다 */
       st.timers.push(setTimeout(function () { if (typeof res === 'function') res({ skipped: !!skipped }); }, 520));
     }
   }
@@ -478,7 +512,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null };
     if (video) { try { video.pause(); } catch (e) {} }
     st.active = false;
     hide(true);
-    if (typeof rej === 'function') rej(err || new Error('flashback-video-unavailable'));
+    if (typeof rej === 'function') rej(err || new Error('cinema-video-unavailable'));
   }
   function ensureDom() {
     if (overlay) return true;
@@ -486,16 +520,18 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null };
     return !!(overlay && video && skipBtn);
   }
 
-  function playFatherFlashback(done, info) {
-    if (!ensureDom()) return Promise.reject(new Error('flashback-overlay-missing'));
+  /* 공용 시네마 재생기 — kind: 'father' | 'goddess' */
+  function playCinema(kind, src, label, done) {
+    if (!ensureDom()) return Promise.reject(new Error(kind + '-overlay-missing'));
     if (st.active) finish(true);
     /* 이전 재생의 잔여 타이머·리스너 정리 */
     clearTimers(); removeListeners();
-    st.settled = false; st.active = true;
+    st.settled = false; st.active = true; st.kind = kind; st.src = src; st.startedAt = (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : Date.now();
     var promise = new Promise(function (resolve, reject) { st.resolve = resolve; st.reject = reject; });
 
+    if (label) overlay.setAttribute('aria-label', label);
     video.muted = false; video.volume = 1;
-    if (!video.getAttribute('src')) video.setAttribute('src', VIDEO_SRC);
+    if (video.getAttribute('src') !== src) video.setAttribute('src', src);
     try { video.currentTime = 0; } catch (e) {}
     if (barEl) barEl.style.width = '0%';
     overlay.classList.remove('a1-hidden', 'is-leaving');
@@ -505,7 +541,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null };
     var started = false;
     var h = {
       onEnded: function () { finish(false); },
-      onErr: function () { fail(new Error('flashback-video-error')); },
+      onErr: function () { fail(new Error(kind + '-video-error')); },
       onSkip: function (e) { if (e) { e.preventDefault(); e.stopPropagation(); } finish(true); },
       onTime: function () { if (barEl && video.duration > 0) barEl.style.width = Math.max(0, Math.min(100, video.currentTime / video.duration * 100)).toFixed(1) + '%'; },
       onPlaying: function () { started = true; }
@@ -522,8 +558,8 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null };
     };
     window.addEventListener('keydown', st.onKey, true);
 
-    /* 재생이 시작되지 않는 정지(네트워크·코덱) 가드 — 9초 안에 'playing' 이 없으면 내장 연출로 폴백 */
-    st.timers.push(setTimeout(function () { if (!started && st.active && !st.settled) fail(new Error('flashback-video-timeout')); }, 9000));
+    /* 재생이 시작되지 않는 정지(네트워크·코덱) 가드 — 9초 안에 'playing' 이 없으면 폴백 */
+    st.timers.push(setTimeout(function () { if (!started && st.active && !st.settled) fail(new Error(kind + '-video-timeout')); }, 9000));
 
     try {
       var p = video.play();
@@ -534,17 +570,23 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null };
           video.muted = true;
           try {
             var p2 = video.play();
-            if (p2 && typeof p2.catch === 'function') p2.catch(function () { fail(new Error('flashback-video-blocked')); });
-          } catch (e2) { fail(new Error('flashback-video-blocked')); }
+            if (p2 && typeof p2.catch === 'function') p2.catch(function () { fail(new Error(kind + '-video-blocked')); });
+          } catch (e2) { fail(new Error(kind + '-video-blocked')); }
         });
       }
-    } catch (e) { fail(new Error('flashback-video-play-threw')); }
+    } catch (e) { fail(new Error(kind + '-video-play-threw')); }
 
-    /* 콜백형(hook(done, info)) 호출자도 함께 완료되게 — finishHook 이 중복 호출되어도 1회만 처리된다 */
-    promise.then(function () { if (typeof done === 'function') { try { done(); } catch (e) {} } }, function () {});
+    /* 콜백형(hook(done, info)) 호출자도 함께 완료되게 — finishHook 이 중복 호출되어도 1회만 처리된다. done({ skipped }) */
+    promise.then(function (r) { if (typeof done === 'function') { try { done(r || { skipped: false }); } catch (e) {} } }, function () {});
     return promise;
   }
 
+  function playFatherFlashback(done, info) {
+    return playCinema('father', FATHER_SRC, '아버지의 회상 영상', done);
+  }
+  function playGoddessDescent(done, info) {
+    return playCinema('goddess', GODDESS_SRC, '여신 초코의 강림', done);
+  }
   /* 전투 모듈의 finishFlashback 이 훅 경로에서도 오버레이를 즉시 정리할 수 있게 */
   function cancelFatherFlashback() {
     if (!st.active) return;
@@ -554,11 +596,17 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null };
     st.active = false;
     hide(true);
   }
+  function cinemaState() {
+    return { active: !!st.active, kind: st.kind, src: st.src, startedAt: st.startedAt, settled: !!st.settled };
+  }
 
   window.ACT1_HOOKS = window.ACT1_HOOKS || {};
   window.ACT1_HOOKS.playFatherFlashback = playFatherFlashback;
   window.ACT1_HOOKS.cancelFatherFlashback = cancelFatherFlashback;
-  window.ACT1_HOOKS.flashbackVideoSrc = VIDEO_SRC;
+  window.ACT1_HOOKS.flashbackVideoSrc = FATHER_SRC;
+  window.ACT1_HOOKS.playGoddessDescent = playGoddessDescent;
+  window.ACT1_HOOKS.goddessDescentVideoSrc = GODDESS_SRC;
+  window.ACT1_HOOKS.cinemaState = cinemaState;
 })();
 </script>
 <script src="./src/act1/act1_config.js?v=2"></script>

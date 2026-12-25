@@ -199,6 +199,57 @@ def run_desktop(p, base):
         record('A.interact-idle-hidden', hc['tActHidden'] and hc['promptHidden'] and hc['questHidden'],
                '스폰 직후 상호작용 버튼·프롬프트·퀘스트 패널 숨김 (tAct=%s prompt=%s quest=%s)' % (hc['tActHidden'], hc['promptHidden'], hc['questHidden']))
 
+        # ── A4) v2 신규 — 좌상단 반투명 퀘스트 추적기(HP/MP 바 아래) · 주/서브 탭 · [추적] · 금줄 · 여신 훅 · 다크엔진 오두막 실내 ──
+        qb = pg.evaluate("""() => {
+          const st = document.getElementById('a1Stats').getBoundingClientRect();
+          const qb = document.getElementById('a1QuestToggle').getBoundingClientRect();
+          const cs = getComputedStyle(document.getElementById('a1QuestToggle'));
+          const hk = window.ACT1_HOOKS || {};
+          return { st: [Math.round(st.left), Math.round(st.top), Math.round(st.bottom)], qb: [Math.round(qb.left), Math.round(qb.top), Math.round(qb.width), Math.round(qb.height)],
+            left: Math.abs(qb.left - st.left) < 6, below: qb.top >= st.bottom - 2 && qb.top - st.bottom < 16,
+            bg: cs.backgroundColor, blur: cs.backdropFilter || cs.webkitBackdropFilter || '', border: cs.borderTopColor,
+            goddessHook: 'playGoddessDescent' in hk, goddessVideo: String(hk.goddessDescentVideoSrc || ''), hookFn: typeof hk.playGoddessDescent === 'function' };
+        }""")
+        record('A4.questbox-top-left', qb['left'] and qb['below'],
+               '퀘스트 추적기 HP/MP 바 바로 아래 좌상단 (stats=%s quest=%s)' % (qb['st'], qb['qb']))
+        record('A4.questbox-translucent', 'rgba(14, 12, 18, 0.48)' in qb['bg'] and 'blur' in qb['blur'] and '201, 164, 76' in qb['border'],
+               '반투명 흑요석 유리 bg=%s blur=%s border=%s' % (qb['bg'], qb['blur'], qb['border']))
+        record('A4.goddess-hook-global', qb['goddessHook'] and qb['hookFn'] and qb['goddessVideo'].endswith('assets/video/goddess-descent.mp4'),
+               'window.ACT1_HOOKS.playGoddessDescent=%s · 강림 영상=%s (박지훈 님 승인 마스터)' % ('function' if qb['hookFn'] else 'none', qb['goddessVideo']))
+        try:
+            pg.wait_for_function("() => { const c = window.A1.debugState().cabin; return !!(c && c.ready === true); }", timeout=25000)
+        except Exception as e:
+            print('cabin wait timeout: %s' % e, flush=True)
+        cab = pg.evaluate("() => window.A1.debugState().cabin")
+        record('A4.cabin-darkengine', cab['ready'] is True and cab['moduleId'] == 'act1_cabin_interior_darkengine' and cab['colliders'] == 12 and cab['active'] is True and cab['layerVisible'] is True and not cab['error'] and (cab['stats'] or {}).get('triangles', 0) > 20000 and abs(cab['anchors']['chest']['x'] - (-0.15)) < 1e-6,
+               '다크엔진 실내 ready=%s module=%s v%s triangles=%s colliders=%s bounds=%s layer=%s' % (cab['ready'], cab['moduleId'], cab['version'], (cab['stats'] or {}).get('triangles'), cab['colliders'], cab['bounds'], cab['layerVisible']))
+        gd0 = pg.evaluate("() => { window.A1.refreshGuide(); return window.A1.debugState().guide; }")
+        record('A4.trail-indoor', gd0['trailVisible'] and gd0['mode'] == 'indoor' and gd0['key'] == 'm0' and gd0['trailLen'] > 1.5 and gd0['markers'] >= 1,
+               '금줄(실내) → 참나무 상자 · 길이 %.1fm · 마커 %d · key=%s' % (gd0['trailLen'], gd0['markers'], gd0['key']))
+        pg.evaluate("() => document.getElementById('a1QuestToggle').click()")
+        pg.wait_for_timeout(250)
+        sel = pg.evaluate("""() => ({
+          tabs: Array.from(document.querySelectorAll('.a1-qtab')).map(e => e.textContent.trim()),
+          rows: document.querySelectorAll('#a1QList .a1-q').length,
+          tracked: (document.querySelector('#a1QList .a1-q.tracked .tx') || {}).textContent || '',
+          trk: (document.querySelector('#a1QList .a1-q .trk') || {}).textContent || '',
+          lay: window.A1.checkLayout()
+        })""")
+        record('A4.quest-selector-tabs', sel['tabs'] == ['주 퀘스트', '서브 퀘스트'] and sel['rows'] == 3 and sel['trk'] == '추적' and '오두막의 참나무 상자' in sel['tracked'] and sel['lay']['overlaps'] == [] and sel['lay']['centerClear'],
+               '퀘스트 선택기 탭=%s 주 퀘스트 %d행 · 추적중=%s · overlaps=%s' % (sel['tabs'], sel['rows'], sel['tracked'], sel['lay']['overlaps']))
+        pg.evaluate("() => document.getElementById('a1TabSub').click()")
+        pg.wait_for_timeout(250)
+        sub = pg.evaluate("() => ({ rows: Array.from(document.querySelectorAll('#a1QList .a1-q .tx')).map(e => e.textContent), on: document.getElementById('a1TabSub').classList.contains('on') })")
+        record('A4.quest-subtab', sub['on'] and len(sub['rows']) == 3 and '광장의 여신 초코' in sub['rows'],
+               '서브 퀘스트 탭=%s · %s' % (sub['on'], sub['rows']))
+        pg.evaluate("() => { const row = document.querySelector('#a1QList .a1-q'); row.click(); }")
+        pg.wait_for_timeout(300)
+        tr = pg.evaluate("() => { const s = window.A1.debugState(); return { tracked: s.tracked, explicit: s.trackedExplicit, guide: s.guide, hidden: document.getElementById('a1Quests').classList.contains('a1-hidden'), cur: document.getElementById('a1QCur').textContent }; }")
+        record('A4.track-select', tr['explicit'] == 's0' and tr['tracked'] and tr['tracked']['key'] == 's0' and tr['guide']['key'] == 's0' and tr['hidden'] and '여신' in tr['cur'],
+               '[추적] 선택 → %s · 금줄 key=%s · 패널 닫힘=%s · 1줄="%s"' % (tr['tracked'], tr['guide']['key'], tr['hidden'], tr['cur']))
+        pg.evaluate("() => window.A1.trackQuest('m0')")
+        pg.wait_for_timeout(200)
+
         # ── A2) 다크엔진 3D 고향 마을 — 절차 건물 7동 · GLB 6종 11슬롯 · 실사 숲 · 충돌/스폰/높이 단일 기준 ──
         try:
             pg.wait_for_function("() => { const v = window.A1.debugState().village; return !!(v && v.ready === true && v.glb && Object.keys(v.glb).length === 6 && Object.values(v.glb).every(x => x === 'glb')); }", timeout=60000)
@@ -242,6 +293,8 @@ def run_desktop(p, base):
         pg.evaluate("() => window.A1.interactNow()")   # E 상호작용 → 회상 훅(허가된 시네마 영상 assets/video/father-flashback.mp4)
         pg.wait_for_function("() => { const o = document.getElementById('a1FlashVideo'); return !!o && !o.classList.contains('a1-hidden') && o.classList.contains('is-on'); }", timeout=6000)
         pg.wait_for_timeout(900)
+        lid_crack = pg.evaluate("() => window.A1.debugState().cabin.chestTarget")
+        record('B2.chest-lid-crack', abs(lid_crack - 0.42) < 1e-6, '상자 상호작용 → 회상 시작과 동시에 setChestOpen(%.2f) 살짝 열림' % lid_crack)
         fb = pg.evaluate("() => window.A1.flashback()")
         vid = pg.evaluate(r"""() => { const o = document.getElementById('a1FlashVideo'), v = document.getElementById('a1FlashVideoEl'), s = document.getElementById('a1FlashVideoSkip'), b = document.getElementById('a1FlashVideoBar');
           const r = o.getBoundingClientRect(), sr = s.getBoundingClientRect();
@@ -272,6 +325,13 @@ def run_desktop(p, base):
         pop_text = pg.evaluate("() => document.getElementById('popName').textContent + '|' + document.getElementById('a1ItemPop').textContent")
         record('B.popup', pop_visible and '녹슨 아버지의 쇠검' in pop_text and '판매 불가' in pop_text and 'Lv 1' in pop_text and '아버지의 유품' in pop_text, pop_text[:200])
         pg.evaluate("() => document.getElementById('popOk').click()")  # 유품 받아 들다
+        try:
+            pg.wait_for_function("() => window.A1.debugState().cabin.chestOpen > 0.85", timeout=12000)
+        except Exception as e:
+            print('chest open wait timeout: %s' % e, flush=True)
+        lid_open = pg.evaluate("() => window.A1.debugState().cabin")
+        record('B2.chest-lid-open', lid_open['chestTarget'] == 1 and lid_open['chestOpen'] > 0.85,
+               '유품 수령 → setChestOpen(1) 뚜껑 활짝 (target=%s open=%s)' % (lid_open['chestTarget'], lid_open['chestOpen']))
         pg.wait_for_timeout(500)
         # 오두막 실내 전경 캡처(팝업 닫은 뒤 — 벽난로·침대·식탁·가문의 깃발·상자)
         pg.evaluate("() => { const p = window.A1.player; p.x = 0.3; p.z = 0.4; }")
@@ -396,8 +456,27 @@ def run_desktop(p, base):
                'monsters alive=%d ground maxErr=%.4f' % (len(gr['mobs']), gr['mobsMaxError']))
 
         # ── D4) 마을 전경(대장간·모닝불·입구 소품 6종) 새 카메라 앵글 캡처 ──
+        # ── D4) 마을 광장 첫 진입 → 여신 초코 강림 시네마 자동 1회(@MUSE 승인 goddess-descent.mp4) ──
         pg.evaluate("() => { const p = window.A1.player; p.x = 5.2; p.z = -4.2; window.A1.setCamYaw(-2.05); window.A1.setCamDist(12.5); }")
-        pg.wait_for_timeout(1100)
+        try:
+            pg.wait_for_function("() => { const o = document.getElementById('a1FlashVideo'); return !!o && !o.classList.contains('a1-hidden') && o.classList.contains('is-on'); }", timeout=10000)
+        except Exception as e:
+            print('goddess descent auto wait timeout: %s' % e, flush=True)
+        pg.wait_for_timeout(900)
+        gdv = pg.evaluate(r"""() => { const o = document.getElementById('a1FlashVideo'), v = document.getElementById('a1FlashVideoEl'), s = document.getElementById('a1FlashVideoSkip'), g = window.A1.goddessShrine();
+          const r = o.getBoundingClientRect(); return { full: Math.round(r.width) + 'x' + Math.round(r.height), src: v.getAttribute('src'), paused: v.paused, muted: v.muted, t: Math.round(v.currentTime * 100) / 100, dur: Math.round((v.duration || 0) * 100) / 100, ready: v.readyState, err: v.error ? v.error.code : null, label: o.getAttribute('aria-label'), skip: s.textContent.replace(/\s+/g, ' ').trim(), autoPlayed: g.autoPlayed, descents: g.descents, source: g.source, active: g.active }; }""")
+        record('D4.goddess-descent-auto', gdv['full'] == '1280x720' and str(gdv['src']).endswith('assets/video/goddess-descent.mp4') and (not gdv['paused']) and gdv['ready'] >= 2 and gdv['err'] is None and gdv['t'] > 0.05 and gdv['dur'] > 10 and gdv['autoPlayed'] and gdv['descents'] == 1 and gdv['source'] == 'auto' and gdv['active'],
+               '광장 첫 진입 → 강림 시네마 자동 1회 source=%s %s/%ss dur=%s ready=%s label=%s' % (gdv['source'], gdv['t'], gdv['dur'], gdv['dur'], gdv['ready'], gdv['label']))
+        pg.screenshot(path=os.path.join(OUT, 'act1-v2-goddess-descent.png'))
+        pg.evaluate("() => document.getElementById('a1FlashVideoSkip').click()")
+        try:
+            pg.wait_for_function("() => { const g = window.A1.goddessShrine(); return g.active === false && document.getElementById('a1FlashVideo').classList.contains('a1-hidden'); }", timeout=8000)
+        except Exception as e:
+            print('goddess descent skip wait timeout: %s' % e, flush=True)
+        gd_after = pg.evaluate("() => { const g = window.A1.goddessShrine(); return { active: g.active, autoSkipped: g.autoSkipped, hidden: document.getElementById('a1FlashVideo').classList.contains('a1-hidden'), descents: g.descents }; }")
+        record('D4.goddess-descent-once', gd_after['active'] is False and gd_after['autoSkipped'] and gd_after['hidden'] and gd_after['descents'] == 1,
+               'Skip → 페이드아웃 후 닫힘 hidden=%s autoSkipped=%s descents=%d (자동은 1회만)' % (gd_after['hidden'], gd_after['autoSkipped'], gd_after['descents']))
+        pg.wait_for_timeout(300)
         pg.evaluate("() => window.A1.forceVillageRender()")
         pg.wait_for_timeout(250)
         pg.screenshot(path=os.path.join(OUT, 'act1-v2-village-desktop.png'))
@@ -416,7 +495,43 @@ def run_desktop(p, base):
         record('D5.quest-toggle-close', q_closed, '다시 누르면 1줄로 접힘=%s' % q_closed)
         pg.evaluate("() => { window.A1.setCamYaw(0.62); window.A1.setCamDist(11.5); }")
 
-        # ── E) 재료 수집 완료 → 대장간 강화 ──
+        # ── D6) 여신 초코 사당(광장 모닥불 곁) · 금줄(황금 등불 안내 길) · 축복 ──
+        pg.evaluate("() => { window.A1.trackQuest('m1'); const p = window.A1.player; p.x = 3.0; p.z = 1.6; }")
+        pg.wait_for_timeout(600)
+        gd = pg.evaluate("() => { window.A1.refreshGuide(); const s = window.A1.debugState(); return { guide: s.guide, goddess: s.goddess, tgt: s.interactTarget, prompt: document.getElementById('a1Prompt').textContent.replace(/\\s+/g, ' ').trim() }; }")
+        record('D6.goddess-shrine-built', gd['goddess']['built'] and gd['goddess']['texLoaded'] and not gd['goddess']['error'] and gd['goddess']['glbPath'] is None and gd['goddess']['hookRegistered'] is True and abs(gd['goddess']['x'] - 4.0) < 1e-6,
+               '여신 초코 사당 built=%s 텍스처=%s glbPath=%s 위치=(%.1f, %.2f) 훅=%s' % (gd['goddess']['built'], gd['goddess']['texLoaded'], gd['goddess']['glbPath'], gd['goddess']['x'], gd['goddess']['z'], gd['goddess']['hookRegistered']))
+        record('D6.trail-outdoor', gd['guide']['trailVisible'] and gd['guide']['mode'] == 'outdoor' and gd['guide']['key'] == 'm1' and gd['guide']['trailLen'] > 5 and gd['guide']['markers'] >= 1,
+               '금줄(실외) → 초보 사냥터 · 길이 %.1fm · 마커 %d · key=%s' % (gd['guide']['trailLen'], gd['guide']['markers'], gd['guide']['key']))
+        record('D6.goddess-interact-popup', gd['tgt'] == 'goddess' and '여신' in gd['prompt'],
+               '여신 초코 근처 상호작용 팝업 target=%s prompt=%s' % (gd['tgt'], gd['prompt']))
+        pg.screenshot(path=os.path.join(OUT, 'act1-v2-goddess-shrine-desktop.png'))
+        pg.evaluate("() => { const S = window.A1.S; S.hp = 5; S.mp = 1; }")
+        pg.evaluate("() => window.A1.interactNow()")
+        # 자동 강림을 Skip 했으므로 사당 기도에서 다시 보여 준다 → Skip → ~0.5s 페이드 → 축복
+        try:
+            pg.wait_for_function("() => { const g = window.A1.goddessShrine(); const o = document.getElementById('a1FlashVideo'); return g.source === 'shrine' && g.active && !o.classList.contains('a1-hidden') && o.classList.contains('is-on'); }", timeout=6000)
+        except Exception as e:
+            print('goddess descent shrine wait timeout: %s' % e, flush=True)
+        pg.wait_for_timeout(700)
+        rep = pg.evaluate("() => ({ src: document.getElementById('a1FlashVideoEl').getAttribute('src'), paused: document.getElementById('a1FlashVideoEl').paused, g: window.A1.goddessShrine() })")
+        record('D6.goddess-descent-replay', str(rep['src']).endswith('assets/video/goddess-descent.mp4') and rep['paused'] is False and rep['g']['source'] == 'shrine' and rep['g']['descents'] == 2,
+               '사당 기도 → 건너뛴 강림 시네마 다시 보기 source=%s descents=%d' % (rep['g']['source'], rep['g']['descents']))
+        pg.evaluate("() => document.getElementById('a1FlashVideoSkip').click()")
+        try:
+            pg.wait_for_function("() => { const g = window.A1.goddessShrine(); return g.active === false && g.blessings >= 1; }", timeout=8000)
+        except Exception as e:
+            print('goddess blessing wait timeout: %s' % e, flush=True)
+        pg.wait_for_timeout(300)
+        bl = pg.evaluate("() => { const S = window.A1.S, g = window.A1.goddessShrine(), st = window.A1.debugState(); return { hp: S.hp, maxHp: S.maxHp, mp: S.mp, maxMp: S.maxMp, toast: document.getElementById('a1Toast').textContent, blessings: g.blessings, source: g.source, subDone: g.subDone, sub: st.subQuests[0] }; }")
+        record('D6.goddess-blessing-full', bl['hp'] == bl['maxHp'] and bl['mp'] == bl['maxMp'] and bl['blessings'] == 1,
+               '여신 축복 → HP/MP 완전 회복 hp=%d/%d mp=%d/%d · 축복 %d회' % (bl['hp'], bl['maxHp'], bl['mp'], bl['maxMp'], bl['blessings']))
+        record('D6.goddess-blessing-msg', '그 등불은 아직 꺼지지 않았어. 내가 네 길을 비춰 줄게.' in bl['toast'],
+               '축복 메시지: %s' % bl['toast'][-70:])
+        record('D6.goddess-subquest', bl['subDone'] and bl['sub']['done'],
+               '서브 퀘스트 완료 — %s' % bl['sub'])
+        record('D6.errors-still0', not bucket['console'] and not bucket['page'] and not bucket['http'],
+               json.dumps(bucket, ensure_ascii=False)[:400])
         pg.evaluate("() => window.A1.giveMats()")  # 파밍 완료 상태(녹슨 철조각 8 · 거친 가죽 4 · 150G)
         pg.wait_for_timeout(300)
         ready = pg.evaluate("() => window.A1.debugState().upgradeReady")
@@ -468,6 +583,9 @@ def run_mobile(p, base):
         layout = pg.evaluate("() => window.A1.checkLayout()")
         record('F.layout', layout['overlaps'] == [] and layout['outOfViewport'] == [],
                json.dumps(layout, ensure_ascii=False))
+        mq = pg.evaluate("() => { const st = document.getElementById('a1Stats').getBoundingClientRect(), qb = document.getElementById('a1QuestToggle').getBoundingClientRect(); return { left: qb.left, top: qb.top, w: qb.width, below: qb.top >= st.bottom - 2, inView: qb.left >= 0 && qb.right <= innerWidth && qb.top >= 0 && qb.bottom <= innerHeight, bg: getComputedStyle(document.getElementById('a1QuestToggle')).backgroundColor }; }")
+        record('F.questbox-left-mobile', mq['below'] and mq['inView'] and mq['left'] < 20 and mq['w'] <= 200 and 'rgba(14, 12, 18, 0.48)' in mq['bg'],
+               '모바일 가로 좌상단 반투명 퀘스트 추적기 (%.0f,%.0f) w=%.0f bg=%s' % (mq['left'], mq['top'], mq['w'], mq['bg']))
         # ── F2) 모바일 844×390 v89 컴팩트 HUD 계약 ──
         hc = hud_contract(pg)
         record_hud_contract('F.hud', hc)
@@ -510,12 +628,24 @@ def run_mobile(p, base):
         pg.screenshot(path=os.path.join(OUT, 'live-act1-mobile-landscape.png'))
         pg.screenshot(path=os.path.join(OUT, 'act1-v2-mobile-landscape.png'))
         pg.screenshot(path=os.path.join(OUT, 'act1-v89hud-mobile-landscape.png'))
-        # ── F3) 상호작용 팝업(모닥불)·레이아웃 유지 ──
+        # ── F3) 상호작용 팝업(모닥불)·레이아웃 유지 + 광장 첫 진입 강림 시네마 자동 1회(모바일) ──
         pg.evaluate("() => { const p = window.A1.player; p.x = 0.4; p.z = 0.6; }")
+        try:
+            pg.wait_for_function("() => { const g = window.A1.goddessShrine(); return g.autoPlayed === true; }", timeout=8000)
+        except Exception as e:
+            print('mobile goddess descent auto wait timeout: %s' % e, flush=True)
         pg.wait_for_timeout(500)
-        cf = pg.evaluate("() => ({ vis: !document.getElementById('tAct').classList.contains('a1-hidden'), pr: !document.getElementById('a1Prompt').classList.contains('a1-hidden'), tgt: window.A1.debugState().interactTarget, lay: window.A1.checkLayout() })")
+        cf = pg.evaluate("() => ({ vis: !document.getElementById('tAct').classList.contains('a1-hidden'), pr: !document.getElementById('a1Prompt').classList.contains('a1-hidden'), tgt: window.A1.debugState().interactTarget, lay: window.A1.checkLayout(), ov: !document.getElementById('a1FlashVideo').classList.contains('a1-hidden'), src: document.getElementById('a1FlashVideoEl').getAttribute('src'), g: window.A1.goddessShrine().source })")
         record('F.interact-campfire', cf['vis'] and cf['pr'] and cf['tgt'] == 'campfire' and cf['lay']['overlaps'] == [],
                '모닥불 근처 상호작용 팝업=%s·%s target=%s overlaps=%s' % (cf['vis'], cf['pr'], cf['tgt'], cf['lay']['overlaps']))
+        record('F.goddess-descent-auto-mobile', cf['ov'] and str(cf['src']).endswith('assets/video/goddess-descent.mp4') and cf['g'] == 'auto',
+               '모바일 광장 진입 → 강림 시네마 자동 오버레이=%s source=%s src=%s' % (cf['ov'], cf['g'], cf['src']))
+        pg.evaluate("() => document.getElementById('a1FlashVideoSkip').click()")
+        try:
+            pg.wait_for_function("() => window.A1.goddessShrine().active === false", timeout=8000)
+        except Exception as e:
+            print('mobile goddess descent skip wait timeout: %s' % e, flush=True)
+        pg.wait_for_timeout(200)
         pg.screenshot(path=os.path.join(OUT, 'act1-v89hud-mobile-interact.png'))
         grm = st['grounding']
         record('F.mobile-grounding', grm['playerError'] < 0.002 and grm['mobsMaxError'] < 0.002,

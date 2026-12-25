@@ -39,12 +39,15 @@
     potions: { hp: 2, mp: 1 },
     heirloom: null,           // null | { stage: 1..2 }
     quest: [{ count: 0, done: false }, { count: 0, done: false }, { count: 0, done: false }],
+    subQuest: CFG.SUB_QUESTS.map(function (q) { return { id: q.id, count: 0, done: false }; }),
+    tracked: null,            // 명시 추적 키 'm0'|'s1' … null = 자동(첫 미완료 주 퀘스트 → 서브)
     kills: 0, upgraded: false,
     zone: 'cabin', zoneName: '외진 오두막',
     dead: false, deadT: 0,
     frames: 0, fps: 60
   };
   A1.S = S;
+  A1.questTab = 'main';
 
   var player = {
     group: null, weapon: null, x: 0, z: 0, yaw: Math.PI,
@@ -86,33 +89,77 @@
   }
 
   /* ------------------------------------------------------ UI 렌더 (v89 컴팩트 HUD) */
-  /* 퀘스트 — 1줄 토글(현재 진행 중 1개) + 펼침 패널(3줄 컴팩트) */
+  /* 퀘스트 — 좌상단 반투명 흑요석 추적기(1줄) → 탭(주 퀘스트 / 서브 퀘스트) + [추적] 선택기 */
   function questStatusText(q, st) {
     if (st.done) return '완료';
-    if (q.id === 2) return Math.min(st.count, q.target) + '/' + q.target;
+    if (q.target > 1) return Math.min(st.count, q.target) + '/' + q.target;
     return '진행';
+  }
+  function mainDoneCount() { return S.quest.filter(function (q) { return q.done; }).length; }
+  /* 현재 추적 중 퀘스트 — 명시 선택(S.tracked)이 완료되면 자동으로 첫 미완료 주 → 서브로 넘어간다 */
+  function resolveTracked() {
+    if (S.tracked) {
+      var kind = S.tracked.charAt(0) === 's' ? 'sub' : 'main', idx = parseInt(S.tracked.slice(1), 10) || 0;
+      if (kind === 'main' && CFG.QUESTS[idx] && !S.quest[idx].done) return { key: S.tracked, kind: kind, idx: idx, quest: CFG.QUESTS[idx], st: S.quest[idx] };
+      if (kind === 'sub' && CFG.SUB_QUESTS[idx] && S.subQuest[idx] && !S.subQuest[idx].done) return { key: S.tracked, kind: kind, idx: idx, quest: CFG.SUB_QUESTS[idx], st: S.subQuest[idx] };
+      S.tracked = null;
+    }
+    for (var i = 0; i < CFG.QUESTS.length; i++) if (!S.quest[i].done) return { key: 'm' + i, kind: 'main', idx: i, quest: CFG.QUESTS[i], st: S.quest[i] };
+    for (var j = 0; j < CFG.SUB_QUESTS.length; j++) if (!S.subQuest[j].done) return { key: 's' + j, kind: 'sub', idx: j, quest: CFG.SUB_QUESTS[j], st: S.subQuest[j] };
+    return null;
   }
   function renderQuests() {
     var box = el('a1QList');
-    var html = '', cur = null;
-    CFG.QUESTS.forEach(function (q, i) {
-      var st = S.quest[i];
-      if (!st.done && !cur) cur = q;
-      html += '<div class="a1-q' + (st.done ? ' done' : '') + '" data-q="' + q.id + '">' +
+    if (!box) return;
+    var tab = A1.questTab === 'sub' ? 'sub' : 'main';
+    var tr = resolveTracked();
+    var html = '';
+    var list = tab === 'main' ? CFG.QUESTS : CFG.SUB_QUESTS;
+    var prefix = tab === 'main' ? 'm' : 's';
+    list.forEach(function (q, i) {
+      var st = tab === 'main' ? S.quest[i] : S.subQuest[i];
+      var key = prefix + i;
+      var tracked = !!(tr && tr.key === key);
+      html += '<div class="a1-q' + (st.done ? ' done' : '') + (tracked ? ' tracked' : '') + '" data-q="' + key + '" role="button" tabindex="0"' + (st.done ? ' aria-disabled="true"' : '') + '>' +
         '<span class="mk">' + (st.done ? '✓' : (i + 1)) + '</span>' +
         '<span class="tx">' + q.title + '</span>' +
-        '<span class="ct">' + questStatusText(q, st) + '</span></div>';
+        '<span class="ct">' + questStatusText(q, st) + '</span>' +
+        '<span class="trk">추적</span></div>';
     });
     box.innerHTML = html;
-    var doneN = S.quest.filter(function (q) { return q.done; }).length;
-    el('a1QCnt').textContent = doneN + '/' + CFG.QUESTS.length;
-    /* 토글 1줄 — 현재 진행 중 퀘스트(짧은 제목 + 소탕 카운트) */
+    el('a1QCnt').textContent = mainDoneCount() + '/' + CFG.QUESTS.length;
     var qcur = el('a1QCur');
     if (qcur) {
-      if (cur) qcur.textContent = cur.title + (cur.id === 2 ? ' ' + Math.min(S.quest[1].count, cur.target) + '/' + cur.target : '');
+      if (tr) qcur.textContent = tr.quest.title + (tr.quest.target > 1 ? ' ' + Math.min(tr.st.count, tr.quest.target) + '/' + tr.quest.target : '');
       else qcur.textContent = '모든 퀘스트 완료';
     }
+    var tm = el('a1TabMain'), ts = el('a1TabSub');
+    if (tm) { tm.classList.toggle('on', tab === 'main'); tm.setAttribute('aria-selected', tab === 'main' ? 'true' : 'false'); }
+    if (ts) { ts.classList.toggle('on', tab === 'sub'); ts.setAttribute('aria-selected', tab === 'sub' ? 'true' : 'false'); }
   }
+  function setQuestTab(tab) {
+    A1.questTab = tab === 'sub' ? 'sub' : 'main';
+    renderQuests();
+    checkLayout();
+    return A1.questTab;
+  }
+  A1.setQuestTab = setQuestTab;
+  /* [추적] 선택 — 이 퀘스트의 목표로 금줄(황금 등불 안내 길)이 향한다 */
+  function trackQuest(key) {
+    key = String(key || '');
+    var kind = key.charAt(0) === 's' ? 'sub' : 'main', idx = parseInt(key.slice(1), 10) || 0;
+    if (kind === 'main' && CFG.QUESTS[idx]) {
+      if (S.quest[idx].done) return false;
+      S.tracked = 'm' + idx;
+    } else if (kind === 'sub' && CFG.SUB_QUESTS[idx]) {
+      if (S.subQuest[idx].done) return false;
+      S.tracked = 's' + idx;
+    } else return false;
+    renderQuests();
+    updateQuestGuide(rafT);
+    return true;
+  }
+  A1.trackQuest = trackQuest;
 
   function toggleQuests(force) {
     var panel = el('a1Quests'), tog = el('a1QuestToggle');
@@ -214,6 +261,25 @@
       if (idx === 0) { gainExp(12); }
       if (idx === 1) { gainExp(30); S.gold += 40; toast(icoSvg('coin') + ' 보상 +40G'); }
       if (idx === 2) { gainExp(40); }
+      if (S.tracked === 'm' + idx) S.tracked = null;
+    }
+    A1.updateHud();
+  }
+  /* 서브 퀘스트 진행 — 여신 기도 · 우물물 · 대장간 화덕 */
+  function subQuestProgress(id, n) {
+    var idx = -1;
+    for (var i = 0; i < CFG.SUB_QUESTS.length; i++) if (CFG.SUB_QUESTS[i].id === id) { idx = i; break; }
+    if (idx < 0) return;
+    var cfg = CFG.SUB_QUESTS[idx], st = S.subQuest[idx];
+    if (st.done) return;
+    st.count += (n || 1);
+    if (st.count >= cfg.target) {
+      st.done = true;
+      toast(icoSvg('scroll') + ' 서브 퀘스트 완료 — ' + cfg.text);
+      if (id === 'goddess') gainExp(15);
+      else if (id === 'well') gainExp(8);
+      else if (id === 'forge') gainExp(10);
+      if (S.tracked === 's' + idx) S.tracked = null;
     }
     A1.updateHud();
   }
@@ -398,12 +464,16 @@
     questProgress(0, 1);
     toast(icoSvg(classIco()) + ' 아버지의 유품을 받아 들었다 — ' + CFG.HEIRLOOM[S.classId][0].name);
     INDOOR_STATE.chestDone = true;
+    /* 다크엔진 실내 유품 상자 — setChestOpen(1) 로 뚜껑이 활짝 열리고 유품 빛기둥이 쏟아진다 */
+    if (WORLD.setCabinChestOpen) WORLD.setCabinChestOpen(1);
     if (WORLD.INDOOR.chestLight) WORLD.INDOOR.chestLight.intensity = 0.25;
     if (WORLD.INDOOR.chestLock) WORLD.INDOOR.chestLock.material = new T.MeshBasicMaterial({ color: '#5a4326' });
   }
   function interactChest() {
     if (S.quest[0].done) { toast('상자는 이미 비어 있다.'); return; }
     if (FLASH.active) return;
+    /* 회상 시작과 동시에 참나무 상자 뚜껑이 살짝 열리기 시작한다(0.42 → 유품 수령 시 1.0) */
+    if (WORLD.setCabinChestOpen) WORLD.setCabinChestOpen(0.42);
     playFlashback(function () {
       showHeirloomPopup(receiveHeirloom);
       A1.updateHud();
@@ -445,7 +515,10 @@
 
   /* ------------------------------------------------------ 실외 상호작용 */
   function outdoorInteract() {
+    var G = CFG.GODDESS;
+    if (G && dist(player.x, player.z, G.x, G.z) < G.r) { interactGoddess(); return; }
     if (dist(player.x, player.z, W.forge.x, W.forge.z) < W.forge.r) {
+      subQuestProgress('forge', 1);
       if (A1.upgradeReady()) { doUpgrade(); return; }
       var c = CFG.UPGRADE_COSTS[2];
       toast(icoSvg('hammer') + ' 대장간 화덕 — 연마 재료: ' + icoSvg('iron') + '녹슨 철조각 ' + S.mats.rustIron + '/' + c.mats.rustIron + ' · ' + icoSvg('leather') + '거친 가죽 ' + S.mats.roughLeather + '/' + c.mats.roughLeather + ' · ' + icoSvg('coin') + S.gold + '/' + c.gold);
@@ -456,6 +529,7 @@
       dmgNumber(player.x, 1.6, player.z, '+30', 'heal');
       toast(icoSvg('water') + ' 우물물 한 모금 — 몸이 조금 나아졌다');
       sfx('pickup');
+      subQuestProgress('well', 1);
       A1.updateHud();
       return;
     }
@@ -471,6 +545,194 @@
     }
   }
 
+  /* ------------------------------------------------------ 여신 초코 (광장 모닥불 곁 사당) — 강림 시네마(@MUSE · 13.5초) · 축복
+   * window.ACT1_HOOKS.playGoddessDescent 는 act1.html 의 공용 시네마 오버레이(#a1FlashVideo · Skip ›)로
+   * assets/video/goddess-descent.mp4 를 재생한다.
+   *  · 첫 마을 광장 진입 시 자동 1회(maybeAutoGoddessDescent) — 영상 없이 지나치거나 Skip 했으면 사당 상호작용에서 다시 재생
+   *  · 마지막엔 언제나 축복(HP/MP 완전 회복 + 황금 메시지 + 서브 퀘스트 완료). 영상이 실패해도 축복은 그대로.
+   *  · A1.replayGoddessDescent() — 언제든 강림 영상 다시 보기 */
+  var GODDESS_FX = {
+    active: false, source: null, hookError: null, blessings: 0, lastBlessingAt: 0,
+    autoPlayed: false, autoSeen: false, autoSkipped: false, descents: 0, lastDescentSrc: null
+  };
+  function playGoddessDescentCinema(source, onDone) {
+    var hooks = window.ACT1_HOOKS || {};
+    var hook = hooks.playGoddessDescent;
+    if (typeof hook !== 'function' || GODDESS_FX.active) { if (typeof onDone === 'function') onDone(false); return false; }
+    GODDESS_FX.active = true; GODDESS_FX.source = source; GODDESS_FX.hookError = null;
+    GODDESS_FX.descents++; GODDESS_FX.lastDescentSrc = hooks.goddessDescentVideoSrc || null;
+    var settled = false;
+    var finish = function (info) {
+      if (settled) return; settled = true;
+      GODDESS_FX.active = false;
+      if (source === 'auto') GODDESS_FX.autoSkipped = !!(info && info.skipped);
+      if (typeof onDone === 'function') onDone(true, info);
+    };
+    var fallback = function (err) {
+      if (settled) return; settled = true;
+      GODDESS_FX.hookError = String((err && err.message) || err);
+      GODDESS_FX.active = false;
+      if (typeof onDone === 'function') onDone(false);
+    };
+    try {
+      var ret = hook.call(hooks, function (info) { finish(info); }, { kind: source, classId: S.classId, gender: S.gender, heroName: S.heroName });
+      if (ret && typeof ret.then === 'function') ret.then(finish, fallback);
+      return true;
+    } catch (err) { fallback(err); return false; }
+  }
+  /* 마을 광장(모닥불·사당 반경)에 처음 들어서면 강림 시네마가 저절로 한 번 재생된다 */
+  function maybeAutoGoddessDescent() {
+    if (GODDESS_FX.autoPlayed || GODDESS_FX.active || FLASH.active || S.dead || A1.bagOpen) return;
+    if (A1.mode !== 'outdoor') return;
+    var G = CFG.GODDESS; if (!G) return;
+    var pop = el('a1ItemPop'); if (pop && !pop.classList.contains('a1-hidden')) return;
+    var hooks = window.ACT1_HOOKS || {};
+    if (typeof hooks.playGoddessDescent !== 'function') return;
+    var dG = dist(player.x, player.z, G.x, G.z), dP = dist(player.x, player.z, W.plaza.x, W.plaza.z);
+    if (dG > G.r + 4.8 && dP > 10.8) return;
+    GODDESS_FX.autoPlayed = true; GODDESS_FX.autoSeen = true;
+    var played = playGoddessDescentCinema('auto', function (ok) {
+      if (ok) toast(icoSvg('lantern') + ' 여신 초코가 광장에 내려섰다 — 모닥불 곁 사당');
+    });
+    if (!played) GODDESS_FX.autoSkipped = true;
+  }
+  function applyGoddessBlessing() {
+    S.hp = S.maxHp; S.mp = S.maxMp;
+    GODDESS_FX.blessings++;
+    GODDESS_FX.lastBlessingAt = nowMs();
+    dmgNumber(player.x, 1.95, player.z, '축복', 'heal');
+    var G = CFG.GODDESS || {};
+    toast(icoSvg('lantern') + ' 여신 초코 — ' + (G.blessing || '그 등불은 아직 꺼지지 않았어. 내가 네 길을 비춰 줄게.'));
+    sfx('level');
+    subQuestProgress('goddess', 1);
+    A1.updateHud();
+  }
+  function interactGoddess() {
+    if (S.dead) return;
+    var hooks = window.ACT1_HOOKS || {};
+    var hook = hooks.playGoddessDescent;
+    if (typeof hook === 'function' && !GODDESS_FX.active && (!GODDESS_FX.autoSeen || GODDESS_FX.autoSkipped)) {
+      /* 강림 영상을 아직 보지 않았거나 자동 재생을 Skip 했으면 사당 기도에서 다시 보여 준다(다시보기) */
+      GODDESS_FX.autoSeen = true; GODDESS_FX.autoSkipped = false;
+      var played = playGoddessDescentCinema('shrine', function () { applyGoddessBlessing(); });
+      if (played) return;
+    }
+    GODDESS_FX.source = 'direct';
+    applyGoddessBlessing();
+  }
+  A1.interactGoddessNow = function () { interactGoddess(); return A1.goddessShrine(); };
+  /* 여신 강림 시네마 다시 보기(원할 때 언제든) — 영상 종료/Skip 후 cb(ok) */
+  A1.replayGoddessDescent = function (cb) {
+    GODDESS_FX.autoSeen = true; GODDESS_FX.autoSkipped = false;
+    var played = playGoddessDescentCinema('replay', function (ok) { if (typeof cb === 'function') cb(ok); });
+    return played ? A1.goddessShrine() : null;
+  };
+  A1.goddessShrine = function () {
+    var G = CFG.GODDESS || {};
+    var info = WORLD.goddessInfo ? WORLD.goddessInfo() : {};
+    return Object.assign({}, info, {
+      active: GODDESS_FX.active, source: GODDESS_FX.source, hookError: GODDESS_FX.hookError,
+      blessings: GODDESS_FX.blessings, lastBlessingAt: GODDESS_FX.lastBlessingAt,
+      autoPlayed: GODDESS_FX.autoPlayed, autoSeen: GODDESS_FX.autoSeen, autoSkipped: GODDESS_FX.autoSkipped,
+      descents: GODDESS_FX.descents, lastDescentSrc: GODDESS_FX.lastDescentSrc,
+      subDone: S.subQuest[0] ? S.subQuest[0].done : false,
+      inRange: !!(G.id && dist(player.x, player.z, G.x, G.z) < (G.r || 0))
+    });
+  };
+
+  /* ------------------------------------------------------ 금줄 안내 목표 (추적 퀘스트 → 경유지·마커)
+   *  추적 목표가 다른 단계(실내↔실외)에 있으면 금줄은 나무 문(출구)을 가리킨다. */
+  function waypointFilter(chain, px, pz, tx, tz) {
+    var out = [];
+    if (!chain || !chain.length) return out;
+    var dx = tx - px, dz = tz - pz, dl = Math.sqrt(dx * dx + dz * dz) || 1e-6;
+    for (var i = 0; i < chain.length; i++) {
+      var wx = chain[i][0], wz = chain[i][1];
+      var vx = wx - px, vz = wz - pz;
+      var dot = vx * dx + vz * dz;
+      var vd = Math.sqrt(vx * vx + vz * vz);
+      if (dot > 0.5 * dl && vd < dl - 0.8) out.push([wx, wz]);
+    }
+    return out;
+  }
+  function nearestHuntHome() {
+    var best = null, bd = 1e9;
+    for (var i = 0; i < mobs.length; i++) {
+      var m = mobs[i];
+      if (m.state === 'dead' || (m.type !== 'dog' && m.type !== 'slime')) continue;
+      var d = dist(m.homeX, m.homeZ, player.x, player.z);
+      if (d < bd) { bd = d; best = { x: m.homeX, z: m.homeZ }; }
+    }
+    return best;
+  }
+  function buildGuide() {
+    var indoor = A1.mode === 'indoor';
+    var tr = resolveTracked();
+    var G = CFG.GODDESS || {};
+    var GW = W.guideWays || {};
+    var trail = null, markers = [];
+    function addM(m) {
+      for (var i = 0; i < markers.length; i++) if (Math.abs(markers[i].x - m.x) < 0.4 && Math.abs(markers[i].z - m.z) < 0.4) return;
+      markers.push(m);
+    }
+    if (indoor) {
+      if (!S.quest[0].done) addM({ tex: 'bang', x: W.cabin.chest.x, y: 1.72, z: W.cabin.chest.z });
+      else addM({ tex: 'bang', x: W.cabin.door.x, y: 2.42, z: W.cabin.door.z });
+    } else {
+      if (G && S.subQuest[0] && !S.subQuest[0].done) addM({ tex: 'ask', x: G.x, y: 3.14, z: G.z });
+      if (!S.quest[2].done) addM({ tex: 'bang', x: W.forge.x, y: 2.9, z: W.forge.z });
+    }
+    if (tr) {
+      var kind = tr.kind, idx = tr.idx, quest = tr.quest;
+      var exitIndoor = function () {
+        trail = { pts: [[W.cabin.door.x, W.cabin.door.z]], stop: 0.6 };
+        addM({ tex: 'bang', x: W.cabin.door.x, y: 2.42, z: W.cabin.door.z });
+      };
+      if (kind === 'main' && idx === 0) {
+        if (indoor) { trail = { pts: [[W.cabin.chest.x, W.cabin.chest.z]], stop: 0.75 }; addM({ tex: 'bang', x: W.cabin.chest.x, y: 1.72, z: W.cabin.chest.z }); }
+        else { trail = { pts: [[W.cabinExterior.doorX, W.cabinExterior.doorZ]], stop: 1.5 }; addM({ tex: 'bang', x: W.cabinExterior.doorX, y: 2.9, z: W.cabinExterior.doorZ }); }
+      } else if (kind === 'main' && idx === 1) {
+        if (indoor) exitIndoor();
+        else {
+          var home = nearestHuntHome() || W.eastField || { x: 19.5, z: 2.6 };
+          var pts1 = waypointFilter(GW.east, player.x, player.z, home.x, home.z); pts1.push([home.x, home.z]);
+          trail = { pts: pts1, stop: 1.2 };
+          addM({ tex: 'bang', x: home.x, y: 2.0, z: home.z });
+        }
+      } else if ((kind === 'main' && idx === 2) || (kind === 'sub' && quest.id === 'forge')) {
+        if (indoor) exitIndoor();
+        else {
+          var ap = W.forgeApproach || { x: 5.72, z: -5.15 };
+          var pts2 = waypointFilter(GW.forge, player.x, player.z, ap.x, ap.z); pts2.push([ap.x, ap.z]);
+          trail = { pts: pts2, stop: 0.55 };
+          addM({ tex: 'bang', x: W.forge.x, y: 2.9, z: W.forge.z });
+        }
+      } else if (kind === 'sub' && quest.id === 'goddess') {
+        if (indoor) exitIndoor();
+        else {
+          var pts3 = waypointFilter(GW.west, player.x, player.z, G.x, G.z); pts3.push([G.x, G.z]);
+          trail = { pts: pts3, stop: 1.25 };
+          addM({ tex: 'ask', x: G.x, y: 3.14, z: G.z });
+        }
+      } else if (kind === 'sub' && quest.id === 'well') {
+        if (indoor) exitIndoor();
+        else {
+          var pts4 = waypointFilter(GW.well, player.x, player.z, W.well.x, W.well.z); pts4.push([W.well.x, W.well.z]);
+          trail = { pts: pts4, stop: 2.05 };
+          addM({ tex: 'bang', x: W.well.x, y: 2.5, z: W.well.z });
+        }
+      }
+    }
+    return { mode: indoor ? 'indoor' : 'outdoor', trail: trail, markers: markers.slice(0, 6), key: tr ? tr.key : null };
+  }
+  function updateQuestGuide(t) {
+    if (!WORLD.updateQuestGuide) return;
+    var g = buildGuide();
+    WORLD.updateQuestGuide({ mode: g.mode, px: player.x, pz: player.z, t: (typeof t === 'number' ? t : rafT), trail: g.trail, markers: g.markers, key: g.key });
+    A1.guideTarget = g;
+  }
+  A1.refreshGuide = function () { updateQuestGuide(rafT); return A1.guideTarget; };
+
   /* ------------------------------------------------------ 동적 상호작용 버튼 (v89)
    * 상호작용 버튼·프롬프트는 상자·문·화덕·우물·모닥불·오두막 문 근처일 때만 팝업. */
   var INTERACT_TEXT = {
@@ -481,12 +743,14 @@
     forge_up: '유품 연마 · 강화',
     well: '우물물 마시기',
     campfire: '모닥불에 몸 녹이기',
+    goddess: '여신 초코에게 기도하기',
     cabin: '오두막으로 들어가기'
   };
   var lastInteractKey = '@';
   function outdoorTarget() {
     if (dist(player.x, player.z, W.forge.x, W.forge.z) < W.forge.r) return 'forge';
     if (dist(player.x, player.z, W.well.x, W.well.z) < W.well.r) return 'well';
+    if (CFG.GODDESS && dist(player.x, player.z, CFG.GODDESS.x, CFG.GODDESS.z) < CFG.GODDESS.r) return 'goddess';
     if (WORLD.campfirePos && dist(player.x, player.z, WORLD.campfirePos.x, WORLD.campfirePos.z) < 2.2) return 'campfire';
     if (dist(player.x, player.z, W.cabinExterior.doorX, W.cabinExterior.doorZ) < W.cabinExterior.doorR) return 'cabin';
     return null;
@@ -953,6 +1217,15 @@
     el('a1BagBtn').addEventListener('click', function () { A1.openBag(); });
     var qt = el('a1QuestToggle');
     if (qt) qt.addEventListener('click', function (e) { e.preventDefault(); toggleQuests(); });
+    var qtabMain = el('a1TabMain'), qtabSub = el('a1TabSub');
+    if (qtabMain) qtabMain.addEventListener('click', function (e) { e.stopPropagation(); setQuestTab('main'); });
+    if (qtabSub) qtabSub.addEventListener('click', function (e) { e.stopPropagation(); setQuestTab('sub'); });
+    var qlist = el('a1QList');
+    if (qlist) qlist.addEventListener('click', function (e) {
+      var row = (e.target && e.target.closest) ? e.target.closest('.a1-q') : null;
+      if (!row) return;
+      if (trackQuest(row.getAttribute('data-q'))) toggleQuests(false);
+    });
     window.addEventListener('resize', function () { layoutHud(); drawMinimap(); checkLayout(); });
     window.addEventListener('orientationchange', function () { setTimeout(function () { layoutHud(); drawMinimap(); checkLayout(); }, 120); });
   }
@@ -1114,6 +1387,8 @@
       else if (player.x > 14) setZone('east', '동쪽 초원 사냥터', '들개 · 잿빛 슬라임 · 들판 도적');
       else if (player.z < -14) setZone('north', '북쪽 숲길 사냥터', '숲 사이 흙길 — 발소리에 귀를 기울여라');
       else setZone('homestead', '고향 마을 길목', '남서쪽 언덕 — 아버지의 오두막');
+      /* 마을 광장 첫 진입 → 여신 초코 강림 시네마 자동 1회 */
+      maybeAutoGoddessDescent();
     }
   }
 
@@ -1591,6 +1866,14 @@
       atk: Math.round(S.atk * 10) / 10,
       heirloom: S.heirloom ? { stage: S.heirloom.stage, name: CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1].name } : null,
       quests: CFG.QUESTS.map(function (q, i) { return { id: q.id, done: S.quest[i].done, count: S.quest[i].count, target: q.target }; }),
+      subQuests: CFG.SUB_QUESTS.map(function (q, i) { return { id: q.id, title: q.title, done: S.subQuest[i].done, count: S.subQuest[i].count, target: q.target }; }),
+      tracked: (function () { var tr = resolveTracked(); return tr ? { key: tr.key, kind: tr.kind, title: tr.quest.title } : null; })(),
+      trackedExplicit: S.tracked || null,
+      questTab: A1.questTab || 'main',
+      guide: WORLD.guide ? JSON.parse(JSON.stringify(WORLD.guide.debug)) : null,
+      guideTarget: A1.guideTarget ? { key: A1.guideTarget.key, mode: A1.guideTarget.mode, trail: !!A1.guideTarget.trail, markers: (A1.guideTarget.markers || []).length } : null,
+      goddess: A1.goddessShrine(),
+      cabin: WORLD.cabinInfo ? WORLD.cabinInfo() : null,
       kills: S.kills,
       zone: S.zone,
       zoneName: S.zoneName,
@@ -1657,7 +1940,8 @@
   A1.forceQuest = function (idx) {
     var q = S.quest[idx], cfg = CFG.QUESTS[idx];
     q.count = cfg.target; q.done = true;
-    if (idx === 0) { S.heirloom = S.heirloom || { stage: 1 }; INDOOR_STATE.chestDone = true; recalcStats(); attachWeapon(); }
+    if (S.tracked === 'm' + idx) S.tracked = null;
+    if (idx === 0) { S.heirloom = S.heirloom || { stage: 1 }; INDOOR_STATE.chestDone = true; recalcStats(); attachWeapon(); if (WORLD.setCabinChestOpen) WORLD.setCabinChestOpen(1); }
     A1.updateHud();
   };
   A1.giveMats = function () {
@@ -1673,6 +1957,7 @@
   A1.openDoor = function () { WORLD.INDOOR.doorOpen = true; };
   /* QA·캡처 — 다크엔진 마을을 현재 카메라 포즈로 지금 한 번 갱신 렌더 */
   A1.forceVillageRender = function () { return WORLD.forceVillageRender ? WORLD.forceVillageRender() : false; };
+  A1.forceCabinRender = function () { return WORLD.forceCabinRender ? WORLD.forceCabinRender() : false; };
   A1.setZone = setZone;
   A1.setCamYaw = function (y) { camYaw = y; };
   A1.setCamDist = function (d) { camDist = clamp(d, 7, 16); };
@@ -1718,7 +2003,8 @@
     door: '<path d="M7.2 20.4V5.8a2 2 0 0 1 2-2h5.6a2 2 0 0 1 2 2v14.6"/><path d="M4.6 20.4h14.8"/><circle cx="13.7" cy="12.6" r=".9"/>',
     star: '<path d="M12 3l2.4 5.4 5.9.6-4.4 4 1.3 5.8L12 15.9 6.8 18.8 8.1 13 3.7 9l5.9-.6z"/>',
     skull: '<path d="M12 3.2a7 7 0 0 0-7 7c0 2.6 1.5 4.2 3.2 5.1v2.4h7.6v-2.4c1.7-.9 3.2-2.5 3.2-5.1a7 7 0 0 0-7-7z"/><circle cx="9.4" cy="10.4" r="1.4"/><circle cx="14.6" cy="10.4" r="1.4"/><path d="M10.6 17.7v3.1M13.4 17.7v3.1"/>',
-    water: '<path d="M12 3.4c3.4 4.3 5.6 7.1 5.6 10.1a5.6 5.6 0 0 1-11.2 0c0-3 2.2-5.8 5.6-10.1z"/><path d="M9.2 14.6a2.8 2.8 0 0 0 2.2 2.6"/>'
+    water: '<path d="M12 3.4c3.4 4.3 5.6 7.1 5.6 10.1a5.6 5.6 0 0 1-11.2 0c0-3 2.2-5.8 5.6-10.1z"/><path d="M9.2 14.6a2.8 2.8 0 0 0 2.2 2.6"/>',
+    lantern: '<path d="M12 2.6v2.2"/><path d="M8.4 6.2h7.2l1.8 2.6v8.4H6.6V8.8z"/><path d="M6.2 20.6h11.6"/><path d="M10 12.2c.6-1.6 1.4-1.6 2 0 .3-.6.8-.6 1.2-.2-1 3-3.6 3.4-4.6.6.4-.6 1-.7 1.4-.4z"/>'
   };
   function icoSvg(name, cls) {
     var p = ICO_PATHS[name] || ICO_PATHS.bag;
@@ -1898,17 +2184,22 @@
     if (hitstopT > 0) { hitstopT -= dt; dt *= 0.14; }
     if (A1.bagOpen) { WORLD.renderer.render(A1.mode === 'indoor' ? WORLD.INDOOR.scene : WORLD.scene, WORLD.camera); return; }
     if (FLASH.active) { WORLD.renderer.render(A1.mode === 'indoor' ? WORLD.INDOOR.scene : WORLD.scene, WORLD.camera); return; }
+    /* 여신 강림 시네마 재생 중 — 풀블리드 영상 오버레이 뒤 세계를 잠시 멈춘다(종료·Skip → 재개) */
+    var cin = (window.ACT1_HOOKS && window.ACT1_HOOKS.cinemaState) ? window.ACT1_HOOKS.cinemaState() : null;
+    if (cin && cin.active && cin.kind === 'goddess') { WORLD.renderer.render(A1.mode === 'indoor' ? WORLD.INDOOR.scene : WORLD.scene, WORLD.camera); return; }
 
     if (A1.mode === 'indoor') {
       updatePlayer(dt);
       if (A1.mode === 'indoor') WORLD.updateIndoorCamera(dt, player.x, player.z, rafT);
       updateIndoorFx(dt, rafT);
+      updateQuestGuide(rafT);
     } else {
       updatePlayer(dt);
       updateMobs(dt);
       updateProjectiles(dt);
       updateDrops(dt);
       updateOutdoorCamera(dt);
+      updateQuestGuide(rafT);
     }
     updateFx(dt);
     WORLD.tick(rafT, dt);
@@ -1983,6 +2274,7 @@
       var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
       document.body.classList.toggle('a1-touch', isTouch);
       el('a1Stats').classList.remove('a1-hidden');
+      el('a1QuestBox').classList.remove('a1-hidden');
       el('a1MiniWrap').classList.remove('a1-hidden');
       el('a1Zone').classList.remove('a1-hidden');
       el('a1Touch').classList.remove('a1-hidden');
