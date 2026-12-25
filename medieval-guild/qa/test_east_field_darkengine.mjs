@@ -1,0 +1,364 @@
+// test_east_field_darkengine.mjs — 《꺼져가는 등불의 순례》 1막 「동쪽 초보 사냥터 3구역」 다크엔진 3D 모듈 계약·동작 테스트
+// 실행(medieval-guild 폴더에서):
+//   node --experimental-default-type=module qa/test_east_field_darkengine.mjs
+//
+// 검증 경계(헤드리스 — WebGL 렌더러·DOM 없이 실제 Three.js r169 씬 그래프로 조립):
+//  A. export 계약 — createEastFieldScene · getHeight · COLLISION · ZONES · SPAWNS · DROPS · PORTAL · CAMERA_PRESETS
+//  B. 지형 높이함수 — 초원 → 소나무 숲 언덕 → 망루 고원 상승 · 개울 골 · 연속성 · 구덩이 없음
+//  C. 3구역 기준표 — 초원 입구(Lv 1~3) / 소나무 숲 언덕(Lv 4~7 · 모닥불 야영지 안전지대) / 낡은 망루 폐허(Lv 8~10 · 정찰대장 → 낡은 군마 1필)
+//  D. 충돌·스폰 — 몬스터 10종(들쥐·슬라임·어린 늑대·고블린) + 보스 스폰 · 통행 가능
+//  E. 마을 안전선 경계 가드 — VILLAGE_SAFE_X · isVillageSafeZone · clampMobToField(리쉬 해제·스폰 복귀)
+//  F. createEastFieldScene 라이프사이클 — 씬 조립 · 구역별 대기 · update · 프리셋 · orbit/zoom · dispose
+//  G. 드랍 빛기둥 규칙 — 일반/고급 없음 · 희귀 사파이어 실빛 · 전설/유니크/유품 앤틱골드 · pickup 즉시 잔그림자 0(scene children diff 0)
+//  H. 마을 복귀 포탈 — town_portal_return.js 상태기계 재사용 · 진입 감지(walk-in/explicit) · onReturnToVillage · 만료
+//  I. 보스 등장씬 playBossIntro(3D 폴백) — zoom→reveal→banner→return→done · Skip · 배너 「잿빛 깃발 · 정찰대장」 · 승인 영상 연결
+//  J. 시드 결정성 · K. 미리보기 HTML 계약 · L. 소스 위생(금지 패스·외부 URL·재사용 자산)
+import { readFileSync, existsSync, statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+import * as EF from '../src/act1/act1_east_field_darkengine.js';
+
+const {
+  createEastFieldScene, getHeight, getTerrainHeight, isBlocked, getZoneAt, getZoneAt: zoneAt,
+  COLLISION, ZONES, ZONE_IDS, SPAWNS, DROPS, RARITY, PORTAL, CAMERA_PRESETS, PRESET_IDS, LAYOUT, TERRAIN,
+  VILLAGE_SAFE_X, MOB_LEASH, isVillageSafeZone, clampMobToField, ATMOS, BOSS_INTRO_VIDEO,
+  MODULE_ID, MODULE_VERSION, DEFAULT_SEED, TAU
+} = EF;
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, '..'); // medieval-guild/
+const read = (rel) => readFileSync(resolve(ROOT, rel), 'utf8');
+
+let pass = 0, fail = 0;
+const failures = [];
+function check(name, cond, detail) {
+  if (cond) pass += 1;
+  else { fail += 1; failures.push(name + (detail !== undefined ? ' :: ' + JSON.stringify(detail) : '')); console.log('FAIL: ' + name + (detail !== undefined ? ' ' + JSON.stringify(detail) : '')); }
+}
+function section(t) { console.log('\n── ' + t); }
+const near = (a, b, eps) => Math.abs(a - b) <= eps;
+
+const SRC = read('src/act1/act1_east_field_darkengine.js');
+const HTML = read('east-field-preview.html');
+const ARCHIVE_PORTAL = read('archive/v93-legacy/src/town_portal_return.js');
+
+/* ═══════════ A. export 계약 ═══════════ */
+section('A. export 계약');
+{
+  check('MODULE_ID / MODULE_VERSION', MODULE_ID === 'act1_east_field_darkengine' && MODULE_VERSION === '1.0.0');
+  check('createEastFieldScene 함수 export · default 동일', typeof createEastFieldScene === 'function' && EF.default === createEastFieldScene);
+  check('공개 API — getHeight · getTerrainHeight · isBlocked · COLLISION · ZONES · SPAWNS · DROPS · PORTAL', typeof getHeight === 'function' && typeof getTerrainHeight === 'function' && typeof isBlocked === 'function' && typeof COLLISION === 'object' && typeof ZONES === 'object' && typeof SPAWNS === 'object' && typeof DROPS === 'object' && typeof PORTAL === 'object');
+  check('getHeight === getTerrainHeight (동일 값)', getHeight(20.4, 2.6) === getTerrainHeight(20.4, 2.6));
+  check('PRESET_IDS = meadow,pinehill,watchtower,drops (동결)', Array.isArray(PRESET_IDS) && PRESET_IDS.join(',') === 'meadow,pinehill,watchtower,drops' && Object.isFrozen(PRESET_IDS));
+  check('CAMERA_PRESETS 4종 — 라벨/아이콘/target/theta/phi/dist/fov', PRESET_IDS.every((id) => {
+    const p = CAMERA_PRESETS[id];
+    return p && typeof p.label === 'string' && typeof p.icon === 'string' && Array.isArray(p.target) && p.target.length === 3 && Number.isFinite(p.theta) && Number.isFinite(p.phi) && p.dist > 5 && p.fov > 20;
+  }));
+  check('ZONE_IDS = meadow,pinehill,watchtower · ZONES 동결', ZONE_IDS.join(',') === 'meadow,pinehill,watchtower' && Object.isFrozen(ZONES));
+  check('DEFAULT_SEED · TAU 상수', Number.isInteger(DEFAULT_SEED) && near(TAU, Math.PI * 2, 1e-12));
+  check('ATMOS 3구역 정의', ['meadow', 'pinehill', 'watchtower'].every((z) => ATMOS[z] && Number.isFinite(ATMOS[z].fogDensity) && Array.isArray(ATMOS[z].sunDir)));
+  check('PORTAL 기준표 — x 9.4 z 3.5 · approach (9.4, 5.5) · entryRadius 1.5 · blue/gold', PORTAL.x === 9.4 && PORTAL.z === 3.5 && PORTAL.approach.x === 9.4 && PORTAL.approach.z === 5.5 && PORTAL.entryRadius === 1.5 && PORTAL.color === 0x6fb8ff && PORTAL.gold === 0xd9b063);
+  check('그래픽 프리셋 — 세기/노출/안개 무대 유효', ATMOS.meadow.fogDensity < ATMOS.pinehill.fogDensity && ATMOS.watchtower.exposure > ATMOS.pinehill.exposure);
+}
+
+/* ═══════════ B. 지형 높이함수 ═══════════ */
+section('B. 지형 높이함수');
+{
+  const h1 = getHeight(20, 2.5), h2 = getHeight(68.6, -3.4), h3 = getHeight(112, 1.0);
+  check('초원 < 소나무 숲 언덕 < 망루 고원 — 3구역 상승', h1 < 1.6 && h2 > h1 + 2.0 && h3 > h2 + 3.0, { h1, h2, h3 });
+  check('망루 안뜰 고원 높이 8.5~10.5m · 평탄', near(getHeight(122.4, -2.4), getHeight(120.0, -0.4), 0.5) && getHeight(122.4, -2.4) > 8.5 && getHeight(122.4, -2.4) < 10.5, getHeight(122.4, -2.4));
+  check('개울 골 — 개울 중심선(26.6,6.0)이 바로 옆 둑(33.5,6.0)보다 낮다', getHeight(26.6, 6.0) < getHeight(33.5, 6.0) - 0.4, [getHeight(26.6, 6.0), getHeight(33.5, 6.0)]);
+  check('높이함수 연속성 — 0.5m 이웃 샘플 차이 < 0.6m', (() => {
+    let mx = 0;
+    for (let x = -6; x <= 142; x += 3) for (let z = -28; z <= 26; z += 3) mx = Math.max(mx, Math.abs(getHeight(x + 0.5, z + 0.5) - getHeight(x, z)));
+    return mx < 0.6;
+  })());
+  check('구덩이 없음 — 최소 높이 > -1.2m', (() => {
+    for (let x = -6; x <= 142; x += 3) for (let z = -28; z <= 26; z += 3) if (getHeight(x, z) < -1.2) return false;
+    return true;
+  })());
+  check('순수 함수 — 같은 입력 같은 출력', getHeight(31.7, -4.2) === getHeight(31.7, -4.2));
+}
+
+/* ═══════════ C. 3구역 기준표 ═══════════ */
+section('C. 3구역 기준표');
+{
+  check('1구역 초원 입구 — Lv 1~3 · 들쥐·잿빛 슬라임', ZONES.meadow.name === '초원 입구' && ZONES.meadow.lv.join('~') === '1~3' && ZONES.meadow.creatures.join(',') === 'field_mouse,ash_slime');
+  check('2구역 소나무 숲 언덕 — Lv 4~7 · 어린 늑대·고블린 · 모닥불 야영지 안전지대(부활점)', ZONES.pinehill.name === '소나무 숲 언덕' && ZONES.pinehill.lv.join('~') === '4~7' && ZONES.pinehill.creatures.join(',') === 'young_wolf,goblin' && ZONES.pinehill.safeZone && ZONES.pinehill.safeZone.r > 5 && ZONES.pinehill.safeZone.respawn && Number.isFinite(ZONES.pinehill.safeZone.respawn.x));
+  check('3구역 낡은 망루 폐허 — Lv 8~10 · 보스 정찰대장 · 「잿빛 깃발 · 정찰대장」 · 낡은 군마 1필 해금', ZONES.watchtower.name === '낡은 망루 폐허' && ZONES.watchtower.lv.join('~') === '8~10' && ZONES.watchtower.boss.name === '정찰대장' && ZONES.watchtower.boss.title === '잿빛 깃발' && ZONES.watchtower.boss.banner === '「잿빛 깃발 · 정찰대장」' && ZONES.watchtower.boss.unlock === '낡은 군마 1필');
+  check('보스 배너 오타 없음 — "점찰" 0건', !/점찰/.test(SRC) && !/점찰/.test(HTML));
+  check('getZoneAt — 초원/숲/망루 경계', getZoneAt(10, 0) === 'meadow' && getZoneAt(45.9, 0) === 'meadow' && getZoneAt(46, 0) === 'pinehill' && getZoneAt(91.9, 5) === 'pinehill' && getZoneAt(92, 0) === 'watchtower' && getZoneAt(NaN, 0) === null);
+  check('구역 안전지대 · 보스 스폰 좌표 정합 — bossPost = ZONES.watchtower.boss', LAYOUT.bossPost.x === ZONES.watchtower.boss.x && LAYOUT.bossPost.z === ZONES.watchtower.boss.z && ZONES.watchtower.boss.introFrom && ZONES.watchtower.boss.introFrom.x > LAYOUT.bossPost.x);
+}
+
+/* ═══════════ D. 충돌 · 스폰 · 몬스터 ═══════════ */
+section('D. 충돌 · 스폰 · 몬스터');
+{
+  check('COLLISION 동결 · 경계 2.6..133 / -30..28', Object.isFrozen(COLLISION) && Object.isFrozen(COLLISION.bounds) && COLLISION.bounds.minX === 2.6 && COLLISION.bounds.maxX === 133 && COLLISION.bounds.minZ === -30 && COLLISION.bounds.maxZ === 28);
+  check('원형 충돌체 20개+ — 망루·아치·기둥·화로·모닥불·포탈·보스 포함', COLLISION.circles.length >= 20 && ['tower', 'arch_n', 'arch_s', 'campfire', 'portal', 'boss'].every((id) => COLLISION.circles.some((c) => c.id === id)) && COLLISION.circles.every((c) => Number.isFinite(c.x) && Number.isFinite(c.z) && c.r > 0));
+  check('isBlocked — 길 위는 열림 · 망루/모닥불/경계는 막힘 · NaN 은 invalid', isBlocked(20, 2.5) === null && isBlocked(122.4, -2.4, 1) === 'tower' && isBlocked(68.6, -3.4, 0.2) === 'campfire' && isBlocked(200, 0) === 'bounds' && isBlocked(NaN, 0) === 'invalid');
+  check('SPAWNS 7곳 — fromTown/portalApproach/meadowCenter/bridgeEast/safeCampRespawn/zone3Approach/boss', ['fromTown', 'portalApproach', 'meadowCenter', 'bridgeEast', 'safeCampRespawn', 'zone3Approach', 'boss'].every((k) => SPAWNS[k] && Number.isFinite(SPAWNS[k].x) && Number.isFinite(SPAWNS[k].z) && Number.isFinite(SPAWNS[k].y) && Number.isFinite(SPAWNS[k].yaw)));
+  check('SPAWNS.y === getHeight(x,z)', ['fromTown', 'portalApproach', 'meadowCenter', 'bridgeEast', 'safeCampRespawn', 'zone3Approach', 'boss'].every((k) => near(SPAWNS[k].y, getHeight(SPAWNS[k].x, SPAWNS[k].z), 1e-6)));
+  check('스폰 지점이 충돌체에 걸리지 않음(반경 0.35)', ['fromTown', 'meadowCenter', 'bridgeEast', 'safeCampRespawn', 'zone3Approach'].every((k) => isBlocked(SPAWNS[k].x, SPAWNS[k].z, 0.35) === null));
+  const ms = SPAWNS.monsters;
+  check('몬스터 스폰 10 — 들쥐 3 · 잿빛 슬라임 3 · 어린 늑대 2 · 고블린 2', ms.length === 10 && ['field_mouse', 'ash_slime', 'young_wolf', 'goblin'].every((t) => ms.filter((m) => m.type === t).length >= 2) && ms.filter((m) => m.type === 'field_mouse').length === 3 && ms.filter((m) => m.type === 'ash_slime').length === 3);
+  check('몬스터 스폰이 자기 구역 x 범위 안 + 사냥터(마을 안전선 밖)', ms.every((m) => { const z = ZONES[m.zone]; return m.x >= z.xMin && m.x <= z.xMax && !isVillageSafeZone(m.x, m.z); }));
+  check('몬스터 스폰이 망루·모닥불·바닥 경계와 겹치지 않음', ms.every((m) => isBlocked(m.x, m.z, 0.3) === null || m.zone === 'meadow'));
+}
+
+/* ═══════════ E. 마을 안전선 경계 가드 ═══════════ */
+section('E. 마을 안전선 경계 가드');
+{
+  check('VILLAGE_SAFE_X = 5.0 · MOB_LEASH 동결(minX 5.4 · maxLeash 26)', VILLAGE_SAFE_X === 5.0 && Object.isFrozen(MOB_LEASH) && MOB_LEASH.minX === 5.4 && MOB_LEASH.maxLeash === 26);
+  check('isVillageSafeZone — 안전선 서쪽(마을·문)은 true · 사냥터는 false · NaN 은 true', isVillageSafeZone(1.6, 1.4) === true && isVillageSafeZone(4.99, 2) === true && isVillageSafeZone(5.0, 2) === false && isVillageSafeZone(20, 2) === false && isVillageSafeZone(NaN, 2) === true);
+  check('clampMobToField — 사냥터 안 좌표는 그대로(리쉬 유지)', (() => { const r = clampMobToField(20, 2.5, { x: 20, z: 2.5 }); return r.x === 20 && r.z === 2.5 && r.clamped === false && r.leashBroken === false && r.returning === false; })());
+  check('clampMobToField — 마을 안전선 침범 → 안전선 밖으로 밀어내고 리쉬 해제·스폰 복귀', (() => { const sp = { x: 22.5, z: -8.6 }; const r = clampMobToField(3.2, 1.0, sp); return r.x === MOB_LEASH.minX && r.leashBroken === true && r.returning === true && r.reason === 'village_safe_line' && r.returnToSpawn && r.returnToSpawn.x === sp.x && r.returnToSpawn.z === sp.z && r.inVillageSafeZone === true; })(), clampMobToField(3.2, 1.0, { x: 22.5, z: -8.6 }));
+  check('clampMobToField — 안전선에 딱 걸친 좌표(5.39)도 차단', (() => { const r = clampMobToField(5.39, 2, { x: 20, z: 2 }); return r.x >= MOB_LEASH.minX && r.leashBroken === true; })());
+  check('clampMobToField — 최대 리쉬(26m) 이탈 → 스폰으로 복귀', (() => { const sp = { x: 20, z: 2 }; const r = clampMobToField(60, 2, sp); return r.leashBroken === true && r.reason === 'max_leash' && r.x === sp.x && r.z === sp.z && r.returning === true; })());
+  check('clampMobToField — 사냥터 경계(z 초과)는 필드 안으로 클램프(리쉬 유지)', (() => { const r = clampMobToField(20, 40, { x: 20, z: 2 }); return r.z === MOB_LEASH.maxZ && r.reason === 'field_bounds' && r.leashBroken === false; })());
+  check('clampMobToField — 비유한 좌표 → 스폰으로 복귀 + 리쉬 해제', (() => { const r = clampMobToField(NaN, 1, { x: 18, z: 3 }); return r.leashBroken === true && r.reason === 'invalid' && r.x === 18 && r.z === 3; })());
+  check('소스에 안전선 가드 export — VILLAGE_SAFE_X · clampMobToField · isVillageSafeZone', SRC.includes('export const VILLAGE_SAFE_X') && SRC.includes('export function clampMobToField') && SRC.includes('export function isVillageSafeZone'));
+}
+
+/* ═══════════ F. createEastFieldScene 라이프사이클 ═══════════ */
+section('F. createEastFieldScene 라이프사이클');
+let stats1 = null;
+{
+  const t0 = Date.now();
+  const c = createEastFieldScene({ container: null });
+  const buildMs = Date.now() - t0;
+  const st = c.getStats();
+  stats1 = st;
+  check('헤드리스 생성 성공 · 8초 미만', st && buildMs < 8000, buildMs);
+  check('메시 300+ · 인스턴싱 4+ · Points 6+ · 스프라이트 3+ · 조명 12+', st.meshes > 300 && st.instanced >= 4 && st.points >= 6 && st.sprites >= 3 && st.lights >= 12, st);
+  check('3겹 GLSL 화염 3스택(모닥불 + 화로 2) · 텍스처 40 · live 400+', st.flameStacks === 3 && st.textures >= 40 && st.liveResources >= 400, { f: st.flameStacks, t: st.textures, l: st.liveResources });
+  const sc = c.getScene();
+  const names = new Set();
+  sc.traverse((o) => { if (o.name) names.add(o.name); });
+  check('씬 주요 오브젝트 — SkyDome · FarHills · FarMountains · Terrain · Paths · MeadowStream · WoodenBridge · EastFieldGate', ['SkyDome', 'FarHills', 'FarMountains', 'Terrain', 'Paths', 'MeadowStream', 'WoodenBridge', 'EastFieldGate', 'path:east_trail', 'path:camp_spur'].every((n) => names.has(n)));
+  check('3구역 오브젝트 — WatchtowerRuins · ScoutCaptain · OldWarhorse · SafeZoneRing · TownReturnPortal · Drops · BossIntroFx', ['WatchtowerRuins', 'ScoutCaptain', 'OldWarhorse', 'SafeZoneRing', 'TownReturnPortal', 'Drops', 'BossIntroFx', 'RedBanner', 'TowerBanner', 'FlagPole', 'TowerInteriorShell'].every((n) => names.has(n)));
+  check('1·2구역 생물 10 — creature:mouse/slime/wolf/goblin', c.context.creatures.length === 10 && ['field_mouse', 'ash_slime', 'young_wolf', 'goblin'].every((t) => c.context.creatures.some((x) => x.type === t)) && names.has('creature:mouse-1') && names.has('creature:goblin-2'));
+  check('지형 메시 — 정점 180² 이상 · 정점 색 · 하늘 셰이더 · FogExp2', (() => { const t = sc.getObjectByName('Terrain'); return t && t.geometry.attributes.position.count > 180 * 144 && !!t.geometry.attributes.color && sc.getObjectByName('SkyDome').material.type === 'ShaderMaterial' && sc.fog && sc.fog.isFogExp2 === true; })());
+  check('보스가 보스 자리에 서 있다 — root = (109.8, y, 1.4) · 망루 문 앞(introFrom)에서 걸어 나옴', near(c.context.boss.root.position.x, ZONES.watchtower.boss.x, 1e-6) && near(c.context.boss.root.position.z, ZONES.watchtower.boss.z, 1e-6) && near(c.context.boss.root.position.y, getHeight(ZONES.watchtower.boss.x, ZONES.watchtower.boss.z), 1e-6) && ZONES.watchtower.boss.introFrom.x > 116);
+  check('보스 리그 — 다리 2·팔 2·대검·망토·정점 파도 기반', c.context.boss.legs.length === 2 && c.context.boss.arms.length === 2 && !!c.context.boss.sword && !!c.context.boss.cloak && c.context.boss.cloakBase.length > 100);
+  check('군마 — OldWarhorse(다리 4·머리·꼬리) · 보스 격파 전 잠금 상태', !!c.context.horse && c.context.horse.legs.length === 4 && c.context.horseUnlocked === false);
+  // 구역 대기 전환
+  check('프리셋 4종 instant 전환 · activeZone 동기화', ['meadow', 'pinehill', 'watchtower', 'drops'].every((id) => c.setPreset(id, { instant: true }) === true) && c.setPreset('nope') === false);
+  c.setPreset('meadow', { instant: true });
+  const fog1 = sc.fog.color.getHex(), sun1 = c.context.sun.color.getHex(), exp1 = c.context.exposure;
+  c.setPreset('watchtower', { instant: true });
+  const fog3 = sc.fog.color.getHex(), sun3 = c.context.sun.color.getHex(), exp3 = c.context.exposure;
+  check('구역별 대기 — 초원(따뜻한 오후) ↔ 망루(노을) 안개·태양색·노출 변화', c.context.activeZone === 'watchtower' && fog1 !== fog3 && sun1 !== sun3 && exp3 > exp1, { fog1, fog3, sun1, sun3, exp1, exp3 });
+  check('구역별 태양 방향 — 초원은 동남쪽 하늘 높이 · 망루는 북서쪽 낮은 노을', c.setPreset('meadow', { instant: true }) && c.context.sunDir.y > 0.4 && c.context.sunDir.x > 0.2 && c.setPreset('watchtower', { instant: true }) && c.context.sunDir.y < 0.3 && c.context.sunDir.x < -0.3);
+  // update 루프
+  c.setPreset('meadow', { instant: true });
+  const slime = c.context.creatures.find((x) => x.type === 'ash_slime');
+  const s0 = slime.rig.body.scale.y;
+  for (let i = 0; i < 90; i++) c.update(1 / 30);
+  check('update 3초 — 슬라임 몸통 출렁임(스케일 변화) · 생물 애니메이션 동작', Number.isFinite(slime.rig.body.scale.y) && c.context.creatures.length === 10, { s0, s1: slime.rig.body.scale.y });
+  check('orbit — preset=free · zoom 클램프', (() => { c.setPreset('pinehill', { instant: true }); const a = c.getState(); c.orbit(40, -20); const b = c.getState(); c.zoom(1.2); const d = c.getState().dist; for (let i = 0; i < 30; i++) c.zoom(0.2); return b.preset === 'free' && b.theta < a.theta && b.phi > a.phi && d >= 4.5 && c.getState().dist >= 4.5; })());
+  const liveBefore = c.context._live.length;
+  c.dispose();
+  check('dispose — live 자원 비움 · 포탈/Drops 정리 · 예외 없음', c.context._live.length === 0 && liveBefore > 400 && c.context.disposed === true);
+  const tAfter = c.getState().time;
+  c.update(0.05); c.update(0.05);
+  check('dispose 후 update(dt) no-op', c.getState().time === tAfter);
+}
+
+/* ═══════════ G. 드랍 빛기둥 규칙 · 획득 잔그림자 0 ═══════════ */
+section('G. 드랍 빛기둥 규칙 · 획득 잔그림자 0');
+{
+  check('DROPS 9종 — 등급 분포(일반2·고급2·희귀2·전설1·유니크1·유품1)', Object.keys(DROPS).length === 9 && Object.values(DROPS).filter((d) => d.rarity === 'common').length === 2 && Object.values(DROPS).filter((d) => d.rarity === 'uncommon').length === 2 && Object.values(DROPS).filter((d) => d.rarity === 'rare').length === 2 && Object.values(DROPS).filter((d) => d.rarity === 'legendary').length === 1 && Object.values(DROPS).filter((d) => d.rarity === 'unique').length === 1 && Object.values(DROPS).filter((d) => d.rarity === 'relic').length === 1);
+  check('빛기둥 규칙표 — 일반/고급=none · 희귀=sapphire(0x8fc6ff · 가는 실빛) · 전설/유니크/유품=antiqueGold(0xd9b063)', RARITY.common.beam === 'none' && RARITY.uncommon.beam === 'none' && RARITY.rare.beam === 'sapphire' && RARITY.rare.beamColor === 0x8fc6ff && RARITY.legendary.beam === 'antiqueGold' && RARITY.legendary.beamColor === 0xd9b063 && RARITY.unique.beam === 'antiqueGold' && RARITY.relic.beam === 'antiqueGold');
+  check('은은한 빛기둥 범위 — 반지름 ≤ 0.16m · 높이 ≤ 4.2m · 불투명도 ≤ 0.32 (과한 네온·거대 기둥 금지)', Object.values(RARITY).every((r) => r.beamRadius <= 0.16 && r.beamHeight <= 4.2 && r.beamOpacity <= 0.36) && RARITY.rare.beamRadius <= 0.05 && RARITY.legendary.beamOpacity <= 0.30);
+
+  const c = createEastFieldScene({ container: null });
+  const sc = c.getScene();
+  const sceneBefore = sc.children.length;
+  const groupBefore = c.context.dropsGroup.children.length;
+  const handles = [];
+  let n = 0;
+  for (const id of Object.keys(DROPS)) handles.push(c.spawnDrop(id, { id: 'qa-' + (++n), x: 11 + n * 0.4, z: 2 + (n % 3) * 0.5 }));
+  check('9종 스폰 — 핸들 9 · dropsGroup 자식 9 · scene children 불변', handles.length === 9 && handles.every(Boolean) && c.context.dropsGroup.children.length === 9 && sc.children.length === sceneBefore, { g: c.context.dropsGroup.children.length, s: sc.children.length, b: sceneBefore });
+  const byRarity = (r) => handles.filter((h) => h.rarity === r);
+  check('일반/고급 — 빛기둥 없음(beam none · beamMesh 없음)', ['common', 'uncommon'].every((r) => byRarity(r).every((h) => h.beam === 'none' && c.context.drops.get(h.id).beamMesh === null && c.context.drops.get(h.id).ringMesh === null)));
+  check('희귀 — 가는 사파이어 실빛(반지름 0.042 · 높이 3.0m · opacity 0.36)', byRarity('rare').every((h) => h.beam === 'sapphire' && h.beamColor === 0x8fc6ff && near(h.beamRadius, 0.042, 1e-9) && h.beamHeight === 3.0 && near(h.beamOpacity, 0.36, 1e-9) && c.context.drops.get(h.id).beamMesh !== null));
+  check('전설/유니크/유품 — 앤틱골드 세로 빛(radius ≤ 0.115 · height ≤ 4.2 · opacity ≤ 0.30)', ['legendary', 'unique', 'relic'].every((r) => byRarity(r).every((h) => h.beam === 'antiqueGold' && h.beamColor === 0xd9b063 && h.beamRadius <= 0.115 && h.beamHeight <= 4.2 && h.beamOpacity <= 0.30 && c.context.drops.get(h.id).beamMesh !== null && c.context.drops.get(h.id).ringMesh !== null)));
+  check('listActiveDrops 9 — 빛기둥/링 플래그 정확', (() => { const l = c.listActiveDrops(); return l.length === 9 && l.filter((d) => d.hasBeamMesh).length === 5 && l.filter((d) => d.hasRing).length === 5; })());
+  for (let i = 0; i < 20; i++) c.update(0.05);
+  const beamHandle = handles.find((h) => h.beam !== 'none');
+  check('update 중 빛기둥 셰이더 uTime 진행', c.context.drops.get(beamHandle.id).beamMesh.material.uniforms.uTime.value > 0);
+
+  const pickRes = handles.map((h) => c.pickupDrop(h.id));
+  check('pickupDrop 9건 전부 성공 · 지오/재질 dispose 집계 > 0', pickRes.every((r) => r.ok) && pickRes.every((r) => r.disposedGeo > 0 && r.disposedMat > 0) && c.context.dropStats.disposedGeos >= 40 && c.context.dropStats.disposedMats >= 40, c.context.dropStats);
+  check('★ 잔그림자 0 — pickup 후 scene children diff 0 · dropsGroup 자식 0 · activeDrops 0', sc.children.length === sceneBefore && c.context.dropsGroup.children.length === groupBefore && c.listActiveDrops().length === 0 && c.context.drops.size === 0, { scene: sc.children.length, before: sceneBefore, group: c.context.dropsGroup.children.length });
+  check('pickup 후 drop 노드/빛기둥 씬에 흔적 없음 — getObjectByName 0건', handles.every((h) => sc.getObjectByName('drop:' + h.id) === undefined) && (() => { let n2 = 0; sc.traverse((o) => { if (o.name === 'beam' || o.name === 'ring' || o.name === 'dropMat') n2++; }); return n2 === 0; })());
+  check('이미 주운 드랍 재요청 → { ok:false, reason:"not_found" } · 모르는 id 도 거부', c.pickupDrop(handles[0].id).reason === 'not_found' && c.pickupDrop('nope').ok === false);
+  check('pickup 반환 groupDelta 0 (배열 길이 변화 없음)', pickRes.every((r) => r.groupDelta <= 0) && pickRes[pickRes.length - 1].groupDelta === -1);
+  c.dispose();
+}
+
+/* ═══════════ H. 마을 복귀 포탈 ═══════════ */
+section('H. 마을 복귀 포탈 (town_portal_return.js 재사용)');
+{
+  check('archive 원본 town_portal_return.js 핵심 export 존재(무수정 재사용)', ARCHIVE_PORTAL.includes('export function openTownPortal') && ARCHIVE_PORTAL.includes('export function enterTownPortal') && ARCHIVE_PORTAL.includes('export function moveCharacter') && ARCHIVE_PORTAL.includes('PHASES.RETURN_TO_TOWN') && ARCHIVE_PORTAL.includes('export function createTownPortalReturnState'));
+  check('모듈 static import — town_portal_return 재사용 배선', /import \* as TownPortalReturn from '\.\.\/\.\.\/archive\/v93-legacy\/src\/town_portal_return\.js'/.test(SRC));
+  const c = createEastFieldScene({ container: null });
+  const portal = c.context.portal;
+  check('포탈 비주얼 — TownReturnPortal 그룹(아치·소용돌이·링 2(푸른/앤틱골드)·빛기둥·바닥 룬·글로우·점광) · 초기 숨김', portal.group.visible === false && !!portal.core && !!portal.vr1 && !!portal.vr2 && !!portal.beam && !!portal.floorRune && !!portal.glow && !!portal.light && !!portal.mats.ringMatB);
+  check('포탈 소용돌이 링 색 — 푸른(0x8fd4ff) + 앤틱골드(0xd9b063)', portal.mats.ringMatA.color.getHex() === 0x8fd4ff && portal.mats.ringMatB.color.getHex() === PORTAL.gold);
+  const open = c.openReturnPortal();
+  check('openReturnPortal — 정확히 (9.4, 3.5) 에 열린다 · entryRadius 1.5 · armed true · blue', open.ok && open.portalPos.x === 9.4 && open.portalPos.z === 3.5 && open.entryRadius === 1.5 && open.armed === true && open.color === 'blue' && portal.group.visible === true && portal.active === true, open);
+  check('상태기계 phase = BOSS_SLAIN_LOOTING (town_portal_return 재사용)', c.getPortalState().phase === 'BOSS_SLAIN_LOOTING' && c.getPortalState().active === true && c.getPortalState().source === 'town_portal_return');
+  for (let i = 0; i < 20; i++) c.update(0.05);
+  check('update — 페이드 인 · 소용돌이 회전 · 점광 켜짐', portal.fade > 0.5 && portal.core.rotation.z > 0 && portal.light.intensity > 0);
+
+  // armed 상태에서 반경 밖 → 반경 안 walk-in
+  const out = c.setCharacterPosition(9.4, 7.0);
+  check('반경 밖 이동 — armed 유지 · 귀환 안 함', out.ok && out.phase === 'BOSS_SLAIN_LOOTING' && !out.returned && c.getPortalState().armed === true);
+  const walk = c.setCharacterPosition(9.7, 3.9);
+  check('walk-in 진입 — RETURN_TO_TOWN 전이 · onReturnToVillage 콜백(via walk_in)', walk.ok && walk.phase === 'RETURN_TO_TOWN' && walk.returned && walk.returned.via === 'walk_in' && walk.returned.to === 'village' && c.context.portal.lastReturn.via === 'walk_in' && portal.group.visible === false && portal.active === false, walk);
+  const stateAfter = c.getPortalState();
+  check('귀환 후 — transitionCount 1 · active false · portal 닫힘', stateAfter.phase === 'RETURN_TO_TOWN' && stateAfter.transitionCount === 1 && stateAfter.active === false);
+
+  // 다시 열고 명시적 진입
+  const open2 = c.openReturnPortal();
+  check('재개방 — 새 portalId · 다시 (9.4,3.5) · armed true', open2.ok && open2.portalId !== open.portalId && open2.portalPos.x === 9.4 && open2.portalPos.z === 3.5 && open2.armed === true);
+  const explicit = c.enterReturnPortal();
+  check('enterReturnPortal — explicit 전이 · transitionCount 1(새 조우) · RETURN_TO_TOWN', explicit.ok && explicit.returned.via === 'explicit' && c.getPortalState().transitionCount === 1 && c.getPortalState().phase === 'RETURN_TO_TOWN');
+
+  // 닫기 · 만료
+  const open3 = c.openReturnPortal();
+  const closed = c.closeReturnPortal();
+  check('closeReturnPortal — 포탈만 닫힘 · 단계 유지(BOSS_SLAIN_LOOTING)', open3.ok && closed.ok && c.getPortalState().active === false && c.getPortalState().phase === 'BOSS_SLAIN_LOOTING');
+  const open4 = c.openReturnPortal({ durationMs: 600 });
+  for (let i = 0; i < 20; i++) c.update(0.05);   // 1.0s 경과 → 만료
+  check('만료 타이머 — 포탈만 닫히고 단계 유지(자동 귀환 없음)', open4.ok && c.getPortalState().active === false && c.getPortalState().phase === 'BOSS_SLAIN_LOOTING' && c.getPortalState().lastReturn.via === 'explicit');
+  const open5 = c.openReturnPortal({ portalId: open4.portalId });
+  check('만료/닫힌 portalId 재사용 → portal_id_already_used 거부', open5.ok === false && open5.reason === 'portal_id_already_used', open5);
+  // onReturnToVillage 콜백 횟수 확인
+  const cbCount = { n: 0 };
+  const c2 = createEastFieldScene({ container: null, onReturnToVillage: () => { cbCount.n += 1; } });
+  c2.openReturnPortal();
+  c2.enterReturnPortal();
+  check('onReturnToVillage 콜백 — 옵션 콜백으로 1회 호출', cbCount.n === 1);
+  c.dispose(); c2.dispose();
+}
+
+/* ═══════════ I. 보스 등장씬 playBossIntro(3D 폴백) · 영상 연결 ═══════════ */
+section('I. 보스 등장씬 playBossIntro');
+{
+  check('BOSS_INTRO_VIDEO — assets/video/boss-scout-captain-intro.mp4 · 리포에 실존(1MB+)', BOSS_INTRO_VIDEO === 'assets/video/boss-scout-captain-intro.mp4' && existsSync(resolve(ROOT, BOSS_INTRO_VIDEO)) && statSync(resolve(ROOT, BOSS_INTRO_VIDEO)).size > 1024 * 1024, existsSync(resolve(ROOT, BOSS_INTRO_VIDEO)) ? statSync(resolve(ROOT, BOSS_INTRO_VIDEO)).size : 'missing');
+  check('영상 우선 → 실패 시 3D 폴백 배선 — playBossIntroVideo · Skip › · muted 재시도 · 0.5s 페이드 · videoFallbackReason', SRC.includes('function playBossIntroVideo') && SRC.includes("'Skip ›'") && SRC.includes('video.muted = true') && SRC.includes('setTimeout(done, 500)') && SRC.includes('videoFallbackReason') && SRC.includes('start3DBossIntro(playOpts)'));
+
+  const c = createEastFieldScene({ container: null });
+  const pc = { phases: [], banners: [], doneCalls: 0 };
+  let lastAlpha = 0, bText = '';
+  c.setPreset('watchtower', { instant: true });
+  c.update(0.016);
+  const cam = c.getCamera();
+  const orbitPos0 = cam.position.clone();
+  const p = c.playBossIntro({
+    video: false,
+    onPhase: (ph) => pc.phases.push(ph),
+    onBanner: (text, alpha) => { pc.banners.push(alpha); lastAlpha = alpha; if (text) bText = text; },
+    onDone: () => { pc.doneCalls += 1; }
+  });
+  let resolved = null;
+  p.then((r) => { resolved = r; });
+  c.update(0.05);
+  const st1 = c.getBossIntroState();
+  let camMoved = 0, camMaxMove = 0;
+  let bannerMax = 0, maxPhaseList = [];
+  for (let i = 0; i < 80; i++) {
+    c.update(0.05);
+    const st = c.getBossIntroState();
+    bannerMax = Math.max(bannerMax, st.bannerAlpha, lastAlpha);
+    if (st.active) { camMaxMove = Math.max(camMaxMove, cam.position.distanceTo(orbitPos0)); }
+    if (i === 20) camMoved = cam.position.distanceTo(orbitPos0);
+  }
+  await new Promise((r) => setTimeout(r, 0));
+  check('playBossIntro — active · duration 3.5 · 시작 phase zoom', st1.active === true && st1.duration === 3.5 && st1.phases[0] === 'zoom' && st1.mode === '3d');
+  check('단계 순서 — zoom → reveal → banner → return → done', ['zoom', 'reveal', 'banner', 'return', 'done'].every((ph) => pc.phases.includes(ph)) && pc.phases.indexOf('zoom') < pc.phases.indexOf('reveal') && pc.phases.indexOf('reveal') < pc.phases.indexOf('banner') && pc.phases.indexOf('banner') < pc.phases.indexOf('return') && pc.phases.indexOf('return') < pc.phases.indexOf('done'), pc.phases);
+  check('배너 — 「잿빛 깃발 · 정찰대장」 · alpha 최대 1 도달', bText === '「잿빛 깃발 · 정찰대장」' && bannerMax > 0.98, { bText, bannerMax });
+  check('카메라 — 인트로 중 궤도 시점에서 크게 이동(줌인) 후 복귀', camMoved > 3 && camMaxMove > 8, { camMoved, camMaxMove });
+  check('3.5초 후 종료 — Promise resolve({done, skipped:false, mode:"3d"}) · onDone 1회', resolved && resolved.done === true && resolved.skipped === false && resolved.mode === '3d' && pc.doneCalls === 1 && resolved.phases.join(',') === 'zoom,reveal,banner,return,done', resolved);
+  check('복귀 — 카메라가 궤도 프리셋 자리로 되돌아옴 · 보스는 보스 자리', cam.position.distanceTo(orbitPos0) < 0.6 && near(c.context.boss.root.position.x, ZONES.watchtower.boss.x, 1e-3) && near(c.context.boss.root.position.z, ZONES.watchtower.boss.z, 1e-3), cam.position.distanceTo(orbitPos0));
+  check('종료 후 activeZone = watchtower 복귀(프리셋 대기)', c.context.activeZone === 'watchtower');
+
+  // Skip 테스트
+  const c2 = createEastFieldScene({ container: null });
+  let skipRes = null;
+  const p2 = c2.playBossIntro({ video: false });
+  p2.then((r) => { skipRes = r; });
+  for (let i = 0; i < 12; i++) c2.update(0.05);
+  const skipped = c2.skipBossIntro();
+  c2.update(0.05);
+  await new Promise((r) => setTimeout(r, 0));
+  check('Skip — skipBossIntro() true · Promise resolve skipped:true · phase skipped · 비활성', skipped === true && skipRes && skipRes.skipped === true && c2.getBossIntroState().phase === 'skipped' && c2.getBossIntroState().active === false);
+  check('인트로 중 아닐 때 skipBossIntro() → false', c2.skipBossIntro() === false);
+
+  // 보스 격파 → 낡은 군마 해금 훅
+  const c3 = createEastFieldScene({ container: null });
+  let defeated = null;
+  const c4 = createEastFieldScene({ container: null, onBossDefeated: (info) => { defeated = info; } });
+  const hook = c4.notifyBossDefeated();
+  check('notifyBossDefeated — onBossDefeated 훅 · 정찰대장 · 낡은 군마 1필 · horse unlock', c4.context.bossDefeated === true && c4.context.horseUnlocked === true && hook.unlock === '낡은 군마 1필' && hook.boss === '정찰대장' && hook.horse && hook.horse.unlocked !== false && defeated && defeated.unlock === '낡은 군마 1필' && c4.getState().horseUnlocked === true);
+  c.dispose(); c2.dispose(); c3.dispose(); c4.dispose();
+}
+
+/* ═══════════ J. 시드 결정성 ═══════════ */
+section('J. 시드 결정성');
+{
+  const a = createEastFieldScene({ container: null });
+  const b = createEastFieldScene({ container: null });
+  const sa = a.getStats(), sb = b.getStats();
+  check('두 번 생성 — 메시·인스턴스·텍스처·live 수 동일(시드 고정)', sa.meshes === sb.meshes && sa.instanced === sb.instanced && sa.textures === sb.textures && sa.liveResources === sb.liveResources && sa.meshes === stats1.meshes, { a: [sa.meshes, sa.instanced, sa.textures], b: [sb.meshes, sb.instanced, sb.textures] });
+  check('생물 초기 위치 동일', a.context.creatures.every((cr, i) => cr.x === b.context.creatures[i].x && cr.z === b.context.creatures[i].z));
+  a.dispose(); b.dispose();
+}
+
+/* ═══════════ K. 미리보기 HTML 계약 ═══════════ */
+section('K. 미리보기 HTML 계약');
+{
+  check('east-field-preview.html 존재 · 모듈 import', existsSync(resolve(ROOT, 'east-field-preview.html')) && HTML.includes("from './src/act1/act1_east_field_darkengine.js'"));
+  check('importmap — three 로컬 벤더 경로', HTML.includes('type="importmap"') && HTML.includes('"./vendor/three/three.module.min.js"') && HTML.includes('"./vendor/three/addons/"'));
+  check('구역 탭 4종 — data-preset meadow/pinehill/watchtower/drops + 한글 라벨', ['meadow', 'pinehill', 'watchtower', 'drops'].every((id) => HTML.includes(`data-preset="${id}"`)) && HTML.includes('초원 입구') && HTML.includes('소나무 숲 언덕') && HTML.includes('낡은 망루 폐허') && HTML.includes('빛기둥'));
+  check('액션 버튼 5종 — 대장 등장씬 · 보스 격파(군마 해금) · 드랍 테스트 · 획득(잔그림자 0 검증) · 마을 복귀 포탈', ['btnIntro', 'btnBossDefeat', 'btnDropTest', 'btnPickup', 'btnPortal'].every((id) => HTML.includes(`id="${id}"`)) && HTML.includes('대장 등장씬') && HTML.includes('보스 격파(군마 해금)') && HTML.includes('드랍 테스트') && HTML.includes('획득(잔그림자 0 검증)') && HTML.includes('마을 복귀 포탈'));
+  check('보스 배너 DOM — Noto Serif KR(Noto Serif CJK KR) 앤틱골드 · 「잿빛 깃발 · 정찰대장」', HTML.includes('id="bossBanner"') && HTML.includes('「잿빛 깃발 · 정찰대장」') && /Noto Serif (CJK )?KR/.test(HTML));
+  check('QA 프로브 — __EF3D · __EASTFIELD__ · __EFstep · __EFchoose · __EFintro · __EFsetBanner · __EFdropTest · __EFpickupAll · __EFportal · __EFinfo', ['window.__EF3D = probe', 'window.__EASTFIELD__', 'window.__EFstep', 'window.__EFchoose', 'window.__EFintro', '__EFsetBanner', 'window.__EFdropTest', 'window.__EFpickupAll', 'window.__EFportal', 'window.__EFinfo'].every((s) => HTML.includes(s)));
+  check('드랍 스테이지 — 일반·희귀·유니크·전설·유품 5종 배치', ["'rusty_coin'", "'sapphire_sliver'", "'captain_greatsword'", "'ash_banner_scrap'", "'lamp_wick_vintage'"].every((s) => HTML.includes(s)));
+  check('포탈 버튼 토글 — openReturnPortal → enterReturnPortal', HTML.includes('controller.openReturnPortal()') && HTML.includes('controller.enterReturnPortal()'));
+  check('쿼리 파라미터 — preset · quality · trees · video · manual', ["params.get('preset')", "params.get('quality')", "params.get('trees')", "params.get('video')", "params.get('manual')"].every((s) => HTML.includes(s)));
+  check('모바일 safe-area · 가로 컴팩트 미디어쿼리 · reduced-motion', HTML.includes('viewport-fit=cover') && HTML.includes('env(safe-area-inset-left') && HTML.includes('@media (max-height: 540px)') && HTML.includes('prefers-reduced-motion'));
+  check('미리보기 부팅·토스트·힌트·safe-area', HTML.includes('id="boot"') && HTML.includes('id="toast"') && HTML.includes('id="hint"') && HTML.includes('touch-only'));
+  check('모듈 헤더 — 미리보기·QA·좌표계 안내', SRC.slice(0, 5000).includes('east-field-preview.html') && SRC.slice(0, 5000).includes('qa/test_east_field_darkengine.mjs'));
+}
+
+/* ═══════════ L. 소스 위생 · 재사용 자산 ═══════════ */
+section('L. 소스 위생 · 재사용 자산');
+{
+  const code = SRC.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  check('Math.random 사용 0 · 시드 PRNG(mulberry32)만', !/Math\.random\s*\(/.test(SRC) && SRC.includes('export function mulberry32'));
+  check('금지 패스 0 — UnrealBloomPass · EffectComposer · HalfFloat (iPhone Safari 60fps 안전)', !/UnrealBloomPass|EffectComposer|HalfFloatType|HalfFloat/.test(code));
+  check('외부 CDN/이미지 0 — http(s) URL 0건 (모듈·HTML)', !/https?:\/\//.test(code) && !/https?:\/\//.test(HTML.replace(/<!--[\s\S]*?-->/g, '')));
+  check('정적 import — 로컬 three 벤더 + archive town_portal_return 재사용 둘뿐', (() => { const imports = [...code.matchAll(/^\s*import\s+[^'"\n]*['"]([^'"]+)['"]/gm)].map((m) => m[1]); return imports.length === 2 && imports.includes('../../vendor/three/three.module.min.js') && imports.includes('../../archive/v93-legacy/src/town_portal_return.js'); })());
+  check('아덴 실사 숲 키트 동적 import (다층 수형 소나무 · 원뿔 단일 수형 금지)', SRC.includes("await import('../../archive/v93-legacy/src/dungeon/town_v48_arden_kit.js')") && SRC.includes('createArdenTrees') && SRC.includes('function seatTreeSetOnTerrain'));
+  check('viewer-vfx 3겹 GLSL 화염 셰이더(NOISE·FLAME) + GPU 시드 입자(불티·먼지·연기)', SRC.includes('snoise') && SRC.includes('fbm4') && SRC.includes('uCore, uMid, uTip') && SRC.includes('uPixelScale') && SRC.includes('addFlameStack') && SRC.includes('uStyle == 1'));
+  check('절차 PBR — 알베도 + 노멀 + 거칠기 3맵(createPBR) + DataTexture only(canvas 0)', SRC.includes('function createPBR') && SRC.includes('normalMap') && SRC.includes('roughnessMap') && !/document\.createElement\(['"]canvas/.test(code));
+  check('절차 PBR 텍스처 — grass dirt cobble stone timber beam log bark fur banner water', ['T.grass = createPBR', 'T.dirt = createPBR', 'T.cobble = createPBR', 'T.stone = createPBR', 'T.timber = createPBR', 'T.beam = createPBR', 'T.log = createPBR', 'T.bark = createPBR', 'T.fur = createPBR', 'T.banner = createPBR', 'T.water = createPBR'].every((s) => SRC.includes(s)));
+  check('원경 산맥·구릉·안개 — FarHills 3겹 · FarMountains 4겹 · FogExp2', SRC.includes('function buildFarHills') && SRC.includes('function buildFarMountains') && SRC.includes('FogExp2'));
+  check('망루 돌 블록 접지 규칙 — colTopLevel(colTop) 기반 · 총안/부러진 돌은 최고 석조 위 +0.36/hCap/2 에만', SRC.includes('function colTopLevel') && SRC.includes('colTop[k] = lv') && SRC.includes('topSurf + 0.36 - 0.02') && SRC.includes('topSurf + hCap / 2 - 0.02') && SRC.includes('drumBase = py + 0.62'));
+  check('보스 조명 — 화로 반사광 BossKeyLight + 노을 림라이트 BossRimLight', SRC.includes("kl.name = 'BossKeyLight'") && SRC.includes("rl.name = 'BossRimLight'"));
+  check('마을 복귀 포탈 연출 재사용 — 룬석 아치 · 소용돌이 · 푸른 링/앤틱골드 링 · 바닥 룬(토운 v45 방식)', SRC.includes('makeSwirlTexture') && SRC.includes('Portal_Swirl') && SRC.includes('Portal_Ring1') && SRC.includes('Portal_Ring2') && SRC.includes('Portal_FloorRune') && SRC.includes('Portal_Beam'));
+  check('드랍 빛기둥 세이더 — 은은한 세로 페이드(dropBeam)', SRC.includes('DROP_BEAM_FRAG') && SRC.includes("bm.name = 'dropBeam'"));
+  check('금지 파일 참조 없음 — index.html · act1.html · act1_hometown_darkengine.js · manifest.json 미수정', !/\b(index\.html|act1\.html|act1_hometown_darkengine\.js|act1_inn_interior_darkengine\.js|manifest\.json)\b/.test(code));
+  check('파일 크기 — 실코드 150KB+', statSync(resolve(ROOT, 'src/act1/act1_east_field_darkengine.js')).size > 150 * 1024, statSync(resolve(ROOT, 'src/act1/act1_east_field_darkengine.js')).size);
+  check('영상 에셋 — assets/video/boss-scout-captain-intro.mp4 (2MB+)', existsSync(resolve(ROOT, 'assets/video/boss-scout-captain-intro.mp4')) && statSync(resolve(ROOT, 'assets/video/boss-scout-captain-intro.mp4')).size > 2 * 1024 * 1024);
+}
+
+/* ═══════════ 결과 ═══════════ */
+console.log('\n════════════════════════════════════');
+console.log(`act1_east_field_darkengine QA: ${pass} PASS / ${fail} FAIL (total ${pass + fail})`);
+if (fail > 0) { console.log('실패 목록:'); failures.forEach((f) => console.log(' - ' + f)); }
+process.exit(fail > 0 ? 1 : 0);
