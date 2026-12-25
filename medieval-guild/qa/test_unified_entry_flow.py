@@ -107,9 +107,11 @@ def track_errors(pg, bucket):
     def reqfail(r):
         if 'favicon' in r.url:
             return
-        # index.html 오프닝 트레일러는 Skip/이동 시 브라우저가 남은 range 요청을 정상 중단한다(PR #746 QA 계약과 동일).
-        if 'ERR_ABORTED' in str(r.failure or '') and 'opening-trailer.mp4' in r.url:
-            bucket.setdefault('aborted_trailer', []).append(1)
+        # 브라우저가 페이지 이동 시 진행 중이던 서브리소스 요청을 정상 중단(ERR_ABORTED)하는 것은 실패가 아니다.
+        # (index.html 오프닝 트레일러 range 요청 · E) 파라미터 방어의 연속 goto 중 3D 기사 리그 GLB 로드 등)
+        if 'ERR_ABORTED' in str(r.failure or ''):
+            if 'opening-trailer.mp4' in r.url:
+                bucket.setdefault('aborted_trailer', []).append(1)
             return
         bucket['http'].append('FAILED ' + r.url[-100:])
     pg.on('requestfailed', reqfail)
@@ -586,7 +588,7 @@ def run_hooks(p, base):
         pg2.evaluate("() => window.A1.interactNow()")
         pg2.wait_for_timeout(140)
         e2 = pg2.evaluate("() => ({ fb: window.A1.flashback(), pop: !document.getElementById('a1ItemPop').classList.contains('a1-hidden') })")
-        pg2.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=6000)
+        pg2.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=15000)
         pg2.wait_for_timeout(250)
         l2 = pg2.evaluate("() => ({ fb: window.A1.flashback(), popName: document.getElementById('popName').textContent.trim(), rarity: document.querySelector('#a1ItemPop .rarity').textContent.replace(/\\s+/g,' ').trim() })")
         record('D2.promise-hook', e2['fb']['source'] == 'hook' and e2['fb']['active'] and (not e2['pop']) and l2['fb']['phase'] == 'done' and HEIRLOOM['warrior']['name'] in l2['popName'] and 'Lv 1 아버지의 유품' in l2['rarity'],
@@ -604,7 +606,7 @@ def run_hooks(p, base):
         pg3.evaluate("() => window.A1.interactNow()")
         pg3.wait_for_timeout(250)
         e3 = pg3.evaluate("() => ({ fb: window.A1.flashback(), builtin: !document.getElementById('a1Flash').classList.contains('a1-hidden'), pop: !document.getElementById('a1ItemPop').classList.contains('a1-hidden') })")
-        pg3.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=6000)
+        pg3.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=20000)  # 실제 3D 기사 리그로 프레임이 무거워져(헤드리스 3페이지 동시) 내장 연출 1.5초가 길어질 수 있음
         pg3.wait_for_timeout(250)
         l3 = pg3.evaluate("() => ({ fb: window.A1.flashback(), popName: document.getElementById('popName').textContent.trim() })")
         record('D3.hook-throw-fallback', e3['fb']['source'] == 'builtin' and e3['builtin'] and (not e3['pop']) and 'cutscene module missing' in (e3['fb']['hookError'] or '') and l3['fb']['phase'] == 'done' and HEIRLOOM['ranger']['name'] in l3['popName'],

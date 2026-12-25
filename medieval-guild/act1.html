@@ -42,6 +42,9 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 /* 다크엔진 3D 오두막 실내(PR #757) — 마을과 같은 뒤 레이어. 실외에서는 숨긴다 */
 #a1Cabin3D{position:fixed;inset:0;z-index:0;background:#0a0806;pointer-events:none;overflow:hidden;}
 #a1Cabin3D canvas{display:block;width:100%;height:100%;}
+/* 다크엔진 3D 촌장집 실내(PR #762) — 오두막과 같은 뒤 레이어. 실외·오두막에서는 숨긴다 */
+#a1Chief3D{position:fixed;inset:0;z-index:0;background:#0d0906;pointer-events:none;overflow:hidden;}
+#a1Chief3D canvas{display:block;width:100%;height:100%;}
 #a1Canvas{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:1;}
 .a1-hidden{display:none !important;}
 .a1-sr{position:absolute !important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;opacity:0;pointer-events:none;}
@@ -114,11 +117,12 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 .a1-q.done{cursor:default;}
 .a1-q.done .trk{display:none;}
 
-/* ── 지역 안내 ── */
-#a1Zone{position:fixed;top:calc(8px + var(--safe-top));left:50%;transform:translateX(-50%);z-index:29;text-align:center;pointer-events:none;transition:opacity .6s;}
-#a1Zone b{display:block;font-family:var(--serif);font-size:15px;letter-spacing:.26em;color:var(--a1-gold-hi);text-shadow:0 2px 10px rgba(0,0,0,.85);white-space:nowrap;}
-#a1Zone i{display:block;margin-top:2px;font-style:normal;font-size:9px;letter-spacing:.30em;color:var(--a1-muted);white-space:nowrap;}
+/* ── 지역 안내 — 밝은 회반죽 집 위에서도 또렷하게: 상단 반투명 그라데이션 스크림 + 이중 텍스트 그림자 ── */
+#a1Zone{position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:29;text-align:center;pointer-events:none;transition:opacity .6s;padding:calc(8px + var(--safe-top)) 78px 16px;background:linear-gradient(180deg,rgba(8,6,4,.78) 0%,rgba(8,6,4,.50) 46%,rgba(8,6,4,.12) 80%,rgba(8,6,4,0) 100%);border-radius:0 0 26px 26px;}
+#a1Zone b{display:block;font-family:var(--serif);font-size:15px;letter-spacing:.26em;color:var(--a1-gold-hi);text-shadow:0 2px 4px rgba(0,0,0,.96),0 0 12px rgba(0,0,0,.9),0 0 22px rgba(0,0,0,.72);white-space:nowrap;}
+#a1Zone i{display:block;margin-top:2px;font-style:normal;font-size:9px;letter-spacing:.30em;color:#d6c8ac;text-shadow:0 1px 3px rgba(0,0,0,.96),0 0 10px rgba(0,0,0,.85);white-space:nowrap;}
 #a1Zone .a1-zone-line{display:block;margin:4px auto 0;width:110px;height:1px;background:linear-gradient(90deg,transparent,var(--a1-gold),transparent);}
+@media (max-width:960px){#a1Zone{padding:calc(6px + var(--safe-top)) 36px 11px;}#a1Zone b{font-size:13px;letter-spacing:.22em;}#a1Zone i{font-size:8px;letter-spacing:.22em;}}
 
 /* ── 하단: 데스크톱 키 힌트 / 모바일·데스크톱 공용 v89 썸 팬 ── */
 #a1Keys{position:fixed;bottom:calc(12px + var(--safe-bottom));left:50%;transform:translateX(-50%);z-index:28;display:flex;gap:6px;pointer-events:none;}
@@ -129,20 +133,37 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 #a1Stick::before{content:'';position:absolute;inset:13%;border-radius:50%;border:1px dashed rgba(201,164,76,.22);pointer-events:none;}
 #a1StickKnob{position:absolute;left:50%;top:50%;border-radius:50%;border:1px solid var(--a1-gold);background:radial-gradient(circle at 38% 32%,rgba(255,236,184,.95),rgba(201,164,76,.6) 55%,rgba(90,66,30,.8));box-shadow:0 4px 12px rgba(0,0,0,.55);pointer-events:none;}
 
-/* ── v89 방사형 썸 팬 — 큰 황금 공격 + 회피 + 스킬 + 물약 2 + 동적 상호작용 ── */
-.a1-fbtn{position:fixed;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-family:var(--sans);color:var(--a1-salt);background:radial-gradient(circle at 50% 32%,rgba(46,36,24,.95),rgba(14,11,8,.95));border:1px solid var(--a1-line);box-shadow:var(--a1-shadow), inset 0 0 0 2px rgba(0,0,0,.5);cursor:pointer;padding:0;z-index:36;touch-action:none;pointer-events:auto;transition:transform .08s, border-color .15s;}
-.a1-fbtn:active{transform:scale(.94);border-color:var(--a1-gold-hi);}
-.a1-fbtn .a1-svg{width:20px;height:20px;color:var(--a1-gold-hi);}
-.a1-fbtn em{font-style:normal;font-size:8px;line-height:1;color:var(--a1-muted);letter-spacing:.02em;white-space:nowrap;}
-.a1-fbtn.atk{border-width:2px;border-color:rgba(255,236,184,.95);background:radial-gradient(circle at 50% 30%,rgba(255,228,156,.98),rgba(201,164,76,.96) 52%,rgba(120,86,32,.98));color:#1a1208;box-shadow:0 6px 18px rgba(0,0,0,.55), 0 0 20px rgba(242,220,166,.32), inset 0 0 0 2px rgba(90,60,20,.35);}
-.a1-fbtn.atk .a1-svg{width:28px;height:28px;color:#1a1208;}
-.a1-fbtn.atk em{font-family:var(--serif);font-weight:800;font-size:11px;color:#1a1208;}
-.a1-fbtn.skill{border-color:rgba(201,164,76,.82);}
-.a1-fbtn.pot.hp{border-color:rgba(198,72,60,.82);}
-.a1-fbtn.pot.mp{border-color:rgba(78,127,191,.82);}
-.a1-fbtn.act{border-color:rgba(242,220,166,.95);animation:a1pulse 1.4s ease-in-out infinite;}
-@keyframes a1pulse{0%,100%{box-shadow:0 0 0 0 rgba(242,220,166,.38), var(--a1-shadow);}50%{box-shadow:0 0 0 6px rgba(242,220,166,0), var(--a1-shadow);}}
-.a1-fbtn.pot i{position:absolute;right:-3px;bottom:-3px;min-width:15px;height:15px;border-radius:8px;background:linear-gradient(180deg,var(--a1-gold-hi),var(--a1-gold));color:#17120b;font-style:normal;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 3px;line-height:1;}
+/* ── v89 방사형 썸 팬 — v3 고급화: 순수 전투 버튼만(공격·회피·강공격·동적 상호작용) + 물약 2연슬롯 트레이 분리 ── */
+.a1-fbtn{position:fixed;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-family:var(--sans);color:var(--a1-salt);cursor:pointer;padding:0;z-index:36;touch-action:none;pointer-events:auto;overflow:visible;border:1px solid rgba(0,0,0,.85);
+  background:radial-gradient(120% 95% at 50% 12%,rgba(255,236,188,.17) 0%,rgba(255,220,150,.05) 32%,rgba(0,0,0,0) 60%),radial-gradient(circle at 50% 44%,rgba(42,32,22,.96) 0%,rgba(16,13,9,.97) 60%,rgba(6,5,4,.99) 100%);
+  box-shadow:inset 0 1px 0 rgba(255,238,196,.24),inset 0 -4px 9px rgba(0,0,0,.72),inset 0 0 0 2px rgba(0,0,0,.55),0 6px 18px rgba(0,0,0,.55);
+  transition:transform .13s cubic-bezier(.2,1.7,.4,1),box-shadow .16s ease,border-color .16s ease,filter .16s ease;}
+.a1-fbtn::after{content:'';position:absolute;inset:-1px;border-radius:50%;pointer-events:none;z-index:0;background:conic-gradient(from 210deg,#f6e2ae 0deg,#c9a44c 70deg,#6f5226 140deg,#e6c377 220deg,#8b6137 300deg,#f6e2ae 360deg);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 1.7px),#000 calc(100% - 1px));mask:radial-gradient(farthest-side,transparent calc(100% - 1.7px),#000 calc(100% - 1px));opacity:.95;}
+.a1-fbtn::before{content:'';position:absolute;inset:2px;border-radius:50%;pointer-events:none;z-index:1;background:conic-gradient(from -90deg,rgba(255,214,122,.82) calc(var(--cd,0) * 1turn),rgba(255,255,255,0) 0);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2.6px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 2.6px),#000 calc(100% - 2px));opacity:0;transition:opacity .15s;}
+.a1-fbtn.cooling::before{opacity:1;}
+.a1-fbtn:active{transform:scale(.92);border-color:rgba(246,220,160,.9);box-shadow:inset 0 1px 0 rgba(255,238,196,.22),inset 0 -4px 9px rgba(0,0,0,.72),inset 0 0 0 2px rgba(0,0,0,.55),0 2px 8px rgba(0,0,0,.55),0 0 20px rgba(246,220,160,.7);filter:brightness(1.12);}
+.a1-fbtn .a1-ico,.a1-fbtn .a1-svg{position:relative;z-index:2;}
+.a1-fbtn .a1-svg{width:20px;height:20px;color:var(--a1-gold-hi);filter:drop-shadow(0 1px 2px rgba(0,0,0,.85));}
+.a1-fbtn em{position:relative;z-index:2;font-style:normal;font-size:8px;line-height:1;color:#dccdac;letter-spacing:.03em;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.92);}
+.a1-fbtn .a1-cd{position:absolute;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:11px;font-weight:800;color:#ffeab8;text-shadow:0 1px 3px rgba(0,0,0,.95);opacity:0;pointer-events:none;transition:opacity .15s;}
+.a1-fbtn.cooling .a1-cd{opacity:.94;}
+.a1-fbtn.atk{border-color:rgba(0,0,0,.9);
+  background:radial-gradient(95% 85% at 50% 22%,rgba(255,230,164,.36) 0%,rgba(201,164,76,.15) 44%,rgba(0,0,0,0) 72%),radial-gradient(circle at 50% 46%,rgba(48,36,20,.97) 0%,rgba(18,14,8,.98) 64%,rgba(7,5,3,1) 100%);
+  box-shadow:inset 0 1px 0 rgba(255,244,214,.5),inset 0 -5px 12px rgba(0,0,0,.82),inset 0 0 0 2px rgba(0,0,0,.62),0 8px 22px rgba(0,0,0,.6),0 0 28px rgba(242,211,140,.3);}
+.a1-fbtn.atk::after{background:conic-gradient(from 200deg,#fff3c8 0deg,#e8c06a 60deg,#8b6137 130deg,#f6dca0 210deg,#a67a3c 290deg,#fff3c8 360deg);opacity:1;}
+.a1-fbtn.atk .a1-svg{width:30px;height:30px;color:#ffeab8;}
+.a1-fbtn.atk em{font-family:var(--serif);font-weight:800;font-size:11px;color:#ffeab8;}
+.a1-fbtn.skill::after{background:conic-gradient(from 180deg,#ffe7b0 0deg,#d9a447 80deg,#7a4a1c 150deg,#ffb84d 230deg,#9a5a22 300deg,#ffe7b0 360deg);}
+.a1-fbtn.act{border-color:rgba(246,220,160,.9);animation:a1pulse 1.4s ease-in-out infinite;}
+@keyframes a1pulse{0%,100%{box-shadow:0 0 0 0 rgba(242,220,166,.38),0 6px 18px rgba(0,0,0,.55);}50%{box-shadow:0 0 0 7px rgba(242,220,166,0),0 6px 18px rgba(0,0,0,.55);}}
+/* 물약 2연슬롯 트레이(부채꼴에서 분리) — 루비 HP · 사파이어 MP */
+#a1Tray{position:fixed;inset:0;z-index:35;pointer-events:none;}
+.a1-fbtn.pot::after{opacity:1;}
+.a1-fbtn.pot.hp::after{background:conic-gradient(from 200deg,#ffd2c8 0deg,#d4554a 80deg,#7a1f1c 150deg,#ff8f80 230deg,#8f2a26 300deg,#ffd2c8 360deg);}
+.a1-fbtn.pot.mp::after{background:conic-gradient(from 200deg,#cfe4ff 0deg,#4a85c8 80deg,#1c3462 150deg,#7fb4ff 230deg,#284a86 300deg,#cfe4ff 360deg);}
+.a1-fbtn.pot.hp{background:radial-gradient(110% 90% at 50% 16%,rgba(255,170,150,.22) 0%,rgba(0,0,0,0) 58%),radial-gradient(circle at 50% 46%,rgba(46,24,22,.96) 0%,rgba(16,10,9,.97) 62%,rgba(6,4,4,.99) 100%);}
+.a1-fbtn.pot.mp{background:radial-gradient(110% 90% at 50% 16%,rgba(150,196,255,.22) 0%,rgba(0,0,0,0) 58%),radial-gradient(circle at 50% 46%,rgba(20,30,48,.96) 0%,rgba(9,13,22,.97) 62%,rgba(4,5,8,.99) 100%);}
+.a1-fbtn.pot i{position:absolute;right:-4px;bottom:-4px;z-index:4;min-width:16px;height:16px;border-radius:9px;background:linear-gradient(180deg,#f6e2ae,#c9a44c);border:1px solid rgba(30,20,8,.9);color:#17120b;font-style:normal;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 3px;line-height:1;box-shadow:0 2px 5px rgba(0,0,0,.6);}
 
 /* ── 상호작용 프롬프트(동적) ── */
 #a1Prompt{position:fixed;left:50%;bottom:calc(14px + var(--safe-bottom));transform:translateX(-50%);z-index:31;padding:4px 12px;font-size:11.5px;text-align:center;display:flex;align-items:center;gap:5px;white-space:nowrap;pointer-events:none;}
@@ -207,7 +228,7 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
 #a1FlashVideo .a1-flash-bar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#b9862f,#f6d68f);box-shadow:0 0 10px rgba(246,190,110,.55);}
 
 /* ── 유품 팝업(1막 최고 화면) ── */
-#a1ItemPop{position:fixed;inset:0;z-index:55;display:flex;align-items:center;justify-content:center;background:rgba(5,4,3,.62);}
+#a1ItemPop,#a1LetterPop{position:fixed;inset:0;z-index:55;display:flex;align-items:center;justify-content:center;background:rgba(5,4,3,.62);}
 .a1-item-card{width:min(400px,calc(100vw - 48px));padding:22px 24px 20px;text-align:center;animation:a1pop .34s cubic-bezier(.2,1.4,.4,1);}
 @keyframes a1pop{from{opacity:0;transform:scale(.86) translateY(12px);}to{opacity:1;transform:none;}}
 .a1-item-card .rarity{display:flex;align-items:center;justify-content:center;gap:7px;font-size:10.5px;letter-spacing:.22em;color:var(--a1-gold);margin-bottom:10px;}
@@ -291,6 +312,7 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
   .a1-fbtn.atk .a1-svg{width:26px;height:26px;}
   .a1-fbtn em{font-size:7px;}
   .a1-fbtn.atk em{font-size:10.5px;}
+  .a1-fbtn .a1-cd{font-size:9.5px;}
   .a1-fbtn.pot i{min-width:13px;height:13px;font-size:8px;right:-2px;bottom:-2px;}
   .a1-icon-sm{width:16px;height:16px;}
   .a1-bag-card{padding:8px 10px;}
@@ -316,6 +338,7 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
 <body>
 <div id="a1Village3D" aria-hidden="true"></div>
 <div id="a1Cabin3D" aria-hidden="true"></div>
+<div id="a1Chief3D" aria-hidden="true" class="a1-hidden"></div>
 <canvas id="a1Canvas"></canvas>
 <div id="a1SafeProbe" aria-hidden="true" style="position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);"></div>
 
@@ -377,12 +400,14 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
 <div id="a1Touch" class="a1-hidden">
   <div id="a1Stick"><div id="a1StickKnob"></div></div>
   <div id="a1Fan">
-    <button type="button" class="a1-fbtn pot mp" id="pBtnMp"><span class="a1-ico" data-ico="potion-mp"></span><em>MP 물약</em><i id="pCntMp">1</i></button>
-    <button type="button" class="a1-fbtn pot hp" id="pBtnHp"><span class="a1-ico" data-ico="potion-hp"></span><em>HP 물약</em><i id="pCntHp">2</i></button>
-    <button type="button" class="a1-fbtn skill" id="tHeavy"><span class="a1-ico" data-ico="flame"></span><em>강공격</em></button>
-    <button type="button" class="a1-fbtn" id="tDodge"><span class="a1-ico" data-ico="dodge"></span><em>회피</em></button>
-    <button type="button" class="a1-fbtn act a1-hidden" id="tAct"><span class="a1-ico" data-ico="hand"></span><em>상호작용</em></button>
-    <button type="button" class="a1-fbtn atk" id="tAtk"><span class="a1-ico" data-ico="sword"></span><em>공격</em></button>
+    <button type="button" class="a1-fbtn skill" id="tHeavy"><span class="a1-ico" data-ico="flame"></span><em>강공격</em><span class="a1-cd" aria-hidden="true"></span></button>
+    <button type="button" class="a1-fbtn" id="tDodge"><span class="a1-ico" data-ico="dodge"></span><em>회피</em><span class="a1-cd" aria-hidden="true"></span></button>
+    <button type="button" class="a1-fbtn act a1-hidden" id="tAct"><span class="a1-ico" data-ico="hand"></span><em>상호작용</em><span class="a1-cd" aria-hidden="true"></span></button>
+    <button type="button" class="a1-fbtn atk" id="tAtk"><span class="a1-ico" data-ico="sword"></span><em>공격</em><span class="a1-cd" aria-hidden="true"></span></button>
+  </div>
+  <div id="a1Tray" aria-label="물약 트레이">
+    <button type="button" class="a1-fbtn pot hp" id="pBtnHp"><span class="a1-ico" data-ico="potion-hp"></span><em>HP 물약</em><i id="pCntHp">2</i><span class="a1-cd" aria-hidden="true"></span></button>
+    <button type="button" class="a1-fbtn pot mp" id="pBtnMp"><span class="a1-ico" data-ico="potion-mp"></span><em>MP 물약</em><i id="pCntMp">1</i><span class="a1-cd" aria-hidden="true"></span></button>
   </div>
 </div>
 
@@ -420,6 +445,18 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
     <p id="popDesc"></p>
     <div class="unsell">판매 불가 · 분해 불가 · 강화 100% 확정</div><br>
     <button type="button" class="a1-btn primary" id="popOk">유품 받아 들다</button>
+  </div>
+</div>
+
+<!-- 촌장님 상호작용 → 「아버지의 편지」 수령 팝업 (촌장집 실내) -->
+<div id="a1LetterPop" class="a1-hidden" role="dialog" aria-modal="true" aria-label="아버지의 편지">
+  <div class="a1-item-card a1-glass">
+    <div class="rarity"><span class="lv">주 퀘스트</span> 촌장님의 편지</div>
+    <h2 id="letterName">아버지의 편지</h2>
+    <div class="tier" id="letterTier">봉랍 봉인 — 아버지의 필적</div>
+    <p id="letterDesc"></p>
+    <div class="unsell">주 퀘스트 「고향의 아침」 수령</div><br>
+    <button type="button" class="a1-btn primary" id="letterOk">편지 받아 들다</button>
   </div>
 </div>
 
@@ -609,8 +646,9 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
   window.ACT1_HOOKS.cinemaState = cinemaState;
 })();
 </script>
-<script src="./src/act1/act1_config.js?v=2"></script>
-<script src="./src/act1/act1_world.js?v=2"></script>
-<script src="./src/act1/act1_combat.js?v=2"></script>
+<script src="./src/act1/act1_config.js?v=3"></script>
+<script src="./src/act1/act1_world.js?v=3"></script>
+<script src="./src/act1/act1_hero_mixamo.js?v=1"></script>
+<script src="./src/act1/act1_combat.js?v=3"></script>
 </body>
 </html>
