@@ -5,6 +5,9 @@
  *    ② 그 바깥에 다층 반투명 알파 가닥 리본(CanvasTexture 머리카락 결 + 알파 컷아웃)을 둘러 덮는다.
  *  · 캡·가닥은 실제 두상 메쉬 표면 반지름을 샘플링한 테이블을 따라가(정수리 앞쪽이 솟은 두상도
  *    머리카락이 피부를 뚫거나 뜨지 않음), 두상이 없는 뒤쪽은 타원체 스컬로 둥글게 채운다.
+ *  · v1.2.0 보강(IMG_3618·3619): 관자놀이~귀 앞/위 옆머리 스트랜드 레이어 + 정수리 크라운 오버랩 커버,
+ *    헤어라인을 관자놀이까지 내림, 속캡을 두상 밀착(fitGrid)·헤어 ON 시 모발 톤 블렌딩,
+ *    두피 캡 winding 바깥면 수정 + FrontSide 로 정수리 검은 반원 띠 제거
  *  · 헤어 스타일: long(긴 웨이브) / half(반묶음) / off(헤어 OFF — 민머리 비교, 속캡만)
  *  · 색상 프리셋: platinum(달빛 백금) / sapphire(흑발 사파이어) / chestnut(밤색)
  *  · 실시간 바람 흔들림(버텍스 sway) + 투구 ON/OFF(투구 ON 시 헤어 자동 숨김)
@@ -202,10 +205,12 @@
     fade.addColorStop(0.82, 'rgba(0,0,0,0.30)');
     fade.addColorStop(1.0, 'rgba(0,0,0,0)');
     g.fillStyle = fade; g.fillRect(0, 0, W, H);
-    // 정수리(캔버스 위)는 살짝 어둡게 (가르마 그림자 느낌)
-    var topShade = g.createLinearGradient(0, 0, 0, H * 0.10);
-    topShade.addColorStop(0.0, 'rgba(0,0,0,0.55)');
-    topShade.addColorStop(1.0, 'rgba(0,0,0,1)');
+    // 정수리(캔버스 위)는 살짝 어둡게 (가르마 그림자 느낌) — 알파는 그대로 두고 RGB만 어둡게(source-atop)
+    //   ※ destination-in 으로 알파를 깎으면 정수리 캡이 반투명해져 속캡(살색)이 비치므로 금지
+    g.globalCompositeOperation = 'source-atop';
+    var topShade = g.createLinearGradient(0, 0, 0, H * 0.18);
+    topShade.addColorStop(0.0, 'rgba(0,0,0,0.42)');
+    topShade.addColorStop(1.0, 'rgba(0,0,0,0.0)');
     g.fillStyle = topShade; g.fillRect(0, 0, W, H);
     g.globalCompositeOperation = 'source-over';
 
@@ -221,10 +226,14 @@
   //  헤어라인(머리카락이 덮는 경계) — 정면(a=0)에서 뒤통수(a=180)까지 극각 θmax(도)
   //  (정수리 앞쪽이 솟은 SF3D 두상 형상에 맞춘 각도 — 실제 반지름은 메쉬 샘플 테이블로 보정)
   // ============================================================================================
+  //  · IMG_3618 보강: 관자놀이(a≈42~78) 구간은 헤어라인을 내려(θ 64→86) 관자놀이 살색 틈을 없앴다.
+  //    귀(a≈84~104, θ≈75~115)는 두드러진 귀 형상이 있어 헤어라인을 귀 위(θ≈68~73)에서 멈추고,
+  //    귀 뒤(a≈104~118)에서 다시 내려 목덜미로 이어진다.
   var HAIRLINE = [
-    [0, 47], [14, 49], [28, 52], [42, 56], [54, 61], [64, 66],
-    [74, 62], [84, 60], [96, 63], [106, 77], [120, 100], [138, 118],
-    [158, 129], [180, 133]
+    [0, 46], [12, 48], [24, 51], [34, 55], [42, 60], [48, 66],
+    [54, 73], [60, 79], [66, 84], [72, 86], [78, 80], [84, 73],
+    [90, 69], [98, 68], [106, 73], [112, 84], [120, 96], [130, 108],
+    [144, 121], [160, 129], [180, 133]
   ];
   function hairlineTheta(aAbs) {
     aAbs = Math.min(180, Math.max(0, aAbs));
@@ -259,6 +268,8 @@
     var NA = 72, NT = 36;
     var headGrid = new Float32Array(NA * NT);
     var occGrid = new Float32Array(NA * NT);
+    var fitGrid = new Float32Array(NA * NT);
+    var solidGrid = new Float32Array(NA * NT);   // 1 = 두상 메쉬 실제 표면 있음 (속캡을 그 안으로 숨김)
     var haveTable = false;
     (function buildHeadTable() {
       var headScene = opts.headScene;
@@ -289,6 +300,66 @@
       });
       if (parent) parent.add(headScene);
       headScene.updateMatrixWorld(true);
+      //  모발 베이스 반지름 표(fitGrid): 두상 메쉬가 있는 곳은 메쉬 표면을 따라가고(관자놀이·귀까지 밀착),
+      //   메쉬가 없거나 마스크 내부점(반지름 < 0.72 × 스컬)인 곳은 스컬 타원체로 채운다.
+      //   ※ 이전엔 max(rh, rs) 라 관자놀이에서 캡이 3~6cm 떠서 속캡이 튀었고, skinR 은 rh 가 작은 내부점을
+      //     그대로 써서 속캡에 구멍·가시 모양 크레이터가 생겼다.
+      for (var fa = 0; fa < NA; fa++) {
+        var azC = -180 + (fa + 0.5) * 360 / NA;
+        for (var ft = 0; ft < NT; ft++) {
+          var thC = (ft + 0.5) * 180 / NT;
+          var dd = dirOf(azC, thC);
+          var rsC = skullR(dd[0], dd[1], dd[2]);
+          var rhC = headGrid[fa * NT + ft];
+          var isSolid = (occGrid[fa * NT + ft] > 0 && rhC >= rsC * 0.72) ? 1 : 0;
+          fitGrid[fa * NT + ft] = isSolid ? Math.min(rhC, rsC * 1.15) : rsC;
+          solidGrid[fa * NT + ft] = isSolid;
+        }
+      }
+      //  solidGrid 스무딩(전이 완만하게)
+      for (var sm3 = 0; sm3 < 2; sm3++) {
+        var s3 = solidGrid.slice();
+        for (var ai5 = 0; ai5 < NA; ai5++) {
+          for (var ti5 = 0; ti5 < NT; ti5++) {
+            var sum3 = 0;
+            for (var da5 = -1; da5 <= 1; da5++) for (var dt5 = -1; dt5 <= 1; dt5++) {
+              var aa5 = (ai5 + da5 + NA) % NA, tt5 = Math.min(NT - 1, Math.max(0, ti5 + dt5));
+              sum3 += s3[aa5 * NT + tt5];
+            }
+            solidGrid[ai5 * NT + ti5] = sum3 / 9;
+          }
+        }
+      }
+      // 귀·코 같은 돌출부가 캡을 뚫고 나와 지그재그로 보이지 않게 3x3 최대 필터로 살짝 부풀린 뒤 블러
+      {
+        var fMax = fitGrid.slice();
+        for (var aiM = 0; aiM < NA; aiM++) {
+          for (var tiM = 0; tiM < NT; tiM++) {
+            var mxM = 0;
+            for (var daM = -1; daM <= 1; daM++) for (var dtM = -1; dtM <= 1; dtM++) {
+              var aaM = (aiM + daM + NA) % NA, ttM = Math.min(NT - 1, Math.max(0, tiM + dtM));
+              var vM = fitGrid[aaM * NT + ttM];
+              if (vM > mxM) mxM = vM;
+            }
+            fMax[aiM * NT + tiM] = mxM;
+          }
+        }
+        fitGrid = fMax;
+      }
+      // 전체 셀 스무딩(메쉬 경계·스컬 경계 단차를 완만하게)
+      for (var sm2 = 0; sm2 < 4; sm2++) {
+        var f2 = fitGrid.slice();
+        for (var ai4 = 0; ai4 < NA; ai4++) {
+          for (var ti4 = 0; ti4 < NT; ti4++) {
+            var sum2 = 0, cnt2 = 0;
+            for (var da4 = -1; da4 <= 1; da4++) for (var dt4 = -1; dt4 <= 1; dt4++) {
+              var aa4 = (ai4 + da4 + NA) % NA, tt4 = Math.min(NT - 1, Math.max(0, ti4 + dt4));
+              sum2 += f2[aa4 * NT + tt4]; cnt2++;
+            }
+            fitGrid[ai4 * NT + ti4] = sum2 / cnt2;
+          }
+        }
+      }
       haveTable = true;
       // 점유 마스크 팽창(1칸) + 스무딩 → 반지름 표 부드럽게
       for (var p = 0; p < 2; p++) {
@@ -344,26 +415,25 @@
       var q = (dx / F.rx) * (dx / F.rx) + (dy / F.ry) * (dy / F.ry) + (dz / F.rz) * (dz / F.rz);
       return 1 / Math.sqrt(Math.max(1e-9, q));
     }
-    //  두피(머리) 반지름: 두상 메쉬가 있는 방향은 메쉬 표면과 스컬 타원체 중 큰 쪽(모발이 피부를 덮도록),
-    //  없는 방향(뒤통수)은 스컬 타원체. 발생 경계는 점유 가중치로 부드럽게 블렌드.
+    //  두피(머리) 반지름: 방향별 로우 메쉬를 따라가는 fitGrid(관자놀이·귀는 밀착, 뒤통수는 스컬 타원체).
     function hairBaseR(aDeg, thDeg) {
-      var d = dirOf(aDeg, thDeg);
-      var rs = skullR(d[0], d[1], d[2]);
-      if (!haveTable) return rs;
-      var w = Math.min(1, sampleGrid(occGrid, aDeg, thDeg));
-      if (w <= 0.001) return rs;
-      var rh = sampleGrid(headGrid, aDeg, thDeg);
-      if (rh <= 0) return rs;
-      return rs + (Math.max(rh, rs) - rs) * w;
+      if (!haveTable) {
+        var d0 = dirOf(aDeg, thDeg);
+        return skullR(d0[0], d0[1], d0[2]);
+      }
+      return sampleGrid(fitGrid, aDeg, thDeg);
     }
+    //  속캡은 모발 베이스보다 살짝 안쪽(두상 메쉬가 있는 곳은 4.8cm 더 안쪽으로 숨겨)
+    //   → 턱·볼·귀 옆에서 속캡이 삐져나와 하얗게 보이던 문제(IMG_3618 주변 블롭) 제거
+    //   + 목덜미(θ>100°)는 스컬 타원체가 아니라 목 쪽으로 부드럽게 좁혀 턱 옆으로 튀어나오지 않게.
     function skinR(aDeg, thDeg) {
-      var d = dirOf(aDeg, thDeg);
-      var rs = skullR(d[0], d[1], d[2]);
-      if (!haveTable) return rs - 0.004;
-      var w = Math.min(1, sampleGrid(occGrid, aDeg, thDeg));
-      var rh = sampleGrid(headGrid, aDeg, thDeg);
-      var rInner = rh > 0 ? Math.min(rh - 0.003, rs - 0.003) : rs - 0.004;
-      return (rs - 0.004) + (rInner - (rs - 0.004)) * w;
+      var base = hairBaseR(aDeg, thDeg) - 0.006;
+      if (!haveTable) return base;
+      var sol = Math.max(0, Math.min(1, sampleGrid(solidGrid, aDeg, thDeg)));
+      var r = base - 0.048 * sol;
+      var f = Math.max(0, Math.min(1, (thDeg - 100) / 38));
+      f = f * f * (3 - 2 * f);
+      return r * (1 - 0.50 * f);
     }
     //  모발 볼륨(두피 캡 외곽) — 헤어라인 근처는 얇게, 정수리·뒤통수로 갈수록 두껍게
     function hairShell(aDeg, thDeg) {
@@ -399,10 +469,17 @@
         }
       }
       var W = rows + 1;
+      //  θ=0(정수리 꼭대기)은 방위와 상관없이 한 점으로 모아 구멍·겹침(검은 틈)을 없앤다
+      if (thetaMin === 0) {
+        var px = 0, py = 0, pz = 0;
+        for (i = 0; i <= cols; i++) { px += pos[i * W * 3]; py += pos[i * W * 3 + 1]; pz += pos[i * W * 3 + 2]; }
+        px /= (cols + 1); py /= (cols + 1); pz /= (cols + 1);
+        for (i = 0; i <= cols; i++) { pos[i * W * 3] = px; pos[i * W * 3 + 1] = py; pos[i * W * 3 + 2] = pz; }
+      }
       for (i = 0; i < cols; i++) {
         for (j = 0; j < rows; j++) {
           var A = i * W + j, B = (i + 1) * W + j, Cc = i * W + j + 1, D = (i + 1) * W + j + 1;
-          idx.push(A, Cc, B, B, Cc, D);
+          idx.push(A, B, Cc, B, D, Cc);
         }
       }
       var g = new T.BufferGeometry();
@@ -414,13 +491,69 @@
     }
 
     // ============================================================================
-    //  ① 후두부 속캡 (피부색 — 뒤통수 빈틈 100% 메움 / 헤어 OFF 민머리 비교에도 사용)
+    //  ① 속캡 (스컬) — 뒤통수 빈틈 100% 메움 + 헤어 ON 이면 헤어라인 위를 모발 톤으로 블렌딩
+    //     · 헤어 OFF: 원래 피부톤 그대로(민머리 비교)
+    //     · 헤어 ON : 헤어라인 위쪽은 모발 베이스톤으로 물들여, 미세한 틈·경계에서도 살색이 튀지 않도록
     // ============================================================================
+    var skinBaseHex = (opts.skinColor !== undefined ? opts.skinColor : 0xE3C0A6);
     var skinMat = new T.MeshStandardMaterial({
-      color: (opts.skinColor !== undefined ? opts.skinColor : 0xE3C0A6),
+      color: 0xffffff, vertexColors: true,
       roughness: 0.86, metalness: 0.0, envMapIntensity: 0.18, side: T.DoubleSide
     });
-    var skinCap = new T.Mesh(patchGeo(ellSkin, 52, 308, 0, 138, 46, 20), skinMat);
+    var skinGeo = patchGeo(ellSkin, 52, 308, 0, 138, 46, 20);
+    //  속캡 모발 톤 경계: 관자놀이·옆머리는 헤어라인을 따르고, 귀 뒤~목덜미(a≈64~130)는
+    //  머리카락이 덮는 영역(θ→138)까지 모발 톤으로 블렌딩해 귀 뒤에서 살색·흰 블롭이 튀지 않게 한다.
+    var TINT_LINE = [
+      [0, 46], [12, 48], [24, 51], [34, 55], [42, 60], [48, 66], [54, 73],
+      [60, 80], [62, 88], [64, 96], [68, 108], [72, 118], [76, 126],
+      [82, 132], [88, 137], [94, 140], [114, 140], [132, 140], [144, 140],
+      [160, 140], [180, 140]
+    ];
+    function tintLineTheta(aAbs) {
+      aAbs = Math.min(180, Math.max(0, aAbs));
+      for (var ti = 0; ti < TINT_LINE.length - 1; ti++) {
+        var ta = TINT_LINE[ti], tb = TINT_LINE[ti + 1];
+        if (aAbs <= tb[0]) {
+          var tf = (aAbs - ta[0]) / (tb[0] - ta[0]);
+          tf = tf * tf * (3 - 2 * tf);
+          return ta[1] + (tb[1] - ta[1]) * tf;
+        }
+      }
+      return TINT_LINE[TINT_LINE.length - 1][1];
+    }
+    //  정점별 모발 블렌드 마스크(TINT_LINE 위 = 1 → +9° 부터 0)
+    var skinHairMask = new Float32Array(skinGeo.attributes.position.count);
+    (function () {
+      var sp = skinGeo.attributes.position;
+      for (var si = 0; si < sp.count; si++) {
+        var dx = sp.getX(si) - C[0], dy = sp.getY(si) - C[1], dz = sp.getZ(si) - C[2];
+        var rr = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+        var aAbs = Math.abs(Math.atan2(dx, -dz) / DEG);
+        var th = Math.acos(Math.max(-1, Math.min(1, dy / rr))) / DEG;
+        var hl = tintLineTheta(Math.abs(Math.atan2(dx, -dz) / DEG));
+        var mm = Math.max(0, Math.min(1, (hl + 5 - th) / 14));
+        mm = mm * mm * (3 - 2 * mm);
+        skinHairMask[si] = mm;
+      }
+      skinGeo.setAttribute('color', new T.Float32BufferAttribute(new Float32Array(sp.count * 3), 3));
+    })();
+    function paintSkinCap() {
+      var hairOn = state.style !== 'off';
+      var skinC = srgbColor(skinBaseHex);
+      var preset = COLOR_PRESETS[state.color] || COLOR_PRESETS.sapphire;
+      var hairC = srgbColor(preset.cap);
+      //  캡 재질(스트랜드 맵 회색 × 캡 색)과 비슷한 밝기가 되도록 0.34 배
+      var hr = hairC.r * 0.34, hg = hairC.g * 0.34, hb = hairC.b * 0.34;
+      var ca = skinGeo.attributes.color, arr = ca.array;
+      for (var i = 0; i < skinHairMask.length; i++) {
+        var m = hairOn ? skinHairMask[i] : 0;
+        arr[i * 3 + 0] = skinC.r + (hr - skinC.r) * m;
+        arr[i * 3 + 1] = skinC.g + (hg - skinC.g) * m;
+        arr[i * 3 + 2] = skinC.b + (hb - skinC.b) * m;
+      }
+      ca.needsUpdate = true;
+    }
+    var skinCap = new T.Mesh(skinGeo, skinMat);
     skinCap.name = 'occiput-skin-cap';
     skinCap.frustumCulled = false;
     skinCap.receiveShadow = true;
@@ -428,12 +561,15 @@
 
     // ============================================================================
     //  ② 머리카락 두피 캡 (헤어라인 알파 페이드 · 실제 두상 표면을 따라감)
+    //   · IMG_3619 보강: transparent+DoubleSide+depthWrite:false 조합이면 캡 안쪽 면이 겹쳐
+    //     정수리에 검은 반원 띠가 생겼다 → winding을 바깥면으로 바로잡고 FrontSide 로(안쪽 면 컬링).
+    //   · depthWrite 는 false 유지: true 면 캡에 물린 스트랜드 가장자리가 잘려 톱니 모양으로 보임.
     // ============================================================================
     var capTex = makeCapTexture(4242, maxAniso);
     var capMat = new T.MeshPhysicalMaterial({
       map: capTex, color: srgbColor(COLOR_PRESETS.sapphire.cap),
-      roughness: 0.74, metalness: 0.0, specularIntensity: 0.32, transparent: true, depthWrite: false,
-      side: T.DoubleSide, envMapIntensity: 0.06
+      roughness: 0.74, metalness: 0.0, specularIntensity: 0.30, transparent: true, depthWrite: false,
+      side: T.FrontSide, envMapIntensity: 0.06
     });
     var hairCap = new T.Mesh(
       patchGeo(function (a, th) { return ell(a, th, 0); }, -180, 180, 0,
@@ -727,6 +863,60 @@
         ctrl[0][2] += 0.004;
         S.push(makeRibbon(ctrl, wCrown, i + 1, { normal: 'radial', renderOrder: 3, amp: 0.008, segs: 12 }));
       });
+      // 크라운 오버랩 커버 (IMG_3619) — 가르마 상단~정수리 틈이 보이지 않도록 겹침 스트립 3장
+      //   ※ lift 를 낮게(0.004~0.010) 유지해야 낮은 시점에서 머리 위로 떠 리본(검은 띄)을 만들지 않는다.
+      [-1, 1].forEach(function (sd) {
+        var OV = [
+          [7,  54,  56, 0.118],
+          [8,  92,  84, 0.120],
+          [10, 132, 112, 0.118]
+        ];
+        OV.forEach(function (sp, i) {
+          var pts = [];
+          var N = 5;
+          for (var k = 0; k <= N; k++) {
+            var t = k / N;
+            var a = sd * sp[1] * Math.pow(t, 0.85);
+            var th = sp[0] + (sp[2] - sp[0]) * Math.pow(t, 1.06);
+            var lift = 0.004 + 0.006 * Math.sin(Math.min(1, t * 1.18) * Math.PI);
+            pts.push(ell(a, th, lift));
+          }
+          S.push(makeRibbon(pts, function (v) { return sp[3] * wStrip(v); }, (i + 2) % mats.length, { normal: 'radial', renderOrder: 4, amp: 0.004, segs: 16 }));
+        });
+      });
+    })();
+
+    // ============================================================================
+    //  관자놀이 ~ 귀 앞/위 옆머리 커버 (IMG_3618 · 긴 웨이브·반묶음 공용)
+    //   헤어라인(관자놀이 → 귀 위)을 따라 빗어 넘긴 알파 스트랜드 레이어.
+    //   ※ 정면 얼굴(|a| < 42°)은 절대 덮지 않게 방위 42°~90° 구간에만 둔다.
+    // ============================================================================
+    (function buildTemple() {
+      var S = styleGroups.shared;
+      function sweep(sd, spec, widthBase, matIdx, rc) {
+        var pts = spec.map(function (q) { return ell(sd * q[0], q[1], q[2]); });
+        S.push(makeRibbon(pts, function (v) {
+          return (widthBase + widthBase * 0.30 * Math.sin(Math.min(1, v * 1.1) * Math.PI)) * (1 - 0.30 * Math.pow(v, 2.6));
+        }, matIdx, { normal: 'radial', renderOrder: rc, amp: 0.010, segs: 16 }));
+      }
+      [-1, 1].forEach(function (sd) {
+        var mi = sd > 0 ? 0 : 1;
+        // ① 큰 관자놀이 스윕: 정수리 가르마 옆 → 관자놀이 → 귀 앞/위
+        sweep(sd, [
+          [12, 26, 0.006], [28, 42, 0.008], [44, 58, 0.008],
+          [58, 72, 0.007], [68, 82, 0.006], [72, 90, 0.004]
+        ], 0.100, mi, 4);
+        // ② 뒤쪽 커버 스윕: 살짝 뒤(귀 위)까지 겹쳐 틈을 막는다
+        sweep(sd, [
+          [20, 32, 0.008], [36, 48, 0.010], [52, 64, 0.010],
+          [66, 78, 0.009], [78, 87, 0.008], [84, 91, 0.005]
+        ], 0.086, mi + 2, 4);
+        // ③ 이마 옆 → 관자놀이 앞가닥 (얇은 잔머리)
+        sweep(sd, [
+          [34, 50, 0.005], [44, 62, 0.007], [54, 74, 0.007],
+          [62, 84, 0.006], [66, 90, 0.004]
+        ], 0.052, (mi + 1) % mats.length, 5);
+      });
     })();
 
     var validRibbons = ribbons;
@@ -773,6 +963,8 @@
         r.mesh.visible = on;
       });
       hairCap.visible = state.style !== 'off';
+      //  속캡 색: 헤어 ON 이면 헤어라인 위를 모발 톤으로 블렌딩(정점 컬러), 헤어 OFF 면 원래 피부톤 그대로
+      paintSkinCap();
       if (tieMesh) tieMesh.visible = state.style === 'half';
       helmet.visible = !!state.helmet;
     }
@@ -782,7 +974,10 @@
       capMat.color.copy(srgbColor(c.cap));
       capMat.roughness = c.capRough;
       strandMats.forEach(function (m) { m.color.copy(srgbColor(c.hair)); m.roughness = c.strandRough; });
+      //  역광·그늘진 리본이 새까맑게 떨어지지 않도록 약한 자체발광(모발 색의 16%) — 특히 달빛 백금 정수리 그림자 완화
+      strandMats.forEach(function (m) { m.emissive.copy(srgbColor(c.hair)).multiplyScalar(0.16); });
       strandMats.forEach(function (m) { m.needsUpdate = true; });
+      paintSkinCap();
     }
 
     function resetRibbons() {
@@ -833,7 +1028,7 @@
   }
 
   global.HairDarkEngine = {
-    version: '1.1.0',
+    version: '1.2.0',
     create: create,
     STYLES: STYLES,
     STYLE_LABELS: STYLE_LABELS,
