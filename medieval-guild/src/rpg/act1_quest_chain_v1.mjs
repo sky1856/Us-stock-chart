@@ -3,6 +3,10 @@
 // 체인: 오두막 상자 열기 → 직업별 유품 수령 → 마을 진출 → 소탕 0/5
 //       → 대장간 연마 준비(prepareForgePolish) → 완료
 //
+// v1.3.0 (닷 8063350493 항목1, state version 3): 상태/영수증에 ownerId+slotId
+//   결합(타 소유자/슬롯 재사용 차단), 요구표는 #739 단일 export 를 실제
+//   import 해 파생(복사표 제거, 이 PR은 #739 브랜치 스택), 레벨 상한 50,
+//   forgeUpgradeReady 는 보유 유품/소유자/슬롯 일치까지 확인.
 // #741 보완 계약 (v1.2.0, state version 2):
 // - prepareForgePolish ≠ forgeUpgradeReady:
 //   prepareForgePolish는 퀘스트 단계 "연마 준비" 완료일 뿐이다. 레벨/재료를
@@ -41,6 +45,9 @@
 //   거부한다(없는 영수증을 지어내지 않는다).
 // - 본편 배선·실기기 검증은 이 모듈 범위 밖(module-qa-only).
 
+import { MAX_LEVEL, RELIC_STAGES } from '../../modules/act1_economy_balance_v1.mjs';
+export { MAX_LEVEL };
+
 function deepFreeze(value) {
   if (value !== null && typeof value === 'object') {
     for (const key of Object.keys(value)) deepFreeze(value[key]);
@@ -51,24 +58,26 @@ function deepFreeze(value) {
 
 export const BLOCK_META = deepFreeze({
   id: 'act1_quest_chain_v1',
-  version: '1.2.0',
+  version: '1.3.0',
   name: '1막 오프닝 퀘스트 체인',
   deterministic: true,
   eventKey: 'alnum_start_[A-Za-z0-9_:-]_max80',
   forgeUpgradeRequirement: {
-    targetStage: 2, requiredLevel: 12, gold: 150,
-    materials: { iron: 8, leather: 4 },
+    targetStage: RELIC_STAGES[1].stage, requiredLevel: RELIC_STAGES[1].requiredLevel,
+    gold: RELIC_STAGES[1].gold, materials: { ...RELIC_STAGES[1].materials },
   },
+  maxLevel: MAX_LEVEL,
+  binding: 'ownerId+slotId_on_state_and_receipt',
   verification: { module: 'module-qa-only', integration: 'not-verified', device: 'not-verified' },
 });
 
 export const SWEEP_TARGET = 5;
-// #739 단일 5단계표 RELIC_STAGES stage2 참조 고정값 (임의 주입 금지).
+// #739 단일 export 실제 공유: 복사표 없이 RELIC_STAGES stage2 에서 파생.
 export const FORGE_UPGRADE_REQUIREMENT = deepFreeze({
-  targetStage: 2,
-  requiredLevel: 12,
-  gold: 150,
-  materials: { iron: 8, leather: 4 },
+  targetStage: RELIC_STAGES[1].stage,
+  requiredLevel: RELIC_STAGES[1].requiredLevel,
+  gold: RELIC_STAGES[1].gold,
+  materials: { ...RELIC_STAGES[1].materials },
   source: 'act1_economy_balance_v1 RELIC_STAGES[stage=2]',
 });
 export const FORGE_UPGRADE_MIN_LEVEL = FORGE_UPGRADE_REQUIREMENT.requiredLevel;
@@ -93,11 +102,12 @@ export function isValidEventKey(value) {
 }
 const JOB_ID_PATTERN = /^[a-z][a-z0-9_]{1,31}$/;
 const MATERIAL_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const STATE_KEYS = [
-  'version', 'jobId', 'stage', 'heirloomObtained', 'heirloomReceipt',
+  'version', 'ownerId', 'slotId', 'jobId', 'stage', 'heirloomObtained', 'heirloomReceipt',
   'villageEntered', 'sweepCount', 'forgePolishPrepared', 'processedEventIds',
 ];
-const RECEIPT_KEYS = ['receiptId', 'itemId', 'jobId', 'eventId'];
+const RECEIPT_KEYS = ['receiptId', 'itemId', 'jobId', 'eventId', 'ownerId', 'slotId'];
 const MAX_PROCESSED_EVENT_IDS = 1 + 1 + SWEEP_TARGET + 1; // 상자+마을+소탕+연마준비
 
 export function isValidJobId(jobId) {
@@ -211,7 +221,8 @@ function deriveStage(s) {
 }
 
 function validateSnapshot(s) {
-  if (s === null || s.version !== 2 || !isValidJobId(s.jobId)) return false;
+  if (s === null || s.version !== 3 || !isValidJobId(s.jobId)) return false;
+  if (!ID_PATTERN.test(s.ownerId ?? '') || !ID_PATTERN.test(s.slotId ?? '')) return false;
   const ids = s.processedEventIds;
   if (!Array.isArray(ids) || ids.length > MAX_PROCESSED_EVENT_IDS) return false;
   if (!ids.every((id) => isValidEventKey(id))) return false;
@@ -226,7 +237,7 @@ function validateSnapshot(s) {
   if (!s.heirloomObtained) return s.heirloomReceipt === null;
   const r = s.heirloomReceipt;
   if (!isPlainObject(r) || !exactKeys(r, RECEIPT_KEYS)) return false;
-  return r.jobId === s.jobId
+  return r.ownerId === s.ownerId && r.slotId === s.slotId && r.jobId === s.jobId
     && r.itemId === heirloomItemIdForJob(s.jobId)
     && isValidEventKey(r.eventId)
     && r.receiptId === receiptIdForEvent(r.eventId)
@@ -234,7 +245,7 @@ function validateSnapshot(s) {
 }
 
 function buildState(fields) {
-  const s = { version: 2, ...fields };
+  const s = { version: 3, ...fields };
   s.stage = deriveStage(s);
   // 키 순서를 STATE_KEYS로 고정해 직렬화를 결정적으로 만든다.
   // 중첩 배열/영수증도 복사해 입력과 참조를 공유하지 않는다.
@@ -247,11 +258,13 @@ function buildState(fields) {
   return deepFreeze(ordered);
 }
 
-export function createAct1QuestChainState(jobId) {
+export function createAct1QuestChainState(jobId, ownerId, slotId) {
   try {
     if (!isValidJobId(jobId)) return null;
+    if (typeof ownerId !== 'string' || !ID_PATTERN.test(ownerId)) return null;
+    if (typeof slotId !== 'string' || !ID_PATTERN.test(slotId)) return null;
     return buildState({
-      jobId, heirloomObtained: false, heirloomReceipt: null,
+      ownerId, slotId, jobId, heirloomObtained: false, heirloomReceipt: null,
       villageEntered: false, sweepCount: 0,
       forgePolishPrepared: false, processedEventIds: [],
     });
@@ -326,6 +339,8 @@ export function applyAct1QuestEvent(state, event) {
           itemId: heirloomItemIdForJob(snap.jobId),
           jobId: snap.jobId,
           eventId: ev.eventId,
+          ownerId: snap.ownerId,
+          slotId: snap.slotId,
         };
         const next = buildState({
           ...snap, heirloomObtained: true, heirloomReceipt: receipt, processedEventIds,
@@ -394,15 +409,20 @@ export function forgeUpgradeReady(state, context) {
   try {
     const snap = snapshotState(state);
     if (!validateSnapshot(snap)) return closed('invalid_state');
-    const ctx = snapshotDescriptorObject(context, ['level', 'gold', 'ownedMaterials']);
+    const ctx = snapshotDescriptorObject(context, ['ownerId', 'slotId', 'heirloomItemId', 'level', 'gold', 'ownedMaterials']);
     if (ctx === null) return closed('invalid_context');
     const owned = snapshotMaterials(ctx.ownedMaterials);
-    if (!Number.isInteger(ctx.level) || ctx.level < 0 || ctx.level > 999
+    if (!Number.isInteger(ctx.level) || ctx.level < 1 || ctx.level > MAX_LEVEL
       || !Number.isInteger(ctx.gold) || ctx.gold < 0 || ctx.gold > 1000000000
       || owned === null) {
       return closed('invalid_context');
     }
     const reasons = [];
+    if (ctx.ownerId !== snap.ownerId) reasons.push('owner_mismatch');
+    if (ctx.slotId !== snap.slotId) reasons.push('slot_mismatch');
+    // 보유 유품 확인: 수령영수증과 같은 아이템을 실제로 보유해야 한다.
+    if (!snap.heirloomObtained || snap.heirloomReceipt === null
+      || ctx.heirloomItemId !== snap.heirloomReceipt.itemId) reasons.push('heirloom_not_owned');
     if (!snap.forgePolishPrepared) reasons.push('forge_polish_not_prepared');
     if (ctx.level < FORGE_UPGRADE_REQUIREMENT.requiredLevel) reasons.push('level_below_minimum');
     const missingGold = Math.max(0, FORGE_UPGRADE_REQUIREMENT.gold - ctx.gold);
