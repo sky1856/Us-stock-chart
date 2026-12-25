@@ -1,7 +1,7 @@
-// 다크뮤즈 영상엔진 v4.3.3 — 순수 로직 컷신 계획 모듈 (렌더/업로드/본편 배선 없음)
-// v4.3.3: 렌더 프롬프트/자막트랙/오디오믹스/재생FSM/전달영수증 검증/모바일예산 (실사용 계획 레이어)
+// 다크뮤즈 영상엔진 v4.3.4 — 순수 로직 컷신 계획 모듈 (렌더/업로드/본편 배선 없음)
+// v4.3.4: 인코딩 래더/호스트 엘리먼트 계약/1회 재생 큐 (실사용 계획 레이어)
 export const MODULE_ID='dark_muse_video_engine_v1';
-export const MODULE_VERSION='4.3.3';
+export const MODULE_VERSION='4.3.4';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 
 // 중세 환경 계약: 배경 집은 현대풍 금지. 렌더 프롬프트/프레임 검수 공통 기준.
@@ -235,4 +235,53 @@ export function estimateMobileBudget(input){
     effectiveDurationSec:plan.effectiveDurationSec,maxBitrateMbps:mbps,estimatedSizeMB:estMB,
     preload:'metadata',autoplay:'muted-only-or-user-gesture',verified:false,applied:false,
     note:'estimate only: actual encode size and device playback unverified'});
+}
+
+// ---- v4.3.4 실사용 확장 ----
+// 인코딩 래더: 모바일 우선 3단. 추정 크기만, 실제 인코딩은 호스트/초코.
+export function planEncodeLadder(input){
+  const s=snapshotKeys(input,new Set(['templateId']),['templateId']); if(!s) return fail('invalid-input');
+  const plan=planCutscene({templateId:s.templateId}); if(!plan.ok) return plan;
+  const tiers=[['mobile',1280,2.5],['standard',1680,4],['master',2560,8]].map(([name,width,mbps])=>Object.freeze({
+    name,width,height:Math.round(width*9/21/2)*2,aspect:plan.aspect,maxBitrateMbps:mbps,
+    estimatedSizeMB:Math.round(plan.effectiveDurationSec*mbps/8*10)/10,
+    fileName:'muse-'+plan.templateId.replaceAll('_','-')+'-'+name+'-21x9.mp4'}));
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,tiers:Object.freeze(tiers),
+    defaultTier:'mobile',codec:'h264',audio:'aac',verified:false,applied:false,
+    note:'encode plan only: actual files and device playback unverified'});
+}
+// 호스트 <video> 계약: 속성/이벤트/자막 스타일만. DOM 생성·저장은 호스트.
+export function planHostElement(input){
+  const s=snapshotKeys(input,new Set(['templateId','reducedMotion']),['templateId']); if(!s) return fail('invalid-input');
+  const plan=planCutscene({templateId:s.templateId}); if(!plan.ok) return plan;
+  const rm=Object.hasOwn(s,'reducedMotion')?s.reducedMotion:false;
+  if(typeof rm!=='boolean') return fail('invalid-reduced-motion');
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,hostHook:plan.hostHook,
+    attributes:Object.freeze({playsInline:true,preload:'metadata',controls:false,
+      autoplay:false,muted:false,aspectRatio:'21 / 9'}),
+    subtitleStyle:Object.freeze({fontFamily:SUBTITLE_FONT.fontFamily,fontWeight:600,
+      letterSpacingEm:SUBTITLE_FONT.letterSpacingEm,color:SUBTITLE_FONT.color,textShadow:SUBTITLE_FONT.textShadow}),
+    events:Object.freeze(['canplay','playing','pause','ended','error']),
+    skip:Object.freeze({allowed:true,holdToSkipMs:600,marksSeenOnSkip:true}),
+    reducedMotion:Object.freeze({enabled:rm,action:rm?'show-poster-and-subtitle-text':'play-video'}),
+    verified:false,applied:false,note:'host contract only: no DOM, save or wiring performed'});
+}
+// 1회 재생 큐: 본 적 있는 컷신은 재큐잉 금지 (seen 목록은 호스트 저장값 스냅샷)
+export function planCutsceneQueue(input){
+  const s=snapshotKeys(input,new Set(['seenTemplateIds']),['seenTemplateIds']); if(!s) return fail('invalid-input');
+  const seen=s.seenTemplateIds;
+  try{
+    if(!Array.isArray(seen)||seen.length>16) return fail('invalid-seen');
+    const d=Object.getOwnPropertyDescriptors(seen);
+    for(let i=0;i<seen.length;i++){ const desc=d[String(i)];
+      if(!desc||!('value' in desc)||typeof desc.value!=='string'||!Object.hasOwn(TEMPLATES,desc.value)) return fail('invalid-seen'); }
+    if(Reflect.ownKeys(d).length!==seen.length+1) return fail('invalid-seen');
+  }catch{ return fail('invalid-seen'); }
+  const seenSet=new Set(seen);
+  if(seenSet.size!==seen.length) return fail('duplicate-seen');
+  const queue=listTemplates().filter(id=>!seenSet.has(id)).map(id=>Object.freeze({
+    templateId:id,hostHook:TEMPLATES[id].hostHook,effectiveDurationSec:timelineCheck(TEMPLATES[id]).effectiveDurationSec}));
+  return Object.freeze({ok:true,version:MODULE_VERSION,queue:Object.freeze(queue),
+    seenCount:seen.length,verified:false,applied:false,
+    note:'queue plan only: host persists seen flags atomically with rewards'});
 }

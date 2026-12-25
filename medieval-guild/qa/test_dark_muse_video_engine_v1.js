@@ -1,8 +1,8 @@
 import assert from 'node:assert';
-import {planCutscene,planDelivery,buildRenderPrompt,planSubtitleTrack,planAudioMix,planPlayback,validateDeliveryReceipt,estimateMobileBudget,listTemplates,MODULE_VERSION,SUBTITLE_FONT,VIDEO_TEMPLATES,MEDIEVAL_ENVIRONMENT,RENDER_QA} from '../modules/dark_muse_video_engine_v1.js';
+import {planCutscene,planDelivery,buildRenderPrompt,planSubtitleTrack,planAudioMix,planPlayback,validateDeliveryReceipt,estimateMobileBudget,planEncodeLadder,planHostElement,planCutsceneQueue,listTemplates,MODULE_VERSION,SUBTITLE_FONT,VIDEO_TEMPLATES,MEDIEVAL_ENVIRONMENT,RENDER_QA} from '../modules/dark_muse_video_engine_v1.js';
 let n=0; const t=(c,m)=>{assert(c,m);n++;};
 const bad=(input,m)=>t(planCutscene(input).ok===false,m);
-t(MODULE_VERSION==='4.3.3','version');
+t(MODULE_VERSION==='4.3.4','version');
 t(listTemplates().length===3,'templates');
 const f=planCutscene({templateId:'father_flashback'});
 t(f.ok&&f.aspect==='21:9'&&f.fx.darkAura===true&&f.sfx.includes('door creak'),'father');
@@ -115,4 +115,26 @@ const mb=estimateMobileBudget({templateId:'goddess_descent'});
 t(mb.ok&&mb.estimatedSizeMB===5&&mb.preload==='metadata','mobile budget');
 t(estimateMobileBudget({templateId:'goddess_descent',maxBitrateMbps:99}).ok===false,'bitrate cap');
 t(estimateMobileBudget({templateId:'goddess_descent',maxBitrateMbps:Infinity}).ok===false,'bitrate inf');
+
+// v4.3.4
+const el=planEncodeLadder({templateId:'goddess_descent'});
+t(el.ok&&el.tiers.length===3&&el.defaultTier==='mobile','encode ladder');
+t(el.tiers.every(x=>x.height%2===0&&x.width%2===0),'even dimensions');
+t(el.tiers[0].estimatedSizeMB===5&&el.tiers[1].height===720,'ladder sizes');
+t(planEncodeLadder({templateId:'constructor'}).ok===false,'ladder proto fail');
+const he=planHostElement({templateId:'goddess_descent'});
+t(he.ok&&he.attributes.playsInline===true&&he.attributes.autoplay===false,'host element');
+t(he.subtitleStyle.fontFamily.includes('Noto Serif KR')&&he.skip.allowed,'host subtitle/skip');
+t(planHostElement({templateId:'goddess_descent',reducedMotion:true}).reducedMotion.action.includes('poster'),'reduced motion');
+t(planHostElement({templateId:'goddess_descent',reducedMotion:'yes'}).ok===false,'reduced motion type');
+const q=planCutsceneQueue({seenTemplateIds:['father_flashback']});
+t(q.ok&&q.queue.length===2&&q.queue[0].templateId==='goddess_descent','queue once');
+t(planCutsceneQueue({seenTemplateIds:[]}).queue.length===3,'queue empty seen');
+t(planCutsceneQueue({seenTemplateIds:['nope']}).ok===false,'queue unknown seen');
+t(planCutsceneQueue({seenTemplateIds:['father_flashback','father_flashback']}).ok===false,'queue dup seen');
+const sparse=[]; sparse.length=1;
+t(planCutsceneQueue({seenTemplateIds:sparse}).ok===false,'queue sparse seen');
+const getterSeen=[]; Object.defineProperty(getterSeen,'0',{get(){throw new Error('x');},enumerable:true,configurable:true}); getterSeen.length=1;
+t(planCutsceneQueue({seenTemplateIds:getterSeen}).ok===false,'queue getter seen');
+t(planCutsceneQueue({seenTemplateIds:'father_flashback'}).ok===false,'queue seen type');
 console.log(`PASS ${n}/${n}`);
