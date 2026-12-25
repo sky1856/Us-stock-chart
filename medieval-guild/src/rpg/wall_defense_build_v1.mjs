@@ -54,6 +54,26 @@ const BUILDING_BY_ID = new Map(BUILDING_TABLE.map((b) => [b.id, b]));
 // 성벽 방어 슬롯 격자: x 0..7, y 0..2 (인덱스 = y*width + x)
 export const WALL_GRID = deepFreeze({ width: 8, height: 3, slotCount: 24 });
 
+// 방어 슬롯 해금(DOT 반례): built=0 초기에는 어떤 방어 슬롯도 설치할 수 없다.
+// 행(y)별로 선행 건물 완성 시 해금된다 — y0 오두막 완성, y1 목책 주둔지 완성,
+// y2 석조 요새 완성. 설치 선택/확정/복원(상태 검증) 모두 같은 규칙을 적용한다.
+export const DEFENSE_SLOT_UNLOCK = deepFreeze([
+  { y: 0, requiredStageId: 'cabin' },
+  { y: 1, requiredStageId: 'palisade' },
+  { y: 2, requiredStageId: 'stone_fortress' },
+]);
+export function defenseSlotUnlock(y) {
+  if (!isInt(y) || y < 0 || y >= WALL_GRID.height) return null;
+  const row = DEFENSE_SLOT_UNLOCK[y];
+  return deepFreeze({ y: row.y, requiredStageId: row.requiredStageId });
+}
+function isDefenseSlotUnlocked(built, y) {
+  const row = DEFENSE_SLOT_UNLOCK[y];
+  if (!row) return false;
+  const required = BUILDING_BY_ID.get(row.requiredStageId);
+  return built[row.requiredStageId] >= required.totalBlocks;
+}
+
 // 방어시설 표: 레벨별 비용(1레벨=설치, 2·3레벨=업그레이드)·사거리·쿨다운(틱)·피해.
 // 레벨이 오르면 사거리·피해 증가, 쿨다운 감소(최소 1틱).
 export const DEFENSE_TABLE = deepFreeze([
@@ -214,7 +234,8 @@ function isValidPending(p, built, defenses) {
   const existing = defenses.find((d) => d.x === p.x && d.y === p.y) || null;
   if (p.kind === 'defense_install') {
     const stats = getDefenseStats(p.defenseType, 1);
-    return !!stats && !existing && eq(p.cost, stats.cost) && eq(p.refund, zero);
+    return !!stats && !existing && isDefenseSlotUnlocked(built, p.y)
+      && eq(p.cost, stats.cost) && eq(p.refund, zero);
   }
   if (!existing || existing.type !== p.defenseType) return false;
   if (p.kind === 'defense_upgrade') {
@@ -252,6 +273,7 @@ function isValidState(s) {
       const stats = getDefenseStats(d.type, d.level);
       if (!stats) return false;
       if (!isNonNegInt(d.cooldownRemaining) || d.cooldownRemaining > stats.cooldown) return false;
+      if (!isDefenseSlotUnlocked(s.built, d.y)) return false; // 잠긴 슬롯의 시설 = 손상 상태
       if (!isResourceBag(d.invested)) return false;
       const inv = investedOf(d.type, d.level);
       if (!RESOURCE_KEYS.every((k) => d.invested[k] === inv[k])) return false;
@@ -387,6 +409,12 @@ export function selectDefenseInstall(state, input) {
   if (!stats) return fail(state, 'unknown-defense-type');
   const coord = resolveCoord(input);
   if (!coord) return fail(state, 'invalid-coord');
+  if (!isDefenseSlotUnlocked(state.built, coord.y)) {
+    return fail(state, 'defense-slot-locked', {
+      x: coord.x, y: coord.y,
+      requiredStageId: DEFENSE_SLOT_UNLOCK[coord.y].requiredStageId,
+    });
+  }
   if (defenseAt(state, coord.x, coord.y)) return fail(state, 'slot-occupied');
   return withPending(state, {
     kind: 'defense_install', stageId: null, defenseType: input.type,
@@ -436,10 +464,17 @@ export function confirmPending(state) {
   if (!canAfford(state.resources, p.cost)) {
     return fail(state, 'insufficient-resources', { missing: missingOf(state.resources, p.cost) });
   }
-  const next = cloneState(state);
+  // 자원 결과 전부 safe integer인지 먼저 확인(DOT 반례: MAX_SAFE_INTEGER + 철거 환급).
+  // 하나라도 overflow면 어떤 자원/시설도 바꾸지 않고 입력 state 그대로 거부한다.
+  const nextResources = {};
   for (const k of RESOURCE_KEYS) {
-    next.resources[k] = next.resources[k] - p.cost[k] + p.refund[k];
+    nextResources[k] = state.resources[k] - p.cost[k] + p.refund[k];
+    if (!Number.isSafeInteger(nextResources[k]) || nextResources[k] < 0) {
+      return fail(state, 'resource-overflow', { resource: k });
+    }
   }
+  const next = cloneState(state);
+  next.resources = nextResources;
   if (p.kind === 'build') {
     next.built[p.stageId] += 1;
   } else if (p.kind === 'defense_install') {

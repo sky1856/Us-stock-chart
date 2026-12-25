@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import {
   MODULE_ID, VERSION, BLOCK_META, RESOURCE_KEYS, BUILDING_TABLE, STAGE_ORDER,
-  WALL_GRID, DEFENSE_TABLE, REFUND_POLICY,
+  WALL_GRID, DEFENSE_TABLE, REFUND_POLICY, DEFENSE_SLOT_UNLOCK, defenseSlotUnlock,
   isValidCoord, coordToIndex, indexToCoord, getDefenseStats,
   createState, addResources,
   selectBuild, selectDefenseInstall, selectDefenseUpgrade, selectDefenseRemove,
@@ -22,6 +22,14 @@ const tap2 = (sel) => { // 엄지 2탭: 선택 → 확정
 const buildBlocks = (state, stageId, count) => {
   let s = state;
   for (let i = 0; i < count; i++) s = tap2(selectBuild(s, { stageId }));
+  return s;
+};
+// 방어 슬롯 전 행 해금 상태: 오두막+목책+석조요새 완성 (DOT 해금 규칙)
+const unlockedRich = () => {
+  let s = rich();
+  for (const id of ['cabin', 'palisade', 'stone_fortress']) {
+    s = buildBlocks(s, id, BUILDING_TABLE.find((b) => b.id === id).totalBlocks);
+  }
   return s;
 };
 
@@ -203,7 +211,7 @@ for (let i = 0; i < 24; i++) {
 
 // --- 방어시설 설치/점유/좌표 ---
 {
-  let s = rich();
+  let s = unlockedRich();
   const sel = selectDefenseInstall(s, { type: 'catapult', x: 3, y: 1 });
   check('install select', sel.ok && sel.state.pending.kind === 'defense_install'
     && eq(sel.info.pending.cost, getDefenseStats('catapult', 1).cost));
@@ -228,8 +236,8 @@ for (let i = 0; i < 24; i++) {
   }
   check('unknown defense type', selectDefenseInstall(s, { type: 'cannon', x: 0, y: 0 })
     .reason === 'unknown-defense-type');
-  // 자원부족 설치 확정 거부
-  const poor = createState({ resources: { wood: 1 } }).state;
+  // 자원부족 설치 확정 거부 (오두막 완성으로 y0 해금 후 wood 1만 남김)
+  const poor = buildBlocks(createState({ resources: { wood: 21 } }).state, 'cabin', 10);
   const denied = confirmPending(selectDefenseInstall(poor, { type: 'archer_tower', x: 0, y: 0 }).state);
   check('install insufficient', !denied.ok && denied.reason === 'insufficient-resources'
     && denied.state.defenses.length === 0 && denied.state.pending !== null);
@@ -241,7 +249,7 @@ for (let i = 0; i < 24; i++) {
 
 // --- 업그레이드/최대레벨/스탯 성장 ---
 {
-  let s = tap2(selectDefenseInstall(rich(), { type: 'archer_tower', x: 2, y: 2 }));
+  let s = tap2(selectDefenseInstall(unlockedRich(), { type: 'archer_tower', x: 2, y: 2 }));
   check('upgrade empty slot', selectDefenseUpgrade(s, { x: 0, y: 0 }).reason === 'slot-empty');
   check('upgrade bad coord', selectDefenseUpgrade(s, { x: 9, y: 0 }).reason === 'invalid-coord');
   const up1 = selectDefenseUpgrade(s, { x: 2, y: 2 });
@@ -261,7 +269,7 @@ for (let i = 0; i < 24; i++) {
 
 // --- 발사/사거리/쿨다운 ---
 {
-  let s = tap2(selectDefenseInstall(rich(), { type: 'catapult', x: 0, y: 0 }));
+  let s = tap2(selectDefenseInstall(unlockedRich(), { type: 'catapult', x: 0, y: 0 }));
   check('fire empty', fireDefense(s, { x: 1, y: 1, targetX: 5, targetY: 0 }).reason === 'slot-empty');
   check('fire bad coord', fireDefense(s, { x: 8, y: 0, targetX: 5, targetY: 0 }).reason === 'invalid-coord');
   check('fire bad target', fireDefense(s, { x: 0, y: 0, targetX: 1.5, targetY: 0 }).reason === 'invalid-target'
@@ -287,12 +295,12 @@ for (let i = 0; i < 24; i++) {
     && fireDefense(t, { x: 0, y: 0, targetX: 3, targetY: 0 }).ok); // 최소사거리 경계
   check('ticks clamp at 0', advanceTicks(t, 100).state.defenses[0].cooldownRemaining === 0);
   // 끓는기름: 근거리 전용
-  let oil = tap2(selectDefenseInstall(rich(), { type: 'boiling_oil', x: 4, y: 1 }));
+  let oil = tap2(selectDefenseInstall(unlockedRich(), { type: 'boiling_oil', x: 4, y: 1 }));
   check('oil point blank ok', fireDefense(oil, { x: 4, y: 1, targetX: 4, targetY: 1 }).ok);
   check('oil far rejected', fireDefense(oil, { x: 4, y: 1, targetX: 7, targetY: 1 })
     .reason === 'target-out-of-range');
   // 업그레이드 시 쿨다운 잔여 클램프 (투석기 cd5 → L3 cd3)
-  let c = tap2(selectDefenseInstall(rich(), { type: 'catapult', x: 0, y: 0 }));
+  let c = tap2(selectDefenseInstall(unlockedRich(), { type: 'catapult', x: 0, y: 0 }));
   c = fireDefense(c, { x: 0, y: 0, targetX: 6, targetY: 0 }).state; // 잔여 5
   c = tap2(selectDefenseUpgrade(c, { x: 0, y: 0 })); // L2 cd4
   check('upgrade clamps cooldown', c.defenses[0].cooldownRemaining === 4);
@@ -300,7 +308,7 @@ for (let i = 0; i < 24; i++) {
 
 // --- 철거/환급 정책 ---
 {
-  let s = tap2(selectDefenseInstall(rich(), { type: 'ballista', x: 1, y: 0 }));
+  let s = tap2(selectDefenseInstall(unlockedRich(), { type: 'ballista', x: 1, y: 0 }));
   s = tap2(selectDefenseUpgrade(s, { x: 1, y: 0 })); // 누적 wood18 iron10 gold1
   check('remove empty', selectDefenseRemove(s, { x: 0, y: 0 }).reason === 'slot-empty');
   const sel = selectDefenseRemove(s, { x: 1, y: 0 });
@@ -315,7 +323,7 @@ for (let i = 0; i < 24; i++) {
   check('slot reusable after remove',
     tap2(selectDefenseInstall(after, { type: 'catapult', x: 1, y: 0 })).defenses.length === 1);
   // 쿨다운 중 철거 불가
-  let c = tap2(selectDefenseInstall(rich(), { type: 'archer_tower', x: 0, y: 0 }));
+  let c = tap2(selectDefenseInstall(unlockedRich(), { type: 'archer_tower', x: 0, y: 0 }));
   c = fireDefense(c, { x: 0, y: 0, targetX: 5, targetY: 0 }).state;
   const blocked = selectDefenseRemove(c, { x: 0, y: 0 });
   check('demolish while cooling blocked', !blocked.ok && blocked.reason === 'cooldown-active'
@@ -332,9 +340,9 @@ for (let i = 0; i < 24; i++) {
 {
   let s = buildBlocks(rich(), 'cabin', 10);
   s = buildBlocks(s, 'palisade', 7); // 부분 건설
-  s = tap2(selectDefenseInstall(s, { type: 'catapult', x: 3, y: 1 }));
-  s = tap2(selectDefenseUpgrade(s, { x: 3, y: 1 }));
-  s = fireDefense(s, { x: 3, y: 1, targetX: 9, targetY: 1 }).state; // 쿨다운 잔여 포함
+  s = tap2(selectDefenseInstall(s, { type: 'catapult', x: 3, y: 0 }));
+  s = tap2(selectDefenseUpgrade(s, { x: 3, y: 0 }));
+  s = fireDefense(s, { x: 3, y: 0, targetX: 9, targetY: 0 }).state; // 쿨다운 잔여 포함
   s = selectBuild(s, { stageId: 'palisade' }).state; // pending 포함 부분상태
   const snap = snapshotState(s);
   check('snapshot ok frozen', snap.ok && Object.isFrozen(snap.snapshot)
@@ -379,7 +387,7 @@ for (let i = 0; i < 24; i++) {
   Object.defineProperty(evil, 'resources', { get() { throw Error('getter'); } });
   check('getter snapshot rejected', !restoreState(evil).ok);
   // 정렬되지 않은 방어 배열 거부
-  let two = tap2(selectDefenseInstall(rich(), { type: 'catapult', x: 5, y: 2 }));
+  let two = tap2(selectDefenseInstall(unlockedRich(), { type: 'catapult', x: 5, y: 2 }));
   two = tap2(selectDefenseInstall(two, { type: 'ballista', x: 0, y: 0 }));
   check('defenses kept sorted', two.defenses[0].x === 0 && two.defenses[1].x === 5);
   const unsorted = JSON.parse(JSON.stringify(snapshotState(two).snapshot));
@@ -411,6 +419,85 @@ for (let i = 0; i < 24; i++) {
   const frozenBefore = JSON.stringify(good);
   tap2(selectBuild(good, { stageId: 'cabin' }));
   check('input state unmutated', JSON.stringify(good) === frozenBefore);
+}
+
+// --- DOT 반례 마감 ---
+{
+  // (1) built=0 초기: 전 행 방어 슬롯 설치 거부, state 무변경
+  const s0 = rich();
+  for (const y of [0, 1, 2]) {
+    const r = selectDefenseInstall(s0, { type: 'catapult', x: 0, y });
+    check('DOT1 built0 슬롯 잠김 y=' + y, !r.ok && r.reason === 'defense-slot-locked'
+      && r.state === s0 && r.info.requiredStageId === DEFENSE_SLOT_UNLOCK[y].requiredStageId);
+  }
+  check('DOT1 해금표', eq(DEFENSE_SLOT_UNLOCK.map((r) => r.requiredStageId),
+    ['cabin', 'palisade', 'stone_fortress'])
+    && defenseSlotUnlock(1).requiredStageId === 'palisade'
+    && defenseSlotUnlock(3) === null && Object.isFrozen(DEFENSE_SLOT_UNLOCK));
+  // 부분 완성으로는 해금 안 됨, 완성 시 해당 행만 해금
+  let s = buildBlocks(rich(), 'cabin', 9);
+  check('DOT1 오두막 9/10 잠김', selectDefenseInstall(s, { type: 'catapult', x: 0, y: 0 }).reason
+    === 'defense-slot-locked');
+  s = buildBlocks(s, 'cabin', 1);
+  check('DOT1 오두막 완성 y0 해금/y1 잠김',
+    selectDefenseInstall(s, { type: 'catapult', x: 0, y: 0 }).ok
+    && selectDefenseInstall(s, { type: 'catapult', x: 0, y: 1 }).reason === 'defense-slot-locked');
+  s = buildBlocks(s, 'palisade', 26);
+  check('DOT1 목책 완성 y1 해금/y2 잠김',
+    selectDefenseInstall(s, { type: 'catapult', x: 0, y: 1 }).ok
+    && selectDefenseInstall(s, { type: 'catapult', x: 0, y: 2 }).reason === 'defense-slot-locked');
+  s = buildBlocks(s, 'stone_fortress', 48);
+  check('DOT1 석조요새 완성 y2 해금', selectDefenseInstall(s, { type: 'catapult', x: 0, y: 2 }).ok);
+  // 복원 경로: 잠긴 행에 시설이 있는 스냅샷 거부
+  const withDefense = tap2(selectDefenseInstall(unlockedRich(), { type: 'catapult', x: 0, y: 2 }));
+  const snapLocked = JSON.parse(JSON.stringify(snapshotState(withDefense).snapshot));
+  snapLocked.built.stone_fortress = 47; // y2 잠김 상태로 되돌림 (순서 자체는 유효)
+  const restoredLocked = restoreState(snapLocked);
+  check('DOT1 잠긴 슬롯 시설 복원 거부', !restoredLocked.ok && restoredLocked.state === null);
+  // 복원 경로: 잠긴 행 설치 pending 스냅샷 거부 + 직접 확정도 거부
+  const pendingInstall = selectDefenseInstall(unlockedRich(), { type: 'catapult', x: 1, y: 2 }).state;
+  const snapPending = JSON.parse(JSON.stringify(snapshotState(pendingInstall).snapshot));
+  snapPending.built.stone_fortress = 47;
+  check('DOT1 잠긴 슬롯 pending 복원 거부', !restoreState(snapPending).ok);
+  const tamperedPending = { ...snapPending };
+  delete tamperedPending.kind;
+  const confirmTampered = confirmPending(tamperedPending);
+  check('DOT1 잠긴 슬롯 pending 확정 거부', !confirmTampered.ok
+    && confirmTampered.reason === 'invalid-state' && confirmTampered.state === null);
+  // (2) 자원 MAX_SAFE_INTEGER + 철거 환급 overflow: 실패 무변경
+  const maxSnap = JSON.parse(JSON.stringify(snapshotState(withDefense).snapshot));
+  maxSnap.resources = { wood: Number.MAX_SAFE_INTEGER, stone: 10, iron: 10, gold: 10 };
+  const maxState = restoreState(maxSnap).state;
+  const selRemove = selectDefenseRemove(maxState, { x: 0, y: 2 });
+  check('DOT2 철거 선택 환급 존재', selRemove.ok && selRemove.info.pending.refund.wood > 0);
+  const overflowed = confirmPending(selRemove.state);
+  check('DOT2 환급 overflow 거부 무변경', !overflowed.ok
+    && overflowed.reason === 'resource-overflow'
+    && overflowed.state === selRemove.state
+    && overflowed.state.resources.wood === Number.MAX_SAFE_INTEGER
+    && overflowed.state.defenses.length === 1
+    && overflowed.state.pending !== null);
+  // 일부 자원만 overflow여도 다른 자원 환급까지 전부 무변경
+  const mixedSnap = JSON.parse(JSON.stringify(snapshotState(withDefense).snapshot));
+  mixedSnap.resources = { wood: 0, stone: Number.MAX_SAFE_INTEGER, iron: 0, gold: 0 };
+  const mixedSel = selectDefenseRemove(restoreState(mixedSnap).state, { x: 0, y: 2 });
+  const mixedResult = confirmPending(mixedSel.state);
+  check('DOT2 부분 overflow 전체 무변경', !mixedResult.ok
+    && mixedResult.reason === 'resource-overflow'
+    && mixedResult.state === mixedSel.state
+    && mixedResult.state.resources.wood === 0
+    && mixedResult.state.defenses.length === 1);
+  // overflow 없는 경계: MAX-환급액이면 정확히 MAX까지 허용
+  const refund = selRemove.info.pending.refund;
+  const edgeSnap = JSON.parse(JSON.stringify(snapshotState(withDefense).snapshot));
+  edgeSnap.resources = {
+    wood: Number.MAX_SAFE_INTEGER - refund.wood, stone: 0, iron: 0, gold: 0,
+  };
+  const edgeSel = selectDefenseRemove(restoreState(edgeSnap).state, { x: 0, y: 2 });
+  const edgeResult = confirmPending(edgeSel.state);
+  check('DOT2 경계 MAX 도달 허용', edgeResult.ok
+    && edgeResult.state.resources.wood === Number.MAX_SAFE_INTEGER
+    && Number.isSafeInteger(edgeResult.state.resources.stone));
 }
 
 console.log('wall_defense_build_v1 QA: ' + n + ' PASS');
