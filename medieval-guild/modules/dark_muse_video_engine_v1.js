@@ -1,9 +1,10 @@
-// 다크뮤즈 영상엔진 v4.5.0 — 순수 로직 컷신 계획 모듈 (렌더/업로드/본편 배선 없음)
+// 다크뮤즈 영상엔진 v4.6.0 — 순수 로직 컷신 계획 모듈 (렌더/업로드/본편 배선 없음)
+// v4.6.0: 모듈 90% 레이어(렌더잡/프레임검수/자막레이아웃/오디오타임라인/매니페스트/프리로드/폴백/캐시/보안/마이그레이션/커버리지)
 // v4.5.0: 제작 계획 레이어(샷리스트/색보정/라우드니스/포스터/현지화)
 // v4.4.1: 닷 잔여 3건 — 큐 정본 순서(오프닝→회상→여신)+장면 트리거, tier 영수증 매핑, FSM/fade 단일 계약
 // v4.4.0: 상용화 게이트/접근성/오류복구/텔레메트리/호환 (v4.3.4 인코딩 래더 포함)
 export const MODULE_ID='dark_muse_video_engine_v1';
-export const MODULE_VERSION='4.5.0';
+export const MODULE_VERSION='4.6.0';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'pure',deps:Object.freeze([])});
 
 // 중세 환경 계약: 배경 집은 현대풍 금지. 렌더 프롬프트/프레임 검수 공통 기준.
@@ -431,7 +432,7 @@ export function checkHostCompat(input){
     compatible:true,verified:false,applied:false});
 }
 
-// ---- v4.5.0 제작 계획 레이어 (샷/색/음량/포스터/현지화, 전부 계획만) ----
+// ---- v4.6.0 제작 계획 레이어 (샷/색/음량/포스터/현지화, 전부 계획만) ----
 // 카메라 샷리스트: 템플릿 샷에서만 파생. 실제 촬영/렌더 카메라 아님.
 const CAMERA_BY_SHOT=Object.freeze(Object.assign(Object.create(null),{
   sword_in_chest:'slow push-in, medium close-up, chest centered',
@@ -494,4 +495,126 @@ export function planLocalization(input){
   return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,
     subtitleLang:lang,pairs:Object.freeze(pairs),maxCharsPerLine:22,
     verified:false,applied:false,note:'localization structure only: translation review separate'});
+}
+
+// ---- v4.6.0 모듈 90% 레이어 (계획/검증만, 실제 렌더·배선·기기 별도) ----
+export const MODULE_COVERAGE=Object.freeze([
+ 'templates','timeline','subtitle-font','render-prompt','subtitle-track','audio-mix',
+ 'playback-fsm','encode-ladder','host-element','queue','release-gates','accessibility',
+ 'error-recovery','telemetry','shot-list','color-grade','loudness','poster','localization',
+ 'render-job','frame-check','subtitle-layout','audio-timeline','asset-manifest','preload',
+ 'fallback','integration-checklist','cache-policy','security-policy','version-migration']
+ .map(id=>Object.freeze({id,implemented:true,hostOnly:false})).concat([
+ Object.freeze({id:'actual-render',implemented:false,hostOnly:true}),
+ Object.freeze({id:'device-playback',implemented:false,hostOnly:true}),
+ Object.freeze({id:'host-wiring',implemented:false,hostOnly:true})]));
+export function evaluateModuleCoverage(){
+  const total=MODULE_COVERAGE.length;
+  const done=MODULE_COVERAGE.filter(x=>x.implemented).length;
+  return Object.freeze({ok:true,version:MODULE_VERSION,areasTotal:total,areasImplemented:done,
+    modulePercent:Math.round(done/total*100),
+    hostOnly:Object.freeze(MODULE_COVERAGE.filter(x=>x.hostOnly).map(x=>x.id)),
+    commercialPercentNote:'module coverage only: render, wiring and device playback are host evidence',
+    verified:false,applied:false});
+}
+const hash8=str=>{let h=2166136261;for(const c of str){h^=c.codePointAt(0);h=Math.imul(h,16777619);}return (h>>>0).toString(16).padStart(8,'0');};
+export function planRenderJob(input){
+  const s=snapshotKeys(input,new Set(['templateId','tier','seed']),['templateId']); if(!s) return fail('invalid-input');
+  const plan=planCutscene({templateId:s.templateId}); if(!plan.ok) return plan;
+  const tier=Object.hasOwn(s,'tier')?s.tier:'mobile';
+  if(!ENCODE_TIERS.some(t=>t.name===tier)) return fail('unknown-tier');
+  const seed=Object.hasOwn(s,'seed')?s.seed:20261225;
+  if(!Number.isSafeInteger(seed)||seed<0||seed>2147483647) return fail('invalid-seed');
+  const jobId='job-'+plan.templateId+'-'+tier+'-'+hash8(plan.templateId+tier+seed+MODULE_VERSION);
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,jobId,tier,seed,
+    stages:Object.freeze(['prompt','render','subtitle-burn-or-track','audio-mix','encode','frame-check','checksum']),
+    idempotencyKey:jobId,maxAttempts:3,verified:false,applied:false,
+    note:'job plan only: no render executed'});
+}
+export function planFrameCheck(input){
+  const plan=planCutscene(input); if(!plan.ok) return plan;
+  const samples=plan.shots.flatMap(s=>[s.from+0.1,(s.from+s.to)/2,Math.max(s.from,s.to-0.1)])
+    .map(sec=>Object.freeze({atSec:Math.round(sec*10)/10,checks:RENDER_QA}));
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,
+    samples:Object.freeze(samples),poster:planPoster({templateId:plan.templateId}),
+    verified:false,applied:false,note:'frame sample plan only: frames not inspected'});
+}
+export function planSubtitleLayout(input){
+  const s=snapshotKeys(input,new Set(['templateId','viewportWidth']),['templateId']); if(!s) return fail('invalid-input');
+  const plan=planCutscene({templateId:s.templateId}); if(!plan.ok) return plan;
+  const w=Object.hasOwn(s,'viewportWidth')?s.viewportWidth:390;
+  if(!finite(w,240,3840)) return fail('invalid-viewport');
+  const fontPx=w<600?15:w<1200?18:22;
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,viewportWidth:w,
+    font:SUBTITLE_FONT,fontPx,maxCharsPerLine:w<600?18:22,maxLines:2,
+    safeBottomPct:8,background:'transparent-with-shadow',verified:false,applied:false});
+}
+export function planAudioTimeline(input){
+  const plan=planCutscene(input); if(!plan.ok) return plan;
+  const events=[Object.freeze({at:0,kind:'music-start',label:plan.music.style}),
+    ...plan.sfx.map((name,i)=>Object.freeze({at:plan.shots[Math.min(i,plan.shots.length-1)].from,kind:'sfx',label:name})),
+    ...plan.dialogue.map(d=>Object.freeze({at:d.at,kind:'dialogue',label:d.lang})),
+    Object.freeze({at:plan.durationSec+plan.ending.holdSec,kind:'music-fade',label:'fade '+plan.ending.musicFadeSec+'s'})]
+    .sort((a,b)=>a.at-b.at);
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,
+    events:Object.freeze(events),loudness:planLoudness({templateId:plan.templateId}),
+    verified:false,applied:false});
+}
+export function validateAssetManifest(input){
+  const s=snapshotKeys(input,new Set(['templateId','fileName','checksum','sizeBytes','width','height','durationSec']),
+    ['templateId','fileName','checksum','sizeBytes','width','height','durationSec']);
+  if(!s) return fail('invalid-input');
+  const ladder=planEncodeLadder({templateId:s.templateId}); if(!ladder.ok) return ladder;
+  const tier=ladder.tiers.find(t=>t.fileName===s.fileName);
+  if(!tier) return fail('filename-mismatch');
+  if(s.width!==tier.width||s.height!==tier.height) return fail('resolution-mismatch');
+  const receipt=validateDeliveryReceipt({templateId:s.templateId,fileName:s.fileName,checksum:s.checksum,
+    frameSheet:true,aspect:'21:9',durationSec:s.durationSec,sizeBytes:s.sizeBytes,tier:tier.name,width:s.width,height:s.height});
+  if(!receipt.ok) return receipt;
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:s.templateId,tier:tier.name,
+    structureValid:true,verified:false,applied:false,note:'manifest structure only: bytes unverified'});
+}
+export function planPreload(input){
+  const s=snapshotKeys(input,new Set(['templateId','network']),['templateId']); if(!s) return fail('invalid-input');
+  const plan=planCutscene({templateId:s.templateId}); if(!plan.ok) return plan;
+  const net=Object.hasOwn(s,'network')?s.network:'wifi';
+  if(!['wifi','4g','3g','offline'].includes(net)) return fail('unknown-network');
+  const policy={wifi:'auto-metadata', '4g':'metadata-only','3g':'poster-only',offline:'poster-plus-text'}[net];
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,network:net,
+    preload:policy,tier:net==='wifi'?'standard':'mobile',verified:false,applied:false});
+}
+export function planFallback(input){
+  const s=snapshotKeys(input,new Set(['templateId','errorKind']),['templateId','errorKind']); if(!s) return fail('invalid-input');
+  const rec=planErrorRecovery({templateId:s.templateId,errorKind:s.errorKind,attempt:1}); if(!rec.ok) return rec;
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:s.templateId,errorKind:s.errorKind,
+    show:Object.freeze(['poster','subtitle-text','skip-button']),marksSeen:false,
+    retry:rec.retry,verified:false,applied:false,note:'fallback plan only: host renders poster/text'});
+}
+export function planIntegrationChecklist(input){
+  const plan=planCutscene(input); if(!plan.ok) return plan;
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,hostHook:plan.hostHook,
+    steps:Object.freeze(['import exact module version','bind hostHook trigger','mount video element per planHostElement',
+      'persist seen flag atomically','verify checksum','device playback check','DOT review before merge']),
+    verified:false,applied:false});
+}
+export function planCachePolicy(input){
+  const plan=planCutscene(input); if(!plan.ok) return plan;
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,
+    cacheKey:'dark-muse-video-'+MODULE_VERSION+'-'+plan.templateId,
+    strategy:'cache-first-versioned',maxAgeDays:30,evictOnVersionChange:true,
+    verified:false,applied:false});
+}
+export function planSecurityPolicy(input){
+  const plan=planCutscene(input); if(!plan.ok) return plan;
+  return Object.freeze({ok:true,version:MODULE_VERSION,templateId:plan.templateId,
+    allowedSources:Object.freeze(['self']),externalUrlsAllowed:false,
+    csp:"media-src 'self'; img-src 'self' data:",piiAllowed:false,
+    verified:false,applied:false});
+}
+export function planVersionMigration(input){
+  const s=snapshotKeys(input,new Set(['fromVersion']),['fromVersion']); if(!s) return fail('invalid-input');
+  if(typeof s.fromVersion!=='string'||!/^4\.\d+\.\d+$/.test(s.fromVersion)) return fail('unknown-version');
+  return Object.freeze({ok:true,version:MODULE_VERSION,fromVersion:s.fromVersion,toVersion:MODULE_VERSION,
+    breaking:false,steps:Object.freeze(['keep seen flags','keep subtitle font contract','re-validate receipts']),
+    verified:false,applied:false});
 }
