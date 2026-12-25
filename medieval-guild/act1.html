@@ -105,7 +105,7 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 #a1StickKnob{position:absolute;left:50%;top:50%;border-radius:50%;border:1px solid var(--a1-gold);background:radial-gradient(circle at 38% 32%,rgba(255,236,184,.95),rgba(201,164,76,.6) 55%,rgba(90,66,30,.8));box-shadow:0 4px 12px rgba(0,0,0,.55);pointer-events:none;}
 
 /* ── v89 방사형 썸 팬 — 큰 황금 공격 + 회피 + 스킬 + 물약 2 + 동적 상호작용 ── */
-.a1-fbtn{position:fixed;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-family:var(--sans);color:var(--a1-salt);background:radial-gradient(circle at 50% 32%,rgba(46,36,24,.95),rgba(14,11,8,.95));border:1px solid var(--a1-line);box-shadow:var(--a1-shadow), inset 0 0 0 2px rgba(0,0,0,.5);cursor:pointer;padding:0;z-index:36;touch-action:none;transition:transform .08s, border-color .15s;}
+.a1-fbtn{position:fixed;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-family:var(--sans);color:var(--a1-salt);background:radial-gradient(circle at 50% 32%,rgba(46,36,24,.95),rgba(14,11,8,.95));border:1px solid var(--a1-line);box-shadow:var(--a1-shadow), inset 0 0 0 2px rgba(0,0,0,.5);cursor:pointer;padding:0;z-index:36;touch-action:none;pointer-events:auto;transition:transform .08s, border-color .15s;}
 .a1-fbtn:active{transform:scale(.94);border-color:var(--a1-gold-hi);}
 .a1-fbtn .a1-svg{width:20px;height:20px;color:var(--a1-gold-hi);}
 .a1-fbtn em{font-style:normal;font-size:8px;line-height:1;color:var(--a1-muted);letter-spacing:.02em;white-space:nowrap;}
@@ -152,11 +152,29 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
 #a1Rotate i{display:block;margin-top:8px;font-style:normal;font-size:12px;color:var(--a1-muted);}
 @media (orientation:portrait){#a1Rotate{display:flex;}}
 
+/* ── 아버지의 유품 회상 — 상자 열림 → ACT1_HOOKS.playFatherFlashback(3D 컷신 모듈) 또는 내장 1.5초 정적 연출 → Lv 1 유품 수령 팝업 ── */
+#a1Flash{position:fixed;inset:0;z-index:56;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;background:radial-gradient(90% 80% at 50% 42%,#1a130d 0%,#0a0806 58%,#000 100%);opacity:0;transition:opacity .32s ease;}
+#a1Flash.a1-hidden{display:none !important;}
+#a1Flash.is-on{opacity:1;}
+#a1Flash.is-leaving{opacity:0;pointer-events:none;}
+.a1-flash-vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(58% 48% at 50% 44%,rgba(255,150,60,.17),rgba(255,120,40,0) 70%),radial-gradient(125% 105% at 50% 50%,rgba(0,0,0,0) 46%,rgba(0,0,0,.80) 100%);animation:a1FlashGlow 1.5s ease-in-out both;}
+@keyframes a1FlashGlow{from{opacity:.35;}to{opacity:1;}}
+.a1-flash-bars{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,#000 0%,rgba(0,0,0,0) 13%,rgba(0,0,0,0) 87%,#000 100%);}
+.a1-flash-line{position:relative;z-index:2;margin:0;padding:0 24px;text-align:center;font:800 clamp(18px,3.4vh,32px)/1.3 var(--serif);letter-spacing:.06em;color:#f6e7c8;text-shadow:0 2px 18px rgba(0,0,0,.9),0 0 34px rgba(246,190,110,.28);animation:a1FlashLine .7s ease both;}
+.a1-flash-sub{position:relative;z-index:2;margin:10px 0 0;padding:0 24px;text-align:center;font:500 clamp(11px,1.7vh,14px)/1.55 var(--sans);color:#c9b48c;letter-spacing:.02em;animation:a1FlashLine .7s .35s ease both;}
+@keyframes a1FlashLine{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:none;}}
+.a1-flash-skip{position:absolute;z-index:4;top:calc(12px + var(--safe-top));right:calc(14px + var(--safe-right));display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:8px 16px 8px 18px;border-radius:999px;border:1px solid rgba(217,179,106,.64);background:rgba(10,8,7,.62);color:#f6d68f;font:700 13px var(--serif);letter-spacing:.14em;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);cursor:pointer;touch-action:manipulation;box-shadow:0 8px 22px -10px #000;transition:border-color .16s ease,color .16s ease,background .16s ease;}
+.a1-flash-skip:hover{border-color:#f6d68f;color:#fff0cf;background:rgba(28,18,10,.8);}
+.a1-flash-skip span{font-size:16px;line-height:1;margin-top:-2px;}
+.a1-flash-bar{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(255,255,255,.07);pointer-events:none;}
+.a1-flash-bar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#b9862f,#f6d68f);box-shadow:0 0 10px rgba(246,190,110,.55);}
+
 /* ── 유품 팝업(1막 최고 화면) ── */
 #a1ItemPop{position:fixed;inset:0;z-index:55;display:flex;align-items:center;justify-content:center;background:rgba(5,4,3,.62);}
 .a1-item-card{width:min(400px,calc(100vw - 48px));padding:22px 24px 20px;text-align:center;animation:a1pop .34s cubic-bezier(.2,1.4,.4,1);}
 @keyframes a1pop{from{opacity:0;transform:scale(.86) translateY(12px);}to{opacity:1;transform:none;}}
-.a1-item-card .rarity{font-size:10px;letter-spacing:.4em;color:var(--a1-gold);margin-bottom:10px;}
+.a1-item-card .rarity{display:flex;align-items:center;justify-content:center;gap:7px;font-size:10.5px;letter-spacing:.22em;color:var(--a1-gold);margin-bottom:10px;}
+.a1-item-card .rarity .lv{display:inline-block;padding:2px 7px;border-radius:3px;background:linear-gradient(180deg,#f6d68f,#c8933c);color:#241708;font:800 11px/1.2 var(--sans);letter-spacing:.03em;}
 .a1-item-card h2{font-family:var(--serif);font-size:20px;color:var(--a1-gold-hi);letter-spacing:.04em;}
 .a1-item-card .tier{margin-top:4px;font-size:11px;color:var(--a1-muted);letter-spacing:.2em;}
 .a1-item-card p{margin:13px 0 14px;font-size:12.8px;line-height:1.72;color:var(--a1-salt);opacity:.94;}
@@ -247,6 +265,9 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
   .a1-slot .a1-svg{width:19px;height:19px;}
   .a1-slot.pot .a1-svg{width:17px;height:17px;}
   .a1-cell .a1-svg{width:24px;height:24px;}
+  .a1-flash-skip{min-height:38px;padding:6px 13px 6px 15px;font-size:11.5px;top:calc(8px + var(--safe-top));right:calc(10px + var(--safe-right));}
+  .a1-flash-skip span{font-size:14px;}
+  .a1-flash-sub{margin-top:6px;}
 }
 </style>
 </head>
@@ -276,6 +297,8 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
     </div>
   </div>
   <span id="a1WeapName" class="a1-sr"></span>
+  <span id="a1HeroName" class="a1-sr"></span>
+  <span id="a1Gender" class="a1-sr"></span>
   <span id="a1HeirBadge" class="a1-sr">유품 미수령</span>
   <span id="a1MatCount" class="a1-sr" style="display:none;"></span>
 </div>
@@ -314,9 +337,20 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
 <div id="a1Toast"></div>
 <div id="a1HitFx"></div>
 
+<!-- 아버지의 유품 회상 — 참나무 상자 상호작용 → window.ACT1_HOOKS.playFatherFlashback (등록된 3D 컷신 모듈이 있으면 먼저 재생)
+     → 없으면 내장 1.5초 정적 연출("아버지는 옛날 전설의 기사였다.") → Lv 1 아버지의 유품 수령 팝업 -->
+<div id="a1Flash" class="a1-hidden" role="dialog" aria-modal="true" aria-label="아버지의 회상">
+  <div class="a1-flash-vignette" aria-hidden="true"></div>
+  <div class="a1-flash-bars" aria-hidden="true"></div>
+  <p class="a1-flash-line" id="a1FlashLine">아버지는 옛날 전설의 기사였다.</p>
+  <p class="a1-flash-sub" id="a1FlashSub">오래된 오두막, 참나무 상자에서 아버지의 유품을 꺼낸다.</p>
+  <button type="button" id="a1FlashSkip" class="a1-flash-skip" aria-label="회상 건너뛰기">Skip <span aria-hidden="true">›</span></button>
+  <div class="a1-flash-bar" aria-hidden="true"><i id="a1FlashBar"></i></div>
+</div>
+
 <div id="a1ItemPop" class="a1-hidden">
   <div class="a1-item-card a1-glass">
-    <div class="rarity">✦ 아버지의 유품 ✦</div>
+    <div class="rarity"><span class="lv">Lv 1</span> 아버지의 유품</div>
     <h2 id="popName"></h2>
     <div class="tier" id="popTier"></div>
     <p id="popDesc"></p>
@@ -351,6 +385,12 @@ body.a1-desk #a1Upgrade{bottom:calc(78px + var(--safe-bottom));}
 
 <script src="./vendor/viewer-apose/three.min.js?v=1"></script>
 <script src="./vendor/viewer-apose/GLTFLoader.r147.js?v=1"></script>
+<script>
+/* 아버지의 유품 회상 컷신 훅 — 3D 컷신 모듈이 window.ACT1_HOOKS.playFatherFlashback(done) 을 등록하면
+ * 상자 열림 시 그 컷신을 먼저 재생하고, done()/Promise 완료 후 Lv 1 아버지의 유품 팝업을 띄운다.
+ * 아무 모듈도 등록하지 않으면 내장 1.5초 정적 연출(아버지는 옛날 전설의 기사였다.) 후 팝업. 영상 파일 요청 0. */
+window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null };
+</script>
 <script src="./src/act1/act1_config.js?v=2"></script>
 <script src="./src/act1/act1_world.js?v=2"></script>
 <script src="./src/act1/act1_combat.js?v=2"></script>

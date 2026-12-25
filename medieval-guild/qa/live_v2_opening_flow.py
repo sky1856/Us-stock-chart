@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """v2 첫 접속 4단계 흐름 + 가로 전용 게이트 실화면 QA.
 
+[SUPERSEDED 2026-12-25] 3단계 오두막 유품 카드 → v2 마을 구간은 통합 진입 흐름(PR: index.html → act1.html)으로 대체됐다.
+현재 흐름 검증은 `qa/test_unified_entry_flow.py` 를 본다. (이 스크립트는 PR #746 당시 기록용)
+
 헤드리스 Chromium(SwiftShader WebGL)으로 실제 medieval-guild/index.html 을 띄워 검증한다:
   A. 데스크톱 1280×720 (첫 접속 · localStorage 비어 있음)
      - 0단계 50초 오프닝 트레일러 자동 재생(무음) · Skip 상시 · 소리 켜기 토글 · 진행 바 · 50.375초 영상 로드

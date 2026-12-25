@@ -1,7 +1,7 @@
 /* v2-opening.css — 《꺼져가는 등불의 순례》 v2 첫 접속 4단계 흐름 + 가로 전용 게이트
  *  0단계  #trailer      : 50초 오프닝 트레일러 (첫 접속 1회 · Skip 상시 · 무음 자동재생/재생 폴백 · 진행 바)
  *  1단계  #charSelect   : 노을 절벽 (PR #737 그대로) + 우상단 [🎬 오프닝 다시 보기] · [📢 공지] + 유품 설명란
- *  3단계  #ov-cabin     : 오두막 프롤로그 — 아버지의 유품 Lv 1 수령 카드 (스틸 1장 + 은은한 불빛/불씨 모션)
+ *  3단계  #ov-cabin     : 오두막 영화 프롤로그 씬 — 서사 2줄 + [모험 시작]/Skip (유품 카드 없음 · → act1.html) (스틸 1장 + 은은한 불빛/불씨 모션)
  *  #noticeModal         : 공지사항 모달 (iPhone 전체화면 실행 팁 + 가로 전용 안내)
  *  #rotate-gate         : 모바일 세로(orientation:portrait · max-width 760px) 최상단 「가로로 돌려 주세요」 게이트
  *  가로 844×390(+safe-area) · 데스크톱 1280×720 겹침 0 · prefers-reduced-motion 존중. */

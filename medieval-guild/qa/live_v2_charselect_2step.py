@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """v2 첫 화면 — 노을 절벽 2단계 모험자 선택 (PR #702 확정 화면 복원) 실화면 QA.
 
+[SUPERSEDED 2026-12-25] [시작하기] 이후 오두막 유품 카드 → v2 마을 구간은 통합 진입 흐름(index.html → act1.html)으로 대체됐다.
+노을 절벽 1·2단계·8종 일러스트 계약은 그대로지만, 3단계 이후 검증은 `qa/test_unified_entry_flow.py` 를 본다.
+
 헤드리스 Chromium(SwiftShader WebGL)으로 실제 medieval-guild/index.html 을 띄워 검증한다:
   데스크톱 1280×720 —
     타이틀 → [#btn-start] → 1단계 노을 절벽 키아트(1344×756) · 16:9 fit · GROUP_HOTS 히트박스 4개 1:1 · 겹침 0

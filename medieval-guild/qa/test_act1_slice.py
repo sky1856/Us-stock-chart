@@ -6,7 +6,7 @@
 검증 순서 (박지훈 님 지시: ① 오두막 실내 시작 → ② 상자 유품 수령 → ③ 문 밖 마을 진출
 → ④ 초보 사냥터 전투/드랍/퀘스트 진행):
   A) 데스크톱 1280×720 부트 — HTTP 200 · console/page/http 에러 0
-  B) 오두막 실내 스폰 → 참나무 상자 상호작용 → Lv 1 유품 수령(판매불가 배지) → 퀘스트 1 완료
+  B) 오두막 실내 스폰 → 참나무 상자 상호작용 → 회상 연출(1.5초 정적 · 훅) → Lv 1 유품 수령(판매불가 배지) → 퀘스트 1 완료
      └ 캡처: live-act1-cabin-interior.png
   C) 나무 문 개방 → 문 통과 → 실외(고향 마을) 전환
   D) 실제 이동·공격 — 몬스터 처치 · 경험치/골드/재료 드랍 자석 획득 · 퀘스트 2 카운트 증가
@@ -222,11 +222,29 @@ def run_desktop(p, base):
         tgt = pg.evaluate("() => window.A1.debugState().interactTarget")
         t_act_on = pg.evaluate("() => !document.getElementById('tAct').classList.contains('a1-hidden') && !document.getElementById('a1Prompt').classList.contains('a1-hidden')")
         record('B.interact-chest-popup', t_act_on and tgt == 'chest', '상자 근처에서만 상호작용 버튼 팝업 (tAct=%s target=%s)' % (t_act_on, tgt))
-        pg.evaluate("() => window.A1.interactNow()")   # E 상호작용
-        pg.wait_for_timeout(400)
+        pg.evaluate("() => window.A1.interactNow()")   # E 상호작용 → 아버지의 유품 회상 훅(내장 1.5초 정적 연출)
+        pg.wait_for_timeout(450)
+        fb = pg.evaluate("() => window.A1.flashback()")
+        flash_vis = pg.evaluate("() => { const e = document.getElementById('a1Flash'); return !e.classList.contains('a1-hidden') && e.classList.contains('is-on'); }")
+        flash_txt = pg.evaluate("() => ({ line: document.getElementById('a1FlashLine').textContent.trim(), sub: document.getElementById('a1FlashSub').textContent.trim(), video: document.querySelectorAll('#a1Flash video').length, hooks: typeof (window.ACT1_HOOKS && window.ACT1_HOOKS.playFatherFlashback) })")
+        record('B.flashback-open', flash_vis and fb['active'] and fb['source'] == 'builtin' and fb['holdMs'] == 1500 and '아버지는 옛날 전설의 기사였다' in flash_txt['line'] and flash_txt['video'] == 0,
+               '회상 오픈=%s source=%s holdMs=%s line=%s videoElem=%d hooks=%s' % (flash_vis, fb['source'], fb['holdMs'], flash_txt['line'], flash_txt['video'], flash_txt['hooks']))
+        record('B.flashback-ui', pg.evaluate("""() => {
+          const s = document.getElementById('a1FlashSkip'), b = document.getElementById('a1FlashBar');
+          const r = s.getBoundingClientRect(), vw = innerWidth, vh = innerHeight;
+          return { skip: s.textContent.replace(/\\s+/g, ' ').trim(), skipInside: r.left >= 0 && r.top >= 0 && r.right <= vw && r.bottom <= vh && r.width >= 44 && r.height >= 40, bar: !!b };
+        }"""),
+               'Skip · 진행 바 UI')
+        pg.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=4000)
+        pg.wait_for_timeout(300)
+        flash_hidden = pg.evaluate("() => document.getElementById('a1Flash').classList.contains('a1-hidden')")
+        fb3 = pg.evaluate("() => window.A1.flashback()")
+        record('B.flashback-auto-to-popup', flash_hidden and not fb3['active'] and fb3['skipped'] is False and fb3['phase'] == 'done',
+               '1.5초 정적 연출 자동 종료 → 회상 닫힘=%s skipped=%s phase=%s' % (flash_hidden, fb3['skipped'], fb3['phase']))
+        record('B.no-video-requests', not any('flashback' in u for u in bucket['http']), '회상 영상 요청 0 · http 실패=%s' % bucket['http'])
         pop_visible = pg.evaluate("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')")
-        pop_text = pg.evaluate("() => document.getElementById('popName').textContent + '|' + (document.querySelector('.unsell') ? document.querySelector('.unsell').textContent : '')")
-        record('B.popup', pop_visible and '녹슨 아버지의 쇠검' in pop_text and '판매 불가' in pop_text, pop_text)
+        pop_text = pg.evaluate("() => document.getElementById('popName').textContent + '|' + document.getElementById('a1ItemPop').textContent")
+        record('B.popup', pop_visible and '녹슨 아버지의 쇠검' in pop_text and '판매 불가' in pop_text and 'Lv 1' in pop_text and '아버지의 유품' in pop_text, pop_text[:200])
         pg.evaluate("() => document.getElementById('popOk').click()")  # 유품 받아 들다
         pg.wait_for_timeout(500)
         # 오두막 실내 전경 캡처(팝업 닫은 뒤 — 벽난로·침대·식탁·가문의 깃발·상자)

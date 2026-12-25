@@ -205,36 +205,47 @@
     } catch (e) { fail(); }
   }
 
-  /* ============================================== 절차적 캐릭터(폴백/기본) */
+  /* ============================================== 절차적 캐릭터(폴백/기본)
+   * opts.gender === 'f' 이면 노을 절벽에서 고른 여성 모험자 실루엣(가느다란 어깨·긴 머리·짧은 망토)으로 만든다. */
   function buildFigure(opts) {
     var g = new THREE.Group();
+    var isF = opts && opts.gender === 'f';
     var skin = mat(opts.skin || '#caa27e');
     var cloth = mat(opts.cloth || '#6f5236');
     var cloakM = mat(opts.cloak || '#5a4630');
     var trimM = mat(opts.trim || '#d8b46a');
-    var torso = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.24, 0.62, 8), cloth);
+    var torso = new THREE.Mesh(new THREE.CylinderGeometry(isF ? 0.165 : 0.19, isF ? 0.215 : 0.24, 0.62, 8), cloth);
     torso.position.y = 1.06; g.add(torso);
-    var belt = new THREE.Mesh(new THREE.CylinderGeometry(0.245, 0.245, 0.09, 8), trimM);
+    var belt = new THREE.Mesh(new THREE.CylinderGeometry(isF ? 0.22 : 0.245, isF ? 0.225 : 0.245, 0.09, 8), trimM);
     belt.position.y = 0.86; g.add(belt);
-    var head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 10, 9), skin);
+    var head = new THREE.Mesh(new THREE.SphereGeometry(isF ? 0.148 : 0.155, 10, 9), skin);
     head.position.y = 1.55; g.add(head);
     var hood = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.3, 9), cloakM);
     hood.position.y = 1.68; g.add(hood);
-    var legs = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.62, 7), mat('#3a3226'));
+    if (isF) {
+      var hair = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.085, 0.42, 8), mat('#2e2118'));
+      hair.position.set(0, 1.4, -0.07); hair.rotation.x = 0.08; g.add(hair);
+      var tail = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.028, 0.34, 6), mat('#2e2118'));
+      tail.position.set(0, 1.12, -0.15); tail.rotation.x = 0.14; g.add(tail);
+      g.userData.hair = hair;
+    }
+    var legs = new THREE.Mesh(new THREE.CylinderGeometry(isF ? 0.125 : 0.14, isF ? 0.145 : 0.16, 0.62, 7), mat('#3a3226'));
     legs.position.y = 0.4; g.add(legs);
+    var ax = isF ? 0.265 : 0.29, sx = isF ? 0.24 : 0.26;
     var armL = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.055, 0.56, 6), cloth);
-    armL.position.set(-0.29, 1.08, 0); armL.rotation.z = 0.16; g.add(armL);
+    armL.position.set(-ax, 1.08, 0); armL.rotation.z = 0.16; g.add(armL);
     var armR = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.055, 0.56, 6), cloth);
-    armR.position.set(0.29, 1.08, 0); armR.rotation.z = -0.16; g.add(armR);
-    var shL = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 7), cloakM); shL.position.set(-0.26, 1.34, 0); g.add(shL);
-    var shR = shL.clone(); shR.position.x = 0.26; g.add(shR);
+    armR.position.set(ax, 1.08, 0); armR.rotation.z = -0.16; g.add(armR);
+    var shL = new THREE.Mesh(new THREE.SphereGeometry(isF ? 0.085 : 0.1, 8, 7), cloakM); shL.position.set(-sx, 1.34, 0); g.add(shL);
+    var shR = shL.clone(); shR.position.x = sx; g.add(shR);
     if (opts.cape) {
-      var cape = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.78, 1, 1), new THREE.MeshLambertMaterial({ color: opts.cape, side: THREE.DoubleSide }));
+      var cape = new THREE.Mesh(new THREE.PlaneGeometry(isF ? 0.34 : 0.4, 0.78, 1, 1), new THREE.MeshLambertMaterial({ color: opts.cape, side: THREE.DoubleSide }));
       cape.position.set(0, 1.0, -0.2); cape.rotation.x = 0.14; g.add(cape);
       g.userData.cape = cape;
     }
     g.userData.armL = armL; g.userData.armR = armR; g.userData.head = head;
     g.userData.torso = torso;
+    g.userData.gender = isF ? 'f' : 'm';
     return g;
   }
 
