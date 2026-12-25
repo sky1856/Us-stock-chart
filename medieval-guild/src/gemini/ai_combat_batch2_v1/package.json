@@ -1,0 +1,6 @@
+{
+  "name": "darksalt-gemini-ai-combat-batch2-v1",
+  "private": true,
+  "type": "module",
+  "description": "GEMINI(@SSONG-HA) 《다크 솔트》 AI·전투 Batch 2 순수 모듈 5종(아버지 보스 1.1.0·몬스터 FSM 어댑터·모닥불 강아지·동적 대사 브리지·공성 AI 디렉터) — 미배선 격리 검수용. 이 폴더 아래 .js 모듈을 Node ESM으로 로드하기 위한 스코프 한정 package.json(type:module). 기존 medieval-guild/src 어느 파일에도 영향 없음."
+}
