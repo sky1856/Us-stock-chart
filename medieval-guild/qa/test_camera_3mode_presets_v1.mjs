@@ -14,13 +14,17 @@ import {
   nextCameraMode,
   interpolateCameraPresets,
   planCameraPose,
+  planCameraSweep,
+  derivePitchDeg,
+  verifyCameraPosePitch,
   validatePresetCatalog,
+  PITCH_BASIS,
 } from '../modules/camera_3mode_presets_v1.js';
 
 const BACK = {
   distance: 6.5,
   height: 2.2,
-  pitchDeg: 12,
+  pitchDeg: 7.0,
   fovDeg: 58,
   lookAtHeight: 1.4,
   near: 0.1,
@@ -31,7 +35,7 @@ const BACK = {
 const QUARTER = {
   distance: 14,
   height: 11,
-  pitchDeg: 48,
+  pitchDeg: 35.5,
   fovDeg: 50,
   lookAtHeight: 1.0,
   near: 0.1,
@@ -42,7 +46,7 @@ const QUARTER = {
 const WIDE = {
   distance: 26,
   height: 22,
-  pitchDeg: 55,
+  pitchDeg: 39.2,
   fovDeg: 46,
   lookAtHeight: 0.8,
   near: 0.1,
@@ -76,10 +80,10 @@ function closeTo(actual, expected, epsilon = 1e-9) {
 
 test('module meta, mode order and Korean labels', () => {
   assert.equal(MODULE_ID, 'camera_3mode_presets_v1');
-  assert.equal(MODULE_VERSION, '1.0.0');
+  assert.equal(MODULE_VERSION, '1.1.0');
   assert.deepEqual(BLOCK_META, {
     id: 'camera_3mode_presets_v1',
-    version: '1.0.0',
+    version: '1.1.0',
     kind: 'pure',
     deps: [],
   });
@@ -373,7 +377,8 @@ test('planCameraPose collision pull-in respects radius and min floor', () => {
   assert.equal(zero.effectiveDistance, 1.6);
   assert.equal(zero.stillClipped, true);
 
-  // minDistance 와 같은 장애물: 하한과 같아 너머가 아니다.
+  // minDistance 와 같은 장애물: 중심은 하한과 같지만 구 반경(0.35)이
+  // 닿으므로 반경 기준 stillClipped=true 다.
   const atMin = planCameraPose({
     modeId: 'third_person_back',
     target,
@@ -382,10 +387,21 @@ test('planCameraPose collision pull-in respects radius and min floor', () => {
   });
   assert.equal(atMin.effectiveDistance, 1.6);
   assert.equal(atMin.clipped, true);
-  assert.equal(atMin.stillClipped, false);
+  assert.equal(atMin.stillClipped, true);
 
-  // distance 이상이면 당기지 않는다.
-  for (const obstructionDistance of [6.5, 7, 1000]) {
+  // distance 와 같아도 구가 닿으면(6.5 < 6.5+0.35) 반경만큼 당긴다.
+  const atDistance = planCameraPose({
+    modeId: 'third_person_back',
+    target,
+    yawDeg: 0,
+    obstructionDistance: 6.5,
+  });
+  closeTo(atDistance.effectiveDistance, 6.15);
+  assert.equal(atDistance.clipped, true);
+  assert.equal(atDistance.stillClipped, false);
+
+  // distance+radius 이상이면 당기지 않는다.
+  for (const obstructionDistance of [6.85, 7, 1000]) {
     const clear = planCameraPose({
       modeId: 'third_person_back',
       target,
@@ -477,4 +493,146 @@ test('validatePresetCatalog passes with no errors', () => {
   assert.deepEqual(result, { ok: true, errors: [] });
   assertDeepFrozen(result);
   assert.equal(validatePresetCatalog('extra').ok, false);
+});
+
+test('wide obstruction 8.1: 반경 기준 stillClipped=true', () => {
+  // minDistance 8, radius 0.7: 중심 8 < 8.1 이어도 구가 8.7 까지 닿는다.
+  const pose = planCameraPose({
+    modeId: 'wide_overview',
+    target: { x: 0, y: 0, z: 0 },
+    yawDeg: 0,
+    obstructionDistance: 8.1,
+  });
+  assert.equal(pose.effectiveDistance, 8);
+  assert.equal(pose.clipped, true);
+  assert.equal(pose.stillClipped, true);
+  assert.equal(pose.relocationRequired, true);
+  assert.equal(pose.applied, false);
+  assert.equal(pose.verified, false);
+  closeTo(pose.safeAlternative.suggestedEffectiveDistance, 7.4);
+  assert.equal(pose.safeAlternative.belowMinDistance, true);
+  assert.equal(pose.safeAlternative.requiresHostRelocation, true);
+  assertDeepFrozen(pose);
+});
+
+test('wide obstruction 4.1: 안전 대체 거리 3.4 와 재배치 표시', () => {
+  const pose = planCameraPose({
+    modeId: 'wide_overview',
+    target: { x: 0, y: 0, z: 0 },
+    yawDeg: 0,
+    obstructionDistance: 4.1,
+  });
+  assert.equal(pose.effectiveDistance, 8); // minDistance 하한
+  assert.equal(pose.stillClipped, true);
+  assert.equal(pose.relocationRequired, true);
+  closeTo(pose.safeAlternative.suggestedEffectiveDistance, 3.4); // 4.1-0.7
+  assert.equal(pose.safeAlternative.belowMinDistance, true);
+  assert.equal(pose.safeAlternative.minDistance, 8);
+  closeTo(pose.safeAlternative.position.z, -3.4);
+  assert.equal(pose.safeAlternative.requiresHostRaycast, true);
+
+  // 닿지 않으면 대체안 없음.
+  const clear = planCameraPose({
+    modeId: 'wide_overview',
+    target: { x: 0, y: 0, z: 0 },
+    yawDeg: 0,
+    obstructionDistance: 30,
+  });
+  assert.equal(clear.stillClipped, false);
+  assert.equal(clear.relocationRequired, false);
+  assert.equal(clear.safeAlternative, null);
+});
+
+test('preset pitch 는 pose 파생값 39.2/35.5/7.0 과 정합', () => {
+  assert.equal(PITCH_BASIS, 'pose-derived');
+  const expected = { third_person_back: 7.0, quarter: 35.5, wide_overview: 39.2 };
+  for (const modeId of CAMERA_MODE_ORDER) {
+    const { preset, pitchBasis, derivedPitchDeg } = getCameraPreset(modeId);
+    assert.equal(preset.pitchDeg, expected[modeId], modeId);
+    assert.equal(pitchBasis, 'pose-derived');
+    closeTo(derivedPitchDeg, expected[modeId], 0.06);
+    const derived = derivePitchDeg({
+      distance: preset.distance,
+      height: preset.height,
+      lookAtHeight: preset.lookAtHeight,
+    });
+    assert.equal(derived.pitchDegRounded, expected[modeId], modeId);
+    assert.equal(derived.applied, false);
+    assert.equal(derived.verified, false);
+
+    // 실제 pose pitch 도 preset 과 정합한다.
+    const pose = planCameraPose({
+      modeId, target: { x: 0, y: 0, z: 0 }, yawDeg: 30,
+    });
+    closeTo(pose.pitchDeg, expected[modeId], 0.06);
+    assert.equal(pose.presetPitchDeg, expected[modeId]);
+    const verified = verifyCameraPosePitch({
+      position: pose.position,
+      lookAt: pose.lookAt,
+      expectedPitchDeg: preset.pitchDeg,
+    });
+    assert.equal(verified.pitchMatches, true, modeId);
+    assert.equal(verified.verified, false);
+  }
+  // 옛 기술값 55도는 pose 와 불일치로 판정된다.
+  const wide = planCameraPose({
+    modeId: 'wide_overview', target: { x: 0, y: 0, z: 0 }, yawDeg: 0,
+  });
+  assert.equal(verifyCameraPosePitch({
+    position: wide.position, lookAt: wide.lookAt, expectedPitchDeg: 55,
+  }).pitchMatches, false);
+  assert.deepEqual(validatePresetCatalog(), { ok: true, errors: [] });
+  assertFail(derivePitchDeg({ distance: 0, height: 1, lookAtHeight: 0 }));
+  assertFail(verifyCameraPosePitch({
+    position: { x: 0, y: 1, z: 0 }, lookAt: { x: 0, y: 0, z: 0 },
+    expectedPitchDeg: 10,
+  }));
+});
+
+test('보간 preset: pitch 파생 + sphere-sweep 입력 형태', () => {
+  const mid = interpolateCameraPresets({
+    fromMode: 'quarter', toMode: 'wide_overview', t: 0.5,
+  });
+  assert.equal(mid.ok, true);
+  // 보간 기하(distance20,height16.5,lookAt0.9)에서 파생한 pitch.
+  const derived = derivePitchDeg({
+    distance: mid.preset.distance,
+    height: mid.preset.height,
+    lookAtHeight: mid.preset.lookAtHeight,
+  });
+  assert.equal(mid.preset.pitchDeg, derived.pitchDegRounded);
+  assert.equal(mid.sweepTemplate.kind, 'sphere-sweep');
+  closeTo(mid.sweepTemplate.sphereRadius, 0.6);
+  closeTo(mid.sweepTemplate.minDistance, 6);
+  closeTo(mid.sweepTemplate.maxDistance, Math.hypot(20, 15.6));
+  assert.equal(mid.sweepTemplate.requiresTargetAndYaw, true);
+  assert.equal(mid.applied, false);
+  assert.equal(mid.verified, false);
+
+  // target/yaw 결합 시 호스트 raycast 입력으로 완성된다.
+  const sweep = planCameraSweep({
+    fromMode: 'quarter',
+    toMode: 'wide_overview',
+    t: 0.5,
+    target: { x: 1, y: 2, z: 3 },
+    yawDeg: 0,
+  });
+  assert.equal(sweep.ok, true);
+  assert.deepEqual(sweep.preset, mid.preset);
+  assert.equal(sweep.sweep.kind, 'sphere-sweep');
+  assert.deepEqual(sweep.sweep.origin, sweep.lookAt);
+  assert.deepEqual(sweep.sweep.end, sweep.position);
+  closeTo(sweep.sweep.sphereRadius, 0.6);
+  const directionLength = Math.hypot(
+    sweep.sweep.direction.x, sweep.sweep.direction.y, sweep.sweep.direction.z,
+  );
+  closeTo(directionLength, 1);
+  closeTo(sweep.sweep.maxDistance, Math.hypot(20, 15.6));
+  assert.equal(sweep.applied, false);
+  assert.equal(sweep.verified, false);
+  assertDeepFrozen(sweep);
+  assertFail(planCameraSweep({
+    fromMode: 'quarter', toMode: 'wide_overview', t: 2,
+    target: { x: 0, y: 0, z: 0 }, yawDeg: 0,
+  }));
 });

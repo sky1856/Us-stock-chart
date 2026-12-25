@@ -18,6 +18,22 @@
 // host ledger owns spawning and persisting completedSpawnIds; this module
 // only reads a snapshot of that ledger to block same-day respawns.
 //
+// Night identity (v1.1.0): a night is keyed by the dayIndex of its dusk
+// (해질녘) start, not by the calendar day of completion. Night window
+// [19.5, 24) on day D and [0, 6) on day D+1 are the SAME night:
+// nightId 'night<D>', spawnId '<eventId>:night<D>'. So completing
+// night_herald at day8 23:54 blocks regeneration at day9 00:06, and the
+// legacy calendar-day id 'night_herald:day8' recorded by the old scheme
+// blocks that same night too (migration check). One spawn per night.
+// Host persists completedSpawnIds (new spawnIds) and re-enters with them;
+// compactNightSpawnHistory checkpoints that history back under the
+// max-1000 cap by dropping ids for nights that can no longer block.
+//
+// HUD clock boundary (#768): clockText uses floor-to-minute, shared via
+// CLOCK_TEXT_RULE. 5.999 -> '05:59' and still night; 6.0 -> '06:00' and
+// morning. A HUD rounding to the nearest minute (5.999 -> '06:00') would
+// disagree with the phase; hosts must use this same floor rule/constants.
+//
 // Pure ESM: no DOM access, no randomness, no clock reads, no IO, no imports.
 // Fail-closed: invalid input returns a frozen { ok:false, reason }.
 // Inputs are read via descriptor snapshots (getters / throwing Proxies /
@@ -25,7 +41,7 @@
 // and every return value is deep-frozen.
 
 export const MODULE_ID = 'daynight_schedule_bridge_v1';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.1.0';
 
 function deepFreeze(value) {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -42,13 +58,29 @@ export const BLOCK_META = deepFreeze({
   deps: ['act1_daynight_cycle', 'npc_daily_schedule_v1'],
 });
 
+// Shared boundary constants: HUD (#768) and this bridge must read the same
+// values. DAWN_HOUR is both the night-window end and the 06:00 boundary.
+export const DAWN_HOUR = 6;
+export const NIGHT_START_HOUR = 19.5;
+export const CLOCK_TEXT_RULE = deepFreeze({
+  rounding: 'floor-minute',
+  dawnHour: DAWN_HOUR,
+  nightStartHour: NIGHT_START_HOUR,
+  // Pinned boundary examples: floor, never round-to-nearest.
+  examples: [
+    { hour: 5.999, clockText: '05:59', daynightPhase: 'night' },
+    { hour: 6, clockText: '06:00', daynightPhase: 'morning' },
+  ],
+});
+export const MAX_COMPLETED_SPAWN_IDS = 1000;
+
 // Window tables. `wrapsMidnight` marks the night window whose end hour is
 // on the following day: [startHour, 24) union [0, endHour).
 export const DAYNIGHT_PHASE_WINDOWS = deepFreeze([
-  { phase: 'morning', startHour: 6, endHour: 10, wrapsMidnight: false },
+  { phase: 'morning', startHour: DAWN_HOUR, endHour: 10, wrapsMidnight: false },
   { phase: 'day', startHour: 10, endHour: 16.5, wrapsMidnight: false },
-  { phase: 'sunset', startHour: 16.5, endHour: 19.5, wrapsMidnight: false },
-  { phase: 'night', startHour: 19.5, endHour: 6, wrapsMidnight: true },
+  { phase: 'sunset', startHour: 16.5, endHour: NIGHT_START_HOUR, wrapsMidnight: false },
+  { phase: 'night', startHour: NIGHT_START_HOUR, endHour: DAWN_HOUR, wrapsMidnight: true },
 ]);
 
 export const NPC_PHASE_WINDOWS = deepFreeze([
@@ -82,7 +114,7 @@ export const NIGHT_EVENT_NAMES_KO = deepFreeze({
 });
 
 const MAX_DAY_INDEX = 100000;
-const MAX_COMPLETED_SPAWN_IDS = 1000;
+const MAX_HISTORY_INPUT_IDS = 100000;
 
 function fail(reason) {
   return deepFreeze({ ok: false, reason });
@@ -184,7 +216,16 @@ function lanternIntensityAt(hour) {
   return 1 - smoothstep(hour - 5);
 }
 
+// Dusk-based night identity. Pre-dawn [0, DAWN) belongs to the night that
+// started at the previous day's dusk; [DAWN, 24) belongs to (or, in daytime,
+// is upcoming) the night starting that day. dayIndex 0 pre-dawn is night-1
+// (the pre-game night), kept distinct rather than clamped onto night0.
+function nightStartDayIndexAt(dayIndex, hour) {
+  return hour < DAWN_HOUR ? dayIndex - 1 : dayIndex;
+}
+
 function clockTextAt(hour) {
+  // CLOCK_TEXT_RULE.rounding === 'floor-minute' (shared with #768 HUD).
   const wholeHour = Math.floor(hour);
   const minute = Math.floor((hour - wholeHour) * 60);
   const hh = String(wholeHour).padStart(2, '0');
@@ -206,6 +247,10 @@ export function bridgeHour(hour) {
     daynightPhase,
     npcPhase,
     isNightEventOpen,
+    // Offset from the calendar dayIndex to this night's dusk dayIndex:
+    // -1 pre-dawn, 0 from dawn onward. Host adds it to dayIndex for nightId.
+    nightStartDayOffset: hour < DAWN_HOUR ? -1 : 0,
+    clockTextRounding: CLOCK_TEXT_RULE.rounding,
     lanternIntensity: lanternIntensityAt(hour),
     nightEventIds: isNightEventOpen ? [...NIGHT_EVENT_IDS] : [],
     applied: false,
@@ -232,7 +277,8 @@ export function planNightSpawns(input) {
   const completedSnap = snapshotArray(snap.values.get('completedSpawnIds'));
   if (!completedSnap.ok) return fail('invalid-completed-spawn-ids');
   if (completedSnap.values.length > MAX_COMPLETED_SPAWN_IDS) {
-    return fail('invalid-completed-spawn-ids');
+    // Host must checkpoint first: compactNightSpawnHistory() -> <=1000 ids.
+    return fail('completed-history-exceeds-max-compact-required');
   }
   const completed = new Set();
   for (const id of completedSnap.values) {
@@ -254,13 +300,21 @@ export function planNightSpawns(input) {
   }
 
   const isNightEventOpen = phaseAt(DAYNIGHT_PHASE_WINDOWS, hour) === 'night';
+  const nightStartDayIndex = nightStartDayIndexAt(dayIndex, hour);
+  const nightId = `night${nightStartDayIndex}`;
 
   const plans = NIGHT_EVENT_CATALOG.map((event) => {
-    const spawnId = `${event.eventId}:day${dayIndex}`;
+    const spawnId = `${event.eventId}:${nightId}`;
+    // Legacy calendar-day ids from the pre-v1.1.0 scheme: a completion
+    // recorded on the dusk day, or (pre-dawn) on this calendar day, is the
+    // same night and must block. E.g. 'night_herald:day8' at day9 00:06.
+    const legacySpawnIds = hour < DAWN_HOUR
+      ? [`${event.eventId}:day${nightStartDayIndex}`, `${event.eventId}:day${dayIndex}`]
+      : [`${event.eventId}:day${nightStartDayIndex}`];
     let eligible = false;
     let reason;
-    if (completed.has(spawnId)) {
-      // Same-day respawn block: the host ledger already recorded this spawn.
+    if (completed.has(spawnId) || legacySpawnIds.some((id) => completed.has(id))) {
+      // Same-night respawn block (not same calendar day).
       reason = 'already-completed';
     } else if (!isNightEventOpen) {
       reason = 'night-event-closed';
@@ -276,6 +330,9 @@ export function planNightSpawns(input) {
       eligible,
       reason,
       spawnId,
+      nightId,
+      nightStartDayIndex,
+      legacySpawnIds,
       locationHint: event.locationHint,
     };
   });
@@ -286,6 +343,8 @@ export function planNightSpawns(input) {
     ok: true,
     hour,
     dayIndex,
+    nightId,
+    nightStartDayIndex,
     isNightEventOpen,
     plans,
     applied: false,
@@ -314,5 +373,120 @@ export function resolveNpcPhase(input) {
     npcPhase: phaseAt(NPC_PHASE_WINDOWS, hour),
     daynightPhase,
     isNightEventOpen: daynightPhase === 'night',
+  });
+}
+
+// Host save/re-entry helper: the night identity for a (dayIndex, hour).
+export function nightIdFor(input) {
+  const snap = snapshotObject(input, ['dayIndex', 'hour'], ['dayIndex', 'hour']);
+  if (!snap.ok) return fail('invalid-input');
+  const dayIndex = snap.values.get('dayIndex');
+  if (!Number.isInteger(dayIndex) || dayIndex < 0 || dayIndex > MAX_DAY_INDEX) {
+    return fail('invalid-day-index');
+  }
+  const hour = snap.values.get('hour');
+  if (!isValidHour(hour)) return fail('invalid-hour');
+  const nightStartDayIndex = nightStartDayIndexAt(dayIndex, hour);
+  return deepFreeze({
+    ok: true,
+    dayIndex,
+    hour,
+    clockText: clockTextAt(hour),
+    nightId: `night${nightStartDayIndex}`,
+    nightStartDayIndex,
+    isNightEventOpen: phaseAt(DAYNIGHT_PHASE_WINDOWS, hour) === 'night',
+    applied: false,
+    verified: false,
+  });
+}
+
+const SPAWN_ID_PATTERN = /^([a-z][a-z0-9_]*):(night|day)(-?\d+)$/;
+
+// Checkpoint-compress the host's completed-spawn history to <= maxEntries
+// (default/cap MAX_COMPLETED_SPAWN_IDS=1000). Known-event ids for nights
+// older than the previous night can never block again (one spawn per
+// night, time only moves forward) and are dropped; current + previous
+// night ids are always kept so save/re-entry across midnight still
+// blocks. Unknown/unparseable ids are kept newest-first up to the cap
+// (they may belong to other host systems), oldest dropped first.
+// Accepts up to MAX_HISTORY_INPUT_IDS input ids precisely so an over-cap
+// history can be compacted instead of rejected.
+export function compactNightSpawnHistory(input) {
+  const snap = snapshotObject(
+    input,
+    ['completedSpawnIds', 'dayIndex', 'hour', 'maxEntries'],
+    ['completedSpawnIds', 'dayIndex', 'hour'],
+  );
+  if (!snap.ok) return fail('invalid-input');
+  const dayIndex = snap.values.get('dayIndex');
+  if (!Number.isInteger(dayIndex) || dayIndex < 0 || dayIndex > MAX_DAY_INDEX) {
+    return fail('invalid-day-index');
+  }
+  const hour = snap.values.get('hour');
+  if (!isValidHour(hour)) return fail('invalid-hour');
+  let maxEntries = MAX_COMPLETED_SPAWN_IDS;
+  if (snap.values.has('maxEntries')) {
+    maxEntries = snap.values.get('maxEntries');
+    if (!Number.isInteger(maxEntries) || maxEntries < 1
+      || maxEntries > MAX_COMPLETED_SPAWN_IDS) {
+      return fail('invalid-max-entries');
+    }
+  }
+  const completedSnap = snapshotArray(snap.values.get('completedSpawnIds'));
+  if (!completedSnap.ok || completedSnap.values.length > MAX_HISTORY_INPUT_IDS) {
+    return fail('invalid-completed-spawn-ids');
+  }
+  const seen = new Set();
+  for (const id of completedSnap.values) {
+    if (typeof id !== 'string') return fail('invalid-completed-spawn-ids');
+    if (seen.has(id)) return fail('duplicate-completed-spawn-id');
+    seen.add(id);
+  }
+
+  const nightStartDayIndex = nightStartDayIndexAt(dayIndex, hour);
+  const keepFromNight = nightStartDayIndex - 1; // previous night retained
+  const pinned = [];
+  const unknown = [];
+  let droppedCount = 0;
+  for (const id of completedSnap.values) {
+    const match = SPAWN_ID_PATTERN.exec(id);
+    if (match !== null && NIGHT_EVENT_IDS.includes(match[1])) {
+      const n = Number(match[3]);
+      // Legacy dayN could be the post-midnight half of night N-1, so a
+      // legacy id is only droppable once dayN-1 is older than keepFrom.
+      const earliestNight = match[2] === 'night' ? n : n - 1;
+      if (earliestNight >= keepFromNight && earliestNight <= nightStartDayIndex) {
+        pinned.push(id);
+      } else if (earliestNight > nightStartDayIndex) {
+        // Future-night ids are anomalous; keep them only within the cap
+        // (unknown bucket) so keptCount <= maxEntries always holds.
+        unknown.push(id);
+      } else droppedCount += 1;
+    } else {
+      unknown.push(id);
+    }
+  }
+  // Pinned ids are bounded (2 events x current/previous x new/legacy),
+  // so they always fit; unknown ids fill the remaining budget newest-last.
+  const unknownBudget = Math.max(0, maxEntries - pinned.length);
+  const keptUnknown = unknown.slice(Math.max(0, unknown.length - unknownBudget));
+  droppedCount += unknown.length - keptUnknown.length;
+  const keptSet = new Set([...pinned, ...keptUnknown]);
+  const completedSpawnIds = completedSnap.values.filter((id) => keptSet.has(id));
+
+  return deepFreeze({
+    ok: true,
+    completedSpawnIds,
+    keptCount: completedSpawnIds.length,
+    droppedCount,
+    checkpoint: {
+      nightId: `night${nightStartDayIndex}`,
+      nightStartDayIndex,
+      keepFromNightStartDayIndex: keepFromNight,
+      maxEntries,
+      rule: 'drop-known-older-than-previous-night; unknown-newest-up-to-cap',
+    },
+    applied: false,
+    verified: false,
   });
 }

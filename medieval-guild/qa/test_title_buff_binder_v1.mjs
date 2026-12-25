@@ -7,6 +7,11 @@ import {
   TITLE_PASSIVES,
   bindTitlePassive,
   applyTitlePassive,
+  settleTitleCost,
+  verifyTitleTableSnapshot,
+  TITLE_PASSIVES_SNAPSHOT,
+  TITLE_PASSIVES_SNAPSHOT_HASH,
+  TITLE_COST_SETTLEMENT_RULE,
 } from '../modules/title_buff_binder_v1.js';
 
 const EXPECTED = [
@@ -32,10 +37,10 @@ function apply(id, targetStat, baseValue = 100, context) {
 
 test('메타와 정본 8종 표가 규격대로 얼어 있다', () => {
   assert.equal(MODULE_ID, 'title_buff_binder_v1');
-  assert.equal(MODULE_VERSION, '1.0.0');
+  assert.equal(MODULE_VERSION, '1.1.0');
   assert.deepEqual(BLOCK_META, {
     id: 'title_buff_binder_v1',
-    version: '1.0.0',
+    version: '1.1.0',
     kind: 'pure',
     deps: ['act1_rank_titles'],
   });
@@ -370,4 +375,143 @@ test('입력 무변형, 반환 deep-freeze', () => {
   assert.equal(Object.isFrozen(bound.passive), true);
   const failure = bind('no_such_title');
   assert.equal(Object.isFrozen(failure), true);
+});
+
+test('정수 정산: 여관 base 1 -> 투영 0.9 -> ceil 정산 1 (최소 비용)', () => {
+  assert.deepEqual(TITLE_COST_SETTLEMENT_RULE, {
+    rounding: 'ceil',
+    currencyUnit: 'silver',
+    minimumCost: 1,
+    zeroBaseCost: 0,
+    targetStats: ['inn_cost', 'rumor_cost'],
+    baseKind: 'canonical-pre-title',
+    compounding: 'forbidden',
+    idempotency: 'settlementId-receipt',
+    example: { canonicalBaseValue: 1, computedValue: 0.9, settledValue: 1 },
+  });
+  const settle = (canonicalBaseValue, settlementId = `inn:${canonicalBaseValue}`) =>
+    settleTitleCost({
+      equippedTitleId: 'ash_inn_regular',
+      unlockedTitleIds: ['ash_inn_regular'],
+      targetStat: 'inn_cost',
+      canonicalBaseStat: 'inn_cost',
+      canonicalBaseValue,
+      settlementId,
+    });
+  const one = settle(1);
+  assert.equal(one.ok, true);
+  assert.equal(one.computedValue, 0.9);
+  assert.equal(one.settledValue, 1); // floor/반올림 무료 방지, 할인 소멸 명시
+  assert.equal(one.discountValue, 0);
+  assert.equal(one.rounding, 'ceil');
+  assert.equal(one.minimumCost, 1);
+  assert.equal(one.applied, false);
+  assert.equal(one.verified, false);
+  assert.equal(settle(0).settledValue, 0);
+  assert.equal(settle(10).settledValue, 9);
+  assert.equal(settle(11).settledValue, 10); // ceil(9.9)
+  assert.equal(settle(100).settledValue, 90); // 부동소수 오차로 91 아님
+  // apply 투영에도 정산 미리보기, 비비용 스탯은 null
+  assert.deepEqual(apply('ash_inn_regular', 'inn_cost', 1).costSettlement, {
+    rounding: 'ceil', minimumCost: 1, settledValue: 1,
+  });
+  assert.equal(apply('chain_breaker', 'damage', 100).costSettlement, null);
+});
+
+test('정산 영수증: 동일 해금·장착 재진입은 duplicate, 복리/변조 거부', () => {
+  const input = {
+    equippedTitleId: 'ash_inn_regular',
+    unlockedTitleIds: ['ash_inn_regular', 'dog_hunter'],
+    targetStat: 'rumor_cost',
+    canonicalBaseStat: 'rumor_cost',
+    canonicalBaseValue: 50,
+    settlementId: 'rumor:day8:1',
+  };
+  const first = settleTitleCost(input);
+  assert.equal(first.ok, true);
+  assert.equal(first.settledValue, 45);
+  assert.equal(first.duplicate, false);
+  assert.equal(first.compoundingPrevented, true);
+  assert.deepEqual(first.receipt.unlockedTitleIds, ['ash_inn_regular', 'dog_hunter']);
+  assert.equal(Object.isFrozen(first.receipt), true);
+
+  // 저장한 영수증으로 재진입: 다시 곱하지 않고 같은 값 (45*0.9 아님)
+  const reentry = settleTitleCost({ ...input, priorReceipt: first.receipt });
+  assert.equal(reentry.ok, true);
+  assert.equal(reentry.duplicate, true);
+  assert.equal(reentry.settledValue, 45);
+  assert.deepEqual(reentry.receipt, first.receipt);
+
+  // 다른 settlementId 의 priorReceipt = 이미 정산된 건 재사용 거부
+  assert.deepEqual(
+    settleTitleCost({ ...input, settlementId: 'rumor:day8:2', priorReceipt: first.receipt }),
+    { ok: false, reason: 'already-settled' },
+  );
+  // 같은 id 인데 base/장착/정산값이 다르면 conflict
+  assert.deepEqual(
+    settleTitleCost({ ...input, canonicalBaseValue: 45, priorReceipt: first.receipt }),
+    { ok: false, reason: 'receipt-conflict' },
+  );
+  assert.deepEqual(
+    settleTitleCost({
+      ...input,
+      equippedTitleId: 'dog_hunter',
+      priorReceipt: first.receipt,
+    }),
+    { ok: false, reason: 'receipt-conflict' },
+  );
+  assert.deepEqual(
+    settleTitleCost({
+      ...input,
+      priorReceipt: { ...first.receipt, settledValue: 40 },
+    }),
+    { ok: false, reason: 'receipt-conflict' },
+  );
+});
+
+test('정산 입력 검증: canonical 연결/정수 base/비용 스탯만', () => {
+  const base = {
+    equippedTitleId: 'ash_inn_regular',
+    unlockedTitleIds: ['ash_inn_regular'],
+    targetStat: 'inn_cost',
+    canonicalBaseStat: 'inn_cost',
+    canonicalBaseValue: 10,
+    settlementId: 'inn:x',
+  };
+  assert.deepEqual(
+    settleTitleCost({ ...base, canonicalBaseStat: 'rumor_cost' }),
+    { ok: false, reason: 'canonical-base-stat-mismatch' },
+  );
+  assert.deepEqual(
+    settleTitleCost({ ...base, targetStat: 'damage', canonicalBaseStat: 'damage' }),
+    { ok: false, reason: 'settlement-target-not-cost' },
+  );
+  for (const bad of [0.9, -1, Number.NaN, '10', 1e9 + 1]) {
+    assert.deepEqual(
+      settleTitleCost({ ...base, canonicalBaseValue: bad }),
+      { ok: false, reason: 'invalid-canonical-base-value' },
+      String(bad),
+    );
+  }
+  assert.deepEqual(
+    settleTitleCost({ ...base, settlementId: '' }),
+    { ok: false, reason: 'invalid-settlement-id' },
+  );
+  assert.deepEqual(
+    settleTitleCost({ ...base, equippedTitleId: 'dawn_knight' }),
+    { ok: false, reason: 'title-not-unlocked' },
+  );
+});
+
+test('#770 표 스냅샷/해시 고정 (외부 파일 자동 대조 아님)', () => {
+  assert.equal(TITLE_PASSIVES_SNAPSHOT, JSON.stringify(EXPECTED));
+  assert.equal(TITLE_PASSIVES_SNAPSHOT_HASH, 'fnv1a32:d95db96b');
+  const result = verifyTitleTableSnapshot();
+  assert.equal(result.ok, true);
+  assert.equal(result.hash, 'fnv1a32:d95db96b');
+  assert.equal(result.snapshotMatches, true);
+  assert.equal(result.entryCount, 8);
+  assert.equal(result.source.externalFileChecked, false);
+  assert.equal(result.applied, false);
+  assert.equal(result.verified, false);
 });

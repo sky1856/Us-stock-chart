@@ -17,19 +17,29 @@
 // - forward = (sin(yaw), 0, cos(yaw))   (yaw 를 라디안으로 변환해 계산)
 // - camera position = target - forward * effectiveDistance + (0, height, 0)
 // - lookAt = target + (0, lookAtHeight, 0)
-// - pitchDeg 는 프리셋 기술값이다. 실제 카메라 방향은 position/lookAt 쌍이 정한다.
+// - pitchDeg 는 pose 파생값이다: atan2(height-lookAtHeight, distance) 를
+//   소수 1자리로 반올림한 값(wide 39.2 / quarter 35.5 / back 7.0)이며,
+//   독립 기술값이 아니다. validatePresetCatalog 가 pose 와의 정합을 검증하고,
+//   planCameraPose 는 실제 position/lookAt 에서 계산한 pitchDeg 를 돌려준다
+//   (pull-in 으로 거리가 줄면 pitch 는 그만큼 가팔라진다).
 //
-// 충돌 오프셋 규약 (planCameraPose):
+// 충돌 오프셋 규약 (planCameraPose, 카메라 구 반경 기준):
 // - obstructionDistance 는 target 에서 카메라 방향으로 잰 장애물까지의 거리(선택 입력).
-// - obstructionDistance < distance 이면
+// - 카메라 구가 닿으면(obstructionDistance < distance + radius)
 //     effectiveDistance = max(collision.minDistance, obstructionDistance - collision.radius)
 //   로 카메라를 당긴다(pull-in). clipped = effectiveDistance < distance.
-// - 장애물이 minDistance 보다 가까우면 하한 때문에 카메라가 장애물 너머에 남으므로
-//   stillClipped = true 로 표시한다(effectiveDistance > obstructionDistance 와 동치).
-// - 이것은 오프셋 계산일 뿐 실제 충돌 해소가 아니다. 레이캐스트·실제 해소는 호스트 몫이다.
+// - stillClipped 는 중심이 아니라 구 반경 기준이다:
+//     effectiveDistance + radius > obstructionDistance 이면 true.
+//   예: wide obstruction 8.1, minDistance 8, radius 0.7 -> 중심 8 < 8.1 이어도
+//   구가 8.7 까지 닿으므로 stillClipped=true.
+// - stillClipped 면 safeAlternative 로 minDistance 아래 pull-in 후보 거리/
+//   위치와 재배치 필요 표시(relocationRequired)를 함께 준다. 예: wide
+//   obstruction 4.1 -> 후보 거리 3.4(=4.1-0.7, minDistance 8 아래).
+// - 이것은 오프셋 계산일 뿐 실제 충돌 해소가 아니다. sweep 입력(sweep /
+//   sweepTemplate)을 호스트 raycast/sphere-sweep 에 넘겨 실제 해소는 호스트가 한다.
 
 export const MODULE_ID = 'camera_3mode_presets_v1';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.1.0';
 
 function deepFreeze(value) {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -65,7 +75,7 @@ export const CAMERA_PRESETS = deepFreeze({
   third_person_back: {
     distance: 6.5,
     height: 2.2,
-    pitchDeg: 12,
+    pitchDeg: 7.0, // pose 파생: atan2(2.2-1.4, 6.5)
     fovDeg: 58,
     lookAtHeight: 1.4,
     near: 0.1,
@@ -76,7 +86,7 @@ export const CAMERA_PRESETS = deepFreeze({
   quarter: {
     distance: 14,
     height: 11,
-    pitchDeg: 48,
+    pitchDeg: 35.5, // pose 파생: atan2(11-1.0, 14)
     fovDeg: 50,
     lookAtHeight: 1.0,
     near: 0.1,
@@ -87,7 +97,7 @@ export const CAMERA_PRESETS = deepFreeze({
   wide_overview: {
     distance: 26,
     height: 22,
-    pitchDeg: 55,
+    pitchDeg: 39.2, // pose 파생: atan2(22-0.8, 26)
     fovDeg: 46,
     lookAtHeight: 0.8,
     near: 0.1,
@@ -183,15 +193,100 @@ function copyPreset(preset) {
   };
 }
 
+export const PITCH_BASIS = 'pose-derived';
+export const PITCH_TOLERANCE_DEG = 0.06; // 소수 1자리 반올림 오차 허용
+
+function pitchDegFromGeometry(distance, height, lookAtHeight) {
+  return (Math.atan2(height - lookAtHeight, distance) * 180) / Math.PI;
+}
+
+function round1(value) {
+  return cleanZero(Math.round(value * 10) / 10);
+}
+
+// 프리셋 형태({distance,height,lookAtHeight})에서 pose pitch 를 계산한다.
+export function derivePitchDeg(input) {
+  if (arguments.length !== 1) return fail('invalid_arguments');
+  const snapshot = snapshotObject(
+    input,
+    ['distance', 'height', 'lookAtHeight'],
+    ['distance', 'height', 'lookAtHeight'],
+  );
+  if (!snapshot.ok) return fail(snapshot.reason);
+  const { distance, height, lookAtHeight } = snapshot.value;
+  if (![distance, height, lookAtHeight].every(isFiniteNumber) || distance <= 0) {
+    return fail('pitch_geometry_must_be_finite_positive_distance');
+  }
+  const pitchDeg = pitchDegFromGeometry(distance, height, lookAtHeight);
+  return deepFreeze({
+    ok: true,
+    pitchDeg: cleanZero(pitchDeg),
+    pitchDegRounded: round1(pitchDeg),
+    pitchBasis: PITCH_BASIS,
+    applied: false,
+    verified: false,
+  });
+}
+
+function snapshotPoint(value) {
+  const snapshot = snapshotObject(value, ['x', 'y', 'z'], ['x', 'y', 'z']);
+  if (!snapshot.ok) return null;
+  const { x, y, z } = snapshot.value;
+  if (![x, y, z].every(isFiniteNumber)) return null;
+  return { x, y, z };
+}
+
+// 실제 pose(position/lookAt)의 pitch 가 기대값과 정합하는지 검증한다.
+// verified 는 본편/실기기 검증이 아니므로 계속 false, 판정은 pitchMatches.
+export function verifyCameraPosePitch(input) {
+  if (arguments.length !== 1) return fail('invalid_arguments');
+  const snapshot = snapshotObject(
+    input,
+    ['position', 'lookAt', 'expectedPitchDeg', 'toleranceDeg'],
+    ['position', 'lookAt', 'expectedPitchDeg'],
+  );
+  if (!snapshot.ok) return fail(snapshot.reason);
+  const position = snapshotPoint(snapshot.value.position);
+  const lookAt = snapshotPoint(snapshot.value.lookAt);
+  const { expectedPitchDeg } = snapshot.value;
+  const toleranceDeg = Object.prototype.hasOwnProperty.call(snapshot.value, 'toleranceDeg')
+    ? snapshot.value.toleranceDeg
+    : PITCH_TOLERANCE_DEG;
+  if (position === null || lookAt === null || !isFiniteNumber(expectedPitchDeg)
+    || !isFiniteNumber(toleranceDeg) || toleranceDeg < 0) {
+    return fail('pitch_verify_input_invalid');
+  }
+  const horizontal = Math.hypot(position.x - lookAt.x, position.z - lookAt.z);
+  if (horizontal <= 0) return fail('pitch_verify_input_invalid');
+  const actualPitchDeg = (Math.atan2(position.y - lookAt.y, horizontal) * 180) / Math.PI;
+  const deltaDeg = actualPitchDeg - expectedPitchDeg;
+  return deepFreeze({
+    ok: true,
+    actualPitchDeg: cleanZero(actualPitchDeg),
+    expectedPitchDeg,
+    deltaDeg: cleanZero(deltaDeg),
+    toleranceDeg,
+    pitchMatches: Math.abs(deltaDeg) <= toleranceDeg,
+    pitchBasis: PITCH_BASIS,
+    applied: false,
+    verified: false,
+  });
+}
+
 export function getCameraPreset(modeId) {
   if (arguments.length !== 1 || !isKnownMode(modeId)) {
     return fail('unknown_camera_mode');
   }
+  const preset = CAMERA_PRESETS[modeId];
   return deepFreeze({
     ok: true,
     modeId,
     labelKo: CAMERA_MODE_LABELS_KO[modeId],
-    preset: copyPreset(CAMERA_PRESETS[modeId]),
+    preset: copyPreset(preset),
+    pitchBasis: PITCH_BASIS,
+    derivedPitchDeg: cleanZero(
+      pitchDegFromGeometry(preset.distance, preset.height, preset.lookAtHeight),
+    ),
     applied: false,
     verified: false,
   });
@@ -245,13 +340,24 @@ export function interpolateCameraPresets(input) {
   const to = CAMERA_PRESETS[toMode];
   const lerp = (a, b) => cleanZero(a + (b - a) * easedT);
 
-  const preset = {};
+  const lerped = {};
   for (const field of PRESET_NUMERIC_FIELDS) {
-    if (field === 'transitionMs') {
-      continue;
+    if (field === 'transitionMs' || field === 'pitchDeg') {
+      continue; // pitchDeg 는 보간하지 않고 pose 로부터 파생한다
     }
-    preset[field] = lerp(from[field], to[field]);
+    lerped[field] = lerp(from[field], to[field]);
   }
+  const preset = {
+    distance: lerped.distance,
+    height: lerped.height,
+    pitchDeg: round1(
+      pitchDegFromGeometry(lerped.distance, lerped.height, lerped.lookAtHeight),
+    ),
+    fovDeg: lerped.fovDeg,
+    lookAtHeight: lerped.lookAtHeight,
+    near: lerped.near,
+    far: lerped.far,
+  };
   preset.collision = {
     minDistance: lerp(from.collision.minDistance, to.collision.minDistance),
     radius: lerp(from.collision.radius, to.collision.radius),
@@ -265,6 +371,21 @@ export function interpolateCameraPresets(input) {
     t: cleanZero(t),
     easedT,
     preset,
+    pitchBasis: PITCH_BASIS,
+    // 호스트 raycast/sphere-sweep 입력 템플릿. target/yaw 가 있어야 실제
+    // origin/direction 이 되므로 planCameraSweep 으로 완성해 넘긴다.
+    sweepTemplate: {
+      kind: 'sphere-sweep',
+      sphereRadius: preset.collision.radius,
+      minDistance: preset.collision.minDistance,
+      maxDistance: cleanZero(Math.hypot(
+        preset.distance,
+        preset.height - preset.lookAtHeight,
+      )),
+      horizontalDistance: preset.distance,
+      pitchDeg: preset.pitchDeg,
+      requiresTargetAndYaw: true,
+    },
     applied: false,
     verified: false,
   });
@@ -273,6 +394,136 @@ export function interpolateCameraPresets(input) {
 function normalizeYawDeg(yawDeg) {
   const normalized = ((yawDeg % 360) + 360) % 360;
   return cleanZero(normalized);
+}
+
+// preset(카탈로그 또는 보간 결과) + target/yaw/장애물로 pose 와 호스트
+// sphere-sweep 입력을 만든다. stillClipped 는 구 반경 기준이다.
+function buildPose(preset, identity, target, yawDeg, hasObstruction, obstructionDistance) {
+  const { x, y, z } = target;
+  const { minDistance, radius } = preset.collision;
+  let effectiveDistance = preset.distance;
+  let clipped = false;
+  let stillClipped = false;
+  if (hasObstruction && obstructionDistance < preset.distance + radius) {
+    effectiveDistance = Math.max(minDistance, obstructionDistance - radius);
+    clipped = effectiveDistance < preset.distance;
+    // 중심이 아니라 구가 장애물에 닿는가: wide 8.1/min8/r.7 -> 8.7>8.1 true.
+    stillClipped = effectiveDistance + radius > obstructionDistance + 1e-9;
+  }
+
+  const normalizedYawDeg = normalizeYawDeg(yawDeg);
+  const yawRad = (normalizedYawDeg * Math.PI) / 180;
+  const forwardX = Math.sin(yawRad);
+  const forwardZ = Math.cos(yawRad);
+  const positionAt = (distance) => ({
+    x: cleanZero(x - forwardX * distance),
+    y: cleanZero(y + preset.height),
+    z: cleanZero(z - forwardZ * distance),
+  });
+  const position = positionAt(effectiveDistance);
+  const lookAt = {
+    x: cleanZero(x),
+    y: cleanZero(y + preset.lookAtHeight),
+    z: cleanZero(z),
+  };
+  const actualPitchDeg = pitchDegFromGeometry(
+    effectiveDistance,
+    preset.height,
+    preset.lookAtHeight,
+  );
+
+  // stillClipped 면 minDistance 하한을 깨는 pull-in 후보를 안전 대체안으로
+  // 표시한다. 실제 재배치(yaw 변경 등)와 최종 판정은 호스트 sweep 몫이다.
+  let safeAlternative = null;
+  if (stillClipped) {
+    const suggestedDistance = Math.max(0, obstructionDistance - radius);
+    safeAlternative = {
+      kind: 'pull-in-below-min-distance-or-relocate',
+      suggestedEffectiveDistance: cleanZero(suggestedDistance),
+      belowMinDistance: suggestedDistance < minDistance,
+      minDistance,
+      sphereRadius: radius,
+      obstructionDistance,
+      position: positionAt(suggestedDistance),
+      lookAt,
+      requiresHostRelocation: true,
+      requiresHostRaycast: true,
+    };
+  }
+
+  // lookAt -> camera 중심 sphere-sweep 입력(호스트 raycast 그대로 사용).
+  const sweepVector = {
+    x: position.x - lookAt.x,
+    y: position.y - lookAt.y,
+    z: position.z - lookAt.z,
+  };
+  const sweepLength = Math.hypot(sweepVector.x, sweepVector.y, sweepVector.z);
+
+  return deepFreeze({
+    ok: true,
+    ...identity,
+    yawDeg: normalizedYawDeg,
+    position,
+    lookAt,
+    pitchDeg: cleanZero(actualPitchDeg),
+    presetPitchDeg: preset.pitchDeg,
+    pitchBasis: PITCH_BASIS,
+    fovDeg: preset.fovDeg,
+    near: preset.near,
+    far: preset.far,
+    effectiveDistance: cleanZero(effectiveDistance),
+    clipped,
+    stillClipped,
+    relocationRequired: stillClipped,
+    safeAlternative,
+    sweep: {
+      kind: 'sphere-sweep',
+      origin: lookAt,
+      end: position,
+      direction: {
+        x: cleanZero(sweepVector.x / sweepLength),
+        y: cleanZero(sweepVector.y / sweepLength),
+        z: cleanZero(sweepVector.z / sweepLength),
+      },
+      maxDistance: cleanZero(sweepLength),
+      sphereRadius: radius,
+      minDistance,
+    },
+    applied: false,
+    verified: false,
+  });
+}
+
+function validatePoseInputs(snapshotValue) {
+  const { target, yawDeg, obstructionDistance } = snapshotValue;
+  if (!isFiniteNumber(yawDeg)) return { ok: false, reason: 'yaw_deg_must_be_finite' };
+  const hasObstruction = Object.prototype.hasOwnProperty.call(
+    snapshotValue,
+    'obstructionDistance',
+  );
+  if (
+    hasObstruction &&
+    (!isFiniteNumber(obstructionDistance) ||
+      obstructionDistance < 0 ||
+      obstructionDistance > MAX_OBSTRUCTION_DISTANCE)
+  ) {
+    return { ok: false, reason: 'obstruction_distance_must_be_finite_0_to_1000' };
+  }
+  const targetSnapshot = snapshotObject(target, ['x', 'y', 'z'], ['x', 'y', 'z']);
+  if (!targetSnapshot.ok) return { ok: false, reason: targetSnapshot.reason };
+  const { x, y, z } = targetSnapshot.value;
+  for (const coordinate of [x, y, z]) {
+    if (!isFiniteNumber(coordinate) || Math.abs(coordinate) > MAX_COORDINATE_ABS) {
+      return { ok: false, reason: 'target_coordinate_out_of_range' };
+    }
+  }
+  return {
+    ok: true,
+    target: { x, y, z },
+    yawDeg,
+    hasObstruction,
+    obstructionDistance,
+  };
 }
 
 export function planCameraPose(input) {
@@ -287,79 +538,46 @@ export function planCameraPose(input) {
   if (!snapshot.ok) {
     return fail(snapshot.reason);
   }
-  const { modeId, target, yawDeg, obstructionDistance } = snapshot.value;
+  const { modeId } = snapshot.value;
   if (!isKnownMode(modeId)) {
     return fail('unknown_camera_mode');
   }
-  if (!isFiniteNumber(yawDeg)) {
-    return fail('yaw_deg_must_be_finite');
-  }
-  const hasObstruction = Object.prototype.hasOwnProperty.call(
-    snapshot.value,
-    'obstructionDistance',
+  const poseInputs = validatePoseInputs(snapshot.value);
+  if (!poseInputs.ok) return fail(poseInputs.reason);
+  return buildPose(
+    CAMERA_PRESETS[modeId],
+    { modeId },
+    poseInputs.target,
+    poseInputs.yawDeg,
+    poseInputs.hasObstruction,
+    poseInputs.obstructionDistance,
   );
-  if (
-    hasObstruction &&
-    (!isFiniteNumber(obstructionDistance) ||
-      obstructionDistance < 0 ||
-      obstructionDistance > MAX_OBSTRUCTION_DISTANCE)
-  ) {
-    return fail('obstruction_distance_must_be_finite_0_to_1000');
-  }
+}
 
-  const targetSnapshot = snapshotObject(target, ['x', 'y', 'z'], ['x', 'y', 'z']);
-  if (!targetSnapshot.ok) {
-    return fail(targetSnapshot.reason);
-  }
-  const { x, y, z } = targetSnapshot.value;
-  for (const coordinate of [x, y, z]) {
-    if (!isFiniteNumber(coordinate) || Math.abs(coordinate) > MAX_COORDINATE_ABS) {
-      return fail('target_coordinate_out_of_range');
-    }
-  }
-
-  const preset = CAMERA_PRESETS[modeId];
-  let effectiveDistance = preset.distance;
-  let clipped = false;
-  let stillClipped = false;
-  if (hasObstruction && obstructionDistance < preset.distance) {
-    effectiveDistance = Math.max(
-      preset.collision.minDistance,
-      obstructionDistance - preset.collision.radius,
-    );
-    clipped = effectiveDistance < preset.distance;
-    // 하한 때문에 카메라가 장애물 너머에 남는 경우.
-    stillClipped = effectiveDistance > obstructionDistance;
-  }
-
-  const normalizedYawDeg = normalizeYawDeg(yawDeg);
-  const yawRad = (normalizedYawDeg * Math.PI) / 180;
-  const forwardX = Math.sin(yawRad);
-  const forwardZ = Math.cos(yawRad);
-
-  return deepFreeze({
-    ok: true,
-    modeId,
-    yawDeg: normalizedYawDeg,
-    position: {
-      x: cleanZero(x - forwardX * effectiveDistance),
-      y: cleanZero(y + preset.height),
-      z: cleanZero(z - forwardZ * effectiveDistance),
-    },
-    lookAt: {
-      x: cleanZero(x),
-      y: cleanZero(y + preset.lookAtHeight),
-      z: cleanZero(z),
-    },
-    fovDeg: preset.fovDeg,
-    near: preset.near,
-    far: preset.far,
-    effectiveDistance: cleanZero(effectiveDistance),
-    clipped,
-    stillClipped,
-    applied: false,
-    verified: false,
-  });
+// 보간 preset 을 target/yaw 와 결합해 호스트 raycast/sphere-sweep 입력
+// 형태(sweep.origin/direction/maxDistance/sphereRadius)로 완성한다.
+export function planCameraSweep(input) {
+  if (arguments.length !== 1) return fail('invalid_arguments');
+  const snapshot = snapshotObject(
+    input,
+    ['fromMode', 'toMode', 't', 'target', 'yawDeg', 'obstructionDistance'],
+    ['fromMode', 'toMode', 't', 'target', 'yawDeg'],
+  );
+  if (!snapshot.ok) return fail(snapshot.reason);
+  const { fromMode, toMode, t } = snapshot.value;
+  const interpolated = interpolateCameraPresets({ fromMode, toMode, t });
+  if (!interpolated.ok) return interpolated;
+  const poseInputs = validatePoseInputs(snapshot.value);
+  if (!poseInputs.ok) return fail(poseInputs.reason);
+  const pose = buildPose(
+    interpolated.preset,
+    { fromMode, toMode, t: interpolated.t, easedT: interpolated.easedT },
+    poseInputs.target,
+    poseInputs.yawDeg,
+    poseInputs.hasObstruction,
+    poseInputs.obstructionDistance,
+  );
+  return deepFreeze({ ...pose, preset: interpolated.preset });
 }
 
 export function validatePresetCatalog() {
@@ -413,6 +631,19 @@ export function validatePresetCatalog() {
     }
     if (!(preset.pitchDeg >= 0 && preset.pitchDeg <= 90)) {
       errors.push(`pitch_out_of_range:${modeId}`);
+    }
+    // pitchDeg 는 pose 파생값이어야 한다(독립 기술값 금지).
+    if (isFiniteNumber(preset.distance) && preset.distance > 0
+      && isFiniteNumber(preset.height) && isFiniteNumber(preset.lookAtHeight)
+      && isFiniteNumber(preset.pitchDeg)) {
+      const derived = pitchDegFromGeometry(
+        preset.distance,
+        preset.height,
+        preset.lookAtHeight,
+      );
+      if (Math.abs(derived - preset.pitchDeg) > PITCH_TOLERANCE_DEG) {
+        errors.push(`pitch_pose_mismatch:${modeId}`);
+      }
     }
     if (!(preset.fovDeg >= 30 && preset.fovDeg <= 90)) {
       errors.push(`fov_out_of_range:${modeId}`);
