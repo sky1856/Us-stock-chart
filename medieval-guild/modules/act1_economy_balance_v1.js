@@ -1,5 +1,15 @@
 // act1_economy_balance_v1.js — 순수 로직: Act1 경제 밸런스 (Lv50 곡선 + 단일 유품 5단계)
-// #739 닷 HOLD 보완 (v1.1.0):
+// 단일 기준 파일이다. 같은 이름의 .mjs 는 이 파일을 재export만 하며
+// 별도 표/로직을 갖지 않는다(구 v1.0.0 직업별표 중복 기준 제거).
+// #739 닷 HOLD 보완 (v1.2.0):
+// - 원장 합 대조: create 는 opening_balance 영수증(시작 골드/재료)을 원장
+//   첫 항목으로 남긴다. restore/모든 연산은 골드 = opening + 레벨업보상
+//   + earn - spend - 강화비용, 재료 = opening - 강화비용 을 대조하고
+//   earn/spend 의 goldAfter 연속성까지 검증한다. 골드/재료 단독 변조는
+//   receipt_mismatch 로 거부된다.
+// - stage1 무료 강화는 오두막 상자 수령영수증(chestReceipt, #741 형식:
+//   receiptId/itemId/jobId/eventId) 없이는 금지된다. 영수증은 stage1
+//   강화 영수증에 기록되어 restore 시에도 대조된다.
 // - 직업별 개별표 폐기 → 단일 5단계표(RELIC_STAGES) 하나로 통일.
 //     1단계 Lv1  무료
 //     2단계 Lv12 iron 8, leather 4, 150G
@@ -26,12 +36,21 @@
 //   { ok:true, ... } | { ok:false, reason, state? }
 
 export const MODULE_ID = 'act1_economy_balance_v1';
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 export const MAX_LEVEL = 50;
 export const MAX_RELIC_STAGE = 5;
 
 const DANGEROUS = new Set(['__proto__', 'constructor', 'prototype']);
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+// #740 killId / #741 eventId 와 공통 eventKey 규격: 영숫자 시작,
+// 영숫자·_·:·- 허용, 최대 80자 (예: 'battle:1').
+export const EVENT_KEY_MAX_LENGTH = 80;
+const EVENT_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9_:\-]{0,79}$/;
+export function isValidEventKey(value) {
+  return typeof value === 'string' && EVENT_KEY_RE.test(value) && !DANGEROUS.has(value);
+}
+const JOB_ID_RE = /^[a-z][a-z0-9_]{1,31}$/;
+const OPENING_TX_ID = 'opening_balance';
 const MAX_SAFE_AMOUNT = 1_000_000_000;
 const MAX_RECEIPTS = 10000;
 
@@ -198,6 +217,9 @@ export const BLOCK_META = deepFreeze({
   relicDismantlable: false,
   ownership: 'ownerId_required_on_every_mutation',
   receipts: 'txId_unique_append_only_ledger',
+  openingReceipt: 'opening_balance_first_gold_materials_reconciled',
+  stage1ChestReceiptRequired: true,
+  eventKey: 'alnum_start_[A-Za-z0-9_:-]_max80',
 });
 
 export function getRelicStageCost(targetStage) {
@@ -220,12 +242,13 @@ export function getRelicStageCost(targetStage) {
 // state = { ownerId, gold, totalExp, level, materials:{id:qty},
 //           relicStage:0..5, receipts:[receipt] }
 const STATE_KEYS = new Set(['ownerId', 'gold', 'totalExp', 'level', 'materials', 'relicStage', 'receipts']);
-const RECEIPT_TYPES = new Set(['grant_exp', 'earn_gold', 'spend_gold', 'relic_upgrade']);
+const RECEIPT_TYPES = new Set(['opening_balance', 'grant_exp', 'earn_gold', 'spend_gold', 'relic_upgrade']);
 const RECEIPT_KEYS = {
+  opening_balance: new Set(['txId', 'type', 'ownerId', 'gold', 'materials']),
   grant_exp: new Set(['txId', 'type', 'ownerId', 'amount', 'appliedExp', 'fromLevel', 'toLevel', 'goldReward']),
   earn_gold: new Set(['txId', 'type', 'ownerId', 'amount', 'goldAfter']),
   spend_gold: new Set(['txId', 'type', 'ownerId', 'amount', 'goldAfter']),
-  relic_upgrade: new Set(['txId', 'type', 'ownerId', 'fromStage', 'toStage', 'goldCost', 'materialsCost']),
+  relic_upgrade: new Set(['txId', 'type', 'ownerId', 'fromStage', 'toStage', 'goldCost', 'materialsCost', 'chestReceipt']),
 };
 
 function validateMaterials(input) {
@@ -238,6 +261,20 @@ function validateMaterials(input) {
     materials[id] = qty;
   }
   return { ok: true, value: materials };
+}
+
+// #741 heirloomReceipt 와 같은 형식. descriptor snapshot이라 getter는
+// 호출되지 않고 accessor는 거부된다. 유효하면 복사본, 아니면 null.
+function validateChestReceipt(input) {
+  const snap = snapshotPlainObject(input, new Set(['receiptId', 'itemId', 'jobId', 'eventId']));
+  if (!snap.ok) return null;
+  const r = snap.value;
+  if (Object.keys(r).length !== 4) return null;
+  if (!isValidEventKey(r.eventId)) return null;
+  if (typeof r.jobId !== 'string' || !JOB_ID_RE.test(r.jobId)) return null;
+  if (r.itemId !== `heirloom_${r.jobId}`) return null;
+  if (r.receiptId !== `heirloom_receipt_${r.eventId}`) return null;
+  return { receiptId: r.receiptId, itemId: r.itemId, jobId: r.jobId, eventId: r.eventId };
 }
 
 function validateReceipt(input, ownerId) {
@@ -253,7 +290,14 @@ function validateReceipt(input, ownerId) {
   }
   if (!isValidId(r.txId)) return { ok: false, reason: 'invalid_tx_id' };
   if (r.ownerId !== ownerId) return { ok: false, reason: 'owner_mismatch' };
-  if (type === 'grant_exp') {
+  if (type === 'opening_balance') {
+    if (r.txId !== OPENING_TX_ID || !isValidAmount(r.gold)) {
+      return { ok: false, reason: 'invalid_receipt' };
+    }
+    const mats = validateMaterials(r.materials);
+    if (!mats.ok) return { ok: false, reason: 'invalid_receipt' };
+    r.materials = mats.value;
+  } else if (type === 'grant_exp') {
     if (!isValidAmount(r.amount) || !isValidAmount(r.appliedExp) || r.appliedExp > r.amount
       || !checkLevel(r.fromLevel) || !checkLevel(r.toLevel) || r.toLevel < r.fromLevel
       || !isValidAmount(r.goldReward)) return { ok: false, reason: 'invalid_receipt' };
@@ -279,6 +323,15 @@ function validateReceipt(input, ownerId) {
       return { ok: false, reason: 'receipt_mismatch' };
     }
     r.materialsCost = { ...cost.materials };
+    // stage1 무료 강화는 상자 수령영수증이 기록돼 있어야 한다.
+    // stage2+ 영수증에는 상자 영수증을 다시 싣지 않는다(null 고정).
+    if (r.toStage === 1) {
+      const chest = validateChestReceipt(r.chestReceipt);
+      if (!chest) return { ok: false, reason: 'chest_receipt_required' };
+      r.chestReceipt = chest;
+    } else if (r.chestReceipt !== null) {
+      return { ok: false, reason: 'receipt_mismatch' };
+    }
   }
   return { ok: true, value: r };
 }
@@ -309,20 +362,63 @@ function validateState(input) {
   const seenTx = new Set();
   let appliedExpSum = 0;
   let upgradeCount = 0;
+  let openingCount = 0;
+  // 영수증 합 대조용 running balance. opening 이 첫 항목이어야 하며,
+  // 이후 모든 골드/재료 변동은 영수증으로만 설명돼야 한다.
+  let runningGold = null;
+  const runningMaterials = {};
+  for (const id of MATERIAL_IDS) runningMaterials[id] = 0;
   for (const raw of receiptsSnap.value) {
     const v = validateReceipt(raw, s.ownerId);
     if (!v.ok) return v;
     if (seenTx.has(v.value.txId)) return { ok: false, reason: 'duplicate_tx_id' };
     seenTx.add(v.value.txId);
-    if (v.value.type === 'grant_exp') appliedExpSum += v.value.appliedExp;
-    if (v.value.type === 'relic_upgrade') {
-      upgradeCount += 1;
-      // 강화 영수증은 1단계부터 순서대로 쌓여야 한다.
-      if (v.value.toStage !== upgradeCount) return { ok: false, reason: 'receipt_mismatch' };
+    const r = v.value;
+    if (r.type === 'opening_balance') {
+      openingCount += 1;
+      if (receipts.length !== 0 || openingCount !== 1) {
+        return { ok: false, reason: 'receipt_mismatch' };
+      }
+      runningGold = r.gold;
+      for (const id of MATERIAL_IDS) runningMaterials[id] = r.materials[id];
+    } else {
+      if (runningGold === null) return { ok: false, reason: 'receipt_mismatch' };
+      if (r.type === 'grant_exp') {
+        appliedExpSum += r.appliedExp;
+        runningGold += r.goldReward;
+      } else if (r.type === 'earn_gold') {
+        runningGold += r.amount;
+        if (r.goldAfter !== runningGold) return { ok: false, reason: 'receipt_mismatch' };
+      } else if (r.type === 'spend_gold') {
+        runningGold -= r.amount;
+        if (runningGold < 0 || r.goldAfter !== runningGold) {
+          return { ok: false, reason: 'receipt_mismatch' };
+        }
+      } else if (r.type === 'relic_upgrade') {
+        upgradeCount += 1;
+        // 강화 영수증은 1단계부터 순서대로 쌓여야 한다.
+        if (r.toStage !== upgradeCount) return { ok: false, reason: 'receipt_mismatch' };
+        runningGold -= r.goldCost;
+        if (runningGold < 0) return { ok: false, reason: 'receipt_mismatch' };
+        for (const [id, qty] of Object.entries(r.materialsCost)) {
+          runningMaterials[id] -= qty;
+          if (runningMaterials[id] < 0) return { ok: false, reason: 'receipt_mismatch' };
+        }
+      }
+      if (!isValidAmount(runningGold)) return { ok: false, reason: 'receipt_mismatch' };
     }
-    receipts.push(v.value);
+    receipts.push(r);
   }
-  // 원장 정합성: 적용 경험치 합 = totalExp, 강화 영수증 수 = 현재 단계.
+  // 원장 정합성: opening 필수, 적용 경험치 합 = totalExp,
+  // 강화 영수증 수 = 현재 단계, 골드/재료 = 영수증 합 대조 결과.
+  if (openingCount !== 1 || runningGold !== s.gold) {
+    return { ok: false, reason: 'receipt_mismatch' };
+  }
+  for (const id of MATERIAL_IDS) {
+    if (runningMaterials[id] !== mats.value[id]) {
+      return { ok: false, reason: 'receipt_mismatch' };
+    }
+  }
   if (appliedExpSum !== s.totalExp) return { ok: false, reason: 'receipt_mismatch' };
   if (upgradeCount !== s.relicStage) return { ok: false, reason: 'receipt_mismatch' };
 
@@ -346,7 +442,8 @@ function cloneState(state) {
 
 // ── create / restore ─────────────────────────────────────────────────────────
 // 신규 생성 전용. totalExp/level/relicStage/receipts 를 넘기면 unknown_key 거부
-// (그건 복원이므로 restoreEconomyState 사용). 시작 gold/materials 는 호출자 지급분.
+// (그건 복원이므로 restoreEconomyState 사용). 시작 gold/materials 는 호출자
+// 지급분이며 opening_balance 영수증으로 원장에 기록돼 이후 합 대조 기준이 된다.
 export function createEconomyState(options) {
   const snap = snapshotPlainObject(options, new Set(['ownerId', 'gold', 'materials']));
   if (!snap.ok) return fail(snap.reason, null);
@@ -358,7 +455,11 @@ export function createEconomyState(options) {
   if (!mats.ok) return fail(mats.reason, null);
   const state = cloneState({
     ownerId: o.ownerId, gold, totalExp: 0, level: 1,
-    materials: mats.value, relicStage: 0, receipts: [],
+    materials: mats.value, relicStage: 0,
+    receipts: [{
+      txId: OPENING_TX_ID, type: 'opening_balance', ownerId: o.ownerId,
+      gold, materials: { ...mats.value },
+    }],
   });
   return deepFreeze({ ok: true, created: true, restored: false, state });
 }
@@ -440,13 +541,30 @@ export function spendGold(state, request) {
 
 // 유품 강화: 소유자만, 현재+1 단계만, 레벨 게이트, 비용 정확 차감, 실패율 0%.
 export function upgradeRelic(state, request) {
-  const b = beginMutation(state, request, new Set(['ownerId', 'txId', 'targetStage']));
+  const b = beginMutation(state, request, new Set(['ownerId', 'txId', 'targetStage', 'chestReceipt']));
   if (!b.ok) return b.result;
   const { targetStage } = b.req;
   if (!isSafeInt(targetStage, 1, MAX_RELIC_STAGE)) return fail('invalid_stage', b.before);
   const currentStage = b.state.relicStage;
   if (targetStage <= currentStage) return fail('duplicate_stage', b.before);
   if (targetStage > currentStage + 1) return fail('stage_skip', b.before);
+  // stage1 무료 강화: 상자 수령영수증 없이는 금지. stage2+ 에 영수증을
+  // 다시 넘기면 stage1에 기록된 것과 정확히 같아야 한다.
+  let chestReceipt = null;
+  if (targetStage === 1) {
+    if (b.req.chestReceipt === undefined || b.req.chestReceipt === null) {
+      return fail('chest_receipt_required', b.before);
+    }
+    chestReceipt = validateChestReceipt(b.req.chestReceipt);
+    if (!chestReceipt) return fail('invalid_chest_receipt', b.before);
+  } else if (b.req.chestReceipt !== undefined && b.req.chestReceipt !== null) {
+    const provided = validateChestReceipt(b.req.chestReceipt);
+    const recorded = b.state.receipts.find(
+      (r) => r.type === 'relic_upgrade' && r.toStage === 1)?.chestReceipt;
+    if (!provided || JSON.stringify(provided) !== JSON.stringify(recorded)) {
+      return fail('chest_receipt_mismatch', b.before);
+    }
+  }
   const cost = RELIC_STAGES[targetStage - 1];
   if (b.state.level < cost.requiredLevel) return fail('level_gate', b.before);
   if (b.state.gold < cost.gold) return fail('insufficient_gold', b.before);
@@ -461,6 +579,7 @@ export function upgradeRelic(state, request) {
     txId: b.req.txId, type: 'relic_upgrade', ownerId: b.state.ownerId,
     fromStage: currentStage, toStage: targetStage,
     goldCost: cost.gold, materialsCost: { ...cost.materials },
+    chestReceipt,
   });
 }
 
