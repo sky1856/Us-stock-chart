@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  MODULE_ID, VERSION, BLOCK_META, GAME_ACTIONS, CHARACTER_CLASSES,
+  MODULE_ID, VERSION, BLOCK_META, GAME_ACTIONS, CHARACTER_CLASSES, CLASS_ALIASES,
+  RESERVED_EXTENSION_CLASSES,
+  canonicalClassId,
   DEFAULT_CLIPS, DEFAULT_CATALOG, MixamoCatalogError,
   validateClipDescriptor, validateCatalog, createCatalog,
   getClip, resolveClip, findClips, searchClips, coverageReport, getManifest,
@@ -26,13 +28,22 @@ const base = () => ({
 // 메타
 check('MODULE_ID/VERSION/BLOCK_META', () => {
   assert.equal(MODULE_ID, 'mixamo_clip_catalog_v1');
-  assert.equal(VERSION, '1.0.0');
+  assert.equal(VERSION, '1.0.2');
   assert.equal(BLOCK_META.id, MODULE_ID);
   assert.equal(BLOCK_META.version, VERSION);
   assert.equal(BLOCK_META.deterministic, true);
   assert.equal(BLOCK_META.usesRandom, false);
   assert.equal(BLOCK_META.assetOwnershipClaim, false);
   assert.ok(Object.isFrozen(BLOCK_META));
+  assert.deepEqual([...CHARACTER_CLASSES], ['warrior', 'mage', 'rogue', 'ranger']);
+  assert.deepEqual({ ...CLASS_ALIASES }, { archer: 'ranger' });
+  assert.ok(Object.isFrozen(CLASS_ALIASES));
+  assert.equal(canonicalClassId('archer'), 'ranger');
+  assert.equal(canonicalClassId('ranger'), 'ranger');
+  assert.equal(canonicalClassId('common'), 'common');
+  assert.equal(canonicalClassId('cleric'), null);
+  assert.equal(canonicalClassId('paladin'), null);
+  assert.equal(canonicalClassId(42), null);
 });
 
 check('기본 카탈로그 유효 + 동결', () => {
@@ -59,8 +70,9 @@ check('직업 전용 우선, 없으면 common 폴백', () => {
   assert.equal(resolveClip(undefined, 'attack', 'warrior').id, 'warrior-attack');
   assert.equal(resolveClip(undefined, 'attack', 'mage').id, 'mage-attack');
   assert.equal(resolveClip(undefined, 'torchWalk', 'rogue').id, 'common-torch-walk');
-  assert.equal(resolveClip(undefined, 'talk', 'cleric').id, 'common-talk');
-  assert.equal(resolveClip(undefined, 'bowShoot', 'archer').id, 'archer-bow-shoot');
+  assert.equal(resolveClip(undefined, 'talk', 'mage').id, 'common-talk');
+  assert.equal(resolveClip(undefined, 'bowShoot', 'ranger').id, 'ranger-bow-shoot');
+  assert.equal(resolveClip(undefined, 'bowShoot', 'archer').id, 'ranger-bow-shoot'); // alias
   assert.equal(resolveClip(undefined, 'bowShoot', 'warrior').id, 'common-bow-shoot');
 });
 
@@ -87,6 +99,7 @@ check('getClip / 미등록 fail-closed', () => {
   throwsCode(() => getClip(undefined, 42), 'INVALID_ID');
   throwsCode(() => resolveClip(undefined, 'fly', 'warrior'), 'UNREGISTERED_ACTION');
   throwsCode(() => resolveClip(undefined, 'idle', 'paladin'), 'UNREGISTERED_CLASS');
+  throwsCode(() => resolveClip(undefined, 'idle', 'cleric'), 'UNREGISTERED_CLASS');
   throwsCode(() => resolveClip(undefined, 'idle', 'warrior', { variant: 'alt' }), 'UNREGISTERED_CLIP');
   throwsCode(() => resolveClip(undefined, 'idle', 'warrior', { bogus: 1 }), 'UNKNOWN_FIELD');
 });
@@ -206,8 +219,195 @@ check('manifest', () => {
   assert.equal(m.actionCount, GAME_ACTIONS.length);
   assert.equal(m.classCount, CHARACTER_CLASSES.length);
   assert.equal(m.coverageComplete, true);
+  assert.deepEqual([...m.classes], ['warrior', 'mage', 'rogue', 'ranger']);
+  assert.deepEqual({ ...m.classAliases }, { archer: 'ranger' });
+  assert.deepEqual([...m.reservedExtensionClasses], ['cleric']);
   assert.equal(m.assetOwnershipClaim, false);
   assert.ok(Object.isFrozen(m));
+});
+
+check('archer alias 정규화 (descriptor/find/중복 슬롯)', () => {
+  const aliasClip = { ...base(), id: 'alias-idle', classes: ['archer'] };
+  assert.equal(validateClipDescriptor(aliasClip).ok, true);
+  const cat = createCatalog([aliasClip]);
+  assert.deepEqual([...cat.entries[0].classes], ['ranger']);
+  assert.equal(resolveClip(cat, 'idle', 'archer').id, 'alias-idle');
+  assert.equal(resolveClip(cat, 'idle', 'ranger').id, 'alias-idle');
+  assert.deepEqual(findClips(undefined, { classId: 'archer' }).map((e) => e.id),
+    findClips(undefined, { classId: 'ranger' }).map((e) => e.id));
+  assert.ok(findClips(undefined, { classId: 'archer' }).length > 0);
+  // 정규화 후 중복: classes 내부 + 슬롯
+  assert.equal(validateClipDescriptor({ ...base(), classes: ['archer', 'ranger'] }).ok, false);
+  const dupSlot = [aliasClip, { ...base(), id: 'ranger-idle', classes: ['ranger'] }];
+  const r = validateCatalog(dupSlot);
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.code === 'DUPLICATE_SLOT'));
+  // 기본 카탈로그에 archer/cleric 정규 직업 없음
+  assert.ok(DEFAULT_CLIPS.every((e) => e.classes.every((c) => c !== 'archer' && c !== 'cleric')));
+});
+
+check('희소 배열 거부 (entries/classes/tags)', () => {
+  const sparseEntries = [base(), , { ...base(), id: 'other-talk', action: 'talk' }];
+  const r1 = validateCatalog(sparseEntries);
+  assert.equal(r1.ok, false);
+  assert.ok(r1.errors.some((e) => e.code === 'SPARSE_ARRAY'));
+  throwsCode(() => createCatalog(sparseEntries), 'INVALID_CATALOG');
+  throwsCode(() => resolveClip(sparseEntries, 'idle', 'common'), 'INVALID_CATALOG');
+
+  const sparseClasses = { ...base(), classes: ['warrior', , 'mage'] };
+  const r2 = validateClipDescriptor(sparseClasses);
+  assert.equal(r2.ok, false);
+  assert.ok(r2.errors.some((e) => e.code === 'SPARSE_ARRAY'));
+
+  const sparseTags = { ...base(), tags: ['ok', , 'fine'] };
+  const r3 = validateClipDescriptor(sparseTags);
+  assert.equal(r3.ok, false);
+  assert.ok(r3.errors.some((e) => e.code === 'SPARSE_ARRAY'));
+
+  const trailingHole = [base()];
+  trailingHole.length = 2;
+  assert.equal(validateCatalog(trailingHole).ok, false);
+});
+
+check('descriptor 단일 스냅샷: getter 0회 호출', () => {
+  let calls = 0;
+  const evil = { ...base() };
+  Object.defineProperty(evil, 'id', {
+    enumerable: true,
+    get() { calls += 1; return 'evil-idle'; },
+  });
+  const r = validateClipDescriptor(evil);
+  assert.equal(r.ok, false);
+  assert.equal(r.errors[0].code, 'CORRUPT_DESCRIPTOR');
+  assert.equal(calls, 0);
+  throwsCode(() => createCatalog([evil]), 'INVALID_CATALOG');
+  assert.equal(calls, 0);
+
+  // classes 원소 getter
+  let classCalls = 0;
+  const evilClasses = ['warrior'];
+  Object.defineProperty(evilClasses, '0', {
+    enumerable: true,
+    get() { classCalls += 1; return 'warrior'; },
+  });
+  assert.equal(validateClipDescriptor({ ...base(), classes: evilClasses }).ok, false);
+  assert.equal(classCalls, 0);
+
+  // entries 원소 getter
+  let entryCalls = 0;
+  const evilEntries = [base()];
+  Object.defineProperty(evilEntries, '0', {
+    enumerable: true,
+    get() { entryCalls += 1; return base(); },
+  });
+  assert.equal(validateCatalog(evilEntries).ok, false);
+  assert.equal(entryCalls, 0);
+
+  // options/filters getter
+  let optCalls = 0;
+  const evilOpts = {};
+  Object.defineProperty(evilOpts, 'variant', {
+    enumerable: true,
+    get() { optCalls += 1; return 'default'; },
+  });
+  throwsCode(() => resolveClip(undefined, 'idle', 'warrior', evilOpts), 'CORRUPT_OPTIONS');
+  throwsCode(() => findClips(undefined, evilOpts), 'CORRUPT_FILTERS');
+  assert.equal(optCalls, 0);
+
+  // 스냅샷 이후 원본 변경이 정규화 결과에 영향 없음
+  const mutable = { ...base(), classes: ['archer'], tags: ['one'] };
+  const cat = createCatalog([mutable]);
+  mutable.id = 'changed-id';
+  mutable.classes[0] = 'mage';
+  mutable.tags.push('two');
+  assert.equal(cat.entries[0].id, 'test-idle');
+  assert.deepEqual([...cat.entries[0].classes], ['ranger']);
+  assert.deepEqual([...cat.entries[0].tags], ['one']);
+});
+
+// --- DOT HOLD 보완 회귀 (PR #738) ---
+
+check('HOLD1: ranger 정규 직업, archer alias, cleric 확장 분리', () => {
+  // 실제 정규 직업 4종이 각자 전용 attack 클립을 가진다.
+  assert.deepEqual([...CHARACTER_CLASSES], ['warrior', 'mage', 'rogue', 'ranger']);
+  for (const classId of CHARACTER_CLASSES) {
+    assert.equal(resolveClip(undefined, 'attack', classId).id, `${classId}-attack`);
+  }
+  assert.deepEqual(Object.keys(coverageReport().byClass),
+    ['warrior', 'mage', 'rogue', 'ranger']);
+  // archer는 정규 직업이 아니라 ranger alias로만 동작한다.
+  assert.ok(!CHARACTER_CLASSES.includes('archer'));
+  assert.equal(canonicalClassId('archer'), 'ranger');
+  assert.equal(resolveClip(undefined, 'attack', 'archer').id, 'ranger-attack');
+  // cleric은 확장 예약일 뿐 미등록: 모든 경계에서 거부된다.
+  assert.deepEqual([...RESERVED_EXTENSION_CLASSES], ['cleric']);
+  assert.ok(!CHARACTER_CLASSES.includes('cleric'));
+  assert.equal(canonicalClassId('cleric'), null);
+  const r = validateClipDescriptor({ ...base(), classes: ['cleric'] });
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.code === 'UNREGISTERED_CLASS'));
+  throwsCode(() => createCatalog([{ ...base(), classes: ['cleric'] }]), 'INVALID_CATALOG');
+  throwsCode(() => resolveClip(undefined, 'idle', 'cleric'), 'UNREGISTERED_CLASS');
+  throwsCode(() => findClips(undefined, { classId: 'cleric' }), 'UNREGISTERED_CLASS');
+  assert.ok(!getManifest().classes.includes('cleric'));
+  assert.ok(DEFAULT_CLIPS.every((e) => e.classes.every((c) => c !== 'cleric')));
+});
+
+check('HOLD2: 희소 배열 거부 — validateCatalog(Array(3)) ok:false', () => {
+  const r = validateCatalog(Array(3));
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.code === 'SPARSE_ARRAY'));
+  throwsCode(() => createCatalog(Array(3)), 'INVALID_CATALOG');
+  // 일부만 채운 희소 배열, 거대한 희소 배열도 거부(길이 비례 순회 없음).
+  const partial = Array(3);
+  partial[1] = base();
+  assert.equal(validateCatalog(partial).ok, false);
+  assert.equal(validateCatalog(Array(10_000_000)).ok, false);
+  // descriptor 내부 classes/tags의 Array(n) 희소 배열도 거부.
+  for (const field of ['classes', 'tags']) {
+    const rr = validateClipDescriptor({ ...base(), [field]: Array(2) });
+    assert.equal(rr.ok, false, field);
+    assert.ok(rr.errors.some((e) => e.code === 'SPARSE_ARRAY'), field);
+  }
+});
+
+check('HOLD3: playbackSpeed getter TOCTOU — 단일 스냅샷, getter 0회', () => {
+  // 읽을 때마다 값이 바뀌는 getter: 검증 통과 후 정규화에서
+  // 다른 값을 읽는 TOCTOU가 없어야 한다(getter 자체를 호출 안 함).
+  for (const field of ['playbackSpeed', 'blendInSec', 'blendOutSec', 'durationSec']) {
+    let calls = 0;
+    const evil = { ...base() };
+    Object.defineProperty(evil, field, {
+      enumerable: true,
+      get() { calls += 1; return calls === 1 ? 1 : 99; },
+    });
+    const r = validateClipDescriptor(evil);
+    assert.equal(r.ok, false, field);
+    assert.equal(r.errors[0].code, 'CORRUPT_DESCRIPTOR', field);
+    throwsCode(() => createCatalog([evil]), 'INVALID_CATALOG');
+    assert.equal(calls, 0, field);
+  }
+  // Proxy: 각 필드 디스크립터를 한 번만 읽어 스냅샷 값으로 정규화한다.
+  // 재조회 시 값이 바뀌어도(TOCTOU) 결과에 영향이 없고, get은 0회다.
+  let speedReads = 0;
+  let getCalls = 0;
+  const target = { ...base(), playbackSpeed: 1.5 };
+  const proxy = new Proxy(target, {
+    get(t, prop, receiver) { getCalls += 1; return Reflect.get(t, prop, receiver); },
+    getOwnPropertyDescriptor(t, prop) {
+      if (prop === 'playbackSpeed') {
+        speedReads += 1;
+        if (speedReads > 1) {
+          return { value: 99, enumerable: true, configurable: true, writable: true };
+        }
+      }
+      return Object.getOwnPropertyDescriptor(t, prop);
+    },
+  });
+  const cat = createCatalog([proxy]);
+  assert.equal(speedReads, 1);
+  assert.equal(getCalls, 0);
+  assert.equal(cat.entries[0].playbackSpeed, 1.5);
 });
 
 check('소스에 Math.random / Date / 네트워크 없음', () => {

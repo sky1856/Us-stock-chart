@@ -4,7 +4,7 @@
 // 순수 함수, 결정론, 네트워크/DOM/파일시스템 접근 없음.
 
 export const MODULE_ID = 'mixamo_clip_catalog_v1';
-export const VERSION = '1.0.0';
+export const VERSION = '1.0.2';
 
 export const BLOCK_META = Object.freeze({
   id: MODULE_ID,
@@ -28,9 +28,16 @@ export const GAME_ACTIONS = Object.freeze([
   'sit', 'victory',
 ]);
 
+// 정규 직업 4종. 'archer'는 입력 alias일 뿐 정규 직업이 아니며,
+// 모든 경계(descriptor/classes/resolve/find)에서 'ranger'로 정규화된다.
 export const CHARACTER_CLASSES = Object.freeze([
-  'warrior', 'rogue', 'mage', 'archer', 'cleric',
+  'warrior', 'mage', 'rogue', 'ranger',
 ]);
+export const CLASS_ALIASES = Object.freeze({ archer: 'ranger' });
+
+// 확장 예약 직업. 정규 직업이 아니므로 모든 경계에서
+// UNREGISTERED_CLASS로 거부된다(확장 시 별도 버전에서 등록).
+export const RESERVED_EXTENSION_CLASSES = Object.freeze(['cleric']);
 
 export const COMMON_CLASS = 'common';
 export const ROOT_MOTION_MODES = Object.freeze(['none', 'inPlace', 'forward', 'full']);
@@ -38,6 +45,15 @@ export const ROOT_MOTION_MODES = Object.freeze(['none', 'inPlace', 'forward', 'f
 const ACTION_SET = new Set(GAME_ACTIONS);
 const CLASS_SET = new Set([...CHARACTER_CLASSES, COMMON_CLASS]);
 const ROOT_MOTION_SET = new Set(ROOT_MOTION_MODES);
+
+/** 정규 직업 id 반환(archer→ranger, common 유지). 미등록이면 null. */
+export function canonicalClassId(classId) {
+  if (typeof classId !== 'string') return null;
+  if (CLASS_SET.has(classId)) return classId;
+  return Object.prototype.hasOwnProperty.call(CLASS_ALIASES, classId)
+    ? CLASS_ALIASES[classId]
+    : null;
+}
 
 // 의미상 루프가 고정된 동작. 나머지는 descriptor 선택을 허용한다.
 const REQUIRED_LOOP = Object.freeze({
@@ -79,6 +95,75 @@ function isPlainObject(value) {
   return proto === Object.prototype || proto === null;
 }
 
+// 단일 스냅샷: getOwnPropertyDescriptors를 한 번만 읽어 데이터 디스크립터 값만
+// 복사한다. 접근자(getter/setter)는 호출하지 않고 거부 대상으로 표시하므로
+// getter 호출 횟수는 항상 0회이며, 검증과 정규화가 같은 스냅샷을 공유한다.
+function snapshotPlainObject(value) {
+  let descriptors;
+  try {
+    if (!isPlainObject(value)) return null;
+    descriptors = Object.getOwnPropertyDescriptors(value);
+  } catch {
+    return null;
+  }
+  const values = Object.create(null);
+  const accessorKeys = [];
+  const symbolKeys = [];
+  for (const key of Reflect.ownKeys(descriptors)) {
+    if (typeof key === 'symbol') { symbolKeys.push(key); continue; }
+    const desc = descriptors[key];
+    if (!Object.prototype.hasOwnProperty.call(desc, 'value')) {
+      accessorKeys.push(key);
+    } else {
+      values[key] = desc.value;
+    }
+  }
+  return { values, accessorKeys, symbolKeys };
+}
+
+// 배열 단일 스냅샷. 희소 배열(구멍), 접근자 원소, 추가 프로퍼티를 거부한다.
+// 디스크립터 키 수로 판정하므로 거대한 희소 배열도 길이만큼 순회하지 않는다.
+// 반환: { values } 또는 { reason: 'not-array'|'sparse'|'accessor'|'extra'|'corrupt' }
+function snapshotArray(value) {
+  let descriptors;
+  try {
+    if (!Array.isArray(value)) return { reason: 'not-array' };
+    descriptors = Object.getOwnPropertyDescriptors(value);
+  } catch {
+    return { reason: 'corrupt' };
+  }
+  const lengthDesc = descriptors.length;
+  if (!lengthDesc || !Object.prototype.hasOwnProperty.call(lengthDesc, 'value') ||
+      !Number.isInteger(lengthDesc.value) || lengthDesc.value < 0) {
+    return { reason: 'corrupt' };
+  }
+  const length = lengthDesc.value;
+  // 1차: 개수/형식만 검증한다. 희소 확정 전에는 length 크기 배열을
+  // 만들지 않으므로 Array(3) 같은 희소 배열은 물론 거대한 희소
+  // 배열도 길이 비례 비용 없이 거부된다. descriptors는 이미 얻은
+  // 단일 스냅샷이라 재순회해도 원본을 다시 읽지 않는다(TOCTOU 없음).
+  let indexCount = 0;
+  for (const key of Reflect.ownKeys(descriptors)) {
+    if (key === 'length') continue;
+    const index = typeof key === 'string' && /^(0|[1-9]\d*)$/.test(key)
+      ? Number(key)
+      : NaN;
+    if (!Number.isInteger(index) || index >= length) return { reason: 'extra' };
+    if (!Object.prototype.hasOwnProperty.call(descriptors[key], 'value')) {
+      return { reason: 'accessor' };
+    }
+    indexCount += 1;
+  }
+  if (indexCount !== length) return { reason: 'sparse' };
+  // 2차: 밀집 확정 후에만 스냅샷 값으로 채운다.
+  const values = new Array(length);
+  for (const key of Reflect.ownKeys(descriptors)) {
+    if (key === 'length') continue;
+    values[Number(key)] = descriptors[key].value;
+  }
+  return { values };
+}
+
 function deepFreezeEntry(entry) {
   return Object.freeze({
     ...entry,
@@ -92,32 +177,35 @@ function pushError(errors, code, path, message) {
 }
 
 /**
- * 단일 clip descriptor 검사. 손상 입력에서도 던지지 않고
- * { ok:false, errors:[...] } 를 반환한다(fail-closed 판정용).
+ * 단일 clip descriptor 검사+정규화를 단일 스냅샷으로 수행한다.
+ * 원본 객체/배열은 스냅샷 이후 다시 읽지 않으며 getter는 0회 호출된다.
  */
-export function validateClipDescriptor(descriptor, path = 'clip') {
+function inspectClipDescriptor(descriptor, path = 'clip') {
   const errors = [];
   try {
-    if (!isPlainObject(descriptor)) {
+    const snapshot = snapshotPlainObject(descriptor);
+    if (snapshot === null) {
       pushError(errors, 'CORRUPT_DESCRIPTOR', path, 'descriptor는 plain object여야 합니다.');
-      return Object.freeze({ ok: false, errors: Object.freeze(errors) });
+      return { ok: false, errors, normalized: null };
     }
+    if (snapshot.accessorKeys.length > 0 || snapshot.symbolKeys.length > 0) {
+      pushError(errors, 'CORRUPT_DESCRIPTOR', path,
+        'descriptor 접근자/심볼 필드는 허용되지 않습니다(getter 미호출).');
+      return { ok: false, errors, normalized: null };
+    }
+    const d = snapshot.values;
 
-    for (const key of Object.keys(descriptor)) {
+    for (const key of Object.keys(d)) {
       if (!ALLOWED_FIELDS.has(key)) {
         pushError(errors, 'UNKNOWN_FIELD', `${path}.${key}`, `허용되지 않은 필드: ${key}`);
       }
     }
     for (const field of REQUIRED_FIELDS) {
-      if (!(field in descriptor) || descriptor[field] === undefined) {
+      if (!(field in d) || d[field] === undefined) {
         pushError(errors, 'MISSING_FIELD', `${path}.${field}`, `필수 필드 누락: ${field}`);
       }
     }
-    if (errors.length > 0) {
-      return Object.freeze({ ok: false, errors: Object.freeze(errors) });
-    }
-
-    const d = descriptor;
+    if (errors.length > 0) return { ok: false, errors, normalized: null };
 
     if (typeof d.id !== 'string' || !SLUG_RE.test(d.id)) {
       pushError(errors, 'INVALID_ID', `${path}.id`, 'id는 소문자 slug여야 합니다.');
@@ -137,7 +225,8 @@ export function validateClipDescriptor(descriptor, path = 'clip') {
     }
     if (typeof d.loop !== 'boolean') {
       pushError(errors, 'INVALID_LOOP', `${path}.loop`, 'loop는 boolean이어야 합니다.');
-    } else if (d.action in REQUIRED_LOOP && REQUIRED_LOOP[d.action] !== d.loop) {
+    } else if (Object.prototype.hasOwnProperty.call(REQUIRED_LOOP, d.action) &&
+        REQUIRED_LOOP[d.action] !== d.loop) {
       pushError(errors, 'LOOP_MISMATCH', `${path}.loop`,
         `${d.action} 동작의 loop는 ${REQUIRED_LOOP[d.action]}여야 합니다.`);
     }
@@ -165,37 +254,57 @@ export function validateClipDescriptor(descriptor, path = 'clip') {
       pushError(errors, 'INVALID_VARIANT', `${path}.variant`, 'variant는 소문자 slug여야 합니다.');
     }
 
-    const classes = d.classes ?? [COMMON_CLASS];
-    if (!Array.isArray(classes) || classes.length === 0) {
-      pushError(errors, 'INVALID_CLASSES', `${path}.classes`, 'classes는 비어 있지 않은 배열이어야 합니다.');
-    } else {
-      const seen = new Set();
-      for (const c of classes) {
-        if (typeof c !== 'string' || !CLASS_SET.has(c)) {
-          pushError(errors, 'UNREGISTERED_CLASS', `${path}.classes`, `미등록 직업: ${String(c)}`);
-        } else if (seen.has(c)) {
-          pushError(errors, 'DUPLICATE_CLASS', `${path}.classes`, `중복 직업: ${c}`);
+    // classes: 희소/접근자 배열 거부, archer→ranger 정규화 후 중복 판정.
+    let classes = [COMMON_CLASS];
+    if (d.classes !== undefined) {
+      const snap = snapshotArray(d.classes);
+      if (snap.reason === 'sparse') {
+        pushError(errors, 'SPARSE_ARRAY', `${path}.classes`, 'classes 희소 배열은 허용되지 않습니다.');
+        classes = null;
+      } else if (!snap.values || snap.values.length === 0) {
+        pushError(errors, 'INVALID_CLASSES', `${path}.classes`, 'classes는 비어 있지 않은 배열이어야 합니다.');
+        classes = null;
+      } else {
+        classes = [];
+        const seen = new Set();
+        for (const c of snap.values) {
+          const canonical = canonicalClassId(c);
+          if (canonical === null) {
+            pushError(errors, 'UNREGISTERED_CLASS', `${path}.classes`, `미등록 직업: ${String(c)}`);
+          } else if (seen.has(canonical)) {
+            pushError(errors, 'DUPLICATE_CLASS', `${path}.classes`, `중복 직업: ${canonical}`);
+          } else {
+            seen.add(canonical);
+            classes.push(canonical);
+          }
         }
-        seen.add(c);
-      }
-      if (seen.has(COMMON_CLASS) && seen.size > 1) {
-        pushError(errors, 'AMBIGUOUS_CLASSES', `${path}.classes`,
-          'common과 직업 전용을 한 클립에 섞을 수 없습니다.');
+        if (seen.has(COMMON_CLASS) && seen.size > 1) {
+          pushError(errors, 'AMBIGUOUS_CLASSES', `${path}.classes`,
+            'common과 직업 전용을 한 클립에 섞을 수 없습니다.');
+        }
       }
     }
 
-    const tags = d.tags ?? [];
-    if (!Array.isArray(tags)) {
-      pushError(errors, 'INVALID_TAGS', `${path}.tags`, 'tags는 배열이어야 합니다.');
-    } else {
-      const seen = new Set();
-      for (const t of tags) {
-        if (typeof t !== 'string' || !SLUG_RE.test(t)) {
-          pushError(errors, 'INVALID_TAG', `${path}.tags`, `tag는 소문자 slug여야 합니다: ${String(t)}`);
-        } else if (seen.has(t)) {
-          pushError(errors, 'DUPLICATE_TAG', `${path}.tags`, `중복 tag: ${t}`);
+    let tags = [];
+    if (d.tags !== undefined) {
+      const snap = snapshotArray(d.tags);
+      if (snap.reason === 'sparse') {
+        pushError(errors, 'SPARSE_ARRAY', `${path}.tags`, 'tags 희소 배열은 허용되지 않습니다.');
+        tags = null;
+      } else if (!snap.values) {
+        pushError(errors, 'INVALID_TAGS', `${path}.tags`, 'tags는 배열이어야 합니다.');
+        tags = null;
+      } else {
+        tags = snap.values;
+        const seen = new Set();
+        for (const t of tags) {
+          if (typeof t !== 'string' || !SLUG_RE.test(t)) {
+            pushError(errors, 'INVALID_TAG', `${path}.tags`, `tag는 소문자 slug여야 합니다: ${String(t)}`);
+          } else if (seen.has(t)) {
+            pushError(errors, 'DUPLICATE_TAG', `${path}.tags`, `중복 tag: ${t}`);
+          }
+          seen.add(t);
         }
-        seen.add(t);
       }
     }
 
@@ -216,19 +325,35 @@ export function validateClipDescriptor(descriptor, path = 'clip') {
       pushError(errors, 'ASSET_CLAIM_FORBIDDEN', `${path}.assetStatus`,
         'assetStatus는 catalog-only-not-verified만 허용합니다(파일 보유 주장 금지).');
     }
+
+    if (errors.length > 0) return { ok: false, errors, normalized: null };
+    return {
+      ok: true,
+      errors,
+      normalized: normalizeSnapshot(d, classes, tags),
+    };
   } catch {
-    // throwing getter 등 손상 입력
-    return Object.freeze({
+    return {
       ok: false,
-      errors: Object.freeze([Object.freeze({
+      errors: [Object.freeze({
         code: 'CORRUPT_DESCRIPTOR', path, message: 'descriptor를 읽는 중 오류가 발생했습니다.',
-      })]),
-    });
+      })],
+      normalized: null,
+    };
   }
-  return Object.freeze({ ok: errors.length === 0, errors: Object.freeze(errors) });
 }
 
-function normalizeDescriptor(d) {
+/**
+ * 단일 clip descriptor 검사. 손상 입력에서도 던지지 않고
+ * { ok:false, errors:[...] } 를 반환한다(fail-closed 판정용).
+ */
+export function validateClipDescriptor(descriptor, path = 'clip') {
+  const result = inspectClipDescriptor(descriptor, path);
+  return Object.freeze({ ok: result.ok, errors: Object.freeze([...result.errors]) });
+}
+
+// 스냅샷 값만으로 정규화한다(원본 재읽기 없음).
+function normalizeSnapshot(d, classes, tags) {
   return deepFreezeEntry({
     id: d.id,
     action: d.action,
@@ -240,8 +365,8 @@ function normalizeDescriptor(d) {
     blendInSec: d.blendInSec,
     blendOutSec: d.blendOutSec,
     durationSec: d.durationSec,
-    classes: [...(d.classes ?? [COMMON_CLASS])],
-    tags: [...(d.tags ?? [])],
+    classes: [...classes],
+    tags: [...tags],
     priority: d.priority ?? 0,
     interruptible: d.interruptible ?? true,
     holdLastFrame: d.holdLastFrame ?? false,
@@ -261,38 +386,45 @@ function compareEntries(a, b) {
 }
 
 /**
- * 카탈로그 전체 검사: 개별 descriptor + 중복(id / action+class+variant).
- * 던지지 않고 결과를 반환한다.
+ * 카탈로그 전체 검사+정규화를 단일 스냅샷으로 수행한다.
+ * entries 희소/접근자 배열은 거부하고, 각 descriptor도 한 번만 스냅샷한다.
  */
-export function validateCatalog(entries) {
+function inspectCatalog(entries) {
   const errors = [];
   try {
-    if (!Array.isArray(entries)) {
-      pushError(errors, 'CORRUPT_CATALOG', 'entries', 'entries는 배열이어야 합니다.');
-      return Object.freeze({ ok: false, errors: Object.freeze(errors) });
+    const snap = snapshotArray(entries);
+    if (snap.reason === 'sparse') {
+      pushError(errors, 'SPARSE_ARRAY', 'entries', 'entries 희소 배열은 허용되지 않습니다.');
+      return { ok: false, errors, normalized: null };
     }
-    if (entries.length === 0) {
+    if (!snap.values) {
+      pushError(errors, 'CORRUPT_CATALOG', 'entries', 'entries는 배열이어야 합니다.');
+      return { ok: false, errors, normalized: null };
+    }
+    if (snap.values.length === 0) {
       pushError(errors, 'EMPTY_CATALOG', 'entries', '카탈로그가 비어 있습니다.');
-      return Object.freeze({ ok: false, errors: Object.freeze(errors) });
+      return { ok: false, errors, normalized: null };
     }
 
     const seenIds = new Map();
     const seenSlots = new Map();
+    const normalized = [];
 
-    entries.forEach((entry, i) => {
-      const result = validateClipDescriptor(entry, `entries[${i}]`);
+    snap.values.forEach((entry, i) => {
+      const result = inspectClipDescriptor(entry, `entries[${i}]`);
       errors.push(...result.errors);
       if (!result.ok) return;
 
-      const normalized = normalizeDescriptor(entry);
-      if (seenIds.has(normalized.id)) {
+      const clip = result.normalized;
+      normalized.push(clip);
+      if (seenIds.has(clip.id)) {
         pushError(errors, 'DUPLICATE_ID', `entries[${i}].id`,
-          `중복 id: ${normalized.id} (entries[${seenIds.get(normalized.id)}]와 충돌)`);
+          `중복 id: ${clip.id} (entries[${seenIds.get(clip.id)}]와 충돌)`);
       } else {
-        seenIds.set(normalized.id, i);
+        seenIds.set(clip.id, i);
       }
-      for (const classId of normalized.classes) {
-        const slot = `${normalized.action}|${classId}|${normalized.variant}`;
+      for (const classId of clip.classes) {
+        const slot = `${clip.action}|${classId}|${clip.variant}`;
         if (seenSlots.has(slot)) {
           pushError(errors, 'DUPLICATE_SLOT', `entries[${i}]`,
             `중복 슬롯(action/class/variant): ${slot}`);
@@ -301,27 +433,38 @@ export function validateCatalog(entries) {
         }
       }
     });
+    return { ok: errors.length === 0, errors, normalized };
   } catch {
-    return Object.freeze({
+    return {
       ok: false,
-      errors: Object.freeze([Object.freeze({
+      errors: [Object.freeze({
         code: 'CORRUPT_CATALOG', path: 'entries', message: '카탈로그를 읽는 중 오류가 발생했습니다.',
-      })]),
-    });
+      })],
+      normalized: null,
+    };
   }
-  return Object.freeze({ ok: errors.length === 0, errors: Object.freeze(errors) });
+}
+
+/**
+ * 카탈로그 전체 검사: 개별 descriptor + 중복(id / action+class+variant).
+ * 던지지 않고 결과를 반환한다.
+ */
+export function validateCatalog(entries) {
+  const result = inspectCatalog(entries);
+  return Object.freeze({ ok: result.ok, errors: Object.freeze([...result.errors]) });
 }
 
 /**
  * 카탈로그 생성. 무효/중복이면 던진다(fail-closed).
- * 입력 배열/객체를 변경하지 않으며, 결과는 동결되고 결정론적으로 정렬된다.
+ * 검증과 정규화가 같은 단일 스냅샷을 공유하며(getter 0회),
+ * 입력 배열/객체를 변경하지 않고 결과는 동결·결정론 정렬된다.
  */
 export function createCatalog(entries = DEFAULT_CLIPS) {
-  const result = validateCatalog(entries);
+  const result = inspectCatalog(entries);
   if (!result.ok) {
-    fail('INVALID_CATALOG', '카탈로그 검증 실패', result.errors);
+    fail('INVALID_CATALOG', '카탈로그 검증 실패', Object.freeze([...result.errors]));
   }
-  const normalized = entries.map(normalizeDescriptor).sort(compareEntries);
+  const normalized = [...result.normalized].sort(compareEntries);
   return Object.freeze({
     moduleId: MODULE_ID,
     version: VERSION,
@@ -332,10 +475,14 @@ export function createCatalog(entries = DEFAULT_CLIPS) {
 
 function entriesOf(catalog) {
   if (catalog === undefined) return DEFAULT_CATALOG.entries;
-  if (Array.isArray(catalog)) return createCatalog(catalog).entries;
-  if (isPlainObject(catalog) && Array.isArray(catalog.entries)) {
-    // 외부에서 만든 객체도 다시 검증한다(손상/위조 fail-closed).
-    return createCatalog(catalog.entries).entries;
+  let catalogIsArray = false;
+  try { catalogIsArray = Array.isArray(catalog); } catch { catalogIsArray = false; }
+  if (catalogIsArray) return createCatalog(catalog).entries;
+  const snapshot = snapshotPlainObject(catalog);
+  if (snapshot !== null && snapshot.accessorKeys.length === 0 &&
+      snapshot.symbolKeys.length === 0 && Array.isArray(snapshot.values.entries)) {
+    // 외부에서 만든 객체도 다시 검증한다(손상/위조 fail-closed, getter 미호출).
+    return createCatalog(snapshot.values.entries).entries;
   }
   fail('CORRUPT_CATALOG', 'catalog은 createCatalog 결과 또는 descriptor 배열이어야 합니다.');
 }
@@ -347,9 +494,11 @@ function assertAction(action) {
 }
 
 function assertClass(classId) {
-  if (typeof classId !== 'string' || !CLASS_SET.has(classId)) {
+  const canonical = canonicalClassId(classId);
+  if (canonical === null) {
     fail('UNREGISTERED_CLASS', `미등록 직업: ${String(classId)}`);
   }
+  return canonical;
 }
 
 /** id로 조회. 없으면 던진다(fail-closed). */
@@ -371,28 +520,32 @@ export function getClip(catalog, id) {
 export function resolveClip(catalog, action, classId = COMMON_CLASS, options = {}) {
   const entries = entriesOf(catalog);
   assertAction(action);
-  assertClass(classId);
-  if (!isPlainObject(options)) fail('CORRUPT_OPTIONS', 'options는 plain object여야 합니다.');
-  for (const key of Object.keys(options)) {
+  const canonicalClass = assertClass(classId); // archer→ranger
+  const snapshot = snapshotPlainObject(options);
+  if (snapshot === null || snapshot.accessorKeys.length > 0 || snapshot.symbolKeys.length > 0) {
+    fail('CORRUPT_OPTIONS', 'options는 접근자 없는 plain object여야 합니다.');
+  }
+  const opts = snapshot.values;
+  for (const key of Object.keys(opts)) {
     if (key !== 'variant') fail('UNKNOWN_FIELD', `허용되지 않은 options 필드: ${key}`);
   }
-  const variant = options.variant ?? 'default';
+  const variant = opts.variant ?? 'default';
   if (typeof variant !== 'string' || !SLUG_RE.test(variant)) {
     fail('INVALID_VARIANT', 'variant는 소문자 slug여야 합니다.');
   }
 
   const exact = entries.find(
-    (e) => e.action === action && e.variant === variant && e.classes.includes(classId),
+    (e) => e.action === action && e.variant === variant && e.classes.includes(canonicalClass),
   );
   if (exact) return exact;
-  if (classId !== COMMON_CLASS) {
+  if (canonicalClass !== COMMON_CLASS) {
     const fallback = entries.find(
       (e) => e.action === action && e.variant === variant && e.classes.includes(COMMON_CLASS),
     );
     if (fallback) return fallback;
   }
   fail('UNREGISTERED_CLIP',
-    `미등록 클립: action=${action} class=${classId} variant=${variant}`);
+    `미등록 클립: action=${action} class=${canonicalClass} variant=${variant}`);
 }
 
 /**
@@ -401,30 +554,34 @@ export function resolveClip(catalog, action, classId = COMMON_CLASS, options = {
  */
 export function findClips(catalog, filters = {}) {
   const entries = entriesOf(catalog);
-  if (!isPlainObject(filters)) fail('CORRUPT_FILTERS', 'filters는 plain object여야 합니다.');
+  const snapshot = snapshotPlainObject(filters);
+  if (snapshot === null || snapshot.accessorKeys.length > 0 || snapshot.symbolKeys.length > 0) {
+    fail('CORRUPT_FILTERS', 'filters는 접근자 없는 plain object여야 합니다.');
+  }
+  const f = snapshot.values;
   const allowed = new Set(['action', 'classId', 'tag', 'loop', 'variant']);
-  for (const key of Object.keys(filters)) {
+  for (const key of Object.keys(f)) {
     if (!allowed.has(key)) fail('UNKNOWN_FIELD', `허용되지 않은 필터: ${key}`);
   }
-  if (filters.action !== undefined) assertAction(filters.action);
-  if (filters.classId !== undefined) assertClass(filters.classId);
-  if (filters.tag !== undefined && (typeof filters.tag !== 'string' || !SLUG_RE.test(filters.tag))) {
+  if (f.action !== undefined) assertAction(f.action);
+  const canonicalClass = f.classId !== undefined ? assertClass(f.classId) : undefined;
+  if (f.tag !== undefined && (typeof f.tag !== 'string' || !SLUG_RE.test(f.tag))) {
     fail('INVALID_TAG', 'tag 필터는 소문자 slug여야 합니다.');
   }
-  if (filters.loop !== undefined && typeof filters.loop !== 'boolean') {
+  if (f.loop !== undefined && typeof f.loop !== 'boolean') {
     fail('INVALID_LOOP', 'loop 필터는 boolean이어야 합니다.');
   }
-  if (filters.variant !== undefined &&
-      (typeof filters.variant !== 'string' || !SLUG_RE.test(filters.variant))) {
+  if (f.variant !== undefined &&
+      (typeof f.variant !== 'string' || !SLUG_RE.test(f.variant))) {
     fail('INVALID_VARIANT', 'variant 필터는 소문자 slug여야 합니다.');
   }
 
   return Object.freeze(entries.filter((e) =>
-    (filters.action === undefined || e.action === filters.action) &&
-    (filters.classId === undefined || e.classes.includes(filters.classId)) &&
-    (filters.tag === undefined || e.tags.includes(filters.tag)) &&
-    (filters.loop === undefined || e.loop === filters.loop) &&
-    (filters.variant === undefined || e.variant === filters.variant),
+    (f.action === undefined || e.action === f.action) &&
+    (canonicalClass === undefined || e.classes.includes(canonicalClass)) &&
+    (f.tag === undefined || e.tags.includes(f.tag)) &&
+    (f.loop === undefined || e.loop === f.loop) &&
+    (f.variant === undefined || e.variant === f.variant),
   ));
 }
 
@@ -482,6 +639,8 @@ export function getManifest(catalog) {
     classCount: CHARACTER_CLASSES.length,
     actions: GAME_ACTIONS,
     classes: CHARACTER_CLASSES,
+    classAliases: CLASS_ALIASES,
+    reservedExtensionClasses: RESERVED_EXTENSION_CLASSES,
     coverageComplete: coverage.complete,
     assetOwnershipClaim: false,
     assetStatus: 'catalog-only-not-verified',
@@ -554,19 +713,19 @@ const CLASS_CLIPS = [
   clip('mage-cast', 'cast', 'Standing 2H Cast Spell 01', { classes: ['mage'], durationSec: 1.6, priority: 50, tags: ['combat', 'magic'] }),
   clip('mage-block', 'block', 'Standing Magic Block', { classes: ['mage'], loop: true, rootMotion: 'none', durationSec: 1, priority: 40, tags: ['combat', 'defense', 'magic'] }),
 
-  clip('archer-attack', 'attack', 'Standing Aim Recoil', { classes: ['archer'], durationSec: 0.8, priority: 50, tags: ['combat', 'ranged', 'bow'] }),
-  clip('archer-heavy-attack', 'heavyAttack', 'Standing Draw Arrow Long', { classes: ['archer'], playbackSpeed: 0.9, durationSec: 1.7, priority: 55, tags: ['combat', 'ranged', 'heavy', 'bow'] }),
-  clip('archer-bow-shoot', 'bowShoot', 'Standing Draw Arrow', { classes: ['archer'], durationSec: 1.1, priority: 50, tags: ['combat', 'ranged', 'bow'] }),
-  clip('archer-cast', 'cast', 'Standing Arrow Rain Cast', { classes: ['archer'], durationSec: 1.5, priority: 50, tags: ['combat', 'ranged', 'aoe'] }),
+  clip('ranger-attack', 'attack', 'Standing Aim Recoil', { classes: ['ranger'], durationSec: 0.8, priority: 50, tags: ['combat', 'ranged', 'bow'] }),
+  clip('ranger-heavy-attack', 'heavyAttack', 'Standing Draw Arrow Long', { classes: ['ranger'], playbackSpeed: 0.9, durationSec: 1.7, priority: 55, tags: ['combat', 'ranged', 'heavy', 'bow'] }),
+  clip('ranger-bow-shoot', 'bowShoot', 'Standing Draw Arrow', { classes: ['ranger'], durationSec: 1.1, priority: 50, tags: ['combat', 'ranged', 'bow'] }),
+  clip('ranger-cast', 'cast', 'Standing Arrow Rain Cast', { classes: ['ranger'], durationSec: 1.5, priority: 50, tags: ['combat', 'ranged', 'aoe'] }),
 
-  clip('cleric-attack', 'attack', 'Standing 1H Magic Attack 02', { classes: ['cleric'], durationSec: 1.1, priority: 50, tags: ['combat', 'magic', 'mace'] }),
-  clip('cleric-heavy-attack', 'heavyAttack', 'Standing 2H Magic Area Attack 02', { classes: ['cleric'], playbackSpeed: 0.9, durationSec: 1.8, priority: 55, interruptible: false, tags: ['combat', 'magic', 'heavy', 'aoe'] }),
-  clip('cleric-cast', 'cast', 'Standing Heal Cast', { classes: ['cleric'], durationSec: 1.7, priority: 50, tags: ['magic', 'heal'] }),
-  clip('cleric-block', 'block', 'Standing Holy Block', { classes: ['cleric'], loop: true, rootMotion: 'none', durationSec: 1, priority: 40, tags: ['combat', 'defense', 'magic'] }),
 ];
 
 export const DEFAULT_CLIPS = Object.freeze(
-  [...COMMON_CLIPS, ...CLASS_CLIPS].map((d) => deepFreezeEntry(normalizeDescriptor(d))),
+  [...COMMON_CLIPS, ...CLASS_CLIPS].map((d) => {
+    const result = inspectClipDescriptor(d);
+    if (!result.ok) fail('INVALID_CATALOG', '기본 카탈로그 descriptor 무효', result.errors);
+    return result.normalized;
+  }),
 );
 
 export const DEFAULT_CATALOG = createCatalog(DEFAULT_CLIPS);
