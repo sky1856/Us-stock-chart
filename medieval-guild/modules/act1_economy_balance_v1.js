@@ -7,8 +7,11 @@
 //   + earn - spend - 강화비용, 재료 = opening - 강화비용 을 대조하고
 //   earn/spend 의 goldAfter 연속성까지 검증한다. 골드/재료 단독 변조는
 //   receipt_mismatch 로 거부된다.
+// v1.3.0 (닷 8063350493 항목1): 영수증 ownerId/slotId/jobId 결합으로 타 소유자/
+//   타 슬롯 재사용 차단, opening 은 정본 0/0 고정이라 opening+gold 동시 변조도
+//   거부, 재료 획득은 earnMaterial 원장 영수증으로만.
 // - stage1 무료 강화는 오두막 상자 수령영수증(chestReceipt, #741 형식:
-//   receiptId/itemId/jobId/eventId) 없이는 금지된다. 영수증은 stage1
+//   receiptId/itemId/jobId/eventId/ownerId/slotId) 없이는 금지된다. 영수증은 stage1
 //   강화 영수증에 기록되어 restore 시에도 대조된다.
 // - 직업별 개별표 폐기 → 단일 5단계표(RELIC_STAGES) 하나로 통일.
 //     1단계 Lv1  무료
@@ -36,9 +39,12 @@
 //   { ok:true, ... } | { ok:false, reason, state? }
 
 export const MODULE_ID = 'act1_economy_balance_v1';
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 export const MAX_LEVEL = 50;
 export const MAX_RELIC_STAGE = 5;
+// opening 정본: 시작 골드/재료는 0 고정. 임의 opening 을 허용하면
+// gold 와 opening 영수증을 함께 바꾼 변조를 구분할 수 없다(닷 반례).
+export const OPENING_GOLD = 0;
 
 const DANGEROUS = new Set(['__proto__', 'constructor', 'prototype']);
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -219,6 +225,8 @@ export const BLOCK_META = deepFreeze({
   receipts: 'txId_unique_append_only_ledger',
   openingReceipt: 'opening_balance_first_gold_materials_reconciled',
   stage1ChestReceiptRequired: true,
+  openingGold: OPENING_GOLD,
+  binding: 'ownerId+slotId+jobId_on_state_receipts_and_chest_receipt',
   eventKey: 'alnum_start_[A-Za-z0-9_:-]_max80',
 });
 
@@ -241,14 +249,15 @@ export function getRelicStageCost(targetStage) {
 // ── 상태 검증 (restore 와 모든 연산의 공통 게이트) ──────────────────────────
 // state = { ownerId, gold, totalExp, level, materials:{id:qty},
 //           relicStage:0..5, receipts:[receipt] }
-const STATE_KEYS = new Set(['ownerId', 'gold', 'totalExp', 'level', 'materials', 'relicStage', 'receipts']);
-const RECEIPT_TYPES = new Set(['opening_balance', 'grant_exp', 'earn_gold', 'spend_gold', 'relic_upgrade']);
+const STATE_KEYS = new Set(['ownerId', 'slotId', 'jobId', 'gold', 'totalExp', 'level', 'materials', 'relicStage', 'receipts']);
+const RECEIPT_TYPES = new Set(['opening_balance', 'grant_exp', 'earn_gold', 'spend_gold', 'earn_material', 'relic_upgrade']);
 const RECEIPT_KEYS = {
-  opening_balance: new Set(['txId', 'type', 'ownerId', 'gold', 'materials']),
-  grant_exp: new Set(['txId', 'type', 'ownerId', 'amount', 'appliedExp', 'fromLevel', 'toLevel', 'goldReward']),
-  earn_gold: new Set(['txId', 'type', 'ownerId', 'amount', 'goldAfter']),
-  spend_gold: new Set(['txId', 'type', 'ownerId', 'amount', 'goldAfter']),
-  relic_upgrade: new Set(['txId', 'type', 'ownerId', 'fromStage', 'toStage', 'goldCost', 'materialsCost', 'chestReceipt']),
+  opening_balance: new Set(['txId', 'type', 'ownerId', 'slotId', 'jobId', 'gold', 'materials']),
+  grant_exp: new Set(['txId', 'type', 'ownerId', 'slotId', 'amount', 'appliedExp', 'fromLevel', 'toLevel', 'goldReward']),
+  earn_gold: new Set(['txId', 'type', 'ownerId', 'slotId', 'amount', 'goldAfter']),
+  spend_gold: new Set(['txId', 'type', 'ownerId', 'slotId', 'amount', 'goldAfter']),
+  earn_material: new Set(['txId', 'type', 'ownerId', 'slotId', 'materialId', 'amount', 'quantityAfter']),
+  relic_upgrade: new Set(['txId', 'type', 'ownerId', 'slotId', 'fromStage', 'toStage', 'goldCost', 'materialsCost', 'chestReceipt']),
 };
 
 function validateMaterials(input) {
@@ -265,19 +274,23 @@ function validateMaterials(input) {
 
 // #741 heirloomReceipt 와 같은 형식. descriptor snapshot이라 getter는
 // 호출되지 않고 accessor는 거부된다. 유효하면 복사본, 아니면 null.
-function validateChestReceipt(input) {
-  const snap = snapshotPlainObject(input, new Set(['receiptId', 'itemId', 'jobId', 'eventId']));
+function validateChestReceipt(input, binding) {
+  const snap = snapshotPlainObject(input, new Set(['receiptId', 'itemId', 'jobId', 'eventId', 'ownerId', 'slotId']));
   if (!snap.ok) return null;
   const r = snap.value;
-  if (Object.keys(r).length !== 4) return null;
+  if (Object.keys(r).length !== 6) return null;
+  // 타 소유자/타 슬롯/타 직업 영수증 재사용 차단 (닷 반례: mage 영수증을
+  // owner a,b 양쪽 stage1 에 재사용 성공하던 문제).
+  if (!binding || r.ownerId !== binding.ownerId || r.slotId !== binding.slotId
+    || r.jobId !== binding.jobId) return null;
   if (!isValidEventKey(r.eventId)) return null;
   if (typeof r.jobId !== 'string' || !JOB_ID_RE.test(r.jobId)) return null;
   if (r.itemId !== `heirloom_${r.jobId}`) return null;
   if (r.receiptId !== `heirloom_receipt_${r.eventId}`) return null;
-  return { receiptId: r.receiptId, itemId: r.itemId, jobId: r.jobId, eventId: r.eventId };
+  return { receiptId: r.receiptId, itemId: r.itemId, jobId: r.jobId, eventId: r.eventId, ownerId: r.ownerId, slotId: r.slotId };
 }
 
-function validateReceipt(input, ownerId) {
+function validateReceipt(input, binding) {
   const head = snapshotPlainObject(input, null);
   if (!head.ok) return head;
   const type = head.value.type;
@@ -289,13 +302,18 @@ function validateReceipt(input, ownerId) {
     if (!(key in r)) return { ok: false, reason: 'invalid_receipt' };
   }
   if (!isValidId(r.txId)) return { ok: false, reason: 'invalid_tx_id' };
-  if (r.ownerId !== ownerId) return { ok: false, reason: 'owner_mismatch' };
+  if (r.ownerId !== binding.ownerId) return { ok: false, reason: 'owner_mismatch' };
+  if (r.slotId !== binding.slotId) return { ok: false, reason: 'slot_mismatch' };
   if (type === 'opening_balance') {
-    if (r.txId !== OPENING_TX_ID || !isValidAmount(r.gold)) {
+    if (r.txId !== OPENING_TX_ID || r.jobId !== binding.jobId) {
       return { ok: false, reason: 'invalid_receipt' };
     }
+    // opening 정본 대조: gold/materials 를 함께 바꾼 변조도 거부.
+    if (r.gold !== OPENING_GOLD) return { ok: false, reason: 'receipt_mismatch' };
     const mats = validateMaterials(r.materials);
-    if (!mats.ok) return { ok: false, reason: 'invalid_receipt' };
+    if (!mats.ok || MATERIAL_IDS.some((id) => mats.value[id] !== 0)) {
+      return { ok: false, reason: 'receipt_mismatch' };
+    }
     r.materials = mats.value;
   } else if (type === 'grant_exp') {
     if (!isValidAmount(r.amount) || !isValidAmount(r.appliedExp) || r.appliedExp > r.amount
@@ -308,6 +326,9 @@ function validateReceipt(input, ownerId) {
     if (!isValidAmount(r.amount) || !isValidAmount(r.goldAfter)) {
       return { ok: false, reason: 'invalid_receipt' };
     }
+  } else if (type === 'earn_material') {
+    if (!MATERIAL_IDS.includes(r.materialId) || !isValidAmount(r.amount)
+      || !isValidAmount(r.quantityAfter)) return { ok: false, reason: 'invalid_receipt' };
   } else { // relic_upgrade: 표와 정확히 일치해야 한다
     if (!isSafeInt(r.fromStage, 0, MAX_RELIC_STAGE - 1) || r.toStage !== r.fromStage + 1) {
       return { ok: false, reason: 'invalid_receipt' };
@@ -326,7 +347,7 @@ function validateReceipt(input, ownerId) {
     // stage1 무료 강화는 상자 수령영수증이 기록돼 있어야 한다.
     // stage2+ 영수증에는 상자 영수증을 다시 싣지 않는다(null 고정).
     if (r.toStage === 1) {
-      const chest = validateChestReceipt(r.chestReceipt);
+      const chest = validateChestReceipt(r.chestReceipt, binding);
       if (!chest) return { ok: false, reason: 'chest_receipt_required' };
       r.chestReceipt = chest;
     } else if (r.chestReceipt !== null) {
@@ -344,6 +365,11 @@ function validateState(input) {
     if (!(key in s)) return { ok: false, reason: 'missing_field' };
   }
   if (!isValidId(s.ownerId)) return { ok: false, reason: 'invalid_owner_id' };
+  if (!isValidId(s.slotId)) return { ok: false, reason: 'invalid_slot_id' };
+  if (typeof s.jobId !== 'string' || !JOB_ID_RE.test(s.jobId)) {
+    return { ok: false, reason: 'invalid_job_id' };
+  }
+  const binding = { ownerId: s.ownerId, slotId: s.slotId, jobId: s.jobId };
   if (!isValidAmount(s.gold)) return { ok: false, reason: 'invalid_amount' };
   if (!isValidAmount(s.totalExp) || s.totalExp > TOTAL_EXP_TO_MAX) {
     return { ok: false, reason: 'invalid_amount' };
@@ -369,7 +395,7 @@ function validateState(input) {
   const runningMaterials = {};
   for (const id of MATERIAL_IDS) runningMaterials[id] = 0;
   for (const raw of receiptsSnap.value) {
-    const v = validateReceipt(raw, s.ownerId);
+    const v = validateReceipt(raw, binding);
     if (!v.ok) return v;
     if (seenTx.has(v.value.txId)) return { ok: false, reason: 'duplicate_tx_id' };
     seenTx.add(v.value.txId);
@@ -392,6 +418,12 @@ function validateState(input) {
       } else if (r.type === 'spend_gold') {
         runningGold -= r.amount;
         if (runningGold < 0 || r.goldAfter !== runningGold) {
+          return { ok: false, reason: 'receipt_mismatch' };
+        }
+      } else if (r.type === 'earn_material') {
+        runningMaterials[r.materialId] += r.amount;
+        if (!isValidAmount(runningMaterials[r.materialId])
+          || r.quantityAfter !== runningMaterials[r.materialId]) {
           return { ok: false, reason: 'receipt_mismatch' };
         }
       } else if (r.type === 'relic_upgrade') {
@@ -425,7 +457,7 @@ function validateState(input) {
   return {
     ok: true,
     value: {
-      ownerId: s.ownerId,
+      ownerId: s.ownerId, slotId: s.slotId, jobId: s.jobId,
       gold: s.gold,
       totalExp: s.totalExp,
       level: s.level,
@@ -445,20 +477,23 @@ function cloneState(state) {
 // (그건 복원이므로 restoreEconomyState 사용). 시작 gold/materials 는 호출자
 // 지급분이며 opening_balance 영수증으로 원장에 기록돼 이후 합 대조 기준이 된다.
 export function createEconomyState(options) {
-  const snap = snapshotPlainObject(options, new Set(['ownerId', 'gold', 'materials']));
+  // gold/materials 주입 금지(unknown_key): opening 은 정본 0/0 이며 이후
+  // 획득은 earnGold/earnMaterial 원장 영수증으로만 기록된다.
+  const snap = snapshotPlainObject(options, new Set(['ownerId', 'slotId', 'jobId']));
   if (!snap.ok) return fail(snap.reason, null);
   const o = snap.value;
   if (!isValidId(o.ownerId)) return fail('invalid_owner_id', null);
-  const gold = o.gold === undefined ? 0 : o.gold;
-  if (!isValidAmount(gold)) return fail('invalid_amount', null);
-  const mats = validateMaterials(o.materials === undefined ? {} : o.materials);
-  if (!mats.ok) return fail(mats.reason, null);
+  if (!isValidId(o.slotId)) return fail('invalid_slot_id', null);
+  if (typeof o.jobId !== 'string' || !JOB_ID_RE.test(o.jobId)) return fail('invalid_job_id', null);
+  const mats = validateMaterials({});
   const state = cloneState({
-    ownerId: o.ownerId, gold, totalExp: 0, level: 1,
+    ownerId: o.ownerId, slotId: o.slotId, jobId: o.jobId,
+    gold: OPENING_GOLD, totalExp: 0, level: 1,
     materials: mats.value, relicStage: 0,
     receipts: [{
       txId: OPENING_TX_ID, type: 'opening_balance', ownerId: o.ownerId,
-      gold, materials: { ...mats.value },
+      slotId: o.slotId, jobId: o.jobId,
+      gold: OPENING_GOLD, materials: { ...mats.value },
     }],
   });
   return deepFreeze({ ok: true, created: true, restored: false, state });
@@ -482,6 +517,8 @@ function beginMutation(state, request, requestKeys) {
   const req = snap.value;
   if (!isValidId(req.ownerId)) return { ok: false, result: fail('invalid_owner_id', before) };
   if (req.ownerId !== v.value.ownerId) return { ok: false, result: fail('owner_mismatch', before) };
+  if (!isValidId(req.slotId)) return { ok: false, result: fail('invalid_slot_id', before) };
+  if (req.slotId !== v.value.slotId) return { ok: false, result: fail('slot_mismatch', before) };
   if (!isValidId(req.txId)) return { ok: false, result: fail('invalid_tx_id', before) };
   if (v.value.receipts.some((r) => r.txId === req.txId)) {
     return { ok: false, result: fail('duplicate_tx_id', before) };
@@ -494,7 +531,7 @@ function commit(state, receipt) {
 }
 
 export function grantExp(state, request) {
-  const b = beginMutation(state, request, new Set(['ownerId', 'txId', 'amount']));
+  const b = beginMutation(state, request, new Set(['ownerId', 'slotId', 'txId', 'amount']));
   if (!b.ok) return b.result;
   const { amount } = b.req;
   if (!isValidAmount(amount)) return fail('invalid_amount', b.before);
@@ -507,7 +544,7 @@ export function grantExp(state, request) {
   const newGold = b.state.gold + goldReward;
   if (!isValidAmount(newGold)) return fail('invalid_amount', b.before);
   const receipt = {
-    txId: b.req.txId, type: 'grant_exp', ownerId: b.state.ownerId,
+    txId: b.req.txId, type: 'grant_exp', ownerId: b.state.ownerId, slotId: b.state.slotId,
     amount, appliedExp: cappedTotal - b.state.totalExp,
     fromLevel: b.state.level, toLevel: newLevel, goldReward,
   };
@@ -516,32 +553,46 @@ export function grantExp(state, request) {
 }
 
 export function earnGold(state, request) {
-  const b = beginMutation(state, request, new Set(['ownerId', 'txId', 'amount']));
+  const b = beginMutation(state, request, new Set(['ownerId', 'slotId', 'txId', 'amount']));
   if (!b.ok) return b.result;
   if (!isValidAmount(b.req.amount)) return fail('invalid_amount', b.before);
   const newGold = b.state.gold + b.req.amount;
   if (!isValidAmount(newGold)) return fail('invalid_amount', b.before);
   return commit({ ...b.state, gold: newGold }, {
-    txId: b.req.txId, type: 'earn_gold', ownerId: b.state.ownerId,
+    txId: b.req.txId, type: 'earn_gold', ownerId: b.state.ownerId, slotId: b.state.slotId,
     amount: b.req.amount, goldAfter: newGold,
   });
 }
 
 export function spendGold(state, request) {
-  const b = beginMutation(state, request, new Set(['ownerId', 'txId', 'amount']));
+  const b = beginMutation(state, request, new Set(['ownerId', 'slotId', 'txId', 'amount']));
   if (!b.ok) return b.result;
   if (!isValidAmount(b.req.amount)) return fail('invalid_amount', b.before);
   if (b.req.amount > b.state.gold) return fail('insufficient_gold', b.before);
   const newGold = b.state.gold - b.req.amount;
   return commit({ ...b.state, gold: newGold }, {
-    txId: b.req.txId, type: 'spend_gold', ownerId: b.state.ownerId,
+    txId: b.req.txId, type: 'spend_gold', ownerId: b.state.ownerId, slotId: b.state.slotId,
     amount: b.req.amount, goldAfter: newGold,
+  });
+}
+
+// 재료 획득: opening 재료 주입 대체 경로. 원장 영수증으로만 재료가 늘어난다.
+export function earnMaterial(state, request) {
+  const b = beginMutation(state, request, new Set(['ownerId', 'slotId', 'txId', 'materialId', 'amount']));
+  if (!b.ok) return b.result;
+  if (!MATERIAL_IDS.includes(b.req.materialId)) return fail('invalid_material', b.before);
+  if (!isValidAmount(b.req.amount)) return fail('invalid_amount', b.before);
+  const quantityAfter = b.state.materials[b.req.materialId] + b.req.amount;
+  if (!isValidAmount(quantityAfter)) return fail('invalid_amount', b.before);
+  return commit({ ...b.state, materials: { ...b.state.materials, [b.req.materialId]: quantityAfter } }, {
+    txId: b.req.txId, type: 'earn_material', ownerId: b.state.ownerId, slotId: b.state.slotId,
+    materialId: b.req.materialId, amount: b.req.amount, quantityAfter,
   });
 }
 
 // 유품 강화: 소유자만, 현재+1 단계만, 레벨 게이트, 비용 정확 차감, 실패율 0%.
 export function upgradeRelic(state, request) {
-  const b = beginMutation(state, request, new Set(['ownerId', 'txId', 'targetStage', 'chestReceipt']));
+  const b = beginMutation(state, request, new Set(['ownerId', 'slotId', 'txId', 'targetStage', 'chestReceipt']));
   if (!b.ok) return b.result;
   const { targetStage } = b.req;
   if (!isSafeInt(targetStage, 1, MAX_RELIC_STAGE)) return fail('invalid_stage', b.before);
@@ -555,10 +606,10 @@ export function upgradeRelic(state, request) {
     if (b.req.chestReceipt === undefined || b.req.chestReceipt === null) {
       return fail('chest_receipt_required', b.before);
     }
-    chestReceipt = validateChestReceipt(b.req.chestReceipt);
+    chestReceipt = validateChestReceipt(b.req.chestReceipt, b.state);
     if (!chestReceipt) return fail('invalid_chest_receipt', b.before);
   } else if (b.req.chestReceipt !== undefined && b.req.chestReceipt !== null) {
-    const provided = validateChestReceipt(b.req.chestReceipt);
+    const provided = validateChestReceipt(b.req.chestReceipt, b.state);
     const recorded = b.state.receipts.find(
       (r) => r.type === 'relic_upgrade' && r.toStage === 1)?.chestReceipt;
     if (!provided || JSON.stringify(provided) !== JSON.stringify(recorded)) {
@@ -576,7 +627,7 @@ export function upgradeRelic(state, request) {
   return commit({
     ...b.state, gold: b.state.gold - cost.gold, materials, relicStage: targetStage,
   }, {
-    txId: b.req.txId, type: 'relic_upgrade', ownerId: b.state.ownerId,
+    txId: b.req.txId, type: 'relic_upgrade', ownerId: b.state.ownerId, slotId: b.state.slotId,
     fromStage: currentStage, toStage: targetStage,
     goldCost: cost.gold, materialsCost: { ...cost.materials },
     chestReceipt,
@@ -588,10 +639,12 @@ function rejectRelicDisposal(state, request, reason) {
   const v = validateState(state);
   if (!v.ok) return fail(v.reason, null);
   const before = cloneState(v.value);
-  const snap = snapshotPlainObject(request, new Set(['ownerId']));
+  const snap = snapshotPlainObject(request, new Set(['ownerId', 'slotId']));
   if (!snap.ok) return fail(snap.reason, before);
   if (!isValidId(snap.value.ownerId)) return fail('invalid_owner_id', before);
   if (snap.value.ownerId !== v.value.ownerId) return fail('owner_mismatch', before);
+  if (!isValidId(snap.value.slotId)) return fail('invalid_slot_id', before);
+  if (snap.value.slotId !== v.value.slotId) return fail('slot_mismatch', before);
   return fail(reason, before);
 }
 export function sellRelic(state, request) {
