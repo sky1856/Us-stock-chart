@@ -6,8 +6,14 @@
 <meta name="theme-color" content="#0b0a09">
 <meta name="description" content="《꺼져가는 등불의 순례》 새 판 v2 — 아르덴 성채 마을. 4직업 고유 파티 · 여신 초코 신전 광장 · 잿빛 성문 · 브란의 화덕 · 잿빛 멧돼지 · 만물상.">
 <title>꺼져가는 등불의 순례 — 새 판 v2</title>
-<link rel="manifest" href="./manifest.webmanifest">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" sizes="180x180" href="./assets/ui/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="등불의 순례">
 <link rel="stylesheet" href="./styles/v2-charselect.css">
+<link rel="stylesheet" href="./styles/v2-opening.css">
 <style>
   :root {
     --serif: "Noto Serif KR", "Nanum Myeongjo", "Apple SD Gothic Neo", Georgia, serif;
@@ -324,6 +330,11 @@
           <h1 class="cs-title">꺼져가는 등불의 순례</h1>
         </div>
       </div>
+      <!-- 1단계 우상단 — 오프닝 다시 보기 + 공지사항 (2단계 상세에서는 숨김) -->
+      <div class="cs-top-right">
+        <button type="button" id="csReplay" class="cs-link cs-replay" title="오프닝 트레일러 다시 보기">🎬 오프닝 다시 보기</button>
+        <button type="button" id="csNoticeBtn" class="cs-link cs-notice" title="공지사항">📢 공지</button>
+      </div>
     </div>
     <!-- 1단계 — 4직업 단체 첫 화면. 키아트 위 투명 클릭/터치 영역 4개가 캐릭터를 정확히 덮는다 -->
     <div id="csGroup" class="cs-group" role="group" aria-label="모험자 선택 — 네 직업 중 하나를 고르세요">
@@ -365,8 +376,9 @@
         <div id="csHeroDesc" class="cs-hero-desc">중갑과 대검 — 화염 휠윈드와 지옥불 강타로 전열을 쓸어 버린다.</div>
         <div class="cs-heirloom" aria-label="아버지의 유품 — 시작 무기">
           <div class="cs-heirloom-cap">아버지의 유품 <span>· 시작 무기</span></div>
-          <div class="cs-heirloom-name" id="csHeirloomName">녹슨 쇠검</div>
-          <div class="cs-heirloom-note" id="csHeirloomNote">0단계 낡은 유품 → 5단계 아버지의 완성 · 판매 불가</div>
+          <div class="cs-heirloom-name" id="csHeirloomName">녹슨 아버지의 쇠검</div>
+          <p class="cs-heirloom-desc" id="csHeirloomDesc">오두막 참나무 상자에 남겨진 낡은 검. 날은 무디고 녹이 슬었지만, 자루를 쥐면 이상할 만큼 손에 익숙하다.</p>
+          <div class="cs-heirloom-note" id="csHeirloomNote">판매·분해 불가 · 퀘스트 진행 시 5단계(불꽃 오라)까지 자연 진화</div>
         </div>
         <div class="cs-gender" role="radiogroup" aria-label="성별 선택">
           <span class="cs-gender-cap">성별</span>
@@ -380,9 +392,102 @@
     </div>
   </div>
 
+  <!-- ── 3단계: 오두막 프롤로그 — 아버지의 유품 수령 (시작하기 → 모험 시작 → 마을) ── -->
+  <section id="ov-cabin" class="cabin" hidden aria-label="오두막 프롤로그 — 아버지의 유품">
+    <div class="cabin-bg" aria-hidden="true"></div>
+    <div class="cabin-light" aria-hidden="true"></div>
+    <div class="cabin-shade" aria-hidden="true"></div>
+    <div class="cabin-embers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <button type="button" id="cabinSkip" class="cabin-skip" aria-label="건너뛰고 바로 마을로">Skip <span aria-hidden="true">›</span></button>
+    <div class="cabin-inner">
+      <p class="cabin-kicker">PROLOGUE · 오래된 오두막</p>
+      <p class="cabin-line cabin-line-1" id="cabinLine1">아버지는 옛날 전설의 기사였다.</p>
+      <p class="cabin-line cabin-line-2" id="cabinLine2">오늘, 오래된 오두막의 참나무 상자에서 아버지의 유품을 꺼낸다.</p>
+      <div class="cabin-card" id="cabinCard">
+        <div class="cc-head">
+          <span class="cc-lv">Lv 1</span>
+          <span class="cc-cap">아버지의 유품 수령</span>
+          <span class="cc-badge">판매 불가</span>
+        </div>
+        <div class="cc-body">
+          <span class="cc-ico" id="cabinIco" aria-hidden="true">⚔️</span>
+          <div class="cc-text">
+            <div class="cc-name" id="cabinHeirloomName">녹슨 아버지의 쇠검</div>
+            <p class="cc-desc" id="cabinHeirloomDesc">오두막 참나무 상자에 남겨진 낡은 검. 날은 무디고 녹이 슬었지만, 자루를 쥐면 이상할 만큼 손에 익숙하다.</p>
+          </div>
+        </div>
+        <p class="cc-note" id="cabinHeirloomNote">판매·분해 불가 · 퀘스트 진행 시 5단계(불꽃 오라)까지 자연 진화</p>
+      </div>
+      <div class="cabin-actions">
+        <button type="button" id="cabinGo" class="btn cabin-go"><span id="cabinGoIco" aria-hidden="true">⚔️</span> 모험 시작</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── 0단계(첫 접속 1회): 50초 오프닝 트레일러 — Skip 상시 · 종료 시 노을 절벽 1단계로 페이드 ── -->
+  <section id="trailer" class="trailer" hidden aria-label="오프닝 트레일러">
+    <video id="trailerVideo" class="trailer-video" playsinline webkit-playsinline preload="none" muted disablepictureinpicture poster="./assets/video/opening-trailer-poster.webp">
+      <source src="./assets/video/opening-trailer.mp4" type="video/mp4">
+    </video>
+    <div class="trailer-vignette" aria-hidden="true"></div>
+    <button type="button" id="trailerSkip" class="trailer-skip" aria-label="오프닝 건너뛰기">Skip <span aria-hidden="true">›</span></button>
+    <button type="button" id="trailerSound" class="trailer-sound hidden" aria-pressed="false">🔇 소리 켜기</button>
+    <button type="button" id="trailerPlay" class="trailer-play hidden" aria-label="오프닝 재생"><span class="tp-ring" aria-hidden="true">▶</span><span class="tp-label">오프닝 재생</span></button>
+    <p class="trailer-hint" id="trailerHint"></p>
+    <div class="trailer-bar" aria-hidden="true"><i id="trailerBar"></i></div>
+  </section>
+
+  <!-- ── 공지사항 모달 (노을 절벽 1단계 우상단 [📢 공지]) ── -->
+  <div id="noticeModal" class="notice-modal" hidden role="dialog" aria-modal="true" aria-labelledby="noticeTitle">
+    <div class="notice-card" role="document">
+      <button type="button" id="noticeClose" class="notice-x" aria-label="공지 닫기">×</button>
+      <p class="notice-kicker">NOTICE · 공지사항</p>
+      <h2 class="notice-title" id="noticeTitle">📢 공지사항</h2>
+      <ul class="notice-list">
+        <li>
+          <b><span aria-hidden="true">📱</span> 아이폰 전체화면 실행 방법</b>
+          <p>아이폰 전체화면 팁: Safari 하단 공유(□↑) → 「홈 화면에 추가」 후 아이콘으로 실행하면 주소창 없이 전체화면으로 즐길 수 있어요!</p>
+        </li>
+        <li>
+          <b><span aria-hidden="true">📐</span> 가로 전용 안내</b>
+          <p>본 게임은 가로 화면에 최적화되어 있어요. 휴대폰을 가로로 돌려 주세요.</p>
+        </li>
+      </ul>
+      <div class="notice-foot">
+        <button type="button" id="noticeDismiss" class="notice-dismiss">다시 보지 않기</button>
+        <button type="button" id="noticeOk" class="btn ghost notice-ok">확인</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 3D 실내(#727 interior3d_v95.js) 마운트 자리 -->
   <div id="interior-root" class="hidden"></div>
   <div id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<!-- ── 가로 전용 게이트 — 모바일 세로에서만 표시(최상단 · 조작·소리 차단) ── -->
+<div id="rotate-gate" aria-hidden="true" role="dialog" aria-modal="true" aria-label="가로로 돌려 주세요">
+  <div class="rg-inner">
+    <div class="rg-icon" aria-hidden="true">
+      <svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+        <g class="rg-phone">
+          <rect x="43" y="25" width="34" height="68" rx="7"/>
+          <line x1="55" y1="84" x2="65" y2="84"/>
+          <line x1="57" y1="32.5" x2="63" y2="32.5"/>
+        </g>
+        <path class="rg-arrow rg-arrow-a" d="M27 46 A39 39 0 0 1 87 30"/>
+        <path class="rg-arrow rg-arrow-a" d="M88 15 V31 H72"/>
+        <path class="rg-arrow rg-arrow-b" d="M93 74 A39 39 0 0 1 33 90"/>
+        <path class="rg-arrow rg-arrow-b" d="M32 105 V89 H48"/>
+      </svg>
+    </div>
+    <p class="rg-eyebrow">LANDSCAPE ONLY</p>
+    <h2 class="rg-title">가로로 돌려 주세요</h2>
+    <div class="rg-tip" id="rgTip">
+      <p>아이폰 전체화면 팁: Safari 하단 공유(□↑) → 「홈 화면에 추가」 후 아이콘으로 실행하면 주소창 없이 전체화면으로 즐길 수 있어요!</p>
+      <button type="button" id="rgTipClose" class="rg-tip-x" aria-label="팁 닫기">×</button>
+    </div>
+  </div>
 </div>
 <script type="module" src="./src/v2/game_shell.js"></script>
 </body>

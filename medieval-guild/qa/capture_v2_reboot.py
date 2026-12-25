@@ -74,6 +74,9 @@ def run_flow(page, tag, pick_id, shot_village, shot_class=None, shot_title=None)
     if shot_class:
         page.screenshot(path=os.path.join(OUT, shot_class))
     page.click('#csStart')
+    page.wait_for_function('() => window.__v2 && window.__v2.phase === "cabin"', timeout=10000)   # 3) 오두막 프롤로그(아버지의 유품)
+    page.wait_for_timeout(700)
+    page.click('#cabinGo')                                                                           # [모험 시작] → 4) 마을
     page.wait_for_function('() => window.__v2 && window.__v2.phase === "village"', timeout=15000)
     page.evaluate('async () => { await window.__v2.ready(); }')
     page.wait_for_timeout(2500)
@@ -110,6 +113,7 @@ def main():
         browser = p.chromium.launch(headless=True, args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
         # 데스크톱 1280×720
         ctx = browser.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1)
+        ctx.add_init_script("try{localStorage.setItem('darksalt.v2.openingTrailerSeen','1')}catch(e){}")   # 재방문 상태(타이틀부터) — 첫 접속 트레일러는 live_v2_opening_flow.py
         page = ctx.new_page()
         report['desktop'] = run_flow(page, 'desktop', 'warrior', 'v2-reboot-village-desktop.png', shot_class='v2-reboot-title-class.png', shot_title='v2-reboot-title.png')
         extra_zone_shots(page, 'desktop')
@@ -117,6 +121,7 @@ def main():
         # 아이폰 가로 844×390
         ctx2 = browser.new_context(viewport={'width': 844, 'height': 390}, device_scale_factor=2, is_mobile=True, has_touch=True,
                                    user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1')
+        ctx2.add_init_script("try{localStorage.setItem('darksalt.v2.openingTrailerSeen','1')}catch(e){}")
         page2 = ctx2.new_page()
         report['mobile'] = run_flow(page2, 'mobile', 'mage', 'v2-reboot-village-mobile.png')
         ctx2.close()

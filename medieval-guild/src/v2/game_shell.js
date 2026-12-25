@@ -1,25 +1,29 @@
-// src/v2/game_shell.js — 《꺼져가는 등불의 순례》 v2 진입 셸 (타이틀 → 노을 절벽 2단계 모험자 선택 → 아르덴 성채 입장)
-// ─────────────────────────────────────────────────────────────────────────────
-// · 흐름: 타이틀 오버레이 → #charSelect 1단계(노을 절벽 4직업 단체 키아트 · PR #702 확정 화면) → 2단계(모험자 상세 8종 = 4직업 × ♂/♀)
-//         → [시작하기] → 아르덴 성채 마을 (선택한 1직업 = 플레이어, 나머지 3직업 = 고정 순서 고유 동료 3인 — 4직업 중복 ZERO)
+// src/v2/game_shell.js — 《꺼져가는 등불의 순례》 v2 진입 셸
+// · 첫 접속 4단계: 0) 50초 오프닝 트레일러(첫 접속 1회 · Skip 상시) → 1) 노을 절벽 4직업 단체(PR #702 확정 화면)
+//         → 2) 모험자 상세 8종(4직업 × ♂/♀ · 아버지의 유품 이름·설명란) → 3) 오두막 프롤로그(Lv 1 아버지의 유품 수령)
+//         → 4) 아르덴 성채 마을 (선택한 1직업 = 플레이어, 나머지 3직업 = 고정 순서 고유 동료 3인 — 4직업 중복 ZERO)
+// · 재방문(트레일러 flag 설정됨): 타이틀 → [여정 시작하기] → 1) 노을 절벽 → 2) 상세 → 3) 오두막 → 4) 마을.
+// · 1단계 우상단 [🎬 오프닝 다시 보기] · [📢 공지] / 모바일 세로 「가로로 돌려 주세요」 게이트 — opening.js.
 // · 문 훅(여관·대장간·잡화점): interior3d_v95.js(#727) 병합 전에는 준비 토스트만(404 없음),
 //   config.js INTERIOR_MODULE.ready = true 한 줄이면 그대로 3D 실내가 열린다.
 // · 콘솔/페이지 에러 0 · dispose() 로 렌더러·리스너·텍스처 전부 해제.
 // ─────────────────────────────────────────────────────────────────────────────
 import {
   V2_VERSION, TITLE, CLASS_IDS, CLASSES, computeParty, DOOR_HOOKS, INTERIOR_MODULE,
-  ZONES, ZONE_ORDER, ROYAL_ROSTER,
+  ZONES, ZONE_ORDER, ROYAL_ROSTER, FATHER_HEIRLOOMS, HEIRLOOM_TAG,
 } from './config.js';
 import { createVillageScene } from './village_scene.js';
 import { initCharSelect } from './charselect.js';
+import { initOpening } from './opening.js';
 
 const $ = (id) => document.getElementById(id);
 
 const state = {
-  phase: 'title',          // 'title' | 'charselect' | 'village'
+  phase: 'title',          // 'title' | 'trailer' | 'charselect' | 'cabin' | 'village'
   pickId: 'warrior',
   gender: 'M',
   heroName: '아셀',
+  opening: null,
   charselect: null,
   village: null,
   villageLoading: null,
@@ -104,10 +108,17 @@ function initCharSelectModule() {
       if (CLASS_IDS.includes(classId)) state.pickId = classId;
       state.gender = gender === 'F' ? 'F' : 'M';
       state.heroName = String(name || '아셀').replace(/[<>]/g, '').trim().slice(0, 12) || '아셀';
-      enterVillage();
+      openCabinPrologue();            // [시작하기] → 3) 오두막 프롤로그(아버지의 유품) → [모험 시작] → 마을
     },
   });
   return state.charselect;
+}
+
+/* ── 3) 오두막 프롤로그 — 선택한 직업의 Lv 1 아버지의 유품 수령 → [모험 시작]/Skip → 마을 ── */
+function openCabinPrologue() {
+  if (state.phase !== 'charselect') return false;
+  setPhase('cabin');
+  return state.opening.openCabin({ classId: state.pickId, heroName: state.heroName }) !== false;
 }
 
 function openCharSelect() {
@@ -172,9 +183,10 @@ function closeInterior() {
   $('interior-root').classList.add('hidden');
 }
 
-/* ── 마을 입장 (지연 생성) — 선택한 직업 = 플레이어, 나머지 3직업 = 고유 동료 ── */
+/* ── 4) 마을 입장 (지연 생성) — 선택한 직업 = 플레이어, 나머지 3직업 = 고유 동료 ── */
 function enterVillage() {
   if (state.phase === 'village') return Promise.resolve(state.village);
+  state.opening?.closeCabin();
   setPhase('village');
   renderHudParty();
   const p = computeParty(state.pickId);
@@ -203,6 +215,7 @@ function enterVillage() {
 }
 
 function backToTitle() {
+  if (state.opening?.trailerOpen) return;      // 오프닝 다시 보기(재생 오버레이) 중 Esc → 타이틀로 빠지지 않는다
   if (state.phase === 'charselect') setPhase('title');
 }
 
@@ -210,6 +223,7 @@ function dispose() {
   if (state.disposed) return;
   state.disposed = true;
   clearTimeout(state.toastTimer);
+  state.opening?.destroy?.();
   if (state.charselect && state.charselect.destroy) state.charselect.destroy();
   if (state.interior && state.interior.dispose) state.interior.dispose();
   if (state.village && state.village.dispose) state.village.dispose();
@@ -219,8 +233,16 @@ function dispose() {
 /* ── 초기화 ── */
 function init() {
   renderHudZones();
+  state.opening = initOpening({
+    onFirstTrailerDone: () => { openCharSelect(); },     // 트레일러 종료/Skip → 페이드로 노을 절벽 1단계
+    onReplayDone: () => { /* 1단계 위에 다시 재생 → 1단계 복귀(이미 열려 있음) */ },
+    onCabinGo: () => enterVillage(),                     // [모험 시작]
+    onCabinSkip: () => enterVillage(),                   // Skip → 즉시 마을
+  });
   initCharSelectModule();
-  setPhase('title');
+  // 첫 접속(localStorage 플래그 미설정)에만 0단계 트레일러 1회 → 노을 절벽 1단계. 재방문은 타이틀부터.
+  if (state.opening.trailerSeen) setPhase('title');
+  else { setPhase('trailer'); state.opening.showTrailer('first'); }
 
   $('btn-start').addEventListener('click', () => { openCharSelect(); });
   $('btn-reset-view').addEventListener('click', () => focusZone('center'));
@@ -246,6 +268,15 @@ function init() {
     goToDetail: (id) => { if (CLASS_IDS.includes(id)) state.pickId = id; openCharSelect(); state.charselect?.setStage('detail'); state.charselect?.refresh(); return state.charselect ? state.charselect.getStage() : null; },
     backToTitle,
     enterVillage,
+    openCabinPrologue,
+    // 오프닝 흐름 QA 훅
+    replayTrailer: () => state.opening.showTrailer('replay'),
+    skipTrailer: () => state.opening.finishTrailer(true),
+    showNotice: () => state.opening.showNotice(),
+    hideNotice: () => state.opening.hideNotice(),
+    dismissNotice: () => state.opening.dismissNotice(),
+    resetOpeningFlags: () => { state.opening.clearFlags(); state.opening.applyNoticeVisibility(); },
+    isStandalone: () => state.opening.isStandalone(),
     openDoor,
     focusZone,
     showToast,
@@ -260,6 +291,16 @@ function init() {
       return {
         phase: state.phase, pickId: state.pickId, gender: state.gender, heroName: state.heroName,
         charStage: state.charselect ? state.charselect.getStage() : null,
+        trailerSeen: state.opening ? state.opening.trailerSeen : false,
+        trailerOpen: state.opening ? state.opening.trailerOpen : false,
+        trailerMode: state.opening ? state.opening.trailerMode : null,
+        cabinOpen: state.opening ? state.opening.cabinOpen : false,
+        noticeOpen: state.opening ? state.opening.noticeOpen : false,
+        noticeDismissed: state.opening ? state.opening.noticeDismissed : false,
+        rotated: state.opening ? state.opening.gateOn : false,
+        standalone: state.opening ? state.opening.isStandalone() : false,
+        heirloom: FATHER_HEIRLOOMS[state.pickId] || null,
+        heirloomTag: HEIRLOOM_TAG,
         partyIds: computeParty(state.pickId).partyIds,
         uniqueCount: computeParty(state.pickId).uniqueCount, scene: sc,
         assets: state.village ? state.village.assetsReport : null,

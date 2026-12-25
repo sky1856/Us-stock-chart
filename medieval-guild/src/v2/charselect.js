@@ -4,20 +4,22 @@
 //              오른쪽 패널에 직업 역할 · 아버지의 유품(시작 무기) 미리보기 · 모험자 이름 · [시작하기] · 동료 3인(4직업 중복 ZERO) 미리보기.
 //  기준: PR #702 `src/charselect.js` 의 확정 연출·setHero 안전 계약·iOS bindTap·safe-area layoutGroup 을 v2 셸 훅(onClassChange/onGenderChange/onNameChange/onStart/onBack)으로 연결한다.
 //  v2 전용 차이: 저장 분기([이어하기]/[새 캐릭터])·트레일러 모달은 v2에 아직 없어 제외 — 2단계 흐름(타이틀 → 1단계 단체 → 2단계 상세 → 시작하기 → 마을)만 담당.
-import { CLASS_IDS, CLASSES, computeParty } from './config.js';
+import { CLASS_IDS, CLASSES, FATHER_HEIRLOOMS, HEIRLOOM_TAG, computeParty } from './config.js';
 
-// 직업별 별칭·한 줄 소개·아버지의 유품(시작 무기) — 직업명·아이콘·색은 config.js 단일 기준표에서 가져온다.
+// 직업별 별칭·한 줄 소개 — 직업명·아이콘·색은 config.js 단일 기준표에서 가져온다.
+// 아버지의 유품(이름·설명란·공통 태그)도 config.js FATHER_HEIRLOOMS · HEIRLOOM_TAG 한 곳에서만 읽는다(오두막 프롤로그와 공유).
 const HERO_META = {
-  warrior: { epithet: '잿빛 기사', desc: '중갑과 대검 — 화염 휠윈드와 지옥불 강타로 전열을 쓸어 버린다.', heirloom: '녹슨 쇠검' },
-  mage: { epithet: '화염술사', desc: '파이어볼과 메테오 — 불길로 무리를 뭉개는 원거리 폭격수.', heirloom: '빛바랜 지팡이' },
-  rogue: { epithet: '그림자', desc: '회전 독단검과 그림자 질주 — 약점을 찌르는 기습수.', heirloom: '이 빠진 단검' },
-  ranger: { epithet: '바람의 사냥꾼', desc: '장궁 멀티샷 — 부채꼴 화살비로 멀리서 관통한다.', heirloom: '풀린 옛 활' },
+  warrior: { epithet: '잿빛 기사', desc: '중갑과 대검 — 화염 휠윈드와 지옥불 강타로 전열을 쓸어 버린다.' },
+  mage: { epithet: '화염술사', desc: '파이어볼과 메테오 — 불길로 무리를 뭉개는 원거리 폭격수.' },
+  rogue: { epithet: '그림자', desc: '회전 독단검과 그림자 질주 — 약점을 찌르는 기습수.' },
+  ranger: { epithet: '바람의 사냥꾼', desc: '장궁 멀티샷 — 부채꼴 화살비로 멀리서 관통한다.' },
 };
 
 const HEROES = CLASS_IDS.map((id) => {
   const c = CLASSES[id];
   const m = HERO_META[id];
-  return { id, name: c.name, en: c.en, icon: c.icon, epithet: m.epithet, desc: m.desc, heirloom: m.heirloom };
+  const h = FATHER_HEIRLOOMS[id];
+  return { id, name: c.name, en: c.en, icon: c.icon, epithet: m.epithet, desc: m.desc, heirloom: h.name, heirloomDesc: h.desc };
 });
 function heroOf(id) { return HEROES.find((h) => h.id === id) || HEROES[0]; }
 
@@ -38,7 +40,7 @@ const GROUP_HOTS = {
   rogue: { l: 49.3, t: 17.0, w: 19.2, h: 79.0 },
   ranger: { l: 69.0, t: 12.0, w: 26.5, h: 84.5 },
 };
-const HEIRLOOM_NOTE = '0단계 낡은 유품 → 5단계 아버지의 완성 · 판매 불가';
+const HEIRLOOM_NOTE = HEIRLOOM_TAG;
 
 let els = null;
 let hooks = null;
@@ -137,7 +139,7 @@ export function initCharSelect(h) {
     root: $('charSelect'), canvas: $('csCanvas'), fx: $('csCanvasFx'), stage: $('csStage'), select: $('csSelect'),
     group: $('csGroup'), groupArt: $('csGroupArt'), groupImg: $('csGroupImg'), groupFx: $('csGroupFx'), back: $('csBackGroup'),
     classes: $('csClasses'), name: $('csHeroName'), desc: $('csHeroDesc'), input: $('csNameInput'), start: $('csStart'),
-    heirloomName: $('csHeirloomName'), heirloomNote: $('csHeirloomNote'), party: $('csPartyLine'),
+    heirloomName: $('csHeirloomName'), heirloomDesc: $('csHeirloomDesc'), heirloomNote: $('csHeirloomNote'), party: $('csPartyLine'),
     imgA: $('csHeroImgA'), imgB: $('csHeroImgB'), fallback: $('csHeroFallback'), badge: $('csHeroBadge'), gtag: $('csHeroGenderTag'),
     cbtns: [...document.querySelectorAll('#charSelect .cs-class')],
     gbtns: [...document.querySelectorAll('#charSelect .cs-gbtn')],
@@ -393,6 +395,7 @@ function updateSelection() {
   if (els.badge) els.badge.textContent = `${c.icon} ${c.name}`;
   if (els.gtag) els.gtag.textContent = g === 'F' ? '♀ 여성' : '♂ 남성';
   if (els.heirloomName) els.heirloomName.textContent = c.heirloom;
+  if (els.heirloomDesc) els.heirloomDesc.textContent = c.heirloomDesc;
   if (els.heirloomNote) els.heirloomNote.textContent = HEIRLOOM_NOTE;
   if (els.party) {
     const p = computeParty(cls);
