@@ -1,8 +1,8 @@
 import assert from 'node:assert';
-import {planCutscene,listTemplates,MODULE_VERSION,SUBTITLE_FONT,VIDEO_TEMPLATES} from '../modules/dark_muse_video_engine_v1.js';
+import {planCutscene,planDelivery,listTemplates,MODULE_VERSION,SUBTITLE_FONT,VIDEO_TEMPLATES,MEDIEVAL_ENVIRONMENT,RENDER_QA} from '../modules/dark_muse_video_engine_v1.js';
 let n=0; const t=(c,m)=>{assert(c,m);n++;};
 const bad=(input,m)=>t(planCutscene(input).ok===false,m);
-t(MODULE_VERSION==='4.3.1','version');
+t(MODULE_VERSION==='4.3.2','version');
 t(listTemplates().length===3,'templates');
 const f=planCutscene({templateId:'father_flashback'});
 t(f.ok&&f.aspect==='21:9'&&f.fx.darkAura===true&&f.sfx.includes('door creak'),'father');
@@ -58,4 +58,32 @@ t(SUBTITLE_FONT.color==='#f2e6cf'&&SUBTITLE_FONT.accentColor==='#e8cfa0','subtit
 t(SUBTITLE_FONT.textShadow==='0 2px 10px rgba(0,0,0,0.85)','subtitle shadow');
 t(g.subtitleFont===SUBTITLE_FONT&&g.subtitles[0].style===SUBTITLE_FONT,'subtitle style attached');
 t(planCutscene({templateId:'opening_trailer'}).subtitleFont===SUBTITLE_FONT,'trailer subtitle font contract');
+
+// v4.3.2 여운 엔딩: 바로 끊지 않음
+t(g.ending.holdSec===1&&g.ending.fadeSec===3&&g.ending.musicFadeSec===3,'goddess lingering ending');
+t(g.effectiveDurationSec===16,'goddess effective 16s');
+t(f.ending.fadeSec===1.5&&f.effectiveDurationSec===22,'father ending');
+t(planCutscene({templateId:'opening_trailer'}).effectiveDurationSec===44,'trailer effective');
+// 중세 환경 계약
+t(g.environment.houses.includes('half-timber')&&g.environment.roofs.includes('thatch'),'medieval houses');
+t(g.environment.windows.includes('amber lattice'),'amber windows');
+t(MEDIEVAL_ENVIRONMENT.forbidden.includes('modern suburban houses'),'modern forbidden');
+t(Object.isFrozen(MEDIEVAL_ENVIRONMENT)&&Object.isFrozen(MEDIEVAL_ENVIRONMENT.forbidden),'env frozen');
+// 타임라인 검증
+for(const id of listTemplates()){const p=planCutscene({templateId:id});t(p.timeline.contiguous&&p.timeline.shotsCoverDuration&&p.timeline.dialogueInside,'timeline '+id);}
+t(g.timeline.effectiveDurationSec===g.effectiveDurationSec,'timeline effective match');
+// 호스트 훅/전달 매니페스트 (계획만, verified/applied false)
+t(g.hostHook==='act1_village_plaza_goddess_descent','goddess host hook');
+t(f.hostHook==='act1_cottage_chest_flashback','father host hook');
+const d=planDelivery({templateId:'goddess_descent'});
+t(d.ok&&d.fileName==='muse-goddess-descent-21x9.mp4'&&d.effectiveDurationSec===16,'delivery manifest');
+t(d.checksumRequired===true&&d.frameSheetRequired===true,'delivery evidence required');
+t(d.verified===false&&d.applied===false,'delivery not verified');
+t(d.subtitleFont===SUBTITLE_FONT&&d.renderQa===RENDER_QA,'delivery contracts');
+t(planDelivery({templateId:'nope'}).ok===false,'delivery unknown fail');
+t(planDelivery(null).ok===false,'delivery null fail');
+const dEvil={}; Object.defineProperty(dEvil,'templateId',{get(){throw new Error('x');}});
+t(planDelivery(dEvil).ok===false,'delivery getter blocked');
+t(planDelivery({templateId:'__proto__'}).ok===false,'delivery proto fail');
+t(RENDER_QA.length>=5&&Object.isFrozen(RENDER_QA),'render qa checklist');
 console.log(`PASS ${n}/${n}`);
