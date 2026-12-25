@@ -1,0 +1,1491 @@
+/* ============================================================================
+ * 《꺼져가는 등불의 순례》 1막 — act1_combat.js
+ * 실시간 이동/충돌 · 기본/강공격/구르기 · 히트스톱/피격 플래시/데미지 숫자
+ * 몬스터 AI(대기·추적·공격 전조·사망) · 드랍/골드 자석 · Lv 1→10 · 2단계 유품 강화
+ * 시작 = 아버지의 오두막 실내(참나무 상자 → 유품 수령 → 나무 문 → 고향 마을)
+ * ========================================================================== */
+(function () {
+  'use strict';
+  var CFG = window.Act1Config;
+  var W = CFG.WORLD;
+  var WORLD = window.Act1World;
+  var T = window.THREE;
+
+  var A1 = { booted: false, mode: 'indoor', _bootError: null };
+  window.A1 = A1;
+
+  /* ------------------------------------------------------------ 유틸 */
+  function el(id) { return document.getElementById(id); }
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  function dist(ax, az, bx, bz) { return Math.sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz)); }
+  function normAngle(a) { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
+
+  /* ------------------------------------------------------------ 상태 */
+  var S = {
+    classId: 'warrior', level: 1, exp: 0, gold: 0,
+    hp: 0, mp: 0, maxHp: 0, maxMp: 0, atk: 0, crit: 0.05, speed: 4.5,
+    mats: { rustIron: 0, roughLeather: 0 },
+    potions: { hp: 2, mp: 1 },
+    heirloom: null,           // null | { stage: 1..2 }
+    quest: [{ count: 0, done: false }, { count: 0, done: false }, { count: 0, done: false }],
+    kills: 0, upgraded: false,
+    zone: 'cabin', zoneName: '외진 오두막',
+    dead: false, deadT: 0,
+    frames: 0, fps: 60
+  };
+  A1.S = S;
+
+  var player = {
+    group: null, weapon: null, x: 0, z: 0, yaw: Math.PI,
+    atkCd: 0, heavyCd: 0, dodgeCd: 0, dodgeT: 0, iframeT: 0,
+    swingT: 0, heavyWindupT: 0, walkT: 0, hitT: 0, regenT: 0,
+    pendingHits: [], afterimages: []
+  };
+  var mobs = [];
+  var drops = [];
+  var projectiles = [];
+  var fx = [];
+  var respawnQueue = [];
+  var hitstopT = 0;
+  var keys = {};
+  var moveVec = { x: 0, y: 0 };       // 모바일 조이스틱
+  var camYaw = 0.62, camDist = 11.5, camCur = new T.Vector3(0, 10, 14);
+  var pointerNdc = null, attackQueued = 0;
+  var interactTarget = null;
+  var zoneTimer = 0;
+  var rafT = 0, lastT = 0;
+
+  /* ------------------------------------------------------ 사운드(무료, WebAudio 합성) */
+  var AC = null;
+  function sfx(kind) {
+    try {
+      if (navigator.webdriver) return; /* QA 헤드리스 — 오디오 디바이스 에러 원천 차단 */
+      if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+      var t0 = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
+      o.connect(g); g.connect(AC.destination);
+      if (kind === 'hit') { o.type = 'square'; o.frequency.setValueAtTime(180, t0); o.frequency.exponentialRampToValueAtTime(70, t0 + 0.09); g.gain.setValueAtTime(0.05, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.1); o.start(t0); o.stop(t0 + 0.11); }
+      else if (kind === 'swing') { o.type = 'sawtooth'; o.frequency.setValueAtTime(520, t0); o.frequency.exponentialRampToValueAtTime(160, t0 + 0.07); g.gain.setValueAtTime(0.025, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.08); o.start(t0); o.stop(t0 + 0.09); }
+      else if (kind === 'hurt') { o.type = 'triangle'; o.frequency.setValueAtTime(140, t0); o.frequency.exponentialRampToValueAtTime(60, t0 + 0.16); g.gain.setValueAtTime(0.07, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18); o.start(t0); o.stop(t0 + 0.19); }
+      else if (kind === 'gold') { o.type = 'sine'; o.frequency.setValueAtTime(880, t0); o.frequency.setValueAtTime(1320, t0 + 0.06); g.gain.setValueAtTime(0.03, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14); o.start(t0); o.stop(t0 + 0.15); }
+      else if (kind === 'level') { o.type = 'sine'; [523, 659, 784, 1046].forEach(function (f, i) { o.frequency.setValueAtTime(f, t0 + i * 0.09); }); g.gain.setValueAtTime(0.04, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.5); o.start(t0); o.stop(t0 + 0.52); }
+      else if (kind === 'pickup') { o.type = 'sine'; o.frequency.setValueAtTime(660, t0); o.frequency.exponentialRampToValueAtTime(990, t0 + 0.12); g.gain.setValueAtTime(0.035, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.2); o.start(t0); o.stop(t0 + 0.21); }
+      else if (kind === 'door') { o.type = 'sawtooth'; o.frequency.setValueAtTime(90, t0); o.frequency.linearRampToValueAtTime(60, t0 + 0.3); g.gain.setValueAtTime(0.03, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.35); o.start(t0); o.stop(t0 + 0.36); }
+      else if (kind === 'forge') { o.type = 'square'; o.frequency.setValueAtTime(220, t0); o.frequency.setValueAtTime(180, t0 + 0.12); o.frequency.setValueAtTime(260, t0 + 0.24); g.gain.setValueAtTime(0.05, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.45); o.start(t0); o.stop(t0 + 0.46); }
+    } catch (e) { /* 사운드 실패는 무시 */ }
+  }
+
+  /* ------------------------------------------------------ UI 렌더 */
+  function renderQuests() {
+    var box = el('a1QList');
+    var html = '';
+    CFG.QUESTS.forEach(function (q, i) {
+      var st = S.quest[i];
+      var cnt = q.id === 2 ? (st.count + ' / ' + q.target) : (st.done ? '완료' : '');
+      html += '<div class="a1-q' + (st.done ? ' done' : '') + '" data-q="' + q.id + '">' +
+        '<span class="mk">' + (st.done ? '✓' : (i + 1)) + '</span>' +
+        '<span class="tx">' + q.text + (q.id === 2 && !st.done ? ' <b style="color:var(--a1-gold)">(' + cnt + ')</b>' : '') +
+        '<small>' + q.sub + '</small></span></div>';
+    });
+    box.innerHTML = html;
+    var doneN = S.quest.filter(function (q) { return q.done; }).length;
+    el('a1QCnt').textContent = doneN + ' / 3';
+  }
+
+  A1.updateHud = function () {
+    el('barHp').querySelector('i').style.transform = 'scaleX(' + clamp(S.hp / S.maxHp, 0, 1) + ')';
+    el('txtHp').textContent = 'HP ' + Math.ceil(S.hp) + ' / ' + Math.ceil(S.maxHp);
+    el('barMp').querySelector('i').style.transform = 'scaleX(' + clamp(S.mp / S.maxMp, 0, 1) + ')';
+    el('txtMp').textContent = 'MP ' + Math.floor(S.mp) + ' / ' + Math.ceil(S.maxMp);
+    var expNext = CFG.EXP_TO_NEXT[Math.min(S.level - 1, CFG.EXP_TO_NEXT.length - 1)] || 9999;
+    el('barExp').querySelector('i').style.transform = 'scaleX(' + clamp(S.exp / expNext, 0, 1) + ')';
+    el('txtExp').textContent = 'EXP ' + S.exp + ' / ' + (S.level >= CFG.MAX_LEVEL ? 'MAX' : expNext);
+    el('a1LvBadge').textContent = 'Lv ' + S.level;
+    el('a1Gold').textContent = S.gold;
+    var badge = el('a1HeirBadge');
+    if (S.heirloom) {
+      var h = CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1];
+      badge.textContent = '🗡 ' + h.name + ' · ' + CFG.TIER_LABEL[S.heirloom.stage - 1];
+      badge.classList.remove('unsold');
+      badge.title = h.desc;
+    } else {
+      badge.textContent = '유품 미수령';
+    }
+    el('pCntHp').textContent = S.potions.hp || 0;
+    el('pCntMp').textContent = S.potions.mp || 0;
+    var mc = el('a1MatCount');
+    if (S.mats.rustIron + S.mats.roughLeather > 0) {
+      mc.style.display = '';
+      mc.innerHTML = '<span title="녹슨 철조각">⛓' + S.mats.rustIron + '</span> <span title="거친 가죽">🟫' + S.mats.roughLeather + '</span>';
+    } else mc.style.display = 'none';
+    renderQuests();
+    /* 강화 버튼 */
+    var ready = A1.upgradeReady();
+    el('a1Upgrade').classList.toggle('a1-hidden', !ready);
+  };
+
+  A1.upgradeReady = function () {
+    if (S.upgraded || !S.heirloom) return false;
+    var c = CFG.UPGRADE_COSTS[2];
+    return S.mats.rustIron >= c.mats.rustIron && S.mats.roughLeather >= c.mats.roughLeather && S.gold >= c.gold;
+  };
+
+  function toast(msg) {
+    var d = document.createElement('div');
+    d.className = 'a1-toast a1-glass';
+    d.textContent = msg;
+    el('a1Toast').appendChild(d);
+    setTimeout(function () { d.remove(); }, 2700);
+  }
+
+  function setZone(id, name, sub) {
+    if (S.zone === id) return;
+    S.zone = id; S.zoneName = name;
+    var z = el('a1Zone');
+    el('a1ZoneName').textContent = name;
+    el('a1ZoneSub').textContent = sub || '';
+    z.style.opacity = '1';
+    zoneTimer = 2.6;
+  }
+
+  /* ------------------------------------------------------ 화면 좌표 변환 */
+  var projV = null;
+  function toScreen(x, y, z) {
+    if (!projV) projV = new T.Vector3();
+    projV.set(x, y, z).project(WORLD.camera);
+    var w = window.innerWidth, h = window.innerHeight;
+    return { x: (projV.x * 0.5 + 0.5) * w, y: (-projV.y * 0.5 + 0.5) * h, behind: projV.z > 1 };
+  }
+
+  function dmgNumber(x, y, z, text, cls) {
+    var sp = toScreen(x, y, z);
+    if (sp.behind) return;
+    var d = document.createElement('div');
+    d.className = 'a1-dmg' + (cls ? ' ' + cls : '');
+    d.style.left = (sp.x + rnd(-14, 14)) + 'px';
+    d.style.top = sp.y + 'px';
+    d.textContent = text;
+    document.body.appendChild(d);
+    setTimeout(function () { d.remove(); }, 820);
+  }
+
+  /* ------------------------------------------------------ 퀘스트 */
+  function questProgress(idx, n) {
+    var q = S.quest[idx], cfg = CFG.QUESTS[idx];
+    if (q.done) return;
+    q.count += (n || 1);
+    if (q.count >= cfg.target) {
+      q.done = true;
+      toast('📜 퀘스트 완료 — ' + cfg.text);
+      if (idx === 0) { gainExp(12); }
+      if (idx === 1) { gainExp(30); S.gold += 40; toast('🪙 보상 +40G'); }
+      if (idx === 2) { gainExp(40); }
+    }
+    A1.updateHud();
+  }
+
+  /* ------------------------------------------------------ 성장 */
+  function recalcStats() {
+    var c = CFG.CLASSES[S.classId];
+    var g = c.growth, lv = S.level - 1;
+    S.maxHp = Math.round(c.base.hp + g.hp * lv);
+    S.maxMp = Math.round(c.base.mp + g.mp * lv);
+    S.atk = c.base.atk + g.atk * lv;
+    S.crit = c.base.crit;
+    S.speed = c.base.speed;
+    if (S.heirloom) S.atk += CFG.TIER_ATK[S.heirloom.stage - 1];
+  }
+  function gainExp(n) {
+    if (S.level >= CFG.MAX_LEVEL) return;
+    S.exp += n;
+    var leveled = false;
+    while (S.level < CFG.MAX_LEVEL && S.exp >= CFG.EXP_TO_NEXT[S.level - 1]) {
+      S.exp -= CFG.EXP_TO_NEXT[S.level - 1];
+      S.level++; leveled = true;
+    }
+    if (S.level >= CFG.MAX_LEVEL) S.exp = 0;
+    if (leveled) {
+      recalcStats(); S.hp = S.maxHp; S.mp = S.maxMp;
+      toast('✨ 레벨 업! Lv ' + S.level);
+      sfx('level');
+      levelRing();
+    }
+    A1.updateHud();
+  }
+  function levelRing() {
+    var m = new T.Mesh(new T.TorusGeometry(1.0, 0.06, 8, 32), new T.MeshBasicMaterial({ color: '#ffd76a', transparent: true, opacity: 0.9 }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(player.x, 0.3, player.z);
+    WORLD.scene.add(m);
+    fx.push({ mesh: m, t: 0, dur: 0.9, kind: 'ring' });
+  }
+
+  /* ------------------------------------------------------ 아이템 팝업(유품 수령) */
+  function showHeirloomPopup(cb) {
+    var h = CFG.HEIRLOOM[S.classId][0];
+    el('popName').textContent = (CFG.CLASSES[S.classId].icon) + ' ' + h.name;
+    el('popTier').textContent = CFG.TIER_LABEL[0] + ' · 1단계 유품 · 공격력 +' + CFG.TIER_ATK[0];
+    el('popDesc').textContent = h.desc;
+    var pop = el('a1ItemPop');
+    pop.classList.remove('a1-hidden');
+    var ok = el('popOk');
+    var handler = function () {
+      ok.removeEventListener('click', handler);
+      pop.classList.add('a1-hidden');
+      cb();
+    };
+    ok.addEventListener('click', handler);
+  }
+
+  /* ------------------------------------------------------ 상자·문 상호작용 */
+  function interactChest() {
+    if (S.quest[0].done) { toast('상자는 이미 비어 있다.'); return; }
+    showHeirloomPopup(function () {
+      S.heirloom = { stage: 1 };
+      recalcStats();
+      attachWeapon();
+      sfx('pickup');
+      questProgress(0, 1);
+      toast('🗡 아버지의 유품을 받아 들었다 — ' + CFG.HEIRLOOM[S.classId][0].name);
+      INDOOR_STATE.chestDone = true;
+      if (WORLD.INDOOR.chestLight) WORLD.INDOOR.chestLight.intensity = 0.25;
+      if (WORLD.INDOOR.chestLock) WORLD.INDOOR.chestLock.material = new T.MeshBasicMaterial({ color: '#5a4326' });
+    });
+    A1.updateHud();
+  }
+
+  function interactDoor() {
+    if (!WORLD.INDOOR.doorOpen) {
+      WORLD.INDOOR.doorOpen = true;
+      sfx('door');
+      toast('🚪 나무 문을 열었다 — 고향 마을이 보인다');
+      A1.doorOpening = true;
+    }
+  }
+
+  function exitCabin() {
+    WORLD.exitToOutdoor(player.group);
+    A1.mode = 'outdoor';
+    A1.doorOpening = false;
+    setZone('homestead', '고향 마을 길목', '남서쪽 언덕 — 아버지의 오두막 앞');
+    toast('바깥 — 익숙한 흙냄새가 난다');
+    A1.updateHud();
+  }
+
+  function reenterCabin() {
+    WORLD.enterIndoor(player.group);
+    A1.mode = 'indoor';
+    setZone('cabin', '외진 오두막', '아버지가 남긴 집 — 등불 하나가 켜져 있다');
+    A1.updateHud();
+  }
+
+  var INDOOR_STATE = { chestDone: false, doorOpen: false };
+  Object.defineProperty(A1, 'indoor', { get: function () { return { chestDone: INDOOR_STATE.chestDone, doorOpen: WORLD.INDOOR.doorOpen }; } });
+
+  /* ------------------------------------------------------ 실외 상호작용 */
+  function outdoorInteract() {
+    if (dist(player.x, player.z, W.forge.x, W.forge.z) < W.forge.r) {
+      if (A1.upgradeReady()) { doUpgrade(); return; }
+      var c = CFG.UPGRADE_COSTS[2];
+      toast('대장간 화덕 — 연마 재료: ⛓녹슨 철조각 ' + S.mats.rustIron + '/' + c.mats.rustIron + ' · 🟫거친 가죽 ' + S.mats.roughLeather + '/' + c.mats.roughLeather + ' · 🪙' + S.gold + '/' + c.gold);
+      return;
+    }
+    if (dist(player.x, player.z, W.well.x, W.well.z) < W.well.r) {
+      S.hp = Math.min(S.maxHp, S.hp + 30);
+      dmgNumber(player.x, 1.6, player.z, '+30', 'heal');
+      toast('🪣 우물물 한 모금 — 몸이 조금 나아졌다');
+      sfx('pickup');
+      A1.updateHud();
+      return;
+    }
+    if (dist(player.x, player.z, WORLD.campfirePos.x, WORLD.campfirePos.z) < 2.2) {
+      S.mp = S.maxMp;
+      toast('🔥 모닥불 — 마력이 차오른다');
+      A1.updateHud();
+      return;
+    }
+    if (dist(player.x, player.z, W.cabinExterior.doorX, W.cabinExterior.doorZ) < W.cabinExterior.doorR) {
+      reenterCabin();
+      return;
+    }
+  }
+
+  /* ------------------------------------------------------ 유품 강화(1탭 확정) */
+  function doUpgrade() {
+    if (S.upgraded || !A1.upgradeReady()) return;
+    var c = CFG.UPGRADE_COSTS[2];
+    S.mats.rustIron -= c.mats.rustIron;
+    S.mats.roughLeather -= c.mats.roughLeather;
+    S.gold -= c.gold;
+    S.upgraded = true;
+    S.heirloom = { stage: 2 };
+    recalcStats();
+    attachWeapon();
+    sfx('forge');
+    questProgress(2, 1);
+    var h = CFG.HEIRLOOM[S.classId][1];
+    toast('🔨 ' + h.name + ' — 유품이 은빛으로 빛난다! (공격력 +' + CFG.TIER_ATK[1] + ')');
+    A1.updateHud();
+  }
+  A1.tryUpgrade = function () { doUpgrade(); };
+
+  /* ------------------------------------------------------ 무기 부착 */
+  function attachWeapon() {
+    if (player.weapon && player.weapon.parent) player.weapon.parent.remove(player.weapon);
+    var glow = S.heirloom ? CFG.TIER_GLOW[S.heirloom.stage - 1] : null;
+    player.weapon = WORLD.buildWeapon(S.classId, S.heirloom ? CFG.TIER_GLOW[S.heirloom.stage - 1] : null);
+    player.weapon.position.set(0.3, 0.95, 0.05);
+    player.group.add(player.weapon);
+  }
+
+  /* ------------------------------------------------------ 플레이어 피격 */
+  function hurtPlayer(dmg, fromX, fromZ) {
+    if (player.iframeT > 0 || S.dead) return;
+    var c = CFG.CLASSES[S.classId];
+    var real = Math.max(1, Math.round(dmg - c.base.def * 0.8));
+    S.hp -= real;
+    player.hitT = 0.18;
+    dmgNumber(player.x, 1.7, player.z, '-' + real, 'player');
+    sfx('hurt');
+    /* 피격 플래시 */
+    var h = el('a1HitFx');
+    h.style.opacity = '0.9';
+    setTimeout(function () { h.style.opacity = '0'; }, 110);
+    /* 넉백 */
+    var d = dist(player.x, player.z, fromX, fromZ) || 0.001;
+    var kb = 0.55;
+    player.x += (player.x - fromX) / d * kb;
+    player.z += (player.z - fromZ) / d * kb;
+    if (S.hp <= 0) {
+      S.hp = 0; S.dead = true; S.deadT = 1.6;
+      toast('☠ 쓰러졌다… 마을 모닥불에서 정신을 차린다');
+    }
+    A1.updateHud();
+  }
+
+  /* ------------------------------------------------------ 데미지 적용(몬스터) */
+  function hitMob(mob, dmg, opts) {
+    opts = opts || {};
+    if (mob.state === 'dead') return;
+    var isCrit = Math.random() < S.crit;
+    var real = Math.max(1, Math.round(dmg * (isCrit ? 1.5 : 1) - mob.cfg.def * 0.5));
+    mob.hp -= real;
+    mob.hitT = 0.16;
+    mob.aggroT = 6;
+    if (mob.state === 'idle') mob.state = 'chase';
+    dmgNumber(mob.group.position.x, mob.cfg.height, mob.group.position.z, real, isCrit ? 'crit' : '');
+    hitstopT = Math.max(hitstopT, isCrit ? 0.085 : 0.055);
+    sfx('hit');
+    if (opts.knock) {
+      var d = dist(mob.group.position.x, mob.group.position.z, player.x, player.z) || 0.001;
+      mob.group.position.x += (mob.group.position.x - player.x) / d * opts.knock * 0.22;
+      mob.group.position.z += (mob.group.position.z - player.z) / d * opts.knock * 0.22;
+    }
+    if (mob.hp <= 0) killMob(mob);
+    else if (mob.bar) updateMobBar(mob);
+  }
+
+  function updateMobBar(mob) {
+    mob.barFg.scale.x = Math.max(0.02, mob.hp / mob.maxHp);
+    mob.barFg.position.x = -(1 - mob.barFg.scale.x) * 0.35;
+  }
+
+  function killMob(mob) {
+    mob.state = 'dead';
+    mob.deadT = 1.1;
+    S.kills++;
+    /* 드랍 */
+    var g = Math.round(rnd(mob.cfg.gold[0], mob.cfg.gold[1]));
+    spawnDrop(mob.group.position.x, mob.group.position.z, 'gold', g);
+    mob.cfg.drops.forEach(function (d) {
+      if (Math.random() < d.chance) {
+        var q = Math.round(rnd(d.qty[0], d.qty[1]));
+        for (var i = 0; i < q; i++) spawnDrop(mob.group.position.x + rnd(-0.4, 0.4), mob.group.position.z + rnd(-0.4, 0.4), 'mat', d.id);
+      }
+    });
+    if (Math.random() < 0.12) spawnDrop(mob.group.position.x + rnd(-0.5, 0.5), mob.group.position.z + rnd(-0.5, 0.5), 'pot', 'hp');
+    else if (Math.random() < 0.09) spawnDrop(mob.group.position.x + rnd(-0.5, 0.5), mob.group.position.z + rnd(-0.5, 0.5), 'pot', 'mp');
+    /* 퀘스트 2 — 들개·슬라임만 카운트 */
+    if (mob.type === 'dog' || mob.type === 'slime') questProgress(1, 1);
+    gainExp(mob.cfg.exp);
+    respawnQueue.push({ type: mob.type, x: mob.homeX, z: mob.homeZ, t: CFG.SPAWN_DELAY_MIN + rnd(0, CFG.SPAWN_DELAY_VAR) });
+  }
+
+  /* ------------------------------------------------------ 드랍 (자석 획득) */
+  function spawnDrop(x, z, kind, val) {
+    var mesh;
+    if (kind === 'gold') {
+      mesh = new T.Mesh(new T.CylinderGeometry(0.13, 0.13, 0.045, 10), new T.MeshBasicMaterial({ color: '#ffd76a' }));
+      mesh.rotation.x = Math.PI / 2;
+    } else if (kind === 'pot') {
+      mesh = new T.Mesh(new T.CylinderGeometry(0.09, 0.12, 0.26, 8), new T.MeshLambertMaterial({ color: val === 'hp' ? '#c6483c' : '#4e7fbf', emissive: new T.Color(val === 'hp' ? '#c6483c' : '#4e7fbf'), emissiveIntensity: 0.5 }));
+    } else {
+      var m = CFG.MATERIALS[val];
+      mesh = new T.Mesh(new T.BoxGeometry(0.18, 0.18, 0.1), new T.MeshLambertMaterial({ color: m.color, emissive: new T.Color(m.color), emissiveIntensity: 0.35 }));
+    }
+    mesh.position.set(x, 0.4, z);
+    WORLD.scene.add(mesh);
+    drops.push({ mesh: mesh, kind: kind, val: val, x: x, z: z, t: 0, mag: false });
+  }
+
+  function collectDrop(d) {
+    if (d.kind === 'gold') {
+      S.gold += d.val;
+      dmgNumber(d.mesh.position.x, 0.9, d.mesh.position.z, '+' + d.val + 'G', 'gold');
+    } else if (d.kind === 'pot') {
+      S.potions[d.val] = (S.potions[d.val] || 0) + 1;
+      dmgNumber(d.mesh.position.x, 0.9, d.mesh.position.z, '+ ' + (d.val === 'hp' ? 'HP 물약' : 'MP 물약'), 'heal');
+    } else {
+      S.mats[d.val] = (S.mats[d.val] || 0) + 1;
+      dmgNumber(d.mesh.position.x, 0.9, d.mesh.position.z, '+ ' + CFG.MATERIALS[d.val].name, 'gold');
+    }
+    sfx('gold');
+    WORLD.scene.remove(d.mesh);
+    A1.updateHud();
+  }
+
+  /* ------------------------------------------------------ 몬스터 생성 */
+  function buildMobMesh(type) {
+    var cfg = CFG.MONSTERS[type];
+    var g = new T.Group();
+    var bodyM = new T.MeshLambertMaterial({ color: cfg.color });
+    var accM = new T.MeshLambertMaterial({ color: cfg.accent });
+    var parts = {};
+    if (type === 'dog') {
+      var body = new T.Mesh(new T.BoxGeometry(0.42, 0.42, 0.95), bodyM);
+      body.position.y = 0.62; g.add(body);
+      var head = new T.Mesh(new T.BoxGeometry(0.34, 0.34, 0.4), bodyM);
+      head.position.set(0, 0.78, 0.6); g.add(head);
+      var snout = new T.Mesh(new T.BoxGeometry(0.16, 0.14, 0.2), accM);
+      snout.position.set(0, 0.72, 0.85); g.add(snout);
+      [-0.12, 0.12].forEach(function (x) {
+        var ear = new T.Mesh(new T.ConeGeometry(0.07, 0.16, 5), bodyM);
+        ear.position.set(x, 1.0, 0.55); g.add(ear);
+      });
+      for (var i = 0; i < 4; i++) {
+        var leg = new T.Mesh(new T.CylinderGeometry(0.055, 0.05, 0.45, 5), bodyM);
+        leg.position.set(i % 2 ? 0.14 : -0.14, 0.22, i < 2 ? 0.32 : -0.32);
+        g.add(leg); parts['leg' + i] = leg;
+      }
+      var tail = new T.Mesh(new T.CylinderGeometry(0.04, 0.02, 0.4, 5), bodyM);
+      tail.position.set(0, 0.78, -0.6); tail.rotation.x = -0.8; g.add(tail);
+    } else if (type === 'slime') {
+      var blob = new T.Mesh(new T.SphereGeometry(0.6, 12, 10), new T.MeshLambertMaterial({ color: cfg.color, transparent: true, opacity: 0.93 }));
+      blob.scale.y = 0.72; blob.position.y = 0.45; g.add(blob);
+      var core = new T.Mesh(new T.SphereGeometry(0.2, 8, 7), accM);
+      core.position.y = 0.45; g.add(core);
+      [-0.16, 0.16].forEach(function (x) {
+        var eye = new T.Mesh(new T.SphereGeometry(0.07, 6, 6), new T.MeshBasicMaterial({ color: '#20242a' }));
+        eye.position.set(x, 0.62, 0.48); g.add(eye);
+      });
+      parts.blob = blob;
+    } else {
+      var fig = WORLD.buildFigure({ cloth: '#3c3a36', cloak: '#5d1d17', skin: '#b98d68', trim: '#8a733e' });
+      /* 도적 후드 */
+      fig.children.forEach(function (ch) { });
+      g.add(fig);
+      var knife = new T.Mesh(new T.BoxGeometry(0.05, 0.5, 0.015), new T.MeshLambertMaterial({ color: '#9a9a92' }));
+      knife.position.set(0.3, 0.9, 0.2); knife.rotation.x = 0.5;
+      g.add(knife);
+      parts.fig = fig; parts.knife = knife;
+    }
+    /* 체력바(피격 시 표시) */
+    var barBg = new T.Mesh(new T.PlaneGeometry(0.7, 0.07), new T.MeshBasicMaterial({ color: '#1a0e0c', transparent: true, opacity: 0.8 }));
+    var barFg = new T.Mesh(new T.PlaneGeometry(0.7, 0.07), new T.MeshBasicMaterial({ color: '#c6483c' }));
+    barBg.position.y = cfg.height + 0.3; barFg.position.y = cfg.height + 0.3;
+    barBg.visible = false; barFg.visible = false;
+    barFg.geometry.translate(0, 0, 0);
+    g.add(barBg); g.add(barFg);
+    g.userData.parts = parts;
+    return { group: g, barBg: barBg, barFg: barFg };
+  }
+
+  function spawnMob(type, x, z) {
+    var cfg = CFG.MONSTERS[type];
+    var mm = buildMobMesh(type);
+    mm.group.position.set(x, 0, z);
+    WORLD.scene.add(mm.group);
+    var mob = {
+      type: type, cfg: cfg, group: mm.group, barBg: mm.barBg, barFg: mm.barFg,
+      x: x, z: z, homeX: x, homeZ: z, hp: cfg.hp, maxHp: cfg.hp,
+      state: 'idle', t: 0, cdT: rnd(0, 0.6), aggroT: 0, hitT: 0, deadT: 0,
+      bobT: rnd(0, 6), wanderX: x, wanderZ: z, wanderT: 0
+    };
+    mobs.push(mob);
+    return mob;
+  }
+
+  /* ------------------------------------------------------ 투사체 */
+  function fireProjectile(kind, dmg, aoe, pierce) {
+    var dir = new T.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw));
+    var color = kind === 'fireorb' ? '#ff8a3c' : (kind === 'pierce' ? '#e8d8a0' : '#8fb4e8');
+    var mesh;
+    if (kind === 'arrow' || kind === 'pierce') {
+      mesh = new T.Mesh(new T.BoxGeometry(0.045, 0.045, kind === 'pierce' ? 1.1 : 0.62), new T.MeshBasicMaterial({ color: color }));
+      mesh.rotation.x = Math.PI / 2;
+    } else {
+      mesh = new T.Mesh(new T.SphereGeometry(kind === 'fireorb' ? 0.22 : 0.13, 8, 7), new T.MeshBasicMaterial({ color: color }));
+    }
+    var start = kind === 'arrow' || kind === 'pierce' ? 0.7 : 0.85; /* 근접점박이 빗나감 방지 — 몹 안쪽에서도 히트 */
+    mesh.position.set(player.x + dir.x * start, 1.15, player.z + dir.z * start);
+    mesh.rotation.y = player.yaw;
+    WORLD.scene.add(mesh);
+    projectiles.push({
+      mesh: mesh, x: mesh.position.x, z: mesh.position.z,
+      dx: dir.x, dz: dir.z, speed: CFG.CLASSES[S.classId].attack.speed,
+      range: kind === 'pierce' ? CFG.CLASSES[S.classId].heavy.range : CFG.CLASSES[S.classId].attack.range + 1,
+      traveled: 0, dmg: dmg, aoe: aoe || 0, pierce: pierce || 0, hitSet: {}
+    });
+  }
+
+  function projectileHit(p) {
+    /* 광역 폭발 */
+    if (p.aoe > 0) {
+      var ring = new T.Mesh(new T.RingGeometry(0.2, p.aoe, 20), new T.MeshBasicMaterial({ color: '#ff8a3c', transparent: true, opacity: 0.7, side: T.DoubleSide }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(p.x, 0.12, p.z);
+      WORLD.scene.add(ring);
+      fx.push({ mesh: ring, t: 0, dur: 0.4, kind: 'ring' });
+      mobs.forEach(function (m) {
+        if (m.state !== 'dead' && dist(m.group.position.x, m.group.position.z, p.x, p.z) < p.aoe + m.cfg.radius) hitMob(m, p.dmg, { knock: 1.2 });
+      });
+      return true;
+    }
+    return false;
+  }
+
+  /* ------------------------------------------------------ 근접 판정 */
+  function meleeHit(range, arc, dmg, knock) {
+    var hitAny = false;
+    mobs.forEach(function (m) {
+      if (m.state === 'dead') return;
+      var d = dist(m.group.position.x, m.group.position.z, player.x, player.z) - m.cfg.radius;
+      if (d > range) return;
+      var ang = Math.atan2(m.group.position.x - player.x, m.group.position.z - player.z);
+      if (Math.abs(normAngle(ang - player.yaw)) > arc / 2) return;
+      hitMob(m, dmg, { knock: knock });
+      hitAny = true;
+    });
+    return hitAny;
+  }
+
+  /* ------------------------------------------------------ 공격 입력 */
+  function doAttack(heavy) {
+    if (S.dead || A1.mode === 'indoor') return;
+    var c = CFG.CLASSES[S.classId];
+    var spec = heavy ? c.heavy : c.attack;
+    if (!heavy && player.atkCd > 0) return;
+    if (heavy && (player.heavyCd > 0 || player.heavyWindupT > 0)) return;
+    if (spec.mpCost && S.mp < spec.mpCost) { toast('마력이 부족하다'); return; }
+    S.mp -= spec.mpCost;
+    if (heavy) {
+      player.heavyCd = spec.cd;
+      player.heavyWindupT = spec.windup || 0.22;
+    } else {
+      player.atkCd = spec.cd;
+      player.swingT = 0.001;
+      sfx('swing');
+    }
+    A1.updateHud();
+    /* 타격 판정은 windup 뒤 pendingHits로 */
+    player.pendingHits.push({ t: heavy ? (spec.windup || 0.22) : 0.11, heavy: !!heavy });
+  }
+
+  /* 물약 1탭 복용 */
+  function usePotion(kind) {
+    if ((S.potions[kind] || 0) <= 0) { toast(kind === 'hp' ? 'HP 물약이 없다' : 'MP 물약이 없다'); return; }
+    S.potions[kind]--;
+    if (kind === 'hp') {
+      var before = S.hp;
+      S.hp = Math.min(S.maxHp, S.hp + 40);
+      dmgNumber(player.x, 1.7, player.z, '+' + Math.round(S.hp - before), 'heal');
+    } else {
+      var bm = S.mp;
+      S.mp = Math.min(S.maxMp, S.mp + 30);
+      dmgNumber(player.x, 1.7, player.z, '+' + Math.round(S.mp - bm) + ' MP', 'heal');
+    }
+    sfx('pickup');
+    A1.updateHud();
+    if (A1.bagOpen) renderBag();
+  }
+  A1.usePotion = usePotion;
+
+  A1.pressAttack = function (type) {
+    if (type === 'heavy') doAttack(true);
+    else doAttack(false);
+  };
+  A1.pressDodge = function () { doDodge(); };
+  A1.interactNow = function () { doInteract(); };
+  A1.setMoveVector = function (x, y) { moveVec.x = clamp(x, -1, 1); moveVec.y = clamp(y, -1, 1); };
+  /* QA용: 가장 가까운 산 몬스터를 바라보게 정렬 */
+  A1.aimNearest = function () {
+    var best = null, bd = 1e9;
+    mobs.forEach(function (m) {
+      if (m.state === 'dead') return;
+      var d = dist(m.group.position.x, m.group.position.z, player.x, player.z);
+      if (d < bd) { bd = d; best = m; }
+    });
+    if (best) player.yaw = Math.atan2(best.group.position.x - player.x, best.group.position.z - player.z);
+    return best ? Math.round(bd * 100) / 100 : null;
+  };
+
+  function doDodge() {
+    if (S.dead || player.dodgeCd > 0) return;
+    var c = CFG.CLASSES[S.classId];
+    player.dodgeCd = c.dodge.cd;
+    player.dodgeT = c.dodge.dur;
+    player.iframeT = c.dodge.iframes;
+    player.dodgeDx = player.moveDx || Math.sin(player.yaw);
+    player.dodgeDz = player.moveDz || Math.cos(player.yaw);
+    sfx('swing');
+    /* 잔상 */
+    for (var i = 0; i < 3; i++) {
+      var ghost = new T.Mesh(new T.CylinderGeometry(0.22, 0.26, 1.2, 7), new T.MeshBasicMaterial({ color: c.color, transparent: true, opacity: 0.3 }));
+      ghost.position.set(player.x - player.dodgeDx * i * 0.4, 0.6, player.z - player.dodgeDz * i * 0.4);
+      WORLD.scene.add(ghost);
+      fx.push({ mesh: ghost, t: -i * 0.04, dur: 0.32, kind: 'fade' });
+    }
+  }
+
+  /* ------------------------------------------------------ 상호작용 라우팅 */
+  function doInteract() {
+    if (S.dead) return;
+    if (A1.mode === 'indoor') {
+      var tgt = WORLD.indoorTarget(player.x, player.z, INDOOR_STATE.chestDone);
+      if (tgt === 'chest') interactChest();
+      else if (tgt === 'door') interactDoor();
+      return;
+    }
+    outdoorInteract();
+  }
+
+  /* ------------------------------------------------------ 입력 바인딩 */
+  function bindInput(canvas) {
+    window.addEventListener('keydown', function (e) {
+      keys[e.code] = true;
+      if (e.code === 'Space') { doAttack(false); e.preventDefault(); }
+      if (e.code === 'KeyQ') { doAttack(true); e.preventDefault(); }
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') doDodge();
+      if (e.code === 'KeyE') doInteract();
+      if (e.code === 'Digit1') usePotion('hp');
+      if (e.code === 'Digit2') usePotion('mp');
+      if (e.code.indexOf('Arrow') === 0) e.preventDefault();
+    });
+    window.addEventListener('keyup', function (e) { keys[e.code] = false; });
+
+    /* 데스크톱 클릭 공격(조준) */
+    canvas.addEventListener('mousedown', function (e) {
+      if (e.button !== 0) return;
+      pointerNdc = { x: (e.clientX / window.innerWidth) * 2 - 1, y: -(e.clientY / window.innerHeight) * 2 + 1 };
+      doAttack(false);
+    });
+    window.addEventListener('wheel', function (e) {
+      if (A1.mode !== 'outdoor') return;
+      camDist = clamp(camDist + (e.deltaY > 0 ? 0.9 : -0.9), 7, 16);
+    }, { passive: true });
+
+    /* 모바일 조이스틱 */
+    var stick = el('a1Stick'), knob = el('a1StickKnob');
+    var stickId = null, sc = { x: 0, y: 0 };
+    function stickStart(e) {
+      var t = e.changedTouches ? e.changedTouches[0] : e;
+      stickId = t.identifier != null ? t.identifier : 'm';
+      var r = stick.getBoundingClientRect();
+      sc = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      e.preventDefault();
+    }
+    function stickMove(e) {
+      var list = e.changedTouches || [e];
+      for (var i = 0; i < list.length; i++) {
+        var t = list[i];
+        if ((t.identifier != null ? t.identifier : 'm') !== stickId) continue;
+        var dx = t.clientX - sc.x, dy = t.clientY - sc.y;
+        var d = Math.sqrt(dx * dx + dy * dy), max = 44;
+        if (d > max) { dx = dx / d * max; dy = dy / d * max; }
+        knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+        A1.setMoveVector(dx / max, dy / max);
+      }
+      e.preventDefault();
+    }
+    function stickEnd(e) {
+      var list = e.changedTouches || [e];
+      for (var i = 0; i < list.length; i++) {
+        var t = list[i];
+        if ((t.identifier != null ? t.identifier : 'm') === stickId) {
+          stickId = null;
+          knob.style.transform = '';
+          A1.setMoveVector(0, 0);
+        }
+      }
+    }
+    stick.addEventListener('touchstart', stickStart, { passive: false });
+    window.addEventListener('touchmove', stickMove, { passive: false });
+    window.addEventListener('touchend', stickEnd);
+    window.addEventListener('touchcancel', stickEnd);
+
+    function bindBtn(id, fn) {
+      var b = el(id);
+      b.addEventListener('touchstart', function (e) { e.preventDefault(); fn(); }, { passive: false });
+      b.addEventListener('mousedown', function (e) { e.preventDefault(); fn(); });
+    }
+    bindBtn('tAtk', function () { doAttack(false); });
+    bindBtn('tHeavy', function () { doAttack(true); });
+    bindBtn('tDodge', function () { doDodge(); });
+    bindBtn('tAct', function () { doInteract(); });
+    el('pBtnHp').addEventListener('click', function () { usePotion('hp'); });
+    el('pBtnMp').addEventListener('click', function () { usePotion('mp'); });
+
+    el('a1Upgrade').addEventListener('click', doUpgrade);
+    el('a1BagBtn').addEventListener('click', function () { A1.openBag(); });
+  }
+
+  /* ------------------------------------------------------ 이동/카메라 */
+  function readMoveInput() {
+    var x = moveVec.x, y = moveVec.y;
+    if (keys['KeyW'] || keys['ArrowUp']) y -= 1;
+    if (keys['KeyS'] || keys['ArrowDown']) y += 1;
+    if (keys['KeyA'] || keys['ArrowLeft']) x -= 1;
+    if (keys['KeyD'] || keys['ArrowRight']) x += 1;
+    var l = Math.sqrt(x * x + y * y);
+    if (l > 1) { x /= l; y /= l; }
+    return { x: x, y: y, len: Math.min(1, l) };
+  }
+
+  function updatePlayer(dt) {
+    var c = CFG.CLASSES[S.classId];
+    /* 쿨타임 */
+    player.atkCd = Math.max(0, player.atkCd - dt);
+    player.heavyCd = Math.max(0, player.heavyCd - dt);
+    player.dodgeCd = Math.max(0, player.dodgeCd - dt);
+    player.iframeT = Math.max(0, player.iframeT - dt);
+    player.hitT = Math.max(0, player.hitT - dt);
+    /* 마력 재생 */
+    player.regenT += dt;
+    if (player.regenT > 1) { player.regenT = 0; S.mp = Math.min(S.maxMp, S.mp + c.mpRegen); A1.updateHud(); }
+
+    if (S.dead) {
+      S.deadT -= dt;
+      player.group.rotation.z = Math.min(1.55, player.group.rotation.z + dt * 3);
+      if (S.deadT <= 0) {
+        S.dead = false; S.hp = S.maxHp; S.mp = S.maxMp;
+        player.group.rotation.z = 0;
+        player.group.position.set(2, 0, 2.5);
+        player.x = 2; player.z = 2.5;
+        setZone('village', '작은 고향 마을', '모닥불이 덥혀 주는 광장');
+        A1.updateHud();
+      }
+      return;
+    }
+
+    var inp = readMoveInput();
+    var moving = inp.len > 0.08;
+
+    if (player.dodgeT > 0) {
+      player.dodgeT -= dt;
+      var dd = c.dodge.dist / c.dodge.dur * dt;
+      player.x += player.dodgeDx * dd;
+      player.z += player.dodgeDz * dd;
+    } else if (moving) {
+      /* 카메라 기준 이동(야외) / 고정 축(실내) */
+      var mx, mz;
+      if (A1.mode === 'outdoor') {
+        mx = inp.x * Math.cos(camYaw) + inp.y * Math.sin(camYaw);
+        mz = -inp.x * Math.sin(camYaw) + inp.y * Math.cos(camYaw);
+      } else {
+        mx = inp.x; mz = inp.y;
+      }
+      var sp = S.speed * inp.len * dt;
+      player.x += mx * sp;
+      player.z += mz * sp;
+      player.moveDx = mx / (inp.len || 1); player.moveDz = mz / (inp.len || 1);
+      player.yaw = Math.atan2(mx, mz);
+      player.walkT += dt * 9;
+    } else {
+      player.walkT += dt * 1.4;
+    }
+
+    /* 충돌/경계 */
+    if (A1.mode === 'indoor') {
+      var r = WORLD.indoorCollide(player.x, player.z);
+      player.x = r.x; player.z = r.z;
+      /* 문 통과 → 실외 */
+      if (WORLD.INDOOR.doorOpen && player.x > W.cabin.maxX + 0.35 && Math.abs(player.z - W.cabin.door.z) < 1.1) {
+        exitCabin();
+        return;
+      }
+    } else {
+      var col = WORLD.outdoorCollide(player.x, player.z);
+      if (col) { player.x = col.x; player.z = col.z; }
+      player.x = clamp(player.x, W.bounds.minX, W.bounds.maxX);
+      player.z = clamp(player.z, W.bounds.minZ, W.bounds.maxZ);
+      /* 오두막 문으로 재입장 */
+      if (dist(player.x, player.z, W.cabinExterior.doorX, W.cabinExterior.doorZ) < 0.9) {
+        /* 통과 방지 — 상호작용 유도 */
+      }
+    }
+
+    /* 지면 높이 */
+    var gy = A1.mode === 'outdoor' ? WORLD.groundY(player.x, player.z) : 0;
+    player.group.position.set(player.x, gy, player.z);
+    player.group.rotation.y = player.yaw;
+
+    /* 걷기 애니메이션 */
+    var bob = moving ? Math.sin(player.walkT) * 0.05 : Math.sin(player.walkT * 0.6) * 0.015;
+    player.group.position.y = gy + Math.abs(bob);
+    var fig = player.fig;
+    if (fig) {
+      if (fig.userData.legL) { fig.userData.legL.rotation.x = moving ? Math.sin(player.walkT) * 0.55 : 0; }
+      if (fig.userData.armL) fig.userData.armL.rotation.x = moving ? Math.sin(player.walkT + Math.PI) * 0.4 : 0;
+      if (fig.userData.armR) fig.userData.armR.rotation.x = moving ? Math.sin(player.walkT) * 0.4 : 0;
+    }
+
+    /* 공격 애니메이션(무기 스윙) */
+    if (player.swingT > 0) {
+      player.swingT += dt;
+      var k = player.swingT / 0.28;
+      if (k >= 1) { player.swingT = 0; if (player.weapon) player.weapon.rotation.x = 0; }
+      else if (player.weapon) {
+        var ease = k < 0.4 ? k / 0.4 : 1 - (k - 0.4) / 0.6;
+        player.weapon.rotation.x = -2.1 * ease;
+        player.weapon.rotation.z = 0.5 * ease;
+      }
+    }
+    if (player.heavyWindupT > 0) {
+      player.heavyWindupT -= dt;
+      if (player.weapon) player.weapon.rotation.x = -2.6;
+      if (player.heavyWindupT <= 0) {
+        var hc = c.heavy;
+        sfx('swing');
+        if (hc.type === 'melee') meleeHit(hc.range, hc.arc, S.atk * hc.mult, hc.knock || 2);
+        else fireProjectile(hc.projectile, S.atk * hc.mult, hc.aoe, hc.pierce);
+        if (player.weapon) player.weapon.rotation.x = 0.4;
+      }
+    }
+
+    /* 펜딩 히트(기본 공격 지연 판정) */
+    for (var i = player.pendingHits.length - 1; i >= 0; i--) {
+      player.pendingHits[i].t -= dt;
+      if (player.pendingHits[i].t <= 0) {
+        var ph = player.pendingHits.splice(i, 1)[0];
+        var at = ph.heavy ? c.heavy : c.attack;
+        if (at.type === 'melee') {
+          var hit = meleeHit(at.range, at.arc, S.atk * at.mult, 0.8);
+          if (hit && at.mpGain) S.mp = Math.min(S.maxMp, S.mp + at.mpGain);
+        } else {
+          fireProjectile(at.projectile, S.atk * at.mult, 0, 0);
+        }
+        A1.updateHud();
+      }
+    }
+
+    /* 실내 상호작용 프롬프트 */
+    if (A1.mode === 'indoor') {
+      var tgt = WORLD.indoorTarget(player.x, player.z, INDOOR_STATE.chestDone);
+      interactTarget = tgt;
+      var pr = el('a1Prompt');
+      if (tgt === 'chest' && !INDOOR_STATE.chestDone) {
+        pr.classList.remove('a1-hidden');
+        pr.innerHTML = '<b>E</b> / 상호작용 — 참나무 상자 열기 <span style="color:var(--a1-gold)">✦ 황금빛이 감돈다</span>';
+      } else if (tgt === 'door') {
+        pr.classList.remove('a1-hidden');
+        pr.innerHTML = WORLD.INDOOR.doorOpen ? '문 밖으로 나가기 — 걸어 나가면 <b>고향 마을</b>' : '<b>E</b> / 상호작용 — 나무 문 열기';
+      } else {
+        pr.classList.add('a1-hidden');
+      }
+    } else {
+      el('a1Prompt').classList.add('a1-hidden');
+      /* 지역 감지 */
+      if (dist(player.x, player.z, W.plaza.x, W.plaza.z) < 13) setZone('village', '작은 고향 마을', '여관 · 대장간 · 우물 · 모닥불 — 언젠가 성채가 될 내 터전');
+      else if (player.x > 14) setZone('east', '동쪽 초원 사냥터', '들개 · 잿빛 슬라임 · 들판 도적');
+      else if (player.z < -14) setZone('north', '북쪽 숲길 사냥터', '숲 사이 흙길 — 발소리에 귀를 기울여라');
+      else setZone('homestead', '고향 마을 길목', '남서쪽 언덕 — 아버지의 오두막');
+    }
+  }
+
+  /* ------------------------------------------------------ 몬스터 AI */
+  function updateMobs(dt) {
+    for (var i = mobs.length - 1; i >= 0; i--) {
+      var m = mobs[i];
+      var gp = m.group.position;
+      m.hitT = Math.max(0, m.hitT - dt);
+      m.cdT = Math.max(0, m.cdT - dt);
+      m.aggroT = Math.max(0, m.aggroT - dt);
+
+      if (m.state === 'dead') {
+        m.deadT -= dt;
+        gp.y = -(1 - m.deadT / 1.1) * 1.4;
+        m.group.traverse(function (o) { if (o.material && o.material.opacity !== undefined) { o.material.transparent = true; o.material.opacity = Math.max(0, m.deadT / 1.1); } });
+        if (m.deadT <= 0) {
+          WORLD.scene.remove(m.group);
+          mobs.splice(i, 1);
+        }
+        continue;
+      }
+
+      var pd = A1.mode === 'outdoor' && !S.dead ? dist(gp.x, gp.z, player.x, player.z) : 9999;
+      var cfg = m.cfg;
+
+      /* 상태 머신: idle → chase → windup → attack → chase */
+      if (m.state === 'idle') {
+        m.wanderT -= dt;
+        if (m.wanderT <= 0) {
+          m.wanderT = rnd(2, 4.5);
+          m.wanderX = m.homeX + rnd(-2, 2);
+          m.wanderZ = m.homeZ + rnd(-2, 2);
+        }
+        var wx = m.wanderX - gp.x, wz = m.wanderZ - gp.z;
+        var wl = Math.sqrt(wx * wx + wz * wz);
+        if (wl > 0.3) {
+          gp.x += wx / wl * cfg.speed * 0.3 * dt;
+          gp.z += wz / wl * cfg.speed * 0.3 * dt;
+          m.group.rotation.y = Math.atan2(wx, wz);
+        }
+        if (pd < cfg.aggro) { m.state = 'chase'; if (m.barBg) { m.barBg.visible = true; m.barFg.visible = true; } }
+      } else if (m.state === 'chase') {
+        if (pd > cfg.aggro * 2.4 && m.aggroT <= 0) { m.state = 'idle'; m.barBg.visible = false; m.barFg.visible = false; gp.set(m.homeX, 0, m.homeZ); m.hp = m.maxHp; updateMobBar(m); }
+        else {
+          var dx = player.x - gp.x, dz = player.z - gp.z;
+          var dl = Math.sqrt(dx * dx + dz * dz) || 0.001;
+          if (dl > cfg.attackRange * 0.85) {
+            gp.x += dx / dl * cfg.speed * dt;
+            gp.z += dz / dl * cfg.speed * dt;
+          }
+          m.group.rotation.y = Math.atan2(dx, dz);
+          if (dl < cfg.attackRange && m.cdT <= 0) { m.state = 'windup'; m.t = 0; }
+        }
+      } else if (m.state === 'windup') {
+        m.t += dt;
+        /* 공격 전조 — 몸을 웅크리고 붉게 플래시 */
+        m.group.scale.setScalar(1 + Math.sin(m.t / cfg.windup * Math.PI) * 0.09);
+        m.group.traverse(function (o) { if (o.material && o.material.emissive) o.material.emissive.setHex(0x551100); });
+        if (m.t >= cfg.windup) {
+          m.state = 'attack'; m.t = 0;
+          m.group.scale.setScalar(1);
+          m.group.traverse(function (o) { if (o.material && o.material.emissive) o.material.emissive.setHex(0x000000); });
+          /* 실제 타격 */
+          if (dist(gp.x, gp.z, player.x, player.z) < cfg.attackRange * 1.35) {
+            hurtPlayer(cfg.atk, gp.x, gp.z);
+          }
+        }
+      } else if (m.state === 'attack') {
+        m.t += dt;
+        /* 파고들기 */
+        var adx = player.x - gp.x, adz = player.z - gp.z;
+        var adl = Math.sqrt(adx * adx + adz * adz) || 0.001;
+        if (m.t < cfg.lunge && adl > 0.4) {
+          gp.x += adx / adl * cfg.speed * 1.6 * dt;
+          gp.z += adz / adl * cfg.speed * 1.6 * dt;
+        }
+        if (m.t >= cfg.recover) { m.state = 'chase'; m.cdT = cfg.cd; }
+      }
+
+      /* 걷기 바운스 */
+      m.bobT += dt * 7;
+      if (m.type === 'slime') {
+        var blob = m.group.userData.parts.blob;
+        if (blob) blob.scale.y = 0.72 + Math.sin(m.bobT) * 0.08;
+        gp.y = Math.abs(Math.sin(m.bobT)) * 0.08;
+      } else if (m.type === 'dog') {
+        gp.y = Math.abs(Math.sin(m.bobT)) * 0.05;
+      }
+
+      /* 충돌 밀어내기(몬스터끼리) */
+      for (var j = i - 1; j >= 0; j--) {
+        var o = mobs[j];
+        if (o.state === 'dead') continue;
+        var ddx = gp.x - o.group.position.x, ddz = gp.z - o.group.position.z;
+        var ddl = Math.sqrt(ddx * ddx + ddz * ddz);
+        var minD = (m.cfg.radius + o.cfg.radius) * 0.9;
+        if (ddl < minD && ddl > 0.001) {
+          var push = (minD - ddl) / 2;
+          gp.x += ddx / ddl * push; gp.z += ddz / ddl * push;
+          o.group.position.x -= ddx / ddl * push; o.group.position.z -= ddz / ddl * push;
+        }
+      }
+
+      /* 체력바 빌보드 */
+      if (m.barBg.visible) {
+        m.barBg.lookAt(WORLD.camera.position.x, WORLD.camera.position.y, WORLD.camera.position.z);
+        m.barFg.lookAt(WORLD.camera.position.x, WORLD.camera.position.y, WORLD.camera.position.z);
+      }
+    }
+
+    /* 리스폰 큐 */
+    for (var r = respawnQueue.length - 1; r >= 0; r--) {
+      respawnQueue[r].t -= dt;
+      if (respawnQueue[r].t <= 0) {
+        var rq = respawnQueue.splice(r, 1)[0];
+        spawnMob(rq.type, rq.x, rq.z);
+      }
+    }
+  }
+
+  /* ------------------------------------------------------ 투사체/드랍/FX 갱신 */
+  function updateProjectiles(dt) {
+    for (var i = projectiles.length - 1; i >= 0; i--) {
+      var p = projectiles[i];
+      var step = p.speed * dt;
+      p.mesh.position.x += p.dx * step;
+      p.mesh.position.z += p.dz * step;
+      p.traveled += step;
+      var dead = false;
+      for (var j = 0; j < mobs.length; j++) {
+        var m = mobs[j];
+        if (m.state === 'dead' || p.hitSet[j]) continue;
+        if (dist(m.group.position.x, m.group.position.z, p.mesh.position.x, p.mesh.position.z) < m.cfg.radius + 0.3) {
+          p.hitSet[j] = 1;
+          hitMob(m, p.dmg, { knock: 0.6 });
+          if (p.aoe > 0) { dead = projectileHit(p); break; }
+          if (p.pierce > 0) { p.pierce--; continue; }
+          dead = true; break;
+        }
+      }
+      if (!dead && p.traveled >= p.range) { dead = projectileHit(p) || true; }
+      if (p.mesh.position.y < 0.4) p.mesh.position.y = 1.15;
+      if (dead) {
+        WORLD.scene.remove(p.mesh);
+        projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  function updateDrops(dt) {
+    for (var i = drops.length - 1; i >= 0; i--) {
+      var d = drops[i];
+      d.t += dt;
+      d.mesh.rotation.y += dt * 3;
+      d.mesh.position.y = 0.35 + Math.sin(d.t * 3) * 0.08;
+      var pd = dist(d.x, d.z, player.x, player.z);
+      if (pd < 3.4 && A1.mode === 'outdoor') {
+        /* 자석 */
+        var dx = player.x - d.x, dz = player.z - d.z;
+        var dl = Math.sqrt(dx * dx + dz * dz) || 0.001;
+        d.x += dx / dl * 7 * dt; d.z += dz / dl * 7 * dt;
+        d.mesh.position.x = d.x; d.mesh.position.z = d.z;
+      }
+      if (pd < 1.0) { collectDrop(d); drops.splice(i, 1); }
+    }
+  }
+
+  function updateFx(dt) {
+    for (var i = fx.length - 1; i >= 0; i--) {
+      var f = fx[i];
+      f.t += dt;
+      if (f.t < 0) continue;
+      var k = f.t / f.dur;
+      if (f.kind === 'ring') {
+        f.mesh.scale.setScalar(1 + k * 2.4);
+        f.mesh.material.opacity = 0.9 * (1 - k);
+      } else if (f.kind === 'fade') {
+        f.mesh.material.opacity = 0.3 * (1 - k);
+      }
+      if (k >= 1) {
+        WORLD.scene.remove(f.mesh);
+        fx.splice(i, 1);
+      }
+    }
+  }
+
+  /* ------------------------------------------------------ 실내 상자 회전 애니 */
+  function updateIndoorFx(dt, t) {
+    if (WORLD.INDOOR.chestLock && !INDOOR_STATE.chestDone) {
+      WORLD.INDOOR.chestLock.scale.setScalar(1 + Math.sin(t * 3) * 0.15);
+      if (WORLD.INDOOR.chestLight) WORLD.INDOOR.chestLight.intensity = 0.7 + Math.sin(t * 2.2) * 0.25;
+    }
+    if (WORLD.INDOOR.doorPiv) {
+      var target = WORLD.INDOOR.doorOpen ? -1.92 : 0;
+      WORLD.INDOOR.doorPiv.rotation.y += (target - WORLD.INDOOR.doorPiv.rotation.y) * Math.min(1, dt * 6);
+    }
+  }
+
+  /* ------------------------------------------------------ 야외 카메라 */
+  function updateOutdoorCamera(dt) {
+    /* 화면 가장자리 드래그 회전 */
+    var edgeL = 36, edgeR = window.innerWidth - 36;
+    if (keys['KeyZ'] || keys['Comma']) camYaw -= 1.4 * dt;
+    if (keys['KeyX'] || keys['Period']) camYaw += 1.4 * dt;
+    var cam = WORLD.cam;
+    var tx = player.x + Math.sin(camYaw) * camDist;
+    var tz = player.z + Math.cos(camYaw) * camDist;
+    var ty = WORLD.groundY(tx, tz) + 8.6;
+    camCur.lerp(new T.Vector3(tx, ty, tz), 1 - Math.pow(0.0012, dt));
+    cam.position.copy(camCur);
+    cam.lookAt(player.x, 1.1, player.z);
+  }
+
+  /* ------------------------------------------------------ HUD 겹침/화면이탈 검사 */
+  function hudRects() {
+    var ids = ['a1Stats', 'a1Quests', 'a1Keys', 'a1Upgrade', 'a1Prompt'];
+    var out = [];
+    ids.forEach(function (id) {
+      var e = el(id);
+      if (!e || e.classList.contains('a1-hidden') || e.hidden) return;
+      var r = e.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) return;
+      out.push({ id: id, rect: r });
+    });
+    if (el('a1Touch') && !el('a1Touch').classList.contains('a1-hidden')) {
+      ['a1Stick', 'tAtk', 'tDodge', 'tHeavy', 'tAct'].forEach(function (id) {
+        var e = el(id);
+        var r = e.getBoundingClientRect();
+        if (r.width > 0) out.push({ id: id, rect: r });
+      });
+    }
+    return out;
+  }
+  function checkLayout() {
+    var rs = hudRects(), overlaps = [], oov = [];
+    var vw = window.innerWidth, vh = window.innerHeight;
+    for (var i = 0; i < rs.length; i++) {
+      for (var j = i + 1; j < rs.length; j++) {
+        var a = rs[i].rect, b = rs[j].rect;
+        var ix = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+        var iy = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+        if (ix > 6 && iy > 6) overlaps.push(rs[i].id + '~' + rs[j].id + ':' + Math.round(ix) + 'x' + Math.round(iy));
+      }
+      var r = rs[i].rect;
+      if (r.left < -2 || r.top < -2 || r.right > vw + 2 || r.bottom > vh + 2) oov.push(rs[i].id);
+    }
+    A1.overlaps = overlaps;
+    A1.outOfViewport = oov;
+    return { overlaps: overlaps, outOfViewport: oov };
+  }
+  A1.checkLayout = checkLayout;
+
+  /* ------------------------------------------------------ 디버그 상태 (QA 계약) */
+  A1.debugState = function () {
+    var mobsAlive = mobs.filter(function (m) { return m.state !== 'dead'; }).length;
+    return {
+      booted: A1.booted,
+      bootError: A1._bootError,
+      version: CFG.VERSION,
+      mode: A1.mode,
+      classId: S.classId,
+      className: CFG.CLASSES[S.classId].name,
+      level: S.level,
+      exp: S.exp,
+      gold: S.gold,
+      mats: { rustIron: S.mats.rustIron, roughLeather: S.mats.roughLeather },
+      hp: Math.ceil(S.hp), maxHp: Math.ceil(S.maxHp), mp: Math.floor(S.mp), maxMp: Math.ceil(S.maxMp),
+      atk: Math.round(S.atk * 10) / 10,
+      heirloom: S.heirloom ? { stage: S.heirloom.stage, name: CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1].name } : null,
+      quests: CFG.QUESTS.map(function (q, i) { return { id: q.id, done: S.quest[i].done, count: S.quest[i].count, target: q.target }; }),
+      kills: S.kills,
+      zone: S.zone,
+      zoneName: S.zoneName,
+      playerPos: { x: Math.round(player.x * 100) / 100, z: Math.round(player.z * 100) / 100 },
+      mobsAlive: mobsAlive,
+      projectiles: projectiles.length,
+      indoor: { chestDone: INDOOR_STATE.chestDone, doorOpen: WORLD.INDOOR.doorOpen },
+      upgradeReady: A1.upgradeReady(),
+      upgraded: S.upgraded,
+      fps: Math.round(S.fps),
+      frames: S.frames,
+      renderer: { triangles: WORLD.renderer ? WORLD.renderer.info.render.triangles : null, calls: WORLD.renderer ? WORLD.renderer.info.render.calls : null },
+      overlaps: A1.overlaps || [],
+      outOfViewport: A1.outOfViewport || [],
+      interactTarget: interactTarget
+    };
+  };
+
+  /* ------------------------------------------------------ QA 강제 도우미 */
+  A1.cheatKillNearest = function (n) {
+    n = n || 1;
+    var sorted = mobs.filter(function (m) { return m.state !== 'dead'; })
+      .sort(function (a, b) { return dist(a.group.position.x, a.group.position.z, player.x, player.z) - dist(b.group.position.x, b.group.position.z, player.x, player.z); });
+    for (var i = 0; i < Math.min(n, sorted.length); i++) {
+      var m = sorted[i];
+      m.hp = 0;
+      killMob(m);
+    }
+    A1.updateHud();
+    return sorted.length;
+  };
+  A1.forceQuest = function (idx) {
+    var q = S.quest[idx], cfg = CFG.QUESTS[idx];
+    q.count = cfg.target; q.done = true;
+    if (idx === 0) { S.heirloom = S.heirloom || { stage: 1 }; INDOOR_STATE.chestDone = true; recalcStats(); attachWeapon(); }
+    A1.updateHud();
+  };
+  A1.giveMats = function () {
+    S.mats.rustIron = Math.max(S.mats.rustIron, 8);
+    S.mats.roughLeather = Math.max(S.mats.roughLeather, 4);
+    S.gold = Math.max(S.gold, 150);
+    A1.updateHud();
+  };
+  A1.warp = function (x, z) {
+    player.x = x; player.z = z;
+    if (A1.mode === 'indoor') { player.x = clamp(x, W.cabin.minX, W.cabin.maxX); player.z = clamp(z, W.cabin.minZ, W.cabin.maxZ); }
+  };
+  A1.openDoor = function () { WORLD.INDOOR.doorOpen = true; };
+  A1.setZone = setZone;
+  A1.player = player;
+  A1.spawnMob = spawnMob;
+
+
+  /* ════════════════════════════════════════════════════════════════════════
+   * ⚔️ 가방·유품 — A안 3단 블랙-골드 (디아블로·엘든 링 3단, 박지훈 님 확정)
+   *  좌측: 캐릭터 전신 실루엣 + 11착용 슬롯(좌5 투구·망토·갑옷·장갑·신발 /
+   *        우6 무기(유품)·보조/방패·허리띠·목걸이·반지1·반지2) + 물약 2칸
+   *  중앙: 4×4 아이콘 그리드(희귀도 얇은 테두리 + 소형 수량 배지)
+   *  우측: 아이템 상세(서사 문구 · 스탯 비교 화살표 · 판매 불가 · 강화 골드 버튼)
+   * ════════════════════════════════════════════════════════════════════════ */
+  var SLOT_DEFS = [
+    { col: 'L', id: 'helm', name: '투구', icon: '⛑️' },
+    { col: 'L', id: 'cape', name: '망토', icon: '🧣' },
+    { col: 'L', id: 'armor', name: '갑옷', icon: '🦺' },
+    { col: 'L', id: 'gloves', name: '장갑', icon: '🧤' },
+    { col: 'L', id: 'boots', name: '신발', icon: '👢' },
+    { col: 'R', id: 'weapon', name: '무기(유품)', icon: '⚔️' },
+    { col: 'R', id: 'offhand', name: '보조/방패', icon: '🛡️' },
+    { col: 'R', id: 'belt', name: '허리띠', icon: '🪢' },
+    { col: 'R', id: 'amulet', name: '목걸이', icon: '📿' },
+    { col: 'R', id: 'ring1', name: '반지1', icon: '💍' },
+    { col: 'R', id: 'ring2', name: '반지2', icon: '💍' }
+  ];
+  var bagSel = null;
+
+  function heroSilhouetteSvg() {
+    var c = CFG.CLASSES[S.classId];
+    var cloak = c.cloak, cloth = c.cloth, trim = c.trim, skin = '#caa27e';
+    return '<svg viewBox="0 0 60 108" width="100%" height="100%" aria-hidden="true">' +
+      '<path d="M30 8 m-9 0 a9 9 0 1 0 18 0 a9 9 0 1 0 -18 0" fill="' + skin + '"/>' +
+      '<path d="M21 20 L39 20 L45 52 L15 52 Z" fill="' + cloth + '"/>' +
+      '<path d="M39 20 L47 78 L33 74 L30 52 Z" fill="' + cloak + '"/>' +
+      '<rect x="24" y="34" width="12" height="3" rx="1.5" fill="' + trim + '"/>' +
+      '<rect x="17" y="52" width="10" height="34" rx="4" fill="' + cloth + '"/>' +
+      '<rect x="33" y="52" width="10" height="34" rx="4" fill="' + cloth + '"/>' +
+      '<rect x="16" y="86" width="12" height="8" rx="3" fill="#3a3226"/>' +
+      '<rect x="32" y="86" width="12" height="8" rx="3" fill="#3a3226"/>' +
+      '<rect x="12" y="24" width="6" height="26" rx="3" fill="' + cloth + '"/>' +
+      '<rect x="42" y="24" width="6" height="26" rx="3" fill="' + cloth + '"/>' +
+      '</svg>';
+  }
+
+  function bagItems() {
+    var items = [];
+    if (S.heirloom) {
+      items.push({ kind: 'heirloom', icon: CFG.CLASSES[S.classId].icon, name: CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1].name, qty: 1, rarity: 'gold' });
+    }
+    if (S.mats.rustIron > 0) items.push({ kind: 'mat', id: 'rustIron', icon: '⛓', name: '녹슨 철조각', qty: S.mats.rustIron, rarity: 'silver' });
+    if (S.mats.roughLeather > 0) items.push({ kind: 'mat', id: 'roughLeather', icon: '🟫', name: '거친 가죽', qty: S.mats.roughLeather, rarity: 'silver' });
+    if (S.potions.hp > 0) items.push({ kind: 'pot', id: 'hp', icon: '🧪', name: 'HP 물약', qty: S.potions.hp, rarity: 'blue' });
+    if (S.potions.mp > 0) items.push({ kind: 'pot', id: 'mp', icon: '🧴', name: 'MP 물약', qty: S.potions.mp, rarity: 'blue' });
+    return items;
+  }
+
+  function renderSlots() {
+    ['L', 'R'].forEach(function (col) {
+      var box = el(col === 'L' ? 'slotsL' : 'slotsR');
+      box.innerHTML = '';
+      SLOT_DEFS.filter(function (d) { return d.col === col; }).forEach(function (d) {
+        var filled = d.id === 'weapon' && S.heirloom;
+        var div = document.createElement('div');
+        div.className = 'a1-slot' + (filled ? ' filled' : '');
+        div.title = d.name;
+        div.innerHTML = '<span>' + (filled ? CFG.CLASSES[S.classId].icon : d.icon) + '</span>' +
+          (filled ? '<i class="a1-slot-glow"></i>' : '') +
+          '<em>' + d.name + '</em>';
+        box.appendChild(div);
+      });
+    });
+    /* 물약 2칸 */
+    var pr = el('potRow');
+    pr.innerHTML = '';
+    [{ id: 'hp', icon: '🧪', name: 'HP 물약' }, { id: 'mp', icon: '🧴', name: 'MP 물약' }].forEach(function (d) {
+      var n = S.potions[d.id] || 0;
+      var div = document.createElement('div');
+      div.className = 'a1-slot pot' + (n > 0 ? ' filled' : '');
+      div.title = d.name;
+      div.innerHTML = '<span>' + d.icon + '</span><b class="a1-qty">' + n + '</b><em>' + d.name + '</em>';
+      div.addEventListener('click', function () { renderDetail({ kind: 'pot', id: d.id, icon: d.icon, name: d.name, qty: n, rarity: 'blue' }); });
+      pr.appendChild(div);
+    });
+  }
+
+  function renderGrid() {
+    var g = el('bagGrid');
+    g.innerHTML = '';
+    var items = bagItems();
+    for (var i = 0; i < 16; i++) {
+      var cell = document.createElement('div');
+      if (i < items.length) {
+        var it = items[i];
+        cell.className = 'a1-cell r-' + it.rarity + (bagSel && bagSel.kind === it.kind && bagSel.id === it.id ? ' sel' : '');
+        cell.innerHTML = '<span>' + it.icon + '</span>' + (it.qty > 1 || it.kind !== 'heirloom' ? '<b class="a1-qty">' + it.qty + '</b>' : '');
+        cell.addEventListener('click', function (it) { return function () { bagSel = it; renderDetail(it); renderGrid(); }; }(it));
+      } else {
+        cell.className = 'a1-cell empty';
+      }
+      g.appendChild(cell);
+    }
+    el('bagGold').textContent = S.gold;
+  }
+
+  function renderDetail(it) {
+    var d = el('bagDetail');
+    if (!it) { d.innerHTML = '<div class="a1-d-empty">아이템을 눌러 자세히 보기</div>'; return; }
+    var html = '<div class="a1-d-ico r-' + it.rarity + '">' + it.icon + '</div>';
+    if (it.kind === 'heirloom') {
+      var h = CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1];
+      var cur = CFG.TIER_ATK[S.heirloom.stage - 1], nxt = CFG.TIER_ATK[S.heirloom.stage] || null;
+      html += '<h3>' + h.name + '</h3><div class="a1-d-tier">아버지의 유품 · ' + CFG.TIER_LABEL[S.heirloom.stage - 1] + ' · ' + S.heirloom.stage + '/5단계</div>';
+      html += '<p class="a1-d-story">' + h.desc + '</p>';
+      html += '<div class="a1-d-stat">공격력 <b>+' + cur + '</b>' + (nxt != null ? ' <span class="a1-arrow">→</span> <b class="up">+' + nxt + '</b>' : ' <span class="a1-arrow">(최종)</span>') + '</div>';
+      html += '<div class="a1-d-stat">현재 공격력 <b>' + Math.round(S.atk) + '</b></div>';
+      html += '<div class="unsell">판매 불가 · 분해 불가 · 강화 100% 확정</div>';
+      html += '<div class="a1-d-btns"><button class="a1-btn" disabled>장착 중 ✓</button>';
+      if (S.heirloom.stage === 1) {
+        var c = CFG.UPGRADE_COSTS[2];
+        var ok = A1.upgradeReady();
+        html += '<button class="a1-btn primary" id="dUpBtn"' + (ok ? '' : ' disabled') + '>🔨 유품 강화 · ⛓' + Math.min(S.mats.rustIron, c.mats.rustIron) + '/' + c.mats.rustIron + ' 🟫' + Math.min(S.mats.roughLeather, c.mats.roughLeather) + '/' + c.mats.roughLeather + ' · 🪙' + c.gold + '</button>';
+      }
+      html += '</div>';
+    } else if (it.kind === 'pot') {
+      html += '<h3>' + it.name + '</h3><div class="a1-d-tier">소모품 · 희귀도 하</div>';
+      html += '<p class="a1-d-story">' + (it.id === 'hp' ? '마을 약초로 우려낸 붉은 물약. 마시면 상처가 아물어 HP가 40 회복된다.' : '푸른 마력 결정을 녹인 물약. 마시면 마력이 30까지 차오른다.') + '</p>';
+      html += '<div class="a1-d-stat">보유 <b>' + (S.potions[it.id] || 0) + '개</b></div>';
+      html += '<div class="a1-d-btns"><button class="a1-btn primary" id="dPotBtn">마시기 (전투 HUD · 키 ' + (it.id === 'hp' ? '1' : '2') + ')</button></div>';
+    } else {
+      var m = CFG.MATERIALS[it.id];
+      html += '<h3>' + m.name + '</h3><div class="a1-d-tier">단조 재료 · ' + m.act + '막</div>';
+      html += '<p class="a1-d-story">' + m.desc + '</p>';
+      html += '<div class="a1-d-stat">보유 <b>' + it.qty + '개</b></div>';
+    }
+    d.innerHTML = html;
+    var up = el('dUpBtn');
+    if (up) up.addEventListener('click', function () { doUpgrade(); renderBag(); });
+    var pb = el('dPotBtn');
+    if (pb) pb.addEventListener('click', function () { usePotion(it.id); });
+  }
+
+  function renderBag() {
+    renderSlots();
+    renderGrid();
+    if (!bagSel) {
+      var items = bagItems();
+      bagSel = items[0] || null;
+    }
+    renderDetail(bagSel);
+  }
+
+  A1.openBag = function () {
+    A1.bagOpen = true;
+    bagSel = null;
+    renderBag();
+    el('a1Bag').classList.remove('a1-hidden');
+  };
+  A1.closeBag = function () {
+    A1.bagOpen = false;
+    el('a1Bag').classList.add('a1-hidden');
+    A1.updateHud();
+  };
+  el('bagClose').addEventListener('click', function () { A1.closeBag(); });
+  el('a1Bag').addEventListener('click', function (e) { if (e.target === el('a1Bag')) A1.closeBag(); });
+
+/* ==== END BAG ==== */
+
+  /* ------------------------------------------------------ 메인 루프 */
+  function loop(ts) {
+    requestAnimationFrame(loop);
+    if (document.hidden) { lastT = ts; return; }
+    if (!lastT) lastT = ts;
+    var dt = Math.min(0.05, (ts - lastT) / 1000);
+    lastT = ts;
+    rafT += dt;
+    S.frames++;
+    S.fps = S.fps * 0.95 + (1 / Math.max(dt, 0.001)) * 0.05;
+
+    /* 히트스톱 — 타격 순간 세계가 아주 잠깐 멈춘다 */
+    if (hitstopT > 0) { hitstopT -= dt; dt *= 0.14; }
+    if (A1.bagOpen) { WORLD.renderer.render(A1.mode === 'indoor' ? WORLD.INDOOR.scene : WORLD.scene, WORLD.camera); return; }
+
+    if (A1.mode === 'indoor') {
+      updatePlayer(dt);
+      if (A1.mode === 'indoor') WORLD.updateIndoorCamera(dt, player.x, player.z, rafT);
+      updateIndoorFx(dt, rafT);
+    } else {
+      updatePlayer(dt);
+      updateMobs(dt);
+      updateProjectiles(dt);
+      updateDrops(dt);
+      updateOutdoorCamera(dt);
+    }
+    updateFx(dt);
+    WORLD.tick(rafT, dt);
+
+    /* 지역 타이틀 페이드 */
+    if (zoneTimer > 0) {
+      zoneTimer -= dt;
+      if (zoneTimer <= 0) el('a1Zone').style.opacity = '0';
+    }
+
+    WORLD.renderer.render(A1.mode === 'indoor' ? WORLD.INDOOR.scene : WORLD.scene, WORLD.camera);
+  }
+
+  /* ------------------------------------------------------ 부트 */
+  function boot() {
+    try {
+      var params = new URLSearchParams(location.search);
+      var cls = (params.get('class') || 'warrior').toLowerCase();
+      if (!CFG.CLASSES[cls]) cls = 'warrior';
+      S.classId = cls;
+      if (params.get('act1qa') === '1') S.qaFast = true;
+
+      var c = CFG.CLASSES[cls];
+      recalcStats();
+      S.hp = S.maxHp; S.mp = S.maxMp;
+
+      var canvas = el('a1Canvas');
+      WORLD.build(canvas);
+      bindInput(canvas);
+
+      /* 플레이어 캐릭터(절차적 슬림 메쉬 — 직업별 색) */
+      var fig = WORLD.buildFigure({ cloth: c.cloth, cloak: c.cloak, skin: '#caa27e', trim: c.trim, cape: c.cloak });
+      player.group = new T.Group();
+      player.group.add(fig);
+      player.fig = fig;
+      WORLD.INDOOR.scene.add(player.group);
+      attachWeapon();
+
+      WORLD.enterIndoor(player.group);
+      player.x = W.cabin.spawn.x; player.z = W.cabin.spawn.z; player.yaw = W.cabin.spawn.yaw;
+      A1.mode = 'indoor';
+
+      /* 몬스터 스폰 */
+      CFG.SPAWNS.forEach(function (sp) { spawnMob(sp.type, sp.x, sp.z); });
+
+      /* HUD 표시 */
+      el('a1ClassName').textContent = c.icon + ' ' + c.name;
+      el('a1WeapName').textContent = CFG.HEIRLOOM[cls][0].name;
+      el('a1Stats').classList.remove('a1-hidden');
+      el('a1Quests').classList.remove('a1-hidden');
+      el('a1Zone').classList.remove('a1-hidden');
+      var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+      if (isTouch) el('a1Touch').classList.remove('a1-hidden');
+      else el('a1Keys').classList.remove('a1-hidden');
+      el('a1Pots').classList.remove('a1-hidden');
+
+      A1.updateHud();
+      renderQuests();
+      checkLayout();
+      setZone('cabin', '외진 오두막', '아버지가 남긴 집 — 등불 하나가 켜져 있다');
+
+      el('bagHero').innerHTML = heroSilhouetteSvg();
+      el('a1Boot').classList.add('a1-hidden');
+      A1.booted = true;
+      requestAnimationFrame(loop);
+    } catch (e) {
+      A1._bootError = String(e && e.message || e);
+      var bc = document.querySelector('#a1Boot .boot-card b');
+      if (bc) bc.textContent = '시작 실패: ' + A1._bootError;
+    }
+  }
+
+  function start() {
+    if (window.Act1World && window.Act1Config && window.THREE) boot();
+    else setTimeout(start, 60);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();

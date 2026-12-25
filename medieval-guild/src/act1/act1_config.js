@@ -1,0 +1,211 @@
+/* ============================================================================
+ * 《꺼져가는 등불의 순례》 1막 — 외진 오두막 · 작은 고향 마을 · 초보 사냥터
+ * act1_config.js — 데이터 기준표 (4직업 · 유품 5단계 · 몬스터 3종 · 퀘스트 3단계 · 재료)
+ * 전역: window.Act1Config (클래식 스크립트 — Three.js r147 전역 THREE와 함께 동작)
+ * ========================================================================== */
+(function () {
+  'use strict';
+
+  var ACT1 = {};
+
+  ACT1.VERSION = '1.0.0';
+  ACT1.TITLE = '꺼져가는 등불의 순례';
+  ACT1.ACT_LABEL = '1막 · 외진 오두막과 작은 고향';
+
+  /* ------------------------------------------------------------------ 직업 4종
+   * 모험자 스탯: hp/mp/atk/def/speed/crit. 레벨당 성장 growth.
+   * 공격: type 'melee' | 'ranged' · range(사거리 m) · arc(부채꼴 rad) · cd(초) · mult(배율)
+   * 강공격 heavy: 같은 형식 + windup(전조 초) · mpCost · aoe(반경 m, 원거리 폭발)
+   * 구르기 dodge: dist · dur · iframes(무적 초) · cd
+   * ------------------------------------------------------------------------ */
+  ACT1.CLASSES = {
+    warrior: {
+      id: 'warrior', name: '전사', epithet: '잿빛 기사의 후예', icon: '⚔️',
+      color: '#c9a44c', cloak: '#5a4630', cloth: '#6f5236', trim: '#d8b46a',
+      desc: '묵직한 한 방과 단단한 몸. 녹슨 아버지의 쇠검을 쥐면 자루가 손에 익는다.',
+      base: { hp: 128, mp: 40, atk: 17, def: 6, speed: 4.55, crit: 0.05 },
+      growth: { hp: 15, mp: 4, atk: 2.6, def: 1.15 },
+      attack: { type: 'melee', range: 2.45, arc: 2.25, cd: 0.50, mult: 1.0, mpCost: 0, mpGain: 4 },
+      heavy: { type: 'melee', range: 3.15, arc: 3.7, cd: 1.6, mult: 2.05, mpCost: 0, windup: 0.24, knock: 3.4 },
+      dodge: { cd: 0.85, dist: 3.3, dur: 0.26, iframes: 0.34 },
+      mpRegen: 2.2,
+      hint: '기본 공격은 넓은 베기, 강공격은 전방을 쓸어 버리는 회전 베기.'
+    },
+    mage: {
+      id: 'mage', name: '마법사', epithet: '금 간 수정의 계승자', icon: '🔮',
+      color: '#8fb4e8', cloak: '#2c3556', cloth: '#3b4670', trim: '#d8b46a',
+      desc: '멀리서 쏘는 비전 탄환과 폭발하는 화염. 체력은 가볍지만 화력은 크다.',
+      base: { hp: 88, mp: 92, atk: 18, def: 3, speed: 4.35, crit: 0.08 },
+      growth: { hp: 10, mp: 9, atk: 3.0, def: 0.7 },
+      attack: { type: 'ranged', range: 9.5, cd: 0.62, mult: 0.95, mpCost: 4, projectile: 'arcane', speed: 24 },
+      heavy: { type: 'ranged', range: 9.5, cd: 2.2, mult: 1.9, mpCost: 14, projectile: 'fireorb', speed: 18, aoe: 2.5, windup: 0.30 },
+      dodge: { cd: 1.0, dist: 2.8, dur: 0.26, iframes: 0.32 },
+      mpRegen: 5.5,
+      hint: '기본 공격은 비전 탄환, 강공격은 착탄 지점에서 터지는 화염구.'
+    },
+    rogue: {
+      id: 'rogue', name: '도적', epithet: '그림자에 익은 손', icon: '🗡️',
+      color: '#d08a7a', cloak: '#3a2626', cloth: '#2c2523', trim: '#b9a58a',
+      desc: '빠른 연격과 높은 치명타. 짧은 사거리를 발놀림으로 벌충한다.',
+      base: { hp: 104, mp: 48, atk: 15, def: 4, speed: 5.35, crit: 0.22 },
+      growth: { hp: 12, mp: 4.5, atk: 2.35, def: 0.85 },
+      attack: { type: 'melee', range: 2.1, arc: 1.9, cd: 0.32, mult: 0.82, mpCost: 0, mpGain: 5 },
+      heavy: { type: 'melee', range: 2.95, arc: 3.2, cd: 1.25, mult: 1.7, mpCost: 0, windup: 0.14, knock: 2.2, dash: 2.4 },
+      dodge: { cd: 0.62, dist: 3.6, dur: 0.22, iframes: 0.30 },
+      mpRegen: 2.6,
+      hint: '기본 공격은 쌍단검 연격, 강공격은 앞으로 파고드는 십자 베기.'
+    },
+    ranger: {
+      id: 'ranger', name: '궁수', epithet: '숲바람의 사냥꾼', icon: '🏹',
+      color: '#a8c37a', cloak: '#33452b', cloth: '#5a5a3a', trim: '#d8c08a',
+      desc: '긴 사거리의 화살로 먼저 맞히고, 발걸음으로 거리를 만든다.',
+      base: { hp: 98, mp: 55, atk: 16, def: 4, speed: 4.95, crit: 0.15 },
+      growth: { hp: 11, mp: 5.5, atk: 2.6, def: 0.85 },
+      attack: { type: 'ranged', range: 11.5, cd: 0.55, mult: 0.9, mpCost: 1.5, projectile: 'arrow', speed: 30 },
+      heavy: { type: 'ranged', range: 12.5, cd: 1.9, mult: 1.9, mpCost: 8, projectile: 'pierce', speed: 34, aoe: 1.5, pierce: 3, windup: 0.24 },
+      dodge: { cd: 0.78, dist: 3.4, dur: 0.24, iframes: 0.32 },
+      mpRegen: 3.6,
+      hint: '기본 공격은 화살, 강공격은 적을 꿰뚫는 관통 화살.'
+    }
+  };
+  ACT1.CLASS_ORDER = ['warrior', 'mage', 'rogue', 'ranger'];
+
+  /* ------------------------------------------------------- 아버지의 유품 5단계
+   * 1막: Lv 1 → Lv 12 (2단계) 미리 체험. 3~5단계는 2~5막에서 자연 획득.
+   * 판매 불가 · 분해 불가 · 실패/파괴 0%(100% 확정 강화).
+   * ------------------------------------------------------------------------ */
+  ACT1.HEIRLOOM = {
+    warrior: [
+      { name: '녹슨 아버지의 쇠검', lv: 1, desc: '오두막 참나무 상자에 남겨진 낡은 검. 날은 무디고 녹이 슬었지만, 자루를 쥐면 이상할 만큼 손에 익숙하다.' },
+      { name: '연마된 가문의 검', lv: 12, desc: '화덕의 불로 녹을 벗겨내자 지워지지 않은 가문의 깃발 문장이 모습을 드러냈다.' },
+      { name: '서약의 문장검', lv: 24, desc: '왕실을 지키던 옛 기사의 서약. 푸른 마석이 박힌 가드 너머로 희미한 온기가 전해진다.' },
+      { name: '등불을 품은 성검', lv: 36, desc: '잠들었던 고대 룬이 빛을 되찾았다. 어둠이 짙을수록 칼날 위의 금빛은 더 선명해진다.' },
+      { name: '여명의 대성검', lv: 45, desc: '꺼지지 않는 불씨가 검신에 깃들었다. 누군가의 오랜 기도가, 이제 어둠에 잠식된 그 이름을 부른다.' }
+    ],
+    mage: [
+      { name: '금 간 참나무 지팡이', lv: 1, desc: '오두막 벽에 기대 놓았던 옛 지팡이. 금이 간 수정 끝에서 희미한 온기가 식지 않고 남았다.' },
+      { name: '닦인 수정 지팡이', lv: 12, desc: '화덕의 온기로 금 간 수정을 다잡자, 흐릿하던 빛이 맑은 물빛으로 되살아났다.' },
+      { name: '서약의 룬 지팡이', lv: 24, desc: '왕실을 지키던 옛 기사의 서약. 푸른 마석이 박힌 자루 너머로 희미한 온기가 전해진다.' },
+      { name: '등불을 품은 성지팡이', lv: 36, desc: '잠들었던 고대 룬이 빛을 되찾았다. 어둠이 짙을수록 수정 위의 금빛은 더 선명해진다.' },
+      { name: '여명의 대성지팡이', lv: 45, desc: '꺼지지 않는 불씨가 수정에 깃들었다. 누군가의 오랜 기도가, 이제 어둠에 잠식된 그 이름을 부른다.' }
+    ],
+    rogue: [
+      { name: '이빨 나간 쌍단검', lv: 1, desc: '낡은 천에 감싸 숨겨 두었던 쌍단검. 손잡이 가죽은 닳았지만 무게중심이 기묘하게 맞는다.' },
+      { name: '벼려진 가문의 단검', lv: 12, desc: '화덕의 불에 담금질하자 이 빠진 날이 은빛으로 곧게 서고, 손잡이에 가문의 문장이 새겨졌다.' },
+      { name: '서약의 그림자 날', lv: 24, desc: '왕실을 지키던 옛 기사의 서약. 푸른 마석이 박힌 칼등 너머로 희미한 온기가 전해진다.' },
+      { name: '등불의 쌍인', lv: 36, desc: '잠들었던 고대 룬이 빛을 되찾았다. 어둠이 짙을수록 두 칼날 위의 금빛은 더 선명해진다.' },
+      { name: '여명의 쌍성검', lv: 45, desc: '꺼지지 않는 불씨가 두 칼날에 깃들었다. 누군가의 오랜 기도가, 이제 어둠에 잠식된 그 이름을 부른다.' }
+    ],
+    ranger: [
+      { name: '느슨한 사냥 나무활', lv: 1, desc: '세월을 버틴 묵은 주목나무 활. 시위는 느슨해졌으나 당길 때마다 숲바람이 귓가를 스친다.' },
+      { name: '조율된 주목나무 활', lv: 12, desc: '화덕 곁에서 시위를 새로 조이자, 묵은 주목나무가 오래된 활시위 소리를 되찾았다.' },
+      { name: '서약의 사파이어 활', lv: 24, desc: '왕실을 지키던 옛 기사의 서약. 푸른 마석이 박힌 활고자 너머로 희미한 온기가 전해진다.' },
+      { name: '등불의 성궁', lv: 36, desc: '잠들었던 고대 룬이 빛을 되찾았다. 어둠이 짙을수록 활 위의 금빛은 더 선명해진다.' },
+      { name: '여명의 대성궁', lv: 45, desc: '꺼지지 않는 불씨가 시위에 깃들었다. 누군가의 오랜 기도가, 이제 어둠에 잠식된 그 이름을 부른다.' }
+    ]
+  };
+
+  /* 단계별 공격력 보너스(유품 기준) · 빛깔 · 강화 비용. 1단계는 획득만(무료). */
+  ACT1.TIER_ATK = [0, 8, 22, 46, 84];
+  ACT1.TIER_GLOW = ['#c9a44c', '#e8eef8', '#7fb2ff', '#ffd76a', '#ffb347'];
+  ACT1.TIER_LABEL = ['Lv 1', 'Lv 12', 'Lv 24', 'Lv 36', 'Lv 45'];
+  ACT1.UPGRADE_COSTS = {
+    2: { lv: 12, mats: { rustIron: 8, roughLeather: 4 }, gold: 150 },
+    3: { lv: 24, mats: { steelIngot: 10, blueCrystal: 3 }, gold: 600 },
+    4: { lv: 36, mats: { starlightOre: 8, officerToken: 2 }, gold: 2000 },
+    5: { lv: 45, mats: { eternalEmber: 1, relicShard: 3 }, gold: 5000 }
+  };
+
+  /* ---------------------------------------------------------------- 재료·골드 */
+  ACT1.MATERIALS = {
+    rustIron: { id: 'rustIron', name: '녹슨 철조각', icon: '⛓', color: '#9a8f84', act: 1, desc: '들판의 잡동사니와 버려진 쇠붙이에서 주워 모은 오래된 철조각.' },
+    roughLeather: { id: 'roughLeather', name: '거친 가죽', icon: '🟫', color: '#a8764a', act: 1, desc: '들개의 털가죽을 말려 다듬은 거친 가죽. 두르면 자루가 미끄러지지 않는다.' },
+    steelIngot: { id: 'steelIngot', name: '강철 주괴', icon: '▰', color: '#b7c0c9', act: 2, desc: '2~3막 폐광산·늪지에서 얻는 단단한 강철 덩이.' },
+    blueCrystal: { id: 'blueCrystal', name: '푸른 마석', icon: '◆', color: '#6fa8ff', act: 2, desc: '2~3막 폐광산·늪지에서 얻는 푸른 마력 결정.' },
+    starlightOre: { id: 'starlightOre', name: '성광 광석', icon: '✦', color: '#ffe08a', act: 4, desc: '4막 적 간부가 지니고 있는 별빛이 밴 광석.' },
+    officerToken: { id: 'officerToken', name: '적 간부 증표', icon: '🛡', color: '#b4503f', act: 4, desc: '4막 적 간부를 쓰러뜨려 얻는 증표.' },
+    eternalEmber: { id: 'eternalEmber', name: '꺼지지 않는 불씨', icon: '🔥', color: '#ff9a3c', act: 5, desc: '5막 진입 전 최종 각성에 쓰이는 마지막 불씨.' },
+    relicShard: { id: 'relicShard', name: '성유물 파편', icon: '❖', color: '#d8c89a', act: 5, desc: '5막 진입 전 최종 각성에 쓰이는 성유물 조각.' }
+  };
+
+  /* ------------------------------------------------------------- 초보 몬스터 3종 */
+  ACT1.MONSTERS = {
+    dog: {
+      id: 'dog', name: '들개', lv: 2, hp: 34, atk: 11, def: 0, speed: 4.25, radius: 0.55, height: 1.5,
+      aggro: 8.5, attackRange: 1.7, windup: 0.50, recover: 0.62, cd: 1.05, lunge: 0.55,
+      exp: 18, gold: [7, 13],
+      drops: [{ id: 'roughLeather', chance: 0.66, qty: [1, 1] }, { id: 'rustIron', chance: 0.18, qty: [1, 1] }],
+      color: '#5b4a3c', accent: '#c9924a',
+      label: '굶주린 들개'
+    },
+    slime: {
+      id: 'slime', name: '잿빛 슬라임', lv: 3, hp: 48, atk: 14, def: 2, speed: 2.65, radius: 0.62, height: 1.35,
+      aggro: 7.5, attackRange: 1.65, windup: 0.66, recover: 0.86, cd: 1.4, lunge: 0.35,
+      exp: 22, gold: [8, 14],
+      drops: [{ id: 'rustIron', chance: 0.74, qty: [1, 1] }, { id: 'roughLeather', chance: 0.08, qty: [1, 1] }],
+      color: '#7f8a92', accent: '#aebfc8',
+      label: '잿빛 슬라임'
+    },
+    bandit: {
+      id: 'bandit', name: '들판 도적', lv: 5, hp: 86, atk: 19, def: 4, speed: 3.7, radius: 0.56, height: 1.85,
+      aggro: 9.5, attackRange: 1.9, windup: 0.62, recover: 0.8, cd: 1.2, lunge: 0.6,
+      exp: 42, gold: [22, 34],
+      drops: [{ id: 'rustIron', chance: 0.85, qty: [1, 2] }, { id: 'roughLeather', chance: 0.5, qty: [1, 1] }],
+      color: '#3c3a36', accent: '#a3362c',
+      label: '들판 도적'
+    }
+  };
+
+  /* ----------------------------------------------------------------- 퀘스트 3단계 */
+  ACT1.QUESTS = [
+    { id: 1, title: '오두막의 참나무 상자', text: '오두막 참나무 상자 확인', sub: '아버지가 남긴 유품을 챙기자', target: 1 },
+    { id: 2, title: '마을 밖 초보 사냥터', text: '마을 밖 들개·슬라임 소탕', sub: '동쪽 초원 · 북쪽 숲길', target: 5 },
+    { id: 3, title: '아버지의 유품 연마', text: '대장간 화덕에서 아버지의 유품 연마 준비', sub: '재료를 모아 화덕으로', target: 1 }
+  ];
+
+  /* 레벨 1→10 경험치 테이블: 레벨 n에서 n+1로 가는 데 필요한 경험치 */
+  ACT1.EXP_TO_NEXT = [30, 48, 66, 86, 108, 132, 160, 190, 225];
+  ACT1.MAX_LEVEL = 10;
+
+  /* -------------------------------------------------------------- 월드 좌표(기준) */
+  ACT1.WORLD = {
+    // 오두막 실내(가로 7m × 세로 6m) 로컬 좌표
+    cabin: {
+      minX: -3.25, maxX: 3.25, minZ: -2.72, maxZ: 2.78,
+      chest: { x: -0.15, z: -1.35, r: 1.80 },
+      door: { x: 3.55, z: 1.45, r: 1.65 },
+      spawn: { x: -0.25, z: 1.55, yaw: Math.PI }
+    },
+    // 야외: 오두막 외관(남서쪽) · 마을(중앙) · 동쪽/북쪽 초원 숲길
+    cabinExterior: { x: -24, z: 16, doorX: -20.85, doorZ: 16.0, doorR: 2.0 },
+    cabinExit: { x: -20.35, z: 16.0, yaw: Math.PI / 2 },
+    forge: { x: 7.15, z: -6.55, r: 2.35 },
+    well: { x: -5.5, z: 0.8, r: 1.9 },
+    plaza: { x: 0, z: 0.5 },
+    bounds: { minX: -33, maxX: 48.5, minZ: -46, maxZ: 26 }
+  };
+
+  /* 초보 사냥터 리스폰 자리 (동쪽 초원 9 + 북쪽 숲길 6) */
+  ACT1.SPAWNS = [
+    { type: 'dog', x: 19.5, z: -3.6, field: 'east' },
+    { type: 'dog', x: 23.5, z: 6.4, field: 'east' },
+    { type: 'dog', x: 27.5, z: -6.4, field: 'east' },
+    { type: 'dog', x: 31.0, z: 5.6, field: 'east' },
+    { type: 'slime', x: 22.5, z: -8.6, field: 'east' },
+    { type: 'slime', x: 28.0, z: 9.2, field: 'east' },
+    { type: 'slime', x: 36.2, z: 9.0, field: 'east' },
+    { type: 'bandit', x: 39.5, z: -3.2, field: 'east' },
+    { type: 'bandit', x: 42.0, z: 6.0, field: 'east' },
+    { type: 'dog', x: 4.2, z: -20.0, field: 'north' },
+    { type: 'dog', x: -5.2, z: -24.0, field: 'north' },
+    { type: 'slime', x: -7.4, z: -30.2, field: 'north' },
+    { type: 'slime', x: 8.2, z: -28.0, field: 'north' },
+    { type: 'bandit', x: 2.4, z: -37.5, field: 'north' },
+    { type: 'bandit', x: -9.0, z: -36.5, field: 'north' }
+  ];
+
+  ACT1.SPAWN_DELAY_MIN = 5.5;
+  ACT1.SPAWN_DELAY_VAR = 3.0;
+
+  window.Act1Config = ACT1;
+})();
