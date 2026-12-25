@@ -1,0 +1,34 @@
+{
+  "id": "qa_contract_aggregator_v1",
+  "path": "medieval-guild/modules/qa_contract_aggregator_v1.js",
+  "version": "1.0.0",
+  "kind": "pure-logic",
+  "description": "계약 정규형 FNV-1a64 해시/중복·의존성·버전(^,>=,정확)·QA완료·순환 점검. 승인플래그 finalPass/mergeAllowed/integrationApproved/deployAllowed 전부 false 고정",
+  "qa": "medieval-guild/qa/test_qa_contract_aggregator_v1.mjs",
+  "qaResult": "16/16 PASS",
+  "verification": {
+    "data": "module-qa-only",
+    "integration": "unverified",
+    "render": "unverified",
+    "device": "unverified"
+  },
+  "approval": {
+    "finalPass": false,
+    "mergeAllowed": false,
+    "integrationApproved": false
+  },
+  "files": [
+    {
+      "path": "medieval-guild/modules/qa_contract_aggregator_v1.js",
+      "sha256": "0d402dbcb54003d7c30434074e09faeb36d4c72eeafa5d3dcc7721a79bc5df44"
+    },
+    {
+      "path": "medieval-guild/qa/test_qa_contract_aggregator_v1.mjs",
+      "sha256": "45cfc143224800d18acae8264bcb819098e2cc8a6b8760d572355688bec3ce08"
+    }
+  ],
+  "limitations": [
+    "숫자는 테스트 가설, 본편 통합·밸런스·실기기 미검증.",
+    "순수 모듈은 영수증/proof 발급 진위를 검증할 수 없음 — 호스트 원장 재확인 경계."
+  ]
+}
