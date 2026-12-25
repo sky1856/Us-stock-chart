@@ -1,0 +1,18 @@
+import assert from 'node:assert';
+import {planCutscene,listTemplates,MODULE_VERSION} from '../modules/dark_muse_video_engine_v1.js';
+let n=0; const t=(c,m)=>{assert(c,m);n++;};
+t(MODULE_VERSION==='4.3.0','version');
+t(listTemplates().length===3,'templates');
+const f=planCutscene({templateId:'father_flashback'});
+t(f.ok&&f.aspect==='21:9'&&f.fx.darkAura===true&&f.sfx.includes('door creak'),'father');
+const g=planCutscene({templateId:'goddess_descent'});
+t(g.ok&&g.fx.halo===true&&g.dialogue[0].text.includes('lantern'),'goddess line');
+t(g.subtitles[0].text.includes('등불'),'ko subtitle');
+t(g.music.style.includes('harp'),'music');
+t(planCutscene({templateId:'nope'}).ok===false,'unknown fail');
+t(planCutscene(null).ok===false,'null fail');
+const evil={}; Object.defineProperty(evil,'templateId',{get(){throw new Error('x');}});
+t(planCutscene(evil).ok===false,'getter blocked');
+t(planCutscene({templateId:'goddess_descent',halo:'yes'}).ok===false,'fx type');
+t(g.verified===false&&g.applied===false,'not verified');
+console.log(`PASS ${n}/${n}`);
