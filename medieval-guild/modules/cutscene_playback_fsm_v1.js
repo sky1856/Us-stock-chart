@@ -28,15 +28,26 @@
 //   validateSubtitleStyle이 'subtitle-font-mismatch'로 거부한다.
 // - 공통: eventId 필수, 수락된 비-tick eventId 재전송은 duplicate, 거부된
 //   이벤트는 eventId를 소비하지 않는다. 비-tick 영수증은 최근 128개 ring
-//   으로만 보관한다(error/recovered 반복으로도 막히지 않음). ring에서 밀려난
-//   오래된 재전송은 현재 상태 전이 규칙으로 거부되거나, 전이가 다시 유효한
-//   경우에만 새 이벤트로 취급된다. atMs 역행 금지. 공개 함수는 throw하지
+//   으로 보관하되(error/recovered 반복으로도 막히지 않음), ring에서 밀려난
+//   오래된 콜백이 다시 전이를 일으키지 않도록 두 겹으로 막는다(#764):
+//   (1) attempt seq 워터마크 — 호스트가 비-tick 이벤트마다 단조 증가하는
+//   seq(또는 attemptSeq)를 붙이면 수락된 최대 seq를 lastEventSeq로 보관하고,
+//   seq <= lastEventSeq인 재전송/오래된 콜백은 시각이 같든 지났든
+//   duplicate로 차단한다(seq는 이벤트마다 유일해야 한다). 거부된 이벤트는
+//   seq를 소비하지 않는다. tick의 seq는 워터마크를 움직이지 않는다.
+//   (2) seq 없는 레거시 이벤트는 현재 lastAtMs와 같은 시각에 수락된
+//   eventId를 sameAtMsEventIds에 전부 보관한다(시각이 전진하면 비운다).
+//   동일 atMs에서 error/recovered를 65쌍 반복해 ring이 밀려나도 최초
+//   error 재전송은 duplicate이며 fallback에 재진입하지 않는다. 더 오래된
+//   시각의 동일 payload 재전송은 time-regression으로 차단되고, seq가
+//   있으면 duplicate로 확정된다. atMs 역행 금지. 공개 함수는 throw하지
 //   않고 { ok:false, code, state }로 반환한다(상태 자체가 무효면 state:null).
 //   Proxy trap(getPrototypeOf/ownKeys/descriptor/length 등)이 throw해도
 //   snapshot 단계에서 격리해 fail-closed로 거부한다. 입력은 mutate하지
 //   않으며 accessor(getter)·비열거/심볼/미지 키는 getter를 호출하지 않고
-//   거부한다. 반환 상태는 deep-frozen 복사본이다. 상태 필드 구성은
-//   v1.0.1과 동일해 기존 serialize/deserialize와 호환된다.
+//   거부한다. 반환 상태는 deep-frozen 복사본이다. v1.1.0 상태는
+//   lastEventSeq/sameAtMsEventIds를 추가하지만, 구버전(v1.0.x) 상태도
+//   deserialize/apply에서 그대로 받아 새 필드를 기본값으로 채운다.
 
 function deepFreeze(value) {
   // 내부에서 만든 plain 복사본에만 쓰지만, 혹시 모를 trap/동결 실패에도
@@ -59,7 +70,7 @@ export const SUBTITLE_FONT_CONTRACT = deepFreeze({
 
 export const BLOCK_META = deepFreeze({
   id: 'cutscene_playback_fsm_v1',
-  version: '1.0.2',
+  version: '1.1.0',
   name: '컷신 재생 FSM(play/skip/fade/fallback)',
   deterministic: true,
   subtitleFontFamily: SUBTITLE_FONT_CONTRACT.fontFamily,
@@ -73,6 +84,9 @@ export const DEFAULT_FADE_MS = 400;
 export const MAX_DURATION_MS = 600000;
 export const MAX_SUBTITLE_CUES = 200;
 const MAX_PROCESSED_EVENT_IDS = 128;
+// 같은 atMs에 seq 없이 수락할 수 있는 비-tick 이벤트 상한. 이를 넘기면
+// dedupe 보장을 위해 seq 첨부를 요구한다(event-seq-required).
+export const MAX_SAME_AT_EVENT_IDS = 8192;
 
 const EVENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_:\-]{0,79}$/;
 const ID_PATTERN = /^[a-z][a-z0-9_]{1,63}$/;
@@ -187,8 +201,19 @@ function normalizeConfig(c) {
 // 상태 불변식: 단계별 시각 필드 정합성을 재계산해 위조 상태를 거부한다.
 function validState(s) {
   if (!isPlainObject(s)) return false;
-  if (!exactKeys(s, ['config', 'status', 'outcome', 'startedAtMs', 'phaseEndsAtMs',
-    'fallbackReason', 'lastAtMs', 'processedEventIds'])) return false;
+  const legacyShape = exactKeys(s, ['config', 'status', 'outcome', 'startedAtMs',
+    'phaseEndsAtMs', 'fallbackReason', 'lastAtMs', 'processedEventIds']);
+  const currentShape = exactKeys(s, ['config', 'status', 'outcome', 'startedAtMs',
+    'phaseEndsAtMs', 'fallbackReason', 'lastAtMs', 'processedEventIds',
+    'lastEventSeq', 'sameAtMsEventIds']);
+  if (!legacyShape && !currentShape) return false;
+  if (currentShape) {
+    if (!(s.lastEventSeq === null || isNonNegInt(s.lastEventSeq, Number.MAX_SAFE_INTEGER))) return false;
+    if (!Array.isArray(s.sameAtMsEventIds)
+      || s.sameAtMsEventIds.length > MAX_SAME_AT_EVENT_IDS) return false;
+    if (!s.sameAtMsEventIds.every(isValidEventKey)) return false;
+    if (new Set(s.sameAtMsEventIds).size !== s.sameAtMsEventIds.length) return false;
+  }
   if (!validConfig(s.config)) return false;
   // config는 정규형(기본값 채움)이어야 한다.
   if (s.config.fadeInMs === undefined || s.config.fadeOutMs === undefined
@@ -204,7 +229,9 @@ function validState(s) {
   const started = s.startedAtMs;
   if (s.status === 'idle') {
     return started === null && s.phaseEndsAtMs === null && s.outcome === null
-      && s.fallbackReason === null && s.lastAtMs === null && s.processedEventIds.length === 0;
+      && s.fallbackReason === null && s.lastAtMs === null && s.processedEventIds.length === 0
+      && (s.lastEventSeq === undefined || s.lastEventSeq === null)
+      && (s.sameAtMsEventIds === undefined || s.sameAtMsEventIds.length === 0);
   }
   if (!isNonNegInt(started, Number.MAX_SAFE_INTEGER)) return false;
   if (s.lastAtMs === null || s.lastAtMs < started) return false;
@@ -256,6 +283,8 @@ export function createCutsceneState(input) {
     fallbackReason: null,
     lastAtMs: null,
     processedEventIds: [],
+    lastEventSeq: null,
+    sameAtMsEventIds: [],
   };
   return deepFreeze({ ok: true, state, effects: [] });
 }
@@ -318,9 +347,20 @@ export function applyCutsceneEvent(inputState, inputEvent) {
   const snapEvent = snapshot(inputEvent);
   if (!snapEvent.ok || !isPlainObject(snapEvent.value)) return fail('invalid_input', frozenState());
   const ev = snapEvent.value;
-  if (!exactKeys(ev, ['eventId', 'type', 'atMs'], ['reason'])) return fail('invalid_input', frozenState());
+  if (!exactKeys(ev, ['eventId', 'type', 'atMs'], ['reason', 'seq', 'attemptSeq'])) {
+    return fail('invalid_input', frozenState());
+  }
   if (!isValidEventKey(ev.eventId) || !EVENT_TYPES.includes(ev.type)
     || !isNonNegInt(ev.atMs, Number.MAX_SAFE_INTEGER)) return fail('invalid_input', frozenState());
+  // attempt seq: seq/attemptSeq 둘 다 오면 같아야 하고, 음이 아닌 정수.
+  let evSeq = null;
+  for (const key of ['seq', 'attemptSeq']) {
+    if (key in ev) {
+      if (!isNonNegInt(ev[key], Number.MAX_SAFE_INTEGER)) return fail('invalid_input', frozenState());
+      if (evSeq !== null && evSeq !== ev[key]) return fail('invalid_input', frozenState());
+      evSeq = ev[key];
+    }
+  }
   if (ev.type === 'media_error') {
     if (!FALLBACK_REASONS.includes(ev.reason)) return fail('invalid_input', frozenState());
   } else if ('reason' in ev) return fail('invalid_input', frozenState());
@@ -328,8 +368,21 @@ export function applyCutsceneEvent(inputState, inputEvent) {
   // tick은 영수증 검사를 받지 않는다(#764): 60fps tick이 로그를 채워
   // 종료 tick까지 막는 stuck을 막고, 재전송 tick은 상태 전이의 멱등성과
   // time-regression으로 무해하게 처리된다.
-  if (ev.type !== 'tick' && s.processedEventIds.includes(ev.eventId)) {
+  // 비-tick 중복/오래된 콜백 차단: ring(최근 128) + 같은 atMs 전체
+  // eventId + seq 워터마크. ring에서 밀려난 최초 error라도 같은 atMs면
+  // sameAtMsEventIds가, seq가 있으면 워터마크가 duplicate로 막는다.
+  const lastEventSeq = s.lastEventSeq === undefined ? null : s.lastEventSeq;
+  const sameAtMsEventIds = s.sameAtMsEventIds === undefined ? [] : s.sameAtMsEventIds;
+  if (ev.type !== 'tick' && (s.processedEventIds.includes(ev.eventId)
+    || sameAtMsEventIds.includes(ev.eventId)
+    || (evSeq !== null && lastEventSeq !== null && evSeq <= lastEventSeq))) {
     return deepFreeze({ ok: true, duplicate: true, state: frozenState(), effects: [] });
+  }
+  // seq 없는 같은-atMs 이벤트가 상한을 넘으면 dedupe를 보장할 수 없어
+  // seq 첨부를 요구하며 fail-closed로 거부한다(상태 무변경).
+  if (ev.type !== 'tick' && evSeq === null && s.lastAtMs !== null
+    && ev.atMs === s.lastAtMs && sameAtMsEventIds.length >= MAX_SAME_AT_EVENT_IDS) {
+    return fail('event-seq-required', frozenState());
   }
   if (s.lastAtMs !== null && ev.atMs < s.lastAtMs) return fail('time-regression', frozenState());
 
@@ -452,6 +505,20 @@ export function applyCutsceneEvent(inputState, inputEvent) {
   next.processedEventIds = ev.type === 'tick'
     ? [...s.processedEventIds]
     : [...s.processedEventIds, ev.eventId].slice(-MAX_PROCESSED_EVENT_IDS);
+  // seq 워터마크는 수락된 비-tick 이벤트의 seq로만 전진한다. tick seq와
+  // 거부된 이벤트의 seq는 소비되지 않는다.
+  next.lastEventSeq = (ev.type !== 'tick' && evSeq !== null) ? evSeq : lastEventSeq;
+  // 같은 atMs dedupe 집합: 시각이 전진하면 비우고, 같은 시각의 seq 없는
+  // 비-tick 이벤트는 전부 남긴다(seq 있는 이벤트는 워터마크가 보장).
+  if (s.lastAtMs === null || ev.atMs > s.lastAtMs) {
+    next.sameAtMsEventIds = ev.type !== 'tick' ? [ev.eventId] : [];
+  } else if (ev.type !== 'tick' && sameAtMsEventIds.length < MAX_SAME_AT_EVENT_IDS) {
+    next.sameAtMsEventIds = [...sameAtMsEventIds, ev.eventId];
+  } else {
+    // 상한 도달 후의 seq 이벤트는 워터마크가 dedupe를 보장하므로
+    // sameAtMsEventIds에 더 쌓지 않는다.
+    next.sameAtMsEventIds = [...sameAtMsEventIds];
+  }
   if (!validState(next)) return fail('invalid_state', frozenState());
   return deepFreeze({ ok: true, duplicate: false, state: next, effects });
 }

@@ -1,4 +1,4 @@
-// QA for cutscene_playback_fsm_v1 v1.0.2 (module-qa-only)
+// QA for cutscene_playback_fsm_v1 v1.1.0 (module-qa-only)
 // run: node medieval-guild/qa/test_cutscene_playback_fsm_v1.mjs
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +18,7 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-check('meta', BLOCK_META.id === 'cutscene_playback_fsm_v1' && BLOCK_META.version === '1.0.2'
+check('meta', BLOCK_META.id === 'cutscene_playback_fsm_v1' && BLOCK_META.version === '1.1.0'
   && BLOCK_META.verification.module === 'module-qa-only'
   && BLOCK_META.verification.integration === 'not-verified');
 check('subtitle font contract Noto Serif KR',
@@ -416,6 +416,114 @@ function noThrow(label, fn, pred) {
   const cyclic = { cutsceneId: 'x_1', durationMs: 1000, skippable: true };
   cyclic.self = cyclic;
   noThrow('cyclic config fail-closed', () => createCutsceneState(cyclic), (o) => o.ok === false);
+}
+
+
+// --- #764 보완: 동일 atMs 65쌍 error/recovered 후 최초 error 재전송 차단
+{
+  const cfg = { cutsceneId: 'same_at1', durationMs: 60000, skippable: true, fadeInMs: 0, fadeOutMs: 0 };
+  let st = applyCutsceneEvent(createCutsceneState(cfg).state,
+    { eventId: 'play0', type: 'play', atMs: 1000 }).state;
+  let allOk = true;
+  for (let i = 0; i < 65; i += 1) {
+    let rr = applyCutsceneEvent(st,
+      { eventId: `error_${i}`, type: 'media_error', atMs: 1000, reason: 'media_error' });
+    if (!rr.ok || rr.duplicate) { allOk = false; break; }
+    st = rr.state;
+    rr = applyCutsceneEvent(st, { eventId: `recovered_${i}`, type: 'media_recovered', atMs: 1000 });
+    if (!rr.ok || rr.duplicate) { allOk = false; break; }
+    st = rr.state;
+  }
+  check('65x same-atMs error/recovered all accepted', allOk && st.status === 'playing');
+  check('same-atMs ring evicted error_0 but sameAtMsEventIds keeps it',
+    st.processedEventIds.length === 128 && !st.processedEventIds.includes('error_0')
+    && st.sameAtMsEventIds.includes('error_0') && st.sameAtMsEventIds.length === 131);
+  const resent = applyCutsceneEvent(st,
+    { eventId: 'error_0', type: 'media_error', atMs: 1000, reason: 'media_error' });
+  check('resent error_0 after ring eviction: duplicate, no fallback re-entry',
+    resent.ok && resent.duplicate === true && resent.effects.length === 0
+    && resent.state.status === 'playing');
+  check('resent recovered_0/play0 also duplicate',
+    applyCutsceneEvent(st, { eventId: 'recovered_0', type: 'media_recovered', atMs: 1000 }).duplicate === true
+    && applyCutsceneEvent(st, { eventId: 'play0', type: 'play', atMs: 1000 }).duplicate === true);
+  // 시각이 전진하면 sameAt 집합은 비워지고, 오래된 재전송은 time-regression.
+  st = applyCutsceneEvent(st, { eventId: 'tick_next', type: 'tick', atMs: 1016 }).state;
+  check('sameAtMsEventIds cleared when time advances', st.sameAtMsEventIds.length === 0);
+  check('stale error_0 resent after advance: time-regression, no fallback',
+    applyCutsceneEvent(st, { eventId: 'error_0', type: 'media_error', atMs: 1000, reason: 'media_error' }).code
+      === 'time-regression' && st.status === 'playing');
+  check('same-atMs state serialize/deserialize roundtrip',
+    deserializeState(serializeState(st).json).ok);
+}
+
+// --- #764 보완: attempt seq 워터마크 (오래된 콜백 duplicate 차단)
+{
+  const cfg = { cutsceneId: 'seq1', durationMs: 60000, skippable: true, fadeInMs: 0, fadeOutMs: 0 };
+  let st = applyCutsceneEvent(createCutsceneState(cfg).state,
+    { eventId: 'splay', type: 'play', atMs: 0, seq: 0 }).state;
+  check('seq watermark starts at play seq', st.lastEventSeq === 0);
+  let seq = 0; let allOk = true;
+  for (let i = 0; i < 65; i += 1) {
+    seq += 1;
+    let rr = applyCutsceneEvent(st,
+      { eventId: `serr_${i}`, type: 'media_error', atMs: 1000, reason: 'decode_error', seq });
+    if (!rr.ok || rr.duplicate) { allOk = false; break; }
+    st = rr.state;
+    seq += 1;
+    rr = applyCutsceneEvent(st, { eventId: `srec_${i}`, type: 'media_recovered', atMs: 1000, seq });
+    if (!rr.ok || rr.duplicate) { allOk = false; break; }
+    st = rr.state;
+  }
+  check('65x seq error/recovered accepted, watermark at 130',
+    allOk && st.status === 'playing' && st.lastEventSeq === 130);
+  const resent = applyCutsceneEvent(st,
+    { eventId: 'serr_0', type: 'media_error', atMs: 1000, reason: 'decode_error', seq: 1 });
+  check('resent serr_0 (seq 1) duplicate via watermark, no fallback',
+    resent.ok && resent.duplicate === true && resent.state.status === 'playing'
+    && resent.effects.length === 0);
+  // 시각이 지나도 seq 재전송은 duplicate로 확정된다(time-regression 아님).
+  st = applyCutsceneEvent(st, { eventId: 'stick', type: 'tick', atMs: 5000 }).state;
+  check('seq resent after time advance still duplicate',
+    applyCutsceneEvent(st,
+      { eventId: 'serr_0', type: 'media_error', atMs: 1000, reason: 'decode_error', seq: 1 }).duplicate === true);
+  check('unseen stale seq callback blocked as duplicate, no transition',
+    (() => {
+      const rr = applyCutsceneEvent(st,
+        { eventId: 'stale_new', type: 'media_error', atMs: 5000, reason: 'media_error', seq: 42 });
+      return rr.ok && rr.duplicate === true && rr.state.status === 'playing';
+    })());
+  // 거부된 이벤트는 seq를 소비하지 않는다: 같은 seq로 재시도 가능.
+  const rejected = applyCutsceneEvent(st,
+    { eventId: 'srec_bad', type: 'media_recovered', atMs: 5000, seq: 131 });
+  check('invalid recovered rejected, seq not consumed',
+    !rejected.ok && rejected.code === 'invalid-transition');
+  const retry = applyCutsceneEvent(st,
+    { eventId: 'serr_next', type: 'media_error', atMs: 5000, reason: 'media_error', attemptSeq: 131 });
+  check('attemptSeq alias accepted after rejection', retry.ok && retry.state.status === 'fallback'
+    && retry.state.lastEventSeq === 131);
+  // tick seq는 워터마크를 움직이지 않는다.
+  const tickSeq = applyCutsceneEvent(retry.state,
+    { eventId: 'stick2', type: 'tick', atMs: 5016, seq: 9999 });
+  check('tick seq does not advance watermark',
+    tickSeq.ok && tickSeq.state.lastEventSeq === 131);
+  check('invalid seq values rejected',
+    !applyCutsceneEvent(st, { eventId: 'x1', type: 'skip', atMs: 5000, seq: -1 }).ok
+    && !applyCutsceneEvent(st, { eventId: 'x2', type: 'skip', atMs: 5000, seq: 1.5 }).ok
+    && !applyCutsceneEvent(st, { eventId: 'x3', type: 'skip', atMs: 5000, seq: 200, attemptSeq: 201 }).ok);
+}
+
+// 구버전(v1.0.x) 상태 deserialize/apply 호환: 새 필드 기본값 채움
+{
+  let st = createCutsceneState(CONFIG).state;
+  st = applyCutsceneEvent(st, { eventId: 'lp1', type: 'play', atMs: 0 }).state;
+  const legacy = clone(st);
+  delete legacy.lastEventSeq;
+  delete legacy.sameAtMsEventIds;
+  const de = deserializeState(JSON.stringify(legacy));
+  check('legacy v1.0.x state deserializes', de.ok && isValidCutsceneState(de.state));
+  const rr = applyCutsceneEvent(de.state, { eventId: 'lp2', type: 'tick', atMs: 400 });
+  check('legacy state apply migrates new fields',
+    rr.ok && rr.state.lastEventSeq === null && Array.isArray(rr.state.sameAtMsEventIds));
 }
 
 console.log(`cutscene_playback_fsm_v1: ${checks - failures}/${checks} PASS`);
