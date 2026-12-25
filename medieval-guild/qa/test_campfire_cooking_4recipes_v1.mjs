@@ -434,6 +434,17 @@ test('원장 캡10000: 체크포인트 전 차단, 후 재개, 정리분 재제�
   const replay = C.addStock(resumed.state, { ...input, receiptId: 'old-0', receiptSeq: 1, expectedStockVersion: resumed.state.stockVersion });
   assert.equal(replay.reason, 'already-checkpointed'); // 정리 후에도 재입고 불가
   assert.equal(replay.state.ingredients.salt, 1);
+  // 닷 반례: 빈 원장 throughSeq=999999 전진 거부 (요리 동일 정책)
+  const empty = createState().state;
+  assert.equal(C.applyLedgerCheckpoint(empty, { ownerId: OWNER, checkpointId: 'ckpt-x', throughSeq: 999999 }).reason, 'checkpoint-beyond-ledger');
+  assert.equal(C.applyLedgerCheckpoint(drained.state, { ownerId: OWNER, checkpointId: 'ckpt-x', throughSeq: 999999 }).reason, 'checkpoint-beyond-ledger');
+  const gap = C.restore({
+    ...JSON.parse(JSON.stringify(createState().state)),
+    stockVersion: 10,
+    processedReceipts: [{ receiptId: 'gap-10', seq: 10 }],
+  }).state;
+  assert.equal(C.applyLedgerCheckpoint(gap, { ownerId: OWNER, checkpointId: 'ckpt-gap', throughSeq: 9 }).reason, 'checkpoint-gap');
+  assert.equal(C.applyLedgerCheckpoint(gap, { ownerId: OWNER, checkpointId: 'ckpt-gap', throughSeq: 10 }).ok, true);
 });
 
 test('결정론: 동일 입력 동일 출력(조리→자동먹기 전 과정)', () => {

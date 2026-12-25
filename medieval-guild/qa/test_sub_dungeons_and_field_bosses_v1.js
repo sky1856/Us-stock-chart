@@ -51,7 +51,7 @@ ok(getDungeon('hidden_vein_cave')?.dailyEntryLimit === 2, 'dungeon lookup');
 ok(getFieldBoss('ash_commander')?.level === 44, 'field boss lookup');
 // 확정 명단 (닷 보완): 이름·id·순서 정확히 일치
 ok(JSON.stringify(DUNGEONS.map((d) => d.nameKo)) === JSON.stringify(['숨겨진 광맥 굴', '잊혀진 지하 묘지']), 'confirmed dungeon names');
-ok(JSON.stringify(FIELD_BOSSES.map((b) => b.nameKo)) === JSON.stringify(['잿빛 송곳니', '붉은 곡괭이 거인', '늪의 흑기사', '잿빛 사령관']), 'confirmed field boss names');
+ok(JSON.stringify(FIELD_BOSSES.map((b) => b.nameKo)) === JSON.stringify(['잿빛 송곳니', '늙은 곡괭이 거인', '늪의 흑기사', '잿빛 사령관']), 'confirmed field boss names');
 ok(JSON.stringify(DUNGEONS.map((d) => d.id)) === JSON.stringify(CONFIRMED_ROSTER.dungeonIds), 'confirmed dungeon ids');
 ok(JSON.stringify(FIELD_BOSSES.map((b) => b.id)) === JSON.stringify(CONFIRMED_ROSTER.fieldBossIds), 'confirmed field boss ids');
 ok(getDungeon('constructor') === null && getDungeon(42) === null && getFieldBoss('__proto__') === null, 'lookup guards');
@@ -300,7 +300,7 @@ ok(bothConsumed.claimLedger.length === 1
   && bothConsumed.claimLedger[0].claimId === 'evt-both-1'
   && bothConsumed.claimLedger[0].receiptId === 'rcpt-evt-both-1',
   'receipt and claim consumed together in one ledger entry');
-ok(getFieldBoss('red_pickaxe_giant')?.nameKo === '붉은 곡괭이 거인'
+ok(getFieldBoss('red_pickaxe_giant')?.nameKo === '늙은 곡괭이 거인'
   && getFieldBoss('swamp_goblin_giant') === null, 'red pickaxe giant id/name synced');
 ok(LEDGER_POLICY.canonicalStore === 'host-ledger' && LEDGER_POLICY.localWindowCap === 512
   && LEDGER_POLICY.pruneOnlyAfterHostCheckpoint && LEDGER_POLICY.receiptDeletionForbidden
@@ -344,6 +344,21 @@ const resumed = applyDungeonClear(drained.state, 'hidden_vein_cave', 'evt-new-1'
 ok(resumed.ok && resumed.reward.silver === 950
   && resumed.state.ledgerCheckpoint.throughSeq === 512
   && resumed.state.claimLedger.length === 1, 'fresh claim paid after checkpoint (no long-term block)');
+// 닷 반례: 빈 원장 throughSeq=999999 전진 거부, 다음 정상 seq 오염 없음
+const emptyState = createDailyState('2026-12-25', OWNER);
+ok(applyLedgerCheckpoint(emptyState, { checkpointId: 'ckpt-x', ownerId: OWNER, throughSeq: 999999 }, T_NOON_KST).reason === 'checkpoint-beyond-ledger',
+  'empty ledger arbitrary checkpoint advance denied');
+ok(applyLedgerCheckpoint(drained.state, { checkpointId: 'ckpt-x', ownerId: OWNER, throughSeq: 999999 }, T_NOON_KST).reason === 'checkpoint-beyond-ledger',
+  'drained window arbitrary checkpoint advance denied');
+// gap 전진 거부: 윈도우에 없는 seq로 워터마크 이동 불가
+ok(applyLedgerCheckpoint(partial.state, { checkpointId: 'ckpt-gap', ownerId: OWNER, throughSeq: 501 }, T_NOON_KST).ok === true,
+  'checkpoint to present seq allowed');
+const gapState = createDailyState('2026-12-25', OWNER);
+gapState.claimLedger = [{ claimId: 'gap-10', receiptId: 'rcpt-gap-10', seq: 10 }];
+ok(applyLedgerCheckpoint(gapState, { checkpointId: 'ckpt-gap', ownerId: OWNER, throughSeq: 9 }, T_NOON_KST).reason === 'checkpoint-gap',
+  'checkpoint over unseen gap denied');
+ok(applyLedgerCheckpoint(gapState, { checkpointId: 'ckpt-gap', ownerId: OWNER, throughSeq: 10 }, T_NOON_KST).ok === true,
+  'checkpoint to present seq after gap allowed');
 
 // --- 전용 manifest 정합성 ---
 const HERE = dirname(fileURLToPath(import.meta.url));

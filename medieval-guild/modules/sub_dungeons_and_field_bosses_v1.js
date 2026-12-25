@@ -59,7 +59,7 @@ export const CONFIRMED_ROSTER = Object.freeze({
   dungeonIds: Object.freeze(['hidden_vein_cave', 'forgotten_underground_cemetery']),
   dungeonNamesKo: Object.freeze(['숨겨진 광맥 굴', '잊혀진 지하 묘지']),
   fieldBossIds: Object.freeze(['ash_fang', 'red_pickaxe_giant', 'swamp_black_knight', 'ash_commander']),
-  fieldBossNamesKo: Object.freeze(['잿빛 송곳니', '붉은 곡괭이 거인', '늪의 흑기사', '잿빛 사령관']),
+  fieldBossNamesKo: Object.freeze(['잿빛 송곳니', '늙은 곡괭이 거인', '늪의 흑기사', '잿빛 사령관']),
 });
 
 const ID_RE = /^[a-z][a-z0-9_]{2,63}$/;
@@ -116,7 +116,7 @@ export const FIELD_BOSSES = Object.freeze([
     ],
   },
   {
-    id: 'red_pickaxe_giant', nameKo: '붉은 곡괭이 거인', zone: 'swamp', level: 28,
+    id: 'red_pickaxe_giant', nameKo: '늙은 곡괭이 거인', zone: 'swamp', level: 28,
     hp: 96000, atk: 1420, def: 500, respawnMinutes: 180, enrageSeconds: 600,
     phasePcts: [70, 40, 15], dailyRewardCap: 1,
     rewardTiers: [
@@ -600,8 +600,18 @@ export function applyLedgerCheckpoint(state, checkpoint, nowMs, opts) {
   const watermark = norm.state.ledgerCheckpoint?.throughSeq ?? 0;
   if (c.throughSeq < watermark) return fail('checkpoint-regression', { state: null });
   const maxSeq = norm.state.claimLedger.reduce((m, e) => Math.max(m, e.seq), watermark);
-  if (norm.state.claimLedger.length > 0 && c.throughSeq > maxSeq) {
+  // Empty window: maxSeq === watermark, so any advance is beyond the
+  // ledger (DOT counterexample: empty ledger + throughSeq=999999 must
+  // not poison the watermark and reject the next legitimate seq).
+  if (c.throughSeq > maxSeq) {
     return fail('checkpoint-beyond-ledger', { state: null });
+  }
+  // No arbitrary gap advance: the watermark may only move to a seq
+  // actually present in the local window (or stay). Advancing over a
+  // gap would silently mark unseen seqs as host-archived.
+  if (c.throughSeq > watermark
+    && !norm.state.claimLedger.some((e) => e.seq === c.throughSeq)) {
+    return fail('checkpoint-gap', { state: null });
   }
   const next = norm.state;
   const before = next.claimLedger.length;

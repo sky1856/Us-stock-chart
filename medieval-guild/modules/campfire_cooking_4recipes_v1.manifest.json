@@ -27,11 +27,11 @@
   "files": [
     {
       "path": "medieval-guild/modules/campfire_cooking_4recipes_v1.js",
-      "sha256": "08dc3fd0e4672965099f42a6f1066221cb98b4eb4315ecd8b78afb357df3e548"
+      "sha256": "b5b74713915e71521c7ae36f7302278633508bc62c60c4cc115b40551ce2c3b7"
     },
     {
       "path": "medieval-guild/qa/test_campfire_cooking_4recipes_v1.mjs",
-      "sha256": "30937c454a44f9a76499c226f331896cd3379eb18f5171258de199a34a8f60ad"
+      "sha256": "053124bd1293c4d0c93ac75991e63d94a897e1c3df5e9a20af81da2be435ea69"
     }
   ],
   "limitations": [

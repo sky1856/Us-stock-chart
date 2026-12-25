@@ -21,7 +21,7 @@
     ],
     "fieldBossNamesKo": [
       "잿빛 송곳니",
-      "붉은 곡괭이 거인",
+      "늙은 곡괭이 거인",
       "늪의 흑기사",
       "잿빛 사령관"
     ]
@@ -60,11 +60,11 @@
   "files": [
     {
       "path": "medieval-guild/modules/sub_dungeons_and_field_bosses_v1.js",
-      "sha256": "e3bb2df65bf31ffbcf77e1f2e2c74ada45424018ef2ef2b3e8a722b0f02fde11"
+      "sha256": "f34b7564ed206c2dcbef9853d89210d5d5d17768d186cd98812ede3e3e9d11ac"
     },
     {
       "path": "medieval-guild/qa/test_sub_dungeons_and_field_bosses_v1.js",
-      "sha256": "24f4fe14db014912f3023a102b3b53d9b236f9b88726dc9dbca79ade37f9ac9c"
+      "sha256": "d1e3a93852f5ab7ff9abc31db46ea8ede7cc5f463c87a2e28cc2d6d16c49716b"
     }
   ],
   "limitations": [

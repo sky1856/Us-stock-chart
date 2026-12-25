@@ -504,8 +504,15 @@
     const watermark = state.ledgerCheckpoint?.throughSeq ?? 0;
     if (input.throughSeq < watermark) return fail(state, 'checkpoint-regression');
     const maxSeq = state.processedReceipts.reduce((m, e) => Math.max(m, e.seq), watermark);
-    if (state.processedReceipts.length > 0 && input.throughSeq > maxSeq) {
+    // Empty window: maxSeq === watermark, so any advance is beyond the
+    // ledger (empty + throughSeq=999999 must not poison the watermark).
+    if (input.throughSeq > maxSeq) {
       return fail(state, 'checkpoint-beyond-ledger');
+    }
+    // No arbitrary gap advance: only to a seq present in the window.
+    if (input.throughSeq > watermark
+      && !state.processedReceipts.some((e) => e.seq === input.throughSeq)) {
+      return fail(state, 'checkpoint-gap');
     }
     const kept = state.processedReceipts.filter((e) => e.seq > input.throughSeq);
     const ledgerCheckpoint = { throughSeq: input.throughSeq, checkpointId: input.checkpointId };
