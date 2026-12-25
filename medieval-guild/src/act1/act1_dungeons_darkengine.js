@@ -14,6 +14,9 @@
 //   PR #756 고향 마을 · PR #769 여관 실내 퀄리티 이상 · Math.random 금지(시드 mulberry32 고정).
 // · 귀환 포탈: archive/v93-legacy/src/town_portal_return.js 규격의 푸른 타운 포탈(color 'blue' · entryRadius 1.5 ·
 //   보스 격파 후 개방 → active 상태에서 걸어 들어가 마을 복귀 · to:'village'). archive 원본 무수정.
+// · HF SF3D GLB 실배치(2026-12-26): 보스 3종(잿빛 송곳니 · 녹슨 곡괭이 거인 · 묘지의 수호기사 · assets/models/dungeons/)
+//   + 고유 몹 2종(저주받은 광부 · 묘지 해골 · assets/models/dungeons/) + 늑대 굴 들개/늑대(어린 늑대 GLB 재사용) —
+//   동적 GLTFLoader(DUNGEON_GLB · normalizeDungeonGlb · loadDungeonGlbs → d.loadGlbs()) · 실패 시 절차 연출 폴백 · dispose 추적.
 // · 파일 격리: 신규 파일 3개만 — 이 모듈 · medieval-guild/dungeons-preview.html · medieval-guild/qa/test_dungeons_darkengine.mjs
 //   (act1.html · act1_hometown/east_field/inn_interior_darkengine.js 절대 무수정)
 //
@@ -28,6 +31,7 @@
 //     d.collision.isBlocked(x, z, r, y)      // 경계(비정형 외곽) · 원형 장애물 · 턱 단차 규칙
 //     d.spawnPoint · d.bossAnchor · d.portal (return portal) · d.portalZone · d.interactables · d.presets
 //     d.defeatBoss() / d.activatePortal() / d.returnToTown()   → 보스 격파 → 푸른 귀환 포탈 개방 → 마을 복귀
+//     await d.loadGlbs(); d.getGlbState()                    → HF SF3D GLB 보스·몹 로드(동적 GLTFLoader) · 상태 조회
 //     d.dispose()
 // ─────────────────────────────────────────────────────────────────────────────
 import * as THREE_NS from '../../vendor/three/three.module.min.js';
@@ -58,6 +62,30 @@ export const DUNGEON_META = Object.freeze({
     boss: Object.freeze({ id: 'boss_cryptguard', name: '묘지의 수호기사', title: '잠들지 않는 파수꾼', icon: '💀' }),
     clearReward: Object.freeze({ id: 'dawn_hearth_sword', name: '여명의 화덕 대검', tier: 'unique' })
   })
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   HF ZeroGPU(SF3D) 실사 3D .glb — 던전 보스 3종(잿빛 송곳니·녹슨 곡괭이 거인·묘지의 수호기사)
+   + 고유 몹 2종(저주받은 광부·묘지 해골) = 신규 5종(assets/models/dungeons/)
+   + 늑대 굴 들개/늑대는 동쪽 사냥터의 어린 늑대 GLB(assets/models/field/mob-young-wolf-sf3d.glb)를 재사용
+   · 동적 import('../../vendor/three/addons/loaders/GLTFLoader.js') — 정적 import 는 종전 한 줄 그대로
+   · 정면 보정(원본 −Z → +Z) · targetHeight 로 키 맞춤 · 발 밑(y 최소)을 0 에 앉혀 지면 밀착
+   · 로드 실패 시 절차 연출(보스 고리·붉은 눈·발광)을 그대로 둔 채 폴백
+   · 모든 지오/재질/텍스처는 registry(geos/mats/tex)에 등록해 dispose 시 함께 해제
+   ═══════════════════════════════════════════════════════════════════════════ */
+export const DUNGEON_GLB = Object.freeze({
+  ashen_fang: Object.freeze({ key: 'ashen_fang', dungeon: 'wolf_den', kind: 'boss', label: '잿빛 송곳니', url: 'assets/models/dungeons/boss-d1-ashen-fang-sf3d.glb', targetHeight: 2.5 }),
+  wolf_den_wolf: Object.freeze({ key: 'wolf_den_wolf', dungeon: 'wolf_den', kind: 'mob', label: '굴 들개', url: 'assets/models/field/mob-young-wolf-sf3d.glb', targetHeight: 1.25 }),
+  pickaxe_giant: Object.freeze({ key: 'pickaxe_giant', dungeon: 'ore_vein', kind: 'boss', label: '녹슨 곡괭이 거인', url: 'assets/models/dungeons/boss-d2-pickaxe-giant-sf3d.glb', targetHeight: 3.6 }),
+  cursed_miner: Object.freeze({ key: 'cursed_miner', dungeon: 'ore_vein', kind: 'mob', label: '저주받은 광부', url: 'assets/models/dungeons/mob-d2-cursed-miner-sf3d.glb', targetHeight: 1.86 }),
+  crypt_warden: Object.freeze({ key: 'crypt_warden', dungeon: 'forgotten_crypt', kind: 'boss', label: '묘지의 수호기사', url: 'assets/models/dungeons/boss-d3-crypt-warden-sf3d.glb', targetHeight: 3.05 }),
+  crypt_skeleton: Object.freeze({ key: 'crypt_skeleton', dungeon: 'forgotten_crypt', kind: 'mob', label: '묘지 해골', url: 'assets/models/dungeons/mob-d3-crypt-skeleton-sf3d.glb', targetHeight: 1.95 })
+});
+export const DUNGEON_GLB_KEYS = Object.freeze(Object.keys(DUNGEON_GLB));
+export const DUNGEON_GLB_BY_DUNGEON = Object.freeze({
+  wolf_den: Object.freeze(['ashen_fang', 'wolf_den_wolf']),
+  ore_vein: Object.freeze(['pickaxe_giant', 'cursed_miner']),
+  forgotten_crypt: Object.freeze(['crypt_warden', 'crypt_skeleton'])
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -1937,6 +1965,33 @@ export const SPAWNS = Object.freeze({
   })
 });
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   HF SF3D GLB 실배치 기준표 — 보스 홀 보스 1 + 입구/중간/보스 홀 고유 몹
+   (y 는 각 던전 높이 함수로 산출 · 충돌 원과 겹치지 않는 좌표만 사용)
+   ═══════════════════════════════════════════════════════════════════════════ */
+export const DUNGEON_GLB_SPOTS = Object.freeze({
+  wolf_den: Object.freeze([
+    Object.freeze({ id: 'boss', key: 'ashen_fang', kind: 'boss', x: SPAWNS.wolf_den.boss.x, z: SPAWNS.wolf_den.boss.z, y: SPAWNS.wolf_den.boss.y, yaw: 0, phase: 0 }),
+    Object.freeze({ id: 'wolf-entrance', key: 'wolf_den_wolf', kind: 'mob', x: 1.9, z: 11.2, y: heightWolfDen(1.9, 11.2), yaw: -0.92, phase: 0.6 }),
+    Object.freeze({ id: 'wolf-fork', key: 'wolf_den_wolf', kind: 'mob', x: 3.4, z: 2.6, y: heightWolfDen(3.4, 2.6), yaw: -1.78, phase: 1.9 }),
+    Object.freeze({ id: 'wolf-den', key: 'wolf_den_wolf', kind: 'mob', x: -2.6, z: -8.2, y: heightWolfDen(-2.6, -8.2), yaw: -0.29, phase: 3.1 })
+  ]),
+  ore_vein: Object.freeze([
+    Object.freeze({ id: 'boss', key: 'pickaxe_giant', kind: 'boss', x: SPAWNS.ore_vein.boss.x, z: SPAWNS.ore_vein.boss.z, y: SPAWNS.ore_vein.boss.y, yaw: 0, phase: 0 }),
+    Object.freeze({ id: 'miner-mid', key: 'cursed_miner', kind: 'mob', x: 10.6, z: -7.4, y: heightOreVein(10.6, -7.4), yaw: -1.3, phase: 0.8 }),
+    Object.freeze({ id: 'miner-ante', key: 'cursed_miner', kind: 'mob', x: 10.4, z: -17.6, y: heightOreVein(10.4, -17.6), yaw: -0.19, phase: 2.2 }),
+    Object.freeze({ id: 'miner-hall-a', key: 'cursed_miner', kind: 'mob', x: 12.4, z: -23.6, y: heightOreVein(12.4, -23.6), yaw: -0.28, phase: 3.5 }),
+    Object.freeze({ id: 'miner-hall-b', key: 'cursed_miner', kind: 'mob', x: 16.9, z: -26.6, y: heightOreVein(16.9, -26.6), yaw: -0.74, phase: 4.6 })
+  ]),
+  forgotten_crypt: Object.freeze([
+    Object.freeze({ id: 'boss', key: 'crypt_warden', kind: 'boss', x: SPAWNS.forgotten_crypt.boss.x, z: SPAWNS.forgotten_crypt.boss.z, y: SPAWNS.forgotten_crypt.boss.y, yaw: 0, phase: 0 }),
+    Object.freeze({ id: 'skeleton-ante-a', key: 'crypt_skeleton', kind: 'mob', x: 2.0, z: -23.6, y: heightCrypt(2.0, -23.6), yaw: 0.21, phase: 1.2 }),
+    Object.freeze({ id: 'skeleton-ante-b', key: 'crypt_skeleton', kind: 'mob', x: -1.9, z: -21.0, y: heightCrypt(-1.9, -21.0), yaw: 0.1, phase: 2.4 }),
+    Object.freeze({ id: 'skeleton-hall-a', key: 'crypt_skeleton', kind: 'mob', x: -3.4, z: -33.0, y: heightCrypt(-3.4, -33.0), yaw: 0.7, phase: 3.3 }),
+    Object.freeze({ id: 'skeleton-hall-b', key: 'crypt_skeleton', kind: 'mob', x: 3.6, z: -35.4, y: heightCrypt(3.6, -35.4), yaw: -0.5, phase: 4.4 })
+  ])
+});
+
 export const PORTAL = Object.freeze({
   wolf_den: Object.freeze({
     id: 'wolfDenPortal', dungeonId: 'wolf_den', label: '마을 복귀 포탈', prompt: '푸른 포탈로 마을로 복귀 — 보스 「잿빛 송곳니」 격파 후 개방',
@@ -3485,6 +3540,111 @@ export const INTERACTABLES = Object.freeze({
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
+   HF SF3D 실사 GLB 로더 — 던전 보스 3 + 고유 몹 2 + 늑대 굴 재사용 늑대
+   (동쪽 사냥터 FIELD_GLB / 동적 GLTFLoader 정규화 패턴 그대로)
+   ═══════════════════════════════════════════════════════════════════════════ */
+function trackGlbTex(ctx, t) {
+  if (!t || ctx._glbTexSet.has(t)) return;
+  ctx._glbTexSet.add(t);
+  ctx.registry.tex.push(t);
+}
+function normalizeDungeonGlb(ctx, srcScene, def) {
+  const obj = srcScene.clone(true);
+  obj.rotation.y = Math.PI;                      // SF3D 원본 정면(−Z) → 게임 +Z 정면
+  obj.traverse((n) => {
+    if (!n.isMesh) return;
+    const mats = Array.isArray(n.material) ? n.material : [n.material];
+    const cloned = mats.map((m) => {
+      const c = m.clone();
+      if (c.map) { c.map.anisotropy = 4; trackGlbTex(ctx, c.map); }
+      for (const tk of ['normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap']) {
+        if (c[tk]) trackGlbTex(ctx, c[tk]);
+      }
+      if (c.roughness != null) c.roughness = clamp(c.roughness + 0.06, 0, 1);
+      if (c.metalness != null) c.metalness = Math.min(c.metalness, 0.35);
+      if (c.color && c.map) c.color.setRGB(1.0, 0.99, 0.97);
+      c.needsUpdate = true;
+      ctx.registry.mats.push(c);
+      return c;
+    });
+    n.material = Array.isArray(n.material) ? cloned : cloned[0];
+    n.castShadow = true; n.receiveShadow = true;
+    if (n.geometry && !ctx._glbGeoSet.has(n.geometry)) { ctx._glbGeoSet.add(n.geometry); ctx.registry.geos.push(n.geometry); }
+  });
+  obj.updateMatrixWorld(true);
+  const bb = new THREE_NS.Box3().setFromObject(obj);
+  const size = new THREE_NS.Vector3(); bb.getSize(size);
+  const s = size.y > 1e-6 ? def.targetHeight / size.y : 1;
+  obj.scale.multiplyScalar(s);
+  obj.updateMatrixWorld(true);
+  bb.setFromObject(obj);
+  const c = new THREE_NS.Vector3(); bb.getCenter(c);
+  obj.position.x -= c.x; obj.position.z -= c.z; obj.position.y -= bb.min.y;
+  obj.name = 'glbMesh:' + def.key;
+  return obj;
+}
+
+async function loadDungeonGlbs(ctx) {
+  if (ctx.glbStarted) return ctx.glbStatus;
+  ctx.glbStarted = true;
+  if (ctx.opts.glbs === false) { ctx.glbDone = true; return ctx.glbStatus; }
+  const keys = DUNGEON_GLB_BY_DUNGEON[ctx.dungeonId] || DUNGEON_GLB_KEYS;
+  let loader = null;
+  try {
+    const mod = await import('../../vendor/three/addons/loaders/GLTFLoader.js');
+    loader = new mod.GLTFLoader();
+  } catch (e) { ctx.glbError = String((e && e.message) || e); }
+  const srcs = {};
+  if (loader) {
+    await Promise.all(keys.map((k) => new Promise((resolve) => {
+      try {
+        loader.load(DUNGEON_GLB[k].url, (gltf) => { srcs[k] = gltf; resolve(); }, undefined, () => {
+          ctx.glbError = (ctx.glbError ? ctx.glbError + '; ' : '') + 'load-fail:' + k; resolve();
+        });
+      } catch (e) { ctx.glbError = String((e && e.message) || e); resolve(); }
+    })));
+  }
+  ctx.glbStatus = {};
+  for (const k of keys) ctx.glbStatus[k] = srcs[k] ? 'glb' : 'fallback';
+  if (ctx.isDisposed && ctx.isDisposed()) { ctx.glbDone = true; return ctx.glbStatus; }
+  // 보스 홀 보스 1 + 입구/중간/보스 홀 고유 몹 — 실패하면 절차 연출(고리·발광) 그대로 폴백
+  const spots = DUNGEON_GLB_SPOTS[ctx.dungeonId] || [];
+  for (const sp of spots) {
+    const def = DUNGEON_GLB[sp.key];
+    if (!def || !srcs[sp.key]) continue;
+    try {
+      const holder = new THREE_NS.Group();
+      holder.name = (def.kind === 'boss' ? 'BossGlb:' : 'MobGlb:') + sp.id;
+      holder.position.set(sp.x, sp.y + 0.01, sp.z);
+      holder.rotation.y = sp.yaw || 0;
+      const mesh = normalizeDungeonGlb(ctx, srcs[sp.key].scene, def);
+      holder.add(mesh);
+      ctx.glbRoot.add(holder);
+      const actor = {
+        id: sp.id, key: sp.key, kind: def.kind, label: def.label, dungeon: ctx.dungeonId,
+        holder, mesh, baseY: mesh.position.y, phase: sp.phase || (ctx.glbActors.length * 1.37),
+        x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw || 0
+      };
+      ctx.glbActors.push(actor);
+      if (def.kind === 'boss') ctx.bossGlb = actor;
+      // 정적 메쉬라 호흡·기울임만 살짝 얹는다
+      ctx.updaters.push((dt, t) => {
+        mesh.position.y = actor.baseY + 0.014 * Math.sin(t * 1.45 + actor.phase);
+        mesh.rotation.x = 0.016 * Math.sin(t * 1.15 + actor.phase * 0.7);
+        mesh.rotation.z = 0.012 * Math.sin(t * 0.85 + actor.phase * 1.3);
+      });
+      ctx.glbStatus[sp.key] = 'glb';
+    } catch (e) {
+      ctx.glbError = String((e && e.message) || e);
+      ctx.glbStatus[sp.key] = 'fallback';
+    }
+  }
+  ctx.glbDone = true;
+  ctx.glbLoaded = Object.values(ctx.glbStatus).filter((v) => v === 'glb').length;
+  return ctx.glbStatus;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
    createDungeonScene(dungeonId, opts) — 메인 API
      opts: { seed, quality:'high'|'low', shadows, reducedMotion, onBossDefeat?, onPortal?, onReturn? }
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -3514,18 +3674,22 @@ export function createDungeonScene(a, b, c) {
   const gProps = new THREE.Group(); gProps.name = 'Props';
   const gFx = new THREE.Group(); gFx.name = 'Fx';
   const gOcc = new THREE.Group(); gOcc.name = 'Occluders';
-  for (const g of [...gw, gFloor, gRoof, gProps, gFx, gOcc]) group.add(g);
+  const gGlb = new THREE.Group(); gGlb.name = 'GlbActors';
+  for (const g of [...gw, gFloor, gRoof, gProps, gFx, gOcc, gGlb]) group.add(g);
 
   const ctx = {
-    THREE, opts, quality, reducedMotion, seed,
+    THREE, opts, quality, reducedMotion, seed, dungeonId,
     rng: mulberry32((seed ^ hashSeed('dungeon:' + dungeonId)) >>> 0),
     registry, T, M, group,
-    groups: { w: gw, floor: gFloor, roof: gRoof, props: gProps, fx: gFx, occluders: gOcc },
+    groups: { w: gw, floor: gFloor, roof: gRoof, props: gProps, fx: gFx, occluders: gOcc, glb: gGlb },
     surfs: [createSurf(), createSurf(), createSurf(), createSurf()],
     batches: { props: createBatch(M), w: gw.map(() => createBatch(M)) },
     flameMats: [], beams: [], flickers: [], updaters: [], bossMarkers: [],
     occluders: [], gates: [], doors: [], levers: [],
     portal: null,
+    glbRoot: gGlb, glbActors: [], bossGlb: null,
+    glbStatus: {}, glbDone: false, glbStarted: false, glbError: null, glbLoaded: 0,
+    _glbTexSet: new Set(), _glbGeoSet: new Set(),
     extraMat(key, p) {
       const m = new THREE_NS.MeshStandardMaterial(p);
       m.name = key;
@@ -3556,6 +3720,18 @@ export function createDungeonScene(a, b, c) {
 
   /* ── 상태 ── */
   const st = { time: 0, frames: 0, disposed: false, bossDefeated: false, portalActive: false, returnCount: 0, lastReturn: null, occluded: [], occludedCount: 0, leversPulled: [], openedChests: [] };
+  ctx.isDisposed = () => st.disposed;
+
+  function getGlbState() {
+    return {
+      dungeonId,
+      status: Object.assign({}, ctx.glbStatus), done: !!ctx.glbDone, started: !!ctx.glbStarted,
+      error: ctx.glbError || null, loaded: ctx.glbLoaded || 0,
+      boss: ctx.bossGlb ? { id: ctx.bossGlb.id, key: ctx.bossGlb.key, label: ctx.bossGlb.label, x: ctx.bossGlb.x, y: ctx.bossGlb.y, z: ctx.bossGlb.z } : null,
+      mobs: ctx.glbActors.filter((a) => a.kind === 'mob').map((a) => ({ id: a.id, key: a.key, label: a.label, x: a.x, y: a.y, z: a.z })),
+      actors: ctx.glbActors.map((a) => ({ id: a.id, key: a.key, kind: a.kind, label: a.label }))
+    };
+  }
 
   function update(dtRaw, tRaw) {
     if (st.disposed) return;
@@ -3835,6 +4011,7 @@ export function createDungeonScene(a, b, c) {
       triangles: Math.round(triangles),
       materials: registry.mats.length,
       textures: registry.tex.length,
+      glbLoaded: ctx.glbLoaded || 0, glbActors: ctx.glbActors.length, glbDone: !!ctx.glbDone,
       drawCallsApprox: meshes + sprites + points
     };
   }
@@ -3849,6 +4026,7 @@ export function createDungeonScene(a, b, c) {
     for (const t of registry.tex) { try { t.dispose(); } catch (e) {} }
     ctx.flameMats.length = 0; ctx.beams.length = 0; ctx.flickers.length = 0; ctx.updaters.length = 0; ctx.bossMarkers.length = 0;
     ctx.portal = null;
+    ctx.glbActors.length = 0; ctx.bossGlb = null; ctx._glbTexSet.clear(); ctx._glbGeoSet.clear();
   }
 
   // 초기 상태 반영
@@ -3878,6 +4056,9 @@ export function createDungeonScene(a, b, c) {
     bounds: COLLISION[dungeonId].bounds,
     getHeight: (x, z) => getHeight(x, z, dungeonId),
     getStats,
+    getGlbState,
+    loadGlbs: () => loadDungeonGlbs(ctx),
+    glbRoot: gGlb,
     update,
     cullForCamera,
     updateOcclusionFade,

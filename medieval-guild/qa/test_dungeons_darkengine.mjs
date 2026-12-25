@@ -15,14 +15,15 @@
 //  F. update(dt,t): 셰이더 uTime 진행 · dt 클램프 · 시드 결정성 · 지오메트리 유한(NaN 없음)
 //  G. cullForCamera: 밖(남동) → 남·동 사분면 숨김 / 안 → 4면 전부 표시
 //  H. dispose 수명주기 + 소스 위생(Math.random·EffectComposer·Bloom·HalfFloat·외부 URL 0) + 미리보기 HTML 계약
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import * as THREE from '../vendor/three/three.module.min.js';
 import {
   createDungeonScene, DUNGEON_IDS, DUNGEON_META, CAMERA_PRESETS, PRESET_IDS, SPAWNS, PORTAL, COLLISION, INTERACTABLES, LEVERS, CHESTS,
   getHeight as getHeightExport, heightWolfDen, heightOreVein, heightCrypt, WOLF_SHAPES, WOLF_OBSTACLES, CRYPT, ORE,
-  WOLF, MODULE_ID, MODULE_VERSION, DEFAULT_SEED, clamp, mulberry32
+  WOLF, MODULE_ID, MODULE_VERSION, DEFAULT_SEED, clamp, mulberry32,
+  DUNGEON_GLB, DUNGEON_GLB_KEYS, DUNGEON_GLB_BY_DUNGEON, DUNGEON_GLB_SPOTS
 } from '../src/act1/act1_dungeons_darkengine.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -411,6 +412,63 @@ check('preview v2 드래그 360° 회전(세타 클램프 제거·최단각 보�
 check('preview v2 두 손가락 핀치 줌·휠 확대', /pointers\.size === 2/.test(preview) && /pinchD \/ d/.test(preview) && /addEventListener\('wheel'/.test(preview));
 check('preview v2 updateOcclusionFade 호출·QA 훅', /updateOcclusionFade\(/.test(preview) && /__DUNorbit/.test(preview) && /__DUNsetOrbit/.test(preview) && /__DUNocclusion/.test(preview) && /__DUNoccludeCheck/.test(preview));
 check('preview v2 maxDist ≥ 90(확장 던전 전체뷰)', /maxDist:\s*9[0-9]/.test(preview));
+
+/* ── J. HF SF3D 실사 GLB 6종 — 보스 3(잿빛 송곳니·녹슨 곡괭이 거인·묘지의 수호기사) + 고유 몹 2(저주받은 광부·묘지 해골) + 재사용 늑대 ── */
+{
+  const K = ['ashen_fang', 'wolf_den_wolf', 'pickaxe_giant', 'cursed_miner', 'crypt_warden', 'crypt_skeleton'];
+  check('DUNGEON_GLB 기준표 — 6종 동결 · boss 3 + mob 3(신규 2 + 늑대 재사용 1) · targetHeight 양수', Object.isFrozen(DUNGEON_GLB) && DUNGEON_GLB_KEYS.join(',') === K.join(',') && K.every((k) => {
+    const d = DUNGEON_GLB[k];
+    return d && d.key === k && d.dungeon && typeof d.url === 'string' && d.url.endsWith('.glb') && d.targetHeight > 0.8 && d.targetHeight < 4.5 && typeof d.label === 'string';
+  }) && DUNGEON_GLB.ashen_fang.kind === 'boss' && DUNGEON_GLB.pickaxe_giant.kind === 'boss' && DUNGEON_GLB.crypt_warden.kind === 'boss' && [DUNGEON_GLB.wolf_den_wolf, DUNGEON_GLB.cursed_miner, DUNGEON_GLB.crypt_skeleton].every((d) => d.kind === 'mob'));
+  check('DUNGEON_GLB 보스 이름·던전 매핑 — 늑대 굴 잿빛 송곳니 · 광맥 굴 녹슨 곡괭이 거인 · 지하 묘지 묘지의 수호기사', DUNGEON_GLB.ashen_fang.dungeon === 'wolf_den' && DUNGEON_GLB.ashen_fang.label === '잿빛 송곳니' && DUNGEON_GLB.pickaxe_giant.dungeon === 'ore_vein' && DUNGEON_GLB.pickaxe_giant.label === '녹슨 곡괭이 거인' && DUNGEON_GLB.crypt_warden.dungeon === 'forgotten_crypt' && DUNGEON_GLB.crypt_warden.label === '묘지의 수호기사');
+  check('DUNGEON_GLB_BY_DUNGEON — 던전별 보스 1 + 몹 1 (2키)', DUNGEON_IDS.every((id) => DUNGEON_GLB_BY_DUNGEON[id].length === 2 && DUNGEON_GLB_BY_DUNGEON[id].some((k) => DUNGEON_GLB[k].kind === 'boss') && DUNGEON_GLB_BY_DUNGEON[id].some((k) => DUNGEON_GLB[k].kind === 'mob') && DUNGEON_GLB_BY_DUNGEON[id].every((k) => DUNGEON_GLB[k].dungeon === id)) && DUNGEON_GLB_BY_DUNGEON.wolf_den.includes('wolf_den_wolf') && DUNGEON_GLB_BY_DUNGEON.ore_vein.includes('cursed_miner') && DUNGEON_GLB_BY_DUNGEON.forgotten_crypt.includes('crypt_skeleton'));
+  check('늑대 굴 — 동쪽 사냥터 어린 늑대 GLB 재사용(assets/models/field/mob-young-wolf-sf3d.glb)', DUNGEON_GLB.wolf_den_wolf.url === 'assets/models/field/mob-young-wolf-sf3d.glb' && existsSync(resolve(ROOT, DUNGEON_GLB.wolf_den_wolf.url)));
+  const NEW5 = ['ashen_fang', 'pickaxe_giant', 'cursed_miner', 'crypt_warden', 'crypt_skeleton'];
+  check('GLB 5파일 실존 — assets/models/dungeons/ · 800KB+ · glTF 매직 · downloads 원본과 크기 동일', NEW5.every((k) => {
+    const rel = DUNGEON_GLB[k].url;
+    const p = resolve(ROOT, rel);
+    if (!rel.startsWith('assets/models/dungeons/') || !existsSync(p)) return false;
+    const buf = readFileSync(p);
+    const dl = resolve('/workspace/downloads', rel.split('/').pop());
+    const same = existsSync(dl) ? statSync(dl).size === buf.length : true;
+    return buf.length > 800 * 1024 && buf.toString('ascii', 0, 4) === 'glTF' && same;
+  }));
+  check('실배치 기준표 — 던전별 보스 홀 보스 1(SPAWNS.boss 좌표) + 늑대 3(입구·갈림길·굴) / 광부 4 / 해골 4 · 전부 충돌 없음 · y=getHeight', DUNGEON_IDS.every((id) => {
+    const sp = DUNGEON_GLB_SPOTS[id], C = COLLISION[id];
+    if (!Array.isArray(sp) || sp.length < 4) return false;
+    const boss = sp.filter((s) => s.kind === 'boss');
+    if (boss.length !== 1 || boss[0].x !== SPAWNS[id].boss.x || boss[0].z !== SPAWNS[id].boss.z || DUNGEON_GLB[boss[0].key].kind !== 'boss' || DUNGEON_GLB[boss[0].key].dungeon !== id) return false;
+    const ids = new Set();
+    return sp.every((s) => {
+      if (ids.has(s.id)) return false; ids.add(s.id);
+      const near = Math.abs(s.y - getHeightExport(s.x, s.z, id)) < 1e-9;
+      const free = C.isBlocked(s.x, s.z, 0.3, s.y) === null;
+      return near && free && Number.isFinite(s.yaw) && DUNGEON_GLB[s.key] && DUNGEON_GLB[s.key].dungeon === id;
+    });
+  }) && DUNGEON_GLB_SPOTS.wolf_den.filter((s) => s.kind === 'mob').length === 3 && DUNGEON_GLB_SPOTS.ore_vein.filter((s) => s.kind === 'mob').length === 4 && DUNGEON_GLB_SPOTS.forgotten_crypt.filter((s) => s.kind === 'mob').length === 4);
+  check('동적 GLTFLoader 배선 — loadDungeonGlbs · vendor addons 경로 · −Z→+Z 정면 보정 · targetHeight 정규화', src.includes('async function loadDungeonGlbs(ctx)') && src.includes("await import('../../vendor/three/addons/loaders/GLTFLoader.js')") && src.includes('function normalizeDungeonGlb(ctx, srcScene, def)') && src.includes('obj.rotation.y = Math.PI;') && src.includes('def.targetHeight / size.y') && src.includes('bb.min.y'));
+  check('모든 지오/재질/텍스처 dispose 추적 — registry.tex/mats/geos 등록 · _glbTexSet/_glbGeoSet 중복 방지', src.includes('function trackGlbTex(ctx, t)') && src.includes('ctx.registry.tex.push(t)') && src.includes('ctx.registry.mats.push(c)') && src.includes('ctx.registry.geos.push(n.geometry)') && src.includes('ctx._glbTexSet') && src.includes('ctx._glbGeoSet'));
+  check('로드 실패 안전 폴백 — load-fail 기록 · fallback 상태 유지 · 절차 연출(보스 고리) 유지 · dispose 후 늦은 부착 차단', src.includes("'load-fail:' + k") && src.includes("ctx.glbStatus[k] = srcs[k] ? 'glb' : 'fallback'") && src.includes("ctx.glbStatus[sp.key] = 'fallback'") && src.includes('if (ctx.isDisposed && ctx.isDisposed())') && src.includes("holder.name = (def.kind === 'boss' ? 'BossGlb:' : 'MobGlb:') + sp.id"));
+  check('정적 import 1줄 유지 — GLTFLoader 는 동적 import 만', (src.match(/^import /gm) || []).length === 1 && /await import\(/.test(src));
+  for (const id of DUNGEON_IDS) {
+    const d = createDungeonScene(THREE, id, { seed: DEFAULT_SEED });
+    const gs = d.getGlbState();
+    const stt = d.getStats();
+    const glbRoot = d.group.getObjectByName('GlbActors');
+    check(id + ' GLB 미로드 기본 상태 — getGlbState(){done:false, boss:null, mobs:[]} · GlbActors 그룹 · getStats.glbLoaded 0 · loadGlbs/getGlbState API', typeof d.loadGlbs === 'function' && typeof d.getGlbState === 'function' && gs.done === false && gs.boss === null && Array.isArray(gs.mobs) && gs.mobs.length === 0 && gs.loaded === 0 && !!glbRoot && glbRoot.isGroup && glbRoot.parent === d.group && stt.glbLoaded === 0 && stt.glbDone === false && stt.glbActors === 0);
+    d.dispose();
+    const gs2 = d.getGlbState();
+    check(id + ' dispose 후 GLB 상태 초기화(boss null·actors 0)', gs2.boss === null && gs2.actors.length === 0 && gs2.mobs.length === 0);
+  }
+  {
+    const dOff = createDungeonScene(THREE, 'wolf_den', { seed: DEFAULT_SEED, glbs: false });
+    const status = await dOff.loadGlbs();
+    const gs = dOff.getGlbState();
+    check('opts.glbs === false — 로더 건너뛰고 즉시 완료 · 빈 상태 · 보스 고리(BossMarkerRing) 폴백 유지', gs.done === true && status && Object.keys(status).length === 0 && gs.boss === null && !!dOff.group.getObjectByName('BossMarkerRing'));
+    dOff.dispose();
+  }
+  check('미리보기 HTML — loadGlbs 호출 · __DUNglb/__DUNwaitGlb 프로브 · __DUNinfo glb 포함', preview.includes('st.inst.loadGlbs()') && preview.includes('window.__DUNglb = (id) =>') && preview.includes('window.__DUNwaitGlb = (id) =>') && preview.includes('glb: inst ? inst.getGlbState() : null') && preview.includes('glb: {}'));
+}
 
 console.log(`\n=== dungeons darkengine QA: ${pass} PASS / ${fail} FAIL ===`);
 if (fail > 0) { console.log(failures.join('\n')); process.exit(1); }
