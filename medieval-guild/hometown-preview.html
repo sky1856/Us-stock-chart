@@ -57,7 +57,9 @@
     justify-self: center; display: flex; gap: 4px; padding: 4px;
     background: var(--panel); border: 1px solid var(--panel-line); border-radius: 999px;
     backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    max-width: calc(100vw - 300px); overflow-x: auto; scrollbar-width: none;
   }
+  #presetTabs::-webkit-scrollbar { display: none; }
   #presetTabs button {
     appearance: none; border: 0; cursor: pointer;
     background: transparent; color: var(--ink);
@@ -104,6 +106,20 @@
   }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+  /* 중세 조각 나무 간판 1줄 라벨 — 평소엔 opacity 0(떠 있는 아이콘 0개), 간판 5m 근접 시 페이드인 */
+  #signLabel {
+    position: fixed; left: 50%; bottom: calc(52px + var(--sab)); transform: translate(-50%, 6px);
+    background: linear-gradient(180deg, rgba(26, 16, 8, 0.9), rgba(14, 9, 5, 0.88));
+    border: 1px solid rgba(226, 180, 96, 0.55); border-radius: 10px;
+    padding: 9px 18px; font-family: "Noto Serif KR", "Nanum Myeongjo", Georgia, serif;
+    font-size: 15px; font-weight: 700; letter-spacing: 0.01em; color: #ffe3a8;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+    white-space: nowrap; max-width: calc(100vw - 28px); overflow: hidden; text-overflow: ellipsis;
+    opacity: 0; transition: opacity 240ms ease, transform 240ms ease; pointer-events: none; z-index: 12;
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45);
+  }
+  #signLabel.show { opacity: 1; transform: translate(-50%, 0); }
+
   #boot {
     position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px;
     background: radial-gradient(90% 90% at 50% 45%, #2a1a0e, #120b06);
@@ -126,13 +142,15 @@
     #hint .desk-only { display: none; }
     #hint .touch-only { display: inline; }
     #toast { top: calc(50px + var(--sat)); }
+    #signLabel { bottom: calc(34px + var(--sab)); font-size: 12.5px; padding: 6px 12px; }
+    #presetTabs { max-width: calc(100vw - 210px); }
   }
   @media (pointer: coarse) {
     #hint .desk-only { display: none; }
     #hint .touch-only { display: inline; }
   }
   @media (prefers-reduced-motion: reduce) {
-    #toast, #boot, #presetTabs button { transition: none; }
+    #toast, #boot, #presetTabs button, #signLabel { transition: none; }
   }
 </style>
 <script type="importmap">
@@ -161,6 +179,10 @@
     <button type="button" data-preset="cabin">🏡 아버지 오두막</button>
     <button type="button" data-preset="square">🔥 마을 광장</button>
     <button type="button" data-preset="forge">🔨 대장간</button>
+    <button type="button" data-preset="wheatWindmill">🌾 서쪽 밀밭·풍차</button>
+    <button type="button" data-preset="brookWaterwheel">💧 시냇물·물레방아</button>
+    <button type="button" data-preset="northPines">🌲 북쪽 소나무 숲</button>
+    <button type="button" data-preset="innSign">🪧 여관 조각 간판</button>
   </nav>
   <div id="zoomBox" aria-label="확대·축소">
     <button type="button" class="zoomBtn" id="zoomIn" aria-label="확대">＋</button>
@@ -169,18 +191,20 @@
 </header>
 
 <div id="hint">
-  <span class="desk-only"><b>드래그</b> 회전 · <b>휠</b> 확대 · <b>1~4</b> 시점 전환 · 버튼으로 구경하기</span>
-  <span class="touch-only"><b>한 손가락</b>으로 끌어 회전 · <b>두 손가락</b>으로 확대 · 위 버튼으로 시점 전환</span>
+  <span class="desk-only"><b>드래그</b> 회전 · <b>휠</b> 확대 · <b>1~4</b> 시점 · <b>바닥 클릭</b> 간판 근처로 이동</span>
+  <span class="touch-only"><b>한 손가락</b> 회전 · <b>두 손가락</b> 확대 · <b>바닥 탭</b> 간판 근처로 이동</span>
 </div>
 
+<div id="signLabel" role="status" aria-live="polite"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="boot">3D 고향 마을을 불러오는 중…<small>절차 PBR 재질 · 실사 숲 · 실존 GLB 소품</small></div>
+<div id="boot">3D 고향 마을을 불러오는 중…<small>황금 밀밭·풍차 · 시냇물·물레방아 · 북쪽 소나무 숲 · 중세 조각 나무 간판</small></div>
 
 <script type="module">
-import { createHometown3D, CAMERA_PRESETS, PRESET_IDS } from './src/act1/act1_hometown_darkengine.js';
+import * as THREE from 'three';
+import { createHometown3D, CAMERA_PRESETS, PRESET_IDS, ALL_VIEW_PRESETS, VIEW_PRESET_IDS, WOODEN_SIGNS, SIGN_LABEL_RADIUS } from './src/act1/act1_hometown_darkengine.js';
 
 const params = new URLSearchParams(location.search);
-const startPreset = PRESET_IDS.includes(params.get('preset')) ? params.get('preset') : 'overview';
+const startPreset = VIEW_PRESET_IDS.includes(params.get('preset')) ? params.get('preset') : 'overview';
 const quality = params.get('quality') === 'low' ? 'low' : 'high';
 const useGlb = params.get('glb') !== '0';
 const useTrees = params.get('trees') !== '0';
@@ -190,6 +214,7 @@ const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-m
 const stage = document.getElementById('stage');
 const boot = document.getElementById('boot');
 const toastEl = document.getElementById('toast');
+const signLabelEl = document.getElementById('signLabel');
 const placeIcon = document.getElementById('placeIcon');
 const placeName = document.getElementById('placeName');
 const placeTag = document.getElementById('placeTag');
@@ -199,11 +224,15 @@ const TAGLINES = {
   overview: '황혼빛이 내려앉은 작은 고향 마을과 아버지의 오두막',
   cabin: '숲가 외진 오두막 — 불 켜진 격자창과 돌굴뚝 연기',
   square: '따뜻한 휴식 공간 — 모닥불 · 강돌 우물 · 노점',
-  forge: '대장간 「브란의 화덕」 — 모루와 이글거리는 화덕'
+  forge: '대장간 「브란의 화덕」 — 모루와 이글거리는 화덕',
+  wheatWindmill: '바람에 물결치는 황금 밀밭과 4날개 천 돛 풍차 · 허수아비 · 건초 더미',
+  brookWaterwheel: '맑은 시냇물 · 아치형 나무 다리 · 천천히 도는 물레방아 방앗간',
+  northPines: '민둥산을 덮은 북쪽 구릉 소나무 60그루 이상 — 덤불과 이끼 낀 바위',
+  innSign: '단철 브래킷에 사슬로 매단 조각 나무 간판 — 5m 근접 시 이름이 페이드인'
 };
 
 /* QA 프로브 */
-const probe = { ready: false, preset: startPreset, errors: [], frames: 0, glb: null, trees: null, stats: null };
+const probe = { ready: false, preset: startPreset, errors: [], frames: 0, glb: null, trees: null, stats: null, signLabel: null };
 window.__H3D = probe;
 window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
 window.addEventListener('unhandledrejection', (e) => probe.errors.push('unhandledrejection: ' + String(e.reason)));
@@ -219,7 +248,7 @@ function toast(msg) {
 }
 
 function syncHud(id) {
-  const def = CAMERA_PRESETS[id];
+  const def = ALL_VIEW_PRESETS[id];
   if (!def) return;
   placeIcon.textContent = def.icon;
   placeName.textContent = def.label;
@@ -238,18 +267,41 @@ const controller = createHometown3D({
   manualLoop: manual
 });
 window.__HOMETOWN3D__ = controller;
+
+/* 중세 조각 나무 간판 5m 근접 1줄 라벨(Noto Serif KR) — 평소엔 떠 있는 아이콘 0개, 근접 시 페이드인 */
+function updateSignLabel() {
+  const s = controller.getSignLabel();
+  probe.signLabel = s;
+  if (s && s.visible) {
+    if (signLabelEl.textContent !== s.text) signLabelEl.textContent = s.text;
+    signLabelEl.style.opacity = String(s.alpha);
+    signLabelEl.classList.add('show');
+  } else {
+    signLabelEl.style.opacity = '0';
+    signLabelEl.classList.remove('show');
+  }
+  return s;
+}
+window.__H3Dlabel = () => ({ text: signLabelEl.textContent, opacity: signLabelEl.style.opacity, visible: signLabelEl.classList.contains('show'), sample: probe.signLabel });
+window.__H3DprobeAt = (x, z) => { const r = controller.setSignProbe(x, z); updateSignLabel(); return r; };
+window.__H3DclearProbe = () => { controller.clearSignProbe(); updateSignLabel(); return true; };
+window.__H3Dsigns = WOODEN_SIGNS;
+window.__H3DsignRadius = SIGN_LABEL_RADIUS;
+
 /* 수동 렌더(QA 캡처): ?manual=1 일 때 한 번씩 update() 로 프레임을 그린다 */
 window.__H3Dstep = (n) => {
   const k = Math.max(1, n | 0);
   for (let i = 0; i < k; i++) { controller.update(0.05); probe.frames += 1; }
+  updateSignLabel();
 };
 syncHud(startPreset);
 
 function choose(id, instant) {
-  if (!PRESET_IDS.includes(id)) return;
+  if (!VIEW_PRESET_IDS.includes(id)) return;
   controller.setPreset(id, { instant: !!instant });
   syncHud(id);
-  if (!instant) toast(CAMERA_PRESETS[id].icon + ' ' + CAMERA_PRESETS[id].label);
+  if (!instant) toast(ALL_VIEW_PRESETS[id].icon + ' ' + ALL_VIEW_PRESETS[id].label);
+  updateSignLabel();
 }
 
 for (const b of presetTabs.querySelectorAll('button')) b.addEventListener('click', () => choose(b.dataset.preset));
@@ -258,17 +310,33 @@ window.__H3Dchoose = choose;
 document.getElementById('zoomIn').addEventListener('click', () => controller.zoom(0.86));
 document.getElementById('zoomOut').addEventListener('click', () => controller.zoom(1.16));
 
-/* 포인터 궤도 회전 + 핀치 확대 (터치·마우스 공용) */
+/* 포인터 궤도 회전 + 핀치 확대 + 바닥 클릭(간판 근접 프로브 이동) */
 const canvas = () => stage.querySelector('canvas');
 const pointers = new Map();
 let lastPinch = 0;
+let downAt = null;      // { id, x, y } — 클릭(이동 < 7px) 판정용
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+function pickGround(clientX, clientY) {
+  const c = canvas(); if (!c) return null;
+  const rect = c.getBoundingClientRect();
+  ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(ndc, controller.getCamera());
+  const terrain = controller.context && controller.context.terrain;
+  if (!terrain) return null;
+  const hit = raycaster.intersectObject(terrain, false)[0];
+  return hit ? hit.point : null;
+}
 function onDown(ev) {
   const c = canvas(); if (!c) return;
   pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  if (pointers.size === 1) downAt = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
   try { c.setPointerCapture(ev.pointerId); } catch (e) {}
   if (pointers.size === 2) {
     const arr = [...pointers.values()];
     lastPinch = Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y);
+    downAt = null;
   }
 }
 function onMove(ev) {
@@ -286,8 +354,16 @@ function onMove(ev) {
   }
 }
 function onUp(ev) {
+  const d0 = downAt;
   pointers.delete(ev.pointerId);
   if (pointers.size < 2) lastPinch = 0;
+  if (d0 && d0.id === ev.pointerId && pointers.size === 0) {
+    downAt = null;
+    if (Math.hypot(ev.clientX - d0.x, ev.clientY - d0.y) < 7) {
+      const hit = pickGround(ev.clientX, ev.clientY);
+      if (hit) { controller.setSignProbe(hit.x, hit.z); updateSignLabel(); }
+    }
+  }
 }
 stage.addEventListener('pointerdown', onDown);
 window.addEventListener('pointermove', onMove);
@@ -302,6 +378,10 @@ window.addEventListener('keydown', (ev) => {
   else if (ev.key === '2') choose('cabin');
   else if (ev.key === '3') choose('square');
   else if (ev.key === '4') choose('forge');
+  else if (ev.key === '5') choose('wheatWindmill');
+  else if (ev.key === '6') choose('brookWaterwheel');
+  else if (ev.key === '7') choose('northPines');
+  else if (ev.key === '8') choose('innSign');
   else if (ev.key === 'ArrowLeft') controller.orbit(-26, 0);
   else if (ev.key === 'ArrowRight') controller.orbit(26, 0);
   else if (ev.key === 'ArrowUp') controller.orbit(0, -18);
@@ -309,7 +389,7 @@ window.addEventListener('keydown', (ev) => {
 });
 
 /* 프레임 계수(QA) */
-function countFrames() { if (!manual) probe.frames += 1; requestAnimationFrame(countFrames); }
+function countFrames() { if (!manual) { probe.frames += 1; updateSignLabel(); } requestAnimationFrame(countFrames); }
 requestAnimationFrame(countFrames);
 
 /* 부팅 */

@@ -12,14 +12,21 @@
 //  F. 시드 결정성 — 두 번 만들어도 메시 수·자원 수 동일
 //  G. 미리보기 HTML 계약 — 프리셋 버튼 4종 · 포인터 궤도/핀치 확대 · 휠 · 키보드 1~4 · QA 프로브 · safe-area · reduced-motion · manual 모드
 //  H. 소스 위생 — Math.random 0 · 재사용 자산(아덴 키트·GLB 6종) · 금지 파일(index.html/act1.html 등) 미수정 안내
+//  I~Q. 2026-12-26 확장 — 안전지대(목책 타원+문 4곳) · 스폰/지붕 발자국 검증 · 서쪽 밀밭·풍차 · 남쪽 시냇물·다리·물레방아 ·
+//       북쪽 소나무 60+ · 조각 나무 간판 4종 + 5m 근접 라벨 · 생활 소품(빨랫줄·게시판·벤치·통·장작) · 절차 하프팀버 유지 · 엔진 안전
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import * as THREE from '../vendor/three/three.module.min.js';
 import * as H3D from '../src/act1/act1_hometown_darkengine.js';
 
 const {
   createHometown3D, getHeight, getTerrainHeight, isBlocked, COLLISION, SPAWNS, CAMERA_PRESETS, PRESET_IDS, LAYOUT,
-  ASSET_PATHS, TERRAIN, MODULE_ID, MODULE_VERSION, DEFAULT_SEED, TAU
+  ASSET_PATHS, TERRAIN, MODULE_ID, MODULE_VERSION, DEFAULT_SEED, TAU,
+  // 2026-12-26 확장 — 안전지대 · 농장/시냇물/생활 소품/조각 간판 기준표 · 확장 시점
+  PALISADE, VILLAGE_SAFE_ZONE, SAFE_ZONE_GATE_DEPTH, isInVillageSafeZone, BUILDING_FOOTPRINTS, isValidMonsterSpawn,
+  FARM, BROOK, VILLAGE_LIFE, WOODEN_SIGNS, sampleSignLabel, SIGN_LABEL_RADIUS, SIGN_LABEL_FONT,
+  VIEW_PRESETS, ALL_VIEW_PRESETS, VIEW_PRESET_IDS
 } = H3D;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -95,7 +102,7 @@ section('C. 배치 닻');
 section('D. 충돌 기준표 · 스폰 좌표');
 {
   check('COLLISION.bounds 동결 · 범위', Object.isFrozen(COLLISION) && Object.isFrozen(COLLISION.bounds) && COLLISION.bounds.minX < -30 && COLLISION.bounds.maxX > 30 && COLLISION.bounds.minZ < -25 && COLLISION.bounds.maxZ > 24);
-  check('원형 충돌체 17개(건물 7·우물·모닥불·표지판·수레·가로등 6) · 전부 동결', COLLISION.circles.length === 17 && COLLISION.circles.every((c) => Object.isFrozen(c) && c.id && Number.isFinite(c.x) && Number.isFinite(c.z) && c.r > 0));
+  check('원형 충돌체 35개(기존 17 + 2026-12-26 확장 18: 풍차·건초4·허수아비·손수레·물레방아·물바퀴·게시판·벤치2·빨랫줄 기둥6) · 전부 동결', COLLISION.circles.length === 35 && COLLISION.circles.slice(0, 17).every((c) => ['cabin', 'tavern', 'blacksmith', 'store', 'storeStall', 'cottageNorth', 'cottageSouth', 'well', 'campfire', 'signpost', 'cart', 'lamp0', 'lamp1', 'lamp2', 'lamp3', 'lamp4', 'lamp5'].includes(c.id)) && COLLISION.circles.every((c) => Object.isFrozen(c) && c.id && Number.isFinite(c.x) && Number.isFinite(c.z) && c.r > 0));
   check('isBlocked — 광장 가운데는 열림 · 모닥불/우물/건물/경계는 막힘', isBlocked(0, 4.2) === null && isBlocked(1.45, 0.75, 0.2) === 'campfire' && isBlocked(-5.5, 0.8, 0.2) === 'well' && isBlocked(-24, 16) === 'cabin' && isBlocked(100, 0) === 'bounds' && isBlocked(0, 0, 0.1) === null);
   check('isBlocked — NaN/Infinity 좌표는 invalid 로 막힘', isBlocked(NaN, 0) === 'invalid' && isBlocked(0, Infinity) === 'invalid' && isBlocked(1.5, 1.5, NaN) === 'invalid');
   check('COLLISION.bounds — 초보 사냥터 스폰(동쪽 x 42 · 북쪽 z -38)까지 포함', COLLISION.bounds.maxX >= 44 && COLLISION.bounds.minZ <= -40 && isBlocked(19.5, -3.6, 0.45) === null && isBlocked(42, 6, 0.45) === null && isBlocked(2.4, -37.5, 0.45) === null);
@@ -114,16 +121,16 @@ let stats1 = null;
   const buildMs = Date.now() - t0;
   const st = c.getStats();
   stats1 = st;
-  check('헤드리스 생성 성공 · 건물 7(오두막·대장간·여관·잡화점·민가2·노점 제외 6+world)', st.buildings === 7, st.buildings);
-  check('메시 150+ · 인스턴싱(풀·꽃·관목·바위) 4+ · Points(불티·연기) 9 · 스프라이트 7+', st.meshes > 150 && st.instanced >= 4 && st.points >= 9 && st.sprites >= 7, st);
+  check('헤드리스 생성 성공 · 건물 8(오두막·대장간·여관·잡화점·민가2·노점·물레방아 방앗간)', st.buildings === 8, st.buildings);
+  check('메시 280+ · 인스턴싱(풀·꽃·관목·바위·밀·건초·소나무·덤불·물돌·빨래) 14+ · Points(불티·연기) 9 · 스프라이트 7+', st.meshes > 280 && st.instanced >= 14 && st.points >= 9 && st.sprites >= 7, st);
   check('조명 — 태양·하늘·채움 + 점광(모닥불·화덕·등롱·가로등) 12+', st.lights >= 12, st.lights);
-  check('GLB 슬롯 11(모루·무기거치대·가마솥·가로등 6·표지판·수레)', st.glbSlots === 11, st.glbSlots);
+  check('GLB 슬롯 11(모루·무기거치대·가마솥·가로등 6·표지판·수레) — 2026-12-26 확장 후에도 유지(하프팀버는 절차 유지)', st.glbSlots === 11, st.glbSlots);
   check('텍스처 40+ · live 100+ · 생성 3초 미만(헤드리스)', st.textures >= 40 && st.liveResources >= 100 && buildMs < 8000, { textures: st.textures, live: st.liveResources, buildMs });
 
   const sc = c.getScene();
   const names = new Set();
   sc.traverse((o) => { if (o.name) names.add(o.name); });
-  check('씬 주요 오브젝트 — Terrain · Paths(길 7) · Plaza · FatherCabin · Blacksmith · Inn · GeneralStore · StoreStall · StoneWell · Campfire · VillageDog · FarHills · SkyDome · ArdenTrees 제외(비동기)', ['Terrain', 'Paths', 'Plaza', 'FatherCabin', 'Blacksmith', 'Inn', 'GeneralStore', 'StoreStall', 'StoneWell', 'Campfire', 'VillageDog', 'FarHills', 'SkyDome', 'WorldProps', 'Bushes', 'Rocks'].every((n) => names.has(n)), [...names].filter((n) => /Terrain|Path|Plaza|Cabin|Black|Inn|Store|Well|Campfire|Dog|FarHill|Sky/.test(n)));
+  check('씬 주요 오브젝트 — 기존 + 확장( Farm · WheatField · Windmill · WindmillSails · Brook · BrookWater · Watermill · Waterwheel · HillPines · HillBushes · HillRocks · VillageLife · Laundry · Palisade )', ['Terrain', 'Paths', 'Plaza', 'FatherCabin', 'Blacksmith', 'Inn', 'GeneralStore', 'StoreStall', 'StoneWell', 'Campfire', 'VillageDog', 'FarHills', 'SkyDome', 'WorldProps', 'Bushes', 'Rocks', 'Farm', 'WheatField', 'WheatFieldGround', 'Windmill', 'WindmillSails', 'Haystacks', 'Brook', 'BrookWater', 'BrookPond', 'BrookStones', 'Watermill', 'Waterwheel', 'HillPines', 'HillPineTrunks', 'HillBushes', 'HillRocks', 'VillageLife', 'Laundry', 'Palisade'].every((n) => names.has(n)), [...names].filter((n) => /Terrain|Path|Plaza|Cabin|Black|Inn|Store|Well|Campfire|Dog|FarHill|Sky/.test(n)));
   const pathNames = []; sc.traverse((o) => { if (o.name && o.name.startsWith('path:')) pathNames.push(o.name); });
   check('흙길 리본 7(+Y 향함) — path:cabin · east · north · south · store · forge · tavern', pathNames.length === 7 && ['path:cabin', 'path:east', 'path:north', 'path:south', 'path:store', 'path:forge', 'path:tavern'].every((n) => pathNames.includes(n)), pathNames);
   check('지형 메시 — 정점 150² 이상 · 정점 색 속성(다중 스케일 변주)', (() => { const t = sc.getObjectByName('Terrain'); return t && t.geometry.attributes.position.count > 150 * 150 && !!t.geometry.attributes.color; })());
@@ -215,6 +222,216 @@ section('H. 소스 위생 · 재사용 자산');
   check('모듈 헤더 — 사용법·좌표계·미리보기 안내', SRC.slice(0, 4000).includes('hometown-preview.html') && SRC.slice(0, 4000).includes('getTerrainHeight'));
   check('파일 크기(실코드 100KB+)', statSync(resolve(ROOT, 'src/act1/act1_hometown_darkengine.js')).size > 100 * 1024, statSync(resolve(ROOT, 'src/act1/act1_hometown_darkengine.js')).size);
   check('금지 파일 미참조 — index.html · act1.html · act1_combat.js · viewer-apose.html · manifest.json', !/\b(index\.html|act1\.html|act1_combat\.js|viewer-apose\.html|manifest\.json)\b/.test(SRC.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')));
+}
+
+/* ═══════════ I. 2026-12-26 확장 수출 API · 기준표 ═══════════ */
+section('I. 확장 수출 API · 기준표');
+{
+  check('VILLAGE_SAFE_ZONE — 목책 타원(0,-0.5 · 19.5×18.5) 동결 · 문 4곳', Object.isFrozen(VILLAGE_SAFE_ZONE) && VILLAGE_SAFE_ZONE.cx === 0 && VILLAGE_SAFE_ZONE.cz === -0.5 && VILLAGE_SAFE_ZONE.rx === 19.5 && VILLAGE_SAFE_ZONE.rz === 18.5 && VILLAGE_SAFE_ZONE.gates.length === 4 && VILLAGE_SAFE_ZONE.gates.every((g) => Object.isFrozen(g) && Number.isFinite(g.x) && g.halfW > 0 && g.depth === SAFE_ZONE_GATE_DEPTH && g.R > 15));
+  check('VILLAGE_SAFE_ZONE.gates — east · cabin · north · south', VILLAGE_SAFE_ZONE.gates.map((g) => g.id).join(',') === 'east,cabin,north,south');
+  check('PALISADE 동결 · 안전지대 bulge 공유 · radiusAt 함수', Object.isFrozen(PALISADE) && PALISADE.bulge === VILLAGE_SAFE_ZONE.bulge && PALISADE.gates.length === 4 && typeof VILLAGE_SAFE_ZONE.radiusAt === 'function' && near(VILLAGE_SAFE_ZONE.radiusAt(Math.PI / 2), 18.5, 0.2));
+  check('FARM 기준표 — 밀밭(-37.5,2.5 · 11×12 · 2400) · 풍차(-47,-7.5) · 건초 4 · 돌담 2 · 손수레', Object.isFrozen(FARM) && FARM.field.x === -37.5 && FARM.field.z === 2.5 && FARM.field.rx === 11 && FARM.field.rz === 12 && FARM.field.count === 2400 && FARM.windmill.x === -47 && FARM.windmill.z === -7.5 && FARM.haystacks.length === 4 && FARM.stoneWall.length === 2 && near(FARM.cart.x, -28.3, 1e-9));
+  check('BROOK 기준표 — 폭 4.3 · 중심선 14점 · 연못 · 다리(0.15,23.5 · span 7.4 · rise 0.72) · 물레방아(r 1.85 · 12물두)', Object.isFrozen(BROOK) && BROOK.width === 4.3 && BROOK.pts.length === 14 && BROOK.pond.rx > 1 && BROOK.bridge.x === 0.15 && BROOK.bridge.z === 23.5 && BROOK.bridge.span === 7.4 && BROOK.bridge.rise === 0.72 && BROOK.waterwheel.r === 1.85 && BROOK.waterwheel.paddles === 12 && BROOK.watermill.x === 12.6);
+  check('VILLAGE_LIFE — 빨랫줄 3 · 게시판 · 돌 벤치 2', Object.isFrozen(VILLAGE_LIFE) && VILLAGE_LIFE.clotheslines.length === 3 && VILLAGE_LIFE.stoneBenches.length === 2 && Number.isFinite(VILLAGE_LIFE.noticeBoard.x));
+  check('WOODEN_SIGNS 4종 — 여관·대장간·잡화점·촌장집 · 문양 boarMug/hammerAnvil/pouchLantern/lanternScroll · 판형 arch/shield/notch/oval', Object.keys(WOODEN_SIGNS).join(',') === 'tavern,blacksmith,store,chief' && WOODEN_SIGNS.tavern.emblem === 'boarMug' && WOODEN_SIGNS.blacksmith.emblem === 'hammerAnvil' && WOODEN_SIGNS.store.emblem === 'pouchLantern' && WOODEN_SIGNS.chief.emblem === 'lanternScroll' && WOODEN_SIGNS.tavern.shape === 'arch' && WOODEN_SIGNS.blacksmith.shape === 'shield' && WOODEN_SIGNS.store.shape === 'notch' && WOODEN_SIGNS.chief.shape === 'oval');
+  check('WOODEN_SIGNS — 1줄 라벨 문구 · 닻 좌표 유한 · 반경 5m', Object.values(WOODEN_SIGNS).every((s) => s.line.length > 10 && !s.line.includes('\n') && Number.isFinite(s.anchor.x) && Number.isFinite(s.anchor.z) && s.radius === 5));
+  check('SIGN_LABEL_RADIUS 5.0 · SIGN_LABEL_FONT Noto Serif KR', SIGN_LABEL_RADIUS === 5.0 && SIGN_LABEL_FONT.includes('Noto Serif KR'));
+  check('VIEW_PRESETS 4종 — wheatWindmill · brookWaterwheel · northPines · innSign (동결) · ALL 8종', Object.isFrozen(VIEW_PRESETS) && Object.keys(VIEW_PRESETS).join(',') === 'wheatWindmill,brookWaterwheel,northPines,innSign' && VIEW_PRESET_IDS.length === 8 && ALL_VIEW_PRESETS.wheatWindmill.label === '서쪽 밀밭·풍차' && Object.values(VIEW_PRESETS).every((p) => Array.isArray(p.target) && p.target.length === 3 && p.dist > 8 && p.fov > 30));
+  check('PRESET_IDS 기존 4종 유지 (하위 호환)', PRESET_IDS.join(',') === 'overview,cabin,square,forge');
+}
+
+/* ═══════════ J. 마을 안전지대 — 목책 타원 + 문 4곳 100% 차단 ═══════════ */
+section('J. 마을 안전지대');
+{
+  let insideAll = true, tested = 0;
+  for (let i = 0; i < 720; i++) {
+    const phi = -Math.PI + (i / 720) * TAU;
+    for (const rr of [0.05, 0.35, 0.7, 0.92, 0.995]) {
+      const R = VILLAGE_SAFE_ZONE.radiusAt(phi);
+      const x = Math.cos(phi) * R * rr, z = VILLAGE_SAFE_ZONE.cz + Math.sin(phi) * R * rr;
+      tested++;
+      if (!isInVillageSafeZone(x, z)) insideAll = false;
+    }
+  }
+  check('목책 타원 안쪽 3600점 100% 안전지대 (반경 0.995까지)', insideAll && tested === 3600 && isInVillageSafeZone(0, 0.5) === true && isInVillageSafeZone(0, -10) === true);
+  const outsidePts = [[26, 6], [0, -40], [-30, 22], [24, -4], [-22, 20], [12, 30], [30, -20]];
+  const outsideBad = outsidePts.filter(([x, z]) => isInVillageSafeZone(x, z)).length;
+  check('타원 바깥 7점은 안전지대 아님', outsideBad === 0, outsidePts.map(([x, z]) => [x, z, isInVillageSafeZone(x, z)]));
+  let gateOK = true;
+  for (const g of VILLAGE_SAFE_ZONE.gates) {
+    const tx = -Math.sin(g.phi), tz = Math.cos(g.phi);
+    gateOK = gateOK &&
+      isInVillageSafeZone(g.x + g.dirX * 1.0, g.z + g.dirZ * 1.0) === true &&
+      isInVillageSafeZone(g.x + g.dirX * 2.0 + tx * (g.halfW - 0.1), g.z + g.dirZ * 2.0 + tz * (g.halfW - 0.1)) === true &&
+      isInVillageSafeZone(g.x + g.dirX * (g.depth + 1.0), g.z + g.dirZ * (g.depth + 1.0)) === false &&
+      isInVillageSafeZone(g.x + g.dirX * 1.0 + tx * (g.halfW + 0.8), g.z + g.dirZ * 1.0 + tz * (g.halfW + 0.8)) === false;
+  }
+  check('문 4곳 통로 — 안쪽·문폭 끝은 차단, 바깥(depth+1m)·옆(halfW+0.8m)은 통과', gateOK);
+  check('isInVillageSafeZone — 비유한 좌표 false · radius 인자로 여유 확장', isInVillageSafeZone(NaN, 0) === false && isInVillageSafeZone(0, Infinity) === false && isInVillageSafeZone(19.2, -0.5) === true && isInVillageSafeZone(21.0, -0.5) === false && isInVillageSafeZone(19.8, -0.5, 0.5) === true && isInVillageSafeZone(20.3, -0.5, 0.5) === false);
+  check('마을 스폰 3곳(광장·대장간·동쪽 출구)은 안전지대 안 · 오두막 문·농장·다리 북단은 밖', isInVillageSafeZone(SPAWNS.squareCenter.x, SPAWNS.squareCenter.z) && isInVillageSafeZone(SPAWNS.forge.x, SPAWNS.forge.z) && isInVillageSafeZone(SPAWNS.fieldExit.x, SPAWNS.fieldExit.z) && !isInVillageSafeZone(SPAWNS.cabinDoor.x, SPAWNS.cabinDoor.z) && !isInVillageSafeZone(SPAWNS.farmGate.x, SPAWNS.farmGate.z) && !isInVillageSafeZone(SPAWNS.bridgeNorth.x, SPAWNS.bridgeNorth.z));
+}
+
+/* ═══════════ K. 스폰 검증 — 건물 지붕/콜라이더 안쪽 스폰 0건 ═══════════ */
+section('K. 스폰 검증 · 몬스터 스폰 차단');
+{
+  const spawnKeys = Object.keys(SPAWNS);
+  check('SPAWNS 6곳 — 기존 4 + bridgeNorth · farmGate (전부 동결)', spawnKeys.length === 6 && spawnKeys.every((k) => Object.isFrozen(SPAWNS[k])));
+  check('모든 스폰: 경계 안 · 반경 0.35m 막힘 없음 · 유한 값', spawnKeys.every((k) => { const s = SPAWNS[k]; return isBlocked(s.x, s.z, 0.35) === null && Number.isFinite(s.y) && Number.isFinite(s.yaw) && s.x > COLLISION.bounds.minX && s.x < COLLISION.bounds.maxX && s.z > COLLISION.bounds.minZ && s.z < COLLISION.bounds.maxZ; }), spawnKeys.map((k) => [k, isBlocked(SPAWNS[k].x, SPAWNS[k].z, 0.35)]));
+  check('새 스폰 2곳 y === getHeight(x,z)', near(SPAWNS.bridgeNorth.y, getHeight(SPAWNS.bridgeNorth.x, SPAWNS.bridgeNorth.z), 1e-9) && near(SPAWNS.farmGate.y, getHeight(SPAWNS.farmGate.x, SPAWNS.farmGate.z), 1e-9));
+  check('BUILDING_FOOTPRINTS 9채 동결 — 건물 지붕 발자국 반경', Object.isFrozen(BUILDING_FOOTPRINTS) && BUILDING_FOOTPRINTS.length === 9 && BUILDING_FOOTPRINTS.every((f) => Object.isFrozen(f) && f.r >= 2.5));
+  check('스폰 6곳 중 건물 지붕 발자국 안쪽 0건 (지붕 위 스폰 버그 차단)', spawnKeys.every((k) => { const s = SPAWNS[k]; return BUILDING_FOOTPRINTS.every((f) => Math.hypot(s.x - f.x, s.z - f.z) > f.r); }), spawnKeys.map((k) => [k, BUILDING_FOOTPRINTS.filter((f) => Math.hypot(SPAWNS[k].x - f.x, SPAWNS[k].z - f.z) <= f.r).map((f) => f.id)]));
+  check('isValidMonsterSpawn — 광장·지붕 위·경계 밖·안전지대·모든 스폰 false / 동쪽 들판·북쪽 숲 가장자리 true', isValidMonsterSpawn(0, 0.5) === false && isValidMonsterSpawn(LAYOUT.tavern.x, LAYOUT.tavern.z) === false && isValidMonsterSpawn(LAYOUT.cottageNorth.x, LAYOUT.cottageNorth.z) === false && isValidMonsterSpawn(60, 0) === false && isValidMonsterSpawn(17, 2.3) === false && isValidMonsterSpawn(30, 8) === true && isValidMonsterSpawn(-6, -22) === true && ['squareCenter', 'forge', 'fieldExit'].every((k) => isValidMonsterSpawn(SPAWNS[k].x, SPAWNS[k].z, 0.35) === false));
+  check('isValidMonsterSpawn — 비유한 좌표 false · 물레방아 방앗간·풍차 지붕 false', isValidMonsterSpawn(NaN, 0) === false && isValidMonsterSpawn(BROOK.watermill.x, BROOK.watermill.z) === false && isValidMonsterSpawn(FARM.windmill.x, FARM.windmill.z) === false);
+}
+
+/* ── 확장 씬 컨트롤러 (L~Q 공용) ── */
+const X = createHometown3D({ container: null });
+const XS = X.getStats();
+const XCTX = X.context;
+const XNAMES = new Set();
+X.getScene().traverse((o) => { if (o.name) XNAMES.add(o.name); });
+const hasName = (n) => XNAMES.has(n);
+
+/* ═══════════ L. 서쪽 농장 · 황금 밀밭 · 풍차 ═══════════ */
+section('L. 서쪽 농장 · 밀밭 · 풍차');
+{
+  check('WheatField InstancedMesh 2400포기 · 밀 이삭 텍스처 · 인스턴스 색 변주', hasName('WheatField') && XCTX.wheat && XCTX.wheat.count === 2400 && XCTX.wheat.instanceColor !== null && XCTX.wheat.material.map !== undefined && XCTX.wheat.material.alphaTest > 0 && XCTX.wheat.material.side === 2, XCTX.wheat && XCTX.wheat.count);
+  check('밀밭 바람 물결 — onBeforeCompile 정점 sway(wv·wf) · uTime 공유', typeof XCTX.wheatMat.onBeforeCompile === 'function' && XCTX.wheatMat.name === 'wheatBlade' && SRC.includes('transformed.x += wv * 0.17 * wf') && SRC.includes('sh.uniforms.uTime = ctx.timeUniform'));
+  check('WheatFieldGround — 지형 따라가는 밭 바닥 + fieldMask 알파 페더', hasName('WheatFieldGround') && SRC.includes('T.fieldMask') && SRC.includes('alphaMap: ctx.T.fieldMask') && SRC.includes('function buildWheatField('));
+  {
+    const _m = new THREE.Matrix4(), _p = new THREE.Vector3();
+    let inside = 0, n = XCTX.wheat.count, sampled = 0;
+    for (let i = 0; i < n; i += 40) { XCTX.wheat.getMatrixAt(i, _m); _p.setFromMatrixPosition(_m); const F = FARM.field; sampled++; if (Math.hypot((_p.x - F.x) / F.rx, (_p.z - F.z) / F.rz) <= 1.001) inside++; }
+    check('밀 포기 표본 60개 전부 밀밭 타원 안', sampled === 60 && inside === sampled, { inside, sampled });
+  }
+  check('Windmill 풍차 — 위치·회전 FARM 풍차 닻 · 높이 10m+ · 조각들(timber·stone·shingleDark·beam)', hasName('Windmill') && hasName('windmill:timber') && hasName('windmill:stone') && hasName('windmill:shingleDark') && hasName('windmill:beam') && (() => { const w = X.getScene().getObjectByName('Windmill'); const bb = new THREE.Box3().setFromObject(w); return near(w.position.x, FARM.windmill.x, 1e-9) && near(w.position.z, FARM.windmill.z, 1e-9) && near(w.rotation.y, FARM.windmill.ry, 1e-9) && (bb.max.y - bb.min.y) > 10; })());
+  check('WindmillSails — 4날개 천 돛(clothCream · beam · clothRed) · 허브(log·brass)', hasName('WindmillSails') && hasName('windmillSail:clothCream') && hasName('windmillSail:beam') && hasName('windmillSail:clothRed') && hasName('windmillSail:log') && hasName('windmillSail:brass'));
+  {
+    const s0 = XCTX.windmillSails.rotation.z;
+    for (let i = 0; i < 40; i++) X.update(0.05);   // 2초
+    const dz = XCTX.windmillSails.rotation.z - s0;
+    check('풍차 돛 회전 — 2초 동안 spin(0.42)×2s 만큼 회전', near(dz, 40 * 0.05 * FARM.windmill.spin, 1e-6), dz);
+  }
+  check('허수아비 부품 — 외투(clothBlue) · 밀짚(straw·strawDark) · 베 자루(sackCloth) · 눈/코(dark·clothRed) · 단추(brass)', hasName('farm:clothBlue') && hasName('farm:straw') && hasName('farm:strawDark') && hasName('farm:sackCloth') && hasName('farm:dark') && hasName('farm:clothRed') && hasName('farm:brass'));
+  check('Haystacks InstancedMesh 4개 — 볏짚 재질(straw) · 인스턴스 색', hasName('Haystacks') && XCTX.haystacks.count === 4 && XCTX.haystacks.material.name === 'straw' && XCTX.haystacks.instanceColor !== null);
+  check('낮은 돌담 — 강돌 3재질 메시(farm:stone·stoneLight·stoneDark) 정점 2000+', hasName('farm:stone') && hasName('farm:stoneLight') && hasName('farm:stoneDark') && (() => { const m = X.getScene().getObjectByName('farm:stone'); return m && m.geometry.attributes.position.count > 2000; })());
+  check('농장 손수레 — 바퀴(iron 테) · 밀 단(straw·rope) · 판(timber·timberDark)', hasName('farm:iron') && hasName('farm:timberDark') && hasName('farm:timber') && hasName('farm:rope'));
+  check('농장·밀밭·풍차·건초·수레·돌담 충돌체 존재', ['windmill', 'haystack0', 'haystack3', 'scarecrow', 'farmCart'].every((id) => COLLISION.circles.some((c) => c.id === id)) && isBlocked(FARM.windmill.x, FARM.windmill.z, 0.4) === 'windmill' && isBlocked(FARM.scarecrow.x, FARM.scarecrow.z, 0.1) === 'scarecrow');
+  check('농장 부지 자유 보행 — 밀밭 가운데·돌담 옆 막힘 없음(풍차·건초·수레만 막힘)', isBlocked(-37.5, 2.5, 0.35) === null && isBlocked(-40.5, 9.5, 0.35) === null && isBlocked(FARM.haystacks[0].x, FARM.haystacks[0].z, 0.1) === 'haystack0');
+}
+
+/* ═══════════ M. 남쪽 시냇물 · 아치 다리 · 물레방아 ═══════════ */
+section('M. 남쪽 시냇물 · 다리 · 물레방아');
+{
+  const wm = X.getScene().getObjectByName('BrookWater');
+  const u = wm && wm.material && wm.material.uniforms;
+  check('BrookWater — ShaderMaterial 물 셰이더 · uTime 공유 · uFlow/uDeep/uShallow/uSky/uSunDir/uFoam · 투명', hasName('BrookWater') && wm.material.isShaderMaterial === true && u && u.uTime === XCTX.timeUniform && u.uFlow.value > 0.3 && !!u.uDeep && !!u.uShallow && !!u.uSky && !!u.uSunDir && !!u.uFoam && wm.material.transparent === true && wm.material.depthWrite === false);
+  check('물 셰이더 — UV/노멀 스크롤 흐름(- t * uFlow) · 프레넬 · 태양 반짝임 · 여울 흰물결 · 정점 물결', typeof wm.material.fragmentShader === 'string' && wm.material.fragmentShader.includes('- t * uFlow') && wm.material.fragmentShader.includes('fres') && wm.material.fragmentShader.includes('spec') && wm.material.fragmentShader.includes('foamEdge') && wm.material.vertexShader.includes('uTime') && wm.material.vertexShader.includes('p.y +='));
+  check('BrookPond(서쪽 샘 연못) 같은 물 재질 · BrookBed(물밑 침대) 페더', hasName('BrookPond') && hasName('BrookBed') && X.getScene().getObjectByName('BrookPond').material === wm.material && X.getScene().getObjectByName('BrookBed').material.transparent === true);
+  check('BrookStones 냇가 강돌 InstancedMesh 60+', hasName('BrookStones') && XCTX.brookStones.count >= 60, XCTX.brookStones.count);
+  check('아치형 나무 다리 — 판자(timber·timberDark) · 아치 들보·난간(beam) · 돌 교각(stoneDark·stone)', hasName('bridge:timber') && hasName('bridge:timberDark') && hasName('bridge:beam') && hasName('bridge:stoneDark') && hasName('bridge:stone'));
+  check('다리 위 자유 통행(충돌체 없음) · 다리 중심은 시냇물 위 · ry 0.331', isBlocked(BROOK.bridge.x, BROOK.bridge.z, 0.35) === null && Math.abs(distToBrookJS(BROOK.bridge.x, BROOK.bridge.z)) < 0.6 && near(BROOK.bridge.ry, 0.331, 0.01));
+  check('Watermill 방앗간 — 건물 등록(8채) · 하프팀버 골조(plaster·beam) · 널지붕 · 창·등롱', hasName('Watermill') && XS.buildings === 8 && hasName('watermill:plaster') && hasName('watermill:beam') && hasName('watermill:shingle') && hasName('watermill:lanternGlass') && hasName('watermill:windowB') && isBlocked(BROOK.watermill.x, BROOK.watermill.z, 0.2) === 'watermill');
+  check('Waterwheel 바퀴 — 12 물두(beam) · 테(timber·timberDark·iron) · 축(log) · 반경 1.85', hasName('Waterwheel') && hasName('waterwheel:timber') && hasName('waterwheel:timberDark') && hasName('waterwheel:beam') && hasName('waterwheel:iron') && hasName('waterwheel:log'));
+  {
+    const wh = X.getScene().getObjectByName('Waterwheel');
+    const s0 = wh.rotation.z;
+    for (let i = 0; i < 40; i++) X.update(0.05);
+    const dz = wh.rotation.z - s0;
+    const hubY = getHeight(BROOK.waterwheel.x, BROOK.waterwheel.z) + BROOK.waterwheel.hubY;
+    check('물레방아 회전 — 2초 동안 -spin(0.62)×2s · 위치 정합 · 바퀴 아래가 물 표면(지형+0.085) 아래로 잠김', near(dz, -40 * 0.05 * BROOK.waterwheel.spin, 1e-6) && near(wh.position.x, BROOK.waterwheel.x, 1e-9) && near(wh.position.z, BROOK.waterwheel.z, 1e-9) && near(wh.position.y, hubY, 1e-6) && (wh.position.y - BROOK.waterwheel.r) < getHeight(BROOK.waterwheel.x, BROOK.waterwheel.z) + 0.085, { dz, y: wh.position.y });
+  }
+  check('시냇물 중심선이 다리(0.15,23.5)를 지나 동쪽(x>20)·서쪽(x<-15)으로 길게 흐른다', BROOK.pts.some(([x, z]) => Math.hypot(x - BROOK.bridge.x, z - BROOK.bridge.z) < 0.8) && BROOK.pts.some(([x]) => x > 20) && BROOK.pts.some(([x]) => x < -15));
+  check('물 셰이더 timeUniform — update 후 시간 진행', (() => { const t0 = XCTX.timeUniform.value; X.update(0.05); return XCTX.timeUniform.value > t0 && wm.material.uniforms.uTime.value === XCTX.timeUniform.value; })());
+}
+
+/* ═══════════ N. 북쪽 구릉 소나무 숲 (민둥산 0%) ═══════════ */
+section('N. 북쪽 구릉 소나무 숲');
+{
+  const hs = XCTX.hillStats;
+  check('hillStats — 북쪽 소나무 60그루 이상 · 전체 소나무 80+ · 덤불 28+ · 이끼 바위 24+', !!hs && hs.northPines >= 60 && hs.pines >= 80 && hs.bushes >= 28 && hs.rocks >= 24 && hs.mossyRocks >= 14, hs);
+  {
+    const _m = new THREE.Matrix4(), _p = new THREE.Vector3();
+    let north = 0, total = XCTX.hillPines.count, minR = 99, outside = 0;
+    for (let i = 0; i < total; i++) {
+      XCTX.hillPines.getMatrixAt(i, _m); _p.setFromMatrixPosition(_m);
+      if (_p.z < -18) north++;
+      const r = Math.hypot(_p.x - 0, _p.z + 4);
+      if (r < minR) minR = r;
+      if (r < 29 || r > 61) outside++;
+    }
+    check('HillPines 인스턴스 실측 — z<-18 북쪽 소나무 60+ · 전부 마을 링(29~61m) 밖 · 마을 안 0그루', north >= 60 && outside === 0 && minR >= 29, { north, total, minR, outside });
+  }
+  check('HillPines · HillPineTrunks · HillBushes · HillRocks 인스턴싱 존재', hasName('HillPines') && hasName('HillPineTrunks') && hasName('HillBushes') && hasName('HillRocks') && XCTX.hillBushes.count >= 28 && XCTX.hillRocks.count >= 24);
+  check('북쪽 덤불 — 전부 북반구(z<=2) · 인스턴스 색', (() => { const _m = new THREE.Matrix4(), _p = new THREE.Vector3(); for (let i = 0; i < XCTX.hillBushes.count; i++) { XCTX.hillBushes.getMatrixAt(i, _m); _p.setFromMatrixPosition(_m); if (_p.z > 2.01) return false; } return XCTX.hillBushes.instanceColor !== null; })());
+  check('이끼 낀 바위 — hillRockMoss 재질(이끼빛) · 인스턴스 색', XCTX.hillRocks.material.name === 'hillRockMoss' && XCTX.hillRocks.instanceColor !== null && XCTX.hillRocks.material.color.g > XCTX.hillRocks.material.color.r);
+}
+
+/* ═══════════ O. 중세 조각 나무 간판 4종 + 5m 근접 라벨 ═══════════ */
+section('O. 조각 나무 간판 · 5m 근접 라벨');
+{
+  check('ctx.woodenSigns 4종 조립 완료 (여관·대장간·잡화점·촌장집)', Object.keys(XCTX.woodenSigns).sort().join(',') === 'blacksmith,chief,store,tavern');
+  check('조각 간판 재질·부품 — woodCarved · iron 브래킷 팔 · 사슬 고리 토러스 · 4문양 빌더', !!XCTX.M.woodCarved && SRC.includes('new THREE.TorusGeometry(0.042, 0.013, 4, 8)') && SRC.includes('bevelBoxGeo(armLen, 0.062, 0.06, 0.014)') && ['boarMug', 'hammerAnvil', 'pouchLantern', 'lanternScroll'].every((k) => SRC.includes("'" + k + "'")) && SRC.includes('function addCarvedWoodenSign(') && SRC.includes('function signBoardShape(') && SRC.includes('function addSignEmblem('));
+  check('간판은 벽 바깥(+Z)을 향해 문 앞에서 정면으로 읽힌다 — 문양 양면 조각(RotY -π/2 프레임)', SRC.includes('addSignEmblem(b, emblemFrame, def.emblem)') && SRC.includes('mM(cx, boardCY, boardZ, 0, -Math.PI / 2, 0)'));
+  let anchorOK = true; const dists = [];
+  for (const k of Object.keys(WOODEN_SIGNS)) {
+    const s = WOODEN_SIGNS[k], b = LAYOUT[s.buildingId];
+    const d = Math.hypot(s.anchor.x - b.x, s.anchor.z - b.z);
+    dists.push(+d.toFixed(2));
+    if (d < 2.2 || d > 6.5) anchorOK = false;
+  }
+  check('간판 닻 4곳이 각 건물 중심에서 2.2~6.5m(문 앞) · 서로 4m 이상 떨어짐', anchorOK && (() => { const a = Object.values(WOODEN_SIGNS); for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) if (Math.hypot(a[i].anchor.x - a[j].anchor.x, a[i].anchor.z - a[j].anchor.z) < 4) return false; return true; })(), dists);
+  check('sampleSignLabel — 4개 간판 각 닻에서 자기 이름·alpha 1·visible·Noto Serif KR 1줄', Object.keys(WOODEN_SIGNS).every((k) => { const s = WOODEN_SIGNS[k]; const r = sampleSignLabel(s.anchor.x, s.anchor.z); return r && r.id === k && r.alpha === 1 && r.visible === true && r.font.includes('Noto Serif KR') && r.text === s.line && !r.text.includes('\n'); }));
+  check('sampleSignLabel — 광장 중심(0,0.5)·조감 시점·NaN·Infinity 는 null (평소 떠 있는 라벨 0개)', sampleSignLabel(0, 0.5) === null && sampleSignLabel(-14.5, 6.0) === null && sampleSignLabel(NaN, 0) === null && sampleSignLabel(Infinity, 3) === null);
+  {
+    const a = WOODEN_SIGNS.tavern.anchor;
+    const r30 = sampleSignLabel(a.x + 3.0, a.z), r40 = sampleSignLabel(a.x + 4.0, a.z), r48 = sampleSignLabel(a.x + 4.8, a.z), r50 = sampleSignLabel(a.x + 5.0, a.z), r52 = sampleSignLabel(a.x + 5.2, a.z);
+    check('5m 경계 페이드 — 3m alpha 1 · 4m 중간(0<alpha<1) · 4.8m 0.3 미만 · 5.0m/5.2m null', r30 && r30.alpha === 1 && r40 && r40.alpha > 0.2 && r40.alpha < 0.95 && r48 && r48.alpha > 0 && r48.alpha < 0.3 && r50 === null && r52 === null, [r30 && r30.alpha, r40 && r40.alpha, r48 && r48.alpha]);
+  }
+  check('가장 가까운 간판이 이긴다 — 여관 닻 2m 옆점은 tavern, 대장간 닻 2m 옆점은 blacksmith', (() => { const t = WOODEN_SIGNS.tavern.anchor, b = WOODEN_SIGNS.blacksmith.anchor; return sampleSignLabel(t.x - 2, t.z).id === 'tavern' && sampleSignLabel(b.x + 2, b.z).id === 'blacksmith'; })());
+  check('SignProbeRing — setSignProbe/getSignLabel/clearSignProbe 동작 · 기본 숨김(visible false)', hasName('SignProbeRing') && (() => { const ring = X.getScene().getObjectByName('SignProbeRing'); const t = WOODEN_SIGNS.tavern.anchor; if (ring.visible !== false) return false; const r = X.setSignProbe(t.x, t.z); if (!(r && r.id === 'tavern' && ring.visible === true)) return false; const g = X.getSignLabel(); if (!(g && g.id === 'tavern')) return false; X.clearSignProbe(); return ring.visible === false && X.getSignLabel() === null; })());
+  check('평소 떠 있는 아이콘 0개 — 이름에 icon 인 오브젝트 0 · #signLabel 기본 opacity 0', (() => { let hits = 0; X.getScene().traverse((o) => { if (o.name && /icon/i.test(o.name)) hits++; }); return hits === 0 && /#signLabel\s*\{[^}]*opacity:\s*0;/.test(HTML) && HTML.includes('id="signLabel"'); })());
+  check('미리보기 HTML — 간판 라벨 DOM(Noto Serif KR·1줄·페이드) + 프로브 훅 + 바닥 클릭 이동', HTML.includes('"Noto Serif KR"') && HTML.includes('window.__H3DprobeAt') && HTML.includes('window.__H3Dlabel') && HTML.includes('window.__H3DclearProbe') && HTML.includes('raycaster.intersectObject(terrain') && HTML.includes('updateSignLabel()') && HTML.includes('controller.setSignProbe(hit.x, hit.z)'));
+}
+
+/* ═══════════ P. 생활 소품 — 빨랫줄 · 게시판 · 돌 벤치 · 통 · 장작 ═══════════ */
+section('P. 생활 소품');
+{
+  check('Laundry InstancedMesh 22장 — 바람 흔들림 셰이더(onBeforeCompile) · 인스턴스 색', hasName('Laundry') && XCTX.laundry.count === 22 && XCTX.laundry.instanceColor !== null && typeof XCTX.laundryMat.onBeforeCompile === 'function' && SRC.includes('transformed.x += sw * wcl'));
+  check('빨랫줄 3개 — 기둥(life:beam) · 처진 밧줄(life:rope) · 기둥 충돌체 6개', hasName('life:beam') && hasName('life:rope') && COLLISION.circles.filter((c) => c.id.startsWith('clothPost_')).length === 6 && VILLAGE_LIFE.clotheslines.every((cl) => (isBlocked(cl.a[0], cl.a[1], 0.05) || '').startsWith('clothPost_')));
+  check('나무 게시판 — VillageLife 그룹 · 양피지(life:parchment) · 압정(life:brass) · 널지붕(life:shingle) · makeNoticeTexture · 현상수배', hasName('VillageLife') && hasName('life:parchment') && hasName('life:brass') && hasName('life:shingle') && SRC.includes('function makeNoticeTexture(') && SRC.includes("title: '현상수배'") && isBlocked(VILLAGE_LIFE.noticeBoard.x, VILLAGE_LIFE.noticeBoard.z, 0.2) === 'noticeBoard');
+  check('돌 벤치 2개(life:stone·stoneLight) · 충돌체 stoneBench0/1', hasName('life:stone') && hasName('life:stoneLight') && isBlocked(VILLAGE_LIFE.stoneBenches[0].x, VILLAGE_LIFE.stoneBenches[0].z, 0.1) === 'stoneBench0' && isBlocked(VILLAGE_LIFE.stoneBenches[1].x, VILLAGE_LIFE.stoneBenches[1].z, 0.1) === 'stoneBench1');
+  check('오크통(life:water 물통 포함) · 장작 더미(life:bark 통나무) · 자루(life:sackCloth)', hasName('life:water') && hasName('life:bark') && hasName('life:sackCloth'));
+  check('확장 충돌체 18개 추가 — 총 35개 · id 중복 0 · 전부 동결', COLLISION.circles.length === 35 && new Set(COLLISION.circles.map((c) => c.id)).size === 35 && COLLISION.circles.every((c) => Object.isFrozen(c)));
+}
+
+/* ═══════════ Q. 절차 하프팀버 유지·폴리시 · 엔진 안전 ═══════════ */
+section('Q. 절차 하프팀버 유지 · 엔진 안전');
+{
+  const CODE = SRC.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  check('박지훈 님 확정 — HF arch-half-timber-house GLB 미사용(절차 하프팀버 유지) · glbSlots 11 그대로', !/arch-half-timber|half-timber-house/i.test(SRC) && !/half-timber/i.test(HTML) && XS.glbSlots === 11 && Object.keys(ASSET_PATHS).length === 6);
+  check('하프팀버 4채(여관·잡화점·민가 북/남) 절차 배치 그룹 + house:* 배치 메시 · prop:* GLB 자식 0', ['Inn', 'GeneralStore', 'CottageNorth', 'CottageSouth'].every((n) => { const g = X.getScene().getObjectByName(n); if (!g) return false; let houseMesh = 0, prop = 0; g.traverse((o) => { if (o.name && o.name.startsWith('house:')) houseMesh++; if (o.name && o.name.startsWith('prop:')) prop++; }); return houseMesh >= 8 && prop === 0; }));
+  check('조각 간판은 하프팀버 3채(carvedSign) + 대장간 배치에 병합', SRC.includes("carvedSign: 'tavern'") && SRC.includes("carvedSign: 'store'") && SRC.includes("carvedSign: 'chief'") && SRC.includes("addCarvedWoodenSign(ctx, group, b, mFrame(cs.local.x, cs.local.y, cs.local.z, 0), 'blacksmith')"));
+  check('따뜻한 황금 오후광 통일 — 기존 골든아워 태양(0xffc07a)·하늘 돔·FogExp2(0xf2bb88) 그대로', SRC.includes('new THREE.DirectionalLight(0xffc07a, 3.5)') && SRC.includes('new THREE.FogExp2(0xf2bb88, 0.0066)') && SRC.includes('uHorizon: { value: new THREE.Color(0xffdfae) }'));
+  check('엔진 안전 — EffectComposer · UnrealBloomPass · HalfFloat 코드 0건', !/EffectComposer|UnrealBloomPass|HalfFloat/.test(CODE));
+  check('외부 CDN 0건 — 모듈·미리보기 HTML 에 http(s) 외부 URL 없음', !/https?:\/\//.test(SRC) && !/https?:\/\//.test(HTML) && !/cdn\.|unpkg|googleapis|gstatic|jsdelivr/i.test(HTML));
+  check('새 애니메이션 전부 ctx.timeUniform 공유 + reducedMotion 시 풍차·물레방아 정지', SRC.includes('ctx.windmillSails.rotation.z += dt * FARM.windmill.spin') && SRC.includes('ctx.waterwheel.rotation.z -= dt * BROOK.waterwheel.spin') && SRC.includes('if (!reducedMotion) {'));
+  check('성능 예산 — 메시 280~400 · 인스턴싱 14+ · 텍스처 60 미만', XS.meshes < 400 && XS.meshes > 280 && XS.textures < 60 && XS.instanced >= 14, { meshes: XS.meshes, textures: XS.textures, instanced: XS.instanced });
+  check('getStats 확장 지표 — wheat 2400 · windmill/waterwheel true · woodenSigns 4 · safeZoneGates 4 · laundryCloths 22', XS.wheat === 2400 && XS.windmill === true && XS.waterwheel === true && XS.woodenSigns === 4 && XS.safeZoneGates === 4 && XS.laundryCloths === 22 && !!XS.hill && XS.hill.northPines >= 60);
+  X.dispose();
+  check('dispose — 확장 자원 포함 _live 전부 해제 · update no-op', XCTX._live.length === 0 && XCTX.disposed === true);
+}
+
+function distToBrookJS(x, z) {
+  let best = 1e9;
+  for (let i = 0; i < BROOK.pts.length - 1; i++) {
+    const ax = BROOK.pts[i][0], az = BROOK.pts[i][1], bx = BROOK.pts[i + 1][0], bz = BROOK.pts[i + 1][1];
+    const vx = bx - ax, vz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz || 1)));
+    const d = Math.hypot(x - (ax + vx * t), z - (az + vz * t));
+    if (d < best) best = d;
+  }
+  return best;
 }
 
 /* ═══════════ 결과 ═══════════ */
