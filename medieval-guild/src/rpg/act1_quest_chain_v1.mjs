@@ -3,22 +3,29 @@
 // 체인: 오두막 상자 열기 → 직업별 유품 수령 → 마을 진출 → 소탕 0/5
 //       → 대장간 연마 준비(prepareForgePolish) → 완료
 //
-// #741 보완 계약 (v1.1.0, state version 2):
+// #741 보완 계약 (v1.2.0, state version 2):
 // - prepareForgePolish ≠ forgeUpgradeReady:
 //   prepareForgePolish는 퀘스트 단계 "연마 준비" 완료일 뿐이다. 레벨/재료를
 //   요구하지도 소비하지도 않으며, 업그레이드 가능을 뜻하지 않는다.
 //   실제 업그레이드 가능 여부는 별도 순수 판정 forgeUpgradeReady()가
-//   (연마 준비 완료 AND 레벨>=12 AND 요구 재료 충족)일 때만 true다.
-//   요구 재료 수량은 본편 경제 확정값이 아니므로 호출자가 requiredMaterials로
-//   넘긴다(이 모듈이 수량을 발명하지 않는다).
+//   (연마 준비 완료 AND 레벨>=12 AND 골드>=150 AND iron>=8 AND
+//   leather>=4)일 때만 true다. 요구치는 #739 act1_economy_balance_v1
+//   단일 5단계표 RELIC_STAGES stage2 를 그대로 참조한 고정값이며
+//   (FORGE_UPGRADE_REQUIREMENT), 호출자가 requiredMaterials 로 임의
+//   요구치(예: {dirt:1})를 주입할 수 없다 — 그런 컨텍스트는 거부된다.
 // - 공통 eventId: 모든 이벤트가 eventId를 필수로 가진다. 수락된 eventId는
 //   종류를 가리지 않고 재전송 시 duplicate로 중복 제거된다.
 //   거부(prerequisite/invalid)된 이벤트는 eventId를 소비하지 않으므로
 //   같은 eventId로 나중에 재시도할 수 있다. 이미 완료한 단계의 재전송
 //   (의미상 중복)도 eventId를 소비하지 않는다.
-// - mutable input 비변이: 입력 state/event/context(재료 맵 포함)를 mutate하지
-//   않고, 필드를 한 번만 읽어 스냅샷을 뜬다(getter가 값을 바꿔도 일관성 유지).
-//   반환 state는 거부/중복 시에도 입력과 별개의 deep-frozen 복사본이다.
+// - mutable input 비변이 + descriptor snapshot: 입력 state/event/context
+//   (재료 맵 포함)를 mutate하지 않고 own data descriptor 만 읽는다.
+//   accessor(getter) descriptor 가 있으면 getter를 단 한 번도 호출하지
+//   않고 거부한다(event.type getter 호출 0회). 비열거/심볼/미지 키도
+//   거부다. 반환 state는 거부/중복 시에도 입력과 별개의 deep-frozen
+//   복사본이다.
+// - 공통 eventKey 규격: eventId 는 #740 killId 와 같은 규격이다.
+//   영숫자 시작, 영숫자·_·:·- 허용, 최대 80자 (예: 'battle:1').
 // - 직업별 유품: 상태 생성 시 jobId를 확정하고 유품ID는 heirloom_<jobId>로
 //   직업마다 다르다. 수령 시 수령영수증(heirloomReceipt)이 상태에 기록되어
 //   중복 재전송 시에도 원래 영수증이 그대로 유지된다(재지급 없음).
@@ -44,14 +51,27 @@ function deepFreeze(value) {
 
 export const BLOCK_META = deepFreeze({
   id: 'act1_quest_chain_v1',
-  version: '1.1.0',
+  version: '1.2.0',
   name: '1막 오프닝 퀘스트 체인',
   deterministic: true,
+  eventKey: 'alnum_start_[A-Za-z0-9_:-]_max80',
+  forgeUpgradeRequirement: {
+    targetStage: 2, requiredLevel: 12, gold: 150,
+    materials: { iron: 8, leather: 4 },
+  },
   verification: { module: 'module-qa-only', integration: 'not-verified', device: 'not-verified' },
 });
 
 export const SWEEP_TARGET = 5;
-export const FORGE_UPGRADE_MIN_LEVEL = 12;
+// #739 단일 5단계표 RELIC_STAGES stage2 참조 고정값 (임의 주입 금지).
+export const FORGE_UPGRADE_REQUIREMENT = deepFreeze({
+  targetStage: 2,
+  requiredLevel: 12,
+  gold: 150,
+  materials: { iron: 8, leather: 4 },
+  source: 'act1_economy_balance_v1 RELIC_STAGES[stage=2]',
+});
+export const FORGE_UPGRADE_MIN_LEVEL = FORGE_UPGRADE_REQUIREMENT.requiredLevel;
 
 export const STEPS = deepFreeze([
   { id: 'cabin_chest', titleKo: '오두막 상자 열기', objectiveKo: '오두막의 상자를 열어 유품을 챙겨라.' },
@@ -65,7 +85,12 @@ export const STAGE_IDS = deepFreeze([...STEP_IDS, 'complete']);
 const EVENT_TYPES = deepFreeze([
   'open_cabin_chest', 'enter_village', 'sweep_defeat', 'prepare_forge_polish',
 ]);
-const EVENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+export const EVENT_KEY_MAX_LENGTH = 80;
+const EVENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_:\-]{0,79}$/;
+export function isValidEventKey(value) {
+  return typeof value === 'string' && EVENT_ID_PATTERN.test(value)
+    && value !== '__proto__' && value !== 'constructor' && value !== 'prototype';
+}
 const JOB_ID_PATTERN = /^[a-z][a-z0-9_]{1,31}$/;
 const MATERIAL_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const STATE_KEYS = [
@@ -95,28 +120,71 @@ function exactKeys(obj, allowed) {
   return keys.length === allowed.length && keys.every((k) => allowed.includes(k));
 }
 
-// mutable 입력을 한 번만 읽어 내부 스냅샷으로 복사한다. 이후 검증/반환은
-// 전부 스냅샷 기준이라 입력 getter/후속 mutate가 결과를 바꾸지 못한다.
+// descriptor snapshot: own 열거 가능 data descriptor 만 읽는다.
+// accessor/비열거/심볼 키가 있으면 getter를 호출하지 않고 null.
+// allowedKeys 가 있으면 정확히 그 키 집합이어야 한다.
+function snapshotDescriptorObject(raw, allowedKeys = null) {
+  try {
+    if (!isPlainObject(raw)) return null;
+    if (Object.getOwnPropertySymbols(raw).length > 0) return null;
+    const descriptors = Object.getOwnPropertyDescriptors(raw);
+    const out = {};
+    for (const key of Object.keys(descriptors)) {
+      if (allowedKeys && !allowedKeys.includes(key)) return null;
+      const desc = descriptors[key];
+      if (!desc.enumerable || !('value' in desc)) return null;
+      out[key] = desc.value;
+    }
+    if (allowedKeys && Object.keys(out).length !== allowedKeys.length) return null;
+    return out;
+  } catch { return null; }
+}
+function snapshotDescriptorArray(raw, maxLen) {
+  try {
+    if (!Array.isArray(raw) || Object.getPrototypeOf(raw) !== Array.prototype) return null;
+    if (Object.getOwnPropertySymbols(raw).length > 0) return null;
+    const descriptors = Object.getOwnPropertyDescriptors(raw);
+    const lenDesc = descriptors.length;
+    if (!lenDesc || !('value' in lenDesc)) return null;
+    const len = lenDesc.value;
+    if (!Number.isInteger(len) || len < 0 || len > maxLen) return null;
+    const out = [];
+    for (const key of Object.keys(descriptors)) {
+      if (key === 'length') continue;
+      if (!/^(0|[1-9][0-9]*)$/.test(key) || Number(key) >= len) return null;
+      const desc = descriptors[key];
+      if (!desc.enumerable || !('value' in desc)) return null;
+      out[Number(key)] = desc.value;
+    }
+    if (out.length !== len) return null;
+    for (let i = 0; i < len; i += 1) {
+      if (!Object.prototype.hasOwnProperty.call(out, i)) return null;
+    }
+    return out;
+  } catch { return null; }
+}
+
 function snapshotState(raw) {
-  if (!isPlainObject(raw) || !exactKeys(raw, STATE_KEYS)) return null;
-  const snap = {};
-  for (const k of STATE_KEYS) snap[k] = raw[k]; // 각 필드 1회 읽기
-  if (Array.isArray(snap.processedEventIds)) snap.processedEventIds = [...snap.processedEventIds];
-  if (isPlainObject(snap.heirloomReceipt)) {
-    const r = snap.heirloomReceipt;
-    const receipt = {};
-    for (const k of Object.keys(r)) receipt[k] = r[k];
+  const snap = snapshotDescriptorObject(raw, STATE_KEYS);
+  if (snap === null) return null;
+  const ids = snapshotDescriptorArray(snap.processedEventIds, MAX_PROCESSED_EVENT_IDS);
+  if (ids === null) return null;
+  snap.processedEventIds = ids;
+  if (snap.heirloomReceipt !== null) {
+    const receipt = snapshotDescriptorObject(snap.heirloomReceipt, RECEIPT_KEYS);
+    if (receipt === null) return null;
     snap.heirloomReceipt = receipt;
   }
   return snap;
 }
 function snapshotEvent(raw) {
-  if (!isPlainObject(raw) || !exactKeys(raw, ['type', 'eventId'])) return null;
-  return { type: raw.type, eventId: raw.eventId };
+  // event.type/eventId getter 호출 0회: accessor면 여기서 거부된다.
+  return snapshotDescriptorObject(raw, ['type', 'eventId']);
 }
 function snapshotMaterials(raw) {
-  if (!isPlainObject(raw)) return null;
-  const entries = Object.entries(raw); // 1회 읽기
+  const snap = snapshotDescriptorObject(raw);
+  if (snap === null) return null;
+  const entries = Object.entries(snap);
   if (entries.length > 32) return null;
   const out = {};
   for (const [k, v] of entries) {
@@ -146,7 +214,7 @@ function validateSnapshot(s) {
   if (s === null || s.version !== 2 || !isValidJobId(s.jobId)) return false;
   const ids = s.processedEventIds;
   if (!Array.isArray(ids) || ids.length > MAX_PROCESSED_EVENT_IDS) return false;
-  if (!ids.every((id) => typeof id === 'string' && EVENT_ID_PATTERN.test(id))) return false;
+  if (!ids.every((id) => isValidEventKey(id))) return false;
   if (new Set(ids).size !== ids.length) return false;
   const stage = deriveStage(s);
   if (stage === null || stage !== s.stage) return false;
@@ -160,7 +228,7 @@ function validateSnapshot(s) {
   if (!isPlainObject(r) || !exactKeys(r, RECEIPT_KEYS)) return false;
   return r.jobId === s.jobId
     && r.itemId === heirloomItemIdForJob(s.jobId)
-    && typeof r.eventId === 'string' && EVENT_ID_PATTERN.test(r.eventId)
+    && isValidEventKey(r.eventId)
     && r.receiptId === receiptIdForEvent(r.eventId)
     && ids[0] === r.eventId; // 상자 열기가 항상 첫 수락 이벤트
 }
@@ -243,7 +311,7 @@ export function applyAct1QuestEvent(state, event) {
 
     const ev = snapshotEvent(event);
     if (ev === null || typeof ev.type !== 'string' || !EVENT_TYPES.includes(ev.type)
-      || typeof ev.eventId !== 'string' || !EVENT_ID_PATTERN.test(ev.eventId)) {
+      || !isValidEventKey(ev.eventId)) {
       return reject('invalid_event', unchanged());
     }
     // 공통 eventId 중복 제거: 종류가 달라도 수락된 eventId 재전송은 중복이다.
@@ -309,38 +377,37 @@ export const prepareForgePolish = (state, eventId) => applyAct1QuestEvent(state,
 
 // 실제 대장간 업그레이드 가능 판정. prepareForgePolish(퀘스트 준비)와 분리된
 // 순수 판정으로, 상태를 바꾸지 않고 eventId도 소비하지 않는다.
-// ready = 연마 준비 완료 AND level>=12 AND ownedMaterials가 requiredMaterials 충족.
-// requiredMaterials가 비어 있으면(요구 미정) fail-closed로 ready:false.
+// ready = 연마 준비 완료 AND level>=12 AND gold>=150 AND iron>=8 AND leather>=4
+// 요구치는 #739 단일표 stage2 고정값이다. requiredMaterials 같은 임의
+// 요구치 주입은 미지 키로 거부된다(fail-closed).
 export function forgeUpgradeReady(state, context) {
+  const requirement = {
+    targetStage: FORGE_UPGRADE_REQUIREMENT.targetStage,
+    requiredLevel: FORGE_UPGRADE_REQUIREMENT.requiredLevel,
+    requiredGold: FORGE_UPGRADE_REQUIREMENT.gold,
+    requiredMaterials: { ...FORGE_UPGRADE_REQUIREMENT.materials },
+  };
+  const closed = (code) => deepFreeze({
+    ready: false, code, minLevel: FORGE_UPGRADE_MIN_LEVEL, ...requirement,
+    reasons: [code], missingGold: 0, missingMaterials: [],
+  });
   try {
     const snap = snapshotState(state);
-    if (!validateSnapshot(snap)) {
-      return deepFreeze({
-        ready: false, code: 'invalid_state', minLevel: FORGE_UPGRADE_MIN_LEVEL,
-        reasons: ['invalid_state'], missingMaterials: [],
-      });
-    }
-    if (!isPlainObject(context) || !exactKeys(context, ['level', 'ownedMaterials', 'requiredMaterials'])) {
-      return deepFreeze({
-        ready: false, code: 'invalid_context', minLevel: FORGE_UPGRADE_MIN_LEVEL,
-        reasons: ['invalid_context'], missingMaterials: [],
-      });
-    }
-    const level = context.level; // 각 필드 1회 읽기
-    const owned = snapshotMaterials(context.ownedMaterials);
-    const required = snapshotMaterials(context.requiredMaterials);
-    const requiredEntries = required === null ? [] : Object.entries(required).filter(([, v]) => v > 0);
-    if (!Number.isInteger(level) || level < 0 || level > 999
-      || owned === null || required === null || requiredEntries.length === 0) {
-      return deepFreeze({
-        ready: false, code: 'invalid_context', minLevel: FORGE_UPGRADE_MIN_LEVEL,
-        reasons: ['invalid_context'], missingMaterials: [],
-      });
+    if (!validateSnapshot(snap)) return closed('invalid_state');
+    const ctx = snapshotDescriptorObject(context, ['level', 'gold', 'ownedMaterials']);
+    if (ctx === null) return closed('invalid_context');
+    const owned = snapshotMaterials(ctx.ownedMaterials);
+    if (!Number.isInteger(ctx.level) || ctx.level < 0 || ctx.level > 999
+      || !Number.isInteger(ctx.gold) || ctx.gold < 0 || ctx.gold > 1000000000
+      || owned === null) {
+      return closed('invalid_context');
     }
     const reasons = [];
     if (!snap.forgePolishPrepared) reasons.push('forge_polish_not_prepared');
-    if (level < FORGE_UPGRADE_MIN_LEVEL) reasons.push('level_below_minimum');
-    const missingMaterials = requiredEntries
+    if (ctx.level < FORGE_UPGRADE_REQUIREMENT.requiredLevel) reasons.push('level_below_minimum');
+    const missingGold = Math.max(0, FORGE_UPGRADE_REQUIREMENT.gold - ctx.gold);
+    if (missingGold > 0) reasons.push('gold_missing');
+    const missingMaterials = Object.entries(FORGE_UPGRADE_REQUIREMENT.materials)
       .map(([itemId, req]) => {
         const have = owned[itemId] ?? 0;
         return { itemId, required: req, owned: have, missing: Math.max(0, req - have) };
@@ -350,14 +417,12 @@ export function forgeUpgradeReady(state, context) {
     if (missingMaterials.length > 0) reasons.push('materials_missing');
     const ready = reasons.length === 0;
     return deepFreeze({
-      ready, code: ready ? 'ready' : 'not_ready', minLevel: FORGE_UPGRADE_MIN_LEVEL,
-      reasons, missingMaterials,
+      ready, code: ready ? 'ready' : 'not_ready',
+      minLevel: FORGE_UPGRADE_MIN_LEVEL, ...requirement,
+      reasons, missingGold, missingMaterials,
     });
   } catch {
-    return deepFreeze({
-      ready: false, code: 'invalid_input', minLevel: FORGE_UPGRADE_MIN_LEVEL,
-      reasons: ['invalid_input'], missingMaterials: [],
-    });
+    return closed('invalid_input');
   }
 }
 

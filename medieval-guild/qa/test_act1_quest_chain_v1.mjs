@@ -1,8 +1,9 @@
-// QA for act1_quest_chain_v1 v1.1.0 (#741 보완)
+// QA for act1_quest_chain_v1 v1.2.0 (#741 보완)
 // run: node medieval-guild/qa/test_act1_quest_chain_v1.mjs
 import { readFileSync } from 'node:fs';
 import {
   BLOCK_META, STEPS, SWEEP_TARGET, FORGE_UPGRADE_MIN_LEVEL,
+  FORGE_UPGRADE_REQUIREMENT, EVENT_KEY_MAX_LENGTH, isValidEventKey,
   isValidJobId, heirloomItemIdForJob,
   createAct1QuestChainState, applyAct1QuestEvent,
   openCabinChest, enterVillage, recordSweepDefeat, prepareForgePolish,
@@ -20,7 +21,18 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
 // --- 메타/직업별 유품ID ---
-check('meta id/version', BLOCK_META.id === 'act1_quest_chain_v1' && BLOCK_META.version === '1.1.0');
+check('meta id/version', BLOCK_META.id === 'act1_quest_chain_v1' && BLOCK_META.version === '1.2.0');
+check('forge requirement = #739 stage2 단일표', eq(FORGE_UPGRADE_REQUIREMENT, {
+  targetStage: 2, requiredLevel: 12, gold: 150,
+  materials: { iron: 8, leather: 4 },
+  source: 'act1_economy_balance_v1 RELIC_STAGES[stage=2]',
+}) && Object.isFrozen(FORGE_UPGRADE_REQUIREMENT)
+  && Object.isFrozen(FORGE_UPGRADE_REQUIREMENT.materials));
+check('eventKey 규격 상수', EVENT_KEY_MAX_LENGTH === 80
+  && isValidEventKey('battle:1') && isValidEventKey('a'.repeat(80))
+  && !isValidEventKey('a'.repeat(81)) && !isValidEventKey('-battle')
+  && !isValidEventKey('_battle') && !isValidEventKey('bad key')
+  && !isValidEventKey('__proto__'));
 check('steps order', eq(STEPS.map((s) => s.id), ['cabin_chest', 'village_advance', 'sweep', 'forge_polish']));
 check('sweep target 5 / forge min level 12', SWEEP_TARGET === 5 && FORGE_UPGRADE_MIN_LEVEL === 12);
 check('heirloom id per job distinct',
@@ -116,12 +128,13 @@ check('sweep over target no-op, id not consumed', over.ok && over.duplicate && o
 check('chest/village replay no regression',
   eq(openCabinChest(s, 'c2').state, s) && eq(enterVillage(s, 'v2').state, s));
 
-// --- prepareForgePolish vs forgeUpgradeReady 분리 ---
-const req = { iron_ore: 3, leather: 1 };
-const enough = { iron_ore: 5, leather: 1 };
-// 준비 전: Lv12+재료 충분해도 업그레이드 불가
-let up = forgeUpgradeReady(s, { level: 12, ownedMaterials: enough, requiredMaterials: req });
-check('upgrade blocked before polish prep', !up.ready && eq(up.reasons, ['forge_polish_not_prepared']));
+// --- prepareForgePolish vs forgeUpgradeReady 분리 (#739 단일표 고정) ---
+const enough = { iron: 8, leather: 4 };
+const readyCtx = { level: 12, gold: 150, ownedMaterials: enough };
+// 준비 전: Lv12+150G+재료 충분해도 업그레이드 불가
+let up = forgeUpgradeReady(s, readyCtx);
+check('upgrade blocked before polish prep', !up.ready && eq(up.reasons, ['forge_polish_not_prepared'])
+  && up.requiredGold === 150 && eq(up.requiredMaterials, { iron: 8, leather: 4 }));
 // 준비 자체는 레벨/재료 없이 완료되고 소비도 없다 (초과 소탕 ID 재사용 가능)
 const r3 = prepareForgePolish(s, 'kill-6');
 check('forge polish prepared', r3.ok && r3.state.forgePolishPrepared && r3.state.stage === 'complete');
@@ -130,39 +143,53 @@ check('polish effect is not upgrade-ready', eq(r3.effects, [{
 }]));
 check('objective complete', getCurrentObjective(r3.state).complete === true);
 check('forge duplicate idempotent', prepareForgePolish(r3.state, 'f2').duplicate === true);
-// 준비 후에도 Lv11이면 불가, 재료 부족이면 불가, 둘 다 충족해야 가능
-up = forgeUpgradeReady(r3.state, { level: 11, ownedMaterials: enough, requiredMaterials: req });
+// 준비 후에도 Lv11/골드149/재료 부족이면 불가, 전부 충족해야 가능
+up = forgeUpgradeReady(r3.state, { level: 11, gold: 150, ownedMaterials: enough });
 check('upgrade blocked at Lv11', !up.ready && eq(up.reasons, ['level_below_minimum']) && up.minLevel === 12);
-up = forgeUpgradeReady(r3.state, { level: 12, ownedMaterials: { iron_ore: 2 }, requiredMaterials: req });
+up = forgeUpgradeReady(r3.state, { level: 12, gold: 149, ownedMaterials: enough });
+check('upgrade blocked at 149G', !up.ready && eq(up.reasons, ['gold_missing']) && up.missingGold === 1);
+up = forgeUpgradeReady(r3.state, { level: 12, gold: 150, ownedMaterials: { iron: 7, leather: 3 } });
 check('upgrade blocked materials missing', !up.ready && eq(up.reasons, ['materials_missing'])
   && eq(up.missingMaterials, [
-    { itemId: 'iron_ore', required: 3, owned: 2, missing: 1 },
-    { itemId: 'leather', required: 1, owned: 0, missing: 1 },
+    { itemId: 'iron', required: 8, owned: 7, missing: 1 },
+    { itemId: 'leather', required: 4, owned: 3, missing: 1 },
   ]));
-up = forgeUpgradeReady(r3.state, { level: 12, ownedMaterials: enough, requiredMaterials: req });
-check('upgrade ready Lv12+materials+prep', up.ready && up.code === 'ready' && eq(up.reasons, []));
-check('upgrade ready above Lv12', forgeUpgradeReady(r3.state,
-  { level: 30, ownedMaterials: enough, requiredMaterials: req }).ready);
+// 임의 재료(dirt)로는 충족 불가, requiredMaterials 주입 자체가 거부
+up = forgeUpgradeReady(r3.state, { level: 12, gold: 150, ownedMaterials: { dirt: 99 } });
+check('dirt does not satisfy iron/leather', !up.ready
+  && eq(up.missingMaterials, [
+    { itemId: 'iron', required: 8, owned: 0, missing: 8 },
+    { itemId: 'leather', required: 4, owned: 0, missing: 4 },
+  ]));
+check('requiredMaterials {dirt:1} injection rejected', forgeUpgradeReady(r3.state, {
+  level: 12, gold: 150, ownedMaterials: { dirt: 1 }, requiredMaterials: { dirt: 1 },
+}).code === 'invalid_context');
+up = forgeUpgradeReady(r3.state, readyCtx);
+check('upgrade ready Lv12+150G+iron8+leather4+prep', up.ready && up.code === 'ready'
+  && eq(up.reasons, []) && up.missingGold === 0 && Object.isFrozen(up)
+  && Object.isFrozen(up.requiredMaterials));
+check('upgrade ready above minimums', forgeUpgradeReady(r3.state,
+  { level: 30, gold: 9999, ownedMaterials: { iron: 99, leather: 99, dirt: 1 } }).ready);
 // 판정은 순수: 상태 불변, 반복 호출 동일, eventId 미소비
 const beforeUp = clone(r3.state);
-forgeUpgradeReady(r3.state, { level: 12, ownedMaterials: enough, requiredMaterials: req });
+forgeUpgradeReady(r3.state, readyCtx);
 check('forgeUpgradeReady pure', eq(r3.state, beforeUp));
 // fail-closed 컨텍스트
 for (const [label, ctx] of [
   ['null context', null],
   ['missing fields', { level: 12 }],
-  ['extra key', { level: 12, ownedMaterials: enough, requiredMaterials: req, gold: 1 }],
-  ['empty required', { level: 12, ownedMaterials: enough, requiredMaterials: {} }],
-  ['zero required', { level: 12, ownedMaterials: enough, requiredMaterials: { iron_ore: 0 } }],
-  ['negative owned', { level: 12, ownedMaterials: { iron_ore: -1 }, requiredMaterials: req }],
-  ['fractional level', { level: 12.5, ownedMaterials: enough, requiredMaterials: req }],
-  ['array materials', { level: 12, ownedMaterials: [], requiredMaterials: req }],
+  ['missing gold', { level: 12, ownedMaterials: enough }],
+  ['extra key', { ...readyCtx, silver: 1 }],
+  ['negative owned', { level: 12, gold: 150, ownedMaterials: { iron: -1 } }],
+  ['fractional level', { level: 12.5, gold: 150, ownedMaterials: enough }],
+  ['negative gold', { level: 12, gold: -1, ownedMaterials: enough }],
+  ['fractional gold', { level: 12, gold: 150.5, ownedMaterials: enough }],
+  ['array materials', { level: 12, gold: 150, ownedMaterials: [] }],
 ]) {
   const r = forgeUpgradeReady(r3.state, ctx);
   check(`forgeUpgradeReady fail-closed ${label}`, !r.ready && r.code === 'invalid_context');
 }
-check('forgeUpgradeReady invalid state', forgeUpgradeReady(null,
-  { level: 12, ownedMaterials: enough, requiredMaterials: req }).code === 'invalid_state');
+check('forgeUpgradeReady invalid state', forgeUpgradeReady(null, readyCtx).code === 'invalid_state');
 check('all replays after complete are duplicates',
   [openCabinChest(r3.state, 'x1'), enterVillage(r3.state, 'x2'),
     recordSweepDefeat(r3.state, 'kill-1'), prepareForgePolish(r3.state, 'x3')]
@@ -200,20 +227,79 @@ check('all replays after complete are duplicates',
     && Object.isFrozen(dup.state) && eq(dup.state, r1.state));
 }
 {
-  // getter가 읽을 때마다 값을 바꿔도 스냅샷 1회 읽기로 일관성 유지
+  // descriptor snapshot: state getter는 호출 0회로 거부
   const base = clone(r2.state);
   let reads = 0;
-  Object.defineProperty(base, 'sweepCount', { enumerable: true, get() { reads += 1; return reads === 1 ? 0 : 5; } });
+  Object.defineProperty(base, 'sweepCount', { enumerable: true, get() { reads += 1; return 0; } });
   const r = recordSweepDefeat(base, 'getter-1');
-  check('getter state snapshot consistent', r.ok && r.state.sweepCount === 1 && reads === 1);
+  check('state getter not called, invalid_state', !r.ok && r.code === 'invalid_state'
+    && r.state === null && reads === 0);
+}
+{
+  // event.type/eventId getter 호출 0회 (요구: 1회 이하)
+  let typeReads = 0;
+  const evType = { eventId: 'getter-ev-1' };
+  Object.defineProperty(evType, 'type', {
+    enumerable: true, get() { typeReads += 1; return 'sweep_defeat'; },
+  });
+  const r1g = applyAct1QuestEvent(r2.state, evType);
+  check('event.type getter 0 calls', !r1g.ok && r1g.code === 'invalid_event'
+    && typeReads === 0 && eq(r1g.state, r2.state));
+  let idReads = 0;
+  const evId = { type: 'sweep_defeat' };
+  Object.defineProperty(evId, 'eventId', {
+    enumerable: true, get() { idReads += 1; return 'getter-ev-2'; },
+  });
+  const r2g = applyAct1QuestEvent(r2.state, evId);
+  check('event.eventId getter 0 calls', !r2g.ok && r2g.code === 'invalid_event' && idReads === 0);
+  // context/재료 getter도 호출 0회
+  let ctxReads = 0;
+  const ctx = { gold: 150, ownedMaterials: { iron: 8, leather: 4 } };
+  Object.defineProperty(ctx, 'level', {
+    enumerable: true, get() { ctxReads += 1; return 12; },
+  });
+  const ownedGetter = { leather: 4 };
+  Object.defineProperty(ownedGetter, 'iron', {
+    enumerable: true, get() { ctxReads += 1; return 8; },
+  });
+  check('context/materials getter 0 calls',
+    forgeUpgradeReady(r3.state, ctx).code === 'invalid_context'
+    && forgeUpgradeReady(r3.state,
+      { level: 12, gold: 150, ownedMaterials: ownedGetter }).code === 'invalid_context'
+    && ctxReads === 0);
+  // 비열거/심볼 키도 거부
+  const nonEnum = { type: 'sweep_defeat' };
+  Object.defineProperty(nonEnum, 'eventId', { enumerable: false, value: 'ne-1' });
+  check('non-enumerable eventId rejected',
+    applyAct1QuestEvent(r2.state, nonEnum).code === 'invalid_event');
 }
 {
   // 재료 맵 mutable 입력 비변이 + 결과와 참조 분리
-  const owned = { iron_ore: 5, leather: 1 };
-  const required = { iron_ore: 3, leather: 1 };
-  const r = forgeUpgradeReady(r3.state, { level: 12, ownedMaterials: owned, requiredMaterials: required });
-  check('materials input unchanged', eq(owned, { iron_ore: 5, leather: 1 })
-    && eq(required, { iron_ore: 3, leather: 1 }) && r.ready && Object.isFrozen(r));
+  const owned = { iron: 8, leather: 4 };
+  const r = forgeUpgradeReady(r3.state, { level: 12, gold: 150, ownedMaterials: owned });
+  check('materials input unchanged', eq(owned, { iron: 8, leather: 4 })
+    && r.ready && Object.isFrozen(r));
+}
+
+// --- 공통 eventKey: battle:1 / 80자 수락, 81자/선행기호 거부 ---
+{
+  let chain = enterVillage(openCabinChest(createAct1QuestChainState('warrior'), 'c-battle').state, 'v-battle').state;
+  const battle = recordSweepDefeat(chain, 'battle:1');
+  check('sweep eventId battle:1 accepted', battle.ok && battle.state.sweepCount === 1);
+  chain = battle.state;
+  check('sweep battle:1 duplicate', recordSweepDefeat(chain, 'battle:1').duplicate === true);
+  check('eventId 81 chars rejected',
+    recordSweepDefeat(chain, 'a'.repeat(81)).code === 'invalid_event');
+  check('eventId leading symbol rejected',
+    recordSweepDefeat(chain, '-battle:2').code === 'invalid_event'
+    && recordSweepDefeat(chain, '_battle:2').code === 'invalid_event');
+  const longId = 'e'.repeat(80);
+  const longChest = openCabinChest(createAct1QuestChainState('mage'), longId);
+  check('chest eventId 80 chars accepted + receipt', longChest.ok
+    && longChest.state.heirloomReceipt.eventId === longId
+    && longChest.state.heirloomReceipt.receiptId === `heirloom_receipt_${longId}`);
+  const back = deserializeState(serializeState(longChest.state));
+  check('80-char eventId roundtrip', eq(back, longChest.state));
 }
 
 // --- JSON 라운드트립: 모든 단계 ---
