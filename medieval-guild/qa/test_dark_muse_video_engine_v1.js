@@ -353,4 +353,11 @@ t(validateHostWiringEvidence(wev).ok===true&&validateHostWiringEvidence(wev).hos
 // 8) 권위 증거 없이 release-ready 금지
 t(gate.releaseReady===false&&hc.hostEvidenceComplete===false&&cov.hostEvidenceComplete===false,'no release-ready without authority');
 t([man2,cacheExact,job,devOk].every(x=>x.verified===false&&x.applied===false),'patch outputs not verified/applied');
+
+
+// DOT 반례: 승인 여신 master 13.5s(405f/30fps)는 계획 16s 기준으로 오판 금지
+const devMaster=validateDevicePlaybackEvidence({...dev,measuredDurationSec:13.5,fpsP50:30,fpsP95:30,totalFrames:405,droppedFrames:0,startupMs:100});
+t(devMaster.ok===true&&devMaster.withinBudget===true,'goddess approved master 13.5 within budget');
+t(devMaster.expectedDurationSec===13.5&&devMaster.planEffectiveDurationSec===16&&devMaster.measurementScope==='approved-master','master vs plan scope separated');
+t(dc.expectedDurationSec===13.5&&dc.planEffectiveDurationSec===16,'device contract master scope');
 console.log(`PASS ${n}/${n}`);
