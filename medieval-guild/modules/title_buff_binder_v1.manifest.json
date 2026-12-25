@@ -1,0 +1,34 @@
+{
+  "id": "title_buff_binder_v1",
+  "path": "medieval-guild/modules/title_buff_binder_v1.js",
+  "version": "1.0.0",
+  "kind": "pure-logic",
+  "description": "#770 칭호 8종 패시브를 전투/상점/여관 스탯에 적용하는 순수 바인더. 미해금 장착 거부, applied/verified=false 투영.",
+  "qa": "medieval-guild/qa/test_title_buff_binder_v1.mjs",
+  "qaResult": "16/16 PASS",
+  "verification": {
+    "data": "module-qa-only",
+    "integration": "unverified",
+    "render": "unverified",
+    "device": "unverified"
+  },
+  "approval": {
+    "finalPass": false,
+    "mergeAllowed": false,
+    "integrationApproved": false
+  },
+  "files": [
+    {
+      "path": "medieval-guild/modules/title_buff_binder_v1.js",
+      "sha256": "6a16e9230d87e052e9735865a547037ef5d2ac8c966aad575a2070547ab962bc"
+    },
+    {
+      "path": "medieval-guild/qa/test_title_buff_binder_v1.mjs",
+      "sha256": "535ae3bae96da7c01f242f4ae95a5fdad3128e60285e4410a8c70b07332c98f2"
+    }
+  ],
+  "limitations": [
+    "순수 모듈 QA만 통과. 본편 배선·실기기·밸런스 미검증.",
+    "호스트가 실제 적용/스폰/충돌 해소를 담당하며 applied/verified=false 투영을 그대로 확정값으로 쓰면 안 됨."
+  ]
+}
