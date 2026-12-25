@@ -785,7 +785,11 @@ async function createHostDriver(hostFactory, options = {}) {
         let result;
         try {
           result = adapter.start({ attemptId, cutsceneId, durationMs: reqDuration,
-            skippable: true, fadeInMs: 0, fadeOutMs: 0, subtitles });
+            skippable: true, fadeInMs: 0, fadeOutMs: 0, subtitles,
+            ...(finite(input.startPositionMs) && input.startPositionMs > 250
+              ? { restoreReceipt: { attemptId, assetId: null,
+                  positionMs: Math.round(input.startPositionMs),
+                  reason: 'approved-restore' } } : {}) });
         } catch { result = { ok: false, code: 'threw' }; }
         if (result && result.ok) {
           lastAttemptId = attemptId;

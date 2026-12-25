@@ -63,6 +63,7 @@ import {
   planFallback,
   planPreload,
   validateDeliveryReceipt,
+  APPROVED_MASTERS,
 } from './dark_muse_video_engine_v1.js';
 
 export const MODULE_ID = 'cinema_host_adapter_v1';
@@ -343,7 +344,38 @@ function mapPlayRejectionReason(error) {
 const OPTION_KEYS = ['media', 'timers', 'clock', 'locks', 'visibilitySource', 'onEvent',
   'watchdogIntervalMs', 'startupTimeoutMs', 'stallTimeoutMs', 'errorPolicy'];
 const REQUEST_KEYS = ['attemptId', 'cutsceneId', 'templateId', 'assetId', 'durationMs', 'skippable',
-  'fadeInMs', 'fadeOutMs', 'subtitles', 'startupTimeoutMs', 'stallTimeoutMs'];
+  'fadeInMs', 'fadeOutMs', 'subtitles', 'startupTimeoutMs', 'stallTimeoutMs',
+  'mode', 'assetBinding', 'restoreReceipt'];
+const BINDING_KEYS=['templateId','assetId','tier','codec','container','fileName','bytes','sha256','durationSec','aspect','width','height','manifestVersion','attemptId','hashAuthority','hashVerifiedAgainstBytes'];
+
+
+// 게임 경로 자산 바인딩: #776 선택 결과의 exact manifest tuple만 허용한다.
+// prefix(assetId)만으로는 승인 불가. 승인 master 길이/aspect, #759 래더
+// 파일명/해상도, attempt, 실제 파일 바이트 해시 권위 표시가 모두 맞아야 한다.
+// (loader의 claimed digest는 권위가 아니다: hashAuthority는 호스트 파일 검증만.)
+function validateAssetBinding(binding, templateId, assetId, durationMs, attemptId) {
+  const snap = snapshotPlain(binding);
+  if (!snap.ok || snap.value === null || typeof snap.value !== 'object' || Array.isArray(snap.value)) return null;
+  const b = snap.value;
+  if (Object.keys(b).some((k) => !BINDING_KEYS.includes(k))
+    || BINDING_KEYS.some((k) => !(k in b))) return null;
+  const master = APPROVED_MASTERS.find((m) => m.templateId === templateId);
+  if (!master || b.templateId !== templateId || b.assetId !== assetId
+    || b.attemptId !== attemptId) return null;
+  if (Math.abs(b.durationSec - master.durationSec) > 0.05
+    || Math.abs(durationMs - Math.round(b.durationSec * 1000)) > 50
+    || b.aspect !== '21:9') return null;
+  const ladder = planEncodeLadder({ templateId });
+  const tier = ladder.ok ? ladder.tiers.find((t) => t.name === b.tier) : null;
+  if (!tier || b.width !== tier.width || b.height !== tier.height
+    || b.fileName !== tier.fileName.replace(/\.mp4$/, `.${b.container}`)) return null;
+  if (!['h264','vp9','av1'].includes(b.codec) || !['mp4','webm'].includes(b.container)) return null;
+  if (!Number.isSafeInteger(b.bytes) || b.bytes <= 0 || b.bytes > 64*1024*1024) return null;
+  if (typeof b.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(b.sha256)) return null;
+  if (b.manifestVersion !== '1.0.0') return null;
+  if (b.hashAuthority !== 'host-file-bytes' || b.hashVerifiedAgainstBytes !== true) return null;
+  return deepFreeze({ ...b });
+}
 
 export function createCinemaHostAdapter(options) {
   try {
@@ -644,6 +676,13 @@ export function createCinemaHostAdapter(options) {
         fsmOutcome: session.fsmState.outcome,
         positionMs: projection && projection.ok ? projection.positionMs : null,
         lastPositionMs: session.lastPositionMs,
+        startPositionMs: session.startPositionMs,
+        playedSpanMs: Math.max(0, session.lastPositionMs - session.startPositionMs),
+        mode: session.mode,
+        previewOnly: session.mode === 'preview',
+        gameCompletion: session.mode === 'game' && outcome === 'finished',
+        assetBinding: session.assetBinding,
+        completionEvidence: session.restoreReceipt ? 'restore-receipt+played-segment' : 'played-segment',
         playbackConfirmed: session.playbackConfirmed,
         spuriousEventCount: session.spuriousEventCount,
         fallbackReason: session.fallbackReason,
@@ -834,6 +873,12 @@ export function createCinemaHostAdapter(options) {
       if (typeof positionMs !== 'number') return null;
       if (positionMs < session.durationMs - 750) return null;
       if (!session.startedPlaying) return null;
+      // 완료 증거는 현재 timestamp가 아니라 이 세션의 실진행 구간이다.
+      // restore receipt가 있으면 그 구간부터, 없으면 처음부터 끝 근처까지
+      // 실제로 전진한 span이 있어야 한다(19.95s에서 시작해 0.07s만 재생 금지).
+      const spanMs = positionMs - session.startPositionMs;
+      const requiredSpanMs = session.durationMs - 750 - session.startPositionMs;
+      if (spanMs < requiredSpanMs) return null;
       return positionMs;
     }
 
@@ -1185,6 +1230,15 @@ export function createCinemaHostAdapter(options) {
         if (assetId !== null && templateId !== null && !assetId.startsWith(`${templateId}_`)) {
           return fail('asset-template-mismatch');
         }
+        const mode = req.mode === undefined ? (templateId ? 'game' : 'preview') : req.mode;
+        if (mode !== 'game' && mode !== 'preview') return fail('invalid-mode');
+        let assetBinding = null;
+        if (mode === 'game') {
+          if (!templateId || assetId === null) return fail('asset-binding-required');
+          assetBinding = validateAssetBinding(req.assetBinding, templateId, assetId,
+            req.durationMs, req.attemptId);
+          if (!assetBinding) return fail('asset-binding-mismatch');
+        } else if (req.assetBinding !== undefined) return fail('preview-binding-forbidden');
         const cutsceneId = req.cutsceneId === undefined
           ? (templateId || 'cinema_cutscene') : req.cutsceneId;
         if (typeof cutsceneId !== 'string' || !TEMPLATE_ID_PATTERN.test(cutsceneId)) {
@@ -1235,6 +1289,26 @@ export function createCinemaHostAdapter(options) {
           && mediaAssetRead.value !== assetId) return fail('asset-mismatch');
         const mediaSource = mediaSourceValue();
         if (mediaSource === undefined) return fail('invalid-media-state');
+        const startPosRead = safeRead(media, 'currentTime');
+        if (!startPosRead.ok || typeof startPosRead.value !== 'number'
+          || !Number.isFinite(startPosRead.value) || startPosRead.value < 0) {
+          return fail('invalid-media-state');
+        }
+        const startPositionMs = Math.round(startPosRead.value * 1000);
+        let restoreReceipt = null;
+        if (startPositionMs > 250) {
+          const rs = snapshotPlain(req.restoreReceipt);
+          const r = rs.ok ? rs.value : null;
+          if (!r || typeof r !== 'object' || Array.isArray(r)
+            || Object.keys(r).some((k) => !['attemptId','assetId','positionMs','reason'].includes(k))
+            || r.attemptId !== req.attemptId || r.assetId !== assetId
+            || r.reason !== 'approved-restore'
+            || !Number.isSafeInteger(r.positionMs)
+            || Math.abs(r.positionMs - startPositionMs) > 250) {
+            return fail('media-not-reset-at-start');
+          }
+          restoreReceipt = deepFreeze({ ...r });
+        } else if (req.restoreReceipt !== undefined) return fail('restore-receipt-unneeded');
 
         generation += 1;
         usedAttemptIds.add(req.attemptId);
@@ -1256,7 +1330,11 @@ export function createCinemaHostAdapter(options) {
           startedFsmAtMs: Math.round(rawNow),
           lastFsmAtMs: Math.round(rawNow),
           lastProgressRawMs: rawNow,
-          lastPositionMs: 0,
+          lastPositionMs: startPositionMs,
+          startPositionMs,
+          mode,
+          assetBinding,
+          restoreReceipt,
           startedPlaying: false,
           playbackConfirmed: false,
           playRequested: false,

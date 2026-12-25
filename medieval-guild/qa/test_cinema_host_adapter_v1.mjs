@@ -144,9 +144,19 @@ function makeAdapter(overrides = {}) {
   return { adapter: created.adapter, media, time, log };
 }
 
+const bindingFor = (attemptId) => ({
+  templateId: 'father_flashback', assetId: 'father_flashback_mobile_h264',
+  tier: 'mobile', codec: 'h264', container: 'mp4',
+  fileName: 'muse-father-flashback-mobile-21x9.mp4', bytes: 2500000,
+  sha256: 'a'.repeat(64), durationSec: 20.02, aspect: '21:9',
+  width: 1280, height: 548, manifestVersion: '1.0.0', attemptId,
+  hashAuthority: 'host-file-bytes', hashVerifiedAgainstBytes: true,
+});
 const baseRequest = (attemptId, extra = {}) => ({
   attemptId,
   templateId: 'father_flashback',
+  assetId: 'father_flashback_mobile_h264',
+  assetBinding: bindingFor(attemptId),
   durationMs: 20020,
   skippable: true,
   fadeInMs: 0,
@@ -281,7 +291,7 @@ await test('play rejection enters fallback timeline then fallback-finished', asy
   const { adapter, media, time, log } = makeAdapter();
   media.playImpl = () => Promise.reject(Object.assign(new Error('no'), { name: 'NotSupportedError' }));
   const started = adapter.start(baseRequest('attempt-fallback', {
-    durationMs: 2000, fadeOutMs: 0,
+    durationMs: 2000, mode: 'preview', assetBinding: undefined, fadeOutMs: 0,
   }));
   await Promise.resolve();
   await Promise.resolve();
@@ -310,7 +320,7 @@ await test('settle-error policy: media error settles immediately with mapped rea
 await test('waiting/stalled watchdog -> fallback, playing recovers, ended finished', async () => {
   const { adapter, media, time } = makeAdapter({ stallTimeoutMs: 1000 });
   const started = adapter.start(baseRequest('attempt-stall', {
-    durationMs: 10000, fadeOutMs: 0,
+    durationMs: 10000, mode: 'preview', assetBinding: undefined, fadeOutMs: 0,
   }));
   media.emit('playing');
   media.currentTime = 1;
@@ -338,7 +348,7 @@ await test('waiting/stalled watchdog -> fallback, playing recovers, ended finish
 await test('startup watchdog: no playing within timeout -> fallback', async () => {
   const { adapter, time } = makeAdapter({ startupTimeoutMs: 1000 });
   const started = adapter.start(baseRequest('attempt-startup', {
-    durationMs: 3000, fadeOutMs: 0,
+    durationMs: 3000, mode: 'preview', assetBinding: undefined, fadeOutMs: 0,
   }));
   time.advance(1100);
   assert.equal(adapter.getSnapshot().fsmStatus, 'fallback');
@@ -349,7 +359,7 @@ await test('startup watchdog: no playing within timeout -> fallback', async () =
 await test('visibility hidden pauses and excludes hidden time; visible resumes', async () => {
   const { adapter, media, time } = makeAdapter();
   const started = adapter.start(baseRequest('attempt-visibility', {
-    durationMs: 5000, fadeOutMs: 0,
+    durationMs: 5000, mode: 'preview', assetBinding: undefined, fadeOutMs: 0,
   }));
   media.emit('playing');
   time.advance(500);
@@ -543,7 +553,7 @@ await test('regression: fade reschedule throw on ended and skip settles error', 
   };
   const { adapter, media } = makeAdapter({ time });
   const started = adapter.start(baseRequest('attempt-fade-throw', {
-    durationMs: 12000, fadeOutMs: 1500,
+    durationMs: 12000, mode: 'preview', assetBinding: undefined, fadeOutMs: 1500,
   }));
   media.emit('playing');
   media.currentTime = 12;
@@ -669,7 +679,7 @@ await test('regression: listener attach partial failure cleans partial listeners
 await test('regression: spurious ended without actual end does not finish', async () => {
   const { adapter, media } = makeAdapter();
   const started = adapter.start(baseRequest('attempt-spurious-ended', {
-    durationMs: 12000, fadeOutMs: 0, assetId: 'father_flashback_mobile_h264',
+    durationMs: 12000, mode: 'preview', assetBinding: undefined, fadeOutMs: 0, assetId: 'father_flashback_mobile_h264',
   }));
   media.ended = false;
   media.currentTime = 0;
@@ -698,7 +708,7 @@ await test('regression: previous source/asset/old handler cannot reach next sess
   media.assetId = 'father_flashback_mobile_h264';
   const { adapter } = makeAdapter({ media });
   const first = adapter.start(baseRequest('attempt-source-1', {
-    durationMs: 12000, fadeOutMs: 0, assetId: 'father_flashback_mobile_h264',
+    durationMs: 12000, mode: 'preview', assetBinding: undefined, fadeOutMs: 0, assetId: 'father_flashback_mobile_h264',
   }));
   const oldEnded = media.handlerFor('ended');
   media.emit('playing');
@@ -722,7 +732,7 @@ await test('regression: previous source/asset/old handler cannot reach next sess
   media.currentTime = 0;
   media.paused = true;
   const second = adapter.start(baseRequest('attempt-source-2', {
-    durationMs: 12000, fadeOutMs: 0, assetId: 'father_flashback_mobile_h264',
+    durationMs: 12000, mode: 'preview', assetBinding: undefined, fadeOutMs: 0, assetId: 'father_flashback_mobile_h264',
   }));
   assert.equal(second.generation, 2);
   media.currentTime = 12;
@@ -768,7 +778,7 @@ await test('regression: hidden at start rejected without consuming attempt', asy
 await test('regression: hidden before playing, visible replays but confirms only on progress', async () => {
   const { adapter, media, time } = makeAdapter();
   const started = adapter.start(baseRequest('attempt-hidden-early', {
-    durationMs: 5000, fadeOutMs: 0,
+    durationMs: 5000, mode: 'preview', assetBinding: undefined, fadeOutMs: 0,
   }));
   assert.equal(adapter.getSnapshot().playbackConfirmed, false);
   assert.equal(adapter.notifyVisibility(true).ok, true);
@@ -792,7 +802,7 @@ await test('regression: hidden before playing, visible replays but confirms only
 await test('regression: cancel while hidden cleans up and restart needs actual progress', async () => {
   const { adapter, media } = makeAdapter();
   const started = adapter.start(baseRequest('attempt-hidden-cancel', {
-    durationMs: 5000, fadeOutMs: 0,
+    durationMs: 5000, mode: 'preview', assetBinding: undefined, fadeOutMs: 0,
   }));
   const oldPlaying = media.handlerFor('playing');
   adapter.notifyVisibility(true);
@@ -806,7 +816,7 @@ await test('regression: cancel while hidden cleans up and restart needs actual p
   media.currentTime = 0;
   media.ended = false;
   const restarted = adapter.start(baseRequest('attempt-hidden-restart', {
-    durationMs: 5000, fadeOutMs: 0,
+    durationMs: 5000, mode: 'preview', assetBinding: undefined, fadeOutMs: 0,
   }));
   assert.equal(restarted.ok, true);
   assert.equal(adapter.getSnapshot().playbackConfirmed, false);
@@ -820,7 +830,7 @@ await test('regression: cancel while hidden cleans up and restart needs actual p
 await test('regression: error restart blocked until media reset, then actual progress', async () => {
   const { adapter, media } = makeAdapter({ errorPolicy: 'settle-error' });
   const started = adapter.start(baseRequest('attempt-error-1', {
-    durationMs: 5000, fadeOutMs: 0,
+    durationMs: 5000, mode: 'preview', assetBinding: undefined, fadeOutMs: 0,
   }));
   media.emit('playing');
   media.error = { code: 3 };
@@ -832,7 +842,7 @@ await test('regression: error restart blocked until media reset, then actual pro
   media.ended = false;
   media.paused = true;
   const restarted = adapter.start(baseRequest('attempt-error-2', {
-    durationMs: 5000, fadeOutMs: 0,
+    durationMs: 5000, mode: 'preview', assetBinding: undefined, fadeOutMs: 0,
   }));
   assert.equal(restarted.ok, true);
   media.emit('ended'); // 가짜 ended
@@ -847,7 +857,7 @@ await test('regression: error restart blocked until media reset, then actual pro
 await test('regression: playing/timeupdate while paused are not progress', async () => {
   const { adapter, media } = makeAdapter();
   const started = adapter.start(baseRequest('attempt-paused-signal', {
-    durationMs: 5000, fadeOutMs: 0,
+    durationMs: 5000, mode: 'preview', assetBinding: undefined, fadeOutMs: 0,
   }));
   media.paused = true;
   media.emit('playing');
@@ -893,3 +903,38 @@ await test('regression: setTimeout reentrant cancel leaves no timer/lock/listene
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exitCode = 1;
+
+await test('DOT counterexamples: reset position, exact binding, preview separation', async () => {
+  // (1) 19.95s에서 시작해 0.07s만 재생해 finished 금지
+  {
+    const media = new FakeMedia(); media.currentTime = 19.95; media.duration = 20.02;
+    const { adapter } = makeAdapter({ media });
+    assert.equal(adapter.start(baseRequest('attempt-not-reset')).code, 'media-not-reset-at-start');
+    const okStart = adapter.start(baseRequest('attempt-restore', { fadeOutMs: 0,
+      restoreReceipt: { attemptId: 'attempt-restore', assetId: 'father_flashback_mobile_h264', positionMs: 19950, reason: 'approved-restore' },
+    }));
+    assert.equal(okStart.ok, true);
+    media.paused = false; media.emit('playing');
+    media.currentTime = 20.02; media.ended = true; media.emit('ended');
+    const r = await okStart.promise;
+    assert.equal(r.outcome, 'finished');
+    assert.equal(r.completionEvidence, 'restore-receipt+played-segment');
+    assert.equal(r.startPositionMs, 19950);
+  }
+  // (2) prefix만 맞는 가짜 자산/1s duration은 게임 경로 거부, preview는 게임 완료 아님
+  {
+    const { adapter, media } = makeAdapter();
+    assert.equal(adapter.start(baseRequest('attempt-fake-asset', {
+      assetId: 'father_flashback_fake', durationMs: 1000,
+    })).code, 'asset-binding-mismatch');
+    assert.equal(adapter.start({ attemptId: 'attempt-no-binding', templateId: 'father_flashback', durationMs: 20020 }).code, 'asset-binding-required');
+    const prev = adapter.start(baseRequest('attempt-preview', { mode: 'preview', assetBinding: undefined, durationMs: 1000, fadeOutMs: 0 }));
+    assert.equal(prev.ok, true);
+    media.paused = false; media.emit('playing');
+    media.currentTime = 1; media.ended = true; media.emit('ended');
+    const r = await prev.promise;
+    assert.equal(r.outcome, 'finished');
+    assert.equal(r.previewOnly, true);
+    assert.equal(r.gameCompletion, false);
+  }
+});
