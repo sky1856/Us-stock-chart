@@ -716,24 +716,33 @@ section('G. 소스 위생 · 미배선 확인');
   // 새 모듈 3종 + QA 파일 실존(비어있지 않음)
   check('신규 파일 4종 실존 — 모듈 3종 + QA', ['src/act1/player_stats_speed.js', 'src/act1/save_and_respawn.js', 'src/act1/enemy_ai_balance.js', 'qa/test_act1_core_balance.mjs'].every((f) => exists(f) && statSync(resolve(ROOT, f)).size > 2000));
 
-  // 미배선 — 본편/금지 파일에 새 모듈 흔적 0 (다음 PR 통합 배선 예정)
-  const FORBIDDEN = ['act1.html', 'src/act1/act1_combat.js', 'src/act1/act1_config.js', 'src/act1/act1_world.js', 'index.html', 'src/v2/opening.js', 'qa/live_v2_opening_flow.py', 'qa/test_unified_entry_flow.py'];
-  const forbiddenSrc = FORBIDDEN.filter((f) => exists(f)).map((f) => read(f)).join('\n');
-  check('미배선 — 금지 파일 8종에 신규 모듈 import/참조 0', !/player_stats_speed|save_and_respawn|enemy_ai_balance|act1_player_stats_speed|act1_save_and_respawn|act1_enemy_ai_balance/.test(forbiddenSrc));
+  // 2026-12-26 통합 배선 완료 — PR #843·#844 6모듈이 act1_wired_bridge.js(ES 모듈)로 act1.html 본편에 실배선됐다.
+  //  · 배선 지점: act1.html(<script type=module src=act1_wired_bridge.js>) → act1_wired_bridge.js(6모듈 import) → act1_combat.js(window.Act1Wired 사용)
+  //  · 여전히 동결(무수정): 설정·월드·오프닝·통합 E2E — 배선은 브리지 계층에서만.
+  const bridgePath = resolve(ROOT, 'src/act1/act1_wired_bridge.js');
+  const bridgeSrc = exists(bridgePath) ? read(bridgePath) : '';
+  const wiredRe = /player_stats_speed|save_and_respawn|enemy_ai_balance|landscape_fullscreen|rank_ceremony|mount_system/;
+  const htmlSrc = exists(resolve(ROOT, 'act1.html')) ? read(resolve(ROOT, 'act1.html')) : '';
+  const combatSrc = exists(resolve(ROOT, 'src/act1/act1_combat.js')) ? read(resolve(ROOT, 'src/act1/act1_combat.js')) : '';
+  check('배선 완료 — act1_wired_bridge 6모듈 import · act1.html 브리지 로드 · act1_combat.js 실사용', exists(bridgePath) && wiredRe.test(bridgeSrc) && /act1_wired_bridge\.js/.test(htmlSrc) && /Act1Wired|wired\(\)/.test(combatSrc));
 
-  // git 기준 — origin/main 대비 금지 파일 변경 0줄 (git 저장소일 때만)
+  const UNTOUCHED = ['src/act1/act1_config.js', 'src/act1/act1_world.js', 'index.html', 'src/v2/opening.js', 'qa/live_v2_opening_flow.py', 'qa/test_unified_entry_flow.py'];
+  const untouchedSrc = UNTOUCHED.filter((f) => exists(resolve(ROOT, f))).map((f) => read(resolve(ROOT, f))).join('\n');
+  check('동결 6파일 — 설정·월드·오프닝·통합 E2E 에는 모듈 참조 0', !/player_stats_speed|save_and_respawn|enemy_ai_balance|act1_wired_bridge/.test(untouchedSrc));
+
+  // git 기준 — origin/main 대비 동결 6파일 변경 0줄 (act1.html·act1_combat.js 만 배선 수정 허용 · git 저장소일 때만)
   const probe = spawnSync('git', ['-C', REPO, 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' });
   if (probe.status === 0 && String(probe.stdout).trim() === 'true') {
     const hasOrigin = spawnSync('git', ['-C', REPO, 'rev-parse', '--verify', 'origin/main'], { encoding: 'utf8' }).status === 0;
     if (hasOrigin) {
-      const diff = spawnSync('git', ['-C', REPO, 'diff', '--name-only', 'origin/main', '--', ...FORBIDDEN.map((f) => 'medieval-guild/' + f)], { encoding: 'utf8' });
+      const diff = spawnSync('git', ['-C', REPO, 'diff', '--name-only', 'origin/main', '--', ...UNTOUCHED.map((f) => 'medieval-guild/' + f)], { encoding: 'utf8' });
       const changed = String(diff.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean);
-      check('git diff origin/main — 금지 파일 8종 0줄 수정', diff.status === 0 && changed.length === 0, changed);
+      check('git diff origin/main — 동결 6파일 0줄 수정', diff.status === 0 && changed.length === 0, changed);
     } else {
-      console.log('(참고: origin/main 참조 없음 — git 금지 파일 대조 생략)');
+      console.log('(참고: origin/main 참조 없음 — git 동결 파일 대조 생략)');
     }
   } else {
-    console.log('(참고: git 저장소 아님 — git 금지 파일 대조 생략)');
+    console.log('(참고: git 저장소 아님 — git 동결 파일 대조 생략)');
   }
 }
 

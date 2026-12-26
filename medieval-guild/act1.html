@@ -9,6 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="등불의 순례 1막">
+<link rel="manifest" href="./manifest.json">
 <title>등불의 순례 1막 — 외진 오두막 · 작은 고향</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -225,11 +226,25 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 
 /* ── 유품 팝업(1막 최고 화면) ── */
 #a1ItemPop,#a1LetterPop{position:fixed;inset:0;z-index:55;display:flex;align-items:center;justify-content:center;background:rgba(5,4,3,.62);}
-.a1-item-card{width:min(400px,calc(100vw - 48px - var(--safe-left) - var(--safe-right)));padding:22px 24px 20px;text-align:center;animation:a1pop .34s cubic-bezier(.2,1.4,.4,1);}
+.a1-item-card{width:min(400px,calc(100vw - 48px - var(--safe-left) - var(--safe-right)));padding:22px 24px 20px;text-align:center;animation:a1pop .34s cubic-bezier(.2,1.4,.4,1);max-height:calc(100vh - 16px - var(--safe-top,0px) - var(--safe-bottom,0px));overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;}
+/* 모바일 가로 844×390 — 유품·편지 팝업 세로 넘침 0 (컴팩트 패딩 + 내부 스크롤) */
+@media (max-height:480px){
+  #a1ItemPop .a1-item-card,#a1LetterPop .a1-item-card,#a1SkillBookPop .a1-item-card,.a1-sb-card,#a1NotePop .a1-item-card{padding:10px 16px 10px;max-height:calc(100vh - 8px - var(--safe-top,0px) - var(--safe-bottom,0px));}
+  .a1-item-card .rarity{margin-bottom:4px;font-size:9.5px;letter-spacing:.14em;gap:5px;}
+  .a1-item-card .rarity .lv{font-size:9.5px;padding:1px 6px;}
+  .a1-item-card h2{font-size:15px;letter-spacing:.03em;}
+  .a1-item-card .tier{margin-top:1px;font-size:9px;letter-spacing:.12em;}
+  .a1-item-card p{margin:6px 0 7px;font-size:10.5px;line-height:1.5;}
+  .a1-item-card .unsell{font-size:9px;padding:2px 9px;letter-spacing:.1em;}
+  .a1-item-card .a1-btn{margin-top:8px;padding:7px 22px;font-size:11.5px;min-height:30px;}
+  #a1ItemPop .a1-item-card br,#a1LetterPop .a1-item-card br,#a1SkillBookPop .a1-item-card br{display:none;}
+}
 @keyframes a1pop{from{opacity:0;transform:scale(.86) translateY(12px);}to{opacity:1;transform:none;}}
 .a1-item-card .rarity{display:flex;align-items:center;justify-content:center;gap:7px;font-size:10.5px;letter-spacing:.22em;color:var(--a1-gold);margin-bottom:10px;}
 .a1-item-card .rarity .lv{display:inline-block;padding:2px 7px;border-radius:3px;background:linear-gradient(180deg,#f6d68f,#c8933c);color:#241708;font:800 11px/1.2 var(--sans);letter-spacing:.03em;}
 .a1-item-card h2{font-family:var(--serif);font-size:20px;color:var(--a1-gold-hi);letter-spacing:.04em;}
+/* 2026-12-26 — h2 안의 SVG 아이콘(검·지팡이 등)이 크기 지정 없이 100% 로 불어나 유품 팝업이 세로로 넘치던 원인 → 글자 크기에 맞춘다 */
+.a1-item-card h2 .a1-svg{width:1.05em;height:1.05em;vertical-align:-0.14em;display:inline-block;margin-right:1px;flex:none;}
 .a1-item-card .tier{margin-top:4px;font-size:11px;color:var(--a1-muted);letter-spacing:.2em;}
 .a1-item-card p{margin:13px 0 14px;font-size:12.8px;line-height:1.72;color:var(--a1-salt);opacity:.94;}
 .a1-item-card .unsell{display:inline-block;font-size:10.5px;letter-spacing:.16em;color:#e8b1a8;border:1px solid rgba(163,54,44,.65);border-radius:6px;padding:3px 12px;background:rgba(163,54,44,.12);}
@@ -514,6 +529,18 @@ body.a1-wake-cine #a1Toast{opacity:0;}
           <div class="gbag-baghead">
             <div class="gbag-bagtitle"><h2>가방</h2><span>보유 <b id="bagCount">3</b> / <span id="bagCap">24</span>칸</span></div>
             <div class="gbag-meters"><div class="meter"><div class="mt"><span>무게 · 슬롯</span><span><b id="bagWeight">3</b> / <span id="bagWeightMax">24</span></span></div><div class="track"><i id="bagWeightBar"></i></div></div></div>
+          </div>
+          <!-- 캐릭터 스탯 — 레벨업 +3점 자유 분배(힘·민첩·지능·체력) · 이동/공격 속도 1:1 단일 공식 표시 (PR #844 · player_stats_speed.js) -->
+          <div class="gbag-charsheet" id="bagCharSheet" aria-label="캐릭터 스탯 분배">
+            <div class="cs-head"><b>캐릭터 스탯</b><span class="cs-lv" id="csLv">Lv.1</span><span class="cs-pt">남은 포인트 <b id="csUnspent">0</b>점</span></div>
+            <div class="cs-grid" id="csGrid">
+              <div class="cs-stat" data-stat="str"><span class="cs-n">힘</span><b class="cs-v" id="csValStr">5</b><button type="button" class="cs-plus" data-stat="str" aria-label="힘에 1점 분배">+</button></div>
+              <div class="cs-stat" data-stat="dex"><span class="cs-n">민첩</span><b class="cs-v" id="csValDex">5</b><button type="button" class="cs-plus" data-stat="dex" aria-label="민첩에 1점 분배">+</button></div>
+              <div class="cs-stat" data-stat="int"><span class="cs-n">지능</span><b class="cs-v" id="csValInt">5</b><button type="button" class="cs-plus" data-stat="int" aria-label="지능에 1점 분배">+</button></div>
+              <div class="cs-stat" data-stat="vit"><span class="cs-n">체력</span><b class="cs-v" id="csValVit">5</b><button type="button" class="cs-plus" data-stat="vit" aria-label="체력에 1점 분배">+</button></div>
+            </div>
+            <div class="cs-derived" id="csDerived"></div>
+            <div class="cs-speed"><span id="csMoveSpeed">이동 속도 100% (4.2 m/s · 도보)</span><span id="csAtkSpeed">공격 속도 100% (0.58초 · 한손검)</span></div>
           </div>
           <div class="gbag-filters">
             <div class="frow" id="bagRarityFilters" role="group" aria-label="등급 필터"></div>
@@ -979,6 +1006,8 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 </script>
 <!-- 2탄 HUD 아이콘·직위 브리지(ES 모듈) — PR #773 컬러 다크판타지 SVG 34종+상단 메뉴 5종 · PR #770 직위/칭호 -->
 <script type="module" src="./src/act1/act1_hud_bridge.js?v=1"></script>
+<!-- 1막 본편 통합 배선 브리지 — PR #843(가로 전체화면·서임 배너·군마) + PR #844(스탯/이속·공속·저장/부활·선공/비선공 AI) 모듈을 window.Act1Wired 로 노출 -->
+<script type="module" src="./src/act1/act1_wired_bridge.js?v=1"></script>
 <!-- 1막 전투 HUD v3(PR #806 act1_hud_v3.js) 실연결 — 버튼·조이스틱 콜백을 act1_combat.js 의 A1 API 로 연결 -->
 <script type="module">
 import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=2';
