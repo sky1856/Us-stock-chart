@@ -30,7 +30,7 @@ import {
 } from '../act1/nature_darkengine.js';
 
 export const MODULE_ID = 'canal_kit_darkengine';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '2.0.0';
 export const DEFAULT_SEED = 0xca7a1;
 export const TAU = Math.PI * 2;
 
@@ -38,39 +38,47 @@ export const TAU = Math.PI * 2;
    0. 6m 그리드 · 기준 좌표계 · 모듈 카탈로그 12종 · 선박 3종 · 기준선(CANAL_STANDARD)
    ═════════════════════════════════════════════════════════════════════════════ */
 export const CANAL_GRID = Object.freeze({
-  tile: 6,            // 모듈 1칸 (X·Z 6m)
-  module: 6,
-  waterWidth: 3.0,    // 수로 폭 (m)
-  waterHalf: 1.5,
-  waterY: 0,          // 수면 기준 높이 (m)
-  bedY: -1.25,        // 수로 바닥 (m)
-  quayY: 1.05,        // 석조 호안 상단(통행로) 높이 (m)
-  curbH: 0.16,        // 호안 안쪽 갓돌 높이 (m)
-  wallThick: 0.55,    // 곡선 호안 벽 두께 (m)
-  archRadius: 1.15,   // 1연 아치 반지름 (m)
-  archSpring: 0.30,   // 아치 시작 높이 (m)
-  deckRise: 0.72      // 아치교 정점 솟음 (m)
+  tile: 20,            // 메인 모듈 1칸 (X·Z 20m) — 수로 14m + 좌우 호안 3m
+  module: 20,
+  waterWidth: 14.0,    // 메인 수로 폭 (m) — 현실 규격 (물자 수송 바지선 2척 좌우 교행)
+  waterHalf: 7.0,
+  waterY: 0,           // 수면 기준 높이 (m)
+  bedY: -2.6,          // 수로 바닥 (m)
+  quayY: 3.0,          // 석조 호안 상단(통행로) 높이 (m)
+  curbH: 0.16,         // 호안 안쪽 갓돌 높이 (m)
+  wallThick: 0.75,     // 곡선 호안 벽 두께 (m)
+  quayWidth: 3.0,      // 호안 통행로 폭 (m)
+  archRadius: 7.5,     // 아치 반폭 — 타원 아치 (m)
+  archSpring: 0.4,     // 아치 시작 높이 (m)
+  archRise: 5.4,       // 아치 정점 높이 (수면 기준, m) — 바지선 돛대 3.45m + 여유 1.95m
+  deckRise: 3.4,       // 교면 정점이 호안 상단보다 솟는 높이 (m)
+  bridgeWidth: 4.6,    // 교면 폭 (X 방향, m)
+  branchWaterWidth: 6.5,
+  branchWaterHalf: 3.25
 });
 
 export const MODULE_IDS = Object.freeze([
   'canal-straight', 'canal-curve', 'canal-t-junction', 'canal-embankment',
   'lock-gate', 'bridge-arch-single', 'bridge-arch-double', 'mooring-quay',
-  'wooden-dock', 'stone-stair-landing', 'wooden-crane-dock', 'lighthouse'
+  'wooden-dock', 'stone-stair-landing', 'wooden-crane-dock', 'lighthouse',
+  'branch-straight', 'branch-bridge-wood'
 ]);
 
 export const MODULE_CATALOG = Object.freeze([
-  Object.freeze({ id: 'canal-straight', index: 1, group: 'canal', stage: 1, icon: '🛶', label: '직선 수로', en: 'STRAIGHT CANAL', tag: '석조 호안 · 물가 계단 · 배수 그레이트' }),
-  Object.freeze({ id: 'canal-curve', index: 2, group: 'canal', stage: 1, icon: '↩️', label: '곡선 수로', en: 'CURVED CANAL', tag: '90° 곡선 호안 · 둥근 수로 벽' }),
-  Object.freeze({ id: 'canal-t-junction', index: 3, group: 'canal', stage: 1, icon: '🔀', label: 'T자 합류부', en: 'T-JUNCTION', tag: '본류 + 지선 합류 · 모서리 갓돌' }),
+  Object.freeze({ id: 'canal-straight', index: 1, group: 'canal', stage: 1, icon: '🛶', label: '직선 수로', en: 'STRAIGHT CANAL 14m', tag: '메인 폭 14m · 석조 호안 3m · 물가 계단 · 배수 그레이트' }),
+  Object.freeze({ id: 'canal-curve', index: 2, group: 'canal', stage: 1, icon: '↩️', label: '곡선 수로', en: 'CURVED CANAL 14m', tag: '90° 곡선 호안 (r 7~21m) · 둥근 수로 벽' }),
+  Object.freeze({ id: 'canal-t-junction', index: 3, group: 'canal', stage: 1, icon: '🔀', label: 'T자 합류부', en: 'T-JUNCTION 14m+6.5m', tag: '메인 14m + 지선 6.5m 합류 · 모서리 받침 돌' }),
   Object.freeze({ id: 'canal-embankment', index: 4, group: 'canal', stage: 1, icon: '⛏️', label: '흙 제방', en: 'EARTH EMBANKMENT', tag: '0~1단계 초기 공사 · 말뚝 가설벽 · 자루 · 판재' }),
-  Object.freeze({ id: 'lock-gate', index: 5, group: 'lock', stage: 2, icon: '🚪', label: '가동식 목조 수문', en: 'MOVABLE LOCK GATE', tag: '여닫이 목조 문짝 2짝 · 톱니 윈치 · 쇠사슬 · 물살 포말' }),
-  Object.freeze({ id: 'bridge-arch-single', index: 6, group: 'bridge', stage: 2, icon: '🌉', label: '1연 아치 돌다리', en: 'SINGLE-ARCH BRIDGE', tag: '반원 아치 1연 · 혹등 판석 교면 · 난간 기둥' }),
-  Object.freeze({ id: 'bridge-arch-double', index: 7, group: 'bridge', stage: 2, icon: '🌉', label: '2연 아치 돌다리', en: 'DOUBLE-ARCH BRIDGE', tag: '쌍 아치 2연 · 중앙 교각 · 혹등 교면' }),
-  Object.freeze({ id: 'mooring-quay', index: 8, group: 'harbor', stage: 2, icon: '⚓', label: '계류 부두', en: 'MOORING QUAY', tag: '석조 부두 · 계류 말뚝 4기 · 쇠고리 · 밧줄' }),
-  Object.freeze({ id: 'wooden-dock', index: 9, group: 'harbor', stage: 2, icon: '🏮', label: '선착장', en: 'WOODEN DOCK', tag: '널빤지 잔교 · 말뚝 · 사다리 · 등불 기둥' }),
-  Object.freeze({ id: 'stone-stair-landing', index: 10, group: 'harbor', stage: 2, icon: '🪜', label: '계단 선착장', en: 'STONE STAIR LANDING', tag: '성곽 흉벽 석조 계단 · 물가까지 넓은 계단' }),
-  Object.freeze({ id: 'wooden-crane-dock', index: 11, group: 'harbor', stage: 3, icon: '🏗️', label: '목조 크레인', en: 'WOODEN CRANE DOCK', tag: 'A프레임 목조 크레인 · 도르래 · 갈고리 · 화물' }),
-  Object.freeze({ id: 'lighthouse', index: 12, group: 'harbor', stage: 3, icon: '🗼', label: '등대', en: 'LIGHTHOUSE', tag: '원형 석탑 · 유리 등실 · 황동 돔 · 외돌계단' })
+  Object.freeze({ id: 'lock-gate', index: 5, group: 'lock', stage: 2, icon: '🚪', label: '가동식 목조 수문', en: 'MOVABLE LOCK GATE 14m', tag: '문짝 2짝(각 6.5m) · 윈치 · 쇠사슬 · 통로 폭 13m · 물살 포말' }),
+  Object.freeze({ id: 'bridge-arch-single', index: 6, group: 'bridge', stage: 2, icon: '🌉', label: '1연 아치 돌다리', en: 'SINGLE-ARCH BRIDGE', tag: '타원 아치 개구부 15m × 높이 5.4m · 혹등 판석 교면 · 램프등' }),
+  Object.freeze({ id: 'bridge-arch-double', index: 7, group: 'bridge', stage: 2, icon: '🌉', label: '2연 아치 돌다리', en: 'DOUBLE-ARCH BRIDGE', tag: '메인 아치 15m + 둑 옆 보행 아치 · 혹등 교면' }),
+  Object.freeze({ id: 'mooring-quay', index: 8, group: 'harbor', stage: 2, icon: '⚓', label: '계류 부두', en: 'MOORING QUAY', tag: '석조 부두 6.5m · 계류 말뚝 10기 · 쇠고리 · 밧줄' }),
+  Object.freeze({ id: 'wooden-dock', index: 9, group: 'harbor', stage: 2, icon: '🏮', label: '선착장', en: 'WOODEN DOCK', tag: '널빤지 잔교 9m · 말뚝 · 사다리 · 등불 기둥' }),
+  Object.freeze({ id: 'stone-stair-landing', index: 10, group: 'harbor', stage: 2, icon: '🪜', label: '계단 선착장', en: 'STONE STAIR LANDING', tag: '성곽 흉벽 석조 계단 9단 · 물속까지 넓은 계단' }),
+  Object.freeze({ id: 'wooden-crane-dock', index: 11, group: 'harbor', stage: 3, icon: '🏗️', label: '목조 크레인', en: 'WOODEN CRANE DOCK', tag: 'A프레임 목조 크레인 7.6m · 도르래 · 갈고리 · 화물' }),
+  Object.freeze({ id: 'lighthouse', index: 12, group: 'harbor', stage: 3, icon: '🗼', label: '등대', en: 'LIGHTHOUSE', tag: '원형 석탑 7.6m · 유리 등실 · 황동 돔 · 외돌계단' }),
+  Object.freeze({ id: 'branch-straight', index: 13, group: 'branch', stage: 1, icon: '🌿', label: '지선 수로', en: 'BRANCH CANAL 6.5m', tag: '지선 폭 6.5m · 나룻배 통행 · 호안 3m' }),
+  Object.freeze({ id: 'branch-bridge-wood', index: 14, group: 'branch', stage: 2, icon: '🌉', label: '지선 나무다리', en: 'BRANCH WOODEN BRIDGE', tag: '트레슬 목조 다리 · 하부 통과 높이 3.35m · 나룻배 여유 통과' })
 ]);
 
 export const VESSEL_IDS = Object.freeze(['canal-rowboat', 'cargo-barge', 'large-carrack']);
@@ -98,12 +106,12 @@ export const VESSELS = Object.freeze({
 
 /** 다크엔진 운하 키트 표준 기준선 — QA(test_canal_kit_darkengine.mjs)가 이 수치로 통과/실패를 판정한다. */
 export const CANAL_STANDARD = Object.freeze({
-  version: '1.0.0',
-  moduleCount: 12,
+  version: '2.0.0',
+  moduleCount: 14,
   vesselCount: 3,
   grid: Object.freeze({
-    tile: 6, waterWidth: 3.0, waterHalf: 1.5, waterY: 0, bedY: -1.25, quayY: 1.05, curbH: 0.16,
-    archRadius: 1.15, archSpring: 0.30, deckRise: 0.72
+    tile: 20, waterWidth: 14.0, waterHalf: 7.0, waterY: 0, bedY: -2.6, quayY: 3.0, curbH: 0.16, quayWidth: 3.0,
+    archRadius: 7.5, archSpring: 0.4, archRise: 5.4, deckRise: 3.4, bridgeWidth: 4.6, branchWaterWidth: 6.5, branchWaterHalf: 3.25
   }),
   texture: Object.freeze({ size: 256, minStd: 0.02, tileMetersStone: 4, tileMetersWood: 2, tileMetersEarth: 4 }),
   water: Object.freeze({ flowSpeed: 0.62, harborFlowSpeed: 0.14, flowStripeMin: 0.28, waveScaleCanal: 1.0, waveScaleHarbor: 0.85 }),
@@ -112,16 +120,29 @@ export const CANAL_STANDARD = Object.freeze({
     animSpeed: 1.15,            // 1/s — 0↔1 전환 속도
     passableT: 0.82,            // 통행 가능 열림 비율
     leafCount: 2,
-    doorWidth: 1.5, doorHeight: 2.5, doorTop: 1.75, doorBottom: -0.75,
-    pierHeight: 3.55, pierTopY: 3.55,
+    pierInner: 6.5,             // 교각 수로 쪽 면 z = ±6.5 → 통로 폭 13m
+    pierTopY: 5.2,              // 교각 상단 높이 (m)
+    doorWidth: 6.5, doorHeight: 3.8, doorTop: 2.9, doorBottom: -0.9,
     upstreamRiseClosed: 0.42,   // m — 수문 닫힘 시 상류 수위 상승
-    gearTeeth: 10, gearRadius: 0.42, chainCount: 4, foamOpacityClosed: 0.85
+    gearTeeth: 12, gearRadius: 0.7, chainCount: 4, foamOpacityClosed: 0.85
   }),
+  passage: Object.freeze({
+    minClearWidth: 10.0,             // 수문·아치교 통로 최소 폭 (m)
+    bridgeClearWidthWater: 15.0,      // 아치 개구부 폭 (수면)
+    bridgeClearHeight: 5.4,           // 아치 정점 하부 높이 (수면 기준, m)
+    bridgeClearWidthAtBargeMast: 11.88, // 바지선 돛대 높이(3.45m)에서의 아치 통과 폭 (m)
+    lockClearWidth: 13.0,             // 수문 통로 폭 (좌우 교각 안쪽 면 사이, m)
+    lockClearHeight: 5.2,             // 수문 교각 상단 높이 (통로 상부 장애물 0, m)
+    branchClearHeight: 3.35,          // 지선 나무다리 하부 통과 높이 (m)
+    passingLaneZ: 2.5,                // 바지선 교행 차로 반간격 (z = ±2.5m)
+    passingGapMin: 1.5                // 교행 여유 간격 최소 (m)
+  }),
+  branchBridge: Object.freeze({ underClearance: 3.35, deckRise: 0.45, halfSpanX: 7.6, halfWidthZ: 1.4 }),
   vessel: Object.freeze({
     buoyancyPitchAmp: 0.026, buoyancyRollAmp: 0.044, bobAmp: 0.07,
     rowboatLength: 4.3, bargeLength: 9.2, carrackLength: 22,
     carrackMasts: 3, bargeMasts: 1, rowboatOars: 2,
-    rowboatMinSpeed: 1.2, bargeCruiseRadius: 12.5, carrackBluewaterDraft: 2.1
+    rowboatMinSpeed: 1.2, bargeAxisSpeed: 1.05, rowboatAxisSpeed: 0.9, passingLaneZ: 2.5, carrackBluewaterDraft: 2.1
   }),
   nature: Object.freeze({ rocksMin: 16, treesMin: 30, willowsMin: 5, species: Object.freeze(['pine', 'oak', 'birch', 'willow', 'dead']) })
 });
@@ -490,6 +511,8 @@ export function createCanalStyle(opts = {}) {
   std('rope', { color: 0x8a7248, roughness: 0.98, metalness: 0.0 });
   std('straw', { color: 0xb89b5e, roughness: 0.96, metalness: 0.0 });
   std('glass', { color: 0x6b4a1e, emissive: 0xffb44c, emissiveIntensity: 1.55, roughness: 0.35, metalness: 0.0, side: THREE.DoubleSide });
+  std('roof', { color: 0x5a3b2e, roughness: 0.9, metalness: 0.0 });
+  std('plaster', { color: 0xd9cbb0, map: textures.cloth.map, bumpMap: textures.cloth.bumpMap, bumpScale: 0.8, roughness: 0.95, metalness: 0.0 });
 
   for (const k of ['stone', 'trim', 'base', 'paving', 'wood', 'plank', 'earth']) attachCanalWeathering(mats[k], weatherCfg);
 
@@ -770,124 +793,138 @@ function addGrateZ(B, x, y0, faceZ, dir = -1, w = 0.72, h = 0.56) {
 }
 
 /* ═════════════════════════════════════════════════════════════════════════════
-   4. 운하 키트 12종 빌더 — ① 직선 · ② 곡선 · ③ T자 합류부 · ④ 흙 제방 (0~1단계)
+   4. 운하 키트 v2 빌더 — 메인 20m 타일(수로 14m) · 지선 6.5m (현실 규격 확장)
+      · 시안 concept-canal-wide-realistic-v2.png 비율 매칭: 아치 개구부 15m · 바지선 2척 교행(차로 z ±2.5)
    ═════════════════════════════════════════════════════════════════════════════ */
+/** 벽면 배수 그레이트(X면) — 평면 x 위치 faceX, facing ±X */
+function addGrateX(B, z, y0, faceX, dir = -1, w = 0.72, h = 0.56) {
+  addBox(B, 'dark', 0.05, h, w, faceX + dir * 0.02, y0, z);
+  for (let i = 0; i < 5; i++) addBox(B, 'iron', 0.06, h - 0.06, 0.055, faceX + dir * 0.055, y0 + 0.03, z - w / 2 + 0.09 + i * ((w - 0.18) / 4));
+  addBox(B, 'iron', 0.07, 0.05, w + 0.08, faceX + dir * 0.05, y0 + h - 0.02, z);
+  addBox(B, 'iron', 0.07, 0.05, w + 0.08, faceX + dir * 0.05, y0 - 0.01, z);
+}
+
 function buildCanalStraight(B, ctx, opts) {
   const G = CANAL_GRID;
-  addBox(B, 'base', 6, 0.3, 3.1, 0, G.bedY - 0.06, 0);
-  // +Z 호안 (물가 계단 recess: x -2.2..-0.4)
-  addQuayBlock(B, { x0: -3, x1: -2.2, z0: 1.5, z1: 3.0, curbs: ['nz'] });
-  addQuayBlock(B, { x0: -0.4, x1: 3.0, z0: 1.5, z1: 3.0, curbs: ['nz'] });
-  addQuayBlock(B, { x0: -2.2, x1: -0.4, z0: 2.36, z1: 3.0, curbs: [] });
+  addBox(B, 'base', G.tile, 0.4, G.waterWidth + 0.2, 0, G.bedY - 0.1, 0);
+  // +Z 호안 (물가 계단 recess: x -6.2..-1.4)
+  addQuayBlock(B, { x0: -10, x1: -6.2, z0: 7, z1: 10, curbs: ['nz'] });
+  addQuayBlock(B, { x0: -1.4, x1: 10, z0: 7, z1: 10, curbs: ['nz'] });
+  addQuayBlock(B, { x0: -6.2, x1: -1.4, z0: 9.2, z1: 10, curbs: [] });
   // -Z 호안
-  addQuayBlock(B, { x0: -3, x1: 3, z0: -3.0, z1: -1.5, curbs: ['pz'] });
-  // 물가 계단 4단 (recess 안, 수면 쪽으로 내려감)
-  for (let i = 0; i < 4; i++) {
-    const top = G.quayY - (i + 1) * 0.30;
-    const zFar = 2.36 - i * 0.34, zNear = zFar - 0.34;
-    addBox(B, 'trim', 1.8, top - G.bedY, 0.34, -1.3, G.bedY, (zFar + zNear) / 2);
+  addQuayBlock(B, { x0: -10, x1: 10, z0: -10, z1: -7, curbs: ['pz'] });
+  // 물가 계단 9단 (recess 안, 수면 쪽으로 내려감 · 마지막 단 물속)
+  for (let i = 0; i < 9; i++) {
+    const top = G.quayY - (i + 1) * 0.3;
+    const zFar = 9.2 - i * 0.36, zNear = zFar - 0.36;
+    addBox(B, 'trim', 4.8, top - G.bedY, 0.36, -3.8, G.bedY, (zFar + zNear) / 2);
   }
-  addBox(B, 'trim', 0.14, 0.52, 0.92, -2.27, G.quayY, 1.86);
-  addBox(B, 'trim', 0.14, 0.52, 0.92, -0.33, G.quayY, 1.86);
-  // 배수 그레이트 — -Z 벽면 + +Z 포장면
-  addGrateZ(B, 1.6, 0.3, -1.5, 1, 0.72, 0.56);
-  addBox(B, 'iron', 0.6, 0.025, 0.34, 1.6, G.quayY + 0.07, 2.34);
-  addBox(B, 'dark', 0.48, 0.02, 0.24, 1.6, G.quayY + 0.086, 2.34);
+  addBox(B, 'trim', 0.3, 1.0, 1.3, -6.05, G.quayY, 8.1);
+  addBox(B, 'trim', 0.3, 1.0, 1.3, -1.55, G.quayY, 8.1);
+  // 배수 그레이트 — -Z 벽면 2기 + +Z 포장면 1기
+  addGrateZ(B, 2.2, 0.9, -7, 1, 1.0, 0.78);
+  addGrateZ(B, 6.4, 0.9, -7, 1, 1.0, 0.78);
+  addBox(B, 'iron', 0.9, 0.03, 0.52, 3.6, G.quayY + 0.07, 9.6);
+  addBox(B, 'dark', 0.72, 0.03, 0.36, 3.6, G.quayY + 0.086, 9.6);
   // 물때 돌기
-  for (let i = 0; i < 3; i++) addBox(B, 'trim', 0.55, 0.26, 0.1, -1.95 + i * 1.95, 0.12 + (i % 2) * 0.34, -1.46);
-  if (opts.water !== false) addWaterPlane(B, 6.02, 3.16, 0, 0);
+  for (let i = 0; i < 5; i++) addBox(B, 'trim', 0.8, 0.3, 0.14, -8.4 + i * 4.2, 0.2 + (i % 2) * 0.5, -6.94);
+  for (let i = 0; i < 4; i++) addBox(B, 'trim', 0.8, 0.3, 0.14, -8.6 + i * 4.2, 0.15 + (i % 2) * 0.5, 6.94);
+  // 계류용 물가 말뚝 2기 + 감긴 밧줄
+  for (const x of [1.0, 8.6]) {
+    B.add('wood', cylG(0.14, 0.17, 1.0, 8), { x, y: 0.16, z: 6.55 });
+    addTorusFlat(B, 'rope', 0.165, 0.04, x, 0.6, 6.55);
+  }
+  if (opts.water !== false) addWaterPlane(B, G.tile + 0.02, G.waterWidth + 0.06, 0, 0);
 }
 
 function buildCanalCurve(B, ctx, opts) {
-  const G = CANAL_GRID, cx = 3, cy = -3;
+  const G = CANAL_GRID, cx = 10, cy = -10;
   const a0 = Math.PI / 2, a1 = Math.PI;
-  // 안쪽 모서리 호안 (r 0.02..1.5)
-  addExtrudeCS(B, extrudeXZ(annulusShape(cx, cy, 0.02, 1.5, a0, a1), 2.3), G.bedY, 'paving', 'stone');
-  addExtrudeCS(B, extrudeXZ(annulusShape(cx, cy, 0.02, 0.95, a0, a1), 0.07), G.quayY, 'paving', 'paving');
-  addExtrudeCS(B, extrudeXZ(annulusShape(cx, cy, 0.95, 1.5, a0, a1), G.curbH), G.quayY, 'trim', 'trim');
+  const rIn = 3.0, rOut = 17.0;              // 타일 양 끝(±10)에서 수로 z -7..7 과 정확히 맞물리는 90° 곡선 (폭 14m)
+  const rb = rOut + 2.5;                     // 19.5 — 바깥 호안 안쪽 면 (타일 20m 안에 들어가는 호안 폭 2.5m)
+  // 안쪽 호안 (r 0..3)
+  addExtrudeCS(B, extrudeXZ(annulusShape(cx, cy, 0.02, rIn, a0, a1), G.quayY - G.bedY), G.bedY, 'paving', 'stone');
+  addExtrudeCS(B, extrudeXZ(annulusShape(cx, cy, 0.02, rIn - 0.6, a0, a1), 0.07), G.quayY, 'paving', 'paving');
+  addExtrudeCS(B, extrudeXZ(annulusShape(cx, cy, rIn - 0.6, rIn, a0, a1), G.curbH), G.quayY, 'trim', 'trim');
   // 수로 바닥
-  addExtrudeCS(B, extrudeXZ(annulusShape(cx, cy, 0.02, 4.6, a0, a1), 0.3), G.bedY - 0.06, 'base', 'base');
-  // 바깥 호안 = 사각형 − 사분원(r 4.5)
+  addExtrudeCS(B, extrudeXZ(annulusShape(cx, cy, 0.02, rOut + 0.25, a0, a1), 0.4), G.bedY - 0.1, 'base', 'base');
+  // 바깥 호안 = 사각형 − 사분원(r 19.5)
   const bank = new THREE.Shape();
-  bank.moveTo(-3, -3); bank.lineTo(3, -3); bank.lineTo(3, 3); bank.lineTo(-3, 3); bank.closePath();
+  bank.moveTo(-10, -10); bank.lineTo(10, -10); bank.lineTo(10, 10); bank.lineTo(-10, 10); bank.closePath();
   const hole = new THREE.Path();
-  hole.moveTo(cx - 4.5, cy); hole.absarc(cx, cy, 4.5, Math.PI, Math.PI / 2, true); hole.lineTo(cx, cy); hole.closePath();
+  hole.moveTo(cx - rb, cy); hole.absarc(cx, cy, rb, Math.PI, Math.PI / 2, true); hole.lineTo(cx, cy); hole.closePath();
   bank.holes.push(hole);
-  addExtrudeCS(B, extrudeXZ(bank, 2.3), G.bedY, 'paving', 'stone');
-  addExtrudeCS(B, extrudeXZ(annulusShape(cx, cy, 4.5, 5.1, a0, a1), G.curbH), G.quayY, 'trim', 'trim');
-  // 물 (수로 채널 r 1.48..4.52)
-  if (opts.water !== false) addExtrudeCS(B, extrudeXZ(annulusShape(cx, cy, 1.48, 4.52, a0, a1), 0.016), -0.004, 'water', 'water');
-  // 물때 돌기 (바깥 벽 곡면, 호도 π/2~π 안에서만)
-  for (let i = 0; i < 3; i++) {
-    const a = Math.PI * (0.58 + i * 0.16);
-    const rx = cx + Math.cos(a) * 4.42, rz = -(cy + Math.sin(a) * 4.42);
-    addBox(B, 'trim', 0.5, 0.26, 0.12, rx, 0.14 + (i % 2) * 0.3, rz, { ry: a + Math.PI / 2 });
+  addExtrudeCS(B, extrudeXZ(bank, G.quayY - G.bedY), G.bedY, 'paving', 'stone');
+  addExtrudeCS(B, extrudeXZ(annulusShape(cx, cy, rb, 20.0, a0, a1), G.curbH), G.quayY, 'trim', 'trim');
+  // 물 (수로 채널 r 2.98..17.02)
+  if (opts.water !== false) addExtrudeCS(B, extrudeXZ(annulusShape(cx, cy, rIn - 0.02, rOut + 0.02, a0, a1), 0.016), -0.004, 'water', 'water');
+  // 물때 돌기 (바깥 벽 곡면)
+  for (let i = 0; i < 5; i++) {
+    const a = Math.PI * (0.54 + i * 0.1);
+    const rx = cx + Math.cos(a) * (rOut - 0.08), rz = -(cy + Math.sin(a) * (rOut - 0.08));
+    addBox(B, 'trim', 0.8, 0.3, 0.15, rx, 0.18 + (i % 2) * 0.5, rz, { ry: a + Math.PI / 2 });
+  }
+  // 안쪽 호안 물가 말뚝 2기
+  for (const a of [Math.PI * 0.62, Math.PI * 0.86]) {
+    B.add('wood', cylG(0.14, 0.17, 1.0, 8), { x: cx + Math.cos(a) * (rIn - 0.45), y: 0.16, z: -(cy + Math.sin(a) * (rIn - 0.45)) });
   }
 }
 
 function buildCanalTJunction(B, ctx, opts) {
-  const G = CANAL_GRID;
-  addBox(B, 'base', 6, 0.3, 3.1, 0, G.bedY - 0.06, 0);
-  addBox(B, 'base', 3.0, 0.3, 1.6, 0, G.bedY - 0.06, 2.3);
-  addQuayBlock(B, { x0: -3, x1: 3, z0: -3, z1: -1.5, curbs: ['pz'] });
-  addQuayBlock(B, { x0: -3, x1: -1.5, z0: 1.5, z1: 3.0, curbs: ['nz', 'px'] });
-  addQuayBlock(B, { x0: 1.5, x1: 3.0, z0: 1.5, z1: 3.0, curbs: ['nz', 'nx'] });
-  // 지선 끝 테두리 갓돌
-  addBox(B, 'trim', 1.5, G.curbH, 0.34, -2.25, G.quayY, 2.83);
-  addBox(B, 'trim', 1.5, G.curbH, 0.34, 2.25, G.quayY, 2.83);
-  // 지선 입구 모서리 받침
-  addBox(B, 'trim', 0.52, 0.34, 0.52, -1.72, 0.2, 1.72);
-  addBox(B, 'trim', 0.52, 0.34, 0.52, 1.72, 0.2, 1.72);
-  addGrateZ(B, -2.2, 0.3, -1.5, 1, 0.68, 0.54);
-  if (opts.water !== false) { addWaterPlane(B, 6.02, 3.16, 0, 0); addWaterPlane(B, 3.0, 1.5, 0, 2.26, 0.016); }
+  const G = CANAL_GRID, bh = G.branchWaterHalf;           // 3.25
+  addBox(B, 'base', G.tile, 0.4, G.waterWidth + 0.2, 0, G.bedY - 0.1, 0);
+  addBox(B, 'base', bh * 2, 0.4, G.quayWidth + 0.2, 0, G.bedY - 0.1, G.waterHalf + G.quayWidth / 2);
+  addQuayBlock(B, { x0: -10, x1: 10, z0: -10, z1: -7, curbs: ['pz'] });
+  addQuayBlock(B, { x0: -10, x1: -bh, z0: 7, z1: 10, curbs: ['nz', 'px'] });
+  addQuayBlock(B, { x0: bh, x1: 10, z0: 7, z1: 10, curbs: ['nz', 'nx'] });
+  // 지선 입구 모서리 받침 돌 + 끝 테두리 갓돌
+  for (const sx of [-1, 1]) {
+    addBox(B, 'trim', 1.0, 0.5, 1.0, sx * (bh + 0.36), 0.25, 6.94);
+    addBox(B, 'trim', bh - 0.6, G.curbH, 0.5, sx * (bh / 2 + 0.5), G.quayY, 9.75);
+  }
+  addGrateZ(B, -6.4, 0.9, -7, 1, 1.0, 0.78);
+  addGrateX(B, 2.2, 0.8, bh, -1, 0.9, 0.7);
+  addGrateX(B, -2.6, 0.8, -bh, 1, 0.9, 0.7);
+  if (opts.water !== false) {
+    addWaterPlane(B, G.tile + 0.02, G.waterWidth + 0.06, 0, 0);
+    addWaterPlane(B, G.branchWaterWidth + 0.04, G.quayWidth + 0.02, 0, G.waterHalf + G.quayWidth / 2, 0.016);
+  }
 }
 
 function buildCanalEmbankment(B, ctx, opts) {
   const G = CANAL_GRID;
-  addBox(B, 'earth', 6, 0.3, 3.1, 0, G.bedY - 0.06, 0);
-  const prof = [[1.42, G.bedY], [1.5, -0.35], [1.76, 0.55], [2.12, 1.22], [2.55, 1.66], [3.0, 1.5], [3.0, G.bedY]];
-  for (const side of [1, -1]) {
-    B.addRaw('earth', loftAlongX(prof.map(([z, y]) => [side * z, y]), 6, 10));
-  }
+  addBox(B, 'earth', G.tile, 0.4, G.waterWidth + 0.2, 0, G.bedY - 0.1, 0);
+  const prof = [[6.45, G.bedY], [7.0, -0.9], [7.7, 0.6], [8.6, 1.9], [9.55, 2.95], [10.0, 2.95], [10.0, G.bedY]];
+  for (const side of [1, -1]) B.addRaw('earth', loftAlongX(prof.map(([z, y]) => [side * z, y]), G.tile, 18));
   // 0~1단계 초기 공사 흔적 — 말뚝 가설벽 · 가로 판재 · 사선 버팀목 · 자루 · 판재
-  const stakeXs = [-2.65, -0.9, 0.9, 2.65];
+  const stakeXs = [-8.8, -2.95, 2.95, 8.8];
   for (const side of [1, -1]) {
     for (const x of stakeXs) {
-      const z = side * 1.84;
-      const baseY = 0.52;
-      B.add('wood', cylG(0.085, 0.1, 1.55, 8), { x, y: baseY + 0.775, z });
-      // 말뚝 위 밧줄 감기
-      addTorusFlat(B, 'rope', 0.105, 0.028, x, baseY + 1.32, z, { rx: Math.PI / 2 });
-      // 사선 버팀목
-      addRod(B, 'wood', x + 0.28, 0.5, z + side * 0.34, x + 0.02, 1.42, z - side * 0.02, 0.055);
+      const z = side * 7.42, baseY = 0.55;
+      B.add('wood', cylG(0.13, 0.16, 2.5, 8), { x, y: baseY + 1.25, z });
+      addTorusFlat(B, 'rope', 0.17, 0.045, x, baseY + 2.1, z, { rx: Math.PI / 2 });
+      addRod(B, 'wood', x + 0.5, 0.2, z + side * 0.62, x + 0.03, 2.25, z - side * 0.03, 0.085);
     }
-    // 가로 판재 2줄 (말뚝 사이)
-    for (const [ya, hh] of [[0.86, 0.24], [1.16, 0.24]]) {
+    for (const [ya, hh] of [[1.35, 0.38], [1.9, 0.38]]) {
       for (let i = 0; i < stakeXs.length - 1; i++) {
         const xm = (stakeXs[i] + stakeXs[i + 1]) / 2;
-        addBox(B, 'wood', Math.abs(stakeXs[i + 1] - stakeXs[i]) + 0.1, hh, 0.07, xm, ya, side * 1.78);
+        addBox(B, 'wood', Math.abs(stakeXs[i + 1] - stakeXs[i]) + 0.15, hh, 0.11, xm, ya, side * 7.32);
       }
     }
-    // 자루(모래주머니) — 벽 앞 나란히
-    const bagSpots = [[-1.75, 0.62], [-1.2, 0.5], [1.25, 0.55], [1.8, 0.66]];
-    for (const [bx, by] of bagSpots) {
-      addSphere(B, 'straw', 0.3, bx, by, side * 1.32, 1.42, 0.5, 0.86, 0.15 * side, 0, 0, 9, 6);
-    }
-    // 굴러 놓은 판재
-    addBox(B, 'plank', 1.25, 0.07, 0.3, 0.2, 0.9, side * 1.98, { ry: 0.35, rz: 0.12 });
-    addBox(B, 'plank', 0.95, 0.065, 0.28, -0.55, 0.45, side * 1.42, { ry: -0.22, rz: -0.18 });
-    // 물가 자갈
-    addSphere(B, 'trim', 0.16, -0.2, -0.05, side * 1.36, 1.2, 0.7, 0.9, 0.4, 0, 0, 8, 6);
+    const bagSpots = [[-5.6, 0.35], [-3.9, 0.3], [4.0, 0.32], [5.7, 0.38], [7.4, 0.3]];
+    for (const [bx, by] of bagSpots) addSphere(B, 'straw', 0.55, bx, by, side * 6.62, 1.45, 0.52, 0.88, 0.15 * side, 0, 0, 9, 6);
+    addBox(B, 'plank', 2.6, 0.1, 0.52, 0.4, 1.3, side * 7.95, { ry: 0.28, rz: 0.1 });
+    addBox(B, 'plank', 2.1, 0.1, 0.5, -1.2, 0.72, side * 6.4, { ry: -0.2, rz: -0.15 });
+    addSphere(B, 'trim', 0.28, -0.4, -0.1, side * 6.3, 1.25, 0.75, 0.9, 0.4, 0, 0, 8, 6);
   }
-  // 흙 둑 위 이끼 돌
-  addSphere(B, 'trim', 0.24, -2.0, 1.7, 2.35, 1.3, 0.7, 1.0, 0.6);
-  addSphere(B, 'trim', 0.2, 1.9, 1.78, 2.4, 1.2, 0.65, 0.95, 2.1);
-  // 공사 자재 더미 (판재 3장 · 말뚝 2개)
-  addBox(B, 'plank', 2.0, 0.08, 0.34, 0.4, 1.66, 2.5, { ry: 0.1, rz: 0.05 });
-  addBox(B, 'plank', 1.9, 0.08, 0.32, 0.42, 1.74, 2.52, { ry: -0.06, rz: 0.04 });
-  addRod(B, 'wood', -1.9, 1.62, 2.72, -0.6, 1.74, 2.55, 0.07);
-  addRod(B, 'wood', -1.7, 1.66, 2.42, -0.5, 1.8, 2.7, 0.065);
-  if (opts.water !== false) addWaterPlane(B, 6.02, 3.16, 0, 0);
+  // 흙 둑 위 이끼 돌 · 공사 자재 더미 (판재 2장 · 말뚝 2개)
+  addSphere(B, 'trim', 0.42, -6.6, 2.85, 8.6, 1.3, 0.68, 1.0, 0.6);
+  addSphere(B, 'trim', 0.36, 6.2, 2.9, 8.7, 1.2, 0.65, 0.95, 2.1);
+  addBox(B, 'plank', 3.6, 0.12, 0.56, 2.6, 2.98, 8.6, { ry: 0.1, rz: 0.03 });
+  addBox(B, 'plank', 3.4, 0.12, 0.54, 2.65, 3.1, 8.62, { ry: -0.05, rz: 0.03 });
+  addRod(B, 'wood', -4.2, 2.9, 9.3, -1.0, 3.12, 8.9, 0.12);
+  addRod(B, 'wood', -3.8, 2.95, 8.5, -0.8, 3.2, 9.25, 0.11);
+  if (opts.water !== false) addWaterPlane(B, G.tile + 0.02, G.waterWidth + 0.06, 0, 0);
 }
 
 /* ═════════════════════════════════════════════════════════════════════════════
@@ -895,43 +932,43 @@ function buildCanalEmbankment(B, ctx, opts) {
    ═════════════════════════════════════════════════════════════════════════════ */
 function buildLockGearGroup(ctx, radius, teeth) {
   const B = createBatch(ctx.mats, 'lockGear');
-  B.add('wood', torusG(radius, 0.075, TAU, 8, 20), { ry: Math.PI / 2 });
-  B.add('iron', torusG(radius - 0.09, 0.028, TAU, 6, 20), { ry: Math.PI / 2 });
+  B.add('wood', torusG(radius, 0.09, TAU, 8, 20), { ry: Math.PI / 2 });
+  B.add('iron', torusG(radius - 0.11, 0.035, TAU, 6, 20), { ry: Math.PI / 2 });
   for (let i = 0; i < teeth; i++) {
     const a = (i / teeth) * TAU;
-    const rho = radius + 0.08;
-    B.add('wood', boxG(0.11, 0.17, 0.13), { x: 0, y: Math.cos(a) * rho, z: Math.sin(a) * rho, rx: a });
+    const rho = radius + 0.1;
+    B.add('wood', boxG(0.14, 0.2, 0.16), { x: 0, y: Math.cos(a) * rho, z: Math.sin(a) * rho, rx: a });
   }
-  B.add('wood', boxG(0.07, radius * 1.9, 0.09), { rx: 0 });
-  B.add('wood', boxG(0.07, radius * 1.9, 0.09), { rx: Math.PI / 2 });
-  B.add('iron', cylG(0.1, 0.1, 0.24, 10), { rz: Math.PI / 2 });
-  const g = B.finalize('LockGear');
-  return g;
+  B.add('wood', boxG(0.09, radius * 1.9, 0.11), { rx: 0 });
+  B.add('wood', boxG(0.09, radius * 1.9, 0.11), { rx: Math.PI / 2 });
+  B.add('iron', cylG(0.12, 0.12, 0.3, 10), { rz: Math.PI / 2 });
+  return B.finalize('LockGear');
 }
 
 function buildLockLeafGroup(ctx, zdir) {
   const L = CANAL_STANDARD.lock;
+  const len = L.doorWidth;                        // 6.5 — 한쪽 문짝 폭 (= 수로 반폭 − 교각 돌출 0.5)
   const B = createBatch(ctx.mats, 'lockLeaf');
-  // 세로 판재 5장 (두께 X 0.085, 폭 Z 0.28, 높이 2.5)
-  for (let i = 0; i < 5; i++) {
-    const zc = zdir * (0.168 + i * 0.292);
-    const xo = (i % 2 === 0) ? 0.012 : -0.012;
-    addBox(B, 'plank', 0.085, L.doorHeight, 0.276, xo, L.doorBottom, zc);
+  const n = Math.round(len / 0.2708), pw = len / n;
+  // 세로 판재 n장 (두께 X 0.1, 폭 Z pw, 높이 doorHeight)
+  for (let i = 0; i < n; i++) {
+    const zc = zdir * (pw * (i + 0.5));
+    const xo = (i % 2 === 0) ? 0.013 : -0.013;
+    addBox(B, 'plank', 0.1, L.doorHeight, pw - 0.014, xo, L.doorBottom, zc);
   }
   // 가로 장대 3줄 + 사선 버팀대 (하류 쪽 +X 면)
-  for (const yc of [1.42, 0.5, -0.42]) addBox(B, 'wood', 0.12, 0.2, 1.5, 0.105, yc - 0.1, zdir * 0.75);
-  addBeam(B, 'wood', 0.105, -0.42, zdir * 0.1, 0.105, 1.42, zdir * 1.42, 0.13, 0.09);
+  for (const yc of [L.doorTop - 0.3, L.doorTop - 1.35, L.doorBottom + 0.5]) addBox(B, 'wood', 0.16, 0.3, len - 0.12, 0.125, yc - 0.15, zdir * len / 2);
+  addBeam(B, 'wood', 0.125, L.doorBottom + 0.35, zdir * 0.4, 0.125, L.doorTop - 0.4, zdir * (len - 0.4), 0.18, 0.11);
   // 쇠 띠 2줄 (상류 쪽 -X 면) + 못머리
-  for (const yc of [1.5, -0.34]) {
-    addBox(B, 'iron', 0.05, 0.15, 1.52, -0.095, yc - 0.075, zdir * 0.75);
-    for (let i = 0; i < 4; i++) B.add('iron', cylG(0.035, 0.035, 0.07, 6), { x: -0.125, y: yc, z: zdir * (0.2 + i * 0.37), rz: Math.PI / 2 });
+  for (const yc of [L.doorTop - 0.22, L.doorBottom + 0.6]) {
+    addBox(B, 'iron', 0.06, 0.2, len - 0.08, -0.11, yc - 0.1, zdir * len / 2);
+    for (let i = 0; i < 8; i++) B.add('iron', cylG(0.05, 0.05, 0.1, 6), { x: -0.145, y: yc, z: zdir * (0.45 + i * (len - 0.9) / 7), rz: Math.PI / 2 });
   }
   // 상단 캡 + 힌지 기둥
-  addBox(B, 'wood', 0.17, 0.1, 1.56, 0, 1.75, zdir * 0.75);
-  addBox(B, 'iron', 0.14, 2.72, 0.16, 0, -0.82, 0);
-  addTorusFlat(B, 'iron', 0.1, 0.035, 0.15, 1.1, 0, { rx: 0 });
-  const g = B.finalize(zdir > 0 ? 'LockLeafA' : 'LockLeafB');
-  return g;
+  addBox(B, 'wood', 0.24, 0.14, len + 0.06, 0, L.doorTop, zdir * len / 2);
+  addBox(B, 'iron', 0.22, L.doorHeight + 0.55, 0.24, 0, L.doorBottom - 0.28, 0);
+  addTorusFlat(B, 'iron', 0.15, 0.05, 0.22, L.doorTop - 0.75, 0, { rx: 0 });
+  return B.finalize(zdir > 0 ? 'LockLeafA' : 'LockLeafB');
 }
 
 /** 수문 개폐 컨트롤러 — 문짝 2짝 · 톱니 윈치 2기 · 하류 포말을 t(0 닫힘↔1 열림) 하나로 구동 */
@@ -987,193 +1024,209 @@ export function createLockController({ leafPos, leafNeg, gears = [], foam = null
 function buildLockGate(B, ctx, opts) {
   const G = CANAL_GRID, L = CANAL_STANDARD.lock;
   const extras = [];
-  addBox(B, 'base', 6, 0.3, 3.1, 0, G.bedY - 0.06, 0);
+  addBox(B, 'base', G.tile, 0.4, G.waterWidth + 0.2, 0, G.bedY - 0.1, 0);
   for (const side of [1, -1]) {
-    const z0 = side > 0 ? 1.5 : -2.95, z1 = side > 0 ? 2.95 : -1.5;
-    // 교각
-    addQuayBlock(B, { x0: -0.85, x1: 0.85, z0, z1, top: L.pierTopY, bed: G.bedY - 0.1, curbs: [], paving: true });
-    addBox(B, 'trim', 1.97, 0.24, 1.56, 0, L.pierTopY, side * 2.225);
-    addBox(B, 'trim', 2.2, 0.1, 1.72, 0, L.pierTopY + 0.24, side * 2.225);
-    // 날개벽
+    const zi = side * L.pierInner;                       // 교각 수로 쪽 면 z = ±6.5
+    const z0 = side > 0 ? zi : -10, z1 = side > 0 ? 10 : zi;
+    // 교각 (수로 안쪽으로 0.5m 돌출 — 통로 폭 13m) · X 폭 2.8m
+    addQuayBlock(B, { x0: -1.4, x1: 1.4, z0, z1, top: L.pierTopY, bed: G.bedY - 0.2, curbs: [], paving: true });
+    addBox(B, 'trim', 3.2, 0.26, z1 - z0 + 0.18, 0, L.pierTopY, (z0 + z1) / 2);
+    addBox(B, 'trim', 3.52, 0.14, z1 - z0 + 0.46, 0, L.pierTopY + 0.26, (z0 + z1) / 2);
+    // 좌우 호안 (수문 불록 옆)
     const wingCurbs = side > 0 ? ['nz'] : ['pz'];
-    addQuayBlock(B, { x0: 0.85, x1: 3.0, z0, z1, curbs: wingCurbs });
-    addQuayBlock(B, { x0: -3.0, x1: -0.85, z0, z1, curbs: wingCurbs });
-    // 교각 안쪽 모서리 돌 (물 때)
-    for (let i = 0; i < 3; i++) addBox(B, 'trim', 0.6, 0.3, 0.14, 0, 0.05 + i * 0.5, side * (1.5 - 0.03));
-    // 교각 위 윈치 받침 나무 + 축
-    for (const xo of [-0.24, 0.24]) addBox(B, 'wood', 0.16, 0.62, 0.26, xo, L.pierTopY + 0.34, side * 2.22);
-    addRod(B, 'iron', -0.36, L.pierTopY + 0.78, side * 2.22, 0.36, L.pierTopY + 0.78, side * 2.22, 0.045, 8);
+    addQuayBlock(B, { x0: 1.4, x1: 10, z0: side > 0 ? 7 : -10, z1: side > 0 ? 10 : -7, curbs: wingCurbs });
+    addQuayBlock(B, { x0: -10, x1: -1.4, z0: side > 0 ? 7 : -10, z1: side > 0 ? 10 : -7, curbs: wingCurbs });
+    // 교각 수로 면 물때 돌 + 쇠고리
+    for (let i = 0; i < 4; i++) addBox(B, 'trim', 1.3, 0.36, 0.16, 0, 0.2 + i * 0.66, side * (L.pierInner - 0.06));
+    addTorusFlat(B, 'iron', 0.24, 0.06, 0, 1.15, side * (L.pierInner - 0.1), { rx: 0 });
+    // 교각 위 윈치 받침 나무 2 + 축(iron, X 방향) + 크랭크
+    for (const xo of [-0.42, 0.42]) addBox(B, 'wood', 0.24, 0.86, 0.36, xo, L.pierTopY + 0.4, side * 8.3);
+    addRod(B, 'iron', -0.62, L.pierTopY + 1.2, side * 8.3, 0.62, L.pierTopY + 1.2, side * 8.3, 0.065, 8);
+    addRod(B, 'iron', 0.62, L.pierTopY + 1.2, side * 8.3, 0.82, L.pierTopY + 1.02, side * 8.3, 0.045);
     // 교각 쇠사슬 (윈치 → 문짝 상단, 좌우 2줄씩 = 4줄)
-    addRod(B, 'iron', 0.2, L.pierTopY + 0.52, side * 2.06, 0.12, 1.85, side * 1.66, 0.032, 5);
-    addRod(B, 'iron', -0.2, L.pierTopY + 0.52, side * 2.06, -0.12, 1.85, side * 1.66, 0.032, 5);
-    addTorusFlat(B, 'iron', 0.09, 0.028, 0.12, 1.82, side * 1.64, { rx: 0 });
-    // 교각 벽면 고리
-    addTorusFlat(B, 'iron', 0.13, 0.035, 0, 0.85, side * (1.5 - 0.06), { rx: 0 });
+    addRod(B, 'iron', 0.28, L.pierTopY + 0.95, side * 7.9, 0.16, L.doorTop + 0.2, side * (L.pierInner - 0.28), 0.05, 5);
+    addRod(B, 'iron', -0.28, L.pierTopY + 0.95, side * 7.9, -0.16, L.doorTop + 0.2, side * (L.pierInner - 0.28), 0.05, 5);
+    addTorusFlat(B, 'iron', 0.14, 0.045, 0.16, L.doorTop + 0.18, side * (L.pierInner - 0.3), { rx: 0 });
+    // 교각 위 램프등 2기
+    B.add('iron', cylG(0.05, 0.065, 1.5, 6), { x: side * 1.1, y: L.pierTopY + 0.4 + 0.75, z: side * 9.4 });
   }
-  // 가로 보 (교각 위 → 반대 교각 위) + 쇠띠 + 중앙 도르래
-  addBox(B, 'wood', 0.34, 0.34, 5.95, 0, L.pierTopY + 0.24, 0);
-  for (const zc of [-1.55, 1.55]) addBox(B, 'iron', 0.42, 0.44, 0.16, 0, L.pierTopY + 0.2, zc);
-  addBox(B, 'iron', 0.4, 0.3, 0.36, 0, L.pierTopY + 0.24, 0);
-  addTorusFlat(B, 'iron', 0.14, 0.04, 0, L.pierTopY + 0.05, 0, { rx: Math.PI / 2 });
-  // 다리 위 통행 판석 (보 밑 아치 여유)
-  if (opts.water !== false) addWaterPlane(B, 6.02, 3.16, 0, 0);
+  // 호안 위 난간 (교각 양옆 8m)
+  for (const side of [1, -1]) for (const sx of [1, -1]) {
+    for (let i = 0; i < 4; i++) B.add('trim', cylG(0.14, 0.18, 0.8, 8), { x: sx * (2.4 + i * 2.3), y: G.quayY + 0.4, z: side * 9.86 });
+    addBox(B, 'trim', 7.4, 0.14, 0.22, sx * 5.8, G.quayY + 0.7, side * 9.86);
+  }
+  if (opts.water !== false) addWaterPlane(B, G.tile + 0.02, G.waterWidth + 0.06, 0, 0);
 
   // 동적: 톱니 윈치 2기 + 문짝 2짝 + 하류 포말
   const gears = [];
   for (const side of [1, -1]) {
     const gear = buildLockGearGroup(ctx, L.gearRadius, L.gearTeeth);
-    gear.position.set(0, L.pierTopY + 0.78, side * 2.22);
+    gear.position.set(0, L.pierTopY + 1.2, side * 8.3);
     gear.name = 'LockGear' + (side > 0 ? 'A' : 'B');
     extras.push(gear); gears.push(gear);
   }
-  const leafPos = buildLockLeafGroup(ctx, -1); // hinge z=+1.5, leaf extends -Z
-  leafPos.position.set(0, 0, 1.5); leafPos.name = 'LockLeafPos';
-  const leafNeg = buildLockLeafGroup(ctx, 1);  // hinge z=-1.5, leaf extends +Z
-  leafNeg.position.set(0, 0, -1.5); leafNeg.name = 'LockLeafNeg';
+  const leafPos = buildLockLeafGroup(ctx, -1);   // hinge z=+6.5, leaf extends -Z
+  leafPos.position.set(0, 0, L.pierInner); leafPos.name = 'LockLeafPos';
+  const leafNeg = buildLockLeafGroup(ctx, 1);    // hinge z=-6.5, leaf extends +Z
+  leafNeg.position.set(0, 0, -L.pierInner); leafNeg.name = 'LockLeafNeg';
   extras.push(leafPos, leafNeg);
-  // 하류 포말 (x > 0 쪽) — 닫혔을 때만 보이는 흰 물살 (문턱에서 수면으로 쏟아지는 사면)
+  // 하류 포말 (x > 0 쪽) — 닫혔을 때만 보이는 흰 물살
   let foam = null;
   if (opts.foam !== false) {
     const fm = ctx.mats.foam.clone(); fm.name = 'canal_foam_lock';
-    const fg = new THREE.PlaneGeometry(1.5, 2.86, 6, 8);
+    const fg = new THREE.PlaneGeometry(3.0, G.waterWidth - 0.3, 8, 10);
     const fp = fg.attributes.position;
-    for (let i = 0; i < fp.count; i++) fp.setZ(i, Math.sin(fp.getX(i) * 9.0) * 0.05 + Math.sin(fp.getY(i) * 3.1) * 0.03);
+    for (let i = 0; i < fp.count; i++) fp.setZ(i, Math.sin(fp.getX(i) * 5.0) * 0.06 + Math.sin(fp.getY(i) * 1.6) * 0.05);
     foam = new THREE.Mesh(fg, fm);
-    foam.rotation.x = -Math.PI / 2 + 0.36;
-    foam.position.set(0.55, 0.2, 0);
+    foam.rotation.x = -Math.PI / 2 + 0.34;
+    foam.position.set(1.9, 0.36, 0);
     foam.name = 'LockFoam';
     foam.renderOrder = 3;
     foam.userData.closedOpacity = L.foamOpacityClosed;
     extras.push(foam);
   }
   const lock = createLockController({ leafPos, leafNeg, gears, foam, initialT: opts.initialT ?? 1 });
-  return { extras, lock, anchors: { gate: { x: 0, y: 0.2, z: 0 }, gearL: { x: 0, y: L.pierTopY + 0.78, z: 2.22 }, gearR: { x: 0, y: L.pierTopY + 0.78, z: -2.22 } } };
+  return { extras, lock, anchors: { gate: { x: 0, y: 0.2, z: 0 }, gearL: { x: 0, y: L.pierTopY + 1.2, z: 8.3 }, gearR: { x: 0, y: L.pierTopY + 1.2, z: -8.3 } } };
 }
 
-/** 아치교 혹등 교면 높이 */
+/** 아치교 혹등 교면 높이 — 타일 양끝(z ±10)은 호안 높이, 정점(z 0)은 quayY + deckRise */
 function bridgeDeckY(z, rise = CANAL_GRID.deckRise) {
-  const zz = clamp(z, -3, 3);
-  return CANAL_GRID.quayY + rise * Math.pow(Math.max(0, Math.cos(Math.PI * zz / 6)), 1.25);
+  const G = CANAL_GRID, half = G.tile / 2;
+  const zz = clamp(z, -half, half);
+  return G.quayY + rise * Math.pow(Math.max(0, Math.cos(Math.PI * zz / G.tile)), 1.15);
+}
+/** 타원 아치 링(쐐기돌 띠) — zy 평면 타원 호를 따라 튜브, x=xs 위치 */
+function addArchRing(B, xs, cy, rx, ry, tube = 0.3) {
+  const pts = [];
+  for (let i = 0; i <= 26; i++) { const a = Math.PI * (i / 26); pts.push(new THREE.Vector3(xs, cy + (ry + 0.08) * Math.sin(a), (rx + 0.08) * Math.cos(a))); }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  B.addRaw('trim', new THREE.TubeGeometry(curve, 30, tube, 6, false));
 }
 function bridgeCommonTop(B, ctx, opts, rise) {
-  const G = CANAL_GRID;
-  // 교면 판석 12단 (혹등)
-  const segs = 12, segD = 6 / segs;
+  const G = CANAL_GRID, half = G.tile / 2, bw = G.bridgeWidth;
+  // 교면 판석 20단 (혹등)
+  const segs = 20, segD = G.tile / segs;
   for (let i = 0; i < segs; i++) {
-    const zc = -3 + (i + 0.5) * segD;
+    const zc = -half + (i + 0.5) * segD;
     const top = bridgeDeckY(zc, rise);
-    addBox(B, 'paving', 2.64, 0.24, segD + 0.02, 0, top - 0.24 + 0.01, zc);
+    addBox(B, 'paving', bw - 0.5, 0.42, segD + 0.03, 0, top - 0.42, zc);
     // 난간 (양쪽) + 상단 갓돌
     for (const xs of [1, -1]) {
-      addBox(B, 'stone', 0.3, 0.58, segD + 0.02, xs * 0.95, top - 0.02, zc);
-      addBox(B, 'trim', 0.38, 0.1, segD + 0.02, xs * 0.95, top + 0.56, zc);
+      addBox(B, 'stone', 0.42, 0.86, segD + 0.03, xs * (bw / 2 - 0.2), top - 0.02, zc);
+      addBox(B, 'trim', 0.54, 0.12, segD + 0.03, xs * (bw / 2 - 0.2), top + 0.84, zc);
     }
   }
   // 네 모서리 난간 기둥 + 꼭지
   for (const xs of [1, -1]) for (const zs of [1, -1]) {
-    const zc = zs * 2.72, top = bridgeDeckY(zc, rise);
-    addBox(B, 'trim', 0.56, 1.12, 0.56, xs * 0.95, top - 0.1, zc);
-    addBox(B, 'trim', 0.68, 0.12, 0.68, xs * 0.95, top + 1.02, zc);
-    addSphere(B, 'trim', 0.17, xs * 0.95, top + 1.3, zc, 1, 1.15, 1, 0, 0, 0, 10, 8);
+    const zc = zs * 9.3, top = bridgeDeckY(zc, rise);
+    addBox(B, 'trim', 0.72, 1.5, 0.72, xs * (bw / 2 - 0.2), top - 0.1, zc);
+    addBox(B, 'trim', 0.86, 0.14, 0.86, xs * (bw / 2 - 0.2), top + 1.4, zc);
+    addSphere(B, 'trim', 0.22, xs * (bw / 2 - 0.2), top + 1.72, zc, 1, 1.2, 1, 0, 0, 0, 10, 8);
   }
-  // 네 모서리 호안 블록 (타일 채움)
+  // 교면 램프등 4기 (난간 위 기둥 + 등불)
+  for (const xs of [1, -1]) for (const zc of [-5.4, 5.4]) {
+    const top = bridgeDeckY(zc, rise), px = xs * (bw / 2 - 0.2);
+    B.add('iron', cylG(0.06, 0.085, 2.1, 8), { x: px, y: top + 0.95 + 1.05, z: zc });
+    addBox(B, 'iron', 0.5, 0.07, 0.07, px - xs * 0.12, top + 3.02, zc);
+    addLantern(B, px, top + 3.0, zc, 1.5);
+  }
+  // 타일 네 모서리 호안 블록 (수로 밖 양둑)
   for (const xs of [1, -1]) for (const zs of [1, -1]) {
-    const x0 = xs > 0 ? 1.32 : -3.0, x1 = xs > 0 ? 3.0 : -1.32;
-    const z0 = zs > 0 ? 1.5 : -3.0, z1 = zs > 0 ? 3.0 : -1.5;
-    addQuayBlock(B, { x0, x1, z0, z1, curbs: [], paving: true });
+    const x0 = xs > 0 ? bw / 2 : -half, x1 = xs > 0 ? half : -bw / 2;
+    const z0 = zs > 0 ? G.waterHalf : -half, z1 = zs > 0 ? half : -G.waterHalf;
+    addQuayBlock(B, { x0, x1, z0, z1, curbs: [zs > 0 ? 'nz' : 'pz'], paving: true });
   }
-  if (opts.water !== false) addWaterPlane(B, 6.02, 3.16, 0, 0);
+  if (opts.water !== false) addWaterPlane(B, G.tile + 0.02, G.waterWidth + 0.06, 0, 0);
 }
 
 function buildBridgeSingle(B, ctx, opts) {
-  const G = CANAL_GRID, R = G.archRadius, S = G.archSpring;
+  const G = CANAL_GRID, half = G.tile / 2, bw = G.bridgeWidth;
+  const rx = G.archRadius, cy = G.archSpring, ry = G.archRise - G.archSpring;
   const sh = new THREE.Shape();
-  sh.moveTo(-3, G.bedY - 0.45); sh.lineTo(3, G.bedY - 0.45); sh.lineTo(3, bridgeDeckY(-3));
-  for (let i = 1; i <= 18; i++) { const z = -3 + (i / 18) * 6; sh.lineTo(-z, bridgeDeckY(z)); }
-  sh.lineTo(-3, G.bedY - 0.45); sh.closePath();
+  sh.moveTo(-half, G.bedY - 0.5); sh.lineTo(half, G.bedY - 0.5); sh.lineTo(half, bridgeDeckY(-half));
+  for (let i = 1; i <= 28; i++) { const z = -half + (i / 28) * G.tile; sh.lineTo(-z, bridgeDeckY(z)); }
+  sh.lineTo(-half, G.bedY - 0.5); sh.closePath();
   const hole = new THREE.Path();
-  hole.moveTo(-R, G.bedY - 0.2); hole.lineTo(-R, S);
-  hole.absarc(0, S, R, Math.PI, 0, true);
-  hole.lineTo(R, G.bedY - 0.2); hole.closePath();
+  hole.moveTo(-rx, G.bedY - 0.2); hole.lineTo(-rx, cy);
+  hole.absellipse(0, cy, rx, ry, Math.PI, 0, true);
+  hole.lineTo(rx, G.bedY - 0.2); hole.closePath();
   sh.holes.push(hole);
-  const body = extrudeZY(sh, 2.64, 0);
-  addExtrudeCS(B, body, 0, 'stone', 'stone');
-  // 아치 쐐기돌 링 2면
-  for (const xs of [1, -1]) {
-    B.add('trim', torusG(R + 0.08, 0.15, Math.PI, 8, 22), { x: xs * 1.33, y: S, z: 0, ry: Math.PI / 2 });
-  }
+  addExtrudeCS(B, extrudeZY(sh, bw, 0), 0, 'stone', 'stone');
+  for (const xs of [1, -1]) addArchRing(B, xs * (bw / 2 + 0.02), cy, rx, ry, 0.3);
+  // 아치 종석(키스톤) 2면
+  for (const xs of [1, -1]) addBox(B, 'trim', 0.34, 0.9, 0.7, xs * (bw / 2 + 0.05), G.archRise - 0.35, 0);
   bridgeCommonTop(B, ctx, opts, G.deckRise);
 }
 
+/** 2연 아치 돌다리 — 15m 메인 아치 + 둑 옆 작은 보행 아치 (시안의 교대 옆 아치) */
 function buildBridgeDouble(B, ctx, opts) {
-  const G = CANAL_GRID, S = 0.34, r = 0.68;
+  const G = CANAL_GRID, half = G.tile / 2, bw = G.bridgeWidth;
+  const rx = G.archRadius, cy = G.archSpring, ry = G.archRise - G.archSpring;
   const sh = new THREE.Shape();
-  sh.moveTo(-3, G.bedY - 0.45); sh.lineTo(3, G.bedY - 0.45); sh.lineTo(3, bridgeDeckY(-3));
-  for (let i = 1; i <= 18; i++) { const z = -3 + (i / 18) * 6; sh.lineTo(-z, bridgeDeckY(z)); }
-  sh.lineTo(-3, G.bedY - 0.45); sh.closePath();
-  for (const zs of [1, -1]) {
-    const cxShape = -zs * 0.82;
-    const hole = new THREE.Path();
-    hole.moveTo(cxShape - r, G.bedY - 0.2); hole.lineTo(cxShape - r, S);
-    hole.absarc(cxShape, S, r, Math.PI, 0, true);
-    hole.lineTo(cxShape + r, G.bedY - 0.2); hole.closePath();
-    sh.holes.push(hole);
-  }
-  addExtrudeCS(B, extrudeZY(sh, 2.64, 0), 0, 'stone', 'stone');
+  sh.moveTo(-half, G.bedY - 0.5); sh.lineTo(half, G.bedY - 0.5); sh.lineTo(half, bridgeDeckY(-half));
+  for (let i = 1; i <= 28; i++) { const z = -half + (i / 28) * G.tile; sh.lineTo(-z, bridgeDeckY(z)); }
+  sh.lineTo(-half, G.bedY - 0.5); sh.closePath();
+  const mainHole = new THREE.Path();
+  mainHole.moveTo(-rx, G.bedY - 0.2); mainHole.lineTo(-rx, cy);
+  mainHole.absellipse(0, cy, rx, ry, Math.PI, 0, true);
+  mainHole.lineTo(rx, G.bedY - 0.2); mainHole.closePath();
+  sh.holes.push(mainHole);
+  // 작은 둑 옆 아치 (z = +8.6, shape x = -8.6) — span 2.6m · crown 2.7m
+  const srx = 1.3, sry = 2.3, scz = 8.6;
+  const side = new THREE.Path();
+  side.moveTo(-scz - srx, G.bedY - 0.2); side.lineTo(-scz - srx, cy);
+  side.absellipse(-scz, cy, srx, sry, Math.PI, 0, true);
+  side.lineTo(-scz + srx, G.bedY - 0.2); side.closePath();
+  sh.holes.push(side);
+  addExtrudeCS(B, extrudeZY(sh, bw, 0), 0, 'stone', 'stone');
   for (const xs of [1, -1]) {
-    for (const zs of [1, -1]) B.add('trim', torusG(r + 0.07, 0.11, Math.PI, 8, 18), { x: xs * 1.33, y: S, z: zs * 0.82, ry: Math.PI / 2 });
-    // 중앙 교각 받침 + 갓돌
-    addBox(B, 'stone', 0.36, 0.94, 0.34, xs * 1.5, 0.32, 0);
-    addBox(B, 'trim', 0.44, 0.12, 0.42, xs * 1.5, 1.24, 0);
+    addArchRing(B, xs * (bw / 2 + 0.02), cy, rx, ry, 0.3);
+  }
+  // 작은 아치 링 (z = +8.6 평면)
+  for (const xs of [1, -1]) {
+    const pts = [];
+    for (let i = 0; i <= 16; i++) { const a = Math.PI * (i / 16); pts.push(new THREE.Vector3(xs * (bw / 2 + 0.02), cy + (sry + 0.06) * Math.sin(a), scz + (srx + 0.06) * Math.cos(a))); }
+    B.addRaw('trim', new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, 0.16, 6, false));
   }
   bridgeCommonTop(B, ctx, opts, G.deckRise);
 }
 
 function buildMooringQuay(B, ctx, opts) {
   const G = CANAL_GRID;
-  addBox(B, 'base', 6, 0.3, 3.1, 0, G.bedY - 0.06, 0);
-  // 부두 플랫폼 (타일보다 깊게 +Z 5.0m)
-  addQuayBlock(B, { x0: -3, x1: 3, z0: 1.5, z1: 5.0, curbs: ['nz', 'px', 'nx', 'pz'], paving: true });
+  addBox(B, 'base', G.tile, 0.4, G.waterWidth + 0.2, 0, G.bedY - 0.1, 0);
+  // 부두 플랫폼 (타일보다 깊게 +Z 13.5m)
+  addQuayBlock(B, { x0: -10, x1: 10, z0: 7, z1: 13.5, curbs: ['nz', 'px', 'nx', 'pz'], paving: true });
   // 물가 벽면 돌기
-  for (let i = 0; i < 5; i++) addBox(B, 'trim', 0.5, 0.24, 0.1, -2.4 + i * 1.2, 0.1 + (i % 2) * 0.32, 1.46);
-  // 계류 말뚝 4기 (물가 쪽)
-  const postXs = [-2.1, -0.7, 0.7, 2.1];
+  for (let i = 0; i < 9; i++) addBox(B, 'trim', 0.7, 0.3, 0.12, -8.6 + i * 2.15, 0.2 + (i % 2) * 0.5, 6.94);
+  // 계류 말뚝 6기 (물가 쪽)
+  const postXs = [-8.0, -4.8, -1.6, 1.6, 4.8, 8.0];
   for (const x of postXs) {
-    B.add('wood', cylG(0.15, 0.18, 1.2, 10), { x, y: G.quayY + 0.6, z: 2.12 });
-    B.add('wood', cylG(0.19, 0.19, 0.09, 10), { x, y: G.quayY + 1.22, z: 2.12 });
-    addTorusFlat(B, 'rope', 0.185, 0.04, x, G.quayY + 0.86, 2.12);
-    addTorusFlat(B, 'rope', 0.185, 0.04, x, G.quayY + 0.94, 2.12);
+    B.add('wood', cylG(0.2, 0.25, 1.7, 10), { x, y: G.quayY + 0.85, z: 7.42 });
+    B.add('wood', cylG(0.27, 0.27, 0.14, 10), { x, y: G.quayY + 1.74, z: 7.42 });
+    addTorusFlat(B, 'rope', 0.26, 0.055, x, G.quayY + 1.2, 7.42);
+    addTorusFlat(B, 'rope', 0.26, 0.055, x, G.quayY + 1.3, 7.42);
   }
-  // 말뚝 사이 늘어진 밧줄 (처짐 0.28)
-  for (let i = 0; i < postXs.length - 1; i++) {
-    const a = new THREE.Vector3(postXs[i], G.quayY + 0.92, 2.12), b = new THREE.Vector3(postXs[i + 1], G.quayY + 0.92, 2.12);
-    const m = a.clone().lerp(b, 0.5); m.y -= 0.34;
-    const curve = new THREE.QuadraticBezierCurve3(a, m, b);
-    B.addRaw('rope', new THREE.TubeGeometry(curve, 10, 0.042, 5, false));
+  for (let i = 0; i < postXs.length - 1; i++) addCatenary(B, 'rope', postXs[i], G.quayY + 1.28, 7.42, postXs[i + 1], G.quayY + 1.28, 7.42, 0.42, 0.055);
+  // 안쪽 말뚝 4기 + 밧줄
+  for (const x of [-8.4, -3.0, 3.0, 8.4]) {
+    B.add('wood', cylG(0.18, 0.22, 1.4, 10), { x, y: G.quayY + 0.7, z: 13.0 });
+    addTorusFlat(B, 'rope', 0.23, 0.055, x, G.quayY + 1.05, 13.0);
   }
-  // 안쪽 말뚝 2기 + 밧줄
-  const backPairs = [[-2.15, 4.45], [2.15, 4.45]];
-  for (const [x, z] of backPairs) {
-    B.add('wood', cylG(0.14, 0.17, 1.05, 10), { x, y: G.quayY + 0.525, z });
-    addTorusFlat(B, 'rope', 0.175, 0.04, x, G.quayY + 0.78, z);
-  }
-  {
-    const a = new THREE.Vector3(-2.15, G.quayY + 0.76, 4.45), b = new THREE.Vector3(2.15, G.quayY + 0.76, 4.45);
-    const mid = a.clone().lerp(b, 0.5); mid.y -= 0.42; mid.z += 0.2;
-    B.addRaw('rope', new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, mid, b), 12, 0.042, 5, false));
-  }
+  addCatenary(B, 'rope', -8.4, G.quayY + 1.02, 13.0, -3.0, G.quayY + 1.02, 13.0, 0.5, 0.055);
+  addCatenary(B, 'rope', 3.0, G.quayY + 1.02, 13.0, 8.4, G.quayY + 1.02, 13.0, 0.5, 0.055);
   // 벽면 쇠고리 3개
-  for (const x of [-1.4, 0, 1.4]) {
-    B.add('iron', torusG(0.27, 0.058, TAU, 8, 18), { x, y: 0.44, z: 1.43 });
-    addBox(B, 'iron', 0.16, 0.16, 0.07, x, 0.68, 1.47);
+  for (const x of [-6.0, 0, 6.0]) {
+    B.add('iron', torusG(0.36, 0.075, TAU, 8, 18), { x, y: 0.72, z: 6.93 });
+    addBox(B, 'iron', 0.22, 0.22, 0.1, x, 1.0, 6.98);
   }
-  // 감아 놓은 밧줄 더미
-  for (const [r, y] of [[0.38, 0.1], [0.33, 0.17], [0.28, 0.24], [0.22, 0.3]]) addTorusFlat(B, 'rope', r, 0.055, -1.45, G.quayY + 0.08 + y, 3.3);
-  addRod(B, 'rope', -1.1, G.quayY + 0.14, 3.3, -0.3, G.quayY + 0.1, 3.62, 0.045);
-  addGrateZ(B, 2.35, 0.3, 1.5, -1, 0.62, 0.5);
-  addGrateZ(B, -2.35, 0.3, 1.5, -1, 0.62, 0.5);
-  if (opts.water !== false) addWaterPlane(B, 6.02, 3.16, 0, 0);
-  return { anchors: { mooring: { x: 0, y: G.quayY, z: 2.1 } } };
+  // 감아 놓은 밧줄 더미 · 화물 · 그레이트
+  for (const [r, y] of [[0.52, 0.1], [0.45, 0.19], [0.38, 0.28], [0.3, 0.36]]) addTorusFlat(B, 'rope', r, 0.075, -5.6, G.quayY + 0.08 + y, 9.4);
+  addRod(B, 'rope', -4.9, G.quayY + 0.18, 9.5, -3.4, G.quayY + 0.14, 10.1, 0.065);
+  addCrate(B, 1.0, 5.0, G.quayY, 10.4); addCrate(B, 0.8, 6.4, G.quayY, 11.4); addBarrel(B, 0.42, 1.0, 4.0, G.quayY, 11.8);
+  addGrateZ(B, 6.4, 0.9, 7, -1, 0.9, 0.72);
+  addGrateZ(B, -6.4, 0.9, 7, -1, 0.9, 0.72);
+  if (opts.water !== false) addWaterPlane(B, G.tile + 0.02, G.waterWidth + 0.06, 0, 0);
+  return { anchors: { mooring: { x: 0, y: G.quayY, z: 7.4 } } };
 }
 
 /* ═════════════════════════════════════════════════════════════════════════════
@@ -1217,200 +1270,269 @@ function addLantern(B, x, y, z, s = 1) {
 function addCatenary(B, key, ax, ay, az, bx, by, bz, sag, r = 0.04) {
   const a = new THREE.Vector3(ax, ay, az), b = new THREE.Vector3(bx, by, bz);
   const m = a.clone().lerp(b, 0.5); m.y -= sag;
-  B.addRaw(key, new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, m, b), 10, r, 5, false));
+  B.addRaw(key, new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, m, b), 12, r, 5, false));
 }
 
 function buildWoodenDock(B, ctx, opts) {
   const G = CANAL_GRID, T = G.quayY;
-  addBox(B, 'base', 6, 0.3, 3.1, 0, G.bedY - 0.06, 0);
-  // 석조 기저 (z 1.5..4.6) — 윗면은 나무 판재 데크로 덮는다
-  addQuayBlock(B, { x0: -3, x1: 3, z0: 1.5, z1: 4.6, curbs: [], paving: false });
-  // 판재 데크 12장 (X 폭 0.43 · Z 길이 4.35: z 0.25..4.6), 윗면 1.12
-  const deckTop = 1.12, th = 0.095;
-  for (let i = 0; i < 12; i++) {
-    const x = -2.53 + i * 0.46;
-    addBox(B, 'plank', 0.43, th, 4.35, x, deckTop - th, 2.425);
+  addBox(B, 'base', G.tile, 0.4, G.waterWidth + 0.2, 0, G.bedY - 0.1, 0);
+  // 석조 기저 (z 7..13.2) — 윗면은 나무 판재 데크로 덮는다
+  addQuayBlock(B, { x0: -5.2, x1: 5.2, z0: 7, z1: 13.2, curbs: [], paving: false });
+  // 판재 데크 16장 (X 폭 0.62 · Z 길이 8.2: z 5.0..13.2), 윗면 T+0.07
+  const deckTop = T + 0.07, th = 0.13;
+  for (let i = 0; i < 16; i++) {
+    const x = -4.65 + i * 0.62;
+    addBox(B, 'plank', 0.58, th, 8.2, x, deckTop - th, 9.1);
   }
   // 잔교 밑 받침 빔 + 물가 말뚝 4기
-  for (const z of [0.36, 1.1, 1.8]) addBox(B, 'wood', 2.92, 0.16, 0.16, 0, deckTop - th - 0.16, z);
-  for (const sx of [-1, 1]) for (const z of [0.34, 1.1]) {
-    B.add('wood', cylG(0.13, 0.16, deckTop + 0.34 - G.bedY, 10), { x: sx * 1.32, y: (deckTop + 0.34 + G.bedY) / 2, z });
-    addTorusFlat(B, 'rope', 0.165, 0.035, sx * 1.32, deckTop + 0.18, z);
+  for (const x of [-4.55, 0, 4.55]) addBox(B, 'wood', 0.26, 0.26, 8.0, x, deckTop - th - 0.26, 9.15);
+  for (const sx of [-4.4, -1.6, 1.6, 4.4]) for (const z of [5.35, 6.8]) {
+    B.add('wood', cylG(0.19, 0.24, deckTop + 0.42 - G.bedY, 10), { x: sx, y: (deckTop + 0.42 + G.bedY) / 2, z });
+    addTorusFlat(B, 'rope', 0.24, 0.05, sx, deckTop + 0.26, z);
   }
-  addRod(B, 'wood', 1.32, 0.12, 0.34, 1.32, 1.02, 1.5, 0.06);
-  addRod(B, 'wood', -1.32, 0.12, 0.34, -1.32, 1.02, 1.5, 0.06);
-  // 사다리 (잔교 앞 x 0.5..1.0)
-  for (const xo of [0.52, 0.98]) addRod(B, 'wood', xo, deckTop + 0.04, 0.28, xo, -0.5, 0.2, 0.042);
-  for (let i = 0; i < 5; i++) addRod(B, 'wood', 0.52, 0.94 - i * 0.27, 0.27 - i * 0.012, 0.98, 0.94 - i * 0.27, 0.27 - i * 0.012, 0.03);
-  // 등불 기둥 (x -2.15, z 2.3) + 팔 + 등불
-  B.add('wood', cylG(0.085, 0.11, 2.55, 10), { x: -2.15, y: deckTop + 1.275, z: 2.3 });
-  addBox(B, 'wood', 0.8, 0.12, 0.12, -1.75, deckTop + 2.36, 2.3);
-  addRod(B, 'wood', -2.15, deckTop + 1.95, 2.3, -1.82, deckTop + 2.34, 2.3, 0.05);
-  addRod(B, 'iron', -1.42, deckTop + 2.36, 2.3, -1.42, deckTop + 2.2, 2.3, 0.025);
-  addLantern(B, -1.42, deckTop + 1.82, 2.3, 1.35);
-  // 화물: 상자 2 · 통 2 · 자루 1
-  addCrate(B, 0.78, 1.95, deckTop, 3.35);
-  addCrate(B, 0.56, 1.25, deckTop, 3.7);
-  addBarrel(B, 0.3, 0.72, 2.45, deckTop, 4.05);
-  addBarrel(B, 0.27, 0.64, 0.55, deckTop, 4.15);
-  addSack(B, 2.25, deckTop, 2.75, 0.95, 0.3);
-  addGrateZ(B, 1.3, 0.3, 1.5, -1, 0.66, 0.52);
-  if (opts.water !== false) addWaterPlane(B, 6.02, 3.16, 0, 0);
-  return { anchors: { lantern: { x: -1.42, y: deckTop + 2.05, z: 2.3 }, deck: { x: 0, y: deckTop, z: 1.6 } } };
+  for (const sx of [-4.4, 4.4]) addRod(B, 'wood', sx, 0.2, 5.35, sx, deckTop - 0.2, 7.4, 0.09);
+  // 사다리 (물가 z 5.0 앞, x 0.4..1.3)
+  for (const xo of [0.4, 1.3]) addRod(B, 'wood', xo, deckTop + 0.06, 5.0, xo, -0.7, 4.82, 0.06);
+  for (let i = 0; i < 7; i++) addRod(B, 'wood', 0.4, deckTop - 0.4 - i * 0.5, 4.98 - i * 0.012, 1.3, deckTop - 0.4 - i * 0.5, 4.98 - i * 0.012, 0.044);
+  // 등불 기둥 (x -4.0, z 9.2) + 팔 + 등불
+  B.add('wood', cylG(0.12, 0.16, 3.6, 10), { x: -4.0, y: deckTop + 1.8, z: 9.2 });
+  addBox(B, 'wood', 1.1, 0.17, 0.17, -3.45, deckTop + 3.3, 9.2);
+  addRod(B, 'wood', -4.0, deckTop + 2.75, 9.2, -3.55, deckTop + 3.28, 9.2, 0.07);
+  addRod(B, 'iron', -2.92, deckTop + 3.3, 9.2, -2.92, deckTop + 3.05, 9.2, 0.035);
+  addLantern(B, -2.92, deckTop + 2.55, 9.2, 1.9);
+  // 화물: 상자 2 · 통 2 · 자루 2
+  addCrate(B, 1.1, 3.0, deckTop, 11.2); addCrate(B, 0.8, 1.9, deckTop, 11.9);
+  addBarrel(B, 0.42, 1.0, 3.9, deckTop, 10.3); addBarrel(B, 0.38, 0.9, 0.5, deckTop, 12.2);
+  addSack(B, 2.4, deckTop, 10.2, 1.3, 0.3); addSack(B, 1.2, deckTop, 10.9, 1.1, -0.4);
+  addGrateZ(B, 2.4, 0.9, 7, -1, 0.9, 0.72);
+  if (opts.water !== false) addWaterPlane(B, G.tile + 0.02, G.waterWidth + 0.06, 0, 0);
+  return { anchors: { lantern: { x: -2.92, y: deckTop + 2.8, z: 9.2 }, deck: { x: 0, y: deckTop, z: 7.4 } } };
 }
 
 function buildStoneStairLanding(B, ctx, opts) {
   const G = CANAL_GRID, T = G.quayY;
-  addBox(B, 'base', 6, 0.3, 3.1, 0, G.bedY - 0.06, 0);
-  // 플랫폼 본체 (z 2.3..4.6) + 계단 양옆 날개벽 (x ±1.75..±2.8, z 1.5..2.3)
-  addQuayBlock(B, { x0: -2.8, x1: 2.8, z0: 2.3, z1: 4.6, curbs: ['pz', 'nx', 'px'], paving: true });
-  addQuayBlock(B, { x0: -2.8, x1: -1.75, z0: 1.5, z1: 2.3, curbs: ['nz', 'nx'], paving: true });
-  addQuayBlock(B, { x0: 1.75, x1: 2.8, z0: 1.5, z1: 2.3, curbs: ['nz', 'px'], paving: true });
-  // 물가로 내려가는 넓은 계단 6단 (x -1.75..1.75, z 0.8..2.3)
-  for (let i = 0; i < 6; i++) {
-    const top = T - (i + 1) * 0.26;
-    const zFar = 2.3 - i * 0.25, zNear = zFar - 0.25;
-    addBox(B, 'trim', 3.5, top - G.bedY, 0.25, 0, G.bedY, (zFar + zNear) / 2);
+  addBox(B, 'base', G.tile, 0.4, G.waterWidth + 0.2, 0, G.bedY - 0.1, 0);
+  // 플랫폼 (z 8.2..13.5) + 계단 양옆 날개벽 (x ±3.5..±4.4, z 5.4..8.2)
+  addQuayBlock(B, { x0: -8.5, x1: 8.5, z0: 8.2, z1: 13.5, curbs: ['pz', 'nx', 'px'], paving: true });
+  for (const sx of [-1, 1]) {
+    addQuayBlock(B, { x0: sx > 0 ? 3.5 : -8.5, x1: sx > 0 ? 8.5 : -3.5, z0: 7, z1: 8.2, curbs: ['nz', sx > 0 ? 'px' : 'nx'], paving: true });
+    addQuayBlock(B, { x0: sx > 0 ? 3.5 : -4.4, x1: sx > 0 ? 4.4 : -3.5, z0: 5.4, z1: 7, top: T, curbs: ['nz', sx > 0 ? 'px' : 'nx'], paving: true });
   }
-  // 성곽 흉벽(메를론) — 뒤쪽 z 4.45 · 좌우 x ±2.62 · 앞 날개벽 z 1.55
-  const merl = (x, y, z, w, d) => { addBox(B, 'stone', w, 0.52, d, x, y, z); addBox(B, 'trim', w + 0.08, 0.09, d + 0.08, x, y + 0.52, z); };
-  for (let i = 0; i < 5; i++) merl(-2.3 + i * 1.15, T, 4.42, 0.62, 0.42);
-  for (const xs of [1, -1]) {
-    for (let i = 0; i < 2; i++) merl(xs * 2.6, T, 2.75 + i * 1.2, 0.42, 0.62);
-    merl(xs * 2.28, T, 1.62, 0.56, 0.42);
+  // 물가로 내려가는 넓은 계단 9단 (x -3.5..3.5, z 8.2 → 4.96, 마지막 단 물속)
+  for (let i = 0; i < 9; i++) {
+    const top = T - (i + 1) * 0.34;
+    const zFar = 8.2 - i * 0.36, zNear = zFar - 0.36;
+    addBox(B, 'trim', 7.0, top - G.bedY, 0.36, 0, G.bedY, (zFar + zNear) / 2);
+  }
+  // 성곽 흉벽(메를론) — 뒤쪽 z 13.2 · 좌우 x ±8.2 · 날개벽 x ±4.1
+  const merl = (x, y, z, w, d) => { addBox(B, 'stone', w, 0.62, d, x, y, z); addBox(B, 'trim', w + 0.1, 0.11, d + 0.1, x, y + 0.62, z); };
+  for (let i = 0; i < 7; i++) merl(-7.2 + i * 2.4, T, 13.36, 1.3, 0.52);
+  for (const sx of [1, -1]) {
+    for (let i = 0; i < 2; i++) merl(sx * 8.3, T, 9.6 + i * 2.4, 0.5, 1.3);
+    for (let i = 0; i < 2; i++) merl(sx * 4.05, T, 5.8 + i * 1.1, 0.52, 0.6);
   }
   // 물가 벽면 쇠고리 · 물때 돌기
-  for (const xs of [1, -1]) B.add('iron', torusG(0.25, 0.055, TAU, 8, 18), { x: xs * 2.3, y: 0.5, z: 1.43 });
-  for (let i = 0; i < 4; i++) addBox(B, 'trim', 0.5, 0.24, 0.1, -2.1 + i * 1.4, 0.08 + (i % 2) * 0.3, 1.46);
-  // 바닥 밧줄 더미 · 쇠고리 받침
-  for (const [r, y] of [[0.34, 0], [0.29, 0.07], [0.24, 0.14]]) addTorusFlat(B, 'rope', r, 0.05, 0.5, T + 0.1 + y, 3.9);
-  addTorusFlat(B, 'rope', 0.3, 0.05, -0.8, T + 0.1, 3.95);
-  addTorusFlat(B, 'rope', 0.25, 0.05, -0.8, T + 0.17, 3.95);
-  if (opts.water !== false) addWaterPlane(B, 6.02, 3.16, 0, 0);
-  return { anchors: { landing: { x: 0, y: 0.1, z: 1.0 } } };
+  for (const sx of [1, -1]) B.add('iron', torusG(0.34, 0.07, TAU, 8, 18), { x: sx * 5.6, y: 0.8, z: 6.93 });
+  for (let i = 0; i < 5; i++) addBox(B, 'trim', 0.7, 0.3, 0.12, -7.0 + i * 3.5, 0.15 + (i % 2) * 0.45, 6.94);
+  // 바닥 밧줄 더미 · 나무 말뚝
+  for (const [r, y] of [[0.46, 0], [0.4, 0.09], [0.33, 0.18]]) addTorusFlat(B, 'rope', r, 0.07, 1.0, T + 0.1 + y, 10.2);
+  addTorusFlat(B, 'rope', 0.42, 0.07, -1.6, T + 0.1, 10.4);
+  addTorusFlat(B, 'rope', 0.35, 0.07, -1.6, T + 0.19, 10.4);
+  addGrateZ(B, -6.4, 0.9, 7, -1, 0.9, 0.72);
+  if (opts.water !== false) addWaterPlane(B, G.tile + 0.02, G.waterWidth + 0.06, 0, 0);
+  return { anchors: { landing: { x: 0, y: 0.4, z: 5.2 } } };
 }
 
 function buildWoodenCraneDock(B, ctx, opts) {
   const G = CANAL_GRID, T = G.quayY;
-  addBox(B, 'base', 6, 0.3, 3.1, 0, G.bedY - 0.06, 0);
-  // 플랫폼 (z 1.5..4.8) — 앞 왼쪽 x -3..-1.65 구간은 z 2.4부터 (계단 recess)
-  addQuayBlock(B, { x0: -3, x1: -1.65, z0: 2.4, z1: 4.8, curbs: ['pz', 'nx'], paving: true });
-  addQuayBlock(B, { x0: -1.65, x1: 3.0, z0: 1.5, z1: 4.8, curbs: ['nz', 'px', 'pz'], paving: true });
-  // 앞 왼쪽 계단 4단 (z 2.4 → 1.5)
+  addBox(B, 'base', G.tile, 0.4, G.waterWidth + 0.2, 0, G.bedY - 0.1, 0);
+  // 플랫폼 (z 7..13.5) — 앞 왼쪽 x -10..-5.6 구간은 z 8.4부터 (계단 recess)
+  addQuayBlock(B, { x0: -10, x1: -5.6, z0: 8.4, z1: 13.5, curbs: ['pz', 'nx'], paving: true });
+  addQuayBlock(B, { x0: -5.6, x1: 10, z0: 7, z1: 13.5, curbs: ['nz', 'px', 'pz'], paving: true });
+  // 앞 왼쪽 계단 4단 (z 8.4 → 7.1)
   for (let i = 0; i < 4; i++) {
-    const top = T - (i + 1) * 0.24;
-    const zFar = 2.4 - i * 0.225, zNear = zFar - 0.225;
-    addBox(B, 'trim', 1.35, top - G.bedY, 0.225, -2.325, G.bedY, (zFar + zNear) / 2);
+    const top = T - (i + 1) * 0.32;
+    const zFar = 8.4 - i * 0.32, zNear = zFar - 0.32;
+    addBox(B, 'trim', 4.4, top - G.bedY, 0.32, -7.8, G.bedY, (zFar + zNear) / 2);
   }
-  // ── 목조 크레인 (기준 x 0.35, z 2.95) ──
-  const cx = 0.35;
-  for (const z of [2.72, 3.2]) addBox(B, 'wood', 2.45, 0.2, 0.24, cx, T, z);            // 스키드 빔 2
-  for (const x of [cx - 0.75, cx + 0.75]) addBox(B, 'wood', 0.22, 0.16, 2.3, x, T + 0.2, 2.98); // 가로 침목 2
+  // ── 목조 크레인 (기준 cx 0.5, z 9.6) — 1.6배 스케일 ──
+  const cx = 0.5;
+  for (const z of [9.1, 10.05]) addBox(B, 'wood', 4.0, 0.32, 0.38, cx, T, z);                        // 스키드 빔 2
+  for (const x of [cx - 1.25, cx + 1.25]) addBox(B, 'wood', 0.36, 0.26, 3.7, x, T + 0.32, 9.6);    // 가로 침목 2
   // A 프레임 다리 2 + 뒷 버팀 2 + 킹 포스트
   for (const sx of [-1, 1]) {
-    addRod(B, 'wood', cx + sx * 0.56, T + 0.32, 2.62, cx, T + 2.5, 2.56, 0.1);
-    addRod(B, 'wood', cx, T + 2.5, 2.56, cx + sx * 0.46, T + 0.34, 4.35, 0.085);
+    addRod(B, 'wood', cx + sx * 0.92, T + 0.52, 9.05, cx, T + 4.05, 8.95, 0.16);
+    addRod(B, 'wood', cx, T + 4.05, 8.95, cx + sx * 0.76, T + 0.55, 11.7, 0.135);
   }
-  addRod(B, 'wood', cx, T + 0.3, 2.95, cx, T + 2.46, 2.58, 0.1);
+  addRod(B, 'wood', cx, T + 0.5, 9.7, cx, T + 3.98, 8.98, 0.16);
   // 지브 붐 (물 위 -Z 쪽으로 길게) + 받침
-  addRod(B, 'wood', cx, T + 0.55, 2.05, cx, T + 2.86, 0.34, 0.125);
-  addRod(B, 'wood', cx, T + 1.35, 2.62, cx, T + 2.02, 1.22, 0.07);
+  addRod(B, 'wood', cx, T + 0.9, 8.55, cx, T + 4.62, 5.4, 0.2);
+  addRod(B, 'wood', cx, T + 2.2, 8.95, cx, T + 3.3, 6.7, 0.115);
   // 도르래 2기 (축 X) + 쐐기 판
-  for (const [py, pz, pr] of [[T + 2.52, 2.56, 0.22], [T + 2.88, 0.36, 0.17]]) {
-    B.add('wood', torusG(pr, 0.06, TAU, 8, 16), { x: cx, y: py, z: pz, ry: Math.PI / 2 });
-    B.add('iron', cylG(0.055, 0.055, 0.18, 8), { x: cx, y: py, z: pz, rz: Math.PI / 2 });
-    for (const sx of [-1, 1]) addBox(B, 'wood', 0.06, pr * 1.9, 0.1, cx + sx * 0.13, py - pr * 0.95, pz);
+  for (const [py, pz, pr] of [[T + 4.05, 8.95, 0.36], [T + 4.66, 5.45, 0.28]]) {
+    B.add('wood', torusG(pr, 0.1, TAU, 8, 16), { x: cx, y: py, z: pz, ry: Math.PI / 2 });
+    B.add('iron', cylG(0.09, 0.09, 0.3, 8), { x: cx, y: py, z: pz, rz: Math.PI / 2 });
+    for (const sx of [-1, 1]) addBox(B, 'wood', 0.1, pr * 1.9, 0.16, cx + sx * 0.2, py - pr * 0.95, pz);
   }
   // 윈치 드럼 + 크랭크
-  B.add('wood', cylG(0.21, 0.21, 0.56, 12), { x: cx, y: T + 0.66, z: 3.72, rz: Math.PI / 2 });
-  for (const sx of [-1, 1]) addBox(B, 'wood', 0.09, 0.66, 0.5, cx + sx * 0.34, T + 0.28, 3.72);
-  addRod(B, 'iron', cx + 0.4, T + 0.66, 3.72, cx + 0.7, T + 0.98, 3.72, 0.035);
-  addRod(B, 'wood', cx + 0.7, T + 0.98, 3.55, cx + 0.7, T + 0.98, 3.92, 0.04);
+  B.add('wood', cylG(0.34, 0.34, 0.9, 12), { x: cx, y: T + 1.06, z: 11.1, rz: Math.PI / 2 });
+  for (const sx of [-1, 1]) addBox(B, 'wood', 0.15, 1.06, 0.8, cx + sx * 0.54, T + 0.45, 11.1);
+  addRod(B, 'iron', cx + 0.64, T + 1.06, 11.1, cx + 1.12, T + 1.58, 11.1, 0.056);
+  addRod(B, 'wood', cx + 1.12, T + 1.58, 10.84, cx + 1.12, T + 1.58, 11.36, 0.065);
   // 밧줄: 윈치 → 꼭대기 도르래 → 지브 끝 도르래 → 갈고리
-  addRod(B, 'rope', cx, T + 0.84, 3.56, cx, T + 2.5, 2.62, 0.035);
-  addRod(B, 'rope', cx, T + 2.56, 2.52, cx, T + 2.9, 0.42, 0.035);
-  addRod(B, 'rope', cx, T + 2.84, 0.32, cx, T + 0.95, 0.36, 0.035);
-  addBox(B, 'wood', 0.2, 0.3, 0.18, cx, T + 0.68, 0.36);
-  B.add('iron', torusG(0.14, 0.042, Math.PI * 1.55, 6, 14), { x: cx, y: T + 0.5, z: 0.36, rz: 0.5 });
+  addRod(B, 'rope', cx, T + 1.34, 10.84, cx, T + 4.02, 9.08, 0.056);
+  addRod(B, 'rope', cx, T + 4.12, 8.86, cx, T + 4.72, 5.55, 0.056);
+  addRod(B, 'rope', cx, T + 4.56, 5.35, cx, T + 1.55, 5.4, 0.056);
+  addBox(B, 'wood', 0.32, 0.5, 0.3, cx, T + 1.05, 5.4);
+  B.add('iron', torusG(0.26, 0.07, Math.PI * 1.55, 6, 14), { x: cx, y: T + 0.78, z: 5.4, rz: 0.5 });
   // 화물: 통 3 · 상자 4
-  addBarrel(B, 0.34, 0.8, -2.05, T, 3.95); addBarrel(B, 0.3, 0.71, -2.5, T, 3.55); addBarrel(B, 0.3, 0.7, -1.62, T, 4.35);
-  addCrate(B, 0.82, 1.92, T, 3.72); addCrate(B, 0.62, 1.55, T, 4.35); addCrate(B, 0.58, 2.35, T, 4.42); addCrate(B, 0.68, 0.95, T, 4.32);
-  // 물가 나무 받침대 (앞쪽)
-  for (const x of [-0.2, 1.55]) {
-    B.add('wood', cylG(0.12, 0.145, 1.05, 10), { x, y: T + 0.525, z: 1.72 });
-    addTorusFlat(B, 'rope', 0.155, 0.035, x, T + 0.8, 1.72);
+  addBarrel(B, 0.52, 1.25, -4.4, T, 11.3); addBarrel(B, 0.46, 1.1, -5.4, T, 10.5); addBarrel(B, 0.46, 1.1, -3.6, T, 12.6);
+  addCrate(B, 1.3, 3.6, T, 11.4); addCrate(B, 1.0, 2.9, T, 12.6); addCrate(B, 0.95, 4.7, T, 12.7); addCrate(B, 1.1, 1.7, T, 12.5);
+  // 물가 나무 받침대 (앞쪽) + 밧줄
+  for (const x of [-0.6, 2.6]) {
+    B.add('wood', cylG(0.18, 0.22, 1.5, 10), { x, y: T + 0.75, z: 7.45 });
+    addTorusFlat(B, 'rope', 0.235, 0.05, x, T + 1.15, 7.45);
   }
-  addCatenary(B, 'rope', -0.2, T + 0.82, 1.72, 1.55, T + 0.82, 1.72, 0.26, 0.04);
-  addGrateZ(B, 2.45, 0.3, 1.5, -1, 0.6, 0.5);
-  if (opts.water !== false) addWaterPlane(B, 6.02, 3.16, 0, 0);
-  return { anchors: { hook: { x: cx, y: T + 0.5, z: 0.36 }, crane: { x: cx, y: T, z: 2.95 } } };
+  addCatenary(B, 'rope', -0.6, T + 1.1, 7.45, 2.6, T + 1.1, 7.45, 0.42, 0.06);
+  addGrateZ(B, 7.0, 0.9, 7, -1, 0.9, 0.72);
+  if (opts.water !== false) addWaterPlane(B, G.tile + 0.02, G.waterWidth + 0.06, 0, 0);
+  return { anchors: { hook: { x: cx, y: T + 0.78, z: 5.4 }, crane: { x: cx, y: T, z: 9.6 } } };
 }
 
 function buildLighthouse(B, ctx, opts) {
-  const G = CANAL_GRID, T = G.quayY, tx = -0.55, tz = 3.2;
-  addBox(B, 'base', 6, 0.3, 3.1, 0, G.bedY - 0.06, 0);
-  // 기단 플랫폼 (x -2.8..2.8, z 1.4..5.1)
-  addQuayBlock(B, { x0: -2.8, x1: 2.8, z0: 1.4, z1: 5.1, curbs: ['nz', 'nx', 'px', 'pz'], paving: true });
-  // 앞쪽 물가 계단 3단
-  for (let i = 0; i < 3; i++) {
-    const top = T - (i + 1) * 0.3, zFar = 1.4 - i * 0.3, zNear = zFar - 0.3;
-    addBox(B, 'trim', 1.9, top - G.bedY, 0.3, -0.5, G.bedY, (zFar + zNear) / 2);
+  const G = CANAL_GRID, T = G.quayY, tx = 0.0, tz = 10.2;
+  addBox(B, 'base', G.tile, 0.4, G.waterWidth + 0.2, 0, G.bedY - 0.1, 0);
+  // 기단 플랫폼 (x -8.5..8.5, z 7..13.5)
+  addQuayBlock(B, { x0: -8.5, x1: 8.5, z0: 7, z1: 13.5, curbs: ['nz', 'nx', 'px', 'pz'], paving: true });
+  // 앞쪽 물가 계단 4단
+  for (let i = 0; i < 4; i++) {
+    const top = T - (i + 1) * 0.32, zFar = 7.0 - i * 0.32, zNear = zFar - 0.32;
+    addBox(B, 'trim', 3.4, top - G.bedY, 0.32, 0.0, G.bedY, (zFar + zNear) / 2);
   }
-  // 원형 석탑 (라테) T..T+5.1
-  const towerPts = [[1.3, 0], [1.27, 0.5], [1.2, 1.7], [1.08, 3.2], [0.97, 4.4], [0.9, 5.1]].map(([r, y]) => new THREE.Vector2(r, y));
-  const towerGeo = new THREE.LatheGeometry(towerPts, 22);
-  scaleLatheUV(towerGeo, 1.1, 5.1);
+  // 원형 석탑 (라테) T..T+7.6 (v1 5.1m × 1.5)
+  const towerPts = [[2.0, 0], [1.95, 0.75], [1.82, 2.55], [1.65, 4.8], [1.48, 6.6], [1.38, 7.6]].map(([r, y]) => new THREE.Vector2(r, y));
+  const towerGeo = new THREE.LatheGeometry(towerPts, 24);
+  scaleLatheUV(towerGeo, 1.6, 7.6);
   B.add('stone', towerGeo, { x: tx, y: T, z: tz });
-  // 기단 굽 + 갤러리 데크
-  B.add('base', cylG(1.3, 1.48, 0.42, 22), { x: tx, y: T + 0.21, z: tz });
-  B.add('trim', cylG(1.34, 1.46, 0.18, 22), { x: tx, y: T + 5.19, z: tz });
-  B.add('trim', cylG(1.4, 1.4, 0.08, 22), { x: tx, y: T + 5.32, z: tz });
-  // 갤러리 난간 (기둥 12 + 상·중 링)
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * TAU;
-    B.add('iron', cylG(0.032, 0.032, 0.7, 6), { x: tx + Math.cos(a) * 1.3, y: T + 5.36 + 0.35, z: tz + Math.sin(a) * 1.3 });
+  B.add('base', cylG(2.0, 2.28, 0.62, 24), { x: tx, y: T + 0.31, z: tz });
+  B.add('trim', cylG(2.06, 2.24, 0.27, 24), { x: tx, y: T + 7.74, z: tz });
+  B.add('trim', cylG(2.16, 2.16, 0.12, 24), { x: tx, y: T + 7.93, z: tz });
+  // 갤러리 난간 (기둥 14 + 상·중 링)
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * TAU;
+    B.add('iron', cylG(0.05, 0.05, 1.05, 6), { x: tx + Math.cos(a) * 2.0, y: T + 7.99 + 0.525, z: tz + Math.sin(a) * 2.0 });
   }
-  for (const yy of [0.64, 0.34]) B.add('iron', torusG(1.3, 0.045, TAU, 6, 22), { x: tx, y: T + 5.36 + yy, z: tz, rx: Math.PI / 2 });
-  // 등실: 쇠테 원반 + 유리 원통(8각) + 황동 멀리언 8 + 처마 + 황동 돔 + 꼭지
-  B.add('trim', cylG(0.84, 0.92, 0.2, 16), { x: tx, y: T + 5.36 + 0.1, z: tz });
-  B.add('iron', cylG(0.84, 0.84, 0.05, 16), { x: tx, y: T + 5.36 + 0.22, z: tz });
-  const glassY = T + 5.36 + 0.22;
-  B.add('glass', cylG(0.72, 0.72, 1.05, 8, true), { x: tx, y: glassY + 0.55, z: tz });
+  for (const yy of [0.96, 0.5]) B.add('iron', torusG(2.0, 0.065, TAU, 6, 24), { x: tx, y: T + 7.99 + yy, z: tz, rx: Math.PI / 2 });
+  // 등실: 쇠테 원반 + 유리 원통 + 황동 멀리언 8 + 처마 + 황동 돔 + 꼭지
+  B.add('trim', cylG(1.28, 1.4, 0.3, 18), { x: tx, y: T + 7.99 + 0.15, z: tz });
+  B.add('iron', cylG(1.28, 1.28, 0.07, 18), { x: tx, y: T + 7.99 + 0.33, z: tz });
+  const glassY = T + 7.99 + 0.33;
+  B.add('glass', cylG(1.08, 1.08, 1.58, 8, true), { x: tx, y: glassY + 0.82, z: tz });
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * TAU + Math.PI / 8;
-    B.add('gold', cylG(0.045, 0.045, 1.08, 6), { x: tx + Math.cos(a) * 0.75, y: glassY + 0.55, z: tz + Math.sin(a) * 0.75 });
+    B.add('gold', cylG(0.07, 0.07, 1.62, 6), { x: tx + Math.cos(a) * 1.12, y: glassY + 0.82, z: tz + Math.sin(a) * 1.12 });
   }
-  B.add('gold', torusG(0.75, 0.035, TAU, 6, 16), { x: tx, y: glassY + 1.08, z: tz, rx: Math.PI / 2 });
-  B.add('trim', cylG(0.92, 0.8, 0.18, 16), { x: tx, y: glassY + 1.17, z: tz });
-  const dome = new THREE.SphereGeometry(0.82, 18, 10, 0, TAU, 0, Math.PI / 2);
-  dome.scale(1, 1.08, 1);
-  B.add('gold', dome, { x: tx, y: glassY + 1.26, z: tz });
-  B.add('gold', cylG(0.035, 0.05, 0.36, 6), { x: tx, y: glassY + 1.26 + 0.82, z: tz });
-  B.add('gold', sphereG(0.1, 10, 8), { x: tx, y: glassY + 1.26 + 1.05, z: tz });
-  addRod(B, 'gold', tx - 0.22, glassY + 1.26 + 0.86, tz, tx + 0.22, glassY + 1.26 + 0.86, tz, 0.025);
-  // 문 (높이 T+1.05..T+2.25, +X 쪽) + 문틀
-  addBox(B, 'dark', 0.14, 1.2, 0.54, tx + 1.17, T + 1.05, tz);
-  addBox(B, 'trim', 0.2, 0.16, 0.72, tx + 1.17, T + 2.25, tz);
-  for (const sz of [-1, 1]) addBox(B, 'trim', 0.2, 1.2, 0.1, tx + 1.17, T + 1.05, tz + sz * 0.32);
-  // 둘레 외돌계단 7단 (문 쪽 +X 방향 반원호, 각도 -1.0..+0.95)
-  for (let i = 0; i < 7; i++) {
-    const th = -0.98 + i * 0.3;
-    const top = T + (i + 1) * 0.15;
-    const rr = 1.72;
-    addBox(B, 'trim', 0.78, top - T + 0.02, 0.44, tx + Math.cos(th) * rr, T, tz + Math.sin(th) * rr, { ry: -th });
-    addBox(B, 'stone', 0.2, 0.42, 0.46, tx + Math.cos(th) * (rr + 0.48), T + (i + 1) * 0.15, tz + Math.sin(th) * (rr + 0.48), { ry: -th });
+  B.add('gold', torusG(1.13, 0.05, TAU, 6, 18), { x: tx, y: glassY + 1.62, z: tz, rx: Math.PI / 2 });
+  B.add('trim', cylG(1.4, 1.2, 0.27, 18), { x: tx, y: glassY + 1.76, z: tz });
+  const dome = new THREE.SphereGeometry(1.22, 20, 10, 0, TAU, 0, Math.PI / 2);
+  dome.scale(1, 1.1, 1);
+  B.add('gold', dome, { x: tx, y: glassY + 1.9, z: tz });
+  B.add('gold', cylG(0.05, 0.075, 0.54, 6), { x: tx, y: glassY + 1.9 + 1.22, z: tz });
+  B.add('gold', sphereG(0.15, 10, 8), { x: tx, y: glassY + 1.9 + 1.55, z: tz });
+  addRod(B, 'gold', tx - 0.33, glassY + 1.9 + 1.28, tz, tx + 0.33, glassY + 1.9 + 1.28, tz, 0.036);
+  // 문 (+X 쪽) + 문틀
+  addBox(B, 'dark', 0.16, 1.8, 0.82, tx + 1.95, T + 1.5, tz);
+  addBox(B, 'trim', 0.26, 0.22, 1.05, tx + 1.95, T + 3.3, tz);
+  for (const sz of [-1, 1]) addBox(B, 'trim', 0.26, 1.8, 0.15, tx + 1.95, T + 1.5, tz + sz * 0.48);
+  // 둘레 외돌계단 8단 (문 쪽 +X 반원호)
+  for (let i = 0; i < 8; i++) {
+    const th = -0.98 + i * 0.28;
+    const top = T + (i + 1) * 0.22, rr = 2.62;
+    addBox(B, 'trim', 1.15, top - T + 0.02, 0.66, tx + Math.cos(th) * rr, T, tz + Math.sin(th) * rr, { ry: -th });
+    addBox(B, 'stone', 0.28, 0.62, 0.68, tx + Math.cos(th) * (rr + 0.7), T + (i + 1) * 0.22, tz + Math.sin(th) * (rr + 0.7), { ry: -th });
   }
-  // 작은 창 3개 (어두운 창구 + 갓돌)
-  for (const [ang, wy] of [[-2.5, 2.9], [0.9, 3.7], [2.6, 4.5]]) {
-    const rr = 1.1 - (wy - 2.5) * 0.05;
-    addBox(B, 'dark', 0.1, 0.46, 0.24, tx + Math.cos(ang) * rr, T + wy, tz + Math.sin(ang) * rr, { ry: -ang + Math.PI / 2 });
-    addBox(B, 'trim', 0.16, 0.09, 0.36, tx + Math.cos(ang) * (rr + 0.03), T + wy - 0.09, tz + Math.sin(ang) * (rr + 0.03), { ry: -ang + Math.PI / 2 });
+  // 작은 창 3개
+  for (const [ang, wy] of [[-2.5, 4.3], [0.9, 5.5], [2.6, 6.6]]) {
+    const rr = 1.72 - (wy - 3.7) * 0.06;
+    addBox(B, 'dark', 0.14, 0.66, 0.34, tx + Math.cos(ang) * rr, T + wy, tz + Math.sin(ang) * rr, { ry: -ang + Math.PI / 2 });
+    addBox(B, 'trim', 0.22, 0.13, 0.5, tx + Math.cos(ang) * (rr + 0.04), T + wy - 0.13, tz + Math.sin(ang) * (rr + 0.04), { ry: -ang + Math.PI / 2 });
   }
   // 뒤쪽 낮은 방파제 벽
-  addBox(B, 'stone', 1.5, 0.95, 0.6, 1.85, T, 1.72);
-  addBox(B, 'trim', 1.62, 0.14, 0.72, 1.85, T + 0.95, 1.72);
-  if (opts.water !== false) addWaterPlane(B, 6.02, 3.16, 0, 0);
-  return { anchors: { lamp: { x: tx, y: glassY + 0.55, z: tz }, door: { x: tx + 1.17, y: T + 1.6, z: tz } } };
+  addBox(B, 'stone', 2.2, 1.35, 0.85, 4.6, T, 7.5);
+  addBox(B, 'trim', 2.36, 0.2, 1.0, 4.6, T + 1.35, 7.5);
+  if (opts.water !== false) addWaterPlane(B, G.tile + 0.02, G.waterWidth + 0.06, 0, 0);
+  return { anchors: { lamp: { x: tx, y: glassY + 0.82, z: tz }, door: { x: tx + 1.95, y: T + 2.4, z: tz } } };
+}
+
+/* ═════════════════════════════════════════════════════════════════════════════
+   6b. 지선 키트 — ⑬ 지선 직선 수로 6.5m · ⑭ 지선 나무다리 (나룻배 통과)
+   ═════════════════════════════════════════════════════════════════════════════ */
+function buildBranchStraight(B, ctx, opts) {
+  const G = CANAL_GRID, bh = G.branchWaterHalf, T = G.quayY;
+  addBox(B, 'base', G.branchWaterWidth + 0.2, 0.4, G.tile, 0, G.bedY - 0.1, 0);
+  // 좌우 호안 (x ±3.25..±6.0 — 폭 2.75m) · 그 바깥은 지형 잔디
+  addQuayBlock(B, { x0: bh, x1: bh + 2.75, z0: -10, z1: 10, curbs: ['nx'], paving: true });
+  addQuayBlock(B, { x0: -(bh + 2.75), x1: -bh, z0: -10, z1: 10, curbs: ['px'], paving: true });
+  // 물때 돌기 · 배수 그레이트
+  for (let i = 0; i < 6; i++) addBox(B, 'trim', 0.14, 0.3, 0.7, bh - 0.06, 0.18 + (i % 2) * 0.5, -8.2 + i * 3.1);
+  for (let i = 0; i < 6; i++) addBox(B, 'trim', 0.14, 0.3, 0.7, -bh + 0.06, 0.15 + (i % 2) * 0.5, -8.5 + i * 3.1);
+  addGrateX(B, 6.4, 0.9, -bh, 1, 0.9, 0.72);
+  addGrateX(B, -6.0, 0.9, bh, -1, 0.9, 0.72);
+  // 계류 말뚝 2기
+  for (const z of [-7.4, 7.8]) {
+    B.add('wood', cylG(0.13, 0.16, 1.0, 8), { x: -bh + 0.36, y: 0.16, z });
+    addTorusFlat(B, 'rope', 0.155, 0.04, -bh + 0.36, 0.6, z);
+  }
+  if (opts.water !== false) addWaterPlane(B, G.branchWaterWidth + 0.04, G.tile + 0.02, 0, 0);
+}
+
+function buildBranchBridgeWood(B, ctx, opts) {
+  const G = CANAL_GRID, bh = G.branchWaterHalf, T = G.quayY;
+  const BB = CANAL_STANDARD.branchBridge;
+  const hx = BB.halfSpanX, hw = BB.halfWidthZ;
+  addBox(B, 'base', G.branchWaterWidth + 0.2, 0.4, G.tile, 0, G.bedY - 0.1, 0);
+  addQuayBlock(B, { x0: bh, x1: bh + 2.75, z0: -10, z1: 10, curbs: ['nx'], paving: true });
+  addQuayBlock(B, { x0: -(bh + 2.75), x1: -bh, z0: -10, z1: 10, curbs: ['px'], paving: true });
+  const deckY = (x) => T + BB.deckRise * Math.pow(Math.max(0, Math.cos(Math.PI * x / (hx * 2))), 1.3);
+  // 데크 판재 22장 (Z 길이 2.8)
+  for (let i = 0; i < 22; i++) {
+    const xc = -hx + (i + 0.5) * (hx * 2 / 22);
+    addBox(B, 'plank', 0.64, 0.12, hw * 2, xc, deckY(xc) - 0.12, 0);
+  }
+  // 받침 빔 2줄 (z ±0.95) — 아치를 따라 조각
+  for (let i = 0; i < 11; i++) {
+    const xc = -hx + (i + 0.5) * (hx * 2 / 11);
+    for (const sz of [-0.95, 0.95]) addBox(B, 'wood', hx * 2 / 11 + 0.04, 0.24, 0.26, xc, deckY(xc) - 0.36, sz);
+  }
+  // 난간: 말뚝 7쌍 + 상단 레일
+  for (const sgn of [1, -1]) {
+    let prev = null;
+    for (let i = 0; i <= 6; i++) {
+      const x = -hx + 0.28 + i * (hx * 2 - 0.56) / 6;
+      const y0 = deckY(x);
+      B.add('wood', cylG(0.08, 0.095, 1.1, 6), { x, y: y0 + 0.55, z: sgn * (hw - 0.08) });
+      const cur = [x, y0 + 1.06, sgn * (hw - 0.08)];
+      if (prev) addRod(B, 'wood', prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], 0.065, 5);
+      prev = cur;
+    }
+  }
+  // 물가 트레슬 말뚝 2쌍 (x ±3.0 · 수로 한가운데 기둥 0 → 나룻배·노 통행 폭 5.5m+) + 가로보 + 사선 버팀대
+  for (const tx of [-3.0, 3.0]) {
+    for (const sz of [-1.15, 1.15]) {
+      B.add('wood', cylG(0.17, 0.21, T + 0.42 - G.bedY + 0.3, 10), { x: tx, y: (T + 0.42 + G.bedY - 0.3) / 2, z: sz });
+    }
+    addBox(B, 'wood', 0.28, 0.3, 2.8, tx, T + 0.12, 0);
+    addBeam(B, 'wood', tx, T - 1.3, -1.15, tx, T + 0.15, 1.15, 0.15, 0.1);
+    addBeam(B, 'wood', tx, T - 1.3, 1.15, tx, T + 0.15, -1.15, 0.15, 0.1);
+  }
+  // 동서 호안 끝 말뚝 받침 (x ±3.6..±hx)
+  for (const sz of [-1.15, 1.15]) {
+    addBox(B, 'wood', hx - bh - 0.2, 0.3, 0.3, (bh + hx) / 2, T, sz);
+    addBox(B, 'wood', hx - bh - 0.2, 0.3, 0.3, -(bh + hx) / 2, T, sz);
+  }
+  addGrateX(B, 6.2, 0.9, -bh, 1, 0.9, 0.72);
+  if (opts.water !== false) addWaterPlane(B, G.branchWaterWidth + 0.04, G.tile + 0.02, 0, 0);
+  return { anchors: { bridge: { x: 0, y: T + BB.deckRise, z: 0 } } };
 }
 
 /* ═════════════════════════════════════════════════════════════════════════════
@@ -1792,7 +1914,7 @@ export function createVessel(id, opts = {}) {
 /* ═════════════════════════════════════════════════════════════════════════════
    8. 운하 키트 빌더(createCanalKit) · 지형 높이 함수 · 표준 컴포지션(createCanalComposition)
    ═════════════════════════════════════════════════════════════════════════════ */
-/** 모듈형 6m 그리드 운하 키트 빌더 — 개별 모듈 build(id) / 12종 나란히 buildAll() */
+/** 모듈형 20m 그리드 운하 키트 빌더 — 개별 모듈 build(id) / 14종 나란히 buildAll() */
 export function createCanalKit(opts = {}) {
   const seed = (opts.seed ?? DEFAULT_SEED) >>> 0;
   const ownStyle = opts.materials ? null : createCanalStyle({ seed, textureSize: opts.textureSize });
@@ -1817,6 +1939,8 @@ export function createCanalKit(opts = {}) {
       case 'stone-stair-landing': res = buildStoneStairLanding(B, ctx, o); break;
       case 'wooden-crane-dock': res = buildWoodenCraneDock(B, ctx, o); break;
       case 'lighthouse': res = buildLighthouse(B, ctx, o); break;
+      case 'branch-straight': buildBranchStraight(B, ctx, o); break;
+      case 'branch-bridge-wood': res = buildBranchBridgeWood(B, ctx, o); break;
       default: throw new Error('canal kit: unhandled module ' + id);
     }
     const group = B.finalize(meta.label);
@@ -1830,15 +1954,15 @@ export function createCanalKit(opts = {}) {
     group.userData.anchors = res.anchors || {};
     return group;
   }
-  /** 12종 진열 — 4열 × 3행 (시안 시트와 같은 순서) */
+  /** 14종 진열 — 4열 × 4행 (20m 타일 간격 26m) */
   function buildAll(o = {}) {
     const wrap = new THREE.Group();
-    wrap.name = 'CanalKitAll12';
-    const cols = 4, sx = 8.6, sz = 9.2;
+    wrap.name = 'CanalKitAll14';
+    const cols = 4, sx = 28, sz = 28;
     MODULE_CATALOG.forEach((m, i) => {
       const col = i % cols, row = Math.floor(i / cols);
       const g = build(m.id, o);
-      g.position.set((col - (cols - 1) / 2) * sx, 0, (row - 1) * sz);
+      g.position.set((col - (cols - 1) / 2) * sx, 0, (row - 1.5) * sz);
       g.name = 'Tile' + String(i + 1).padStart(2, '0') + ':' + m.id;
       wrap.add(g);
     });
@@ -1852,29 +1976,38 @@ export function createCanalKit(opts = {}) {
   };
 }
 
-/* ── 항구 지형 · 높이 함수 ── */
-const HARBOR = Object.freeze({ cx: 59, cz: 0, halfW: 27, halfD: 25, r: 10 });
-function harborSDF(x, z) {
+/* ── 항구 · 지선 · 지형 높이 함수 ── */
+const HARBOR = Object.freeze({ cx: 157, cz: -10, halfW: 39, halfD: 26, r: 12, floor: -2.4 });
+const CANAL_X0 = -160, CANAL_X1 = 120;        // 메인 수로 리본 양끝 (타일 x -150..110)
+const BRANCH_X = 30, BRANCH_ZEND = 70;        // 지선 중심 x · 바깥쪽 끝 (+Z · 마을 쪽)
+const LOCK_X = 10;
+export function harborSDF(x, z) {
   const dx = Math.abs(x - HARBOR.cx) - (HARBOR.halfW - HARBOR.r);
   const dz = Math.abs(z - HARBOR.cz) - (HARBOR.halfD - HARBOR.r);
   const ox = Math.max(dx, 0), oz = Math.max(dz, 0);
   return Math.hypot(ox, oz) + Math.min(Math.max(dx, dz), 0) - HARBOR.r;
 }
-/** 운하·항구 지형 높이 (m) — 수로 한가운데 -1.4 · 항구 바닥 -1.85 · 둑 위 1.0 + 완만한 언덕 */
+/** 운하·지선·항구 지형 높이 (m) — 메인 수로 바닥 -2.9 · 지선 -2.9 · 항구 바닥 -2.4 · 둑 위 3.0 + 완만한 언덕 */
 export function canalTerrainHeight(x, z) {
   const G = CANAL_GRID;
-  const bsdf = harborSDF(x, z);
-  const hills = (fbm2(x * 0.035 + 3.1, z * 0.035 + 7.7, 0x51a7, 3) - 0.52) * 2.6 + (fbm2(x * 0.09 + 1.1, z * 0.09 + 4.4, 0x61b, 2) - 0.5) * 0.7;
-  const farCanal = smoothstep01((Math.abs(z) - 5.5) / 16);
-  const farHarbor = smoothstep01((bsdf - 5) / 14);
-  const bank = G.quayY - 0.05 + hills * Math.min(farCanal, farHarbor) * (0.35 + 0.65 * farHarbor);
-  if (bsdf < 1.4) {
-    const k = smoothstep01((bsdf + 0.4) / 1.8);
-    return lerp(-1.85, bank, k);
+  const hs = harborSDF(x, z);
+  const hills = (fbm2(x * 0.018 + 3.1, z * 0.022 + 7.7, 0x51a7, 3) - 0.52) * 4.4 + (fbm2(x * 0.06 + 1.1, z * 0.06 + 4.4, 0x61b, 2) - 0.5) * 1.2;
+  const farCanal = smoothstep01((Math.abs(z) - (G.waterHalf + 2.0)) / 30);
+  const farBranch = z > -8 ? smoothstep01((Math.abs(x - BRANCH_X) - (G.branchWaterHalf + 2.0)) / 20) : 1;
+  const farHarbor = smoothstep01((hs - 4) / 22);
+  const far = Math.min(farCanal, farBranch, farHarbor);
+  const bank = G.quayY - 0.05 + hills * far * (0.3 + 0.7 * farHarbor);
+  if (hs < 1.4) {
+    const k = smoothstep01((hs + 0.4) / 1.8);
+    return lerp(HARBOR.floor, bank, k);
   }
-  if (x > -52 && x < 32 && Math.abs(z) < 3.1) {
-    const k = smoothstep01((Math.abs(z) - 1.55) / 1.5);
-    return lerp(-1.4, bank, k);
+  if (x > CANAL_X0 - 2 && x < CANAL_X1 + 2 && Math.abs(z) < G.waterHalf + 2.2) {
+    const k = smoothstep01((Math.abs(z) - G.waterHalf) / 2.2);
+    return lerp(G.bedY - 0.3, bank, k);
+  }
+  if (Math.abs(x - BRANCH_X) < G.branchWaterHalf + 2.2 && z > -G.waterHalf - 2 && z < BRANCH_ZEND + 2) {
+    const k = smoothstep01((Math.abs(x - BRANCH_X) - G.branchWaterHalf) / 2.2);
+    return lerp(G.bedY - 0.3, bank, k);
   }
   return bank;
 }
@@ -1892,7 +2025,6 @@ function makeGlowTexture(size = 64) {
   return t;
 }
 
-const LOCK_X = -9;
 /** 상류(수문 위쪽) 수위 — 수문이 닫힐수록(lockT→0) 최대 0.42m 상승, 26m에 걸쳐 완만한 배수 곡선 */
 export function canalWaterSurfaceAt(x, lockT) {
   const raised = CANAL_STANDARD.lock.upstreamRiseClosed * (1 - clamp(lockT, 0, 1));
@@ -1900,44 +2032,128 @@ export function canalWaterSurfaceAt(x, lockT) {
   return raised * smoothstep01((x - (LOCK_X - 26)) / 26);
 }
 
-/** 운하 표준 컴포지션 — 흙 제방→수로→수문→아치교→부두·크레인·선착장→등대·항구 + 선박 3종 + 강변 조경 */
+/** 통과 폭/높이 · 교행 간격 계산 (기준선 수치 — QA 가 실제 지오메트리 레이캐스트 실측과 대조한다) */
+export function canalPassageMetrics() {
+  const G = CANAL_GRID, S = CANAL_STANDARD, P = S.passage;
+  const rx = G.archRadius, cy = G.archSpring, ry = G.archRise - G.archSpring;
+  const clearAt = (y) => 2 * rx * Math.sqrt(Math.max(0, 1 - Math.pow((y - cy) / ry, 2)));
+  const bargeH = VESSELS['cargo-barge'].height, bargeB = VESSELS['cargo-barge'].beam;
+  const rowH = VESSELS['canal-rowboat'].height;
+  return {
+    main: { waterWidth: G.waterWidth, waterHalf: G.waterHalf },
+    branch: { waterWidth: G.branchWaterWidth, waterHalf: G.branchWaterHalf },
+    bridge: { clearWidthWater: 2 * rx, clearHeight: G.archRise, clearWidthAtBargeHeight: clearAt(bargeH), bargeHeight: bargeH, clearWidthAtHull: clearAt(1.9) },
+    lock: { clearWidth: 2 * S.lock.pierInner, clearHeight: S.lock.pierTopY, doorWidth: S.lock.doorWidth, leafCount: S.lock.leafCount, bargeHeight: bargeH },
+    branchBridge: { clearWidthWater: G.branchWaterWidth, clearHeight: S.branchBridge.underClearance, rowboatHeight: rowH },
+    passing: { laneZ: P.passingLaneZ, hullGap: 2 * P.passingLaneZ - bargeB, bankClearance: G.waterHalf - P.passingLaneZ - bargeB / 2, bargeBeam: bargeB }
+  };
+}
+
+/** 마을 반목조 가옥 1채 — 석조 1층 + 반목조 2층 + 박공지붕 (절차 지오메트리, 타일 밖 지형에 배치) */
+function buildTownHouse(ctx, o = {}) {
+  const w = o.w ?? 7.2, d = o.d ?? 5.6, h1 = o.h1 ?? 2.4, h2 = o.h2 ?? 2.3, roofH = o.roofH ?? 2.6;
+  const B = createBatch(ctx.mats, 'TownHouse');
+  const rnd = (i) => { const s = Math.sin((o.seed ?? 1) * 12.9898 + i * 78.233) * 43758.5453; return s - Math.floor(s); };
+  // 석조 1층
+  addBox(B, 'stone', w, h1, d, 0, 0, 0);
+  addBox(B, 'trim', w + 0.16, 0.18, d + 0.16, 0, h1 - 0.18, 0);
+  // 반목조 2층 (살짝 내민)
+  const w2 = w + 0.3, d2 = d + 0.3, y2 = h1;
+  addBox(B, 'plaster', w2, h2, d2, 0, y2, 0);
+  // 목재 골조 (모서리 기둥 + 가로 들보 + 사선 버팀대) — 앞뒤(z ±d2/2) · 옆(x ±w2/2)
+  for (const sz of [1, -1]) for (const sx of [1, -1]) addBox(B, 'wood', 0.22, h2, 0.22, sx * (w2 / 2 - 0.05), y2, sz * (d2 / 2 - 0.05));
+  for (const sz of [1, -1]) {
+    addBox(B, 'wood', w2, 0.2, 0.14, 0, y2, sz * (d2 / 2 + 0.02));
+    addBox(B, 'wood', w2, 0.2, 0.14, 0, y2 + h2 - 0.2, sz * (d2 / 2 + 0.02));
+    addBox(B, 'wood', 0.18, h2, 0.14, 0, y2, sz * (d2 / 2 + 0.02));
+    addBox(B, 'wood', 0.16, h2, 0.14, -w2 / 4, y2, sz * (d2 / 2 + 0.02));
+    addBox(B, 'wood', 0.16, h2, 0.14, w2 / 4, y2, sz * (d2 / 2 + 0.02));
+  }
+  for (const sx of [1, -1]) {
+    addBox(B, 'wood', 0.14, 0.2, d2, sx * (w2 / 2 + 0.02), y2, 0);
+    addBox(B, 'wood', 0.14, 0.2, d2, sx * (w2 / 2 + 0.02), y2 + h2 - 0.2, 0);
+    addBeam(B, 'wood', sx * (w2 / 2 + 0.03), y2 + 0.25, -d2 / 4, sx * (w2 / 2 + 0.03), y2 + h2 - 0.3, d2 / 4, 0.16, 0.12);
+  }
+  // 박공(삼각) 벽 — Shape 삼각형 extrude, z 방향 두께 w2 + 지붕 2면
+  const tri = new THREE.Shape();
+  tri.moveTo(-d2 / 2, 0); tri.lineTo(d2 / 2, 0); tri.lineTo(0, roofH); tri.closePath();
+  const gable = new THREE.ExtrudeGeometry(tri, { depth: w2 - 0.02, bevelEnabled: false });
+  gable.rotateY(Math.PI / 2); gable.translate(-(w2 - 0.02) / 2, y2 + h2, 0);
+  B.addRaw('plaster', gable);
+  const slope = Math.atan2(roofH, d2 / 2), rl = Math.hypot(roofH, d2 / 2) + 0.5;
+  for (const sz of [1, -1]) {
+    addBox(B, 'roof', w2 + 0.9, 0.22, rl, 0, y2 + h2 + roofH / 2 - 0.11, sz * (d2 / 4 + 0.06), { rx: sz * slope });
+  }
+  addBox(B, 'roof', w2 + 1.0, 0.2, 0.3, 0, y2 + h2 + roofH - 0.1, 0);
+  // 굴뚝
+  const cx = (rnd(1) - 0.5) * w * 0.5, cz = (rnd(2) - 0.5) * d * 0.4;
+  addBox(B, 'stone', 0.7, roofH + 1.0, 0.7, cx, y2 + h2 + 0.3, cz);
+  addBox(B, 'trim', 0.86, 0.16, 0.86, cx, y2 + h2 + roofH + 1.25, cz);
+  // 창문·문 (앞면 z = +d/2 · 1층 석조 / 2층 반목조)
+  const doorX = (rnd(3) - 0.5) * (w - 2.4);
+  addBox(B, 'wood', 1.0, 1.7, 0.16, doorX, 0, d / 2 + 0.02);
+  addBox(B, 'trim', 1.26, 0.16, 0.22, doorX, 1.7, d / 2 + 0.03);
+  for (const wx of [-w / 3, w / 3]) {
+    addBox(B, 'dark', 0.82, 0.82, 0.1, wx, 1.0, d / 2 + 0.02);
+    addBox(B, 'glass', 0.62, 0.62, 0.08, wx, 1.1, d / 2 + 0.05);
+    addBox(B, 'wood', 0.96, 0.1, 0.16, wx, 1.86, d / 2 + 0.04);
+  }
+  for (const wx of [-w2 / 3.2, 0, w2 / 3.2]) {
+    addBox(B, 'dark', 0.72, 0.72, 0.1, wx, y2 + 0.75, d2 / 2 + 0.04);
+    addBox(B, 'glass', 0.54, 0.54, 0.08, wx, y2 + 0.84, d2 / 2 + 0.07);
+  }
+  // 뒤쪽 창 2 · 옆면 창 2
+  for (const wx of [-w / 3.5, w / 3.5]) {
+    addBox(B, 'dark', 0.78, 0.78, 0.1, wx, 1.05, -d / 2 - 0.02);
+    addBox(B, 'dark', 0.68, 0.68, 0.1, wx, y2 + 0.78, -d2 / 2 - 0.04);
+  }
+  for (const sx of [1, -1]) for (const wz of [-d / 5, d / 5]) addBox(B, 'dark', 0.1, 0.8, 0.72, sx * (w / 2 + 0.02), 1.05, wz);
+  const group = B.finalize('TownHouse');
+  group.userData.tw = w2 + 0.9; group.userData.td = d2 + 1.6;
+  return group;
+}
+
+/** 운하 표준 컴포지션 v2 — 지선 합류 · 메인 14m 수로 · 바지선 2척 교행 · 가동식 수문 · 아치교 · 외해 항구(캐랙 정박) + 강변 조경·마을 */
 export function createCanalComposition(opts = {}) {
   const seed = (opts.seed ?? DEFAULT_SEED) >>> 0;
   const style = createCanalStyle({ seed, textureSize: opts.textureSize });
   const mats = style.materials;
   const kit = createCanalKit({ seed, materials: mats });
   const root = new THREE.Group();
-  root.name = 'CanalKitComposition';
-  const state = { time: 0, lockT: 1, lockTarget: 1, rowboatX: -16, bargeAngle: 0.6 };
+  root.name = 'CanalKitCompositionV2';
+  const V = CANAL_STANDARD.vessel;
+  const LANE_Z = CANAL_STANDARD.passage.passingLaneZ;   // 2.5 — 바지선 교행 차로 반간격
+  const state = { time: 0, lockT: 1, lockTarget: 1, bargeAX: -25.0, bargeBX: -17.2, rowboatZ: 28.0 };
 
-  /* ── ① 지형 ── */
-  const TW = 158, TD = 96;
-  const tgeo = new THREE.PlaneGeometry(TW, TD, 112, 68);
+  /* ── ① 지형 (620 × 360 m — 외곽 완만한 구릉까지) ── */
+  const TW = 620, TD = 360, TX = 20, TZ = -2;
+  const tgeo = new THREE.PlaneGeometry(TW, TD, 130, 76);
   tgeo.rotateX(-Math.PI / 2);
   const tp = tgeo.attributes.position;
   const tcol = new Float32Array(tp.count * 3);
   const cGrassA = [0.24, 0.35, 0.15], cGrassB = [0.38, 0.47, 0.21], cDry = [0.55, 0.49, 0.28];
-  const cDirt = [0.47, 0.37, 0.25], cMud = [0.30, 0.27, 0.20], cSand = [0.56, 0.50, 0.37], cBed = [0.20, 0.24, 0.22];
+  const cDirt = [0.47, 0.37, 0.25], cMud = [0.30, 0.27, 0.20], cSand = [0.42, 0.37, 0.28], cBed = [0.20, 0.24, 0.22];
   const sRGB = (a) => { const c = new THREE.Color(); c.setRGB(a[0], a[1], a[2], THREE.SRGBColorSpace); return c; };
   const COL = { grassA: sRGB(cGrassA), grassB: sRGB(cGrassB), dry: sRGB(cDry), dirt: sRGB(cDirt), mud: sRGB(cMud), sand: sRGB(cSand), bed: sRGB(cBed), rock: sRGB([0.47, 0.46, 0.40]) };
   const _c = new THREE.Color();
   for (let i = 0; i < tp.count; i++) {
     const lx = tp.getX(i), lz = tp.getZ(i);
-    const x = lx + 9, z = lz;
+    const x = lx + TX, z = lz + TZ;
     const h = canalTerrainHeight(x, z);
     tp.setY(i, h);
-    const bsdf = harborSDF(x, z);
-    const n1 = fbm2(x * 0.11 + 1.7, z * 0.11 + 5.9, 0x71, 3), n2 = fbm2(x * 0.42 + 7.3, z * 0.42 + 2.2, 0x83, 2);
+    const hs = harborSDF(x, z);
+    const n1 = fbm2(x * 0.09 + 1.7, z * 0.09 + 5.9, 0x71, 3), n2 = fbm2(x * 0.36 + 7.3, z * 0.36 + 2.2, 0x83, 2);
     _c.copy(COL.grassA).lerp(COL.grassB, n1).lerp(COL.dry, Math.max(0, n2 - 0.55) * 1.1);
-    const nearCanal = x > -52 && x < 32 ? Math.abs(z) : 99;
-    if (nearCanal < 7.5) _c.lerp(COL.dirt, (1 - smoothstep01((nearCanal - 2.5) / 5)) * 0.75);
-    if (bsdf < 6.5) _c.lerp(COL.sand, (1 - smoothstep01((bsdf - 1.2) / 5)) * 0.8);
+    const nearCanal = (x > CANAL_X0 && x < CANAL_X1) ? Math.abs(z) : 99;
+    const nearBranch = (Math.abs(x - BRANCH_X) < 9 && z < 9 && z > BRANCH_ZEND) ? Math.abs(x - BRANCH_X) : 99;
+    const near = Math.min(nearCanal, nearBranch);
+    if (near < 12) _c.lerp(COL.dirt, (1 - smoothstep01((near - 6.5) / 5.5)) * 0.7);
+    if (hs < 6.5) _c.lerp(COL.sand, (1 - smoothstep01((hs - 1.0) / 5)) * 0.6);
     if (h < 0.25) _c.lerp(COL.mud, smoothstep01((0.25 - h) / 1.2) * 0.85);
     if (h < -0.9) _c.lerp(COL.bed, smoothstep01((-0.9 - h) / 0.8));
-    // 경사 암반
-    const hx = canalTerrainHeight(x + 1.4, z) - canalTerrainHeight(x - 1.4, z), hz = canalTerrainHeight(x, z + 1.4) - canalTerrainHeight(x, z - 1.4);
-    const slope = Math.hypot(hx, hz) / 2.8;
-    if (slope > 0.2) _c.lerp(COL.rock, Math.min(1, (slope - 0.2) * 2.0) * 0.65);
+    const hx = canalTerrainHeight(x + 1.8, z) - canalTerrainHeight(x - 1.8, z), hz = canalTerrainHeight(x, z + 1.8) - canalTerrainHeight(x, z - 1.8);
+    const slope = Math.hypot(hx, hz) / 3.6;
+    if (slope > 0.16) _c.lerp(COL.rock, Math.min(1, (slope - 0.16) * 2.0) * 0.65);
     _c.multiplyScalar(0.86 + 0.26 * n2);
     tcol[i * 3] = _c.r; tcol[i * 3 + 1] = _c.g; tcol[i * 3 + 2] = _c.b;
   }
@@ -1946,23 +2162,29 @@ export function createCanalComposition(opts = {}) {
   const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
   terrainMat.name = 'canal_terrain';
   const terrain = new THREE.Mesh(tgeo, terrainMat);
-  terrain.position.x = 9; terrain.receiveShadow = true; terrain.name = 'CanalTerrain';
+  terrain.position.set(TX, 0, TZ); terrain.receiveShadow = true; terrain.name = 'CanalTerrain';
   root.add(terrain);
 
-  /* ── ② 운하 타일 12종 배치 (정적 병합) ── */
+  /* ── ② 운하 타일 배치 (정적 병합) ── */
   const tilePlan = [
-    ['canal-embankment', -39, 0, 0],
-    ['canal-embankment', -33, 0, 0],
-    ['canal-straight', -27, 0, 0],
-    ['canal-straight', -21, 0, 0],
-    ['bridge-arch-single', -15, 0, 0],
-    ['canal-straight', -3, 0, 0],
-    ['bridge-arch-double', 3, 0, 0],
-    ['mooring-quay', 9, 0, 0],
-    ['wooden-crane-dock', 15, 0, 0],
-    ['wooden-dock', 21, 0, Math.PI],
-    ['stone-stair-landing', 27, 0, Math.PI],
-    ['lighthouse', 33.5, 12.5, Math.PI / 2]
+    ['canal-embankment', -150, 0, 0],
+    ['canal-embankment', -130, 0, 0],
+    ['canal-straight', -110, 0, 0],
+    ['canal-straight', -90, 0, 0],
+    ['canal-straight', -70, 0, 0],
+    ['canal-straight', -50, 0, 0],
+    ['canal-straight', -30, 0, 0],
+    ['bridge-arch-single', -10, 0, 0],
+    ['canal-t-junction', 30, 0, 0],            // 지선이 +Z(마을 쪽 · 카메라 기준 오른쪽)로 갈라짐
+    ['mooring-quay', 50, 0, 0],
+    ['wooden-crane-dock', 70, 0, 0],
+    ['stone-stair-landing', 90, 0, Math.PI],
+    ['wooden-dock', 110, 0, Math.PI],
+    ['branch-straight', 30, 20, 0],
+    ['branch-bridge-wood', 30, 40, 0],
+    ['branch-straight', 30, 60, 0],
+    ['wooden-crane-dock', 148, 9, 0],          // 항구 북쪽 부두 크레인 (부두면 z=16)
+    ['lighthouse', 172, 16, Math.PI / 2]       // 항구 동쪽 끝 등대
   ];
   const canalBatch = createBatch(mats, 'CanalTiles');
   for (const [id, x, z, ry] of tilePlan) {
@@ -1970,6 +2192,15 @@ export function createCanalComposition(opts = {}) {
     placeGroupIntoBatch(canalBatch, g, x, 0, z, ry);
     g.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
   }
+  // 고정 타일 앵커 (등불·크레인 등) — world 좌표
+  const rot2 = (lx, lz, x0, z0, ry) => [x0 + lx * Math.cos(ry) + lz * Math.sin(ry), z0 - lx * Math.sin(ry) + lz * Math.cos(ry)];
+  const craneHookLocal = [0.5, CANAL_GRID.quayY + 0.78, 5.4];
+  const craneWorld = rot2(craneHookLocal[0], craneHookLocal[2], 70, 0, 0);
+  const harborCraneWorld = rot2(craneHookLocal[0], craneHookLocal[2], 148, 9, 0);
+  const lhLampLocal = [0.0, CANAL_GRID.quayY + 7.99 + 0.33 + 0.82, 10.2];
+  const lhLampW = rot2(lhLampLocal[0], lhLampLocal[2], 172, 16, Math.PI / 2);
+  // 선착장 등불 (타일 x=110, ry=π: 로컬 (-2.92, ·, 9.2) → world (110 + 2.92, ·, -9.2))
+  const dockLampW = rot2(-2.92, 9.2, 110, 0, Math.PI);
   const tilesGroup = canalBatch.finalize('CanalTiles');
   root.add(tilesGroup);
 
@@ -1979,9 +2210,9 @@ export function createCanalComposition(opts = {}) {
   root.add(lockGroup);
   const lock = lockGroup.userData.lock;
 
-  /* ── ④ 물 — 상류(수위 변동) · 하류 · 항구 (흐름 셰이더) ── */
-  const waterMatCanal = createCanalWaterMaterial({ flow: CANAL_STANDARD.water.flowSpeed, scale: CANAL_STANDARD.water.waveScaleCanal, foam: 0.36, color: 0x3b6470 });
-  const waterMatHarbor = createCanalWaterMaterial({ flow: CANAL_STANDARD.water.harborFlowSpeed, scale: CANAL_STANDARD.water.waveScaleHarbor, foam: 0.05, glint: 0.18, color: 0x3a6272, opacity: 0.9, roughness: 0.22 });
+  /* ── ④ 물 — 상류(수위 변동) · 하류 · 지선 · 항구 (흐름 셰이더) ── */
+  const waterMatCanal = createCanalWaterMaterial({ flow: CANAL_STANDARD.water.flowSpeed, scale: 0.85, foam: 0.2, glint: 0.7, color: 0x3b6470, roughness: 0.24 });
+  const waterMatHarbor = createCanalWaterMaterial({ flow: CANAL_STANDARD.water.harborFlowSpeed, scale: 0.85, foam: 0.05, glint: 0.18, color: 0x3a6272, opacity: 0.9, roughness: 0.22 });
   function ribbonGeometry(x0, x1, halfW, segs) {
     const pos = [], uv = [], idx = [];
     for (let i = 0; i <= segs; i++) {
@@ -1995,19 +2226,25 @@ export function createCanalComposition(opts = {}) {
     g.setIndex(idx); g.computeVertexNormals();
     return g;
   }
-  const upGeo = ribbonGeometry(-45, LOCK_X, 1.6, 60);
+  const WATER_HALF = CANAL_GRID.waterHalf;   // 7.0
+  const upGeo = ribbonGeometry(CANAL_X0, LOCK_X, WATER_HALF, 64);
   const upWater = new THREE.Mesh(upGeo, waterMatCanal);
   upWater.name = 'WaterUpstream'; upWater.renderOrder = 2; upWater.receiveShadow = false;
   root.add(upWater);
-  const downGeo = ribbonGeometry(LOCK_X, 31.0, 1.6, 40);
+  const downGeo = ribbonGeometry(LOCK_X, CANAL_X1 + 2, WATER_HALF, 40);
   downGeo.translate(0, 0.012, 0);
   const downWater = new THREE.Mesh(downGeo, waterMatCanal);
   downWater.name = 'WaterDownstream'; downWater.renderOrder = 2; downWater.receiveShadow = false;
   root.add(downWater);
-  const harborGeo = new THREE.PlaneGeometry(56, 60, 1, 1); harborGeo.rotateX(-Math.PI / 2);
+  const harborGeo = new THREE.PlaneGeometry(80, 56, 1, 1); harborGeo.rotateX(-Math.PI / 2);
   const harborWater = new THREE.Mesh(harborGeo, waterMatHarbor);
-  harborWater.position.set(59, 0.012, 0); harborWater.name = 'WaterHarbor'; harborWater.renderOrder = 2; harborWater.receiveShadow = false;
+  harborWater.position.set(HARBOR.cx, 0.012, HARBOR.cz); harborWater.name = 'WaterHarbor'; harborWater.renderOrder = 2; harborWater.receiveShadow = false;
   root.add(harborWater);
+  const branchGeo = new THREE.PlaneGeometry(CANAL_GRID.branchWaterWidth + 0.08, 66, 1, 1); branchGeo.rotateX(-Math.PI / 2);
+  branchGeo.translate(0, 0.012, 0);
+  const branchWater = new THREE.Mesh(branchGeo, waterMatCanal);
+  branchWater.position.set(BRANCH_X, 0, 39); branchWater.name = 'WaterBranch'; branchWater.renderOrder = 2; branchWater.receiveShadow = false;
+  root.add(branchWater);
   function updateUpstreamWater(lockT) {
     const p = upGeo.attributes.position;
     for (let i = 0; i < p.count; i++) {
@@ -2018,38 +2255,51 @@ export function createCanalComposition(opts = {}) {
     upGeo.computeVertexNormals();
   }
 
-  /* ── ⑤ 강변 조경 — PR #798 nature_darkengine.js 연동 (강변 버드나무 · 각진 이끼 바위) ── */
+  /* ── ⑤ 강변 조경 — PR #798 nature_darkengine.js 연동 ── */
   const library = createTreeLibrary({ seed });
-  const rockPool = createFracturedRockPool({ count: 20, seed: (seed ^ 0x0c0c) >>> 0 });
-  // 물가 버드나무 직접 식재 좌표 — 수로 양둑(북 z+, 남 z-), 호안 부두(9·15 북 / 21·27 남)와 수문 앞뒤(x -16..-2) 자리는 비움
+  const rockPool = createFracturedRockPool({ count: 24, seed: (seed ^ 0x0c0c) >>> 0 });
+  // 물가 버드나무 직접 식재 좌표 — 메인 양둑 바깥(±11.4~11.8) · 지선 둑 · 항구 남서
   const willowSpots = [
-    [19.6, 4.7], [24.8, 5.1], [30.2, 5.3],
-    [-31, -4.6], [-25, -4.9], [5.0, -4.6], [10.6, -4.6], [15.6, -4.5]
+    [-118, 11.6], [-76, -11.8], [-56, -11.8], [-34, 11.6], [-14, -11.8], [10, -11.9],
+    [48, -11.9], [70, -11.9], [92, -11.9], [112, -11.9], [126, 11.6], [130, -11.6],
+    [40.5, 17.5], [19.0, 22.5], [41.0, 47.0], [19.5, 52.0]
+  ];
+  const townSpots = [
+    [15.5, 20], [15.0, 32], [16.5, 44], [14.8, 56],
+    [44.0, 17], [45.5, 29], [43.5, 41], [46.0, 53],
+    [58, 21], [70, 21], [84, 21], [98, 21],
+    [26.5, 66], [34.5, 66],
+    [-34, -17], [-52, -17], [-72, -17], [-92, -17],
+    [134, 30], [156, 30], [176, 30], [126, 22]
   ];
   const scatter = scatterLandscape({
     library, rockPool, seed,
-    bounds: { minX: -68, maxX: 86, minZ: -46, maxZ: 46 },
+    bounds: { minX: -168, maxX: 210, minZ: -72, maxZ: 68 },
     heightAt: (x, z) => canalTerrainHeight(x, z),
-    stream: { pts: [[-48, 0], [31, 0]], width: CANAL_GRID.waterWidth, clear: 2.5 },
+    stream: { pts: [[CANAL_X0, 0], [CANAL_X1, 0]], width: CANAL_GRID.waterWidth, clear: 4.0 },
     exclusions: [
-      (x, z) => harborSDF(x, z) < 2.4,
-      (x, z) => x > 30 && x < 41 && z > 7 && z < 19,
-      (x, z) => x > -33 && x < 2 && Math.abs(z) < 10
+      (x, z) => harborSDF(x, z) < 2.6,
+      (x, z) => Math.abs(x - BRANCH_X) < CANAL_GRID.branchWaterHalf + 2.4 && z > -10 && z < BRANCH_ZEND + 3,
+      (x, z) => x > 10 && x < 104 && z > 8 && z < 68,
+      (x, z) => x > 126 && x < 200 && z > 3 && z < 36,
+      (x, z) => x > -102 && x < 16 && z < -8 && z > -24,
+      (x, z) => x > -36 && x < 16 && Math.abs(z) < 15
     ],
     clearings: [
-      { x: 9, z: 4.2, r: 3.4 }, { x: 15, z: 4.2, r: 3.4 }, { x: 21, z: -4.2, r: 3.4 }, { x: 27, z: -4.2, r: 3.4 },
-      ...willowSpots.map(([x, z]) => ({ x, z, r: 1.7 }))
+      ...willowSpots.map(([x, z]) => ({ x, z, r: 2.2 })),
+      ...townSpots.map(([x, z]) => ({ x, z, r: 5.2 })),
+      { x: 50, z: 11, r: 3.5 }, { x: 70, z: 11, r: 3.5 }, { x: 90, z: -11, r: 3.5 }, { x: 110, z: -11, r: 3.5 },
+      { x: 30, z: 0, r: 4.0 }
     ],
-    treeCount: opts.treeCount ?? 62, rockCount: opts.rockCount ?? 20,
-    shadowCenter: [4, 0], shadowDistance: 36, understory: opts.understory !== false, windTime: 0
+    treeCount: opts.treeCount ?? 96, rockCount: opts.rockCount ?? 24,
+    shadowCenter: [20, -2], shadowDistance: 70, understory: opts.understory !== false, windTime: 0
   });
   scatter.group.name = 'CanalBankNature';
   root.add(scatter.group);
-  // 강변 버드나무 — 수로 쪽으로 기울인 물가 버드나무(늘어진 잎 커튼 · aSway 바람)
   const bankWillows = new THREE.Group(); bankWillows.name = 'BankWillows';
   const willowBase = library.species.willow;
   willowSpots.forEach(([x, z], i) => {
-    const scale = 0.8 + ((i * 7) % 10) / 10 * 0.24;
+    const scale = 0.85 + ((i * 7) % 10) / 10 * 0.28;
     const wy = canalTerrainHeight(x, z) - 0.05;
     const lean = 0.1 + ((i * 3) % 5) / 5 * 0.06;
     const tree = library.build('willow', {
@@ -2060,24 +2310,67 @@ export function createCanalComposition(opts = {}) {
     bankWillows.add(tree);
   });
   root.add(bankWillows);
-  const bankWillowCount = willowSpots.length; 
+  const bankWillowCount = willowSpots.length;
 
-  /* ── ⑥ 선박 3종 — 나룻배(수로 항해) · 바지선(항구 순항) · 캐랙(정박) ── */
-  const rowboat = createVessel('canal-rowboat', { materials: mats });
-  const barge = createVessel('cargo-barge', { materials: mats });
-  const carrack = createVessel('large-carrack', { materials: mats });
-  root.add(rowboat.group, barge.group, carrack.group);
-  state.rowboatX = opts.rowboatX ?? -16;
-  state.bargeAngle = opts.bargeAngle ?? 0.6;
-  const CARRACK_POSE = { x: 65, y: 0, z: -6.5, yaw: -0.22 };
-  carrack.setPose(CARRACK_POSE.x, CARRACK_POSE.y, CARRACK_POSE.z, CARRACK_POSE.yaw);
-  function placeBarge() {
-    const a = state.bargeAngle, cx = 51, cz = 0, rx = 10.5, rz = 8.2;
-    const x = cx + Math.cos(a) * rx, z = cz + Math.sin(a) * rz;
-    const dx = -Math.sin(a) * rx, dz = Math.cos(a) * rz;
-    barge.setPose(x, 0, z, Math.atan2(-dz, dx));
+  /* ── ⑤b 마을 반목조 가옥 (지선 둑 · 메인 남둑 · 항구 창고) ── */
+  const town = new THREE.Group(); town.name = 'CanalTown';
+  const houseDefs = [
+    // [x, z, ry, w, d, h2, roofH]
+    [15.2, 20, Math.PI / 2, 7.4, 5.6, 2.3, 2.6], [15.0, 32, Math.PI / 2, 6.6, 5.2, 2.2, 2.4], [16.2, 44, Math.PI / 2, 7.8, 5.8, 2.4, 2.7], [14.9, 56, Math.PI / 2, 6.8, 5.4, 2.2, 2.5],
+    [44.2, 17, -Math.PI / 2, 7.2, 5.6, 2.3, 2.6], [45.4, 29, -Math.PI / 2, 8.0, 5.8, 2.4, 2.8], [43.6, 41, -Math.PI / 2, 6.8, 5.2, 2.2, 2.4], [45.8, 53, -Math.PI / 2, 7.4, 5.6, 2.3, 2.6],
+    [58, 21, Math.PI, 7.6, 5.6, 2.3, 2.6], [70, 21, Math.PI, 8.2, 6.0, 2.4, 2.8], [84, 21, Math.PI, 7.0, 5.4, 2.2, 2.5], [98, 21, Math.PI, 7.8, 5.8, 2.4, 2.7],
+    [26, 68, 0, 7.4, 5.6, 2.3, 2.6], [34, 68, 0, 7.0, 5.4, 2.2, 2.5],
+    [-34, -17, 0, 7.6, 5.6, 2.3, 2.6], [-52, -17, 0, 8.2, 6.0, 2.4, 2.8], [-72, -17, 0, 7.0, 5.4, 2.2, 2.5], [-92, -17, 0, 7.4, 5.6, 2.3, 2.6],
+    [134, 30, 0, 12.0, 7.5, 2.6, 3.2], [156, 31.5, 0, 12.5, 7.5, 2.6, 3.2], [176, 30, 0, 10.0, 7.0, 2.5, 3.0], [126, 22, Math.PI, 8.0, 6.0, 2.4, 2.8]
+  ];
+  houseDefs.forEach(([x, z, ry, w, d, h2, roofH], i) => {
+    const h = buildTownHouse({ mats }, { w, d, h1: 2.4, h2, roofH, seed: seed + i * 7 });
+    h.position.set(x, canalTerrainHeight(x, z) - 0.15, z); h.rotation.y = ry;
+    h.name = 'TownHouse' + String(i + 1).padStart(2, '0');
+    town.add(h);
+  });
+  root.add(town);
+
+  /* ── ⑤c 항구 석조 부두 (북쪽 부두면 z=16 · 크레인 타일 앞) ── */
+  {
+    const HB = createBatch(mats, 'HarborQuay');
+    addBox(HB, 'stone', 54, CANAL_GRID.quayY - (HARBOR.floor - 0.6), 1.6, 158, HARBOR.floor - 0.6, 15.2);
+    addBox(HB, 'base', 54.4, 0.6, 1.9, 158, HARBOR.floor - 0.6, 15.15);
+    addBox(HB, 'trim', 54.2, 0.22, 1.9, 158, CANAL_GRID.quayY, 15.15);
+    addBox(HB, 'paving', 54, 0.08, 7.0, 158, CANAL_GRID.quayY - 0.08 + 0.08, 19.4);
+    for (let i = 0; i < 7; i++) { // 계류 말뚝 7기
+      HB.add('wood', cylG(0.24, 0.3, 2.0, 10), { x: 133 + i * 8.4, y: CANAL_GRID.quayY + 1.0, z: 14.55 });
+      addTorusFlat(HB, 'rope', 0.31, 0.065, 133 + i * 8.4, CANAL_GRID.quayY + 1.4, 14.55);
+    }
+    for (let i = 0; i < 6; i++) addCatenary(HB, 'rope', 133 + i * 8.4, CANAL_GRID.quayY + 1.5, 14.55, 133 + (i + 1) * 8.4, CANAL_GRID.quayY + 1.5, 14.55, 0.55, 0.06);
+    for (const x of [140, 150, 160, 170]) { HB.add('iron', torusG(0.42, 0.085, TAU, 8, 18), { x, y: 1.2, z: 14.36 }); addBox(HB, 'iron', 0.26, 0.26, 0.1, x, 1.55, 14.42); }
+    for (let i = 0; i < 9; i++) addBox(HB, 'trim', 1.1, 0.4, 0.16, 133.5 + i * 6.1, 0.3 + (i % 2) * 0.6, 14.36);
+    addCrate(HB, 1.3, 150, CANAL_GRID.quayY, 15.5 + 0.6); addCrate(HB, 1.0, 151.6, CANAL_GRID.quayY, 15.5 + 0.4);
+    addBarrel(HB, 0.5, 1.2, 146, CANAL_GRID.quayY, 16.0); addBarrel(HB, 0.46, 1.1, 145, CANAL_GRID.quayY, 15.4);
+    const hq = HB.finalize('HarborQuay');
+    root.add(hq);
   }
-  placeBarge();
+
+  /* ── ⑥ 선박 3종 — 바지선 2척 메인 수로 좌우 교행 · 나룻배 지선 항해 · 캐랙 항구 정박 ── */
+  const rowboat = createVessel('canal-rowboat', { materials: mats });
+  const bargeA = createVessel('cargo-barge', { materials: mats, phase: 1.9 });   // +X 방향 (z=+2.5)
+  const bargeB = createVessel('cargo-barge', { materials: mats, phase: 2.7 });   // −X 방향 (z=−2.5)
+  const carrack = createVessel('large-carrack', { materials: mats });
+  root.add(rowboat.group, bargeA.group, bargeB.group, carrack.group);
+  state.bargeAX = opts.bargeAX ?? -25.0;
+  state.bargeBX = opts.bargeBX ?? -17.2;
+  state.rowboatZ = opts.rowboatZ ?? 28.0;
+  const CARRACK_POSE = { x: 156, y: 0, z: 9.8, yaw: 0.03 };
+  carrack.setPose(CARRACK_POSE.x, CARRACK_POSE.y, CARRACK_POSE.z, CARRACK_POSE.yaw);
+  function placeBarges() {
+    bargeA.setPose(state.bargeAX, 0, LANE_Z, 0);
+    bargeB.setPose(state.bargeBX, 0, -LANE_Z, Math.PI);
+  }
+  placeBarges();
+  function placeRowboat() {
+    rowboat.setPose(BRANCH_X, 0, state.rowboatZ, Math.PI / 2);   // 뱃머리 −Z (지선 바깥 → 합류부)
+  }
+  placeRowboat();
 
   /* ── ⑦ 등불 빛 — 등대 · 선착장 등불 · 캐랙 선미 등불 (Sprite 글로우 + PointLight) ── */
   const glowTex = makeGlowTexture(64);
@@ -2087,20 +2380,17 @@ export function createCanalComposition(opts = {}) {
     const s = new THREE.Sprite(m); s.position.set(worldPos.x, worldPos.y, worldPos.z); s.scale.set(size, size, 1); s.name = 'Glow';
     lights.add(s); return s;
   }
-  // 등대 (로컬 (tx=-0.55, y≈7.1, z=3.2) → 배치 (33.5,0,12.5) ry=π/2: world = (33.5 + z, y, 12.5 - x))
-  const lhLampWorld = new THREE.Vector3(33.5 + 3.2, 7.15, 12.5 - (-0.55));
-  const lhGlow = addGlow(lhLampWorld, 7.5, 0xffd28a);
-  const beacon = new THREE.PointLight(0xffc878, 70, 70, 1.6); beacon.position.copy(lhLampWorld); beacon.name = 'LighthouseBeacon';
+  const lhLampWorld = new THREE.Vector3(lhLampW[0], lhLampLocal[1], lhLampW[1]);
+  const lhGlow = addGlow(lhLampWorld, 11, 0xffd28a);
+  const beacon = new THREE.PointLight(0xffc878, 120, 110, 1.6); beacon.position.copy(lhLampWorld); beacon.name = 'LighthouseBeacon';
   lights.add(beacon);
-  // 선착장 등불 (타일 x=21, ry=π: 로컬 (-1.42, 3.2, 2.3) → world (21 + 1.42, 3.2, -2.3))
-  const dockLampWorld = new THREE.Vector3(21 + 1.42, 3.16, -2.3);
-  const dockGlow = addGlow(dockLampWorld, 2.3, 0xffb866);
-  const dockLight = new THREE.PointLight(0xffb066, 13, 15, 2); dockLight.position.copy(dockLampWorld); dockLight.name = 'DockLantern';
+  const dockLampWorld = new THREE.Vector3(dockLampW[0], CANAL_GRID.quayY + 0.07 + 2.8, dockLampW[1]);
+  const dockGlow = addGlow(dockLampWorld, 3.4, 0xffb866);
+  const dockLight = new THREE.PointLight(0xffb066, 18, 20, 2); dockLight.position.copy(dockLampWorld); dockLight.name = 'DockLantern';
   lights.add(dockLight);
-  // 캐랙 선미 등불
   const sternWorld = new THREE.Vector3(-10.28, 5.7, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), CARRACK_POSE.yaw).add(new THREE.Vector3(CARRACK_POSE.x, 0, CARRACK_POSE.z));
-  const sternGlow = addGlow(sternWorld, 3.2, 0xffc27a);
-  const sternLight = new THREE.PointLight(0xffb066, 16, 20, 2); sternLight.position.copy(sternWorld); sternLight.name = 'CarrackSternLantern';
+  const sternGlow = addGlow(sternWorld, 4.6, 0xffc27a);
+  const sternLight = new THREE.PointLight(0xffb066, 22, 28, 2); sternLight.position.copy(sternWorld); sternLight.name = 'CarrackSternLantern';
   lights.add(sternLight);
   root.add(lights);
 
@@ -2117,6 +2407,11 @@ export function createCanalComposition(opts = {}) {
     const upstreamRise = CANAL_STANDARD.lock.upstreamRiseClosed * (1 - s.t);
     return { ...s, target: state.lockTarget, upstreamRise, upstreamLevel: upstreamRise, waterFall: 1 - s.t, gateX: LOCK_X, gateCollider: { x: LOCK_X, halfW: 0.4, halfD: CANAL_GRID.waterHalf, blocking: s.colliderBlocking, passable: s.passable } };
   }
+  function setBarges(aX, bX) {
+    state.bargeAX = aX; state.bargeBX = bX;
+    placeBarges();
+    return { a: state.bargeAX, b: state.bargeBX };
+  }
   function update(dt = 0.016) {
     const d = clamp(dt, 0, 0.1);
     state.time += d;
@@ -2128,33 +2423,34 @@ export function createCanalComposition(opts = {}) {
     updateUpstreamWater(state.lockT);
     // 바람
     scatter.setWindTime(state.time);
-    // 나룻배 — 수로 항해(왕복 순환)
-    const rowSpeed = 1.55 + 0.25 * Math.sin(state.time * 0.4);
-    state.rowboatX += rowSpeed * d;
-    if (state.rowboatX > 33.5) state.rowboatX = -42;
-    const rowY = canalWaterSurfaceAt(state.rowboatX, state.lockT);
-    rowboat.setPose(state.rowboatX, rowY, 0.28, 0); rowboat.update(d, state.time);
-    // 바지선 — 항구 순항
-    state.bargeAngle += 0.108 * d;
-    placeBarge(); barge.update(d, state.time);
-    // 캐랙 — 정박 부력
+    // 바지선 2척 — 메인 수로 좌우 교행 (서로 반대 방향 · z = ±2.5 고정 차로)
+    state.bargeAX += 1.05 * d;
+    if (state.bargeAX > 4) state.bargeAX = -78;
+    state.bargeBX -= 1.05 * d;
+    if (state.bargeBX < -78) state.bargeBX = 4;
+    placeBarges(); bargeA.update(d, state.time); bargeB.update(d, state.time);
+    // 나룻배 — 지선 수로 항해 (+Z 끝 → 합류부 방향 −Z)
+    state.rowboatZ -= 0.9 * d;
+    if (state.rowboatZ < 12.5) state.rowboatZ = 66;
+    placeRowboat(); rowboat.update(d, state.time);
+    // 캐랙 — 항구 정박 부력
     carrack.update(d, state.time);
     // 등불 일렁임
     const fl = 0.86 + 0.14 * Math.sin(state.time * 7.3) * Math.sin(state.time * 2.9 + 1.1);
-    beacon.intensity = 70 * fl; dockLight.intensity = 13 * (0.9 + 0.1 * Math.sin(state.time * 9.1));
-    sternLight.intensity = 16 * (0.9 + 0.1 * Math.sin(state.time * 8.3 + 0.7));
-    lhGlow.scale.setScalar(7.5 * (0.92 + 0.08 * fl));
+    beacon.intensity = 120 * fl; dockLight.intensity = 18 * (0.9 + 0.1 * Math.sin(state.time * 9.1));
+    sternLight.intensity = 22 * (0.9 + 0.1 * Math.sin(state.time * 8.3 + 0.7));
+    lhGlow.scale.setScalar(11 * (0.92 + 0.08 * fl));
     return state;
   }
   function countTris() { let t = 0; root.traverse((o) => { if (o.isMesh && o.geometry) { const g = o.geometry; t += (g.index ? g.index.count : g.attributes.position.count) / 3; } }); return Math.round(t); }
   function getStats() {
-    const vessels = [rowboat, barge, carrack].map((v) => v.getStats());
+    const vessels = [rowboat, bargeA, bargeB, carrack].map((v) => v.getStats());
     return {
       moduleId: MODULE_ID, version: MODULE_VERSION, seed,
       catalogCount: MODULE_CATALOG.length, tileCount: tilePlan.length, tiles: tilePlan.map((t) => t[0]),
-      tris: countTris(), vessels,
+      tris: countTris(), vessels, houses: town.children.length,
       lock: getLockState(),
-      water: { materials: 2, flowSpeed: CANAL_STANDARD.water.flowSpeed, harborFlowSpeed: CANAL_STANDARD.water.harborFlowSpeed, upstreamSegs: 60, meshes: ['upstream', 'downstream', 'harbor'] },
+      water: { materials: 2, flowSpeed: CANAL_STANDARD.water.flowSpeed, harborFlowSpeed: CANAL_STANDARD.water.harborFlowSpeed, upstreamSegs: 64, width: WATER_HALF * 2, branchWidth: CANAL_GRID.branchWaterWidth, meshes: ['upstream', 'downstream', 'harbor', 'branch'] },
       terrain: { width: TW, depth: TD, tris: tgeo.index.count / 3 },
       nature: { ...scatter.stats, bankWillows: bankWillowCount, totalWillows: bankWillowCount + scatter.stats.trees.bySpecies.willow },
       bankWillowCount,
@@ -2168,25 +2464,25 @@ export function createCanalComposition(opts = {}) {
       lock: { x: LOCK_X, y: 0.2, z: 0 },
       lighthouse: { x: lhLampWorld.x, y: lhLampWorld.y, z: lhLampWorld.z },
       dockLantern: { x: dockLampWorld.x, y: dockLampWorld.y, z: dockLampWorld.z },
-      mooring: { x: 9, y: CANAL_GRID.quayY, z: 2.1 },
-      craneHook: { x: 15.35, y: CANAL_GRID.quayY + 0.5, z: 0.36 },
+      mooring: { x: 50, y: CANAL_GRID.quayY, z: 7.4 },
+      craneHook: { x: craneWorld[0], y: CANAL_GRID.quayY + 0.78, z: craneWorld[1] },
+      harborCraneHook: { x: harborCraneWorld[0], y: CANAL_GRID.quayY + 0.78, z: harborCraneWorld[1] },
       carrack: { ...CARRACK_POSE },
       harbor: { ...HARBOR }
     };
   }
   function dispose() {
     terrain.geometry.dispose(); terrainMat.dispose();
-    upWater.geometry.dispose(); downWater.geometry.dispose(); harborWater.geometry.dispose();
+    upWater.geometry.dispose(); downWater.geometry.dispose(); harborWater.geometry.dispose(); branchWater.geometry.dispose();
     waterMatCanal.dispose(); waterMatHarbor.dispose();
     tilesGroup.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
     lockGroup.traverse((o) => {
       if (o.isMesh) { o.geometry.dispose(); if (o.material && o.material.name === 'canal_foam_lock') o.material.dispose(); }
     });
     bankWillows.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+    town.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
     scatter.dispose(); library.dispose(); rockPool.dispose();
-    rowboat.group.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
-    barge.group.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
-    carrack.group.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+    for (const v of [rowboat, bargeA, bargeB, carrack]) v.group.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
     lights.traverse((o) => { if (o.isSprite) o.material.dispose(); if (o.isLight) o.dispose(); });
     glowTex.dispose();
     style.dispose();
@@ -2194,26 +2490,27 @@ export function createCanalComposition(opts = {}) {
 
   // 초기 상태
   updateUpstreamWater(state.lockT);
-  rowboat.setPose(state.rowboatX, 0, 0.28, 0); rowboat.update(0, 0);
-  barge.update(0, 0); carrack.update(0, 0);
+  bargeA.setPose(state.bargeAX, 0, LANE_Z, 0); bargeA.update(0, 0);
+  bargeB.setPose(state.bargeBX, 0, -LANE_Z, Math.PI); bargeB.update(0, 0);
+  rowboat.update(0, 0); carrack.update(0, 0);
 
   return {
     moduleId: MODULE_ID, version: MODULE_VERSION, seed,
-    group: root, style, kit, lock, lockGroup, tilesGroup, terrain, terrainMat,
-    water: { upstream: upWater, downstream: downWater, harbor: harborWater, canalMat: waterMatCanal, harborMat: waterMatHarbor },
+    group: root, style, kit, lock, lockGroup, tilesGroup, terrain, terrainMat, town,
+    water: { upstream: upWater, downstream: downWater, harbor: harborWater, branch: branchWater, canalMat: waterMatCanal, harborMat: waterMatHarbor },
     nature: scatter, library, rockPool, bankWillows, bankWillowCount, willowSpots,
-    vessels: { rowboat, barge, carrack, list: [rowboat, barge, carrack] },
+    vessels: { rowboat, barge: bargeA, bargeA, bargeB, carrack, list: [rowboat, bargeA, bargeB, carrack] },
     lights: { group: lights, beacon, dockLight, sternLight, glowTex },
     standard: CANAL_STANDARD, catalog: MODULE_CATALOG, tilePlan,
     get state() { return { ...state }; },
     setLock, openLock: (o) => setLock(1, o), closeLock: (o) => setLock(0, o), toggleLock: (o) => setLock(state.lockTarget > 0.5 ? 0 : 1, o), getLockState,
-    update, getStats, getAnchors, dispose,
-    setRowboatX(x) { state.rowboatX = x; return state.rowboatX; }
+    setBarges, setRowboatZ(z) { state.rowboatZ = z; placeRowboat(); return state.rowboatZ; },
+    update, getStats, getAnchors, dispose
   };
 }
 
 export default Object.freeze({
   MODULE_ID, MODULE_VERSION, DEFAULT_SEED, TAU, CANAL_GRID, MODULE_IDS, MODULE_CATALOG, VESSEL_IDS, VESSELS, CANAL_STANDARD,
   createCanalStyle, createCanalWaterMaterial, createCanalKit, createVessel, createLockController, createCanalComposition,
-  canalTerrainHeight, canalWaterSurfaceAt
+  canalTerrainHeight, canalWaterSurfaceAt, canalPassageMetrics, harborSDF
 });

@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""canal-showcase.html 헤드리스 Chromium 실화면 캡처·검증 (2026-12-26).
+"""canal-showcase.html 헤드리스 Chromium 실화면 캡처·검증 — 운하 표준 v2 (2026-12-26).
 
   python3 qa/capture_canal_showcase.py                (medieval-guild 폴더에서)
-  python3 qa/capture_canal_showcase.py --shots overview,lock-closed
+  python3 qa/capture_canal_showcase.py --shots overview,passing,harbor
 
   · 샷마다 새 페이지(컨텍스트·브라우저)를 열어 SwiftShader 누적 메모리(검은 화면)를 피한다.
 산출(기본 → /workspace/downloads):
-  canal-kit-overview.png      🚢 운하 전체 개요 (흙 제방→수로→수문→아치교→부두·크레인·선착장→등대·항구·선박 3종)
-  canal-kit-vessels.png       ⛵ 선박 3종 나란히 비교 (나룻배 · 물자 수송 바지선 · 대형 범선 캐랙)
-  canal-kit-lock-closed.png   🚪 가동식 목조 수문 닫힘 근접샷 (문짝 닫힘 · 하류 포말 · 상류 +0.42m)
-  canal-kit-lock-open.png     🔓 가동식 목조 수문 열림 근접샷 (문짝 95° 개방)
-  canal-kit-canal.png         🛶 수로 근경 (아치교 · 계단 선착장)
-  canal-kit-harbor.png        ⚓ 항구 · 등대 · 캐랙
-  canal-kit-12modules.png     🧱 운하 키트 12종 4×3 진열 (시안 시트 순서)
-  canal-kit-mobile.png        📱 812×375 가로 모바일 HUD 확인
+  canal-wide-v2-overview.png      🚢 조감 (메인 14m · 바지선 2척 교행 · 아치교 · 수문 · 지선 6.5m · 외해 항구)
+  canal-wide-v2-passing.png       ⛵ 바지선 2척 아치교·수문 교행 근접
+  canal-wide-v2-harbor.png        ⚓ 외해 항구 · 캐랙 22m 정박 · 등대 · 크레인
+  canal-wide-v2-branch.png        🌿 지선 6.5m · 나무다리 · 나룻배 통과
+  canal-wide-v2-canal.png         🌉 아치교 근경
+  canal-wide-v2-lock-closed.png   🚪 가동식 수문 닫힘 (통로 폭 13m · 하류 포말 · 상류 +0.42m)
+  canal-wide-v2-lock-open.png     🔓 가동식 수문 열림 (문짝 95° 개방)
+  canal-wide-v2-vessels.png       선박 비교 (나룻배 · 바지선 ×2 · 캐랙)
+  canal-wide-v2-14modules.png     🧱 운하 키트 14종 4×4 진열
+  canal-wide-v2-mobile.png        📱 812×375 가로 모바일 HUD 확인
   /workspace/work/canal_kit_probe.json
 """
 import argparse, functools, http.server, json, os, socketserver, threading, time
@@ -32,13 +34,15 @@ DOWNLOADS = '/workspace/downloads'
 
 # shot id, tab, cam, lock level(0..1, 1=open), filename
 SHOTS = [
-    ('overview', 'overview', 'overview', 1, 'canal-kit-overview'),
-    ('vessels', 'vessels', 'vessels', 1, 'canal-kit-vessels'),
-    ('lock-closed', 'lock', 'lock', 0, 'canal-kit-lock-closed'),
-    ('lock-open', 'lock', 'lock', 1, 'canal-kit-lock-open'),
-    ('canal', 'overview', 'canal', 1, 'canal-kit-canal'),
-    ('harbor', 'overview', 'harbor', 1, 'canal-kit-harbor'),
-    ('kit', 'kit', 'kit', 1, 'canal-kit-12modules'),
+    ('overview', 'overview', 'overview', 1, 'canal-wide-v2-overview'),
+    ('passing', 'overview', 'passing', 1, 'canal-wide-v2-passing'),
+    ('harbor', 'overview', 'harbor', 1, 'canal-wide-v2-harbor'),
+    ('branch', 'overview', 'branch', 1, 'canal-wide-v2-branch'),
+    ('canal', 'overview', 'canal', 1, 'canal-wide-v2-canal'),
+    ('lock-closed', 'lock', 'lock', 0, 'canal-wide-v2-lock-closed'),
+    ('lock-open', 'lock', 'lock', 1, 'canal-wide-v2-lock-open'),
+    ('vessels', 'vessels', 'vessels', 1, 'canal-wide-v2-vessels'),
+    ('kit', 'kit', 'kit', 1, 'canal-wide-v2-14modules'),
 ]
 
 
@@ -102,12 +106,13 @@ def run_shot(pw, base, sid, tab, cam, lock, fname, out_prefix, wait_s, attempts=
             except Exception as e:
                 bucket['ready_timeout'] = str(e)[:300]
             ready_s = round(time.time() - t0, 2)
-            pg.evaluate("""([tab, cam, lock]) => {
+            pg.evaluate("""([tab, cam, lock, sid]) => {
                 window.__CANAL_SET_TAB__(tab);
                 window.__CANAL_SET_CAM__(cam);
                 window.__CANAL_SET_LOCK__(lock, true);
+                if (sid === 'branch') window.__CANAL_SET_ROWBOAT__(39.9);   // 나무다리 밑 통과 직전
                 window.__CANAL_STEP__(16, 0.05);
-            }""", [tab, cam, lock])
+            }""", [tab, cam, lock, sid])
             pg.wait_for_timeout(300)
             path = f"{DOWNLOADS}/{out_prefix}{fname}.png"
             pg.screenshot(path=path, timeout=180000)
@@ -156,9 +161,9 @@ def main():
             br = pw.chromium.launch(executable_path=CHROME, args=ARGS)
             ctx, pg = open_shot(br, base, bucket, 'overview', 'overview', width=812, height=375)
             pg.wait_for_function("() => window.__CANAL__ && window.__CANAL__.ready === true", timeout=int(args.wait * 1000))
-            pg.evaluate("() => { window.__CANAL_SET_TAB__('overview'); window.__CANAL_STEP__(3, 0.05); }")
+            pg.evaluate("() => { window.__CANAL_SET_TAB__('overview'); window.__CANAL_SET_CAM__('overview'); window.__CANAL_STEP__(3, 0.05); }")
             pg.wait_for_timeout(240)
-            pg.screenshot(path=f"{DOWNLOADS}/{args.out_prefix}canal-kit-mobile.png", timeout=180000)
+            pg.screenshot(path=f"{DOWNLOADS}/{args.out_prefix}canal-wide-v2-mobile.png", timeout=180000)
             out['mobile'] = pg.evaluate("() => ({ innerW: window.innerWidth, innerH: window.innerHeight, scrollW: document.documentElement.scrollWidth, errors: window.__CANAL__.errors.slice(0, 6) })")
             for k in ('console', 'pageerrors', 'requestfailed', 'http_errors'):
                 out[k].extend([dict(e, shot='mobile') if isinstance(e, dict) else f'mobile: {e}' for e in bucket[k]])

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#141018">
-<title>다크엔진 운하 표준 키트 — 운하 12종 · 가동식 수문 · 선박 3종 쇼케이스</title>
+<title>다크엔진 운하 표준 v2 — 메인 14m · 지선 6.5m · 바지선 교행 · 외해 범선 쇼케이스</title>
 <style>
   :root {
     --gold: #ffd88c;
@@ -184,16 +184,16 @@
     <span id="placeIcon" aria-hidden="true">🚢</span>
     <div>
       <b id="placeName">운하 전체 개요</b>
-      <small id="placeTag">흙 제방 → 수로 → 수문 → 아치교 → 부두·크레인·선착장 → 등대 · 항구</small>
+      <small id="placeTag">메인 14m 수로 · 바지선 2척 교행 · 지선 6.5m · 아치교 · 수문 · 외해 항구</small>
     </div>
   </div>
   <nav id="tabTabs" aria-label="운하 쇼케이스 탭">
     <button type="button" data-tab="overview" class="on">🚢 운하 전체</button>
     <button type="button" data-tab="lock">🚪 가동식 수문</button>
     <button type="button" data-tab="vessels">⛵ 선박 3종</button>
-    <button type="button" data-tab="kit">🧱 12종 진열</button>
+    <button type="button" data-tab="kit">🧱 14종 진열</button>
   </nav>
-  <div id="badge"><b>다크엔진 운하 표준 v1.0.0</b>canal_kit_darkengine · 외부 이미지 0</div>
+  <div id="badge"><b>다크엔진 운하 표준 v2.0.0</b>메인 14m · 지선 6.5m · 외부 이미지 0</div>
 </header>
 
 <div id="vesselLabels" aria-hidden="true"></div>
@@ -205,7 +205,7 @@
 
 <nav id="camRow" aria-label="카메라 시점"></nav>
 <div id="hint"><b>드래그</b> 회전 · <b>휠</b> 확대 · <b>1~4</b> 탭 · <b>L</b> 수문</div>
-<div id="boot">다크엔진 운하 표준 키트를 불러오는 중…<small>운하 12종 + 선박 3종(나룻배·바지선·캐랙) + 가동식 수문 — 절차 PBR 생성</small></div>
+<div id="boot">다크엔진 운하 표준 v2를 불러오는 중…<small>메인 14m 수로 · 지선 6.5m · 바지선 2척 교행 · 캐랙 항구 정박 — 절차 PBR 생성</small></div>
 
 <script type="module">
 import * as THREE from 'three';
@@ -218,7 +218,7 @@ const manual = params.get('manual') === '1';
 const TABS = ['overview', 'lock', 'vessels', 'kit'];
 const startTab = TABS.includes(params.get('tab')) ? params.get('tab') : 'overview';
 const startLock = params.get('lock') === 'closed' ? 0 : 1;
-const CAM_IDS = ['overview', 'canal', 'harbor', 'lock', 'lockUp', 'vessels', 'kit'];
+const CAM_IDS = ['overview', 'passing', 'canal', 'branch', 'harbor', 'lock', 'lockUp', 'vessels', 'kit'];
 let startCam = CAM_IDS.includes(params.get('cam')) ? params.get('cam') : startTab;
 
 const stage = document.getElementById('stage');
@@ -250,12 +250,12 @@ stage.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x1c2740);
-scene.fog = new THREE.FogExp2(0xb4bcc4, 0.0026);
-const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.2, 1200);
+scene.fog = new THREE.FogExp2(0xb4bcc4, 0.0015);
+const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.3, 1600);
 
 /* 하늘 돔(정점 색 그라디언트: 황혼 금빛 지평선 → 청람 꼭대기) */
 {
-  const R = 560;
+  const R = 760;
   const geo = new THREE.SphereGeometry(R, 36, 20);
   const pos = geo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
@@ -275,13 +275,13 @@ const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerH
 }
 /* 원경 능선 링 — 지평선 가림 */
 {
-  const seg = 96, R = 300;
+  const seg = 96, R = 430;
   const rpos = [], rcol = [], ridx = [];
   const cLo = new THREE.Color(0x2c3640), cHi = new THREE.Color(0x5d6e8a);
   for (let i = 0; i <= seg; i++) {
     const a = (i / seg) * Math.PI * 2;
-    const cx = Math.cos(a) * R + 8, cz = Math.sin(a) * R;
-    const h = 30 + 20 * Math.abs(Math.sin(i * 0.37)) + 12 * Math.sin(a * 3.1 + 0.8) + 7 * Math.sin(a * 7.3 + 0.2);
+    const cx = Math.cos(a) * R + 20, cz = Math.sin(a) * R - 4;
+    const h = 36 + 24 * Math.abs(Math.sin(i * 0.37)) + 14 * Math.sin(a * 3.1 + 0.8) + 8 * Math.sin(a * 7.3 + 0.2);
     rpos.push(cx, -40, cz, cx, h, cz);
     rcol.push(cLo.r, cLo.g, cLo.b, cHi.r, cHi.g, cHi.b);
     if (i < seg) { const pp = i * 2; ridx.push(pp, pp + 2, pp + 1, pp + 1, pp + 2, pp + 3); }
@@ -295,21 +295,27 @@ const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerH
   scene.add(ridge);
 }
 
+{
+  // 원경 대지 원반 — 지형(620×360) 바깥 먼 지평선까지 잔디색으로 이어 폭 절벽/하늘돔 아래면이 드러나지 않게
+  const far = new THREE.Mesh(new THREE.CircleGeometry(900, 48), new THREE.MeshBasicMaterial({ color: 0x55634a, fog: true }));
+  far.rotation.x = -Math.PI / 2; far.position.set(20, -3.6, -2); far.name = 'FarGround';
+  scene.add(far);
+}
 const sunDir = new THREE.Vector3(-0.56, 0.46, 0.69).normalize();
 const sun = new THREE.DirectionalLight(0xffd2a0, 4.5);
-sun.position.copy(sunDir).multiplyScalar(150).add(new THREE.Vector3(8, 0, 0));
-sun.target.position.set(8, 0, 0);
+sun.position.copy(sunDir).multiplyScalar(260).add(new THREE.Vector3(20, 0, -4));
+sun.target.position.set(20, 0, -4);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.near = 20; sun.shadow.camera.far = 340;
-sun.shadow.camera.left = -84; sun.shadow.camera.right = 84;
-sun.shadow.camera.top = 64; sun.shadow.camera.bottom = -64;
-sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.05;
+sun.shadow.camera.near = 20; sun.shadow.camera.far = 560;
+sun.shadow.camera.left = -125; sun.shadow.camera.right = 125;
+sun.shadow.camera.top = 95; sun.shadow.camera.bottom = -95;
+sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.06;
 scene.add(sun); scene.add(sun.target);
 const hemi = new THREE.HemisphereLight(0xa9c0e2, 0x5c5140, 2.0);
 scene.add(hemi);
-const fill = new THREE.DirectionalLight(0x8fa6d2, 0.9);
-fill.position.set(60, 36, -48);
+const fill = new THREE.DirectionalLight(0x8fa6d2, 0.7);
+fill.position.set(-60, 34, -50);
 scene.add(fill);
 
 /* ═══════════ ② 운하 표준 컴포지션 + ③ 12종 진열 키트 ═══════════ */
@@ -321,8 +327,8 @@ comp.setLock(startLock, { immediate: true });
 const kitWrap = comp.kit.buildAll({});
 kitWrap.visible = false;
 {
-  const gp = new THREE.Mesh(new THREE.PlaneGeometry(46, 46), new THREE.MeshStandardMaterial({ color: 0x2b2622, roughness: 1, metalness: 0 }));
-  gp.rotation.x = -Math.PI / 2; gp.position.set(0, -1.34, 1.2); gp.receiveShadow = true; gp.name = 'KitGround';
+  const gp = new THREE.Mesh(new THREE.PlaneGeometry(210, 210), new THREE.MeshStandardMaterial({ color: 0x2b2622, roughness: 1, metalness: 0 }));
+  gp.rotation.x = -Math.PI / 2; gp.position.set(0, -2.72, 0); gp.receiveShadow = true; gp.name = 'KitGround';
   kitWrap.add(gp);
 }
 scene.add(kitWrap);
@@ -331,21 +337,23 @@ const kitLock = kitLockGroup ? kitLockGroup.userData.lock : null;
 
 /* ═══════════ 탭 · 카메라 프리셋 · 궤도 컨트롤 ═══════════ */
 const TAB_DEFS = {
-  overview: { icon: '🚢', name: '운하 전체 개요', tag: '흙 제방 0~1단계 → 수로 · 수문 · 아치교 · 부두 · 크레인 · 선착장 → 등대 · 항구 · 선박 3종', cam: 'overview' },
-  lock: { icon: '🚪', name: '가동식 목조 수문', tag: '여닫이 목조 문짝 2짝 · 톱니 윈치 2기 · 닫힘 시 상류 +0.42m · 하류 포말', cam: 'lock' },
-  vessels: { icon: '⛵', name: '선박 3종 비교', tag: '운하 나룻배 4.3m · 물자 수송 바지선 9.2m · 대형 범선 캐랙 22m', cam: 'vessels' },
-  kit: { icon: '🧱', name: '운하 키트 12종 진열', tag: '시안 시트와 같은 순서 — 4×3 진열 · 가동식 수문 포함', cam: 'kit' }
+  overview: { icon: '🚢', name: '운하 전체 개요', tag: '메인 14m · 지선 6.5m · 바지선 2척 교행 → 아치교 → 가동식 수문 → 지선 합류 → 부두·크레인 → 외해 항구 · 캐랙 22m 정박', cam: 'overview' },
+  lock: { icon: '🚪', name: '가동식 목조 수문 (통로 폭 13m)', tag: '여닫이 목조 문짝 2짝(각 6.5m) · 톱니 윈치 2기 · 닫힘 시 상류 +0.42m · 하류 포말', cam: 'lock' },
+  vessels: { icon: '⛵', name: '선박 3종 비교', tag: '운하 나룻배 4.3m · 물자 수송 바지선 9.2m ×2(교행) · 대형 범선 캐랙 22m', cam: 'vessels' },
+  kit: { icon: '🧱', name: '운하 키트 14종 진열', tag: '메인 14m·지선 6.5m 표준 모듈 14종 — 4×4 진열 · 가동식 수문 포함', cam: 'kit' }
 };
 const CAM_DEFS = {
-  overview: { label: '🛰️ 조감', target: [15, 1.5, -2.0], yaw: 0.34, pitch: 0.54, dist: 122, fov: 35 },
-  canal: { label: '🛶 수로 근경', target: [-18, 0.9, 0], yaw: 0.55, pitch: 0.44, dist: 31, fov: 42 },
-  harbor: { label: '⚓ 항구·등대', target: [46, 2.5, 2], yaw: 0.55, pitch: 0.34, dist: 54, fov: 38 },
-  lock: { label: '🚪 수문 근경', target: [-9.0, 1.35, 0], yaw: 1.42, pitch: 0.32, dist: 10.5, fov: 44 },
-  lockUp: { label: '⬆️ 상류 물길', target: [-9.0, 1.35, 0], yaw: 4.75, pitch: 0.32, dist: 10.5, fov: 44 },
-  vessels: { label: '⛵ 선박 3종', target: [56.5, 5.0, -14.8], yaw: 0.05, pitch: 0.14, dist: 52, fov: 34 },
-  kit: { label: '🧱 12종 진열', target: [0, 0.4, 1.2], yaw: 0.38, pitch: 0.56, dist: 61, fov: 34 }
+  overview: { label: '🛰️ 조감', target: [24, 1.0, -5], yaw: -1.78, pitch: 0.50, dist: 190, fov: 36 },
+  passing: { label: '⛵ 바지선 교행', target: [-17, 2.0, 0], yaw: -1.20, pitch: 0.44, dist: 46, fov: 40 },
+  canal: { label: '🌉 아치교 근경', target: [-22, 1.5, 0], yaw: -1.02, pitch: 0.30, dist: 44, fov: 42 },
+  branch: { label: '🌿 지선·나무다리', target: [30, 1.6, 34], yaw: -0.62, pitch: 0.50, dist: 46, fov: 42 },
+  harbor: { label: '⚓ 외해 항구·등대', target: [152, 3.0, 3], yaw: 0.78, pitch: 0.34, dist: 98, fov: 36 },
+  lock: { label: '🚪 수문 근경', target: [10.0, 2.2, 0], yaw: 1.42, pitch: 0.34, dist: 27, fov: 44 },
+  lockUp: { label: '⬆️ 상류 물길', target: [10.0, 2.2, 0], yaw: 4.75, pitch: 0.34, dist: 27, fov: 44 },
+  vessels: { label: '⛵ 선박 3종', target: [160, 5.0, -11], yaw: 3.52, pitch: 0.16, dist: 72, fov: 34 },
+  kit: { label: '🧱 14종 진열', target: [0, 0.5, 0], yaw: 0.40, pitch: 0.64, dist: 196, fov: 34 }
 };
-const TAB_CAMS = { overview: ['overview', 'canal', 'harbor'], lock: ['lock', 'lockUp'], vessels: ['vessels'], kit: ['kit'] };
+const TAB_CAMS = { overview: ['overview', 'passing', 'canal', 'branch', 'harbor'], lock: ['lock', 'lockUp'], vessels: ['vessels'], kit: ['kit'] };
 
 const camState = { target: new THREE.Vector3(), yaw: 0, pitch: 0.5, dist: 100, fov: 35 };
 function applyCamera() {
@@ -379,13 +387,13 @@ function buildCamRow(tab) {
   }
 }
 
-/* ═══════════ 선박 3종 비교 진열 ═══════════ */
+/* ═══════════ 선박 3종 비교 진열 (항구 수역) ═══════════ */
 const VESSEL_SHOW = {
-  'large-carrack': { x: 46.0, y: 0, z: -15.6, yaw: 0.06, label: [46.0, 16.4, -15.6] },
-  'cargo-barge': { x: 65.4, y: 0, z: -14.6, yaw: 0.0, label: [65.4, 4.5, -14.6] },
-  'canal-rowboat': { x: 75.6, y: 0, z: -13.2, yaw: 0.0, label: [75.6, 2.25, -13.2] }
+  'canal-rowboat': { x: 185.0, y: 0, z: -15.5, yaw: 0.25, label: [185.0, 2.6, -15.5] },
+  'cargo-barge': { x: 169.0, y: 0, z: -15.0, yaw: 0.04, label: [169.0, 4.6, -15.0] },
+  'large-carrack': { x: 141.0, y: 0, z: -11.5, yaw: 0.05, label: [141.0, 16.6, -11.5] }
 };
-for (const id of VESSEL_IDS) {
+for (const id of ['large-carrack', 'cargo-barge', 'canal-rowboat']) {
   const V = VESSELS[id];
   const el = document.createElement('div');
   el.className = 'vesselLabel';
@@ -408,11 +416,11 @@ function updateVesselLabels() {
   }
 }
 function showcaseVessels(simTime) {
-  for (const v of comp.vessels.list) {
-    const p = VESSEL_SHOW[v.id];
-    v.setPose(p.x, p.y, p.z, p.yaw);
-    v.update(0, simTime);
-  }
+  // 선박 4척(나룻배 · 바지선 2척 · 캐랙)을 항구 수역에 나란히
+  comp.vessels.rowboat.setPose(185.0, 0, -15.5, 0.25); comp.vessels.rowboat.update(0, simTime);
+  comp.vessels.bargeA.setPose(169.0, 0, -15.0, 0.04); comp.vessels.bargeA.update(0, simTime);
+  comp.vessels.bargeB.setPose(175.5, 0, -5.2, 0.42); comp.vessels.bargeB.update(0, simTime);
+  comp.vessels.carrack.setPose(141.0, 0, -11.5, 0.05); comp.vessels.carrack.update(0, simTime);
 }
 
 /* ═══════════ UI ═══════════ */
@@ -433,22 +441,23 @@ function syncUI() {
   for (const b of tabTabs.querySelectorAll('button')) b.classList.toggle('on', b.dataset.tab === activeTab);
   const st = comp.getStats();
   if (activeTab === 'overview') {
-    const ns = st.nature, by = ns.trees.bySpecies;
-    infoEl.innerHTML = '<div class="row"><span><b>운하 전체</b> · 타일 <b>' + st.tileCount + '</b>개 (' + MODULE_CATALOG.length + '종 중)</span>' +
-      '<span>흙 제방 2 → 수로 5 → 수문 1 → 아치교 2 → 부두·크레인·선착장·계단·등대 5</span></div>' +
-      '<div class="row"><span>선박 <b>3척</b> (나룻배 수로 항해 · 바지선 항구 순항 · 캐랙 정박) · 조경 교목 ' + ns.trees.total + '그루 · 강변 버드나무 ' + comp.bankWillowCount + '그루 · 바위 ' + ns.boulders.total + '개</span></div>' +
+    const ns = st.nature;
+    const vs = st.vessels;
+    infoEl.innerHTML = '<div class="row"><span><b>메인 수로 14m</b> · 지선 <b>6.5m</b> · 타일 <b>' + st.tileCount + '</b>개 (' + MODULE_CATALOG.length + '종 중)</span>' +
+      '<span>아치 개구부 <b>15m × 높이 5.4m</b> · 수문 통로 <b>13m</b> · 지선 나무다리 하부 <b>3.35m</b></span></div>' +
+      '<div class="row"><span>선박 <b>4척</b> (바지선 9.2m ×2 교행 z ±2.5 · 나룻배 지선 · 캐랙 22m 항구 정박) · 교행 선체 간격 <b>2.44m</b> · 조경 교목 ' + ns.trees.total + '그루 · 강변 버드나무 ' + comp.bankWillowCount + ' · 가옥 ' + st.houses + '채</span></div>' +
       '<div class="row"><span>수문 ' + lockPillHTML() + ' 상류 +' + (g.upstreamRise).toFixed(2) + 'm · 총 <b>' + st.tris.toLocaleString() + '</b> tri · 외부 이미지 0</span></div>';
   } else if (activeTab === 'lock') {
     infoEl.innerHTML = '<div class="row"><span><b>가동식 목조 수문</b> ' + lockPillHTML() + ' 문짝 ' + g.doorAngleDeg.toFixed(0) + '° / ' + (CANAL_STANDARD.lock.openAngle * 180 / Math.PI).toFixed(0) + '° · 윈치 회전 ' + (g.t * 4.2 * 360).toFixed(0) + '°</span>' +
-      '<span>상류 수위 <b>+' + g.upstreamRise.toFixed(2) + 'm</b> · 하류 포말 ' + (g.waterFall * 100).toFixed(0) + '% · ' + (g.passable ? '통행 가능' : '통행 차단') + '</span></div>' +
-      '<div class="row"><span>문짝 2짝 여닫이(약 95°) · 톱니 윈치 ' + CANAL_STANDARD.lock.gearTeeth + '니 × 2기 · 쇠사슬 ' + CANAL_STANDARD.lock.chainCount + '줄 · 물 흐름 셰이더 uTime</span></div>';
+      '<span>상류 수위 <b>+' + g.upstreamRise.toFixed(2) + 'm</b> · 하류 포말 ' + (g.waterFall * 100).toFixed(0) + '% · ' + (g.passable ? '통행 가능' : '통행 차단') + ' · 통로 폭 13m</span></div>' +
+      '<div class="row"><span>문짝 2짝(각 6.5m) 여닫이(약 95°) · 톱니 윈치 ' + CANAL_STANDARD.lock.gearTeeth + '니 × 2기 · 쇠사슬 ' + CANAL_STANDARD.lock.chainCount + '줄 · 교각 상단 ' + CANAL_STANDARD.lock.pierTopY + 'm</span></div>';
   } else if (activeTab === 'vessels') {
     const vs = st.vessels;
     infoEl.innerHTML = '<div class="row"><span>' + vs.map((v) => '<b>' + VESSELS[v.id].icon + ' ' + VESSELS[v.id].label + '</b> ' + VESSELS[v.id].length + 'm · ' + v.tris.toLocaleString() + ' tri').join(' &nbsp;|&nbsp; ') + '</span></div>' +
-      '<div class="row"><span>로프트 선체 + 부력 피치 ' + (CANAL_STANDARD.vessel.buoyancyPitchAmp * 180 / Math.PI).toFixed(1) + '° · 롤 ' + (CANAL_STANDARD.vessel.buoyancyRollAmp * 180 / Math.PI).toFixed(1) + '° · 보브 ±' + CANAL_STANDARD.vessel.bobAmp + 'm — 물결 위 흔들림</span></div>';
+      '<div class="row"><span>로프트 선체 + 부력 피치 ' + (CANAL_STANDARD.vessel.buoyancyPitchAmp * 180 / Math.PI).toFixed(1) + '° · 롤 ' + (CANAL_STANDARD.vessel.buoyancyRollAmp * 180 / Math.PI).toFixed(1) + '° · 보브 ±' + CANAL_STANDARD.vessel.bobAmp + 'm — 물결 위 흔들림 · 메인 14m 수로에서 바지선 2척 교행 (z ±' + CANAL_STANDARD.passage.passingLaneZ + 'm)</span></div>';
   } else {
-    infoEl.innerHTML = '<div class="row"><span><b>운하 키트 12종</b> — ' + MODULE_CATALOG.map((m) => m.index + ' ' + m.label).join(' · ') + '</span></div>' +
-      '<div class="row"><span>0~1단계: 직선·곡선·T자·흙 제방 &nbsp;|&nbsp; 2~3단계: 수문·1연/2연 아치교·계류 부두·선착장·계단 선착장·목조 크레인·등대</span></div>';
+    infoEl.innerHTML = '<div class="row"><span><b>운하 키트 14종</b> — ' + MODULE_CATALOG.map((m) => m.index + ' ' + m.label).join(' · ') + '</span></div>' +
+      '<div class="row"><span>메인 20m 타일(수로 14m · 호안 3m) · 지선 6.5m · 아치 15m/높이 5.4m · 수문 통로 13m · 나무다리 하부 3.35m</span></div>';
   }
 }
 function setTab(id) {
@@ -540,6 +549,8 @@ window.__CANAL_STEP__ = (n = 1, dt = 0.05) => {
   return { frames: probe.frames, tab: probe.tab, lock: comp.getLockState() };
 };
 window.__CANAL_SET_LOCK__ = (level, immediate = true) => { const s = comp.setLock(level, { immediate }); stepFrame(0.0001); syncUI(); return s; };
+window.__CANAL_SET_BARGES__ = (aX, bX) => { const r = comp.setBarges(aX, bX); stepFrame(0.0001); return r; };
+window.__CANAL_SET_ROWBOAT__ = (z) => { const r = comp.setRowboatZ(z); stepFrame(0.0001); return r; };
 window.__CANAL_OPEN_LOCK__ = (immediate = true) => window.__CANAL_SET_LOCK__(1, immediate);
 window.__CANAL_CLOSE_LOCK__ = (immediate = true) => window.__CANAL_SET_LOCK__(0, immediate);
 window.__CANAL_TOGGLE_LOCK__ = (immediate = true) => {
