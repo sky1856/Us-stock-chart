@@ -1,5 +1,8 @@
 export const MODULE_ID = 'ai_resident_npc_daily_v1';
-export const VERSION = '1.1.0';
+// v1.2.0: revoked Proxy 등 외부 입력 예외를 try 경계에서 fail-closed
+// { ok:false }로 변환 (Array.isArray 자체가 던지는 경우 포함). 시간대
+// 경계(morning/day/sunset/night)와 정착 전이 규칙은 v1.1.0 그대로 유지.
+export const VERSION = '1.2.0';
 
 // Canonical settler household (정본). No other householdId is accepted.
 export const SETTLER_HOUSEHOLD_ID = 'settler_family_1';
@@ -26,8 +29,18 @@ const STAGES = new Set(['arrived', 'housed', 'settled']);
 
 // Descriptor-only snapshot read: never invokes getters, and a throwing
 // Proxy trap fails closed instead of leaking a partially read value.
+// Array.isArray throws on a revoked Proxy; never call it unguarded on
+// external input.
+function safeIsArray(value) {
+  try {
+    return Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+
 function readOwnValue(obj, key) {
-  if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) {
+  if (obj === null || typeof obj !== 'object' || safeIsArray(obj)) {
     return { ok: false, reason: 'INVALID_OBJECT' };
   }
   let desc;
@@ -68,7 +81,7 @@ function snapshotReceipt(raw, { requireHouseId }) {
   if (raw === null || raw === undefined) {
     return { ok: true, present: false, valid: false, value: null };
   }
-  if (typeof raw !== 'object' || Array.isArray(raw)) {
+  if (typeof raw !== 'object' || safeIsArray(raw)) {
     return { ok: true, present: true, valid: false, value: null };
   }
   const fields = requireHouseId ? ['id', 'householdId', 'houseId'] : ['id', 'householdId'];
@@ -93,7 +106,7 @@ function snapshotReceipt(raw, { requireHouseId }) {
 // A forged { stage:'housed' } without a houseReceipt is therefore rejected
 // instead of being allowed to settle.
 function snapshotState(state) {
-  if (!state || typeof state !== 'object' || Array.isArray(state)) {
+  if (!state || typeof state !== 'object' || safeIsArray(state)) {
     return { ok: false, reason: 'INVALID_INPUT' };
   }
   const snapshot = {};
@@ -128,7 +141,7 @@ function snapshotState(state) {
   };
 }
 
-export function resolveTimeBand(hour) {
+function resolveTimeBandImpl(hour) {
   if (typeof hour !== 'number' || !Number.isFinite(hour) || hour < 0 || hour >= 24) {
     return null;
   }
@@ -138,7 +151,7 @@ export function resolveTimeBand(hour) {
   return 'night';
 }
 
-export function createSettlerState() {
+function createSettlerStateImpl() {
   return deepFreeze({
     ok: true,
     moduleId: MODULE_ID,
@@ -152,8 +165,8 @@ export function createSettlerState() {
   });
 }
 
-export function evaluateResidentDay(input) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+function evaluateResidentDayImpl(input) {
+  if (!input || typeof input !== 'object' || safeIsArray(input)) {
     return fail('INVALID_INPUT');
   }
   const rHour = readOwnValue(input, 'hour');
@@ -177,8 +190,8 @@ export function evaluateResidentDay(input) {
   });
 }
 
-export function advanceSettler(state, input) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+function advanceSettlerImpl(state, input) {
+  if (!input || typeof input !== 'object' || safeIsArray(input)) {
     return fail('INVALID_INPUT');
   }
   const current = snapshotState(state);
@@ -230,4 +243,38 @@ export function advanceSettler(state, input) {
   }
 
   return fail('INVALID_TRANSITION');
+}
+
+// Try boundary: hostile input (revoked Proxy, throwing traps) fails
+// closed instead of propagating an exception to the host.
+export function resolveTimeBand(hour) {
+  try {
+    return resolveTimeBandImpl(hour);
+  } catch {
+    return null;
+  }
+}
+
+export function createSettlerState() {
+  try {
+    return createSettlerStateImpl();
+  } catch {
+    return fail('ACCESSOR_OR_PROXY_FORBIDDEN');
+  }
+}
+
+export function evaluateResidentDay(input) {
+  try {
+    return evaluateResidentDayImpl(input);
+  } catch {
+    return fail('ACCESSOR_OR_PROXY_FORBIDDEN');
+  }
+}
+
+export function advanceSettler(state, input) {
+  try {
+    return advanceSettlerImpl(state, input);
+  } catch {
+    return fail('ACCESSOR_OR_PROXY_FORBIDDEN');
+  }
 }

@@ -1,4 +1,10 @@
-// ai_dungeon_puzzle_lever_v1 — v1.1.0
+// ai_dungeon_puzzle_lever_v1 — v1.2.0
+//
+// v1.2.0 (닷 반례 보완):
+// - open_shortcut은 개방 상태 확인 전용 no-op: 반복 호출해도 이벤트 0,
+//   상태 불변. SHORTCUT_DOOR_OPENED는 shortcut 레버를 당기는 순간 1회만.
+// - revoked Proxy 등 모든 외부 입력 예외를 try 경계에서 fail-closed
+//   { ok:false }로 변환한다 (Array.isArray 자체가 던지는 경우 포함).
 //
 // v1.1.0 (닷 반례 보완):
 // - 정본(#781) 던전 3종만 허용: wolf_den / ore_vein / forgotten_crypt.
@@ -24,7 +30,7 @@
 //     consumedReceiptIds 중복 없음
 
 export const MODULE_ID = 'ai_dungeon_puzzle_lever_v1';
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 
 export const CANONICAL_DUNGEON_IDS = Object.freeze([
   'wolf_den',
@@ -74,6 +80,16 @@ function fail(reason) {
   return Object.freeze({ ok: false, reason });
 }
 
+// Array.isArray throws on a revoked Proxy; never call it unguarded on
+// external input.
+function safeIsArray(value) {
+  try {
+    return Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+
 function isValidReceiptId(id) {
   return (
     typeof id === 'string' &&
@@ -87,7 +103,7 @@ function isValidReceiptId(id) {
 // getter/setter, 던지는 Proxy, symbol 키, 비열거 필드, plain이 아닌
 // 프로토타입은 모두 거부한다. expectedKeys가 있으면 정확한 키 집합을 요구한다.
 function snapshotPlainObject(obj, expectedKeys) {
-  if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) {
+  if (obj === null || typeof obj !== 'object' || safeIsArray(obj)) {
     return { ok: false, reason: 'INVALID_OBJECT' };
   }
   let proto;
@@ -133,7 +149,7 @@ function snapshotPlainObject(obj, expectedKeys) {
 
 // consumedReceiptIds 배열을 descriptor snapshot으로 복사·검증한다.
 function snapshotReceiptIdArray(arr) {
-  if (!Array.isArray(arr)) return { ok: false, reason: 'INVALID_STATE' };
+  if (!safeIsArray(arr)) return { ok: false, reason: 'INVALID_STATE' };
   let proto;
   let lengthDesc;
   try {
@@ -328,7 +344,7 @@ function validateHostReceipt(receipt, purpose, dungeonId) {
   return { ok: true, id: v.id };
 }
 
-export function createDungeonPuzzleState(dungeonId = 'wolf_den') {
+function createDungeonPuzzleStateImpl(dungeonId = 'wolf_den') {
   if (typeof dungeonId !== 'string' || !DUNGEON_SET.has(dungeonId)) {
     return fail('INVALID_DUNGEON_ID');
   }
@@ -350,7 +366,7 @@ export function createDungeonPuzzleState(dungeonId = 'wolf_den') {
   });
 }
 
-export function stepDungeonPuzzle(state, input) {
+function stepDungeonPuzzleImpl(state, input) {
   const stateSnap = snapshotState(state);
   if (!stateSnap.ok) return fail(stateSnap.reason);
   const cur = stateSnap.state;
@@ -448,7 +464,9 @@ export function stepDungeonPuzzle(state, input) {
     // shortcutOpen===shortcutLeverPulled 불변식상 문은 이미 열려 있으며,
     // 이 액션은 개방 확인(멱등)이다.
     if (!cur.shortcutLeverPulled) return fail('SHORTCUT_LEVER_NOT_PULLED');
-    events.push('SHORTCUT_DOOR_OPENED');
+    // Status check only: the door opened when the shortcut lever was
+    // pulled (SHORTCUT_DOOR_OPENED fired then, exactly once). Repeating
+    // open_shortcut is a no-op with zero events and an unchanged state.
   } else if (action === 'light_brazier') {
     const receipt = validateHostReceipt(
       inp.hostReceipt,
@@ -465,4 +483,23 @@ export function stepDungeonPuzzle(state, input) {
   }
 
   return okResult(next, events);
+}
+
+// Try boundary: any unexpected throw from hostile input (revoked Proxy,
+// throwing traps that slip past a snapshot, ...) fails closed instead of
+// propagating to the host.
+export function createDungeonPuzzleState(dungeonId = 'wolf_den') {
+  try {
+    return createDungeonPuzzleStateImpl(dungeonId);
+  } catch {
+    return fail('ACCESSOR_OR_PROXY_FORBIDDEN');
+  }
+}
+
+export function stepDungeonPuzzle(state, input) {
+  try {
+    return stepDungeonPuzzleImpl(state, input);
+  } catch {
+    return fail('ACCESSOR_OR_PROXY_FORBIDDEN');
+  }
 }

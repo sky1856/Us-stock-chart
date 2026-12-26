@@ -21,8 +21,8 @@ function housedState() {
   return r.state;
 }
 
-test('v1.1.0: canonical #768 four time bands, incl. 17:00 = sunset (닷 반례)', () => {
-  assert.equal(VERSION, '1.1.0');
+test('v1.2.0: canonical #768 four time bands, incl. 17:00 = sunset (닷 반례)', () => {
+  assert.equal(VERSION, '1.2.0');
   // morning[06,10) day[10,16.5) sunset[16.5,19.5) night[19.5,06)
   assert.equal(resolveTimeBand(0), 'night');
   assert.equal(resolveTimeBand(5.999), 'night');
@@ -239,4 +239,36 @@ test('Fails closed on getter and throwing Proxy inputs, state, and receipts', ()
   const getterInput = { action: 'assign_house' };
   Object.defineProperty(getterInput, 'houseReceipt', { get() { return { ...HOUSE_RECEIPT }; } });
   assert.equal(advanceSettler(createSettlerState().state, getterInput).reason, 'ACCESSOR_OR_PROXY_FORBIDDEN');
+});
+
+test('닷 반례 v1.2.0: revoked Proxy 입력은 예외 전파 없이 fail-closed', () => {
+  const revoked = () => {
+    const p = Proxy.revocable({}, {});
+    p.revoke();
+    return p.proxy;
+  };
+  const arrived = createSettlerState().state;
+  const cases = [
+    () => evaluateResidentDay(revoked()),
+    () => advanceSettler(revoked(), { action: 'assign_house', houseReceipt: { ...HOUSE_RECEIPT } }),
+    () => advanceSettler(arrived, revoked()),
+    () => advanceSettler(arrived, { action: 'assign_house', houseReceipt: revoked() }),
+    () => advanceSettler(
+      {
+        householdId: 'settler_family_1', stage: 'housed',
+        houseReceipt: revoked(), settlementReceipt: null,
+      },
+      { action: 'complete_settlement', settlementReceipt: { ...SETTLEMENT_RECEIPT } },
+    ),
+  ];
+  for (const run of cases) {
+    let r;
+    assert.doesNotThrow(() => { r = run(); });
+    assert.equal(r.ok, false);
+  }
+  assert.equal(resolveTimeBand(revoked()), null);
+  // 유지 확인: 시간대 경계는 그대로다.
+  assert.equal(resolveTimeBand(6), 'morning');
+  assert.equal(resolveTimeBand(16.5), 'sunset');
+  assert.equal(resolveTimeBand(19.5), 'night');
 });

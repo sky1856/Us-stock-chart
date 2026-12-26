@@ -11,8 +11,8 @@ import {
 
 const receipt = () => ({ id: 'receipt-1', kind: 'heirloom_upgrade' });
 
-test('v1.1.0 canonical levels, costs, materials; existing bonus split from proposal', () => {
-  assert.equal(VERSION, '1.1.0');
+test('v1.2.0 canonical levels, costs, materials; existing bonus split from proposal', () => {
+  assert.equal(VERSION, '1.2.0');
   assert.deepEqual(HEIRLOOM_TIERS.map((t) => t.reqLevel), [1, 12, 24, 36, 45]);
   assert.deepEqual(HEIRLOOM_TIERS.map((t) => t.forgeCostGold), [0, 150, 600, 2000, 5000]);
   assert.deepEqual([...EXISTING_APPLIED_BONUSES], [0, 8, 22, 46, 84]);
@@ -215,4 +215,34 @@ test('Fails closed on getter and throwing Proxy inputs (incl. nested)', () => {
   const getterClass = { tier: 1, heroLevel: 1 };
   Object.defineProperty(getterClass, 'classId', { get() { return 'warrior'; } });
   assert.equal(getHeirloomTierSpec(getterClass).ok, false);
+});
+
+test('닷 반례 v1.2.0: revoked Proxy 입력은 예외 전파 없이 fail-closed', () => {
+  const revoked = () => {
+    const p = Proxy.revocable({}, {});
+    p.revoke();
+    return p.proxy;
+  };
+  const base = {
+    currentTier: 1, heroLevel: 12, gold: 150,
+    materials: { iron_fragment: 8, leather: 4 }, hostReceipt: receipt(),
+  };
+  const cases = [
+    () => getHeirloomTierSpec(revoked()),
+    () => evaluateHeirloomUpgrade(revoked()),
+    () => evaluateHeirloomUpgrade({ ...base, materials: revoked() }),
+    () => evaluateHeirloomUpgrade({ ...base, materials: [revoked()] }),
+    () => evaluateHeirloomUpgrade({ ...base, hostReceipt: revoked() }),
+    () => evaluateHeirloomUpgrade({ ...base, targetTier: revoked() }),
+    () => getHeirloomTierSpec({ tier: 1, heroLevel: 1, classId: revoked() }),
+  ];
+  for (const run of cases) {
+    let r;
+    assert.doesNotThrow(() => { r = run(); });
+    assert.equal(r.ok, false);
+  }
+  // 유지 확인: Lv36 경계와 기존 보너스 분리는 그대로다.
+  assert.equal(getHeirloomTierSpec({ tier: 4, heroLevel: 35 }).levelRequirementMet, false);
+  assert.equal(getHeirloomTierSpec({ tier: 4, heroLevel: 36 }).levelRequirementMet, true);
+  assert.deepEqual(HEIRLOOM_TIERS.map((t) => t.reqLevel), [1, 12, 24, 36, 45]);
 });

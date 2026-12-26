@@ -28,8 +28,8 @@ const forged = (overrides = {}) => ({
   ...overrides,
 });
 
-test('v1.1.0: only canonical #781 dungeons are accepted', () => {
-  assert.equal(VERSION, '1.1.0');
+test('v1.2.0: only canonical #781 dungeons are accepted', () => {
+  assert.equal(VERSION, '1.2.0');
   for (const id of ['wolf_den', 'ore_vein', 'forgotten_crypt']) {
     const r = createDungeonPuzzleState(id);
     assert.equal(r.ok, true, id);
@@ -87,11 +87,17 @@ test('happy path: fork + hostReceipt, both levers, shortcut, brazier', () => {
   assert.equal(s.shortcutLeverPulled, true);
   assert.equal(s.shortcutOpen, true);
 
+  // open_shortcut은 개방 상태 확인 전용 no-op: 이벤트 0, 상태 불변.
+  // SHORTCUT_DOOR_OPENED는 shortcut 레버를 당긴 순간 1회만 발행됐다.
   const opened = stepDungeonPuzzle(s, { action: 'open_shortcut' });
   assert.equal(opened.ok, true);
   assert.equal(opened.state.shortcutOpen, true);
-  // 멱등: 다시 열어도 성공
-  assert.equal(stepDungeonPuzzle(opened.state, { action: 'open_shortcut' }).ok, true);
+  assert.deepEqual(opened.events, []);
+  assert.deepEqual(opened.state, s);
+  const reopened = stepDungeonPuzzle(opened.state, { action: 'open_shortcut' });
+  assert.equal(reopened.ok, true);
+  assert.deepEqual(reopened.events, []);
+  assert.deepEqual(reopened.state, s);
   s = opened.state;
 
   s = stepDungeonPuzzle(s, {
@@ -490,4 +496,53 @@ test('step does not mutate the input state', () => {
   assert.deepEqual([...s.consumedReceiptIds], []);
   assert.notEqual(r.state, s);
   assert.notEqual(r.state.consumedReceiptIds, s.consumedReceiptIds);
+});
+
+test('닷 반례 v1.2.0: open_shortcut 반복은 SHORTCUT_DOOR_OPENED 재발행 없는 no-op', () => {
+  let s = createDungeonPuzzleState('wolf_den').state;
+  const pulled = stepDungeonPuzzle(s, {
+    action: 'pull_lever',
+    leverId: 'shortcutLever',
+    proximityReceipt: prox('p-short-1', 'shortcutLever'),
+  });
+  assert.deepEqual(pulled.events, ['SHORTCUT_LEVER_PULLED', 'SHORTCUT_DOOR_OPENED']);
+  s = pulled.state;
+  for (let i = 0; i < 3; i += 1) {
+    const r = stepDungeonPuzzle(s, { action: 'open_shortcut' });
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.events, [], `repeat ${i} must emit nothing`);
+    assert.deepEqual(r.state, s);
+    s = r.state;
+  }
+});
+
+test('닷 반례 v1.2.0: revoked Proxy 입력은 예외 전파 없이 fail-closed', () => {
+  const revoked = () => {
+    const p = Proxy.revocable({}, {});
+    p.revoke();
+    return p.proxy;
+  };
+  const revokedArray = () => {
+    const p = Proxy.revocable([], {});
+    p.revoke();
+    return p.proxy;
+  };
+  const s = createDungeonPuzzleState('wolf_den').state;
+  const cases = [
+    () => stepDungeonPuzzle(revoked(), { action: 'visit_fork' }),
+    () => stepDungeonPuzzle(s, revoked()),
+    () => stepDungeonPuzzle(s, {
+      action: 'pull_lever', leverId: 'gateLever', proximityReceipt: revoked(),
+    }),
+    () => stepDungeonPuzzle(s, { action: 'light_brazier', hostReceipt: revoked() }),
+    () => stepDungeonPuzzle(
+      forged({ consumedReceiptIds: revokedArray() }), { action: 'visit_fork' },
+    ),
+    () => createDungeonPuzzleState(revoked()),
+  ];
+  for (const run of cases) {
+    let r;
+    assert.doesNotThrow(() => { r = run(); });
+    assert.equal(r.ok, false);
+  }
 });

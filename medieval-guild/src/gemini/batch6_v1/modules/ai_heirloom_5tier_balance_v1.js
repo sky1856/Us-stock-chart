@@ -1,5 +1,9 @@
 export const MODULE_ID = 'ai_heirloom_5tier_balance_v1';
-export const VERSION = '1.1.0';
+// v1.2.0: revoked Proxy 등 외부 입력 예외를 try 경계에서 fail-closed
+// { ok:false }로 변환 (Array.isArray 자체가 던지는 경우 포함). 유품
+// Lv1/12/24/36/45, 기존 공격 보너스(0/8/22/46/84)와 밸런스 제안 분리
+// 규칙은 v1.1.0 그대로 유지.
+export const VERSION = '1.2.0';
 
 export const ALLOWED_CLASS_IDS = Object.freeze(['warrior', 'mage', 'rogue', 'ranger']);
 
@@ -108,6 +112,16 @@ export const HEIRLOOM_TIERS = Object.freeze([
   }),
 ]);
 
+// Array.isArray throws on a revoked Proxy; never call it unguarded on
+// external input.
+function safeIsArray(value) {
+  try {
+    return Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+
 function readOwnValue(obj, key) {
   if (obj === null || typeof obj !== 'object') return { ok: false, reason: 'INVALID_OBJECT' };
   let desc;
@@ -155,8 +169,8 @@ function readClassId(input) {
   return { ok: true, classId: rClassId.value };
 }
 
-export function getHeirloomTierSpec(input) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+function getHeirloomTierSpecImpl(input) {
+  if (!input || typeof input !== 'object' || safeIsArray(input)) {
     return fail('INVALID_INPUT');
   }
   const rTier = readOwnValue(input, 'tier');
@@ -212,7 +226,7 @@ function readHostReceipt(input) {
     return { ok: false, reason: 'HOST_RECEIPT_REQUIRED' };
   }
   const receipt = rReceipt.value;
-  if (typeof receipt !== 'object' || Array.isArray(receipt)) {
+  if (typeof receipt !== 'object' || safeIsArray(receipt)) {
     return { ok: false, reason: 'INVALID_HOST_RECEIPT' };
   }
   const rId = readOwnValue(receipt, 'id');
@@ -234,7 +248,7 @@ function readOwnedMaterials(value) {
   if (value === undefined || value === null) return { ok: true, owned };
   if (typeof value !== 'object') return { ok: false, reason: 'INVALID_MATERIALS' };
 
-  if (Array.isArray(value)) {
+  if (safeIsArray(value)) {
     let length;
     const rLength = readOwnValue(value, 'length');
     if (!rLength.ok || !Number.isInteger(rLength.value) || rLength.value < 0) {
@@ -245,7 +259,7 @@ function readOwnedMaterials(value) {
       const rEntry = readOwnValue(value, String(i));
       if (!rEntry.ok) return { ok: false, reason: 'ACCESSOR_OR_PROXY_FORBIDDEN' };
       const entry = rEntry.value;
-      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      if (!entry || typeof entry !== 'object' || safeIsArray(entry)) {
         return { ok: false, reason: 'INVALID_MATERIALS' };
       }
       const rId = readFirstOwnValue(entry, ['id', 'name']);
@@ -284,8 +298,8 @@ function readOwnedMaterials(value) {
   return { ok: true, owned };
 }
 
-export function evaluateHeirloomUpgrade(input) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+function evaluateHeirloomUpgradeImpl(input) {
+  if (!input || typeof input !== 'object' || safeIsArray(input)) {
     return fail('INVALID_INPUT');
   }
 
@@ -422,4 +436,23 @@ export function evaluateHeirloomUpgrade(input) {
     materialDeficits: [],
     spec: targetSpec,
   });
+}
+
+// Try boundary: hostile input (revoked Proxy, throwing traps, hostile
+// values echoed into failure extras) fails closed instead of propagating
+// an exception to the host.
+export function getHeirloomTierSpec(input) {
+  try {
+    return getHeirloomTierSpecImpl(input);
+  } catch {
+    return fail('ACCESSOR_OR_PROXY_FORBIDDEN');
+  }
+}
+
+export function evaluateHeirloomUpgrade(input) {
+  try {
+    return evaluateHeirloomUpgradeImpl(input);
+  } catch {
+    return fail('ACCESSOR_OR_PROXY_FORBIDDEN');
+  }
 }
