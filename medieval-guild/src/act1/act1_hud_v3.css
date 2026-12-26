@@ -515,6 +515,62 @@
   50%{box-shadow:0 0 0 8px rgba(242,220,166,0), 0 4px 10px rgba(0,0,0,.55);}
 }
 .hv3-cbtn.is-hidden{display:none;}
+
+/* ═══ 2026-12-26 1막 3단계 스토리 해금 — 잠금 실루엣(기본 기술서 전 · 여신의 등불 전) + 12시 필살기 불씨 게이지/발광 ═══
+ *  186°(9시) hv3-tSkill1 = 주력 스킬(기본 기술서로 해금) · 274.4°(12시) hv3-tSkill3 = 필살기 《등불 각성기》
+ *  잠금 상태는 아이콘을 어두운 윤곽으로 덮고 자물쇠 배지(CSS 배경 데이터 URI — DOM <svg> 아님)를 띄운다 */
+.hv3-cbtn__lock{
+  position:absolute; inset:0; z-index:5; display:none; pointer-events:none;
+  background-repeat:no-repeat; background-position:center 54%; background-size:38% 38%;
+  filter:drop-shadow(0 1px 2px rgba(0,0,0,.95));
+}
+.hv3-cbtn.is-locked .hv3-cbtn__lock{display:block;}
+.hv3-cbtn.is-locked .hv3-cbtn__img{filter:brightness(0) saturate(0) opacity(.46);}
+.hv3-cbtn.is-locked{
+  border-color:rgba(118,108,88,.62);
+  box-shadow:0 0 0 1px rgba(8,7,5,.96), 0 3px 8px rgba(0,0,0,.55);
+  filter:saturate(.35) brightness(.88);
+}
+.hv3-cbtn.is-locked > svg.hv3-ic{opacity:.42;}
+.hv3-cbtn.is-locked::before{opacity:0 !important;}
+.hv3-cbtn.is-locked .hv3-cbtn__cd,
+.hv3-cbtn.is-locked .hv3-cbtn__thr{opacity:0 !important;}
+/* 공격 큰 원 — 유품 무기 수령 전 잠금 실루엣(파란 발광 링 꺼짐) */
+.hv3-cbtn--atk.is-locked{
+  border-color:rgba(118,108,88,.62);
+  background:radial-gradient(120% 120% at 38% 26%, #3a3530 0%, #1b1815 56%, #0b0a09 100%);
+  box-shadow:0 0 0 1px rgba(8,7,5,.96), 0 4px 10px rgba(0,0,0,.6);
+  filter:saturate(.3) brightness(.9);
+}
+.hv3-cbtn--atk.is-locked::after{animation:none; opacity:.12; box-shadow:none;}
+.hv3-cbtn--atk.is-locked > .hv3-cbtn__img{filter:brightness(0) saturate(0) opacity(.44);}
+/* 12시 필살기 — 《등불 각성기》 */
+.hv3-cbtn--ult{border-color:rgba(214,178,106,.9);}
+.hv3-cbtn--ult::after{
+  content:''; position:absolute; inset:-3px; border-radius:50%; pointer-events:none; z-index:1; opacity:0;
+  background:conic-gradient(from -90deg, rgba(255,196,80,.96) calc(var(--ult, 0) * 1turn), rgba(44,32,18,.42) 0);
+  -webkit-mask:radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.4px));
+  mask:radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.4px));
+  transition:opacity .2s ease;
+}
+.hv3-cbtn--ult.is-ult-charging::after{opacity:.92;}
+.hv3-cbtn--ult .hv3-cbtn__thr--ult{opacity:.94; color:#ffe9b4;}
+.hv3-cbtn--ult.is-ult-ready{
+  border-color:#ffd98a;
+  box-shadow:
+    0 0 0 1px rgba(40,12,6,.96),
+    0 0 16px 4px rgba(255,176,64,.8),
+    0 0 40px 12px rgba(229,57,53,.55),
+    inset 0 0 18px rgba(255,196,92,.55);
+  animation:hv3UltReady 1.15s ease-in-out infinite;
+}
+.hv3-cbtn--ult.is-ult-ready .hv3-cbtn__img{filter:saturate(1.3) brightness(1.34) drop-shadow(0 0 8px rgba(255,190,90,.92));}
+.hv3-cbtn--ult.is-ult-ready .hv3-cbtn__thr--ult{color:#fff2cf; border-color:#ffd98a; background:rgba(64,18,10,.94); box-shadow:0 0 10px rgba(255,160,60,.85);}
+.hv3-cbtn--ult.is-ult-ready::after{opacity:0;}
+@keyframes hv3UltReady{
+  0%, 100%{transform:scale(1); filter:brightness(1.06);}
+  50%{transform:scale(1.07); filter:brightness(1.3);}
+}
 /* 자동 먹기 토스트 — 퀵슬롯 바로 위에 짧게 (자동 먹기 켜짐 / 꺼짐) */
 .hv3-toast{
   position:absolute; left:50%; z-index:38; transform:translateX(-50%) translateY(6px);
@@ -530,6 +586,7 @@
 @media (prefers-reduced-motion: reduce){
   .hv3-cbtn--atk::after, .hv3-cbtn--act{animation:none;}
   .hv3-slotgrp__ring, .hv3-cbtn--pot.hv3-auto::after{animation:none;}
+  .hv3-cbtn--ult.is-ult-ready{animation:none;}
 }
 
 /* ═══ ⑤ 맨 아래 끝: 1줄 금색 EXP 바 ════════════════════════════════════════ */

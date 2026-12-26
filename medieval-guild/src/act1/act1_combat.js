@@ -93,11 +93,18 @@
   S.equipped.armor = GEAR_ITEMS.cloth_top;       // 초기 지급: 천 상의 · 천 바지 · 천 신발 3종만 장착 (나머지 9슬롯 빈 슬롯)
   S.equipped.pants = GEAR_ITEMS.cloth_pants;
   S.equipped.boots = GEAR_ITEMS.cloth_boots;
+  /* ── 2026-12-26 1막 3단계 스토리 ↔ 스킬 해금 (박지훈 님 확정) ──
+   *  ① 오두막 참나무 상자 → 아버지의 유품(무기) 획득·자동 장착 → 큰 원(기본 공격) 활성화
+   *  ② 촌장집 촌장님 → 아버지의 기본 기술서 수령 → 9시 주력 스킬 해금·자동 등록
+   *  ③ 광장 성소 여신 초코(13.5초 강림 시네마) → 《여신의 등불》1단계(꺼져가는 불씨) → 12시 필살기(등불 각성기) 점화·해금 */
+  S.unlocked = { attack: false, skillBook: false, ult: false };
+  S.relic = null;            // null | { id:'goddess_lantern', stage:1, grantedAt }
+  S.ultGauge = 0;            // 0..100 — 적 타격 시 차오르는 등불 불씨
   A1.questTab = 'main';
 
   var player = {
     group: null, weapon: null, x: 0, z: 0, yaw: Math.PI,
-    atkCd: 0, heavyCd: 0, dodgeCd: 0, dodgeT: 0, iframeT: 0,
+    atkCd: 0, heavyCd: 0, dodgeCd: 0, skill1Cd: 0, skill2Cd: 0, dodgeT: 0, iframeT: 0,
     swingT: 0, heavyWindupT: 0, walkT: 0, hitT: 0, regenT: 0,
     combatT: 0,               // 2026-12-26: 마지막 전투 입력 후 남은 전투 태세 시간(평화 구역 직립 대기와 대비)
     pendingHits: [], afterimages: []
@@ -123,6 +130,120 @@
   var SPAWN = { total: 0, relocated: 0, skipped: 0, relocatedList: [] };
   var AGG = CFG.AGGRO || { maxChasers: 3, leashDist: 11, firstAttackDelay: 0.85, calmTime: 2.6, reAggroDelay: 0.55, returnSpeedMul: 1.15, safeMargin: 0.45, byType: {} };
   var _occP = null;
+
+  /* ══════════════════════════════════════════════════════════════════════════
+   * 2026-12-26 박지훈 님 확정 — 타격감 5대 공식
+   *  ① 히트스톱(찰나 정지): 평타 30ms · 강공격 55ms · 치명타/필살기 90ms
+   *  ② 방향성 마이크로 카메라 쉐이크 + 필살기 줌 펀치
+   *  ③ 3단 피격 이펙트: 슬래시 잔상 + 스파크/불티 버스트 + 몹 화이트 플래시(80ms) & 넉백
+   *  ④ 데미지 숫자 팝업: 일반(작은 흰색) · 치명타(큰 노랑/주황 바운스) · 필살기 강조
+   *  ⑤ Web Audio SFX 레이어링(0원): 휘두르기 + 타격 + 치명타 금속 공명 (음소거 안전)
+   *  + 적 타격 시 0 → 100% 등불 불씨 게이지 → 12시 필살기 《등불 심판의 낙하》 광역 폭발
+   * ══════════════════════════════════════════════════════════════════════════ */
+  var HF = {
+    hitstop: { light: 0.030, heavy: 0.055, crit: 0.090, ult: 0.090 },
+    flashMs: 80, critMul: 1.5,
+    hits: 0, crits: 0, ults: 0, flashes: 0, lastHitstopMs: 0, lastHit: null,
+    sfx: { counts: {}, last: null, total: 0 },
+    shakeCount: 0, lastShakeAmp: 0, zoomCount: 0, lastZoomAmt: 0,
+    gauge: { max: 100, gain: { light: 9, heavy: 15, skill: 12, critBonus: 4 }, lastGain: 0, lastSpend: 0, fills: 0 }
+  };
+  var SHAKE = { t: 0, dur: 0, amp: 0, dx: 0, dz: 0 };
+  var ZOOM = { t: 0, dur: 0.42, amt: 0 };
+  var CAM_FOV = 46;
+  /* ── 직업별 주력 스킬 2종 — 9시 주력 스킬은 아버지의 기본 기술서로 해금 ── */
+  var SKILL_DEFS = {
+    warrior: {
+      skill1: { id: 'whirl', name: '회전 베기', desc: '사방을 휩쓰는 넓은 베기', cd: 4.5, mp: 8, mult: 1.75, kind: 'aoe', r: 3.2, arc: 6.283, knock: 1.8, anim: 'Mx_Slash_Combo' },
+      skill2: { id: 'charge', name: '돌진 강타', desc: '앞으로 파고들어 내려찍는다', cd: 5.5, mp: 8, mult: 1.5, kind: 'dash', dist: 2.4, range: 2.7, arc: 2.6, knock: 2.4, anim: 'Mx_Slash_Power' }
+    },
+    mage: {
+      skill1: { id: 'fireburst', name: '화염 폭발', desc: '전방에 터지는 화염구', cd: 4.5, mp: 12, mult: 1.9, kind: 'proj', projectile: 'fireorb', aoe: 2.6, knock: 1.4, anim: 'Mx_Cast_Spell' },
+      skill2: { id: 'frostnova', name: '서리 파동', desc: '주위를 얼리는 냉기 폭발', cd: 6, mp: 14, mult: 1.35, kind: 'aoe', r: 3.6, arc: 6.283, knock: 0.8, anim: 'Mx_Cast_Spell' }
+    },
+    rogue: {
+      skill1: { id: 'shadowcombo', name: '그림자 연격', desc: '그림자처럼 빠르게 두 번 벤다', cd: 3.6, mp: 6, mult: 0.95, hits: 2, kind: 'arc', range: 2.6, arc: 2.4, knock: 0.9, anim: 'Mx_Slash_Cross' },
+      skill2: { id: 'poisondagger', name: '독 단검 투척', desc: '앞으로 독 단검을 던진다', cd: 5, mp: 6, mult: 1.55, kind: 'proj', projectile: 'pierce', aoe: 0, pierce: 2, knock: 1.0, anim: 'Mx_Slash_Down' }
+    },
+    ranger: {
+      skill1: { id: 'piercing', name: '관통 사격', desc: '적을 꿰뚫는 강한 화살', cd: 4.5, mp: 8, mult: 1.85, kind: 'proj', projectile: 'pierce', pierce: 3, aoe: 1.2, knock: 1.2, anim: 'Mx_Cast_Spell' },
+      skill2: { id: 'multishot', name: '연속 사격', desc: '세 발을 빠르게 쏜다', cd: 5, mp: 8, mult: 0.8, hits: 3, kind: 'multi', projectile: 'arrow', knock: 0.8, anim: 'Mx_Cast_Spell' }
+    }
+  };
+  var ULT_DEF = { id: 'lantern_judgment', name: '등불 각성기', castName: '등불 심판의 낙하', radius: 7.5, mult: 4.2, knock: 3.6 };
+  var HFAC = null;
+  function hfAudio() {
+    if (HFAC) return HFAC;
+    if (navigator.webdriver) return null;
+    try { var AC2 = window.AudioContext || window.webkitAudioContext; if (!AC2) return null; HFAC = new AC2(); } catch (e) { HFAC = null; }
+    return HFAC;
+  }
+  function hfTone(ac, t0, type, f0, f1, dur, gain) {
+    var o = ac.createOscillator(), g = ac.createGain();
+    o.type = type || 'sine'; o.frequency.setValueAtTime(f0, t0);
+    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t0 + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(ac.destination); o.start(t0); o.stop(t0 + dur + 0.02);
+  }
+  function hfNoise(ac, t0, f0, f1, dur, gain, q) {
+    var len = Math.floor(ac.sampleRate * Math.max(0.08, dur)), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0), s = 0x2468ace;
+    for (var i = 0; i < len; i++) { s = (s * 1664525 + 1013904223) >>> 0; d[i] = (s / 4294967296) * 2 - 1; }
+    var src = ac.createBufferSource(); src.buffer = buf;
+    var bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = q || 1.2; bp.frequency.setValueAtTime(f0, t0); bp.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t0 + dur);
+    var g = ac.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t0 + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(bp); bp.connect(g); g.connect(ac.destination); src.start(t0); src.stop(t0 + dur + 0.02);
+  }
+  /** SFX 레이어링 — 항상 기록(QA) · 기존 Act1Audio 합성 + 자체 금속 공명/폭발 레이어(음소거·헤드리스 안전) */
+  function layeredSfx(name) {
+    HF.sfx.total++; HF.sfx.counts[name] = (HF.sfx.counts[name] || 0) + 1; HF.sfx.last = name;
+    var AA = window.Act1Audio;
+    var muted = !!(AA && AA.isMuted && AA.isMuted());
+    if (AA && typeof AA.sfx === 'function') {
+      var base = name === 'heavy_hit' ? 'heavy' : (name === 'crit' ? 'hit' : (name === 'skill' ? 'skill' : (name === 'ult_cast' || name === 'ult_impact' ? 'skill' : (name === 'ult_ignite' ? 'levelup' : name))));
+      try { AA.sfx(base); } catch (e) {}
+    }
+    if (muted || navigator.webdriver) return;
+    var ac = hfAudio(); if (!ac) return;
+    if (ac.state === 'suspended') { try { var pr = ac.resume(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {} }
+    var t = ac.currentTime + 0.008;
+    try {
+      if (name === 'crit') {
+        /* 치명타 금속 공명 — 금속이 쩌렁거리는 3중 배음 */
+        hfTone(ac, t, 'triangle', 1480, 1370, 0.26, 0.055);
+        hfTone(ac, t, 'sine', 2217, 2090, 0.22, 0.04);
+        hfTone(ac, t, 'square', 2960, 2600, 0.11, 0.018);
+        hfNoise(ac, t, 3800, 1200, 0.14, 0.045, 2.2);
+      } else if (name === 'hit') {
+        hfNoise(ac, t, 1600, 420, 0.07, 0.035, 1.4);
+      } else if (name === 'heavy_hit') {
+        hfTone(ac, t, 'sine', 88, 40, 0.24, 0.1);
+        hfNoise(ac, t, 900, 180, 0.16, 0.055, 1.0);
+      } else if (name === 'ult_ignite') {
+        [392, 523, 659, 784, 1046].forEach(function (f, i) { hfTone(ac, t + i * 0.07, 'triangle', f, f * 1.02, 0.4, 0.05); });
+        hfNoise(ac, t, 300, 3600, 0.7, 0.045, 1.4);
+      } else if (name === 'ult_cast') {
+        hfNoise(ac, t, 220, 4200, 0.5, 0.1, 1.2);
+        hfTone(ac, t, 'sine', 60, 190, 0.5, 0.13);
+        hfTone(ac, t + 0.02, 'triangle', 196, 880, 0.45, 0.055);
+      } else if (name === 'ult_impact') {
+        hfTone(ac, t, 'sine', 52, 26, 0.9, 0.2);
+        hfTone(ac, t, 'sawtooth', 150, 42, 0.5, 0.06);
+        hfNoise(ac, t, 500, 90, 0.7, 0.13, 0.8);
+        hfNoise(ac, t + 0.05, 3600, 5200, 0.5, 0.04, 2.6);
+      }
+    } catch (e) { /* 사운드 실패 무시 */ }
+  }
+  function addShake(amp, dur, dx, dz) {
+    if (!(amp > 0)) return;
+    var D = dur || 0.2; SHAKE.t = Math.max(SHAKE.t, D); SHAKE.dur = Math.max(SHAKE.dur, D); SHAKE.amp = Math.max(SHAKE.amp, amp);
+    var l = Math.sqrt((dx || 0) * (dx || 0) + (dz || 0) * (dz || 0)) || 1;
+    SHAKE.dx = (dx || 0) / l; SHAKE.dz = (dz || 0) / l;
+    HF.shakeCount++; HF.lastShakeAmp = Math.round(amp * 1000) / 1000;
+  }
+  function zoomPunch(amt, dur) {
+    ZOOM.amt = amt; ZOOM.dur = dur || 0.42; ZOOM.t = ZOOM.dur;
+    HF.zoomCount++; HF.lastZoomAmt = amt;
+  }
 
   /* ── 2026-12-26 마을 NPC 3종 말 걸기(대장장이 브란 · 잡화상 마를렌 · 여관 주인 헬레나) 상태 ──
    *  좌표·이름은 act1_hometown_darkengine.VILLAGE_NPCS(동결 기준표)를 마을 로드 뒤 그대로 읽고(town.villageNpcs),
@@ -364,6 +485,8 @@
     /* 강화 버튼 — 대화창이 열려 있는 동안에는 숨긴다 */
     var ready = A1.upgradeReady();
     var upBtn = el('a1Upgrade'); if (upBtn) upBtn.classList.toggle('a1-hidden', !ready || NPC_TALK.open);
+    /* 1막 3단계 해금 UI — 잠금 실루엣 · 12시 필살기 불씨 게이지/발광 */
+    syncSkillHud();
   };
 
   A1.upgradeReady = function () {
@@ -408,7 +531,93 @@
     d.style.top = sp.y + 'px';
     d.textContent = text;
     document.body.appendChild(d);
-    setTimeout(function () { d.remove(); }, 820);
+    /* 치명타·필살기 팝업은 더 오래 남아 타격의 무게를 보여 준다 */
+    var life = (cls === 'crit' || cls === 'ult') ? 1250 : 820;
+    setTimeout(function () { d.remove(); }, life);
+  }
+
+  /* ------------------------------------------------------ 타격감 FX (r147 오버레이 씬) — 슬래시 잔상 · 스파크/불티 · 등불 폭발 */
+  var _sparkGeo = null;
+  function sparkGeo() {
+    if (!_sparkGeo) _sparkGeo = new T.OctahedronGeometry(0.06, 0);
+    return _sparkGeo;
+  }
+  function fxRing(x, z, r, color, dur) {
+    try {
+      var mesh = new T.Mesh(new T.RingGeometry(Math.max(0.2, r * 0.82), r, 28), new T.MeshBasicMaterial({ color: color || '#ffd27a', transparent: true, opacity: 0.85, side: T.DoubleSide, blending: T.AdditiveBlending, depthWrite: false }));
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(x, WORLD.groundY(x, z) + 0.14, z);
+      WORLD.scene.add(mesh);
+      fx.push({ mesh: mesh, t: 0, dur: dur || 0.42, kind: 'ringBig', maxScale: 1.0 });
+    } catch (e) {}
+  }
+  /** 슬래시 궤적 잔상 — 부채꼴 링을 수평으로 깔고 빠르게 사라뜨린다 */
+  function spawnSlashFx(yaw, range, arc, color) {
+    try {
+      arc = Math.max(0.4, Math.min(Math.PI * 2, arc || 2.2));
+      range = Math.max(1.0, range || 2.4);
+      var phi = Math.PI / 2 - yaw;                 /* 로컬 링 각도 → 월드 방향 (sin yaw, cos yaw) */
+      var geo = new T.RingGeometry(range * 0.42, range, 22, 1, phi - arc / 2, arc);
+      var mat = new T.MeshBasicMaterial({ color: color || '#ffe9b0', transparent: true, opacity: 0.85, side: T.DoubleSide, blending: T.AdditiveBlending, depthWrite: false });
+      var mesh = new T.Mesh(geo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(player.x, WORLD.groundY(player.x, player.z) + 1.02, player.z);
+      mesh.renderOrder = 6;
+      WORLD.scene.add(mesh);
+      fx.push({ mesh: mesh, t: 0, dur: 0.2, kind: 'slash' });
+    } catch (e) {}
+  }
+  /** 스파크/불티 버스트 — 맞은 부위에서 튀어나가 중력을 받아 떨어진다 */
+  function burstSparks(x, y, z, kind, isCrit) {
+    try {
+      var n = kind === 'ult' ? 22 : (isCrit ? 14 : 8);
+      var color = kind === 'ult' ? '#ffd76a' : (isCrit ? '#ffcf6e' : (kind === 'heavy' ? '#ffb86a' : '#ffe2a0'));
+      for (var i = 0; i < n; i++) {
+        var mat = new T.MeshBasicMaterial({ color: color, transparent: true, opacity: 1, blending: T.AdditiveBlending, depthWrite: false });
+        var m = new T.Mesh(sparkGeo(), mat);
+        m.position.set(x + rnd(-0.2, 0.2), y + rnd(-0.25, 0.25), z + rnd(-0.2, 0.2));
+        var sz = (kind === 'ult' ? 1.4 : (isCrit ? 1.15 : 0.85)) * rnd(0.7, 1.25);
+        m.scale.setScalar(sz);
+        WORLD.scene.add(m);
+        fx.push({ mesh: m, t: 0, dur: rnd(0.2, 0.36), kind: 'spark', vx: rnd(-3.4, 3.4), vy: rnd(1.6, 4.6), vz: rnd(-3.4, 3.4), ownGeo: false });
+      }
+    } catch (e) {}
+  }
+  /** 12시 필살기 《등불 심판의 낙하》 — 광선 기둥 + 이중 충격파 링 + 화면 섬광 */
+  function ultBurstFx() {
+    try {
+      var gy = WORLD.groundY(player.x, player.z);
+      /* ① 하늘에서 내려꽂히는 등불 빛기둥 — 금빛 반투명 */
+      var beamGeo = new T.CylinderGeometry(0.52, 0.96, 9.5, 18, 1, true);
+      var beamMat = new T.MeshBasicMaterial({ color: '#ffbf5e', transparent: true, opacity: 0.42, side: T.DoubleSide, blending: T.AdditiveBlending, depthWrite: false });
+      var beam = new T.Mesh(beamGeo, beamMat);
+      beam.position.set(player.x, gy + 4.75, player.z);
+      beam.renderOrder = 8;
+      WORLD.scene.add(beam);
+      fx.push({ mesh: beam, t: 0, dur: 0.62, kind: 'beam' });
+      /* ② 바깥으로 퍼지는 진홍·금빛 충격파 링 2겹 — 가장자리만 밝게 */
+      [[0.24, '#ffd27a', 1.0, 0.62, 0.16], [0.34, '#ff6a3c', 0.82, 0.18, 0.2]].forEach(function (r) {
+        var ring = new T.Mesh(new T.RingGeometry(r[0], r[0] + r[4], 36), new T.MeshBasicMaterial({ color: r[1], transparent: true, opacity: r[3], side: T.DoubleSide, blending: T.AdditiveBlending, depthWrite: false }));
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(player.x, gy + 0.16, player.z);
+        ring.renderOrder = 7;
+        WORLD.scene.add(ring);
+        fx.push({ mesh: ring, t: 0, dur: 0.62, kind: 'ringBig', maxScale: 26 * r[2] });
+      });
+      /* ③ 불티 — 세 사거리에 흩어짐 */
+      for (var i = 0; i < 26; i++) {
+        var a = (i / 26) * Math.PI * 2 + rnd(-0.2, 0.2), dist2 = rnd(0.6, ULT_DEF.radius * 0.8);
+        var mat = new T.MeshBasicMaterial({ color: i % 3 ? '#ffd76a' : '#ff7a4a', transparent: true, opacity: 1, blending: T.AdditiveBlending, depthWrite: false });
+        var m = new T.Mesh(sparkGeo(), mat);
+        m.position.set(player.x + Math.cos(a) * dist2, gy + rnd(0.3, 1.8), player.z + Math.sin(a) * dist2);
+        m.scale.setScalar(rnd(1.0, 2.2));
+        WORLD.scene.add(m);
+        fx.push({ mesh: m, t: 0, dur: rnd(0.35, 0.7), kind: 'spark', vx: Math.cos(a) * rnd(0.6, 2.4), vy: rnd(1.2, 3.8), vz: Math.sin(a) * rnd(0.6, 2.4), ownGeo: false });
+      }
+      /* ④ 화면 전체 황금·진홍 섬광 */
+      var fl = el('a1UltFlash');
+      if (fl) { fl.classList.remove('is-on'); void fl.offsetWidth; fl.classList.add('is-on'); setTimeout(function () { fl.classList.remove('is-on'); }, 520); }
+    } catch (e) {}
   }
 
   /* ------------------------------------------------------ 퀘스트 */
@@ -638,6 +847,12 @@
     sfx('pickup');
     questProgress(0, 1);
     toast(icoSvg(classIco()) + ' 아버지의 유품을 받아 들었다 — ' + CFG.HEIRLOOM[S.classId][0].name);
+    /* ① 오두막 유품(무기) 획득·자동 장착 → 큰 원(기본 공격) 활성화 */
+    if (!S.unlocked.attack) {
+      S.unlocked.attack = true;
+      syncSkillHud();
+      toast(icoSvg('sword') + ' 기본 공격 활성화 — 큰 원을 누르면 아버지의 유품으로 벤다');
+    }
     INDOOR_STATE.chestDone = true;
     /* 다크엔진 실내 유품 상자 — setChestOpen(1) 로 뚜껑이 활짝 열리고 유품 빛기둥이 쏟아진다 */
     if (WORLD.setCabinChestOpen) WORLD.setCabinChestOpen(1);
@@ -952,6 +1167,8 @@
     sfx('level');
     toast(icoSvg('lantern') + ' 「아버지의 편지」를 받았다 — 주 퀘스트 「고향의 아침」을 이어가자');
     A1.updateHud();
+    /* ② 이어서 촌장님: “아버지가 너에게 남긴 마지막 기술서다” → 기본 기술서 수령 → 9시 주력 스킬 해금·등록 */
+    if (!S.unlocked.skillBook) openSkillBookPopup();
   }
   function chiefInteract() {
     var tgt = WORLD.chiefTarget ? WORLD.chiefTarget(player.x, player.z, CHIEF_STATE.letterDone) : null;
@@ -961,6 +1178,9 @@
       if (!CHIEF_STATE.letterDone) {
         toast(icoSvg('scroll') + ' 촌장 — ' + (C.greeting || '…자네 왔는가. 네 아버지가 남긴 편지를 맡겨 두었지.'));
         openLetterPopup();
+      } else if (!S.unlocked.skillBook && !SKILLBOOK_POP.open) {
+        toast(icoSvg('scroll') + ' 촌장 — 아버지가 너에게 남긴 마지막 기술서다. 이제 네 손에 쥐여 주겠네.');
+        openSkillBookPopup();
       } else {
         toast(icoSvg('scroll') + ' 촌장 — ' + (C.afterLine || '편지는 잘 보았나? 네 아버지는 끝까지 고향을 지킨 기사였네.'));
       }
@@ -972,6 +1192,7 @@
 
   /* ------------------------------------------------------ 실외 상호작용 */
   function outdoorInteract() {
+    if (PORTAL.obj && PORTAL.mode && PORTAL.at && dist(player.x, player.z, PORTAL.at.x, PORTAL.at.z) < 2.4) { enterPortal(); return; }
     if (W.chiefHouse && dist(player.x, player.z, W.chiefHouse.doorX, W.chiefHouse.doorZ) < W.chiefHouse.doorR) { enterChiefHouse(); return; }
     var G = CFG.GODDESS;
     if (G && dist(player.x, player.z, G.x, G.z) < G.r) { interactGoddess(); return; }
@@ -1044,6 +1265,7 @@
   /* 마을 광장(모닥불·사당 반경)에 처음 들어서면 강림 시네마가 저절로 한 번 재생된다 */
   function maybeAutoGoddessDescent() {
     if (GODDESS_FX.autoPlayed || GODDESS_FX.active || FLASH.active || S.dead || A1.bagOpen) return;
+    if (SKILLBOOK_POP.open || RELIC_POP.open) return;
     if (A1.mode !== 'outdoor') return;
     var G = CFG.GODDESS; if (!G) return;
     var pop = el('a1ItemPop'); if (pop && !pop.classList.contains('a1-hidden')) return;
@@ -1054,7 +1276,12 @@
     if (dist(player.x, player.z, G.x, G.z) > autoR) return;
     GODDESS_FX.autoPlayed = true; GODDESS_FX.autoSeen = true;
     var played = playGoddessDescentCinema('auto', function (ok) {
-      if (ok) toast(icoSvg('lantern') + ' 여신 초코가 광장에 내려섰다 — 모닥불 곁 사당');
+      if (ok) {
+        toast(icoSvg('lantern') + ' 여신 초코가 광장에 내려섰다 — 모닥불 곁 사당');
+        /* 2026-12-26 — 13.5초 강림 시네마 완료 직후: 《여신의 등불》 1단계 하사 → 12시 필살기 불씨 점화·해금
+         * (HP/MP 축복 회복은 기존처럼 사당 기도에서) */
+        grantGoddessLantern();
+      }
     });
     if (!played) GODDESS_FX.autoSkipped = true;
   }
@@ -1067,6 +1294,7 @@
     toast(icoSvg('lantern') + ' 여신 초코 — ' + (G.blessing || '그 등불은 아직 꺼지지 않았어. 내가 네 길을 비춰 줄게.'));
     sfx('level');
     subQuestProgress('goddess', 1);
+    grantGoddessLantern();     /* 《여신의 등불》 1단계 하사 → 12시 필살기 점화·해금 (1회) */
     A1.updateHud();
   }
   function interactGoddess() {
@@ -1101,6 +1329,139 @@
       inRange: !!(G.id && dist(player.x, player.z, G.x, G.z) < (G.r || 0))
     });
   };
+
+  /* ══════════════════════════════════════════════════════════════════════════
+   * 2026-12-26 1막 3단계 스토리 ↔ 스킬 해금 + 《여신의 등불》 성물
+   *  · 촌장집: 촌장님 「아버지가 너에게 남긴 마지막 기술서다」 → 기본 기술서 수령 → 9시 주력 스킬 해금·등록
+   *  · 광장 성소: 여신 초코 13.5초 강림 시네마 → 《여신의 등불》 1단계(꺼져가는 불씨) 하사
+   *               → 그 순간 12시 필살기(등불 각성기) 불씨 점화·자동 등록·해금
+   * ══════════════════════════════════════════════════════════════════════════ */
+  var SKILLBOOK_POP = { open: false };
+  var RELIC_POP = { open: false };
+  var RELIC_DEF = {
+    id: 'goddess_lantern', name: '여신의 등불', stage: 1, stageName: '꺼져가는 불씨',
+    icon: './assets/icons/glb/relic-lantern-stage1.png',
+    desc: '“그 등불은 아직 꺼지지 않았어.” 여신 초코가 광장 성소에서 직접 내려 주는 성물의 첫 불씨. 손안에서 지금도 아직 맥박을 친다. — 12시 필살기 「등불 각성기」의 불씨가 점화된다.'
+  };
+  function skillDef(n) { var t = SKILL_DEFS[S.classId] || SKILL_DEFS.warrior; return n === 1 ? t.skill1 : (n === 2 ? t.skill2 : null); }
+  function skillLockReason(n) {
+    if (n === 1 && !S.unlocked.skillBook) return '아버지의 기본 기술서를 받아야 쓸 수 있다 — 촌장님을 찾아가자';
+    if (n === 3 && !S.unlocked.ult) return '12시 필살기는 《여신의 등불》을 받아야 점화된다 — 광장 성소의 여신 초코를 찾아가자';
+    return null;
+  }
+  /** HUD v3 잠금 실루엣 · 12시 필살기 게이지/발광 동기화 */
+  function syncSkillHud() {
+    var h = hudApi(); if (!h) return;
+    if (h.setSkillLocks) h.setSkillLocks({ attack: !S.unlocked.attack, skill1: !S.unlocked.skillBook, ult: !S.unlocked.ult });
+    if (h.setUlt) h.setUlt(S.ultGauge, S.unlocked.ult ? (S.ultGauge >= HF.gauge.max ? 'ready' : 'charging') : 'locked');
+  }
+  /** 등불 불씨 게이지 충전 — 적 타격 시 0 → 100% (100% 도달 시 12시 필살기 발광) */
+  function chargeUlt(n) {
+    if (!S.unlocked.ult || !(n > 0)) return;
+    if (S.ultGauge >= HF.gauge.max) return;
+    var before = S.ultGauge;
+    S.ultGauge = Math.min(HF.gauge.max, S.ultGauge + n);
+    HF.gauge.lastGain = S.ultGauge - before;
+    if (before < HF.gauge.max && S.ultGauge >= HF.gauge.max) {
+      HF.gauge.fills++;
+      layeredSfx('ult_ignite');
+      toast(icoSvg('lantern') + ' 등불 불씨 100% — 12시 필살기 「등불 각성기」 점화!');
+    }
+    syncSkillHud();
+  }
+  /* ── 가방 연계: 전용 성물 《여신의 등불》 (신화 프레임) ── */
+  function relicBagItem() {
+    if (!S.relic) return null;
+    return {
+      kind: 'relic', id: 'goddess_lantern', ico: 'lantern', glb: 'relic-lantern-stage1', name: '여신의 등불', qty: 1,
+      rarity: 'mythic', slot: 'relic', eq: true, ref: null, stats: null,
+      sig: '성물 1단계 · 꺼져가는 불씨', tagline: '여신의 등불 · 1단계 · 꺼져가는 불씨 · 신화 성물',
+      desc: RELIC_DEF.desc,
+      opt: [
+        { n: '성물 · 등불 각성기', d: '적을 칠 때마다 불씨가 차오르고, 100%에서 12시 필살기 「등불 각성기」가 열린다.' },
+        { n: '꺼지지 않는 불씨', d: '1막부터 최종막까지 주인공과 함께 성장하는 단 하나의 시그니처 성물.' }
+      ]
+    };
+  }
+  /* ── 촌장님 「아버지의 기본 기술서」 → 9시 주력 스킬 해금 ── */
+  function openSkillBookPopup() {
+    var pop = el('a1SkillBookPop');
+    var sd = skillDef(1) || { name: '회전 베기' };
+    if (!pop) { receiveSkillBook(); return; }
+    if (el('skillBookName')) el('skillBookName').textContent = '아버지의 기본 기술서';
+    if (el('skillBookTier')) el('skillBookTier').textContent = '9시 주력 스킬 · ' + sd.name;
+    if (el('skillBookDesc')) el('skillBookDesc').textContent = '“아버지가 너에게 남긴 마지막 기술서다. 검을 쥐었다면, 이제 몸이 기억할 차례다.” — 기술서를 펼치면 9시 자리의 주력 스킬 「' + sd.name + '」이 손에 익는다.';
+    pop.classList.remove('a1-hidden');
+    SKILLBOOK_POP.open = true;
+    sfx('pickup');
+    A1.updateHud();
+  }
+  function closeSkillBookPopup(accept) {
+    var pop = el('a1SkillBookPop');
+    if (pop) pop.classList.add('a1-hidden');
+    SKILLBOOK_POP.open = false;
+    if (accept) receiveSkillBook();
+    A1.updateHud();
+  }
+  function receiveSkillBook() {
+    if (S.unlocked.skillBook) return;
+    S.unlocked.skillBook = true;
+    var sd = skillDef(1);
+    sfx('level');
+    layeredSfx('ult_ignite');
+    toast(icoSvg('scroll') + ' 아버지의 기본 기술서를 익혔다 — 9시 주력 스킬 「' + (sd ? sd.name : '회전 베기') + '」 해금!');
+    syncSkillHud();
+    A1.updateHud();
+  }
+  /* ── 광장 성소 《여신의 등불》 1단계 하사 → 12시 필살기 점화·해금 ── */
+  function openRelicPopup() {
+    var pop = el('a1RelicPop');
+    if (!pop) { igniteUltUnlock(); return; }
+    if (el('relicName')) el('relicName').textContent = RELIC_DEF.name;
+    if (el('relicTier')) el('relicTier').textContent = '1단계 · ' + RELIC_DEF.stageName;
+    if (el('relicDesc')) el('relicDesc').textContent = RELIC_DEF.desc;
+    pop.classList.remove('a1-hidden');
+    RELIC_POP.open = true;
+    sfx('chest');
+    A1.updateHud();
+  }
+  function closeRelicPopup() {
+    var pop = el('a1RelicPop');
+    if (pop) pop.classList.add('a1-hidden');
+    RELIC_POP.open = false;
+    A1.updateHud();
+  }
+  /** 그 순간 — 불씨 점화 · 12시 필살기 자동 등록·해금 */
+  function igniteUltUnlock() {
+    if (S.unlocked.ult) return;
+    S.unlocked.ult = true; S.ultGauge = 0;
+    layeredSfx('ult_ignite');
+    toast(icoSvg('lantern') + ' 《여신의 등불》 점화 — 12시 필살기 「등불 각성기」 해금!');
+    syncSkillHud();
+    A1.updateHud();
+  }
+  function grantGoddessLantern() {
+    if (S.relic) return false;
+    S.relic = { id: RELIC_DEF.id, stage: 1, grantedAt: nowMs() };
+    openRelicPopup();
+    igniteUltUnlock();       /* 받기 전 12시 잠금 실루엣 → 받는 순간 불씨 점화·자동 등록·해금 */
+    return true;
+  }
+  A1.skillBookState = function () { return { open: SKILLBOOK_POP.open, received: !!S.unlocked.skillBook, skill: skillDef(1) ? skillDef(1).name : null }; };
+  A1.showSkillBookNow = function () { openSkillBookPopup(); return SKILLBOOK_POP.open; };
+  A1.closeSkillBookNow = function (accept) { closeSkillBookPopup(accept !== false); return !!S.unlocked.skillBook; };
+  A1.relicState = function () {
+    return {
+      open: RELIC_POP.open, owned: !!S.relic, stage: S.relic ? S.relic.stage : 0, name: RELIC_DEF.name, stageName: RELIC_DEF.stageName,
+      icon: RELIC_DEF.icon, ultUnlocked: !!S.unlocked.ult, gauge: Math.round(S.ultGauge * 10) / 10, ready: S.ultGauge >= HF.gauge.max
+    };
+  };
+  A1.showRelicNow = function () { grantGoddessLantern(); return RELIC_POP.open; };
+  A1.closeRelicNow = function () { closeRelicPopup(); return !!S.relic; };
+  /** QA·디버그 — 등불 불씨 게이지 직접 설정 */
+  A1.qaSetUltGauge = function (v) { S.ultGauge = clamp(Number(v) || 0, 0, HF.gauge.max); syncSkillHud(); return S.ultGauge; };
+  /** QA·디버그 — 몹 화이트 플래시 길이 임시 조정(기본 80ms · 헤드리스 캡처 지연 보정용) */
+  A1.qaSetFlashMs = function (ms) { HF.flashMs = clamp(Math.round(Number(ms) || 80), 10, 5000); return HF.flashMs; };
 
   /* ------------------------------------------------------ 금줄 안내 목표 (추적 퀘스트 → 경유지·마커)
    *  추적 목표가 다른 단계(실내↔실외)에 있으면 금줄은 나무 문(출구)을 가리킨다. */
@@ -1231,6 +1592,7 @@
     well: '우물물 마시기',
     campfire: '모닥불에 몸 녹이기',
     goddess: '여신 초코에게 기도하기',
+    portal: '차원 귀환 포탈로 들어가기',
     cabin: '오두막으로 들어가기',
     chiefDoor: '촌장집에 들어가기',
     chief: '촌장님께 말 걸기',
@@ -1242,6 +1604,8 @@
   };
   var lastInteractKey = '@';
   function outdoorTarget() {
+    /* 주인공 개인 귀환 포탈(PR #821) — 가까이 있으면 상호작용으로 진입 */
+    if (PORTAL.obj && PORTAL.mode && PORTAL.at && dist(player.x, player.z, PORTAL.at.x, PORTAL.at.z) < 2.4) return 'portal';
     if (W.chiefHouse && dist(player.x, player.z, W.chiefHouse.doorX, W.chiefHouse.doorZ) < W.chiefHouse.doorR) return 'chiefDoor';
     if (dist(player.x, player.z, W.forge.x, W.forge.z) < W.forge.r) return 'forge';
     if (dist(player.x, player.z, W.well.x, W.well.z) < W.well.r) return 'well';
@@ -1703,24 +2067,74 @@
     A1.updateHud();
   }
 
-  /* ------------------------------------------------------ 데미지 적용(몬스터) */
+  /* ------------------------------------------------------ 몹 화이트 플래시 (80ms) — 원래 emissive 복원 */
+  function flashMob(mob, sec) {
+    if (!mob._flashMats) {
+      mob._flashMats = [];
+      mob.group.traverse(function (o) {
+        if (o.material && o.material.emissive && o.material.emissive.setHex) {
+          mob._flashMats.push({ m: o.material, e: o.material.emissive.getHex(), i: o.material.emissiveIntensity == null ? 1 : o.material.emissiveIntensity });
+        }
+      });
+    }
+    mob.flashT = Math.max(mob.flashT || 0, sec);
+    for (var i = 0; i < mob._flashMats.length; i++) {
+      var fm = mob._flashMats[i];
+      fm.m.emissive.setHex(0xffffff);
+      fm.m.emissiveIntensity = 1.6;
+    }
+  }
+  function clearMobFlash(mob) {
+    if (!mob._flashMats) return;
+    for (var i = 0; i < mob._flashMats.length; i++) {
+      var fm = mob._flashMats[i];
+      fm.m.emissive.setHex(fm.e);
+      fm.m.emissiveIntensity = fm.i;
+    }
+    mob._flashMats = null;
+  }
+
+  /* ------------------------------------------------------ 데미지 적용(몬스터) — 타격감 5대 공식
+   *  opts.kind: 'light' | 'heavy' | 'skill' | 'ult' · opts.knock · opts.forceCrit */
   function hitMob(mob, dmg, opts) {
     opts = opts || {};
     if (mob.state === 'dead') return;
-    var isCrit = Math.random() < S.crit;
-    var real = Math.max(1, Math.round(dmg * (isCrit ? 1.5 : 1) - mob.cfg.def * 0.5));
+    var kind = opts.kind || 'light';
+    var isCrit = opts.forceCrit ? true : (Math.random() < S.crit);
+    var real = Math.max(1, Math.round(dmg * (isCrit ? HF.critMul : 1) - mob.cfg.def * 0.5));
     mob.hp -= real;
     mob.hitT = 0.16;
     mob.aggroT = 6;
     if (mob.state === 'idle') mob.state = 'chase';
     else if (mob.state === 'return') { mob.state = 'chase'; mob.engageT = 0.4; }
-    dmgNumber(mob.group.position.x, mob.group.position.y + mob.cfg.height, mob.group.position.z, real, isCrit ? 'crit' : '');
-    hitstopT = Math.max(hitstopT, isCrit ? 0.085 : 0.055);
-    sfx('hit');
+    var gx = mob.group.position.x, gy = mob.group.position.y + mob.cfg.height, gz = mob.group.position.z;
+    /* ① 히트스톱(찰나 정지) — 평타 30ms · 강공격/스킬 55ms · 치명타/필살기 90ms */
+    var hs = (kind === 'ult' || isCrit) ? HF.hitstop.crit : ((kind === 'heavy' || kind === 'skill') ? HF.hitstop.heavy : HF.hitstop.light);
+    if (kind === 'ult') hs = HF.hitstop.ult;
+    hitstopT = Math.max(hitstopT, hs); HF.lastHitstopMs = Math.round(hs * 1000);
+    /* ② 방향성 마이크로 카메라 쉐이크 — 때린 방향으로 짧게 흔들린다 */
+    var kdx = gx - player.x, kdz = gz - player.z, kdl = Math.sqrt(kdx * kdx + kdz * kdz) || 1;
+    addShake(kind === 'ult' ? 0.42 : (isCrit ? 0.22 : (kind === 'heavy' ? 0.16 : (kind === 'skill' ? 0.13 : 0.085))), kind === 'ult' ? 0.34 : (isCrit ? 0.24 : 0.14), kdx / kdl, kdz / kdl);
+    /* ③ 3단 피격 이펙트 — 화이트 플래시 80ms + 스파크/불티 버스트 + 넉백 (슬래시 잔상은 공격 측에서) */
+    flashMob(mob, HF.flashMs / 1000); HF.flashes++;
+    burstSparks(gx, gy, gz, kind, isCrit);
     if (opts.knock) {
-      var d = dist(mob.group.position.x, mob.group.position.z, player.x, player.z) || 0.001;
-      mob.group.position.x += (mob.group.position.x - player.x) / d * opts.knock * 0.22;
-      mob.group.position.z += (mob.group.position.z - player.z) / d * opts.knock * 0.22;
+      var d = dist(gx, gz, player.x, player.z) || 0.001;
+      var kb = opts.knock * 0.22;
+      mob.group.position.x += (gx - player.x) / d * kb;
+      mob.group.position.z += (gz - player.z) / d * kb;
+    }
+    /* ④ 데미지 숫자 팝업 — 일반(작은 흰색) · 치명타(큰 노랑/주황 바운스) · 필살기 강조 */
+    dmgNumber(gx, gy, gz, real, kind === 'ult' ? 'ult' : (isCrit ? 'crit' : (kind === 'heavy' ? 'heavy' : 'normal')));
+    /* ⑤ SFX 레이어링 — 휘두르기 + 타격 + 치명타 금속 공명 */
+    layeredSfx(kind === 'ult' ? 'ult_impact' : (isCrit ? 'crit' : (kind === 'heavy' ? 'heavy_hit' : 'hit')));
+    HF.hits++; if (isCrit) HF.crits++;
+    HF.lastHit = { kind: kind, crit: !!isCrit, dmg: real, hitstopMs: HF.lastHitstopMs, flashMs: HF.flashMs, at: nowMs() };
+    /* ⑥ 등불 불씨 게이지 — 적 타격 시 0 → 100% 충전 */
+    if (kind !== 'ult' && S.unlocked.ult) {
+      var gn = kind === 'heavy' ? HF.gauge.gain.heavy : (kind === 'skill' ? HF.gauge.gain.skill : HF.gauge.gain.light);
+      if (isCrit) gn += HF.gauge.gain.critBonus;
+      chargeUlt(gn);
     }
     if (mob.hp <= 0) killMob(mob);
     else if (mob.bar) updateMobBar(mob);
@@ -1915,7 +2329,7 @@
   }
 
   /* ------------------------------------------------------ 투사체 */
-  function fireProjectile(kind, dmg, aoe, pierce) {
+  function fireProjectile(kind, dmg, aoe, pierce, hitOpts) {
     var dir = new T.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw));
     var color = kind === 'fireorb' ? '#ff8a3c' : (kind === 'pierce' ? '#e8d8a0' : '#8fb4e8');
     var mesh;
@@ -1929,15 +2343,18 @@
     mesh.position.set(player.x + dir.x * start, WORLD.groundY(player.x, player.z) + 1.15, player.z + dir.z * start);
     mesh.rotation.y = player.yaw;
     WORLD.scene.add(mesh);
+    hitOpts = hitOpts || {};
     projectiles.push({
       mesh: mesh, x: mesh.position.x, z: mesh.position.z,
       dx: dir.x, dz: dir.z, speed: CFG.CLASSES[S.classId].attack.speed,
       range: kind === 'pierce' ? CFG.CLASSES[S.classId].heavy.range : CFG.CLASSES[S.classId].attack.range + 1,
-      traveled: 0, dmg: dmg, aoe: aoe || 0, pierce: pierce || 0, hitSet: {}
+      traveled: 0, dmg: dmg, aoe: aoe || 0, pierce: pierce || 0, hitSet: {},
+      hitKind: hitOpts.kind || 'light', hitKnock: hitOpts.knock == null ? 1.2 : hitOpts.knock
     });
   }
 
   function projectileHit(p) {
+    var hk = p.hitKind || 'light', kn = p.hitKnock == null ? 1.2 : p.hitKnock;
     /* 광역 폭발 */
     if (p.aoe > 0) {
       var ring = new T.Mesh(new T.RingGeometry(0.2, p.aoe, 20), new T.MeshBasicMaterial({ color: '#ff8a3c', transparent: true, opacity: 0.7, side: T.DoubleSide }));
@@ -1946,7 +2363,7 @@
       WORLD.scene.add(ring);
       fx.push({ mesh: ring, t: 0, dur: 0.4, kind: 'ring' });
       mobs.forEach(function (m) {
-        if (m.state !== 'dead' && dist(m.group.position.x, m.group.position.z, p.x, p.z) < p.aoe + m.cfg.radius) hitMob(m, p.dmg, { knock: 1.2 });
+        if (m.state !== 'dead' && dist(m.group.position.x, m.group.position.z, p.x, p.z) < p.aoe + m.cfg.radius) hitMob(m, p.dmg, { knock: kn, kind: hk });
       });
       return true;
     }
@@ -1954,7 +2371,8 @@
   }
 
   /* ------------------------------------------------------ 근접 판정 */
-  function meleeHit(range, arc, dmg, knock) {
+  function meleeHit(range, arc, dmg, knock, opts) {
+    opts = opts || {};
     var hitAny = false;
     mobs.forEach(function (m) {
       if (m.state === 'dead') return;
@@ -1962,7 +2380,7 @@
       if (d > range) return;
       var ang = Math.atan2(m.group.position.x - player.x, m.group.position.z - player.z);
       if (Math.abs(normAngle(ang - player.yaw)) > arc / 2) return;
-      hitMob(m, dmg, { knock: knock });
+      hitMob(m, dmg, { knock: knock, kind: opts.kind || 'light' });
       hitAny = true;
     });
     return hitAny;
@@ -1971,6 +2389,7 @@
   /* ------------------------------------------------------ 공격 입력 */
   function doAttack(heavy) {
     if (S.dead || A1.mode !== 'outdoor') return;
+    if (!S.unlocked.attack) { toast(icoSvg('sword') + ' 아직 무기가 없다 — 오두막의 참나무 상자를 열어 아버지의 유품을 챙기자'); return; }
     player.combatT = 1.5;                         // 전투 입력 → 잠시 전투 태세 유지
     var c = CFG.CLASSES[S.classId];
     var spec = heavy ? c.heavy : c.attack;
@@ -1985,6 +2404,7 @@
       player.atkCd = spec.cd;
       player.swingT = 0.001;
       sfx(c.attack.type === 'ranged' ? 'skill' : 'swing');
+      layeredSfx('swing');
     }
     /* 실제 3D 기사 — Mixamo 17종 베기 연동(근접: Mx_Slash_Down / 원거리: Mx_Cast_Spell · 강공격: Mx_Slash_Power) */
     if (player.heroRig && player.heroRig.ready) {
@@ -1995,6 +2415,82 @@
     A1.updateHud();
     /* 타격 판정은 windup 뒤 pendingHits로 */
     player.pendingHits.push({ t: heavy ? (spec.windup || 0.22) : 0.11, heavy: !!heavy });
+  }
+
+  /* ════════════════════════════════════════════════════════════════════════
+   * 2026-12-26 — 주력 스킬(9시 · 기본 기술서로 해금) · 2번 스킬 · 12시 필살기 《등불 각성기》
+   * ════════════════════════════════════════════════════════════════════════ */
+  function pressSkill(n) {
+    if (n === 3) return castUlt();
+    var def = skillDef(n);
+    if (!def) return false;
+    if (S.dead || A1.mode !== 'outdoor') return false;
+    var reason = skillLockReason(n);
+    if (reason) { toast(icoSvg('lantern') + ' ' + reason); A1.updateHud(); return false; }
+    var cdKey = n === 1 ? 'skill1Cd' : 'skill2Cd';
+    if (player[cdKey] > 0) return false;
+    if (S.mp < def.mp) { toast('마력이 부족하다'); return false; }
+    S.mp -= def.mp; player[cdKey] = def.cd; player.combatT = 1.5;
+    if (player.heroRig && player.heroRig.ready) player.heroRig.playOnce(def.anim || 'Mx_Slash_Down', 0.62);
+    layeredSfx('swing'); sfx('skill');
+    /* 슬래시 잔상 — 주력 스킬 궤적 */
+    spawnSlashFx(player.yaw, def.kind === 'aoe' ? (def.r || 3.2) : (def.range || 3.0), def.kind === 'aoe' ? Math.PI * 2 : (def.arc || 2.4), '#ffe6a6');
+    player.pendingHits.push({ t: 0.12, skill: def, skillN: n });
+    A1.updateHud();
+    return true;
+  }
+  A1.pressSkill = pressSkill;
+  function applySkillHit(def) {
+    if (!def) return;
+    if (def.kind === 'aoe') {
+      fxRing(player.x, player.z, def.r || 3.2, '#ffd27a', 0.42);
+      mobs.forEach(function (m) {
+        if (m.state !== 'dead' && dist(m.group.position.x, m.group.position.z, player.x, player.z) <= (def.r || 3.2) + m.cfg.radius) hitMob(m, S.atk * def.mult, { kind: 'skill', knock: def.knock || 1.2 });
+      });
+    } else if (def.kind === 'arc') {
+      for (var h = 0; h < (def.hits || 1); h++) { meleeHit(def.range, def.arc, S.atk * def.mult, def.knock || 1, { kind: 'skill' }); if (h < (def.hits || 1) - 1) spawnSlashFx(player.yaw + (h % 2 ? 0.5 : -0.5), def.range, def.arc, '#ffe6a6'); }
+    } else if (def.kind === 'dash') {
+      var dx = Math.sin(player.yaw), dz = Math.cos(player.yaw);
+      var nx = player.x + dx * (def.dist || 2.4), nz = player.z + dz * (def.dist || 2.4);
+      if (WORLD.outdoorCollide) { var col = WORLD.outdoorCollide(player.x, player.z, nx, nz); if (col) { nx = col.x; nz = col.z; } }
+      nx = clamp(nx, W.bounds.minX, W.bounds.maxX); nz = clamp(nz, W.bounds.minZ, W.bounds.maxZ);
+      player.x = nx; player.z = nz;
+      player.group.position.x = nx; player.group.position.z = nz;
+      spawnSlashFx(player.yaw, def.range || 2.7, def.arc || 2.6, '#ffd98a');
+      meleeHit(def.range || 2.7, def.arc || 2.6, S.atk * def.mult, def.knock || 2, { kind: 'skill' });
+    } else if (def.kind === 'proj') {
+      fireProjectile(def.projectile, S.atk * def.mult, def.aoe || 0, def.pierce || 0, { kind: 'skill', knock: def.knock == null ? 1.2 : def.knock });
+    } else if (def.kind === 'multi') {
+      var y0 = player.yaw, hn = def.hits || 3;
+      for (var k = 0; k < hn; k++) {
+        player.yaw = y0 + (k - (hn - 1) / 2) * 0.17;
+        fireProjectile(def.projectile, S.atk * def.mult, 0, 0, { kind: 'skill', knock: def.knock == null ? 0.8 : def.knock });
+      }
+      player.yaw = y0;
+    }
+  }
+  /** 12시 필살기 — 《등불 각성기 · 등불 심판의 낙하》 광역 폭발 + 게이지 소모 */
+  function castUlt() {
+    if (S.dead || A1.mode !== 'outdoor') return false;
+    if (!S.unlocked.ult || !S.relic) { toast(icoSvg('lantern') + ' ' + skillLockReason(3)); A1.updateHud(); return false; }
+    if (S.ultGauge < HF.gauge.max) { toast(icoSvg('lantern') + ' 등불 불씨 ' + Math.round(S.ultGauge) + '% — 적을 베어 불씨를 채워야 한다'); A1.updateHud(); return false; }
+    S.ultGauge = 0; HF.gauge.lastSpend = HF.gauge.max; HF.ults++;
+    player.combatT = 2.2;
+    if (player.heroRig && player.heroRig.ready) player.heroRig.playOnce('Mx_Slash_Power', 0.95);
+    /* 히트스톱 90ms · 필살기 줌 펀치 · 강한 쉐이크 · 화면 섬광 */
+    hitstopT = Math.max(hitstopT, HF.hitstop.ult); HF.lastHitstopMs = Math.round(HF.hitstop.ult * 1000);
+    addShake(0.62, 0.42, Math.sin(player.yaw), Math.cos(player.yaw));
+    zoomPunch(9, 0.46);
+    layeredSfx('ult_cast'); layeredSfx('ult_impact');
+    ultBurstFx();
+    var R = ULT_DEF.radius;
+    mobs.forEach(function (m) {
+      if (m.state === 'dead') return;
+      if (dist(m.group.position.x, m.group.position.z, player.x, player.z) <= R + m.cfg.radius) hitMob(m, S.atk * ULT_DEF.mult, { kind: 'ult', forceCrit: true, knock: ULT_DEF.knock });
+    });
+    toast(icoSvg('lantern') + ' ' + ULT_DEF.castName + ' — 여신의 등불이 적들을 태운다!');
+    syncSkillHud(); A1.updateHud();
+    return true;
   }
 
   /* 물약 1탭 복용 */
@@ -2058,7 +2554,7 @@
 
   /* ------------------------------------------------------ 상호작용 라우팅 */
   function doInteract() {
-    if (S.dead || FLASH.active || A1.bagOpen || LETTER_POP.open || WAKE.active || CHEST_CINE.active || NPC_TALK.open) return;
+    if (S.dead || FLASH.active || A1.bagOpen || LETTER_POP.open || WAKE.active || CHEST_CINE.active || NPC_TALK.open || SKILLBOOK_POP.open || RELIC_POP.open) return;
     if (A1.mode === 'indoor') {
       var tgt = WORLD.indoorTarget(player.x, player.z, INDOOR_STATE.chestDone);
       if (tgt === 'chest') interactChest();
@@ -2131,6 +2627,7 @@
       if (e.code === 'KeyQ') { doAttack(true); e.preventDefault(); }
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') doDodge();
       if (e.code === 'KeyE') doInteract();
+      if (e.code === 'KeyP') { portalSummon(); e.preventDefault(); }
       if (e.code === 'Digit1') usePotion('hp');
       if (e.code === 'Digit2') usePotion('mp');
       if (e.code.indexOf('Arrow') === 0) e.preventDefault();
@@ -2191,6 +2688,8 @@
     player.atkCd = Math.max(0, player.atkCd - dt);
     player.heavyCd = Math.max(0, player.heavyCd - dt);
     player.dodgeCd = Math.max(0, player.dodgeCd - dt);
+    player.skill1Cd = Math.max(0, player.skill1Cd - dt);
+    player.skill2Cd = Math.max(0, player.skill2Cd - dt);
     player.iframeT = Math.max(0, player.iframeT - dt);
     player.hitT = Math.max(0, player.hitT - dt);
     player.combatT = Math.max(0, player.combatT - dt);
@@ -2319,23 +2818,29 @@
       if (player.heavyWindupT <= 0) {
         var hc = c.heavy;
         sfx(hc.type === 'melee' ? 'heavy' : 'skill');
-        if (hc.type === 'melee') meleeHit(hc.range, hc.arc, S.atk * hc.mult, hc.knock || 2);
-        else fireProjectile(hc.projectile, S.atk * hc.mult, hc.aoe, hc.pierce);
+        layeredSfx('swing');
+        if (hc.type === 'melee') {
+          spawnSlashFx(player.yaw, hc.range, hc.arc, '#ffb86a');
+          meleeHit(hc.range, hc.arc, S.atk * hc.mult, hc.knock || 2, { kind: 'heavy' });
+        } else fireProjectile(hc.projectile, S.atk * hc.mult, hc.aoe, hc.pierce, { kind: 'heavy', knock: 1.6 });
         if (player.weapon) player.weapon.rotation.x = 0.4;
       }
     }
 
-    /* 펜딩 히트(기본 공격 지연 판정) */
+    /* 펜딩 히트(기본 공격 지연 판정 · 주력 스킬 지연 판정) */
     for (var i = player.pendingHits.length - 1; i >= 0; i--) {
       player.pendingHits[i].t -= dt;
       if (player.pendingHits[i].t <= 0) {
         var ph = player.pendingHits.splice(i, 1)[0];
+        if (ph.skill) { applySkillHit(ph.skill); A1.updateHud(); continue; }
         var at = ph.heavy ? c.heavy : c.attack;
+        var kind0 = ph.heavy ? 'heavy' : 'light';
         if (at.type === 'melee') {
-          var hit = meleeHit(at.range, at.arc, S.atk * at.mult, 0.8);
+          spawnSlashFx(player.yaw, at.range, at.arc, ph.heavy ? '#ffb86a' : '#ffe9b0');
+          var hit = meleeHit(at.range, at.arc, S.atk * at.mult, ph.heavy ? (at.knock || 2) : 0.8, { kind: kind0 });
           if (hit && at.mpGain) S.mp = Math.min(S.maxMp, S.mp + at.mpGain);
         } else {
-          fireProjectile(at.projectile, S.atk * at.mult, 0, 0);
+          fireProjectile(at.projectile, S.atk * at.mult, 0, 0, { kind: kind0, knock: 0.9 });
         }
         A1.updateHud();
       }
@@ -2395,6 +2900,7 @@
       var m = mobs[i];
       var gp = m.group.position;
       m.hitT = Math.max(0, m.hitT - dt);
+      if (m.flashT > 0) { m.flashT -= dt; if (m.flashT <= 0) clearMobFlash(m); }
       m.cdT = Math.max(0, m.cdT - dt);
       m.aggroT = Math.max(0, m.aggroT - dt);
       m.engageT = Math.max(0, m.engageT - dt);
@@ -2616,15 +3122,31 @@
       var f = fx[i];
       f.t += dt;
       if (f.t < 0) continue;
-      var k = f.t / f.dur;
+      var k = Math.min(1, f.t / f.dur);
       if (f.kind === 'ring') {
         f.mesh.scale.setScalar(1 + k * 2.4);
         f.mesh.material.opacity = 0.9 * (1 - k);
+      } else if (f.kind === 'ringBig') {
+        f.mesh.scale.setScalar(1 + k * (f.maxScale || 1.2));
+        f.mesh.material.opacity = 0.95 * (1 - k) * (1 - k);
       } else if (f.kind === 'fade') {
         f.mesh.material.opacity = 0.3 * (1 - k);
+      } else if (f.kind === 'spark') {
+        f.vy -= 9.5 * dt;
+        f.mesh.position.x += f.vx * dt; f.mesh.position.y += f.vy * dt; f.mesh.position.z += f.vz * dt;
+        f.mesh.material.opacity = Math.max(0, 1 - k);
+        f.mesh.scale.setScalar((f.mesh.scale.x || 1) * (1 - k * 0.02));
+      } else if (f.kind === 'slash') {
+        f.mesh.material.opacity = 0.85 * (1 - k) * (1 - k);
+        f.mesh.scale.setScalar(1 + k * 0.12);
+      } else if (f.kind === 'beam') {
+        f.mesh.material.opacity = 0.9 * (1 - k);
+        f.mesh.scale.x = 1 + k * 0.7; f.mesh.scale.z = 1 + k * 0.7;
       }
       if (k >= 1) {
         WORLD.scene.remove(f.mesh);
+        if (f.mesh.geometry && f.kind !== 'spark') { try { f.mesh.geometry.dispose(); } catch (e) {} }
+        if (f.mesh.material && f.mesh.material.dispose) { try { f.mesh.material.dispose(); } catch (e) {} }
         fx.splice(i, 1);
       }
     }
@@ -2656,7 +3178,25 @@
     var camK = navigator.webdriver ? 1 : (1 - Math.pow(0.0012, dt));
     camCur.lerp(new T.Vector3(tx, ty, tz), camK);
     cam.position.copy(camCur);
+    /* 필살기 줌 펀치 — fov 46 → 37 → 46 (0.46초) */
+    if (ZOOM.t > 0) {
+      ZOOM.t = Math.max(0, ZOOM.t - dt);
+      var zk = ZOOM.dur > 0 ? ZOOM.t / ZOOM.dur : 0;
+      var fv = CAM_FOV - ZOOM.amt * zk * zk;
+      if (Math.abs(cam.fov - fv) > 0.01) { cam.fov = fv; cam.updateProjectionMatrix(); }
+      if (ZOOM.t <= 0) { cam.fov = CAM_FOV; cam.updateProjectionMatrix(); ZOOM.amt = 0; }
+    }
     cam.lookAt(player.x, WORLD.groundY(player.x, player.z) + 1.1, player.z);
+    /* 방향성 마이크로 카메라 쉐이크 — 타격 강도별 짧은 흔들림 */
+    if (SHAKE.t > 0) {
+      SHAKE.t = Math.max(0, SHAKE.t - dt);
+      var sk = SHAKE.dur > 0 ? SHAKE.t / SHAKE.dur : 0, a = SHAKE.amp * sk * sk;
+      var ph = rafT * 78;
+      cam.position.x += (Math.sin(ph * 1.31 + 0.4) * 0.55 + SHAKE.dx) * a;
+      cam.position.y += Math.cos(ph * 1.87) * 0.5 * a;
+      cam.position.z += (Math.sin(ph * 1.63 + 1.1) * 0.35 + SHAKE.dz) * a;
+      if (SHAKE.t <= 0) { SHAKE.amp = 0; SHAKE.dur = 0; }
+    }
   }
 
   /* ------------------------------------------------------ HUD v3 레이아웃 (PR #806 act1_hud_v3.js 일원화)
@@ -2703,6 +3243,11 @@
     h.setCooldown('attack', player.atkCd / Math.max(0.05, c.attack.cd), player.atkCd);
     h.setCooldown('heavy', player.heavyCd / Math.max(0.05, c.heavy.cd), player.heavyCd);
     h.setCooldown('dodge', player.dodgeCd / Math.max(0.05, c.dodge.cd), player.dodgeCd);
+    var sd1 = skillDef(1), sd2 = skillDef(2);
+    if (sd1) h.setCooldown('skill1', S.unlocked.skillBook ? player.skill1Cd / Math.max(0.05, sd1.cd) : 0, S.unlocked.skillBook ? player.skill1Cd : 0);
+    if (sd2) h.setCooldown('skill2', player.skill2Cd / Math.max(0.05, sd2.cd), player.skill2Cd);
+    /* 12시 필살기 불씨 게이지·발광 상태 — 매 프레임 동기화(HUD 측 변경 감지로 DOM 부담 0) */
+    if (h.setUlt) h.setUlt(S.ultGauge, S.unlocked.ult ? (S.ultGauge >= HF.gauge.max ? 'ready' : 'charging') : 'locked');
   }
 
   /* ------------------------------------------------------ 미니맵 — HUD v3 사각 미니맵 페인터 (hud.setMinimapPainter)
@@ -2888,6 +3433,20 @@
   }
   A1.checkLayout = checkLayout;
 
+  /* ------------------------------------------------------ 타격감 5대 공식 상태 (QA 계약) */
+  A1.hitfeelState = function () {
+    return {
+      hitstop: { light: Math.round(HF.hitstop.light * 1000), heavy: Math.round(HF.hitstop.heavy * 1000), crit: Math.round(HF.hitstop.crit * 1000), ult: Math.round(HF.hitstop.ult * 1000), lastMs: HF.lastHitstopMs, active: Math.round(hitstopT * 1000) / 1000 },
+      flashMs: HF.flashMs, critMul: HF.critMul,
+      hits: HF.hits, crits: HF.crits, ults: HF.ults, flashes: HF.flashes, lastHit: HF.lastHit,
+      shake: { count: HF.shakeCount, lastAmp: HF.lastShakeAmp, activeMs: Math.round(SHAKE.t * 1000) / 1000, amp: Math.round(SHAKE.amp * 1000) / 1000 },
+      zoom: { count: HF.zoomCount, lastAmt: HF.lastZoomAmt, activeMs: Math.round(ZOOM.t * 1000) / 1000, fov: Math.round((WORLD.cam ? WORLD.cam.fov : CAM_FOV) * 100) / 100 },
+      sfx: { total: HF.sfx.total, last: HF.sfx.last, counts: Object.assign({}, HF.sfx.counts), muted: !!(window.Act1Audio && window.Act1Audio.isMuted && window.Act1Audio.isMuted()) },
+      gauge: { value: Math.round(S.ultGauge * 10) / 10, max: HF.gauge.max, lastGain: HF.gauge.lastGain, lastSpend: HF.gauge.lastSpend, fills: HF.gauge.fills },
+      fxActive: fx.length, projectiles: projectiles.length
+    };
+  };
+
   /* ------------------------------------------------------ 디버그 상태 (QA 계약) */
   A1.debugState = function () {
     var mobsAlive = mobs.filter(function (m) { return m.state !== 'dead'; }).length;
@@ -2957,6 +3516,16 @@
         offenders: (function () { var list = []; for (var i = 0; i < mobs.length; i++) { var m = mobs[i]; if (m.state === 'dead') continue; var gx = Math.round(m.group.position.x * 100) / 100, gz = Math.round(m.group.position.z * 100) / 100; var hx = Math.round(m.homeX * 100) / 100, hz = Math.round(m.homeZ * 100) / 100; var bad1 = WORLD.isValidMonsterSpawn && !WORLD.isValidMonsterSpawn(m.homeX, m.homeZ, 0.3); var bad2 = WORLD.isInVillageSafeZone && WORLD.isInVillageSafeZone(gx, gz, 0); var bad3 = WORLD.inWheatField && WORLD.inWheatField(m.homeX, m.homeZ, 0); if (bad1 || bad2 || bad3) list.push({ type: m.type, x: gx, z: gz, state: m.state, home: [hx, hz], bad1: !!bad1, bad2: !!bad2, bad3: !!bad3 }); } return list; })()
       },
       letter: { received: CHIEF_STATE.letterDone, popupOpen: !!LETTER_POP.open },
+      /* 2026-12-26 — 1막 3단계 스토리 해금 · 타격감 5대 공식 · 귀환 포탈 */
+      story: {
+        unlocked: { attack: !!S.unlocked.attack, skillBook: !!S.unlocked.skillBook, ult: !!S.unlocked.ult },
+        skillBook: A1.skillBookState(), relic: A1.relicState(), relicPopOpen: !!RELIC_POP.open,
+        ult: { gauge: Math.round(S.ultGauge * 10) / 10, ready: S.ultGauge >= HF.gauge.max, casts: HF.ults, fillMax: HF.gauge.max },
+        skills: skillDef(1) ? [skillDef(1).name, skillDef(2).name] : null, ultName: ULT_DEF.name, ultCast: ULT_DEF.castName,
+        cooldowns: { skill1: Math.round(player.skill1Cd * 100) / 100, skill2: Math.round(player.skill2Cd * 100) / 100 }
+      },
+      hitfeel: A1.hitfeelState(),
+      portal: A1.portalState(),
       npcTalk: A1.npcTalkState(),
       kills: S.kills,
       zone: S.zone,
@@ -3277,10 +3846,14 @@
   function menuSkillRowsHtml() {
     var c = CFG.CLASSES[S.classId];
     var heavyIco = { warrior: 'flame', mage: 'flame', rogue: 'daggers', ranger: 'bow' }[S.classId] || 'flame';
+    var sd1 = skillDef(1), sd2 = skillDef(2);
     var html = '';
-    html += menuRow(c.icon, '기본 공격', (c.attack.type === 'ranged' ? '원거리 · 사거리 ' + c.attack.range + 'm' : '넓은 베기 · 사거리 ' + c.attack.range + 'm') + ' · 위력 ×' + c.attack.mult, TOUCH_UI ? '공격' : 'Space');
+    html += menuRow(c.icon, '기본 공격', (c.attack.type === 'ranged' ? '원거리 · 사거리 ' + c.attack.range + 'm' : '넓은 베기 · 사거리 ' + c.attack.range + 'm') + ' · 위력 ×' + c.attack.mult + (S.unlocked.attack ? '' : ' · 잠김 (유품 무기)'), TOUCH_UI ? '공격' : 'Space');
     html += menuRow(heavyIco, '강공격', '위력 ×' + c.heavy.mult + ' · 쿨 ' + c.heavy.cd + '초', TOUCH_UI ? '강공격' : 'Q');
+    html += menuRow('flame', '주력 스킬 · ' + (sd1 ? sd1.name : ''), S.unlocked.skillBook ? (sd1.desc + ' · 쿨 ' + sd1.cd + '초') : '잠김 — 촌장님의 아버지 기술서', TOUCH_UI ? '9시' : '9시');
+    html += menuRow('dodge', '주력 스킬 · ' + (sd2 ? sd2.name : ''), sd2 ? (sd2.desc + ' · 쿨 ' + sd2.cd + '초') : '', TOUCH_UI ? '10시' : '10시');
     html += menuRow('dodge', '회피', '거리 ' + c.dodge.dist + 'm · 무적 ' + c.dodge.iframes + '초', TOUCH_UI ? '회피' : 'Shift');
+    html += menuRow('lantern', '필살기 · 등불 각성기', S.unlocked.ult ? ('등불 불씨 ' + Math.round(S.ultGauge) + '% · 100%에 「' + ULT_DEF.castName + '」') : '잠김 — 광장 성소의 《여신의 등불》', TOUCH_UI ? '12시' : '12시');
     html += menuRow('potion-hp', 'HP 물약 ×' + (S.potions.hp || 0), 'HP +40', '1');
     html += menuRow('potion-mp', 'MP 물약 ×' + (S.potions.mp || 0), 'MP +30', '2');
     return html;
@@ -3523,6 +4096,7 @@
   var SLOT_NAME = {};
   var SLOT_ICO = {};
   SLOT_DEFS.forEach(function (d) { SLOT_NAME[d.id] = d.name; SLOT_ICO[d.id] = d.ico; });
+  SLOT_NAME.relic = '성물'; SLOT_ICO.relic = 'lantern';      /* 전용 성물 칸 — 《여신의 등불》 신화 프레임 */
   var SLOT_GROUPS = [
     { key: 'all', name: '전체', ids: null },
     { key: 'weapon', name: '무기', ids: ['weapon', 'offhand'] },
@@ -3530,6 +4104,10 @@
     { key: 'acc', name: '장신구', ids: ['belt', 'amulet', 'ring1', 'ring2'] },
     { key: 'etc', name: '재료', ids: ['mat', 'pot'] }
   ];
+  function slotGroupsNow() {
+    if (!S.relic) return SLOT_GROUPS;
+    var g = SLOT_GROUPS.slice(); g.push({ key: 'relic', name: '성물', ids: ['relic'] }); return g;
+  }
   var STAT_ROWS = [
     { k: 'atk', label: '공격력', fmt: 'num' },
     { k: 'def', label: '방어력', fmt: 'num' },
@@ -3589,6 +4167,7 @@
   function itemKey(it) {
     if (!it) return null;
     if (it.kind === 'heirloom') return 'heirloom';
+    if (it.kind === 'relic') return 'relic:' + it.id;
     if (it.kind === 'gear') return 'gear:' + it.id;
     if (it.kind === 'mat') return 'mat:' + it.id;
     if (it.kind === 'pot') return 'pot:' + it.id;
@@ -3597,6 +4176,7 @@
   function itemSlotGroup(it) {
     if (!it) return 'etc';
     if (it.kind === 'heirloom') return 'weapon';
+    if (it.kind === 'relic') return 'relic';
     if (it.kind === 'mat' || it.kind === 'pot') return 'etc';
     for (var i = 0; i < SLOT_GROUPS.length; i++) {
       var g = SLOT_GROUPS[i];
@@ -3632,6 +4212,8 @@
         primary: g.primary || null, tagline: g.tagline || '', opt: g.opt || null
       });
     }
+    /* 《여신의 등불》 — 전용 성물 칸(신화 프레임). 가방 미리보기(PREVIEW)에서는 제외 */
+    if (S.relic && !PREVIEW.active) { var relicIt = relicBagItem(); if (relicIt) items.push(relicIt); }
     if (S.mats.rustIron > 0) items.push({ kind: 'mat', id: 'rustIron', ico: 'iron', name: '녹슨 철조각', qty: S.mats.rustIron, rarity: 'uncommon', desc: '오래된 쇠에서 떨어져 나온 녹슨 철조각. 아버지의 유품을 벼릴 재료다.', sig: '단조 재료', opt: null });
     if (S.mats.roughLeather > 0) items.push({ kind: 'mat', id: 'roughLeather', ico: 'leather', name: '거친 가죽', qty: S.mats.roughLeather, rarity: 'uncommon', desc: '두께가 고른 거친 가죽. 칼자루를 감거나 유품을 손질할 때 쓴다.', sig: '단조 재료', opt: null });
     if (S.potions.hp > 0) items.push({ kind: 'pot', id: 'hp', ico: 'potion-hp', name: 'HP 물약', qty: S.potions.hp, rarity: 'rare', desc: '마을 약초로 우려낸 붉은 물약. 마시면 상처가 아물어 HP가 40 회복된다.', sig: 'HP +40', opt: null });
@@ -3761,10 +4343,10 @@
     });
     rbox.innerHTML = rh;
     var scount = { all: items.length };
-    SLOT_GROUPS.forEach(function (g) { if (g.key !== 'all') scount[g.key] = 0; });
+    slotGroupsNow().forEach(function (g) { if (g.key !== 'all') scount[g.key] = 0; });
     items.forEach(function (it) { var g = itemSlotGroup(it); scount[g] = (scount[g] || 0) + 1; });
     var sh = '<em>부위</em>';
-    SLOT_GROUPS.forEach(function (g) {
+    slotGroupsNow().forEach(function (g) {
       var dis = (g.key !== 'all' && scount[g.key] === 0) ? ' disabled' : '';
       sh += '<button type="button" class="fchip' + (bagFilter.slot === g.key ? ' on' : '') + '" data-slotgroup="' + g.key + '"' + dis + '>' + g.name + ' <i>' + (scount[g.key] || 0) + '</i></button>';
     });
@@ -3852,7 +4434,7 @@
     }
     var rk = rarityKey(it.rarity), R = RARITY[rk];
     if (frame) frame.className = 'gbag-tipframe t-' + rk;
-    var slotName = it.slot ? (SLOT_NAME[it.slot] || '장비') : (it.kind === 'pot' ? '소모품' : '재료');
+    var slotName = it.slot ? (SLOT_NAME[it.slot] || '장비') : (it.kind === 'pot' ? '소모품' : (it.kind === 'relic' ? '성물' : '재료'));
     var stateKo = it.eq ? '장착 중' : (it.kind === 'gear' || it.kind === 'heirloom' ? '보관 중' : '');
 
     /* ─ 스탯 비교 (장비·유물) ─ */
@@ -3919,6 +4501,7 @@
     var metaRight = '';
     if (it.kind === 'gear') metaRight = (canSalvage(it) ? '분해 <b>' + salvageValue(it) + ' G</b>' : (it.eq ? '장착 중 · 분해 불가' : (rarityKey(it.rarity) === 'legendary' || rarityKey(it.rarity) === 'mythic' ? '분해 불가' : '보관 중')));
     else if (it.kind === 'heirloom') metaRight = '분해 불가';
+    else if (it.kind === 'relic') metaRight = '성물 · 분해 불가';
     else if (it.kind === 'pot' || it.kind === 'mat') metaRight = '보유 <b>' + it.qty + '개</b>';
     html += '<div class="gbag-tipmeta"><span>' + (rk === 'legendary' ? '전설/유물' : R.name) + ' · ' + bagEsc(slotName) + '</span><span class="r">' + metaRight + '</span></div>';
     html += '</div>';   /* /gbag-tipscroll */
@@ -3942,6 +4525,8 @@
         var sv = canSalvage(it);
         html += '<button type="button" class="gbtn ghost stk" id="dSalvageBtn"' + (sv ? '' : ' disabled') + ' title="분해">분해<small>' + (sv ? '+' + salvageValue(it) + ' G' : '분해 불가') + '</small></button>';
       }
+    } else if (it.kind === 'relic') {
+      html += '<button type="button" class="gbtn primary" disabled>성물 · 등불 각성기</button>';
     } else if (it.kind === 'pot') {
       html += '<button type="button" class="gbtn primary" id="dPotBtn">마시기 (키 ' + (it.id === 'hp' ? '1' : '2') + ')</button>';
     } else {
@@ -4152,6 +4737,153 @@
   };
   A1.audioZoneNow = audioZoneNow;
 
+  /* ══════════════════════════════════════════════════════════════════════════
+   * PR #821 디아블로 스타일 귀환 포탈 (portal_diablo_darkengine.js) 본편 실연결
+   *  · 탐험 퀵슬롯(하단 4·5번칸) 또는 P 키 → 주인공 앞 1.45m에 푸른 차원 균열 소환(portal.open())
+   *  · 안으로 걸어 들어가면(isPlayerInside) 또는 상호작용 버튼 → 마을 광장 귀환 / 직전 사냥터 왕복
+   *    · 사냥터(마을 안전지대 밖)에서 소환 → 「고향 마을 귀환 포탈」 → 들어가면 광장 모닥불 앞 귀환
+   *    · 마을 안전지대 안에서 소환 → 「직전 사냥터로 돌아가는 포탈」 → 들어가면 직전 사냥터 좌표로 복귀
+   *  · 도착지에 쌍둥이 포탈이 함께 열리고 새 포탈을 소환하면 이전 포탈은 자동 소멸(dispose)
+   *  · r169 다크엔진 마을 씬(town.getScene())에 추가하고 매 프레임 카메라 포우즈를 넘겨 update(dt, cam)
+   * ══════════════════════════════════════════════════════════════════════════ */
+  var PORTAL = {
+    mod: null, loading: false, error: null,
+    obj: null, mode: null,          // 'toTown' | 'toField'
+    at: null,                       // {x, z} 현재 포탈 자리
+    anchor: null,                   // 직전 사냥터 좌표 {x, z, yaw}
+    casts: 0, enters: 0, trips: 0, lastTrip: null, graceT: 0
+  };
+  var VILLAGE_PLAZA_RETURN = { x: 0.0, z: 4.2, yaw: Math.PI };
+  var FIELD_DEFAULT = { x: 19.5, z: 2.6, yaw: Math.PI / 2 };
+  function portalTown() { return (WORLD.village && WORLD.village.town) || null; }
+  function portalInVillage(x, z) { return !!(WORLD.isInVillageSafeZone && WORLD.isInVillageSafeZone(x, z, 0)); }
+  function portalLabelFor(mode) { return mode === 'toTown' ? '고향 마을 귀환 포탈' : '직전 사냥터로 돌아가는 포탈'; }
+  function loadPortalMod(cb) {
+    if (PORTAL.mod) { cb(PORTAL.mod); return; }
+    if (PORTAL.loading) { setTimeout(function () { loadPortalMod(cb); }, 80); return; }
+    PORTAL.loading = true;
+    import('./portal_diablo_darkengine.js').then(function (M) { PORTAL.loading = false; PORTAL.mod = M; PORTAL.error = null; cb(M); })
+      .catch(function (e) { PORTAL.loading = false; PORTAL.error = String((e && e.message) || e); cb(null); });
+  }
+  function disposePortal() {
+    if (PORTAL.obj) { try { PORTAL.obj.dispose(); } catch (e) {} PORTAL.obj = null; }
+    PORTAL.mode = null; PORTAL.at = null; PORTAL.graceT = 0;
+    var t = el('a1PortalTag'); if (t) t.style.display = 'none';
+  }
+  function setPortalTag(text) {
+    var t = el('a1PortalTag'); if (t) { t.textContent = text || ''; t.style.display = text ? 'block' : 'none'; }
+  }
+  function portalSummon() {
+    if (S.dead) return false;
+    if (A1.mode !== 'outdoor') { toast(icoSvg('lantern') + ' 차원 포탈은 야외에서만 열린다'); return false; }
+    var town0 = portalTown();
+    if (!town0 || !town0.getScene) { toast(icoSvg('lantern') + ' 마을이 아직 깨어나지 않았다 — 잠시 후 다시'); return false; }
+    loadPortalMod(function (M) {
+      if (!M || !M.createDiabloPortal) { toast('포탈을 열지 못했다 — 잠시 후 다시'); return; }
+      var town2 = portalTown(); if (!town2 || !town2.getScene) return;
+      if (PORTAL.obj) disposePortal();        /* 새 포탈 생성 시 이전 포탈 자동 소멸 */
+      var yaw = player.yaw;
+      var px = clamp(player.x + Math.sin(yaw) * 1.45, W.bounds.minX + 1, W.bounds.maxX - 1);
+      var pz = clamp(player.z + Math.cos(yaw) * 1.45, W.bounds.minZ + 1, W.bounds.maxZ - 1);
+      var gy = WORLD.groundY(px, pz);
+      var mode = portalInVillage(player.x, player.z) ? 'toField' : 'toTown';
+      if (mode === 'toTown') PORTAL.anchor = { x: player.x, z: player.z, yaw: player.yaw };
+      try {
+        var obj = M.createDiabloPortal({
+          position: { x: px, y: gy, z: pz }, rotationY: yaw + Math.PI, label: portalLabelFor(mode),
+          autoLoop: false, audio: true, labelDom: true, intensity: 1.0, seed: (0x0d1ab10 + PORTAL.casts) >>> 0
+        });
+        town2.getScene().add(obj.group);
+        PORTAL.obj = obj; PORTAL.mode = mode; PORTAL.at = { x: px, z: pz }; PORTAL.graceT = 0.45;
+        obj.open();
+        setPortalTag(portalLabelFor(mode));
+      } catch (e) { PORTAL.error = String((e && e.message) || e); toast('포탈을 열지 못했다'); return; }
+      PORTAL.casts++;
+      sfx('portal');
+      if (WORLD.village) WORLD.village.forceRender = true;
+      toast(icoSvg('lantern') + (mode === 'toTown' ? ' 차원 균열이 열렸다 — 안으로 걸어 들어가면 마을 광장으로 귀환한다' : ' 차원 균열이 열렸다 — 안으로 걸어 들어가면 직전 사냥터로 돌아간다'));
+      A1.updateHud();
+    });
+    return true;
+  }
+  function enterPortal() {
+    if (!PORTAL.obj || !PORTAL.mode) return false;
+    if (PORTAL.graceT > 0) return false;
+    var mode = PORTAL.mode;
+    var dest, label, zoneId, zoneName, zoneSub;
+    if (mode === 'toTown') {
+      dest = VILLAGE_PLAZA_RETURN; zoneId = 'village'; zoneName = '작은 고향 마을'; zoneSub = '광장 모닥불 곱 — 차원 포탈로 귀환했다';
+      label = portalLabelFor('toField');
+    } else {
+      dest = PORTAL.anchor || FIELD_DEFAULT; zoneId = 'east'; zoneName = '동쪽 초원 사냥터'; zoneSub = '차원 포탈 앞 — 직전 사냥터로 돌아왔다';
+      label = portalLabelFor('toTown');
+    }
+    try { PORTAL.obj.playEnterSound(); } catch (e) {}
+    sfx('portal');
+    var fade = el('a1PortalFade'); if (fade) fade.classList.add('is-on');
+    player.x = dest.x; player.z = dest.z; if (dest.yaw != null) player.yaw = dest.yaw;
+    player.group.position.set(player.x, WORLD.groundY(player.x, player.z), player.z);
+    player.group.rotation.y = player.yaw;
+    /* 도착지 앞에 쌍둥이 포탈 — 모드 반전 + 재진입 유예 */
+    var yaw = player.yaw;
+    var nx = clamp(player.x + Math.sin(yaw) * 1.7, W.bounds.minX + 1, W.bounds.maxX - 1);
+    var nz = clamp(player.z + Math.cos(yaw) * 1.7, W.bounds.minZ + 1, W.bounds.maxZ - 1);
+    try {
+      PORTAL.obj.group.position.set(nx, WORLD.groundY(nx, nz), nz);
+      PORTAL.obj.group.rotation.y = yaw + Math.PI;
+      PORTAL.obj.setOpenness(1);
+      PORTAL.obj.setLabel(label);
+    } catch (e) {}
+    PORTAL.mode = mode === 'toTown' ? 'toField' : 'toTown';
+    PORTAL.at = { x: nx, z: nz };
+    PORTAL.graceT = 1.1;
+    setPortalTag(label);
+    PORTAL.enters++; PORTAL.trips++;
+    PORTAL.lastTrip = { from: mode === 'toTown' ? 'field' : 'village', to: mode === 'toTown' ? 'village' : 'field', at: nowMs() };
+    if (WORLD.village) WORLD.village.forceRender = true;
+    setZone(zoneId, zoneName, zoneSub);
+    toast(icoSvg('lantern') + (mode === 'toTown' ? ' 고향 마을 광장으로 귀환했다' : ' 직전 사냥터로 돌아왔다'));
+    A1.updateHud();
+    setTimeout(function () { var f = el('a1PortalFade'); if (f) f.classList.remove('is-on'); }, 260);
+    return true;
+  }
+  function updatePortal(dt) {
+    if (!PORTAL.obj) return;
+    if (PORTAL.graceT > 0) PORTAL.graceT = Math.max(0, PORTAL.graceT - dt);
+    var town = portalTown();
+    if (!town || !town.getCamera) return;
+    try { PORTAL.obj.update(dt, town.getCamera()); } catch (e) { PORTAL.error = String((e && e.message) || e); }
+    /* 한글 명패를 포탈 머리 위(2.75m)에 투영 — act1 탑다운 카메라에서도 이름이 또렷하게 */
+    var tag = el('a1PortalTag');
+    if (tag && PORTAL.at) {
+      if (A1.mode === 'outdoor' && PORTAL.obj.openness > 0.3) {
+        var sp = toScreen(PORTAL.at.x, PORTAL.obj.group.position.y + 2.75, PORTAL.at.z);
+        if (!sp.behind) { tag.style.left = sp.x.toFixed(1) + 'px'; tag.style.top = (sp.y - 6).toFixed(1) + 'px'; tag.style.display = 'block'; }
+        else tag.style.display = 'none';
+      } else tag.style.display = 'none';
+    }
+    if (A1.mode !== 'outdoor') return;
+    if (PORTAL.graceT <= 0 && PORTAL.obj.openness >= 0.6 && PORTAL.obj.isPlayerInside({ x: player.x, z: player.z })) enterPortal();
+  }
+  A1.portalSummon = portalSummon;
+  A1.portalEnter = enterPortal;
+  A1.onSlot = function (si) { if (si === 4 || si === 5) return portalSummon(); return false; };
+  A1.portalState = function () {
+    var o = PORTAL.obj;
+    var info = null;
+    try { info = o && o.getInfo ? o.getInfo() : null; } catch (e) {}
+    return {
+      loaded: !!PORTAL.mod, loading: !!PORTAL.loading, error: PORTAL.error,
+      open: !!(o && o.state === 'open'), phase: o ? o.state : 'closed', openness: o ? Math.round(o.openness * 1000) / 1000 : 0,
+      mode: PORTAL.mode, at: PORTAL.at, anchor: PORTAL.anchor, label: o && o.getLabel ? o.getLabel() : null,
+      inside: !!(o && PORTAL.at && o.isPlayerInside && o.isPlayerInside({ x: player.x, z: player.z })),
+      graceT: Math.round(PORTAL.graceT * 100) / 100,
+      casts: PORTAL.casts, enters: PORTAL.enters, trips: PORTAL.trips, lastTrip: PORTAL.lastTrip,
+      info: info ? { phase: info.phase, openness: info.openness, sparks: info.sparks, triangles: info.triangles, lightIntensity: info.lightIntensity, position: info.position } : null,
+      scene: !!(o && o.group && o.group.parent)
+    };
+  };
+
   /* ------------------------------------------------------ 메인 루프 */
   function loop(ts) {
     requestAnimationFrame(loop);
@@ -4168,6 +4900,7 @@
     var interiorScene = (A1.mode === 'indoor' || A1.mode === 'chief') ? WORLD.INDOOR.scene : WORLD.scene;
     if (A1.bagOpen) { WORLD.renderer.render(interiorScene, WORLD.camera); return; }
     if (A1.letterOpen) { WORLD.renderer.render(interiorScene, WORLD.camera); return; }
+    if (SKILLBOOK_POP.open || RELIC_POP.open) { WORLD.renderer.render(interiorScene, WORLD.camera); return; }
     if (FLASH.active) { WORLD.renderer.render(interiorScene, WORLD.camera); return; }
     /* 2026-12-26 — 마을 NPC 대화창이 열려 있으면 가방과 같은 방식으로 세계를 잠시 멈춘다 */
     if (NPC_TALK.open) { WORLD.renderer.render(interiorScene, WORLD.camera); return; }
@@ -4200,6 +4933,7 @@
       }
     }
     updateFx(dt);
+    updatePortal(dt);        /* PR #821 디아블로 귀환 포탈 — 매 프레임 셰이더/진입 판정 */
     WORLD.tick(rafT, dt);
     updateFanCooldown();   // v3 쿨타임 원형 게이지(--cd) · 잔여 초
     syncAudioZone();       // 2026-12-26: 장소별 BGM 자동 크로스페이드(오두막·마을·사냥터 + 낮/밤)
@@ -4273,6 +5007,11 @@
       /* 촌장님 「아버지의 편지」 팝업 버튼(수령) — 열기 전에 바인딩 */
       if (el('letterOk')) el('letterOk').addEventListener('click', function () { closeLetterPopup(true); });
       if (el('a1LetterPop')) el('a1LetterPop').addEventListener('click', function (e) { if (e.target === el('a1LetterPop')) closeLetterPopup(true); });
+      /* 2026-12-26 — 「아버지의 기본 기술서」(9시 주력 스킬 해금) · 《여신의 등불》(12시 필살기 점화) 팝업 버튼 */
+      if (el('skillBookOk')) el('skillBookOk').addEventListener('click', function () { closeSkillBookPopup(true); });
+      if (el('a1SkillBookPop')) el('a1SkillBookPop').addEventListener('click', function (e) { if (e.target === el('a1SkillBookPop')) closeSkillBookPopup(true); });
+      if (el('relicOk')) el('relicOk').addEventListener('click', function () { closeRelicPopup(); });
+      if (el('a1RelicPop')) el('a1RelicPop').addEventListener('click', function (e) { if (e.target === el('a1RelicPop')) closeRelicPopup(); });
       /* 직업별 강공격 스킬 아이콘 */
       var heavyIco = { warrior: 'flame', mage: 'flame', rogue: 'daggers', ranger: 'bow' }[cls] || 'flame';
       var hv = el('tHeavy');
@@ -4294,6 +5033,13 @@
       /* HUD v3(PR #806) — 초상화·미니맵 페인터·레이아웃·상태를 mountHudV3 인스턴스(A1Hud)로 일원화 */
       var h0 = hudApi();
       if (h0) { h0.setMinimapPainter(paintMinimap); h0.setPortrait('./assets/portraits/act1-hero-' + S.classId + '-' + (S.gender === 'f' ? 'f' : 'm') + '.jpg'); }
+      /* 탐험 퀵슬롯(4번칸) = 주인공 개인 귀환 포탈(PR #821) — 푸른 차원 균열 문양 */
+      if (h0 && h0.setSlots) {
+        var portalIco = '<svg viewBox="0 0 40 40" aria-hidden="true"><ellipse cx="20" cy="20" rx="11" ry="14" fill="none" stroke="#8fd0ff" stroke-width="2.2"/><ellipse cx="20" cy="20" rx="6.5" ry="9" fill="none" stroke="#c9ecff" stroke-width="1.6" opacity=".85"/><circle cx="20" cy="20" r="2.6" fill="#e6f7ff"/></svg>';
+        var sl = []; for (var si = 0; si < 8; si++) sl.push(null);
+        sl[4] = { icon: portalIco, count: '' };
+        h0.setSlots(sl);
+      }
 
       layoutHud();
       A1.updateHud();
