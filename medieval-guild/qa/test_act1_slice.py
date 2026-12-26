@@ -298,8 +298,15 @@ def run_desktop(p, base):
         except Exception as e:
             print('cabin wait timeout: %s' % e, flush=True)
         cab = pg.evaluate("() => window.A1.debugState().cabin")
-        record('A4.cabin-darkengine', cab['ready'] is True and cab['moduleId'] == 'act1_cabin_interior_darkengine' and cab['colliders'] == 12 and cab['active'] is True and cab['layerVisible'] is True and not cab['error'] and (cab['stats'] or {}).get('triangles', 0) > 20000 and abs(cab['anchors']['chest']['x'] - (-0.15)) < 1e-6,
-               '다크엔진 실내 ready=%s module=%s v%s triangles=%s colliders=%s bounds=%s layer=%s' % (cab['ready'], cab['moduleId'], cab['version'], (cab['stats'] or {}).get('triangles'), cab['colliders'], cab['bounds'], cab['layerVisible']))
+        record('A4.cabin-darkengine', cab['ready'] is True and cab['moduleId'] == 'act1_cabin_interior_darkengine' and cab['colliders'] == 13 and cab['active'] is True and cab['layerVisible'] is True and not cab['error'] and (cab['stats'] or {}).get('triangles', 0) > 20000 and abs(cab['anchors']['chest']['x'] - (-0.15)) < 1e-6,
+               '다크엔진 실내 ready=%s module=%s v%s triangles=%s colliders=%s(침대 2원 확장) bounds=%s layer=%s' % (cab['ready'], cab['moduleId'], cab['version'], (cab['stats'] or {}).get('triangles'), cab['colliders'], cab['bounds'], cab['layerVisible']))
+        # 2026-12-26 IMG_3634 "침대가 작아" — 침대 확장 기준표(length 2.52 · width 1.36 · lie/wake) + 마을 NPC 말 걸기 계약
+        bed0 = ((cab.get('anchors') or {}).get('bed') or {})
+        nt0 = pg.evaluate("() => { const A = window.A1, t = typeof A.npcTalkState === 'function' ? A.npcTalkState() : null; return { has: !!t, npcs: t ? t.npcs.map(n => n.name) : [], reach: t ? t.reach : null, dlg: !!document.getElementById('a1NpcTalk'), open: t ? t.open : null }; }")
+        record('A4.bed-expanded', abs(bed0.get('length', 0) - 2.52) < 0.005 and abs(bed0.get('width', 0) - 1.36) < 0.005 and abs((bed0.get('lie') or {}).get('z', 0) + 0.52) < 0.005 and abs((bed0.get('wake') or {}).get('x', 0) - 1.20) < 0.005 and abs((bed0.get('wake') or {}).get('z', 1) - 0.00) < 0.005,
+               '침대 확장(IMG_3634) length=%s width=%s lie=%s wake=%s' % (bed0.get('length'), bed0.get('width'), bed0.get('lie'), bed0.get('wake')))
+        record('A4.npc-talk-ready', nt0['has'] and nt0['npcs'] == ['대장장이 브란', '잡화상 마를렌', '여관 주인 헬레나'] and nt0['reach'] == 3.8 and nt0['dlg'] and nt0['open'] is False,
+               '마을 NPC 3종 말 걸기 준비 — %s · 반경 %sm · 대화창 DOM=%s' % (nt0['npcs'], nt0['reach'], nt0['dlg']))
         gd0 = pg.evaluate("() => { window.A1.refreshGuide(); return window.A1.debugState().guide; }")
         record('A4.trail-indoor', gd0['trailVisible'] and gd0['mode'] == 'indoor' and gd0['key'] == 'm0' and gd0['trailLen'] > 0.5 and gd0['markers'] >= 1,
                '금줄(실내) → 참나무 상자 · 길이 %.1fm · 마커 %d · key=%s' % (gd0['trailLen'], gd0['markers'], gd0['key']))
@@ -364,8 +371,8 @@ def run_desktop(p, base):
         # ── B) ① 침대 기상(자동/스킵) → ② 상자 클로즈업 → ③ 회상 시네마 → ④ 상자 앞 복귀 → 상자 열기 → 유품 설명창 ──
         finish_wake(pg, 'qa')
         wk = pg.evaluate("() => ({ op: window.A1.opening(), pos: window.A1.debugState().playerPos, dummyVis: window.A1.debugState().hero.dummyVisible, heroReady: window.A1.debugState().hero.ready })")
-        record('B.wake-done-anchor', wk['op']['wake']['done'] and wk['op']['phase'] == 'free' and abs(wk['pos']['x'] - 1.32) < 0.1 and abs(wk['pos']['z'] + 0.78) < 0.1 and wk['dummyVis'] is False and wk['heroReady'] is True,
-               '침대 기상 종료 → 침대 옆 자세 pos=%s · 회색 더미 숨김=%s · Mixamo 주인공=%s' % (wk['pos'], not wk['dummyVis'], wk['heroReady']))
+        record('B.wake-done-anchor', wk['op']['wake']['done'] and wk['op']['phase'] == 'free' and abs(wk['pos']['x'] - 1.20) < 0.1 and abs(wk['pos']['z'] - 0.00) < 0.1 and wk['dummyVis'] is False and wk['heroReady'] is True and wk['op']['wake'].get('hudHidden') is False,
+               '침대 기상 종료 → 침대 옆 자세 pos=%s · 회색 더미 숨김=%s · Mixamo 주인공=%s · HUD 숨김 해제=%s' % (wk['pos'], not wk['dummyVis'], wk['heroReady'], not wk['op']['wake'].get('hudHidden')))
         pg.evaluate("() => { const p = window.A1.player; p.x = -0.15; p.z = -0.3; }")  # 상자 앞으로 이동
         pg.wait_for_timeout(300)
         tgt = pg.evaluate("() => window.A1.debugState().interactTarget")

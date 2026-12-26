@@ -41,11 +41,27 @@ export const ROOM = Object.freeze({
   door: Object.freeze({ z0: 0.92, z1: 1.98, h: 2.12 })
 });
 
+/* ══════════════════════════════════════════════════════════════════════════
+   참나무 침대 기준표(동결) — 2026-12-26 박지훈 님 실기기 IMG_3634 "침대가 작아"
+   · 길이 1.92→2.52m(+0.60) · 폭 1.16→1.36m(+0.20) — 머리판 zH=-2.56(북벽) 고정, 발치판을 −0.64→−0.04 로 늘림
+   · lie — 누운 자세 기준점(발바닥 y=0 원점 · rotX −1.52): 머리는 베개(z −2.07) 위, 발은 발치판 안쪽 여유 ~0.48m
+   · wake — 기상 후 침대 옆에 서는 자리(확장한 침대 충돌체 밖으로 물러남 · yaw 는 config 값 유지)
+   · wakeCam — 기상 클로즈업 카메라(확장 침대가 프레임 안에 들어오도록 보정)
+   ══════════════════════════════════════════════════════════════════════ */
+export const BED = Object.freeze({
+  bx: 2.325, x0: 1.645, x1: 3.005, zH: -2.56, zF: -0.04,
+  length: 2.52, width: 1.36,
+  lie: Object.freeze({ x: 2.325, y: 0.66, z: -0.52, rotX: -1.52 }),
+  wake: Object.freeze({ x: 1.20, z: 0.00 }),
+  wakeCam: Object.freeze({ pos: Object.freeze([0.40, 2.40, -0.40]), aim: Object.freeze([2.10, 0.60, -1.10]) })
+});
+
 export const ANCHORS = Object.freeze({
   spawn: Object.freeze({ x: -0.25, y: 0, z: 1.55, yaw: Math.PI }),
   chest: Object.freeze({ x: -0.15, y: 0, z: -1.35 }),
   door: Object.freeze({ x: 3.25, y: 0, z: 1.45, outsideX: 3.55 }),
-  hearth: Object.freeze({ x: -1.95, y: 0.14, z: -2.15 })
+  hearth: Object.freeze({ x: -1.95, y: 0.14, z: -2.15 }),
+  bed: BED
 });
 
 export const CAMERA_PRESETS = Object.freeze({
@@ -1649,12 +1665,15 @@ function addStrut(b, key, x1, y1, z1, x2, y2, z2, r, radial = 7) {
    ═══════════════════════════════════════════════════════════════════════════ */
 function buildBed(ctx) {
   const { M, rng, mainB: B } = ctx;
-  const bx = 2.36, x0 = 1.78, x1 = 2.94, zH = -2.56, zF = -0.64;
+  /* 2026-12-26 IMG_3634 "침대가 작아" — BED 기준표(길이 1.92→2.52 · 폭 1.16→1.36)가 단일 기준 */
+  const { bx, x0, x1, zH, zF } = BED;
+  const bedCz = (zH + zF) / 2;
+  const headRail = 1.46, footRail = 1.42;
 
   /* ── 머리판 아치 패널 ── */
   {
     const s = new THREE_NS.Shape();
-    const w = 0.52;
+    const w = 0.60;
     s.moveTo(-w, 0); s.lineTo(w, 0); s.lineTo(w, 0.52);
     s.quadraticCurveTo(w * 0.86, 0.68, 0, 0.72);
     s.quadraticCurveTo(-w * 0.86, 0.68, -w, 0.52);
@@ -1664,7 +1683,7 @@ function buildBed(ctx) {
     B.add('oak', g, m4(bx, 0.42, zH + 0.0));
     // 아치 안쪽 판금 장식 테
     const s2 = new THREE_NS.Shape();
-    const w2 = 0.4;
+    const w2 = 0.47;
     s2.moveTo(-w2, 0); s2.lineTo(w2, 0); s2.lineTo(w2, 0.4);
     s2.quadraticCurveTo(w2 * 0.8, 0.52, 0, 0.55);
     s2.quadraticCurveTo(-w2 * 0.8, 0.52, -w2, 0.4);
@@ -1678,9 +1697,9 @@ function buildBed(ctx) {
       B.add('oakDark', sphereGeo(0.078, 10, 7), m4(px, 1.17, zH + 0.05));
       B.add('brass', torusGeo(0.06, 0.012, 6, 14), m4(px, 1.1, zH + 0.05, Math.PI / 2, 0, 0));
     }
-    B.add('oak', logGeo(0.052, 1.26, 10), m4(bx, 1.1, zH + 0.05, 0, 0, Math.PI / 2));
-    B.add('logEnd', discGeo(0.052, 10), m4(bx + 0.632, 1.1, zH + 0.05, 0, Math.PI / 2, 0));
-    B.add('logEnd', discGeo(0.052, 10), m4(bx - 0.632, 1.1, zH + 0.05, 0, -Math.PI / 2, 0));
+    B.add('oak', logGeo(0.052, headRail, 10), m4(bx, 1.1, zH + 0.05, 0, 0, Math.PI / 2));
+    B.add('logEnd', discGeo(0.052, 10), m4(bx + headRail / 2 + 0.002, 1.1, zH + 0.05, 0, Math.PI / 2, 0));
+    B.add('logEnd', discGeo(0.052, 10), m4(bx - headRail / 2 - 0.002, 1.1, zH + 0.05, 0, -Math.PI / 2, 0));
   }
   /* ── 발치판 (둥근 기둥 + 돋음 패널) ── */
   {
@@ -1688,32 +1707,34 @@ function buildBed(ctx) {
       B.add('oakDark', cylMGeo(0.056, 0.06, 0.66, 12), m4(px, 0.33, zF - 0.04));
       B.add('oakDark', sphereGeo(0.07, 10, 7), m4(px, 0.69, zF - 0.04));
     }
-    B.add('oak', bevelBoxGeo(1.04, 0.30, 0.065, 0.022, 2), m4(bx, 0.39, zF - 0.02));
-    B.add('oakPale', bevelBoxGeo(0.76, 0.18, 0.03, 0.016, 2), m4(bx, 0.39, zF + 0.02));
-    B.add('oak', logGeo(0.046, 1.22, 10), m4(bx, 0.63, zF - 0.03, 0, 0, Math.PI / 2));
-    B.add('logEnd', discGeo(0.046, 10), m4(bx + 0.612, 0.63, zF - 0.03, 0, Math.PI / 2, 0));
-    B.add('logEnd', discGeo(0.046, 10), m4(bx - 0.612, 0.63, zF - 0.03, 0, -Math.PI / 2, 0));
+    B.add('oak', bevelBoxGeo(1.24, 0.30, 0.065, 0.022, 2), m4(bx, 0.39, zF - 0.02));
+    B.add('oakPale', bevelBoxGeo(0.90, 0.18, 0.03, 0.016, 2), m4(bx, 0.39, zF + 0.02));
+    B.add('oak', logGeo(0.046, footRail, 10), m4(bx, 0.63, zF - 0.03, 0, 0, Math.PI / 2));
+    B.add('logEnd', discGeo(0.046, 10), m4(bx + footRail / 2 + 0.002, 0.63, zF - 0.03, 0, Math.PI / 2, 0));
+    B.add('logEnd', discGeo(0.046, 10), m4(bx - footRail / 2 - 0.002, 0.63, zF - 0.03, 0, -Math.PI / 2, 0));
   }
   /* ── 옆 바퀴 · 매트리스 · 누비 이불 · 베개 ── */
-  B.add('oakDark', bevelBoxGeo(0.06, 0.15, 1.88, 0.02, 2), m4(x0 + 0.03, 0.3, -1.6));
-  B.add('oakDark', bevelBoxGeo(0.06, 0.15, 1.88, 0.02, 2), m4(x1 - 0.03, 0.3, -1.6));
-  // 매트리스 (린넨)
-  B.add('linen', bevelBoxGeo(1.08, 0.19, 1.86, 0.055, 3), m4(bx, 0.4, -1.59));
-  // 누비 이불 본체 + 옆·발치 드레이프
-  B.add('quilt', bevelBoxGeo(1.13, 0.09, 1.48, 0.04, 2), m4(bx, 0.545, -1.5));
-  B.add('quilt', bevelBoxGeo(0.055, 0.3, 1.4, 0.026, 2), m4(x0 - 0.025, 0.42, -1.52));
-  B.add('quilt', bevelBoxGeo(0.055, 0.3, 1.4, 0.026, 2), m4(x1 + 0.025, 0.42, -1.52));
-  B.add('quilt', bevelBoxGeo(1.13, 0.26, 0.05, 0.026, 2), m4(bx, 0.43, zF + 0.055));
-  // 접어 올린 윗시트(린넨) 2겹
-  B.add('linen', bevelBoxGeo(1.125, 0.055, 0.25, 0.022, 2), m4(bx, 0.6, -2.2));
-  B.add('linen', bevelBoxGeo(1.1, 0.045, 0.2, 0.02, 2), m4(bx, 0.635, -2.13));
-  // 베개 2개 (린넨) + 붉은 쿠션
-  B.add('linen', sphereGeo(1, 14, 9), m4(bx - 0.27, 0.63, -2.35, 0, 0.05, 0.03, 0.33, 0.105, 0.21));
-  B.add('linen', sphereGeo(1, 14, 9), m4(bx + 0.27, 0.63, -2.36, 0, -0.06, 0.03, 0.33, 0.105, 0.21));
-  B.add('clothRed', sphereGeo(1, 12, 8), m4(bx + 0.02, 0.67, -2.14, 0, 0.12, 0.05, 0.24, 0.085, 0.16));
-  // 발치에 접은 담요 (짙은 황토 · 린넨)
-  B.add('clothOchre', bevelBoxGeo(1.11, 0.075, 0.38, 0.03, 2), m4(bx, 0.63, -0.98));
-  B.add('linen', bevelBoxGeo(1.1, 0.045, 0.22, 0.02, 2), m4(bx, 0.688, -1.0));
+  B.add('oakDark', bevelBoxGeo(0.06, 0.15, 2.48, 0.02, 2), m4(x0 + 0.03, 0.3, bedCz));
+  B.add('oakDark', bevelBoxGeo(0.06, 0.15, 2.48, 0.02, 2), m4(x1 - 0.03, 0.3, bedCz));
+  // 매트리스 (린넨) — 1.28 × 0.19 × 2.46 · 상면 y 0.495
+  B.add('linen', bevelBoxGeo(1.28, 0.19, 2.46, 0.055, 3), m4(bx, 0.4, bedCz));
+  // 누비 이불 본체 + 옆·발치 드레이프 — 머리맡 -2.16 ~ 발치 쪽 -0.16 · 상면 y 0.59
+  const qHead = -2.16, qFoot = zF - 0.12;
+  const qLen = qFoot - qHead, qCz = (qHead + qFoot) / 2;
+  B.add('quilt', bevelBoxGeo(1.33, 0.09, qLen, 0.04, 2), m4(bx, 0.545, qCz));
+  B.add('quilt', bevelBoxGeo(0.055, 0.3, qLen - 0.06, 0.026, 2), m4(x0 - 0.025, 0.42, qCz));
+  B.add('quilt', bevelBoxGeo(0.055, 0.3, qLen - 0.06, 0.026, 2), m4(x1 + 0.025, 0.42, qCz));
+  B.add('quilt', bevelBoxGeo(1.33, 0.26, 0.05, 0.026, 2), m4(bx, 0.43, zF + 0.055));
+  // 접어 올린 윗시트(린넨) 2겹 — 머리판 쪽(베개 북쪽)
+  B.add('linen', bevelBoxGeo(1.32, 0.055, 0.22, 0.022, 2), m4(bx, 0.6, -2.45));
+  B.add('linen', bevelBoxGeo(1.30, 0.045, 0.18, 0.02, 2), m4(bx, 0.635, -2.39));
+  // 베개 — 머리 아래 중앙 등베개(상면 y 0.705) + 머리맡 양옆 작은 베개·붉은 쿠션(몸통과 겹침 0)
+  B.add('linen', sphereGeo(1, 16, 10), m4(bx, 0.6, -2.07, 0, 0.03, 0, 0.46, 0.105, 0.235));
+  B.add('linen', sphereGeo(1, 14, 9), m4(bx + 0.48, 0.615, -2.33, 0, -0.2, 0.04, 0.2, 0.085, 0.16));
+  B.add('clothRed', sphereGeo(1, 12, 8), m4(bx - 0.5, 0.6, -2.33, 0, 0.2, 0.05, 0.16, 0.075, 0.13));
+  // 발치에 접은 담요 (주인공 발 앞·이불 발치 끝 — 발과 겹침 0)
+  B.add('clothOchre', bevelBoxGeo(1.31, 0.075, 0.36, 0.03, 2), m4(bx, 0.63, -0.27));
+  B.add('linen', bevelBoxGeo(1.29, 0.045, 0.2, 0.02, 2), m4(bx, 0.688, -0.27));
 
   /* ── 협탁 (둥근 받침 다리 + 책 · 초 · 컵) ── */
   {
@@ -2082,7 +2103,9 @@ const COLLIDERS = Object.freeze([
   Object.freeze({ label: 'firewood', x: -0.08, z: -2.42, r: 0.62 }),
   Object.freeze({ label: 'chest', x: -0.15, z: -1.35, r: 0.68 }),
   Object.freeze({ label: 'bedside', x: 0.92, z: -2.36, r: 0.34 }),
-  Object.freeze({ label: 'bed', x: 2.36, z: -1.60, r: 0.96 }),
+  /* 2026-12-26 IMG_3634 — 침대 확장(2.52×1.36)에 맞춰 머리 쪽·발치 쪽 두 원으로 덮는다(각 r<1.2 · 기상 착지 wake 1.20,0.00 은 두 원 밖·상자 자동 클로즈업(1.45m) 밖) */
+  Object.freeze({ label: 'bed', x: 2.325, z: -1.98, r: 1.06 }),
+  Object.freeze({ label: 'bedFoot', x: 2.325, z: -0.62, r: 0.92 }),
   Object.freeze({ label: 'table', x: -1.85, z: 1.30, r: 0.86 }),
   Object.freeze({ label: 'stool1', x: -1.02, z: 1.12, r: 0.26 }),
   Object.freeze({ label: 'stool2', x: -2.55, z: 1.02, r: 0.26 }),
