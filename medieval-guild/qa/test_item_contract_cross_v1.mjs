@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as eq from '../modules/equipped_state_11plus2_v1.js';
 import * as af from '../modules/item_affix_generator_v1.js';
 import * as cf from '../modules/craft_forge_recipes_v1.js';
+import * as contract from '../modules/shared_equip_contract_v1.js';
 
 test('정본 표 동일성: 슬롯/직업/희귀도/weaponType/옵션/스탯 상한', () => {
   assert.deepEqual(eq.EQUIPMENT_SLOTS, af.EQUIPMENT_SLOTS);
@@ -19,6 +20,11 @@ test('정본 표 동일성: 슬롯/직업/희귀도/weaponType/옵션/스탯 상
   assert.deepEqual(eq.STAT_CAPS_LV50, cf.STAT_CAPS_LV50);
   assert.deepEqual(eq.STAT_KEYS, af.STAT_KEYS);
   // #749/#790 단일 공유 스펙: 본편 12장비+2물약, 초기 상의·바지·신발.
+  // eq는 사본이 아니라 공통 계약 객체를 그대로 재노출한다(동일 객체).
+  assert.equal(eq.SHARED_EQUIP_SPEC, contract.SHARED_EQUIP_SPEC);
+  assert.equal(eq.SLOT_SOCKETS, contract.SLOT_SOCKETS);
+  assert.equal(eq.SHARED_EQUIP_CONTRACT_ID, contract.SHARED_EQUIP_CONTRACT_ID);
+  assert.equal(eq.SHARED_EQUIP_SPEC_VERSION, contract.SHARED_EQUIP_SPEC_VERSION);
   assert.deepEqual(eq.SHARED_EQUIP_SPEC, af.SHARED_EQUIP_SPEC);
   assert.deepEqual(eq.SHARED_EQUIP_SPEC, cf.SHARED_EQUIP_SPEC);
   assert.equal(eq.SHARED_EQUIP_SPEC.equipmentCount, 12);
@@ -98,4 +104,24 @@ test('소켓 projection 정본 통일: 표 동일, 위조 소켓은 canEquip/분
   assert.equal(af.canEquip({ ...good, name: 123 }, 'warrior', 50).reason, 'INVALID_ITEM_NAME');
   assert.equal(cf.dismantleYield({ ...good, amount: 999 }).reason, 'INVALID_AMOUNT');
   assert.equal(cf.dismantleYield({ ...good, classes: ['mage'] }).reason, 'WEAPON_TYPE_CLASS_MISMATCH');
+});
+
+test('닷 경계: #749 createEquippedState는 빈 컨테이너, 지급은 호스트 원장 계약', () => {
+  const created = eq.createEquippedState('hero_1');
+  assert.equal(created.meta.boundary, 'empty_container');
+  assert.equal(created.meta.equippedCount, 0);
+  assert.equal(created.meta.grantsInitialItems, false);
+  assert.equal(eq.isEmptyEquippedState(created.state), true);
+  assert.deepEqual(eq.createEmptyEquippedState('hero_1').state, created.state);
+  assert.equal(eq.EQUIP_BOUNDARY.emptyContainer.equippedCount, 0);
+  assert.equal(eq.EQUIP_BOUNDARY.initialGrantState.equippedCount, 3);
+  // 원장 없는 자칭 지급 주장은 unverified로 거부된다.
+  const forged = eq.evaluateInitialGrant({
+    contractId: eq.SHARED_EQUIP_CONTRACT_ID,
+    specVersion: eq.SHARED_EQUIP_SPEC_VERSION,
+    characterId: 'hero_1', grantId: 'grant_hero1_001', ledgerEntries: [],
+    claimedReceipt: { grantId: 'grant_hero1_001', characterId: 'hero_1' },
+  });
+  assert.equal(forged.reason, 'UNVERIFIED_SELF_CLAIMED_RECEIPT');
+  assert.equal(forged.verified, false);
 });

@@ -2,11 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  VERSION, LEFT_SLOTS, RIGHT_SLOTS, EQUIPMENT_SLOTS, POTION_SLOTS, ALL_SLOTS, BAG_LAYOUT, SLOT_SOCKETS,
-  createEquippedState, validateState, validateItem, equip, unequip, getEquipped,
+  VERSION, STATE_VERSION, MODULE_VERSION, LEFT_SLOTS, RIGHT_SLOTS, EQUIPMENT_SLOTS, POTION_SLOTS, ALL_SLOTS, BAG_LAYOUT, SLOT_SOCKETS,
+  SHARED_EQUIP_SPEC, SHARED_EQUIP_CONTRACT_ID, SHARED_EQUIP_SPEC_VERSION, INITIAL_GRANT_DEFS,
+  createEquippedState, createEmptyEquippedState, isEmptyEquippedState, projectInitialGrant,
+  evaluateInitialGrant, verifyInitialGrantSync,
+  validateState, validateItem, equip, unequip, getEquipped,
   listEquipped, projectSlots, totalStats, canSell, canDismantle, releaseForSell, releaseForDismantle,
   verifyBagCharacterMirror, isEquipmentSlot, summarize,
 } from '../modules/equipped_state_11plus2_v1.js';
+import * as contract from '../modules/shared_equip_contract_v1.js';
 
 const OWNER = 'hero_1';
 const OPTS = { ownerId: OWNER, job: 'warrior', level: 50 };
@@ -16,6 +20,13 @@ const empty = () => createEquippedState(OWNER).state;
 
 test('슬롯 구성: 좌6+우6=장비12, 물약2, 등불 제외, 소켓 anchor', () => {
   assert.equal(VERSION, 1);
+  assert.equal(STATE_VERSION, 1);
+  assert.equal(MODULE_VERSION, '1.1.0');
+  // 사본 표가 아니라 공통 계약 객체를 그대로 재노출한다.
+  assert.equal(SHARED_EQUIP_SPEC, contract.SHARED_EQUIP_SPEC);
+  assert.equal(SLOT_SOCKETS, contract.SLOT_SOCKETS);
+  assert.equal(SHARED_EQUIP_CONTRACT_ID, 'shared_equip_contract_v1');
+  assert.equal(SHARED_EQUIP_SPEC_VERSION, '1.0.0');
   assert.deepEqual(LEFT_SLOTS, ['helm', 'cloak', 'armor', 'pants', 'gloves', 'boots']);
   assert.deepEqual(RIGHT_SLOTS, ['weapon', 'offhand', 'belt', 'amulet', 'ring1', 'ring2']);
   assert.equal(EQUIPMENT_SLOTS.length, 12);
@@ -209,4 +220,176 @@ test('mirror: classes/affixes 순서 차이는 동일, name 차이는 mismatch',
   const bad = verifyBagCharacterMirror({ ownerId: OWNER, slots: bag }, { ownerId: OWNER, slots: renamed });
   assert.equal(bad.reason, 'MIRROR_MISMATCH');
   assert.ok(bad.details.mismatches[0].fields.includes('name'));
+});
+
+const GRANT_ID = 'grant_hero1_001';
+const GRANT_UIDS = {
+  armor: 'uid_hero1_tunic', pants: 'uid_hero1_pants', boots: 'uid_hero1_shoes',
+};
+function ledgerEntries(overrides = {}) {
+  return INITIAL_GRANT_DEFS.map((def) => ({
+    grantId: GRANT_ID, characterId: OWNER, slot: def.slot, itemId: def.itemId,
+    uid: GRANT_UIDS[def.slot], socketAnchor: def.socketAnchor, status: 'granted',
+    ...overrides,
+  }));
+}
+function grantInput(ledger, extra = {}) {
+  return {
+    contractId: SHARED_EQUIP_CONTRACT_ID, specVersion: SHARED_EQUIP_SPEC_VERSION,
+    characterId: OWNER, grantId: GRANT_ID, ledgerEntries: ledger, ...extra,
+  };
+}
+function initialGrantState749() {
+  let state = createEmptyEquippedState(OWNER).state;
+  for (const def of INITIAL_GRANT_DEFS) {
+    const r = equip(state, def.slot, {
+      id: GRANT_UIDS[def.slot], slot: def.slot, rarity: def.rarity,
+      level: def.level, stats: { defense: def.defense },
+    }, { ownerId: OWNER, job: 'warrior', level: 1 });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    state = r.state;
+  }
+  return state;
+}
+function projection790() {
+  return {
+    source: 'ai_equip_auto_slot_v1',
+    entries: INITIAL_GRANT_DEFS.map((def) => ({
+      slot: def.slot, itemId: def.itemId, uid: GRANT_UIDS[def.slot],
+      socketAnchor: null, socketItemId: null, visualId: def.visualId,
+      defense: def.defense,
+    })),
+  };
+}
+
+test('닷 경계: createEquippedState는 빈 컨테이너 0장착, 지급 아님', () => {
+  const legacy = createEquippedState(OWNER);
+  const explicit = createEmptyEquippedState(OWNER);
+  assert.deepEqual(legacy.state, explicit.state);
+  assert.equal(legacy.meta.boundary, 'empty_container');
+  assert.equal(legacy.meta.equippedCount, 0);
+  assert.equal(legacy.meta.grantsInitialItems, false);
+  assert.equal(legacy.meta.contractId, SHARED_EQUIP_CONTRACT_ID);
+  assert.equal(ALL_SLOTS.filter((slot) => legacy.state.slots[slot]).length, 0);
+  assert.equal(isEmptyEquippedState(legacy.state), true);
+  assert.equal(isEmptyEquippedState(initialGrantState749()), false);
+  assert.equal(isEmptyEquippedState(null), false);
+  // 빈 컨테이너는 초기 지급 projection이 아니다.
+  assert.equal(projectInitialGrant(legacy.state).reason, 'NOT_INITIAL_GRANT_STATE');
+});
+
+test('호스트 단일 원장 exactly-once: 지급 계획→커밋→같은 grantId 재시도 no-op', () => {
+  const plan = evaluateInitialGrant(grantInput([]));
+  assert.equal(plan.ok, true);
+  assert.equal(plan.action, 'grant');
+  assert.equal(plan.verified, false);
+  assert.deepEqual(plan.plan.map((p) => p.slot), ['armor', 'pants', 'boots']);
+  assert.ok(plan.plan.every((p) => p.uid === null));
+  assert.ok(plan.hostRequirements.includes('commit_all_3_entries_in_one_transaction'));
+  // 호스트가 3종을 원자 커밋한 뒤 같은 grantId 재시도는 already_granted.
+  const retry = evaluateInitialGrant(grantInput(ledgerEntries()));
+  assert.equal(retry.ok, true);
+  assert.equal(retry.action, 'already_granted');
+  assert.equal(retry.idempotent, true);
+  assert.equal(retry.verified, false);
+  assert.deepEqual(retry.entries.map((e) => e.uid),
+    ['uid_hero1_tunic', 'uid_hero1_pants', 'uid_hero1_shoes']);
+  // 다른 grantId로 다시 지급 시도 = 중복 지급 거부.
+  assert.equal(evaluateInitialGrant(
+    grantInput(ledgerEntries(), { grantId: 'grant_hero1_002' }),
+  ).reason, 'DUPLICATE_INITIAL_GRANT');
+  // 부분 커밋(1~2종)은 재지급하지 않고 거부, 초과/혼합 grantId도 거부.
+  assert.equal(evaluateInitialGrant(grantInput(ledgerEntries().slice(0, 2))).reason,
+    'PARTIAL_INITIAL_GRANT_LEDGER');
+  assert.equal(evaluateInitialGrant(
+    grantInput([...ledgerEntries(), { ...ledgerEntries()[0], uid: 'uid_extra_1' }]),
+  ).reason, 'EXCESS_INITIAL_GRANT_LEDGER');
+  const mixed = ledgerEntries();
+  mixed[2] = { ...mixed[2], grantId: 'grant_other_001' };
+  assert.equal(evaluateInitialGrant(grantInput(mixed)).reason, 'MIXED_GRANT_ID');
+  // grantId를 다른 캐릭터가 이미 쓴 경우, UID를 다른 캐릭터가 쓴 경우 거부.
+  assert.equal(evaluateInitialGrant(grantInput(
+    ledgerEntries({ characterId: 'hero_2' }),
+  )).reason, 'DUPLICATE_GRANT_ID');
+  const uidClash = [
+    ...ledgerEntries(),
+    { ...ledgerEntries()[0], grantId: 'grant_hero2_001', characterId: 'hero_2' },
+  ];
+  assert.equal(evaluateInitialGrant(grantInput(uidClash)).reason, 'DUPLICATE_UID');
+  // 템플릿 UID 그대로 원장에 기록하면 거부(캐릭터 간 복제 방지).
+  const template = ledgerEntries();
+  template[0] = { ...template[0], uid: 'initial_cloth_tunic' };
+  assert.equal(evaluateInitialGrant(grantInput(template)).reason,
+    'TEMPLATE_UID_NOT_HOST_ISSUED');
+  // 핀 불일치 거부.
+  assert.equal(evaluateInitialGrant(
+    grantInput([], { specVersion: '9.9.9' }),
+  ).reason, 'CONTRACT_PIN_MISMATCH');
+});
+
+test('자칭 receipt/projection 위조는 원장 없이 지급·동기 인정 불가', () => {
+  const forgedReceipt = evaluateInitialGrant(grantInput([], {
+    claimedReceipt: { grantId: GRANT_ID, characterId: OWNER, status: 'granted' },
+  }));
+  assert.equal(forgedReceipt.ok, false);
+  assert.equal(forgedReceipt.reason, 'UNVERIFIED_SELF_CLAIMED_RECEIPT');
+  assert.equal(forgedReceipt.verified, false);
+  const proj749 = projectInitialGrant(initialGrantState749()).projection;
+  const noLedger = verifyInitialGrantSync(
+    grantInput([], { projections: [projection790(), proj749] }),
+  );
+  assert.equal(noLedger.reason, 'UNVERIFIED_PROJECTION_WITHOUT_LEDGER');
+  assert.equal(noLedger.verified, false);
+  // receipt 주장이 원장과 다르면 거부, 같아도 권위는 원장뿐(verified=false).
+  assert.equal(evaluateInitialGrant(grantInput(ledgerEntries(), {
+    claimedReceipt: { grantId: 'grant_forged_1', characterId: OWNER },
+  })).reason, 'RECEIPT_MISMATCH');
+  assert.equal(evaluateInitialGrant(grantInput(ledgerEntries(), {
+    claimedReceipt: { grantId: GRANT_ID, characterId: OWNER },
+  })).verified, false);
+});
+
+test('UID/소켓 동기 검증: 양쪽 projection 일치 시 consistent, 불일치 거부', () => {
+  const proj749 = projectInitialGrant(initialGrantState749());
+  assert.equal(proj749.ok, true);
+  assert.equal(proj749.ownerId, OWNER);
+  assert.deepEqual(proj749.projection.entries.map((e) => e.uid),
+    ['uid_hero1_tunic', 'uid_hero1_pants', 'uid_hero1_shoes']);
+  assert.deepEqual(proj749.projection.entries.map((e) => e.socketAnchor),
+    ['socket_torso', 'socket_legs', 'socket_feet']);
+  const ok = verifyInitialGrantSync(grantInput(ledgerEntries(), {
+    projections: [projection790(), proj749.projection],
+  }));
+  assert.equal(ok.ok, true, JSON.stringify(ok));
+  assert.equal(ok.consistent, true);
+  assert.equal(ok.verified, false);
+  // UID 불일치.
+  const badUid = projection790();
+  badUid.entries[0] = { ...badUid.entries[0], uid: 'uid_forged_1' };
+  assert.equal(verifyInitialGrantSync(grantInput(ledgerEntries(), {
+    projections: [badUid, proj749.projection],
+  })).reason, 'UID_MISMATCH');
+  // 소켓 anchor 불일치 / socket.itemId 불일치.
+  const badSocket = JSON.parse(JSON.stringify(proj749.projection));
+  badSocket.entries[1].socketAnchor = 'socket_feet';
+  assert.equal(verifyInitialGrantSync(grantInput(ledgerEntries(), {
+    projections: [projection790(), badSocket],
+  })).reason, 'SOCKET_MISMATCH');
+  const badSocketItem = JSON.parse(JSON.stringify(proj749.projection));
+  badSocketItem.entries[0].socketItemId = 'uid_someone_else';
+  assert.equal(verifyInitialGrantSync(grantInput(ledgerEntries(), {
+    projections: [projection790(), badSocketItem],
+  })).reason, 'SOCKET_MISMATCH');
+  // 원장 소켓 자체가 정본과 다르면 거부.
+  const badLedger = ledgerEntries();
+  badLedger[2] = { ...badLedger[2], socketAnchor: 'socket_legs' };
+  assert.equal(evaluateInitialGrant(grantInput(badLedger)).reason, 'SOCKET_MISMATCH');
+  // 한쪽 projection 누락 거부.
+  assert.equal(verifyInitialGrantSync(grantInput(ledgerEntries(), {
+    projections: [proj749.projection],
+  })).reason, 'MISSING_PROJECTION_SOURCE');
+  // getter 입력 fail-closed.
+  const evil = grantInput([]);
+  Object.defineProperty(evil, 'ledgerEntries', { get() { throw new Error('boom'); } });
+  assert.equal(evaluateInitialGrant(evil).ok, false);
 });
