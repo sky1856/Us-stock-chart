@@ -13,7 +13,10 @@ export const RARITIES = deepFreeze([
   { id: 'legendary', nameKo: '전설', affixCount: 3, multiplierPct: 200 },
 ]);
 export const JOBS = Object.freeze(['warrior', 'mage', 'rogue', 'ranger']);
-export const EQUIPMENT_SLOTS = Object.freeze(['helm', 'cloak', 'armor', 'gloves', 'boots', 'weapon', 'offhand', 'belt', 'amulet', 'ring1', 'ring2']);
+export const EQUIPMENT_SLOTS = Object.freeze(['helm', 'cloak', 'armor', 'pants', 'gloves', 'boots', 'weapon', 'offhand', 'belt', 'amulet', 'ring1', 'ring2']);
+export const POTION_SLOTS = Object.freeze(['potion_hp', 'potion_mp']);
+// #749/#790 단일 공유 장비 스펙(본편 12+2, 초기 상의·바지·신발).
+export const SHARED_EQUIP_SPEC = deepFreeze({ equipmentSlots: [...EQUIPMENT_SLOTS], potionSlots: [...POTION_SLOTS], equipmentCount: 12, potionCount: 2, initialGrantSlots: ['armor', 'pants', 'boots'], initialGrantItemIds: ['cloth_tunic', 'cloth_pants', 'cloth_shoes'] });
 export const STAT_KEYS = Object.freeze(['attack', 'defense', 'hp', 'mp', 'critBp', 'speed', 'strength', 'dexterity', 'intelligence', 'vitality']);
 export const WEAPON_TYPE_DEFS = deepFreeze({
   sword: { slot: 'weapon', jobs: ['warrior', 'rogue'] },
@@ -32,7 +35,7 @@ export const STAT_CAPS_LV50 = deepFreeze({ attack: 160, defense: 160, hp: 1200, 
 
 // 3D 소켓 anchor 정본(equipped_state SLOT_SOCKETS와 동일, 교차 QA로 고정).
 export const SLOT_SOCKETS = deepFreeze({
-  helm: 'socket_head', cloak: 'socket_back', armor: 'socket_torso', gloves: 'socket_hands',
+  helm: 'socket_head', cloak: 'socket_back', armor: 'socket_torso', pants: 'socket_legs', gloves: 'socket_hands',
   boots: 'socket_feet', weapon: 'socket_hand_r', offhand: 'socket_hand_l', belt: 'socket_waist',
   amulet: 'socket_neck', ring1: 'socket_finger_r', ring2: 'socket_finger_l',
   potion_hp: 'socket_belt_hp', potion_mp: 'socket_belt_mp',
@@ -50,15 +53,15 @@ function socketMatches(item) {
 
 export const AFFIXES = deepFreeze([
   { id: 'sharp', nameKo: '예리한', stat: 'attack', min: 2, max: 5, levelTenths: 6, slots: ['weapon', 'gloves', 'amulet', 'ring1', 'ring2'] },
-  { id: 'sturdy', nameKo: '견고한', stat: 'defense', min: 2, max: 5, levelTenths: 5, slots: ['helm', 'cloak', 'armor', 'gloves', 'boots', 'belt', 'offhand'] },
+  { id: 'sturdy', nameKo: '견고한', stat: 'defense', min: 2, max: 5, levelTenths: 5, slots: ['helm', 'cloak', 'armor', 'pants', 'gloves', 'boots', 'belt', 'offhand'] },
   { id: 'vital', nameKo: '생명력의', stat: 'hp', min: 8, max: 20, levelTenths: 30, slots: [...EQUIPMENT_SLOTS] },
-  { id: 'arcane', nameKo: '비전의', stat: 'mp', min: 6, max: 15, levelTenths: 20, slots: ['helm', 'cloak', 'armor', 'weapon', 'offhand', 'amulet', 'ring1', 'ring2'] },
+  { id: 'arcane', nameKo: '비전의', stat: 'mp', min: 6, max: 15, levelTenths: 20, slots: ['helm', 'cloak', 'armor', 'pants', 'weapon', 'offhand', 'amulet', 'ring1', 'ring2'] },
   { id: 'deadly', nameKo: '치명적인', stat: 'critBp', min: 50, max: 150, levelTenths: 20, slots: ['weapon', 'gloves', 'helm', 'amulet', 'ring1', 'ring2'] },
   { id: 'swift', nameKo: '날렵한', stat: 'speed', min: 1, max: 3, levelTenths: 1, slots: ['boots', 'cloak', 'gloves', 'belt'] },
-  { id: 'mighty', nameKo: '완력의', stat: 'strength', min: 2, max: 6, levelTenths: 4, slots: ['weapon', 'armor', 'gloves', 'belt', 'offhand', 'boots', 'helm'], jobs: ['warrior'] },
-  { id: 'nimble', nameKo: '민첩한', stat: 'dexterity', min: 2, max: 6, levelTenths: 4, slots: ['weapon', 'gloves', 'boots', 'cloak', 'belt', 'ring1', 'ring2'], jobs: ['rogue', 'ranger'] },
+  { id: 'mighty', nameKo: '완력의', stat: 'strength', min: 2, max: 6, levelTenths: 4, slots: ['weapon', 'armor', 'pants', 'gloves', 'belt', 'offhand', 'boots', 'helm'], jobs: ['warrior'] },
+  { id: 'nimble', nameKo: '민첩한', stat: 'dexterity', min: 2, max: 6, levelTenths: 4, slots: ['weapon', 'gloves', 'boots', 'pants', 'cloak', 'belt', 'ring1', 'ring2'], jobs: ['rogue', 'ranger'] },
   { id: 'wise', nameKo: '지혜로운', stat: 'intelligence', min: 2, max: 6, levelTenths: 4, slots: ['weapon', 'helm', 'cloak', 'offhand', 'amulet', 'ring1', 'ring2'], jobs: ['mage'] },
-  { id: 'hardy', nameKo: '강인한', stat: 'vitality', min: 2, max: 6, levelTenths: 4, slots: ['armor', 'belt', 'boots', 'helm', 'offhand', 'amulet'] },
+  { id: 'hardy', nameKo: '강인한', stat: 'vitality', min: 2, max: 6, levelTenths: 4, slots: ['armor', 'pants', 'belt', 'boots', 'helm', 'offhand', 'amulet'] },
 ]);
 
 export const WEAPON_TYPE_JOBS = deepFreeze(Object.fromEntries(Object.entries(WEAPON_TYPE_DEFS).map(([k, v]) => [k, [...v.jobs]])));

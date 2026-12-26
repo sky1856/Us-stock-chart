@@ -25,7 +25,7 @@ test('희귀도 4단/결정론/전 슬롯×직업 롤', () => {
     assert.equal(agg.ok, true);
     assert.deepEqual(agg.stats, r.stats);
   }
-  assert.equal(count, 176);
+  assert.equal(count, 192); // 12슬롯×4직업×4희귀도
 });
 
 test('DOT 반례: constructor TypeError 없이 거부, shield→weapon 차단', () => {

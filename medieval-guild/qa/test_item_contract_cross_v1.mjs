@@ -18,6 +18,13 @@ test('정본 표 동일성: 슬롯/직업/희귀도/weaponType/옵션/스탯 상
   assert.deepEqual(eq.STAT_CAPS_LV50, af.STAT_CAPS_LV50);
   assert.deepEqual(eq.STAT_CAPS_LV50, cf.STAT_CAPS_LV50);
   assert.deepEqual(eq.STAT_KEYS, af.STAT_KEYS);
+  // #749/#790 단일 공유 스펙: 본편 12장비+2물약, 초기 상의·바지·신발.
+  assert.deepEqual(eq.SHARED_EQUIP_SPEC, af.SHARED_EQUIP_SPEC);
+  assert.deepEqual(eq.SHARED_EQUIP_SPEC, cf.SHARED_EQUIP_SPEC);
+  assert.equal(eq.SHARED_EQUIP_SPEC.equipmentCount, 12);
+  assert.deepEqual(eq.SHARED_EQUIP_SPEC.initialGrantSlots, ['armor', 'pants', 'boots']);
+  assert.deepEqual(eq.POTION_SLOTS, af.POTION_SLOTS);
+  assert.deepEqual(eq.POTION_SLOTS, cf.POTION_SLOTS);
 });
 
 test('제작→canEquip→equip→mirror→분해 1회 전체 흐름', () => {

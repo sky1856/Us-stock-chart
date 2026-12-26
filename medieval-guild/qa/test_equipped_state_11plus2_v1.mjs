@@ -14,15 +14,15 @@ const sword = { id: 'sword_1', slot: 'weapon', weaponType: 'sword', rarity: 'rar
 const helm = { id: 'helm_1', slot: 'helm', rarity: 'common', level: 5, stats: { defense: 5, hp: 30 } };
 const empty = () => createEquippedState(OWNER).state;
 
-test('슬롯 구성: 좌5+우6=장비11, 물약2, 등불 제외, 소켓 anchor', () => {
+test('슬롯 구성: 좌6+우6=장비12, 물약2, 등불 제외, 소켓 anchor', () => {
   assert.equal(VERSION, 1);
-  assert.deepEqual(LEFT_SLOTS, ['helm', 'cloak', 'armor', 'gloves', 'boots']);
+  assert.deepEqual(LEFT_SLOTS, ['helm', 'cloak', 'armor', 'pants', 'gloves', 'boots']);
   assert.deepEqual(RIGHT_SLOTS, ['weapon', 'offhand', 'belt', 'amulet', 'ring1', 'ring2']);
-  assert.equal(EQUIPMENT_SLOTS.length, 11);
+  assert.equal(EQUIPMENT_SLOTS.length, 12);
   assert.deepEqual(POTION_SLOTS, ['potion_hp', 'potion_mp']);
-  assert.equal(ALL_SLOTS.length, 13);
+  assert.equal(ALL_SLOTS.length, 14);
   assert.ok(!ALL_SLOTS.includes('lantern'));
-  assert.equal(BAG_LAYOUT.equipmentCount, 11);
+  assert.equal(BAG_LAYOUT.equipmentCount, 12);
   assert.equal(SLOT_SOCKETS.weapon, 'socket_hand_r');
   assert.equal(isEquipmentSlot('potion_hp'), false);
 });
@@ -109,8 +109,8 @@ test('반지/물약/전 슬롯 합산', () => {
     assert.equal(r.ok, true, slot);
     full = r.state;
   }
-  assert.equal(totalStats(full).equippedCount, 11);
-  assert.equal(listEquipped(full).entries.length, 13);
+  assert.equal(totalStats(full).equippedCount, 12);
+  assert.equal(listEquipped(full).entries.length, 14);
   assert.equal(summarize(full).ownerId, OWNER);
 });
 
