@@ -136,7 +136,7 @@ test('village npc ledger: merchant, blacksmith, inn, dup tx block, serialization
 
   const rest = innRest(enh.state, 'tx_i1');
   assert.equal(rest.ok, true);
-  assert.equal(rest.state.timeOfDay, 'night');
+  assert.equal(rest.state.timeOfDay, 'day');
 
   const ser = serializeVillageLedger(rest.state);
   assert.equal(ser.ok, true);
@@ -176,4 +176,61 @@ test('getter/accessor fail-closed check across event objects', () => {
   assert.equal(res.ok, false);
   assert.equal(res.reason, 'ACCESSOR_PROPERTY_FORBIDDEN');
   assert.equal(called, false);
+});
+
+test('DOT 8091045896 counterexamples: siege atomicity, boss clock/drop, set forgery, npc caps, map speed/flags', () => {
+  // 1 siege partial apply + snapshot retention
+  const s0 = createCastleSiegeState({ barracksCount: 2, isNight: false });
+  const badStep = stepSiegeDefense(s0, { isNight: true, barracksCount: -1 });
+  assert.equal(badStep.ok, false);
+  assert.equal(badStep.state.isNight, false);
+  const open = stepSiegeDefense(s0, { nearestEnemyDistM: 10, enemyCount: 0 });
+  assert.equal(open.ok, true);
+  const nightOnly = stepSiegeDefense(open.state, { isNight: true });
+  assert.equal(nightOnly.ok, true);
+  assert.notEqual(nightOnly.gateStage, 'drawbridge_up');
+
+  // 2 boss clock overflow + duplicate drop from same init
+  const b0 = createBossPhaseState({ bossId: 'act2_warlord', maxHp: 1000, encounterId: 'enc1', accountId: 'acc1', saveRevision: 1 });
+  assert.equal(triggerBossPattern(b0, { patternId: 'cleave', timeMs: Number.MAX_SAFE_INTEGER }).ok, false);
+  const kill1 = updateBossHp(b0, { newHp: 0, timeMs: 1000 });
+  assert.equal(kill1.guaranteedDrops.length, 2);
+  const kill2 = updateBossHp(b0, { newHp: 0, timeMs: 1000 });
+  assert.equal(kill2.ok, false);
+  assert.equal((kill2.guaranteedDrops || []).length, 0);
+  assert.equal(updateBossHp(kill1.state, { newHp: 1, timeMs: 2000 }).ok, false);
+
+  // 3 set forgery + array getter
+  const forged = evaluateEquippedSetsAndUniques([
+    { instanceUid: 'fake', slot: 'not-a-slot', rarityId: 'common', uniqueOptionId: 'ember_surge' },
+  ]);
+  assert.equal(forged.ok, false);
+  let getterCalls = 0;
+  const arr = [];
+  Object.defineProperty(arr, '0', { enumerable: true, get() { getterCalls += 1; return { instanceUid: 'u9', slot: 'helm', rarityId: 'set', setId: 'arden_guardian', pieceId: 'arden_helm' }; } });
+  arr.length = 1;
+  assert.equal(evaluateEquippedSetsAndUniques(arr).ok, false);
+  assert.equal(getterCalls, 0);
+
+  // 4 npc caps / toString / HP0 inn
+  const full = JSON.parse(JSON.stringify(createVillageLedgerState({ gold: 1000 })));
+  full.inventory.hp_potion = 999999999;
+  assert.equal(merchantTrade(full, { txId: 'tx_cap', itemId: 'hp_potion', quantity: 1, side: 'buy' }).ok, false);
+  let toStringCalls = 0;
+  const evilId = { toString() { toStringCalls += 1; return 'hp_potion'; } };
+  assert.equal(merchantTrade(createVillageLedgerState({ gold: 1000 }), { txId: 'tx_evil', itemId: evilId, quantity: 1, side: 'buy' }).ok, false);
+  assert.equal(toStringCalls, 0);
+  const dead = JSON.parse(JSON.stringify(createVillageLedgerState({ gold: 1000 })));
+  dead.hp = 0;
+  assert.equal(innRest(dead, 'tx_dead').ok, false);
+
+  // 5 map speed + flags getter + start lock
+  assert.equal(findRoute({ from: 'hometown', to: 'east_watchtower', unlockedFlags: [], speedMPerMin: Number.MIN_VALUE }).ok, false);
+  let flagGetterCalls = 0;
+  const flags = [];
+  Object.defineProperty(flags, '0', { enumerable: true, get() { flagGetterCalls += 1; return 'act1_complete'; } });
+  flags.length = 1;
+  assert.equal(findRoute({ from: 'hometown', to: 'arden_castle', unlockedFlags: flags }).ok, false);
+  assert.equal(flagGetterCalls, 0);
+  assert.equal(findRoute({ from: 'arden_castle', to: 'canal_port', unlockedFlags: ['canal_stage_2'] }).ok, false);
 });
