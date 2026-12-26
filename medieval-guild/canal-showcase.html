@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141018">
+<title>다크엔진 운하 표준 키트 — 운하 12종 · 가동식 수문 · 선박 3종 쇼케이스</title>
+<style>
+  :root {
+    --gold: #ffd88c;
+    --gold-dim: #c9a45c;
+    --ink: #f1e2c2;
+    --panel: rgba(18, 13, 10, 0.78);
+    --panel-line: rgba(214, 168, 92, 0.42);
+    --accent: #e8b95a;
+    --sat: env(safe-area-inset-top, 0px);
+    --sal: env(safe-area-inset-left, 0px);
+    --sar: env(safe-area-inset-right, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #141018; overflow: hidden; }
+  body {
+    font-family: "NanumGothic", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+    color: var(--ink); -webkit-font-smoothing: antialiased;
+    user-select: none; -webkit-user-select: none; touch-action: none;
+  }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; cursor: grab; }
+  #stage canvas:active { cursor: grabbing; }
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(128% 100% at 50% 46%, rgba(0,0,0,0) 56%, rgba(10,7,10,0.44) 100%),
+      linear-gradient(180deg, rgba(10,8,12,0.44) 0%, rgba(0,0,0,0) 15%, rgba(0,0,0,0) 82%, rgba(10,8,12,0.50) 100%);
+  }
+  #hudTop {
+    position: fixed; left: 0; right: 0; top: 0;
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 10px;
+    padding: calc(12px + var(--sat)) calc(14px + var(--sar)) 0 calc(14px + var(--sal));
+    pointer-events: none; z-index: 5;
+  }
+  #hudTop > * { pointer-events: auto; }
+  #placeTitle {
+    justify-self: start; display: flex; align-items: center; gap: 9px;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 8px 13px 8px 11px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); min-width: 0;
+  }
+  #placeIcon { font-size: 22px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.7)); }
+  #placeName { display: block; font-size: 15px; letter-spacing: -0.2px; color: var(--gold); white-space: nowrap; }
+  #placeTag { display: block; font-size: 11px; color: rgba(241, 226, 194, 0.8); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
+  #tabTabs {
+    justify-self: center; display: flex; gap: 4px; padding: 4px;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 999px;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    max-width: calc(100vw - 340px); overflow-x: auto; scrollbar-width: none;
+  }
+  #tabTabs::-webkit-scrollbar { display: none; }
+  #tabTabs button, #camRow button, #btnLock {
+    appearance: none; border: 0; cursor: pointer; background: transparent; color: var(--ink);
+    font: inherit; font-size: 13px; font-weight: 700; letter-spacing: -0.2px;
+    padding: 9px 15px; border-radius: 999px; white-space: nowrap;
+    transition: background 150ms ease, color 150ms ease, box-shadow 150ms ease;
+  }
+  #tabTabs button:hover, #camRow button:hover { background: rgba(255, 216, 140, 0.12); }
+  #tabTabs button.on, #camRow button.on {
+    background: linear-gradient(180deg, #e8b95a, #b9842f); color: #241506;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.35);
+  }
+  #tabTabs button:focus-visible, #camRow button:focus-visible, #btnLock:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  #badge {
+    justify-self: end; align-self: start;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 8px 12px; font-size: 11px; line-height: 1.5; color: rgba(241, 226, 194, 0.86);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); text-align: right; white-space: nowrap;
+  }
+  #badge b { color: var(--gold); font-size: 12px; display: block; letter-spacing: 0.02em; }
+
+  #infoCard {
+    position: fixed; left: calc(14px + var(--sal)); bottom: calc(14px + var(--sab));
+    max-width: min(640px, calc(100vw - 28px));
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 10px 13px; font-size: 12px; line-height: 1.6; color: rgba(241, 226, 194, 0.94);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); z-index: 5;
+  }
+  #infoCard .row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+  #infoCard b { color: var(--gold); }
+  .pill {
+    display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    background: rgba(255, 216, 140, 0.16); color: var(--gold); border: 1px solid rgba(255, 216, 140, 0.34);
+  }
+  .pill.open { background: rgba(120, 200, 120, 0.2); color: #b9f0b0; border-color: rgba(140, 220, 140, 0.45); }
+  .pill.closed { background: rgba(230, 110, 80, 0.22); color: #ffc0a8; border-color: rgba(240, 130, 96, 0.5); }
+
+  #actionRow {
+    position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + var(--sab));
+    display: flex; gap: 8px; align-items: center; z-index: 6;
+  }
+  #btnLock {
+    background: linear-gradient(180deg, #e8b95a, #b9842f); color: #241506;
+    padding: 11px 20px; font-size: 14px;
+    box-shadow: 0 3px 12px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.35);
+  }
+  #btnLock.openState { background: linear-gradient(180deg, #8fd08a, #4f9a52); color: #0d2410; }
+  #btnLock[hidden] { display: none; }
+
+  #camRow {
+    position: fixed; right: calc(14px + var(--sar)); bottom: calc(14px + var(--sab));
+    display: flex; gap: 4px; padding: 4px;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 999px;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); z-index: 6;
+    max-width: calc(100vw - 28px); overflow-x: auto; scrollbar-width: none;
+  }
+  #camRow::-webkit-scrollbar { display: none; }
+  #camRow button { font-size: 12px; padding: 7px 12px; }
+  #hint {
+    position: fixed; right: calc(14px + var(--sar)); bottom: calc(64px + var(--sab));
+    background: rgba(14, 9, 5, 0.62); border: 1px solid rgba(214, 168, 92, 0.22); border-radius: 999px;
+    padding: 6px 12px; font-size: 11.5px; color: rgba(241, 226, 194, 0.86); white-space: nowrap;
+    pointer-events: none; z-index: 4; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  }
+  #hint b { color: var(--gold); font-weight: 700; }
+
+  #vesselLabels { position: fixed; inset: 0; pointer-events: none; z-index: 3; overflow: hidden; }
+  .vesselLabel {
+    position: absolute; transform: translate(-50%, -100%); text-align: center; white-space: nowrap;
+    background: rgba(16, 11, 8, 0.74); border: 1px solid rgba(214, 168, 92, 0.4); border-radius: 10px;
+    padding: 5px 11px 6px; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  }
+  .vesselLabel b { display: block; font-size: 13px; color: var(--gold); letter-spacing: -0.1px; }
+  .vesselLabel b small { font-size: 10px; font-weight: 600; color: rgba(241, 226, 194, 0.6); margin-left: 4px; letter-spacing: 0.04em; }
+  .vesselLabel em { display: block; font-style: normal; font-size: 10.5px; color: rgba(241, 226, 194, 0.84); margin-top: 2px; }
+
+  #boot {
+    position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
+    flex-direction: column; gap: 10px; background: radial-gradient(90% 90% at 50% 45%, #26202e, #100c10);
+    color: var(--gold-dim); font-size: 14px; letter-spacing: 0.02em; text-align: center; padding: 20px;
+    transition: opacity 320ms ease;
+  }
+  #boot.done { opacity: 0; pointer-events: none; }
+  #boot.hide { display: none; }
+  #boot small { color: rgba(241,226,194,0.6); font-size: 12px; }
+
+  @media (max-height: 540px) {
+    #hudTop { padding-top: calc(6px + var(--sat)); gap: 6px; }
+    #placeTitle { padding: 5px 9px; gap: 6px; }
+    #placeName { font-size: 12.5px; }
+    #placeTag { display: none; }
+    #tabTabs button { padding: 7px 10px; font-size: 11.5px; }
+    #badge { display: none; }
+    #infoCard { font-size: 10.5px; padding: 6px 9px; bottom: calc(8px + var(--sab)); max-width: min(430px, 58vw); line-height: 1.45; }
+    #camRow { bottom: calc(8px + var(--sab)); }
+    #camRow button { padding: 6px 9px; font-size: 11px; }
+    #hint { display: none; }
+    #btnLock { padding: 8px 14px; font-size: 12.5px; bottom: calc(10px + var(--sab)); }
+    #actionRow { bottom: calc(10px + var(--sab)); }
+    .vesselLabel { padding: 3px 7px 4px; }
+    .vesselLabel em { display: none; }
+    .vesselLabel b { font-size: 11px; }
+  }
+  @media (max-width: 760px) {
+    #badge { display: none; }
+    #hint { display: none; }
+    #tabTabs { max-width: calc(100vw - 190px); }
+    #placeTag { max-width: 30vw; }
+  }
+  @media (prefers-reduced-motion: reduce) { #boot, #tabTabs button, #camRow button, #btnLock { transition: none; } }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="stage" aria-label="다크엔진 운하 표준 키트 쇼케이스 3D 화면"></div>
+<div id="vignette"></div>
+
+<header id="hudTop">
+  <div id="placeTitle">
+    <span id="placeIcon" aria-hidden="true">🚢</span>
+    <div>
+      <b id="placeName">운하 전체 개요</b>
+      <small id="placeTag">흙 제방 → 수로 → 수문 → 아치교 → 부두·크레인·선착장 → 등대 · 항구</small>
+    </div>
+  </div>
+  <nav id="tabTabs" aria-label="운하 쇼케이스 탭">
+    <button type="button" data-tab="overview" class="on">🚢 운하 전체</button>
+    <button type="button" data-tab="lock">🚪 가동식 수문</button>
+    <button type="button" data-tab="vessels">⛵ 선박 3종</button>
+    <button type="button" data-tab="kit">🧱 12종 진열</button>
+  </nav>
+  <div id="badge"><b>다크엔진 운하 표준 v1.0.0</b>canal_kit_darkengine · 외부 이미지 0</div>
+</header>
+
+<div id="vesselLabels" aria-hidden="true"></div>
+<div id="infoCard"></div>
+
+<div id="actionRow">
+  <button type="button" id="btnLock" aria-label="수문 열기 닫기" hidden>🔒 수문 닫기</button>
+</div>
+
+<nav id="camRow" aria-label="카메라 시점"></nav>
+<div id="hint"><b>드래그</b> 회전 · <b>휠</b> 확대 · <b>1~4</b> 탭 · <b>L</b> 수문</div>
+<div id="boot">다크엔진 운하 표준 키트를 불러오는 중…<small>운하 12종 + 선박 3종(나룻배·바지선·캐랙) + 가동식 수문 — 절차 PBR 생성</small></div>
+
+<script type="module">
+import * as THREE from 'three';
+import {
+  createCanalComposition, createCanalKit, CANAL_STANDARD, CANAL_GRID, MODULE_CATALOG, VESSEL_IDS, VESSELS, canalTerrainHeight
+} from './src/act2/canal_kit_darkengine.js';
+
+const params = new URLSearchParams(location.search);
+const manual = params.get('manual') === '1';
+const TABS = ['overview', 'lock', 'vessels', 'kit'];
+const startTab = TABS.includes(params.get('tab')) ? params.get('tab') : 'overview';
+const startLock = params.get('lock') === 'closed' ? 0 : 1;
+const CAM_IDS = ['overview', 'canal', 'harbor', 'lock', 'lockUp', 'vessels', 'kit'];
+let startCam = CAM_IDS.includes(params.get('cam')) ? params.get('cam') : startTab;
+
+const stage = document.getElementById('stage');
+const bootEl = document.getElementById('boot');
+const infoEl = document.getElementById('infoCard');
+const placeIcon = document.getElementById('placeIcon');
+const placeName = document.getElementById('placeName');
+const placeTag = document.getElementById('placeTag');
+const tabTabs = document.getElementById('tabTabs');
+const camRow = document.getElementById('camRow');
+const btnLock = document.getElementById('btnLock');
+const vesselLabelsEl = document.getElementById('vesselLabels');
+
+const probe = { ready: false, tab: startTab, cam: startCam, errors: [], frames: 0, stats: null, info: null };
+window.__CANAL__ = probe;
+window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
+window.addEventListener('unhandledrejection', (e) => probe.errors.push('unhandledrejection: ' + String(e.reason)));
+
+/* ═══════════ 렌더러 · 장면 · 하늘 · 조명 ═══════════ */
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.32;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1c2740);
+scene.fog = new THREE.FogExp2(0xb4bcc4, 0.0026);
+const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.2, 1200);
+
+/* 하늘 돔(정점 색 그라디언트: 황혼 금빛 지평선 → 청람 꼭대기) */
+{
+  const R = 560;
+  const geo = new THREE.SphereGeometry(R, 36, 20);
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const cTop = new THREE.Color(0x1e2b4a), cMid = new THREE.Color(0x5f7399), cHor = new THREE.Color(0xf0bb82), cLow = new THREE.Color(0x3a352f);
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i) / R;
+    if (y < 0) c.copy(cHor).lerp(cLow, Math.min(1, -y * 4.0));
+    else if (y < 0.22) c.copy(cHor).lerp(cMid, y / 0.22);
+    else c.copy(cMid).lerp(cTop, Math.min(1, (y - 0.22) / 0.5));
+    colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const sky = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+  sky.name = 'SkyDome'; sky.renderOrder = -10;
+  scene.add(sky);
+}
+/* 원경 능선 링 — 지평선 가림 */
+{
+  const seg = 96, R = 300;
+  const rpos = [], rcol = [], ridx = [];
+  const cLo = new THREE.Color(0x2c3640), cHi = new THREE.Color(0x5d6e8a);
+  for (let i = 0; i <= seg; i++) {
+    const a = (i / seg) * Math.PI * 2;
+    const cx = Math.cos(a) * R + 8, cz = Math.sin(a) * R;
+    const h = 30 + 20 * Math.abs(Math.sin(i * 0.37)) + 12 * Math.sin(a * 3.1 + 0.8) + 7 * Math.sin(a * 7.3 + 0.2);
+    rpos.push(cx, -40, cz, cx, h, cz);
+    rcol.push(cLo.r, cLo.g, cLo.b, cHi.r, cHi.g, cHi.b);
+    if (i < seg) { const pp = i * 2; ridx.push(pp, pp + 2, pp + 1, pp + 1, pp + 2, pp + 3); }
+  }
+  const rg = new THREE.BufferGeometry();
+  rg.setAttribute('position', new THREE.Float32BufferAttribute(rpos, 3));
+  rg.setAttribute('color', new THREE.Float32BufferAttribute(rcol, 3));
+  rg.setIndex(ridx); rg.computeVertexNormals();
+  const ridge = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ vertexColors: true, fog: true, side: THREE.DoubleSide }));
+  ridge.name = 'DistantRidge';
+  scene.add(ridge);
+}
+
+const sunDir = new THREE.Vector3(-0.56, 0.46, 0.69).normalize();
+const sun = new THREE.DirectionalLight(0xffd2a0, 4.5);
+sun.position.copy(sunDir).multiplyScalar(150).add(new THREE.Vector3(8, 0, 0));
+sun.target.position.set(8, 0, 0);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.near = 20; sun.shadow.camera.far = 340;
+sun.shadow.camera.left = -84; sun.shadow.camera.right = 84;
+sun.shadow.camera.top = 64; sun.shadow.camera.bottom = -64;
+sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.05;
+scene.add(sun); scene.add(sun.target);
+const hemi = new THREE.HemisphereLight(0xa9c0e2, 0x5c5140, 2.0);
+scene.add(hemi);
+const fill = new THREE.DirectionalLight(0x8fa6d2, 0.9);
+fill.position.set(60, 36, -48);
+scene.add(fill);
+
+/* ═══════════ ② 운하 표준 컴포지션 + ③ 12종 진열 키트 ═══════════ */
+const comp = createCanalComposition({ seed: 0xca7a1 });
+scene.add(comp.group);
+const style = comp.style;
+comp.setLock(startLock, { immediate: true });
+
+const kitWrap = comp.kit.buildAll({});
+kitWrap.visible = false;
+{
+  const gp = new THREE.Mesh(new THREE.PlaneGeometry(46, 46), new THREE.MeshStandardMaterial({ color: 0x2b2622, roughness: 1, metalness: 0 }));
+  gp.rotation.x = -Math.PI / 2; gp.position.set(0, -1.34, 1.2); gp.receiveShadow = true; gp.name = 'KitGround';
+  kitWrap.add(gp);
+}
+scene.add(kitWrap);
+const kitLockGroup = kitWrap.children.find((c) => c && c.userData && c.userData.moduleKey === 'lock-gate');
+const kitLock = kitLockGroup ? kitLockGroup.userData.lock : null;
+
+/* ═══════════ 탭 · 카메라 프리셋 · 궤도 컨트롤 ═══════════ */
+const TAB_DEFS = {
+  overview: { icon: '🚢', name: '운하 전체 개요', tag: '흙 제방 0~1단계 → 수로 · 수문 · 아치교 · 부두 · 크레인 · 선착장 → 등대 · 항구 · 선박 3종', cam: 'overview' },
+  lock: { icon: '🚪', name: '가동식 목조 수문', tag: '여닫이 목조 문짝 2짝 · 톱니 윈치 2기 · 닫힘 시 상류 +0.42m · 하류 포말', cam: 'lock' },
+  vessels: { icon: '⛵', name: '선박 3종 비교', tag: '운하 나룻배 4.3m · 물자 수송 바지선 9.2m · 대형 범선 캐랙 22m', cam: 'vessels' },
+  kit: { icon: '🧱', name: '운하 키트 12종 진열', tag: '시안 시트와 같은 순서 — 4×3 진열 · 가동식 수문 포함', cam: 'kit' }
+};
+const CAM_DEFS = {
+  overview: { label: '🛰️ 조감', target: [15, 1.5, -2.0], yaw: 0.34, pitch: 0.54, dist: 122, fov: 35 },
+  canal: { label: '🛶 수로 근경', target: [-18, 0.9, 0], yaw: 0.55, pitch: 0.44, dist: 31, fov: 42 },
+  harbor: { label: '⚓ 항구·등대', target: [46, 2.5, 2], yaw: 0.55, pitch: 0.34, dist: 54, fov: 38 },
+  lock: { label: '🚪 수문 근경', target: [-9.0, 1.35, 0], yaw: 1.42, pitch: 0.32, dist: 10.5, fov: 44 },
+  lockUp: { label: '⬆️ 상류 물길', target: [-9.0, 1.35, 0], yaw: 4.75, pitch: 0.32, dist: 10.5, fov: 44 },
+  vessels: { label: '⛵ 선박 3종', target: [56.5, 5.0, -14.8], yaw: 0.05, pitch: 0.14, dist: 52, fov: 34 },
+  kit: { label: '🧱 12종 진열', target: [0, 0.4, 1.2], yaw: 0.38, pitch: 0.56, dist: 61, fov: 34 }
+};
+const TAB_CAMS = { overview: ['overview', 'canal', 'harbor'], lock: ['lock', 'lockUp'], vessels: ['vessels'], kit: ['kit'] };
+
+const camState = { target: new THREE.Vector3(), yaw: 0, pitch: 0.5, dist: 100, fov: 35 };
+function applyCamera() {
+  camera.fov = camState.fov;
+  camera.updateProjectionMatrix();
+  const cp = Math.cos(camState.pitch), sp = Math.sin(camState.pitch);
+  camera.position.set(
+    camState.target.x + camState.dist * Math.sin(camState.yaw) * cp,
+    camState.target.y + camState.dist * sp,
+    camState.target.z + camState.dist * Math.cos(camState.yaw) * cp
+  );
+  camera.lookAt(camState.target);
+}
+function setCam(id) {
+  if (!CAM_DEFS[id]) return probe.cam;
+  probe.cam = id;
+  const c = CAM_DEFS[id];
+  camState.target.set(c.target[0], c.target[1], c.target[2]);
+  camState.yaw = c.yaw; camState.pitch = c.pitch; camState.dist = c.dist; camState.fov = c.fov;
+  applyCamera();
+  for (const b of camRow.querySelectorAll('button')) b.classList.toggle('on', b.dataset.cam === id);
+  return id;
+}
+function buildCamRow(tab) {
+  camRow.innerHTML = '';
+  for (const cid of TAB_CAMS[tab]) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.dataset.cam = cid; b.textContent = CAM_DEFS[cid].label;
+    b.addEventListener('click', () => { setCam(cid); stepFrame(0.0001); });
+    camRow.appendChild(b);
+  }
+}
+
+/* ═══════════ 선박 3종 비교 진열 ═══════════ */
+const VESSEL_SHOW = {
+  'large-carrack': { x: 46.0, y: 0, z: -15.6, yaw: 0.06, label: [46.0, 16.4, -15.6] },
+  'cargo-barge': { x: 65.4, y: 0, z: -14.6, yaw: 0.0, label: [65.4, 4.5, -14.6] },
+  'canal-rowboat': { x: 75.6, y: 0, z: -13.2, yaw: 0.0, label: [75.6, 2.25, -13.2] }
+};
+for (const id of VESSEL_IDS) {
+  const V = VESSELS[id];
+  const el = document.createElement('div');
+  el.className = 'vesselLabel';
+  el.dataset.vessel = id;
+  el.innerHTML = '<b>' + V.icon + ' ' + V.label + '<small>' + V.en + '</small></b><em>길이 ' + V.length + 'm · 폭 ' + V.beam + 'm · ' + (V.masts ? '돛대 ' + V.masts + '본' : '노 ' + V.oars + '자루') + ' · 부력 피치/롤</em>';
+  vesselLabelsEl.appendChild(el);
+}
+const vesselLabelEls = [...vesselLabelsEl.querySelectorAll('.vesselLabel')];
+const _v = new THREE.Vector3();
+function updateVesselLabels() {
+  const on = activeTab === 'vessels';
+  for (const el of vesselLabelEls) {
+    if (!on) { el.style.display = 'none'; continue; }
+    const spot = VESSEL_SHOW[el.dataset.vessel];
+    el.style.display = 'block';
+    _v.set(spot.label[0], spot.label[1], spot.label[2]).project(camera);
+    el.style.left = ((_v.x * 0.5 + 0.5) * window.innerWidth).toFixed(1) + 'px';
+    el.style.top = ((-_v.y * 0.5 + 0.5) * window.innerHeight).toFixed(1) + 'px';
+    el.style.opacity = _v.z < 1 ? '1' : '0';
+  }
+}
+function showcaseVessels(simTime) {
+  for (const v of comp.vessels.list) {
+    const p = VESSEL_SHOW[v.id];
+    v.setPose(p.x, p.y, p.z, p.yaw);
+    v.update(0, simTime);
+  }
+}
+
+/* ═══════════ UI ═══════════ */
+let activeTab = 'overview';
+function lockPillHTML() {
+  const g = comp.getLockState();
+  const cls = g.closed ? 'closed' : g.open ? 'open' : '';
+  const label = g.closed ? '닫힘' : g.open ? '열림' : '전환 중';
+  return '<span class="pill ' + cls + '">' + label + '</span>';
+}
+function syncUI() {
+  const def = TAB_DEFS[activeTab];
+  placeIcon.textContent = def.icon; placeName.textContent = def.name; placeTag.textContent = def.tag;
+  btnLock.hidden = activeTab !== 'lock';
+  const g = comp.getLockState();
+  btnLock.textContent = g.target > 0.5 || g.open ? '🔒 수문 닫기' : '🔓 수문 열기';
+  btnLock.classList.toggle('openState', !(g.target > 0.5 || g.open));
+  for (const b of tabTabs.querySelectorAll('button')) b.classList.toggle('on', b.dataset.tab === activeTab);
+  const st = comp.getStats();
+  if (activeTab === 'overview') {
+    const ns = st.nature, by = ns.trees.bySpecies;
+    infoEl.innerHTML = '<div class="row"><span><b>운하 전체</b> · 타일 <b>' + st.tileCount + '</b>개 (' + MODULE_CATALOG.length + '종 중)</span>' +
+      '<span>흙 제방 2 → 수로 5 → 수문 1 → 아치교 2 → 부두·크레인·선착장·계단·등대 5</span></div>' +
+      '<div class="row"><span>선박 <b>3척</b> (나룻배 수로 항해 · 바지선 항구 순항 · 캐랙 정박) · 조경 교목 ' + ns.trees.total + '그루 · 강변 버드나무 ' + comp.bankWillowCount + '그루 · 바위 ' + ns.boulders.total + '개</span></div>' +
+      '<div class="row"><span>수문 ' + lockPillHTML() + ' 상류 +' + (g.upstreamRise).toFixed(2) + 'm · 총 <b>' + st.tris.toLocaleString() + '</b> tri · 외부 이미지 0</span></div>';
+  } else if (activeTab === 'lock') {
+    infoEl.innerHTML = '<div class="row"><span><b>가동식 목조 수문</b> ' + lockPillHTML() + ' 문짝 ' + g.doorAngleDeg.toFixed(0) + '° / ' + (CANAL_STANDARD.lock.openAngle * 180 / Math.PI).toFixed(0) + '° · 윈치 회전 ' + (g.t * 4.2 * 360).toFixed(0) + '°</span>' +
+      '<span>상류 수위 <b>+' + g.upstreamRise.toFixed(2) + 'm</b> · 하류 포말 ' + (g.waterFall * 100).toFixed(0) + '% · ' + (g.passable ? '통행 가능' : '통행 차단') + '</span></div>' +
+      '<div class="row"><span>문짝 2짝 여닫이(약 95°) · 톱니 윈치 ' + CANAL_STANDARD.lock.gearTeeth + '니 × 2기 · 쇠사슬 ' + CANAL_STANDARD.lock.chainCount + '줄 · 물 흐름 셰이더 uTime</span></div>';
+  } else if (activeTab === 'vessels') {
+    const vs = st.vessels;
+    infoEl.innerHTML = '<div class="row"><span>' + vs.map((v) => '<b>' + VESSELS[v.id].icon + ' ' + VESSELS[v.id].label + '</b> ' + VESSELS[v.id].length + 'm · ' + v.tris.toLocaleString() + ' tri').join(' &nbsp;|&nbsp; ') + '</span></div>' +
+      '<div class="row"><span>로프트 선체 + 부력 피치 ' + (CANAL_STANDARD.vessel.buoyancyPitchAmp * 180 / Math.PI).toFixed(1) + '° · 롤 ' + (CANAL_STANDARD.vessel.buoyancyRollAmp * 180 / Math.PI).toFixed(1) + '° · 보브 ±' + CANAL_STANDARD.vessel.bobAmp + 'm — 물결 위 흔들림</span></div>';
+  } else {
+    infoEl.innerHTML = '<div class="row"><span><b>운하 키트 12종</b> — ' + MODULE_CATALOG.map((m) => m.index + ' ' + m.label).join(' · ') + '</span></div>' +
+      '<div class="row"><span>0~1단계: 직선·곡선·T자·흙 제방 &nbsp;|&nbsp; 2~3단계: 수문·1연/2연 아치교·계류 부두·선착장·계단 선착장·목조 크레인·등대</span></div>';
+  }
+}
+function setTab(id) {
+  if (!TAB_DEFS[id]) return probe.tab;
+  activeTab = id; probe.tab = id;
+  const isKit = id === 'kit';
+  comp.group.visible = !isKit;
+  kitWrap.visible = isKit;
+  if (id !== 'vessels') {
+    const cp = comp.getAnchors().carrack;
+    comp.vessels.carrack.setPose(cp.x, cp.y, cp.z, cp.yaw);
+  }
+  buildCamRow(id);
+  setCam(TAB_DEFS[id].cam);
+  syncUI();
+  return id;
+}
+for (const b of tabTabs.querySelectorAll('button')) b.addEventListener('click', () => { setTab(b.dataset.tab); stepFrame(0.0001); });
+btnLock.addEventListener('click', () => { comp.toggleLock(); stepFrame(0.0001); syncUI(); });
+
+/* ═══════════ 포인터 · 키보드 ═══════════ */
+const canvas = renderer.domElement;
+const pointers = new Map();
+let pinchDist = 0;
+canvas.addEventListener('pointerdown', (ev) => {
+  pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
+  if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinchDist = Math.hypot(a.x - b.x, a.y - b.y); }
+});
+canvas.addEventListener('pointermove', (ev) => {
+  const p = pointers.get(ev.pointerId);
+  if (!p) return;
+  const dx = ev.clientX - p.x, dy = ev.clientY - p.y;
+  p.x = ev.clientX; p.y = ev.clientY;
+  if (pointers.size === 1) {
+    camState.yaw -= dx * 0.0045;
+    camState.pitch = Math.max(0.04, Math.min(1.35, camState.pitch + dy * 0.0032));
+    applyCamera();
+  } else if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    const nd = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinchDist > 0) { camState.dist = Math.max(8, Math.min(220, camState.dist * (pinchDist / nd))); applyCamera(); }
+    pinchDist = nd;
+  }
+});
+const endPointer = (ev) => { pointers.delete(ev.pointerId); pinchDist = 0; };
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('wheel', (ev) => {
+  ev.preventDefault();
+  camState.dist = Math.max(6, Math.min(230, camState.dist * (1 + ev.deltaY * 0.0009)));
+  applyCamera();
+}, { passive: false });
+window.addEventListener('keydown', (ev) => {
+  if (ev.key === '1') window.__CANAL_SET_TAB__('overview');
+  else if (ev.key === '2') window.__CANAL_SET_TAB__('lock');
+  else if (ev.key === '3') window.__CANAL_SET_TAB__('vessels');
+  else if (ev.key === '4') window.__CANAL_SET_TAB__('kit');
+  else if (ev.key === 'l' || ev.key === 'L') window.__CANAL_TOGGLE_LOCK__(true);
+});
+window.addEventListener('resize', () => {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  updateVesselLabels();
+});
+
+/* ═══════════ 프레임 진행 (수동/자동) ═══════════ */
+let simTime = 0;
+function stepFrame(dt) {
+  simTime += dt;
+  style.materials.water.userData.waterUniforms.uTime.value = simTime;
+  if (activeTab === 'kit') {
+    if (kitLock) kitLock.update(dt);
+  } else {
+    comp.update(dt);
+    if (activeTab === 'vessels') showcaseVessels(simTime);
+  }
+  applyCamera();
+  updateVesselLabels();
+  renderer.render(scene, camera);
+}
+window.__CANAL_SET_TAB__ = (id) => { setTab(id); stepFrame(0.0001); return probe.tab; };
+window.__CANAL_SET_CAM__ = (id) => { const r = setCam(id); stepFrame(0.0001); return r; };
+window.__CANAL_STEP__ = (n = 1, dt = 0.05) => {
+  const k = Math.max(1, n | 0);
+  for (let i = 0; i < k; i++) { stepFrame(dt); probe.frames += 1; }
+  syncUI();
+  return { frames: probe.frames, tab: probe.tab, lock: comp.getLockState() };
+};
+window.__CANAL_SET_LOCK__ = (level, immediate = true) => { const s = comp.setLock(level, { immediate }); stepFrame(0.0001); syncUI(); return s; };
+window.__CANAL_OPEN_LOCK__ = (immediate = true) => window.__CANAL_SET_LOCK__(1, immediate);
+window.__CANAL_CLOSE_LOCK__ = (immediate = true) => window.__CANAL_SET_LOCK__(0, immediate);
+window.__CANAL_TOGGLE_LOCK__ = (immediate = true) => {
+  const g = comp.getLockState();
+  return window.__CANAL_SET_LOCK__(g.target > 0.5 || g.open ? 0 : 1, immediate);
+};
+window.__CANAL_INFO__ = () => {
+  let kitTris = 0;
+  kitWrap.traverse((o) => { if (o.isMesh && o.geometry) kitTris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
+  return {
+    tab: probe.tab, cam: probe.cam, frames: probe.frames, errors: probe.errors.slice(0, 10),
+    adapted: { innerW: window.innerWidth, innerH: window.innerHeight, scrollW: document.documentElement.scrollWidth },
+    stats: comp.getStats(), kitTris: Math.round(kitTris),
+    camera: { target: camState.target.toArray(), yaw: camState.yaw, pitch: camState.pitch, dist: camState.dist, fov: camState.fov },
+    lock: comp.getLockState(), simTime
+  };
+};
+
+/* ═══════════ 부팅 ═══════════ */
+setTab(startTab);
+setCam(startCam);
+applyCamera();
+stepFrame(0.0001);
+probe.stats = comp.getStats();
+probe.ready = true;
+window.__CANAL_SCENE__ = scene;
+window.__CANAL_CAMERA__ = camera;
+window.__CANAL_COMP__ = comp;
+bootEl.classList.add('done');
+setTimeout(() => bootEl.classList.add('hide'), 360);
+
+if (!manual) {
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
+    last = now;
+    stepFrame(dt);
+    probe.frames += 1;
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
