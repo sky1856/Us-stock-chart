@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<title>HUD v3 자동 먹기 QA 하네스 (물약 35% 임계 · 자동 사용 콜백)</title>
+<link rel="stylesheet" href="../src/act1/act1_hud_v3.css">
+<style>
+  html, body { height: 100%; margin: 0; background: #14110d; overflow: hidden; }
+  :root { --safe-top: 0px; --safe-right: 0px; --safe-bottom: 0px; --safe-left: 0px; }
+</style>
+</head>
+<body>
+<div id="hud-v3-root"></div>
+<script type="module">
+import { mountHudV3 } from '../src/act1/act1_hud_v3.js';
+
+/* QA 전용 — 자동 먹기 콜백(onAutoPotion · onAutoUseChange)을 기록한다 */
+window.__hudV3Hits = { autoPotion: [], autoUse: [], potion: [], attack: 0, heavy: 0, dodge: 0 };
+const hud = mountHudV3(document.getElementById('hud-v3-root'), {
+  onAttack: () => { window.__hudV3Hits.attack++; },
+  onHeavy: () => { window.__hudV3Hits.heavy++; },
+  onDodge: () => { window.__hudV3Hits.dodge++; },
+  onSkill: () => {},
+  onPotion: (k) => { window.__hudV3Hits.potion.push(k); },
+  onAutoPotion: (k) => { window.__hudV3Hits.autoPotion.push(k); },
+  onAutoUseChange: (k, enabled) => { window.__hudV3Hits.autoUse.push([k, enabled]); },
+  onInteract: () => {}, onBag: () => {}, onRank: () => {}, onQuest: () => {}, onMenu: () => {}, onSlot: () => {}, onJoystick: () => {}
+}, {
+  initial: { level: 1, hp: 100, maxHp: 100, mp: 60, maxMp: 60, gold: 0, expPct: 0,
+             quest: { index: 1, total: 4, title: '촌장님의 편지' }, potions: { hp: 3, mp: 2 } }
+});
+window.__hud = hud;
+window.__hudV3Ready = true;
+</script>
+</body>
+</html>
