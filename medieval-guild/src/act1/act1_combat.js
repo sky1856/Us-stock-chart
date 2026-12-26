@@ -724,7 +724,7 @@
     /* 2026-12-26 1탄 — 첫 상호작용은 '상자 클로즈업 → 20초 회상'까지. 회상이 끝난 뒤 다시 열면 유품 수령. */
     if (!INDOOR_STATE.cinemaDone) { startChestCinema(false, 'interact'); return; }
     if (WORLD.setCabinChestOpen) WORLD.setCabinChestOpen(0.42);
-    sfx('door');
+    sfx('chest');
     showHeirloomPopup(function () {
       receiveHeirloom();
       A1.updateHud();
@@ -1675,7 +1675,7 @@
       S.mp = Math.min(S.maxMp, S.mp + 30);
       dmgNumber(player.x, player.group.position.y + 1.7, player.z, '+' + Math.round(S.mp - bm) + ' MP', 'heal');
     }
-    sfx('pickup');
+    sfx('potion');
     A1.updateHud();
     if (A1.bagOpen) renderBag();
   }
@@ -1856,7 +1856,7 @@
     var stick = el('a1Stick'), knob = el('a1StickKnob');
     function isInteractiveTarget(t) {
       if (!t || !t.closest) return false;
-      return !!t.closest('.a1-fbtn, #a1Stats, #a1QuestBox, #a1MiniWrap, #a1BagBtn, #a1MuteBtn, #a1Upgrade, #a1Prompt, #a1Bag, #a1ItemPop, #a1LetterPop, #a1Flash, #a1FlashVideo, #a1Rotate, button, a, input');
+      return !!t.closest('.a1-fbtn, #a1Stats, #a1QuestBox, #a1MiniWrap, #a1MenuPop, #a1BagBtn, #a1MuteBtn, #a1Upgrade, #a1Prompt, #a1Bag, #a1ItemPop, #a1LetterPop, #a1Flash, #a1FlashVideo, #a1Rotate, button, a, input');
     }
     function touchById(list, id) { for (var i = 0; i < list.length; i++) if (list[i].identifier === id) return list[i]; return null; }
     window.addEventListener('touchstart', function (e) {
@@ -1911,7 +1911,12 @@
     el('pBtnMp').addEventListener('click', function () { usePotion('mp'); });
 
     el('a1Upgrade').addEventListener('click', doUpgrade);
-    el('a1BagBtn').addEventListener('click', function () { A1.openBag(); });
+    el('a1BagBtn').addEventListener('click', function () { A1.closeMenu(); A1.openBag(); });
+    /* 2탄 상단 메뉴 5버튼 — 가방 옆 스킬 · 퀘스트 · 직위 · 설정 */
+    var msq = el('a1MenuSkills'); if (msq) msq.addEventListener('click', function (e) { if (e) e.stopPropagation(); A1.toggleMenu('skills'); });
+    var mqq = el('a1MenuQuests'); if (mqq) mqq.addEventListener('click', function (e) { if (e) e.stopPropagation(); A1.closeMenu(); toggleQuests(); });
+    var mrq = el('a1MenuRank'); if (mrq) mrq.addEventListener('click', function (e) { if (e) e.stopPropagation(); A1.toggleMenu('rank'); });
+    var mst = el('a1MenuSettings'); if (mst) mst.addEventListener('click', function (e) { if (e) e.stopPropagation(); A1.toggleMenu('settings'); });
     var qt = el('a1QuestToggle');
     if (qt) qt.addEventListener('click', function (e) { e.preventDefault(); toggleQuests(); });
     var qtabMain = el('a1TabMain'), qtabSub = el('a1TabSub');
@@ -2741,6 +2746,7 @@
       peaceful: heroPeaceful(),
       combatT: Math.round(player.combatT * 100) / 100,
       joystick: A1.joyInfo(),
+      hdHud: (typeof A1.hdHudInfo === 'function') ? A1.hdHudInfo() : null,
       audio: (window.Act1Audio && window.Act1Audio.debugState) ? window.Act1Audio.debugState() : null,
       audioZone: audioZoneLast,
       ai: {
@@ -3001,6 +3007,173 @@
   function classIco() { return CLASS_ICO[S.classId] || 'sword'; }
   A1.icoSvg = icoSvg;
 
+  /* ══════════════════════════════════════════════════════════════════════════
+   * 2탄 (2026-12-26) — 투명 다크판타지 전투 UI 연동
+   *  · 좌상단 주인공 얼굴 초상화(assets/portraits/act1-hero-{class}-{gender}.jpg)
+   *  · PR #773 컬러 다크판타지 SVG 아이콘 34종 + 상단 메뉴 5종(act1_hud_bridge.js 경유)
+   *    — 가방 12슬롯 · 물약 2칸 · 4×4 그리드 · 상세 · 상단 메뉴(가방·스킬·퀘스트·직위·설정)
+   *  · PR #770 직위·칭호 뱃지(직위 메뉴 버튼 레벨 뱃지 + 직위 팝오버)
+   * ══════════════════════════════════════════════════════════════════════════ */
+  function hdBridge() { return (typeof window !== 'undefined' && window.Act1HudBridge) ? window.Act1HudBridge : null; }
+  function setHeroPortrait() {
+    var img = el('a1PortraitImg');
+    var g = S.gender === 'f' ? 'f' : 'm';
+    var src = './assets/portraits/act1-hero-' + S.classId + '-' + g + '.jpg';
+    if (img) { img.src = src; img.alt = S.heroName + ' 초상화'; }
+    var pc = el('a1ClassIco');
+    if (pc) pc.innerHTML = icoSvg(classIco());
+  }
+  var HEIRLOOM_HD = { warrior: 'heirloom_rusty_sword', mage: 'heirloom_oak_staff', rogue: 'heirloom_tooth_daggers', ranger: 'heirloom_hunt_bow' };
+  function hydrateHdUi() {
+    var B = hdBridge();
+    if (!B) return false;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-hd-menu]'), function (node) {
+      var svg = B.menuIcon(node.getAttribute('data-hd-menu'), { size: 22 });
+      if (svg) node.innerHTML = svg;
+    });
+    try {
+      var snap = B.rankSnapshot();
+      var rl = el('a1RankLv'); if (rl) rl.textContent = String(snap.rankLevel);
+      var rm = el('a1MenuRank');
+      if (rm) { rm.setAttribute('aria-label', '직위 · ' + snap.rankNameKo); rm.title = '직위 · ' + snap.rankNameKo; }
+    } catch (e) { /* 직위 모듈 오류는 HUD 를 막지 않는다 */ }
+    return true;
+  }
+  function hdIconIdFor(it) {
+    if (!it) return null;
+    if (it.kind === 'heirloom') return HEIRLOOM_HD[S.classId] || 'heirloom_rusty_sword';
+    if (it.kind === 'pot') return it.id === 'mp' ? 'potion_mp' : 'potion_hp';
+    if (it.kind === 'mat') return it.id === 'rustIron' ? 'rust_iron' : (it.id === 'roughLeather' ? 'leather' : null);
+    var slot = it.slot || '';
+    if (slot === 'pants') return 'cloth_pants';   /* 34종에 없는 슬롯 — 브리지의 천 바지 컬러 아이콘 */
+    if (slot === 'weapon') return CLASS_ICO[S.classId] || 'sword';
+    if (slot === 'offhand') return 'shield';
+    if (slot === 'helm' || slot === 'cape' || slot === 'armor' || slot === 'gloves' || slot === 'boots' || slot === 'belt' || slot === 'amulet' || slot === 'ring1' || slot === 'ring2') return slot;
+    return null;
+  }
+  function hdRarity(r) { return r === 'gold' ? 'heirloom' : (r === 'blue' ? 'rare' : (r === 'silver' ? 'uncommon' : 'common')); }
+  /** 가방·장비창 공용 — PR #773 컬러 아이콘(희귀도 프레임) HTML. 브리지 미준비·미지 아이템은 null(→ icoSvg 폴백) */
+  function hdItemIconHtml(it, size) {
+    var B = hdBridge(); if (!B) return null;
+    var id = hdIconIdFor(it); if (!id) return null;
+    var r = hdRarity(it.rarity);
+    var label = it.name || '';
+    if (id === 'cloth_pants') return B.clothPantsSvg({ size: size, frame: true, rarity: r, label: label });
+    var opts = { size: size, frame: true, rarity: r, label: label };
+    if (it.kind === 'heirloom') { opts.rarity = 'heirloom'; if (S.heirloom && S.heirloom.stage >= 5) opts.tier = 5; }
+    var html = B.itemIcon(id, opts);
+    return html || null;
+  }
+  function hdSlotIconHtml(slotId, it, size) {
+    if (it) {
+      var h = hdItemIconHtml(it, size);
+      if (h) return h;
+      return icoSvg(it.ico || SLOT_ICO[slotId] || 'armor');
+    }
+    var B = hdBridge();
+    if (B) {
+      if (slotId === 'pants') return B.pantsSilhouette({ size: 26 });
+      var s = B.slotSilhouette(slotId, { size: 26 });
+      if (s) return s;
+    }
+    return icoSvg(SLOT_ICO[slotId] || 'armor');
+  }
+
+  /* ── 상단 메뉴 팝오버(스킬 · 직위/칭호 · 설정) ── */
+  var MENU_POP = { open: null };
+  var TOUCH_UI = false;
+  function menuEsc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function menuPopHead(title, sub) {
+    return '<div class="a1-mp-head"><b>' + menuEsc(title) + '</b>' + (sub ? '<small>' + menuEsc(sub) + '</small>' : '') + '<button type="button" class="a1-mp-x" id="a1MenuPopClose" aria-label="닫기">✕</button></div>';
+  }
+  function menuRow(ico, name, desc, key) {
+    return '<div class="a1-mp-row"><span class="a1-ico">' + icoSvg(ico) + '</span><span><b>' + menuEsc(name) + '</b> — ' + menuEsc(desc) + '</span>' + (key ? '<span class="k">' + menuEsc(key) + '</span>' : '') + '</div>';
+  }
+  function menuSkillsHtml() {
+    var c = CFG.CLASSES[S.classId];
+    var heavyIco = { warrior: 'flame', mage: 'flame', rogue: 'daggers', ranger: 'bow' }[S.classId] || 'flame';
+    var html = menuPopHead('스킬', c.name + ' · ' + c.epithet);
+    html += menuRow(c.icon, '기본 공격', (c.attack.type === 'ranged' ? '원거리 · 사거리 ' + c.attack.range + 'm' : '넓은 베기 · 사거리 ' + c.attack.range + 'm') + ' · 위력 ×' + c.attack.mult, TOUCH_UI ? '공격' : 'Space');
+    html += menuRow(heavyIco, '강공격', '위력 ×' + c.heavy.mult + ' · 쿨 ' + c.heavy.cd + '초', TOUCH_UI ? '강공격' : 'Q');
+    html += menuRow('dodge', '회피', '거리 ' + c.dodge.dist + 'm · 무적 ' + c.dodge.iframes + '초', TOUCH_UI ? '회피' : 'Shift');
+    html += menuRow('potion-hp', 'HP 물약 ×' + (S.potions.hp || 0), 'HP +40', '1');
+    html += menuRow('potion-mp', 'MP 물약 ×' + (S.potions.mp || 0), 'MP +30', '2');
+    html += '<div class="a1-mp-note">' + menuEsc(c.hint) + '</div>';
+    return html;
+  }
+  function menuRankHtml() {
+    var B = hdBridge();
+    var html = menuPopHead('직위 · 칭호', '5단계 서임');
+    var snap = null;
+    try { snap = B ? B.rankSnapshot() : null; } catch (e) { snap = null; }
+    if (!snap) { html += '<div class="a1-mp-note">직위 모듈을 불러오는 중…</div>'; return html; }
+    html += '<div class="a1-mp-rank"><span class="a1-mp-emblem">' + snap.rankLevel + '</span><div><b>' + menuEsc(snap.rankNameKo) + '</b><small>' + menuEsc(snap.tierKo + ' · ' + snap.rankLevel + '/5단계') + '</small></div></div>';
+    html += '<div class="a1-mp-note">조건 — ' + menuEsc(snap.requirementKo) + '</div>';
+    if (snap.next) html += '<div class="a1-mp-note">다음 직위 — <b>' + menuEsc(snap.next.nameKo) + '</b> · ' + menuEsc(snap.next.requirementKo) + '</div>';
+    var eqName = '';
+    for (var i = 0; i < snap.titles.length; i++) if (snap.titles[i].equipped) eqName = snap.titles[i].nameKo;
+    html += '<div class="a1-mp-note">칭호 <b>' + snap.unlockedTitles.length + '/' + snap.titles.length + '</b>' + (eqName ? ' · 장착: ' + menuEsc(eqName) : ' · 장착 없음') + '</div>';
+    for (var j = 0; j < snap.titles.length; j++) {
+      var t = snap.titles[j];
+      html += '<div class="a1-mp-title' + (t.unlocked ? ' unlocked' : '') + '"><span class="dot"></span><span>' + menuEsc(t.nameKo) + '</span><span class="cond">' + menuEsc(t.unlocked ? (t.equipped ? '장착 중' : '해금') : t.conditionKo) + '</span></div>';
+    }
+    return html;
+  }
+  function menuSettingsHtml() {
+    var AA = window.Act1Audio;
+    var muted = !!(AA && AA.isMuted && AA.isMuted());
+    var html = menuPopHead('설정', '소리 · 조작');
+    html += menuRow(muted ? 'mute' : 'sound', '사운드', muted ? '꺼짐' : '켜짐', '우상단 소리');
+    html += '<button type="button" class="a1-mp-btn" id="a1MpSoundBtn">' + (muted ? '소리 켜기' : '소리 끄기') + '</button>';
+    html += '<div class="a1-mp-note">이동 — 조이스틱 / WASD · 공격 — Space · 강공격 — Q · 회피 — Shift · 상호작용 — E · 물약 — 1 · 2 · 카메라 회전 — Z · X · 거리 — 마우스 휠</div>';
+    return html;
+  }
+  function renderMenuPop(kind) {
+    var pop = el('a1MenuPop'); if (!pop) return;
+    var html = kind === 'skills' ? menuSkillsHtml() : (kind === 'rank' ? menuRankHtml() : menuSettingsHtml());
+    pop.innerHTML = html;
+    var x = el('a1MenuPopClose');
+    if (x) x.addEventListener('click', function (e) { if (e) e.stopPropagation(); A1.closeMenu(); });
+    var sb = el('a1MpSoundBtn');
+    if (sb) sb.addEventListener('click', function (e) { if (e) e.stopPropagation(); if (window.Act1Audio && window.Act1Audio.toggleMute) window.Act1Audio.toggleMute(); renderMenuPop('settings'); });
+  }
+  var MENU_BTN_IDS = { skills: 'a1MenuSkills', rank: 'a1MenuRank', settings: 'a1MenuSettings' };
+  function syncMenuButtons() {
+    Object.keys(MENU_BTN_IDS).forEach(function (k) {
+      var b = el(MENU_BTN_IDS[k]); if (b) b.classList.toggle('is-active', MENU_POP.open === k);
+    });
+  }
+  A1.closeMenu = function () {
+    MENU_POP.open = null;
+    if (el('a1MenuPop')) el('a1MenuPop').classList.add('a1-hidden');
+    syncMenuButtons();
+    return null;
+  };
+  A1.toggleMenu = function (kind) {
+    if (kind !== 'skills' && kind !== 'rank' && kind !== 'settings') return A1.closeMenu();
+    if (MENU_POP.open === kind) return A1.closeMenu();
+    MENU_POP.open = kind;
+    renderMenuPop(kind);
+    el('a1MenuPop').classList.remove('a1-hidden');
+    syncMenuButtons();
+    return kind;
+  };
+  A1.menuState = function () { return { open: MENU_POP.open, visible: !!(el('a1MenuPop') && !el('a1MenuPop').classList.contains('a1-hidden')) }; };
+  A1.hdHudInfo = function () {
+    var B = hdBridge();
+    var img = el('a1PortraitImg');
+    var snap = null;
+    try { snap = B ? B.rankSnapshot() : null; } catch (e) { snap = null; }
+    return {
+      bridgeReady: !!B,
+      itemIcons: B ? B.itemIconIds.length : 0,
+      menuIcons: B ? B.menuIconIds.length : 0,
+      menuButtons: ['a1BagBtn', 'a1MenuSkills', 'a1MenuQuests', 'a1MenuRank', 'a1MenuSettings'].filter(function (id) { var b = el(id); return !!(b && b.querySelector('svg')); }),
+      portrait: img ? { src: String(img.getAttribute('src') || ''), complete: !!img.complete, w: img.naturalWidth, h: img.naturalHeight } : null,
+      rank: snap ? { rankId: snap.rankId, rankLevel: snap.rankLevel, rankNameKo: snap.rankNameKo, tierKo: snap.tierKo, titleCount: snap.titles.length, unlocked: snap.unlockedTitles.length } : null
+    };
+  };
+
   var SLOT_DEFS = [
     { col: 'L', id: 'helm', name: '투구', ico: 'helm' },
     { col: 'L', id: 'cape', name: '망토', ico: 'cape' },
@@ -3017,7 +3190,8 @@
   ];
   var bagSel = null;
   var SLOT_NAME = {};
-  SLOT_DEFS.forEach(function (d) { SLOT_NAME[d.id] = d.name; });
+  var SLOT_ICO = {};
+  SLOT_DEFS.forEach(function (d) { SLOT_NAME[d.id] = d.name; SLOT_ICO[d.id] = d.ico; });
 
   /* 가방 좌측 실루엣 — S.equipped 슬롯 데이터 그대로: 천 상의·천 바지·천 신발을 입은 만큼만 그리고,
    * 벗으면 맨살(맨발)로 보인다. 망토·투구·허리띠는 장착 시에만 그린다. */
@@ -3079,7 +3253,7 @@
         div.title = filled ? (it.name + ' · ' + d.name + ' 장착 중') : (d.name + ' — 빈 슬롯');
         div.dataset.slot = d.id;
         div.dataset.item = filled ? (it.id || '') : '';
-        div.innerHTML = '<span class="a1-ico">' + icoSvg(filled ? (it.ico || d.ico) : d.ico) + '</span>' +
+        div.innerHTML = '<span class="a1-ico">' + hdSlotIconHtml(d.id, it, 40) + '</span>' +
           (filled ? '<i class="a1-slot-glow"></i>' : '') +
           '<em>' + d.name + '</em>';
         box.appendChild(div);
@@ -3093,7 +3267,8 @@
       var div = document.createElement('div');
       div.className = 'a1-slot pot' + (n > 0 ? ' filled' : '');
       div.title = d.name;
-      div.innerHTML = '<span class="a1-ico">' + icoSvg(d.ico) + '</span><b class="a1-qty">' + n + '</b><em>' + d.name + '</em>';
+      var potHd = n > 0 ? hdItemIconHtml({ kind: 'pot', id: d.id, name: d.name, rarity: d.id === 'hp' ? 'blue' : 'blue' }, 38) : null;
+      div.innerHTML = '<span class="a1-ico">' + (potHd || icoSvg(d.ico)) + '</span><b class="a1-qty">' + n + '</b><em>' + d.name + '</em>';
       div.addEventListener('click', function () { renderDetail({ kind: 'pot', id: d.id, ico: d.ico, name: d.name, qty: n, rarity: 'blue' }); });
       pr.appendChild(div);
     });
@@ -3108,7 +3283,8 @@
       if (i < items.length) {
         var it = items[i];
         cell.className = 'a1-cell r-' + it.rarity + (bagSel && bagSel.kind === it.kind && bagSel.id === it.id ? ' sel' : '');
-        cell.innerHTML = '<span class="a1-ico">' + icoSvg(it.ico) + '</span>' + (it.qty > 1 || (it.kind !== 'heirloom' && it.kind !== 'gear') ? '<b class="a1-qty">' + it.qty + '</b>' : '');
+        var cellHd = hdItemIconHtml(it, 50);
+        cell.innerHTML = '<span class="a1-ico">' + (cellHd || icoSvg(it.ico)) + '</span>' + (it.qty > 1 || (it.kind !== 'heirloom' && it.kind !== 'gear') ? '<b class="a1-qty">' + it.qty + '</b>' : '');
         cell.addEventListener('click', function (it) { return function () { bagSel = it; renderDetail(it); renderGrid(); }; }(it));
       } else {
         cell.className = 'a1-cell empty';
@@ -3121,7 +3297,8 @@
   function renderDetail(it) {
     var d = el('bagDetail');
     if (!it) { d.innerHTML = '<div class="a1-d-empty">아이템을 눌러 자세히 보기</div>'; return; }
-    var html = '<div class="a1-d-ico r-' + it.rarity + '">' + icoSvg(it.ico) + '</div>';
+    var detailHd = hdItemIconHtml(it.kind === 'pot' ? { kind: 'pot', id: it.id, name: it.name, rarity: 'blue' } : it, 52);
+    var html = '<div class="a1-d-ico r-' + it.rarity + '">' + (detailHd || icoSvg(it.ico)) + '</div>';
     if (it.kind === 'heirloom') {
       var h = CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1];
       var cur = CFG.TIER_ATK[S.heirloom.stage - 1], nxt = CFG.TIER_ATK[S.heirloom.stage] || null;
@@ -3183,6 +3360,7 @@
   A1.openBag = function () {
     A1.bagOpen = true;
     bagSel = null;
+    if (A1.closeMenu) A1.closeMenu();
     renderBag();
     el('a1Bag').classList.remove('a1-hidden');
   };
@@ -3196,10 +3374,11 @@
 
 /* ==== END BAG ==== */
 
-  /* ------------------------------------------------------ 사운드 구역 동기화 — 7곡 BGM 자동 크로스페이드 */
+  /* ------------------------------------------------------ 사운드 구역 동기화 — 8곡 BGM 자동 크로스페이드 (2탄: 여관 곡 추가) */
   function audioZoneNow() {
     if (A1.mode === 'indoor') return 'cabin';
     if (A1.mode === 'chief') return 'chief';
+    if (A1.mode === 'inn') return 'inn';
     if (!heroPeaceful()) return 'field';
     return 'village';
   }
@@ -3325,8 +3504,7 @@
       /* 몬스터 스폰 */
       CFG.SPAWNS.forEach(function (sp) { spawnMob(sp.type, sp.x, sp.z); });
 
-      /* HUD 표시 — v89 컴팩트 (좌상단 문장 · 우상단 미니맵+가방+퀘스트 · 하단 좌 조이스틱 · 하단 우 썸 팬) */
-      el('a1Emblem').innerHTML = icoSvg(classIco());
+      /* HUD 표시 — 2탄 투명 UI: 좌상단 주인공 얼굴 초상화 · 우상단 상단 메뉴 5버튼(#773 컬러 아이콘) + 소리 + 미니맵 · 하단 조이스틱/썸 팬 */
       el('a1ClassName').textContent = c.name;
       el('a1WeapName').textContent = CFG.HEIRLOOM[cls][0].name;
       if (el('a1HeroName')) el('a1HeroName').textContent = S.heroName;
@@ -3345,12 +3523,16 @@
         var hi = hv.querySelector('[data-ico]');
         if (hi) hi.setAttribute('data-ico', heavyIco);
       }
-      /* 정적 HTML 의 data-ico 자리들(동전·가방·퀘스트·회피·공격·상호작용·물약·강화)에 SVG 실루엣 주입 */
+      /* 정적 HTML 의 data-ico 자리들(동전·회피·공격·상호작용·강화·소리)에 SVG 실루엣 주입 */
       Array.prototype.forEach.call(document.querySelectorAll('[data-ico]'), function (node) {
         node.innerHTML = icoSvg(node.getAttribute('data-ico'));
       });
       var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+      TOUCH_UI = !!isTouch;
       document.body.classList.toggle('a1-touch', isTouch);
+      /* 2탄 — 초상화 + PR #773 컬러 상단 메뉴 아이콘 + PR #770 직위 레벨 뱃지 */
+      hydrateHdUi();
+      setHeroPortrait();
       el('a1Stats').classList.remove('a1-hidden');
       el('a1QuestBox').classList.remove('a1-hidden');
       el('a1MiniWrap').classList.remove('a1-hidden');

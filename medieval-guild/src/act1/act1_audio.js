@@ -1,11 +1,12 @@
 /* ============================================================================
- * 《꺼져가는 등불의 순례》 1막 — act1_audio.js
- * ① 7곡 필드별 BGM — 장소 자동 크로스페이드(1.4초) + 음소거 토글(#a1MuteBtn)
- *    downloads/bgm-*.mp3 → assets/audio/ 로 복사한 7곡:
- *      bgm-act1-village.mp3 · bgm-act1-village-night.mp3 · bgm-act1-field.mp3
+ * 《꺼져가는 등불의 순례》 1막 — act1_audio.js (v1.1.0 · 2탄)
+ * ① 8곡 필드별 BGM — 장소 자동 크로스페이드(1.4초) + 음소거 토글(#a1MuteBtn)
+ *    downloads/bgm-*.mp3 → assets/audio/ 로 복사한 8곡:
+ *      bgm-act1-village.mp3 · bgm-act1-village-night.mp3 · bgm-act1-inn.mp3 · bgm-act1-field.mp3
  *      bgm-dungeon1-wolf-den.mp3 · bgm-dungeon2-ore-vein.mp3 · bgm-dungeon3-crypt.mp3 · bgm-boss-scout-captain.mp3
  * ② 0원 Web Audio 무지연 합성 SFX — 베기(swing) · 타격(hit) · 강타(heavy) · 스킬(skill) · 방패 가드(guard) ·
- *    회피(dodge) · 드랍(drop) · 줍기/포션(pickup) · 레벨업(levelup) · 포탈(portal) · 피격(hurt) · 문(door) · 화덕(forge)
+ *    회피(dodge) · 드랍(drop) · 줍기(pickup) · 물약(potion) · 상자 열기(chest) · 레벨업(levelup) · 포탈(portal) ·
+ *    피격(hurt) · 문(door) · 화덕(forge)
  * ③ iOS 터치 언락 — 첫 touchstart/pointerdown/keydown 에서 AudioContext resume + 대기 중 BGM 재생
  * ④ QA·디버그 — window.Act1Audio.debugState() (트랙·재생 상태·음소거·SFX 호출 수·언락 여부)
  *
@@ -15,20 +16,21 @@
   'use strict';
 
   var A = {
-    version: '1.0.0-act1', MODULE_ID: 'act1_audio',
+    version: '1.1.0-act1', MODULE_ID: 'act1_audio',
     BASE: './assets/audio/',
     CROSSFADE_SEC: 1.4,
-    /* 7곡 — zone id → 파일·라벨·기본 볼륨 */
+    /* 8곡 — zone id → 파일·라벨·기본 볼륨 (2탄: 여관 「잿빛 멧돼지」 추가) */
     TRACKS: {
       'village': { file: 'bgm-act1-village.mp3', label: '작은 고향 마을 · 낮', gain: 0.42 },
       'village-night': { file: 'bgm-act1-village-night.mp3', label: '작은 고향 마을 · 밤', gain: 0.42 },
+      'inn': { file: 'bgm-act1-inn.mp3', label: '고향 여관 「잿빛 멧돼지」', gain: 0.42 },
       'field': { file: 'bgm-act1-field.mp3', label: '초보 사냥터', gain: 0.40 },
       'dungeon1': { file: 'bgm-dungeon1-wolf-den.mp3', label: '버려진 늑대 굴', gain: 0.42 },
       'dungeon2': { file: 'bgm-dungeon2-ore-vein.mp3', label: '숨겨진 광맥 굴', gain: 0.42 },
       'dungeon3': { file: 'bgm-dungeon3-crypt.mp3', label: '잊혀진 지하 묘지', gain: 0.42 },
       'boss': { file: 'bgm-boss-scout-captain.mp3', label: '정찰대장 — 보스전', gain: 0.50 }
     },
-    MUSIC_TRACK_IDS: ['village', 'village-night', 'field', 'dungeon1', 'dungeon2', 'dungeon3', 'boss'],
+    MUSIC_TRACK_IDS: ['village', 'village-night', 'inn', 'field', 'dungeon1', 'dungeon2', 'dungeon3', 'boss'],
 
     zone: null,          // 현재 논리 구역 (cabin | chief | village | field | dungeon1..3 | boss)
     current: null,       // 현재 목표 트랙 id
@@ -174,6 +176,7 @@
   /* ------------------------------------------------------------ 구역 → 트랙 (자동 크로스페이드) */
   A.resolveTrack = function (zone) {
     if (zone === 'cabin' || zone === 'chief' || zone === 'village') return A.timeOfDay() === 'night' ? 'village-night' : 'village';
+    if (zone === 'inn') return 'inn';   /* 고향 여관 「잿빛 멧돼지」 실내 — 밤낮과 무관하게 여관 곡 */
     if (zone === 'field' || zone === 'east' || zone === 'north' || zone === 'homestead') return 'field';
     if (A.TRACKS[zone]) return zone;   // dungeon1..3 · boss (미래 배선 호환)
     return null;
@@ -305,8 +308,21 @@
       synthTone(t, { type: 'sine', f0: 880, f1: 1320, dur: 0.14, gain: 0.045 });
       synthTone(t + 0.05, { type: 'triangle', f0: 1760, dur: 0.10, gain: 0.02 });
     },
-    pickup: function (t) {  /* 줍기·물약 */
+    pickup: function (t) {  /* 줍기 */
       synthTone(t, { type: 'sine', f0: 660, f1: 990, dur: 0.18, gain: 0.045 });
+    },
+    potion: function (t) {  /* 물약 복용 — 코르크 '뽁' + 목 넘김 + 맑은 회복음 */
+      synthTone(t, { type: 'triangle', f0: 420, f1: 760, dur: 0.10, gain: 0.05 });
+      synthNoise(t, { type: 'highpass', f0: 2600, dur: 0.035, gain: 0.04 });
+      synthTone(t + 0.09, { type: 'sine', f0: 520, f1: 880, dur: 0.20, gain: 0.05 });
+      synthTone(t + 0.18, { type: 'sine', f0: 1040, dur: 0.26, gain: 0.03 });
+    },
+    chest: function (t) {  /* 상자 열기 — 나무 뚜껑 삐걱 + 금빛 반짝임 */
+      synthTone(t, { type: 'sawtooth', f0: 120, f1: 74, dur: 0.30, gain: 0.045 });
+      synthNoise(t, { type: 'bandpass', f0: 760, f1: 320, dur: 0.24, gain: 0.05, q: 1.1 });
+      synthTone(t + 0.20, { type: 'sine', f0: 1175, dur: 0.30, gain: 0.035 });
+      synthTone(t + 0.30, { type: 'sine', f0: 1568, dur: 0.36, gain: 0.03 });
+      synthTone(t + 0.40, { type: 'triangle', f0: 2093, dur: 0.40, gain: 0.02 });
     },
     levelup: function (t) { /* 레벨업 팡파르 */
       [523, 659, 784, 1046, 1318].forEach(function (f, i) { synthTone(t + i * 0.085, { type: 'sine', f0: f, dur: 0.34, gain: 0.055 }); });
