@@ -13,6 +13,7 @@ import {
   createOreVeinState,
   stepOreVein,
   uniqueDropRoll,
+  readOreVeinLedgerState,
 } from '../modules/ai_dungeon_ore_vein_v1.js';
 
 const ACCOUNT_ID = 'acct-1';
@@ -38,7 +39,7 @@ function defeat(state, receiptId, ledger) {
 }
 
 test('Canonical IDs, version, and 35% rate', () => {
-  assert.equal(VERSION, '1.3.0');
+  assert.equal(VERSION, '1.4.0');
   assert.equal(DUNGEON_ID, 'ore_vein');
   assert.equal(BOSS_ID, 'boss_rustpick');
   assert.equal(UNIQUE_DROP_ID, 'wind_boots');
@@ -378,4 +379,28 @@ test('닷 교차 QA: CAS+inventory/save 단일 트랜잭션, 중단 후 재전�
   const c2 = createOreVeinState('day_1', state.seed, { accountId: ACCOUNT_ID }).state;
   const denied = stepOreVein(c2, { action: 'defeat_boss', hostReceipt: hostReceipt('day_1', 'tx-2', 0) }, { rewardLedger: partial });
   assert.equal(denied.ok, false);
+});
+
+test('DOT 8072253654: then-getter ledger isolated, readback + durable restart no loss/dup', () => {
+  const evil = { compareAndCommit() { const o = {}; Object.defineProperty(o, 'then', { get() { throw new Error('x'); } }); return o; } };
+  const denied = defeat(boundState(), 'evil-1', evil);
+  assert.equal(denied.ok, false);
+  // 영속 store 공유: 커밋 후 새 인스턴스(재시작)가 readback으로 정본 복원
+  let blob = null;
+  const store = { read: () => blob, write: (v) => { blob = v; } };
+  const ledger1 = createOreVeinRewardLedgerReference(store);
+  const beat = defeat(boundState(), 'durable-1', ledger1);
+  assert.equal(beat.ok, true);
+  const ledger2 = createOreVeinRewardLedgerReference(store);
+  const rb = readOreVeinLedgerState({ rewardLedger: ledger2 }, ACCOUNT_ID);
+  assert.equal(rb.ok, true);
+  assert.equal(rb.revision, 1);
+  assert.deepEqual([...rb.receiptIds], ['durable-1']);
+  // 재시작 후 복제 초기 save 재전송: 중복 지급 없음
+  const replay = defeat(boundState(), 'durable-1', ledger2);
+  assert.equal(replay.ok, false);
+  // readback 없는 원장/then-getter readback은 HOLD
+  assert.equal(readOreVeinLedgerState({ rewardLedger: {} }, ACCOUNT_ID).ok, false);
+  const evilRb = { readback() { const o = {}; Object.defineProperty(o, 'then', { get() { throw new Error('x'); } }); return o; } };
+  assert.equal(readOreVeinLedgerState({ rewardLedger: evilRb }, ACCOUNT_ID).ok, false);
 });
