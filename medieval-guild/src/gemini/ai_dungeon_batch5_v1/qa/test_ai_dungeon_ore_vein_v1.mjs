@@ -39,7 +39,7 @@ function defeat(state, receiptId, ledger) {
 }
 
 test('Canonical IDs, version, and 35% rate', () => {
-  assert.equal(VERSION, '1.4.0');
+  assert.equal(VERSION, '1.5.0');
   assert.equal(DUNGEON_ID, 'ore_vein');
   assert.equal(BOSS_ID, 'boss_rustpick');
   assert.equal(UNIQUE_DROP_ID, 'wind_boots');
@@ -387,7 +387,7 @@ test('DOT 8072253654: then-getter ledger isolated, readback + durable restart no
   assert.equal(denied.ok, false);
   // 영속 store 공유: 커밋 후 새 인스턴스(재시작)가 readback으로 정본 복원
   let blob = null;
-  const store = { read: () => blob, write: (v) => { blob = v; } };
+  const store = { read: () => blob, write: (v) => { blob = v; return true; } };
   const ledger1 = createOreVeinRewardLedgerReference(store);
   const beat = defeat(boundState(), 'durable-1', ledger1);
   assert.equal(beat.ok, true);
@@ -403,4 +403,107 @@ test('DOT 8072253654: then-getter ledger isolated, readback + durable restart no
   assert.equal(readOreVeinLedgerState({ rewardLedger: {} }, ACCOUNT_ID).ok, false);
   const evilRb = { readback() { const o = {}; Object.defineProperty(o, 'then', { get() { throw new Error('x'); } }); return o; } };
   assert.equal(readOreVeinLedgerState({ rewardLedger: evilRb }, ACCOUNT_ID).ok, false);
+});
+
+test('DOT 8080695972: write() false/undefined/Promise/throw -> commit fails, no drop, retry once', () => {
+  for (const badWrite of [() => false, () => undefined, () => Promise.resolve(true),
+    () => { throw new Error('disk'); },
+    () => { const o = {}; Object.defineProperty(o, 'then', { get() { throw new Error('x'); } }); return o; }]) {
+    let blob = null;
+    let writeImpl = badWrite;
+    const store = { read: () => blob, write: (v) => writeImpl(v) };
+    const ledger = createOreVeinRewardLedgerReference(store);
+    const denied = defeat(boundState(), 'w-1', ledger);
+    assert.equal(denied.ok, false);
+    assert.equal(denied.ledgerReason, 'LEDGER_PERSIST_FAILED');
+    assert.equal(denied.state, undefined);
+    assert.equal(blob, null);
+    // 새 인스턴스 readback revision 0이지만 첫 커밋이 실패했으므로
+    // 같은 receipt 재시도는 정확히 1회만 성공한다.
+    const fresh = createOreVeinRewardLedgerReference(store);
+    assert.equal(readOreVeinLedgerState({ rewardLedger: fresh }, ACCOUNT_ID).revision, 0);
+    writeImpl = (v) => { blob = v; return true; };
+    const retry = defeat(boundState(), 'w-1', fresh);
+    assert.equal(retry.ok, true);
+    assert.deepEqual(retry.state.drops, ['wind_boots']);
+    assert.equal(defeat(boundState(), 'w-1', createOreVeinRewardLedgerReference(store)).ok, false);
+  }
+});
+
+test('DOT 8080695972: write true but readback stale/mismatch -> rollback, existing inventory intact', () => {
+  let blob = null;
+  let mode = 'ok';
+  const store = {
+    read: () => blob,
+    write: (v) => { if (mode === 'ok') blob = v; return true; }, // stale: true인데 기록 안 됨
+  };
+  const ledger = createOreVeinRewardLedgerReference(store);
+  const beat = defeat(boundState(), 's-1', ledger);
+  assert.equal(beat.ok, true);
+  const day2 = stepOreVein(beat.state, { action: 'daily_reset', dayKey: 'day_2' }).state;
+  mode = 'stale';
+  const denied = defeat(day2, 's-2', ledger);
+  assert.equal(denied.ok, false);
+  assert.equal(denied.ledgerReason, 'LEDGER_PERSIST_FAILED');
+  // 영속 기록 이전 실패: 기존 inventory/revision 그대로 (스냅샷 복구).
+  const rb = readOreVeinLedgerState({ rewardLedger: ledger }, ACCOUNT_ID);
+  assert.equal(rb.ok, true);
+  assert.equal(rb.revision, 1);
+  assert.deepEqual([...rb.inventory], ['wind_boots']);
+  assert.deepEqual([...rb.receiptIds], ['s-1']);
+  mode = 'ok';
+  const retry = defeat(day2, 's-2', ledger);
+  assert.equal(retry.ok, true);
+  const rb2 = readOreVeinLedgerState({ rewardLedger: ledger }, ACCOUNT_ID);
+  assert.equal(rb2.revision, 2);
+  assert.deepEqual([...rb2.inventory], ['wind_boots']); // unique 중복 없음
+});
+
+test('DOT 8080695972: corrupt read() fail-closed (readback/commit), blob untouched', () => {
+  for (const bad of ['{bad', '', '[]x', '{"a":1}', '[["acct-1|ore_vein",{"revision":2,"savedRevision":2,"receiptIds":[],"dayKeys":[],"inventory":[]}]]']) {
+    let blob = bad;
+    const store = { read: () => blob, write: (v) => { blob = v; return true; } };
+    const ledger = createOreVeinRewardLedgerReference(store);
+    const rb = readOreVeinLedgerState({ rewardLedger: ledger }, ACCOUNT_ID);
+    assert.equal(rb.ok, false, JSON.stringify(bad)); // revision 0 위장 금지
+    const denied = defeat(boundState(), 'c-1', ledger);
+    assert.equal(denied.ok, false);
+    assert.equal(denied.ledgerReason, 'LEDGER_STORE_CORRUPT');
+    assert.equal(blob, bad); // 손상 위에 덮어쓰지 않음
+  }
+  // 정상 커밋 뒤 외부 손상: readback/다음 커밋 모두 HOLD, 무지급.
+  let blob = null;
+  const store = { read: () => blob, write: (v) => { blob = v; return true; } };
+  const ledger = createOreVeinRewardLedgerReference(store);
+  const beat = defeat(boundState(), 'c-2', ledger);
+  assert.equal(beat.ok, true);
+  blob = '{bad';
+  assert.equal(readOreVeinLedgerState({ rewardLedger: ledger }, ACCOUNT_ID).ok, false);
+  const day2 = stepOreVein(beat.state, { action: 'daily_reset', dayKey: 'day_2' }).state;
+  assert.equal(defeat(day2, 'c-3', ledger).ok, false);
+  assert.equal(blob, '{bad');
+});
+
+test('DOT 8080695972: commit ok but readback mismatch/missing -> no grant; unverified explicit', () => {
+  const commitOk = (req) => ({
+    ok: true, committed: true, inventoryCommitted: true, saveCommitted: true,
+    grantedDropId: req.grantedDropId, accountId: req.accountId,
+    dungeonId: req.dungeonId, dayKey: req.dayKey, receiptId: req.receiptId,
+    previousRevision: req.expectedSaveRevision, committedRevision: req.nextSaveRevision,
+  });
+  const noReadback = { compareAndCommit: commitOk };
+  assert.equal(defeat(boundState(), 'r-1', noReadback).reason, 'LEDGER_READBACK_MISMATCH');
+  const staleReadback = {
+    compareAndCommit: commitOk,
+    readback: () => ({ ok: true, accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID,
+      revision: 0, savedRevision: 0, receiptIds: [], dayKeys: [], inventory: [] }),
+  };
+  const denied = defeat(boundState(), 'r-2', staleReadback);
+  assert.equal(denied.ok, false);
+  assert.equal(denied.state, undefined);
+  // 실제 host CAS·오두막 원자 연동은 미검증으로 명시 (가짜 PASS 금지).
+  assert.ok(ORE_VEIN_LEDGER_CONTRACT.unverified.some((x) => x.includes('host CAS')));
+  assert.ok(ORE_VEIN_LEDGER_CONTRACT.unverified.some((x) => x.includes('cabin')));
+  assert.equal(ORE_VEIN_LEDGER_CONTRACT.verified, false);
+  assert.equal(ORE_VEIN_LEDGER_CONTRACT.applied, false);
 });

@@ -107,3 +107,11 @@ node medieval-guild/src/gemini/ai_dungeon_batch5_v1/qa/test_ai_dungeon_wolf_den_
   - `createOreVeinRewardLedgerReference()`는 계약 테스트용 인메모리 참조 구현일 뿐 영속 원장이 아니다 — 실제 호스트는 유일 제약+트랜잭션 등 영속 저장소로 같은 CAS 의미를 구현해야 하며, save 복제·재시작에도 원장이 살아남아야 한다.
   - 지급 확률 35%·정본 ID·정책 무변경, 모든 출력 `verified:false, applied:false` 유지.
 - QA: 기존 5파일 전부 통과 + 닷 반례 추가(오두막 999/1·1ms·attempt 바인딩, 광맥 복제 save 동일 receiptId·원장 실패/롤백 무지급). 본편 파일 무수정·미배선, 실기기 미검증.
+
+## MUSE v1.5.0 닷 8080695972 보완 (광맥만, 나머지 무변경)
+- **광맥 `ai_dungeon_ore_vein_v1` v1.5.0** (오두막 v1.2.0, 나머지 3종 v1.1.0):
+  - `durableStore` 명시 동기 계약: `read()->string|null`, `write(string)->true`만 성공. `write()`가 `false`/`undefined`/Promise/then-getter/예외면 커밋 실패·무지급이며, write 뒤 readback이 쓴 내용과 정확히 일치해야 한다.
+  - 손상된 영속 데이터(`read()='{bad'` 등)는 revision 0 빈 원장으로 위장하지 않고 readback·커밋 모두 fail-closed(`LEDGER_STORE_CORRUPT`), 손상 위에 덮어쓰지 않는다.
+  - 영속 기록 이전/도중 실패 시 커밋 전 스냅샷으로 복구해 기존 inventory·revision이 그대로다. 커밋 응답 뒤에도 정본 readback(revision/receipt/day/inventory) 일치 확인 전에는 지급을 확정하지 않는다.
+  - **미검증 명시**: 실제 durable host CAS(DB unique/트랜잭션), 오두막 소비+save 원자 연동, 실기기·본편 배선은 검증되지 않았으며 참조 원장 통과를 그 검증으로 치지 않는다. 전 출력 `verified:false, applied:false` 유지.
+- QA: `node --test 'qa/*.mjs'` **50/50 PASS** (광맥 17건 포함, 닷 반례 회귀 4건 추가). 본편 파일 무수정·미배선.
