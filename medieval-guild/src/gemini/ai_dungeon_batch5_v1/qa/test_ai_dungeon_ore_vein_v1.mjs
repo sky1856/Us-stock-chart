@@ -41,7 +41,7 @@ function defeat(state, receiptId, ledger) {
 }
 
 test('Canonical IDs, version, and 35% rate', () => {
-  assert.equal(VERSION, '1.8.2');
+  assert.equal(VERSION, '1.9.0');
   assert.equal(DUNGEON_ID, 'ore_vein');
   assert.equal(BOSS_ID, 'boss_rustpick');
   assert.equal(UNIQUE_DROP_ID, 'wind_boots');
@@ -1397,4 +1397,207 @@ test('닷 8089623060 동일 tx 재생: 모든 응답 형태에서 compareAndComm
       assert.deepEqual(rb.receiptIds, ['tx'], mode);
     }
   }
+});
+
+test('v1.9.0 닷 8090419747: compareAndCommit 속 동일 tx 재진입은 패자 중복 거부, DROP 총 1회', () => {
+  const drops = (r) => (r.events ?? []).filter((e) => e.startsWith('DROP:'));
+  // 서로 다른 adapter alias 두 개가 같은 참조 원장을 감싼다. outer
+  // compareAndCommit 안에서 inner step이 먼저 실행돼도 이벤트 소유권은
+  // outer가 선점했으므로 inner는 원장을 건드리지 못하고 패자가 된다.
+  const inner = createOreVeinRewardLedgerReference();
+  const aliasB = {
+    compareAndCommit: (req) => inner.compareAndCommit(req),
+    readback: (q) => inner.readback(q),
+  };
+  let nested = null;
+  const aliasA = {
+    readback: (q) => inner.readback(q),
+    compareAndCommit: (req) => {
+      nested = defeat(boundState('day_1', 2), 'tx', aliasB);
+      return inner.compareAndCommit(req);
+    },
+  };
+  const outer = defeat(boundState('day_1', 2), 'tx', aliasA);
+  assert.equal(nested.ok, false);
+  assert.equal(nested.reason, 'LEDGER_COMMIT_IN_PROGRESS');
+  assert.equal(nested.commitOutcome, 'not_committed');
+  assert.equal(nested.events, undefined); // 패자 DROP 없음
+  assert.equal(outer.ok, true);
+  assert.deepEqual(drops(outer), [`DROP:${UNIQUE_DROP_ID}`]);
+  assert.deepEqual([...drops(nested), ...drops(outer)], [`DROP:${UNIQUE_DROP_ID}`]);
+  const rb = inner.readback({ accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID });
+  assert.equal(rb.revision, 1);
+  assert.deepEqual(rb.inventory, [UNIQUE_DROP_ID]);
+  // 패자의 순차 재생은 중복 거부, state 동기화는 restore-only만 허용.
+  const replay = defeat(boundState('day_1', 2), 'tx', aliasB);
+  assert.equal(replay.ok, false);
+  assert.equal(replay.ledgerReason, 'RECEIPT_ALREADY_COMMITTED');
+  assert.equal(replay.events, undefined);
+  const restored = recoverOreVeinRewardState(boundState('day_1', 2),
+    { hostReceipt: hostReceipt('day_1', 'tx', 0) }, { rewardLedger: aliasB });
+  assert.equal(restored.ok, true);
+  assert.deepEqual(restored.events, ['ORE_VEIN_REWARD_RECOVERED']); // DROP 없음
+  assert.equal(ORE_VEIN_LEDGER_CONTRACT.verified, false);
+  assert.equal(ORE_VEIN_LEDGER_CONTRACT.applied, false);
+  assert.ok(ORE_VEIN_LEDGER_CONTRACT.singleFlight.includes('receiptId'));
+  assert.ok(ORE_VEIN_LEDGER_CONTRACT.eventOwnership.includes('alreadyCommitted'));
+  assert.ok(ORE_VEIN_LEDGER_CONTRACT.unverified
+    .some((x) => x.includes('single-flight')));
+});
+
+test('v1.9.0: pre/post readback 콜백 속 동일 tx 재진입도 패자, DROP 총 1회', () => {
+  const drops = (r) => (r.events ?? []).filter((e) => e.startsWith('DROP:'));
+  // 1번째 readback=커밋 전 대조, 2번째=커밋 후 착지 입증. 어느 쪽에서
+  // 재진입해도 선점이 유지돼 inner는 패자이고 outer만 지급한다.
+  for (const atCall of [1, 2]) {
+    const inner = createOreVeinRewardLedgerReference();
+    let calls = 0;
+    let nested = null;
+    const host = {
+      compareAndCommit: (req) => inner.compareAndCommit(req),
+      readback: (q) => {
+        calls += 1;
+        if (calls === atCall) nested = defeat(boundState('day_1', 2), 'tx', inner);
+        return inner.readback(q);
+      },
+    };
+    const outer = defeat(boundState('day_1', 2), 'tx', host);
+    assert.equal(nested.ok, false, `readback#${atCall}`);
+    assert.equal(nested.reason, 'LEDGER_COMMIT_IN_PROGRESS', `readback#${atCall}`);
+    assert.equal(nested.events, undefined, `readback#${atCall}`);
+    assert.equal(outer.ok, true, `readback#${atCall}`);
+    assert.deepEqual([...drops(nested), ...drops(outer)],
+      [`DROP:${UNIQUE_DROP_ID}`], `readback#${atCall}`);
+    assert.equal(inner.readback({ accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID })
+      .revision, 1, `readback#${atCall}`);
+  }
+});
+
+test('v1.9.0: 패자 결과를 CAS 응답으로 돌려줘도 무지급, 순차 재시도에서 1회만 지급', () => {
+  const drops = (r) => (r.events ?? []).filter((e) => e.startsWith('DROP:'));
+  const inner = createOreVeinRewardLedgerReference();
+  let nested = null;
+  const host = {
+    readback: (q) => inner.readback(q),
+    compareAndCommit: () => {
+      nested = defeat(boundState('day_1', 2), 'tx', inner);
+      return { ok: false, reason: nested.reason, retryable: true };
+    },
+  };
+  const outer = defeat(boundState('day_1', 2), 'tx', host);
+  assert.equal(nested.reason, 'LEDGER_COMMIT_IN_PROGRESS');
+  assert.equal(outer.ok, false);
+  assert.equal(outer.commitOutcome, 'not_committed');
+  assert.equal(outer.retryable, true);
+  assert.deepEqual([...drops(nested), ...drops(outer)], []);
+  assert.equal(inner.readback({ accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID })
+    .revision, 0);
+  const retry = defeat(boundState('day_1', 2), 'tx', inner);
+  assert.equal(retry.ok, true);
+  assert.deepEqual(drops(retry), [`DROP:${UNIQUE_DROP_ID}`]);
+});
+
+test('v1.9.0: alreadyCommitted 패자는 착지 입증에도 DROP 없음, 응답 유실 소유자는 1회 확정', () => {
+  const drops = (r) => (r.events ?? []).filter((e) => e.startsWith('DROP:'));
+  // 다른 실행자가 이긴 사실을 호스트가 명시하면 이 실행은 패자다.
+  {
+    const inner = createOreVeinRewardLedgerReference();
+    const host = {
+      readback: (q) => inner.readback(q),
+      compareAndCommit: (req) => {
+        inner.compareAndCommit(req); // 다른 실행자의 착지
+        return { ok: false, reason: 'RECEIPT_ALREADY_COMMITTED', alreadyCommitted: true };
+      },
+    };
+    const loser = defeat(boundState('day_1', 2), 'tx', host);
+    assert.equal(loser.ok, false);
+    assert.equal(loser.commitOutcome, 'not_committed');
+    assert.equal(loser.retryable, false);
+    assert.equal(loser.events, undefined);
+    const restored = recoverOreVeinRewardState(boundState('day_1', 2),
+      { hostReceipt: hostReceipt('day_1', 'tx', 0) }, { rewardLedger: inner });
+    assert.equal(restored.ok, true);
+    assert.deepEqual(restored.events, ['ORE_VEIN_REWARD_RECOVERED']);
+  }
+  // alreadyCommitted 없는 착지 후 throw/false는 소유자의 응답 유실이다.
+  for (const mode of ['throw', 'false']) {
+    const inner = createOreVeinRewardLedgerReference();
+    const host = {
+      readback: (q) => inner.readback(q),
+      compareAndCommit: (req) => {
+        inner.compareAndCommit(req);
+        if (mode === 'throw') throw new Error('ack lost');
+        return { ok: false, reason: 'LEDGER_PERSIST_FAILED' };
+      },
+    };
+    const owner = defeat(boundState('day_1', 2), 'tx', host);
+    assert.equal(owner.ok, true, mode);
+    assert.equal(owner.recovered, true, mode);
+    assert.deepEqual(drops(owner), [`DROP:${UNIQUE_DROP_ID}`], mode);
+    const replay = defeat(boundState('day_1', 2), 'tx', inner);
+    assert.equal(replay.ok, false, mode);
+    assert.equal(replay.events, undefined, mode);
+  }
+});
+
+test('v1.9.0: pending 해소 중 동일 tx 재진입은 패자, 해소 확정 DROP 총 1회', () => {
+  const drops = (r) => (r.events ?? []).filter((e) => e.startsWith('DROP:'));
+  const inner = createOreVeinRewardLedgerReference();
+  let pending = true;
+  let phase = 0;
+  let nested = null;
+  const host = {
+    readback: (q) => {
+      const r = inner.readback(q);
+      return pending && r.revision === 1
+        ? { ...r, recoveryRequired: true, pendingReceiptId: 'tx' } : r;
+    },
+    compareAndCommit: (req) => {
+      phase += 1;
+      if (phase === 1) return inner.compareAndCommit(req);
+      nested = defeat(boundState('day_1', 2), 'tx', inner);
+      pending = false; // 같은 요청 호출이 pending을 지운다
+      return { ok: false, reason: 'SAVE_REVISION_CONFLICT' };
+    },
+  };
+  const first = defeat(boundState('day_1', 2), 'tx', host);
+  assert.equal(first.ok, false);
+  assert.equal(first.commitOutcome, 'indeterminate');
+  assert.equal(first.events, undefined); // pending 중 DROP 없음
+  const resolved = defeat(boundState('day_1', 2), 'tx', host);
+  assert.equal(nested.ok, false);
+  assert.equal(nested.reason, 'LEDGER_COMMIT_IN_PROGRESS');
+  assert.equal(nested.events, undefined);
+  assert.equal(resolved.ok, true);
+  assert.equal(resolved.recovered, true);
+  assert.deepEqual([...drops(first), ...drops(nested), ...drops(resolved)],
+    [`DROP:${UNIQUE_DROP_ID}`]);
+  const replay = defeat(boundState('day_1', 2), 'tx', host);
+  assert.equal(replay.ok, false);
+  assert.equal(replay.events, undefined);
+  assert.equal(inner.readback({ accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID })
+    .revision, 1);
+});
+
+test('v1.9.0: 같은 날 다른 tx가 먼저 착지하면 outer는 DROP 없는 중복 거부', () => {
+  const drops = (r) => (r.events ?? []).filter((e) => e.startsWith('DROP:'));
+  const inner = createOreVeinRewardLedgerReference();
+  let nested = null;
+  const host = {
+    readback: (q) => inner.readback(q),
+    compareAndCommit: (req) => {
+      nested = defeat(boundState('day_1', 2), 'tx-other', inner);
+      return inner.compareAndCommit(req);
+    },
+  };
+  const outer = defeat(boundState('day_1', 2), 'tx', host);
+  assert.equal(nested.ok, true);
+  assert.deepEqual(drops(nested), [`DROP:${UNIQUE_DROP_ID}`]);
+  assert.equal(outer.ok, false);
+  assert.equal(outer.commitOutcome, 'not_committed');
+  assert.equal(outer.retryable, false);
+  assert.equal(outer.events, undefined);
+  assert.deepEqual([...drops(nested), ...drops(outer)], [`DROP:${UNIQUE_DROP_ID}`]);
+  assert.equal(inner.readback({ accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID })
+    .revision, 1);
 });

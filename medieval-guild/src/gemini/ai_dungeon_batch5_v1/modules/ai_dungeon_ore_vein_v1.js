@@ -1,4 +1,22 @@
-// ai_dungeon_ore_vein_v1 v1.8.2 — 반복 던전 순수 모듈 (본편 미배선)
+// ai_dungeon_ore_vein_v1 v1.9.0 — 반복 던전 순수 모듈 (본편 미배선)
+// v1.9.0 (#780 이벤트 중복, 닷 8090419747): outer compareAndCommit
+//   콜백 안에서 같은 account/day/tx의 stepOreVein을 참조 원장에 먼저
+//   실행하면 inner confirmed+DROP 뒤 outer도 사후 착지를 자기 커밋으로
+//   오인해 recovered confirmed+DROP을 재발행했다(revision/inventory는
+//   1회 유지, 지급 이벤트만 2회). 영속 CAS 착지와 지급 이벤트 소유권을
+//   구분한다: defeat_boss는 어떤 호스트 콜백(readback/compareAndCommit)
+//   보다 먼저 동일 account/dungeon/receipt tx의 이벤트 소유권을 모듈
+//   단위로 선점하고, 선점 중 재진입한 같은 tx 실행은 adapter alias·
+//   원장 인스턴스가 달라도 DROP 없는 중복 거부(LEDGER_COMMIT_IN_PROGRESS)
+//   로 끝낸다. 패자는 이후 깨끗한 착지 readback에서 중복 거부되거나
+//   recoverOreVeinRewardState로 restore-only 동기화만 받는다. 호스트가
+//   다른 실행자(다른 프로세스/모듈 복사본)의 승리를 아는 경우에는
+//   alreadyCommitted:true로 명시해야 하며, 그 응답은 착지가 입증돼도
+//   recovered DROP이 아니라 중복 거부다. 응답 유실(착지 후 throw/false,
+//   alreadyCommitted 없음)은 종전대로 소유자 1회만 recovered 확정하고,
+//   pending 해소·순차 동일 tx 경쟁도 같은 묶음으로 회귀 검증한다.
+//   모듈 복사본/프로세스를 넘는 단일 실행은 호스트 잠금 의무이며 실제
+//   영속 host CAS/본편/실기기는 미검증, verified/applied=false 유지.
 // v1.8.2 (#780 동일 tx 재생, 닷 8089623060): 커밋 전 readback이
 //   깨끗한 착지(pre.classification==='landed')를 입증하면 이미 지급이
 //   끝난 동일 tx이므로 compareAndCommit 자체를 호출하지 않고 DROP 없는
@@ -52,7 +70,7 @@
 //   가짜 PASS로 치지 않는다. 지급 확률(35%)·정본 정책 무변경,
 //   verified/applied=false 유지.
 export const MODULE_ID = 'ai_dungeon_ore_vein_v1';
-export const VERSION = '1.8.2';
+export const VERSION = '1.9.0';
 
 // Canonical IDs (main DUNGEON_META.ore_vein). Legacy aliases
 // ('hidden_ore_vein' / 'rusty_pickaxe_giant' / 'wind_ripper_boots')
@@ -153,10 +171,37 @@ export const ORE_VEIN_LEDGER_CONTRACT = Object.freeze({
     + 'result is a duplicate rejection with no DROP re-emission, whatever '
     + 'response shape (throw/indeterminate/success-replay/negative) the '
     + 'host would have returned; no re-grant',
+  // 단일 실행/이벤트 소유권: 영속 CAS가 착지했다는 사실과 DROP 이벤트를
+  // 발행할 권리는 별개다. 동일 account/dungeon/receipt tx는 한 번에
+  // 하나의 실행만 소유할 수 있다. 같은 모듈 인스턴스 안에서는
+  // stepOreVein이 호스트 콜백 전에 tx를 선점해, compareAndCommit/
+  // readback 콜백 속 재진입 실행(adapter alias·원장 인스턴스 무관)을
+  // DROP 없는 LEDGER_COMMIT_IN_PROGRESS 중복 거부로 끝낸다. 모듈
+  // 복사본/프로세스를 넘는 동시 실행은 호스트가 같은 키로 직렬화
+  // (single-flight 잠금)해야 하며, 다른 실행자가 이미 이긴 것을 아는
+  // 호스트는 부정 응답에 alreadyCommitted:true를 실어 패자임을 명시해야
+  // 한다. 그 경우 착지가 입증돼도 recovered DROP이 아니라 중복
+  // 거부이며, 패자 state 동기화는 recoverOreVeinRewardState의
+  // restore-only 경로(DROP 없음)만 허용된다. alreadyCommitted 없는
+  // 착지 후 throw/false는 소유자의 응답 유실로 보고 정확히 1회만
+  // recovered 확정한다.
+  singleFlight: 'host must serialize the same accountId+dungeonId+receiptId '
+    + 'across adapter aliases, module copies and processes; in one module '
+    + 'instance stepOreVein claims the tx before any host callback and a '
+    + 'reentrant same-tx execution is rejected LEDGER_COMMIT_IN_PROGRESS '
+    + 'with no DROP, whatever alias or ledger instance it uses',
+  eventOwnership: 'only the tx owner emits DROP; a loser gets a duplicate '
+    + 'rejection or restore-only recoverOreVeinRewardState sync, never a '
+    + 'second DROP. A negative CAS response carrying alreadyCommitted:true '
+    + 'means another executor won: even with landed readback it is a '
+    + 'duplicate rejection, not a recovered grant. Landed-then-throw/false '
+    + 'without that flag is the owner losing its response and confirms '
+    + 'exactly once',
   // 미검증 범위 명시: 참조 원장 통과는 실제 호스트 영속 CAS나 오두막
   // 소비+save 원자 연동의 검증이 아니다.
   unverified: Object.freeze([
     'real durable host CAS (DB unique/transaction)',
+    'cross-process/module-copy single-flight lock for the same tx',
     'legacy read/write multi-writer atomicity (compareAndWrite CAS required)',
     'cabin receipt consumption + save atomic integration',
     'real-device / main wiring',
@@ -177,6 +222,14 @@ const STATE_FIELDS = [
   'uniqueDropGranted',
 ];
 const ACCOUNT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+// 지급 이벤트 소유권 선점 집합 (accountId|dungeonId|receiptId).
+// defeat_boss 커밋이 진행 중인 tx만 담기며, 호스트 콜백(readback/
+// compareAndCommit) 안에서 같은 tx가 재진입하면 adapter alias나 원장
+// 인스턴스가 달라도 패자로 거부해 DROP 중복 발행을 막는다. 순차
+// 재시도/응답 유실 복원/pending 해소는 선점이 풀린 뒤라 영향이 없고,
+// 모듈 복사본/프로세스를 넘는 단일 실행은 호스트 계약 의무다.
+const inFlightRewardTxs = new Set();
 
 function isValidAccountId(accountId) {
   return typeof accountId === 'string' && ACCOUNT_ID_RE.test(accountId);
@@ -1363,6 +1416,7 @@ function commitRewardToLedger(ports, request) {
     'ok', 'committed', 'inventoryCommitted', 'saveCommitted', 'grantedDropId', 'accountId', 'dungeonId', 'dayKey', 'receiptId',
     'previousRevision', 'committedRevision', 'reason', 'outcome', 'commitOutcome',
     'retryable', 'recovered', 'recoveryRequired', 'committedLedgerDigest',
+    'alreadyCommitted',
   ], { requireAll: false });
   if (!res) return indeterminate('LEDGER_COMMIT_INDETERMINATE', 'LEDGER_COMMIT_FAILED');
   if (res.ok !== true) {
@@ -1387,6 +1441,16 @@ function commitRewardToLedger(ports, request) {
     const hasPending = post.rb !== null && post.rb !== undefined
       && (post.rb.recoveryRequired === true
         || post.rb.pendingReceiptId !== undefined);
+    if (post.classification === 'landed' && !hasPending
+      && res.alreadyCommitted === true) {
+      // 호스트가 다른 실행자의 승리를 명시했다: 착지는 사실이지만 이
+      // 실행은 패자라 DROP 소유권이 없다. 중복 거부로 끝내고, state
+      // 동기화가 필요하면 restore-only 복원 경로만 쓴다.
+      return { ok: false, reason: 'LEDGER_COMMIT_REJECTED',
+        ledgerReason: 'RECEIPT_ALREADY_COMMITTED',
+        commitOutcome: 'not_committed', retryable: false,
+        recoveryRequired: false };
+    }
     if (post.classification === 'landed' && !hasPending) {
       // 여기 도달하는 pre는 not_committed(이번 호출에서 착지)이거나
       // 자기 pending+착지 입증(이번 호출이 pending을 지움)뿐이다.
@@ -1523,31 +1587,48 @@ export function stepOreVein(state, input, ports = undefined) {
     // CAS 조건은 revision 숫자가 아니라 기존 이력 전체다: receipt/day/
     // inventory prefix와 정본 digest를 실어, revision만 같은 교차 원장이나
     // 갈라진 이력 위에 이어 붙는 커밋을 원자 연산 안에서 거부하게 한다.
+    // 이벤트 소유권 선점: 어떤 호스트 콜백보다 먼저 같은 tx를 잡는다.
+    // 선점 중 재진입한 동일 tx 실행은 원장을 건드리지도, DROP을
+    // 발행하지도 못하고 중복 거부로 끝난다 (패자는 이후 순차 재생의
+    // 중복 거부나 restore-only 복원만 받는다).
+    const txKey = `${snap.accountId}|${DUNGEON_ID}|${host.receiptId}`;
+    if (inFlightRewardTxs.has(txKey)) {
+      return fail('LEDGER_COMMIT_IN_PROGRESS', 'LEDGER_COMMIT_IN_PROGRESS', {
+        commitOutcome: 'not_committed', retryable: true,
+        recoveryRequired: false, recovered: false,
+      });
+    }
     const expectedReceiptIds = snap.rewardReceipts.map((r) => r.receiptId);
     const expectedDayKeys = snap.rewardReceipts.map((r) => r.dayKey);
     const expectedInventory = snap.uniqueDropGranted ? [UNIQUE_DROP_ID] : [];
-    const commit = commitRewardToLedger(ports, {
-      contractId: ORE_VEIN_LEDGER_CONTRACT.contractId,
-      accountId: snap.accountId,
-      dungeonId: DUNGEON_ID,
-      bossId: BOSS_ID,
-      dayKey: snap.dayKey,
-      canonicalDay: snap.canonicalDay,
-      receiptId: host.receiptId,
-      expectedSaveRevision: snap.saveRevision,
-      nextSaveRevision: snap.saveRevision + 1,
-      grantedDropId,
-      roll,
-      inventoryGrant: grantedDropId,
-      saveCommit: snap.saveRevision + 1,
-      expectedReceiptIds,
-      expectedDayKeys,
-      expectedInventory,
-      expectedLedgerDigest: computeLedgerDigest(
-        snap.accountId, snap.saveRevision,
-        expectedReceiptIds, expectedDayKeys, expectedInventory,
-      ),
-    });
+    inFlightRewardTxs.add(txKey);
+    let commit;
+    try {
+      commit = commitRewardToLedger(ports, {
+        contractId: ORE_VEIN_LEDGER_CONTRACT.contractId,
+        accountId: snap.accountId,
+        dungeonId: DUNGEON_ID,
+        bossId: BOSS_ID,
+        dayKey: snap.dayKey,
+        canonicalDay: snap.canonicalDay,
+        receiptId: host.receiptId,
+        expectedSaveRevision: snap.saveRevision,
+        nextSaveRevision: snap.saveRevision + 1,
+        grantedDropId,
+        roll,
+        inventoryGrant: grantedDropId,
+        saveCommit: snap.saveRevision + 1,
+        expectedReceiptIds,
+        expectedDayKeys,
+        expectedInventory,
+        expectedLedgerDigest: computeLedgerDigest(
+          snap.accountId, snap.saveRevision,
+          expectedReceiptIds, expectedDayKeys, expectedInventory,
+        ),
+      });
+    } finally {
+      inFlightRewardTxs.delete(txKey);
+    }
     if (!commit.ok) {
       return fail(commit.reason, commit.ledgerReason, {
         commitOutcome: commit.commitOutcome,

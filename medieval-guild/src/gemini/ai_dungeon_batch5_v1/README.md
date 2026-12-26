@@ -125,3 +125,11 @@ node medieval-guild/src/gemini/ai_dungeon_batch5_v1/qa/test_ai_dungeon_wolf_den_
   - 호스트 원장 층도 동일 구분: 예외/비동기/결과·readback 불일치는 실패로 단정하지 않고 readback 착지 증거가 있을 때만 confirmed 복원, 없으면 indeterminate HOLD.
   - **미검증 명시**: 실제 durable host CAS(DB unique/트랜잭션), legacy read/write 다중 writer 원자성, 오두막 소비+save 원자 연동, 실기기·본편 배선은 검증되지 않았으며 참조 원장 통과를 그 검증으로 치지 않는다. 전 출력 `verified:false, applied:false` 유지.
 - QA: `node --test 'qa/*.mjs'` **56/56 PASS** (광맥 23건, #780 P0 반례 6건 추가: false/throw/undefined-저장 복원, indeterminate 잠금·해소, 미착지 재시도, 재시작 복원, 원자 CAS 동시 writer·재시작, 재진입·호스트 indeterminate). `node --check` 모듈 5+QA 5 전부 OK. 본편 파일 무수정·미배선.
+
+## MUSE v1.9.0 #780 닷 8090419747 보완 (광맥만, 나머지 무변경)
+- **광맥 `ai_dungeon_ore_vein_v1` v1.9.0**: outer `compareAndCommit` 콜백 안에서 같은 account/day/tx의 `stepOreVein`을 참조 원장에 먼저 실행하면 inner `confirmed+DROP` 뒤 outer도 사후 착지를 자기 커밋으로 오인해 `recovered confirmed+DROP`을 재발행하던 이벤트 중복 차단 (revision/inventory는 1회 유지, 지급 이벤트만 2회였던 반례).
+  - 영속 CAS 착지와 지급 이벤트 소유권 구분: `defeat_boss`는 어떤 호스트 콜백(readback/compareAndCommit)보다 먼저 동일 `accountId+dungeonId+receiptId` tx의 이벤트 소유권을 모듈 단위로 선점한다. 선점 중 재진입한 같은 tx 실행은 adapter alias·원장 인스턴스가 달라도 원장을 건드리지 않고 DROP 없는 `LEDGER_COMMIT_IN_PROGRESS` 중복 거부(패자)로 끝난다.
+  - 패자 처리: 순차 재생은 깨끗한 착지 readback에서 중복 거부, state 동기화는 `recoverOreVeinRewardState` restore-only(DROP 없음)만 허용. 호스트가 다른 실행자(다른 프로세스/모듈 복사본)의 승리를 아는 경우 부정 응답에 `alreadyCommitted:true`를 명시해야 하며, 그 응답은 착지가 입증돼도 recovered DROP이 아니라 중복 거부다.
+  - 응답 유실 구분 유지: `alreadyCommitted` 없는 착지 후 throw/false는 소유자의 응답 유실로 정확히 1회만 recovered 확정하고, pending 해소(자기 pending+착지 입증 후 깨끗한 readback)도 1회만 확정한다. 같은 날 다른 tx가 먼저 착지하면 outer는 DROP 없는 중복 거부다.
+  - **미검증 명시**: 실제 영속 host CAS(DB unique/트랜잭션), 모듈 복사본/프로세스를 넘는 동일 tx single-flight 잠금(호스트 의무), 오두막 소비+save 원자 연동, 실기기·본편 배선은 검증되지 않았다. 전 출력 `verified:false, applied:false` 유지, Draft·미배선.
+- QA: `node --test 'qa/*.mjs'` **72/72 PASS** (광맥 39건, v1.9.0 회귀 6건 추가: alias 재진입, pre/post readback 재진입, 패자 응답 반환 후 순차 재시도, alreadyCommitted 패자 vs 응답 유실 소유자, pending 해소 중 재진입, 같은 날 다른 tx 경쟁). `node --check` 모듈 5+QA 5 전부 OK. 본편 파일 무수정·미배선.
