@@ -120,6 +120,49 @@
   var AGG = CFG.AGGRO || { maxChasers: 3, leashDist: 11, firstAttackDelay: 0.85, calmTime: 2.6, reAggroDelay: 0.55, returnSpeedMul: 1.15, safeMargin: 0.45, byType: {} };
   var _occP = null;
 
+  /* ── 2026-12-26 마을 NPC 3종 말 걸기(대장장이 브란 · 잡화상 마를렌 · 여관 주인 헬레나) 상태 ──
+   *  좌표·이름은 act1_hometown_darkengine.VILLAGE_NPCS(동결 기준표)를 마을 로드 뒤 그대로 읽고(town.villageNpcs),
+   *  로드 전에는 같은 좌표의 폴백 표를 쓴다(QA 에서 모듈 좌표와 1:1 일지 검증). */
+  var NPC_REACH = 3.8;
+  var NPC_DEFS_FALLBACK = [
+    { id: 'blacksmith', name: '대장장이 브란', role: '대장장이', x: 8.143, z: -6.963 },
+    { id: 'generalMerchant', name: '잡화상 마를렌', role: '잡화상', x: 8.394, z: 5.397 },
+    { id: 'innkeeper', name: '여관 주인 헬레나', role: '여관 주인', x: -6.956, z: -5.913 }
+  ];
+  var NPC_SHOP = { hp: { price: 25, name: 'HP 물약', effect: 'HP +40' }, mp: { price: 20, name: 'MP 물약', effect: 'MP +30' } };
+  var NPC_TALK = { open: false, id: null, last: null, opens: 0, closes: 0, buys: 0, buysBy: { hp: 0, mp: 0 }, upgrades: 0, bagOpens: 0, innInfos: 0, lastAction: null, lastOpenedAt: 0 };
+  var REST = { active: false, count: 0, lastHeal: null, timers: [], startedAt: 0, lastEndAt: 0 };
+  var NPC_TALK_TEXT = {
+    blacksmith: { role: '대장장이', chip: '무기 강화 · 수리',
+      line: '화덕 앞에 선 이상 무기를 보여 주게. 네 아버지의 유품이라면… 쇠는 녹슬어도 심장은 아직 살아 있지. 칼날이 상했어도, 재료만 모인다면 내 화덕에서 은빛으로 다시 벼려 주겠네.' },
+    generalMerchant: { role: '잡화상', chip: '물약 상점',
+      line: '어서 오게, 나그네. 산나물·양초·쇠못까지 없는 게 없는 만물상이지. 먼 길 떠나기 전에 HP 물약과 MP 물약을 넉넉히 챙겨 두게나.' },
+    innkeeper: { role: '여관 주인', chip: '여관 · 휴식',
+      line: '어서 오게. 여관 「잿빛 멧돼지」의 불은 밤새 꺼지지 않지. 여관 실내와 2층 다락방은 2막에서 문을 활짝 열 예정이네 — 그때는 푹신한 침대에서 자고 가게. 지금은 불곁에서 몸을 녹이며 쉬어 가게나.' }
+  };
+  function npcDefs() {
+    var v = WORLD.village, town = v && v.town;
+    if (town && town.villageNpcs && town.villageNpcs.length) return town.villageNpcs;
+    var ctx = town && town.context;
+    if (ctx && ctx.npcs && ctx.npcs.length) return ctx.npcs;
+    return NPC_DEFS_FALLBACK;
+  }
+  function npcFind(id) {
+    var list = npcDefs();
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function nearestOutdoorNpc(x, z) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+    var list = npcDefs(), best = null, bd = 1e9;
+    for (var i = 0; i < list.length; i++) {
+      var d = dist(x, z, list[i].x, list[i].z);
+      if (d < bd) { bd = d; best = list[i]; }
+    }
+    if (!best || bd > NPC_REACH) return null;
+    return { id: best.id, name: best.name, role: best.role, x: Math.round(best.x * 1000) / 1000, z: Math.round(best.z * 1000) / 1000, dist: Math.round(bd * 100) / 100 };
+  }
+
   /* ------------------------------------------------------ 사운드(무료, WebAudio 합성) */
   var AC = null;
   var SFX_MAP = { gold: 'drop', level: 'levelup' };
@@ -309,9 +352,9 @@
       } else mc.style.display = 'none';
     }
     renderQuests();
-    /* 강화 버튼 */
+    /* 강화 버튼 — 대화창이 열려 있는 동안에는 숨긴다 */
     var ready = A1.upgradeReady();
-    var upBtn = el('a1Upgrade'); if (upBtn) upBtn.classList.toggle('a1-hidden', !ready);
+    var upBtn = el('a1Upgrade'); if (upBtn) upBtn.classList.toggle('a1-hidden', !ready || NPC_TALK.open);
   };
 
   A1.upgradeReady = function () {
@@ -605,8 +648,27 @@
   function _smooth(u) { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); }
   function _lerp3(a, b, u) { return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u]; }
 
+  /* ── 2026-12-26 IMG_3634 "침대가 작아" — 침대 기준표(act1_cabin_interior_darkengine.BED)를 모듈에서 읽는다 ──
+   *  · BED.lie(누운 자리) · BED.wake(기상 착지) · BED.wakeCam(기상 카메라) — 모듈 로드 전에는 config 대체값.
+   *  · 실내 3D(act1_world)와 같은 모듈 URL 이라 캐시된 모듈을 그대로 받는다. */
+  var CABIN_BED = null;
+  try {
+    import('./act1_cabin_interior_darkengine.js').then(function (M) {
+      if (M && M.ANCHORS && M.ANCHORS.bed && M.ANCHORS.bed.lie) CABIN_BED = M.ANCHORS.bed;
+    }).catch(function () {});
+  } catch (e) { /* 모듈을 못 읽으면 config 값으로 동작 */ }
+  function wakeLie() { return (CABIN_BED && CABIN_BED.lie) || W.cabin.bedLie; }
+  function wakeSpot() {
+    var wk = W.cabin.wake;
+    if (CABIN_BED && CABIN_BED.wake) return { x: CABIN_BED.wake.x, z: CABIN_BED.wake.z, yaw: wk.yaw };
+    return wk;
+  }
+  function wakeCamPose() { return (CABIN_BED && CABIN_BED.wakeCam) || W.cabin.wakeCam; }
+  A1.cabinBed = function () { return CABIN_BED ? JSON.parse(JSON.stringify(CABIN_BED)) : null; };
+  function setWakeHudHidden(on) { if (document.body) document.body.classList.toggle('a1-wake-cine', !!on); }
+
   function startWakeOpening() {
-    var wk = W.cabin.wake, lie = W.cabin.bedLie;
+    var wk = wakeSpot(), lie = wakeLie(), wc = wakeCamPose();
     WAKE.active = true; WAKE.t = 0; WAKE.skipped = false; WAKE.done = false;
     WAKE.startedAt = nowMs(); WAKE.finishedAt = 0; WAKE.skipSource = null;
     player.x = lie.x; player.z = lie.z; player.yaw = wk.yaw;
@@ -614,14 +676,16 @@
     player.group.position.set(lie.x, lie.y, lie.z);
     /* 누운 자세는 yaw 0(남쪽을 보고 눕는다) → pitch 가 월드 X 축이라 머리가 베개(-z) 쪽으로 눕는다 */
     player.group.rotation.set(lie.rotX, 0, 0);
-    if (WORLD.INDOOR.cam && W.cabin.wakeCam) {
-      WORLD.INDOOR.cam.position.set(W.cabin.wakeCam.pos[0], W.cabin.wakeCam.pos[1], W.cabin.wakeCam.pos[2]);
-      WORLD.INDOOR.cam.lookAt(W.cabin.wakeCam.aim[0], W.cabin.wakeCam.aim[1], W.cabin.wakeCam.aim[2]);
+    if (WORLD.INDOOR.cam && wc) {
+      WORLD.INDOOR.cam.position.set(wc.pos[0], wc.pos[1], wc.pos[2]);
+      WORLD.INDOOR.cam.lookAt(wc.aim[0], wc.aim[1], wc.aim[2]);
     }
+    /* 2026-12-26 IMG_3634 ③ — 기상 컷신 동안 전투 HUD(조이스틱·부채꼴·퀵슬롯·상태·미니맵·영역 배너)를 숨긴다(착지 순간 페이드 인) */
+    setWakeHudHidden(true);
     A1.openingState = 'wake';
   }
   function _wakePose(t) {
-    var wk = W.cabin.wake, lie = W.cabin.bedLie;
+    var wk = wakeSpot(), lie = wakeLie();
     /* 0.25s 까지 누운 자세 → 1.35s 까지 상체를 일으켜 침대에서 내려서 → 2.3s 까지 침대 옆에 선다 */
     var up = _smooth((t - 0.25) / 1.05);
     var step = _smooth((t - 0.62) / 0.95);
@@ -641,7 +705,7 @@
   }
   function finishWake(source) {
     if (!WAKE.active) return false;
-    var wk = W.cabin.wake;
+    var wk = wakeSpot();
     WAKE.active = false; WAKE.done = true; WAKE.skipped = source !== 'auto'; WAKE.skipSource = source || 'auto';
     WAKE.finishedAt = nowMs();
     player.x = wk.x; player.z = wk.z; player.yaw = wk.yaw;
@@ -650,11 +714,18 @@
     player.group.position.set(wk.x, 0, wk.z);
     player.group.rotation.order = 'XYZ';
     A1.openingState = 'free';
+    /* 착지·조작 시작 순간 전투 HUD 를 부드럽게 페이드 인 (act1.html #hud-v3-root transition) */
+    setWakeHudHidden(false);
+    /* 컷신 동안 숨겼던 영역 배너("외진 오두막")도 착지와 함께 2.6초 보여 준다 */
+    zoneTimer = 2.6;
+    var zb = el('a1Zone'); if (zb) zb.style.opacity = '1';
     if (player.heroRig && player.heroRig.update) { try { player.heroRig.update(0.016); } catch (e) {} }
     return true;
   }
   function skipWake(source) { return finishWake(source || 'input'); }
   A1.skipWake = skipWake;
+  /* QA·검수용 — 기상 컷신을 처음부터 다시 재생(누운 자세 스틸 컷 확보) */
+  A1.replayWake = function () { if (A1.mode !== 'indoor') return false; startWakeOpening(); return true; };
 
   /* ② 상자 클로즈업 → ③ 20초 회상 시네마 → ④ 상자 앞 복귀 */
   function faceToChest(dt) {
@@ -734,7 +805,7 @@
   A1.startChestCinema = function (auto) { return startChestCinema(!!auto, 'api'); };
   A1.opening = function () {
     return {
-      wake: { active: WAKE.active, t: Math.round(WAKE.t * 1000) / 1000, dur: WAKE.dur, skipped: WAKE.skipped, done: WAKE.done, skipSource: WAKE.skipSource, startedAt: WAKE.startedAt, finishedAt: WAKE.finishedAt },
+      wake: { active: WAKE.active, t: Math.round(WAKE.t * 1000) / 1000, dur: WAKE.dur, skipped: WAKE.skipped, done: WAKE.done, skipSource: WAKE.skipSource, startedAt: WAKE.startedAt, finishedAt: WAKE.finishedAt, hudHidden: !!(document.body && document.body.classList.contains('a1-wake-cine')) },
       chestCinema: { active: CHEST_CINE.active, phase: CHEST_CINE.phase, auto: CHEST_CINE.auto, triggeredBy: CHEST_CINE.triggeredBy, skipped: CHEST_CINE.skipped, t: Math.round(CHEST_CINE.t * 1000) / 1000, startedAt: CHEST_CINE.startedAt, endedAt: CHEST_CINE.endedAt },
       cinemaDone: INDOOR_STATE.cinemaDone, phase: A1.openingState || 'free', state: A1.openingState || 'free'
     };
@@ -743,7 +814,7 @@
   /* ①·② 오프닝 카메라 오버라이드 — act1_world.updateIndoorCamera 가 매 프레임 호출 */
   function indoorCameraOverride(dt, px, pz, t) {
     if (WAKE.active) {
-      var wk = W.cabin.wake, camCfg = W.cabin.wakeCam;
+      var wk = wakeSpot(), camCfg = wakeCamPose();
       var follow = WORLD.indoorFollowPose(wk.x, wk.z);
       var u = _smooth((WAKE.t - 0.8) / (WAKE.dur - 0.8));
       return { pos: _lerp3(camCfg.pos, follow.pos, u), aim: _lerp3(camCfg.aim, follow.aim, u), snap: true };
@@ -920,6 +991,9 @@
       reenterCabin();
       return;
     }
+    /* 2026-12-26 — 마을 NPC 3종 말 걸기(3.8m 이내 · 기존 닻 우선) */
+    var npc = nearestOutdoorNpc(player.x, player.z);
+    if (npc) { openNpcTalk(npc.id); return; }
   }
 
   /* ------------------------------------------------------ 여신 초코 (광장 모닥불 곁 사당) — 강림 시네마(@MUSE · 13.5초) · 축복
@@ -1151,7 +1225,10 @@
     chiefDoor: '촌장집에 들어가기',
     chief: '촌장님께 말 걸기',
     chiefAfter: '촌장님과 이야기 나누기',
-    chiefDoorOut: '촌장집 밖으로 나가기'
+    chiefDoorOut: '촌장집 밖으로 나가기',
+    'npc:blacksmith': '대장장이 브란에게 말 걸기',
+    'npc:generalMerchant': '잡화상 마를렌에게 말 걸기',
+    'npc:innkeeper': '여관 주인 헬레나에게 말 걸기'
   };
   var lastInteractKey = '@';
   function outdoorTarget() {
@@ -1161,6 +1238,10 @@
     if (CFG.GODDESS && dist(player.x, player.z, CFG.GODDESS.x, CFG.GODDESS.z) < CFG.GODDESS.r) return 'goddess';
     if (WORLD.campfirePos && dist(player.x, player.z, WORLD.campfirePos.x, WORLD.campfirePos.z) < 2.2) return 'campfire';
     if (dist(player.x, player.z, W.cabinExterior.doorX, W.cabinExterior.doorZ) < W.cabinExterior.doorR) return 'cabin';
+    /* 2026-12-26 — 마을 NPC 3종 말 걸기(3.8m 이내). 화덕·우물·여신·모닥불·문 닻이 우선이고,
+     * 그 밖의 자리에서 3.8m 안에 들어온 가장 가까운 NPC 를 가리킨다 */
+    var npc = nearestOutdoorNpc(player.x, player.z);
+    if (npc) return 'npc:' + npc.id;
     return null;
   }
   function setInteract(target) {
@@ -1179,11 +1260,209 @@
       A1.interactVisible = false;
     } else {
       if (h) h.setInteract(true); else if (btn) btn.classList.remove('a1-hidden');
-      if (pr) { pr.innerHTML = icoSvg('hand') + '<b>상호작용</b> · ' + INTERACT_TEXT[key]; pr.classList.remove('a1-hidden'); }
+      var label = INTERACT_TEXT[key] || (key.indexOf('npc:') === 0 ? '말 걸기' : key);
+      if (pr) { pr.innerHTML = icoSvg('hand') + '<b>상호작용</b> · ' + label; pr.classList.remove('a1-hidden'); }
       A1.interactVisible = true;
     }
     checkLayout();
   }
+
+  /* ------------------------------------------------------ 마을 NPC 3종 말 걸기 대화창 (2026-12-26 · PR #807 NPC 3종 실배치 연결)
+   *  · 3.8m 이내 → E 키 / 우하단 tAct(interactNow) → openNpcTalk(id) → #a1NpcTalk
+   *  · 대장장이 브란  : 유품 무기 강화/수리 안내 + 강화 가능 여부 표시 · [유품 연마 · 강화] · [가방 열기]
+   *  · 잡화상 마를렌  : HP/MP 물약 골드 구매 — 실제 G 차감 + S.potions +1 · 골드 부족 시 버튼 비활성/안내
+   *  · 여관 주인 헬레나: 휴식(HP·MP 100% + 짧은 암전 #a1RestFade + 효과음) + 2막/여관 실내 안내 대사 */
+  function npcTalkEsc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function npcTalkBtn(id, primary, ico, label, sub, disabled) {
+    return '<button type="button" class="a1-nt-btn' + (primary ? ' primary' : '') + '" id="' + id + '"' + (disabled ? ' disabled' : '') + '>' +
+      '<span class="a1-ico">' + icoSvg(ico) + '</span><span>' + npcTalkEsc(label) + (sub ? ' <span class="a1-nt-sub">' + npcTalkEsc(sub) + '</span>' : '') + '</span></button>';
+  }
+  function renderNpcTalk() {
+    var card = el('npcTalkCard'); if (!card) return;
+    var id = NPC_TALK.id, def = id ? npcFind(id) : null, T = id ? NPC_TALK_TEXT[id] : null;
+    if (!def || !T) return;
+    if (el('npcTalkRole')) el('npcTalkRole').textContent = T.chip || T.role;
+    if (el('npcTalkName')) el('npcTalkName').textContent = def.name;
+    if (el('npcTalkLine')) el('npcTalkLine').textContent = T.line;
+    var noteEl = el('npcTalkNote'), actEl = el('npcTalkActions'), goldEl = el('npcTalkGold');
+    if (goldEl) goldEl.innerHTML = '<span class="a1-ico">' + icoSvg('coin') + '</span> 보유 ' + S.gold + ' G';
+    if (!noteEl || !actEl) return;
+    var note = '', actions = '';
+    if (id === 'blacksmith') {
+      var C = CFG.UPGRADE_COSTS[2], mats = S.mats || {};
+      var need = '녹슨 철조각 <b>' + (mats.rustIron || 0) + '/' + C.mats.rustIron + '</b> · 거친 가죽 <b>' + (mats.roughLeather || 0) + '/' + C.mats.roughLeather + '</b> · 골드 <b>' + S.gold + '/' + C.gold + '</b>';
+      if (!S.heirloom) {
+        note = '<span class="ng">유품 없음</span> — 오두막의 참나무 상자에서 아버지의 유품을 먼저 찾아야 하네. · ' + need;
+        actions = npcTalkBtn('npcActSmithUpgrade', false, 'hammer', '유품 연마 · 강화', '유품 없음', true) + npcTalkBtn('npcActSmithBag', false, 'bag', '가방 열기', '', false);
+      } else if (S.upgraded) {
+        var h2 = CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1];
+        note = '<span class="ok">강화 완료</span> — ' + npcTalkEsc(h2.name) + ' (' + npcTalkEsc(CFG.TIER_LABEL[S.heirloom.stage - 1]) + ' · ' + S.heirloom.stage + '/5단계). 이만하면 수리할 곳도 없군. · ' + need;
+        actions = npcTalkBtn('npcActSmithUpgrade', false, 'hammer', '유품 연마 · 강화', '완료', true) + npcTalkBtn('npcActSmithBag', false, 'bag', '가방 열기', '', false);
+      } else if (A1.upgradeReady()) {
+        note = '<span class="ok">강화 가능</span> — 재료가 다 모였군! 지금 바로 유품을 벼려 줄 수 있네. · ' + need;
+        actions = npcTalkBtn('npcActSmithUpgrade', true, 'hammer', '유품 연마 · 강화', '공격력 +8', false) + npcTalkBtn('npcActSmithBag', false, 'bag', '가방 열기', '', false);
+      } else {
+        note = '<span class="ng">강화 불가 — 재료 부족</span> · ' + need;
+        actions = npcTalkBtn('npcActSmithUpgrade', false, 'hammer', '유품 연마 · 강화', '재료 부족', true) + npcTalkBtn('npcActSmithBag', false, 'bag', '가방 열기', '', false);
+      }
+    } else if (id === 'generalMerchant') {
+      var hpP = NPC_SHOP.hp.price, mpP = NPC_SHOP.mp.price;
+      var hpN = S.potions.hp || 0, mpN = S.potions.mp || 0;
+      var canHp = S.gold >= hpP, canMp = S.gold >= mpP;
+      note = 'HP 물약 <b>×' + hpN + '</b> (' + NPC_SHOP.hp.effect + ' · ' + hpP + ' G) · MP 물약 <b>×' + mpN + '</b> (' + NPC_SHOP.mp.effect + ' · ' + mpP + ' G)';
+      if (!canHp || !canMp) {
+        note += '<br><span class="ng">골드 부족</span> — 보유 ' + S.gold + ' G' +
+          (!canHp ? ' · HP 물약에 ' + (hpP - S.gold) + ' G 부족' : '') + (!canMp ? ' · MP 물약에 ' + (mpP - S.gold) + ' G 부족' : '') + ' — 들판 몬스터를 사냥해 골드를 모으게나.';
+      }
+      actions = npcTalkBtn('npcActBuyHp', canHp, 'potion-hp', 'HP 물약 구매', hpP + ' G · HP +40', !canHp) + npcTalkBtn('npcActBuyMp', canMp, 'potion-mp', 'MP 물약 구매', mpP + ' G · MP +30', !canMp);
+    } else if (id === 'innkeeper') {
+      var full = S.hp >= S.maxHp && S.mp >= S.maxMp;
+      note = 'HP <b>' + Math.ceil(S.hp) + '/' + Math.ceil(S.maxHp) + '</b> · MP <b>' + Math.floor(S.mp) + '/' + Math.floor(S.maxMp) + '</b> — 여관에서 쉬면 HP·MP가 100% 회복된다.' +
+        (full ? '<br><span class="ok">기력이 가득하다</span> — 지금은 쉴 필요가 없어 보이는군.' : '');
+      actions = npcTalkBtn('npcActRest', !full, 'flame', '여관에서 쉬어 가기', 'HP·MP 완전 회복', full) + npcTalkBtn('npcActInnInfo', false, 'door', '여관 실내 안내', '2막', false);
+    }
+    noteEl.innerHTML = note;
+    actEl.innerHTML = actions;
+    var b;
+    b = el('npcActSmithUpgrade'); if (b) b.addEventListener('click', function () { npcUpgrade(); });
+    b = el('npcActSmithBag'); if (b) b.addEventListener('click', function () { npcSmithBag(); });
+    b = el('npcActBuyHp'); if (b) b.addEventListener('click', function () { npcBuy('hp'); });
+    b = el('npcActBuyMp'); if (b) b.addEventListener('click', function () { npcBuy('mp'); });
+    b = el('npcActRest'); if (b) b.addEventListener('click', function () { innRest(); });
+    b = el('npcActInnInfo'); if (b) b.addEventListener('click', function () {
+      NPC_TALK.innInfos++; NPC_TALK.lastAction = 'innInfo';
+      toast(icoSvg('door') + ' 여관 「잿빛 멧돼지」 — 실내와 2층 다락방은 2막에서 문을 연다');
+    });
+  }
+  function openNpcTalk(id) {
+    if (S.dead || FLASH.active || A1.bagOpen || LETTER_POP.open || WAKE.active || CHEST_CINE.active) return false;
+    if (A1.mode !== 'outdoor') return false;
+    var def = npcFind(id);
+    if (!def) return false;
+    NPC_TALK.open = true; NPC_TALK.id = id; A1.npcTalkOpen = true;
+    NPC_TALK.last = { id: def.id, name: def.name, role: (NPC_TALK_TEXT[id] || {}).role || def.role || '' };
+    NPC_TALK.opens++; NPC_TALK.lastOpenedAt = nowMs(); NPC_TALK.lastAction = 'open';
+    var dlg = el('a1NpcTalk'); if (dlg) dlg.classList.remove('a1-hidden');
+    /* 대화 중에는 상호작용 프롬프트·강화 버튼을 가린다(닫으면 closeNpcTalk 가 복원) */
+    var pr = el('a1Prompt'); if (pr) pr.classList.add('a1-hidden');
+    var up = el('a1Upgrade'); if (up) up.classList.add('a1-hidden');
+    var h = hudApi(); if (h) h.setInteract(false); else { var tb = el('tAct'); if (tb) tb.classList.add('a1-hidden'); }
+    A1.interactVisible = false;
+    renderNpcTalk();
+    sfx('ui');
+    return true;
+  }
+  function closeNpcTalk() {
+    if (!NPC_TALK.open) return false;
+    NPC_TALK.open = false; NPC_TALK.id = null; A1.npcTalkOpen = false;
+    var dlg = el('a1NpcTalk'); if (dlg) dlg.classList.add('a1-hidden');
+    NPC_TALK.closes++; NPC_TALK.lastAction = 'close';
+    /* 대화창이 떠 있는 동안 가렸던 프롬프트·강화 버튼 복원 — setInteract 는 같은 키면 건너뛰므로 키를 초기화한다 */
+    lastInteractKey = '@';
+    if (A1.mode === 'outdoor') setInteract(outdoorTarget());
+    A1.updateHud();
+    sfx('ui');
+    return true;
+  }
+  /* 대장장이 브란 — 유품 강화(1탭 확정) / 가방 열기 */
+  function npcUpgrade() {
+    if (!NPC_TALK.open || NPC_TALK.id !== 'blacksmith') return false;
+    if (!A1.upgradeReady()) {
+      toast(icoSvg('hammer') + ' 아직 유품을 벼릴 재료가 모자라다');
+      sfx('ui'); renderNpcTalk();
+      return false;
+    }
+    doUpgrade();
+    NPC_TALK.upgrades++; NPC_TALK.lastAction = 'upgrade';
+    renderNpcTalk();
+    return true;
+  }
+  function npcSmithBag() {
+    if (!NPC_TALK.open || NPC_TALK.id !== 'blacksmith') return false;
+    NPC_TALK.bagOpens++; NPC_TALK.lastAction = 'bag';
+    closeNpcTalk();
+    if (A1.openBag) A1.openBag();
+    return true;
+  }
+  /* 잡화상 마를렌 — HP/MP 물약 골드 구매 */
+  function npcBuy(kind) {
+    if (!NPC_TALK.open || NPC_TALK.id !== 'generalMerchant') return false;
+    var item = NPC_SHOP[kind]; if (!item) return false;
+    if (S.gold < item.price) {
+      toast(icoSvg('coin') + ' 골드가 부족하다 — ' + item.name + ' ' + item.price + ' G · 보유 ' + S.gold + ' G');
+      sfx('ui'); renderNpcTalk();
+      return false;
+    }
+    S.gold -= item.price;
+    S.potions[kind] = (S.potions[kind] || 0) + 1;
+    NPC_TALK.buys++; NPC_TALK.buysBy[kind] = (NPC_TALK.buysBy[kind] || 0) + 1; NPC_TALK.lastAction = 'buy:' + kind;
+    sfx('gold');
+    toast(icoSvg(kind === 'hp' ? 'potion-hp' : 'potion-mp') + ' ' + item.name + ' ×1 구매 — ' + icoSvg('coin') + ' -' + item.price + ' G (보유 ' + S.gold + ' G)');
+    A1.updateHud();
+    if (A1.bagOpen) renderBag();
+    renderNpcTalk();
+    return true;
+  }
+  /* 여관 주인 헬레나 — 짧은 암전 + HP·MP 100% 회복 */
+  function clearRestTimers() { for (var i = 0; i < REST.timers.length; i++) clearTimeout(REST.timers[i]); REST.timers = []; }
+  function innRest() {
+    if (REST.active || S.dead) return false;
+    if (S.hp >= S.maxHp && S.mp >= S.maxMp) { toast(icoSvg('flame') + ' 기력이 가득하다 — 지금은 쉴 필요가 없다'); sfx('ui'); renderNpcTalk(); return false; }
+    REST.active = true; REST.startedAt = nowMs();
+    REST.lastHeal = { hp: Math.ceil(S.hp), mp: Math.floor(S.mp), maxHp: Math.ceil(S.maxHp), maxMp: Math.ceil(S.maxMp), healedAt: 0 };
+    NPC_TALK.lastAction = 'rest';
+    var fade = el('a1RestFade'); if (fade) fade.classList.add('is-on');
+    sfx('portal');
+    clearRestTimers();
+    REST.timers.push(setTimeout(function () {
+      S.hp = S.maxHp; S.mp = S.maxMp;
+      REST.lastHeal.healedAt = nowMs();
+      sfx('potion');
+      A1.updateHud();
+      if (A1.bagOpen) renderBag();
+      if (NPC_TALK.open) renderNpcTalk();
+    }, 340));
+    REST.timers.push(setTimeout(function () { var f = el('a1RestFade'); if (f) f.classList.remove('is-on'); }, 640));
+    REST.timers.push(setTimeout(function () {
+      REST.active = false; REST.count++; REST.lastEndAt = nowMs(); REST.timers = [];
+      toast(icoSvg('flame') + ' 여관 「잿빛 멧돼지」에서 푹 쉬었다 — HP·MP 완전 회복');
+    }, 980));
+    return true;
+  }
+  A1.openNpcTalk = openNpcTalk;
+  A1.closeNpcTalk = closeNpcTalk;
+  A1.npcBuy = npcBuy;
+  A1.npcUpgrade = npcUpgrade;
+  A1.npcRest = innRest;
+  A1.npcTalkState = function () {
+    var dlg = el('a1NpcTalk');
+    var buttons = Array.prototype.map.call(document.querySelectorAll('#npcTalkActions button'), function (b) { return { id: b.id, text: (b.textContent || '').replace(/\s+/g, ' ').trim(), disabled: !!b.disabled }; });
+    return {
+      open: NPC_TALK.open, id: NPC_TALK.id, last: NPC_TALK.last ? { id: NPC_TALK.last.id, name: NPC_TALK.last.name, role: NPC_TALK.last.role } : null,
+      opens: NPC_TALK.opens, closes: NPC_TALK.closes, buys: NPC_TALK.buys, buysBy: { hp: NPC_TALK.buysBy.hp || 0, mp: NPC_TALK.buysBy.mp || 0 },
+      rests: REST.count, restActive: REST.active, lastHeal: REST.lastHeal ? Object.assign({}, REST.lastHeal) : null,
+      upgrades: NPC_TALK.upgrades, bagFromNpc: NPC_TALK.bagOpens, innInfos: NPC_TALK.innInfos, lastAction: NPC_TALK.lastAction, lastOpenedAt: NPC_TALK.lastOpenedAt,
+      reach: NPC_REACH, shop: { hp: NPC_SHOP.hp.price, mp: NPC_SHOP.mp.price },
+      nearest: (A1.mode === 'outdoor') ? nearestOutdoorNpc(player.x, player.z) : null,
+      npcs: npcDefs().map(function (n) { return { id: n.id, name: n.name, role: (NPC_TALK_TEXT[n.id] || {}).role || n.role || '', x: Math.round(n.x * 1000) / 1000, z: Math.round(n.z * 1000) / 1000 }; }),
+      dom: {
+        visible: !!(dlg && !dlg.classList.contains('a1-hidden')),
+        role: el('npcTalkRole') ? el('npcTalkRole').textContent : '',
+        name: el('npcTalkName') ? el('npcTalkName').textContent : '',
+        line: el('npcTalkLine') ? el('npcTalkLine').textContent : '',
+        note: el('npcTalkNote') ? el('npcTalkNote').textContent : '',
+        gold: el('npcTalkGold') ? el('npcTalkGold').textContent : '',
+        restFadeOn: !!(el('a1RestFade') && el('a1RestFade').classList.contains('is-on')),
+        buttons: buttons
+      }
+    };
+  };
+  (function bindNpcTalkDom() {
+    var dlg = el('a1NpcTalk');
+    if (dlg) dlg.addEventListener('click', function (e) { if (e.target === dlg) closeNpcTalk(); });
+    var x = el('npcTalkClose');
+    if (x) x.addEventListener('click', function (e) { if (e) e.stopPropagation(); closeNpcTalk(); });
+  })();
 
   /* ------------------------------------------------------ 유품 강화(1탭 확정) */
   function doUpgrade() {
@@ -1770,7 +2049,7 @@
 
   /* ------------------------------------------------------ 상호작용 라우팅 */
   function doInteract() {
-    if (S.dead || FLASH.active || A1.bagOpen || LETTER_POP.open || WAKE.active || CHEST_CINE.active) return;
+    if (S.dead || FLASH.active || A1.bagOpen || LETTER_POP.open || WAKE.active || CHEST_CINE.active || NPC_TALK.open) return;
     if (A1.mode === 'indoor') {
       var tgt = WORLD.indoorTarget(player.x, player.z, INDOOR_STATE.chestDone);
       if (tgt === 'chest') interactChest();
@@ -1833,6 +2112,11 @@
         if (e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter') { finishFlashback(true); e.preventDefault(); }
         return;
       }
+      /* 2026-12-26 — NPC 대화창이 열려 있으면 E · Esc · Enter 로 닫기만 한다(이동·공격 입력 잠금) */
+      if (NPC_TALK.open) {
+        if ((e.code === 'Escape' || e.code === 'Enter' || (e.code === 'KeyE' && !e.repeat))) { closeNpcTalk(); e.preventDefault(); }
+        return;
+      }
       keys[e.code] = true;
       if (e.code === 'Space') { doAttack(false); e.preventDefault(); }
       if (e.code === 'KeyQ') { doAttack(true); e.preventDefault(); }
@@ -1888,6 +2172,8 @@
   }
 
   function updatePlayer(dt) {
+    /* 부트 로딩(실제 Mixamo 주인공 대기) 동안에는 침대 위 누운 자세를 그대로 둔다 — 충돌 밀어내기·상호작용 판정 금지(2026-12-26) */
+    if (BOOTWAIT.active) return;
     /* ①② 오프닝 컷신 중에는 조작 대신 연출 타임라인만 진행한다 */
     if (WAKE.active) { advanceWake(dt); if (WAKE.active) updateHeroRig(dt, false); return; }
     if (CHEST_CINE.active) { advanceChestCinema(dt); updateHeroRig(dt, false); return; }
@@ -2662,6 +2948,7 @@
         offenders: (function () { var list = []; for (var i = 0; i < mobs.length; i++) { var m = mobs[i]; if (m.state === 'dead') continue; var gx = Math.round(m.group.position.x * 100) / 100, gz = Math.round(m.group.position.z * 100) / 100; var hx = Math.round(m.homeX * 100) / 100, hz = Math.round(m.homeZ * 100) / 100; var bad1 = WORLD.isValidMonsterSpawn && !WORLD.isValidMonsterSpawn(m.homeX, m.homeZ, 0.3); var bad2 = WORLD.isInVillageSafeZone && WORLD.isInVillageSafeZone(gx, gz, 0); var bad3 = WORLD.inWheatField && WORLD.inWheatField(m.homeX, m.homeZ, 0); if (bad1 || bad2 || bad3) list.push({ type: m.type, x: gx, z: gz, state: m.state, home: [hx, hz], bad1: !!bad1, bad2: !!bad2, bad3: !!bad3 }); } return list; })()
       },
       letter: { received: CHIEF_STATE.letterDone, popupOpen: !!LETTER_POP.open },
+      npcTalk: A1.npcTalkState(),
       kills: S.kills,
       zone: S.zone,
       zoneName: S.zoneName,
@@ -3339,6 +3626,8 @@
     if (A1.bagOpen) { WORLD.renderer.render(interiorScene, WORLD.camera); return; }
     if (A1.letterOpen) { WORLD.renderer.render(interiorScene, WORLD.camera); return; }
     if (FLASH.active) { WORLD.renderer.render(interiorScene, WORLD.camera); return; }
+    /* 2026-12-26 — 마을 NPC 대화창이 열려 있으면 가방과 같은 방식으로 세계를 잠시 멈춘다 */
+    if (NPC_TALK.open) { WORLD.renderer.render(interiorScene, WORLD.camera); return; }
     /* 여신 강림 시네마 재생 중 — 풀블리드 영상 오버레이 뒤 세계를 잠시 멈춘다(종료·Skip → 재개) */
     var cin = (window.ACT1_HOOKS && window.ACT1_HOOKS.cinemaState) ? window.ACT1_HOOKS.cinemaState() : null;
     if (cin && cin.active && cin.kind === 'goddess') { WORLD.renderer.render(interiorScene, WORLD.camera); return; }
@@ -3419,10 +3708,11 @@
 
       WORLD.enterIndoor(player.group);
       /* ① 침대 기상 클로즈업 시작 위치(침대 위 누운 자세) — startWakeOpening 이 잡는다 */
-      player.x = W.cabin.bedLie.x; player.z = W.cabin.bedLie.z; player.yaw = W.cabin.wake.yaw;
-      player.group.position.set(W.cabin.bedLie.x, W.cabin.bedLie.y, W.cabin.bedLie.z);
+      var lie0 = wakeLie();
+      player.x = lie0.x; player.z = lie0.z; player.yaw = W.cabin.wake.yaw;
+      player.group.position.set(lie0.x, lie0.y, lie0.z);
       player.group.rotation.order = 'YXZ';
-      player.group.rotation.set(W.cabin.bedLie.rotX, W.cabin.wake.yaw, 0);
+      player.group.rotation.set(lie0.rotX, W.cabin.wake.yaw, 0);
       A1.mode = 'indoor';
 
       /* 몬스터 스폰 */

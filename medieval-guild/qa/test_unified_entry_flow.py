@@ -327,18 +327,22 @@ def run_desktop(p, base):
         record('A.act1-figure-gender', fig['g'] == 'f' and fig['hair'], '캐릭터 성별 실루엣=%s hair=%s' % (fig['g'], fig['hair']))
         # ① 침대 기상 클로즈업 — boot 직후에는 침대 위 누운 자세로 wake 진행 중
         wk0 = pg.evaluate("() => ({ op: window.A1.opening(), pos: window.A1.debugState().playerPos, dummyVis: window.A1.debugState().hero.dummyVisible, heroReady: window.A1.debugState().hero.ready })")
-        record('A.act1-wake-closeup', wk0['op']['wake']['active'] is True and wk0['op']['phase'] == 'wake' and abs(wk0['pos']['x'] - 2.36) < 0.05 and abs(wk0['pos']['z'] + 0.62) < 0.05,
-               'boot 직후 침대 기상 클로즈업 진행 중 active=%s phase=%s pos=%s dur=%.1fs' % (wk0['op']['wake']['active'], wk0['op']['phase'], wk0['pos'], wk0['op']['wake']['dur']))
+        record('A.act1-wake-closeup', wk0['op']['wake']['active'] is True and wk0['op']['phase'] == 'wake' and abs(wk0['pos']['x'] - 2.325) < 0.05 and abs(wk0['pos']['z'] + 0.52) < 0.05,
+               'boot 직후 침대 기상 클로즈업 진행 중 active=%s phase=%s pos=%s dur=%.1fs (확장 침대 lie 2.325,−0.52)' % (wk0['op']['wake']['active'], wk0['op']['phase'], wk0['pos'], wk0['op']['wake']['dur']))
+        # 2026-12-26 IMG_3634 ③ — 기상 컷신 동안 전투 HUD·영역 배너·프롬프트 숨김
+        wk_hud = pg.evaluate("() => ({ cls: document.body.className, hidden: window.A1.opening().wake.hudHidden, hud: +getComputedStyle(document.getElementById('hud-v3-root')).opacity, zone: +getComputedStyle(document.getElementById('a1Zone')).opacity, prompt: +getComputedStyle(document.getElementById('a1Prompt')).opacity })")
+        record('A.act1-wake-hud-hidden', 'a1-wake-cine' in wk_hud['cls'] and wk_hud['hidden'] is True and wk_hud['hud'] == 0 and wk_hud['zone'] == 0 and wk_hud['prompt'] == 0,
+               '기상 컷신 중 HUD 숨김 class=%s hud=%s zone=%s prompt=%s' % (wk_hud['cls'], wk_hud['hud'], wk_hud['zone'], wk_hud['prompt']))
         record('A.act1-dummy-hidden', wk0['dummyVis'] is False and wk0['heroReady'] is True, '회색 절차 더미(도형 인형) 표시=%s · 실제 Mixamo 주인공 준비=%s' % (wk0['dummyVis'], wk0['heroReady']))
         shot(pg, 'unified-e2e-wake-closeup-desktop.png')
         pg.wait_for_function("() => window.A1.opening().wake.done === true && window.A1.opening().wake.active === false", timeout=30000)
         pg.wait_for_timeout(250)
         wkd = pg.evaluate("() => ({ op: window.A1.opening(), pos: window.A1.debugState().playerPos, prompt: document.getElementById('a1Prompt').textContent.replace(/\\s+/g,' ').trim(), dummyVis: window.A1.debugState().hero.dummyVisible })")
-        record('A.act1-wake-stand-by-bed', wkd['op']['wake']['done'] and wkd['op']['wake']['skipped'] is False and abs(wkd['pos']['x'] - 1.32) < 0.06 and abs(wkd['pos']['z'] + 0.78) < 0.06 and wkd['op']['phase'] == 'free' and wkd['dummyVis'] is False,
-               '기상 연출 자동 종료 → 침대 옆 직립 자세 pos=%s skipped=%s phase=%s 더미=%s' % (wkd['pos'], wkd['op']['wake']['skipped'], wkd['op']['phase'], wkd['dummyVis']))
+        record('A.act1-wake-stand-by-bed', wkd['op']['wake']['done'] and wkd['op']['wake']['skipped'] is False and abs(wkd['pos']['x'] - 1.20) < 0.06 and abs(wkd['pos']['z'] - 0.00) < 0.06 and wkd['op']['phase'] == 'free' and wkd['dummyVis'] is False and wkd['op']['wake'].get('hudHidden') is False,
+               '기상 연출 자동 종료 → 침대 옆 직립 자세 pos=%s skipped=%s phase=%s 더미=%s hudHidden=%s' % (wkd['pos'], wkd['op']['wake']['skipped'], wkd['op']['phase'], wkd['dummyVis'], wkd['op']['wake'].get('hudHidden')))
         record('A.act1-start-no-heirloom', st['heirloom'] is None and st['quests'][0]['done'] is False and st['indoor']['chestDone'] is False and st['indoor']['doorOpen'] is False,
                '유품 없이 상자 미개봉 오두막 실내 시작 (heirloom=%s q1=%s)' % (st['heirloom'], st['quests'][0]['done']))
-        record('A.act1-spawn-cabin', abs(wkd['pos']['x'] - 1.32) < 0.6 and abs(wkd['pos']['z'] - (-0.78)) < 0.6,
+        record('A.act1-spawn-cabin', abs(wkd['pos']['x'] - 1.20) < 0.6 and abs(wkd['pos']['z'] - 0.00) < 0.6,
                'spawn=%s (오두막 침대 옆 — 상자 쪽을 바라봄)' % wkd['pos'])
         ui = pg.evaluate("() => ({ hero: document.getElementById('a1HeroName').textContent, gender: document.getElementById('a1Gender').textContent, bodyName: document.body.dataset.heroName, bodyG: document.body.dataset.gender, cls: document.getElementById('a1ClassName').textContent, weap: document.getElementById('a1WeapName').textContent, hook: typeof (window.ACT1_HOOKS && window.ACT1_HOOKS.playFatherFlashback), hookObj: !!window.ACT1_HOOKS, hookSrc: String((window.ACT1_HOOKS && window.ACT1_HOOKS.flashbackVideoSrc) || ''), goddessHookSlot: 'playGoddessDescent' in (window.ACT1_HOOKS || {}), goddessHook: typeof (window.ACT1_HOOKS && window.ACT1_HOOKS.playGoddessDescent), goddessVideo: String((window.ACT1_HOOKS && window.ACT1_HOOKS.goddessDescentVideoSrc) || ''), qbox: !!document.getElementById('a1HudV3') && !!document.getElementById('a1QuestToggle') && !!window.A1Hud })")
         record('A.act1-hero-ui', ui['hero'] == '별빛' and ui['gender'] == '여성' and ui['bodyName'] == '별빛' and ui['bodyG'] == 'f' and ui['cls'] == '마법사' and ui['weap'] == HEIRLOOM['mage']['name'],
@@ -351,8 +355,11 @@ def run_desktop(p, base):
         except Exception as e:
             print('cabin wait timeout: %s' % e, flush=True)
         cab = pg.evaluate("() => window.A1.debugState().cabin")
-        record('A.act1-cabin-darkengine', cab['ready'] is True and cab['moduleId'] == 'act1_cabin_interior_darkengine' and cab['colliders'] == 12 and cab['active'] is True and not cab['error'],
-               '다크엔진 3D 오두막 실내(PR #757) ready=%s module=%s colliders=%s triangles=%s' % (cab['ready'], cab['moduleId'], cab['colliders'], (cab['stats'] or {}).get('triangles')))
+        record('A.act1-cabin-darkengine', cab['ready'] is True and cab['moduleId'] == 'act1_cabin_interior_darkengine' and cab['colliders'] == 13 and cab['active'] is True and not cab['error'],
+               '다크엔진 3D 오두막 실내(PR #757) ready=%s module=%s colliders=%s(침대 2원 확장) triangles=%s' % (cab['ready'], cab['moduleId'], cab['colliders'], (cab['stats'] or {}).get('triangles')))
+        bed = ((cab.get('anchors') or {}).get('bed') or {})
+        record('A.act1-cabin-bed-expanded', abs(bed.get('length', 0) - 2.52) < 0.005 and abs(bed.get('width', 0) - 1.36) < 0.005 and abs((bed.get('lie') or {}).get('z', 0) + 0.52) < 0.005 and abs((bed.get('wake') or {}).get('x', 0) - 1.20) < 0.005 and abs((bed.get('wake') or {}).get('z', 1) - 0.00) < 0.005,
+               '침대 확장 기준표 length=%s width=%s lie=%s wake=%s (IMG_3634 "침대가 작아")' % (bed.get('length'), bed.get('width'), bed.get('lie'), bed.get('wake')))
         hud = pg.evaluate(HUD_JS)
         # v4 — 맨몸 출발 · 직립 대기 · 7곡 BGM/음소거 · 하단 중앙 EXP 바
         try:
@@ -479,6 +486,9 @@ def run_desktop(p, base):
         pg.evaluate("() => window.A1.forceVillageRender && window.A1.forceVillageRender()")
         pg.wait_for_timeout(250)
         shot(pg, 'unified-e2e-village-after-claim-desktop.png')
+        nt = pg.evaluate("() => { const A = window.A1, t = typeof A.npcTalkState === 'function' ? A.npcTalkState() : null; return { has: !!t, npcs: t ? t.npcs.map(n => n.name) : [], reach: t ? t.reach : null, dlg: !!document.getElementById('a1NpcTalk'), open: t ? t.open : null }; }")
+        record('A.village-npc-talk-ready', nt['has'] and nt['npcs'] == ['대장장이 브란', '잡화상 마를렌', '여관 주인 헬레나'] and nt['reach'] == 3.8 and nt['dlg'] and nt['open'] is False,
+               '마을 NPC 3종 말 걸기 준비 — %s · 반경 %sm · 대화창 DOM=%s · 닫힘=%s' % (nt['npcs'], nt['reach'], nt['dlg'], not nt['open']))
         bgm_req = sorted(set(m for m in bucket['media'] if m.startswith('bgm-act1-') or m.startswith('bgm-dungeon') or m.startswith('bgm-boss')))
         act1_media = [m for m in bucket['media'] if m not in ('opening-trailer.mp4', 'father-flashback.mp4', 'goddess-descent.mp4') and m not in bgm_req]
         record('A.no-act1-media-request', act1_media == [] and 'father-flashback.mp4' in bucket['media'] and len(bgm_req) >= 1, 'act1 미디어 요청(트레일러·허가된 회상 영상·8곡 BGM 제외)=%s · 회상 영상 요청=%s · BGM 요청=%s' % (act1_media, 'father-flashback.mp4' in bucket['media'], bgm_req))

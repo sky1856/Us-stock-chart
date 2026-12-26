@@ -299,6 +299,66 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 }
 /* 아주 낮은 가로 화면(<=420px 높이 · iPhone 15 가로 390px) — 세로 여백 압축 */
 @media (max-height:420px){#a1MenuPop{max-height:calc(100vh - 54px - var(--safe-top) - var(--safe-bottom));}}
+
+/* ═══ 마을 NPC 말 걸기 대화창 (2026-12-26 · 대장장이 브란 · 잡화상 마를렌 · 여관 주인 헬레나) — HUD v3 어두운 에스프레소 + 앤틱 골드 톤 ═══ */
+#a1NpcTalk{position:fixed;inset:0;z-index:56;display:flex;align-items:center;justify-content:flex-start;padding:calc(10px + var(--safe-top)) calc(14px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(clamp(18px,4vw,64px) + var(--safe-left));background:radial-gradient(120% 100% at 50% 38%,rgba(13,11,9,.46) 0%,rgba(6,5,4,.78) 100%);}
+/* 넓은 데스크톱은 대화 패널을 왼쪽에 — 주인공·NPC 가 화면 오른쪽에 그대로 보인다. 좁으면 중앙 모달 */
+@media (max-width:1100px){#a1NpcTalk{justify-content:center;padding-left:calc(14px + var(--safe-left));}}
+#a1NpcTalk.a1-hidden{display:none !important;}
+.a1-nt-card{position:relative;width:min(540px,100%);max-height:100%;overflow:auto;border-radius:14px;padding:15px 17px 12px;color:#f4ecd8;background:linear-gradient(180deg,rgba(34,25,16,.97) 0%,rgba(18,14,10,.97) 58%,rgba(11,9,7,.98) 100%);border:1px solid rgba(226,181,106,.78);box-shadow:0 20px 52px rgba(0,0,0,.68), inset 0 1px 0 rgba(246,220,160,.18), inset 0 0 0 1px rgba(0,0,0,.62);animation:a1pop .26s cubic-bezier(.2,1.4,.4,1);}
+.a1-nt-card::before{content:'';position:absolute;left:16px;right:16px;top:0;height:1px;background:linear-gradient(90deg,transparent,rgba(246,220,160,.8),transparent);pointer-events:none;}
+.a1-nt-head{display:flex;align-items:center;gap:8px;padding-bottom:9px;margin-bottom:10px;border-bottom:1px solid rgba(226,181,106,.34);}
+.a1-nt-role{flex:none;font:700 10px/1 var(--sans);letter-spacing:.08em;color:#17120b;padding:4px 8px;border-radius:6px;background:linear-gradient(180deg,#f6dca0,#c9a44c);border:1px solid rgba(40,28,10,.9);}
+.a1-nt-name{font-family:var(--serif);font-size:16.5px;font-weight:700;color:#f6dca0;letter-spacing:.05em;text-shadow:0 1px 2px rgba(0,0,0,.75);}
+.a1-nt-x{margin-left:auto;flex:none;width:30px;height:30px;border-radius:8px;border:1px solid rgba(226,181,106,.45);background:rgba(0,0,0,.34);color:#f6dca0;font-size:12px;line-height:1;cursor:pointer;}
+.a1-nt-x:hover{border-color:#f6dca0;}
+.a1-nt-line{margin:0 0 10px;font-family:var(--serif);font-size:13.5px;line-height:1.72;color:#f4ecd8;letter-spacing:.01em;word-break:keep-all;}
+.a1-nt-note{font-size:11px;line-height:1.62;color:#cfc8b8;padding:8px 10px;margin-bottom:10px;border-radius:9px;background:rgba(0,0,0,.32);border:1px solid rgba(226,181,106,.22);word-break:keep-all;}
+.a1-nt-note b{color:#f6dca0;font-weight:700;}
+.a1-nt-note .ok{color:#9ad08e;font-weight:700;}
+.a1-nt-note .ng{color:#e8a79c;font-weight:700;}
+.a1-nt-actions{display:flex;flex-wrap:wrap;gap:8px;}
+.a1-nt-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:9px 14px;border-radius:10px;font-family:var(--sans);font-size:12.5px;font-weight:600;letter-spacing:.02em;line-height:1.25;color:#f4ecd8;cursor:pointer;background:linear-gradient(180deg,rgba(54,39,24,.94),rgba(24,17,11,.95));border:1px solid rgba(226,181,106,.62);transition:border-color .15s,background .15s;}
+.a1-nt-btn:hover:not(:disabled){border-color:#f6dca0;background:linear-gradient(180deg,rgba(72,52,31,.96),rgba(30,21,13,.96));}
+.a1-nt-btn:active:not(:disabled){background:rgba(226,181,106,.2);}
+.a1-nt-btn.primary{color:#17120b;background:linear-gradient(180deg,#f6dca0,#c9a44c);border-color:#f6dca0;font-weight:800;}
+.a1-nt-btn.primary:hover:not(:disabled){background:linear-gradient(180deg,#ffe9b8,#d8b25a);}
+.a1-nt-btn:disabled{opacity:.42;cursor:default;filter:saturate(.55);}
+.a1-nt-btn .a1-svg{width:16px;height:16px;flex:none;}
+.a1-nt-btn .a1-nt-sub{font-size:10.5px;font-weight:500;opacity:.86;}
+.a1-nt-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid rgba(226,181,106,.18);font-size:10.5px;color:#a5977f;letter-spacing:.03em;}
+.a1-nt-foot .a1-nt-gold{color:#f6dca0;font-weight:700;}
+.a1-nt-foot .a1-ico .a1-svg{width:12px;height:12px;display:inline-block;vertical-align:-2px;}
+/* 휴식 암전 — 여관 주인 헬레나 '여관에서 쉬어 가기' (짧은 암전 + HP·MP 100% 회복) */
+#a1RestFade{position:fixed;inset:0;z-index:59;background:#050403;opacity:0;pointer-events:none;transition:opacity .3s ease;}
+#a1RestFade.is-on{opacity:.97;}
+@media (max-width:960px){
+  .a1-nt-card{padding:10px 12px 9px;border-radius:12px;}
+  .a1-nt-head{padding-bottom:7px;margin-bottom:8px;}
+  .a1-nt-name{font-size:14px;}
+  .a1-nt-role{font-size:9px;padding:3px 6px;}
+  .a1-nt-x{width:28px;height:28px;}
+  .a1-nt-line{font-size:12px;line-height:1.62;margin-bottom:8px;}
+  .a1-nt-note{font-size:10px;padding:6px 8px;margin-bottom:8px;}
+  .a1-nt-btn{min-height:40px;padding:7px 10px;font-size:11.5px;}
+  .a1-nt-btn .a1-svg{width:14px;height:14px;}
+  .a1-nt-foot{margin-top:7px;padding-top:6px;font-size:9.5px;}
+}
+@media (max-height:420px){
+  .a1-nt-card{padding:8px 12px 7px;}
+  .a1-nt-line{font-size:11.5px;line-height:1.55;margin-bottom:6px;}
+  .a1-nt-note{padding:5px 8px;margin-bottom:6px;line-height:1.5;}
+  .a1-nt-btn{min-height:36px;padding:6px 10px;font-size:11px;}
+  .a1-nt-head{padding-bottom:6px;margin-bottom:6px;}
+  .a1-nt-foot{margin-top:6px;padding-top:5px;}
+}
+/* ── 기상 컷신(2026-12-26 IMG_3634 ③) — 진행 중엔 전투 HUD·영역 배너를 숨기고, 착지·조작 시작 순간 부드럽게 페이드 인 ── */
+#hud-v3-root{transition:opacity .55s ease;}
+body.a1-wake-cine #hud-v3-root{opacity:0;pointer-events:none;transition:none;}
+body.a1-wake-cine #hud-v3-root .hv3 button{pointer-events:none !important;}
+body.a1-wake-cine #a1Prompt, body.a1-wake-cine #a1Upgrade{opacity:0;}
+body.a1-wake-cine #a1Zone{opacity:0 !important;transition:none;}
+body.a1-wake-cine #a1Toast{opacity:0;}
 </style>
 <link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=1">
 </head>
@@ -416,6 +476,22 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
     </div>
   </div>
 </div>
+
+<!-- 마을 NPC 3종 말 걸기 대화창 — 대장장이 브란 · 잡화상 마를렌 · 여관 주인 헬레나 (3.8m 이내 E 키 / 우하단 상호작용 버튼) -->
+<div id="a1NpcTalk" class="a1-hidden" role="dialog" aria-modal="true" aria-labelledby="npcTalkName">
+  <div class="a1-nt-card" id="npcTalkCard">
+    <div class="a1-nt-head">
+      <span class="a1-nt-role" id="npcTalkRole">대장장이</span>
+      <b class="a1-nt-name" id="npcTalkName">대장장이 브란</b>
+      <button type="button" id="npcTalkClose" class="a1-nt-x" aria-label="대화 닫기">✕</button>
+    </div>
+    <p class="a1-nt-line" id="npcTalkLine"></p>
+    <div class="a1-nt-note" id="npcTalkNote"></div>
+    <div class="a1-nt-actions" id="npcTalkActions"></div>
+    <div class="a1-nt-foot"><span class="a1-nt-gold" id="npcTalkGold"></span><span id="npcTalkHint">E · Esc 로 닫기</span></div>
+  </div>
+</div>
+<div id="a1RestFade" aria-hidden="true"></div>
 
 <script src="./vendor/viewer-apose/three.min.js?v=1"></script>
 <script src="./vendor/viewer-apose/GLTFLoader.r147.js?v=1"></script>
