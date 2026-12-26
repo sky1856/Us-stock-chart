@@ -146,9 +146,9 @@ let stats1 = null;
     const ts = c.context.towerStats;
     const core = sc.getObjectByName('TowerCore');
     return !!ts && !!core && ts.half === 4.6 && ts.depth === 1 && ts.course === 0.62 && ts.wallLevels === 14
-      && ts.plinthBlocks >= 40 && ts.wallBlocks >= 270 && ts.merlons >= 6 && ts.merlons <= 10 && ts.quoins >= 20 && ts.windows === 5
-      && ts.audited >= 230 && ts.floating === 0 && ts.archSupported >= 10 && ts.capStones >= 18
-      && ts.crownCut === true && Math.min(...ts.crownS) === 6 && Math.min(...ts.crownW) >= 10 && ts.holes >= 8 && ts.cracks >= 3;
+      && ts.plinthBlocks >= 40 && ts.wallBlocks >= 235 && ts.merlons >= 6 && ts.merlons <= 10 && ts.quoins >= 20 && ts.windows === 5
+      && ts.audited >= 200 && ts.floating === 0 && ts.archSupported >= 10 && ts.capStones >= 18
+      && ts.crownCut === true && Math.min(...ts.crownS) === 7 && Math.min(...ts.crownW) === 7 && Math.min(...ts.crownE) === 7 && ts.openHole === true && ts.interiorShellTopRel <= ts.plinthH + 7 * ts.course + 0.1 && ts.interiorShellTopRel >= ts.plinthH + 7 * ts.course - 0.05 && ts.holes >= 8 && ts.cracks >= 3;
   })(), c.context.towerStats);
   check('돌 망루 기하 — TowerCore 바운딩박스: 기단 풋프린트(±5.3m+) · 높이 y0+11.2~11.9 · 바닥은 지면(y0−0.08)에 밀착', (() => {
     const core = sc.getObjectByName('TowerCore');
@@ -453,7 +453,15 @@ section('N. 3구역 폐허 리디자인 · 입체 산맥 · 지면 블렌딩 · 
   const ts = c.context.towerStats;
   const tr = c.context.towerRuinStats;
   const y0 = c.context.towerBaseY;
-  check('망루 비대칭 파손 실루엣 — 남면 우측 1/3 계단 붕괴(최저 6단) · 문 위 정면 왕관 깎임 · 양 모서리 기둥/남동 기둥 총안 생존', ts.crownCut === true && ts.crownS.join(',') === '14,11,12,13,9,6,8,14' && ts.crownW.join(',') === '14,12,10,11,14' && Math.min(...ts.crownS) === 6 && ts.merlons >= 6 && ts.merlons <= 10 && ts.floating === 0, { merlons: ts.merlons, floating: ts.floating });
+  check('망루 비대칭 파손 실루엣 — IMG_3628 오른쪽 위 계단 붕괴(정면 우측~남서 모서리~남면~동면 관통 · 최저 7단) · 남동 모서리 기둥/총안 생존', ts.crownCut === true && ts.crownS.join(',') === '7,10,12,8,7,8,14,14' && ts.crownW.join(',') === '14,14,14,10,7' && ts.crownE.join(',') === '14,10,7,8,14' && ts.openHole === true && Math.min(...ts.crownS) === 7 && ts.merlons >= 6 && ts.merlons <= 10 && ts.floating === 0, { merlons: ts.merlons, floating: ts.floating });
+  check('망루 붕괴 구멍 하늘 관통 — 내부 셸이 7단(붕괴 골) 아래까지만 · 동면(E) 벽도 같은 높이로 뚫려 있다', (() => {
+    const shell = sc.getObjectByName('TowerInteriorShell');
+    if (!shell) return false;
+    const bb = new THREE.Box3().setFromObject(shell);
+    return ts.interiorShellTopRel <= ts.plinthH + 7 * ts.course + 0.1 && bb.max.y <= y0 + ts.interiorShellTopRel + 0.02 && bb.max.y < y0 + ts.wallTopRel - 3.0;
+  })(), { shellTop: ts.interiorShellTopRel });
+  check('하늘·산맥 셰이더 sRGB 출력 + IMG_3628 거친 바위 능선(지층·절리·숲 벨트·층층 박무)', SRC.includes('col = pow(clamp(col, 0.0, 1.0), vec3(0.4545));') && SRC.includes('uForest') && SRC.includes('uCliff')
+    && SRC.includes('float strata = 0.5 + 0.5 * sin(vW.y * 0.62 + layerBand * 5.5)') && SRC.includes('float crag = ridgeN') && SRC.includes('float bands = 0.74 + 0.26 * sin') && SRC.includes('const spike = Math.pow(rid1 * 0.5 + rid2 * 0.5, 1.5)'));
   check('망루 노화 — 빠진 석재 구멍 10 · 균열 5 · 그을음/이끼 데칼 18 · 덩굴 잎 40+ · 접지 돌무더기 24+', ts.holes === 10 && ts.cracks === 5 && tr.decals >= 14 && tr.vineLeaves >= 40 && tr.rubbleBlocks >= 24 && !!sc.getObjectByName('TowerGrimeDecals') && !!sc.getObjectByName('TowerVines'), tr);
   check('망루 표면 바운딩 — 기존 접지·높이 유지(기단 min y ≈ 지면 · 최고 흉벽/총안 y0+11.2~11.95)', (() => {
     const core = sc.getObjectByName('TowerCore');
@@ -485,14 +493,14 @@ section('N. 3구역 폐허 리디자인 · 입체 산맥 · 지면 블렌딩 · 
   check('전장 모닥불 화염 스택 추가(4) · 횃불은 flameStack 미가산(발광 숯+점광)', c.getStats().flameStacks === 4 && es.torches === 2);
   const hp = c.context.horse.root.position;
   const hr = c.context.horse.root;
-  check('낡은 군마 — 망루 앞 남동쪽(113.2, 5.0) 길옆 말뚝에 묶여 기본 카메라 시야 안 · 다리 4 · 잠금 상태', near(hp.x, 113.2, 1e-6) && near(hp.z, 5.0, 1e-6) && near(hp.y, getHeight(113.2, 5.0), 1e-6) && c.context.horse.legs.length === 4 && c.context.horseUnlocked === false && hr.scale.x > 1.0 && Math.hypot(hp.x - 113.9, hp.z - 0.6) < 8.0);
-  check('군마 고삐 말뚝 충돌체 이동(113.2, 5.0) + 새 소품 충돌체 — campfire_3·cart_wreck·tent_ruin·rubble_s', (() => {
+  check('낡은 군마 — 망루 앞 오른쪽 길옆 열린 자리 LAYOUT.horsePost(118.2, 8.2) 말뚝에 묶여 기본 카메라 시야 안 · 다리 4 · 잠금 상태', LAYOUT.horsePost.x === 118.2 && LAYOUT.horsePost.z === 8.2 && near(hp.x, 118.2, 1e-6) && near(hp.z, 8.2, 1e-6) && near(hp.y, getHeight(118.2, 8.2), 1e-6) && c.context.horse.legs.length === 4 && c.context.horseUnlocked === false && hr.scale.x > 1.0 && Math.hypot(hp.x - 113.9, hp.z - 0.6) < 12.0);
+  check('군마 고삐 말뚝 충돌체 = LAYOUT.horsePost(118.2, 8.2) + 새 소품 충돌체 — campfire_3·cart_wreck·tent_ruin·rubble_s', (() => {
     const cs = COLLISION.circles;
     const hpC = cs.find((k) => k.id === 'horse_post');
-    return !!hpC && hpC.x === 113.2 && hpC.z === 5.0 && ['campfire_3', 'cart_wreck', 'tent_ruin', 'rubble_s'].every((id) => cs.some((k) => k.id === id && k.r > 0.5));
+    return !!hpC && hpC.x === LAYOUT.horsePost.x && hpC.z === LAYOUT.horsePost.z && hpC.x === 118.2 && hpC.z === 8.2 && ['campfire_3', 'cart_wreck', 'tent_ruin', 'rubble_s'].every((id) => cs.some((k) => k.id === id && k.r > 0.5));
   })());
   const hook = c.notifyBossDefeated();
-  check('보스 격파 — 군마 해금 페이로드 좌표도 새 말뚝 자리(113.2, 5.0)', hook.horse && hook.horse.x === 113.2 && hook.horse.z === 5.0 && c.context.horseUnlocked === true);
+  check('보스 격파 — 군마 해금 페이로드 좌표도 새 말뚝 자리(118.2, 8.2)', hook.horse && hook.horse.x === 118.2 && hook.horse.z === 8.2 && c.context.horseUnlocked === true);
   c.dispose();
 }
 
@@ -527,7 +535,8 @@ section('O. HF SF3D 실사 군마 GLB 3종');
   const names = new Set(); sc.traverse((o) => { if (o.name) names.add(o.name); });
   check('절차 폴백 — OldWarhorse 아래 horseProc 그룹 · 헤드리스 GLB 미로드(proc 보임·glb null·ear null)', names.has('OldWarhorse') && names.has('horseProc') && c.context.horse.proc.visible === true && c.context.horse.glb === null && c.context.horse.glbMesh === null && c.context.horse.ear === null && c.getStats().glb && typeof c.getStats().glb === 'object' && !('old_warhorse' in c.getStats().glb));
   check('절차 파츠 — horseProc 안에 다리 4·머리·꼬리 · proc 밖 root 직속 메시는 말뚝·밧줄 2개', c.context.horse.legs.length === 4 && c.context.horse.legs.every((l) => l.parent === c.context.horse.proc) && !!c.context.horse.head && !!c.context.horse.tail && c.context.horse.proc.children.length > 10 && c.context.horse.root.children.filter((o) => o.isMesh).length === 2);
-  check('배치 기준 불변 — 군마 root (113.2, getHeight, 5.0) · rotation.y 2.62 · scale 1.12', near(c.context.horse.root.position.x, 113.2, 1e-6) && near(c.context.horse.root.position.z, 5.0, 1e-6) && near(c.context.horse.root.position.y, getHeight(113.2, 5.0), 1e-6) && near(c.context.horse.root.rotation.y, 2.62, 1e-9) && near(c.context.horse.root.scale.x, 1.12, 1e-9));
+  check('군마 GLB 재질 — roughness 0.78~0.85 · metalness 0.03 (플라스틱 번들거림 제거 · normalizeMountGlb 가 def.roughness 적용)', mkeys.every((k) => MOUNT_GLB[k].roughness >= 0.78 && MOUNT_GLB[k].roughness <= 0.85 && MOUNT_GLB[k].metalness <= 0.06) && SRC.includes('const rough = Number.isFinite(def.roughness) ? clamp(def.roughness, 0.78, 0.85) : 0.82;') && SRC.includes('if (m.roughness != null) m.roughness = rough;') && SRC.includes('if (m.metalness != null) m.metalness = metal;'));
+  check('배치 기준 불변 — 군마 root = LAYOUT.horsePost (118.2, getHeight, 8.2) · rotation.y 2.62 · scale 1.12', near(c.context.horse.root.position.x, 118.2, 1e-6) && near(c.context.horse.root.position.z, 8.2, 1e-6) && near(c.context.horse.root.position.y, getHeight(118.2, 8.2), 1e-6) && near(c.context.horse.root.rotation.y, 2.62, 1e-9) && near(c.context.horse.root.scale.x, 1.12, 1e-9));
   c.dispose();
 }
 

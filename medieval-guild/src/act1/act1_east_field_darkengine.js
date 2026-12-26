@@ -28,6 +28,15 @@
 //   - 흑마(mount-black-warhorse.glb)·백마(mount-white-warhorse.glb)도 같은 SF3D 파이프라인으로 제작해 assets/glb/ 에 보관(추후 직위/상점/보상 해금용 · 현재 미배치).
 //   - 배치: 망루 앞 길옆 고삐 말뚝(113.2, 5.0) · Ground 접지(Box3 min.y = 지면) · 몸통 축 정합(alignYaw) · 숨쉬기 + 주기적 귀 쫑긋 벤딩. 실패 시 절차 proc 폴백.
 //   - 미리보기 캡처: downloads/horse-glb-closeup.png · downloads/horse-glb-zone3.png
+// · 박지훈 님 지시(2026-12-26, "뒷산은 저정도" = IMG_3628 기준 · PR #795 클로즈업 검수):
+//   - 뒷산(4겹 입체 산맥)을 IMG_3628 동급으로: 거친 바위 능선·뾰족한 봉우리(ridged fbm + 엔벨로프 + 스파이크) · 수평 지층/수직 절리 암석 음영
+//     · 절벽면(민둥 바위) ↔ 완경사(이끼·숲 벨트) 색감 분리 · 층층이 깔린 골짜기 박무 강화 · 하늘/산맥 셰이더 선형→sRGB 출력.
+//   - 3구역 대기(ATMOS.watchtower): 진한 주황 → 은은한 황금빛 노을(크림-골드 하늘·옅은 슬레이트 상단·따뜻한 안개) + 대기 원근.
+//   - 망루 오른쪽 위 붕괴 구멍 하늘 관통: 정면(W) 오른쪽~남서 모서리~남면(S) 중앙~동면(E) 안쪽을 하나의 계단 붕괴로 뚫고
+//     내부 어두운 셸을 7단 아래로 낮춤 + 전망대 판자 3장·부러진 장선 정리(남동 모서리 기둥·총안만 온전 · 공중 부양 돌 0).
+//   - 군마 위치: LAYOUT.horsePost(118.2, 8.2) — 기본 카메라에서 망루·기둥·울타리에 가리지 않는 오른쪽 앞 열린 길옆(고삐 말뚝 동행).
+//   - 군마 .glb 재질 roughness 0.78~0.85 · metalness 0.03 (정의 MOUNT_GLB[].roughness/metalness) — 플라스틱 번들거림 제거.
+//   - 미리보기 캡처: downloads/zone3-img3628-match.png · zone3-img3628-wide.png · zone3-horse-clean.png
 //
 // · 좌표계: 로컬 1유닛 = 1m · +X 가 마을에서 동쪽 사냥터로 나아가는 방향. 서쪽 문(성문 잔문) x≈1.6 → 3구역 망루 x≈122.
 //   (마을 모듈 act1_hometown_darkengine.js 의 동쪽 출구 [17, 2.3] 뒤로 이어지는 별도 필드 씬 — 기존 파일 0줄 수정)
@@ -205,14 +214,15 @@ export const FIELD_GLB = Object.freeze({
 export const FIELD_GLB_KEYS = Object.freeze(Object.keys(FIELD_GLB));
 
 /** HF ZeroGPU(SF3D) 실사 3D .glb — 군마 3종 (assets/glb/ · 2026-12-26 제작 · 2K baseColor+normal)
- *  · old_warhorse  : 3구역 망루 옆 말뚝(113.2, 5.0)에 실배치(절차 캡슐 군마 교체). targetHeight 2.2 × root.scale 1.12 ≈ 2.46m.
+ *  · old_warhorse  : 3구역 망루 앞 오른쪽 길옆 열린 자리(LAYOUT.horsePost 118.2, 8.2)에 실배치(절차 캡슐 군마 교체). targetHeight 2.2 × root.scale 1.12 ≈ 2.46m.
  *  · black_warhorse / white_warhorse : 추후 직위 · 상점 · 보상 해금용 보관 에셋(현재 미배치).
  *  · alignYaw : 3/4 원화 자세 그대로 생성된 SF3D 메시의 몸통 축(+X=머리 방향)을 root 로컬 +X 에 맞추는 Y 회전(rad).
- *  · earTips  : 정규화 전 메시 좌표의 양귀 끝 — 귀 쫑긋(경량 정점 벤딩) 마스크 중심. earRadius = 벤딩 반경(메시 단위). */
+ *  · earTips  : 정규화 전 메시 좌표의 양귀 끝 — 귀 쫑긋(경량 정점 벤딩) 마스크 중심. earRadius = 벤딩 반경(메시 단위).
+ *  · roughness / metalness : SF3D 원본 재질이 0.28~0.0 거칠기라 근접에서 털이 플라스틱처럼 번들거린다 → 실배치 시 말 털 거칠기(0.78~0.85)로 올리고 금속성은 거의 0으로 낮춘다(2026-12-26 PR #795 클로즈업 검수). */
 export const MOUNT_GLB = Object.freeze({
-  old_warhorse: Object.freeze({ key: 'old_warhorse', label: '낡은 군마', role: 'boss_reward', url: 'assets/glb/mount-old-warhorse.glb', targetHeight: 2.2, alignYaw: -0.373, earTips: Object.freeze([[0.329, 0.405, -0.268], [0.237, 0.399, -0.18]]), earRadius: 0.065 }),
-  black_warhorse: Object.freeze({ key: 'black_warhorse', label: '칠흑 군마', role: 'unlock', url: 'assets/glb/mount-black-warhorse.glb', targetHeight: 2.2, alignYaw: -0.459, earTips: Object.freeze([]), earRadius: 0.065 }),
-  white_warhorse: Object.freeze({ key: 'white_warhorse', label: '순백 군마', role: 'unlock', url: 'assets/glb/mount-white-warhorse.glb', targetHeight: 2.2, alignYaw: -2.922, earTips: Object.freeze([]), earRadius: 0.065 })
+  old_warhorse: Object.freeze({ key: 'old_warhorse', label: '낡은 군마', role: 'boss_reward', url: 'assets/glb/mount-old-warhorse.glb', targetHeight: 2.2, alignYaw: -0.373, earTips: Object.freeze([[0.329, 0.405, -0.268], [0.237, 0.399, -0.18]]), earRadius: 0.065, roughness: 0.82, metalness: 0.03 }),
+  black_warhorse: Object.freeze({ key: 'black_warhorse', label: '칠흑 군마', role: 'unlock', url: 'assets/glb/mount-black-warhorse.glb', targetHeight: 2.2, alignYaw: -0.459, earTips: Object.freeze([]), earRadius: 0.065, roughness: 0.80, metalness: 0.03 }),
+  white_warhorse: Object.freeze({ key: 'white_warhorse', label: '순백 군마', role: 'unlock', url: 'assets/glb/mount-white-warhorse.glb', targetHeight: 2.2, alignYaw: -2.922, earTips: Object.freeze([]), earRadius: 0.065, roughness: 0.84, metalness: 0.03 })
 });
 export const MOUNT_GLB_KEYS = Object.freeze(Object.keys(MOUNT_GLB));
 /** 이번에 실배치에 쓰는 군마 GLB 키 — 흑마·백마는 보관만 한다 */
@@ -247,13 +257,14 @@ export const ATMOS = Object.freeze({
     ambColor: 0x5e4c3e, ambIntensity: 0.50, exposure: 1.18,
     focus: [68, 4.5, 0], shadowExtent: 30
   }),
+  // 3구역 노을 — 2026-12-26 IMG_3628 기준: 진한 주황 대신 은은한 황금빛 노을 + 뿌연 골짜기 박무, 대기 원근이 살아있는 따뜻한 크림빛 하늘
   watchtower: Object.freeze({
-    sunDir: [-0.52, 0.20, -0.58], sunColor: 0xffb066, sunIntensity: 3.6,
-    skyTop: 0x46506b, skyMid: 0xc4885c, skyHorizon: 0xf4bf86, skyGround: 0x9c7052,
-    fogColor: 0xcf9c74, fogDensity: 0.0066,
-    hemiSky: 0x9298b8, hemiGround: 0x5c4436, hemiIntensity: 0.86,
-    fillColor: 0x888eb2, fillIntensity: 0.66, bounceColor: 0xff9a5e, bounceIntensity: 0.30,
-    ambColor: 0x4a3c3a, ambIntensity: 0.50, exposure: 1.30,
+    sunDir: [-0.50, 0.23, -0.56], sunColor: 0xffd49c, sunIntensity: 3.45,
+    skyTop: 0x7c88a2, skyMid: 0xd6b696, skyHorizon: 0xffe3b9, skyGround: 0xc9aa88,
+    fogColor: 0xe6c9a4, fogDensity: 0.0052,
+    hemiSky: 0xb4bfd4, hemiGround: 0x6a5646, hemiIntensity: 0.96,
+    fillColor: 0x98a4c2, fillIntensity: 0.70, bounceColor: 0xffb47c, bounceIntensity: 0.32,
+    ambColor: 0x594b41, ambIntensity: 0.52, exposure: 1.26,
     focus: [114, 8.5, 0.5], shadowExtent: 30
   })
 });
@@ -266,6 +277,8 @@ export const LAYOUT = Object.freeze({
   tower: Object.freeze({ x: 122.4, z: -2.4, r: 4.6, h: 11.2 }),
   arch: Object.freeze({ x: 113.4, z: 1.8, half: 2.2, h: 4.4 }),
   bossPost: Object.freeze({ x: 109.8, z: 1.4 }),
+  // 군마 고삐 말뚝 — 기본 카메라(남서쪽)에서 망루·기둥·돌무더기에 가리지 않는 오른쪽 앞 길옆 열린 자리(2026-12-26 IMG_3628 구도)
+  horsePost: Object.freeze({ x: 118.2, z: 8.2 }),
   portal: Object.freeze({ x: 9.4, z: 3.5 }),
   dropsStage: Object.freeze({ x: 12.2, z: 2.2 }),
   paths: Object.freeze([
@@ -356,7 +369,7 @@ export const COLLISION = Object.freeze({
     Object.freeze({ id: 'brazier_1', label: '화로 1', x: 116.25, z: -4.6, r: 0.55 }),
     Object.freeze({ id: 'brazier_2', label: '화로 2', x: 116.25, z: 0.05, r: 0.55 }),
     Object.freeze({ id: 'flagpole', label: '붉은 깃발 기둥', x: 115.4, z: -7.55, r: 0.4 }),
-    Object.freeze({ id: 'horse_post', label: '군마 고삐 말뚝', x: 113.2, z: 5.0, r: 0.6 }),
+    Object.freeze({ id: 'horse_post', label: '군마 고삐 말뚝', x: LAYOUT.horsePost.x, z: LAYOUT.horsePost.z, r: 0.6 }),
     Object.freeze({ id: 'boss', label: '정찰대장', x: 109.8, z: 1.4, r: 0.75 }),
     Object.freeze({ id: 'dead_tree_1', label: '앙상한 나무 1', x: 103.5, z: -10.5, r: 0.5 }),
     Object.freeze({ id: 'dead_tree_2', label: '앙상한 나무 2', x: 133.0, z: 13.2, r: 0.5 }),
@@ -1148,22 +1161,28 @@ function buildSkyAndLights(ctx) {
       '  vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.18, h));',
       '  col = mix(col, uTop, smoothstep(0.14, 0.68, h));',
       '  float sdot = max(dot(d, sd), 0.0);',
-      '  col += vec3(1.0, 0.72, 0.40) * (pow(sdot, 5.0) * 0.42 + pow(sdot, 38.0) * 0.85 + pow(sdot, 320.0) * 2.6);',
+      // 2026-12-26 IMG_3628 기준 — 진한 주황 대신 은은한 황금빛 햇살(크림-골드 글로우)
+      '  col += vec3(1.0, 0.84, 0.58) * (pow(sdot, 6.0) * 0.30 + pow(sdot, 40.0) * 0.62 + pow(sdot, 320.0) * 2.1);',
       '  float warm = clamp((uMid.r - uMid.b) * 1.5 + (uHorizon.r - uHorizon.b) * 0.5, 0.0, 1.0);',
       '  float skyMask = smoothstep(0.008, 0.075, h);',
       '  vec2 cuv = d.xz / max(h + 0.10, 0.06);',
       '  vec2 puv = cuv * 0.80 + vec2(uTime * 0.008, 0.0);',
       '  float cb = fbm4(puv * 1.20 + vec2(3.1, 7.4));',
       '  float cd = fbm3(puv * 3.20 - vec2(1.7, 4.2));',
-      '  float puff = smoothstep(0.50, 0.76, cb * 0.84 + cd * 0.34);',
+      '  float puff = smoothstep(0.44, 0.72, cb * 0.84 + cd * 0.34);',
       '  vec2 suv = vec2(cuv.x * 0.30 + uTime * 0.006, cuv.y * 1.45);',
-      '  float streak = smoothstep(0.40, 0.64, fbm3(suv + vec2(9.3, 2.6)) * 0.80 + cb * 0.42);',
-      '  float cov = mix(puff, streak, clamp(warm * 1.35, 0.0, 1.0)) * skyMask * 0.92;',
-      '  vec3 dayCloud = mix(uMid, vec3(1.0), 0.72);',
-      '  vec3 duskCloud = mix(vec3(1.0, 0.60, 0.42), uHorizon, 0.22);',
-      '  vec3 ccol = mix(dayCloud, duskCloud, clamp(warm * 1.25, 0.0, 1.0)) * (0.80 + 0.36 * cd);',
-      '  col = mix(col, ccol, cov);',
+      '  float streak = smoothstep(0.36, 0.60, fbm3(suv + vec2(9.3, 2.6)) * 0.80 + cb * 0.42);',
+      '  float cov = mix(puff, streak, clamp(warm * 1.35, 0.0, 1.0)) * skyMask * 0.90;',
+      // 2026-12-26 IMG_3628 구름 — 햇살 받은 따뜻한 크림-골드 윗면 + 회자줏빛 그늘 아랫면
+      '  float cloudShade = fbm3(puv * 2.20 + vec2(7.7, 1.3));',
+      '  vec3 cloudLit = mix(vec3(1.0, 0.86, 0.70), uHorizon, 0.35);',
+      '  vec3 cloudDark = mix(vec3(0.30, 0.25, 0.25), uTop, 0.40);',
+      '  float litF = smoothstep(0.34, 0.72, cb * 0.58 + cloudShade * 0.52);',
+      '  vec3 ccol = mix(cloudDark, cloudLit, clamp(litF * (0.55 + 0.45 * clamp(warm * 1.4, 0.0, 1.0)), 0.0, 1.0));',
+      '  col = mix(col, ccol, cov * 0.82);',
       '  col = mix(uGround, col, smoothstep(-0.14, 0.01, h));',
+      // 선형(uniform Color = Linear) → sRGB 출력. 하늘·구릉·산맥 셰이더가 같은 인코딩을 쓴다
+      '  col = pow(clamp(col, 0.0, 1.0), vec3(0.4545));',
       '  gl_FragColor = vec4(col, 1.0);',
       '}'
     ].join('\n')
@@ -1290,8 +1309,10 @@ const GLSL_RIDGE_VERT = [
   '}'
 ].join('\n');
 const GLSL_RIDGE_FRAG = [
+  // 2026-12-26 박지훈 님 "뒷산은 저정도"(IMG_3628) — 매끈한 둥근 능선 → 거친 바위 능선·뾰족한 봉우리·암석 절리·지층 음영
+  //   + 절벽면(민둥 바위)/완경사(이끼·숲) 색감 분리 + 층층이 깔린 골짜기 박무 + 은은한 황금빛 대기 원근
   'uniform vec3 uSunDir, uTop, uMid, uHorizon, uFog, uRock, uTint;',
-  'uniform float uHaze, uMistLo, uMistHi, uPeakH, uBaseY;',
+  'uniform float uHaze, uMistLo, uMistHi, uPeakH, uBaseY, uForest, uCliff;',
   'varying vec3 vN;',
   'varying vec3 vW;',
   'varying vec2 vUv;',
@@ -1299,6 +1320,14 @@ const GLSL_RIDGE_FRAG = [
   'float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
   '  float a = hash21(i), b = hash21(i + vec2(1.0, 0.0)), c = hash21(i + vec2(0.0, 1.0)), d = hash21(i + vec2(1.0, 1.0));',
   '  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }',
+  'float ridgeN(vec2 p){ return pow(max(0.0, 1.0 - abs(2.0 * vnoise(p) - 1.0)), 2.0); }',
+  // 돌출 지형고(높이장) — 지층·절리 결을 따라 뾰족하게 부푼다. 미분해서 법선 바꿈질(bump)에 쓴다
+  'float rockH(vec3 p){',
+  '  float a = vnoise(vec2(p.x * 0.42 + p.z * 0.36, p.y * 1.05));',
+  '  float b = vnoise(vec2(p.x * 1.05 - p.z * 0.88, p.y * 2.45));',
+  '  float c = 0.5 + 0.5 * sin(p.y * 0.62 + a * 5.5);',
+  '  return a * 0.55 + b * 0.30 + c * 0.24;',
+  '}',
   'void main(){',
   '  vec3 N = normalize(vN);',
   '  vec3 L = normalize(uSunDir);',
@@ -1307,37 +1336,66 @@ const GLSL_RIDGE_FRAG = [
   '  float night = smoothstep(0.30, 0.80, -L.y);',
   '  float lowSun = 1.0 - smoothstep(0.03, 0.55, L.y);',
   '  float hN = clamp((vW.y - uBaseY) / max(1.0, uPeakH - uBaseY), 0.0, 1.0);',
-  '  float strata = vnoise(vec2(vW.x * 0.07 + vW.z * 0.05, vW.y * 0.46)) * 0.55 + vnoise(vec2(vW.x * 0.21 - vW.z * 0.17, vW.y * 1.15)) * 0.45;',
-  '  float grain = vnoise(vW.xz * 0.62 + vW.y * 1.9);',
-  '  vec3 rock = uRock * (0.78 + 0.34 * strata + 0.14 * grain);',
-  '  rock *= 1.0 - (1.0 - smoothstep(0.28, 0.86, N.y)) * 0.20;',
-  '  rock = mix(rock, rock * 1.14 + vec3(0.015, 0.02, 0.028), smoothstep(0.72, 1.0, hN));',
+  '  float slope = clamp(1.0 - N.y, 0.0, 1.0);',
+  // 수평 지층(strata) — 바위 절벽을 가로지르는 켜켜이 쌓인 층리
+  '  float layerBand = vnoise(vec2(vW.x * 0.045 + vW.z * 0.038, vW.y * 0.34)) * 0.60 + vnoise(vec2(vW.x * 0.16 - vW.z * 0.14, vW.y * 0.95)) * 0.40;',
+  '  float strata = 0.5 + 0.5 * sin(vW.y * 0.62 + layerBand * 5.5);',
+  // 수직 절리(crag) — 절벽면을 갈라놓는 뾰족한 암석 균열
+  '  float crag = ridgeN(vec2(vW.x * 0.10 + vW.z * 0.085, vW.y * 0.15));',
+  '  float crag2 = ridgeN(vec2(vW.x * 0.31 - vW.z * 0.26, vW.y * 0.42));',
+  '  float grain = vnoise(vW.xz * 0.55 + vW.y * 1.7);',
+  // 절벽면 ↔ 완경사 색감 분리 — 급한 절벽은 민둥 바위, 완만한 비탈은 이끼·흙
+  '  float cliff = smoothstep(uCliff - 0.16, uCliff + 0.20, slope + (strata - 0.5) * 0.12);',
+  '  vec3 rockBase = uRock * (0.72 + 0.46 * strata * mix(0.40, 1.0, cliff) + 0.22 * grain);',
+  '  rockBase *= 0.70 + 0.42 * crag + 0.16 * crag2;',
+  '  rockBase = mix(rockBase * vec3(0.80, 0.86, 0.80), rockBase * vec3(1.12, 1.04, 0.94), cliff);',
+  // 숲 벨트 — 낮은 고도의 완경사는 소나무 숲(짙은 초록)으로 덮여 있다
+  '  float forestMask = (1.0 - smoothstep(uForest - 0.15, uForest + 0.10, hN + (grain - 0.5) * 0.12)) * (1.0 - cliff * 0.85);',
+  '  vec3 forestCol = mix(vec3(0.045, 0.072, 0.044), vec3(0.115, 0.155, 0.080), vnoise(vW.xz * 0.80 + 3.1)) * (0.78 + 0.50 * grain);',
+  '  vec3 albedo = mix(rockBase, forestCol, clamp(forestMask, 0.0, 0.94));',
+  // 거친 암석 범프 법선 — 높이장의 접선/빔 방향 미분으로 넓은 사면을 바위 조각·지층 단차의 명암으로 쪼갠다
+  '  vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), N) + vec3(0.001, 0.0, 0.0));',
+  '  vec3 B = cross(N, T);',
+  '  float hC = rockH(vW);',
+  '  float hT = rockH(vW + T * 0.85);',
+  '  float hB = rockH(vW + B * 0.85);',
+  '  vec3 Np = normalize(N - (T * (hT - hC) + B * (hB - hC)) * 5.2);',
+  // 조명 — 해 받는 절벽면은 황금빛, 그늘진 면은 푸른 보라(범프 법선이 사면 음영을 쪼갠다)
   '  float ndl = dot(N, L);',
-  '  float dif = clamp(ndl, 0.0, 1.0);',
-  '  float wrap = clamp(ndl * 0.5 + 0.5, 0.0, 1.0);',
+  '  float ndlp = dot(Np, L);',
+  '  float ndlLit = mix(ndl, ndlp, 0.88);',
+  '  float dif = clamp(ndlLit, 0.0, 1.0);',
+  '  float wrap = clamp(ndlLit * 0.5 + 0.5, 0.0, 1.0);',
   '  float warmF = clamp(warm * 0.92 + lowSun * 0.22, 0.0, 1.0);',
-  '  vec3 shadeCol = mix(vec3(0.50, 0.58, 0.80), vec3(0.40, 0.30, 0.42), warmF);',
-  '  vec3 sunCol = mix(vec3(1.30, 1.20, 1.05), vec3(1.70, 0.92, 0.50), warmF);',
-  '  vec3 light = shadeCol * (0.55 + 0.45 * wrap) + sunCol * dif * (0.50 + 0.50 * wrap);',
-  '  vec3 col = rock * light;',
-  '  float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.3);',
+  '  vec3 shadeCol = mix(vec3(0.24, 0.30, 0.50), vec3(0.20, 0.19, 0.32), warmF);',
+  '  vec3 sunCol = mix(vec3(1.15, 1.08, 0.96), vec3(1.86, 1.12, 0.62), warmF);',
+  '  vec3 light = shadeCol * (0.34 + 0.44 * wrap) * (0.72 + 0.28 * (0.5 + 0.5 * N.y)) + sunCol * dif * (0.55 + 0.45 * wrap);',
+  '  vec3 col = albedo * light;',
+  // 능선·절벽 모서리 금빛 림라이트
+  '  float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.2);',
   '  float rimSun = clamp(ndl * 0.6 + 0.4, 0.0, 1.0);',
-  '  vec3 rimCol = mix(vec3(1.0, 0.86, 0.64), vec3(1.0, 0.56, 0.28), warm);',
-  '  col += rimCol * rim * rimSun * (0.04 + 0.50 * warm) * (0.30 + 0.70 * smoothstep(0.30, 0.95, hN));',
-  '  col += rimCol * smoothstep(0.86, 1.0, hN) * (0.02 + 0.26 * warm) * (0.35 + 0.65 * rimSun);',
+  '  vec3 rimCol = mix(vec3(1.0, 0.88, 0.68), vec3(1.0, 0.68, 0.40), warm);',
+  '  col += rimCol * rim * rimSun * (0.03 + 0.30 * warm) * (0.30 + 0.70 * smoothstep(0.30, 0.95, hN)) * (0.45 + 0.55 * cliff);',
+  '  col += rimCol * smoothstep(0.84, 1.0, hN) * (0.02 + 0.18 * warm) * (0.35 + 0.65 * rimSun);',
   '  vec3 moonDir = normalize(vec3(-0.34, 0.16, -0.94));',
   '  float mndl = max(dot(N, moonDir), 0.0);',
   '  vec3 nightCol = mix(vec3(0.085, 0.11, 0.20), vec3(0.20, 0.26, 0.42), clamp(wrap * 0.40 + mndl * 0.80, 0.0, 1.0));',
   '  nightCol += vec3(0.40, 0.50, 0.72) * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.0) * mndl * 0.30;',
   '  col = mix(col, nightCol, night);',
-  '  vec3 hazeCol = mix(uHorizon, uFog, 0.45);',
-  '  col = mix(col, hazeCol * 0.95, clamp(uHaze * (1.0 - night * 0.80), 0.0, 0.9));',
+  // 공기 원근 헤이즈 — 멀수록 크림빛 대기에 녹아든다
+  '  vec3 hazeCol = mix(uHorizon, uFog, 0.42);',
+  '  col = mix(col, hazeCol * 1.02, clamp(uHaze * (1.0 - night * 0.80), 0.0, 0.94));',
+  // 층층이 깔린 골짜기 박무 — 고도 밴드 + 흐르는 결
   '  float mist = 1.0 - smoothstep(uMistLo, uMistHi, vW.y);',
-  '  mist = pow(clamp(mist, 0.0, 1.0), 1.3);',
-  '  float flow = 0.82 + 0.18 * vnoise(vec2(vUv.x * 24.0 + vUv.y * 9.0, vUv.y * 7.0));',
-  '  vec3 mistCol = mix(uHorizon, uFog, 0.32) * (0.96 + 0.10 * flow);',
-  '  col = mix(col, mistCol, clamp(mist * (0.82 - night * 0.50) * flow, 0.0, 0.90));',
+  '  mist = pow(clamp(mist, 0.0, 1.0), 2.10);',
+  '  float flow = 0.80 + 0.20 * vnoise(vec2(vUv.x * 22.0 + vUv.y * 8.0 + vW.y * 0.22, vUv.y * 6.0));',
+  '  float bands = 0.74 + 0.26 * sin(vW.y * 0.58 + layerBand * 4.0 + flow * 2.0);',
+  '  mist = clamp(mist * (0.78 + 0.28 * bands) * flow, 0.0, 0.92);',
+  '  vec3 mistCol = mix(uHorizon, uFog, 0.30) * (0.94 + 0.12 * flow);',
+  '  col = mix(col, mistCol, mist * (0.91 - night * 0.44));',
   '  col *= uTint;',
+  // 선형(uniform Color = Linear) → sRGB 출력 — 하늘 셰이더와 같은 인코딩
+  '  col = pow(clamp(col, 0.0, 1.0), vec3(0.4545));',
   '  gl_FragColor = vec4(col, 1.0);',
   '}'
 ].join('\n');
@@ -1391,13 +1449,15 @@ function buildFarHills(ctx) {
 
 function buildFarMountains(ctx) {
   // 4겹 입체 산맥 — 가까울수록 낮고 푸르며, 멀수록 높고 엷다. crest = 능선 정점의 사면 위치(0=안쪽 발치, 1=바깥 발치)
+  // 2026-12-26 IMG_3628 기준: 거친 화강암 바위 능선·뾰족한 봉우리 + 절벽면/숲 비탈 분리 + 층층이 깔린 골짜기 박무 + 은은한 황금빛 공기 원근
+  //   forest = 숲 벨트 고도 비율(낮을수록 숲이 잠깐), cliff = 절벽면 판정 경사 임계(1-N.y)
   // 반지름은 필드 사각 지형(모서리 반지름 ≈ 100m) 바깥에서 시작한다.
   const CX = 69, CZ = 0;
   const layers = [
-    { rIn: 108, rOut: 152, h0: 1.6,  amp: 11.0, y0: -3.0, seed: 41, jag: 1.25, rock: 0x4f6a78, haze: 0.06, mistLo: 1.0,  mistHi: 9.0,  crest: 0.40 },
-    { rIn: 146, rOut: 206, h0: 4.5,  amp: 21.0, y0: -3.0, seed: 53, jag: 1.45, rock: 0x5c7788, haze: 0.12, mistLo: 2.5,  mistHi: 14.0, crest: 0.42 },
-    { rIn: 198, rOut: 272, h0: 9.0,  amp: 31.0, y0: -3.0, seed: 67, jag: 1.65, rock: 0x6b8797, haze: 0.20, mistLo: 4.5,  mistHi: 22.0, crest: 0.44 },
-    { rIn: 260, rOut: 350, h0: 15.0, amp: 42.0, y0: -3.0, seed: 79, jag: 1.85, rock: 0x7d99a9, haze: 0.30, mistLo: 7.0,  mistHi: 32.0, crest: 0.46 }
+    { rIn: 108, rOut: 152, h0: 2.0,  amp: 13.5, y0: -3.0, seed: 41, jag: 1.28, rock: 0x5f6859, haze: 0.02, mistLo: 0.1,  mistHi: 10.0, crest: 0.40, forest: 0.68, cliff: 0.30 },
+    { rIn: 146, rOut: 206, h0: 5.0,  amp: 24.0, y0: -3.0, seed: 53, jag: 1.46, rock: 0x7e766a, haze: 0.05, mistLo: 0.3,  mistHi: 20.0, crest: 0.42, forest: 0.54, cliff: 0.30 },
+    { rIn: 198, rOut: 272, h0: 10.0, amp: 35.0, y0: -3.0, seed: 67, jag: 1.62, rock: 0x8f887c, haze: 0.09, mistLo: 1.0,  mistHi: 28.0, crest: 0.44, forest: 0.40, cliff: 0.28 },
+    { rIn: 260, rOut: 350, h0: 16.0, amp: 47.0, y0: -3.0, seed: 79, jag: 1.80, rock: 0xa19a8e, haze: 0.14, mistLo: 2.5,  mistHi: 42.0, crest: 0.46, forest: 0.26, cliff: 0.26 }
   ];
   const grp = new THREE.Group();
   grp.name = 'FarMountains';
@@ -1417,16 +1477,20 @@ function buildFarMountains(ctx) {
     const pos = new Float32Array(cols * rows * 3);
     const uv = new Float32Array(cols * rows * 2);
     const idx = [];
-    // 각도별 능선 정점 높이 — ridged fbm 봉우리 곡선
+    // 각도별 능선 정점 높이 — 거친 바위 능선·뾰족한 봉우리 곡선(ridged fbm + 스파이크 + 마시프 엔벨로프)
     const ridgeAt = (u) => {
-      const n1 = pfbm(u, 0.5, 11, 1, L.seed, 3);
-      const n2 = pfbm(u, 0.5, 31, 1, L.seed + 31, 2);
-      const n3 = pfbm(u, 0.5, 71, 1, L.seed + 67, 2);
-      const rid1 = Math.pow(Math.max(0, 1 - Math.abs(2 * n1 - 1)), 1.55);
-      const rid2 = Math.pow(Math.max(0, 1 - Math.abs(2 * n2 - 1)), 2.0);
-      const rid3 = Math.pow(Math.max(0, 1 - Math.abs(2 * n3 - 1)), 2.4);
-      const ridge = 0.56 * rid1 + 0.30 * rid2 + 0.14 * rid3;
-      return L.h0 + Math.pow(ridge / 0.78, L.jag) * L.amp + (n1 - 0.5) * L.amp * 0.14;
+      const n1 = pfbm(u, 0.5, 9, 1, L.seed, 3);
+      const n2 = pfbm(u, 0.5, 23, 1, L.seed + 31, 2);
+      const n3 = pfbm(u, 0.5, 57, 1, L.seed + 67, 2);
+      const n4 = pfbm(u, 0.5, 113, 1, L.seed + 97, 2);
+      const rid1 = Math.pow(Math.max(0, 1 - Math.abs(2 * n1 - 1)), 1.35);
+      const rid2 = Math.pow(Math.max(0, 1 - Math.abs(2 * n2 - 1)), 1.75);
+      const rid3 = Math.pow(Math.max(0, 1 - Math.abs(2 * n3 - 1)), 2.10);
+      const rid4 = Math.pow(Math.max(0, 1 - Math.abs(2 * n4 - 1)), 2.50);
+      const ridge = 0.46 * rid1 + 0.27 * rid2 + 0.17 * rid3 + 0.10 * rid4;
+      const env = 0.60 + 0.40 * pfbm(u, 0.5, 5, 1, L.seed + 211, 2);            // 높은 산군 ↔ 낮은 안부
+      const spike = Math.pow(rid1 * 0.5 + rid2 * 0.5, 1.5);                     // 뾰족한 봉우리
+      return L.h0 + Math.pow(ridge / 0.72, L.jag) * L.amp * env + spike * L.amp * 0.20 + (n1 - 0.5) * L.amp * 0.10;
     };
     let peakY = L.h0;
     for (let ci = 0; ci <= SEG; ci++) {
@@ -1440,11 +1504,13 @@ function buildFarMountains(ctx) {
         const r = L.rIn + (L.rOut - L.rIn) * v;
         const u01 = v < vc ? v / vc : (1 - v) / (1 - vc);
         const cross = Math.pow(Math.max(0, u01), 1.22);         // 뾰족한 능선 단면(안쪽 사면이 조금 더 길다)
-        // 사면을 타고 흘러내리는 골·능(ribs) — 해 받는 면/그늘 면을 쪼개 입체 음영을 살린다
-        const ribN = pfbm(u, v * 0.62 + li * 0.13, 47, 2, L.seed + 131, 2);
-        const rib = Math.pow(Math.max(0, 1 - Math.abs(2 * ribN - 1)), 1.7);
+        // 사면을 타고 흘러내리는 골·능(ribs) — 해 받는 면/그늘 면을 쪼개 거친 암석 음영을 살린다
+        const ribN = pfbm(u, v * 0.62 + li * 0.13, 41, 2, L.seed + 131, 2);
+        const rib2N = pfbm(u, v * 1.05 + li * 0.21, 97, 2, L.seed + 157, 2);
+        const rib = Math.pow(Math.max(0, 1 - Math.abs(2 * ribN - 1)), 1.55);
+        const rib2 = Math.pow(Math.max(0, 1 - Math.abs(2 * rib2N - 1)), 1.80);
         const fan = Math.pow(Math.max(0, Math.sin(Math.PI * Math.min(1, u01))), 0.8);
-        const detail = (rib - 0.42) * L.amp * 0.46 * fan;
+        const detail = ((rib - 0.42) * 0.46 + (rib2 - 0.42) * 0.17) * L.amp * fan;
         const y = L.y0 + cross * (topY - L.y0) + detail;
         const k = (ci * rows + rj) * 3, ku = (ci * rows + rj) * 2;
         pos[k] = CX + ca * r; pos[k + 1] = y; pos[k + 2] = CZ + sa * r;
@@ -1467,7 +1533,8 @@ function buildFarMountains(ctx) {
         uSunDir: sunU, uTop: topU, uMid: midU, uHorizon: horU, uFog: fogU,
         uRock: { value: new THREE.Color(L.rock) }, uTint: { value: tintCol },
         uHaze: { value: L.haze }, uMistLo: { value: L.mistLo }, uMistHi: { value: L.mistHi },
-        uBaseY: { value: L.y0 }, uPeakH: { value: peakY + L.amp * 0.05 }
+        uBaseY: { value: L.y0 }, uPeakH: { value: peakY + L.amp * 0.05 },
+        uForest: { value: L.forest }, uCliff: { value: L.cliff }
       },
       vertexShader: GLSL_RIDGE_VERT, fragmentShader: GLSL_RIDGE_FRAG,
       side: THREE.DoubleSide, fog: false, toneMapped: false
@@ -2444,27 +2511,34 @@ function buildWatchtowerRuins(ctx) {
     if (faceId === 'N') return HALF - a1;
     return 99;
   }
-  /** 정면(W)·남면(S) 상단 파손 계단 — 반환값은 남아 있는 벽 단 수(14 = 온전).
-   *  2026-12-26 박지훈 님 "망루 원래 좀 부서진 느낌인데 지금은 완성형이네":
-   *  기본 카메라(남서쪽)에서 바로 보이는 남면 우측 상단 1/3을 깊게(7단까지) 계단식으로 무너뜨리고,
-   *  문 위 정면 왕관도 들쭉날쭉 깎는다 — 양 모서리 기둥은 살아남는 비대칭 폐허 실루엣. */
+  /** 상단 파손 계단 — 반환값은 남아 있는 벽 단 수(14 = 온전).
+   *  2026-12-26 IMG_3628 기준(박지훈 님 "망루 우측 상단 붕괴 구멍 하늘 관통"):
+   *  기본 카메라(남서쪽)에서 바라보는 오른쪽 위 — 정면(W) 오른쪽 절반 ~ 남서 모서리 ~ 남면(S) 왼쪽·가운데 ~ 동면(E) 안쪽까지
+   *  한 구멍으로 이어 무너져 내리고, 남동 모서리 기둥(+ 총안)만 온전히 서서 창이 열린 폐허 실루엣을 만든다.
+   *  뒤쪽(동면) 벽까지 같은 높이로 뚫려 있어 무너진 틈 너머로 하늘과 빛이 그대로 통한다(공중 부양 돌 0). */
   function crownKeep(faceId, tc) {
     if (faceId === 'S') {
-      if (tc < -3.2) return 14;      // 좌측 모서리 총안(−3.45) 포함 온전
-      if (tc < -2.55) return 11;
-      if (tc < -1.8) return 12;
-      if (tc < 0.0) return 13;       // 남쪽 아치 창(t=−1.15)은 지지 유지
-      if (tc < 0.8) return 9;
-      if (tc < 1.8) return 6;        // 가장 깊은 붕괴 골 — 열린 하늘·목제 바닥 들보가 드러난다
-      if (tc < 2.9) return 8;
-      return 14;                     // 우측 모서리 기둥 온전(3m 안팎 계단식 상승)
+      if (tc < -3.7) return 7;        // 남서 모서리 — 정면 우측 붕괴에 이어져 내려앉음
+      if (tc < -2.5) return 10;
+      if (tc < -1.3) return 12;       // 남쪽 아치 창(t=−2.0) 지지 유지
+      if (tc < 0.2) return 8;
+      if (tc < 1.4) return 7;         // 가장 깊은 붕괴 골 — 동면 붕괴와 맞물려 하늘이 뻥 뚫린다
+      if (tc < 2.7) return 8;
+      return 14;                      // 남동 모서리 기둥·총안 온전
     }
     if (faceId === 'W') {
-      if (tc < -2.15) return 14;     // 북쪽 아치 창(t=−2.55) 온전
-      if (tc < -1.3) return 12;
-      if (tc < -0.2) return 10;
-      if (tc < 1.0) return 11;
-      return 14;                     // 남쪽 아치 창(t=+2.55) 온전
+      if (tc < 0.4) return 14;        // 왼쪽 절반 온전 — 아치 창 2개 지지
+      if (tc < 1.2) return 12;
+      if (tc < 2.0) return 10;
+      if (tc < 3.0) return 8;
+      return 7;                       // 정면 우측 ~ 남서 모서리 상단이 크게 무너져 내려앉는다
+    }
+    if (faceId === 'E') {
+      if (tc < -2.0) return 14;       // 북동 계단 붕괴는 cornerCut 몫
+      if (tc < -0.8) return 10;
+      if (tc < 1.6) return 7;         // 동면(뒤쪽) 벽도 뚫어 — 구멍 너머로 하늘·빛이 통과
+      if (tc < 2.6) return 8;
+      return 14;                      // 남동 모서리 기둥 온전
     }
     return 14;
   }
@@ -2611,12 +2685,14 @@ function buildWatchtowerRuins(ctx) {
     faceBlock(bT, FACE_W, s * 1.0, DOOR_SPRING + 1.36, 0.58, 0.5, DEPTH * 0.95, HALF, 0.015, 'stoneDark', s * 0.05);
   }
 
-  /* ── 4) 망루 내부 — 어두운 내부 셸 + 바닥 판 + 꼭대기 목제 전망대 판자·들보 ── */
+  /* ── 4) 망루 내부 — 어두운 내부 셸(문 높이까지만) + 바닥 판 + 꼭대기 목제 전망대 판자·들보 ──
+     · 2026-12-26 IMG_3628: 상단 붕괴 구멍(7단 위)보다 셸을 낮춤(baseTop+4.38) — 셸이 하늘을 막지 않아
+       오른쪽 위 무너진 틈 너머로 하늘과 빛이 그대로 뻥 뚫린다. 문 안쪽 어두운 내부는 그대로 유지. ── */
   {
     const innerMat = ctx.track(new THREE.MeshStandardMaterial({ color: 0x0c0b0a, roughness: 1, side: THREE.BackSide }));
     innerMat.name = 'towerInterior';
     const inW = 2 * (HALF - DEPTH) + 0.06;
-    const inH = wallTop - baseTop + 0.1;
+    const inH = 7 * COURSE + 0.04;                 // 붕괴 골 바닥(7단) 바로 아래까지만 — 위는 개방
     const inner = new THREE.Mesh(ctx.track(new THREE.BoxGeometry(inW, inH, inW)), innerMat);
     inner.position.set(TW.x, baseTop + inH / 2 - 0.04, TW.z);
     inner.name = 'TowerInteriorShell';
@@ -2624,26 +2700,28 @@ function buildWatchtowerRuins(ctx) {
     bT.add('stoneDark', place(bevelBoxGeo(inW, 0.12, inW, 0.02), TW.x, baseTop - 0.06, TW.z));
     const deckHalf = HALF - 0.92, deckY = wallTop - 0.07;
     for (let i = 0; i < 8; i++) {
-      if (i === 7) continue;                    // 남면 우측 1/3 붕괴 자리 판자 탈락 — 목제 바닥이 입으로 드러난다
+      if (i === 4 || i === 5 || i === 6) continue; // 남면 붕괴 골 위 판자 3장 탈락 — 목제 바닥 들보·장선이 입으로 드러난다
       const pw = (deckHalf * 2) / 8;
       const pg = bevelBoxGeo(pw - 0.03, 0.09, deckHalf * 2, 0.02);
-      place(pg, TW.x - deckHalf + (i + 0.5) * pw, deckY + (rng() - 0.5) * 0.014, TW.z + (rng() - 0.5) * 0.07, 0, (rng() - 0.5) * 0.02, i === 6 ? 0.12 : 0);
+      place(pg, TW.x - deckHalf + (i + 0.5) * pw, deckY + (rng() - 0.5) * 0.014, TW.z + (rng() - 0.5) * 0.07, 0, (rng() - 0.5) * 0.02, i === 3 ? 0.06 : 0);
       bT.add(i % 3 === 1 ? 'timberDark' : 'timber', pg);
     }
+    // 꼭대기 바닥 들보 — 상단 붕괴로 왼쪽 절반(온전한 정면 벽 안)까지만 남긴다 — 구멍 위를 가로지르지 않는다
     for (const dz of [-1.9, 1.9]) {
-      bT.add('beam', place(bevelBoxGeo(deckHalf * 2 + 0.12, 0.2, 0.22, 0.03), TW.x, deckY - 0.15, TW.z + dz));
+      bT.add('beam', place(bevelBoxGeo(4.4, 0.2, 0.22, 0.03), TW.x - deckHalf + 2.2, deckY - 0.15, TW.z + dz));
     }
-    // 붕괴 골에 드러난 부러진 장선 3본 — 바닥 들보에 박혀 밖/아래로 꺾여 내린다
-    bT.add('beam', place(bevelBoxGeo(2.0, 0.18, 0.2, 0.03), TW.x + 1.5, deckY + 0.02, TW.z + HALF - 1.05, 0.16, 0.2, 0.05));
-    bT.add('beam', place(bevelBoxGeo(1.7, 0.17, 0.19, 0.03), TW.x + 2.2, deckY - 0.16, TW.z + HALF - 0.6, 0.52, -0.18, 0.12));
-    bT.add('timberDark', place(bevelBoxGeo(1.3, 0.14, 0.18, 0.02), TW.x + 0.75, deckY + 0.05, TW.z + HALF - 1.55, -0.22, 0.5, -0.06));
+    // 붕괴 골 가장자리에 얹혀 밖으로 꺾여 내린 부러진 장선 3본 — 한쪽 끝은 남은 판자(i=3 서쪽 / i=7 동쪽)에 실제로 얹힌다
+    bT.add('beam', place(bevelBoxGeo(1.9, 0.18, 0.2, 0.03), TW.x + 0.70, deckY + 0.05, TW.z + HALF - 1.15, 0.10, 0.14, -0.05));
+    bT.add('beam', place(bevelBoxGeo(2.0, 0.17, 0.19, 0.03), TW.x + 0.55, deckY - 0.02, TW.z + HALF - 0.70, 0.44, 0.18, -0.10));
+    bT.add('timberDark', place(bevelBoxGeo(1.4, 0.14, 0.18, 0.02), TW.x + 2.85, deckY - 0.06, TW.z + HALF - 0.95, -0.30, -0.24, 0.12));
   }
 
-  /* ── 5) 모서리 장석(quoin) — 두 면에 0.08m 돌출 · 북동 모서리는 붕괴 높이(lv 8)까지만 ── */
+  /* ── 5) 모서리 장석(quoin) — 두 면에 0.08m 돌출 · 북동 모서리는 붕괴 높이(lv 8)까지만, 남서 모서리는 정면 우측 붕괴에 휩쓸려 lv 6까지만 ── */
   let quoins = 0;
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    const broken = sx === 1 && sz === -1;
-    const maxLv = broken ? WALL_LV - 1 - 5 : WALL_LV - 1;
+    const broken = sx === 1 && sz === -1;                 // 북동 — 기존 계단 붕괴
+    const brokenSW = sx === -1 && sz === 1;               // 남서 — 2026-12-26 오른쪽 위 붕괴 구멍(기본 카메라 기준)
+    const maxLv = broken ? WALL_LV - 1 - 5 : (brokenSW ? 6 : WALL_LV - 1);
     for (let lv = 0; lv <= maxLv; lv += 2) {
       const y = baseTop + lv * COURSE + COURSE / 2;
       const g = bevelBoxGeo(1.2, COURSE - 0.004, 1.2, 0.055);
@@ -2651,11 +2729,11 @@ function buildWatchtowerRuins(ctx) {
       bT.add(lv % 4 === 0 ? 'stoneDark' : 'stone', g);
       quoins++;
     }
-    if (broken) {
+    if (broken || brokenSW) {
       const yTop = baseTop + (maxLv + 1) * COURSE;
       const capH = 0.36;
       const cg = bevelBoxGeo(0.92, capH, 0.9, 0.05);
-      place(cg, TW.x + sx * (HALF - 0.52), yTop + capH / 2 - 0.02, TW.z + sz * (HALF - 0.52), 0.04, 0.18, 0.03);
+      place(cg, TW.x + sx * (HALF - 0.52), yTop + capH / 2 - 0.02, TW.z + sz * (HALF - 0.52), brokenSW ? 0.06 : 0.04, 0.18, brokenSW ? -0.05 : 0.03);
       bT.add('stoneMoss', cg); capStones++;
     }
   }
@@ -2685,6 +2763,17 @@ function buildWatchtowerRuins(ctx) {
   }
   for (const [sx, sz] of [[-1, -1], [-1, 1], [1, 1]]) {
     const hPost = PARAPET_H + MERLON_H + 0.2;
+    if (sx === -1 && sz === 1) {
+      // 남서 모서리(기본 카메라 기준 정면 오른쪽 모서리) — 상단 붕괴에 휩쓸려 7단 윗면(baseTop+7*COURSE)에 낮은 파손 기둥만 남는다
+      const topSW = baseTop + 7 * COURSE;
+      const g = bevelBoxGeo(1.06, COURSE * 1.15, 1.06, 0.06);
+      place(g, TW.x + sx * (HALF - 0.4), topSW + COURSE * 0.575 - 0.02, TW.z + sz * (HALF - 0.4), 0.03, 0.16, 0.04);
+      bT.add('stoneDark', g);
+      const cg = bevelBoxGeo(1.0, 0.22, 0.94, 0.05);
+      place(cg, TW.x + sx * (HALF - 0.4), topSW + COURSE * 1.15 + 0.08, TW.z + sz * (HALF - 0.4), 0.06, 0.26, -0.05);
+      bT.add('stoneMoss', cg);
+      continue;
+    }
     const g = bevelBoxGeo(1.02, hPost, 1.02, 0.06);
     place(g, TW.x + sx * (HALF - 0.4), wallTop + hPost / 2 + 0.01, TW.z + sz * (HALF - 0.4));
     bT.add('stoneDark', g);
@@ -2731,19 +2820,19 @@ function buildWatchtowerRuins(ctx) {
       bT.add('stoneDark', g);
     }
   }
-  archedWindow(FACE_W, -2.55, baseTop + 5.7);
-  archedWindow(FACE_W, 2.55, baseTop + 5.7);
-  archedWindow(FACE_S, -1.15, baseTop + 6.0);
-  archedWindow(FACE_E, 1.7, baseTop + 6.1);
+  archedWindow(FACE_W, -2.75, baseTop + 5.7);
+  archedWindow(FACE_W, -1.35, baseTop + 5.7);
+  archedWindow(FACE_S, -2.0, baseTop + 5.6);      // 우측 붕괴 가장자리에 살아남은 벽 조각 위
+  archedWindow(FACE_E, 3.6, baseTop + 5.4);       // 동면 붕괴 옆 남동 모서리 벽
   archedWindow(FACE_N, -1.9, baseTop + 6.0);
 
   /* ── 8b) 빠진 석재 구멍 · 균열 자국 — 오래 무너진 망루의 헐거운 벽면 ── */
   let holePatches = 0;
   const holeDefs = [
-    ['S', 2.45, baseTop + 2.15, 0.92, 0.58], ['S', 0.55, baseTop + 3.35, 0.66, 0.5], ['S', -2.45, baseTop + 1.85, 0.8, 0.55],
-    ['S', 1.75, baseTop + 5.0, 0.6, 0.5], ['S', 2.5, baseTop + 6.4, 0.72, 0.52], ['S', -0.55, baseTop + 8.55, 0.66, 0.48],
-    ['W', 1.72, baseTop + 2.55, 0.55, 0.5], ['W', -1.9, baseTop + 1.35, 0.52, 0.6], ['W', 0.95, baseTop + 6.35, 0.6, 0.5],
-    ['W', -0.45, baseTop + 8.35, 0.58, 0.46]
+    ['W', -2.0, baseTop + 4.6, 0.62, 0.5], ['W', -3.3, baseTop + 2.0, 0.6, 0.55], ['W', -1.0, baseTop + 2.9, 0.55, 0.5],
+    ['W', 0.85, baseTop + 3.4, 0.58, 0.5], ['W', 2.5, baseTop + 2.6, 0.62, 0.5],
+    ['S', -1.9, baseTop + 4.6, 0.6, 0.5], ['S', -3.0, baseTop + 2.4, 0.62, 0.5], ['S', 3.4, baseTop + 3.2, 0.66, 0.5],
+    ['E', -1.4, baseTop + 4.2, 0.6, 0.5], ['N', -0.6, baseTop + 3.6, 0.6, 0.5]
   ];
   for (const [fid, ft, fy, fw, fh] of holeDefs) {
     const face = FACES.find((f) => f.id === fid);
@@ -2755,8 +2844,8 @@ function buildWatchtowerRuins(ctx) {
   }
   // 가는 균열 자국 — 어두운 가느다란 틈
   const crackDefs = [
-    ['S', 0.95, baseTop + 4.6, 0.07, 1.9, 0.18], ['S', 2.7, baseTop + 4.3, 0.06, 1.5, -0.12], ['W', -1.6, baseTop + 4.4, 0.07, 1.7, -0.2],
-    ['W', 1.55, baseTop + 5.0, 0.06, 1.4, 0.16], ['S', -1.7, baseTop + 7.3, 0.06, 1.2, 0.22]
+    ['W', -2.9, baseTop + 4.0, 0.07, 1.6, 0.16], ['W', -0.5, baseTop + 5.2, 0.06, 1.8, -0.14], ['S', 2.05, baseTop + 3.3, 0.07, 1.5, 0.18],
+    ['S', 3.15, baseTop + 5.2, 0.06, 1.4, -0.12], ['E', -1.5, baseTop + 4.3, 0.06, 1.3, 0.15]
   ];
   for (const [fid, ft, fy, fw, fh, fr] of crackDefs) {
     const face = FACES.find((f) => f.id === fid);
@@ -2772,7 +2861,8 @@ function buildWatchtowerRuins(ctx) {
     wallTopRel: +(wallTop - y0).toFixed(3), parapetTopRel: +(parapetTop - y0).toFixed(3), merlonTopRel: +(merlonTop - y0).toFixed(3),
     plinthBlocks, wallBlocks, capStones, archSupported, quoins, merlons, windows: 5,
     audited, floating, doorHalf: DOOR_HALF, doorCrownRel: +(DOOR_CROWN - y0).toFixed(3),
-    crownCut: true, crownS: [14, 11, 12, 13, 9, 6, 8, 14], crownW: [14, 12, 10, 11, 14],
+    crownCut: true, crownS: [7, 10, 12, 8, 7, 8, 14, 14], crownW: [14, 14, 14, 10, 7], crownE: [14, 10, 7, 8, 14],
+    openHole: true, interiorShellTopRel: +(PLINTH_H + 7 * COURSE).toFixed(3),
     holes: holePatches, cracks: crackDefs.length, floatingCells
   };
 
@@ -2795,13 +2885,13 @@ function buildWatchtowerRuins(ctx) {
       decalGrp.add(m); decals++;
     };
     // 검은 그을음 자국 — 붕괴 골·창 아래·화로 위
-    for (const [fid, t, y, w, h] of [['S', 1.5, baseTop + 6.2, 1.5, 2.8], ['S', 2.45, baseTop + 4.0, 1.0, 2.4], ['S', -0.3, baseTop + 9.0, 1.2, 1.9],
-      ['S', 0.85, baseTop + 2.4, 0.95, 1.9], ['W', 0.35, baseTop + 8.4, 1.5, 2.6], ['W', -1.0, baseTop + 8.0, 1.0, 2.2],
-      ['W', 1.9, baseTop + 5.2, 0.85, 2.4], ['W', -2.0, baseTop + 5.4, 0.8, 2.0], ['W', 0.0, baseTop + 3.6, 1.5, 1.6]]) grime(sootMat, fid, t, y, w, h, (rng() - 0.5) * 0.1);
-    // 이끼 안료 — 발치·모서리·붕괴 골 가장자리
+    for (const [fid, t, y, w, h] of [['S', 3.5, baseTop + 5.6, 1.5, 2.8], ['S', 3.9, baseTop + 3.4, 1.0, 2.2], ['S', -2.9, baseTop + 5.2, 1.1, 1.6],
+      ['S', 0.85, baseTop + 2.4, 0.95, 1.9], ['W', 0.0, baseTop + 5.6, 1.4, 2.2], ['W', -1.0, baseTop + 7.5, 1.0, 2.0],
+      ['W', 1.7, baseTop + 4.6, 0.6, 2.0], ['W', -2.0, baseTop + 5.4, 0.8, 2.0], ['W', 0.0, baseTop + 3.6, 1.5, 1.6]]) grime(sootMat, fid, t, y, w, h, (rng() - 0.5) * 0.1);
+    // 이끼 안료 — 발치·모서리·붕괴 골 가장자리(남아 있는 벽면 안쪽에만)
     for (const [fid, t, y, w, h] of [['S', -2.7, baseTop + 0.7, 2.2, 1.2], ['S', 1.7, baseTop + 1.1, 2.0, 1.2], ['S', 2.75, baseTop + 3.4, 1.5, 1.6],
-      ['S', 2.3, baseTop + 6.6, 1.3, 1.3], ['W', -2.3, baseTop + 0.6, 2.1, 1.2], ['W', 2.2, baseTop + 0.55, 1.8, 1.0],
-      ['W', -2.0, baseTop + 3.9, 1.3, 1.5], ['W', 0.6, baseTop + 7.5, 1.4, 1.4], ['S', 0.3, baseTop + 7.4, 1.3, 1.4]]) grime(mossMat, fid, t, y, w, h, (rng() - 0.5) * 0.6);
+      ['S', 3.6, baseTop + 6.4, 1.2, 1.3], ['W', -2.3, baseTop + 0.6, 2.1, 1.2], ['W', 2.2, baseTop + 0.55, 1.8, 1.0],
+      ['W', -2.0, baseTop + 3.9, 1.3, 1.5], ['W', 0.6, baseTop + 5.6, 1.2, 1.4], ['S', -0.5, baseTop + 1.4, 1.6, 1.2]]) grime(mossMat, fid, t, y, w, h, (rng() - 0.5) * 0.6);
   }
   // 접지 돌무더기 — 남면 붕괴 골 아래로 흘러내린 석재(아래층부터 지면·아래 돌 위에 차곡차곡 얹는다 · 공중 부양 0)
   let rubbleBlocks = 0;
@@ -2860,8 +2950,8 @@ function buildWatchtowerRuins(ctx) {
         prev = pt;
       }
     };
-    addVine('S', 2.15, 2.75, getTerrainHeight(TW.x + 2.3, TW.z + HALF) + 0.05, baseTop + 6.9, 0.2, 0.4, 9101);
-    addVine('S', 0.65, 1.15, getTerrainHeight(TW.x + 1.0, TW.z + HALF) + 0.05, baseTop + 5.6, 0.18, 2.1, 9102);
+    addVine('S', 3.15, 3.85, getTerrainHeight(TW.x + 3.4, TW.z + HALF) + 0.05, baseTop + 8.2, 0.2, 0.4, 9101);
+    addVine('S', -3.2, -2.75, getTerrainHeight(TW.x - 3.0, TW.z + HALF) + 0.05, baseTop + 6.0, 0.12, 2.1, 9102);
     addVine('S', 3.95, 4.35, getTerrainHeight(TW.x + 4.1, TW.z + HALF) + 0.05, wallTop + 1.2, 0.16, 4.2, 9103);
     addVine('W', -3.75, -3.15, getTerrainHeight(TW.x - HALF, TW.z - 3.4) + 0.05, baseTop + 5.2, 0.16, 1.3, 9104);
     addVine('W', 2.05, 2.55, getTerrainHeight(TW.x - HALF, TW.z + 2.3) + 0.05, baseTop + 4.4, 0.14, 3.3, 9105);
@@ -3021,6 +3111,7 @@ function buildWatchtowerRuins(ctx) {
     const step = 0.13;
     for (let a = a0; a <= a1; a += step) {
       if (rng() < 0.1) continue; // 무너진 틈
+      if (ai === 0 && a > 1.86 && a < 2.14) continue; // 군마 앞 열린 틈(1.9m) — 기본 카메라에서 돌담이 말 앞을 가리지 않게(2026-12-26)
       const rr = wallR + (rng() - 0.5) * 0.25;
       const px = TW.x + Math.cos(a) * rr, pz = TW.z + Math.sin(a) * rr;
       const rows = rng() < 0.42 ? 2 : 1;
@@ -3167,10 +3258,10 @@ function buildWatchtowerRuins(ctx) {
     ctx.lights.push({ light: pl, base: 2.8, speed: 5.3, phase: lx + lz, flicker: 0.16 });
   }
   ctx.bannerCloths = cloths;
-  // 군마 조명 — 노을 반사 키라이트(말 옆 사선)로 어두운 털결이 묻히지 않게
+  // 군마 조명 — 노을 반사 키라이트(말 앞사선)로 어두운 털결이 묻히지 않게
   {
-    const gyH = getTerrainHeight(113.2, 5.0);
-    const hl = new THREE.PointLight(0xffb478, 2.4, 7.5, 1.8); hl.position.set(111.6, gyH + 2.1, 7.4); hl.name = 'HorseKeyLight';
+    const gyH = getTerrainHeight(LAYOUT.horsePost.x, LAYOUT.horsePost.z);
+    const hl = new THREE.PointLight(0xffb478, 2.4, 7.5, 1.8); hl.position.set(LAYOUT.horsePost.x - 1.9, gyH + 2.2, LAYOUT.horsePost.z + 1.0); hl.name = 'HorseKeyLight';
     ctx.scene.add(hl); ctx.lights.push({ light: hl, base: 2.4, speed: 3.4, phase: 1.1, flicker: 0.05 });
   }
 
@@ -3280,7 +3371,7 @@ function buildZone3Environment(ctx, group) {
       const dT = Math.hypot(x - TW.x, z - TW.z);
       if (dT < 10.2) continue;                      // 안뜰 전투 공간은 비움
       if (dT > 12.3 && dT < 13.8) continue;         // 돌담 라인은 비움
-      if (Math.hypot(x - 113.2, z - 5.0) < 3.4) continue;   // 군마 자리 비움
+      if (Math.hypot(x - LAYOUT.horsePost.x, z - LAYOUT.horsePost.z) < 3.4) continue;   // 군마 자리 비움
       const zoneBoost = (dT <= 12.3) ? 0.6 : ((dT < 24) ? 1.0 : 0.72);
       if (dT <= 12.3 && rng() < 0.62) continue;     // 안뜰 안쪽은 드문드문만
       putReed(x, z, (0.5 + rng() * 0.55) * zoneBoost);
@@ -3316,7 +3407,7 @@ function buildZone3Environment(ctx, group) {
       if (n >= CAP) return;
       if (distToPath(x, z) < 1.5) return;
       if (Math.hypot(x - TW.x, z - TW.z) < 10.6) return;
-      if (Math.hypot(x - 113.2, z - 5.0) < 3.5) return;
+      if (Math.hypot(x - LAYOUT.horsePost.x, z - LAYOUT.horsePost.z) < 3.5) return;
       const y = getTerrainHeight(x, z);
       const s = sc * (0.9 + rng() * 0.5);
       _e.set(0, rng() * TAU, 0); _q.setFromEuler(_e); _p.set(x, y - 0.05, z); _s.set(s, s * (0.8 + rng() * 0.3), s);
@@ -3700,7 +3791,7 @@ function buildHorse(ctx) {
   const dark = ctx.track(new THREE.MeshStandardMaterial({ color: 0x18110c, roughness: 0.95 })); dark.name = 'horseMane';
   const leather = ctx.M.leather, brass = ctx.M.brass, cloth = ctx.M.clothRed;
   const root = new THREE.Group(); root.name = 'OldWarhorse';
-  const x = 113.2, z = 5.0, gy = getTerrainHeight(x, z);
+  const x = LAYOUT.horsePost.x, z = LAYOUT.horsePost.z, gy = getTerrainHeight(x, z);
   root.position.set(x, gy, z);
   root.rotation.y = 2.62;            // 서쪽(화면 왼쪽)을 바라보는 옆모습 — 시안의 말 자세
   root.scale.setScalar(1.12);
@@ -4752,6 +4843,19 @@ function normalizeFieldGlb(ctx, srcScene, def) {
  *  (root.rotation.y = 2.62 그대로라 절차 군마와 같은 서쪽 옆모습 — 고삐 울타리 방향 정합) */
 function normalizeMountGlb(ctx, srcScene, def) {
   const obj = normalizeFieldGlb(ctx, srcScene, def);
+  // 말 털 거칠기 보정 — SF3D 원본 roughness 0.28(흑마·백마 0.0)이라 근접에서 플라스틱처럼 번들거린다
+  // def.roughness(0.78~0.85) 로 올리고 금속성을 거의 0으로 내려 자연스러운 말 털 질감으로 맞춘다(PR #795 클로즈업 검수)
+  const rough = Number.isFinite(def.roughness) ? clamp(def.roughness, 0.78, 0.85) : 0.82;
+  const metal = Number.isFinite(def.metalness) ? clamp(def.metalness, 0, 0.06) : 0.03;
+  obj.traverse((n) => {
+    if (!n.isMesh) return;
+    const mats = Array.isArray(n.material) ? n.material : [n.material];
+    for (const m of mats) {
+      if (m.roughness != null) m.roughness = rough;
+      if (m.metalness != null) m.metalness = metal;
+      m.needsUpdate = true;
+    }
+  });
   obj.rotation.y = Number.isFinite(def.alignYaw) ? def.alignYaw : Math.PI;
   obj.updateMatrixWorld(true);
   const bb = new THREE.Box3().setFromObject(obj);
@@ -5124,7 +5228,7 @@ export function createEastFieldScene(opts = {}) {
     ctx.horseUnlocked = true;
     const payload = Object.assign({
       boss: bossDef.name, bossId: bossDef.id, title: bossDef.title, unlock: bossDef.unlock, unlockId: 'old_warhorse',
-      horse: { id: 'old_warhorse', name: bossDef.unlock, x: ctx.horse ? ctx.horse.root.position.x : 113.2, z: ctx.horse ? ctx.horse.root.position.z : 5.0 }
+      horse: { id: 'old_warhorse', name: bossDef.unlock, x: ctx.horse ? ctx.horse.root.position.x : LAYOUT.horsePost.x, z: ctx.horse ? ctx.horse.root.position.z : LAYOUT.horsePost.z }
     }, extra);
     if (typeof ctx.onBossDefeated === 'function') { try { ctx.onBossDefeated(payload); } catch (e) { /* noop */ } }
     return payload;
