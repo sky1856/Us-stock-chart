@@ -2,9 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ACQUIRE_VERIFIED, ALL_SLOTS, EQUIP_SLOTS, POTION_SLOTS, SHARED_EQUIP_SPEC,
-  UNVERIFIED_REASON, VERSION,
-  createEquipState, stepEquip, validateEquipState,
+  SHARED_EQUIP_CONTRACT_ID, SHARED_EQUIP_SPEC_VERSION, INITIAL_GRANT_DEFS,
+  SLOT_SOCKETS, UNVERIFIED_REASON, VERSION,
+  createEquipState, createInitialGrantEquipState, projectInitialGrant,
+  evaluateInitialGrant, verifyInitialGrantSync,
+  stepEquip, validateEquipState,
 } from '../modules/ai_equip_auto_slot_v1.js';
+import * as contract from '../../../../modules/shared_equip_contract_v1.js';
 
 let serial = 0;
 function item(overrides = {}) {
@@ -26,8 +30,13 @@ function acquire(state, it, receiptOverrides = {}) {
   });
 }
 
-test('v1.2.0 본편 12장비+2물약, 초기 상의·바지·신발, #749 공유 스펙', () => {
-  assert.equal(VERSION, '1.2.0');
+test('v1.3.0 본편 12장비+2물약, 초기 상의·바지·신발 3장착, #749 공유 스펙', () => {
+  assert.equal(VERSION, '1.3.0');
+  // 사본 표가 아니라 공통 계약 객체를 그대로 재노출한다.
+  assert.equal(SHARED_EQUIP_SPEC, contract.SHARED_EQUIP_SPEC);
+  assert.equal(SLOT_SOCKETS, contract.SLOT_SOCKETS);
+  assert.equal(SHARED_EQUIP_CONTRACT_ID, 'shared_equip_contract_v1');
+  assert.equal(SHARED_EQUIP_SPEC_VERSION, '1.0.0');
   assert.deepEqual([...EQUIP_SLOTS], [
     'helm', 'cloak', 'armor', 'pants', 'gloves', 'boots',
     'weapon', 'offhand', 'belt', 'amulet', 'ring1', 'ring2',
@@ -39,6 +48,12 @@ test('v1.2.0 본편 12장비+2물약, 초기 상의·바지·신발, #749 공유
   const r = createEquipState();
   assert.equal(r.ok, true);
   assert.equal(r.verified, false);
+  assert.equal(r.contractId, SHARED_EQUIP_CONTRACT_ID);
+  assert.equal(r.meta.boundary, 'initial_grant_state');
+  assert.equal(r.meta.equippedCount, 3);
+  assert.equal(r.meta.grantsInitialItems, true);
+  assert.equal(r.meta.templateUidsMustBeReplacedByHost, true);
+  assert.deepEqual(createInitialGrantEquipState().state, r.state);
   const s = r.state;
   assert.deepEqual(Object.keys(s.equipped).sort(), [...ALL_SLOTS].sort());
   assert.equal(s.equipped.armor.id, 'cloth_tunic');
@@ -162,4 +177,140 @@ test('getter/던지는 Proxy/revoked Proxy fail-closed', () => {
   assert.equal(stepEquip(revoked.proxy, { action: 'unequip', slot: 'armor' }).ok, false);
   assert.equal(stepEquip(s, revoked.proxy).ok, false);
   assert.equal(validateEquipState(revoked.proxy).ok, false);
+});
+
+const GRANT_ID = 'grant_hero1_001';
+const GRANT_UIDS = {
+  armor: 'uid_hero1_tunic', pants: 'uid_hero1_pants', boots: 'uid_hero1_shoes',
+};
+function ledgerEntries(overrides = {}) {
+  return INITIAL_GRANT_DEFS.map((def) => ({
+    grantId: GRANT_ID, characterId: 'hero_1', slot: def.slot, itemId: def.itemId,
+    uid: GRANT_UIDS[def.slot], socketAnchor: def.socketAnchor, status: 'granted',
+    ...overrides,
+  }));
+}
+function grantInput(ledger, extra = {}) {
+  return {
+    contractId: SHARED_EQUIP_CONTRACT_ID, specVersion: SHARED_EQUIP_SPEC_VERSION,
+    characterId: 'hero_1', grantId: GRANT_ID, ledgerEntries: ledger, ...extra,
+  };
+}
+// 호스트가 템플릿 UID를 캐릭터별 UID로 교체한 실제 지급 상태.
+function hostGrantedState() {
+  const state = JSON.parse(JSON.stringify(createInitialGrantEquipState().state));
+  for (const def of INITIAL_GRANT_DEFS) {
+    state.equipped[def.slot].uid = GRANT_UIDS[def.slot];
+  }
+  assert.equal(validateEquipState(state).ok, true);
+  return state;
+}
+function projection749() {
+  return {
+    source: 'equipped_state_11plus2_v1',
+    entries: INITIAL_GRANT_DEFS.map((def) => ({
+      slot: def.slot, itemId: null, uid: GRANT_UIDS[def.slot],
+      socketAnchor: def.socketAnchor, socketItemId: GRANT_UIDS[def.slot],
+      visualId: null, defense: def.defense,
+    })),
+  };
+}
+
+test('호스트 단일 원장 exactly-once: 계획→커밋→같은 grantId 재시도 no-op', () => {
+  const plan = evaluateInitialGrant(grantInput([]));
+  assert.equal(plan.ok, true);
+  assert.equal(plan.action, 'grant');
+  assert.equal(plan.verified, false);
+  assert.deepEqual(plan.plan.map((p) => p.itemId),
+    ['cloth_tunic', 'cloth_pants', 'cloth_shoes']);
+  assert.ok(plan.plan.every((p) => p.uid === null));
+  const retry = evaluateInitialGrant(grantInput(ledgerEntries()));
+  assert.equal(retry.action, 'already_granted');
+  assert.equal(retry.idempotent, true);
+  assert.equal(retry.verified, false);
+  // 다른 grantId 재지급, 부분 원장, grantId 타 캐릭터 사용은 거부.
+  assert.equal(evaluateInitialGrant(
+    grantInput(ledgerEntries(), { grantId: 'grant_hero1_002' }),
+  ).reason, 'DUPLICATE_INITIAL_GRANT');
+  assert.equal(evaluateInitialGrant(grantInput(ledgerEntries().slice(0, 1))).reason,
+    'PARTIAL_INITIAL_GRANT_LEDGER');
+  assert.equal(evaluateInitialGrant(grantInput(
+    ledgerEntries({ characterId: 'hero_2' }),
+  )).reason, 'DUPLICATE_GRANT_ID');
+  const uidClash = [
+    ...ledgerEntries(),
+    { ...ledgerEntries()[1], grantId: 'grant_hero2_001', characterId: 'hero_2' },
+  ];
+  assert.equal(evaluateInitialGrant(grantInput(uidClash)).reason, 'DUPLICATE_UID');
+  // 템플릿 UID를 그대로 지급으로 기록하면 거부.
+  const template = ledgerEntries();
+  template[1] = { ...template[1], uid: 'initial_cloth_pants' };
+  assert.equal(evaluateInitialGrant(grantInput(template)).reason,
+    'TEMPLATE_UID_NOT_HOST_ISSUED');
+  assert.equal(evaluateInitialGrant(
+    grantInput([], { contractId: 'forged_contract' }),
+  ).reason, 'CONTRACT_PIN_MISMATCH');
+});
+
+test('자칭 receipt/projection 위조는 원장 없이 지급·동기 인정 불가', () => {
+  const forged = evaluateInitialGrant(grantInput([], {
+    claimedReceipt: { grantId: GRANT_ID, characterId: 'hero_1', status: 'granted' },
+  }));
+  assert.equal(forged.reason, 'UNVERIFIED_SELF_CLAIMED_RECEIPT');
+  assert.equal(forged.verified, false);
+  const proj790 = projectInitialGrant(hostGrantedState()).projection;
+  const noLedger = verifyInitialGrantSync(
+    grantInput([], { projections: [proj790, projection749()] }),
+  );
+  assert.equal(noLedger.reason, 'UNVERIFIED_PROJECTION_WITHOUT_LEDGER');
+  // 템플릿 상태 projection은 원장 UID와 달라 동기 인정 불가.
+  const templateProj = projectInitialGrant(createEquipState().state).projection;
+  assert.equal(verifyInitialGrantSync(grantInput(ledgerEntries(), {
+    projections: [templateProj, projection749()],
+  })).reason, 'UID_MISMATCH');
+  // 초기 3종을 벗어난 상태(바지 가방행)는 신규 지급 projection 아님.
+  const moved = stepEquip(hostGrantedState(), { action: 'unequip', slot: 'pants' });
+  assert.equal(moved.ok, true);
+  assert.equal(projectInitialGrant(moved.state).reason, 'NOT_INITIAL_GRANT_STATE');
+});
+
+test('UID/소켓 동기 검증: 양쪽 projection 일치 시 consistent, 불일치 거부', () => {
+  const proj790 = projectInitialGrant(hostGrantedState());
+  assert.equal(proj790.ok, true);
+  assert.equal(proj790.verified, false);
+  assert.deepEqual(proj790.projection.entries.map((e) => e.uid),
+    ['uid_hero1_tunic', 'uid_hero1_pants', 'uid_hero1_shoes']);
+  assert.deepEqual(proj790.projection.entries.map((e) => e.visualId),
+    ['armor_cloth_tunic', 'pants_cloth_pants', 'boots_cloth_shoes']);
+  const ok = verifyInitialGrantSync(grantInput(ledgerEntries(), {
+    projections: [proj790.projection, projection749()],
+  }));
+  assert.equal(ok.ok, true, JSON.stringify(ok));
+  assert.equal(ok.consistent, true);
+  assert.equal(ok.verified, false);
+  // 소켓 anchor / socket.itemId 불일치.
+  const badSocket = projection749();
+  badSocket.entries[0] = { ...badSocket.entries[0], socketAnchor: 'socket_legs' };
+  assert.equal(verifyInitialGrantSync(grantInput(ledgerEntries(), {
+    projections: [proj790.projection, badSocket],
+  })).reason, 'SOCKET_MISMATCH');
+  const badSocketItem = projection749();
+  badSocketItem.entries[2] = { ...badSocketItem.entries[2], socketItemId: 'uid_other_1' };
+  assert.equal(verifyInitialGrantSync(grantInput(ledgerEntries(), {
+    projections: [proj790.projection, badSocketItem],
+  })).reason, 'SOCKET_MISMATCH');
+  // visual/방어 불일치, 원장 아이템 불일치.
+  const badVisual = JSON.parse(JSON.stringify(proj790.projection));
+  badVisual.entries[0].visualId = 'armor_forged';
+  assert.equal(verifyInitialGrantSync(grantInput(ledgerEntries(), {
+    projections: [badVisual, projection749()],
+  })).reason, 'VISUAL_MISMATCH');
+  const badLedger = ledgerEntries();
+  badLedger[0] = { ...badLedger[0], itemId: 'cloth_pants' };
+  assert.equal(evaluateInitialGrant(grantInput(badLedger)).reason,
+    'LEDGER_ITEM_MISMATCH');
+  // getter 입력 fail-closed.
+  const evil = grantInput([]);
+  Object.defineProperty(evil, 'ledgerEntries', { get() { throw new Error('boom'); } });
+  assert.equal(evaluateInitialGrant(evil).ok, false);
 });

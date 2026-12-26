@@ -1,4 +1,18 @@
-// ai_equip_auto_slot_v1 — v1.2.0
+// ai_equip_auto_slot_v1 — v1.3.0
+//
+// v1.3.0 (닷 8087683767 경계):
+// - createEquipState는 초기 상의·바지·신발 3종 장착 상태다(#749
+//   createEquippedState의 빈 컨테이너 0장착과 다름). 오용 방지를 위해
+//   createInitialGrantEquipState 명시 이름과 반환 meta를 추가하고,
+//   기존 이름은 하위호환 alias로 유지한다. UID는 템플릿 값이라
+//   호스트가 캐릭터별 UID로 교체해 단일 원장에 기록하기 전에는
+//   실제 지급이 아니다(exactly-once 계약은 공통 계약 모듈 참조).
+// - SHARED_EQUIP_SPEC/SLOT_SOCKETS/슬롯 표/초기 지급 정본은 사본이
+//   아니라 ../../../../modules/shared_equip_contract_v1.js(#749와
+//   동일 경로·동일 내용으로 추가돼 머지 시 단일 파일로 수렴)를
+//   import해 그대로 재노출한다. 각 Draft 단독 QA도 상대 브랜치
+//   파일 없이 돈다. 한계: 머지 전 한쪽 사본만 고치면 갈라지므로
+//   contractId/specVersion 핀과 교차 QA 바이트 동일성으로 막는다.
 //
 // v1.2.0 (#790 P1):
 // - 자칭 item_acquire receipt는 권위가 아니다. 아이템 카탈로그 대조와
@@ -35,27 +49,43 @@
 //   아이템 수 != 1+소모 receipt 수인 state는 예외 없이 {ok:false}로 거부.
 // - 본편 배선·실기기·실제 아이템 카탈로그 대조는 미검증(README 참조).
 
-export const MODULE_ID = 'ai_equip_auto_slot_v1';
-export const VERSION = '1.2.0';
+import {
+  ALL_SLOTS as CONTRACT_ALL_SLOTS,
+  EQUIPMENT_SLOTS as CONTRACT_EQUIPMENT_SLOTS,
+  INITIAL_GRANT_DEFS,
+  POTION_SLOTS as CONTRACT_POTION_SLOTS,
+  SHARED_EQUIP_CONTRACT_ID,
+  SHARED_EQUIP_SPEC as CONTRACT_SHARED_EQUIP_SPEC,
+  SHARED_EQUIP_SPEC_VERSION,
+  SLOT_SOCKETS as CONTRACT_SLOT_SOCKETS,
+} from '../../../../modules/shared_equip_contract_v1.js';
 
-export const EQUIP_SLOTS = Object.freeze([
-  'helm', 'cloak', 'armor', 'pants', 'gloves', 'boots',
-  'weapon', 'offhand', 'belt', 'amulet', 'ring1', 'ring2',
-]);
+export {
+  INITIAL_GRANT_DEFS, SHARED_EQUIP_CONTRACT_ID, SHARED_EQUIP_SPEC_VERSION,
+};
+export {
+  EQUIP_BOUNDARY,
+  HOST_LEDGER_REQUIREMENTS,
+  SELF_CLAIMED_RECEIPT_VERIFIED,
+  evaluateInitialGrant,
+  verifyInitialGrantSync,
+} from '../../../../modules/shared_equip_contract_v1.js';
+
+export const MODULE_ID = 'ai_equip_auto_slot_v1';
+export const VERSION = '1.3.0';
+
+export const EQUIP_SLOTS = CONTRACT_EQUIPMENT_SLOTS;
 export const EQUIPMENT_SLOTS = EQUIP_SLOTS;
-export const POTION_SLOTS = Object.freeze(['potion_hp', 'potion_mp']);
-// #749와 공유하는 단일 장비 스펙. 카탈로그/host 원장 미연결이라 unverified.
-export const SHARED_EQUIP_SPEC = Object.freeze({
-  equipmentSlots: EQUIP_SLOTS, potionSlots: POTION_SLOTS,
-  equipmentCount: 12, potionCount: 2,
-  initialGrantSlots: Object.freeze(['armor', 'pants', 'boots']),
-  initialGrantItemIds: Object.freeze(['cloth_tunic', 'cloth_pants', 'cloth_shoes']),
-});
+export const POTION_SLOTS = CONTRACT_POTION_SLOTS;
+// #749와 공유하는 단일 장비 스펙. 공통 계약 모듈의 객체를 그대로
+// 재노출한다(사본 표 아님). 카탈로그/host 원장 미연결이라 unverified.
+export const SHARED_EQUIP_SPEC = CONTRACT_SHARED_EQUIP_SPEC;
+export const SLOT_SOCKETS = CONTRACT_SLOT_SOCKETS;
 export const ITEM_CATALOG_VERIFIED = false;
 export const HOST_LEDGER_VERIFIED = false;
 export const ACQUIRE_VERIFIED = false;
 export const UNVERIFIED_REASON = 'UNVERIFIED_CATALOG_HOST_LEDGER';
-export const ALL_SLOTS = Object.freeze([...EQUIP_SLOTS, ...POTION_SLOTS]);
+export const ALL_SLOTS = CONTRACT_ALL_SLOTS;
 
 // 아이템 종류 -> 장착 가능한 정본 슬롯(순서 = 자동 장착 우선순위).
 export const ITEM_KIND_SLOTS = Object.freeze({
@@ -93,26 +123,21 @@ export const MAX_ATK_BONUS = 1000;
 export const MAX_DEF_BONUS = 1000;
 export const MAX_BAG_ITEMS = 60;
 
-export const DEFAULT_CLOTH_TUNIC = Object.freeze({
-  uid: 'initial_cloth_tunic',
-  id: 'cloth_tunic',
-  kind: 'armor',
-  nameKo: '천 상의',
-  atkBonus: 0,
-  defBonus: 2,
-  visualId: 'armor_cloth_tunic',
-});
-export const DEFAULT_CLOTH_PANTS = Object.freeze({
-  uid: 'initial_cloth_pants', id: 'cloth_pants', kind: 'pants',
-  nameKo: '천 바지', atkBonus: 0, defBonus: 1, visualId: 'pants_cloth_pants',
-});
-export const DEFAULT_CLOTH_SHOES = Object.freeze({
-  uid: 'initial_cloth_shoes', id: 'cloth_shoes', kind: 'boots',
-  nameKo: '천 신발', atkBonus: 0, defBonus: 1, visualId: 'boots_cloth_shoes',
-});
-export const INITIAL_GRANT_ITEMS = Object.freeze([
-  DEFAULT_CLOTH_TUNIC, DEFAULT_CLOTH_PANTS, DEFAULT_CLOTH_SHOES,
-]);
+// 초기 지급 템플릿. 정본 값은 공통 계약 INITIAL_GRANT_DEFS에서 파생한다.
+// uid는 템플릿 값이라 호스트가 캐릭터별 UID로 교체해야 실제 지급이 된다.
+function initialGrantTemplate(def) {
+  return Object.freeze({
+    uid: def.templateUid, id: def.itemId, kind: def.kind,
+    nameKo: def.nameKo, atkBonus: 0, defBonus: def.defense,
+    visualId: def.visualId,
+  });
+}
+export const INITIAL_GRANT_ITEMS = Object.freeze(
+  INITIAL_GRANT_DEFS.map(initialGrantTemplate),
+);
+export const DEFAULT_CLOTH_TUNIC = INITIAL_GRANT_ITEMS[0];
+export const DEFAULT_CLOTH_PANTS = INITIAL_GRANT_ITEMS[1];
+export const DEFAULT_CLOTH_SHOES = INITIAL_GRANT_ITEMS[2];
 const INITIAL_BY_ID = new Map(INITIAL_GRANT_ITEMS.map((i) => [i.id, i]));
 
 const SLOT_SET = new Set(ALL_SLOTS);
@@ -430,11 +455,15 @@ function freezeState(state) {
   return Object.freeze(state);
 }
 
-function okResult(state, events) {
-  return Object.freeze({
+function okResult(state, events, meta) {
+  const result = {
     ok: true, moduleId: MODULE_ID, version: VERSION, verified: false,
+    contractId: SHARED_EQUIP_CONTRACT_ID,
+    specVersion: SHARED_EQUIP_SPEC_VERSION,
     events: Object.freeze(events), state: freezeState(state),
-  });
+  };
+  if (meta !== undefined) result.meta = Object.freeze(meta);
+  return Object.freeze(result);
 }
 
 function buildState(equipped, bag, consumedReceiptIds, lastHostSerial) {
@@ -446,16 +475,72 @@ function buildState(equipped, bag, consumedReceiptIds, lastHostSerial) {
   };
 }
 
-export function createEquipState() {
+// 초기 상의·바지·신발 3종 장착 상태(#749 빈 컨테이너와 다름).
+// UID는 템플릿 값이며, 호스트가 캐릭터별 UID로 교체해 단일 원장에
+// exactly-once 기록하기 전에는 실제 지급이 아니다.
+export function createInitialGrantEquipState() {
   try {
     const equipped = {};
     for (const slot of ALL_SLOTS) equipped[slot] = null;
-    equipped.armor = { ...DEFAULT_CLOTH_TUNIC };
-    equipped.pants = { ...DEFAULT_CLOTH_PANTS };
-    equipped.boots = { ...DEFAULT_CLOTH_SHOES };
-    return okResult(buildState(equipped, [], [], 0), []);
+    for (const def of INITIAL_GRANT_DEFS) {
+      const template = INITIAL_GRANT_ITEMS.find((item) => item.id === def.itemId);
+      equipped[def.slot] = { ...template };
+    }
+    return okResult(buildState(equipped, [], [], 0), [], {
+      boundary: 'initial_grant_state',
+      equippedCount: INITIAL_GRANT_DEFS.length,
+      grantsInitialItems: true,
+      templateUidsMustBeReplacedByHost: true,
+      contractId: SHARED_EQUIP_CONTRACT_ID,
+      specVersion: SHARED_EQUIP_SPEC_VERSION,
+      nextStep: 'host_single_ledger_initial_grant',
+    });
   } catch {
     return fail('INTERNAL_FAIL_CLOSED');
+  }
+}
+
+// 하위호환 alias. 빈 컨테이너가 아니라 초기 3종 장착 상태를 만든다.
+export function createEquipState() {
+  return createInitialGrantEquipState();
+}
+
+// 신규 캐릭터 초기 지급 동기 검증용 projection. 초기 3종만 장착되고
+// 가방이 빈 상태가 아니면 거부한다. 소켓 필드가 없어 socketAnchor/
+// socketItemId는 null이며, 소켓 동기는 #749 projection이 담당한다.
+export function projectInitialGrant(state) {
+  try {
+    const snap = snapshotState(state);
+    if (!snap.ok) return fail(snap.reason);
+    const cur = snap.state;
+    if (cur.bag.length !== 0) return fail('NOT_INITIAL_GRANT_STATE');
+    const grantSlots = new Set(INITIAL_GRANT_DEFS.map((d) => d.slot));
+    for (const slot of ALL_SLOTS) {
+      if (grantSlots.has(slot) && cur.equipped[slot] === null) {
+        return fail('NOT_INITIAL_GRANT_STATE');
+      }
+      if (!grantSlots.has(slot) && cur.equipped[slot] !== null) {
+        return fail('NOT_INITIAL_GRANT_STATE');
+      }
+    }
+    const entries = INITIAL_GRANT_DEFS.map((def) => {
+      const item = cur.equipped[def.slot];
+      return Object.freeze({
+        slot: def.slot, itemId: item.id, uid: item.uid,
+        socketAnchor: null, socketItemId: null,
+        visualId: item.visualId, defense: item.defBonus,
+      });
+    });
+    return Object.freeze({
+      ok: true, verified: false,
+      contractId: SHARED_EQUIP_CONTRACT_ID,
+      specVersion: SHARED_EQUIP_SPEC_VERSION,
+      projection: Object.freeze({
+        source: MODULE_ID, entries: Object.freeze(entries),
+      }),
+    });
+  } catch {
+    return fail('ACCESSOR_OR_PROXY_FORBIDDEN');
   }
 }
 
