@@ -1172,3 +1172,43 @@
 @media (prefers-reduced-motion: reduce){
   #a1Bag .gbag-aura .gbag-disc, #a1Bag .gcell.r-legendary, #a1Bag .gbag-frame{animation:none;}
 }
+
+/* ── 캐릭터 스탯 분배 시트 (PR #844 · player_stats_speed.js) — 가방 중단 헤더 아래 컴팩트 스트립 ── */
+#a1Bag .gbag-charsheet{flex:none; margin:5px 2px 4px; padding:5px 8px 5px; border-radius:5px; background:linear-gradient(180deg, rgba(40,32,22,.86), rgba(16,12,9,.9)); box-shadow:inset 0 0 0 1px rgba(201,163,90,.34), inset 0 1px 0 rgba(255,230,170,.08);}
+#a1Bag .gbag-charsheet .cs-head{display:flex; align-items:baseline; gap:7px; font-family:var(--sans); font-size:10px; color:#c5b89e; letter-spacing:.04em; white-space:nowrap;}
+#a1Bag .gbag-charsheet .cs-head b{font-family:var(--serif); font-size:11.5px; color:#ffe9b4; letter-spacing:.1em;}
+#a1Bag .gbag-charsheet .cs-lv{font-size:9.5px; color:#f0cf86; border:1px solid rgba(201,163,90,.4); border-radius:4px; padding:0 5px; background:rgba(0,0,0,.28);}
+#a1Bag .gbag-charsheet .cs-pt{margin-left:auto; font-size:9.5px; color:#a5977f;}
+#a1Bag .gbag-charsheet .cs-pt b{font-family:var(--serif); font-size:12.5px; color:#ffe9b4; letter-spacing:0; margin:0 1px;}
+#a1Bag .gbag-charsheet .cs-pt.has b{color:#ffd76a; text-shadow:0 0 8px rgba(255,215,106,.55);}
+#a1Bag .gbag-charsheet .cs-grid{display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:4px; margin-top:4px;}
+#a1Bag .gbag-charsheet .cs-stat{display:flex; align-items:center; justify-content:center; gap:3px; height:24px; padding:0 3px; border-radius:4px; background:rgba(8,7,6,.62); box-shadow:inset 0 0 0 1px rgba(201,163,90,.22);}
+#a1Bag .gbag-charsheet .cs-n{font-size:9px; color:#c5b89e; white-space:nowrap;}
+#a1Bag .gbag-charsheet .cs-v{font-family:var(--serif); font-size:12.5px; color:#ffe9b4; min-width:15px; text-align:center; font-variant-numeric:tabular-nums;}
+#a1Bag .gbag-charsheet .cs-plus{width:18px; height:18px; flex:none; padding:0; border-radius:4px; border:1px solid rgba(226,190,122,.62); background:linear-gradient(180deg, #f0cf86, #b9862f); color:#1d1408; font:800 12px/1 var(--sans); cursor:pointer;}
+#a1Bag .gbag-charsheet .cs-plus:hover{border-color:#ffe9b4; filter:brightness(1.1);}
+#a1Bag .gbag-charsheet .cs-plus:disabled{opacity:.32; cursor:default; filter:none; background:linear-gradient(180deg, rgba(90,78,58,.7), rgba(36,28,20,.8)); color:#c5b89e;}
+#a1Bag .gbag-charsheet .cs-derived{margin-top:3px; font-size:8.8px; line-height:1.35; color:#9c8f79; letter-spacing:.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+#a1Bag .gbag-charsheet .cs-derived b{color:#e0cfab; font-weight:600;}
+#a1Bag .gbag-charsheet .cs-speed{display:flex; flex-wrap:wrap; gap:2px 10px; margin-top:2px; font-size:8.6px; line-height:1.35; color:#c9b48c; letter-spacing:.01em;}
+#a1Bag .gbag-charsheet .cs-speed span{white-space:nowrap;}
+@media (max-width:960px){
+  #a1Bag .gbag-charsheet{margin:2px 1px 2px; padding:2px 4px 3px;}
+  #a1Bag .gbag-charsheet .cs-head{font-size:8px; gap:4px;}
+  #a1Bag .gbag-charsheet .cs-head b{font-size:8.5px;}
+  #a1Bag .gbag-charsheet .cs-lv{font-size:7.5px; padding:0 3px;}
+  #a1Bag .gbag-charsheet .cs-pt{font-size:7.5px;}
+  #a1Bag .gbag-charsheet .cs-pt b{font-size:9px;}
+  #a1Bag .gbag-charsheet .cs-grid{gap:2px; margin-top:2px;}
+  #a1Bag .gbag-charsheet .cs-stat{height:16px; gap:1.5px; padding:0 1.5px;}
+  #a1Bag .gbag-charsheet .cs-n{font-size:7px;}
+  #a1Bag .gbag-charsheet .cs-v{font-size:9px; min-width:10px;}
+  #a1Bag .gbag-charsheet .cs-plus{width:13px; height:13px; font-size:9px; border-radius:3px;}
+  #a1Bag .gbag-charsheet .cs-derived{margin-top:1px; font-size:6.8px;}
+  #a1Bag .gbag-charsheet .cs-speed{margin-top:1px; font-size:6.6px; gap:0 6px;}
+}
+
+/* 모바일 844×390 — 가방 프레임 등장 애니메이션의 오버슈트(scale>1)로 뷰포트를 1px 넘지 않게 고정 */
+@media (max-width:960px){
+  #a1Bag .gbag-frame{animation:none;}
+}

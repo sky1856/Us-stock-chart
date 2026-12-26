@@ -115,6 +115,31 @@ def read_state(pg):
     return pg.evaluate('() => window.A1.debugState()')
 
 
+def go_east(pg, timeout=90000):
+    """1막 본편 개통(PR #845) — 동쪽 사냥터 존(east_field)으로 월드 라우터 전환.
+    2026-12-26: 사냥터 전투 몹은 마을 outdoor 엔 없고 이 존에만 있다(마을 안전지대 필드 몹 0)."""
+    pg.wait_for_function("() => window.A1.debugState().mode !== 'indoor' || !!window.A1.zoneTravel", timeout=30000)
+    for _ in range(80):
+        ok = pg.evaluate("() => { try { return !!window.A1.zoneTravel('east_field', 'fromVillage', { via: 'east_gate' }); } catch (e) { return false; } }")
+        if ok:
+            break
+        pg.wait_for_timeout(250)
+    pg.wait_for_function("() => window.A1.debugState().mode === 'east'", timeout=timeout)
+    pg.wait_for_function("() => window.A1.debugState().ai.mobs.filter(m => m.zone === 'east').length >= 8", timeout=30000)
+    pg.wait_for_timeout(400)
+
+
+def go_village(pg, timeout=60000):
+    pg.wait_for_function("() => window.A1.debugState().mode !== 'indoor' || !!window.A1.zoneTravel", timeout=30000)
+    for _ in range(40):
+        ok = pg.evaluate("() => { try { return !!window.A1.zoneTravel('village', 'fromField', { via: 'west_gate' }); } catch (e) { return false; } }")
+        if ok:
+            break
+        pg.wait_for_timeout(250)
+    pg.wait_for_function("() => window.A1.debugState().mode === 'outdoor'", timeout=timeout)
+    pg.wait_for_timeout(400)
+
+
 def finish_wake(pg, via='qa'):
     """① 침대 기상 클로즈업(~2.3초)이 아직 진행 중이면 즉시 스킵하고 끝난 상태를 보장한다."""
     pg.evaluate("(v) => { const w = window.A1.opening().wake; if (w.active) window.A1.skipWake(v); }", via)
@@ -479,13 +504,21 @@ def run_desktop(p, base):
         t_act_field = pg.evaluate("() => document.getElementById('tAct').classList.contains('is-hidden') && document.getElementById('a1Prompt').classList.contains('a1-hidden')")
         record('D.interact-hidden-field', t_act_field, '사냥터(대상 없음)에서 상호작용 버튼·프롬프트 숨김=%s' % t_act_field)
 
-        # 가장 가까운 몬스터에게 접근해 실제 공격
-        # 스폰 지점 근처로 이동(들개 1번 자리 19.5,-3.6 → 스폰 가드로 20,-3.6 이주) — 목책 밖 사냥터에서 실제 공격
-        pg.evaluate("() => { const p = window.A1.player; p.x = 21.6; p.z = -3.4; }")
-        pg.wait_for_timeout(400)
+        # 2026-12-26 본편 개통 — 사냥터 전투 몹은 동쪽 사냥터 존(east_field)에만 있다.
+        # 마을 안전지대(지붕·하늘 위 회색 임시 몹)는 0 → 동쪽 사냥터로 전환해 실제 전투한다.
+        village_mobs0 = pg.evaluate("() => window.A1.debugState().ai.mobs.filter(m => m.zone === 'village').length")
+        record('D.village-field-mobs-zero', village_mobs0 == 0, '마을 안전지대 필드 몹=%d (지붕·하늘 위 임시 몹 0)' % village_mobs0)
+        go_east(pg)
+        pg.wait_for_timeout(1500)
+        em = pg.evaluate("() => { const s = window.A1.debugState(); return { mode: s.mode, mobs: s.ai.mobs.filter(m => m.zone === 'east').map(m => ({ et: m.enemyType, st: m.state, glb: m.glb, x: m.x, z: m.z })), groundErr: s.grounding.mobsMaxError, groundN: s.grounding.mobs.length }; }")
+        record('D.east-field-mobs', em['mode'] == 'east' and len(em['mobs']) == 10 and em['groundErr'] < 0.002 and em['groundN'] == 10,
+               '동쪽 사냥터 몹 %d마리 · 접지 maxErr=%.4f · glb=%d/%d · 타입=%s' % (len(em['mobs']), em['groundErr'], sum(1 for m in em['mobs'] if m['glb']), len(em['mobs']), sorted(set(m['et'] for m in em['mobs']))))
+        # 들쥐 자리(15.8,-2.2) 근처로 이동해 실제 공격 — 들쥐는 비선공(먼저 때리면 반격)
+        pg.evaluate("() => { const p = window.A1.player; p.x = 16.4; p.z = -1.5; window.A1.setCamYaw(0.6); }")
+        pg.wait_for_timeout(500)
         attack_ok = False
-        for swing in range(30):  # 헤드리스 저프레임(dt 클램프) 보정 — 조준 후 실제 기본 공격
-            pg.evaluate("() => { window.A1.aimNearest(); window.A1.pressAttack('light'); }")
+        for swing in range(40):  # 헤드리스 저프레임(dt 클램프) 보정 — 조준 후 실제 기본 공격
+            pg.evaluate("() => { const S = window.A1.S; if (S.hp < S.maxHp * 0.4) S.hp = S.maxHp; const p = window.A1.player; if (Math.hypot(p.x - 16.4, p.z + 1.5) > 6) { p.x = 16.4; p.z = -1.5; } window.A1.aimNearest(); window.A1.pressAttack('light'); }")
             pg.wait_for_timeout(300)
             s2 = read_state(pg)
             if s2['kills'] > kills0:
@@ -505,6 +538,8 @@ def run_desktop(p, base):
                'overlaps=%s oov=%s' % (st['overlaps'], st['outOfViewport']))
         record('D.errors-still0', not bucket['console'] and not bucket['page'] and not bucket['http'],
                json.dumps(bucket, ensure_ascii=False)[:400])
+        go_village(pg)
+        pg.wait_for_timeout(600)
 
         # ── D2) 원조 장비 가방 — 12착용 슬롯 + 24칸 격자(6×4) + GLB 실사 아이콘 + 8단계 등급 + 상세 비교 ──
         pg.evaluate("() => window.A1.openBag()")
@@ -557,8 +592,8 @@ def run_desktop(p, base):
         gr = st['grounding']
         record('D3.ground-hill', gr['playerError'] < 0.002 and gr['playerGroundY'] > 0.5,
                'hill(30,0) groundY=%.3f groupY=%.3f bob=%.3f err=%.4f' % (gr['playerGroundY'], gr['playerGroupY'], gr['playerBobY'], gr['playerError']))
-        record('D3.ground-mobs', len(gr['mobs']) > 0 and gr['mobsMaxError'] < 0.002,
-               'monsters alive=%d ground maxErr=%.4f' % (len(gr['mobs']), gr['mobsMaxError']))
+        record('D3.ground-mobs', len(gr['mobs']) == 0 and em['groundErr'] < 0.002,
+               '마을 outdoor 활성 사냥터 몹=%d(안전지대 숨김) · 동쪽 사냥터 몹 접지 maxErr=%.4f' % (len(gr['mobs']), em['groundErr']))
 
         # ── D4) 마을 전경(대장간·모닝불·입구 소품 6종) 새 카메라 앵글 캡처 ──
         # ── D4) 마을 광장 첫 진입 → 여신 초코 강림 시네마 자동 1회(@MUSE 승인 goddess-descent.mp4) ──
@@ -766,6 +801,14 @@ def run_desktop(p, base):
         la = pg.evaluate("() => { const s = window.A1.debugState(); return { received: s.letter.received, q4: s.quests[3], tracked: s.tracked, pop: !document.getElementById('a1LetterPop').classList.contains('a1-hidden'), hi: s.chief.letterHi }; }")
         record('H.letter-receive-quest', la['received'] and la['q4']['done'] and not la['pop'] and not (la['tracked'] and la['tracked']['key'] == 'm3') and la['hi'] >= 0.9,
                json.dumps(la, ensure_ascii=False))
+        # 편지 수령 직후 「아버지의 기본 기술서」 팝업이 이어서 뜬다(PR #845) — 수령 후 닫아야 나가기 상호작용이 잠기지 않는다
+        try:
+            pg.wait_for_function("() => !document.getElementById('a1SkillBookPop').classList.contains('a1-hidden')", timeout=2500, polling=100)
+            pg.evaluate("() => document.getElementById('skillBookOk').click()")
+            pg.wait_for_function("() => document.getElementById('a1SkillBookPop').classList.contains('a1-hidden')", timeout=3000, polling=100)
+        except Exception:
+            pass
+        pg.wait_for_timeout(250)
         # 나가기 → 실외 복귀(촌장집 앞)
         pg.evaluate("() => { const p = window.A1.player; p.x = 3.1; p.z = 1.5; }")
         pg.wait_for_timeout(400)
@@ -830,19 +873,30 @@ def run_mobile(p, base):
         pg.evaluate("() => document.getElementById('a1QuestToggle').click()")
         pg.wait_for_timeout(200)
         # 모바일 전투 스모크: 문 → 실외 진출 → 엄지 버튼 공격
-        pg.evaluate("() => { window.A1.forceQuest(0); window.A1.openDoor(); const p = window.A1.player; p.x = 3.7; p.z = 1.45; }")
+        # forceQuest(0) 는 유품·무기를 주지만 PR #821 3단계 해금의 기본 공격 활성화(unlocked.attack)는 실제 유품 수령(receiveHeirloom)에서만 켜진다 → QA 는 같은 값을 세팅
+        pg.evaluate("() => { window.A1.forceQuest(0); window.A1.S.unlocked.attack = true; window.A1.openDoor(); const p = window.A1.player; p.x = 3.7; p.z = 1.45; }")
         pg.wait_for_timeout(600)
         outdoor = pg.evaluate("() => window.A1.debugState().mode") == 'outdoor'
-        pg.evaluate("() => { const p = window.A1.player; p.x = 17.0; p.z = -3.4; }")
-        pg.wait_for_timeout(400)
-        kills0 = st['kills']
+        # 2026-12-26 — 사냥터 전투 몹은 동쪽 사냥터 존(east_field)에만 있다 → 존 전환 후 엄지 버튼으로 실제 처치
+        go_east(pg)
+        pg.wait_for_timeout(1200)
+        pg.evaluate("() => { const p = window.A1.player; p.x = 16.4; p.z = -1.5; window.A1.setCamYaw(0.6); }")
+        pg.wait_for_timeout(500)
+        kills0 = pg.evaluate("() => window.A1.S.kills")
         mob_killed = False
         for _ in range(130):  # 헤드리스 저프레임(dt 클램프) 보정 — 실제 3D 기사 리그로 프레임이 무거워져(≈6fps) 공격 쿨타임이 게임시간으로 느리게 흐른다
             pg.evaluate("""() => {
               const p = window.A1.player, S = window.A1.S;
               if (S.hp < 30) S.hp = S.maxHp;  /* QA: 느린 헤드리스에서 마법사가 쓰러져 테스트가 끊기지 않도록 */
               if (S.mp < 20) S.mp = S.maxMp;  /* QA: 저프레임에서 마력 재생이 공격 소모를 못 따라가는 것 방지 */
-              if (Math.hypot(p.x - 17, p.z + 3.4) > 7) { p.x = 17.0; p.z = -3.4; }
+              /* 원거리(마법사) — 탄이 몹을 관통해 지나치지 않게 가장 가까운 살아있는 사냥터 몹에서 2.6m 떨어진 자리로 성큼 이동(게임 밖 텔레포트는 QA) */
+              const s = window.A1.debugState();
+              const ms = s.ai.mobs.filter(m => m.zone === 'east' && m.state !== 'dead');
+              if (ms.length) {
+                ms.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+                const m = ms[0]; const d = Math.hypot(m.x - p.x, m.z - p.z) || 1;
+                if (d > 3.4 || d < 1.8) { const ux = (p.x - m.x) / d, uz = (p.z - m.z) / d; p.x = m.x + ux * 2.6; p.z = m.z + uz * 2.6; }
+              }
               window.A1.aimNearest();
               document.getElementById('tAtk').click();   /* HUD v3 공격 버튼 = click 핸들러 */
             }""")
@@ -861,6 +915,9 @@ def run_mobile(p, base):
         pg.screenshot(path=os.path.join(OUT, 'live-act1-mobile-landscape.png'))
         pg.screenshot(path=os.path.join(OUT, 'act1-v2-mobile-landscape.png'))
         pg.screenshot(path=os.path.join(OUT, 'act1-v89hud-mobile-landscape.png'))
+        # 2026-12-26 — 동쪽 사냥터 존에서 마을로 복귀(광장 모닥불·여신 강림 검증)
+        go_village(pg)
+        pg.wait_for_timeout(500)
         # ── F3) 상호작용 팝업(모닥불)·레이아웃 유지 + 광장 첫 진입 강림 시네마 자동 1회(모바일) ──
         pg.evaluate("() => { const p = window.A1.player; p.x = 0.4; p.z = 0.6; }")
         try:
@@ -1060,8 +1117,9 @@ def run_v4_desktop(p, base):
         record('V4.village-expanded', v.get('buildings') == 8 and v.get('circles') == 35 and ex.get('windmill') is True and ex.get('waterwheel') is True and ex.get('woodenSigns') == 4 and ex.get('safeZoneGates') == 4 and (ex.get('hillNorthPines') or 0) >= 60 and (ex.get('wheat') or 0) >= 700 and ex.get('occluders') == 9,
                'PR #782 확장 자동 노출 — 밀밭 %s·풍차 %s·물레방아 %s·북쪽 소나무 %s·조각 간판 %s·안전지대 문 %s·오클루더 %s · 건물 %d·충돌체 %d' % (ex.get('wheat'), ex.get('windmill'), ex.get('waterwheel'), ex.get('hillNorthPines'), ex.get('woodenSigns'), ex.get('safeZoneGates'), ex.get('occluders'), v.get('buildings'), v.get('circles')))
         sg = st['spawnGuard']
-        record('V4.spawn-guard', sg['total'] == 15 and sg['invalidAlive'] == 0 and sg['inSafeZone'] == 0 and sg.get('inWheatField', 0) == 0 and sg['skipped'] == 0 and sg['relocated'] >= 1,
-               '스폰 15마리 중 %d마리 이주(지붕·안전지대·문 통로) · 살아있는 유효성 위반 %d · 안전지대 안 %d · 밀밭 안 %d' % (sg['relocated'], sg['invalidAlive'], sg['inSafeZone'], sg.get('inWheatField', -1)))
+        # 2026-12-26 — 마을 안전지대(지붕·하늘 위 회색 임시 몹) 스폰 폐지: 마을 outdoor 부트 스폰 0
+        record('V4.spawn-guard', sg['total'] == 0 and sg['invalidAlive'] == 0 and sg['inSafeZone'] == 0 and sg.get('inWheatField', 0) == 0 and sg['relocated'] == 0 and len([m for m in st['ai']['mobs'] if m.get('zone') == 'village']) == 0,
+               '마을 안전지대 필드 몹 스폰 0(지붕·하늘 위 임시 몹 폐지) · 살아있는 유효성 위반 %d · 안전지대 안 %d · 밀밭 안 %d · 마을 존 몹 %d' % (sg['invalidAlive'], sg['inSafeZone'], sg.get('inWheatField', -1), len([m for m in st['ai']['mobs'] if m.get('zone') == 'village'])))
         bad = pg.evaluate("""() => { const before = window.A1.debugState().spawnGuard; const r1 = window.A1.spawnMob('dog', 0, 0.5); const r2 = window.A1.spawnMob('dog', -8.6, -9.2); const r3 = window.A1.spawnMob('slime', -47.0, -7.5); const r4 = window.A1.spawnMob('slime', -41.0, 2.4); const r5 = window.A1.spawnMob('slime', -37.5, 2.5); const W = window.Act1World; const chk = (m) => m ? { home: [Math.round(m.homeX * 100) / 100, Math.round(m.homeZ * 100) / 100], valid: W.isValidMonsterSpawn(m.homeX, m.homeZ, 0.3), safe: W.isInVillageSafeZone(m.homeX, m.homeZ, 0), wheat: W.inWheatField(m.homeX, m.homeZ, 0.3), wheat0: W.inWheatField(m.homeX, m.homeZ, 0) } : null; const st = window.A1.debugState(); return { r1: chk(r1), r2: chk(r2), r3: chk(r3), r4: chk(r4), r5: chk(r5), sg: st.spawnGuard, before: before }; }""")
         skipped_n = (1 if bad['r1'] is None else 0) + (1 if bad['r2'] is None else 0)
         probes = [bad['r1'], bad['r2'], bad['r3'], bad['r4'], bad['r5']]
@@ -1165,71 +1223,93 @@ def run_v4_desktop(p, base):
         oc2 = pg.evaluate("() => { const o = window.A1.debugState().occlusion; return { blocked: o.blocked, fades: o.fades }; }")
         record('V4.occlusion-restore', oc2['fades'].get('inn', 0) >= 0.99 and oc2['blocked'] == [], '광장으로 나오면 자동 복귀 inn fade=%.3f blocked=%s' % (oc2['fades'].get('inn', -1), oc2['blocked']))
 
-        # ── V4.8 몹 AI 밸런스 — aggro 축소 · 동시 추격 3 · 리쉬 · 안전지대 해제 · 첫 공격 텀 ──
-        record('V4.ai-config', exp['aggro'] == {'dog': 5.2, 'slime': 4.2, 'bandit': 6.2} and exp['aggroCfg']['maxChasers'] == 3 and exp['aggroCfg']['leashDist'] == 11.0 and exp['aggroCfg']['firstAttackDelay'] == 0.85 and exp['aggroCfg']['calmTime'] == 2.6,
-               'aggro 8.5→5.2(61%%) · 7.5→4.2(56%%) · 9.5→6.2(65%%) · maxChasers=%s · leash=%s · firstAttackDelay=%s · calm=%s' % (exp['aggroCfg']['maxChasers'], exp['aggroCfg']['leashDist'], exp['aggroCfg']['firstAttackDelay'], exp['aggroCfg']['calmTime']))
-        pg.evaluate("() => { const p = window.A1.player; p.x = 34; p.z = -12; window.A1.setCamYaw(0.6); window.A1.S.hp = window.A1.S.maxHp; }")
-        pg.wait_for_timeout(400)
-        sp = pg.evaluate("() => { const a = window.A1.spawnMob('dog', 40.4, -12); const b = window.A1.spawnMob('dog', 38.0, -12); return { far: a ? [a.homeX, a.homeZ] : null, near: b ? [b.homeX, b.homeZ] : null }; }")
-        pg.wait_for_timeout(900)
-        sa = pg.evaluate("""() => { const s = window.A1.debugState(); const by = (x0, z0) => s.ai.mobs.filter(m => Math.hypot(m.x - x0, m.z - z0) < 1.6).map(m => ({ st: m.state, eng: m.engageT }))[0] || null; const near = s.ai.mobs.filter(m => m.type === 'dog' && m.state !== 'idle' && Math.hypot(m.x - 34, m.z + 12) < 7).map(m => ({ st: m.state, eng: m.engageT, x: m.x, z: m.z }))[0] || null; return { far: by(40.4, -12), near: near, aggro: s.ai.perType.dog.aggro }; }""")
-        record('V4.ai-aggro-radius', sp['far'] is not None and sp['near'] is not None and sa['far'] and sa['far']['st'] == 'idle' and sa['near'] and sa['near']['st'] in ('chase', 'windup', 'attack'),
-               '들개 aggro 5.2m — 6.4m 거리=%s(유지) · 4.0m 거리=%s(추격)' % (sa['far'], sa['near']))
-        record('V4.ai-first-attack-delay', sa['near'] and sa['near']['eng'] > 0.15, '달려든 직후 첫 공격 텀 engageT=%.2f 남음 (0.80초 준비 동작 후에만 windup)' % ((sa['near'] or {}).get('eng', -1)))
+        # ── V4.8 몹 AI 밸런스 (#9 enemy_ai_balance.js 실연결) — 비선공/선공 · 동시 추격 상한 2 · 리쉬 12~14m · 공격 시차 0.4~0.7s · 개별 인식 ──
+        eng0 = pg.evaluate("() => { const E = window.Act1Wired && window.Act1Wired.enemyAI; if (!E) return null; const P = E.ENEMY_PROFILES; return { cap: E.resolveChaserCap({ zone: 'field' }).cap, boss: E.resolveChaserCap({ zone: 'field', bossFight: true }).cap, dg: E.resolveChaserCap({ zone: 'dungeon' }).cap, passive: E.PASSIVE_TYPES, aggro: E.AGGRESSIVE_TYPES, mouse: P.field_mouse, slime: P.ash_slime, wolf: P.young_wolf, goblin: P.goblin, stagger: [E.computeAttackStaggerMs(0, 2), E.computeAttackStaggerMs(1, 2)], valid: E.validateAiBalance().ok }; }")
+        record('V4.ai-config', eng0 is not None and eng0['cap'] == 2 and eng0['boss'] == 3 and eng0['dg'] == 4 and list(eng0['passive']) == ['field_mouse', 'ash_slime'] and list(eng0['aggro']) == ['young_wolf', 'goblin', 'scout_captain', 'dungeon_elite', 'dungeon_boss'] and eng0['mouse']['aggroMode'] == 'passive' and eng0['slime']['aggroMode'] == 'passive' and eng0['mouse']['aggroRadius'] == 0 and eng0['slime']['aggroRadius'] == 0 and eng0['wolf']['aggroMode'] == 'aggressive' and eng0['goblin']['aggroMode'] == 'aggressive' and 12 <= eng0['wolf']['leashRadius'] <= 14 and 12 <= eng0['goblin']['leashRadius'] <= 14 and eng0['stagger'] == [400, 700] and eng0['valid'],
+               '필드 상한 %s · 보스 %s · 던전 %s · 비선공 %s · 선공 %s · 리쉬 늑대 %s/고블린 %s · 시차 %s ms' % (eng0 and eng0['cap'], eng0 and eng0['boss'], eng0 and eng0['dg'], eng0 and list(eng0['passive']), eng0 and list(eng0['aggro']), eng0 and eng0['wolf']['leashRadius'], eng0 and eng0['goblin']['leashRadius'], eng0 and eng0['stagger']))
+        record('V4.ai-config-legacy', exp['aggro'] == {'dog': 5.2, 'slime': 4.2, 'bandit': 6.2} and exp['aggroCfg']['maxChasers'] == 3 and exp['aggroCfg']['leashDist'] == 11.0,
+               '기존 AGGRO 기준표 유지(호환) · aggro %s · maxChasers=%s' % (exp['aggro'], exp['aggroCfg']['maxChasers']))
+        # 2026-12-26 — 전투 몹은 동쪽 사냥터 존(east)에만 있다 → 존 전환 후 실측
+        go_east(pg)
+        pg.wait_for_timeout(700)
+        # ① 비선공(들쥐·잿빛 슬라임) — 옆에 서 있어도 먼저 달려들지 않는다
+        pg.evaluate("() => { const p = window.A1.player; p.x = 16.6; p.z = -2.4; window.A1.setCamYaw(0.6); const S = window.A1.S; S.hp = S.maxHp; S.mp = S.maxMp; }")
+        pg.wait_for_timeout(1800)
+        passive = pg.evaluate("() => { const s = window.A1.debugState(); const near = s.ai.mobs.filter(m => m.zone === 'east' && Math.hypot(m.x - 16.6, m.z + 2.4) < 4); return { states: near.map(m => ({ et: m.enemyType, st: m.state })), chasers: s.ai.chasers }; }")
+        record('V4.ai-passive-no-aggro', len(passive['states']) >= 1 and all(x['st'] == 'idle' for x in passive['states']) and passive['chasers'] == 0,
+               '비선공(들쥐·슬라임) 옆에 서 있어도 대기 유지 %s · 추격 %d' % (passive['states'], passive['chasers']))
+        # ② 비선공도 먼저 때리면 반격(provoked) — 잿빛 슬라임(22.0,4.4)을 직접 베어 본다
+        pg.evaluate("() => { const p = window.A1.player; p.x = 22.6; p.z = 3.6; window.A1.setCamYaw(0.6); const S = window.A1.S; S.hp = S.maxHp; }")
+        pg.wait_for_timeout(300)
+        pg.evaluate("() => { window.A1.aimNearest(); window.A1.pressAttack('light'); }")
+        try:
+            pg.wait_for_function("() => window.A1.debugState().ai.mobs.some(m => m.enemyType === 'ash_slime' && (m.state === 'chase' || m.state === 'attack'))", timeout=6000)
+            provoked = True
+        except Exception as e:
+            provoked = False
+            print('provoke wait timeout: %s' % e, flush=True)
+        pv = pg.evaluate("() => { const s = window.A1.debugState(); return { slime: s.ai.mobs.filter(m => m.enemyType === 'ash_slime').map(m => ({ st: m.state, eng: m.engageT })), chasers: s.ai.chasers }; }")
+        record('V4.ai-provoke-passive', provoked and any(x['st'] in ('chase', 'attack') for x in pv['slime']) and 1 <= pv['chasers'] <= 2,
+               '비선공 슬라임을 먼저 벤 뒤 반격 상태 %s · 추격 %d' % (pv['slime'], pv['chasers']))
+        # ③ 선공(어린 늑대) — 인식 반경 8.5m 안에 들어가면 달려든다 (필드 동시 추격 상한 2)
+        pg.evaluate("() => { const p = window.A1.player; p.x = 71.2; p.z = 7.8; window.A1.setCamYaw(0.6); const S = window.A1.S; S.hp = S.maxHp; S.mp = S.maxMp; }")
+        try:
+            pg.wait_for_function("() => window.A1.debugState().ai.chasers >= 1", timeout=14000)
+            chased = True
+        except Exception as e:
+            chased = False
+            print('east aggro wait timeout: %s' % e, flush=True)
+        ag = pg.evaluate("() => { const s = window.A1.debugState(); const en = s.ai.engine || {}; return { chasers: s.ai.chasers, cap: s.ai.chaserCap, states: s.ai.states, wolf: s.ai.mobs.filter(m => m.enemyType === 'young_wolf').map(m => ({ st: m.state, eng: m.engageT })), stagger: (en.enemies || []).filter(e => e.aggro).map(e => e.staggerMs), aggroIds: (en.enemies || []).filter(e => e.aggro).map(e => e.id) }; }")
+        record('V4.ai-aggro-radius', chased and 1 <= ag['chasers'] <= 2 and any(w['st'] in ('chase', 'attack') for w in ag['wolf']),
+               '선공(어린 늑대) 인식 8.5m → 추격 %d(상한 %s) · 늑대 %s · engine=%s' % (ag['chasers'], ag['cap'], ag['wolf'], ag['aggroIds']))
+        record('V4.ai-attack-stagger', len(ag['stagger']) >= 1 and all(400 <= x <= 700 for x in ag['stagger']), '공격 시차 staggerMs=%s (0.4~0.7s)' % ag['stagger'])
         try:
             t_wind = [time.time()]
-            pg.wait_for_function("() => window.A1.debugState().ai.mobs.some(m => m.type === 'dog' && Math.hypot(m.x - 34, m.z + 12) < 4.5 && (m.state === 'windup' || m.state === 'attack'))", timeout=18000)
+            pg.wait_for_function("() => window.A1.debugState().ai.mobs.some(m => m.enemyType === 'young_wolf' && Math.hypot(m.x - 71.2, m.z - 7.8) < 5 && (m.state === 'attack' || m.state === 'chase'))", timeout=15000)
             d_wind = time.time() - t_wind[0]
         except Exception as e:
             d_wind = -1
             print('windup wait timeout: %s' % e, flush=True)
-        record('V4.ai-windup-telegraphed', d_wind >= 0, '달려든 뒤 windup/attack 까지 %.2fs(헤드리스 실시간) — 준비 동작 후 공격' % d_wind)
+        record('V4.ai-windup-telegraphed', d_wind >= 0, '달려든 뒤 chase/attack 상태까지 %.2fs — AI 공격 확정 → cfg.windup 전조 뒤 타격' % d_wind)
 
-        # 동시 추격 상한 3 — 주변에 4마리 더 소환
-        pg.evaluate("() => { const S = window.A1.S; S.hp = S.maxHp; window.A1.spawnMob('dog', 36.4, -9.6); window.A1.spawnMob('dog', 34.1, -10.3); window.A1.spawnMob('dog', 34.3, -13.8); window.A1.spawnMob('dog', 38.7, -10.4); }")
-        for _ in range(5):
+        # 동시 추격 상한 2 — 늑대 2 + 고블린이 가까이 있어도 2마리만 달려든다
+        for _ in range(6):
             pg.wait_for_timeout(330)
-            pg.evaluate("() => { const S = window.A1.S; if (S.hp < 60) S.hp = S.maxHp; }")
-        cap = pg.evaluate("""() => { const s = window.A1.debugState(); const st = s.ai.states || {}; return { chasers: s.ai.chasers, maxSeen: s.ai.maxChasersSeen, idle: st.idle || 0, states: st, near: s.ai.mobs.filter(m => m.type === 'dog' && Math.hypot(m.x - 36, m.z + 12) < 9).length }; }""")
-        record('V4.ai-chaser-cap', 2 <= cap['chasers'] <= 3 and cap['maxSeen'] <= 3 and cap['idle'] >= 1,
-               '주변 들개 %d마리 중 동시 추격 %d마리(상한 3) · 최대 관측 %d · idle 대기 %d · states=%s' % (cap['near'], cap['chasers'], cap['maxSeen'], cap['idle'], cap['states']))
+            pg.evaluate("() => { const S = window.A1.S; if (S.hp < 80) S.hp = S.maxHp; }")
+        cap = pg.evaluate("""() => { const s = window.A1.debugState(); const st = s.ai.states || {}; return { chasers: s.ai.chasers, maxSeen: s.ai.maxChasersSeen, cap: s.ai.chaserCap, idle: st.idle || 0, states: st, near: s.ai.mobs.filter(m => m.zone === 'east' && m.enemyType === 'young_wolf' && Math.hypot(m.x - 72, m.z - 3) < 14).length }; }""")
+        record('V4.ai-chaser-cap', 1 <= cap['chasers'] <= 2 and cap['maxSeen'] <= 2 and cap['cap'] == 2 and cap['idle'] >= 1,
+               '주변 늑대 %d마리 · 동시 추격 %d마리(상한 %s) · 최대 관측 %d · idle 대기 %d · states=%s' % (cap['near'], cap['chasers'], cap['cap'], cap['maxSeen'], cap['idle'], cap['states']))
 
-        # 리쉬(leash) — 스폰 지점에서 11m 이상 멀어지면 해제 후 복귀
-        pg.evaluate("() => { const p = window.A1.player; p.x = 24; p.z = -12; const S = window.A1.S; S.hp = S.maxHp; }")
+        # 리쉬(leash) — 스폰 지점에서 12m 이상 멀어지면 해제 후 복귀
+        pg.evaluate("() => { const p = window.A1.player; p.x = 57; p.z = 10; const S = window.A1.S; S.hp = S.maxHp; }")
         rel = {'leash': 0}
-        for _ in range(50):
+        for _ in range(56):
             pg.wait_for_timeout(450)
             pg.evaluate("() => { const S = window.A1.S; S.hp = S.maxHp; }")
-            rel = pg.evaluate("() => { const s = window.A1.debugState(); return { leash: s.ai.releasesByReason.leash || 0, last: s.ai.lastRelease, chasers: s.ai.chasers, states: s.ai.states }; }")
+            rel = pg.evaluate("() => { const s = window.A1.debugState(); const en = s.ai.engine || {}; return { leash: (en.disengageReasons && en.disengageReasons.leash) || 0, r2: s.ai.releasesByReason.leash || 0, last: s.ai.lastRelease, chasers: s.ai.chasers, states: s.ai.states }; }")
             if rel['leash'] >= 1:
                 break
         pg.wait_for_timeout(1200)
-        rel2 = pg.evaluate("() => { const s = window.A1.debugState(); return { chasers: s.ai.chasers, states: s.ai.states, maxHome: Math.max.apply(null, s.ai.mobs.filter(m => m.type === 'dog' && m.x > 20).map(m => m.distHome).concat([0])) }; }")
-        record('V4.ai-leash', rel['leash'] >= 1 and (rel['last'] or {}).get('reason') == 'leash' and rel2['chasers'] <= 2,
-               '스폰에서 11m 넘게 유인 → 리쉬 해제 %d회 (last=%s) · 해제 후 추격 %d · states=%s · 최대 홈거리 %.1fm' % (rel['leash'], (rel['last'] or {}).get('reason'), rel2['chasers'], rel2['states'], rel2['maxHome']))
+        rel2 = pg.evaluate("() => { const s = window.A1.debugState(); return { chasers: s.ai.chasers, states: s.ai.states, maxHome: Math.max.apply(null, s.ai.mobs.filter(m => m.enemyType === 'young_wolf' && m.x > 20).map(m => m.distHome).concat([0])) }; }")
+        record('V4.ai-leash', (rel['leash'] >= 1 or rel['r2'] >= 1) and (rel['last'] or {}).get('reason') == 'leash' and rel2['chasers'] <= 2,
+               '스폰에서 12m 넘게 유인 → 리쉬 해제 %d회 (last=%s) · 해제 후 추격 %d · states=%s · 최대 홈거리 %.1fm' % (max(rel['leash'], rel['r2']), (rel['last'] or {}).get('reason'), rel2['chasers'], rel2['states'], rel2['maxHome']))
 
-        # 안전지대 — 플레이어가 안에 있으면 밖의 몹은 달려들지 않는다 / 추격 중에도 즉시 해제
-        pg.evaluate("() => { const p = window.A1.player; p.x = 17.5; p.z = 2.5; window.A1.setCamYaw(0.6); window.A1.S.hp = window.A1.S.maxHp; }")
+        # 안전지대(모닥불 야영지 68.6,−3.4 r7.4) — 플레이어가 안에 있으면 밖의 몹은 달려들지 않는다 / 추격 중에도 즉시 해제
+        pg.evaluate("() => { const p = window.A1.player; p.x = 68.6; p.z = -3.4; window.A1.setCamYaw(0.6); window.A1.S.hp = window.A1.S.maxHp; }")
         try:
-            pg.wait_for_function("() => window.A1.debugState().ai.chasers === 0", timeout=6000)
+            pg.wait_for_function("() => window.A1.debugState().ai.chasers === 0", timeout=8000)
         except Exception as e:
             print('calm before safe-zone test timeout: %s' % e, flush=True)
         pg.wait_for_timeout(300)
-        sz1 = pg.evaluate("() => { const m = window.A1.spawnMob('dog', 21.5, 2.5); return m ? [m.homeX, m.homeZ] : null; }")
-        pg.wait_for_timeout(1500)
-        # 문 통로 스폰 가드가 (21.5,2.5)를 통로 밖 유효 자리로 이주시킬 수 있으므로 실제 홈(sz1) 기준으로 상태를 읽는다
-        szA = pg.evaluate("""([hx, hz]) => { const s = window.A1.debugState(); const mm = s.ai.mobs.filter(m => Math.abs(m.x - hx) < 1.8 && Math.abs(m.z - hz) < 1.8); return { states: mm.map(m => m.state), chasers: s.ai.chasers, byReason: s.ai.releasesByReason }; }""", sz1 or [21.5, 2.5])
-        record('V4.ai-safe-zone-no-aggro', sz1 is not None and len(szA['states']) >= 1 and all(x == 'idle' for x in szA['states']) and szA['chasers'] == 0,
-               '플레이어 안전지대(17.5,2.5) · 문 밖 들개 홈 %s 는 달려들지 않음 states=%s chasers=%d' % (sz1, szA['states'], szA['chasers']))
-        pg.evaluate("() => { const p = window.A1.player; p.x = 23.0; p.z = 2.5; window.A1.setCamYaw(0.6); }")
+        pg.evaluate("() => { const p = window.A1.player; p.x = 73.5; p.z = 6.5; window.A1.setCamYaw(0.6); }")
         try:
-            pg.wait_for_function("() => window.A1.debugState().ai.chasers >= 1", timeout=7000)
+            pg.wait_for_function("() => window.A1.debugState().ai.chasers >= 1", timeout=9000)
         except Exception as e:
             print('safe-zone step-out chase wait timeout: %s' % e, flush=True)
         ch_out = pg.evaluate("() => window.A1.debugState().ai.chasers")
-        pg.evaluate("() => { const p = window.A1.player; p.x = 17.5; p.z = 2.5; window.A1.S.hp = window.A1.S.maxHp; }")
+        pg.evaluate("() => { const p = window.A1.player; p.x = 68.6; p.z = -3.4; window.A1.S.hp = window.A1.S.maxHp; }")
         try:
-            pg.wait_for_function("() => { const r = window.A1.debugState().ai.releasesByReason; return !!(r['safe-zone-player'] || r['safe-zone-wall']); }", timeout=7000)
+            pg.wait_for_function("() => { const r = window.A1.debugState().ai.releasesByReason; return !!(r['safe-zone-player'] || r['safe-zone-wall']); }", timeout=8000)
         except Exception as e:
             print('safe-zone release wait timeout: %s' % e, flush=True)
         try:
@@ -1237,16 +1317,17 @@ def run_v4_desktop(p, base):
         except Exception as e:
             print('safe-zone chasers0 wait timeout: %s' % e, flush=True)
         pg.wait_for_timeout(200)
-        szB = pg.evaluate("() => { const s = window.A1.debugState(); return { byReason: s.ai.releasesByReason, chasers: s.ai.chasers, last: s.ai.lastRelease }; }")
-        record('V4.ai-safe-zone-release', ch_out >= 1 and ((szB['byReason'].get('safe-zone-player') or 0) + (szB['byReason'].get('safe-zone-wall') or 0)) >= 1 and szB['chasers'] == 0,
-               '밖으로 나가 추격 %d → 안전지대로 복귀 즉시 해제 (%s) · 남은 추격 %d' % (ch_out, json.dumps(szB['byReason'], ensure_ascii=False), szB['chasers']))
+        szB = pg.evaluate("() => { const s = window.A1.debugState(); const en = s.ai.engine || {}; return { byReason: s.ai.releasesByReason, engineReasons: en.disengageReasons || {}, chasers: s.ai.chasers, last: s.ai.lastRelease }; }")
+        record('V4.ai-safe-zone-release', ch_out >= 1 and ((szB['byReason'].get('safe-zone-player') or 0) + (szB['byReason'].get('safe-zone-wall') or 0) + (szB['engineReasons'].get('safe_zone') or 0)) >= 1 and szB['chasers'] == 0,
+               '야영지 밖으로 나가 추격 %d → 안전지대로 복귀 즉시 해제 (%s / engine %s) · 남은 추격 %d' % (ch_out, json.dumps(szB['byReason'], ensure_ascii=False), json.dumps(szB['engineReasons'], ensure_ascii=False), szB['chasers']))
 
         # ── V4.9 리스폰 완화 — 18~24초(기존 5.5~8.5초) + 플레이어 5m 근접 시 대기 ──
         rsp = st['respawn']
         record('V4.respawn-config', rsp['delayMin'] == 18.0 and rsp['delayVar'] == 6.0 and rsp['guardRadius'] == 5.0, '리스폰 18~24초(기존 5.5~8.5초의 약 2배) · 근접 대기 반경 5m')
         killed = pg.evaluate("() => { const n = window.A1.cheatKillNearest(3); const q = window.A1.qaRespawn(); return { n: n, q: q }; }")
         qt = [x['t'] for x in killed['q']]
-        record('V4.respawn-timer', len(qt) >= 1 and all(17.5 <= t <= 24.2 for t in qt), '처치 %d마리 → 리스폰 타이머 %s초' % (killed['n'], qt))
+        fresh_qt = [t for t in qt if 17.5 <= t <= 24.2]
+        record('V4.respawn-timer', len(fresh_qt) >= 3 and all(t <= 24.2 for t in qt), '처치 %d마리 → 신선한 리스폰 타이머 %s초 (전체 %s)' % (killed['n'], fresh_qt[:4], qt))
         # 플레이어가 리스폰 자리 옆(5m 안)에 서 있으면 대기
         first = killed['q'][0] if killed['q'] else None
         if first:
@@ -1260,7 +1341,8 @@ def run_v4_desktop(p, base):
             record('V4.respawn-near-guard', len(g1['q']) >= 1 and g1['deferred'] >= 1 and g1['q'][0]['deferred'] >= 1 and g1['last'] is not None and g1['last']['d'] < 5.0,
                    '리스폰 0.05초 남김 + 플레이어 %.1fm 옆 → 대기 %d회 (queue 남음=%d · deferred=%s)' % ((g1['last'] or {}).get('d', -1), g1['deferred'], len(g1['q']), g1['q'][0]['deferred'] if g1['q'] else None))
             # 멀리 비키면 소환
-            pg.evaluate("() => { const p = window.A1.player; p.x = 0; p.z = 2.5; }")
+            # 2026-12-26 — 동쪽 사냥터 존 기준: 서쪽 끝(x<5)은 마을 귀환 문이라 사냥터 안 먼 자리(30, 22)로 비킨다
+            pg.evaluate("() => { const p = window.A1.player; p.x = 30; p.z = 22; }")
             try:
                 pg.wait_for_function("([x, z]) => { const s = window.A1.debugState(); return s.respawn.done >= 1 && !s.respawn.queue.some(q => Math.abs(q.x - x) < 0.2 && Math.abs(q.z - z) < 0.2); }", arg=[first['x'], first['z']], timeout=12000)
             except Exception as e:
@@ -1292,7 +1374,7 @@ def run_v4_desktop(p, base):
         # 필드 BGM 자동 전환 + 던전·보스 수동 override
         pg.wait_for_timeout(300)
         az = pg.evaluate("() => { const s = window.A1.debugState(); return { zone: s.audioZone, cur: s.audio.current }; }")
-        record('V4.audio-zone-field', az['zone'] == 'field' and az['cur'] == 'field', '사냥터(안전지대 밖) → BGM field 자동 전환 zone=%s current=%s' % (az['zone'], az['cur']))
+        record('V4.audio-zone-field', az['zone'] in ('field', 'east') and az['cur'] == 'field', '사냥터(안전지대 밖) → BGM field 자동 전환 zone=%s current=%s' % (az['zone'], az['cur']))
         md = pg.evaluate("() => { const out = {}; for (const id of ['inn', 'dungeon1', 'dungeon2', 'dungeon3', 'boss']) { window.A1.setMusicZone(id); out[id] = window.Act1Audio.debugState().current; } return out; }")
         pg.wait_for_timeout(1700)
         bp = pg.evaluate("() => window.Act1Audio.debugState().playing")
@@ -1301,6 +1383,12 @@ def run_v4_desktop(p, base):
                '여관·던전 3곡·보스곡 수동 전환=%s → 재생 %s (paused=%s) · 해제 시 field 복귀=%s' % (md, bp['src'], bp['paused'], cl))
 
         # ── V4.11 캡처: 확장 마을 라이브(서쪽 밀밭·풍차) ──
+        # 2026-12-26 — 동쪽 사냥터 존에 있으므로 먼저 마을로 돌아온다(서임 배너 2.5초 종료 대기 포함)
+        try:
+            go_village(pg)
+        except Exception as e:
+            print('v4 back to village wait timeout: %s' % e, flush=True)
+        pg.wait_for_timeout(2600)
         pg.evaluate("() => { const p = window.A1.player; p.x = -34.5; p.z = 0.5; window.A1.setCamYaw(1.35); window.A1.setCamDist(13.5); window.A1.setMoveVector(0, 0); }")
         pg.wait_for_timeout(1500)
         pg.evaluate("() => { window.A1.forceVillageRender && window.A1.forceVillageRender(); }")

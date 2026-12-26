@@ -108,14 +108,26 @@ def main():
         probe['relic'] = rel
         results_add(results, 'ult-unlocked-gauge-100', rel['relic']['owned'] and rel['relic']['ultUnlocked'] and rel['relic']['ready'], json.dumps(rel['relic'], ensure_ascii=False)[:200])
 
-        # 마을 동쪽 초원 빈터 — 열린 바닥 · 건물 가림 없음
-        pg.evaluate("() => { window.A1.warp(34.5, 1.5); window.A1.setCamYaw(0.62); window.A1.setCamDist(11.5); }")
-        pg.wait_for_timeout(700)
+        # 2026-12-26 — 사냥터 전투 몹은 동쪽 사냥터 존(east_field)에만 있다(마을 안전지대 필드 몹 0) → 존 전환 후 초원 빈터에서 촬영
+        for _ in range(60):
+            okz = pg.evaluate("() => { try { return !!window.A1.zoneTravel('east_field', 'fromVillage', { via: 'east_gate' }); } catch (e) { return false; } }")
+            if okz:
+                break
+            pg.wait_for_timeout(250)
+        pg.wait_for_function("() => window.A1.debugState().mode === 'east'", timeout=90000, polling=300)
+        try:
+            pg.wait_for_function("() => window.A1.zoneState().east.ready === true", timeout=120000, polling=400)
+        except Exception:
+            pass
+        pg.wait_for_timeout(600)
+        # 동쪽 초원 빈터 — 열린 바닥 · 건물 가림 없음
+        pg.evaluate("() => { const p = window.A1.player; p.x = 34.5; p.z = 1.5; window.A1.setCamYaw(0.62); window.A1.setCamDist(11.5); }")
+        pg.wait_for_timeout(900)
         # 적 2마리 — 이번 필살기 한 방에 죽지 않게 내구도만 올림 · 치명타율 0 고정(데미지 107 결정론)
         spawn = pg.evaluate("""() => {
-          const p = window.A1.player; p.yaw = Math.PI / 2;   // +X (동쪽)
-          const a = window.A1.spawnMob('dog', p.x + 1.9, p.z);
-          const b = window.A1.spawnMob('dog', p.x + 2.6, p.z + 0.5);
+          const p = window.A1.player; p.x = 34.5; p.z = 1.5; p.yaw = Math.PI / 2;   // +X (동쪽)
+          const a = window.A1.spawnMob('dog', p.x + 1.9, p.z, 'east', 'young_wolf');
+          const b = window.A1.spawnMob('dog', p.x + 2.6, p.z + 0.5, 'east', 'young_wolf');
           if (a) { a.maxHp = 4000; a.hp = 4000; }
           if (b) { b.maxHp = 4000; b.hp = 4000; }
           window.__qaMobs = [a, b];
