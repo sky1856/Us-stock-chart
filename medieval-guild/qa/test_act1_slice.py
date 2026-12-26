@@ -168,6 +168,9 @@ HUD_CONTRACT_JS = r"""() => {
     layout: window.A1.checkLayout(), hud: st.hud, joy: lr.joy, slot: lr.slot, atk: lr.atk, mm: lr.mm, fan: lr.fan || [], tray: lr.tray || [],
     fanSvg: document.querySelectorAll('#a1Fan .a1-fbtn svg').length, traySvg: document.querySelectorAll('#a1Tray .a1-fbtn svg').length,
     cdVars: cdVars, skillGrads: skillGrads,
+    hd: window.A1.hdHudInfo ? window.A1.hdHudInfo() : null, menuSvg: document.querySelectorAll('.a1-menu-row [data-hd-menu] svg').length,
+    menuBtnCount: document.querySelectorAll('.a1-menu-row button').length,
+    statsBg: $('a1Stats') ? getComputedStyle($('a1Stats')).backgroundColor : '', statsBorder: $('a1Stats') ? getComputedStyle($('a1Stats')).borderTopWidth : '',
     tActHidden: !shown('tAct'), promptHidden: !shown('a1Prompt'), questHidden: !shown('a1Quests'),
     vw: window.innerWidth, vh: window.innerHeight
   };
@@ -236,6 +239,17 @@ def record_hud_contract(prefix, hc, coverage_max=0.20):
     sg = hc.get('skillGrads') or {}
     grad_ok = sg.get('sword', 0) >= 3 and sg.get('flame', 0) >= 3 and sg.get('dodge', 0) >= 2 and sg.get('hp', 0) >= 3 and sg.get('mp', 0) >= 3 and sg.get('extHref', 1) == 0
     record(prefix + '.hud-skill-icons', grad_ok and hc.get('fanSvg') == 4 and hc.get('traySvg') == 2, '그라데이션=%s · 아크svg=%d/4 · 트레이svg=%d/2' % (sg, hc.get('fanSvg', -1), hc.get('traySvg', -1)))
+    # 2탄: 투명 좌상단(반투명 박스 0) + 주인공 얼굴 초상화 원형 프레임 + PR #773 컬러 상단 메뉴 5버튼 + PR #770 직위 레벨 뱃지
+    hd = hc.get('hd') or {}
+    port = hd.get('portrait') or {}
+    rk = hd.get('rank') or {}
+    ep2_ok = (hd.get('bridgeReady') is True and hd.get('itemIcons') == 34 and hd.get('menuIcons') == 5
+              and (hd.get('menuButtons') or []) == ['a1BagBtn', 'a1MenuSkills', 'a1MenuQuests', 'a1MenuRank', 'a1MenuSettings']
+              and hc.get('menuSvg') == 5 and hc.get('menuBtnCount') == 6
+              and port.get('complete') is True and port.get('w') == 256 and port.get('h') == 256 and '/assets/portraits/act1-hero-' in (port.get('src') or '')
+              and rk.get('rankId') == 'youth' and rk.get('rankLevel') == 1 and rk.get('rankNameKo') == '고향의 청년' and rk.get('titleCount') == 8
+              and (hc.get('statsBg') in ('rgba(0, 0, 0, 0)', 'transparent')) and str(hc.get('statsBorder')) in ('0px', '0'))
+    record(prefix + '.ep2-portrait-menu', ep2_ok, '초상화=%s(%sx%s) · 상단메뉴 %d/5(컬러 svg %d) · 직위 Lv%s %s · 좌상단 배경=%s 테두리=%s' % ((port.get('src') or '').split('/')[-1], port.get('w'), port.get('h'), len(hd.get('menuButtons') or []), hc.get('menuSvg') or 0, rk.get('rankLevel'), rk.get('rankNameKo'), hc.get('statsBg'), hc.get('statsBorder')))
 
 
 
@@ -519,7 +533,12 @@ def run_desktop(p, base):
           bagHtml: document.getElementById('a1Bag').innerHTML,
           potsHtml: document.getElementById('a1Fan').innerHTML,
           bagBtnHtml: document.getElementById('a1BagBtn').innerHTML,
-          upgradeHtml: document.getElementById('a1Upgrade').innerHTML
+          upgradeHtml: document.getElementById('a1Upgrade').innerHTML,
+          hdIco: document.querySelectorAll('#a1Bag .hd-ico').length,
+          hdSil: document.querySelectorAll('#a1Bag .hd-slot-sil').length,
+          hdPot: document.querySelectorAll('#potRow .hd-ico').length,
+          hdFallback: document.querySelectorAll('#a1Bag [data-fallback="1"]').length,
+          hdPants: document.querySelectorAll('#a1Bag [data-hd-icon="cloth_pants"]').length
         })""")
         bad = []
         for k in ('bagHtml', 'potsHtml', 'bagBtnHtml', 'upgradeHtml'):
@@ -528,6 +547,8 @@ def run_desktop(p, base):
                 bad.append(k + ':' + ''.join(m))
         record('D2.bag-svg', svg['slotSvgs'] == 12 and svg['potSvgs'] == 2 and svg['cellSvgs'] >= 1 and svg['detailSvg'] >= 1 and not bad,
                '착용슬롯 svg=%d/12 · 물약 svg=%d/2 · 그리드 svg=%d · 상세 svg=%d · 잔여 이모지=%s' % (svg['slotSvgs'], svg['potSvgs'], svg['cellSvgs'], svg['detailSvg'], bad))
+        record('D2.bag-hd-icons', svg['hdIco'] >= 11 and svg['hdPot'] == 2 and svg['hdSil'] >= 8 and svg['hdFallback'] == 0 and svg['hdPants'] >= 2,
+               'PR #773 컬러 아이콘 프레임 .hd-ico=%d(물약 %d·천바지 %d) · 빈 슬롯 실루엣=%d · 폴백=%d' % (svg['hdIco'], svg['hdPot'], svg['hdPants'], svg['hdSil'], svg['hdFallback']))
         fan_svg = pg.evaluate("() => ({ arc: document.querySelectorAll('#a1Fan .a1-fbtn svg').length, tray: document.querySelectorAll('#a1Tray .a1-fbtn svg').length })")
         record('D2.fan-svg', fan_svg['arc'] == 4 and fan_svg['tray'] == 2, '썸 아크 아이콘 svg=%d/4 · 물약 트레이 svg=%d/2 (공격·회피·강공격·상호작용 / HP·MP)' % (fan_svg['arc'], fan_svg['tray']))
         pg.screenshot(path=os.path.join(OUT, 'live-act1-bag-desktop.png'))
@@ -989,12 +1010,12 @@ def run_v4_desktop(p, base):
         lay0 = pg.evaluate('() => window.A1.checkLayout()')
         record('V4.exp-layout', lay0['overlaps'] == [] and lay0['outOfViewport'] == [] and lay0['centerClear'], 'EXP 바 포함 HUD overlaps=%s oov=%s 점유 %.1f%%' % (lay0['overlaps'], lay0['outOfViewport'], lay0['coverage'] * 100))
 
-        # ── V4.4 7곡 BGM + 크로스페이드 + 음소거 토글 ──
+        # ── V4.4 8곡 BGM(2탄: 여관 추가) + 크로스페이드 + 음소거 토글 ──
         au = st['audio']
-        record('V4.audio-tracks7', au['trackIds'] == ['village', 'village-night', 'field', 'dungeon1', 'dungeon2', 'dungeon3', 'boss'] and len(au['tracks']) == 7 and all(t['file'].endswith('.mp3') for t in au['tracks']),
-               'BGM 7곡 등록 = %s' % [t['file'] for t in au['tracks']])
+        record('V4.audio-tracks8', au['trackIds'] == ['village', 'village-night', 'inn', 'field', 'dungeon1', 'dungeon2', 'dungeon3', 'boss'] and len(au['tracks']) == 8 and all(t['file'].endswith('.mp3') for t in au['tracks']),
+               'BGM 8곡 등록 = %s' % [t['file'] for t in au['tracks']])
         files = pg.evaluate("""async () => { const A = window.Act1Audio; const out = {}; for (const id of A.MUSIC_TRACK_IDS) { try { const r = await fetch(A.BASE + A.TRACKS[id].file, { method: 'HEAD' }); out[id] = r.status; } catch (e) { out[id] = String(e); } } return out; }""")
-        record('V4.audio-files', len(files) == 7 and all(v == 200 for v in files.values()), 'assets/audio/*.mp3 HEAD %s' % files)
+        record('V4.audio-files', len(files) == 8 and all(v == 200 for v in files.values()), 'assets/audio/*.mp3 HEAD %s' % files)
         record('V4.audio-autoplay', au['current'] == 'village' and au['playing'] and au['playing']['paused'] is False and au['playing']['src'] == 'bgm-act1-village.mp3' and au['unlocked'] is True and au['muted'] is False,
                '오두막 진입 → 자동 재생 current=%s src=%s paused=%s vol=%s (a1time=day)' % (au['current'], (au['playing'] or {}).get('src'), (au['playing'] or {}).get('paused'), (au['playing'] or {}).get('volume')))
         pg.evaluate("() => window.Act1Audio.setTimeOfDay('night')")
@@ -1243,12 +1264,12 @@ def run_v4_desktop(p, base):
         pg.wait_for_timeout(300)
         az = pg.evaluate("() => { const s = window.A1.debugState(); return { zone: s.audioZone, cur: s.audio.current }; }")
         record('V4.audio-zone-field', az['zone'] == 'field' and az['cur'] == 'field', '사냥터(안전지대 밖) → BGM field 자동 전환 zone=%s current=%s' % (az['zone'], az['cur']))
-        md = pg.evaluate("() => { const out = {}; for (const id of ['dungeon1', 'dungeon2', 'dungeon3', 'boss']) { window.A1.setMusicZone(id); out[id] = window.Act1Audio.debugState().current; } return out; }")
+        md = pg.evaluate("() => { const out = {}; for (const id of ['inn', 'dungeon1', 'dungeon2', 'dungeon3', 'boss']) { window.A1.setMusicZone(id); out[id] = window.Act1Audio.debugState().current; } return out; }")
         pg.wait_for_timeout(1700)
         bp = pg.evaluate("() => window.Act1Audio.debugState().playing")
         cl = pg.evaluate("() => { const c = window.A1.setMusicZone(null); return c; }")
-        record('V4.audio-dungeon-boss-manual', md == {'dungeon1': 'dungeon1', 'dungeon2': 'dungeon2', 'dungeon3': 'dungeon3', 'boss': 'boss'} and bp['src'] == 'bgm-boss-scout-captain.mp3' and bp['paused'] is False and cl == 'field',
-               '던전 3곡·보스곡 수동 전환=%s → 재생 %s (paused=%s) · 해제 시 field 복귀=%s' % (md, bp['src'], bp['paused'], cl))
+        record('V4.audio-dungeon-boss-manual', md == {'inn': 'inn', 'dungeon1': 'dungeon1', 'dungeon2': 'dungeon2', 'dungeon3': 'dungeon3', 'boss': 'boss'} and bp['src'] == 'bgm-boss-scout-captain.mp3' and bp['paused'] is False and cl == 'field',
+               '여관·던전 3곡·보스곡 수동 전환=%s → 재생 %s (paused=%s) · 해제 시 field 복귀=%s' % (md, bp['src'], bp['paused'], cl))
 
         # ── V4.11 캡처: 확장 마을 라이브(서쪽 밀밭·풍차) ──
         pg.evaluate("() => { const p = window.A1.player; p.x = -34.5; p.z = 0.5; window.A1.setCamYaw(1.35); window.A1.setCamDist(13.5); window.A1.setMoveVector(0, 0); }")
@@ -1329,11 +1350,95 @@ def run_v4_mobile(p, base):
         browser.close()
 
 
+# ═══════════════════════════════════════════════════════════════════════════════
+#  v5 (2탄) — iPhone 15 가로 844×390 노치/다이내믹 아일랜드 안전영역(좌/우 59 · 아래 21) +
+#       주인공 얼굴 초상화 · 상단 메뉴 5버튼 팝오버(스킬·직위·설정) · 여관 BGM 8곡째 · 상자/물약 SFX
+# ═══════════════════════════════════════════════════════════════════════════════
+IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1'
+NOTCH_L, NOTCH_R, NOTCH_B = 59, 59, 21
+
+
+def run_v5_ep2(p, base):
+    bucket = {'console': [], 'page': [], 'http': []}
+    browser = p.chromium.launch(headless=True, executable_path=CHROME, args=BASE_ARGS)
+    ctx = browser.new_context(viewport={'width': 844, 'height': 390}, user_agent=IPHONE_UA, has_touch=True, is_mobile=True, device_scale_factor=2)
+    pg = ctx.new_page()
+    track_errors(pg, bucket)
+    try:
+        r = pg.goto(base + '/medieval-guild/act1.html?class=mage&gender=f&name=별빛&a1time=day', wait_until='domcontentloaded', timeout=90000)
+        record('V5.http200', r.status == 200, 'status=%d' % r.status)
+        pg.wait_for_function('window.A1 && window.A1.booted === true', timeout=90000)
+        pg.wait_for_timeout(900)
+        finish_wake(pg, 'qa')
+        # 노치 시뮬레이션 — CSS env(safe-area-inset-*) 가 좌/우 59px · 아래 21px 인 가로 아이폰
+        pg.evaluate("""([l, r, b]) => {
+          const rs = document.documentElement.style;
+          rs.setProperty('--safe-left', l + 'px'); rs.setProperty('--safe-right', r + 'px'); rs.setProperty('--safe-top', '0px'); rs.setProperty('--safe-bottom', b + 'px');
+          const pr = document.getElementById('a1SafeProbe'); if (pr) pr.style.padding = '0px ' + r + 'px ' + b + 'px ' + l + 'px';
+          window.A1.layoutHud(); window.A1.checkLayout();
+        }""", [NOTCH_L, NOTCH_R, NOTCH_B])
+        pg.wait_for_timeout(300)
+        lay = pg.evaluate('() => window.A1.checkLayout()')
+        geo = pg.evaluate("""() => { const R = (id) => { const e = document.getElementById(id); if (!e) return null; const r = e.getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom), w: Math.round(r.width) }; };
+          return { st: R('a1Stats'), qb: R('a1QuestToggle'), bag: R('a1BagBtn'), mute: R('a1MuteBtn'), mm: R('a1Minimap'), wrap: R('a1MiniWrap'), atk: R('tAtk'), dodge: R('tDodge'), hp: R('pBtnHp'), mp: R('pBtnMp'), stick: R('a1Stick'), exp: R('a1ExpBar'), vw: innerWidth, vh: innerHeight, insets: window.A1.hudLayout.viewport.safe }; }""")
+        top_ok = geo['st']['l'] >= NOTCH_L and geo['qb']['l'] >= NOTCH_L and geo['wrap']['r'] <= 844 - NOTCH_R and geo['mm']['r'] <= 844 - NOTCH_R and geo['bag']['l'] >= NOTCH_L and geo['mute']['r'] <= 844 - NOTCH_R
+        thumb_ok = geo['atk']['r'] <= 844 - NOTCH_R and geo['dodge']['r'] <= 844 - NOTCH_R and geo['hp']['b'] <= 390 - NOTCH_B + 1 and geo['mp']['r'] <= 844 - NOTCH_R and geo['stick']['l'] >= NOTCH_L and geo['stick']['b'] <= 390 - NOTCH_B + 1
+        exp_ok = abs((geo['exp']['l'] + geo['exp']['r']) / 2 - 422) <= 2 and geo['exp']['b'] <= 390 - NOTCH_B + 1
+        ins = geo['insets'] or {}
+        record('V5.notch-safe-area', ins.get('left') == NOTCH_L and ins.get('right') == NOTCH_R and ins.get('bottom') == NOTCH_B and top_ok and thumb_ok and exp_ok and lay['overlaps'] == [] and lay['outOfViewport'] == [],
+               '안전영역 L%s R%s B%s → 좌상단 x=%s · 상단메뉴 right=%s · 미니맵 right=%s · 공격 right=%s · 조이스틱 left=%s bottom=%s · EXP 중심=%s bottom=%s · overlaps=%s oov=%s' % (ins.get('left'), ins.get('right'), ins.get('bottom'), geo['st']['l'], geo['wrap']['r'], geo['mm']['r'], geo['atk']['r'], geo['stick']['l'], geo['stick']['b'], (geo['exp']['l'] + geo['exp']['r']) // 2, geo['exp']['b'], lay['overlaps'], lay['outOfViewport']))
+        # 초상화 — 마법사 ♀ 원화 크롭(256×256)
+        por = pg.evaluate("() => { const i = document.getElementById('a1PortraitImg'); return { src: i.getAttribute('src'), nw: i.naturalWidth, nh: i.naturalHeight, w: Math.round(i.getBoundingClientRect().width) }; }")
+        record('V5.portrait-mage-f', str(por['src']).endswith('assets/portraits/act1-hero-mage-f.jpg') and por['nw'] == 256 and por['nh'] == 256 and por['w'] >= 40,
+               '초상화 %s (%dx%d, %dpx)' % (por['src'], por['nw'], por['nh'], por['w']))
+        # 상단 메뉴 5버튼 — 퀘스트 토글 · 스킬/직위/설정 팝오버
+        pg.evaluate("() => document.getElementById('a1MenuQuests').click()")
+        pg.wait_for_timeout(220)
+        q_open = pg.evaluate("() => !document.getElementById('a1Quests').classList.contains('a1-hidden')")
+        pg.evaluate("() => document.getElementById('a1MenuQuests').click()")
+        pg.wait_for_timeout(220)
+        q_closed = pg.evaluate("() => document.getElementById('a1Quests').classList.contains('a1-hidden')")
+        record('V5.menu-quests', q_open and q_closed, '상단 메뉴 [퀘스트] → 퀘스트 패널 열림=%s 닫힘=%s' % (q_open, q_closed))
+        pops = {}
+        for k in ('skills', 'rank', 'settings'):
+            pg.evaluate("(k) => document.getElementById(k === 'skills' ? 'a1MenuSkills' : (k === 'rank' ? 'a1MenuRank' : 'a1MenuSettings')).click()", k)
+            pg.wait_for_timeout(220)
+            pops[k] = pg.evaluate("() => { const p = document.getElementById('a1MenuPop'); const r = p.getBoundingClientRect(); return { vis: !p.classList.contains('a1-hidden'), txt: p.textContent, l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom), open: window.A1.menuState().open }; }")
+        pg.evaluate("() => document.getElementById('a1MenuPopClose').click()")
+        pg.wait_for_timeout(160)
+        closed = pg.evaluate("() => document.getElementById('a1MenuPop').classList.contains('a1-hidden') && window.A1.menuState().open === null")
+        pops_fit = all(0 <= pops[k]['l'] and pops[k]['r'] <= 844 and pops[k]['t'] >= 0 and pops[k]['b'] <= 390 for k in pops)
+        record('V5.menu-popovers', pops['skills']['vis'] and pops['skills']['open'] == 'skills' and '기본 공격' in pops['skills']['txt'] and '강공격' in pops['skills']['txt'] and pops['rank']['vis'] and pops['rank']['open'] == 'rank' and '고향의 청년' in pops['rank']['txt'] and '수습 순례 기사' in pops['rank']['txt'] and '칭호' in pops['rank']['txt'] and pops['settings']['vis'] and '사운드' in pops['settings']['txt'] and closed and pops_fit,
+               '스킬·직위·설정 팝오버 3종 + 닫기=%s · 화면 안=%s (직위="%s")' % (closed, pops_fit, pops['rank']['txt'][:34]))
+        # 여관 BGM(8곡째) — 수동 전환 → 실제 재생 → 해제
+        pg.evaluate("() => window.A1.setMusicZone('inn')")
+        try:
+            pg.wait_for_function("() => { const a = window.Act1Audio.debugState(); return a.current === 'inn' && a.playing && a.playing.src === 'bgm-act1-inn.mp3' && a.playing.paused === false && a.playing.volume > 0.3; }", timeout=9000)
+        except Exception as e:
+            print('inn bgm wait timeout: %s' % e, flush=True)
+        inn = pg.evaluate('() => window.Act1Audio.debugState()')
+        back = pg.evaluate('() => window.A1.setMusicZone(null)')
+        record('V5.bgm-inn', inn['current'] == 'inn' and inn['trackIds'] == ['village', 'village-night', 'inn', 'field', 'dungeon1', 'dungeon2', 'dungeon3', 'boss'] and inn['playing']['src'] == 'bgm-act1-inn.mp3' and inn['playing']['paused'] is False and back in ('village', 'village-night'),
+               '여관 BGM current=%s src=%s vol=%s paused=%s → 해제 %s' % (inn['current'], (inn['playing'] or {}).get('src'), (inn['playing'] or {}).get('volume'), (inn['playing'] or {}).get('paused'), back))
+        # 물약·상자 SFX 레시피(2탄: potion · chest)
+        pg.evaluate("() => { const S = window.A1.S; S.potions.hp = 2; S.hp = S.maxHp - 30; window.A1.usePotion('hp'); }")
+        pg.wait_for_timeout(250)
+        sfx = pg.evaluate('() => window.Act1Audio.debugState().sfx')
+        record('V5.sfx-potion-chest', (sfx['counts'].get('potion') or 0) >= 1 and 'potion' in sfx['names'] and 'chest' in sfx['names'],
+               'SFX %d종 %s · potion=%s' % (len(sfx['names']), sfx['names'], sfx['counts'].get('potion')))
+        record('V5.errors0', not bucket['console'] and not bucket['page'] and not bucket['http'], json.dumps(bucket, ensure_ascii=False)[:400])
+    except Exception as e:
+        record('v5-exception', False, str(e)[:300])
+        raise
+    finally:
+        browser.close()
+
+
 def main():
     srv, port = start_server()
     base = 'http://127.0.0.1:%d' % port
     with sync_playwright() as p:
-        for fn in (run_desktop, run_mobile, run_portrait, run_v4_desktop, run_v4_mobile):
+        for fn in (run_desktop, run_mobile, run_portrait, run_v4_desktop, run_v4_mobile, run_v5_ep2):
             start = len(RESULTS)
             ok = False
             for attempt in range(3):

@@ -366,7 +366,7 @@ def run_desktop(p, base):
         eq0 = v4a.get('eq') or {}
         record('A.act1-v4-equip-cloth-3', (eq0.get('armor') or {}).get('id') == 'cloth_top' and (eq0.get('pants') or {}).get('id') == 'cloth_pants' and (eq0.get('boots') or {}).get('id') == 'cloth_boots' and all(eq0.get(k) is None for k in ('helm', 'cape', 'gloves', 'weapon', 'offhand', 'belt', 'amulet', 'ring1', 'ring2')),
                '초기 장비 3종: %s · %s · %s · 나머지 9슬롯 빈 슬롯' % ((eq0.get('armor') or {}).get('name'), (eq0.get('pants') or {}).get('name'), (eq0.get('boots') or {}).get('name')))
-        record('A.act1-v4-audio-exp', v4a['muteBtn'] and len(v4a['tracks'] or []) == 7 and v4a['current'] in ('village', 'village-night') and v4a['paused'] is False and (v4a['src'] or '').startswith('bgm-act1-village') and abs(v4a['expCx'] - v4a['vw'] / 2) <= 2 and v4a['expBy'] <= v4a['vh'] - 4 and 4 <= v4a['expH'] <= 6 and v4a['curve'] == 60,
+        record('A.act1-v4-audio-exp', v4a['muteBtn'] and len(v4a['tracks'] or []) == 8 and v4a['current'] in ('village', 'village-night') and v4a['paused'] is False and (v4a['src'] or '').startswith('bgm-act1-village') and abs(v4a['expCx'] - v4a['vw'] / 2) <= 2 and v4a['expBy'] <= v4a['vh'] - 4 and 4 <= v4a['expH'] <= 6 and v4a['curve'] == 60,
                'BGM %s 재생(src=%s paused=%s) · 음소거 버튼=%s · EXP 바 하단 중앙(중심 %.0f/%.0f bottom %.0f 높이 %.0fpx) · expToNext[0]=%s' % (v4a['current'], v4a['src'], v4a['paused'], v4a['muteBtn'], v4a['expCx'], v4a['vw'] / 2, v4a['expBy'], v4a['expH'], v4a['curve']))
         pg.evaluate("() => document.getElementById('a1MuteBtn').click()")
         pg.wait_for_timeout(250)
@@ -473,7 +473,7 @@ def run_desktop(p, base):
         shot(pg, 'unified-e2e-village-after-claim-desktop.png')
         bgm_req = sorted(set(m for m in bucket['media'] if m.startswith('bgm-act1-') or m.startswith('bgm-dungeon') or m.startswith('bgm-boss')))
         act1_media = [m for m in bucket['media'] if m not in ('opening-trailer.mp4', 'father-flashback.mp4', 'goddess-descent.mp4') and m not in bgm_req]
-        record('A.no-act1-media-request', act1_media == [] and 'father-flashback.mp4' in bucket['media'] and len(bgm_req) >= 1, 'act1 미디어 요청(트레일러·허가된 회상 영상·7곡 BGM 제외)=%s · 회상 영상 요청=%s · BGM 요청=%s' % (act1_media, 'father-flashback.mp4' in bucket['media'], bgm_req))
+        record('A.no-act1-media-request', act1_media == [] and 'father-flashback.mp4' in bucket['media'] and len(bgm_req) >= 1, 'act1 미디어 요청(트레일러·허가된 회상 영상·8곡 BGM 제외)=%s · 회상 영상 요청=%s · BGM 요청=%s' % (act1_media, 'father-flashback.mp4' in bucket['media'], bgm_req))
         record('A.errors0', errs_zero(bucket), json.dumps({k: bucket[k] for k in ('console', 'page', 'http')}, ensure_ascii=False)[:300])
     except Exception as e:
         record('A.exception', False, str(e)[:300])
