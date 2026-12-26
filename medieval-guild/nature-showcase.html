@@ -1,0 +1,737 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141018">
+<title>다크엔진 자연·조경 표준 — nature_darkengine.js 쇼케이스</title>
+<style>
+  :root {
+    --gold: #ffd88c;
+    --gold-dim: #c9a45c;
+    --ink: #f1e2c2;
+    --panel: rgba(18, 13, 10, 0.78);
+    --panel-line: rgba(214, 168, 92, 0.42);
+    --sat: env(safe-area-inset-top, 0px);
+    --sal: env(safe-area-inset-left, 0px);
+    --sar: env(safe-area-inset-right, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #141018; overflow: hidden; }
+  body {
+    font-family: "NanumGothic", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+    color: var(--ink); -webkit-font-smoothing: antialiased;
+    user-select: none; -webkit-user-select: none; touch-action: none;
+  }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; cursor: grab; }
+  #stage canvas:active { cursor: grabbing; }
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(125% 100% at 50% 46%, rgba(0,0,0,0) 55%, rgba(14,8,10,0.42) 100%),
+      linear-gradient(180deg, rgba(10,8,12,0.42) 0%, rgba(0,0,0,0) 15%, rgba(0,0,0,0) 84%, rgba(10,8,12,0.50) 100%);
+  }
+  #hudTop {
+    position: fixed; left: 0; right: 0; top: 0;
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 10px;
+    padding: calc(12px + var(--sat)) calc(14px + var(--sar)) 0 calc(14px + var(--sal));
+    pointer-events: none; z-index: 5;
+  }
+  #hudTop > * { pointer-events: auto; }
+  #placeTitle {
+    justify-self: start; display: flex; align-items: center; gap: 9px;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 8px 13px 8px 11px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); min-width: 0;
+  }
+  #placeIcon { font-size: 22px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.7)); }
+  #placeName { display: block; font-size: 15px; letter-spacing: -0.2px; color: var(--gold); white-space: nowrap; }
+  #placeTag { display: block; font-size: 11px; color: rgba(241, 226, 194, 0.8); margin-top: 2px; white-space: nowrap; }
+  #tabTabs {
+    justify-self: center; display: flex; gap: 4px; padding: 4px;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 999px;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    max-width: calc(100vw - 320px); overflow-x: auto; scrollbar-width: none;
+  }
+  #tabTabs::-webkit-scrollbar { display: none; }
+  #tabTabs button {
+    appearance: none; border: 0; cursor: pointer; background: transparent; color: var(--ink);
+    font: inherit; font-size: 13px; font-weight: 700; letter-spacing: -0.2px;
+    padding: 9px 15px; border-radius: 999px; white-space: nowrap;
+    transition: background 150ms ease, color 150ms ease, box-shadow 150ms ease;
+  }
+  #tabTabs button:hover { background: rgba(255, 216, 140, 0.12); }
+  #tabTabs button.on {
+    background: linear-gradient(180deg, #e8b95a, #b9842f); color: #241506;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.35);
+  }
+  #tabTabs button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  #badge {
+    justify-self: end; align-self: start;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 8px 12px; font-size: 11px; line-height: 1.5; color: rgba(241, 226, 194, 0.86);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); text-align: right; white-space: nowrap;
+  }
+  #badge b { color: var(--gold); font-size: 12px; display: block; letter-spacing: 0.02em; }
+
+  #tabInfo {
+    position: fixed; left: calc(14px + var(--sal)); bottom: calc(14px + var(--sab));
+    max-width: min(560px, calc(100vw - 28px));
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 9px 13px; font-size: 12px; line-height: 1.55; color: rgba(241, 226, 194, 0.92);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); z-index: 5; pointer-events: none;
+  }
+  #tabInfo b { color: var(--gold); }
+  #hint {
+    position: fixed; right: calc(14px + var(--sar)); bottom: calc(14px + var(--sab));
+    background: rgba(14, 9, 5, 0.62); border: 1px solid rgba(214, 168, 92, 0.22); border-radius: 999px;
+    padding: 7px 14px; font-size: 12px; color: rgba(241, 226, 194, 0.86); white-space: nowrap;
+    pointer-events: none; z-index: 4; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  }
+  #hint b { color: var(--gold); font-weight: 700; }
+
+  #treeLabels { position: fixed; inset: 0; pointer-events: none; z-index: 3; overflow: hidden; }
+  .treeLabel {
+    position: absolute; transform: translate(-50%, 0); text-align: center; white-space: nowrap;
+    background: rgba(16, 11, 8, 0.72); border: 1px solid rgba(214, 168, 92, 0.36); border-radius: 10px;
+    padding: 5px 10px 6px; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+    transition: opacity 180ms ease;
+  }
+  .treeLabel b { display: block; font-size: 13px; color: var(--gold); letter-spacing: -0.1px; }
+  .treeLabel b small { font-size: 10px; font-weight: 600; color: rgba(241, 226, 194, 0.6); margin-left: 4px; letter-spacing: 0.04em; }
+  .treeLabel em { display: block; font-style: normal; font-size: 10.5px; color: rgba(241, 226, 194, 0.8); margin-top: 2px; }
+
+  #boot {
+    position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
+    flex-direction: column; gap: 10px; background: radial-gradient(90% 90% at 50% 45%, #26202e, #100c10);
+    color: var(--gold-dim); font-size: 14px; letter-spacing: 0.02em; text-align: center; padding: 20px;
+    transition: opacity 320ms ease;
+  }
+  #boot.done { opacity: 0; pointer-events: none; }
+  #boot.hide { display: none; }
+  #boot small { color: rgba(241,226,194,0.6); font-size: 12px; }
+
+  @media (max-height: 540px) {
+    #hudTop { padding-top: calc(6px + var(--sat)); gap: 6px; }
+    #placeTitle { padding: 5px 9px; gap: 6px; }
+    #placeName { font-size: 12.5px; }
+    #placeTag { display: none; }
+    #tabTabs button { padding: 7px 10px; font-size: 11.5px; }
+    #badge { display: none; }
+    #tabInfo { font-size: 10.5px; padding: 6px 9px; bottom: calc(8px + var(--sab)); }
+    #hint { display: none; }
+    .treeLabel em { display: none; }
+  }
+  @media (max-width: 760px) {
+    #badge { display: none; }
+    #hint { display: none; }
+    #tabTabs { max-width: calc(100vw - 190px); }
+  }
+  @media (prefers-reduced-motion: reduce) { #boot, .treeLabel, #tabTabs button { transition: none; } }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="stage" aria-label="다크엔진 자연·조경 쇼케이스 3D 화면"></div>
+<div id="vignette"></div>
+
+<header id="hudTop">
+  <div id="placeTitle">
+    <span id="placeIcon" aria-hidden="true">🪨</span>
+    <div>
+      <b id="placeName">바위 풀 20종</b>
+      <small id="placeTag">감자·거북이 돌 탈출 — 평면 절단 3~6면 + 파단 노멀</small>
+    </div>
+  </div>
+  <nav id="tabTabs" aria-label="쇼케이스 탭">
+    <button type="button" data-tab="rocks" class="on">🪨 바위 풀 20종</button>
+    <button type="button" data-tab="trees">🌳 수목 5종 비교</button>
+    <button type="button" data-tab="landscape">🏞️ 조경 군락 데모</button>
+  </nav>
+  <div id="badge"><b>다크엔진 자연 표준 v1.0.0</b>nature_darkengine · 외부 이미지 0</div>
+</header>
+
+<div id="treeLabels"></div>
+<div id="tabInfo"></div>
+<div id="hint"><b>드래그</b> 회전 · <b>휠</b> 확대 · <b>1~3</b> 탭 전환</div>
+<div id="boot">다크엔진 자연·조경 표준을 불러오는 중…<small>각진 이끼 바위 20종 · 수목 5종 · S자 유도선 조경 군락</small></div>
+
+<script type="module">
+import * as THREE from 'three';
+import {
+  createFracturedRockPool, createTreeLibrary, scatterLandscape,
+  NATURE_STANDARD, SPECIES, SPECIES_IDS, fbm2, distanceToPolyline
+} from './src/act1/nature_darkengine.js';
+
+const params = new URLSearchParams(location.search);
+const manual = params.get('manual') === '1';
+const startTab = ['rocks', 'trees', 'landscape'].includes(params.get('tab')) ? params.get('tab') : 'rocks';
+const SEED = 0x0a7c0de;
+
+const stage = document.getElementById('stage');
+const bootEl = document.getElementById('boot');
+const infoEl = document.getElementById('tabInfo');
+const placeIcon = document.getElementById('placeIcon');
+const placeName = document.getElementById('placeName');
+const placeTag = document.getElementById('placeTag');
+const tabTabs = document.getElementById('tabTabs');
+const treeLabelsEl = document.getElementById('treeLabels');
+
+const probe = { ready: false, tab: startTab, errors: [], frames: 0, stats: null, info: null };
+window.__NATURE__ = probe;
+window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
+window.addEventListener('unhandledrejection', (e) => probe.errors.push('unhandledrejection: ' + String(e.reason)));
+
+/* ═══════════ 렌더러 · 장면 · 하늘 ═══════════ */
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.38;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x9aa3b4, 0.0042);
+
+const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 900);
+
+/* 하늘 돔 — 정점 색 그라디언트(황혼 금빛 지평선 → 청람 꼭대기) */
+{
+  const R = 420;
+  const geo = new THREE.SphereGeometry(R, 32, 18);
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const cTop = new THREE.Color(0x1e2b4a), cMid = new THREE.Color(0x52648a), cHor = new THREE.Color(0xecbe88), cLow = new THREE.Color(0x3b3833);
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i) / R;
+    if (y < 0) c.copy(cHor).lerp(cLow, Math.min(1, -y * 4.0));
+    else if (y < 0.24) c.copy(cHor).lerp(cMid, y / 0.24);
+    else c.copy(cMid).lerp(cTop, Math.min(1, (y - 0.24) / 0.5));
+    colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const sky = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+  sky.name = 'SkyDome';
+  sky.renderOrder = -10;
+  scene.add(sky);
+  // 해 — 옅은 원반 2겹(가산 혼합)
+  const sunDir = new THREE.Vector3(-0.62, 0.36, 0.70).normalize();
+  const glowA = new THREE.Mesh(new THREE.CircleGeometry(60, 32), new THREE.MeshBasicMaterial({ color: 0xffc98c, transparent: true, opacity: 0.20, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+  const glowB = new THREE.Mesh(new THREE.CircleGeometry(24, 32), new THREE.MeshBasicMaterial({ color: 0xffe2b4, transparent: true, opacity: 0.55, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+  for (const g of [glowA, glowB]) { g.position.copy(sunDir).multiplyScalar(390); g.lookAt(0, 0, 0); g.renderOrder = -9; scene.add(g); }
+}
+
+/* 조명 */
+const sunDir = new THREE.Vector3(-0.62, 0.36, 0.70).normalize();
+const sun = new THREE.DirectionalLight(0xffd2a0, 4.6);
+sun.position.copy(sunDir).multiplyScalar(95);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.near = 10; sun.shadow.camera.far = 220;
+sun.shadow.camera.left = -46; sun.shadow.camera.right = 46; sun.shadow.camera.top = 46; sun.shadow.camera.bottom = -46;
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.035;
+scene.add(sun);
+scene.add(sun.target);
+const hemi = new THREE.HemisphereLight(0xa9c0e2, 0x5c5140, 2.05);
+scene.add(hemi);
+const fill = new THREE.DirectionalLight(0x8fa6d2, 0.85);
+fill.position.set(46, 24, -34);
+scene.add(fill);
+
+/* ═══════════ 공용 에셋: 바위 풀 20종 + 수목 5종 ═══════════ */
+const rockPool = createFracturedRockPool({ count: 20, seed: SEED });
+const library = createTreeLibrary({ seed: SEED });
+
+/* 탭 그룹 */
+const tabGroups = { rocks: new THREE.Group(), trees: new THREE.Group(), landscape: new THREE.Group() };
+for (const k of Object.keys(tabGroups)) { tabGroups[k].name = 'Tab:' + k; scene.add(tabGroups[k]); }
+
+const srgbCol = (r, g, b) => { const c = new THREE.Color(); c.setRGB(r, g, b, THREE.SRGBColorSpace); return c; };
+const _c = new THREE.Color();
+
+/* ═══════════ ① 바위 풀 20종 탭 ═══════════ */
+const rockSpinners = [];
+{
+  const g = tabGroups.rocks;
+  // 이끼·흙 바닥 원반
+  const discGeo = new THREE.CircleGeometry(15.5, 56);
+  discGeo.rotateX(-Math.PI / 2);
+  const dp = discGeo.attributes.position;
+  const dcol = new Float32Array(dp.count * 3);
+  for (let i = 0; i < dp.count; i++) {
+    const x = dp.getX(i), z = dp.getZ(i);
+    const n = fbm2(x * 0.22 + 3.1, z * 0.22 + 7.7, 0x51, 3);
+    const m = fbm2(x * 0.5 + 9.0, z * 0.5 + 1.3, 0x77, 2);
+    _c.copy(srgbCol(0.27, 0.35, 0.18)).lerp(srgbCol(0.46, 0.45, 0.26), n).lerp(srgbCol(0.52, 0.42, 0.28), Math.max(0, m - 0.55) * 1.2);
+    dcol[i * 3] = _c.r; dcol[i * 3 + 1] = _c.g; dcol[i * 3 + 2] = _c.b;
+  }
+  discGeo.setAttribute('color', new THREE.BufferAttribute(dcol, 3));
+  const disc = new THREE.Mesh(discGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }));
+  disc.receiveShadow = true; disc.name = 'RockGround';
+  g.add(disc);
+
+  // 5열 × 4행 = 20종 (턴테이블)
+  const cols = 5, rows = 4, sx = 2.62, sz = 2.42;
+  for (let i = 0; i < rockPool.count; i++) {
+    const cx = (i % cols - (cols - 1) / 2) * sx;
+    const cz = (Math.floor(i / cols) - (rows - 1) / 2) * sz;
+    const scale = 0.58 + ((i * 7) % 10) / 10 * 0.44;
+    const mesh = new THREE.Mesh(rockPool.rocks[i].geometry, rockPool.material);
+    mesh.name = 'Rock' + String(i + 1).padStart(2, '0');
+    mesh.position.set(cx, 0.0, cz);
+    mesh.scale.setScalar(scale);
+    mesh.rotation.y = i * 1.37;
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    mesh.userData.rockIndex = i;
+    g.add(mesh);
+    rockSpinners.push({ mesh, baseYaw: i * 1.37, speed: 0.26 + (i % 3) * 0.05 });
+    // 자갈 받침 — 작은 바위 하나씩 곁들여 접지
+    // (별도 메쉬 없이 바닥 이끼와 그림자가 접지를 잡는다)
+  }
+}
+
+/* ═══════════ ② 수목 5종 비교 탭 ═══════════ */
+const treeSpots = [];
+{
+  const g = tabGroups.trees;
+  // 구릉 잔디
+  const gg = new THREE.PlaneGeometry(70, 34, 70, 34);
+  gg.rotateX(-Math.PI / 2);
+  const gp = gg.attributes.position;
+  const gc = new Float32Array(gp.count * 3);
+  for (let i = 0; i < gp.count; i++) {
+    const x = gp.getX(i), z = gp.getZ(i);
+    const h = (fbm2(x * 0.09 + 2.2, z * 0.09 + 5.5, 0x31, 3) - 0.5) * 0.55 + (fbm2(x * 0.35 + 1.1, z * 0.35 + 4.4, 0x41, 2) - 0.5) * 0.12;
+    gp.setY(i, h - 0.02);
+    const n = fbm2(x * 0.18 + 8.2, z * 0.18 + 1.4, 0x51, 3);
+    const m = fbm2(x * 0.5 + 0.4, z * 0.5 + 6.6, 0x61, 2);
+    _c.copy(srgbCol(0.26, 0.39, 0.17)).lerp(srgbCol(0.42, 0.51, 0.23), n).lerp(srgbCol(0.57, 0.50, 0.25), Math.max(0, m - 0.58) * 1.3);
+    gc[i * 3] = _c.r; gc[i * 3 + 1] = _c.g; gc[i * 3 + 2] = _c.b;
+  }
+  gg.setAttribute('color', new THREE.BufferAttribute(gc, 3));
+  gg.computeVertexNormals();
+  const ground = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }));
+  ground.receiveShadow = true; ground.name = 'TreeGround';
+  g.add(ground);
+
+  const spacing = 4.75;
+  const startX = -spacing * (SPECIES_IDS.length - 1) / 2;
+  SPECIES_IDS.forEach((id, i) => {
+    const sp = SPECIES[id];
+    const x = startX + i * spacing;
+    const tree = library.build(id, {
+      position: [x, 0, 0],
+      height: sp.height,
+      yaw: (i % 2 ? 0.55 : -0.35) + i * 0.21,
+      tiltX: 0.012 * (i % 2 ? 1 : -1),
+      tiltZ: id === 'willow' ? 0.0 : 0.01 * (i - 2)
+    });
+    tree.name = 'ShowTree:' + id;
+    g.add(tree);
+    treeSpots.push({ id, x, z: 0, meta: library.species[id].meta });
+    // 나무 라벨
+    const el = document.createElement('div');
+    el.className = 'treeLabel';
+    el.dataset.species = id;
+    el.innerHTML = '<b>' + sp.label + '<small>' + sp.en.toUpperCase() + '</small></b><em>' + sp.tag + ' · 카드 ' + library.species[id].meta.cards.total + '장</em>';
+    treeLabelsEl.appendChild(el);
+  });
+}
+
+/* ═══════════ ③ 조경 군락 데모 탭 (시냇가 · 흙길 · S자 유도선) ═══════════ */
+const LAND = {};
+{
+  const g = tabGroups.landscape;
+  const STREAM_PTS = [[-68, -34], [-52, -26], [-38, -30], [-24, -22], [-10, -27], [4, -20], [18, -26], [32, -19], [46, -25], [60, -18], [68, -22]];
+  const PATH_PTS = [[-56, 44], [-46, 34], [-37, 25], [-30, 14], [-25, 4], [-15, -4], [-1, -8], [9, -2], [12, 12], [20, 23], [33, 31], [46, 39], [56, 43]];
+  const CLEARINGS = [
+    { x: 0, z: 2, r: 6.4, label: '전투 시야 중심' },
+    { x: -39, z: 31, r: 4.4, label: '스폰 광장' },
+    { x: 27, z: 16, r: 4.6, label: '야영 빈터' },
+    { x: -28, z: -8, r: 5.0, label: '조망 빈터' }
+  ];
+  const STREAM_WIDTH = 5.6, STREAM_DEPTH = 1.15, STREAM_SIGMA = 3.6, WATER_RISE = 0.55;
+  function baseHill(x, z) {
+    return 1.25 * (fbm2(x * 0.021 + 3.1, z * 0.021 + 7.7, 0x51a7, 3) - 0.5) * 2.2
+      + 0.55 * Math.sin(x * 0.06 + 0.6) * Math.cos(z * 0.052 + 1.1)
+      + 0.012 * (z + 20);
+  }
+  function heightAt(x, z) {
+    const d = distanceToPolyline(STREAM_PTS, x, z);
+    const carve = STREAM_DEPTH * Math.exp(-Math.pow(d / STREAM_SIGMA, 2.0));
+    return baseHill(x, z) - carve;
+  }
+
+  // ── 지형 (다층 초록·마른 풀·흙·물가 젖은 흙·경사 암반) ──
+  const TW = 136, TD = 104, SEGX = 136, SEGZ = 104;
+  const tgeo = new THREE.PlaneGeometry(TW, TD, SEGX, SEGZ);
+  tgeo.rotateX(-Math.PI / 2);
+  const tp = tgeo.attributes.position;
+  const tcol = new Float32Array(tp.count * 3);
+  const cGrassA = srgbCol(0.24, 0.36, 0.14), cGrassB = srgbCol(0.38, 0.48, 0.20), cOlive = srgbCol(0.46, 0.48, 0.22);
+  const cDry = srgbCol(0.58, 0.50, 0.26), cDirt = srgbCol(0.50, 0.39, 0.26), cWet = srgbCol(0.25, 0.28, 0.21), cBed = srgbCol(0.24, 0.23, 0.18), cRock = srgbCol(0.50, 0.48, 0.42);
+  for (let i = 0; i < tp.count; i++) {
+    const x = tp.getX(i), z = tp.getZ(i);
+    const h = heightAt(x, z);
+    tp.setY(i, h);
+    const dPath = distanceToPolyline(PATH_PTS, x, z);
+    const dStream = distanceToPolyline(STREAM_PTS, x, z);
+    const n1 = fbm2(x * 0.12 + 1.7, z * 0.12 + 5.9, 0x71, 3);
+    const n2 = fbm2(x * 0.43 + 7.3, z * 0.43 + 2.2, 0x83, 2);
+    const n3 = fbm2(x * 0.04 + 3.3, z * 0.04 + 8.8, 0x91, 2);
+    _c.copy(cGrassA).lerp(cGrassB, n1).lerp(cOlive, Math.max(0, n2 - 0.5) * 0.9);
+    _c.lerp(cDry, Math.max(0, n3 - 0.53) * 1.5);
+    // 물가: 젖은 흙 → 모래 → 물속 바닥
+    if (dStream < 5.2) _c.lerp(cWet, Math.min(1, (5.2 - dStream) / 2.0) * 0.8);
+    if (dStream < 3.2) _c.lerp(cBed, Math.min(1, (3.2 - dStream) / 1.4));
+    // 흙길 가장자리 흙먼지
+    if (dPath < 4.2) _c.lerp(cDirt, Math.max(0, 1 - dPath / 4.2) * 0.72);
+    // 빈터는 짧은 마른 풀
+    for (const c of CLEARINGS) {
+      const dd = Math.hypot(x - c.x, z - c.z);
+      if (dd < c.r + 2.5) _c.lerp(cDry, Math.max(0, 1 - dd / (c.r + 2.5)) * 0.35);
+    }
+    // 경사 암반
+    const hx = heightAt(x + 1.2, z) - heightAt(x - 1.2, z), hz = heightAt(x, z + 1.2) - heightAt(x, z - 1.2);
+    const slope = Math.hypot(hx, hz) / 2.4;
+    if (slope > 0.18) _c.lerp(cRock, Math.min(1, (slope - 0.18) * 2.2) * 0.7);
+    _c.multiplyScalar(0.88 + 0.24 * n2);
+    tcol[i * 3] = _c.r; tcol[i * 3 + 1] = _c.g; tcol[i * 3 + 2] = _c.b;
+  }
+  tgeo.setAttribute('color', new THREE.BufferAttribute(tcol, 3));
+  tgeo.computeVertexNormals();
+  tgeo.computeBoundingSphere();
+  const terrain = new THREE.Mesh(tgeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }));
+  terrain.receiveShadow = true; terrain.name = 'LandscapeTerrain';
+  g.add(terrain);
+
+  // ── 원경 능선 링 — 지형 가장자리와 수평선을 가리는 박무 낀 먼 구릉 ──
+  {
+    const seg = 80, R = 142;
+    const rpos = [], rcol = [], ridx = [];
+    const cLow = srgbCol(0.22, 0.28, 0.25), cTop = srgbCol(0.27, 0.32, 0.34);
+    for (let i = 0; i <= seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      const cx = Math.cos(a) * R, cz = Math.sin(a) * R;
+      const h = 30 + 16 * fbm2(i * 0.42, 3.3, 0x7a7, 3) + 8 * Math.sin(a * 3 + 1.2) + 4 * Math.sin(a * 7 + 0.4);
+      rpos.push(cx, -60, cz); rcol.push(cLow.r, cLow.g, cLow.b);
+      rpos.push(cx, h, cz); rcol.push(cTop.r, cTop.g, cTop.b);
+      if (i < seg) { const p = i * 2; ridx.push(p, p + 2, p + 1, p + 1, p + 2, p + 3); }
+    }
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute('position', new THREE.Float32BufferAttribute(rpos, 3));
+    rg.setAttribute('color', new THREE.Float32BufferAttribute(rcol, 3));
+    rg.setIndex(ridx); rg.computeVertexNormals();
+    const ridge = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide }));
+    ridge.name = 'DistantRidge'; ridge.receiveShadow = false; ridge.castShadow = false;
+    g.add(ridge);
+  }
+
+  // ── 시냇물 리본(가장자리 페더 알파 + 시간 흐름 하이라이트) ──
+  const streamCurve = new THREE.CatmullRomCurve3(STREAM_PTS.map((p) => new THREE.Vector3(p[0], 0, p[1])), false, 'catmullrom', 0.5);
+  const wSteps = 150;
+  const wPts = streamCurve.getSpacedPoints(wSteps);
+  const AW = [-3.3, -2.0, 0, 2.0, 3.3], AA = [0, 0.86, 1, 0.86, 0];
+  const wpos = [], wuv = [], wcol = [], widx = [];
+  let wLen = 0;
+  for (let i = 0; i <= wSteps; i++) {
+    const p = wPts[i], p2 = wPts[Math.min(wSteps, i + 1)], p0 = wPts[Math.max(0, i - 1)];
+    let tx = p2.x - p0.x, tz = p2.z - p0.z; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+    const nx = -tz, nz = tx;
+    const wob = 1 + 0.15 * Math.sin(i * 0.17) + 0.08 * Math.sin(i * 0.43 + 1.3);
+    if (i > 0) wLen += Math.hypot(p.x - wPts[i - 1].x, p.z - wPts[i - 1].z);
+    for (let k = 0; k < AW.length; k++) {
+      const x = p.x + nx * AW[k] * wob, z = p.z + nz * AW[k] * wob;
+      const y = baseHill(x, z) - (STREAM_DEPTH - WATER_RISE) + 0.02 * Math.sin(wLen * 0.8 + k);
+      wpos.push(x, y, z);
+      wuv.push(k / (AW.length - 1), wLen * 0.22);
+      const edgeShade = k === 2 ? 1.0 : 0.86;
+      wcol.push(0.76 * edgeShade, 0.86 * edgeShade, 0.92 * edgeShade, AA[k]);
+    }
+    if (i < wSteps) {
+      for (let k = 0; k < AW.length - 1; k++) {
+        const a = i * AW.length + k, b = a + 1, c = a + AW.length, d = c + 1;
+        widx.push(a, c, b, b, c, d);
+      }
+    }
+  }
+  const wgeo = new THREE.BufferGeometry();
+  wgeo.setAttribute('position', new THREE.Float32BufferAttribute(wpos, 3));
+  wgeo.setAttribute('uv', new THREE.Float32BufferAttribute(wuv, 2));
+  wgeo.setAttribute('color', new THREE.Float32BufferAttribute(wcol, 4));
+  wgeo.setIndex(widx);
+  wgeo.computeVertexNormals();
+  const waterUniforms = { uTime: { value: 0 } };
+  const waterMat = new THREE.MeshStandardMaterial({ color: 0x50768c, vertexColors: true, transparent: true, depthWrite: false, roughness: 0.14, metalness: 0.3, side: THREE.DoubleSide });
+  waterMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = waterUniforms.uTime;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWatPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWatPos = (modelMatrix * vec4(position, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vWatPos;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  float wFlow = sin(vWatPos.x * 0.62 + vWatPos.z * 0.78 + sin(vWatPos.z * 0.35 + uTime * 0.4) * 1.9 - uTime * 0.9);
+  float wStripe = smoothstep(0.28, 0.72, wFlow);
+  diffuseColor.rgb *= 0.78 + 0.34 * wStripe;
+  float wStreak = smoothstep(0.72, 0.96, wFlow);
+  diffuseColor.rgb += vec3(0.075, 0.095, 0.10) * wStreak;
+`);
+  };
+  waterMat.customProgramCacheKey = () => 'natureShowcaseWaterV1';
+  const water = new THREE.Mesh(wgeo, waterMat);
+  water.name = 'StreamWater'; water.renderOrder = 2; water.receiveShadow = false;
+  g.add(water);
+
+  // ── 흙길 S자 리본(가장자리 페더 알파) ──
+  const pathCurve = new THREE.CatmullRomCurve3(PATH_PTS.map((p) => new THREE.Vector3(p[0], 0, p[1])), false, 'catmullrom', 0.5);
+  const pSteps = 190;
+  const pPts = pathCurve.getSpacedPoints(pSteps);
+  const PW = [-1.78, -0.96, 0, 0.96, 1.78], PA = [0, 0.94, 1, 0.94, 0];
+  const ppos = [], pcol = [], pidx = [];
+  for (let i = 0; i <= pSteps; i++) {
+    const p = pPts[i], p2 = pPts[Math.min(pSteps, i + 1)], p0 = pPts[Math.max(0, i - 1)];
+    let tx = p2.x - p0.x, tz = p2.z - p0.z; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+    const nx = -tz, nz = tx;
+    const wob = 1 + 0.10 * Math.sin(i * 0.21) + 0.06 * Math.sin(i * 0.53 + 1.1);
+    for (let k = 0; k < PW.length; k++) {
+      const x = p.x + nx * PW[k] * wob, z = p.z + nz * PW[k] * wob;
+      ppos.push(x, heightAt(x, z) + 0.13, z);
+      const n = fbm2(x * 0.55 + 3.3, z * 0.55 + 7.1, 0xc1, 2);
+      _c.copy(srgbCol(0.46, 0.36, 0.24)).multiplyScalar(0.82 + n * 0.42);
+      if (Math.abs(k - 2) > 0) _c.multiplyScalar(0.9);
+      pcol.push(_c.r, _c.g, _c.b, PA[k] * (0.86 + n * 0.14));
+    }
+    if (i < pSteps) {
+      for (let k = 0; k < PW.length - 1; k++) {
+        const a = i * PW.length + k, b = a + 1, c = a + PW.length, d = c + 1;
+        pidx.push(a, b, c, b, d, c);
+      }
+    }
+  }
+  const pgeo = new THREE.BufferGeometry();
+  pgeo.setAttribute('position', new THREE.Float32BufferAttribute(ppos, 3));
+  pgeo.setAttribute('color', new THREE.Float32BufferAttribute(pcol, 4));
+  pgeo.setIndex(pidx);
+  pgeo.computeVertexNormals();
+  const pathMat = new THREE.MeshStandardMaterial({
+    vertexColors: true, transparent: true, depthWrite: false, roughness: 1, metalness: 0,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+  });
+  const pathMesh = new THREE.Mesh(pgeo, pathMat);
+  pathMesh.name = 'DirtPathS'; pathMesh.renderOrder = 1; pathMesh.receiveShadow = true;
+  g.add(pathMesh);
+
+  // ── 조경 산포 (6대 공식) ──
+  const scatter = scatterLandscape({
+    library, rockPool, seed: SEED,
+    bounds: { minX: -60, maxX: 60, minZ: -44, maxZ: 44 },
+    heightAt,
+    path: PATH_PTS, pathClear: 2.6,
+    stream: { pts: STREAM_PTS, width: STREAM_WIDTH, clear: 0.6 },
+    clearings: CLEARINGS.map((c) => ({ x: c.x, z: c.z, r: c.r })),
+    treeCount: 150, rockCount: 34,
+    shadowCenter: [0, 3], shadowDistance: 34,
+    windTime: 0
+  });
+  scatter.group.name = 'LandscapeScatter';
+  g.add(scatter.group);
+
+  Object.assign(LAND, { STREAM_PTS, PATH_PTS, CLEARINGS, heightAt, scatter, waterUniforms, terrain, water, pathMesh });
+}
+
+/* ═══════════ 카메라 · 궤도 컨트롤 ═══════════ */
+const TAB_DEFS = {
+  rocks: {
+    icon: '🪨', name: '바위 풀 20종', tag: '감자·거북이 돌 탈출 — 평면 절단 3~6면 + 파단 노멀 + 삼면체 지층·이끼',
+    cam: { target: [0, 0.68, 0], yaw: -0.10, pitch: 0.48, dist: 14.4, fov: 38 }, fog: 0.0032, sunTarget: [0, 0.4, 0]
+  },
+  trees: {
+    icon: '🌳', name: '수목 5종 비교', tag: '소나무·참나무·자작나무·버드나무·고사목 — 알파 카드 + 구형 노멀 + 바람',
+    cam: { target: [0, 3.65, 0], yaw: 0.0, pitch: 0.17, dist: 22.6, fov: 42 }, fog: 0.0030, sunTarget: [0, 3.0, 0]
+  },
+  landscape: {
+    icon: '🏞️', name: '조경 군락 데모', tag: '시냇가 · 흙길 · S자 유도선 — 군락 42% / 빈 여백 58% · 밑동 3단 식재',
+    cam: { target: [0, 1.8, -1], yaw: 0.03, pitch: 0.42, dist: 74, fov: 42 }, fog: 0.0033, sunTarget: [0, 0, 0]
+  }
+};
+
+const camState = { target: new THREE.Vector3(), yaw: 0, pitch: 0.5, dist: 18, fov: 40 };
+function applyCamPreset(id) {
+  const c = TAB_DEFS[id].cam;
+  camState.target.set(c.target[0], c.target[1], c.target[2]);
+  camState.yaw = c.yaw; camState.pitch = c.pitch; camState.dist = c.dist; camState.fov = c.fov;
+  applyCamera();
+}
+function applyCamera() {
+  camera.fov = camState.fov;
+  camera.updateProjectionMatrix();
+  const cp = Math.cos(camState.pitch), sp = Math.sin(camState.pitch);
+  camera.position.set(
+    camState.target.x + camState.dist * Math.sin(camState.yaw) * cp,
+    camState.target.y + camState.dist * sp,
+    camState.target.z + camState.dist * Math.cos(camState.yaw) * cp
+  );
+  camera.lookAt(camState.target);
+}
+
+let currentTab = null;
+function setTab(id) {
+  if (!TAB_DEFS[id]) return;
+  currentTab = id;
+  probe.tab = id;
+  for (const k of Object.keys(tabGroups)) tabGroups[k].visible = (k === id);
+  const def = TAB_DEFS[id];
+  placeIcon.textContent = def.icon;
+  placeName.textContent = def.name;
+  placeTag.textContent = def.tag;
+  scene.fog.density = def.fog;
+  sun.target.position.set(def.sunTarget[0], def.sunTarget[1], def.sunTarget[2]);
+  sun.target.updateMatrixWorld();
+  for (const b of tabTabs.querySelectorAll('button')) b.classList.toggle('on', b.dataset.tab === id);
+  applyCamPreset(id);
+  infoEl.innerHTML = buildTabInfo(id);
+  updateTreeLabels();
+}
+window.__NATURE_TAB__ = (id) => { setTab(id); stepFrame(0.0001); return probe.tab; };
+
+function buildTabInfo(id) {
+  const S = NATURE_STANDARD;
+  if (id === 'rocks') {
+    const st = rockPool.stats;
+    return '<b>바위 20종</b> · 절단면 ' + Math.min(...st.cuts) + '~' + Math.max(...st.cuts) + '면 · 파단면 비율 평균 ' + (st.facetRatioAvg * 100).toFixed(0) + '% · 날카로운 모서리 ' + (st.sharpEdgeRateMin * 100).toFixed(0) + '%+ · 접지 밑면 ' + (st.baseContactMin * 100).toFixed(0) + '%+ · <b>감자 지수(radialCV)</b> ' + st.radialCVMin.toFixed(2) + '+ · Cavity 0.05~0.98<br>오브젝트 Triplanar 지층·결 · 윗면/비바람 이끼 · cut/weathered roughness 분리';
+  }
+  if (id === 'trees') {
+    return '<b>수목 5종</b> · 카드 ' + SPECIES_IDS.map((s) => SPECIES[s].label + ' ' + library.species[s].meta.cards.total).join(' / ') + '장 · alphaTest ' + S.tree.alphaTest + ' · transparent false · DoubleSide · 구형 노멀 · aSway 바람';
+  }
+  const st = LAND.scatter.stats;
+  return '<b>조경 군락</b> · 교목 ' + st.trees.total + '그루(' + Object.entries(st.trees.bySpecies).filter(([, n]) => n > 0).map(([k, n]) => SPECIES[k].label + ' ' + n).join('·') + ') · 군락 ' + (st.cluster.forestCoverage * 100).toFixed(0) + '% / 빈 여백 ' + (st.cluster.gladeCoverage * 100).toFixed(0) + '%<br>밑동 3단 식재 관목 ' + st.understory.shrubs + '·고사리 ' + st.understory.ferns + '·작은 돌 ' + st.understory.smallRocks + ' · 바위 ' + st.boulders.total + ' · 숲 속 고사목 ' + st.trees.deadInDeep + '/' + st.trees.deep + ' · <b>제외구역 위반 ' + st.exclusionViolations + '</b> · 그림자 근거리 ' + st.shadow.nearTrees + ' / 원거리 ' + st.shadow.farTrees;
+}
+
+/* ═══════════ 라벨 투영 ═══════════ */
+const _v = new THREE.Vector3();
+let labelEls = [];
+function updateTreeLabels() {
+  if (!labelEls.length) labelEls = [...treeLabelsEl.querySelectorAll('.treeLabel')];
+  const on = currentTab === 'trees';
+  for (const el of labelEls) {
+    if (!on) { el.style.display = 'none'; continue; }
+    el.style.display = 'block';
+    const id = el.dataset.species;
+    const spot = treeSpots.find((s) => s.id === id);
+    if (!spot) continue;
+    _v.set(spot.x, 0.12, spot.z + 1.9).project(camera);
+    const sx = (_v.x * 0.5 + 0.5) * window.innerWidth;
+    const sy = (-_v.y * 0.5 + 0.5) * window.innerHeight;
+    el.style.left = sx.toFixed(1) + 'px';
+    el.style.top = sy.toFixed(1) + 'px';
+    el.style.opacity = _v.z < 1 ? '1' : '0';
+  }
+}
+
+/* ═══════════ 포인터 · 키보드 ═══════════ */
+const canvas = renderer.domElement;
+let drag = null;
+canvas.addEventListener('pointerdown', (ev) => {
+  drag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+  try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
+});
+canvas.addEventListener('pointermove', (ev) => {
+  if (!drag || drag.id !== ev.pointerId) return;
+  const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+  drag.x = ev.clientX; drag.y = ev.clientY;
+  camState.yaw -= dx * 0.0045;
+  camState.pitch = Math.max(0.06, Math.min(1.3, camState.pitch + dy * 0.0032));
+  applyCamera();
+});
+const endDrag = (ev) => { if (drag && drag.id === ev.pointerId) drag = null; };
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('wheel', (ev) => {
+  ev.preventDefault();
+  camState.dist = Math.max(4, Math.min(150, camState.dist * (1 + ev.deltaY * 0.0009)));
+  applyCamera();
+}, { passive: false });
+window.addEventListener('keydown', (ev) => {
+  if (ev.key === '1') window.__NATURE_TAB__('rocks');
+  else if (ev.key === '2') window.__NATURE_TAB__('trees');
+  else if (ev.key === '3') window.__NATURE_TAB__('landscape');
+});
+for (const b of tabTabs.querySelectorAll('button')) b.addEventListener('click', () => window.__NATURE_TAB__(b.dataset.tab));
+
+window.addEventListener('resize', () => {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  updateTreeLabels();
+});
+
+/* ═══════════ 프레임 진행 (수동/자동) ═══════════ */
+let simTime = 0;
+function stepFrame(dt) {
+  simTime += dt;
+  library.setWindTime(simTime);
+  LAND.waterUniforms.uTime.value = simTime;
+  // 바위 턴테이블
+  for (const sp of rockSpinners) sp.mesh.rotation.y = sp.baseYaw + simTime * sp.speed;
+  applyCamera();
+  updateTreeLabels();
+  renderer.render(scene, camera);
+}
+window.__NATURE_STEP__ = (n = 1, dt = 0.05) => {
+  const k = Math.max(1, n | 0);
+  for (let i = 0; i < k; i++) { stepFrame(dt); probe.frames += 1; }
+  return { time: simTime, frames: probe.frames, tab: probe.tab };
+};
+window.__NATURE_INFO__ = () => ({
+  tab: probe.tab, frames: probe.frames, errors: probe.errors.slice(0, 8),
+  rocks: rockPool.stats,
+  trees: Object.fromEntries(SPECIES_IDS.map((id) => [id, {
+    cards: library.species[id].meta.cards, innerLimbs: library.species[id].meta.innerLimbs,
+    roots: library.species[id].meta.roots, rootFlareRatio: Number(library.species[id].meta.rootFlareRatio.toFixed(2)),
+    swayMax: Number(library.species[id].meta.swayMax.toFixed(3)), tris: library.species[id].meta.tris,
+    cell0: library.species[id].meta.cellStats[0]
+  }])),
+  landscape: LAND.scatter.stats,
+  camera: { tab: probe.tab, dist: camState.dist, pitch: camState.pitch, yaw: camState.yaw }
+});
+
+/* ═══════════ 부팅 ═══════════ */
+setTab(startTab);
+stepFrame(0.0001);
+probe.stats = {
+  rocks: rockPool.stats,
+  trees: SPECIES_IDS.map((id) => ({ id, cards: library.species[id].meta.cards.total, tris: library.species[id].meta.tris })),
+  landscape: LAND.scatter.stats
+};
+probe.ready = true;
+window.__NATURE_SCENE__ = scene;
+bootEl.classList.add('done');
+setTimeout(() => bootEl.classList.add('hide'), 360);
+
+if (!manual) {
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
+    last = now;
+    stepFrame(dt);
+    probe.frames += 1;
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
