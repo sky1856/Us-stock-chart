@@ -8,6 +8,10 @@
  *  · v1.2.0 보강(IMG_3618·3619): 관자놀이~귀 앞/위 옆머리 스트랜드 레이어 + 정수리 크라운 오버랩 커버,
  *    헤어라인을 관자놀이까지 내림, 속캡을 두상 밀착(fitGrid)·헤어 ON 시 모발 톤 블렌딩,
  *    두피 캡 winding 바깥면 수정 + FrontSide 로 정수리 검은 반원 띠 제거
+ *  · v1.3.0 색 통일(IMG_3620 "머리색을 똑같이"): 두피 캡·속캡·크라운/관자놀이 보강 스트립·메인 가닥이
+ *    모두 같은 재질 파라미터(색·거칠기·자체발광·스페큘러·환경광)와 같은 밝기의 텍스처를 쓰도록 통일.
+ *    (이전엔 캡 텍스처가 가닥보다 27% 어둡고 정수리에서 42% 더 어두워, 캡이 보이는 정수리~옆머리 겹침
+ *     경계가 갈색 V자로 튀었다. 캡 색도 프리셋 cap 색으로 따로 어둡게 칠해졌다.)
  *  · 헤어 스타일: long(긴 웨이브) / half(반묶음) / off(헤어 OFF — 민머리 비교, 속캡만)
  *  · 색상 프리셋: platinum(달빛 백금) / sapphire(흑발 사파이어) / chestnut(밤색)
  *  · 실시간 바람 흔들림(버텍스 sway) + 투구 ON/OFF(투구 ON 시 헤어 자동 숨김)
@@ -22,9 +26,10 @@
   var T = null;
 
   var COLOR_PRESETS = {
-    platinum: { id: 'platinum', label: '달빛 백금', hair: 0xDCD3BF, cap: 0xD2C8B0, strandRough: 0.60, capRough: 0.70 },
-    sapphire: { id: 'sapphire', label: '흑발 사파이어', hair: 0x1E2740, cap: 0x161C2E, strandRough: 0.58, capRough: 0.68 },
-    chestnut: { id: 'chestnut', label: '밤색', hair: 0x6B4127, cap: 0x56321E, strandRough: 0.62, capRough: 0.70 }
+    //  v1.3.0: cap·capRough 는 hair·strandRough 와 같은 값으로 통일(두피 캡·속캡·가닥이 한 색·한 광택)
+    platinum: { id: 'platinum', label: '달빛 백금', hair: 0xDCD3BF, cap: 0xDCD3BF, strandRough: 0.60, capRough: 0.60 },
+    sapphire: { id: 'sapphire', label: '흑발 사파이어', hair: 0x1E2740, cap: 0x1E2740, strandRough: 0.58, capRough: 0.58 },
+    chestnut: { id: 'chestnut', label: '밤색', hair: 0x6B4127, cap: 0x6B4127, strandRough: 0.62, capRough: 0.62 }
   };
   var STYLES = ['long', 'half', 'off'];
   var STYLE_LABELS = { long: '긴 웨이브', half: '반묶음', off: '헤어 OFF' };
@@ -163,7 +168,8 @@
     var g = c.getContext('2d');
     var rnd = mulberry32(seed);
     g.clearRect(0, 0, W, H);
-    g.fillStyle = 'rgba(132,132,132,1)';
+    //  v1.3.0: 바탕 밝기를 스트랜드 텍스처(wash 평균 176)와 같게 — 캡만 어둡게 보이던 원인 제거
+    g.fillStyle = 'rgba(176,176,176,1)';
     g.fillRect(0, 0, W, H);
 
     // 가닥 다발 (정수리 → 헤어라인)
@@ -176,7 +182,7 @@
       for (var si = 0; si < nS; si++) {
         var off = (si / (nS - 1) - 0.5) * cw + (rnd() - 0.5) * 2;
         var alpha = 0.35 + rnd() * 0.50;
-        var lum = 92 + ((rnd() * 112) | 0);
+        var lum = 122 + ((rnd() * 112) | 0);   // 스트랜드 텍스처와 같은 명도 범위(122~233)
         var lw = 0.6 + rnd() * 1.5;
         var amp = cAmp * 0.6 + rnd() * 1.6;
         var ph = cPh + (rnd() - 0.5) * 0.9;
@@ -191,7 +197,7 @@
     // 은은한 윤기 줄기
     for (var j = 0; j < 18; j++) {
       var xb = rnd() * W;
-      g.strokeStyle = 'rgba(240,236,226,' + (0.05 + rnd() * 0.08).toFixed(3) + ')';
+      g.strokeStyle = 'rgba(244,240,232,' + (0.10 + rnd() * 0.14).toFixed(3) + ')';
       g.lineWidth = 1.4 + rnd() * 2.6;
       g.beginPath(); g.moveTo(xb, 0);
       for (var yb = 0; yb <= H; yb += 14) g.lineTo(xb + Math.sin(yb * 0.008 + j) * 4, yb);
@@ -208,8 +214,9 @@
     // 정수리(캔버스 위)는 살짝 어둡게 (가르마 그림자 느낌) — 알파는 그대로 두고 RGB만 어둡게(source-atop)
     //   ※ destination-in 으로 알파를 깎으면 정수리 캡이 반투명해져 속캡(살색)이 비치므로 금지
     g.globalCompositeOperation = 'source-atop';
+    //  v1.3.0: 정수리 어둠(0.42)이 V자 갈색 띠의 주원인이었다 → 아주 약한 음영(0.05)만 남겨 톤 통일
     var topShade = g.createLinearGradient(0, 0, 0, H * 0.18);
-    topShade.addColorStop(0.0, 'rgba(0,0,0,0.42)');
+    topShade.addColorStop(0.0, 'rgba(0,0,0,0.05)');
     topShade.addColorStop(1.0, 'rgba(0,0,0,0.0)');
     g.fillStyle = topShade; g.fillRect(0, 0, W, H);
     g.globalCompositeOperation = 'source-over';
@@ -541,9 +548,9 @@
       var hairOn = state.style !== 'off';
       var skinC = srgbColor(skinBaseHex);
       var preset = COLOR_PRESETS[state.color] || COLOR_PRESETS.sapphire;
-      var hairC = srgbColor(preset.cap);
-      //  캡 재질(스트랜드 맵 회색 × 캡 색)과 비슷한 밝기가 되도록 0.34 배
-      var hr = hairC.r * 0.34, hg = hairC.g * 0.34, hb = hairC.b * 0.34;
+      var hairC = srgbColor(preset.hair);
+      //  v1.3.0: 모발 색 × 캡 텍스처 평균 밝기(176/255 sRGB → 선형 ≈0.44)에 맞춘 속캡 톤 → 가닥·캡과 같은 색
+      var hr = hairC.r * 0.44, hg = hairC.g * 0.44, hb = hairC.b * 0.44;
       var ca = skinGeo.attributes.color, arr = ca.array;
       for (var i = 0; i < skinHairMask.length; i++) {
         var m = hairOn ? skinHairMask[i] : 0;
@@ -566,10 +573,12 @@
     //   · depthWrite 는 false 유지: true 면 캡에 물린 스트랜드 가장자리가 잘려 톱니 모양으로 보임.
     // ============================================================================
     var capTex = makeCapTexture(4242, maxAniso);
+    //  v1.3.0: 두피 캡 재질을 가닥(strandMats)과 완전히 같은 파라미터로 통일(색·거칠기·발광·스페큘러·환경광)
     var capMat = new T.MeshPhysicalMaterial({
-      map: capTex, color: srgbColor(COLOR_PRESETS.sapphire.cap),
-      roughness: 0.74, metalness: 0.0, specularIntensity: 0.30, transparent: true, depthWrite: false,
-      side: T.FrontSide, envMapIntensity: 0.06
+      map: capTex, color: srgbColor(COLOR_PRESETS.sapphire.hair),
+      roughness: 0.66, metalness: 0.0, specularIntensity: 0.34, transparent: true, depthWrite: false,
+      side: T.FrontSide, envMapIntensity: 0.06,
+      emissive: srgbColor(COLOR_PRESETS.sapphire.hair).multiplyScalar(0.16)
     });
     var hairCap = new T.Mesh(
       patchGeo(function (a, th) { return ell(a, th, 0); }, -180, 180, 0,
@@ -589,7 +598,7 @@
     var strandMats = strandTex.map(function (t) {
       return new T.MeshPhysicalMaterial({
         map: t, color: srgbColor(COLOR_PRESETS.sapphire.hair), roughness: 0.66, metalness: 0.0,
-        specularIntensity: 0.34, transparent: true, depthWrite: false, side: T.DoubleSide, envMapIntensity: 0.06
+        specularIntensity: 0.34, transparent: true, depthWrite: false, side: T.FrontSide, envMapIntensity: 0.06
       });
     });
     var mats = strandMats;
@@ -644,7 +653,9 @@
       }
       for (i = 0; i < segs; i++) {
         var a = i * 2, b = i * 2 + 1, c2 = (i + 1) * 2, d = (i + 1) * 2 + 1;
-        idx.push(a, b, c2, b, d, c2);
+        //  v1.3.0: winding 을 바깥면(+n)으로 뒤집고 FrontSide 컬링 → 반대편(뒤통수 너머) 스트립의 안쪽 면이
+        //  반투명 캡·근접 스트립 위로 비쳐 어두운 V자 패치를 만들던 문제(IMG_3620) 제거.
+        idx.push(a, c2, b, b, c2, d);
       }
       var geo = new T.BufferGeometry();
       geo.setAttribute('position', new T.BufferAttribute(pos, 3));
@@ -971,8 +982,10 @@
 
     function applyColor() {
       var c = COLOR_PRESETS[state.color] || COLOR_PRESETS.sapphire;
-      capMat.color.copy(srgbColor(c.cap));
-      capMat.roughness = c.capRough;
+      capMat.color.copy(srgbColor(c.hair));
+      capMat.roughness = c.strandRough;
+      capMat.emissive.copy(srgbColor(c.hair)).multiplyScalar(0.16);
+      capMat.needsUpdate = true;
       strandMats.forEach(function (m) { m.color.copy(srgbColor(c.hair)); m.roughness = c.strandRough; });
       //  역광·그늘진 리본이 새까맑게 떨어지지 않도록 약한 자체발광(모발 색의 16%) — 특히 달빛 백금 정수리 그림자 완화
       strandMats.forEach(function (m) { m.emissive.copy(srgbColor(c.hair)).multiplyScalar(0.16); });
@@ -1028,7 +1041,7 @@
   }
 
   global.HairDarkEngine = {
-    version: '1.2.0',
+    version: '1.3.0',
     create: create,
     STYLES: STYLES,
     STYLE_LABELS: STYLE_LABELS,
