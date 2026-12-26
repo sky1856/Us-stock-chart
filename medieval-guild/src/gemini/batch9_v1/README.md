@@ -109,3 +109,16 @@ node --test medieval-guild/src/gemini/batch9_v1/qa/test_batch9_v1.mjs
 - 본편 미배선이므로 브라우저·실기기 동작과 본편 배선 후 계약은 해당 없음/미검증.
 - 본편 `act2` 씬·용병·제작 시스템이 아직 없어 실제 런타임 대조는 불가(자산명·기존 계약 기준 대조만 수행).
 - 독립 프로브 `work/batch9_verify/probe.mjs`는 검증용으로 이 PR에 커밋하지 않았습니다.
+
+## v1.1.0 보완 (MUSE, DOT 8090861929 HOLD 대응)
+
+5종 전부 v1.1.0, `verified/applied=false` (host 미연결·본편 미배선·실기기 미검증, Draft 유지·머지 금지).
+
+- 무기: 동일 id/UID 중복 점유·이동 거부, 교체/자동 정리 반환 receipt, 빈 main spellbook 거부·wand 해제 시 정리, `e_grimoire` 주무기 정본 어댑터, 위조 state 정본 재도출 거부, 직업 warrior/mage/rogue/ranger(assassin 거부), 단독 단검 `single_dagger`(wpn-dagger), 12+2 슬롯 매핑.
+- 용병: 고용 자체 최대 3명, faceCovered 전원 true 강제(거부), upkeep 상한 사전 검증·cycleId/time/owner/CAS 결속 후보, 빈 분대 무소비 거부, consumedTxIds 중복 거부, 자산 슬러그 정렬(merc-flame-mage/merc-healer-priest 등).
+- GLB 페어: left=+X/right=-X 정본, DEF-hand.R/DEF-forearm.L/DEF-foot.L·R 뼈대명, mirrorRightToLeft 출력, 장갑 3D 미구현·미배선 명시, split 검증은 host/툴킷 몫.
+- 제작 원장: 상한 사전 검증(성공 후보는 항상 serialize 가능), 후보(candidate) 경계+hostContext CAS 결속, 입고 무단 신뢰 금지, 재료 id 매핑 경계(겹침 0, 추정 표기), LC-01/LC-03 오류 순서·코드 정정.
+- LOD: 추정≠실측(실측 없으면 withinBudget=null), 실측 index/instance/메모리·로드 상태 분리, LOD1/2 자산 없으면 HOLD, 12m/30m·0-tris 장신구 유지, LD-02 검증 후 단락.
+- 공통: 배열 own data descriptor snapshot(getter 0회·holes/iterator/Proxy fail-closed), Proxy 예외 전파 없이 {ok:false}, create options silent default 제거.
+
+QA: 원본 9/9(정본 변경 2단언 갱신) + 모듈별 회귀 qa/test_batch9_*_fix.mjs.

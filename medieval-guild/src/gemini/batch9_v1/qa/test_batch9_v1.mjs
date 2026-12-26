@@ -150,12 +150,13 @@ test('mercenary squad: hire, max 3 deploy, synergy, faceCovered default, upkeep 
 
   s = hireMercenary(s, { id: 'm2', typeId: 'healing_priest', txId: 'tx_h2' }).state;
   s = hireMercenary(s, { id: 'm3', typeId: 'longbow_archer', txId: 'tx_h3' }).state;
-  s = hireMercenary(s, { id: 'm4', typeId: 'fire_mage', txId: 'tx_h4' }).state;
+  // v1.1.0 (DOT 8090861929): 고용 자체도 최대 3명 — 4번째 고용 거부, tx 미소비.
+  assert.equal(hireMercenary(s, { id: 'm4', typeId: 'fire_mage', txId: 'tx_h4' }).reason, 'HIRED_CAPACITY_FULL');
 
   s = deployMercenary(s, 'm1').state;
   s = deployMercenary(s, 'm2').state;
   s = deployMercenary(s, 'm3').state;
-  assert.equal(deployMercenary(s, 'm4').reason, 'SQUAD_CAPACITY_FULL');
+  assert.equal(deployMercenary(s, 'm4').reason, 'MERCENARY_NOT_HIRED');
 
   const syn = evaluatePartySynergies(s);
   assert.equal(syn.ok, true);
@@ -244,6 +245,8 @@ test('glb lod policy: act1 2k original, act2 armor lightweight, accessories 0 tr
     { slotId: 'amulet' },
   ]);
   assert.equal(budget.ok, true);
-  assert.equal(budget.withinBudget, true);
+  // v1.1.0 (DOT 8090861929): 추정 tris만으로 예산 확정 금지 — 실측 없으면 null.
+  assert.equal(budget.withinBudget, null);
+  assert.equal(budget.estimatedWithinBudget, true);
   assert.equal(budget.totalTris, 4200 + 3200);
 });
