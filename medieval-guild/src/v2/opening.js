@@ -5,7 +5,8 @@
 //                        종료/Skip → 페이드로 노을 절벽 1단계(charselect group) 전환.
 // · 1단계 우상단       : [🎬 오프닝 다시 보기] → 트레일러 재생 후 1단계 복귀 · [📢 공지] → 공지사항 모달.
 // · 3단계 #ov-cabin   : 오두막 영화 프롤로그 씬 — "아버지는 옛날 전설의 기사였다." 서사만 보여주고
-//                        [모험 시작]/Skip → game_shell 이 ./act1.html?class&gender&name 으로 이동한다.
+//                        [모험 시작] 버튼 없이 그대로 재생되면(7초) 자동 페이드아웃으로 ./act1.html?class&gender&name 으로 넘어간다.
+//                        우상단 [건너뛰기 ›]를 누르면 즉시 페이드아웃 후 이동(100% 한글).
 //                        (유품 수령 카드는 여기서 그리지 않는다 — act1.html 오두막 실내에서 상자를 직접 열어 받는다.)
 // · #rotate-gate      : 모바일 세로((orientation: portrait) and (max-width: 760px))에서만 최상단 「가로로 돌려 주세요」 게이트.
 //                        #app inert + 재생 중 트레일러 일시정지(소리 없는 차단). 가로·데스크톱에서는 표시 0.
@@ -15,7 +16,8 @@
 const LS_TRAILER = 'darksalt.v2.openingTrailerSeen';
 const LS_NOTICE = 'darksalt.v2.noticeDismissed';
 const FADE_MS = 620;          // 트레일러 페이드 아웃(css .trailer.is-leaving .62s)
-const CABIN_FADE_MS = 480;
+const CABIN_FADE_MS = 520;    // 프롤로그 자동 페이드아웃 후 이동
+const CABIN_DURATION_MS = 7000; // 프롤로그 재생 시간 — 버튼 없이 스스로 차오른 뒤 자동으로 오두막으로 넘어간다
 const AUTOPLAY_GRACE_MS = 2600; // 자동재생이 시작되지 않으면 재생 버튼 폴백 표시
 
 const $ = (id) => document.getElementById(id);
@@ -56,8 +58,8 @@ export function initOpening(hooks = {}) {
     // 트레일러
     trailer: $('trailer'), video: $('trailerVideo'), skip: $('trailerSkip'), sound: $('trailerSound'),
     play: $('trailerPlay'), hint: $('trailerHint'), bar: $('trailerBar'),
-    // 오두막 프롤로그 (영화 씬 — 카드 없음)
-    cabin: $('ov-cabin'), cabinSkip: $('cabinSkip'), cabinGo: $('cabinGo'), cabinGoIco: $('cabinGoIco'),
+    // 오두막 프롤로그 (영화 씬 — 카드·버튼 없음 · 자동 재생 후 페이드아웃)
+    cabin: $('ov-cabin'), cabinSkip: $('cabinSkip'), cabinBar: $('cabinBar'),
     // 1단계 우상단
     replay: $('csReplay'), noticeBtn: $('csNoticeBtn'),
     // 공지 모달
@@ -68,8 +70,8 @@ export function initOpening(hooks = {}) {
 
   /* ── 상태 ── */
   let trailerOpen = false, trailerMode = null, finishing = false, trailerErrored = false, autoplayBlocked = false;
-  let graceTimer = 0, fadeTimer = 0, cabinTimer = 0, noticeTimer = 0;
-  let cabinOpen = false, noticeOpen = false, gateOn = false, wasPlayingBeforeGate = false;
+  let graceTimer = 0, fadeTimer = 0, cabinTimer = 0, cabinBarTimer = 0, noticeTimer = 0;
+  let cabinOpen = false, cabinFinishing = false, cabinStart = 0, cabinReason = null, noticeOpen = false, gateOn = false, wasPlayingBeforeGate = false;
 
   /* ════════════════════════ 0) 가로 전용 게이트 ════════════════════════ */
   const mqPortrait = (typeof matchMedia === 'function') ? matchMedia('(orientation: portrait) and (max-width: 760px)') : null;
@@ -276,33 +278,66 @@ export function initOpening(hooks = {}) {
   els.replay?.addEventListener('click', () => { if (!trailerOpen) showTrailer('replay'); });
 
   /* ════════════════════════ 3) 오두막 영화 프롤로그 씬 ════════════════════════
-   * 서사 2줄("아버지는 옛날 전설의 기사였다.") + [모험 시작]/Skip 만 보여준다.
-   * Lv 1 유품 수령 카드는 act1.html 오두막 실내(참나무 상자 상호작용)로 옮겼다. */
-  const CABIN_ICONS = { warrior: '⚔️', mage: '🔮', rogue: '🗡️', ranger: '🏹' };
+   * 서사 2줄("아버지는 옛날 전설의 기사였다.")만 보여준다 — 가운데 [모험 시작] 버튼은 없다(박지훈 님 "모험시작이 필요하나").
+   *  · 그대로 두면 CABIN_DURATION_MS(7초) 동안 하단 막대가 차오르고 자동 페이드아웃 → 오두막(act1.html).
+   *  · 우상단 [건너뛰기 ›](또는 Esc) → 즉시 페이드아웃 → 오두막(act1.html).
+   * Lv 1 유품 수령 카드·유품 설명창은 act1.html 오두막 실내(참나무 상자)에서 직접 받는다. */
   function openCabin({ classId = 'warrior', heroName = '' } = {}) {
     if (!els.cabin) return false;
-    const id = CABIN_ICONS[classId] ? classId : 'warrior';
-    clearTimeout(cabinTimer);
-    if (els.cabinGoIco) els.cabinGoIco.textContent = CABIN_ICONS[id];
+    const id = ['warrior', 'mage', 'rogue', 'ranger'].includes(classId) ? classId : 'warrior';
+    clearTimeout(cabinTimer); clearInterval(cabinBarTimer);
     els.cabin.dataset.class = id;
     els.cabin.dataset.heroName = String(heroName || '');
-    cabinOpen = true;
+    cabinOpen = true; cabinFinishing = false; cabinReason = null; cabinStart = Date.now();
     els.cabin.hidden = false;
-    // 숨김 → 표시 시 CSS 등장 애니메이션(서사 2줄 → 버튼)이 처음부터 다시 흐른다.
+    els.cabin.classList.remove('is-leaving');
+    els.cabin.style.pointerEvents = '';
+    if (els.cabinBar) els.cabinBar.style.width = '0%';
+    // 숨김 → 표시 시 CSS 등장 애니메이션(서사 2줄)이 처음부터 다시 흐른다.
     nextFrame(() => { if (cabinOpen) els.cabin.classList.add('is-on'); });
-    try { els.cabinGo?.focus({ preventScroll: true }); } catch (e) { /* noop */ }
+    const dur = prefersReducedMotion() ? 1400 : CABIN_DURATION_MS;
+    clearInterval(cabinBarTimer);
+    cabinBarTimer = setInterval(() => {
+      if (!cabinOpen || !els.cabinBar) return;
+      const k = Math.max(0, Math.min(1, (Date.now() - cabinStart) / dur));
+      els.cabinBar.style.width = (k * 100).toFixed(1) + '%';
+    }, 80);
+    clearTimeout(cabinTimer);
+    cabinTimer = setTimeout(() => { finishCabin('auto'); }, dur);
+    return true;
+  }
+  /** 프롤로그 종료 — 자동 타이머 만료 · [건너뛰기 ›] · Esc · QA 훅. 페이드아웃 뒤 hooks.onCabinSkip({reason}) 로 오두막(act1.html) 이동 */
+  function finishCabin(reason = 'skip') {
+    if (!cabinOpen || cabinFinishing) return false;
+    cabinFinishing = true; cabinReason = reason; cabinOpen = false;
+    clearTimeout(cabinTimer); clearInterval(cabinBarTimer);
+    if (els.cabinBar) els.cabinBar.style.width = '100%';
+    if (els.cabin) {
+      els.cabin.classList.remove('is-on');
+      els.cabin.classList.add('is-leaving');
+      els.cabin.style.pointerEvents = 'none';
+    }
+    const leave = () => {
+      if (!els.cabin) return;
+      els.cabin.hidden = true;
+      els.cabin.classList.remove('is-leaving');
+      cabinFinishing = false;
+      try { hooks.onCabinSkip?.({ reason: cabinReason }); } catch (e) { console.error('[v2] onCabinSkip', e); }
+    };
+    if (prefersReducedMotion()) { leave(); return true; }
+    clearTimeout(cabinTimer);
+    cabinTimer = setTimeout(leave, CABIN_FADE_MS);
     return true;
   }
   function closeCabin(instant = false) {
     if (!els.cabin || !cabinOpen) return;
-    cabinOpen = false;
-    clearTimeout(cabinTimer);
-    els.cabin.classList.remove('is-on');
+    cabinOpen = false; cabinFinishing = false;
+    clearTimeout(cabinTimer); clearInterval(cabinBarTimer);
+    els.cabin.classList.remove('is-on', 'is-leaving');
     if (instant || prefersReducedMotion()) { els.cabin.hidden = true; return; }
     cabinTimer = setTimeout(() => { if (!cabinOpen) els.cabin.hidden = true; }, CABIN_FADE_MS);
   }
-  els.cabinGo?.addEventListener('click', () => { if (cabinOpen) hooks.onCabinGo?.(); });
-  els.cabinSkip?.addEventListener('click', () => { if (cabinOpen) hooks.onCabinSkip?.(); });
+  els.cabinSkip?.addEventListener('click', () => { if (cabinOpen) finishCabin('skip'); });
 
   /* ════════════════════════ 4) Esc — 트레일러/오두막/공지 닫기 ════════════════════════ */
   if (typeof document !== 'undefined') {
@@ -310,7 +345,7 @@ export function initOpening(hooks = {}) {
       if (e.key !== 'Escape') return;
       if (noticeOpen) { hideNotice(); e.stopPropagation(); return; }
       if (trailerOpen) { finishTrailer(true); e.stopPropagation(); return; }
-      if (cabinOpen) { hooks.onCabinSkip?.(); e.stopPropagation(); }
+      if (cabinOpen) { finishCabin('escape'); e.stopPropagation(); }
     }, true);
   }
 
@@ -321,17 +356,19 @@ export function initOpening(hooks = {}) {
     get trailerOpen() { return trailerOpen; },
     get trailerMode() { return trailerMode; },
     get cabinOpen() { return cabinOpen; },
+    get cabinFinishing() { return cabinFinishing; },
+    get cabinAutoMs() { return CABIN_DURATION_MS; },
     get noticeOpen() { return noticeOpen; },
     get gateOn() { return gateOn; },
     isStandalone: isStandaloneMode,
     // 액션
     showTrailer, finishTrailer, markTrailerSeen,
-    openCabin, closeCabin,
+    openCabin, finishCabin, closeCabin,
     showNotice, hideNotice, dismissNotice, applyNoticeVisibility,
     syncGate,
     clearFlags() { lsDel(LS_TRAILER); lsDel(LS_NOTICE); applyNoticeVisibility(); },
     destroy() {
-      clearTimeout(graceTimer); clearTimeout(fadeTimer); clearTimeout(cabinTimer); clearTimeout(noticeTimer);
+      clearTimeout(graceTimer); clearTimeout(fadeTimer); clearTimeout(cabinTimer); clearInterval(cabinBarTimer); clearTimeout(noticeTimer);
       try { els.video?.pause(); } catch (e) { /* noop */ }
       if (els.app) { els.app.removeAttribute('inert'); els.app.removeAttribute('aria-hidden'); }
     },

@@ -31,17 +31,29 @@
     return (g === 'f' || g === 'female' || g === 'woman' || g === 'w') ? 'f' : 'm';
   }
 
-  /* ------------------------------------------------------------ 장비(장착 슬롯) 데이터 — 2026-12-26 박지훈 님 확정
-   *  · 시작: 갑옷/의상 슬롯에 '천옷' 1벌만 제공·장착. 나머지 10슬롯(투구·망토·장갑·신발·무기·보조/방패·허리띠·목걸이·반지1·반지2)은 모두 빈 슬롯(null).
+  /* ------------------------------------------------------------ 장비(장착 슬롯) 데이터 — 2026-12-26 1탄 박지훈 님 확정
+   *  · 시작: '천 상의' · '천 바지' · '천 신발' 3종을 실제 장비 아이템으로 제공·장착.
+   *    (박지훈 님: "천 상의 바지 신발 제공" · "천신발도 제공하자" · "맨발이더라" · "천옷도 장비로")
+   *  · 나머지 9슬롯(투구·망토·장갑·무기·보조/방패·허리띠·목걸이·반지1·반지2)은 모두 빈 슬롯(null).
    *  · 획득 규칙: 같은 슬롯이 비어 있으면 자동 장착, 이미 다른 장비가 있으면 가방에만 보관.
    *  · 가방 UI · 스탯(recalcStats) · 3D 외형(syncHeroEquipment)은 전부 S.equipped 슬롯 데이터 하나만 보고 갱신한다. */
-  var EQUIP_SLOT_IDS = ['helm', 'cape', 'armor', 'gloves', 'boots', 'weapon', 'offhand', 'belt', 'amulet', 'ring1', 'ring2'];
+  var EQUIP_SLOT_IDS = ['helm', 'cape', 'armor', 'pants', 'gloves', 'boots', 'weapon', 'offhand', 'belt', 'amulet', 'ring1', 'ring2'];
   function makeEmptyEquipped() { var e = {}; for (var ei = 0; ei < EQUIP_SLOT_IDS.length; ei++) e[EQUIP_SLOT_IDS[ei]] = null; return e; }
   var GEAR_ITEMS = {
-    cloth_tunic: {
-      id: 'cloth_tunic', kind: 'gear', slot: 'armor', armorMode: 'cloth', name: '천옷', ico: 'armor', rarity: 'common',
-      desc: '오두막에 남아 있던 무명 천으로 지은 튜닉. 장식 하나 없지만 몸을 감싸 주는 기본 옷 한 벌.',
+    cloth_top: {
+      id: 'cloth_top', kind: 'gear', slot: 'armor', armorMode: 'cloth', name: '천 상의', ico: 'armor', rarity: 'common', color: '#cdc1a6',
+      desc: '오두막에 남아 있던 무명 천으로 지은 튜닉. 장식 하나 없지만 몸을 감싸 주는 기본 상의.',
       stats: { def: 2 }
+    },
+    cloth_pants: {
+      id: 'cloth_pants', kind: 'gear', slot: 'pants', armorMode: null, name: '천 바지', ico: 'pants', rarity: 'common', color: '#3c3a37',
+      desc: '숯색 울 천으로 지은 기본 바지. 거친 길을 걸어도 무릎을 지켜 준다.',
+      stats: { def: 1 }
+    },
+    cloth_boots: {
+      id: 'cloth_boots', kind: 'gear', slot: 'boots', armorMode: null, name: '천 신발', ico: 'boots', rarity: 'common', color: '#5b3b25',
+      desc: '가죽과 굵은 천을 겹쳐 감은 발목 높이의 기본 신발. 맨발을 지켜 준다.',
+      stats: { def: 1 }
     }
   };
   function itemStatText(it) {
@@ -61,7 +73,7 @@
     mats: { rustIron: 0, roughLeather: 0 },
     potions: { hp: 2, mp: 1 },
     heirloom: null,           // null | { stage: 1..5 }
-    equipped: makeEmptyEquipped(),   // 슬롯 11종 → 장착 아이템 또는 null (빈 슬롯)
+    equipped: makeEmptyEquipped(),   // 슬롯 12종 → 장착 아이템 또는 null (빈 슬롯)
     backpack: [],                    // 슬롯이 이미 차서 가방에만 보관 중인 장비
     quest: CFG.QUESTS.map(function () { return { count: 0, done: false }; }),
     subQuest: CFG.SUB_QUESTS.map(function (q) { return { id: q.id, count: 0, done: false }; }),
@@ -72,7 +84,9 @@
     frames: 0, fps: 60
   };
   A1.S = S;
-  S.equipped.armor = GEAR_ITEMS.cloth_tunic;   // 초기 지급: 천옷 1벌만 갑옷/의상 슬롯에 장착 (나머지 10슬롯 전부 빈 슬롯)
+  S.equipped.armor = GEAR_ITEMS.cloth_top;       // 초기 지급: 천 상의 · 천 바지 · 천 신발 3종만 장착 (나머지 9슬롯 빈 슬롯)
+  S.equipped.pants = GEAR_ITEMS.cloth_pants;
+  S.equipped.boots = GEAR_ITEMS.cloth_boots;
   A1.questTab = 'main';
 
   var player = {
@@ -531,13 +545,188 @@
     if (WORLD.INDOOR.chestLight) WORLD.INDOOR.chestLight.intensity = 0.25;
     if (WORLD.INDOOR.chestLock) WORLD.INDOOR.chestLock.material = new T.MeshBasicMaterial({ color: '#5a4326' });
   }
+  /* ══════════════════════════════════════════════════════════════════════════
+   * 2026-12-26 1탄 — 오두막 오프닝 시퀀스 (박지훈 님 확정)
+   *  ① 침대 기상 클로즈업(~2.3초 · 탭/이동으로 즉시 스킵) → ② 상자 쪽으로 가까이 가며 바라보거나 상호작용하면
+   *  상자 클로즈업 → ③ 20초 아버지 회상 시네마(father-flashback.mp4 · 건너뛰기 ›) → ④ 상자 앞으로 복귀 →
+   *  상자를 열면 유품 설명창 → 확인 시 weapon 슬롯에 자동 장착.
+   * ══════════════════════════════════════════════════════════════════════════ */
+  var WAKE = { active: false, t: 0, dur: 2.3, skipped: false, done: false, startedAt: 0, finishedAt: 0, skipSource: null };
+  var CHEST_CINE = {
+    active: false, phase: 'idle', t: 0, camDur: 0.95, auto: false, skipped: false,
+    startedAt: 0, endedAt: 0, from: { pos: [0, 0, 0], aim: [0, 0, 0] }, triggeredBy: null
+  };
+  function _smooth(u) { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); }
+  function _lerp3(a, b, u) { return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u]; }
+
+  function startWakeOpening() {
+    var wk = W.cabin.wake, lie = W.cabin.bedLie;
+    WAKE.active = true; WAKE.t = 0; WAKE.skipped = false; WAKE.done = false;
+    WAKE.startedAt = nowMs(); WAKE.finishedAt = 0; WAKE.skipSource = null;
+    player.x = lie.x; player.z = lie.z; player.yaw = wk.yaw;
+    player.group.rotation.order = 'YXZ';
+    player.group.position.set(lie.x, lie.y, lie.z);
+    /* 누운 자세는 yaw 0(남쪽을 보고 눕는다) → pitch 가 월드 X 축이라 머리가 베개(-z) 쪽으로 눕는다 */
+    player.group.rotation.set(lie.rotX, 0, 0);
+    if (WORLD.INDOOR.cam && W.cabin.wakeCam) {
+      WORLD.INDOOR.cam.position.set(W.cabin.wakeCam.pos[0], W.cabin.wakeCam.pos[1], W.cabin.wakeCam.pos[2]);
+      WORLD.INDOOR.cam.lookAt(W.cabin.wakeCam.aim[0], W.cabin.wakeCam.aim[1], W.cabin.wakeCam.aim[2]);
+    }
+    A1.openingState = 'wake';
+  }
+  function _wakePose(t) {
+    var wk = W.cabin.wake, lie = W.cabin.bedLie;
+    /* 0.25s 까지 누운 자세 → 1.35s 까지 상체를 일으켜 침대에서 내려서 → 2.3s 까지 침대 옆에 선다 */
+    var up = _smooth((t - 0.25) / 1.05);
+    var step = _smooth((t - 0.62) / 0.95);
+    var rotX = lie.rotX * (1 - up);
+    var y = lie.y * (1 - up);
+    /* 일어나면서 몸을 상자 쪽(wk.yaw)으로 돌린다 */
+    return { x: lie.x + (wk.x - lie.x) * step, y: y, z: lie.z + (wk.z - lie.z) * step, rotX: rotX, yaw: wk.yaw * up };
+  }
+  function advanceWake(dt) {
+    if (!WAKE.active) return;
+    WAKE.t += dt;
+    if (WAKE.t >= WAKE.dur) { finishWake('auto'); return; }
+    var p = _wakePose(WAKE.t);
+    player.x = p.x; player.z = p.z; player.yaw = p.yaw;
+    player.group.position.set(p.x, p.y, p.z);
+    player.group.rotation.set(p.rotX, p.yaw, 0);
+  }
+  function finishWake(source) {
+    if (!WAKE.active) return false;
+    var wk = W.cabin.wake;
+    WAKE.active = false; WAKE.done = true; WAKE.skipped = source !== 'auto'; WAKE.skipSource = source || 'auto';
+    WAKE.finishedAt = nowMs();
+    player.x = wk.x; player.z = wk.z; player.yaw = wk.yaw;
+    player.group.rotation.order = 'YXZ';
+    player.group.rotation.set(0, wk.yaw, 0);
+    player.group.position.set(wk.x, 0, wk.z);
+    player.group.rotation.order = 'XYZ';
+    A1.openingState = 'free';
+    if (player.heroRig && player.heroRig.update) { try { player.heroRig.update(0.016); } catch (e) {} }
+    return true;
+  }
+  function skipWake(source) { return finishWake(source || 'input'); }
+  A1.skipWake = skipWake;
+
+  /* ② 상자 클로즈업 → ③ 20초 회상 시네마 → ④ 상자 앞 복귀 */
+  function faceToChest(dt) {
+    var cx = W.cabin.chest.x, cz = W.cabin.chest.z;
+    var ty = Math.atan2(cx - player.x, cz - player.z);
+    var d = normAngle(ty - player.yaw);
+    player.yaw = player.yaw + d * Math.min(1, dt * 9);
+  }
+  function startChestCinema(auto, source) {
+    if (INDOOR_STATE.cinemaDone || CHEST_CINE.active || FLASH.active || S.quest[0].done) return false;
+    if (WAKE.active) finishWake('auto');
+    if (A1.mode !== 'indoor') return false;
+    CHEST_CINE.active = true; CHEST_CINE.phase = 'closeup'; CHEST_CINE.t = 0; CHEST_CINE.camDur = 0.95;
+    CHEST_CINE.auto = !!auto; CHEST_CINE.skipped = false; CHEST_CINE.triggeredBy = source || (auto ? 'auto' : 'interact');
+    CHEST_CINE.startedAt = nowMs(); CHEST_CINE.endedAt = 0;
+    var cam = WORLD.INDOOR.cam, fp = WORLD.indoorFollowPose ? WORLD.indoorFollowPose(player.x, player.z) : null;
+    CHEST_CINE.from = {
+      pos: cam ? [cam.position.x, cam.position.y, cam.position.z] : (fp ? fp.pos : [0, 2.85, 4.4]),
+      aim: fp ? fp.aim : [0, 0.9, 0]
+    };
+    player.combatT = 0;
+    A1.openingState = 'chest-closeup';
+    return true;
+  }
+  function maybeAutoChestCinema() {
+    if (A1.mode !== 'indoor' || INDOOR_STATE.cinemaDone || CHEST_CINE.active || FLASH.active || WAKE.active || S.quest[0].done) return false;
+    var trig = W.cabin.chestTrig, cx = W.cabin.chest.x, cz = W.cabin.chest.z;
+    var dx = cx - player.x, dz = cz - player.z, d = Math.sqrt(dx * dx + dz * dz) || 0.001;
+    var facing = (Math.sin(player.yaw) * dx + Math.cos(player.yaw) * dz) / d;
+    if (d < trig.close || (d < trig.near && facing > trig.facing)) return startChestCinema(true, 'approach');
+    return false;
+  }
+  function advanceChestCinema(dt) {
+    if (!CHEST_CINE.active) return;
+    CHEST_CINE.t += dt;
+    if (CHEST_CINE.phase === 'closeup') {
+      /* 주인공이 상자 쪽으로 고개를 돌린다 */
+      faceToChest(dt);
+      player.group.position.set(player.x, 0, player.z);
+      player.group.rotation.set(0, player.yaw, 0);
+      if (CHEST_CINE.t >= CHEST_CINE.camDur) {
+        CHEST_CINE.phase = 'cinema'; CHEST_CINE.t = 0;
+        A1.openingState = 'chest-cinema';
+        /* 20초 아버지 회상 시네마 — 끝(ended) 또는 건너뛰기 › → finishFlashback → afterChestCinema */
+        playFlashback(function () { afterChestCinema(); });
+      }
+      return;
+    }
+    if (CHEST_CINE.phase === 'return') {
+      /* 상자 앞 자리로 돌아와 — 카메라는 상자 클로즈업 → 기본 팔로우로 부드럽게 */
+      var ret = W.cabin.chestReturn;
+      player.x = ret.x; player.z = ret.z; player.yaw = ret.yaw;
+      player.group.position.set(ret.x, 0, ret.z);
+      player.group.rotation.set(0, ret.yaw, 0);
+      if (CHEST_CINE.t >= 0.75) {
+        CHEST_CINE.active = false; CHEST_CINE.phase = 'idle'; CHEST_CINE.endedAt = nowMs();
+        A1.openingState = 'free';
+        A1.updateHud();
+      }
+      return;
+    }
+  }
+  function afterChestCinema() {
+    var ret = W.cabin.chestReturn;
+    INDOOR_STATE.cinemaDone = true;
+    CHEST_CINE.phase = 'return'; CHEST_CINE.t = 0; CHEST_CINE.camDur = 0.75;
+    CHEST_CINE.skipped = !!FLASH.skipped;
+    A1.openingState = 'chest-return';
+    player.x = ret.x; player.z = ret.z; player.yaw = ret.yaw;
+    player.group.position.set(ret.x, 0, ret.z);
+    player.group.rotation.set(0, ret.yaw, 0);
+    /* 회상이 끝나면 상자 앞에 선다 — 뚜껑은 닫힌 채, 이제 직접 열면 유품 수령(설명창 → 확인 시 무기 자동 장착) */
+    if (WORLD.setCabinChestOpen) WORLD.setCabinChestOpen(0);
+    A1.updateHud();
+    toast(icoSvg('lantern') + ' 아버지의 회상이 끝났다 — 참나무 상자를 열어 보자');
+  }
+  A1.startChestCinema = function (auto) { return startChestCinema(!!auto, 'api'); };
+  A1.opening = function () {
+    return {
+      wake: { active: WAKE.active, t: Math.round(WAKE.t * 1000) / 1000, dur: WAKE.dur, skipped: WAKE.skipped, done: WAKE.done, skipSource: WAKE.skipSource, startedAt: WAKE.startedAt, finishedAt: WAKE.finishedAt },
+      chestCinema: { active: CHEST_CINE.active, phase: CHEST_CINE.phase, auto: CHEST_CINE.auto, triggeredBy: CHEST_CINE.triggeredBy, skipped: CHEST_CINE.skipped, t: Math.round(CHEST_CINE.t * 1000) / 1000, startedAt: CHEST_CINE.startedAt, endedAt: CHEST_CINE.endedAt },
+      cinemaDone: INDOOR_STATE.cinemaDone, phase: A1.openingState || 'free', state: A1.openingState || 'free'
+    };
+  };
+
+  /* ①·② 오프닝 카메라 오버라이드 — act1_world.updateIndoorCamera 가 매 프레임 호출 */
+  function indoorCameraOverride(dt, px, pz, t) {
+    if (WAKE.active) {
+      var wk = W.cabin.wake, camCfg = W.cabin.wakeCam;
+      var follow = WORLD.indoorFollowPose(wk.x, wk.z);
+      var u = _smooth((WAKE.t - 0.8) / (WAKE.dur - 0.8));
+      return { pos: _lerp3(camCfg.pos, follow.pos, u), aim: _lerp3(camCfg.aim, follow.aim, u), snap: true };
+    }
+    if (CHEST_CINE.active && W.cabin.chestCam) {
+      var cc = W.cabin.chestCam;
+      var fp = WORLD.indoorFollowPose(W.cabin.chestReturn.x, W.cabin.chestReturn.z);
+      if (CHEST_CINE.phase === 'closeup') {
+        var u2 = _smooth(CHEST_CINE.t / CHEST_CINE.camDur);
+        return { pos: _lerp3(CHEST_CINE.from.pos, cc.pos, u2), aim: _lerp3(CHEST_CINE.from.aim, cc.aim, u2), snap: true };
+      }
+      if (CHEST_CINE.phase === 'return') {
+        var u3 = _smooth(CHEST_CINE.t / 0.75);
+        return { pos: _lerp3(cc.pos, fp.pos, u3), aim: _lerp3(cc.aim, fp.aim, u3), snap: true };
+      }
+      if (CHEST_CINE.phase === 'cinema') return { pos: cc.pos, aim: cc.aim, snap: true };
+    }
+    return null;
+  }
+
   function interactChest() {
     if (S.quest[0].done) { toast('상자는 이미 비어 있다.'); return; }
-    if (FLASH.active) return;
-    /* 회상 시작과 동시에 참나무 상자 뚜껑이 살짝 열리기 시작한다(0.42 → 유품 수령 시 1.0) */
+    if (FLASH.active || CHEST_CINE.active) return;
+    /* 2026-12-26 1탄 — 첫 상호작용은 '상자 클로즈업 → 20초 회상'까지. 회상이 끝난 뒤 다시 열면 유품 수령. */
+    if (!INDOOR_STATE.cinemaDone) { startChestCinema(false, 'interact'); return; }
     if (WORLD.setCabinChestOpen) WORLD.setCabinChestOpen(0.42);
-    playFlashback(function () {
-      showHeirloomPopup(receiveHeirloom);
+    sfx('door');
+    showHeirloomPopup(function () {
+      receiveHeirloom();
       A1.updateHud();
     });
   }
@@ -576,9 +765,9 @@
     A1.updateHud();
   }
 
-  var INDOOR_STATE = { chestDone: false, doorOpen: false };
+  var INDOOR_STATE = { chestDone: false, cinemaDone: false, doorOpen: false };
   var CHIEF_STATE = { letterDone: false, visits: 0 };
-  Object.defineProperty(A1, 'indoor', { get: function () { return { chestDone: INDOOR_STATE.chestDone, doorOpen: WORLD.INDOOR.doorOpen }; } });
+  Object.defineProperty(A1, 'indoor', { get: function () { return { chestDone: INDOOR_STATE.chestDone, cinemaDone: INDOOR_STATE.cinemaDone, doorOpen: WORLD.INDOOR.doorOpen }; } });
   Object.defineProperty(A1, 'chief', { get: function () { return { letterDone: CHIEF_STATE.letterDone, visits: CHIEF_STATE.visits }; } });
 
   /* ── 촌장집 실내 진입/퇴장 + 「아버지의 편지」 수령 팝업 ── */
@@ -1052,7 +1241,8 @@
     var eq = S.equipped, rig = player.heroRig;
     if (rig && rig.setEquipment) rig.setEquipment({
       weapon: !!eq.weapon, offhand: !!eq.offhand, cape: !!eq.cape, helm: !!eq.helm,
-      armor: eq.armor ? (eq.armor.armorMode || 'cloth') : null
+      armor: eq.armor ? (eq.armor.armorMode || 'cloth') : null,
+      pants: !!eq.pants, boots: !!eq.boots
     });
     if (player.fig && player.fig.userData && player.fig.userData.cape) player.fig.userData.cape.visible = !!eq.cape;
   }
@@ -1085,7 +1275,8 @@
   }
   function onHeroReady(rig) {
     try {
-      if (player.fig && player.fig !== rig.group) player.fig.visible = false;   // 임시 회색 원기둥 더미 숨김
+      if (player.fig && player.fig !== rig.group) { player.fig.visible = false; player.dummy = player.fig; }   // 임시 회색 원기둥 더미는 영구 숨김
+      if (player.dummy) player.dummy.visible = false;
       rig.group.userData.gender = S.gender;
       rig.group.userData.hair = (S.gender === 'f') ? true : null;
       rig.group.visible = true;
@@ -1137,10 +1328,11 @@
   }
   function heroInfo() {
     var rig = player.heroRig;
-    if (!rig) return { engine: 'fallback-procedural', ready: false };
+    if (!rig) return { engine: 'fallback-procedural', ready: false, dummyVisible: !!(player.dummy && player.dummy.visible) };
     var st = rig.state ? rig.state() : { ready: !!rig.ready };
     st.engine = 'act1_hero_mixamo'; st.assetSource = 'viewer-apose?v=12'; st.layer = 'r147';
-    st.dummyHidden = !!(player.fig === rig.group);
+    st.dummyHidden = !!(player.fig === rig.group) && !(player.dummy && player.dummy.visible);
+    st.dummyVisible = !!(player.dummy && player.dummy.visible);
     st.error = st.error || rig.error || null;
     st.peaceful = heroPeaceful();
     return st;
@@ -1531,7 +1723,7 @@
 
   /* ------------------------------------------------------ 상호작용 라우팅 */
   function doInteract() {
-    if (S.dead || FLASH.active || A1.bagOpen || LETTER_POP.open) return;
+    if (S.dead || FLASH.active || A1.bagOpen || LETTER_POP.open || WAKE.active || CHEST_CINE.active) return;
     if (A1.mode === 'indoor') {
       var tgt = WORLD.indoorTarget(player.x, player.z, INDOOR_STATE.chestDone);
       if (tgt === 'chest') interactChest();
@@ -1627,6 +1819,8 @@
   /* ------------------------------------------------------ 입력 바인딩 */
   function bindInput(canvas) {
     window.addEventListener('keydown', function (e) {
+      /* ① 침대 기상 클로즈업 — 아무 키나 누르면 바로 스킵 */
+      if (WAKE.active) { skipWake('key'); e.preventDefault(); return; }
       if (LETTER_POP.open) {
         if (e.code === 'Enter' || e.code === 'Escape' || e.code === 'Space') { closeLetterPopup(true); e.preventDefault(); }
         return;
@@ -1646,9 +1840,10 @@
     });
     window.addEventListener('keyup', function (e) { keys[e.code] = false; });
 
-    /* 데스크톱 클릭 공격(조준) */
+    /* 데스크톱 클릭 공격(조준) — 기상 클로즈업 중이면 클릭으로 스킵 */
     canvas.addEventListener('mousedown', function (e) {
       if (e.button !== 0) return;
+      if (WAKE.active) { skipWake('click'); return; }
       pointerNdc = { x: (e.clientX / window.innerWidth) * 2 - 1, y: -(e.clientY / window.innerHeight) * 2 + 1 };
       doAttack(false);
     });
@@ -1665,6 +1860,8 @@
     }
     function touchById(list, id) { for (var i = 0; i < list.length; i++) if (list[i].identifier === id) return list[i]; return null; }
     window.addEventListener('touchstart', function (e) {
+      /* ① 침대 기상 클로즈업 — 화면을 탭하면 바로 스킵 */
+      if (WAKE.active) { skipWake('tap'); if (e.cancelable) e.preventDefault(); return; }
       if (JOY.active) return;
       if (A1.bagOpen || LETTER_POP.open || FLASH.active) return;
       var list = e.changedTouches || [];
@@ -1743,6 +1940,9 @@
   }
 
   function updatePlayer(dt) {
+    /* ①② 오프닝 컷신 중에는 조작 대신 연출 타임라인만 진행한다 */
+    if (WAKE.active) { advanceWake(dt); if (WAKE.active) updateHeroRig(dt, false); return; }
+    if (CHEST_CINE.active) { advanceChestCinema(dt); updateHeroRig(dt, false); return; }
     var c = CFG.CLASSES[S.classId];
     /* 쿨타임 */
     player.atkCd = Math.max(0, player.atkCd - dt);
@@ -1901,6 +2101,8 @@
     /* 동적 상호작용 — 실내는 상자·문, 촌장집은 촌장님·출구, 실외는 화덕·우물·모닥불·오두막/촌장집 문 근처에서만 버튼 팝업 */
     if (A1.mode === 'indoor') {
       setInteract(WORLD.indoorTarget(player.x, player.z, INDOOR_STATE.chestDone));
+      /* ② 상자 쪽으로 가까이 가며 바라보면 상자 클로즈업 → 회상 시네마 자동 재생 */
+      maybeAutoChestCinema();
     } else if (A1.mode === 'chief') {
       setInteract(WORLD.chiefTarget(player.x, player.z, CHIEF_STATE.letterDone));
     } else {
@@ -2571,7 +2773,8 @@
       playerPos: { x: Math.round(player.x * 100) / 100, z: Math.round(player.z * 100) / 100 },
       mobsAlive: mobsAlive,
       projectiles: projectiles.length,
-      indoor: { chestDone: INDOOR_STATE.chestDone, doorOpen: WORLD.INDOOR.doorOpen },
+      indoor: { chestDone: INDOOR_STATE.chestDone, cinemaDone: INDOOR_STATE.cinemaDone, doorOpen: WORLD.INDOOR.doorOpen },
+      opening: A1.opening(),
       upgradeReady: A1.upgradeReady(),
       upgraded: S.upgraded,
       fps: Math.round(S.fps),
@@ -2636,7 +2839,9 @@
     if (idx === 0) {
       if (!S.heirloom) S.heirloom = { stage: 1 };
       if (!allOwnedGear().some(function (g) { return g.kind === 'heirloom'; })) grantGear(heirloomItem());   // 무기 슬롯 빈 상태 → 자동 장착
-      INDOOR_STATE.chestDone = true; afterEquipmentChange();
+      INDOOR_STATE.chestDone = true; INDOOR_STATE.cinemaDone = true; if (WAKE.active) finishWake('auto');
+      CHEST_CINE.active = false; CHEST_CINE.phase = 'idle'; A1.openingState = 'free';
+      afterEquipmentChange();
       if (WORLD.setCabinChestOpen) WORLD.setCabinChestOpen(1);
     }
     A1.updateHud();
@@ -2648,6 +2853,7 @@
     A1.updateHud();
   };
   A1.warp = function (x, z) {
+    if (WAKE.active) finishWake('warp');
     player.x = x; player.z = z;
     if (A1.mode === 'indoor') { player.x = clamp(x, W.cabin.minX, W.cabin.maxX); player.z = clamp(z, W.cabin.minZ, W.cabin.maxZ); }
     if (A1.mode === 'chief') { player.x = clamp(x, -3.74, 3.74); player.z = clamp(z, -3.14, 3.14); }
@@ -2684,6 +2890,7 @@
     armor: '<path d="M8.4 4.2 12 6l3.6-1.8 3.2 1.9-1 4.1-1.6-1v9.6H7.8v-9.6L6.2 10.2 5.2 6.1z"/><path d="M9.8 9.4h4.4M12 8.6v7.4"/>',
     gloves: '<path d="M7.2 20.2v-5.8L5.6 11l1.8-.8 1.5 2.3V5.6a1.4 1.4 0 0 1 2.8 0v5.6h.7V4.6a1.4 1.4 0 0 1 2.8 0v6.6h.7V6.2a1.3 1.3 0 0 1 2.6 0V16l-1.8 4.2z"/><path d="M7.2 17.2h8.7"/>',
     boots: '<path d="M8 3.2h5v9.4c1.3.4 3.1 1.3 4.6 2.5 1.4 1 2 2.2 2 3.8v1.3H8z"/><path d="M8 17.4h11.6"/>',
+    pants: '<path d="M7.4 3.4h9.2l1.5 17.2h-4.2L12 10.2l-1.9 10.4H5.9z"/><path d="M7.4 3.4v2.9h9.2V3.4"/><path d="M12 6.3v3.9"/>',
     sword: '<path d="M12 2.4 14.3 5v11H9.7V5z"/><path d="M6.4 16h11.2"/><path d="M12 16v4.4"/><circle cx="12" cy="21.3" r="1.1"/>',
     shield: '<path d="M12 2.6 19.4 5.2v6.2c0 4.6-3 8-7.4 10-4.4-2-7.4-5.4-7.4-10V5.2z"/><path d="M12 6.2v12"/><path d="M9.2 9.6h5.6"/>',
     belt: '<path d="M2.6 9.6h18.8v4.8H2.6z"/><rect x="9" y="8.1" width="6" height="7.8" rx="1.2"/><path d="M11 12h2"/><circle cx="5.4" cy="12" r=".5"/><circle cx="18.6" cy="12" r=".5"/>',
@@ -2797,7 +3004,8 @@
   var SLOT_DEFS = [
     { col: 'L', id: 'helm', name: '투구', ico: 'helm' },
     { col: 'L', id: 'cape', name: '망토', ico: 'cape' },
-    { col: 'L', id: 'armor', name: '갑옷', ico: 'armor' },
+    { col: 'L', id: 'armor', name: '상의', ico: 'armor' },
+    { col: 'L', id: 'pants', name: '바지', ico: 'pants' },
     { col: 'L', id: 'gloves', name: '장갑', ico: 'gloves' },
     { col: 'L', id: 'boots', name: '신발', ico: 'boots' },
     { col: 'R', id: 'weapon', name: '무기(유품)', ico: 'sword' },
@@ -2811,13 +3019,16 @@
   var SLOT_NAME = {};
   SLOT_DEFS.forEach(function (d) { SLOT_NAME[d.id] = d.name; });
 
-  /* 가방 좌측 실루엣 — S.equipped 슬롯 데이터 그대로: 천옷(갑옷 슬롯)만 있으면 천옷만, 망토·투구·허리띠는 장착 시에만 그린다 */
+  /* 가방 좌측 실루엣 — S.equipped 슬롯 데이터 그대로: 천 상의·천 바지·천 신발을 입은 만큼만 그리고,
+   * 벗으면 맨살(맨발)로 보인다. 망토·투구·허리띠는 장착 시에만 그린다. */
   function heroSilhouetteSvg() {
     var c = CFG.CLASSES[S.classId];
     var skin = '#caa27e';
     var armor = S.equipped.armor, cape = S.equipped.cape, helmIt = S.equipped.helm, beltIt = S.equipped.belt;
+    var pantsIt = S.equipped.pants, bootsIt = S.equipped.boots;
     var body = armor ? (armor.color || c.cloth) : skin;
-    var legs = armor ? '#3a3226' : skin;
+    var legs = pantsIt ? (pantsIt.color || '#3c3a37') : skin;
+    var feet = bootsIt ? (bootsIt.color || '#5b3b25') : skin;
     var out = '<svg viewBox="0 0 60 108" width="100%" height="100%" aria-hidden="true">' +
       '<path d="M30 8 m-9 0 a9 9 0 1 0 18 0 a9 9 0 1 0 -18 0" fill="' + skin + '"/>';
     if (cape) out += '<path d="M39 20 L47 78 L33 74 L30 52 Z" fill="' + (cape.color || c.cloak) + '"/>';
@@ -2825,8 +3036,8 @@
       (beltIt ? '<rect x="24" y="34" width="12" height="3" rx="1.5" fill="' + c.trim + '"/>' : '') +
       '<rect x="17" y="52" width="10" height="34" rx="4" fill="' + legs + '"/>' +
       '<rect x="33" y="52" width="10" height="34" rx="4" fill="' + legs + '"/>' +
-      '<rect x="16" y="86" width="12" height="8" rx="3" fill="#3a3226"/>' +
-      '<rect x="32" y="86" width="12" height="8" rx="3" fill="#3a3226"/>' +
+      '<rect x="16" y="86" width="12" height="8" rx="3" fill="' + feet + '"/>' +
+      '<rect x="32" y="86" width="12" height="8" rx="3" fill="' + feet + '"/>' +
       '<rect x="12" y="24" width="6" height="26" rx="3" fill="' + body + '"/>' +
       '<rect x="42" y="24" width="6" height="26" rx="3" fill="' + body + '"/>';
     if (helmIt) out += '<path d="M20.6 8.6 a9.4 9.4 0 0 1 18.8 0 v2.8 h-18.8 z" fill="#8b908f"/>';
@@ -3090,18 +3301,25 @@
       WORLD.build(canvas);
       bindInput(canvas);
 
-      /* 플레이어 캐릭터(절차적 슬림 메쉬 — 직업별 색 · 선택한 성별 실루엣) */
+      /* 플레이어 캐릭터(절차적 슬림 메쉬는 폴백으로만 보관) — 2026-12-26 1탄 IMG_3625:
+       *  "오두막에서 더미가 나오네" → 회색 절차 더미를 화면에 절대 보이지 않는다.
+       *  실제 Mixamo 주인공이 준비될 때까지 부트 로딩 화면을 유지하고, 준비된 순간에만 침대 기상 오프닝을 연다. */
       var fig = WORLD.buildFigure({ cloth: c.cloth, cloak: c.cloth, skin: '#caa27e', trim: c.trim, gender: S.gender });
-      /* 2026-12-26 천옷 1벌만 — 기본 외형에 망토를 그리지 않는다(망토는 cape 슬롯 장착 시에만 syncHeroEquipment 가 켬) */
+      fig.visible = false;   // 회색 절차 더미 — 오두막·오프닝에서 노출 금지
       player.group = new T.Group();
       player.group.add(fig);
-      player.fig = fig;
+      player.fig = fig; player.dummy = fig;
       WORLD.INDOOR.scene.add(player.group);
       attachWeapon();
-      initHeroRig();   // 실제 3D 기사(Mixamo 17종 · viewer-apose ?v=12) 비동기 장착 — 준비 전까지는 절차 더미가 임시로 보인다
+      if (WORLD.setIndoorCamOverride) WORLD.setIndoorCamOverride(indoorCameraOverride);
+      initHeroRig();   // 실제 3D 기사(Mixamo 17종 · viewer-apose ?v=12) 비동기 장착 — 준비되면 onHeroReady → finishBoot
 
       WORLD.enterIndoor(player.group);
-      player.x = W.cabin.spawn.x; player.z = W.cabin.spawn.z; player.yaw = W.cabin.spawn.yaw;
+      /* ① 침대 기상 클로즈업 시작 위치(침대 위 누운 자세) — startWakeOpening 이 잡는다 */
+      player.x = W.cabin.bedLie.x; player.z = W.cabin.bedLie.z; player.yaw = W.cabin.wake.yaw;
+      player.group.position.set(W.cabin.bedLie.x, W.cabin.bedLie.y, W.cabin.bedLie.z);
+      player.group.rotation.order = 'YXZ';
+      player.group.rotation.set(W.cabin.bedLie.rotX, W.cabin.wake.yaw, 0);
       A1.mode = 'indoor';
 
       /* 몬스터 스폰 */
@@ -3148,14 +3366,67 @@
       setZone('cabin', '외진 오두막', '아버지가 남긴 집 — 등불 하나가 켜져 있다');
 
       el('bagHero').innerHTML = heroSilhouetteSvg();
-      el('a1Boot').classList.add('a1-hidden');
-      A1.booted = true;
+      /* 2026-12-26 1탄 — 실제 Mixamo 주인공이 준비될 때까지 부트 화면을 유지하고, 준비되면 부드럽게 페이드아웃하며 침대 기상 오프닝 */
+      beginBootWait();
       requestAnimationFrame(loop);
     } catch (e) {
       A1._bootError = String(e && (e.stack || e.message) || e);
       var bc = document.querySelector('#a1Boot .boot-card b');
       if (bc) bc.textContent = '시작 실패: ' + A1._bootError;
     }
+  }
+
+  /* ── 2026-12-26 1탄(IMG_3625) — 부트 로딩 보호: 회색 더미 대신 부트 화면 → 실제 Mixamo 주인공이 ready 인 순간만 오프닝 시작 ── */
+  var BOOTWAIT = { active: false, timer: 0, t0: 0, done: false, reason: null, errShown: false };
+  function finishBoot(reason) {
+    if (BOOTWAIT.done) return;
+    BOOTWAIT.done = true; BOOTWAIT.active = false; BOOTWAIT.reason = reason || 'hero-ready';
+    clearInterval(BOOTWAIT.timer); BOOTWAIT.timer = 0;
+    var boot = el('a1Boot');
+    if (boot) {
+      boot.classList.add('is-leaving');
+      setTimeout(function () { boot.classList.add('a1-hidden'); boot.classList.remove('is-leaving'); }, 480);
+    }
+    A1.booted = true;
+    A1.bootReadyAt = nowMs();
+    startWakeOpening();
+  }
+  A1.bootWait = function () { return { done: BOOTWAIT.done, reason: BOOTWAIT.reason, errShown: BOOTWAIT.errShown, heroReady: !!(player.heroRig && player.heroRig.ready) }; };
+  function beginBootWait() {
+    BOOTWAIT.active = true; BOOTWAIT.t0 = nowMs(); BOOTWAIT.errShown = false;
+    var sub = document.querySelector('#a1Boot .boot-card span');
+    var retry = el('a1BootRetry');
+    if (retry) retry.addEventListener('click', function () {
+      if (player.heroRig && player.heroRig.retryLoad) {
+        BOOTWAIT.errShown = false; A1._heroLoadError = null;
+        if (sub) sub.textContent = '주인공을 불러오는 중…';
+        retry.classList.add('a1-hidden');
+        player.heroRig.retryLoad();
+      }
+    });
+    if (sub) sub.textContent = '주인공을 불러오는 중…';
+    clearInterval(BOOTWAIT.timer);
+    BOOTWAIT.timer = setInterval(function () {
+      if (BOOTWAIT.done) return;
+      var rig = player.heroRig;
+      if (rig && rig.ready) { finishBoot('hero-ready'); return; }
+      if (!rig) { if (nowMs() - BOOTWAIT.t0 > 1500) finishBoot('no-rig'); return; }
+      var st = rig.state ? rig.state() : null;
+      var elapsed = nowMs() - BOOTWAIT.t0;
+      if (st && !st.loading && rig.error) {
+        BOOTWAIT.errShown = true; A1._heroLoadError = rig.error;
+        if (sub) sub.textContent = '주인공을 불러오지 못했습니다 — 다시 시도해 주세요';
+        if (retry) retry.classList.remove('a1-hidden');
+        return;
+      }
+      if (elapsed > 35000) {
+        BOOTWAIT.errShown = true;
+        if (sub) sub.textContent = '로딩이 오래 걸립니다 — 다시 시도해 주세요';
+        if (retry) retry.classList.remove('a1-hidden');
+        return;
+      }
+      if (sub && elapsed > 4000) sub.textContent = '주인공을 불러오는 중… (' + Math.round(elapsed / 1000) + '초)';
+    }, 120);
   }
 
   function start() {
