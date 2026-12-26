@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>다크 솔트 — 독립 모듈 3종 미리보기 (서임 배너 · 가로 전체화면 · 군마)</title>
+<style>
+  html,body{margin:0;height:100%;background:#0b0d14;color:#e8dcc0;font-family:"Noto Serif KR","Noto Serif CJK KR","Apple SD Gothic Neo",serif;overflow:hidden}
+  .bg{position:fixed;inset:0;background:radial-gradient(ellipse at 50% 72%,#2a1d12 0%,#0b0d14 72%)}
+  .hud{position:fixed;top:14px;left:18px;right:18px;font-size:13px;line-height:1.7;opacity:.88;white-space:pre-line;pointer-events:none}
+  .hud b{color:#e8c06a}
+  .bar{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));z-index:9000}
+  button{font-family:inherit;font-size:13px;font-weight:700;padding:9px 15px;border:1px solid #e8c06a;background:#1b1209;color:#f7ead0;border-radius:8px;letter-spacing:.02em}
+  button:active{background:#33210f}
+</style>
+</head>
+<body>
+<div class="bg"></div>
+<div class="hud" id="hud">—</div>
+<div class="bar">
+  <button type="button" data-act="baron">남작 서임</button>
+  <button type="button" data-act="knight">수습 순례 기사</button>
+  <button type="button" data-act="duke">왕국의 영웅 · 공작</button>
+  <button type="button" data-act="mount">군마 5종 기능 점검</button>
+  <button type="button" data-act="fullscreen">가로 전체화면 시도</button>
+  <button type="button" data-act="iostip">iOS 홈 화면 추가 안내</button>
+</div>
+<script type="module">
+import { showRankCeremony, hideRankCeremony } from './src/act1/rank_ceremony.js';
+import { createLandscapeFullscreen } from './src/act1/landscape_fullscreen.js';
+import { createMountSystem, computeMoveSpeed } from './src/act1/mount_system.js';
+
+const hud = document.getElementById('hud');
+const lsfs = createLandscapeFullscreen({ showIosTip: false });
+
+function showHud(lines) {
+  hud.innerHTML = lines.map((l) => l.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')).join('\n');
+}
+
+// 군마 5대 기능 점검 — 헤드리스 QA 와 같은 결정적 시나리오를 브라우저에서 그대로 실행
+function mountCheck() {
+  const m = createMountSystem({ modelId: 'old_warhorse' });
+  const lines = [];
+  const walk = computeMoveSpeed({});
+  const ride = computeMoveSpeed({ mounted: true });
+  const dash = computeMoveSpeed({ mounted: true, charging: true });
+  lines.push(`도보 **${walk.speed} m/s** (${walk.percent}%) · 탑승 **${ride.speed} m/s** (${ride.percent}%) · 질주 **${dash.speed} m/s** (${dash.percent}%)`);
+  const w = m.whistle();
+  lines.push(`① 호루라기 소환: ${w.ok ? '성공' : w.reason} (${w.delayMs}ms 후 도착 · 쿨다운 ${w.cooldownMs}ms) · 대상 1회`);
+  m.update(1200);
+  lines.push(`   → 도착: ${m.getState().state} · 안장 가방 +${m.getSaddleBagBonus()}칸 (가방 24칸 → ${m.getInventoryCapacity(24).capacity}칸)`);
+  const mt = m.mount(2.0);
+  lines.push(`② 탑승: ${mt.ok ? '성공' : mt.reason} · 이동속도 ×${mt.speedMult} = ${mt.speed} m/s`);
+  const ch = m.charge(1);
+  lines.push(`③ 질주 돌진: 넉백 ${ch.params.knockbackDistance}m + 기절 ${ch.params.stunMs}ms (반경 ${ch.params.hitRadius}m · ${ch.speed} m/s · 쿨다운 ${ch.cooldownMs}ms)`);
+  const hit = m.resolveChargeHit('잿빛 들개', 1.5);
+  const again = m.resolveChargeHit('잿빛 들개', 1.5);
+  lines.push(`   → 판정: ${hit.hit ? '명중' : hit.reason} · 재타격: ${again.hit ? '명중' : again.reason} (1회 제한)`);
+  m.update(450);
+  const sl = m.slash(0, { origin: { x: 0, z: 0 }, targets: [{ id: '정면 늑대', x: 0, z: 2.0 }, { id: '측면 늑대', x: 2.0, z: 0 }] });
+  lines.push(`④ 마상 베기: 범위 ${sl.hitbox.range}m · 부채꼴 ${sl.hitbox.arcDeg}° · 배율 ×${sl.hitbox.damageMult} · 쿨다운 ${sl.cooldownMs}ms → 명중 ${sl.hits.map((h) => h.targetId).join(', ') || '없음'}`);
+  lines.push(`⑤ 안장 가방: ${m.isSaddleBagAvailable() ? '활성 +12칸' : '비활성'} · 모델 ${m.getModel().nameKo} (${m.getModel().sourcePr})`);
+  showHud(lines);
+}
+
+document.addEventListener('click', (e) => {
+  const act = e.target && e.target.dataset ? e.target.dataset.act : null;
+  if (act === 'baron') showRankCeremony('남작', '목책 주둔지의 성주', { glyph: '🏰' });
+  if (act === 'knight') showRankCeremony('수습 순례 기사', '정찰대장을 꺾고 첫 군마에 올랐다', { glyph: '🛡️', fanfare: 'trumpet_two' });
+  if (act === 'duke') showRankCeremony('왕국의 영웅 · 공작', '성광 리본 · 왕실 혼인', { glyph: '🌟', fanfare: 'royal', tierKo: '공작(부마)' });
+  if (act === 'mount') mountCheck();
+  if (act === 'fullscreen') {
+    lsfs.attempt('button').then((r) => showHud([`가로 전체화면 시도: **${r.ok ? '성공' : (r.reason || r.fallback || '실패')}**` + (r.locked ? ' · 가로 잠금됨' : '') + (r.fallback ? ` (폴백 ${r.fallback})` : '')]));
+  }
+  if (act === 'iostip') { lsfs.showFallbackTip('ios-safari'); }
+});
+window.__preview = { showRankCeremony, hideRankCeremony, lsfs, createMountSystem, computeMoveSpeed };
+showHud(['모듈 3종 미리보기 준비 완료 — 버튼을 눌러 확인해 주세요']);
+</script>
+</body>
+</html>
