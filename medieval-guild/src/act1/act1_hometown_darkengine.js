@@ -39,6 +39,9 @@
 //     ⑤ 민가는 "다크엔진이 낫네" 확정에 따라 HF .glb 교체 없이 절차 하프팀버 유지(골든아워 조명 통일)
 //     ⑥ VILLAGE_SAFE_ZONE(목책 타원 + 문 4곳 100% 차단) · isValidMonsterSpawn/BUILDING_FOOTPRINTS — 몹 마을 진입·지붕 스폰 차단
 //     · getHeight 조형 함수 불변(100% 하위 호환), COLLISION.circles 는 기존 17개 유지 + 확장 18개 추가, SPAWNS 기존 4 + 2 추가
+// · 2026-12-26 잔디바닥 상향 평준화 — 박지훈 님 "망루 잔디바닥 좋네" · "기준은 좋은쪽으로 올려":
+//     PR #792 3구역 망루 terrainBlend(월드좌표 3겹 회전 샘플 + fbm 매크로 얼룩)를 고향 마을 황금 오후 무드로 이식.
+//     짙은 이끼 초록 · 올리브 잔디 · 햇빛 연두 · 누런 마른 풀 패치 · 길가/건물 발치/밀밭 주변/시냇가 흙 · 잔자갈, 단색 타일 반복 0.
 // ─────────────────────────────────────────────────────────────────────────────
 import * as THREE from '../../vendor/three/three.module.min.js';
 
@@ -2143,7 +2146,64 @@ function buildHillVegetation(ctx) {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   지형 · 마른 풀밭(정점 색 변주) · 흙길 리본 · 자갈 광장
+   지면 다층 노이즈 블렌딩(terrainBlend) — 2026-12-26 박지훈 님 "망루 잔디바닥 좋네" · "기준은 좋은쪽으로 올려"
+   · PR #792 3구역 망루 지면의 월드좌표 3겹 회전 샘플 + fbm 매크로 얼룩 방식을 고향 마을의
+     따뜻한 황금 오후 무드로 옮긴다 — 짙은 이끼 초록 · 따뜻한 올리브 잔디 · 햇빛 받은 연두 ·
+     누런 마른 풀 패치 · 길가/건물 발치/밀밭 주변/시냇가 흙 얼룩 · 잔자갈. 1m 단색 타일 반복 0.
+   · 정점 마스크(aHtMask: x=흙, y=시냇가 습기, z=마른 기후 편향)가 길·건물·밀밭·시냇물을
+     정확히 따라가고, 세부 패치는 프래그먼트 월드 fbm 이 만든다. 정점 색(color)은 은은한 톤 변주만.
+   ═══════════════════════════════════════════════════════════════════════════ */
+const HT_TERRAIN_NOISE_GLSL = `
+float htH21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float htNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  float a = htH21(i), b = htH21(i + vec2(1.0, 0.0)), c = htH21(i + vec2(0.0, 1.0)), d = htH21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }
+float htFbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * htNoise(p); p = p * 2.03 + vec2(11.7, 5.3); a *= 0.5; } return s / 0.9375; }
+float hNorm(float v){ return clamp((v - 0.26) / 0.44, 0.0, 1.0); }
+`;
+const HT_TERRAIN_BLEND_BLOCK = [
+  '  vec2 hw = vHtWPos.xz;',
+  '  vec3 hA = texture2D(map, (mat2(0.866, -0.5, 0.5, 0.866) * hw) / 8.5).rgb;',
+  '  vec3 hB = texture2D(map, (mat2(0.5, 0.866, -0.866, 0.5) * hw) / 3.1).rgb;',
+  '  vec3 hC = texture2D(map, (mat2(0.94, 0.34, -0.34, 0.94) * hw) / 26.0).rgb;',
+  '  float hNano = htFbm(hw * 0.33 + 3.1);',
+  '  float hMid = htFbm(hw * 0.085 + vec2(7.0, 2.0));',
+  '  float hMacro = htFbm(hw * 0.021 + vec2(1.7, 9.0));',
+  '  vec3 hGrain = mix(hB, hA, smoothstep(0.32, 0.68, hMid));',
+  '  hGrain = mix(hGrain, hC, 0.30);',
+  '  float hLum = dot(hGrain, vec3(0.299, 0.587, 0.114));',
+  '  float hBias = (vHtMask.z - 0.5) * 2.0;',
+  // 팔레트(선형 색) — 고향 마을 따뜻한 황금 오후: 짙은 이끼 · 올리브 · 햇빛 연두 · 누런 마른 풀
+  // (골든아워 키라이트 0xffc07a 가 붉게 더하므로 기본 초록을 지도 타일처럼 초록 우세로 두고, 마른 풀·햇빛 패치만 따뜻하게)
+  '  vec3 hMoss = vec3(0.028, 0.108, 0.027);',
+  '  vec3 hOlive = vec3(0.050, 0.175, 0.043);',
+  '  vec3 hSun = vec3(0.092, 0.205, 0.052);',
+  '  vec3 hDry = vec3(0.180, 0.245, 0.068);',
+  '  float hDryM = smoothstep(0.55, 0.88, hNorm(htFbm(hw * 0.045 + vec2(13.0, 4.0))) + (hMacro - 0.5) * 0.80 + hBias * 0.30);',
+  '  float hMossM = smoothstep(0.42, 0.75, hNorm(htFbm(hw * 0.062 + vec2(2.0, 17.0))) - hBias * 0.25);',
+  '  float hSunM = smoothstep(0.50, 0.86, hNorm(htFbm(hw * 0.033 + vec2(5.0, 11.0))) + (hMacro - 0.5) * 0.70);',
+  '  vec3 hCol = mix(hOlive, hMoss, hMossM * 0.92);',
+  '  hCol = mix(hCol, hSun, hSunM * 0.88);',
+  '  hCol = mix(hCol, hDry, hDryM * 0.78);',
+  // 밀도 결(3겹 회전 샘플 휘도) + 나노/미드/매크로 변주 — 원거리에서도 단색 타일 반복 0
+  '  hCol *= 0.66 + hLum * 2.10 + (hNano - 0.5) * 0.34;',
+  '  hCol *= 0.62 + 0.64 * smoothstep(0.22, 0.70, hMacro) + 0.22 * (hMid - 0.5) + hBias * 0.06;',
+  // 흙 얼룩 — 길가·건물 발치·밀밭 주변·광장 둘레·시냇가 흙둔덕(aHtMask.x)을 fbm 으로 흔들어 번지게
+  '  float hWet = clamp(vHtMask.y, 0.0, 1.0);',
+  '  float hDirt = smoothstep(0.14, 0.84, vHtMask.x + (hMid - 0.5) * 0.46 + (hNano - 0.5) * 0.16);',
+  '  hDirt = clamp(hDirt * (0.64 + hNano * 0.76), 0.0, 0.94);',
+  '  vec3 hDirtCol = vec3(0.285, 0.205, 0.120) * (0.60 + hLum * 1.70);',
+  // 시냇가 습기 — 어둡고 축축한 이끼·진흙 톤
+  '  hCol = mix(hCol, hCol * vec3(0.68, 0.78, 0.64) + vec3(0.003, 0.006, 0.002), hWet * 0.62);',
+  '  hCol = mix(hCol, hDirtCol, hDirt);',
+  // 잔자갈·모래알 점박이 — 흙 가까울수록 짙게
+  '  float hGrit = smoothstep(0.76, 0.93, htNoise(hw * 9.0)) * 0.30 * (0.22 + hDirt) + smoothstep(0.84, 0.96, htNoise(hw * 17.0)) * 0.13;',
+  '  hCol = mix(hCol, vec3(0.36, 0.335, 0.275) * (0.68 + hLum * 1.35), hGrit * 0.50);',
+  '  diffuseColor.rgb = hCol;'
+].join('\n');
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   지형 · 다층 잔디 블렌딩(terrainBlend) · 흙길 리본 · 자갈 광장
    ═══════════════════════════════════════════════════════════════════════════ */
 function buildTerrain(ctx) {
   const S = TERRAIN.size, SEG = ctx.quality === 'low' ? 104 : 156;
@@ -2151,10 +2211,10 @@ function buildTerrain(ctx) {
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position, uv = geo.attributes.uv;
   const colors = new Float32Array(pos.count * 3);
+  const masks = new Float32Array(pos.count * 3);
   const cx = TERRAIN.centerX, cz = TERRAIN.centerZ;
-  /* 2026-12-26 박지훈 님 "필드 잔디바닥이 너무 한색으로" — 단색 초록 타일 반복을 깨는 다층 잔디 블랜딩
-   *  짙은 풀색 · 올리브 · 마른 풀 · 흙 얼룩을 서로 다른 스케일의 노이즈로 섞고,
-   *  흙길 가장자리는 부드럽게 흙빛으로 번지게 한다(정점 색 = 잔디 텍스처 배율). */
+  /* 2026-12-26 terrainBlend — 정점 마스크로 길가·건물 발치·밀밭 주변·시냇가 흙/습기를 따라가고
+   * 광역 기후 편향(마른 남·동 초원 ↔ 이끼 진 북·서 숲)을 얹는다. 색은 셰이더가 결정한다. */
   const _pathSegs = [];
   for (let pi = 0; pi < LAYOUT.paths.length; pi++) {
     const p = LAYOUT.paths[pi], pts = p.pts || [];
@@ -2163,60 +2223,102 @@ function buildTerrain(ctx) {
     }
   }
   function distToPaths(x, z) {
-    let best = 1e9, bh = 1.1;
+    let best = 1e9;
     for (let i = 0; i < _pathSegs.length; i++) {
       const s = _pathSegs[i];
       const vx = s.x2 - s.x1, vz = s.z2 - s.z1, wx = x - s.x1, wz = z - s.z1;
       const L2 = vx * vx + vz * vz || 1;
       const t = Math.max(0, Math.min(1, (wx * vx + wz * vz) / L2));
       const d = Math.hypot(wx - vx * t, wz - vz * t) - s.hw;
-      if (d < best) { best = d; bh = s.hw; }
+      if (d < best) best = d;
+    }
+    return best;
+  }
+  const _brookSegs = [];
+  for (let i = 0; i < BROOK.pts.length - 1; i++) _brookSegs.push([BROOK.pts[i][0], BROOK.pts[i][1], BROOK.pts[i + 1][0], BROOK.pts[i + 1][1]]);
+  function distToBrook(x, z) {
+    let best = 1e9;
+    for (let i = 0; i < _brookSegs.length; i++) {
+      const s = _brookSegs[i], vx = s[2] - s[0], vz = s[3] - s[1], wx = x - s[0], wz = z - s[1];
+      const L2 = vx * vx + vz * vz || 1;
+      const t = Math.max(0, Math.min(1, (wx * vx + wz * vz) / L2));
+      const d = Math.hypot(wx - vx * t, wz - vz * t);
+      if (d < best) best = d;
     }
     return best;
   }
   function snz(x, z, fx, fz, ph) {
-    // 값노이즈 근사(사인 합) — 0..1, 타일 반복 없이 큰 패치
+    // 값노이즈 근사(사인 합) — 0..1, 정점 색의 은은한 광역 톤 변주용
     const a = Math.sin(x * fx + ph) * Math.cos(z * fz - ph * 0.7);
     const b = Math.sin(x * fx * 2.13 + 1.7 + ph) * Math.sin(z * fz * 1.87 + 0.4 - ph);
     return clamp(0.5 + 0.32 * a + 0.18 * b, 0, 1);
   }
+  const PLZ = LAYOUT.plaza, PLZR = Math.min(PLZ.rx, PLZ.rz);
+  const POND = BROOK.pond, PONDR = Math.min(POND.rx, POND.rz), BROOK_HW = BROOK.width * 0.5;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i) + cx, z = pos.getZ(i) + cz;
     pos.setX(i, x); pos.setZ(i, z);
     pos.setY(i, getTerrainHeight(x, z));
-    uv.setXY(i, x, z); // 미터 UV → grass 재질 tile 로 나뉜다
-    // 다중 스케일 노이즈 — 큰 패치(≈40m) ↔ 중간 패치(≈15m) ↔ 잔결(≈6m)
-    const w1 = snz(x, z, 0.16, 0.14, 1.3);
-    const w2 = snz(x, z, 0.42, 0.38, -0.4);
-    const w3 = snz(x, z, 1.05, 0.95, 0.9);
-    const w4 = snz(x, z, 0.24, 0.21, 2.1);    // 올리브 띠
-    const w5 = snz(x, z, 0.33, 0.30, -1.6);   // 마른 풀·흙 얼룩
-    let r = 0.82, g = 1.00, b = 0.78;                                        // 기본 푸른 잔디
-    const kOlive = smoothstep01((w4 - 0.42) / 0.28) * 0.72;                  // 올리브
-    r = lerp(r, 1.06, kOlive); g = lerp(g, 0.92, kOlive); b = lerp(b, 0.52, kOlive);
-    const kDeep = smoothstep01((0.46 - w1) / 0.24) * 0.70;                  // 짙은 숙은 풀색
-    r = lerp(r, 0.48, kDeep); g = lerp(g, 0.74, kDeep); b = lerp(b, 0.54, kDeep);
-    const kDry = smoothstep01((w5 - 0.48) / 0.22) * 0.85;                   // 마른 황록 풀
-    r = lerp(r, 1.36, kDry); g = lerp(g, 1.12, kDry); b = lerp(b, 0.56, kDry);
-    const kDirt = smoothstep01((w5 - 0.68) / 0.12) * smoothstep01((w2 - 0.35) / 0.25) * 0.80;   // 흙 얼룩
-    r = lerp(r, 1.28, kDirt); g = lerp(g, 0.76, kDirt); b = lerp(b, 0.46, kDirt);
-    const pdist = distToPaths(x, z);
-    const kPath = (1 - smoothstep01(pdist / 1.7)) * 0.72;                    // 길가 경계 부드러운 흙빛 섞임
-    if (kPath > 0.001) { r = lerp(r, 1.24, kPath); g = lerp(g, 0.84, kPath); b = lerp(b, 0.54, kPath); }
-    const fine = 0.93 + 0.13 * w3;
-    colors[i * 3] = clamp(r * fine, 0, 1.6);
-    colors[i * 3 + 1] = clamp(g * fine, 0, 1.6);
-    colors[i * 3 + 2] = clamp(b * fine, 0, 1.6);
+    uv.setXY(i, x / 7.6, z / 7.6); // 미터 UV / grass 타일 7.6m — 노멀·거칠기 맵용
+
+    /* ── 흙 마스크(x) — 길가 · 광장 둘레 · 건물 발치 · 밀밭 주변 · 시냇가 흙둔덕 ── */
+    const pd = distToPaths(x, z);
+    let dirt = 1 - smoothstep01(pd / 1.9);
+    const pe = Math.hypot((x - PLZ.x) / (PLZ.rx + 0.2), (z - PLZ.z) / (PLZ.rz + 0.2));
+    dirt = Math.max(dirt, (1 - smoothstep01((pe - 1) * PLZR / 1.5)) * 0.80);
+    for (let k = 0; k < BUILDING_FOOTPRINTS.length; k++) {
+      const f = BUILDING_FOOTPRINTS[k];
+      const d = Math.hypot(x - f.x, z - f.z) - f.r * 0.82;
+      const w = 1 - smoothstep01((d - 0.25) / 1.5);
+      if (w * 0.84 > dirt) dirt = w * 0.84;
+    }
+    dirt = Math.max(dirt, (1 - smoothstep01((wheatFieldSd(x, z) - 0.1) / 1.5)) * 0.85);
+    const bd = distToBrook(x, z) - BROOK_HW;                 // 물가 밖 거리(m)
+    const pondD = (Math.hypot((x - POND.x) / POND.rx, (z - POND.z) / POND.rz) - 1) * PONDR;
+    const wd = Math.min(bd, pondD);                          // 시냇물·연못 가장자리 밖 거리(m)
+    dirt = Math.max(dirt, (1 - smoothstep01(wd / 1.3)) * 0.88);
+
+    /* ── 시냇가 습기(y) ── */
+    const wet = 1 - smoothstep01(wd / 2.2);
+
+    /* ── 마른 기후 편향(z) — 남·동 열린 초원은 햇빛/마른 풀, 북쪽 숲·시냇가·서쪽 농가는 이끼/올리브 ── */
+    const dryBias = clamp(0.50 + 0.22 * Math.sin(x * 0.055 + 1.1) * Math.cos(z * 0.045 - 0.6)
+      + 0.24 * smoothstep01((x - 8) / 24) - 0.26 * smoothstep01((-z - 8) / 18) - 0.5 * wet, 0, 1);
+
+    masks[i * 3] = clamp(dirt, 0, 1);
+    masks[i * 3 + 1] = clamp(wet, 0, 1);
+    masks[i * 3 + 2] = dryBias;
+
+    /* ── 정점 색(color) — 은은한 톤 변주(광역 명암·미세한 따뜻함)만. 색 결정은 셰이더 terrainBlend ── */
+    const t1 = snz(x, z, 0.16, 0.14, 1.3);
+    const t2 = snz(x, z, 0.42, 0.38, -0.4);
+    const t3 = snz(x, z, 0.24, 0.21, 2.1);
+    const tone = 1.00 + 0.14 * t1 + 0.06 * t2;
+    colors[i * 3] = clamp(tone * (0.97 + 0.04 * (t3 - 0.5)), 0, 1.4);
+    colors[i * 3 + 1] = clamp(tone, 0, 1.4);
+    colors[i * 3 + 2] = clamp(tone * (0.90 + 0.06 * t3), 0, 1.4);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('aHtMask', new THREE.BufferAttribute(masks, 3));
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
-  const terrain = new THREE.Mesh(geo, ctx.M.grass);
+
+  const terrainMat = ctx.track(ctx.M.grass.clone());
+  terrainMat.name = 'terrainBlend';
+  terrainMat.userData.tile = 1;
+  terrainMat.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'varying vec3 vHtWPos;\nvarying vec3 vHtMask;\nattribute vec3 aHtMask;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vHtWPos = (modelMatrix * vec4(position, 1.0)).xyz;\n  vHtMask = aHtMask;');
+    sh.fragmentShader = 'varying vec3 vHtWPos;\nvarying vec3 vHtMask;\n' + HT_TERRAIN_NOISE_GLSL + sh.fragmentShader.replace('#include <map_fragment>', HT_TERRAIN_BLEND_BLOCK);
+  };
+  terrainMat.customProgramCacheKey = () => 'hometownTerrainBlendV1';
+
+  const terrain = new THREE.Mesh(geo, terrainMat);
   terrain.name = 'Terrain';
   terrain.receiveShadow = true;
   terrain.castShadow = false;
   ctx.scene.add(terrain);
   ctx.terrain = terrain;
+  ctx.terrainMat = terrainMat;
 }
 
 /** 흙길 리본 — Catmull-Rom 중심선을 폭원으로 쓸어 지형 높이에 붙인다(가장자리 페더 알파) */

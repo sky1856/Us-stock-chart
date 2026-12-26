@@ -12,6 +12,7 @@
 //  F. 시드 결정성 — 두 번 만들어도 메시 수·자원 수 동일
 //  G. 미리보기 HTML 계약 — 프리셋 버튼 4종 · 포인터 궤도/핀치 확대 · 휠 · 키보드 1~4 · QA 프로브 · safe-area · reduced-motion · manual 모드
 //  H. 소스 위생 — Math.random 0 · 재사용 자산(아덴 키트·GLB 6종) · 금지 파일(index.html/act1.html 등) 미수정 안내
+//  T. 잔디바닥 terrainBlend 상향 평준화 — 머티리얼 클론·onBeforeCompile 주입(월드 3겹 회전 샘플 + fbm)·aHtMask 마스크 실측·UV
 //  I~Q. 2026-12-26 확장 — 안전지대(목책 타원+문 4곳) · 스폰/지붕 발자국 검증 · 서쪽 밀밭·풍차 · 남쪽 시냇물·다리·물레방아 ·
 //       북쪽 소나무 60+ · 조각 나무 간판 4종 + 5m 근접 라벨 · 생활 소품(빨랫줄·게시판·벤치·통·장작) · 절차 하프팀버 유지 · 엔진 안전
 import { readFileSync, existsSync, statSync } from 'node:fs';
@@ -571,6 +572,36 @@ section('S. 시야 반투명 오클루더 — 건물·지붕 updateOcclusionFade
   check('비유한 좌표 — 전부 복귀 처리(크래시 0)', (() => { const rr = XO.updateOcclusionFade({ x: NaN, y: 0, z: 0 }, plP); return rr.count === 0 && Object.values(rr.fades).every((v) => v >= 0.99); })());
   check('getStats().occluders === 9 (등록 지표)', XO.getStats().occluders === 9);
   XO.dispose();
+}
+
+/* ═══════════ T. 잔디바닥 terrainBlend 상향 평준화 — 3겹 회전 샘플 + fbm 다층 블렌딩 ═══════════ */
+section('T. 잔디바닥 terrainBlend — 다층 노이즈 블렌딩');
+{
+  const XT = createHometown3D({ container: null });
+  const TX = XT.context;
+  const ter = XT.getScene().getObjectByName('Terrain');
+  const mat = ter.material;
+  check('터레인 머티리얼 — terrainBlend 클론(정점 색 유지) · onBeforeCompile 주입 · M.grass 미변경', ter.material === TX.terrainMat && mat.name === 'terrainBlend' && typeof mat.onBeforeCompile === 'function' && mat !== TX.M.grass && TX.M.grass.name === 'grass' && mat.vertexColors === true && mat.customProgramCacheKey() === 'hometownTerrainBlendV1', mat.name);
+  check('지형 지오메트리 — 정점 150²+ · 정점 색 + aHtMask(흙·습기·기후) 속성', ter.geometry.attributes.position.count > 150 * 150 && !!ter.geometry.attributes.color && !!ter.geometry.attributes.aHtMask && ter.geometry.attributes.aHtMask.count === ter.geometry.attributes.position.count && ter.geometry.attributes.aHtMask.itemSize === 3);
+  check('소스 계약 — PR #792 terrainBlend 방식(월드 3겹 회전 샘플 · htFbm · 이끼/올리브/햇빛 연두/마른 풀/흙/잔자갈) · 단색 타일 반복 0', ['HT_TERRAIN_NOISE_GLSL', 'HT_TERRAIN_BLEND_BLOCK', "terrainMat.name = 'terrainBlend'", 'hMoss', 'hOlive', 'hSun', 'hDry', 'htFbm', 'mat2(0.866, -0.5, 0.5, 0.866)', 'mat2(0.5, 0.866, -0.866, 0.5)', 'mat2(0.94, 0.34, -0.34, 0.94)', 'hDirt', 'hWet', 'hGrit'].every((k) => SRC.includes(k)) && !SRC.includes('new THREE.Mesh(geo, ctx.M.grass)'));
+  const sh = { vertexShader: '#include <begin_vertex>', fragmentShader: '#include <map_fragment>', uniforms: {} };
+  mat.onBeforeCompile(sh);
+  check('onBeforeCompile — 월드좌표 varying + aHtMask 전달 · map_fragment 교체(3겹 texture2D + htFbm + hCol 출력)', sh.vertexShader.includes('vHtWPos') && sh.vertexShader.includes('aHtMask') && sh.fragmentShader.includes('vHtWPos') && sh.fragmentShader.includes('vHtMask') && (sh.fragmentShader.match(/texture2D\(map,/g) || []).length === 3 && sh.fragmentShader.includes('htFbm(') && sh.fragmentShader.includes('htH21') && sh.fragmentShader.includes('diffuseColor.rgb = hCol') && !sh.fragmentShader.includes('#include <map_fragment>') && !sh.fragmentShader.includes('NaN'));
+  const geo = ter.geometry, gp = geo.attributes.position, ga = geo.attributes.aHtMask, gc = geo.attributes.color;
+  const mAt = (x, z) => {
+    let bi = 0, bd2 = 1e9;
+    for (let i = 0; i < gp.count; i++) { const dd = (gp.getX(i) - x) ** 2 + (gp.getZ(i) - z) ** 2; if (dd < bd2) { bd2 = dd; bi = i; } }
+    return { dirt: ga.getX(bi), wet: ga.getY(bi), dry: ga.getZ(bi), r: gc.getX(bi), g: gc.getY(bi), b: gc.getZ(bi) };
+  };
+  const pPath = mAt(-14.0, 9.2), pBase = mAt(-8.6, -3.0), pWheat = mAt(-29.3, 2.5), pWheatOut = mAt(-28.4, 2.5);
+  const pBrook = mAt(-7.0, 24.5), pPond = mAt(BROOK.pond.x, BROOK.pond.z), pFar = mAt(12.0, 34.0), pNorth = mAt(-18.0, -24.0);
+  check('흙 마스크 실측 — 길가 · 건물 발치 · 밀밭 주변 · 광장 둘레 > 0.5 / 먼 들판 < 0.05', pPath.dirt > 0.9 && pBase.dirt > 0.5 && pWheat.dirt > 0.5 && pWheatOut.dirt < 0.2 && pFar.dirt < 0.05, { path: +pPath.dirt.toFixed(3), base: +pBase.dirt.toFixed(3), wheat: +pWheat.dirt.toFixed(3), wheatOut: +pWheatOut.dirt.toFixed(3), far: +pFar.dirt.toFixed(3) });
+  check('시냇가 습기 마스크 — 시냇물·연못 가장자리 > 0.8 / 먼 들판 0.05 미만', pBrook.wet > 0.8 && pPond.wet > 0.8 && pFar.wet < 0.05, { brook: +pBrook.wet.toFixed(3), pond: +pPond.wet.toFixed(3), far: +pFar.wet.toFixed(3) });
+  check('기후 편향 — 북쪽 숲은 이끼 쪽(남쪽 열린 초원보다 0.15+ 낮음) · 시냇가는 습기로 편향 0', pNorth.dry < pFar.dry - 0.15 && pBrook.dry < 0.3, { north: +pNorth.dry.toFixed(3), south: +pFar.dry.toFixed(3), brook: +pBrook.dry.toFixed(3) });
+  check('정점 색은 은은한 톤 변주만(0.8~1.25) — 셰이더 팔레트와 이중 착색 0', [pPath, pBase, pFar, pNorth].every((m) => m.r > 0.8 && m.r < 1.25 && m.g > 0.8 && m.g < 1.25 && m.b > 0.8 && m.b < 1.25));
+  check('UV — grass 타일 7.6m 비율(x/7.6, z/7.6) · 노멀·거칠기 맵용', SRC.includes('uv.setXY(i, x / 7.6, z / 7.6)') && Math.abs(geo.attributes.uv.getX(0) - gp.getX(0) / 7.6) < 1e-4 && Math.abs(geo.attributes.uv.getY(0) - gp.getZ(0) / 7.6) < 1e-4);
+  check('밤낮 조명 연동 — terrainBlend 는 MeshStandardMaterial 클론(조명·그림자 수용) · daynight 은 조명만 갱신', mat.isMeshStandardMaterial === true && mat.map && mat.normalMap && mat.roughnessMap && ter.receiveShadow === true && typeof XT.update === 'function');
+  XT.dispose();
 }
 
 function distToBrookJS(x, z) {
