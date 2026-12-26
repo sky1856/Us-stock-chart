@@ -85,19 +85,56 @@ MEASURE_JS = r"""() => {
   const orbitTexts = orbitIds.map(id => {
     const el = document.getElementById(id);
     let text = null;
-    if (el) { const c = el.cloneNode(true); c.querySelectorAll('.hv3-cbtn__cnt, .hv3-cbtn__cd').forEach(n => n.remove()); text = c.textContent.trim(); }
-    return { id, text, aria: el ? el.getAttribute('aria-label') : null, hasSvg: !!(el && el.querySelector('svg')), hasCnt: !!(el && el.querySelector('.hv3-cbtn__cnt')) };
+    const img = el ? el.querySelector('img.hv3-cbtn__img') : null;
+    if (el) { const c = el.cloneNode(true); c.querySelectorAll('.hv3-cbtn__cnt, .hv3-cbtn__cd, .hv3-cbtn__thr').forEach(n => n.remove()); text = c.textContent.trim(); }
+    return { id, text, aria: el ? el.getAttribute('aria-label') : null,
+      hasImg: !!img, imgSrc: img ? img.getAttribute('src') : null,
+      imgOk: !!(img && img.complete && img.naturalWidth > 0),
+      imgCover: img ? getComputedStyle(img).objectFit : null,
+      hasSvg: !!(el && el.querySelector('svg')), hasCnt: !!(el && el.querySelector('.hv3-cbtn__cnt')) };
   });
+  const atkEl = document.getElementById('tAtk');
+  const atkImg = atkEl ? atkEl.querySelector('img.hv3-cbtn__img') : null;
+  const atkImgInfo = atkImg ? { src: atkImg.getAttribute('src'), ok: atkImg.complete && atkImg.naturalWidth > 0, cover: getComputedStyle(atkImg).objectFit } : null;
+  const grpEls = Array.from(document.querySelectorAll('#hv3SlotRow .hv3-slotgrp'));
+  const groups = grpEls.map(g => { const r = R(g); const lab = g.querySelector('.hv3-slotgrp__label'); const au = g.querySelector('.hv3-slotgrp__auto');
+    return { key: g.getAttribute('data-group'), label: lab ? lab.textContent.trim() : '', auto: g.classList.contains('is-auto'),
+      autoBadgeShown: au ? +parseFloat(getComputedStyle(au).opacity).toFixed(2) : null,
+      visibleSlots: g.querySelectorAll('.hv3-slot').length, l: r.l, r: r.r, cx: r.cx, w: r.w }; });
+  const seps = Array.from(document.querySelectorAll('#hv3SlotRow .hv3-slotsep')).map(s => { const r = R(s); return { w: r.w, h: r.h, l: r.l, r: r.r }; });
+  const slotEls = Array.from(document.querySelectorAll('#hv3SlotRow .hv3-slot'));
+  const visSlots = slotEls.filter(s => !s.classList.contains('is-hidden')).length;
+  const potInfo = ['pBtnHp','pBtnMp'].map(id => { const e = document.getElementById(id); const th = e ? e.querySelector('.hv3-cbtn__thr') : null;
+    return { id, auto: !!(e && e.classList.contains('hv3-auto')), thr: th ? (th.getAttribute('data-val') || '') : null, thrOp: th ? +parseFloat(getComputedStyle(th).opacity).toFixed(2) : null,
+      autoAfter: e ? getComputedStyle(e, '::after').content : null }; });
   const atk = document.getElementById('tAtk');
   const atkCs = atk ? getComputedStyle(atk) : null;
   const atkInfo = atk ? { cls: atk.className, border: atkCs.borderTopColor, shadow: atkCs.boxShadow, bg: atkCs.backgroundImage } : null;
+  const lvEl = document.getElementById('a1Emblem');
+  const lvFrame = lvEl ? lvEl.querySelector('.hv3-lv__frame') : null;
+  const lvText = document.getElementById('a1LvBadge');
+  const hpValEl = document.getElementById('hv3HpVal'), mpValEl = document.getElementById('hv3MpVal');
+  const miniLabel = document.querySelector('.hv3-mini-label');
+  const topLeft = {
+    oct: lvFrame ? getComputedStyle(lvFrame).clipPath : null,
+    rivets: lvEl ? lvEl.querySelectorAll('.hv3-lv__rivet').length : 0,
+    lvText: lvText ? lvText.textContent : null,
+    lvTextRect: lvText ? R(lvText) : null,
+    hpVal: hpValEl ? hpValEl.textContent : null, mpVal: mpValEl ? mpValEl.textContent : null,
+    hpValSize: hpValEl ? +parseFloat(getComputedStyle(hpValEl).fontSize).toFixed(1) : null,
+    hpIco: !!(document.querySelector('#barHp .hv3-bar__ico svg')), mpIco: !!(document.querySelector('#barMp .hv3-bar__ico svg')),
+    ticks: document.querySelectorAll('.hv3-bar__ticks').length,
+    cmp: Array.from(document.querySelectorAll('.hv3-mini-cmp')).map(e => e.textContent.trim()),
+    miniLabel: miniLabel ? miniLabel.textContent.trim() : null,
+    miniLabelRect: miniLabel ? R(miniLabel) : null
+  };
   const m = (window.__hud && window.__hud.getMetrics) ? window.__hud.getMetrics() : null;
   const st = document.getElementById('a1Stick'); const stCs = st ? getComputedStyle(st) : null;
   const expCs = document.getElementById('a1ExpBar') ? getComputedStyle(document.getElementById('a1ExpBar')) : null;
   return {
     viewport: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio },
     metrics: m ? { desk: m.desk, u: +m.u.toFixed(3), atk: m.atk, skill: m.skill, orbitR: m.orbitR, clusterInset: m.clusterInset, atkCx: Math.round(m.atkCx), atkCy: Math.round(m.atkCy), lvD: m.lvD, mmSize: m.mmSize, barW: m.barW, menuBtn: m.menuBtn, slotSize: m.slotSize, joyBase: m.joyBase, safe: m.safe } : null,
-    items, slotRow: slotRowR, menuStyle, orbitTexts, atkInfo,
+    items, slotRow: slotRowR, menuStyle, orbitTexts, atkInfo, atkImg: atkImgInfo, groups, seps, visSlots, totalSlots: slotEls.length, potInfo, topLeft,
     menuCount: menuBtns.length, slotCount: slots.length,
     texts: {
       lv: document.getElementById('a1LvBadge').textContent,
@@ -222,6 +259,16 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
     chk(mm['t'] >= it['bars']['b'] - 0.5 and mm['t'] >= st['b'] + 4, '미니맵이 HP/MP 바 바로 아래가 아님 (gap %.1f)' % (mm['t'] - st['b']))
     chk(abs(mm['l'] - st['l']) <= 2.0, '미니맵 좌측 정렬 아님 (%.1f vs %.1f)' % (mm['l'], st['l']))
     chk(mm['b'] <= h - sB, '미니맵 세로 이탈')
+    # ①-2 확정 2안 좌상단 — 팔각 금속 초상화 프레임 · 리본 Lv · 테이퍼드 HP/MP 바(수치·아이콘·눈금) · N/E/S/W 미니맵
+    tl = m['topLeft']
+    chk('polygon(' in (tl['oct'] or ''), '초상화 프레임이 팔각 clip-path 아님: %s' % (tl['oct'],))
+    chk(tl['rivets'] == 4, '초상화 다이아몬드 징 %s개 (4 기대)' % tl['rivets'])
+    chk(tl['lvText'] == 'Lv.1', 'Lv 배지 텍스트 %r' % (tl['lvText'],))
+    chk(tl['hpVal'] == '100/100' and tl['mpVal'] == '60/60', 'HP/MP 수치 표시 %s / %s' % (tl['hpVal'], tl['mpVal']))
+    chk(tl['hpValSize'] and tl['hpValSize'] >= 8, 'HP 수치 글자 크기 %s' % tl['hpValSize'])
+    chk(tl['hpIco'] and tl['mpIco'] and tl['ticks'] == 2, 'HP/MP 아이콘·눈금 %s %s %s' % (tl['hpIco'], tl['mpIco'], tl['ticks']))
+    chk(tl['cmp'] == ['N', 'E', 'S', 'W'], '미니맵 나침반 각인 %s' % (tl['cmp'],))
+    chk(tl['miniLabel'] == '작은 고향 마을', '미니맵 한글 라벨 %r' % (tl['miniLabel'],))
     # ② 상단 중앙 골드 뱃지
     g = it['gold']
     chk(abs(g['cx'] - w / 2) <= 2.0, '골드 뱃지 중앙 정렬 아님 (cx %.1f / %.1f)' % (g['cx'], w / 2))
@@ -245,19 +292,56 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
     chk(atk['w'] >= (64 if mobile else 84), '공격 버튼 크기 %.1f (< %d)' % (atk['w'], 64 if mobile else 84))
     for ot in m['orbitTexts']:
         chk(ot['text'] == '', '%s 버튼에 글자가 남음: %r' % (ot['id'], ot['text']))
-        chk(ot['hasSvg'], '%s 버튼 아이콘 없음' % ot['id'])
+        chk(ot['hasImg'] and ot['imgOk'], '%s 컬러 PNG 아이콘 없음/깨짐: %s' % (ot['id'], ot['imgSrc']))
+        chk('/assets/skills/' in (ot['imgSrc'] or ''), '%s 아이콘이 assets/skills PNG 아님: %s' % (ot['id'], ot['imgSrc']))
+        chk(ot['imgCover'] == 'cover', '%s 아이콘 object-fit %s (cover 기대)' % (ot['id'], ot['imgCover']))
+        chk(not ot['hasSvg'], '%s 에 구형 라인 SVG 잔존' % ot['id'])
         chk(ot['aria'], '%s 버튼 aria-label 없음' % ot['id'])
         if ot['id'] == 'pBtnHp' or ot['id'] == 'pBtnMp':
             chk(ot['hasCnt'], '%s 물약 수 뱃지 없음' % ot['id'])
-    orbit_ids = ['tHeavy', 'hv3-tSkill1', 'hv3-tSkill2', 'hv3-tSkill3', 'tDodge', 'pBtnHp', 'pBtnMp']
-    for oid in orbit_ids:
+    chk(m['atkImg'] and m['atkImg']['ok'] and '/assets/skills/basic_attack.png' in (m['atkImg']['src'] or ''), '기본 공격 컬러 PNG 아님: %s' % (m['atkImg'],))
+    # ① 스킬 부채꼴 — 파란 공격 중심 위·왼·오른쪽 5개만 · 서로 10px+ · 공격과도 8px+
+    fan_ids = ['tHeavy', 'hv3-tSkill1', 'hv3-tSkill2', 'hv3-tSkill3', 'tDodge']
+    for oid in fan_ids:
         o = it[oid]
         chk(not o['hidden'], '%s 숨김' % oid)
         d = math.hypot(o['cx'] - atk['cx'], o['cy'] - atk['cy'])
         gap = d - (atk['w'] / 2 + o['w'] / 2)
-        chk(gap >= 3.0, '%s 와 공격 버튼 간격 %.1fpx (<3)' % (oid, gap))
-        chk(3.0 <= d - atk['w'] / 2 - o['w'] / 2, '%s 겹침' % oid)
-    # ⑤ 하단 퀵슬롯 8칸 + EXP 바 + 숨은 조이스틱
+        chk(gap >= 8.0, '%s 와 공격 버튼 간격 %.1fpx (<8)' % (oid, gap))
+    for i in range(len(fan_ids)):
+        for j in range(i + 1, len(fan_ids)):
+            a = it[fan_ids[i]]; b = it[fan_ids[j]]
+            gap = math.hypot(a['cx'] - b['cx'], a['cy'] - b['cy']) - (a['w'] / 2 + b['w'] / 2)
+            chk(gap >= 10.0, '스킬 부채꼴 간격 %s~%s %.1fpx (<10)' % (fan_ids[i], fan_ids[j], gap))
+    # ② 물약 2개 — 부채꼴 밖 독립 트랙(퀵슬롯 줄 바로 왼쪽 · 하단 정렬)
+    sr0 = m['slotRow']
+    for pid in ('pBtnHp', 'pBtnMp'):
+        o = it[pid]
+        chk(not o['hidden'], '%s 숨김' % pid)
+        d = math.hypot(o['cx'] - atk['cx'], o['cy'] - atk['cy'])
+        chk(d > m['metrics']['orbitR'] + 40, '%s 가 아직 스킬 부채꼴 반경 안(%0.1fpx)' % (pid, d))
+        chk(abs(o['b'] - sr0['b']) <= 1.5, '%s 하단 정렬 아님 (%.1f vs %.1f)' % (pid, o['b'], sr0['b']))
+    gap_row = sr0['l'] - it['pBtnHp']['r']
+    chk(8.0 <= gap_row <= 24.0, 'HP 물약 ↔ 퀵슬롯 줄 간격 %.1fpx (8~24 기대)' % gap_row)
+    gap_pot = it['pBtnHp']['l'] - it['pBtnMp']['r']
+    chk(gap_pot >= 6.0, 'HP↔MP 물약 간격 %.1fpx (<6)' % gap_pot)
+    chk(it['pBtnHp']['w'] >= 40 and it['pBtnMp']['w'] >= 40, '물약 버튼 40px 미만')
+    # ③ 물약 자동 먹기 기본값 ON + 35% 임계 라벨 힌트
+    for pi in m['potInfo']:
+        chk(pi['auto'], '%s hv3-auto 금색 링 기본 OFF' % pi['id'])
+        chk(pi['thr'] == '35%', '%s 임계 라벨 %s (35%% 기대)' % (pi['id'], pi['thr']))
+        chk(pi['thrOp'] >= 0.9, '%s 35%% 라벨 미표시 opacity %s' % (pi['id'], pi['thrOp']))
+    # ④ 하단 중앙 퀵슬롯 — 용도별 3그룹 × 2칸 (요리 · 비약 · 탐험) + 숨김 2칸
+    chk(m['totalSlots'] == 8 and m['visSlots'] == 6, '퀵슬롯 표시 %s / 전체 %s (6 / 8 기대)' % (m['visSlots'], m['totalSlots']))
+    chk(len(m['groups']) == 3, '퀵슬롯 그룹 %d (3 기대)' % len(m['groups']))
+    chk([g['key'] for g in m['groups']] == ['cook', 'elixir', 'explore'], '퀵슬롯 그룹 순서 %s' % [g['key'] for g in m['groups']])
+    for grp, want in zip(m['groups'], ('요리', '비약', '탐험')):
+        chk(want in grp['label'], '그룹 라벨 %s (기대 %s)' % (grp['label'], want))
+        chk(grp['visibleSlots'] == 2, '%s 그룹 칸 수 %d' % (grp['key'], grp['visibleSlots']))
+        chk(not grp['auto'], '%s 그룹 자동 먹기 기본 OFF 아님' % grp['key'])
+    chk(len(m['seps']) == 2 and all(s['w'] >= 0.5 and s['w'] <= 2.5 and s['h'] >= 20 for s in m['seps']), '그룹 구분 헤어라인 %s' % (m['seps'],))
+    chk(m['groups'][0]['r'] < m['seps'][0]['l'] and m['seps'][0]['r'] < m['groups'][1]['l'] and m['groups'][1]['r'] < m['seps'][1]['l'] and m['seps'][1]['r'] < m['groups'][2]['l'], '그룹↔구분선 순서 겹침 %s' % (m['groups'],))
+    # ⑤ 하단 퀵슬롯 6칸 표시(+숨김 2) + EXP 바 + 숨은 조이스틱
     chk(m['slotCount'] == 8, '퀵슬롯 %d칸 (8 기대)' % m['slotCount'])
     sr = m['slotRow']
     chk(abs(sr['cx'] - w / 2) <= 2.0, '퀵슬롯 줄 중앙 정렬 아님 (cx %.1f / %.1f)' % (sr['cx'], w / 2))
@@ -303,6 +387,7 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
         hpAria: g('barHp').getAttribute('aria-valuenow'), mpAria: g('barMp').getAttribute('aria-valuenow'),
         qCnt: g('a1QCnt').textContent, qCur: g('a1QCur').textContent,
         potHp: g('pCntHp').textContent, potMp: g('pCntMp').textContent,
+        hpVal: g('hv3HpVal').textContent, mpVal: g('hv3MpVal').textContent,
         expTf: g('barExp').querySelector('i').style.transform, expAria: g('a1ExpBar').getAttribute('aria-valuenow'),
         cdAtk: { cls: g('tAtk').className, text: g('tAtk').querySelector('.hv3-cbtn__cd').textContent, cd: g('tAtk').style.getPropertyValue('--cd') },
         cdHeavy: { cls: g('tHeavy').className, text: g('tHeavy').querySelector('.hv3-cbtn__cd').textContent }
@@ -316,6 +401,7 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
     chk(st2['lv'] == 'Lv.3', 'level 갱신 %s' % st2['lv'])
     chk(st2['gold'] == '123', 'gold 갱신 %s' % st2['gold'])
     chk(st2['hpTxt'] == 'HP 42 / 100' and st2['mpTxt'] == 'MP 15 / 60', 'HP/MP 텍스트 %s / %s' % (st2['hpTxt'], st2['mpTxt']))
+    chk(st2['hpVal'] == '42/100' and st2['mpVal'] == '15/60', 'HP/MP 수치 표시 갱신 %s / %s' % (st2.get('hpVal'), st2.get('mpVal')))
     chk(_sx(st2['hpTf']) is not None and abs(_sx(st2['hpTf']) - 0.42) < 0.002 and abs(_sx(st2['mpTf']) - 0.25) < 0.002, 'HP/MP 필 %s / %s' % (st2['hpTf'], st2['mpTf']))
     chk(st2['hpAria'] == '42' and st2['mpAria'] == '25', 'HP/MP aria %s / %s' % (st2['hpAria'], st2['mpAria']))
     chk(st2['qCnt'] == '2/4' and st2['qCur'] == '고향의 아침', '퀘스트 갱신 %s %s' % (st2['qCnt'], st2['qCur']))
@@ -392,6 +478,58 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
     chk(not j2['on'] and not j2['state']['active'], '조이스틱 손 떼도 안 꺼짐 %s' % (j2,))
     chk(j3['opacity'] <= 0.05, '조이스틱 페이드아웃 opacity %.2f' % j3['opacity'])
 
+    # ── 8. 자동 먹기 — ↓ 스와이프(요리 슬롯 hv3-q0) · 물약 버튼 · 기본 임계 35% ──
+    auto0 = pg.evaluate("""() => {
+      const h = window.__hud;
+      return { cook: h.getAutoUse('cook'), elixir: h.getAutoUse('elixir'), explore: h.getAutoUse('explore'), hp: h.getAutoUse('hp'), mp: h.getAutoUse('mp'),
+               thrHp: h.getAutoThreshold('hp'), thrMp: h.getAutoThreshold('mp'), state: h.autoUseState() };
+    }""")
+    out[name]['autoDefault'] = auto0
+    chk(auto0['cook'] is False and auto0['elixir'] is False and auto0['explore'] is False, '슬롯 그룹 자동 먹기 기본값 OFF 아님 %s' % (auto0,))
+    chk(auto0['hp'] is True and auto0['mp'] is True, '물약 자동 먹기 기본값 ON 아님 %s' % (auto0,))
+    chk(abs(auto0['thrHp'] - 0.35) < 1e-6 and abs(auto0['thrMp'] - 0.35) < 1e-6, '물약 자동 임계 기본값 %s / %s' % (auto0['thrHp'], auto0['thrMp']))
+
+    def swipe_down(sel):
+        return pg.evaluate("""(sel) => {
+          const el = document.querySelector(sel);
+          const r = el.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2;
+          const mk = (type, cx, cy) => new PointerEvent(type, { pointerType: 'touch', pointerId: 21, clientX: cx, clientY: cy, bubbles: true, cancelable: true, isPrimary: true });
+          el.dispatchEvent(mk('pointerdown', x, y));
+          window.dispatchEvent(mk('pointermove', x, y + 12));
+          window.dispatchEvent(mk('pointermove', x, y + 32));
+          window.dispatchEvent(mk('pointerup', x, y + 32));
+          const g = el.closest('.hv3-slotgrp');
+          const toast = document.getElementById('hv3Toast');
+          return { cls: el.className, grpAuto: g ? g.classList.contains('is-auto') : null,
+                   toast: toast ? toast.textContent : '', toastOn: toast ? toast.classList.contains('is-on') : null,
+                   cook: window.__hud.getAutoUse('cook'), hp: window.__hud.getAutoUse('hp'),
+                   ls: (() => { try { return localStorage.getItem('hv3.autoUse.v1'); } catch (e) { return null; } })() };
+        }""", sel)
+
+    pg.wait_for_timeout(120)
+    sw1 = swipe_down('#hv3-q0')
+    out[name]['swipeCookOn'] = sw1
+    chk(sw1['grpAuto'] is True and sw1['cook'] is True, '요리 슬롯 ↓ 스와이프 → AUTO ON 실패 %s' % (sw1,))
+    chk(sw1['toast'] == '자동 먹기 켜짐' and sw1['toastOn'], '자동 먹기 켜짐 토스트 %r' % (sw1['toast'],))
+    chk(sw1['ls'] is not None and '"cook":true' in sw1['ls'], 'localStorage 저장 %s' % (sw1['ls'],))
+    pg.wait_for_timeout(280)
+    badge = pg.evaluate("""() => { const g = document.querySelector('#hv3SlotRow .hv3-slotgrp[data-group=\"cook\"]');
+      const b = g.querySelector('.hv3-slotgrp__auto'); const ring = g.querySelector('.hv3-slotgrp__ring');
+      return { badgeOp: +parseFloat(getComputedStyle(b).opacity).toFixed(2), ringOp: +parseFloat(getComputedStyle(ring).opacity).toFixed(2), badgeText: b.textContent.trim() }; }""")
+    out[name]['autoBadge'] = badge
+    chk(badge['badgeOp'] >= 0.9 and badge['ringOp'] >= 0.9 and badge['badgeText'] == '자동', '자동 켜짐 표시(배지·링) %s' % (badge,))
+    pg.wait_for_timeout(120)
+    sw2 = swipe_down('#hv3-q0')
+    out[name]['swipeCookOff'] = sw2
+    chk(sw2['grpAuto'] is False and sw2['cook'] is False and sw2['toast'] == '자동 먹기 꺼짐', '요리 슬롯 ↓ 스와이프 재차 → AUTO OFF 실패 %s' % (sw2,))
+    swp = swipe_down('#pBtnHp')
+    out[name]['swipePotOff'] = swp
+    chk(swp['hp'] is False and swp['toast'] == '자동 먹기 꺼짐', 'HP 물약 ↓ 스와이프 → AUTO OFF 실패 %s' % (swp,))
+    pg.wait_for_timeout(500)
+    swp2 = swipe_down('#pBtnHp')
+    out[name]['swipePotOn'] = swp2
+    chk(swp2['hp'] is True and swp2['toast'] == '자동 먹기 켜짐', 'HP 물약 ↓ 스와이프 재차 → AUTO ON 실패 %s' % (swp2,))
+
     # 모바일: 오른쪽 절반 터치는 조이스틱을 열지 않는다 (멀티터치 분리)
     if mobile:
         right = pg.evaluate("""() => {
@@ -403,6 +541,112 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
         }""")
         chk(not right, '오른쪽 절반 터치에 조이스틱이 열림')
         out[name]['joystickRightBlocked'] = not right
+
+
+def run_auto_suite(pw, base, fails, out):
+    """자동 먹기(물약 35% 임계) — qa/hudv3_auto_harness.html 에서 onAutoPotion / onAutoUseChange 콜백 검증."""
+    br = pw.chromium.launch(executable_path=CHROME, args=ARGS)
+    ctx = br.new_context(viewport={'width': 1280, 'height': 800}, device_scale_factor=1, user_agent=DESKTOP_UA)
+    pg = ctx.new_page()
+    errs = []
+    pg.on('pageerror', lambda e: errs.append('pageerror:' + str(e)[:300]))
+    pg.on('console', lambda mm: errs.append('console:' + mm.text[:200]) if mm.type == 'error' else None)
+    pg.goto(base + '/qa/hudv3_auto_harness.html', wait_until='domcontentloaded', timeout=60000)
+    pg.wait_for_function('() => window.__hudV3Ready === true', timeout=20000)
+    pg.wait_for_timeout(150)
+
+    def chk(cond, msg):
+        if not cond:
+            fails.append('[auto] ' + msg)
+
+    def hits():
+        return pg.evaluate("() => JSON.parse(JSON.stringify(window.__hudV3Hits))")
+
+    info = pg.evaluate("""() => { const h = window.__hud; return { thrHp: h.getAutoThreshold('hp'), thrMp: h.getAutoThreshold('mp'), hpOn: h.getAutoUse('hp'), mpOn: h.getAutoUse('mp'),
+      hpAutoClass: document.getElementById('pBtnHp').classList.contains('hv3-auto'), thr: document.getElementById('pBtnHp').querySelector('.hv3-cbtn__thr').getAttribute('data-val') }; }""")
+    out['auto'] = {'initial': info}
+    chk(abs(info['thrHp'] - 0.35) < 1e-6 and abs(info['thrMp'] - 0.35) < 1e-6, '기본 임계 35%% 아님 %s' % (info,))
+    chk(info['hpOn'] and info['mpOn'] and info['hpAutoClass'] and info['thr'] == '35%', '물약 자동 기본 ON/35%% 라벨 %s' % (info,))
+
+    # 1) hp 50% → 미트리거
+    pg.evaluate("() => window.__hud.update({ hp: 50, maxHp: 100 })")
+    pg.wait_for_timeout(150)
+    h1 = hits()
+    chk(h1['autoPotion'] == [], 'HP 50%% 에서 자동 사용이 터짐 %s' % (h1['autoPotion'],))
+
+    # 2) hp 34% → onAutoPotion('hp') 1회
+    pg.evaluate("() => window.__hud.update({ hp: 34 })")
+    pg.wait_for_timeout(150)
+    h2 = hits()
+    chk(h2['autoPotion'] == ['hp'], 'HP 34%% → onAutoPotion(hp) 미트리거 %s' % (h2['autoPotion'],))
+
+    # 3) 연속 호출 방지(쿨타임) — 즉시 다시 낮아도 추가 호출 0
+    pg.evaluate("() => window.__hud.update({ hp: 20 })")
+    pg.wait_for_timeout(200)
+    h3 = hits()
+    chk(h3['autoPotion'] == ['hp'], '쿨타임 중 중복 호출 %s' % (h3['autoPotion'],))
+
+    # 4) mp 50% → 미트리거
+    pg.evaluate("() => window.__hud.update({ mp: 30, maxMp: 60 })")
+    pg.wait_for_timeout(120)
+    chk(hits()['autoPotion'] == ['hp'], 'MP 50%% 에서 자동 사용이 터짐 %s' % (hits()['autoPotion'],))
+
+    # 5) 쿨타임(1.5s) 경과 후 hp 20% 재트리거
+    pg.wait_for_timeout(1650)
+    pg.evaluate("() => window.__hud.update({ hp: 20 })")
+    pg.wait_for_timeout(150)
+    h5 = hits()
+    chk(h5['autoPotion'] == ['hp', 'hp'], '쿨타임 후 HP 재트리거 실패 %s' % (h5['autoPotion'],))
+
+    # 6) 재고 0 → 미트리거
+    pg.evaluate("() => window.__hud.update({ potions: { hp: 0, mp: 2 } })")
+    pg.wait_for_timeout(1650)
+    pg.evaluate("() => window.__hud.update({ hp: 10 })")
+    pg.wait_for_timeout(150)
+    chk(hits()['autoPotion'] == ['hp', 'hp'], '재고 0 인데 자동 사용이 터짐 %s' % (hits()['autoPotion'],))
+
+    # 7) mp 35%(21/60) → onAutoPotion('mp')
+    pg.evaluate("() => window.__hud.update({ mp: 21 })")
+    pg.wait_for_timeout(150)
+    h7 = hits()
+    chk(h7['autoPotion'] == ['hp', 'hp', 'mp'], 'MP 35%% → onAutoPotion(mp) 미트리거 %s' % (h7['autoPotion'],))
+
+    # 8) 임계치 변경 setAutoThreshold('hp', 0.5) → 저장 · 45% 에서 트리거
+    th = pg.evaluate("""() => { const h = window.__hud; h.setAutoThreshold('hp', 0.5); h.update({ hp: 100, mp: 60, potions: { hp: 2, mp: 2 } });
+      return { v: h.getAutoThreshold('hp'), ls: (() => { try { return localStorage.getItem('hv3.autoThreshold.v1'); } catch (e) { return null; } })(), label: document.getElementById('pBtnHp').querySelector('.hv3-cbtn__thr').getAttribute('data-val') }; }""")
+    out['auto']['threshold'] = th
+    chk(abs(th['v'] - 0.5) < 1e-6 and '"hp":0.5' in (th['ls'] or '') and th['label'] == '50%', 'setAutoThreshold 저장/라벨 %s' % (th,))
+    pg.wait_for_timeout(1650)
+    pg.evaluate("() => window.__hud.update({ hp: 45 })")
+    pg.wait_for_timeout(150)
+    h8 = hits()
+    chk(h8['autoPotion'] == ['hp', 'hp', 'mp', 'hp'], '임계 50%% 에서 HP 45%% 트리거 실패 %s' % (h8['autoPotion'],))
+
+    # 9) 자동 OFF → 미트리거 + onAutoUseChange 콜백
+    pg.evaluate("() => window.__hud.setAutoUse('hp', false)")
+    pg.wait_for_timeout(1650)
+    pg.evaluate("() => window.__hud.update({ hp: 10 })")
+    pg.wait_for_timeout(150)
+    h9 = hits()
+    chk(h9['autoPotion'] == ['hp', 'hp', 'mp', 'hp'], '자동 OFF 인데 자동 사용이 터짐 %s' % (h9['autoPotion'],))
+    chk(['hp', False] in h9['autoUse'], 'onAutoUseChange(hp,false) 콜백 미호출 %s' % (h9['autoUse'],))
+    # 10) 물약 버튼 ↓ 스와이프 → 다시 ON + 콜백 + 토스트
+    sw = pg.evaluate("""() => { const el = document.getElementById('pBtnHp'); const r = el.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const mk = (t, cx, cy) => new PointerEvent(t, { pointerType: 'touch', pointerId: 31, clientX: cx, clientY: cy, bubbles: true, cancelable: true, isPrimary: true });
+      el.dispatchEvent(mk('pointerdown', x, y)); window.dispatchEvent(mk('pointermove', x, y + 32)); window.dispatchEvent(mk('pointerup', x, y + 32));
+      return { on: window.__hud.getAutoUse('hp'), toast: document.getElementById('hv3Toast').textContent, cls: el.className }; }""")
+    out['auto']['swipePotion'] = sw
+    chk(sw['on'] is True and sw['toast'] == '자동 먹기 켜짐' and 'hv3-auto' in sw['cls'], '물약 ↓ 스와이프 ON 실패 %s' % (sw,))
+    h10 = hits()
+    chk(['hp', True] in h10['autoUse'], 'onAutoUseChange(hp,true) 콜백 미호출 %s' % (h10['autoUse'],))
+    # 11) 임계치 안전 범위 clamp
+    cl = pg.evaluate("() => { const h = window.__hud; h.setAutoThreshold('mp', 1.5); const hi = h.getAutoThreshold('mp'); h.setAutoThreshold('mp', 0.01); const lo = h.getAutoThreshold('mp'); h.setAutoThreshold('mp', 0.35); return { hi, lo }; }")
+    chk(abs(cl['hi'] - 0.95) < 1e-6 and abs(cl['lo'] - 0.05) < 1e-6, '임계치 clamp %s' % (cl,))
+
+    out['auto']['hits'] = hits()
+    if errs:
+        fails.append('[auto] 오류 %s' % (errs[:4],))
+    ctx.close(); br.close()
 
 
 def main():
@@ -442,6 +686,8 @@ def main():
         if errs2:
             fails.append('[mobile] 오류 %s' % errs2[:4])
         ctx.close(); br.close()
+        # ── 자동 먹기 (물약 35% 임계 · onAutoPotion / onAutoUseChange) ──
+        run_auto_suite(pw, base, fails, out)
     srv.shutdown()
 
     out['fails'] = fails

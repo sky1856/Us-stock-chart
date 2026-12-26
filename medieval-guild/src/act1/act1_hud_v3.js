@@ -24,7 +24,7 @@
  * ========================================================================== */
 
 export const MODULE_ID = 'act1_hud_v3';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.1.0';
 
 /* ──────────────────────────────────────────────────────────────────────────
  * SVG 아이콘 — 확정 시안 화법
@@ -78,59 +78,31 @@ const MENU_ICONS = {
     '<rect x="8" y="43" width="48" height="8.4" rx="4.2" fill="url(#hv3-silver)" stroke="#15130f" stroke-width="2.4"/>'
 };
 
-/* 공격 버튼 — 은빛 검 (좌상단으로 뻗은 대각선 검) */
-const SWORD_ICON =
-  '<g transform="rotate(-45 32 32)">' +
-  '<path d="M32 2.5 L39.5 13.5 V40 H24.5 V13.5 Z" fill="url(#hv3-blade)" stroke="#0c1a29" stroke-width="2.2" stroke-linejoin="round"/>' +
-  '<path d="M32 5.5 V40" stroke="#74889c" stroke-width="1.6" stroke-linecap="round"/>' +
-  '<rect x="14" y="40" width="36" height="7.2" rx="3.4" fill="url(#hv3-hilt)" stroke="#0c1a29" stroke-width="2.2"/>' +
-  '<rect x="28.6" y="47" width="6.8" height="10" rx="2" fill="#8e9aa9" stroke="#0c1a29" stroke-width="2"/>' +
-  '<circle cx="32" cy="59.4" r="3.7" fill="url(#hv3-hilt)" stroke="#0c1a29" stroke-width="2"/>' +
-  '</g>';
-
-/* 부채꼴 아이콘 — 라인 에칭 (currentColor · 글자 0) */
-const LINE_G = '<g fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round">';
-const SUN_ICON =
-  '<circle cx="32" cy="32" r="6.4" fill="currentColor" stroke="none"/>' +
-  LINE_G +
-  [0, 45, 90, 135, 180, 225, 270, 315].map(function (a) {
-    var r = a * Math.PI / 180;
-    return '<line x1="' + (32 + Math.cos(r) * 11.5).toFixed(1) + '" y1="' + (32 + Math.sin(r) * 11.5).toFixed(1) +
-      '" x2="' + (32 + Math.cos(r) * 22).toFixed(1) + '" y2="' + (32 + Math.sin(r) * 22).toFixed(1) + '"/>';
-  }).join('') + '</g>';
-
-const SLASH_ICON = /* 연속 베기 */ LINE_G +
-  '<path d="M10 46 C20 24 38 12 56 14"/>' +
-  '<path d="M12 30 C24 14 40 7 56 9"/>' +
-  '<path d="M14 56 C26 46 40 42 56 43"/>' +
-  '</g>';
-
-const THRUST_ICON = /* 돌진 찌르기 */ LINE_G +
-  '<path d="M10 54 L48 16"/>' +
-  '<path d="M48 16 L36 19"/><path d="M48 16 L45 28"/>' +
-  '<path d="M13 51 L7 45"/><path d="M19 45 L14 40"/>' +
-  '<path d="M30 42 H18"/><path d="M36 36 H24"/>' +
-  '</g>';
-
-const HEAVY_ICON = /* 강공격 — 내려찍는 전투망치 */ '<g fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round">' +
-  '<rect x="14" y="9" width="36" height="16" rx="3.6" fill="currentColor" stroke="none"/>' +
-  '<path d="M32 25 V52"/>' +
-  '<path d="M22 56 H42"/>' +
-  '<path d="M10 40 L16 45"/><path d="M54 40 L48 45"/>' +
-  '</g>';
-
-const DODGE_ICON = /* 구르기 — 초승달 궤적 */ LINE_G +
-  '<path d="M12 50 C18 27 37 11 55 13 C43 20 31 33 25 54 Z" fill="currentColor" stroke="none"/>' +
-  '<path d="M8 37 L19 39"/><path d="M9 46 L20 45"/>' +
-  '</g>';
-
-function potionIcon(liquid) {
-  return LINE_G +
-    '<path d="M25 8 H39"/><path d="M28 8 V20 C20 24 17 34 19 42 C21 53 43 53 45 42 C47 34 44 24 36 20 V8"/>' +
-    '</g>' +
-    '<path d="M22 37 C24 30.5 40 30.5 42 37 C43.5 44 41 48 32 48 C23 48 20.5 44 22 37 Z" fill="' + liquid + '" stroke="none"/>' +
-    '<circle cx="27.4" cy="39" r="2" fill="rgba(255,255,255,.55)" stroke="none"/>';
+/* ── 컬러 스킬/물약 아이콘 — 저장소 최신 PNG (medieval-guild/assets/skills/*.png) ──
+ *  단색 라인 SVG 대신 이미 저장소에 있는 컬러 아이콘을 원형 버튼 안에 꽉 차게(object-fit:cover) 넣는다.
+ *  경로는 이 모듈(import.meta.url) 기준 상대 → act1.html · hud-v3-preview.html · qa 하네스 어디서든 동일 */
+function skillAsset(file) {
+  try { return new URL('../../assets/skills/' + file, import.meta.url).href; }
+  catch (e) { return './assets/skills/' + file; }
 }
+const SKILL_ICON = {
+  attack:   skillAsset('basic_attack.png'),   /* 기본 공격 — 교차 검 */
+  heavy:    skillAsset('whirlwind.png'),      /* 강공격 — 붉은 회오리 */
+  dodge:    skillAsset('dash.png'),           /* 회피 — 질주 잔상 */
+  skill1:   skillAsset('fireball.png'),       /* 화염구 */
+  skill2:   skillAsset('multishot.png'),      /* 연속 사격 */
+  skill3:   skillAsset('frost_meteor.png'),   /* 서리 운석 */
+  reserve:  skillAsset('poison_dagger.png'),  /* 독 단검(예비) */
+  potionHp: skillAsset('hp_potion.png'),      /* HP 물약 */
+  potionMp: skillAsset('mp_potion.png')       /* MP 물약 */
+};
+
+function pngIcon(src, cls) {
+  return '<img class="hv3-cbtn__img' + (cls ? ' ' + cls : '') + '" src="' + src + '" alt="" aria-hidden="true" draggable="false">';
+}
+
+/* 부채꼴 동적 상호작용 아이콘 — 라인 에칭 (currentColor · 글자 0) */
+const LINE_G = '<g fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round">';
 
 const INTERACT_ICON = /* 상호작용 — 도는 화살표 + 손가락 점 */ LINE_G +
   '<path d="M51 31 A19 19 0 1 1 41 15"/>' +
@@ -146,6 +118,19 @@ const COIN_ICON =
   '<path d="M12 22 C16 12 25 7 34 7" fill="none" stroke="rgba(255,255,240,.65)" stroke-width="3" stroke-linecap="round"/>' +
   '</svg>';
 
+/* 좌상단 HP/MP 바 왼쪽 시작점 아이콘 힌트 — 방패(HP) · 물방울(MP) */
+const SHIELD_ICON =
+  '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">' +
+  '<path d="M8 .9 13.8 2.7v4.9c0 3.7-2.3 6.4-5.8 7.9C4.5 14 2.2 11.3 2.2 7.6V2.7z" fill="#e6bf76" stroke="#2e1c0d" stroke-width="1.1" stroke-linejoin="round"/>' +
+  '<path d="M8 2.5 12.3 3.9v3.7c0 2.9-1.7 5-4.3 6.2C5.4 12.6 3.7 10.5 3.7 7.6V3.9z" fill="#9b2c26" stroke="#4a1512" stroke-width=".7"/>' +
+  '<path d="M8 4.1v7.6" stroke="rgba(255,226,186,.55)" stroke-width=".8"/>' +
+  '</svg>';
+const DROP_ICON =
+  '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">' +
+  '<path d="M8 1.1C8 1.1 3.3 6.5 3.3 10a4.7 4.7 0 0 0 9.4 0C12.7 6.5 8 1.1 8 1.1z" fill="#4f9be8" stroke="#0c2544" stroke-width="1.1"/>' +
+  '<path d="M6 10.4c.2 1.5 1.1 2.4 2.4 2.6" fill="none" stroke="rgba(224,244,255,.75)" stroke-width="1.1" stroke-linecap="round"/>' +
+  '</svg>';
+
 function silverSvg(inner) {
   return '<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">' + inner + '</svg>';
 }
@@ -153,19 +138,43 @@ function lineSvg(inner, cls) {
   return '<svg class="hv3-ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 64 64" aria-hidden="true" focusable="false">' + inner + '</svg>';
 }
 
-/* 부채꼴 배치 — 확정 시안 각도(도) · 7개 고정 + 동적 상호작용 1개(기본 숨김) */
+/* 부채꼴 배치 — 파란 발광 기본 공격을 중심으로 위·왼·오른쪽 5개만(48° 간격 · 원 간격 10px+)
+ * 물약 2개(HP·MP)는 부채꼴에서 완전히 빼서 퀵슬롯 줄 왼쪽의 독립 트랙에 둔다. */
 const ORBIT = [
-  { id: 'hv3-tSkill2', act: 'skill2', deg: -134 },
-  { id: 'tHeavy', act: 'heavy', deg: -88 },
-  { id: 'hv3-tSkill1', act: 'skill1', deg: -44 },
-  { id: 'hv3-tSkill3', act: 'skill3', deg: 0 },
-  { id: 'pBtnHp', act: 'potion-hp', deg: 48 },
-  { id: 'tDodge', act: 'dodge', deg: 130 },
-  { id: 'pBtnMp', act: 'potion-mp', deg: 176 },
-  { id: 'tAct', act: 'interact', deg: 89, hidden: true }
+  { id: 'hv3-tSkill2', act: 'skill2', deg: 159 },
+  { id: 'hv3-tSkill1', act: 'skill1', deg: -145.5 },
+  { id: 'tHeavy', act: 'heavy', deg: -90 },
+  { id: 'hv3-tSkill3', act: 'skill3', deg: -34.5 },
+  { id: 'tDodge', act: 'dodge', deg: 21 },
+  { id: 'tAct', act: 'interact', deg: 90, hidden: true }
 ];
 
 const SLOT_COUNT = 8;
+const SLOT_VISIBLE = 6;
+
+/* 하단 중앙 퀵슬롯 — 용도별 3그룹 × 2칸 (요리/버프 · 비약/귀환 · 탐험/탈것) + 숨김 2칸(DOM/ID 호환) */
+const SLOT_GROUPS = [
+  { key: 'cook', label: '요리', slots: [0, 1], wm: 'wmCook' },
+  { key: 'elixir', label: '비약', slots: [2, 3], wm: 'wmElixir' },
+  { key: 'explore', label: '탐험', slots: [4, 5], wm: 'wmExplore' }
+];
+
+/* 빈 퀵슬롯 워터마크 — 그룹 용도를 한눈에 알려주는 작은 반투명 실루엣 */
+const SLOT_WM = {
+  wmCook: '<svg viewBox="0 0 40 40" aria-hidden="true" focusable="false"><g fill="currentColor"><path d="M11.2 6c.9 0 1.5.7 1.5 1.5V15c0 1.3.6 2.1 1.6 2.4V6.8c0-.8.6-1.3 1.4-1.3s1.4.5 1.4 1.3v10.6c1-.3 1.6-1.1 1.6-2.4V7.5c0-.8.6-1.5 1.5-1.5s1.5.7 1.5 1.5V15c0 3.2-1.9 5.3-4.6 5.9V33c0 1-.8 1.7-1.8 1.7s-1.8-.7-1.8-1.7V20.9c-2.7-.6-4.6-2.7-4.6-5.9V7.5C9.7 6.7 10.3 6 11.2 6z"/><path d="M27 6c2.8 0 5 3 5 7 0 2.7-1.2 4.6-3.2 5.4V33c0 1-.8 1.7-1.8 1.7s-1.8-.7-1.8-1.7V6.6c0-.3.3-.6.8-.6z"/></g><path d="M8 32h24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  wmElixir: '<svg viewBox="0 0 40 40" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 7h6M18.5 7v5.2L12 24.5c-1.1 2.2.4 4.8 2.9 4.8h10.2c2.5 0 4-2.6 2.9-4.8l-6.5-12.3V7"/><path d="M13.8 25.5c3 1.6 9.4 1.6 12.4 0"/></g><circle cx="17.4" cy="28.4" r="1.3" fill="currentColor"/><circle cx="21.8" cy="30.2" r="1" fill="currentColor"/></svg>',
+  wmExplore: '<svg viewBox="0 0 40 40" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6v3M14.5 9h11M17 9c0 6 5 7 5 13 0 4-2 7-2 10M23 9c0 6-5 7-5 13 0 4 2 7 2 10"/><path d="M11 30c3-2.2 5.6-2.2 9 0s6 2.2 9 0"/></g></svg>'
+};
+
+/* ── 자동 먹기 (아래로 스와이프 ↓ · 길게 누르기 · 우클릭) — localStorage 저장 ── */
+const AUTO_KEYS = ['cook', 'elixir', 'explore', 'hp', 'mp'];
+const AUTO_DEFAULT = { cook: false, elixir: false, explore: false, hp: true, mp: true };
+const AUTO_STORE_KEY = 'hv3.autoUse.v1';
+const AUTO_THRESHOLD_KEY = 'hv3.autoThreshold.v1';
+const AUTO_POTION_THRESHOLD = 0.35;   /* 물약 자동 먹기 임계치 — HP/MP 35% 이하 */
+const AUTO_POTION_COOLDOWN_MS = 1500; /* 중복 연속 호출 방지 */
+const SWIPE_THRESHOLD = 22;           /* ↓ 스와이프 인정 거리(px) */
+const LONGPRESS_MS = 650;
 
 const DEFAULT_STATE = {
   level: 1,
@@ -190,105 +199,195 @@ function seeded(seed) {
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
- * 미니맵 기본 화가 — 확정 시안의 밀밭 마을 지형(양피지 지도 · 길 · 숲 · 연못 · NPC 점 · 흰 화살표)
+ * 미니맵 지형 레이어 — 확정 시안 2안(concept-hud-topleft-b-engraved.png)의 고밀도 마을 지도
+ *  둥근 돌 광장 · 방사형 흙길 · 지붕/건물 배치 · 북쪽/외곽 숲 · 서남 시냇물 · 황금 그리드
+ *  overlay=true 이면 본편 paintMinimap 실시간 점/화살표/마커 위에 은은하게(overlay 블렌드) 겹친다.
+ *  결정론(고정 시드) · 외부 이미지 0
  * ────────────────────────────────────────────────────────────────────────── */
-function paintConceptMinimap(ctx, S) {
+function paintEngravedVillage(ctx, S, overlay) {
   var U = S / 134;
-  ctx.clearRect(0, 0, S, S);
-  var g = ctx.createLinearGradient(0, 0, S, S);
-  g.addColorStop(0, '#a89d7e'); g.addColorStop(0.48, '#938c6d'); g.addColorStop(1, '#79745a');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
-
-  var rnd = seeded(20261226);
-  var i, x, y, r;
-  /* 지형 얼룩 (결정론) */
-  for (i = 0; i < 80; i++) {
-    x = rnd() * S; y = rnd() * S; r = (4 + rnd() * 9) * U;
-    ctx.fillStyle = i % 3 === 0 ? 'rgba(130,126,90,.20)' : (i % 3 === 1 ? 'rgba(88,97,66,.20)' : 'rgba(166,156,116,.16)');
-    ctx.beginPath(); ctx.ellipse(x, y, r * (1 + rnd() * 0.7), r, rnd() * 3, 0, Math.PI * 2); ctx.fill();
-  }
-  function cluster(cx, cy, rw, rh, n, fill, sd) {
-    var rr = seeded(sd || 7);
-    for (var k = 0; k < n; k++) {
-      var ax = (cx + (rr() - 0.5) * rw * 2) * S, ay = (cy + (rr() - 0.5) * rh * 2) * S, ar = (3.2 + rr() * 3.4) * U;
-      ctx.fillStyle = fill;
-      ctx.beginPath(); ctx.ellipse(ax, ay, ar * 1.25, ar, rr() * 3, 0, Math.PI * 2); ctx.fill();
-    }
-  }
-  /* 숲 덩어리 — 좌상단 · 위쪽 · 우하단 근처 */
-  cluster(0.10, 0.36, 0.08, 0.12, 12, 'rgba(62,74,54,.78)', 31);
-  cluster(0.33, 0.13, 0.10, 0.07, 11, 'rgba(66,78,58,.72)', 32);
-  cluster(0.20, 0.80, 0.08, 0.10, 12, 'rgba(56,68,50,.80)', 33);
-  cluster(0.64, 0.80, 0.07, 0.08, 8, 'rgba(70,82,60,.62)', 34);
-  cluster(0.60, 0.56, 0.045, 0.05, 5, 'rgba(62,86,56,.66)', 35);
-  /* 밀밭 (우상단 밝은 황금빛) */
+  var cx = S * 0.5, cy = S * 0.5;
   ctx.save();
-  ctx.fillStyle = 'rgba(214,193,132,.30)';
-  ctx.beginPath(); ctx.ellipse(0.84 * S, 0.20 * S, 0.22 * S, 0.16 * S, -0.5, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(0.72 * S, 0.34 * S, 0.14 * S, 0.09 * S, 0.3, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
+  if (overlay) ctx.globalCompositeOperation = 'overlay';
+  var i, a, r, x, y;
 
-  /* 길 — 오른쪽 위에서 내려와 중앙 교차 → 왼쪽 · 아래로 */
-  function road(pts, w, col) {
-    ctx.beginPath(); ctx.moveTo(pts[0] * S, pts[1] * S);
-    for (var k = 2; k < pts.length; k += 6) {
-      ctx.quadraticCurveTo(pts[k] * S, pts[k + 1] * S, pts[k + 2] * S, pts[k + 3] * S);
+  if (!overlay) {
+    ctx.clearRect(0, 0, S, S);
+    var base = ctx.createRadialGradient(cx, cy, S * 0.05, cx, cy, S * 0.78);
+    base.addColorStop(0, '#6f6a4c'); base.addColorStop(0.5, '#57523a'); base.addColorStop(0.82, '#3c3826'); base.addColorStop(1, '#262417');
+    ctx.fillStyle = base; ctx.fillRect(0, 0, S, S);
+    var rnd = seeded(20261226);
+    for (i = 0; i < 90; i++) {
+      x = rnd() * S; y = rnd() * S; r = (4 + rnd() * 9) * U;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(128,116,72,.20)' : (i % 3 === 1 ? 'rgba(74,84,52,.20)' : 'rgba(160,140,90,.12)');
+      ctx.beginPath(); ctx.ellipse(x, y, r * (1 + rnd() * 0.7), r, rnd() * 3, 0, Math.PI * 2); ctx.fill();
     }
-    ctx.lineWidth = w; ctx.strokeStyle = col; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke();
   }
-  var mainRd = [0.76, 0.0, 0.66, 0.16, 0.56, 0.34, 0.50, 0.50, 0.52, 0.70, 0.54, 1.0];
-  var leftRd = [0.0, 0.58, 0.16, 0.54, 0.34, 0.52, 0.50, 0.50, 0.68, 0.46, 0.86, 0.42];
-  road(mainRd, 12 * U, 'rgba(70,60,40,.42)'); road(leftRd, 12 * U, 'rgba(70,60,40,.42)');
-  road(mainRd, 9 * U, '#d6cba9'); road(leftRd, 9 * U, '#d6cba9');
-  road(mainRd, 5.5 * U, 'rgba(226,217,188,.85)'); road(leftRd, 5.5 * U, 'rgba(226,217,188,.85)');
 
-  /* 연못 (좌하단) */
-  ctx.beginPath(); ctx.arc(0.075 * S, 0.70 * S, 6.2 * U, 0, Math.PI * 2);
-  ctx.fillStyle = '#62809a'; ctx.fill();
-  ctx.lineWidth = 1.6 * U; ctx.strokeStyle = '#3d5366'; ctx.stroke();
-  ctx.beginPath(); ctx.arc(0.075 * S, 0.70 * S, 3.6 * U, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(150,190,215,.45)'; ctx.fill();
-
-  /* 바위 · 관목 점 (작은 동그라미) */
-  var dots = [
-    [0.38, 0.42, 4.2, '#e5cb72', '#4a3a12'],
-    [0.40, 0.89, 4.6, '#f0a23c', '#4a2a08'],
-    [0.21, 0.20, 3.6, '#6f95c4', '#1d2d42'],
-    [0.79, 0.62, 3.2, '#d0a74e', '#3d2c10'],
-    [0.22, 0.52, 2.6, '#59492f', null],
-    [0.72, 0.30, 2.8, '#59492f', null],
-    [0.58, 0.16, 2.6, '#4f6046', null],
-    [0.30, 0.68, 2.8, '#4f6046', null]
+  /* 길이 뚫고 나가는 8방향(북·북동·동·남동·남·남서·서·북서) — 숲 사이 틈 */
+  var roadDirs = [
+    [0.0, -1.0], [0.72, -0.72], [1.0, -0.08], [0.62, 0.78],
+    [-0.08, 1.0], [-0.74, 0.68], [-1.0, -0.05], [-0.7, -0.7]
   ];
-  for (i = 0; i < dots.length; i++) {
-    var d = dots[i];
-    ctx.beginPath(); ctx.arc(d[0] * S, d[1] * S, d[2] * U, 0, Math.PI * 2);
-    ctx.fillStyle = d[3]; ctx.fill();
-    if (d[4]) { ctx.lineWidth = 1.3 * U; ctx.strokeStyle = d[4]; ctx.stroke(); }
+  function nearRoad(px, py) {
+    for (var d = 0; d < roadDirs.length; d++) {
+      var dx = px - cx, dy = py - cy;
+      var len = Math.sqrt(roadDirs[d][0] * roadDirs[d][0] + roadDirs[d][1] * roadDirs[d][1]);
+      var ux = roadDirs[d][0] / len, uy = roadDirs[d][1] / len;
+      var t = dx * ux + dy * uy; if (t < 0) continue;
+      var px2 = dx - ux * t, py2 = dy - uy * t;
+      if (Math.sqrt(px2 * px2 + py2 * py2) < S * 0.075) return true;
+    }
+    return false;
   }
-  /* 마을 집 아이콘 (우상단) */
+
+  /* 외곽 숲 — 북쪽 두터운 띠 + 사방 가장자리 숲 (결정론) */
+  var fr = seeded(771);
+  var forestCol = overlay ? 'rgba(40,62,34,.9)' : '#2e4027';
+  var forestHi = overlay ? 'rgba(66,92,48,.8)' : '#3d5230';
+  for (i = 0; i < 420; i++) {
+    a = fr() * Math.PI * 2;
+    var rad = (0.41 + fr() * 0.22) * S;
+    x = cx + Math.cos(a) * rad; y = cy + Math.sin(a) * rad * 0.96;
+    if (x < -6 || x > S + 6 || y < -6 || y > S + 6) continue;
+    if (nearRoad(x, y)) continue;
+    if (y > cy + S * 0.34 && fr() < 0.45) continue;
+    r = (4.2 + fr() * 5.2) * U;
+    ctx.fillStyle = fr() < 0.35 ? forestHi : forestCol;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  /* 북쪽 숲 띠 (시안처럼 짙은 숲 벽) */
+  for (i = 0; i < 80; i++) {
+    x = (i / 80) * S + (fr() - 0.5) * 4 * U;
+    y = (0.045 + fr() * 0.075) * S;
+    if (nearRoad(x, y)) continue;
+    r = (4.8 + fr() * 3.6) * U;
+    ctx.fillStyle = fr() < 0.4 ? forestHi : forestCol;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+
+  /* 서남 시냇물 — 굽이치는 푸른 물줄기 */
   ctx.save();
-  ctx.translate(0.845 * S, 0.115 * S); ctx.scale(U, U);
-  ctx.fillStyle = 'rgba(24,18,12,.55)'; ctx.fillRect(-7.5, -6.5, 17, 17);
-  ctx.fillStyle = '#f4efe2'; ctx.fillRect(-6, -5, 14, 14);
-  ctx.fillStyle = '#3a3026'; ctx.beginPath(); ctx.moveTo(-7, -5); ctx.lineTo(1, -10); ctx.lineTo(9, -5); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#5a4632'; ctx.fillRect(-1.6, 1.5, 4.2, 7.5);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  function stream(w, col) {
+    ctx.beginPath();
+    ctx.moveTo(S * 0.02, S * 0.66);
+    ctx.bezierCurveTo(S * 0.16, S * 0.76, S * 0.24, S * 0.84, S * 0.34, S * 0.88);
+    ctx.bezierCurveTo(S * 0.42, S * 0.91, S * 0.46, S * 0.97, S * 0.52, S * 1.02);
+    ctx.lineWidth = w; ctx.strokeStyle = col; ctx.stroke();
+  }
+  stream(8.5 * U, overlay ? 'rgba(36,74,112,.9)' : '#25455f');
+  stream(5.6 * U, overlay ? 'rgba(86,150,196,.9)' : '#3f78a3');
+  stream(1.8 * U, overlay ? 'rgba(170,220,246,.7)' : 'rgba(160,210,240,.6)');
   ctx.restore();
 
-  /* 플레이어 — 흰 4각 화살촉 (중앙) */
+  /* 방사형 흙길 — 밝은 황토 + 가운데 하이라이트 */
+  function road(deg, len, w) {
+    var ra = deg * Math.PI / 180;
+    var ex = cx + Math.cos(ra) * len, ey = cy + Math.sin(ra) * len;
+    var bend = (deg % 45 === 0 ? 0 : 1) * S * 0.03;
+    var mx = (cx + ex) / 2 + Math.cos(ra + 1.57) * bend, my = (cy + ey) / 2 + Math.sin(ra + 1.57) * bend;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.quadraticCurveTo(mx, my, ex, ey);
+    ctx.lineCap = 'round'; ctx.lineWidth = w; ctx.stroke();
+  }
+  var roadAngles = [-90, -45, 0, 45, 90, 135, 180, -135];
+  for (i = 0; i < roadAngles.length; i++) {
+    road(roadAngles[i], S * 0.62, 8.6 * U);
+    ctx.strokeStyle = overlay ? 'rgba(120,96,58,.95)' : '#6a5638';
+    ctx.stroke();
+  }
+  for (i = 0; i < roadAngles.length; i++) {
+    road(roadAngles[i], S * 0.62, 5.6 * U);
+    ctx.strokeStyle = overlay ? 'rgba(236,214,168,.95)' : '#c9b384';
+    ctx.stroke();
+  }
+  for (i = 0; i < roadAngles.length; i++) {
+    road(roadAngles[i], S * 0.62, 2.2 * U);
+    ctx.strokeStyle = overlay ? 'rgba(255,242,208,.9)' : 'rgba(232,218,182,.85)';
+    ctx.stroke();
+  }
+
+  /* 둥근 돌 광장 — 조약돌 원 + 바깥 고리 */
+  ctx.beginPath(); ctx.arc(cx, cy, S * 0.175, 0, Math.PI * 2);
+  var pg = ctx.createRadialGradient(cx - S * 0.04, cy - S * 0.05, S * 0.02, cx, cy, S * 0.18);
+  if (!overlay) { pg.addColorStop(0, '#b9aa86'); pg.addColorStop(0.7, '#8f8162'); pg.addColorStop(1, '#6a5f46'); }
+  else { pg.addColorStop(0, 'rgba(232,218,186,.95)'); pg.addColorStop(0.7, 'rgba(180,160,120,.9)'); pg.addColorStop(1, 'rgba(120,104,74,.8)'); }
+  ctx.fillStyle = pg; ctx.fill();
+  ctx.lineWidth = 1.6 * U; ctx.strokeStyle = overlay ? 'rgba(60,44,24,.85)' : '#3f3220'; ctx.stroke();
+  ctx.lineWidth = 1 * U; ctx.strokeStyle = overlay ? 'rgba(255,240,206,.6)' : 'rgba(236,220,186,.55)';
+  ctx.beginPath(); ctx.arc(cx, cy, S * 0.12, 0, Math.PI * 2); ctx.stroke();
+  var sr = seeded(404);
+  for (i = 0; i < 130; i++) {
+    a = sr() * Math.PI * 2; r = Math.sqrt(sr()) * S * 0.165;
+    x = cx + Math.cos(a) * r; y = cy + Math.sin(a) * r;
+    var stn = (0.7 + sr() * 1.6) * U;
+    ctx.fillStyle = (i % 4 === 0) ? 'rgba(250,238,210,.42)' : 'rgba(40,32,20,.34)';
+    ctx.beginPath(); ctx.arc(x, y, stn, 0, Math.PI * 2); ctx.fill();
+  }
+
+  /* 건물/지붕 — 광장을 둘러싼 마을 집들 (지붕 2색 + 용마루) */
+  var homes = [
+    [-0.60, -1.30, 0], [-0.38, -1.62, 14], [0.10, -1.66, -8], [0.46, -1.42, -18],
+    [-1.56, -0.52, 90], [-1.64, -0.14, 82], [-1.70, 0.34, 96],
+    [1.52, -0.44, -88], [1.66, -0.02, -94], [1.58, 0.42, -82],
+    [-1.44, 0.52, 120], [-1.16, 0.86, 140],
+    [1.30, 0.54, -120], [1.04, 0.92, -138],
+    [-0.42, 1.50, 8], [-0.02, 1.68, -6], [0.44, 1.50, -16],
+    [0.86, -0.92, -30], [-0.86, -0.94, 30]
+  ];
+  function house(hx, hy, deg, big) {
+    var hw = (big ? 9.6 : 7.4) * U, hh = (big ? 7.2 : 5.6) * U;
+    ctx.save();
+    ctx.translate(cx + hx * S * 0.215, cy + hy * S * 0.215);
+    ctx.rotate(deg * Math.PI / 180);
+    ctx.fillStyle = 'rgba(8,6,4,.45)'; ctx.fillRect(-hw / 2 + 1.6 * U, -hh / 2 + 2 * U, hw, hh);
+    var rg = ctx.createLinearGradient(0, -hh / 2, 0, hh / 2);
+    if (!overlay) { rg.addColorStop(0, big ? '#b0764a' : '#9c6a44'); rg.addColorStop(0.55, big ? '#86522f' : '#7a4a2c'); rg.addColorStop(1, '#40251a'); }
+    else { rg.addColorStop(0, 'rgba(214,150,96,.95)'); rg.addColorStop(0.55, 'rgba(156,96,54,.95)'); rg.addColorStop(1, 'rgba(70,40,24,.95)'); }
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.moveTo(-hw / 2, -hh / 2); ctx.lineTo(hw / 2, -hh / 2); ctx.lineTo(hw / 2 + 1.2 * U, hh / 2); ctx.lineTo(-hw / 2 - 1.2 * U, hh / 2); ctx.closePath(); ctx.fill();
+    ctx.lineWidth = 1.1 * U; ctx.strokeStyle = overlay ? 'rgba(38,24,14,.9)' : '#2a180f'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, -hh / 2); ctx.lineTo(0, hh / 2); ctx.lineWidth = 1 * U; ctx.strokeStyle = 'rgba(255,226,186,.34)'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-hw / 2, 0); ctx.lineTo(hw / 2, 0); ctx.strokeStyle = 'rgba(30,18,10,.42)'; ctx.stroke();
+    ctx.restore();
+  }
+  for (i = 0; i < homes.length; i++) house(homes[i][0], homes[i][1], homes[i][2], i === 2 || i === 15);
+  /* 광장 북동쪽 작은 우물 원 */
+  ctx.beginPath(); ctx.arc(cx + S * 0.075, cy - S * 0.085, 3.2 * U, 0, Math.PI * 2);
+  ctx.fillStyle = overlay ? 'rgba(210,196,156,.95)' : '#cbb98c'; ctx.fill();
+  ctx.lineWidth = 1 * U; ctx.strokeStyle = '#3c3122'; ctx.stroke();
+
+  /* 밀밭 — 북동 · 남서 황금 패치 */
   ctx.save();
-  ctx.translate(0.50 * S, 0.50 * S);
-  ctx.beginPath();
-  ctx.moveTo(0, -9.6 * U); ctx.lineTo(5.6 * U, 6 * U); ctx.lineTo(0, 2.8 * U); ctx.lineTo(-5.6 * U, 6 * U); ctx.closePath();
-  ctx.fillStyle = '#fffdf3'; ctx.fill();
-  ctx.lineWidth = 1.7 * U; ctx.strokeStyle = '#262016'; ctx.lineJoin = 'round'; ctx.stroke();
+  ctx.fillStyle = overlay ? 'rgba(214,176,92,.55)' : 'rgba(206,170,86,.36)';
+  ctx.beginPath(); ctx.ellipse(S * 0.80, S * 0.26, S * 0.13, S * 0.085, -0.55, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(S * 0.20, S * 0.60, S * 0.08, S * 0.05, 0.4, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 
-  /* 가장자리 어둠 (비네트) */
-  var vg = ctx.createRadialGradient(S * 0.5, S * 0.5, S * 0.28, S * 0.5, S * 0.5, S * 0.74);
-  vg.addColorStop(0, 'rgba(12,10,7,0)'); vg.addColorStop(1, 'rgba(12,10,7,.52)');
-  ctx.fillStyle = vg; ctx.fillRect(0, 0, S, S);
-  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(20,16,10,.55)'; ctx.strokeRect(1, 1, S - 2, S - 2);
+  /* 미니맵 안쪽 은은한 황금 그리드 (8×8) */
+  ctx.save();
+  ctx.strokeStyle = overlay ? 'rgba(246,220,166,.22)' : 'rgba(242,214,150,.15)';
+  ctx.lineWidth = Math.max(1, 0.8 * U);
+  for (i = 1; i < 8; i++) {
+    var gp = S * i / 8;
+    ctx.beginPath(); ctx.moveTo(gp, 0); ctx.lineTo(gp, S); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, gp); ctx.lineTo(S, gp); ctx.stroke();
+  }
+  ctx.restore();
+
+  if (!overlay) {
+    var vg = ctx.createRadialGradient(cx, cy, S * 0.3, cx, cy, S * 0.76);
+    vg.addColorStop(0, 'rgba(10,8,6,0)'); vg.addColorStop(1, 'rgba(10,8,6,.56)');
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, S, S);
+    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(14,11,7,.6)'; ctx.strokeRect(1, 1, S - 2, S - 2);
+  } else {
+    var vg2 = ctx.createRadialGradient(cx, cy, S * 0.28, cx, cy, S * 0.74);
+    vg2.addColorStop(0, 'rgba(0,0,0,0)'); vg2.addColorStop(1, 'rgba(0,0,0,.34)');
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = vg2; ctx.fillRect(0, 0, S, S);
+  }
+  ctx.restore();
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -335,20 +434,35 @@ export function mountHudV3(root, callbacks, options) {
     SVG_DEFS +
     '<div class="hv3-status" data-hv3id="status">' +
       '<div class="hv3-lv" id="a1Emblem" aria-label="레벨">' +
+        '<span class="hv3-lv__frame" aria-hidden="true"></span>' +
         '<img class="hv3-lv__portrait" id="a1PortraitImg" alt="" draggable="false">' +
+        '<span class="hv3-lv__gloss" aria-hidden="true"></span>' +
+        '<i class="hv3-lv__rivet hv3-lv__rivet--n" aria-hidden="true"></i>' +
+        '<i class="hv3-lv__rivet hv3-lv__rivet--e" aria-hidden="true"></i>' +
+        '<i class="hv3-lv__rivet hv3-lv__rivet--s" aria-hidden="true"></i>' +
+        '<i class="hv3-lv__rivet hv3-lv__rivet--w" aria-hidden="true"></i>' +
         '<span class="hv3-lv__text" id="a1LvBadge">Lv.1</span>' +
       '</div>' +
       '<div class="hv3-bars">' +
         '<div class="hv3-bar hv3-bar--hp" id="barHp" role="progressbar" aria-label="체력" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">' +
-          '<div class="hv3-bar__track"></div><div class="hv3-bar__inner"><i></i></div><em id="txtHp" class="hv3-sr"></em>' +
+          '<span class="hv3-bar__ico" aria-hidden="true">' + SHIELD_ICON + '</span>' +
+          '<div class="hv3-bar__track"></div><div class="hv3-bar__inner"><i></i><span class="hv3-bar__ticks" aria-hidden="true"></span></div>' +
+          '<b class="hv3-bar__val" id="hv3HpVal">100/100</b><em id="txtHp" class="hv3-sr"></em>' +
         '</div>' +
         '<div class="hv3-bar hv3-bar--mp" id="barMp" role="progressbar" aria-label="마나" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">' +
-          '<div class="hv3-bar__track"></div><div class="hv3-bar__inner"><i></i></div><em id="txtMp" class="hv3-sr"></em>' +
+          '<span class="hv3-bar__ico" aria-hidden="true">' + DROP_ICON + '</span>' +
+          '<div class="hv3-bar__track"></div><div class="hv3-bar__inner"><i></i><span class="hv3-bar__ticks" aria-hidden="true"></span></div>' +
+          '<b class="hv3-bar__val" id="hv3MpVal">60/60</b><em id="txtMp" class="hv3-sr"></em>' +
         '</div>' +
       '</div>' +
     '</div>' +
     '<div class="hv3-minimap" id="a1Minimap" data-hv3id="minimap" role="img" aria-label="미니맵">' +
       '<canvas id="a1MinimapCv" width="256" height="256"></canvas>' +
+      '<span class="hv3-mini-cmp hv3-mini-cmp--n" aria-hidden="true"><i>N</i></span>' +
+      '<span class="hv3-mini-cmp hv3-mini-cmp--e" aria-hidden="true"><i>E</i></span>' +
+      '<span class="hv3-mini-cmp hv3-mini-cmp--s" aria-hidden="true"><i>S</i></span>' +
+      '<span class="hv3-mini-cmp hv3-mini-cmp--w" aria-hidden="true"><i>W</i></span>' +
+      '<span class="hv3-mini-label" aria-hidden="true">작은 고향 마을</span>' +
     '</div>' +
     '<div class="hv3-gold" data-hv3id="gold" aria-label="골드">' +
       '<span class="hv3-gold__coin" id="hv3GoldCoin">' + COIN_ICON + '</span>' +
@@ -365,34 +479,35 @@ export function mountHudV3(root, callbacks, options) {
     '</button>' +
     '<div class="hv3-slots" id="hv3SlotRow" data-hv3id="slots" aria-label="퀵슬롯"></div>' +
     '<svg class="hv3-cluster-ring" id="hv3ClusterRing" aria-hidden="true" focusable="false"></svg>' +
-    '<button type="button" class="hv3-cbtn hv3-cbtn--atk" id="tAtk" data-hv3="attack" aria-label="공격">' +
-      lineSvg(SWORD_ICON, 'hv3-ic--sword') + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
+    '<button type="button" class="hv3-cbtn hv3-cbtn--atk" id="tAtk" data-hv3="attack" aria-label="기본 공격">' +
+      pngIcon(SKILL_ICON.attack, 'hv3-cbtn__img--atk') + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
     '</button>' +
-    '<button type="button" class="hv3-cbtn" id="hv3-tSkill2" data-hv3="skill2" aria-label="연속 베기">' +
-      lineSvg(SLASH_ICON) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
+    '<button type="button" class="hv3-cbtn" id="hv3-tSkill2" data-hv3="skill2" aria-label="연속 사격">' +
+      pngIcon(SKILL_ICON.skill2) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
     '</button>' +
     '<button type="button" class="hv3-cbtn" id="tHeavy" data-hv3="heavy" aria-label="강공격">' +
-      lineSvg(HEAVY_ICON) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
+      pngIcon(SKILL_ICON.heavy) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
     '</button>' +
-    '<button type="button" class="hv3-cbtn" id="hv3-tSkill1" data-hv3="skill1" aria-label="휩쓸기">' +
-      lineSvg(SUN_ICON) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
+    '<button type="button" class="hv3-cbtn" id="hv3-tSkill1" data-hv3="skill1" aria-label="화염구">' +
+      pngIcon(SKILL_ICON.skill1) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
     '</button>' +
-    '<button type="button" class="hv3-cbtn" id="hv3-tSkill3" data-hv3="skill3" aria-label="돌진 찌르기">' +
-      lineSvg(THRUST_ICON) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
-    '</button>' +
-    '<button type="button" class="hv3-cbtn hv3-cbtn--pot" id="pBtnHp" data-hv3="potion-hp" aria-label="체력 물약">' +
-      lineSvg(potionIcon('#d9534a'), 'hv3-ic--pot') + '<i class="hv3-cbtn__cnt" id="pCntHp">2</i><span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
+    '<button type="button" class="hv3-cbtn" id="hv3-tSkill3" data-hv3="skill3" aria-label="서리 운석">' +
+      pngIcon(SKILL_ICON.skill3) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
     '</button>' +
     '<button type="button" class="hv3-cbtn" id="tDodge" data-hv3="dodge" aria-label="회피">' +
-      lineSvg(DODGE_ICON) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
+      pngIcon(SKILL_ICON.dodge) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
+    '</button>' +
+    '<button type="button" class="hv3-cbtn hv3-cbtn--pot" id="pBtnHp" data-hv3="potion-hp" aria-label="체력 물약">' +
+      pngIcon(SKILL_ICON.potionHp, 'hv3-cbtn__img--pot') + '<i class="hv3-cbtn__cnt" id="pCntHp">2</i><span class="hv3-cbtn__thr" aria-hidden="true"></span><span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
     '</button>' +
     '<button type="button" class="hv3-cbtn hv3-cbtn--pot" id="pBtnMp" data-hv3="potion-mp" aria-label="마나 물약">' +
-      lineSvg(potionIcon('#4b86cc'), 'hv3-ic--pot') + '<i class="hv3-cbtn__cnt" id="pCntMp">1</i><span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
+      pngIcon(SKILL_ICON.potionMp, 'hv3-cbtn__img--pot') + '<i class="hv3-cbtn__cnt" id="pCntMp">1</i><span class="hv3-cbtn__thr" aria-hidden="true"></span><span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
     '</button>' +
     '<button type="button" class="hv3-cbtn hv3-cbtn--act is-hidden" id="tAct" data-hv3="interact" aria-label="상호작용">' +
       lineSvg(INTERACT_ICON) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
     '</button>' +
     '<div class="hv3-joy" id="a1Stick" data-hv3id="joystick" aria-hidden="true"><div class="hv3-joy__knob" id="a1StickKnob"></div></div>' +
+    '<div class="hv3-toast" id="hv3Toast" role="status" aria-live="polite"></div>' +
     '<div class="hv3-exp" id="a1ExpBar" data-hv3id="exp" role="progressbar" aria-label="경험치" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">' +
       '<div class="hv3-exp__track" id="barExp"><i></i></div><span class="hv3-exp__ticks" aria-hidden="true"></span><em id="txtExp" class="hv3-sr">EXP 0%</em>' +
     '</div>';
@@ -403,42 +518,213 @@ export function mountHudV3(root, callbacks, options) {
     status: dom.querySelector('[data-hv3id="status"]'),
     lv: $('a1Emblem'), lvText: $('a1LvBadge'), portrait: $('a1PortraitImg'),
     bars: dom.querySelector('.hv3-bars'), barHp: $('barHp'), barMp: $('barMp'),
-    txtHp: $('txtHp'), txtMp: $('txtMp'),
+    txtHp: $('txtHp'), txtMp: $('txtMp'), hpVal: $('hv3HpVal'), mpVal: $('hv3MpVal'),
     minimap: $('a1Minimap'), minimapCv: $('a1MinimapCv'),
     gold: dom.querySelector('[data-hv3id="gold"]'), goldCoin: $('hv3GoldCoin'), goldNum: $('a1Gold'),
     menu: $('a1MiniWrap'), menuBtns: Array.prototype.slice.call(dom.querySelectorAll('.hv3-mbtn')),
     quest: $('a1QuestToggle'), qCnt: $('a1QCnt'), qCur: $('a1QCur'),
-    slotRow: $('hv3SlotRow'), slots: [],
+    slotRow: $('hv3SlotRow'), slots: [], groups: {}, seps: [],
     ring: $('hv3ClusterRing'),
-    atk: $('tAtk'),
+    atk: $('tAtk'), potHp: $('pBtnHp'), potMp: $('pBtnMp'),
     exp: $('a1ExpBar'), expFill: dom.querySelector('#barExp > i'), txtExp: $('txtExp'),
-    stick: $('a1Stick'), knob: $('a1StickKnob')
+    stick: $('a1Stick'), knob: $('a1StickKnob'), toast: $('hv3Toast')
   };
   ['barHp', 'barMp', 'barExp'].forEach(function (id) {
     var n = $(id); n.querySelector('i').style.transform = 'scaleX(0)';
   });
 
-  /* 퀵슬롯 8칸 (빈 칸 = 반투명 사각 프레임) */
-  for (var si = 0; si < SLOT_COUNT; si++) {
+  /* ── 하단 중앙 퀵슬롯 — 용도별 3그룹 × 2칸(요리 · 비약 · 탐험) + 숨김 2칸(DOM/ID 호환) ── */
+  function makeSlot(si, groupKey, wmKey, extra, groupLabel) {
     var sEl = document.createElement('div');
-    sEl.className = 'hv3-slot';
+    sEl.className = 'hv3-slot' + (extra ? ' hv3-slot--extra is-hidden' : '');
     sEl.id = 'hv3-q' + si;
     sEl.setAttribute('data-slot', String(si));
-    sEl.setAttribute('aria-label', '퀵슬롯 ' + (si + 1));
-    sEl.innerHTML = '<span class="hv3-slot__ico"></span><i class="hv3-slot__cnt"></i>';
-    els.slotRow.appendChild(sEl);
-    els.slots.push(sEl);
-    (function (idx) {
-      sEl.addEventListener('click', function (e) {
-        e.preventDefault();
-        if (typeof cb.onSlot === 'function') { try { cb.onSlot(idx); } catch (err) {} }
-      });
-    })(si);
+    sEl.setAttribute('data-group', groupKey);
+    sEl.setAttribute('aria-label', (groupLabel ? groupLabel + ' ' : '') + '퀵슬롯 ' + ((si % 2) + 1));
+    sEl.innerHTML = (wmKey ? '<span class="hv3-slot__wm" aria-hidden="true">' + SLOT_WM[wmKey] + '</span>' : '') +
+      '<span class="hv3-slot__ico"></span><i class="hv3-slot__cnt"></i>';
+    els.slots[si] = sEl;
+    sEl.addEventListener('click', function (e) {
+      if (Date.now() < slotClickSuppressUntil) return;
+      e.preventDefault();
+      if (typeof cb.onSlot === 'function') { try { cb.onSlot(si); } catch (err) {} }
+    });
+    if (wmKey) bindSwipeAuto(sEl, groupKey);
+    return sEl;
   }
+  SLOT_GROUPS.forEach(function (g, gi) {
+    if (gi > 0) {
+      var sep = document.createElement('i');
+      sep.className = 'hv3-slotsep';
+      sep.setAttribute('aria-hidden', 'true');
+      els.slotRow.appendChild(sep);
+      els.seps.push(sep);
+    }
+    var gEl = document.createElement('div');
+    gEl.className = 'hv3-slotgrp';
+    gEl.setAttribute('data-group', g.key);
+    gEl.innerHTML = '<span class="hv3-slotgrp__label" aria-hidden="true"><i class="hv3-slotgrp__arrow">↓</i>' + g.label + '</span>' +
+      '<span class="hv3-slotgrp__auto" aria-hidden="true">자동</span>' +
+      '<div class="hv3-slotgrp__cells"><span class="hv3-slotgrp__ring" aria-hidden="true"></span></div>';
+    els.slotRow.appendChild(gEl);
+    var cells = gEl.querySelector('.hv3-slotgrp__cells');
+    els.groups[g.key] = { el: gEl, cells: cells, labelEl: gEl.querySelector('.hv3-slotgrp__label'), label: g.label };
+    g.slots.forEach(function (si) { cells.appendChild(makeSlot(si, g.key, g.wm, false, g.label)); });
+  });
+  /* 기존 8칸 호환 — 6칸 표시 후 남는 2칸은 숨김(잠금)으로 DOM/ID 만 유지(향후 확장용) */
+  var extraWrap = document.createElement('div');
+  extraWrap.className = 'hv3-slots__extra';
+  extraWrap.setAttribute('aria-hidden', 'true');
+  els.slotRow.appendChild(extraWrap);
+  for (var si = SLOT_VISIBLE; si < SLOT_COUNT; si++) extraWrap.appendChild(makeSlot(si, 'reserve', null, true, ''));
 
   /* ── 레이아웃 ── */
   var metrics = null;
   var minimapPainter = null;
+  var slotClickSuppressUntil = 0;
+  var swipe = { id: null, key: null, el: null, x0: 0, y0: 0, armed: false, timer: 0 };
+
+  /* ── 자동 먹기 상태 (localStorage 저장 · 기본: 물약 HP/MP ON · 슬롯 그룹 OFF) ── */
+  function readStore(key, fallback) {
+    try {
+      var raw = window.localStorage ? window.localStorage.getItem(key) : null;
+      if (!raw) return fallback;
+      var v = JSON.parse(raw);
+      return (v && typeof v === 'object') ? v : fallback;
+    } catch (e) { return fallback; }
+  }
+  function writeStore(key, val) {
+    try { if (window.localStorage) window.localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+  }
+  var autoUse = {};
+  (function () {
+    var saved = readStore(AUTO_STORE_KEY, {});
+    AUTO_KEYS.forEach(function (k) { autoUse[k] = (typeof saved[k] === 'boolean') ? saved[k] : AUTO_DEFAULT[k]; });
+  })();
+  var autoThreshold = {};
+  (function () {
+    var saved = readStore(AUTO_THRESHOLD_KEY, {});
+    ['hp', 'mp'].forEach(function (k) {
+      var v = Number(saved[k]);
+      autoThreshold[k] = (isFinite(v) && v > 0 && v < 1) ? v : AUTO_POTION_THRESHOLD;
+    });
+  })();
+  var autoPotReadyAt = { hp: 0, mp: 0 };
+  function nowMs() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
+
+  var toastTimer = 0;
+  function showToast(text) {
+    if (!els.toast) return;
+    els.toast.textContent = String(text || '');
+    els.toast.classList.add('is-on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { els.toast.classList.remove('is-on'); }, 1500);
+  }
+  function renderAuto() {
+    Object.keys(els.groups).forEach(function (k) {
+      var g = els.groups[k];
+      g.el.classList.toggle('is-auto', !!autoUse[k]);
+      g.el.setAttribute('data-auto', autoUse[k] ? '1' : '0');
+    });
+    [{ el: els.potHp, key: 'hp' }, { el: els.potMp, key: 'mp' }].forEach(function (p) {
+      if (!p.el) return;
+      p.el.classList.toggle('hv3-auto', !!autoUse[p.key]);
+      p.el.setAttribute('data-auto', autoUse[p.key] ? '1' : '0');
+      var pct = Math.round(autoThreshold[p.key] * 100) + '%';
+      p.el.setAttribute('data-threshold', pct);
+      var th = p.el.querySelector('.hv3-cbtn__thr');
+      if (th) th.setAttribute('data-val', pct);
+    });
+  }
+  function setAutoUse(key, enabled) {
+    if (AUTO_KEYS.indexOf(key) < 0) return api;
+    enabled = !!enabled;
+    if (autoUse[key] === enabled) { renderAuto(); return api; }
+    autoUse[key] = enabled;
+    writeStore(AUTO_STORE_KEY, autoUse);
+    renderAuto();
+    showToast('자동 먹기 ' + (enabled ? '켜짐' : '꺼짐'));
+    try { dom.dispatchEvent(new CustomEvent('hv3-auto-use-change', { detail: { slotKey: key, enabled: enabled } })); } catch (e) {}
+    if (typeof cb.onAutoUseChange === 'function') { try { cb.onAutoUseChange(key, enabled); } catch (e) {} }
+    return api;
+  }
+  function toggleAutoUse(key) { return setAutoUse(key, !autoUse[key]); }
+  function setAutoThreshold(key, ratio) {
+    if (key !== 'hp' && key !== 'mp') return api;
+    var r = Number(ratio);
+    if (!isFinite(r)) return api;
+    autoThreshold[key] = clamp(r, 0.05, 0.95);
+    writeStore(AUTO_THRESHOLD_KEY, autoThreshold);
+    renderAuto();
+    return api;
+  }
+  /* 물약 자동 사용 — HP/MP 가 임계치(기본 35%) 이하 · 자동 ON · 재고 > 0 · 쿨타임 완료 시 1회 */
+  function maybeAutoPotion() {
+    var t = nowMs();
+    ['hp', 'mp'].forEach(function (k) {
+      if (!autoUse[k]) return;
+      var cur = (k === 'hp') ? state.hp : state.mp;
+      var max = (k === 'hp') ? state.maxHp : state.maxMp;
+      if (!(max > 0)) return;
+      if (cur / max > autoThreshold[k] + 1e-9) return;
+      if ((Number(state.potions[k]) || 0) <= 0) return;
+      if (t < autoPotReadyAt[k]) return;
+      autoPotReadyAt[k] = t + AUTO_POTION_COOLDOWN_MS;
+      try {
+        if (typeof cb.onAutoPotion === 'function') cb.onAutoPotion(k);
+        else if (typeof cb.onPotion === 'function') cb.onPotion(k);
+      } catch (e) {}
+      try { dom.dispatchEvent(new CustomEvent('hv3-auto-potion', { detail: { kind: k, ratio: cur / max } })); } catch (e) {}
+    });
+  }
+
+  /* ── 아래로 스와이프(↓ Δy ≥ 22px) · 길게 누르기 · 우클릭 → 자동 먹기 ON/OFF ── */
+  function cancelSwipe() {
+    clearTimeout(swipe.timer);
+    if (swipe.el) swipe.el.classList.remove('is-armed');
+    swipe.id = null; swipe.key = null; swipe.el = null; swipe.armed = false;
+  }
+  function bindSwipeAuto(node, key) {
+    if (!node) return;
+    node.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      clearTimeout(swipe.timer);
+      swipe.id = e.pointerId; swipe.key = key; swipe.el = node; swipe.x0 = e.clientX; swipe.y0 = e.clientY; swipe.armed = false;
+      try { if (node.setPointerCapture) node.setPointerCapture(e.pointerId); } catch (err) {}
+      swipe.timer = setTimeout(function () {
+        if (swipe.id === e.pointerId) {
+          slotClickSuppressUntil = Date.now() + 450;
+          toggleAutoUse(key);
+          swipe.id = null; swipe.el = null; swipe.armed = false;
+        }
+      }, LONGPRESS_MS);
+    });
+    node.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      slotClickSuppressUntil = Date.now() + 300;
+      toggleAutoUse(key);
+    });
+  }
+  function onSwipeMove(e) {
+    if (swipe.id === null || e.pointerId !== swipe.id) return;
+    var dy = e.clientY - swipe.y0, dx = e.clientX - swipe.x0;
+    if (Math.abs(dx) > 16 && Math.abs(dx) > Math.abs(dy)) { cancelSwipe(); return; }
+    if (dy >= SWIPE_THRESHOLD && dy > Math.abs(dx)) {
+      if (!swipe.armed) { swipe.armed = true; if (swipe.el) swipe.el.classList.add('is-armed'); }
+    } else if (swipe.armed && dy < SWIPE_THRESHOLD - 8) {
+      swipe.armed = false; if (swipe.el) swipe.el.classList.remove('is-armed');
+    }
+  }
+  function onSwipeUp(e) {
+    if (swipe.id === null || e.pointerId !== swipe.id) return;
+    var armed = swipe.armed, key = swipe.key;
+    clearTimeout(swipe.timer);
+    if (swipe.el) swipe.el.classList.remove('is-armed');
+    swipe.id = null; swipe.el = null; swipe.armed = false;
+    if (armed && key) { slotClickSuppressUntil = Date.now() + 450; toggleAutoUse(key); }
+  }
+  function onSwipeCancel(e) { if (swipe.id !== null && e.pointerId === swipe.id) cancelSwipe(); }
+
 
   function readSafe() {
     var cs = getComputedStyle(dom);
@@ -470,14 +756,13 @@ export function mountHudV3(root, callbacks, options) {
       m.lvFont = Math.round(20 * u);
       m.stLeft = Math.round(s.left + 24 * u);
       m.stTop = Math.round(s.top + 18 * u);
-      m.barW = Math.round(154 * u);
-      m.hpH = Math.max(9, Math.round(12 * u));
-      m.mpH = Math.max(9, Math.round(11 * u));
-      m.barGap = Math.max(3, Math.round(4 * u));
+      m.barW = Math.round(172 * u);
+      m.hpH = Math.max(11, Math.round(14 * u));
+      m.mpH = Math.max(10, Math.round(13 * u));
+      m.barGap = Math.max(3, Math.round(3 * u));
       m.mmSize = Math.round(134 * u);
       m.mmLeft = m.stLeft;
-      m.mmTop = m.stTop + m.lvD + Math.round(17 * u);
-      m.goldTop = Math.round(s.top + 23 * u);
+      m.mmTop = m.stTop + m.lvD + Math.round(17 * u);      m.goldTop = Math.round(s.top + 23 * u);
       m.goldH = Math.round(29 * u);
       m.goldFont = Math.round(20 * u);
       m.goldIcon = Math.round(22 * u);
@@ -501,8 +786,14 @@ export function mountHudV3(root, callbacks, options) {
       m.expH = 4;
       m.atk = Math.round(100 * u);
       m.skill = Math.max(41, Math.round(43 * u));
-      m.orbitR = Math.round(90 * u);
+      /* 부채꼴 반지름 — 공격 버튼이 큰 만큼 최소 간격(12u)을 보장 */
+      m.orbitR = Math.round(Math.max(74 * u, m.atk / 2 + m.skill / 2 + 12 * u));
       m.clusterInset = m.orbitR + m.skill / 2 + Math.round(10 * u);
+      m.pot = Math.round(46 * u);
+      m.potGap = Math.round(12 * u);
+      m.potInner = Math.round(10 * u);
+      m.slotSep = Math.round(12 * u);
+      m.slotLabelFont = Math.max(9, Math.round(10 * u));
       m.joyBase = Math.round(Math.max(96, Math.min(136, short * 0.17)));
     } else {
       var k = Math.max(0.88, Math.min(1.18, short / 390));
@@ -511,13 +802,13 @@ export function mountHudV3(root, callbacks, options) {
       m.lvFont = Math.round(15 * k);
       m.stLeft = Math.round(s.left + 8 * k);
       m.stTop = Math.round(s.top + 8 * k);
-      m.barW = Math.round(Math.max(100, Math.min(140, 118 * k)));
-      m.hpH = Math.round(Math.max(8, 9 * k));
-      m.mpH = Math.round(Math.max(8, 8 * k));
-      m.barGap = Math.max(2, Math.round(3 * k));
+      m.barW = Math.round(Math.max(110, Math.min(150, 128 * k)));
+      m.hpH = Math.round(Math.max(12, 13 * k));
+      m.mpH = Math.round(Math.max(12, 13 * k));
+      m.barGap = Math.max(2, Math.round(2 * k));
       m.mmSize = Math.round(78 * k);
       m.mmLeft = m.stLeft;
-      m.mmTop = m.stTop + m.lvD + Math.round(8 * k);
+      m.mmTop = m.stTop + m.lvD + Math.round(16 * k);
       m.goldTop = Math.round(s.top + 4 * k);
       m.goldH = Math.round(25 * k);
       m.goldFont = Math.round(16 * k);
@@ -542,8 +833,13 @@ export function mountHudV3(root, callbacks, options) {
       m.expH = 3;
       m.atk = Math.round(68 * k);
       m.skill = Math.max(40, Math.round(44 * k));
-      m.orbitR = Math.round(70 * k);
+      m.orbitR = Math.round(Math.max(74 * k, m.atk / 2 + m.skill / 2 + 10 * k));
       m.clusterInset = m.orbitR + m.skill / 2 + Math.round(6 * k);
+      m.pot = Math.max(42, Math.round(44 * k));
+      m.potGap = Math.round(12 * k);
+      m.potInner = Math.round(10 * k);
+      m.slotSep = Math.round(8 * k);
+      m.slotLabelFont = Math.max(8, Math.round(8 * k));
       m.joyBase = Math.round(92 * k);
     }
     return m;
@@ -583,6 +879,13 @@ export function mountHudV3(root, callbacks, options) {
     els.barHp.style.setProperty('--tip2', Math.max(2, tipHp - 2) + 'px');
     els.barMp.style.setProperty('--tip', tipMp + 'px');
     els.barMp.style.setProperty('--tip2', Math.max(2, tipMp - 2) + 'px');
+    if (els.hpVal) els.hpVal.style.fontSize = Math.max(8, Math.round(m.hpH * 0.72)) + 'px';
+    if (els.mpVal) els.mpVal.style.fontSize = Math.max(8, Math.round(m.mpH * 0.72)) + 'px';
+    [els.barHp, els.barMp].forEach(function (bn, bi) {
+      if (!bn) return;
+      var ic = bn.querySelector('.hv3-bar__ico');
+      if (ic) { var isz = Math.max(10, Math.round((bi === 0 ? m.hpH : m.mpH) * 0.86)); ic.style.width = isz + 'px'; ic.style.height = isz + 'px'; }
+    });
 
     /* ① 아래 — 사각 미니맵 */
     els.minimap.style.left = m.mmLeft + 'px';
@@ -619,19 +922,51 @@ export function mountHudV3(root, callbacks, options) {
     els.quest.style.gap = m.questGap + 'px';
     els.quest.style.minWidth = m.questMinW + 'px';
 
-    /* ⑤ 퀵슬롯 8칸 */
+    /* ⑤ 퀵슬롯 — 3그룹 × 2칸(요리 · 비약 · 탐험) + 그룹 사이 앤틱 골드 헤어라인 */
     els.slotRow.style.bottom = (m.safe.bottom + m.slotsBottom) + 'px';
-    els.slotRow.style.gap = m.slotGap + 'px';
+    els.slotRow.style.gap = '0px';
+    Object.keys(els.groups).forEach(function (gk) {
+      var gg = els.groups[gk];
+      gg.cells.style.gap = m.slotGap + 'px';
+      if (gg.labelEl) gg.labelEl.style.fontSize = m.slotLabelFont + 'px';
+    });
+    for (var sj = 0; sj < els.seps.length; sj++) els.seps[sj].style.margin = '0 ' + m.slotSep + 'px';
     for (var j = 0; j < els.slots.length; j++) {
       els.slots[j].style.width = m.slotSize + 'px';
       els.slots[j].style.height = m.slotSize + 'px';
     }
+    m.slotRowW = SLOT_VISIBLE * m.slotSize + (SLOT_VISIBLE - SLOT_GROUPS.length) * m.slotGap +
+      (SLOT_GROUPS.length - 1) * (1 + 2 * m.slotSep);
+    m.slotRowLeft = Math.round(vw / 2 - m.slotRowW / 2);
+
+    /* ④-물약 독립 트랙 — 부채꼴 밖 · 퀵슬롯 줄 바로 왼쪽 · 하단 정렬 (HP · MP 2개) */
+    var potBottom = vh - s.bottom - m.slotsBottom;
+    var potCy = potBottom - m.pot / 2;
+    var potRight = m.slotRowLeft - m.potGap;
+    placeBtn(els.potHp, potRight - m.pot / 2, potCy, m.pot);
+    placeBtn(els.potMp, potRight - m.pot - m.potInner - m.pot / 2, potCy, m.pot);
+    m.potRight = potRight; m.potCy = potCy;
+    [[els.potHp], [els.potMp]].forEach(function (pp) {
+      var pnode = pp[0];
+      if (!pnode) return;
+      var pcd = pnode.querySelector('.hv3-cbtn__cd');
+      if (pcd) pcd.style.fontSize = Math.round(m.pot * 0.26) + 'px';
+      var pcnt = pnode.querySelector('.hv3-cbtn__cnt');
+      if (pcnt) {
+        var pcs = Math.round(m.pot * 0.42);
+        pcnt.style.minWidth = pcs + 'px';
+        pcnt.style.height = pcs + 'px';
+        pcnt.style.fontSize = Math.round(m.pot * 0.26) + 'px';
+        pcnt.style.right = -Math.round(m.pot * 0.08) + 'px';
+        pcnt.style.bottom = -Math.round(m.pot * 0.08) + 'px';
+      }
+    });
 
     /* ⑤ EXP 바 — 화면 맨 아래 끝(홈바 safe-area 위) */
     els.exp.style.bottom = m.safe.bottom + 'px';
     els.exp.style.height = m.expH + 'px';
 
-    /* ④ 우하단 — 파란 발광 공격 + 부채꼴 7 + 동적 상호작용 */
+    /* ④ 우하단 — 파란 발광 공격 + 스킬 부채꼴 5 + 동적 상호작용 */
     placeBtn(els.atk, m.atkCx, m.atkCy, m.atk);
     for (var oi = 0; oi < ORBIT.length; oi++) {
       var o = ORBIT[oi];
@@ -666,6 +1001,7 @@ export function mountHudV3(root, callbacks, options) {
       '" stroke="rgba(206,200,184,.18)" stroke-width="' + Math.max(1, Math.round(1.3 * m.u)) + '"/>';
 
     /* ⑤ 플로팅 조이스틱 (평소 숨김 · 좌하단 홈으로 대기) */
+    if (els.toast) els.toast.style.bottom = (m.safe.bottom + m.slotsBottom + m.slotSize + m.slotLabelFont + 14) + 'px';
     els.stick.style.width = m.joyBase + 'px';
     els.stick.style.height = m.joyBase + 'px';
     var kd = Math.round(m.joyBase * 0.42);
@@ -690,8 +1026,14 @@ export function mountHudV3(root, callbacks, options) {
     var ctx = cv.getContext('2d');
     if (!ctx) return;
     try {
-      if (typeof minimapPainter === 'function') minimapPainter(ctx, cv.width, state, metrics);
-      else paintConceptMinimap(ctx, cv.width);
+      if (typeof minimapPainter === 'function') {
+        /* 본편 — paintMinimap 이 그린 실시간 점/화살표/퀘스트 마커 그대로 두고
+         * 그 위에 마을 지형 레이어를 overlay 블렌드로 은은하게 겹친다 */
+        minimapPainter(ctx, cv.width, state, metrics);
+        ctx.save(); ctx.globalAlpha = 0.28; paintEngravedVillage(ctx, cv.width, true); ctx.restore();
+      } else {
+        paintEngravedVillage(ctx, cv.width, false);
+      }
     } catch (e) {}
   }
 
@@ -701,12 +1043,14 @@ export function mountHudV3(root, callbacks, options) {
     els.barHp.querySelector('i').style.transform = 'scaleX(' + f.toFixed(3) + ')';
     els.barHp.setAttribute('aria-valuenow', String(Math.round(f * 100)));
     els.txtHp.textContent = 'HP ' + Math.ceil(state.hp) + ' / ' + Math.ceil(state.maxHp);
+    if (els.hpVal) els.hpVal.textContent = Math.ceil(state.hp) + '/' + Math.ceil(state.maxHp);
   }
   function renderMp() {
     var f = state.maxMp > 0 ? clamp(state.mp / state.maxMp, 0, 1) : 0;
     els.barMp.querySelector('i').style.transform = 'scaleX(' + f.toFixed(3) + ')';
     els.barMp.setAttribute('aria-valuenow', String(Math.round(f * 100)));
     els.txtMp.textContent = 'MP ' + Math.floor(state.mp) + ' / ' + Math.ceil(state.maxMp);
+    if (els.mpVal) els.mpVal.textContent = Math.floor(state.mp) + '/' + Math.ceil(state.maxMp);
   }
   function renderLevel() {
     els.lvText.textContent = 'Lv.' + state.level;
@@ -795,7 +1139,7 @@ export function mountHudV3(root, callbacks, options) {
 
   function isUiTarget(t) {
     if (!t || !t.closest) return false;
-    return !!t.closest('button, a, input, .hv3-minimap, .hv3-quest, .hv3-gold, .hv3-slot.is-filled');
+    return !!t.closest('button, a, input, .hv3-minimap, .hv3-quest, .hv3-gold, .hv3-slot, .hv3-slots');
   }
   function onPointerDown(e) {
     if (e.pointerType === 'mouse' && !opt.pointerJoystick) return;
@@ -824,6 +1168,7 @@ export function mountHudV3(root, callbacks, options) {
     if (!b) return;
     b.addEventListener('click', function (e) {
       e.preventDefault();
+      if (Date.now() < slotClickSuppressUntil) return;   /* ↓ 스와이프·길게 누르기 직후 클릭 1회 무시 */
       if (typeof fn === 'function') { try { fn(e); } catch (err) {} }
     });
   }
@@ -842,6 +1187,10 @@ export function mountHudV3(root, callbacks, options) {
   bindClick('a1MenuSettings', function () { if (cb.onMenu) cb.onMenu(); });
   bindClick('a1QuestToggle', function () { if (cb.onQuest) cb.onQuest(); });
 
+  /* 물약 2개(HP · MP)도 ↓ 스와이프 / 길게 누르기 / 우클릭으로 자동 먹기 ON·OFF */
+  bindSwipeAuto(els.potHp, 'hp');
+  bindSwipeAuto(els.potMp, 'mp');
+
   var onResize = function () { layout(); };
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', onResize);
@@ -849,6 +1198,9 @@ export function mountHudV3(root, callbacks, options) {
   window.addEventListener('pointermove', onPointerMove, true);
   window.addEventListener('pointerup', onPointerUp, true);
   window.addEventListener('pointercancel', onPointerUp, true);
+  window.addEventListener('pointermove', onSwipeMove);
+  window.addEventListener('pointerup', onSwipeUp);
+  window.addEventListener('pointercancel', onSwipeCancel);
 
   /* ── 공개 API ── */
   function update(patch) {
@@ -872,6 +1224,7 @@ export function mountHudV3(root, callbacks, options) {
     if (patch.portrait != null) state.portrait = String(patch.portrait);
     if (patch.interact != null) state.interact = !!patch.interact;
     renderAll();
+    maybeAutoPotion();
     return api;
   }
   function renderAll() {
@@ -950,21 +1303,37 @@ export function mountHudV3(root, callbacks, options) {
     joyEngage: joyEngage,
     joyMove: joyMove,
     joyRelease: joyRelease,
+    /* 자동 먹기 API — ↓ 스와이프/길게 누르기/우클릭과 같은 상태 · localStorage 저장 */
+    setAutoUse: setAutoUse,
+    toggleAutoUse: toggleAutoUse,
+    getAutoUse: function (key) { return !!autoUse[key]; },
+    autoUseState: function () { return { cook: !!autoUse.cook, elixir: !!autoUse.elixir, explore: !!autoUse.explore, hp: !!autoUse.hp, mp: !!autoUse.mp }; },
+    setAutoThreshold: setAutoThreshold,
+    getAutoThreshold: function (key) { return (autoThreshold[key] != null) ? autoThreshold[key] : AUTO_POTION_THRESHOLD; },
+    checkAutoPotion: maybeAutoPotion,
     destroy: function () {
+      clearTimeout(toastTimer);
+      cancelSwipe();
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('pointermove', onPointerMove, true);
       window.removeEventListener('pointerup', onPointerUp, true);
       window.removeEventListener('pointercancel', onPointerUp, true);
+      window.removeEventListener('pointermove', onSwipeMove);
+      window.removeEventListener('pointerup', onSwipeUp);
+      window.removeEventListener('pointercancel', onSwipeCancel);
       if (dom.parentNode) dom.parentNode.removeChild(dom);
     }
   };
 
   layout();
   renderAll();
+  renderAuto();
   return api;
 }
+
+export const AUTO_POTION_THRESHOLD_DEFAULT = AUTO_POTION_THRESHOLD;
 
 export default { mountHudV3: mountHudV3, MODULE_ID: MODULE_ID, MODULE_VERSION: MODULE_VERSION };
 

@@ -158,6 +158,7 @@ HUD_CONTRACT_JS = r"""() => {
   });
   const clusterIds = ['tAtk', 'hv3-tSkill1', 'hv3-tSkill2', 'hv3-tSkill3', 'tHeavy', 'tDodge', 'pBtnHp', 'pBtnMp', 'tAct'];
   const clusterSvg = clusterIds.map(id => { const e = $(id); return e ? e.querySelectorAll('svg').length : 0; });
+  const clusterImg = clusterIds.map(id => { const e = $(id); const im = e ? e.querySelector('img.hv3-cbtn__img') : null; return (im && im.complete && im.naturalWidth > 0) ? 1 : 0; });
   const extHref = Array.from(document.querySelectorAll('#a1HudV3 svg')).filter(s => s.querySelector('[href], image')).length;
   const menuBtns = ['a1BagBtn', 'a1MenuRank', 'a1MenuQuests', 'a1MenuSettings'].map(id => $(id)).filter(Boolean);
   const menuBox = menuBtns.map(el => { const cs = getComputedStyle(el); return { id: el.id, bg: cs.backgroundColor, bw: cs.borderTopWidth, bt: cs.borderTopStyle, shadow: cs.boxShadow, w: Math.round(el.getBoundingClientRect().width), svg: !!el.querySelector('svg') }; });
@@ -170,7 +171,7 @@ HUD_CONTRACT_JS = r"""() => {
     hudRoot: !!$('a1HudV3') && getComputedStyle($('a1HudV3')).position === 'fixed',
     bodyHtml: document.body.innerHTML.slice(0, 400000), labels: labels,
     layout: window.A1.checkLayout(), hud: st.hud, joy: lr.joy, slot: lr.slot, atk: lr.atk, mm: lr.mm, fan: lr.fan || [], tray: lr.tray || [],
-    cdVars: cdVars, clusterSvg: clusterSvg, extHref: extHref,
+    cdVars: cdVars, clusterSvg: clusterSvg, clusterImg: clusterImg, extHref: extHref,
     hd: window.A1.hdHudInfo ? window.A1.hdHudInfo() : null, menuBox: menuBox, menuBtnCount: menuBtns.length,
     statsSquare: !!(stats && mm && Math.abs(mm.getBoundingClientRect().width - mm.getBoundingClientRect().height) <= 1 && mm.getBoundingClientRect().top >= stats.getBoundingClientRect().bottom - 1 && Math.abs(mm.getBoundingClientRect().left - stats.getBoundingClientRect().left) <= 2),
     tActHidden: !shown('tAct'), promptHidden: !shown('a1Prompt'), questHidden: !shown('a1Quests'),
@@ -216,15 +217,16 @@ def record_hud_contract(prefix, hc, coverage_max=0.24):
            '공격=%dpx(파란 발광 링) · 부채꼴 5[%s] · 원 간격 분리=%s · 중심(%s,%s)' % (atk.get('size', 0), ','.join(orbit_ids), sep_ok, atk.get('cx'), atk.get('cy')))
     tray = list(hc['tray'])
     tray_ids = [f['id'] for f in tray]
-    tray_ok = tray_ids == ['pBtnHp', 'pBtnMp'] and all(f['size'] >= 40 and f['cx'] > hc['vw'] * 0.5 and f['cy'] > hc['vh'] * 0.5 for f in tray)
-    record(prefix + '.potion-tray', tray_ok, '물약 2(HP·MP) 부채꼴 안쪽 = %s' % [(f['id'], f['cx'], f['cy'], f['size']) for f in tray])
+    tray_ok = tray_ids == ['pBtnHp', 'pBtnMp'] and all(f['size'] >= 40 and f['cy'] > hc['vh'] * 0.5 and f['cx'] < hc['vw'] * 0.5 for f in tray)
+    record(prefix + '.potion-tray', tray_ok, '물약 2(HP·MP) 부채꼴 밖 독립 트랙(퀵슬롯 줄 왼쪽) = %s' % [(f['id'], f['cx'], f['cy'], f['size']) for f in tray])
     cdv = [c for c in (hc.get('cdVars') or []) if c['id'] in ('tAtk', 'tHeavy', 'tDodge')]
     cd_ok = len(cdv) == 3 and all((not c.get('missing')) and 'conic-gradient' in (c.get('before') or '') and c.get('cdText') is not None for c in cdv)
     cd_ok = cd_ok and any(c.get('cd') not in ('', None) for c in cdv)
     record(prefix + '.hud-cd-gauge', cd_ok, '쿨타임 원형 게이지(--cd·conic-gradient·잔여초) 3버튼: %s' % ','.join('%s(cd=%s,txt=%s)' % (c.get('id'), c.get('cd'), c.get('cdText')) for c in cdv))
     sv = hc.get('clusterSvg') or []
-    record(prefix + '.hud-skill-icons', len(sv) == 9 and all(n >= 1 for n in sv) and hc.get('extHref', 0) == 0,
-           'HUD v3 원형 버튼 9개 내부 SVG=%s · 외부 href=%s' % (sv, hc.get('extHref')))
+    cimg = hc.get('clusterImg') or []
+    record(prefix + '.hud-skill-icons', len(sv) == 9 and sum(cimg) == 8 and sv[8] == 1 and hc.get('extHref', 0) == 0,
+           'HUD v3 원형 버튼 9개 — 컬러 PNG(img) 8[공격·스킬5·물약2] + 상호작용 SVG 1 · 외부 href=%s' % (hc.get('extHref')))
     hd = hc.get('hd') or {}
     port = hd.get('portrait') or {}
     rk = hd.get('rank') or {}
@@ -536,8 +538,8 @@ def run_desktop(p, base):
                '착용슬롯 svg=%d/12 · 물약 svg=%d/2 · 그리드 svg=%d · 상세 svg=%d · 잔여 이모지=%s' % (svg['slotSvgs'], svg['potSvgs'], svg['cellSvgs'], svg['detailSvg'], bad))
         record('D2.bag-hd-icons', svg['hdIco'] >= 11 and svg['hdPot'] == 2 and svg['hdSil'] >= 8 and svg['hdFallback'] == 0 and svg['hdPants'] >= 2,
                'PR #773 컬러 아이콘 프레임 .hd-ico=%d(물약 %d·천바지 %d) · 빈 슬롯 실루엣=%d · 폴백=%d' % (svg['hdIco'], svg['hdPot'], svg['hdPants'], svg['hdSil'], svg['hdFallback']))
-        fan_svg = pg.evaluate("() => ({ cluster: document.querySelectorAll('#a1HudV3 .hv3-cbtn > svg').length, orbit: document.querySelectorAll('#a1HudV3 .hv3-cbtn:not(.hv3-cbtn--atk):not(.hv3-cbtn--act) > svg').length })")
-        record('D2.fan-svg', fan_svg['cluster'] == 9 and fan_svg['orbit'] == 7, 'HUD v3 원형 버튼 아이콘 svg=%d/9 (파란 발광 공격 1 + 부채꼴 7[스킬3·강공격·회피·물약2] + 상호작용 1)' % fan_svg['cluster'])
+        fan_svg = pg.evaluate("() => ({ cluster: document.querySelectorAll('#a1HudV3 .hv3-cbtn > img.hv3-cbtn__img').length, svg: document.querySelectorAll('#a1HudV3 .hv3-cbtn > svg').length })")
+        record('D2.fan-svg', fan_svg['cluster'] == 8 and fan_svg['svg'] == 1, 'HUD v3 원형 버튼 컬러 PNG(img)=%d/8(공격 1 + 스킬 5 + 물약 2) + 상호작용 svg=%d' % (fan_svg['cluster'], fan_svg['svg']))
         pg.screenshot(path=os.path.join(OUT, 'live-act1-bag-desktop.png'))
         pg.screenshot(path=os.path.join(OUT, 'act1-v2-bag-desktop.png'))
         layout_bag = pg.evaluate("() => window.A1.checkLayout()")
@@ -1396,7 +1398,7 @@ def run_v5_ep2(p, base):
                '안전영역 L%s R%s B%s → 좌상단 x=%s · 상단 메뉴 right=%s · 미니맵 %s~%s · 공격 right=%s · 조이스틱 left=%s bottom=%s · EXP 중심=%s bottom=%s · 골드 중심=%s · overlaps=%s oov=%s' % (ins.get('left'), ins.get('right'), ins.get('bottom'), geo['st']['l'], geo['menu']['r'], geo['mm']['l'], geo['mm']['r'], geo['atk']['r'], geo['stick']['l'], geo['stick']['b'], (geo['exp']['l'] + geo['exp']['r']) // 2, geo['exp']['b'], (geo['gold']['l'] + geo['gold']['r']) // 2, lay['overlaps'], lay['outOfViewport']))
         # 초상화 — 마법사 ♀ 원화 크롭(256×256) · HUD v3 원형 프레임(setPortrait)
         por = pg.evaluate("() => { const i = document.getElementById('a1PortraitImg'); const box = document.getElementById('a1Emblem').getBoundingClientRect(); return { src: i.getAttribute('src'), nw: i.naturalWidth, nh: i.naturalHeight, w: Math.round(i.getBoundingClientRect().width), emblemW: Math.round(box.width), hasPortrait: document.getElementById('a1Emblem').classList.contains('has-portrait') }; }")
-        record('V5.portrait-mage-f', str(por['src']).endswith('assets/portraits/act1-hero-mage-f.jpg') and por['nw'] == 256 and por['nh'] == 256 and por['w'] >= 34 and por['hasPortrait'] and abs(por['emblemW'] - 40) <= 1,
+        record('V5.portrait-mage-f', str(por['src']).endswith('assets/portraits/act1-hero-mage-f.jpg') and por['nw'] == 256 and por['nh'] == 256 and por['w'] >= 28 and por['hasPortrait'] and abs(por['emblemW'] - 40) <= 1,
                'HUD v3 좌상단 원형 초상화 %s (%dx%d, %dpx / 메달리온 %dpx)' % (por['src'], por['nw'], por['nh'], por['w'], por['emblemW']))
         # 우상단 실버 아이콘 4개 — 퀘스트 패널 토글 · ☰ 메뉴(스킬+소리) · 직위/칭호 팝오버
         pg.evaluate("() => document.getElementById('a1MenuQuests').click()")
