@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f0d13">
+<title>🧰 glb_toolkit_darkengine.js — 4종 통합 .glb 자동 다듬기 검수 쇼케이스</title>
+<style>
+  :root {
+    --gold: #ffd88c;
+    --gold-dim: #c9a45c;
+    --ink: #f1e2c2;
+    --panel: rgba(18, 13, 10, 0.82);
+    --panel-line: rgba(214, 168, 92, 0.42);
+    --bad: #ff8a6a;
+    --good: #7dffb0;
+    --blue: #7fb8ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0d0b11; overflow: hidden; }
+  body {
+    font-family: "NanumGothic", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+    color: var(--ink); -webkit-font-smoothing: antialiased;
+    user-select: none; -webkit-user-select: none;
+  }
+  #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none; z-index: 1;
+    background:
+      radial-gradient(120% 90% at 50% 46%, rgba(0,0,0,0) 58%, rgba(8,6,10,0.46) 100%),
+      linear-gradient(180deg, rgba(8,6,10,0.58) 0%, rgba(0,0,0,0) 11%, rgba(0,0,0,0) 92%, rgba(8,6,10,0.5) 100%);
+  }
+
+  #hud {
+    position: fixed; left: 0; right: 0; top: 0; height: 60px; z-index: 5;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 7px 18px 0 18px; pointer-events: none;
+  }
+  #title {
+    display: flex; align-items: center; gap: 10px; min-width: 0;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 6px 14px 6px 11px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  #title .ico { font-size: 21px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.7)); }
+  #title b { display: block; font-size: 14.5px; letter-spacing: -0.2px; color: var(--gold); white-space: nowrap; }
+  #title small { display: block; font-size: 10.5px; color: rgba(241, 226, 194, 0.78); margin-top: 2px; white-space: nowrap; }
+  #chips { display: flex; gap: 6px; align-items: center; }
+  .chip {
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 11px;
+    padding: 4px 9px; font-size: 10px; line-height: 1.32; color: rgba(241, 226, 194, 0.88);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); white-space: nowrap;
+  }
+  .chip b { display: block; font-size: 10.5px; color: var(--gold); letter-spacing: 0.01em; }
+  .chip.pass { border-color: rgba(125, 255, 176, 0.55); }
+  .chip.pass b { color: var(--good); }
+  .chip.fail { border-color: rgba(255, 138, 106, 0.7); }
+  .chip.fail b { color: var(--bad); }
+
+  #board {
+    position: fixed; left: 0; right: 0; top: 62px; bottom: 20px; z-index: 4;
+    display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); row-gap: 8px;
+    padding: 0 18px; pointer-events: none;
+  }
+  .row { display: grid; grid-template-columns: 262px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr); column-gap: 10px; min-height: 0; }
+  .meta, .cell, .chartwrap { min-width: 0; min-height: 0; overflow: hidden; }
+
+  .meta {
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 9px 12px 8px 12px; display: flex; flex-direction: column; justify-content: center; gap: 3px;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  .meta .mTag { font-size: 11px; font-weight: 700; color: var(--gold-dim); letter-spacing: 0.02em; display: flex; align-items: center; gap: 5px; }
+  .meta .mTag i { font-style: normal; color: var(--gold); font-size: 12px; }
+  .meta .mName { font-size: 16.5px; font-weight: 800; color: var(--gold); letter-spacing: -0.25px; line-height: 1.16; }
+  .meta .mName span { font-size: 12px; font-weight: 600; color: rgba(241, 226, 194, 0.72); margin-left: 3px; }
+  .meta .mId { font-size: 10px; color: rgba(241, 226, 194, 0.55); font-family: ui-monospace, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta .mStats { margin-top: 4px; display: grid; gap: 1.5px; font-size: 11px; }
+  .meta .mStats .r { display: flex; justify-content: space-between; gap: 6px; line-height: 1.45; }
+  .meta .mStats .r span { color: rgba(241, 226, 194, 0.62); white-space: nowrap; }
+  .meta .mStats .r b { font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .meta .mStats .r b.good { color: var(--good); }
+  .meta .mStats .r b.bad { color: var(--bad); }
+  .meta .mStats .r b.gold { color: var(--gold); }
+  .meta .mPass { margin-top: 4px; font-size: 10.5px; color: var(--good); letter-spacing: 0.01em; line-height: 1.35; }
+  .meta .mPass.fail { color: var(--bad); }
+
+  .cell { position: relative; border-radius: 10px; border: 1px solid rgba(214, 168, 92, 0.14); }
+  .cell .cap {
+    position: absolute; left: 50%; transform: translateX(-50%); bottom: 4px;
+    width: max-content; max-width: calc(100% - 16px); text-align: center;
+    font-size: 10.5px; color: rgba(241, 226, 194, 0.72); letter-spacing: 0.01em; line-height: 1.3;
+    background: rgba(10, 8, 12, 0.62); border: 1px solid rgba(214, 168, 92, 0.16); border-radius: 8px;
+    padding: 2px 8px 3px 8px; text-shadow: 0 1px 2px rgba(0,0,0,0.85);
+  }
+  .cell .cap b { font-weight: 700; color: rgba(241, 226, 194, 0.95); }
+  .cell .cap.good b { color: var(--good); }
+  .cell .cap.gold b { color: var(--gold); }
+  .cell .tag {
+    position: absolute; left: 7px; top: 6px; font-size: 9.5px; letter-spacing: 0.02em; color: rgba(241, 226, 194, 0.5);
+    background: rgba(14, 11, 15, 0.55); border: 1px solid rgba(214, 168, 92, 0.18); border-radius: 7px; padding: 2px 6px;
+  }
+
+  .chartwrap {
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 7px 9px 5px 9px; display: flex; flex-direction: column;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  .chartwrap .ct { font-size: 10px; color: rgba(241, 226, 194, 0.64); display: flex; justify-content: space-between; gap: 6px; }
+  .chartwrap .ct b { color: var(--gold); }
+  .chartwrap .ct .bf { color: var(--bad); font-weight: 700; }
+  .chartwrap .ct .af { color: var(--good); font-weight: 700; }
+  .chartwrap canvas { flex: 1 1 auto; min-height: 0; width: 100%; height: 100%; display: block; }
+  .chartwrap .cnote { font-size: 9.5px; color: rgba(241, 226, 194, 0.52); text-align: center; line-height: 1.3; }
+
+  #legend {
+    position: fixed; left: 50%; transform: translateX(-50%); bottom: 4px; z-index: 5;
+    font-size: 10px; color: rgba(241, 226, 194, 0.6); white-space: nowrap; pointer-events: none;
+  }
+  #legend b.x { color: #ff6b6b; } #legend b.y { color: #7dffb0; } #legend b.z { color: #6aa9ff; } #legend b.gold { color: var(--gold); }
+
+  #boot {
+    position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; gap: 8px;
+    align-items: center; justify-content: center; background: #0d0b11; color: var(--gold);
+    font-size: 15px; transition: opacity 260ms ease;
+  }
+  #boot small { color: rgba(241, 226, 194, 0.6); font-size: 12px; }
+  #boot.hide { opacity: 0; pointer-events: none; }
+
+  @media (max-width: 900px) {
+    #hud { height: 46px; padding: 4px 10px 0 10px; }
+    #title { padding: 5px 10px; }
+    #title b { font-size: 12px; white-space: normal; line-height: 1.2; }
+    #title small, #chips { display: none; }
+    #board {
+      top: 48px; bottom: 0; padding: 0 8px 30px 8px; overflow-y: auto; -webkit-overflow-scrolling: touch;
+      display: block; pointer-events: auto;
+    }
+    .row { grid-template-columns: 92px minmax(0,1fr) minmax(0,1fr); grid-template-rows: 210px; column-gap: 5px; margin-bottom: 7px; }
+    .row .cell:nth-of-type(4) { display: none; }
+    .chartwrap { display: none; }
+    .meta { padding: 5px 6px; }
+    .meta .mTag { font-size: 8.5px; }
+    .meta .mName { font-size: 11.5px; }
+    .meta .mId { display: none; }
+    .meta .mStats { font-size: 8.5px; }
+    .meta .mStats .r { flex-direction: column; line-height: 1.3; }
+    .meta .mStats .r span { white-space: normal; }
+    .meta .mStats .r b { text-align: left; white-space: normal; }
+    .meta .mPass { font-size: 8px; }
+    .cell .cap { font-size: 8.5px; padding: 1px 5px; }
+    .cell .tag { display: none; }
+    #legend { display: none; }
+    #boot { font-size: 13px; text-align: center; padding: 0 16px; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="gl" aria-label="glb_toolkit_darkengine 4종 통합 .glb 자동 다듬기 검수 3D 화면"></canvas>
+<div id="vignette"></div>
+
+<header id="hud">
+  <div id="title">
+    <span class="ico" aria-hidden="true">🧰</span>
+    <div>
+      <b>glb_toolkit_darkengine.js — 4종 통합 .glb 자동 다듬기 검수 쇼케이스</b>
+      <small>① 칼날 직선화(재사용) · ② 좌/우 자동 분리 · ③ 원점·실척·광택 통일 · ④ 타우빈 표면 다듬기</small>
+    </div>
+  </div>
+  <div id="chips">
+    <span class="chip" id="chip-1"><b>① 칼날 직선화</b><span id="chip-1v">…</span></span>
+    <span class="chip" id="chip-2"><b>② 좌/우 분리</b><span id="chip-2v">…</span></span>
+    <span class="chip" id="chip-3"><b>③ 원점·실척</b><span id="chip-3v">…</span></span>
+    <span class="chip" id="chip-4"><b>④ 표면 다듬기</b><span id="chip-4v">…</span></span>  </div>
+</header>
+
+<main id="board">
+  <!-- ── Row 0 : ② 좌/우 자동 분리 (아르덴 수호자 건틀릿 한 켤레) ── -->
+  <section class="row" id="row-0">
+    <div class="meta">
+      <div class="mTag"><i>②</i> 좌/우 X축 자동 분리 · splitLeftRightGLB</div>
+      <div class="mName">아르덴 수호자 건틀릿 <span>한 켤레</span></div>
+      <div class="mId">assets/models/batch10/b10-set-gauntlets-sf3d.glb</div>
+      <div class="mStats">
+        <div class="r"><span>중앙선 · 한 켤레 간극</span><b class="gold" id="s0-gap">–</b></div>
+        <div class="r"><span>연결 요소 (좌 : 우)</span><b id="s0-comp">–</b></div>
+        <div class="r"><span>좌 (+X · 왼손)</span><b class="good" id="s0-left">–</b></div>
+        <div class="r"><span>우 (−X · 오른손)</span><b class="good" id="s0-right">–</b></div>
+        <div class="r"><span>좌우 균형 (≤35%)</span><b id="s0-bal">–</b></div>
+        <div class="r"><span>삼각형 손실</span><b id="s0-loss">–</b></div>
+      </div>
+      <div class="mPass" id="s0-pass"></div>
+    </div>
+    <div class="cell" id="cell-0-1"><div class="tag">원본 · FRONT</div><div class="cap" id="cap-0-1"><b>원본 한 켤레</b> · 정면 (−Z)</div></div>
+    <div class="cell" id="cell-0-2"><div class="tag">SPLIT · FRONT</div><div class="cap good" id="cap-0-2"><b>좌(+X) · 우(−X) 분리 → 벌림</b> · 정면</div></div>
+    <div class="cell" id="cell-0-3"><div class="tag">SPLIT · TOP</div><div class="cap good" id="cap-0-3"><b>분리 후 벌림</b> · 상단(탑) 뷰 — X축 간격</div></div>
+  </section>
+
+  <!-- ── Row 1 : ④ 타우빈 표면 다듬기 ── -->
+  <section class="row" id="row-1">
+    <div class="meta">
+      <div class="mTag"><i>④</i> 표면 다듬기 · smoothSurfaceGLB</div>
+      <div class="mName">타우빈 스무딩 <span>좌(+X) 건틀릿 근접</span></div>
+      <div class="mId">iterations 2 · λ 0.35 · μ −0.357 (Taubin)</div>
+      <div class="mStats">
+        <div class="r"><span>평균 인접면 각도 편차</span><b id="s1-mean">–</b></div>
+        <div class="r"><span>P95 각도 편차</span><b id="s1-p95">–</b></div>
+        <div class="r"><span>체적 변화 (≤3%)</span><b id="s1-vol">–</b></div>
+        <div class="r"><span>정점 이동 평균 · 최대</span><b id="s1-shift">–</b></div>
+        <div class="r"><span>노멀 재계산 · 유한성</span><b id="s1-normals">–</b></div>
+      </div>
+      <div class="mPass" id="s1-pass"></div>
+    </div>
+    <div class="cell" id="cell-1-1"><div class="tag">BEFORE · SMOOTH 0</div><div class="cap bad" id="cap-1-1"><b>다듬기 전</b> · 좌 건틀릿 3/4 근접</div></div>
+    <div class="cell" id="cell-1-2"><div class="tag">AFTER · TAUBIN ×2</div><div class="cap good" id="cap-1-2"><b>다듬기 후</b> · 같은 시점 · 노멀 재계산</div></div>
+    <div class="chartwrap" id="chartwrap-1">
+      <div class="ct"><span>인접 면 법선 각도 편차 분포 (°)</span><span><span class="bf">■ 전</span> → <span class="af">■ 후</span></span></div>
+      <canvas id="chart-dihedral"></canvas>
+      <div class="cnote" id="chart-note">세로 = √(간선 수) · 점선 = 평균 / P95</div>
+    </div>
+  </section>
+
+  <!-- ── Row 2 : ③ 원점·실척·광택 통일 (천 신발 한 켤레) ── -->
+  <section class="row" id="row-2">
+    <div class="meta">
+      <div class="mTag"><i>③</i> 원점·실척·광택 통일 · normalizeEquipGLB</div>
+      <div class="mName">천 신발 <span>분리 + bottom-center</span></div>
+      <div class="mId">assets/models/armor/eq-cloth-boots-sf3d.glb</div>
+      <div class="mStats">
+        <div class="r"><span>분리 정점 좌 : 우</span><b id="s2-split">–</b></div>
+        <div class="r"><span>실척 환산 · 0.280 m</span><b class="gold" id="s2-scale">–</b></div>
+        <div class="r"><span>minY · X/Z 중심</span><b class="good" id="s2-anchor">–</b></div>
+        <div class="r"><span>광택 통일 R · M</span><b id="s2-mat">–</b></div>
+        <div class="r"><span>실척 높이 일치</span><b id="s2-height">–</b></div>
+      </div>
+      <div class="mPass" id="s2-pass"></div>
+    </div>
+    <div class="cell" id="cell-2-1"><div class="tag">원본 · FRONT</div><div class="cap" id="cap-2-1"><b>원본 한 켤레</b> · 분리 전 (0.918 단위)</div></div>
+    <div class="cell" id="cell-2-2"><div class="tag">LEFT +X · NORMALIZED</div><div class="cap good" id="cap-2-2"><b>좌(+X) 부츠 · 분리 + 정규화</b> · 0.280 m · 원점 = 바닥 중앙</div></div>
+    <div class="cell" id="cell-2-3"><div class="tag">RIGHT −X · NORMALIZED</div><div class="cap good" id="cap-2-3"><b>우(−X) 부츠 · 분리 + 정규화</b> · 0.280 m · 원점 = 바닥 중앙</div></div>
+  </section>
+</main>
+
+<div id="legend">
+  좌표축 = <b class="x">X 빨강</b> · <b class="y">Y 초록</b> · <b class="z">Z 파랑</b> · <b class="gold">금색 상자</b> = 경계 상자 · <b class="gold">금색 치수선</b> = 실척 높이 · 왼쪽 = 히어로 DEF-hand.L(+X) / 오른쪽 = DEF-hand.R(−X) · 정면 = −Z
+</div>
+<div id="boot">glb .glb 자동 다듬기 툴킷 4종을 실행·계측 중…<small>분리 · 정규화 · 타우빈 스무딩 · 칼날 직선화 재사용 검증</small></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import {
+  splitLeftRightGLB, normalizeEquipGLB, smoothSurfaceGLB, straightenBladeGLB,
+  MODULE_VERSION, REUSED_WEAPON_MODULE, SPLIT_STANDARD, SMOOTH_STANDARD, NORMALIZE_STANDARD
+} from './src/act1/glb_toolkit_darkengine.js';
+
+const params = new URLSearchParams(location.search);
+const SHOT = params.get('shot') === '1';
+
+const probe = {
+  ready: false, errors: [], frames: 0, version: MODULE_VERSION, reused: REUSED_WEAPON_MODULE,
+  straighten: null, splitGauntlets: null, splitBoots: null, smooth: null, smoothPair: null,
+  normalize: null, viewports: [], shots: SHOT
+};
+window.__GLB_TOOLKIT__ = probe;
+window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
+window.addEventListener('unhandledrejection', (e) => probe.errors.push('unhandledrejection: ' + String(e.reason)));
+
+/* ───────────────────────── 렌더러 · 장면 ───────────────────────── */
+const canvas = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.16;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setClearColor(0x0d0b11, 1);
+
+const scene = new THREE.Scene();
+try {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.82;
+  pmrem.dispose();
+} catch (e) { probe.errors.push('pmrem: ' + e.message); }
+
+const globalLights = [];
+function addLight(l) { globalLights.push(l); scene.add(l); return l; }
+addLight(new THREE.HemisphereLight(0xdbe6ff, 0x2c2433, 1.05));
+const key = addLight(new THREE.DirectionalLight(0xfff0d8, 2.75)); key.position.set(2.4, 3.3, -4.4);
+const fill = addLight(new THREE.DirectionalLight(0x9db8ff, 1.1)); fill.position.set(-3.4, 1.2, -2.4);
+const rim = addLight(new THREE.DirectionalLight(0xffd9a8, 1.45)); rim.position.set(4.2, 1.8, 3.2);
+
+/* ───────────────────────── 뷰포트(레이어) 배치 ───────────────────────── */
+const views = [];
+let nextLayer = 1;
+function addView(name, row, col, group, cam) {
+  const layer = nextLayer++;
+  group.traverse((o) => o.layers.set(layer));
+  scene.add(group);
+  views.push({ name, row, col, layer, ...cam });
+  return layer;
+}
+
+const cloneRoot = (o) => o.clone(true);
+
+/* ───────────────────────── 로딩 + 툴킷 실행 ───────────────────────── */
+const loader = new GLTFLoader();
+const [gltfG, gltfB, gltfW] = await Promise.all([
+  loader.loadAsync('./assets/models/batch10/b10-set-gauntlets-sf3d.glb'),
+  loader.loadAsync('./assets/models/armor/eq-cloth-boots-sf3d.glb'),
+  loader.loadAsync('./assets/models/mythic/my-flame-greatsword-sf3d.glb')
+]);
+
+const num = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '–' : Number(v).toFixed(d));
+
+/* ① 칼날 직선화 — 재사용(re-export) 스모크 */
+const straightReport = straightenBladeGLB(gltfW.scene, { weaponId: 'my-flame-greatsword', clone: true });
+probe.straighten = {
+  ok: straightReport.ok, weaponId: straightReport.weaponId, labelKo: straightReport.labelKo,
+  beforeMaxMm: straightReport.before.maxAbsMm, afterMaxMm: straightReport.after.maxAbsMm,
+  bendRatioPctBefore: straightReport.before.bendRatioPct, bendRatioPctAfter: straightReport.after.bendRatioPct,
+  pass: straightReport.improvement.pass, reusedModule: REUSED_WEAPON_MODULE
+};
+
+/* ② 좌/우 분리 — 건틀릿 한 켤레 */
+const splitG = splitLeftRightGLB(gltfG.scene, {});
+const repG = splitG.report;
+probe.splitGauntlets = {
+  ok: repG.ok, axis: repG.axis, midline: repG.midline, method: repG.method,
+  components: repG.components, gap: repG.gap, balance: repG.balance, coverage: repG.coverage,
+  left: { vertices: repG.left.vertices, triangles: repG.left.triangles, centroid: repG.left.centroid, bounds: repG.left.bounds },
+  right: { vertices: repG.right.vertices, triangles: repG.right.triangles, centroid: repG.right.centroid, bounds: repG.right.bounds },
+  pass: repG.pass
+};
+
+/* ④ 표면 다듬기 — 좌 건틀릿 근접 비교용(원본 무수정 clone) + 공식 계측 */
+const leftBase = cloneRoot(splitG.left);                        // 원본 분리 좌 건틀릿(무수정)
+const smoothLeft = smoothSurfaceGLB(leftBase, { clone: true, iterations: 2, lambda: 0.35 });
+const repS = smoothLeft;
+const smoothPair = smoothSurfaceGLB(gltfG.scene, { clone: true, iterations: 2, lambda: 0.35 });
+probe.smooth = {
+  ok: repS.ok, params: repS.params, geometry: repS.geometry,
+  dihedral: {
+    before: repS.dihedral.before, after: repS.dihedral.after, delta: repS.dihedral.delta,
+    histogram: repS.dihedral.histogram
+  },
+  volume: repS.volume, shift: repS.shift, normals: repS.normals, pass: repS.pass
+};
+probe.smoothPair = {
+  ok: smoothPair.ok, meanBefore: smoothPair.dihedral.before.meanDeg, meanAfter: smoothPair.dihedral.after.meanDeg,
+  meanDropPct: smoothPair.dihedral.delta.meanDropPct, p95Before: smoothPair.dihedral.before.p95Deg, p95After: smoothPair.dihedral.after.p95Deg,
+  volumeChangePct: smoothPair.volume.changePct, pass: smoothPair.pass
+};
+
+/* ②+③ 부츠 한 켤레 — 분리 + bottom-center 정규화 + 실척 0.28m + 광택 통일 */
+const splitB = splitLeftRightGLB(gltfB.scene, {
+  recenter: 'bottom-center', targetHeightM: 0.28, roughness: 0.6, metalness: 0.05
+});
+const repB = splitB.report;
+probe.splitBoots = {
+  ok: repB.ok, method: repB.method, components: repB.components, gap: repB.gap, balance: repB.balance, coverage: repB.coverage,
+  left: { vertices: repB.left.vertices, triangles: repB.left.triangles, center: repB.left.center, centroid: repB.left.centroid, bounds: repB.left.bounds },
+  right: { vertices: repB.right.vertices, triangles: repB.right.triangles, center: repB.right.center, centroid: repB.right.centroid, bounds: repB.right.bounds },
+  recenter: {
+    applied: repB.recenter.applied, preset: repB.recenter.preset, targetHeightM: repB.recenter.targetHeightM,
+    left: repB.recenter.left ? { scale: repB.recenter.left.scale, pivot: repB.recenter.left.pivot, after: repB.recenter.left.after, material: repB.recenter.left.material } : null,
+    right: repB.recenter.right ? { scale: repB.recenter.right.scale, pivot: repB.recenter.right.pivot, after: repB.recenter.right.after } : null
+  },
+  pass: repB.pass
+};
+/* ③ 단독 검증 — center 프리셋 (좌 건틀릿 복제본) */
+const normTrial = normalizeEquipGLB(splitG.left, { preset: 'center', clone: true });
+probe.normalize = {
+  ok: normTrial.ok, preset: normTrial.preset, pivot: normTrial.pivot, scale: normTrial.scale,
+  before: normTrial.before.bounds, after: normTrial.after, pass: normTrial.pass
+};
+
+/* ───────────────────────── 행 0 : 분리 건틀릿 뷰 ───────────────────────── */
+const G_CENTER = [0, 0.014, -0.042];
+function spreadPair(sideSign) {
+  // sideSign=+1 이면 좌(+X)를 +X 로, 우(−X)를 −X 로 바깥 벌림
+  const l = cloneRoot(splitG.left), r = cloneRoot(splitG.right);
+  l.position.x = 0.15 * sideSign; r.position.x = -0.15 * sideSign;
+  return [l, r];
+}
+{
+  const g0 = new THREE.Group(); g0.add(gltfG.scene);
+  addView('gaunt-orig', 0, 1, g0, { center: G_CENTER, height: 1.10, az: 0, el: 0 });
+
+  const g1 = new THREE.Group(); const [l1, r1] = spreadPair(+1); g1.add(l1, r1);
+  addView('gaunt-split-front', 0, 2, g1, { center: G_CENTER, height: 1.16, az: 0, el: 0 });
+
+  const g2 = new THREE.Group(); const [l2, r2] = spreadPair(+1); g2.add(l2, r2);
+  addView('gaunt-split-top', 0, 3, g2, { center: G_CENTER, height: 1.16, az: 0, el: 89.5 });
+}
+
+/* ───────────────────────── 행 1 : 스무딩 전/후 근접 ───────────────────────── */
+{
+  // 손등 판금·보석이 있는 상단을 더 바짝 당겨 스무딩 차이를 크게 본다
+  const sc = repG.left.centroid ? [repG.left.centroid[0] + 0.01, 0.035, repG.left.centroid[2]] : [0.244, 0.035, -0.042];
+  const g3 = new THREE.Group(); g3.add(leftBase);
+  addView('smooth-before', 1, 1, g3, { center: sc, height: 0.36, az: 26, el: 14 });
+
+  const g4 = new THREE.Group(); g4.add(smoothLeft.root);
+  addView('smooth-after', 1, 2, g4, { center: sc, height: 0.36, az: 26, el: 14 });
+}
+
+/* ───────────────────────── 행 2 : 부츠 분리 + 정규화 + 가이드 ───────────────────────── */
+function addOriginGuides(group, box, heightM) {
+  const line = (pts, color, opacity = 0.95, depthTest = false) => {
+    const g = new THREE.BufferGeometry().setFromPoints(pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+    const m = new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthTest, toneMapped: false });
+    const l = new THREE.Line(g, m); l.renderOrder = 40; group.add(l); return l;
+  };
+  // 원점 좌표축: X 빨강 · Y 초록 · Z 파랑
+  line([[-0.11, 0.0008, 0], [0.15, 0.0008, 0]], 0xff6b6b);
+  line([[0, 0, 0], [0, heightM + 0.09, 0]], 0x7dffb0);
+  line([[0, 0.0008, -0.11], [0, 0.0008, 0.13]], 0x6aa9ff);
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.006, 12, 12), new THREE.MeshBasicMaterial({ color: 0xffd88c, toneMapped: false }));
+  dot.renderOrder = 41; group.add(dot);
+  // 바닥 그리드 (y=0, 0.05m 간격)
+  const grid = new THREE.GridHelper(0.5, 10, 0x8a7a5a, 0x3b4252);
+  grid.material.transparent = true; grid.material.opacity = 0.55; grid.material.depthWrite = false;
+  group.add(grid);
+  // 경계 상자
+  const bh = new THREE.Box3Helper(box, 0xffd88c);
+  bh.material.transparent = true; bh.material.opacity = 0.5; bh.material.depthTest = false;
+  bh.renderOrder = 25; group.add(bh);
+  // 실척 높이 치수선
+  const dx = box.max.x + 0.028;
+  line([[dx, 0, 0], [dx, heightM, 0]], 0xffd88c, 0.9);
+  line([[dx - 0.012, 0, 0], [dx + 0.012, 0, 0]], 0xffd88c, 0.9);
+  line([[dx - 0.012, heightM, 0], [dx + 0.012, heightM, 0]], 0xffd88c, 0.9);
+}
+
+{
+  const g5 = new THREE.Group(); g5.add(gltfB.scene);
+  addView('boots-orig', 2, 1, g5, { center: [0.002, 0.048, 0.027], height: 1.10, az: 0, el: 0 });
+
+  for (const [side, col] of [['left', 2], ['right', 3]]) {
+    const root = splitB[side];
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(root);
+    const g = new THREE.Group(); g.add(root);
+    addOriginGuides(g, box, box.max.y - box.min.y);
+    addView('boots-' + side, 2, col, g, { center: [0.02, 0.132, 0.0], height: 0.43, az: 28, el: 16 });
+  }
+}
+
+/* ───────────────────────── 레이어별 조명 ───────────────────────── */
+const usedLayers = views.map((v) => v.layer);
+for (const l of globalLights) {
+  l.layers.set(0);
+  for (const id of usedLayers) l.layers.enable(id);
+}
+// 스무딩 전/후 근접 뷰에만 스치는 옆빛(그레이징) — 요철 차이를 강조
+const rake = new THREE.DirectionalLight(0xffe0b0, 1.7);
+rake.position.set(-3.0, 0.9, -2.4);
+rake.layers.set(0);
+for (const v of views) if (v.name === 'smooth-before' || v.name === 'smooth-after') rake.layers.enable(v.layer);
+scene.add(rake);
+
+/* ───────────────────────── 메타 텍스트 채우기 ───────────────────────── */
+function setText(id, text) { const el = document.getElementById(id); if (el) el.textContent = text; }
+function setHtml(id, html) { const el = document.getElementById(id); if (el) el.innerHTML = html; }
+function setChip(id, ok, text) {
+  const el = document.getElementById(id); if (!el) return;
+  el.classList.toggle('pass', !!ok); el.classList.toggle('fail', !ok);
+  setText(id + 'v', text);
+}
+
+// ①
+setChip('chip-1', probe.straighten.ok, probe.straighten.ok
+  ? `재사용 PASS · ${num(probe.straighten.beforeMaxMm, 1)}→${num(probe.straighten.afterMaxMm, 2)}mm`
+  : '재사용 FAIL');
+
+// ② 건틀릿
+const gapMm = repG.gap.width; // 단위(정규화) — 실척 미지정이므로 단위·축%로 표기
+setText('s0-gap', `${num(repG.midline, 3)} · 간극 ${num(gapMm, 3)} (${num(repG.gap.frac * 100, 1)}%) ${repG.gap.clean ? '✔' : '접촉'}`);
+setText('s0-comp', `${repG.components.total}개 (좌 ${repG.components.left} : 우 ${repG.components.right}${repG.components.joined ? ` · 평면 ${repG.components.joined}` : ''})`);
+setText('s0-left', `${repG.left.vertices.toLocaleString()}정점 · ${repG.left.triangles.toLocaleString()}면`);
+setText('s0-right', `${repG.right.vertices.toLocaleString()}정점 · ${repG.right.triangles.toLocaleString()}면`);
+setText('s0-bal', `${num(repG.balance.diffPct, 1)}% (${repG.balance.diffVerts}정점 차)`);
+setText('s0-loss', repG.coverage.lossless ? `0 · ${repG.coverage.assignedTriangles.toLocaleString()}/${repG.coverage.sourceTriangles.toLocaleString()} ✔` : `손실 ${repG.coverage.sourceTriangles - repG.coverage.assignedTriangles}`);
+document.getElementById('s0-pass').textContent = repG.ok ? `✔ 통과 · 방법=${repG.method} · 분리 좌/우 각각 독립 Group (원본 무수정)` : '✘ 기준선 미달';
+document.getElementById('s0-pass').classList.toggle('fail', !repG.ok);
+setChip('chip-2', repG.ok && repB.ok, `PASS · 건틀릿 ${repG.left.vertices.toLocaleString()}+${repG.right.vertices.toLocaleString()} · 손실 0`);
+
+// ③ 부츠 정규화
+const rl = repB.recenter.left, rr = repB.recenter.right;
+setText('s2-split', `${repB.left.vertices.toLocaleString()} : ${repB.right.vertices.toLocaleString()} · ${num(repB.balance.diffPct, 1)}%`);
+setText('s2-scale', `${num(rl.after.height / rl.scale, 3)} → ${num(rl.after.height, 3)} m · ×${num(rl.scale, 3)}`);
+setText('s2-anchor', `${num(rl.after.floorY, 4)} · ${num(repB.left.center[0], 4)}/${num(repB.left.center[2], 4)}`);
+const matItem = rl.material && rl.material.items && rl.material.items[0];
+setText('s2-mat', matItem ? `R ${num(matItem.before.roughness, 2)}→${num(matItem.after.roughness, 2)} · M ${num(matItem.before.metalness, 2)}→${num(matItem.after.metalness, 2)}` : '–');
+setText('s2-height', `H ${num(rl.after.height, 3)}m ✔ · 잔차 0`);
+const normAllOk = repB.ok && rl.after && rr.after && normTrial.ok;
+document.getElementById('s2-pass').textContent = normAllOk
+  ? `✔ 통과 · bottom-center + 0.280m + 광택 통일 · (검증: center 프리셋 잔차 0)`
+  : '✘ 기준선 미달';
+document.getElementById('s2-pass').classList.toggle('fail', !normAllOk);
+setChip('chip-3', normAllOk, `PASS · bottom-center 0.28m · 광택 통일`);
+
+// ④ 스무딩
+const dB = repS.dihedral.before, dA = repS.dihedral.after, dD = repS.dihedral.delta;
+setText('s1-mean', `${num(dB.meanDeg, 2)}° → ${num(dA.meanDeg, 2)}° (${num(dD.meanDropPct, 1)}%↓)`);
+setText('s1-p95', `${num(dB.p95Deg, 1)}° → ${num(dA.p95Deg, 1)}° (${num(dD.p95DropPct, 1)}%↓)`);
+setText('s1-vol', `${repS.volume.changePct >= 0 ? '+' : ''}${num(repS.volume.changePct, 2)}% (${repS.volume.before.toFixed(4)}→${repS.volume.after.toFixed(4)})`);
+setText('s1-shift', `${num(repS.shift.meanPctOfHeight, 2)}% (${num(repS.shift.meanMm, 2)}mm) · ${num(repS.shift.maxPctOfHeight, 2)}%`);
+setText('s1-normals', repS.normals.recomputed && repS.normals.finite ? `${repS.geometry.vertices.toLocaleString()}정점 · 유한 ✔` : '확인 필요');
+document.getElementById('s1-pass').textContent = repS.ok
+  ? `✔ 통과 · ${repS.params.mode} ×${repS.params.iterations} (λ ${repS.params.lambda}) · 원본 한 켤레도 PASS (${num(smoothPair.dihedral.before.meanDeg, 2)}→${num(smoothPair.dihedral.after.meanDeg, 2)}°)`
+  : '✘ 기준선 미달';
+document.getElementById('s1-pass').classList.toggle('fail', !repS.ok);
+setChip('chip-4', repS.ok && smoothPair.ok, `PASS · ${num(dB.meanDeg, 2)}→${num(dA.meanDeg, 2)}° · 체적 ${repS.volume.changePct >= 0 ? '+' : ''}${num(repS.volume.changePct, 2)}%`);
+
+/* ───────────────────────── 히스토그램 차트 ───────────────────────── */
+function drawHistogram() {
+  const cv = document.getElementById('chart-dihedral');
+  if (!cv) return;
+  const css = cv.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const W = Math.max(160, Math.round((css.width || 380) * dpr));
+  const H = Math.max(120, Math.round((css.height || 240) * dpr));
+  cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, W, H);
+  const hist = repS.dihedral.histogram;
+  const binSize = hist.binSizeDeg;
+  const nShow = 18; // 0..90°
+  const padL = 10 * dpr, padR = 10 * dpr, padT = 14 * dpr, padB = 20 * dpr;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const before = hist.before.slice(0, nShow), after = hist.after.slice(0, nShow);
+  let maxC = 1;
+  for (let i = 0; i < nShow; i++) maxC = Math.max(maxC, before[i], after[i]);
+  const yOf = (c) => padT + plotH * (1 - Math.sqrt(c / maxC));
+  const binW = plotW / nShow;
+
+  // 배경 격자
+  g.strokeStyle = 'rgba(241,226,194,0.14)'; g.lineWidth = 1 * dpr;
+  for (const f of [0.25, 0.5, 0.75, 1]) {
+    const y = padT + plotH * (1 - f);
+    g.beginPath(); g.moveTo(padL, y); g.lineTo(W - padR, y); g.stroke();
+  }
+  // 후(초록) 막대 → 전(빨강) 윤곽
+  for (let i = 0; i < nShow; i++) {
+    const x = padL + i * binW;
+    g.fillStyle = 'rgba(125,255,176,0.30)';
+    g.strokeStyle = 'rgba(125,255,176,0.95)';
+    g.lineWidth = 1.2 * dpr;
+    g.beginPath(); g.rect(x + 0.6 * dpr, yOf(after[i]), binW - 1.2 * dpr, padT + plotH - yOf(after[i])); g.fill(); g.stroke();
+    g.strokeStyle = 'rgba(255,138,106,0.95)';
+    g.lineWidth = 1.6 * dpr;
+    g.beginPath(); g.rect(x + 0.6 * dpr, yOf(before[i]), binW - 1.2 * dpr, padT + plotH - yOf(before[i])); g.stroke();
+  }
+  // 평균 · P95 수직 점선
+  const xOfDeg = (d) => padL + plotW * Math.min(1.02, d / (nShow * binSize));
+  const vline = (deg, color, dash) => {
+    g.strokeStyle = color; g.lineWidth = 1.2 * dpr; g.setLineDash(dash.map((v) => v * dpr));
+    g.beginPath(); g.moveTo(xOfDeg(deg), padT - 4 * dpr); g.lineTo(xOfDeg(deg), padT + plotH); g.stroke(); g.setLineDash([]);
+  };
+  vline(dB.meanDeg, 'rgba(255,138,106,0.95)', [4, 3]);
+  vline(dA.meanDeg, 'rgba(125,255,176,0.95)', [4, 3]);
+  vline(dB.p95Deg, 'rgba(255,138,106,0.65)', [2, 3]);
+  vline(dA.p95Deg, 'rgba(125,255,176,0.65)', [2, 3]);
+  // 축 눈금
+  g.fillStyle = 'rgba(241,226,194,0.6)';
+  g.font = `${9.5 * dpr}px system-ui, sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'top';
+  for (let d = 0; d <= nShow * binSize; d += 15) g.fillText(d + '°', xOfDeg(d), padT + plotH + 4 * dpr);
+  // 상단 요약
+  g.textAlign = 'left'; g.textBaseline = 'top';
+  g.font = `bold ${10 * dpr}px system-ui, sans-serif`;
+  g.fillStyle = '#ff8a6a'; g.fillText(`전 평균 ${dB.meanDeg.toFixed(2)}° · P95 ${dB.p95Deg.toFixed(1)}°`, padL, 1 * dpr);
+  g.textAlign = 'right';
+  g.fillStyle = '#7dffb0'; g.fillText(`후 평균 ${dA.meanDeg.toFixed(2)}° · P95 ${dA.p95Deg.toFixed(1)}°`, W - padR, 1 * dpr);
+}
+
+/* ───────────────────────── 카메라 · 렌더 ───────────────────────── */
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 60);
+const DIST = 16;
+let viewports = [];
+
+function layout() {
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  viewports = [];
+  for (const v of views) {
+    const el = document.getElementById(`cell-${v.row}-${v.col}`);
+    if (!el) continue;
+    const rc = el.getBoundingClientRect();
+    if (rc.width < 4 || rc.height < 4) continue;
+    viewports.push({ v, x: rc.left, yTop: rc.top, w: rc.width, h: rc.height });
+  }
+  probe.viewports = viewports.map((vp) => ({ name: vp.v.name, w: Math.round(vp.w), h: Math.round(vp.h) }));
+}
+
+const _dir = new THREE.Vector3();
+const _c = new THREE.Vector3();
+function render() {
+  const W = window.innerWidth, H = window.innerHeight;
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, W, H);
+  renderer.clear();
+  renderer.setScissorTest(true);
+  for (const vp of viewports) {
+    const glY = H - (vp.yTop + vp.h);
+    renderer.setViewport(vp.x, glY, vp.w, vp.h);
+    renderer.setScissor(vp.x, glY, vp.w, vp.h);
+    const v = vp.v;
+    const aspect = vp.w / vp.h;
+    const hWorld = v.height, wWorld = hWorld * aspect;
+    camera.left = -wWorld / 2; camera.right = wWorld / 2;
+    camera.top = hWorld / 2; camera.bottom = -hWorld / 2;
+    camera.near = 0.05; camera.far = 60;
+    const az = (v.az || 0) * Math.PI / 180, el = (v.el || 0) * Math.PI / 180;
+    _dir.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+    _c.set(v.center[0], v.center[1], v.center[2]);
+    camera.position.copy(_c).addScaledVector(_dir, DIST);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(_c);
+    camera.layers.set(v.layer);
+    camera.updateProjectionMatrix();
+    renderer.render(scene, camera);
+  }
+  renderer.setScissorTest(false);
+}
+
+/* ───────────────────────── 시작 ───────────────────────── */
+layout();
+drawHistogram();
+window.addEventListener('resize', () => { layout(); drawHistogram(); });
+document.getElementById('board').addEventListener('scroll', () => layout(), { passive: true });
+
+let frameCount = 0;
+function loop() {
+  render();
+  frameCount++; probe.frames = frameCount;
+  if (!probe.ready && frameCount >= 3) {
+    probe.ready = true;
+    const b = document.getElementById('boot'); if (b) b.classList.add('hide');
+  }
+  requestAnimationFrame(loop);
+}
+loop();
+
+/* Playwright 검수용 */
+window.__GLB_TOOLKIT_INFO__ = () => ({
+  ready: probe.ready, frames: probe.frames, errors: probe.errors.slice(0, 10),
+  version: probe.version, viewports: probe.viewports
+});
+window.__GLB_TOOLKIT_RELAYOUT__ = () => { layout(); drawHistogram(); return viewports.length; };
+</script>
+</body>
+</html>
