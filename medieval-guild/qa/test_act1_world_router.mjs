@@ -51,6 +51,8 @@ const near3 = (a, b, eps = 1e-6) => near(a.x, b.x, eps) && near(a.z, b.z, eps) &
 
 const SRC = read('src/act1/act1_world_router.js');
 const HTML = read('act1.html');
+const COMBAT = read('src/act1/act1_combat.js');
+const WELLSRC = read('src/act1/act1_well_secret_darkengine.js');
 const CFG = read('src/act1/act1_config.js');
 const AUDIO = read('src/act1/act1_audio.js');
 const ARCHIVE_PORTAL = read('archive/v93-legacy/src/town_portal_return.js');
@@ -66,7 +68,7 @@ section('A. export 계약');
   check('MODULE_ID / MODULE_VERSION / ROUTER_VERSION', MODULE_ID === 'act1_world_router' && MODULE_VERSION === '1.0.0' && ROUTER_VERSION === 1);
   check('createWorldRouter 함수 · default 동일', typeof createWorldRouter === 'function' && R.default && R.default.createWorldRouter === createWorldRouter);
   check('필수 7노드 CORE_ZONE_IDS', Object.isFrozen(CORE_ZONE_IDS) && CORE_ZONE_IDS.join(',') === 'cabin,village,inn,east_field,dungeon_wolf,dungeon_ore,dungeon_crypt');
-  check('전체 8노드 ACT1_ZONE_IDS (+chief_house)', Object.isFrozen(ACT1_ZONE_IDS) && ACT1_ZONE_IDS.join(',') === 'cabin,village,inn,chief_house,east_field,dungeon_wolf,dungeon_ore,dungeon_crypt');
+  check('전체 9노드 ACT1_ZONE_IDS (+chief_house · +well_secret 우물 지하 비밀 수로)', Object.isFrozen(ACT1_ZONE_IDS) && ACT1_ZONE_IDS.join(',') === 'cabin,village,inn,chief_house,east_field,dungeon_wolf,dungeon_ore,dungeon_crypt,well_secret');
   check('ACT1_ZONES 깊은 동결(노드·스폰·링크)', Object.isFrozen(ACT1_ZONES) && Object.isFrozen(ACT1_ZONES.village.spawns) && Object.isFrozen(ACT1_ZONES.village.links) && Object.isFrozen(ACT1_ZONES.village.safeArea) && Object.isFrozen(ACT1_ZONES.east_field.returnPortal));
   check('순수 도우미 export — resolveSpawn·resolveBgm·isPeaceZone·isSafeZone·isSafeAt·verifyMapContract·computeTransition·hydrateWorldState·serializeWorldState', ['resolveSpawn', 'resolveBgm', 'isPeaceZone', 'isSafeZone', 'isSafeAt', 'verifyMapContract', 'computeTransition', 'hydrateWorldState', 'serializeWorldState', 'findPath', 'analyzeGraph', 'normalizeYaw', 'yawToDir'].every((k) => typeof R[k] === 'function'));
   check('상수 — STORAGE_KEY · TOWN_PORTAL_SOURCE · FADE · CROSSFADE_MS 1400', STORAGE_KEY === 'act1_world_router_state_v1' && TOWN_PORTAL_SOURCE === 'archive/v93-legacy/src/town_portal_return.js' && FADE.outMs > 0 && FADE.inMs > 0 && CROSSFADE_MS === 1400);
@@ -590,7 +592,7 @@ section('I. 세이브/복원 직렬화 — 라운드트립 · 손상 데이터 �
 }
 
 /* ═══════════ J. 소스 위생 · 격리 ═══════════ */
-section('J. 소스 위생 · 격리 — 기존 파일 0줄 수정');
+section('J. 소스 위생 · 격리 — 라우터 순수 모듈 (THREE·DOM 0) · act1.html 실연결')
 {
   check('THREE 의존 0 — import 문 0줄 · three 미언급(import)', !/^\s*import\s/m.test(SRC) && !SRC.includes("from 'three'") && !SRC.includes('three.module'));
   check('외부 URL 0 — http/https 링크 없음', !/https?:\/\//i.test(SRC));
@@ -598,8 +600,9 @@ section('J. 소스 위생 · 격리 — 기존 파일 0줄 수정');
   check('DOM(window/document) 직접 접근 0 — 유일한 전역 접근은 try/catch 감싼 localStorage·guarded window', !/\bdocument\./.test(SRC) && !/[^.]\bwindow\.(?!===)/.test(SRC.replace('globalThis.window === globalThis', '')) && SRC.includes('globalThis.window === globalThis') && SRC.includes('function defaultStorageRef'));
   check('localStorage — try/catch 가드 + 저장소 주입 가능(storage 옵션)', SRC.includes('storage_read_failed') && SRC.includes('storage_write_failed') && SRC.includes('function usableStorage') && SRC.includes('fixedStorage'));
   check('JSON.parse — try/catch 로 invalid_json 방어 · 직렬화는 순수 객체(JSON 라운드트립 항등)', SRC.includes("reason = 'invalid_json'") && !SRC.includes('new Date(') && (() => { const s = createWorldRouter().serializeState(); return JSON.stringify(JSON.parse(JSON.stringify(s))) === JSON.stringify(s); })());
-  check('기존 act1.html 0줄 수정 — 라우터 미배선(신규 파일만)', !HTML.includes('act1_world_router') && !HTML.includes('Act1WorldRouter') && HTML.includes('./src/act1/act1_combat.js?v=6'));
-  check('신규 파일 2개 실존 — src/act1/act1_world_router.js · qa/test_act1_world_router.mjs', exists('src/act1/act1_world_router.js') && exists('qa/test_act1_world_router.mjs'));
+  check('act1.html 라우터 실연결(2026-12-26 1막 본편 개통) — act1_world_router 동적 import · combat.js v=8 · 새 3D 레이어/전환 페이드/낡은 쪽지 DOM', HTML.includes('a1East3D') && HTML.includes('a1Zone3D') && HTML.includes('a1TravelFade') && HTML.includes('a1NotePop') && COMBAT.includes("import('./act1_world_router.js") && COMBAT.includes("import('./act1_well_secret_darkengine.js") && HTML.includes('./src/act1/act1_combat.js?v=8'));
+  check('우물 지하 비밀 수로 모듈 — 사다리·비밀 계단·보물상자·낡은 쪽지·깊은 철문 5상호작용 · 3스폰 · cullForCamera', WELLSRC.includes("MODULE_ID = 'act1_well_secret_darkengine'") && ['wellLadder', 'innStairs', 'ironDoor', 'secretChest', 'oldNote'].every((k) => WELLSRC.includes(k)) && WELLSRC.includes('function cullForCamera'));
+  check('신규 파일 3개 실존 — src/act1/act1_world_router.js · src/act1/act1_well_secret_darkengine.js · qa/test_act1_world_router.mjs', exists('src/act1/act1_world_router.js') && exists('src/act1/act1_well_secret_darkengine.js') && exists('qa/test_act1_world_router.mjs'));
   check('모듈 헤더 — 전환 6단계 주석 · 전체 지도 v4 방위 계약 주석 · town_portal_return 명시', SRC.includes('① 페이드 아웃 훅') && SRC.includes('전체 지도 v4') && SRC.includes('town_portal_return') && SRC.includes('평화 구역') && SRC.includes('안전지대'));
   check('기존 기준표 모듈 무수정 확인 — 모듈 export 시그니처 그대로(SPAWNS · ANCHORS · PORTAL · DUNGEON_META)', typeof H.SPAWNS.cabinDoor === 'object' && typeof H.VILLAGE_SAFE_ZONE.contains === 'function' && typeof EF.SPAWNS.fromTown === 'object' && typeof EF.PORTAL.approach === 'object' && typeof INN.REST_ZONE === 'object' && typeof DG.PORTAL.wolf_den === 'object' && typeof CB.ANCHORS.spawn === 'object' && typeof CH.ANCHORS.spawn === 'object');
 }
@@ -610,7 +613,7 @@ section('K. BGM · config 단일 기준표 텍스트 대조');
   check('act1_audio.js — 8곡 파일명·라벨이 라우터 BGM 표와 1:1', BGM_TRACKS.every((t) => AUDIO.includes("file: '" + BGM[t].file + "'") && AUDIO.includes("label: '" + BGM[t].label + "'")));
   check('act1_audio.js — CROSSFADE_SEC 1.4 = CROSSFADE_MS 1400/1000', /CROSSFADE_SEC:\s*1\.4\b/.test(AUDIO) && CROSSFADE_MS === 1400);
   check('act1_audio.js — resolveTrack 규약과 동일(cabin·chief·village→village/village-night · inn→inn · field→field)', AUDIO.includes("if (zone === 'cabin' || zone === 'chief' || zone === 'village') return A.timeOfDay() === 'night' ? 'village-night' : 'village';") && AUDIO.includes("if (zone === 'inn') return 'inn';") && AUDIO.includes("if (zone === 'field' || zone === 'east' || zone === 'north' || zone === 'homestead') return 'field';"));
-  check('act1_config.js — WORLD.cabin wake/chestReturn · CHIEF_HOUSE.exit 원문과 라우터 값 일치', !!CFG_WAKE && !!CFG_CHEST_RETURN && !!CFG_CHIEF_EXIT && CFG.includes('wake: { x: 1.32, z: -0.78, yaw: -1.94 }') && CFG.includes('chestReturn: { x: -0.88, z: -0.42, yaw: 2.476 }') && CFG.includes('exit: { x: 1.86, z: -10.19, yaw: -0.134 }'));
+  check('act1_config.js — WORLD.cabin wake/chestReturn · CHIEF_HOUSE.exit 원문과 라우터 값 일치', !!CFG_WAKE && !!CFG_CHEST_RETURN && !!CFG_CHIEF_EXIT && CFG.includes('wake: { x: 1.20, z: 0.00, yaw: -1.94 }') && CFG.includes('chestReturn: { x: -0.88, z: -0.42, yaw: 2.476 }') && CFG.includes('exit: { x: 1.86, z: -10.19, yaw: -0.134 }'));
   check('act1_config.js — WORLD.cabin.spawn = CB.ANCHORS.spawn · WORLD.plaza = (0, 0.5)', /cabin:\s*\{[\s\S]*?spawn:\s*\{\s*x:\s*-0\.25,\s*z:\s*1\.55,\s*yaw:\s*Math\.PI\s*\}/.test(CFG) && /plaza:\s*\{\s*x:\s*0,\s*z:\s*0\.5\s*\}/.test(CFG));
 }
 

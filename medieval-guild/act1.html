@@ -45,6 +45,27 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 /* 다크엔진 3D 촌장집 실내(PR #762) — 오두막과 같은 뒤 레이어. 실외·오두막에서는 숨긴다 */
 #a1Chief3D{position:fixed;inset:0;z-index:0;background:#0d0906;pointer-events:none;overflow:hidden;}
 #a1Chief3D canvas{display:block;width:100%;height:100%;}
+/* 다크엔진 3D 동쪽 사냥터(act1_east_field_darkengine.js) · 여관/던전/우물 지하 비밀 수로 공용 레이어 — 2026-12-26 1막 본편 개통 */
+#a1East3D{position:fixed;inset:0;z-index:0;background:#141008;pointer-events:none;overflow:hidden;}
+#a1East3D canvas{display:block;width:100%;height:100%;}
+#a1Zone3D{position:fixed;inset:0;z-index:0;background:#05080a;pointer-events:none;overflow:hidden;}
+#a1Zone3D canvas{display:block;width:100%;height:100%;}
+/* 존 전환 페이드(페이드 아웃 240ms → 페이드 인 320ms) — act1_world_router FADE 상수와 동일 */
+#a1TravelFade{position:fixed;inset:0;z-index:61;background:#050403;opacity:0;pointer-events:none;transition:opacity .24s ease;}
+#a1TravelFade.is-on{opacity:1;}
+/* 낡은 쪽지 팝업 — 우물 지하 비밀 수로 */
+#a1NotePop{position:fixed;inset:0;z-index:57;display:flex;align-items:center;justify-content:center;background:rgba(5,4,3,.62);}
+#a1NotePop.a1-hidden{display:none !important;}
+#a1NotePop .a1-item-card{border-color:rgba(214,190,140,.72);}
+#a1NotePop .a1-item-card p{font-family:var(--serif);white-space:pre-line;}
+/* 카메라 시점 3단 토글 — 좌상단 미니맵 바로 옆 실버 라인 카메라 아이콘 + 짧은 한글 라벨 (위치는 layoutHud 가 미니맵 기준으로 계산) */
+#a1CamToggle{position:fixed;left:0;top:0;z-index:42;display:none;align-items:center;gap:6px;height:30px;padding:0 8px 0 7px;border-radius:16px;border:1px solid rgba(205,214,223,.58);background:linear-gradient(180deg,rgba(32,35,40,.88),rgba(12,14,17,.92));color:#e9eef4;font-family:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-size:12px;font-weight:600;letter-spacing:-.01em;line-height:1;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.09);-webkit-tap-highlight-color:transparent;touch-action:manipulation;user-select:none;}
+#a1CamToggle.is-ready{display:inline-flex;}
+#a1CamToggle svg{width:18px;height:18px;flex:0 0 auto;fill:none;stroke:#cfd8e2;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;}
+#a1CamToggle .a1-cam-toggle__t{white-space:nowrap;}
+#a1CamToggle .a1-cam-toggle__i{font-style:normal;font-size:10.5px;font-weight:600;color:#aab6c2;font-variant-numeric:tabular-nums;padding:2px 5px;border-radius:8px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);}
+#a1CamToggle:active{transform:scale(.96);}
+@media (max-width:520px),(max-height:430px){#a1CamToggle{height:26px;font-size:11px;padding:0 6px 0 6px;gap:5px;}#a1CamToggle svg{width:15px;height:15px;}#a1CamToggle .a1-cam-toggle__i{font-size:9.5px;padding:1px 4px;}}
 #a1Canvas{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:1;}
 .a1-hidden{display:none !important;}
 .a1-sr{position:absolute !important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;opacity:0;pointer-events:none;}
@@ -138,9 +159,10 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 @keyframes a1dmgCrit{0%{opacity:0;transform:translate(-50%,10px) scale(.55) rotate(-4deg);}16%{opacity:1;transform:translate(-50%,-10px) scale(1.38) rotate(2deg);}38%{transform:translate(-50%,-4px) scale(1.08) rotate(0);}72%{opacity:1;}100%{opacity:0;transform:translate(-50%,-46px) scale(1.14);}}
 @keyframes a1dmgUlt{0%{opacity:0;transform:translate(-50%,16px) scale(.4);}14%{opacity:1;transform:translate(-50%,-14px) scale(1.5);}34%{transform:translate(-50%,-6px) scale(1.12);}72%{opacity:1;}100%{opacity:0;transform:translate(-50%,-58px) scale(1.2);}}
 /* 필살기 《등불 심판의 낙하》 화면 섬광 · 포탈 진입 암전 */
-#a1UltFlash{position:fixed;inset:0;z-index:25;pointer-events:none;opacity:0;background:radial-gradient(60% 55% at 50% 52%,rgba(255,236,170,.95) 0%,rgba(255,166,64,.72) 32%,rgba(229,57,53,.36) 60%,rgba(0,0,0,0) 82%);mix-blend-mode:screen;}
-#a1UltFlash.is-on{animation:a1UltFlash .5s ease-out forwards;}
-@keyframes a1UltFlash{0%{opacity:0;}10%{opacity:1;}100%{opacity:0;}}
+/* 2026-12-26 박지훈 님 "필살기 투명빛으로" · "지금 너무 과하다" — 과한 흰 덮임 제거, 은은한 황금·호박빛 1회 섬광(최대 알파 0.22) */
+#a1UltFlash{position:fixed;inset:0;z-index:25;pointer-events:none;opacity:0;background:radial-gradient(58% 52% at 50% 52%,rgba(255,226,164,.22) 0%,rgba(255,178,86,.16) 34%,rgba(200,96,46,.06) 62%,rgba(0,0,0,0) 82%);mix-blend-mode:screen;}
+#a1UltFlash.is-on{animation:a1UltFlash .42s ease-out forwards;}
+@keyframes a1UltFlash{0%{opacity:0;}12%{opacity:1;}100%{opacity:0;}}
 #a1PortalFade{position:fixed;inset:0;z-index:58;pointer-events:none;opacity:0;background:radial-gradient(80% 80% at 50% 55%,rgba(120,190,255,.55),rgba(8,16,34,.96));transition:opacity .22s ease;}
 #a1PortalFade.is-on{opacity:1;}
 /* ── 촌장님 「아버지의 기본 기술서」 · 광장 성소 《여신의 등불》 수령 팝업 ── */
@@ -294,6 +316,8 @@ body.a1-wake-cine #a1Toast{opacity:0;}
 <div id="a1Village3D" aria-hidden="true"></div>
 <div id="a1Cabin3D" aria-hidden="true"></div>
 <div id="a1Chief3D" aria-hidden="true" class="a1-hidden"></div>
+<div id="a1East3D" aria-hidden="true" class="a1-hidden"></div>
+<div id="a1Zone3D" aria-hidden="true" class="a1-hidden"></div>
 <canvas id="a1Canvas"></canvas>
 <div id="a1SafeProbe" aria-hidden="true" style="position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);"></div>
 
@@ -338,11 +362,11 @@ body.a1-wake-cine #a1Toast{opacity:0;}
 
 
 <!-- 아버지의 유품 회상 — 참나무 상자 상호작용 → window.ACT1_HOOKS.playFatherFlashback (등록된 3D 컷신 모듈이 있으면 먼저 재생)
-     → 없으면 내장 1.5초 정적 연출("아버지는 옛날 전설의 기사였다.") → Lv 1 아버지의 유품 수령 팝업 -->
+     → 없으면 내장 1.5초 정적 연출("등불이 꺼져 가던 밤, 오두막엔 오래된 편지와 상자 하나만 남았다.") → Lv 1 아버지의 유품 수령 팝업 -->
 <div id="a1Flash" class="a1-hidden" role="dialog" aria-modal="true" aria-label="아버지의 회상">
   <div class="a1-flash-vignette" aria-hidden="true"></div>
   <div class="a1-flash-bars" aria-hidden="true"></div>
-  <p class="a1-flash-line" id="a1FlashLine">아버지는 옛날 전설의 기사였다.</p>
+  <p class="a1-flash-line" id="a1FlashLine">등불이 꺼져 가던 밤, 오두막엔 오래된 편지와 상자 하나만 남았다.</p>
   <p class="a1-flash-sub" id="a1FlashSub">오래된 오두막, 참나무 상자에서 아버지의 유품을 꺼낸다.</p>
   <button type="button" id="a1FlashSkip" class="a1-flash-skip" aria-label="회상 건너뛰기">건너뛰기 <span aria-hidden="true">›</span></button>
   <div class="a1-flash-bar" aria-hidden="true"><i id="a1FlashBar"></i></div>
@@ -410,6 +434,27 @@ body.a1-wake-cine #a1Toast{opacity:0;}
 <div id="a1UltFlash" aria-hidden="true"></div>
 <div id="a1PortalFade" aria-hidden="true"></div>
 <div id="a1PortalTag" aria-hidden="true">고향 마을 귀환 포탈</div>
+<!-- 1막 본편 존 전환 페이드(마을 ↔ 여관 ↔ 동쪽 사냥터 ↔ 던전 ↔ 우물 지하 비밀 수로) -->
+<div id="a1TravelFade" aria-hidden="true"></div>
+
+<!-- 우물 지하 비밀 수로 — 낡은 쪽지 읽기 팝업 -->
+<div id="a1NotePop" class="a1-hidden" role="dialog" aria-modal="true" aria-label="낡은 쪽지">
+  <div class="a1-item-card a1-glass">
+    <div class="rarity"><span class="lv">비밀 수로</span> 낡은 쪽지</div>
+    <h2 id="noteTitle">우물 아래의 쪽지</h2>
+    <div class="tier" id="noteTier">잉크가 번진 — 오래된 필적</div>
+    <p id="noteDesc"></p>
+    <div class="unsell">깊숙한 철문 — 잊혀진 지하 묘지로 향한다</div><br>
+    <button type="button" class="a1-btn primary" id="noteOk">쪽지를 접어 넣다</button>
+  </div>
+</div>
+
+<!-- 카메라 시점 3단 토글 (12/25 확정 정본 205·222행) — 좌상단 미니맵 바로 옆 · 1탭 순환: 3인칭 백뷰 ↔ 기본 쿼터뷰 ↔ 넓은 전체뷰 -->
+<button type="button" id="a1CamToggle" class="a1-cam-toggle" aria-label="카메라 시점 전환 — 현재 기본 쿼터뷰 (2단계/3)" title="카메라 시점 전환 (3단계)">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 8.6h3.1l1.6-2.3h7.8l1.6 2.3h3.1v10.1h-17.2z"/><circle cx="12" cy="13.4" r="3.1"/><path d="M12 2.1l4.9 2M12 2.1L7.1 4.1M12 2.1v2.2"/></svg>
+  <span class="a1-cam-toggle__t" id="a1CamLabel">기본 쿼터뷰</span>
+  <em class="a1-cam-toggle__i" id="a1CamIdx">2/3</em>
+</button>
 
 <!-- ═══ 장비 가방 — 원조 《다크 솔트》 3단 (디아블로풍) · 6단계 등급 반투명 유리 박스 · GLB 실사 아이콘 28종 ═══ -->
 <div id="a1Bag" class="a1-hidden" role="dialog" aria-modal="true" aria-label="장비 가방">
@@ -674,11 +719,11 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
   window.ACT1_HOOKS.cinemaState = cinemaState;
 })();
 </script>
-<script src="./src/act1/act1_config.js?v=5"></script>
+<script src="./src/act1/act1_config.js?v=6"></script>
 <script src="./src/act1/act1_world.js?v=5"></script>
 <script src="./src/act1/act1_hero_mixamo.js?v=3"></script>
 <script src="./src/act1/act1_audio.js?v=2"></script>
-<script src="./src/act1/act1_combat.js?v=7"></script>
+<script src="./src/act1/act1_combat.js?v=8"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════════════════════
  * 가방 가운데 실제 3D 주인공 프리뷰 (2026-12-26) — 임시 막대 인형(SVG) 대체

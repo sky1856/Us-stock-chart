@@ -6,10 +6,10 @@
 검증:
   A) 데스크톱 1280×720 — index.html 첫 접속:
      0) 트레일러 Skip → 1) 노을 절벽 4직업 → 2) 상세(마법사 · ♀ · 이름 '별빛') → [시작하기]
-     → 3) #ov-cabin: "아버지는 옛날 전설의 기사였다." 서사 유지 · **Lv 1 유품 수령 카드 없음**
+     → 3) #ov-cabin: "등불이 꺼져 가던 밤, 오두막엔 오래된 편지와 상자 하나만 남았다." 서사 유지 · **Lv 1 유품 수령 카드 없음**
      → [모험 시작] → act1.html?class=mage&gender=f&name=별빛
      → A1 부트: classId=mage · gender=f · heroName=별빛 · 오두막 실내 · 유품 미수령
-     → 실제 이동으로 참나무 상자 앞까지 걸어감 → E 상호작용 → 내장 1.5초 정적 회상 연출("아버지는 옛날 전설의 기사였다." · Skip · 진행 바)
+     → 실제 이동으로 참나무 상자 앞까지 걸어감 → E 상호작용 → 내장 1.5초 정적 회상 연출("등불이 꺼져 가던 밤, 오두막엔 오래된 편지와 상자 하나만 남았다." · Skip · 진행 바)
      → 자동 종료 → `Lv 1 아버지의 유품` 팝업(금 간 참나무 지팡이 · 판매 불가) → [유품 받아 들다] → Lv 1 유품 획득
      → 나무 문 열기 → 통과 → 고향 마을(outdoor) · v89 HUD overlaps=[] · console/page/http 에러 0 · act1 미디어 요청 0
   B) 데스크톱 — 오두막 Skip 경로: 궁수 ♂ '아셀' → [Skip] → act1.html?class=ranger&gender=m&name=아셀 · 유품 미수령 실내 시작
@@ -300,7 +300,7 @@ def run_desktop(p, base):
         # 3단계 #ov-cabin — 유품 수령 카드 없음 · 서사 유지
         pg.wait_for_timeout(600)
         cb = pg.evaluate(CABIN_CHECK_JS)
-        record('A.cabin-cinematic', (not cb['hidden']) and cb['isOn'] and '아버지는 옛날 전설의 기사였다' in cb['line1'] and '참나무 상자' in cb['line2'] and cb['cls'] == 'mage' and cb['heroName'] == '별빛',
+        record('A.cabin-cinematic', (not cb['hidden']) and cb['isOn'] and ('등불이 꺼져 가던 밤' in cb['line1'] and '편지' in cb['line1'] and '상자' in cb['line1']) and '참나무 상자' in cb['line2'] and cb['cls'] == 'mage' and cb['heroName'] == '별빛',
                json.dumps({k: cb[k] for k in ('hidden', 'isOn', 'line1', 'line2', 'cls', 'heroName')}, ensure_ascii=False))
         record('A.cabin-no-premature-claim', (not cb['hasCard']) and cb['hasOldCardIds'] == 0 and (not cb['prematureClaimText']) and (not cb['claimWords']),
                '카드 존재=%s 구 카드ID=%d 유품문구=%s — %s' % (cb['hasCard'], cb['hasOldCardIds'], cb['prematureClaimText'], cb['allText'][:140]))
@@ -487,8 +487,8 @@ def run_desktop(p, base):
         pg.wait_for_timeout(250)
         shot(pg, 'unified-e2e-village-after-claim-desktop.png')
         nt = pg.evaluate("() => { const A = window.A1, t = typeof A.npcTalkState === 'function' ? A.npcTalkState() : null; return { has: !!t, npcs: t ? t.npcs.map(n => n.name) : [], reach: t ? t.reach : null, dlg: !!document.getElementById('a1NpcTalk'), open: t ? t.open : null }; }")
-        record('A.village-npc-talk-ready', nt['has'] and nt['npcs'] == ['대장장이 브란', '잡화상 마를렌', '여관 주인 헬레나'] and nt['reach'] == 3.8 and nt['dlg'] and nt['open'] is False,
-               '마을 NPC 3종 말 걸기 준비 — %s · 반경 %sm · 대화창 DOM=%s · 닫힘=%s' % (nt['npcs'], nt['reach'], nt['dlg'], not nt['open']))
+        record('A.village-npc-talk-ready', nt['has'] and nt['npcs'] == ['대장장이 브란', '잡화상 마를렌', '여관 주인 헬레나', '촌장님'] and nt['reach'] == 3.8 and nt['dlg'] and nt['open'] is False,
+               '마을 NPC 4종 말 걸기 준비(3종 + 2026-12-26 촌장님.glb 실배치) — %s · 반경 %sm · 대화창 DOM=%s · 닫힘=%s' % (nt['npcs'], nt['reach'], nt['dlg'], not nt['open']))
         bgm_req = sorted(set(m for m in bucket['media'] if m.startswith('bgm-act1-') or m.startswith('bgm-dungeon') or m.startswith('bgm-boss')))
         act1_media = [m for m in bucket['media'] if m not in ('opening-trailer.mp4', 'father-flashback.mp4', 'goddess-descent.mp4') and m not in bgm_req]
         record('A.no-act1-media-request', act1_media == [] and 'father-flashback.mp4' in bucket['media'] and len(bgm_req) >= 1, 'act1 미디어 요청(트레일러·허가된 회상 영상·8곡 BGM 제외)=%s · 회상 영상 요청=%s · BGM 요청=%s' % (act1_media, 'father-flashback.mp4' in bucket['media'], bgm_req))
@@ -517,7 +517,7 @@ def run_cabin_skip(p, base):
         pick_hero_on_cliff(pg, 'ranger', 'M', '아셀')
         pg.wait_for_timeout(500)
         cb = pg.evaluate(CABIN_CHECK_JS)
-        record('B.cabin-no-claim', (not cb['hasCard']) and (not cb['prematureClaimText']) and '아버지는 옛날 전설의 기사였다' in cb['line1'], '카드 없음 · 서사 유지')
+        record('B.cabin-no-claim', (not cb['hasCard']) and (not cb['prematureClaimText']) and ('등불이 꺼져 가던 밤' in cb['line1'] and '편지' in cb['line1'] and '상자' in cb['line1']), '카드 없음 · 서사 유지')
         record('B.errors-before-nav', errs_zero(bucket), json.dumps({k: bucket[k] for k in ('console', 'page', 'http')}, ensure_ascii=False)[:300])
         with pg.expect_navigation(url=re.compile(r'.*/medieval-guild/act1\.html\?.*'), timeout=20000):
             pg.click('#cabinSkip')
@@ -564,7 +564,7 @@ def run_mobile(p, base):
         pg.wait_for_function("() => window.__v2.phase === 'cabin'", timeout=8000)
         pg.wait_for_timeout(600)
         cb = pg.evaluate(CABIN_CHECK_JS)
-        record('C.cabin-mobile', (not cb['hidden']) and cb['isOn'] and (not cb['hasCard']) and (not cb['prematureClaimText']) and '아버지는 옛날 전설의 기사였다' in cb['line1'] and cb['hasGo'] is False and cb['skipText'].startswith('건너뛰기') and cb['skipInside'],
+        record('C.cabin-mobile', (not cb['hidden']) and cb['isOn'] and (not cb['hasCard']) and (not cb['prematureClaimText']) and ('등불이 꺼져 가던 밤' in cb['line1'] and '편지' in cb['line1'] and '상자' in cb['line1']) and cb['hasGo'] is False and cb['skipText'].startswith('건너뛰기') and cb['skipInside'],
                json.dumps({k: cb[k] for k in ('isOn', 'hasCard', 'prematureClaimText', 'hasGo', 'skipText', 'skipInside')}, ensure_ascii=False))
         shot(pg, 'unified-e2e-cabin-mobile.png')
         with pg.expect_navigation(url=re.compile(r'.*/medieval-guild/act1\.html\?.*'), timeout=20000):
