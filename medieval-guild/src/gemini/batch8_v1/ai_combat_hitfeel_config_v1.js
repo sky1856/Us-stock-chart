@@ -7,23 +7,91 @@
  * (4) White flash 80ms
  * (5) Ultimate gauge charge/spend + overlapping stun cap guard
  *
+ * v1.1.0 (DOT P0 counterexamples):
+ * - Fail-closed state/event validation: a forged/empty state (e.g. `{}`) is
+ *   rejected instead of producing ok:true with NaN gauge/timers.
+ * - Finite safe domains: baseDamage, timestamps, elapsed and seed are bounded
+ *   so crit multiplication and timer arithmetic can never yield Infinity/NaN
+ *   (e.g. baseDamage = Number.MAX_VALUE with a crit is rejected, not Infinity).
+ * - Authoritative hit receipts: states are issued by this module instance with
+ *   a chainId + revision + stateReceiptId and tracked in an in-memory registry.
+ *   A successful hit consumes its predecessor state exactly once, so reusing
+ *   the same 100-gauge snapshot (original object, spread copy, or JSON clone)
+ *   for a second ultimate is rejected as STALE_STATE_SNAPSHOT. Tampering with
+ *   any issued field is rejected as STATE_TAMPERED, and a plausible-looking
+ *   state this instance never issued is rejected as UNISSUED_STATE.
+ *   Duplicate events are rejected via eventId (or, when no eventId is given,
+ *   via an exact-repeat fingerprint of the previous hit).
+ *   Scope note: this authority is per module instance / process only. It is
+ *   replay protection for in-memory state, not a cryptographic or server-side
+ *   authority; a state from a previous process/module instance must be
+ *   recreated with createCombatFeelState.
+ * - Time is monotonic per chain (nowMs may repeat for simultaneous hits with
+ *   distinct eventIds, but may never regress) and bounded above.
+ * - Rapid-hit hitstop has a chain extension cap (overlapHitstopCapMs), like
+ *   the stun cap, so chained hits cannot extend hitstop indefinitely.
+ * - Stun reporting distinguishes residual stun from newly applied stun:
+ *   appliedStunMs is only the newly added extension, stunResidualMs is what
+ *   was already remaining, totalStunRemainingMs is their combined remainder.
+ *
  * Pure ES module: 0 imports, 0 external deps, 0 external URLs, 0 Math.random.
+ * The formula helpers are pure; applyHitEvent additionally updates the
+ * in-memory receipt registry described above (that is what makes snapshot
+ * replay detectable). Failed hits consume neither the state nor the eventId.
  */
 
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.1.0';
 export const SPEC_ID = 'dark_salt_combat_hitfeel_config_v1';
 
-const isPlainObject = (value) => {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-};
+/** Finite safe domains. Anything outside is rejected, never clamped silently
+ *  (except requestedStunMs, whose effect is capped by overlapStunCapMs by
+ *  design and reported via stunCapped). */
+export const HITFEEL_LIMITS = Object.freeze({
+  // 1e9 * 1.75 crit multiplier stays far inside exact-integer/2-decimal range.
+  maxBaseDamage: 1_000_000_000,
+  // ~31.7 years of milliseconds; nowMs + any timer cap stays exact.
+  maxNowMs: 1_000_000_000_000,
+  maxElapsedMs: 1_000_000_000_000,
+  maxEventIdLength: 128,
+  maxRevision: 1_000_000_000,
+});
 
 const isFiniteNumber = (n) => typeof n === 'number' && Number.isFinite(n);
+const inRange = (n, min, max) => isFiniteNumber(n) && n >= min && n <= max;
+// Canonicalize -0 to 0 so fingerprints/receipts are stable.
+const canon = (n) => (n === 0 ? 0 : n);
 
-/** Deterministic mulberry32 PRNG (no Math.random). */
+/**
+ * Read a plain data object without invoking getters or Proxy traps beyond
+ * what is unavoidable, and fail closed (return null) on anything unusual:
+ * non-plain prototype, symbol keys, unknown keys, accessor descriptors,
+ * non-enumerable properties, or a throwing trap.
+ * Returns a null-prototype map of the present allowed keys.
+ */
+const readDataObject = (value, allowedKeys) => {
+  try {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return null;
+    const out = Object.create(null);
+    for (const key of Reflect.ownKeys(value)) {
+      if (typeof key !== 'string' || !allowedKeys.has(key)) return null;
+      const desc = Object.getOwnPropertyDescriptor(value, key);
+      if (!desc || !('value' in desc) || desc.enumerable !== true) return null;
+      out[key] = desc.value;
+    }
+    return out;
+  } catch {
+    return null;
+  }
+};
+
+/** Deterministic mulberry32 PRNG (no Math.random). Seed must be finite. */
 export function createSeededRng(seed = 20261226) {
-  let a = (Number(seed) >>> 0) || 1;
+  if (!isFiniteNumber(seed)) {
+    throw new TypeError('INVALID_SEED: seed must be a finite number');
+  }
+  let a = (Math.trunc(seed) >>> 0) || 1;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
     let t = Math.imul(a ^ (a >>> 15), 1 | a);
@@ -62,13 +130,19 @@ export const HITFEEL_CONFIG = Object.freeze({
     spendCost: 100,
   }),
   overlapStunCapMs: 180,
+  // A continuous hitstop chain (each hit lands before the previous hitstop
+  // expires) can never extend hitstop past windowStart + this cap.
+  overlapHitstopCapMs: 180,
 });
 
 const VALID_ATTACK_TYPES = new Set(['normal', 'heavy', 'crit', 'ultimate']);
 
 export function computeHitstopMs(attackType, seed = 1) {
   if (!VALID_ATTACK_TYPES.has(attackType)) {
-    return { ok: false, reason: 'UNKNOWN_ATTACK_TYPE' };
+    return Object.freeze({ ok: false, reason: 'UNKNOWN_ATTACK_TYPE' });
+  }
+  if (!isFiniteNumber(seed)) {
+    return Object.freeze({ ok: false, reason: 'INVALID_SEED' });
   }
   const rng = createSeededRng(seed);
   const cfg = HITFEEL_CONFIG.hitstopMs;
@@ -82,17 +156,40 @@ export function computeHitstopMs(attackType, seed = 1) {
   } else {
     ms = cfg.ultimate;
   }
-  return { ok: true, attackType, hitstopMs: ms };
+  return Object.freeze({ ok: true, attackType, hitstopMs: ms });
 }
 
-export function sampleDirectionalShake({ attackType, dirX = 1, dirY = 0, elapsedMs = 0 }) {
-  if (!VALID_ATTACK_TYPES.has(attackType)) return { ok: false, reason: 'UNKNOWN_ATTACK_TYPE' };
-  if (!isFiniteNumber(dirX) || !isFiniteNumber(dirY) || !isFiniteNumber(elapsedMs) || elapsedMs < 0) {
-    return { ok: false, reason: 'INVALID_SHAKE_PARAMS' };
+const SHAKE_KEYS = new Set(['attackType', 'dirX', 'dirY', 'elapsedMs']);
+
+export function sampleDirectionalShake(params) {
+  const input = readDataObject(params, SHAKE_KEYS);
+  if (input === null) return Object.freeze({ ok: false, reason: 'INVALID_SHAKE_PARAMS' });
+  const attackType = input.attackType;
+  const dirX = 'dirX' in input ? input.dirX : 1;
+  const dirY = 'dirY' in input ? input.dirY : 0;
+  const elapsedMs = 'elapsedMs' in input ? input.elapsedMs : 0;
+  if (!VALID_ATTACK_TYPES.has(attackType)) {
+    return Object.freeze({ ok: false, reason: 'UNKNOWN_ATTACK_TYPE' });
   }
-  const mag = Math.hypot(dirX, dirY);
-  const nx = mag > 0 ? dirX / mag : 1;
-  const ny = mag > 0 ? dirY / mag : 0;
+  if (
+    !isFiniteNumber(dirX) ||
+    !isFiniteNumber(dirY) ||
+    !inRange(elapsedMs, 0, HITFEEL_LIMITS.maxElapsedMs)
+  ) {
+    return Object.freeze({ ok: false, reason: 'INVALID_SHAKE_PARAMS' });
+  }
+  // Scale before hypot so huge-but-finite directions (e.g. MAX_VALUE) still
+  // normalize correctly instead of overflowing to Infinity.
+  const scale = Math.max(Math.abs(dirX), Math.abs(dirY));
+  let nx = 1;
+  let ny = 0;
+  if (scale > 0) {
+    const ux = dirX / scale;
+    const uy = dirY / scale;
+    const mag = Math.hypot(ux, uy);
+    nx = ux / mag;
+    ny = uy / mag;
+  }
 
   const baseAmp = {
     normal: HITFEEL_CONFIG.shake.normalAmplitude,
@@ -103,102 +200,462 @@ export function sampleDirectionalShake({ attackType, dirX = 1, dirY = 0, elapsed
 
   const decay = Math.exp(-HITFEEL_CONFIG.shake.decayRatePerSec * (elapsedMs / 1000));
   const amp = baseAmp * decay;
-  return {
+  return Object.freeze({
     ok: true,
-    offsetX: Number((nx * amp).toFixed(4)),
-    offsetY: Number((ny * amp).toFixed(4)),
+    offsetX: canon(Number((nx * amp).toFixed(4))),
+    offsetY: canon(Number((ny * amp).toFixed(4))),
     amplitude: Number(amp.toFixed(4)),
     decayFactor: Number(decay.toFixed(6)),
-  };
+  });
 }
 
 export function sampleCritBounceScale(elapsedMs) {
-  if (!isFiniteNumber(elapsedMs) || elapsedMs < 0) {
-    return { ok: false, reason: 'INVALID_ELAPSED_MS' };
+  if (!inRange(elapsedMs, 0, HITFEEL_LIMITS.maxElapsedMs)) {
+    return Object.freeze({ ok: false, reason: 'INVALID_ELAPSED_MS' });
   }
   const dur = HITFEEL_CONFIG.crit.bounceDurationMs;
-  if (elapsedMs >= dur) return { ok: true, scale: 1.0, active: false };
+  if (elapsedMs >= dur) return Object.freeze({ ok: true, scale: 1.0, active: false });
   const t = elapsedMs / dur;
   const extra = (HITFEEL_CONFIG.crit.bouncePeakScale - 1) * Math.sin(t * Math.PI) * (1 - t * 0.35);
-  return { ok: true, scale: Number((1 + extra).toFixed(4)), active: true };
+  return Object.freeze({ ok: true, scale: Number((1 + extra).toFixed(4)), active: true });
 }
+
+// ---------------------------------------------------------------------------
+// Authoritative state registry (per module instance).
+// issuedStates: stateReceiptId -> { fingerprint, chainId, revision }
+//   (only the current head of each chain is retained; consumed predecessors
+//   are pruned and later recognized as stale by revision < headRevision)
+// chains: chainId -> { headReceiptId, headRevision, consumedEventIds:Set,
+//                       lastEventFingerprint }
+// ---------------------------------------------------------------------------
+const issuedStates = new Map();
+const chains = new Map();
+let nextChainSeq = 1;
+
+const STATE_KEYS = new Set([
+  'specId',
+  'moduleVersion',
+  'chainId',
+  'revision',
+  'stateReceiptId',
+  'ultimateGauge',
+  'whiteFlashUntilMs',
+  'stunUntilMs',
+  'stunWindowStartMs',
+  'hitstopUntilMs',
+  'hitstopWindowStartMs',
+  'lastEventMs',
+]);
+
+const stateFingerprint = (f) =>
+  JSON.stringify([
+    f.specId,
+    f.moduleVersion,
+    f.chainId,
+    f.revision,
+    f.stateReceiptId,
+    f.ultimateGauge,
+    f.whiteFlashUntilMs,
+    f.stunUntilMs,
+    f.stunWindowStartMs,
+    f.hitstopUntilMs,
+    f.hitstopWindowStartMs,
+    f.lastEventMs,
+  ]);
+
+const issueState = (fields) => {
+  const state = Object.freeze({ ...fields });
+  issuedStates.set(fields.stateReceiptId, {
+    fingerprint: stateFingerprint(fields),
+    chainId: fields.chainId,
+    revision: fields.revision,
+  });
+  return state;
+};
 
 export function createCombatFeelState(initialGauge = 0) {
-  if (!isFiniteNumber(initialGauge) || initialGauge < 0 || initialGauge > HITFEEL_CONFIG.ultimateGauge.max) {
-    return { ok: false, reason: 'INVALID_INITIAL_GAUGE' };
+  if (!inRange(initialGauge, 0, HITFEEL_CONFIG.ultimateGauge.max)) {
+    return Object.freeze({ ok: false, reason: 'INVALID_INITIAL_GAUGE' });
   }
-  return {
-    ok: true,
-    state: {
-      specId: SPEC_ID,
-      moduleVersion: MODULE_VERSION,
-      ultimateGauge: initialGauge,
-      whiteFlashUntilMs: 0,
-      stunUntilMs: 0,
-      stunWindowStartMs: 0,
-      hitstopUntilMs: 0,
-    },
-  };
+  if (nextChainSeq > HITFEEL_LIMITS.maxRevision) {
+    return Object.freeze({ ok: false, reason: 'CHAIN_ID_EXHAUSTED' });
+  }
+  const chainId = `combat-chain-${nextChainSeq}`;
+  nextChainSeq += 1;
+  const stateReceiptId = `${chainId}:state:0`;
+  chains.set(chainId, {
+    headReceiptId: stateReceiptId,
+    headRevision: 0,
+    consumedEventIds: new Set(),
+    lastEventFingerprint: null,
+  });
+  const state = issueState({
+    specId: SPEC_ID,
+    moduleVersion: MODULE_VERSION,
+    chainId,
+    revision: 0,
+    stateReceiptId,
+    ultimateGauge: canon(initialGauge),
+    whiteFlashUntilMs: 0,
+    stunUntilMs: 0,
+    stunWindowStartMs: 0,
+    hitstopUntilMs: 0,
+    hitstopWindowStartMs: 0,
+    lastEventMs: null,
+  });
+  return Object.freeze({ ok: true, state, chainId, revision: 0, stateReceiptId });
 }
 
-export function applyHitEvent(state, event) {
-  if (!isPlainObject(state) || !isPlainObject(event)) {
-    return { ok: false, reason: 'INVALID_INPUT' };
+/**
+ * Validate state shape/domains/relations. Returns { fields } or
+ * { reason, field } — shape/domain errors only; issuance/replay checks are
+ * done against the registry by the caller.
+ */
+const validateStateFields = (raw) => {
+  const f = readDataObject(raw, STATE_KEYS);
+  if (f === null) return { reason: 'INVALID_STATE', field: null };
+  for (const key of STATE_KEYS) {
+    if (!(key in f)) return { reason: 'INVALID_STATE', field: key };
   }
-  const { attackType, nowMs, baseDamage, isCrit = false, requestedStunMs = 0, seed = 1 } = event;
-  if (!VALID_ATTACK_TYPES.has(attackType)) return { ok: false, reason: 'UNKNOWN_ATTACK_TYPE' };
-  if (!isFiniteNumber(nowMs) || nowMs < 0) return { ok: false, reason: 'INVALID_NOW_MS' };
-  if (!isFiniteNumber(baseDamage) || baseDamage < 0) return { ok: false, reason: 'INVALID_DAMAGE' };
-  if (typeof isCrit !== 'boolean') return { ok: false, reason: 'INVALID_CRIT_FLAG' };
-  if (!isFiniteNumber(requestedStunMs) || requestedStunMs < 0) return { ok: false, reason: 'INVALID_STUN_MS' };
+  const maxTimerMs = HITFEEL_LIMITS.maxNowMs + HITFEEL_CONFIG.overlapStunCapMs;
+  const checks = [
+    ['specId', f.specId === SPEC_ID],
+    ['moduleVersion', f.moduleVersion === MODULE_VERSION],
+    ['chainId', typeof f.chainId === 'string' && f.chainId.length > 0 && f.chainId.length <= 64],
+    [
+      'revision',
+      Number.isSafeInteger(f.revision) && f.revision >= 0 && f.revision <= HITFEEL_LIMITS.maxRevision,
+    ],
+    [
+      'stateReceiptId',
+      typeof f.stateReceiptId === 'string' &&
+        f.stateReceiptId.length > 0 &&
+        f.stateReceiptId.length <= 128,
+    ],
+    ['ultimateGauge', inRange(f.ultimateGauge, 0, HITFEEL_CONFIG.ultimateGauge.max)],
+    ['whiteFlashUntilMs', inRange(f.whiteFlashUntilMs, 0, maxTimerMs)],
+    ['stunUntilMs', inRange(f.stunUntilMs, 0, maxTimerMs)],
+    ['stunWindowStartMs', inRange(f.stunWindowStartMs, 0, HITFEEL_LIMITS.maxNowMs)],
+    ['hitstopUntilMs', inRange(f.hitstopUntilMs, 0, maxTimerMs)],
+    ['hitstopWindowStartMs', inRange(f.hitstopWindowStartMs, 0, HITFEEL_LIMITS.maxNowMs)],
+    [
+      'lastEventMs',
+      f.lastEventMs === null || inRange(f.lastEventMs, 0, HITFEEL_LIMITS.maxNowMs),
+    ],
+  ];
+  for (const [field, ok] of checks) {
+    if (!ok) return { reason: 'INVALID_STATE', field };
+  }
+  // Cross-field relations every issued state satisfies.
+  const relations = [
+    // A stun window never extends past its chain cap.
+    f.stunUntilMs <= f.stunWindowStartMs + HITFEEL_CONFIG.overlapStunCapMs,
+    f.hitstopUntilMs <= f.hitstopWindowStartMs + HITFEEL_CONFIG.overlapHitstopCapMs,
+    // Timers are only ever set by an event at lastEventMs (or stay 0).
+    f.lastEventMs !== null ||
+      (f.whiteFlashUntilMs === 0 && f.stunUntilMs === 0 && f.hitstopUntilMs === 0),
+    f.lastEventMs === null || f.whiteFlashUntilMs <= f.lastEventMs + HITFEEL_CONFIG.whiteFlashMs,
+    f.lastEventMs === null || f.stunWindowStartMs <= f.lastEventMs,
+    f.lastEventMs === null || f.hitstopWindowStartMs <= f.lastEventMs,
+    f.revision !== 0 || f.lastEventMs === null,
+    f.revision === 0 || f.lastEventMs !== null,
+  ];
+  if (relations.some((ok) => !ok)) return { reason: 'INVALID_STATE', field: null };
+  // Canonicalize -0 so a JSON round-trip fingerprints identically.
+  return {
+    fields: {
+      specId: f.specId,
+      moduleVersion: f.moduleVersion,
+      chainId: f.chainId,
+      revision: f.revision,
+      stateReceiptId: f.stateReceiptId,
+      ultimateGauge: canon(f.ultimateGauge),
+      whiteFlashUntilMs: canon(f.whiteFlashUntilMs),
+      stunUntilMs: canon(f.stunUntilMs),
+      stunWindowStartMs: canon(f.stunWindowStartMs),
+      hitstopUntilMs: canon(f.hitstopUntilMs),
+      hitstopWindowStartMs: canon(f.hitstopWindowStartMs),
+      lastEventMs: f.lastEventMs === null ? null : canon(f.lastEventMs),
+    },
+  };
+};
 
+const EVENT_KEYS = new Set([
+  'attackType',
+  'nowMs',
+  'baseDamage',
+  'isCrit',
+  'requestedStunMs',
+  'seed',
+  'eventId',
+]);
+
+const isValidEventId = (id) =>
+  typeof id === 'string' &&
+  id.length > 0 &&
+  id.length <= HITFEEL_LIMITS.maxEventIdLength &&
+  // No control characters / surrounding whitespace ambiguity.
+  id.trim() === id &&
+  !/[\u0000-\u001f\u007f]/.test(id);
+
+export function applyHitEvent(state, event) {
+  // --- State: shape/domains first ({} and friends die here, no NaN). ---
+  const validated = validateStateFields(state);
+  if (!validated.fields) {
+    return Object.freeze({ ok: false, reason: validated.reason, field: validated.field });
+  }
+  const prev = validated.fields;
+
+  // --- State: authoritative issuance / tamper / replay checks. ---
+  const chain = chains.get(prev.chainId);
+  if (chain && prev.revision < chain.headRevision) {
+    // Same snapshot reused after a successful hit (incl. clones): the
+    // 100-gauge ultimate cannot be spent twice from one snapshot.
+    return Object.freeze({ ok: false, reason: 'STALE_STATE_SNAPSHOT' });
+  }
+  const issued = issuedStates.get(prev.stateReceiptId);
+  if (
+    !chain ||
+    !issued ||
+    issued.chainId !== prev.chainId ||
+    issued.revision !== prev.revision ||
+    chain.headReceiptId !== prev.stateReceiptId
+  ) {
+    return Object.freeze({ ok: false, reason: 'UNISSUED_STATE' });
+  }
+  if (issued.fingerprint !== stateFingerprint(prev)) {
+    return Object.freeze({ ok: false, reason: 'STATE_TAMPERED' });
+  }
+  if (prev.revision >= HITFEEL_LIMITS.maxRevision) {
+    return Object.freeze({ ok: false, reason: 'REVISION_EXHAUSTED' });
+  }
+
+  // --- Event: shape/domains (descriptor-safe read, getters never run). ---
+  const ev = readDataObject(event, EVENT_KEYS);
+  if (ev === null) return Object.freeze({ ok: false, reason: 'INVALID_INPUT' });
+  const attackType = ev.attackType;
+  const nowMs = ev.nowMs;
+  const baseDamage = ev.baseDamage;
+  const isCrit = 'isCrit' in ev ? ev.isCrit : false;
+  const requestedStunMs = 'requestedStunMs' in ev ? ev.requestedStunMs : 0;
+  const seed = 'seed' in ev ? ev.seed : 1;
+  const eventId = 'eventId' in ev ? ev.eventId : null;
+
+  if (!VALID_ATTACK_TYPES.has(attackType)) {
+    return Object.freeze({ ok: false, reason: 'UNKNOWN_ATTACK_TYPE' });
+  }
+  if (!inRange(nowMs, 0, HITFEEL_LIMITS.maxNowMs)) {
+    return Object.freeze({ ok: false, reason: 'INVALID_NOW_MS' });
+  }
+  if (!inRange(baseDamage, 0, HITFEEL_LIMITS.maxBaseDamage)) {
+    // Includes Number.MAX_VALUE: rejected here, so a crit can never
+    // multiply it into Infinity.
+    return Object.freeze({ ok: false, reason: 'INVALID_DAMAGE' });
+  }
+  if (typeof isCrit !== 'boolean') {
+    return Object.freeze({ ok: false, reason: 'INVALID_CRIT_FLAG' });
+  }
+  if (!isFiniteNumber(requestedStunMs) || requestedStunMs < 0) {
+    return Object.freeze({ ok: false, reason: 'INVALID_STUN_MS' });
+  }
+  if (!isFiniteNumber(seed)) {
+    return Object.freeze({ ok: false, reason: 'INVALID_SEED' });
+  }
+  if (eventId !== null && !isValidEventId(eventId)) {
+    return Object.freeze({ ok: false, reason: 'INVALID_EVENT_ID' });
+  }
+
+  // --- Time monotonicity per chain (equal = simultaneous, allowed). ---
+  if (prev.lastEventMs !== null && nowMs < prev.lastEventMs) {
+    return Object.freeze({
+      ok: false,
+      reason: 'TIME_REGRESSION',
+      lastEventMs: prev.lastEventMs,
+      nowMs: canon(nowMs),
+    });
+  }
+
+  // --- Duplicate event guard. ---
+  // With an eventId, that id may succeed at most once per chain. Without
+  // one, an exact repeat of the previous hit is indistinguishable from a
+  // retry, so it is rejected; distinct simultaneous hits must carry
+  // distinct eventIds. requestedStunMs is fingerprinted at its capped
+  // effect so inflating it past the cap cannot evade the check.
+  const eventFingerprint = JSON.stringify([
+    attackType,
+    canon(nowMs),
+    canon(baseDamage),
+    isCrit,
+    Math.min(requestedStunMs, HITFEEL_CONFIG.overlapStunCapMs),
+    Math.trunc(seed) >>> 0,
+  ]);
+  if (eventId !== null && chain.consumedEventIds.has(eventId)) {
+    return Object.freeze({ ok: false, reason: 'DUPLICATE_HIT_EVENT', eventId });
+  }
+  if (eventId === null && chain.lastEventFingerprint === eventFingerprint) {
+    return Object.freeze({ ok: false, reason: 'DUPLICATE_HIT_EVENT', eventId: null });
+  }
+
+  // --- Gauge (always within 0..100 by validation + clamp/spend). ---
   const effectiveType = attackType === 'ultimate' ? 'ultimate' : isCrit ? 'crit' : attackType;
   const hitstop = computeHitstopMs(effectiveType, seed).hitstopMs;
-  const damage = isCrit || effectiveType === 'crit'
-    ? Number((baseDamage * HITFEEL_CONFIG.crit.baseMultiplier).toFixed(2))
-    : baseDamage;
+  const damage =
+    isCrit || effectiveType === 'crit'
+      ? Number((baseDamage * HITFEEL_CONFIG.crit.baseMultiplier).toFixed(2))
+      : canon(baseDamage);
 
-  let gauge = state.ultimateGauge;
+  let gauge = prev.ultimateGauge;
   if (attackType === 'ultimate') {
     if (gauge < HITFEEL_CONFIG.ultimateGauge.spendCost) {
-      return { ok: false, reason: 'INSUFFICIENT_ULTIMATE_GAUGE', gauge };
+      // Failure consumes neither the state snapshot nor the eventId, so the
+      // caller may charge the gauge and retry the same event.
+      return Object.freeze({
+        ok: false,
+        reason: 'INSUFFICIENT_ULTIMATE_GAUGE',
+        gauge,
+        ultimateGauge: gauge,
+      });
     }
     gauge -= HITFEEL_CONFIG.ultimateGauge.spendCost;
   } else {
     const delta =
-      (attackType === 'heavy' ? HITFEEL_CONFIG.ultimateGauge.chargeHeavy : HITFEEL_CONFIG.ultimateGauge.chargeNormal) +
+      (attackType === 'heavy'
+        ? HITFEEL_CONFIG.ultimateGauge.chargeHeavy
+        : HITFEEL_CONFIG.ultimateGauge.chargeNormal) +
       (isCrit ? HITFEEL_CONFIG.ultimateGauge.chargeCritBonus : 0);
     gauge = Math.min(HITFEEL_CONFIG.ultimateGauge.max, gauge + delta);
   }
+  gauge = canon(gauge);
 
-  // Overlapping stun cap guard: total active stun within a continuous chain never exceeds overlapStunCapMs.
-  const cap = HITFEEL_CONFIG.overlapStunCapMs;
-  const inActiveStun = nowMs < state.stunUntilMs;
-  const windowStart = inActiveStun ? state.stunWindowStartMs : nowMs;
-  const proposedEnd = Math.max(state.stunUntilMs, nowMs + requestedStunMs);
-  const cappedEnd = Math.min(proposedEnd, windowStart + cap);
-  const appliedStunMs = Math.max(0, cappedEnd - nowMs);
+  // --- Stun: residual vs newly applied, chain cap 180ms. ---
+  const stunCap = HITFEEL_CONFIG.overlapStunCapMs;
+  const stunActive = nowMs < prev.stunUntilMs;
+  const stunResidualMs = stunActive ? prev.stunUntilMs - nowMs : 0;
+  let stunWindowStartMs = prev.stunWindowStartMs;
+  let stunUntilMs = prev.stunUntilMs;
+  let appliedStunMs = 0;
+  let stunCapped = false;
+  if (requestedStunMs > 0) {
+    if (!stunActive) stunWindowStartMs = canon(nowMs);
+    // Cap the request before adding so MAX_VALUE cannot overflow; any
+    // request past the chain cap is capped by definition.
+    const proposedEnd = Math.max(
+      prev.stunUntilMs,
+      nowMs + Math.min(requestedStunMs, stunCap),
+    );
+    stunUntilMs = Math.min(proposedEnd, stunWindowStartMs + stunCap);
+    appliedStunMs = Math.max(0, stunUntilMs - Math.max(nowMs, prev.stunUntilMs));
+    stunCapped =
+      requestedStunMs > stunCap ||
+      proposedEnd > stunWindowStartMs + stunCap;
+  }
+  const totalStunRemainingMs = Math.max(0, stunUntilMs - nowMs);
 
-  const whiteFlashUntilMs = Math.max(state.whiteFlashUntilMs, nowMs + HITFEEL_CONFIG.whiteFlashMs);
-  const hitstopUntilMs = Math.max(state.hitstopUntilMs, nowMs + hitstop);
+  // --- Hitstop: chain extension cap, residual vs extension. ---
+  const hitstopCap = HITFEEL_CONFIG.overlapHitstopCapMs;
+  const hitstopActive = nowMs < prev.hitstopUntilMs;
+  const hitstopResidualMs = hitstopActive ? prev.hitstopUntilMs - nowMs : 0;
+  const hitstopWindowStartMs = hitstopActive ? prev.hitstopWindowStartMs : canon(nowMs);
+  const hitstopProposedEnd = Math.max(prev.hitstopUntilMs, nowMs + hitstop);
+  const hitstopUntilMs = Math.min(hitstopProposedEnd, hitstopWindowStartMs + hitstopCap);
+  const hitstopExtensionMs = Math.max(
+    0,
+    hitstopUntilMs - Math.max(nowMs, prev.hitstopUntilMs),
+  );
+  const hitstopCapped = hitstopProposedEnd > hitstopWindowStartMs + hitstopCap;
 
-  return {
+  const whiteFlashUntilMs = Math.max(
+    prev.whiteFlashUntilMs,
+    nowMs + HITFEEL_CONFIG.whiteFlashMs,
+  );
+
+  // --- Final finite/range audit before committing anything. ---
+  const numericOutputs = [
+    damage,
+    gauge,
+    appliedStunMs,
+    stunResidualMs,
+    totalStunRemainingMs,
+    stunUntilMs,
+    hitstopExtensionMs,
+    hitstopResidualMs,
+    hitstopUntilMs,
+    whiteFlashUntilMs,
+  ];
+  if (
+    numericOutputs.some((n) => !Number.isFinite(n)) ||
+    gauge < 0 ||
+    gauge > HITFEEL_CONFIG.ultimateGauge.max
+  ) {
+    return Object.freeze({ ok: false, reason: 'INTERNAL_NON_FINITE' });
+  }
+
+  // --- Commit: consume predecessor + event exactly once, issue successor. ---
+  const revision = prev.revision + 1;
+  const stateReceiptId = `${prev.chainId}:state:${revision}`;
+  let resolvedEventId = eventId !== null ? eventId : `evt:${prev.chainId}:${revision}`;
+  if (eventId === null && chain.consumedEventIds.has(resolvedEventId)) {
+    // A caller pre-claimed the would-be derived id; derive a distinct one.
+    let suffix = 2;
+    while (chain.consumedEventIds.has(`${resolvedEventId}:auto${suffix}`)) suffix += 1;
+    resolvedEventId = `${resolvedEventId}:auto${suffix}`;
+  }
+  const nextState = issueState({
+    specId: SPEC_ID,
+    moduleVersion: MODULE_VERSION,
+    chainId: prev.chainId,
+    revision,
+    stateReceiptId,
+    ultimateGauge: gauge,
+    whiteFlashUntilMs: canon(whiteFlashUntilMs),
+    stunUntilMs: canon(stunUntilMs),
+    stunWindowStartMs: canon(stunWindowStartMs),
+    hitstopUntilMs: canon(hitstopUntilMs),
+    hitstopWindowStartMs: canon(hitstopWindowStartMs),
+    lastEventMs: canon(nowMs),
+  });
+  issuedStates.delete(prev.stateReceiptId);
+  chain.headReceiptId = stateReceiptId;
+  chain.headRevision = revision;
+  chain.consumedEventIds.add(resolvedEventId);
+  chain.lastEventFingerprint = eventFingerprint;
+
+  const receipt = Object.freeze({
+    receiptId: stateReceiptId,
+    eventId: resolvedEventId,
+    chainId: prev.chainId,
+    revision,
+    previousRevision: prev.revision,
+    previousStateReceiptId: prev.stateReceiptId,
+    attackType,
+    effectiveType,
+    nowMs: canon(nowMs),
+    ultimateGauge: gauge,
+  });
+
+  return Object.freeze({
     ok: true,
     effectiveType,
     damage,
     hitstopMs: hitstop,
+    hitstopExtensionMs: canon(hitstopExtensionMs),
+    hitstopResidualMs: canon(hitstopResidualMs),
+    hitstopCapped,
+    hitstopUntilMs: canon(hitstopUntilMs),
+    hitstopWindowStartMs: canon(hitstopWindowStartMs),
     whiteFlashMs: HITFEEL_CONFIG.whiteFlashMs,
-    appliedStunMs,
-    stunCapped: cappedEnd < proposedEnd,
+    whiteFlashUntilMs: canon(whiteFlashUntilMs),
+    requestedStunMs: canon(requestedStunMs),
+    appliedStunMs: canon(appliedStunMs),
+    stunResidualMs: canon(stunResidualMs),
+    totalStunRemainingMs: canon(totalStunRemainingMs),
+    stunCapped,
+    stunUntilMs: canon(stunUntilMs),
+    stunWindowStartMs: canon(stunWindowStartMs),
     ultimateGauge: gauge,
-    state: {
-      specId: SPEC_ID,
-      moduleVersion: MODULE_VERSION,
-      ultimateGauge: gauge,
-      whiteFlashUntilMs,
-      stunUntilMs: cappedEnd,
-      stunWindowStartMs: windowStart,
-      hitstopUntilMs,
-    },
-  };
+    eventId: resolvedEventId,
+    receiptId: stateReceiptId,
+    receipt,
+    state: nextState,
+  });
 }
