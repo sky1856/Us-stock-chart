@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0d0b09">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>1막 전투 HUD v3 — 확정 시안 1:1 단독 프리뷰</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@500;600;700;800&family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./src/act1/act1_hud_v3.css">
+<style>
+  :root{
+    --safe-top:env(safe-area-inset-top, 0px);
+    --safe-right:env(safe-area-inset-right, 0px);
+    --safe-bottom:env(safe-area-inset-bottom, 0px);
+    --safe-left:env(safe-area-inset-left, 0px);
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  html, body{height:100%; overflow:hidden; background:#0d0b09; touch-action:none;}
+  body{font-family:"Noto Sans KR","Apple SD Gothic Neo",system-ui,sans-serif; -webkit-user-select:none; user-select:none;}
+  /* 배경 — 확정 시안(concept-village-wheat-hud-v2.png)에서 HUD 부분만 걷어낸 밀밭 마을 판 위에
+     HUD v3 만 얹어 시안과 1:1 대조한다(assets/ui/hud-v3-preview-bg.png · 같은 장면) */
+  .hv3-bg{
+    position:fixed; inset:0; z-index:0;
+    background:#3a3226 url("./assets/ui/hud-v3-preview-bg.png") center center / cover no-repeat;
+  }
+  /* ?dev=1 개발용 캡션 — 기본 캡처(?dev 없음)에는 아무것도 얹지 않는다 */
+  #hv3Dev{
+    position:fixed; left:50%; bottom:40px; transform:translateX(-50%); z-index:60; display:none;
+    padding:5px 12px; border-radius:16px; font-size:11px; color:#f4ecd8; white-space:nowrap;
+    background:rgba(12,10,8,.72); border:1px solid rgba(201,164,76,.4);
+  }
+  body.is-dev #hv3Dev{display:block;}
+</style>
+</head>
+<body>
+<div class="hv3-bg" aria-hidden="true"></div>
+<div id="hud-v3-root"></div>
+<div id="hv3Dev">HUD v3 프리뷰 · dev — 버튼을 눌러 콜백 확인</div>
+
+<script type="module">
+import { mountHudV3 } from './src/act1/act1_hud_v3.js';
+
+const qs = new URLSearchParams(location.search);
+if (qs.get('dev') === '1') document.body.classList.add('is-dev');
+
+/* 콜백 호출 횟수 기록(프리뷰 검증용) */
+window.__hudV3Hits = { attack: 0, heavy: 0, dodge: 0, skill1: 0, skill2: 0, skill3: 0, potionHp: 0, potionMp: 0, interact: 0, bag: 0, rank: 0, quest: 0, menu: 0, slot: [], joystick: 0 };
+function hit(k) { window.__hudV3Hits[k] = (window.__hudV3Hits[k] || 0) + 1; refreshDev(); }
+function refreshDev() {
+  const d = document.getElementById('hv3Dev');
+  if (!d || !document.body.classList.contains('is-dev')) return;
+  const h = window.__hudV3Hits;
+  d.textContent = `HUD v3 dev · 공격 ${h.attack} 강 ${h.heavy} 회피 ${h.dodge} 스킬 ${h.skill1}/${h.skill2}/${h.skill3} 물약 ${h.potionHp}/${h.potionMp} 가방 ${h.bag} 직위 ${h.rank} 퀘스트 ${h.quest} 메뉴 ${h.menu}`;
+}
+
+const hud = mountHudV3(document.getElementById('hud-v3-root'), {
+  onAttack: () => hit('attack'),
+  onHeavy: () => hit('heavy'),
+  onDodge: () => hit('dodge'),
+  onSkill: (n) => hit('skill' + n),
+  onPotion: (k) => hit(k === 'hp' ? 'potionHp' : 'potionMp'),
+  onInteract: () => hit('interact'),
+  onBag: () => hit('bag'),
+  onRank: () => hit('rank'),
+  onQuest: () => hit('quest'),
+  onMenu: () => hit('menu'),
+  onSlot: (i) => { window.__hudV3Hits.slot.push(i); refreshDev(); },
+  onJoystick: () => { window.__hudV3Hits.joystick++; refreshDev(); }
+}, {
+  pointerJoystick: true,
+  /* 확정 시안과 같은 시작 상태(Lv.1 · 23 G · 1/4 촌장님의 편지 · EXP 62%) — 게임 기본값은 API 기본 state(0 G) */
+  initial: {
+    level: 1, hp: 100, maxHp: 100, mp: 60, maxMp: 60,
+    gold: 23, expPct: 62,
+    quest: { index: 1, total: 4, title: '촌장님의 편지' },
+    potions: { hp: 2, mp: 1 }
+  }
+});
+
+window.__hud = hud;
+window.__hudV3Ready = true;
+refreshDev();
+window.addEventListener('resize', () => { hud.layout(); });
+</script>
+</body>
+</html>

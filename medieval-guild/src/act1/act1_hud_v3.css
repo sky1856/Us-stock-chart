@@ -1,0 +1,340 @@
+/* ============================================================================
+ * act1_hud_v3.css — 《꺼져가는 등불의 순례》 1막 확정 시안(concept-village-wheat-hud-v2.png)
+ *                   1:1 전투 HUD v3 단독 스타일 (신규 파일 · 기존 파일 0줄 수정)
+ * ────────────────────────────────────────────────────────────────────────────
+ * 확정 시안 5대 골자
+ *   ① 좌상단  Lv 메달리온(원형 금속 테) + 슬림 HP/MP 바(끝이 뾰족한 페넌트형)
+ *             바로 아래 사각 반투명 미니맵(얇은 앤틱 프레임)
+ *   ② 상단 중앙  반투명 다크 비네트 위 골드 뱃지(동전 + 23 G) — 과한 테두리 0
+ *   ③ 우상단  네모 박스 없는 실버 라인 아이콘 4개(가방 · 투구/직위 · 퀘스트/도움 · 메뉴)
+ *             바로 아래 1줄 퀘스트 스트립(1/4 촌장님의 편지) — 좌상단 퀘스트 박스 없음
+ *   ④ 우하단  파란 발광 링 공격 버튼(검 아이콘만) + 원형 스킬/회피/물약 7버튼 부채꼴(아이콘만!)
+ *   ⑤ 하단    빈 퀵슬롯 8칸(반투명) · 터치 시에만 나타나는 플로팅 조이스틱 ·
+ *             화면 맨 아래 끝 1줄 금색 EXP 바(+ 아이폰 홈바 safe-area)
+ *
+ * 크기·좌표는 act1_hud_v3.js 의 layout() 이 인라인 스타일(px)로 배치한다.
+ * 이 파일은 색·재질·형태·전환만 담당한다. (아이폰 노치 env(safe-area-inset-* ) 반영)
+ * ========================================================================== */
+
+.hv3{
+  --sT: var(--safe-top, env(safe-area-inset-top, 0px));
+  --sR: var(--safe-right, env(safe-area-inset-right, 0px));
+  --sB: var(--safe-bottom, env(safe-area-inset-bottom, 0px));
+  --sL: var(--safe-left, env(safe-area-inset-left, 0px));
+
+  --hv3-ink:#0d0b09;
+  --hv3-ivory:#f4ecd8;
+  --hv3-gold:#e2b56a;
+  --hv3-gold-hi:#f6dca0;
+  --hv3-steel:#cfc8b8;
+  --hv3-serif:"Noto Serif KR","Nanum Myeongjo","Apple SD Gothic Neo",serif;
+  --hv3-sans:"Noto Sans KR","Apple SD Gothic Neo",system-ui,-apple-system,sans-serif;
+
+  position:fixed; inset:0; z-index:40; pointer-events:none;
+  font-family:var(--hv3-sans); color:var(--hv3-ivory);
+  -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent;
+  -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+}
+.hv3 *, .hv3 *::before, .hv3 *::after{box-sizing:border-box;}
+.hv3 button{
+  font:inherit; color:inherit; margin:0; padding:0;
+  cursor:pointer; pointer-events:auto; -webkit-tap-highlight-color:transparent;
+  touch-action:manipulation; -webkit-appearance:none; appearance:none;
+}
+.hv3 .hv3-sr{
+  position:absolute !important; width:1px; height:1px; overflow:hidden;
+  clip:rect(0 0 0 0); white-space:nowrap; opacity:0; pointer-events:none;
+}
+.hv3-defs{position:absolute; width:0; height:0; overflow:hidden; pointer-events:none;}
+
+/* ═══ ① 좌상단: Lv 메달리온 + 슬림 HP/MP 바 ═══════════════════════════════ */
+.hv3-status{position:absolute; display:flex; align-items:center; z-index:31; filter:drop-shadow(0 2px 3px rgba(0,0,0,.55));}
+.hv3-lv{
+  position:relative; flex:none; border-radius:50%; display:flex; align-items:center; justify-content:center; z-index:2;
+  background:
+    radial-gradient(circle at 36% 27%, rgba(190,178,148,.40) 0%, rgba(92,86,70,.55) 30%, rgba(40,37,30,.93) 62%, rgba(15,14,11,.99) 100%);
+  border:2px solid #93866a;
+  box-shadow:
+    0 0 0 1px rgba(8,7,5,.95),
+    inset 0 0 0 1.5px rgba(12,10,8,.92),
+    inset 0 2px 3px rgba(255,236,190,.28),
+    inset 0 -5px 10px rgba(0,0,0,.72),
+    0 3px 10px rgba(0,0,0,.62);
+}
+.hv3-lv::before{
+  content:''; position:absolute; inset:3px; border-radius:50%;
+  border:1px solid rgba(214,198,160,.26); pointer-events:none;
+}
+.hv3-lv::after{
+  content:''; position:absolute; inset:0; border-radius:50%; pointer-events:none; z-index:2;
+  background:radial-gradient(100% 70% at 50% 12%, rgba(255,242,208,.22), rgba(0,0,0,0) 52%);
+}
+.hv3-lv__text{
+  position:relative; z-index:3; font-family:var(--hv3-sans); font-weight:800; letter-spacing:.01em;
+  color:#f7f2e5; line-height:1; white-space:nowrap;
+  text-shadow:0 1px 0 rgba(0,0,0,.95), 0 2px 5px rgba(0,0,0,.85);
+}
+.hv3-lv__portrait{
+  position:absolute; inset:0; width:100%; height:100%; border-radius:50%;
+  object-fit:cover; object-position:50% 40%; z-index:1; display:none; pointer-events:none;
+}
+.hv3-lv.has-portrait .hv3-lv__portrait{display:block;}
+.hv3-lv.has-portrait .hv3-lv__text{
+  position:absolute; left:50%; bottom:-32%; transform:translateX(-50%); z-index:4;
+  font-size:10px; line-height:14px; padding:0 7px; border-radius:8px; letter-spacing:.01em;
+  color:#17120b; text-shadow:none; white-space:nowrap;
+  background:linear-gradient(180deg,var(--hv3-gold-hi),#c9a44c);
+  border:1px solid rgba(40,28,10,.9); box-shadow:0 2px 5px rgba(0,0,0,.55);
+}
+
+.hv3-bars{position:relative; z-index:1; display:flex; flex-direction:column; margin-left:-4px;}
+.hv3-bar{position:relative; width:100%; filter:drop-shadow(0 1px 2px rgba(0,0,0,.6));}
+.hv3-bar__track{
+  position:absolute; inset:0; overflow:hidden;
+  clip-path:polygon(0 0, calc(100% - var(--tip, 7px)) 0, 100% 50%, calc(100% - var(--tip, 7px)) 100%, 0 100%);
+  background:linear-gradient(180deg, #c2b489 0%, #7c7054 20%, #332c20 52%, #17130e 100%);
+}
+.hv3-bar__inner{
+  position:absolute; inset:2px; overflow:hidden;
+  clip-path:polygon(0 0, calc(100% - var(--tip2, 5px)) 0, 100% 50%, calc(100% - var(--tip2, 5px)) 100%, 0 100%);
+  background:linear-gradient(180deg, rgba(7,6,5,.97), rgba(20,17,12,.92));
+}
+.hv3-bar__inner > i{
+  position:absolute; inset:0; transform-origin:left center; transform:scaleX(0);
+  transition:transform .18s ease-out; border-radius:1px;
+}
+.hv3-bar--hp .hv3-bar__inner > i{
+  background:linear-gradient(180deg, #f8826d 0%, #d84437 36%, #9f261e 100%);
+  box-shadow:inset 0 1px 0 rgba(255,200,180,.55);
+}
+.hv3-bar--mp .hv3-bar__inner > i{
+  background:linear-gradient(180deg, #74b4ee 0%, #3180c8 40%, #1a4d88 100%);
+  box-shadow:inset 0 1px 0 rgba(190,226,255,.55);
+}
+
+/* ═══ ① 아래: 사각 반투명 미니맵 (얇은 앤틱 프레임) ══════════════════════ */
+.hv3-minimap{
+  position:absolute; z-index:30; border-radius:3px; overflow:hidden; pointer-events:none;
+  background:#7d765d;
+  border:1px solid rgba(198,186,160,.88);
+  box-shadow:
+    0 0 0 1px rgba(8,7,5,.88),
+    inset 0 0 0 1px rgba(20,17,12,.85),
+    inset 0 0 18px rgba(0,0,0,.42),
+    0 5px 16px rgba(0,0,0,.5);
+}
+.hv3-minimap canvas{display:block; width:100%; height:100%;}
+
+/* ═══ ② 상단 중앙: 골드 뱃지 (다크 비네트 · 테두리 0) ════════════════════ */
+.hv3-gold{
+  position:absolute; z-index:30; display:flex; align-items:center; justify-content:center;
+  left:50%; transform:translateX(-50%); pointer-events:none;
+  background:linear-gradient(90deg,
+    rgba(36,32,27,0) 0%, rgba(36,32,27,.56) 18%, rgba(30,27,23,.68) 50%,
+    rgba(36,32,27,.56) 82%, rgba(36,32,27,0) 100%);
+}
+.hv3-gold__coin{display:flex; flex:none;}
+.hv3-gold__coin svg{display:block; width:100%; height:100%; filter:drop-shadow(0 1px 2px rgba(0,0,0,.85));}
+.hv3-gold b{
+  font-family:var(--hv3-sans); font-weight:800; color:#f9efd9; letter-spacing:.02em; line-height:1;
+  text-shadow:0 1px 1px rgba(0,0,0,.95), 0 2px 6px rgba(0,0,0,.75);
+  font-variant-numeric:tabular-nums;
+}
+.hv3-gold__unit{
+  font-weight:800; color:#f1e4c6; line-height:1;
+  text-shadow:0 1px 1px rgba(0,0,0,.95), 0 2px 6px rgba(0,0,0,.7);
+}
+
+/* ═══ ③ 우상단: 실버 라인 아이콘 4개 (네모 박스 0) ═══════════════════════ */
+.hv3-menu{position:absolute; z-index:32; display:flex; align-items:center;}
+.hv3-mbtn{
+  position:relative; display:flex; align-items:center; justify-content:center;
+  border-radius:50%; pointer-events:auto; background:transparent; border:0; box-shadow:none;
+  transition:transform .12s ease, filter .15s ease;
+}
+.hv3-mbtn svg{
+  display:block; width:var(--msvg, 32px); height:var(--msvg, 32px);
+  filter:drop-shadow(0 2px 2px rgba(0,0,0,.82)) drop-shadow(0 0 6px rgba(0,0,0,.42));
+  transition:filter .15s ease;
+}
+.hv3-mbtn:hover svg{filter:brightness(1.16) drop-shadow(0 2px 3px rgba(0,0,0,.85)) drop-shadow(0 0 8px rgba(255,240,200,.4));}
+.hv3-mbtn:active{transform:scale(.9);}
+.hv3-mbtn__badge{
+  position:absolute; right:2px; top:2px; min-width:15px; height:15px; padding:0 3px; border-radius:8px;
+  display:flex; align-items:center; justify-content:center; font-style:normal; font-size:9px; font-weight:800; line-height:1;
+  color:#17120b; background:linear-gradient(180deg,var(--hv3-gold-hi),#c9a44c);
+  border:1px solid rgba(30,20,8,.9); box-shadow:0 2px 4px rgba(0,0,0,.55);
+}
+
+/* ═══ ③ 아래: 1줄 퀘스트 스트립 (우측 끝까지) ════════════════════════════ */
+.hv3-quest{
+  position:absolute; z-index:31; display:flex; align-items:center; pointer-events:auto; cursor:pointer;
+  color:#f5efe3; font-weight:700; letter-spacing:.01em; white-space:nowrap; overflow:hidden;
+  background:linear-gradient(90deg, rgba(82,28,21,.93) 0%, rgba(116,39,29,.86) 46%, rgba(74,25,18,.72) 100%);
+  border-top:1px solid rgba(224,152,106,.55);
+  border-bottom:1px solid rgba(32,10,7,.9);
+  border-left:1px solid rgba(214,140,96,.5);
+  border-radius:3px 0 0 3px;
+  box-shadow:0 3px 10px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,205,165,.14), inset 0 -6px 12px rgba(0,0,0,.22);
+  text-shadow:0 1px 2px rgba(0,0,0,.9);
+  max-width:52vw;
+}
+.hv3-quest b{color:#e8b668; font-weight:800; flex:none; font-variant-numeric:tabular-nums;}
+.hv3-quest span{overflow:hidden; text-overflow:ellipsis; min-width:0;}
+.hv3-quest:active{filter:brightness(1.14);}
+
+/* ═══ ⑤ 하단 중앙: 빈 퀵슬롯 8칸 ═════════════════════════════════════════ */
+.hv3-slots{
+  position:absolute; z-index:29; left:50%; transform:translateX(-50%);
+  display:flex; align-items:center; justify-content:center; pointer-events:none;
+}
+.hv3-slot{
+  position:relative; display:flex; align-items:center; justify-content:center; border-radius:2px;
+  pointer-events:none;
+  background:rgba(26,23,17,.44);
+  border:1px solid rgba(208,196,168,.44);
+  box-shadow:inset 0 0 14px rgba(0,0,0,.52), inset 0 1px 0 rgba(255,240,205,.10), 0 2px 6px rgba(0,0,0,.25);
+  backdrop-filter:blur(1.5px); -webkit-backdrop-filter:blur(1.5px);
+}
+.hv3-slot.is-filled{pointer-events:auto;}
+.hv3-slot__ico{width:74%; height:74%; display:flex; align-items:center; justify-content:center;}
+.hv3-slot__ico svg{width:100%; height:100%; display:block;}
+.hv3-slot__cnt{
+  position:absolute; right:1px; bottom:1px; font-style:normal; font-size:9px; font-weight:800;
+  color:#f6e6c2; text-shadow:0 1px 2px #000; line-height:1;
+}
+
+/* ═══ ④ 우하단: 원형 전투 클러스터 (공격 + 부채꼴 7 + 동적 상호작용) ═══════ */
+.hv3-cluster-ring{position:absolute; z-index:35; pointer-events:none; overflow:visible;}
+.hv3-cbtn{
+  position:absolute; z-index:36; border-radius:50%; display:flex; align-items:center; justify-content:center;
+  pointer-events:auto; touch-action:none; color:#d8d2c3;
+  background:radial-gradient(120% 120% at 36% 26%, rgba(106,102,88,.74) 0%, rgba(56,54,46,.80) 44%, rgba(22,21,18,.90) 100%);
+  border:1px solid rgba(184,176,154,.55);
+  box-shadow:
+    inset 0 1px 0 rgba(255,246,222,.22),
+    inset 0 -4px 8px rgba(0,0,0,.62),
+    inset 0 0 0 2px rgba(10,9,7,.35),
+    0 4px 10px rgba(0,0,0,.55);
+  transition:transform .12s ease, filter .14s ease, box-shadow .16s ease;
+}
+.hv3-cbtn::before{
+  content:''; position:absolute; inset:-1.5px; border-radius:50%; pointer-events:none; z-index:3; opacity:0;
+  background:conic-gradient(from -90deg, rgba(255,214,122,.92) calc(var(--cd, 0) * 1turn), rgba(255,255,255,0) 0);
+  -webkit-mask:radial-gradient(farthest-side, transparent calc(100% - 2.8px), #000 calc(100% - 2.2px));
+  mask:radial-gradient(farthest-side, transparent calc(100% - 2.8px), #000 calc(100% - 2.2px));
+  transition:opacity .15s;
+}
+.hv3-cbtn.cooling::before{opacity:1;}
+.hv3-cbtn:active{transform:scale(.92); filter:brightness(1.16);}
+.hv3-cbtn > svg.hv3-ic{
+  display:block; width:54%; height:54%; pointer-events:none; color:#dcd6c7;
+  filter:drop-shadow(0 1px 2px rgba(0,0,0,.85));
+}
+.hv3-cbtn__cd{
+  position:absolute; inset:0; z-index:4; display:flex; align-items:center; justify-content:center;
+  font-style:normal; font-size:11px; font-weight:800; color:#ffeab8; text-shadow:0 1px 3px rgba(0,0,0,.95);
+  opacity:0; pointer-events:none; transition:opacity .15s;
+}
+.hv3-cbtn.cooling .hv3-cbtn__cd{opacity:.95;}
+.hv3-cbtn__cnt{
+  position:absolute; right:-4px; bottom:-4px; z-index:5; min-width:17px; height:17px; padding:0 4px;
+  border-radius:9px; display:flex; align-items:center; justify-content:center;
+  font-style:normal; font-size:10px; font-weight:800; line-height:1; color:#1b1309;
+  background:linear-gradient(180deg,#f6e2ae,#c9a44c);
+  border:1px solid rgba(30,20,8,.92); box-shadow:0 2px 4px rgba(0,0,0,.6);
+}
+.hv3-cbtn--pot > svg.hv3-ic{width:56%; height:56%;}
+
+/* 공격 버튼 — 파란 발광 링 + 검 아이콘만 */
+.hv3-cbtn--atk{
+  z-index:37; color:#eef8ff;
+  background:
+    radial-gradient(circle at 40% 28%, rgba(170,222,255,.44) 0%, rgba(58,118,172,.56) 34%, rgba(16,40,70,.94) 70%, rgba(7,18,34,.99) 100%);
+  border:2px solid rgba(160,222,255,.95);
+  box-shadow:
+    0 0 0 1px rgba(8,24,42,.95),
+    0 0 16px 3px rgba(112,192,255,.62),
+    0 0 46px 12px rgba(64,142,255,.34),
+    inset 0 0 24px rgba(126,204,255,.50),
+    inset 0 2px 2px rgba(235,250,255,.42),
+    inset 0 -8px 16px rgba(4,16,32,.7);
+}
+.hv3-cbtn--atk::after{
+  content:''; position:absolute; inset:-7px; border-radius:50%; pointer-events:none;
+  border:1px solid rgba(134,206,255,.42);
+  box-shadow:0 0 18px rgba(96,178,255,.45), inset 0 0 12px rgba(110,190,255,.25);
+  animation:hv3AtkPulse 2.8s ease-in-out infinite;
+}
+@keyframes hv3AtkPulse{
+  0%, 100%{opacity:.88; transform:scale(1);}
+  50%{opacity:.5; transform:scale(1.035);}
+}
+.hv3-cbtn--atk > svg.hv3-ic{
+  width:60%; height:60%; color:#eef7ff;
+  filter:drop-shadow(0 2px 3px rgba(0,10,24,.9)) drop-shadow(0 0 6px rgba(150,215,255,.6));
+}
+.hv3-cbtn--atk:active{
+  box-shadow:
+    0 0 0 1px rgba(8,24,42,.95),
+    0 0 22px 5px rgba(140,210,255,.85),
+    0 0 60px 16px rgba(64,142,255,.5),
+    inset 0 0 24px rgba(150,220,255,.65);
+}
+
+/* 동적 상호작용 버튼(대상 근처일 때만 열린다 · 기본 숨김) */
+.hv3-cbtn--act{
+  border-color:rgba(246,220,160,.95);
+  background:radial-gradient(120% 120% at 36% 26%, rgba(120,104,70,.8) 0%, rgba(62,52,34,.84) 46%, rgba(24,20,14,.92) 100%);
+  animation:hv3ActPulse 1.5s ease-in-out infinite;
+}
+@keyframes hv3ActPulse{
+  0%, 100%{box-shadow:0 0 0 0 rgba(242,220,166,.42), 0 4px 10px rgba(0,0,0,.55);}
+  50%{box-shadow:0 0 0 8px rgba(242,220,166,0), 0 4px 10px rgba(0,0,0,.55);}
+}
+.hv3-cbtn.is-hidden{display:none;}
+@media (prefers-reduced-motion: reduce){
+  .hv3-cbtn--atk::after, .hv3-cbtn--act{animation:none;}
+}
+
+/* ═══ ⑤ 맨 아래 끝: 1줄 금색 EXP 바 ════════════════════════════════════════ */
+.hv3-exp{
+  position:absolute; left:0; right:0; z-index:34; pointer-events:none; overflow:hidden;
+  background:linear-gradient(180deg, rgba(46,40,27,.92) 0%, rgba(16,14,10,.96) 100%);
+  box-shadow:0 -1px 6px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,236,190,.12);
+}
+.hv3-exp__track{position:absolute; inset:0;}
+.hv3-exp__track > i{
+  position:absolute; left:0; top:0; bottom:0; width:100%; transform-origin:left center; transform:scaleX(0);
+  background:linear-gradient(90deg, #7e5f2e 0%, #c9a45a 34%, #f4dc9e 68%, #e2c070 100%);
+  box-shadow:0 0 8px rgba(242,214,150,.65), inset 0 1px 0 rgba(255,250,225,.5);
+  transition:transform .24s ease-out;
+}
+.hv3-exp__ticks{
+  position:absolute; inset:0; opacity:.6;
+  background:repeating-linear-gradient(90deg,
+    rgba(0,0,0,0) 0, rgba(0,0,0,0) calc(12.5% - 1px),
+    rgba(10,8,5,.9) calc(12.5% - 1px), rgba(10,8,5,.9) 12.5%);
+}
+
+/* ═══ ⑤ 플로팅 조이스틱 (평소 숨김 · 터치한 지점에 떠오름) ═══════════════ */
+.hv3-joy{
+  position:absolute; z-index:28; border-radius:50%; pointer-events:none;
+  opacity:0; transform:scale(.86);
+  transition:opacity .16s ease, transform .16s ease;
+  background:radial-gradient(circle at 50% 44%, rgba(46,36,23,.5) 0%, rgba(12,10,8,.62) 72%);
+  border:1.5px solid rgba(240,220,170,.78);
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.55), 0 8px 26px rgba(0,0,0,.5), 0 0 26px rgba(242,220,166,.28);
+}
+.hv3-joy::before{
+  content:''; position:absolute; inset:12%; border-radius:50%;
+  border:1px dashed rgba(220,200,160,.32); pointer-events:none;
+}
+.hv3-joy.is-on{opacity:1; transform:none;}
+.hv3-joy__knob{
+  position:absolute; left:50%; top:50%; border-radius:50%;
+  background:radial-gradient(circle at 38% 32%, rgba(255,242,204,.97), rgba(208,178,114,.74) 52%, rgba(92,68,32,.88));
+  border:1.5px solid rgba(246,226,170,.92);
+  box-shadow:0 4px 12px rgba(0,0,0,.55), inset 0 1px 2px rgba(255,255,240,.6);
+  pointer-events:none;
+}
