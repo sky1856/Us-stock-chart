@@ -341,8 +341,8 @@
   const gearOn = { master: true, sword: true, shield: true, cape: true };
   /* 2026-12-26 장비 슬롯(실제 장착 상태) — act1 은 rig.setEquipment() 로 S.equipped 를 그대로 넘긴다.
    * 망토·검·방패·투구·갑옷은 이 값이 true/장착일 때만 보인다. viewer-apose 단독 사용 호환을 위해 기본값은 모두 true,
-   * act1 전투 모듈은 생성 직후 setEquipment() 를 호출해 '천옷 1벌만' 상태로 덮어쓴다. */
-  const equipOn = { weapon: true, offhand: true, cape: true, helm: true, armor: 'cloth' };
+   * act1 전투 모듈은 생성 직후 setEquipment() 를 호출해 '천 상의·천 바지·천 신발 3종만' 상태로 덮어쓴다. */
+  const equipOn = { weapon: true, offhand: true, cape: true, helm: true, armor: 'cloth', pants: true, boots: true };
   let armed = true;   /* 레거시 호환: equipOn.weapon 의 별칭 */
   const gearAsset = { sword: null, shield: null };
   const gearLoading = { sword: false, shield: false };
@@ -1474,32 +1474,45 @@
   }
 
   function footShellGeometry(S, clr, opts) {
+    /* 2026-12-26 1탄(박지훈 님 "맨발이더라") — 앞뒤 끝 여유를 넓히고 끝 행을 거의 닫지 않는다.
+     *  기존: z 끝 여유 1cm + 끝 행 0.55 축소 → 발끝·뒤꿈치 피부가 가죽 껍질 밖으로 뚫고 나와 맨발처럼 보였다. */
     const fv = _bodyParts.parts.foot[S];
     let zmin = 9, zmax = -9;
     for (let i = 0; i < fv.length; i++) { if (fv[i].z < zmin) zmin = fv[i].z; if (fv[i].z > zmax) zmax = fv[i].z; }
-    const NR = (opts && opts.nr) || 10, NU = 14;
+    const NR = (opts && opts.nr) || 12, NU = 14;
+    const ext = 0.065;                  // 발끝·뒤꿈치 바깥 여유
     const rows = [];
     for (let k = 0; k <= NR; k++) {
-      const zc = zmin - 0.010 + (zmax - zmin + 0.026) * k / NR;
+      const zc = zmin - ext + (zmax - zmin + ext * 2) * k / NR;
+      const zsel = Math.max(zmin, Math.min(zmax, zc));   // 끝 여유 구간은 끝 단면을 그대로 쓴다
       let x0 = 9, x1 = -9, y0 = 9, y1 = -9, cnt = 0;
       for (let i = 0; i < fv.length; i++) {
-        const p = fv[i]; if (Math.abs(p.z - zc) > 0.036) continue;
+        const p = fv[i]; if (Math.abs(p.z - zsel) > 0.055) continue;
         if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y; cnt++;
       }
       if (!cnt) continue;
-      const cx = (x0 + x1) / 2, rx = (x1 - x0) / 2 + clr;
-      const yb = Math.max(y0, 0.012), yt = y1 + clr;
+      const cx = (x0 + x1) / 2, rx = (x1 - x0) / 2 + clr * 1.8;
+      const yb = Math.min(y0, 0.02) - 0.040, yt = y1 + clr + 0.016;   // 발바닥·뒤꿈치 밑까지 덮게 아래로 여유(바닥에 묻히는 부분은 보이지 않는다)
       const cy = (yb + yt) / 2, ry = Math.max(0.02, (yt - yb) / 2);
-      const shrink = (k === 0 || k === NR) ? 0.55 : 1;
+      const shrink = (k === 0 || k === NR) ? 0.90 : 1;
       const row = [];
       for (let u = 0; u < NU; u++) {
         const a = u / NU * Math.PI * 2;
         const px = cx + Math.cos(a) * rx * shrink;
         let py = cy + Math.sin(a) * ry * shrink;
-        if (py < 0.005) py = 0.005;
         row.push(new THREE.Vector3(px, py, zc));
       }
       rows.push(row);
+    }
+    /* 2026-12-26 1탄 — 앞뒤 끝 구멍 닫기: 첫/끝 행을 바깥쪽 한 점으로 모으는 pinch cap 행을 덧붙인다.
+     *  (loft 는 옆면만 그려서 같은 구멍으로 발끝·뒤꿈치 피부가 보였다) */
+    if (rows.length >= 3) {
+      const ctr = (row) => { let x = 0, y = 0, z = 0; for (const p of row) { x += p.x; y += p.y; z += p.z; } return new THREE.Vector3(x / row.length, y / row.length, z / row.length); };
+      const r0 = rows[0], rN = rows[rows.length - 1];
+      const c0 = ctr(r0), cN = ctr(rN);
+      c0.z -= 0.018; cN.z += 0.018;
+      rows.unshift(r0.map(() => c0.clone()));
+      rows.push(rN.map(() => cN.clone()));
     }
     return rows.length >= 3 ? loftGeometry(rows, true) : null;
   }
@@ -1522,6 +1535,7 @@
     const torsoB = (y) => { let z = 9; for (let i = 0; i < V.torso.length; i++) { const p = V.torso[i]; if (Math.abs(p.y - y) < 0.055 && Math.abs(p.x) < 0.075 && p.z < z) z = p.z; } return z < 8 ? z : -0.09; };
 
     // ---- 1) 린넨 튜닉(상의) — 허벅지 위 밑단까지, 벨트 위로 살짝 부풀고, V넥 + 끈 ----
+    let partMark = L.length;   // 2026-12-26 1탄: 천 상의 · 천 바지 · 천 신발 장비 슬롯별로 따로 숨김/표시
     {
       const ys = [0.84, 0.885, 0.935, 0.99, 1.05, 1.12, 1.19, 1.27, 1.35, 1.42, 1.468, 1.497];
       const tunicV = V.torso.concat(V.thigh.L, V.thigh.R);
@@ -1643,6 +1657,9 @@
       }
     }
 
+    L.slice(partMark).forEach((m) => { m.userData.clothPart = 'top'; });
+    partMark = L.length;
+
     // ---- 5) 숯색 울 바지(좌석 + 좌·우 허벅지·정강이) — 스키니드 ----
     {
       const seatV = V.torso.filter((p) => p.y < 1.02 && p.y > 0.72).concat(V.thigh.L, V.thigh.R);
@@ -1667,10 +1684,13 @@
       });
     }
 
+    L.slice(partMark).forEach((m) => { m.userData.clothPart = 'pants'; });
+    partMark = L.length;
+
     // ---- 6) 가죽 앵클부츠(발 + 발목 샤프트) ----
     ['L', 'R'].forEach((S) => {
       const kn = restBonePos('DEF-shin.' + S), an = restBonePos('DEF-foot.' + S);
-      const fg = (S === 'L' || S === 'R') ? footShellGeometry(S, 0.012, { nr: 10 }) : null;
+      const fg = (S === 'L' || S === 'R') ? footShellGeometry(S, 0.022, { nr: 12 }) : null;
       if (fg) { attachRigid('DEF-foot.' + S, fg, AM.bootLeather, L); n++; }
       if (kn && an) {
         const axS = new THREE.Vector3().subVectors(an, kn); const Ls = axS.length(); axS.normalize();
@@ -1679,13 +1699,20 @@
       }
     });
 
+    L.slice(partMark).forEach((m) => { m.userData.clothPart = 'boots'; });
+    partMark = L.length;
+
     diag('11b) v12 Lv 1 기본 천옷 파츠 ' + n + '개 (린넨·숄·가죽·울)');
     applyOutfitVisibility();
   }
   function applyOutfitVisibility() {
     const isArmor = OUTFIT.mode === 'armor', isCloth = OUTFIT.mode === 'cloth';
     armorMeshes.forEach((m) => { m.visible = isArmor; });
-    clothMeshes.forEach((m) => { m.visible = isCloth; });
+    /* 2026-12-26 1탄 — 천옷 3종을 장비 슬롯대로 나눠 표시: 천 상의(armor='cloth') · 천 바지(equipOn.pants) · 천 신발(equipOn.boots) */
+    clothMeshes.forEach((m) => {
+      const part = m.userData.clothPart || 'top';
+      m.visible = (part === 'pants') ? !!equipOn.pants : ((part === 'boots') ? !!equipOn.boots : isCloth);
+    });
     helmMeshes.forEach((m) => { m.visible = isArmor && OUTFIT.helm; });
     [['btnOutfitBase', 'base'], ['btnOutfitCloth', 'cloth'], ['btnOutfitArmor', 'armor']].forEach((q) => {
       const b = document.getElementById(q[0]); if (b) b.classList.toggle('active', OUTFIT.mode === q[1]);
@@ -2161,18 +2188,20 @@
     };
     rig.setOutfit = function (mode) { setOutfit(mode); };
     /* ── 2026-12-26: 장비 슬롯 반영 — act1_combat 의 S.equipped 하나만 보고 외형을 갱신한다.
-     *    eq = { weapon, offhand, cape, helm: boolean, armor: 'cloth' | 'armor' | null } ── */
+     *    eq = { weapon, offhand, cape, helm, pants, boots: boolean, armor: 'cloth' | 'armor' | null } ── */
     rig.setEquipment = function (eq) {
       eq = eq || {};
       equipOn.weapon = !!eq.weapon; equipOn.offhand = !!eq.offhand; equipOn.cape = !!eq.cape; equipOn.helm = !!eq.helm;
       equipOn.armor = (eq.armor === 'cloth' || eq.armor === 'armor') ? eq.armor : null;
+      equipOn.pants = eq.pants === undefined ? (equipOn.armor === 'cloth') : !!eq.pants;
+      equipOn.boots = eq.boots === undefined ? (equipOn.armor === 'cloth') : !!eq.boots;
       armed = equipOn.weapon;
       OUTFIT.mode = equipOn.armor || 'base';
       OUTFIT.helm = equipOn.armor === 'armor' && equipOn.helm;
       applyOutfitVisibility();
       applyGearVisibility();
     };
-    rig.equipmentState = function () { return { weapon: equipOn.weapon, offhand: equipOn.offhand, cape: equipOn.cape, helm: equipOn.helm, armor: equipOn.armor }; };
+    rig.equipmentState = function () { return { weapon: equipOn.weapon, offhand: equipOn.offhand, cape: equipOn.cape, helm: equipOn.helm, armor: equipOn.armor, pants: equipOn.pants, boots: equipOn.boots }; };
     /* 레거시 별칭 — 무기 슬롯만 토글 */
     rig.setArmed = function (on) { equipOn.weapon = !!on; armed = equipOn.weapon; applyGearVisibility(); };
     rig.isArmed = function () { return !!equipOn.weapon; };
@@ -2182,10 +2211,12 @@
       return { enabled: STAND.target >= 0.5, target: STAND.target, blend: Math.round(STAND.blend * 1000) / 1000, active: STAND.blend > 0.5, pose: STAND.blend >= 0.5 ? 'stand' : (STAND.blend <= 0.05 ? 'combat' : 'blend'), bones: STAND.bones.length, ready: STAND.ready };
     };
     rig.outfitState = function () {
+      const partVis = (p) => clothMeshes.filter(function (m) { return (m.userData.clothPart || 'top') === p && m.visible; }).length;
       return {
         mode: OUTFIT.mode, helm: OUTFIT.helm,
         armorMeshes: armorMeshes.length, clothMeshes: clothMeshes.length,
         clothVisible: clothMeshes.filter(function (m) { return m.visible; }).length,
+        clothPartVisible: { top: partVis('top'), pants: partVis('pants'), boots: partVis('boots') },
         helmMeshes: helmMeshes.length
       };
     };
@@ -2220,7 +2251,8 @@
     };
     rig.state = function () {
       return {
-        ready: !!rig.ready, error: rig.error, clip: currentClipName, oneShot: oneShotName || null,
+        ready: !!rig.ready, error: rig.error, loading: !!LOAD.loading, loadAttempts: LOAD.attempts,
+        clip: currentClipName, oneShot: oneShotName || null,
         clips: clips.size, mixamoClips: mixamoClips.length, cloth: rig.outfitState(),
         cape: !!capeOuterMesh, capeScene: !!(capeOuterMesh && capeOuterMesh.parent), capeVisible: !!(capeOuterMesh && capeOuterMesh.visible),
         grip: rig.gripInfo(), shield: rig.shieldInfo(),
@@ -2302,15 +2334,25 @@
         if (heroRoot) { buildMixamoClips(); addMixamoToClips(); }
       }).catch((e) => { diag('mixamo-load-failed: ' + (e && e.message ? e.message : e), true); });
     }
+    /* 2026-12-26 1탄(박지훈 님 IMG_3625 "오두막에서 더미가 나오네") — 실기기에서 모델 로드가 느리거나 한 번 실패해도
+     * 회색 절차 더미를 대신 보여 주지 않는다. 로드 실패 시 캐시 우회 쿼리로 최대 3회까지 다시 시도하고,
+     * 성공한 순간에만 onReady 로 실제 Mixamo 주인공을 표시한다. */
+    const LOAD = { attempts: 0, maxAttempts: 3, loading: false, startedAt: 0, lastError: null };
     function startLoads() {
+      LOAD.attempts += 1; LOAD.loading = true; LOAD.startedAt = Date.now(); rig.error = null;
+      const url = LOAD.attempts > 1 ? (MODEL_URL + '&retry=' + LOAD.attempts) : MODEL_URL;
       const loader = new THREE.GLTFLoader();
-      loader.load(MODEL_URL, (gltf) => { mountModel(gltf); }, undefined, (err) => {
-        rig.error = 'model-load-failed: ' + (err && (err.message || err.type) ? (err.message || err.type) : String(err));
-        diag(rig.error, true);
+      loader.load(url, (gltf) => { LOAD.loading = false; mountModel(gltf); }, undefined, (err) => {
+        LOAD.loading = false;
+        LOAD.lastError = 'model-load-failed: ' + (err && (err.message || err.type) ? (err.message || err.type) : String(err));
+        rig.error = LOAD.lastError;
+        diag(LOAD.lastError + ' (attempt ' + LOAD.attempts + '/' + LOAD.maxAttempts + ')', true);
+        if (LOAD.attempts < LOAD.maxAttempts) setTimeout(startLoads, 800 * LOAD.attempts);
       });
-      loadGearAssets();
-      loadMixamoClips();
+      if (LOAD.attempts === 1) { loadGearAssets(); loadMixamoClips(); }
     }
+    rig.retryLoad = function () { if (!rig.ready && !LOAD.loading) startLoads(); return LOAD.attempts; };
+    rig.loadInfo = function () { return { loading: !!LOAD.loading, attempts: LOAD.attempts, maxAttempts: LOAD.maxAttempts, lastError: LOAD.lastError }; };
     startLoads();
     return rig;
   }

@@ -163,19 +163,42 @@ CABIN_CHECK_JS = r"""() => {
     isOn: c ? c.classList.contains('is-on') : false,
     line1: document.getElementById('cabinLine1') ? document.getElementById('cabinLine1').textContent.trim() : '',
     line2: document.getElementById('cabinLine2') ? document.getElementById('cabinLine2').textContent.trim() : '',
+    kicker: c ? (c.querySelector('.cabin-kicker') ? c.querySelector('.cabin-kicker').textContent.replace(/\s+/g,' ').trim() : '') : '',
     hasCard: !!document.getElementById('cabinCard'),
     hasOldCardIds: ['cabinIco','cabinHeirloomName','cabinHeirloomDesc','cabinHeirloomNote'].filter(id => document.getElementById(id)).length,
+    hasGo: !!document.getElementById('cabinGo'),
     prematureClaimText: /아버지의 유품 수령|유품 수령|판매 불가|Lv\s*1/.test(txt),
     claimWords: /판매 불가|Lv\s*1|녹슨 아버지의 쇠검|금 간 참나무 지팡이|이빨 나간 쌍단검|느슨한 사냥 나무활/.test(txt),
-    goText: document.getElementById('cabinGo') ? document.getElementById('cabinGo').textContent.replace(/\s+/g,' ').trim() : '',
     skipText: document.getElementById('cabinSkip') ? document.getElementById('cabinSkip').textContent.replace(/\s+/g,' ').trim() : '',
+    bar: !!document.getElementById('cabinBar'),
     heroName: c ? c.dataset.heroName : '',
     cls: c ? c.dataset.class : '',
-    goInside: (() => { const r = document.getElementById('cabinGo').getBoundingClientRect(); return r.width > 30 && r.height > 20 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })(),
-    skipInside: (() => { const r = document.getElementById('cabinSkip').getBoundingClientRect(); return r.width >= 40 && r.height >= 34 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })(),
+    skipInside: (() => { const s = document.getElementById('cabinSkip'); if (!s) return false; const r = s.getBoundingClientRect(); return r.width >= 40 && r.height >= 34 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })(),
     allText: txt.replace(/\s+/g, ' ')
   };
 }"""
+
+
+def finish_wake(pg, via='qa'):
+    """① 침대 기상 클로즈업이 아직 진행 중이면 즉시 스킵하고, 끝난 상태를 보장한다."""
+    pg.evaluate("(v) => { const w = window.A1.opening().wake; if (w.active) window.A1.skipWake(v); }", via)
+    pg.wait_for_function("() => { const w = window.A1.opening().wake; return w.done === true && w.active === false; }", timeout=8000)
+    pg.wait_for_timeout(250)
+
+
+def trigger_chest_cinema_approach(pg, timeout=15000):
+    """② 상자 쪽으로 걸어가 바라보면 상자 클로즈업 → 20초 회상 시네마가 자동으로 시작된다. (상자 방향으로 실제 이동)"""
+    pg.evaluate("""() => { const p = window.A1.player; const c = window.Act1Config.WORLD.cabin.chest; const dx = c.x - p.x, dz = c.z - p.z, d = Math.hypot(dx, dz) || 1; window.A1.setMoveVector(dx / d, dz / d); }""")
+    pg.wait_for_function("() => window.A1.opening().chestCinema.active === true", timeout=timeout)
+    pg.evaluate("() => window.A1.setMoveVector(0, 0)")
+    return pg.evaluate("() => window.A1.opening().chestCinema")
+
+
+def wait_cinema_return(pg, timeout=20000):
+    """회상 종료/건너뛰기 → 상자 앞 복귀 완료까지."""
+    pg.wait_for_function("() => window.A1.opening().chestCinema.phase === 'return'", timeout=timeout)
+    pg.wait_for_function("() => window.A1.opening().chestCinema.active === false", timeout=timeout)
+    pg.wait_for_timeout(300)
 
 
 def url_params(pg):
@@ -281,14 +304,18 @@ def run_desktop(p, base):
                json.dumps({k: cb[k] for k in ('hidden', 'isOn', 'line1', 'line2', 'cls', 'heroName')}, ensure_ascii=False))
         record('A.cabin-no-premature-claim', (not cb['hasCard']) and cb['hasOldCardIds'] == 0 and (not cb['prematureClaimText']) and (not cb['claimWords']),
                '카드 존재=%s 구 카드ID=%d 유품문구=%s — %s' % (cb['hasCard'], cb['hasOldCardIds'], cb['prematureClaimText'], cb['allText'][:140]))
-        record('A.cabin-buttons', '모험 시작' in cb['goText'] and cb['skipText'].startswith('Skip') and cb['goInside'] and cb['skipInside'],
-               '모험 시작=%s · Skip=%s · 뷰포트 안=%s/%s' % (cb['goText'], cb['skipText'], cb['goInside'], cb['skipInside']))
+        record('A.cabin-prologue-ui', cb['hasGo'] is False and '모험 시작' not in cb['allText'] and cb['kicker'] == '프롤로그 · 오래된 오두막' and cb['skipText'].startswith('건너뛰기') and 'Skip' not in cb['skipText'] and cb['skipInside'] and cb['bar'],
+               '모험 시작 버튼 없음=%s · 머리말=%s · 건너뛰기=%s · 진행바=%s · 뷰포트 안=%s' % (not cb['hasGo'], cb['kicker'], cb['skipText'], cb['bar'], cb['skipInside']))
         shot(pg, 'unified-e2e-cabin-desktop.png')
         record('A.errors-before-nav', errs_zero(bucket), json.dumps({k: bucket[k] for k in ('console', 'page', 'http')}, ensure_ascii=False)[:300])
 
-        # [모험 시작] → act1.html?class=mage&gender=f&name=별빛
-        with pg.expect_navigation(url=re.compile(r'.*/medieval-guild/act1\.html\?.*'), timeout=20000):
-            pg.click('#cabinGo')
+        # 버튼 없이 7초 재생 → 자동 페이드아웃 → act1.html?class=mage&gender=f&name=별빛
+        auto_meta = pg.evaluate("() => ({ cabinAutoMs: window.__v2.state().cabinAutoMs, bar: document.getElementById('cabinBar') ? document.getElementById('cabinBar').style.width : null })")
+        t_auto = time.time()
+        with pg.expect_navigation(url=re.compile(r'.*/medieval-guild/act1\.html\?.*'), timeout=30000):
+            pass
+        auto_dt = time.time() - t_auto
+        record('A.cabin-auto-advance', 4.0 <= auto_dt <= 22.0 and auto_meta['cabinAutoMs'] == 7000, '모험 시작 버튼 없이 %.1f초 뒤 자동 페이드아웃으로 오두막(act1.html) 진입 (프롤로그 재생 %.1f초)' % (auto_dt, auto_meta['cabinAutoMs'] / 1000.0))
         path, q = url_params(pg)
         record('A.nav-url', path.endswith('/medieval-guild/act1.html') and q.get('class') == 'mage' and q.get('gender') == 'f' and q.get('name') == '별빛',
                'act1 URL 쿼리 class=%s gender=%s name=%s' % (q.get('class'), q.get('gender'), q.get('name')))
@@ -298,10 +325,21 @@ def run_desktop(p, base):
         record('A.act1-boot-params', st['booted'] and st['classId'] == 'mage' and st['className'] == '마법사' and st['gender'] == 'f' and st['heroName'] == '별빛' and st['mode'] == 'indoor' and st['zone'] == 'cabin',
                json.dumps({k: st[k] for k in ('classId', 'className', 'gender', 'heroName', 'mode', 'zone')}, ensure_ascii=False))
         record('A.act1-figure-gender', fig['g'] == 'f' and fig['hair'], '캐릭터 성별 실루엣=%s hair=%s' % (fig['g'], fig['hair']))
+        # ① 침대 기상 클로즈업 — boot 직후에는 침대 위 누운 자세로 wake 진행 중
+        wk0 = pg.evaluate("() => ({ op: window.A1.opening(), pos: window.A1.debugState().playerPos, dummyVis: window.A1.debugState().hero.dummyVisible, heroReady: window.A1.debugState().hero.ready })")
+        record('A.act1-wake-closeup', wk0['op']['wake']['active'] is True and wk0['op']['phase'] == 'wake' and abs(wk0['pos']['x'] - 2.36) < 0.05 and abs(wk0['pos']['z'] + 0.62) < 0.05,
+               'boot 직후 침대 기상 클로즈업 진행 중 active=%s phase=%s pos=%s dur=%.1fs' % (wk0['op']['wake']['active'], wk0['op']['phase'], wk0['pos'], wk0['op']['wake']['dur']))
+        record('A.act1-dummy-hidden', wk0['dummyVis'] is False and wk0['heroReady'] is True, '회색 절차 더미(도형 인형) 표시=%s · 실제 Mixamo 주인공 준비=%s' % (wk0['dummyVis'], wk0['heroReady']))
+        shot(pg, 'unified-e2e-wake-closeup-desktop.png')
+        pg.wait_for_function("() => window.A1.opening().wake.done === true && window.A1.opening().wake.active === false", timeout=30000)
+        pg.wait_for_timeout(250)
+        wkd = pg.evaluate("() => ({ op: window.A1.opening(), pos: window.A1.debugState().playerPos, prompt: document.getElementById('a1Prompt').textContent.replace(/\\s+/g,' ').trim(), dummyVis: window.A1.debugState().hero.dummyVisible })")
+        record('A.act1-wake-stand-by-bed', wkd['op']['wake']['done'] and wkd['op']['wake']['skipped'] is False and abs(wkd['pos']['x'] - 1.32) < 0.06 and abs(wkd['pos']['z'] + 0.78) < 0.06 and wkd['op']['phase'] == 'free' and wkd['dummyVis'] is False,
+               '기상 연출 자동 종료 → 침대 옆 직립 자세 pos=%s skipped=%s phase=%s 더미=%s' % (wkd['pos'], wkd['op']['wake']['skipped'], wkd['op']['phase'], wkd['dummyVis']))
         record('A.act1-start-no-heirloom', st['heirloom'] is None and st['quests'][0]['done'] is False and st['indoor']['chestDone'] is False and st['indoor']['doorOpen'] is False,
                '유품 없이 상자 미개봉 오두막 실내 시작 (heirloom=%s q1=%s)' % (st['heirloom'], st['quests'][0]['done']))
-        record('A.act1-spawn-cabin', abs(st['playerPos']['x'] - (-0.25)) < 0.6 and abs(st['playerPos']['z'] - 1.55) < 0.6,
-               'spawn=%s (오두막 침대 옆)' % st['playerPos'])
+        record('A.act1-spawn-cabin', abs(wkd['pos']['x'] - 1.32) < 0.6 and abs(wkd['pos']['z'] - (-0.78)) < 0.6,
+               'spawn=%s (오두막 침대 옆 — 상자 쪽을 바라봄)' % wkd['pos'])
         ui = pg.evaluate("() => ({ hero: document.getElementById('a1HeroName').textContent, gender: document.getElementById('a1Gender').textContent, bodyName: document.body.dataset.heroName, bodyG: document.body.dataset.gender, cls: document.getElementById('a1ClassName').textContent, weap: document.getElementById('a1WeapName').textContent, hook: typeof (window.ACT1_HOOKS && window.ACT1_HOOKS.playFatherFlashback), hookObj: !!window.ACT1_HOOKS, hookSrc: String((window.ACT1_HOOKS && window.ACT1_HOOKS.flashbackVideoSrc) || ''), goddessHookSlot: 'playGoddessDescent' in (window.ACT1_HOOKS || {}), goddessHook: typeof (window.ACT1_HOOKS && window.ACT1_HOOKS.playGoddessDescent), goddessVideo: String((window.ACT1_HOOKS && window.ACT1_HOOKS.goddessDescentVideoSrc) || ''), qbox: !!document.getElementById('a1QuestBox') && document.getElementById('a1QuestBox').classList.contains('a1-hidden') === false })")
         record('A.act1-hero-ui', ui['hero'] == '별빛' and ui['gender'] == '여성' and ui['bodyName'] == '별빛' and ui['bodyG'] == 'f' and ui['cls'] == '마법사' and ui['weap'] == HEIRLOOM['mage']['name'],
                json.dumps(ui, ensure_ascii=False))
@@ -326,8 +364,8 @@ def run_desktop(p, base):
         record('A.act1-v4-unarmed-stand', v4a['armed'] is False and v4a['swordVis'] is False and v4a['shieldVis'] is False and v4a['capeVis'] is False and v4a['proc'] is False and v4a['stand'] == 'stand' and v4a['clip'] == 'Mx_Idle',
                '초기 장비 천옷만(검·방패·망토 3D 숨김 armed=%s sword=%s shield=%s cape=%s) · 평화 구역 직립 대기 pose=%s blend=%s' % (v4a['armed'], v4a['swordVis'], v4a['shieldVis'], v4a['capeVis'], v4a['stand'], v4a['blend']))
         eq0 = v4a.get('eq') or {}
-        record('A.act1-v4-equip-cloth-only', (eq0.get('armor') or {}).get('id') == 'cloth_tunic' and all(eq0.get(k) is None for k in ('helm', 'cape', 'gloves', 'boots', 'weapon', 'offhand', 'belt', 'amulet', 'ring1', 'ring2')),
-               '초기 장비: 갑옷=%s · 나머지 10슬롯 빈 슬롯' % ((eq0.get('armor') or {}).get('name'),))
+        record('A.act1-v4-equip-cloth-3', (eq0.get('armor') or {}).get('id') == 'cloth_top' and (eq0.get('pants') or {}).get('id') == 'cloth_pants' and (eq0.get('boots') or {}).get('id') == 'cloth_boots' and all(eq0.get(k) is None for k in ('helm', 'cape', 'gloves', 'weapon', 'offhand', 'belt', 'amulet', 'ring1', 'ring2')),
+               '초기 장비 3종: %s · %s · %s · 나머지 9슬롯 빈 슬롯' % ((eq0.get('armor') or {}).get('name'), (eq0.get('pants') or {}).get('name'), (eq0.get('boots') or {}).get('name')))
         record('A.act1-v4-audio-exp', v4a['muteBtn'] and len(v4a['tracks'] or []) == 7 and v4a['current'] in ('village', 'village-night') and v4a['paused'] is False and (v4a['src'] or '').startswith('bgm-act1-village') and abs(v4a['expCx'] - v4a['vw'] / 2) <= 2 and v4a['expBy'] <= v4a['vh'] - 4 and 4 <= v4a['expH'] <= 6 and v4a['curve'] == 60,
                'BGM %s 재생(src=%s paused=%s) · 음소거 버튼=%s · EXP 바 하단 중앙(중심 %.0f/%.0f bottom %.0f 높이 %.0fpx) · expToNext[0]=%s' % (v4a['current'], v4a['src'], v4a['paused'], v4a['muteBtn'], v4a['expCx'], v4a['vw'] / 2, v4a['expBy'], v4a['expH'], v4a['curve']))
         pg.evaluate("() => document.getElementById('a1MuteBtn').click()")
@@ -348,16 +386,19 @@ def run_desktop(p, base):
         record('A.act1-village-darkengine', len(st2['props']) == 11 and len(gpro) == 11 and st2['v']['ready'] is True and st2['v']['buildings'] == 8 and len(st2['bs']) == 8 and st2['v']['treeSource'] == 'arden-kit' and st2['v'].get('expanded', {}).get('windmill') is True and st2['v'].get('expanded', {}).get('waterwheel') is True and st2['v'].get('expanded', {}).get('woodenSigns') == 4,
                '다크엔진 마을 ready=%s · 건물 %d동 · GLB %d/11 · treeSource=%s' % (st2['v']['ready'], st2['v']['buildings'], len(gpro), st2['v']['treeSource']))
 
-        # 실제 이동으로 참나무 상자까지 걸어가기
-        walked = walk_to_chest(pg)
-        t_act = pg.evaluate("() => ({ vis: !document.getElementById('tAct').classList.contains('a1-hidden'), pr: document.getElementById('a1Prompt').textContent.replace(/\\s+/g,' ').trim() })")
-        record('A.walk-to-chest', walked and t_act['vis'] and '참나무 상자' in t_act['pr'],
-               '이동 → 상호작용 팝업 target=chest · 버튼=%s · 문구=%s' % (t_act['vis'], t_act['pr']))
+        # 실제 이동으로 참나무 상자 쪽으로 → 바라보며 가까이 가면 상자 클로즈업 → 20초 회상 자동 재생
+        cc0 = trigger_chest_cinema_approach(pg)
+        record('A.walk-to-chest', cc0['active'] is True and cc0['auto'] is True and cc0['triggeredBy'] == 'approach',
+               '상자 쪽으로 이동 → 자동 클로즈업 트리거 auto=%s by=%s phase=%s' % (cc0['auto'], cc0['triggeredBy'], cc0['phase']))
+        try:
+            pg.wait_for_function("() => { const o = window.A1.opening().chestCinema; return o.phase === 'closeup' && o.t >= 0.7; }", timeout=15000)
+            shot(pg, 'unified-e2e-chest-closeup-desktop.png')
+        except Exception as e:
+            print('chest closeup shot wait: %s' % e, flush=True)
 
-        # E 상호작용 → 아버지의 회상 시네마 영상(ACT1_HOOKS.playFatherFlashback · assets/video/father-flashback.mp4)
+        # 상자 클로즈업 → 아버지의 회상 시네마 영상(ACT1_HOOKS.playFatherFlashback · assets/video/father-flashback.mp4)
         t0 = time.time()
-        pg.keyboard.press('e')
-        pg.wait_for_function("() => { const o = document.getElementById('a1FlashVideo'); return !!o && !o.classList.contains('a1-hidden') && o.classList.contains('is-on'); }", timeout=6000)
+        pg.wait_for_function("() => { const o = document.getElementById('a1FlashVideo'); return !!o && !o.classList.contains('a1-hidden') && o.classList.contains('is-on'); }", timeout=20000)
         pg.wait_for_timeout(900)
         fb = pg.evaluate("() => window.A1.flashback()")
         vd = pg.evaluate(r"""() => { const o = document.getElementById('a1FlashVideo'), v = document.getElementById('a1FlashVideoEl'), s = document.getElementById('a1FlashVideoSkip'), b = document.getElementById('a1FlashVideoBar');
@@ -369,22 +410,28 @@ def run_desktop(p, base):
                '회상 영상 오픈 source=%s hookRegistered=%s size=%s src=%s' % (fb['source'], fb['hookRegistered'], vd['full'], vd['src']))
         record('A.video-playing', (not vd['paused']) and vd['ready'] >= 2 and vd['err'] is None and vd['t'] > 0.05 and vd['dur'] > 15 and vd['fit'] == 'contain' and vd['bg'] == 'rgb(0, 0, 0)' and vd['bar'],
                'played=%.2fs/%.2fs ready=%d paused=%s err=%s fit=%s bg=%s bar=%s' % (vd['t'], vd['dur'], vd['ready'], vd['paused'], vd['err'], vd['fit'], vd['bg'], vd['bar']))
-        record('A.video-skip-ui', vd['skipIn'] and vd['skipText'].startswith('Skip'), 'Skip=%s · 뷰포트 안=%s' % (vd['skipText'], vd['skipIn']))
+        record('A.video-skip-ui', vd['skipIn'] and vd['skipText'].startswith('건너뛰기') and 'Skip' not in vd['skipText'], '건너뛰기=%s · 뷰포트 안=%s' % (vd['skipText'], vd['skipIn']))
         shot(pg, 'unified-e2e-flashback-desktop.png')
 
-        # 키보드 Enter 로 건너뛰기(버튼과 동일 경로) → ~0.5s 페이드아웃 → Lv 1 아버지의 유품 팝업
+        # 키보드 Enter 로 건너뛰기 → 페이드아웃 → 회상 종료, 상자 앞으로 복귀 (유품은 아직)
         t_skip = time.time()
         pg.keyboard.press('Enter')
-        pg.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=5000)
+        wait_cinema_return(pg, timeout=20000)
         dt = time.time() - t_skip
+        fb2 = pg.evaluate("() => ({ fb: window.A1.flashback(), op: window.A1.opening(), flashHidden: document.getElementById('a1Flash').classList.contains('a1-hidden'), videoHidden: document.getElementById('a1FlashVideo').classList.contains('a1-hidden'), heirloom: window.A1.debugState().heirloom, pos: window.A1.debugState().playerPos, prompt: document.getElementById('a1Prompt').textContent.replace(/\\s+/g,' ').trim() })")
+        record('A.cinema-return-chest-front', fb2['flashHidden'] and fb2['videoHidden'] and fb2['fb']['active'] is False and fb2['fb']['phase'] == 'done' and fb2['op']['cinemaDone'] is True and fb2['heirloom'] is None and (not fb2['op']['chestCinema']['active']) and abs(fb2['pos']['x'] + 0.88) < 0.06 and abs(fb2['pos']['z'] + 0.42) < 0.06,
+               '회상 종료(%.1fs) → 상자 앞으로 자동 복귀 phase=%s cinemaDone=%s pos=%s 유품=%s · 프롬프트=%s' % (dt, fb2['fb']['phase'], fb2['op']['cinemaDone'], fb2['pos'], fb2['heirloom'], fb2['prompt']))
+        record('A.no-popup-before-open', pg.evaluate("() => document.getElementById('a1ItemPop').classList.contains('a1-hidden')"), '회상 직후에는 유품 설명창을 띄우지 않는다 — 상자를 열어야 받는다')
+        shot(pg, 'unified-e2e-returned-chest-front-desktop.png')
+
+        # 회상 후 참나무 상자 열기(E) → 유품 설명창
+        pg.keyboard.press('e')
+        pg.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=6000)
         pg.wait_for_timeout(350)
-        fb2 = pg.evaluate("() => ({ fb: window.A1.flashback(), flashHidden: document.getElementById('a1Flash').classList.contains('a1-hidden'), videoHidden: document.getElementById('a1FlashVideo').classList.contains('a1-hidden'), heirloom: window.A1.debugState().heirloom })")
         pop = pg.evaluate(POPUP_JS)
-        record('A.video-skip-to-popup', fb2['flashHidden'] and fb2['videoHidden'] and fb2['fb']['active'] is False and fb2['fb']['phase'] == 'done' and 0.3 <= dt <= 3.2,
-               '상자 열림 → 영상 → Enter Skip → %.2fs 뒤 팝업 (phase=%s videoHidden=%s)' % (dt, fb2['fb']['phase'], fb2['videoHidden']))
         record('A.popup-lv1-heirloom', pop['visible'] and 'Lv 1 아버지의 유품' in pop['rarity'] and HEIRLOOM['mage']['name'] in pop['name'] and HEIRLOOM['mage']['desc'] in pop['desc'] and '판매 불가' in pop['unsell'] and pop['fits'],
                'rarity=%s · name=%s · unsell=%s' % (pop['rarity'], pop['name'], pop['unsell']))
-        record('A.popup-before-claim-state', fb2['heirloom'] is None, '팝업 표시 중에는 아직 유품 미획득 (heirloom=%s)' % fb2['heirloom'])
+        record('A.popup-before-claim-state', fb2['heirloom'] is None, '설명창 표시 중에는 아직 유품 미획득 (heirloom=%s)' % fb2['heirloom'])
         shot(pg, 'unified-e2e-heirloom-popup-desktop.png')
         pg.click('#popOk')
         pg.wait_for_timeout(500)
@@ -460,9 +507,10 @@ def run_cabin_skip(p, base):
         record('B.skip-url', q.get('class') == 'ranger' and q.get('gender') == 'm' and q.get('name') == '아셀',
                'q=%s' % json.dumps(q, ensure_ascii=False))
         wait_act1_booted(pg)
+        finish_wake(pg, 'qa')
         st = pg.evaluate("() => window.A1.debugState()")
-        fig = pg.evaluate("() => ({ g: window.A1.player.fig.userData.gender, hair: !!window.A1.player.fig.userData.hair })")
-        record('B.skip-boot', st['classId'] == 'ranger' and st['className'] == '궁수' and st['gender'] == 'm' and st['heroName'] == '아셀' and st['mode'] == 'indoor' and st['heirloom'] is None and fig['g'] == 'm' and fig['hair'] is False,
+        fig = pg.evaluate("() => ({ g: window.A1.player.fig.userData.gender, hair: !!(window.A1.player.fig.userData.hair), dummyVis: window.A1.debugState().hero.dummyVisible })")
+        record('B.skip-boot', st['classId'] == 'ranger' and st['className'] == '궁수' and st['gender'] == 'm' and st['heroName'] == '아셀' and st['mode'] == 'indoor' and st['heirloom'] is None and fig['g'] == 'm' and fig['hair'] is False and fig['dummyVis'] is False,
                json.dumps({'classId': st['classId'], 'gender': st['gender'], 'name': st['heroName'], 'mode': st['mode'], 'heirloom': st['heirloom'], 'fig': fig}, ensure_ascii=False))
         record('B.errors-after-nav', errs_zero(bucket), json.dumps({k: bucket[k] for k in ('console', 'page', 'http')}, ensure_ascii=False)[:300])
     except Exception as e:
@@ -498,14 +546,26 @@ def run_mobile(p, base):
         pg.wait_for_function("() => window.__v2.phase === 'cabin'", timeout=8000)
         pg.wait_for_timeout(600)
         cb = pg.evaluate(CABIN_CHECK_JS)
-        record('C.cabin-mobile', (not cb['hidden']) and cb['isOn'] and (not cb['hasCard']) and (not cb['prematureClaimText']) and '아버지는 옛날 전설의 기사였다' in cb['line1'] and cb['goInside'] and cb['skipInside'],
-               json.dumps({k: cb[k] for k in ('isOn', 'hasCard', 'prematureClaimText', 'goInside', 'skipInside')}, ensure_ascii=False))
+        record('C.cabin-mobile', (not cb['hidden']) and cb['isOn'] and (not cb['hasCard']) and (not cb['prematureClaimText']) and '아버지는 옛날 전설의 기사였다' in cb['line1'] and cb['hasGo'] is False and cb['skipText'].startswith('건너뛰기') and cb['skipInside'],
+               json.dumps({k: cb[k] for k in ('isOn', 'hasCard', 'prematureClaimText', 'hasGo', 'skipText', 'skipInside')}, ensure_ascii=False))
         shot(pg, 'unified-e2e-cabin-mobile.png')
         with pg.expect_navigation(url=re.compile(r'.*/medieval-guild/act1\.html\?.*'), timeout=20000):
-            pg.evaluate("() => document.getElementById('cabinGo').click()")
+            pg.evaluate("() => document.getElementById('cabinSkip').click()")
         path, q = url_params(pg)
         record('C.nav-url-mobile', q.get('class') == 'warrior' and q.get('gender') == 'f' and q.get('name') == '루나', 'q=%s' % json.dumps(q, ensure_ascii=False))
         wait_act1_booted(pg)
+        # ① 침대 기상 클로즈업 — 모바일 화면을 한 번 탭하면 즉시 스킵(탭 스킵 경로 검증)
+        cdp = ctx.new_cdp_session(pg)
+        wk_m = pg.evaluate("() => window.A1.opening().wake")
+        if wk_m.get('active'):
+            cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': 420, 'y': 190, 'id': 9, 'radiusX': 4, 'radiusY': 4, 'force': 1}]})
+            pg.wait_for_timeout(80)
+            cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        pg.wait_for_function("() => window.A1.opening().wake.done === true && window.A1.opening().wake.active === false", timeout=8000)
+        pg.wait_for_timeout(250)
+        wk_after = pg.evaluate("() => window.A1.opening().wake")
+        record('C.wake-tap-skip-mobile', wk_m.get('active') is True and wk_after['done'] is True and wk_after['skipped'] is True and wk_after['skipSource'] == 'tap',
+               '기상 클로즈업 중 화면 탭 → 즉시 스킵 (active=%s → done=%s skipSource=%s)' % (wk_m.get('active'), wk_after['done'], wk_after['skipSource']))
         st = pg.evaluate("() => window.A1.debugState()")
         fig = pg.evaluate("() => ({ g: window.A1.player.fig.userData.gender, hair: !!window.A1.player.fig.userData.hair })")
         record('C.boot-mobile', st['classId'] == 'warrior' and st['gender'] == 'f' and st['heroName'] == '루나' and st['mode'] == 'indoor' and st['heirloom'] is None and fig['g'] == 'f' and fig['hair'],
@@ -529,10 +589,10 @@ def run_mobile(p, base):
         j3 = pg.evaluate("() => window.A1.debugState().joystick")
         record('C.floating-joystick-mobile', j1['mode'] == 'floating' and j1['active'] and abs(j1['origin']['x'] - 230) <= 4 and abs(j1['origin']['y'] - 250) <= 4 and j2['len'] > 0.9 and j2['vec']['x'] > 0.6 and j2['vec']['y'] < -0.4 and (not j3['active']) and j3['len'] == 0 and abs(j3['rect']['cx'] - j3['home']['x']) <= 2,
                '플로팅 조이스틱 (230,250) 터치 → 기준점(%d,%d) · 40,-30px → 벡터(%.2f,%.2f) · 손 떼자 홈(%d,%d) 복귀 현재(%d,%d)' % (j1['origin']['x'], j1['origin']['y'], j2['vec']['x'], j2['vec']['y'], j3['home']['x'], j3['home']['y'], j3['rect']['cx'], j3['rect']['cy']))
-        walked = walk_to_chest(pg)
-        record('C.walk-to-chest-mobile', walked, '조이스틱 벡터로 상자 근처까지 이동')
-        pg.tap('#tAct')
-        pg.wait_for_function("() => { const o = document.getElementById('a1FlashVideo'); return !!o && !o.classList.contains('a1-hidden') && o.classList.contains('is-on'); }", timeout=6000)
+        # 상자 쪽으로 이동 → 자동 클로즈업 → 회상 → 상자 앞 복귀 → 상호작용 버튼으로 상자 열기
+        cc_m = trigger_chest_cinema_approach(pg)
+        record('C.chest-approach-auto-mobile', cc_m['active'] is True and cc_m['auto'] is True, '조이스틱 이동으로 상자에 다가가면 자동 회상 auto=%s by=%s' % (cc_m['auto'], cc_m['triggeredBy']))
+        pg.wait_for_function("() => { const o = document.getElementById('a1FlashVideo'); return !!o && !o.classList.contains('a1-hidden') && o.classList.contains('is-on'); }", timeout=20000)
         pg.wait_for_timeout(800)
         fu = pg.evaluate(r"""() => { const o = document.getElementById('a1FlashVideo'), v = document.getElementById('a1FlashVideoEl'), s = document.getElementById('a1FlashVideoSkip');
           const r = o.getBoundingClientRect(), sr = s.getBoundingClientRect();
@@ -541,16 +601,21 @@ def run_mobile(p, base):
         fb = pg.evaluate("() => window.A1.flashback()")
         record('C.flash-mobile', fu['full'] == '844x390' and fb['source'] == 'hook' and (not fu['paused']) and fu['ready'] >= 2 and fu['err'] is None and fu['dur'] > 15 and fu['fit'] == 'contain',
                '모바일 회상 영상 %s source=%s played=%.2fs/%.2fs ready=%d err=%s' % (fu['full'], fb['source'], fu['t'], fu['dur'], fu['ready'], fu['err']))
-        record('C.flash-mobile-ui', fu['skipIn'] and fu['skipText'].startswith('Skip'), 'Skip=%s in=%s' % (fu['skipText'], fu['skipIn']))
+        record('C.flash-mobile-ui', fu['skipIn'] and fu['skipText'].startswith('건너뛰기') and 'Skip' not in fu['skipText'], '건너뛰기=%s in=%s' % (fu['skipText'], fu['skipIn']))
         shot(pg, 'unified-e2e-flashback-mobile.png')
-        # Skip › 버튼 클릭 → ~0.5s 페이드아웃 → 유품 팝업 (헤드리스 저프레임 보정으로 DOM click)
+        # 건너뛰기 › 버튼 클릭 → 페이드아웃 → 상자 앞 복귀 → 상호작용 버튼으로 상자 열기 → 유품 설명창
         pg.evaluate("() => document.getElementById('a1FlashVideoSkip').click()")
-        pg.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=3000)
-        pg.wait_for_timeout(350)
+        wait_cinema_return(pg, timeout=20000)
         fb2 = pg.evaluate("() => window.A1.flashback()")
+        ret_m = pg.evaluate("() => ({ op: window.A1.opening(), pos: window.A1.debugState().playerPos, pop: !document.getElementById('a1ItemPop').classList.contains('a1-hidden'), tAct: !document.getElementById('tAct').classList.contains('a1-hidden') })")
+        record('C.cinema-return-mobile', fb2['phase'] == 'done' and fb2['active'] is False and ret_m['op']['cinemaDone'] is True and (not ret_m['pop']) and ret_m['tAct'] and abs(ret_m['pos']['x'] + 0.88) < 0.06 and abs(ret_m['pos']['z'] + 0.42) < 0.06,
+               '회상 스킵 → 상자 앞 복귀 phase=%s pos=%s 상호작용 버튼=%s · 설명창은 열기 전까지 숨김=%s' % (fb2['phase'], ret_m['pos'], ret_m['tAct'], not ret_m['pop']))
+        pg.tap('#tAct')
+        pg.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=5000)
+        pg.wait_for_timeout(350)
         pop = pg.evaluate(POPUP_JS)
-        record('C.flash-skip-popup-mobile', fb2['phase'] == 'done' and fb2['active'] is False and pop['visible'] and 'Lv 1 아버지의 유품' in pop['rarity'] and HEIRLOOM['warrior']['name'] in pop['name'] and '판매 불가' in pop['unsell'] and pop['fits'],
-               '스킵/자동 종료 → phase=%s skipped=%s · rarity=%s · name=%s · fits=%s' % (fb2['phase'], fb2['skipped'], pop['rarity'], pop['name'], pop['fits']))
+        record('C.flash-skip-popup-mobile', pop['visible'] and 'Lv 1 아버지의 유품' in pop['rarity'] and HEIRLOOM['warrior']['name'] in pop['name'] and '판매 불가' in pop['unsell'] and pop['fits'],
+               '상자 열기 → 유품 설명창 · rarity=%s · name=%s · fits=%s' % (pop['rarity'], pop['name'], pop['fits']))
         shot(pg, 'unified-e2e-popup-mobile.png')
         pg.tap('#popOk')
         pg.wait_for_timeout(450)
@@ -599,6 +664,7 @@ def run_hooks(p, base):
         pg = ctx.new_page(); track_errors(pg, bucket)
         pg.goto(base + '/medieval-guild/act1.html?class=rogue&gender=f&name=' + urllib.parse.quote('그림자'), wait_until='domcontentloaded', timeout=60000)
         wait_act1_booted(pg)
+        finish_wake(pg, 'qa')
         pg.evaluate("""() => {
           window.__hookCalls = [];
           window.ACT1_HOOKS.playFatherFlashback = function (done, info) {
@@ -606,17 +672,20 @@ def run_hooks(p, base):
             setTimeout(function () { window.__hookDone = true; done(); }, 2600);
           };
         }""")
-        pg.evaluate("() => { const p = window.A1.player; p.x = -0.15; p.z = -0.3; }")
-        pg.wait_for_timeout(300)
-        pg.evaluate("() => window.A1.interactNow()")
+        # 상자 클로즈업(0.95초) → 20초 회상 훅 — 상자 쪽으로 가까이 가면 자동 시작
+        pg.evaluate("() => { const p = window.A1.player; window.A1.warp(-0.15, -0.10); p.yaw = Math.PI; }")
+        pg.wait_for_function("() => (window.__hookCalls || []).length === 1", timeout=20000)
         pg.wait_for_timeout(120)
-        early = pg.evaluate("() => ({ fb: window.A1.flashback(), pop: !document.getElementById('a1ItemPop').classList.contains('a1-hidden'), builtin: !document.getElementById('a1Flash').classList.contains('a1-hidden') })")
-        record('D1.hook-starts-first', early['fb']['active'] and early['fb']['source'] == 'hook' and early['fb']['hookRegistered'] and (not early['pop']) and (not early['builtin']),
-               '상자 열림 → 3D 훅 먼저 실행(source=%s) · 내장 연출=%s · 팝업 지연=%s' % (early['fb']['source'], early['builtin'], early['pop']))
+        early = pg.evaluate("() => ({ fb: window.A1.flashback(), pop: !document.getElementById('a1ItemPop').classList.contains('a1-hidden'), builtin: !document.getElementById('a1Flash').classList.contains('a1-hidden'), op: window.A1.opening() })")
+        record('D1.hook-starts-first', early['fb']['active'] and early['fb']['source'] == 'hook' and early['fb']['hookRegistered'] and (not early['pop']) and (not early['builtin']) and early['op']['chestCinema']['phase'] == 'cinema',
+               '상자 클로즈업 → 3D 훅 먼저 실행(source=%s phase=%s) · 내장 연출=%s · 팝업 지연=%s' % (early['fb']['source'], early['op']['chestCinema']['phase'], early['builtin'], early['pop']))
         pg.wait_for_timeout(300)
         mid = pg.evaluate("() => ({ done: !!window.__hookDone, pop: !document.getElementById('a1ItemPop').classList.contains('a1-hidden') })")
-        record('D1.waits-for-done', mid['done'] is False and mid['pop'] is False, '훅 진행 중 팝업 미표시 (약 0.5초 시점 done=%s pop=%s)' % (mid['done'], mid['pop']))
-        pg.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=20000)
+        record('D1.waits-for-done', mid['done'] is False and mid['pop'] is False, '훅 진행 중 팝업 미표시 (약 0.4초 시점 done=%s pop=%s)' % (mid['done'], mid['pop']))
+        wait_cinema_return(pg, timeout=20000)
+        record('D1.cinema-done-no-popup', pg.evaluate("() => document.getElementById('a1ItemPop').classList.contains('a1-hidden') && window.A1.opening().cinemaDone === true"), '훅 종료 후 상자 앞 복귀 — 유품 설명창은 상자를 열어야 나온다')
+        pg.evaluate("() => window.A1.interactNow()")
+        pg.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=6000)
         pg.wait_for_timeout(250)
         late = pg.evaluate("() => ({ fb: window.A1.flashback(), calls: window.__hookCalls || [], done: !!window.__hookDone, heirloom: window.A1.debugState().heirloom, popName: document.getElementById('popName').textContent.trim(), rarity: document.querySelector('#a1ItemPop .rarity').textContent.replace(/\\s+/g,' ').trim() })")
         # D2
@@ -624,18 +693,19 @@ def run_hooks(p, base):
         pg2 = ctx2.new_page(); track_errors(pg2, {'console': [], 'page': [], 'http': []})
         pg2.goto(base + '/medieval-guild/act1.html?class=warrior&gender=m&name=' + urllib.parse.quote('아셀'), wait_until='domcontentloaded', timeout=60000)
         wait_act1_booted(pg2)
+        finish_wake(pg2, 'qa')
         pg2.evaluate("""() => {
           window.__hookDone = false;
           window.ACT1_HOOKS.playFatherFlashback = function () {
             return new Promise(function (res) { setTimeout(function () { window.__hookDone = true; res('ok'); }, 380); });
           };
         }""")
-        pg2.evaluate("() => { const p = window.A1.player; p.x = -0.15; p.z = -0.3; }")
-        pg2.wait_for_timeout(300)
-        pg2.evaluate("() => window.A1.interactNow()")
-        pg2.wait_for_timeout(140)
+        pg2.evaluate("() => { const p = window.A1.player; window.A1.warp(-0.15, -0.10); p.yaw = Math.PI; }")
+        pg2.wait_for_function("() => window.A1.flashback().source === 'hook' && window.A1.flashback().active === true", timeout=20000)
         e2 = pg2.evaluate("() => ({ fb: window.A1.flashback(), pop: !document.getElementById('a1ItemPop').classList.contains('a1-hidden') })")
-        pg2.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=15000)
+        wait_cinema_return(pg2, timeout=15000)
+        pg2.evaluate("() => window.A1.interactNow()")
+        pg2.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=6000)
         pg2.wait_for_timeout(250)
         l2 = pg2.evaluate("() => ({ fb: window.A1.flashback(), popName: document.getElementById('popName').textContent.trim(), rarity: document.querySelector('#a1ItemPop .rarity').textContent.replace(/\\s+/g,' ').trim() })")
         record('D2.promise-hook', e2['fb']['source'] == 'hook' and e2['fb']['active'] and (not e2['pop']) and l2['fb']['phase'] == 'done' and HEIRLOOM['warrior']['name'] in l2['popName'] and 'Lv 1 아버지의 유품' in l2['rarity'],
@@ -645,15 +715,17 @@ def run_hooks(p, base):
         pg3 = ctx3.new_page(); b3 = {'console': [], 'page': [], 'http': []}; track_errors(pg3, b3)
         pg3.goto(base + '/medieval-guild/act1.html?class=ranger&gender=f&name=' + urllib.parse.quote('루나'), wait_until='domcontentloaded', timeout=60000)
         wait_act1_booted(pg3)
+        finish_wake(pg3, 'qa')
         pg3.evaluate("""() => {
           window.ACT1_HOOKS.playFatherFlashback = function () { throw new Error('cutscene module missing'); };
         }""")
-        pg3.evaluate("() => { const p = window.A1.player; p.x = -0.15; p.z = -0.3; }")
-        pg3.wait_for_timeout(300)
-        pg3.evaluate("() => window.A1.interactNow()")
-        pg3.wait_for_timeout(250)
+        pg3.evaluate("() => { const p = window.A1.player; window.A1.warp(-0.15, -0.10); p.yaw = Math.PI; }")
+        pg3.wait_for_function("() => window.A1.flashback().source === 'builtin' && window.A1.flashback().active === true", timeout=20000)
+        pg3.wait_for_timeout(200)
         e3 = pg3.evaluate("() => ({ fb: window.A1.flashback(), builtin: !document.getElementById('a1Flash').classList.contains('a1-hidden'), pop: !document.getElementById('a1ItemPop').classList.contains('a1-hidden') })")
-        pg3.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=20000)  # 실제 3D 기사 리그로 프레임이 무거워져(헤드리스 3페이지 동시) 내장 연출 1.5초가 길어질 수 있음
+        wait_cinema_return(pg3, timeout=20000)  # 실제 3D 기사 리그로 프레임이 무거워 내장 연출 1.5초가 길어질 수 있음
+        pg3.evaluate("() => window.A1.interactNow()")
+        pg3.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=6000)
         pg3.wait_for_timeout(250)
         l3 = pg3.evaluate("() => ({ fb: window.A1.flashback(), popName: document.getElementById('popName').textContent.trim() })")
         record('D3.hook-throw-fallback', e3['fb']['source'] == 'builtin' and e3['builtin'] and (not e3['pop']) and 'cutscene module missing' in (e3['fb']['hookError'] or '') and l3['fb']['phase'] == 'done' and HEIRLOOM['ranger']['name'] in l3['popName'],
@@ -705,16 +777,18 @@ def run_reduced_motion(p, base):
     try:
         pg.goto(base + '/medieval-guild/act1.html?class=mage&gender=f&name=' + urllib.parse.quote('별빛'), wait_until='domcontentloaded', timeout=60000)
         wait_act1_booted(pg)
-        pg.evaluate("() => { const p = window.A1.player; p.x = -0.15; p.z = -0.3; }")
-        pg.wait_for_timeout(300)
-        pg.evaluate("() => window.A1.interactNow()")
-        pg.wait_for_function("() => { const o = document.getElementById('a1FlashVideo'); return !!o && !o.classList.contains('a1-hidden') && o.classList.contains('is-on'); }", timeout=6000)
+        finish_wake(pg, 'qa')
+        pg.evaluate("() => { const p = window.A1.player; window.A1.warp(-0.15, -0.10); p.yaw = Math.PI; }")
+        pg.wait_for_function("() => { const o = document.getElementById('a1FlashVideo'); return !!o && !o.classList.contains('a1-hidden') && o.classList.contains('is-on'); }", timeout=20000)
         pg.wait_for_timeout(250)
         pg.evaluate("() => document.getElementById('a1FlashVideoSkip').click()")
-        pg.wait_for_timeout(250)
-        fast = pg.evaluate("() => ({ pop: !document.getElementById('a1ItemPop').classList.contains('a1-hidden'), videoHidden: document.getElementById('a1FlashVideo').classList.contains('a1-hidden'), fb: window.A1.flashback() })")
-        record('F.reduced-motion-instant', fast['pop'] and fast['videoHidden'] and fast['fb']['phase'] == 'done' and fast['fb']['active'] is False,
-               'Skip → 즉시 팝업(페이드 0) pop=%s videoHidden=%s phase=%s' % (fast['pop'], fast['videoHidden'], fast['fb']['phase']))
+        # reduced-motion: 페이드 0 → 즉시 상자 앞 복귀(카메라 0.75s) → 상자 열기 → 설명창 즉시
+        wait_cinema_return(pg, timeout=8000)
+        pg.evaluate("() => window.A1.interactNow()")
+        pg.wait_for_timeout(80)
+        fast = pg.evaluate("() => ({ pop: !document.getElementById('a1ItemPop').classList.contains('a1-hidden'), videoHidden: document.getElementById('a1FlashVideo').classList.contains('a1-hidden'), fb: window.A1.flashback(), op: window.A1.opening() })")
+        record('F.reduced-motion-instant', fast['pop'] and fast['videoHidden'] and fast['fb']['phase'] == 'done' and fast['fb']['active'] is False and fast['op']['cinemaDone'] is True,
+               '건너뛰기 → 즉시 상자 앞 복귀·설명창(페이드 0) pop=%s videoHidden=%s phase=%s' % (fast['pop'], fast['videoHidden'], fast['fb']['phase']))
         record('F.errors0', errs_zero(bucket), json.dumps({k: bucket[k] for k in ('console', 'page', 'http')}, ensure_ascii=False)[:300])
     except Exception as e:
         record('F.exception', False, str(e)[:300])

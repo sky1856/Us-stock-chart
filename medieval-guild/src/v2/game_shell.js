@@ -1,8 +1,8 @@
 // src/v2/game_shell.js — 《꺼져가는 등불의 순례》 v2 진입 셸
 // · 첫 접속 4단계: 0) 50초 오프닝 트레일러(첫 접속 1회 · Skip 상시) → 1) 노을 절벽 4직업 단체(PR #702 확정 화면)
-//         → 2) 모험자 상세 8종(4직업 × ♂/♀ · 아버지의 유품 이름·설명란) → 3) 오두막 영화 프롤로그 씬(서사 2줄)
-//         → [모험 시작]/Skip → ./act1.html?class=…&gender=m|f&name=… (선택한 직업·성별·이름 그대로 1막 오두막 실내 진입)
-//         → 상자 열기(회상 훅 → Lv 1 아버지의 유품 수령) → 문 → 고향 마을.
+//         → 2) 모험자 상세 8종(4직업 × ♂/♀ · 아버지의 유품 이름·설명란) → 3) 오두막 영화 프롤로그 씬(서사 2줄 · 자동 7초 / 건너뛰기 ›)
+//         → ./act1.html?class=…&gender=m|f&name=… (선택한 직업·성별·이름 그대로 1막 오두막 실내 진입)
+//         → 침대 기상 클로즈업 → 상자 클로즈업 → 20초 회상 → 상자 열기 → 아버지의 유품 수령 → 문 → 고향 마을.
 // · 재방문(트레일러 flag 설정됨): 타이틀 → [여정 시작하기] → 1) 노을 절벽 → 2) 상세 → 3) 오두막 → act1.html.
 // · v2 마을(village_scene)은 QA/레거시 훅(window.__v2.enterVillage)으로만 남아 있다 — 본편 흐름은 act1.html 이다.
 // · 1단계 우상단 [🎬 오프닝 다시 보기] · [📢 공지] / 모바일 세로 「가로로 돌려 주세요」 게이트 — opening.js.
@@ -110,13 +110,13 @@ function initCharSelectModule() {
       if (CLASS_IDS.includes(classId)) state.pickId = classId;
       state.gender = gender === 'F' ? 'F' : 'M';
       state.heroName = String(name || '아셀').replace(/[<>]/g, '').trim().slice(0, 12) || '아셀';
-      openCabinPrologue();            // [시작하기] → 3) 오두막 프롤로그(아버지의 유품) → [모험 시작] → 마을
+      openCabinPrologue();            // [시작하기] → 3) 오두막 프롤로그(아버지의 유품) → 자동 페이드아웃 → 오두막(act1.html)
     },
   });
   return state.charselect;
 }
 
-/* ── 3) 오두막 영화 프롤로그 씬 — 서사 2줄만 보여주고 [모험 시작]/Skip → act1.html 오두막 실내 ── */
+/* ── 3) 오두막 영화 프롤로그 씬 — 서사 2줄만 보여주고 자동(7초)·건너뛰기 › → 페이드아웃 → act1.html 오두막 실내 ── */
 function openCabinPrologue() {
   if (state.phase !== 'charselect') return false;
   setPhase('cabin');
@@ -198,7 +198,7 @@ function goToAct1() {
   return url;
 }
 
-/* ── 4) v2 마을 입장 (레거시/QA 전용 — 본편 흐름은 [모험 시작] → act1.html) ── */
+/* ── 4) v2 마을 입장 (레거시/QA 전용 — 본편 흐름은 오두막 프롤로그 → act1.html) ── */
 function enterVillage() {
   if (state.phase === 'village') return Promise.resolve(state.village);
   state.opening?.closeCabin();
@@ -251,8 +251,8 @@ function init() {
   state.opening = initOpening({
     onFirstTrailerDone: () => { openCharSelect(); },     // 트레일러 종료/Skip → 페이드로 노을 절벽 1단계
     onReplayDone: () => { /* 1단계 위에 다시 재생 → 1단계 복귀(이미 열려 있음) */ },
-    onCabinGo: () => goToAct1(),                         // [모험 시작] → act1.html 오두막 실내
-    onCabinSkip: () => goToAct1(),                       // Skip → act1.html 오두막 실내
+    onCabinGo: () => goToAct1(),                         // (호환) 프롤로그 완료 → act1.html 오두막 실내
+    onCabinSkip: ({ reason } = {}) => { state.cabinExitReason = reason || 'skip'; return goToAct1(); }, // 자동 7초 / 건너뛰기 › → 페이드아웃 → act1.html
   });
   initCharSelectModule();
   // 첫 접속(localStorage 플래그 미설정)에만 0단계 트레일러 1회 → 노을 절벽 1단계. 재방문은 타이틀부터.
@@ -289,6 +289,7 @@ function init() {
     // 오프닝 흐름 QA 훅
     replayTrailer: () => state.opening.showTrailer('replay'),
     skipTrailer: () => state.opening.finishTrailer(true),
+    finishCabin: (reason) => state.opening.finishCabin(reason || 'api'),
     showNotice: () => state.opening.showNotice(),
     hideNotice: () => state.opening.hideNotice(),
     dismissNotice: () => state.opening.dismissNotice(),
@@ -312,6 +313,9 @@ function init() {
         trailerOpen: state.opening ? state.opening.trailerOpen : false,
         trailerMode: state.opening ? state.opening.trailerMode : null,
         cabinOpen: state.opening ? state.opening.cabinOpen : false,
+        cabinFinishing: state.opening ? state.opening.cabinFinishing : false,
+        cabinAutoMs: state.opening ? state.opening.cabinAutoMs : 0,
+        cabinExitReason: state.cabinExitReason || null,
         noticeOpen: state.opening ? state.opening.noticeOpen : false,
         noticeDismissed: state.opening ? state.opening.noticeDismissed : false,
         rotated: state.opening ? state.opening.gateOn : false,

@@ -521,14 +521,36 @@
     INDOOR.boundMax = { x: W.cabin.maxX, z: W.cabin.maxZ };
   }
 
-  /* 실내 카메라: 플레이어를 향해 살짝 내려보는 부드러운 팔로우 */
+  /* 실내 카메라: 플레이어를 향해 살짝 내려보는 부드러운 팔로우
+   *  · 2026-12-26 1탄 — 오두막 오프닝(침대 기상 클로즈업 · 상자 클로즈업)용 카메라 오버라이드.
+   *    INDOOR.camOverride(dt, px, pz, t) 가 { pos:[x,y,z], aim:[x,y,z], snap:bool } 를 돌려주면 그 포즈로 그린다.
+   *    null 반환 → 기본 팔로우 카메라. */
   var camPos = new THREE.Vector3(), camAim = new THREE.Vector3();
-  function updateIndoorCamera(dt, px, pz, t) {
-    var cam = INDOOR.cam;
+  function indoorFollowPose(px, pz) {
     var tx = clamp(px, -2.2, 1.6), tz = clamp(pz, -1.6, 2.0);
     var gx = tx * 0.42 + clamp(px * 0.22, -1.2, 1.2), gz = tz + 3.15 + 0.9;
-    camPos.set(clamp(gx, -2.6, 2.6), 2.85, clamp(gz, 4.4, 5.4));
-    camAim.set(tx * 0.5, 0.9, tz * 0.5 - 0.2);
+    return {
+      pos: [clamp(gx, -2.6, 2.6), 2.85, clamp(gz, 4.4, 5.4)],
+      aim: [tx * 0.5, 0.9, tz * 0.5 - 0.2]
+    };
+  }
+  WORLD.indoorFollowPose = indoorFollowPose;
+  WORLD.setIndoorCamOverride = function (fn) { INDOOR.camOverride = (typeof fn === 'function') ? fn : null; return !!INDOOR.camOverride; };
+  function updateIndoorCamera(dt, px, pz, t) {
+    var cam = INDOOR.cam;
+    var ov = (typeof INDOOR.camOverride === 'function') ? INDOOR.camOverride(dt, px, pz, t) : null;
+    if (ov && ov.pos && ov.aim) {
+      camPos.set(ov.pos[0], ov.pos[1], ov.pos[2]);
+      camAim.set(ov.aim[0], ov.aim[1], ov.aim[2]);
+      if (ov.snap || !WORLD._camInit) { cam.position.copy(camPos); WORLD._camInit = true; }
+      else cam.position.lerp(camPos, 1 - Math.pow(0.0001, dt));
+      cam.lookAt(camAim.x, camAim.y, camAim.z);
+      if (INDOOR.southWall) INDOOR.southWall.visible = cam.position.z < 2.8;
+      return;
+    }
+    var fp = indoorFollowPose(px, pz);
+    camPos.set(fp.pos[0], fp.pos[1], fp.pos[2]);
+    camAim.set(fp.aim[0], fp.aim[1], fp.aim[2]);
     if (!WORLD._camInit) { cam.position.copy(camPos); WORLD._camInit = true; }
     cam.position.lerp(camPos, 1 - Math.pow(0.0001, dt));
     cam.lookAt(camAim.x, camAim.y, camAim.z);
