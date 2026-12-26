@@ -320,8 +320,16 @@ body.a1-desk #a1Upgrade{bottom:calc(90px + var(--safe-bottom));}
 .a1-bag-left{display:flex;flex-direction:column;gap:8px;}
 .a1-bag-left-row{display:flex;gap:8px;align-items:stretch;}
 .a1-slot-col{display:grid;gap:13px;align-content:start;}   /* 2026-12-26 라벨 전용 간격 — 라벨이 다음 슬롯 프레임에 닿지 않게 */
-.a1-hero{width:104px;border:1px solid rgba(201,164,76,.35);border-radius:10px;background:radial-gradient(80% 70% at 50% 30%,rgba(201,164,76,.10),rgba(0,0,0,.34));display:flex;align-items:flex-end;justify-content:center;overflow:hidden;}
+.a1-hero{position:relative;width:140px;border:1px solid rgba(201,164,76,.35);border-radius:10px;background:radial-gradient(80% 70% at 50% 30%,rgba(201,164,76,.10),rgba(0,0,0,.34));display:flex;align-items:flex-end;justify-content:center;overflow:hidden;}
 .a1-hero svg{filter:drop-shadow(0 4px 8px rgba(0,0,0,.6));}
+/* ── 가방 가운데 실제 3D 주인공 프리뷰 (2026-12-26) — #bagHero 안에 r147 캔버스 1장 · 드래그 360° 회전 ── */
+#bagHero{display:block;background:radial-gradient(78% 58% at 50% 26%,rgba(201,164,76,.16),rgba(16,11,7,.62) 70%,rgba(8,6,5,.86) 100%);}
+#bagHero canvas.a1-hero3d-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;z-index:1;}
+#bagHero canvas.a1-hero3d-canvas:active{cursor:grabbing;}
+#bagHero .a1-hero3d-hint{position:absolute;left:0;right:0;bottom:4px;z-index:2;text-align:center;font-size:8px;line-height:11px;letter-spacing:.05em;color:rgba(242,220,166,.72);text-shadow:0 1px 2px #000;pointer-events:none;}
+#bagHero .a1-hero3d-msg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2;font-size:9px;line-height:13px;letter-spacing:.04em;color:var(--a1-muted);text-align:center;pointer-events:none;white-space:nowrap;}
+#bagHero.is-live .a1-hero3d-msg{display:none;}
+#bagHero.is-err .a1-hero3d-hint{display:none;}
 .a1-slot{position:relative;width:46px;height:46px;border-radius:8px;border:1px dashed rgba(201,164,76,.30);background:rgba(0,0,0,.30);display:flex;align-items:center;justify-content:center;font-size:19px;cursor:default;}
 /* ── 미니멀 SVG 벡터 아이콘 (OS 이모지 0) ── */
 .a1-svg{display:block;width:22px;height:22px;flex:none;}
@@ -410,7 +418,7 @@ body.a1-desk #a1Upgrade{bottom:calc(90px + var(--safe-bottom));}
   .a1-icon-sm{width:16px;height:16px;}
   .a1-bag-card{padding:8px 10px;}
   .a1-bag-body{gap:8px;padding-top:8px;}
-  .a1-hero{width:76px;}
+  .a1-hero{width:104px;}
   .a1-slot-col{gap:10px;}
   .a1-slot{width:34px;height:34px;font-size:16px;}
   .a1-slot em{font-size:6.5px;line-height:8px;bottom:-10px;}
@@ -761,6 +769,259 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <script src="./src/act1/act1_hero_mixamo.js?v=3"></script>
 <script src="./src/act1/act1_audio.js?v=2"></script>
 <script src="./src/act1/act1_combat.js?v=6"></script>
+<script>
+/* ═══════════════════════════════════════════════════════════════════════════
+ * 가방 가운데 실제 3D 주인공 프리뷰 (2026-12-26) — 임시 막대 인형(SVG) 대체
+ *   · act1_hero_mixamo.js 리그(r147 · Mixamo 17종) 두 번째 인스턴스를 #bagHero 캔버스에 따로 렌더
+ *   · A1.S.equipped 그대로 rig.setEquipment() — 천 상의/바지/신발 · 유품 무기 실시간 반영
+ *   · 포인터/터치 드래그 360° 회전(관성 없음) · 가만히 두면 천천히 자동 회전 · reduced-motion 이면 정지
+ *   · 가방이 닫히면 루프·렌더 정지(절전) — 다음에 열 때 재사용(렌더러·리그 재생성 0)
+ *   · act1_combat.js 무수정 — A1.openBag/A1.closeBag 래핑 + 매 프레임 장비 시그니처 비교
+ *   · QA: window.Act1BagHeroPreview (info · setYaw · setAutoRotate)
+ * ═══════════════════════════════════════════════════════════════════════════ */
+(function () {
+  'use strict';
+  var THREE = window.THREE;
+  var BOX_ID = 'bagHero';
+  var FOV = 26;
+  var P = {
+    version: '1.0.0', state: 'idle', error: null, running: false, frames: 0,
+    yaw: 0.34, autoRotate: true, dragging: false, lastDragAt: 0,
+    w: 0, h: 0, camDist: 0, equipSig: '', equipAt: 0, readyAt: 0, sleepCount: 0,
+    rig: null, renderer: null, scene: null, camera: null, canvas: null, hint: null, msg: null, rafId: 0, lastT: 0
+  };
+  window.Act1BagHeroPreview = P;
+  if (!THREE || !THREE.WebGLRenderer) { P.state = 'error'; P.error = 'three-r147-missing'; return; }
+
+  function el(id) { return document.getElementById(id); }
+  function prefersReduced() { try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } }
+
+  /* ── 장면·렌더러(첫 열림 때 1회 지연 생성) ── */
+  function ensureScene() {
+    if (P.renderer) return true;
+    try {
+      var scene = new THREE.Scene();
+      /* 골든아워 조명 — 마을 실외 조명(PR #797)과 같은 팔레트를 카드 크기에 맞게 보정 */
+      scene.add(new THREE.HemisphereLight(0xffe2c0, 0x6b5238, 0.74));
+      var key = new THREE.DirectionalLight(0xffd2a4, 0.9); key.position.set(1.8, 2.6, 3.4); scene.add(key);
+      var fill = new THREE.DirectionalLight(0x9db8e0, 0.36); fill.position.set(-2.4, 1.6, 1.8); scene.add(fill);
+      var rim = new THREE.DirectionalLight(0xffb46a, 0.44); rim.position.set(-1.2, 2.2, -3.2); scene.add(rim);
+      scene.add(new THREE.AmbientLight(0x6a5648, 0.26));
+      /* 발밑 접지 그림자 디스크 */
+      try {
+        var sc = document.createElement('canvas'); sc.width = sc.height = 128;
+        var g2 = sc.getContext('2d');
+        var grd = g2.createRadialGradient(64, 64, 4, 64, 64, 62);
+        grd.addColorStop(0, 'rgba(0,0,0,0.62)'); grd.addColorStop(0.55, 'rgba(0,0,0,0.34)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+        g2.fillStyle = grd; g2.fillRect(0, 0, 128, 128);
+        var st = new THREE.CanvasTexture(sc);
+        var sm = new THREE.MeshBasicMaterial({ map: st, transparent: true, depthWrite: false });
+        var disc = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), sm);
+        disc.rotation.x = -Math.PI / 2; disc.position.y = 0.012; disc.renderOrder = 1;
+        scene.add(disc);
+      } catch (e) { /* 그림자 디스크는 장식 — 실패해도 본체는 그린다 */ }
+      var camera = new THREE.PerspectiveCamera(FOV, 0.41, 0.1, 24);
+      var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'default' });
+      renderer.setClearColor(0x000000, 0);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      var canvas = renderer.domElement;
+      canvas.className = 'a1-hero3d-canvas';
+      canvas.setAttribute('aria-label', '3D 주인공 미리보기 — 드래그해 돌려 보세요');
+      bindDrag(canvas);
+      P.scene = scene; P.camera = camera; P.renderer = renderer; P.canvas = canvas;
+      return true;
+    } catch (e) { P.state = 'error'; P.error = String((e && e.message) || e); return false; }
+  }
+
+  function fitCamera() {
+    if (!P.camera || !P.w || !P.h) return;
+    var aspect = P.w / P.h;
+    var tf = Math.tan((FOV * Math.PI / 180) / 2);
+    var dist = Math.max(1.12 / tf, 0.5 / (tf * aspect));   /* 세로(발밑~머리 위) · 가로(검·어깨) 모두 안에 */
+    P.camDist = dist;
+    P.camera.aspect = aspect;
+    P.camera.position.set(0, 1.02, dist);
+    P.camera.lookAt(0, 0.92, 0);
+    P.camera.updateProjectionMatrix();
+  }
+
+  /* ── 360° 드래그 회전(포인터·터치 공용) ── */
+  function bindDrag(cv) {
+    var dragId = null, lastX = 0;
+    cv.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      dragId = e.pointerId; lastX = e.clientX; P.dragging = true; P.lastDragAt = performance.now();
+      try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+      e.preventDefault();
+    });
+    cv.addEventListener('pointermove', function (e) {
+      if (!P.dragging || e.pointerId !== dragId) return;
+      var dx = e.clientX - lastX; lastX = e.clientX;
+      P.yaw -= dx * 0.032; P.lastDragAt = performance.now();
+      if (P.rig && P.rig.group) P.rig.group.rotation.y = P.yaw;
+      e.preventDefault();
+    });
+    function end(e) {
+      if (dragId === null) return;
+      if (e && e.pointerId !== undefined && e.pointerId !== dragId) return;
+      dragId = null; P.dragging = false; P.lastDragAt = performance.now();
+    }
+    cv.addEventListener('pointerup', end);
+    cv.addEventListener('pointercancel', end);
+    cv.addEventListener('lostpointercapture', end);
+  }
+
+  /* ── 캔버스/힌트를 #bagHero 안에 유지 — combat 의 renderBag() 이 innerHTML 을 갈아끼우면 다음 프레임에 복구 ── */
+  function attachCanvas() {
+    var box = el(BOX_ID); if (!box || !P.canvas) return;
+    if (box.querySelector('canvas.a1-hero3d-canvas') === P.canvas) return;
+    box.innerHTML = '';
+    box.appendChild(P.canvas);
+    P.hint = document.createElement('div'); P.hint.className = 'a1-hero3d-hint'; P.hint.textContent = '↔ 드래그 회전';
+    P.msg = document.createElement('div'); P.msg.className = 'a1-hero3d-msg'; P.msg.textContent = '3D 주인공 불러오는 중…';
+    box.appendChild(P.hint); box.appendChild(P.msg);
+    box.classList.toggle('is-live', P.state === 'ready');
+  }
+
+  /* ── 리그(두 번째 Act1HeroMixamo 인스턴스) ── */
+  function ensureRig() {
+    if (P.rig) return;
+    if (!window.Act1HeroMixamo || typeof window.Act1HeroMixamo.create !== 'function') { P.state = 'error'; P.error = 'hero-mixamo-missing'; return; }
+    try {
+      P.state = 'loading';
+      P.rig = window.Act1HeroMixamo.create({
+        maxAnisotropy: 2,
+        onReady: function (r) {
+          try {
+            var s = window.A1 && window.A1.S;
+            if (s) { r.group.userData.gender = s.gender; r.group.userData.hair = (s.gender === 'f') ? true : null; }
+            r.group.position.set(0, 0, 0);
+            r.group.rotation.y = P.yaw;
+            P.scene.add(r.group);
+            r.setScene(P.scene);
+            r.setBase('Mx_Idle', 1);
+            if (r.setStandIdle) r.setStandIdle(true);   /* 평화 구역 직립 대기 — 허리 굽힌 전투 자세 대신 */
+            syncEquip(true);
+            r.update(0.016);
+            P.readyAt = Date.now(); P.state = 'ready';
+            var box = el(BOX_ID); if (box) box.classList.add('is-live');
+          } catch (e) { P.error = String((e && e.message) || e); P.state = 'error'; }
+        }
+      });
+    } catch (e) { P.state = 'error'; P.error = String((e && e.message) || e); }
+  }
+
+  /* ── 장착 장비 → 리그 외형(act1_combat syncHeroEquipment 와 같은 규칙) ── */
+  function syncEquip(force) {
+    var A = window.A1, s = A && A.S; if (!s) return;
+    var eq = s.equipped || {};
+    var sig = [s.classId, s.gender,
+      eq.weapon ? ((eq.weapon.kind || 'w') + ':' + (eq.weapon.id || eq.weapon.name || '')) : '-',
+      eq.armor ? ('a:' + (eq.armor.id || eq.armor.name || 'armor')) : '-',
+      eq.pants ? ('p:' + (eq.pants.id || '')) : '-',
+      eq.boots ? ('b:' + (eq.boots.id || '')) : '-',
+      eq.helm ? 'h' : '-', eq.cape ? 'c' : '-', eq.offhand ? 'o' : '-', eq.belt ? 'belt' : '-', eq.amulet ? 'am' : '-', eq.ring1 ? 'r1' : '-', eq.ring2 ? 'r2' : '-'
+    ].join('|');
+    if (!force && sig === P.equipSig) return;
+    P.equipSig = sig; P.equipAt = Date.now();
+    if (P.rig && P.rig.ready) {
+      P.rig.setEquipment({
+        weapon: !!eq.weapon, offhand: !!eq.offhand, cape: !!eq.cape, helm: !!eq.helm,
+        armor: eq.armor ? (eq.armor.armorMode || 'cloth') : null,
+        pants: !!eq.pants, boots: !!eq.boots
+      });
+    }
+  }
+
+  function step(dt) {
+    var box = el(BOX_ID); if (!box) return;
+    if (!box.offsetParent) return;   /* 가방 숨김 — 렌더 생략 */
+    var w = box.clientWidth, h = box.clientHeight;
+    if (w > 0 && h > 0 && (w !== P.w || h !== P.h)) { P.w = w; P.h = h; P.renderer.setSize(w, h, false); fitCamera(); }
+    attachCanvas();
+    ensureRig();
+    if (!P.rig || !P.rig.ready) {
+      /* 모델 로드가 3회 재시도 끝에 실패하면 로딩 문구 대신 실패 안내 */
+      var li = (P.rig && P.rig.loadInfo) ? P.rig.loadInfo() : null;
+      var failed = li ? (!!li.lastError && !li.loading && li.attempts >= li.maxAttempts) : !!(P.rig && P.rig.error);
+      if (P.state !== 'error' && failed) { P.state = 'error'; P.error = P.rig.error || li.lastError; }
+      if (P.state !== 'error') P.state = 'loading';
+      if (P.msg) P.msg.textContent = (P.state === 'error') ? '3D 주인공을 불러오지 못했습니다' : '3D 주인공 불러오는 중…';
+      if (P.state === 'error' && box) box.classList.add('is-err');
+      return;
+    }
+    syncEquip(false);
+    var reduced = prefersReduced();
+    if (!P.dragging && P.autoRotate && !reduced && (performance.now() - P.lastDragAt > 2400)) P.yaw += dt * 0.42;
+    P.rig.group.rotation.y = P.yaw;
+    P.rig.setBase('Mx_Idle', 1);
+    if (P.rig.setStandIdle) P.rig.setStandIdle(true);
+    P.rig.update(dt);
+    P.renderer.render(P.scene, P.camera);
+    P.frames++;
+    P.state = 'ready';
+  }
+
+  function loop(now) {
+    P.rafId = 0;
+    if (!P.running) return;
+    var A = window.A1;
+    if (!A || !A.bagOpen) { P.running = false; return; }
+    var dt = Math.min(0.05, Math.max(0.001, (now - P.lastT) / 1000)); P.lastT = now;
+    if (!document.hidden) {
+      try { step(dt); } catch (e) { P.error = String((e && e.message) || e); P.state = 'error'; P.running = false; return; }
+    }
+    if (P.running) P.rafId = requestAnimationFrame(loop);
+  }
+
+  function openPreview() {
+    if (!ensureScene()) return false;
+    var box = el(BOX_ID); if (!box) return false;
+    attachCanvas();
+    P.w = box.clientWidth; P.h = box.clientHeight;
+    if (P.w > 0 && P.h > 0) { P.renderer.setSize(P.w, P.h, false); fitCamera(); }
+    P.lastDragAt = 0;         /* 열자마자 자동 회전 시작 */
+    P.running = true;
+    if (!P.rafId) { P.lastT = performance.now(); P.rafId = requestAnimationFrame(loop); }
+    return true;
+  }
+  function closePreview() {
+    P.running = false;
+    if (P.rafId) { cancelAnimationFrame(P.rafId); P.rafId = 0; }
+    P.dragging = false;
+    P.sleepCount++;
+  }
+
+  /* 공개 제어 — QA·자동 캡처용 */
+  P.open = openPreview;
+  P.close = closePreview;
+  P.setYaw = function (v) { P.yaw = +v || 0; if (P.rig && P.rig.group) P.rig.group.rotation.y = P.yaw; return P.yaw; };
+  P.setAutoRotate = function (on) { P.autoRotate = !!on; return P.autoRotate; };
+  P.info = function () {
+    var st = null, rs = (P.rig && P.rig.state) ? P.rig.state() : null;
+    if (rs) st = { ready: rs.ready, clip: rs.clip, armed: rs.armed, swordVisible: rs.swordVisible, shieldVisible: rs.shieldVisible, capeVisible: rs.capeVisible, equipped: rs.equipped, cloth: rs.cloth, stand: rs.stand, bones: rs.bones, mixamoClips: rs.mixamoClips };
+    var box = el(BOX_ID);
+    return {
+      state: P.state, error: P.error, running: P.running, frames: P.frames, yaw: Math.round(P.yaw * 1000) / 1000, autoRotate: P.autoRotate, dragging: P.dragging,
+      size: [P.w, P.h], camDist: Math.round(P.camDist * 100) / 100, equipSig: P.equipSig, sleepCount: P.sleepCount,
+      canvasInBag: !!(box && P.canvas && box.contains(P.canvas)), canvasSize: (P.canvas && P.canvas.width) ? [P.canvas.width, P.canvas.height] : null,
+      rig: st
+    };
+  };
+
+  /* act1_combat.js 무수정 — 열기/닫기만 감싼다 */
+  function hook() {
+    var A = window.A1;
+    if (!A || A.__bagHero3dHook) return;
+    A.__bagHero3dHook = true;
+    var oOpen = A.openBag, oClose = A.closeBag;
+    if (typeof oOpen === 'function') A.openBag = function () { var r = oOpen.apply(this, arguments); try { openPreview(); } catch (e) { P.error = String((e && e.message) || e); } return r; };
+    if (typeof oClose === 'function') A.closeBag = function () { var r = oClose.apply(this, arguments); try { closePreview(); } catch (e) {} return r; };
+  }
+  hook();
+})();
+</script>
 <!-- 2탄 HUD 아이콘·직위 브리지(ES 모듈) — PR #773 컬러 다크판타지 SVG 34종+상단 메뉴 5종 · PR #770 직위/칭호 -->
 <script type="module" src="./src/act1/act1_hud_bridge.js?v=1"></script>
 </body>
