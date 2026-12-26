@@ -138,16 +138,21 @@ function lineSvg(inner, cls) {
   return '<svg class="hv3-ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 64 64" aria-hidden="true" focusable="false">' + inner + '</svg>';
 }
 
-/* 부채꼴 배치 — 파란 발광 기본 공격을 중심으로 위·왼·오른쪽 5개만(48° 간격 · 원 간격 10px+)
- * 물약 2개(HP·MP)는 부채꼴에서 완전히 빼서 퀵슬롯 줄 왼쪽의 독립 트랙에 둔다. */
+/* 부채꼴 배치 — 엄지 호(Arc) 인체공학 재배치 (박지훈 님: "부채꼴 스킬 사용편하게" · "위치조정" · "오른쪽 밑은 손가락이 눌러지나")
+ *  · 파란 발광 기본 공격(tAtk)을 우하단 안전 여백 안 기준점으로 두고,
+ *    스킬 5개는 오직 왼쪽~위쪽 방향(9시 → 10시 → 11시 → 12시 = 186° ~ 274°, 22° 등간격)에만 배치.
+ *  · 오른쪽 아래·바로 아래(3시~6시)에는 스킬을 두지 않는다(손바닥·홈바에 가림).
+ *  · 물약 2개(HP·MP)는 부채꼴에서 완전히 빼서 퀵슬롯 줄 왼쪽의 독립 트랙에 둔다.
+ *  · 동적 상호작용(tAct)은 공격 버튼 안쪽 왼편(165° · 짧은 반지름)에 뜬다. */
 const ORBIT = [
-  { id: 'hv3-tSkill2', act: 'skill2', deg: 159 },
-  { id: 'hv3-tSkill1', act: 'skill1', deg: -145.5 },
-  { id: 'tHeavy', act: 'heavy', deg: -90 },
-  { id: 'hv3-tSkill3', act: 'skill3', deg: -34.5 },
-  { id: 'tDodge', act: 'dodge', deg: 21 },
-  { id: 'tAct', act: 'interact', deg: 90, hidden: true }
+  { id: 'tDodge', act: 'dodge', deg: 186 },
+  { id: 'tHeavy', act: 'heavy', deg: 208.1 },
+  { id: 'hv3-tSkill1', act: 'skill1', deg: 230.2 },
+  { id: 'hv3-tSkill2', act: 'skill2', deg: 252.3 },
+  { id: 'hv3-tSkill3', act: 'skill3', deg: 274.4 },
+  { id: 'tAct', act: 'interact', deg: 165, inner: true, hidden: true }
 ];
+const ARC_STEP_DEG = 22.1;   /* 스킬 5개 등간격 — 186° → 274.4° (9시 → 12시) */
 
 const SLOT_COUNT = 8;
 const SLOT_VISIBLE = 6;
@@ -785,9 +790,11 @@ export function mountHudV3(root, callbacks, options) {
       m.slotsBottom = Math.round(26 * u);
       m.expH = 4;
       m.atk = Math.round(100 * u);
-      m.skill = Math.max(41, Math.round(43 * u));
-      /* 부채꼴 반지름 — 공격 버튼이 큰 만큼 최소 간격(12u)을 보장 */
-      m.orbitR = Math.round(Math.max(74 * u, m.atk / 2 + m.skill / 2 + 12 * u));
+      m.skill = Math.max(44, Math.round(44 * u));
+      /* 엄지 호 반지름 — 22.1° 등간격에서 이웃 버튼 간 최소 간격(≥ 8px)을 보장 */
+      m.orbitR = Math.ceil((m.skill + 8) / (2 * Math.sin((ARC_STEP_DEG / 2) * Math.PI / 180)));
+      m.atkMarginR = Math.round(20 * u);
+      m.atkMarginB = Math.round(20 * u);
       m.clusterInset = m.orbitR + m.skill / 2 + Math.round(10 * u);
       m.pot = Math.round(46 * u);
       m.potGap = Math.round(12 * u);
@@ -832,8 +839,13 @@ export function mountHudV3(root, callbacks, options) {
       m.slotsBottom = Math.round(8 * k);
       m.expH = 3;
       m.atk = Math.round(68 * k);
-      m.skill = Math.max(40, Math.round(44 * k));
-      m.orbitR = Math.round(Math.max(74 * k, m.atk / 2 + m.skill / 2 + 10 * k));
+      m.skill = Math.max(44, Math.round(44 * k));
+      /* 엄지 호 — 844×390 실측: 186°~274.4° 등간격 · 이웃 버튼 간격 ≥ 8px · 터치 영역 ≥ 44px
+       *  · 하단 베젤(홈바 safe-area)에서 30px 올려 엄지 볼 아래 여유를 두고, 우측은 safe-area 경계 안쪽에 붙인다
+       *    (호가 넓어져 왼쪽 스킬이 화면 중앙 개방 영역 밖으로 나오기 위한 최소 여유) */
+      m.orbitR = Math.ceil((m.skill + 8) / (2 * Math.sin((ARC_STEP_DEG / 2) * Math.PI / 180)));
+      m.atkMarginR = 2;
+      m.atkMarginB = Math.round(30 * k);
       m.clusterInset = m.orbitR + m.skill / 2 + Math.round(6 * k);
       m.pot = Math.max(42, Math.round(44 * k));
       m.potGap = Math.round(12 * k);
@@ -849,8 +861,9 @@ export function mountHudV3(root, callbacks, options) {
     if (!node) return;
     node.style.width = size + 'px';
     node.style.height = size + 'px';
-    node.style.left = Math.round(cx - size / 2) + 'px';
-    node.style.top = Math.round(cy - size / 2) + 'px';
+    /* 0.01px 정밀 배치 — 정수 반올림으로 이웃 스킬 간격이 8px 아래로 좁아지지 않게 */
+    node.style.left = (Math.round((cx - size / 2) * 100) / 100) + 'px';
+    node.style.top = (Math.round((cy - size / 2) * 100) / 100) + 'px';
   }
 
   var joy = { active: false, id: null, ox: 0, oy: 0, dx: 0, dy: 0, vec: { x: 0, y: 0 }, len: 0, engages: 0, releases: 0, deadzone: 0.12 };
@@ -860,8 +873,9 @@ export function mountHudV3(root, callbacks, options) {
     var vw = window.innerWidth, vh = window.innerHeight;
     var s = readSafe();
     var m = computeMetrics(vw, vh, s);
-    m.atkCx = vw - s.right - m.clusterInset;
-    m.atkCy = vh - s.bottom - m.clusterInset;
+    /* 기본 공격 기준점 — 하단·우측 베젤(safe-area)에서 여유 있게 안쪽으로 올린다 */
+    m.atkCx = Math.round(vw - s.right - m.atkMarginR - m.atk / 2);
+    m.atkCy = Math.round(vh - s.bottom - m.atkMarginB - m.atk / 2);
     metrics = m;
 
     /* ① 좌상단 — 메달리온 + 슬림 HP/MP 바 */
@@ -966,16 +980,21 @@ export function mountHudV3(root, callbacks, options) {
     els.exp.style.bottom = m.safe.bottom + 'px';
     els.exp.style.height = m.expH + 'px';
 
-    /* ④ 우하단 — 파란 발광 공격 + 스킬 부채꼴 5 + 동적 상호작용 */
+    /* ④ 우하단 — 파란 발광 공격 + 스킬 엄지 호(왼쪽~위쪽 186°~274°) + 동적 상호작용 */
     placeBtn(els.atk, m.atkCx, m.atkCy, m.atk);
+    var arcR = m.orbitR;
+    var innerR = Math.max(m.atk / 2 + m.skill / 2 + 8, arcR - m.skill - 10);
     for (var oi = 0; oi < ORBIT.length; oi++) {
       var o = ORBIT[oi];
       var node = $(o.id);
       if (!node) continue;
       var a = o.deg * Math.PI / 180;
-      var cx = m.atkCx + Math.cos(a) * m.orbitR;
-      var cy = m.atkCy + Math.sin(a) * m.orbitR;
+      var rr = o.inner ? innerR : arcR;
+      var cx = m.atkCx + Math.cos(a) * rr;
+      var cy = m.atkCy + Math.sin(a) * rr;
       placeBtn(node, cx, cy, m.skill);
+      node.setAttribute('data-deg', String(o.deg));
+      node.setAttribute('data-orbit-r', String(Math.round(rr)));
       var cdEl = node.querySelector('.hv3-cbtn__cd');
       if (cdEl) cdEl.style.fontSize = Math.round(m.skill * 0.26) + 'px';
       var cntEl = node.querySelector('.hv3-cbtn__cnt');
@@ -989,16 +1008,26 @@ export function mountHudV3(root, callbacks, options) {
       }
     }
     var pad = Math.round(10 * m.u);
-    var rs = Math.ceil((m.orbitR + m.skill / 2 + pad) * 2);
+    var rs = Math.ceil((arcR + m.skill / 2 + pad) * 2);
     els.ring.style.left = Math.round(m.atkCx - rs / 2) + 'px';
     els.ring.style.top = Math.round(m.atkCy - rs / 2) + 'px';
     els.ring.style.width = rs + 'px';
     els.ring.style.height = rs + 'px';
     els.ring.setAttribute('viewBox', '0 0 ' + rs + ' ' + rs);
-    els.ring.innerHTML = '<circle cx="' + (rs / 2) + '" cy="' + (rs / 2) + '" r="' + m.orbitR +
-      '" fill="none" stroke="rgba(206,200,184,.22)" stroke-width="' + Math.max(1, Math.round(1.4 * m.u)) + '"/>' +
-      '<line x1="' + (rs / 2) + '" y1="' + (rs / 2 - m.orbitR) + '" x2="' + (rs / 2) + '" y2="' + (rs / 2 - m.atk / 2) +
-      '" stroke="rgba(206,200,184,.18)" stroke-width="' + Math.max(1, Math.round(1.3 * m.u)) + '"/>';
+    /* 장식 호 — 186°~274° 구간만 은은한 원호 + 스킬 눈금 5개 */
+    var rc = rs / 2;
+    var a0 = 186 * Math.PI / 180, a1 = 274 * Math.PI / 180;
+    var x0 = rc + Math.cos(a0) * arcR, y0 = rc + Math.sin(a0) * arcR;
+    var x1 = rc + Math.cos(a1) * arcR, y1 = rc + Math.sin(a1) * arcR;
+    var sw = Math.max(1, Math.round(1.4 * m.u));
+    var ringHtml = '<path d="M' + x0.toFixed(1) + ' ' + y0.toFixed(1) + ' A' + arcR + ' ' + arcR + ' 0 0 1 ' + x1.toFixed(1) + ' ' + y1.toFixed(1) + '" fill="none" stroke="rgba(206,200,184,.28)" stroke-width="' + sw + '" stroke-linecap="round"/>';
+    for (var ti = 0; ti < 5; ti++) {
+      var ta = (186 + ARC_STEP_DEG * ti) * Math.PI / 180;
+      var tx0 = rc + Math.cos(ta) * (arcR - m.skill / 2 - 4), ty0 = rc + Math.sin(ta) * (arcR - m.skill / 2 - 4);
+      var tx1 = rc + Math.cos(ta) * (arcR - m.skill / 2 - 1), ty1 = rc + Math.sin(ta) * (arcR - m.skill / 2 - 1);
+      ringHtml += '<line x1="' + tx0.toFixed(1) + '" y1="' + ty0.toFixed(1) + '" x2="' + tx1.toFixed(1) + '" y2="' + ty1.toFixed(1) + '" stroke="rgba(242,220,166,.5)" stroke-width="' + sw + '" stroke-linecap="round"/>';
+    }
+    els.ring.innerHTML = ringHtml;
 
     /* ⑤ 플로팅 조이스틱 (평소 숨김 · 좌하단 홈으로 대기) */
     if (els.toast) els.toast.style.bottom = (m.safe.bottom + m.slotsBottom + m.slotSize + m.slotLabelFont + 14) + 'px';
