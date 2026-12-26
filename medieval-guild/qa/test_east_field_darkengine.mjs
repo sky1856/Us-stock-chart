@@ -132,7 +132,7 @@ let stats1 = null;
   stats1 = st;
   check('헤드리스 생성 성공 · 8초 미만', st && buildMs < 8000, buildMs);
   check('메시 300+ · 인스턴싱 4+ · Points 6+ · 스프라이트 3+ · 조명 12+', st.meshes > 300 && st.instanced >= 4 && st.points >= 6 && st.sprites >= 3 && st.lights >= 12, st);
-  check('3겹 GLSL 화염 3스택(모닥불 + 화로 2) · 텍스처 40 · live 400+', st.flameStacks === 3 && st.textures >= 40 && st.liveResources >= 400, { f: st.flameStacks, t: st.textures, l: st.liveResources });
+  check('3겹 GLSL 화염 4스택(야영지 모닥불 + 화로 2 + 전장 모닥불) · 텍스처 43+ · live 500+', st.flameStacks === 4 && st.textures >= 43 && st.liveResources >= 500, { f: st.flameStacks, t: st.textures, l: st.liveResources });
   const sc = c.getScene();
   const names = new Set();
   sc.traverse((o) => { if (o.name) names.add(o.name); });
@@ -141,12 +141,13 @@ let stats1 = null;
   check('1·2구역 생물 10 — creature:mouse/slime/wolf/goblin', c.context.creatures.length === 10 && ['field_mouse', 'ash_slime', 'young_wolf', 'goblin'].every((t) => c.context.creatures.some((x) => x.type === t)) && names.has('creature:mouse-1') && names.has('creature:goblin-2'));
   check('지형 메시 — 정점 180² 이상 · 정점 색 · 하늘 셰이더 · FogExp2', (() => { const t = sc.getObjectByName('Terrain'); return t && t.geometry.attributes.position.count > 180 * 144 && !!t.geometry.attributes.color && sc.getObjectByName('SkyDome').material.type === 'ShaderMaterial' && sc.fog && sc.fog.isFogExp2 === true; })());
   // 3구역 돌 망루 리모델링 — 사각 석조 keep
-  check('돌 망루 코어 — TowerCore 그룹 · 계단식 기단 · 흉벽 · 5개 아치창 · 공중 부양 0', (() => {
+  check('돌 망루 코어 — TowerCore 그룹 · 계단식 기단 · 비대칭 파손 흉벽 · 5개 아치창 · 공중 부양 0', (() => {
     const ts = c.context.towerStats;
     const core = sc.getObjectByName('TowerCore');
     return !!ts && !!core && ts.half === 4.6 && ts.depth === 1 && ts.course === 0.62 && ts.wallLevels === 14
-      && ts.plinthBlocks >= 40 && ts.wallBlocks >= 280 && ts.merlons >= 12 && ts.quoins >= 20 && ts.windows === 5
-      && ts.audited >= 240 && ts.floating === 0 && ts.archSupported >= 10 && ts.capStones >= 6;
+      && ts.plinthBlocks >= 40 && ts.wallBlocks >= 270 && ts.merlons >= 6 && ts.merlons <= 10 && ts.quoins >= 20 && ts.windows === 5
+      && ts.audited >= 230 && ts.floating === 0 && ts.archSupported >= 10 && ts.capStones >= 18
+      && ts.crownCut === true && Math.min(...ts.crownS) === 6 && Math.min(...ts.crownW) >= 10 && ts.holes >= 8 && ts.cracks >= 3;
   })(), c.context.towerStats);
   check('돌 망루 기하 — TowerCore 바운딩박스: 기단 풋프린트(±5.3m+) · 높이 y0+11.2~11.9 · 바닥은 지면(y0−0.08)에 밀착', (() => {
     const core = sc.getObjectByName('TowerCore');
@@ -377,7 +378,7 @@ section('L. 소스 위생 · 재사용 자산');
   check('viewer-vfx 3겹 GLSL 화염 셰이더(NOISE·FLAME) + GPU 시드 입자(불티·먼지·연기)', SRC.includes('snoise') && SRC.includes('fbm4') && SRC.includes('uCore, uMid, uTip') && SRC.includes('uPixelScale') && SRC.includes('addFlameStack') && SRC.includes('uStyle == 1'));
   check('절차 PBR — 알베도 + 노멀 + 거칠기 3맵(createPBR) + DataTexture only(canvas 0)', SRC.includes('function createPBR') && SRC.includes('normalMap') && SRC.includes('roughnessMap') && !/document\.createElement\(['"]canvas/.test(code));
   check('절차 PBR 텍스처 — grass dirt cobble stone timber beam log bark fur banner water', ['T.grass = createPBR', 'T.dirt = createPBR', 'T.cobble = createPBR', 'T.stone = createPBR', 'T.timber = createPBR', 'T.beam = createPBR', 'T.log = createPBR', 'T.bark = createPBR', 'T.fur = createPBR', 'T.banner = createPBR', 'T.water = createPBR'].every((s) => SRC.includes(s)));
-  check('원경 산맥·구릉·안개 — FarHills 3겹 · FarMountains 4겹 · FogExp2', SRC.includes('function buildFarHills') && SRC.includes('function buildFarMountains') && SRC.includes('FogExp2'));
+  check('원경 산맥·구릉·안개 — FarHills 3겹 · FarMountains 4겹 · 입체 음영 셰이더 · FogExp2', SRC.includes('function buildFarHills') && SRC.includes('function buildFarMountains') && SRC.includes('GLSL_RIDGE_VERT') && SRC.includes('GLSL_RIDGE_FRAG') && SRC.includes('FogExp2'));
   check('망루 돌 블록 접지 규칙 — 계단식 기단(plinthRows) + 러닝 본드 벽체 + cornerCut 붕괴 + 접지 감사 floating 0', SRC.includes('const HALF = 4.6, DEPTH = 1.0, COURSE = 0.62, PLINTH_H = 1.25, WALL_LV = 14') && SRC.includes('const plinthRows = [') && SRC.includes('function cornerCut(lv)') && SRC.includes('function cornerDistMin(faceId, a0, a1)') && SRC.includes('let floating = 0, audited = 0;') && SRC.includes('ctx.towerStats = {') && SRC.includes('drumBase = py + 0.62'));
   check('돌 망루 구성 요소 소스 — 아치 돌 11(키스톤) · 문틀석 · 좁은 아치창 · 찢긴 깃발 · 흉벽 · 목제 전망대 · 화로/등롱', ['쐐기 아치돌 11', 'function archedWindow(face, t, sillY)', 'function makeRaggedBannerGeo(w, h, cols, rows, seed)', '흉벽(배틀먼트)', '꼭대기 목제 전망대', 'BrazierLight', 'lanternGlow'].every((s) => SRC.includes(s)));
   check('보스 조명 — 화로 반사광 BossKeyLight + 노을 림라이트 BossRimLight', SRC.includes("kl.name = 'BossKeyLight'") && SRC.includes("rl.name = 'BossRimLight'"));
@@ -416,6 +417,82 @@ section('M. HF SF3D 실사 GLB 4종');
   check('미리보기 HTML — __EFview · __EFglb 프로브 · __EFinfo glb 포함', HTML.includes('window.__EFview = (v) => controller.setView(v)') && HTML.includes('window.__EFglb = () =>') && HTML.includes('glb: Object.assign({}, controller.context.glbStatus)'));
   check('setView API — target·theta·phi·dist·fov 즉시 반영(캡처용)', (() => { const c2 = createEastFieldScene({ container: null }); const r = c2.setView({ target: [110, 11, 1.4], theta: -1.3, phi: 0.1, dist: 6, fov: 40 }); c2.dispose(); return r && r.preset === 'free' && near(r.dist, 6, 1e-9) && near(r.theta, -1.3, 1e-9) && near(r.target[0], 110, 1e-9); })());
   check('정적 import 늘지 않음 — GLTFLoader 는 동적 import 만(체크 L 정적 import 2줄 유지)', (() => { const code = SRC.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, ''); const imports = [...code.matchAll(/^\s*import\s+[^'"\n]*['"]([^'"]+)['"]/gm)].map((m) => m[1]); return imports.length === 2; })());
+}
+
+/* ═══════════ N. 3구역 폐허 리디자인 · 입체 산맥 · 지면 블렌딩 · 환경 밀도 ═══════════ */
+section('N. 3구역 폐허 리디자인 · 입체 산맥 · 지면 블렌딩 · 환경 밀도');
+{
+  check('입체 음영 산맥 셰이더 — 정점 법선·태양 내적 음영·능선 림라이트·골짜기 안개·공기 원근', SRC.includes('const GLSL_RIDGE_VERT') && SRC.includes('const GLSL_RIDGE_FRAG')
+    && SRC.includes('float ndl = dot(N, L)') && SRC.includes('float mist = 1.0 - smoothstep(uMistLo, uMistHi, vW.y)') && SRC.includes('float ndl') && SRC.includes('uHaze') && SRC.includes('uMistLo'));
+  check('구 산맥(평면 종이 능선 240×2 꼭지점 MeshBasicMaterial) 완전 제거', !SRC.includes('new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide, fog: false }));\n    mat.name = \'farHillPeak\''));
+  check('하늘 유니폼 공유 — buildFarMountains 가 ctx.skyMat.uniforms uSunDir/ uTop/ uMid/ uHorizon 을 공유', SRC.includes('const skyU = (ctx.skyMat && ctx.skyMat.uniforms) || {}') && SRC.includes('uSunDir: sunU, uTop: topU, uMid: midU, uHorizon: horU, uFog: fogU'));
+  check('HillPines / HillRocks — 중경 소나무·이끼 바위 InstancedMesh', SRC.includes('function buildHillVegetation') && SRC.includes("pines.name = 'HillPines'") && SRC.includes("rocks.name = 'HillRocks'") && SRC.includes('makeHillPineGeo') && SRC.includes('function makeHillPineTex'));
+  check('지면 다층 노이즈 블렌딩 — 터레인 전용 terrainBlend 머티리얼 · 이끼/올리브/마른 풀/길가·망루 흙/자갈', SRC.includes('terrainMat.name = \'terrainBlend\'') && SRC.includes('TERRAIN_BLEND_BLOCK') && SRC.includes('TERRAIN_NOISE_GLSL')
+    && ['trMossM', 'trDryM', 'trDPath', 'trDTower', 'trGrit', 'trCrag', 'trForest'].every((k) => SRC.includes(k)) && !SRC.includes('new THREE.Mesh(geo, ctx.M.grass)'));
+  check('망루 파손 리디자인 소스 — crownKeep(남면 우측 1/3 계단 붕괴 · 문 위 왕관) · holeDefs · crackDefs · grime 데칼 · 덩굴 · 접지 돌무더기', SRC.includes('function crownKeep(faceId, tc)') && SRC.includes('const holeDefs = [') && SRC.includes('const crackDefs = [') && SRC.includes('TowerGrimeDecals') && SRC.includes('TowerVines') && SRC.includes('rubbleBlocks'));
+  check('무너진 아치 관문 — 공중에 매달리던 반쪽 아치 제거 · 기둥 2 + 바닥 쓰러진 아치돌', !SRC.includes('0 → 0.625 반원') && SRC.includes('ctx.archStats = { pillars: 2, blocks: 0, fallen: 0, floating: 0 }') && SRC.includes('바닥에 쓰러진 아치돌 3개'));
+  check('3구역 환경 디테일 소스 — 갈대·관목·바위·전장 소품·불타는 모닥불·횃불·창·방패·울타리·노을 먼지·골짜기 박무', ['Zone3Reeds', 'Zone3Shrubs', 'Zone3Boulders', 'Zone3Props', 'WarCampFire', 'Zone3DustMotes', 'Zone3ValleyMist', 'RuinedTent', 'BrokenSpear', 'BrokenShield', 'zone3Reed'].every((s) => SRC.includes(s)) && SRC.includes('function buildZone3Environment'));
+  check('새 절차 텍스처 — 마른 갈대 카드(T.reed) · 그을음(T.soot) · 이끼 얼룩(T.mossStain)', SRC.includes('T.reed = (() =>') && SRC.includes('T.soot = createAlphaTex') && SRC.includes('T.mossStain = createAlphaTex'));
+
+  const c = createEastFieldScene({ container: null });
+  const sc = c.getScene();
+  const fm = sc.getObjectByName('FarMountains');
+  const ms = c.context.mountainStats;
+  check('FarMountains 4겹 실측 — 288×13 격자 15,028정점 · 입체 음영 · 하늘 유니폼 공유 · 최고봉 30m+', ms && ms.layers === 4 && ms.seg === 288 && ms.slopeRows === 13 && ms.vertices === 15028 && ms.shaded === true && ms.sharedSkyUniforms === true && ms.peakMax > 30, ms);
+  const m0 = fm.children[0];
+  check('FarMountainLayer0 — ShaderMaterial(정점 3,757 · 정점 법선 · uRock/uHaze/uMistLo/uPeakH 유니폼 · DoubleSide)', fm.children.length === 4 && fm.children.every((m) => m.material.isShaderMaterial) && m0.geometry.attributes.position.count === 289 * 13 && !!m0.geometry.attributes.normal
+    && m0.material.uniforms.uRock && m0.material.uniforms.uHaze.value > 0 && m0.material.uniforms.uMistLo.value >= 0 && m0.material.uniforms.uPeakH.value > 12, { n: m0.geometry.attributes.position.count, haze: m0.material.uniforms.uHaze.value, peak: m0.material.uniforms.uPeakH.value });
+  c.setPreset('watchtower', { instant: true });
+  check('구역 대기 연동 — watchtower 노을로 바꿔도 산맥 uSunDir/uMid 가 하늘 유니폼과 같은 객체', m0.material.uniforms.uSunDir === c.context.skyMat.uniforms.uSunDir && m0.material.uniforms.uMid === c.context.skyMat.uniforms.uMid && near(m0.material.uniforms.uSunDir.value.x, c.context.sunDir.x, 1e-6) && c.context.sunDir.y < 0.3);
+  check('발치 앞구릉 3겹 — FarHillLayer 0..2 · Mountain 보다 낮은 앞구릉(FarHills 유지) · 구역 틴트', !!sc.getObjectByName('FarHills') && ['FarHillLayer0', 'FarHillLayer1', 'FarHillLayer2'].every((n) => !!sc.getObjectByName(n)) && SRC.includes('HILL_ZONE_TINT'));
+  const hv = c.context.hillVegStats;
+  check('중경 수목 밀도 — 소나무 150+ (3구역 30+ · 발치 능선 링 70+) · 이끼 바위 40+', !!hv && hv.pines >= 150 && hv.zone3 >= 30 && hv.ridgeRing >= 70 && hv.hillRocks >= 40 && !!sc.getObjectByName('HillPines') && !!sc.getObjectByName('HillRocks'), hv);
+  check('터레인 머티리얼 — terrainBlend 클론(정점 색 유지) · onBeforeCompile 주입 · M.grass 미변경', c.context.terrain.material === c.context.terrainMat && c.context.terrainMat.name === 'terrainBlend' && typeof c.context.terrainMat.onBeforeCompile === 'function' && c.context.terrainMat !== c.context.M.grass && c.context.M.grass.name === 'grass');
+
+  const ts = c.context.towerStats;
+  const tr = c.context.towerRuinStats;
+  const y0 = c.context.towerBaseY;
+  check('망루 비대칭 파손 실루엣 — 남면 우측 1/3 계단 붕괴(최저 6단) · 문 위 정면 왕관 깎임 · 양 모서리 기둥/남동 기둥 총안 생존', ts.crownCut === true && ts.crownS.join(',') === '14,11,12,13,9,6,8,14' && ts.crownW.join(',') === '14,12,10,11,14' && Math.min(...ts.crownS) === 6 && ts.merlons >= 6 && ts.merlons <= 10 && ts.floating === 0, { merlons: ts.merlons, floating: ts.floating });
+  check('망루 노화 — 빠진 석재 구멍 10 · 균열 5 · 그을음/이끼 데칼 18 · 덩굴 잎 40+ · 접지 돌무더기 24+', ts.holes === 10 && ts.cracks === 5 && tr.decals >= 14 && tr.vineLeaves >= 40 && tr.rubbleBlocks >= 24 && !!sc.getObjectByName('TowerGrimeDecals') && !!sc.getObjectByName('TowerVines'), tr);
+  check('망루 표면 바운딩 — 기존 접지·높이 유지(기단 min y ≈ 지면 · 최고 흉벽/총안 y0+11.2~11.95)', (() => {
+    const core = sc.getObjectByName('TowerCore');
+    const bb = new THREE.Box3().setFromObject(core);
+    return bb.min.y >= y0 - 0.09 && bb.min.y <= y0 + 0.02 && bb.max.y > y0 + 11.2 && bb.max.y < y0 + 11.95;
+  })());
+  check('남동 모서리 기둥 총안 생존 · 북동 붕괴 유지 (기존 기준)', (() => {
+    const core = sc.getObjectByName('TowerCore');
+    const p = core.getObjectByName('TowerCore:stone') || core.children.find((o) => o.isMesh && o.material === c.context.M.stone);
+    if (!p) return false;
+    const pos = p.geometry.attributes.position;
+    let neTop = 0, seTop = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      if (x > 122.4 + 3.0 && z < -2.4 - 3.0) neTop = Math.max(neTop, y);
+      if (x > 122.4 + 3.0 && z > -2.4 + 3.0) seTop = Math.max(seTop, y);
+    }
+    return seTop > y0 + 11.0 && neTop < y0 + 9.0 && neTop > y0 + 7.0;
+  })());
+
+  const as = c.context.archStats;
+  check('무너진 아치 관문 — 기둥 2 · 남은 돌 6 · 바닥 쓰러진 아치돌 4 · 공중 부양 0', as && as.pillars === 2 && as.blocks === 6 && as.fallen === 4 && as.floating === 0, as);
+  const es = c.context.zone3EnvStats;
+  check('3구역 환경 밀도 — 갈대 1,200+ · 관목 100+ · 바위 55+ · 소품 소품 수/횃불 2/창 6/방패 3/울타리 기둥 9+ · 먼지 170 · 박무 54', es && es.reeds >= 1200 && es.shrubs >= 100 && es.boulders >= 55 && es.torches === 2 && es.spears === 6 && es.shields === 3 && es.fencePosts >= 9 && es.dust === 170 && es.mist === 54, es);
+  check('3구역 소품 접지 감사 — audited 20+ · floating 0', es && es.audited >= 20 && es.floating === 0, { audited: es && es.audited, floating: es && es.floating });
+  const names = new Set();
+  sc.traverse((o) => { if (o.name) names.add(o.name); });
+  check('3구역 새 오브젝트 씬 존재 — Zone3Reeds·Zone3Shrubs·Zone3Boulders·RuinedTent·WarCampFire·Zone3DustMotes·Zone3ValleyMist·BrokenSpear·BrokenShield·Zone3Props:beam·RedBannerNotch', ['Zone3Reeds', 'Zone3Shrubs', 'Zone3Boulders', 'RuinedTent', 'WarCampFire', 'Zone3DustMotes', 'Zone3ValleyMist', 'BrokenSpear', 'BrokenShield', 'Zone3Props:beam', 'Zone3Props:timberDark', 'RedBannerNotch'].every((n) => names.has(n)));
+  check('전장 모닥불 화염 스택 추가(4) · 횃불은 flameStack 미가산(발광 숯+점광)', c.getStats().flameStacks === 4 && es.torches === 2);
+  const hp = c.context.horse.root.position;
+  const hr = c.context.horse.root;
+  check('낡은 군마 — 망루 앞 남동쪽(113.2, 5.0) 길옆 말뚝에 묶여 기본 카메라 시야 안 · 다리 4 · 잠금 상태', near(hp.x, 113.2, 1e-6) && near(hp.z, 5.0, 1e-6) && near(hp.y, getHeight(113.2, 5.0), 1e-6) && c.context.horse.legs.length === 4 && c.context.horseUnlocked === false && hr.scale.x > 1.0 && Math.hypot(hp.x - 113.9, hp.z - 0.6) < 8.0);
+  check('군마 고삐 말뚝 충돌체 이동(113.2, 5.0) + 새 소품 충돌체 — campfire_3·cart_wreck·tent_ruin·rubble_s', (() => {
+    const cs = COLLISION.circles;
+    const hpC = cs.find((k) => k.id === 'horse_post');
+    return !!hpC && hpC.x === 113.2 && hpC.z === 5.0 && ['campfire_3', 'cart_wreck', 'tent_ruin', 'rubble_s'].every((id) => cs.some((k) => k.id === id && k.r > 0.5));
+  })());
+  const hook = c.notifyBossDefeated();
+  check('보스 격파 — 군마 해금 페이로드 좌표도 새 말뚝 자리(113.2, 5.0)', hook.horse && hook.horse.x === 113.2 && hook.horse.z === 5.0 && c.context.horseUnlocked === true);
+  c.dispose();
 }
 
 /* ═══════════ 결과 ═══════════ */
