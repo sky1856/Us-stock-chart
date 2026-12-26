@@ -16,6 +16,8 @@
 
   /* ------------------------------------------------------------ 유틸 */
   function el(id) { return document.getElementById(id); }
+  /** HUD v3(PR #806 act1_hud_v3.js) 마운트 인스턴스 — act1.html 모듈 스크립트가 window.A1Hud 로 노출 */
+  function hudApi() { return (typeof window !== 'undefined' && window.A1Hud) ? window.A1Hud : null; }
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
   function rnd(a, b) { return a + Math.random() * (b - a); }
   function dist(ax, az, bx, bz) { return Math.sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz)); }
@@ -163,6 +165,12 @@
     for (var j = 0; j < CFG.SUB_QUESTS.length; j++) if (!S.subQuest[j].done) return { key: 's' + j, kind: 'sub', idx: j, quest: CFG.SUB_QUESTS[j], st: S.subQuest[j] };
     return null;
   }
+  /** 우상단 1줄 퀘스트 스트립(1/4 촌장님의 편지) — HUD v3 setQuest 와 DOM 공용 값 */
+  function questStripState() {
+    var tr = resolveTracked();
+    var title = tr ? (tr.quest.title + (tr.quest.target > 1 ? ' ' + Math.min(tr.st.count, tr.quest.target) + '/' + tr.quest.target : '')) : '모든 퀘스트 완료';
+    return { index: mainDoneCount(), total: CFG.QUESTS.length, title: title };
+  }
   function renderQuests() {
     var box = el('a1QList');
     if (!box) return;
@@ -182,12 +190,11 @@
         '<span class="trk">추적</span></div>';
     });
     box.innerHTML = html;
-    el('a1QCnt').textContent = mainDoneCount() + '/' + CFG.QUESTS.length;
-    var qcur = el('a1QCur');
-    if (qcur) {
-      if (tr) qcur.textContent = tr.quest.title + (tr.quest.target > 1 ? ' ' + Math.min(tr.st.count, tr.quest.target) + '/' + tr.quest.target : '');
-      else qcur.textContent = '모든 퀘스트 완료';
-    }
+    var qs = questStripState();
+    var hq = hudApi();
+    if (hq) hq.setQuest(qs);
+    var qc = el('a1QCnt'); if (qc) qc.textContent = String(qs.index) + '/' + String(qs.total);
+    var qcur = el('a1QCur'); if (qcur) qcur.textContent = qs.title;
     var tm = el('a1TabMain'), ts = el('a1TabSub');
     if (tm) { tm.classList.toggle('on', tab === 'main'); tm.setAttribute('aria-selected', tab === 'main' ? 'true' : 'false'); }
     if (ts) { ts.classList.toggle('on', tab === 'sub'); ts.setAttribute('aria-selected', tab === 'sub' ? 'true' : 'false'); }
@@ -216,10 +223,33 @@
   }
   A1.trackQuest = trackQuest;
 
+  function positionQuestPanel() {
+    var panel = el('a1Quests'), tog = el('a1QuestToggle');
+    if (!panel || !tog) return;
+    var vw = window.innerWidth;
+    var r = tog.getBoundingClientRect();
+    var top = Math.round(r.bottom + 6);
+    var width = Math.round(Math.max(240, Math.min(320, r.width)));
+    var rightPx = Math.round(Math.max(4, vw - r.right));
+    var left = vw - rightPx - width;
+    /* HUD v3 원형 전투 클러스터(우하단)와 겹치면(모바일 가로) 패널을 클러스터 왼쪽으로 밀어 겹침 0 — 데스크톱은 그대로 우측 정렬 */
+    var clash = false, minLeft = vw;
+    ['tAtk', 'hv3-tSkill1', 'hv3-tSkill2', 'hv3-tSkill3', 'tHeavy', 'tDodge', 'pBtnHp', 'pBtnMp'].forEach(function (id) {
+      var e = el(id); if (!e || e.classList.contains('is-hidden')) return;
+      var b = e.getBoundingClientRect(); if (b.width < 1) return;
+      if (b.left < minLeft) minLeft = b.left;
+      if (b.left < left + width && b.right > left && b.top < top + 150 && b.bottom > top) clash = true;
+    });
+    if (clash && minLeft - 6 - width >= 8) rightPx = Math.round(vw - (minLeft - 6));
+    panel.style.top = top + 'px';
+    panel.style.right = rightPx + 'px';
+    panel.style.width = width + 'px';
+  }
   function toggleQuests(force) {
     var panel = el('a1Quests'), tog = el('a1QuestToggle');
     if (!panel || !tog) return false;
     var open = typeof force === 'boolean' ? force : panel.classList.contains('a1-hidden');
+    if (open) positionQuestPanel();
     panel.classList.toggle('a1-hidden', !open);
     tog.setAttribute('aria-expanded', open ? 'true' : 'false');
     A1.questOpen = open;
@@ -229,43 +259,59 @@
   A1.toggleQuests = toggleQuests;
 
   A1.updateHud = function () {
-    el('barHp').querySelector('i').style.transform = 'scaleX(' + clamp(S.hp / S.maxHp, 0, 1) + ')';
-    el('txtHp').textContent = 'HP ' + Math.ceil(S.hp) + ' / ' + Math.ceil(S.maxHp);
-    el('barMp').querySelector('i').style.transform = 'scaleX(' + clamp(S.mp / S.maxMp, 0, 1) + ')';
-    el('txtMp').textContent = 'MP ' + Math.floor(S.mp) + ' / ' + Math.ceil(S.maxMp);
     var expNext = CFG.EXP_TO_NEXT[Math.min(S.level - 1, CFG.EXP_TO_NEXT.length - 1)] || 9999;
     /* 하단 중앙 EXP 바 — expToNext 곡선(2026-12-26 ×2)과 같은 비율로 진행률 표시 */
     var expFrac = S.level >= CFG.MAX_LEVEL ? 1 : clamp(S.exp / expNext, 0, 1);
     var expPct = Math.round(expFrac * 100);
-    el('barExp').querySelector('i').style.transform = 'scaleX(' + expFrac + ')';
-    el('txtExp').textContent = S.level >= CFG.MAX_LEVEL ? 'EXP MAX' : ('EXP ' + expPct + '%');
+    var h = hudApi();
+    if (h) {
+      /* HUD v3 단일 경로 — 상태를 한 번에 넘겨 HP/MP/Lv/골드/EXP/퀘스트 1줄/물약 수/상호작용 버튼을 모두 갱신 */
+      h.update({
+        level: S.level, hp: S.hp, maxHp: S.maxHp, mp: S.mp, maxMp: S.maxMp, gold: S.gold, expPct: expFrac * 100,
+        quest: questStripState(),
+        potions: { hp: S.potions.hp || 0, mp: S.potions.mp || 0 },
+        interact: !!A1.interactVisible
+      });
+    } else {
+      var bhp = el('barHp'), bmp = el('barMp'), bex = el('barExp');
+      if (bhp) bhp.querySelector('i').style.transform = 'scaleX(' + clamp(S.hp / S.maxHp, 0, 1) + ')';
+      if (el('txtHp')) el('txtHp').textContent = 'HP ' + Math.ceil(S.hp) + ' / ' + Math.ceil(S.maxHp);
+      if (bmp) bmp.querySelector('i').style.transform = 'scaleX(' + clamp(S.mp / S.maxMp, 0, 1) + ')';
+      if (el('txtMp')) el('txtMp').textContent = 'MP ' + Math.floor(S.mp) + ' / ' + Math.ceil(S.maxMp);
+      if (bex) bex.querySelector('i').style.transform = 'scaleX(' + expFrac + ')';
+      if (el('txtExp')) el('txtExp').textContent = S.level >= CFG.MAX_LEVEL ? 'EXP MAX' : ('EXP ' + expPct + '%');
+      if (el('a1LvBadge')) el('a1LvBadge').textContent = 'Lv.' + S.level;
+      if (el('a1Gold')) el('a1Gold').textContent = S.gold;
+      if (el('pCntHp')) el('pCntHp').textContent = S.potions.hp || 0;
+      if (el('pCntMp')) el('pCntMp').textContent = S.potions.mp || 0;
+    }
     var expBox = el('a1ExpBar');
     if (expBox) {
       expBox.setAttribute('aria-valuenow', String(expPct));
       expBox.title = '경험치 ' + S.exp + ' / ' + (S.level >= CFG.MAX_LEVEL ? 'MAX' : expNext) + ' · Lv ' + S.level + ' → ' + Math.min(CFG.MAX_LEVEL, S.level + 1);
     }
-    el('a1LvBadge').textContent = 'Lv.' + S.level;
-    el('a1Gold').textContent = S.gold;
     var badge = el('a1HeirBadge');
-    if (S.heirloom) {
-      var h = CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1];
-      badge.innerHTML = icoSvg(classIco()) + ' ' + h.name + ' · ' + CFG.TIER_LABEL[S.heirloom.stage - 1];
-      badge.classList.remove('unsold');
-      badge.title = h.desc;
-    } else {
-      badge.textContent = '유품 미수령';
+    if (badge) {
+      if (S.heirloom) {
+        var hh = CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1];
+        badge.innerHTML = icoSvg(classIco()) + ' ' + hh.name + ' · ' + CFG.TIER_LABEL[S.heirloom.stage - 1];
+        badge.classList.remove('unsold');
+        badge.title = hh.desc;
+      } else {
+        badge.textContent = '유품 미수령';
+      }
     }
-    el('pCntHp').textContent = S.potions.hp || 0;
-    el('pCntMp').textContent = S.potions.mp || 0;
     var mc = el('a1MatCount');
-    if (S.mats.rustIron + S.mats.roughLeather > 0) {
-      mc.style.display = '';
-      mc.innerHTML = '<span title="녹슨 철조각" class="a1-ico">' + icoSvg('iron') + '</span>' + S.mats.rustIron + ' <span title="거친 가죽" class="a1-ico">' + icoSvg('leather') + '</span>' + S.mats.roughLeather;
-    } else mc.style.display = 'none';
+    if (mc) {
+      if (S.mats.rustIron + S.mats.roughLeather > 0) {
+        mc.style.display = '';
+        mc.innerHTML = '<span title="녹슨 철조각" class="a1-ico">' + icoSvg('iron') + '</span>' + S.mats.rustIron + ' <span title="거친 가죽" class="a1-ico">' + icoSvg('leather') + '</span>' + S.mats.roughLeather;
+      } else mc.style.display = 'none';
+    }
     renderQuests();
     /* 강화 버튼 */
     var ready = A1.upgradeReady();
-    el('a1Upgrade').classList.toggle('a1-hidden', !ready);
+    var upBtn = el('a1Upgrade'); if (upBtn) upBtn.classList.toggle('a1-hidden', !ready);
   };
 
   A1.upgradeReady = function () {
@@ -1126,13 +1172,14 @@
     if (key === lastInteractKey) return;
     lastInteractKey = key;
     var btn = el('tAct'), pr = el('a1Prompt');
+    var h = hudApi();
     if (!key) {
-      btn.classList.add('a1-hidden'); pr.classList.add('a1-hidden');
+      if (h) h.setInteract(false); else if (btn) btn.classList.add('a1-hidden');
+      if (pr) pr.classList.add('a1-hidden');
       A1.interactVisible = false;
     } else {
-      btn.classList.remove('a1-hidden');
-      pr.innerHTML = icoSvg('hand') + '<b>상호작용</b> · ' + INTERACT_TEXT[key];
-      pr.classList.remove('a1-hidden');
+      if (h) h.setInteract(true); else if (btn) btn.classList.remove('a1-hidden');
+      if (pr) { pr.innerHTML = icoSvg('hand') + '<b>상호작용</b> · ' + INTERACT_TEXT[key]; pr.classList.remove('a1-hidden'); }
       A1.interactVisible = true;
     }
     checkLayout();
@@ -1734,85 +1781,42 @@
     outdoorInteract();
   }
 
-  /* ------------------------------------------------------ 모바일 플로팅(다이나믹) 조이스틱 (2026-12-26)
-   *  박지훈 님 "조이스틱 패드 조작감 별로" → 왼편 화면 아무 곳이나 터치하면 그 지점이 기준점(플로팅)
-   *  + 작은 데드존 0.12 + 360° 부드러운 아날로그 감도(곡선 pow 0.9) + 손 떼면 좌하단 홈으로 자동 복귀
-   *  + 이동 시작 시 약한 햅틱(navigator.vibrate) · 오른편 썸 버튼과 멀티터치 분리(왼편 50%만 조이스틱 영역) */
-  var JOY = {
-    mode: 'floating', active: false, pointerId: null, ox: 0, oy: 0, dx: 0, dy: 0, dist: 0,
-    vecX: 0, vecY: 0, len: 0, deadzone: 0.12, engages: 0, releases: 0, returns: 0,
-    returnT: 0, blockedTaps: 0, lastOrigin: null
+  /* ------------------------------------------------------ 플로팅 조이스틱 — HUD v3(act1_hud_v3.js) 단일 핸들러
+   *  구 touchstart/mousedown 조이스틱 핸들러는 비활성(제거). HUD v3 의 onJoystick → A1.onHudJoystick → moveVec 으로 일원화.
+   *  아래 A1.joy* 는 QA·디버그 계약을 HUD v3 상태 그대로 제공한다. */
+  var JOYSTAT = { returns: 0, wasActive: false };
+  A1.onHudJoystick = function (v) {
+    var active = !!(v && v.active);
+    if (JOYSTAT.wasActive && !active) {
+      JOYSTAT.returns++;
+      /* 손을 떼면 투명해진 베이스를 좌하단 홈으로 되돌린다 (hud.layout 이 비활성 조이스틱을 홈에 배치) */
+      var hj = hudApi(); if (hj) hj.layout();
+    }
+    JOYSTAT.wasActive = active;
+    if (active) { moveVec.x = clamp(v.x || 0, -1, 1); moveVec.y = clamp(v.y || 0, -1, 1); }
+    else { moveVec.x = 0; moveVec.y = 0; }
   };
-  A1.joy = JOY;
-  function joySize() { return HUD.joy || 105; }
-  function joyTravel() { return HUD.joyTravel || 30; }
-  function joyEngage(x, y, id) {
-    if (JOY.active) return false;
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
-    var R = joySize() / 2, vw = window.innerWidth, vh = window.innerHeight;
-    var cx = clamp(x, R + 4, Math.max(R + 4, vw - R - 4)), cy = clamp(y, R + 4, Math.max(R + 4, vh - R - 4));
-    JOY.active = true; JOY.pointerId = id == null ? 'm' : id;
-    JOY.ox = cx; JOY.oy = cy; JOY.dx = 0; JOY.dy = 0; JOY.dist = 0; JOY.vecX = 0; JOY.vecY = 0; JOY.len = 0;
-    JOY.engages++; JOY.lastOrigin = { x: Math.round(cx), y: Math.round(cy), touchX: Math.round(x), touchY: Math.round(y) };
-    var st = el('a1Stick'), kn = el('a1StickKnob');
-    if (st) {
-      clearTimeout(JOY.returnT);
-      st.classList.remove('is-returning'); st.classList.add('is-floating');
-      st.style.left = Math.round(cx - R) + 'px'; st.style.top = Math.round(cy - R) + 'px';
-    }
-    if (kn) kn.style.transform = '';
-    A1.setMoveVector(0, 0);
-    try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) { /* noop */ }
-    return true;
-  }
-  function joyMove(x, y) {
-    if (!JOY.active) return;
-    var dx = x - JOY.ox, dy = y - JOY.oy;
-    var d = Math.sqrt(dx * dx + dy * dy), travel = joyTravel();
-    if (d > travel && d > 0) { dx = dx / d * travel; dy = dy / d * travel; }
-    JOY.dx = dx; JOY.dy = dy; JOY.dist = Math.min(d, travel);
-    var kn = el('a1StickKnob');
-    if (kn) kn.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)';
-    var norm = Math.min(1, JOY.dist / travel);
-    var dz = JOY.deadzone;
-    var n = norm <= dz ? 0 : (norm - dz) / (1 - dz);
-    if (n <= 0) { JOY.vecX = 0; JOY.vecY = 0; JOY.len = 0; A1.setMoveVector(0, 0); return; }
-    var mag = Math.pow(n, 0.9);                    /* 부드러운 아날로그 곡선 — 360° 연속 방향 */
-    var ang = Math.atan2(dy, dx);
-    JOY.vecX = Math.cos(ang) * mag; JOY.vecY = Math.sin(ang) * mag; JOY.len = mag;
-    A1.setMoveVector(JOY.vecX, JOY.vecY);
-  }
-  function joyReturnHome() {
-    var st = el('a1Stick'), kn = el('a1StickKnob');
-    if (kn) kn.style.transform = '';
-    if (st) {
-      st.classList.remove('is-floating'); st.classList.add('is-returning');
-      if (HUD.joyHome) { st.style.left = Math.round(HUD.joyHome.x - joySize() / 2) + 'px'; st.style.top = Math.round(HUD.joyHome.y - joySize() / 2) + 'px'; }
-    }
-    JOY.returns++;
-    clearTimeout(JOY.returnT);
-    JOY.returnT = setTimeout(function () { var s2 = el('a1Stick'); if (s2) s2.classList.remove('is-returning'); }, 240);
-  }
-  function joyRelease() {
-    if (!JOY.active) return;
-    JOY.active = false; JOY.pointerId = null; JOY.releases++;
-    JOY.dx = 0; JOY.dy = 0; JOY.dist = 0; JOY.vecX = 0; JOY.vecY = 0; JOY.len = 0;
-    A1.setMoveVector(0, 0);
-    joyReturnHome();
-  }
-  A1.joyEngage = joyEngage; A1.joyMove = joyMove; A1.joyRelease = joyRelease;
+  A1.joyEngage = function (x, y, id) { var h = hudApi(); return h ? h.joyEngage(x, y, id) : false; };
+  A1.joyMove = function (x, y) { var h = hudApi(); if (h) h.joyMove(x, y); };
+  A1.joyRelease = function () { var h = hudApi(); if (h) h.joyRelease(); };
   A1.joyInfo = function () {
-    var st = el('a1Stick'), r = st ? st.getBoundingClientRect() : null;
+    var h = hudApi();
+    if (!h) return { mode: 'floating', active: false, origin: { x: 0, y: 0 }, lastOrigin: null, dx: 0, dy: 0, dist: 0, vec: { x: 0, y: 0 }, len: 0, moveVec: { x: moveVec.x, y: moveVec.y }, deadzone: 0.12, travel: 0, engages: 0, releases: 0, returns: 0, floatingClass: false, returningClass: false, rect: null, home: null, stick: null };
+    var js = h.joyState(); var m = h.getMetrics() || {};
+    var st = el('a1Stick'); var r = st ? st.getBoundingClientRect() : null;
+    var travel = m.joyTravel || 0;
+    var dist = Math.min(travel, Math.sqrt(js.dx * js.dx + js.dy * js.dy));
+    var safe = m.safe || { left: 0, bottom: 0 };
+    var home = { x: Math.round(safe.left + 14 + (m.joyBase || 0) / 2), y: Math.round((m.vh || window.innerHeight) - safe.bottom - 14 - (m.joyBase || 0) / 2) };
     return {
-      mode: 'floating', active: JOY.active, origin: { x: Math.round(JOY.ox), y: Math.round(JOY.oy) }, lastOrigin: JOY.lastOrigin,
-      dx: Math.round(JOY.dx), dy: Math.round(JOY.dy), dist: Math.round(JOY.dist * 10) / 10,
-      vec: { x: Math.round(JOY.vecX * 100) / 100, y: Math.round(JOY.vecY * 100) / 100 }, len: Math.round(JOY.len * 100) / 100,
+      mode: 'floating', active: !!js.active, origin: js.origin || { x: 0, y: 0 }, lastOrigin: js.origin || null,
+      dx: js.dx, dy: js.dy, dist: Math.round(dist * 10) / 10,
+      vec: js.vec, len: Math.round((js.len || 0) * 100) / 100,
       moveVec: { x: Math.round(moveVec.x * 1000) / 1000, y: Math.round(moveVec.y * 1000) / 1000 },
-      deadzone: JOY.deadzone, travel: joyTravel(), engages: JOY.engages, releases: JOY.releases, returns: JOY.returns, blockedTaps: JOY.blockedTaps,
-      floatingClass: !!(st && st.classList.contains('is-floating')), returningClass: !!(st && st.classList.contains('is-returning')),
+      deadzone: 0.12, travel: travel, engages: js.engages || 0, releases: js.releases || 0, returns: JOYSTAT.returns,
+      floatingClass: !!js.floating, returningClass: false,
       rect: r ? { cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + r.height / 2), w: Math.round(r.width), left: Math.round(r.left), top: Math.round(r.top) } : null,
-      home: HUD.joyHome ? { x: Math.round(HUD.joyHome.x), y: Math.round(HUD.joyHome.y) } : null,
-      stick: st ? { left: st.style.left, top: st.style.top } : null
+      home: home, stick: st ? { left: st.style.left, top: st.style.top } : null
     };
   };
 
@@ -1852,82 +1856,21 @@
       camDist = clamp(camDist + (e.deltaY > 0 ? 0.9 : -0.9), 7, 16);
     }, { passive: true });
 
-    /* 모바일 플로팅(다이나믹) 조이스틱 — 왼편 화면 아무 곳이나 터치 = 그 지점이 기준점 */
-    var stick = el('a1Stick'), knob = el('a1StickKnob');
-    function isInteractiveTarget(t) {
-      if (!t || !t.closest) return false;
-      return !!t.closest('.a1-fbtn, #a1Stats, #a1QuestBox, #a1MiniWrap, #a1MenuPop, #a1BagBtn, #a1MuteBtn, #a1Upgrade, #a1Prompt, #a1Bag, #a1ItemPop, #a1LetterPop, #a1Flash, #a1FlashVideo, #a1Rotate, button, a, input');
-    }
-    function touchById(list, id) { for (var i = 0; i < list.length; i++) if (list[i].identifier === id) return list[i]; return null; }
-    window.addEventListener('touchstart', function (e) {
-      /* ① 침대 기상 클로즈업 — 화면을 탭하면 바로 스킵 */
-      if (WAKE.active) { skipWake('tap'); if (e.cancelable) e.preventDefault(); return; }
-      if (JOY.active) return;
-      if (A1.bagOpen || LETTER_POP.open || FLASH.active) return;
-      var list = e.changedTouches || [];
-      var vw = window.innerWidth;
-      for (var i = 0; i < list.length; i++) {
-        var t = list[i];
-        if (t.clientX > vw * 0.5) continue;             /* 왼편 50%만 조이스틱 — 오른편 썸 버튼과 멀티터치 분리 */
-        if (isInteractiveTarget(e.target)) { JOY.blockedTaps++; continue; }
-        if (joyEngage(t.clientX, t.clientY, t.identifier)) { if (e.cancelable) e.preventDefault(); break; }
-      }
-    }, { capture: true, passive: false });
-    window.addEventListener('touchmove', function (e) {
-      if (!JOY.active) return;
-      var t = touchById(e.changedTouches || [], JOY.pointerId);
-      if (!t) return;
-      joyMove(t.clientX, t.clientY);
-      if (e.cancelable) e.preventDefault();
-    }, { capture: true, passive: false });
-    function joyTouchEnd(e) {
-      if (!JOY.active) return;
-      if (touchById(e.changedTouches || [], JOY.pointerId)) joyRelease();
-    }
-    window.addEventListener('touchend', joyTouchEnd, { capture: true });
-    window.addEventListener('touchcancel', joyTouchEnd, { capture: true });
-    /* 데스크톱: 좌하단 홈 링을 마우스로 눌러 끌기 */
-    var stickId = null;
-    stick.addEventListener('mousedown', function (e) {
-      if (JOY.active) return;
-      e.preventDefault(); e.stopPropagation();
-      var r = stick.getBoundingClientRect();
-      stickId = 'm';
-      joyEngage(r.left + r.width / 2, r.top + r.height / 2, 'm');
-    });
-    window.addEventListener('mousemove', function (e) { if (stickId === 'm' && JOY.active) joyMove(e.clientX, e.clientY); });
-    window.addEventListener('mouseup', function () { if (stickId === 'm') { stickId = null; if (JOY.active) joyRelease(); } });
-
-    function bindBtn(id, fn) {
-      var b = el(id);
-      b.addEventListener('touchstart', function (e) { e.preventDefault(); fn(); }, { passive: false });
-      b.addEventListener('mousedown', function (e) { e.preventDefault(); fn(); });
-    }
-    bindBtn('tAtk', function () { doAttack(false); });
-    bindBtn('tHeavy', function () { doAttack(true); });
-    bindBtn('tDodge', function () { doDodge(); });
-    bindBtn('tAct', function () { doInteract(); });
-    el('pBtnHp').addEventListener('click', function () { usePotion('hp'); });
-    el('pBtnMp').addEventListener('click', function () { usePotion('mp'); });
-
+    /* 모바일 플로팅 조이스틱 · 엄지 버튼 · 상단 메뉴 4종 · 1줄 퀘스트 스트립 클릭은
+     * HUD v3(act1_hud_v3.js) mountHudV3 콜백으로 일원화 — 여기서는 구 핸들러를 재바인딩하지 않는다.
+     * (퀘스트 선택 패널의 탭·[추적] 행과 강화 버튼만 이쪽에서 바인딩) */
     el('a1Upgrade').addEventListener('click', doUpgrade);
-    el('a1BagBtn').addEventListener('click', function () { A1.closeMenu(); A1.openBag(); });
-    /* 2탄 상단 메뉴 5버튼 — 가방 옆 스킬 · 퀘스트 · 직위 · 설정 */
-    var msq = el('a1MenuSkills'); if (msq) msq.addEventListener('click', function (e) { if (e) e.stopPropagation(); A1.toggleMenu('skills'); });
-    var mqq = el('a1MenuQuests'); if (mqq) mqq.addEventListener('click', function (e) { if (e) e.stopPropagation(); A1.closeMenu(); toggleQuests(); });
-    var mrq = el('a1MenuRank'); if (mrq) mrq.addEventListener('click', function (e) { if (e) e.stopPropagation(); A1.toggleMenu('rank'); });
-    var mst = el('a1MenuSettings'); if (mst) mst.addEventListener('click', function (e) { if (e) e.stopPropagation(); A1.toggleMenu('settings'); });
-    var qt = el('a1QuestToggle');
-    if (qt) qt.addEventListener('click', function (e) { e.preventDefault(); toggleQuests(); });
     var qtabMain = el('a1TabMain'), qtabSub = el('a1TabSub');
-    if (qtabMain) qtabMain.addEventListener('click', function (e) { e.stopPropagation(); setQuestTab('main'); });
-    if (qtabSub) qtabSub.addEventListener('click', function (e) { e.stopPropagation(); setQuestTab('sub'); });
+    if (qtabMain) qtabMain.addEventListener('click', function (e) { if (e) e.stopPropagation(); setQuestTab('main'); });
+    if (qtabSub) qtabSub.addEventListener('click', function (e) { if (e) e.stopPropagation(); setQuestTab('sub'); });
     var qlist = el('a1QList');
     if (qlist) qlist.addEventListener('click', function (e) {
       var row = (e.target && e.target.closest) ? e.target.closest('.a1-q') : null;
       if (!row) return;
       if (trackQuest(row.getAttribute('data-q'))) toggleQuests(false);
     });
+    /* 모바일: 기상 클로즈업 중 화면 탭 → 스킵 (HUD v3 포인터 조이스틱과 별개로 한 번만) */
+    window.addEventListener('pointerdown', function () { if (WAKE.active) skipWake('tap'); }, true);
     window.addEventListener('resize', function () { layoutHud(); drawMinimap(); checkLayout(); });
     window.addEventListener('orientationchange', function () { setTimeout(function () { layoutHud(); drawMinimap(); checkLayout(); }, 120); });
   }
@@ -2421,145 +2364,65 @@
     cam.lookAt(player.x, WORLD.groundY(player.x, player.z) + 1.1, player.z);
   }
 
-  /* ------------------------------------------------------ v89 컴팩트 HUD 레이아웃 (결정론적 배치)
-   * 좌상단 직업 문장+HP/MP/EXP · 우상단 원형 미니맵 1개+가방+1줄 퀘스트 토글 ·
-   * 하단 좌 골드 조이스틱 · 하단 우 방사형 썸 팬(공격·회피·강공격·물약2·동적 상호작용).
-   * Z·X·C·V 벨트 없음 · 미니맵 중복 없음. */
-  var HUD = { joy: 105, slot: 46, atk: 74, fanR1: 79, fanR2: 137, mm: 78, fan: [], joyTravel: 44 };
+  /* ------------------------------------------------------ HUD v3 레이아웃 (PR #806 act1_hud_v3.js 일원화)
+   *  구 layoutHud() 결정론 배치·원형 미니맵·구 플로팅 조이스틱 핸들러는 비활성(제거) —
+   *  hud.layout() · hud.setMinimapPainter() · hud.setCooldown() · onJoystick 으로 일원화.
+   *  여기서는 QA·디버그 계약(A1.hudLayout / A1.layoutHud)을 HUD v3 실측값으로 맞추고,
+   *  상호작용 프롬프트·강화 버튼을 하단 퀵슬롯 8칸 바로 위로 올린다. */
+  var HUD = { joy: 92, slot: 34, atk: 68, mm: 78, fan: [], tray: [], joyTravel: 26, viewport: null, version: 'v3' };
   A1.hudLayout = HUD;
 
-  function readSafeInsets() {
-    var p = el('a1SafeProbe');
-    if (!p) return { top: 0, right: 0, bottom: 0, left: 0 };
-    var cs = getComputedStyle(p);
-    return {
-      top: parseFloat(cs.paddingTop) || 0, right: parseFloat(cs.paddingRight) || 0,
-      bottom: parseFloat(cs.paddingBottom) || 0, left: parseFloat(cs.paddingLeft) || 0
-    };
-  }
-
-  function placeBtn(node, cx, cy, size) {
-    if (!node) return;
-    node.style.width = size + 'px';
-    node.style.height = size + 'px';
-    node.style.left = Math.round((cx - size / 2) * 10) / 10 + 'px';
-    node.style.top = Math.round((cy - size / 2) * 10) / 10 + 'px';
+  function hudRectInfo(id, group) {
+    var e = el(id); if (!e) return null;
+    if (e.classList.contains('is-hidden') || e.classList.contains('a1-hidden') || !e.getClientRects().length) return null;
+    var r = e.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return null;
+    return { id: id, group: group, size: Math.round(r.width), cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + r.height / 2), left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) };
   }
 
   function layoutHud() {
-    var vw = window.innerWidth, vh = window.innerHeight;
-    var safe = readSafeInsets();
-    var short = Math.min(vw, vh);
-    var desk = short >= 560;
-    document.body.classList.toggle('a1-desk', desk);
-    var joy = Math.round(clamp(short * 0.27, 92, 136));
-    var slot = Math.round(clamp(short * 0.118, 44, 56));
-    var atk = Math.round(clamp(short * 0.19, 64, 90));
-    var mm = desk ? 96 : 76;
-    var gap1 = Math.round(slot * 0.42);
-    var gap2 = Math.round(slot * 0.26);
-    var r1 = (atk + slot) / 2 + gap1;
-    var r2 = r1 + slot + gap2;
-    var mR = desk ? 14 : 10, mB = desk ? 14 : 12;
-    var atkCx = vw - safe.right - mR - atk / 2;
-    var atkCy = vh - safe.bottom - mB - atk / 2;
-    function at(deg, r) { var a = deg * Math.PI / 180; return { x: atkCx + Math.cos(a) * r, y: atkCy + Math.sin(a) * r }; }
-
-    /* 하단 좌 — 조이스틱 */
-    var st = el('a1Stick');
-    if (st) {
-      st.style.width = joy + 'px'; st.style.height = joy + 'px';
-      st.style.left = Math.round(safe.left + (desk ? 14 : 10)) + 'px';
-      st.style.top = Math.round(vh - safe.bottom - (desk ? 16 : 14) - joy) + 'px';
-    }
-    var knob = el('a1StickKnob');
-    var kd = Math.round(joy * 0.42);
-    if (knob) {
-      knob.style.width = kd + 'px'; knob.style.height = kd + 'px';
-      knob.style.marginLeft = (-kd / 2) + 'px'; knob.style.marginTop = (-kd / 2) + 'px';
-    }
-    HUD.joyTravel = Math.round(joy / 2 - kd / 2);
-    /* 2026-12-26 플로팅 조이스틱 — 홈(복귀) 중심 · 활성 중이 아니면 홈으로 재배치 */
-    HUD.joyHome = { x: Math.round(safe.left + (desk ? 14 : 10) + joy / 2), y: Math.round(vh - safe.bottom - (desk ? 16 : 14) - joy / 2) };
-    if (st && JOY && !JOY.active) { st.style.left = Math.round(HUD.joyHome.x - joy / 2) + 'px'; st.style.top = Math.round(HUD.joyHome.y - joy / 2) + 'px'; }
-
-    /* 우상단 — 원형 미니맵 1개 */
-    var mmEl = el('a1Minimap');
-    var cv = el('a1MinimapCv');
-    if (mmEl) { mmEl.style.width = mm + 'px'; mmEl.style.height = mm + 'px'; }
-    if (cv) {
-      var back = mm * 2;
-      if (cv.width !== back) { cv.width = back; cv.height = back; }
-    }
-
-    /* 하단 우 — v3 부채꼴 아크: 순수 전투 버튼만(공격 중심 · 회피(-90) · 강공격(-142) · 상호작용(-132 외곽, 대상 근처일 때만 표시))
-     * 물약 2종(HP·MP)은 부채꼴에서 분리해 공격 버튼 왼쪽 아래 2연슬롯 트레이로 나란히 — 조이스틱과 겹침 0. */
-    var fan = [
-      { id: 'tAtk', deg: 0, r: 0, size: atk },
-      { id: 'tDodge', deg: -90, r: r1, size: slot },
-      { id: 'tHeavy', deg: -142, r: r1, size: slot },
-      { id: 'tAct', deg: -132, r: r2, size: slot }
-    ];
-    HUD.fan = [];
-    fan.forEach(function (f) {
-      var p = f.r === 0 ? { x: atkCx, y: atkCy } : at(f.deg, f.r);
-      placeBtn(el(f.id), p.x, p.y, f.size);
-      HUD.fan.push({ id: f.id, deg: f.deg, r: Math.round(f.r), size: f.size, cx: Math.round(p.x), cy: Math.round(p.y), group: 'arc' });
-    });
-    /* 물약 2연슬롯 트레이 — 공격 버튼 왼쪽, 하단 기준 정렬 (HP 왼쪽·가운데, MP 바깥 왼쪽) */
-    var trayGap = Math.round(slot * 0.16);
-    var trayY = vh - safe.bottom - mB - slot / 2;
-    var trayX0 = atkCx - atk / 2 - Math.round(slot * 0.26) - slot / 2;
-    var tray = [
-      { id: 'pBtnHp', cx: trayX0, cy: trayY, size: slot },
-      { id: 'pBtnMp', cx: trayX0 - slot - trayGap, cy: trayY, size: slot }
-    ];
-    HUD.tray = [];
-    tray.forEach(function (f) {
-      placeBtn(el(f.id), f.cx, f.cy, f.size);
-      HUD.tray.push({ id: f.id, cx: Math.round(f.cx), cy: Math.round(f.cy), size: f.size, group: 'tray' });
-    });
-    HUD.joy = joy; HUD.slot = slot; HUD.atk = atk; HUD.mm = mm;
-    HUD.fanR1 = Math.round(r1); HUD.fanR2 = Math.round(r2);
-    HUD.trayGap = trayGap;
-    HUD.viewport = { w: vw, h: vh, safe: safe, desk: desk };
+    var h = hudApi();
+    if (!h) return HUD;
+    var m = h.layout();
+    if (!m) return HUD;
+    document.body.classList.toggle('a1-desk', !!m.desk);
+    HUD.joy = m.joyBase; HUD.slot = m.slotSize; HUD.atk = m.atk; HUD.mm = m.mmSize; HUD.joyTravel = m.joyTravel || 0;
+    HUD.viewport = { w: m.vw, h: m.vh, safe: m.safe, desk: m.desk };
+    var fanIds = ['tAtk', 'hv3-tSkill2', 'tHeavy', 'hv3-tSkill1', 'hv3-tSkill3', 'tDodge', 'tAct'];
+    HUD.fan = []; HUD.tray = [];
+    fanIds.forEach(function (id) { var info = hudRectInfo(id, id === 'tAtk' ? 'atk' : (id === 'tAct' ? 'act' : 'orbit')); if (info) HUD.fan.push(info); });
+    ['pBtnHp', 'pBtnMp'].forEach(function (id) { var info = hudRectInfo(id, 'tray'); if (info) { HUD.tray.push(info); HUD.fan.push(info); } });
+    /* 프롬프트·강화 버튼 — 하단 퀵슬롯 8칸 바로 위(겹침 0) */
+    var above = Math.round(m.safe.bottom + m.slotsBottom + m.slotSize + 8);
+    var pr = el('a1Prompt'); if (pr) pr.style.bottom = above + 'px';
+    var up = el('a1Upgrade'); if (up) up.style.bottom = (above + 36) + 'px';
+    if (A1.questOpen) positionQuestPanel();
     return HUD;
   }
   A1.layoutHud = layoutHud;
 
-  /* ── v3 쿨타임 원형 게이지( --cd 0..1 · conic-gradient ) + 잔여 초 표시 ── */
-  var CD_LAST = {};
-  function setCd(id, frac, sec) {
-    var e = el(id); if (!e) return;
-    var cd = Math.max(0, Math.min(1, frac || 0));
-    var key = id + ':' + cd.toFixed(2) + ':' + (sec || 0);
-    if (CD_LAST[id] === key) return;
-    CD_LAST[id] = key;
-    e.style.setProperty('--cd', cd.toFixed(3));
-    e.classList.toggle('cooling', cd > 0.004);
-    var t = e.querySelector('.a1-cd');
-    if (t) t.textContent = cd > 0.004 ? String(Math.max(0.1, Math.round((sec || 0) * 10) / 10).toFixed(1)) : '';
-  }
+  /* ── 쿨타임 원형 게이지(--cd 0..1 · conic-gradient) + 잔여 초 — HUD v3 setCooldown 으로 일원화 ── */
   function updateFanCooldown() {
+    var h = hudApi(); if (!h) return;
     var c = CFG.CLASSES[S.classId];
-    setCd('tAtk', player.atkCd / Math.max(0.05, c.attack.cd), player.atkCd);
-    setCd('tHeavy', player.heavyCd / Math.max(0.05, c.heavy.cd), player.heavyCd);
-    setCd('tDodge', player.dodgeCd / Math.max(0.05, c.dodge.cd), player.dodgeCd);
+    h.setCooldown('attack', player.atkCd / Math.max(0.05, c.attack.cd), player.atkCd);
+    h.setCooldown('heavy', player.heavyCd / Math.max(0.05, c.heavy.cd), player.heavyCd);
+    h.setCooldown('dodge', player.dodgeCd / Math.max(0.05, c.dodge.cd), player.dodgeCd);
   }
 
-  /* ------------------------------------------------------ 미니맵 (원형 1개 · v89)
+  /* ------------------------------------------------------ 미니맵 — HUD v3 사각 미니맵 페인터 (hud.setMinimapPainter)
    * 플레이어 점 · 오두막 · 대장간 · 모닥불 · 우물 · 몬스터 · 퀘스트 마커(밖이면 가장자리 화살표) */
-  var mmCtx = null, mmLastT = -1;
-  function drawMinimap() {
-    var cv = el('a1MinimapCv'); if (!cv) return;
-    if (!mmCtx) mmCtx = cv.getContext('2d');
-    if (!mmCtx) return;
-    var ctx = mmCtx, SZ = cv.width || 192, c = SZ / 2, u = SZ / 192, R = c - 3 * u;
+  var mmLastT = -1;
+  function paintMinimap(ctx, SZ) {
+    if (!ctx) return;
+    SZ = SZ || 192;
+    var c = SZ / 2, u = SZ / 192, R = c - 5 * u;
     ctx.clearRect(0, 0, SZ, SZ);
     ctx.save();
-    ctx.beginPath(); ctx.arc(c, c, R, 0, Math.PI * 2); ctx.clip();
-    ctx.fillStyle = 'rgba(9,7,5,0.90)'; ctx.fillRect(0, 0, SZ, SZ);
-
+    /* 사각 미니맵(확정 시안) — 원형 클립 없이 꽉 찬 지도 · 비네트 */
+    var bg = ctx.createLinearGradient(0, 0, SZ, SZ);
+    bg.addColorStop(0, 'rgba(126,118,92,.94)'); bg.addColorStop(0.5, 'rgba(88,81,62,.92)'); bg.addColorStop(1, 'rgba(52,46,34,.94)');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, SZ, SZ);
     var indoor = A1.mode === 'indoor', chiefMode = A1.mode === 'chief', cx, cy, sc;
     var rminX = chiefMode ? -4.0 : W.cabin.minX - 0.5, rmaxX = chiefMode ? 4.0 : W.cabin.maxX + 0.9, rminZ = chiefMode ? -3.4 : W.cabin.minZ - 0.5, rmaxZ = chiefMode ? 3.4 : W.cabin.maxZ + 0.5;
     if (indoor || chiefMode) {
@@ -2655,30 +2518,54 @@
     ctx.beginPath(); ctx.moveTo(c, 1.5 * u); ctx.lineTo(c - 3.4 * u, 7 * u); ctx.lineTo(c + 3.4 * u, 7 * u); ctx.closePath();
     ctx.fillStyle = 'rgba(201,164,76,0.9)'; ctx.fill();
   }
+  function drawMinimap() { var h = hudApi(); if (h) h.drawMinimap(); }
   A1.drawMinimap = drawMinimap;
 
-  /* ------------------------------------------------------ HUD 겹침/화면이탈/개방면적 검사 */
+  /* ------------------------------------------------------ HUD 겹침/화면이탈/개방면적 검사 (HUD v3 DOM) */
+  var CLUSTER_IDS = ['tAtk', 'tHeavy', 'hv3-tSkill1', 'hv3-tSkill2', 'hv3-tSkill3', 'tDodge', 'pBtnHp', 'pBtnMp', 'tAct'];
   function hudRects() {
-    var ids = ['a1Stats', 'a1BagBtn', 'a1MuteBtn', 'a1Minimap', 'a1QuestToggle', 'a1Quests', 'a1Keys', 'a1Upgrade', 'a1Prompt', 'a1ExpBar',
-      'a1Stick', 'tAtk', 'tDodge', 'tHeavy', 'pBtnHp', 'pBtnMp', 'tAct'];
-    var out = [];
-    ids.forEach(function (id) {
-      var e = el(id);
-      if (!e || e.classList.contains('a1-hidden') || e.hidden) return;
+    var list = [];
+    function add(id, sel) {
+      var e = (typeof sel === 'string') ? document.getElementById(sel) : sel;
+      if (!e) return;
+      if (e.classList.contains('a1-hidden') || e.classList.contains('is-hidden') || e.hidden) return;
       if (!e.getClientRects().length) return;
+      var cs = getComputedStyle(e);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return;
+      if (id === 'a1Stick' && !e.classList.contains('is-on')) return;   /* 평소 숨는 플로팅 조이스틱 */
       var r = e.getBoundingClientRect();
       if (r.width < 1 || r.height < 1) return;
-      out.push({ id: id, rect: r });
-    });
-    return out;
+      list.push({ id: id, rect: r });
+    }
+    add('a1Status', document.querySelector('#a1HudV3 [data-hv3id="status"]'));
+    add('a1Minimap', 'a1Minimap');
+    add('hv3Gold', document.querySelector('#a1HudV3 [data-hv3id="gold"]'));
+    add('a1BagBtn', 'a1BagBtn'); add('a1MenuRank', 'a1MenuRank'); add('a1MenuQuests', 'a1MenuQuests'); add('a1MenuSettings', 'a1MenuSettings');
+    add('a1QuestToggle', 'a1QuestToggle');
+    add('a1Quests', 'a1Quests');
+    add('a1MenuPop', 'a1MenuPop');
+    add('a1Upgrade', 'a1Upgrade'); add('a1Prompt', 'a1Prompt');
+    add('hv3SlotRow', 'hv3SlotRow');
+    CLUSTER_IDS.forEach(function (id) { add(id, id); });
+    add('a1Stick', 'a1Stick');
+    add('a1ExpBar', 'a1ExpBar');
+    return list;
   }
   function checkLayout() {
     var rs = hudRects(), overlaps = [], oov = [];
     var vw = window.innerWidth, vh = window.innerHeight;
     var area = 0;
+    function isCluster(id) { return CLUSTER_IDS.indexOf(id) >= 0; }
     for (var i = 0; i < rs.length; i++) {
       for (var j = i + 1; j < rs.length; j++) {
         var a = rs[i].rect, b = rs[j].rect;
+        if (isCluster(rs[i].id) && isCluster(rs[j].id)) {
+          /* 원형 버튼 쌍은 원(반지름) 기준 간격 — 중심 거리 − (r1+r2) */
+          var d = Math.sqrt(Math.pow((a.left + a.right) / 2 - (b.left + b.right) / 2, 2) + Math.pow((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2, 2));
+          var gap = d - (a.width / 2 + b.width / 2);
+          if (gap < 2) overlaps.push(rs[i].id + '~' + rs[j].id + ':gap' + Math.round(gap));
+          continue;
+        }
         var ix = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
         var iy = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
         if (ix > 6 && iy > 6) overlaps.push(rs[i].id + '~' + rs[j].id + ':' + Math.round(ix) + 'x' + Math.round(iy));
@@ -2687,10 +2574,12 @@
       if (r.left < -2 || r.top < -2 || r.right > vw + 2 || r.bottom > vh + 2) oov.push(rs[i].id);
       area += Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
     }
-    /* 중앙 75% 개방 — 중앙 영역(가로 25~75% · 세로 20~80%)을 점유하는 HUD 금지 */
-    var cc = { l: vw * 0.25, r: vw * 0.75, t: vh * 0.20, b: vh * 0.80 };
+    /* 중앙 개방 — 가로 25~70% · 세로 25~80% (상단 25%는 HUD 헤더 밴드, 우하단 30%는 HUD v3 원형 전투 클러스터)
+     * 컨텍스트 1줄 안내(a1Prompt · a1Upgrade)는 퀵슬롯 바로 위에만 잠깐 뜨는 안내라 개방 판정에서 제외 */
+    var cc = { l: vw * 0.25, r: vw * 0.70, t: vh * 0.25, b: vh * 0.80 };
     var centerHits = [];
     rs.forEach(function (o) {
+      if (o.id === 'a1Prompt' || o.id === 'a1Upgrade') return;
       var r = o.rect;
       var ix = Math.max(0, Math.min(r.right, cc.r) - Math.max(r.left, cc.l));
       var iy = Math.max(0, Math.min(r.bottom, cc.b) - Math.max(r.top, cc.t));
@@ -2789,7 +2678,7 @@
       overlaps: A1.overlaps || [],
       outOfViewport: A1.outOfViewport || [],
       hud: {
-        version: 'v89',
+        version: 'v3',
         interactTarget: interactTarget,
         interactVisible: !!A1.interactVisible,
         questOpen: !!A1.questOpen,
@@ -3019,9 +2908,9 @@
     var img = el('a1PortraitImg');
     var g = S.gender === 'f' ? 'f' : 'm';
     var src = './assets/portraits/act1-hero-' + S.classId + '-' + g + '.jpg';
-    if (img) { img.src = src; img.alt = S.heroName + ' 초상화'; }
-    var pc = el('a1ClassIco');
-    if (pc) pc.innerHTML = icoSvg(classIco());
+    var hp = hudApi();
+    if (hp) hp.setPortrait(src);            /* HUD v3 좌상단 원형 초상화 — setPortrait() 단일 경로 */
+    if (img) { if (!img.getAttribute('src')) img.src = src; img.alt = S.heroName + ' 초상화'; }
   }
   var HEIRLOOM_HD = { warrior: 'heirloom_rusty_sword', mage: 'heirloom_oak_staff', rogue: 'heirloom_tooth_daggers', ranger: 'heirloom_hunt_bow' };
   function hydrateHdUi() {
@@ -3089,16 +2978,31 @@
   function menuRow(ico, name, desc, key) {
     return '<div class="a1-mp-row"><span class="a1-ico">' + icoSvg(ico) + '</span><span><b>' + menuEsc(name) + '</b> — ' + menuEsc(desc) + '</span>' + (key ? '<span class="k">' + menuEsc(key) + '</span>' : '') + '</div>';
   }
-  function menuSkillsHtml() {
+  function menuSkillRowsHtml() {
     var c = CFG.CLASSES[S.classId];
     var heavyIco = { warrior: 'flame', mage: 'flame', rogue: 'daggers', ranger: 'bow' }[S.classId] || 'flame';
-    var html = menuPopHead('스킬', c.name + ' · ' + c.epithet);
+    var html = '';
     html += menuRow(c.icon, '기본 공격', (c.attack.type === 'ranged' ? '원거리 · 사거리 ' + c.attack.range + 'm' : '넓은 베기 · 사거리 ' + c.attack.range + 'm') + ' · 위력 ×' + c.attack.mult, TOUCH_UI ? '공격' : 'Space');
     html += menuRow(heavyIco, '강공격', '위력 ×' + c.heavy.mult + ' · 쿨 ' + c.heavy.cd + '초', TOUCH_UI ? '강공격' : 'Q');
     html += menuRow('dodge', '회피', '거리 ' + c.dodge.dist + 'm · 무적 ' + c.dodge.iframes + '초', TOUCH_UI ? '회피' : 'Shift');
     html += menuRow('potion-hp', 'HP 물약 ×' + (S.potions.hp || 0), 'HP +40', '1');
     html += menuRow('potion-mp', 'MP 물약 ×' + (S.potions.mp || 0), 'MP +30', '2');
-    html += '<div class="a1-mp-note">' + menuEsc(c.hint) + '</div>';
+    return html;
+  }
+  function menuSkillsHtml() {
+    var c = CFG.CLASSES[S.classId];
+    return menuPopHead('스킬', c.name + ' · ' + c.epithet) + menuSkillRowsHtml() + '<div class="a1-mp-note">' + menuEsc(c.hint) + '</div>';
+  }
+  /* 우상단 4번째 실버 아이콘(☰ 메뉴) — 스킬 · 소리 · 조작을 한 팝오버에 (PR #806 인계: 스킬/소리 포함) */
+  function menuMainHtml() {
+    var c = CFG.CLASSES[S.classId];
+    var AA = window.Act1Audio;
+    var muted = !!(AA && AA.isMuted && AA.isMuted());
+    var html = menuPopHead('메뉴', '스킬 · 소리 · 조작');
+    html += menuSkillRowsHtml();
+    html += '<button type="button" class="a1-mp-btn" id="a1MpSoundBtn">' + (muted ? '소리 켜기' : '소리 끄기') + '</button>';
+    html += '<div class="a1-mp-note">사운드 — ' + (muted ? '꺼짐' : '켜짐') + ' · ' + menuEsc(c.hint) + '</div>';
+    html += '<div class="a1-mp-note">이동 — 조이스틱 / WASD · 공격 — Space · 강공격 — Q · 회피 — Shift · 상호작용 — E · 물약 — 1 · 2 · 카메라 회전 — Z · X · 거리 — 마우스 휠</div>';
     return html;
   }
   function menuRankHtml() {
@@ -3130,14 +3034,30 @@
   }
   function renderMenuPop(kind) {
     var pop = el('a1MenuPop'); if (!pop) return;
-    var html = kind === 'skills' ? menuSkillsHtml() : (kind === 'rank' ? menuRankHtml() : menuSettingsHtml());
+    var html = kind === 'menu' ? menuMainHtml() : (kind === 'skills' ? menuSkillsHtml() : (kind === 'rank' ? menuRankHtml() : menuSettingsHtml()));
     pop.innerHTML = html;
     var x = el('a1MenuPopClose');
     if (x) x.addEventListener('click', function (e) { if (e) e.stopPropagation(); A1.closeMenu(); });
     var sb = el('a1MpSoundBtn');
-    if (sb) sb.addEventListener('click', function (e) { if (e) e.stopPropagation(); if (window.Act1Audio && window.Act1Audio.toggleMute) window.Act1Audio.toggleMute(); renderMenuPop('settings'); });
+    if (sb) sb.addEventListener('click', function (e) { if (e) e.stopPropagation(); if (window.Act1Audio && window.Act1Audio.toggleMute) window.Act1Audio.toggleMute(); renderMenuPop(MENU_POP.open || kind); });
   }
-  var MENU_BTN_IDS = { skills: 'a1MenuSkills', rank: 'a1MenuRank', settings: 'a1MenuSettings' };
+  function positionMenuPop(anchor) {
+    var pop = el('a1MenuPop'); if (!pop || !anchor) return;
+    var r = anchor.getBoundingClientRect();
+    var top = r.bottom;
+    /* HUD v3 — 우상단 실버 아이콘 바로 아래 1줄 퀘스트 스트립이 있다: 팝오버는 스트립 아래에서 열어 겹침 0 */
+    var qt = el('a1QuestToggle');
+    if (qt) { var qr = qt.getBoundingClientRect(); if (qr.height > 0 && qr.bottom > top) top = qr.bottom; }
+    var topPx = Math.round(top + 6);
+    var hm = hudApi(); var met = (hm && hm.getMetrics) ? hm.getMetrics() : null;
+    var sb = (met && met.safe) ? met.safe.bottom : 0;
+    pop.style.top = topPx + 'px';
+    pop.style.right = Math.round(Math.max(4, window.innerWidth - r.right)) + 'px';
+    pop.style.left = 'auto';
+    /* 화면 아래(홈바 safe-area 포함)로 넘치지 않게 남은 높이로 제한 — 내용은 팝오버 안에서 스크롤 */
+    pop.style.maxHeight = Math.max(120, Math.round(window.innerHeight - topPx - sb - 6)) + 'px';
+  }
+  var MENU_BTN_IDS = { menu: 'a1MenuSettings', rank: 'a1MenuRank' };
   function syncMenuButtons() {
     Object.keys(MENU_BTN_IDS).forEach(function (k) {
       var b = el(MENU_BTN_IDS[k]); if (b) b.classList.toggle('is-active', MENU_POP.open === k);
@@ -3147,15 +3067,19 @@
     MENU_POP.open = null;
     if (el('a1MenuPop')) el('a1MenuPop').classList.add('a1-hidden');
     syncMenuButtons();
+    checkLayout();
     return null;
   };
   A1.toggleMenu = function (kind) {
-    if (kind !== 'skills' && kind !== 'rank' && kind !== 'settings') return A1.closeMenu();
+    if (kind !== 'menu' && kind !== 'skills' && kind !== 'rank' && kind !== 'settings') return A1.closeMenu();
     if (MENU_POP.open === kind) return A1.closeMenu();
+    if (A1.questOpen) toggleQuests(false);
     MENU_POP.open = kind;
     renderMenuPop(kind);
     el('a1MenuPop').classList.remove('a1-hidden');
+    positionMenuPop(kind === 'rank' ? el('a1MenuRank') : el('a1MenuSettings'));
     syncMenuButtons();
+    checkLayout();
     return kind;
   };
   A1.menuState = function () { return { open: MENU_POP.open, visible: !!(el('a1MenuPop') && !el('a1MenuPop').classList.contains('a1-hidden')) }; };
@@ -3168,7 +3092,7 @@
       bridgeReady: !!B,
       itemIcons: B ? B.itemIconIds.length : 0,
       menuIcons: B ? B.menuIconIds.length : 0,
-      menuButtons: ['a1BagBtn', 'a1MenuSkills', 'a1MenuQuests', 'a1MenuRank', 'a1MenuSettings'].filter(function (id) { var b = el(id); return !!(b && b.querySelector('svg')); }),
+      menuButtons: ['a1BagBtn', 'a1MenuRank', 'a1MenuQuests', 'a1MenuSettings'].filter(function (id) { var b = el(id); return !!(b && b.querySelector('svg')); }),
       portrait: img ? { src: String(img.getAttribute('src') || ''), complete: !!img.complete, w: img.naturalWidth, h: img.naturalHeight } : null,
       rank: snap ? { rankId: snap.rankId, rankLevel: snap.rankLevel, rankNameKo: snap.rankNameKo, tierKo: snap.tierKo, titleCount: snap.titles.length, unlocked: snap.unlockedTitles.length } : null
     };
@@ -3533,12 +3457,10 @@
       /* 2탄 — 초상화 + PR #773 컬러 상단 메뉴 아이콘 + PR #770 직위 레벨 뱃지 */
       hydrateHdUi();
       setHeroPortrait();
-      el('a1Stats').classList.remove('a1-hidden');
-      el('a1QuestBox').classList.remove('a1-hidden');
-      el('a1MiniWrap').classList.remove('a1-hidden');
       el('a1Zone').classList.remove('a1-hidden');
-      el('a1Touch').classList.remove('a1-hidden');
-      if (!isTouch) el('a1Keys').classList.remove('a1-hidden');
+      /* HUD v3(PR #806) — 초상화·미니맵 페인터·레이아웃·상태를 mountHudV3 인스턴스(A1Hud)로 일원화 */
+      var h0 = hudApi();
+      if (h0) { h0.setMinimapPainter(paintMinimap); h0.setPortrait('./assets/portraits/act1-hero-' + S.classId + '-' + (S.gender === 'f' ? 'f' : 'm') + '.jpg'); }
 
       layoutHud();
       A1.updateHud();

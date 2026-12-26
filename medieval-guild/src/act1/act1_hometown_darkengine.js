@@ -418,11 +418,13 @@ function npcFacingYaw(x, z, tx = LAYOUT.plaza.x, tz = LAYOUT.plaza.z) {
   return Math.atan2(Math.sin(y), Math.cos(y));
 }
 const NPC_DEFS = [
-  /* 대장장이 — 대장간 「브란의 화덕」 열린 앞기둥 자리(로컬 0.3, 1.9) · 석판 바닥 +0.06 */
-  { id: 'blacksmith', assetKey: 'blacksmith', role: '대장장이', name: '대장장이 브란', building: 'blacksmith', lx: 0.3, lz: 1.9, height: 1.76, floorOffset: 0.06, phase: 0.0,
+  /* 대장장이 — 대장간 「브란의 화덕」 열린 앞기둥 자리(로컬 0.3, 1.9) · 석판 바닥 +0.06
+   * 2026-12-26 미세 겹침 정리 — 화덕 위 ! 퀘스트 마커와 이름 말풍선이 겹치지 않게 말풍선 높이를 살짝 내린다(labelLift 0.13) */
+  { id: 'blacksmith', assetKey: 'blacksmith', role: '대장장이', name: '대장장이 브란', building: 'blacksmith', lx: 0.3, lz: 1.9, height: 1.76, floorOffset: 0.06, phase: 0.0, labelLift: 0.13,
     line: '대장장이 브란 — 화덕의 불을 지키는 마을 대장장이. 말굽과 농기구를 벼려 낸다' },
-  /* 잡화상 — 잡화점 「만물상」 노점 카운터 오른쪽 끝(노점 로컬 1.96, 0.19) · 광장과 가장 가까운 자리 */
-  { id: 'generalMerchant', assetKey: 'generalMerchant', role: '잡화상', name: '잡화상 마를렌', building: 'storeStall', lx: 1.96, lz: 0.19, height: 1.70, floorOffset: 0.0, phase: 1.9,
+  /* 잡화상 — 잡화점 「만물상」 노점 카운터 오른쪽 끝(노점 로컬 1.96, 0.19) · 광장과 가장 가까운 자리
+   * 2026-12-26 미세 겹침 정리 — 나무 게시판 뒤에 가려지던 전신이 깔끔히 보이게 광장 쪽으로 반 걸음(+0.55m) 앞으로 */
+  { id: 'generalMerchant', assetKey: 'generalMerchant', role: '잡화상', name: '잡화상 마를렌', building: 'storeStall', lx: 1.96, lz: 0.19, height: 1.70, floorOffset: 0.0, phase: 1.9, plazaStep: 0.55,
     line: '잡화상 마를렌 — 잡화점 「만물상」 노점의 상인. 산나물·양초·쇠못, 없는 게 없는 잡화' },
   /* 여관 주인 — 여관 「잿빛 멧돼지」 문 왼쪽 앞(여관 로컬 -0.95, 3.55) · 문 오른쪽 벽등/벤치와 겹침 0 */
   { id: 'innkeeper', assetKey: 'innkeeper', role: '여관 주인', name: '여관 주인 헬레나', building: 'tavern', lx: -0.95, lz: 3.55, height: 1.66, floorOffset: 0.0, phase: 3.7,
@@ -432,13 +434,20 @@ const NPC_DEFS = [
 export const VILLAGE_NPCS = Object.freeze(NPC_DEFS.map((d) => {
   const b = LAYOUT[d.building];
   const p = buildingWorldPoint(b, d.lx, d.lz);
+  /* 광장 쪽으로 plazaStep(m) 만큼 앞으로 — 게시판 뒤에 가려진 잡화상 전신 노출(2026-12-26) */
+  const step = d.plazaStep || 0;
+  if (step) {
+    const px = LAYOUT.plaza.x - p.x, pz = LAYOUT.plaza.z - p.z, pl = Math.hypot(px, pz) || 1;
+    p.x += px / pl * step; p.z += pz / pl * step;
+  }
   const gy = getTerrainHeight(p.x, p.z);
+  const labelLift = d.labelLift != null ? d.labelLift : 0.34;
   return Object.freeze({
     id: d.id, assetKey: d.assetKey, role: d.role, name: d.name, line: d.line, glb: NPC_ASSETS[d.assetKey],
-    building: d.building, local: Object.freeze({ x: d.lx, z: d.lz }),
+    building: d.building, local: Object.freeze({ x: d.lx, z: d.lz }), plazaStep: step,
     x: p.x, z: p.z, groundY: gy, floorOffset: d.floorOffset, y: gy + d.floorOffset,
     height: d.height, yaw: npcFacingYaw(p.x, p.z), phase: d.phase, radius: NPC_LABEL_RADIUS,
-    labelY: gy + d.floorOffset + d.height + 0.34
+    labelLift: labelLift, labelY: gy + d.floorOffset + d.height + labelLift
   });
 }));
 /** NPC 근접 거리 체크 — 반경 안이면 { id, name, role, text, font, dist, alpha(0..1), visible }, 밖이면 null */
@@ -4246,7 +4255,7 @@ function placeVillageNpcs(ctx, keys, results) {
     const rec = {
       id: def.id, assetKey: def.assetKey, name: def.name, role: def.role, line: def.line,
       x: def.x, y: def.y, z: def.z, groundY: def.groundY, yaw: def.yaw, height: def.height, phase: def.phase,
-      scale: 1, footOffset: 0, status: 'missing', error: null, pivot: null, body: null, obj: null, label: null
+      scale: 1, footOffset: 0, labelLift: def.labelLift != null ? def.labelLift : 0.34, status: 'missing', error: null, pivot: null, body: null, obj: null, label: null
     };
     const gltf = got[def.assetKey];
     if (gltf && gltf.scene) {
@@ -4279,7 +4288,7 @@ function placeVillageNpcs(ctx, keys, results) {
         pivot.userData.npcId = def.id;
         ctx.scene.add(pivot);
         const label = makeNpcLabelSprite(ctx, def);
-        if (label) { label.position.y = def.height + 0.34; pivot.add(label); }
+        if (label) { label.position.y = def.height + (def.labelLift != null ? def.labelLift : 0.34); pivot.add(label); }
         rec.pivot = pivot; rec.body = body; rec.obj = obj; rec.label = label; rec.status = 'glb';
       } catch (e) { rec.status = 'error'; rec.error = String((e && e.message) || e); }
     }
@@ -4309,7 +4318,7 @@ function updateVillageNpcs(ctx, time) {
       n.label.visible = a > 0.004;
       if (n.label.visible) {
         n.label.material.opacity = a;
-        n.label.position.y = n.height + 0.34 + (ctx.reducedMotion ? 0 : 0.022 * Math.sin(time * 1.35 + ph));
+        n.label.position.y = n.height + (n.labelLift != null ? n.labelLift : 0.34) + (ctx.reducedMotion ? 0 : 0.022 * Math.sin(time * 1.35 + ph));
       }
     }
   }

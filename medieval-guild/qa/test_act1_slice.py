@@ -131,7 +131,7 @@ def wait_cinema_return(pg, timeout=25000):
 
 HUD_CONTRACT_JS = r"""() => {
   const $ = (id) => document.getElementById(id);
-  const shown = (id) => { const e = $(id); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).display !== 'none'; };
+  const shown = (id) => { const e = $(id); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).display !== 'none' && !e.classList.contains('a1-hidden') && !e.classList.contains('is-hidden'); };
   const all = Array.from(document.querySelectorAll('[id*="minimap" i], [class*="minimap" i]'));
   const roots = all.filter(e => !all.some(o => o !== e && o.contains(e)));
   const cv = $('a1MinimapCv');
@@ -142,114 +142,100 @@ HUD_CONTRACT_JS = r"""() => {
     const r = e.getBoundingClientRect(); return r.width >= 24 && r.height >= 24;
   }).map(e => e.id || e.tagName);
   const labels = {};
-  ['a1BagBtn', 'a1QuestToggle', 'tAtk', 'tDodge', 'tHeavy', 'pBtnHp', 'pBtnMp'].forEach(id => {
+  ['a1BagBtn', 'a1QuestToggle', 'tAtk', 'tDodge', 'tHeavy', 'pBtnHp', 'pBtnMp', 'hv3-tSkill1', 'hv3-tSkill2', 'hv3-tSkill3', 'a1MenuRank', 'a1MenuQuests', 'a1MenuSettings'].forEach(id => {
     const e = $(id); labels[id] = e ? (((e.getAttribute('aria-label') || '') + ' ' + (e.textContent || '')).trim()) : '';
   });
+  const ids = Array.from(document.querySelectorAll('[id]')).map(e => e.id);
+  const dupIds = ids.filter((x, i) => ids.indexOf(x) !== i);
   const lr = window.A1.hudLayout || {};
   const st = window.A1.debugState();
-  const cdVars = ['tAtk', 'tHeavy', 'tDodge', 'pBtnHp', 'pBtnMp'].map(id => {
+  const cdVars = ['tAtk', 'tHeavy', 'tDodge', 'hv3-tSkill1', 'hv3-tSkill2', 'hv3-tSkill3'].map(id => {
     const e = $(id); if (!e) return { id: id, missing: true };
-    const b = getComputedStyle(e, '::before'), a = getComputedStyle(e, '::after');
-    const cdt = e.querySelector('.a1-cd');
+    const b = getComputedStyle(e, '::before');
+    const cdt = e.querySelector('.hv3-cbtn__cd');
     return { id: id, cd: (e.style.getPropertyValue('--cd') || '').trim(), cdText: cdt ? cdt.textContent : null, cooling: e.classList.contains('cooling'),
-      before: b.backgroundImage.slice(0, 80), after: a.backgroundImage.slice(0, 80), mask: (b.webkitMaskImage || b.maskImage || '').slice(0, 60) };
+      before: b.backgroundImage.slice(0, 90), hasSvg: !!e.querySelector('svg.hv3-ic'), textLen: Array.from(e.childNodes).filter(n => n.nodeType === 3 && n.textContent.trim()).length };
   });
-  const svgs = Array.from(document.querySelectorAll('#a1Fan .a1-fbtn svg, #a1Tray .a1-fbtn svg'));
-  const skillGrads = { sword: document.querySelectorAll('#tAtk svg linearGradient, #tAtk svg radialGradient').length,
-    flame: document.querySelectorAll('#tHeavy svg linearGradient, #tHeavy svg radialGradient').length,
-    dodge: document.querySelectorAll('#tDodge svg linearGradient, #tDodge svg radialGradient').length,
-    hp: document.querySelectorAll('#pBtnHp svg linearGradient, #pBtnHp svg radialGradient').length,
-    mp: document.querySelectorAll('#pBtnMp svg linearGradient, #pBtnMp svg radialGradient').length,
-    extHref: svgs.filter(s => s.querySelector('[href], image')).length };
+  const clusterIds = ['tAtk', 'hv3-tSkill1', 'hv3-tSkill2', 'hv3-tSkill3', 'tHeavy', 'tDodge', 'pBtnHp', 'pBtnMp', 'tAct'];
+  const clusterSvg = clusterIds.map(id => { const e = $(id); return e ? e.querySelectorAll('svg').length : 0; });
+  const extHref = Array.from(document.querySelectorAll('#a1HudV3 svg')).filter(s => s.querySelector('[href], image')).length;
+  const menuBtns = ['a1BagBtn', 'a1MenuRank', 'a1MenuQuests', 'a1MenuSettings'].map(id => $(id)).filter(Boolean);
+  const menuBox = menuBtns.map(el => { const cs = getComputedStyle(el); return { id: el.id, bg: cs.backgroundColor, bw: cs.borderTopWidth, bt: cs.borderTopStyle, shadow: cs.boxShadow, w: Math.round(el.getBoundingClientRect().width), svg: !!el.querySelector('svg') }; });
+  const stats = document.querySelector('#a1HudV3 [data-hv3id="status"]');
+  const mm = $('a1Minimap');
   return {
     roots: roots.map(e => e.id || e.className), canvasCount: document.querySelectorAll('#a1Minimap canvas, canvas[id*="minimap" i]').length,
-    mmSize: cv ? Math.round(cv.getBoundingClientRect().width) : 0, mmPixels: mmPixels, belt: belt,
+    mmSize: cv ? Math.round(cv.getBoundingClientRect().width) : 0, mmPixels: mmPixels, belt: belt, dupIds: dupIds,
+    oldGone: !$('a1Stats') && !$('a1QuestBox') && !$('a1Touch') && !$('a1Keys') && !$('a1Fan') && !$('a1Tray'),
+    hudRoot: !!$('a1HudV3') && getComputedStyle($('a1HudV3')).position === 'fixed',
     bodyHtml: document.body.innerHTML.slice(0, 400000), labels: labels,
     layout: window.A1.checkLayout(), hud: st.hud, joy: lr.joy, slot: lr.slot, atk: lr.atk, mm: lr.mm, fan: lr.fan || [], tray: lr.tray || [],
-    fanSvg: document.querySelectorAll('#a1Fan .a1-fbtn svg').length, traySvg: document.querySelectorAll('#a1Tray .a1-fbtn svg').length,
-    cdVars: cdVars, skillGrads: skillGrads,
-    hd: window.A1.hdHudInfo ? window.A1.hdHudInfo() : null, menuSvg: document.querySelectorAll('.a1-menu-row [data-hd-menu] svg').length,
-    menuBtnCount: document.querySelectorAll('.a1-menu-row button').length,
-    statsBg: $('a1Stats') ? getComputedStyle($('a1Stats')).backgroundColor : '', statsBorder: $('a1Stats') ? getComputedStyle($('a1Stats')).borderTopWidth : '',
+    cdVars: cdVars, clusterSvg: clusterSvg, extHref: extHref,
+    hd: window.A1.hdHudInfo ? window.A1.hdHudInfo() : null, menuBox: menuBox, menuBtnCount: menuBtns.length,
+    statsSquare: !!(stats && mm && Math.abs(mm.getBoundingClientRect().width - mm.getBoundingClientRect().height) <= 1 && mm.getBoundingClientRect().top >= stats.getBoundingClientRect().bottom - 1 && Math.abs(mm.getBoundingClientRect().left - stats.getBoundingClientRect().left) <= 2),
     tActHidden: !shown('tAct'), promptHidden: !shown('a1Prompt'), questHidden: !shown('a1Quests'),
     vw: window.innerWidth, vh: window.innerHeight
   };
-}"""
+}
+"""
 
 
 def hud_contract(pg):
     return pg.evaluate(HUD_CONTRACT_JS)
 
 
-def record_hud_contract(prefix, hc, coverage_max=0.20):
-    """v89 컴팩트 HUD 계약 — 미니맵 1개 · Z/X/C/V 벨트 0 · 이모지 0 · 한글 라벨 · 중앙 개방 · 원 버튼 크기."""
+def record_hud_contract(prefix, hc, coverage_max=0.24):
+    """HUD v3(PR #806 act1_hud_v3.js) 계약 — 사각 미니맵 1개 · Z/X/C/V 벨트 0 · 이모지 0 · 한글 라벨 · 중앙 개방 · 원형 부채꼴 7 + 파란 발광 공격 + 퀵슬롯 8."""
     record(prefix + '.minimap-one', hc['roots'] == ['a1Minimap'] and hc['canvasCount'] == 1,
            'minimap roots=%s canvas=%d size=%d' % (hc['roots'], hc['canvasCount'], hc['mmSize']))
     record(prefix + '.minimap-drawn', hc['mmPixels'] > 3000, 'minimap pixels=%d' % hc['mmPixels'])
-    record(prefix + '.belt-zero', hc['belt'] == [], 'Z/X/C/V 벨트 칸=%s' % hc['belt'])
+    record(prefix + '.belt-zero', hc['belt'] == [], 'Z/X/C/V 벨트 칸=%s' % (hc['belt'],))
     emo = EMOJI_RE.findall(hc['bodyHtml'])
     record(prefix + '.emoji-zero', not emo, 'HUD·DOM OS 이모지=%s' % (''.join(emo[:10]) or '0'))
     bad_ko = [k for k, v in hc['labels'].items() if not re.search('[가-힣]', v)]
     record(prefix + '.labels-korean', not bad_ko, '버튼 라벨 한글=%s' % ('OK' if not bad_ko else bad_ko))
+    record(prefix + '.v3-dom', hc['dupIds'] == [] and hc['oldGone'] and hc['hudRoot'] and hc['statsSquare'],
+           '구 HUD 마크업 제거=%s · id 중복 0=%s · #a1HudV3 fixed=%s · HP/MP 아래 좌측 정렬 사각 미니맵=%s' % (hc['oldGone'], hc['dupIds'], hc['hudRoot'], hc['statsSquare']))
     lay = hc['layout']
     record(prefix + '.hud-compact', lay['coverage'] < coverage_max and lay['centerClear'],
-           'HUD 점유 %.1f%% (개방 %.1f%%) · 중앙 75%% 개방=%s · overlaps=%s' % (lay['coverage'] * 100, (1 - lay['coverage']) * 100, lay['centerClear'], lay['overlaps']))
-    fan = {f['id']: f for f in hc['fan']}
-    atk = fan.get('tAtk', {})
-    others = [f for f in hc['fan'] if f['id'] != 'tAtk']
-    sizes_ok = atk.get('size', 0) >= 64 and all(f['size'] >= 44 for f in others)
+           'HUD 점유 %.1f%% (개방 %.1f%%) · 중앙 개방=%s · overlaps=%s' % (lay['coverage'] * 100, (1 - lay['coverage']) * 100, lay['centerClear'], lay['overlaps']))
+    fan = list(hc['fan'])
+    atk = next((f for f in fan if f['id'] == 'tAtk'), {})
+    orbit = [f for f in fan if f.get('group') == 'orbit']
+    orbit_ids = [f['id'] for f in orbit]
+    sizes_ok = atk.get('size', 0) >= 64 and all(f['size'] >= 40 for f in orbit)
     anchor_ok = atk.get('cx', 0) > hc['vw'] * 0.5 and atk.get('cy', 0) > hc['vh'] * 0.5
-    # v3: 부채꼴 아크는 순수 전투 버튼만(회피·강공격·상호작용) — 대칭 호 + 버튼 간 겹침 없음(중심 거리 >= 반지름 합 - 1)
-    arc = list(hc['fan'])
-    arc_sep = True
-    for i in range(len(arc)):
-        for j in range(i + 1, len(arc)):
-            d = ((arc[i]['cx'] - arc[j]['cx']) ** 2 + (arc[i]['cy'] - arc[j]['cy']) ** 2) ** 0.5
-            if d < (arc[i]['size'] + arc[j]['size']) / 2 - 1:
-                arc_sep = False
-    arc_ids = [f['id'] for f in others]
-    record(prefix + '.fan-radial', sizes_ok and anchor_ok and len(others) == 3 and arc_sep and set(arc_ids) == {'tDodge', 'tHeavy', 'tAct'},
-           '공격=%dpx·슬롯=%dpx·중심(%s,%s) — 아크 [%s] 분리=%s' % (atk.get('size', 0), hc['slot'], atk.get('cx'), atk.get('cy'), ','.join(arc_ids), arc_sep))
-    # v3: HP·MP 물약 2연슬롯 트레이 — 부채꼴에서 분리, 공격 버튼 왼쪽 아래, 아크·조이스틱과 겹침 0
+    sep_ok = True
+    allc = [f for f in fan if f.get('group') in ('atk', 'orbit', 'tray')]
+    for i in range(len(allc)):
+        for j in range(i + 1, len(allc)):
+            d = ((allc[i]['cx'] - allc[j]['cx']) ** 2 + (allc[i]['cy'] - allc[j]['cy']) ** 2) ** 0.5
+            if d < (allc[i]['size'] + allc[j]['size']) / 2 + 1.5:
+                sep_ok = False
+    record(prefix + '.fan-radial', sizes_ok and anchor_ok and len(orbit) == 5 and set(orbit_ids) == {'hv3-tSkill1', 'hv3-tSkill2', 'hv3-tSkill3', 'tHeavy', 'tDodge'} and sep_ok,
+           '공격=%dpx(파란 발광 링) · 부채꼴 5[%s] · 원 간격 분리=%s · 중심(%s,%s)' % (atk.get('size', 0), ','.join(orbit_ids), sep_ok, atk.get('cx'), atk.get('cy')))
     tray = list(hc['tray'])
     tray_ids = [f['id'] for f in tray]
-    tray_ok = tray_ids == ['pBtnHp', 'pBtnMp'] and all(f['size'] >= 44 and f['cx'] > hc['vw'] * 0.5 and f['cy'] > hc['vh'] * 0.5 for f in tray)
-    tray_left_of_atk = bool(tray) and atk.get('cx', 0) - atk.get('size', 0) / 2 > max(f['cx'] for f in tray) + 4
-    tray_sep = True
-    for t in tray:
-        for a in arc:
-            d = ((t['cx'] - a['cx']) ** 2 + (t['cy'] - a['cy']) ** 2) ** 0.5
-            if d < (t['size'] + a['size']) / 2 - 1:
-                tray_sep = False
-    j = hc.get('joy') or 0
-    if j:
-        jx, jy, js = 10 + j / 2, hc['vh'] - 14 - j / 2, j
-        for t in tray:
-            d = ((t['cx'] - jx) ** 2 + (t['cy'] - jy) ** 2) ** 0.5
-            if d < (t['size'] + js) / 2:
-                tray_sep = False
-    record(prefix + '.potion-tray', tray_ok and tray_left_of_atk and tray_sep,
-           '트레이=%s · 공격 왼쪽=%s · 분리=%s' % ([(f['id'], f['cx'], f['cy'], f['size']) for f in tray], tray_left_of_atk, tray_sep))
-    # v3: 앤틱골드 이중 베젤(::after conic-gradient + mask) · 쿨타임 원형 게이지(::before conic-gradient + --cd 0..1 + .a1-cd)
-    cdv = hc.get('cdVars') or []
-    cd_ok = len(cdv) == 5 and all((not c.get('missing')) and 'conic-gradient' in (c.get('before') or '') and 'conic-gradient' in (c.get('after') or '') and c.get('cdText') is not None for c in cdv)
+    tray_ok = tray_ids == ['pBtnHp', 'pBtnMp'] and all(f['size'] >= 40 and f['cx'] > hc['vw'] * 0.5 and f['cy'] > hc['vh'] * 0.5 for f in tray)
+    record(prefix + '.potion-tray', tray_ok, '물약 2(HP·MP) 부채꼴 안쪽 = %s' % [(f['id'], f['cx'], f['cy'], f['size']) for f in tray])
+    cdv = [c for c in (hc.get('cdVars') or []) if c['id'] in ('tAtk', 'tHeavy', 'tDodge')]
+    cd_ok = len(cdv) == 3 and all((not c.get('missing')) and 'conic-gradient' in (c.get('before') or '') and c.get('cdText') is not None for c in cdv)
     cd_ok = cd_ok and any(c.get('cd') not in ('', None) for c in cdv)
-    record(prefix + '.hud-cd-gauge', cd_ok, '쿨타임 게이지·이중 베젤 5버튼: %s' % ','.join('%s(cd=%s)' % (c.get('id'), c.get('cd')) for c in cdv))
-    # v3: 다층 그라데이션 스킬 아이콘(인라인 SVG · 외부 CDN 0)
-    sg = hc.get('skillGrads') or {}
-    grad_ok = sg.get('sword', 0) >= 3 and sg.get('flame', 0) >= 3 and sg.get('dodge', 0) >= 2 and sg.get('hp', 0) >= 3 and sg.get('mp', 0) >= 3 and sg.get('extHref', 1) == 0
-    record(prefix + '.hud-skill-icons', grad_ok and hc.get('fanSvg') == 4 and hc.get('traySvg') == 2, '그라데이션=%s · 아크svg=%d/4 · 트레이svg=%d/2' % (sg, hc.get('fanSvg', -1), hc.get('traySvg', -1)))
-    # 2탄: 투명 좌상단(반투명 박스 0) + 주인공 얼굴 초상화 원형 프레임 + PR #773 컬러 상단 메뉴 5버튼 + PR #770 직위 레벨 뱃지
+    record(prefix + '.hud-cd-gauge', cd_ok, '쿨타임 원형 게이지(--cd·conic-gradient·잔여초) 3버튼: %s' % ','.join('%s(cd=%s,txt=%s)' % (c.get('id'), c.get('cd'), c.get('cdText')) for c in cdv))
+    sv = hc.get('clusterSvg') or []
+    record(prefix + '.hud-skill-icons', len(sv) == 9 and all(n >= 1 for n in sv) and hc.get('extHref', 0) == 0,
+           'HUD v3 원형 버튼 9개 내부 SVG=%s · 외부 href=%s' % (sv, hc.get('extHref')))
     hd = hc.get('hd') or {}
     port = hd.get('portrait') or {}
     rk = hd.get('rank') or {}
+    mb = hc.get('menuBox') or []
+    mb_ok = len(mb) == 4 and all(b['svg'] and b['bg'] == 'rgba(0, 0, 0, 0)' and (b['bw'] == '0px' or b['bt'] == 'none') and b['shadow'] == 'none' and b['w'] >= 40 for b in mb)
     ep2_ok = (hd.get('bridgeReady') is True and hd.get('itemIcons') == 34 and hd.get('menuIcons') == 5
-              and (hd.get('menuButtons') or []) == ['a1BagBtn', 'a1MenuSkills', 'a1MenuQuests', 'a1MenuRank', 'a1MenuSettings']
-              and hc.get('menuSvg') == 5 and hc.get('menuBtnCount') == 6
+              and (hd.get('menuButtons') or []) == ['a1BagBtn', 'a1MenuRank', 'a1MenuQuests', 'a1MenuSettings']
+              and hc.get('menuBtnCount') == 4 and mb_ok
               and port.get('complete') is True and port.get('w') == 256 and port.get('h') == 256 and '/assets/portraits/act1-hero-' in (port.get('src') or '')
-              and rk.get('rankId') == 'youth' and rk.get('rankLevel') == 1 and rk.get('rankNameKo') == '고향의 청년' and rk.get('titleCount') == 8
-              and (hc.get('statsBg') in ('rgba(0, 0, 0, 0)', 'transparent')) and str(hc.get('statsBorder')) in ('0px', '0'))
-    record(prefix + '.ep2-portrait-menu', ep2_ok, '초상화=%s(%sx%s) · 상단메뉴 %d/5(컬러 svg %d) · 직위 Lv%s %s · 좌상단 배경=%s 테두리=%s' % ((port.get('src') or '').split('/')[-1], port.get('w'), port.get('h'), len(hd.get('menuButtons') or []), hc.get('menuSvg') or 0, rk.get('rankLevel'), rk.get('rankNameKo'), hc.get('statsBg'), hc.get('statsBorder')))
+              and rk.get('rankId') == 'youth' and rk.get('rankLevel') == 1 and rk.get('rankNameKo') == '고향의 청년' and rk.get('titleCount') == 8)
+    record(prefix + '.ep2-portrait-menu', ep2_ok, '초상화=%s(%sx%s) · 실버 아이콘 4개(박스 0·svg·40px+)=%s · 직위 Lv%s %s' % ((port.get('src') or '').split('/')[-1], port.get('w'), port.get('h'), mb_ok, rk.get('rankLevel'), rk.get('rankNameKo')))
 
 
 
@@ -287,21 +273,22 @@ def run_desktop(p, base):
         record('A.interact-idle-hidden', hc['tActHidden'] and hc['promptHidden'] and hc['questHidden'],
                '스폰 직후 상호작용 버튼·프롬프트·퀘스트 패널 숨김 (tAct=%s prompt=%s quest=%s)' % (hc['tActHidden'], hc['promptHidden'], hc['questHidden']))
 
-        # ── A4) v2 신규 — 좌상단 반투명 퀘스트 추적기(HP/MP 바 아래) · 주/서브 탭 · [추적] · 금줄 · 여신 훅 · 다크엔진 오두막 실내 ──
+        # ── A4) HUD v3 — 우상단 1줄 퀘스트 스트립(실버 아이콘 바로 아래) · 주/서브 탭 · [추적] · 금줄 · 여신 훅 · 다크엔진 오두막 실내 ──
         qb = pg.evaluate("""() => {
-          const st = document.getElementById('a1Stats').getBoundingClientRect();
-          const qb = document.getElementById('a1QuestToggle').getBoundingClientRect();
-          const cs = getComputedStyle(document.getElementById('a1QuestToggle'));
+          const menu = document.getElementById('a1MenuSettings').getBoundingClientRect();
+          const qt = document.getElementById('a1QuestToggle');
+          const qb = qt.getBoundingClientRect();
+          const cs = getComputedStyle(qt);
           const hk = window.ACT1_HOOKS || {};
-          return { st: [Math.round(st.left), Math.round(st.top), Math.round(st.bottom)], qb: [Math.round(qb.left), Math.round(qb.top), Math.round(qb.width), Math.round(qb.height)],
-            left: Math.abs(qb.left - st.left) < 6, below: qb.top >= st.bottom - 2 && qb.top - st.bottom < 16,
-            bg: cs.backgroundColor, blur: cs.backdropFilter || cs.webkitBackdropFilter || '', border: cs.borderTopColor,
+          return { menu: [Math.round(menu.left), Math.round(menu.top), Math.round(menu.bottom), Math.round(menu.right)], qb: [Math.round(qb.left), Math.round(qb.top), Math.round(qb.width), Math.round(qb.height)],
+            rightAligned: Math.abs(qb.right - innerWidth) <= 2, below: qb.top >= menu.bottom - 2 && qb.top - menu.bottom < 44,
+            bgImg: cs.backgroundImage.slice(0, 180), h: Math.round(qb.height), text: qt.textContent.trim(),
             goddessHook: 'playGoddessDescent' in hk, goddessVideo: String(hk.goddessDescentVideoSrc || ''), hookFn: typeof hk.playGoddessDescent === 'function' };
         }""")
-        record('A4.questbox-top-left', qb['left'] and qb['below'],
-               '퀘스트 추적기 HP/MP 바 바로 아래 좌상단 (stats=%s quest=%s)' % (qb['st'], qb['qb']))
-        record('A4.questbox-translucent', 'rgba(14, 12, 18, 0.48)' in qb['bg'] and 'blur' in qb['blur'] and '201, 164, 76' in qb['border'],
-               '반투명 흑요석 유리 bg=%s blur=%s border=%s' % (qb['bg'], qb['blur'], qb['border']))
+        record('A4.quest-strip-top-right', qb['rightAligned'] and qb['below'] and 40 <= qb['h'] <= 56 and qb['text'].startswith('0/4') and '참나무 상자' in qb['text'],
+               'HUD v3 퀘스트 1줄 스트립 — 실버 아이콘 바로 아래 우측 끝 (menu=%s quest=%s "%s")' % (qb['menu'], qb['qb'], qb['text']))
+        record('A4.questbox-translucent', 'linear-gradient' in qb['bgImg'] and '82, 28, 21' in qb['bgImg'],
+               '붉은 그라데이션 1줄 스트립 bg=%s' % qb['bgImg'][:110])
         record('A4.goddess-hook-global', qb['goddessHook'] and qb['hookFn'] and qb['goddessVideo'].endswith('assets/video/goddess-descent.mp4'),
                'window.ACT1_HOOKS.playGoddessDescent=%s · 강림 영상=%s (박지훈 님 승인 마스터)' % ('function' if qb['hookFn'] else 'none', qb['goddessVideo']))
         try:
@@ -380,7 +367,7 @@ def run_desktop(p, base):
         pg.evaluate("() => { const p = window.A1.player; p.x = -0.15; p.z = -0.3; }")  # 상자 앞으로 이동
         pg.wait_for_timeout(300)
         tgt = pg.evaluate("() => window.A1.debugState().interactTarget")
-        t_act_on = pg.evaluate("() => !document.getElementById('tAct').classList.contains('a1-hidden') && !document.getElementById('a1Prompt').classList.contains('a1-hidden')")
+        t_act_on = pg.evaluate("() => !document.getElementById('tAct').classList.contains('is-hidden') && !document.getElementById('a1Prompt').classList.contains('a1-hidden')")
         record('B.interact-chest-popup', t_act_on and tgt == 'chest', '상자 근처에서만 상호작용 버튼 팝업 (tAct=%s target=%s)' % (t_act_on, tgt))
         pg.evaluate("() => window.A1.interactNow()")   # E 상호작용 → 상자 클로즈업 → 회상 훅(허가된 시네마 영상 assets/video/father-flashback.mp4)
         pg.wait_for_function("() => window.A1.opening().chestCinema.active === true", timeout=5000)
@@ -480,7 +467,7 @@ def run_desktop(p, base):
         pg.wait_for_timeout(300)
         st = read_state(pg)
         record('D.field-move', st['playerPos']['x'] > -13.5, '문밖 스폰(-19.3,16)에서 동쪽으로 실제 이동 → pos=%s zone=%s' % (st['playerPos'], st['zone']))
-        t_act_field = pg.evaluate("() => document.getElementById('tAct').classList.contains('a1-hidden') && document.getElementById('a1Prompt').classList.contains('a1-hidden')")
+        t_act_field = pg.evaluate("() => document.getElementById('tAct').classList.contains('is-hidden') && document.getElementById('a1Prompt').classList.contains('a1-hidden')")
         record('D.interact-hidden-field', t_act_field, '사냥터(대상 없음)에서 상호작용 버튼·프롬프트 숨김=%s' % t_act_field)
 
         # 가장 가까운 몬스터에게 접근해 실제 공격
@@ -531,7 +518,7 @@ def run_desktop(p, base):
           cellSvgs: document.querySelectorAll('#bagGrid .a1-cell svg').length,
           detailSvg: document.querySelectorAll('#bagDetail svg').length,
           bagHtml: document.getElementById('a1Bag').innerHTML,
-          potsHtml: document.getElementById('a1Fan').innerHTML,
+          potsHtml: document.getElementById('a1HudV3').innerHTML,
           bagBtnHtml: document.getElementById('a1BagBtn').innerHTML,
           upgradeHtml: document.getElementById('a1Upgrade').innerHTML,
           hdIco: document.querySelectorAll('#a1Bag .hd-ico').length,
@@ -549,8 +536,8 @@ def run_desktop(p, base):
                '착용슬롯 svg=%d/12 · 물약 svg=%d/2 · 그리드 svg=%d · 상세 svg=%d · 잔여 이모지=%s' % (svg['slotSvgs'], svg['potSvgs'], svg['cellSvgs'], svg['detailSvg'], bad))
         record('D2.bag-hd-icons', svg['hdIco'] >= 11 and svg['hdPot'] == 2 and svg['hdSil'] >= 8 and svg['hdFallback'] == 0 and svg['hdPants'] >= 2,
                'PR #773 컬러 아이콘 프레임 .hd-ico=%d(물약 %d·천바지 %d) · 빈 슬롯 실루엣=%d · 폴백=%d' % (svg['hdIco'], svg['hdPot'], svg['hdPants'], svg['hdSil'], svg['hdFallback']))
-        fan_svg = pg.evaluate("() => ({ arc: document.querySelectorAll('#a1Fan .a1-fbtn svg').length, tray: document.querySelectorAll('#a1Tray .a1-fbtn svg').length })")
-        record('D2.fan-svg', fan_svg['arc'] == 4 and fan_svg['tray'] == 2, '썸 아크 아이콘 svg=%d/4 · 물약 트레이 svg=%d/2 (공격·회피·강공격·상호작용 / HP·MP)' % (fan_svg['arc'], fan_svg['tray']))
+        fan_svg = pg.evaluate("() => ({ cluster: document.querySelectorAll('#a1HudV3 .hv3-cbtn > svg').length, orbit: document.querySelectorAll('#a1HudV3 .hv3-cbtn:not(.hv3-cbtn--atk):not(.hv3-cbtn--act) > svg').length })")
+        record('D2.fan-svg', fan_svg['cluster'] == 9 and fan_svg['orbit'] == 7, 'HUD v3 원형 버튼 아이콘 svg=%d/9 (파란 발광 공격 1 + 부채꼴 7[스킬3·강공격·회피·물약2] + 상호작용 1)' % fan_svg['cluster'])
         pg.screenshot(path=os.path.join(OUT, 'live-act1-bag-desktop.png'))
         pg.screenshot(path=os.path.join(OUT, 'act1-v2-bag-desktop.png'))
         layout_bag = pg.evaluate("() => window.A1.checkLayout()")
@@ -675,7 +662,7 @@ def run_desktop(p, base):
         st = read_state(pg)
         record('E.upgraded', st['upgraded'] and st['heirloom']['stage'] == 2 and st['quests'][2]['done'],
                json.dumps({'heirloom': st['heirloom'], 'q3': st['quests'][2], 'mats': st['mats'], 'gold': st['gold']}, ensure_ascii=False))
-        t_act_forge = pg.evaluate("() => ({ vis: !document.getElementById('tAct').classList.contains('a1-hidden'), tgt: window.A1.debugState().interactTarget, lay: window.A1.checkLayout() })")
+        t_act_forge = pg.evaluate("() => ({ vis: !document.getElementById('tAct').classList.contains('is-hidden'), tgt: window.A1.debugState().interactTarget, lay: window.A1.checkLayout() })")
         record('E.interact-forge-popup', t_act_forge['vis'] and t_act_forge['tgt'] == 'forge' and t_act_forge['lay']['overlaps'] == [],
                '대장간 화덕 근처 상호작용 버튼 팝업=%s target=%s overlaps=%s' % (t_act_forge['vis'], t_act_forge['tgt'], t_act_forge['lay']['overlaps']))
 
@@ -797,16 +784,27 @@ def run_mobile(p, base):
         pg.wait_for_function('window.A1 && window.A1.booted === true', timeout=90000)
         pg.wait_for_timeout(800)
         st = read_state(pg)
-        touch_visible = pg.evaluate("() => !document.getElementById('a1Touch').classList.contains('a1-hidden')")
+        touch_visible = pg.evaluate("() => !!document.getElementById('a1HudV3') && document.getElementById('a1HudV3').getClientRects().length > 0 && !document.getElementById('tAtk').classList.contains('is-hidden')")
         record('F.mobile-boot', st['booted'] and touch_visible and st['classId'] == 'mage',
                json.dumps({'classId': st['classId'], 'touch': touch_visible, 'mode': st['mode']}, ensure_ascii=False))
         # safe-area: 엄지 버튼·조이스틱이 뷰포트 안
         layout = pg.evaluate("() => window.A1.checkLayout()")
         record('F.layout', layout['overlaps'] == [] and layout['outOfViewport'] == [],
                json.dumps(layout, ensure_ascii=False))
-        mq = pg.evaluate("() => { const st = document.getElementById('a1Stats').getBoundingClientRect(), qb = document.getElementById('a1QuestToggle').getBoundingClientRect(); return { left: qb.left, top: qb.top, w: qb.width, below: qb.top >= st.bottom - 2, inView: qb.left >= 0 && qb.right <= innerWidth && qb.top >= 0 && qb.bottom <= innerHeight, bg: getComputedStyle(document.getElementById('a1QuestToggle')).backgroundColor }; }")
-        record('F.questbox-left-mobile', mq['below'] and mq['inView'] and mq['left'] < 20 and mq['w'] <= 200 and 'rgba(14, 12, 18, 0.48)' in mq['bg'],
-               '모바일 가로 좌상단 반투명 퀘스트 추적기 (%.0f,%.0f) w=%.0f bg=%s' % (mq['left'], mq['top'], mq['w'], mq['bg']))
+        mq = pg.evaluate("""() => {
+          const menu = document.getElementById('a1MenuSettings').getBoundingClientRect();
+          const qt = document.getElementById('a1QuestToggle'); const qb = qt.getBoundingClientRect();
+          const cs = getComputedStyle(qt);
+          const st = document.querySelector('#a1HudV3 [data-hv3id="status"]').getBoundingClientRect();
+          const mm = document.getElementById('a1Minimap').getBoundingClientRect();
+          const gold = document.querySelector('#a1HudV3 [data-hv3id="gold"]').getBoundingClientRect();
+          return { right: qb.right, top: qb.top, w: qb.width, below: qb.top >= menu.bottom - 2, rightAligned: Math.abs(qb.right - innerWidth) <= 2,
+            inView: qb.left >= 0 && qb.right <= innerWidth && qb.top >= 0 && qb.bottom <= innerHeight, bgImg: cs.backgroundImage.slice(0, 160),
+            mmSquare: Math.abs(mm.width - mm.height) <= 1, mmBelow: mm.top >= st.bottom - 1 && Math.abs(mm.left - st.left) <= 2,
+            goldCenter: Math.abs((gold.left + gold.right) / 2 - innerWidth / 2) <= 2 && gold.top < 40 };
+        }""")
+        record('F.questbox-left-mobile', mq['below'] and mq['rightAligned'] and mq['inView'] and mq['w'] <= 420 and 'linear-gradient' in mq['bgImg'] and mq['mmSquare'] and mq['mmBelow'] and mq['goldCenter'],
+               '모바일 844×390 HUD v3 — 우상단 1줄 퀘스트 스트립(right %.0f, top %.0f, w %.0f) · 좌상단 HP/MP 아래 사각 미니맵 · 상단 중앙 골드' % (mq['right'], mq['top'], mq['w']))
         # ── F2) 모바일 844×390 v89 컴팩트 HUD 계약 ──
         hc = hud_contract(pg)
         record_hud_contract('F.hud', hc)
@@ -816,8 +814,8 @@ def run_mobile(p, base):
         pg.wait_for_timeout(250)
         lay_qm = pg.evaluate('() => window.A1.checkLayout()')
         rows_m = pg.evaluate("() => document.querySelectorAll('#a1QList .a1-q').length")
-        record('F.quest-toggle-open', rows_m == 4 and lay_qm['overlaps'] == [] and lay_qm['outOfViewport'] == [] and lay_qm['centerClear'],
-               '펼침 3행 · overlaps=%s · 점유 %.1f%%' % (lay_qm['overlaps'], lay_qm['coverage'] * 100))
+        record('F.quest-toggle-open', rows_m == 4 and lay_qm['overlaps'] == [] and lay_qm['outOfViewport'] == [],
+               '퀘스트 선택 패널 펼침(우상단 스트립 아래) 주 퀘스트 %d행 · overlaps=%s · oov=%s' % (rows_m, lay_qm['overlaps'], lay_qm['outOfViewport']))
         pg.evaluate("() => document.getElementById('a1QuestToggle').click()")
         pg.wait_for_timeout(200)
         # 모바일 전투 스모크: 문 → 실외 진출 → 엄지 버튼 공격
@@ -835,7 +833,7 @@ def run_mobile(p, base):
               if (S.mp < 20) S.mp = S.maxMp;  /* QA: 저프레임에서 마력 재생이 공격 소모를 못 따라가는 것 방지 */
               if (Math.hypot(p.x - 17, p.z + 3.4) > 7) { p.x = 17.0; p.z = -3.4; }
               window.A1.aimNearest();
-              document.getElementById('tAtk').dispatchEvent(new Event('touchstart'));
+              document.getElementById('tAtk').click();   /* HUD v3 공격 버튼 = click 핸들러 */
             }""")
             pg.wait_for_timeout(320)
             if pg.evaluate("() => window.A1.debugState().kills") > kills0:
@@ -859,7 +857,7 @@ def run_mobile(p, base):
         except Exception as e:
             print('mobile goddess descent auto wait timeout: %s' % e, flush=True)
         pg.wait_for_timeout(500)
-        cf = pg.evaluate("() => ({ vis: !document.getElementById('tAct').classList.contains('a1-hidden'), pr: !document.getElementById('a1Prompt').classList.contains('a1-hidden'), tgt: window.A1.debugState().interactTarget, lay: window.A1.checkLayout(), ov: !document.getElementById('a1FlashVideo').classList.contains('a1-hidden'), src: document.getElementById('a1FlashVideoEl').getAttribute('src'), g: window.A1.goddessShrine().source })")
+        cf = pg.evaluate("() => ({ vis: !document.getElementById('tAct').classList.contains('is-hidden'), pr: !document.getElementById('a1Prompt').classList.contains('a1-hidden'), tgt: window.A1.debugState().interactTarget, lay: window.A1.checkLayout(), ov: !document.getElementById('a1FlashVideo').classList.contains('a1-hidden'), src: document.getElementById('a1FlashVideoEl').getAttribute('src'), g: window.A1.goddessShrine().source })")
         record('F.interact-campfire', cf['vis'] and cf['pr'] and cf['tgt'] == 'campfire' and cf['lay']['overlaps'] == [],
                '모닥불 근처 상호작용 팝업=%s·%s target=%s overlaps=%s' % (cf['vis'], cf['pr'], cf['tgt'], cf['lay']['overlaps']))
         record('F.goddess-descent-auto-mobile', cf['ov'] and str(cf['src']).endswith('assets/video/goddess-descent.mp4') and cf['g'] == 'auto',
@@ -993,20 +991,20 @@ def run_v4_desktop(p, base):
         # ── V4.3 하단 중앙 EXP 바 + expToNext ×2 곡선 ──
         exp = pg.evaluate("""() => {
           const A = window.Act1Config; const wrap = document.getElementById('a1ExpBar').getBoundingClientRect(), bar = document.getElementById('barExp').getBoundingClientRect();
-          const inStats = document.getElementById('a1Stats').contains(document.getElementById('barExp')) || document.getElementById('a1Stats').contains(document.getElementById('a1ExpBar'));
+          const inStats = (() => { const s = document.querySelector('#a1HudV3 [data-hv3id="status"]'); return !!(s && (s.contains(document.getElementById('barExp')) || s.contains(document.getElementById('a1ExpBar')))); })();
           const S = window.A1.S; const old = S.exp; S.exp = 30; window.A1.updateHud();
           const txt = document.getElementById('txtExp').textContent, aria = document.getElementById('a1ExpBar').getAttribute('aria-valuenow'), scale = document.querySelector('#barExp > i').style.transform;
           S.exp = old; window.A1.updateHud();
           const cs = getComputedStyle(document.querySelector('#barExp > i'));
           return { curve: A.EXP_TO_NEXT.slice(), max: A.MAX_LEVEL, exps: { dog: A.MONSTERS.dog.exp, slime: A.MONSTERS.slime.exp, bandit: A.MONSTERS.bandit.exp }, aggro: { dog: A.MONSTERS.dog.aggro, slime: A.MONSTERS.slime.aggro, bandit: A.MONSTERS.bandit.aggro }, aggroCfg: A.AGGRO,
             wrap: wrap.toJSON(), bar: bar.toJSON(), inStats: inStats, count: document.querySelectorAll('#barExp').length, txt: txt, aria: aria, scale: scale, bg: cs.backgroundImage.slice(0, 130), h: bar.height, vw: window.innerWidth, vh: window.innerHeight,
-            statsBars: document.querySelectorAll('#a1Stats .a1-bar').length };
+            statsBars: document.querySelectorAll('#a1HudV3 .hv3-bar').length };
         }""")
         record('V4.exp-curve-x2', exp['curve'] == [60, 96, 132, 172, 216, 264, 320, 380, 450] and exp['max'] == 10 and exp['exps'] == {'dog': 18, 'slime': 22, 'bandit': 42},
                'EXP_TO_NEXT ×2 = %s (Lv1→2 60 = 들개 %.1f마리·슬라임 %.1f마리 / 2→3 96 = 들개 %.1f마리) · 몹 EXP %s' % (exp['curve'], 60 / 18.0, 60 / 22.0, 96 / 18.0, exp['exps']))
         record('V4.exp-progress', exp['txt'] == 'EXP 50%' and exp['aria'] == '50' and 'scaleX(0.5)' in exp['scale'], 'exp 30/60 → %s · aria=%s · %s (하단 바가 곡선과 같은 비율)' % (exp['txt'], exp['aria'], exp['scale']))
-        record('V4.exp-bar-bottom-center', abs((exp['bar']['left'] + exp['bar']['right']) / 2 - exp['vw'] / 2) <= 2 and exp['bar']['bottom'] <= exp['vh'] - 4 and exp['bar']['top'] > exp['vh'] * 0.9 and 4 <= exp['bar']['height'] <= 6 and exp['count'] == 1 and not exp['inStats'] and 0.30 <= exp['bar']['width'] / exp['vw'] <= 0.46 and 'linear-gradient' in exp['bg'] and exp['statsBars'] == 2,
-               'EXP 바 하단 정중앙 중심x=%.0f(화면중앙 %.0f) bottom=%.0f(여백 %d) 높이 %.0fpx 폭 %.0f(%.0f%%) · 단일(좌상단 HP/MP 바 %d개만) · 금빛 그라데이션' % ((exp['bar']['left'] + exp['bar']['right']) / 2, exp['vw'] / 2, exp['bar']['bottom'], exp['vh'] - exp['bar']['bottom'], exp['h'], exp['bar']['width'], exp['bar']['width'] / exp['vw'] * 100, exp['statsBars']))
+        record('V4.exp-bar-bottom-center', abs((exp['bar']['left'] + exp['bar']['right']) / 2 - exp['vw'] / 2) <= 1 and abs(exp['bar']['bottom'] - exp['vh']) <= 0.8 and 3 <= exp['bar']['height'] <= 5 and exp['count'] == 1 and not exp['inStats'] and abs(exp['bar']['width'] - exp['vw']) <= 1 and 'linear-gradient' in exp['bg'] and exp['statsBars'] == 2,
+               'HUD v3 EXP 바 — 화면 맨 아래 끝 1줄 전체 폭 중심x=%.0f(화면중앙 %.0f) bottom=%.0f 높이 %.0fpx 폭 %.0f(%.0f%%) · 단일(좌상단 HP/MP 바 %d개만) · 금빛 그라데이션' % ((exp['bar']['left'] + exp['bar']['right']) / 2, exp['vw'] / 2, exp['bar']['bottom'], exp['h'], exp['bar']['width'], exp['bar']['width'] / exp['vw'] * 100, exp['statsBars']))
         lay0 = pg.evaluate('() => window.A1.checkLayout()')
         record('V4.exp-layout', lay0['overlaps'] == [] and lay0['outOfViewport'] == [] and lay0['centerClear'], 'EXP 바 포함 HUD overlaps=%s oov=%s 점유 %.1f%%' % (lay0['overlaps'], lay0['outOfViewport'], lay0['coverage'] * 100))
 
@@ -1028,15 +1026,21 @@ def run_v4_desktop(p, base):
                '밤 전환 → 크로스페이드 village(vol %s·정지 %s) → village-night(vol %s·재생 %s)' % (aun['players']['village']['volume'], aun['players']['village']['paused'], aun['players']['village-night']['volume'], aun['playing']['paused'] is False))
         pg.evaluate("() => window.Act1Audio.setTimeOfDay('day')")
         pg.wait_for_timeout(300)
-        pg.evaluate("() => document.getElementById('a1MuteBtn').click()")
+        # HUD v3 — 음소거는 우상단 4번째 실버 아이콘(☰ 메뉴) 팝오버 안 스킬/소리 영역에서 토글
+        pg.evaluate("() => window.A1.toggleMenu('menu')")
+        pg.wait_for_timeout(250)
+        m0 = pg.evaluate("() => { const p = document.getElementById('a1MenuPop'); const b = document.getElementById('a1MpSoundBtn'); const r = p.getBoundingClientRect(); return { open: window.A1.menuState().open, vis: !p.classList.contains('a1-hidden'), btn: b ? b.textContent.trim() : null, hasSkills: p.textContent.indexOf('기본 공격') >= 0, hasSound: p.textContent.indexOf('사운드') >= 0, inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5 }; }")
+        pg.evaluate("() => document.getElementById('a1MpSoundBtn').click()")
         pg.wait_for_timeout(300)
-        m1 = pg.evaluate("() => { const a = window.Act1Audio.debugState(); const b = document.getElementById('a1MuteBtn'); return { muted: a.muted, paused: a.playing.paused, label: b.getAttribute('aria-label'), pressed: b.getAttribute('aria-pressed'), body: document.body.classList.contains('a1-muted'), lbl: document.getElementById('a1MuteLbl').textContent, stored: a.mutedStored, rect: b.getBoundingClientRect().toJSON() }; }")
-        record('V4.audio-mute-on', m1['muted'] and m1['paused'] and m1['label'] == '소리 켜기' and m1['pressed'] == 'true' and m1['body'] and m1['lbl'] == '음소거' and m1['stored'],
-               '우상단 음소거 토글 → muted=%s paused=%s aria=%s 라벨=%s' % (m1['muted'], m1['paused'], m1['label'], m1['lbl']))
-        pg.evaluate("() => document.getElementById('a1MuteBtn').click()")
+        m1 = pg.evaluate("() => { const a = window.Act1Audio.debugState(); const b = document.getElementById('a1MpSoundBtn'); return { muted: a.muted, paused: a.playing.paused, label: b ? b.textContent.trim() : null, stored: a.mutedStored, txt: document.getElementById('a1MenuPop').textContent }; }")
+        record('V4.audio-mute-on', m0['open'] == 'menu' and m0['vis'] and m0['hasSkills'] and m0['hasSound'] and m0['inView'] and m0['btn'] == '소리 끄기' and m1['muted'] and m1['paused'] and m1['label'] == '소리 켜기' and m1['stored'] and '꺼짐' in m1['txt'],
+               'HUD v3 ☰ 메뉴 팝오버(스킬+소리·화면 안) → 소리 끄기 → muted=%s paused=%s 버튼="%s"' % (m1['muted'], m1['paused'], m1['label']))
+        pg.evaluate("() => document.getElementById('a1MpSoundBtn').click()")
         pg.wait_for_timeout(600)
-        m2 = pg.evaluate("() => { const a = window.Act1Audio.debugState(); return { muted: a.muted, paused: a.playing.paused, label: document.getElementById('a1MuteBtn').getAttribute('aria-label'), lbl: document.getElementById('a1MuteLbl').textContent, vol: a.playing.volume }; }")
-        record('V4.audio-mute-off', (not m2['muted']) and (not m2['paused']) and m2['label'] == '소리 끄기' and m2['lbl'] == '소리', '다시 누르면 소리 켜짐 muted=%s paused=%s vol=%s' % (m2['muted'], m2['paused'], m2['vol']))
+        m2 = pg.evaluate("() => { const a = window.Act1Audio.debugState(); const b = document.getElementById('a1MpSoundBtn'); return { muted: a.muted, paused: a.playing.paused, label: b ? b.textContent.trim() : null, txt: document.getElementById('a1MenuPop').textContent, vol: a.playing.volume }; }")
+        record('V4.audio-mute-off', (not m2['muted']) and (not m2['paused']) and m2['label'] == '소리 끄기' and '켜짐' in m2['txt'], '다시 누르면 소리 켜짐 muted=%s paused=%s vol=%s' % (m2['muted'], m2['paused'], m2['vol']))
+        pg.evaluate("() => window.A1.closeMenu()")
+        pg.wait_for_timeout(150)
 
         # ── V4.5 PR #782 확장 마을 자동 반영 + 스폰 가드(지붕·안전지대 0건) ──
         st = read_state(pg)
@@ -1189,9 +1193,10 @@ def run_v4_desktop(p, base):
         pg.wait_for_timeout(300)
         sz1 = pg.evaluate("() => { const m = window.A1.spawnMob('dog', 21.5, 2.5); return m ? [m.homeX, m.homeZ] : null; }")
         pg.wait_for_timeout(1500)
-        szA = pg.evaluate("""() => { const s = window.A1.debugState(); const mm = s.ai.mobs.filter(m => Math.abs(m.x - 21.5) < 1.8 && Math.abs(m.z - 2.5) < 1.8); return { states: mm.map(m => m.state), chasers: s.ai.chasers, byReason: s.ai.releasesByReason }; }""")
+        # 문 통로 스폰 가드가 (21.5,2.5)를 통로 밖 유효 자리로 이주시킬 수 있으므로 실제 홈(sz1) 기준으로 상태를 읽는다
+        szA = pg.evaluate("""([hx, hz]) => { const s = window.A1.debugState(); const mm = s.ai.mobs.filter(m => Math.abs(m.x - hx) < 1.8 && Math.abs(m.z - hz) < 1.8); return { states: mm.map(m => m.state), chasers: s.ai.chasers, byReason: s.ai.releasesByReason }; }""", sz1 or [21.5, 2.5])
         record('V4.ai-safe-zone-no-aggro', sz1 is not None and len(szA['states']) >= 1 and all(x == 'idle' for x in szA['states']) and szA['chasers'] == 0,
-               '플레이어 안전지대(17.5,2.5) · 문 밖 1.0m 들개(21.5,2.5)는 달려들지 않음 states=%s chasers=%d' % (szA['states'], szA['chasers']))
+               '플레이어 안전지대(17.5,2.5) · 문 밖 들개 홈 %s 는 달려들지 않음 states=%s chasers=%d' % (sz1, szA['states'], szA['chasers']))
         pg.evaluate("() => { const p = window.A1.player; p.x = 23.0; p.z = 2.5; window.A1.setCamYaw(0.6); }")
         try:
             pg.wait_for_function("() => window.A1.debugState().ai.chasers >= 1", timeout=7000)
@@ -1300,9 +1305,9 @@ def run_v4_mobile(p, base):
         pg.wait_for_timeout(900)
         finish_wake(pg, 'qa')   # ① 침대 기상 클로즈업 종료 후 조이스틱 테스트
         # EXP 바 모바일 폭 36~44% · 하단 중앙 · 겹침 0
-        exm = pg.evaluate("""() => { const w = document.getElementById('a1ExpBar').getBoundingClientRect(), b = document.getElementById('barExp').getBoundingClientRect(); const st = document.getElementById('a1Stick').getBoundingClientRect(), atk = document.getElementById('tAtk').getBoundingClientRect(); const lay = window.A1.checkLayout(); return { w: w.width, bw: b.width, h: b.height, cx: (b.left + b.right) / 2, by: b.bottom, vw: innerWidth, vh: innerHeight, stickRight: st.right, atkLeft: atk.left, lay: lay }; }""")
-        record('V4.exp-mobile-size', 0.36 <= exm['bw'] / exm['vw'] <= 0.44 and abs(exm['cx'] - exm['vw'] / 2) <= 2 and 4 <= exm['h'] <= 6 and exm['by'] <= exm['vh'] - 4 and exm['bw'] + 0 > 0 and exm['lay']['overlaps'] == [] and exm['lay']['outOfViewport'] == [] and exm['lay']['centerClear'],
-               '모바일 844×390 EXP 바 폭 %.0fpx(%.0f%%) 높이 %.0fpx 중심 %.0f(중앙 %.0f) bottom %.0f(여백 %d) · overlaps=%s' % (exm['bw'], exm['bw'] / exm['vw'] * 100, exm['h'], exm['cx'], exm['vw'] / 2, exm['by'], exm['vh'] - exm['by'], exm['lay']['overlaps']))
+        exm = pg.evaluate("""() => { const w = document.getElementById('a1ExpBar').getBoundingClientRect(), b = document.getElementById('barExp').getBoundingClientRect(); const st = document.getElementById('a1Stick').getBoundingClientRect(), atk = document.getElementById('tAtk').getBoundingClientRect(); const slots = document.getElementById('hv3SlotRow').getBoundingClientRect(); const lay = window.A1.checkLayout(); return { w: w.width, bw: b.width, h: b.height, cx: (b.left + b.right) / 2, by: b.bottom, vw: innerWidth, vh: innerHeight, stickRight: st.right, atkLeft: atk.left, slots: [Math.round(slots.left), Math.round(slots.right), Math.round(slots.top), Math.round(slots.bottom)], slotCount: document.querySelectorAll('#hv3SlotRow .hv3-slot').length, lay: lay }; }""")
+        record('V4.exp-mobile-size', abs(exm['bw'] - exm['vw']) <= 1 and abs(exm['cx'] - exm['vw'] / 2) <= 1 and 3 <= exm['h'] <= 5 and abs(exm['by'] - exm['vh']) <= 0.8 and exm['lay']['overlaps'] == [] and exm['lay']['outOfViewport'] == [] and exm['lay']['centerClear'] and exm['slotCount'] == 8 and exm['slots'][1] <= exm['atkLeft'] and exm['slots'][0] >= exm['stickRight'],
+               '모바일 844×390 HUD v3 — EXP 바 전체 폭 %.0fpx 높이 %.0fpx 중심 %.0f bottom %.0f · 퀵슬롯 8칸 %s · overlaps=%s · 중앙 개방=%s' % (exm['bw'], exm['h'], exm['cx'], exm['by'], exm['slots'], exm['lay']['overlaps'], exm['lay']['centerClear']))
         jump0 = pg.evaluate("() => window.A1.debugState().joystick")
 
         # 플로팅 조이스틱 — 왼편(210,250) 터치 → 그 지점이 기준점
@@ -1379,37 +1384,39 @@ def run_v5_ep2(p, base):
         }""", [NOTCH_L, NOTCH_R, NOTCH_B])
         pg.wait_for_timeout(300)
         lay = pg.evaluate('() => window.A1.checkLayout()')
-        geo = pg.evaluate("""() => { const R = (id) => { const e = document.getElementById(id); if (!e) return null; const r = e.getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom), w: Math.round(r.width) }; };
-          return { st: R('a1Stats'), qb: R('a1QuestToggle'), bag: R('a1BagBtn'), mute: R('a1MuteBtn'), mm: R('a1Minimap'), wrap: R('a1MiniWrap'), atk: R('tAtk'), dodge: R('tDodge'), hp: R('pBtnHp'), mp: R('pBtnMp'), stick: R('a1Stick'), exp: R('a1ExpBar'), vw: innerWidth, vh: innerHeight, insets: window.A1.hudLayout.viewport.safe }; }""")
-        top_ok = geo['st']['l'] >= NOTCH_L and geo['qb']['l'] >= NOTCH_L and geo['wrap']['r'] <= 844 - NOTCH_R and geo['mm']['r'] <= 844 - NOTCH_R and geo['bag']['l'] >= NOTCH_L and geo['mute']['r'] <= 844 - NOTCH_R
-        thumb_ok = geo['atk']['r'] <= 844 - NOTCH_R and geo['dodge']['r'] <= 844 - NOTCH_R and geo['hp']['b'] <= 390 - NOTCH_B + 1 and geo['mp']['r'] <= 844 - NOTCH_R and geo['stick']['l'] >= NOTCH_L and geo['stick']['b'] <= 390 - NOTCH_B + 1
-        exp_ok = abs((geo['exp']['l'] + geo['exp']['r']) / 2 - 422) <= 2 and geo['exp']['b'] <= 390 - NOTCH_B + 1
+        geo = pg.evaluate("""() => { const R = (id) => { const e = document.getElementById(id); if (!e) return null; const r = e.getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) }; };
+          const gold = document.querySelector('#a1HudV3 [data-hv3id="gold"]').getBoundingClientRect();
+          return { st: R('a1Emblem'), bars: R('barHp'), qb: R('a1QuestToggle'), bag: R('a1BagBtn'), menu: R('a1MenuSettings'), mm: R('a1Minimap'), atk: R('tAtk'), dodge: R('tDodge'), hp: R('pBtnHp'), mp: R('pBtnMp'), stick: R('a1Stick'), exp: R('a1ExpBar'), slots: R('hv3SlotRow'), gold: { l: Math.round(gold.left), r: Math.round(gold.right), t: Math.round(gold.top) }, vw: innerWidth, vh: innerHeight, insets: window.A1.hudLayout.viewport.safe }; }""")
+        top_ok = geo['st']['l'] >= NOTCH_L and geo['bars']['l'] >= NOTCH_L and geo['qb']['l'] >= NOTCH_L and geo['menu']['r'] <= 844 - NOTCH_R and geo['mm']['r'] <= 844 - NOTCH_R and geo['mm']['l'] >= NOTCH_L and geo['bag']['l'] >= NOTCH_L
+        thumb_ok = geo['atk']['r'] <= 844 - NOTCH_R and geo['dodge']['r'] <= 844 - NOTCH_R and geo['hp']['b'] <= 390 - NOTCH_B + 1 and geo['mp']['r'] <= 844 - NOTCH_R and geo['stick']['l'] >= NOTCH_L and geo['stick']['b'] <= 390 - NOTCH_B + 1 and geo['slots']['b'] <= 390 - NOTCH_B + 1
+        exp_ok = abs((geo['exp']['l'] + geo['exp']['r']) / 2 - 422) <= 2 and abs(geo['exp']['b'] - (390 - NOTCH_B)) <= 1 and geo['slots']['b'] <= geo['exp']['t'] + 1
+        gold_ok = abs((geo['gold']['l'] + geo['gold']['r']) / 2 - 422) <= 2 and geo['gold']['t'] < 12
         ins = geo['insets'] or {}
-        record('V5.notch-safe-area', ins.get('left') == NOTCH_L and ins.get('right') == NOTCH_R and ins.get('bottom') == NOTCH_B and top_ok and thumb_ok and exp_ok and lay['overlaps'] == [] and lay['outOfViewport'] == [],
-               '안전영역 L%s R%s B%s → 좌상단 x=%s · 상단메뉴 right=%s · 미니맵 right=%s · 공격 right=%s · 조이스틱 left=%s bottom=%s · EXP 중심=%s bottom=%s · overlaps=%s oov=%s' % (ins.get('left'), ins.get('right'), ins.get('bottom'), geo['st']['l'], geo['wrap']['r'], geo['mm']['r'], geo['atk']['r'], geo['stick']['l'], geo['stick']['b'], (geo['exp']['l'] + geo['exp']['r']) // 2, geo['exp']['b'], lay['overlaps'], lay['outOfViewport']))
-        # 초상화 — 마법사 ♀ 원화 크롭(256×256)
-        por = pg.evaluate("() => { const i = document.getElementById('a1PortraitImg'); return { src: i.getAttribute('src'), nw: i.naturalWidth, nh: i.naturalHeight, w: Math.round(i.getBoundingClientRect().width) }; }")
-        record('V5.portrait-mage-f', str(por['src']).endswith('assets/portraits/act1-hero-mage-f.jpg') and por['nw'] == 256 and por['nh'] == 256 and por['w'] >= 40,
-               '초상화 %s (%dx%d, %dpx)' % (por['src'], por['nw'], por['nh'], por['w']))
-        # 상단 메뉴 5버튼 — 퀘스트 토글 · 스킬/직위/설정 팝오버
+        record('V5.notch-safe-area', ins.get('left') == NOTCH_L and ins.get('right') == NOTCH_R and ins.get('bottom') == NOTCH_B and top_ok and thumb_ok and exp_ok and gold_ok and lay['overlaps'] == [] and lay['outOfViewport'] == [],
+               '안전영역 L%s R%s B%s → 좌상단 x=%s · 상단 메뉴 right=%s · 미니맵 %s~%s · 공격 right=%s · 조이스틱 left=%s bottom=%s · EXP 중심=%s bottom=%s · 골드 중심=%s · overlaps=%s oov=%s' % (ins.get('left'), ins.get('right'), ins.get('bottom'), geo['st']['l'], geo['menu']['r'], geo['mm']['l'], geo['mm']['r'], geo['atk']['r'], geo['stick']['l'], geo['stick']['b'], (geo['exp']['l'] + geo['exp']['r']) // 2, geo['exp']['b'], (geo['gold']['l'] + geo['gold']['r']) // 2, lay['overlaps'], lay['outOfViewport']))
+        # 초상화 — 마법사 ♀ 원화 크롭(256×256) · HUD v3 원형 프레임(setPortrait)
+        por = pg.evaluate("() => { const i = document.getElementById('a1PortraitImg'); const box = document.getElementById('a1Emblem').getBoundingClientRect(); return { src: i.getAttribute('src'), nw: i.naturalWidth, nh: i.naturalHeight, w: Math.round(i.getBoundingClientRect().width), emblemW: Math.round(box.width), hasPortrait: document.getElementById('a1Emblem').classList.contains('has-portrait') }; }")
+        record('V5.portrait-mage-f', str(por['src']).endswith('assets/portraits/act1-hero-mage-f.jpg') and por['nw'] == 256 and por['nh'] == 256 and por['w'] >= 34 and por['hasPortrait'] and abs(por['emblemW'] - 40) <= 1,
+               'HUD v3 좌상단 원형 초상화 %s (%dx%d, %dpx / 메달리온 %dpx)' % (por['src'], por['nw'], por['nh'], por['w'], por['emblemW']))
+        # 우상단 실버 아이콘 4개 — 퀘스트 패널 토글 · ☰ 메뉴(스킬+소리) · 직위/칭호 팝오버
         pg.evaluate("() => document.getElementById('a1MenuQuests').click()")
         pg.wait_for_timeout(220)
         q_open = pg.evaluate("() => !document.getElementById('a1Quests').classList.contains('a1-hidden')")
         pg.evaluate("() => document.getElementById('a1MenuQuests').click()")
         pg.wait_for_timeout(220)
         q_closed = pg.evaluate("() => document.getElementById('a1Quests').classList.contains('a1-hidden')")
-        record('V5.menu-quests', q_open and q_closed, '상단 메뉴 [퀘스트] → 퀘스트 패널 열림=%s 닫힘=%s' % (q_open, q_closed))
+        record('V5.menu-quests', q_open and q_closed, '상단 메뉴 [퀘스트] → 퀘스트 선택 패널 열림=%s 닫힘=%s' % (q_open, q_closed))
         pops = {}
-        for k in ('skills', 'rank', 'settings'):
-            pg.evaluate("(k) => document.getElementById(k === 'skills' ? 'a1MenuSkills' : (k === 'rank' ? 'a1MenuRank' : 'a1MenuSettings')).click()", k)
+        for k in ('menu', 'rank'):
+            pg.evaluate("(k) => document.getElementById(k === 'rank' ? 'a1MenuRank' : 'a1MenuSettings').click()", k)
             pg.wait_for_timeout(220)
             pops[k] = pg.evaluate("() => { const p = document.getElementById('a1MenuPop'); const r = p.getBoundingClientRect(); return { vis: !p.classList.contains('a1-hidden'), txt: p.textContent, l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom), open: window.A1.menuState().open }; }")
         pg.evaluate("() => document.getElementById('a1MenuPopClose').click()")
         pg.wait_for_timeout(160)
         closed = pg.evaluate("() => document.getElementById('a1MenuPop').classList.contains('a1-hidden') && window.A1.menuState().open === null")
         pops_fit = all(0 <= pops[k]['l'] and pops[k]['r'] <= 844 and pops[k]['t'] >= 0 and pops[k]['b'] <= 390 for k in pops)
-        record('V5.menu-popovers', pops['skills']['vis'] and pops['skills']['open'] == 'skills' and '기본 공격' in pops['skills']['txt'] and '강공격' in pops['skills']['txt'] and pops['rank']['vis'] and pops['rank']['open'] == 'rank' and '고향의 청년' in pops['rank']['txt'] and '수습 순례 기사' in pops['rank']['txt'] and '칭호' in pops['rank']['txt'] and pops['settings']['vis'] and '사운드' in pops['settings']['txt'] and closed and pops_fit,
-               '스킬·직위·설정 팝오버 3종 + 닫기=%s · 화면 안=%s (직위="%s")' % (closed, pops_fit, pops['rank']['txt'][:34]))
+        record('V5.menu-popovers', pops['menu']['vis'] and pops['menu']['open'] == 'menu' and '기본 공격' in pops['menu']['txt'] and '강공격' in pops['menu']['txt'] and '사운드' in pops['menu']['txt'] and '소리 끄기' in pops['menu']['txt'] and pops['rank']['vis'] and pops['rank']['open'] == 'rank' and '고향의 청년' in pops['rank']['txt'] and '수습 순례 기사' in pops['rank']['txt'] and '칭호' in pops['rank']['txt'] and closed and pops_fit,
+               'HUD v3 ☰ 메뉴(스킬+소리)·직위 팝오버 2종 + 닫기=%s · 화면 안=%s (직위="%s")' % (closed, pops_fit, pops['rank']['txt'][:34]))
         # 여관 BGM(8곡째) — 수동 전환 → 실제 재생 → 해제
         pg.evaluate("() => window.A1.setMusicZone('inn')")
         try:
