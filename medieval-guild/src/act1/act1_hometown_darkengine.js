@@ -42,8 +42,18 @@
 // · 2026-12-26 잔디바닥 상향 평준화 — 박지훈 님 "망루 잔디바닥 좋네" · "기준은 좋은쪽으로 올려":
 //     PR #792 3구역 망루 terrainBlend(월드좌표 3겹 회전 샘플 + fbm 매크로 얼룩)를 고향 마을 황금 오후 무드로 이식.
 //     짙은 이끼 초록 · 올리브 잔디 · 햇빛 연두 · 누런 마른 풀 패치 · 길가/건물 발치/밀밭 주변/시냇가 흙 · 잔자갈, 단색 타일 반복 0.
+// · 2026-12-26 다크엔진 공식 자연·조경 표준 실배선 — PR #798 nature_darkengine.js:
+//     원뿔 소나무(HillPines)·감자 돌(HillRocks, 마을 바위 26) 폐기 → createTreeLibrary() 5종(소나무·참나무·자작나무·버드나무·고사목)
+//     + createFracturedRockPool() 20종(각진 평면 절단 · Triplanar 지층 · 윗면 이끼) + scatterLandscape() 2구역(북쪽 능선 140 · 남쪽/시냇가 회랑 100).
+//     밑동 3단 식재(관목·고사리·작은 돌) · 제외 구역(도로·밀밭·건물·목책·냇물) 위반 0 · 원거리(그림자 카메라 밖) 나무 castShadow=false.
 // ─────────────────────────────────────────────────────────────────────────────
 import * as THREE from '../../vendor/three/three.module.min.js';
+// 2026-12-26 PR #798 다크엔진 공식 자연·조경 표준 — 각진 이끼 바위 20종 · 알파 카드 수목 5종 · 조경 산포기
+import {
+  createTreeLibrary, createFracturedRockPool, scatterLandscape,
+  distanceToPolyline as natureDistanceToPolyline,
+  NATURE_STANDARD, SPECIES_IDS
+} from './nature_darkengine.js';
 
 export const MODULE_ID = 'act1_hometown_darkengine';
 export const MODULE_VERSION = '1.0.0';
@@ -1893,256 +1903,203 @@ function buildFarMountains(ctx) {
 }
 
 /* ═════════════════════════════════════════════════════════════════════════════
-   중경 외곽 구릉(마을 바로 뒤 민둥한 초록 언덕) 위의 소나무 군락 + 이끼 낀 바위
-   — 박지훈 님 "약간 먼 언덕에도 나무나 돌좀 넣자"(IMG_3617): 골프장처럼 밋밋한 구릉 사면에
-     낮은 다각형 소나무 56그루(cluster)와 이끼 바위 18개를 InstancedMesh 로 흩어 배치한다.
-   · 경로·기존 나무·오두막·목책 반경 안은 피하고 시드 고정(결정적) · 지형 높이에 접지
+   2026-12-26 다크엔진 공식 자연·조경 표준 실배선 — PR #798 nature_darkengine.js
+   · 박지훈 님 기준선: "거북이 등껍질(감자) 돌" · "원뿔 소나무" · "종이 나무" 탈출.
+   · 기존 7층 원뿔 소나무(HillPines)와 회전 다면체 감자 바위(HillRocks)를 폐기하고,
+     createTreeLibrary() 5종(소나무·참나무·자작나무·버드나무·고사목) + createFracturedRockPool() 20종
+     (각진 평면 절단 · Triplanar 지층 · 윗면 이끼) + scatterLandscape() 로 교체한다.
+   · 마을 북·서·동·남 외곽 구릉 링(r 29~60m, 중심 0,-4) + 시냇가 버드나무 회랑(시냇물 중심선 11m 이내).
+   · 제외 구역 우선 필터: 목책 안전지대 · 흙길 7개 · 밀밭/풍차/물레방아/건초/돌담/다리/연못 · 오두막 터 ·
+     기존 아덴 실사 나무 41그루 주변. 위반 0을 scatterLandscape + 독립 감사(audit)로 이중 검증.
+   · 원거리(그림자 카메라 밖) 나무는 castShadow = false — scatterLandscape near/far 분리.
    ═════════════════════════════════════════════════════════════════════════════ */
-function makeHillPineGeo() {
-  // 7층 원뿔 소나무 — 전체 높이 약 1.0(인스턴스 스케일 = 미터 키), 층마다 살짝 비틀고 가늘게
-  const tiers = [
-    [0.215, 0.215, 0.30], [0.192, 0.325, 0.27], [0.168, 0.435, 0.25], [0.142, 0.545, 0.225],
-    [0.116, 0.650, 0.205], [0.092, 0.748, 0.19], [0.066, 0.838, 0.175]
-  ];
-  const parts = [];
-  for (let i = 0; i < tiers.length; i++) {
-    const [r, y0, h] = tiers[i];
-    const g = new THREE.ConeGeometry(r, h, 8, 1, true);
-    g.rotateY(i * 0.47);
-    g.scale(1 + (i % 2 ? 0.10 : -0.07), 1, 1 - (i % 3 ? 0.05 : 0.09));
-    g.translate(0, y0 + h * 0.5, 0);
-    parts.push(g.toNonIndexed());
+export const NATURE_HILL = Object.freeze({
+  seed: (DEFAULT_SEED ^ 0x5ca77e) >>> 0,          // 남쪽·시냇가 회랑(버드나무 19그루) — 기본 시드
+  northSeed: 0x23d21f94,                            // 북쪽 구릉 혼합림(270종 시드 탐색 — 능선 중앙 숲 군락 확보)
+  assetSeed: (DEFAULT_SEED ^ 0x4e415455) >>> 0,
+  splitZ: -12.0,                                    // 북쪽 구릉 z < splitZ · 남쪽/시냇가 회랑 z >= splitZ
+  treeCount: 240,                                   // 북 140 + 남 100
+  rockCount: 34,                                    // 북 20 + 남 14
+  north: Object.freeze({ bounds: Object.freeze({ minX: -56, maxX: 56, minZ: -64, maxZ: -10 }), treeCount: 140, rockCount: 20 }),
+  south: Object.freeze({ bounds: Object.freeze({ minX: -62, maxX: 57, minZ: -12, maxZ: 54 }), treeCount: 100, rockCount: 14 }),
+  ring: Object.freeze({ cx: 0, cz: -4, rIn: 29.0, rOut: 60.0 }),
+  brookCorridor: 11.0,
+  streamWidth: BROOK.width,
+  streamClear: 1.8,
+  shadowCenter: Object.freeze([-7, 5]),
+  shadowDistance: 34,
+  deepDeadChance: 0.10
+});
+
+/** 흙길 7개 가장자리까지의 최단 거리(음수 없음) */
+function distToPathEdge(x, z) {
+  let best = 99;
+  for (let i = 0; i < LAYOUT.paths.length; i++) {
+    const def = LAYOUT.paths[i];
+    const d = natureDistanceToPolyline(def.pts, x, z) - def.width / 2;
+    if (d < best) best = d;
   }
-  const geo = mergeGeos(parts);
-  for (let i = 0; i < parts.length; i++) parts[i].dispose();
-  // 가지결 텍스처가 멀리서도 옹이처럼 보이게 UV 를 두 번 반복
-  const puv = geo.attributes.uv;
-  if (puv) for (let i = 0; i < puv.count; i++) puv.setXY(i, puv.getX(i) * 2.0, puv.getY(i) * 2.4);
-  geo.computeVertexNormals();
-  geo.computeBoundingSphere();
-  return geo;
+  return best;
+}
+function inBrookPondPad(x, z, pad) {
+  const P = BROOK.pond;
+  return Math.hypot((x - P.x) / (P.rx + pad), (z - P.z) / (P.rz + pad)) < 1;
 }
 
-/** 소나무 가지결 절차 텍스처 — 바늘 결이 세로로 흐르는 어두운 솔잎 무늬(0원 · DataTexture) */
-function makePineNeedleTex() {
-  const S = 64, data = new Uint8Array(S * S * 4);
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const u = (x + 0.5) / S, v = (y + 0.5) / S;
-    const streak = pfbm(u, v * 0.22, 26, 3, 731, 2);
-    const clump = pfbm(u, v, 7, 6, 741, 2);
-    const t = clamp(0.22 + streak * 0.54 + clump * 0.40, 0, 1);
-    const i = (y * S + x) * 4;
-    data[i] = c8(16 + t * 42); data[i + 1] = c8(36 + t * 66); data[i + 2] = c8(22 + t * 42); data[i + 3] = 255;
+/** 외곽 구릉 자연 산포 허용 구역 — true 면 나무·바위·밑동 식재를 심어도 되는 자리 */
+function natureHillAllowed(x, z) {
+  const H = NATURE_HILL;
+  const r = Math.hypot(x - H.ring.cx, z - H.ring.cz);
+  const dStream = natureDistanceToPolyline(BROOK.pts, x, z);
+  const brookCorridor = dStream < H.brookCorridor;            // 시냇가 버드나무 회랑
+  if (r < H.ring.rIn && !brookCorridor) return false;          // 마을 안 + 마을 앞 잔디·광장 주변 비움
+  if (r > H.ring.rOut) return false;
+  if (Math.hypot(x + 24, z - 16) < 9.0) return false;          // 아버지 오두막 일대
+  if (isInVillageSafeZone(x, z, 1.6)) return false;            // 목책 안 + 문 4곳 통로
+  if (distToPathEdge(x, z) < 1.8) return false;                // 흙길 7개 가장자리
+  if (wheatFieldSd(x, z) < 1.7) return false;                  // 직사각형 밀밭 v2 + 울타리·경계
+  if (Math.hypot(x - FARM.windmill.x, z - FARM.windmill.z) < 5.4) return false;
+  if (Math.hypot(x - BROOK.watermill.x, z - BROOK.watermill.z) < 5.0) return false;
+  if (inBrookPondPad(x, z, 1.6)) return false;                 // 서쪽 샘 연못
+  for (let i = 0; i < FARM.haystacks.length; i++) {
+    const h = FARM.haystacks[i];
+    if (Math.hypot(x - h.x, z - h.z) < h.r + 1.4) return false;
   }
-  const tex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.generateMipmaps = true; tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true;
-  return tex;
+  if (Math.hypot(x - FARM.cart.x, z - FARM.cart.z) < 2.7) return false;
+  for (let i = 0; i < FARM.stoneWall.length; i++) {
+    if (natureDistanceToPolyline(FARM.stoneWall[i].pts, x, z) < 1.7) return false;
+  }
+  if (Math.hypot(x - BROOK.bridge.x, z - BROOK.bridge.z) < 4.6) return false;   // 아치 다리
+  for (let i = 0; i < LAYOUT.trees.length; i++) {                                // 아덴 실사 나무 41그루
+    const t = LAYOUT.trees[i];
+    if (Math.hypot(x - t.x, z - t.z) < 3.2) return false;
+  }
+  return true;
+}
+
+/** 자연 표준 자산(알파 카드 수목 라이브러리 5종 + 각진 이끼 바위 풀 20종) — 한 번만 만들고 공유 */
+function ensureNatureAssets(ctx) {
+  if (ctx.natureLibrary) return ctx.natureLibrary;
+  ctx.natureLibrary = ctx.track(createTreeLibrary({ seed: NATURE_HILL.assetSeed }));
+  ctx.natureRockPool = ctx.track(createFracturedRockPool({ seed: (NATURE_HILL.assetSeed ^ 0x0c0c) >>> 0, count: NATURE_STANDARD.rock.poolSize }));
+  return ctx.natureLibrary;
 }
 
 function buildHillVegetation(ctx) {
-  const rng = mulberry32(0x4e17);
-  const CX = 0, CZ = -4;                              // 구릉 중심(마을 광장과 같은 기준점)
-  const distToPath = (x, z) => {
-    let best = 99;
-    for (const def of LAYOUT.paths) for (let i = 0; i < def.pts.length - 1; i++) {
-      const ax = def.pts[i][0], az = def.pts[i][1], bx = def.pts[i + 1][0], bz = def.pts[i + 1][1];
-      const vx = bx - ax, vz = bz - az;
-      const t = clamp(((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz), 0, 1);
-      const d = Math.hypot(x - (ax + vx * t), z - (az + vz * t));
-      if (d < best) best = d;
-    }
-    return best;
-  };
-  const nearTree = (x, z, minD) => {
-    for (let i = 0; i < LAYOUT.trees.length; i++) {
-      const t = LAYOUT.trees[i];
-      if ((x - t.x) * (x - t.x) + (z - t.z) * (z - t.z) < minD * minD) return true;
-    }
-    return false;
-  };
-  const clearSpot = (x, z, pad) => {
-    const r = Math.hypot(x - CX, z - CZ);
-    if (r < 30 || r > 60) return false;
-    if (x < -60 || x > 55 || z < -60 || z > 52) return false;
-    if (Math.hypot(x + 24, z - 16) < 9.0) return false;         // 오두막 일대
-    if (distToPath(x, z) < pad) return false;
-    if (nearTree(x, z, 3.4)) return false;
-    if (inFarmOrBrook(x, z, 0.4)) return false;                 // 2026-12-26 확장 — 밀밭·시냇물·풍차·물레방아 제외
-    return true;
-  };
-
-  /* ── 소나무 군락 — 2026-12-26 박지훈 님 "민둥산에 나무 좀 더 넣어" · "북쪽 구릉 전체를 빽빽하게":
-   *   북쪽·북서·북동 구릉 17덩이로 빽빽이(북쪽만 60그루 이상) + 서·동·남 구릉에 작은 군락 3덩이 ── */
-  const clusters = [
-    { deg: -162, r: 37, n: 8,  sa: 0.060, sr: 2.4 },
-    { deg: -155, r: 46, n: 7,  sa: 0.055, sr: 2.4 },
-    { deg: -166, r: 58, n: 6,  sa: 0.050, sr: 2.2 },
-    { deg: -124, r: 45, n: 13, sa: 0.075, sr: 3.2 },
-    { deg: -106, r: 41, n: 12, sa: 0.070, sr: 3.0 },
-    { deg: -88,  r: 46, n: 12, sa: 0.070, sr: 3.0 },
-    { deg: -139, r: 49, n: 11, sa: 0.060, sr: 2.8 },
-    { deg: -70,  r: 43, n: 11, sa: 0.065, sr: 2.8 },
-    { deg: -152, r: 41, n: 8,  sa: 0.050, sr: 2.4 },
-    { deg: -52,  r: 39, n: 8,  sa: 0.050, sr: 2.4 },
-    { deg: -118, r: 34, n: 9,  sa: 0.090, sr: 2.0 },
-    { deg: -78,  r: 34, n: 9,  sa: 0.090, sr: 2.0 },
-    { deg: -98,  r: 36, n: 10, sa: 0.100, sr: 2.2 },
-    { deg: -36,  r: 36, n: 6,  sa: 0.050, sr: 2.2 },
-    // 북서·서북 능선과 바깥 능선 — 민둥한 초록 언덕을 남기지 않는다
-    { deg: -168, r: 50, n: 9,  sa: 0.055, sr: 2.6 },
-    { deg: -176, r: 55, n: 7,  sa: 0.050, sr: 2.4 },
-    { deg: -120, r: 56, n: 8,  sa: 0.060, sr: 2.2 },
-    { deg: -90,  r: 57, n: 8,  sa: 0.070, sr: 2.2 },
-    { deg: -60,  r: 55, n: 7,  sa: 0.060, sr: 2.2 },
-    { deg: -145, r: 56, n: 6,  sa: 0.050, sr: 2.2 },
-    { deg: 164,  r: 47, n: 5,  sa: 0.055, sr: 2.3 },
-    { deg: -24,  r: 50, n: 4,  sa: 0.045, sr: 2.2 },
-    { deg: 112,  r: 46, n: 4,  sa: 0.055, sr: 2.3 }
+  const library = ensureNatureAssets(ctx);
+  const rockPool = ctx.natureRockPool;
+  const H = NATURE_HILL;
+  /* 두 구역을 각각 scatterLandscape 로 심는다 — 한 번에 심으면 잡음 군락이 동·서로 쏠려 북쪽 능선 중앙이 민둥산이 된다.
+   * ① 북쪽 구릉(능선 중앙 혼합림 — northSeed) ② 남쪽·시냇가 회랑(버드나무 — 기본 seed). 구역 경계 z = splitZ 로 서로 겹치지 않는다. */
+  const zones = [
+    { id: 'north', seed: H.northSeed, bounds: H.north.bounds, treeCount: H.north.treeCount, rockCount: H.north.rockCount,
+      allowed: (x, z) => z < H.splitZ && natureHillAllowed(x, z), stream: null },
+    { id: 'south', seed: H.seed, bounds: H.south.bounds, treeCount: H.south.treeCount, rockCount: H.south.rockCount,
+      allowed: (x, z) => z >= H.splitZ && natureHillAllowed(x, z),
+      stream: { pts: BROOK.pts, width: H.streamWidth, clear: H.streamClear } }
   ];
-  const pines = [];
-  const tooClosePine = (x, z) => {
-    for (let i = 0; i < pines.length; i++) {
-      const p = pines[i];
-      if ((x - p.x) * (x - p.x) + (z - p.z) * (z - p.z) < 2.1 * 2.1) return true;
+  const scatters = [];
+  for (let zi = 0; zi < zones.length; zi++) {
+    const zn = zones[zi];
+    const sc = scatterLandscape({
+      seed: zn.seed,
+      bounds: Object.assign({}, zn.bounds),
+      heightAt: getTerrainHeight,
+      library, rockPool, rockPoolSize: rockPool.count,
+      stream: zn.stream || undefined,
+      exclusions: [(x, z) => !zn.allowed(x, z)],
+      shadowCenter: H.shadowCenter, shadowDistance: H.shadowDistance,
+      treeCount: zn.treeCount, rockCount: zn.rockCount,
+      deepDeadChance: H.deepDeadChance
+    });
+    sc.group.name = zi === 0 ? 'HillNatureNorth' : 'HillNatureSouth';
+    sc.group.userData.natureZone = zn.id;
+    ctx.track(sc);
+    ctx.scene.add(sc.group);
+    scatters.push(sc);
+  }
+  ctx.natureScatters = scatters;
+  ctx.natureScatter = scatters[0];   // 하위 호환 — 주 그룹은 북쪽 능선
+
+  /* ── 독립 감사(audit) — 두 구역 인스턴스 전부: 제외 구역·시냇물 여유·구릉 링·원거리 그림자 실측 ── */
+  const streamClear = H.streamWidth / 2 + H.streamClear;
+  const all = { trees: [], boulders: [], shrubs: [], ferns: [], smallRocks: [] };
+  const meshes = [];
+  for (let zi = 0; zi < scatters.length; zi++) {
+    const inst = scatters[zi].instances;
+    all.trees.push(...inst.trees); all.boulders.push(...inst.boulders);
+    all.shrubs.push(...inst.shrubs); all.ferns.push(...inst.ferns); all.smallRocks.push(...inst.smallRocks);
+    meshes.push(...scatters[zi].meshes);
+  }
+  const lists = [['tree', all.trees], ['boulder', all.boulders], ['shrub', all.shrubs], ['fern', all.ferns], ['smallRock', all.smallRocks]];
+  const audit = { total: 0, exclusionViolations: 0, streamViolations: 0, pathMin: Infinity, streamMin: Infinity, ringMin: Infinity, ringMax: 0, north: 0, northPines: 0, bySpecies: {} };
+  for (let i = 0; i < SPECIES_IDS.length; i++) audit.bySpecies[SPECIES_IDS[i]] = 0;
+  for (let li = 0; li < lists.length; li++) {
+    const kind = lists[li][0], arr = lists[li][1];
+    for (let i = 0; i < arr.length; i++) {
+      const p = arr[i];
+      audit.total++;
+      if (!natureHillAllowed(p.x, p.z)) audit.exclusionViolations++;
+      const ds = natureDistanceToPolyline(BROOK.pts, p.x, p.z);
+      if (ds < audit.streamMin) audit.streamMin = ds;
+      if (ds < streamClear - 1e-6) audit.streamViolations++;
+      const dp = distToPathEdge(p.x, p.z);
+      if (dp < audit.pathMin) audit.pathMin = dp;
+      const rr = Math.hypot(p.x - H.ring.cx, p.z - H.ring.cz);
+      if (rr < audit.ringMin) audit.ringMin = rr;
+      if (rr > audit.ringMax) audit.ringMax = rr;
+      if (kind === 'tree') {
+        audit.bySpecies[p.species] = (audit.bySpecies[p.species] || 0) + 1;
+        if (p.z < -18) { audit.north++; if (p.species === 'pine') audit.northPines++; }
+      }
     }
-    return false;
+  }
+  let nearTreeCast = 0, farTreeCast = 0, farTreeMeshes = 0, nearTreeMeshes = 0;
+  for (let i = 0; i < meshes.length; i++) {
+    const m = meshes[i];
+    if (m.userData.natureKind !== 'tree') continue;
+    if (m.userData.tier === 'far') { farTreeMeshes++; if (m.castShadow) farTreeCast += m.count; }
+    else { nearTreeMeshes++; if (m.castShadow) nearTreeCast += m.count; }
+  }
+  let under = { shrubs: 0, ferns: 0, smallRocks: 0, ambientShrubs: 0, ambientFerns: 0, perTree: { shrubs: 0, ferns: 0, rocks: 0 } };
+  let boulders = { total: 0, near: 0, far: 0, byGeometry: rockPool.count };
+  let meshCount = 0, scatterExclusionViolations = 0;
+  const cluster = { coniferCount: 0, broadleafCount: 0 };
+  let nearTrees = 0, farTrees = 0;
+  for (let zi = 0; zi < scatters.length; zi++) {
+    const st = scatters[zi].stats;
+    under.shrubs += st.understory.shrubs; under.ferns += st.understory.ferns; under.smallRocks += st.understory.smallRocks;
+    under.ambientShrubs += st.understory.ambientShrubs; under.ambientFerns += st.understory.ambientFerns;
+    boulders.total += st.boulders.total; boulders.near += st.boulders.near; boulders.far += st.boulders.far;
+    meshCount += st.meshCount; scatterExclusionViolations += st.exclusionViolations;
+    cluster.coniferCount += st.cluster.coniferCount; cluster.broadleafCount += st.cluster.broadleafCount;
+    nearTrees += st.trees.near; farTrees += st.trees.far;
+  }
+  under.perTree = {
+    shrubs: all.trees.length ? all.shrubs.filter((u) => u.tree).length / all.trees.length : 0,
+    ferns: all.trees.length ? all.ferns.filter((u) => u.tree).length / all.trees.length : 0,
+    rocks: all.trees.length ? all.smallRocks.length / all.trees.length : 0
   };
-  for (const c of clusters) {
-    let made = 0, tries = 0;
-    while (made < c.n && tries++ < c.n * 22) {
-      const a = (c.deg * Math.PI) / 180 + (rng() * 2 - 1) * c.sa;
-      const rad = c.r + (rng() * 2 - 1) * c.sr;
-      const x = CX + Math.cos(a) * rad, z = CZ + Math.sin(a) * rad;
-      if (!clearSpot(x, z, 2.6)) continue;
-      if (tooClosePine(x, z)) continue;
-      pines.push({ x, z, h: 7.4 + rng() * 3.4, ry: rng() * TAU, tx: (rng() - 0.5) * 0.06, tz: (rng() - 0.5) * 0.06, tone: rng(), kind: rng() });
-      made++;
-    }
-  }
-  const pineGeo = ctx.track(makeHillPineGeo());
-  const pineTex = ctx.track(makePineNeedleTex());
-  const trunkGeo = ctx.track((() => {
-    const g = new THREE.CylinderGeometry(0.022, 0.042, 0.42, 5, 1);
-    g.translate(0, 0.21, 0);
-    return g;
-  })());
-  const pineMat = ctx.track(new THREE.MeshStandardMaterial({ map: pineTex, color: 0xffffff, roughness: 0.95, metalness: 0 }));
-  pineMat.name = 'hillPineFoliage';
-  const trunkMat = ctx.track(new THREE.MeshStandardMaterial({ color: 0x40301f, roughness: 1, metalness: 0 }));
-  trunkMat.name = 'hillPineTrunk';
-  const pinesMesh = new THREE.InstancedMesh(pineGeo, pineMat, Math.max(1, pines.length));
-  const trunksMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, Math.max(1, pines.length));
-  pinesMesh.name = 'HillPines'; trunksMesh.name = 'HillPineTrunks';
-  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
-  for (let i = 0; i < pines.length; i++) {
-    const P = pines[i];
-    const gy = getTerrainHeight(P.x, P.z);
-    _e.set(P.tx, P.ry, P.tz); _q.setFromEuler(_e);
-    _p.set(P.x, gy - 0.18, P.z); _s.set(P.h, P.h, P.h);
-    _m.compose(_p, _q, _s);
-    pinesMesh.setMatrixAt(i, _m); trunksMesh.setMatrixAt(i, _m);
-    // 황록 ~ 짙은 솔잎 ~ 청록 변주(텍스처에 곱해짐)
-    if (P.kind < 0.34) _c.setRGB(0.80 + P.tone * 0.20, 0.86 + P.tone * 0.16, 0.68 + P.tone * 0.14);
-    else if (P.kind < 0.72) _c.setRGB(0.68 + P.tone * 0.18, 0.80 + P.tone * 0.16, 0.68 + P.tone * 0.12);
-    else _c.setRGB(0.62 + P.tone * 0.18, 0.78 + P.tone * 0.18, 0.78 + P.tone * 0.18);
-    pinesMesh.setColorAt(i, _c);
-  }
-  pinesMesh.count = pines.length; trunksMesh.count = pines.length;
-  pinesMesh.castShadow = true; pinesMesh.receiveShadow = true; pinesMesh.frustumCulled = false;
-  trunksMesh.castShadow = true; trunksMesh.receiveShadow = false; trunksMesh.frustumCulled = false;
-  pinesMesh.instanceMatrix.needsUpdate = true; trunksMesh.instanceMatrix.needsUpdate = true;
-  if (pinesMesh.instanceColor) pinesMesh.instanceColor.needsUpdate = true;
-  ctx.scene.add(pinesMesh); ctx.scene.add(trunksMesh);
-  ctx.hillPines = pinesMesh;
 
-  /* ── 이끼 낀 바위 30개 ── */
-  const rockGeo = ctx.track(new THREE.DodecahedronGeometry(0.5, 1));
-  const ruv = rockGeo.attributes.uv;
-  if (ruv) for (let i = 0; i < ruv.count; i++) ruv.setXY(i, ruv.getX(i) * 1.6, ruv.getY(i) * 1.2);
-  const mossMat = ctx.track(ctx.M.stone.clone());
-  mossMat.name = 'hillRockMoss';
-  mossMat.color = new THREE.Color(0x99a674);
-  const rocksMesh = new THREE.InstancedMesh(rockGeo, mossMat, 30);
-  rocksMesh.name = 'HillRocks';
-  let ri = 0, guard = 0;
-  while (ri < 30 && guard++ < 700) {
-    // 북쪽(마을 뒤) 구릉에 60% — 나머지는 사방 구릉에 흩어
-    let deg, rad;
-    if (ri < 18) { deg = -155 + rng() * 115; rad = 31 + rng() * 23; }
-    else { deg = rng() * 360 - 180; rad = 32 + rng() * 22; }
-    const a = (deg * Math.PI) / 180;
-    const x = CX + Math.cos(a) * rad, z = CZ + Math.sin(a) * rad;
-    if (!clearSpot(x, z, 2.2)) continue;
-    const sc = 0.85 + rng() * 1.25;
-    const gy = getTerrainHeight(x, z);
-    _e.set(rng() * 0.6 - 0.3, rng() * TAU, rng() * 0.6 - 0.3); _q.setFromEuler(_e);
-    _p.set(x, gy + sc * 0.12, z); _s.set(sc * (0.9 + rng() * 0.7), sc * (0.62 + rng() * 0.4), sc * (0.9 + rng() * 0.6));
-    _m.compose(_p, _q, _s);
-    rocksMesh.setMatrixAt(ri, _m);
-    const mossy = rng();
-    if (mossy < 0.6) _c.setRGB(0.70 + rng() * 0.18, 0.86 + rng() * 0.16, 0.58 + rng() * 0.14); // 이끼 덮인 면
-    else _c.setRGB(0.92 + rng() * 0.12, 0.94 + rng() * 0.1, 0.92 + rng() * 0.1);                 // 회색 암면
-    rocksMesh.setColorAt(ri, _c);
-    ri++;
-  }
-  rocksMesh.count = ri;
-  rocksMesh.castShadow = true; rocksMesh.receiveShadow = true; rocksMesh.frustumCulled = false;
-  rocksMesh.instanceMatrix.needsUpdate = true;
-  if (rocksMesh.instanceColor) rocksMesh.instanceColor.needsUpdate = true;
-  ctx.scene.add(rocksMesh);
-  ctx.hillRocks = rocksMesh;
-
-  /* ── 북쪽 구릉 덤불 36그루 — 소나무 사이사이 낮은 잎 카드(InstancedMesh 1콜) ── */
-  const hillBushGeo = ctx.track((() => {
-    const g1 = new THREE.PlaneGeometry(1, 1); g1.translate(0, 0.42, 0);
-    const g2 = g1.clone(); g2.rotateY(Math.PI / 3);
-    const g3 = g1.clone(); g3.rotateY(-Math.PI / 3);
-    return mergeGeos([g1.toNonIndexed(), g2.toNonIndexed(), g3.toNonIndexed()]);
-  })());
-  const MAX_BUSH = 36;
-  const hillBush = new THREE.InstancedMesh(hillBushGeo, ctx.M.leafClump, MAX_BUSH);
-  hillBush.name = 'HillBushes';
-  let hi = 0; guard = 0;
-  const hillBushClear = (x, z) => {
-    const r = Math.hypot(x - CX, z - CZ);
-    if (r < 25.5 || r > 55) return false;
-    if (z > 2) return false;                                   // 남쪽(마을 앞·밀밭·시냇물 쪽)에는 심지 않는다
-    if (x < -58 || x > 53 || z < -58 || z > 53) return false;
-    if (Math.hypot(x + 24, z - 16) < 8.0) return false;
-    if (distToPath(x, z) < 1.9) return false;
-    if (inFarmOrBrook(x, z, 0.3)) return false;
-    return true;
+  ctx.hillStats = {
+    trees: all.trees.length, pines: audit.bySpecies.pine, oaks: audit.bySpecies.oak, birches: audit.bySpecies.birch,
+    willows: audit.bySpecies.willow, dead: audit.bySpecies.dead,
+    northTrees: audit.north, northPines: audit.northPines,
+    nearTrees, farTrees,
+    nearTreeCast, farTreeCast, farTreeMeshes, nearTreeMeshes,
+    bushes: under.shrubs, shrubs: under.shrubs, ferns: under.ferns, smallRocks: under.smallRocks,
+    ambientShrubs: under.ambientShrubs, ambientFerns: under.ambientFerns,
+    rocks: boulders.total, boulders: boulders.total, rockGeometries: boulders.byGeometry, mossyRocks: boulders.total,
+    exclusionViolations: audit.exclusionViolations, streamViolations: audit.streamViolations,
+    scatterExclusionViolations,
+    pathMin: +audit.pathMin.toFixed(2), streamMin: +audit.streamMin.toFixed(2),
+    ringMin: +audit.ringMin.toFixed(2), ringMax: +audit.ringMax.toFixed(2),
+    shadowDistance: H.shadowDistance, meshCount,
+    species: Object.assign({}, audit.bySpecies),
+    perTree: under.perTree,
+    zones: { north: scatters[0].stats.trees.total, south: scatters[1].stats.trees.total },
+    cluster: { coniferCount: cluster.coniferCount, broadleafCount: cluster.broadleafCount }
   };
-  while (hi < MAX_BUSH && guard++ < 900) {
-    // 80% 는 북쪽 구릉(deg -158..-36), 나머지는 둘레 구릉
-    let deg, rad;
-    if (hi < 28) { deg = -158 + rng() * 122; rad = 26 + rng() * 26; }
-    else { deg = rng() * 360 - 180; rad = 27 + rng() * 25; }
-    const a = (deg * Math.PI) / 180;
-    const x = CX + Math.cos(a) * rad, z = CZ + Math.sin(a) * rad;
-    if (!hillBushClear(x, z)) continue;
-    const sc = 1.25 + rng() * 1.5;
-    _e.set(0, rng() * TAU, 0); _q.setFromEuler(_e);
-    _p.set(x, getTerrainHeight(x, z) - 0.05, z);
-    _s.set(sc, sc * (0.72 + rng() * 0.3), sc);
-    _m.compose(_p, _q, _s); hillBush.setMatrixAt(hi, _m);
-    const tone = 0.66 + rng() * 0.38;
-    _c.setRGB(tone * 0.88, tone * 1.02, tone * 0.78);
-    hillBush.setColorAt(hi, _c);
-    hi++;
-  }
-  hillBush.count = hi;
-  hillBush.castShadow = true; hillBush.receiveShadow = true; hillBush.frustumCulled = false;
-  hillBush.instanceMatrix.needsUpdate = true;
-  if (hillBush.instanceColor) hillBush.instanceColor.needsUpdate = true;
-  ctx.scene.add(hillBush);
-  ctx.hillBushes = hillBush;
-
-  /* 통계 — QA·보고용 (북쪽 구릉 소나무 >= 60 그루 요구) */
-  const northPines = pines.filter((p) => p.z < -18).length;
-  ctx.hillStats = { pines: pines.length, northPines, bushes: hi, rocks: ri, mossyRocks: Math.round(ri * 0.6) };
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -4098,28 +4055,53 @@ function buildBushesAndRocks(ctx) {
   bush.instanceMatrix.needsUpdate = true; if (bush.instanceColor) bush.instanceColor.needsUpdate = true;
   ctx.scene.add(bush); ctx.bushes = bush;
 
-  // 바위 — 들판·구릉·숲가장자리
-  const rockGeo = ctx.track(new THREE.DodecahedronGeometry(0.5, 1));
-  // 미터 UV 로 대충 펴기
-  const ruv = rockGeo.attributes.uv; if (ruv) for (let i = 0; i < ruv.count; i++) ruv.setXY(i, ruv.getX(i) * 1.6, ruv.getY(i) * 1.2);
-  const rocks = new THREE.InstancedMesh(rockGeo, ctx.M.stone, 26);
-  rocks.name = 'Rocks';
-  let ri = 0; guard = 0;
-  while (ri < 26 && guard++ < 600) {
-    const ang = rng() * TAU, rad = 9 + rng() * 28;
+  // 바위 — 2026-12-26 다크엔진 공식 각진 이끼 바위 20종 풀(PR #798)로 교체(감자 돌 폐기) · 들판·구릉·숲가장자리
+  ensureNatureAssets(ctx);
+  const rockPool = ctx.natureRockPool;
+  const rngRock = mulberry32(0xb05c ^ 0x9e37);
+  const rockGroup = new THREE.Group();
+  rockGroup.name = 'Rocks';
+  const rockLists = rockPool.geometries.map(() => []);
+  const _rq = new THREE.Quaternion(), _re = new THREE.Euler(), _rp = new THREE.Vector3(), _rs = new THREE.Vector3(), _rm = new THREE.Matrix4();
+  let ri = 0, rGuard = 0;
+  while (ri < 26 && rGuard++ < 900) {
+    const ang = rngRock() * TAU, rad = 9 + rngRock() * 28;
     const x = P.x + Math.cos(ang) * rad, z = P.z + Math.sin(ang) * rad;
     if (inPlaza(x, z, 0.8)) continue;
     if (Math.hypot(x - C.x, z - C.z) < 6.4) continue;
     if (inFarmOrBrook(x, z, 0.6)) continue;
-    const sc = 0.35 + rng() * 0.95;
-    _e.set(rng() * 2, rng() * TAU, rng() * 2); _q.setFromEuler(_e);
-    _p.set(x, getTerrainHeight(x, z) + sc * 0.16, z); _s.set(sc * (0.9 + rng() * 0.6), sc * (0.6 + rng() * 0.4), sc * (0.9 + rng() * 0.5));
-    _m.compose(_p, _q, _s); rocks.setMatrixAt(ri, _m);
+    if (isBlocked(x, z, 0.55) !== null) continue;              // 건물·우물·모닥불·가로등·경계 밖
+    if (distToPathEdge(x, z) < 0.8) continue;                  // 흙길 위 0
+    let nearFoot = false;
+    for (let b = 0; b < BUILDING_FOOTPRINTS.length; b++) {
+      const f = BUILDING_FOOTPRINTS[b];
+      if (Math.hypot(x - f.x, z - f.z) < f.r + 0.45) { nearFoot = true; break; }
+    }
+    if (nearFoot) continue;
+    const gi = ri % rockPool.count;                            // 20종을 고르게 순환
+    const sc = 0.42 + Math.pow(rngRock(), 1.35) * 0.85;
+    _re.set((rngRock() - 0.5) * 0.16, rngRock() * TAU, (rngRock() - 0.5) * 0.16, 'YXZ'); _rq.setFromEuler(_re);
+    _rp.set(x, getTerrainHeight(x, z) - sc * 0.05, z);
+    _rs.set(sc, sc * (0.82 + rngRock() * 0.3), sc * (0.86 + rngRock() * 0.26));
+    _rm.compose(_rp, _rq, _rs);
+    rockLists[gi].push(_rm.clone());
     ri++;
   }
-  rocks.count = ri; rocks.castShadow = true; rocks.receiveShadow = true; rocks.frustumCulled = false;
-  rocks.instanceMatrix.needsUpdate = true;
-  ctx.scene.add(rocks); ctx.rocks = rocks;
+  let rockMeshes = 0;
+  for (let gi = 0; gi < rockLists.length; gi++) {
+    const list = rockLists[gi];
+    if (!list.length) continue;
+    const im = new THREE.InstancedMesh(rockPool.geometries[gi], rockPool.material, list.length);
+    im.name = 'Rocks:' + gi;
+    for (let k = 0; k < list.length; k++) im.setMatrixAt(k, list[k]);
+    im.instanceMatrix.needsUpdate = true;
+    im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false;
+    im.userData.natureKind = 'rock'; im.userData.geoIndex = gi;
+    rockGroup.add(im); rockMeshes++;
+  }
+  ctx.scene.add(rockGroup);
+  ctx.rocks = rockGroup;
+  ctx.rockStats = { count: ri, poolSize: rockPool.count, geosUsed: rockLists.filter((l) => l.length > 0).length, meshes: rockMeshes };
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -6376,6 +6358,8 @@ export function createHometown3D(opts = {}) {
       L.light.intensity = L.base * (1 + n * (L.flicker || 0.12));
     }
     if (ctx.trees && typeof ctx.trees.update === 'function') ctx.trees.update(reducedMotion ? 0 : time);
+    // 다크엔진 자연 표준(PR #798) — 5종 수목·관목·고사리 잎 바람 시계(reduced-motion 이면 정지)
+    if (ctx.natureScatters) for (let i = 0; i < ctx.natureScatters.length; i++) ctx.natureScatters[i].setWindTime(reducedMotion ? 0 : time);
     // 풍차 4날개 천 돛 · 물레방아 바퀴 천천히 회전 (reduced-motion 이면 정지)
     if (!reducedMotion) {
       if (ctx.windmillSails) ctx.windmillSails.rotation.z += dt * FARM.windmill.spin;
@@ -6483,6 +6467,8 @@ export function createHometown3D(opts = {}) {
       // 2026-12-26 확장 지표
       wheat: ctx.wheatCount || 0, windmill: !!ctx.windmillSails, waterwheel: !!ctx.waterwheel,
       hill: ctx.hillStats ? Object.assign({}, ctx.hillStats) : null,
+      rocks: ctx.rockStats ? Object.assign({}, ctx.rockStats) : null,
+      nature: ctx.hillStats ? { standard: 'nature_darkengine@' + NATURE_STANDARD.version, species: Object.assign({}, ctx.hillStats.species), rockPool: (ctx.natureRockPool ? ctx.natureRockPool.count : 0), shadowDistance: ctx.hillStats.shadowDistance } : null,
       woodenSigns: Object.keys(ctx.woodenSigns).length,
       safeZoneGates: VILLAGE_SAFE_ZONE.gates.length,
       laundryCloths: ctx.laundry ? ctx.laundry.count : 0,
