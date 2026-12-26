@@ -13,6 +13,7 @@
 //  H. 마을 복귀 포탈 — town_portal_return.js 상태기계 재사용 · 진입 감지(walk-in/explicit) · onReturnToVillage · 만료
 //  I. 보스 등장씬 playBossIntro(3D 폴백) — zoom→reveal→banner→return→done · Skip · 배너 「잿빛 깃발 · 정찰대장」 · 승인 영상 연결
 //  K. 미리보기 HTML 계약 · L. 소스 위생(금지 패스·외부 URL·재사용 자산) · M. HF SF3D 실사 GLB 4종
+//  N. 3구역 폐허 리디자인 · O. HF SF3D 실사 군마 GLB 3종(낡은 군마 실배치 · 흑마/백마 보관)
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -23,7 +24,7 @@ const {
   createEastFieldScene, getHeight, getTerrainHeight, isBlocked, getZoneAt, getZoneAt: zoneAt,
   COLLISION, ZONES, ZONE_IDS, SPAWNS, DROPS, RARITY, PORTAL, CAMERA_PRESETS, PRESET_IDS, LAYOUT, TERRAIN,
   VILLAGE_SAFE_X, MOB_LEASH, isVillageSafeZone, clampMobToField, ATMOS, BOSS_INTRO_VIDEO,
-  MODULE_ID, MODULE_VERSION, DEFAULT_SEED, TAU, FIELD_GLB, FIELD_GLB_KEYS
+  MODULE_ID, MODULE_VERSION, DEFAULT_SEED, TAU, FIELD_GLB, FIELD_GLB_KEYS, MOUNT_GLB, MOUNT_GLB_KEYS, MOUNT_GLB_ACTIVE
 } = EF;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -492,6 +493,41 @@ section('N. 3구역 폐허 리디자인 · 입체 산맥 · 지면 블렌딩 · 
   })());
   const hook = c.notifyBossDefeated();
   check('보스 격파 — 군마 해금 페이로드 좌표도 새 말뚝 자리(113.2, 5.0)', hook.horse && hook.horse.x === 113.2 && hook.horse.z === 5.0 && c.context.horseUnlocked === true);
+  c.dispose();
+}
+
+/* ═══════════ O. HF SF3D 실사 군마 GLB 3종 — 낡은 군마 실배치 · 흑마/백마 보관 ═══════════ */
+section('O. HF SF3D 실사 군마 GLB 3종');
+{
+  const mkeys = ['old_warhorse', 'black_warhorse', 'white_warhorse'];
+  const mfile = { old_warhorse: 'mount-old-warhorse.glb', black_warhorse: 'mount-black-warhorse.glb', white_warhorse: 'mount-white-warhorse.glb' };
+  check('MOUNT_GLB 기준표 — 3종 동결 · assets/glb/mount-*-warhorse.glb · targetHeight 2.2 · alignYaw 유한', Object.isFrozen(MOUNT_GLB) && MOUNT_GLB_KEYS.join(',') === mkeys.join(',') && mkeys.every((k) => {
+    const d = MOUNT_GLB[k];
+    return d && d.key === k && d.url === 'assets/glb/' + mfile[k] && d.targetHeight === 2.2 && Number.isFinite(d.alignYaw) && typeof d.role === 'string';
+  }) && MOUNT_GLB_ACTIVE.join(',') === 'old_warhorse' && Object.isFrozen(MOUNT_GLB_ACTIVE));
+  check('역할 구분 — 낡은 군마=boss_reward(실배치) · 흑마/백마=unlock(보관) · 낡은 군마 earTips 2점(귀 쫑긋 마스크)', MOUNT_GLB.old_warhorse.role === 'boss_reward' && MOUNT_GLB.black_warhorse.role === 'unlock' && MOUNT_GLB.white_warhorse.role === 'unlock' && MOUNT_GLB.old_warhorse.earTips.length === 2 && MOUNT_GLB.old_warhorse.earRadius > 0.03);
+  check('GLB 3파일 실존 — assets/glb/ · 1MB+ · glTF 매직 · downloads 원본과 크기 동일 · 단일 메시 + baseColor/normal 2K JPEG 2장', mkeys.every((k) => {
+    const rel = MOUNT_GLB[k].url; const p = resolve(ROOT, rel);
+    if (!existsSync(p)) return false;
+    const buf = readFileSync(p);
+    const dl = resolve('/workspace/downloads', rel.split('/').pop());
+    const same = existsSync(dl) ? statSync(dl).size === buf.length : true;
+    if (!(buf.length > 1024 * 1024 && buf.toString('ascii', 0, 4) === 'glTF' && same)) return false;
+    const jlen = buf.readUInt32LE(12);
+    const j = JSON.parse(buf.toString('utf8', 20, 20 + jlen));
+    const acc = j.accessors;
+    let tris = 0, verts = 0;
+    for (const m of j.meshes) for (const pr of m.primitives) { tris += acc[pr.indices].count / 3; verts += acc[pr.attributes.POSITION].count; }
+    return j.meshes.length === 1 && verts > 10000 && tris > 15000 && tris < 40000 && Array.isArray(j.images) && j.images.length === 2 && j.images.every((im) => im.mimeType === 'image/jpeg');
+  }));
+  check('GLB 로드 배선 — MOUNT_GLB_ACTIVE 만 실로드 · normalizeMountGlb(alignYaw) · horseGlb 홀더 · proc 숨김 · setupMountEar · poseMountGlb', SRC.includes('const mountKeys = MOUNT_GLB_ACTIVE;') && SRC.includes("srcs['mount_' + k] = gltf") && SRC.includes('function normalizeMountGlb(ctx, srcScene, def)') && SRC.includes('Number.isFinite(def.alignYaw) ? def.alignYaw : Math.PI') && SRC.includes("holder.name = 'horseGlb'") && SRC.includes('if (ctx.horse.proc) ctx.horse.proc.visible = false;') && SRC.includes('function setupMountEar(ctx, mesh, def)') && SRC.includes('function poseMountGlb(rig, time, reducedMotion)') && SRC.includes('poseMountGlb(h, time, reducedMotion)'));
+  check('군마 GLB 유휴 — 숨쉬기(scale.z) · 무게 이동(rotation) · 6.4초마다 귀 쫑긋 벤딩 · 절차 폴백 proc 그룹', SRC.includes('rig.glb.scale.z = 1 + 0.016 * b') && SRC.includes('rig.glb.rotation.x = reducedMotion ? 0 : 0.012') && SRC.includes('const p = t % 6.4;') && SRC.includes('ear.geo.computeVertexNormals()') && SRC.includes("const proc = new THREE.Group(); proc.name = 'horseProc'; root.add(proc);"));
+  const c = createEastFieldScene({ container: null });
+  const sc = c.getScene();
+  const names = new Set(); sc.traverse((o) => { if (o.name) names.add(o.name); });
+  check('절차 폴백 — OldWarhorse 아래 horseProc 그룹 · 헤드리스 GLB 미로드(proc 보임·glb null·ear null)', names.has('OldWarhorse') && names.has('horseProc') && c.context.horse.proc.visible === true && c.context.horse.glb === null && c.context.horse.glbMesh === null && c.context.horse.ear === null && c.getStats().glb && typeof c.getStats().glb === 'object' && !('old_warhorse' in c.getStats().glb));
+  check('절차 파츠 — horseProc 안에 다리 4·머리·꼬리 · proc 밖 root 직속 메시는 말뚝·밧줄 2개', c.context.horse.legs.length === 4 && c.context.horse.legs.every((l) => l.parent === c.context.horse.proc) && !!c.context.horse.head && !!c.context.horse.tail && c.context.horse.proc.children.length > 10 && c.context.horse.root.children.filter((o) => o.isMesh).length === 2);
+  check('배치 기준 불변 — 군마 root (113.2, getHeight, 5.0) · rotation.y 2.62 · scale 1.12', near(c.context.horse.root.position.x, 113.2, 1e-6) && near(c.context.horse.root.position.z, 5.0, 1e-6) && near(c.context.horse.root.position.y, getHeight(113.2, 5.0), 1e-6) && near(c.context.horse.root.rotation.y, 2.62, 1e-9) && near(c.context.horse.root.scale.x, 1.12, 1e-9));
   c.dispose();
 }
 
