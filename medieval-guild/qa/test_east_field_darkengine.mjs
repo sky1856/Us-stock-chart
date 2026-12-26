@@ -39,6 +39,8 @@ function check(name, cond, detail) {
 }
 function section(t) { console.log('\n── ' + t); }
 const near = (a, b, eps) => Math.abs(a - b) <= eps;
+const NEAR_RIDGE_VARIANTS = { fir_tall: { tiers: 4, seg: 7, baseR: 0.255, twin: false }, fir_wide: { tiers: 3, seg: 8, baseR: 0.315, twin: false }, fir_slim: { tiers: 3, seg: 7, baseR: 0.215, twin: false }, fir_pair: { tiers: 3, seg: 7, baseR: 0.285, twin: true } };
+const NEAR_RIDGE_CANOPY_VARIANT = (id) => NEAR_RIDGE_VARIANTS[id] || null;
 
 const SRC = read('src/act1/act1_east_field_darkengine.js');
 const HTML = read('east-field-preview.html');
@@ -569,6 +571,80 @@ section('O. HF SF3D 실사 군마 GLB 3종');
   check('절차 파츠 — horseProc 안에 다리 4·머리·꼬리 · proc 밖 root 직속 메시는 말뚝·밧줄 2개', c.context.horse.legs.length === 4 && c.context.horse.legs.every((l) => l.parent === c.context.horse.proc) && !!c.context.horse.head && !!c.context.horse.tail && c.context.horse.proc.children.length > 10 && c.context.horse.root.children.filter((o) => o.isMesh).length === 2);
   check('군마 GLB 재질 — roughness 0.78~0.85 · metalness 0.03 (플라스틱 번들거림 제거 · normalizeMountGlb 가 def.roughness 적용)', mkeys.every((k) => MOUNT_GLB[k].roughness >= 0.78 && MOUNT_GLB[k].roughness <= 0.85 && MOUNT_GLB[k].metalness <= 0.06) && SRC.includes('const rough = Number.isFinite(def.roughness) ? clamp(def.roughness, 0.78, 0.85) : 0.82;') && SRC.includes('if (m.roughness != null) m.roughness = rough;') && SRC.includes('if (m.metalness != null) m.metalness = metal;'));
   check('배치 기준 불변 — 군마 root = LAYOUT.horsePost (118.2, getHeight, 8.2) · rotation.y 2.62 · scale 1.12', near(c.context.horse.root.position.x, 118.2, 1e-6) && near(c.context.horse.root.position.z, 8.2, 1e-6) && near(c.context.horse.root.position.y, getHeight(118.2, 8.2), 1e-6) && near(c.context.horse.root.rotation.y, 2.62, 1e-9) && near(c.context.horse.root.scale.x, 1.12, 1e-9));
+  c.dispose();
+}
+
+/* ═══════════ P. 근경 1~2겹 앞산 침엽수 수관 숲 레이어 (PR #804 후속) ═══════════ */
+section('P. 근경 앞산 침엽수 수관 숲 레이어');
+{
+  check('소스 — NEAR_RIDGE_CANOPY · makeConiferCanopyGeo · GLSL_CANOPY_VERT/FRAG · buildNearRidgeForest(별도 그룹) · FarMountains 뒤 배선', SRC.includes('const NEAR_RIDGE_CANOPY') && SRC.includes('function makeConiferCanopyGeo') && SRC.includes('const GLSL_CANOPY_VERT') && SRC.includes('const GLSL_CANOPY_FRAG') && SRC.includes('function buildNearRidgeForest') && SRC.includes('buildFarMountains(ctx);\n  buildNearRidgeForest(ctx);') && SRC.includes('ctx.mountainLayers = layerInfo') && SRC.includes('grp.name = \'NearRidgeForest\'') && SRC.includes('attribute vec3 aTint') && SRC.includes('new THREE.InstancedBufferAttribute(tints, 3)'));
+  check('표면 표본 — surfaceAt 이 산 격자 정점과 같은 식(ridgeAt · rib · fan · detail) · mountainLayers 에 겹별 표본 저장', SRC.includes('const surfaceAt = (u, v) => {') && SRC.includes('layerInfo.push({ index: li, rIn: L.rIn, rOut: L.rOut, crest: vc, y0: L.y0, forest: L.forest, peakH: peakY + L.amp * 0.05, topY: ridgeAt, surface: surfaceAt })') && SRC.includes('pos[k] = p.x; pos[k + 1] = p.y; pos[k + 2] = p.z;'));
+  check('근경 숲 재질 — 하늘 유니폼 공유 · 겹별 uHaze · toneMapped false · 그림자 없음 · FrontSide', SRC.includes('uSunDir: sunU, uTop: topU, uMid: midU, uHorizon: horU, uFog: fogU') && SRC.includes('uHaze: { value: cfg.haze }') && SRC.includes('im.castShadow = false; im.receiveShadow = false; im.frustumCulled = false;') && SRC.includes("im.userData.natureKind = 'ridgeCanopy'"));
+
+  const c = createEastFieldScene({ container: null });
+  const sc = c.getScene();
+  const nrf = sc.getObjectByName('NearRidgeForest');
+  const nfs = c.context.nearForestStats;
+  const fm = sc.getObjectByName('FarMountains');
+  check('NearRidgeForest 씬 존재 — InstancedMesh 8(1겹 4종 + 2겹 4종) · 전부 castShadow false · natureKind ridgeCanopy · layer 0/1', !!nrf && nrf.children.length === 8 && nrf.children.every((m) => m.isInstancedMesh && m.castShadow === false && m.userData.natureKind === 'ridgeCanopy' && (m.userData.layer === 0 || m.userData.layer === 1)) && nrf.children.filter((m) => m.userData.layer === 0).length === 4 && nrf.children.filter((m) => m.userData.layer === 1).length === 4, nrf && nrf.children.map((m) => m.name));
+  check('수관 인스턴스 — 근경 1겹 ' + nfs.layer0 + ' · 2겹 ' + nfs.layer1 + ' · 합 ' + nfs.total + '그루(4000+) · 삼각형 90k+ · 저폴리 variant 4종(곁가지 twin 포함)', nfs && nfs.total === nfs.layer0 + nfs.layer1 && nfs.layer0 === 2200 && nfs.layer1 === 1800 && nfs.total === 4000 && nfs.triangles >= 90000 && nfs.triangles <= 140000 && nfs.variants === 4 && nfs.meshes === 8, nfs && { layer0: nfs.layer0, layer1: nfs.layer1, total: nfs.total, tris: nfs.triangles });
+  check('FarMountains 무개입 — FarMountains 자식은 ShaderMaterial 4겹 그대로(수관은 별도 그룹) · mountainStats 불변', fm.children.length === 4 && fm.children.every((m) => m.isMesh && m.material.isShaderMaterial) && c.context.mountainStats.layers === 4 && c.context.mountainStats.vertices === 15028);
+  check('원경 3·4겹 황금 박무 100% 보존 — uHaze 0.16/0.30 · uForest 0.82/0.68 · uNear 0.22/0 · 근경 1·2겹 uHaze 0.010/0.040 그대로', (() => {
+    const U = fm.children.filter((m) => m.isMesh && m.material && m.material.isShaderMaterial).map((m) => m.material.uniforms);
+    return U.length === 4 && near(U[0].uHaze.value, 0.010, 1e-9) && near(U[1].uHaze.value, 0.040, 1e-9) && near(U[2].uHaze.value, 0.16, 1e-9) && near(U[3].uHaze.value, 0.30, 1e-9) && U[2].uForest.value === 0.82 && U[3].uForest.value === 0.68 && U[2].uNear.value === 0.22 && U[3].uNear.value === 0;
+  })());
+  check('수관 재질 대기 연동 — 1·2겹 재질 uSunDir/uMid/uHorizon 이 하늘 유니폼과 같은 객체 · uHaze 가 해당 산 겹 값과 일치', (() => {
+    const U = fm.children.filter((m) => m.isMesh && m.material && m.material.isShaderMaterial).map((m) => m.material.uniforms);
+    const mats = nrf.children.filter((m) => m.userData.layer === 0).map((m) => m.material).concat(nrf.children.filter((m) => m.userData.layer === 1).map((m) => m.material));
+    return mats.every((mt) => mt.isShaderMaterial && mt.uniforms.uSunDir === c.context.skyMat.uniforms.uSunDir && mt.uniforms.uTop === c.context.skyMat.uniforms.uTop && mt.uniforms.uMid === c.context.skyMat.uniforms.uMid && mt.uniforms.uHorizon === c.context.skyMat.uniforms.uHorizon && mt.uniforms.uFog.value === sc.fog.color) && near(mats[0].uniforms.uHaze.value, U[0].uHaze.value, 1e-9) && near(mats[mats.length - 1].uniforms.uHaze.value, U[1].uHaze.value, 1e-9);
+  })());
+  check('수관 지오메트리 — 비인덱스 플랫 노멀(3~4단 톱니 스커트) · 정점 수 = tiers×seg×3×스파이어 · 높이 0.08~1.0 · 밑동 반경 = variant.baseR', (() => {
+    let ok = true, tris = 0;
+    for (const m of nrf.children) {
+      const g = m.geometry; const vd = NEAR_RIDGE_CANOPY_VARIANT(m.userData.variant);
+      if (!vd) return false;
+      const spires = vd.twin ? 2 : 1;
+      const perTree = vd.tiers * vd.seg * 3 * spires;
+      if (g.index) return false;
+      if (g.attributes.position.count !== perTree) return false;
+      if (!g.attributes.normal || !g.attributes.uv) return false;
+      g.computeBoundingBox(); const bb = g.boundingBox;
+      if (!(bb.min.y >= 0.04 && bb.min.y <= 0.11 && bb.max.y > 0.97 && bb.max.y <= 1.001)) return false;
+      const rad = Math.max(Math.abs(bb.min.x), Math.abs(bb.max.x), Math.abs(bb.min.z), Math.abs(bb.max.z));
+      if (!(rad > vd.baseR * 0.9 && rad < vd.baseR * 1.55)) return false;
+      if (m.instanceMatrix.count !== m.userData.count) return false;
+      // aTint 인스턴스 색 변주 0.6~1.4
+      const tint = g.attributes.aTint; if (!tint || tint.count !== m.userData.count || tint.itemSize !== 3) return false;
+      for (let i = 0; i < tint.count; i += Math.max(1, Math.floor(tint.count / 40))) { const v = tint.getX(i); if (!(v > 0.55 && v < 1.45)) return false; }
+      tris += m.userData.count * vd.tiers * vd.seg * spires;
+    }
+    return ok && tris === nfs.triangles;
+  })(), nfs);
+  check('수관 배치 감사 — 모든 인스턴스가 자기 겹 반경 밴드 안(1겹 110~128m · 2겹 158~174m) · 밑동이 산 표면에 정확히 앉음(부양 0) · 높이 상한 이내', (() => {
+    const layers = c.context.mountainLayers;
+    const cfg = { 0: { rMin: 109.9, rMax: 127.9, sink: 0.45 }, 1: { rMin: 157.9, rMax: 174.0, sink: 0.6 } };
+    let n = 0, maxH = 0, bad = 0, float = 0, minR = 1e9, maxR = 0;
+    for (const m of nrf.children) {
+      const li = m.userData.layer; const info = layers[li]; const C = cfg[li];
+      const mat = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3();
+      for (let i = 0; i < m.count; i++) {
+        m.getMatrixAt(i, mat); mat.decompose(P, Q, S);
+        const r = Math.hypot(P.x - 69, P.z - 0);
+        minR = Math.min(minR, r); maxR = Math.max(maxR, r);
+        if (r < C.rMin || r > C.rMax) bad++;
+        const u = ((Math.atan2(P.z - 0, P.x - 69) / TAU) % 1 + 1) % 1;
+        const v = (r - info.rIn) / (info.rOut - info.rIn);
+        const sp = info.surface(u, v);
+        if (Math.abs((P.y + C.sink) - sp.y) > 0.03) float++;
+        if (!(S.y >= 1.0 && S.y <= 6.8)) bad++;
+        maxH = Math.max(maxH, S.y);
+        n++;
+      }
+    }
+    return n === nfs.total && bad === 0 && float === 0 && maxH <= 6.8 && minR >= 109.9 && maxR <= 174.0;
+  })(), { total: nfs.total });
+  check('수관 겹별 반경 통계 — 1겹 110~128m · 2겹 158~174m · 능선 띠(crest) 비중 45%+ · 경사 거부로 암벽 노두 유지', nfs.layer0Radius && nfs.layer0Radius[0] >= 109.5 && nfs.layer0Radius[1] <= 128.5 && nfs.layer1Radius && nfs.layer1Radius[0] >= 157.5 && nfs.layer1Radius[1] <= 174.5 && nfs.crestShare0 >= 0.45 && nfs.crestShare1 >= 0.45 && nfs.slopeRejected >= 100, nfs);
+  check('근경 숲 통계 노출 — getStats().nearForest · seed 결정성(같은 인스턴스 수)', c.getStats().nearForest && c.getStats().nearForest.total === nfs.total && c.getStats().nearForest.layer0 === nfs.layer0 && c.getStats().nearForest.layer1 === nfs.layer1);
   c.dispose();
 }
 
