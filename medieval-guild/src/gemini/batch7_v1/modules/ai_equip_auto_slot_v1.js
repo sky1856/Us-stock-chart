@@ -1,8 +1,18 @@
-// ai_equip_auto_slot_v1 — v1.1.0
+// ai_equip_auto_slot_v1 — v1.2.0
+//
+// v1.2.0 (#790 P1):
+// - 자칭 item_acquire receipt는 권위가 아니다. 아이템 카탈로그 대조와
+//   host 발급·소비 원장이 연결되기 전에는 acquire를 전부
+//   UNVERIFIED_CATALOG_HOST_LEDGER로 차단한다(verified=false).
+//   made-up 아이템+맞춤 receipt로 ok가 나올 수 없다. 같은 이유로
+//   초기 지급 3종 외 아이템이 든 state도 위조로 거부한다.
+// - 정본 슬롯: 본편 12장비(helm/cloak/armor/pants/gloves/boots/weapon/
+//   offhand/belt/amulet/ring1/ring2) + 물약 2(potion_hp/potion_mp).
+//   #749와 SHARED_EQUIP_SPEC 하나로 공유한다. 임의 슬롯 신설 금지.
+// - 초기 지급: 상의(cloth_tunic/armor)·바지(cloth_pants/pants)·
+//   신발(cloth_shoes/boots) 3종만 장착 상태로 시작한다.
 //
 // v1.1.0 (닷 반례 보완):
-// - 정본 슬롯: main 11슬롯(helm/cape/armor/gloves/boots/weapon/offhand/belt/
-//   amulet/ring1/ring2) + 물약 2슬롯(potion1/potion2). 임의 슬롯 신설 금지.
 // - 호환 슬롯만 자동 장착: 목걸이(amulet/necklace)->amulet, 반지(ring)->
 //   ring1->ring2 순서의 빈 호환 슬롯, 도구(tool)/방패(shield)->offhand,
 //   망토(cloak)->cape, 물약(potion)->potion1->potion2.
@@ -26,23 +36,38 @@
 // - 본편 배선·실기기·실제 아이템 카탈로그 대조는 미검증(README 참조).
 
 export const MODULE_ID = 'ai_equip_auto_slot_v1';
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 
 export const EQUIP_SLOTS = Object.freeze([
-  'helm', 'cape', 'armor', 'gloves', 'boots', 'weapon',
-  'offhand', 'belt', 'amulet', 'ring1', 'ring2',
+  'helm', 'cloak', 'armor', 'pants', 'gloves', 'boots',
+  'weapon', 'offhand', 'belt', 'amulet', 'ring1', 'ring2',
 ]);
-export const POTION_SLOTS = Object.freeze(['potion1', 'potion2']);
+export const EQUIPMENT_SLOTS = EQUIP_SLOTS;
+export const POTION_SLOTS = Object.freeze(['potion_hp', 'potion_mp']);
+// #749와 공유하는 단일 장비 스펙. 카탈로그/host 원장 미연결이라 unverified.
+export const SHARED_EQUIP_SPEC = Object.freeze({
+  equipmentSlots: EQUIP_SLOTS, potionSlots: POTION_SLOTS,
+  equipmentCount: 12, potionCount: 2,
+  initialGrantSlots: Object.freeze(['armor', 'pants', 'boots']),
+  initialGrantItemIds: Object.freeze(['cloth_tunic', 'cloth_pants', 'cloth_shoes']),
+});
+export const ITEM_CATALOG_VERIFIED = false;
+export const HOST_LEDGER_VERIFIED = false;
+export const ACQUIRE_VERIFIED = false;
+export const UNVERIFIED_REASON = 'UNVERIFIED_CATALOG_HOST_LEDGER';
 export const ALL_SLOTS = Object.freeze([...EQUIP_SLOTS, ...POTION_SLOTS]);
 
 // 아이템 종류 -> 장착 가능한 정본 슬롯(순서 = 자동 장착 우선순위).
 export const ITEM_KIND_SLOTS = Object.freeze({
   helm: Object.freeze(['helm']),
-  cape: Object.freeze(['cape']),
-  cloak: Object.freeze(['cape']),
+  cape: Object.freeze(['cloak']),
+  cloak: Object.freeze(['cloak']),
   armor: Object.freeze(['armor']),
+  pants: Object.freeze(['pants']),
+  legs: Object.freeze(['pants']),
   gloves: Object.freeze(['gloves']),
   boots: Object.freeze(['boots']),
+  shoes: Object.freeze(['boots']),
   weapon: Object.freeze(['weapon']),
   offhand: Object.freeze(['offhand']),
   shield: Object.freeze(['offhand']),
@@ -53,9 +78,8 @@ export const ITEM_KIND_SLOTS = Object.freeze({
   ring: Object.freeze(['ring1', 'ring2']),
   ring1: Object.freeze(['ring1']),
   ring2: Object.freeze(['ring2']),
-  potion: Object.freeze(['potion1', 'potion2']),
-  potion1: Object.freeze(['potion1']),
-  potion2: Object.freeze(['potion2']),
+  potion_hp: Object.freeze(['potion_hp']),
+  potion_mp: Object.freeze(['potion_mp']),
 });
 
 export const HEIRLOOM_ITEM_IDS = Object.freeze([
@@ -73,11 +97,23 @@ export const DEFAULT_CLOTH_TUNIC = Object.freeze({
   uid: 'initial_cloth_tunic',
   id: 'cloth_tunic',
   kind: 'armor',
-  nameKo: '천옷',
+  nameKo: '천 상의',
   atkBonus: 0,
   defBonus: 2,
   visualId: 'armor_cloth_tunic',
 });
+export const DEFAULT_CLOTH_PANTS = Object.freeze({
+  uid: 'initial_cloth_pants', id: 'cloth_pants', kind: 'pants',
+  nameKo: '천 바지', atkBonus: 0, defBonus: 1, visualId: 'pants_cloth_pants',
+});
+export const DEFAULT_CLOTH_SHOES = Object.freeze({
+  uid: 'initial_cloth_shoes', id: 'cloth_shoes', kind: 'boots',
+  nameKo: '천 신발', atkBonus: 0, defBonus: 1, visualId: 'boots_cloth_shoes',
+});
+export const INITIAL_GRANT_ITEMS = Object.freeze([
+  DEFAULT_CLOTH_TUNIC, DEFAULT_CLOTH_PANTS, DEFAULT_CLOTH_SHOES,
+]);
+const INITIAL_BY_ID = new Map(INITIAL_GRANT_ITEMS.map((i) => [i.id, i]));
 
 const SLOT_SET = new Set(ALL_SLOTS);
 const HEIRLOOM_SET = new Set(HEIRLOOM_ITEM_IDS);
@@ -238,7 +274,8 @@ function validateItem(rawItem) {
       !Object.prototype.hasOwnProperty.call(ITEM_KIND_SLOTS, v.kind)) {
     return {
       ok: false,
-      reason: v.kind === 'accessory' ? 'AMBIGUOUS_ACCESSORY_KIND' : 'UNKNOWN_ITEM_KIND',
+      reason: v.kind === 'accessory' ? 'AMBIGUOUS_ACCESSORY_KIND'
+        : v.kind === 'potion' ? 'AMBIGUOUS_POTION_KIND' : 'UNKNOWN_ITEM_KIND',
     };
   }
   if (typeof v.nameKo !== 'string' || v.nameKo.length < 1 || v.nameKo.length > 64 ||
@@ -250,10 +287,10 @@ function validateItem(rawItem) {
     return { ok: false, reason: 'INVALID_ITEM_STATS' };
   }
   if (!isValidId(v.visualId)) return { ok: false, reason: 'INVALID_VISUAL_ID' };
-  if (v.id === 'cloth_tunic' &&
-      (v.kind !== 'armor' || v.atkBonus !== 0 || v.defBonus !== 2 ||
-       v.visualId !== 'armor_cloth_tunic')) {
-    return { ok: false, reason: 'INVALID_CLOTH_TUNIC' };
+  const initial = INITIAL_BY_ID.get(v.id);
+  if (initial && (v.kind !== initial.kind || v.atkBonus !== initial.atkBonus ||
+      v.defBonus !== initial.defBonus || v.visualId !== initial.visualId)) {
+    return { ok: false, reason: 'INVALID_INITIAL_GRANT_ITEM' };
   }
   if (v.id.indexOf('heirloom') !== -1) {
     if (!HEIRLOOM_SET.has(v.id)) return { ok: false, reason: 'UNKNOWN_HEIRLOOM_ID' };
@@ -311,14 +348,15 @@ function snapshotState(state) {
 
   const equipped = {};
   const seenUids = new Set();
-  let clothCount = 0;
-  let heirloomCount = 0;
+  const seenInitialIds = new Set();
   let itemCount = 0;
   const register = (item) => {
     if (seenUids.has(item.uid)) return false;
+    // 카탈로그/host 원장 전에는 초기 지급 3종 외 아이템의 존재 자체가
+    // 검증 불가다. 자칭 receipt 원장을 붙인 위조 state도 여기서 막힌다.
+    if (!INITIAL_BY_ID.has(item.id) || seenInitialIds.has(item.id)) return false;
     seenUids.add(item.uid);
-    if (item.id === 'cloth_tunic') clothCount += 1;
-    if (HEIRLOOM_SET.has(item.id)) heirloomCount += 1;
+    seenInitialIds.add(item.id);
     itemCount += 1;
     return true;
   };
@@ -345,9 +383,6 @@ function snapshotState(state) {
     if (!register(parsed.item)) return { ok: false, reason: 'INCONSISTENT_STATE' };
     bag.push(parsed.item);
   }
-  if (clothCount > 1 || heirloomCount > 1) {
-    return { ok: false, reason: 'INCONSISTENT_STATE' };
-  }
 
   const consumedReceiptIds = [];
   const seenReceipts = new Set();
@@ -358,11 +393,9 @@ function snapshotState(state) {
     seenReceipts.add(id);
     consumedReceiptIds.push(id);
   }
-  // 초기 천옷 1벌 외 모든 아이템은 receipt 1건을 소모해 들어온다.
-  if (itemCount !== 1 + consumedReceiptIds.length) {
-    return { ok: false, reason: 'INCONSISTENT_STATE' };
-  }
-  if ((consumedReceiptIds.length === 0) !== (v.lastHostSerial === 0)) {
+  // 초기 지급 3종이 정확히 1개씩, 소모 receipt·serial은 아직 없어야 한다.
+  if (itemCount !== INITIAL_GRANT_ITEMS.length ||
+      consumedReceiptIds.length !== 0 || v.lastHostSerial !== 0) {
     return { ok: false, reason: 'INCONSISTENT_STATE' };
   }
 
@@ -399,7 +432,7 @@ function freezeState(state) {
 
 function okResult(state, events) {
   return Object.freeze({
-    ok: true, moduleId: MODULE_ID, version: VERSION,
+    ok: true, moduleId: MODULE_ID, version: VERSION, verified: false,
     events: Object.freeze(events), state: freezeState(state),
   });
 }
@@ -418,6 +451,8 @@ export function createEquipState() {
     const equipped = {};
     for (const slot of ALL_SLOTS) equipped[slot] = null;
     equipped.armor = { ...DEFAULT_CLOTH_TUNIC };
+    equipped.pants = { ...DEFAULT_CLOTH_PANTS };
+    equipped.boots = { ...DEFAULT_CLOTH_SHOES };
     return okResult(buildState(equipped, [], [], 0), []);
   } catch {
     return fail('INTERNAL_FAIL_CLOSED');
@@ -485,26 +520,24 @@ export function stepEquip(state, input) {
       if (allItems.some((owned) => owned.uid === item.uid)) {
         return fail('DUPLICATE_ITEM_UID');
       }
-      if (item.id === 'cloth_tunic' && allItems.some((owned) => owned.id === 'cloth_tunic')) {
-        return fail('DUPLICATE_CLOTH_TUNIC');
+      if (INITIAL_BY_ID.has(item.id) &&
+          allItems.some((owned) => owned.id === item.id)) {
+        return fail('DUPLICATE_INITIAL_GRANT_ITEM');
       }
       if (HEIRLOOM_SET.has(item.id) &&
           allItems.some((owned) => HEIRLOOM_SET.has(owned.id))) {
         return fail('DUPLICATE_HEIRLOOM');
       }
 
-      const compatible = ITEM_KIND_SLOTS[item.kind];
-      const emptySlot = compatible.find((slot) => equipped[slot] === null);
-      if (emptySlot) {
-        equipped[emptySlot] = item;
-        events.push(`AUTO_EQUIPPED:${emptySlot}:${item.id}`);
-      } else {
-        if (bag.length >= MAX_BAG_ITEMS) return fail('BAG_FULL');
-        bag.push(item);
-        events.push(`STORED_IN_BAG:${item.id}`);
-      }
-      consumedReceiptIds = [...consumedReceiptIds, receipt.receipt.id];
-      lastHostSerial = receipt.receipt.serial;
+      // P1: receipt 형태·바인딩이 맞아도 자칭일 수 있다. 카탈로그 대조와
+      // host 발급·소비 원장이 연결되기 전에는 어떤 아이템도 ok로 만들지
+      // 않는다. receipt/serial도 소모하지 않는다.
+      return Object.freeze({
+        ok: false, reason: UNVERIFIED_REASON, verified: false,
+        unverified: Object.freeze([
+          'item_catalog', 'host_issuance_ledger', 'host_consumption_ledger',
+        ]),
+      });
     } else if (action === 'swap_from_bag') {
       const idx = v.bagIndex;
       if (!Number.isInteger(idx) || idx < 0 || idx >= bag.length) {

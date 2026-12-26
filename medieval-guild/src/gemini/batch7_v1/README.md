@@ -1,4 +1,4 @@
-# GEMINI Batch 7 5종 묶음 v1.1.0 — 천옷 자동 장착·낡은 군마·사운드 디렉터·몹 리쉬/리스폰·마을 복귀 포탈 (미배선 · Draft 검수용)
+# GEMINI Batch 7 5종 묶음 v1.2.0(장비)·v1.1.0(그 외) — 장비 자동 슬롯·낡은 군마·사운드 디렉터·몹 리쉬/리스폰·마을 복귀 포탈 (미배선 · Draft 검수용)
 
 ## 출처
 - 송정우 님(`@songjeongu2`) 피클(`2026-12-26-0923`)을 통해 수신한 제미나이(`@SSONG-HA`) 완성본
@@ -12,7 +12,7 @@
   모듈 5 + QA 5를 수정했다. 원본 zip 바이트 동일이 아니며, 아래 계약이 현행이다.
 
 ## 묶음 구성 (모듈 5 + QA 5)
-1. `ai_equip_auto_slot_v1` — 정본 11슬롯(`helm·cape·armor·gloves·boots·weapon·offhand·belt·amulet·ring1·ring2`) + 물약 2슬롯(`potion1·potion2`) · 초기 천옷 1벌만 · 빈 호환 슬롯 자동 장착 / 찬 슬롯 가방 / `swap_from_bag` 교체 / `unequip` · `totalAtk`·`totalDef`·`visuals` 동기 + `SYNC_STATS_AND_VISUALS`
+1. `ai_equip_auto_slot_v1` v1.2.0 — 본편 12장비(`helm·cloak·armor·pants·gloves·boots·weapon·offhand·belt·amulet·ring1·ring2`) + 물약 2(`potion_hp·potion_mp`), #749와 `SHARED_EQUIP_SPEC` 단일 공유 · 초기 상의·바지·신발 3종 · **자칭 `item_acquire` receipt는 권위 없음: 카탈로그/host 발급·소비 원장 연결 전 acquire 전부 `UNVERIFIED_CATALOG_HOST_LEDGER` 차단(`verified=false`), made-up 아이템 ok 불가** · 초기 3종 `swap_from_bag`/`unequip` · `totalAtk`·`totalDef`·`visuals` 동기
 2. `ai_mount_old_warhorse_v1` — `scout_captain` 격파 receipt 해금 `old_warhorse` · 소환/탑승/하차/마을 진입 자동 하차 FSM · 탑승 시 속도 ×1.65
 3. `ai_act1_sound_director_v1` — 7곳 필드(`village_day`·`village_night`·`hunting_field`·`dungeon_wolf_den`·`dungeon_ore_vein`·`dungeon_crypt`·`boss_arena`) BGM 크로스페이드(1200ms) · SFX allow-list 14종 쿨다운 120ms 고정/음소거 FSM
 4. `ai_mob_leash_respawn_v1` — 어그로 반경 8.5 · 동시 추격 상한 3 · 안전지대 정본 입력 필수 · 리쉬 거리 복귀 · 리스폰 지연 시드 18~25초(포함) + 팝인 가드 14m
@@ -60,12 +60,12 @@
 ## 파일 (10 + 2) — v1.1.0
 | 이 폴더 | 크기 | sha256 (앞 16) |
 |---|---|---|
-| `modules/ai_equip_auto_slot_v1.js` | 19,934 B | `5575847b8ee80829` |
+| `modules/ai_equip_auto_slot_v1.js` | 22,091 B | `a20e84a9255d3569` |
 | `modules/ai_mount_old_warhorse_v1.js` | 13,624 B | `4bfd4c8e98c27199` |
 | `modules/ai_act1_sound_director_v1.js` | 13,420 B | `f2b251cbad0d7592` |
 | `modules/ai_mob_leash_respawn_v1.js` | 11,153 B | `717bb69bb351d276` |
 | `modules/ai_town_portal_return_v1.js` | 13,886 B | `dc61f2f9f038be73` |
-| `qa/test_ai_equip_auto_slot_v1.mjs` | 9,930 B | `9f4c82804ddecf38` |
+| `qa/test_ai_equip_auto_slot_v1.mjs` | 6,876 B | `b0bc1f5cf43300f0` |
 | `qa/test_ai_mount_old_warhorse_v1.mjs` | 5,938 B | `75aec865d059a8d7` |
 | `qa/test_ai_act1_sound_director_v1.mjs` | 5,930 B | `a5e3568d5ee57c7f` |
 | `qa/test_ai_mob_leash_respawn_v1.mjs` | 5,119 B | `a5a247e3031e8ca4` |
@@ -78,12 +78,12 @@ node medieval-guild/src/gemini/batch7_v1/qa/test_ai_equip_auto_slot_v1.mjs
 ```
 | QA | 결과 |
 |---|---|
-| `test_ai_equip_auto_slot_v1.mjs` (정본 13슬롯·천옷 1벌·유품 무기·호환 슬롯·UID/스탯/receipt 복제 거부·위조 state·getter/Proxy/revoked) | **7/7 PASS** |
+| `test_ai_equip_auto_slot_v1.mjs` (12+2·초기 상의/바지/신발·자칭 receipt made-up 차단 unverified·위조 state·getter/Proxy/revoked) | **6/6 PASS** |
 | `test_ai_mount_old_warhorse_v1.mjs` (격파 receipt 해금·strict inVillage·자동 하차·중복 거부·위조 state·fail-closed) | **4/4 PASS** |
 | `test_ai_act1_sound_director_v1.mjs` (7필드·SFX allow-list/`__proto__` 차단·mute 유지·시간 단조성·감독 receipt·fail-closed) | **6/6 PASS** |
 | `test_ai_mob_leash_respawn_v1.mjs` (안전지대 필수·리쉬·cap/리스폰 직렬 receipt·seed strict·fail-closed) | **5/5 PASS** |
 | `test_ai_town_portal_return_v1.mjs` (zone allow-list·피격/쿨다운 receipt·위조 channeling 거부·fail-closed) | **4/4 PASS** |
-| 합계 | **26/26 PASS** |
+| 합계 | **25/25 PASS** |
 
 - `node --check` 모듈 5 + QA 5 전부 OK.
 - 정적 안전 스캔(모듈 5파일): `import` 0 · `require`/`fetch`/XHR/WebSocket 0 ·
