@@ -14,6 +14,7 @@ import {
   stepOreVein,
   uniqueDropRoll,
   readOreVeinLedgerState,
+  recoverOreVeinRewardState,
 } from '../modules/ai_dungeon_ore_vein_v1.js';
 
 const ACCOUNT_ID = 'acct-1';
@@ -39,7 +40,7 @@ function defeat(state, receiptId, ledger) {
 }
 
 test('Canonical IDs, version, and 35% rate', () => {
-  assert.equal(VERSION, '1.5.0');
+  assert.equal(VERSION, '1.6.0');
   assert.equal(DUNGEON_ID, 'ore_vein');
   assert.equal(BOSS_ID, 'boss_rustpick');
   assert.equal(UNIQUE_DROP_ID, 'wind_boots');
@@ -506,4 +507,254 @@ test('DOT 8080695972: commit ok but readback mismatch/missing -> no grant; unver
   assert.ok(ORE_VEIN_LEDGER_CONTRACT.unverified.some((x) => x.includes('cabin')));
   assert.equal(ORE_VEIN_LEDGER_CONTRACT.verified, false);
   assert.equal(ORE_VEIN_LEDGER_CONTRACT.applied, false);
+});
+
+test('#780 P0: write false/throw/undefined인데 blob 저장 -> readback 복원 확정 1회, 재시도 conflict', () => {
+  const ambiguousWrites = [
+    (v, set) => { set(v); return false; },
+    (v, set) => { set(v); return undefined; },
+    (v, set) => { set(v); throw new Error('ack lost'); },
+  ];
+  for (const ambiguous of ambiguousWrites) {
+    let blob = null;
+    const store = { read: () => blob, write: (v) => ambiguous(v, (x) => { blob = x; }) };
+    const ledger = createOreVeinRewardLedgerReference(store);
+    const first = defeat(boundState(), 'amb-1', ledger);
+    // 실패로 단정하지 않고 readback 증거로 복원 동기화해 정확히 1회 확정.
+    assert.equal(first.ok, true);
+    assert.equal(first.commitOutcome, 'confirmed');
+    assert.equal(first.recovered, true);
+    assert.deepEqual(first.state.drops, ['wind_boots']);
+    assert.equal(first.state.saveRevision, 1);
+    assert.ok(first.events.includes('ORE_VEIN_REWARD_RECOVERED'));
+    assert.equal(first.events.filter((e) => e === 'DROP:wind_boots').length, 1);
+    const rb = readOreVeinLedgerState({ rewardLedger: ledger }, ACCOUNT_ID);
+    assert.equal(rb.revision, 1);
+    assert.deepEqual([...rb.inventory], ['wind_boots']);
+    // 복제 초기 save 재시도/재시작 후 재시도: 재지급 없음.
+    assert.equal(defeat(boundState(), 'amb-1', ledger).ok, false);
+    const restarted = createOreVeinRewardLedgerReference(store);
+    const replay = defeat(boundState(), 'amb-1', restarted);
+    assert.equal(replay.ok, false);
+    assert.equal(replay.commitOutcome, 'not_committed');
+    assert.equal(replay.retryable, false);
+    assert.deepEqual(
+      [...readOreVeinLedgerState({ rewardLedger: restarted }, ACCOUNT_ID).inventory],
+      ['wind_boots'],
+    );
+  }
+  assert.deepEqual([...ORE_VEIN_LEDGER_CONTRACT.commitOutcomes],
+    ['confirmed', 'not_committed', 'indeterminate']);
+});
+
+test('#780 P0: readback이 증명 못 하면 indeterminate 잠금 -> 해소 후 정확히 같은 요청만 복원', () => {
+  let blob = null;
+  let corruptRead = false;
+  const store = {
+    read: () => (corruptRead ? '{bad' : blob),
+    write: (v) => { blob = v; corruptRead = true; return false; }, // 저장됐지만 readback 불가
+  };
+  const ledger = createOreVeinRewardLedgerReference(store);
+  const s = boundState();
+  const denied = defeat(s, 'ind-1', ledger);
+  assert.equal(denied.ok, false);
+  assert.equal(denied.reason, 'LEDGER_COMMIT_INDETERMINATE');
+  assert.equal(denied.commitOutcome, 'indeterminate');
+  assert.equal(denied.retryable, false); // 무조건 재시도 금지
+  assert.equal(denied.recoveryRequired, true);
+  assert.equal(denied.state, undefined);
+  // 해소 전에는 다른 커밋도, readback 확정 표시도 잠긴다 (덮어쓰기 금지).
+  assert.equal(defeat(s, 'ind-other', ledger).commitOutcome, 'indeterminate');
+  assert.equal(readOreVeinLedgerState({ rewardLedger: ledger }, ACCOUNT_ID).ok, false);
+  // readback 해소: 착지 증명 -> recoveryRequired로 동기화 표시.
+  corruptRead = false;
+  const rb = readOreVeinLedgerState({ rewardLedger: ledger }, ACCOUNT_ID);
+  assert.equal(rb.ok, true);
+  assert.equal(rb.revision, 1);
+  assert.equal(rb.recoveryRequired, true);
+  assert.equal(rb.pendingReceiptId, 'ind-1');
+  // 다른 요청은 여전히 잠금, 정확히 같은 요청만 1회 recovered 확정.
+  assert.equal(defeat(s, 'ind-other', ledger).reason, 'LEDGER_RECOVERY_REQUIRED');
+  const recovered = defeat(s, 'ind-1', ledger);
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.recovered, true);
+  assert.deepEqual(recovered.state.drops, ['wind_boots']);
+  assert.equal(defeat(boundState(), 'ind-1', ledger).ok, false); // 재지급 없음
+  assert.deepEqual(
+    [...readOreVeinLedgerState({ rewardLedger: ledger }, ACCOUNT_ID).inventory],
+    ['wind_boots'],
+  );
+});
+
+test('#780 P0: indeterminate 후 미착지 증명 -> 잠금 해제, 같은 receipt 안전 재시도 1회', () => {
+  let blob = null;
+  let corruptRead = false;
+  let writeImpl = () => { corruptRead = true; return false; }; // 저장 안 됐지만 readback 불가
+  const store = {
+    read: () => (corruptRead ? '{bad' : blob),
+    write: (v) => writeImpl(v),
+  };
+  const ledger = createOreVeinRewardLedgerReference(store);
+  const denied = defeat(boundState(), 'ind-2', ledger);
+  assert.equal(denied.commitOutcome, 'indeterminate');
+  assert.equal(blob, null);
+  corruptRead = false;
+  writeImpl = (v) => { blob = v; return true; };
+  const retry = defeat(boundState(), 'ind-2', ledger);
+  assert.equal(retry.ok, true);
+  assert.equal(retry.recovered, false);
+  assert.deepEqual(retry.state.drops, ['wind_boots']);
+  assert.equal(defeat(boundState(), 'ind-2', ledger).ok, false);
+});
+
+test('#780 P0: 재시작 후 readback 복원 동기화 (DROP 재발행/무조건 재지급 금지)', () => {
+  // 응답 유실 시뮬레이션: blob은 착지했지만 호출자는 확정 응답을 못 받았다.
+  let blob = null;
+  const store = { read: () => blob, write: (v) => { blob = v; return false; } };
+  const s = boundState();
+  const first = defeat(s, 'rst-1', createOreVeinRewardLedgerReference(store));
+  assert.equal(first.ok, true); // 같은 인스턴스에선 즉시 복원 확정
+  // 재시작한 새 인스턴스 + 확정 전 state로 복원: 증거 기반 동기화만.
+  const restarted = createOreVeinRewardLedgerReference(store);
+  const recovered = recoverOreVeinRewardState(s,
+    { hostReceipt: hostReceipt('day_1', 'rst-1', 0) }, { rewardLedger: restarted });
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.recovered, true);
+  assert.equal(recovered.inventoryAlreadyCommitted, true);
+  assert.deepEqual([...recovered.events], ['ORE_VEIN_REWARD_RECOVERED']); // DROP 재발행 없음
+  assert.deepEqual(recovered.state.drops, ['wind_boots']);
+  assert.equal(recovered.state.saveRevision, 1);
+  // 이미 복원된 state 재복원, 다른 receipt 복원은 재지급 불가.
+  assert.equal(recoverOreVeinRewardState(recovered.state,
+    { hostReceipt: hostReceipt('day_1', 'rst-1', 1) },
+    { rewardLedger: restarted }).reason, 'REWARD_ALREADY_RECOVERED');
+  const wrong = recoverOreVeinRewardState(s,
+    { hostReceipt: hostReceipt('day_1', 'rst-wrong', 0) }, { rewardLedger: restarted });
+  assert.equal(wrong.ok, false);
+  assert.equal(wrong.reason, 'LEDGER_RECOVERY_HOLD');
+  assert.equal(wrong.commitOutcome, 'indeterminate');
+  // 미착지 원장: not_committed 증명 -> 안전 재시도 가능 표시 후 실제 1회 지급.
+  const empty = createOreVeinRewardLedgerReference();
+  const notCommitted = recoverOreVeinRewardState(s,
+    { hostReceipt: hostReceipt('day_1', 'rst-2', 0) }, { rewardLedger: empty });
+  assert.equal(notCommitted.ok, false);
+  assert.equal(notCommitted.reason, 'LEDGER_COMMIT_NOT_COMMITTED');
+  assert.equal(notCommitted.commitOutcome, 'not_committed');
+  assert.equal(notCommitted.retryable, true);
+  assert.equal(defeat(s, 'rst-2', empty).ok, true);
+});
+
+test('#780 P0: 원자 CAS compareAndWrite — 동시 writer lost-update 금지, 재시작 무중복', () => {
+  let blob = null;
+  const casStore = {
+    read: () => blob,
+    compareAndWrite: (expected, next) => {
+      if (blob !== expected) return false;
+      blob = next;
+      return true;
+    },
+  };
+  const ledgerA = createOreVeinRewardLedgerReference(casStore);
+  const ledgerB = createOreVeinRewardLedgerReference(casStore);
+  const beat = defeat(boundState(), 'cas-1', ledgerA);
+  assert.equal(beat.ok, true);
+  assert.equal(beat.recovered, false);
+  // 복제 save를 든 다른 인스턴스/재시작 인스턴스 모두 재지급 불가.
+  assert.equal(defeat(boundState(), 'cas-1', ledgerB).ok, false);
+  assert.equal(defeat(boundState(), 'cas-1',
+    createOreVeinRewardLedgerReference(casStore)).ok, false);
+  assert.deepEqual(
+    [...readOreVeinLedgerState({ rewardLedger: ledgerB }, ACCOUNT_ID).inventory],
+    ['wind_boots'],
+  );
+
+  // 재진입 동시 writer: A의 CAS 도중 B가 먼저 커밋하면 A는 B를 덮지 않고
+  // 확정적 CAS 충돌(not_committed)로 동기화된다.
+  let blob2 = null;
+  let innerResult = null;
+  let armed = true;
+  const racingStore = {
+    read: () => blob2,
+    compareAndWrite: (expected, next) => {
+      if (armed) {
+        armed = false;
+        innerResult = defeat(boundState(), 'cas-inner',
+          createOreVeinRewardLedgerReference(racingStore));
+      }
+      if (blob2 !== expected) return false;
+      blob2 = next;
+      return true;
+    },
+  };
+  const outerLedger = createOreVeinRewardLedgerReference(racingStore);
+  const outer = defeat(boundState(), 'cas-outer', outerLedger);
+  assert.equal(innerResult.ok, true);
+  assert.equal(outer.ok, false);
+  assert.equal(outer.commitOutcome, 'not_committed');
+  assert.equal(outer.ledgerReason, 'LEDGER_CAS_CONFLICT');
+  const rb = readOreVeinLedgerState({ rewardLedger: outerLedger }, ACCOUNT_ID);
+  assert.equal(rb.revision, 1);
+  assert.deepEqual([...rb.receiptIds], ['cas-inner']); // B 기록 보존, A 덮어쓰기 없음
+  assert.deepEqual([...rb.inventory], ['wind_boots']);
+
+  // CAS false인데 저장된 모호한 결과도 readback 증거로 복원 확정 1회.
+  let blob3 = null;
+  const lyingCas = {
+    read: () => blob3,
+    compareAndWrite: (expected, next) => { blob3 = next; return false; },
+  };
+  const recovered = defeat(boundState(), 'cas-lying',
+    createOreVeinRewardLedgerReference(lyingCas));
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.recovered, true);
+  assert.deepEqual(recovered.state.drops, ['wind_boots']);
+});
+
+test('#780 P0: 같은 원장 재진입 차단 + 호스트 indeterminate는 readback 증거로만 확정', () => {
+  // store write 콜백이 같은 원장으로 재진입해도 stale 커밋이 끼지 않는다.
+  let blob = null;
+  let inner = null;
+  let ledger;
+  const store = {
+    read: () => blob,
+    write: (v) => {
+      inner = defeat(boundState(), 'reentrant-inner', ledger);
+      blob = v;
+      return true;
+    },
+  };
+  ledger = createOreVeinRewardLedgerReference(store);
+  const outer = defeat(boundState(), 'reentrant-outer', ledger);
+  assert.equal(outer.ok, true);
+  assert.equal(inner.ok, false);
+  assert.equal(inner.ledgerReason, 'LEDGER_COMMIT_IN_PROGRESS');
+  assert.deepEqual(
+    [...readOreVeinLedgerState({ rewardLedger: ledger }, ACCOUNT_ID).receiptIds],
+    ['reentrant-outer'],
+  );
+
+  // 호스트 원장이 indeterminate를 반환해도 readback 착지 증거가 있으면
+  // 복원 확정하고, 증거가 없으면 무지급 indeterminate로 남는다.
+  const landedLedger = {
+    compareAndCommit: () => ({ ok: false, reason: 'LEDGER_COMMIT_INDETERMINATE',
+      outcome: 'indeterminate', recoveryRequired: true }),
+    readback: () => ({ ok: true, accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID,
+      revision: 1, savedRevision: 1, receiptIds: ['host-ind'], dayKeys: ['day_1'],
+      inventory: ['wind_boots'] }),
+  };
+  const recovered = defeat(boundState(), 'host-ind', landedLedger);
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.recovered, true);
+  assert.deepEqual(recovered.state.drops, ['wind_boots']);
+  const unprovenLedger = {
+    compareAndCommit: () => ({ ok: false, reason: 'LEDGER_COMMIT_INDETERMINATE',
+      outcome: 'indeterminate', recoveryRequired: true }),
+    readback: () => ({ ok: true, accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID,
+      revision: 0, savedRevision: 0, receiptIds: [], dayKeys: [], inventory: [] }),
+  };
+  const held = defeat(boundState(), 'host-ind-2', unprovenLedger);
+  assert.equal(held.ok, false);
+  assert.equal(held.commitOutcome, 'indeterminate');
+  assert.equal(held.retryable, false);
+  assert.equal(held.state, undefined);
 });

@@ -115,3 +115,13 @@ node medieval-guild/src/gemini/ai_dungeon_batch5_v1/qa/test_ai_dungeon_wolf_den_
   - 영속 기록 이전/도중 실패 시 커밋 전 스냅샷으로 복구해 기존 inventory·revision이 그대로다. 커밋 응답 뒤에도 정본 readback(revision/receipt/day/inventory) 일치 확인 전에는 지급을 확정하지 않는다.
   - **미검증 명시**: 실제 durable host CAS(DB unique/트랜잭션), 오두막 소비+save 원자 연동, 실기기·본편 배선은 검증되지 않았으며 참조 원장 통과를 그 검증으로 치지 않는다. 전 출력 `verified:false, applied:false` 유지.
 - QA: `node --test 'qa/*.mjs'` **50/50 PASS** (광맥 17건 포함, 닷 반례 회귀 4건 추가). 본편 파일 무수정·미배선.
+
+## MUSE v1.6.0 #780 P0 보완 (광맥만, 나머지 무변경)
+- **광맥 `ai_dungeon_ore_vein_v1` v1.6.0** (오두막 v1.2.0, 나머지 3종 v1.1.0):
+  - 결함: `durableStore.write()`가 `false`인데 blob은 저장돼 readback revision 1·inventory가 잔존하고, 호출자는 실패로 알아 같은 state/receipt 재시도가 영구 `SAVE_REVISION_CONFLICT`가 되던 경로.
+  - 확정/미확정 구분: write/CAS 반환값이 아니라 커밋 직후 readback 증거로 판정한다. 착지 증명(payload 일치 또는 expected 위치 receipt/day+inventory) = `confirmed`로 복원 동기화해 정확히 1회 지급(`recovered:true`, `ORE_VEIN_REWARD_RECOVERED`), 커밋 전 payload 증명 = `not_committed`(`retryable:true`, 안전 재시도), 손상/읽기 실패/제3의 상태로 증명 불가 = `indeterminate`(`LEDGER_COMMIT_INDETERMINATE`, `retryable:false`, 원장 잠금·덮어쓰기 금지).
+  - 미확정 해소: readback이 착지를 증명하면 정확히 같은 요청 1회만 recovered 확정되고 다른 커밋은 그 전까지 `LEDGER_RECOVERY_REQUIRED`로 잠긴다. 미착지가 증명되면 잠금이 풀려 같은 receipt 재시도가 1회 성공한다. 재시작 후에는 `recoverOreVeinRewardState(state, {hostReceipt}, ports)`가 readback 증거(revision+1·receipt/day prefix·inventory)로만 state를 동기화하며 DROP 이벤트를 재발행하지 않고, 이미 복원된 state·증거 불일치는 재지급 없이 거부/HOLD다. 무조건 재지급 경로 없음.
+  - 원자 CAS: `durableStore.compareAndWrite(expectedRaw, nextPayload)->true|false` 원자 교체 지원. 재진입 동시 writer가 먼저 커밋하면 뒤 writer는 덮지 않고 `LEDGER_CAS_CONFLICT`(not_committed)로 최신 상태에 동기화된다. CAS false인데 저장된 경우도 readback 증거가 우선한다. legacy read/write는 단일 writer 전용으로 명시(다중 writer 원자성은 미검증), 같은 원장 재진입은 `LEDGER_COMMIT_IN_PROGRESS` 차단.
+  - 호스트 원장 층도 동일 구분: 예외/비동기/결과·readback 불일치는 실패로 단정하지 않고 readback 착지 증거가 있을 때만 confirmed 복원, 없으면 indeterminate HOLD.
+  - **미검증 명시**: 실제 durable host CAS(DB unique/트랜잭션), legacy read/write 다중 writer 원자성, 오두막 소비+save 원자 연동, 실기기·본편 배선은 검증되지 않았으며 참조 원장 통과를 그 검증으로 치지 않는다. 전 출력 `verified:false, applied:false` 유지.
+- QA: `node --test 'qa/*.mjs'` **56/56 PASS** (광맥 23건, #780 P0 반례 6건 추가: false/throw/undefined-저장 복원, indeterminate 잠금·해소, 미착지 재시도, 재시작 복원, 원자 CAS 동시 writer·재시작, 재진입·호스트 indeterminate). `node --check` 모듈 5+QA 5 전부 OK. 본편 파일 무수정·미배선.

@@ -1,14 +1,20 @@
-// ai_dungeon_ore_vein_v1 v1.5.0 — 반복 던전 순수 모듈 (본편 미배선)
-// v1.5.0 (닷 8080695972): durableStore.write()가 false인데 커밋이 성공하고,
-//   손상된 read()='{bad'가 빈 원장(revision 0)으로 읽히던 경로를 차단한다.
-//   write는 정확히 true(동기 성공)만 인정하고, 커밋 후 readback이 쓴 내용과
-//   일치해야 하며, 손상/불일치는 fail-closed다. 영속 기록 이전 실패 시
-//   인메모리 원장은 커밋 전 스냅샷으로 복구돼 기존 inventory가 그대로다.
+// ai_dungeon_ore_vein_v1 v1.6.0 — 반복 던전 순수 모듈 (본편 미배선)
+// v1.6.0 (#780 P0): durableStore.write()가 false/예외인데 blob은 이미
+//   저장돼 readback revision 1이 잔존하고, 호출자는 실패로 알아 재시도가
+//   영구 conflict가 되던 경로를 차단한다. write/CAS 반환값만으로 확정하지
+//   않고 커밋 직후 readback 증거로 세 가지를 구분한다:
+//   confirmed(readback이 쓴 payload/receipt를 증명 -> 복원 동기화 후
+//   정확히 1회 지급), not_committed(readback이 커밋 전 상태임을 증명 ->
+//   안전 재시도 가능), indeterminate(readback이 어느 쪽도 증명 못 함 ->
+//   무조건 재시도/재지급 금지, 원장 잠금 후 readback 해소 시에만 정확히
+//   같은 요청의 복원 또는 recoverOreVeinRewardState로 동기화).
+//   다중 writer 원자성은 durableStore.compareAndWrite(expected,next)
+//   원자 CAS가 있을 때만 보장되며, legacy read/write는 단일 writer 전용이다.
 //   실제 durable host CAS와 오두막 소비+save 원자 연동은 별도 미검증이며
 //   가짜 PASS로 치지 않는다. 지급 확률(35%)·정본 정책 무변경,
 //   verified/applied=false 유지.
 export const MODULE_ID = 'ai_dungeon_ore_vein_v1';
-export const VERSION = '1.5.0';
+export const VERSION = '1.6.0';
 
 // Canonical IDs (main DUNGEON_META.ore_vein). Legacy aliases
 // ('hidden_ore_vein' / 'rusty_pickaxe_giant' / 'wind_ripper_boots')
@@ -49,17 +55,43 @@ export const ORE_VEIN_LEDGER_CONTRACT = Object.freeze({
   readback: 'ports.rewardLedger.readback({accountId,dungeonId}) -> '
     + '{ ok:true, accountId, dungeonId, revision, savedRevision, receiptIds, dayKeys, inventory } '
     + 'canonical requery after commit/restart; mismatch or missing = recovery HOLD, never re-grant',
+  // 커밋 결과는 세 가지뿐이며 반환값이 아니라 readback 증거가 결정한다.
+  commitOutcomes: Object.freeze(['confirmed', 'not_committed', 'indeterminate']),
   // 참조 원장의 durableStore 명시 계약: read()는 string|null(빈 저장소)만,
-  // write(string)는 동기 성공 시 정확히 true만 반환해야 한다. false/undefined/
-  // Promise/then-getter/예외는 전부 실패이며, write 뒤 read() 재조회가 쓴
-  // 내용과 일치하지 않거나 손상('{bad' 등)이면 fail-closed로 커밋을 되돌린다.
+  // write(string)는 동기 성공 시 정확히 true만 반환해야 한다. 다만
+  // false/undefined/예외인데 blob이 이미 저장된 모호한 결과는 실패로
+  // 단정하지 않는다: 직후 readback이 쓴 payload(또는 receipt/day/
+  // inventory 증거)를 보이면 confirmed로 복원 동기화하고, 커밋 전
+  // payload를 보이면 not_committed(안전 재시도), 손상/읽기 실패/제3의
+  // 상태라 어느 쪽도 증명 못 하면 indeterminate로 잠근다. Promise 등
+  // 비동기 반환은 동기 계약 위반이며, 호스트는 지연 착지를 보장 없이
+  // 남겨선 안 된다 (그럴 수 있으면 원자 CAS/트랜잭션이 필수다).
   durableStore: 'synchronous {read()->string|null, write(string)->true}; '
-    + 'any other return, corrupt payload, or readback mismatch fails closed '
-    + 'and restores the pre-commit snapshot (existing inventory unchanged)',
+    + 'ambiguous write return is decided by immediate readback proof: '
+    + 'landed payload = confirmed+recovered sync, pre-commit payload = '
+    + 'not_committed (safe retry), unprovable = indeterminate (locked, '
+    + 'never unconditional retry or re-grant)',
+  // 다중 writer 원자성: compareAndWrite(expectedRaw, nextPayload)는
+  // 현재 blob이 expectedRaw와 같을 때만 한 원자 연산으로 교체하고
+  // 정확히 true, 다르면 아무것도 쓰지 않고 정확히 false를 반환해야
+  // 한다. false인데 저장된 경우도 readback 증거가 우선한다. CAS가 없는
+  // legacy read/write 참조 원장은 단일 writer 전용이며, 동시 writer의
+  // lost-update를 막지 못한다.
+  atomicCas: 'durableStore.compareAndWrite(expectedRaw, nextPayload)->true|false '
+    + 'atomic swap required for multi-writer; legacy read/write is single-writer only',
+  // 미확정 복원: indeterminate 뒤에는 같은 요청을 무조건 재전송해
+  // 재지급받지 않는다. readback이 해소되면 정확히 같은 요청 1회만
+  // recovered로 확정되거나, 재시작 후에는 recoverOreVeinRewardState가
+  // readback 증거(revision+1, receipt/day prefix, inventory)로 state를
+  // 동기화한다 (DROP 이벤트 재발행 없음, 이미 복원된 state는 재지급 불가).
+  recovery: 'indeterminate -> readback reconciliation first; exact-request '
+    + 'recovered confirm once, or recoverOreVeinRewardState(state, {hostReceipt}, ports) '
+    + 'with readback proof; no DROP re-emission, no unconditional re-grant',
   // 미검증 범위 명시: 참조 원장 통과는 실제 호스트 영속 CAS나 오두막
   // 소비+save 원자 연동의 검증이 아니다.
   unverified: Object.freeze([
     'real durable host CAS (DB unique/transaction)',
+    'legacy read/write multi-writer atomicity (compareAndWrite CAS required)',
     'cabin receipt consumption + save atomic integration',
     'real-device / main wiring',
   ]),
@@ -197,10 +229,11 @@ function deepFreeze(value) {
   return value;
 }
 
-function fail(reason, ledgerReason = undefined) {
+function fail(reason, ledgerReason = undefined, extras = undefined) {
   return deepFreeze({
     ok: false, moduleId: MODULE_ID, version: VERSION, reason,
     ...(typeof ledgerReason === 'string' && ledgerReason ? { ledgerReason } : {}),
+    ...(extras && typeof extras === 'object' ? extras : {}),
     verified: false, applied: false,
   });
 }
@@ -364,12 +397,22 @@ export function createOreVeinState(dayKey = 'day_1', seed = 7201, options = unde
 // 의미를 영속 저장소(유일 제약 + 트랜잭션 등)로 구현해야 하며, 이 참조
 // 구현을 본편 원장으로 쓰면 안 된다 (verified/applied=false).
 export function createOreVeinRewardLedgerReference(durableStore = undefined) {
-  // durableStore: 동기 {read()->string|null, write(string)->true} 주입 시
+  // durableStore: 동기 {read()->string|null, write(string)->true} 또는
+  // 원자 {read(), compareAndWrite(expectedRaw,next)->true|false} 주입 시
   // 커밋마다 영속화하고 새 인스턴스가 복원한다 (재시작/재접속 시뮬레이션).
   // 없으면 메모리 전용 계약 테스트용이다. 손상된 영속 데이터는 빈 원장으로
   // 시작하지 않고 corrupt로 표시돼 커밋/readback 모두 fail-closed다.
   let accounts = new Map(); // `${accountId}|${dungeonId}` -> record
   let corrupt = false;
+  let lastRaw = null; // 마지막으로 검증한 durable blob 원문 (CAS expected)
+  // 미확정 커밋: write 결과가 모호하고 readback이 착지/미착지를 증명하지
+  // 못한 상태. 해소될 때까지 모든 커밋을 잠가 덮어쓰기·재지급을 막는다.
+  let pending = null; // {payload, previousPayload, info}
+  // 착지가 readback으로 증명됐지만 호출자에게 아직 확정 응답을 주지 못한
+  // 커밋. 정확히 같은 요청의 재시도 1회만 recovered로 확정되고, 다른
+  // 커밋은 복원 완료 전까지 LEDGER_RECOVERY_REQUIRED로 잠긴다.
+  let unacknowledged = null; // info
+  let inFlight = false; // store 콜백 재진입 가드
   const cloneAccounts = (src) => new Map([...src.entries()].map(([k, r]) => [k, {
     revision: r.revision, savedRevision: r.savedRevision,
     receiptIds: new Set(r.receiptIds), dayKeys: new Set(r.dayKeys),
@@ -418,14 +461,18 @@ export function createOreVeinRewardLedgerReference(durableStore = undefined) {
     }
     return out;
   };
-  const callStore = (method, arg) => {
+  const getStoreFn = (method) => {
     try {
       if (!durableStore || (typeof durableStore !== 'object' && typeof durableStore !== 'function')) {
-        return { ok: false };
+        return { ok: false, fn: null };
       }
       const fn = durableStore[method];
-      if (typeof fn !== 'function') return { ok: false };
-      const out = arg === undefined ? fn.call(durableStore) : fn.call(durableStore, arg);
+      return { ok: true, fn: typeof fn === 'function' ? fn : null, present: fn !== undefined };
+    } catch { return { ok: false, fn: null }; }
+  };
+  const callStoreFn = (fn, args) => {
+    try {
+      const out = fn.apply(durableStore, args);
       if (out !== null && (typeof out === 'object' || typeof out === 'function')) {
         const thenDesc = Object.getOwnPropertyDescriptor(out, 'then');
         if (thenDesc && !('value' in thenDesc)) return { ok: false };
@@ -434,29 +481,224 @@ export function createOreVeinRewardLedgerReference(durableStore = undefined) {
       return { ok: true, value: out };
     } catch { return { ok: false }; }
   };
+  const callStore = (method, args = []) => {
+    const got = getStoreFn(method);
+    if (!got.ok || !got.fn) return { ok: false };
+    return callStoreFn(got.fn, args);
+  };
+  // 정본 재조회 1회: raw + 엄격 검증된 parsed + canonical 직렬화.
+  const readParsed = () => {
+    const read = callStore('read');
+    if (!read.ok) return { ok: false };
+    const parsed = parseStore(read.value);
+    if (!parsed) return { ok: false, raw: read.value };
+    return { ok: true, raw: read.value, parsed, canonical: serialize(parsed) };
+  };
+  // 이 커밋이 원장에 착지했다는 증거: expected 위치에 정확히 이
+  // receipt/day가 있고 revision이 그 이상이며 inventory가 일치한다.
+  const commitProof = (parsed, info) => {
+    const record = parsed.get(`${info.accountId}|${DUNGEON_ID}`);
+    if (!record || record.revision < info.nextSaveRevision) return false;
+    if ([...record.receiptIds][info.expectedSaveRevision] !== info.receiptId) return false;
+    if ([...record.dayKeys][info.expectedSaveRevision] !== info.dayKey) return false;
+    if (info.grantedDropId !== null
+      && record.inventory.filter((x) => x === info.grantedDropId).length !== 1) return false;
+    return true;
+  };
+  const sameCommit = (req, info) => req.accountId === info.accountId
+    && req.dayKey === info.dayKey && req.receiptId === info.receiptId
+    && req.expectedSaveRevision === info.expectedSaveRevision
+    && req.nextSaveRevision === info.nextSaveRevision
+    && req.grantedDropId === info.grantedDropId;
   // 정본 재조회: durableStore가 있으면 매 커밋/readback 전에 다시 읽어
   // 검증된 상태만 채택한다. 손상이면 corrupt로 잠근다.
   const refresh = () => {
     if (!durableStore) return !corrupt;
-    const read = callStore('read');
-    const parsed = read.ok ? parseStore(read.value) : null;
-    if (!parsed) { corrupt = true; return false; }
-    accounts = parsed;
+    const read = readParsed();
+    if (!read.ok) { corrupt = true; return false; }
+    accounts = read.parsed;
+    lastRaw = read.raw;
     corrupt = false;
     return true;
   };
-  // 영속화: write가 정확히 true이고, 쓴 뒤 readback이 쓴 내용과 정확히
-  // 일치할 때만 성공이다. false 반환·손상·불일치는 전부 실패다.
-  const persist = () => {
-    if (!durableStore) return true;
+  // 미확정 커밋 해소 시도. readback 증거로만 판정한다:
+  // 착지 증명 -> unacknowledged로 동기화, 미착지 증명 -> 잠금 해제,
+  // 그 외(손상/읽기 실패/제3의 상태) -> indeterminate 유지.
+  const resolvePending = () => {
+    if (!pending) return 'none';
+    const read = readParsed();
+    if (!read.ok) return 'indeterminate';
+    if (read.canonical === pending.payload || commitProof(read.parsed, pending.info)) {
+      accounts = read.parsed;
+      lastRaw = read.raw;
+      corrupt = false;
+      unacknowledged = pending.info;
+      pending = null;
+      return 'landed';
+    }
+    if (read.canonical === pending.previousPayload) {
+      accounts = read.parsed;
+      lastRaw = read.raw;
+      corrupt = false;
+      pending = null;
+      return 'not_committed';
+    }
+    return 'indeterminate';
+  };
+  const notCommitted = (reason, retryable) => deepFreeze({
+    ok: false, reason, outcome: 'not_committed', commitOutcome: 'not_committed',
+    retryable, recoveryRequired: false, recovered: false,
+  });
+  const indeterminate = (info) => deepFreeze({
+    ok: false, reason: 'LEDGER_COMMIT_INDETERMINATE',
+    outcome: 'indeterminate', commitOutcome: 'indeterminate',
+    retryable: false, recoveryRequired: true, recovered: false,
+    accountId: info.accountId, dungeonId: DUNGEON_ID, dayKey: info.dayKey,
+    receiptId: info.receiptId, previousRevision: info.expectedSaveRevision,
+    pendingRevision: info.nextSaveRevision,
+  });
+  const confirmed = (req, recovered) => deepFreeze({
+    ok: true,
+    committed: true,
+    inventoryCommitted: true,
+    saveCommitted: true,
+    outcome: 'confirmed',
+    commitOutcome: 'confirmed',
+    recovered,
+    retryable: false,
+    recoveryRequired: false,
+    grantedDropId: req.grantedDropId,
+    accountId: req.accountId,
+    dungeonId: req.dungeonId,
+    dayKey: req.dayKey,
+    receiptId: req.receiptId,
+    previousRevision: req.expectedSaveRevision,
+    committedRevision: req.nextSaveRevision,
+  });
+  // 영속화 + 확정 판정. write/CAS 반환값은 증거가 아니다:
+  // - readback이 쓴 payload/착지 증거를 보이면 confirmed (false/예외인데
+  //   저장된 경우도 복원 동기화해 정확히 1회만 확정한다)
+  // - readback이 커밋 전 payload를 보이면 not_committed (안전 재시도)
+  // - 원자 CAS가 false이고 readback이 제3의(동시 writer) 상태면
+  //   not_committed CAS 충돌로 최신 상태에 동기화한다 (lost-update 금지)
+  // - 그 외에는 indeterminate로 잠그고 덮어쓰지 않는다
+  const persist = (snapshot, info) => {
+    if (!durableStore) return { outcome: 'confirmed', recovered: false };
     const payload = serialize(accounts);
-    const written = callStore('write', payload);
-    if (!written.ok || written.value !== true) return false;
-    const read = callStore('read');
-    if (!read.ok || read.value !== payload || !parseStore(read.value)) return false;
-    return true;
+    const previousPayload = serialize(snapshot);
+    const cas = getStoreFn('compareAndWrite');
+    if (!cas.ok) {
+      accounts = snapshot;
+      return { outcome: 'not_committed', reason: 'LEDGER_PERSIST_FAILED', retryable: true };
+    }
+    let mode;
+    let written;
+    if (cas.present) {
+      if (!cas.fn) {
+        accounts = snapshot;
+        return { outcome: 'not_committed', reason: 'LEDGER_PERSIST_FAILED', retryable: true };
+      }
+      mode = 'cas';
+      written = callStoreFn(cas.fn, [lastRaw, payload]);
+    } else {
+      mode = 'write';
+      written = callStore('write', [payload]);
+    }
+    const cleanReturn = written.ok && written.value === true;
+    const read = readParsed();
+    if (read.ok && (read.canonical === payload || commitProof(read.parsed, info))) {
+      accounts = read.parsed;
+      lastRaw = read.raw;
+      corrupt = false;
+      return { outcome: 'confirmed', recovered: !cleanReturn || read.canonical !== payload };
+    }
+    if (read.ok && read.canonical === previousPayload) {
+      accounts = snapshot;
+      lastRaw = read.raw;
+      return { outcome: 'not_committed', reason: 'LEDGER_PERSIST_FAILED', retryable: true };
+    }
+    if (mode === 'cas' && written.ok && written.value === false && read.ok) {
+      // 원자 CAS 불일치: 동시 writer의 상태를 덮지 않고 그쪽에 동기화한다.
+      accounts = read.parsed;
+      lastRaw = read.raw;
+      corrupt = false;
+      return { outcome: 'not_committed', reason: 'LEDGER_CAS_CONFLICT', retryable: false };
+    }
+    pending = { payload, previousPayload, info };
+    accounts = snapshot;
+    return { outcome: 'indeterminate' };
   };
   if (durableStore) refresh();
+  const commitInner = (req) => {
+    // 미확정/미확인 커밋이 있으면 새 커밋보다 복원이 먼저다.
+    if (pending && resolvePending() === 'indeterminate') {
+      return indeterminate(pending.info);
+    }
+    if (unacknowledged) {
+      if (!sameCommit(req, unacknowledged)) {
+        return deepFreeze({
+          ok: false, reason: 'LEDGER_RECOVERY_REQUIRED',
+          outcome: 'indeterminate', commitOutcome: 'indeterminate',
+          retryable: false, recoveryRequired: true, recovered: false,
+          pendingReceiptId: unacknowledged.receiptId,
+        });
+      }
+      // 정확히 같은 요청: 착지 증거를 다시 확인한 뒤 1회만 확정한다.
+      if (durableStore) {
+        const read = readParsed();
+        if (!read.ok || !commitProof(read.parsed, unacknowledged)) {
+          return indeterminate(unacknowledged);
+        }
+        accounts = read.parsed;
+        lastRaw = read.raw;
+        corrupt = false;
+      }
+      unacknowledged = null;
+      return confirmed(req, true);
+    }
+    // 손상된 영속 기록 위에서는 어떤 기록도 하지 않는다 (fail-closed).
+    if (!refresh()) return notCommitted('LEDGER_STORE_CORRUPT', false);
+    const key = `${req.accountId}|${req.dungeonId}`;
+    const existing = accounts.get(key);
+    const record = existing
+      ? cloneAccounts(new Map([[key, existing]])).get(key)
+      : { revision: 0, receiptIds: new Set(), dayKeys: new Set(), inventory: [], savedRevision: 0 };
+    // compare: 복제 save의 stale revision, 이미 커밋된 receiptId/day는
+    // 전부 여기서 막힌다. 아래 기록까지 동기 구간이라 원자적이다.
+    if (req.expectedSaveRevision !== record.revision) {
+      return notCommitted('SAVE_REVISION_CONFLICT', false);
+    }
+    if (record.receiptIds.has(req.receiptId)) {
+      return notCommitted('RECEIPT_ALREADY_COMMITTED', false);
+    }
+    if (record.dayKeys.has(req.dayKey)) {
+      return notCommitted('DAY_ALREADY_COMMITTED', false);
+    }
+    if (req.inventoryGrant !== req.grantedDropId
+      || req.saveCommit !== req.nextSaveRevision) {
+      return notCommitted('TRANSACTION_FIELDS_MISMATCH', false);
+    }
+    // 커밋 전 스냅샷: 미착지가 증명되면 기존 inventory 포함 전체가
+    // 그대로다 (부분 기록·기존 아이템 삭제 금지).
+    const snapshot = cloneAccounts(accounts);
+    record.receiptIds.add(req.receiptId);
+    record.dayKeys.add(req.dayKey);
+    if (req.grantedDropId && !record.inventory.includes(req.grantedDropId)) {
+      record.inventory.push(req.grantedDropId);
+    }
+    record.revision = req.nextSaveRevision;
+    record.savedRevision = req.nextSaveRevision;
+    accounts.set(key, record);
+    const info = {
+      accountId: req.accountId, dayKey: req.dayKey, receiptId: req.receiptId,
+      expectedSaveRevision: req.expectedSaveRevision,
+      nextSaveRevision: req.nextSaveRevision, grantedDropId: req.grantedDropId,
+    };
+    const result = persist(snapshot, info);
+    if (result.outcome === 'confirmed') return confirmed(req, result.recovered);
+    if (result.outcome === 'indeterminate') return indeterminate(info);
+    return notCommitted(result.reason, result.retryable);
+  };
   return Object.freeze({
     compareAndCommit(request) {
       const req = snapshotFields(request, [
@@ -470,110 +712,253 @@ export function createOreVeinRewardLedgerReference(durableStore = undefined) {
         || typeof req.receiptId !== 'string' || !req.receiptId || req.receiptId.length > 128
         || !Number.isSafeInteger(req.expectedSaveRevision) || req.expectedSaveRevision < 0
         || req.nextSaveRevision !== req.expectedSaveRevision + 1) {
-        return deepFreeze({ ok: false, reason: 'LEDGER_REQUEST_INVALID' });
+        return notCommitted('LEDGER_REQUEST_INVALID', false);
       }
-      // 손상된 영속 기록 위에서는 어떤 기록도 하지 않는다 (fail-closed).
-      if (!refresh()) return deepFreeze({ ok: false, reason: 'LEDGER_STORE_CORRUPT' });
-      const key = `${req.accountId}|${req.dungeonId}`;
-      const existing = accounts.get(key);
-      const record = existing
-        ? cloneAccounts(new Map([[key, existing]])).get(key)
-        : { revision: 0, receiptIds: new Set(), dayKeys: new Set(), inventory: [], savedRevision: 0 };
-      // compare: 복제 save의 stale revision, 이미 커밋된 receiptId/day는
-      // 전부 여기서 막힌다. 아래 기록까지 동기 구간이라 원자적이다.
-      if (req.expectedSaveRevision !== record.revision) {
-        return deepFreeze({ ok: false, reason: 'SAVE_REVISION_CONFLICT' });
+      // store 콜백이 같은 원장으로 재진입하면 stale 상태로 커밋하지 않는다.
+      if (inFlight) return notCommitted('LEDGER_COMMIT_IN_PROGRESS', true);
+      inFlight = true;
+      try {
+        return commitInner(req);
+      } finally {
+        inFlight = false;
       }
-      if (record.receiptIds.has(req.receiptId)) {
-        return deepFreeze({ ok: false, reason: 'RECEIPT_ALREADY_COMMITTED' });
-      }
-      if (record.dayKeys.has(req.dayKey)) {
-        return deepFreeze({ ok: false, reason: 'DAY_ALREADY_COMMITTED' });
-      }
-      if (req.inventoryGrant !== req.grantedDropId
-        || req.saveCommit !== req.nextSaveRevision) {
-        return deepFreeze({ ok: false, reason: 'TRANSACTION_FIELDS_MISMATCH' });
-      }
-      // 커밋 전 스냅샷: 영속 기록 이전/도중 실패 시 기존 inventory 포함
-      // 전체를 그대로 복구한다 (부분 기록·기존 아이템 삭제 금지).
-      const snapshot = cloneAccounts(accounts);
-      record.receiptIds.add(req.receiptId);
-      record.dayKeys.add(req.dayKey);
-      if (req.grantedDropId && !record.inventory.includes(req.grantedDropId)) {
-        record.inventory.push(req.grantedDropId);
-      }
-      record.revision = req.nextSaveRevision;
-      record.savedRevision = req.nextSaveRevision;
-      accounts.set(key, record);
-      if (!persist()) {
-        accounts = snapshot;
-        return deepFreeze({ ok: false, reason: 'LEDGER_PERSIST_FAILED' });
-      }
-      return deepFreeze({
-        ok: true,
-        committed: true,
-        inventoryCommitted: true,
-        saveCommitted: true,
-        grantedDropId: req.grantedDropId,
-        accountId: req.accountId,
-        dungeonId: req.dungeonId,
-        dayKey: req.dayKey,
-        receiptId: req.receiptId,
-        previousRevision: req.expectedSaveRevision,
-        committedRevision: req.nextSaveRevision,
-      });
     },
     readback(query) {
       const q = snapshotFields(query, ['accountId', 'dungeonId']);
       if (!q || !isValidAccountId(q.accountId) || q.dungeonId !== DUNGEON_ID) {
-        return deepFreeze({ ok: false, reason: 'READBACK_QUERY_INVALID' });
+        return deepFreeze({ ok: false, reason: 'READBACK_QUERY_INVALID',
+          outcome: 'not_committed', commitOutcome: 'not_committed' });
       }
-      // 손상된 저장소는 revision 0 빈 원장으로 위장하지 않는다.
-      if (!refresh()) return deepFreeze({ ok: false, reason: 'LEDGER_STORE_CORRUPT' });
+      if (inFlight) {
+        return deepFreeze({ ok: false, reason: 'LEDGER_COMMIT_IN_PROGRESS',
+          outcome: 'indeterminate', commitOutcome: 'indeterminate',
+          recoveryRequired: true });
+      }
+      // 미확정 커밋은 readback으로 먼저 해소한다. 해소 전에는 revision을
+      // 확정값처럼 보여주지 않는다.
+      if (pending && resolvePending() === 'indeterminate') {
+        return indeterminate(pending.info);
+      }
+      if (!pending && !refresh()) {
+        return deepFreeze({ ok: false, reason: 'LEDGER_STORE_CORRUPT',
+          outcome: 'indeterminate', commitOutcome: 'indeterminate',
+          recoveryRequired: true });
+      }
       const record = accounts.get(`${q.accountId}|${q.dungeonId}`);
+      const recovery = unacknowledged
+        ? { outcome: 'indeterminate', commitOutcome: 'indeterminate',
+          recoveryRequired: true, pendingReceiptId: unacknowledged.receiptId }
+        : { outcome: 'confirmed', commitOutcome: 'confirmed', recoveryRequired: false };
       if (!record) {
         return deepFreeze({ ok: true, accountId: q.accountId, dungeonId: q.dungeonId,
-          revision: 0, savedRevision: 0, receiptIds: [], dayKeys: [], inventory: [] });
+          revision: 0, savedRevision: 0, receiptIds: [], dayKeys: [], inventory: [],
+          ...recovery });
       }
       return deepFreeze({ ok: true, accountId: q.accountId, dungeonId: q.dungeonId,
         revision: record.revision, savedRevision: record.savedRevision,
         receiptIds: [...record.receiptIds], dayKeys: [...record.dayKeys],
-        inventory: [...record.inventory] });
+        inventory: [...record.inventory], ...recovery });
     },
   });
 }
 
-// 정본 재조회: 커밋 직후/재시작 후 호스트 원장 readback을 대조한다.
-// then getter 예외·비동기·필드 불일치는 전부 HOLD(ok:false)로 격리한다.
-export function readOreVeinLedgerState(ports, accountId) {
-  if (!isValidAccountId(accountId)) return fail('INVALID_ACCOUNT_ID');
+// 호스트 receipt 검증 (defeat/recovery 공용). state snapshot 기준으로만
+// 대조하며, replay 여부는 호출자가 구분한다.
+function validateHostReceipt(snap, rawHostReceipt) {
+  if (rawHostReceipt === undefined || rawHostReceipt === null) {
+    return { reason: 'HOST_RECEIPT_REQUIRED' };
+  }
+  const host = snapshotFields(
+    rawHostReceipt,
+    ['receiptId', 'accountId', 'dungeonId', 'bossId', 'dayKey', 'expectedSaveRevision'],
+  );
+  if (!host || typeof host.receiptId !== 'string' || !host.receiptId || host.receiptId.length > 128) {
+    return { reason: 'INVALID_HOST_RECEIPT' };
+  }
+  if (snap.accountId === null || host.accountId !== snap.accountId) {
+    return { reason: 'HOST_RECEIPT_ACCOUNT_MISMATCH' };
+  }
+  if (host.expectedSaveRevision !== snap.saveRevision) {
+    return { reason: 'SAVE_REVISION_CONFLICT' };
+  }
+  if (host.dayKey !== snap.dayKey) return { reason: 'HOST_RECEIPT_DAY_MISMATCH' };
+  if (host.dungeonId !== DUNGEON_ID) return { reason: 'HOST_RECEIPT_DUNGEON_MISMATCH' };
+  if (host.bossId !== BOSS_ID) return { reason: 'HOST_RECEIPT_BOSS_MISMATCH' };
+  return { host };
+}
+
+function ledgerFromPorts(ports) {
   const portsSnap = snapshotFields(ports, ['rewardLedger'], { requireAll: false });
   const ledger = portsSnap?.rewardLedger;
-  if (!ledger || (typeof ledger !== 'object' && typeof ledger !== 'function')) {
-    return fail('REWARD_LEDGER_REQUIRED');
-  }
+  if (!ledger || (typeof ledger !== 'object' && typeof ledger !== 'function')) return null;
+  return ledger;
+}
+
+// 원장 readback 1회 호출 + 엄격 검증. 실패는 확정/미확정을 구분해
+// 돌려준다: 원장이 indeterminate라고 명시하면 그 사유를 그대로 살리고,
+// 그 외 손상/불일치는 증거가 없으므로 indeterminate HOLD다.
+function callLedgerReadback(ledger, accountId) {
   let fn;
-  try { fn = ledger.readback; } catch { return fail('LEDGER_READBACK_FAILED'); }
-  if (typeof fn !== 'function') return fail('LEDGER_READBACK_REQUIRED');
+  try { fn = ledger.readback; } catch {
+    return { ok: false, reason: 'LEDGER_READBACK_FAILED', commitOutcome: 'indeterminate', recoveryRequired: true };
+  }
+  if (typeof fn !== 'function') {
+    return { ok: false, reason: 'LEDGER_READBACK_REQUIRED', commitOutcome: 'indeterminate', recoveryRequired: true };
+  }
   let result;
   try { result = fn.call(ledger, deepFreeze({ accountId, dungeonId: DUNGEON_ID })); }
-  catch { return fail('LEDGER_READBACK_FAILED'); }
+  catch {
+    return { ok: false, reason: 'LEDGER_READBACK_FAILED', commitOutcome: 'indeterminate', recoveryRequired: true };
+  }
+  if (isThenable(result)) {
+    return { ok: false, reason: 'LEDGER_READBACK_FAILED', commitOutcome: 'indeterminate', recoveryRequired: true };
+  }
   const parsed = parseReadbackResult(result, accountId);
-  if (!parsed) return fail('LEDGER_READBACK_MISMATCH');
+  if (parsed) return { ok: true, parsed };
+  const res = snapshotFields(result, ['ok', 'reason', 'outcome', 'commitOutcome'],
+    { requireAll: false });
+  const ledgerReason = res && typeof res.reason === 'string'
+    && /^[A-Z][A-Z0-9_]*$/.test(res.reason) ? res.reason : undefined;
+  return {
+    ok: false,
+    reason: ledgerReason ?? 'LEDGER_READBACK_MISMATCH',
+    ledgerReason,
+    commitOutcome: 'indeterminate',
+    recoveryRequired: true,
+  };
+}
+
+// 정본 재조회: 커밋 직후/재시작 후 호스트 원장 readback을 대조한다.
+// then getter 예외·비동기·필드 불일치는 전부 HOLD(ok:false)로 격리하고,
+// 미확정 커밋이 남아 있으면 recoveryRequired로 구분해 보여준다.
+export function readOreVeinLedgerState(ports, accountId) {
+  if (!isValidAccountId(accountId)) return fail('INVALID_ACCOUNT_ID');
+  const ledger = ledgerFromPorts(ports);
+  if (!ledger) return fail('REWARD_LEDGER_REQUIRED');
+  const read = callLedgerReadback(ledger, accountId);
+  if (!read.ok) {
+    return fail(read.reason, read.ledgerReason, {
+      commitOutcome: read.commitOutcome, recoveryRequired: true, retryable: false,
+    });
+  }
+  const { parsed } = read;
   return deepFreeze({ ok: true, moduleId: MODULE_ID, version: VERSION,
     accountId, dungeonId: DUNGEON_ID, revision: parsed.revision,
     receiptIds: parsed.receiptIds, dayKeys: parsed.dayKeys,
-    inventory: parsed.inventory, verified: false, applied: false });
+    inventory: parsed.inventory,
+    commitOutcome: parsed.recoveryRequired ? 'indeterminate' : 'confirmed',
+    recoveryRequired: parsed.recoveryRequired,
+    ...(parsed.pendingReceiptId ? { pendingReceiptId: parsed.pendingReceiptId } : {}),
+    verified: false, applied: false });
+}
+
+// 재시작/응답 유실 후 readback 복원 동기화. 무조건 재지급이 아니다:
+// readback이 revision+1, 기존 receipt/day prefix, 이번 receipt/day,
+// inventory까지 정확히 증명할 때만 state를 그 커밋으로 동기화하며
+// DROP 이벤트를 재발행하지 않는다 (inventory는 원장에 이미 1회 커밋됨).
+// readback이 미착지를 증명하면 not_committed(안전 재시도), 그 외에는
+// indeterminate HOLD로 어떤 지급도 하지 않는다.
+export function recoverOreVeinRewardState(state, input, ports = undefined) {
+  const snap = snapshotState(state);
+  if (!snap) return fail('INVALID_STATE');
+  const inputSnap = snapshotFields(input, ['hostReceipt'], { requireAll: false });
+  if (!inputSnap) return fail('ACCESSOR_OR_PROXY_FORBIDDEN');
+  const { host, reason } = validateHostReceipt(snap, inputSnap.hostReceipt);
+  if (!host) return fail(reason);
+  if (snap.rewardReceipts.some((r) => r.receiptId === host.receiptId)) {
+    return fail('REWARD_ALREADY_RECOVERED', undefined, {
+      commitOutcome: 'confirmed', recovered: false, retryable: false,
+      recoveryRequired: false,
+    });
+  }
+  if (snap.dailyCompleted || snap.bossDefeated) return fail('DAILY_LIMIT_REACHED');
+  const ledger = ledgerFromPorts(ports);
+  if (!ledger) return fail('REWARD_LEDGER_REQUIRED');
+  const read = callLedgerReadback(ledger, snap.accountId);
+  if (!read.ok) {
+    return fail(read.reason, read.ledgerReason, {
+      commitOutcome: 'indeterminate', recoveryRequired: true, retryable: false,
+      recovered: false,
+    });
+  }
+  const rb = read.parsed;
+  const prefixReceipts = snap.rewardReceipts.map((r) => r.receiptId);
+  const prefixDays = snap.rewardReceipts.map((r) => r.dayKey);
+  const prefixMatches = (count) => rb.receiptIds.slice(0, count).join('\n') === prefixReceipts.join('\n')
+    && rb.dayKeys.slice(0, count).join('\n') === prefixDays.join('\n');
+  // 미착지 증명: revision 그대로 + prefix 일치 + 이번 receipt/day 없음.
+  if (rb.revision === snap.saveRevision && prefixMatches(snap.saveRevision)
+    && !rb.receiptIds.includes(host.receiptId) && !rb.dayKeys.includes(snap.dayKey)) {
+    return fail('LEDGER_COMMIT_NOT_COMMITTED', undefined, {
+      commitOutcome: 'not_committed', recovered: false, retryable: true,
+      recoveryRequired: false,
+    });
+  }
+  const roll = uniqueDropRoll(snap.seed, snap.dayKey);
+  const grantedDropId = roll < UNIQUE_DROP_RATE && !snap.uniqueDropGranted
+    ? UNIQUE_DROP_ID : null;
+  const uniqueAfter = snap.uniqueDropGranted || grantedDropId !== null;
+  const landed = rb.revision === snap.saveRevision + 1
+    && prefixMatches(snap.saveRevision)
+    && rb.receiptIds[snap.saveRevision] === host.receiptId
+    && rb.dayKeys[snap.saveRevision] === snap.dayKey
+    && rb.inventory.length === (uniqueAfter ? 1 : 0)
+    && (!uniqueAfter || rb.inventory[0] === UNIQUE_DROP_ID);
+  if (!landed) {
+    return fail('LEDGER_RECOVERY_HOLD', undefined, {
+      commitOutcome: 'indeterminate', recovered: false, retryable: false,
+      recoveryRequired: true,
+    });
+  }
+  const receipt = {
+    receiptId: host.receiptId,
+    accountId: snap.accountId,
+    dungeonId: DUNGEON_ID,
+    bossId: BOSS_ID,
+    dayKey: snap.dayKey,
+    canonicalDay: snap.canonicalDay,
+    seed: snap.seed,
+    roll,
+    grantedDropId,
+    saveRevision: snap.saveRevision + 1,
+  };
+  return deepFreeze({
+    ok: true,
+    moduleId: MODULE_ID,
+    version: VERSION,
+    verified: false,
+    applied: false,
+    commitOutcome: 'confirmed',
+    recovered: true,
+    inventoryAlreadyCommitted: true,
+    events: ['ORE_VEIN_REWARD_RECOVERED'],
+    receipt,
+    state: {
+      ...snap,
+      saveRevision: snap.saveRevision + 1,
+      bossDefeated: true,
+      dailyCompleted: true,
+      bossPattern: 'defeated',
+      drops: grantedDropId ? [grantedDropId] : [],
+      rewardReceipts: [...snap.rewardReceipts.map((r) => ({ ...r })), receipt],
+      uniqueDropGranted: uniqueAfter,
+    },
+  });
 }
 
 // readback 반환값 엄격 검증. 손상/불일치면 null (fail-closed).
 function parseReadbackResult(result, accountId) {
   if (isThenable(result)) return null;
   const res = snapshotFields(result, ['ok', 'accountId', 'dungeonId', 'revision',
-    'savedRevision', 'receiptIds', 'dayKeys', 'inventory'], { requireAll: false });
+    'savedRevision', 'receiptIds', 'dayKeys', 'inventory',
+    'recoveryRequired', 'pendingReceiptId'], { requireAll: false });
   if (!res || res.ok !== true || res.accountId !== accountId || res.dungeonId !== DUNGEON_ID
     || !Number.isSafeInteger(res.revision) || res.revision < 0
     || res.savedRevision !== res.revision) return null;
+  if (res.recoveryRequired !== undefined && typeof res.recoveryRequired !== 'boolean') return null;
+  if (res.pendingReceiptId !== undefined
+    && (typeof res.pendingReceiptId !== 'string' || !res.pendingReceiptId
+      || res.pendingReceiptId.length > 128)) return null;
   const receiptIds = snapshotArray(res.receiptIds, 100000);
   const dayKeys = snapshotArray(res.dayKeys, 100000);
   const inventory = snapshotArray(res.inventory, 1000);
@@ -586,7 +971,11 @@ function parseReadbackResult(result, accountId) {
     || inventory.length > 1 || inventory.some((x) => x !== UNIQUE_DROP_ID)) {
     return null;
   }
-  return { revision: res.revision, receiptIds, dayKeys, inventory };
+  return {
+    revision: res.revision, receiptIds, dayKeys, inventory,
+    recoveryRequired: res.recoveryRequired === true,
+    pendingReceiptId: res.pendingReceiptId,
+  };
 }
 
 // then getter가 throw하는 반환 객체도 step 밖으로 전파되지 않게 격리한다.
@@ -599,40 +988,81 @@ function isThenable(value) {
   } catch { return true; }
 }
 
-// 호스트 원장 포트 호출 + 결과 대조. 어떤 실패든 null을 반환해 무지급으로
-// 이어진다. 포트는 호스트 코드이므로 메서드는 한 번만 읽어 한 번만 부른다.
+// readback이 이 커밋의 착지를 증명하는가 (expected 위치의 receipt/day +
+// inventory). 응답이 모호해도 이 증거가 있으면 confirmed로 복원한다.
+function readbackProvesCommit(ledger, request) {
+  const read = callLedgerReadback(ledger, request.accountId);
+  if (!read.ok) return false;
+  const rb = read.parsed;
+  return rb.revision >= request.nextSaveRevision
+    && rb.receiptIds[request.expectedSaveRevision] === request.receiptId
+    && rb.dayKeys[request.expectedSaveRevision] === request.dayKey
+    && (request.grantedDropId === null
+      || rb.inventory.filter((x) => x === request.grantedDropId).length === 1);
+}
+
+// 호스트 원장 포트 호출 + 결과 대조. 확정/미확정을 구분한다:
+// - 원장이 명시적으로 거절(not_committed)하면 무지급, retryable은 원장
+//   판정(미착지 증명 시에만 true)을 그대로 따른다.
+// - 예외/비동기/결과 불일치/readback 불일치는 착지 여부를 알 수 없으므로
+//   indeterminate이며, readback 증거가 있을 때만 confirmed로 복원한다.
+//   증거가 없으면 무조건 재시도/재지급을 허용하지 않는다.
+// 포트는 호스트 코드이므로 메서드는 한 번만 읽어 한 번만 부른다.
 function commitRewardToLedger(ports, request) {
-  const portsSnap = snapshotFields(ports, ['rewardLedger'], { requireAll: false });
-  if (!portsSnap || portsSnap.rewardLedger === undefined || portsSnap.rewardLedger === null) {
-    return { ok: false, reason: 'REWARD_LEDGER_REQUIRED' };
+  const ledger = ledgerFromPorts(ports);
+  if (!ledger) {
+    return { ok: false, reason: 'REWARD_LEDGER_REQUIRED',
+      commitOutcome: 'not_committed', retryable: false, recoveryRequired: false };
   }
-  const ledger = portsSnap.rewardLedger;
-  if (typeof ledger !== 'object' && typeof ledger !== 'function') {
-    return { ok: false, reason: 'REWARD_LEDGER_REQUIRED' };
-  }
+  const indeterminate = (reason, ledgerReason) => (readbackProvesCommit(ledger, request)
+    ? { ok: true, recovered: true }
+    : { ok: false, reason, ledgerReason, commitOutcome: 'indeterminate',
+      retryable: false, recoveryRequired: true });
   let commit;
   try {
     commit = ledger.compareAndCommit;
   } catch {
-    return { ok: false, reason: 'LEDGER_COMMIT_FAILED' };
+    return { ok: false, reason: 'LEDGER_COMMIT_FAILED',
+      commitOutcome: 'not_committed', retryable: false, recoveryRequired: false };
   }
-  if (typeof commit !== 'function') return { ok: false, reason: 'REWARD_LEDGER_REQUIRED' };
+  if (typeof commit !== 'function') {
+    return { ok: false, reason: 'REWARD_LEDGER_REQUIRED',
+      commitOutcome: 'not_committed', retryable: false, recoveryRequired: false };
+  }
   let result;
   try {
     result = commit.call(ledger, deepFreeze({ ...request }));
   } catch {
-    return { ok: false, reason: 'LEDGER_COMMIT_FAILED' };
+    return indeterminate('LEDGER_COMMIT_INDETERMINATE', 'LEDGER_COMMIT_FAILED');
   }
-  // 비동기 반환/then getter 예외는 atomic 계약 위반: 무지급으로 격리.
-  if (isThenable(result)) return { ok: false, reason: 'LEDGER_COMMIT_FAILED' };
+  // 비동기 반환/then getter 예외는 atomic 계약 위반: 착지 증거가 있을
+  // 때만 확정하고, 없으면 미확정으로 격리한다.
+  if (isThenable(result)) {
+    return indeterminate('LEDGER_COMMIT_INDETERMINATE', 'LEDGER_COMMIT_FAILED');
+  }
   const res = snapshotFields(result, [
     'ok', 'committed', 'inventoryCommitted', 'saveCommitted', 'grantedDropId', 'accountId', 'dungeonId', 'dayKey', 'receiptId',
-    'previousRevision', 'committedRevision', 'reason',
+    'previousRevision', 'committedRevision', 'reason', 'outcome', 'commitOutcome',
+    'retryable', 'recovered', 'recoveryRequired',
   ], { requireAll: false });
-  if (!res || res.ok !== true) {
-    const reason = res && typeof res.reason === 'string' && res.reason
-      ? 'LEDGER_COMMIT_REJECTED' : 'LEDGER_COMMIT_FAILED';
-    return { ok: false, reason, ledgerReason: res?.reason };
+  if (!res) return indeterminate('LEDGER_COMMIT_INDETERMINATE', 'LEDGER_COMMIT_FAILED');
+  if (res.ok !== true) {
+    const ledgerReason = typeof res.reason === 'string' && res.reason
+      ? res.reason : undefined;
+    const outcome = res.commitOutcome ?? res.outcome;
+    if (outcome === 'indeterminate' || res.recoveryRequired === true
+      || ledgerReason === 'LEDGER_COMMIT_INDETERMINATE'
+      || ledgerReason === 'LEDGER_RECOVERY_REQUIRED') {
+      return indeterminate(ledgerReason ?? 'LEDGER_COMMIT_INDETERMINATE', ledgerReason);
+    }
+    return {
+      ok: false,
+      reason: ledgerReason ? 'LEDGER_COMMIT_REJECTED' : 'LEDGER_COMMIT_FAILED',
+      ledgerReason,
+      commitOutcome: 'not_committed',
+      retryable: res.retryable === true,
+      recoveryRequired: false,
+    };
   }
   if (res.committed !== true || res.inventoryCommitted !== true
     || res.saveCommitted !== true || res.grantedDropId !== request.grantedDropId
@@ -641,33 +1071,16 @@ function commitRewardToLedger(ports, request) {
     || res.receiptId !== request.receiptId
     || res.previousRevision !== request.expectedSaveRevision
     || res.committedRevision !== request.nextSaveRevision) {
-    return { ok: false, reason: 'LEDGER_COMMIT_MISMATCH' };
+    return indeterminate('LEDGER_COMMIT_MISMATCH', undefined);
   }
-  // 커밋 응답만 믿지 않는다: 정본 readback이 revision/receipt/day/inventory
-  // 까지 일치해야 지급을 확정한다. readback 없음/손상/불일치는 무지급
-  // HOLD이며, 이미 기록된 receipt는 원장 unique가 재지급을 막는다.
-  let readback;
-  try { readback = ledger.readback; } catch {
-    return { ok: false, reason: 'LEDGER_READBACK_MISMATCH' };
+  // 커밋 응답만 믿지 않는다: 정본 readback이 receipt/day/inventory까지
+  // 증명해야 지급을 확정한다. 증명 못 하면 실패로 단정하지 않고
+  // indeterminate HOLD이며, 재지급은 readback 복원 경로로만 가능하다.
+  if (!readbackProvesCommit(ledger, request)) {
+    return { ok: false, reason: 'LEDGER_READBACK_MISMATCH',
+      commitOutcome: 'indeterminate', retryable: false, recoveryRequired: true };
   }
-  if (typeof readback !== 'function') {
-    return { ok: false, reason: 'LEDGER_READBACK_MISMATCH' };
-  }
-  let rbResult;
-  try {
-    rbResult = readback.call(ledger, deepFreeze({
-      accountId: request.accountId, dungeonId: DUNGEON_ID,
-    }));
-  } catch { return { ok: false, reason: 'LEDGER_READBACK_MISMATCH' }; }
-  const rb = parseReadbackResult(rbResult, request.accountId);
-  if (!rb || rb.revision !== request.nextSaveRevision
-    || !rb.receiptIds.includes(request.receiptId)
-    || !rb.dayKeys.includes(request.dayKey)
-    || (request.grantedDropId !== null
-      && rb.inventory.filter((x) => x === request.grantedDropId).length !== 1)) {
-    return { ok: false, reason: 'LEDGER_READBACK_MISMATCH' };
-  }
-  return { ok: true };
+  return { ok: true, recovered: res.recovered === true };
 }
 
 export function stepOreVein(state, input, ports = undefined) {
@@ -678,6 +1091,7 @@ export function stepOreVein(state, input, ports = undefined) {
   const { action } = inputSnap;
   const events = [];
   let receipt = null;
+  let commitRecovered = false;
 
   const next = {
     ...snap,
@@ -716,25 +1130,8 @@ export function stepOreVein(state, input, ports = undefined) {
     // The host must present its defeat receipt for this exact day and
     // canonical dungeon/boss; a stale-day or replayed receipt grants
     // nothing.
-    if (inputSnap.hostReceipt === undefined || inputSnap.hostReceipt === null) {
-      return fail('HOST_RECEIPT_REQUIRED');
-    }
-    const host = snapshotFields(
-      inputSnap.hostReceipt,
-      ['receiptId', 'accountId', 'dungeonId', 'bossId', 'dayKey', 'expectedSaveRevision'],
-    );
-    if (!host || typeof host.receiptId !== 'string' || !host.receiptId || host.receiptId.length > 128) {
-      return fail('INVALID_HOST_RECEIPT');
-    }
-    if (snap.accountId === null || host.accountId !== snap.accountId) {
-      return fail('HOST_RECEIPT_ACCOUNT_MISMATCH');
-    }
-    if (host.expectedSaveRevision !== snap.saveRevision) {
-      return fail('SAVE_REVISION_CONFLICT');
-    }
-    if (host.dayKey !== snap.dayKey) return fail('HOST_RECEIPT_DAY_MISMATCH');
-    if (host.dungeonId !== DUNGEON_ID) return fail('HOST_RECEIPT_DUNGEON_MISMATCH');
-    if (host.bossId !== BOSS_ID) return fail('HOST_RECEIPT_BOSS_MISMATCH');
+    const { host, reason: hostReason } = validateHostReceipt(snap, inputSnap.hostReceipt);
+    if (!host) return fail(hostReason);
     if (snap.rewardReceipts.some((r) => r.receiptId === host.receiptId)) {
       return fail('HOST_RECEIPT_REPLAYED');
     }
@@ -743,8 +1140,9 @@ export function stepOreVein(state, input, ports = undefined) {
     const rolledDrop = roll < UNIQUE_DROP_RATE;
     const grantedDropId = rolledDrop && !snap.uniqueDropGranted ? UNIQUE_DROP_ID : null;
     // 지급 확정 전 영속 원장 atomic compare-and-commit. 복제된 초기 save가
-    // 같은 receiptId로 다시 와도 원장의 revision/receipt/day 검사가 막고,
-    // 실패/롤백이면 여기서 무지급으로 끝난다 (state 무변경, DROP 없음).
+    // 같은 receiptId로 다시 와도 원장의 revision/receipt/day 검사가 막는다.
+    // not_committed면 무지급·state 무변경이고, indeterminate면 역시
+    // 무지급이되 무조건 재시도를 금지하고 readback 복원을 요구한다.
     const commit = commitRewardToLedger(ports, {
       contractId: ORE_VEIN_LEDGER_CONTRACT.contractId,
       accountId: snap.accountId,
@@ -760,7 +1158,15 @@ export function stepOreVein(state, input, ports = undefined) {
       inventoryGrant: grantedDropId,
       saveCommit: snap.saveRevision + 1,
     });
-    if (!commit.ok) return fail(commit.reason, commit.ledgerReason);
+    if (!commit.ok) {
+      return fail(commit.reason, commit.ledgerReason, {
+        commitOutcome: commit.commitOutcome,
+        retryable: commit.retryable === true,
+        recoveryRequired: commit.recoveryRequired === true,
+        recovered: false,
+      });
+    }
+    commitRecovered = commit.recovered === true;
     receipt = {
       receiptId: host.receiptId,
       accountId: snap.accountId,
@@ -781,6 +1187,9 @@ export function stepOreVein(state, input, ports = undefined) {
     next.rewardReceipts = [...next.rewardReceipts, receipt];
     next.uniqueDropGranted = snap.uniqueDropGranted || grantedDropId !== null;
     events.push('ORE_VEIN_BOSS_DEFEATED');
+    // 모호한 write가 readback 증거로 확정된 경우: 지급은 이번 1회뿐이며
+    // 복원 확정임을 이벤트로 구분한다.
+    if (commitRecovered) events.push('ORE_VEIN_REWARD_RECOVERED');
     if (grantedDropId) {
       events.push(`DROP:${grantedDropId}`);
     } else if (rolledDrop) {
@@ -798,6 +1207,8 @@ export function stepOreVein(state, input, ports = undefined) {
     version: VERSION,
     verified: false,
     applied: false,
+    commitOutcome: receipt ? 'confirmed' : null,
+    recovered: commitRecovered,
     events,
     receipt,
     state: next,
