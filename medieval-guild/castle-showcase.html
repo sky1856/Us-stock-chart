@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141018">
+<title>다크엔진 성채 표준 키트 — 3양식 · 가동식 성문 · 교회 · 막사 쇼케이스</title>
+<style>
+  :root {
+    --gold: #ffd88c;
+    --gold-dim: #c9a45c;
+    --ink: #f1e2c2;
+    --panel: rgba(18, 13, 10, 0.78);
+    --panel-line: rgba(214, 168, 92, 0.42);
+    --accent: #e8b95a;
+    --sat: env(safe-area-inset-top, 0px);
+    --sal: env(safe-area-inset-left, 0px);
+    --sar: env(safe-area-inset-right, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #141018; overflow: hidden; }
+  body {
+    font-family: "NanumGothic", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+    color: var(--ink); -webkit-font-smoothing: antialiased;
+    user-select: none; -webkit-user-select: none; touch-action: none;
+  }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; cursor: grab; }
+  #stage canvas:active { cursor: grabbing; }
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(128% 100% at 50% 46%, rgba(0,0,0,0) 56%, rgba(12,7,9,0.46) 100%),
+      linear-gradient(180deg, rgba(10,8,12,0.46) 0%, rgba(0,0,0,0) 16%, rgba(0,0,0,0) 82%, rgba(10,8,12,0.52) 100%);
+  }
+  #hudTop {
+    position: fixed; left: 0; right: 0; top: 0;
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 10px;
+    padding: calc(12px + var(--sat)) calc(14px + var(--sar)) 0 calc(14px + var(--sal));
+    pointer-events: none; z-index: 5;
+  }
+  #hudTop > * { pointer-events: auto; }
+  #placeTitle {
+    justify-self: start; display: flex; align-items: center; gap: 9px;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 8px 13px 8px 11px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); min-width: 0;
+  }
+  #placeIcon { font-size: 22px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.7)); }
+  #placeName { display: block; font-size: 15px; letter-spacing: -0.2px; color: var(--gold); white-space: nowrap; }
+  #placeTag { display: block; font-size: 11px; color: rgba(241, 226, 194, 0.8); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 44vw; }
+  #styleTabs {
+    justify-self: center; display: flex; gap: 4px; padding: 4px;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 999px;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    max-width: calc(100vw - 320px); overflow-x: auto; scrollbar-width: none;
+  }
+  #styleTabs::-webkit-scrollbar { display: none; }
+  #styleTabs button {
+    appearance: none; border: 0; cursor: pointer; background: transparent; color: var(--ink);
+    font: inherit; font-size: 13px; font-weight: 700; letter-spacing: -0.2px;
+    padding: 9px 15px; border-radius: 999px; white-space: nowrap;
+    transition: background 150ms ease, color 150ms ease, box-shadow 150ms ease;
+  }
+  #styleTabs button:hover { background: rgba(255, 216, 140, 0.12); }
+  #styleTabs button.on {
+    background: linear-gradient(180deg, #e8b95a, #b9842f); color: #241506;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.35);
+  }
+  #styleTabs button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  #badge {
+    justify-self: end; align-self: start;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 8px 12px; font-size: 11px; line-height: 1.5; color: rgba(241, 226, 194, 0.86);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); text-align: right; white-space: nowrap;
+  }
+  #badge b { color: var(--gold); font-size: 12px; display: block; letter-spacing: 0.02em; }
+
+  #infoCard {
+    position: fixed; left: calc(14px + var(--sal)); bottom: calc(14px + var(--sab));
+    width: min(470px, calc(100vw - 28px));
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 9px 13px; font-size: 12px; line-height: 1.55; color: rgba(241, 226, 194, 0.92);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); z-index: 5; pointer-events: none;
+  }
+  #infoCard b { color: var(--gold); }
+  #infoCard .row { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+  #infoCard .pill { display: inline-block; padding: 0 6px; border-radius: 6px; background: rgba(255, 216, 140, 0.12); color: var(--gold); font-weight: 700; }
+  #infoCard .pill.closed { background: rgba(220, 90, 70, 0.24); color: #ffb4a0; }
+  #infoCard .pill.open { background: rgba(110, 190, 120, 0.2); color: #b8efb0; }
+
+  #dock {
+    position: fixed; right: calc(14px + var(--sar)); bottom: calc(14px + var(--sab));
+    display: flex; flex-direction: column; align-items: flex-end; gap: 7px; z-index: 6;
+  }
+  .dockRow { display: flex; gap: 6px; align-items: center; }
+  #dock button {
+    appearance: none; cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; letter-spacing: -0.2px;
+    color: var(--ink); background: var(--panel); border: 1px solid var(--panel-line); border-radius: 10px;
+    padding: 8px 11px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); white-space: nowrap;
+    transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+  }
+  #dock button:hover { background: rgba(255, 216, 140, 0.16); }
+  #dock button.on { background: linear-gradient(180deg, #e8b95a, #b9842f); color: #241506; border-color: transparent; }
+  #dock button.primary { background: linear-gradient(180deg, #b3402f, #7d281c); border-color: rgba(255, 190, 150, 0.35); color: #ffe9d8; min-width: 144px; }
+  #dock button.primary.openState { background: linear-gradient(180deg, #3d7a45, #27532d); border-color: rgba(180, 240, 180, 0.32); }
+  #dock button:disabled { opacity: 0.45; cursor: default; }
+  #dock .step { display: flex; align-items: center; gap: 0; background: var(--panel); border: 1px solid var(--panel-line); border-radius: 10px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); overflow: hidden; }
+  #dock .step button { border: 0; border-radius: 0; background: transparent; padding: 8px 12px; backdrop-filter: none; }
+  #dock .step span { font-size: 12px; font-weight: 700; color: var(--gold); padding: 0 6px; min-width: 92px; text-align: center; white-space: nowrap; }
+  #dock .sep { width: 1px; height: 26px; background: rgba(214,168,92,0.3); margin: 0 2px; }
+
+  #boot {
+    position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
+    flex-direction: column; gap: 10px; background: radial-gradient(90% 90% at 50% 45%, #26202e, #100c10);
+    color: var(--gold-dim); font-size: 14px; letter-spacing: 0.02em; text-align: center; padding: 20px;
+    transition: opacity 320ms ease;
+  }
+  #boot.done { opacity: 0; pointer-events: none; }
+  #boot.hide { display: none; }
+  #boot small { color: rgba(241,226,194,0.6); font-size: 12px; }
+
+  @media (max-height: 540px) {
+    #hudTop { padding-top: calc(6px + var(--sat)); gap: 6px; }
+    #placeTitle { padding: 5px 9px; gap: 6px; }
+    #placeName { font-size: 12.5px; }
+    #placeTag { display: none; }
+    #styleTabs button { padding: 7px 10px; font-size: 11.5px; }
+    #badge { display: none; }
+    #infoCard { font-size: 10.5px; padding: 6px 9px; bottom: calc(8px + var(--sab)); width: min(360px, 46vw); line-height: 1.45; }
+    #dock { bottom: calc(8px + var(--sab)); gap: 5px; }
+    #dock button { padding: 6px 8px; font-size: 11px; }
+    #dock button.primary { min-width: 118px; }
+    #dock .step span { min-width: 78px; padding: 0 4px; font-size: 11px; }
+    #dock .camRow { display: none; }
+  }
+  @media (max-width: 760px) {
+    #badge { display: none; }
+    #styleTabs { max-width: calc(100vw - 190px); }
+    #placeTag { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { #boot, #styleTabs button, #dock button { transition: none; } }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="stage" aria-label="다크엔진 성채 표준 키트 3D 쇼케이스 화면"></div>
+<div id="vignette"></div>
+
+<header id="hudTop">
+  <div id="placeTitle">
+    <span id="placeIcon" aria-hidden="true">👑</span>
+    <div>
+      <b id="placeName">왕실 고딕·백석 성채</b>
+      <small id="placeTag">밝은 사암·백석 · 청회색 슬레이트 원뿔 첨탑 · 장미창 대성당 · 진홍/금장 깃발</small>
+    </div>
+  </div>
+  <nav id="styleTabs" aria-label="성채 양식 전환">
+    <button type="button" data-style="royal" class="on">👑 왕실 고딕</button>
+    <button type="button" data-style="ironclad">🛡️ 북부 철벽</button>
+    <button type="button" data-style="frontier">🧱 변경 적벽돌</button>
+  </nav>
+  <div id="badge"><b>다크엔진 성채 표준 v1.0.0</b>castle_kit_darkengine · 절차 PBR · 외부 이미지 0</div>
+</header>
+
+<div id="infoCard"></div>
+
+<div id="dock">
+  <div class="dockRow camRow" id="camRow">
+    <button type="button" data-cam="aerial" class="on">🏰 조감도</button>
+    <button type="button" data-cam="gate">🚪 성문</button>
+    <button type="button" data-cam="cathedral">⛪ 대성당·장미창</button>
+    <button type="button" data-cam="courtyard">🏘️ 안뜰</button>
+  </div>
+  <div class="dockRow">
+    <button type="button" id="btnGate" class="primary">🔒 성문 닫기</button>
+    <div class="step" role="group" aria-label="병사 막사 증설">
+      <button type="button" id="btnBarracksMinus" aria-label="막사 줄이기">−</button>
+      <span id="barracksLabel">막사 2동 · 48명</span>
+      <button type="button" id="btnBarracksPlus" aria-label="막사 증설">+</button>
+    </div>
+  </div>
+</div>
+
+<div id="boot">다크엔진 성채 표준 키트를 불러오는 중…<small>3양식(왕실·철벽·변경) · 4m 그리드 39모듈 · 가동식 성문 · 교회 · 막사 — 절차 PBR 생성</small></div>
+
+<script type="module">
+import * as THREE from 'three';
+import {
+  createCastleComposition, CASTLE_STYLES, STYLE_IDS, STYLE_CATALOG, MODULE_CATALOG, CASTLE_STANDARD, GRID
+} from './src/act2/castle_kit_darkengine.js';
+
+const params = new URLSearchParams(location.search);
+const manual = params.get('manual') === '1';
+const startStyle = STYLE_IDS.includes(params.get('style')) ? params.get('style') : 'royal';
+const CAM_IDS = ['aerial', 'gate', 'gateInside', 'cathedral', 'courtyard'];
+const startCam = CAM_IDS.includes(params.get('cam')) ? params.get('cam') : 'aerial';
+const startGate = params.get('gate') === 'closed' ? 0 : 1;
+
+const stage = document.getElementById('stage');
+const bootEl = document.getElementById('boot');
+const infoEl = document.getElementById('infoCard');
+const placeIcon = document.getElementById('placeIcon');
+const placeName = document.getElementById('placeName');
+const placeTag = document.getElementById('placeTag');
+const styleTabs = document.getElementById('styleTabs');
+const btnGate = document.getElementById('btnGate');
+const btnMinus = document.getElementById('btnBarracksMinus');
+const btnPlus = document.getElementById('btnBarracksPlus');
+const barracksLabel = document.getElementById('barracksLabel');
+const camRow = document.getElementById('camRow');
+
+const probe = { ready: false, style: startStyle, cam: startCam, errors: [], frames: 0, stats: null, info: null };
+window.__CASTLE__ = probe;
+window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
+window.addEventListener('unhandledrejection', (e) => probe.errors.push('unhandledrejection: ' + String(e.reason)));
+
+/* ═══════════ 렌더러 · 장면 · 하늘 · 조명 ═══════════ */
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.34;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a2236);
+scene.fog = new THREE.FogExp2(0x9aa5b8, 0.0030);
+
+const camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.5, 1400);
+
+/* 하늘 돔(정점 색 그라디언트) + 원경 능선 링 */
+const skyR = 620;
+const skyGeo = new THREE.SphereGeometry(skyR, 40, 22);
+const skyColors = new Float32Array(skyGeo.attributes.position.count * 3);
+skyGeo.setAttribute('color', new THREE.BufferAttribute(skyColors, 3));
+const skyMesh = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+skyMesh.name = 'SkyDome'; skyMesh.renderOrder = -10;
+scene.add(skyMesh);
+
+const ridgeSeg = 96, ridgeR = 240;
+const ridgePos = [], ridgeCol = [], ridgeIdx = [];
+for (let i = 0; i <= ridgeSeg; i++) {
+  const a = (i / ridgeSeg) * Math.PI * 2;
+  const cx = Math.cos(a) * ridgeR, cz = Math.sin(a) * ridgeR + 14;
+  const h = 26 + 20 * Math.abs(Math.sin(i * 0.37)) + 12 * Math.sin(a * 3.1 + 0.8) + 7 * Math.sin(a * 7.3 + 0.2);
+  ridgePos.push(cx, -30, cz, cx, h, cz);
+  ridgeCol.push(0, 0, 0, 0, 0, 0);
+  if (i < ridgeSeg) { const p = i * 2; ridgeIdx.push(p, p + 2, p + 1, p + 1, p + 2, p + 3); }
+}
+const ridgeGeo = new THREE.BufferGeometry();
+ridgeGeo.setAttribute('position', new THREE.Float32BufferAttribute(ridgePos, 3));
+ridgeGeo.setAttribute('color', new THREE.Float32BufferAttribute(ridgeCol, 3));
+ridgeGeo.setIndex(ridgeIdx); ridgeGeo.computeVertexNormals();
+const ridgeMesh = new THREE.Mesh(ridgeGeo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }));
+ridgeMesh.name = 'DistantRidge';
+scene.add(ridgeMesh);
+
+/* 먼 지면 원반(지형 가장자리 가림) */
+const baseDisc = new THREE.Mesh(new THREE.RingGeometry(82, 560, 64), new THREE.MeshStandardMaterial({ color: 0x39452e, roughness: 1, metalness: 0 }));
+baseDisc.rotation.x = -Math.PI / 2; baseDisc.position.y = -0.03; baseDisc.receiveShadow = false; baseDisc.name = 'HorizonGround';
+scene.add(baseDisc);
+
+const sun = new THREE.DirectionalLight(0xffd6a6, 4.5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.near = 20; sun.shadow.camera.far = 320;
+sun.shadow.camera.left = -66; sun.shadow.camera.right = 66; sun.shadow.camera.top = 66; sun.shadow.camera.bottom = -66;
+sun.shadow.bias = -0.00045; sun.shadow.normalBias = 0.045;
+scene.add(sun); scene.add(sun.target);
+const hemi = new THREE.HemisphereLight(0xa9c0e2, 0x5c5140, 2.0);
+scene.add(hemi);
+const fill = new THREE.DirectionalLight(0x8fa6d2, 0.9);
+fill.position.set(52, 30, -40);
+scene.add(fill);
+const sunDir = new THREE.Vector3();
+
+/* ═══════════ ② 성채 표준 컴포지션 ═══════════ */
+const comp = createCastleComposition({ style: startStyle, seed: 0xca57e1, barracks: 2 });
+scene.add(comp.group);
+comp.setGate(startGate, { immediate: true });
+
+/* ═══════════ 스카이·분위기 양식 적용 ═══════════ */
+const _skyC = new THREE.Color(), _skyT = new THREE.Color(), _skyM = new THREE.Color(), _skyH = new THREE.Color(), _skyL = new THREE.Color();
+const _ridgeLo = new THREE.Color(), _ridgeHi = new THREE.Color();
+function applyAtmosphere(styleId) {
+  const S = CASTLE_STYLES[styleId];
+  _skyT.setHex(S.sky.top); _skyM.setHex(S.sky.mid); _skyH.setHex(S.sky.horizon); _skyL.setHex(S.sky.low);
+  const pos = skyGeo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i) / skyR;
+    if (y < 0) _skyC.copy(_skyH).lerp(_skyL, Math.min(1, -y * 4.2));
+    else if (y < 0.22) _skyC.copy(_skyH).lerp(_skyM, y / 0.22);
+    else _skyC.copy(_skyM).lerp(_skyT, Math.min(1, (y - 0.22) / 0.52));
+    skyColors[i * 3] = _skyC.r; skyColors[i * 3 + 1] = _skyC.g; skyColors[i * 3 + 2] = _skyC.b;
+  }
+  skyGeo.attributes.color.needsUpdate = true;
+  scene.background.setHex(S.fog).lerp(_skyM, 0.35);
+  scene.fog.color.setHex(S.fog);
+  scene.fog.density = S.fogDensity;
+  sunDir.set(S.sun.dir[0], S.sun.dir[1], S.sun.dir[2]).normalize();
+  sun.position.copy(sunDir).multiplyScalar(150);
+  sun.target.position.set(0, 2, 0); sun.target.updateMatrixWorld();
+  sun.color.setHex(S.sun.color); sun.intensity = S.sun.intensity;
+  hemi.color.setHex(S.hemi.sky); hemi.groundColor.setHex(S.hemi.ground); hemi.intensity = S.hemi.intensity;
+  fill.color.setHex(S.fill.color); fill.intensity = S.fill.intensity;
+  renderer.toneMappingExposure = S.exposure;
+  _ridgeLo.setHex(S.fog).multiplyScalar(0.55); _ridgeHi.setHex(S.sky.mid).lerp(_skyH, 0.35);
+  const rc = ridgeGeo.attributes.color;
+  for (let i = 0; i < rc.count; i++) {
+    const c = (i % 2 === 0) ? _ridgeLo : _ridgeHi;
+    rc.setXYZ(i, c.r, c.g, c.b);
+  }
+  rc.needsUpdate = true;
+  baseDisc.material.color.setHex(S.grassTint).multiply(new THREE.Color(0x687a55));
+}
+
+/* ═══════════ 카메라 프리셋 · 궤도 컨트롤 ═══════════ */
+const CAM_DEFS = {
+  aerial: { icon: '🏰', name: '조감도', target: [0, 4.2, 7.5], yaw: -0.43, pitch: 0.45, dist: 122, fov: 35 },
+  gate: { icon: '🚪', name: '성문', target: [0, 6.6, 22.4], yaw: 0.32, pitch: 0.2, dist: 55, fov: 42 },
+  gateInside: { icon: '🚪', name: '성문 안쪽', target: [0, 4.4, 19.5], yaw: Math.PI - 0.22, pitch: 0.12, dist: 12.5, fov: 52 },
+  cathedral: { icon: '⛪', name: '대성당·장미창', target: [4.5, 6.9, 2.5], yaw: 0.42, pitch: 0.13, dist: 15.5, fov: 52 },
+  courtyard: { icon: '🏘️', name: '안뜰', target: [10, 2.2, 0.5], yaw: -0.727, pitch: 0.44, dist: 20, fov: 52 }
+};
+const camState = { target: new THREE.Vector3(), yaw: 0, pitch: 0.55, dist: 100, fov: 36 };
+function applyCamera() {
+  camera.fov = camState.fov;
+  camera.updateProjectionMatrix();
+  const cp = Math.cos(camState.pitch), sp = Math.sin(camState.pitch);
+  camera.position.set(
+    camState.target.x + camState.dist * Math.sin(camState.yaw) * cp,
+    camState.target.y + camState.dist * sp,
+    camState.target.z + camState.dist * Math.cos(camState.yaw) * cp
+  );
+  camera.lookAt(camState.target);
+}
+function setCam(id) {
+  if (!CAM_DEFS[id]) return probe.cam;
+  probe.cam = id;
+  const c = CAM_DEFS[id];
+  camState.target.set(c.target[0], c.target[1], c.target[2]);
+  camState.yaw = c.yaw; camState.pitch = c.pitch; camState.dist = c.dist; camState.fov = c.fov;
+  applyCamera();
+  if (camRow) for (const b of camRow.querySelectorAll('button')) b.classList.toggle('on', b.dataset.cam === id);
+  return id;
+}
+
+/* ═══════════ UI ═══════════ */
+let uiBarracksCount = 2;
+function syncUI() {
+  const S = CASTLE_STYLES[probe.style];
+  placeIcon.textContent = S.icon;
+  placeName.textContent = S.label;
+  placeTag.textContent = S.tag;
+  for (const b of styleTabs.querySelectorAll('button')) b.classList.toggle('on', b.dataset.style === probe.style);
+  const st = comp.getStats();
+  const g = st.gate;
+  const gar = st.garrison;
+  const gl = st.environment;
+  btnGate.textContent = g.closed ? '🔓 성문 열기' : '🔒 성문 닫기';
+  btnGate.classList.toggle('openState', g.open);
+  btnGate.classList.toggle('primary', !g.open);
+  barracksLabel.textContent = `막사 ${gar.barracksCount}동 · ${gar.troops}명`;
+  btnMinus.disabled = gar.barracksCount <= CASTLE_STANDARD.barracks.min;
+  btnPlus.disabled = gar.barracksCount >= CASTLE_STANDARD.barracks.max;
+  infoEl.innerHTML =
+    `<div class="row"><span><b>${S.icon} ${S.label}</b> · ${S.en}</span></div>` +
+    `<div class="row">` +
+    `<span>성문 <span class="pill ${g.closed ? 'closed' : 'open'}">${g.closed ? '닫힘' : g.open ? '열림' : '전환 중'}</span>` +
+    ` 문짝 ${(g.doorAngle * 180 / Math.PI).toFixed(0)}° · 쇠살문 ${g.portcullisLift.toFixed(1)}m · 도개교 ${(g.bridgeAngle * 180 / Math.PI).toFixed(0)}°</span>` +
+    `<span>주둔 <span class="pill">${gar.troops}명</span> (${gar.tierLabel} × 막사 ${gar.barracksCount}동 · 성벽 배치 ${gar.wallPosting}명)</span>` +
+    `<span>모듈 <b>${MODULE_CATALOG.length}종</b> · 성벽 ${st.modules.wall} · 탑 ${st.modules.tower} · 막사 ${st.modules.barracks}/4</span>` +
+    `<span>장미창 투사 <b>${st.roseSpot.intensity > 0 ? Math.round(st.roseSpot.intensity) + ' (decay ' + st.roseSpot.decay + ')' : 'OFF'}</b> · 조경 바위 ${gl.rocks}·수목 ${gl.trees}그루 · ${st.tris.toLocaleString()} tri</span>` +
+    `</div>`;
+}
+function setStyle(id) {
+  probe.style = comp.setStyle(id);
+  applyAtmosphere(probe.style);
+  syncUI();
+  return probe.style;
+}
+for (const b of styleTabs.querySelectorAll('button')) b.addEventListener('click', () => { setStyle(b.dataset.style); stepFrame(0.0001); });
+for (const b of camRow.querySelectorAll('button')) b.addEventListener('click', () => { setCam(b.dataset.cam); stepFrame(0.0001); });
+btnGate.addEventListener('click', () => { comp.toggleGate(); stepFrame(0.0001); });
+btnPlus.addEventListener('click', () => { comp.addBarracks(1); stepFrame(0.0001); });
+btnMinus.addEventListener('click', () => { comp.addBarracks(-1); stepFrame(0.0001); });
+
+/* ═══════════ 포인터 · 키보드 ═══════════ */
+const canvas = renderer.domElement;
+const pointers = new Map();
+let pinchDist = 0;
+canvas.addEventListener('pointerdown', (ev) => {
+  pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
+  if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinchDist = Math.hypot(a.x - b.x, a.y - b.y); }
+});
+canvas.addEventListener('pointermove', (ev) => {
+  const p = pointers.get(ev.pointerId);
+  if (!p) return;
+  const dx = ev.clientX - p.x, dy = ev.clientY - p.y;
+  p.x = ev.clientX; p.y = ev.clientY;
+  if (pointers.size === 1) {
+    camState.yaw -= dx * 0.0045;
+    camState.pitch = Math.max(0.05, Math.min(1.35, camState.pitch + dy * 0.0032));
+    applyCamera();
+  } else if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    const nd = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinchDist > 0) { camState.dist = Math.max(14, Math.min(190, camState.dist * (pinchDist / nd))); applyCamera(); }
+    pinchDist = nd;
+  }
+});
+const endPointer = (ev) => { pointers.delete(ev.pointerId); pinchDist = 0; };
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('wheel', (ev) => {
+  ev.preventDefault();
+  camState.dist = Math.max(12, Math.min(200, camState.dist * (1 + ev.deltaY * 0.0009)));
+  applyCamera();
+}, { passive: false });
+window.addEventListener('keydown', (ev) => {
+  if (ev.key === '1') window.__CASTLE_SET_STYLE__('royal');
+  else if (ev.key === '2') window.__CASTLE_SET_STYLE__('ironclad');
+  else if (ev.key === '3') window.__CASTLE_SET_STYLE__('frontier');
+  else if (ev.key === 'g' || ev.key === 'G') window.__CASTLE_TOGGLE_GATE__();
+  else if (ev.key === 'b' || ev.key === 'B') window.__CASTLE_ADD_BARRACKS__(1);
+  else if (ev.key === 'q' || ev.key === 'Q') window.__CASTLE_SET_CAM__('aerial');
+  else if (ev.key === 'e' || ev.key === 'E') window.__CASTLE_SET_CAM__('gate');
+  else if (ev.key === 'r' || ev.key === 'R') window.__CASTLE_SET_CAM__('cathedral');
+  else if (ev.key === 'f' || ev.key === 'F') window.__CASTLE_SET_CAM__('courtyard');
+});
+window.addEventListener('resize', () => {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+});
+
+/* ═══════════ 프레임 진행 ═══════════ */
+function stepFrame(dt) {
+  comp.update(dt);
+  applyCamera();
+  renderer.render(scene, camera);
+}
+window.__CASTLE_SET_STYLE__ = (id) => { setStyle(id); stepFrame(0.0001); return probe.style; };
+window.__CASTLE_SET_CAM__ = (id) => { const r = setCam(id); stepFrame(0.0001); return r; };
+window.__CASTLE_STEP__ = (n = 1, dt = 0.05) => {
+  const k = Math.max(1, n | 0);
+  for (let i = 0; i < k; i++) { stepFrame(dt); probe.frames += 1; }
+  syncUI();
+  return { frames: probe.frames, gate: comp.getGateState() };
+};
+window.__CASTLE_SET_GATE__ = (level, immediate = true) => { const s = comp.setGate(level, { immediate }); stepFrame(0.0001); syncUI(); return s; };
+window.__CASTLE_OPEN_GATE__ = (immediate = true) => window.__CASTLE_SET_GATE__(1, immediate);
+window.__CASTLE_CLOSE_GATE__ = (immediate = true) => window.__CASTLE_SET_GATE__(0, immediate);
+window.__CASTLE_TOGGLE_GATE__ = (immediate = true) => { const s = comp.toggleGate({ immediate }); stepFrame(0.0001); syncUI(); return s; };
+window.__CASTLE_SET_BARRACKS__ = (n) => { const g = comp.setBarracksCount(n); stepFrame(0.0001); syncUI(); return g; };
+window.__CASTLE_ADD_BARRACKS__ = (d = 1) => { const g = comp.addBarracks(d); stepFrame(0.0001); syncUI(); return g; };
+window.__CASTLE_SET_ROSE__ = (on) => { const v = comp.setRoseProjection(on); stepFrame(0.0001); syncUI(); return v; };
+window.__CASTLE_INFO__ = () => ({
+  style: probe.style, cam: probe.cam, frames: probe.frames, errors: probe.errors.slice(0, 10),
+  adapted: { innerW: window.innerWidth, innerH: window.innerHeight, scrollW: document.documentElement.scrollWidth },
+  stats: comp.getStats(), anchors: comp.getAnchors(), camera: { target: camState.target.toArray(), yaw: camState.yaw, pitch: camState.pitch, dist: camState.dist, fov: camState.fov }
+});
+
+/* ═══════════ 부팅 ═══════════ */
+setStyle(startStyle);
+setCam(startCam);
+applyCamera();
+stepFrame(0.0001);
+probe.stats = comp.getStats();
+probe.ready = true;
+window.__CASTLE_SCENE__ = scene;
+window.__CASTLE_CAMERA__ = camera;
+window.__CASTLE_COMP__ = comp;
+bootEl.classList.add('done');
+setTimeout(() => bootEl.classList.add('hide'), 360);
+
+if (!manual) {
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
+    last = now;
+    stepFrame(dt);
+    probe.frames += 1;
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
