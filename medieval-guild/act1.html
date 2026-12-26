@@ -185,114 +185,14 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 .a1-item-card .unsell{display:inline-block;font-size:10.5px;letter-spacing:.16em;color:#e8b1a8;border:1px solid rgba(163,54,44,.65);border-radius:6px;padding:3px 12px;background:rgba(163,54,44,.12);}
 .a1-item-card .a1-btn{margin-top:16px;padding:10px 30px;font-size:13px;}
 
-/* ═══ A안 3단 가방창 · 물약 퀵슬롯 (디아블로·엘든 링 블랙-골드) ═══ */
-#a1Bag{position:fixed;inset:0;z-index:58;display:flex;align-items:center;justify-content:center;padding:var(--safe-top) calc(10px + var(--safe-right)) var(--safe-bottom) calc(10px + var(--safe-left));background:rgba(5,4,3,.66);}
-.a1-bag-card{width:min(880px,calc(100vw - 24px - var(--safe-left) - var(--safe-right)));max-height:calc(100vh - 16px - var(--safe-top) - var(--safe-bottom));display:flex;flex-direction:column;padding:12px 14px;animation:a1pop .28s cubic-bezier(.2,1.4,.4,1);}
-/* ── PR #773 컬러 다크판타지 SVG 아이콘(희귀도 프레임 .hd-ico)을 12슬롯·물약·그리드·상세에 맞춤 — 2탄 ── */
-.a1-slot .hd-ico{width:40px;height:40px;}
-.a1-slot .hd-ico .hd-svg{width:100%;height:100%;}
-.a1-slot .hd-slot-sil{width:26px;height:26px;opacity:.58;}
-.a1-slot.pot .hd-ico{width:38px;height:38px;}
-.a1-slot em{z-index:6;}
-.a1-cell .hd-ico{width:50px;height:50px;}
-.a1-cell .hd-ico .hd-svg{width:100%;height:100%;}
-.a1-d-ico .hd-ico{width:52px;height:52px;}
-.a1-d-ico .hd-ico .hd-svg{width:100%;height:100%;}
-.a1-bag-head{display:flex;align-items:center;gap:14px;padding:0 2px 10px;border-bottom:1px solid rgba(201,164,76,.3);}
-.a1-bag-head b{font-family:var(--serif);font-size:15px;color:var(--a1-gold-hi);letter-spacing:.08em;}
-.a1-bag-gold{margin-left:auto;font-size:12.5px;color:var(--a1-gold-hi);font-weight:700;}
-#bagClose{padding:5px 12px;font-size:11.5px;}
-.a1-bag-body{display:flex;gap:12px;padding-top:12px;flex:1;min-height:0;}
-/* 좌측 — 실루엣 + 11착용 슬롯 + 물약 2칸 */
-.a1-bag-left{display:flex;flex-direction:column;gap:8px;}
-.a1-bag-left-row{display:flex;gap:8px;align-items:stretch;}
-.a1-slot-col{display:grid;gap:13px;align-content:start;}   /* 2026-12-26 라벨 전용 간격 — 라벨이 다음 슬롯 프레임에 닿지 않게 */
-.a1-hero{position:relative;width:140px;border:1px solid rgba(201,164,76,.35);border-radius:10px;background:radial-gradient(80% 70% at 50% 30%,rgba(201,164,76,.10),rgba(0,0,0,.34));display:flex;align-items:flex-end;justify-content:center;overflow:hidden;}
-.a1-hero svg{filter:drop-shadow(0 4px 8px rgba(0,0,0,.6));}
-/* ── 가방 가운데 실제 3D 주인공 프리뷰 (2026-12-26) — #bagHero 안에 r147 캔버스 1장 · 드래그 360° 회전 ── */
-#bagHero{display:block;background:radial-gradient(78% 58% at 50% 26%,rgba(201,164,76,.16),rgba(16,11,7,.62) 70%,rgba(8,6,5,.86) 100%);}
-#bagHero canvas.a1-hero3d-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;z-index:1;}
-#bagHero canvas.a1-hero3d-canvas:active{cursor:grabbing;}
-#bagHero .a1-hero3d-hint{position:absolute;left:0;right:0;bottom:4px;z-index:2;text-align:center;font-size:8px;line-height:11px;letter-spacing:.05em;color:rgba(242,220,166,.72);text-shadow:0 1px 2px #000;pointer-events:none;}
-#bagHero .a1-hero3d-msg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2;font-size:9px;line-height:13px;letter-spacing:.04em;color:var(--a1-muted);text-align:center;pointer-events:none;white-space:nowrap;}
-#bagHero.is-live .a1-hero3d-msg{display:none;}
-#bagHero.is-err .a1-hero3d-hint{display:none;}
-.a1-slot{position:relative;width:46px;height:46px;border-radius:8px;border:1px dashed rgba(201,164,76,.30);background:rgba(0,0,0,.30);display:flex;align-items:center;justify-content:center;font-size:19px;cursor:default;}
-/* ── 미니멀 SVG 벡터 아이콘 (OS 이모지 0) ── */
-.a1-svg{display:block;width:22px;height:22px;flex:none;}
-.a1-ico{display:inline-flex;align-items:center;justify-content:center;line-height:0;vertical-align:middle;}
-.a1-slot .a1-ico{width:100%;height:100%;}
-.a1-slot .a1-svg{width:24px;height:24px;}
-.a1-slot.pot .a1-svg{width:20px;height:20px;}
-.a1-slot:not(.filled) .a1-svg{opacity:.42;}
-.a1-cell .a1-svg{width:28px;height:28px;}
-.a1-d-ico .a1-svg{width:30px;height:30px;}
-.a1-class .a1-svg,.a1-q-head .a1-svg,.a1-bag-head .a1-svg,.a1-bag-gold .a1-svg,.a1-btn .a1-svg,.a1-heir-badge .a1-svg{display:inline-block;width:14px;height:14px;vertical-align:-2px;}
-.a1-heir-badge .a1-svg{width:12px;height:12px;}
-.ico-potion-hp{color:#e06a58;}
-.ico-potion-mp{color:#6fa0e0;}
-.ico-coin{color:var(--a1-gold-hi);}
-.ico-hammer{color:var(--a1-gold-hi);}
-.ico-iron{color:#b9b2a6;}
-.ico-leather{color:#b98052;}
-.a1-slot.filled{border:1px solid var(--a1-line);background:rgba(201,164,76,.10);box-shadow:inset 0 0 12px rgba(201,164,76,.18);}
-.a1-slot.pot{cursor:pointer;}
-.a1-slot em{position:absolute;left:50%;bottom:-12px;transform:translateX(-50%);font-style:normal;font-size:7.5px;line-height:9px;white-space:nowrap;color:var(--a1-muted);letter-spacing:0;text-shadow:0 1px 2px #000;pointer-events:none;}   /* 라벨을 프레임 아래 2px 여유로 분리(2026-12-26) */
-.a1-qty{position:absolute;right:2px;bottom:2px;min-width:14px;height:13px;border-radius:7px;background:rgba(12,10,8,.92);border:1px solid rgba(201,164,76,.5);color:var(--a1-gold-hi);font-size:8px;font-weight:700;font-style:normal;display:flex;align-items:center;justify-content:center;padding:0 3px;}
-.a1-pot-row{display:flex;gap:8px;padding:2px 0 13px;border-top:1px solid rgba(201,164,76,.22);}   /* 물약 슬롯 라벨(하단 12px) 수용 */
-/* 중앙 — 4×4 그리드 */
-.a1-bag-mid{display:flex;flex-direction:column;}
-.a1-grid{display:grid;grid-template-columns:repeat(4,58px);grid-auto-rows:58px;gap:8px;align-content:start;}
-.a1-cell{position:relative;border-radius:9px;border:1px solid rgba(201,164,76,.22);background:rgba(0,0,0,.30);display:flex;align-items:center;justify-content:center;font-size:24px;cursor:pointer;}
-.a1-cell.empty{border-style:dashed;border-color:rgba(201,164,76,.14);cursor:default;}
-.a1-cell.r-gold{border:1px solid var(--a1-gold);box-shadow:inset 0 0 14px rgba(201,164,76,.25);}
-.a1-cell.r-silver{border:1px solid rgba(201,198,191,.55);}
-.a1-cell.r-blue{border:1px solid rgba(120,160,220,.6);}
-.a1-cell.sel{outline:1px solid var(--a1-gold-hi);outline-offset:1px;}
-/* 우측 — 상세 */
-.a1-bag-right{flex:1;min-width:196px;border-left:1px solid rgba(201,164,76,.25);padding-left:14px;display:flex;flex-direction:column;gap:8px;}
-.a1-d-empty{color:var(--a1-muted);font-size:12px;padding-top:30px;text-align:center;}
-.a1-d-ico{width:52px;height:52px;border-radius:10px;border:1px solid var(--a1-line);background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-size:26px;}
-.a1-d-ico.r-gold{border-color:var(--a1-gold);box-shadow:inset 0 0 14px rgba(201,164,76,.3);}
-.a1-bag-right h3{font-family:var(--serif);font-size:15px;color:var(--a1-gold-hi);letter-spacing:.02em;line-height:1.3;}
-.a1-d-tier{font-size:10px;color:var(--a1-muted);letter-spacing:.08em;}
-.a1-d-story{font-size:11.8px;line-height:1.66;color:var(--a1-salt);opacity:.93;}
-.a1-d-stat{font-size:12px;color:var(--a1-salt);}
-.a1-d-stat b{color:var(--a1-gold-hi);}
-.a1-d-stat .a1-arrow{color:var(--a1-pos);font-weight:700;padding:0 2px;}
-.a1-d-stat .up{color:#9ad08e;}
-.a1-bag-right .unsell{display:inline-block;width:fit-content;font-size:9.5px;letter-spacing:.12em;color:#e8b1a8;border:1px solid rgba(163,54,44,.65);border-radius:6px;padding:3px 10px;background:rgba(163,54,44,.12);}
-.a1-d-btns{display:flex;gap:8px;margin-top:auto;padding-top:10px;flex-wrap:wrap;}
-.a1-d-btns .a1-btn{padding:9px 14px;font-size:11.5px;}
-.a1-d-btns .a1-btn:disabled{opacity:.45;cursor:default;}
-/* 모바일 가로 844×390 — 컴팩트(겹침·잘림 0) */
+/* ═══ 구 A안 3단 가방창 CSS 제거 — 장비 가방(원조 3단) 스타일은 src/act1/act1_hud_v3.css '🎒 장비 가방' 섹션 ═══ */
+/* 모바일 가로 844×390 — HUD v3 컴팩트 규격 */
 @media (max-width:960px){
   #a1MenuPop{top:calc(46px + var(--safe-top));right:calc(90px + var(--safe-right));width:min(242px,calc(100vw - 108px));padding:7px 9px 8px;}
   .a1-mp-row{font-size:10px;padding:3px 1px;}
   .a1-mp-title{font-size:9.5px;}
-  .a1-slot .hd-ico{width:32px;height:32px;}
-  .a1-slot .hd-slot-sil{width:22px;height:22px;}
-  .a1-slot.pot .hd-ico{width:31px;height:31px;}
-  .a1-cell .hd-ico{width:42px;height:42px;}
-  .a1-d-ico .hd-ico{width:46px;height:46px;}
   .a1-q{font-size:10px;height:22px;line-height:22px;gap:4px;}
   .a1-qtab{height:22px;font-size:10px;}
-  .a1-bag-card{padding:8px 10px;}
-  .a1-bag-body{gap:8px;padding-top:8px;}
-  .a1-hero{width:104px;}
-  .a1-slot-col{gap:10px;}
-  .a1-slot{width:34px;height:34px;font-size:16px;}
-  .a1-slot em{font-size:6.5px;line-height:8px;bottom:-10px;}
-  .a1-pot-row{padding-bottom:10px;}
-  .a1-grid{grid-template-columns:repeat(4,50px);grid-auto-rows:50px;gap:6px;}
-  .a1-cell{font-size:20px;}
-  .a1-bag-right{min-width:172px;padding-left:10px;}
-  .a1-bag-right h3{font-size:13.5px;}
-  .a1-d-story{font-size:10.8px;line-height:1.55;}
-  .a1-d-btns .a1-btn{padding:7px 10px;font-size:10.5px;}
-  .a1-slot .a1-svg{width:19px;height:19px;}
-  .a1-slot.pot .a1-svg{width:17px;height:17px;}
-  .a1-cell .a1-svg{width:24px;height:24px;}
   .a1-flash-skip{min-height:38px;padding:6px 13px 6px 15px;font-size:11.5px;top:calc(8px + var(--safe-top));right:calc(10px + var(--safe-right));}
   .a1-flash-skip span{font-size:14px;}
   .a1-flash-sub{margin-top:6px;}
@@ -453,26 +353,87 @@ body.a1-wake-cine #a1Toast{opacity:0;}
   </div>
 </div>
 
-<div id="a1Bag" class="a1-hidden">
-  <div class="a1-bag-card a1-glass">
-    <div class="a1-bag-head">
-      <b><span class="a1-ico" data-ico="bag"></span> 가방 · 유품</b>
-      <span class="a1-bag-gold"><span class="a1-ico" data-ico="coin"></span> <i id="bagGold">0</i> G</span>
-      <button type="button" id="bagClose" class="a1-btn">✕ 닫기</button>
-    </div>
-    <div class="a1-bag-body">
-      <div class="a1-bag-left">
-        <div class="a1-bag-left-row">
-          <div class="a1-slot-col" id="slotsL"></div>
-          <div class="a1-hero" id="bagHero"></div>
-          <div class="a1-slot-col" id="slotsR"></div>
+<!-- ═══ 장비 가방 — 원조 《다크 솔트》 3단 (디아블로풍) · 6단계 등급 반투명 유리 박스 · GLB 실사 아이콘 28종 ═══ -->
+<div id="a1Bag" class="a1-hidden" role="dialog" aria-modal="true" aria-label="장비 가방">
+  <div class="gbag-frame">
+    <div class="gbag-sheet">
+      <span class="gbag-corner tl" aria-hidden="true"></span><span class="gbag-corner tr" aria-hidden="true"></span><span class="gbag-corner bl" aria-hidden="true"></span><span class="gbag-corner br" aria-hidden="true"></span>
+      <header class="gbag-head">
+        <div class="gbag-brand">
+          <svg class="gbag-crest" viewBox="0 0 40 44" aria-hidden="true"><path d="M20 2 36 8v13c0 10-6.6 17-16 21C10.6 38 4 31 4 21V8z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M20 8.6 30 12.4v8.2c0 6.2-3.8 10.8-10 13.8-6.2-3-10-7.6-10-13.8v-8.2z" fill="currentColor" opacity=".22"/><path d="M20 13v14M14.6 19.4c3.4-2.6 7.4-2.6 10.8 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <div class="bt"><em>다크 솔트</em><b>장비 가방</b></div>
         </div>
-        <div class="a1-pot-row" id="potRow"></div>
+        <nav class="gbag-tabs" aria-label="가방 갈래">
+          <button type="button" class="on" data-gtab="equip" aria-current="page">장비</button>
+          <button type="button" disabled title="2막에서 열립니다">동료</button>
+          <button type="button" disabled title="2막에서 열립니다">길드</button>
+          <button type="button" disabled title="2막에서 열립니다">제작</button>
+          <button type="button" disabled title="2막에서 열립니다">모험</button>
+          <button type="button" disabled title="2막에서 열립니다">연대기</button>
+        </nav>
+        <div class="gbag-res">
+          <span class="chip gold" title="소지 골드"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.4" fill="#f0c777" stroke="#6b4715" stroke-width="1.3"/><circle cx="8" cy="8" r="3.6" fill="none" stroke="#8f6320" stroke-width="1"/></svg><b id="bagGold">0</b><small>G</small></span>
+          <span class="chip mat" title="녹슨 철조각"><b id="bagIron">0</b><small>철조각</small></span>
+          <span class="chip mat" title="거친 가죽"><b id="bagLeather">0</b><small>가죽</small></span>
+        </div>
+        <button type="button" id="bagClose" class="gbag-x" aria-label="가방 닫기">✕</button>
+      </header>
+      <div class="gbag-body">
+        <section class="gbag-stage" id="bagStage" aria-label="주인공 착용">
+          <div class="gbag-aura" aria-hidden="true">
+            <span class="gbag-beam"></span>
+            <svg class="gbag-disc" viewBox="0 0 400 400" focusable="false">
+              <defs>
+                <radialGradient id="gbagDiscGlow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffcf7a" stop-opacity=".30"/><stop offset=".62" stop-color="#c98a36" stop-opacity=".12"/><stop offset="1" stop-color="#c98a36" stop-opacity="0"/></radialGradient>
+                <linearGradient id="gbagDiscRing" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe9b8"/><stop offset=".35" stop-color="#c99544"/><stop offset=".7" stop-color="#7a5624"/><stop offset="1" stop-color="#f2cf86"/></linearGradient>
+              </defs>
+              <circle cx="200" cy="200" r="188" fill="url(#gbagDiscGlow)"/>
+              <circle cx="200" cy="200" r="178" fill="none" stroke="url(#gbagDiscRing)" stroke-width="2.4" opacity=".9"/>
+              <circle cx="200" cy="200" r="160" fill="none" stroke="#f0cf86" stroke-width="1" stroke-dasharray="2 9" opacity=".55"/>
+              <circle cx="200" cy="200" r="132" fill="none" stroke="#c99544" stroke-width="1.2" opacity=".45"/>
+              <g stroke="#ffe2a6" stroke-width="1.6" opacity=".7">
+                <line x1="200" y1="22" x2="200" y2="40"/><line x1="200" y1="360" x2="200" y2="378"/><line x1="22" y1="200" x2="40" y2="200"/><line x1="360" y1="200" x2="378" y2="200"/>
+                <line x1="84" y1="84" x2="96" y2="96"/><line x1="304" y1="96" x2="316" y2="84"/><line x1="84" y1="316" x2="96" y2="304"/><line x1="304" y1="304" x2="316" y2="316"/>
+              </g>
+              <path d="M200 40 L214 64 L186 64 Z" fill="#ffe2a6" opacity=".85"/>
+              <path d="M200 360 L214 336 L186 336 Z" fill="#c99544" opacity=".7"/>
+              <path d="M40 200 L64 186 L64 214 Z" fill="#c99544" opacity=".7"/>
+              <path d="M360 200 L336 186 L336 214 Z" fill="#ffe2a6" opacity=".85"/>
+            </svg>
+          </div>
+          <div class="gbag-floor" aria-hidden="true"></div>
+          <div class="gbag-nameplate"><b id="bagHeroName">아셀</b><span id="bagHeroSub">Lv.1 · 전사 · 남성</span></div>
+          <div class="gbag-canvas"><div id="bagHero"></div></div>
+          <div class="gbag-slots" id="bagSlots"></div>
+          <div class="gbag-stagefoot">지금 착용한 <b id="bagEqCount">3</b> 부위 · 드래그해 360° 회전</div>
+        </section>
+        <section class="gbag-inv" aria-label="가방 목록">
+          <div class="gbag-baghead">
+            <div class="gbag-bagtitle"><h2>가방</h2><span>보유 <b id="bagCount">3</b> / <span id="bagCap">24</span>칸</span></div>
+            <div class="gbag-meters"><div class="meter"><div class="mt"><span>무게 · 슬롯</span><span><b id="bagWeight">3</b> / <span id="bagWeightMax">24</span></span></div><div class="track"><i id="bagWeightBar"></i></div></div></div>
+          </div>
+          <div class="gbag-filters">
+            <div class="frow" id="bagRarityFilters" role="group" aria-label="등급 필터"></div>
+            <div class="frow" id="bagSlotFilters" role="group" aria-label="부위 필터"></div>
+          </div>
+          <div class="gbag-acts">
+            <button type="button" id="bagAutoEquip" class="gbtn primary"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.2 1.4 3.4 9h3.8l-.8 5.6L12.6 7H8.8z" fill="currentColor"/></svg>자동장착</button>
+            <button type="button" id="bagBulk" class="gbtn ghost"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13.4 11.4 5M9.4 3.2l3.4 3.4M2.2 9.6l4.2 4.2M5.4 4.6h6M5.6 4.6l-.8 2.2M11.6 10.8l-1 2.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>하급 일괄 분해 · <b id="bagBulkN">0</b>점</button>
+            <span class="hint">장착 중·전설·신화 제외</span>
+          </div>
+          <div class="gbag-grid-wrap"><div class="gbag-grid" id="bagGrid" role="listbox" aria-label="가방 24칸"></div></div>
+          <div class="gbag-pager"><button type="button" id="bagPagePrev" aria-label="이전 칸">‹</button><span id="bagPage">1 / 1</span><button type="button" id="bagPageNext" aria-label="다음 칸">›</button></div>
+          <div class="gbag-salvage" id="bagSalvage">
+            <span class="halo" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 13.4 11.4 5M9.4 3.2l3.4 3.4M2.2 9.6l4.2 4.2M5.4 4.6h6M5.6 4.6l-.8 2.2M11.6 10.8l-1 2.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
+            <div class="tx"><b id="bagSalvTitle">하급 일괄 분해 미리보기 — 0점</b><span id="bagSalvSub">장착 중·전설·신화 장비는 자동 제외 · <em>되돌릴 수 없음</em></span></div>
+            <div class="val"><b id="bagSalvGold">+0 G</b><em>정리 후 빈칸 <i id="bagSalvFree">24</i></em></div>
+          </div>
+        </section>
+        <aside class="gbag-tipframe" id="bagTipFrame" aria-label="아이템 상세">
+          <div class="gbag-tip" id="bagDetail"></div>
+        </aside>
       </div>
-      <div class="a1-bag-mid">
-        <div class="a1-grid" id="bagGrid"></div>
-      </div>
-      <div class="a1-bag-right" id="bagDetail"></div>
+      <footer class="gbag-foot"><span>탭하여 <b>상세 비교</b></span><i class="sep"></i><span>황금 <b>장착</b> 버튼으로 바로 착용</span><span class="r">칸 <b id="bagSlotCount">3</b> / 24</span></footer>
     </div>
   </div>
 </div>

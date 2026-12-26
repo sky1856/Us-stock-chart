@@ -44,18 +44,21 @@
   var GEAR_ITEMS = {
     cloth_top: {
       id: 'cloth_top', kind: 'gear', slot: 'armor', armorMode: 'cloth', name: '천 상의', ico: 'armor', rarity: 'common', color: '#cdc1a6',
+      glb: 'eq-cloth-tunic', primary: 'def', sig: '방어력 +2', tagline: '오두막에 남아 있던 무명 천으로 지은 튜닉',
       desc: '오두막에 남아 있던 무명 천으로 지은 튜닉. 장식 하나 없지만 몸을 감싸 주는 기본 상의.',
-      stats: { def: 2 }
+      stats: { def: 2 }, opt: [{ n: '견고한 바느질', d: '찢어져도 쉽게 풀리지 않는다.' }]
     },
     cloth_pants: {
       id: 'cloth_pants', kind: 'gear', slot: 'pants', armorMode: null, name: '천 바지', ico: 'pants', rarity: 'common', color: '#3c3a37',
+      primary: 'def', sig: '방어력 +1', tagline: '숯색 울 천으로 지은 기본 바지',
       desc: '숯색 울 천으로 지은 기본 바지. 거친 길을 걸어도 무릎을 지켜 준다.',
-      stats: { def: 1 }
+      stats: { def: 1 }, opt: [{ n: '무릎 보강', d: '거친 길에서도 무릎을 지켜 준다.' }]
     },
     cloth_boots: {
       id: 'cloth_boots', kind: 'gear', slot: 'boots', armorMode: null, name: '천 신발', ico: 'boots', rarity: 'common', color: '#5b3b25',
+      glb: 'eq-cloth-boots', primary: 'def', sig: '방어력 +1', tagline: '가죽과 굵은 천을 겹쳐 감은 기본 신발',
       desc: '가죽과 굵은 천을 겹쳐 감은 발목 높이의 기본 신발. 맨발을 지켜 준다.',
-      stats: { def: 1 }
+      stats: { def: 1 }, opt: [{ n: '가벼운 걸음', d: '이동에 부담이 없다.' }]
     }
   };
   function itemStatText(it) {
@@ -63,6 +66,7 @@
     if (s.atk) out.push('공격력 +' + s.atk);
     if (s.def) out.push('방어력 +' + s.def);
     if (s.hp) out.push('최대 HP +' + s.hp);
+    if (s.mp) out.push('최대 MP +' + s.mp);
     if (s.crit) out.push('치명타 +' + Math.round(s.crit * 100) + '%');
     if (s.speed) out.push('이동속도 +' + s.speed);
     return out.join(' · ') || '능력치 없음';
@@ -275,15 +279,20 @@
     var width = Math.round(Math.max(240, Math.min(320, r.width)));
     var rightPx = Math.round(Math.max(4, vw - r.right));
     var left = vw - rightPx - width;
-    /* HUD v3 원형 전투 클러스터(우하단)와 겹치면(모바일 가로) 패널을 클러스터 왼쪽으로 밀어 겹침 0 — 데스크톱은 그대로 우측 정렬 */
+    /* HUD v3 엄지 호 클러스터(공격 + 스킬 5 · 왼쪽~위쪽 186°~274°)와 겹치면 클러스터 왼쪽으로 밀어 겹침 0
+     *  · 물약 2개(퀵슬롯 왼편)는 패널 높이 밖·왼편이라 제외하고, 공격·스킬 버튼만 기준으로 삼는다. */
     var clash = false, minLeft = vw;
-    ['tAtk', 'hv3-tSkill1', 'hv3-tSkill2', 'hv3-tSkill3', 'tHeavy', 'tDodge', 'pBtnHp', 'pBtnMp'].forEach(function (id) {
+    ['tAtk', 'hv3-tSkill1', 'hv3-tSkill2', 'hv3-tSkill3', 'tHeavy', 'tDodge', 'tAct'].forEach(function (id) {
       var e = el(id); if (!e || e.classList.contains('is-hidden')) return;
       var b = e.getBoundingClientRect(); if (b.width < 1) return;
       if (b.left < minLeft) minLeft = b.left;
-      if (b.left < left + width && b.right > left && b.top < top + 150 && b.bottom > top) clash = true;
+      if (b.left < left + width && b.right > left && b.top < top + 160 && b.bottom > top) clash = true;
     });
-    if (clash && minLeft - 6 - width >= 8) rightPx = Math.round(vw - (minLeft - 6));
+    if (clash) {
+      var want = minLeft - 6 - width;
+      if (want < 8) { width = Math.max(180, Math.round(minLeft - 14)); want = minLeft - 6 - width; }
+      if (want >= 8) rightPx = Math.round(vw - (minLeft - 6));
+    }
     panel.style.top = top + 'px';
     panel.style.right = rightPx + 'px';
     panel.style.width = width + 'px';
@@ -439,13 +448,14 @@
   /* ------------------------------------------------------ 성장 · 장비 스탯 합산
    *  스탯은 S.equipped 슬롯 데이터의 stats 만 합산한다 (기본 → 장비 보너스). */
   function equipBonus() {
-    var b = { atk: 0, def: 0, hp: 0, crit: 0, speed: 0 };
+    var b = { atk: 0, def: 0, hp: 0, mp: 0, crit: 0, speed: 0 };
     for (var i = 0; i < EQUIP_SLOT_IDS.length; i++) {
       var it = S.equipped[EQUIP_SLOT_IDS[i]];
       if (!it || !it.stats) continue;
       if (it.stats.atk) b.atk += it.stats.atk;
       if (it.stats.def) b.def += it.stats.def;
       if (it.stats.hp) b.hp += it.stats.hp;
+      if (it.stats.mp) b.mp += it.stats.mp;
       if (it.stats.crit) b.crit += it.stats.crit;
       if (it.stats.speed) b.speed += it.stats.speed;
     }
@@ -456,7 +466,7 @@
     var g = c.growth, lv = S.level - 1, b = equipBonus();
     S.def = c.base.def + b.def;
     S.maxHp = Math.round(c.base.hp + g.hp * lv + b.hp);
-    S.maxMp = Math.round(c.base.mp + g.mp * lv);
+    S.maxMp = Math.round(c.base.mp + g.mp * lv + b.mp);
     S.atk = c.base.atk + g.atk * lv + b.atk;
     S.crit = c.base.crit + b.crit;
     S.speed = c.base.speed + b.speed;
@@ -1558,7 +1568,6 @@
     if (S.hp > S.maxHp) S.hp = S.maxHp;
     attachWeapon();
     syncHeroEquipment();
-    if (el('bagHero')) el('bagHero').innerHTML = heroSilhouetteSvg();
     if (A1.bagOpen) renderBag();
     A1.updateHud();
   }
@@ -3385,203 +3394,737 @@
     };
   };
 
-  var SLOT_DEFS = [
-    { col: 'L', id: 'helm', name: '투구', ico: 'helm' },
-    { col: 'L', id: 'cape', name: '망토', ico: 'cape' },
-    { col: 'L', id: 'armor', name: '상의', ico: 'armor' },
-    { col: 'L', id: 'pants', name: '바지', ico: 'pants' },
-    { col: 'L', id: 'gloves', name: '장갑', ico: 'gloves' },
-    { col: 'L', id: 'boots', name: '신발', ico: 'boots' },
-    { col: 'R', id: 'weapon', name: '무기(유품)', ico: 'sword' },
-    { col: 'R', id: 'offhand', name: '보조/방패', ico: 'shield' },
-    { col: 'R', id: 'belt', name: '허리띠', ico: 'belt' },
-    { col: 'R', id: 'amulet', name: '목걸이', ico: 'amulet' },
-    { col: 'R', id: 'ring1', name: '반지1', ico: 'ring' },
-    { col: 'R', id: 'ring2', name: '반지2', ico: 'ring' }
+  /* ════════════════════════════════════════════════════════════════════════
+   * 🎒 장비 가방 — 원조 《다크 솔트》 3단 (bag-ui-redesign-concept.png · live-v90-desktop-bag.png)
+   *  · 8단계 등급 팔레트(반투명 유리 박스) — 일반·고급(브론즈)·희귀·영웅·세트·전설·유니크·신화 (슬롯·격자·툴팁 공용)
+   *  · 실사 GLB 아이콘 28종(PR #814·#817 assets/icons/glb/*.png) — 무기·방패 16 + 방어구·장신구 12
+   *  · 좌: 금빛 회전 원판 + Mixamo 3D 주인공(#bagHero) + 12 착용 슬롯(반지 2칸·목걸이·허리띠 포함)
+   *  · 중: 등급/부위 필터 · 자동장착 · 하급 일괄 분해 · 24칸 격자(6×4 · 쪽 넘김) · 분해 미리보기
+   *  · 우: 등급 배너 · 메달 · 스탯 비교 표 · 특수 옵션 · 황금 [장착] / [분해]
+   *  · 1막 초기 규칙 100% 유지 — 천 상의·천 바지·천 신발 3종 일반 등급 장착, 유품 수령 시 무기 자동 장착
+   *  · 장신구(반지·목걸이·허리띠)는 가방 슬롯·스탯·특수 옵션·실사 아이콘 전용 (3D 외형 부착 제외)
+   *  · QA: A1.previewAllRarities() / A1.exitPreviewRarities() · A1.bagState() · A1.bagCatalog()
+   * ════════════════════════════════════════════════════════════════════════ */
+  var RARITY = {
+    common:    { key: 'common',    name: '일반', color: '#6B6B6B' },
+    uncommon:  { key: 'uncommon',  name: '고급', color: '#C29B61' },
+    rare:      { key: 'rare',      name: '희귀', color: '#3B82F6' },
+    epic:      { key: 'epic',      name: '영웅', color: '#A855F7' },
+    set:       { key: 'set',       name: '세트', color: '#10D97E' },
+    legendary: { key: 'legendary', name: '전설', color: '#F5C542' },
+    unique:    { key: 'unique',    name: '유니크', color: '#FF6D1A' },
+    mythic:    { key: 'mythic',    name: '신화', color: '#E53935' }
+  };
+  var RARITY_ORDER = ['common', 'uncommon', 'rare', 'epic', 'set', 'legendary', 'unique', 'mythic'];
+  var RARITY_RANK = { common: 1, uncommon: 2, rare: 3, epic: 4, set: 5, legendary: 6, unique: 7, mythic: 8 };
+  function rarityKey(r) {
+    var k = String(r || 'common').toLowerCase();
+    if (k === 'silver') return 'uncommon';
+    if (k === 'green') return 'set';
+    if (k === 'blue') return 'rare';
+    if (k === 'purple') return 'epic';
+    if (k === 'gold' || k === 'heirloom') return 'legendary';
+    return RARITY[k] ? k : 'common';
+  }
+  var SALVAGE_GOLD = { common: 10, uncommon: 25, rare: 60, epic: 150, set: 200, legendary: 300, unique: 400, mythic: 500 };
+  var GLB_BASE = './assets/icons/glb/';
+  function glbPath(name) { return GLB_BASE + name + '.png'; }
+  /* PR #814 무기·방패 16종 + PR #817 방어구·장신구 12종 = 실사 GLB 아이콘 28종 (256×256 투명 PNG) */
+  var BAG_GLB_NAMES = [
+    'wpn-battleaxe', 'wpn-bow', 'wpn-crossbow', 'wpn-dagger', 'wpn-greatsword', 'wpn-grimoire', 'wpn-halberd', 'wpn-kite-shield',
+    'wpn-longsword', 'wpn-mace', 'wpn-shield', 'wpn-spear', 'wpn-staff', 'wpn-wand', 'wpn-warhammer', 'wpn-wood-shield',
+    'eq-chainmail', 'eq-cloak-wool', 'eq-cloth-boots', 'eq-cloth-tunic', 'eq-gauntlets', 'eq-greaves', 'eq-iron-helm', 'eq-knight-greathelm',
+    'eq-lantern-amulet', 'eq-leather-armor', 'eq-plate-cuirass', 'eq-ruby-ring'
   ];
-  var bagSel = null;
+  var HEIRLOOM_GLB = { warrior: 'wpn-longsword', mage: 'wpn-staff', rogue: 'wpn-dagger', ranger: 'wpn-bow' };
+
+  /* ── 장비 도감 28종 — .glb 실사 아이콘 1:1 · 6단계 등급 (12/26 확정 팔레트) ── */
+  var BAG_CATALOG = [
+    /* 일반 (무쇠 그레이 #6B6B6B) */
+    { id: 'c_linen_tunic', glb: 'eq-cloth-tunic', name: '거친 리넨 튜닉', slot: 'armor', armorMode: 'cloth', rarity: 'common', primary: 'def', stats: { def: 4 }, sig: '방어력 +4', tagline: '오두막에 남은 무명 천으로 지은 튜닉',
+      desc: '거친 리넨 천을 꿰매 몸에 맞춘 기본 상의. 장식은 없지만 바람과 긁힘은 막아 준다.', opt: [{ n: '견고한 바느질', d: '찢어져도 쉽게 풀리지 않는다.' }] },
+    { id: 'c_cloth_boots', glb: 'eq-cloth-boots', name: '여행자의 천 신발', slot: 'boots', rarity: 'common', primary: 'def', stats: { def: 2 }, sig: '방어력 +2', tagline: '가죽끈으로 감아 고정한 천 신발',
+      desc: '굵은 천과 얇은 가죽끈을 겹쳐 감은 발목 높이의 신발. 맨발을 지켜 준다.', opt: [{ n: '가벼운 걸음', d: '이동에 부담이 없다.' }] },
+    { id: 'c_squire_sword', glb: 'wpn-longsword', name: '수습 기사의 장검', slot: 'weapon', rarity: 'common', primary: 'atk', stats: { atk: 6 }, sig: '공격력 +6', tagline: '훈련용으로 두드린 무딘 장검',
+      desc: '날이 무뎌졌지만 균형만은 반듯한 수련용 장검. 처음 검을 잡은 이에게 알맞다.', opt: [{ n: '단단한 날', d: '방패를 밀쳐 내기 좋다.' }] },
+    { id: 'c_rusty_dagger', glb: 'wpn-dagger', name: '녹슨 단검', slot: 'weapon', rarity: 'common', primary: 'atk', stats: { atk: 5 }, sig: '공격력 +5', tagline: '자루에 천을 감은 짧은 단검',
+      desc: '녹이 슬었지만 아직 쓸 만한 짧은 단검. 은밀하게 품에 숨기기 좋다.', opt: [{ n: '날카로운 끝', d: '빈틈을 찌르기 좋다.' }] },
+    { id: 'c_iron_shield', glb: 'wpn-shield', name: '낡은 철제 방패', slot: 'offhand', rarity: 'common', primary: 'def', stats: { def: 5 }, sig: '방어력 +5', tagline: '들판에서 주워 온 철제 방패',
+      desc: '페이고 긁혔지만 두께만은 남은 철제 방패. 첫 방패로는 충분하다.', opt: [{ n: '단단한 철판', d: '정면 타격을 막아 낸다.' }] },
+    /* 고급 (에메랄드 그린 #3FB950) */
+    { id: 'u_iron_helm', glb: 'eq-iron-helm', name: '철제 살렛 투구', slot: 'helm', rarity: 'uncommon', primary: 'def', stats: { def: 9 }, sig: '방어력 +9', tagline: '볼이 덜려진 철제 살렛 투구',
+      desc: '단단한 철판을 두드려 만든 살렛 투구. 시야를 넓게 남겨 두었다.', opt: [{ n: '단단한 볼가리개', d: '머리로 향하는 일격을 흘려 보낸다.' }] },
+    { id: 'u_leather_armor', glb: 'eq-leather-armor', name: '무두질 가죽 흉갑', slot: 'armor', armorMode: 'cloth', rarity: 'uncommon', primary: 'def', stats: { def: 12 }, sig: '방어력 +12', tagline: '삶아 무두질한 누런 가죽 흉갑',
+      desc: '두꺼운 가죽을 겹쳐 꿰맨 흉갑. 가볍고 몸이 잘 움직인다.', opt: [{ n: '질긴 가죽', d: '베임을 조금 더 버틴다.' }] },
+    { id: 'u_wool_cloak', glb: 'eq-cloak-wool', name: '회색 울 망토', slot: 'cape', rarity: 'uncommon', primary: 'def', stats: { def: 6, hp: 10 }, sig: '방어력 +6 · 생명력 +10', tagline: '두건을 달아 어깨를 덮는 회색 울 망토',
+      desc: '굵은 울로 짠 망토. 차가운 바람을 막고, 두건을 쓰면 얼굴을 가려 준다.', opt: [{ n: '바람막이', d: '밤길의 한기를 덜어 낸다.' }] },
+    { id: 'u_battleaxe', glb: 'wpn-battleaxe', name: '참나무 전투 도끼', slot: 'weapon', rarity: 'uncommon', primary: 'atk', stats: { atk: 24 }, sig: '공격력 +24', tagline: '참나무 자루에 단단한 도끼날을 박은 전투 도끼',
+      desc: '참나무 자루가 손에 착 감기는 전투 도끼. 한 번 휘두르면 무거운 맛이 산다.', opt: [{ n: '나무를 가르는 날', d: '방패 위로도 충격이 전해진다.' }] },
+    { id: 'u_spear', glb: 'wpn-spear', name: '사냥꾼의 창', slot: 'weapon', rarity: 'uncommon', primary: 'atk', stats: { atk: 20 }, sig: '공격력 +20', tagline: '긴 자루 끝에 쇠촉을 단 사냥 창',
+      desc: '멀찍이서 멧돼지를 노리던 사냥 창. 길게 뻗어 찌르는 맛이 있다.', opt: [{ n: '긴 사거리', d: '먼저 찌르고 먼저 빠진다.' }] },
+    { id: 'u_bow', glb: 'wpn-bow', name: '주목 단궁', slot: 'weapon', rarity: 'uncommon', primary: 'atk', stats: { atk: 18, crit: 0.03 }, sig: '공격력 +18 · 치명타 +3%', tagline: '주목나무를 휘어 시위를 건 단궁',
+      desc: '탄력 좋은 주목나무로 만든 단궁. 가볍고 시위를 당기는 맛이 고르다.', opt: [{ n: '고른 탄력', d: '약점을 노리기 좋다.' }] },
+    { id: 'u_staff', glb: 'wpn-staff', name: '참나무 지팡이', slot: 'weapon', rarity: 'uncommon', primary: 'atk', stats: { atk: 16, hp: 14 }, sig: '공격력 +16 · 생명력 +14', tagline: '옹이 박힌 참나무로 깎은 지팡이',
+      desc: '손때가 밴 참나무 지팡이. 짚고 서면 몸이 한결 든든해진다.', opt: [{ n: '의지할 자루', d: '지치지 않게 버텨 준다.' }] },
+    { id: 'u_wood_shield', glb: 'wpn-wood-shield', name: '붉은 철테 원형 방패', slot: 'offhand', rarity: 'uncommon', primary: 'def', stats: { def: 11 }, sig: '방어력 +11', tagline: '붉은 철테를 두른 참나무 원형 방패',
+      desc: '참나무 판에 철테와 쇠못을 박아 만든 원형 방패. 가볍고 손에 잘 붙는다.', opt: [{ n: '둥근 철테', d: '베기를 옆으로 흘려 보낸다.' }] },
+    /* 희귀 (코발트 블루 #3B82F6) */
+    { id: 'r_plate_cuirass', glb: 'eq-plate-cuirass', name: '강철 판금 흉갑', slot: 'armor', armorMode: 'cloth', rarity: 'rare', primary: 'def', stats: { def: 38 }, sig: '방어력 +38', tagline: '강철 판을 겹쳐 두드린 판금 흉갑',
+      desc: '강철판을 몸에 맞춰 겹쳐 만든 판금 흉갑. 무겁지만 그만큼 단단하다.', opt: [{ n: '강철 겹판', d: '정면의 강한 일격을 버틴다.' }, { n: '물결 무늬', d: '빛을 받으면 푸른 기가 돈다.' }] },
+    { id: 'r_gauntlets', glb: 'eq-gauntlets', name: '강철 건틀릿', slot: 'gloves', rarity: 'rare', primary: 'def', stats: { def: 16 }, sig: '방어력 +16', tagline: '손가락마다 철판을 댄 강철 장갑',
+      desc: '손가락마다 철판을 이어 붙인 건틀릿. 쥐는 힘을 잃지 않으면서 손을 지켜 준다.', opt: [{ n: '맞물린 철판', d: '손목을 노리는 공격을 막는다.' }] },
+    { id: 's_greaves', glb: 'eq-greaves', name: '기사단 판금 정강이 보호대', slot: 'pants', rarity: 'set', primary: 'def', stats: { def: 20 }, sig: '방어력 +20', tagline: '기사단의 맹세 세트 — 무릎까지 덮는 판금 정강이 보호대', setName: '기사단의 맹세',
+      desc: '기사단의 서약과 함께 내려온 정강이 보호대. 맹세의 네 부위 중 하나다.', opt: [{ n: '세트: 기사단의 맹세', d: '투구·보조·갑옷·바지를 모두 갖추면 방어력 +12 · 최대 생명력 +40.' }, { n: '무릎 철갑', d: '굽혀도 움직임이 막히지 않는다.' }] },
+    { id: 's_chainmail', glb: 'eq-chainmail', name: '기사단 사슬 하우버크', slot: 'armor', armorMode: 'cloth', rarity: 'set', primary: 'def', stats: { def: 30 }, sig: '방어력 +30', tagline: '기사단의 맹세 세트 — 촘촘한 쇠고리 사슬 갑옷', setName: '기사단의 맹세',
+      desc: '기사단이 나누어 주던 사슬 하우버크. 같은 맹세의 갑옷과 함께 입으면 푸른 기운이 감싼다.', opt: [{ n: '세트: 기사단의 맹세', d: '투구·보조·갑옷·바지를 모두 갖추면 방어력 +12 · 최대 생명력 +40.' }, { n: '촘촘한 고리', d: '날이 파고드는 것을 막는다.' }] },
+    { id: 'r_crossbow', glb: 'wpn-crossbow', name: '강철 석궁', slot: 'weapon', rarity: 'rare', primary: 'atk', stats: { atk: 36 }, sig: '공격력 +36', tagline: '단단한 창대에 강철 활대를 건 석궁',
+      desc: '손질 잘 된 석궁. 방아쇠를 당기면 묵직한 쇠화살이 정확히 날아간다.', opt: [{ n: '정확한 조준', d: '멀어도 적의 급소를 맞힌다.' }] },
+    { id: 'u_greatsword', glb: 'wpn-greatsword', name: '서약의 은빛 대검', slot: 'weapon', rarity: 'unique', primary: 'atk', stats: { atk: 58, crit: 0.06 }, sig: '공격력 +58 · 치명타 +6%', tagline: '세상에 하나뿐인 서약의 대검 — 두 손으로 쥐는 긴 칼날',
+      desc: '옛 기사가 성소에 봉헌했다는 은빛 대검. 같은 칼은 세상에 다시 없다. 한 번 휘두르면 넓은 호가 적을 베어 낸다.', opt: [{ n: '성광', d: '어둠 속성 적에게 주는 피해 +18%.' }, { n: '넓은 베기', d: '여러 적을 한 번에 노린다.' }] },
+    { id: 'u_halberd', glb: 'wpn-halberd', name: '맹세의 미늘창', slot: 'weapon', rarity: 'unique', primary: 'atk', stats: { atk: 54, def: 8 }, sig: '공격력 +54 · 방어력 +8', tagline: '세상에 하나뿐인 맹세의 미늘창 — 긴 자루에 도끼날과 갈고리',
+      desc: '성을 지키던 옛 수문장의 미늘창. 갈고리로 방패를 끌어당기고 도끼날로 내려찍는다.', opt: [{ n: '갈고리 촉', d: '방패를 잡아 끌어당긴다.' }, { n: '수문장의 맹세', d: '적을 붙잡으면 방어력이 오른다.' }] },
+    { id: 'r_mace', glb: 'wpn-mace', name: '철제 철퇴', slot: 'weapon', rarity: 'rare', primary: 'atk', stats: { atk: 34, def: 6 }, sig: '공격력 +34 · 방어력 +6', tagline: '쇠몽둥이 끝에 날개를 단 철퇴',
+      desc: '무거운 쇠머리를 휘둘러 찧는 철퇴. 갑옷을 입은 적에게 제맛이다.', opt: [{ n: '찧는 쇠머리', d: '갑옷 위로 충격을 전한다.' }] },
+    { id: 'r_wand', glb: 'wpn-wand', name: '마력 완드', slot: 'weapon', rarity: 'rare', primary: 'atk', stats: { atk: 32, mp: 20 }, sig: '공격력 +32 · 마나 +20', tagline: '푸른 마석을 끼운 짧은 완드',
+      desc: '끝에 푸른 마석을 끼운 완드. 마나의 흐름을 고르게 잡아 준다.', opt: [{ n: '푸른 마석', d: '마나가 더 천천히 새어 나간다.' }] },
+    /* 영웅 (로열 퍼플 #A855F7) */
+    { id: 's_knight_greathelm', glb: 'eq-knight-greathelm', name: '기사단 그레이트 헬름', slot: 'helm', rarity: 'set', primary: 'def', stats: { def: 44, hp: 20 }, sig: '방어력 +44 · 생명력 +20', tagline: '기사단의 맹세 세트 — 얼굴을 통째로 감싸는 투구', setName: '기사단의 맹세',
+      desc: '기사단이 쓰던 그레이트 헬름. 시야가 좁은 대신 머리를 통째로 지켜 준다.', opt: [{ n: '세트: 기사단의 맹세', d: '투구·보조·갑옷·바지를 모두 갖추면 방어력 +12 · 최대 생명력 +40.' }, { n: '두꺼운 철면', d: '정면 강타를 정면으로 받아 낸다.' }] },
+    { id: 's_kite_shield', glb: 'wpn-kite-shield', name: '독수리 문장 카이트 실드', slot: 'offhand', rarity: 'set', primary: 'def', stats: { def: 52, hp: 24 }, sig: '방어력 +52 · 생명력 +24', tagline: '기사단의 맹세 세트 — 붉은 독수리 문장의 카이트 실드', setName: '기사단의 맹세',
+      desc: '붉은 독수리 문장이 새겨진 카이트 실드. 몸을 길게 가려 화살비도 견딘다.', opt: [{ n: '세트: 기사단의 맹세', d: '투구·보조·갑옷·바지를 모두 갖추면 방어력 +12 · 최대 생명력 +40.' }, { n: '긴 방패면', d: '낮은 공격까지 덮어 준다.' }] },
+    { id: 'e_warhammer', glb: 'wpn-warhammer', name: '전쟁 망치', slot: 'weapon', rarity: 'epic', primary: 'atk', stats: { atk: 64, def: 12 }, sig: '공격력 +64 · 방어력 +12', tagline: '두 손으로 내려찍는 기사단의 전쟁 망치',
+      desc: '두 손으로 들어 내려찍는 전쟁 망치. 내려찍는 한 방이 무엇보다 무겁다.', opt: [{ n: '성광의 일격', d: '어둠 속성 적에게 주는 피해 +18%.' }, { n: '강철 망치머리', d: '방어 자세를 무너뜨린다.' }] },
+    { id: 'e_grimoire', glb: 'wpn-grimoire', name: '고대 달의 마법서', slot: 'weapon', rarity: 'epic', primary: 'atk', stats: { atk: 52, mp: 30 }, sig: '주문력 +52', tagline: '가죽끈으로 묶은 고대 달의 마법서',
+      desc: '달빛 아래 쓰였다는 고대 마법서. 펼치면 푸른 룬이 손끝을 감싼다.', opt: [{ n: '성광', d: '어둠 속성 적에게 주는 피해 +18%.' }, { n: '달의 고리', d: '주문을 이어 쓰면 위력이 오른다.' }] },
+    /* 전설/유물 (앤틱 골드 #F5B041) */
+    { id: 'l_lantern_amulet', glb: 'eq-lantern-amulet', name: '등불 은장 아뮬렛', slot: 'amulet', rarity: 'legendary', primary: 'atk', stats: { atk: 8, def: 6, hp: 24, crit: 0.03 }, sig: '모든 능력 +18', tagline: '은장 등불이 걸린 오래된 목걸이',
+      desc: '작은 등불이 걸린 은장 아뮬렛. 지닌 이의 걸음마다 불씨가 은은히 깨어난다.', opt: [{ n: '성광', d: '어둠 속성 적에게 주는 피해 +18%.' }, { n: '신성한 가호', d: '생명력 20% 이하가 되면 8초간 방어력 +25% (던전당 1회).' }] },
+    /* 신화 (크림슨 레드 #E53935 + 진홍·금빛 이중 테두리) */
+    { id: 'm_ember_ring', glb: 'eq-ruby-ring', name: '꺼져가는 불씨 반지', slot: 'ring1', rarity: 'mythic', primary: 'atk', stats: { atk: 56, crit: 0.12 }, sig: '치명·공격 +96', tagline: '홍옥에 꺼지지 않는 불씨를 담은 반지',
+      desc: '홍옥 속에 작은 불씨가 잠들어 있는 반지. 세상에 하나뿐인 신화 장비라 한다.', opt: [{ n: '꺼지지 않는 불씨', d: '치명타가 터지면 불꽃이 튀어 주변을 태운다.' }, { n: '불씨의 맹세', d: '생명력이 낮을수록 공격력이 오른다.' }] }
+  ];
+  var CATALOG_BY_ID = {};
+  BAG_CATALOG.forEach(function (c) { CATALOG_BY_ID[c.id] = c; });
+
+  var SLOT_DEFS = [
+    { col: 'L', id: 'weapon', name: '무기', ico: 'sword' },
+    { col: 'L', id: 'offhand', name: '보조', ico: 'shield' },
+    { col: 'L', id: 'gloves', name: '장갑', ico: 'gloves' },
+    { col: 'L', id: 'ring1', name: '반지 1', ico: 'ring' },
+    { col: 'L', id: 'ring2', name: '반지 2', ico: 'ring' },
+    { col: 'L', id: 'cape', name: '망토', ico: 'cape' },
+    { col: 'R', id: 'helm', name: '투구', ico: 'helm' },
+    { col: 'R', id: 'armor', name: '갑옷', ico: 'armor' },
+    { col: 'R', id: 'pants', name: '바지', ico: 'pants' },
+    { col: 'R', id: 'boots', name: '신발', ico: 'boots' },
+    { col: 'R', id: 'amulet', name: '목걸이', ico: 'amulet' },
+    { col: 'R', id: 'belt', name: '허리띠', ico: 'belt' }
+  ];
   var SLOT_NAME = {};
   var SLOT_ICO = {};
   SLOT_DEFS.forEach(function (d) { SLOT_NAME[d.id] = d.name; SLOT_ICO[d.id] = d.ico; });
+  var SLOT_GROUPS = [
+    { key: 'all', name: '전체', ids: null },
+    { key: 'weapon', name: '무기', ids: ['weapon', 'offhand'] },
+    { key: 'armor', name: '방어구', ids: ['helm', 'cape', 'armor', 'pants', 'gloves', 'boots'] },
+    { key: 'acc', name: '장신구', ids: ['belt', 'amulet', 'ring1', 'ring2'] },
+    { key: 'etc', name: '재료', ids: ['mat', 'pot'] }
+  ];
+  var STAT_ROWS = [
+    { k: 'atk', label: '공격력', fmt: 'num' },
+    { k: 'def', label: '방어력', fmt: 'num' },
+    { k: 'hp', label: '생명력', fmt: 'int' },
+    { k: 'mp', label: '마나', fmt: 'int' },
+    { k: 'crit', label: '치명타', fmt: 'pct' },
+    { k: 'speed', label: '이동 속도', fmt: 'spd' }
+  ];
+  var STAT_LABEL = { atk: '공격력', def: '방어력', hp: '생명력', mp: '마나', crit: '치명타', speed: '이동 속도' };
 
-  /* 가방 좌측 실루엣 — S.equipped 슬롯 데이터 그대로: 천 상의·천 바지·천 신발을 입은 만큼만 그리고,
-   * 벗으면 맨살(맨발)로 보인다. 망토·투구·허리띠는 장착 시에만 그린다. */
-  function heroSilhouetteSvg() {
-    var c = CFG.CLASSES[S.classId];
-    var skin = '#caa27e';
-    var armor = S.equipped.armor, cape = S.equipped.cape, helmIt = S.equipped.helm, beltIt = S.equipped.belt;
-    var pantsIt = S.equipped.pants, bootsIt = S.equipped.boots;
-    var body = armor ? (armor.color || c.cloth) : skin;
-    var legs = pantsIt ? (pantsIt.color || '#3c3a37') : skin;
-    var feet = bootsIt ? (bootsIt.color || '#5b3b25') : skin;
-    var out = '<svg viewBox="0 0 60 108" width="100%" height="100%" aria-hidden="true">' +
-      '<path d="M30 8 m-9 0 a9 9 0 1 0 18 0 a9 9 0 1 0 -18 0" fill="' + skin + '"/>';
-    if (cape) out += '<path d="M39 20 L47 78 L33 74 L30 52 Z" fill="' + (cape.color || c.cloak) + '"/>';
-    out += '<path d="M21 20 L39 20 L45 52 L15 52 Z" fill="' + body + '"/>' +
-      (beltIt ? '<rect x="24" y="34" width="12" height="3" rx="1.5" fill="' + c.trim + '"/>' : '') +
-      '<rect x="17" y="52" width="10" height="34" rx="4" fill="' + legs + '"/>' +
-      '<rect x="33" y="52" width="10" height="34" rx="4" fill="' + legs + '"/>' +
-      '<rect x="16" y="86" width="12" height="8" rx="3" fill="' + feet + '"/>' +
-      '<rect x="32" y="86" width="12" height="8" rx="3" fill="' + feet + '"/>' +
-      '<rect x="12" y="24" width="6" height="26" rx="3" fill="' + body + '"/>' +
-      '<rect x="42" y="24" width="6" height="26" rx="3" fill="' + body + '"/>';
-    if (helmIt) out += '<path d="M20.6 8.6 a9.4 9.4 0 0 1 18.8 0 v2.8 h-18.8 z" fill="#8b908f"/>';
-    out += '</svg>';
-    return out;
+  var bagSelKey = null;
+  var bagFilter = { rarity: 'all', slot: 'all', page: 0 };
+  var GRID_CELLS = 24;
+  var PREVIEW = { active: false, snap: null };
+
+  function bagEsc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function fmtStat(v, fmt) {
+    if (fmt === 'pct') { var p = Math.round(v * 1000) / 10; return (p > 0 ? '' : '') + p + '%'; }
+    if (fmt === 'spd') { return String(Math.round(v * 100) / 100); }
+    if (fmt === 'int') { return String(Math.round(v)); }
+    return String(Math.round(v * 10) / 10);
+  }
+  function fmtDelta(cur, nxt, fmt) {
+    var d = nxt - cur;
+    if (Math.abs(d) < 1e-9) return { cls: 'eq', txt: fmt === 'pct' ? '±0%' : '±0' };
+    var sign = d > 0 ? '+' : '-';
+    var abs = Math.abs(d);
+    var txt = fmt === 'pct' ? (Math.round(abs * 1000) / 10) + '%' : (fmt === 'int' ? String(Math.round(abs)) : String(Math.round(abs * 10) / 10));
+    return { cls: d > 0 ? 'up' : 'dn', txt: (d > 0 ? '▲ ' : '▼ ') + sign + txt };
+  }
+
+  /* ── 아이콘 HTML — .glb 실사 PNG 우선, 없으면 브리지 컬러 SVG · icoSvg 폴백 ── */
+  function iconHtmlFor(it) {
+    if (it && it.glb) return '<img class="gico" src="' + glbPath(it.glb) + '" alt="" draggable="false">';
+    if (it && it.kind === 'heirloom') {
+      var g = HEIRLOOM_GLB[S.classId];
+      if (g) return '<img class="gico" src="' + glbPath(g) + '" alt="" draggable="false">';
+      return '<span class="gico-svg">' + icoSvg(classIco()) + '</span>';
+    }
+    var B = hdBridge();
+    if (B && it) {
+      if (it.kind === 'pot') { var h = B.itemIcon(it.id === 'mp' ? 'potion_mp' : 'potion_hp', { size: 44, frame: false }); if (h) return '<span class="gico-svg">' + h + '</span>'; }
+      if (it.kind === 'mat') { var hm = B.itemIcon(it.id === 'rustIron' ? 'rust_iron' : 'leather', { size: 44, frame: false }); if (hm) return '<span class="gico-svg">' + hm + '</span>'; }
+      if (it.slot === 'pants' || it.id === 'cloth_pants') { var hp = B.clothPantsSvg({ size: 44, frame: false }); if (hp) return '<span class="gico-svg">' + hp + '</span>'; }
+    }
+    return '<span class="gico-svg">' + icoSvg((it && it.ico) || 'armor') + '</span>';
+  }
+  function emptySlotIconHtml(slotId) {
+    var B = hdBridge();
+    if (B) {
+      if (slotId === 'pants') { var p = B.pantsSilhouette({ size: 22 }); if (p) return p; }
+      var s = B.slotSilhouette(slotId, { size: 22 }); if (s) return s;
+    }
+    return icoSvg(SLOT_ICO[slotId] || 'armor');
+  }
+
+  function itemKey(it) {
+    if (!it) return null;
+    if (it.kind === 'heirloom') return 'heirloom';
+    if (it.kind === 'gear') return 'gear:' + it.id;
+    if (it.kind === 'mat') return 'mat:' + it.id;
+    if (it.kind === 'pot') return 'pot:' + it.id;
+    return null;
+  }
+  function itemSlotGroup(it) {
+    if (!it) return 'etc';
+    if (it.kind === 'heirloom') return 'weapon';
+    if (it.kind === 'mat' || it.kind === 'pot') return 'etc';
+    for (var i = 0; i < SLOT_GROUPS.length; i++) {
+      var g = SLOT_GROUPS[i];
+      if (g.ids && g.ids.indexOf(it.slot) >= 0) return g.key;
+    }
+    return 'etc';
   }
 
   function bagItems() {
     var items = [];
     if (S.heirloom) {
+      var stage = S.heirloom.stage;
+      var h = CFG.HEIRLOOM[S.classId][stage - 1];
+      var wEq = !!(S.equipped.weapon && S.equipped.weapon.kind === 'heirloom');
       var wRef = null;
-      if (S.equipped.weapon && S.equipped.weapon.kind === 'heirloom') wRef = S.equipped.weapon;
+      if (wEq) wRef = S.equipped.weapon;
       else { for (var wi = 0; wi < S.backpack.length; wi++) if (S.backpack[wi].kind === 'heirloom') { wRef = S.backpack[wi]; break; } }
-      items.push({ kind: 'heirloom', id: 'heirloom', ico: classIco(), name: CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1].name, qty: 1, rarity: 'gold', slot: 'weapon', eq: !!(S.equipped.weapon && S.equipped.weapon.kind === 'heirloom'), ref: wRef });
+      var atk = CFG.TIER_ATK[stage - 1] || 0;
+      items.push({
+        kind: 'heirloom', id: 'heirloom', ico: classIco(), glb: HEIRLOOM_GLB[S.classId], name: h.name, qty: 1,
+        rarity: 'legendary', slot: 'weapon', eq: wEq, ref: wRef, stage: stage, desc: h.desc, sig: '공격력 +' + atk,
+        stats: { atk: atk }, primary: 'atk', tagline: '아버지의 유품 · ' + CFG.TIER_LABEL[stage - 1] + ' · ' + stage + '/5단계',
+        opt: [{ n: '성장하는 유물', d: '강화할수록 공격력이 크게 오른다.' }]
+      });
     }
-    /* 장착/보관 중인 장비 아이템 — 슬롯 데이터 그대로 목록에 반영(유품 무기는 위에서 한 번만) */
     var owned = allOwnedGear();
     for (var gi = 0; gi < owned.length; gi++) {
       var g = owned[gi];
       if (g.kind === 'heirloom') continue;
-      items.push({ kind: 'gear', id: g.id, ico: g.ico || 'armor', name: g.name, qty: 1, rarity: g.rarity || 'common', slot: g.slot, eq: isEquippedItem(g), ref: g });
+      items.push({
+        kind: 'gear', id: g.id, ico: g.ico || 'armor', glb: g.glb || null, name: g.name, qty: 1, rarity: g.rarity || 'common',
+        slot: g.slot, eq: isEquippedItem(g), ref: g, stats: g.stats || null, desc: g.desc || '', sig: g.sig || '',
+        primary: g.primary || null, tagline: g.tagline || '', opt: g.opt || null
+      });
     }
-    if (S.mats.rustIron > 0) items.push({ kind: 'mat', id: 'rustIron', ico: 'iron', name: '녹슨 철조각', qty: S.mats.rustIron, rarity: 'silver' });
-    if (S.mats.roughLeather > 0) items.push({ kind: 'mat', id: 'roughLeather', ico: 'leather', name: '거친 가죽', qty: S.mats.roughLeather, rarity: 'silver' });
-    if (S.potions.hp > 0) items.push({ kind: 'pot', id: 'hp', ico: 'potion-hp', name: 'HP 물약', qty: S.potions.hp, rarity: 'blue' });
-    if (S.potions.mp > 0) items.push({ kind: 'pot', id: 'mp', ico: 'potion-mp', name: 'MP 물약', qty: S.potions.mp, rarity: 'blue' });
+    if (S.mats.rustIron > 0) items.push({ kind: 'mat', id: 'rustIron', ico: 'iron', name: '녹슨 철조각', qty: S.mats.rustIron, rarity: 'uncommon', desc: '오래된 쇠에서 떨어져 나온 녹슨 철조각. 아버지의 유품을 벼릴 재료다.', sig: '단조 재료', opt: null });
+    if (S.mats.roughLeather > 0) items.push({ kind: 'mat', id: 'roughLeather', ico: 'leather', name: '거친 가죽', qty: S.mats.roughLeather, rarity: 'uncommon', desc: '두께가 고른 거친 가죽. 칼자루를 감거나 유품을 손질할 때 쓴다.', sig: '단조 재료', opt: null });
+    if (S.potions.hp > 0) items.push({ kind: 'pot', id: 'hp', ico: 'potion-hp', name: 'HP 물약', qty: S.potions.hp, rarity: 'rare', desc: '마을 약초로 우려낸 붉은 물약. 마시면 상처가 아물어 HP가 40 회복된다.', sig: 'HP +40', opt: null });
+    if (S.potions.mp > 0) items.push({ kind: 'pot', id: 'mp', ico: 'potion-mp', name: 'MP 물약', qty: S.potions.mp, rarity: 'rare', desc: '푸른 마력 결정을 녹인 물약. 마시면 마력이 30까지 차오른다.', sig: 'MP +30', opt: null });
     return items;
   }
+  function bagSort(a, b) {
+    var d = (RARITY_RANK[rarityKey(b.rarity)] || 0) - (RARITY_RANK[rarityKey(a.rarity)] || 0);
+    if (d) return d;
+    var sa = EQUIP_SLOT_IDS.indexOf(a.slot), sb = EQUIP_SLOT_IDS.indexOf(b.slot);
+    if (sa < 0) sa = 99; if (sb < 0) sb = 99;
+    if (sa !== sb) return sa - sb;
+    return String(a.name).localeCompare(String(b.name), 'ko');
+  }
+  function filteredBagItems(items) {
+    return items.filter(function (it) {
+      if (bagFilter.rarity !== 'all' && rarityKey(it.rarity) !== bagFilter.rarity) return false;
+      if (bagFilter.slot !== 'all' && itemSlotGroup(it) !== bagFilter.slot) return false;
+      return true;
+    }).sort(bagSort);
+  }
+  function bagPageCount(n) { return Math.max(1, Math.ceil(n / GRID_CELLS)); }
 
-  function renderSlots() {
-    ['L', 'R'].forEach(function (col) {
-      var box = el(col === 'L' ? 'slotsL' : 'slotsR');
-      box.innerHTML = '';
-      SLOT_DEFS.filter(function (d) { return d.col === col; }).forEach(function (d) {
-        var it = S.equipped[d.id];
-        var filled = !!it;
-        var div = document.createElement('div');
-        div.className = 'a1-slot' + (filled ? ' filled' : '');
-        div.title = filled ? (it.name + ' · ' + d.name + ' 장착 중') : (d.name + ' — 빈 슬롯');
-        div.dataset.slot = d.id;
-        div.dataset.item = filled ? (it.id || '') : '';
-        div.innerHTML = '<span class="a1-ico">' + hdSlotIconHtml(d.id, it, 40) + '</span>' +
-          (filled ? '<i class="a1-slot-glow"></i>' : '') +
-          '<em>' + d.name + '</em>';
-        box.appendChild(div);
-      });
+  /* ── 캐릭터 종합 스탯 (특정 슬롯만 바꿔 끼운 가상값 포함) ── */
+  function statTotals(overrideSlot, overrideItem) {
+    var c = CFG.CLASSES[S.classId], g = c.growth, lv = S.level - 1;
+    var b = { atk: 0, def: 0, hp: 0, mp: 0, crit: 0, speed: 0 };
+    for (var i = 0; i < EQUIP_SLOT_IDS.length; i++) {
+      var k = EQUIP_SLOT_IDS[i];
+      var it = (overrideSlot && k === overrideSlot) ? overrideItem : S.equipped[k];
+      if (!it || !it.stats) continue;
+      if (it.stats.atk) b.atk += it.stats.atk;
+      if (it.stats.def) b.def += it.stats.def;
+      if (it.stats.hp) b.hp += it.stats.hp;
+      if (it.stats.mp) b.mp += it.stats.mp;
+      if (it.stats.crit) b.crit += it.stats.crit;
+      if (it.stats.speed) b.speed += it.stats.speed;
+    }
+    return {
+      atk: c.base.atk + g.atk * lv + b.atk, def: c.base.def + b.def,
+      hp: Math.round(c.base.hp + g.hp * lv + b.hp), mp: Math.round(c.base.mp + g.mp * lv + b.mp),
+      crit: c.base.crit + b.crit, speed: c.base.speed + b.speed
+    };
+  }
+
+  function salvageValue(it) { return SALVAGE_GOLD[rarityKey(it && it.rarity)] || 10; }
+  function canSalvage(it) {
+    if (!it || it.kind !== 'gear') return false;
+    if (it.eq || isEquippedItem(it.ref)) return false;
+    var rk = rarityKey(it.rarity);
+    if (rk === 'set' || rk === 'legendary' || rk === 'unique' || rk === 'mythic') return false;
+    return S.backpack.indexOf(it.ref) >= 0;
+  }
+  function bulkCandidates() {
+    return S.backpack.filter(function (g) {
+      if (!g || g.kind !== 'gear') return false;
+      var rk = rarityKey(g.rarity);
+      if (rk === 'set' || rk === 'legendary' || rk === 'unique' || rk === 'mythic') return false;
+      return true;
     });
-    /* 물약 2칸 */
-    var pr = el('potRow');
-    pr.innerHTML = '';
-    [{ id: 'hp', ico: 'potion-hp', name: 'HP 물약' }, { id: 'mp', ico: 'potion-mp', name: 'MP 물약' }].forEach(function (d) {
-      var n = S.potions[d.id] || 0;
-      var div = document.createElement('div');
-      div.className = 'a1-slot pot' + (n > 0 ? ' filled' : '');
-      div.title = d.name;
-      var potHd = n > 0 ? hdItemIconHtml({ kind: 'pot', id: d.id, name: d.name, rarity: d.id === 'hp' ? 'blue' : 'blue' }, 38) : null;
-      div.innerHTML = '<span class="a1-ico">' + (potHd || icoSvg(d.ico)) + '</span><b class="a1-qty">' + n + '</b><em>' + d.name + '</em>';
-      div.addEventListener('click', function () { renderDetail({ kind: 'pot', id: d.id, ico: d.ico, name: d.name, qty: n, rarity: 'blue' }); });
-      pr.appendChild(div);
+  }
+  function itemPower(it) {
+    var s = (it && it.stats) || {};
+    return (s.atk || 0) * 2.2 + (s.def || 0) * 1.7 + (s.hp || 0) * 0.14 + (s.mp || 0) * 0.08 + (s.crit || 0) * 420 + (s.speed || 0) * 30;
+  }
+
+  /* ── 헤더·무대 ── */
+  function renderBagHeader() {
+    var items = bagItems();
+    var n = items.length;
+    if (el('bagGold')) el('bagGold').textContent = String(S.gold);
+    if (el('bagIron')) el('bagIron').textContent = String(S.mats.rustIron || 0);
+    if (el('bagLeather')) el('bagLeather').textContent = String(S.mats.roughLeather || 0);
+    if (el('bagHeroName')) el('bagHeroName').textContent = S.heroName;
+    if (el('bagHeroSub')) el('bagHeroSub').textContent = 'Lv.' + S.level + ' · ' + CFG.CLASSES[S.classId].name + ' · ' + (S.gender === 'f' ? '여성' : '남성');
+    var eqN = 0; EQUIP_SLOT_IDS.forEach(function (k) { if (S.equipped[k]) eqN++; });
+    if (el('bagEqCount')) el('bagEqCount').textContent = String(eqN);
+    var cap = bagPageCount(n) * GRID_CELLS;
+    if (el('bagCount')) el('bagCount').textContent = String(n);
+    if (el('bagCap')) el('bagCap').textContent = String(cap);
+    if (el('bagWeight')) el('bagWeight').textContent = String(n);
+    if (el('bagWeightMax')) el('bagWeightMax').textContent = String(cap);
+    if (el('bagSlotCount')) el('bagSlotCount').textContent = String(n);
+    if (el('bagWeightBar')) el('bagWeightBar').style.width = Math.max(4, Math.min(100, Math.round(n / cap * 100))) + '%';
+  }
+
+  function renderBagSlots() {
+    var box = el('bagSlots'); if (!box) return;
+    var cols = { L: '', R: '' };
+    SLOT_DEFS.forEach(function (d) {
+      var it = S.equipped[d.id];
+      var filled = !!it;
+      var rk = filled ? rarityKey(it.rarity) : '';
+      var key = filled ? itemKey(it) : '';
+      var sel = filled && bagSelKey === key;
+      cols[d.col] += '<button type="button" class="gslot ' + (filled ? 'filled r-' + rk : 'empty') + (sel ? ' sel' : '') + '" data-slot="' + d.id + '" title="' + bagEsc(filled ? (it.name + ' · ' + d.name + ' 장착 중') : (d.name + ' — 빈 슬롯')) + '" aria-label="' + bagEsc(d.name + (filled ? ' · ' + it.name + ' · ' + RARITY[rk].name : ' · 빈 슬롯')) + '">' +
+        '<span class="plate"><span class="plate-in">' + (filled ? iconHtmlFor(it) : '<span class="gico-svg">' + emptySlotIconHtml(d.id) + '</span>') + '</span></span>' +
+        (filled ? '<i class="eqdot" aria-hidden="true"></i>' : '') +
+        '<span class="lbl">' + bagEsc(d.name) + (filled ? ' <b>· ' + RARITY[rk].name + '</b>' : '') + '</span>' +
+        '</button>';
+    });
+    box.innerHTML = '<div class="gbag-slotcol col-l">' + cols.L + '</div><div class="gbag-slotcol col-r">' + cols.R + '</div>';
+    Array.prototype.forEach.call(box.querySelectorAll('.gslot'), function (node) {
+      node.addEventListener('click', function () {
+        var slot = node.getAttribute('data-slot');
+        var it = S.equipped[slot];
+        if (!it) return;
+        bagSelKey = itemKey(it);
+        renderBagSlots(); renderBagGrid(); renderBagDetail();
+      });
     });
   }
 
-  function renderGrid() {
-    var g = el('bagGrid');
-    g.innerHTML = '';
+  function renderBagFilters() {
     var items = bagItems();
-    for (var i = 0; i < 16; i++) {
+    var rbox = el('bagRarityFilters'), sbox = el('bagSlotFilters');
+    if (!rbox || !sbox) return;
+    var rcount = { all: items.length };
+    RARITY_ORDER.forEach(function (k) { rcount[k] = 0; });
+    items.forEach(function (it) { rcount[rarityKey(it.rarity)] = (rcount[rarityKey(it.rarity)] || 0) + 1; });
+    var rh = '<em>등급</em>';
+    rh += '<button type="button" class="fchip' + (bagFilter.rarity === 'all' ? ' on' : '') + '" data-rarity="all">전체 <i>' + rcount.all + '</i></button>';
+    RARITY_ORDER.forEach(function (k) {
+      var R = RARITY[k];
+      var dis = rcount[k] === 0 ? ' disabled' : '';
+      rh += '<button type="button" class="fchip' + (bagFilter.rarity === k ? ' on' : '') + '" data-rarity="' + k + '" style="--c:' + R.color + '"' + dis + '><span class="dot"></span>' + R.name + ' <i>' + rcount[k] + '</i></button>';
+    });
+    rbox.innerHTML = rh;
+    var scount = { all: items.length };
+    SLOT_GROUPS.forEach(function (g) { if (g.key !== 'all') scount[g.key] = 0; });
+    items.forEach(function (it) { var g = itemSlotGroup(it); scount[g] = (scount[g] || 0) + 1; });
+    var sh = '<em>부위</em>';
+    SLOT_GROUPS.forEach(function (g) {
+      var dis = (g.key !== 'all' && scount[g.key] === 0) ? ' disabled' : '';
+      sh += '<button type="button" class="fchip' + (bagFilter.slot === g.key ? ' on' : '') + '" data-slotgroup="' + g.key + '"' + dis + '>' + g.name + ' <i>' + (scount[g.key] || 0) + '</i></button>';
+    });
+    sbox.innerHTML = sh;
+    Array.prototype.forEach.call(rbox.querySelectorAll('.fchip'), function (b) {
+      b.addEventListener('click', function () {
+        if (b.disabled) return;
+        bagFilter.rarity = b.getAttribute('data-rarity'); bagFilter.page = 0;
+        renderBagGrid(); renderBagFilters();
+      });
+    });
+    Array.prototype.forEach.call(sbox.querySelectorAll('.fchip'), function (b) {
+      b.addEventListener('click', function () {
+        if (b.disabled) return;
+        bagFilter.slot = b.getAttribute('data-slotgroup'); bagFilter.page = 0;
+        renderBagGrid(); renderBagFilters();
+      });
+    });
+  }
+
+  function renderBagGrid() {
+    var g = el('bagGrid'); if (!g) return;
+    var all = bagItems();
+    var list = filteredBagItems(all);
+    var pages = bagPageCount(list.length);
+    if (bagFilter.page >= pages) bagFilter.page = pages - 1;
+    if (bagFilter.page < 0) bagFilter.page = 0;
+    var start = bagFilter.page * GRID_CELLS;
+    g.innerHTML = '';
+    for (var i = 0; i < GRID_CELLS; i++) {
       var cell = document.createElement('div');
-      if (i < items.length) {
-        var it = items[i];
-        cell.className = 'a1-cell r-' + it.rarity + (bagSel && bagSel.kind === it.kind && bagSel.id === it.id ? ' sel' : '');
-        var cellHd = hdItemIconHtml(it, 50);
-        cell.innerHTML = '<span class="a1-ico">' + (cellHd || icoSvg(it.ico)) + '</span>' + (it.qty > 1 || (it.kind !== 'heirloom' && it.kind !== 'gear') ? '<b class="a1-qty">' + it.qty + '</b>' : '');
-        cell.addEventListener('click', function (it) { return function () { bagSel = it; renderDetail(it); renderGrid(); }; }(it));
+      var it = list[start + i];
+      if (!it) {
+        cell.className = 'gcell empty';
+        cell.setAttribute('aria-hidden', 'true');
       } else {
-        cell.className = 'a1-cell empty';
+        var rk = rarityKey(it.rarity);
+        var key = itemKey(it);
+        cell.className = 'gcell r-' + rk + (bagSelKey === key ? ' sel' : '');
+        cell.setAttribute('role', 'option');
+        cell.setAttribute('data-key', key);
+        cell.setAttribute('data-rarity', rk);
+        cell.setAttribute('data-glb', it.glb || '');
+        cell.setAttribute('aria-label', it.name + ' · ' + RARITY[rk].name + (it.eq ? ' · 장착 중' : ''));
+        cell.setAttribute('aria-selected', bagSelKey === key ? 'true' : 'false');
+        cell.title = it.name + ' · ' + RARITY[rk].name;
+        var qty = (it.kind === 'mat' || it.kind === 'pot') ? '<i class="gcell-qty">' + it.qty + '</i>' : '';
+        cell.innerHTML = iconHtmlFor(it) + (it.eq ? '<span class="gcell-tag">장착</span>' : '') + (qty || '<span class="gcell-rar" aria-hidden="true"></span>') + qty;
+        cell.addEventListener('click', function (k) {
+          return function () { bagSelKey = k; renderBagGrid(); renderBagSlots(); renderBagDetail(); };
+        }(key));
       }
       g.appendChild(cell);
     }
-    el('bagGold').textContent = S.gold;
+    if (el('bagPage')) el('bagPage').textContent = (bagFilter.page + 1) + ' / ' + pages;
+    if (el('bagPagePrev')) el('bagPagePrev').disabled = bagFilter.page <= 0;
+    if (el('bagPageNext')) el('bagPageNext').disabled = bagFilter.page >= pages - 1;
   }
 
-  function renderDetail(it) {
-    var d = el('bagDetail');
-    if (!it) { d.innerHTML = '<div class="a1-d-empty">아이템을 눌러 자세히 보기</div>'; return; }
-    var detailHd = hdItemIconHtml(it.kind === 'pot' ? { kind: 'pot', id: it.id, name: it.name, rarity: 'blue' } : it, 52);
-    var html = '<div class="a1-d-ico r-' + it.rarity + '">' + (detailHd || icoSvg(it.ico)) + '</div>';
+  function renderBagSalvage() {
+    var cands = bulkCandidates();
+    var total = 0;
+    for (var i = 0; i < cands.length; i++) total += salvageValue(cands[i]);
+    var items = bagItems();
+    var free = Math.max(0, 24 - (items.length - cands.length));
+    if (el('bagBulkN')) el('bagBulkN').textContent = String(cands.length);
+    if (el('bagBulk')) el('bagBulk').disabled = cands.length === 0;
+    if (el('bagSalvTitle')) el('bagSalvTitle').textContent = '하급 일괄 분해 미리보기 — ' + cands.length + '점';
+    if (el('bagSalvGold')) el('bagSalvGold').textContent = '+' + total + ' G';
+    if (el('bagSalvFree')) el('bagSalvFree').textContent = String(free);
+    if (el('bagSalvage')) el('bagSalvage').classList.toggle('off', cands.length === 0);
+  }
+
+  function renderBagDetail() {
+    var d = el('bagDetail'), frame = el('bagTipFrame');
+    if (!d) return;
+    var items = bagItems();
+    var it = null;
+    for (var i = 0; i < items.length; i++) if (itemKey(items[i]) === bagSelKey) { it = items[i]; break; }
+    if (!it) { it = items[0] || null; bagSelKey = it ? itemKey(it) : null; }
+    if (!it) {
+      if (frame) frame.className = 'gbag-tipframe';
+      d.innerHTML = '<div class="gbag-empty"><b>가방이 비어 있습니다</b><p>장비를 얻으면 이곳에 나타납니다.</p></div>';
+      return;
+    }
+    var rk = rarityKey(it.rarity), R = RARITY[rk];
+    if (frame) frame.className = 'gbag-tipframe t-' + rk;
+    var slotName = it.slot ? (SLOT_NAME[it.slot] || '장비') : (it.kind === 'pot' ? '소모품' : '재료');
+    var stateKo = it.eq ? '장착 중' : (it.kind === 'gear' || it.kind === 'heirloom' ? '보관 중' : '');
+
+    /* ─ 스탯 비교 (장비·유물) ─ */
+    var cur = null, nxt = null, cmpSlot = it.slot || null;
+    var isGearLike = (it.kind === 'gear' || it.kind === 'heirloom') && cmpSlot;
+    if (isGearLike) {
+      cur = statTotals(null, null);
+      nxt = statTotals(cmpSlot, it.ref || null);
+    }
+    var primaryKey = null, bigDelta = null;
+    if (isGearLike) {
+      primaryKey = it.primary || (cmpSlot === 'weapon' ? 'atk' : 'def');
+      var pfmt = fmtStat(0, (STAT_ROWS.filter(function (r) { return r.k === primaryKey; })[0] || {}).fmt || 'num');
+      bigDelta = fmtDelta(cur[primaryKey], nxt[primaryKey], (STAT_ROWS.filter(function (r) { return r.k === primaryKey; })[0] || {}).fmt || 'num');
+    }
+
+    var html = '';
+    html += '<div class="gbag-banner"><span class="dv"></span><span>' + (rk === 'legendary' ? '전설 · 유물' : R.name) + '</span><em>' + bagEsc(slotName + (stateKo ? ' · ' + stateKo : '')) + '</em><span class="dv"></span></div>';
+    html += '<div class="gbag-tipscroll">';
+    html += '<div class="gbag-tiphero">' +
+      '<div class="gbag-medal"><span class="ring"></span><span class="ring dash"></span>' + iconHtmlFor(it) + (it.eq ? '<em class="lv">장착</em>' : (it.kind === 'heirloom' ? '<em class="lv">' + it.stage + '/5</em>' : '')) + '</div>' +
+      '<div class="gbag-tipname"><h3>' + bagEsc(it.name) + '</h3><div class="en">' + bagEsc(it.tagline || it.sig || '') + '</div>' +
+      '<div class="gbag-tags"><span class="tag t-rar">' + (rk === 'legendary' ? '전설/유물' : R.name) + '</span><span class="tag">' + bagEsc(slotName) + '</span>' +
+      (it.sig ? '<span class="tag gold">' + bagEsc(it.sig) + '</span>' : '') +
+      (bigDelta && bigDelta.cls !== 'eq' ? '<span class="tag ' + bigDelta.cls + '">' + (bigDelta.cls === 'up' ? '▲ ' : '▼ ') + bagEsc(STAT_LABEL[primaryKey]) + ' ' + bigDelta.txt.replace(/^[▲▼] /, '') + '</span>' : '') +
+      '</div></div></div>';
+
+    if (isGearLike) {
+      var curEq = S.equipped[cmpSlot];
+      var cmpName = curEq ? curEq.name : '없음';
+      var cmpIcon = curEq ? iconHtmlFor(curEq) : '<span class="gico-svg">' + emptySlotIconHtml(cmpSlot) + '</span>';
+      html += '<div class="gbag-cmplabel' + (it.eq ? ' self' : '') + '"><span class="ci">' + cmpIcon + '</span><b>현재 장착: ' + bagEsc(cmpName) + '</b><span class="r">' + bagEsc(slotName) + '</span></div>';
+      var pf = (STAT_ROWS.filter(function (r) { return r.k === primaryKey; })[0] || {}).fmt || 'num';
+      html += '<div class="gbag-bigstat"><span class="lbl">' + STAT_LABEL[primaryKey] + '</span>' +
+        (bigDelta.cls === 'eq' ? '' : '<span class="old">' + fmtStat(cur[primaryKey], pf) + '</span><span class="arr">→</span>') +
+        '<span class="new">' + fmtStat(nxt[primaryKey], pf) + '</span><span class="delta ' + bigDelta.cls + '">' + bigDelta.txt + '</span></div>';
+      html += '<div class="gbag-statrows">';
+      STAT_ROWS.forEach(function (r) {
+        var dl = fmtDelta(cur[r.k], nxt[r.k], r.fmt);
+        html += '<div class="srow' + (dl.cls === 'eq' ? ' same' : '') + '"><span class="sl">' + r.label + '</span><span class="so">' + fmtStat(cur[r.k], r.fmt) + '</span><span class="sn">' + fmtStat(nxt[r.k], r.fmt) + '</span><span class="sd"><span class="delta ' + dl.cls + '">' + dl.txt + '</span></span></div>';
+      });
+      html += '</div>';
+    } else {
+      if (it.sig) html += '<div class="gbag-bigstat"><span class="lbl">' + bagEsc(it.kind === 'pot' ? '효과' : '용도') + '</span><span class="new">' + bagEsc(it.sig) + '</span></div>';
+    }
+
+    html += '<div class="orn-div"><i class="dia"></i><span>특수 옵션</span></div><div class="gbag-tipsec">';
+    if (it.opt && it.opt.length) {
+      it.opt.forEach(function (o) {
+        html += '<div class="opt"><svg class="star" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.2 9.8 5.6 14.6 6l-3.6 3.2 1.1 4.7L8 11.4 3.9 13.9l1.1-4.7L1.4 6l4.8-.4z" fill="currentColor"/></svg><span><b>' + bagEsc(o.n) + '</b> — ' + bagEsc(o.d) + '</span></div>';
+      });
+    } else html += '<div class="none">특수 옵션이 없습니다.</div>';
+    html += '</div>';
+
     if (it.kind === 'heirloom') {
       var h = CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1];
-      var cur = CFG.TIER_ATK[S.heirloom.stage - 1], nxt = CFG.TIER_ATK[S.heirloom.stage] || null;
-      var wEq = !!(S.equipped.weapon && S.equipped.weapon.kind === 'heirloom');
-      html += '<h3>' + h.name + '</h3><div class="a1-d-tier">아버지의 유품 · ' + CFG.TIER_LABEL[S.heirloom.stage - 1] + ' · ' + S.heirloom.stage + '/5단계</div>';
-      html += '<p class="a1-d-story">' + h.desc + '</p>';
-      html += '<div class="a1-d-stat">공격력 <b>+' + cur + '</b>' + (nxt != null ? ' <span class="a1-arrow">→</span> <b class="up">+' + nxt + '</b>' : ' <span class="a1-arrow">(최종)</span>') + '</div>';
-      html += '<div class="a1-d-stat">현재 공격력 <b>' + Math.round(S.atk) + '</b></div>';
-      html += '<div class="unsell">판매 불가 · 분해 불가 · 강화 100% 확정</div>';
-      html += '<div class="a1-d-btns">' + (wEq ? '<button class="a1-btn" disabled>장착 중 ✓</button>' : '<button class="a1-btn primary" id="dEquipBtn">장착</button>');
-      if (S.heirloom.stage === 1) {
-        var c = CFG.UPGRADE_COSTS[2];
-        var ok = A1.upgradeReady();
-        html += '<button class="a1-btn primary" id="dUpBtn"' + (ok ? '' : ' disabled') + '>' + icoSvg('hammer') + ' 유품 강화 · ' + icoSvg('iron') + Math.min(S.mats.rustIron, c.mats.rustIron) + '/' + c.mats.rustIron + ' ' + icoSvg('leather') + Math.min(S.mats.roughLeather, c.mats.roughLeather) + '/' + c.mats.roughLeather + ' · ' + icoSvg('coin') + c.gold + '</button>';
-      }
+      var curA = CFG.TIER_ATK[S.heirloom.stage - 1], nxtA = CFG.TIER_ATK[S.heirloom.stage];
+      html += '<div class="orn-div"><i class="dia"></i><span>아버지의 유품</span></div><div class="gbag-tipsec">';
+      html += '<div class="opt"><span><b>유품 ' + S.heirloom.stage + '/5단계</b> — ' + CFG.TIER_LABEL[S.heirloom.stage - 1] + ' · 판매 불가 · 분해 불가 · 강화 100% 확정' + (nxtA != null ? ' · 다음 강화 공격력 +' + nxtA : ' (최종)') + '</span></div>';
       html += '</div>';
-    } else if (it.kind === 'gear') {
-      var gi = it.ref || GEAR_ITEMS[it.id];
-      var gEq = isEquippedItem(gi);
-      html += '<h3>' + gi.name + '</h3><div class="a1-d-tier">' + (SLOT_NAME[gi.slot] || '장비') + ' 슬롯 · 일반</div>';
-      html += '<p class="a1-d-story">' + (gi.desc || '') + '</p>';
-      html += '<div class="a1-d-stat">' + itemStatText(gi) + '</div>';
-      html += '<div class="a1-d-stat">현재 방어력 <b>' + Math.round((S.def || 0) * 10) / 10 + '</b></div>';
-      html += '<div class="unsell">' + (gEq ? '장착 중 ✓' : '가방에 보관 중 · 슬롯이 비어 있으면 자동 장착') + '</div>';
-      html += '<div class="a1-d-btns">' + (gEq ? '<button class="a1-btn" id="dUnequipBtn">장착 해제</button>' : '<button class="a1-btn primary" id="dEquipBtn">장착</button>') + '</div>';
-    } else if (it.kind === 'pot') {
-      html += '<h3>' + it.name + '</h3><div class="a1-d-tier">소모품 · 희귀도 하</div>';
-      html += '<p class="a1-d-story">' + (it.id === 'hp' ? '마을 약초로 우려낸 붉은 물약. 마시면 상처가 아물어 HP가 40 회복된다.' : '푸른 마력 결정을 녹인 물약. 마시면 마력이 30까지 차오른다.') + '</p>';
-      html += '<div class="a1-d-stat">보유 <b>' + (S.potions[it.id] || 0) + '개</b></div>';
-      html += '<div class="a1-d-btns"><button class="a1-btn primary" id="dPotBtn">마시기 (전투 HUD · 키 ' + (it.id === 'hp' ? '1' : '2') + ')</button></div>';
-    } else {
-      var m = CFG.MATERIALS[it.id];
-      html += '<h3>' + m.name + '</h3><div class="a1-d-tier">단조 재료 · ' + m.act + '막</div>';
-      html += '<p class="a1-d-story">' + m.desc + '</p>';
-      html += '<div class="a1-d-stat">보유 <b>' + it.qty + '개</b></div>';
     }
+
+    html += '<div class="gbag-lore"><em>' + bagEsc(it.desc || '') + '</em></div>';
+    var metaRight = '';
+    if (it.kind === 'gear') metaRight = (canSalvage(it) ? '분해 <b>' + salvageValue(it) + ' G</b>' : (it.eq ? '장착 중 · 분해 불가' : (rarityKey(it.rarity) === 'legendary' || rarityKey(it.rarity) === 'mythic' ? '분해 불가' : '보관 중')));
+    else if (it.kind === 'heirloom') metaRight = '분해 불가';
+    else if (it.kind === 'pot' || it.kind === 'mat') metaRight = '보유 <b>' + it.qty + '개</b>';
+    html += '<div class="gbag-tipmeta"><span>' + (rk === 'legendary' ? '전설/유물' : R.name) + ' · ' + bagEsc(slotName) + '</span><span class="r">' + metaRight + '</span></div>';
+    html += '</div>';   /* /gbag-tipscroll */
+
+    /* ─ 하단 황금 CTA ─ */
+    html += '<div class="gbag-tipacts">';
+    if (it.kind === 'heirloom') {
+      if (it.eq) html += '<button type="button" class="gbtn primary" disabled>장착 중 ✓</button>';
+      else html += '<button type="button" class="gbtn primary" id="dEquipBtn">장착</button>';      if (S.heirloom.stage === 1) {
+        var cost = CFG.UPGRADE_COSTS[2];
+        var okUp = A1.upgradeReady();
+        html += '<button type="button" class="gbtn ghost stk" id="dUpBtn"' + (okUp ? '' : ' disabled') + ' title="유품 연마 · 강화">유품 강화<small>철 ' + Math.min(S.mats.rustIron, cost.mats.rustIron) + '/' + cost.mats.rustIron + ' · 가죽 ' + Math.min(S.mats.roughLeather, cost.mats.roughLeather) + '/' + cost.mats.roughLeather + ' · ' + cost.gold + ' G</small></button>';
+      } else {
+        html += '<button type="button" class="gbtn ghost" disabled>분해 불가</button>';
+      }
+    } else if (it.kind === 'gear') {
+      if (it.eq) {
+        html += '<button type="button" class="gbtn primary" disabled>장착 중 ✓</button><button type="button" class="gbtn ghost" id="dUnequipBtn">해제</button>';
+      } else {
+        html += '<button type="button" class="gbtn primary" id="dEquipBtn">장착</button>';
+        var sv = canSalvage(it);
+        html += '<button type="button" class="gbtn ghost stk" id="dSalvageBtn"' + (sv ? '' : ' disabled') + ' title="분해">분해<small>' + (sv ? '+' + salvageValue(it) + ' G' : '분해 불가') + '</small></button>';
+      }
+    } else if (it.kind === 'pot') {
+      html += '<button type="button" class="gbtn primary" id="dPotBtn">마시기 (키 ' + (it.id === 'hp' ? '1' : '2') + ')</button>';
+    } else {
+      html += '<button type="button" class="gbtn ghost" disabled>재료</button>';
+    }
+    html += '</div>';
+
     d.innerHTML = html;
+
+    /* ─ 이벤트 연결 ─ */
     var up = el('dUpBtn');
-    if (up) up.addEventListener('click', function () { doUpgrade(); renderBag(); });
+    if (up) up.addEventListener('click', function () { doUpgrade(); });
     var pb = el('dPotBtn');
     if (pb) pb.addEventListener('click', function () { usePotion(it.id); });
     var ub = el('dUnequipBtn');
-    if (ub) ub.addEventListener('click', function () { unequipGear(it.ref.slot); bagSel = null; renderBag(); });
+    if (ub) ub.addEventListener('click', function () { unequipGear(it.ref.slot); });
     var eqb = el('dEquipBtn');
-    if (eqb) eqb.addEventListener('click', function () { equipGear(it.ref); bagSel = null; renderBag(); });
+    if (eqb) eqb.addEventListener('click', function () { if (it.ref) equipGear(it.ref); });
+    var sb = el('dSalvageBtn');
+    if (sb && canSalvage(it)) sb.addEventListener('click', function () {
+      var idx = S.backpack.indexOf(it.ref);
+      if (idx < 0) return;
+      var gold = salvageValue(it);
+      S.backpack.splice(idx, 1);
+      S.gold += gold;
+      sfx('gold');
+      toast(icoSvg('coin') + ' 분해 완료 — ' + it.name + ' (+' + gold + ' G)');
+      bagSelKey = null;
+      afterEquipmentChange();
+    });
   }
 
   function renderBag() {
-    renderSlots();
-    renderGrid();
-    if (el('bagHero')) el('bagHero').innerHTML = heroSilhouetteSvg();
-    if (!bagSel) {
-      var items = bagItems();
-      bagSel = items[0] || null;
-    }
-    renderDetail(bagSel);
+    renderBagHeader();
+    renderBagSlots();
+    renderBagFilters();
+    renderBagGrid();
+    renderBagSalvage();
+    renderBagDetail();
   }
+
+  /* ── 자동장착 · 일괄 분해 ── */
+  function autoEquipBest() {
+    var all = allOwnedGear();
+    var best = {};
+    for (var i = 0; i < all.length; i++) {
+      var g = all[i]; if (!g || !g.slot) continue;
+      if (!best[g.slot] || itemPower(g) > itemPower(best[g.slot]) + 1e-9) best[g.slot] = g;
+    }
+    var changed = [];
+    Object.keys(best).forEach(function (slot) {
+      var want = best[slot];
+      if (S.equipped[slot] === want) return;
+      var idx = S.backpack.indexOf(want);
+      if (idx < 0) return;
+      var curEq = S.equipped[slot];
+      S.backpack.splice(idx, 1);
+      if (curEq) S.backpack.push(curEq);
+      S.equipped[slot] = want;
+      changed.push(want.name);
+    });
+    if (changed.length) {
+      sfx('level');
+      toast(icoSvg('star') + ' 자동장착 — ' + changed.length + '부위 교체 · ' + changed.join(' · '));
+      afterEquipmentChange();
+    } else {
+      toast(icoSvg('star') + ' 자동장착 — 이미 가장 좋은 장비를 착용 중입니다');
+      renderBag();
+    }
+    return changed;
+  }
+  function bulkDismantle() {
+    var cands = bulkCandidates();
+    if (!cands.length) return 0;
+    var total = 0;
+    for (var i = 0; i < cands.length; i++) {
+      var idx = S.backpack.indexOf(cands[i]);
+      if (idx >= 0) { S.backpack.splice(idx, 1); total += salvageValue(cands[i]); }
+    }
+    S.gold += total;
+    sfx('gold');
+    toast(icoSvg('coin') + ' 하급 일괄 분해 — ' + cands.length + '점 (+' + total + ' G)');
+    bagSelKey = null;
+    afterEquipmentChange();
+    return total;
+  }
+
+  /* ── QA 6단계 등급·28종 샘플 (일반 플레이 초기 가방은 그대로 1막 규칙) ── */
+  function cloneCatalog(id) {
+    var c = CATALOG_BY_ID[id]; if (!c) return null;
+    var o = {}; for (var k in c) if (Object.prototype.hasOwnProperty.call(c, k)) o[k] = c[k];
+    o.kind = 'gear'; o.stats = c.stats ? JSON.parse(JSON.stringify(c.stats)) : null; o.opt = c.opt ? c.opt.map(function (x) { return { n: x.n, d: x.d }; }) : null;
+    return o;
+  }
+  A1.previewAllRarities = function (opts) {
+    if (!PREVIEW.active) {
+      PREVIEW.snap = {
+        equipped: (function () { var m = {}; EQUIP_SLOT_IDS.forEach(function (k) { m[k] = S.equipped[k]; }); return m; })(),
+        backpack: S.backpack.slice(), heirloom: S.heirloom ? { stage: S.heirloom.stage } : null,
+        mats: { rustIron: S.mats.rustIron, roughLeather: S.mats.roughLeather },
+        potions: { hp: S.potions.hp, mp: S.potions.mp }, gold: S.gold, hp: S.hp, mp: S.mp
+      };
+    }
+    var eq = makeEmptyEquipped();
+    eq.weapon = cloneCatalog('e_grimoire'); eq.offhand = cloneCatalog('s_kite_shield'); eq.helm = cloneCatalog('s_knight_greathelm');
+    eq.armor = cloneCatalog('r_plate_cuirass'); eq.pants = cloneCatalog('s_greaves'); eq.gloves = cloneCatalog('r_gauntlets');
+    eq.boots = cloneCatalog('c_cloth_boots'); eq.cape = cloneCatalog('u_wool_cloak'); eq.amulet = cloneCatalog('l_lantern_amulet'); eq.ring1 = cloneCatalog('m_ember_ring');
+    var used = ['e_grimoire', 's_kite_shield', 's_knight_greathelm', 'r_plate_cuirass', 's_greaves', 'r_gauntlets', 'c_cloth_boots', 'u_wool_cloak', 'l_lantern_amulet', 'm_ember_ring'];
+    var bp = [];
+    BAG_CATALOG.forEach(function (c) { if (used.indexOf(c.id) < 0) bp.push(cloneCatalog(c.id)); });
+    S.equipped = eq; S.backpack = bp; S.heirloom = null;
+    S.mats.rustIron = 0; S.mats.roughLeather = 0; S.potions.hp = 0; S.potions.mp = 0;
+    PREVIEW.active = true;
+    recalcStats(); S.hp = S.maxHp; S.mp = S.maxMp;
+    attachWeapon(); syncHeroEquipment();
+    bagFilter.rarity = 'all'; bagFilter.slot = 'all'; bagFilter.page = 0;
+    bagSelKey = 'gear:m_ember_ring';
+    if (!A1.bagOpen) A1.openBag(); else renderBag();
+    bagSelKey = 'gear:m_ember_ring';
+    renderBag();
+    if (opts && opts.select) { bagSelKey = 'gear:' + opts.select; renderBag(); }
+    return A1.bagState();
+  };
+  function exitPreviewRarities(silent) {
+    if (!PREVIEW.active) return false;
+    var sn = PREVIEW.snap; PREVIEW.snap = null; PREVIEW.active = false;
+    if (sn) {
+      S.equipped = makeEmptyEquipped();
+      EQUIP_SLOT_IDS.forEach(function (k) { S.equipped[k] = sn.equipped[k] || null; });
+      S.backpack = sn.backpack || []; S.heirloom = sn.heirloom || null;
+      S.mats.rustIron = sn.mats.rustIron; S.mats.roughLeather = sn.mats.roughLeather;
+      S.potions.hp = sn.potions.hp; S.potions.mp = sn.potions.mp; S.gold = sn.gold;
+      recalcStats(); if (S.hp > S.maxHp) S.hp = S.maxHp; if (S.mp > S.maxMp) S.mp = S.maxMp;
+      attachWeapon(); syncHeroEquipment();
+    }
+    bagSelKey = null; bagFilter.rarity = 'all'; bagFilter.slot = 'all'; bagFilter.page = 0;
+    if (!silent && A1.bagOpen) renderBag();
+    if (!silent) A1.updateHud();
+    return true;
+  }
+  A1.exitPreviewRarities = function () { return exitPreviewRarities(false); };
+  A1.bagCatalog = function () {
+    return BAG_CATALOG.map(function (c) { return { id: c.id, glb: c.glb, icon: glbPath(c.glb), name: c.name, slot: c.slot, rarity: c.rarity, stats: c.stats, sig: c.sig }; });
+  };
+  A1.bagGlbList = function () { return BAG_GLB_NAMES.slice(); };
+  A1.bagState = function () {
+    var items = bagItems();
+    var rarities = {}; RARITY_ORDER.forEach(function (k) { rarities[k] = 0; });
+    items.forEach(function (it) { var k = rarityKey(it.rarity); rarities[k]++; });
+    var eqFilled = EQUIP_SLOT_IDS.filter(function (s) { return !!S.equipped[s]; });
+    var list = filteredBagItems(items);
+    return {
+      open: !!A1.bagOpen, preview: !!PREVIEW.active, selected: bagSelKey, page: bagFilter.page, pageCount: bagPageCount(list.length),
+      rarityFilter: bagFilter.rarity, slotFilter: bagFilter.slot,
+      items: items.length, rarities: rarities, equipped: eqFilled, equippedCount: eqFilled.length,
+      backpack: S.backpack.length, gold: S.gold, filterCount: list.length,
+      cards: Array.prototype.map.call((el('bagGrid') || { children: [] }).children, function (c) { return { cls: c.className, key: c.getAttribute('data-key'), rar: c.getAttribute('data-rarity'), glb: c.getAttribute('data-glb'), img: !!c.querySelector('img.gico') }; })
+    };
+  };
 
   A1.openBag = function () {
     A1.bagOpen = true;
-    bagSel = null;
+    if (!PREVIEW.active) { bagSelKey = null; bagFilter.page = 0; }
     if (A1.closeMenu) A1.closeMenu();
     renderBag();
     el('a1Bag').classList.remove('a1-hidden');
+    return A1.bagState();
   };
   A1.closeBag = function () {
+    if (PREVIEW.active) exitPreviewRarities(true);
     A1.bagOpen = false;
     el('a1Bag').classList.add('a1-hidden');
     A1.updateHud();
+    return true;
   };
-  el('bagClose').addEventListener('click', function () { A1.closeBag(); });
-  el('a1Bag').addEventListener('click', function (e) { if (e.target === el('a1Bag')) A1.closeBag(); });
+  if (el('bagClose')) el('bagClose').addEventListener('click', function () { A1.closeBag(); });
+  if (el('a1Bag')) el('a1Bag').addEventListener('click', function (e) { if (e.target === el('a1Bag')) A1.closeBag(); });
+  if (el('bagAutoEquip')) el('bagAutoEquip').addEventListener('click', function () { autoEquipBest(); });
+  if (el('bagBulk')) el('bagBulk').addEventListener('click', function () { bulkDismantle(); });
+  if (el('bagPagePrev')) el('bagPagePrev').addEventListener('click', function () { if (bagFilter.page > 0) { bagFilter.page--; renderBagGrid(); } });
+  if (el('bagPageNext')) el('bagPageNext').addEventListener('click', function () { bagFilter.page++; renderBagGrid(); });
+  A1.bagAutoEquip = autoEquipBest;
+  A1.bagBulkDismantle = bulkDismantle;
 
 /* ==== END BAG ==== */
 
@@ -3759,7 +4302,6 @@
       checkLayout();
       setZone('cabin', '외진 오두막', '아버지가 남긴 집 — 등불 하나가 켜져 있다');
 
-      el('bagHero').innerHTML = heroSilhouetteSvg();
       /* 2026-12-26 1탄 — 실제 Mixamo 주인공이 준비될 때까지 부트 화면을 유지하고, 준비되면 부드럽게 페이드아웃하며 침대 기상 오프닝 */
       beginBootWait();
       requestAnimationFrame(loop);

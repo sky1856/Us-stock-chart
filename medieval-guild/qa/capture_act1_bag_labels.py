@@ -26,26 +26,21 @@ MOBILE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/
 DOWNLOADS = '/workspace/downloads'
 
 MEASURE_JS = """() => {
+  /* 원조 장비 가방(12 착용 슬롯 · 6×4 24칸 격자)으로 갱신된 라벨 간격 실측 — 2026-12-26 */
   const round = (v) => Math.round(v * 100) / 100;
   const out = { groups: {}, bad: 0, total: 0, minLabelTopGap: 99, minLabelBottomGap: 99, overflowY: null };
-  for (const id of ['slotsL', 'slotsR', 'potRow']) {
-    const box = document.getElementById(id);
-    const slots = Array.from(box.querySelectorAll('.a1-slot'));
+  for (const col of ['.col-l', '.col-r']) {
+    const slots = Array.from(document.querySelectorAll('#bagSlots ' + col + ' .gslot'));
     const rows = [];
     for (let i = 0; i < slots.length; i++) {
       const s = slots[i];
-      const sr = s.getBoundingClientRect();
-      const em = s.querySelector('em');
+      const sr = s.querySelector('.plate').getBoundingClientRect();
+      const em = s.querySelector('.lbl');
       const er = em.getBoundingClientRect();
       const cs = getComputedStyle(em);
-      // 라벨(글자 상자)이 슬롯 프레임 안쪽으로 들어오는 양(px)
       const overlapFrame = Math.min(sr.bottom, er.bottom) - Math.max(sr.top, er.top);
-      // 같은 열의 다음 슬롯 윗변까지 여유
       let nextGap = null;
-      if (id === 'slotsL' || id === 'slotsR') {
-        const nx = slots[i + 1];
-        if (nx) nextGap = round(nx.getBoundingClientRect().top - er.bottom);
-      }
+      if (slots[i + 1]) nextGap = round(slots[i + 1].querySelector('.plate').getBoundingClientRect().top - er.bottom);
       const topGap = round(er.top - sr.bottom);
       rows.push({ text: em.textContent, slot: [round(sr.left), round(sr.top), round(sr.right), round(sr.bottom)], label: [round(er.left), round(er.top), round(er.right), round(er.bottom)],
         fontPx: round(parseFloat(cs.fontSize)), lineH: round(parseFloat(cs.lineHeight)), overlapFrame: round(overlapFrame), topGap, nextGap });
@@ -54,18 +49,16 @@ MEASURE_JS = """() => {
       if (topGap < out.minLabelTopGap) out.minLabelTopGap = topGap;
       if (nextGap != null && nextGap < out.minLabelBottomGap) out.minLabelBottomGap = nextGap;
     }
-    out.groups[id] = rows;
+    out.groups[col] = rows;
   }
-  const card = document.querySelector('#a1Bag .a1-bag-card').getBoundingClientRect();
-  const body = document.querySelector('#a1Bag .a1-bag-body');
-  const br = body.getBoundingClientRect();
-  out.card = [round(card.left), round(card.top), round(card.right), round(card.bottom)];
-  out.cardInViewport = card.left >= 0 && card.top >= 0 && card.right <= innerWidth + 0.5 && card.bottom <= innerHeight + 0.5;
-  out.bodyScroll = [body.scrollHeight, body.clientHeight, body.scrollWidth, body.clientWidth];
+  const frame = document.querySelector('#a1Bag .gbag-frame').getBoundingClientRect();
+  const sheet = document.querySelector('#a1Bag .gbag-sheet');
+  out.card = [round(frame.left), round(frame.top), round(frame.right), round(frame.bottom)];
+  out.cardInViewport = frame.left >= 0 && frame.top >= 0 && frame.right <= innerWidth + 0.5 && frame.bottom <= innerHeight + 0.5;
+  out.bodyScroll = [sheet.scrollHeight, sheet.clientHeight, sheet.scrollWidth, sheet.clientWidth];
   out.viewport = [innerWidth, innerHeight];
   return out;
 }"""
-
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
@@ -159,7 +152,7 @@ def main():
         pg.screenshot(path=path, timeout=120000)
         out['desktop'] = {'path': path, 'measure': m, 'errors': errs[:6]}
         # 좌측 슬롯 영역 확대 크롭
-        box = pg.evaluate("() => { const r = document.querySelector('#a1Bag .a1-bag-left').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }")
+        box = pg.evaluate("() => { const r = document.querySelector('#a1Bag .gbag-stage').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }")
         pg.screenshot(path=os.path.join(DOWNLOADS, 'village-nature-v1-bag-labels-crop.png'),
                       clip={'x': max(0, box[0] - 8), 'y': max(0, box[1] - 8), 'width': box[2] - box[0] + 16, 'height': box[3] - box[1] + 16}, timeout=120000)
         print('desktop', json.dumps({k: m[k] for k in ('bad', 'total', 'minLabelTopGap', 'minLabelBottomGap', 'cardInViewport', 'card', 'bodyScroll')}, ensure_ascii=False), 'errors', errs[:3], flush=True)

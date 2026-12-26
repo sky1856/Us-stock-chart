@@ -506,45 +506,40 @@ def run_desktop(p, base):
         record('D.errors-still0', not bucket['console'] and not bucket['page'] and not bucket['http'],
                json.dumps(bucket, ensure_ascii=False)[:400])
 
-        # ── D2) A안 3단 가방창 (11착용 슬롯 + 물약 2칸 + 4×4 그리드 + 상세) ──
+        # ── D2) 원조 장비 가방 — 12착용 슬롯 + 24칸 격자(6×4) + GLB 실사 아이콘 + 8단계 등급 + 상세 비교 ──
         pg.evaluate("() => window.A1.openBag()")
         pg.wait_for_timeout(400)
-        bag = pg.evaluate("""() => ({
-          slots: document.querySelectorAll('#slotsL .a1-slot, #slotsR .a1-slot').length,
-          pots: document.querySelectorAll('#potRow .a1-slot').length,
-          cells: document.querySelectorAll('#bagGrid .a1-cell').length,
-          names: Array.from(document.querySelectorAll('#slotsL .a1-slot em, #slotsR .a1-slot em')).map(e => e.textContent),
-          detail: document.getElementById('bagDetail').textContent
+        bag = pg.evaluate(r"""() => ({
+          slots: document.querySelectorAll('#bagSlots .gslot').length,
+          filled: document.querySelectorAll('#bagSlots .gslot.filled').length,
+          cells: document.querySelectorAll('#bagGrid .gcell').length,
+          names: Array.from(document.querySelectorAll('#bagSlots .gslot .lbl')).map(e => e.textContent),
+          detail: document.getElementById('bagDetail').textContent,
+          tipCls: document.querySelector('#a1Bag .gbag-tipframe').className,
+          glb: document.querySelectorAll('#a1Bag img.gico').length,
+          head: document.querySelector('#a1Bag .gbag-head').textContent.replace(/\s+/g, ' ').trim()
         })""")
-        record('D2.bag-12slots', bag['slots'] == 12 and bag['pots'] == 2 and '상의' in bag['names'] and '바지' in bag['names'] and '신발' in bag['names'],
-               '착용 %d슬롯(+물약 2칸) — %s' % (bag['slots'], ','.join(bag['names'])))
-        record('D2.bag-grid', bag['cells'] == 16, '그리드 %d칸(4×4)' % bag['cells'])
-        record('D2.bag-detail', '아버지의 유품' in bag['detail'] and '판매 불가' in bag['detail'] and '장착 중' in bag['detail'],
-               '상세: 유품 서사·판매불가·장착중 확인')
+        record('D2.bag-12slots', bag['slots'] == 12 and bag['filled'] >= 3 and all(any(k in n for n in bag['names']) for k in ('무기', '바지', '신발', '반지 1', '목걸이', '허리띠')) and '장비 가방' in bag['head'],
+               '착용 %d슬롯(%d 장착) — %s' % (bag['slots'], bag['filled'], ','.join(bag['names'])))
+        record('D2.bag-grid', bag['cells'] == 24, '그리드 %d칸(6×4)' % bag['cells'])
+        record('D2.bag-detail', '아버지의 유품' in bag['detail'] and '판매 불가' in bag['detail'] and '장착 중' in bag['detail'] and '특수 옵션' in bag['detail'],
+               '상세: 유품 서사·판매불가·장착중·특수옵션 확인')
         svg = pg.evaluate("""() => ({
-          slotSvgs: document.querySelectorAll('#slotsL .a1-slot svg, #slotsR .a1-slot svg').length,
-          potSvgs: document.querySelectorAll('#potRow .a1-slot svg').length,
-          cellSvgs: document.querySelectorAll('#bagGrid .a1-cell svg').length,
-          detailSvg: document.querySelectorAll('#bagDetail svg').length,
+          glbSlots: document.querySelectorAll('#a1Bag #bagSlots .gslot.filled img.gico').length,
+          glbDetail: document.querySelectorAll('#a1Bag #bagDetail img.gico').length,
           bagHtml: document.getElementById('a1Bag').innerHTML,
           potsHtml: document.getElementById('a1HudV3').innerHTML,
           bagBtnHtml: document.getElementById('a1BagBtn').innerHTML,
           upgradeHtml: document.getElementById('a1Upgrade').innerHTML,
-          hdIco: document.querySelectorAll('#a1Bag .hd-ico').length,
-          hdSil: document.querySelectorAll('#a1Bag .hd-slot-sil').length,
-          hdPot: document.querySelectorAll('#potRow .hd-ico').length,
-          hdFallback: document.querySelectorAll('#a1Bag [data-fallback="1"]').length,
-          hdPants: document.querySelectorAll('#a1Bag [data-hd-icon="cloth_pants"]').length
+          hdPants: document.querySelectorAll('#a1Bag .hd-svg[data-icon="cloth_pants"], #a1Bag [data-hd-icon="cloth_pants"]').length
         })""")
         bad = []
         for k in ('bagHtml', 'potsHtml', 'bagBtnHtml', 'upgradeHtml'):
             m = EMOJI_RE.findall(svg[k])
             if m:
                 bad.append(k + ':' + ''.join(m))
-        record('D2.bag-svg', svg['slotSvgs'] == 12 and svg['potSvgs'] == 2 and svg['cellSvgs'] >= 1 and svg['detailSvg'] >= 1 and not bad,
-               '착용슬롯 svg=%d/12 · 물약 svg=%d/2 · 그리드 svg=%d · 상세 svg=%d · 잔여 이모지=%s' % (svg['slotSvgs'], svg['potSvgs'], svg['cellSvgs'], svg['detailSvg'], bad))
-        record('D2.bag-hd-icons', svg['hdIco'] >= 11 and svg['hdPot'] == 2 and svg['hdSil'] >= 8 and svg['hdFallback'] == 0 and svg['hdPants'] >= 2,
-               'PR #773 컬러 아이콘 프레임 .hd-ico=%d(물약 %d·천바지 %d) · 빈 슬롯 실루엣=%d · 폴백=%d' % (svg['hdIco'], svg['hdPot'], svg['hdPants'], svg['hdSil'], svg['hdFallback']))
+        record('D2.bag-glb-icons', bag['glb'] >= 2 and svg['glbSlots'] >= 1 and svg['glbDetail'] >= 1 and svg['hdPants'] >= 1 and not bad,
+               'GLB 실사 img=%d(슬롯 %d · 상세 %d) · 천 바지 컬러 SVG=%d · 잔여 이모지=%s' % (bag['glb'], svg['glbSlots'], svg['glbDetail'], svg['hdPants'], bad))
         fan_svg = pg.evaluate("() => ({ cluster: document.querySelectorAll('#a1HudV3 .hv3-cbtn > img.hv3-cbtn__img').length, svg: document.querySelectorAll('#a1HudV3 .hv3-cbtn > svg').length })")
         record('D2.fan-svg', fan_svg['cluster'] == 8 and fan_svg['svg'] == 1, 'HUD v3 원형 버튼 컬러 PNG(img)=%d/8(공격 1 + 스킬 5 + 물약 2) + 상호작용 svg=%d' % (fan_svg['cluster'], fan_svg['svg']))
         pg.screenshot(path=os.path.join(OUT, 'live-act1-bag-desktop.png'))
@@ -885,14 +880,15 @@ def run_mobile(p, base):
         pg.evaluate("() => window.A1.openBag()")
         pg.wait_for_timeout(400)
         bagm = pg.evaluate("""() => ({
-          slots: document.querySelectorAll('#slotsL .a1-slot, #slotsR .a1-slot').length,
-          pots: document.querySelectorAll('#potRow .a1-slot').length,
-          gridRight: document.querySelector('.a1-bag-card').getBoundingClientRect()
+          slots: document.querySelectorAll('#bagSlots .gslot').length,
+          filled: document.querySelectorAll('#bagSlots .gslot.filled').length,
+          cells: document.querySelectorAll('#bagGrid .gcell').length,
+          gridRight: document.querySelector('#a1Bag .gbag-frame').getBoundingClientRect()
         })""")
         card = bagm['gridRight']
         fits = card['left'] >= 0 and card['right'] <= 844.5 and card['top'] >= 0 and card['bottom'] <= 390.5
-        record('F.bag-compact', bagm['slots'] == 12 and bagm['pots'] == 2 and fits,
-               '카드 rect=(%.0f,%.0f)-(%.0f,%.0f) 슬롯 %d+물약%d' % (card['left'], card['top'], card['right'], card['bottom'], bagm['slots'], bagm['pots']))
+        record('F.bag-compact', bagm['slots'] == 12 and bagm['filled'] >= 3 and bagm['cells'] == 24 and fits,
+               '카드 rect=(%.0f,%.0f)-(%.0f,%.0f) 슬롯 %d(%d 장착) · 격자 %d칸' % (card['left'], card['top'], card['right'], card['bottom'], bagm['slots'], bagm['filled'], bagm['cells']))
         pg.screenshot(path=os.path.join(OUT, 'live-act1-bag-mobile.png'))
         pg.evaluate("() => window.A1.closeBag()")
         record('F.errors0', not bucket['console'] and not bucket['page'] and not bucket['http'],
