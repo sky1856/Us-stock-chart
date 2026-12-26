@@ -222,7 +222,7 @@ def run_desktop(pw, base):
     same = len(mod) == 3 and len(talk0['npcs']) == 3 and all(
         abs(a['x'] - b['x']) < 0.002 and abs(a['z'] - b['z']) < 0.002 and a['name'] == b['name'] and a['id'] == b['id']
         for a, b in zip(mod, talk0['npcs']))
-    chk(same and [n['name'] for n in talk0['npcs']] == ['대장장이 브란', '잡화상 마를렌', '여관 주인 헬레나'] and talk0['reach'] == 3.8,
+    chk(same and [n['name'] for n in talk0['npcs']][:3] == ['대장장이 브란', '잡화상 마를렌', '여관 주인 헬레나'] and all(n['name'] == '촌장님' for n in talk0['npcs'][3:]) and talk0['reach'] == 3.8,
         'NPC 기준표 불일치 %s / %s' % (mod, talk0['npcs']))
     probe['npcs'] = {'module': mod, 'talk': talk0['npcs'], 'reach': talk0['reach']}
 

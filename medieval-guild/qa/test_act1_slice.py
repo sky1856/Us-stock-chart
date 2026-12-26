@@ -305,7 +305,7 @@ def run_desktop(p, base):
         nt0 = pg.evaluate("() => { const A = window.A1, t = typeof A.npcTalkState === 'function' ? A.npcTalkState() : null; return { has: !!t, npcs: t ? t.npcs.map(n => n.name) : [], reach: t ? t.reach : null, dlg: !!document.getElementById('a1NpcTalk'), open: t ? t.open : null }; }")
         record('A4.bed-expanded', abs(bed0.get('length', 0) - 2.52) < 0.005 and abs(bed0.get('width', 0) - 1.36) < 0.005 and abs((bed0.get('lie') or {}).get('z', 0) + 0.52) < 0.005 and abs((bed0.get('wake') or {}).get('x', 0) - 1.20) < 0.005 and abs((bed0.get('wake') or {}).get('z', 1) - 0.00) < 0.005,
                '침대 확장(IMG_3634) length=%s width=%s lie=%s wake=%s' % (bed0.get('length'), bed0.get('width'), bed0.get('lie'), bed0.get('wake')))
-        record('A4.npc-talk-ready', nt0['has'] and nt0['npcs'] == ['대장장이 브란', '잡화상 마를렌', '여관 주인 헬레나'] and nt0['reach'] == 3.8 and nt0['dlg'] and nt0['open'] is False,
+        record('A4.npc-talk-ready', nt0['has'] and nt0['npcs'][:3] == ['대장장이 브란', '잡화상 마를렌', '여관 주인 헬레나'] and all(n == '촌장님' for n in nt0['npcs'][3:]) and nt0['reach'] == 3.8 and nt0['dlg'] and nt0['open'] is False,
                '마을 NPC 3종 말 걸기 준비 — %s · 반경 %sm · 대화창 DOM=%s' % (nt0['npcs'], nt0['reach'], nt0['dlg']))
         gd0 = pg.evaluate("() => { window.A1.refreshGuide(); return window.A1.debugState().guide; }")
         record('A4.trail-indoor', gd0['trailVisible'] and gd0['mode'] == 'indoor' and gd0['key'] == 'm0' and gd0['trailLen'] > 0.5 and gd0['markers'] >= 1,
@@ -1123,18 +1123,30 @@ def run_v4_desktop(p, base):
         pg.wait_for_timeout(250)
         fw = pg.evaluate("() => { const s = window.A1.debugState(); return { pos: s.playerPos, inside: s.fence.inside, blocked: s.fence.blocked, side: s.fence.side, last: s.fence.lastBlockedAt }; }")
         record('V4.fence-wall-real', fw['inside'] and fw['blocked'] >= 1 and -19.25 <= fw['pos']['x'] <= -18.4, '실제 이동: (-16,-0.5)에서 서쪽 벽으로 계속 걸어감 → pos=%s (벽 R-r≈-19.1) 차단 %d회 inside=%s' % (fw['pos'], fw['blocked'], fw['inside']))
-        # 실제 이동: 동쪽 문으로는 걸어 나갈 수 있다
+        # 실제 이동: 동쪽 문으로는 걸어 나갈 수 있다 → 2026-12-26 1막 본편 개통: 동쪽 문 밖은 동쪽 사냥터로 직통 연결(act1_world_router · fromVillage)
         pg.evaluate("() => { const g = window.Act1World.villageInfo().safeZone.gates.find(q => q.id === 'east'); const p = window.A1.player; p.x = g.x - g.dirX * 1.4; p.z = g.z - g.dirZ * 1.4; window.A1.setCamYaw(-Math.atan2(g.dirZ, g.dirX)); window.A1.setMoveVector(0, 0); }")
         pg.wait_for_timeout(350)
         pg.evaluate("() => window.A1.setMoveVector(1, 0)")
         try:
-            pg.wait_for_function("() => window.A1.debugState().fence.inside === false", timeout=14000)
+            pg.wait_for_function("() => window.A1.debugState().fence.inside === false || window.A1.mode === 'east'", timeout=14000)
         except Exception as e:
             print('gate walk wait timeout: %s' % e, flush=True)
         pg.evaluate("() => window.A1.setMoveVector(0, 0)")
         pg.wait_for_timeout(250)
-        fg = pg.evaluate("() => { const s = window.A1.debugState(); return { pos: s.playerPos, inside: s.fence.inside, gate: s.fence.gate, zone: s.zone }; }")
-        record('V4.fence-gate-real', (fg['inside'] is False) and fg['gate'] == 'east' and fg['pos']['x'] > 20.5, '실제 이동: 동쪽 문 통로로 걸어 나감 → pos=%s inside=%s gate=%s zone=%s' % (fg['pos'], fg['inside'], fg['gate'], fg['zone']))
+        try:
+            pg.wait_for_function("() => window.A1.mode === 'east' && window.A1.zoneState().travel.busy === false", timeout=60000, polling=300)
+        except Exception as e:
+            print('east gate -> east_field wait timeout: %s' % e, flush=True)
+        fg = pg.evaluate("() => { const s = window.A1.debugState(); const z = window.A1.zoneState ? window.A1.zoneState() : null; return { pos: s.playerPos, inside: s.fence.inside, gate: s.fence.gate, zone: s.zone, mode: s.mode, zoneId: z ? z.zoneId : null, last: z ? z.travel.last : null }; }")
+        record('V4.fence-gate-real', (fg['mode'] == 'east' and fg['zoneId'] == 'east_field' and fg['pos']['x'] < 6 and fg.get('last') and fg['last'].get('via') == 'east_gate') or ((fg['inside'] is False) and fg['gate'] == 'east' and fg['pos']['x'] > 20.5), '실제 이동: 동쪽 문 통로로 걸어 나감 → mode=%s zoneId=%s pos=%s gate=%s via=%s' % (fg['mode'], fg['zoneId'], fg['pos'], fg['gate'], (fg.get('last') or {}).get('via')))
+        # 마을 후속 검사를 위해 마을로 복귀 (동쪽 사냥터 서쪽 문 → 마을 fromField)
+        if fg['mode'] == 'east':
+            pg.evaluate("() => window.A1.zoneTravel('village', 'fromField', {via: 'west_gate'})")
+            try:
+                pg.wait_for_function("() => window.A1.mode === 'outdoor' && window.A1.zoneState().travel.busy === false", timeout=60000, polling=300)
+            except Exception as e:
+                print('return village wait timeout: %s' % e, flush=True)
+            pg.wait_for_timeout(300)
 
         # ── V4.7 시야 반투명 페이드(오클루더) — 여관이 카메라→주인공을 가리면 0.22 · 벗어나면 1.0 ──
         pg.evaluate("() => { const p = window.A1.player; p.x = -8.6; p.z = -14.6; window.A1.setCamYaw(0); window.A1.setCamDist(11.5); }")

@@ -1,7 +1,8 @@
 /* ============================================================================
  * 《꺼져가는 등불의 순례》 1막 — 단일 월드 라우터 act1_world_router.js (v1.0.0)
  *   고향 마을(PR #803) · 여관 3D 실내(PR #769) · 촌장집 · 동쪽 사냥터 3구역(PR #804) ·
- *   비정형 던전 3종(PR #781/#787) 을 act1.html 한 화면에서 seamless 하게 넘나들기 위한
+ *   비정형 던전 3종(PR #781/#787) · 우물 지하 비밀 수로(act1_well_secret_darkengine.js) 를
+ *   act1.html 한 화면에서 seamless 하게 넘나들기 위한
  *   "장소 노드 그래프 + 전환 단일 파이프라인 + 세이브/복원 직렬화" 순수 모듈.
  *
  *   · 신규 파일 — 기존 act1.html · act1_hometown_darkengine.js · act1_east_field_darkengine.js ·
@@ -102,6 +103,7 @@ export const ACT1_MAP_V4 = Object.freeze({
   placement: Object.freeze({
     cabin: Object.freeze({ side: 'southwest', note: '고향 마을 서쪽 외곽 — 아버지의 오두막 (v4 지도 남서 구석)' }),
     village: Object.freeze({ side: 'southwest', note: '고향 마을 — 밀밭·풍차와 함께 v4 지도 남서' }),
+    well_secret: Object.freeze({ side: 'village-underground', note: '마을 광장 우물 아래 — 우물 사다리와 여관 지하창고 비밀 계단이 만나는 지하 비밀 수로 · 깊숙한 철문 → 지하 묘지 직통' }),
     inn: Object.freeze({ side: 'village-northwest', note: '마을 광장 북서쪽 — 여관 「잿빛 멧돼지」 실내' }),
     chief_house: Object.freeze({ side: 'village-north', note: '마을 광장 북쪽 — 촌장집 실내' }),
     east_field: Object.freeze({ side: 'east', note: '마을 동쪽 문 밖 +X — 초원 → 소나무 숲 언덕 → 낡은 망루 폐허, 아르덴 성으로 이어지는 순례길' }),
@@ -163,7 +165,7 @@ export const ACT1_ZONES = {
     spawns: {
       default: { x: -0.25, y: 0, z: 1.55, yaw: Math.PI, label: '오두막 실내 기본 — 상자(−Z) 쪽을 바라봄' },   // ANCHORS.spawn
       fromVillage: { x: -0.25, y: 0, z: 1.55, yaw: Math.PI, label: '마을에서 들어온 실내 자리' },               // ANCHORS.spawn
-      wake: { x: 1.32, y: 0, z: -0.78, yaw: -1.94, label: '오프닝 침대 기상 클로즈업' },                        // act1_config WORLD.cabin.wake
+      wake: { x: 1.20, y: 0, z: 0.00, yaw: -1.94, label: '오프닝 침대 기상 클로즈업' },                        // act1_config WORLD.cabin.wake
       chestReturn: { x: -0.88, y: 0, z: -0.42, yaw: 2.476, label: '회상 후 상자 앞 복귀' }                         // act1_config WORLD.cabin.chestReturn
     },
     links: [
@@ -192,13 +194,16 @@ export const ACT1_ZONES = {
       fromChief: { x: 1.86, y: 0, z: -10.19, yaw: -0.134, label: '촌장집 문밖' },                                // act1_config CHIEF_HOUSE.exit
       fromField: { x: 17.0, y: 0.12556959903880965, z: 2.3, yaw: -Math.PI / 2, label: '동쪽 문 안쪽 — 마을(−X)을 바라봄' },   // SPAWNS.fieldExit
       town_portal_return: { x: 0.0, y: 0.03, z: 4.2, yaw: Math.PI, label: '마을 광장 복귀 — 귀환 포탈 도착지' },
-      forge: { x: 6.0, y: 0, z: -5.3, yaw: 2.34, label: '대장간 앞 빈터' }                                       // SPAWNS.forge
+      forge: { x: 6.0, y: 0, z: -5.3, yaw: 2.34, label: '대장간 앞 빈터' },                                      // SPAWNS.forge
+      /* 우물 지하 비밀 수로에서 사다리를 타고 올라온 자리 — 우물 충돌체(원) 밖 동쪽 2.2m */
+      fromWell: { x: -3.3, y: 0, z: 0.8, yaw: -Math.PI / 2, label: '광장 우물 앞 — 우물 사다리에서 올라온 자리' }
     },
     links: [
       { id: 'to_cabin', to: 'cabin', arrive: 'fromVillage', label: '아버지의 오두막', via: 'cabin_gate', direction: 'west' },
       { id: 'to_inn', to: 'inn', arrive: 'fromVillage', label: '여관 「잿빛 멧돼지」', via: 'inn_door', direction: 'northwest' },
       { id: 'to_chief_house', to: 'chief_house', arrive: 'fromVillage', label: '촌장집', via: 'chief_door', direction: 'north' },
-      { id: 'to_east_field', to: 'east_field', arrive: 'fromVillage', label: '동쪽 사냥터 (동쪽 문)', via: 'east_gate', direction: 'east' }
+      { id: 'to_east_field', to: 'east_field', arrive: 'fromVillage', label: '동쪽 사냥터 (동쪽 문)', via: 'east_gate', direction: 'east' },
+      { id: 'well_ladder', to: 'well_secret', arrive: 'fromWellLadder', label: '광장 우물 사다리 → 우물 지하 비밀 수로', via: 'well_ladder', direction: 'down' }
     ],
     returnPortal: null
   },
@@ -219,10 +224,13 @@ export const ACT1_ZONES = {
     spawns: {
       default: { x: 1.40, y: 0, z: 3.50, yaw: Math.PI, label: '여관 문 안쪽 — 홀을 바라봄' },                 // ANCHORS.spawn · SPAWN_POINT
       fromVillage: { x: 1.40, y: 0, z: 3.50, yaw: Math.PI, label: '마을에서 들어온 문 안쪽' },                // ANCHORS.spawn
-      rest: { x: 1.95, y: 2.80, z: -1.55, yaw: Math.PI, label: '2층 다락 침대 앞 — 푹 쉬기' }                // REST_ZONE
+      rest: { x: 1.95, y: 2.80, z: -1.55, yaw: Math.PI, label: '2층 다락 침대 앞 — 푹 쉬기' },               // REST_ZONE
+      /* 지하창고 비밀 계단에서 올라온 자리 — 1층 남동쪽 지하창고 해치 앞 */
+      fromBasement: { x: 2.55, y: 0, z: 2.95, yaw: Math.PI, label: '여관 1층 지하창고 해치 앞 — 홀을 바라봄' }
     },
     links: [
-      { id: 'inn_door', to: 'village', arrive: 'fromInn', label: '여관 출입구 → 마을', via: 'door', direction: 'southeast' }
+      { id: 'inn_door', to: 'village', arrive: 'fromInn', label: '여관 출입구 → 마을', via: 'door', direction: 'southeast' },
+      { id: 'inn_secret_stairs', to: 'well_secret', arrive: 'fromInnStairs', label: '지하창고 비밀 계단 → 우물 지하 비밀 수로', via: 'secret_stairs', direction: 'down' }
     ],
     returnPortal: null
   },
@@ -376,22 +384,54 @@ export const ACT1_ZONES = {
       fromField: { x: 0.2, y: 0, z: 12.2, yaw: Math.PI, label: '사냥터에서 들어온 묘지 입구' },
       portal_return: { x: 0.0, y: 0, z: -38.4, yaw: 0, label: '마을 복귀 포탈 앞 — 대성소 방향' },
       rest: { x: 0.0, y: 0, z: -11.4, yaw: 0, label: '제단 휴식 홀' },                                                       // SPAWNS.forgotten_crypt.apse
-      boss: { x: 0.0, y: 0, z: -33.5, yaw: 0, label: '대성소 보스 홀' }                                                      // SPAWNS.forgotten_crypt.boss
+      boss: { x: 0.0, y: 0, z: -33.5, yaw: 0, label: '대성소 보스 홀' },                                                      // SPAWNS.forgotten_crypt.boss
+      /* 우물 지하 비밀 수로의 깊숙한 철문으로 들어선 자리 — 제단 휴식 홀(apse) 에서 북쪽 대성소를 바라봄 */
+      fromWellSecret: { x: 0.0, y: 0, z: -11.4, yaw: Math.PI, label: '지하 묘지 제단 휴식 홀 — 비밀 수로 철문에서 들어선 자리' }
     },
     links: [
-      { id: 'dungeon_exit', to: 'east_field', arrive: 'fromDungeon_crypt', label: '묘지 입구 → 동쪽 사냥터', via: 'entrance', direction: 'south' }
+      { id: 'dungeon_exit', to: 'east_field', arrive: 'fromDungeon_crypt', label: '묘지 입구 → 동쪽 사냥터', via: 'entrance', direction: 'south' },
+      { id: 'crypt_iron_door', to: 'well_secret', arrive: 'fromCryptDoor', label: '제단 뒤 젖은 철문 → 우물 지하 비밀 수로', via: 'iron_door', direction: 'north' }
     ],
     returnPortal: {
       id: 'cryptPortal', to: 'village', arrive: TOWN_PORTAL_ARRIVAL, source: TOWN_PORTAL_SOURCE,
       encounterId: 'dungeon-crypt-return', portalId: 'cryptPortal', x: 0.0, z: -40.6, entryRadius: 1.5, approach: PORTAL_RETURN_TAG, requiresBossDefeat: true
     }
+  },
+
+  /* ── 우물 지하 비밀 수로 (지하 비밀 공간 · 2026-12-26 박지훈 님 확정 1막 지하 구조) ──
+   *  act1_well_secret_darkengine.js — 젖은 돌벽 · 얕은 반사 수면 · 우물 사다리 · 여관 비밀 계단 ·
+   *  낡은 보물상자 1 · 낡은 쪽지 · 깊숙한 철문(→ 잊혀진 지하 묘지 직통) */
+  well_secret: {
+    id: 'well_secret',
+    name: '우물 지하 비밀 수로',
+    sub: '젖은 돌벽과 얕은 물결 — 우물 사다리 · 여관 비밀 계단 · 깊숙한 철문',
+    kind: 'interior',
+    sceneKey: 'well_secret',
+    module: 'src/act1/act1_well_secret_darkengine.js',
+    mapSide: 'village-underground',
+    bgm: 'dungeon2', bgmNight: null, dayNight: false, bossBgm: null,
+    peace: true, safe: true,
+    safeArea: { type: 'interior' },
+    bounds: { minX: -8.35, maxX: 8.35, minZ: -5.85, maxZ: 5.85 },   // act1_well_secret_darkengine.BOUNDS
+    spawns: {
+      default: { x: 0.0, y: 0, z: -3.7, yaw: 0, label: '우물 사다리 밑 — 남쪽 수로 안을 바라봄' },
+      fromWellLadder: { x: 0.0, y: 0, z: -3.7, yaw: 0, label: '마을 광장 우물에서 사다리로 내려온 자리' },
+      fromInnStairs: { x: -4.7, y: 0, z: 3.6, yaw: Math.PI / 2, label: '여관 지하창고 비밀 계단 밑 — 동쪽 수로를 바라봄' },
+      fromCryptDoor: { x: 6.1, y: 0, z: -2.4, yaw: -Math.PI / 2, label: '지하 묘지 철문 안쪽 — 서쪽 수로를 바라봄' }
+    },
+    links: [
+      { id: 'well_ladder', to: 'village', arrive: 'fromWell', label: '우물 사다리 → 마을 광장 우물', via: 'well_ladder', direction: 'up' },
+      { id: 'inn_secret_stairs', to: 'inn', arrive: 'fromBasement', label: '비밀 계단 → 여관 「잿빛 멧돼지」 지하창고', via: 'secret_stairs', direction: 'up' },
+      { id: 'crypt_iron_door', to: 'dungeon_crypt', arrive: 'fromWellSecret', label: '깊숙한 철문 → 잊혀진 지하 묘지', via: 'iron_door', direction: 'north' }
+    ],
+    returnPortal: null
   }
 };
 
 /** 필수 7노드(브리프 고정) */
 export const CORE_ZONE_IDS = Object.freeze(['cabin', 'village', 'inn', 'east_field', 'dungeon_wolf', 'dungeon_ore', 'dungeon_crypt']);
-/** 전체 노드(필수 7 + 촌장집 1) */
-export const ACT1_ZONE_IDS = Object.freeze(['cabin', 'village', 'inn', 'chief_house', 'east_field', 'dungeon_wolf', 'dungeon_ore', 'dungeon_crypt']);
+/** 전체 노드(필수 7 + 촌장집 + 우물 지하 비밀 수로) */
+export const ACT1_ZONE_IDS = Object.freeze(['cabin', 'village', 'inn', 'chief_house', 'east_field', 'dungeon_wolf', 'dungeon_ore', 'dungeon_crypt', 'well_secret']);
 /** 모듈·구 모듈 이름 → 라우터 존 ID 별칭 */
 export const ZONE_ALIASES = Object.freeze({
   hometown: 'village', village: 'village', home: 'village',
@@ -401,7 +441,8 @@ export const ZONE_ALIASES = Object.freeze({
   east: 'east_field', field: 'east_field', east_field: 'east_field',
   wolf_den: 'dungeon_wolf', dungeon1: 'dungeon_wolf', dungeon_wolf: 'dungeon_wolf',
   ore_vein: 'dungeon_ore', dungeon2: 'dungeon_ore', dungeon_ore: 'dungeon_ore',
-  forgotten_crypt: 'dungeon_crypt', crypt: 'dungeon_crypt', dungeon3: 'dungeon_crypt', dungeon_crypt: 'dungeon_crypt'
+  forgotten_crypt: 'dungeon_crypt', crypt: 'dungeon_crypt', dungeon3: 'dungeon_crypt', dungeon_crypt: 'dungeon_crypt',
+  well: 'well_secret', wellSecret: 'well_secret', wellsecret: 'well_secret', well_secret: 'well_secret', secret: 'well_secret', waterway: 'well_secret', well_ladder: 'well_secret'
 });
 
 /* 깊은 동결 — 데이터 무결성(런타임 변경으로 존 계약이 흔들리지 않게) */
@@ -638,6 +679,10 @@ export function verifyMapContract() {
   const g = analyzeGraph();
   add('every_link_bidirectional', g.issues.filter((i) => i.startsWith('one_way:')).length === 0, g.issues);
   add('all_zones_reachable_from_village', g.unreachable.length === 0 && g.isolated.length === 0, { unreachable: g.unreachable, isolated: g.isolated });
+  /* 우물 지하 비밀 수로 — 마을 우물 · 여관 지하창고 비밀 계단 · 지하 묘지 철문 3방향 연결 */
+  const WS = ACT1_ZONES.well_secret;
+  add('well_secret_three_links', !!WS && WS.links.length === 3 && ['village', 'inn', 'dungeon_crypt'].every((id) => WS.links.some((l) => l.to === id) && ACT1_ZONES[id].links.some((l) => l.to === 'well_secret')), WS ? WS.links.map((l) => l.to) : null);
+  add('well_secret_spawns_in_bounds', !!WS && Object.keys(WS.spawns).every((t) => isInBounds(WS.bounds, WS.spawns[t].x, WS.spawns[t].z)));
   const failures = checks.filter((c) => !c.ok).map((c) => c.id);
   return { ok: failures.length === 0, checks, failures };
 }
