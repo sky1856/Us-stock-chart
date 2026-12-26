@@ -883,16 +883,20 @@ def run_v4_desktop(p, base):
         st = read_state(pg)
         hh = st['hero']
 
-        # ── V4.1 맨몸 천옷 출발 (검·방패 숨김) + 직립 대기 ──
-        record('V4.cabin-unarmed', st['armed'] is False and hh.get('armed') is False and hh.get('swordVisible') is False and hh.get('shieldVisible') is False
-               and st['weapon']['procVisible'] is False and (hh.get('grip') or {}).get('sword') is True and (hh.get('grip') or {}).get('shield') is True
+        # ── V4.1 초기 장비 = 천옷 1벌만(갑옷 슬롯) · 나머지 10슬롯 빈 슬롯 · 망토/검/방패 3D 미표시 + 직립 대기 ──
+        eq0 = st.get('equipped') or {}
+        empty_slots = [k for k in ('helm', 'cape', 'gloves', 'boots', 'weapon', 'offhand', 'belt', 'amulet', 'ring1', 'ring2') if eq0.get(k) is None]
+        record('V4.cabin-unarmed', st['armed'] is False and hh.get('armed') is False and hh.get('swordVisible') is False and hh.get('shieldVisible') is False and hh.get('capeVisible') is False
+               and st['weapon']['procVisible'] is False and (hh.get('grip') or {}).get('sword') is True and (hh.get('grip') or {}).get('shield') is True and (hh.get('grip') or {}).get('cape') is True
                and (hh.get('cloth') or {}).get('mode') == 'cloth' and (hh.get('cloth') or {}).get('clothVisible', 0) >= 20,
-               'armed=%s swordVisible=%s shieldVisible=%s procWeapon=%s grip=%s cloth=%s' % (st['armed'], hh.get('swordVisible'), hh.get('shieldVisible'), st['weapon']['procVisible'], hh.get('grip'), (hh.get('cloth') or {}).get('clothVisible')))
+               'armed=%s swordVisible=%s shieldVisible=%s capeVisible=%s procWeapon=%s grip=%s cloth=%s' % (st['armed'], hh.get('swordVisible'), hh.get('shieldVisible'), hh.get('capeVisible'), st['weapon']['procVisible'], hh.get('grip'), (hh.get('cloth') or {}).get('clothVisible')))
+        record('V4.cabin-equipment-cloth-only', (eq0.get('armor') or {}).get('id') == 'cloth_tunic' and len(empty_slots) == 10 and st.get('equipBonus', {}).get('def') == 2 and hh.get('capeVisible') is False and hh.get('swordVisible') is False and hh.get('shieldVisible') is False,
+               '초기 장비: 갑옷=%s(방어 +%s) · 빈 슬롯 10개=%s · 망토3D=%s 검3D=%s 방패3D=%s' % ((eq0.get('armor') or {}).get('name'), (st.get('equipBonus') or {}).get('def'), empty_slots, hh.get('capeVisible'), hh.get('swordVisible'), hh.get('shieldVisible')))
         record('V4.stand-cabin', st['stand']['pose'] == 'stand' and st['stand']['blend'] >= 0.95 and st['stand']['bones'] == 53 and hh.get('clip') == 'Mx_Idle' and st['peaceful'] is True,
                '오두막 평화 구역 → 직립 대기 pose=%s blend=%s clip=%s (전투 웅크림 Mx_Idle 위에 직립 자세 덮어씀)' % (st['stand']['pose'], st['stand']['blend'], hh.get('clip')))
         pg.screenshot(path=os.path.join(OUT, 'act1-v4-cabin-unarmed.png'))
 
-        # ── V4.2 유품 수령 즉시 무기·방패 자동 착용 ──
+        # ── V4.2 유품 수령 → 무기 슬롯에 유물 무기 자동 장착(망토·방패·투구는 여전히 빈 슬롯) ──
         pg.evaluate("() => { const p = window.A1.player; p.x = -0.15; p.z = -0.3; }")
         pg.wait_for_timeout(350)
         pg.evaluate("() => window.A1.interactNow()")
@@ -904,14 +908,21 @@ def run_v4_desktop(p, base):
         pre = pg.evaluate("() => { const s = window.A1.debugState(); return { armed: s.armed, swordVis: s.hero.swordVisible, pop: !document.getElementById('a1ItemPop').classList.contains('a1-hidden') }; }")
         pg.evaluate("() => document.getElementById('popOk').click()")
         try:
-            pg.wait_for_function("() => { const s = window.A1.debugState(); return s.armed === true && s.hero.armed === true && s.hero.swordVisible === true && s.hero.shieldVisible === true; }", timeout=6000)
+            pg.wait_for_function("() => { const s = window.A1.debugState(); return s.armed === true && s.hero.armed === true && s.hero.swordVisible === true && s.hero.shieldVisible === false && s.hero.capeVisible === false; }", timeout=6000)
         except Exception as e:
             print('heirloom equip wait timeout: %s' % e, flush=True)
         pg.wait_for_timeout(600)
         st = read_state(pg)
-        record('V4.heirloom-equip', pre['armed'] is False and pre['swordVis'] is False and pre['pop'] and st['armed'] is True and st['hero']['swordVisible'] and st['hero']['shieldVisible'] and st['heirloom']['stage'] == 1,
-               '팝업 전 armed=%s → 유품 수령 직후 armed=%s swordVisible=%s shieldVisible=%s (자동 착용)' % (pre['armed'], st['armed'], st['hero']['swordVisible'], st['hero']['shieldVisible']))
+        eq1 = st.get('equipped') or {}
+        record('V4.heirloom-equip', pre['armed'] is False and pre['swordVis'] is False and pre['pop'] and st['armed'] is True and st['hero']['swordVisible'] and st['hero']['shieldVisible'] is False and st['hero']['capeVisible'] is False
+               and (eq1.get('weapon') or {}).get('id') == 'heirloom' and eq1.get('offhand') is None and eq1.get('cape') is None and (eq1.get('armor') or {}).get('id') == 'cloth_tunic' and st['heirloom']['stage'] == 1,
+               '팝업 전 armed=%s → 유품 수령 후 armed=%s swordVisible=%s shieldVisible=%s capeVisible=%s · 무기 슬롯=%s (방패·망토 빈 슬롯 유지)' % (pre['armed'], st['armed'], st['hero']['swordVisible'], st['hero']['shieldVisible'], st['hero']['capeVisible'], (eq1.get('weapon') or {}).get('name')))
         record('V4.stand-after-claim', st['stand']['pose'] == 'stand' and st['hero']['clip'] == 'Mx_Idle', '유품 수령 후에도 평화 구역 직립 대기 유지 pose=%s' % st['stand']['pose'])
+
+        # ── V4.2b 장비 자동장착 규칙 — 빈 슬롯이면 자동장착(가방·스탯·3D 반영), 이미 차 있으면 가방에만 보관 ──
+        eqr = pg.evaluate("""() => { const mk = (id) => ({ id, kind: 'gear', slot: 'cape', name: '시험 망토 ' + id, ico: 'cape', rarity: 'rare', desc: 'QA', stats: { def: 1 } }); const r1 = window.A1.grantGear(mk('qa1')); const a = window.A1.debugState(); const r2 = window.A1.grantGear(mk('qa2')); const b = window.A1.debugState(); window.A1.unequipGear('cape'); const c = window.A1.debugState(); window.A1.S.backpack.length = 0; return { r1, r2, cape1: a.equipped.cape && a.equipped.cape.id, vis1: a.hero.capeVisible, def1: a.def, cape2: b.equipped.cape && b.equipped.cape.id, back2: b.backpack.map(x => x.id), visOff: c.hero.capeVisible, defOff: c.def, capeOff: c.equipped.cape }; }""")
+        record('V4.equip-auto-slot-rule', eqr['r1'] == {'equipped': True, 'stored': False} and eqr['r2'] == {'equipped': False, 'stored': True} and eqr['cape1'] == 'qa1' and eqr['vis1'] is True and eqr['def1'] == 9 and eqr['cape2'] == 'qa1' and 'qa2' in eqr['back2'] and eqr['capeOff'] is None and eqr['visOff'] is False and eqr['defOff'] == 8,
+               '첫 망토(%s)=자동장착 cape3D=%s 방어=%s → 두번째 망토 가방 보관=%s · 해제 시 cape3D=%s 방어=%s' % (eqr['cape1'], eqr['vis1'], eqr['def1'], eqr['back2'], eqr['visOff'], eqr['defOff']))
 
         # ── V4.3 하단 중앙 EXP 바 + expToNext ×2 곡선 ──
         exp = pg.evaluate("""() => {
@@ -967,13 +978,14 @@ def run_v4_desktop(p, base):
         record('V4.village-expanded', v.get('buildings') == 8 and v.get('circles') == 35 and ex.get('windmill') is True and ex.get('waterwheel') is True and ex.get('woodenSigns') == 4 and ex.get('safeZoneGates') == 4 and (ex.get('hillNorthPines') or 0) >= 60 and (ex.get('wheat') or 0) >= 700 and ex.get('occluders') == 9,
                'PR #782 확장 자동 노출 — 밀밭 %s·풍차 %s·물레방아 %s·북쪽 소나무 %s·조각 간판 %s·안전지대 문 %s·오클루더 %s · 건물 %d·충돌체 %d' % (ex.get('wheat'), ex.get('windmill'), ex.get('waterwheel'), ex.get('hillNorthPines'), ex.get('woodenSigns'), ex.get('safeZoneGates'), ex.get('occluders'), v.get('buildings'), v.get('circles')))
         sg = st['spawnGuard']
-        record('V4.spawn-guard', sg['total'] == 15 and sg['invalidAlive'] == 0 and sg['inSafeZone'] == 0 and sg['skipped'] == 0 and sg['relocated'] >= 1,
-               '스폰 15마리 중 %d마리 이주(지붕·안전지대·문 통로) · 살아있는 유효성 위반 %d · 안전지대 안 %d' % (sg['relocated'], sg['invalidAlive'], sg['inSafeZone']))
-        bad = pg.evaluate("""() => { const before = window.A1.debugState().spawnGuard; const r1 = window.A1.spawnMob('dog', 0, 0.5); const r2 = window.A1.spawnMob('dog', -8.6, -9.2); const r3 = window.A1.spawnMob('slime', -47.0, -7.5); const W = window.Act1World; const chk = (m) => m ? { home: [Math.round(m.homeX * 100) / 100, Math.round(m.homeZ * 100) / 100], valid: W.isValidMonsterSpawn(m.homeX, m.homeZ, 0.3), safe: W.isInVillageSafeZone(m.homeX, m.homeZ, 0) } : null; const st = window.A1.debugState(); return { r1: chk(r1), r2: chk(r2), r3: chk(r3), sg: st.spawnGuard, before: before }; }""")
+        record('V4.spawn-guard', sg['total'] == 15 and sg['invalidAlive'] == 0 and sg['inSafeZone'] == 0 and sg.get('inWheatField', 0) == 0 and sg['skipped'] == 0 and sg['relocated'] >= 1,
+               '스폰 15마리 중 %d마리 이주(지붕·안전지대·문 통로) · 살아있는 유효성 위반 %d · 안전지대 안 %d · 밀밭 안 %d' % (sg['relocated'], sg['invalidAlive'], sg['inSafeZone'], sg.get('inWheatField', -1)))
+        bad = pg.evaluate("""() => { const before = window.A1.debugState().spawnGuard; const r1 = window.A1.spawnMob('dog', 0, 0.5); const r2 = window.A1.spawnMob('dog', -8.6, -9.2); const r3 = window.A1.spawnMob('slime', -47.0, -7.5); const r4 = window.A1.spawnMob('slime', -41.0, 2.4); const r5 = window.A1.spawnMob('slime', -37.5, 2.5); const W = window.Act1World; const chk = (m) => m ? { home: [Math.round(m.homeX * 100) / 100, Math.round(m.homeZ * 100) / 100], valid: W.isValidMonsterSpawn(m.homeX, m.homeZ, 0.3), safe: W.isInVillageSafeZone(m.homeX, m.homeZ, 0), wheat: W.inWheatField(m.homeX, m.homeZ, 0.3), wheat0: W.inWheatField(m.homeX, m.homeZ, 0) } : null; const st = window.A1.debugState(); return { r1: chk(r1), r2: chk(r2), r3: chk(r3), r4: chk(r4), r5: chk(r5), sg: st.spawnGuard, before: before }; }""")
         skipped_n = (1 if bad['r1'] is None else 0) + (1 if bad['r2'] is None else 0)
-        bads_ok = all((r is None) or (r['valid'] and not r['safe']) for r in (bad['r1'], bad['r2'], bad['r3'])) and bad['r3'] is not None and (bad['r1'] is None or bad['r1']['valid'])
-        record('V4.spawn-guard-reject', bads_ok and bad['sg']['invalidAlive'] == 0 and bad['sg']['inSafeZone'] == 0 and bad['sg']['skipped'] == bad['before']['skipped'] + skipped_n,
-               '광장(0,0.5)=%s · 여관 지붕(-8.6,-9.2)=%s · 풍차(-47,-7.5)=%s — 지붕·안전지대 안 스폰 0건 (skipped %d→%d)' % (bad['r1'], bad['r2'], bad['r3'], bad['before']['skipped'], bad['sg']['skipped']))
+        probes = [bad['r1'], bad['r2'], bad['r3'], bad['r4'], bad['r5']]
+        bads_ok = all((r is None) or (r['valid'] and not r['safe'] and not r['wheat'] and not r['wheat0']) for r in probes) and bad['r3'] is not None and bad['r4'] is not None and bad['r5'] is not None and (bad['r1'] is None or bad['r1']['valid'])
+        record('V4.spawn-guard-reject', bads_ok and bad['sg']['invalidAlive'] == 0 and bad['sg']['inSafeZone'] == 0 and bad['sg'].get('inWheatField', -1) == 0 and bad['sg']['skipped'] == bad['before']['skipped'] + skipped_n,
+               '광장(0,0.5)=%s · 여관 지붕(-8.6,-9.2)=%s · 풍차(-47,-7.5)=%s · 밀밭(-41,2.4)=%s · 밀밭중심(-37.5,2.5)=%s — 지붕·안전지대·밀밭 안 스폰 0건 (inWheatField=%s skipped %d→%d)' % (bad['r1'], bad['r2'], bad['r3'], bad['r4'], bad['r5'], bad['sg'].get('inWheatField'), bad['before']['skipped'], bad['sg']['skipped']))
 
         # ── 오두막 문 열고 밖(고향 마을 길목)으로 실제 이동 — 마을 실외(평화 구역) ──
         pg.evaluate("() => { const p = window.A1.player; p.x = 2.6; p.z = 1.45; }")

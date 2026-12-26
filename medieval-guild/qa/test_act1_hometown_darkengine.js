@@ -284,6 +284,10 @@ section('K. 스폰 검증 · 몬스터 스폰 차단');
   check('스폰 6곳 중 건물 지붕 발자국 안쪽 0건 (지붕 위 스폰 버그 차단)', spawnKeys.every((k) => { const s = SPAWNS[k]; return BUILDING_FOOTPRINTS.every((f) => Math.hypot(s.x - f.x, s.z - f.z) > f.r); }), spawnKeys.map((k) => [k, BUILDING_FOOTPRINTS.filter((f) => Math.hypot(SPAWNS[k].x - f.x, SPAWNS[k].z - f.z) <= f.r).map((f) => f.id)]));
   check('isValidMonsterSpawn — 광장·지붕 위·경계 밖·안전지대·모든 스폰 false / 동쪽 들판·북쪽 숲 가장자리 true', isValidMonsterSpawn(0, 0.5) === false && isValidMonsterSpawn(LAYOUT.tavern.x, LAYOUT.tavern.z) === false && isValidMonsterSpawn(LAYOUT.cottageNorth.x, LAYOUT.cottageNorth.z) === false && isValidMonsterSpawn(60, 0) === false && isValidMonsterSpawn(17, 2.3) === false && isValidMonsterSpawn(30, 8) === true && isValidMonsterSpawn(-6, -22) === true && ['squareCenter', 'forge', 'fieldExit'].every((k) => isValidMonsterSpawn(SPAWNS[k].x, SPAWNS[k].z, 0.35) === false));
   check('isValidMonsterSpawn — 비유한 좌표 false · 물레방아 방앗간·풍차 지붕 false', isValidMonsterSpawn(NaN, 0) === false && isValidMonsterSpawn(BROOK.watermill.x, BROOK.watermill.z) === false && isValidMonsterSpawn(FARM.windmill.x, FARM.windmill.z) === false);
+  /* 2026-12-26 — 확장 마을 밀밭·농가·개울 내 몹 스폰 0 가드(IMG_3622 밀밭 안 슬라임 1마리 잔여 수정) */
+  check('inWheatField / inExpandedVillageGrounds — 밀밭 중심·가장자리 true / 밖 false', H3D.inWheatField(-37.5, 2.5) === true && H3D.inWheatField(-41.0, 2.4) === true && H3D.inWheatField(-25.0, 2.5) === false && H3D.inExpandedVillageGrounds(FARM.windmill.x, FARM.windmill.z) === true && H3D.inExpandedVillageGrounds(BROOK.watermill.x, BROOK.watermill.z) === true);
+  check('isValidMonsterSpawn — 밀밭 안·풍차·물레방아·개울 false / 밀밭 바깥 동쪽 사냥터 true', isValidMonsterSpawn(-37.5, 2.5, 0.62) === false && isValidMonsterSpawn(-41.0, 2.4, 0.62) === false && isValidMonsterSpawn(-47.0, -7.5, 0.62) === false && isValidMonsterSpawn(-25.0, 2.5, 0.62) === true && isValidMonsterSpawn(28.6, 6.4, 0.62) === true && isValidMonsterSpawn(34.4, 5.6, 0.62) === true);
+  check('inWheatField — 비유한 좌표 false · 여유 반경 r 만큼 밀밭 경계 확장', H3D.inWheatField(NaN, 0) === false && H3D.inWheatField(-26.4, 2.5, 0) === false && H3D.inWheatField(-26.0, 2.5, 0.62) === true);
 }
 
 /* ── 확장 씬 컨트롤러 (L~Q 공용) ── */
@@ -297,14 +301,14 @@ const hasName = (n) => XNAMES.has(n);
 /* ═══════════ L. 서쪽 농장 · 황금 밀밭 · 풍차 ═══════════ */
 section('L. 서쪽 농장 · 밀밭 · 풍차');
 {
-  check('WheatField InstancedMesh 2400포기 · 밀 이삭 텍스처 · 인스턴스 색 변주', hasName('WheatField') && XCTX.wheat && XCTX.wheat.count === 2400 && XCTX.wheat.instanceColor !== null && XCTX.wheat.material.map !== undefined && XCTX.wheat.material.alphaTest > 0 && XCTX.wheat.material.side === 2, XCTX.wheat && XCTX.wheat.count);
-  check('밀밭 바람 물결 — onBeforeCompile 정점 sway(wv·wf) · uTime 공유', typeof XCTX.wheatMat.onBeforeCompile === 'function' && XCTX.wheatMat.name === 'wheatBlade' && SRC.includes('transformed.x += wv * 0.17 * wf') && SRC.includes('sh.uniforms.uTime = ctx.timeUniform'));
-  check('WheatFieldGround — 지형 따라가는 밭 바닥 + fieldMask 알파 페더', hasName('WheatFieldGround') && SRC.includes('T.fieldMask') && SRC.includes('alphaMap: ctx.T.fieldMask') && SRC.includes('function buildWheatField('));
+  check('WheatField InstancedMesh(고품질 2000+포기) · 가는 밀 이삭 128px 텍스처 · 인스턴스 색 변주 · 이랑 줄 맞춤', hasName('WheatField') && XCTX.wheat && XCTX.wheat.count >= 2000 && XCTX.wheat.count <= 4200 && XCTX.wheat.instanceColor !== null && XCTX.wheat.material.map !== undefined && XCTX.wheat.material.map.image.width === 128 && XCTX.wheat.material.alphaTest > 0 && XCTX.wheat.material.side === 2 && SRC.includes('rowStep') && SRC.includes('const nRows = Math.max(1, Math.floor((F.rx * 2 * 0.96) / rowStep))') && FARM.field.wheatHMin <= 0.7 && FARM.field.wheatHMax <= 0.8, XCTX.wheat && XCTX.wheat.count);
+  check('밀밭 바람 물결 — onBeforeCompile 정점 sway(wv·wf) · uTime 공유', typeof XCTX.wheatMat.onBeforeCompile === 'function' && XCTX.wheatMat.name === 'wheatBlade' && SRC.includes('transformed.x += wv * 0.13 * wf') && SRC.includes('transformed.z += wv * 0.08 * wf') && SRC.includes('sh.uniforms.uTime = ctx.timeUniform'));
+  check('WheatFieldGround — 지형 따라가는 짙은 갈색 밭흙(이랑 고랑) + fieldMask 알파 페더 · 양면', hasName('WheatFieldGround') && SRC.includes('T.soil') && SRC.includes('alphaMap: maskT') && SRC.includes('map: soilT') && SRC.includes('function buildWheatField(') && SRC.includes('side: THREE.DoubleSide') && (() => { const g = X.getScene().getObjectByName('WheatFieldGround'); return !!g && g.material.side === 2 && !!g.material.map && !!g.material.alphaMap; })());
   {
     const _m = new THREE.Matrix4(), _p = new THREE.Vector3();
     let inside = 0, n = XCTX.wheat.count, sampled = 0;
     for (let i = 0; i < n; i += 40) { XCTX.wheat.getMatrixAt(i, _m); _p.setFromMatrixPosition(_m); const F = FARM.field; sampled++; if (Math.hypot((_p.x - F.x) / F.rx, (_p.z - F.z) / F.rz) <= 1.001) inside++; }
-    check('밀 포기 표본 60개 전부 밀밭 타원 안', sampled === 60 && inside === sampled, { inside, sampled });
+    check('밀 포기 표본(50+) 전부 밀밭 타원 안', sampled >= 50 && inside === sampled, { inside, sampled });
   }
   check('Windmill 풍차 — 위치·회전 FARM 풍차 닻 · 높이 10m+ · 조각들(timber·stone·shingleDark·beam)', hasName('Windmill') && hasName('windmill:timber') && hasName('windmill:stone') && hasName('windmill:shingleDark') && hasName('windmill:beam') && (() => { const w = X.getScene().getObjectByName('Windmill'); const bb = new THREE.Box3().setFromObject(w); return near(w.position.x, FARM.windmill.x, 1e-9) && near(w.position.z, FARM.windmill.z, 1e-9) && near(w.rotation.y, FARM.windmill.ry, 1e-9) && (bb.max.y - bb.min.y) > 10; })());
   check('WindmillSails — 4날개 천 돛(clothCream · beam · clothRed) · 허브(log·brass)', hasName('WindmillSails') && hasName('windmillSail:clothCream') && hasName('windmillSail:beam') && hasName('windmillSail:clothRed') && hasName('windmillSail:log') && hasName('windmillSail:brass'));
@@ -419,7 +423,7 @@ section('Q. 절차 하프팀버 유지 · 엔진 안전');
   check('외부 CDN 0건 — 모듈·미리보기 HTML 에 http(s) 외부 URL 없음', !/https?:\/\//.test(SRC) && !/https?:\/\//.test(HTML) && !/cdn\.|unpkg|googleapis|gstatic|jsdelivr/i.test(HTML));
   check('새 애니메이션 전부 ctx.timeUniform 공유 + reducedMotion 시 풍차·물레방아 정지', SRC.includes('ctx.windmillSails.rotation.z += dt * FARM.windmill.spin') && SRC.includes('ctx.waterwheel.rotation.z -= dt * BROOK.waterwheel.spin') && SRC.includes('if (!reducedMotion) {'));
   check('성능 예산 — 메시 280~400 · 인스턴싱 14+ · 텍스처 60 미만', XS.meshes < 400 && XS.meshes > 280 && XS.textures < 60 && XS.instanced >= 14, { meshes: XS.meshes, textures: XS.textures, instanced: XS.instanced });
-  check('getStats 확장 지표 — wheat 2400 · windmill/waterwheel true · woodenSigns 4 · safeZoneGates 4 · laundryCloths 22', XS.wheat === 2400 && XS.windmill === true && XS.waterwheel === true && XS.woodenSigns === 4 && XS.safeZoneGates === 4 && XS.laundryCloths === 22 && !!XS.hill && XS.hill.northPines >= 60);
+  check('getStats 확장 지표 — wheat 2000+ · windmill/waterwheel true · woodenSigns 4 · safeZoneGates 4 · laundryCloths 22', XS.wheat >= 2000 && XS.wheat <= 4200 && XS.windmill === true && XS.waterwheel === true && XS.woodenSigns === 4 && XS.safeZoneGates === 4 && XS.laundryCloths === 22 && !!XS.hill && XS.hill.northPines >= 60);
   X.dispose();
   check('dispose — 확장 자원 포함 _live 전부 해제 · update no-op', XCTX._live.length === 0 && XCTX.disposed === true);
 }

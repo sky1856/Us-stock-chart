@@ -31,13 +31,38 @@
     return (g === 'f' || g === 'female' || g === 'woman' || g === 'w') ? 'f' : 'm';
   }
 
+  /* ------------------------------------------------------------ 장비(장착 슬롯) 데이터 — 2026-12-26 박지훈 님 확정
+   *  · 시작: 갑옷/의상 슬롯에 '천옷' 1벌만 제공·장착. 나머지 10슬롯(투구·망토·장갑·신발·무기·보조/방패·허리띠·목걸이·반지1·반지2)은 모두 빈 슬롯(null).
+   *  · 획득 규칙: 같은 슬롯이 비어 있으면 자동 장착, 이미 다른 장비가 있으면 가방에만 보관.
+   *  · 가방 UI · 스탯(recalcStats) · 3D 외형(syncHeroEquipment)은 전부 S.equipped 슬롯 데이터 하나만 보고 갱신한다. */
+  var EQUIP_SLOT_IDS = ['helm', 'cape', 'armor', 'gloves', 'boots', 'weapon', 'offhand', 'belt', 'amulet', 'ring1', 'ring2'];
+  function makeEmptyEquipped() { var e = {}; for (var ei = 0; ei < EQUIP_SLOT_IDS.length; ei++) e[EQUIP_SLOT_IDS[ei]] = null; return e; }
+  var GEAR_ITEMS = {
+    cloth_tunic: {
+      id: 'cloth_tunic', kind: 'gear', slot: 'armor', armorMode: 'cloth', name: '천옷', ico: 'armor', rarity: 'common',
+      desc: '오두막에 남아 있던 무명 천으로 지은 튜닉. 장식 하나 없지만 몸을 감싸 주는 기본 옷 한 벌.',
+      stats: { def: 2 }
+    }
+  };
+  function itemStatText(it) {
+    var s = (it && it.stats) || {}, out = [];
+    if (s.atk) out.push('공격력 +' + s.atk);
+    if (s.def) out.push('방어력 +' + s.def);
+    if (s.hp) out.push('최대 HP +' + s.hp);
+    if (s.crit) out.push('치명타 +' + Math.round(s.crit * 100) + '%');
+    if (s.speed) out.push('이동속도 +' + s.speed);
+    return out.join(' · ') || '능력치 없음';
+  }
+
   /* ------------------------------------------------------------ 상태 */
   var S = {
     classId: 'warrior', gender: 'm', heroName: CFG.DEFAULT_HERO.name, level: 1, exp: 0, gold: 0,
-    hp: 0, mp: 0, maxHp: 0, maxMp: 0, atk: 0, crit: 0.05, speed: 4.5,
+    hp: 0, mp: 0, maxHp: 0, maxMp: 0, atk: 0, def: 0, crit: 0.05, speed: 4.5,
     mats: { rustIron: 0, roughLeather: 0 },
     potions: { hp: 2, mp: 1 },
-    heirloom: null,           // null | { stage: 1..2 }
+    heirloom: null,           // null | { stage: 1..5 }
+    equipped: makeEmptyEquipped(),   // 슬롯 11종 → 장착 아이템 또는 null (빈 슬롯)
+    backpack: [],                    // 슬롯이 이미 차서 가방에만 보관 중인 장비
     quest: CFG.QUESTS.map(function () { return { count: 0, done: false }; }),
     subQuest: CFG.SUB_QUESTS.map(function (q) { return { id: q.id, count: 0, done: false }; }),
     tracked: null,            // 명시 추적 키 'm0'|'s1' … null = 자동(QUEST_ORDER 순서 첫 미완료 주 퀘스트 → 서브)
@@ -47,6 +72,7 @@
     frames: 0, fps: 60
   };
   A1.S = S;
+  S.equipped.armor = GEAR_ITEMS.cloth_tunic;   // 초기 지급: 천옷 1벌만 갑옷/의상 슬롯에 장착 (나머지 10슬롯 전부 빈 슬롯)
   A1.questTab = 'main';
 
   var player = {
@@ -307,16 +333,30 @@
     A1.updateHud();
   }
 
-  /* ------------------------------------------------------ 성장 */
+  /* ------------------------------------------------------ 성장 · 장비 스탯 합산
+   *  스탯은 S.equipped 슬롯 데이터의 stats 만 합산한다 (기본 → 장비 보너스). */
+  function equipBonus() {
+    var b = { atk: 0, def: 0, hp: 0, crit: 0, speed: 0 };
+    for (var i = 0; i < EQUIP_SLOT_IDS.length; i++) {
+      var it = S.equipped[EQUIP_SLOT_IDS[i]];
+      if (!it || !it.stats) continue;
+      if (it.stats.atk) b.atk += it.stats.atk;
+      if (it.stats.def) b.def += it.stats.def;
+      if (it.stats.hp) b.hp += it.stats.hp;
+      if (it.stats.crit) b.crit += it.stats.crit;
+      if (it.stats.speed) b.speed += it.stats.speed;
+    }
+    return b;
+  }
   function recalcStats() {
     var c = CFG.CLASSES[S.classId];
-    var g = c.growth, lv = S.level - 1;
-    S.maxHp = Math.round(c.base.hp + g.hp * lv);
+    var g = c.growth, lv = S.level - 1, b = equipBonus();
+    S.def = c.base.def + b.def;
+    S.maxHp = Math.round(c.base.hp + g.hp * lv + b.hp);
     S.maxMp = Math.round(c.base.mp + g.mp * lv);
-    S.atk = c.base.atk + g.atk * lv;
-    S.crit = c.base.crit;
-    S.speed = c.base.speed;
-    if (S.heirloom) S.atk += CFG.TIER_ATK[S.heirloom.stage - 1];
+    S.atk = c.base.atk + g.atk * lv + b.atk;
+    S.crit = c.base.crit + b.crit;
+    S.speed = c.base.speed + b.speed;
   }
   function gainExp(n) {
     if (S.level >= CFG.MAX_LEVEL) return;
@@ -481,9 +521,7 @@
   /* ------------------------------------------------------ 상자·문 상호작용 */
   function receiveHeirloom() {
     S.heirloom = { stage: 1 };
-    recalcStats();
-    attachWeapon();
-    if (player.heroRig && player.heroRig.setArmed) player.heroRig.setArmed(true);   // 유품 수령 즉시 무기·방패 자동 착용
+    grantGear(heirloomItem());   // 무기 슬롯이 비어 있으면 자동 장착(가방·스탯·3D 손 반영), 이미 차 있으면 가방 보관
     sfx('pickup');
     questProgress(0, 1);
     toast(icoSvg(classIco()) + ' 아버지의 유품을 받아 들었다 — ' + CFG.HEIRLOOM[S.classId][0].name);
@@ -920,8 +958,8 @@
     S.gold -= c.gold;
     S.upgraded = true;
     S.heirloom = { stage: 2 };
-    recalcStats();
-    attachWeapon();
+    refreshHeirloomItem();   // 장착/보관 중인 유품 아이템을 2단계(공격력 +8)로 교체 → 스탯·3D·가방 단일 경로 갱신
+    afterEquipmentChange();
     sfx('forge');
     questProgress(2, 1);
     var h = CFG.HEIRLOOM[S.classId][1];
@@ -933,13 +971,100 @@
   /* ------------------------------------------------------ 무기 부착 (실제 3D 기사 리그가 있으면 절차 검은 숨긴다 — 장검은 rig 의 DEF-hand.R 소켓에 있음) */
   function attachWeapon() {
     if (player.weapon && player.weapon.parent) player.weapon.parent.remove(player.weapon);
-    var glow = S.heirloom ? CFG.TIER_GLOW[S.heirloom.stage - 1] : null;
-    player.weapon = WORLD.buildWeapon(S.classId, S.heirloom ? CFG.TIER_GLOW[S.heirloom.stage - 1] : null);
+    var eqW = S.equipped.weapon;
+    var glow = (eqW && eqW.kind === 'heirloom' && S.heirloom) ? CFG.TIER_GLOW[S.heirloom.stage - 1] : null;
+    player.weapon = WORLD.buildWeapon(S.classId, glow);
     player.weapon.position.set(0.3, 0.95, 0.05);
-    /* 2026-12-26 맨몸 출발 — 유품 수령 전에는 절차 검도 숨김(천옷 맨몸) · 유품 수령 후에만 표시 */
-    player.weapon.visible = !!S.heirloom && !(player.heroRig && player.heroRig.ready);
+    /* 2026-12-26 장비 슬롯 기준 — 무기 슬롯에 실제 장착된 무기가 있을 때만 절차 검을 보인다 */
+    player.weapon.visible = !!eqW && !(player.heroRig && player.heroRig.ready);
     player.group.add(player.weapon);
   }
+
+  /* ------------------------------------------------------ 장비(장착) 규칙 — 2026-12-26
+   *  S.equipped 슬롯 하나가 스탯·가방·3D 의 단일 진실 원천이다.
+   *  · 획득: 슬롯이 비어 있으면 자동 장착, 이미 차 있으면 가방(backpack)에만 보관.
+   *  · 해제/교체: unequipGear / equipGear → afterEquipmentChange 가 스탯·3D·가방을 한 번에 갱신. */
+  function heirloomItem() {
+    if (!S.heirloom) return null;
+    var h = CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1];
+    return {
+      id: 'heirloom', kind: 'heirloom', slot: 'weapon', armorMode: null, name: h.name, ico: classIco(), rarity: 'gold',
+      stage: S.heirloom.stage, desc: h.desc, stats: { atk: CFG.TIER_ATK[S.heirloom.stage - 1] || 0 }
+    };
+  }
+  function allOwnedGear() {
+    var list = [];
+    for (var i = 0; i < EQUIP_SLOT_IDS.length; i++) { var it = S.equipped[EQUIP_SLOT_IDS[i]]; if (it) list.push(it); }
+    for (var j = 0; j < S.backpack.length; j++) list.push(S.backpack[j]);
+    return list;
+  }
+  function isEquippedItem(item) { return !!(item && item.slot && S.equipped[item.slot] === item); }
+  function grantGear(item) {
+    if (!item || EQUIP_SLOT_IDS.indexOf(item.slot) < 0) return { equipped: false, stored: false };
+    if (!S.equipped[item.slot]) {
+      S.equipped[item.slot] = item;
+      afterEquipmentChange();
+      return { equipped: true, stored: false };
+    }
+    S.backpack.push(item);
+    if (A1.bagOpen) renderBag();
+    return { equipped: false, stored: true };
+  }
+  function unequipGear(slot) {
+    var it = S.equipped[slot];
+    if (!it) return false;
+    S.equipped[slot] = null;
+    S.backpack.push(it);
+    afterEquipmentChange();
+    return true;
+  }
+  function equipGear(item) {
+    if (!item || EQUIP_SLOT_IDS.indexOf(item.slot) < 0) return false;
+    var slot = item.slot;
+    if (S.equipped[slot] === item) return true;
+    var idx = S.backpack.indexOf(item);
+    if (idx < 0) return false;
+    var cur = S.equipped[slot];
+    S.backpack.splice(idx, 1);
+    if (cur) S.backpack.push(cur);
+    S.equipped[slot] = item;
+    afterEquipmentChange();
+    return true;
+  }
+  function refreshHeirloomItem() {
+    var fresh = heirloomItem();
+    if (!fresh) return;
+    if (S.equipped.weapon && S.equipped.weapon.kind === 'heirloom') S.equipped.weapon = fresh;
+    for (var i = 0; i < S.backpack.length; i++) if (S.backpack[i].kind === 'heirloom') { S.backpack[i] = fresh; break; }
+  }
+  /** 장비 슬롯 변경 뒤 단일 갱신 경로 — 스탯 → 무기/3D 외형 → 가방 UI · HUD */
+  function afterEquipmentChange() {
+    recalcStats();
+    if (S.hp > S.maxHp) S.hp = S.maxHp;
+    attachWeapon();
+    syncHeroEquipment();
+    if (el('bagHero')) el('bagHero').innerHTML = heroSilhouetteSvg();
+    if (A1.bagOpen) renderBag();
+    A1.updateHud();
+  }
+  /** S.equipped → 3D(3D 리그 + 절차 폴백 더미) 외형 단일 동기화 */
+  function syncHeroEquipment() {
+    var eq = S.equipped, rig = player.heroRig;
+    if (rig && rig.setEquipment) rig.setEquipment({
+      weapon: !!eq.weapon, offhand: !!eq.offhand, cape: !!eq.cape, helm: !!eq.helm,
+      armor: eq.armor ? (eq.armor.armorMode || 'cloth') : null
+    });
+    if (player.fig && player.fig.userData && player.fig.userData.cape) player.fig.userData.cape.visible = !!eq.cape;
+  }
+  A1.grantGear = function (item) { return grantGear(item); };
+  A1.equipGear = function (item) { return equipGear(item); };
+  A1.unequipGear = function (slot) { return unequipGear(slot); };
+  A1.allOwnedGear = allOwnedGear;
+  A1.equipmentSnapshot = function () {
+    var o = {};
+    for (var i = 0; i < EQUIP_SLOT_IDS.length; i++) { var k = EQUIP_SLOT_IDS[i], it = S.equipped[k]; o[k] = it ? { id: it.id, name: it.name, slot: it.slot, stats: it.stats || null } : null; }
+    return o;
+  };
 
   /* ── 실제 3D 주인공(Mixamo 17종 · viewer-apose ?v=12) 배선 ──
    * r147 레이어(플레이어·기존 더미와 같은 THREE)에 올린다 — viewer-apose 와 동일 리비전·동일 자산.
@@ -954,7 +1079,7 @@
       onReady: function (r) { onHeroReady(r); }
     });
     player.heroRig = rig;
-    if (rig.setArmed) rig.setArmed(!!S.heirloom);   // 유품 수령 전 = 맨몸(검·방패 숨김)
+    syncHeroEquipment();   // 초기 장비(천옷 1벌만 · 나머지 빈 슬롯)를 3D 리그에 그대로 반영
     rig.group.visible = false;   // 준비 전에는 빈 그룹
     player.group.add(rig.group);
   }
@@ -966,7 +1091,13 @@
       rig.group.visible = true;
       player.fig = rig.group;
       if (player.weapon) player.weapon.visible = false;   // 절차 도형 검 숨김 — 장검은 DEF-hand.R 소켓
-      if (rig.setArmed) rig.setArmed(!!S.heirloom);        // 맨몸 출발: 유품 전 검·방패 숨김 / 유품 후 자동 착용
+      syncHeroEquipment();        // 실제 장착 슬롯(천옷만 · 무기류 없음) 그대로 3D 외형 반영
+      /* 2026-12-26 — 접지 그림자(contact blob)를 실제 3D 주인공 발밑에 부착.
+       *  기존에는 절차 더미에만 붙어 있어 실제 리그로 바뀌면 그림자가 사라져 밀밭 잔디 위에서 붕 뜨어 보였다. */
+      if (WORLD.makeBlobShadow && !rig.group.getObjectByName('a1Blob')) {
+        var heroBlob = WORLD.makeBlobShadow(0.52);
+        if (heroBlob) { heroBlob.name = 'a1Blob'; heroBlob.visible = (A1.mode === 'outdoor'); heroBlob.position.y = 0.02; rig.group.add(heroBlob); rig.group.userData.shadowBlob = heroBlob; }
+      }
       rig.setScene(A1.mode === 'outdoor' ? WORLD.scene : WORLD.INDOOR.scene);
       rig.setBase('Mx_Idle', 1);
       rig.update(0.016);
@@ -1020,12 +1151,12 @@
     if (player.iframeT > 0 || S.dead) return;
     player.combatT = 1.5;
     var c = CFG.CLASSES[S.classId];
-    var real = Math.max(1, Math.round(dmg - c.base.def * 0.8));
+    var real = Math.max(1, Math.round(dmg - (S.def || c.base.def) * 0.8));
     S.hp -= real;
     player.hitT = 0.18;
     dmgNumber(player.x, player.group.position.y + 1.7, player.z, '-' + real, 'player');
     sfx('hurt');
-    if (S.heirloom) sfx('guard');   // 방패로 받아내는 금속성 '쨍' (유품 수령 후)
+    if (S.equipped.offhand) sfx('guard');   // 방패(보조 슬롯)를 장착했을 때만 금속성 '쨍'
     /* 피격 플래시 */
     var h = el('a1HitFx');
     h.style.opacity = '0.9';
@@ -1715,6 +1846,10 @@
     player.bobY = Math.abs(bob);
     player.groundY = gy;
     player.group.position.y = gy + player.bobY;
+    /* 2026-12-26 접지 그림자 — 캐릭터 bob(발놀림)은 보정하고 블롭은 항상 지면(y=ground+0.02)에 붙인다 */
+    if (player.heroRig && player.heroRig.group && player.heroRig.group.userData.shadowBlob) {
+      player.heroRig.group.userData.shadowBlob.position.y = 0.02 - player.bobY;
+    }
     var fig = player.fig;
     if (fig && !(player.heroRig && fig === player.heroRig.group)) {
       if (fig.userData.legL) { fig.userData.legL.rotation.x = moving ? Math.sin(player.walkT) * 0.55 : 0; }
@@ -2394,7 +2529,11 @@
       cabin: WORLD.cabinInfo ? WORLD.cabinInfo() : null,
       chief: WORLD.chiefInfo ? WORLD.chiefInfo() : null,
       hero: heroInfo(),
-      armed: !!S.heirloom,
+      armed: !!S.equipped.weapon,
+      equipped: A1.equipmentSnapshot(),
+      backpack: S.backpack.map(function (it) { return { id: it.id, name: it.name, slot: it.slot }; }),
+      equipBonus: equipBonus(),
+      def: Math.round((S.def || 0) * 10) / 10,
       weapon: { procVisible: !!(player.weapon && player.weapon.visible), rigArmed: !!(player.heroRig && player.heroRig.isArmed && player.heroRig.isArmed()) },
       stand: (player.heroRig && player.heroRig.standInfo) ? player.heroRig.standInfo() : null,
       peaceful: heroPeaceful(),
@@ -2419,9 +2558,11 @@
       occlusion: WORLD.occlusionInfo ? WORLD.occlusionInfo() : null,
       spawnGuard: {
         total: SPAWN.total, relocated: SPAWN.relocated, skipped: SPAWN.skipped, list: SPAWN.relocatedList.slice(),
-        invalidAlive: (function () { var n = 0; for (var i = 0; i < mobs.length; i++) { var m = mobs[i]; if (m.state !== 'dead' && WORLD.isValidMonsterSpawn && !WORLD.isValidMonsterSpawn(m.group.position.x, m.group.position.z, 0.3)) n++; } return n; })(),
+        /* 스폰 가드 감사는 '홈(스폰 자리)' 기준 — 몹이 홈 반경 2.4m를 배회해도 금지 구역(밀밭·농가·개울)에 스폰된 몹은 0 */
+        invalidAlive: (function () { var n = 0; for (var i = 0; i < mobs.length; i++) { var m = mobs[i]; if (m.state !== 'dead' && WORLD.isValidMonsterSpawn && !WORLD.isValidMonsterSpawn(m.homeX, m.homeZ, 0.3)) n++; } return n; })(),
         inSafeZone: (function () { var n = 0; for (var i = 0; i < mobs.length; i++) { var m = mobs[i]; if (m.state !== 'dead' && WORLD.isInVillageSafeZone && WORLD.isInVillageSafeZone(m.group.position.x, m.group.position.z, 0)) n++; } return n; })(),
-        offenders: (function () { var list = []; for (var i = 0; i < mobs.length; i++) { var m = mobs[i]; if (m.state === 'dead') continue; var gx = Math.round(m.group.position.x * 100) / 100, gz = Math.round(m.group.position.z * 100) / 100; var bad1 = WORLD.isValidMonsterSpawn && !WORLD.isValidMonsterSpawn(gx, gz, 0.3); var bad2 = WORLD.isInVillageSafeZone && WORLD.isInVillageSafeZone(gx, gz, 0); if (bad1 || bad2) list.push({ type: m.type, x: gx, z: gz, state: m.state, home: [Math.round(m.homeX * 100) / 100, Math.round(m.homeZ * 100) / 100], bad1: !!bad1, bad2: !!bad2 }); } return list; })()
+        inWheatField: (function () { var n = 0; for (var i = 0; i < mobs.length; i++) { var m = mobs[i]; if (m.state !== 'dead' && WORLD.inWheatField && WORLD.inWheatField(m.homeX, m.homeZ, 0)) n++; } return n; })(),
+        offenders: (function () { var list = []; for (var i = 0; i < mobs.length; i++) { var m = mobs[i]; if (m.state === 'dead') continue; var gx = Math.round(m.group.position.x * 100) / 100, gz = Math.round(m.group.position.z * 100) / 100; var hx = Math.round(m.homeX * 100) / 100, hz = Math.round(m.homeZ * 100) / 100; var bad1 = WORLD.isValidMonsterSpawn && !WORLD.isValidMonsterSpawn(m.homeX, m.homeZ, 0.3); var bad2 = WORLD.isInVillageSafeZone && WORLD.isInVillageSafeZone(gx, gz, 0); var bad3 = WORLD.inWheatField && WORLD.inWheatField(m.homeX, m.homeZ, 0); if (bad1 || bad2 || bad3) list.push({ type: m.type, x: gx, z: gz, state: m.state, home: [hx, hz], bad1: !!bad1, bad2: !!bad2, bad3: !!bad3 }); } return list; })()
       },
       letter: { received: CHIEF_STATE.letterDone, popupOpen: !!LETTER_POP.open },
       kills: S.kills,
@@ -2492,7 +2633,12 @@
     var q = S.quest[idx], cfg = CFG.QUESTS[idx];
     q.count = cfg.target; q.done = true;
     if (S.tracked === 'm' + idx) S.tracked = null;
-    if (idx === 0) { S.heirloom = S.heirloom || { stage: 1 }; INDOOR_STATE.chestDone = true; recalcStats(); attachWeapon(); if (player.heroRig && player.heroRig.setArmed) player.heroRig.setArmed(true); if (WORLD.setCabinChestOpen) WORLD.setCabinChestOpen(1); }
+    if (idx === 0) {
+      if (!S.heirloom) S.heirloom = { stage: 1 };
+      if (!allOwnedGear().some(function (g) { return g.kind === 'heirloom'; })) grantGear(heirloomItem());   // 무기 슬롯 빈 상태 → 자동 장착
+      INDOOR_STATE.chestDone = true; afterEquipmentChange();
+      if (WORLD.setCabinChestOpen) WORLD.setCabinChestOpen(1);
+    }
     A1.updateHud();
   };
   A1.giveMats = function () {
@@ -2662,28 +2808,46 @@
     { col: 'R', id: 'ring2', name: '반지2', ico: 'ring' }
   ];
   var bagSel = null;
+  var SLOT_NAME = {};
+  SLOT_DEFS.forEach(function (d) { SLOT_NAME[d.id] = d.name; });
 
+  /* 가방 좌측 실루엣 — S.equipped 슬롯 데이터 그대로: 천옷(갑옷 슬롯)만 있으면 천옷만, 망토·투구·허리띠는 장착 시에만 그린다 */
   function heroSilhouetteSvg() {
     var c = CFG.CLASSES[S.classId];
-    var cloak = c.cloak, cloth = c.cloth, trim = c.trim, skin = '#caa27e';
-    return '<svg viewBox="0 0 60 108" width="100%" height="100%" aria-hidden="true">' +
-      '<path d="M30 8 m-9 0 a9 9 0 1 0 18 0 a9 9 0 1 0 -18 0" fill="' + skin + '"/>' +
-      '<path d="M21 20 L39 20 L45 52 L15 52 Z" fill="' + cloth + '"/>' +
-      '<path d="M39 20 L47 78 L33 74 L30 52 Z" fill="' + cloak + '"/>' +
-      '<rect x="24" y="34" width="12" height="3" rx="1.5" fill="' + trim + '"/>' +
-      '<rect x="17" y="52" width="10" height="34" rx="4" fill="' + cloth + '"/>' +
-      '<rect x="33" y="52" width="10" height="34" rx="4" fill="' + cloth + '"/>' +
+    var skin = '#caa27e';
+    var armor = S.equipped.armor, cape = S.equipped.cape, helmIt = S.equipped.helm, beltIt = S.equipped.belt;
+    var body = armor ? (armor.color || c.cloth) : skin;
+    var legs = armor ? '#3a3226' : skin;
+    var out = '<svg viewBox="0 0 60 108" width="100%" height="100%" aria-hidden="true">' +
+      '<path d="M30 8 m-9 0 a9 9 0 1 0 18 0 a9 9 0 1 0 -18 0" fill="' + skin + '"/>';
+    if (cape) out += '<path d="M39 20 L47 78 L33 74 L30 52 Z" fill="' + (cape.color || c.cloak) + '"/>';
+    out += '<path d="M21 20 L39 20 L45 52 L15 52 Z" fill="' + body + '"/>' +
+      (beltIt ? '<rect x="24" y="34" width="12" height="3" rx="1.5" fill="' + c.trim + '"/>' : '') +
+      '<rect x="17" y="52" width="10" height="34" rx="4" fill="' + legs + '"/>' +
+      '<rect x="33" y="52" width="10" height="34" rx="4" fill="' + legs + '"/>' +
       '<rect x="16" y="86" width="12" height="8" rx="3" fill="#3a3226"/>' +
       '<rect x="32" y="86" width="12" height="8" rx="3" fill="#3a3226"/>' +
-      '<rect x="12" y="24" width="6" height="26" rx="3" fill="' + cloth + '"/>' +
-      '<rect x="42" y="24" width="6" height="26" rx="3" fill="' + cloth + '"/>' +
-      '</svg>';
+      '<rect x="12" y="24" width="6" height="26" rx="3" fill="' + body + '"/>' +
+      '<rect x="42" y="24" width="6" height="26" rx="3" fill="' + body + '"/>';
+    if (helmIt) out += '<path d="M20.6 8.6 a9.4 9.4 0 0 1 18.8 0 v2.8 h-18.8 z" fill="#8b908f"/>';
+    out += '</svg>';
+    return out;
   }
 
   function bagItems() {
     var items = [];
     if (S.heirloom) {
-      items.push({ kind: 'heirloom', ico: classIco(), name: CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1].name, qty: 1, rarity: 'gold' });
+      var wRef = null;
+      if (S.equipped.weapon && S.equipped.weapon.kind === 'heirloom') wRef = S.equipped.weapon;
+      else { for (var wi = 0; wi < S.backpack.length; wi++) if (S.backpack[wi].kind === 'heirloom') { wRef = S.backpack[wi]; break; } }
+      items.push({ kind: 'heirloom', id: 'heirloom', ico: classIco(), name: CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1].name, qty: 1, rarity: 'gold', slot: 'weapon', eq: !!(S.equipped.weapon && S.equipped.weapon.kind === 'heirloom'), ref: wRef });
+    }
+    /* 장착/보관 중인 장비 아이템 — 슬롯 데이터 그대로 목록에 반영(유품 무기는 위에서 한 번만) */
+    var owned = allOwnedGear();
+    for (var gi = 0; gi < owned.length; gi++) {
+      var g = owned[gi];
+      if (g.kind === 'heirloom') continue;
+      items.push({ kind: 'gear', id: g.id, ico: g.ico || 'armor', name: g.name, qty: 1, rarity: g.rarity || 'common', slot: g.slot, eq: isEquippedItem(g), ref: g });
     }
     if (S.mats.rustIron > 0) items.push({ kind: 'mat', id: 'rustIron', ico: 'iron', name: '녹슨 철조각', qty: S.mats.rustIron, rarity: 'silver' });
     if (S.mats.roughLeather > 0) items.push({ kind: 'mat', id: 'roughLeather', ico: 'leather', name: '거친 가죽', qty: S.mats.roughLeather, rarity: 'silver' });
@@ -2697,11 +2861,14 @@
       var box = el(col === 'L' ? 'slotsL' : 'slotsR');
       box.innerHTML = '';
       SLOT_DEFS.filter(function (d) { return d.col === col; }).forEach(function (d) {
-        var filled = d.id === 'weapon' && S.heirloom;
+        var it = S.equipped[d.id];
+        var filled = !!it;
         var div = document.createElement('div');
         div.className = 'a1-slot' + (filled ? ' filled' : '');
-        div.title = d.name;
-        div.innerHTML = '<span class="a1-ico">' + icoSvg(filled ? classIco() : d.ico) + '</span>' +
+        div.title = filled ? (it.name + ' · ' + d.name + ' 장착 중') : (d.name + ' — 빈 슬롯');
+        div.dataset.slot = d.id;
+        div.dataset.item = filled ? (it.id || '') : '';
+        div.innerHTML = '<span class="a1-ico">' + icoSvg(filled ? (it.ico || d.ico) : d.ico) + '</span>' +
           (filled ? '<i class="a1-slot-glow"></i>' : '') +
           '<em>' + d.name + '</em>';
         box.appendChild(div);
@@ -2730,7 +2897,7 @@
       if (i < items.length) {
         var it = items[i];
         cell.className = 'a1-cell r-' + it.rarity + (bagSel && bagSel.kind === it.kind && bagSel.id === it.id ? ' sel' : '');
-        cell.innerHTML = '<span class="a1-ico">' + icoSvg(it.ico) + '</span>' + (it.qty > 1 || it.kind !== 'heirloom' ? '<b class="a1-qty">' + it.qty + '</b>' : '');
+        cell.innerHTML = '<span class="a1-ico">' + icoSvg(it.ico) + '</span>' + (it.qty > 1 || (it.kind !== 'heirloom' && it.kind !== 'gear') ? '<b class="a1-qty">' + it.qty + '</b>' : '');
         cell.addEventListener('click', function (it) { return function () { bagSel = it; renderDetail(it); renderGrid(); }; }(it));
       } else {
         cell.className = 'a1-cell empty';
@@ -2747,18 +2914,28 @@
     if (it.kind === 'heirloom') {
       var h = CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1];
       var cur = CFG.TIER_ATK[S.heirloom.stage - 1], nxt = CFG.TIER_ATK[S.heirloom.stage] || null;
+      var wEq = !!(S.equipped.weapon && S.equipped.weapon.kind === 'heirloom');
       html += '<h3>' + h.name + '</h3><div class="a1-d-tier">아버지의 유품 · ' + CFG.TIER_LABEL[S.heirloom.stage - 1] + ' · ' + S.heirloom.stage + '/5단계</div>';
       html += '<p class="a1-d-story">' + h.desc + '</p>';
       html += '<div class="a1-d-stat">공격력 <b>+' + cur + '</b>' + (nxt != null ? ' <span class="a1-arrow">→</span> <b class="up">+' + nxt + '</b>' : ' <span class="a1-arrow">(최종)</span>') + '</div>';
       html += '<div class="a1-d-stat">현재 공격력 <b>' + Math.round(S.atk) + '</b></div>';
       html += '<div class="unsell">판매 불가 · 분해 불가 · 강화 100% 확정</div>';
-      html += '<div class="a1-d-btns"><button class="a1-btn" disabled>장착 중 ✓</button>';
+      html += '<div class="a1-d-btns">' + (wEq ? '<button class="a1-btn" disabled>장착 중 ✓</button>' : '<button class="a1-btn primary" id="dEquipBtn">장착</button>');
       if (S.heirloom.stage === 1) {
         var c = CFG.UPGRADE_COSTS[2];
         var ok = A1.upgradeReady();
         html += '<button class="a1-btn primary" id="dUpBtn"' + (ok ? '' : ' disabled') + '>' + icoSvg('hammer') + ' 유품 강화 · ' + icoSvg('iron') + Math.min(S.mats.rustIron, c.mats.rustIron) + '/' + c.mats.rustIron + ' ' + icoSvg('leather') + Math.min(S.mats.roughLeather, c.mats.roughLeather) + '/' + c.mats.roughLeather + ' · ' + icoSvg('coin') + c.gold + '</button>';
       }
       html += '</div>';
+    } else if (it.kind === 'gear') {
+      var gi = it.ref || GEAR_ITEMS[it.id];
+      var gEq = isEquippedItem(gi);
+      html += '<h3>' + gi.name + '</h3><div class="a1-d-tier">' + (SLOT_NAME[gi.slot] || '장비') + ' 슬롯 · 일반</div>';
+      html += '<p class="a1-d-story">' + (gi.desc || '') + '</p>';
+      html += '<div class="a1-d-stat">' + itemStatText(gi) + '</div>';
+      html += '<div class="a1-d-stat">현재 방어력 <b>' + Math.round((S.def || 0) * 10) / 10 + '</b></div>';
+      html += '<div class="unsell">' + (gEq ? '장착 중 ✓' : '가방에 보관 중 · 슬롯이 비어 있으면 자동 장착') + '</div>';
+      html += '<div class="a1-d-btns">' + (gEq ? '<button class="a1-btn" id="dUnequipBtn">장착 해제</button>' : '<button class="a1-btn primary" id="dEquipBtn">장착</button>') + '</div>';
     } else if (it.kind === 'pot') {
       html += '<h3>' + it.name + '</h3><div class="a1-d-tier">소모품 · 희귀도 하</div>';
       html += '<p class="a1-d-story">' + (it.id === 'hp' ? '마을 약초로 우려낸 붉은 물약. 마시면 상처가 아물어 HP가 40 회복된다.' : '푸른 마력 결정을 녹인 물약. 마시면 마력이 30까지 차오른다.') + '</p>';
@@ -2775,11 +2952,16 @@
     if (up) up.addEventListener('click', function () { doUpgrade(); renderBag(); });
     var pb = el('dPotBtn');
     if (pb) pb.addEventListener('click', function () { usePotion(it.id); });
+    var ub = el('dUnequipBtn');
+    if (ub) ub.addEventListener('click', function () { unequipGear(it.ref.slot); bagSel = null; renderBag(); });
+    var eqb = el('dEquipBtn');
+    if (eqb) eqb.addEventListener('click', function () { equipGear(it.ref); bagSel = null; renderBag(); });
   }
 
   function renderBag() {
     renderSlots();
     renderGrid();
+    if (el('bagHero')) el('bagHero').innerHTML = heroSilhouetteSvg();
     if (!bagSel) {
       var items = bagItems();
       bagSel = items[0] || null;
@@ -2909,7 +3091,8 @@
       bindInput(canvas);
 
       /* 플레이어 캐릭터(절차적 슬림 메쉬 — 직업별 색 · 선택한 성별 실루엣) */
-      var fig = WORLD.buildFigure({ cloth: c.cloth, cloak: c.cloak, skin: '#caa27e', trim: c.trim, cape: c.cloak, gender: S.gender });
+      var fig = WORLD.buildFigure({ cloth: c.cloth, cloak: c.cloth, skin: '#caa27e', trim: c.trim, gender: S.gender });
+      /* 2026-12-26 천옷 1벌만 — 기본 외형에 망토를 그리지 않는다(망토는 cape 슬롯 장착 시에만 syncHeroEquipment 가 켬) */
       player.group = new T.Group();
       player.group.add(fig);
       player.fig = fig;

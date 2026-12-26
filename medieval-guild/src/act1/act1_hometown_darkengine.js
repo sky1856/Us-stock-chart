@@ -273,7 +273,7 @@ export function isInVillageSafeZone(x, z, r = 0) { return VILLAGE_SAFE_ZONE.cont
 
 /** 서쪽 농장·목가 구역 기준표 — 황금 밀밭 · 풍차 · 허수아비 · 건초 더미 · 낮은 돌담 · 손수레 */
 export const FARM = Object.freeze({
-  field: Object.freeze({ x: -37.5, z: 2.5, rx: 11.0, rz: 12.0, wheatHMin: 0.92, wheatHMax: 1.26, count: 2400, countLow: 720 }),
+  field: Object.freeze({ x: -37.5, z: 2.5, rx: 11.0, rz: 12.0, wheatHMin: 0.56, wheatHMax: 0.70, rowSpacing: 0.84, plantSpacing: 0.19, count: 2400, countLow: 900 }),
   windmill: Object.freeze({ x: -47.0, z: -7.5, ry: 0.62, towerH: 6.0, sailRadius: 5.4, hubY: 7.45, spin: 0.42 }),
   scarecrow: Object.freeze({ x: -39.4, z: 7.6, ry: 0.42, h: 1.95 }),
   haystacks: Object.freeze([
@@ -440,12 +440,33 @@ export const BUILDING_FOOTPRINTS = Object.freeze([
   Object.freeze({ id: 'watermill', label: '물레방아 방앗간', x: BROOK.watermill.x, z: BROOK.watermill.z, r: 3.2 }),
   Object.freeze({ id: 'windmill', label: '서쪽 풍차', x: FARM.windmill.x, z: FARM.windmill.z, r: 3.1 })
 ]);
-/** 몬스터 스폰 적합 판정 — 비유한 좌표 · 경계/충돌체 · 마을 안전지대(목책 안+문 4곳) · 건물 지붕 발자국이면 false.
- *  act1 몬스터 스포너가 늑대·들개를 소환하기 전에 한 번 부르면 지붕 위·울타리 안 스폰 0건이 보장된다. */
+/** 황금 밀밭 타원 안(가장자리 여유 r 포함)인가 — 2026-12-26 밀밭 내 몹 스폰 0 가드 */
+export function inWheatField(x, z, r = 0) {
+  if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(r)) return false;
+  const F = FARM.field;
+  const dx = (x - F.x) / (F.rx + r), dz = (z - F.z) / (F.rz + r);
+  return dx * dx + dz * dz <= 1;
+}
+/** 확장 마을 농가·개울 구역(밀밭·풍차·물레방아·시내·건초·손수레)인가 — 몬스터 스폰 금지 구역.
+ *  마을 안전지대(목책 안) 밖이라도 서쪽 농가·남쪽 개울은 주민 생활 구역이라 몹이 서지 않는다. */
+export function inExpandedVillageGrounds(x, z, r = 0) {
+  if (inWheatField(x, z, r)) return true;
+  if (Math.hypot(x - FARM.windmill.x, z - FARM.windmill.z) < 4.8 + r) return true;
+  if (Math.hypot(x - BROOK.watermill.x, z - BROOK.watermill.z) < 4.4 + r) return true;
+  if (inBrookChannel(x, z, r + 0.8)) return true;
+  if (inBrookPond(x, z, r + 0.8)) return true;
+  for (let i = 0; i < FARM.haystacks.length; i++) if (Math.hypot(x - FARM.haystacks[i].x, z - FARM.haystacks[i].z) < FARM.haystacks[i].r + 0.8 + r) return true;
+  if (Math.hypot(x - FARM.cart.x, z - FARM.cart.z) < 1.9 + r) return true;
+  for (let w = 0; w < FARM.stoneWall.length; w++) if (distToPolylinePts(x, z, FARM.stoneWall[w].pts) < 0.9 + r) return true;
+  return false;
+}
+/** 몬스터 스폰 적합 판정 — 비유한 좌표 · 경계/충돌체 · 마을 안전지대(목책 안+문 4곳) · 건물 지붕 발자국 · 확장 마을 밀밭/농가/개울이면 false.
+ *  act1 몬스터 스포너가 늑대·들개를 소환하기 전에 한 번 부르면 지붕 위·울타리 안·밀밭 안 스폰 0건이 보장된다. */
 export function isValidMonsterSpawn(x, z, r = 0.45) {
   if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(r)) return false;
   if (isBlocked(x, z, r) !== null) return false;
   if (isInVillageSafeZone(x, z, r)) return false;
+  if (inExpandedVillageGrounds(x, z, r)) return false;
   for (let i = 0; i < BUILDING_FOOTPRINTS.length; i++) {
     const f = BUILDING_FOOTPRINTS[i];
     const dx = x - f.x, dz = z - f.z;
@@ -1164,33 +1185,53 @@ function buildTextures(factory) {
     return { r: 150 + t * 96, g: 116 + t * 84, b: 46 + t * 44, h: 0.4 * streak + 0.4 * clump + 0.2 * fiber, rough: 0.86 + 0.1 * (1 - t) };
   }, { strength: 2.0 });
 
-  T.wheat = createAlphaTex(64, 64, (u, v) => {
+  /* 2026-12-26 박지훈 님 "가늘게" — 128px 황금 밀: 가느다란 줄기 5대 + 날렵한 이삭 + 까락(수염) */
+  T.wheat = createAlphaTex(128, 128, (u, v) => {
     let best = 0, r = 0, g = 0, b = 0;
-    for (let s = 0; s < 9; s++) {
-      const base = 0.11 + s * 0.097 + (ihash2(s, 3, 77) - 0.5) * 0.05;
-      const lean = (ihash2(s, 5, 77) - 0.5) * 0.36;
-      const topH = 0.70 + ihash2(s, 7, 77) * 0.28;
+    for (let s = 0; s < 5; s++) {
+      const base = 0.14 + s * 0.18 + (ihash2(s, 3, 77) - 0.5) * 0.06;
+      const lean = (ihash2(s, 5, 77) - 0.5) * 0.22;
+      const topH = 0.78 + ihash2(s, 7, 77) * 0.20;
       const bend = Math.pow(clamp(v / topH, 0, 1), 2) * lean;
       const du = Math.abs(u - (base + bend));
       let cov = 0, shade = 0.5;
       if (v <= topH) {
-        const stalkW = v > 0.55 ? 0.019 : 0.026;
-        cov = clamp((stalkW - du) / 0.012 + 0.5, 0, 1);
-        shade = 0.55 + 0.35 * v;
+        const stalkW = v > 0.6 ? 0.0105 : 0.0155;          // 가는 밀 줄기
+        cov = clamp((stalkW - du) / 0.007 + 0.5, 0, 1);
+        shade = 0.50 + 0.38 * v;
       }
-      // 이삭 — 꼭대기 30%에 알갱이 뭉치
-      const e0 = topH - 0.30;
-      if (v > e0 && v <= topH + 0.02) {
-        const t = (v - e0) / 0.32;
-        const earW = 0.058 * Math.sin(Math.PI * clamp(t * 0.86 + 0.12, 0, 1));
-        const earU = base + lean + (t - 0.5) * lean * 0.18;
-        const ecov = clamp((earW - Math.abs(u - earU)) / 0.022 + 0.4, 0, 1);
-        if (ecov > cov) { cov = ecov; shade = 0.82 + 0.18 * Math.sin(v * 120 + s * 2.1); }
+      // 이삭 — 꼭대기 26%의 날렵한 황금 이삭
+      const e0 = topH - 0.26;
+      if (v > e0 && v <= topH + 0.015) {
+        const t = (v - e0) / 0.27;
+        const earW = 0.024 * Math.sin(Math.PI * clamp(t * 0.86 + 0.10, 0, 1));
+        const earU = base + lean + (t - 0.5) * lean * 0.14;
+        const ecov = clamp((earW - Math.abs(u - earU)) / 0.010 + 0.4, 0, 1);
+        if (ecov > cov) { cov = ecov; shade = 0.86 + 0.14 * Math.sin(v * 150 + s * 2.1); }
       }
-      if (cov > best) { best = cov; r = 202 * (0.72 + 0.5 * shade); g = 154 * (0.7 + 0.5 * shade); b = 50 * (0.66 + 0.5 * shade); }
+      // 까락 — 이삭 끝 위로 뻗은 가는 수염
+      if (v > topH - 0.04 && v <= topH + 0.06) {
+        const t2 = (v - (topH - 0.04)) / 0.10;
+        for (const sgn of [-1, 1]) {
+          const au = base + lean + sgn * (0.014 + 0.020 * t2);
+          const acov = clamp((0.0055 * (1 - t2 * 0.6) - Math.abs(u - au)) / 0.004 + 0.5, 0, 1) * (1 - t2 * 0.4);
+          if (acov * 0.9 > cov) { cov = acov * 0.9; shade = 0.9; }
+        }
+      }
+      if (cov > best) { best = cov; r = 214 * (0.70 + 0.46 * shade); g = 168 * (0.68 + 0.46 * shade); b = 58 * (0.62 + 0.5 * shade); }
     }
     return [c8(r), c8(g), c8(b), Math.round(clamp(best, 0, 1) * 255)];
-  }, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, srgb: true });
+  }, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, srgb: true, mip: false });
+
+  /* 2026-12-26 박지훈 님 "가늘게" — 짙은 갈색 발흙(이랑 능선·고랑 줄무늬 + 흙덩이 결) */
+  T.soil = createAlphaTex(128, 128, (u, v) => {
+    const band = Math.cos(u * TAU);                              // 1 = 이랑 능선, -1 = 고랑
+    const ridge = smoothstep01((band + 0.3) / 0.75);
+    const clod = pfbm(u, v, 7, 7, 4101, 2);
+    const grain = pn(u, v, 44, 44, 4103);
+    const t = clamp(0.55 * ridge + 0.30 * clod + 0.15 * grain, 0, 1);
+    return [c8(58 + t * 56), c8(40 + t * 42), c8(24 + t * 24), 255];
+  }, { srgb: true });
 
   T.fieldMask = createAlphaTex(64, 64, (u, v) => {
     const d = Math.hypot(u - 0.5, v - 0.5) * 2;
@@ -2068,20 +2109,61 @@ function buildTerrain(ctx) {
   const pos = geo.attributes.position, uv = geo.attributes.uv;
   const colors = new Float32Array(pos.count * 3);
   const cx = TERRAIN.centerX, cz = TERRAIN.centerZ;
+  /* 2026-12-26 박지훈 님 "필드 잔디바닥이 너무 한색으로" — 단색 초록 타일 반복을 깨는 다층 잔디 블랜딩
+   *  짙은 풀색 · 올리브 · 마른 풀 · 흙 얼룩을 서로 다른 스케일의 노이즈로 섞고,
+   *  흙길 가장자리는 부드럽게 흙빛으로 번지게 한다(정점 색 = 잔디 텍스처 배율). */
+  const _pathSegs = [];
+  for (let pi = 0; pi < LAYOUT.paths.length; pi++) {
+    const p = LAYOUT.paths[pi], pts = p.pts || [];
+    for (let k = 0; k < pts.length - 1; k++) {
+      _pathSegs.push({ x1: pts[k][0], z1: pts[k][1], x2: pts[k + 1][0], z2: pts[k + 1][1], hw: (p.width || 2.2) * 0.5 });
+    }
+  }
+  function distToPaths(x, z) {
+    let best = 1e9, bh = 1.1;
+    for (let i = 0; i < _pathSegs.length; i++) {
+      const s = _pathSegs[i];
+      const vx = s.x2 - s.x1, vz = s.z2 - s.z1, wx = x - s.x1, wz = z - s.z1;
+      const L2 = vx * vx + vz * vz || 1;
+      const t = Math.max(0, Math.min(1, (wx * vx + wz * vz) / L2));
+      const d = Math.hypot(wx - vx * t, wz - vz * t) - s.hw;
+      if (d < best) { best = d; bh = s.hw; }
+    }
+    return best;
+  }
+  function snz(x, z, fx, fz, ph) {
+    // 값노이즈 근사(사인 합) — 0..1, 타일 반복 없이 큰 패치
+    const a = Math.sin(x * fx + ph) * Math.cos(z * fz - ph * 0.7);
+    const b = Math.sin(x * fx * 2.13 + 1.7 + ph) * Math.sin(z * fz * 1.87 + 0.4 - ph);
+    return clamp(0.5 + 0.32 * a + 0.18 * b, 0, 1);
+  }
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i) + cx, z = pos.getZ(i) + cz;
     pos.setX(i, x); pos.setZ(i, z);
     pos.setY(i, getTerrainHeight(x, z));
-    uv.setXY(i, x, z); // 미터 UV → grass 재질 tile 5.2 로 나뉜다
-    // 정점 색 — 다중 스케일 변주로 타일 반복(체커 감)을 깨뜨린다: 큰 패치 ↔ 중간 패치 ↔ 잔결
-    const w1 = Math.sin(x * 0.055 + 1.3) * Math.cos(z * 0.05 - 0.6) * 0.5 + 0.5;
-    const w2 = Math.sin(x * 0.19 - 0.4) * Math.sin(z * 0.17 + 1.1) * 0.5 + 0.5;
-    const w3 = Math.sin(x * 0.43 + z * 0.37) * 0.5 + 0.5;
-    const v = 0.86 + 0.2 * w1 + 0.12 * w2 + 0.07 * w3;
-    // 마른 황록 패치와 숙은 푸른 패치가 돋보이게
-    colors[i * 3] = clamp(v * (0.96 + 0.1 * w2), 0, 1.4);
-    colors[i * 3 + 1] = clamp(v * 1.04, 0, 1.4);
-    colors[i * 3 + 2] = clamp(v * (0.78 + 0.16 * (1 - w2)), 0, 1.4);
+    uv.setXY(i, x, z); // 미터 UV → grass 재질 tile 로 나뉜다
+    // 다중 스케일 노이즈 — 큰 패치(≈40m) ↔ 중간 패치(≈15m) ↔ 잔결(≈6m)
+    const w1 = snz(x, z, 0.16, 0.14, 1.3);
+    const w2 = snz(x, z, 0.42, 0.38, -0.4);
+    const w3 = snz(x, z, 1.05, 0.95, 0.9);
+    const w4 = snz(x, z, 0.24, 0.21, 2.1);    // 올리브 띠
+    const w5 = snz(x, z, 0.33, 0.30, -1.6);   // 마른 풀·흙 얼룩
+    let r = 0.82, g = 1.00, b = 0.78;                                        // 기본 푸른 잔디
+    const kOlive = smoothstep01((w4 - 0.42) / 0.28) * 0.72;                  // 올리브
+    r = lerp(r, 1.06, kOlive); g = lerp(g, 0.92, kOlive); b = lerp(b, 0.52, kOlive);
+    const kDeep = smoothstep01((0.46 - w1) / 0.24) * 0.70;                  // 짙은 숙은 풀색
+    r = lerp(r, 0.48, kDeep); g = lerp(g, 0.74, kDeep); b = lerp(b, 0.54, kDeep);
+    const kDry = smoothstep01((w5 - 0.48) / 0.22) * 0.85;                   // 마른 황록 풀
+    r = lerp(r, 1.36, kDry); g = lerp(g, 1.12, kDry); b = lerp(b, 0.56, kDry);
+    const kDirt = smoothstep01((w5 - 0.68) / 0.12) * smoothstep01((w2 - 0.35) / 0.25) * 0.80;   // 흙 얼룩
+    r = lerp(r, 1.28, kDirt); g = lerp(g, 0.76, kDirt); b = lerp(b, 0.46, kDirt);
+    const pdist = distToPaths(x, z);
+    const kPath = (1 - smoothstep01(pdist / 1.7)) * 0.72;                    // 길가 경계 부드러운 흙빛 섞임
+    if (kPath > 0.001) { r = lerp(r, 1.24, kPath); g = lerp(g, 0.84, kPath); b = lerp(b, 0.54, kPath); }
+    const fine = 0.93 + 0.13 * w3;
+    colors[i * 3] = clamp(r * fine, 0, 1.6);
+    colors[i * 3 + 1] = clamp(g * fine, 0, 1.6);
+    colors[i * 3 + 2] = clamp(b * fine, 0, 1.6);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
@@ -4338,17 +4420,23 @@ function inFarmOrBrook(x, z, pad = 0.8) {
 }
 
 /** 황금 밀밭 — 발치 흙 단단한 원형 그리드(가장자리 페더 알파) + 밀 이삭 카드 InstancedMesh(정점 셰이더 바람 물결) */
+/** 황금 밀밭 — 2026-12-26 박지훈 님 "가늘게" · "밀밭 좀더 정리할수있나" 반영:
+ *   · 짙은 갈색 밭흙(이랑 고랑 줄무늬) 위에 가늘고 날렵한 밀 줄기·이삭을 가지런한 이랑(줄)로 심는다.
+ *   · 높이는 낮고 고르게(0.56~0.70m)로 시야를 가리지 않는다. */
 function buildWheatField(ctx, farmGroup) {
   const F = FARM.field;
-  /* 1) 밭 바닥 — 지형 높이를 따라가는 방사형 그리드(가장자리 알파 페더) */
-  const RINGS = 12, SEG = 44;
+  const rowStep = ctx.quality === 'low' ? 1.15 : (F.rowSpacing || 0.84);
+  const plantStep = ctx.quality === 'low' ? 0.36 : (F.plantSpacing || 0.19);
+  const nRows = Math.max(1, Math.floor((F.rx * 2 * 0.96) / rowStep));
+  /* 1) 밭흙 바닥 — 지형 높이를 따라가는 방사형 그리드(가장자리 알파 페더) · 짙은 갈색 이랑 고랑 */
+  const RINGS = 10, SEG = 56, EDGE = 1.035;
   const pos = [], uv = [], idx = [];
   for (let r = 0; r <= RINGS; r++) {
     const rr = r / RINGS;
     for (let s = 0; s <= SEG; s++) {
       const a = (s / SEG) * TAU;
-      const x = F.x + Math.cos(a) * F.rx * rr, z = F.z + Math.sin(a) * F.rz * rr;
-      pos.push(x, getTerrainHeight(x, z) + 0.05, z);
+      const x = F.x + Math.cos(a) * F.rx * EDGE * rr, z = F.z + Math.sin(a) * F.rz * EDGE * rr;
+      pos.push(x, getTerrainHeight(x, z) + 0.016, z);
       uv.push(0.5 + Math.cos(a) * rr * 0.5, 0.5 + Math.sin(a) * rr * 0.5);
     }
   }
@@ -4362,12 +4450,13 @@ function buildWheatField(ctx, farmGroup) {
   fgeo.setIndex(idx);
   fgeo.computeVertexNormals();
   fgeo.computeBoundingSphere();
-  const mapT = ctx.T.straw.map.clone(); mapT.repeat.set(10, 10); mapT.needsUpdate = true; ctx.track(mapT);
-  const nrmT = ctx.T.straw.normalMap.clone(); nrmT.repeat.set(10, 10); nrmT.needsUpdate = true; ctx.track(nrmT);
+  const soilT = ctx.T.soil.clone(); soilT.wrapS = soilT.wrapT = THREE.RepeatWrapping; soilT.repeat.set(nRows, 2); soilT.needsUpdate = true; ctx.track(soilT);
+  const nrmT = ctx.T.straw.normalMap.clone(); nrmT.wrapS = nrmT.wrapT = THREE.RepeatWrapping; nrmT.repeat.set(nRows, 2); nrmT.needsUpdate = true; ctx.track(nrmT);
+  const maskT = ctx.T.fieldMask.clone(); maskT.needsUpdate = true; ctx.track(maskT);
   const fmat = ctx.track(new THREE.MeshStandardMaterial({
-    map: mapT, normalMap: nrmT, roughnessMap: ctx.T.straw.roughnessMap,
-    alphaMap: ctx.T.fieldMask, transparent: true, depthWrite: false,
-    color: 0xd8b35e, roughness: 1, metalness: 0,
+    map: soilT, normalMap: nrmT, roughnessMap: ctx.T.straw.roughnessMap,
+    alphaMap: maskT, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    color: 0xffffff, roughness: 1, metalness: 0, normalScale: new THREE.Vector2(0.8, 0.8),
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
   }));
   fmat.name = 'wheatFieldGround';
@@ -4377,18 +4466,16 @@ function buildWheatField(ctx, farmGroup) {
   fmesh.renderOrder = 1;
   farmGroup.add(fmesh);
 
-  /* 2) 밀 이삭 카드 — 십자 3장(0.72×1.0m) InstancedMesh, 바람에 밭 전체가 물결친다 */
-  const low = ctx.quality === 'low';
-  const N = low ? F.countLow : F.count;
+  /* 2) 밀 줄기 카드 — 가느다란 십자 2장(폭 0.36m) InstancedMesh, 가지런한 이랑 줄 맞춤 */
+  const N = ctx.quality === 'low' ? 1800 : 4200;
   const rng = mulberry32(0x4ea7);
   const cardGeo = ctx.track((() => {
-    const g1 = new THREE.PlaneGeometry(0.72, 1.0); g1.translate(0, 0.5, 0);
-    const g2 = new THREE.PlaneGeometry(0.72, 1.0); g2.rotateY(Math.PI / 2); g2.translate(0, 0.5, 0);
-    const g3 = new THREE.PlaneGeometry(0.72, 1.0); g3.rotateY(Math.PI / 4); g3.translate(0, 0.5, 0);
-    return mergeGeos([g1.toNonIndexed(), g2.toNonIndexed(), g3.toNonIndexed()]);
+    const g1 = new THREE.PlaneGeometry(0.36, 1.0); g1.translate(0, 0.5, 0);
+    const g2 = new THREE.PlaneGeometry(0.36, 1.0); g2.rotateY(Math.PI / 2); g2.translate(0, 0.5, 0);
+    return mergeGeos([g1.toNonIndexed(), g2.toNonIndexed()]);
   })());
   const mat = ctx.track(new THREE.MeshStandardMaterial({
-    map: ctx.T.wheat, alphaTest: 0.32, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, color: 0xffffff
+    map: ctx.T.wheat, alphaTest: 0.22, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, color: 0xffffff
   }));
   mat.name = 'wheatBlade';
   mat.onBeforeCompile = (sh) => {
@@ -4398,8 +4485,8 @@ function buildWheatField(ctx, farmGroup) {
       'vec4 wpos = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);',
       'float wv = sin(uTime * 1.25 + wpos.x * 0.20 + wpos.z * 0.16) * 0.60 + sin(uTime * 2.15 + wpos.x * 0.55 + wpos.z * 0.33) * 0.25 + sin(uTime * 0.62 + wpos.z * 0.9) * 0.15;',
       'float wf = transformed.y * transformed.y;',
-      'transformed.x += wv * 0.17 * wf;',
-      'transformed.z += wv * 0.11 * wf;'
+      'transformed.x += wv * 0.13 * wf;',
+      'transformed.z += wv * 0.08 * wf;'
     ].join('\n'));
   };
   ctx.wheatMat = mat;
@@ -4407,28 +4494,35 @@ function buildWheatField(ctx, farmGroup) {
   wheat.name = 'WheatField';
   wheat.castShadow = false; wheat.receiveShadow = false; wheat.frustumCulled = false;
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
-  let wi = 0, guard = 0;
-  while (wi < N && guard++ < N * 12) {
-    // 균일 난수 대신 저편향: 원 안 금빛 밀밭 + 가장자리 약간 흩뿌림
-    const a = rng() * TAU, rr = Math.sqrt(rng()) * 0.97;
-    const x = F.x + Math.cos(a) * F.rx * rr, z = F.z + Math.sin(a) * F.rz * rr;
-    if (Math.hypot(x - FARM.scarecrow.x, z - FARM.scarecrow.z) < 1.35) continue;
-    let skip = false;
-    for (const h of FARM.haystacks) if (Math.hypot(x - h.x, z - h.z) < h.r + 0.55) { skip = true; break; }
-    if (skip) continue;
-    if (Math.hypot(x - FARM.cart.x, z - FARM.cart.z) < 2.0) continue;
-    for (const w of FARM.stoneWall) if (distToPolylinePts(x, z, w.pts) < 0.8) { skip = true; break; }
-    if (skip) continue;
-    const hgt = F.wheatHMin + rng() * (F.wheatHMax - F.wheatHMin);
-    const sxz = 0.82 + rng() * 0.42;
-    _e.set(0, rng() * TAU, 0); _q.setFromEuler(_e);
-    _p.set(x, getTerrainHeight(x, z) - 0.03, z); _s.set(sxz, hgt, sxz);
-    _m.compose(_p, _q, _s);
-    wheat.setMatrixAt(wi, _m);
-    const tone = rng();
-    _c.setRGB(0.86 + tone * 0.26, 0.82 + tone * 0.24, 0.62 + tone * 0.24);
-    wheat.setColorAt(wi, _c);
-    wi++;
+  let wi = 0;
+  const x0 = F.x - ((nRows - 1) * rowStep) / 2;
+  for (let ri = 0; ri < nRows && wi < N; ri++) {
+    const rx = x0 + ri * rowStep;
+    const dxn = (rx - F.x) / F.rx;
+    if (Math.abs(dxn) >= 0.99) continue;
+    const halfL = F.rz * Math.sqrt(1 - dxn * dxn) * 0.96;
+    const zStart = F.z - halfL + 0.06 + (ri % 2) * plantStep * 0.5;
+    for (let z = zStart; z <= F.z + halfL - 0.05 && wi < N; z += plantStep) {
+      const x = rx + (rng() - 0.5) * 0.07;
+      const zz = z + (rng() - 0.5) * 0.08;
+      if (Math.hypot(x - FARM.scarecrow.x, zz - FARM.scarecrow.z) < 1.35) continue;
+      let skip = false;
+      for (const h of FARM.haystacks) if (Math.hypot(x - h.x, zz - h.z) < h.r + 0.55) { skip = true; break; }
+      if (skip) continue;
+      if (Math.hypot(x - FARM.cart.x, zz - FARM.cart.z) < 2.0) continue;
+      for (const w of FARM.stoneWall) if (distToPolylinePts(x, zz, w.pts) < 0.8) { skip = true; break; }
+      if (skip) continue;
+      const hgt = F.wheatHMin + rng() * (F.wheatHMax - F.wheatHMin);
+      const sxz = 0.82 + rng() * 0.30;
+      _e.set(0, rng() * TAU, 0); _q.setFromEuler(_e);
+      _p.set(x, getTerrainHeight(x, zz) - 0.02, zz); _s.set(sxz, hgt, sxz);
+      _m.compose(_p, _q, _s);
+      wheat.setMatrixAt(wi, _m);
+      const tone = rng();
+      _c.setRGB(0.90 + tone * 0.22, 0.80 + tone * 0.20, 0.52 + tone * 0.22);
+      wheat.setColorAt(wi, _c);
+      wi++;
+    }
   }
   wheat.count = wi;
   wheat.instanceMatrix.needsUpdate = true;
