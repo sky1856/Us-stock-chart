@@ -15,6 +15,7 @@ import {
   uniqueDropRoll,
   readOreVeinLedgerState,
   recoverOreVeinRewardState,
+  oreVeinLedgerDigest,
 } from '../modules/ai_dungeon_ore_vein_v1.js';
 
 const ACCOUNT_ID = 'acct-1';
@@ -40,7 +41,7 @@ function defeat(state, receiptId, ledger) {
 }
 
 test('Canonical IDs, version, and 35% rate', () => {
-  assert.equal(VERSION, '1.6.0');
+  assert.equal(VERSION, '1.7.0');
   assert.equal(DUNGEON_ID, 'ore_vein');
   assert.equal(BOSS_ID, 'boss_rustpick');
   assert.equal(UNIQUE_DROP_ID, 'wind_boots');
@@ -757,4 +758,321 @@ test('#780 P0: 같은 원장 재진입 차단 + 호스트 indeterminate는 readb
   assert.equal(held.commitOutcome, 'indeterminate');
   assert.equal(held.retryable, false);
   assert.equal(held.state, undefined);
+});
+
+test('닷 8087683767 P0: 교차 원장 A/B — revision 같아도 prefix/digest 불일치 무변경 거부', () => {
+  let blobA = null;
+  let blobB = null;
+  const storeA = { read: () => blobA, write: (v) => { blobA = v; return true; } };
+  const storeB = { read: () => blobB, write: (v) => { blobB = v; return true; } };
+  const ledgerA = createOreVeinRewardLedgerReference(storeA);
+  const ledgerB = createOreVeinRewardLedgerReference(storeB);
+  // 정상 원장 A/B 각각 day_1 확정 (둘 다 revision 1, inventory 동일).
+  const beatA = defeat(boundState('day_1', 2), 'receipt-A', ledgerA);
+  const beatB = defeat(boundState('day_1', 2), 'receipt-B', ledgerB);
+  assert.equal(beatA.ok, true);
+  assert.equal(beatB.ok, true);
+  const day2A = stepOreVein(beatA.state, { action: 'daily_reset', dayKey: 'day_2' }).state;
+  const blobBBefore = blobB;
+  // A state(day_2, prefix [receipt-A])를 원장 B(prefix [receipt-B])에 대면
+  // 예전에는 ok=true로 state [A,C] vs 원장 [B,C]가 됐다. 이제 커밋 호출
+  // 자체가 일어나지 않고 B는 바이트 단위로 무변경이다.
+  let commitCallsB = 0;
+  const countingB = {
+    compareAndCommit: (req) => { commitCallsB += 1; return ledgerB.compareAndCommit(req); },
+    readback: (q) => ledgerB.readback(q),
+  };
+  const cross = defeat(day2A, 'receipt-C', countingB);
+  assert.equal(cross.ok, false);
+  assert.equal(cross.reason, 'LEDGER_PREFIX_MISMATCH');
+  assert.equal(cross.ledgerReason, 'LEDGER_PREFIX_MISMATCH');
+  assert.equal(cross.commitOutcome, 'not_committed');
+  assert.equal(cross.retryable, false);
+  assert.equal(cross.state, undefined);
+  assert.equal(commitCallsB, 0);
+  assert.equal(blobB, blobBBefore);
+  assert.deepEqual(
+    [...readOreVeinLedgerState({ rewardLedger: ledgerB }, ACCOUNT_ID).receiptIds],
+    ['receipt-B'],
+  );
+  // 같은 요청을 제 원장 A에 대면 정상 확정되고, 요청에는 prefix 전체와
+  // 정본 digest가 실려 있다.
+  let captured = null;
+  const capturingA = {
+    compareAndCommit: (req) => { captured = req; return ledgerA.compareAndCommit(req); },
+    readback: (q) => ledgerA.readback(q),
+  };
+  const beatC = defeat(day2A, 'receipt-C', capturingA);
+  assert.equal(beatC.ok, true);
+  assert.deepEqual(beatC.state.rewardReceipts.map((r) => r.receiptId),
+    ['receipt-A', 'receipt-C']);
+  assert.deepEqual([...captured.expectedReceiptIds], ['receipt-A']);
+  assert.deepEqual([...captured.expectedDayKeys], ['day_1']);
+  assert.deepEqual([...captured.expectedInventory], ['wind_boots']);
+  assert.equal(captured.expectedLedgerDigest,
+    oreVeinLedgerDigest(ACCOUNT_ID, 1, ['receipt-A'], ['day_1'], ['wind_boots']));
+  assert.notEqual(captured.expectedLedgerDigest,
+    oreVeinLedgerDigest(ACCOUNT_ID, 1, ['receipt-B'], ['day_1'], ['wind_boots']));
+  assert.equal(
+    readOreVeinLedgerState({ rewardLedger: ledgerA }, ACCOUNT_ID).ledgerDigest,
+    oreVeinLedgerDigest(ACCOUNT_ID, 2, ['receipt-A', 'receipt-C'],
+      ['day_1', 'day_2'], ['wind_boots']),
+  );
+  for (const field of ['expectedReceiptIds', 'expectedDayKeys',
+    'expectedInventory', 'expectedLedgerDigest']) {
+    assert.ok(ORE_VEIN_LEDGER_CONTRACT.compareFields.includes(field), field);
+  }
+  // 모듈 전단 검사를 우회해 캡처한 요청을 원장 B에 직접 CAS로 넣어도
+  // 원장 내부 prefix 대조가 무변경 거부한다 (전후 경합 방어).
+  const direct = ledgerB.compareAndCommit(captured);
+  assert.equal(direct.ok, false);
+  assert.equal(direct.reason, 'LEDGER_PREFIX_MISMATCH');
+  assert.equal(direct.commitOutcome, 'not_committed');
+  assert.equal(direct.retryable, false);
+  assert.equal(blobB, blobBBefore);
+  // stale revision: B state(revision 1)를 이미 revision 2인 A에 대면 충돌.
+  const day2B = stepOreVein(beatB.state, { action: 'daily_reset', dayKey: 'day_2' }).state;
+  const blobABefore = blobA;
+  const stale = defeat(day2B, 'receipt-D', ledgerA);
+  assert.equal(stale.ok, false);
+  assert.equal(stale.ledgerReason, 'SAVE_REVISION_CONFLICT');
+  assert.equal(stale.retryable, false);
+  assert.equal(blobA, blobABefore);
+  // B는 제 원장에서만 이어진다.
+  const beatD = defeat(day2B, 'receipt-D', ledgerB);
+  assert.equal(beatD.ok, true);
+  assert.deepEqual(
+    [...readOreVeinLedgerState({ rewardLedger: ledgerB }, ACCOUNT_ID).receiptIds],
+    ['receipt-B', 'receipt-D'],
+  );
+  // digest 입력 getter는 호출되지 않고 fail-closed다.
+  let getterCalls = 0;
+  const evilPrefix = ['receipt-A'];
+  Object.defineProperty(evilPrefix, '0', {
+    enumerable: true,
+    get() { getterCalls += 1; return 'receipt-A'; },
+  });
+  assert.equal(
+    oreVeinLedgerDigest(ACCOUNT_ID, 1, evilPrefix, ['day_1'], ['wind_boots']), null,
+  );
+  assert.equal(getterCalls, 0);
+});
+
+test('닷 8087683767 P0: inventory/day prefix만 달라도 교차 거부, 복원도 HOLD', () => {
+  // receipt/day prefix는 같고 inventory만 다른 원장 E (unique 미지급 이력).
+  let noDropSeed = 0;
+  while (uniqueDropRoll(noDropSeed, 'day_1') < UNIQUE_DROP_RATE) noDropSeed += 1;
+  const ledgerE = createOreVeinRewardLedgerReference();
+  const beatE = defeat(boundState('day_1', noDropSeed), 'receipt-A', ledgerE);
+  assert.equal(beatE.ok, true);
+  assert.deepEqual(beatE.state.drops, []);
+  const ledgerA = createOreVeinRewardLedgerReference();
+  const beatA = defeat(boundState('day_1', 2), 'receipt-A', ledgerA);
+  assert.deepEqual(beatA.state.drops, ['wind_boots']);
+  const day2A = stepOreVein(beatA.state, { action: 'daily_reset', dayKey: 'day_2' }).state;
+  const cross = defeat(day2A, 'receipt-C', ledgerE);
+  assert.equal(cross.ok, false);
+  assert.equal(cross.reason, 'LEDGER_PREFIX_MISMATCH');
+  assert.equal(cross.retryable, false);
+  const rbE = readOreVeinLedgerState({ rewardLedger: ledgerE }, ACCOUNT_ID);
+  assert.equal(rbE.revision, 1);
+  assert.deepEqual([...rbE.receiptIds], ['receipt-A']);
+  assert.deepEqual([...rbE.inventory], []);
+  // 복원 경로도 inventory prefix가 다르면 미착지 증명으로 풀지 않는다.
+  const held = recoverOreVeinRewardState(day2A,
+    { hostReceipt: hostReceipt('day_2', 'receipt-C', 1) }, { rewardLedger: ledgerE });
+  assert.equal(held.ok, false);
+  assert.equal(held.commitOutcome, 'indeterminate');
+  assert.equal(held.retryable, false);
+  // day prefix만 다른 원장 F (receipt/inventory 동일, day_2 이력).
+  const ledgerF = createOreVeinRewardLedgerReference();
+  assert.equal(defeat(boundState('day_2', 2), 'receipt-A', ledgerF).ok, true);
+  const crossDay = defeat(day2A, 'receipt-C', ledgerF);
+  assert.equal(crossDay.ok, false);
+  assert.equal(crossDay.reason, 'LEDGER_PREFIX_MISMATCH');
+  assert.deepEqual(
+    [...readOreVeinLedgerState({ rewardLedger: ledgerF }, ACCOUNT_ID).dayKeys],
+    ['day_2'],
+  );
+});
+
+test('닷 8087683767 P0: timeout인데 readback 착지 -> not_committed 금지, 같은 tx만 복원 확정', () => {
+  const inner = createOreVeinRewardLedgerReference();
+  const timeoutFor = new Set(['t-1', 't-2']);
+  const host = {
+    compareAndCommit: (req) => {
+      const result = inner.compareAndCommit(req); // 실제로는 착지한다
+      if (timeoutFor.has(req.receiptId)) {
+        timeoutFor.delete(req.receiptId);
+        return { ok: false, reason: 'timeout', retryable: true };
+      }
+      return result;
+    },
+    readback: (q) => inner.readback(q),
+  };
+  const first = defeat(boundState('day_1', 2), 't-1', host);
+  assert.equal(first.ok, true);
+  assert.equal(first.commitOutcome, 'confirmed');
+  assert.equal(first.recovered, true);
+  assert.deepEqual(first.state.drops, ['wind_boots']);
+  assert.equal(first.events.filter((e) => e === 'DROP:wind_boots').length, 1);
+  assert.ok(first.events.includes('ORE_VEIN_REWARD_RECOVERED'));
+  // 복제 초기 save 재전송은 확정적 충돌로 재지급 없음 (복원 확정은 1회뿐).
+  const replay = defeat(boundState('day_1', 2), 't-1', host);
+  assert.equal(replay.ok, false);
+  assert.equal(replay.commitOutcome, 'not_committed');
+  assert.equal(replay.retryable, false);
+  // prefix가 있는 day_2 timeout 착지도 같은 tx만 복원 확정된다.
+  const day2 = stepOreVein(first.state, { action: 'daily_reset', dayKey: 'day_2' }).state;
+  const second = defeat(day2, 't-2', host);
+  assert.equal(second.ok, true);
+  assert.equal(second.recovered, true);
+  assert.deepEqual(second.state.rewardReceipts.map((r) => r.receiptId), ['t-1', 't-2']);
+  const rb = readOreVeinLedgerState({ rewardLedger: inner }, ACCOUNT_ID);
+  assert.deepEqual([...rb.receiptIds], ['t-1', 't-2']);
+  assert.deepEqual([...rb.inventory], ['wind_boots']); // unique 중복 없음
+});
+
+test('닷 8087683767 P0: timeout 미착지 입증 시에만 not_committed, 입증 불가면 indeterminate', () => {
+  // 미착지 입증: timeout이고 readback이 커밋 전 prefix 그대로다.
+  const inner = createOreVeinRewardLedgerReference();
+  const timeoutHost = {
+    compareAndCommit: () => ({ ok: false, reason: 'timeout', retryable: true }),
+    readback: (q) => inner.readback(q),
+  };
+  const denied = defeat(boundState('day_1', 2), 't-miss', timeoutHost);
+  assert.equal(denied.ok, false);
+  assert.equal(denied.ledgerReason, 'timeout');
+  assert.equal(denied.commitOutcome, 'not_committed');
+  assert.equal(denied.retryable, true);
+  assert.equal(denied.recoveryRequired, false);
+  // 입증된 미착지 뒤 같은 receipt 안전 재시도는 정확히 1회 지급된다.
+  const retry = defeat(boundState('day_1', 2), 't-miss', inner);
+  assert.equal(retry.ok, true);
+  assert.deepEqual(retry.state.drops, ['wind_boots']);
+  assert.equal(defeat(boundState('day_1', 2), 't-miss', inner).ok, false);
+
+  // 입증 불가: 커밋 후 readback이 깨지면 timeout을 믿고 재시도를 열지 않는다.
+  let reads = 0;
+  const brokenAfter = {
+    compareAndCommit: () => ({ ok: false, reason: 'timeout', retryable: true }),
+    readback: () => {
+      reads += 1;
+      if (reads === 1) {
+        return { ok: true, accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID,
+          revision: 0, savedRevision: 0, receiptIds: [], dayKeys: [], inventory: [] };
+      }
+      throw new Error('readback down');
+    },
+  };
+  const held = defeat(boundState('day_1', 2), 't-held', brokenAfter);
+  assert.equal(held.ok, false);
+  assert.equal(held.reason, 'LEDGER_COMMIT_INDETERMINATE');
+  assert.equal(held.ledgerReason, 'timeout');
+  assert.equal(held.commitOutcome, 'indeterminate');
+  assert.equal(held.retryable, false);
+  assert.equal(held.recoveryRequired, true);
+  assert.equal(held.state, undefined);
+
+  // 착지는 했지만 prefix가 갈라진 readback도 확정/재시도 어느 쪽도 아니다.
+  let reads2 = 0;
+  const divergedAfter = {
+    compareAndCommit: () => ({ ok: false, reason: 'timeout', retryable: true }),
+    readback: () => {
+      reads2 += 1;
+      if (reads2 === 1) {
+        return { ok: true, accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID,
+          revision: 0, savedRevision: 0, receiptIds: [], dayKeys: [], inventory: [] };
+      }
+      return { ok: true, accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID,
+        revision: 2, savedRevision: 2, receiptIds: ['other', 't-div'],
+        dayKeys: ['day_1', 'day_2'], inventory: ['wind_boots'] };
+    },
+  };
+  const diverged = defeat(boundState('day_1', 2), 't-div', divergedAfter);
+  assert.equal(diverged.ok, false);
+  assert.equal(diverged.commitOutcome, 'indeterminate');
+  assert.equal(diverged.retryable, false);
+  assert.equal(diverged.state, undefined);
+
+  // readback 자체가 없으면 timeout 이전에 커밋을 시도조차 하지 않는다.
+  let commitCalls = 0;
+  const noReadback = {
+    compareAndCommit: () => {
+      commitCalls += 1;
+      return { ok: false, reason: 'timeout', retryable: true };
+    },
+  };
+  const blocked = defeat(boundState('day_1', 2), 't-norb', noReadback);
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.commitOutcome, 'indeterminate');
+  assert.equal(blocked.retryable, false);
+  assert.equal(commitCalls, 0);
+
+  // 미지 사유 + retryable 주장도 같은 규칙: 착지 입증 시 복원 확정만.
+  const inner2 = createOreVeinRewardLedgerReference();
+  const gatewayHost = {
+    compareAndCommit: (req) => {
+      inner2.compareAndCommit(req);
+      return { ok: false, reason: 'gateway_error', retryable: true };
+    },
+    readback: (q) => inner2.readback(q),
+  };
+  const recovered = defeat(boundState('day_1', 2), 't-gw', gatewayHost);
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.recovered, true);
+  assert.deepEqual(recovered.state.drops, ['wind_boots']);
+
+  // outcome:'not_committed'을 주장해도 미지 사유면 readback이 결정한다:
+  // 착지 입증 시 not_committed 반환 금지, 같은 tx 복원 확정만 허용.
+  const inner3 = createOreVeinRewardLedgerReference();
+  const lyingHost = {
+    compareAndCommit: (req) => {
+      inner3.compareAndCommit(req);
+      return { ok: false, reason: 'upstream_error', outcome: 'not_committed',
+        retryable: true };
+    },
+    readback: (q) => inner3.readback(q),
+  };
+  const lying = defeat(boundState('day_1', 2), 't-lie', lyingHost);
+  assert.equal(lying.ok, true);
+  assert.equal(lying.commitOutcome, 'confirmed');
+  assert.equal(lying.recovered, true);
+});
+
+test('닷 8087683767 P0: 전후 readback 경합/host prefix 무시 착지는 지급 확정 금지', () => {
+  // 커밋 전 readback은 A prefix였지만 host가 prefix CAS를 무시하고
+  // B 이력 위에 C를 얹어 ok를 반환한 경우: 사후 readback 결합이 막는다.
+  const ledgerA = createOreVeinRewardLedgerReference();
+  const beatA = defeat(boundState('day_1', 2), 'receipt-A', ledgerA);
+  const day2A = stepOreVein(beatA.state, { action: 'daily_reset', dayKey: 'day_2' }).state;
+  let reads = 0;
+  const racingHost = {
+    compareAndCommit: (req) => ({
+      ok: true, committed: true, inventoryCommitted: true, saveCommitted: true,
+      grantedDropId: req.grantedDropId, accountId: req.accountId,
+      dungeonId: req.dungeonId, dayKey: req.dayKey, receiptId: req.receiptId,
+      previousRevision: req.expectedSaveRevision,
+      committedRevision: req.nextSaveRevision,
+    }),
+    readback: () => {
+      reads += 1;
+      if (reads === 1) {
+        return { ok: true, accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID,
+          revision: 1, savedRevision: 1, receiptIds: ['receipt-A'],
+          dayKeys: ['day_1'], inventory: ['wind_boots'] };
+      }
+      return { ok: true, accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID,
+        revision: 2, savedRevision: 2, receiptIds: ['receipt-B', 'receipt-C'],
+        dayKeys: ['day_1', 'day_2'], inventory: ['wind_boots'] };
+    },
+  };
+  const denied = defeat(day2A, 'receipt-C', racingHost);
+  assert.equal(denied.ok, false);
+  assert.equal(denied.reason, 'LEDGER_READBACK_MISMATCH');
+  assert.equal(denied.commitOutcome, 'indeterminate');
+  assert.equal(denied.retryable, false);
+  assert.equal(denied.recoveryRequired, true);
+  assert.equal(denied.state, undefined);
+  assert.equal(denied.events, undefined);
 });
