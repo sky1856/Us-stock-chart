@@ -23,6 +23,11 @@
 //     부러진 창 6/방패 3 · 목책/고삐 울타리 11기둥 · 노을 먼지 170 + 발치 골짜기 박무 54.
 //   - 낡은 군마 1필을 망루 앞 남동 길옆 말뚝(113.2, 5.0)에 재배치·모델 개편(어두운 밤색 털 · 안장포 · 갈기/꼬리 · 노을 키라이트).
 //   - 미리보기 캡처: qa/capture_east_field_dense.py → downloads/east-field-dense-{zone3,zone3-wide,horse,zone1,zone1-2}.png
+// · 박지훈 님 지시(2026-12-26, "군마 너무 목각인형인데" · "검은색 흰색말도"):
+//   - 절차 캡슐 도형 군마를 HF ZeroGPU(SF3D) 2K 실사 .glb 낡은 군마로 교체(mount-old-warhorse.glb · assets/glb/).
+//   - 흑마(mount-black-warhorse.glb)·백마(mount-white-warhorse.glb)도 같은 SF3D 파이프라인으로 제작해 assets/glb/ 에 보관(추후 직위/상점/보상 해금용 · 현재 미배치).
+//   - 배치: 망루 앞 길옆 고삐 말뚝(113.2, 5.0) · Ground 접지(Box3 min.y = 지면) · 몸통 축 정합(alignYaw) · 숨쉬기 + 주기적 귀 쫑긋 벤딩. 실패 시 절차 proc 폴백.
+//   - 미리보기 캡처: downloads/horse-glb-closeup.png · downloads/horse-glb-zone3.png
 //
 // · 좌표계: 로컬 1유닛 = 1m · +X 가 마을에서 동쪽 사냥터로 나아가는 방향. 서쪽 문(성문 잔문) x≈1.6 → 3구역 망루 x≈122.
 //   (마을 모듈 act1_hometown_darkengine.js 의 동쪽 출구 [17, 2.3] 뒤로 이어지는 별도 필드 씬 — 기존 파일 0줄 수정)
@@ -198,6 +203,20 @@ export const FIELD_GLB = Object.freeze({
   field_mouse: Object.freeze({ key: 'field_mouse', kind: 'mob', creature: 'field_mouse', label: '들쥐', url: 'assets/models/field/mob-field-rat-sf3d.glb', targetHeight: 0.62 })
 });
 export const FIELD_GLB_KEYS = Object.freeze(Object.keys(FIELD_GLB));
+
+/** HF ZeroGPU(SF3D) 실사 3D .glb — 군마 3종 (assets/glb/ · 2026-12-26 제작 · 2K baseColor+normal)
+ *  · old_warhorse  : 3구역 망루 옆 말뚝(113.2, 5.0)에 실배치(절차 캡슐 군마 교체). targetHeight 2.2 × root.scale 1.12 ≈ 2.46m.
+ *  · black_warhorse / white_warhorse : 추후 직위 · 상점 · 보상 해금용 보관 에셋(현재 미배치).
+ *  · alignYaw : 3/4 원화 자세 그대로 생성된 SF3D 메시의 몸통 축(+X=머리 방향)을 root 로컬 +X 에 맞추는 Y 회전(rad).
+ *  · earTips  : 정규화 전 메시 좌표의 양귀 끝 — 귀 쫑긋(경량 정점 벤딩) 마스크 중심. earRadius = 벤딩 반경(메시 단위). */
+export const MOUNT_GLB = Object.freeze({
+  old_warhorse: Object.freeze({ key: 'old_warhorse', label: '낡은 군마', role: 'boss_reward', url: 'assets/glb/mount-old-warhorse.glb', targetHeight: 2.2, alignYaw: -0.373, earTips: Object.freeze([[0.329, 0.405, -0.268], [0.237, 0.399, -0.18]]), earRadius: 0.065 }),
+  black_warhorse: Object.freeze({ key: 'black_warhorse', label: '칠흑 군마', role: 'unlock', url: 'assets/glb/mount-black-warhorse.glb', targetHeight: 2.2, alignYaw: -0.459, earTips: Object.freeze([]), earRadius: 0.065 }),
+  white_warhorse: Object.freeze({ key: 'white_warhorse', label: '순백 군마', role: 'unlock', url: 'assets/glb/mount-white-warhorse.glb', targetHeight: 2.2, alignYaw: -2.922, earTips: Object.freeze([]), earRadius: 0.065 })
+});
+export const MOUNT_GLB_KEYS = Object.freeze(Object.keys(MOUNT_GLB));
+/** 이번에 실배치에 쓰는 군마 GLB 키 — 흑마·백마는 보관만 한다 */
+export const MOUNT_GLB_ACTIVE = Object.freeze(['old_warhorse']);
 
 /** 카메라 프리셋 — 궤도(구면): target 기준 theta(방위, 0=+Z 남쪽) · phi(고도각) · dist · fov */
 export const CAMERA_PRESETS = Object.freeze({
@@ -3685,14 +3704,16 @@ function buildHorse(ctx) {
   root.position.set(x, gy, z);
   root.rotation.y = 2.62;            // 서쪽(화면 왼쪽)을 바라보는 옆모습 — 시안의 말 자세
   root.scale.setScalar(1.12);
-  const rig = { root, legs: [], head: null, tail: null };
+  // 절차 메쉬(폴백)는 proc 그룹에 담는다 — HF SF3D .glb(mount-old-warhorse.glb)가 로드되면 proc 은 숨기고 glb 홀더로 교체
+  const proc = new THREE.Group(); proc.name = 'horseProc'; root.add(proc);
+  const rig = { root, proc, legs: [], head: null, tail: null, glb: null, glbMesh: null, ear: null };
   // 몸통 — 캡슐 가로 배치 + 가슴/둔부 곡면
-  const body = addMesh(root, G(new THREE.CapsuleGeometry(0.345, 1.02, 6, 14)), fur, 0, 1.18, 0, 0, 0, Math.PI / 2);
+  const body = addMesh(proc, G(new THREE.CapsuleGeometry(0.345, 1.02, 6, 14)), fur, 0, 1.18, 0, 0, 0, Math.PI / 2);
   body.scale.set(1, 1, 0.94);
-  addMesh(root, G(new THREE.SphereGeometry(0.36, 14, 10)), fur, 0.58, 1.22, 0).scale.set(0.92, 1.0, 0.9);
-  addMesh(root, G(new THREE.SphereGeometry(0.385, 14, 10)), fur, -0.62, 1.22, 0).scale.set(1.0, 0.98, 0.94);
+  addMesh(proc, G(new THREE.SphereGeometry(0.36, 14, 10)), fur, 0.58, 1.22, 0).scale.set(0.92, 1.0, 0.9);
+  addMesh(proc, G(new THREE.SphereGeometry(0.385, 14, 10)), fur, -0.62, 1.22, 0).scale.set(1.0, 0.98, 0.94);
   // 목 — 어깨에서 앞–위로 뻗은 기우린 목 (로컬 꼭대기 ≈ (1.17, 2.04))
-  const neck = new THREE.Group(); neck.position.set(0.72, 1.38, 0); root.add(neck); rig.neck = neck;
+  const neck = new THREE.Group(); neck.position.set(0.72, 1.38, 0); proc.add(neck); rig.neck = neck;
   addMesh(neck, G(new THREE.CapsuleGeometry(0.155, 0.6, 4, 10)), fur, 0.2, 0.27, 0, 0, 0, -0.72);
   // 머리 — 깍은 얼골쉬 + 어두운 주돌 + 작은 귀 2 + 눈 2 + 앞가마
   const head = new THREE.Group(); head.position.set(0.45, 0.64, 0); neck.add(head); rig.head = head;
@@ -3706,33 +3727,34 @@ function buildHorse(ctx) {
   // 갈기 — 목등선을 따라 어두운 갈기 다발 6 +
   for (let i = 0; i < 6; i++) {
     const t = 0.04 + i * 0.1;
-    addMesh(root, G(bevelBoxGeo(0.09, 0.2, 0.22, 0.02)), dark, 0.72 + 0.66 * t - 0.085, 1.38 + 0.75 * t + 0.095, 0, 0, 0, -0.72);
+    addMesh(proc, G(bevelBoxGeo(0.09, 0.2, 0.22, 0.02)), dark, 0.72 + 0.66 * t - 0.085, 1.38 + 0.75 * t + 0.095, 0, 0, 0, -0.72);
   }
   // 꼬리 — 둔부 뒤로 흘러내리는 두 갈래 갈기
-  const tail = new THREE.Group(); tail.position.set(-0.98, 1.4, 0); root.add(tail); rig.tail = tail;
+  const tail = new THREE.Group(); tail.position.set(-0.98, 1.4, 0); proc.add(tail); rig.tail = tail;
   addMesh(tail, G(new THREE.CapsuleGeometry(0.07, 0.68, 4, 8)), dark, -0.08, -0.34, 0, 0, 0, 0.28);
   addMesh(tail, G(new THREE.CapsuleGeometry(0.05, 0.34, 4, 8)), dark, -0.2, -0.76, 0, 0, 0, 0.12);
   // 다리 4개 — 어깨/둔부 상단 → 무릎 → 아랫다리 → 발굽
   for (const [lx, lz] of [[0.54, 0.19], [0.54, -0.19], [-0.58, 0.19], [-0.58, -0.19]]) {
-    const leg = new THREE.Group(); leg.position.set(lx, 1.02, lz); root.add(leg); rig.legs.push(leg);
+    const leg = new THREE.Group(); leg.position.set(lx, 1.02, lz); proc.add(leg); rig.legs.push(leg);
     addMesh(leg, G(new THREE.CapsuleGeometry(0.082, 0.38, 4, 8)), fur, 0, -0.28, 0);
     addMesh(leg, G(new THREE.SphereGeometry(0.075, 8, 6)), fur, 0, -0.5, 0.01);
     addMesh(leg, G(new THREE.CapsuleGeometry(0.058, 0.34, 4, 8)), furDark, 0, -0.68, 0);
     addMesh(leg, G(new THREE.CylinderGeometry(0.07, 0.085, 0.12, 8)), dark, 0, -0.93, 0);
   }
   // 안장 — 붉은 안장포 · 가죽 안석 · 등쟐 2 · 배부자리
-  addMesh(root, G(bevelBoxGeo(0.58, 0.04, 0.7, 0.02)), cloth, -0.02, 1.52, 0);
-  for (const s of [-1, 1]) addMesh(root, G(bevelBoxGeo(0.44, 0.2, 0.035, 0.012)), cloth, -0.02, 1.42, s * 0.38, 0, 0, 0);
-  addMesh(root, G(bevelBoxGeo(0.46, 0.07, 0.4, 0.03)), leather, -0.02, 1.57, 0);
-  addMesh(root, G(bevelBoxGeo(0.08, 0.13, 0.36, 0.03)), leather, 0.22, 1.65, 0, 0, 0, -0.22);
-  addMesh(root, G(bevelBoxGeo(0.08, 0.12, 0.34, 0.03)), leather, -0.26, 1.65, 0, 0, 0, 0.26);
+  addMesh(proc, G(bevelBoxGeo(0.58, 0.04, 0.7, 0.02)), cloth, -0.02, 1.52, 0);
+  for (const s of [-1, 1]) addMesh(proc, G(bevelBoxGeo(0.44, 0.2, 0.035, 0.012)), cloth, -0.02, 1.42, s * 0.38, 0, 0, 0);
+  addMesh(proc, G(bevelBoxGeo(0.46, 0.07, 0.4, 0.03)), leather, -0.02, 1.57, 0);
+  addMesh(proc, G(bevelBoxGeo(0.08, 0.13, 0.36, 0.03)), leather, 0.22, 1.65, 0, 0, 0, -0.22);
+  addMesh(proc, G(bevelBoxGeo(0.08, 0.12, 0.34, 0.03)), leather, -0.26, 1.65, 0, 0, 0, 0.26);
   for (const s of [-1, 1]) {
-    addMesh(root, G(bevelBoxGeo(0.035, 0.5, 0.03, 0.01)), leather, 0.02, 1.26, s * 0.45, 0, 0, 0);
-    addMesh(root, G(new THREE.TorusGeometry(0.075, 0.016, 6, 12)), brass, 0.02, 0.98, s * 0.46, 0, 0, 0);
+    addMesh(proc, G(bevelBoxGeo(0.035, 0.5, 0.03, 0.01)), leather, 0.02, 1.26, s * 0.45, 0, 0, 0);
+    addMesh(proc, G(new THREE.TorusGeometry(0.075, 0.016, 6, 12)), brass, 0.02, 0.98, s * 0.46, 0, 0, 0);
   }
-  // 고삐굴레 · 고삐 (머리 → 안장) · 말뚝 + 밧줄
-  addMesh(root, G(new THREE.TorusGeometry(0.095, 0.014, 6, 12)), leather, 1.28, 1.92, 0, 0, 0, Math.PI / 2 + 0.5);
-  addMesh(root, G(cylGeo(0.012, 0.012, 1.5, 5)), leather, 0.7, 1.77, 0.1, 0.12, 0, -1.02);
+  // 고삐굴레 · 고삐 (머리 → 안장) — 말 몸에 속하므로 proc 에 넣는다
+  addMesh(proc, G(new THREE.TorusGeometry(0.095, 0.014, 6, 12)), leather, 1.28, 1.92, 0, 0, 0, Math.PI / 2 + 0.5);
+  addMesh(proc, G(cylGeo(0.012, 0.012, 1.5, 5)), leather, 0.7, 1.77, 0.1, 0.12, 0, -1.02);
+  // 말뚝 + 밧줄 — GLB 로 교체해도 고삐 말뚝 자리는 남긴다(root 직속)
   addMesh(root, G(cylGeo(0.07, 0.09, 1.5, 7)), ctx.M.beam, 0.45, 0.74, 0.86, 0, 0, 0.06);
   addMesh(root, G(new THREE.CylinderGeometry(0.016, 0.016, 1.15, 5)), ctx.M.rope, 0.78, 1.55, 0.55, 0.35, 0.5, 0.75);
   root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -4725,9 +4747,81 @@ function normalizeFieldGlb(ctx, srcScene, def) {
   return obj;
 }
 
+/** 군마 GLB 정규화 — normalizeFieldGlb(발 밑 y=0 접지 · targetHeight 키 맞춤 · 재질 클론)를 거친 뒤
+ *  def.alignYaw 로 몸통 축(+X=머리 방향)을 root 로컬 +X 에 맞추고 바운딩박스 중심·접지를 다시 잡는다.
+ *  (root.rotation.y = 2.62 그대로라 절차 군마와 같은 서쪽 옆모습 — 고삐 울타리 방향 정합) */
+function normalizeMountGlb(ctx, srcScene, def) {
+  const obj = normalizeFieldGlb(ctx, srcScene, def);
+  obj.rotation.y = Number.isFinite(def.alignYaw) ? def.alignYaw : Math.PI;
+  obj.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(obj);
+  const c = new THREE.Vector3(); bb.getCenter(c);
+  obj.position.x -= c.x; obj.position.z -= c.z; obj.position.y -= bb.min.y;
+  obj.updateMatrixWorld(true);
+  obj.name = 'glbMount:' + def.key;
+  return obj;
+}
+
+/** 귀 쫑긋 — 정적 SF3D 메쉬(단일 지오)에서 양귀 끝(earTips) 주변 정점만 부드럽게 가중해 꺾는 경량 벤딩 마스크.
+ *  · 지오는 복제본으로 바꿔 원본 srcScene 것을 건드리지 않는다 · 가중치 0 경계라 이음새 없음.
+ *  · 양귀는 서로 바깥쪽(반대 부호)으로 꺾어 "쫑긋" 느낌. */
+function setupMountEar(ctx, mesh, def) {
+  if (!mesh || !mesh.geometry || !Array.isArray(def.earTips) || !def.earTips.length) return null;
+  const cg = mesh.geometry.clone();
+  mesh.geometry = cg; ctx.track(cg);
+  const pos = cg.attributes.position;
+  const base = Float32Array.from(pos.array);
+  const tips = def.earTips, R = def.earRadius || 0.065;
+  const idx = [], wts = [], tipIdx = [];
+  for (let i = 0; i < pos.count; i++) {
+    const x = base[i * 3], y = base[i * 3 + 1], z = base[i * 3 + 2];
+    let d = Infinity, k = 0;
+    for (let j = 0; j < tips.length; j++) { const tp = tips[j]; const dd = Math.hypot(x - tp[0], y - tp[1], z - tp[2]); if (dd < d) { d = dd; k = j; } }
+    if (d < R) { const w = 1 - d / R; idx.push(i); wts.push(w * w * (3 - 2 * w)); tipIdx.push(k); }
+  }
+  if (!idx.length) return null;
+  // 귀 뿌리 피벗(팁 아래 0.055) — X축(몸통 정면 축) 둘레로 꺾어 Y·Z가 변한다
+  const pivots = tips.map((tp) => [tp[1] - 0.055, tp[2]]);
+  return { geo: cg, pos, base, idx: Int32Array.from(idx), wts: Float32Array.from(wts), tipIdx: Uint8Array.from(tipIdx), pivots, active: false };
+}
+
+/** HF SF3D .glb 낡은 군마 유휴 — 부드러운 숨쉬기(옆구리·몸통) + 아주 작은 무게 이동 · 6.4초마다 0.3초 양귀 쫑긋 */
+function poseMountGlb(rig, time, reducedMotion) {
+  const t = time;
+  if (rig.glb) {
+    const b = reducedMotion ? 0 : Math.sin(t * 1.35);
+    rig.glb.scale.z = 1 + 0.016 * b + 0.004 * Math.sin(t * 2.7);            // 숨쉬기 — 옆구리 세로로 살짝 부풀다 줄어듬
+    rig.glb.scale.x = 1 + 0.004 * (reducedMotion ? 0 : Math.sin(t * 1.35 + 0.6));
+    rig.glb.rotation.x = reducedMotion ? 0 : 0.012 * Math.sin(t * 0.72);     // 몸통 좌우 미세 기울임
+    rig.glb.rotation.z = reducedMotion ? 0 : 0.007 * Math.sin(t * 1.05 + 0.4); // 앞–뒤 아주 작은 무게 이동
+  }
+  const ear = rig.ear;
+  if (!ear) return;
+  let th0 = 0, th1 = 0;
+  if (!reducedMotion) {
+    const p = t % 6.4;
+    if (p < 0.3) { const e = Math.sin(Math.PI * p / 0.3) * Math.sin(p * 58.0) * 0.22; th0 = e; th1 = -e; }
+  }
+  const active = th0 !== 0 || th1 !== 0;
+  if (!active && !ear.active) return;
+  const pos = ear.pos, base = ear.base, idx = ear.idx, wts = ear.wts, tipIdx = ear.tipIdx, piv = ear.pivots;
+  for (let j = 0; j < idx.length; j++) {
+    const i = idx[j], bx = base[i * 3], by = base[i * 3 + 1], bz = base[i * 3 + 2];
+    const k = tipIdx[j]; const th = (k === 0 ? th0 : th1) * wts[j];
+    const py = piv[k][0], pz = piv[k][1];
+    const dy = by - py, dz = bz - pz;
+    const c = Math.cos(th), s = Math.sin(th);
+    pos.setXYZ(i, bx, py + dy * c - dz * s, pz + dy * s + dz * c);
+  }
+  pos.needsUpdate = true;
+  ear.geo.computeVertexNormals();
+  ear.active = active;
+}
+
 async function loadFieldGlbs(ctx) {
   if (ctx.loadGLB === false) return ctx.glbStatus;
   const keys = FIELD_GLB_KEYS;
+  const mountKeys = MOUNT_GLB_ACTIVE;
   let loader = null;
   try {
     const mod = await import('../../vendor/three/addons/loaders/GLTFLoader.js');
@@ -4741,10 +4835,17 @@ async function loadFieldGlbs(ctx) {
           ctx.glbError = (ctx.glbError ? ctx.glbError + '; ' : '') + 'load-fail:' + k; resolve();
         });
       } catch (e) { ctx.glbError = String((e && e.message) || e); resolve(); }
-    })));
+    })).concat(mountKeys.map((k) => new Promise((resolve) => {
+      try {
+        loader.load(MOUNT_GLB[k].url, (gltf) => { srcs['mount_' + k] = gltf; resolve(); }, undefined, () => {
+          ctx.glbError = (ctx.glbError ? ctx.glbError + '; ' : '') + 'load-fail:mount-' + k; resolve();
+        });
+      } catch (e) { ctx.glbError = String((e && e.message) || e); resolve(); }
+    }))));
   }
   ctx.glbStatus = {};
   for (const k of keys) ctx.glbStatus[k] = srcs[k] ? 'glb' : 'fallback';
+  for (const k of mountKeys) ctx.glbStatus[k] = 'fallback';
   // 보스 — 절차 리그(포즈·등장씬 이동)는 유지하고 몸체 메시(body)만 숨겨 GLB 홀더로 교체
   if (srcs.scout_captain && ctx.boss) {
     try {
@@ -4769,6 +4870,25 @@ async function loadFieldGlbs(ctx) {
       c.glb = holder;
       c.glbSource = 'glb';
     } catch (e) { ctx.glbError = String((e && e.message) || e); ctx.glbStatus[def.key] = 'fallback'; }
+  }
+  // 군마 — 절차 캡슐(horseProc)은 숨기고 HF SF3D .glb 홀더로 교체(실패 시 절차 폴백 유지)
+  for (const k of mountKeys) {
+    const def = MOUNT_GLB[k];
+    const src = srcs['mount_' + k];
+    if (!def || !src || !ctx.horse) continue;
+    try {
+      const holder = new THREE.Group(); holder.name = 'horseGlb';
+      const mountObj = normalizeMountGlb(ctx, src.scene, def);
+      let mountMesh = null;
+      mountObj.traverse((n) => { if (n.isMesh && !mountMesh) mountMesh = n; });
+      holder.add(mountObj);
+      ctx.horse.root.add(holder);
+      ctx.horse.glb = holder;
+      ctx.horse.glbMesh = mountMesh;
+      ctx.horse.ear = setupMountEar(ctx, mountMesh, def);
+      if (ctx.horse.proc) ctx.horse.proc.visible = false;
+      ctx.glbStatus[k] = 'glb';
+    } catch (e) { ctx.glbError = String((e && e.message) || e); ctx.glbStatus[k] = 'fallback'; }
   }
   ctx.glbDone = true;
   ctx.glbLoaded = Object.values(ctx.glbStatus).filter((v) => v === 'glb').length;
@@ -5124,9 +5244,14 @@ export function createEastFieldScene(opts = {}) {
     if (ctx.bannerCloths) updateClothWave(ctx.bannerCloths, time);
     if (ctx.horse) {
       const h = ctx.horse;
-      if (h.head) h.head.rotation.x = 0.06 * Math.sin(time * 0.9) + 0.03 * Math.sin(time * 0.37);
-      if (h.tail) h.tail.rotation.z = 0.22 * Math.sin(time * 1.3) + 0.1 * Math.sin(time * 2.7);
-      if (h.legs[0]) h.legs[0].rotation.z = 0.02 * Math.sin(time * 0.5);
+      if (h.glb) {
+        // HF SF3D .glb 낡은 군마 — 숨쉬기 · 미세 무게 이동 · 주기적 귀 쫑긋 (절차 리그 없음)
+        poseMountGlb(h, time, reducedMotion);
+      } else {
+        if (h.head) h.head.rotation.x = 0.06 * Math.sin(time * 0.9) + 0.03 * Math.sin(time * 0.37);
+        if (h.tail) h.tail.rotation.z = 0.22 * Math.sin(time * 1.3) + 0.1 * Math.sin(time * 2.7);
+        if (h.legs[0]) h.legs[0].rotation.z = 0.02 * Math.sin(time * 0.5);
+      }
     }
     if (intro.active) updateIntroCamera(dt);
     else poseBossIdle(boss, time, ctx.bossDefeated);
