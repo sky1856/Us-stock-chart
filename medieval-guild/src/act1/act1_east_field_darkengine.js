@@ -55,6 +55,11 @@
 // · 엔진 안전: UnrealBloomPass / EffectComposer / HalfFloat 0건 · 외부 CDN/이미지 0건 ·
 //   순수 Three.js r169 로컬 벤더 + DataTexture 절차 PBR(알베도·노멀·거칠기) + 범프 결 · Math.random 금지(시드 mulberry32).
 // · 미리보기: medieval-guild/east-field-preview.html · QA: qa/test_east_field_darkengine.mjs
+// · PR #804 후속(2026-12-26, 바로 앞산 1~2겹 "셰이더 톤 한계" → 풍성한 숲 능선):
+//   - FarMountains 겹별 표면 표본(layerInfo[0/1].surface)을 남기고 그 위에 침엽수 수관 숲 레이어(NearRidgeForest)를 얹는다.
+//   - 저폴리 침엽수 3~4단 톱니 스커트 수관 4종(fir_tall·fir_wide·fir_slim·fir_pair) InstancedMesh 8개 · 4,000그루(1겹 2,200 · 2겹 1,800 · 약 10.4만 삼각형).
+//   - 근경 1겹(110~128m) 중턱~능선 띠 · 2겹(158~174m) 상단 능선 띠 · 급경사·정상 노두·숲 빈터는 비움 · 표면 접지(부양 0) · 그림자 없음.
+//   - 하늘 유니폼 공유 · 겹별 uHaze(0.010/0.040) 황금 박무 원근 · 노을 금빛 림 · 원경 3·4겹 셰이더 무수정 · 캡처 qa/capture_east_field_forest_ridge.py
 // ─────────────────────────────────────────────────────────────────────────────
 import * as THREE from '../../vendor/three/three.module.min.js';
 import * as TownPortalReturn from '../../archive/v93-legacy/src/town_portal_return.js';
@@ -1585,6 +1590,7 @@ function buildFarMountains(ctx) {
   const fogU = { value: ctx.scene.fog ? ctx.scene.fog.color : new THREE.Color(0xc4835c) };
   const SEG = 288, RSEG = 12, rows = RSEG + 1;
   let verts = 0, peakMax = 0;
+  const layerInfo = [];       // 산맥 표면 표본 — 근경 침엽수 수관 숲(buildNearRidgeForest)이 능선·중턱에 나무를 앉힐 때 읽는다
   for (let li = 0; li < layers.length; li++) {
     const L = layers[li];
     const vc = L.crest;
@@ -1606,28 +1612,33 @@ function buildFarMountains(ctx) {
       const env = 0.56 + 0.44 * pfbm(u, 0.5, 3, 1, L.seed + 211, 2);            // 높은 산군 ↔ 넓은 안부(완만한 골짜기)
       return L.h0 + Math.pow(ridge / 0.80, L.jag) * L.amp * env + (n1 - 0.5) * L.amp * 0.12;
     };
+    // 표면 표본 함수 — 격자 정점과 같은 식(u=둘레 0..1 · v=사면 0(안쪽 발치)..1(바깥 발치)). 근경 숲 레이어가 이 위에 나무를 앉힌다
+    const surfaceAt = (u, v) => {
+      const a = u * TAU;
+      const r = L.rIn + (L.rOut - L.rIn) * v;
+      const u01 = v < vc ? v / vc : (1 - v) / (1 - vc);
+      const cross = Math.pow(Math.max(0, u01), L.crestPow ?? 1.12);         // 능선 단면(근경은 더 둥글게 · 완만)
+      // 사면을 타고 흘러내리는 골·능(ribs) — 해 받는 면/그늘 면을 쪼개 거친 암석 음영을 살린다
+      const ribN = pfbm(u, v * 0.62 + li * 0.13, 41, 2, L.seed + 131, 2);
+      const rib2N = pfbm(u, v * 1.05 + li * 0.21, 97, 2, L.seed + 157, 2);
+      const rib = Math.pow(Math.max(0, 1 - Math.abs(2 * ribN - 1)), 1.55);
+      const rib2 = Math.pow(Math.max(0, 1 - Math.abs(2 * rib2N - 1)), 1.80);
+      const fan = Math.pow(Math.max(0, Math.sin(Math.PI * Math.min(1, u01))), 0.8);
+      const detail = ((rib - 0.42) * 0.46 + (rib2 - 0.42) * 0.17) * L.amp * fan * (L.rib ?? 1.0);
+      const topY = ridgeAt(u);
+      const y = L.y0 + cross * (topY - L.y0) + detail;
+      return { x: CX + Math.cos(a) * r, y, z: CZ + Math.sin(a) * r, r, topY };
+    };
     let peakY = L.h0;
     for (let ci = 0; ci <= SEG; ci++) {
       const u = (ci % SEG) / SEG;                    // 폐곡선 — 마지막 열 = 첫 열 위치(이음매 없음)
-      const a = (ci / SEG) * TAU;
-      const ca = Math.cos(a), sa = Math.sin(a);
       const topY = ridgeAt(u);
       if (topY > peakY) peakY = topY;
       for (let rj = 0; rj <= RSEG; rj++) {
         const v = rj / RSEG;
-        const r = L.rIn + (L.rOut - L.rIn) * v;
-        const u01 = v < vc ? v / vc : (1 - v) / (1 - vc);
-        const cross = Math.pow(Math.max(0, u01), L.crestPow ?? 1.12);         // 능선 단면(근경은 더 둥글게 · 완만)
-        // 사면을 타고 흘러내리는 골·능(ribs) — 해 받는 면/그늘 면을 쪼개 거친 암석 음영을 살린다
-        const ribN = pfbm(u, v * 0.62 + li * 0.13, 41, 2, L.seed + 131, 2);
-        const rib2N = pfbm(u, v * 1.05 + li * 0.21, 97, 2, L.seed + 157, 2);
-        const rib = Math.pow(Math.max(0, 1 - Math.abs(2 * ribN - 1)), 1.55);
-        const rib2 = Math.pow(Math.max(0, 1 - Math.abs(2 * rib2N - 1)), 1.80);
-        const fan = Math.pow(Math.max(0, Math.sin(Math.PI * Math.min(1, u01))), 0.8);
-        const detail = ((rib - 0.42) * 0.46 + (rib2 - 0.42) * 0.17) * L.amp * fan * (L.rib ?? 1.0);
-        const y = L.y0 + cross * (topY - L.y0) + detail;
+        const p = surfaceAt(u, v);
         const k = (ci * rows + rj) * 3, ku = (ci * rows + rj) * 2;
-        pos[k] = CX + ca * r; pos[k + 1] = y; pos[k + 2] = CZ + sa * r;
+        pos[k] = p.x; pos[k + 1] = p.y; pos[k + 2] = p.z;
         uv[ku] = ci / SEG; uv[ku + 1] = v;
       }
     }
@@ -1635,6 +1646,7 @@ function buildFarMountains(ctx) {
       const a = ci * rows + rj, b = (ci + 1) * rows + rj;
       idx.push(a, b, a + 1, a + 1, b, b + 1);
     }
+    layerInfo.push({ index: li, rIn: L.rIn, rOut: L.rOut, crest: vc, y0: L.y0, forest: L.forest, peakH: peakY + L.amp * 0.05, topY: ridgeAt, surface: surfaceAt });
     const geo = ctx.track(new THREE.BufferGeometry());
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
@@ -1664,8 +1676,263 @@ function buildFarMountains(ctx) {
   }
   ctx.scene.add(grp);
   ctx.farMountains = grp;
+  ctx.mountainLayers = layerInfo;
   ctx.mountainStats = { layers: layers.length, seg: SEG, slopeRows: rows, vertices: verts, peakMax: +peakMax.toFixed(2), shaded: true, sharedSkyUniforms: !!(skyU.uSunDir) };
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   근경 1~2겹 앞산 침엽수 수관 숲 레이어 (2026-12-26 PR #804 후속)
+   · 박지훈 님 기준: 먼 산 3~4겹은 황금 박무 원근감 그대로, 바로 앞산 1~2겹은 "풍성한 숲 능선"
+   · FarMountains 셰이더 숲 벨트는 색·명암 톤이지 나무 실루엣이 아니다 → 능선·중턱에 저폴리 침엽수
+     수관(전나무/소나무 뾰족 3~4단 스커트) InstancedMesh 를 실제로 앉혀 능선 라인을 숲 실루엣으로 끌어올린다.
+   · 표본은 buildFarMountains 가 남긴 layerInfo[0/1].surface(u,v) — 산 격자와 같은 식이라 부양 0.
+   · FarMountains 그룹/재질·원경 3·4겹 셰이더는 손대지 않는다(별도 그룹 NearRidgeForest · 그림자 없음 · 8 드로우콜).
+   ═══════════════════════════════════════════════════════════════════════════ */
+const NEAR_RIDGE_CANOPY = Object.freeze({
+  seed: 0x2c0a17,
+  // 침엽수 수관 지오메트리 4종 — [tiers, radialSeg, baseR, twin(곁가지 수관 2개 묶음)]
+  variants: Object.freeze([
+    Object.freeze({ id: 'fir_tall', tiers: 4, seg: 7, baseR: 0.255, seed: 0x3a11, twin: false }),
+    Object.freeze({ id: 'fir_wide', tiers: 3, seg: 8, baseR: 0.315, seed: 0x5b27, twin: false }),
+    Object.freeze({ id: 'fir_slim', tiers: 3, seg: 7, baseR: 0.215, seed: 0x7c43, twin: false }),
+    Object.freeze({ id: 'fir_pair', tiers: 3, seg: 7, baseR: 0.285, seed: 0x9d59, twin: true })
+  ]),
+  // 겹별 배치 기준표 — layer0(근경 1겹) · layer1(근경 2겹). vMin/vMax=사면 범위 · crestBias=능선 띠 비중 · height=실제 나무 높이(m) · haze=산 셰이더와 같은 대기 원근값
+  layers: Object.freeze({
+    0: Object.freeze({ count: 2200, vMin: 0.05, vMax: 0.445, crestFront: 0.105, crestBack: 0.055, crestBias: 0.50, height: Object.freeze([2.1, 5.0]), haze: 0.010, slopeMax: 1.28, gapFloor: 0.23, sink: 0.45, spread: Object.freeze([0.98, 1.32]) }),
+    1: Object.freeze({ count: 1800, vMin: 0.20, vMax: 0.46, crestFront: 0.095, crestBack: 0.05, crestBias: 0.50, height: Object.freeze([2.5, 5.5]), haze: 0.040, slopeMax: 1.28, gapFloor: 0.24, sink: 0.6, spread: Object.freeze([0.98, 1.30]) })
+  })
+});
+
+/** 저폴리 침엽수 수관 지오메트리 — 3~4단 톱니 스커트 원뿔(정점 높이 0..1 · 밑동 반경 baseR · 비인덱스 플랫 노멀 · twin 이면 곁가지 수관 2개) */
+function makeConiferCanopyGeo(variant) {
+  const rng = mulberry32((variant.seed ^ 0x51ed270b) >>> 0);
+  const pos = [], uvs = [];
+  const tiers = variant.tiers, seg = variant.seg;
+  const pushSpire = (br, yStart0, yTop, ox, oz) => {
+    const yStart = yStart0 + rng() * 0.015;
+    for (let t = 0; t < tiers; t++) {
+      const f0 = t / tiers, f1 = (t + 1) / tiers;
+      const yBase = yStart + (yTop - 0.11 * yTop - yStart) * Math.pow(f0, 0.92);
+      const yApex = yStart + (yTop - yStart) * Math.pow(Math.min(1, f1 + 0.10), 0.92);
+      const r = br * Math.pow(1 - f0 * 0.78, 1.08) * (0.94 + rng() * 0.12);
+      const rot = rng() * TAU;
+      const ax = (rng() - 0.5) * 0.06 * yTop, az = (rng() - 0.5) * 0.06 * yTop;       // 살짝 기우는 꼭대기
+      for (let s = 0; s < seg; s++) {
+        const a0 = rot + (s / seg) * TAU, a1 = rot + ((s + 1) / seg) * TAU;
+        const tip0 = (s % 2 === 0), tip1 = !tip0;
+        const r0 = r * (tip0 ? 1.0 : 0.72) * (0.95 + rng() * 0.10);
+        const r1 = r * (tip1 ? 1.0 : 0.72) * (0.95 + rng() * 0.10);
+        const yb0 = yBase + (tip0 ? -0.018 * yTop : 0.012 * yTop), yb1 = yBase + (tip1 ? -0.018 * yTop : 0.012 * yTop);
+        const x0 = Math.cos(a0) * r0, z0 = Math.sin(a0) * r0;
+        const x1 = Math.cos(a1) * r1, z1 = Math.sin(a1) * r1;
+        // 바깥쪽 향한 감김(정점 → b1 → b0) — 플랫 노멀이 바깥·위를 향한다
+        pos.push(ox + ax, yApex, oz + az, ox + x1, yb1, oz + z1, ox + x0, yb0, oz + z0);
+        uvs.push(0.5, yApex, 0.5, yb1, 0.5, yb0);
+      }
+    }
+  };
+  pushSpire(variant.baseR, 0.085, 1.0, 0, 0);
+  if (variant.twin) {
+    const side = rng() < 0.5 ? -1 : 1;
+    const ox = side * (0.155 + rng() * 0.045), oz = (rng() - 0.5) * 0.10;
+    pushSpire(variant.baseR * 0.64, 0.08, 0.70 + rng() * 0.10, ox, oz);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+const GLSL_CANOPY_VERT = [
+  'attribute vec3 aTint;',
+  'varying vec3 vN;',
+  'varying vec3 vW;',
+  'varying vec3 vTint;',
+  'varying float vH;',
+  'void main(){',
+  '  vec4 lp = vec4(position, 1.0);',
+  '  #ifdef USE_INSTANCING',
+  '    mat4 im = instanceMatrix;',
+  '  #else',
+  '    mat4 im = mat4(1.0);',
+  '  #endif',
+  '  vec4 wp = modelMatrix * im * lp;',
+  '  vN = normalize(mat3(modelMatrix) * mat3(im) * normal);',
+  '  vW = wp.xyz;',
+  '  vTint = aTint;',
+  '  vH = uv.y;',
+  '  gl_Position = projectionMatrix * viewMatrix * wp;',
+  '}'
+].join('\n');
+const GLSL_CANOPY_FRAG = [
+  // FarMountains 숲 벨트 셰이더와 같은 조명·대기 원근식 — 하늘 유니폼 공유(구역 대기 자동 연동), 노을 역광은 어두운 실루엣 + 금빛 림
+  'uniform vec3 uSunDir, uTop, uMid, uHorizon, uFog;',
+  'uniform float uHaze;',
+  'varying vec3 vN; varying vec3 vW; varying vec3 vTint; varying float vH;',
+  'void main(){',
+  '  vec3 N = normalize(vN);',
+  '  vec3 L = normalize(uSunDir);',
+  '  vec3 V = normalize(cameraPosition - vW);',
+  '  float warm = clamp((uMid.r - uMid.b) * 0.9 + (uHorizon.r - uHorizon.b) * 0.5, 0.0, 1.0);',
+  '  float night = smoothstep(0.30, 0.80, -L.y);',
+  '  float lowSun = 1.0 - smoothstep(0.03, 0.55, L.y);',
+  '  float warmF = clamp(warm * 0.92 + lowSun * 0.22, 0.0, 1.0);',
+  '  vec3 Nf = normalize(N + vec3(0.0, 0.42, 0.0));',           // 잎 솜털 랩 라이팅(꼭대기·윗면이 덜 검게)
+  '  float ndl = dot(Nf, L);',
+  '  float dif = clamp(ndl, 0.0, 1.0);',
+  '  float wrap = clamp(ndl * 0.5 + 0.5, 0.0, 1.0);',
+  '  vec3 coniferDeep = vec3(0.006, 0.026, 0.014);',
+  '  vec3 mossOlive = vec3(0.030, 0.092, 0.026);',
+  '  vec3 foliage = mix(coniferDeep, mossOlive, clamp(0.06 + 0.72 * vH, 0.0, 1.0)) * vTint;',
+  // 잎은 따뜻한 역광을 얇게 통과 — 회색으로 뜨지 않고 푸른빛 어린 침엽수 녹색을 유지
+  '  vec3 amb = mix(vec3(0.20, 0.30, 0.36), vec3(0.24, 0.25, 0.26), warmF);',
+  '  vec3 sunF = mix(vec3(0.98, 1.00, 0.86), vec3(1.30, 1.00, 0.66), warmF);',
+  '  vec3 light = amb * (0.55 + 0.45 * wrap) + sunF * dif * (0.50 + 0.50 * wrap);',
+  '  vec3 col = foliage * light;',
+  // 노을·아침 역광의 수관 끝 금빛 림(꼭대기·가장자리만)
+  '  float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.2);',
+  '  float rimSun = clamp(ndl * 0.6 + 0.4, 0.0, 1.0);',
+  '  vec3 rimCol = mix(vec3(0.90, 0.95, 0.72), vec3(1.0, 0.72, 0.38), warm);',
+  '  col += rimCol * rim * rimSun * (0.012 + 0.085 * warm) * (0.20 + 0.80 * vH);',
+  // 밤
+  '  vec3 nightCol = mix(vec3(0.050, 0.075, 0.14), vec3(0.10, 0.14, 0.22), clamp(wrap * 0.40 + 0.15, 0.0, 1.0));',
+  '  col = mix(col, nightCol * (0.55 + 0.45 * vH), night);',
+  // 거리별 대기 원근 — 산 셰이더와 같은 황금 박무 혼합(겹별 uHaze)
+  '  float lum = dot(col, vec3(0.299, 0.587, 0.114));',
+  '  float farK = clamp(uHaze * 1.30, 0.0, 0.78);',
+  '  col = mix(col, mix(vec3(lum), col, 0.46) * vec3(1.06, 0.99, 0.90), farK * 0.70);',
+  '  vec3 hazeCol = mix(uHorizon, uFog, 0.42);',
+  '  vec3 goldenMist = mix(uHorizon, uFog, 0.24) * vec3(1.07, 1.00, 0.92);',
+  '  col = mix(col, hazeCol * 1.02, clamp(uHaze * (1.0 - night * 0.80), 0.0, 0.94));',
+  '  col = mix(col, goldenMist, farK * 0.34 * (1.0 - night * 0.6));',
+  '  col = pow(clamp(col, 0.0, 1.0), vec3(0.4545));',
+  '  gl_FragColor = vec4(col, 1.0);',
+  '}'
+].join('\n');
+
+/** 근경 1~2겹 앞산 능선·중턱 침엽수 수관 숲 — InstancedMesh(그림자 없음 · FarMountains 별도 그룹) */
+function buildNearRidgeForest(ctx) {
+  const layers = ctx.mountainLayers;
+  if (!layers || layers.length < 2) return;
+  const skyU = (ctx.skyMat && ctx.skyMat.uniforms) || {};
+  const sunU = skyU.uSunDir || { value: ctx.sunDir || new THREE.Vector3(0.42, 0.55, 0.5).normalize() };
+  const topU = skyU.uTop || { value: new THREE.Color(0x6f9fd4) };
+  const midU = skyU.uMid || { value: new THREE.Color(0xf3c795) };
+  const horU = skyU.uHorizon || { value: new THREE.Color(0xffe3b8) };
+  const fogU = { value: ctx.scene.fog ? ctx.scene.fog.color : new THREE.Color(0xc4835c) };
+  const grp = new THREE.Group();
+  grp.name = 'NearRidgeForest';
+  const stats = { total: 0, layer0: 0, layer1: 0, meshes: 0, variants: NEAR_RIDGE_CANOPY.variants.length, triangles: 0, layer0Radius: null, layer1Radius: null, layer0TopY: null, layer1TopY: null, slopeRejected: 0, gapRejected: 0, peakRejected: 0, crestShare0: 0, crestShare1: 0, minY: Infinity, maxY: -Infinity, haze: [NEAR_RIDGE_CANOPY.layers[0].haze, NEAR_RIDGE_CANOPY.layers[1].haze] };
+  const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _m = new THREE.Matrix4();
+
+  for (const li of [0, 1]) {
+    const info = layers[li];
+    const cfg = NEAR_RIDGE_CANOPY.layers[li];
+    const rng = mulberry32((DEFAULT_SEED ^ NEAR_RIDGE_CANOPY.seed ^ Math.imul(li + 1, 0x9e3779b1)) >>> 0);
+    const buckets = NEAR_RIDGE_CANOPY.variants.map(() => []);
+    let placed = 0, crestPlaced = 0, tries = 0, slopeRej = 0, gapRej = 0, peakRej = 0;
+    const rSpan = info.rOut - info.rIn;
+    const vSpan = cfg.vMax - cfg.vMin;
+    while (placed < cfg.count && tries < cfg.count * 22) {
+      tries++;
+      const u = rng();
+      let v, onCrest = false;
+      if (rng() < cfg.crestBias) {
+        v = info.crest - cfg.crestFront + rng() * (cfg.crestFront + cfg.crestBack);
+        onCrest = true;
+      } else {
+        v = cfg.vMin + Math.pow(rng(), 1.22) * vSpan;
+      }
+      v = clamp(v, cfg.vMin, cfg.vMax);
+      const p = info.surface(u, v);
+      // 정상 노두(숲 선 위 바위) — 가장 높은 봉우리는 민둥바위로 남겨 숲 능선 사이로 산줄기가 읽히게
+      const hN = clamp((p.y - info.y0) / Math.max(1, info.peakH - info.y0), 0, 1);
+      if (hN > info.forest - 0.065) { peakRej++; continue; }
+      // 급경사 절벽면은 비워 암벽 노두 유지
+      const du = 0.0035, dv = 0.012;
+      const pv0 = Math.max(cfg.vMin, v - dv), pv1 = Math.min(cfg.vMax, v + dv);
+      const pU = info.surface(u, pv0), pD = info.surface(u, pv1);
+      const pA = info.surface((u + du) % 1, v), pB = info.surface((u - du + 1) % 1, v);
+      const dyR = (pD.y - pU.y) / Math.max(0.01, (pv1 - pv0) * rSpan);
+      const dyU = (pA.y - pB.y) / Math.max(0.5, 2 * p.r * TAU * du);
+      if (Math.hypot(dyR, dyU) > cfg.slopeMax) { slopeRej++; continue; }
+      // 군락(숲 패치) — 낮은 곳은 빈터/노두로 남겨 자연스러운 밀도 변화
+      const patch = pfbm(u, v * 0.85, 11, 2, 601 + li * 29, 3);
+      if (patch < cfg.gapFloor) { gapRej++; continue; }
+      const vi = rng() < 0.30 ? 0 : rng() < 0.50 ? 1 : rng() < 0.72 ? 2 : 3;
+      const height = cfg.height[0] + Math.pow(rng(), 1.45) * (cfg.height[1] - cfg.height[0]);
+      const tallK = 0.86 + (patch - cfg.gapFloor) * 0.5 + rng() * 0.18;
+      // 군락별 수고 변주 — 같은 둘레라도 성목 군락(높음) ↔ 어린 숲(낮음)으로 능선 실루엣이 들쭉날쭉
+      const stand = 0.78 + 0.52 * pfbm(u, 0.17, 6, 1, 811 + li * 37, 2);
+      const s = Math.min(height * clamp(tallK, 0.82, 1.2) * stand, cfg.height[1] * 1.18);
+      const spread = cfg.spread[0] + rng() * (cfg.spread[1] - cfg.spread[0]);
+      const yaw = rng() * TAU;
+      const tilt = (rng() - 0.5) * 0.08;
+      _e.set(tilt, yaw, (rng() - 0.5) * 0.08, 'YXZ'); _q.setFromEuler(_e);
+      _p.set(p.x, p.y - cfg.sink, p.z);
+      _s.set(s * spread, s, s * spread);
+      _m.compose(_p, _q, _s);
+      // 수관 색 변주 — 깊은 청록 ↔ 따뜻한 올리브 · 높은(능선) 나무일수록 살짝 밝게
+      const br = 0.72 + rng() * 0.34 + (onCrest ? 0.06 : 0);
+      const warmMix = rng();
+      const tint = [br * (0.92 + warmMix * 0.18), br * (0.98 + warmMix * 0.08), br * (1.06 - warmMix * 0.28)];
+      buckets[vi].push({ m: _m.clone(), tint, y: p.y, v, onCrest, h: s });
+      placed++; if (onCrest) crestPlaced++;
+      if (p.y < stats.minY) stats.minY = p.y;
+      if (p.y > stats.maxY) stats.maxY = p.y;
+    }
+    // 겹별 재질(대기 원근 uHaze) — 하늘 유니폼 공유
+    const mat = ctx.track(new THREE.ShaderMaterial({
+      uniforms: {
+        uSunDir: sunU, uTop: topU, uMid: midU, uHorizon: horU, uFog: fogU,
+        uHaze: { value: cfg.haze }
+      },
+      vertexShader: GLSL_CANOPY_VERT, fragmentShader: GLSL_CANOPY_FRAG,
+      side: THREE.FrontSide, fog: false, toneMapped: false
+    }));
+    mat.name = 'ridgeCanopy' + li;
+    let layerTris = 0;
+    for (let vi = 0; vi < NEAR_RIDGE_CANOPY.variants.length; vi++) {
+      const list = buckets[vi];
+      if (!list.length) continue;
+      const vdef = NEAR_RIDGE_CANOPY.variants[vi];
+      const geo = ctx.track(makeConiferCanopyGeo(vdef));
+      const tints = new Float32Array(list.length * 3);
+      const im = new THREE.InstancedMesh(geo, mat, list.length);
+      im.name = 'ridgeCanopy:' + li + ':' + vdef.id;
+      for (let i = 0; i < list.length; i++) {
+        im.setMatrixAt(i, list[i].m);
+        tints[i * 3] = list[i].tint[0]; tints[i * 3 + 1] = list[i].tint[1]; tints[i * 3 + 2] = list[i].tint[2];
+      }
+      geo.setAttribute('aTint', new THREE.InstancedBufferAttribute(tints, 3));
+      im.instanceMatrix.needsUpdate = true;
+      im.castShadow = false; im.receiveShadow = false; im.frustumCulled = false;
+      im.userData.natureKind = 'ridgeCanopy'; im.userData.layer = li; im.userData.variant = vdef.id; im.userData.count = list.length;
+      ctx.track(im);
+      grp.add(im);
+      stats.meshes++; stats.total += list.length;
+      layerTris += list.length * vdef.tiers * vdef.seg * (vdef.twin ? 2 : 1);
+    }
+    stats.triangles += layerTris;
+    stats['layer' + li] = placed;
+    stats['crestShare' + li] = placed ? +(crestPlaced / placed).toFixed(3) : 0;
+    stats.slopeRejected += slopeRej; stats.gapRejected += gapRej; stats.peakRejected += peakRej;
+    stats['layer' + li + 'Radius'] = [+(info.rIn + rSpan * cfg.vMin).toFixed(1), +(info.rIn + rSpan * cfg.vMax).toFixed(1)];
+    const mid = Math.round((info.rIn + rSpan * info.crest) * 10) / 10;
+    const cy = [];
+    for (let k = 0; k < 16; k++) cy.push(+info.topY(k / 16).toFixed(1));
+    stats['layer' + li + 'TopY'] = { crestR: mid, samples: cy };
+  }
+  stats.minY = +stats.minY.toFixed(2); stats.maxY = +stats.maxY.toFixed(2);
+  ctx.scene.add(grp);
+  ctx.nearForestGroup = grp;
+  ctx.nearForestStats = stats;
+  return stats;
+}
+
 
 /* ═══════════════════════════════════════════════════════════════════════════
    다크엔진 자연 표준(nature_darkengine.js) — 1~3구역 숲 산포 + 발치 능선 숲
@@ -5226,6 +5493,7 @@ export function createEastFieldScene(opts = {}) {
   buildSkyAndLights(ctx);
   buildFarHills(ctx);
   buildFarMountains(ctx);
+  buildNearRidgeForest(ctx);
   buildNatureForest(ctx);
   buildTerrain(ctx);
   buildPaths(ctx);
@@ -5656,6 +5924,7 @@ export function createEastFieldScene(opts = {}) {
       module: MODULE_ID, version: MODULE_VERSION, meshes, instanced, points, sprites, lights,
       flameStacks: ctx.flameStacks.length, textures: registry.length, liveResources: ctx._live.length,
       treeSource: ctx.treeSource || null, nature: ctx.nature && ctx.nature.stats ? Object.assign({}, ctx.nature.stats) : null,
+      nearForest: ctx.nearForestStats ? Object.assign({}, ctx.nearForestStats) : null,
       drops: listActiveDrops(ctx).length, dropsGroupChildren: ctx.dropsGroup ? ctx.dropsGroup.children.length : 0,
       portalActive: !!(ctx.portal && ctx.portal.active), bossDefeated: ctx.bossDefeated,
       glb: Object.assign({}, ctx.glbStatus || {}), glbDone: !!ctx.glbDone, glbError: ctx.glbError || null,
