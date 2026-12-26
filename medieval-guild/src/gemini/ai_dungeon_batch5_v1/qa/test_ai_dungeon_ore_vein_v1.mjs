@@ -41,7 +41,7 @@ function defeat(state, receiptId, ledger) {
 }
 
 test('Canonical IDs, version, and 35% rate', () => {
-  assert.equal(VERSION, '1.8.1');
+  assert.equal(VERSION, '1.8.2');
   assert.equal(DUNGEON_ID, 'ore_vein');
   assert.equal(BOSS_ID, 'boss_rustpick');
   assert.equal(UNIQUE_DROP_ID, 'wind_boots');
@@ -288,7 +288,7 @@ test('닷 HOLD 8070749446: 초기 save 복제 두 개 + 같은 receiptId DROP �
   const second = defeat(cloneB, 'host-shared', ledger);
   assert.equal(second.ok, false);
   assert.equal(second.reason, 'LEDGER_COMMIT_REJECTED');
-  assert.equal(second.ledgerReason, 'SAVE_REVISION_CONFLICT');
+  assert.equal(second.ledgerReason, 'RECEIPT_ALREADY_COMMITTED'); // v1.8.2 동일 tx 재생 중복 거부
   assert.equal(second.state, undefined);
   assert.equal(second.events, undefined);
   // receiptId만 바꿔도 stale revision + 같은 day 커밋이라 차단된다.
@@ -745,12 +745,21 @@ test('#780 P0: 같은 원장 재진입 차단 + 호스트 indeterminate는 readb
 
   // 호스트 원장이 indeterminate를 반환해도 readback 착지 증거가 있으면
   // 복원 확정하고, 증거가 없으면 무지급 indeterminate로 남는다.
+  // 커밋 전에는 미착지, 호출 뒤 착지한 경우만 복원 확정이다. 커밋 전부터
+  // 착지한 동일 tx 재생은 닷 8089623060 테스트에서 중복 거부로 분리한다.
+  let landedReads = 0;
   const landedLedger = {
     compareAndCommit: () => ({ ok: false, reason: 'LEDGER_COMMIT_INDETERMINATE',
       outcome: 'indeterminate', recoveryRequired: true }),
-    readback: () => ({ ok: true, accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID,
-      revision: 1, savedRevision: 1, receiptIds: ['host-ind'], dayKeys: ['day_1'],
-      inventory: ['wind_boots'] }),
+    readback: () => {
+      landedReads += 1;
+      return landedReads === 1
+        ? { ok: true, accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID,
+          revision: 0, savedRevision: 0, receiptIds: [], dayKeys: [], inventory: [] }
+        : { ok: true, accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID,
+          revision: 1, savedRevision: 1, receiptIds: ['host-ind'], dayKeys: ['day_1'],
+          inventory: ['wind_boots'] };
+    },
   };
   const recovered = defeat(boundState(), 'host-ind', landedLedger);
   assert.equal(recovered.ok, true);
@@ -1271,4 +1280,121 @@ test('닷 8089294495 pending 경계: 사후 readback pending이면 응답 종류
   assert.equal(landed.commitOutcome, 'indeterminate');
   assert.equal(landed.retryable, false);
   assert.equal(landed.recoveryRequired, true);
+});
+
+
+test('닷 8089623060 동일 tx 재생: 모든 응답 형태에서 compareAndCommit 미호출·DROP 재발행 없음', () => {
+  // 참조 원장에 tx를 정상 지급한 뒤 복제 초기 save로 같은 tx를 재생한다.
+  // 호스트가 어떤 응답 형태를 돌려주든(throw/indeterminate/기존 성공
+  // 영수증 replay/확정 거절/thenable/불일치/접근자 예외) 깨끗한 착지
+  // readback만으로 중복 거부해야 하며, 커밋 호출 자체가 없어야 한다.
+  const modes = {
+    throw: () => { throw new Error('ack lost'); },
+    indeterminate: () => ({ ok: false, outcome: 'indeterminate' }),
+    'success-replay': (cached) => cached,
+    negative: () => ({ ok: false, reason: 'RECEIPT_ALREADY_COMMITTED' }),
+    'persist-failed': () => ({ ok: false, reason: 'LEDGER_PERSIST_FAILED' }),
+    thenable: () => Promise.resolve({ ok: true }),
+    mismatch: () => ({ ok: true }),
+    'non-object': () => 'ok',
+  };
+  for (const [mode, respond] of Object.entries(modes)) {
+    const inner = createOreVeinRewardLedgerReference();
+    let cached = null;
+    const granting = {
+      compareAndCommit: (req) => { cached = inner.compareAndCommit(req); return cached; },
+      readback: (q) => inner.readback(q),
+    };
+    const first = defeat(boundState('day_1', 2), 'tx', granting);
+    assert.equal(first.ok, true, mode);
+    assert.deepEqual(first.events.filter((e) => e.startsWith('DROP:')),
+      [`DROP:${UNIQUE_DROP_ID}`], mode);
+    let calls = 0;
+    const host = {
+      compareAndCommit: () => { calls += 1; return respond(cached); },
+      readback: (q) => inner.readback(q),
+    };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const replay = defeat(boundState('day_1', 2), 'tx', host);
+      assert.equal(replay.ok, false, mode);
+      assert.equal(replay.reason, 'LEDGER_COMMIT_REJECTED', mode);
+      assert.equal(replay.ledgerReason, 'RECEIPT_ALREADY_COMMITTED', mode);
+      assert.equal(replay.commitOutcome, 'not_committed', mode);
+      assert.equal(replay.retryable, false, mode);
+      assert.equal(replay.recoveryRequired, false, mode);
+      assert.equal(replay.state, undefined, mode);
+      assert.equal(replay.events, undefined, mode); // DROP 재발행 없음
+    }
+    assert.equal(calls, 0, mode); // compareAndCommit 자체 미호출
+    const rb = inner.readback({ accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID });
+    assert.equal(rb.revision, 1, mode);
+    assert.deepEqual(rb.receiptIds, ['tx'], mode);
+    assert.deepEqual(rb.inventory, [UNIQUE_DROP_ID], mode);
+  }
+  // compareAndCommit 접근자 자체가 throw해도 깨끗한 착지 재생은
+  // 메서드를 읽지 않으므로 중복 거부로 끝난다.
+  {
+    const inner = createOreVeinRewardLedgerReference();
+    assert.equal(defeat(boundState('day_1', 2), 'tx', inner).ok, true);
+    let reads = 0;
+    const host = { readback: (q) => inner.readback(q) };
+    Object.defineProperty(host, 'compareAndCommit', {
+      get() { reads += 1; throw new Error('getter'); },
+    });
+    const replay = defeat(boundState('day_1', 2), 'tx', host);
+    assert.equal(replay.ok, false);
+    assert.equal(replay.commitOutcome, 'not_committed');
+    assert.equal(reads, 0);
+  }
+  // 자기 pending+착지 입증 해소 예외는 별도 유지: 같은 요청 호출이
+  // pending을 지우고 깨끗한 readback이 되면 응답 형태와 무관하게
+  // 정확히 1회만 확정하고, 이후 재생은 위 중복 거부로 막힌다.
+  // pending이 남으면 어느 형태도 확정하지 않는다.
+  for (const [mode, respond] of Object.entries(modes)) {
+    for (const clears of [true, false]) {
+      const inner = createOreVeinRewardLedgerReference();
+      let cached = null;
+      const granting = {
+        compareAndCommit: (req) => { cached = inner.compareAndCommit(req); return cached; },
+        readback: (q) => inner.readback(q),
+      };
+      assert.equal(defeat(boundState('day_1', 2), 'tx', granting).ok, true, mode);
+      let cleared = false;
+      let calls = 0;
+      const host = {
+        compareAndCommit: () => {
+          calls += 1;
+          if (clears) cleared = true;
+          return respond(cached);
+        },
+        readback: (q) => {
+          const r = inner.readback(q);
+          return cleared ? r
+            : { ...r, recoveryRequired: true, pendingReceiptId: 'tx' };
+        },
+      };
+      const resolved = defeat(boundState('day_1', 2), 'tx', host);
+      assert.equal(calls, 1, `${mode}/${clears}`);
+      if (clears) {
+        assert.equal(resolved.ok, true, mode);
+        assert.equal(resolved.commitOutcome, 'confirmed', mode);
+        assert.deepEqual(resolved.events.filter((e) => e.startsWith('DROP:')),
+          [`DROP:${UNIQUE_DROP_ID}`], mode);
+        const replay = defeat(boundState('day_1', 2), 'tx', host);
+        assert.equal(replay.ok, false, mode);
+        assert.equal(replay.commitOutcome, 'not_committed', mode);
+        assert.equal(replay.events, undefined, mode);
+        assert.equal(calls, 1, mode); // 재생에서는 다시 부르지 않는다
+      } else {
+        assert.equal(resolved.ok, false, mode);
+        assert.equal(resolved.commitOutcome, 'indeterminate', mode);
+        assert.equal(resolved.retryable, false, mode);
+        assert.equal(resolved.recoveryRequired, true, mode);
+        assert.equal(resolved.events, undefined, mode);
+      }
+      const rb = inner.readback({ accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID });
+      assert.equal(rb.revision, 1, mode);
+      assert.deepEqual(rb.receiptIds, ['tx'], mode);
+    }
+  }
 });

@@ -1,4 +1,13 @@
-// ai_dungeon_ore_vein_v1 v1.8.1 — 반복 던전 순수 모듈 (본편 미배선)
+// ai_dungeon_ore_vein_v1 v1.8.2 — 반복 던전 순수 모듈 (본편 미배선)
+// v1.8.2 (#780 동일 tx 재생, 닷 8089623060): 커밋 전 readback이
+//   깨끗한 착지(pre.classification==='landed')를 입증하면 이미 지급이
+//   끝난 동일 tx이므로 compareAndCommit 자체를 호출하지 않고 DROP 없는
+//   중복 거부로 끝낸다. 종전에는 throw/indeterminate/thenable/불일치/
+//   기존 성공 영수증 replay 응답이 사후 착지 증거와 결합돼 복제 초기
+//   save에서 confirmed+DROP을 재발행했다. 자기 pending+착지 입증의
+//   해소 예외만 같은 요청 호출을 허용하되, pending이 지워진 깨끗한
+//   사후 readback에서 정확히 1회만 확정하고 이후 재생은 위 중복
+//   거부로 막는다.
 // v1.8.1 (#780 pending 경계, 닷 8089294495): 사후 readback에
 //   recoveryRequired/pendingReceiptId가 남아 있으면 착지 분류만으로
 //   confirmed/DROP을 주지 않는다. pending 검증은 단일 분류 함수
@@ -43,7 +52,7 @@
 //   가짜 PASS로 치지 않는다. 지급 확률(35%)·정본 정책 무변경,
 //   verified/applied=false 유지.
 export const MODULE_ID = 'ai_dungeon_ore_vein_v1';
-export const VERSION = '1.8.1';
+export const VERSION = '1.8.2';
 
 // Canonical IDs (main DUNGEON_META.ore_vein). Legacy aliases
 // ('hidden_ore_vein' / 'rusty_pickaxe_giant' / 'wind_ripper_boots')
@@ -139,7 +148,11 @@ export const ORE_VEIN_LEDGER_CONTRACT = Object.freeze({
     + 'readback) -> no confirm and no retry from classification alone, on '
     + 'either the commit or recoverOreVeinRewardState path, landed or not; '
     + 'only the exact request compareAndCommit clearing pending followed by '
-    + 'a clean readback confirms once; no DROP re-emission, no re-grant',
+    + 'a clean readback confirms once; a clean pre-commit landed readback '
+    + 'is a same-tx replay: compareAndCommit is not called at all and the '
+    + 'result is a duplicate rejection with no DROP re-emission, whatever '
+    + 'response shape (throw/indeterminate/success-replay/negative) the '
+    + 'host would have returned; no re-grant',
   // 미검증 범위 명시: 참조 원장 통과는 실제 호스트 영속 CAS나 오두막
   // 소비+save 원자 연동의 검증이 아니다.
   unverified: Object.freeze([
@@ -1235,6 +1248,12 @@ function readbackProvesCommit(ledger, request) {
 //   명시적 indeterminate는 착지 입증이 없으면 미착지 readback만으로
 //   풀지 않는다.
 // - 예외/비동기/결과 불일치도 착지 입증이 있을 때만 복원 확정한다.
+// - 단, 커밋 전부터 깨끗하게 착지해 있던 동일 tx(pre landed)는 이미
+//   지급이 끝난 재생이다: compareAndCommit 자체를 호출하지 않으므로
+//   throw/indeterminate/성공 영수증 replay 등 어떤 응답 형태도
+//   confirmed/DROP 재발행으로 바꿀 수 없다 (닷 8089623060). 자기
+//   pending+착지 입증의 해소 예외만 호출을 허용하고, pending이 지워진
+//   깨끗한 사후 readback에서 정확히 1회만 확정한다.
 // 포트는 호스트 코드이므로 메서드는 한 번만 읽어 한 번만 부른다.
 function commitRewardToLedger(ports, request) {
   const ledger = ledgerFromPorts(ports);
@@ -1246,20 +1265,9 @@ function commitRewardToLedger(ports, request) {
     ? { ok: true, recovered: true }
     : { ok: false, reason, ledgerReason, commitOutcome: 'indeterminate',
       retryable: false, recoveryRequired: true });
-  let commit;
-  try {
-    commit = ledger.compareAndCommit;
-  } catch {
-    return { ok: false, reason: 'LEDGER_COMMIT_FAILED',
-      commitOutcome: 'not_committed', retryable: false, recoveryRequired: false };
-  }
-  if (typeof commit !== 'function') {
-    return { ok: false, reason: 'REWARD_LEDGER_REQUIRED',
-      commitOutcome: 'not_committed', retryable: false, recoveryRequired: false };
-  }
-  // 커밋 전 정본 대조: 원장이 이미 다른 이력(prefix/digest 불일치)이면
-  // 커밋을 시도조차 하지 않아 상대 원장을 건드리지 않는다. 정확히 같은
-  // tx가 이미 착지한 경우만 원장 판정(복원 확정/중복 거절)에 맡긴다.
+  // 커밋 전 정본 대조를 compareAndCommit 접근보다 먼저 한다: 원장이
+  // 이미 다른 이력이거나 동일 tx가 깨끗하게 착지해 있으면 커밋 메서드를
+  // 읽지도/부르지도 않아 상대 원장과 지급 이벤트를 건드리지 않는다.
   const pre = classifyCommitReadback(ledger, request);
   // pending 진입 규칙: 다른 tx의 pending이거나, 자기 pending이라도 아직
   // 착지가 입증되지 않았으면 재시도/확정 금지 HOLD다. 자기 pending +
@@ -1272,6 +1280,15 @@ function commitRewardToLedger(ports, request) {
     return { ok: false, reason: 'LEDGER_RECOVERY_REQUIRED',
       ledgerReason: 'LEDGER_RECOVERY_REQUIRED',
       commitOutcome: 'indeterminate', retryable: false, recoveryRequired: true };
+  }
+  if (pre.classification === 'landed') {
+    // 동일 tx 재생: 지급은 이미 1회 확정됐다. 응답 형태를 만들 기회
+    // 자체를 주지 않는 중복 거부이며, DROP/영수증 소비는 재발행되지
+    // 않는다. 복원이 필요한 호출자는 recoverOreVeinRewardState로
+    // state만 동기화한다 (이벤트 없음).
+    return { ok: false, reason: 'LEDGER_COMMIT_REJECTED',
+      ledgerReason: 'RECEIPT_ALREADY_COMMITTED',
+      commitOutcome: 'not_committed', retryable: false, recoveryRequired: false };
   }
   if (pre.classification === 'unprovable') {
     if (pre.rb) {
@@ -1298,6 +1315,17 @@ function commitRewardToLedger(ports, request) {
         commitOutcome: 'not_committed', retryable: false, recoveryRequired: false };
     }
     if (readReason === 'LEDGER_READBACK_REQUIRED') {
+      // readback 자체가 없으면 착지 입증도 불가능하다. 커밋 메서드까지
+      // 없으면 종전대로 원장 포트 부재로 구분한다 (착지 재생 경로와 무관).
+      let commit;
+      try { commit = ledger.compareAndCommit; } catch {
+        return { ok: false, reason: 'LEDGER_COMMIT_FAILED',
+          commitOutcome: 'not_committed', retryable: false, recoveryRequired: false };
+      }
+      if (typeof commit !== 'function') {
+        return { ok: false, reason: 'REWARD_LEDGER_REQUIRED',
+          commitOutcome: 'not_committed', retryable: false, recoveryRequired: false };
+      }
       return { ok: false, reason: 'LEDGER_READBACK_MISMATCH',
         ledgerReason: readReason,
         commitOutcome: 'indeterminate', retryable: false, recoveryRequired: true };
@@ -1308,6 +1336,17 @@ function commitRewardToLedger(ports, request) {
         ? readReason : 'LEDGER_COMMIT_INDETERMINATE',
       ledgerReason: pre.read.ledgerReason ?? readReason,
       commitOutcome: 'indeterminate', retryable: false, recoveryRequired: true };
+  }
+  let commit;
+  try {
+    commit = ledger.compareAndCommit;
+  } catch {
+    return { ok: false, reason: 'LEDGER_COMMIT_FAILED',
+      commitOutcome: 'not_committed', retryable: false, recoveryRequired: false };
+  }
+  if (typeof commit !== 'function') {
+    return { ok: false, reason: 'REWARD_LEDGER_REQUIRED',
+      commitOutcome: 'not_committed', retryable: false, recoveryRequired: false };
   }
   let result;
   try {
@@ -1349,21 +1388,11 @@ function commitRewardToLedger(ports, request) {
       && (post.rb.recoveryRequired === true
         || post.rb.pendingReceiptId !== undefined);
     if (post.classification === 'landed' && !hasPending) {
-      if (pre.classification === 'not_committed') {
-        // 이번 호출에서 착지한 동일 tx: 거절 문자열과 무관하게 복원
-        // 확정 1회만 지급한다 (not_committed/retryable 반환 금지).
-        return { ok: true, recovered: true };
-      }
-      // 커밋 전부터 착지해 있던 동일 tx의 중복 거절: 이번 시도는 새로
-      // 커밋하지 않았고 재시도해도 재지급이 없어야 한다.
-      return {
-        ok: false,
-        reason: ledgerReason ? 'LEDGER_COMMIT_REJECTED' : 'LEDGER_COMMIT_FAILED',
-        ledgerReason,
-        commitOutcome: 'not_committed',
-        retryable: false,
-        recoveryRequired: false,
-      };
+      // 여기 도달하는 pre는 not_committed(이번 호출에서 착지)이거나
+      // 자기 pending+착지 입증(이번 호출이 pending을 지움)뿐이다.
+      // 깨끗한 착지는 pre에서 이미 중복 거부로 끝났으므로, 거절
+      // 문자열과 무관하게 복원 확정은 정확히 1회만 지급한다.
+      return { ok: true, recovered: true };
     }
     // 미착지 입증: 커밋 전 prefix 그대로이거나, prefix를 유지한 채 다른
     // tx가 먼저 착지해 revision이 앞섰고 이번 receipt가 원장에 없다.
