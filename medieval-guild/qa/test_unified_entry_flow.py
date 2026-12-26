@@ -322,9 +322,12 @@ def run_desktop(p, base):
         except Exception as e:
             print('unified hero ready timeout: %s' % e, flush=True)
         pg.wait_for_function("() => { const s = window.A1.debugState(); return s.stand && s.stand.blend >= 0.9; }", timeout=15000)
-        v4a = pg.evaluate("""() => { const s = window.A1.debugState(); const a = s.audio || {}; const eb = document.getElementById('a1ExpBar').getBoundingClientRect(); const bar = document.getElementById('barExp').getBoundingClientRect(); return { armed: s.armed, swordVis: s.hero.swordVisible, shieldVis: s.hero.shieldVisible, proc: s.weapon.procVisible, stand: s.stand.pose, blend: s.stand.blend, clip: s.hero.clip, muted: a.muted, current: a.current, paused: a.playing && a.playing.paused, src: a.playing && a.playing.src, tracks: a.trackIds, muteBtn: !!document.getElementById('a1MuteBtn'), expCx: (bar.left + bar.right) / 2, expBy: bar.bottom, expH: bar.height, vw: innerWidth, vh: innerHeight, curve: window.Act1Config.EXP_TO_NEXT[0] }; }""")
-        record('A.act1-v4-unarmed-stand', v4a['armed'] is False and v4a['swordVis'] is False and v4a['shieldVis'] is False and v4a['proc'] is False and v4a['stand'] == 'stand' and v4a['clip'] == 'Mx_Idle',
-               '맨몸 출발(검·방패 숨김 armed=%s sword=%s shield=%s) · 평화 구역 직립 대기 pose=%s blend=%s' % (v4a['armed'], v4a['swordVis'], v4a['shieldVis'], v4a['stand'], v4a['blend']))
+        v4a = pg.evaluate("""() => { const s = window.A1.debugState(); const a = s.audio || {}; const eb = document.getElementById('a1ExpBar').getBoundingClientRect(); const bar = document.getElementById('barExp').getBoundingClientRect(); return { armed: s.armed, swordVis: s.hero.swordVisible, shieldVis: s.hero.shieldVisible, capeVis: s.hero.capeVisible, proc: s.weapon.procVisible, eq: s.equipped, stand: s.stand.pose, blend: s.stand.blend, clip: s.hero.clip, muted: a.muted, current: a.current, paused: a.playing && a.playing.paused, src: a.playing && a.playing.src, tracks: a.trackIds, muteBtn: !!document.getElementById('a1MuteBtn'), expCx: (bar.left + bar.right) / 2, expBy: bar.bottom, expH: bar.height, vw: innerWidth, vh: innerHeight, curve: window.Act1Config.EXP_TO_NEXT[0] }; }""")
+        record('A.act1-v4-unarmed-stand', v4a['armed'] is False and v4a['swordVis'] is False and v4a['shieldVis'] is False and v4a['capeVis'] is False and v4a['proc'] is False and v4a['stand'] == 'stand' and v4a['clip'] == 'Mx_Idle',
+               '초기 장비 천옷만(검·방패·망토 3D 숨김 armed=%s sword=%s shield=%s cape=%s) · 평화 구역 직립 대기 pose=%s blend=%s' % (v4a['armed'], v4a['swordVis'], v4a['shieldVis'], v4a['capeVis'], v4a['stand'], v4a['blend']))
+        eq0 = v4a.get('eq') or {}
+        record('A.act1-v4-equip-cloth-only', (eq0.get('armor') or {}).get('id') == 'cloth_tunic' and all(eq0.get(k) is None for k in ('helm', 'cape', 'gloves', 'boots', 'weapon', 'offhand', 'belt', 'amulet', 'ring1', 'ring2')),
+               '초기 장비: 갑옷=%s · 나머지 10슬롯 빈 슬롯' % ((eq0.get('armor') or {}).get('name'),))
         record('A.act1-v4-audio-exp', v4a['muteBtn'] and len(v4a['tracks'] or []) == 7 and v4a['current'] in ('village', 'village-night') and v4a['paused'] is False and (v4a['src'] or '').startswith('bgm-act1-village') and abs(v4a['expCx'] - v4a['vw'] / 2) <= 2 and v4a['expBy'] <= v4a['vh'] - 4 and 4 <= v4a['expH'] <= 6 and v4a['curve'] == 60,
                'BGM %s 재생(src=%s paused=%s) · 음소거 버튼=%s · EXP 바 하단 중앙(중심 %.0f/%.0f bottom %.0f 높이 %.0fpx) · expToNext[0]=%s' % (v4a['current'], v4a['src'], v4a['paused'], v4a['muteBtn'], v4a['expCx'], v4a['vw'] / 2, v4a['expBy'], v4a['expH'], v4a['curve']))
         pg.evaluate("() => document.getElementById('a1MuteBtn').click()")
@@ -389,11 +392,13 @@ def run_desktop(p, base):
         record('A.claim-heirloom', st3['heirloom'] and st3['heirloom']['stage'] == 1 and st3['heirloom']['name'] == HEIRLOOM['mage']['name'] and st3['quests'][0]['done'] and st3['indoor']['chestDone'],
                json.dumps({'heirloom': st3['heirloom'], 'q1': st3['quests'][0], 'indoor': st3['indoor']}, ensure_ascii=False))
         try:
-            pg.wait_for_function("() => { const s = window.A1.debugState(); return s.armed === true && s.hero.armed === true && s.hero.swordVisible === true; }", timeout=6000)
+            pg.wait_for_function("() => { const s = window.A1.debugState(); return s.armed === true && s.hero.armed === true && s.hero.swordVisible === true && s.hero.shieldVisible === false && s.hero.capeVisible === false; }", timeout=6000)
         except Exception as e:
             print('unified equip wait timeout: %s' % e, flush=True)
-        v4eq = pg.evaluate("() => { const s = window.A1.debugState(); return { armed: s.armed, sword: s.hero.swordVisible, shield: s.hero.shieldVisible, stand: s.stand.pose }; }")
-        record('A.act1-v4-heirloom-equip', v4eq['armed'] and v4eq['sword'] and v4eq['shield'] and v4eq['stand'] == 'stand', '유품 수령 즉시 무기·방패 자동 착용 armed=%s sword=%s shield=%s (평화 구역 직립 대기 %s)' % (v4eq['armed'], v4eq['sword'], v4eq['shield'], v4eq['stand']))
+        v4eq = pg.evaluate("() => { const s = window.A1.debugState(); return { armed: s.armed, sword: s.hero.swordVisible, shield: s.hero.shieldVisible, cape: s.hero.capeVisible, eq: s.equipped, stand: s.stand.pose }; }")
+        eq1 = v4eq.get('eq') or {}
+        record('A.act1-v4-heirloom-equip', v4eq['armed'] and v4eq['sword'] and v4eq['shield'] is False and v4eq['cape'] is False and (eq1.get('weapon') or {}).get('id') == 'heirloom' and eq1.get('offhand') is None and eq1.get('cape') is None and v4eq['stand'] == 'stand',
+               '유품 수령 → 무기 슬롯에 유물 무기만 자동 장착 armed=%s sword=%s shield=%s cape=%s (방패·망토 빈 슬롯 유지 · 평화 구역 직립 대기 %s)' % (v4eq['armed'], v4eq['sword'], v4eq['shield'], v4eq['cape'], v4eq['stand']))
 
         # 나무 문 열기 → 통과 → 고향 마을
         pg.evaluate("() => { const p = window.A1.player; p.x = 2.6; p.z = 1.45; }")

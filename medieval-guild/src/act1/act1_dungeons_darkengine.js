@@ -1909,7 +1909,9 @@ export const CAMERA_PRESETS = Object.freeze({
     junction: Object.freeze({ id: 'junction', label: '갈림길·교차로', icon: '🔀', theta: 0.5, phi: 0.34, dist: 12.0, fov: 60, target: [0.2, 0.8, 0.2] }),
     hidden: Object.freeze({ id: 'hidden', label: '숨은 보물방', icon: '🗝️', theta: -0.85, phi: 0.66, dist: 2.5, fov: 68, target: [3.6, -1.5, -14.2] }),
     rest: Object.freeze({ id: 'rest', label: '휴식 화로', icon: '🔥', theta: 0.92, phi: 0.45, dist: 4.4, fov: 63, target: [7.6, -1.5, -9.0] }),
-    boss: Object.freeze({ id: 'boss', label: '녹슨 곡괭이 거인 홀', icon: '🪓', theta: 0.45, phi: 0.3, dist: 7.2, fov: 64, target: [14.3, -1.2, -26.2] })
+    /* 2026-12-26 — 기본 보스 프리셋이 전경 목재 지지대 빔(남동 프레임)을 앞에 두어 정면을 가리던 문제
+     *  수정: 보스 홀 입구(남서 아치)쪽에서 거인을 바라보는 클린 정면 각도(지지대 2개는 좌우로 비켜섬 · 시야 가림 0) */
+    boss: Object.freeze({ id: 'boss', label: '녹슨 곡괭이 거인 홀', icon: '🪓', theta: -0.45, phi: 0.24, dist: 5.35, fov: 70, target: [14.2, -0.45, -25.4] })
   }),
   forgotten_crypt: Object.freeze({
     overview: Object.freeze({ id: 'overview', label: '지하 묘지 전체', icon: '💀', theta: 0.36, phi: 0.6, dist: 82.0, fov: 44, target: [-3.0, 1.0, -15.0] }),

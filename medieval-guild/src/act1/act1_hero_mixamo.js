@@ -339,7 +339,11 @@
   const REST_BONE_NAMES = ['DEF-head', 'DEF-spine.003', 'DEF-spine.002', 'DEF-spine.001', 'DEF-hips', 'DEF-hand.R', 'DEF-forearm.L', 'DEF-hand.L'];
   let restBoneWorlds = {};
   const gearOn = { master: true, sword: true, shield: true, cape: true };
-  let armed = true;   /* 맨몸 출발: 전투 모듈이 setArmed(false) 로 시작하고 유품 수령 즉시 setArmed(true) */
+  /* 2026-12-26 장비 슬롯(실제 장착 상태) — act1 은 rig.setEquipment() 로 S.equipped 를 그대로 넘긴다.
+   * 망토·검·방패·투구·갑옷은 이 값이 true/장착일 때만 보인다. viewer-apose 단독 사용 호환을 위해 기본값은 모두 true,
+   * act1 전투 모듈은 생성 직후 setEquipment() 를 호출해 '천옷 1벌만' 상태로 덮어쓴다. */
+  const equipOn = { weapon: true, offhand: true, cape: true, helm: true, armor: 'cloth' };
+  let armed = true;   /* 레거시 호환: equipOn.weapon 의 별칭 */
   const gearAsset = { sword: null, shield: null };
   const gearLoading = { sword: false, shield: false };
   const gearRoot = { sword: null, shield: null };
@@ -1058,19 +1062,20 @@
 
   function applyGearVisibility() {
     const on = gearOn.master;
-    /* 2026-12-26 맨몸 출발 — armed=false 이면 검·방패를 숨긴다(천옷·망토는 그대로). 유품 수령 시 true */
-    if (gearRoot.sword) gearRoot.sword.visible = on && armed && gearOn.sword;
-    if (gearRoot.shield) gearRoot.shield.visible = on && armed && gearOn.shield;
-    const capeVis = on && gearOn.cape;
+    /* 2026-12-26 장비 슬롯 기준 — 검=무기 슬롯 · 방패=보조 슬롯 · 망토=망토 슬롯 · 천옷/갑옷=갑옷 슬롯.
+     * 빈 슬롯(null)이면 3D 메시도 보이지 않는다(가림용 꼼수가 아니라 실제 장착 상태를 그대로 반영). */
+    if (gearRoot.sword) gearRoot.sword.visible = on && equipOn.weapon && gearOn.sword;
+    if (gearRoot.shield) gearRoot.shield.visible = on && equipOn.offhand && gearOn.shield;
+    const capeVis = on && equipOn.cape && gearOn.cape;
     if (capeOuterMesh) capeOuterMesh.visible = capeVis;
     if (capeInnerMesh) capeInnerMesh.visible = capeVis;
     if (capeRimMesh) capeRimMesh.visible = capeVis;
     const bG = document.getElementById('btnGear'), bS = document.getElementById('btnSword');
     const bSh = document.getElementById('btnShield'), bC = document.getElementById('btnCape');
     if (bG) { bG.classList.toggle('active', on); bG.textContent = on ? '기사 장비 ON' : '기사 장비 OFF'; }
-    if (bS) bS.classList.toggle('active', on && armed && gearOn.sword);
-    if (bSh) bSh.classList.toggle('active', on && armed && gearOn.shield);
-    if (bC) bC.classList.toggle('active', on && gearOn.cape);
+    if (bS) bS.classList.toggle('active', on && equipOn.weapon && gearOn.sword);
+    if (bSh) bSh.classList.toggle('active', on && equipOn.offhand && gearOn.shield);
+    if (bC) bC.classList.toggle('active', on && equipOn.cape && gearOn.cape);
   }
 
   function attachGear() {
@@ -1096,7 +1101,7 @@
     capeSim.prevA = null; capeSim.prevV = null; capeSim.axS = 0; capeSim.azS = 0; capeSim.thPd = 0; capeSim.thSd = 0; capeSim.primed = false;
     capeSim.speed = 0.12; capeSim.ripple = 0.006; capeSim.thP = 0.10; capeSim.thS = 0;
     applyGearVisibility();
-    updateCape(0.016);
+    if (equipOn.cape) updateCape(0.016);
     if (heroRoot) heroRoot.updateMatrixWorld(true);
     updateShieldUpright();
   }
@@ -2152,12 +2157,25 @@
       applyShieldGuard();
       heroRoot.updateMatrixWorld(true);
       updateShieldUpright();
-      if (gearOn.master && gearOn.cape) updateCape(dt);
+      if (gearOn.master && equipOn.cape && gearOn.cape) updateCape(dt);
     };
     rig.setOutfit = function (mode) { setOutfit(mode); };
-    /* ── 2026-12-26: 맨몸 출발 — 유품 수령 전 검·방패 숨김 / 수령 즉시 표시 ── */
-    rig.setArmed = function (on) { armed = !!on; applyGearVisibility(); };
-    rig.isArmed = function () { return !!armed; };
+    /* ── 2026-12-26: 장비 슬롯 반영 — act1_combat 의 S.equipped 하나만 보고 외형을 갱신한다.
+     *    eq = { weapon, offhand, cape, helm: boolean, armor: 'cloth' | 'armor' | null } ── */
+    rig.setEquipment = function (eq) {
+      eq = eq || {};
+      equipOn.weapon = !!eq.weapon; equipOn.offhand = !!eq.offhand; equipOn.cape = !!eq.cape; equipOn.helm = !!eq.helm;
+      equipOn.armor = (eq.armor === 'cloth' || eq.armor === 'armor') ? eq.armor : null;
+      armed = equipOn.weapon;
+      OUTFIT.mode = equipOn.armor || 'base';
+      OUTFIT.helm = equipOn.armor === 'armor' && equipOn.helm;
+      applyOutfitVisibility();
+      applyGearVisibility();
+    };
+    rig.equipmentState = function () { return { weapon: equipOn.weapon, offhand: equipOn.offhand, cape: equipOn.cape, helm: equipOn.helm, armor: equipOn.armor }; };
+    /* 레거시 별칭 — 무기 슬롯만 토글 */
+    rig.setArmed = function (on) { equipOn.weapon = !!on; armed = equipOn.weapon; applyGearVisibility(); };
+    rig.isArmed = function () { return !!equipOn.weapon; };
     /* ── 2026-12-26: 평화 구역(오두막·마을) 직립 대기 — setStandIdle(true) 면 Mx_Idle 위에 직립 자세를 덮어쓴다 ── */
     rig.setStandIdle = function (on) { STAND.target = on ? 1 : 0; };
     rig.standInfo = function () {
@@ -2204,9 +2222,10 @@
       return {
         ready: !!rig.ready, error: rig.error, clip: currentClipName, oneShot: oneShotName || null,
         clips: clips.size, mixamoClips: mixamoClips.length, cloth: rig.outfitState(),
-        cape: !!capeOuterMesh, capeScene: !!(capeOuterMesh && capeOuterMesh.parent),
+        cape: !!capeOuterMesh, capeScene: !!(capeOuterMesh && capeOuterMesh.parent), capeVisible: !!(capeOuterMesh && capeOuterMesh.visible),
         grip: rig.gripInfo(), shield: rig.shieldInfo(),
-        armed: !!armed, swordVisible: !!(gearRoot.sword && gearRoot.sword.visible), shieldVisible: !!(gearRoot.shield && gearRoot.shield.visible),
+        equipped: rig.equipmentState(),
+        armed: !!equipOn.weapon, swordVisible: !!(gearRoot.sword && gearRoot.sword.visible), shieldVisible: !!(gearRoot.shield && gearRoot.shield.visible),
         stand: rig.standInfo(),
         bones: heroRoot ? (function () { var n = 0; heroRoot.traverse(function (o) { if (o.isBone) n++; }); return n; })() : 0
       };

@@ -285,11 +285,11 @@
     armR.position.set(ax, 1.08, 0); armR.rotation.z = -0.16; g.add(armR);
     var shL = new THREE.Mesh(new THREE.SphereGeometry(isF ? 0.085 : 0.1, 8, 7), cloakM); shL.position.set(-sx, 1.34, 0); g.add(shL);
     var shR = shL.clone(); shR.position.x = sx; g.add(shR);
-    if (opts.cape) {
-      var cape = new THREE.Mesh(new THREE.PlaneGeometry(isF ? 0.34 : 0.4, 0.78, 1, 1), new THREE.MeshLambertMaterial({ color: opts.cape, side: THREE.DoubleSide }));
-      cape.position.set(0, 1.0, -0.2); cape.rotation.x = 0.14; g.add(cape);
-      g.userData.cape = cape;
-    }
+    /* 2026-12-26 장비 슬롯 — 망토 조각은 항상 만들되 실제 장착(opts.cape)일 때만 보인다.
+     * act1_combat.syncHeroEquipment 가 S.equipped.cape 유무로 visible 를 갱신한다. */
+    var cape = new THREE.Mesh(new THREE.PlaneGeometry(isF ? 0.34 : 0.4, 0.78, 1, 1), new THREE.MeshLambertMaterial({ color: opts.cape || opts.cloak || '#5a4630', side: THREE.DoubleSide }));
+    cape.position.set(0, 1.0, -0.2); cape.rotation.x = 0.14; cape.visible = !!opts.cape; g.add(cape);
+    g.userData.cape = cape;
     g.userData.armL = armL; g.userData.armR = armR; g.userData.head = head;
     g.userData.torso = torso;
     g.userData.gender = isF ? 'f' : 'm';
@@ -586,10 +586,12 @@
       VILLAGE.api = { getHeight: H.getHeight, isBlocked: H.isBlocked, COLLISION: H.COLLISION, SPAWNS: H.SPAWNS, LAYOUT: H.LAYOUT,
         /* 2026-12-26 — PR #782 확장 마을 자동 반영 + 목책 울타리 충돌 + 시야 오클루더 */
         isInVillageSafeZone: H.isInVillageSafeZone, isValidMonsterSpawn: H.isValidMonsterSpawn, BUILDING_FOOTPRINTS: H.BUILDING_FOOTPRINTS,
+        inWheatField: H.inWheatField, inExpandedVillageGrounds: H.inExpandedVillageGrounds,
         VILLAGE_SAFE_ZONE: H.VILLAGE_SAFE_ZONE, PALISADE: H.PALISADE, PALISADE_WALL: H.PALISADE_WALL,
         resolvePalisadeMove: H.resolvePalisadeMove, palisadeGateAt: H.palisadeGateAt, isAtPalisadeWall: H.isAtPalisadeWall,
         FARM: H.FARM, BROOK: H.BROOK, WOODEN_SIGNS: H.WOODEN_SIGNS, sampleSignLabel: H.sampleSignLabel, OCCLUDER_GROUPS: H.OCCLUDER_GROUPS };
       WORLD.isInVillageSafeZone = function (x, z, r) { return H.isInVillageSafeZone(x, z, r || 0); };
+      WORLD.inWheatField = function (x, z, r) { return typeof H.inWheatField === 'function' ? H.inWheatField(x, z, r || 0) : false; };
       WORLD.isValidMonsterSpawn = function (x, z, r) { return H.isValidMonsterSpawn(x, z, r == null ? 0.45 : r); };
       WORLD.resolvePalisadeMove = function (px, pz, nx, nz, r) { return H.resolvePalisadeMove(px, pz, nx, nz, r == null ? 0.38 : r); };
       /* 단일 기준표 — 높이·경계·충돌·스폰이 전부 모듈 값을 쓴다 */
@@ -687,11 +689,19 @@
       m.rotation.x = -Math.PI / 2;
       m.scale.set(radius * 2.6, radius * 2.6, 1);
       m.position.y = 0.035;
-      m.renderOrder = 1;
+      m.renderOrder = 2;
       return m;
     } catch (e) { return null; }
   }
   WORLD.makeBlobShadow = makeBlobShadow;
+
+  /* 2026-12-26 접지 그림자 토글 — 절차 더미와 실제 3D 리그에 각각 a1Blob 이 있을 수 있어 전부 켜고 끈다 */
+  function setPlayerBlobVisible(playerGroup, vis) {
+    if (!playerGroup || typeof playerGroup.traverse !== 'function') return 0;
+    var n = 0;
+    playerGroup.traverse(function (o) { if (o && o.name === 'a1Blob') { o.visible = !!vis; n++; } });
+    return n;
+  }
 
   /* ============================================== 진입/전환 */
   WORLD.enterIndoor = function (playerGroup) {
@@ -700,8 +710,7 @@
     playerGroup.rotation.y = W.cabin.spawn.yaw;
     WORLD.camera = INDOOR.cam;
     if (playerGroup.parent !== INDOOR.scene) INDOOR.scene.add(playerGroup);
-    var blobIn = playerGroup.getObjectByName('a1Blob');
-    if (blobIn) blobIn.visible = false;
+    setPlayerBlobVisible(playerGroup, false);
     setCabinLayerVisible(cabinLive());
     setChiefLayerVisible(false);
     if (cabinLive()) CABIN3D.forceRender = true;
@@ -714,8 +723,7 @@
     playerGroup.rotation.y = sp.yaw;
     WORLD.camera = WORLD.cam;
     if (playerGroup.parent !== WORLD.scene) WORLD.scene.add(playerGroup);
-    var blobOut = playerGroup.getObjectByName('a1Blob');
-    if (blobOut) blobOut.visible = true;
+    setPlayerBlobVisible(playerGroup, true);
     setCabinLayerVisible(false);
     setChiefLayerVisible(false);
     VILLAGE.forceRender = true;
@@ -737,8 +745,7 @@
     playerGroup.rotation.y = an.spawn.yaw;
     WORLD.camera = INDOOR.cam;
     if (playerGroup.parent !== INDOOR.scene) INDOOR.scene.add(playerGroup);
-    var blobIn = playerGroup.getObjectByName('a1Blob');
-    if (blobIn) blobIn.visible = false;
+    setPlayerBlobVisible(playerGroup, false);
     setCabinLayerVisible(false);
     setChiefLayerVisible(chiefLive());
     if (chiefLive()) CHIEF3D.forceRender = true;
@@ -750,8 +757,7 @@
     playerGroup.rotation.y = sp.yaw;
     WORLD.camera = WORLD.cam;
     if (playerGroup.parent !== WORLD.scene) WORLD.scene.add(playerGroup);
-    var blobOut = playerGroup.getObjectByName('a1Blob');
-    if (blobOut) blobOut.visible = true;
+    setPlayerBlobVisible(playerGroup, true);
     setChiefLayerVisible(false);
     VILLAGE.forceRender = true;
   };
@@ -1792,7 +1798,15 @@
       return ((x * x) / (ex * ex) + ((z + 0.5) * (z + 0.5)) / (ez * ez)) <= 1;
     };
   }
-  /* 몬스터 스폰 적합 — 모듈 로드 전에는 안전지대·충돌체·경계만 보수적으로 막는다 */
+  /* 확장 마을 황금 밀밭 타원 — 모듈 로드 전에도 같은 좌표(FARM.field: -37.5, 2.5 · rx 11 · rz 12)로 스폰을 막는다 */
+  if (typeof WORLD.inWheatField !== 'function') {
+    WORLD.inWheatField = function (x, z, r) {
+      r = r || 0;
+      var dx = (x + 37.5) / (11.0 + r), dz = (z - 2.5) / (12.0 + r);
+      return dx * dx + dz * dz <= 1;
+    };
+  }
+  /* 몬스터 스폰 적합 — 모듈 로드 전에는 안전지대·밀밭·충돌체·경계만 보수적으로 막는다 */
   if (typeof WORLD.isValidMonsterSpawn !== 'function') {
     WORLD.isValidMonsterSpawn = function (x, z, r) {
       if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
@@ -1800,6 +1814,7 @@
       var b = W.bounds;
       if (x < b.minX + r || x > b.maxX - r || z < b.minZ + r || z > b.maxZ - r) return false;
       if (WORLD.isInVillageSafeZone(x, z, r)) return false;
+      if (WORLD.inWheatField(x, z, r + 0.6)) return false;
       var cs = WORLD.colliders || [];
       for (var i = 0; i < cs.length; i++) {
         var c = cs[i];

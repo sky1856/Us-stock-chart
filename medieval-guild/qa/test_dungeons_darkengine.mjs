@@ -166,6 +166,30 @@ for (const id of DUNGEON_IDS) {
   check(id + ' 알 수 없는 interact → null', d.interact('nope') === null);
 }
 
+/* ── A2. 광맥 굴 보스 기본 프리셋 — 나무 지지대 빔이 곡괭이 거인 정면을 가리지 않는 클린 정면 각도 (2026-12-26 잔여 수정) ── */
+{
+  const P = CAMERA_PRESETS.ore_vein.boss, B = SPAWNS.ore_vein.boss;
+  const cp = Math.cos(P.phi), hx = P.dist * cp * Math.sin(P.theta), hz = P.dist * cp * Math.cos(P.theta);
+  const camX = P.target[0] + hx, camZ = P.target[2] + hz;
+  const ex = (camX - 14.5) / 7.6, ez = (camZ + 27.0) / 6.8;   // 보스 홀 C5 타원(14.5,-27 · rx 7.6 · rz 6.8)
+  check('ore_vein.boss 프리셋 카메라가 보스 홀(14.5,-27 타원) 안 · 거인 앞쪽(+Z) 정면', ex * ex + ez * ez < 1 && camZ > B.z && Math.abs(camX - B.x) < 2.5 && P.theta < 0 && P.theta > -0.7,
+    { cam: [camX.toFixed(2), camZ.toFixed(2)], ellipse: +(ex * ex + ez * ez).toFixed(3), theta: P.theta });
+  /* 보스 홀 나무 지지대 2개(17.6,-23.2)-(16.2,-23.9) · (10.4,-24.4)-(11.2,-25.6) — 카메라→거인 사이에 들어와 화면을 가리는가 */
+  const frames = [[[17.6, -23.2], [16.2, -23.9]], [[10.4, -24.4], [11.2, -25.6]]];
+  const ax = B.x - camX, az = B.z - camZ, aLen = Math.hypot(ax, az), ux = ax / aLen, uz = az / aLen;
+  let blocked = [];
+  for (const seg of frames) for (let k = 0; k <= 4; k++) {
+    const px = seg[0][0] + (seg[1][0] - seg[0][0]) * k / 4, pz = seg[0][1] + (seg[1][1] - seg[0][1]) * k / 4;
+    const vx = px - camX, vz = pz - camZ, vl = Math.hypot(vx, vz);
+    if (vl >= aLen - 0.1) continue;                        // 거인보다 뒤 → 가림 아님
+    const ang = Math.acos(Math.max(-1, Math.min(1, (vx * ux + vz * uz) / vl))) * 180 / Math.PI;
+    if (ang < 16) blocked.push({ px: +px.toFixed(1), pz: +pz.toFixed(1), ang: +ang.toFixed(1), d: +vl.toFixed(2) });
+  }
+  check('ore_vein.boss — 지지대 빔이 거인 정면(±16° 각폭)을 가리지 않음(가림 0)', blocked.length === 0 && aLen > 4.0, { blocked, dist: +aLen.toFixed(2) });
+  check('ore_vein.boss — 거인 머리까지 시야에 들어오는 높이(목표 y -0.45 · 카메라 y 0 이상 1.2 미만)', P.target[1] >= -0.8 && P.target[1] <= 0.2 && (B.y + P.dist * Math.sin(P.phi)) > B.y && P.fov >= 64 && P.fov <= 72,
+    { targetY: P.target[1], camY: +(B.y + P.dist * Math.sin(P.phi)).toFixed(2), fov: P.fov });
+}
+
 /* ── B. 높이 함수 ── */
 {
   // wolf_den
