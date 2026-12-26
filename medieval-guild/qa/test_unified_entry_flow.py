@@ -340,12 +340,12 @@ def run_desktop(p, base):
                '유품 없이 상자 미개봉 오두막 실내 시작 (heirloom=%s q1=%s)' % (st['heirloom'], st['quests'][0]['done']))
         record('A.act1-spawn-cabin', abs(wkd['pos']['x'] - 1.32) < 0.6 and abs(wkd['pos']['z'] - (-0.78)) < 0.6,
                'spawn=%s (오두막 침대 옆 — 상자 쪽을 바라봄)' % wkd['pos'])
-        ui = pg.evaluate("() => ({ hero: document.getElementById('a1HeroName').textContent, gender: document.getElementById('a1Gender').textContent, bodyName: document.body.dataset.heroName, bodyG: document.body.dataset.gender, cls: document.getElementById('a1ClassName').textContent, weap: document.getElementById('a1WeapName').textContent, hook: typeof (window.ACT1_HOOKS && window.ACT1_HOOKS.playFatherFlashback), hookObj: !!window.ACT1_HOOKS, hookSrc: String((window.ACT1_HOOKS && window.ACT1_HOOKS.flashbackVideoSrc) || ''), goddessHookSlot: 'playGoddessDescent' in (window.ACT1_HOOKS || {}), goddessHook: typeof (window.ACT1_HOOKS && window.ACT1_HOOKS.playGoddessDescent), goddessVideo: String((window.ACT1_HOOKS && window.ACT1_HOOKS.goddessDescentVideoSrc) || ''), qbox: !!document.getElementById('a1QuestBox') && document.getElementById('a1QuestBox').classList.contains('a1-hidden') === false })")
+        ui = pg.evaluate("() => ({ hero: document.getElementById('a1HeroName').textContent, gender: document.getElementById('a1Gender').textContent, bodyName: document.body.dataset.heroName, bodyG: document.body.dataset.gender, cls: document.getElementById('a1ClassName').textContent, weap: document.getElementById('a1WeapName').textContent, hook: typeof (window.ACT1_HOOKS && window.ACT1_HOOKS.playFatherFlashback), hookObj: !!window.ACT1_HOOKS, hookSrc: String((window.ACT1_HOOKS && window.ACT1_HOOKS.flashbackVideoSrc) || ''), goddessHookSlot: 'playGoddessDescent' in (window.ACT1_HOOKS || {}), goddessHook: typeof (window.ACT1_HOOKS && window.ACT1_HOOKS.playGoddessDescent), goddessVideo: String((window.ACT1_HOOKS && window.ACT1_HOOKS.goddessDescentVideoSrc) || ''), qbox: !!document.getElementById('a1HudV3') && !!document.getElementById('a1QuestToggle') && !!window.A1Hud })")
         record('A.act1-hero-ui', ui['hero'] == '별빛' and ui['gender'] == '여성' and ui['bodyName'] == '별빛' and ui['bodyG'] == 'f' and ui['cls'] == '마법사' and ui['weap'] == HEIRLOOM['mage']['name'],
                json.dumps(ui, ensure_ascii=False))
         record('A.act1-hook-global', ui['hookObj'] and ui['hook'] == 'function' and ui['hookSrc'].endswith('assets/video/father-flashback.mp4'), 'window.ACT1_HOOKS.playFatherFlashback=%s · 회상 영상=%s (뮤즈 시네마 영상 배선)' % (ui['hook'], ui['hookSrc']))
         record('A.act1-goddess-hook', ui['goddessHookSlot'] and ui['goddessHook'] == 'function' and ui['goddessVideo'].endswith('assets/video/goddess-descent.mp4') and ui['qbox'],
-               'window.ACT1_HOOKS.playGoddessDescent=%s(승인 강림 시네마 · 자동 1회) · 영상=%s · 좌상단 퀘스트 추적기=%s' % (ui['goddessHook'], ui['goddessVideo'], ui['qbox']))
+               'window.ACT1_HOOKS.playGoddessDescent=%s(승인 강림 시네마 · 자동 1회) · 영상=%s · HUD v3(우상단 퀘스트 1줄 스트립)=%s' % (ui['goddessHook'], ui['goddessVideo'], ui['qbox']))
         try:
             pg.wait_for_function("() => { const c = window.A1.debugState().cabin; return !!(c && c.ready === true); }", timeout=25000)
         except Exception as e:
@@ -360,20 +360,28 @@ def run_desktop(p, base):
         except Exception as e:
             print('unified hero ready timeout: %s' % e, flush=True)
         pg.wait_for_function("() => { const s = window.A1.debugState(); return s.stand && s.stand.blend >= 0.9; }", timeout=15000)
-        v4a = pg.evaluate("""() => { const s = window.A1.debugState(); const a = s.audio || {}; const eb = document.getElementById('a1ExpBar').getBoundingClientRect(); const bar = document.getElementById('barExp').getBoundingClientRect(); return { armed: s.armed, swordVis: s.hero.swordVisible, shieldVis: s.hero.shieldVisible, capeVis: s.hero.capeVisible, proc: s.weapon.procVisible, eq: s.equipped, stand: s.stand.pose, blend: s.stand.blend, clip: s.hero.clip, muted: a.muted, current: a.current, paused: a.playing && a.playing.paused, src: a.playing && a.playing.src, tracks: a.trackIds, muteBtn: !!document.getElementById('a1MuteBtn'), expCx: (bar.left + bar.right) / 2, expBy: bar.bottom, expH: bar.height, vw: innerWidth, vh: innerHeight, curve: window.Act1Config.EXP_TO_NEXT[0] }; }""")
+        v4a = pg.evaluate("""() => { const s = window.A1.debugState(); const a = s.audio || {}; const eb = document.getElementById('a1ExpBar').getBoundingClientRect(); const bar = document.getElementById('barExp').getBoundingClientRect(); return { armed: s.armed, swordVis: s.hero.swordVisible, shieldVis: s.hero.shieldVisible, capeVis: s.hero.capeVisible, proc: s.weapon.procVisible, eq: s.equipped, stand: s.stand.pose, blend: s.stand.blend, clip: s.hero.clip, muted: a.muted, current: a.current, paused: a.playing && a.playing.paused, src: a.playing && a.playing.src, tracks: a.trackIds, muteBtn: !!document.getElementById('a1HudV3'), expCx: (bar.left + bar.right) / 2, expBy: bar.bottom, expH: bar.height, expW: bar.width, vw: innerWidth, vh: innerHeight, curve: window.Act1Config.EXP_TO_NEXT[0] }; }""")
         record('A.act1-v4-unarmed-stand', v4a['armed'] is False and v4a['swordVis'] is False and v4a['shieldVis'] is False and v4a['capeVis'] is False and v4a['proc'] is False and v4a['stand'] == 'stand' and v4a['clip'] == 'Mx_Idle',
                '초기 장비 천옷만(검·방패·망토 3D 숨김 armed=%s sword=%s shield=%s cape=%s) · 평화 구역 직립 대기 pose=%s blend=%s' % (v4a['armed'], v4a['swordVis'], v4a['shieldVis'], v4a['capeVis'], v4a['stand'], v4a['blend']))
         eq0 = v4a.get('eq') or {}
         record('A.act1-v4-equip-cloth-3', (eq0.get('armor') or {}).get('id') == 'cloth_top' and (eq0.get('pants') or {}).get('id') == 'cloth_pants' and (eq0.get('boots') or {}).get('id') == 'cloth_boots' and all(eq0.get(k) is None for k in ('helm', 'cape', 'gloves', 'weapon', 'offhand', 'belt', 'amulet', 'ring1', 'ring2')),
                '초기 장비 3종: %s · %s · %s · 나머지 9슬롯 빈 슬롯' % ((eq0.get('armor') or {}).get('name'), (eq0.get('pants') or {}).get('name'), (eq0.get('boots') or {}).get('name')))
-        record('A.act1-v4-audio-exp', v4a['muteBtn'] and len(v4a['tracks'] or []) == 8 and v4a['current'] in ('village', 'village-night') and v4a['paused'] is False and (v4a['src'] or '').startswith('bgm-act1-village') and abs(v4a['expCx'] - v4a['vw'] / 2) <= 2 and v4a['expBy'] <= v4a['vh'] - 4 and 4 <= v4a['expH'] <= 6 and v4a['curve'] == 60,
+        record('A.act1-v4-audio-exp', v4a['muteBtn'] and len(v4a['tracks'] or []) == 8 and v4a['current'] in ('village', 'village-night') and v4a['paused'] is False and (v4a['src'] or '').startswith('bgm-act1-village') and abs(v4a['expCx'] - v4a['vw'] / 2) <= 2 and abs(v4a['expBy'] - v4a['vh']) <= 0.8 and 3 <= v4a['expH'] <= 5 and abs(v4a['expW'] - v4a['vw']) <= 1 and v4a['curve'] == 60,
                'BGM %s 재생(src=%s paused=%s) · 음소거 버튼=%s · EXP 바 하단 중앙(중심 %.0f/%.0f bottom %.0f 높이 %.0fpx) · expToNext[0]=%s' % (v4a['current'], v4a['src'], v4a['paused'], v4a['muteBtn'], v4a['expCx'], v4a['vw'] / 2, v4a['expBy'], v4a['expH'], v4a['curve']))
-        pg.evaluate("() => document.getElementById('a1MuteBtn').click()")
+        # HUD v3 — 음소거 토글은 우상단 4번째 실버 아이콘(☰ 메뉴) 팝오버 안 '소리 끄기/켜기' 버튼
+        pg.evaluate("() => window.A1.toggleMenu('menu')")
+        pg.wait_for_timeout(220)
+        v4m0 = pg.evaluate("() => { const p = document.getElementById('a1MenuPop'); const b = document.getElementById('a1MpSoundBtn'); return { open: window.A1.menuState().open, vis: !p.classList.contains('a1-hidden'), btn: b ? b.textContent.trim() : null, hasSkills: p.textContent.indexOf('기본 공격') >= 0, hasSound: p.textContent.indexOf('사운드') >= 0 }; }")
+        pg.evaluate("() => document.getElementById('a1MpSoundBtn').click()")
         pg.wait_for_timeout(250)
-        v4m = pg.evaluate("() => { const a = window.Act1Audio.debugState(); return { muted: a.muted, paused: a.playing.paused, label: document.getElementById('a1MuteBtn').getAttribute('aria-label') }; }")
-        pg.evaluate("() => document.getElementById('a1MuteBtn').click()")
+        v4m = pg.evaluate("() => { const a = window.Act1Audio.debugState(); const b = document.getElementById('a1MpSoundBtn'); return { muted: a.muted, paused: a.playing.paused, label: b ? b.textContent.trim() : null, txt: document.getElementById('a1MenuPop').textContent.indexOf('꺼짐') >= 0 }; }")
+        pg.evaluate("() => document.getElementById('a1MpSoundBtn').click()")
         pg.wait_for_timeout(300)
-        record('A.act1-v4-mute-toggle', v4m['muted'] and v4m['paused'] and v4m['label'] == '소리 켜기', '음소거 토글 → muted=%s paused=%s aria=%s' % (v4m['muted'], v4m['paused'], v4m['label']))
+        v4m2 = pg.evaluate("() => { const a = window.Act1Audio.debugState(); const b = document.getElementById('a1MpSoundBtn'); return { muted: a.muted, paused: a.playing.paused, label: b ? b.textContent.trim() : null }; }")
+        pg.evaluate("() => window.A1.closeMenu()")
+        pg.wait_for_timeout(120)
+        record('A.act1-v4-mute-toggle', v4m0['open'] == 'menu' and v4m0['vis'] and v4m0['hasSkills'] and v4m0['hasSound'] and v4m0['btn'] == '소리 끄기' and v4m['muted'] and v4m['paused'] and v4m['label'] == '소리 켜기' and v4m['txt'] and (not v4m2['muted']) and (not v4m2['paused']) and v4m2['label'] == '소리 끄기',
+               'HUD v3 메뉴 팝오버(스킬+소리) → 음소거 토글 muted=%s paused=%s 버튼="%s" → 다시 켜짐 muted=%s 버튼="%s"' % (v4m['muted'], v4m['paused'], v4m['label'], v4m2['muted'], v4m2['label']))
         record('A.act1-hud-v89', hud['roots'] == ['a1Minimap'] and hud['canvas'] == 1 and hud['mmDrawn'] > 3000 and hud['belt'] == 0 and hud['layout']['overlaps'] == [] and hud['layout']['outOfViewport'] == [],
                '미니맵 %s·캔버스 %d·픽셀 %d·벨트 %d·overlaps=%s' % (hud['roots'], hud['canvas'], hud['mmDrawn'], hud['belt'], hud['layout']['overlaps']))
         # 다크엔진 3D 고향 마을 — 절차 건물 7동 · GLB 6종 11슬롯 · 실사 숲
@@ -607,7 +615,7 @@ def run_mobile(p, base):
         pg.evaluate("() => document.getElementById('a1FlashVideoSkip').click()")
         wait_cinema_return(pg, timeout=20000)
         fb2 = pg.evaluate("() => window.A1.flashback()")
-        ret_m = pg.evaluate("() => ({ op: window.A1.opening(), pos: window.A1.debugState().playerPos, pop: !document.getElementById('a1ItemPop').classList.contains('a1-hidden'), tAct: !document.getElementById('tAct').classList.contains('a1-hidden') })")
+        ret_m = pg.evaluate("() => ({ op: window.A1.opening(), pos: window.A1.debugState().playerPos, pop: !document.getElementById('a1ItemPop').classList.contains('a1-hidden'), tAct: !document.getElementById('tAct').classList.contains('is-hidden') })")
         record('C.cinema-return-mobile', fb2['phase'] == 'done' and fb2['active'] is False and ret_m['op']['cinemaDone'] is True and (not ret_m['pop']) and ret_m['tAct'] and abs(ret_m['pos']['x'] + 0.88) < 0.06 and abs(ret_m['pos']['z'] + 0.42) < 0.06,
                '회상 스킵 → 상자 앞 복귀 phase=%s pos=%s 상호작용 버튼=%s · 설명창은 열기 전까지 숨김=%s' % (fb2['phase'], ret_m['pos'], ret_m['tAct'], not ret_m['pop']))
         pg.tap('#tAct')
@@ -688,6 +696,7 @@ def run_hooks(p, base):
         pg.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=6000)
         pg.wait_for_timeout(250)
         late = pg.evaluate("() => ({ fb: window.A1.flashback(), calls: window.__hookCalls || [], done: !!window.__hookDone, heirloom: window.A1.debugState().heirloom, popName: document.getElementById('popName').textContent.trim(), rarity: document.querySelector('#a1ItemPop .rarity').textContent.replace(/\\s+/g,' ').trim() })")
+        ctx.close()   # QA: 헤드리스 SwiftShader 메모리 절약 — D3 세 번째 컨텍스트의 셰이더 컴파일 실패 방지
         # D2
         ctx2 = browser.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1)
         pg2 = ctx2.new_page(); track_errors(pg2, {'console': [], 'page': [], 'http': []})
@@ -710,6 +719,7 @@ def run_hooks(p, base):
         l2 = pg2.evaluate("() => ({ fb: window.A1.flashback(), popName: document.getElementById('popName').textContent.trim(), rarity: document.querySelector('#a1ItemPop .rarity').textContent.replace(/\\s+/g,' ').trim() })")
         record('D2.promise-hook', e2['fb']['source'] == 'hook' and e2['fb']['active'] and (not e2['pop']) and l2['fb']['phase'] == 'done' and HEIRLOOM['warrior']['name'] in l2['popName'] and 'Lv 1 아버지의 유품' in l2['rarity'],
                'Promise 훅 resolve 후 팝업: source=%s phase=%s name=%s' % (e2['fb']['source'], l2['fb']['phase'], l2['popName']))
+        ctx2.close()
         # D3
         ctx3 = browser.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1)
         pg3 = ctx3.new_page(); b3 = {'console': [], 'page': [], 'http': []}; track_errors(pg3, b3)
