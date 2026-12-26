@@ -12,6 +12,17 @@
 //   흉벽(배틀먼트) · 아치형 출입구 · 좁은 아치 창 · 낡아 찢긴 붉은 깃발 · 북동 상단 붕괴 · 화로/등롱 조명의 사각 돌 망루로 재제작.
 //   + HF ZeroGPU(SF3D) 실사 .glb 4종(정찰대장·고블린·어린 늑대·들쥐 = assets/models/field/)을 동적 GLTFLoader 로 실배치
 //     (실패 시 절차 메쉬 폴백 유지 · 슬라임은 관절 0 · 반투명 젤리 셰이더 유지).
+// · 박지훈 님 지시(2026-12-26, "산맥도" · "망루 원래 좀 부서진 느낌인데 지금은 완성형이네" · "필드 잔디바닥이 너무 한색으로"
+//   · 최종 승인 시안 concept-zone3-ruined-watchtower-v2.png):
+//   - 원경을 마을(PR #782)과 동급의 4겹 입체 음영 산맥(288×13 격자 · 정점 법선 태양 내적 · 능선 림라이트 · 골짜기 안개 · 공기 원근)으로 교체,
+//     하늘 셰이더 유니폼을 공유해 구역 대기에 연동 + 발치 앞구릉 3겹·중경 소나무/바위 언덕/발치 능선 링(HillPines·HillRocks).
+//   - 지면을 3겹 회전 샘플 + fbm 매크로 얼룩의 다층 노이즈 블렌딩(terrainBlend)으로 — 이끼 초록·올리브 잔디·마른 풀·길가/망루 발치 흙·잔자갈 (1m 타일 반복 0).
+//   - 낡은 망루를 비대칭 폐허로: crownKeep 남면 우측 1/3 계단 붕괴(최저 6단)·문 위 왕관 깎음·빠진 석재 구멍 10·균열 5·그을음/이끼 데칼 18·
+//     덩굴 5줄(잎 61)·남면 붕괴 골 아래 접지 돌무더기 36(floating=0)·부러진 장선·찢긴 천 조각/기울어진 깃대. 무너진 아치의 공중 매달림 제거.
+//   - 3구역 환경 밀도: 마른 갈대 1,400+ · 관목 130+ · 이끼 바위 56 · 아덴 소나무 18보강 · 수레 잔해 · 천막 · 불타는 모닥불 · 횃불 2 ·
+//     부러진 창 6/방패 3 · 목책/고삐 울타리 11기둥 · 노을 먼지 170 + 발치 골짜기 박무 54.
+//   - 낡은 군마 1필을 망루 앞 남동 길옆 말뚝(113.2, 5.0)에 재배치·모델 개편(어두운 밤색 털 · 안장포 · 갈기/꼬리 · 노을 키라이트).
+//   - 미리보기 캡처: qa/capture_east_field_dense.py → downloads/east-field-dense-{zone3,zone3-wide,horse,zone1,zone1-2}.png
 //
 // · 좌표계: 로컬 1유닛 = 1m · +X 가 마을에서 동쪽 사냥터로 나아가는 방향. 서쪽 문(성문 잔문) x≈1.6 → 3구역 망루 x≈122.
 //   (마을 모듈 act1_hometown_darkengine.js 의 동쪽 출구 [17, 2.3] 뒤로 이어지는 별도 필드 씬 — 기존 파일 0줄 수정)
@@ -218,12 +229,12 @@ export const ATMOS = Object.freeze({
     focus: [68, 4.5, 0], shadowExtent: 30
   }),
   watchtower: Object.freeze({
-    sunDir: [-0.52, 0.20, -0.58], sunColor: 0xff9a56, sunIntensity: 4.0,
-    skyTop: 0x3b4259, skyMid: 0xb36a4e, skyHorizon: 0xefa15e, skyGround: 0x8e6048,
-    fogColor: 0xc4835c, fogDensity: 0.0070,
-    hemiSky: 0x8892b8, hemiGround: 0x5c4436, hemiIntensity: 0.78,
-    fillColor: 0x7d86a8, fillIntensity: 0.60, bounceColor: 0xff8a50, bounceIntensity: 0.34,
-    ambColor: 0x4a3c3a, ambIntensity: 0.48, exposure: 1.30,
+    sunDir: [-0.52, 0.20, -0.58], sunColor: 0xffb066, sunIntensity: 3.6,
+    skyTop: 0x46506b, skyMid: 0xc4885c, skyHorizon: 0xf4bf86, skyGround: 0x9c7052,
+    fogColor: 0xcf9c74, fogDensity: 0.0066,
+    hemiSky: 0x9298b8, hemiGround: 0x5c4436, hemiIntensity: 0.86,
+    fillColor: 0x888eb2, fillIntensity: 0.66, bounceColor: 0xff9a5e, bounceIntensity: 0.30,
+    ambColor: 0x4a3c3a, ambIntensity: 0.50, exposure: 1.30,
     focus: [114, 8.5, 0.5], shadowExtent: 30
   })
 });
@@ -282,9 +293,25 @@ export const LAYOUT = Object.freeze({
     Object.freeze({ x: 33.0, z: 15.5, species: 'oak', scale: 0.96, seed: 2203 }),
     Object.freeze({ x: 14.0, z: -11.0, species: 'oak', scale: 0.9, seed: 2204 }),
     Object.freeze({ x: 42.0, z: -10.5, species: 'pine', scale: 1.04, seed: 2205 }),
-    // 3구역 폐허 가장자리 소나무(앙상한 분위기)
-    Object.freeze({ x: 95.5, z: -15.5, species: 'pine', scale: 0.95, seed: 2301 }),
-    Object.freeze({ x: 94.5, z: 17.0, species: 'pine', scale: 0.92, seed: 2302 })
+    // 3구역 폐허 가장자리 소나무(아덴 실사 다층 수형) — 기본 카메라(남서쪽) 시야 중심을 비우고 좌우·뒤 사면을 프레임
+    Object.freeze({ x: 94.5, z: -20.5, species: 'pine', scale: 0.95, seed: 2301 }),
+    Object.freeze({ x: 95.0, z: 21.5, species: 'pine', scale: 0.92, seed: 2302 }),
+    Object.freeze({ x: 98.5, z: 20.5, species: 'pine', scale: 1.0, seed: 2303 }),
+    Object.freeze({ x: 100.0, z: -19.5, species: 'pine', scale: 1.1, seed: 2304 }),
+    Object.freeze({ x: 105.5, z: -16.5, species: 'pine', scale: 1.05, seed: 2306 }),
+    Object.freeze({ x: 109.5, z: 18.5, species: 'pine', scale: 1.08, seed: 2307 }),
+    Object.freeze({ x: 112.0, z: -14.5, species: 'pine', scale: 0.98, seed: 2308 }),
+    Object.freeze({ x: 117.0, z: 17.0, species: 'pine', scale: 1.02, seed: 2309 }),
+    Object.freeze({ x: 119.0, z: -16.5, species: 'pine', scale: 1.1, seed: 2310 }),
+    Object.freeze({ x: 126.0, z: 11.8, species: 'pine', scale: 0.96, seed: 2311 }),
+    Object.freeze({ x: 127.0, z: 15.5, species: 'pine', scale: 1.04, seed: 2312 }),
+    Object.freeze({ x: 131.5, z: -13.5, species: 'pine', scale: 1.0, seed: 2313 }),
+    Object.freeze({ x: 132.5, z: 9.0, species: 'pine', scale: 0.92, seed: 2314 }),
+    Object.freeze({ x: 108.5, z: 21.5, species: 'pine', scale: 0.9, seed: 2315 }),
+    Object.freeze({ x: 126.0, z: -15.5, species: 'pine', scale: 1.06, seed: 2316 }),
+    Object.freeze({ x: 95.0, z: -25.0, species: 'pine', scale: 0.94, seed: 2317 }),
+    Object.freeze({ x: 136.5, z: 3.5, species: 'pine', scale: 1.02, seed: 2318 }),
+    Object.freeze({ x: 134.0, z: -2.0, species: 'pine', scale: 0.96, seed: 2319 })
   ])
 });
 
@@ -310,10 +337,14 @@ export const COLLISION = Object.freeze({
     Object.freeze({ id: 'brazier_1', label: '화로 1', x: 116.25, z: -4.6, r: 0.55 }),
     Object.freeze({ id: 'brazier_2', label: '화로 2', x: 116.25, z: 0.05, r: 0.55 }),
     Object.freeze({ id: 'flagpole', label: '붉은 깃발 기둥', x: 115.4, z: -7.55, r: 0.4 }),
-    Object.freeze({ id: 'horse_post', label: '군마 고삐 말뚝', x: 120.4, z: 2.6, r: 0.35 }),
+    Object.freeze({ id: 'horse_post', label: '군마 고삐 말뚝', x: 113.2, z: 5.0, r: 0.6 }),
     Object.freeze({ id: 'boss', label: '정찰대장', x: 109.8, z: 1.4, r: 0.75 }),
     Object.freeze({ id: 'dead_tree_1', label: '앙상한 나무 1', x: 103.5, z: -10.5, r: 0.5 }),
-    Object.freeze({ id: 'dead_tree_2', label: '앙상한 나무 2', x: 114.5, z: 11.5, r: 0.5 })
+    Object.freeze({ id: 'dead_tree_2', label: '앙상한 나무 2', x: 133.0, z: 13.2, r: 0.5 }),
+    Object.freeze({ id: 'campfire_3', label: '전장 모닥불', x: 108.2, z: -3.7, r: 0.72 }),
+    Object.freeze({ id: 'cart_wreck', label: '수레 잔해', x: 100.2, z: -4.4, r: 1.5 }),
+    Object.freeze({ id: 'tent_ruin', label: '무너진 천막', x: 120.5, z: 12.2, r: 2.1 }),
+    Object.freeze({ id: 'rubble_s', label: '망루 붕괴 돌무더기(남)', x: 122.4, z: 3.6, r: 1.8 })
   ])
 });
 
@@ -806,6 +837,42 @@ function buildTextures(factory) {
     }));
   })();
 
+  // 마른 갈대·억새 카드 — 노을에 물든 금갈색 줄기 14가닥 + 이삭 (3구역 고원·언덕 풀숲)
+  T.reed = (() => {
+    const W = 64, H = 64;
+    const data = new Uint8Array(W * H * 4);
+    const rng = mulberry32(0x2eed);
+    const stalks = [];
+    for (let i = 0; i < 14; i++) stalks.push({ baseX: 0.5 + (rng() - 0.5) * 0.5, lean: (rng() - 0.5) * 0.58, len: 0.6 + rng() * 0.4, w: 0.015 + rng() * 0.015, tint: rng(), head: rng() < 0.55 });
+    for (let py = 0; py < H; py++) {
+      const v = (py + 0.5) / H;
+      for (let px = 0; px < W; px++) {
+        const u = (px + 0.5) / W;
+        let best = 0, br = 0, bg = 0, bb = 0;
+        for (let i = 0; i < stalks.length; i++) {
+          const s = stalks[i];
+          const t = v / s.len;
+          if (t < 0 || t > 1) continue;
+          const cx = s.baseX + s.lean * t * t;
+          const hw = s.w * (1 - t * 0.72);
+          let cov = clamp((hw - Math.abs(u - cx)) * W * 0.5 + 0.5, 0, 1);
+          if (s.head && t > 0.82) cov = Math.max(cov, clamp((0.03 - Math.abs(u - cx - 0.012)) * W * 0.5 + 0.5, 0, 1) * clamp((t - 0.82) * 16, 0, 1));
+          if (cov > best) {
+            best = cov;
+            const gg = 0.72 + 0.28 * s.tint;
+            br = lerp(112, 214, t) * gg; bg = lerp(96, 176, t) * gg; bb = lerp(52, 108, t) * gg;
+          }
+        }
+        const i = (py * W + px) * 4;
+        data[i] = c8(br); data[i + 1] = c8(bg); data[i + 2] = c8(bb); data[i + 3] = Math.round(best * 255);
+      }
+    }
+    return factory.register(Object.assign(new THREE.DataTexture(data, W, H, THREE.RGBAFormat), {
+      wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, magFilter: THREE.LinearFilter,
+      minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, colorSpace: THREE.SRGBColorSpace, needsUpdate: true
+    }));
+  })();
+
   // 들꽃 카드 — 흰·노랑 꽃송이 3개
   T.flower = (() => {
     const W = 64, H = 64;
@@ -872,6 +939,21 @@ function buildTextures(factory) {
       minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, colorSpace: THREE.SRGBColorSpace, needsUpdate: true
     }));
   })();
+
+  // 그을음·이끼 얼룩 데칼 — 망루 벽면 노화 자국(가산 아님 · 알파 블랏)
+  T.soot = createAlphaTex(64, 64, (u, v) => {
+    const n = pfbm(u, v * 0.55, 5, 3, 811, 3);
+    const streak = pn(u, v, 16, 2, 817);
+    const edge = Math.min(Math.min(u, 1 - u) * 5.0, Math.min(v * 5.0, (1 - v) * 2.4));
+    const a = clamp((n * 0.9 + streak * 0.4 - 0.52) * 2.1, 0, 1) * clamp(edge, 0, 1);
+    return [22, 17, 13, Math.round(a * 215)];
+  }, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
+  T.mossStain = createAlphaTex(64, 64, (u, v) => {
+    const n = pfbm(u, v, 6, 6, 823, 3);
+    const d = Math.hypot(u * 2 - 1, v * 2 - 1);
+    const a = clamp((n - 0.42) * 2.4, 0, 1) * clamp((0.96 - d) * 2.6, 0, 1);
+    return [50, 66, 38, Math.round(a * 205)];
+  }, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
 
   return T;
 }
@@ -981,9 +1063,9 @@ function buildMaterials(T) {
   pbr('grass', T.grass, 7.6, { vertexColors: true, normalScale: new THREE.Vector2(1.0, 1.0) });
   pbr('dirt', T.dirt, 2.4);
   pbr('cobble', T.cobble, 2.4, { normalScale: new THREE.Vector2(1.3, 1.3), color: 0xd8c8b2 });
-  pbr('stone', T.stone, 1.7, { normalScale: new THREE.Vector2(1.4, 1.4) });
-  pbr('stoneDark', T.stone, 1.7, { normalScale: new THREE.Vector2(1.4, 1.4), color: 0xa9a196 });
-  pbr('stoneMoss', T.stone, 1.7, { normalScale: new THREE.Vector2(1.4, 1.4), color: 0x9fae8c });
+  pbr('stone', T.stone, 1.7, { normalScale: new THREE.Vector2(1.4, 1.4), color: 0xc4cad2 });
+  pbr('stoneDark', T.stone, 1.7, { normalScale: new THREE.Vector2(1.4, 1.4), color: 0x989ea6 });
+  pbr('stoneMoss', T.stone, 1.7, { normalScale: new THREE.Vector2(1.4, 1.4), color: 0x92a488 });
   pbr('timber', T.timber, 1.6);
   pbr('timberDark', T.timber, 1.6, { color: 0xb09a80 });
   pbr('beam', T.beam, 1.35, { normalScale: new THREE.Vector2(1.3, 1.3) });
@@ -1152,20 +1234,102 @@ function applyAtmosphere(ctx, zoneId, instant) {
     ctx.sunGlow.position.set(69 + sunDir.x * 265, sunDir.y * 265, sunDir.z * 265);
     ctx.sunGlow.material.color.setHex(a.sunColor);
   }
+  // 발치 앞구릉 3겹 — 구역 대기에 맞춰 틴트(초원 중립 · 숲 연한 황토 · 망루 노을 갈색)
+  if (ctx.farHills) {
+    const ht = HILL_ZONE_TINT[zoneId] || 0xffffff;
+    for (let i = 0; i < ctx.farHills.children.length; i++) {
+      const hm = ctx.farHills.children[i];
+      if (hm.material && hm.material.color) hm.material.color.setHex(ht);
+    }
+  }
   if (ctx.renderer) ctx.renderer.toneMappingExposure = a.exposure;
   ctx.exposure = a.exposure;
   ctx.activeZone = zoneId;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   원경 구릉 3겹 + 다크판타지 산맥 능선 4겹 (지평선 자연 폐쇄 · 공기 원근감)
+   원경 구릉 3겹(발치 앞구릉) + 다크판타지 입체 음영 산맥 4겹
+   — 2026-12-26 박지훈 님 "산맥도"(IMG_3621) + 마을(PR #775 / #782)과 동급:
+     능선·사면을 실제 3D 격자(원둘레 288 × 사면 12행)로 올리고, 정점 법선을
+     커스텀 셰이더에서 태양 방향(uSunDir)과 내적해 해 받는 면 / 그늘진 면을 입체 음영한다.
+   · 하늘 셰이더(ctx.skyMat.uniforms)의 uSunDir·uTop·uMid·uHorizon 유니폼 객체를 공유
+     → 초원(따뜻한 오후)·숲·망루(노을) 구역 대기에 산맥이 자동으로 따라간다.
+   · 발치 높이 페이드 골짜기 안개 · 노을 능선 금빛 림라이트 · 공기 원근 헤이즈.
+   · EffectComposer/블룸 없음 — 셰이더 1종 · 레이어당 1드로우콜.
    ═══════════════════════════════════════════════════════════════════════════ */
+const HILL_ZONE_TINT = Object.freeze({ meadow: 0xffffff, pinehill: 0xdccdb6, watchtower: 0xb59279 });
+const GLSL_RIDGE_VERT = [
+  'varying vec3 vN;',
+  'varying vec3 vW;',
+  'varying vec2 vUv;',
+  'void main(){',
+  '  vN = normalize(normal);',
+  '  vec4 wp = modelMatrix * vec4(position, 1.0);',
+  '  vW = wp.xyz;',
+  '  vUv = uv;',
+  '  gl_Position = projectionMatrix * viewMatrix * wp;',
+  '}'
+].join('\n');
+const GLSL_RIDGE_FRAG = [
+  'uniform vec3 uSunDir, uTop, uMid, uHorizon, uFog, uRock, uTint;',
+  'uniform float uHaze, uMistLo, uMistHi, uPeakH, uBaseY;',
+  'varying vec3 vN;',
+  'varying vec3 vW;',
+  'varying vec2 vUv;',
+  'float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }',
+  'float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
+  '  float a = hash21(i), b = hash21(i + vec2(1.0, 0.0)), c = hash21(i + vec2(0.0, 1.0)), d = hash21(i + vec2(1.0, 1.0));',
+  '  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }',
+  'void main(){',
+  '  vec3 N = normalize(vN);',
+  '  vec3 L = normalize(uSunDir);',
+  '  vec3 V = normalize(cameraPosition - vW);',
+  '  float warm = clamp((uMid.r - uMid.b) * 0.9 + (uHorizon.r - uHorizon.b) * 0.5, 0.0, 1.0);',
+  '  float night = smoothstep(0.30, 0.80, -L.y);',
+  '  float lowSun = 1.0 - smoothstep(0.03, 0.55, L.y);',
+  '  float hN = clamp((vW.y - uBaseY) / max(1.0, uPeakH - uBaseY), 0.0, 1.0);',
+  '  float strata = vnoise(vec2(vW.x * 0.07 + vW.z * 0.05, vW.y * 0.46)) * 0.55 + vnoise(vec2(vW.x * 0.21 - vW.z * 0.17, vW.y * 1.15)) * 0.45;',
+  '  float grain = vnoise(vW.xz * 0.62 + vW.y * 1.9);',
+  '  vec3 rock = uRock * (0.78 + 0.34 * strata + 0.14 * grain);',
+  '  rock *= 1.0 - (1.0 - smoothstep(0.28, 0.86, N.y)) * 0.20;',
+  '  rock = mix(rock, rock * 1.14 + vec3(0.015, 0.02, 0.028), smoothstep(0.72, 1.0, hN));',
+  '  float ndl = dot(N, L);',
+  '  float dif = clamp(ndl, 0.0, 1.0);',
+  '  float wrap = clamp(ndl * 0.5 + 0.5, 0.0, 1.0);',
+  '  float warmF = clamp(warm * 0.92 + lowSun * 0.22, 0.0, 1.0);',
+  '  vec3 shadeCol = mix(vec3(0.50, 0.58, 0.80), vec3(0.40, 0.30, 0.42), warmF);',
+  '  vec3 sunCol = mix(vec3(1.30, 1.20, 1.05), vec3(1.70, 0.92, 0.50), warmF);',
+  '  vec3 light = shadeCol * (0.55 + 0.45 * wrap) + sunCol * dif * (0.50 + 0.50 * wrap);',
+  '  vec3 col = rock * light;',
+  '  float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.3);',
+  '  float rimSun = clamp(ndl * 0.6 + 0.4, 0.0, 1.0);',
+  '  vec3 rimCol = mix(vec3(1.0, 0.86, 0.64), vec3(1.0, 0.56, 0.28), warm);',
+  '  col += rimCol * rim * rimSun * (0.04 + 0.50 * warm) * (0.30 + 0.70 * smoothstep(0.30, 0.95, hN));',
+  '  col += rimCol * smoothstep(0.86, 1.0, hN) * (0.02 + 0.26 * warm) * (0.35 + 0.65 * rimSun);',
+  '  vec3 moonDir = normalize(vec3(-0.34, 0.16, -0.94));',
+  '  float mndl = max(dot(N, moonDir), 0.0);',
+  '  vec3 nightCol = mix(vec3(0.085, 0.11, 0.20), vec3(0.20, 0.26, 0.42), clamp(wrap * 0.40 + mndl * 0.80, 0.0, 1.0));',
+  '  nightCol += vec3(0.40, 0.50, 0.72) * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.0) * mndl * 0.30;',
+  '  col = mix(col, nightCol, night);',
+  '  vec3 hazeCol = mix(uHorizon, uFog, 0.45);',
+  '  col = mix(col, hazeCol * 0.95, clamp(uHaze * (1.0 - night * 0.80), 0.0, 0.9));',
+  '  float mist = 1.0 - smoothstep(uMistLo, uMistHi, vW.y);',
+  '  mist = pow(clamp(mist, 0.0, 1.0), 1.3);',
+  '  float flow = 0.82 + 0.18 * vnoise(vec2(vUv.x * 24.0 + vUv.y * 9.0, vUv.y * 7.0));',
+  '  vec3 mistCol = mix(uHorizon, uFog, 0.32) * (0.96 + 0.10 * flow);',
+  '  col = mix(col, mistCol, clamp(mist * (0.82 - night * 0.50) * flow, 0.0, 0.90));',
+  '  col *= uTint;',
+  '  gl_FragColor = vec4(col, 1.0);',
+  '}'
+].join('\n');
+
 function buildFarHills(ctx) {
   const cx = 69, cz = 0;
+  // 발치 앞구릉 3겹 — 낮게 낮춰 뒤의 입체 산맥(4겹)을 가리지 않는 앞마당 구릉으로(마을 PR #782와 같은 초록 구릉 톤)
   const layers = [
-    { r: 104, h0: 1.8, amp: 3.2, color: 0x55684f, seed: 11 },
-    { r: 124, h0: 2.6, amp: 4.0, color: 0x66795f, seed: 23 },
-    { r: 146, h0: 3.4, amp: 4.8, color: 0x7b8a74, seed: 37 }
+    { r: 106, h0: 1.2, amp: 2.3, color: 0x59724f, seed: 11 },
+    { r: 126, h0: 1.7, amp: 2.8, color: 0x68825c, seed: 23 },
+    { r: 147, h0: 2.2, amp: 3.3, color: 0x788f6b, seed: 37 }
   ];
   const grp = new THREE.Group();
   grp.name = 'FarHills';
@@ -1207,60 +1371,306 @@ function buildFarHills(ctx) {
 }
 
 function buildFarMountains(ctx) {
-  const cx = 69, cz = 0;
+  // 4겹 입체 산맥 — 가까울수록 낮고 푸르며, 멀수록 높고 엷다. crest = 능선 정점의 사면 위치(0=안쪽 발치, 1=바깥 발치)
+  // 반지름은 필드 사각 지형(모서리 반지름 ≈ 100m) 바깥에서 시작한다.
+  const CX = 69, CZ = 0;
   const layers = [
-    { r: 170, h0: 2.0, amp: 9.5, color: 0x3f4f58, seed: 41, jag: 1.25 },
-    { r: 215, h0: 4.5, amp: 13.5, color: 0x566a78, seed: 53, jag: 1.45 },
-    { r: 265, h0: 8.0, amp: 18.0, color: 0x768d9f, seed: 67, jag: 1.65 },
-    { r: 320, h0: 15.0, amp: 20.0, color: 0x9db0c0, seed: 79, jag: 1.85 }
+    { rIn: 108, rOut: 152, h0: 1.6,  amp: 11.0, y0: -3.0, seed: 41, jag: 1.25, rock: 0x4f6a78, haze: 0.06, mistLo: 1.0,  mistHi: 9.0,  crest: 0.40 },
+    { rIn: 146, rOut: 206, h0: 4.5,  amp: 21.0, y0: -3.0, seed: 53, jag: 1.45, rock: 0x5c7788, haze: 0.12, mistLo: 2.5,  mistHi: 14.0, crest: 0.42 },
+    { rIn: 198, rOut: 272, h0: 9.0,  amp: 31.0, y0: -3.0, seed: 67, jag: 1.65, rock: 0x6b8797, haze: 0.20, mistLo: 4.5,  mistHi: 22.0, crest: 0.44 },
+    { rIn: 260, rOut: 350, h0: 15.0, amp: 42.0, y0: -3.0, seed: 79, jag: 1.85, rock: 0x7d99a9, haze: 0.30, mistLo: 7.0,  mistHi: 32.0, crest: 0.46 }
   ];
   const grp = new THREE.Group();
   grp.name = 'FarMountains';
+  // 하늘 유니폼 객체 공유 — 구역 대기(초원/숲/망루 노을)가 바뀌면 산맥 조명·헤이즈도 함께 따라간다
+  const skyU = (ctx.skyMat && ctx.skyMat.uniforms) || {};
+  const sunU = skyU.uSunDir || { value: ctx.sunDir || new THREE.Vector3(0.42, 0.55, 0.5).normalize() };
+  const topU = skyU.uTop || { value: new THREE.Color(0x6f9fd4) };
+  const midU = skyU.uMid || { value: new THREE.Color(0xf3c795) };
+  const horU = skyU.uHorizon || { value: new THREE.Color(0xffe3b8) };
+  const fogU = { value: ctx.scene.fog ? ctx.scene.fog.color : new THREE.Color(0xc4835c) };
+  const SEG = 288, RSEG = 12, rows = RSEG + 1;
+  let verts = 0, peakMax = 0;
   for (let li = 0; li < layers.length; li++) {
     const L = layers[li];
-    const seg = 240;
-    const pos = new Float32Array((seg + 1) * 2 * 3);
-    const col = new Float32Array((seg + 1) * 2 * 3);
+    const vc = L.crest;
+    const cols = SEG + 1;
+    const pos = new Float32Array(cols * rows * 3);
+    const uv = new Float32Array(cols * rows * 2);
     const idx = [];
-    const base = new THREE.Color(L.color);
-    const haze = new THREE.Color(li >= 2 ? 0xc7d6e2 : 0x9fb0b8);
-    const baseCol = base.clone().lerp(haze, li >= 2 ? 0.35 : 0.28);
-    const topCol = base.clone().multiplyScalar(1.10);
-    for (let i = 0; i <= seg; i++) {
-      const a = (i / seg) * TAU, u = i / seg;
-      const x = cx + Math.cos(a) * L.r, z = cz + Math.sin(a) * L.r;
-      const n1 = pfbm(u, 0.5, 13, 1, L.seed, 3);
-      const n2 = pfbm(u, 0.5, 37, 1, L.seed + 31, 2);
-      const n3 = pfbm(u, 0.5, 97, 1, L.seed + 67, 2);
+    // 각도별 능선 정점 높이 — ridged fbm 봉우리 곡선
+    const ridgeAt = (u) => {
+      const n1 = pfbm(u, 0.5, 11, 1, L.seed, 3);
+      const n2 = pfbm(u, 0.5, 31, 1, L.seed + 31, 2);
+      const n3 = pfbm(u, 0.5, 71, 1, L.seed + 67, 2);
       const rid1 = Math.pow(Math.max(0, 1 - Math.abs(2 * n1 - 1)), 1.55);
       const rid2 = Math.pow(Math.max(0, 1 - Math.abs(2 * n2 - 1)), 2.0);
       const rid3 = Math.pow(Math.max(0, 1 - Math.abs(2 * n3 - 1)), 2.4);
-      const ridge = (0.56 * rid1 + 0.30 * rid2 + 0.14 * rid3);
-      const topY = L.h0 + Math.pow(ridge / 0.78, L.jag) * L.amp + (n1 - 0.5) * L.amp * 0.14;
-      const k = i * 6;
-      pos[k] = x; pos[k + 1] = -8; pos[k + 2] = z;
-      pos[k + 3] = x; pos[k + 4] = topY; pos[k + 5] = z;
-      const shade = 0.86 + 0.26 * clamp((topY - L.h0) / Math.max(0.01, L.amp), 0, 1);
-      col[k] = baseCol.r; col[k + 1] = baseCol.g; col[k + 2] = baseCol.b;
-      col[k + 3] = topCol.r * shade; col[k + 4] = topCol.g * shade; col[k + 5] = topCol.b * shade;
-      if (i < seg) { const b = i * 2; idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); }
+      const ridge = 0.56 * rid1 + 0.30 * rid2 + 0.14 * rid3;
+      return L.h0 + Math.pow(ridge / 0.78, L.jag) * L.amp + (n1 - 0.5) * L.amp * 0.14;
+    };
+    let peakY = L.h0;
+    for (let ci = 0; ci <= SEG; ci++) {
+      const u = (ci % SEG) / SEG;                    // 폐곡선 — 마지막 열 = 첫 열 위치(이음매 없음)
+      const a = (ci / SEG) * TAU;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const topY = ridgeAt(u);
+      if (topY > peakY) peakY = topY;
+      for (let rj = 0; rj <= RSEG; rj++) {
+        const v = rj / RSEG;
+        const r = L.rIn + (L.rOut - L.rIn) * v;
+        const u01 = v < vc ? v / vc : (1 - v) / (1 - vc);
+        const cross = Math.pow(Math.max(0, u01), 1.22);         // 뾰족한 능선 단면(안쪽 사면이 조금 더 길다)
+        // 사면을 타고 흘러내리는 골·능(ribs) — 해 받는 면/그늘 면을 쪼개 입체 음영을 살린다
+        const ribN = pfbm(u, v * 0.62 + li * 0.13, 47, 2, L.seed + 131, 2);
+        const rib = Math.pow(Math.max(0, 1 - Math.abs(2 * ribN - 1)), 1.7);
+        const fan = Math.pow(Math.max(0, Math.sin(Math.PI * Math.min(1, u01))), 0.8);
+        const detail = (rib - 0.42) * L.amp * 0.46 * fan;
+        const y = L.y0 + cross * (topY - L.y0) + detail;
+        const k = (ci * rows + rj) * 3, ku = (ci * rows + rj) * 2;
+        pos[k] = CX + ca * r; pos[k + 1] = y; pos[k + 2] = CZ + sa * r;
+        uv[ku] = ci / SEG; uv[ku + 1] = v;
+      }
+    }
+    for (let ci = 0; ci < SEG; ci++) for (let rj = 0; rj < RSEG; rj++) {
+      const a = ci * rows + rj, b = (ci + 1) * rows + rj;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
     }
     const geo = ctx.track(new THREE.BufferGeometry());
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setIndex(idx);
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
-    const mat = ctx.track(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide, fog: false }));
-    mat.name = 'farHillPeak' + li;
+    const tintCol = new THREE.Color(0xffffff);
+    const mat = ctx.track(new THREE.ShaderMaterial({
+      uniforms: {
+        uSunDir: sunU, uTop: topU, uMid: midU, uHorizon: horU, uFog: fogU,
+        uRock: { value: new THREE.Color(L.rock) }, uTint: { value: tintCol },
+        uHaze: { value: L.haze }, uMistLo: { value: L.mistLo }, uMistHi: { value: L.mistHi },
+        uBaseY: { value: L.y0 }, uPeakH: { value: peakY + L.amp * 0.05 }
+      },
+      vertexShader: GLSL_RIDGE_VERT, fragmentShader: GLSL_RIDGE_FRAG,
+      side: THREE.DoubleSide, fog: false, toneMapped: false
+    }));
+    mat.color = tintCol;
+    mat.name = 'ridgePeak' + li;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = 'FarMountainLayer' + li;
     mesh.renderOrder = -1;
     grp.add(mesh);
+    verts += cols * rows;
+    if (peakY > peakMax) peakMax = peakY;
   }
   ctx.scene.add(grp);
   ctx.farMountains = grp;
+  ctx.mountainStats = { layers: layers.length, seg: SEG, slopeRows: rows, vertices: verts, peakMax: +peakMax.toFixed(2), shaded: true, sharedSkyUniforms: !!(skyU.uSunDir) };
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   중경 소나무·바위 언덕 — 마을 PR #782 수목 밀도 기준선을 동쪽 사냥터 언덕·외곽에 이식
+   · 7층 다층 수형 소나무 InstancedMesh(바늘결 절차 텍스처) — 1·2구역 옆 사면, 3구역 고원 외곽
+   · 발치 구릉(FarHillLayer0) 능선을 따라 검은 소나무 숲 능선 링 — 입체 산맥 앞 중경 프레임
+   · 이끼 긴 바위 InstancedMesh — 언덕 사면
+   ═══════════════════════════════════════════════════════════════════════════ */
+function makeHillPineTex(ctx) {
+  const S = 64, data = new Uint8Array(S * S * 4);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = (x + 0.5) / S, v = (y + 0.5) / S;
+    const streak = pfbm(u, v * 0.22, 26, 3, 731, 2);
+    const clump = pfbm(u, v, 7, 6, 741, 2);
+    const t = clamp(0.22 + streak * 0.54 + clump * 0.40, 0, 1);
+    const i = (y * S + x) * 4;
+    data[i] = c8(16 + t * 46); data[i + 1] = c8(34 + t * 70); data[i + 2] = c8(20 + t * 44); data[i + 3] = 255;
+  }
+  const tex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true; tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true;
+  return ctx.track(tex);
+}
+
+function makeHillPineGeo() {
+  // 7층 원뿔 소나무 — 전체 높이 약 1.0(인스턴스 스케일 = 미터 키), 층마다 살짝 비틀고 가늘게
+  const tiers = [
+    [0.215, 0.215, 0.30], [0.192, 0.325, 0.27], [0.168, 0.435, 0.25], [0.142, 0.545, 0.225],
+    [0.116, 0.650, 0.205], [0.092, 0.748, 0.19], [0.066, 0.838, 0.175]
+  ];
+  const parts = [];
+  for (let i = 0; i < tiers.length; i++) {
+    const [r, y0, h] = tiers[i];
+    const g = new THREE.ConeGeometry(r, h, 8, 1, true);
+    g.rotateY(i * 0.47);
+    g.scale(1 + (i % 2 ? 0.10 : -0.07), 1, 1 - (i % 3 ? 0.05 : 0.09));
+    g.translate(0, y0 + h * 0.5, 0);
+    parts.push(g.toNonIndexed());
+  }
+  const geo = mergeGeos(parts);
+  for (let i = 0; i < parts.length; i++) parts[i].dispose();
+  const puv = geo.attributes.uv;
+  if (puv) for (let i = 0; i < puv.count; i++) puv.setXY(i, puv.getX(i) * 2.0, puv.getY(i) * 2.4);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+function buildHillVegetation(ctx) {
+  const rng = mulberry32(0x4e17);
+  const pineGeo = ctx.track(makeHillPineGeo());
+  const pineTex = makeHillPineTex(ctx);
+  const pineMat = ctx.track(new THREE.MeshStandardMaterial({ map: pineTex, color: 0xffffff, roughness: 0.94, metalness: 0 }));
+  pineMat.name = 'hillPine';
+  const CAP = 240;
+  const pines = new THREE.InstancedMesh(pineGeo, pineMat, CAP);
+  pines.name = 'HillPines';
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+  const nearLayoutTree = (x, z, minD) => {
+    for (let i = 0; i < LAYOUT.trees.length; i++) {
+      const t = LAYOUT.trees[i];
+      if ((x - t.x) * (x - t.x) + (z - t.z) * (z - t.z) < minD * minD) return true;
+    }
+    return false;
+  };
+  let n = 0;
+  const putPine = (x, y, z, sc, tint) => {
+    if (n >= CAP) return;
+    _e.set(0, rng() * TAU, 0); _q.setFromEuler(_e);
+    _p.set(x, y - 0.12, z); _s.set(sc * (0.86 + rng() * 0.2), sc, sc * (0.86 + rng() * 0.2));
+    _m.compose(_p, _q, _s); pines.setMatrixAt(n, _m);
+    _c.setRGB(tint * (0.86 + rng() * 0.2), tint * (0.94 + rng() * 0.14), tint * (0.86 + rng() * 0.16));
+    pines.setColorAt(n, _c);
+    n++;
+  };
+  // 1) 1·2구역 옆 사면 소나무
+  let guard = 0, nFlank = 0;
+  while (nFlank < 46 && guard++ < 1400) {
+    const x = 8 + rng() * 84;
+    const side = rng() < 0.5 ? -1 : 1;
+    const off = 15.5 + rng() * 19.0;
+    const z = pathCenterZ(x) + side * off;
+    if (z < -46 || z > 46) continue;
+    if (distToPath(x, z) < 2.8) continue;
+    if (distToStream(x, z) < 3.6) continue;
+    if (Math.hypot(x - TERRAIN.camp.x, z - TERRAIN.camp.z) < 8.0) continue;
+    if (Math.hypot(x - TERRAIN.gate.x, z - TERRAIN.gate.z) < 6.0) continue;
+    if (nearLayoutTree(x, z, 2.4)) continue;
+    if (rng() < 0.35) continue;
+    putPine(x, getTerrainHeight(x, z), z, 6.2 + rng() * 4.6, x < 46 ? 0.78 : 0.62);
+    nFlank++;
+  }
+  // 2) 3구역 고원 외곽 사면 소나무 — 망루 돌담 바깥 언덕(전경 중앙은 비워 구도를 살린다)
+  let nZ3 = 0; guard = 0;
+  while (nZ3 < 30 && guard++ < 1400) {
+    const x = 96 + rng() * 48;
+    const z = (rng() * 2 - 1) * 30;
+    if (Math.abs(z) < 20.0) continue;
+    if (distToPath(x, z) < 5.5) continue;
+    if (Math.hypot(x - TERRAIN.tower.x, z - TERRAIN.tower.z) < 19.0) continue;
+    if (nearLayoutTree(x, z, 2.8)) continue;
+    if (rng() < 0.3) continue;
+    putPine(x, getTerrainHeight(x, z), z, 5.8 + rng() * 4.2, 0.46);
+    nZ3++;
+  }
+  // 3) 발치 앞구릉(FarHillLayer0 r=106) 능선 위 검은 소나무 숲 능선 링 — 입체 산맥 앞 중경
+  const ridgeR = 106, ridgeTop = (u) => {
+    const n1 = pfbm(u, 0.5, 7, 1, 11, 3), n2 = pfbm(u, 0.5, 26, 1, 18, 2);
+    return 1.2 + Math.pow(n1, 1.5) * 2.3 + n2 * 2.3 * 0.22;
+  };
+  let nRidge = 0;
+  for (let i = 0; i < 120 && n < CAP; i++) {
+    const u = (i + rng() * 0.9) / 120;
+    if (rng() < 0.16) continue;
+    const a = u * TAU;
+    const rr = ridgeR + (rng() - 0.5) * 6.0;
+    const x = 69 + Math.cos(a) * rr, z = Math.sin(a) * rr;
+    putPine(x, ridgeTop(u % 1) - 0.4, z, 7.2 + rng() * 5.0, 0.44);
+    nRidge++;
+  }
+  pines.count = n;
+  pines.castShadow = true; pines.receiveShadow = true; pines.frustumCulled = false;
+  pines.instanceMatrix.needsUpdate = true; if (pines.instanceColor) pines.instanceColor.needsUpdate = true;
+  ctx.scene.add(pines); ctx.hillPines = pines;
+
+  // 3) 언덕 이끼 바위 — 사면에 크고 작은 바위 52개
+  const bGeo = ctx.track(new THREE.DodecahedronGeometry(0.5, 1));
+  { const ruv = bGeo.attributes.uv; if (ruv) for (let i = 0; i < ruv.count; i++) ruv.setXY(i, ruv.getX(i) * 1.6, ruv.getY(i) * 1.2); }
+  const bMat = ctx.track(new THREE.MeshStandardMaterial({ map: ctx.T.stone.map, normalMap: ctx.T.stone.normalMap, roughnessMap: ctx.T.stone.roughnessMap, color: 0xb8bcc2, roughness: 1, metalness: 0, normalScale: new THREE.Vector2(1.3, 1.3) }));
+  bMat.name = 'hillRock';
+  const rocks = new THREE.InstancedMesh(bGeo, bMat, 52);
+  rocks.name = 'HillRocks';
+  let rn = 0; guard = 0;
+  while (rn < 52 && guard++ < 900) {
+    const x = 94 + rng() * 50;
+    const z = (rng() * 2 - 1) * 30;
+    if (Math.abs(z) < 16.5) continue;
+    if (distToPath(x, z) < 3.2) continue;
+    if (Math.hypot(x - TERRAIN.tower.x, z - TERRAIN.tower.z) < 19.0) continue;
+    const sc = 0.8 + rng() * 1.3;
+    _e.set(rng() * 0.8, rng() * TAU, rng() * 0.8); _q.setFromEuler(_e);
+    _p.set(x, getTerrainHeight(x, z) + sc * 0.16, z); _s.set(sc * (0.9 + rng() * 0.5), sc * (0.58 + rng() * 0.35), sc * (0.9 + rng() * 0.5));
+    _m.compose(_p, _q, _s); rocks.setMatrixAt(rn, _m); rn++;
+  }
+  rocks.count = rn; rocks.castShadow = true; rocks.receiveShadow = true; rocks.frustumCulled = false;
+  rocks.instanceMatrix.needsUpdate = true;
+  ctx.scene.add(rocks); ctx.hillRocks = rocks;
+  ctx.hillVegStats = { pines: n, flank: nFlank, zone3: nZ3, ridgeRing: nRidge, hillRocks: rn };
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   지면 다층 노이즈 블렌딩 — 2026-12-26 박지훈 님 "필드 잔디바닥이 너무 한색으로"
+   · 1m 타일 반복을 없애고 월드 좌표 기준 3겹 회전 샘플 + fbm 매크로 얼룩으로
+     짙은 이끼 초록 · 따뜻한 올리브 잔디 · 누른 마른 풀 · 길가/망루 발치 흙 얼룩 · 잔자갈을 섞는다.
+   · 색감은 노을 폐허(3구역)에 맞춰 마른 풀·재빛 흙 쪽으로 기울고, 1·2구역은 마을(PR #782)처럼 초록을 살린다.
+   ═══════════════════════════════════════════════════════════════════════════ */
+const TERRAIN_NOISE_GLSL = `
+float trH21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float trNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  float a = trH21(i), b = trH21(i + vec2(1.0, 0.0)), c = trH21(i + vec2(0.0, 1.0)), d = trH21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }
+float trFbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * trNoise(p); p = p * 2.03 + vec2(11.7, 5.3); a *= 0.5; } return s / 0.9375; }
+`;
+const TERRAIN_BLEND_BLOCK = [
+  '  vec2 trW = vTrWPos.xz;',
+  '  vec3 trA = texture2D(map, (mat2(0.866, -0.5, 0.5, 0.866) * trW) / 8.5).rgb;',
+  '  vec3 trB = texture2D(map, (mat2(0.5, 0.866, -0.866, 0.5) * trW) / 3.1).rgb;',
+  '  vec3 trC = texture2D(map, (mat2(0.94, 0.34, -0.34, 0.94) * trW) / 26.0).rgb;',
+  '  float trNano = trFbm(trW * 0.33 + 3.1);',
+  '  float trMid = trFbm(trW * 0.085 + vec2(7.0, 2.0));',
+  '  float trMacro = trFbm(trW * 0.021 + vec2(1.7, 9.0));',
+  '  vec3 trGrain = mix(trB, trA, smoothstep(0.32, 0.68, trMid));',
+  '  trGrain = mix(trGrain, trC, 0.32);',
+  '  float trLum = dot(trGrain, vec3(0.299, 0.587, 0.114));',
+  '  vec3 trMoss = vec3(0.058, 0.112, 0.038);',
+  '  vec3 trOlive = vec3(0.128, 0.178, 0.050);',
+  '  vec3 trDry = vec3(0.270, 0.235, 0.090);',
+  '  float trDryM = smoothstep(0.50, 0.80, trFbm(trW * 0.043 + vec2(13.0, 4.0)) + (trMacro - 0.5) * 0.45);',
+  '  float trMossM = smoothstep(0.42, 0.74, trFbm(trW * 0.062 + vec2(2.0, 17.0)));',
+  '  vec3 trCol = mix(trOlive, trMoss, trMossM);',
+  '  trCol = mix(trCol, trDry, trDryM * 0.62);',
+  '  trCol *= 0.55 + trLum * 1.55 + (trNano - 0.5) * 0.24;',
+  '  trCol *= 0.70 + 0.54 * trMacro + 0.16 * (trMid - 0.5);',
+  // 길가·망루 발치·야영지 흙 얼룩
+  '  float trPZ = 1.25 + 1.7 * sin(trW.x * 0.052 + 0.35) + 0.9 * sin(trW.x * 0.021 - 0.8);',
+  '  float trDPath = abs(trW.y - trPZ);',
+  '  float trDTower = length(trW - vec2(122.4, -2.4));',
+  '  float trDCamp = length(trW - vec2(68.6, -3.4));',
+  '  float trDirt = smoothstep(3.4, 1.1, trDPath + (trMid - 0.5) * 1.9) * 0.82;',
+  '  trDirt = max(trDirt, smoothstep(10.5, 5.8, trDTower + (trMid - 0.5) * 3.2) * 0.92);',
+  '  trDirt = max(trDirt, smoothstep(6.0, 2.6, trDCamp + (trMid - 0.5) * 2.2) * 0.72);',
+  '  trDirt = clamp(trDirt * (0.66 + trNano * 0.8), 0.0, 0.93);',
+  '  vec3 trDirtCol = vec3(0.215, 0.160, 0.100) * (0.55 + trB * 1.6);',
+  // 잔자갈·균열 점박이
+  '  float trGrit = smoothstep(0.74, 0.92, trNoise(trW * 9.0)) * 0.30 * (0.25 + trDirt) + smoothstep(0.82, 0.96, trNoise(trW * 17.0)) * 0.16;',
+  '  trCol = mix(trCol, trDirtCol, trDirt);',
+  '  trCol = mix(trCol, vec3(0.34, 0.31, 0.26) * (0.7 + trB * 0.9), trGrit * 0.55);',
+  // 3구역 고원 — 마른 풀·재빛 흙으로 더 누렇게
+  '  float trCrag = smoothstep(92.0, 103.0, trW.x);',
+  '  trCol = mix(trCol, trCol * vec3(1.13, 1.02, 0.78) + vec3(0.012, 0.012, 0.0), trCrag * 0.55);',
+  // 2구역 숲 바닥 — 눌린 이끼·낙엽
+  '  float trForest = smoothstep(45.0, 53.0, trW.x) * (1.0 - smoothstep(86.0, 92.0, trW.x));',
+  '  trCol = mix(trCol, trCol * vec3(0.84, 0.88, 0.68), trForest * 0.55);',
+  '  diffuseColor.rgb = trCol;'
+].join('\n');
 
 /* ═══════════════════════════════════════════════════════════════════════════
    지형 · 흙길 리본 · 개울 · 나무다리 · 서쪽 성문
@@ -1277,7 +1687,7 @@ function buildTerrain(ctx) {
     const x = pos.getX(i) + cx, z = pos.getZ(i) + cz;
     pos.setX(i, x); pos.setZ(i, z);
     pos.setY(i, getTerrainHeight(x, z));
-    uv.setXY(i, x, z);
+    uv.setXY(i, x / 7.6, z / 7.6);
     // 정점 색 — 다중 스케일 변주 + 구역별 색조(초원 초록 → 숲 바닥 어두운 이끼 → 망루 고원 마른 흙·재빛)
     const w1 = Math.sin(x * 0.055 + 1.3) * Math.cos(z * 0.05 - 0.6) * 0.5 + 0.5;
     const w2 = Math.sin(x * 0.19 - 0.4) * Math.sin(z * 0.17 + 1.1) * 0.5 + 0.5;
@@ -1298,12 +1708,21 @@ function buildTerrain(ctx) {
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
-  const terrain = new THREE.Mesh(geo, ctx.M.grass);
+  const terrainMat = ctx.track(ctx.M.grass.clone());
+  terrainMat.name = 'terrainBlend';
+  terrainMat.userData.tile = 1;
+  terrainMat.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'varying vec3 vTrWPos;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vTrWPos = (modelMatrix * vec4(position, 1.0)).xyz;');
+    sh.fragmentShader = 'varying vec3 vTrWPos;\n' + TERRAIN_NOISE_GLSL + sh.fragmentShader.replace('#include <map_fragment>', TERRAIN_BLEND_BLOCK);
+  };
+  terrainMat.customProgramCacheKey = () => 'eastfieldTerrainBlend1';
+  const terrain = new THREE.Mesh(geo, terrainMat);
   terrain.name = 'Terrain';
   terrain.receiveShadow = true;
   terrain.castShadow = false;
   ctx.scene.add(terrain);
   ctx.terrain = terrain;
+  ctx.terrainMat = terrainMat;
 }
 
 /** 흙길 리본 — Catmull-Rom 중심선을 폭원으로 쓸어 지형 높이에 붙인다(가장자리 페더 알파) */
@@ -2006,6 +2425,30 @@ function buildWatchtowerRuins(ctx) {
     if (faceId === 'N') return HALF - a1;
     return 99;
   }
+  /** 정면(W)·남면(S) 상단 파손 계단 — 반환값은 남아 있는 벽 단 수(14 = 온전).
+   *  2026-12-26 박지훈 님 "망루 원래 좀 부서진 느낌인데 지금은 완성형이네":
+   *  기본 카메라(남서쪽)에서 바로 보이는 남면 우측 상단 1/3을 깊게(7단까지) 계단식으로 무너뜨리고,
+   *  문 위 정면 왕관도 들쭉날쭉 깎는다 — 양 모서리 기둥은 살아남는 비대칭 폐허 실루엣. */
+  function crownKeep(faceId, tc) {
+    if (faceId === 'S') {
+      if (tc < -3.2) return 14;      // 좌측 모서리 총안(−3.45) 포함 온전
+      if (tc < -2.55) return 11;
+      if (tc < -1.8) return 12;
+      if (tc < 0.0) return 13;       // 남쪽 아치 창(t=−1.15)은 지지 유지
+      if (tc < 0.8) return 9;
+      if (tc < 1.8) return 6;        // 가장 깊은 붕괴 골 — 열린 하늘·목제 바닥 들보가 드러난다
+      if (tc < 2.9) return 8;
+      return 14;                     // 우측 모서리 기둥 온전(3m 안팎 계단식 상승)
+    }
+    if (faceId === 'W') {
+      if (tc < -2.15) return 14;     // 북쪽 아치 창(t=−2.55) 온전
+      if (tc < -1.3) return 12;
+      if (tc < -0.2) return 10;
+      if (tc < 1.0) return 11;
+      return 14;                     // 남쪽 아치 창(t=+2.55) 온전
+    }
+    return 14;
+  }
 
   /* ── 1) 두꺼운 계단식 석조 기단 — 아래 단은 지면에 박히고, 윗단은 아래 단 윗면에 8mm 겹쳐 밀착 ── */
   const plinthRows = [
@@ -2068,8 +2511,9 @@ function buildWatchtowerRuins(ctx) {
           const w = a1 - a0;
           if (w < 0.28) continue;
           const c = (a0 + a1) / 2;
+          if (lv >= crownKeep(face.id, c)) continue;     // 상단 계단식 파손(남면 우측 1/3 · 문 위 정면 왕관)
           const inDoorZone = face.id === 'W' && yb < DOOR_CROWN + COURSE && a1 > -DOOR_HALF - 0.25 && a0 < DOOR_HALF + 0.25;
-          faceBlock(bT, face, c, yc, w, COURSE, DEPTH, HALF, (rng() - 0.5) * 0.05, stoneTone(lv), (rng() - 0.5) * 0.012);
+          faceBlock(bT, face, c, yc, w, COURSE, DEPTH, HALF, (rng() - 0.5) * 0.035, stoneTone(lv), (rng() - 0.5) * 0.01);
           wallBlocks++;
           addInterval(face.id, lv, a0, a1);
           if (inDoorZone) archSupported++;
@@ -2077,11 +2521,10 @@ function buildWatchtowerRuins(ctx) {
       }
     }
   }
-  // 부러진 단면석 — 위 단이 없는 드러난 윗면(북동 붕괴 계단)에만 자기 석조 윗면에 밀착해 얹는다(공중 부양 0)
-  for (let lv = WALL_LV - 6; lv < WALL_LV - 1; lv++) {
+  // 부러진 단면석 — 위 단이 없는 드러난 윗면(붕괴 계단)에만 자기 석조 윗면에 밀착해 얹는다(공중 부양 0)
+  for (let lv = 5; lv < WALL_LV - 1; lv++) {
     const yTop = baseTop + (lv + 1) * COURSE;
     for (const face of FACES) {
-      if (face.id !== 'E' && face.id !== 'N') continue;
       const cur = intervals.get(face.id + '|' + lv) || [];
       const above = intervals.get(face.id + '|' + (lv + 1)) || [];
       for (const [a0, a1] of cur) {
@@ -2099,8 +2542,8 @@ function buildWatchtowerRuins(ctx) {
         for (const [p0, p1] of pieces) {
           const pw = p1 - p0;
           if (pw < 0.3) continue;
-          const capH = 0.24 + rng() * 0.2;
-          faceBlock(bT, face, (p0 + p1) / 2, yTop + capH / 2 - 0.02, pw * (0.82 + rng() * 0.14), capH, DEPTH * 0.92, HALF, (rng() - 0.5) * 0.05, rng() < 0.55 ? 'stone' : 'stoneMoss', (rng() - 0.5) * 0.14);
+          const capH = 0.22 + rng() * 0.18;
+          faceBlock(bT, face, (p0 + p1) / 2, yTop + capH / 2 - 0.02, pw * (0.8 + rng() * 0.14), capH, DEPTH * 0.92, HALF, (rng() - 0.5) * 0.025, rng() < 0.45 ? 'stoneMoss' : (rng() < 0.5 ? 'stone' : 'stoneDark'), (rng() - 0.5) * 0.06);
           capStones++;
         }
       }
@@ -2108,6 +2551,7 @@ function buildWatchtowerRuins(ctx) {
   }
   // 접지 감사 — 각 벽돌은 같은 면 바로 아래 단의 석조와 0.25m 이상 겹쳐 받쳐져야 한다(문/아치 인방석 예외)
   let floating = 0, audited = 0;
+  const floatingCells = [];
   for (let lv = 1; lv < WALL_LV; lv++) {
     const yb = baseTop + lv * COURSE;
     for (const face of FACES) {
@@ -2118,7 +2562,7 @@ function buildWatchtowerRuins(ctx) {
         let overlap = 0;
         for (const [c0, c1] of below) overlap += Math.max(0, Math.min(a1, c1) - Math.max(a0, c0));
         audited++;
-        if (overlap < 0.25) floating++;
+        if (overlap < 0.25) { floating++; floatingCells.push(face.id + '|lv' + lv + '|' + a0.toFixed(2) + '..' + a1.toFixed(2) + '|ov' + overlap.toFixed(2)); }
       }
     }
   }
@@ -2161,14 +2605,19 @@ function buildWatchtowerRuins(ctx) {
     bT.add('stoneDark', place(bevelBoxGeo(inW, 0.12, inW, 0.02), TW.x, baseTop - 0.06, TW.z));
     const deckHalf = HALF - 0.92, deckY = wallTop - 0.07;
     for (let i = 0; i < 8; i++) {
+      if (i === 7) continue;                    // 남면 우측 1/3 붕괴 자리 판자 탈락 — 목제 바닥이 입으로 드러난다
       const pw = (deckHalf * 2) / 8;
       const pg = bevelBoxGeo(pw - 0.03, 0.09, deckHalf * 2, 0.02);
-      place(pg, TW.x - deckHalf + (i + 0.5) * pw, deckY + (rng() - 0.5) * 0.014, TW.z + (rng() - 0.5) * 0.07, 0, (rng() - 0.5) * 0.02, 0);
+      place(pg, TW.x - deckHalf + (i + 0.5) * pw, deckY + (rng() - 0.5) * 0.014, TW.z + (rng() - 0.5) * 0.07, 0, (rng() - 0.5) * 0.02, i === 6 ? 0.12 : 0);
       bT.add(i % 3 === 1 ? 'timberDark' : 'timber', pg);
     }
     for (const dz of [-1.9, 1.9]) {
       bT.add('beam', place(bevelBoxGeo(deckHalf * 2 + 0.12, 0.2, 0.22, 0.03), TW.x, deckY - 0.15, TW.z + dz));
     }
+    // 붕괴 골에 드러난 부러진 장선 3본 — 바닥 들보에 박혀 밖/아래로 꺾여 내린다
+    bT.add('beam', place(bevelBoxGeo(2.0, 0.18, 0.2, 0.03), TW.x + 1.5, deckY + 0.02, TW.z + HALF - 1.05, 0.16, 0.2, 0.05));
+    bT.add('beam', place(bevelBoxGeo(1.7, 0.17, 0.19, 0.03), TW.x + 2.2, deckY - 0.16, TW.z + HALF - 0.6, 0.52, -0.18, 0.12));
+    bT.add('timberDark', place(bevelBoxGeo(1.3, 0.14, 0.18, 0.02), TW.x + 0.75, deckY + 0.05, TW.z + HALF - 1.55, -0.22, 0.5, -0.06));
   }
 
   /* ── 5) 모서리 장석(quoin) — 두 면에 0.08m 돌출 · 북동 모서리는 붕괴 높이(lv 8)까지만 ── */
@@ -2203,11 +2652,13 @@ function buildWatchtowerRuins(ctx) {
       const c0 = face.id === 'E' ? Math.max(a0, -HALF + cutTop) : a0;
       const c1 = face.id === 'N' ? Math.min(a1, HALF - cutTop) : a1;
       if (c1 - c0 < 0.3) continue;
+      if (crownKeep(face.id, (c0 + c1) / 2) < WALL_LV) continue;   // 상단이 무너진 곳엔 흉벽 띠도 없다
       faceBlock(bT, face, (c0 + c1) / 2, wallTop + PARAPET_H / 2 + 0.01, (c1 - c0) * 1.03, PARAPET_H, 0.86, HALF, 0.1, i % 2 ? 'stoneDark' : 'stone');
     }
     for (const mt of [-3.45, -1.15, 1.15, 3.45]) {
       const dc = face.id === 'E' ? mt + HALF : face.id === 'N' ? HALF - mt : 99;
       if (dc < cutTop) continue;
+      if (crownKeep(face.id, mt) < WALL_LV) continue;                // 살아남은 곳에만 총안
       faceBlock(bT, face, mt, parapetTop + MERLON_H / 2 - 0.005, 1.16, MERLON_H, 0.8, HALF, 0.12, 'stone');
       faceBlock(bT, face, mt, parapetTop + MERLON_H + 0.055, 1.26, 0.12, 0.88, HALF, 0.13, 'stoneDark');
       merlons++;
@@ -2223,13 +2674,13 @@ function buildWatchtowerRuins(ctx) {
     bT.add('stone', cg);
   }
 
-  /* ── 7) 북동 붕괴 자리 — 떨어진 돌무더기(지면에 밀착) ── */
+  /* ── 7) 북동 붕괴 자리 — 떨어진 돌무더기(지면에 밀착 · 기단 바닥 높이 아래로는 내려가지 않게) ── */
   for (let i = 0; i < 7; i++) {
-    const rx = TW.x + HALF + 0.45 + rng() * 1.9, rz = TW.z - HALF - 0.25 - rng() * 1.7;
-    const gy = getTerrainHeight(rx, rz);
+    const rx = TW.x + HALF + 0.35 + rng() * 1.5, rz = TW.z - HALF - 0.2 - rng() * 1.4;
+    const gy = Math.max(getTerrainHeight(rx, rz), y0 - 0.02);
     const h = 0.24 + rng() * 0.28, w = 0.5 + rng() * 0.5;
     const g = bevelBoxGeo(w, h, w * (0.7 + rng() * 0.3), 0.05);
-    place(g, rx, gy + h / 2 - 0.04, rz, (rng() - 0.5) * 0.3, rng() * TAU, (rng() - 0.5) * 0.3);
+    place(g, rx, gy + h / 2 + 0.02, rz, (rng() - 0.5) * 0.22, rng() * TAU, (rng() - 0.5) * 0.22);
     bT.add(rng() < 0.5 ? 'stone' : 'stoneDark', g);
   }
 
@@ -2267,13 +2718,152 @@ function buildWatchtowerRuins(ctx) {
   archedWindow(FACE_E, 1.7, baseTop + 6.1);
   archedWindow(FACE_N, -1.9, baseTop + 6.0);
 
+  /* ── 8b) 빠진 석재 구멍 · 균열 자국 — 오래 무너진 망루의 헐거운 벽면 ── */
+  let holePatches = 0;
+  const holeDefs = [
+    ['S', 2.45, baseTop + 2.15, 0.92, 0.58], ['S', 0.55, baseTop + 3.35, 0.66, 0.5], ['S', -2.45, baseTop + 1.85, 0.8, 0.55],
+    ['S', 1.75, baseTop + 5.0, 0.6, 0.5], ['S', 2.5, baseTop + 6.4, 0.72, 0.52], ['S', -0.55, baseTop + 8.55, 0.66, 0.48],
+    ['W', 1.72, baseTop + 2.55, 0.55, 0.5], ['W', -1.9, baseTop + 1.35, 0.52, 0.6], ['W', 0.95, baseTop + 6.35, 0.6, 0.5],
+    ['W', -0.45, baseTop + 8.35, 0.58, 0.46]
+  ];
+  for (const [fid, ft, fy, fw, fh] of holeDefs) {
+    const face = FACES.find((f) => f.id === fid);
+    const [hx, hz] = facePos(face, ft, 0.045);
+    const g = bevelBoxGeo(fw, fh, 0.12, 0.03);
+    place(g, hx, fy, hz, 0, face.rotY, (rng() - 0.5) * 0.1);
+    bT.add('dark', g);
+    holePatches++;
+  }
+  // 가는 균열 자국 — 어두운 가느다란 틈
+  const crackDefs = [
+    ['S', 0.95, baseTop + 4.6, 0.07, 1.9, 0.18], ['S', 2.7, baseTop + 4.3, 0.06, 1.5, -0.12], ['W', -1.6, baseTop + 4.4, 0.07, 1.7, -0.2],
+    ['W', 1.55, baseTop + 5.0, 0.06, 1.4, 0.16], ['S', -1.7, baseTop + 7.3, 0.06, 1.2, 0.22]
+  ];
+  for (const [fid, ft, fy, fw, fh, fr] of crackDefs) {
+    const face = FACES.find((f) => f.id === fid);
+    const [hx, hz] = facePos(face, ft, 0.04);
+    const g = bevelBoxGeo(fw, fh, 0.08, 0.02);
+    place(g, hx, fy, hz, 0, face.rotY, fr);
+    bT.add('dark', g);
+  }
+
   bT.flush(towerCore, { name: 'TowerCore' });
   ctx.towerStats = {
     half: HALF, depth: DEPTH, course: COURSE, wallLevels: WALL_LV, plinthH: PLINTH_H,
     wallTopRel: +(wallTop - y0).toFixed(3), parapetTopRel: +(parapetTop - y0).toFixed(3), merlonTopRel: +(merlonTop - y0).toFixed(3),
     plinthBlocks, wallBlocks, capStones, archSupported, quoins, merlons, windows: 5,
-    audited, floating, doorHalf: DOOR_HALF, doorCrownRel: +(DOOR_CROWN - y0).toFixed(3)
+    audited, floating, doorHalf: DOOR_HALF, doorCrownRel: +(DOOR_CROWN - y0).toFixed(3),
+    crownCut: true, crownS: [14, 11, 12, 13, 9, 6, 8, 14], crownW: [14, 12, 10, 11, 14],
+    holes: holePatches, cracks: crackDefs.length, floatingCells
   };
+
+  /* ── 8c) 벽면 노화 데칼 — 그을음·이끼 얼룩(알파 블랏) · 붕괴 골 아래 접지 돌무더기 · 덩굴 ── */
+  const faceById = (fid) => FACES.find((f) => f.id === fid);
+  const yawOf = (fid) => (fid === 'W' ? -Math.PI / 2 : fid === 'S' ? 0 : fid === 'E' ? Math.PI / 2 : Math.PI);
+  let decals = 0;
+  {
+    const decalGrp = new THREE.Group(); decalGrp.name = 'TowerGrimeDecals'; group.add(decalGrp);
+    const sootMat = ctx.track(new THREE.MeshBasicMaterial({ map: ctx.T.soot, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+    sootMat.name = 'towerSoot';
+    const mossMat = ctx.track(new THREE.MeshBasicMaterial({ map: ctx.T.mossStain, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+    mossMat.name = 'towerMossStain';
+    const grime = (mat, fid, t, y, w, h, rz = 0) => {
+      const face = faceById(fid);
+      const [dx, dz] = facePos(face, t, 0.085);
+      const m = new THREE.Mesh(ctx.track(new THREE.PlaneGeometry(w, h)), mat);
+      m.position.set(dx, y, dz); m.rotation.set(0, yawOf(fid), rz);
+      m.renderOrder = 2; m.castShadow = false; m.receiveShadow = false;
+      decalGrp.add(m); decals++;
+    };
+    // 검은 그을음 자국 — 붕괴 골·창 아래·화로 위
+    for (const [fid, t, y, w, h] of [['S', 1.5, baseTop + 6.2, 1.5, 2.8], ['S', 2.45, baseTop + 4.0, 1.0, 2.4], ['S', -0.3, baseTop + 9.0, 1.2, 1.9],
+      ['S', 0.85, baseTop + 2.4, 0.95, 1.9], ['W', 0.35, baseTop + 8.4, 1.5, 2.6], ['W', -1.0, baseTop + 8.0, 1.0, 2.2],
+      ['W', 1.9, baseTop + 5.2, 0.85, 2.4], ['W', -2.0, baseTop + 5.4, 0.8, 2.0], ['W', 0.0, baseTop + 3.6, 1.5, 1.6]]) grime(sootMat, fid, t, y, w, h, (rng() - 0.5) * 0.1);
+    // 이끼 안료 — 발치·모서리·붕괴 골 가장자리
+    for (const [fid, t, y, w, h] of [['S', -2.7, baseTop + 0.7, 2.2, 1.2], ['S', 1.7, baseTop + 1.1, 2.0, 1.2], ['S', 2.75, baseTop + 3.4, 1.5, 1.6],
+      ['S', 2.3, baseTop + 6.6, 1.3, 1.3], ['W', -2.3, baseTop + 0.6, 2.1, 1.2], ['W', 2.2, baseTop + 0.55, 1.8, 1.0],
+      ['W', -2.0, baseTop + 3.9, 1.3, 1.5], ['W', 0.6, baseTop + 7.5, 1.4, 1.4], ['S', 0.3, baseTop + 7.4, 1.3, 1.4]]) grime(mossMat, fid, t, y, w, h, (rng() - 0.5) * 0.6);
+  }
+  // 접지 돌무더기 — 남면 붕괴 골 아래로 흘러내린 석재(아래층부터 지면·아래 돌 위에 차곡차곡 얹는다 · 공중 부양 0)
+  let rubbleBlocks = 0;
+  {
+    const piles = [[TW.x - 0.2, TW.z + HALF + 1.2], [TW.x + 1.0, TW.z + HALF + 0.95], [TW.x - 1.4, TW.z + HALF + 1.55], [TW.x + 1.6, TW.z + HALF + 1.7]];
+    for (const [px, pz] of piles) {
+      const gy = getTerrainHeight(px, pz);
+      for (let ly = 0; ly < 3; ly++) {
+        const cnt = 4 - ly;                        // 아래층 4개 → 위층 1개 피라미드
+        const topY = gy + ly * 0.42;
+        for (let k = 0; k < cnt; k++) {
+          const a = rng() * TAU, rr = (0.22 + rng() * 0.3) * (ly === 0 ? 1.25 : 0.8);
+          const bx = px + Math.cos(a) * rr, bz = pz + Math.sin(a) * rr;
+          const h = 0.26 + rng() * 0.16, w = 0.42 + rng() * 0.4;
+          const g = bevelBoxGeo(w, h, w * (0.66 + rng() * 0.3), 0.05);
+          place(g, bx, topY + h / 2 - 0.02 - ly * 0.06, bz, (rng() - 0.5) * 0.2, rng() * TAU, (rng() - 0.5) * 0.16);
+          b.add(rng() < 0.4 ? 'stoneMoss' : (rng() < 0.5 ? 'stone' : 'stoneDark'), g);
+          rubbleBlocks++;
+        }
+      }
+    }
+  }
+  // 어두운 덩굴 — 남면 붕괴 골 가장자리·남동 모서리·정면 왼쪽을 타고 오르는 덩굴줄기 + 잎 군락
+  let vineLeaves = 0;
+  {
+    const cardGeo = ctx.track((() => {
+      const g1 = new THREE.PlaneGeometry(1, 1); g1.translate(0, 0.42, 0);
+      const g2 = g1.clone(); g2.rotateY(Math.PI / 3); const g3 = g1.clone(); g3.rotateY(-Math.PI / 3);
+      return mergeGeos([g1.toNonIndexed(), g2.toNonIndexed(), g3.toNonIndexed()]);
+    })());
+    const vineMat = ctx.track(new THREE.MeshStandardMaterial({ map: ctx.T.leafClump, alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.94, metalness: 0, color: 0x62755a }));
+    vineMat.name = 'towerVineLeaf';
+    const leafList = [];
+    const up = new THREE.Vector3(0, 1, 0), _q2 = new THREE.Quaternion(), _mm = new THREE.Matrix4();
+    const addVine = (fid, t0, t1, yb, yt, sway, phase, seed) => {
+      const face = faceById(fid); const rv = mulberry32(seed);
+      const steps = Math.max(3, Math.round((yt - yb) / 0.55));
+      let prev = null;
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const t = lerp(t0, t1, u) + Math.sin(u * 5.2 + phase) * sway;
+        const y = lerp(yb, yt, u);
+        const [wx, wz] = facePos(face, t, 0.12);
+        const pt = new THREE.Vector3(wx, y, wz);
+        if (prev) {
+          const d = pt.clone().sub(prev); const len = d.length();
+          _q2.setFromUnitVectors(up, d.clone().normalize());
+          _mm.compose(prev.clone().add(pt).multiplyScalar(0.5), _q2, new THREE.Vector3(1, 1, 1));
+          b.add('bark', cylGeo(0.026 + rv() * 0.012, 0.04 + rv() * 0.012, len * 1.05, 5), _mm.clone());
+        }
+        if (i > 0 && rv() < 0.85) {
+          const lt = t + (rv() - 0.5) * 0.6, ly = y + (rv() - 0.5) * 0.35;
+          const [lx, lz] = facePos(face, lt, 0.16 + rv() * 0.1);
+          leafList.push({ x: lx, y: ly, z: lz, s: 0.45 + rv() * 0.55, ry: rv() * TAU });
+        }
+        prev = pt;
+      }
+    };
+    addVine('S', 2.15, 2.75, getTerrainHeight(TW.x + 2.3, TW.z + HALF) + 0.05, baseTop + 6.9, 0.2, 0.4, 9101);
+    addVine('S', 0.65, 1.15, getTerrainHeight(TW.x + 1.0, TW.z + HALF) + 0.05, baseTop + 5.6, 0.18, 2.1, 9102);
+    addVine('S', 3.95, 4.35, getTerrainHeight(TW.x + 4.1, TW.z + HALF) + 0.05, wallTop + 1.2, 0.16, 4.2, 9103);
+    addVine('W', -3.75, -3.15, getTerrainHeight(TW.x - HALF, TW.z - 3.4) + 0.05, baseTop + 5.2, 0.16, 1.3, 9104);
+    addVine('W', 2.05, 2.55, getTerrainHeight(TW.x - HALF, TW.z + 2.3) + 0.05, baseTop + 4.4, 0.14, 3.3, 9105);
+    if (leafList.length) {
+      const vl = new THREE.InstancedMesh(cardGeo, vineMat, leafList.length);
+      vl.name = 'TowerVines';
+      const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+      for (let i = 0; i < leafList.length; i++) {
+        const L = leafList[i];
+        _e.set(0, L.ry, 0); _q.setFromEuler(_e); _p.set(L.x, L.y, L.z); _s.set(L.s, L.s, L.s);
+        _mm.compose(_p, _q, _s); vl.setMatrixAt(i, _mm);
+        _c.setRGB(0.55 + (i % 5) * 0.05, 0.66 + (i % 4) * 0.05, 0.45 + (i % 3) * 0.05);
+        vl.setColorAt(i, _c);
+      }
+      vl.castShadow = true; vl.receiveShadow = true; vl.frustumCulled = false;
+      vl.instanceMatrix.needsUpdate = true; if (vl.instanceColor) vl.instanceColor.needsUpdate = true;
+      group.add(vl); ctx.towerVines = vl;
+      vineLeaves = leafList.length;
+    }
+  }
+  ctx.towerRuinStats = { decals, rubbleBlocks, vineLeaves, vines: 5, crownCut: true };
 
   /* ── 망루 서쪽(정면) 북쪽 절반 목제 비계 — 아치 왼쪽(화면 왼쪽)에 붙어 올라간다: 세로 기둥 4 + 가로 들보 + 판자 2단 + 대각 버팀 ── */
   {
@@ -2303,19 +2893,30 @@ function buildWatchtowerRuins(ctx) {
       b.add('beam', place(cylGeo(0.05, 0.06, 3.4, 6), px, y0 + 0.15 + 2.05, (scafZ[0] + scafZ[1]) / 2, 0.7, 0, 0));
     }
   }
-  /* ── 망루 동남쪽(화면 오른쪽) 기울어진 허름한 덮개 지붕 + 통 2 · 상자 ── */
+  /* ── 망루 동남쪽(화면 오른쪽) 기울어진 허름한 덮개 지붕 + 통 2 · 상자 — 124.65..128.15 구간, 바닥 접지·판자 1장 탈락 ── */
   {
-    const rx = TW.x + 2.6, rz = TW.z + HALF;   // 남쪽 벽면
+    const rx = TW.x + 4.0, rz = TW.z + HALF;   // 남쪽 벽면(붕괴 골 오른쪽)
+    const slope = 0.36, roofLen = 2.9, roofY = 3.52, roofZ = rz + 1.38;
     const gy = getTerrainHeight(rx, rz + 1.3);
-    const slope = 0.487, roofLen = 2.95;
-    for (const dx of [-1.5, 1.5]) b.add('beam', place(cylGeo(0.085, 0.11, 3.1, 7), rx + dx, gy + 1.5, rz + 2.55));
-    b.add('beam', place(bevelBoxGeo(3.5, 0.14, 0.16, 0.03), rx, gy + 2.95, rz + 2.55));
+    // 앞 기둥 2본 — 지면에 박힘(상단이 깔판 아래를 받친다)
+    for (const dx of [-1.5, 1.5]) {
+      const pz = rz + 2.55, py = getTerrainHeight(rx + dx, pz);
+      const postH = (gy + 3.05) - (py - 0.15);
+      b.add('beam', place(cylGeo(0.085, 0.11, postH, 7), rx + dx, py - 0.15 + postH / 2, pz));
+    }
+    // 앞 들보(기둥 상단 받침) · 사선 버팀 1개
+    b.add('beam', place(bevelBoxGeo(3.5, 0.14, 0.16, 0.03), rx, gy + 3.01, rz + 2.55));
+    b.add('beam', place(cylGeo(0.05, 0.06, 1.5, 6), rx - 1.5, gy + 2.15, rz + 2.05, 0.72, 0, 0));
+    // 깔판 5장 — 높은 쪽은 벽면에 닿고 낮은 쪽은 앞 들보에 앉는다(3번 판자 탈락)
     for (let i = 0; i < 5; i++) {
+      if (i === 3) continue;
       const g = bevelBoxGeo(0.68, 0.08, roofLen, 0.02);
-      place(g, rx - 1.44 + i * 0.72, gy + 3.74, rz + 1.33, slope, 0, 0);
+      place(g, rx - 1.44 + i * 0.72, gy + roofY + (i === 4 ? -0.04 : 0), roofZ, slope + (i === 2 ? 0.05 : 0), i === 4 ? 0.08 : 0, 0);
       b.add(i % 2 ? 'timber' : 'timberDark', g);
     }
-    for (const dx of [-1.3, 1.3]) b.add('beam', place(cylGeo(0.05, 0.06, roofLen, 6), rx + dx, gy + 3.55, rz + 1.33, Math.PI / 2 + slope, 0, 0));
+    // 깔판 밑 장선 2본
+    for (const dx of [-1.3, 1.3]) b.add('beam', place(cylGeo(0.05, 0.06, roofLen, 6), rx + dx, gy + roofY - 0.1, roofZ, Math.PI / 2 + slope, 0, 0));
+    // 통 2 · 상자 — 지면에 올라앉힘
     for (const [ox, oz, rr, hh] of [[-0.9, 1.3, 0.34, 0.86], [0.15, 1.05, 0.3, 0.78]]) {
       const px = rx + ox, pz = rz + oz, py = getTerrainHeight(px, pz);
       b.add('timberDark', place(cylGeo(rr * 0.86, rr, hh, 12), px, py + hh / 2, pz));
@@ -2324,37 +2925,43 @@ function buildWatchtowerRuins(ctx) {
     b.add('timber', place(bevelBoxGeo(0.66, 0.56, 0.62, 0.03), rx + 1.15, getTerrainHeight(rx + 1.15, rz + 1.2) + 0.28, rz + 1.2, 0, 0.4, 0));
   }
 
-  /* ── 무너진 아치 관문 (113.4, 1.8) — 주두 2개 + 왼쪽 반쪽 아치 + 떨어진 아치석 ── */
+  /* ── 무너진 아치 관문 (113.4, 1.8) — 돌기둥 2개(남쪽은 3단만 남고 부러진 머리돌) + 바닥에 쓰러진 아치돌
+     · 예전 반쪽 아치 6개돌이 북쪽으로 공중에 켄틸레버처럼 매달려 있어 "망루 우측 벽면에 붕 뜬 돌"로 보였다 →
+       허공 석재 0으로 재시공: 각 돌은 바로 아래 단·지면에만 밀착한다(floating 0). ── */
+  ctx.archStats = { pillars: 2, blocks: 0, fallen: 0, floating: 0 };
   {
     const A = LAYOUT.arch;
-    for (const sz of [-1, 1]) {
+    for (const [sz, nBlocks] of [[-1, 1], [1, 3]]) {
       const pz = A.z + sz * A.half;
       const py = getTerrainHeight(A.x, pz);
       b.add('stoneDark', place(bevelBoxGeo(1.25, 0.42, 1.25, 0.05), A.x, py + 0.2, pz));
-      for (let j = 0; j < 5; j++) {
+      let topSurf = py + 0.41;
+      for (let j = 0; j < nBlocks; j++) {
         const g = bevelBoxGeo(0.92, 0.66, 0.92, 0.05);
         place(g, A.x + (rng() - 0.5) * 0.03, py + 0.74 + j * 0.68, pz, 0, (rng() - 0.5) * 0.05, 0);
         b.add(j % 2 ? 'stone' : 'stoneDark', g);
+        topSurf = py + 0.74 + j * 0.68 + 0.33;
+        ctx.archStats.blocks++;
       }
-      b.add('stoneMoss', place(bevelBoxGeo(1.14, 0.24, 1.14, 0.04), A.x, py + 4.1, pz));
+      // 부러진 머리돌 — 마지막 마디 윗면(topSurf)에 3cm 파묻혀 기울어 앉는다
+      const capH = 0.34;
+      const cg = bevelBoxGeo(0.86, capH, 0.8, 0.05);
+      place(cg, A.x + (sz > 0 ? 0.08 : -0.06), topSurf + capH / 2 - 0.03, pz + (sz > 0 ? -0.05 : 0.04), 0.05, rng() * 0.4, sz > 0 ? 0.16 : -0.12);
+      b.add('stoneMoss', cg);
+      ctx.archStats.blocks++;
     }
-    // 남쪽 기둥(인덱스 sz=+1)에서 북쪽으로 휘는 반쪽 아치 — 6개 아치돌만 남고 나머지 붕괴
-    const pyS = getTerrainHeight(A.x, A.z + A.half) + 4.35;
-    for (let i = 0; i < 6; i++) {
-      const t = i / 8;                     // 0 → 0.625 반원(남쪽 → 정상 → 북쪽으로 가는 길)
-      const ang = Math.PI - t * Math.PI;    // 반원 매개
-      const ay = pyS + Math.sin(t * Math.PI) * A.half * 0.95;
-      const az = A.z + A.half * Math.cos(t * Math.PI);
-      const g = bevelBoxGeo(0.86, 0.56, 0.74, 0.05);
-      place(g, A.x, ay, az, 0, 0, Math.cos(t * Math.PI) * 0.9);
-      b.add(i % 2 ? 'stoneDark' : 'stone', g);
-      void ang;
-    }
-    // 떨어진 아치돌 4개
-    for (let i = 0; i < 4; i++) {
-      const fx = A.x + 0.5 + rng() * 2.2, fz = A.z - 1.2 - rng() * 2.8;
+    // 바닥에 쓰러진 아치돌 3개 — 지면에 6cm 파묻혀 접지
+    for (const [fx, fz, frz, fw] of [[A.x + 0.62, A.z + 1.45, 0.18, 0.86], [A.x - 0.58, A.z + 2.82, -0.22, 0.8], [A.x + 0.78, A.z + 0.1, 0.3, 0.78]]) {
       const fy = getTerrainHeight(fx, fz);
-      b.add('stone', place(bevelBoxGeo(0.8, 0.5, 0.7, 0.05), fx, fy + 0.22, fz, rng() * 0.5, rng() * TAU, rng() * 0.4));
+      const fh = 0.5;
+      b.add('stone', place(bevelBoxGeo(fw, fh, 0.7, 0.05), fx, fy + fh / 2 - 0.06, fz, 0.06, rng() * TAU, frz));
+      ctx.archStats.fallen++;
+    }
+    // 남쪽 기둥 기단에 비스듬히 기댄 아치돌 1개 — 밑각이 지면에 박혀 선다
+    {
+      const fx = A.x - 0.52, fz = A.z + 2.68, fy = getTerrainHeight(fx, fz);
+      b.add('stoneMoss', place(bevelBoxGeo(0.86, 0.58, 0.72, 0.05), fx, fy + 0.3, fz, 0, 0.5, 0.42));
+      ctx.archStats.fallen++;
     }
   }
 
@@ -2432,7 +3039,7 @@ function buildWatchtowerRuins(ctx) {
     }
   }
   // 목제 방책(슈발 드 프리즈) — 교차한 뾰족 말뚝 5기
-  for (const [bx, bz, ry] of [[104.0, 7.2, 0.5], [108.4, -5.8, -0.35], [119.4, 7.6, 1.2], [99.2, -4.4, 0.2], [121.0, 9.4, 0.9]]) {
+  for (const [bx, bz, ry] of [[108.6, 9.8, 0.5], [108.4, -5.8, -0.35], [119.4, 7.6, 1.2], [99.2, -4.4, 0.2], [121.0, 9.4, 0.9]]) {
     const by = getTerrainHeight(bx, bz);
     const bg = new THREE.Group(); bg.position.set(bx, by, bz); bg.rotation.y = ry;
     for (let i = 0; i < 3; i++) {
@@ -2456,6 +3063,9 @@ function buildWatchtowerRuins(ctx) {
     const pole = addMesh(group, ctx.track(cylGeo(0.07, 0.12, 9.9, 8)), M.beam, fx, fy + 4.85, fz, 0, 0, -0.07);
     pole.name = 'FlagPole';
     addMesh(group, ctx.track(new THREE.DodecahedronGeometry(0.36, 0)), M.stoneDark, fx - 0.3, fy + 0.08, fz, 0.3, 0.7, 0.2).scale.set(1.2, 0.6, 1.1);
+    addMesh(group, ctx.track(new THREE.DodecahedronGeometry(0.26, 0)), M.stoneMoss, fx + 0.28, fy + 0.06, fz + 0.22, 0.2, 1.9, 0.4).scale.set(1.15, 0.7, 1.0);
+    addMesh(group, ctx.track(cylGeo(0.105, 0.115, 0.34, 8)), M.rope, fx - 0.006, fy + 0.52, fz, 0, 0, -0.07);
+    addMesh(group, ctx.track(cylGeo(0.045, 0.045, 1.6, 6)), M.rope, fx + 0.52, fy + 0.5, fz + 0.36, 0.42, 0.7, 1.28);
     addMesh(group, ctx.track(new THREE.SphereGeometry(0.12, 8, 6)), M.brass, fx + 0.36, fy + 9.84, fz);
     const bx = fx + 0.34, by = fy + 9.62, bz = fz - 0.05;
     const ryaw = 0.25, dirx = Math.cos(ryaw), dirz = -Math.sin(ryaw);
@@ -2471,15 +3081,24 @@ function buildWatchtowerRuins(ctx) {
     tm.userData.wave = { base: Float32Array.from(tg.attributes.position.array), amp: 0.12, freq: 5.0, speed: 3.1 };
     cloths.push(tm);
   }
-  /* ── 망루 꼭대기 작은 붉은 깃발 — 남쪽 흉벽 총안 사이(참)에 꽂힌 깃대 ── */
+  /* ── 망루 꼭대기 작은 붉은 깃발 — 남서 모서리 총안 기둥 꼭대기(살아남은 좌측 모서리)에 꽂힌 기울어진 깃대 ── */
   {
-    const px = TW.x - 2.3, pz = TW.z + HALF - 0.32;
-    const py = parapetTop;
-    addMesh(group, ctx.track(cylGeo(0.04, 0.065, 3.0, 6)), M.beam, px, py + 1.5, pz, 0, 0, -0.07);
-    const fg = ctx.track(makeRaggedBannerGeo(1.0, 1.55, 6, 7, 0x71ab));
-    const fm = addMesh(group, fg, M.banner, px + 0.2, py + 2.95, pz, 0.03, 0.55, 0);
+    const px = TW.x - (HALF - 0.4), pz = TW.z + (HALF - 0.4);
+    const py = wallTop + (PARAPET_H + MERLON_H + 0.2) + 0.14;
+    addMesh(group, ctx.track(cylGeo(0.04, 0.065, 3.3, 6)), M.beam, px, py + 1.6, pz, 0, 0, -0.1);
+    const fg = ctx.track(makeRaggedBannerGeo(1.15, 1.85, 6, 8, 0x71ab));
+    const fm = addMesh(group, fg, M.banner, px + 0.32, py + 3.15, pz, 0.03, 0.6, 0);
     fm.name = 'TowerBanner';
-    fm.userData.wave = { base: Float32Array.from(fg.attributes.position.array), amp: 0.15, freq: 5.2, speed: 3.0 };
+    fm.userData.wave = { base: Float32Array.from(fg.attributes.position.array), amp: 0.17, freq: 5.2, speed: 3.0 };
+    cloths.push(fm);
+  }
+  /* ── 남면 붕괴 골 가장자리에 걸터앉은 찢긴 붉은 천 조각 — 바람에 펄럭 ── */
+  {
+    const ny = baseTop + 9 * COURSE;      // 남면 파손 단(lv 9) 윗면에 걸친 천
+    const fg = ctx.track(makeRaggedBannerGeo(1.35, 1.75, 7, 8, 0x71ac));
+    const fm = addMesh(group, fg, M.banner, TW.x + 1.35, ny + 0.05, TW.z + HALF + 0.14, 0.05, 0.08, 0.16);
+    fm.name = 'RedBannerNotch';
+    fm.userData.wave = { base: Float32Array.from(fg.attributes.position.array), amp: 0.2, freq: 4.6, speed: 2.8 };
     cloths.push(fm);
   }
 
@@ -2529,9 +3148,15 @@ function buildWatchtowerRuins(ctx) {
     ctx.lights.push({ light: pl, base: 2.8, speed: 5.3, phase: lx + lz, flicker: 0.16 });
   }
   ctx.bannerCloths = cloths;
+  // 군마 조명 — 노을 반사 키라이트(말 옆 사선)로 어두운 털결이 묻히지 않게
+  {
+    const gyH = getTerrainHeight(113.2, 5.0);
+    const hl = new THREE.PointLight(0xffb478, 2.4, 7.5, 1.8); hl.position.set(111.6, gyH + 2.1, 7.4); hl.name = 'HorseKeyLight';
+    ctx.scene.add(hl); ctx.lights.push({ light: hl, base: 2.4, speed: 3.4, phase: 1.1, flicker: 0.05 });
+  }
 
   /* ── 고득한 앙상한 나무 6그루 ── */
-  for (const [tx, tz, th, seed] of [[103.5, -10.5, 5.2, 501], [114.5, 11.5, 4.6, 502], [128.5, 7.6, 5.8, 503], [123.0, 12.6, 4.4, 504], [131.0, -8.0, 5.0, 505], [97.0, -6.5, 4.2, 506]]) {
+  for (const [tx, tz, th, seed] of [[103.5, -10.5, 5.2, 501], [133.0, 13.2, 4.6, 502], [128.5, 7.6, 5.8, 503], [123.0, 12.6, 4.4, 504], [131.0, -8.0, 5.0, 505], [97.0, -6.5, 4.2, 506]]) {
     buildDeadTree(ctx, group, tx, tz, th, seed);
   }
 
@@ -2574,6 +3199,354 @@ function buildWatchtowerRuins(ctx) {
   ctx.scene.add(group);
   ctx.ruins = group;
   return group;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   3구역 폐허 환경 디테일 — 2026-12-26 최종 승인 시안(concept-zone3-ruined-watchtower-v2.png)
+   · 마른 갈대·억새 풀숲, 고사목 주변 관목·덩불, 이끼 낀 바위 — InstancedMesh
+   · 노을 전장 소품 — 무너진 천막 · 수레 잔해 · 불타는 모닥불 · 횃불 · 부러진 창/방패 · 목책 울타리
+   · 공기 중 노을 먼지·불티 입자 + 망루 발치 골짜기 박무
+   ═══════════════════════════════════════════════════════════════════════════ */
+function buildZone3Environment(ctx, group) {
+  const M = ctx.M;
+  const TW = TERRAIN.tower;
+  const rng = mulberry32(0x3ee1);
+  const y0 = ctx.towerBaseY;
+  const stats = { reeds: 0, shrubs: 0, boulders: 0, propBlocks: 0, torches: 0, spears: 0, shields: 0, fencePosts: 0, dust: 0, mist: 0, audited: 0, floating: 0 };
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+  const cloths = ctx.bannerCloths || (ctx.bannerCloths = []);
+  const auditGround = (x, z, baseY) => {
+    const gy = getTerrainHeight(x, z);
+    stats.audited++;
+    if (baseY > gy + 0.22 || baseY < gy - 0.9) stats.floating++;
+  };
+
+  /* ── 1) 마른 갈대·억새 풀숲 InstancedMesh — 망루 돌담 바깥·길 가장자리·언덕 ── */
+  {
+    const g1 = new THREE.PlaneGeometry(1, 1); g1.translate(0, 0.5, 0);
+    const g2 = g1.clone(); g2.rotateY(Math.PI / 2);
+    const reedGeo = ctx.track(mergeGeos([g1.toNonIndexed(), g2.toNonIndexed()]));
+    const reedMat = ctx.track(new THREE.MeshStandardMaterial({ map: ctx.T.reed, alphaTest: 0.3, side: THREE.DoubleSide, roughness: 0.96, metalness: 0, color: 0xffffff }));
+    reedMat.name = 'zone3Reed';
+    reedMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uTime = ctx.timeUniform;
+      sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', [
+        '#include <begin_vertex>',
+        'vec4 wpos = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);',
+        'float sway = sin(uTime * 1.45 + wpos.x * 0.42 + wpos.z * 0.35) * 0.11 + sin(uTime * 2.6 + wpos.x * 1.05) * 0.04;',
+        'transformed.x += sway * transformed.y;',
+        'transformed.z += sway * 0.6 * transformed.y;'
+      ].join('\n'));
+    };
+    const CAP = 1600;
+    const reeds = new THREE.InstancedMesh(reedGeo, reedMat, CAP);
+    reeds.name = 'Zone3Reeds';
+    let n = 0, guard = 0;
+    const putReed = (x, z, sc) => {
+      if (n >= CAP) return;
+      const y = getTerrainHeight(x, z);
+      _e.set(0, rng() * TAU, 0); _q.setFromEuler(_e);
+      _p.set(x, y - 0.03, z); _s.set(sc * (0.85 + rng() * 0.5), sc, sc);
+      _m.compose(_p, _q, _s); reeds.setMatrixAt(n, _m);
+      const t = rng();
+      _c.setRGB(0.88 + 0.18 * t, 0.80 + 0.16 * t, 0.62 + 0.12 * t);
+      reeds.setColorAt(n, _c);
+      n++;
+    };
+    while (n < 1250 && guard++ < 14000) {
+      const x = 93 + rng() * 51;
+      const z = (rng() * 2 - 1) * 29;
+      if (Math.abs(z) > 28) continue;
+      if (distToPath(x, z) < 1.4) continue;
+      const dT = Math.hypot(x - TW.x, z - TW.z);
+      if (dT < 10.2) continue;                      // 안뜰 전투 공간은 비움
+      if (dT > 12.3 && dT < 13.8) continue;         // 돌담 라인은 비움
+      if (Math.hypot(x - 113.2, z - 5.0) < 3.4) continue;   // 군마 자리 비움
+      const zoneBoost = (dT <= 12.3) ? 0.6 : ((dT < 24) ? 1.0 : 0.72);
+      if (dT <= 12.3 && rng() < 0.62) continue;     // 안뜰 안쪽은 드문드문만
+      putReed(x, z, (0.5 + rng() * 0.55) * zoneBoost);
+    }
+    guard = 0; let n2 = 0;
+    while (n2 < 180 && guard++ < 3000) {
+      const x = 44 + rng() * 48;
+      const z = pathCenterZ(x) + (rng() * 2 - 1) * 24;
+      if (distToPath(x, z) < 1.8) continue;
+      if (distToStream(x, z) < 2.6) continue;
+      if (Math.hypot(x - TERRAIN.camp.x, z - TERRAIN.camp.z) < 4.2) continue;
+      putReed(x, z, 0.45 + rng() * 0.45); n2++;
+    }
+    reeds.count = n;
+    reeds.castShadow = false; reeds.receiveShadow = true; reeds.frustumCulled = false;
+    reeds.instanceMatrix.needsUpdate = true; if (reeds.instanceColor) reeds.instanceColor.needsUpdate = true;
+    group.add(reeds); ctx.zone3Reeds = reeds;
+    stats.reeds = n;
+  }
+
+  /* ── 2) 죽은 고사목 주변·돌담 바깥 덩불·관목 InstancedMesh ── */
+  {
+    const g1 = new THREE.PlaneGeometry(1, 1); g1.translate(0, 0.42, 0);
+    const g2 = g1.clone(); g2.rotateY(Math.PI / 3); const g3 = g1.clone(); g3.rotateY(-Math.PI / 3);
+    const cardGeo = ctx.track(mergeGeos([g1.toNonIndexed(), g2.toNonIndexed(), g3.toNonIndexed()]));
+    const leafMat = ctx.track(new THREE.MeshStandardMaterial({ map: ctx.T.leafClump, alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.94, metalness: 0, color: 0xffffff }));
+    leafMat.name = 'zone3Shrub';
+    const CAP = 150;
+    const shrubs = new THREE.InstancedMesh(cardGeo, leafMat, CAP);
+    shrubs.name = 'Zone3Shrubs';
+    let n = 0;
+    const putShrub = (x, z, sc) => {
+      if (n >= CAP) return;
+      if (distToPath(x, z) < 1.5) return;
+      if (Math.hypot(x - TW.x, z - TW.z) < 10.6) return;
+      if (Math.hypot(x - 113.2, z - 5.0) < 3.5) return;
+      const y = getTerrainHeight(x, z);
+      const s = sc * (0.9 + rng() * 0.5);
+      _e.set(0, rng() * TAU, 0); _q.setFromEuler(_e); _p.set(x, y - 0.05, z); _s.set(s, s * (0.8 + rng() * 0.3), s);
+      _m.compose(_p, _q, _s); shrubs.setMatrixAt(n, _m);
+      const t = 0.55 + rng() * 0.3;
+      _c.setRGB(t, t * (0.88 + rng() * 0.12), t * 0.6);
+      shrubs.setColorAt(n, _c); n++;
+    };
+    const deadTrees = [[103.5, -10.5], [133.0, 13.2], [128.5, 7.6], [123.0, 12.6], [131.0, -8.0], [97.0, -6.5]];
+    for (const [tx, tz] of deadTrees) for (let k = 0; k < 4; k++) {
+      const a = rng() * TAU, rr = 1.1 + rng() * 1.8;
+      putShrub(tx + Math.cos(a) * rr, tz + Math.sin(a) * rr, 0.75 + rng() * 0.55);
+    }
+    let guard = 0;
+    while (n < 132 && guard++ < 1600) {
+      const x = 93 + rng() * 50;
+      const z = (rng() * 2 - 1) * 28;
+      const dT = Math.hypot(x - TW.x, z - TW.z);
+      if (dT < 13.6) continue;
+      if (rng() < 0.25) continue;
+      putShrub(x, z, 0.8 + rng() * 0.7);
+    }
+    shrubs.count = n; shrubs.castShadow = true; shrubs.receiveShadow = true; shrubs.frustumCulled = false;
+    shrubs.instanceMatrix.needsUpdate = true; if (shrubs.instanceColor) shrubs.instanceColor.needsUpdate = true;
+    group.add(shrubs); ctx.zone3Shrubs = shrubs;
+    stats.shrubs = n;
+  }
+
+  /* ── 3) 이끼 낀 바위·돌무더기 InstancedMesh — 돌담 바깥 큰 바위 + 잔돌 ── */
+  {
+    const rockGeo = ctx.track(new THREE.DodecahedronGeometry(0.5, 1));
+    { const ruv = rockGeo.attributes.uv; if (ruv) for (let i = 0; i < ruv.count; i++) ruv.setXY(i, ruv.getX(i) * 1.6, ruv.getY(i) * 1.2); }
+    const rockMat = ctx.track(new THREE.MeshStandardMaterial({ map: ctx.T.stone.map, normalMap: ctx.T.stone.normalMap, roughnessMap: ctx.T.stone.roughnessMap, color: 0xb9bec4, roughness: 1, metalness: 0, normalScale: new THREE.Vector2(1.3, 1.3) }));
+    rockMat.name = 'zone3Boulder';
+    const CAP = 96;
+    const rocks = new THREE.InstancedMesh(rockGeo, rockMat, CAP);
+    rocks.name = 'Zone3Boulders';
+    let n = 0;
+    const putRock = (x, z, sc) => {
+      if (n >= CAP) return;
+      const y = getTerrainHeight(x, z);
+      _e.set(rng() * 1.2 - 0.6, rng() * TAU, rng() * 1.2 - 0.6); _q.setFromEuler(_e);
+      _p.set(x, y + sc * 0.16, z); _s.set(sc * (0.95 + rng() * 0.5), sc * (0.62 + rng() * 0.36), sc * (0.9 + rng() * 0.45));
+      _m.compose(_p, _q, _s); rocks.setMatrixAt(n, _m); n++;
+    };
+    for (const [bx, bz, bs] of [[97.4, 7.8, 1.25], [99.0, -7.5, 1.3], [130.2, 12.6, 1.2], [133.2, 4.2, 1.4], [134.2, -9.5, 1.2], [108.2, -11.4, 1.35], [119.0, 14.4, 1.1], [129.6, -16.4, 1.35], [96.4, 13.2, 1.15], [100.2, 14.8, 1.05]]) putRock(bx, bz, bs);
+    let guard = 0;
+    while (n < 56 && guard++ < 1200) {
+      const x = 93 + rng() * 50;
+      const z = (rng() * 2 - 1) * 28;
+      if (distToPath(x, z) < 2.4) continue;
+      if (Math.abs(z - pathCenterZ(x)) < 6.2) continue;
+      const dT = Math.hypot(x - TW.x, z - TW.z);
+      if (dT < 16.0) continue;
+      putRock(x, z, 0.3 + rng() * 0.6);
+    }
+    rocks.count = n; rocks.castShadow = true; rocks.receiveShadow = true; rocks.frustumCulled = false;
+    rocks.instanceMatrix.needsUpdate = true;
+    group.add(rocks); ctx.zone3Boulders = rocks;
+    stats.boulders = n;
+  }
+
+  /* ── 4) 노을 역광 전장 소품 — 수레 잔해 · 천막 · 모닥불 · 횃불 · 부러진 창/방패 · 목책 울타리 ── */
+  const b = createBatch(M);
+
+  // 4a) 뒤집힌 수레 잔해 (103.2, 6.8) — 기울어진 짐칸 · 살아남은 바퀴 1 · 부러진 바퀴 1 · 꺾인 채 2본
+  {
+    const cx = 100.2, cz = -4.4, gy = getTerrainHeight(cx, cz), ry = 0.72;
+    const G = mMul(mM(cx, gy + 0.04, cz, 0, ry, 0), mM(0, 0, 0, 0, 0, 0.4));
+    const add = (key, geo, x, y, z, rx = 0, ryy = 0, rz = 0) => { geo.applyMatrix4(mM(x, y, z, rx, ryy, rz)); geo.applyMatrix4(G); b.add(key, geo); stats.propBlocks++; };
+    add('timberDark', bevelBoxGeo(2.3, 0.13, 1.15, 0.025), 0, 0.55, 0);
+    for (const s of [-1, 1]) add('timber', bevelBoxGeo(2.3, 0.34, 0.08, 0.02), 0, 0.75, s * 0.56);
+    add('timber', bevelBoxGeo(0.08, 0.34, 1.12, 0.02), -1.12, 0.75, 0);
+    add('beam', new THREE.TorusGeometry(0.47, 0.065, 8, 20), -0.15, 0.49, 0.74, 0, Math.PI / 2, 0);
+    for (let k = 0; k < 4; k++) add('beam', bevelBoxGeo(0.06, 0.86, 0.05, 0.01), -0.15, 0.49, 0.74, (k / 4) * Math.PI, Math.PI / 2, 0);
+    add('beam', new THREE.TorusGeometry(0.45, 0.06, 8, 18, Math.PI * 1.1), 1.35, 0.08, -0.5, Math.PI / 2, 0, 0.35);
+    add('beam', cylGeo(0.05, 0.06, 2.0, 6), 1.35, 0.42, 0.3, 0, 0, -0.28);
+    add('beam', cylGeo(0.05, 0.055, 1.25, 6), 1.9, 0.42, -0.32, 0.2, 0.5, -0.8);
+    add('timber', bevelBoxGeo(1.1, 0.06, 0.26, 0.015), 0.6, 0.06, 0.95, 0, 0.6, 0.08);
+    add('timber', bevelBoxGeo(0.95, 0.06, 0.24, 0.015), -1.3, 0.05, 0.7, 0, -0.4, -0.06);
+    add('timberDark', cylGeo(0.28, 0.3, 0.7, 10), 1.0, 0.28, -0.9, Math.PI / 2, 0.6, 0);
+    auditGround(cx, cz, gy + 0.01);
+  }
+
+  // 4b) 무너진 천막 (113.6, 9.4) — 기운 장대 2 + 찧긴 삼각 천막 천 2장 + 구민 짐(상자·자루·걸린 모포)
+  {
+    const tx = 120.5, tz = 12.2, gy = getTerrainHeight(tx, tz), ry = -0.42;
+    const G = mM(tx, gy, tz, 0, ry, 0);
+    const add = (key, geo, x, y, z, rx = 0, ryy = 0, rz = 0) => { geo.applyMatrix4(mM(x, y, z, rx, ryy, rz)); geo.applyMatrix4(G); b.add(key, geo); stats.propBlocks++; };
+    const ridgeH = 2.45, ridgeLen = 3.6, slope = 0.62;
+    for (const sx of [-1, 1]) add('beam', cylGeo(0.05, 0.075, ridgeH + 0.36, 7), sx * (ridgeLen * 0.5 - 0.2), (ridgeH + 0.36) / 2 - 0.2, 0, 0, 0, sx * 0.07);
+    add('beam', cylGeo(0.045, 0.05, ridgeLen + 0.3, 6), 0, ridgeH, 0, 0, 0, Math.PI / 2);
+    const clothMat = ctx.track(new THREE.MeshStandardMaterial({ color: 0xb5a07c, roughness: 0.96, metalness: 0, side: THREE.DoubleSide }));
+    clothMat.name = 'tentCanvasOld';
+    const clothH = (ridgeH + 0.12) / Math.cos(slope);
+    const tentG = new THREE.Group(); tentG.name = 'RuinedTent'; tentG.position.set(tx, gy, tz); tentG.rotation.y = ry; group.add(tentG);
+    for (const s of [1, -1]) {
+      const cg = ctx.track(makeRaggedBannerGeo(ridgeLen, clothH, 9, 9, s > 0 ? 0x7e17 : 0x7e29));
+      const cm = addMesh(tentG, cg, clothMat, -ridgeLen / 2, ridgeH + 0.1, 0, s > 0 ? -slope : slope, 0, 0);
+      cm.castShadow = true; cm.receiveShadow = true;
+      cm.userData.wave = { base: Float32Array.from(cg.attributes.position.array), amp: 0.09, freq: 2.4, speed: 1.7 };
+      cloths.push(cm);
+      stats.propBlocks++;
+    }
+    // 흘러내린 천막 끝자락(뒤쪽) — 半 기울어 주으러내리지 않고 즐집힌 천
+    const dg = ctx.track(makeRaggedBannerGeo(1.7, 2.5, 6, 7, 0x7e3d));
+    const dm = addMesh(tentG, dg, clothMat, ridgeLen * 0.5 - 0.3, ridgeH - 0.1, 0.1, -0.5, -0.5, 0.1);
+    dm.userData.wave = { base: Float32Array.from(dg.attributes.position.array), amp: 0.08, freq: 3.0, speed: 1.9 };
+    cloths.push(dm); stats.propBlocks++;
+    // 구민 짐 — 상자 2 · 자루 · 모포 둘골
+    add('timber', bevelBoxGeo(0.66, 0.56, 0.62, 0.03), 1.65, 0.28, 0.9, 0, 0.4, 0);
+    add('timberDark', bevelBoxGeo(0.54, 0.46, 0.52, 0.03), 1.9, 0.23, 0.05, 0, -0.3, 0);
+    add('hay', (() => { const g = new THREE.SphereGeometry(0.3, 10, 8); g.scale(1, 1.15, 0.92); return g; })(), -1.75, 0.26, 0.95);
+    add('leather', bevelBoxGeo(0.9, 0.08, 0.5, 0.04), -1.5, 0.06, -0.6, 0, 0.5, 0);
+    auditGround(tx, tz, gy);
+  }
+
+  // 4c) 불타는 모닥불 (108.2, -3.7) — 돌팅·장작·3겹 GLSL 화염·불티·연기·점광 (시안의 길 왼쪽 모닥불)
+  {
+    const fx = 108.2, fz = -3.7, fy = getTerrainHeight(fx, fz);
+    const cg = new THREE.Group(); cg.position.set(fx, fy, fz); cg.name = 'WarCampFire';
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * TAU + rng() * 0.2;
+      const g = ctx.track(new THREE.DodecahedronGeometry(0.15 + rng() * 0.06, 0));
+      place(g, Math.cos(a) * 0.56, 0.09, Math.sin(a) * 0.56, rng(), rng() * TAU, rng());
+      addMesh(cg, g, M.stoneDark, 0, 0, 0);
+    }
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI + 0.4;
+      const g = ctx.track(cylGeo(0.07, 0.095, 1.0, 7));
+      place(g, Math.cos(a) * 0.1, 0.17, Math.sin(a) * 0.1, Math.PI / 2 - 0.42, a, 0);
+      addMesh(cg, g, M.log, 0, 0, 0);
+    }
+    addMesh(cg, ctx.track(new THREE.CylinderGeometry(0.34, 0.34, 0.05, 12)), M.ash, 0, 0.07, 0);
+    const coalMat = ctx.track(new THREE.MeshStandardMaterial({ color: 0x3a1c0c, emissive: 0xff5a1a, emissiveIntensity: 1.5, roughness: 0.9 }));
+    coalMat.name = 'campfireCoals';
+    const coals = addMesh(cg, ctx.track(new THREE.SphereGeometry(0.26, 10, 6)), coalMat, 0, 0.1, 0); coals.scale.set(1, 0.42, 1);
+    addFlameStack(ctx, cg, 0, 0.14, 0, 0.82, { seed: 12.3, intensity: 1.0 });
+    addEmbers(ctx, cg, 0, 0.25, 0, { count: 70, rMin: 0.05, rMax: 0.34, sMin: 0.022, sMax: 0.05, span: 2.6, seed: 741, opacity: 1 });
+    addSmoke(ctx, cg, 0, 1.45, 0, { count: 20, span: 4.4, opacity: 0.15, seed: 743 });
+    const fpl = new THREE.PointLight(0xff8a3a, 4.2, 15, 1.9); fpl.position.set(fx, fy + 1.35, fz); fpl.name = 'WarCampFireLight';
+    ctx.scene.add(fpl); ctx.lights.push({ light: fpl, base: 4.2, speed: 7.2, phase: 2.3, flicker: 0.22 });
+    const fglow = ctx.track(new THREE.SpriteMaterial({ map: ctx.T.glow, color: 0xff9a4a, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const fgs = new THREE.Sprite(fglow); fgs.position.set(fx, fy + 0.68, fz); fgs.scale.set(3.0, 3.0, 1); group.add(fgs);
+    group.add(cg);
+    auditGround(fx, fz, fy - 0.03);
+  }
+
+  // 4d) 길가 횃불 2기 — 철제 화구·발광 숯·글로우·점광(짧은 불꽃 수평자 없음 · flameStacks 미가산)
+  for (const [tx, tz] of [[104.6, 3.7], [112.6, 4.25]]) {
+    const ty = getTerrainHeight(tx, tz);
+    addMesh(group, ctx.track(cylGeo(0.05, 0.075, 1.95, 7)), M.beam, tx, ty + 0.9, tz, 0, 0, 0.04);
+    addMesh(group, ctx.track(cylGeo(0.13, 0.08, 0.2, 8)), M.ironDark, tx, ty + 1.92, tz);
+    addMesh(group, ctx.track(cylGeo(0.1, 0.1, 0.06, 8)), M.ash, tx, ty + 2.0, tz);
+    const em = ctx.track(new THREE.MeshStandardMaterial({ color: 0xffb347, emissive: 0xff8a2a, emissiveIntensity: 2.4, roughness: 0.5 }));
+    em.name = 'torchEmber';
+    addMesh(group, ctx.track(new THREE.SphereGeometry(0.085, 8, 6)), em, tx, ty + 2.12, tz);
+    const tm = ctx.track(new THREE.SpriteMaterial({ map: ctx.T.glow, color: 0xffa64a, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const sp = new THREE.Sprite(tm); sp.position.set(tx, ty + 2.16, tz); sp.scale.set(1.7, 1.7, 1); group.add(sp);
+    const pl = new THREE.PointLight(0xff9a48, 2.6, 9, 1.8); pl.position.set(tx, ty + 2.1, tz);
+    ctx.scene.add(pl); ctx.lights.push({ light: pl, base: 2.6, speed: 6.3 + stats.torches, phase: tx * 0.7, flicker: 0.18 });
+    auditGround(tx, tz, ty - 0.07);
+    stats.torches++;
+  }
+
+  // 4e) 부러진 창 6본 — 땅에 비스듬히 박히고, 첫 창에는 찢긴 붉은 천 자락
+  for (const [sx, sz, tilt, ryaw, len] of [[106.0, 5.2, 0.34, 0.4, 2.3], [106.7, 5.75, 0.5, 1.2, 2.1], [105.2, 4.75, 0.26, 2.4, 2.25], [111.7, -4.7, 0.4, 0.9, 2.15], [100.8, -1.15, 0.46, 2.0, 2.0], [112.2, 6.3, 0.55, 1.7, 1.85]]) {
+    const sy = getTerrainHeight(sx, sz);
+    const g = new THREE.Group(); g.position.set(sx, sy + len * 0.5 * Math.cos(tilt) - 0.14, sz); g.rotation.y = ryaw; g.name = 'BrokenSpear'; group.add(g);
+    addMesh(g, ctx.track(cylGeo(0.022, 0.03, len, 6)), M.beam, 0, 0, 0, 0, 0, tilt);
+    const tipX = -Math.sin(tilt) * (len * 0.5), tipY = Math.cos(tilt) * (len * 0.5);
+    addMesh(g, ctx.track(new THREE.ConeGeometry(0.05, 0.24, 6)), M.steel, tipX, tipY + 0.08, 0, 0, 0, tilt);
+    if (stats.spears === 0) {
+      const pg = ctx.track(makeRaggedBannerGeo(0.55, 0.95, 4, 5, 0x7131));
+      const pm = addMesh(g, pg, M.banner, tipX * 0.72, tipY * 0.72 + 0.05, 0.03, 0, 0.2, 0.18);
+      pm.userData.wave = { base: Float32Array.from(pg.attributes.position.array), amp: 0.13, freq: 5.4, speed: 3.2 };
+      cloths.push(pm);
+    }
+    auditGround(sx, sz, g.position.y - len * 0.5 * Math.cos(tilt));
+    stats.spears++;
+  }
+
+  // 4f) 방패 3개 — 바위에 기대인 것 · 바닥에 널브러진 것 · 창에 걸린 것
+  for (const [hx, hz, rotX, rotZ] of [[105.35, 5.6, -1.02, 0.15], [107.6, 4.65, Math.PI / 2, 0.3], [111.72, -4.42, 0.18, -0.1]]) {
+    const hy = getTerrainHeight(hx, hz);
+    const cy = rotX > 1.0 ? hy + 0.045 : (rotX < 0 ? hy + 0.34 : hy + 0.42);
+    const g = new THREE.Group(); g.position.set(hx, cy, hz); g.rotation.set(rotX, 0, rotZ); g.name = 'BrokenShield'; group.add(g);
+    addMesh(g, ctx.track(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 16)), M.timberDark, 0, 0, 0);
+    addMesh(g, ctx.track(new THREE.TorusGeometry(0.42, 0.035, 6, 18)), M.iron, 0, 0, 0, Math.PI / 2, 0, 0);
+    addMesh(g, ctx.track(new THREE.SphereGeometry(0.09, 8, 6)), M.ironDark, 0, 0.04, 0);
+    auditGround(hx, hz, cy - 0.45);
+    stats.shields++;
+  }
+
+  // 4g) 목책 울타리 3구간 — 길가 좌우 + 망루 앞 군마 고삐 말뚝줄
+  const fences = [
+    [[98.4, -1.5], [100.0, -1.42], [101.6, -1.36], [103.2, -1.3]],
+    [[110.2, 3.95], [111.7, 4.1], [113.2, 4.25], [114.7, 4.4]],
+    [[99.8, 8.3], [101.3, 8.05], [102.8, 7.75]]
+  ];
+  for (const seg of fences) {
+    for (let i = 0; i < seg.length; i++) {
+      const [px, pz] = seg[i];
+      const py = getTerrainHeight(px, pz);
+      const h = 1.15 + rng() * 0.12;
+      b.add('beam', place(cylGeo(0.06, 0.08, h + 0.36, 7), px, py + (h + 0.36) / 2 - 0.2, pz, (rng() - 0.5) * 0.05, 0, (rng() - 0.5) * 0.05));
+      auditGround(px, pz, py - 0.2);
+      stats.fencePosts++;
+      if (i < seg.length - 1) {
+        const [qx, qz] = seg[i + 1];
+        const dx = qx - px, dz = qz - pz, len = Math.hypot(dx, dz);
+        const ang = Math.atan2(dx, dz);
+        for (const rh of [0.46, 0.86]) {
+          if (rng() < 0.14) continue;                // 부러져 빠진 가로대
+          const mx = (px + qx) / 2, mz = (pz + qz) / 2;
+          const my = (getTerrainHeight(px, pz) + getTerrainHeight(qx, qz)) / 2 + rh;
+          b.add('log', place(cylGeo(0.04, 0.048, len + 0.16, 6), mx, my, mz, Math.PI / 2, ang, 0));
+        }
+      }
+    }
+  }
+
+  // 4h) 앙상한 고사목 3그루 추가
+  for (const [tx, tz, th, seed] of [[94.2, 5.6, 4.8, 507], [133.6, 1.2, 5.2, 508], [102.8, -5.6, 4.4, 509]]) buildDeadTree(ctx, group, tx, tz, th, seed);
+
+  b.flush(group, { name: 'Zone3Props' });
+
+  /* ── 5) 공기 중 노을 먼지·불티 입자 + 망루 발치 골짜기 박무 ── */
+  {
+    const dustGeo = ctx.track(makeMoteGeometry(170, 1.2, 15.0, 0.035, 0.085, 0x3d057));
+    const dustMat = makeMoteMaterial(ctx, { span: 3.2, size: 1, opacity: 0.62, colA: 0xffd9a0, colB: 0xff8a4e, style: 0 });
+    const dust = new THREE.Points(dustGeo, dustMat);
+    dust.name = 'Zone3DustMotes';
+    dust.position.set(113.5, y0 + 1.6, 1.2);
+    dust.frustumCulled = false; dust.renderOrder = 6;
+    group.add(dust);
+    stats.dust = 170;
+    const mistGeo = ctx.track(makeMoteGeometry(54, 6.0, 22.0, 2.4, 4.2, 0x3d0a9));
+    const mistMat = makeMoteMaterial(ctx, { span: 2.2, size: 1, opacity: 0.17, colA: 0xe6c4a0, colB: 0x9c7b6e, style: 5, smoke: true });
+    const mist = new THREE.Points(mistGeo, mistMat);
+    mist.name = 'Zone3ValleyMist';
+    mist.position.set(121.5, y0 + 0.35, -1.0);
+    mist.frustumCulled = false; mist.renderOrder = 1;
+    group.add(mist);
+    stats.mist = 54;
+  }
+
+  ctx.zone3EnvStats = stats;
+  return stats;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -2703,47 +3676,65 @@ function poseBossWalk(rig, phase, amount) {
    ═══════════════════════════════════════════════════════════════════════════ */
 function buildHorse(ctx) {
   const G = (g) => ctx.track(g);
-  const fur = ctx.track(new THREE.MeshStandardMaterial({ color: 0x6b4a33, roughness: 0.92, metalness: 0 })); fur.name = 'horseCoat';
-  const dark = ctx.track(new THREE.MeshStandardMaterial({ color: 0x241a12, roughness: 0.95 })); dark.name = 'horseMane';
+  const fur = ctx.track(new THREE.MeshStandardMaterial({ color: 0x5c4130, roughness: 0.9, metalness: 0 })); fur.name = 'horseCoat';
+  const furDark = ctx.track(new THREE.MeshStandardMaterial({ color: 0x34251b, roughness: 0.93, metalness: 0 })); furDark.name = 'horseMuzzle';
+  const dark = ctx.track(new THREE.MeshStandardMaterial({ color: 0x18110c, roughness: 0.95 })); dark.name = 'horseMane';
   const leather = ctx.M.leather, brass = ctx.M.brass, cloth = ctx.M.clothRed;
   const root = new THREE.Group(); root.name = 'OldWarhorse';
-  const x = 120.6, z = 2.7, gy = getTerrainHeight(x, z);
+  const x = 113.2, z = 5.0, gy = getTerrainHeight(x, z);
   root.position.set(x, gy, z);
-  root.rotation.y = -2.1;
+  root.rotation.y = 2.62;            // 서쪽(화면 왼쪽)을 바라보는 옆모습 — 시안의 말 자세
+  root.scale.setScalar(1.12);
   const rig = { root, legs: [], head: null, tail: null };
-  // 몸통 — 캡슐 가로 배치
-  const body = addMesh(root, G(new THREE.CapsuleGeometry(0.37, 0.92, 6, 14)), fur, 0, 1.16, 0, 0, 0, Math.PI / 2);
-  body.scale.set(1, 1, 0.96);
-  addMesh(root, G(new THREE.SphereGeometry(0.39, 14, 10)), fur, 0.62, 1.18, 0).scale.set(0.9, 1.0, 0.92);
-  addMesh(root, G(new THREE.SphereGeometry(0.40, 14, 10)), fur, -0.66, 1.18, 0).scale.set(1.0, 0.96, 0.94);
-  // 목 · 머리
-  const neck = new THREE.Group(); neck.position.set(0.78, 1.34, 0); root.add(neck); rig.neck = neck;
-  addMesh(neck, G(new THREE.CapsuleGeometry(0.18, 0.52, 4, 10)), fur, 0.12, 0.26, 0, 0, 0, -0.62);
-  const head = new THREE.Group(); head.position.set(0.38, 0.62, 0); neck.add(head); rig.head = head;
-  addMesh(head, G(new THREE.CapsuleGeometry(0.135, 0.32, 4, 10)), fur, 0.16, -0.08, 0, 0, 0, Math.PI / 2 + 0.42);
-  addMesh(head, G(new THREE.SphereGeometry(0.115, 10, 8)), dark, 0.36, -0.19, 0);
-  for (const s of [-1, 1]) addMesh(head, G(new THREE.ConeGeometry(0.045, 0.17, 6)), fur, 0.02, 0.13, s * 0.085, 0, 0, 0.18 + s * 0.12);
-  // 갈기 · 꼬리
-  for (let i = 0; i < 5; i++) addMesh(neck, G(bevelBoxGeo(0.09, 0.2, 0.24, 0.02)), dark, 0.05 + i * 0.12, 0.42 - i * 0.08, 0, 0, 0, -0.62);
-  const tail = new THREE.Group(); tail.position.set(-1.02, 1.34, 0); root.add(tail); rig.tail = tail;
-  addMesh(tail, G(new THREE.CapsuleGeometry(0.075, 0.72, 4, 8)), dark, -0.12, -0.36, 0, 0, 0, 0.28);
-  // 다리 4개
-  for (const [lx, lz] of [[0.56, 0.2], [0.56, -0.2], [-0.6, 0.2], [-0.6, -0.2]]) {
-    const leg = new THREE.Group(); leg.position.set(lx, 0.98, lz); root.add(leg); rig.legs.push(leg);
-    addMesh(leg, G(new THREE.CapsuleGeometry(0.085, 0.46, 4, 8)), fur, 0, -0.34, 0);
-    addMesh(leg, G(new THREE.CapsuleGeometry(0.065, 0.34, 4, 8)), fur, 0, -0.7, 0);
-    addMesh(leg, G(new THREE.CylinderGeometry(0.075, 0.09, 0.14, 8)), dark, 0, -0.92, 0);
+  // 몸통 — 캡슐 가로 배치 + 가슴/둔부 곡면
+  const body = addMesh(root, G(new THREE.CapsuleGeometry(0.345, 1.02, 6, 14)), fur, 0, 1.18, 0, 0, 0, Math.PI / 2);
+  body.scale.set(1, 1, 0.94);
+  addMesh(root, G(new THREE.SphereGeometry(0.36, 14, 10)), fur, 0.58, 1.22, 0).scale.set(0.92, 1.0, 0.9);
+  addMesh(root, G(new THREE.SphereGeometry(0.385, 14, 10)), fur, -0.62, 1.22, 0).scale.set(1.0, 0.98, 0.94);
+  // 목 — 어깨에서 앞–위로 뻗은 기우린 목 (로컬 꼭대기 ≈ (1.17, 2.04))
+  const neck = new THREE.Group(); neck.position.set(0.72, 1.38, 0); root.add(neck); rig.neck = neck;
+  addMesh(neck, G(new THREE.CapsuleGeometry(0.155, 0.6, 4, 10)), fur, 0.2, 0.27, 0, 0, 0, -0.72);
+  // 머리 — 깍은 얼골쉬 + 어두운 주돌 + 작은 귀 2 + 눈 2 + 앞가마
+  const head = new THREE.Group(); head.position.set(0.45, 0.64, 0); neck.add(head); rig.head = head;
+  addMesh(head, G(new THREE.CapsuleGeometry(0.105, 0.22, 4, 10)), fur, 0.1, -0.04, 0, 0, 0, Math.PI / 2 + 0.52);
+  addMesh(head, G(new THREE.SphereGeometry(0.085, 10, 8)), furDark, 0.24, -0.13, 0).scale.set(1.15, 0.95, 0.9);
+  for (const s of [-1, 1]) {
+    addMesh(head, G(new THREE.ConeGeometry(0.032, 0.11, 6)), fur, -0.02, 0.1, s * 0.065, 0.2, 0, 0.12);
+    addMesh(head, G(new THREE.SphereGeometry(0.022, 6, 6)), dark, 0.08, 0.0, s * 0.092);
   }
-  // 안장 · 고삐 · 말뚝
-  const saddle = addMesh(root, G(new THREE.TorusGeometry(0.4, 0.075, 8, 18)), leather, -0.06, 1.5, 0, 0, 0, Math.PI / 2); saddle.scale.set(1, 0.9, 0.92);
-  addMesh(root, G(bevelBoxGeo(0.56, 0.08, 0.62, 0.03)), leather, -0.05, 1.52, 0);
-  addMesh(root, G(bevelBoxGeo(0.66, 0.05, 0.78, 0.02)), cloth, -0.05, 1.47, 0);
-  addMesh(root, G(bevelBoxGeo(0.05, 0.3, 0.05, 0.015)), leather, 0.15, 1.72, 0.3);
-  for (const s of [-1, 1]) addMesh(root, G(bevelBoxGeo(0.05, 0.5, 0.04, 0.012)), leather, 0.15, 1.44, s * 0.37, 0, 0, s * 0.06);
-  addMesh(root, G(new THREE.TorusGeometry(0.17, 0.02, 6, 14)), brass, 0.62, 1.08, 0.3, Math.PI / 2, 0, 0);
-  // 말뚝 + 밧줄
-  addMesh(root, G(cylGeo(0.07, 0.09, 1.5, 7)), ctx.M.beam, 0.42, 0.74, 0.86, 0, 0, 0.06);
-  addMesh(root, G(new THREE.CylinderGeometry(0.018, 0.018, 1.05, 5)), ctx.M.rope, 0.44, 1.2, 0.7, 0.5, 0, 0.1);
+  addMesh(head, G(bevelBoxGeo(0.12, 0.07, 0.11, 0.02)), dark, 0.0, 0.105, 0, 0, 0, -0.3);
+  // 갈기 — 목등선을 따라 어두운 갈기 다발 6 +
+  for (let i = 0; i < 6; i++) {
+    const t = 0.04 + i * 0.1;
+    addMesh(root, G(bevelBoxGeo(0.09, 0.2, 0.22, 0.02)), dark, 0.72 + 0.66 * t - 0.085, 1.38 + 0.75 * t + 0.095, 0, 0, 0, -0.72);
+  }
+  // 꼬리 — 둔부 뒤로 흘러내리는 두 갈래 갈기
+  const tail = new THREE.Group(); tail.position.set(-0.98, 1.4, 0); root.add(tail); rig.tail = tail;
+  addMesh(tail, G(new THREE.CapsuleGeometry(0.07, 0.68, 4, 8)), dark, -0.08, -0.34, 0, 0, 0, 0.28);
+  addMesh(tail, G(new THREE.CapsuleGeometry(0.05, 0.34, 4, 8)), dark, -0.2, -0.76, 0, 0, 0, 0.12);
+  // 다리 4개 — 어깨/둔부 상단 → 무릎 → 아랫다리 → 발굽
+  for (const [lx, lz] of [[0.54, 0.19], [0.54, -0.19], [-0.58, 0.19], [-0.58, -0.19]]) {
+    const leg = new THREE.Group(); leg.position.set(lx, 1.02, lz); root.add(leg); rig.legs.push(leg);
+    addMesh(leg, G(new THREE.CapsuleGeometry(0.082, 0.38, 4, 8)), fur, 0, -0.28, 0);
+    addMesh(leg, G(new THREE.SphereGeometry(0.075, 8, 6)), fur, 0, -0.5, 0.01);
+    addMesh(leg, G(new THREE.CapsuleGeometry(0.058, 0.34, 4, 8)), furDark, 0, -0.68, 0);
+    addMesh(leg, G(new THREE.CylinderGeometry(0.07, 0.085, 0.12, 8)), dark, 0, -0.93, 0);
+  }
+  // 안장 — 붉은 안장포 · 가죽 안석 · 등쟐 2 · 배부자리
+  addMesh(root, G(bevelBoxGeo(0.58, 0.04, 0.7, 0.02)), cloth, -0.02, 1.52, 0);
+  for (const s of [-1, 1]) addMesh(root, G(bevelBoxGeo(0.44, 0.2, 0.035, 0.012)), cloth, -0.02, 1.42, s * 0.38, 0, 0, 0);
+  addMesh(root, G(bevelBoxGeo(0.46, 0.07, 0.4, 0.03)), leather, -0.02, 1.57, 0);
+  addMesh(root, G(bevelBoxGeo(0.08, 0.13, 0.36, 0.03)), leather, 0.22, 1.65, 0, 0, 0, -0.22);
+  addMesh(root, G(bevelBoxGeo(0.08, 0.12, 0.34, 0.03)), leather, -0.26, 1.65, 0, 0, 0, 0.26);
+  for (const s of [-1, 1]) {
+    addMesh(root, G(bevelBoxGeo(0.035, 0.5, 0.03, 0.01)), leather, 0.02, 1.26, s * 0.45, 0, 0, 0);
+    addMesh(root, G(new THREE.TorusGeometry(0.075, 0.016, 6, 12)), brass, 0.02, 0.98, s * 0.46, 0, 0, 0);
+  }
+  // 고삐굴레 · 고삐 (머리 → 안장) · 말뚝 + 밧줄
+  addMesh(root, G(new THREE.TorusGeometry(0.095, 0.014, 6, 12)), leather, 1.28, 1.92, 0, 0, 0, Math.PI / 2 + 0.5);
+  addMesh(root, G(cylGeo(0.012, 0.012, 1.5, 5)), leather, 0.7, 1.77, 0.1, 0.12, 0, -1.02);
+  addMesh(root, G(cylGeo(0.07, 0.09, 1.5, 7)), ctx.M.beam, 0.45, 0.74, 0.86, 0, 0, 0.06);
+  addMesh(root, G(new THREE.CylinderGeometry(0.016, 0.016, 1.15, 5)), ctx.M.rope, 0.78, 1.55, 0.55, 0.35, 0.5, 0.75);
   root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   ctx.scene.add(root);
   ctx.horse = rig;
@@ -3820,6 +4811,7 @@ export function createEastFieldScene(opts = {}) {
   buildSkyAndLights(ctx);
   buildFarHills(ctx);
   buildFarMountains(ctx);
+  buildHillVegetation(ctx);
   buildTerrain(ctx);
   buildPaths(ctx);
   buildStream(ctx);
@@ -3828,6 +4820,7 @@ export function createEastFieldScene(opts = {}) {
   buildMeadow(ctx);
   buildPineHill(ctx);
   buildWatchtowerRuins(ctx);
+  buildZone3Environment(ctx, ctx.ruins);
   buildBoss(ctx);
   buildHorse(ctx);
   buildGrassTufts(ctx);
@@ -4011,7 +5004,7 @@ export function createEastFieldScene(opts = {}) {
     ctx.horseUnlocked = true;
     const payload = Object.assign({
       boss: bossDef.name, bossId: bossDef.id, title: bossDef.title, unlock: bossDef.unlock, unlockId: 'old_warhorse',
-      horse: { id: 'old_warhorse', name: bossDef.unlock, x: ctx.horse ? ctx.horse.root.position.x : 120.6, z: ctx.horse ? ctx.horse.root.position.z : 2.7 }
+      horse: { id: 'old_warhorse', name: bossDef.unlock, x: ctx.horse ? ctx.horse.root.position.x : 113.2, z: ctx.horse ? ctx.horse.root.position.z : 5.0 }
     }, extra);
     if (typeof ctx.onBossDefeated === 'function') { try { ctx.onBossDefeated(payload); } catch (e) { /* noop */ } }
     return payload;
