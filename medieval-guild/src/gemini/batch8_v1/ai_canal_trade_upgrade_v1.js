@@ -4,6 +4,21 @@
  * anti-double-deduction & refund boundary, plus ship cargo dispatch pure calculations
  * (rowboat / barge 9.2m / ocean carrack 22m).
  *
+ * v1.2.0 lineage / preview contract (DOT 8090573428):
+ * - Local (module-issued) states form ONE lineage per created state: only
+ *   the latest head snapshot may transition. Reusing the same initial
+ *   state for a second upgrade, or the same upgraded state for a second
+ *   refund under a different refundTxId, is rejected STALE_STATE; an exact
+ *   duplicate tx/refund id returns the head state idempotently with
+ *   applied:false. There is no local branching.
+ * - Local results are preview-only candidates: verified:false,
+ *   applied:false, previewOnly:true, requiresHostCas:true. Host-path
+ *   results are likewise CAS candidates only (verified:false,
+ *   applied:false). Nothing in this module is ever the persisted applied
+ *   value; the host commits exactly once via its CAS + unique tx insert.
+ * - disposeCanalLineage() removes a local lineage at lifecycle end;
+ *   lineage registry is bounded (fail closed when full).
+ *
  * v1.1.0 security contract (DOT P0):
  * - A state object fabricated as plain JSON (including a forged
  *   `lastUpgradeTx` claiming e.g. 1,000,000G / 999,999 materials) is never
@@ -11,7 +26,7 @@
  *   cost in CANAL_STAGES; any other amount is rejected before authority checks.
  * - States issued by this module in-process are recognised via a WeakSet
  *   registry (unforgeable through JSON / object spread) and may transition
- *   locally (`verified: true, applied: true`).
+ *   locally as a preview candidate (see v1.2.0 above).
  * - A rehydrated/persisted state may only transition with a host authority
  *   object issued in-process by `issueCanalHostAuthority()`. The host MUST
  *   call that issuer only on the server, only after verifying in its own DB
@@ -20,7 +35,7 @@
  *   from client-supplied JSON without that DB check, and never expose the
  *   issuer to untrusted client code. A plain fabricated authority object is
  *   rejected (`HOST_AUTHORITY_UNVERIFIED`, verified/applied = false).
- * - Host-path results are candidates only: `verified: true, applied: false,
+ * - Host-path results are candidates only: `verified: false, applied: false,
  *   requiresHostCas: true`, with a `cas` contract {accountId,
  *   expectedRevision, nextRevision, txId/originalTxId, refundTxId?, purpose,
  *   amountGold, receiptId}. The host must commit in ONE atomic transaction:
@@ -44,7 +59,7 @@
  * Pure ES module: 0 imports, 0 external deps, 0 external URLs, 0 Math.random.
  */
 
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
 export const SPEC_ID = 'dark_salt_canal_trade_upgrade_v1';
 
 export const MAX_GOLD_BALANCE = 100_000_000;
@@ -60,7 +75,7 @@ export const MAX_CARGO_VALUE_GOLD = 1_000_000;
 const MAX_ID_LENGTH = 128;
 const MAX_MATERIAL_KEYS = 64;
 const MAX_TX_IDS = 10_000;
-const ACCEPTED_MODULE_VERSIONS = new Set(['1.0.0', '1.1.0']);
+const ACCEPTED_MODULE_VERSIONS = new Set(['1.0.0', '1.1.0', '1.2.0']);
 
 const FORBIDDEN_KEYS = Object.freeze(new Set(['__proto__', 'constructor', 'prototype']));
 
@@ -102,8 +117,12 @@ const isSafeIntBetween = (value, min, max) =>
 
 // Unforgeable in-process registries. JSON clones / spreads are not members.
 const authenticStates = new WeakSet();
-const stateMeta = new WeakMap(); // state -> { ledger: Map<txId, entry> }
+const stateMeta = new WeakMap(); // state -> { ledger: Map<txId, entry>, lineageId }
 const issuedHostAuthorities = new WeakSet();
+// Single-head lineage per created local state (in-process CAS).
+const MAX_LINEAGES = 100000;
+const lineageHeads = new Map(); // lineageId -> { revision, fingerprint, state, ledger }
+let lineageCounter = 0;
 
 const fail = (reason, verified = false, extra = {}) =>
   freezeDeep({ ok: false, verified, applied: false, changed: false, reason, ...extra });
@@ -257,11 +276,27 @@ const buildState = (snapshot) => freezeDeep({
   revision: snapshot.revision,
 });
 
-const registerAuthentic = (state, ledger) => {
+const snapshotFingerprint = (snapshot) => JSON.stringify(buildState(snapshot));
+
+const registerAuthentic = (state, ledger, lineageId) => {
   authenticStates.add(state);
-  stateMeta.set(state, { ledger });
+  stateMeta.set(state, { ledger, lineageId });
+  lineageHeads.set(lineageId, {
+    revision: state.revision,
+    fingerprint: JSON.stringify(state),
+    state,
+    ledger,
+  });
   return state;
 };
+
+/** Lifecycle end: drop a local lineage; its snapshots can no longer transition. */
+export function disposeCanalLineage(state) {
+  const meta = (state && typeof state === 'object') ? stateMeta.get(state) : undefined;
+  if (!meta) return fail('UNKNOWN_LINEAGE');
+  lineageHeads.delete(meta.lineageId);
+  return freezeDeep({ ok: true, verified: false, applied: false, disposed: true });
+}
 
 export function createCanalState(options = {}) {
   if (!isPlainObject(options) || !hasOnlyKeys(options, new Set(['gold', 'materials', 'accountId', 'revision']))) {
@@ -280,11 +315,15 @@ export function createCanalState(options = {}) {
   const revision = revisionRaw === undefined ? 0 : revisionRaw;
   if (!isSafeIntBetween(revision, 0, MAX_REVISION)) return fail('INVALID_REVISION');
 
+  if (lineageHeads.size >= MAX_LINEAGES) return fail('LINEAGE_REGISTRY_FULL');
+  lineageCounter += 1;
   const state = registerAuthentic(buildState({
     stage: 0, gold, accountId, revision,
     materials: mats.materials, consumedTxIds: [], refundedTxIds: [], lastUpgradeTx: null,
-  }), new Map());
-  return freezeDeep({ ok: true, verified: true, applied: true, state });
+  }), new Map(), `canal-${lineageCounter}`);
+  return freezeDeep({
+    ok: true, verified: false, applied: false, previewOnly: true, mode: 'local_preview', state,
+  });
 }
 
 const AUTHORITY_KEYS = new Set(['accountId', 'expectedRevision', 'receipt']);
@@ -349,7 +388,14 @@ export function issueCanalHostAuthority(data) {
 const resolveAuthority = (state, snapshot, hostAuthority, expected) => {
   if (hostAuthority === undefined || hostAuthority === null) {
     if (authenticStates.has(state)) {
-      return { ok: true, mode: 'local', ledger: stateMeta.get(state)?.ledger ?? new Map() };
+      const meta = stateMeta.get(state);
+      const head = meta ? lineageHeads.get(meta.lineageId) : undefined;
+      if (!meta || !head) return fail('LINEAGE_DISPOSED');
+      return {
+        ok: true, mode: 'local', ledger: meta.ledger, lineageId: meta.lineageId, head,
+        stale: head.revision !== snapshot.revision
+          || head.fingerprint !== snapshotFingerprint(snapshot),
+      };
     }
     return fail('HOST_AUTHORITY_REQUIRED');
   }
@@ -394,34 +440,49 @@ export function upgradeCanalStage(state, targetStage, txId, hostAuthority) {
   });
   if (!auth.ok) return auth;
 
+  if (auth.mode === 'local' && auth.stale) {
+    const entry = auth.head.ledger.get(txId);
+    if (entry && entry.purpose === 'canal_upgrade'
+      && entry.toStage === targetStage && entry.amountGold === spec.costGold) {
+      return freezeDeep({
+        ok: true, verified: false, applied: false, previewOnly: true,
+        idempotent: true, changed: false, reason: 'DUPLICATE_TX_ID', state: auth.head.state,
+      });
+    }
+    if (entry) return fail('TX_BINDING_MISMATCH', false);
+    return fail('STALE_STATE', false, {
+      snapshotRevision: snap.revision, latestRevision: auth.head.revision,
+    });
+  }
+
   if (snap.consumedTxIds.includes(txId)) {
     const entry = auth.mode === 'local' ? auth.ledger.get(txId) : null;
     if (entry && (entry.purpose !== 'canal_upgrade' || entry.toStage !== targetStage || entry.amountGold !== spec.costGold)) {
-      return fail('TX_BINDING_MISMATCH', true);
+      return fail('TX_BINDING_MISMATCH', false);
     }
     return freezeDeep({
-      ok: true, verified: true, applied: false, idempotent: true, changed: false,
+      ok: true, verified: false, applied: false, idempotent: true, changed: false,
       reason: 'DUPLICATE_TX_ID', state,
     });
   }
-  if (snap.refundedTxIds.includes(txId)) return fail('TX_ID_PURPOSE_CONFLICT', true);
+  if (snap.refundedTxIds.includes(txId)) return fail('TX_ID_PURPOSE_CONFLICT', false);
   if (targetStage <= snap.stage) {
     return freezeDeep({
-      ok: true, verified: true, applied: false, idempotent: true, changed: false,
+      ok: true, verified: false, applied: false, idempotent: true, changed: false,
       reason: 'STAGE_ALREADY_UNLOCKED', state,
     });
   }
   if (targetStage !== snap.stage + 1) {
-    return fail('STAGE_ORDER_VIOLATION', true, { currentStage: snap.stage, requiredStage: snap.stage + 1 });
+    return fail('STAGE_ORDER_VIOLATION', false, { currentStage: snap.stage, requiredStage: snap.stage + 1 });
   }
-  if (snap.revision >= MAX_REVISION) return fail('REVISION_LIMIT_EXCEEDED', true);
+  if (snap.revision >= MAX_REVISION) return fail('REVISION_LIMIT_EXCEEDED', false);
   if (snap.gold < spec.costGold) {
-    return fail('INSUFFICIENT_GOLD', true, { required: spec.costGold, available: snap.gold });
+    return fail('INSUFFICIENT_GOLD', false, { required: spec.costGold, available: snap.gold });
   }
   for (const [matKey, reqQty] of Object.entries(spec.costMaterials)) {
     const have = snap.materials[matKey] || 0;
     if (have < reqQty) {
-      return fail('INSUFFICIENT_MATERIAL', true, { material: matKey, required: reqQty, available: have });
+      return fail('INSUFFICIENT_MATERIAL', false, { material: matKey, required: reqQty, available: have });
     }
   }
 
@@ -450,14 +511,21 @@ export function upgradeCanalStage(state, targetStage, txId, hostAuthority) {
       purpose: 'canal_upgrade', amountGold: spec.costGold,
       fromStage: snap.stage, toStage: targetStage, refunded: false,
     }));
-    registerAuthentic(nextState, ledger);
+    registerAuthentic(nextState, ledger, auth.lineageId);
     return freezeDeep({
-      ok: true, verified: true, applied: true, idempotent: false, changed: true,
+      ok: true, verified: false, applied: false, previewOnly: true, mode: 'local_preview',
+      requiresHostCas: true, idempotent: false, changed: true,
       stage: targetStage, unlockedVesselId: spec.unlockedVesselId, state: nextState,
+      cas: {
+        accountId: snap.accountId, expectedRevision: snap.revision,
+        nextRevision: snap.revision + 1, txId, purpose: 'canal_upgrade',
+        amountGold: spec.costGold, receiptId: null,
+      },
     });
   }
   return freezeDeep({
-    ok: true, verified: true, applied: false, requiresHostCas: true,
+    ok: true, verified: false, applied: false, candidate: true, mode: 'host_cas_candidate',
+    requiresHostCas: true,
     idempotent: false, changed: true,
     stage: targetStage, unlockedVesselId: spec.unlockedVesselId, state: nextState,
     cas: {
@@ -480,8 +548,7 @@ export function refundLastCanalUpgrade(state, refundTxId, hostAuthority) {
   const snap = read.snapshot;
 
   if (!snap.lastUpgradeTx) {
-    const verified = authenticStates.has(state) && (hostAuthority === undefined || hostAuthority === null);
-    return fail('NO_UPGRADE_TO_REFUND', verified);
+    return fail('NO_UPGRADE_TO_REFUND', false);
   }
   const last = snap.lastUpgradeTx;
   const spec = CANAL_STAGES[last.toStage];
@@ -493,20 +560,33 @@ export function refundLastCanalUpgrade(state, refundTxId, hostAuthority) {
   });
   if (!auth.ok) return auth;
 
+  if (auth.mode === 'local' && auth.stale) {
+    const entry = auth.head.ledger.get(refundTxId);
+    if (entry && entry.purpose === 'canal_refund') {
+      return freezeDeep({
+        ok: true, verified: false, applied: false, previewOnly: true,
+        idempotent: true, changed: false, reason: 'ALREADY_REFUNDED', state: auth.head.state,
+      });
+    }
+    return fail('STALE_STATE', false, {
+      snapshotRevision: snap.revision, latestRevision: auth.head.revision,
+    });
+  }
+
   if (snap.refundedTxIds.includes(refundTxId)) {
     return freezeDeep({
-      ok: true, verified: true, applied: false, idempotent: true, changed: false,
+      ok: true, verified: false, applied: false, idempotent: true, changed: false,
       reason: 'ALREADY_REFUNDED', state,
     });
   }
-  if (snap.consumedTxIds.includes(refundTxId)) return fail('TX_ID_PURPOSE_CONFLICT', true);
-  if (snap.revision >= MAX_REVISION) return fail('REVISION_LIMIT_EXCEEDED', true);
-  if (snap.gold + spec.costGold > MAX_GOLD_BALANCE) return fail('BALANCE_LIMIT_EXCEEDED', true);
+  if (snap.consumedTxIds.includes(refundTxId)) return fail('TX_ID_PURPOSE_CONFLICT', false);
+  if (snap.revision >= MAX_REVISION) return fail('REVISION_LIMIT_EXCEEDED', false);
+  if (snap.gold + spec.costGold > MAX_GOLD_BALANCE) return fail('BALANCE_LIMIT_EXCEEDED', false);
 
   const nextMats = { ...snap.materials };
   for (const [matKey, qty] of Object.entries(spec.costMaterials)) {
     const next = (nextMats[matKey] || 0) + qty;
-    if (next > MAX_MATERIAL_QTY) return fail('MATERIAL_LIMIT_EXCEEDED', true, { material: matKey });
+    if (next > MAX_MATERIAL_QTY) return fail('MATERIAL_LIMIT_EXCEEDED', false, { material: matKey });
     nextMats[matKey] = next;
   }
 
@@ -522,7 +602,7 @@ export function refundLastCanalUpgrade(state, refundTxId, hostAuthority) {
   };
   const nextState = buildState(nextSnap);
   const base = {
-    ok: true, verified: true, idempotent: false, changed: true,
+    ok: true, verified: false, idempotent: false, changed: true,
     refundedGold: spec.costGold,
     refundedMaterials: { ...spec.costMaterials },
     state: nextState,
@@ -536,12 +616,25 @@ export function refundLastCanalUpgrade(state, refundTxId, hostAuthority) {
       purpose: 'canal_refund', amountGold: spec.costGold,
       originalTxId: last.txId, fromStage: last.toStage, toStage: last.fromStage,
     }));
-    registerAuthentic(nextState, ledger);
-    return freezeDeep({ ...base, applied: true });
+    registerAuthentic(nextState, ledger, auth.lineageId);
+    return freezeDeep({
+      ...base,
+      applied: false,
+      previewOnly: true,
+      mode: 'local_preview',
+      requiresHostCas: true,
+      cas: {
+        accountId: snap.accountId, expectedRevision: snap.revision,
+        nextRevision: snap.revision + 1, originalTxId: last.txId, refundTxId,
+        purpose: 'canal_refund', amountGold: spec.costGold, receiptId: null,
+      },
+    });
   }
   return freezeDeep({
     ...base,
     applied: false,
+    candidate: true,
+    mode: 'host_cas_candidate',
     requiresHostCas: true,
     cas: {
       accountId: snap.accountId, expectedRevision: snap.revision,

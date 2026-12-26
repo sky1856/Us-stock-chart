@@ -1,5 +1,5 @@
 /**
- * ai_quickslot_auto_eat_v1.js — v1.1.0
+ * ai_quickslot_auto_eat_v1.js — v1.2.0
  * Dark Salt quickslots: cook/elixir/explore (2 slots each) + independent HP/MP
  * auto-potions.
  *
@@ -20,12 +20,43 @@
  *     invoked, and any inconsistency returns ok:false instead of throwing.
  *   - Serialization carries specId + moduleVersion + time basis; unknown
  *     versions, future-dated saves and absurd cooldown clocks are rejected.
- *     Known v1.0.0 payloads are migrated explicitly.
+ *     Known v1.0.0 / v1.1.0 payloads are migrated explicitly.
+ *   - v1.2.0 lineage CAS (DOT 8090573428): every successful transition
+ *     (consume / toggle / threshold / slot sync) advances ONE in-process
+ *     head per stateId. Branching from a stale snapshot (e.g. HP from s,
+ *     then MP or a toggle from the same s) is rejected STALE_REVISION and
+ *     consumes nothing; only an exact duplicate consumption returns the
+ *     original receipt idempotently. Blocked (non-transition) evaluations
+ *     do not advance the head.
+ *   - evaluateAutoPotions preflights BOTH channels (resources, actor flags,
+ *     actualQty, cooldowns, receipt ids, revision headroom) before either
+ *     channel commits, so an invalid MP side can never leave an HP receipt
+ *     behind. There is no partial commit.
+ *   - revision is capped at MAX_REVISION; a state at/above the cap can
+ *     never transition (REVISION_EXHAUSTED / INVALID_STATE), so revision+1
+ *     can never leave the safe-integer domain.
+ *   - Host boundary: results are candidates only (verified:false,
+ *     applied:false, requiresHostCas:true + cas contract). The host ledger
+ *     must supply actual qty / alive / active and commit with a CAS on
+ *     (stateId, expectedRevision) + unique receiptId; module-local
+ *     consumption is never the persisted applied value. The in-process
+ *     lineage is not persistence: after a restart the host CAS is the
+ *     authority. Call disposeQuickslotLineage() at lifecycle end.
  *
  * Pure ES module: 0 dependencies, 0 external URLs, no randomness.
  */
 
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
+export const MAX_REVISION = 1_000_000_000;
+export const HOST_INTEGRATION = Object.freeze({
+  status: 'unverified',
+  verified: false,
+  applied: false,
+  requiresHostCas: true,
+  hostLedgerRequired: Object.freeze(['actualQty', 'alive', 'active']),
+  persistence: 'in_process_lineage_only',
+  reason: 'HOST_LEDGER_NOT_CONNECTED',
+});
 export const SPEC_ID = 'dark_salt_quickslot_auto_eat_v1';
 
 export const QUICKSLOT_GROUPS = Object.freeze({
@@ -106,7 +137,7 @@ function readArray(value, maxLength) {
 const isFiniteNonNegative = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
 const isFinitePositive = (n) => typeof n === 'number' && Number.isFinite(n) && n > 0;
 const isValidId = (s) => typeof s === 'string' && s.trim() !== '' && s.length <= 128 && !FORBIDDEN_KEYS.has(s);
-const fail = (reason, extra) => ({ ok: false, consumed: false, reason, ...(extra || {}) });
+const fail = (reason, extra) => ({ ok: false, consumed: false, verified: false, applied: false, reason, ...(extra || {}) });
 
 // Threshold input: 0<value<=1 is a ratio (canonical 0.35); 1<value<=100 is a
 // percent (legacy 35). Anything else is invalid.
@@ -223,7 +254,7 @@ function validateState(state) {
   if (rec.get('specId') !== SPEC_ID) return null;
   if (rec.get('moduleVersion') !== MODULE_VERSION) return null;
   if (!isValidId(rec.get('stateId'))) return null;
-  if (!Number.isSafeInteger(rec.get('revision')) || rec.get('revision') < 0) return null;
+  if (!Number.isSafeInteger(rec.get('revision')) || rec.get('revision') < 0 || rec.get('revision') > MAX_REVISION) return null;
   if (rec.get('timeBasis') !== TIME_BASIS) return null;
   const lastEventAtMs = rec.get('lastEventAtMs');
   if (lastEventAtMs !== null && !isFiniteNonNegative(lastEventAtMs)) return null;
@@ -445,21 +476,20 @@ export function createQuickslotState(input = {}) {
   }
 
   stateCounter += 1;
-  return {
-    ok: true,
-    state: buildState({
-      stateId: `qs-${stateCounter}`,
-      revision: 0,
-      lastEventAtMs: nowMs !== undefined ? nowMs : null,
-      autoEnabled,
-      thresholds,
-      groups,
-      potionSlots,
-      cooldownUntilMs,
-      consumedReceiptIds: [],
-      lastConsumedEvent: null,
-    }),
-  };
+  const state = buildState({
+    stateId: `qs-${stateCounter}`,
+    revision: 0,
+    lastEventAtMs: nowMs !== undefined ? nowMs : null,
+    autoEnabled,
+    thresholds,
+    groups,
+    potionSlots,
+    cooldownUntilMs,
+    consumedReceiptIds: [],
+    lastConsumedEvent: null,
+  });
+  registerHead(state);
+  return { ok: true, verified: false, applied: false, state };
 }
 
 // ---------------------------------------------------------------------------
@@ -471,6 +501,86 @@ export function createQuickslotState(input = {}) {
 // ---------------------------------------------------------------------------
 const snapshotLedger = new Map();
 const receiptLedger = new Map();
+
+// Single-head lineage per stateId (in-process CAS). head = the only
+// snapshot allowed to transition next; anything else is a stale branch.
+const MAX_LINEAGES = 100000;
+const lineageHeads = new Map(); // stateId -> { revision, fingerprint, state }
+const disposedLineages = new Set();
+
+const stateFingerprint = (state) => JSON.stringify(buildState(state));
+
+function registerHead(state) {
+  lineageHeads.set(state.stateId, {
+    revision: state.revision,
+    fingerprint: stateFingerprint(state),
+    state: buildState(state),
+  });
+}
+
+/** Peek without registering: { stale, latestRevision } for reporting. */
+function lineagePeek(state) {
+  if (disposedLineages.has(state.stateId)) {
+    return { stale: true, disposed: true, latestRevision: null };
+  }
+  const head = lineageHeads.get(state.stateId);
+  if (!head) return { stale: false, latestRevision: state.revision };
+  const stale = head.revision !== state.revision
+    || head.fingerprint !== stateFingerprint(state);
+  return { stale, latestRevision: head.revision };
+}
+
+/**
+ * Gate for a transition about to commit. First sight of a stateId
+ * (deserialized / rehydrated) registers it as head; after that only the
+ * exact head snapshot may transition.
+ */
+function lineageGate(state) {
+  if (disposedLineages.has(state.stateId)) {
+    return fail('LINEAGE_DISPOSED', { verified: false, applied: false, stateId: state.stateId });
+  }
+  const head = lineageHeads.get(state.stateId);
+  if (!head) {
+    if (lineageHeads.size + disposedLineages.size >= MAX_LINEAGES) {
+      return fail('LINEAGE_REGISTRY_FULL', { verified: false, applied: false });
+    }
+    registerHead(state);
+    return null;
+  }
+  if (head.revision !== state.revision || head.fingerprint !== stateFingerprint(state)) {
+    return fail('STALE_REVISION', {
+      verified: false,
+      applied: false,
+      stateId: state.stateId,
+      snapshotRevision: state.revision,
+      latestRevision: head.revision,
+      state: buildState(head.state),
+    });
+  }
+  return null;
+}
+
+/**
+ * Lifecycle end: drop the lineage head + its exactly-once ledgers and
+ * tombstone the stateId so a retained snapshot can never transition again
+ * in this process. The host must persist via its own CAS before disposal.
+ */
+export function disposeQuickslotLineage(stateOrId) {
+  const stateId = typeof stateOrId === 'string'
+    ? stateOrId
+    : (stateOrId && typeof stateOrId === 'object' ? stateOrId.stateId : null);
+  if (!isValidId(stateId)) return fail('INVALID_STATE_ID', { verified: false, applied: false });
+  const head = lineageHeads.get(stateId);
+  if (head) {
+    for (const receiptId of head.state.consumedReceiptIds) receiptLedger.delete(receiptId);
+    for (const key of [...snapshotLedger.keys()]) {
+      if (key.startsWith(`${stateId}\0`)) snapshotLedger.delete(key);
+    }
+    lineageHeads.delete(stateId);
+  }
+  disposedLineages.add(stateId);
+  return { ok: true, verified: false, applied: false, disposed: true, stateId };
+}
 
 // ---------------------------------------------------------------------------
 // Options parsing (descriptor-safe; null/getter options fail closed)
@@ -535,6 +645,11 @@ function parseConsumeOptions(rawOptions, { nowMsArg, cooldownArg } = {}) {
     actualQty,
     alive: alivePick.value,
     active: activePick.value,
+    hostValuesProvided: Object.freeze({
+      actualQty: actualQty !== undefined,
+      alive: alivePick.value !== undefined,
+      active: activePick.value !== undefined,
+    }),
   };
 }
 
@@ -571,8 +686,11 @@ function consumeChannel(stateInput, channel, opts, resource) {
     ratio = resource.current / resource.max;
   }
 
+  const peek = lineagePeek(state);
   const blocked = (reason, extra) => ({
-    ok: true, consumed: false, reason, channel, groupId: channel,
+    ok: true, consumed: false, verified: false, applied: false,
+    ...(peek.stale ? { staleSnapshot: true, latestRevision: peek.latestRevision } : {}),
+    reason, channel, groupId: channel,
     ...(ratio !== null ? { ratio, hpPct: ratio * 100, thresholdRatio: state.thresholds[channel] } : {}),
     ...(extra || {}),
     state: buildState(state),
@@ -617,7 +735,8 @@ function consumeChannel(stateInput, channel, opts, resource) {
   const snapshotHit = snapshotLedger.get(snapshotKey);
   if (snapshotHit) {
     return {
-      ok: true, consumed: false, duplicate: true, idempotent: true,
+      ok: true, consumed: false, verified: false, applied: false,
+      duplicate: true, idempotent: true,
       reason: 'ALREADY_CONSUMED', channel, groupId: channel,
       receipt: snapshotHit.receipt, receiptId: snapshotHit.receipt.receiptId,
       remainingQty: snapshotHit.receipt.qtyAfter,
@@ -628,11 +747,25 @@ function consumeChannel(stateInput, channel, opts, resource) {
   const receiptHit = receiptLedger.get(receiptId);
   if (receiptHit || state.consumedReceiptIds.includes(receiptId)) {
     return {
-      ok: true, consumed: false, duplicate: true, idempotent: true,
+      ok: true, consumed: false, verified: false, applied: false,
+      duplicate: true, idempotent: true,
       reason: 'ALREADY_CONSUMED', channel, groupId: channel,
       receipt: receiptHit ? receiptHit.receipt : null, receiptId,
       state: buildState(state),
     };
+  }
+
+  // Lineage CAS: a stale branch (same initial snapshot, other channel or
+  // after a toggle) can never commit. Exact duplicates returned above.
+  const gate = lineageGate(state);
+  if (gate) return { ...gate, channel, groupId: channel };
+  if (state.revision >= MAX_REVISION) {
+    return fail('REVISION_EXHAUSTED', {
+      verified: false, applied: false, channel, groupId: channel, revision: state.revision,
+    });
+  }
+  if (snapshotLedger.size >= MAX_RECEIPTS || receiptLedger.size >= MAX_RECEIPTS) {
+    return fail('LEDGER_FULL', { verified: false, applied: false, channel, groupId: channel });
   }
 
   const cooldownMs = opts.cooldownMs !== undefined ? opts.cooldownMs : DEFAULT_COOLDOWN_MS[channel];
@@ -674,10 +807,28 @@ function consumeChannel(stateInput, channel, opts, resource) {
   const ledgerEntry = { receipt, state: buildState(next) };
   snapshotLedger.set(snapshotKey, ledgerEntry);
   receiptLedger.set(receiptId, ledgerEntry);
+  registerHead(next);
 
   return {
     ok: true,
     consumed: true,
+    verified: false,
+    applied: false,
+    candidate: true,
+    requiresHostCas: true,
+    hostValuesProvided: opts.hostValuesProvided,
+    hostLedgerComplete: opts.hostValuesProvided.actualQty
+      && opts.hostValuesProvided.alive && opts.hostValuesProvided.active,
+    cas: Object.freeze({
+      stateId: state.stateId,
+      expectedRevision: state.revision,
+      nextRevision: next.revision,
+      receiptId,
+      channel,
+      itemId: slot.id,
+      qtyBefore,
+      qtyAfter,
+    }),
     channel,
     groupId: channel,
     slotIndex,
@@ -742,39 +893,145 @@ const POTIONS_OPTION_KEYS = new Set([
   'cooldownMs', 'hpCooldownMs', 'mpCooldownMs',
 ]);
 
-/** HP and MP evaluated independently, chained through one state lineage. */
-export function evaluateAutoPotions(state, options) {
+/**
+ * HP and MP evaluated as ONE batch on one state lineage.
+ * Preflight validates both channels before either commits: an invalid
+ * resource / actor flag / actualQty / cooldown / receipt id, or revision
+ * headroom too small for the channels that would consume, fails the whole
+ * batch with consumed:false and leaves no receipt behind (no partial
+ * commit). Blocked channels (threshold/cooldown/disabled/empty/dead) are
+ * not errors and do not block the other channel.
+ */
+export function evaluateAutoPotions(stateInput, options) {
   const rec = options === undefined ? null : readRecord(options, POTIONS_OPTION_KEYS);
-  if (!rec) return fail('INVALID_OPTIONS');
+  if (!rec) return fail('INVALID_OPTIONS', { verified: false, applied: false });
   const nowMs = rec.get('nowMs');
-  if (!isFiniteNonNegative(nowMs)) return fail('INVALID_OPTIONS');
+  if (!isFiniteNonNegative(nowMs)) return fail('INVALID_OPTIONS', { verified: false, applied: false });
+
+  const state = validateState(stateInput);
+  if (!state) return fail('INVALID_STATE', { verified: false, applied: false });
+
+  const preflightFail = (reason, extra) => ({
+    ok: false,
+    consumed: false,
+    verified: false,
+    applied: false,
+    reason,
+    preflight: true,
+    hp: { ok: false, consumed: false, verified: false, applied: false, reason: 'PREFLIGHT_FAILED', channel: 'hp' },
+    mp: { ok: false, consumed: false, verified: false, applied: false, reason: 'PREFLIGHT_FAILED', channel: 'mp' },
+    receipts: [],
+    state: buildState(state),
+    ...(extra || {}),
+  });
 
   for (const key of ['receiptId', 'hpReceiptId', 'mpReceiptId']) {
-    if (rec.has(key) && !isValidId(rec.get(key))) return fail('INVALID_OPTIONS');
+    if (rec.has(key) && !isValidId(rec.get(key))) return preflightFail('INVALID_OPTIONS');
   }
+  const hpReceiptId = rec.get('hpReceiptId')
+    ?? (rec.has('receiptId') ? `${rec.get('receiptId')}:hp` : undefined);
+  const mpReceiptId = rec.get('mpReceiptId')
+    ?? (rec.has('receiptId') ? `${rec.get('receiptId')}:mp` : undefined);
+  if (hpReceiptId !== undefined && hpReceiptId === mpReceiptId) {
+    return preflightFail('INVALID_OPTIONS', { detail: 'DUPLICATE_RECEIPT_ID' });
+  }
+
+  // Actor flags: type + alias conflicts, before any commit.
+  for (const [a, b] of [['alive', 'isAlive'], ['active', 'isActive']]) {
+    for (const key of [a, b]) {
+      if (rec.has(key) && typeof rec.get(key) !== 'boolean') return preflightFail('INVALID_OPTIONS');
+    }
+    if (rec.has(a) && rec.has(b) && rec.get(a) !== rec.get(b)) return preflightFail('INVALID_OPTIONS');
+  }
+  const alive = rec.get('alive') ?? rec.get('isAlive');
+  const active = rec.get('active') ?? rec.get('isActive');
+
+  // Both resources fully validated up front (the DOT partial-commit case:
+  // HP valid + MP NaN must not consume HP).
+  const resources = {
+    hp: { current: rec.get('currentHp'), max: rec.get('maxHp') },
+    mp: { current: rec.get('currentMp'), max: rec.get('maxMp') },
+  };
+  for (const channel of POTION_CHANNELS) {
+    const r = resources[channel];
+    if (!isFiniteNonNegative(r.current) || !isFinitePositive(r.max) || r.current > r.max) {
+      return preflightFail(channel === 'hp' ? 'INVALID_HP_VALUES' : 'INVALID_MP_VALUES', { channel });
+    }
+  }
+  if (state.lastEventAtMs !== null && nowMs < state.lastEventAtMs) {
+    return preflightFail('TIME_REGRESSION', { lastEventAtMs: state.lastEventAtMs });
+  }
+
+  const actualQty = {
+    hp: rec.get('hpActualQty') ?? rec.get('actualQty'),
+    mp: rec.get('mpActualQty'),
+  };
+  const cooldowns = {
+    hp: rec.get('hpCooldownMs') ?? rec.get('cooldownMs'),
+    mp: rec.get('mpCooldownMs') ?? rec.get('cooldownMs'),
+  };
+  for (const channel of POTION_CHANNELS) {
+    if (actualQty[channel] !== undefined
+      && (!Number.isSafeInteger(actualQty[channel]) || actualQty[channel] < 0)) {
+      return preflightFail('INVALID_OPTIONS', { channel });
+    }
+    if (cooldowns[channel] !== undefined
+      && (!isFiniteNonNegative(cooldowns[channel]) || cooldowns[channel] > MAX_COOLDOWN_MS)) {
+      return preflightFail('INVALID_OPTIONS', { channel });
+    }
+  }
+
+  // Which channels would actually commit? Only those can partial-fail, so
+  // only those need actualQty / revision-headroom preflight.
+  const wouldConsume = (channel) => {
+    if (alive === false || active === false) return false;
+    if (resources.hp.current === 0) return false;
+    if (!state.autoEnabled[channel]) return false;
+    const ratio = resources[channel].current / resources[channel].max;
+    if (ratio > state.thresholds[channel] + THRESHOLD_EPSILON) return false;
+    if (nowMs < state.cooldownUntilMs[channel]) return false;
+    const slot = state.potionSlots[channel];
+    return slot !== null && slot.qty > 0;
+  };
+  let commitCount = 0;
+  for (const channel of POTION_CHANNELS) {
+    if (!wouldConsume(channel)) continue;
+    commitCount += 1;
+    if (actualQty[channel] !== undefined && actualQty[channel] !== state.potionSlots[channel].qty) {
+      return preflightFail('QUANTITY_MISMATCH', {
+        channel,
+        snapshotQty: state.potionSlots[channel].qty,
+        actualQty: actualQty[channel],
+      });
+    }
+  }
+  if (commitCount > 0 && state.revision + commitCount > MAX_REVISION) {
+    return preflightFail('REVISION_EXHAUSTED', { revision: state.revision });
+  }
+
   const buildOpts = (channel) => {
     const sub = { nowMs };
     for (const key of ['alive', 'isAlive', 'active', 'isActive', 'currentHp', 'maxHp', 'currentMp', 'maxMp']) {
       if (rec.has(key)) sub[key] = rec.get(key);
     }
-    const receipt = rec.get(`${channel}ReceiptId`)
-      ?? (rec.has('receiptId') ? `${rec.get('receiptId')}:${channel}` : undefined);
+    const receipt = channel === 'hp' ? hpReceiptId : mpReceiptId;
     if (receipt !== undefined) sub.receiptId = receipt;
-    const actualQty = rec.get(`${channel}ActualQty`) ?? rec.get('actualQty');
-    if (actualQty !== undefined && channel === 'hp') sub.actualQty = actualQty;
-    if (rec.get(`${channel}ActualQty`) !== undefined) sub.actualQty = rec.get(`${channel}ActualQty`);
-    const cooldown = rec.get(`${channel}CooldownMs`) ?? rec.get('cooldownMs');
-    if (cooldown !== undefined) sub.cooldownMs = cooldown;
+    if (actualQty[channel] !== undefined) sub.actualQty = actualQty[channel];
+    if (cooldowns[channel] !== undefined) sub.cooldownMs = cooldowns[channel];
     return sub;
   };
 
   const hp = evaluateAutoPotionChannel(state, 'hp', buildOpts('hp'));
-  if (!hp.state) return hp;
+  if (!hp.state) return { ...hp, consumed: false };
   const mp = evaluateAutoPotionChannel(hp.state, 'mp', buildOpts('mp'));
-  if (!mp.state) return { ...mp, hp };
+  if (!mp.state) return { ...mp, hp, consumed: hp.consumed };
   return {
     ok: true,
     consumed: hp.consumed || mp.consumed,
+    verified: false,
+    applied: false,
+    candidate: hp.consumed || mp.consumed,
+    requiresHostCas: hp.consumed || mp.consumed,
     hp,
     mp,
     receipts: [hp.receipt, mp.receipt].filter(Boolean),
@@ -787,10 +1044,19 @@ export function evaluateAutoPotions(state, options) {
 // ---------------------------------------------------------------------------
 function transition(stateInput, mutate, nowMs) {
   const state = validateState(stateInput);
-  if (!state) return fail('INVALID_STATE');
+  if (!state) return fail('INVALID_STATE', { verified: false, applied: false });
   if (nowMs !== undefined) {
-    if (!isFiniteNonNegative(nowMs)) return fail('INVALID_NOW_MS');
-    if (state.lastEventAtMs !== null && nowMs < state.lastEventAtMs) return fail('TIME_REGRESSION');
+    if (!isFiniteNonNegative(nowMs)) return fail('INVALID_NOW_MS', { verified: false, applied: false });
+    if (state.lastEventAtMs !== null && nowMs < state.lastEventAtMs) {
+      return fail('TIME_REGRESSION', { verified: false, applied: false });
+    }
+  }
+  // Same lineage CAS as consumption: a toggle/threshold/slot change from a
+  // stale snapshot would resurrect pre-consumption quantities.
+  const gate = lineageGate(state);
+  if (gate) return gate;
+  if (state.revision >= MAX_REVISION) {
+    return fail('REVISION_EXHAUSTED', { verified: false, applied: false, revision: state.revision });
   }
   const next = buildState(state);
   const error = mutate(next);
@@ -798,7 +1064,20 @@ function transition(stateInput, mutate, nowMs) {
   const rebuilt = buildState(next);
   rebuilt.revision = state.revision + 1;
   rebuilt.lastEventAtMs = nowMs !== undefined ? nowMs : state.lastEventAtMs;
-  return { ok: true, state: rebuilt };
+  registerHead(rebuilt);
+  return {
+    ok: true,
+    verified: false,
+    applied: false,
+    candidate: true,
+    requiresHostCas: true,
+    cas: Object.freeze({
+      stateId: state.stateId,
+      expectedRevision: state.revision,
+      nextRevision: rebuilt.revision,
+    }),
+    state: rebuilt,
+  };
 }
 
 export function toggleAutoChannel(state, channel, enabled, nowMs) {
@@ -925,22 +1204,20 @@ function migrateV1(rec) {
   }
 
   stateCounter += 1;
-  return {
-    ok: true,
-    migratedFrom: '1.0.0',
-    state: buildState({
-      stateId: `qs-${stateCounter}`,
-      revision: 0,
-      lastEventAtMs: null,
-      autoEnabled: { cook: autoEat, elixir: autoEat, explore: autoEat, hp: autoPotion, mp: autoPotion },
-      thresholds: { hp: ratio, mp: ratio },
-      groups,
-      potionSlots: { hp: hpSlot, mp: null },
-      cooldownUntilMs,
-      consumedReceiptIds: [],
-      lastConsumedEvent: null,
-    }),
-  };
+  const migratedState = buildState({
+    stateId: `qs-${stateCounter}`,
+    revision: 0,
+    lastEventAtMs: null,
+    autoEnabled: { cook: autoEat, elixir: autoEat, explore: autoEat, hp: autoPotion, mp: autoPotion },
+    thresholds: { hp: ratio, mp: ratio },
+    groups,
+    potionSlots: { hp: hpSlot, mp: null },
+    cooldownUntilMs,
+    consumedReceiptIds: [],
+    lastConsumedEvent: null,
+  });
+  registerHead(migratedState);
+  return { ok: true, verified: false, applied: false, migratedFrom: '1.0.0', state: migratedState };
 }
 
 export function deserializeQuickslotState(payload, nowOrOptions) {
@@ -980,7 +1257,7 @@ export function deserializeQuickslotState(payload, nowOrOptions) {
     }
     return migrated;
   }
-  if (version !== MODULE_VERSION) return fail('VERSION_MISMATCH');
+  if (version !== MODULE_VERSION && version !== '1.1.0') return fail('VERSION_MISMATCH');
 
   const rec = readRecord(parsed, PAYLOAD_KEYS);
   if (!rec || rec.size !== PAYLOAD_KEYS.size) return fail('INVALID_PAYLOAD_SHAPE');
@@ -993,6 +1270,7 @@ export function deserializeQuickslotState(payload, nowOrOptions) {
 
   const candidate = {};
   for (const key of STATE_KEYS) candidate[key] = rec.get(key);
+  candidate.moduleVersion = MODULE_VERSION; // v1.1.0 shape is identical
   const state = validateState(candidate);
   if (!state) return fail('INVALID_PAYLOAD_SHAPE');
   if (nowMs !== undefined && state.lastEventAtMs !== null && state.lastEventAtMs > nowMs) {
@@ -1020,5 +1298,24 @@ export function deserializeQuickslotState(payload, nowOrOptions) {
       }
     }
   }
-  return { ok: true, state: buildState(state) };
+  const restored = buildState(state);
+  // Host save load supersedes the in-process head at the same-or-newer
+  // revision (cooldown rebasing legitimately changes content at the same
+  // revision; exactly-once receipts still block re-consumption). A save
+  // BEHIND the known head cannot rewind the lineage.
+  const existingHead = lineageHeads.get(restored.stateId);
+  const peek = disposedLineages.has(restored.stateId)
+    ? { stale: true, latestRevision: null }
+    : (existingHead && restored.revision < existingHead.revision)
+      ? { stale: true, latestRevision: existingHead.revision }
+      : { stale: false, latestRevision: restored.revision };
+  if (!peek.stale) registerHead(restored);
+  return {
+    ok: true,
+    verified: false,
+    applied: false,
+    ...(version !== MODULE_VERSION ? { migratedFrom: version } : {}),
+    ...(peek.stale ? { staleSnapshot: true, latestRevision: peek.latestRevision } : {}),
+    state: restored,
+  };
 }

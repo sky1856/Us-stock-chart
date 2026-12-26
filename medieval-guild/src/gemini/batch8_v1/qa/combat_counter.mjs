@@ -14,6 +14,7 @@ import {
   sampleCritBounceScale,
   createCombatFeelState,
   applyHitEvent,
+  disposeCombatFeelChain,
 } from '../ai_combat_hitfeel_config_v1.js';
 
 const ult = (nowMs = 0, extra = {}) => ({ attackType: 'ultimate', nowMs, baseDamage: 300, ...extra });
@@ -28,8 +29,8 @@ const assertAllFinite = (value, path = 'result') => {
   }
 };
 
-test('version is 1.1.0', () => {
-  assert.equal(MODULE_VERSION, '1.1.0');
+test('version is 1.2.0', () => {
+  assert.equal(MODULE_VERSION, '1.2.0');
 });
 
 test('P0-1: applyHitEvent({}, ultimate) is rejected, no NaN', () => {
@@ -376,4 +377,40 @@ test('legacy v1.0.0-shaped state (no receipt) is rejected, not trusted', () => {
   const r = applyHitEvent(legacy, ult());
   assert.equal(r.ok, false);
   assertAllFinite(r);
+});
+
+
+// --- DOT 8090573428: Proxy-trap reentrancy ----------------------------------
+test('DOT: Proxy ownKeys trap nested ultimate cannot double-spend gauge', () => {
+  const s = createCombatFeelState(100).state;
+  const ultimateEvent = { attackType: 'ultimate', nowMs: 1000, baseDamage: 300, eventId: 'outer' };
+  let nested = null;
+  const proxied = new Proxy(ultimateEvent, {
+    ownKeys(target) {
+      if (nested === null) {
+        nested = applyHitEvent(s, { ...ultimateEvent, eventId: 'inner' });
+      }
+      return Reflect.ownKeys(target);
+    },
+  });
+  const outer = applyHitEvent(s, proxied);
+  assert.equal(nested.ok, false);
+  assert.equal(nested.reason, 'REENTRANT_CALL');
+  assert.equal(outer.ok, true);
+  assert.equal(outer.verified, false);
+  assert.equal(outer.applied, false);
+  assert.equal(outer.state.ultimateGauge, 0);
+  assert.equal(outer.state.revision, 1);
+  assert.equal(outer.receiptId, `${s.chainId}:state:1`);
+  // Exactly one ultimate was issued from the snapshot.
+  assert.equal(applyHitEvent(s, ult(2000, { eventId: 'third' })).reason, 'STALE_STATE_SNAPSHOT');
+  assert.equal(applyHitEvent(outer.state, ult(2000, { eventId: 'inner' })).reason, 'INSUFFICIENT_ULTIMATE_GAUGE');
+});
+
+test('DOT: disposeCombatFeelChain removes registry entry', () => {
+  const s = createCombatFeelState(100).state;
+  assert.equal(disposeCombatFeelChain(s).ok, true);
+  const r = applyHitEvent(s, ult(0, { eventId: 'after-dispose' }));
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'UNISSUED_STATE');
 });

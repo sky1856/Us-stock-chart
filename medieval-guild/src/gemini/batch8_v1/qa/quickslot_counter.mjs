@@ -22,6 +22,8 @@ import {
   evaluateAutoPotions,
   serializeQuickslotState,
   deserializeQuickslotState,
+  MAX_REVISION,
+  disposeQuickslotLineage,
 } from '../ai_quickslot_auto_eat_v1.js';
 
 const makeState = (extra = {}) => {
@@ -43,7 +45,7 @@ const makeState = (extra = {}) => {
 
 // --- canonical defaults -----------------------------------------------------
 test('version + canonical defaults: groups OFF, hp/mp ON, 0.35, cooldowns', () => {
-  assert.equal(MODULE_VERSION, '1.1.0');
+  assert.equal(MODULE_VERSION, '1.2.0');
   assert.deepEqual({ ...AUTO_DEFAULT }, { cook: false, elixir: false, explore: false, hp: true, mp: true });
   assert.equal(DEFAULT_THRESHOLD_RATIO, 0.35);
   assert.equal(DEFAULT_COOLDOWN_MS.cook, 4000);
@@ -98,8 +100,10 @@ test('P0: HP 0 never consumes (qty stays 2), alive/active false never consume', 
   assert.equal(eatDead.reason, 'NOT_ALIVE');
   assert.equal(eatDead.state.groups.cook[0].qty, 2);
 
-  // A blocked dead call does not burn the snapshot: alive call still works.
-  const alive = evaluateAutoPotion(s, { currentHp: 10, maxHp: 100, nowMs: 1000 });
+  // A blocked dead call does not burn the snapshot: alive call on the
+  // current lineage head still works. (v1.2.0: the pre-toggle snapshot s
+  // is a stale branch and must not transition.)
+  const alive = evaluateAutoPotion(on, { currentHp: 10, maxHp: 100, nowMs: 1000 });
   assert.equal(alive.consumed, true);
   assert.equal(alive.remainingQty, 1);
 });
@@ -323,7 +327,7 @@ test('serialization: roundtrip, version gate, time-basis validation, v1 migratio
   const ser = serializeQuickslotState(consumed.state, 1000);
   assert.equal(ser.ok, true);
   const payload = JSON.parse(ser.payload);
-  assert.equal(payload.moduleVersion, '1.1.0');
+  assert.equal(payload.moduleVersion, '1.2.0');
   assert.equal(payload.serializedAtMs, 1000);
   assert.equal(payload.cooldownRemainingMs.hp, 1500);
 
@@ -419,4 +423,117 @@ test('setPotionSlot restocks through a new revision; old snapshot stays spent', 
   assert.equal(evaluateAutoPotion(restocked.state, { currentHp: 10, maxHp: 100, nowMs: 1000 }).reason, 'COOLDOWN_ACTIVE');
   assert.equal(evaluateAutoPotion(restocked.state, { currentHp: 10, maxHp: 100, nowMs: 1500 }).consumed, true);
   assert.equal(setPotionSlot(s, 'hp', { id: 'x', qty: -1 }).ok, false);
+});
+
+
+// --- DOT 8090573428: lineage branch / partial commit / revision cap --------
+test('DOT: HP then MP/toggle from same initial snapshot cannot branch', () => {
+  const s = makeState(); // HP qty 2, MP qty 3, revision 0
+  const hp = evaluateAutoPotion(s, { currentHp: 10, maxHp: 100, nowMs: 1000 });
+  assert.equal(hp.consumed, true);
+  assert.equal(hp.state.potionSlots.hp.qty, 1);
+  assert.equal(hp.state.potionSlots.mp.qty, 3);
+  assert.equal(hp.state.revision, 1);
+  // Candidate labelling: module-local consumption is not host-applied.
+  assert.equal(hp.verified, false);
+  assert.equal(hp.applied, false);
+  assert.equal(hp.candidate, true);
+  assert.equal(hp.requiresHostCas, true);
+  assert.equal(hp.cas.expectedRevision, 0);
+  assert.equal(hp.cas.nextRevision, 1);
+  assert.equal(hp.hostLedgerComplete, false);
+
+  // Same initial s, MP channel: stale branch, consumes nothing.
+  const mpBranch = evaluateAutoMpPotion(s, { currentMp: 10, maxMp: 100, currentHp: 90, maxHp: 100, nowMs: 1000 });
+  assert.equal(mpBranch.ok, false);
+  assert.equal(mpBranch.consumed, false);
+  assert.equal(mpBranch.reason, 'STALE_REVISION');
+  assert.equal(mpBranch.latestRevision, 1);
+
+  // Same initial s, toggle: must not resurrect pre-consumption HP qty.
+  const toggleBranch = toggleAutoChannel(s, 'hp', false, 1001);
+  assert.equal(toggleBranch.ok, false);
+  assert.equal(toggleBranch.reason, 'STALE_REVISION');
+  assert.equal(toggleBranch.state.potionSlots.hp.qty, 1);
+
+  // The lineage head still works for MP.
+  const mp = evaluateAutoMpPotion(hp.state, { currentMp: 10, maxMp: 100, currentHp: 90, maxHp: 100, nowMs: 1000 });
+  assert.equal(mp.consumed, true);
+  assert.equal(mp.state.potionSlots.hp.qty, 1);
+  assert.equal(mp.state.potionSlots.mp.qty, 2);
+  assert.equal(mp.state.revision, 2);
+});
+
+test('DOT: evaluateAutoPotions preflight — invalid MP leaves no HP receipt', () => {
+  const s = makeState();
+  const bad = evaluateAutoPotions(s, { currentHp: 10, maxHp: 100, currentMp: NaN, maxMp: 100, nowMs: 1000 });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.reason, 'INVALID_MP_VALUES');
+  assert.equal(bad.preflight, true);
+  assert.equal(bad.consumed, false);
+  assert.equal(bad.hp.consumed, false);
+  assert.equal(bad.state.potionSlots.hp.qty, 2);
+  assert.equal(bad.state.revision, 0);
+  assert.equal(bad.state.consumedReceiptIds.length, 0);
+
+  // actualQty mismatch on MP also preflights before HP commits.
+  const mismatch = evaluateAutoPotions(s, {
+    currentHp: 10, maxHp: 100, currentMp: 10, maxMp: 100, nowMs: 1000, mpActualQty: 99,
+  });
+  assert.equal(mismatch.ok, false);
+  assert.equal(mismatch.reason, 'QUANTITY_MISMATCH');
+  assert.equal(mismatch.hp.consumed, false);
+  assert.equal(mismatch.state.potionSlots.hp.qty, 2);
+
+  // No receipt was burned: the valid batch still consumes both exactly once.
+  const good = evaluateAutoPotions(s, { currentHp: 10, maxHp: 100, currentMp: 10, maxMp: 100, nowMs: 1000 });
+  assert.equal(good.ok, true);
+  assert.equal(good.hp.consumed, true);
+  assert.equal(good.mp.consumed, true);
+  assert.equal(good.state.potionSlots.hp.qty, 1);
+  assert.equal(good.state.potionSlots.mp.qty, 2);
+  assert.equal(good.verified, false);
+  assert.equal(good.applied, false);
+});
+
+test('DOT: revision cap — MAX_SAFE_INTEGER invalid, MAX_REVISION exhausted', () => {
+  const s = makeState();
+  const unsafe = { ...structuredClone(s), stateId: 'qs-unsafe', revision: Number.MAX_SAFE_INTEGER };
+  const r1 = evaluateAutoPotion(unsafe, { currentHp: 10, maxHp: 100, nowMs: 0 });
+  assert.equal(r1.ok, false);
+  assert.equal(r1.reason, 'INVALID_STATE');
+  assert.equal(r1.consumed, false);
+
+  const capped = { ...structuredClone(s), stateId: 'qs-capped', revision: MAX_REVISION };
+  const r2 = evaluateAutoPotion(capped, { currentHp: 10, maxHp: 100, nowMs: 0 });
+  assert.equal(r2.ok, false);
+  assert.equal(r2.reason, 'REVISION_EXHAUSTED');
+  assert.equal(r2.consumed, false);
+  assert.equal(toggleAutoChannel(capped, 'hp', false, 0).reason, 'REVISION_EXHAUSTED');
+
+  // Batch needing 2 revisions at MAX_REVISION-1 preflights, consumes none.
+  const nearCap = { ...structuredClone(s), stateId: 'qs-near-cap', revision: MAX_REVISION - 1 };
+  const batch = evaluateAutoPotions(nearCap, { currentHp: 10, maxHp: 100, currentMp: 10, maxMp: 100, nowMs: 0 });
+  assert.equal(batch.ok, false);
+  assert.equal(batch.reason, 'REVISION_EXHAUSTED');
+  assert.equal(batch.hp.consumed, false);
+  assert.equal(batch.state.potionSlots.hp.qty, 2);
+});
+
+test('DOT: host ledger values reported; dispose ends lineage', () => {
+  const s = makeState();
+  const r = evaluateAutoPotion(s, {
+    currentHp: 10, maxHp: 100, nowMs: 0, actualQty: 2, alive: true, active: true,
+  });
+  assert.equal(r.consumed, true);
+  assert.equal(r.hostLedgerComplete, true);
+  assert.deepEqual({ ...r.hostValuesProvided }, { actualQty: true, alive: true, active: true });
+  assert.equal(r.applied, false); // still candidate until host CAS
+
+  const s2 = makeState();
+  assert.equal(disposeQuickslotLineage(s2).ok, true);
+  const after = evaluateAutoPotion(s2, { currentHp: 10, maxHp: 100, nowMs: 0 });
+  assert.equal(after.ok, false);
+  assert.equal(after.reason, 'LINEAGE_DISPOSED');
+  assert.equal(after.consumed, false);
 });

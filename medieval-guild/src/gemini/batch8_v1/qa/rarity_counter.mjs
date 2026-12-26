@@ -27,7 +27,7 @@ const zeroBonuses = (r) => {
 };
 
 test('v1.1.0: 8 colours kept, epic canonical, heroic lookup-only alias', () => {
-  assert.equal(MODULE_VERSION, '1.1.0');
+  assert.equal(MODULE_VERSION, '1.2.0');
   assert.deepEqual(RARITY_TIERS.map((t) => [t.id, t.hex]), [
     ['common', '#6B6B6B'], ['uncommon', '#C29B61'], ['rare', '#3B82F6'],
     ['epic', '#A855F7'], ['set', '#10D97E'], ['legendary', '#F5C542'],

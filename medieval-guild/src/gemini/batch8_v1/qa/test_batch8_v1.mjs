@@ -98,7 +98,7 @@ test('rarity: 8 tiers match exact hex palette and glass tokens', () => {
     assert.equal(res.hex, hex);
     assert.ok(res.glassToken.bgRgba.startsWith('rgba('));
   }
-  assert.equal(RARITY_MODULE_VERSION, '1.1.0');
+  assert.equal(RARITY_MODULE_VERSION, '1.2.0');
   // v1.1.0: `epic` is canonical; `heroic` is a lookup-only alias.
   const alias = getRarityTier('heroic');
   assert.equal(alias.ok, true);
@@ -247,7 +247,7 @@ test('rarity: rejects duplicate UID, unknown/legacy/potion slot, accessory misma
 // 2. ai_quickslot_auto_eat_v1.js
 // ---------------------------------------------------------------------------
 test('quickslot: defaults OFF for cook/elixir/explore, ON for hp/mp; enabled group auto-eat respects cooldown and empty qty', () => {
-  assert.equal(QUICKSLOT_MODULE_VERSION, '1.1.0');
+  assert.equal(QUICKSLOT_MODULE_VERSION, '1.2.0');
   assert.deepEqual({ ...AUTO_DEFAULT }, { cook: false, elixir: false, explore: false, hp: true, mp: true });
   const init = createQuickslotState({
     groups: {
@@ -324,7 +324,7 @@ test('quickslot: HP/MP auto-potions are independent, trigger at <=35%, respect 1
   assert.equal(mp.state.potionSlots.hp.qty, 1);
 
   // Custom HP threshold (percent input) does not change the MP threshold.
-  const custom = setPotionThreshold(at35.state, 50);
+  const custom = setPotionThreshold(mp.state, 50); // v1.2.0: transition from lineage head
   assert.equal(custom.state.thresholds.hp, 0.5);
   assert.equal(custom.state.thresholds.mp, 0.35);
   const at45 = evaluateAutoPotion(custom.state, { currentHp: 45, maxHp: 100, nowMs: 5000 });
@@ -434,7 +434,7 @@ const replayHostContext = (state, payload) => ({
 });
 
 test('act1: strict 1->2->3 story unlock & Goddess Lantern 3-stage monotonic evolution (hostContext-bound)', () => {
-  assert.equal(STORY_MODULE_VERSION, '1.1.0');
+  assert.equal(STORY_MODULE_VERSION, '1.2.0');
   // v1.1.0: state creation requires an explicit account/save/revision binding.
   assert.equal(createAct1StoryState().ok, false);
   const created = createAct1StoryState({ accountId: 'account-1', saveId: 'save-1', saveRevision: 41 });

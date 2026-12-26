@@ -16,6 +16,12 @@
  * - Receipt IDs are namespaced (`act1_story` vs `goddess_lantern`). Exact
  *   replay is idempotent with no second reward. Reusing a receipt, host
  *   event, boss, or ember with a different payload is rejected.
+ * - v1.2.0 candidate labelling (DOT 8090573428): a successful transition
+ *   is a COMMIT_CANDIDATE only (verified:false, applied:false,
+ *   candidate:true, requiresHostCas:true). The reward must not be granted
+ *   until the trusted host confirms the real event and its CAS commit on
+ *   (accountId, saveId, expectedSaveRevision, expectedStateDigest)
+ *   succeeds; hostContext shape binding alone is not that confirmation.
  * - Validation is all-or-nothing: an invalid request returns the original
  *   state reference unchanged and consumes nothing. A valid request returns
  *   one next state containing reward/unlock, receipt consumption, and the
@@ -26,7 +32,7 @@
  * Pure ES module: no imports, no external dependencies, no randomness.
  */
 
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
 export const SPEC_ID = 'dark_salt_act1_story_unlock_v1';
 
 export const RECEIPT_NAMESPACES = Object.freeze({
@@ -221,6 +227,9 @@ const withStateDigest = (stateWithoutDigest) => freezeDeep({
 
 const failure = (reason, state, details = {}) => Object.freeze({
   ok: false,
+  verified: false,
+  applied: false,
+  candidate: false,
   changed: false,
   idempotent: false,
   reason,
@@ -399,6 +408,9 @@ export function validateAct1StoryState(state) {
   if (!checked.ok) return failure(checked.reason, state);
   return Object.freeze({
     ok: true,
+    verified: false,
+    applied: false,
+    candidate: false,
     changed: false,
     idempotent: false,
     reason: 'STATE_CONSISTENT',
@@ -439,7 +451,7 @@ export function createAct1StoryState(binding) {
     absorbedEmberIds: [],
     absorbedBossIds: [],
   });
-  return Object.freeze({ ok: true, changed: true, idempotent: false, reason: 'CREATED', state });
+  return Object.freeze({ ok: true, verified: false, applied: false, candidate: false, changed: true, idempotent: false, reason: 'CREATED', state });
 }
 
 const parseHostContext = (rawHostContext) => {
@@ -519,6 +531,9 @@ const transition = ({ rawState, mode, target, rawReceipt, rawHostContext }) => {
   if (exactReplay) {
     return Object.freeze({
       ok: true,
+      verified: false,
+      applied: false,
+      candidate: false,
       changed: false,
       idempotent: true,
       reason: 'EXACT_REPLAY',
@@ -613,9 +628,14 @@ const transition = ({ rawState, mode, target, rawReceipt, rawHostContext }) => {
 
   return Object.freeze({
     ok: true,
+    verified: false,
+    applied: false,
+    candidate: true,
+    requiresHostCas: true,
+    rewardStatus: 'candidate_until_host_cas',
     changed: true,
     idempotent: false,
-    reason: 'COMMITTED',
+    reason: 'COMMIT_CANDIDATE',
     reward,
     commit,
     unlockedSkill: mode === 'story' ? reward.skillId : null,

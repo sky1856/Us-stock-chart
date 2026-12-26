@@ -28,6 +28,14 @@
  *   recreated with createCombatFeelState.
  * - Time is monotonic per chain (nowMs may repeat for simultaneous hits with
  *   distinct eventIds, but may never regress) and bounded above.
+ * - v1.2.0 reentrancy (DOT 8090573428): applyHitEvent is guarded against
+ *   reentry (a Proxy ownKeys/getter trap that calls applyHitEvent nested
+ *   gets REENTRANT_CALL) and revalidates chain headRevision/headReceiptId
+ *   immediately before commit, so one snapshot can never issue two
+ *   ultimates or two states with the same receipt. Registries are bounded
+ *   (maxChains / maxConsumedEventIdsPerChain, fail closed when full) and a
+ *   chain can be removed at lifecycle end via disposeCombatFeelChain().
+ *   Results are in-process candidates only: verified:false, applied:false.
  * - Rapid-hit hitstop has a chain extension cap (overlapHitstopCapMs), like
  *   the stun cap, so chained hits cannot extend hitstop indefinitely.
  * - Stun reporting distinguishes residual stun from newly applied stun:
@@ -40,7 +48,7 @@
  * replay detectable). Failed hits consume neither the state nor the eventId.
  */
 
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
 export const SPEC_ID = 'dark_salt_combat_hitfeel_config_v1';
 
 /** Finite safe domains. Anything outside is rejected, never clamped silently
@@ -54,6 +62,10 @@ export const HITFEEL_LIMITS = Object.freeze({
   maxElapsedMs: 1_000_000_000_000,
   maxEventIdLength: 128,
   maxRevision: 1_000_000_000,
+  // Registry bounds: fail closed instead of growing without limit.
+  // Hosts dispose chains at encounter/lifecycle end.
+  maxChains: 10_000,
+  maxConsumedEventIdsPerChain: 100_000,
 });
 
 const isFiniteNumber = (n) => typeof n === 'number' && Number.isFinite(n);
@@ -139,10 +151,10 @@ const VALID_ATTACK_TYPES = new Set(['normal', 'heavy', 'crit', 'ultimate']);
 
 export function computeHitstopMs(attackType, seed = 1) {
   if (!VALID_ATTACK_TYPES.has(attackType)) {
-    return Object.freeze({ ok: false, reason: 'UNKNOWN_ATTACK_TYPE' });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'UNKNOWN_ATTACK_TYPE' });
   }
   if (!isFiniteNumber(seed)) {
-    return Object.freeze({ ok: false, reason: 'INVALID_SEED' });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'INVALID_SEED' });
   }
   const rng = createSeededRng(seed);
   const cfg = HITFEEL_CONFIG.hitstopMs;
@@ -163,20 +175,20 @@ const SHAKE_KEYS = new Set(['attackType', 'dirX', 'dirY', 'elapsedMs']);
 
 export function sampleDirectionalShake(params) {
   const input = readDataObject(params, SHAKE_KEYS);
-  if (input === null) return Object.freeze({ ok: false, reason: 'INVALID_SHAKE_PARAMS' });
+  if (input === null) return Object.freeze({ ok: false, verified: false, applied: false, reason: 'INVALID_SHAKE_PARAMS' });
   const attackType = input.attackType;
   const dirX = 'dirX' in input ? input.dirX : 1;
   const dirY = 'dirY' in input ? input.dirY : 0;
   const elapsedMs = 'elapsedMs' in input ? input.elapsedMs : 0;
   if (!VALID_ATTACK_TYPES.has(attackType)) {
-    return Object.freeze({ ok: false, reason: 'UNKNOWN_ATTACK_TYPE' });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'UNKNOWN_ATTACK_TYPE' });
   }
   if (
     !isFiniteNumber(dirX) ||
     !isFiniteNumber(dirY) ||
     !inRange(elapsedMs, 0, HITFEEL_LIMITS.maxElapsedMs)
   ) {
-    return Object.freeze({ ok: false, reason: 'INVALID_SHAKE_PARAMS' });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'INVALID_SHAKE_PARAMS' });
   }
   // Scale before hypot so huge-but-finite directions (e.g. MAX_VALUE) still
   // normalize correctly instead of overflowing to Infinity.
@@ -211,7 +223,7 @@ export function sampleDirectionalShake(params) {
 
 export function sampleCritBounceScale(elapsedMs) {
   if (!inRange(elapsedMs, 0, HITFEEL_LIMITS.maxElapsedMs)) {
-    return Object.freeze({ ok: false, reason: 'INVALID_ELAPSED_MS' });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'INVALID_ELAPSED_MS' });
   }
   const dur = HITFEEL_CONFIG.crit.bounceDurationMs;
   if (elapsedMs >= dur) return Object.freeze({ ok: true, scale: 1.0, active: false });
@@ -231,6 +243,7 @@ export function sampleCritBounceScale(elapsedMs) {
 const issuedStates = new Map();
 const chains = new Map();
 let nextChainSeq = 1;
+let applyInProgress = false;
 
 const STATE_KEYS = new Set([
   'specId',
@@ -275,10 +288,13 @@ const issueState = (fields) => {
 
 export function createCombatFeelState(initialGauge = 0) {
   if (!inRange(initialGauge, 0, HITFEEL_CONFIG.ultimateGauge.max)) {
-    return Object.freeze({ ok: false, reason: 'INVALID_INITIAL_GAUGE' });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'INVALID_INITIAL_GAUGE' });
   }
   if (nextChainSeq > HITFEEL_LIMITS.maxRevision) {
-    return Object.freeze({ ok: false, reason: 'CHAIN_ID_EXHAUSTED' });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'CHAIN_ID_EXHAUSTED' });
+  }
+  if (chains.size >= HITFEEL_LIMITS.maxChains) {
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'CHAIN_REGISTRY_FULL' });
   }
   const chainId = `combat-chain-${nextChainSeq}`;
   nextChainSeq += 1;
@@ -303,7 +319,7 @@ export function createCombatFeelState(initialGauge = 0) {
     hitstopWindowStartMs: 0,
     lastEventMs: null,
   });
-  return Object.freeze({ ok: true, state, chainId, revision: 0, stateReceiptId });
+  return Object.freeze({ ok: true, verified: false, applied: false, state, chainId, revision: 0, stateReceiptId });
 }
 
 /**
@@ -398,11 +414,42 @@ const isValidEventId = (id) =>
   id.trim() === id &&
   !/[\u0000-\u001f\u007f]/.test(id);
 
+/** Lifecycle end: remove a chain + its issued head from the registries. */
+export function disposeCombatFeelChain(stateOrChainId) {
+  const chainId = typeof stateOrChainId === 'string'
+    ? stateOrChainId
+    : (stateOrChainId && typeof stateOrChainId === 'object' ? stateOrChainId.chainId : null);
+  if (typeof chainId !== 'string' || chainId.length === 0) {
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'INVALID_CHAIN_ID' });
+  }
+  const chain = chains.get(chainId);
+  if (chain) {
+    issuedStates.delete(chain.headReceiptId);
+    chains.delete(chainId);
+  }
+  return Object.freeze({ ok: true, verified: false, applied: false, disposed: true, chainId });
+}
+
 export function applyHitEvent(state, event) {
+  // Reentrancy guard set BEFORE any descriptor/Proxy trap can run: a trap
+  // that nested-calls applyHitEvent (same or another chain) is rejected,
+  // so the outer call is the only one that can commit from this snapshot.
+  if (applyInProgress) {
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'REENTRANT_CALL' });
+  }
+  applyInProgress = true;
+  try {
+    return applyHitEventInner(state, event);
+  } finally {
+    applyInProgress = false;
+  }
+}
+
+function applyHitEventInner(state, event) {
   // --- State: shape/domains first ({} and friends die here, no NaN). ---
   const validated = validateStateFields(state);
   if (!validated.fields) {
-    return Object.freeze({ ok: false, reason: validated.reason, field: validated.field });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: validated.reason, field: validated.field });
   }
   const prev = validated.fields;
 
@@ -411,7 +458,7 @@ export function applyHitEvent(state, event) {
   if (chain && prev.revision < chain.headRevision) {
     // Same snapshot reused after a successful hit (incl. clones): the
     // 100-gauge ultimate cannot be spent twice from one snapshot.
-    return Object.freeze({ ok: false, reason: 'STALE_STATE_SNAPSHOT' });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'STALE_STATE_SNAPSHOT' });
   }
   const issued = issuedStates.get(prev.stateReceiptId);
   if (
@@ -421,18 +468,18 @@ export function applyHitEvent(state, event) {
     issued.revision !== prev.revision ||
     chain.headReceiptId !== prev.stateReceiptId
   ) {
-    return Object.freeze({ ok: false, reason: 'UNISSUED_STATE' });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'UNISSUED_STATE' });
   }
   if (issued.fingerprint !== stateFingerprint(prev)) {
-    return Object.freeze({ ok: false, reason: 'STATE_TAMPERED' });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'STATE_TAMPERED' });
   }
   if (prev.revision >= HITFEEL_LIMITS.maxRevision) {
-    return Object.freeze({ ok: false, reason: 'REVISION_EXHAUSTED' });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'REVISION_EXHAUSTED' });
   }
 
   // --- Event: shape/domains (descriptor-safe read, getters never run). ---
   const ev = readDataObject(event, EVENT_KEYS);
-  if (ev === null) return Object.freeze({ ok: false, reason: 'INVALID_INPUT' });
+  if (ev === null) return Object.freeze({ ok: false, verified: false, applied: false, reason: 'INVALID_INPUT' });
   const attackType = ev.attackType;
   const nowMs = ev.nowMs;
   const baseDamage = ev.baseDamage;
@@ -442,33 +489,35 @@ export function applyHitEvent(state, event) {
   const eventId = 'eventId' in ev ? ev.eventId : null;
 
   if (!VALID_ATTACK_TYPES.has(attackType)) {
-    return Object.freeze({ ok: false, reason: 'UNKNOWN_ATTACK_TYPE' });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'UNKNOWN_ATTACK_TYPE' });
   }
   if (!inRange(nowMs, 0, HITFEEL_LIMITS.maxNowMs)) {
-    return Object.freeze({ ok: false, reason: 'INVALID_NOW_MS' });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'INVALID_NOW_MS' });
   }
   if (!inRange(baseDamage, 0, HITFEEL_LIMITS.maxBaseDamage)) {
     // Includes Number.MAX_VALUE: rejected here, so a crit can never
     // multiply it into Infinity.
-    return Object.freeze({ ok: false, reason: 'INVALID_DAMAGE' });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'INVALID_DAMAGE' });
   }
   if (typeof isCrit !== 'boolean') {
-    return Object.freeze({ ok: false, reason: 'INVALID_CRIT_FLAG' });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'INVALID_CRIT_FLAG' });
   }
   if (!isFiniteNumber(requestedStunMs) || requestedStunMs < 0) {
-    return Object.freeze({ ok: false, reason: 'INVALID_STUN_MS' });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'INVALID_STUN_MS' });
   }
   if (!isFiniteNumber(seed)) {
-    return Object.freeze({ ok: false, reason: 'INVALID_SEED' });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'INVALID_SEED' });
   }
   if (eventId !== null && !isValidEventId(eventId)) {
-    return Object.freeze({ ok: false, reason: 'INVALID_EVENT_ID' });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'INVALID_EVENT_ID' });
   }
 
   // --- Time monotonicity per chain (equal = simultaneous, allowed). ---
   if (prev.lastEventMs !== null && nowMs < prev.lastEventMs) {
     return Object.freeze({
       ok: false,
+      verified: false,
+      applied: false,
       reason: 'TIME_REGRESSION',
       lastEventMs: prev.lastEventMs,
       nowMs: canon(nowMs),
@@ -490,10 +539,10 @@ export function applyHitEvent(state, event) {
     Math.trunc(seed) >>> 0,
   ]);
   if (eventId !== null && chain.consumedEventIds.has(eventId)) {
-    return Object.freeze({ ok: false, reason: 'DUPLICATE_HIT_EVENT', eventId });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'DUPLICATE_HIT_EVENT', eventId });
   }
   if (eventId === null && chain.lastEventFingerprint === eventFingerprint) {
-    return Object.freeze({ ok: false, reason: 'DUPLICATE_HIT_EVENT', eventId: null });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'DUPLICATE_HIT_EVENT', eventId: null });
   }
 
   // --- Gauge (always within 0..100 by validation + clamp/spend). ---
@@ -511,6 +560,8 @@ export function applyHitEvent(state, event) {
       // caller may charge the gauge and retry the same event.
       return Object.freeze({
         ok: false,
+        verified: false,
+        applied: false,
         reason: 'INSUFFICIENT_ULTIMATE_GAUGE',
         gauge,
         ultimateGauge: gauge,
@@ -587,10 +638,21 @@ export function applyHitEvent(state, event) {
     gauge < 0 ||
     gauge > HITFEEL_CONFIG.ultimateGauge.max
   ) {
-    return Object.freeze({ ok: false, reason: 'INTERNAL_NON_FINITE' });
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'INTERNAL_NON_FINITE' });
+  }
+
+  if (chain.consumedEventIds.size >= HITFEEL_LIMITS.maxConsumedEventIdsPerChain) {
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'EVENT_REGISTRY_FULL' });
   }
 
   // --- Commit: consume predecessor + event exactly once, issue successor. ---
+  // Defense in depth: revalidate the chain head immediately before commit.
+  // If anything (reentrancy, trap side effect) advanced the head while this
+  // call was validating/computing, this snapshot is stale and must not
+  // issue a second successor with the same receipt.
+  if (chain.headRevision !== prev.revision || chain.headReceiptId !== prev.stateReceiptId) {
+    return Object.freeze({ ok: false, verified: false, applied: false, reason: 'STALE_STATE_SNAPSHOT' });
+  }
   const revision = prev.revision + 1;
   const stateReceiptId = `${prev.chainId}:state:${revision}`;
   let resolvedEventId = eventId !== null ? eventId : `evt:${prev.chainId}:${revision}`;
@@ -635,6 +697,9 @@ export function applyHitEvent(state, event) {
 
   return Object.freeze({
     ok: true,
+    verified: false,
+    applied: false,
+    candidate: true,
     effectiveType,
     damage,
     hitstopMs: hitstop,

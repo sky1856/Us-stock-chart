@@ -106,3 +106,12 @@ node medieval-guild/src/gemini/batch8_v1/qa/test_batch8_v1.mjs
 ## 검증하지 못한 것
 - 본편 미배선이므로 브라우저·실기기 동작과 본편 배선 후 계약은 해당 없음/미검증.
 - `work/batch8_verify/probe.mjs`는 검증용 스크립트로 이 PR에 커밋하지 않았습니다.
+
+## v1.2.0 — DOT 8090573428 HOLD 보완 (2026-12-26, MUSE)
+- **퀵슬롯 계보/부분소비**: stateId별 단일 head CAS. 같은 초기 snapshot에서 HP 소비 후 MP·토글·슬롯변경 분기는 `STALE_REVISION`으로 차단(정확한 중복 소비만 멱등 영수증 반환), 차단 평가(쿨다운/임계치 등)는 head를 전진시키지 않음. `evaluateAutoPotions`는 양 채널 preflight(자원·alive/active·actualQty·쿨다운·영수증·revision 여유) 후에만 커밋 — MP NaN이면 HP 영수증도 남지 않음. `MAX_REVISION=1e9` 상한(`MAX_SAFE_INTEGER` state는 `INVALID_STATE`, 상한 도달 시 `REVISION_EXHAUSTED`). 결과는 후보(`verified:false, applied:false, requiresHostCas:true` + cas 계약, host 원장의 실제 qty/alive/active 필수), 영속 host 미연결 상태와 모듈 적용값을 구분. `disposeQuickslotLineage()`로 생명주기 종료 시 registry 제거+ tombstone.
+- **전투 재진입**: `applyHitEvent` 재진입 guard(Proxy ownKeys trap 중첩 호출은 `REENTRANT_CALL`) + commit 직전 chain headRevision/headReceiptId 재검증. registry 유계화(`maxChains`, 체인당 eventId 상한, 초과 시 fail-closed) + `disposeCombatFeelChain()`. 성공 결과도 `verified:false, applied:false` 후보.
+- **운하 local 분기**: local 모드도 단일 최신 state/receipt 계보 — 같은 초기 state 재업그레이드·같은 업그레이드 결과 재환불(다른 refundTxId)은 `STALE_STATE`, 정확 중복 id만 멱등 head 반환. local은 preview-only(`verified:false, applied:false, previewOnly:true`), host 경로는 CAS 후보(`candidate:true`)로 실제 applied와 혼용 금지. `disposeCanalLineage()` 추가.
+- **스토리**: 성공 전이는 `COMMIT_CANDIDATE`(`verified:false, applied:false, candidate:true, requiresHostCas:true, rewardStatus:'candidate_until_host_cas'`) — trusted host의 실제 event/CAS 확인 전 보상 지급 금지.
+- **세트**: `ownedInstances`는 caller snapshot 계산이라 `verified:false` 유지가 적절. #823/Batch10의 4/4 세트 정본 및 슬롯/모델 매핑 배선 전 정리가 필요하며, 이 모듈의 2/4/6 아르덴 registry는 아직 그 정본이 아님(`HOST_INTEGRATION.pendingAlignment`).
+- QA: 기존 72 + 닷 반례 9 = **81/81 PASS** (test_batch8 13 · quickslot 14 · combat 21 · canal 12 · story 12 · rarity 9). 계약 변경으로 분기 재사용을 전제하던 기존 QA 3곳(퀵슬롯 토글 후 구 snapshot 소비, 임계치 전이 snapshot, 운하 verified/applied 단언)은 새 계약 기준으로 수정.
+- Draft 유지 · 본편 0줄 · 본편/실기기 미검증 · verified/applied=false 유지. v1.1.0 퀵슬롯 payload는 역직렬화 시 마이그레이션, 스토리 v1.1.0 state는 digest에 버전이 포함돼 수용하지 않음(미배선이라 영속 save 없음 전제).

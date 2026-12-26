@@ -130,7 +130,7 @@ function legitToLanternStage1(optionsByStep = {}) {
 }
 
 test('v1.1.0 state creation requires an explicit account/save/revision binding', () => {
-  assert.equal(MODULE_VERSION, '1.1.0');
+  assert.equal(MODULE_VERSION, '1.2.0');
   for (const binding of [
     undefined,
     {},
@@ -544,4 +544,19 @@ test('stale cloned branch cannot commit against the newer host save head', () =>
     branch.state,
     'STEP_ALREADY_COMPLETED',
   );
+});
+
+
+// --- DOT 8090573428: COMMITTED is a candidate until host CAS ----------------
+test('DOT: story transition is COMMIT_CANDIDATE with verified/applied false', () => {
+  const state = freshState();
+  const { result } = advanceLegit(state, 1);
+  assert.equal(result.reason, 'COMMIT_CANDIDATE');
+  assert.equal(result.verified, false);
+  assert.equal(result.applied, false);
+  assert.equal(result.candidate, true);
+  assert.equal(result.requiresHostCas, true);
+  assert.equal(result.rewardStatus, 'candidate_until_host_cas');
+  assert.ok(result.reward);
+  assert.ok(result.commit);
 });

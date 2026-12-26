@@ -1,5 +1,5 @@
 /**
- * ai_rarity_8tier_set_v1.js — v1.1.0
+ * ai_rarity_8tier_set_v1.js — v1.2.0
  * Dark Salt Batch 8 — 8-tier rarity canon, glass-glow UI tokens, Arden Guardian 2/4/6 set engine,
  * and non-visual accessory slot guards (ring1/ring2/amulet/belt).
  *
@@ -15,6 +15,12 @@
  *     Legacy ids (head/chest/hands/mainhand/shoulders/cloak) are rejected, not aliased.
  *   - Unknown slots, accessor properties and Proxy traps fail closed (never throw, never skip).
  *
+ * v1.2.0 (DOT 8090573428): no logic change. ownedInstances remains a
+ * caller-supplied snapshot calculation, so verified:false is correct and
+ * stays. Before any wiring, the canonical set definition must be aligned
+ * with the #823 / Batch 10 4/4 set canon and the slot/model mapping;
+ * this module's 2/4/6 Arden registry is NOT yet that canon.
+ *
  * Host integration is NOT connected: the owned-instance snapshot is caller-supplied and
  * therefore unverified. Results always carry `verified:false` / `hostVerified:false`
  * until the host item registry / ownership ledger is wired in and re-verified.
@@ -22,14 +28,16 @@
  * Pure ES module: 0 imports, 0 external deps, 0 external URLs, 0 Math.random.
  */
 
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
 export const SPEC_ID = 'dark_salt_rarity_8tier_set_v1';
 
 export const HOST_INTEGRATION = Object.freeze({
   status: 'unverified',
   verified: false,
+  applied: false,
   hostVerified: false,
   reason: 'HOST_ITEM_REGISTRY_NOT_CONNECTED',
+  pendingAlignment: 'batch10_4of4_set_canon_and_slot_model_mapping',
 });
 
 const FORBIDDEN_KEYS = Object.freeze(new Set(['__proto__', 'constructor', 'prototype']));
@@ -523,6 +531,7 @@ export function evaluateEquippedSets(equippedInput, options = {}) {
   return freezeDeep({
     ok: true,
     verified: false,
+    applied: false,
     hostVerified: false,
     ownershipSource: ownedByUid === null ? 'none' : 'caller_supplied_snapshot_unverified',
     specId: SPEC_ID,

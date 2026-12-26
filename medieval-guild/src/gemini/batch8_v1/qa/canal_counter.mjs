@@ -12,6 +12,7 @@ import {
   refundLastCanalUpgrade,
   calculateCargoDispatch,
   issueCanalHostAuthority,
+  disposeCanalLineage,
 } from '../ai_canal_trade_upgrade_v1.js';
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -44,11 +45,14 @@ function refundAuthority(state, overrides = {}) {
   return issued.authority;
 }
 
-test('version is 1.1.0 and existing QA flow still works (local registry path)', () => {
-  assert.equal(MODULE_VERSION, '1.1.0');
+test('version is 1.2.0 and existing QA flow still works (local preview lineage path)', () => {
+  assert.equal(MODULE_VERSION, '1.2.0');
   const { u1 } = legitUpgraded();
-  assert.equal(u1.verified, true);
-  assert.equal(u1.applied, true);
+  // v1.2.0: local mode is preview-only, never verified/applied.
+  assert.equal(u1.verified, false);
+  assert.equal(u1.applied, false);
+  assert.equal(u1.previewOnly, true);
+  assert.equal(u1.requiresHostCas, true);
   assert.equal(u1.state.gold, 7500);
 
   const dup = upgradeCanalStage(u1.state, 1, 'tx1');
@@ -58,8 +62,9 @@ test('version is 1.1.0 and existing QA flow still works (local registry path)', 
 
   const ref = refundLastCanalUpgrade(u1.state, 'rf1');
   assert.equal(ref.ok, true);
-  assert.equal(ref.verified, true);
-  assert.equal(ref.applied, true);
+  assert.equal(ref.verified, false);
+  assert.equal(ref.applied, false);
+  assert.equal(ref.previewOnly, true);
   assert.equal(ref.state.stage, 0);
   assert.equal(ref.state.gold, 8000);
   assert.equal(refundLastCanalUpgrade(ref.state, 'rf2').reason, 'NO_UPGRADE_TO_REFUND');
@@ -148,7 +153,7 @@ test('host path: issued authority yields CAS candidate only; replay cannot re-ap
 
   const r = refundLastCanalUpgrade(rehydrated, 'rf1', authority);
   assert.equal(r.ok, true);
-  assert.equal(r.verified, true);
+  assert.equal(r.verified, false); // CAS candidate only
   assert.equal(r.applied, false); // candidate until host CAS commits
   assert.equal(r.requiresHostCas, true);
   assert.equal(r.refundedGold, 500);
@@ -203,7 +208,7 @@ test('host upgrade path: authorized receipt yields CAS candidate, not applied', 
   assert.equal(issued.ok, true);
   const r = upgradeCanalStage(rehydrated, 1, 'tx1', issued.authority);
   assert.equal(r.ok, true);
-  assert.equal(r.verified, true);
+  assert.equal(r.verified, false); // CAS candidate only
   assert.equal(r.applied, false);
   assert.equal(r.requiresHostCas, true);
   assert.equal(r.cas.purpose, 'canal_upgrade');
@@ -325,4 +330,64 @@ test('cargo: distanceM=MAX_VALUE / Infinity ETA and unsafe fee/time blocked', ()
   assert.equal(ok.travelTimeMs, 200000);
   assert.equal(ok.arrivalAtMs, 201000);
   assert.equal(ok.cargoValueGold, 20 * 95 + 10 * 18);
+});
+
+
+// --- DOT 8090573428: local lineage branch -----------------------------------
+test('DOT: same initial state cannot upgrade twice; same upgraded state cannot refund twice', () => {
+  const init = createCanalState({
+    gold: 5000, accountId: 'acct-dot', materials: { timber: 100, stone: 100 },
+  });
+  assert.equal(init.ok, true);
+  assert.equal(init.applied, false);
+  assert.equal(init.previewOnly, true);
+  const s = init.state;
+
+  const first = upgradeCanalStage(s, 1, 'tx1');
+  assert.equal(first.ok, true);
+  assert.equal(first.applied, false); // preview candidate, never applied
+  assert.equal(first.verified, false);
+  assert.equal(first.previewOnly, true);
+  assert.equal(first.state.gold, 4500);
+
+  // Exact duplicate from the stale snapshot: idempotent head, no deduction.
+  const dup = upgradeCanalStage(s, 1, 'tx1');
+  assert.equal(dup.ok, true);
+  assert.equal(dup.idempotent, true);
+  assert.equal(dup.applied, false);
+  assert.equal(dup.state.gold, 4500);
+
+  // Different tx from the same initial snapshot: stale branch.
+  const branch = upgradeCanalStage(s, 1, 'tx2');
+  assert.equal(branch.ok, false);
+  assert.equal(branch.reason, 'STALE_STATE');
+  assert.equal(branch.applied, false);
+
+  const refund1 = refundLastCanalUpgrade(first.state, 'refund1');
+  assert.equal(refund1.ok, true);
+  assert.equal(refund1.applied, false);
+  assert.equal(refund1.refundedGold, 500);
+  assert.equal(refund1.state.gold, 5000);
+
+  // Second refund under a different id from the same upgraded state: stale.
+  const refund2 = refundLastCanalUpgrade(first.state, 'refund2');
+  assert.equal(refund2.ok, false);
+  assert.equal(refund2.reason, 'STALE_STATE');
+  assert.equal(refund2.applied, false);
+
+  // Exact refund duplicate: idempotent head state, no second 500G.
+  const refundDup = refundLastCanalUpgrade(first.state, 'refund1');
+  assert.equal(refundDup.ok, true);
+  assert.equal(refundDup.idempotent, true);
+  assert.equal(refundDup.applied, false);
+  assert.equal(refundDup.state.gold, 5000);
+});
+
+test('DOT: disposeCanalLineage ends local lineage', () => {
+  const init = createCanalState({ gold: 5000, materials: { timber: 100, stone: 100 } });
+  assert.equal(disposeCanalLineage(init.state).ok, true);
+  const r = upgradeCanalStage(init.state, 1, 'tx-after-dispose');
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'LINEAGE_DISPOSED');
+  assert.equal(r.applied, false);
 });
