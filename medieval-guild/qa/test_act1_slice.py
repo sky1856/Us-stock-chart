@@ -592,6 +592,13 @@ def run_desktop(p, base):
         gd_after = pg.evaluate("() => { const g = window.A1.goddessShrine(); return { active: g.active, autoSkipped: g.autoSkipped, hidden: document.getElementById('a1FlashVideo').classList.contains('a1-hidden'), descents: g.descents }; }")
         record('D4.goddess-descent-once', gd_after['active'] is False and gd_after['autoSkipped'] and gd_after['hidden'] and gd_after['descents'] == 1,
                'Skip → 페이드아웃 후 닫힘 hidden=%s autoSkipped=%s descents=%d (자동은 1회만)' % (gd_after['hidden'], gd_after['autoSkipped'], gd_after['descents']))
+        # 2026-12-26 — 강림 시네마 Skip 직후 《여신의 등불》 1단계 하사 팝업 → 「등불을 받아 들다」로 닫는다
+        try:
+            pg.wait_for_function("() => { const r = document.getElementById('a1RelicPop'); return !!r && !r.classList.contains('a1-hidden'); }", timeout=2500, polling=100)
+            pg.evaluate("() => document.getElementById('relicOk').click()")
+            pg.wait_for_function("() => document.getElementById('a1RelicPop').classList.contains('a1-hidden')", timeout=3000, polling=100)
+        except Exception:
+            pass
         pg.wait_for_timeout(300)
         pg.evaluate("() => window.A1.forceVillageRender()")
         pg.wait_for_timeout(250)

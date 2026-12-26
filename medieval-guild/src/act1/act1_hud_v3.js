@@ -24,7 +24,7 @@
  * ========================================================================== */
 
 export const MODULE_ID = 'act1_hud_v3';
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
 
 /* ──────────────────────────────────────────────────────────────────────────
  * SVG 아이콘 — 확정 시안 화법
@@ -85,17 +85,25 @@ function skillAsset(file) {
   try { return new URL('../../assets/skills/' + file, import.meta.url).href; }
   catch (e) { return './assets/skills/' + file; }
 }
+/* 12시 필살기 — 《여신의 등불》 성물 실사 GLB 아이콘(assets/icons/glb/relic-lantern-stage1.png) */
+function relicAsset(file) {
+  try { return new URL('../../assets/icons/glb/' + file, import.meta.url).href; }
+  catch (e) { return './assets/icons/glb/' + file; }
+}
 const SKILL_ICON = {
   attack:   skillAsset('basic_attack.png'),   /* 기본 공격 — 교차 검 */
   heavy:    skillAsset('whirlwind.png'),      /* 강공격 — 붉은 회오리 */
   dodge:    skillAsset('dash.png'),           /* 회피 — 질주 잔상 */
-  skill1:   skillAsset('fireball.png'),       /* 화염구 */
-  skill2:   skillAsset('multishot.png'),      /* 연속 사격 */
-  skill3:   skillAsset('frost_meteor.png'),   /* 서리 운석 */
+  skill1:   skillAsset('fireball.png'),       /* 주력 스킬 1 (기본 기술서 해금) */
+  skill2:   skillAsset('multishot.png'),      /* 주력 스킬 2 */
+  ult:      relicAsset('relic-lantern-stage1.png'),   /* 필살기 — 《여신의 등불》 꺼져가는 불씨 */
   reserve:  skillAsset('poison_dagger.png'),  /* 독 단검(예비) */
   potionHp: skillAsset('hp_potion.png'),      /* HP 물약 */
   potionMp: skillAsset('mp_potion.png')       /* MP 물약 */
 };
+
+/* 잠금 실루엣 배지 — 어두운 윤곽 위에 덮이는 자물쇠 (DOM <svg> 아님 — CSS 배경 데이터 URI) */
+const LOCK_BG = 'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 64 64\'%3E%3Cpath d=\'M20 29V20a12 12 0 0 1 24 0v9\' fill=\'none\' stroke=\'%23d6ccb4\' stroke-width=\'5\' stroke-linecap=\'round\'/%3E%3Crect x=\'13\' y=\'28\' width=\'38\' height=\'27\' rx=\'6\' fill=\'none\' stroke=\'%23d6ccb4\' stroke-width=\'5\'/%3E%3Ccircle cx=\'32\' cy=\'41\' r=\'3.6\' fill=\'%23d6ccb4\'/%3E%3C/svg%3E")';
 
 function pngIcon(src, cls) {
   return '<img class="hv3-cbtn__img' + (cls ? ' ' + cls : '') + '" src="' + src + '" alt="" aria-hidden="true" draggable="false">';
@@ -140,16 +148,20 @@ function lineSvg(inner, cls) {
 
 /* 부채꼴 배치 — 엄지 호(Arc) 인체공학 재배치 (박지훈 님: "부채꼴 스킬 사용편하게" · "위치조정" · "오른쪽 밑은 손가락이 눌러지나")
  *  · 파란 발광 기본 공격(tAtk)을 우하단 안전 여백 안 기준점으로 두고,
- *    스킬 5개는 오직 왼쪽~위쪽 방향(9시 → 10시 → 11시 → 12시 = 186° ~ 274°, 22° 등간격)에만 배치.
- *  · 오른쪽 아래·바로 아래(3시~6시)에는 스킬을 두지 않는다(손바닥·홈바에 가림).
- *  · 물약 2개(HP·MP)는 부채꼴에서 완전히 빼서 퀵슬롯 줄 왼쪽의 독립 트랙에 둔다.
- *  · 동적 상호작용(tAct)은 공격 버튼 안쪽 왼편(165° · 짧은 반지름)에 뜬다. */
+ *    스킬 5개는 오직 왼쪽~위쪽 방향(9시 → 12시 = 186° ~ 274.4°, 22.1° 등간격)에만 배치.
+ *  · 2026-12-26 1막 3단계 해금 공식(박지훈 님 확정) 반영:
+ *      186°(9시) = hv3-tSkill1 — 주력 스킬(기본 기술서로 해금 · 수령 전 잠금 실루엣)
+ *      208.1°   = tHeavy       — 강공격
+ *      230.2°   = hv3-tSkill2 — 주력 스킬 2
+ *      252.3°   = tDodge       — 회피 구르기
+ *      274.4°(12시) = hv3-tSkill3 — 필살기 《등불 각성기》(여신의 등불로 해금 · 100% 발광)
+ *  · 오른쪽 아래·바로 아래(3시~6시)에는 스킬을 두지 않는다(손바닥·홈바에 가림). */
 const ORBIT = [
-  { id: 'tDodge', act: 'dodge', deg: 186 },
+  { id: 'hv3-tSkill1', act: 'skill1', deg: 186 },
   { id: 'tHeavy', act: 'heavy', deg: 208.1 },
-  { id: 'hv3-tSkill1', act: 'skill1', deg: 230.2 },
-  { id: 'hv3-tSkill2', act: 'skill2', deg: 252.3 },
-  { id: 'hv3-tSkill3', act: 'skill3', deg: 274.4 },
+  { id: 'hv3-tSkill2', act: 'skill2', deg: 230.2 },
+  { id: 'tDodge', act: 'dodge', deg: 252.3 },
+  { id: 'hv3-tSkill3', act: 'ult', deg: 274.4 },
   { id: 'tAct', act: 'interact', deg: 165, inner: true, hidden: true }
 ];
 const ARC_STEP_DEG = 22.1;   /* 스킬 5개 등간격 — 186° → 274.4° (9시 → 12시) */
@@ -487,19 +499,22 @@ export function mountHudV3(root, callbacks, options) {
     '<button type="button" class="hv3-cbtn hv3-cbtn--atk" id="tAtk" data-hv3="attack" aria-label="기본 공격">' +
       pngIcon(SKILL_ICON.attack, 'hv3-cbtn__img--atk') + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
     '</button>' +
-    '<button type="button" class="hv3-cbtn" id="hv3-tSkill2" data-hv3="skill2" aria-label="연속 사격">' +
+    '<button type="button" class="hv3-cbtn" id="hv3-tSkill2" data-hv3="skill2" aria-label="주력 스킬 2">' +
       pngIcon(SKILL_ICON.skill2) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
     '</button>' +
     '<button type="button" class="hv3-cbtn" id="tHeavy" data-hv3="heavy" aria-label="강공격">' +
       pngIcon(SKILL_ICON.heavy) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
     '</button>' +
-    '<button type="button" class="hv3-cbtn" id="hv3-tSkill1" data-hv3="skill1" aria-label="화염구">' +
+    '<button type="button" class="hv3-cbtn" id="hv3-tSkill1" data-hv3="skill1" aria-label="주력 스킬">' +
       pngIcon(SKILL_ICON.skill1) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
+      '<span class="hv3-cbtn__lock" aria-hidden="true"></span>' +
     '</button>' +
-    '<button type="button" class="hv3-cbtn" id="hv3-tSkill3" data-hv3="skill3" aria-label="서리 운석">' +
-      pngIcon(SKILL_ICON.skill3) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
+    '<button type="button" class="hv3-cbtn hv3-cbtn--ult" id="hv3-tSkill3" data-hv3="ult" aria-label="필살기 — 등불 각성기">' +
+      pngIcon(SKILL_ICON.ult) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
+      '<span class="hv3-cbtn__thr hv3-cbtn__thr--ult" data-val="0%" aria-hidden="true"></span>' +
+      '<span class="hv3-cbtn__lock" aria-hidden="true"></span>' +
     '</button>' +
-    '<button type="button" class="hv3-cbtn" id="tDodge" data-hv3="dodge" aria-label="회피">' +
+    '<button type="button" class="hv3-cbtn" id="tDodge" data-hv3="dodge" aria-label="회피 구르기">' +
       pngIcon(SKILL_ICON.dodge) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
     '</button>' +
     '<button type="button" class="hv3-cbtn hv3-cbtn--pot" id="pBtnHp" data-hv3="potion-hp" aria-label="체력 물약">' +
@@ -1262,7 +1277,7 @@ export function mountHudV3(root, callbacks, options) {
 
   var CD_LAST = {};
   function setCooldown(name, frac, sec) {
-    var map = { attack: 'tAtk', heavy: 'tHeavy', dodge: 'tDodge', skill1: 'hv3-tSkill1', skill2: 'hv3-tSkill2', skill3: 'hv3-tSkill3', interact: 'tAct' };
+    var map = { attack: 'tAtk', heavy: 'tHeavy', dodge: 'tDodge', skill1: 'hv3-tSkill1', skill2: 'hv3-tSkill2', skill3: 'hv3-tSkill3', ult: 'hv3-tSkill3', interact: 'tAct' };
     var id = map[name] || name;
     var e = $(id); if (!e) return;
     var cd = clamp(Number(frac) || 0, 0, 1);
@@ -1295,6 +1310,43 @@ export function mountHudV3(root, callbacks, options) {
 
   function setPortrait(url) { state.portrait = url ? String(url) : ''; renderPortrait(); return api; }
   function setInteract(on) { state.interact = !!on; renderInteract(); return api; }
+
+  /* ── 2026-12-26 1막 3단계 스토리 해금 UI ──
+   *  setSkillLocks({ attack, skill1, ult }) — true = 잠금 실루엣 (수령 전) · false = 해금
+   *  setUlt(gaugePct 0..100, mode 'locked'|'charging'|'ready') — 12시 필살기 불씨 게이지·발광 */
+  var LOCK_LAST = {};
+  var ULT_LAST = '';
+  function setSkillLocks(map) {
+    if (!map || typeof map !== 'object') return api;
+    var ids = { attack: 'tAtk', skill1: 'hv3-tSkill1', ult: 'hv3-tSkill3' };
+    Object.keys(ids).forEach(function (k) {
+      if (!(k in map)) return;
+      var locked = !!map[k];
+      if (LOCK_LAST[k] === locked) return;
+      LOCK_LAST[k] = locked;
+      var e = $(ids[k]); if (!e) return;
+      e.classList.toggle('is-locked', locked);
+      e.setAttribute('aria-disabled', locked ? 'true' : 'false');
+      var lk = e.querySelector('.hv3-cbtn__lock');
+      if (lk) lk.style.backgroundImage = locked ? LOCK_BG : '';
+    });
+    return api;
+  }
+  function setUlt(gaugePct, mode) {
+    var g = clamp(Number(gaugePct) || 0, 0, 100);
+    var m = (mode === 'ready' || mode === 'charging' || mode === 'locked') ? mode : 'locked';
+    var key = Math.round(g) + ':' + m;
+    if (ULT_LAST === key) return api;
+    ULT_LAST = key;
+    var e = $('hv3-tSkill3'); if (!e) return api;
+    e.style.setProperty('--ult', (g / 100).toFixed(3));
+    e.classList.toggle('is-ult-ready', m === 'ready');
+    e.classList.toggle('is-ult-charging', m === 'charging');
+    var thr = e.querySelector('.hv3-cbtn__thr--ult');
+    if (thr) thr.setAttribute('data-val', Math.round(g) + '%');
+    e.setAttribute('aria-label', m === 'locked' ? '필살기 — 잠김 (여신의 등불 필요)' : ('필살기 — 등불 각성기 · 불씨 ' + Math.round(g) + '%' + (m === 'ready' ? ' · 발동 가능' : '')));
+    return api;
+  }
   function setMinimapPainter(fn) { minimapPainter = (typeof fn === 'function') ? fn : null; drawMinimap(); return api; }
 
   var api = {
@@ -1314,6 +1366,8 @@ export function mountHudV3(root, callbacks, options) {
     setPotions: function (hp, mp) { if (hp != null) state.potions.hp = hp; if (mp != null) state.potions.mp = mp; renderPotions(); return api; },
     setPortrait: setPortrait,
     setInteract: setInteract,
+    setSkillLocks: setSkillLocks,
+    setUlt: setUlt,
     setCooldown: setCooldown,
     setSlots: setSlots,
     setMinimapPainter: setMinimapPainter,

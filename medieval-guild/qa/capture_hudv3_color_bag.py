@@ -175,6 +175,13 @@ def skip_goddess_if_any(pg):
         pg.wait_for_function("() => window.A1.goddessShrine().active === false && document.getElementById('a1FlashVideo').classList.contains('a1-hidden')", timeout=10000, polling=100)
     except Exception:
         pass
+    # 2026-12-26 — 강림 시네마 완료 직후 《여신의 등불》 1단계 하사 팝업 → 실제 플레이어처럼 「등불을 받아 들다」로 닫는다
+    try:
+        pg.wait_for_function("() => { const r = document.getElementById('a1RelicPop'); return !!r && !r.classList.contains('a1-hidden'); }", timeout=2500, polling=100)
+        pg.evaluate("() => document.getElementById('relicOk').click()")
+        pg.wait_for_function("() => document.getElementById('a1RelicPop').classList.contains('a1-hidden')", timeout=3000, polling=100)
+    except Exception:
+        pass
     pg.wait_for_timeout(350)
     return True
 
