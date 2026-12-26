@@ -32,7 +32,9 @@ const {
   // 2026-12-26 밤 — 목책 울타리 실제 충돌 · 시야 반투명 오클루더
   PALISADE_WALL, resolvePalisadeMove, palisadeGateAt, isAtPalisadeWall, OCCLUDER_GROUPS, OCCLUSION_FADE_OPACITY,
   // 2026-12-26 다크엔진 자연·조경 표준 실배선(PR #798) — 외곽 구릉 자연 기준표
-  NATURE_HILL
+  NATURE_HILL,
+  // 2026-12-26 마을 NPC 3종 .glb 실배치(PR #801) — NPC 기준표·근접 말풍선
+  NPC_ASSETS, VILLAGE_NPCS, NPC_LABEL_RADIUS, NPC_LABEL_FADE_MARGIN, NPC_BREATH, sampleNpcLabel
 } = H3D;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -706,6 +708,59 @@ section('T. 잔디바닥 terrainBlend — 다층 노이즈 블렌딩');
   check('UV — grass 타일 7.6m 비율(x/7.6, z/7.6) · 노멀·거칠기 맵용', SRC.includes('uv.setXY(i, x / 7.6, z / 7.6)') && Math.abs(geo.attributes.uv.getX(0) - gp.getX(0) / 7.6) < 1e-4 && Math.abs(geo.attributes.uv.getY(0) - gp.getZ(0) / 7.6) < 1e-4);
   check('밤낮 조명 연동 — terrainBlend 는 MeshStandardMaterial 클론(조명·그림자 수용) · daynight 은 조명만 갱신', mat.isMeshStandardMaterial === true && mat.map && mat.normalMap && mat.roughnessMap && ter.receiveShadow === true && typeof XT.update === 'function');
   XT.dispose();
+}
+
+/* ═══════════ U. 마을 NPC 3종 .glb 실배치 (PR #801) + 냇가 강돌 바위 풀 교체 ═══════════ */
+section('U. 마을 NPC 3종 .glb 실배치 · 냇가 강돌 바위 풀');
+{
+  check('NPC_ASSETS 3종 — assets/glb/npc-{blacksmith,general-merchant,innkeeper}.glb 실존(500KB+)', Object.keys(NPC_ASSETS).join(',') === 'blacksmith,generalMerchant,innkeeper' && Object.values(NPC_ASSETS).every((p) => p.startsWith('assets/glb/npc-') && p.endsWith('.glb') && existsSync(resolve(ROOT, p)) && statSync(resolve(ROOT, p)).size > 500 * 1024));
+  check('VILLAGE_NPCS 3종 동결 — 대장장이 브란 · 잡화상 마를렌 · 여관 주인 헬레나', Object.isFrozen(VILLAGE_NPCS) && VILLAGE_NPCS.length === 3 && VILLAGE_NPCS.map((n) => n.id).join(',') === 'blacksmith,generalMerchant,innkeeper' && VILLAGE_NPCS.map((n) => n.role).join(',') === '대장장이,잡화상,여관 주인' && VILLAGE_NPCS.every((n) => Object.isFrozen(n) && Object.isFrozen(n.local) && n.name.length > 3 && n.line.length > 12 && n.height >= 1.6 && n.height <= 1.85 && n.radius === NPC_LABEL_RADIUS));
+  check('NPC 배치 자리 — 대장간 앞기둥(로컬 0.3,1.9) · 만물상 노점 카운터 끝(1.96,0.19) · 여관 문 옆(-0.95,3.55)', VILLAGE_NPCS[0].building === 'blacksmith' && VILLAGE_NPCS[0].local.x === 0.3 && VILLAGE_NPCS[0].local.z === 1.9 && Math.hypot(VILLAGE_NPCS[0].x - 8.143, VILLAGE_NPCS[0].z + 6.963) < 0.01 && VILLAGE_NPCS[1].building === 'storeStall' && Math.hypot(VILLAGE_NPCS[1].x - 8.394, VILLAGE_NPCS[1].z - 5.397) < 0.01 && VILLAGE_NPCS[2].building === 'tavern' && Math.hypot(VILLAGE_NPCS[2].x + 6.956, VILLAGE_NPCS[2].z + 5.913) < 0.01, VILLAGE_NPCS.map((n) => [n.id, n.x, n.z]));
+  check('rotation.y = facePlaza + π — -Z 정면 메쉬가 광장(0,0.5)을 바라본다(내적 > 0.99)', VILLAGE_NPCS.every((n) => {
+    const fx = -Math.sin(n.yaw), fz = -Math.cos(n.yaw);
+    const dx = LAYOUT.plaza.x - n.x, dz = LAYOUT.plaza.z - n.z, dl = Math.hypot(dx, dz);
+    const direct = Math.atan2(dx, dz);   // facePlaza 와 π 차이
+    return (fx * dx + fz * dz) / dl > 0.99 && Math.abs(Math.cos(n.yaw - direct) + 1) < 1e-6;
+  }), VILLAGE_NPCS.map((n) => +n.yaw.toFixed(4)));
+  check('발바닥 지면 스냅 — y = getHeight(x,z) + floorOffset(대장장이 석판 +0.06) · labelY = 발밑 + 키 + 0.34', VILLAGE_NPCS.every((n) => near(n.groundY, getHeight(n.x, n.z), 1e-9) && near(n.y, n.groundY + n.floorOffset, 1e-9) && near(n.labelY, n.y + n.height + 0.34, 1e-9)) && VILLAGE_NPCS[0].floorOffset === 0.06 && VILLAGE_NPCS[1].floorOffset === 0 && VILLAGE_NPCS[2].floorOffset === 0);
+  check('NPC 자리 — 플레이어가 몸을 뚫고 지날 수 없다(기존 충돌체 안쪽) · 스폰 6곳과 1.2m+ · 파수견 웨이포인트 0.8m+ · 경계 안', VILLAGE_NPCS.every((n) => isBlocked(n.x, n.z, 0.35) !== null && isBlocked(n.x, n.z, 0) !== null) && VILLAGE_NPCS.every((n) => Object.keys(SPAWNS).every((k) => Math.hypot(n.x - SPAWNS[k].x, n.z - SPAWNS[k].z) > 1.2)) && VILLAGE_NPCS.every((n) => LAYOUT.dogWaypoints.every(([wx, wz]) => Math.hypot(n.x - wx, n.z - wz) > 0.8)), VILLAGE_NPCS.map((n) => [n.id, isBlocked(n.x, n.z, 0.35)]));
+  check('상호작용 거리 유지 — 화덕 상호작용 닻(7.15,-6.55)·접근 자리(5.72,-5.15) 막힘 0 · 대장장이 NPC 와 접근 자리 2m+ 이탈 · 촌장/우물/모닥불 닻 불변', isBlocked(5.72, -5.15, 0.35) === null && Math.hypot(VILLAGE_NPCS[0].x - 7.15, VILLAGE_NPCS[0].z + 6.55) < 1.3 && Math.hypot(VILLAGE_NPCS[0].x - 5.72, VILLAGE_NPCS[0].z + 5.15) > 2.5 && COLLISION.circles.length === 35 && isBlocked(LAYOUT.campfire.x, LAYOUT.campfire.z, 0.2) === 'campfire' && isBlocked(LAYOUT.well.x, LAYOUT.well.z, 0.2) === 'well');
+  check('근접 말풍선 거리 체크 — 반경 4.8m 안(0m alpha 1 · 4m 0<alpha<1 · 5.2m null · NaN null)', NPC_LABEL_RADIUS === 4.8 && NPC_LABEL_FADE_MARGIN === 1.4 && (() => { const n = VILLAGE_NPCS[0]; const a = sampleNpcLabel(n.x, n.z), b = sampleNpcLabel(n.x + 4.0, n.z), c = sampleNpcLabel(n.x + 5.2, n.z), d = sampleNpcLabel(NaN, 0); return a && a.id === 'blacksmith' && a.alpha === 1 && a.visible === true && b && b.visible === true && b.alpha > 0.05 && b.alpha < 0.98 && c === null && d === null; })());
+  check('NPC 소스 계약 — facePlaza + π · bbox 실측 높이/발바닥 스냅 · breath(±0.008) · updateVillageNpcs · reducedMotion 정지 · glbSlots(11) 와 별도 목록', SRC.includes('facePlaza(x, z, tx, tz) + Math.PI') && SRC.includes('def.height / size.y') && SRC.includes('obj.position.y -= bb.min.y') && SRC.includes('pivot.rotation.y = def.yaw') && SRC.includes('height: def.height, phase: def.phase') && SRC.includes('NPC_BREATH.amp * Math.sin(time * NPC_BREATH.speed + ph)') && SRC.includes('updateVillageNpcs(ctx, time)') && SRC.includes('ctx.reducedMotion ? 1 : 1 + NPC_BREATH.amp') && SRC.includes('Number.isFinite(n.phase) ? n.phase : 0') && SRC.includes('function placeVillageNpcs(') && SRC.includes('function makeNpcLabelSprite(') && SRC.includes('ctx.npcs.push(rec)') && SRC.includes('ctx.npcStatus[def.assetKey] = rec.status') && NPC_BREATH.amp === 0.008 && !SRC.includes('glbSlots.push({ key: \'npc'));
+  {
+    /* 헤드리스 — NPC 3종은 GLB 비동기 배치라 ctx.npcs 0(메시·자원 수 불변) · getStats().npcs 기준표 노출 */
+    const c = createHometown3D({ container: null });
+    const st = c.getStats();
+    check('헤드리스 무영향 — NPC 메시 0(메시 397 < 400) · glbSlots 11 유지 · stats.npcs count 3 placed 0', st.glbSlots === 11 && st.meshes === 397 && st.npcs && st.npcs.count === 3 && st.npcs.placed === 0 && st.npcs.standard === 'village_npcs@1.0.0' && c.context.npcs.length === 0);
+    check('setNpcProbe / getNpcLabel — 좌표 지정 근접 라벨 · clear 후 null', c.setNpcProbe(VILLAGE_NPCS[2].x - 1, VILLAGE_NPCS[2].z) && c.getNpcLabel() && c.getNpcLabel().id === 'innkeeper' && near(c.getNpcLabel().dist, 1, 1e-6) && c.clearNpcProbe() === null && c.getNpcLabel() === null);
+    /* 숨쉬기 계약 — body.scale.y 가 1 ± amp 범위에서 완만하게 진동 */
+    const probeBody = { scale: { y: 1 }, rotation: { z: 0 } };
+    c.context.npcs.push({ id: 'probe', assetKey: 'probe', name: 'probe', role: '', line: '', x: 0, y: 0, z: 0, groundY: 0, yaw: 0, height: 1.7, phase: 0, status: 'probe', pivot: null, body: probeBody, obj: null, label: null });
+    let lo = 9, hi = -9, sway = 0;
+    for (let i = 0; i < 120; i++) { c.update(1 / 30); lo = Math.min(lo, probeBody.scale.y); hi = Math.max(hi, probeBody.scale.y); sway = Math.max(sway, Math.abs(probeBody.rotation.z)); }
+    check('숨쉬기 — Y 스케일 1±0.008 진폭(실측 진폭 > 0.012·최대 <= 1.0081) · 미세 흔들림 <= 0.004', lo >= 1 - NPC_BREATH.amp - 1e-6 && hi <= 1 + NPC_BREATH.amp + 1e-6 && (hi - lo) > 0.012 && sway > 0 && sway <= 0.0040001, { lo: +lo.toFixed(5), hi: +hi.toFixed(5), sway: +sway.toFixed(5) });
+    c.dispose();
+    const cr = createHometown3D({ container: null, reducedMotion: true });
+    const rb = { scale: { y: 1 }, rotation: { z: 0 } };
+    cr.context.npcs.push({ id: 'probe', assetKey: 'probe', name: 'probe', role: '', line: '', x: 0, y: 0, z: 0, groundY: 0, yaw: 0, height: 1.7, phase: 0, status: 'probe', pivot: null, body: rb, obj: null, label: null });
+    for (let i = 0; i < 60; i++) cr.update(1 / 30);
+    check('reducedMotion — 숨쉬기 정지(scale.y === 1 · rotation.z === 0)', rb.scale.y === 1 && rb.rotation.z === 0);
+    cr.dispose();
+  }
+  {
+    /* 냇가 강돌 — 거북이 등껍질 다면체 폐기 → nature_darkengine 바위 풀 6종 InstancedMesh */
+    const XN = createHometown3D({ container: null });
+    const NX = XN.context;
+    const sc = XN.getScene();
+    const stones = sc.getObjectByName('BrookStones');
+    const ims = stones ? stones.children.filter((o) => o.isInstancedMesh) : [];
+    let inBrook = 0, total = 0;
+    const _mm = new THREE.Matrix4(), _pp = new THREE.Vector3();
+    for (const im of ims) for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, _mm); _pp.setFromMatrixPosition(_mm); total++; if (distToBrookJS(_pp.x, _pp.z) < BROOK.width / 2 + 1.4) inBrook++; }
+    check('BrookStones 그룹 — nature 바위 풀 6종 InstancedMesh(93개) · aCut/aCavity · nature_rock_triplanar · 그림자 ON', !!stones && stones.isGroup === true && ims.length === 6 && NX.brookStones.source === 'nature_rock_pool' && NX.brookStones.count === total && total >= 60 && NX.brookStones.meshes === 6 && ims.every((m) => !!m.geometry.attributes.aCut && !!m.geometry.attributes.aCavity && m.material.name === 'nature_rock_triplanar' && m.castShadow === true && m.receiveShadow === true && m.userData.natureKind === 'brookRock'), { total, meshes: ims.length });
+    check('BrookStones 전부 시냇물 둘레 — 중심선 거리 < 물 폭/2 + 1.4m · 구 Dodecahedron 강돌 소스 0', total > 0 && inBrook === total && !SRC.includes('new THREE.DodecahedronGeometry(0.5, 1)') && SRC.includes('stoneLists[si % STONE_VARIANTS].push(_m.clone())') && SRC.includes("ctx.brookStones = { group: stones, count: si, meshes: stoneMeshes, geosUsed: STONE_VARIANTS, source: 'nature_rock_pool' }"), { inBrook, total });
+    XN.dispose();
+  }
 }
 
 function distToBrookJS(x, z) {

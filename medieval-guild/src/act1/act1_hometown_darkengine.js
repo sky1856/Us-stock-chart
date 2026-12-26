@@ -46,6 +46,9 @@
 //     원뿔 소나무(HillPines)·감자 돌(HillRocks, 마을 바위 26) 폐기 → createTreeLibrary() 5종(소나무·참나무·자작나무·버드나무·고사목)
 //     + createFracturedRockPool() 20종(각진 평면 절단 · Triplanar 지층 · 윗면 이끼) + scatterLandscape() 2구역(북쪽 능선 140 · 남쪽/시냇가 회랑 100).
 //     밑동 3단 식재(관목·고사리·작은 돌) · 제외 구역(도로·밀밭·건물·목책·냇물) 위반 0 · 원거리(그림자 카메라 밖) 나무 castShadow=false.
+// · 2026-12-26 NPC 3종 .glb 실배치 (PR #801 · 대장장이·잡화상·여관 주인):
+//     assets/glb/npc-{blacksmith,general-merchant,innkeeper}.glb — rotation.y = facePlaza + π(광장 방향) · bbox 실측 높이/발바닥 스냅
+//     · 약한 숨쉬기(breath) · 4.8m 근접 이름 말풍선(sampleNpcLabel) · 냇가 강돌 BrookStones 를 nature 바위 풀 6종으로 교체
 // ─────────────────────────────────────────────────────────────────────────────
 import * as THREE from '../../vendor/three/three.module.min.js';
 // 2026-12-26 PR #798 다크엔진 공식 자연·조경 표준 — 각진 이끼 바위 20종 · 알파 카드 수목 5종 · 조경 산포기
@@ -390,6 +393,66 @@ export function sampleSignLabel(x, z) {
   if (!best || bestD >= SIGN_LABEL_RADIUS) return null;
   const alpha = 1 - smoothstep01((bestD - (SIGN_LABEL_RADIUS - SIGN_LABEL_FADE_MARGIN)) / SIGN_LABEL_FADE_MARGIN);
   return { id: best.id, name: best.name, text: best.line, font: SIGN_LABEL_FONT, dist: +bestD.toFixed(3), alpha: +alpha.toFixed(3), visible: alpha > 0.004 };
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   2026-12-26 — 1막 고향 마을 NPC 3종(대장장이·잡화상·여관 주인) HF SF3D 2K .glb (PR #801 규약)
+   · 메쉬 정면 = -Z → rotation.y = facePlaza + π (광장/플레이어 방향을 바라봄)
+   · 정규화 높이 0.99 · 발바닥 y = -0.5 → bbox 실측으로 높이 스케일 + 발밑 원점 스냅(발바닥 0)
+   · 약한 숨쉬기(breath) — 발밑 피벗의 Y 스케일 1 ± 0.008 · reducedMotion 이면 정지
+   · 근접 거리 체크 + 이름 말풍선(sampleNpcLabel · NPC_LABEL_RADIUS) — 4.8m 안에서 페이드인
+   · NPC 자리는 기존 건물/노점 충돌체 안쪽 → COLLISION.circles 무수정(플레이어가 NPC 몸을 뚫고 지나갈 수 없음)
+   ═══════════════════════════════════════════════════════════════════════════ */
+export const NPC_ASSETS = Object.freeze({
+  blacksmith: 'assets/glb/npc-blacksmith.glb',
+  generalMerchant: 'assets/glb/npc-general-merchant.glb',
+  innkeeper: 'assets/glb/npc-innkeeper.glb'
+});
+export const NPC_LABEL_RADIUS = 4.8;
+export const NPC_LABEL_FADE_MARGIN = 1.4;
+export const NPC_BREATH = Object.freeze({ amp: 0.008, speed: 1.55 });
+export const NPC_LABEL_FONT = '"Noto Serif KR", "Nanum Myeongjo", Georgia, serif';
+/** NPC 정면(-Z)을 광장(기본 0, 0.5) 방향으로 돌리는 yaw — facePlaza + π 를 (-π, π] 로 정규화 */
+function npcFacingYaw(x, z, tx = LAYOUT.plaza.x, tz = LAYOUT.plaza.z) {
+  const y = facePlaza(x, z, tx, tz) + Math.PI;
+  return Math.atan2(Math.sin(y), Math.cos(y));
+}
+const NPC_DEFS = [
+  /* 대장장이 — 대장간 「브란의 화덕」 열린 앞기둥 자리(로컬 0.3, 1.9) · 석판 바닥 +0.06 */
+  { id: 'blacksmith', assetKey: 'blacksmith', role: '대장장이', name: '대장장이 브란', building: 'blacksmith', lx: 0.3, lz: 1.9, height: 1.76, floorOffset: 0.06, phase: 0.0,
+    line: '대장장이 브란 — 화덕의 불을 지키는 마을 대장장이. 말굽과 농기구를 벼려 낸다' },
+  /* 잡화상 — 잡화점 「만물상」 노점 카운터 오른쪽 끝(노점 로컬 1.96, 0.19) · 광장과 가장 가까운 자리 */
+  { id: 'generalMerchant', assetKey: 'generalMerchant', role: '잡화상', name: '잡화상 마를렌', building: 'storeStall', lx: 1.96, lz: 0.19, height: 1.70, floorOffset: 0.0, phase: 1.9,
+    line: '잡화상 마를렌 — 잡화점 「만물상」 노점의 상인. 산나물·양초·쇠못, 없는 게 없는 잡화' },
+  /* 여관 주인 — 여관 「잿빛 멧돼지」 문 왼쪽 앞(여관 로컬 -0.95, 3.55) · 문 오른쪽 벽등/벤치와 겹침 0 */
+  { id: 'innkeeper', assetKey: 'innkeeper', role: '여관 주인', name: '여관 주인 헬레나', building: 'tavern', lx: -0.95, lz: 3.55, height: 1.66, floorOffset: 0.0, phase: 3.7,
+    line: '여관 주인 헬레나 — 여관 「잿빛 멧돼지」의 주인. 따뜻한 불과 스튜가 여행자를 맞는다' }
+];
+/** 마을 NPC 3종 배치 기준표(동결) — 좌표·yaw·높이·발밑 높이·근접 말풍선 반경 */
+export const VILLAGE_NPCS = Object.freeze(NPC_DEFS.map((d) => {
+  const b = LAYOUT[d.building];
+  const p = buildingWorldPoint(b, d.lx, d.lz);
+  const gy = getTerrainHeight(p.x, p.z);
+  return Object.freeze({
+    id: d.id, assetKey: d.assetKey, role: d.role, name: d.name, line: d.line, glb: NPC_ASSETS[d.assetKey],
+    building: d.building, local: Object.freeze({ x: d.lx, z: d.lz }),
+    x: p.x, z: p.z, groundY: gy, floorOffset: d.floorOffset, y: gy + d.floorOffset,
+    height: d.height, yaw: npcFacingYaw(p.x, p.z), phase: d.phase, radius: NPC_LABEL_RADIUS,
+    labelY: gy + d.floorOffset + d.height + 0.34
+  });
+}));
+/** NPC 근접 거리 체크 — 반경 안이면 { id, name, role, text, font, dist, alpha(0..1), visible }, 밖이면 null */
+export function sampleNpcLabel(x, z) {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  let best = null, bestD = Infinity;
+  for (let i = 0; i < VILLAGE_NPCS.length; i++) {
+    const n = VILLAGE_NPCS[i];
+    const d = Math.hypot(x - n.x, z - n.z);
+    if (d < bestD) { bestD = d; best = n; }
+  }
+  if (!best || bestD >= NPC_LABEL_RADIUS) return null;
+  const alpha = 1 - smoothstep01((bestD - (NPC_LABEL_RADIUS - NPC_LABEL_FADE_MARGIN)) / NPC_LABEL_FADE_MARGIN);
+  return { id: best.id, name: best.name, role: best.role, text: best.line, font: NPC_LABEL_FONT, dist: +bestD.toFixed(3), alpha: +alpha.toFixed(3), visible: alpha > 0.004 };
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -4139,6 +4202,119 @@ function normalizeGlbInstance(ctx, srcScene, slot) {
   return obj;
 }
 
+/* ── 마을 NPC 3종 .glb 배치(2026-12-26 · PR #801 규약) ──
+ *  · 높이 스케일 = height / bbox size.y (실측) · 발밑 원점 = bbox.min.y 스냅
+ *  · pivot.rotation.y = def.yaw (facePlaza + π — -Z 정면 메쉬가 광장/플레이어를 바라본다)
+ *  · body(Y 스케일 숨쉬기) → obj(발바닥 0) · 머리 위 이름 말풍선 스프라이트(근접 시 페이드인) */
+function makeNpcLabelSprite(ctx, def) {
+  if (typeof document === 'undefined') return null;
+  try {
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128;
+    const g = cv.getContext('2d');
+    if (!g) return null;
+    g.clearRect(0, 0, 512, 128);
+    const r = 26, x0 = 8, y0 = 6, w = 496, h = 90;
+    g.beginPath();
+    g.moveTo(x0 + r, y0); g.lineTo(x0 + w - r, y0); g.quadraticCurveTo(x0 + w, y0, x0 + w, y0 + r);
+    g.lineTo(x0 + w, y0 + h - r); g.quadraticCurveTo(x0 + w, y0 + h, x0 + w - r, y0 + h);
+    g.lineTo(256 + 16, y0 + h); g.lineTo(256, y0 + h + 26); g.lineTo(256 - 16, y0 + h);
+    g.lineTo(x0 + r, y0 + h); g.quadraticCurveTo(x0, y0 + h, x0, y0 + h - r);
+    g.lineTo(x0, y0 + r); g.quadraticCurveTo(x0, y0, x0 + r, y0); g.closePath();
+    g.fillStyle = 'rgba(12,9,7,0.90)'; g.fill();
+    g.lineWidth = 4; g.strokeStyle = 'rgba(201,164,76,0.95)'; g.stroke();
+    g.font = '700 50px ' + NPC_LABEL_FONT; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineJoin = 'round'; g.lineWidth = 7; g.strokeStyle = 'rgba(0,0,0,0.85)';
+    g.strokeText(def.name, 256, y0 + h / 2 + 2);
+    g.fillStyle = '#ffe7ba'; g.fillText(def.name, 256, y0 + h / 2 + 2);
+    const tex = ctx.track(new THREE.CanvasTexture(cv));
+    tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true;
+    const mat = ctx.track(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
+    mat.name = 'npcLabel:' + def.id;
+    const sp = new THREE.Sprite(mat);
+    sp.name = 'NPCLabel:' + def.id;
+    sp.scale.set(1.95, 0.4875, 1);
+    sp.renderOrder = 8;
+    sp.visible = false;
+    return sp;
+  } catch (e) { return null; }
+}
+
+function placeVillageNpcs(ctx, keys, results) {
+  const got = {};
+  keys.forEach((k, i) => { got[k] = results[i]; });
+  for (const def of VILLAGE_NPCS) {
+    const rec = {
+      id: def.id, assetKey: def.assetKey, name: def.name, role: def.role, line: def.line,
+      x: def.x, y: def.y, z: def.z, groundY: def.groundY, yaw: def.yaw, height: def.height, phase: def.phase,
+      scale: 1, footOffset: 0, status: 'missing', error: null, pivot: null, body: null, obj: null, label: null
+    };
+    const gltf = got[def.assetKey];
+    if (gltf && gltf.scene) {
+      try {
+        const pivot = new THREE.Group(); pivot.name = 'NPC:' + def.id;
+        const body = new THREE.Group(); body.name = 'NPCBody:' + def.id;
+        const obj = gltf.scene.clone(true);
+        obj.traverse((n) => {
+          if (!n.isMesh) return;
+          const mats = Array.isArray(n.material) ? n.material : [n.material];
+          const cloned = mats.map((m) => { const c = m.clone(); c.needsUpdate = true; ctx.glbMats.add(c); return c; });
+          n.material = Array.isArray(n.material) ? cloned : cloned[0];
+          n.castShadow = true; n.receiveShadow = true;
+          if (n.geometry) ctx.glbGeos.add(n.geometry);
+        });
+        obj.updateMatrixWorld(true);
+        const bb = new THREE.Box3().setFromObject(obj);
+        const size = new THREE.Vector3(); bb.getSize(size);
+        const s = size.y > 1e-6 ? def.height / size.y : 1;
+        obj.scale.multiplyScalar(s);
+        obj.updateMatrixWorld(true);
+        bb.setFromObject(obj);
+        const center = new THREE.Vector3(); bb.getCenter(center);
+        obj.position.x -= center.x; obj.position.z -= center.z;
+        obj.position.y -= bb.min.y;                       // 발바닥 지면 스냅 — bbox 실측(≈ +0.5 × scale)
+        rec.scale = +s.toFixed(4); rec.footOffset = +(-bb.min.y).toFixed(4);
+        body.add(obj); pivot.add(body);
+        pivot.position.set(def.x, def.y, def.z);
+        pivot.rotation.y = def.yaw;                       // -Z 정면 메쉬 → +π = 광장/플레이어 방향
+        pivot.userData.npcId = def.id;
+        ctx.scene.add(pivot);
+        const label = makeNpcLabelSprite(ctx, def);
+        if (label) { label.position.y = def.height + 0.34; pivot.add(label); }
+        rec.pivot = pivot; rec.body = body; rec.obj = obj; rec.label = label; rec.status = 'glb';
+      } catch (e) { rec.status = 'error'; rec.error = String((e && e.message) || e); }
+    }
+    ctx.npcs.push(rec);
+    ctx.npcStatus[def.assetKey] = rec.status;
+  }
+  ctx.npcDone = true;
+}
+
+/** NPC 숨쉬기 + 이름 말풍선 근접 페이드 — update(dt) 가 매 프레임 호출 (reducedMotion 이면 정지·표시만) */
+function updateVillageNpcs(ctx, time) {
+  const list = ctx.npcs;
+  if (!list || !list.length) return;
+  const px = ctx.npcProbe ? ctx.npcProbe.x : (ctx.playerPos ? ctx.playerPos.x : NaN);
+  const pz = ctx.npcProbe ? ctx.npcProbe.z : (ctx.playerPos ? ctx.playerPos.z : NaN);
+  const hasP = Number.isFinite(px) && Number.isFinite(pz);
+  for (let i = 0; i < list.length; i++) {
+    const n = list[i];
+    const ph = Number.isFinite(n.phase) ? n.phase : 0;
+    if (n.body) {
+      n.body.scale.y = ctx.reducedMotion ? 1 : 1 + NPC_BREATH.amp * Math.sin(time * NPC_BREATH.speed + ph);
+      n.body.rotation.z = ctx.reducedMotion ? 0 : 0.004 * Math.sin(time * NPC_BREATH.speed * 0.5 + ph * 1.7);
+    }
+    if (n.label) {
+      const d = hasP ? Math.hypot(px - n.x, pz - n.z) : NaN;
+      const a = Number.isFinite(d) ? 1 - smoothstep01((d - (NPC_LABEL_RADIUS - NPC_LABEL_FADE_MARGIN)) / NPC_LABEL_FADE_MARGIN) : 0;
+      n.label.visible = a > 0.004;
+      if (n.label.visible) {
+        n.label.material.opacity = a;
+        n.label.position.y = n.height + 0.34 + (ctx.reducedMotion ? 0 : 0.022 * Math.sin(time * 1.35 + ph));
+      }
+    }
+  }
+}
+
 function buildGlbFallback(ctx, slot) {
   const M = ctx.M;
   const g = new THREE.Group();
@@ -4201,6 +4377,14 @@ async function loadGlbProps(ctx) {
       slot.parent.add(placed);
       slot.placed = placed;
     }
+    /* 2026-12-26 — 마을 NPC 3종 .glb (PR #801) — 실패해도 소품 슬롯과 무관하게 상태만 남긴다 */
+    try {
+      const npcKeys = Object.keys(NPC_ASSETS);
+      const npcResults = await Promise.all(npcKeys.map((k) => new Promise((resolve) => {
+        try { loader.load(base + NPC_ASSETS[k], (g) => resolve(g), undefined, () => resolve(null)); } catch (e) { resolve(null); }
+      })));
+      placeVillageNpcs(ctx, npcKeys, npcResults);
+    } catch (e) { ctx.npcError = String((e && e.message) || e); }
     ctx.glbDone = true;
   } catch (e) {
     ctx.glbError = String((e && e.message) || e);
@@ -5480,17 +5664,14 @@ function buildBrook(ctx) {
   bed.renderOrder = 1;
   grp.add(bed);
 
-  /* 4) 냇가 강돌 — 물가 둘레 + 물속 여울돌 InstancedMesh 1콜 */
+  /* 4) 냇가 강돌 — 2026-12-26 다크엔진 공식 각진 이끼 바위 풀(nature_darkengine.js) 6종 순환 인스턴싱
+   *    구형 다면체 '거북이 등껍질' 강돌 폐기 → 물가 둘레 + 물속 여울돌 · 바닥 납작(fracture base) 지면 접지 */
+  const rockPool = ctx.natureRockPool || (ensureNatureAssets(ctx), ctx.natureRockPool);
   const rng = mulberry32(0xb00c);
-  const rockGeo = ctx.track(new THREE.DodecahedronGeometry(0.5, 1));
-  { const ruv = rockGeo.attributes.uv; if (ruv) for (let i = 0; i < ruv.count; i++) ruv.setXY(i, ruv.getX(i) * 1.6, ruv.getY(i) * 1.2); }
-  const rockMat = ctx.track(ctx.M.stone.clone());
-  rockMat.name = 'brookStone';
-  rockMat.color = new THREE.Color(0x9aa09a);
+  const STONE_VARIANTS = Math.min(6, rockPool.count);
   const MAXS = 130;
-  const stones = new THREE.InstancedMesh(rockGeo, rockMat, MAXS);
-  stones.name = 'BrookStones';
-  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+  const stoneLists = Array.from({ length: STONE_VARIANTS }, () => []);
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
   let si = 0;
   const curve = new THREE.CatmullRomCurve3(BROOK.pts.map((p) => new THREE.Vector3(p[0], 0, p[1])), false, 'catmullrom', 0.5);
   const cLen = curve.getLength();
@@ -5508,35 +5689,41 @@ function buildBrook(ctx) {
       const x = p.x + nx * off + (rng() - 0.5) * 0.3, z = p.z + nz * off + (rng() - 0.5) * 0.3;
       if (Math.hypot(x - BROOK.bridge.x, z - BROOK.bridge.z) < 3.6) continue;   // 다리 교각 자리 비움
       if (Math.hypot(x - BROOK.waterwheel.x, z - BROOK.waterwheel.z) < 1.5) continue;
-      const sc = 0.42 + rng() * 0.62;
-      _e.set(rng() * 1.2 - 0.6, rng() * TAU, rng() * 1.2 - 0.6); _q.setFromEuler(_e);
-      _p.set(x, getTerrainHeight(x, z) + sc * 0.16, z); _s.set(sc * (0.95 + rng() * 0.6), sc * (0.62 + rng() * 0.4), sc * (0.95 + rng() * 0.5));
-      _m.compose(_p, _q, _s); stones.setMatrixAt(si, _m);
-      const tone = 0.8 + rng() * 0.3;
-      if (rng() < 0.3) _c.setRGB(tone * 0.78, tone * 0.86, tone * 0.72); else _c.setRGB(tone, tone * 0.98, tone * 0.93);
-      stones.setColorAt(si, _c); si++;
+      const sc = 0.17 + rng() * 0.2;
+      _e.set((rng() - 0.5) * 0.16, rng() * TAU, (rng() - 0.5) * 0.16, 'YXZ'); _q.setFromEuler(_e);
+      _p.set(x, getTerrainHeight(x, z) - sc * 0.05, z); _s.set(sc * (0.95 + rng() * 0.5), sc * (0.78 + rng() * 0.34), sc * (0.95 + rng() * 0.45));
+      _m.compose(_p, _q, _s);
+      stoneLists[si % STONE_VARIANTS].push(_m.clone()); si++;
     }
     // 물속 여울돌 1개 꼴
     if (si < MAXS && rng() < 0.72) {
       const off = (rng() * 2 - 1) * (BROOK.width * 0.32);
       const x = p.x + nx * off + (rng() - 0.5) * 0.25, z = p.z + nz * off + (rng() - 0.5) * 0.25;
       if (Math.hypot(x - BROOK.bridge.x, z - BROOK.bridge.z) > 3.4 && Math.hypot(x - BROOK.waterwheel.x, z - BROOK.waterwheel.z) > 1.4 && !inBrookPond(x, z, -0.8)) {
-        const sc = 0.26 + rng() * 0.34;
-        _e.set(rng() * 1.2 - 0.6, rng() * TAU, rng() * 1.2 - 0.6); _q.setFromEuler(_e);
-        _p.set(x, getTerrainHeight(x, z) + sc * 0.14, z); _s.set(sc * 1.1, sc * 0.6, sc * 1.0);
-        _m.compose(_p, _q, _s); stones.setMatrixAt(si, _m);
-        const tone = 0.72 + rng() * 0.24;
-        _c.setRGB(tone * 0.9, tone * 0.96, tone * 0.92);
-        stones.setColorAt(si, _c); si++;
+        const sc = 0.1 + rng() * 0.12;
+        _e.set((rng() - 0.5) * 0.14, rng() * TAU, (rng() - 0.5) * 0.14, 'YXZ'); _q.setFromEuler(_e);
+        _p.set(x, getTerrainHeight(x, z) + 0.01, z); _s.set(sc * 1.1, sc * 0.95, sc * 1.0);
+        _m.compose(_p, _q, _s);
+        stoneLists[si % STONE_VARIANTS].push(_m.clone()); si++;
       }
     }
   }
-  stones.count = si;
-  stones.castShadow = true; stones.receiveShadow = true; stones.frustumCulled = false;
-  stones.instanceMatrix.needsUpdate = true;
-  if (stones.instanceColor) stones.instanceColor.needsUpdate = true;
+  const stones = new THREE.Group();
+  stones.name = 'BrookStones';
+  let stoneMeshes = 0;
+  for (let gi = 0; gi < STONE_VARIANTS; gi++) {
+    const list = stoneLists[gi];
+    if (!list.length) continue;
+    const im = new THREE.InstancedMesh(rockPool.geometries[gi], rockPool.material, list.length);
+    im.name = 'BrookStone:' + gi;
+    for (let k = 0; k < list.length; k++) im.setMatrixAt(k, list[k]);
+    im.instanceMatrix.needsUpdate = true;
+    im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false;
+    im.userData.natureKind = 'brookRock'; im.userData.geoIndex = gi;
+    stones.add(im); stoneMeshes++;
+  }
   grp.add(stones);
-  ctx.brookStones = stones;
+  ctx.brookStones = { group: stones, count: si, meshes: stoneMeshes, geosUsed: STONE_VARIANTS, source: 'nature_rock_pool' };
 
   /* 5) 아치형 나무 다리 + 물레방아 방앗간 — 다른 세계 배치와 같은 배치로 합친다 */
   const b = createBatch(ctx.M);
@@ -6160,6 +6347,8 @@ export function createHometown3D(opts = {}) {
     scene: new THREE.Scene(),
     _live: [], flameStacks: [], moteMats: [], lights: [], glowMats: new Map(),
     glbSlots: [], glbStatus: {}, glbMats: new Set(), glbGeos: new Set(), buildings: [], woodenSigns: {},
+    /* 2026-12-26 마을 NPC 3종 .glb (PR #801) — glbSlots(11) 와 별도 목록 · 플레이어 근접 말풍선용 playerPos */
+    npcs: [], npcStatus: {}, npcDone: false, playerPos: null, npcProbe: null,
     signProbe: { x: NaN, z: NaN, active: false, ring: null, sample: null },
     pointScale: 600, timeUniform: { value: 0 },
     assetBase: (() => { try { return new URL('../../', import.meta.url).href; } catch (e) { return './'; } })(),
@@ -6274,6 +6463,8 @@ export function createHometown3D(opts = {}) {
   }
   /** updateOcclusionFade(cameraPos, playerPos) — 카메라→주인공 사이를 가리는 건물·지붕을 반투명(0.22)으로 스르륵 페이드, 벗어나면 1.0 복귀 */
   function updateOcclusionFade(cameraPos, playerPos) {
+    /* 2026-12-26 — NPC 3종 근접 말풍선 거리 체크용 플레이어 XZ 기록(같은 호출 인자) */
+    if (playerPos && Number.isFinite(playerPos.x) && Number.isFinite(playerPos.z)) ctx.playerPos = { x: playerPos.x, z: playerPos.z };
     const ocs = ctx.occluders || [];
     const os = ctx.occluderState;
     if (ctx.disposed) return { occluded: [], count: 0, opacity: OCC_FADE, anyFaded: false, fades: {} };
@@ -6367,6 +6558,7 @@ export function createHometown3D(opts = {}) {
     }
     if (ctx.signProbe.ring && ctx.signProbe.ring.visible) ctx.signProbe.ring.material.opacity = 0.4 + 0.16 * Math.sin(time * 2.6);
     updateDog(ctx, dt, time);
+    updateVillageNpcs(ctx, time);
     updateCamera(dt);
     if (renderer) renderer.render(ctx.scene, camera);
   }
@@ -6423,6 +6615,19 @@ export function createHometown3D(opts = {}) {
     probeRing.visible = false;
     return null;
   }
+  /* NPC 근접 말풍선 프로브(미리보기·QA) — playerPos 대신 지정 좌표를 "플레이어 자리"로 쓴다 */
+  function setNpcProbe(x, z) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) { ctx.npcProbe = null; return null; }
+    ctx.npcProbe = { x, z };
+    updateVillageNpcs(ctx, time);
+    return sampleNpcLabel(x, z);
+  }
+  function clearNpcProbe() { ctx.npcProbe = null; updateVillageNpcs(ctx, time); return null; }
+  function getNpcLabel() {
+    const px = ctx.npcProbe ? ctx.npcProbe.x : (ctx.playerPos ? ctx.playerPos.x : NaN);
+    const pz = ctx.npcProbe ? ctx.npcProbe.z : (ctx.playerPos ? ctx.playerPos.z : NaN);
+    return sampleNpcLabel(px, pz);
+  }
   function setSignProbe(x, z) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return clearSignProbe();
     const P = ctx.signProbe;
@@ -6472,7 +6677,15 @@ export function createHometown3D(opts = {}) {
       woodenSigns: Object.keys(ctx.woodenSigns).length,
       safeZoneGates: VILLAGE_SAFE_ZONE.gates.length,
       laundryCloths: ctx.laundry ? ctx.laundry.count : 0,
-      occluders: (ctx.occluders || []).length
+      occluders: (ctx.occluders || []).length,
+      /* 2026-12-26 NPC 3종 .glb — 상태·높이·스케일·발밑 오프셋·말풍선 수 */
+      npcs: {
+        standard: 'village_npcs@1.0.0', count: VILLAGE_NPCS.length, placed: (ctx.npcs || []).filter((n) => n.status === 'glb').length,
+        glb: Object.assign({}, ctx.npcStatus || {}), labels: (ctx.npcs || []).filter((n) => !!n.label).length,
+        labelsVisible: (ctx.npcs || []).filter((n) => !!(n.label && n.label.visible)).length,
+        breath: ctx.npcs && ctx.npcs.length ? +(ctx.npcs[0].body ? ctx.npcs[0].body.scale.y : 1).toFixed(4) : 1,
+        list: (ctx.npcs || []).map((n) => ({ id: n.id, name: n.name, status: n.status, x: +n.x.toFixed(3), z: +n.z.toFixed(3), y: +n.y.toFixed(3), yaw: +n.yaw.toFixed(4), height: n.height, scale: n.scale, footOffset: n.footOffset }))
+      }
     };
   }
   function dispose() {
@@ -6494,6 +6707,7 @@ export function createHometown3D(opts = {}) {
   return {
     ready, update, resize, setPreset, orbit, zoom, getState, getStats, dispose,
     setSignProbe, clearSignProbe, getSignLabel, sampleSignLabel,
+    setNpcProbe, clearNpcProbe, getNpcLabel, sampleNpcLabel, villageNpcs: VILLAGE_NPCS,
     updateOcclusionFade, getOcclusionState,
     getPreset: () => cam.preset,
     getScene: () => ctx.scene,
