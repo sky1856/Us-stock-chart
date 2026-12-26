@@ -374,7 +374,7 @@ section('L. 소스 위생 · 재사용 자산');
   check('Math.random 사용 0 · 시드 PRNG(mulberry32)만', !/Math\.random\s*\(/.test(SRC) && SRC.includes('export function mulberry32'));
   check('금지 패스 0 — UnrealBloomPass · EffectComposer · HalfFloat (iPhone Safari 60fps 안전)', !/UnrealBloomPass|EffectComposer|HalfFloatType|HalfFloat/.test(code));
   check('외부 CDN/이미지 0 — http(s) URL 0건 (모듈·HTML)', !/https?:\/\//.test(code) && !/https?:\/\//.test(HTML.replace(/<!--[\s\S]*?-->/g, '')));
-  check('정적 import — 로컬 three 벤더 + archive town_portal_return 재사용 둘뿐', (() => { const imports = [...code.matchAll(/^\s*import\s+[^'"\n]*['"]([^'"]+)['"]/gm)].map((m) => m[1]); return imports.length === 2 && imports.includes('../../vendor/three/three.module.min.js') && imports.includes('../../archive/v93-legacy/src/town_portal_return.js'); })());
+  check('정적 import — 로컬 three 벤더 + archive town_portal_return 재사용 + nature_darkengine.js 자연 표준 셋', (() => { const imports = [...code.matchAll(/^\s*import\s+[^'"\n]*['"]([^'"]+)['"]/gm)].map((m) => m[1]); return imports.length === 3 && imports.includes('../../vendor/three/three.module.min.js') && imports.includes('../../archive/v93-legacy/src/town_portal_return.js') && imports.includes('./nature_darkengine.js'); })());
   check('아덴 실사 숲 키트 동적 import (다층 수형 소나무 · 원뿔 단일 수형 금지)', SRC.includes("await import('../../archive/v93-legacy/src/dungeon/town_v48_arden_kit.js')") && SRC.includes('createArdenTrees') && SRC.includes('function seatTreeSetOnTerrain'));
   check('viewer-vfx 3겹 GLSL 화염 셰이더(NOISE·FLAME) + GPU 시드 입자(불티·먼지·연기)', SRC.includes('snoise') && SRC.includes('fbm4') && SRC.includes('uCore, uMid, uTip') && SRC.includes('uPixelScale') && SRC.includes('addFlameStack') && SRC.includes('uStyle == 1'));
   check('절차 PBR — 알베도 + 노멀 + 거칠기 3맵(createPBR) + DataTexture only(canvas 0)', SRC.includes('function createPBR') && SRC.includes('normalMap') && SRC.includes('roughnessMap') && !/document\.createElement\(['"]canvas/.test(code));
@@ -417,7 +417,7 @@ section('M. HF SF3D 실사 GLB 4종');
   cGlb.dispose();
   check('미리보기 HTML — __EFview · __EFglb 프로브 · __EFinfo glb 포함', HTML.includes('window.__EFview = (v) => controller.setView(v)') && HTML.includes('window.__EFglb = () =>') && HTML.includes('glb: Object.assign({}, controller.context.glbStatus)'));
   check('setView API — target·theta·phi·dist·fov 즉시 반영(캡처용)', (() => { const c2 = createEastFieldScene({ container: null }); const r = c2.setView({ target: [110, 11, 1.4], theta: -1.3, phi: 0.1, dist: 6, fov: 40 }); c2.dispose(); return r && r.preset === 'free' && near(r.dist, 6, 1e-9) && near(r.theta, -1.3, 1e-9) && near(r.target[0], 110, 1e-9); })());
-  check('정적 import 늘지 않음 — GLTFLoader 는 동적 import 만(체크 L 정적 import 2줄 유지)', (() => { const code = SRC.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, ''); const imports = [...code.matchAll(/^\s*import\s+[^'"\n]*['"]([^'"]+)['"]/gm)].map((m) => m[1]); return imports.length === 2; })());
+  check('정적 import 늘지 않음 — GLTFLoader 는 동적 import 만(체크 L 정적 import 3줄 유지)', (() => { const code = SRC.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, ''); const imports = [...code.matchAll(/^\s*import\s+[^'"\n]*['"]([^'"]+)['"]/gm)].map((m) => m[1]); return imports.length === 3; })());
 }
 
 /* ═══════════ N. 3구역 폐허 리디자인 · 입체 산맥 · 지면 블렌딩 · 환경 밀도 ═══════════ */
@@ -427,7 +427,7 @@ section('N. 3구역 폐허 리디자인 · 입체 산맥 · 지면 블렌딩 · 
     && SRC.includes('float ndl = dot(N, L)') && SRC.includes('float mist = 1.0 - smoothstep(uMistLo, uMistHi, vW.y)') && SRC.includes('float ndl') && SRC.includes('uHaze') && SRC.includes('uMistLo'));
   check('구 산맥(평면 종이 능선 240×2 꼭지점 MeshBasicMaterial) 완전 제거', !SRC.includes('new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide, fog: false }));\n    mat.name = \'farHillPeak\''));
   check('하늘 유니폼 공유 — buildFarMountains 가 ctx.skyMat.uniforms uSunDir/ uTop/ uMid/ uHorizon 을 공유', SRC.includes('const skyU = (ctx.skyMat && ctx.skyMat.uniforms) || {}') && SRC.includes('uSunDir: sunU, uTop: topU, uMid: midU, uHorizon: horU, uFog: fogU'));
-  check('HillPines / HillRocks — 중경 소나무·이끼 바위 InstancedMesh', SRC.includes('function buildHillVegetation') && SRC.includes("pines.name = 'HillPines'") && SRC.includes("rocks.name = 'HillRocks'") && SRC.includes('makeHillPineGeo') && SRC.includes('function makeHillPineTex'));
+  check('다크엔진 자연 표준 실배선 — nature_darkengine.js · createTreeLibrary / createFracturedRockPool({ count: 20 }) / scatterLandscape · 원뿔 소나무·감자 돌 제거', SRC.includes("import * as Nature from './nature_darkengine.js'") && SRC.includes('Nature.createTreeLibrary(') && SRC.includes('Nature.createFracturedRockPool({ count: NATURE_FOREST.rockPoolCount') && SRC.includes('Nature.scatterLandscape({') && SRC.includes('function buildNatureForest') && SRC.includes('function buildNatureRidgeForest') && SRC.includes('function pushPoolRock') && SRC.includes('function flushPoolRocks') && !SRC.includes('makeHillPineGeo') && !SRC.includes("pines.name = 'HillPines'") && !SRC.includes('new THREE.DodecahedronGeometry(0.5, 1)') && !SRC.includes("rocks.name = 'Rocks'") && !SRC.includes("rocks.name = 'HillRocks'") && !SRC.includes("rocks.name = 'Zone3Boulders'"));
   check('지면 다층 노이즈 블렌딩 — 터레인 전용 terrainBlend 머티리얼 · 이끼/올리브/마른 풀/길가·망루 흙/자갈', SRC.includes('terrainMat.name = \'terrainBlend\'') && SRC.includes('TERRAIN_BLEND_BLOCK') && SRC.includes('TERRAIN_NOISE_GLSL')
     && ['trMossM', 'trDryM', 'trDPath', 'trDTower', 'trGrit', 'trCrag', 'trForest'].every((k) => SRC.includes(k)) && !SRC.includes('new THREE.Mesh(geo, ctx.M.grass)'));
   check('망루 파손 리디자인 소스 — crownKeep(남면 우측 1/3 계단 붕괴 · 문 위 왕관) · holeDefs · crackDefs · grime 데칼 · 덩굴 · 접지 돌무더기', SRC.includes('function crownKeep(faceId, tc)') && SRC.includes('const holeDefs = [') && SRC.includes('const crackDefs = [') && SRC.includes('TowerGrimeDecals') && SRC.includes('TowerVines') && SRC.includes('rubbleBlocks'));
@@ -440,14 +440,20 @@ section('N. 3구역 폐허 리디자인 · 입체 산맥 · 지면 블렌딩 · 
   const fm = sc.getObjectByName('FarMountains');
   const ms = c.context.mountainStats;
   check('FarMountains 4겹 실측 — 288×13 격자 15,028정점 · 입체 음영 · 하늘 유니폼 공유 · 최고봉 30m+', ms && ms.layers === 4 && ms.seg === 288 && ms.slopeRows === 13 && ms.vertices === 15028 && ms.shaded === true && ms.sharedSkyUniforms === true && ms.peakMax > 30, ms);
-  const m0 = fm.children[0];
-  check('FarMountainLayer0 — ShaderMaterial(정점 3,757 · 정점 법선 · uRock/uHaze/uMistLo/uPeakH 유니폼 · DoubleSide)', fm.children.length === 4 && fm.children.every((m) => m.material.isShaderMaterial) && m0.geometry.attributes.position.count === 289 * 13 && !!m0.geometry.attributes.normal
+  const fmLayers = fm.children.filter((m) => m.isMesh && m.material && m.material.isShaderMaterial);
+  const m0 = fmLayers[0];
+  check('FarMountainLayer0 — ShaderMaterial(정점 3,757 · 정점 법선 · uRock/uHaze/uMistLo/uPeakH 유니폼 · DoubleSide)', fmLayers.length === 4 && fmLayers.every((m) => m.material.isShaderMaterial) && m0.geometry.attributes.position.count === 289 * 13 && !!m0.geometry.attributes.normal
     && m0.material.uniforms.uRock && m0.material.uniforms.uHaze.value > 0 && m0.material.uniforms.uMistLo.value >= 0 && m0.material.uniforms.uPeakH.value > 12, { n: m0.geometry.attributes.position.count, haze: m0.material.uniforms.uHaze.value, peak: m0.material.uniforms.uPeakH.value });
   c.setPreset('watchtower', { instant: true });
   check('구역 대기 연동 — watchtower 노을로 바꿔도 산맥 uSunDir/uMid 가 하늘 유니폼과 같은 객체', m0.material.uniforms.uSunDir === c.context.skyMat.uniforms.uSunDir && m0.material.uniforms.uMid === c.context.skyMat.uniforms.uMid && near(m0.material.uniforms.uSunDir.value.x, c.context.sunDir.x, 1e-6) && c.context.sunDir.y < 0.3);
   check('발치 앞구릉 3겹 — FarHillLayer 0..2 · Mountain 보다 낮은 앞구릉(FarHills 유지) · 구역 틴트', !!sc.getObjectByName('FarHills') && ['FarHillLayer0', 'FarHillLayer1', 'FarHillLayer2'].every((n) => !!sc.getObjectByName(n)) && SRC.includes('HILL_ZONE_TINT'));
   const hv = c.context.hillVegStats;
-  check('중경 수목 밀도 — 소나무 150+ (3구역 30+ · 발치 능선 링 70+) · 이끼 바위 40+', !!hv && hv.pines >= 150 && hv.zone3 >= 30 && hv.ridgeRing >= 70 && hv.hillRocks >= 40 && !!sc.getObjectByName('HillPines') && !!sc.getObjectByName('HillRocks'), hv);
+  const ns = c.context.nature && c.context.nature.stats;
+  check('다크엔진 숲 — scatter 140그루(소나무·참나무·자작나무·개울가 버드나무·고사목) · 1·2·3구역 모두 분포 · 제외 구역 위반 0 · 능선 링 숲 70+', !!ns && ns.trees === 140 && ['pine', 'oak', 'birch', 'willow', 'dead'].every((k) => ns.bySpecies[k] >= 5) && ns.zones.meadow >= 20 && ns.zones.pinehill >= 40 && ns.zones.watchtower >= 15 && ns.streamWillows >= 5 && ns.exclusionViolations === 0 && ns.ridgeTrees >= 70 && ns.bySpecies.pine >= 40, ns);
+  const nf = sc.getObjectByName('NatureForest'), nr = sc.getObjectByName('NatureRidgeForest');
+  check('NatureForest / NatureRidgeForest 씬 존재 — 스캐터 InstancedMesh(근거리 그림자) + 능선 숲(그림자 없음)', !!nf && !!nr && nf.children.every((m) => m.isInstancedMesh) && nf.children.filter((m) => m.userData.natureKind === 'tree' && m.castShadow).length >= 8 && nr.children.length >= 6 && nr.children.every((m) => m.isInstancedMesh && m.castShadow === false && m.userData.natureKind === 'ridgeTree'), { nf: nf && nf.children.length, nr: nr && nr.children.length });
+  const nrocks = sc.getObjectByName('NatureRocks');
+  check('NatureRocks — createFracturedRockPool 20종 지오메트리별 InstancedMesh · 150+ 바위 · 풀 재질/지오메트리 공유 · HillRocks 40+', !!nrocks && nrocks.children.length >= 15 && nrocks.children.length <= 20 && nrocks.children.every((m) => m.isInstancedMesh && m.material === c.context.nature.rockPool.material && c.context.nature.rockPool.geometries.includes(m.geometry) && m.material.name === 'nature_rock_triplanar') && ns.boulders >= 150 && ns.rockPoolGeometries === 20 && ns.hillRocks >= 40 && hv.hillRocks >= 40, { meshes: nrocks && nrocks.children.length, boulders: ns && ns.boulders, hillRocks: hv && hv.hillRocks });
   check('터레인 머티리얼 — terrainBlend 클론(정점 색 유지) · onBeforeCompile 주입 · M.grass 미변경', c.context.terrain.material === c.context.terrainMat && c.context.terrainMat.name === 'terrainBlend' && typeof c.context.terrainMat.onBeforeCompile === 'function' && c.context.terrainMat !== c.context.M.grass && c.context.M.grass.name === 'grass');
 
   const ts = c.context.towerStats;
@@ -460,8 +466,30 @@ section('N. 3구역 폐허 리디자인 · 입체 산맥 · 지면 블렌딩 · 
     const bb = new THREE.Box3().setFromObject(shell);
     return ts.interiorShellTopRel <= ts.plinthH + 7 * ts.course + 0.1 && bb.max.y <= y0 + ts.interiorShellTopRel + 0.02 && bb.max.y < y0 + ts.wallTopRel - 3.0;
   })(), { shellTop: ts.interiorShellTopRel });
-  check('하늘·산맥 셰이더 sRGB 출력 + IMG_3628 거친 바위 능선(지층·절리·숲 벨트·층층 박무)', SRC.includes('col = pow(clamp(col, 0.0, 1.0), vec3(0.4545));') && SRC.includes('uForest') && SRC.includes('uCliff')
-    && SRC.includes('float strata = 0.5 + 0.5 * sin(vW.y * 0.62 + layerBand * 5.5)') && SRC.includes('float crag = ridgeN') && SRC.includes('float bands = 0.74 + 0.26 * sin') && SRC.includes('const spike = Math.pow(rid1 * 0.5 + rid2 * 0.5, 1.5)'));
+  check('하늘·산맥 셰이더 sRGB 출력 + 도메인 워핑 사선 지층·절리·4톤 바위·숲 벨트·거리별 황금 박무(규칙 수평 sin 줄무늬 제거)', SRC.includes('col = pow(clamp(col, 0.0, 1.0), vec3(0.4545));') && SRC.includes('uForest') && SRC.includes('uCliff') && SRC.includes('uNear')
+    && SRC.includes('vec3 warpP(vec3 p)') && SRC.includes('float tilt = dot(q.xz') && SRC.includes('float bandA = fbm2') && !SRC.includes('0.5 + 0.5 * sin(vW.y * 0.62')
+    && SRC.includes('float crag = ridgeN') && SRC.includes('rockGrey') && SRC.includes('rockChar') && SRC.includes('rockSand') && SRC.includes('coniferDeep') && SRC.includes('mossOlive')
+    && SRC.includes('float forestH') && SRC.includes('forestMask') && SRC.includes('outCrop') && SRC.includes('conif') && SRC.includes('goldenMist') && SRC.includes('float farK = clamp(uHaze * 1.30') && SRC.includes('float bands = 0.76 + 0.24 * fbm2')
+    && !SRC.includes('spike * L.amp') && SRC.includes('const rid1 = Math.pow(Math.max(0, 1 - Math.abs(2 * n1 - 1)), 1.05)'));
+  check('뒷산 거리별 위계 — 근경 1·2겹은 숲 우세(0.97/0.93)·저헤이즈·고대비(uNear↑), 원경 3·4겹은 헤이즈↑·숲↓ · 절벽 임계도 근경이 높다(뾰족한 돌산 금지)', (() => {
+    const U = fm.children.filter((m) => m.isMesh && m.material && m.material.isShaderMaterial).map((m) => m.material.uniforms);
+    return U.length === 4 && U[0].uForest.value >= 0.90 && U[1].uForest.value >= 0.88 && U[0].uForest.value > U[3].uForest.value
+      && U[0].uHaze.value < U[1].uHaze.value && U[1].uHaze.value < U[2].uHaze.value && U[2].uHaze.value < U[3].uHaze.value
+      && U[0].uNear.value === 1 && U[3].uNear.value === 0 && U[0].uCliff.value >= 0.42 && U[3].uCliff.value < U[0].uCliff.value
+      && U[0].uPeakH.value < U[3].uPeakH.value;
+  })());
+  check('망루 꼭대기 깃발 접지 — 온전한 서측(W) 14단 흉벽 총안(t=-1.15) 덮개석 위(TowerFlagPole · gap 0) · 붕괴한 남서 모서리(허공)에서 이동', (() => {
+    const pole = sc.getObjectByName('TowerFlagPole'); const banner = sc.getObjectByName('TowerBanner');
+    if (!pole || !banner || !pole.userData.flagPlant) return false;
+    const fp = pole.userData.flagPlant;
+    const y0 = c.context.towerBaseY;
+    const expCap = y0 + 1.25 + 14 * 0.62 + 0.55 + 0.92 + 0.115;     // wallTop + 흉벽 + 총안 + 덮개석
+    const bottom = pole.position.y - (fp.poleH / 2) * Math.cos(fp.tiltZ);
+    return fp.face === 'W' && fp.merlonT === -1.15 && near(fp.x, 122.4 - 4.29, 1e-6) && near(fp.z, -2.4 - 1.15, 1e-6) && near(fp.capTopY, expCap, 1e-6)
+      && near(bottom, fp.capTopY - 0.03, 0.005) && bottom <= fp.capTopY + 0.001 && bottom >= fp.capTopY - 0.06
+      && fp.capTopY > y0 + 11.4 && fp.poleH === 2.15 && banner.position.y > fp.capTopY + 1.6 && banner.position.y < fp.capTopY + 2.4
+      && pole.geometry.type === 'CylinderGeometry' && banner.material === c.context.M.banner;
+  })());
   check('망루 노화 — 빠진 석재 구멍 10 · 균열 5 · 그을음/이끼 데칼 18 · 덩굴 잎 40+ · 접지 돌무더기 24+', ts.holes === 10 && ts.cracks === 5 && tr.decals >= 14 && tr.vineLeaves >= 40 && tr.rubbleBlocks >= 24 && !!sc.getObjectByName('TowerGrimeDecals') && !!sc.getObjectByName('TowerVines'), tr);
   check('망루 표면 바운딩 — 기존 접지·높이 유지(기단 min y ≈ 지면 · 최고 흉벽/총안 y0+11.2~11.95)', (() => {
     const core = sc.getObjectByName('TowerCore');
@@ -489,7 +517,7 @@ section('N. 3구역 폐허 리디자인 · 입체 산맥 · 지면 블렌딩 · 
   check('3구역 소품 접지 감사 — audited 20+ · floating 0', es && es.audited >= 20 && es.floating === 0, { audited: es && es.audited, floating: es && es.floating });
   const names = new Set();
   sc.traverse((o) => { if (o.name) names.add(o.name); });
-  check('3구역 새 오브젝트 씬 존재 — Zone3Reeds·Zone3Shrubs·Zone3Boulders·RuinedTent·WarCampFire·Zone3DustMotes·Zone3ValleyMist·BrokenSpear·BrokenShield·Zone3Props:beam·RedBannerNotch', ['Zone3Reeds', 'Zone3Shrubs', 'Zone3Boulders', 'RuinedTent', 'WarCampFire', 'Zone3DustMotes', 'Zone3ValleyMist', 'BrokenSpear', 'BrokenShield', 'Zone3Props:beam', 'Zone3Props:timberDark', 'RedBannerNotch'].every((n) => names.has(n)));
+  check('3구역 새 오브젝트 씬 존재 — Zone3Reeds·Zone3Shrubs·NatureForest·NatureRocks·RuinedTent·WarCampFire·Zone3DustMotes·Zone3ValleyMist·BrokenSpear·BrokenShield·Zone3Props:beam·RedBannerNotch', ['Zone3Reeds', 'Zone3Shrubs', 'NatureForest', 'NatureRocks', 'RuinedTent', 'WarCampFire', 'Zone3DustMotes', 'Zone3ValleyMist', 'BrokenSpear', 'BrokenShield', 'Zone3Props:beam', 'Zone3Props:timberDark', 'RedBannerNotch'].every((n) => names.has(n)));
   check('전장 모닥불 화염 스택 추가(4) · 횃불은 flameStack 미가산(발광 숯+점광)', c.getStats().flameStacks === 4 && es.torches === 2);
   const hp = c.context.horse.root.position;
   const hr = c.context.horse.root;
@@ -501,6 +529,10 @@ section('N. 3구역 폐허 리디자인 · 입체 산맥 · 지면 블렌딩 · 
   })());
   const hook = c.notifyBossDefeated();
   check('보스 격파 — 군마 해금 페이로드 좌표도 새 말뚝 자리(118.2, 8.2)', hook.horse && hook.horse.x === 118.2 && hook.horse.z === 8.2 && c.context.horseUnlocked === true);
+  // 2026-12-26 — 군마 고삐 밧줄·천막 미세 보정
+  const rope = hr.getObjectByName('horseLeadRope');
+  check('군마 고삐 밧줄 — 말뚝 꼭대기 → 목 아래·코밑 한 가닥 처진 곡선(horseLeadRope) · 몸통(z ±0.45) 관통 0', !!rope && !!rope.userData.rope && near(rope.userData.rope.post[0], 0.405, 0.02) && near(rope.userData.rope.post[1], 1.489, 0.03) && near(rope.userData.rope.post[2], 0.86, 0.02) && near(rope.userData.rope.chin[0], 1.12, 0.03) && near(rope.userData.rope.chin[1], 1.40, 0.03) && near(rope.userData.rope.chin[2], -0.02, 0.04) && rope.geometry.type === 'TubeGeometry' && (() => { const pos = rope.geometry.attributes.position; let inside = 0, minY = 9; for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i); minY = Math.min(minY, y); if (x > -0.9 && x < 0.55 && y > 0.55 && y < 1.75 && z > -0.45 && z < 0.45) inside++; } return inside === 0 && minY > 1.0; })());
+  check('무너진 천막 — LAYOUT.tent(121.9, 12.9) 이동 · 군마 말뚝과 5.5m+ 여백 · 충돌체 tent_ruin 도 같은 기준표', LAYOUT.tent && LAYOUT.tent.x === 121.9 && LAYOUT.tent.z === 12.9 && Math.hypot(LAYOUT.tent.x - LAYOUT.horsePost.x, LAYOUT.tent.z - LAYOUT.horsePost.z) >= 5.5 && (() => { const tent = sc.getObjectByName('RuinedTent'); const tc = COLLISION.circles.find((k) => k.id === 'tent_ruin'); return !!tent && near(tent.position.x, 121.9, 1e-6) && near(tent.position.z, 12.9, 1e-6) && !!tc && tc.x === 121.9 && tc.z === 12.9 && tc.r > 0.5; })());
   c.dispose();
 }
 
