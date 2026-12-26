@@ -1,4 +1,14 @@
-// ai_dungeon_ore_vein_v1 v1.7.0 — 반복 던전 순수 모듈 (본편 미배선)
+// ai_dungeon_ore_vein_v1 v1.8.0 — 반복 던전 순수 모듈 (본편 미배선)
+// v1.8.0 (#780 P0, 닷 8088482410): compareAndCommit이 실제로 착지한 뒤
+//   호스트가 LEDGER_PERSIST_FAILED/SAVE_REVISION_CONFLICT/
+//   LEDGER_COMMIT_IN_PROGRESS 같은 확정 거절 문자열로 false를 반환해도
+//   그 문자열만으로 not_committed/retryable을 단정하던 모순을 차단한다.
+//   커밋 호출 후 모든 부정 응답은 정본 readback이 우선한다: 이번 호출에서
+//   착지한 동일 tx 입증 시 recovered 확정 1회, 미착지 입증+pending 없음
+//   일 때만 not_committed, 그 외(readback 불가 포함)는 indeterminate
+//   HOLD로 재시도를 금지한다. 커밋 전부터 착지해 있던 동일 tx의 중복
+//   거절은 이번 시도가 새로 커밋하지 않았으므로 not_committed이되
+//   retryable=false로 재지급/재시도를 모두 막는다.
 // v1.7.0 (#780 P0, 닷 8087683767): revision 숫자만 같으면 서로 다른
 //   원장 A/B의 이력이 섞이던 경로(state [A,C] vs 원장 [B,C])를 차단한다.
 //   CAS 요청에 기존 receipt/day/inventory prefix 전체와 그 정본 digest를
@@ -25,7 +35,7 @@
 //   가짜 PASS로 치지 않는다. 지급 확률(35%)·정본 정책 무변경,
 //   verified/applied=false 유지.
 export const MODULE_ID = 'ai_dungeon_ore_vein_v1';
-export const VERSION = '1.7.0';
+export const VERSION = '1.8.0';
 
 // Canonical IDs (main DUNGEON_META.ore_vein). Legacy aliases
 // ('hidden_ore_vein' / 'rusty_pickaxe_giant' / 'wind_ripper_boots')
@@ -78,16 +88,18 @@ export const ORE_VEIN_LEDGER_CONTRACT = Object.freeze({
     + 'no-change rejection before commit, unprovable after commit = HOLD, never re-grant',
   // 커밋 결과는 세 가지뿐이며 반환값이 아니라 readback 증거가 결정한다.
   commitOutcomes: Object.freeze(['confirmed', 'not_committed', 'indeterminate']),
-  // 모호한 부정 결과(timeout/미지 사유/retryable 주장 등)는 그 자체로
-  // not_committed가 아니다. readback이 prefix+이번 receipt/day/inventory
-  // 착지를 입증하면 정확히 같은 tx만 recovered 확정, prefix 그대로인
-  // 미착지를 입증할 때만 not_committed/retryable, 그 외에는 indeterminate로
-  // 잠가 무조건 재시도를 금지한다. 명시적 indeterminate 응답은 미착지
-  // readback만으로 풀지 않으며 복원 경로로만 해소한다.
-  ambiguousNegative: 'timeout/unknown/retryable negative is never '
-    + 'not_committed on its word: readback proof of landing = exact-tx '
-    + 'recovered confirm, proof of exact-prefix non-landing = '
-    + 'not_committed (safe retry), otherwise indeterminate (no retry)',
+  // 커밋 호출 후 부정 응답은 사유가 확정 거절 문자열이어도 그 자체로
+  // not_committed가 아니다 (실제로 착지한 뒤 false를 반환하는 호스트
+  // 모순이 가능하다). readback이 이번 호출에서 착지한 동일 tx를 입증하면
+  // recovered 확정 1회, 미착지를 입증하고 pending이 없을 때만
+  // not_committed, 그 외(readback 불가 포함)에는 indeterminate로 잠가
+  // 재시도를 금지한다. 명시적 indeterminate 응답은 미착지 readback만으로
+  // 풀지 않으며 복원 경로로만 해소한다.
+  ambiguousNegative: 'every negative after a commit call (definitive '
+    + 'rejection strings included) is decided by canonical readback, never '
+    + 'by the reason string: proof this call landed the exact tx = '
+    + 'recovered confirm once, proof of non-landing with no pending = '
+    + 'not_committed, otherwise indeterminate (no retry)',
   // 참조 원장의 durableStore 명시 계약: read()는 string|null(빈 저장소)만,
   // write(string)는 동기 성공 시 정확히 true만 반환해야 한다. 다만
   // false/undefined/예외인데 blob이 이미 저장된 모호한 결과는 실패로
@@ -1186,12 +1198,14 @@ function readbackProvesCommit(ledger, request) {
 // - 커밋 전 readback이 기존 prefix와 어긋나면(교차 원장/갈라진 이력)
 //   compareAndCommit을 부르지도 않고 무변경 거부한다. 전후 readback
 //   사이의 경합은 요청에 실린 prefix/digest CAS가 원장 안에서 막는다.
-// - 확정적 거절(revision/prefix/receipt/day 충돌 등)은 무지급이다.
-// - timeout 등 모호한 부정, retryable 주장, 미지 사유는 반환값만으로
-//   not_committed/retryable을 주지 않는다: readback 착지 입증 시 정확히
-//   같은 tx만 recovered 확정, 미착지 입증 시에만 not_committed, 그 외
-//   indeterminate(재시도 금지)다. 명시적 indeterminate는 착지 입증이
-//   없으면 미착지 readback만으로 풀지 않는다.
+// - 커밋 호출 후 부정 응답은 확정 거절 문자열이어도 반환값만으로
+//   not_committed/retryable을 주지 않는다 (착지 후 false 모순 가능):
+//   사후 readback이 이번 호출의 착지를 입증하면 정확히 같은 tx만
+//   recovered 확정, 미착지 입증+pending 없음일 때만 not_committed,
+//   그 외 indeterminate(재시도 금지)다. 커밋 전부터 착지해 있던
+//   동일 tx의 중복 거절은 not_committed/retryable=false다.
+//   명시적 indeterminate는 착지 입증이 없으면 미착지 readback만으로
+//   풀지 않는다.
 // - 예외/비동기/결과 불일치도 착지 입증이 있을 때만 복원 확정한다.
 // 포트는 호스트 코드이므로 메서드는 한 번만 읽어 한 번만 부른다.
 function commitRewardToLedger(ports, request) {
@@ -1291,51 +1305,71 @@ function commitRewardToLedger(ports, request) {
     if (explicitIndeterminate) {
       return indeterminate(ledgerReason ?? 'LEDGER_COMMIT_INDETERMINATE', ledgerReason);
     }
-    // 확정적 거절 사유만 반환값으로 not_committed를 인정한다. timeout/
-    // 미지 사유/retryable 주장은 착지했을 수 있는 모호한 부정이라
-    // readback 입증 없이는 not_committed/retryable을 반환하지 않는다.
-    const definitiveReasons = new Set([
-      'SAVE_REVISION_CONFLICT', 'RECEIPT_ALREADY_COMMITTED',
-      'DAY_ALREADY_COMMITTED', 'LEDGER_PREFIX_MISMATCH',
-      'LEDGER_STORE_CORRUPT', 'LEDGER_PERSIST_FAILED', 'LEDGER_CAS_CONFLICT',
-      'LEDGER_REQUEST_INVALID', 'TRANSACTION_FIELDS_MISMATCH',
-      'LEDGER_COMMIT_IN_PROGRESS',
-    ]);
+    // 확정 거절 문자열도 믿지 않는다: 실제로 착지한 뒤 false를 반환하는
+    // 호스트 모순(LEDGER_PERSIST_FAILED/SAVE_REVISION_CONFLICT/
+    // LEDGER_COMMIT_IN_PROGRESS+retryable 등)이 가능하므로, 커밋 호출 후
+    // 모든 부정 응답은 사후 정본 readback으로만 분류한다.
     const ambiguousReason = typeof ledgerReason === 'string'
       && /timeout|timed[ _-]?out|indeterminate|ambiguous|unknown|ack[ _-]?lost|connection[ _-]?lost|network/i
         .test(ledgerReason);
-    const isDefinitive = definitiveReasons.has(ledgerReason) && !ambiguousReason;
-    // 확정 거절 allowlist(retryable 주장 없음)만 반환값을 신뢰한다.
-    // 그 외 부정(timeout/미지 사유/not_committed 주장 포함)은 전부
-    // readback 입증으로만 분류한다.
-    const needsProof = !isDefinitive
-      || (res.retryable === true && ledgerReason !== 'LEDGER_COMMIT_IN_PROGRESS');
-    if (!needsProof) {
-      return {
-        ok: false,
-        reason: ledgerReason ? 'LEDGER_COMMIT_REJECTED' : 'LEDGER_COMMIT_FAILED',
-        ledgerReason,
-        commitOutcome: 'not_committed',
-        retryable: res.retryable === true,
-        recoveryRequired: false,
-      };
-    }
     const post = classifyCommitReadback(ledger, request);
-    if (post.classification === 'landed' && !isDefinitive) {
-      // timeout이라던 tx가 실제로는 착지했다: 정확히 같은 tx만 복원 확정.
-      return { ok: true, recovered: true };
-    }
-    if (post.classification === 'not_committed') {
+    const hasPending = post.rb !== null && post.rb !== undefined
+      && (post.rb.recoveryRequired === true
+        || post.rb.pendingReceiptId !== undefined);
+    if (post.classification === 'landed' && !hasPending) {
+      if (pre.classification === 'not_committed') {
+        // 이번 호출에서 착지한 동일 tx: 거절 문자열과 무관하게 복원
+        // 확정 1회만 지급한다 (not_committed/retryable 반환 금지).
+        return { ok: true, recovered: true };
+      }
+      // 커밋 전부터 착지해 있던 동일 tx의 중복 거절: 이번 시도는 새로
+      // 커밋하지 않았고 재시도해도 재지급이 없어야 한다.
       return {
         ok: false,
         reason: ledgerReason ? 'LEDGER_COMMIT_REJECTED' : 'LEDGER_COMMIT_FAILED',
         ledgerReason,
         commitOutcome: 'not_committed',
-        retryable: res.retryable !== false || ambiguousReason,
+        retryable: false,
         recoveryRequired: false,
       };
     }
-    // 입증 불가(또는 확정 거절이라면서 착지한 모순): 재시도 금지 잠금.
+    // 미착지 입증: 커밋 전 prefix 그대로이거나, prefix를 유지한 채 다른
+    // tx가 먼저 착지해 revision이 앞섰고 이번 receipt가 원장에 없다.
+    // pending이 남아 있으면 어느 쪽도 확정하지 않는다.
+    const prefixKept = post.rb !== null && post.rb !== undefined
+      && arraysEqual(
+        post.rb.receiptIds.slice(0, request.expectedSaveRevision),
+        request.expectedReceiptIds,
+      )
+      && arraysEqual(
+        post.rb.dayKeys.slice(0, request.expectedSaveRevision),
+        request.expectedDayKeys,
+      );
+    const provenNotLanded = !hasPending
+      && (post.classification === 'not_committed'
+        || (prefixKept
+          && post.rb.revision > request.expectedSaveRevision
+          && !post.rb.receiptIds.includes(request.receiptId)));
+    if (provenNotLanded) {
+      const nonRetryableReasons = new Set([
+        'SAVE_REVISION_CONFLICT', 'RECEIPT_ALREADY_COMMITTED',
+        'DAY_ALREADY_COMMITTED', 'LEDGER_PREFIX_MISMATCH',
+        'LEDGER_STORE_CORRUPT', 'LEDGER_CAS_CONFLICT',
+        'LEDGER_REQUEST_INVALID', 'TRANSACTION_FIELDS_MISMATCH',
+      ]);
+      return {
+        ok: false,
+        reason: ledgerReason ? 'LEDGER_COMMIT_REJECTED' : 'LEDGER_COMMIT_FAILED',
+        ledgerReason,
+        commitOutcome: 'not_committed',
+        retryable: !nonRetryableReasons.has(ledgerReason)
+          && (res.retryable === true || ambiguousReason
+            || ledgerReason === 'LEDGER_PERSIST_FAILED'
+            || ledgerReason === 'LEDGER_COMMIT_IN_PROGRESS'),
+        recoveryRequired: false,
+      };
+    }
+    // 입증 불가(readback 실패/손상/pending/부분 착지): 재시도 금지 잠금.
     return { ok: false, reason: 'LEDGER_COMMIT_INDETERMINATE', ledgerReason,
       commitOutcome: 'indeterminate', retryable: false, recoveryRequired: true };
   }

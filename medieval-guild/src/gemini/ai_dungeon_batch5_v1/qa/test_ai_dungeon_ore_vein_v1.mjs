@@ -41,7 +41,7 @@ function defeat(state, receiptId, ledger) {
 }
 
 test('Canonical IDs, version, and 35% rate', () => {
-  assert.equal(VERSION, '1.7.0');
+  assert.equal(VERSION, '1.8.0');
   assert.equal(DUNGEON_ID, 'ore_vein');
   assert.equal(BOSS_ID, 'boss_rustpick');
   assert.equal(UNIQUE_DROP_ID, 'wind_boots');
@@ -1075,4 +1075,130 @@ test('닷 8087683767 P0: 전후 readback 경합/host prefix 무시 착지는 지
   assert.equal(denied.recoveryRequired, true);
   assert.equal(denied.state, undefined);
   assert.equal(denied.events, undefined);
+});
+
+test('닷 8088482410 P0: 착지 후 확정 거절 문자열 false -> readback 우선 recovered, 재시도 금지', () => {
+  // 실제 참조 원장으로 지급이 완료된 뒤 호스트가 거절 문자열로 false를
+  // 반환하는 모순: 사유만으로 not_committed/recoveryRequired=false를
+  // 반환하면 정본(rev1/receipt/inventory)과 어긋난다.
+  const cases = [
+    { reason: 'LEDGER_PERSIST_FAILED' },
+    { reason: 'SAVE_REVISION_CONFLICT' },
+    { reason: 'LEDGER_COMMIT_IN_PROGRESS', retryable: true },
+  ];
+  for (const negative of cases) {
+    const inner = createOreVeinRewardLedgerReference();
+    const host = {
+      compareAndCommit: (req) => {
+        const landed = inner.compareAndCommit(req); // 실제로는 착지한다
+        return landed.ok ? { ok: false, ...negative } : landed;
+      },
+      readback: (q) => inner.readback(q),
+    };
+    const receiptId = `landed-${negative.reason}`;
+    const first = defeat(boundState('day_1', 2), receiptId, host);
+    assert.equal(first.ok, true, negative.reason);
+    assert.equal(first.commitOutcome, 'confirmed', negative.reason);
+    assert.equal(first.recovered, true, negative.reason);
+    assert.deepEqual(first.state.drops, ['wind_boots'], negative.reason);
+    assert.equal(first.events.filter((e) => e === 'DROP:wind_boots').length, 1);
+    assert.ok(first.events.includes('ORE_VEIN_REWARD_RECOVERED'));
+    const rb = readOreVeinLedgerState({ rewardLedger: inner }, ACCOUNT_ID);
+    assert.equal(rb.revision, 1, negative.reason);
+    assert.deepEqual([...rb.receiptIds], [receiptId], negative.reason);
+    assert.deepEqual([...rb.dayKeys], ['day_1'], negative.reason);
+    assert.deepEqual([...rb.inventory], ['wind_boots'], negative.reason);
+    // 복제 초기 save 재전송: 재지급도, retryable 재시도 허용도 없다.
+    const replay = defeat(boundState('day_1', 2), receiptId, host);
+    assert.equal(replay.ok, false, negative.reason);
+    assert.equal(replay.commitOutcome, 'not_committed', negative.reason);
+    assert.equal(replay.retryable, false, negative.reason);
+    assert.equal(replay.recoveryRequired, false, negative.reason);
+    assert.equal(replay.state, undefined, negative.reason);
+    assert.equal(replay.events, undefined, negative.reason);
+  }
+});
+
+test('닷 8088482410 P0: 착지 후 false + readback 불가 -> indeterminate HOLD, 복원 경로만', () => {
+  for (const reason of ['LEDGER_PERSIST_FAILED', 'SAVE_REVISION_CONFLICT',
+    'LEDGER_COMMIT_IN_PROGRESS']) {
+    const inner = createOreVeinRewardLedgerReference();
+    let reads = 0;
+    const host = {
+      compareAndCommit: (req) => {
+        inner.compareAndCommit(req); // 착지했지만 응답은 거절이다
+        return { ok: false, reason, retryable: true };
+      },
+      readback: (q) => {
+        reads += 1;
+        if (reads === 1) return inner.readback(q); // 커밋 전 대조만 성공
+        throw new Error('readback down');
+      },
+    };
+    const receiptId = `held-${reason}`;
+    const held = defeat(boundState('day_1', 2), receiptId, host);
+    assert.equal(held.ok, false, reason);
+    assert.equal(held.reason, 'LEDGER_COMMIT_INDETERMINATE', reason);
+    assert.equal(held.ledgerReason, reason, reason);
+    assert.equal(held.commitOutcome, 'indeterminate', reason);
+    assert.equal(held.retryable, false, reason);
+    assert.equal(held.recoveryRequired, true, reason);
+    assert.equal(held.state, undefined, reason);
+    // readback이 해소되면 DROP 재발행 없이 복원 동기화만 가능하다.
+    const recovered = recoverOreVeinRewardState(boundState('day_1', 2),
+      { hostReceipt: hostReceipt('day_1', receiptId, 0) },
+      { rewardLedger: inner });
+    assert.equal(recovered.ok, true, reason);
+    assert.equal(recovered.recovered, true, reason);
+    assert.deepEqual([...recovered.events], ['ORE_VEIN_REWARD_RECOVERED'], reason);
+    assert.deepEqual(recovered.state.drops, ['wind_boots'], reason);
+  }
+});
+
+test('닷 8088482410 P0: 미착지 입증+pending 없음일 때만 not_committed', () => {
+  // 거절 문자열이어도 실제로 착지하지 않았음이 readback으로 입증되면
+  // not_committed이며, 안전 재시도는 정확히 1회만 지급된다.
+  for (const [reason, retryable] of [
+    ['LEDGER_PERSIST_FAILED', true],
+    ['LEDGER_COMMIT_IN_PROGRESS', true],
+    ['SAVE_REVISION_CONFLICT', false],
+  ]) {
+    const inner = createOreVeinRewardLedgerReference();
+    const host = {
+      compareAndCommit: () => ({ ok: false, reason, retryable: true }),
+      readback: (q) => inner.readback(q),
+    };
+    const receiptId = `miss-${reason}`;
+    const denied = defeat(boundState('day_1', 2), receiptId, host);
+    assert.equal(denied.ok, false, reason);
+    assert.equal(denied.ledgerReason, reason, reason);
+    assert.equal(denied.commitOutcome, 'not_committed', reason);
+    assert.equal(denied.retryable, retryable, reason);
+    assert.equal(denied.recoveryRequired, false, reason);
+    const retry = defeat(boundState('day_1', 2), receiptId, inner);
+    assert.equal(retry.ok, true, reason);
+    assert.deepEqual(retry.state.drops, ['wind_boots'], reason);
+    assert.equal(defeat(boundState('day_1', 2), receiptId, inner).ok, false, reason);
+  }
+
+  // 미착지처럼 보여도 pending이 남아 있으면 확정하지 않는다.
+  let reads = 0;
+  const pendingHost = {
+    compareAndCommit: () => ({ ok: false, reason: 'LEDGER_PERSIST_FAILED' }),
+    readback: () => {
+      reads += 1;
+      if (reads === 1) {
+        return { ok: true, accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID,
+          revision: 0, savedRevision: 0, receiptIds: [], dayKeys: [], inventory: [] };
+      }
+      return { ok: true, accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID,
+        revision: 0, savedRevision: 0, receiptIds: [], dayKeys: [], inventory: [],
+        recoveryRequired: true, pendingReceiptId: 'pending-1' };
+    },
+  };
+  const held = defeat(boundState('day_1', 2), 'pending-1', pendingHost);
+  assert.equal(held.ok, false);
+  assert.equal(held.commitOutcome, 'indeterminate');
+  assert.equal(held.retryable, false);
+  assert.equal(held.recoveryRequired, true);
 });
