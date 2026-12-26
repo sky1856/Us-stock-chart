@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f0d13">
+<title>⚔️ 무기 .glb 칼날 Z축 직선 평탄화 — 전·측면 비교 검수</title>
+<style>
+  :root {
+    --gold: #ffd88c;
+    --gold-dim: #c9a45c;
+    --ink: #f1e2c2;
+    --panel: rgba(18, 13, 10, 0.80);
+    --panel-line: rgba(214, 168, 92, 0.42);
+    --bad: #ff8a6a;
+    --good: #7dffb0;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0d0b11; overflow: hidden; }
+  body {
+    font-family: "NanumGothic", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+    color: var(--ink); -webkit-font-smoothing: antialiased;
+    user-select: none; -webkit-user-select: none;
+  }
+  #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none; z-index: 1;
+    background:
+      radial-gradient(120% 90% at 50% 46%, rgba(0,0,0,0) 55%, rgba(8,6,10,0.50) 100%),
+      linear-gradient(180deg, rgba(8,6,10,0.62) 0%, rgba(0,0,0,0) 12%, rgba(0,0,0,0) 90%, rgba(8,6,10,0.55) 100%);
+  }
+
+  #hud {
+    position: fixed; left: 0; right: 0; top: 0; height: 64px; z-index: 5;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 8px 18px 0 18px; pointer-events: none;
+  }
+  #title {
+    display: flex; align-items: center; gap: 10px; min-width: 0;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 7px 14px 7px 11px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  #title .ico { font-size: 22px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.7)); }
+  #title b { display: block; font-size: 15px; letter-spacing: -0.2px; color: var(--gold); white-space: nowrap; }
+  #title small { display: block; font-size: 11px; color: rgba(241, 226, 194, 0.80); margin-top: 2px; white-space: nowrap; }
+  #badge {
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 7px 12px; font-size: 11px; line-height: 1.5; color: rgba(241, 226, 194, 0.86);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); text-align: right; white-space: nowrap;
+  }
+  #badge b { color: var(--gold); font-size: 12px; display: block; letter-spacing: 0.02em; }
+
+  #board {
+    position: fixed; left: 0; right: 0; top: 66px; bottom: 0; z-index: 4;
+    display: grid;
+    grid-template-columns: 250px minmax(0, 1fr) minmax(0, 1fr) 180px 180px minmax(0, 252px);
+    grid-template-rows: 26px repeat(3, minmax(0, 1fr));
+    column-gap: 10px; row-gap: 8px;
+    padding: 0 18px 24px 18px;
+    pointer-events: none;
+  }
+  .meta, .cell, .chartwrap { min-width: 0; min-height: 0; overflow: hidden; }
+  .colhead {
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700; letter-spacing: 0.02em;
+    color: rgba(241, 226, 194, 0.82);
+  }
+  .colhead.before { color: var(--bad); }
+  .colhead.after { color: var(--good); }
+  .colhead span.tag { font-size: 10px; font-weight: 400; color: rgba(241, 226, 194, 0.55); margin-left: 6px; }
+  .corner { font-size: 11px; display: flex; align-items: center; color: rgba(241, 226, 194, 0.55); padding-left: 4px; }
+
+  .wrow { display: contents; }
+  .meta {
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 9px 12px 8px 12px; display: flex; flex-direction: column; justify-content: center; gap: 3px;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); min-height: 0;
+  }
+  .meta .wName { font-size: 17px; font-weight: 800; color: var(--gold); letter-spacing: -0.2px; line-height: 1.15; }
+  .meta .wId { font-size: 10.5px; color: rgba(241, 226, 194, 0.58); font-family: ui-monospace, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta .wStats { margin-top: 5px; display: grid; gap: 2px; font-size: 11.5px; }
+  .meta .wStats .r { display: flex; justify-content: space-between; gap: 6px; line-height: 1.5; }
+  .meta .wStats .r span { color: rgba(241, 226, 194, 0.62); }
+  .meta .wStats .r b { font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .meta .wStats .r b.bad { color: var(--bad); }
+  .meta .wStats .r b.good { color: var(--good); }
+  .meta .wPass { margin-top: 4px; font-size: 10.5px; color: var(--good); letter-spacing: 0.01em; }
+  .meta .wPass.fail { color: var(--bad); }
+
+  .cell { position: relative; min-width: 0; min-height: 0; }
+  .cell.side { border-left: 1px dashed rgba(214, 168, 92, 0.16); border-right: 1px dashed rgba(214, 168, 92, 0.16); }
+  .cell .cap {
+    position: absolute; left: 0; right: 0; bottom: 2px; text-align: center;
+    font-size: 10.5px; color: rgba(241, 226, 194, 0.50); letter-spacing: 0.01em;
+  }
+  .cell .cap b { font-weight: 700; }
+  .cell .cap.bad b { color: var(--bad); }
+  .cell .cap.good b { color: var(--good); }
+
+  .chartwrap {
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 6px 8px 4px 8px; display: flex; flex-direction: column; min-height: 0;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  .chartwrap .ct { font-size: 10px; color: rgba(241, 226, 194, 0.62); display: flex; justify-content: space-between; }
+  .chartwrap canvas { flex: 1 1 auto; min-height: 0; width: 100%; height: 100%; display: block; }
+
+  #legend {
+    position: fixed; left: 50%; transform: translateX(-50%); bottom: 5px; z-index: 5;
+    font-size: 10.5px; color: rgba(241, 226, 194, 0.62); white-space: nowrap; pointer-events: none;
+  }
+  #boot {
+    position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; gap: 8px;
+    align-items: center; justify-content: center; background: #0d0b11; color: var(--gold);
+    font-size: 15px; transition: opacity 260ms ease;
+  }
+  #boot small { color: rgba(241, 226, 194, 0.6); font-size: 12px; }
+  #boot.hide { opacity: 0; pointer-events: none; }
+
+  /* ── 단일 무기 확대(포커스) 모드 ── */
+  body.focus #board { display: none; }
+  body.focus #legend { display: none; }
+  #focusBar { display: none; }
+  body.focus #focusBar {
+    position: fixed; left: 18px; right: 18px; bottom: 14px; z-index: 6;
+    display: flex; justify-content: center; gap: 8px; pointer-events: auto;
+  }
+  #focusBar button {
+    appearance: none; border: 1px solid var(--panel-line); background: var(--panel); color: var(--ink);
+    font: inherit; font-size: 12.5px; font-weight: 700; padding: 8px 14px; border-radius: 999px; cursor: pointer;
+  }
+  #focusBar button.on { background: linear-gradient(180deg, #e8b95a, #b9842f); color: #241506; }
+  #focusInfo {
+    position: fixed; left: 18px; bottom: 64px; z-index: 6; display: none;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 8px 12px; font-size: 12px; line-height: 1.5;
+  }
+  body.focus #focusInfo { display: block; }
+  @media (max-width: 900px) {
+    #hud { height: 46px; padding: 4px 10px 0 10px; }
+    #title { padding: 5px 10px; }
+    #title b { font-size: 12px; white-space: normal; line-height: 1.2; }
+    #title small, #badge { display: none; }
+    #board {
+      top: 48px; overflow-y: auto; -webkit-overflow-scrolling: touch; pointer-events: auto;
+      grid-template-columns: 92px minmax(0, 1fr) minmax(0, 1fr) 58px 58px;
+      grid-template-rows: 18px repeat(3, 236px);
+      column-gap: 5px; row-gap: 6px; padding: 0 8px 34px 8px;
+    }
+    .chartwrap { display: none; }
+    .corner { font-size: 8.5px; }
+    .colhead { font-size: 9px; text-align: center; line-height: 1.15; }
+    .colhead span.tag { display: none; }
+    .colhead.chart-head { display: none; }
+    .meta { padding: 5px 6px; gap: 1px; }
+    .meta .wName { font-size: 11.5px; }
+    .meta .wId { display: none; }
+    .meta .wStats { font-size: 8.5px; gap: 0; margin-top: 2px; }
+    .meta .wStats .r { flex-direction: column; line-height: 1.35; }
+    .meta .wStats .r:nth-child(3), .meta .wStats .r:nth-child(4) { display: none; }
+    .meta .wPass { font-size: 8px; line-height: 1.3; }
+    .cell .cap { font-size: 8.5px; }
+    #legend { display: none; }
+    #boot { font-size: 13px; text-align: center; padding: 0 16px; }
+    #boot small { font-size: 11px; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="gl" aria-label="무기 칼날 직선 평탄화 전·측면 비교 3D 화면"></canvas>
+<div id="vignette"></div>
+
+<header id="hud">
+  <div id="title">
+    <span class="ico" aria-hidden="true">⚔️</span>
+    <div>
+      <b>무기 .glb 칼날 Z축 직선 평탄화 — 전·측면 비교 검수</b>
+      <small>weapon_straightener.js · HF SF3D 휜 칼날을 장착 전에 Z 중심선 직선(오프셋 0)으로 · 하단 손잡이·코등이 무수정</small>
+    </div>
+  </div>
+  <div id="badge"><b>weapon_straightener v1.0.0</b>신규 3파일 · 기존 게임 파일 무수정</div>
+</header>
+
+<main id="board">
+  <div class="corner">무기 · 실척 환산</div>
+  <div class="colhead before">정면 · 보정 전 <span class="tag">FRONT</span></div>
+  <div class="colhead after">정면 · 보정 후 <span class="tag">straightenBladeGLB</span></div>
+  <div class="colhead before">정측면 90° · 보정 전 <span class="tag">SIDE</span></div>
+  <div class="colhead after">정측면 90° · 보정 후 <span class="tag">Z → 0</span></div>
+  <div class="colhead chart-head">측면 Z 중심선 휘어짐 실측 <span class="tag">mm</span></div>
+</main>
+
+<div id="legend">정면 = <b>−Z</b> 정면을 +Z 로 바라봄 · 정측면 90° = <b>+X</b> 에서 바라봄(화면 오른쪽 = −Z 정면) · <span style="color:#ffd88c">금색 점선</span> = 코등이 위 칼날 기준 중심선 zRef · 휨 수치 = 칼날 중심선 최대 편차(mm · 칼날 길이 대비 %)</div>
+<div id="focusBar"></div>
+<div id="focusInfo"></div>
+<div id="boot">무기 .glb 3종을 불러와 직선 평탄화 중…<small>화염 대검 · 태양 성검 · 수정 트윈블레이드</small></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import {
+  straightenBladeGLB, WEAPON_STRAIGHT_PRESETS, WEAPON_STRAIGHT_STANDARD, MODULE_VERSION
+} from './src/act1/weapon_straightener.js';
+
+const params = new URLSearchParams(location.search);
+const focusId = params.get('focus');
+const SHOT = params.get('shot') === '1';
+
+/* 검수 대상 3종 — 박지훈 님 대표 무기(신화 .glb) */
+const WEAPONS = [
+  { id: 'my-flame-greatsword',  ico: '🔥', file: './assets/models/mythic/my-flame-greatsword-sf3d.glb' },
+  { id: 'my-holy-sunblade',     ico: '☀️', file: './assets/models/mythic/my-holy-sunblade-sf3d.glb' },
+  { id: 'my-crystal-twinblade', ico: '💜', file: './assets/models/mythic/my-crystal-twinblade-sf3d.glb' }
+];
+const ROWS = WEAPONS.length;
+const COLS = 4;                 // 0 정면전 · 1 정면후 · 2 측면전 · 3 측면후
+
+const probe = {
+  ready: false, errors: [], frames: 0, version: MODULE_VERSION,
+  reports: {}, reportList: [], viewports: [], mode: focusId ? 'focus' : 'grid',
+  standard: WEAPON_STRAIGHT_STANDARD, shot: SHOT
+};
+window.__WEAPON_STRAIGHT__ = probe;
+window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
+window.addEventListener('unhandledrejection', (e) => probe.errors.push('unhandledrejection: ' + String(e.reason)));
+
+/* ───────────────────────── 렌더러 · 장면 ───────────────────────── */
+const canvas = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.18;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setClearColor(0x0d0b11, 1);
+
+const scene = new THREE.Scene();
+try {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.85;
+  pmrem.dispose();
+} catch (e) { probe.errors.push('pmrem: ' + e.message); }
+
+scene.add(new THREE.HemisphereLight(0xdbe6ff, 0x2c2433, 1.15));
+const key = new THREE.DirectionalLight(0xfff0d8, 2.7); key.position.set(2.6, 3.4, -4.6); scene.add(key);
+const fill = new THREE.DirectionalLight(0x9db8ff, 1.15); fill.position.set(-3.4, 1.2, -2.4); scene.add(fill);
+const rim = new THREE.DirectionalLight(0xffd9a8, 1.5); rim.position.set(4.2, 1.8, 3.2); scene.add(rim);
+
+/* ───────────────────────── 레이아웃 (그리드) ───────────────────────── */
+const board = document.getElementById('board');
+const rowEls = [];
+for (let r = 0; r < ROWS; r++) {
+  const w = WEAPONS[r];
+  const sec = document.createElement('section');
+  sec.className = 'wrow';
+  sec.innerHTML = `
+    <div class="meta" id="meta-${r}">
+      <div class="wName">${w.ico} ${(WEAPON_STRAIGHT_PRESETS[w.id] || {}).labelKo || w.id}</div>
+      <div class="wId">${w.id}-sf3d.glb</div>
+      <div class="wStats">
+        <div class="r"><span>측면 최대 편차 · 보정 전</span><b class="bad" id="mb-${r}">–</b></div>
+        <div class="r"><span>측면 최대 편차 · 보정 후</span><b class="good" id="ma-${r}">–</b></div>
+        <div class="r"><span>칼날 길이 대비 · 전 → 후</span><b id="mr-${r}">–</b></div>
+        <div class="r"><span>손잡이·코등이 보존</span><b id="mh-${r}">–</b></div>
+      </div>
+      <div class="wPass" id="mp-${r}"></div>
+    </div>
+    ${[0, 1, 2, 3].map((c) => `<div class="cell${c >= 2 ? ' side' : ''}" id="cell-${r}-${c}"><div class="cap ${c % 2 ? 'good' : 'bad'}" id="cap-${r}-${c}"></div></div>`).join('')}
+    <div class="chartwrap">
+      <div class="ct"><span>Z 편차(mm) · 높이별</span><span><b style="color:var(--bad)">보정 전</b> → <b style="color:var(--good)">보정 후</b></span></div>
+      <canvas id="chart-${r}"></canvas>
+    </div>`;
+  board.appendChild(sec);
+  rowEls.push(sec);
+}
+
+/* ───────────────────────── 무기 로드 + 평탄화 ───────────────────────── */
+const loader = new GLTFLoader();
+const instances = [];   // { root, row, col, weaponId }
+const reports = [];
+
+function placeInstances(roots, r) {
+  // roots: [beforeRoot, afterRoot] — 4열: 정면전(0) 정면후(1) 측면전(2) 측면후(3)
+  const map = [roots[0], roots[1], roots[0], roots[1]];
+  for (let c = 0; c < COLS; c++) {
+    const root = map[c].clone(true);
+    instances.push({ root, row: r, col: c, weaponId: WEAPONS[r].id });
+    scene.add(root);
+  }
+}
+
+for (let r = 0; r < ROWS; r++) {
+  const w = WEAPONS[r];
+  const gltf = await loader.loadAsync(w.file);
+  const src = gltf.scene;
+  // 보정 후(복제본) — 원본은 무수정
+  const rep = straightenBladeGLB(src, { weaponId: w.id, clone: true });
+  probe.reports[w.id] = {
+    ok: rep.ok, weaponId: w.id, labelKo: rep.labelKo,
+    before: { maxAbsMm: rep.before.maxAbsMm, rmsMm: rep.before.rmsMm, bendRatioPct: rep.before.bendRatioPct, tipDevMm: rep.before.tipDevMm, zRef: rep.before.zRef,
+              curve: { t: rep.before.curve.t, devMm: rep.before.curve.devMm } },
+    after: { maxAbsMm: rep.after.maxAbsMm, rmsMm: rep.after.rmsMm, bendRatioPct: rep.after.bendRatioPct, tipDevMm: rep.after.tipDevMm, zRef: rep.after.zRef,
+             curve: { t: rep.after.curve.t, devMm: rep.after.curve.devMm } },
+    improvement: rep.improvement, thickness: rep.thickness, handle: rep.handle, normals: rep.normals,
+    params: rep.params, geometry: rep.geometry
+  };
+  reports.push(rep);
+  placeInstances([src, rep.root], r);
+  // 메타 텍스트
+  const mm = (x) => (Math.round(x * 10) / 10).toFixed(1);
+  document.getElementById(`mb-${r}`).textContent = `${mm(rep.before.maxAbsMm)}mm · ${rep.before.bendRatioPct.toFixed(2)}%`;
+  document.getElementById(`ma-${r}`).textContent = `${rep.after.maxAbsMm < 0.05 ? '0.0' : mm(rep.after.maxAbsMm)}mm · ${rep.after.bendRatioPct < 0.005 ? '0.00' : rep.after.bendRatioPct.toFixed(2)}%`;
+  document.getElementById(`mr-${r}`).textContent = `${rep.before.bendRatioPct.toFixed(2)}% → ${rep.after.bendRatioPct < 0.005 ? '0.00' : rep.after.bendRatioPct.toFixed(2)}%`;
+  document.getElementById(`mh-${r}`).textContent = rep.handle.boundsPreserved ? `${rep.handle.vertices}정점 이동 0` : `이동 ${(rep.handle.maxShift * 1000).toFixed(2)}mm`;
+  const passEl = document.getElementById(`mp-${r}`);
+  const floorMm = rep.params.minThickness * rep.params.scaleM * 1000;
+  passEl.textContent = rep.improvement.pass.all ? `✔ 기준선 통과 · 실척 ${rep.params.scaleM}m · 능선 최소 두께 ${floorMm.toFixed(1)}mm (${rep.thickness.boostedBins}단면 보강)` : '✘ 기준선 미달';
+  passEl.classList.toggle('fail', !rep.improvement.pass.all);
+  document.getElementById(`cap-${r}-0`).innerHTML = `<b>${mm(rep.before.maxAbsMm)}mm</b> · ${rep.before.bendRatioPct.toFixed(2)}%`;
+  document.getElementById(`cap-${r}-1`).innerHTML = `<b>${rep.after.maxAbsMm < 0.05 ? '0.0' : mm(rep.after.maxAbsMm)}mm</b> · ${rep.after.bendRatioPct < 0.005 ? '0.00' : rep.after.bendRatioPct.toFixed(2)}%`;
+  document.getElementById(`cap-${r}-2`).innerHTML = `<b>${mm(rep.before.maxAbsMm)}mm</b> 휨`;
+  document.getElementById(`cap-${r}-3`).innerHTML = `<b>${rep.after.maxAbsMm < 0.05 ? '0.0' : mm(rep.after.maxAbsMm)}mm</b> 직선`;
+  drawChart(r, rep);
+}
+probe.reportList = reports.map((r) => ({ weaponId: r.weaponId, ok: r.ok }));
+
+/* ───────────────────────── 미니 차트 (Z 편차 곡선) ───────────────────────── */
+function drawChart(r, rep) {
+  const cv = document.getElementById(`chart-${r}`);
+  const css = cv.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const W = Math.max(120, Math.round((css.width || 230) * dpr)), H = Math.max(80, Math.round((css.height || 200) * dpr));
+  cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, W, H);
+  const padL = 6 * dpr, padR = 6 * dpr, padT = 8 * dpr, padB = 14 * dpr;
+  const maxAbs = Math.max(2, rep.before.maxAbsMm * 1.12);
+  const t0 = rep.params.handleCutoff, t1 = rep.params.bladeEnd;
+  const xOf = (d) => padL + (W - padL - padR) * (0.5 + 0.5 * d / maxAbs);
+  const yOf = (t) => H - padB - (H - padT - padB) * ((t - t0) / (t1 - t0));
+  // 0 기준선
+  g.strokeStyle = 'rgba(255,216,140,0.85)'; g.lineWidth = 1.2 * dpr; g.setLineDash([4 * dpr, 4 * dpr]);
+  g.beginPath(); g.moveTo(xOf(0), padT); g.lineTo(xOf(0), H - padB); g.stroke(); g.setLineDash([]);
+  // ±눈금
+  g.strokeStyle = 'rgba(241,226,194,0.18)'; g.lineWidth = 1 * dpr;
+  for (const f of [-0.5, 0.5]) { const x = xOf(maxAbs * f); g.beginPath(); g.moveTo(x, padT); g.lineTo(x, H - padB); g.stroke(); }
+  // 보정 전 / 후 곡선
+  const drawCurve = (curve, color, width) => {
+    g.strokeStyle = color; g.lineWidth = width * dpr; g.lineJoin = 'round'; g.lineCap = 'round';
+    g.beginPath();
+    curve.t.forEach((t, i) => { const x = xOf(curve.devMm[i]), y = yOf(t); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.stroke();
+  };
+  drawCurve(rep.before.curve, '#ff8a6a', 2.2);
+  drawCurve(rep.after.curve, '#7dffb0', 2.4);
+  // 눈금 라벨
+  g.fillStyle = 'rgba(241,226,194,0.55)'; g.font = `${10 * dpr}px system-ui, sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'top';
+  g.fillText(`−${maxAbs.toFixed(0)}mm`, xOf(-maxAbs * 0.92), H - padB + 2 * dpr);
+  g.fillText('0', xOf(0), H - padB + 2 * dpr);
+  g.fillText(`+${maxAbs.toFixed(0)}mm`, xOf(maxAbs * 0.92), H - padB + 2 * dpr);
+}
+
+/* ───────────────────────── 카메라 · 뷰포트 ───────────────────────── */
+const GRID_X = [0, 4.2, 8.4, 12.6];
+const GRID_Y = [4.4, 0, -4.4];
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 120);
+const D = 24;
+const guideMat = new THREE.LineDashedMaterial({ color: 0xffd88c, dashSize: 0.018, gapSize: 0.014, transparent: true, opacity: 0.95, depthTest: false });
+const cutMat = new THREE.LineDashedMaterial({ color: 0x7fb8ff, dashSize: 0.012, gapSize: 0.012, transparent: true, opacity: 0.65, depthTest: false });
+
+/* 기준 중심선(zRef) 금색 점선 — 1px Line 대신 캔버스 점선 텍스처 판으로 그려 확실히 보이게 */
+let dashTex = null;
+function getDashTexture() {
+  if (dashTex) return dashTex;
+  const c = document.createElement('canvas'); c.width = 4; c.height = 64;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 4, 64);
+  g.fillStyle = '#ffd88c';
+  for (let y = 0; y < 64; y += 16) g.fillRect(0, y, 4, 9);
+  dashTex = new THREE.CanvasTexture(c);
+  dashTex.wrapS = dashTex.wrapT = THREE.RepeatWrapping;
+  dashTex.magFilter = THREE.LinearFilter;
+  dashTex.colorSpace = THREE.SRGBColorSpace;
+  return dashTex;
+}
+
+function addGuidePlane(x, y0, y1, zRef) {
+  const h = y1 - y0;
+  const geo = new THREE.PlaneGeometry(0.0032, h);
+  const tex = getDashTexture();
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.92, depthTest: false, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.rotation.y = Math.PI / 2;               // XY 평면 → YZ 평면(±X 시선용)
+  mesh.position.set(x, (y0 + y1) / 2, zRef);
+  mesh.renderOrder = 30;
+  // 점선 주기 0.036 (점 0.020 · 틈 0.016)
+  mat.map = tex.clone(); mat.map.needsUpdate = true; mat.map.repeat.set(1, Math.max(1, Math.round(h / 0.036)));
+  scene.add(mesh);
+}
+
+function addGuides() {
+  for (const inst of instances) {
+    const rep = reports[inst.row];
+    const o = rep.params;
+    const yInfo = rep.geometry;
+    const yCut = yInfo.ymin + o.handleCutoff * yInfo.H;
+    const yTop = yInfo.ymax + 0.03;
+    if (inst.col >= 2) {
+      // 기준 중심선 zRef (보정 전·후 모두 같은 기준선에 대고 본다)
+      const zRef = rep.before.zRef;
+      addGuidePlane(GRID_X[inst.col], GRID_Y[inst.row] + yCut - 0.02, GRID_Y[inst.row] + yTop, zRef);
+      // 손잡이/코등이 경계선(수평)
+      const pts2 = [new THREE.Vector3(GRID_X[inst.col], GRID_Y[inst.row] + yCut, zRef - 0.09), new THREE.Vector3(GRID_X[inst.col], GRID_Y[inst.row] + yCut, zRef + 0.09)];
+      const line2 = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts2), cutMat);
+      line2.computeLineDistances(); line2.renderOrder = 20; scene.add(line2);
+    }
+  }
+}
+
+let viewports = [];
+function layout() {
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  instancePositions();
+  viewports = [];
+  for (let r = 0; r < ROWS; r++) {
+    const rep = reports[r];
+    for (let c = 0; c < COLS; c++) {
+      const el = document.getElementById(`cell-${r}-${c}`);
+      const rc = el.getBoundingClientRect();
+      if (rc.width < 4 || rc.height < 4) continue;
+      viewports.push({ r, c, x: rc.left, yTop: rc.top, w: rc.width, h: rc.height, rep });
+    }
+  }
+  probe.viewports = viewports.map((v) => ({ r: v.r, c: v.c, w: Math.round(v.w), h: Math.round(v.h) }));
+}
+
+function instancePositions() {
+  for (const inst of instances) {
+    inst.root.position.set(GRID_X[inst.col], GRID_Y[inst.row], 0);
+  }
+}
+
+function configureCamera(vp) {
+  const { r, c, w, h, rep } = vp;
+  const x = GRID_X[c], y = GRID_Y[r];
+  const aspect = w / h;
+  let cy = y, hWorld;
+  if (c < 2) {
+    hWorld = 1.14; cy = y;
+    camera.position.set(x, cy, -D);          // −Z 정면 → +Z 시선
+  } else {
+    const o = rep.params, yi = rep.geometry;
+    const yCut = yi.ymin + o.handleCutoff * yi.H - 0.035;
+    const yTop = yi.ymax + 0.035;
+    hWorld = (yTop - yCut) * 1.02;
+    cy = y + (yTop + yCut) / 2;
+    camera.position.set(x + D, cy, rep.before.zRef);   // +X 시선(정측면 90°), zRef 중심
+  }
+  const wWorld = hWorld * aspect;
+  camera.left = -wWorld / 2; camera.right = wWorld / 2;
+  camera.top = hWorld / 2; camera.bottom = -hWorld / 2;
+  // 깊이 범위를 해당 인스턴스 근처로 좁혀 다른 셀의 무기가 앞을 가리지 않게 한다(측면 +X 시선은 X 깊이를 그대로 통과)
+  camera.near = D - 1.6; camera.far = D + 1.6;
+  if (c >= 2) camera.lookAt(x, cy, rep.before.zRef); else camera.lookAt(x, cy, 0);
+  camera.updateProjectionMatrix();
+}
+
+function render() {
+  const W = window.innerWidth, H = window.innerHeight;
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, W, H);
+  renderer.clear();
+  renderer.setScissorTest(true);
+  for (const vp of viewports) {
+    const glY = H - (vp.yTop + vp.h);
+    renderer.setViewport(vp.x, glY, vp.w, vp.h);
+    renderer.setScissor(vp.x, glY, vp.w, vp.h);
+    configureCamera(vp);
+    renderer.render(scene, camera);
+  }
+  renderer.setScissorTest(false);
+}
+
+/* ───────────────────────── 포커스(단일 확대 · 드래그 회전) 모드 ───────────────────────── */
+let focusState = null;
+function setupFocus() {
+  const wid = WEAPONS.find((w) => w.id === focusId) ? focusId : WEAPONS[0].id;
+  document.body.classList.add('focus');
+  const r = WEAPONS.findIndex((w) => w.id === wid);
+  const rep = reports[r];
+  const bar = document.getElementById('focusBar');
+  bar.innerHTML = WEAPONS.map((w) => `<button data-w="${w.id}" class="${w.id === wid ? 'on' : ''}">${w.ico} ${(WEAPON_STRAIGHT_PRESETS[w.id] || {}).labelKo}</button>`).join('')
+    + `<button id="fbToggle">보정 전 ↔ 보정 후</button><button id="fbView">정면 ↔ 정측면 90°</button>`;
+  const st = { r, side: params.get('view') === 'side', after: params.get('after') !== '0', yaw: params.get('view') === 'side' ? Math.PI / 2 : 0, pitch: 0, drag: null };
+  focusState = st;
+  const info = document.getElementById('focusInfo');
+  const update = () => {
+    const rr = reports[st.r];
+    info.innerHTML = `<b style="color:var(--gold)">${WEAPONS[st.r].ico} ${rr.labelKo || WEAPONS[st.r].id}</b> · ${st.after ? '보정 후' : '보정 전'} · ${st.side ? '정측면 90°' : '정면'}<br>측면 최대 편차 <b style="color:${st.after ? 'var(--good)' : 'var(--bad)'}">${(st.after ? rr.after.maxAbsMm : rr.before.maxAbsMm).toFixed(1)}mm</b> · 칼날 길이 대비 ${(st.after ? rr.after.bendRatioPct : rr.before.bendRatioPct).toFixed(2)}%`;
+    for (const b of bar.querySelectorAll('button[data-w]')) b.classList.toggle('on', b.dataset.w === WEAPONS[st.r].id);
+  };
+  bar.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.w) { st.r = WEAPONS.findIndex((w) => w.id === b.dataset.w); }
+    else if (b.id === 'fbToggle') st.after = !st.after;
+    else if (b.id === 'fbView') { st.side = !st.side; st.yaw = st.side ? Math.PI / 2 : 0; st.pitch = 0; }
+    update();
+  });
+  canvas.addEventListener('pointerdown', (e) => { st.drag = { x: e.clientX, y: e.clientY, yaw: st.yaw, pitch: st.pitch }; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointermove', (e) => { if (!st.drag) return; st.yaw = st.drag.yaw + (e.clientX - st.drag.x) * 0.008; st.pitch = Math.max(-1.2, Math.min(1.2, st.drag.pitch + (e.clientY - st.drag.y) * 0.006)); st.side = true; update(); });
+  canvas.addEventListener('pointerup', () => { st.drag = null; });
+  update();
+  // 인스턴스 배치: 포커스 무기만 원점으로
+  for (const inst of instances) inst.root.visible = (inst.row === st.r && ((inst.col >= 2) === st.after) && ((inst.col % 2) === (st.after ? 0 : 1) || true));
+  return st;
+}
+
+function renderFocus() {
+  const st = focusState;
+  const W = window.innerWidth, H = window.innerHeight;
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, W, H);
+  renderer.clear();
+  const rep = reports[st.r];
+  const o = rep.params, yi = rep.geometry;
+  const hWorld = 1.16, wWorld = hWorld * (W / H);
+  camera.left = -wWorld / 2; camera.right = wWorld / 2; camera.top = hWorld / 2; camera.bottom = -hWorld / 2;
+  camera.near = 0.1; camera.far = 100;
+  const R = 6;
+  const cx = R * Math.sin(st.yaw) * Math.cos(st.pitch), cy = R * Math.sin(st.pitch), cz = R * Math.cos(st.yaw) * Math.cos(st.pitch);
+  const look = new THREE.Vector3(0, 0, st.side ? rep.before.zRef : 0);
+  camera.position.set(cx, cy, cz).add(look);
+  camera.lookAt(look);
+  camera.updateProjectionMatrix();
+  // 포커스 대상 인스턴스: 해당 row 의 col 중 (정면=0/1, 측면=2/3) → 한 개만 원점에
+  const col = st.side ? (st.after ? 3 : 2) : (st.after ? 1 : 0);
+  for (const inst of instances) {
+    const on = inst.row === st.r && inst.col === col;
+    inst.root.visible = on;
+    if (on) inst.root.position.set(0, 0, 0);
+  }
+  renderer.render(scene, camera);
+}
+
+/* ───────────────────────── 시작 ───────────────────────── */
+if (focusId) setupFocus();
+addGuides();
+layout();
+window.addEventListener('resize', () => { layout(); for (let r = 0; r < ROWS; r++) drawChart(r, reports[r]); });
+board.addEventListener('scroll', () => { layout(); }, { passive: true });
+
+let frameCount = 0;
+function loop() {
+  if (focusState) renderFocus(); else render();
+  frameCount++; probe.frames = frameCount;
+  if (!probe.ready && frameCount >= 3) {
+    probe.ready = true;
+    const b = document.getElementById('boot'); if (b) b.classList.add('hide');
+  }
+  requestAnimationFrame(loop);
+}
+loop();
+
+/* Playwright 검수용 — 뷰포트 강제 재배치 + 정보 */
+window.__WEAPON_STRAIGHT_INFO__ = () => ({
+  ready: probe.ready, frames: probe.frames, errors: probe.errors.slice(0, 10), mode: probe.mode,
+  reports: probe.reports, viewports: probe.viewports
+});
+window.__WEAPON_STRAIGHT_DEBUG__ = () => instances.map((inst) => {
+  let zTop = 0, n = 0, geo = null;
+  inst.root.traverse((o) => {
+    if (o.isMesh) {
+      geo = o.geometry;
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) if (pos.getY(i) > 0.45) { zTop += pos.getZ(i); n++; }
+    }
+  });
+  return { row: inst.row, col: inst.col, pos: inst.root.position.toArray().map((x) => +x.toFixed(2)), zTopMean: n ? +(zTop / n).toFixed(4) : null, uuid: geo ? geo.uuid.slice(0, 8) : null };
+});
+window.__WEAPON_STRAIGHT_RELAYOUT__ = () => { layout(); for (let r = 0; r < ROWS; r++) drawChart(r, reports[r]); return viewports.length; };
+</script>
+</body>
+</html>
