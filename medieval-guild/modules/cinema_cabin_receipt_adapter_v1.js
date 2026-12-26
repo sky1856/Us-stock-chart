@@ -1,4 +1,4 @@
-// cinema_cabin_receipt_adapter_v1 v1.2.0 — #776 실제 결과 → #780 오두막 receipt
+// cinema_cabin_receipt_adapter_v1 v1.2.1 — #776 실제 결과 → #780 오두막 receipt
 // 닷 8080695972: timing {1,1,1}·자칭 sha256/1x1 치수·같은 attempt에 receiptId만
 // 다른 이중 소비·AV1 MP4/WebM assetId 충돌을 차단한다.
 // - requiredSpanMs는 호스트 정본(durationMs-750-startPositionMs)과 정확히
@@ -9,9 +9,15 @@
 //   한다. 자칭 해시만으로는 통과하지 않는다.
 // - 소비 unique 키는 receiptId가 아니라 accountId+saveId+attemptId다.
 // 구조/모의 검증일 뿐 실제 재생 증명 아님: verified/applied=false.
+// 참조 소비 ledger(createCabinReceiptLedgerReference)는 메모리 전용이다.
+// 프로세스 재시작·객체 재생성 시 소비 상태가 사라지며 영속 원장이 아니다.
+// 이 모듈의 consumeCabinReceipt와 cabin 저장은 한 트랜잭션이 아니다.
+// 두 작업의 원자적 커밋/롤백 결합은 제공하지도, 증명하지도 않는다.
 // 실제 호스트 영속 원장(unique 제약·원자 소비)과 실기기 재생은 미검증이다.
+// 실원장 연결 전 PASS 범위는 모듈 QA로 제한된다. 영속 소비, cabin 저장
+// 원자성, 호스트 통합, 실기기 재생의 통과를 뜻하지 않는다.
 export const MODULE_ID = 'cinema_cabin_receipt_adapter_v1';
-export const VERSION = '1.2.0';
+export const VERSION = '1.2.1';
 export const BLOCK_META = Object.freeze({
   id: MODULE_ID, version: VERSION, kind: 'pure',
   deps: Object.freeze(['cinema_host_adapter_v1@1.1.0', 'ai_cabin_opening_sequence_v1@1.2.0']),
@@ -34,8 +40,29 @@ export const CABIN_RECEIPT_LEDGER_CONTRACT = Object.freeze({
     + 'consumeCabinReceipt(q)}} synchronous; q carries every boundField',
   persistence: 'host durable store with unique(accountId,saveId,attemptId) '
     + 'required; in-memory reference below is contract-test only',
+  referenceLedger: Object.freeze({
+    storage: 'memory-only',
+    durable: false,
+    scope: 'contract-test reference only; consumption state is lost on '
+      + 'process restart or ledger recreation',
+  }),
+  transactionBoundary: Object.freeze({
+    cabinSaveAtomicWithConsume: false,
+    scope: 'consumeCabinReceipt and cabin save are not one transaction in '
+      + 'this module; no atomic commit/rollback coupling is provided or proven',
+  }),
+  passScope: Object.freeze({
+    beforeRealHostLedger: 'module-qa-only',
+    excludes: Object.freeze([
+      'durable consumption',
+      'cabin-save atomicity',
+      'host integration',
+      'real-device playback',
+    ]),
+  }),
   verified: false,
   applied: false,
+  releaseReady: false,
 });
 const TEMPLATE_ID = 'father_flashback';
 const CABIN_ASSET_ID = 'father-flashback.mp4';
@@ -106,8 +133,10 @@ const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:\-]{0,127}$/;
 const attemptKeyOf = (r) => `${r.accountId}|${r.saveId}|${r.attemptId}`;
 const sameAuthority = (a, b) => AUTHORITY_FIELDS.every((k) => a[k] === b[k]);
 
-// 계약 테스트용 참조 소비 원장. 메모리에만 있어 영속성 없음 — 실제 호스트는
+// 계약 테스트용 참조 소비 원장. 메모리 전용이라 영속성 없음 — 실제 호스트는
 // 같은 lookup/consume 의미를 영속 저장소(unique 제약)로 구현해야 한다.
+// 이 참조 원장의 소비와 cabin 저장은 한 트랜잭션이 아니며, 이 구현을
+// 통과해도 실원장 연결 전에는 모듈 QA 범위만 통과한 것이다.
 // 발급 레코드는 boundFields 전부를 담아야 하며, 하나라도 빠지거나 다르면
 // 조회/소비 모두 실패한다. 소비 unique는 account+save+attempt 단위다.
 export function createCabinReceiptLedgerReference(issuedReceipts = []) {

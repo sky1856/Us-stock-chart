@@ -40,15 +40,37 @@ const portsFor = (r, over) => ({
 });
 const ports = () => portsFor(result());
 
-t('v1.2.0 contract: unique key + bound fields, verified/applied=false', () => {
-  assert.equal(VERSION, '1.2.0');
+t('v1.2.1 contract: memory-only reference, non-atomic cabin save, module-QA-only pass scope', () => {
+  assert.equal(VERSION, '1.2.1');
   assert.deepEqual([...CABIN_RECEIPT_LEDGER_CONTRACT.uniqueKeyFields],
     ['accountId', 'saveId', 'attemptId']);
   for (const f of ['sha256', 'bytes', 'width', 'height', 'coveredSpanMs', 'saveId']) {
     assert.ok(CABIN_RECEIPT_LEDGER_CONTRACT.boundFields.includes(f), f);
   }
+  assert.equal(CABIN_RECEIPT_LEDGER_CONTRACT.referenceLedger.storage, 'memory-only');
+  assert.equal(CABIN_RECEIPT_LEDGER_CONTRACT.referenceLedger.durable, false);
+  assert.match(CABIN_RECEIPT_LEDGER_CONTRACT.referenceLedger.scope, /contract-test reference only/);
+  assert.equal(
+    CABIN_RECEIPT_LEDGER_CONTRACT.transactionBoundary.cabinSaveAtomicWithConsume,
+    false,
+  );
+  assert.match(
+    CABIN_RECEIPT_LEDGER_CONTRACT.transactionBoundary.scope,
+    /not one transaction/,
+  );
+  assert.equal(
+    CABIN_RECEIPT_LEDGER_CONTRACT.passScope.beforeRealHostLedger,
+    'module-qa-only',
+  );
+  assert.deepEqual([...CABIN_RECEIPT_LEDGER_CONTRACT.passScope.excludes], [
+    'durable consumption',
+    'cabin-save atomicity',
+    'host integration',
+    'real-device playback',
+  ]);
   assert.equal(CABIN_RECEIPT_LEDGER_CONTRACT.verified, false);
   assert.equal(CABIN_RECEIPT_LEDGER_CONTRACT.applied, false);
+  assert.equal(CABIN_RECEIPT_LEDGER_CONTRACT.releaseReady, false);
 });
 t('normal 20.02s adapts; same receipt reuse / other account / other save rejected', () => {
   const p = ports();
