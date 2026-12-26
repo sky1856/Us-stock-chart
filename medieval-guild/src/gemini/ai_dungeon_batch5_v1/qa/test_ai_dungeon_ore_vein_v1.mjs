@@ -41,7 +41,7 @@ function defeat(state, receiptId, ledger) {
 }
 
 test('Canonical IDs, version, and 35% rate', () => {
-  assert.equal(VERSION, '1.8.0');
+  assert.equal(VERSION, '1.8.1');
   assert.equal(DUNGEON_ID, 'ore_vein');
   assert.equal(BOSS_ID, 'boss_rustpick');
   assert.equal(UNIQUE_DROP_ID, 'wind_boots');
@@ -574,6 +574,15 @@ test('#780 P0: readback이 증명 못 하면 indeterminate 잠금 -> 해소 후 
   assert.equal(rb.revision, 1);
   assert.equal(rb.recoveryRequired, true);
   assert.equal(rb.pendingReceiptId, 'ind-1');
+  // pending이 남아 있는 동안 회복 API도 착지 분류만으로 확정하지
+  // 않는다 (닷 8089294495). 해소는 같은 요청 compareAndCommit뿐이다.
+  const pendingHold = recoverOreVeinRewardState(s,
+    { hostReceipt: hostReceipt('day_1', 'ind-1', 0) }, { rewardLedger: ledger });
+  assert.equal(pendingHold.ok, false);
+  assert.equal(pendingHold.reason, 'LEDGER_RECOVERY_HOLD');
+  assert.equal(pendingHold.commitOutcome, 'indeterminate');
+  assert.equal(pendingHold.retryable, false);
+  assert.equal(pendingHold.recoveryRequired, true);
   // 다른 요청은 여전히 잠금, 정확히 같은 요청만 1회 recovered 확정.
   assert.equal(defeat(s, 'ind-other', ledger).reason, 'LEDGER_RECOVERY_REQUIRED');
   const recovered = defeat(s, 'ind-1', ledger);
@@ -1201,4 +1210,65 @@ test('닷 8088482410 P0: 미착지 입증+pending 없음일 때만 not_committed
   assert.equal(held.commitOutcome, 'indeterminate');
   assert.equal(held.retryable, false);
   assert.equal(held.recoveryRequired, true);
+});
+
+test('닷 8089294495 pending 경계: 사후 readback pending이면 응답 종류와 무관하게 HOLD', () => {
+  // 실제 참조 원장이 commit한 뒤 readback에만 pending을 붙인다.
+  // (1) throw (2) indeterminate (3) 정확한 success 모두 confirmed/DROP 금지.
+  for (const mode of ['throw', 'indeterminate', 'success']) {
+    const inner = createOreVeinRewardLedgerReference();
+    let committed = false;
+    const host = {
+      compareAndCommit: (req) => {
+        const res = inner.compareAndCommit(req);
+        committed = true;
+        if (mode === 'throw') throw new Error('ack lost');
+        if (mode === 'indeterminate') return { ok: false, outcome: 'indeterminate' };
+        return res;
+      },
+      readback: (q) => {
+        const r = inner.readback(q);
+        return committed
+          ? { ...r, recoveryRequired: true, pendingReceiptId: 'tx' }
+          : r;
+      },
+    };
+    const held = defeat(boundState('day_1', 2), 'tx', host);
+    assert.equal(held.ok, false, mode);
+    assert.equal(held.commitOutcome, 'indeterminate', mode);
+    assert.equal(held.retryable, false, mode);
+    assert.equal(held.recoveryRequired, true, mode);
+    assert.equal(held.state, undefined, mode);
+    assert.equal(held.events, undefined, mode); // DROP 재발행/확정 없음
+  }
+  // (4) 회복 API: 미착지 정본 + pending이면 not_committed/retryable 금지.
+  // pendingReceiptId만 있고 recoveryRequired 플래그가 없어도 pending이다.
+  const empty = createOreVeinRewardLedgerReference();
+  const pendingEmpty = {
+    compareAndCommit: (req) => empty.compareAndCommit(req),
+    readback: (q) => ({ ...empty.readback(q), pendingReceiptId: 'tx' }),
+  };
+  const notLanded = recoverOreVeinRewardState(boundState('day_1', 2),
+    { hostReceipt: hostReceipt('day_1', 'tx', 0) },
+    { rewardLedger: pendingEmpty });
+  assert.equal(notLanded.ok, false);
+  assert.equal(notLanded.reason, 'LEDGER_RECOVERY_HOLD');
+  assert.equal(notLanded.commitOutcome, 'indeterminate');
+  assert.equal(notLanded.retryable, false);
+  assert.equal(notLanded.recoveryRequired, true);
+  // 착지 정본 + pending도 동일하게 HOLD (양쪽 동일 규칙).
+  const landedInner = createOreVeinRewardLedgerReference();
+  assert.equal(defeat(boundState('day_1', 2), 'tx', landedInner).ok, true);
+  const pendingLanded = {
+    compareAndCommit: (req) => landedInner.compareAndCommit(req),
+    readback: (q) => ({ ...landedInner.readback(q),
+      recoveryRequired: true, pendingReceiptId: 'tx' }),
+  };
+  const landed = recoverOreVeinRewardState(boundState('day_1', 2),
+    { hostReceipt: hostReceipt('day_1', 'tx', 0) },
+    { rewardLedger: pendingLanded });
+  assert.equal(landed.ok, false);
+  assert.equal(landed.commitOutcome, 'indeterminate');
+  assert.equal(landed.retryable, false);
+  assert.equal(landed.recoveryRequired, true);
 });

@@ -1,4 +1,12 @@
-// ai_dungeon_ore_vein_v1 v1.8.0 — 반복 던전 순수 모듈 (본편 미배선)
+// ai_dungeon_ore_vein_v1 v1.8.1 — 반복 던전 순수 모듈 (본편 미배선)
+// v1.8.1 (#780 pending 경계, 닷 8089294495): 사후 readback에
+//   recoveryRequired/pendingReceiptId가 남아 있으면 착지 분류만으로
+//   confirmed/DROP을 주지 않는다. pending 검증은 단일 분류 함수
+//   classifyCommitReadback에서 일괄 수행해 throw/indeterminate/정확한
+//   success 응답 모두 indeterminate HOLD이며, recoverOreVeinRewardState도
+//   미착지/착지 양쪽 모두 pending이면 확정/재시도 금지다. 해소는 정확히
+//   같은 요청의 compareAndCommit이 pending을 지운 뒤 깨끗한 readback으로만
+//   가능하다.
 // v1.8.0 (#780 P0, 닷 8088482410): compareAndCommit이 실제로 착지한 뒤
 //   호스트가 LEDGER_PERSIST_FAILED/SAVE_REVISION_CONFLICT/
 //   LEDGER_COMMIT_IN_PROGRESS 같은 확정 거절 문자열로 false를 반환해도
@@ -35,7 +43,7 @@
 //   가짜 PASS로 치지 않는다. 지급 확률(35%)·정본 정책 무변경,
 //   verified/applied=false 유지.
 export const MODULE_ID = 'ai_dungeon_ore_vein_v1';
-export const VERSION = '1.8.0';
+export const VERSION = '1.8.1';
 
 // Canonical IDs (main DUNGEON_META.ore_vein). Legacy aliases
 // ('hidden_ore_vein' / 'rusty_pickaxe_giant' / 'wind_ripper_boots')
@@ -127,9 +135,11 @@ export const ORE_VEIN_LEDGER_CONTRACT = Object.freeze({
   // recovered로 확정되거나, 재시작 후에는 recoverOreVeinRewardState가
   // readback 증거(revision+1, receipt/day prefix, inventory)로 state를
   // 동기화한다 (DROP 이벤트 재발행 없음, 이미 복원된 state는 재지급 불가).
-  recovery: 'indeterminate -> readback reconciliation first; exact-request '
-    + 'recovered confirm once, or recoverOreVeinRewardState(state, {hostReceipt}, ports) '
-    + 'with readback proof; no DROP re-emission, no unconditional re-grant',
+  recovery: 'indeterminate/pending (recoveryRequired or pendingReceiptId on '
+    + 'readback) -> no confirm and no retry from classification alone, on '
+    + 'either the commit or recoverOreVeinRewardState path, landed or not; '
+    + 'only the exact request compareAndCommit clearing pending followed by '
+    + 'a clean readback confirms once; no DROP re-emission, no re-grant',
   // 미검증 범위 명시: 참조 원장 통과는 실제 호스트 영속 CAS나 오두막
   // 소비+save 원자 연동의 검증이 아니다.
   unverified: Object.freeze([
@@ -1036,6 +1046,17 @@ export function recoverOreVeinRewardState(state, input, ports = undefined) {
     });
   }
   const rb = read.parsed;
+  // pending 경계(닷 8089294495): 미착지/착지 어느 쪽이든 pending이
+  // 남아 있으면 회복 API는 확정도 재시도 가능 표시도 주지 않는다.
+  // 해소는 정확히 같은 요청의 compareAndCommit이 pending을 지운 뒤
+  // 깨끗한 readback으로 다시 들어오는 경로뿐이다.
+  if (rb.recoveryRequired === true || rb.pendingReceiptId !== undefined) {
+    return fail('LEDGER_RECOVERY_HOLD', undefined, {
+      commitOutcome: 'indeterminate', recovered: false, retryable: false,
+      recoveryRequired: true,
+      ...(rb.pendingReceiptId ? { pendingReceiptId: rb.pendingReceiptId } : {}),
+    });
+  }
   const prefixReceipts = snap.rewardReceipts.map((r) => r.receiptId);
   const prefixDays = snap.rewardReceipts.map((r) => r.dayKey);
   const prefixMatches = (count) => rb.receiptIds.slice(0, count).join('\n') === prefixReceipts.join('\n')
@@ -1137,7 +1158,10 @@ function parseReadbackResult(result, accountId) {
   if (res.ledgerDigest !== undefined && res.ledgerDigest !== ledgerDigest) return null;
   return {
     revision: res.revision, receiptIds, dayKeys, inventory, ledgerDigest,
-    recoveryRequired: res.recoveryRequired === true,
+    // pendingReceiptId만 있어도 pending이다: 플래그 누락으로 확정 경로를
+    // 우회하지 못하게 여기서 recoveryRequired로 정규화한다.
+    recoveryRequired: res.recoveryRequired === true
+      || res.pendingReceiptId !== undefined,
     pendingReceiptId: res.pendingReceiptId,
   };
 }
@@ -1159,11 +1183,15 @@ function isThenable(value) {
 //   inventory가 커밋 후 상태와 정확히 일치 (이후 커밋이 더 쌓여도 성립)
 // - not_committed: revision/prefix/inventory/digest가 커밋 전과 정확히
 //   같고 이번 receipt/day가 없음 (안전 재시도의 유일한 근거)
+// - pending: recoveryRequired/pendingReceiptId가 남아 있음. 착지/미착지
+//   분류(underlying)와 무관하게 확정·재시도 근거가 되지 못한다 (닷
+//   8089294495). pending 검증은 이 단일 분류 함수에서만 일괄 수행한다.
 // - unprovable: readback 실패/손상/prefix 불일치/부분 착지 등 그 외 전부
 function classifyCommitReadback(ledger, request) {
   const read = callLedgerReadback(ledger, request.accountId);
-  if (!read.ok) return { classification: 'unprovable', read, rb: null };
+  if (!read.ok) return { classification: 'unprovable', underlying: 'unprovable', pending: false, read, rb: null };
   const rb = read.parsed;
+  const pending = rb.recoveryRequired === true || rb.pendingReceiptId !== undefined;
   const prefixReceiptsMatch = arraysEqual(
     rb.receiptIds.slice(0, request.expectedSaveRevision), request.expectedReceiptIds,
   );
@@ -1176,7 +1204,7 @@ function classifyCommitReadback(ledger, request) {
     && rb.receiptIds[request.expectedSaveRevision] === request.receiptId
     && rb.dayKeys[request.expectedSaveRevision] === request.dayKey
     && arraysEqual(rb.inventory, afterInventory)) {
-    return { classification: 'landed', read, rb };
+    return { classification: pending ? 'pending' : 'landed', underlying: 'landed', pending, read, rb };
   }
   if (rb.revision === request.expectedSaveRevision
     && arraysEqual(rb.receiptIds, request.expectedReceiptIds)
@@ -1185,9 +1213,9 @@ function classifyCommitReadback(ledger, request) {
     && rb.ledgerDigest === request.expectedLedgerDigest
     && !rb.receiptIds.includes(request.receiptId)
     && !rb.dayKeys.includes(request.dayKey)) {
-    return { classification: 'not_committed', read, rb };
+    return { classification: pending ? 'pending' : 'not_committed', underlying: 'not_committed', pending, read, rb };
   }
-  return { classification: 'unprovable', read, rb };
+  return { classification: pending ? 'pending' : 'unprovable', underlying: 'unprovable', pending, read, rb };
 }
 
 function readbackProvesCommit(ledger, request) {
@@ -1233,10 +1261,14 @@ function commitRewardToLedger(ports, request) {
   // 커밋을 시도조차 하지 않아 상대 원장을 건드리지 않는다. 정확히 같은
   // tx가 이미 착지한 경우만 원장 판정(복원 확정/중복 거절)에 맡긴다.
   const pre = classifyCommitReadback(ledger, request);
-  if (pre.rb?.recoveryRequired
-    && pre.rb.pendingReceiptId !== request.receiptId
-    && (pre.rb.pendingReceiptId !== undefined
-      || pre.classification !== 'landed')) {
+  // pending 진입 규칙: 다른 tx의 pending이거나, 자기 pending이라도 아직
+  // 착지가 입증되지 않았으면 재시도/확정 금지 HOLD다. 자기 pending +
+  // 착지 입증(underlying landed)인 경우만 정확히 같은 요청의
+  // compareAndCommit으로 pending을 지우는 해소 경로를 허용하고, 그 뒤
+  // 사후 readback이 깨끗할 때만 확정한다.
+  if (pre.pending
+    && !(pre.rb.pendingReceiptId === request.receiptId
+      && pre.underlying === 'landed')) {
     return { ok: false, reason: 'LEDGER_RECOVERY_REQUIRED',
       ledgerReason: 'LEDGER_RECOVERY_REQUIRED',
       commitOutcome: 'indeterminate', retryable: false, recoveryRequired: true };
