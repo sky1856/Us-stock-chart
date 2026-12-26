@@ -1,0 +1,1064 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0907">
+<meta name="color-scheme" content="dark">
+<title>1막 월드 라우터 실연결 데모 — 마을 ↔ 여관 ↔ 사냥터 ↔ 던전 3종</title>
+<!-- 다크엔진 1막 3D 씬 4종(고향 마을 · 여관 실내 · 동쪽 사냥터 3구역 · 던전 3종)을
+     단일 월드 라우터(act1_world_router.js)에 실제로 물려 한 페이지에서 전환하는 통합 검증 하네스.
+     · 신규 파일 — 기존 act1.html · act1_*_darkengine.js · src/act1/act1_world_router.js 0줄 수정 -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
+<style>
+:root{
+  --gold:#d9b062; --gold-hi:#ffe6b0; --gold-lo:#8b6137;
+  --ink:#f3e7ce; --muted:#b9a789;
+  --panel:rgba(16,12,8,.74); --line:rgba(214,168,92,.44);
+  --safe:#9bd795; --danger:#f2a67e;
+  --serif:"Noto Serif KR","Nanum Myeongjo","Apple SD Gothic Neo",Georgia,serif;
+  --sans:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  --sat:env(safe-area-inset-top,0px); --sar:env(safe-area-inset-right,0px);
+  --sab:env(safe-area-inset-bottom,0px); --sal:env(safe-area-inset-left,0px);
+}
+*{box-sizing:border-box;}
+html,body{margin:0;height:100%;overflow:hidden;background:#0b0907;}
+body{font-family:var(--sans);color:var(--ink);-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none;touch-action:none;}
+
+/* ── 3D 무대 3종(마을 · 사냥터 · 실내[여관/던전]) ── */
+#wdStages{position:fixed;inset:0;z-index:0;background:#0b0907;}
+.wd-stage{position:absolute;inset:0;display:none;overflow:hidden;}
+.wd-stage.is-on{display:block;}
+.wd-stage canvas{display:block;width:100%;height:100%;outline:none;touch-action:none;}
+
+#wdVignette{position:fixed;inset:0;z-index:2;pointer-events:none;
+  background:
+    radial-gradient(125% 100% at 50% 46%, rgba(0,0,0,0) 58%, rgba(12,6,2,.44) 100%),
+    linear-gradient(180deg, rgba(14,8,3,.46) 0%, rgba(0,0,0,0) 17%, rgba(0,0,0,0) 80%, rgba(10,5,2,.58) 100%);}
+
+/* ── 전환 페이드 오버레이 (라우터 ①페이드 아웃 240ms · ⑥페이드 인 320ms) ── */
+#wdFade{position:fixed;inset:0;z-index:40;background:#080605;opacity:0;pointer-events:none;
+  transition-property:opacity;transition-timing-function:linear;transition-duration:240ms;will-change:opacity;}
+
+/* ── 좌상단 — 존 카드 ── */
+#wdZoneCard{position:fixed;left:calc(18px + var(--sal));top:calc(16px + var(--sat));z-index:10;
+  max-width:min(50vw,560px);padding:10px 18px 12px 16px;border-radius:14px;
+  background:var(--panel);border:1px solid var(--line);box-shadow:0 8px 26px rgba(0,0,0,.42);
+  backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);pointer-events:none;}
+#wdZoneCard .wd-overline{font:700 10px var(--sans);letter-spacing:.2em;color:var(--gold);opacity:.92;}
+#wdZoneCard .wd-zone-name{display:block;margin-top:3px;font:800 22px/1.15 var(--serif);letter-spacing:.01em;
+  color:var(--gold-hi);text-shadow:0 2px 6px rgba(0,0,0,.7);white-space:nowrap;}
+#wdZoneCard .wd-zone-sub{display:block;margin-top:4px;font-style:normal;font-size:12px;line-height:1.45;color:var(--ink);opacity:.9;}
+#wdZoneCard .wd-zone-scene{display:inline-block;margin-top:8px;padding:3px 9px;border-radius:7px;font-size:10px;
+  letter-spacing:.02em;color:var(--gold-hi);background:rgba(201,164,76,.14);border:1px solid rgba(214,168,92,.3);}
+
+/* ── 우상단 — 상태 배지 (BGM · 자세 · 안전지대 · 스폰 · 전환) ── */
+#wdBadges{position:fixed;right:calc(18px + var(--sar));top:calc(16px + var(--sat));z-index:10;
+  display:grid;gap:6px;justify-items:end;pointer-events:none;}
+.wd-badge{display:flex;align-items:center;gap:7px;max-width:100%;padding:6px 12px;border-radius:999px;
+  background:var(--panel);border:1px solid var(--line);font-size:12px;white-space:nowrap;
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);}
+.wd-badge .wd-k{font:700 9.5px var(--sans);letter-spacing:.14em;color:var(--muted);}
+.wd-badge b{color:var(--gold-hi);font-weight:800;}
+.wd-badge .wd-sub{font-size:10.5px;color:var(--muted);}
+.wd-badge .wd-led{width:7px;height:7px;border-radius:50%;background:var(--gold);box-shadow:0 0 7px rgba(255,220,150,.7);flex:none;}
+.wd-badge.is-safe{border-color:rgba(130,200,130,.55);}
+.wd-badge.is-safe b{color:#c2ecbb;}
+.wd-badge.is-danger{border-color:rgba(230,140,90,.55);}
+.wd-badge.is-danger b{color:#f8c7a4;}
+
+/* ── 하단 중앙 — 장소 이동 네비게이션(라우터 노드 링크 + 마을 귀환 포탈) ── */
+#wdNav{position:fixed;left:50%;bottom:calc(14px + var(--sab));transform:translateX(-50%);z-index:12;
+  display:flex;flex-wrap:wrap;gap:7px;justify-content:center;max-width:calc(100vw - 24px);
+  padding:7px 9px;border-radius:16px;background:rgba(12,9,6,.8);border:1px solid var(--line);
+  box-shadow:0 10px 30px rgba(0,0,0,.5);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);}
+#wdNav button{appearance:none;cursor:pointer;font:700 12.5px var(--sans);letter-spacing:.01em;color:var(--ink);
+  padding:8px 14px;border-radius:10px;border:1px solid rgba(214,168,92,.46);
+  background:linear-gradient(180deg,rgba(42,32,21,.88),rgba(18,14,10,.88));white-space:nowrap;
+  transition:border-color .15s, color .15s, background .15s;}
+#wdNav button:hover{border-color:var(--gold-hi);color:#fff;}
+#wdNav button:active{background:rgba(201,164,76,.2);}
+#wdNav button.wd-primary{color:#241506;background:linear-gradient(180deg,#f4d596,#c9943f);border-color:#ffe6b0;}
+
+/* ── 좌측(존 카드 아래) — 전환 기록 ── */
+#wdLog{position:fixed;left:calc(18px + var(--sal));top:calc(150px + var(--sat));z-index:10;
+  display:grid;gap:4px;max-width:min(42vw,430px);pointer-events:none;}
+#wdLog div{padding:3px 9px;border-radius:8px;font-size:10.5px;line-height:1.35;color:var(--ink);
+  background:rgba(12,9,6,.62);border:1px solid rgba(214,168,92,.22);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#wdLog div.is-new{color:var(--gold-hi);border-color:rgba(214,168,92,.52);}
+#wdLog div.is-fail{color:#f8c7a4;border-color:rgba(230,140,90,.5);}
+
+/* ── 부팅 오버레이 ── */
+#wdBoot{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;
+  background:radial-gradient(100% 90% at 50% 42%,#18120c 0%,#0b0907 70%);transition:opacity .45s ease;}
+#wdBoot.is-leave{opacity:0;pointer-events:none;}
+#wdBoot .wd-boot-card{text-align:center;border:1px solid var(--line);border-radius:14px;padding:20px 32px;background:var(--panel);}
+#wdBoot b{display:block;font:800 17px var(--serif);letter-spacing:.04em;color:var(--gold-hi);}
+#wdBoot span{display:block;margin-top:7px;font-size:12px;letter-spacing:.06em;color:var(--muted);}
+#wdBoot .wd-boot-bar{width:230px;height:3px;margin:12px auto 0;border-radius:2px;background:rgba(201,164,76,.16);overflow:hidden;}
+#wdBoot .wd-boot-bar i{display:block;height:100%;width:36%;border-radius:2px;background:linear-gradient(90deg,var(--gold-lo),var(--gold-hi));animation:wdboot 1.05s ease-in-out infinite alternate;}
+@keyframes wdboot{from{transform:translateX(-70%)}to{transform:translateX(240%)}}
+</style>
+</head>
+<body>
+<div id="wdStages">
+  <div class="wd-stage" id="wdStage-village" aria-label="고향 마을 3D 씬"></div>
+  <div class="wd-stage" id="wdStage-east-field" aria-label="동쪽 사냥터 3D 씬"></div>
+  <div class="wd-stage" id="wdStage-interior" aria-label="여관·던전 실내 3D 씬"></div>
+</div>
+<div id="wdVignette" aria-hidden="true"></div>
+<div id="wdFade" aria-hidden="true"></div>
+
+<header id="wdZoneCard">
+  <div class="wd-overline">꺼져가는 등불의 순례 · 1막 — 월드 라우터 실연결</div>
+  <b class="wd-zone-name" id="wdZoneName">—</b>
+  <i class="wd-zone-sub" id="wdZoneSub"></i>
+  <small class="wd-zone-scene" id="wdScene">—</small>
+</header>
+
+<aside id="wdBadges" aria-label="월드 상태">
+  <div class="wd-badge" id="wdBadgeBgm"><span class="wd-led"></span><span class="wd-k">BGM</span><b id="wdBgm">—</b><span class="wd-sub" id="wdBgmSub"></span></div>
+  <div class="wd-badge" id="wdBadgeStance"><span class="wd-k">자세</span><b id="wdStance">—</b><span class="wd-sub" id="wdStanceSub"></span></div>
+  <div class="wd-badge" id="wdBadgeSafe"><span class="wd-k">안전지대</span><b id="wdSafe">—</b><span class="wd-sub" id="wdSafeSub"></span></div>
+  <div class="wd-badge" id="wdBadgeSpawn"><span class="wd-k">스폰</span><b id="wdSpawnTag">—</b><span class="wd-sub" id="wdSpawnPos">—</span></div>
+  <div class="wd-badge" id="wdBadgeSeq"><span class="wd-k">전환</span><b id="wdSeq">#0</b><span class="wd-sub" id="wdSeqSub">—</span></div>
+</aside>
+
+<nav id="wdNav" aria-label="장소 이동"></nav>
+<div id="wdLog" aria-live="polite"></div>
+
+<div id="wdBoot">
+  <div class="wd-boot-card">
+    <b>꺼져가는 등불의 순례 — 1막 월드 라우터 데모</b>
+    <span id="wdBootMsg">고향 마을 3D 씬을 불러오는 중…</span>
+    <div class="wd-boot-bar"><i></i></div>
+  </div>
+</div>
+
+<script type="module">
+import * as R from './src/act1/act1_world_router.js';
+import * as THREE from 'three';
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   act1-world-demo.html — 1막 월드 라우터(PR #808 act1_world_router.js) 실연결 하네스
+     · createWorldRouter({ hooks }) 로 7개 존(village ↔ inn ↔ east_field ↔ dungeon_wolf/ore/crypt
+       + town_portal_return) 을 실제 3D 씬 4종에 물린다.
+     · ①onFadeOut → ②onBgm(BGM 8곡 크로스페이드) → ③onStance(직립/전투) → ④onSafeZone(안전지대)
+       → ⑤onSpawn(스폰 좌표/방향) → ⑥onFadeIn 6단계 훅을 그대로 받아 화면·배지·오디오를 갱신.
+     · 3D 씬: village=act1_hometown_darkengine(createHometown3D · 자체 렌더러)
+              east_field=act1_east_field_darkengine(createEastFieldScene · 자체 렌더러)
+              inn=act1_inn_interior_darkengine(createDarkEngineInnInterior · 그룹)
+              dungeon_*=act1_dungeons_darkengine(createDungeonScene · 그룹)
+              → 여관·던전은 공용 실내 렌더러 1대(#wdStage-interior)에서 그룹 표시만 토글.
+     · QA: qa/capture_act1_world_demo.py (Playwright) — window.__WD 프로브
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+const $ = (id) => document.getElementById(id);
+
+/* ── URL 옵션 ── manual=1 이면 rAF 자동 루프 없이 __WD.step(n) 으로만 렌더(QA 캡처용) ── */
+const q = new URLSearchParams(location.search);
+const manual = q.get('manual') === '1';
+const qualityParam = q.get('quality');
+const quality = (qualityParam === 'high' || qualityParam === 'low') ? qualityParam : (navigator.webdriver ? 'low' : 'high');
+const scaleParam = parseFloat(q.get('scale'));
+const renderScale = (Number.isFinite(scaleParam) && scaleParam > 0) ? Math.min(1, Math.max(0.25, scaleParam)) : (navigator.webdriver ? 0.5 : 1);
+const shadowsParam = q.get('shadows');
+const shadows = (shadowsParam === '1') ? true : (shadowsParam === '0' ? false : !navigator.webdriver);
+const reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+const DEMO_ZONES = ['village', 'inn', 'east_field', 'dungeon_wolf', 'dungeon_ore', 'dungeon_crypt'];
+
+const stageVillage = $('wdStage-village');
+const stageEast = $('wdStage-east-field');
+const stageInterior = $('wdStage-interior');
+const fadeEl = $('wdFade');
+const navEl = $('wdNav');
+const logEl = $('wdLog');
+
+/* ══════════════════════════ 프로브 (window.__WD) ══════════════════════════ */
+function dungeonProbe(zoneId, dungeonId) {
+  return { zone: zoneId, dungeonId: dungeonId, module: 'src/act1/act1_dungeons_darkengine.js', api: 'createDungeonScene',
+    built: false, ready: false, error: null, preset: null, stats: null, glb: null, glbError: null, buildMs: null,
+    bossDefeated: false, portalActive: false, returnCount: 0, lastReturn: null, drawCalls: 0, triangles: 0 };
+}
+const sceneProbe = {
+  village: { zone: 'village', module: 'src/act1/act1_hometown_darkengine.js', api: 'createHometown3D', built: false, ready: false,
+    error: null, preset: null, stats: null, glb: null, trees: null, buildMs: null },
+  east_field: { zone: 'east_field', module: 'src/act1/act1_east_field_darkengine.js', api: 'createEastFieldScene', built: false, ready: false,
+    error: null, preset: null, stats: null, trees: null, buildMs: null, onReturnToVillage: 0, lastReturn: null, bossDefeated: null },
+  inn: { zone: 'inn', module: 'src/act1/act1_inn_interior_darkengine.js', api: 'createDarkEngineInnInterior', built: false, ready: false,
+    error: null, preset: null, stats: null, buildMs: null, restCount: 0, lastRest: null },
+  dungeon_wolf: dungeonProbe('dungeon_wolf', 'wolf_den'),
+  dungeon_ore: dungeonProbe('dungeon_ore', 'ore_vein'),
+  dungeon_crypt: dungeonProbe('dungeon_crypt', 'forgotten_crypt')
+};
+
+const bgmState = { current: null, prev: null, label: '', gain: 0, changes: [], playing: false, blocked: 0, needsGesture: false, error: null, timer: 0, audio: new Map() };
+
+const WD = {
+  version: '1.0.0', manual: manual, quality: quality, renderScale: renderScale, shadows: shadows, reducedMotion: reducedMotion,
+  booted: false, ready: false, busy: false, settledSeq: 0, seq: 0, frames: 0,
+  zoneId: null, zoneName: '', zoneSub: '', spawnTag: null, spawn: null, preset: null, stage: null,
+  stance: null, peace: null, idlePose: null, combatCrouch: null,
+  safe: null, monstersBlocked: null, attackBlocked: null, safeArea: null,
+  lastBgm: null, transitions: [], fadeEvents: [], errors: [], windowErrors: [],
+  scenes: sceneProbe, bgm: bgmState, routerInfo: null, lastSettledAt: 0, firstReadyAt: 0
+};
+window.__WD = WD;
+window.addEventListener('error', (e) => { if (WD.windowErrors.length < 30) WD.windowErrors.push('error: ' + String((e && e.message) || e)); });
+window.addEventListener('unhandledrejection', (e) => { if (WD.windowErrors.length < 30) WD.windowErrors.push('unhandledrejection: ' + String((e && e.reason && (e.reason.message || e.reason)) || e)); });
+
+/* 씬 컨트롤러(프로브 아님) */
+const scenes = { village: null, eastField: null, interior: null };
+
+let router = null;
+let pending = null;
+let settleToken = 0;
+
+/* ══════════════════════════ 유틸 ══════════════════════════ */
+const sleep = (ms) => new Promise((res) => setTimeout(res, Math.max(0, ms | 0)));
+const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+function wrapPi(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
+function setClass(id, cls) { const el = $(id); if (el && el.className !== cls) el.className = cls; }
+function err(msg) { if (WD.errors.length < 60) WD.errors.push(String(msg)); }
+
+function summarizeSafeArea(sa) {
+  if (!sa || typeof sa !== 'object') return null;
+  if (sa.type === 'palisade') return { type: 'palisade', label: sa.label || '', gates: sa.gates ? Object.keys(sa.gates).length : 0 };
+  if (sa.type === 'interior') return { type: 'interior' };
+  if (sa.type === 'field') return { type: 'field', safeLineX: sa.safeLineX, camps: (sa.camps || []).map((c) => ({ id: c.id, label: c.label, x: c.x, z: c.z, r: c.r })) };
+  return { type: sa.type || 'unknown' };
+}
+
+/* ══════════════════════════ 페이드 ══════════════════════════ */
+function fadeTo(opacity, ms) {
+  fadeEl.style.transitionDuration = Math.max(0, ms | 0) + 'ms';
+  fadeEl.style.opacity = String(opacity);
+}
+
+/* ══════════════════════════ BGM 8곡 크로스페이드 ══════════════════════════ */
+function bgmEl(id) {
+  let a = bgmState.audio.get(id);
+  if (!a) {
+    const def = R.BGM[id] || { path: 'assets/audio/' + id + '.mp3', gain: 0.42 };
+    a = new Audio();
+    a.preload = 'auto';
+    a.loop = true;
+    a.src = './' + def.path;
+    a.volume = 0;
+    bgmState.audio.set(id, a);
+  }
+  return a;
+}
+
+function startCrossfade(oldEl, newEl, targetVol, ms) {
+  if (bgmState.timer) { clearInterval(bgmState.timer); bgmState.timer = 0; }
+  const t0 = performance.now();
+  const oldFrom = oldEl ? oldEl.volume : 0;
+  if (newEl) {
+    try {
+      const pr = newEl.play();
+      if (pr && typeof pr.then === 'function') {
+        pr.then(() => { bgmState.playing = true; bgmState.needsGesture = false; updateBadges(); })
+          .catch(() => { bgmState.playing = false; bgmState.blocked += 1; bgmState.needsGesture = true; updateBadges(); });
+      } else { bgmState.playing = true; }
+    } catch (e) { bgmState.blocked += 1; bgmState.needsGesture = true; bgmState.error = String((e && e.message) || e); }
+  }
+  bgmState.timer = setInterval(() => {
+    const k = Math.min(1, (performance.now() - t0) / Math.max(1, ms));
+    if (oldEl) { try { oldEl.volume = clamp(oldFrom * (1 - k), 0, 1); } catch (e) {} }
+    if (newEl) { try { newEl.volume = clamp(targetVol * k, 0, 1); } catch (e) {} }
+    if (k >= 1) {
+      clearInterval(bgmState.timer); bgmState.timer = 0;
+      if (oldEl && oldEl !== newEl) { try { oldEl.pause(); oldEl.currentTime = 0; oldEl.volume = 0; } catch (e) {} }
+    }
+  }, 40);
+}
+
+/* 라우터 onBgm 훅 → BGM 8곡 자동 매칭 크로스페이드(1.4s = act1_audio.js CROSSFADE_SEC) */
+function bgmSetTrack(p) {
+  const id = p.track;
+  const def = R.BGM[id] || { label: id, gain: 0.42 };
+  const prev = bgmState.current;
+  const changed = prev !== id;
+  bgmState.prev = prev;
+  bgmState.current = id;
+  bgmState.label = p.label || def.label;
+  bgmState.gain = p.gain || def.gain;
+  bgmState.changes.push({
+    seq: (p.seq === undefined ? null : p.seq), zoneId: p.zoneId || null, from: prev, to: id, changed: changed,
+    crossfadeMs: p.crossfadeMs || R.CROSSFADE_MS, timeOfDay: p.timeOfDay || null, boss: !!p.boss,
+    reason: p.reason || 'transition', label: bgmState.label
+  });
+  if (bgmState.changes.length > 96) bgmState.changes.shift();
+  if (!changed) return;
+  const oldEl = prev ? bgmEl(prev) : null;
+  const newEl = bgmEl(id);
+  newEl.volume = 0;
+  try { newEl.currentTime = 0; } catch (e) {}
+  startCrossfade(oldEl, newEl, bgmState.gain * 0.85, p.crossfadeMs || R.CROSSFADE_MS);
+  updateBadges();
+}
+
+function bgmUnlock() {
+  bgmState.needsGesture = false;
+  const a = bgmState.current ? bgmEl(bgmState.current) : null;
+  if (!a) return false;
+  try {
+    const pr = a.play();
+    if (pr && typeof pr.then === 'function') pr.then(() => { bgmState.playing = true; updateBadges(); }).catch(() => {});
+    return true;
+  } catch (e) { return false; }
+}
+window.addEventListener('pointerdown', function once() { if (bgmState.needsGesture || !bgmState.playing) bgmUnlock(); }, { passive: true });
+window.addEventListener('keydown', function once() { if (bgmState.needsGesture || !bgmState.playing) bgmUnlock(); }, { passive: true });
+
+/* ══════════════════════════ 씬 어댑터 — 4종 ══════════════════════════ */
+function showStage(which) {
+  stageVillage.classList.toggle('is-on', which === 'village');
+  stageEast.classList.toggle('is-on', which === 'east_field');
+  stageInterior.classList.toggle('is-on', which === 'interior');
+  WD.stage = which;
+}
+
+/* 1) 고향 마을 — act1_hometown_darkengine.js : createHometown3D (자체 렌더러 · manualLoop) */
+async function ensureVillage(preset) {
+  if (scenes.village) return scenes.village;
+  const t0 = performance.now();
+  const H = await import('./src/act1/act1_hometown_darkengine.js');
+  let town;
+  try {
+    town = H.createHometown3D({
+      container: stageVillage, preset: preset || 'square', quality: quality, loadGLB: true, trees: true,
+      reducedMotion: reducedMotion, manualLoop: true, shadows: shadows, renderScale: renderScale, pixelRatioCap: 2
+    });
+  } catch (e) { sceneProbe.village.error = String((e && e.message) || e); throw e; }
+  scenes.village = town;
+  sceneProbe.village.built = true;
+  sceneProbe.village.buildMs = Math.round(performance.now() - t0);
+  town.ready.then((res) => {
+    sceneProbe.village.ready = true;
+    sceneProbe.village.glb = res && res.glb ? res.glb : null;
+    sceneProbe.village.trees = res && res.trees ? res.trees : null;
+    sceneProbe.village.stats = town.getStats();
+    updateHud();
+  }).catch((e) => { sceneProbe.village.error = String((e && e.message) || e); });
+  return town;
+}
+
+/* 2) 동쪽 사냥터 3구역 — act1_east_field_darkengine.js : createEastFieldScene (자체 렌더러 · manualLoop) */
+async function ensureEastField(preset) {
+  if (scenes.eastField) return scenes.eastField;
+  const t0 = performance.now();
+  const EF = await import('./src/act1/act1_east_field_darkengine.js');
+  const ctl = EF.createEastFieldScene({
+    container: stageEast, preset: preset || 'meadow', quality: quality, trees: true, video: false,
+    reducedMotion: reducedMotion, manualLoop: true, shadows: shadows, renderScale: renderScale,
+    videoSrc: null,
+    onReturnToVillage: (info) => {
+      sceneProbe.east_field.onReturnToVillage += 1;
+      sceneProbe.east_field.lastReturn = info || null;
+      onEastFieldPortalReturn(info);
+    },
+    onBossDefeated: (info) => { sceneProbe.east_field.bossDefeated = info || null; }
+  });
+  scenes.eastField = ctl;
+  sceneProbe.east_field.built = true;
+  sceneProbe.east_field.buildMs = Math.round(performance.now() - t0);
+  ctl.ready.then((res) => {
+    sceneProbe.east_field.ready = true;
+    sceneProbe.east_field.trees = res && res.trees ? res.trees : null;
+    sceneProbe.east_field.stats = ctl.getStats();
+    updateHud();
+  }).catch((e) => { sceneProbe.east_field.error = String((e && e.message) || e); });
+  return ctl;
+}
+
+/* 3) 실내 공용 렌더러 — 여관(그룹) + 던전 3종(그룹) 을 한 렌더러에서 표시 토글 */
+function resizeInterior(inter) {
+  const w = window.innerWidth || 1280, h = window.innerHeight || 720;
+  inter.camera.aspect = w / Math.max(1, h);
+  inter.camera.updateProjectionMatrix();
+  inter.renderer.setSize(w, h);
+}
+
+async function ensureInterior() {
+  if (scenes.interior) return scenes.interior;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  renderer.shadowMap.enabled = shadows;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.domElement.className = 'wd-interior-canvas';
+  renderer.domElement.setAttribute('aria-label', '여관·던전 실내 3D 화면');
+  stageInterior.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x1a130d);
+  const camera = new THREE.PerspectiveCamera(50, (window.innerWidth || 1280) / Math.max(1, window.innerHeight || 720), 0.05, 280);
+  camera.name = 'WorldDemoInteriorCamera';
+
+  const inter = {
+    THREE: THREE, renderer: renderer, scene: scene, camera: camera,
+    inn: null, dungeons: {}, active: null, activeKind: null, activeZone: null,
+    cam: { theta: 0, phi: 0.3, dist: 8, fov: 50, tx: 0, ty: 1, tz: 0 },
+    goal: { theta: 0, phi: 0.3, dist: 8, fov: 50, tx: 0, ty: 1, tz: 0 },
+    orb: { minPhi: 0.04, maxPhi: 1.32, minDist: 1.6, maxDist: 96.0 }
+  };
+  scenes.interior = inter;
+  resizeInterior(inter);
+  return inter;
+}
+
+function updateInteriorCamera(dt) {
+  const inter = scenes.interior;
+  if (!inter) return;
+  const c = inter.cam, g = inter.goal;
+  if (!(dt > 0.0001)) {
+    c.theta = g.theta; c.phi = g.phi; c.dist = g.dist; c.fov = g.fov; c.tx = g.tx; c.ty = g.ty; c.tz = g.tz;
+  } else {
+    const k = 1 - Math.exp(-dt * 8.5);
+    c.theta += wrapPi(g.theta - c.theta) * k;
+    c.phi += (g.phi - c.phi) * k;
+    c.dist += (g.dist - c.dist) * k;
+    c.fov += (g.fov - c.fov) * k;
+    c.tx += (g.tx - c.tx) * k; c.ty += (g.ty - c.ty) * k; c.tz += (g.tz - c.tz) * k;
+  }
+  const cp = Math.cos(c.phi), sp = Math.sin(c.phi);
+  inter.camera.position.set(
+    c.tx + c.dist * cp * Math.sin(c.theta),
+    c.ty + c.dist * sp,
+    c.tz + c.dist * cp * Math.cos(c.theta)
+  );
+  if (Math.abs(inter.camera.fov - c.fov) > 0.01) { inter.camera.fov = c.fov; inter.camera.updateProjectionMatrix(); }
+  inter.camera.lookAt(c.tx, c.ty, c.tz);
+}
+
+function setInteriorPreset(presetDef, instant) {
+  const inter = scenes.interior;
+  if (!inter || !presetDef) return false;
+  const g = inter.goal;
+  g.theta = presetDef.theta; g.phi = presetDef.phi; g.dist = presetDef.dist; g.fov = presetDef.fov;
+  g.tx = presetDef.target[0]; g.ty = presetDef.target[1]; g.tz = presetDef.target[2];
+  if (instant) { inter.cam.theta = g.theta; inter.cam.phi = g.phi; inter.cam.dist = g.dist; inter.cam.fov = g.fov; inter.cam.tx = g.tx; inter.cam.ty = g.ty; inter.cam.tz = g.tz; }
+  return true;
+}
+
+/* 여관 「잿빛 멧돼지」 3D 실내 — act1_inn_interior_darkengine.js : createDarkEngineInnInterior */
+async function ensureInn() {
+  const inter = await ensureInterior();
+  if (inter.inn) return inter.inn;
+  const t0 = performance.now();
+  const INN = await import('./src/act1/act1_inn_interior_darkengine.js');
+  const inn = INN.createDarkEngineInnInterior(THREE, {
+    quality: quality, shadows: shadows, reducedMotion: reducedMotion,
+    onRest: (result) => {
+      sceneProbe.inn.restCount = (sceneProbe.inn.restCount || 0) + 1;
+      sceneProbe.inn.lastRest = result ? { buff: result.buff || null, morning: !!result.morning } : null;
+    }
+  });
+  inn.group.visible = false;
+  inter.scene.add(inn.group);
+  inter.inn = inn;
+  sceneProbe.inn.built = true;
+  sceneProbe.inn.ready = true;
+  sceneProbe.inn.buildMs = Math.round(performance.now() - t0);
+  sceneProbe.inn.stats = inn.getStats();
+  return inn;
+}
+
+/* 던전 3종 — act1_dungeons_darkengine.js : createDungeonScene(THREE, dungeonId, opts) */
+async function ensureDungeon(zoneId) {
+  const inter = await ensureInterior();
+  if (inter.dungeons[zoneId]) return inter.dungeons[zoneId];
+  const t0 = performance.now();
+  const DG = await import('./src/act1/act1_dungeons_darkengine.js');
+  const zone = R.ACT1_ZONES[zoneId];
+  const dungeonId = zone && zone.dungeonId;
+  const probe = sceneProbe[zoneId];
+  const inst = DG.createDungeonScene(THREE, dungeonId, {
+    quality: quality, reducedMotion: reducedMotion,
+    onBossDefeat: (res) => { probe.bossDefeated = true; probe.portalActive = true; return { ok: true }; },
+    onReturn: (res) => {
+      probe.returnCount = (probe.returnCount || 0) + 1;
+      probe.lastReturn = res ? { via: res.via, portalId: res.portalId, dungeonId: res.dungeonId, returnCount: res.returnCount } : null;
+      onDungeonPortalReturn(zoneId, res);
+      return { ok: true };
+    }
+  });
+  inst.group.visible = false;
+  inter.scene.add(inst.group);
+  inter.dungeons[zoneId] = inst;
+  probe.built = true;
+  probe.ready = true;
+  probe.buildMs = Math.round(performance.now() - t0);
+  probe.stats = inst.getStats();
+  if (typeof inst.loadGlbs === 'function') {
+    inst.glbPromise = inst.loadGlbs().then((status) => {
+      probe.glb = status || null;
+      probe.stats = inst.getStats();
+      return status;
+    }).catch((e) => { probe.glbError = String((e && e.message) || e); return null; });
+  }
+  return inst;
+}
+
+/* 스폰 태그 → 카메라 프리셋 (각 씬 모듈의 실제 프리셋 ID) */
+function presetFor(zoneId, spawnTag) {
+  switch (zoneId) {
+    case 'village':
+      return spawnTag === 'fromCabin' ? 'cabin' : 'square';
+    case 'inn':
+      return spawnTag === 'rest' ? 'loft' : 'overview';
+    case 'east_field':
+      if (spawnTag === 'fromDungeon_wolf' || spawnTag === 'safeCampRespawn') return 'pinehill';
+      if (spawnTag === 'fromDungeon_ore' || spawnTag === 'fromDungeon_crypt' || spawnTag === 'zone3Approach' || spawnTag === 'boss') return 'watchtower';
+      if (spawnTag === 'portal_return') return 'drops';
+      return 'meadow';
+    case 'dungeon_wolf':
+      if (spawnTag === 'boss' || spawnTag === 'portal_return') return 'boss';
+      return 'rest';               /* 휴식 화로 — 늑대·뼈·화로가 한눈에 보이는 대표 구도 */
+    case 'dungeon_ore':
+      if (spawnTag === 'rest') return 'rest';
+      if (spawnTag === 'boss' || spawnTag === 'portal_return') return 'boss';
+      return 'junction';           /* 갈림길·교차로 — 목재 지지대·광차 레일·푸른 마석 광맥 */
+    case 'dungeon_crypt':
+      if (spawnTag === 'rest') return 'apse';
+      if (spawnTag === 'boss' || spawnTag === 'portal_return') return 'boss';
+      return 'nave';               /* 고딕 열주 회랑 — 성소로 이어지는 대표 구도 */
+  }
+  return null;
+}
+
+/* 전환 도착 — 페이드 아웃이 끝난 뒤(240ms) 실제 3D 씬을 무대에 올리고 첫 프레임을 그린다 */
+async function applyScene(p) {
+  const zoneId = p.zoneId;
+  const spawnTag = p.spawn ? (p.spawn.spawnTag || 'default') : 'default';
+  const preset = presetFor(zoneId, spawnTag);
+  const stage = zoneId === 'village' ? 'village' : (zoneId === 'east_field' ? 'east_field' : 'interior');
+  showStage(stage);
+
+  if (zoneId === 'village') {
+    const town = await ensureVillage(preset);
+    town.resize();
+    town.setPreset(preset, { instant: true });
+    sceneProbe.village.preset = preset;
+  } else if (zoneId === 'east_field') {
+    const ctl = await ensureEastField(preset);
+    ctl.resize();
+    ctl.setPreset(preset, { instant: true });
+    sceneProbe.east_field.preset = preset;
+  } else if (zoneId === 'inn') {
+    const inn = await ensureInn();
+    const inter = scenes.interior;
+    inter.active = inn; inter.activeKind = 'inn'; inter.activeZone = 'inn';
+    inn.group.visible = true;
+    for (const k in inter.dungeons) inter.dungeons[k].group.visible = false;
+    inter.scene.background.setHex(0x1a130d);
+    inter.renderer.toneMappingExposure = 1.12;
+    resizeInterior(inter);
+    const okPreset = !!(inn.presets && inn.presets[preset]);
+    setInteriorPreset(okPreset ? inn.presets[preset] : inn.presets.overview, true);
+    updateInteriorCamera(0);
+    inn.cullForCamera(inter.camera.position);
+    sceneProbe.inn.preset = okPreset ? preset : 'overview';
+  } else {
+    const inst = await ensureDungeon(zoneId);
+    const inter = scenes.interior;
+    inter.active = inst; inter.activeKind = 'dungeon'; inter.activeZone = zoneId;
+    if (inter.inn) inter.inn.group.visible = false;
+    for (const k in inter.dungeons) inter.dungeons[k].group.visible = (k === zoneId);
+    inter.scene.background.setHex(0x07090b);
+    inter.renderer.toneMappingExposure = 1.22;
+    resizeInterior(inter);
+    const okPreset = !!(inst.presets && inst.presets[preset]);
+    setInteriorPreset(okPreset ? inst.presets[preset] : inst.presets.overview, true);
+    updateInteriorCamera(0);
+    inst.cullForCamera(inter.camera.position);
+    if (inst.updateOcclusionFade) {
+      inst.updateOcclusionFade(inter.camera.position, { x: inter.cam.tx, y: inter.cam.ty, z: inter.cam.tz });
+    }
+    sceneProbe[zoneId].preset = okPreset ? preset : 'overview';
+  }
+  WD.preset = preset;
+  frameOnce(1 / 30);   /* manual 모드에서도 도착 첫 프레임이 즉시 그려지게 */
+}
+
+/* ══════════════════════════ 프레임 (활성 씬 1개만 렌더) ══════════════════════════ */
+function frameOnce(dt) {
+  const z = WD.zoneId;
+  let rendered = false;
+  if (z === 'village' && scenes.village) {
+    scenes.village.update(dt); rendered = true;
+  } else if (z === 'east_field' && scenes.eastField) {
+    scenes.eastField.update(dt); rendered = true;
+  } else if (scenes.interior && scenes.interior.active && (z === 'inn' || (z && z.indexOf('dungeon_') === 0))) {
+    const inter = scenes.interior;
+    updateInteriorCamera(dt);
+    if (inter.activeKind === 'inn') {
+      inter.active.cullForCamera(inter.camera.position);
+      inter.active.update(dt);
+    } else {
+      inter.active.cullForCamera(inter.camera.position);
+      if (inter.active.updateOcclusionFade) inter.active.updateOcclusionFade(inter.camera.position, { x: inter.cam.tx, y: inter.cam.ty, z: inter.cam.tz });
+      inter.active.update(dt, WD.frames / 30);
+    }
+    inter.renderer.render(inter.scene, inter.camera);
+    const pr = sceneProbe[z];
+    if (pr) { pr.drawCalls = inter.renderer.info.render.calls; pr.triangles = inter.renderer.info.render.triangles; }
+    rendered = true;
+  }
+  if (rendered) WD.frames += 1;
+  return rendered;
+}
+
+let rafId = 0, lastT = 0;
+function loop(now) {
+  rafId = requestAnimationFrame(loop);
+  const t = now * 0.001;
+  const dt = Math.min(0.05, Math.max(0.001, t - lastT || 0.016));
+  lastT = t;
+  try { frameOnce(dt); } catch (e) { err('frame: ' + String((e && e.message) || e)); }
+}
+
+/* ══════════════════════════ 마을 귀환 포탈(town_portal_return) ══════════════════════════ */
+function onEastFieldPortalReturn(info) {
+  if (WD.busy || WD.zoneId !== 'east_field') return;
+  const res = router.returnToTown({
+    position: router.getPosition(), via: (info && info.via) || 'portal',
+    portalId: (info && info.portalId) || null, source: R.TOWN_PORTAL_SOURCE
+  });
+  if (!res.ok) err('returnToTown(east_field): ' + res.reason);
+}
+
+function onDungeonPortalReturn(zoneId, res) {
+  if (WD.busy || WD.zoneId !== zoneId) return;
+  const r = router.returnToTown({
+    position: router.getPosition(), via: 'portal',
+    portalId: (res && res.portalId) || null, source: R.TOWN_PORTAL_SOURCE
+  });
+  if (!r.ok) err('returnToTown(' + zoneId + '): ' + r.reason);
+}
+
+/* 「🌀 마을 귀환 포탈」 — 각 씬의 실제 포탈(사냥터 반환 포탈 상태기계 · 던전 보스 격파 후 포탈)을 거쳐
+   라우터 returnToTown() 으로 마을 광장(town_portal_return) 복귀 */
+function doReturnToTown() {
+  const z = WD.zoneId;
+  if (!z) return { ok: false, reason: 'no_zone' };
+  if (WD.busy) return { ok: false, reason: 'busy' };
+  if (z === 'village') return { ok: false, reason: 'already_in_town' };
+  if (z === 'east_field') {
+    const ef = scenes.eastField;
+    if (ef) {
+      let opened = null;
+      try { opened = ef.openReturnPortal(); } catch (e) { opened = { ok: false, reason: String((e && e.message) || e) }; }
+      if (opened && opened.ok) {
+        let r = null;
+        try { r = ef.enterReturnPortal(); } catch (e) { r = { ok: false, reason: String((e && e.message) || e) }; }
+        if (r && r.ok) return r;
+        err('enterReturnPortal: ' + (r && r.reason));
+      } else { err('openReturnPortal: ' + (opened && opened.reason)); }
+    }
+    return router.returnToTown({ position: router.getPosition(), via: 'portal-fallback', portalId: null, source: R.TOWN_PORTAL_SOURCE });
+  }
+  if (z.indexOf('dungeon_') === 0) {
+    const inst = scenes.interior && scenes.interior.dungeons[z];
+    if (inst) {
+      try {
+        if (!inst.getState().bossDefeated) inst.defeatBoss();
+        if (!inst.getState().portalActive) inst.activatePortal();
+        const r = inst.returnToTown({ via: 'explicit' });
+        if (r && r.ok) return r;
+        err('dungeon.returnToTown(' + z + '): ' + (r && r.reason));
+      } catch (e) { err('dungeon.portal(' + z + '): ' + String((e && e.message) || e)); }
+    }
+    return router.returnToTown({ position: router.getPosition(), via: 'portal-fallback', portalId: null, source: R.TOWN_PORTAL_SOURCE });
+  }
+  return { ok: false, reason: 'no_return_portal' };
+}
+
+/* 「↩ 마지막 장소로 재진입」 — router.reenterLastZone() → 직전 장소 portal_return(기억 앵커) */
+function doReenter() {
+  if (WD.busy) return { ok: false, reason: 'busy' };
+  const vr = router.getVillageReturn();
+  if (!vr) return { ok: false, reason: 'no_last_zone' };
+  const res = router.reenterLastZone({ via: 'portal_return' });
+  if (!res.ok) err('reenterLastZone: ' + res.reason);
+  return res;
+}
+
+/* ══════════════════════════ 전환 파이프라인 — 라우터 6단계 훅 ══════════════════════════ */
+const HOOKS = {
+  onFadeOut: (p) => {
+    WD.busy = true;
+    pending = {
+      seq: p.seq, from: p.from.zoneId, to: p.to.zoneId, spawnTag: p.to.spawnTag, via: p.via, source: p.source,
+      hooks: ['onFadeOut'], bgm: null, fadeOutMs: p.durationMs, rec: null
+    };
+    WD.fadeEvents.push({ phase: 'fade_out', seq: p.seq, durationMs: p.durationMs, from: p.from.zoneId, to: p.to.zoneId, via: p.via, at: Date.now() });
+    if (WD.fadeEvents.length > 96) WD.fadeEvents.shift();
+    fadeTo(1, p.durationMs);
+  },
+  onBgm: (p) => {
+    if (pending) pending.hooks.push('onBgm');
+    WD.lastBgm = {
+      track: p.track, prevTrack: p.prevTrack === undefined ? null : p.prevTrack, changed: !!p.changed,
+      crossfadeMs: p.crossfadeMs || R.CROSSFADE_MS, timeOfDay: p.timeOfDay || null, boss: !!p.boss,
+      label: p.label || (R.BGM[p.track] && R.BGM[p.track].label) || '', reason: p.reason || 'transition', zoneId: p.zoneId || (pending && pending.to)
+    };
+    if (pending) pending.bgm = WD.lastBgm;
+    bgmSetTrack(p);
+  },
+  onStance: (p) => {
+    if (pending) pending.hooks.push('onStance');
+    WD.peace = !!p.peace; WD.stance = p.stance; WD.idlePose = p.idlePose; WD.combatCrouch = !!p.combatCrouch;
+  },
+  onSafeZone: (p) => {
+    if (pending) pending.hooks.push('onSafeZone');
+    WD.safe = !!p.safe; WD.monstersBlocked = !!p.monstersBlocked; WD.attackBlocked = !!p.attackBlocked;
+    WD.safeArea = p.safeArea ? summarizeSafeArea(p.safeArea) : null;
+  },
+  onSpawn: (p) => {
+    if (pending) pending.hooks.push('onSpawn');
+    WD.spawn = { x: p.x, y: p.y, z: p.z, yaw: p.yaw, tag: p.spawnTag, remembered: !!p.remembered, fallback: !!p.spawnFallback, label: (p.spawn && p.spawn.label) || '' };
+  },
+  onFadeIn: (p) => {
+    if (!pending) pending = { seq: p.seq, from: WD.zoneId || '?', via: 'link', source: null, hooks: [], bgm: WD.lastBgm, fadeOutMs: R.FADE.outMs, rec: null };
+    pending.hooks.push('onFadeIn');
+    WD.fadeEvents.push({ phase: 'fade_in', seq: p.seq, durationMs: p.durationMs, zoneId: p.zoneId, at: Date.now() });
+    if (WD.fadeEvents.length > 96) WD.fadeEvents.shift();
+
+    WD.zoneId = p.zoneId; WD.zoneName = p.zoneName; WD.zoneSub = p.zoneSub; WD.seq = p.seq;
+    if (p.spawn && p.spawn.spawnTag) WD.spawnTag = p.spawn.spawnTag;
+
+    const rec = {
+      ok: true, seq: p.seq, from: pending.from, to: p.zoneId, zoneName: p.zoneName, spawnTag: WD.spawnTag,
+      via: pending.via, source: pending.source, hooks: pending.hooks.slice(),
+      fadeOutMs: pending.fadeOutMs, fadeInMs: p.durationMs,
+      bgm: pending.bgm || WD.lastBgm,
+      stance: WD.stance, peace: WD.peace, safe: WD.safe, monstersBlocked: WD.monstersBlocked, attackBlocked: WD.attackBlocked,
+      safeAreaType: WD.safeArea ? WD.safeArea.type : null,
+      spawn: WD.spawn ? Object.assign({}, WD.spawn) : null, at: Date.now()
+    };
+    WD.transitions.push(rec);
+    if (WD.transitions.length > 96) WD.transitions.shift();
+    pending.rec = rec;
+    pending = null;
+    settle(p, rec);
+  },
+  onReject: (res) => {
+    WD.transitions.push({ ok: false, seq: res.seq, zoneId: res.zoneId === undefined ? null : String(res.zoneId), reason: res.reason, at: Date.now() });
+    renderLog();
+  }
+};
+
+function runTransition(zoneId, spawnTag, opts) {
+  if (WD.busy) return { ok: false, reason: 'busy' };
+  const res = router.transitionTo(zoneId, spawnTag === undefined || spawnTag === null || spawnTag === '' ? 'default' : spawnTag, opts || {});
+  if (!res.ok) { renderLog(); }        /* 거부는 정상 방어(transitions 에 ok:false 로 기록) — 오류로 세지 않는다 */
+  return res;
+}
+
+async function settle(p, rec) {
+  const token = ++settleToken;
+  await sleep(R.FADE.outMs);
+  if (token !== settleToken) return;
+  try { await applyScene(p); }
+  catch (e) { err('applyScene(' + p.zoneId + '): ' + String((e && e.message) || e)); console.error(e); }
+  if (token !== settleToken) return;
+  fadeTo(0, p.durationMs || R.FADE.inMs);
+  updateHud();
+  try { router.save(); } catch (e) {}
+  await sleep(p.durationMs || R.FADE.inMs);
+  if (token !== settleToken) return;
+  WD.settledSeq = p.seq;
+  WD.busy = false;
+  WD.lastSettledAt = Date.now();
+  if (!WD.ready) {
+    WD.ready = true;
+    WD.firstReadyAt = WD.lastSettledAt;
+    const boot = $('wdBoot');
+    if (boot) { boot.classList.add('is-leave'); setTimeout(() => { boot.style.display = 'none'; }, 520); }
+  }
+  updateHud();
+  if (rec) rec.settledAt = WD.lastSettledAt;
+}
+
+/* ══════════════════════════ HUD ══════════════════════════ */
+function refreshStats() {
+  try {
+    const z = WD.zoneId;
+    if (z === 'village' && scenes.village) sceneProbe.village.stats = scenes.village.getStats();
+    else if (z === 'east_field' && scenes.eastField) sceneProbe.east_field.stats = scenes.eastField.getStats();
+    else if (z === 'inn' && scenes.interior && scenes.interior.inn && sceneProbe.inn.built) sceneProbe.inn.stats = scenes.interior.inn.getStats();
+    else if (z && z.indexOf('dungeon_') === 0 && scenes.interior && scenes.interior.dungeons[z]) sceneProbe[z].stats = scenes.interior.dungeons[z].getStats();
+  } catch (e) { /* noop */ }
+}
+
+function updateBadges() {
+  const belt = $('wdBadgeBgm');
+  $('wdBgm').textContent = bgmState.current ? (bgmState.current + ' · ' + bgmState.label) : '—';
+  const lastChg = bgmState.changes.length ? bgmState.changes[bgmState.changes.length - 1] : null;
+  $('wdBgmSub').textContent = bgmState.current
+    ? ('crossfade ' + ((lastChg && lastChg.crossfadeMs) || R.CROSSFADE_MS) / 1000 + 's' + (bgmState.playing ? ' · ♪' : (bgmState.needsGesture ? ' · 클릭하면 재생' : '')))
+    : '';
+  if (belt) belt.title = bgmState.changes.length ? (bgmState.changes.length + '회 BGM 키 변경') : '';
+
+  const upright = WD.stance === 'upright';
+  $('wdStance').textContent = WD.stance ? (upright ? '직립 대기' : '전투 자세') : '—';
+  $('wdStanceSub').textContent = WD.stance ? (WD.peace ? '평화 구역 · idlePose upright' : '전투 구역 · combatCrouch') : '';
+  setClass('wdBadgeStance', 'wd-badge ' + (WD.stance ? (upright ? 'is-safe' : 'is-danger') : ''));
+
+  $('wdSafe').textContent = WD.safe === null ? '—' : (WD.safe ? '안전지대' : '위험 구역');
+  let safeSub = '';
+  if (WD.safe !== null) {
+    safeSub = '몬스터 차단 ' + (WD.monstersBlocked ? 'ON' : 'OFF') + ' · 공격 차단 ' + (WD.attackBlocked ? 'ON' : 'OFF');
+    if (WD.safe && WD.safeArea && WD.safeArea.type === 'palisade') safeSub += ' · 목책 문 ' + WD.safeArea.gates + '곳';
+    if (WD.safe && WD.safeArea && WD.safeArea.type === 'interior') safeSub += ' · 실내';
+    if (!WD.safe && WD.safeArea && WD.safeArea.type === 'field') safeSub += ' · 안전선 x≤' + WD.safeArea.safeLineX + ' · 야영지 ' + WD.safeArea.camps.length + '곳';
+  }
+  $('wdSafeSub').textContent = safeSub;
+  setClass('wdBadgeSafe', 'wd-badge ' + (WD.safe === null ? '' : (WD.safe ? 'is-safe' : 'is-danger')));
+
+  if (WD.spawn) {
+    $('wdSpawnTag').textContent = WD.spawn.tag + (WD.spawn.remembered ? ' · 기억 앵커' : '') + (WD.spawn.fallback ? ' · 폴백' : '');
+    $('wdSpawnPos').textContent = 'x ' + Number(WD.spawn.x).toFixed(2) + ' · z ' + Number(WD.spawn.z).toFixed(2) + ' · yaw ' + Math.round(WD.spawn.yaw * 180 / Math.PI) + '°';
+    $('wdBadgeSpawn').title = WD.spawn.label || '';
+  }
+  $('wdSeq').textContent = '#' + WD.seq;
+  const lt = WD.transitions.length ? WD.transitions[WD.transitions.length - 1] : null;
+  $('wdSeqSub').textContent = lt && lt.ok ? (lt.from + ' → ' + lt.to + ' · via ' + lt.via) : '—';
+}
+
+function rebuildNav() {
+  if (!navEl || !router) return;
+  navEl.innerHTML = '';
+  const z = WD.zoneId;
+  if (!z) return;
+  const zone = R.ACT1_ZONES[z];
+  for (const lk of (zone.links || [])) {
+    if (DEMO_ZONES.indexOf(lk.to) < 0) continue;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.to = lk.to; b.dataset.spawn = lk.arrive; b.dataset.via = lk.id;
+    b.textContent = lk.label;
+    b.addEventListener('click', () => { if (!WD.busy) runTransition(lk.to, lk.arrive, { via: lk.id, source: 'nav' }); });
+    navEl.appendChild(b);
+  }
+  if (zone.returnPortal) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'wd-primary'; b.id = 'wdPortalBtn'; b.dataset.portal = 'return';
+    b.textContent = '마을 귀환 포탈 (town_portal_return)';
+    b.addEventListener('click', () => { if (!WD.busy) doReturnToTown(); });
+    navEl.appendChild(b);
+  } else if (z === 'village') {
+    const vr = router.getVillageReturn();
+    if (vr && R.ACT1_ZONES[vr.fromZoneId]) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'wd-primary'; b.id = 'wdReenterBtn'; b.dataset.portal = 'reenter';
+      b.textContent = '직전 장소 포탈 앞 재진입 — ' + R.ACT1_ZONES[vr.fromZoneId].name + ' (portal_return)';
+      b.addEventListener('click', () => { if (!WD.busy) doReenter(); });
+      navEl.appendChild(b);
+    }
+  }
+}
+
+function renderLog() {
+  if (!logEl) return;
+  logEl.innerHTML = '';
+  const list = WD.transitions.slice(-4).reverse();
+  for (let i = 0; i < list.length; i++) {
+    const t = list[i];
+    const d = document.createElement('div');
+    if (i === 0) d.className = 'is-new';
+    if (!t.ok) {
+      d.className = 'is-fail';
+      d.textContent = '거부 — ' + String(t.zoneId || '?') + ' (' + t.reason + ')';
+    } else {
+      const bits = [t.stance === 'upright' ? '직립 대기' : '전투 자세', t.safe ? '안전지대' : '위험 구역', 'BGM ' + (t.bgm ? t.bgm.track : '—')];
+      d.textContent = '#' + t.seq + ' ' + (t.via === 'boot' ? '부팅' : t.from) + ' → ' + t.to + ' [' + t.spawnTag + '] ' + bits.join(' · ');
+    }
+    logEl.appendChild(d);
+  }
+}
+
+function updateHud() {
+  const zone = WD.zoneId ? R.ACT1_ZONES[WD.zoneId] : null;
+  $('wdZoneName').textContent = WD.zoneName || (zone ? zone.name : '—');
+  $('wdZoneSub').textContent = WD.zoneSub || (zone ? zone.sub : '');
+  const probe = WD.zoneId ? sceneProbe[WD.zoneId] : null;
+  $('wdScene').textContent = probe
+    ? ('3D 씬 · ' + probe.module.split('/').pop() + ' · ' + probe.api + (WD.preset ? ' · preset ' + WD.preset : '') + (probe.built && probe.ready === false ? ' · 로딩 중…' : ''))
+    : '3D 씬 준비 중…';
+  refreshStats();
+  updateBadges();
+  rebuildNav();
+  renderLog();
+}
+
+/* ══════════════════════════ 포인터 궤도(마을·사냥터=모듈 API / 실내=공용 궤도) ══════════════════════════ */
+function attachOrbit(stage, getCtl) {
+  const pointers = new Map();
+  let lastPinch = 0;
+  stage.addEventListener('pointerdown', (ev) => {
+    if (!getCtl()) return;
+    pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    try { stage.setPointerCapture(ev.pointerId); } catch (e) {}
+    if (pointers.size === 2) { const a = [...pointers.values()]; lastPinch = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); }
+  });
+  stage.addEventListener('pointermove', (ev) => {
+    const c = getCtl(); if (!c) return;
+    const pt = pointers.get(ev.pointerId); if (!pt) return;
+    const dx = ev.clientX - pt.x, dy = ev.clientY - pt.y;
+    pt.x = ev.clientX; pt.y = ev.clientY;
+    if (pointers.size === 1) c.orbit(dx, dy);
+    else if (pointers.size === 2) {
+      const a = [...pointers.values()];
+      const d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+      if (lastPinch > 0 && d > 0) c.zoom(lastPinch / d);
+      lastPinch = d;
+    }
+  });
+  const end = (ev) => { pointers.delete(ev.pointerId); if (pointers.size < 2) lastPinch = 0; };
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', end);
+  stage.addEventListener('lostpointercapture', end);
+  stage.addEventListener('wheel', (ev) => {
+    const c = getCtl(); if (!c) return;
+    ev.preventDefault();
+    c.zoom(ev.deltaY > 0 ? 1.1 : 0.91);
+  }, { passive: false });
+}
+
+function attachInteriorOrbit(stage) {
+  const pointers = new Map();
+  let lastPinch = 0;
+  const inter = () => scenes.interior;
+  stage.addEventListener('pointerdown', (ev) => {
+    if (!inter()) return;
+    pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    try { stage.setPointerCapture(ev.pointerId); } catch (e) {}
+    if (pointers.size === 2) { const a = [...pointers.values()]; lastPinch = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); }
+  });
+  stage.addEventListener('pointermove', (ev) => {
+    const s = inter(); if (!s) return;
+    const pt = pointers.get(ev.pointerId); if (!pt) return;
+    const dx = ev.clientX - pt.x, dy = ev.clientY - pt.y;
+    pt.x = ev.clientX; pt.y = ev.clientY;
+    if (pointers.size === 1) {
+      s.goal.theta -= dx * 0.0058;
+      s.goal.phi = clamp(s.goal.phi + dy * 0.0048, s.orb.minPhi, s.orb.maxPhi);
+    } else if (pointers.size === 2) {
+      const a = [...pointers.values()];
+      const d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+      if (lastPinch > 0 && d > 0) s.goal.dist = clamp(s.goal.dist * (lastPinch / d), s.orb.minDist, s.orb.maxDist);
+      lastPinch = d;
+    }
+  });
+  const end = (ev) => { pointers.delete(ev.pointerId); if (pointers.size < 2) lastPinch = 0; };
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', end);
+  stage.addEventListener('lostpointercapture', end);
+  stage.addEventListener('wheel', (ev) => {
+    const s = inter(); if (!s) return;
+    ev.preventDefault();
+    s.goal.dist = clamp(s.goal.dist * Math.exp(ev.deltaY * 0.0011), s.orb.minDist, s.orb.maxDist);
+  }, { passive: false });
+}
+
+attachOrbit(stageVillage, () => scenes.village);
+attachOrbit(stageEast, () => scenes.eastField);
+attachInteriorOrbit(stageInterior);
+
+window.addEventListener('resize', () => {
+  if (scenes.village) { try { scenes.village.resize(); } catch (e) {} }
+  if (scenes.eastField) { try { scenes.eastField.resize(); } catch (e) {} }
+  if (scenes.interior) { try { resizeInterior(scenes.interior); } catch (e) {} }
+});
+
+/* ══════════════════════════ QA API — window.__WD ══════════════════════════ */
+WD.go = (zoneId, spawnTag, opts) => runTransition(zoneId, spawnTag || 'default', Object.assign({ via: 'qa', source: 'qa' }, opts || {}));
+WD.returnToTown = () => doReturnToTown();
+WD.reenter = () => doReenter();
+/* 라우터 setTimeOfDay/setBossMusic 은 훅(onBgm)을 부르지 않는 경우가 있어(예: 보스 음악 해제 시 changed=false) 현재 트랙과 맞춘다 */
+function reconcileBgm(reason, boss) {
+  const cur = router.getBgm();
+  if (cur && cur !== bgmState.current) {
+    bgmSetTrack({ track: cur, prevTrack: bgmState.current, changed: true, crossfadeMs: R.CROSSFADE_MS, timeOfDay: router.getTimeOfDay(), boss: !!boss,
+      label: (R.BGM[cur] && R.BGM[cur].label) || cur, reason: reason, zoneId: router.getZoneId() });
+  }
+  return cur;
+}
+WD.setTime = (tod) => { const r = router.setTimeOfDay(tod); reconcileBgm('time_of_day', router.getBossMusic ? !!router.getBossMusic() : false); updateHud(); return r; };
+WD.setBoss = (on) => { const r = router.setBossMusic(on); reconcileBgm('boss', !!on); updateHud(); return r; };
+/* QA·시점 확인용 — 현재 존의 카메라 프리셋을 직접 적용 (각 씬 모듈의 실제 프리셋 ID) */
+WD.setPreset = (id) => {
+  const z = WD.zoneId;
+  if (z === 'village' && scenes.village) { const ok = scenes.village.setPreset(id, { instant: true }); if (ok !== false) { sceneProbe.village.preset = id; WD.preset = id; } updateHud(); return ok !== false; }
+  if (z === 'east_field' && scenes.eastField) { const ok = scenes.eastField.setPreset(id, { instant: true }); if (ok !== false) { sceneProbe.east_field.preset = id; WD.preset = id; } updateHud(); return ok !== false; }
+  const inter = scenes.interior;
+  if (inter && inter.active) {
+    const def = inter.activeKind === 'inn' ? (inter.active.presets && inter.active.presets[id]) : (inter.active.presets && inter.active.presets[id]);
+    if (!def) return false;
+    setInteriorPreset(def, true); updateInteriorCamera(0);
+    sceneProbe[z].preset = id; WD.preset = id; updateHud(); return true;
+  }
+  return false;
+};
+WD.audioUnlock = () => bgmUnlock();
+WD.step = (n, dt) => { const k = Math.max(1, n | 0); for (let i = 0; i < k; i++) frameOnce(dt || 1 / 30); return WD.frames; };
+WD.info = () => {
+  let scenesSafe = {};
+  try { scenesSafe = JSON.parse(JSON.stringify(sceneProbe)); } catch (e) { scenesSafe = {}; }
+  return {
+    version: WD.version, booted: WD.booted, ready: WD.ready, busy: WD.busy, settledSeq: WD.settledSeq, seq: WD.seq,
+    zoneId: WD.zoneId, zoneName: WD.zoneName, zoneSub: WD.zoneSub, spawnTag: WD.spawnTag,
+    spawn: WD.spawn ? Object.assign({}, WD.spawn) : null, preset: WD.preset, stage: WD.stage,
+    stance: WD.stance, peace: WD.peace, idlePose: WD.idlePose, combatCrouch: WD.combatCrouch,
+    safe: WD.safe, monstersBlocked: WD.monstersBlocked, attackBlocked: WD.attackBlocked, safeArea: WD.safeArea,
+    bgm: { current: bgmState.current, prev: bgmState.prev, label: bgmState.label, gain: bgmState.gain, playing: bgmState.playing,
+      blocked: bgmState.blocked, needsGesture: bgmState.needsGesture, error: bgmState.error, changes: bgmState.changes.slice(-48) },
+    lastBgm: WD.lastBgm,
+    transitions: WD.transitions.slice(-24), fadeEvents: WD.fadeEvents.slice(-24),
+    transitionTotal: WD.transitions.length,
+    fadeOutCount: WD.fadeEvents.filter((e) => e.phase === 'fade_out').length,
+    fadeInCount: WD.fadeEvents.filter((e) => e.phase === 'fade_in').length,
+    rejectCount: WD.transitions.filter((t) => !t.ok).length,
+    frames: WD.frames, errors: WD.errors.slice(), windowErrors: WD.windowErrors.slice(),
+    scenes: scenesSafe, config: { manual: manual, quality: quality, renderScale: renderScale, shadows: shadows, reducedMotion: reducedMotion },
+    router: router ? {
+      zoneId: router.getZoneId(), spawnTag: router.getSpawnTag(), position: router.getPosition(), flags: router.getFlags(),
+      villageReturn: router.getVillageReturn(), returnAnchor: router.getReturnAnchor(), bgm: router.getBgm(), timeOfDay: router.getTimeOfDay()
+    } : null
+  };
+};
+
+/* ══════════════════════════ 부팅 ══════════════════════════ */
+function boot() {
+  router = R.createWorldRouter({ hooks: HOOKS, initialZone: 'village', initialSpawn: 'default' });
+  WD.routerInfo = { MODULE_ID: R.MODULE_ID, MODULE_VERSION: R.MODULE_VERSION, zoneCount: R.ACT1_ZONE_IDS.length,
+    coreZoneIds: R.CORE_ZONE_IDS.slice(), bgmTracks: R.BGM_TRACKS.slice(), fade: R.FADE, crossfadeMs: R.CROSSFADE_MS };
+  WD.booted = true;
+  const startZone = DEMO_ZONES.indexOf(q.get('zone')) >= 0 ? q.get('zone') : 'village';
+  const startSpawn = q.get('spawn') || 'default';
+  const res = runTransition(startZone, startSpawn, { via: 'boot', source: 'world-demo-boot' });
+  if (!res || !res.ok) {
+    /* 첫 전환이 거부되면(이론상 없음) 부트 오버레이에 안내 */
+    const m = $('wdBootMsg'); if (m) m.textContent = '부팅 전환 실패: ' + (res && res.reason);
+  }
+}
+
+if (!manual) { lastT = performance.now() * 0.001; rafId = requestAnimationFrame(loop); }
+boot();
+</script>
+</body>
+</html>
