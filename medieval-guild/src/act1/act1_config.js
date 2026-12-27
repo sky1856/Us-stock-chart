@@ -219,11 +219,11 @@
     building: { x: 2.4, z: -14.2, ry: -0.1618 },
     door: { x: 2.113, z: -12.068, r: 2.45 },
     exit: { x: 1.86, z: -10.19, yaw: -0.134 },
-    chief: { x: 0.62, z: -2.60, r: 2.72 },
+    chief: { x: 0.62, z: -2.60, r: 2.72, yaw: 0 },   /* 2026-12-27 — 촌장집 실내 책상 뒤(0.62,-2.60) · yaw=0(+Z 남쪽 응대) · .glb 1명 */
     doorIn: { x: 4.0, z: 1.515, r: 1.45 },
     spawn: { x: 2.82, z: 1.52, yaw: -2.59 },
-    spriteTex: './assets/refs/npc-village-chief-sprite.png',
-    height: 1.62,
+    glb: './assets/glb/npc-village-chief.glb',
+    height: 1.78,
     chiefName: '촌장',
     greeting: '…자네 왔는가. 네 아버지가 남긴 편지를 맡겨 두었지. 이제 자네가 찾아왔으니 돌려주겠네.',
     afterLine: '편지는 잘 보았나? 네 아버지는 끝까지 고향을 지킨 기사였네. 브란의 화덕과 동쪽 초원을 잊지 말게.',
@@ -319,9 +319,17 @@
     { type: 'bandit', x: -9.0, z: -36.5, field: 'north' }
   ];
 
-  /* 2026-12-26 박지훈 님 "몹 리젠이 빠른데" — 기존 5.5~8.5초 → 약 2배(18~24초) + 플레이어 5m 근접 시 리젠 대기(act1_combat) */
-  ACT1.SPAWN_DELAY_MIN = 18.0;
-  ACT1.SPAWN_DELAY_VAR = 6.0;
+  /* 2026-12-27 박지훈 님 확정 — 필드몹 리스폰 타이머 기준표 (act1_combat 단일 기준)
+   *  · 비선공(들쥐·잿빛 슬라임): 12~15초 · 선공(어린 늑대·고블린): 20~25초 · 플레이어 반경 8m 이내 스폰 금지
+   *  · 던전 몹은 진행 중 자동 리스폰 없음(대장 처치 후 포탈 이탈·입구 이탈·메뉴 「던전 초기화」 시 리셋)
+   *  (구 값 18~24초·5m 는 2026-12-26 임시값 — 2026-12-27 확정표로 교체) */
+  ACT1.SPAWN_DELAY = {
+    passiveMin: 12.0, passiveMax: 15.0,      // 들쥐 · 잿빛 슬라임
+    aggressiveMin: 20.0, aggressiveMax: 25.0, // 어린 늑대 · 떠돌이 고블린 · 정찰대장
+    guardRadius: 8.0                           // 플레이어 현재 위치 반경 8m 이내 스폰 금지
+  };
+  ACT1.SPAWN_DELAY_MIN = 12.0;
+  ACT1.SPAWN_DELAY_VAR = 3.0;
 
   /* ------------------------------------------------------------ 실존 GLB 소품 슬롯 6종
    * · 모든 항목은 리포에 실제로 있는 1K watertight GLB (assets/models/props/prop-*-sf3d.glb).

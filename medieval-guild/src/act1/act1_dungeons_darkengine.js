@@ -3619,6 +3619,7 @@ async function loadDungeonGlbs(ctx) {
       holder.name = (def.kind === 'boss' ? 'BossGlb:' : 'MobGlb:') + sp.id;
       holder.position.set(sp.x, sp.y + 0.01, sp.z);
       holder.rotation.y = sp.yaw || 0;
+      if (ctx.glbHidden) holder.visible = false;   /* 전투 몹(act1_combat)이 같은 자리를 대신 차지하면 정적 연출 배우는 숨김 */
       const mesh = normalizeDungeonGlb(ctx, srcs[sp.key].scene, def);
       holder.add(mesh);
       ctx.glbRoot.add(holder);
@@ -3689,7 +3690,7 @@ export function createDungeonScene(a, b, c) {
     flameMats: [], beams: [], flickers: [], updaters: [], bossMarkers: [],
     occluders: [], gates: [], doors: [], levers: [],
     portal: null,
-    glbRoot: gGlb, glbActors: [], bossGlb: null,
+    glbRoot: gGlb, glbActors: [], bossGlb: null, glbHidden: false,
     glbStatus: {}, glbDone: false, glbStarted: false, glbError: null, glbLoaded: 0,
     _glbTexSet: new Set(), _glbGeoSet: new Set(),
     extraMat(key, p) {
@@ -3946,6 +3947,25 @@ export function createDungeonScene(a, b, c) {
     return res;
   }
 
+  /** 2026-12-27 — 던전 전체 리셋(대장 부활·포탈 닫힘·레버/상자/게이트 원복). 전투 몹은 act1_combat 이 재소환한다 */
+  function resetDungeon() {
+    if (st.disposed) return { ok: false, reason: 'disposed' };
+    st.bossDefeated = false; st.portalActive = false; st.lastReturn = null;
+    st.leversPulled.length = 0; st.openedChests.length = 0;
+    for (let i = 0; i < ctx.gates.length; i++) { const g = ctx.gates[i]; g.open = false; if ('targetLift' in g) g.targetLift = 0; }
+    for (let i = 0; i < ctx.doors.length; i++) { const d = ctx.doors[i]; d.open = false; if ('targetAngle' in d) d.targetAngle = 0; }
+    for (let i = 0; i < ctx.levers.length; i++) { ctx.levers[i].pulled = false; }
+    if (ctx.portal) ctx.portal.setActive(false);
+    return Object.assign({ ok: true, reset: true }, getState());
+  }
+
+  /** 2026-12-27 — 정적 GLB 배우(보스·몹 연출) 표시/숨김. 전투 몹이 대신할 때 숨긴다 */
+  function setGlbActorsVisible(vis) {
+    ctx.glbHidden = !vis;
+    for (let i = 0; i < ctx.glbActors.length; i++) { const a = ctx.glbActors[i]; if (a && a.holder) a.holder.visible = !!vis; }
+    return { ok: true, visible: !!vis, count: ctx.glbActors.length };
+  }
+
   /** 포탈 직접 개방 — 보스 격파 전에는 열지 않는다(규칙) */
   function activatePortal() {
     if (st.disposed) return { ok: false, reason: 'disposed' };
@@ -4073,6 +4093,8 @@ export function createDungeonScene(a, b, c) {
     occluderIds: occluders.map(o => o.id),
     defeatBoss,
     activatePortal,
+    resetDungeon,
+    setGlbActorsVisible,
     returnToTown,
     interact,
     getState,
