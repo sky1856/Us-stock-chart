@@ -122,3 +122,11 @@ node --test medieval-guild/src/gemini/batch12_v1/qa/test_batch12.mjs  # → 5/5 
 - P1-3: 책 전 종류 1 UID=1권 통일(창고 선택권 maxQty 1, 구매 `requiredItemUidCount`). `applySkillBook`은 UID 개수=권수+호스트 원장 `inventoryEvidence` 필수, 미보유/부족/소비 UID 차단, 만렙 초과분 UID 단위 반환(오라 100권 → 소비 11·반환 89·dup 0), 이미 만렙 `already_max_level` 유지.
 - QA: `node --test qa/test_batch12.mjs` 7/7 PASS (기존 4 + P1 3건), 독립 sibling 프로브 29/29 PASS (로컬 /tmp, 커밋 안 함).
 - 미검증: host CAS 실연결·본편 배선·실기기·구 state 마이그레이션. `verified:false`/`applied:false` 유지.
+
+## v1.4.0 보완 (MUSE, DOT 8126861781 P1 2건 · 로컬 작업)
+- 기준: Draft #868 exact head `4a6c3420b63980d0db564e19333fd76ff92169ae` 로컬 사본(shop blob SHA 대조), 본편 0줄, 머지 금지 유지.
+- 반례 재현(수정 전): 변경권 2개 구매(stackAllowed=true)→창고 단일 UID qty2 입출고 성공→NPC 매도 qty2 단일 UID `ITEM_UID_COUNT_MISMATCH` / `sellBookToNpc({itemId:'book_common',qty:1,itemUid:'nonexistent',...})` → ok:true, goldGained=40, evidenceComplete=true.
+- P1-1: 스택 소모품 계약 분리(구매 분할 `stackQtys`, 창고 합치기/부분 출고 신규 UID 분리, 매도 부분 소비 remainingQty, 전직 변경 스택 계보 owned→remaining). 책 1 UID=1권 유지.
+- P1-2: 매도 권위 재고 스냅샷 exact 증거 필수, 위조 가족(미보유/계정/캐릭터/item/kind/revision/소비/위치/수량/여분·누락 필드/getter/tx 충돌) 거부 QA. 선택권→책 전환 UID 매도는 전환 영수증 결속 시 허용.
+- QA: `node --test qa/test_batch12.mjs` 8/8 PASS (기존 7 + v1.4.0 P1 1건 묶음).
+- 미검증: host CAS 실연결·본편 배선·실기기. `verified:false`/`applied:false` 유지.

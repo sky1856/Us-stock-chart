@@ -40,6 +40,14 @@
  *   전부 1 UID = 1권(maxQty 1, 스택 금지). 전직 변경권만 스택
  *   소모품으로 남는다. 선택권 전환은 redeemSkillBookChoice
  *   (skill_book_rules_v1) 후보로 1 UID·1권·1회 수행한다.
+ * - v1.4.0 (닷 8126861781 P1): 스택 소모품 부분 출고/합치기 입고.
+ *   withdraw qty < 보유 qty 면 잔량은 원래 UID 로 창고에 남고,
+ *   출고분은 호스트가 발행한 withdrawnItemUid(신규·충돌 검사)로
+ *   분리된다. 같은 스택 UID 재입고는 합계 maxQty 이내면 합쳐진다.
+ *   부분 출고/합치기는 슬롯 수가 변하지 않으므로 revision-items
+ *   짝수 불변식은 제거하고 revision === consumedTxIds.length 와
+ *   items.length <= revision 만 유지한다. v1.3.0 상태는 digest 를
+ *   그 버전으로 검증한 뒤 v1.4.0 으로 올려 수용한다.
  */
 
 import { SKILL_CATALOG } from './skill_catalog_65_v1.mjs';
@@ -49,7 +57,7 @@ import {
 } from './job_promotion_tree_v1.mjs';
 
 export const MODULE_ID = 'shared_stash_ledger_v1';
-export const MODULE_VERSION = '1.3.0';
+export const MODULE_VERSION = '1.4.0';
 export const DEFAULT_MAX_SLOTS = 24;
 export const HARD_MAX_SLOTS = 60;
 export const MAX_CONSUMED_TX = 2048;
@@ -299,9 +307,9 @@ function fnv1a64(str, reverse) {
   return hash.toString(16).padStart(16, '0');
 }
 
-function computeStateDigest(s) {
+function computeStateDigest(s, version = MODULE_VERSION) {
   const canonical = JSON.stringify([
-    MODULE_ID, MODULE_VERSION, s.accountId, s.characterIds, s.maxSlots, s.revision,
+    MODULE_ID, version, s.accountId, s.characterIds, s.maxSlots, s.revision,
     s.items.map((it) => [it.itemUid, it.itemId, it.skillId, it.kind, it.qty, it.targetClass, it.depositedBy]),
     s.consumedTxIds,
   ]);
@@ -317,7 +325,10 @@ function validateState(raw) {
   if (!r.ok) return r.error === 'INVALID_OBJECT' ? { ok: false, error: 'INVALID_STATE' } : r;
   const f = r.fields;
   if (f.get('moduleId') !== MODULE_ID) return { ok: false, error: 'INVALID_MODULE_ID' };
-  if (f.get('version') !== MODULE_VERSION) return { ok: false, error: 'INVALID_VERSION' };
+  const stateVersion = f.get('version');
+  if (stateVersion !== MODULE_VERSION && stateVersion !== '1.3.0') {
+    return { ok: false, error: 'INVALID_VERSION' };
+  }
   const accountId = f.get('accountId');
   if (!isStrictString(accountId)) return { ok: false, error: 'INVALID_ACCOUNT_ID' };
   const maxSlots = f.get('maxSlots');
@@ -345,7 +356,8 @@ function validateState(raw) {
 
   // revision/tx/items 정합: 입·출고 1회 = revision+1, tx+1.
   if (revision !== tx.value.length) return { ok: false, error: 'REVISION_TX_MISMATCH' };
-  if (items.value.length > revision || (revision - items.value.length) % 2 !== 0) {
+  // 부분 출고/합치기 입고는 슬롯 불변이라 짝수 불변식은 두지 않는다.
+  if (items.value.length > revision) {
     return { ok: false, error: 'REVISION_ITEMS_MISMATCH' };
   }
 
@@ -358,7 +370,7 @@ function validateState(raw) {
     consumedTxIds: tx.value,
   };
   const claimedDigest = f.get('stateDigest');
-  if (!isStateDigest(claimedDigest) || claimedDigest !== computeStateDigest(state)) {
+  if (!isStateDigest(claimedDigest) || claimedDigest !== computeStateDigest(state, stateVersion)) {
     return { ok: false, error: 'STATE_DIGEST_MISMATCH' };
   }
   return { ok: true, state: { ...state, stateDigest: claimedDigest } };
@@ -387,7 +399,7 @@ function freezeState(s) {
   });
 }
 
-function hostCasCandidate({ operation, state, characterId, txId, expectedRevision, itemUid, itemId, skillId = null, previousStateDigest = null }) {
+function hostCasCandidate({ operation, state, characterId, txId, expectedRevision, itemUid, itemId, skillId = null, previousStateDigest = null, qty = null, previousQty = null, remainingQty = null, withdrawnItemUid = null, remainingItemUid = null }) {
   const canon = itemId === null ? null : canonicalFor(itemId);
   return Object.freeze({
     moduleId: MODULE_ID,
@@ -405,6 +417,11 @@ function hostCasCandidate({ operation, state, characterId, txId, expectedRevisio
     hostTargetClass: canon === null ? null : canon.hostTargetClass,
     uidContract: canon === null ? null : canon.uidContract,
     stackAllowed: canon === null ? null : canon.stackAllowed,
+    qty,
+    previousQty,
+    remainingQty,
+    withdrawnItemUid,
+    remainingItemUid,
     // 호스트 CAS: 권위 상태 digest 가 expectedStateDigest 와 같을 때만
     // 적용하고, 적용 후 stateDigest 를 새 권위 기대값으로 보관할 것.
     expectedStateDigest: previousStateDigest,
@@ -489,15 +506,33 @@ export function depositToSharedStash(rawState, rawInput) {
 
   const vItem = validateItem(f.get('item'), { characterIds: s.characterIds, characterId });
   if (!vItem.ok) return FAIL(vItem.error, vItem.detail ?? null);
-  if (s.items.some((it) => it.itemUid === vItem.item.itemUid)) {
-    return FAIL('DUPLICATE_ITEM_UID', vItem.item.itemUid);
+  const existingIdx = s.items.findIndex((it) => it.itemUid === vItem.item.itemUid);
+  const canon = canonicalFor(vItem.item.itemId);
+  let nextItems;
+  let mergedQty = vItem.item.qty;
+  let previousQty = 0;
+  if (existingIdx !== -1) {
+    const existing = s.items[existingIdx];
+    // 같은 스택 UID 재입고는 합치기만 허용한다 (책은 1 UID = 1권이라 불가).
+    if (!canon.stackAllowed || existing.itemId !== vItem.item.itemId) {
+      return FAIL('DUPLICATE_ITEM_UID', vItem.item.itemUid);
+    }
+    previousQty = existing.qty;
+    mergedQty = existing.qty + vItem.item.qty;
+    if (mergedQty > canon.maxQty) {
+      return FAIL('STACK_QTY_EXCEEDED', { itemUid: vItem.item.itemUid, previousQty, depositQty: vItem.item.qty, maxQty: canon.maxQty });
+    }
+    nextItems = s.items.map((it, i) => (i === existingIdx
+      ? Object.freeze({ ...it, qty: mergedQty }) : it));
+  } else {
+    if (s.items.length >= s.maxSlots) return FAIL('STASH_FULL', s.maxSlots);
+    nextItems = [...s.items, vItem.item];
   }
-  if (s.items.length >= s.maxSlots) return FAIL('STASH_FULL', s.maxSlots);
 
   const state = freezeState({
     ...s,
     revision: s.revision + 1,
-    items: [...s.items, vItem.item],
+    items: nextItems,
     consumedTxIds: [...s.consumedTxIds, bind.txId],
   });
   return Object.freeze({
@@ -515,7 +550,11 @@ export function depositToSharedStash(rawState, rawInput) {
     targetClass: vItem.item.targetClass,
     hostTargetClass: vItem.item.targetClass === null
       ? null : MODULE_CLASS_TO_HOST_CLASS[vItem.item.targetClass],
-    item: vItem.item,
+    item: Object.freeze({ ...vItem.item, qty: mergedQty }),
+    qty: vItem.item.qty,
+    previousQty,
+    remainingQty: mergedQty,
+    merged: existingIdx !== -1,
     state,
     previousStateDigest: s.stateDigest,
     stateDigest: state.stateDigest,
@@ -523,6 +562,8 @@ export function depositToSharedStash(rawState, rawInput) {
       operation: 'DEPOSIT', state, characterId, txId: bind.txId,
       expectedRevision: bind.expectedRevision, itemUid: vItem.item.itemUid, itemId: vItem.item.itemId,
       skillId: vItem.item.skillId, previousStateDigest: s.stateDigest,
+      qty: vItem.item.qty, previousQty, remainingQty: mergedQty,
+      remainingItemUid: vItem.item.itemUid,
     }),
     applied: false,
     verified: false,
@@ -536,7 +577,7 @@ export function withdrawFromSharedStash(rawState, rawInput) {
   const s = vs.state;
   const r = readObject(
     rawInput,
-    ['accountId', 'characterId', 'withdrawnBy', 'txId', 'expectedRevision', 'itemUid'],
+    ['accountId', 'characterId', 'withdrawnBy', 'txId', 'expectedRevision', 'itemUid', 'qty', 'withdrawnItemUid'],
     ['accountId', 'txId', 'expectedRevision', 'itemUid'],
   );
   if (!r.ok) return FAIL(r.error === 'INVALID_OBJECT' ? 'INVALID_INPUT' : r.error, r.detail ?? null);
@@ -552,12 +593,38 @@ export function withdrawFromSharedStash(rawState, rawInput) {
   if (!isStrictString(itemUid)) return FAIL('INVALID_ITEM_UID');
   const idx = s.items.findIndex((it) => it.itemUid === itemUid);
   if (idx === -1) return FAIL('ITEM_NOT_FOUND', itemUid);
-  const removed = s.items[idx];
+  const stored = s.items[idx];
+  const canon = canonicalFor(stored.itemId);
+  const withdrawQty = f.has('qty') ? f.get('qty') : stored.qty;
+  if (!isStrictPosInt(withdrawQty, stored.qty)) {
+    return FAIL('INVALID_WITHDRAW_QTY', { qty: withdrawQty ?? null, storedQty: stored.qty });
+  }
+  if (!canon.stackAllowed && withdrawQty !== 1) {
+    return FAIL('BOOK_WITHDRAW_QTY_MUST_BE_ONE', { qty: withdrawQty });
+  }
+  const remainingQty = stored.qty - withdrawQty;
+  const partial = remainingQty > 0;
+  // 부분 출고분은 잔량과 UID 를 공유할 수 없다: 호스트 발행 신규 UID 필수.
+  let withdrawnItemUid = itemUid;
+  if (partial) {
+    withdrawnItemUid = f.has('withdrawnItemUid') ? f.get('withdrawnItemUid') : null;
+    if (!isStrictString(withdrawnItemUid)) return FAIL('MISSING_WITHDRAWN_ITEM_UID');
+    if (withdrawnItemUid === itemUid || withdrawnItemUid === bind.txId
+      || s.items.some((it) => it.itemUid === withdrawnItemUid)
+      || s.consumedTxIds.includes(withdrawnItemUid)) {
+      return FAIL('WITHDRAWN_ITEM_UID_COLLISION', withdrawnItemUid);
+    }
+  } else if (f.has('withdrawnItemUid') && f.get('withdrawnItemUid') !== itemUid) {
+    return FAIL('WITHDRAWN_ITEM_UID_MISMATCH', itemUid);
+  }
+  const removed = Object.freeze({ ...stored, itemUid: withdrawnItemUid, qty: withdrawQty });
 
   const state = freezeState({
     ...s,
     revision: s.revision + 1,
-    items: s.items.filter((_, i) => i !== idx),
+    items: partial
+      ? s.items.map((it, i) => (i === idx ? Object.freeze({ ...it, qty: remainingQty }) : it))
+      : s.items.filter((_, i) => i !== idx),
     consumedTxIds: [...s.consumedTxIds, bind.txId],
   });
   return Object.freeze({
@@ -571,6 +638,12 @@ export function withdrawFromSharedStash(rawState, rawInput) {
     txId: bind.txId,
     expectedRevision: bind.expectedRevision,
     item: removed,
+    qty: withdrawQty,
+    previousQty: stored.qty,
+    remainingQty,
+    partial,
+    withdrawnItemUid,
+    remainingItemUid: partial ? itemUid : null,
     itemId: removed.itemId,
     skillId: removed.skillId,
     targetClass: removed.targetClass,
@@ -581,8 +654,10 @@ export function withdrawFromSharedStash(rawState, rawInput) {
     stateDigest: state.stateDigest,
     hostCasCandidate: hostCasCandidate({
       operation: 'WITHDRAW', state, characterId, txId: bind.txId,
-      expectedRevision: bind.expectedRevision, itemUid: removed.itemUid, itemId: removed.itemId,
+      expectedRevision: bind.expectedRevision, itemUid, itemId: removed.itemId,
       skillId: removed.skillId, previousStateDigest: s.stateDigest,
+      qty: withdrawQty, previousQty: stored.qty, remainingQty,
+      withdrawnItemUid, remainingItemUid: partial ? itemUid : null,
     }),
     applied: false,
     verified: false,

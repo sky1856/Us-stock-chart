@@ -60,7 +60,7 @@ export {
 };
 
 export const MODULE_ID = 'skill_catalog_65_v1';
-export const MODULE_VERSION = '1.3.0';
+export const MODULE_VERSION = '1.4.0';
 export const TOTAL_SKILL_COUNT = 65;
 
 const BRANCH_SKILL_SPECS = Object.freeze([

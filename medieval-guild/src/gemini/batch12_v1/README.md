@@ -43,3 +43,9 @@ npm test
 - P1-2 선택권 전환: `redeemSkillBookChoice`(별칭 `convertSkillBookChoice`, `skill_book_rules_v1` 정의·`skill_shop_drop_ledger_v1` 재노출)가 `book_common`/`skill_book_choice:common`(uncommon 동일) 1 UID·1권·1회를 같은 등급 상점 갈래 스킬의 canonical 책으로 바꾸는 CAS 후보+영수증(`receiptId`/`txId`/소비·생산 UID 결속, `applied:false`)을 만든다. 호스트 원장 증거(소유·미소비·qty=1) 필수, 타 등급/오라/스택/소비 원장 재사용 거부.
 - P1-3 UID/스택 통일: 모든 책(`skill_book`/`aura_book`/`skill_book_choice`)은 1 UID = 1권, 스택 금지(창고 선택권 `maxQty` 99→1, 구매 후보 `requiredItemUidCount=qty`). `applySkillBook`은 `itemUids` 개수=`booksQty`와 호스트 원장 `inventoryEvidence`(소유·미소비 UID 목록) 필수 — 미보유/수량 부족/소비된 UID는 후보 없음. 만렙 초과분은 dup로 잠그지 않고 `booksReturned`/`returnedItemUids`로 미소비 반환(예: 오라 Lv0+100권 → Lv5, 소비 11, 반환 89, dup 0). 이미 만렙 재투입은 `already_max_level` 거부 유지.
 - 전부 `applied:false`/`verified:false`, 실제 host CAS·본편 배선·실기기 미검증. 구 버전 state/스냅샷 마이그레이션은 호스트 책임.
+
+## v1.4.0 (DOT 8126861781 P1 2건)
+- P1-1 스택 소모품 분기: `promotion_change_scroll`은 책이 아닌 스택 소모품(`stackable_consumable`, 단일 스택 상한 99). 구매 qty는 `stackQtys`(예: 166→99+67)·`requiredItemUidCount=ceil(qty/99)`로 분할 발행 계약을 명시하고, 창고 입고/합치기(같은 UID 합계 99 이내)/부분 출고(잔량은 원래 UID, 출고분은 호스트 발행 `withdrawnItemUid`로 분리)·NPC 부분 매도·전직 변경 사용(보유 2→1→0, 잔량 0에서만 종단 소비)이 같은 UID·수량 계보로 이어진다. 책/선택권은 계속 1 UID = 1권, 스택 매도 불가.
+- P1-2 매도 권위 증거: `sellBookToNpc`는 호스트 원장 `inventoryEvidence`(accountId/characterId/canonical itemId/skillId/kind/itemUid/itemUids/ownedQty/observedRevision/consumed=false/previousItemId/transitionReceiptId/location='inventory', exact 필드)를 필수로 요구한다. 미보유·수량 부족·이미 소비·계정/캐릭터/revision/item 불일치는 후보 없음, `evidenceComplete`는 검증 통과 후에만 true. 선택권→책 전환 UID는 `previousItemId`+`transitionReceiptId`로 구분해 정상 매도를 막지 않고, 전환 영수증 없는 이전 타입 주장은 거부한다. 호스트 CAS는 UID 소진/스택 차감+금화 증가를 같은 tx로 원자 적용해야 한다.
+- 선택권 전환 증거 `ownedQty`는 소유 총수(>=1)로 정정(2개 소유 시 전환 가능). v1.3.0 전직/창고 state는 검증 후 v1.4.0으로 올려 수용한다.
+- 전부 `applied:false`/`verified:false`, 실제 host CAS·본편 배선·실기기 미검증.

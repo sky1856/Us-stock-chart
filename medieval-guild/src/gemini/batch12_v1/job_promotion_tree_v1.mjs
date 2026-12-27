@@ -88,7 +88,7 @@
  */
 
 export const MODULE_ID = 'job_promotion_tree_v1';
-export const MODULE_VERSION = '1.3.0';
+export const MODULE_VERSION = '1.4.0';
 export const MAX_REVISION = 1_000_000_000;
 export const MAX_CONSUMED_TX = 2048;
 export const MAX_HISTORY = 2048;
@@ -353,7 +353,11 @@ const HISTORY_KEYS = [
   'revision', 'txId', 'kind', 'accountId', 'characterId',
   'fromBranchId', 'toBranchId', 'fromTier', 'toTier',
   'questId', 'questReceiptId', 'scrollItemUid', 'npcId', 'distanceM',
+  // v1.4.0 스택 변경권 부분 소비: 사용 전 보유/사용 후 잔량.
+  // v1.3.0 레코드는 이 두 필드가 없으며 owned=1/remaining=0 으로 읽는다.
+  'scrollOwnedQty', 'scrollRemainingQty',
 ];
+const LEGACY_HISTORY_KEYS = HISTORY_KEYS.slice(0, -2);
 
 const HISTORY_KINDS = Object.freeze(['PROMOTE_TIER_1', 'ADVANCE_FINAL', 'CHANGE_BRANCH']);
 
@@ -362,11 +366,15 @@ function snapshotHistory(rawHistory) {
   if (!snap.ok) return snap;
   const records = [];
   for (const rawRecord of snap.value) {
-    const recordSnap = snapshotExactObject(rawRecord, HISTORY_KEYS);
+    let recordSnap = snapshotExactObject(rawRecord, HISTORY_KEYS);
     if (!recordSnap.ok) {
-      return recordSnap.error === 'INVALID_OBJECT'
-        ? { ok: false, error: 'INVALID_HISTORY_RECORD' }
-        : recordSnap;
+      const legacySnap = snapshotExactObject(rawRecord, LEGACY_HISTORY_KEYS);
+      if (!legacySnap.ok) {
+        return recordSnap.error === 'INVALID_OBJECT'
+          ? { ok: false, error: 'INVALID_HISTORY_RECORD' }
+          : recordSnap;
+      }
+      recordSnap = { ok: true, value: { ...legacySnap.value, scrollOwnedQty: null, scrollRemainingQty: null } };
     }
     records.push(recordSnap.value);
   }
@@ -385,6 +393,7 @@ function deriveFromHistory(records, identity) {
   const consumedReceiptIds = [];
   const consumedScrollItemUids = [];
   const seenIds = new Set();
+  const scrollRemainingByUid = new Map();
   const normalized = [];
 
   for (let i = 0; i < records.length; i++) {
@@ -426,7 +435,9 @@ function deriveFromHistory(records, identity) {
         return { ok: false, error: 'HISTORY_QUEST_ID_MISMATCH', detail: i };
       }
       if (!isStrictString(r.questReceiptId)) return { ok: false, error: 'INVALID_HISTORY_QUEST_RECEIPT_ID', detail: i };
-      if (r.scrollItemUid !== null) return { ok: false, error: 'HISTORY_SCROLL_NOT_ALLOWED', detail: i };
+      if (r.scrollItemUid !== null || r.scrollOwnedQty !== null || r.scrollRemainingQty !== null) {
+        return { ok: false, error: 'HISTORY_SCROLL_NOT_ALLOWED', detail: i };
+      }
       if (seenIds.has(r.questReceiptId)) return { ok: false, error: 'DUPLICATE_HISTORY_ID', detail: r.questReceiptId };
       seenIds.add(r.questReceiptId);
       consumedReceiptIds.push(r.questReceiptId);
@@ -438,7 +449,9 @@ function deriveFromHistory(records, identity) {
         return { ok: false, error: 'HISTORY_QUEST_ID_MISMATCH', detail: i };
       }
       if (!isStrictString(r.questReceiptId)) return { ok: false, error: 'INVALID_HISTORY_QUEST_RECEIPT_ID', detail: i };
-      if (r.scrollItemUid !== null) return { ok: false, error: 'HISTORY_SCROLL_NOT_ALLOWED', detail: i };
+      if (r.scrollItemUid !== null || r.scrollOwnedQty !== null || r.scrollRemainingQty !== null) {
+        return { ok: false, error: 'HISTORY_SCROLL_NOT_ALLOWED', detail: i };
+      }
       if (seenIds.has(r.questReceiptId)) return { ok: false, error: 'DUPLICATE_HISTORY_ID', detail: r.questReceiptId };
       seenIds.add(r.questReceiptId);
       consumedReceiptIds.push(r.questReceiptId);
@@ -451,9 +464,24 @@ function deriveFromHistory(records, identity) {
         return { ok: false, error: 'HISTORY_QUEST_NOT_ALLOWED', detail: i };
       }
       if (!isStrictString(r.scrollItemUid)) return { ok: false, error: 'INVALID_HISTORY_SCROLL_ITEM_UID', detail: i };
-      if (seenIds.has(r.scrollItemUid)) return { ok: false, error: 'DUPLICATE_HISTORY_ID', detail: r.scrollItemUid };
-      seenIds.add(r.scrollItemUid);
-      consumedScrollItemUids.push(r.scrollItemUid);
+      const scrollOwnedQty = r.scrollOwnedQty ?? 1;
+      const scrollRemainingQty = r.scrollRemainingQty ?? 0;
+      if (!isStrictNonNegInt(scrollOwnedQty, 99) || scrollOwnedQty < 1
+        || scrollRemainingQty !== scrollOwnedQty - 1) {
+        return { ok: false, error: 'HISTORY_SCROLL_QTY_MISMATCH', detail: i };
+      }
+      if (seenIds.has(r.scrollItemUid) || r.txId === r.scrollItemUid) {
+        return { ok: false, error: 'DUPLICATE_HISTORY_ID', detail: r.scrollItemUid };
+      }
+      // 스택 잔량이 남으면 같은 UID 재사용 가능하되 보유량이 직전
+      // 잔량과 정확히 이어져야 한다. 잔량 0 에서만 종단 소비다.
+      if (scrollRemainingByUid.has(r.scrollItemUid)) {
+        if (scrollRemainingByUid.get(r.scrollItemUid) !== scrollOwnedQty) {
+          return { ok: false, error: 'HISTORY_SCROLL_QTY_LINEAGE_MISMATCH', detail: i };
+        }
+      }
+      scrollRemainingByUid.set(r.scrollItemUid, scrollRemainingQty);
+      if (scrollRemainingQty === 0) consumedScrollItemUids.push(r.scrollItemUid);
     }
 
     consumedTxIds.push(r.txId);
@@ -517,7 +545,7 @@ function validateState(raw) {
   if (!snap.ok) return snap.error === 'INVALID_OBJECT' ? { ok: false, error: 'INVALID_STATE' } : snap;
   const s = snap.value;
   if (s.moduleId !== MODULE_ID) return { ok: false, error: 'INVALID_MODULE_ID' };
-  if (s.version !== MODULE_VERSION) return { ok: false, error: 'INVALID_VERSION' };
+  if (s.version !== MODULE_VERSION && s.version !== '1.3.0') return { ok: false, error: 'INVALID_VERSION' };
   if (!isStrictString(s.accountId)) return { ok: false, error: 'INVALID_ACCOUNT_ID' };
   if (!isStrictString(s.characterId)) return { ok: false, error: 'INVALID_CHARACTER_ID' };
   // state 경계에서도 호스트형 'ranger' 를 받아 모듈형으로 정규화한다.
@@ -704,6 +732,8 @@ const SCROLL_EVIDENCE_KEYS = [
   'scrollItemUid', 'itemId', 'accountId', 'characterId', 'baseClass',
   'fromBranchId', 'targetBranchId', 'fromTier', 'toTier',
   'consumed', 'observedRevision',
+  // v1.4.0 스택 부분 소비: 보유 ownedQty 중 consumedQty=1 사용.
+  'ownedQty', 'consumedQty', 'remainingQty',
 ];
 
 /** 변경권 증거 결속: 정본 아이템·소유자·전이·revision·미소비·원장 중복 금지. */
@@ -724,18 +754,26 @@ function validateScrollEvidence(ctx, state, transition) {
   if (ev.toTier !== 1) return { ok: false, error: 'SCROLL_EVIDENCE_TO_TIER_MISMATCH' };
   if (ev.observedRevision !== state.revision) return { ok: false, error: 'SCROLL_EVIDENCE_REVISION_MISMATCH' };
   if (ev.consumed !== false) return { ok: false, error: 'SCROLL_ALREADY_CONSUMED' };
+  if (!isStrictNonNegInt(ev.ownedQty, 99) || ev.ownedQty < 1
+    || ev.consumedQty !== 1 || ev.remainingQty !== ev.ownedQty - 1) {
+    return { ok: false, error: 'SCROLL_EVIDENCE_QTY_MISMATCH' };
+  }
   if (state.consumedScrollItemUids.includes(ctx.scrollItemUid)) {
     return { ok: false, error: 'SCROLL_ALREADY_CONSUMED' };
   }
-  if (state.history.some((record) => record.scrollItemUid === ctx.scrollItemUid)) {
-    return { ok: false, error: 'SCROLL_ALREADY_CONSUMED' };
+  const priorUses = state.history.filter((record) => record.scrollItemUid === ctx.scrollItemUid);
+  if (priorUses.length > 0) {
+    const lastRemaining = priorUses[priorUses.length - 1].scrollRemainingQty ?? 0;
+    if (lastRemaining < 1 || ev.ownedQty !== lastRemaining) {
+      return { ok: false, error: 'SCROLL_ALREADY_CONSUMED' };
+    }
   }
   if (ctx.scrollItemUid === ctx.txId
     || state.consumedTxIds.includes(ctx.scrollItemUid)
     || state.consumedReceiptIds.includes(ctx.scrollItemUid)) {
     return { ok: false, error: 'SCROLL_UID_COLLISION' };
   }
-  return { ok: true, scrollItemUid: ctx.scrollItemUid };
+  return { ok: true, scrollItemUid: ctx.scrollItemUid, ownedQty: ev.ownedQty, consumedQty: 1, remainingQty: ev.remainingQty };
 }
 
 function candidateResult(state, event, hostCasCandidate, extra = {}) {
@@ -769,6 +807,8 @@ function nextState(state, ctx, transition) {
     questId: transition.questId ?? null,
     questReceiptId: transition.questReceiptId ?? null,
     scrollItemUid: transition.scrollItemUid ?? null,
+    scrollOwnedQty: transition.scrollOwnedQty ?? null,
+    scrollRemainingQty: transition.scrollRemainingQty ?? null,
     npcId: transition.npcId,
     distanceM: transition.distanceM,
   };
@@ -784,7 +824,7 @@ function nextState(state, ctx, transition) {
     consumedReceiptIds: transition.questReceiptId
       ? [...state.consumedReceiptIds, transition.questReceiptId]
       : [...state.consumedReceiptIds],
-    consumedScrollItemUids: transition.scrollItemUid
+    consumedScrollItemUids: transition.scrollItemUid && transition.scrollRemainingQty === 0
       ? [...state.consumedScrollItemUids, transition.scrollItemUid]
       : [...state.consumedScrollItemUids],
     history: [...state.history, record],
@@ -1022,6 +1062,8 @@ export function changePromotionWithScroll(rawState, rawInput) {
         fromBranchId: s.branchId, toBranchId: target.id,
         fromTier: s.promotionTier, toTier: 1,
         scrollItemUid: scroll.scrollItemUid,
+        scrollOwnedQty: scroll.ownedQty,
+        scrollRemainingQty: scroll.remainingQty,
         npcId: npc.npcId, distanceM: npc.distanceM,
       }),
       'PROMOTION_CHANGED',
@@ -1035,6 +1077,9 @@ export function changePromotionWithScroll(rawState, rawInput) {
         toTier: 1,
         scrollItemUid: scroll.scrollItemUid,
         scrollItemId: CHANGE_SCROLL_ITEM_ID,
+        scrollOwnedQty: scroll.ownedQty,
+        scrollConsumedQty: scroll.consumedQty,
+        scrollRemainingQty: scroll.remainingQty,
         npcId: npc.npcId,
         distanceM: npc.distanceM,
       },

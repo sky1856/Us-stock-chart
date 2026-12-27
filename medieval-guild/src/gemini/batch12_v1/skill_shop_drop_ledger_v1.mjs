@@ -44,6 +44,27 @@
  * - 선택권 전환 (v1.3.0 P1-2): 구매한 skill_book_choice 는
  *   redeemSkillBookChoice(skill_book_rules_v1, 여기서 재노출)로
  *   1 UID·1권·1회 정본 등급 스킬책으로 전환한다.
+ * - v1.4.0 (닷 8126861781 P1 2건):
+ *   (1) promotion_change_scroll 은 책이 아닌 스택 소모품이다.
+ *       구매 qty 는 단일 스택 UID 1개에 실리고(requiredItemUidCount=1),
+ *       창고 입고/부분 출고(shared_stash qty)·NPC 매도 부분 소비가
+ *       같은 UID·ownedQty·remainingQty 로 이어진다. 책/선택권은
+ *       계속 1 UID = 1권이며 스택 매도를 허용하지 않는다.
+ *   (2) sellBookToNpc 는 권위 재고 스냅샷 inventoryEvidence 를
+ *       필수로 요구한다. 증거는 호스트가 자기 원장에서 구성해야 하며
+ *       accountId/characterId/itemId(canonical)/skillId/kind/itemUid/
+ *       itemUids/ownedQty/observedRevision/consumed=false/
+ *       previousItemId/transitionReceiptId 를 exact 로 결속한다.
+ *       제출 UID 가 증거에 없거나(미보유), 수량 부족, 이미 소비,
+ *       revision/account/character/item 불일치면 후보를 만들지 않는다.
+ *       evidenceComplete 는 이 검증을 통과한 뒤에만 true 다.
+ *       선택권→책 전환으로 같은 UID 가 책이 된 경우 previousItemId=
+ *       skill_book_choice:<rarity> + transitionReceiptId 로 타입별
+ *       전환 영수증을 구분하므로, 선택권 소비 기록이 정상 책
+ *       매도/학습을 막지 않는다. 반대로 전환 영수증 없이 이전
+ *       타입을 주장하거나 현재 itemId 와 증거가 어긋나면 거부한다.
+ *       호스트 CAS 는 UID 소진(책) 또는 스택 차감(변경권)과 금화
+ *       증가를 같은 tx 로 원자 적용해야 한다.
  */
 
 import {
@@ -95,12 +116,14 @@ export {
 };
 
 export const MODULE_ID = 'skill_shop_drop_ledger_v1';
-export const MODULE_VERSION = '1.3.0';
+export const MODULE_VERSION = '1.4.0';
 export const MAX_GOLD = 999_999_999;
 export const MAX_QTY = 999;
 export const MAX_TX_GOLD = 250_000;
 export const MAX_REVISION = 1_000_000_000;
 export const MAX_CONSUMED_TX = 2048;
+/** 스택 소모품 단일 스택 상한 (창고 MAX_ITEM_QTY 와 동일). */
+export const MAX_STACK_QTY = 99;
 
 /**
  * 상점 진열 정본. book_common/book_uncommon 키는 입력 호환용 legacy
@@ -524,13 +547,136 @@ function classBoundaryFields(baseClass) {
 }
 
 /** 책 UID 계약 필드: 책/선택권은 1 UID=1권, 전직 변경권만 스택 소모품. */
+export const STACKABLE_CONSUMABLE_CONTRACT = Object.freeze({
+  contract: 'stackable_consumable',
+  stackAllowed: true,
+  uidCount: 1,
+  appliesToKinds: Object.freeze(['consumable']),
+  partialConsumptionAllowed: true,
+  maxStackQty: MAX_STACK_QTY,
+});
+
 function uidContractFields(kind, qty) {
   const isBook = kind === 'skill_book' || kind === 'aura_book' || kind === 'skill_book_choice';
   return {
-    uidContract: isBook ? BOOK_UID_CONTRACT.contract : 'stackable_consumable',
+    uidContract: isBook ? BOOK_UID_CONTRACT.contract : STACKABLE_CONSUMABLE_CONTRACT.contract,
     stackAllowed: !isBook,
-    requiredItemUidCount: isBook ? qty : null,
+    // 책: qty 권 = 서로 다른 UID qty 개. 스택 소모품: 99개 단위
+    // 스택 UID ceil(qty/99) 개로 분할 발행한다 (예: 166 -> 99+67).
+    requiredItemUidCount: isBook ? qty : Math.ceil(qty / MAX_STACK_QTY),
+    ...(isBook ? {} : {
+      maxStackQty: MAX_STACK_QTY,
+      stackQtys: Object.freeze(Array.from(
+        { length: Math.ceil(qty / MAX_STACK_QTY) },
+        (_, i) => Math.min(MAX_STACK_QTY, qty - i * MAX_STACK_QTY),
+      )),
+    }),
   };
+}
+
+const SELL_EVIDENCE_KEYS = Object.freeze([
+  'accountId', 'characterId', 'itemId', 'skillId', 'kind',
+  'itemUid', 'itemUids', 'ownedQty', 'observedRevision', 'consumed',
+  'previousItemId', 'transitionReceiptId', 'location',
+]);
+
+/**
+ * 권위 재고 스냅샷 검증 (sellBookToNpc 필수, v1.4.0).
+ * 증거는 호스트 원장이 구성한 현재 타입 기준 스냅샷이다:
+ * - 책/선택권: itemUids = 소유·미소비 UID 전체 목록, ownedQty = 개수,
+ *   제출 UID 전부 포함되어야 한다.
+ * - 스택 소모품: itemUids = [스택 UID], ownedQty = 스택 수량,
+ *   매도 qty <= ownedQty, remainingQty = ownedQty - qty.
+ * - previousItemId/transitionReceiptId: 선택권→책 전환 UID 구분.
+ * 반환 { ok, evidence, ownedQty, remainingQty } | { ok:false, error, detail }
+ */
+function validateSellInventoryEvidence(fields, binding, target, itemUids, qty) {
+  if (!has(fields, 'inventoryEvidence') || fields.inventoryEvidence === null) {
+    return { ok: false, error: 'MISSING_INVENTORY_EVIDENCE' };
+  }
+  const read = readInput(fields.inventoryEvidence, SELL_EVIDENCE_KEYS);
+  if (!read.ok) return { ok: false, error: read.error === 'UNKNOWN_INPUT_KEY' ? 'UNEXPECTED_EVIDENCE_FIELD' : read.error };
+  const ev = read.fields;
+  for (const key of SELL_EVIDENCE_KEYS) {
+    if (!has(ev, key)) return { ok: false, error: 'MISSING_EVIDENCE_FIELD', detail: key };
+  }
+  if (ev.accountId !== binding.accountId) return { ok: false, error: 'INVENTORY_EVIDENCE_ACCOUNT_MISMATCH' };
+  if (ev.characterId !== binding.characterId) return { ok: false, error: 'INVENTORY_EVIDENCE_CHARACTER_MISMATCH' };
+  if (ev.itemId !== target.itemId) return { ok: false, error: 'INVENTORY_EVIDENCE_ITEM_MISMATCH', detail: target.itemId };
+  const targetSkillId = target.skill ? target.skill.id : null;
+  if (ev.skillId !== targetSkillId) return { ok: false, error: 'INVENTORY_EVIDENCE_SKILL_MISMATCH', detail: targetSkillId };
+  if (ev.kind !== target.kind) return { ok: false, error: 'INVENTORY_EVIDENCE_KIND_MISMATCH', detail: target.kind };
+  if (ev.observedRevision !== binding.expectedRevision) {
+    return { ok: false, error: 'INVENTORY_EVIDENCE_REVISION_MISMATCH' };
+  }
+  if (ev.consumed !== false) return { ok: false, error: 'ITEM_ALREADY_CONSUMED', detail: itemUids[0] };
+  if (ev.location !== 'inventory') return { ok: false, error: 'INVENTORY_EVIDENCE_LOCATION_MISMATCH', detail: ev.location ?? null };
+  if (!isStrictString(ev.itemUid)) return { ok: false, error: 'INVALID_EVIDENCE_ITEM_UID' };
+  const ownedSnap = snapshotStringArray(ev.itemUids, MAX_QTY);
+  if (!ownedSnap.ok) return { ok: false, error: ownedSnap.error };
+  const ownedItemUids = ownedSnap.value;
+  if (!isStrictNonNegInt(ev.ownedQty, MAX_QTY)) {
+    return { ok: false, error: 'INVENTORY_EVIDENCE_QTY_MISMATCH', detail: ev.ownedQty ?? null };
+  }
+  const isBook = target.kind !== 'consumable';
+  let remainingQty;
+  if (isBook) {
+    if (ev.ownedQty !== ownedItemUids.length || ev.ownedQty < qty) {
+      return { ok: false, error: 'INVENTORY_EVIDENCE_QTY_MISMATCH', detail: { ownedQty: ev.ownedQty, ownedUidCount: ownedItemUids.length, qty } };
+    }
+    if (ev.itemUid !== itemUids[0] || !ownedItemUids.includes(ev.itemUid)) {
+      return { ok: false, error: 'INVENTORY_EVIDENCE_ITEM_UID_MISMATCH' };
+    }
+    const ownedSet = new Set(ownedItemUids);
+    for (const uid of itemUids) {
+      if (!ownedSet.has(uid)) return { ok: false, error: 'ITEM_NOT_OWNED', detail: uid };
+    }
+    remainingQty = ev.ownedQty - qty;
+  } else {
+    if (ownedItemUids.length !== 1 || ownedItemUids[0] !== itemUids[0] || ev.itemUid !== itemUids[0]) {
+      return { ok: false, error: 'INVENTORY_EVIDENCE_ITEM_UID_MISMATCH' };
+    }
+    if (ev.ownedQty > MAX_STACK_QTY) {
+      return { ok: false, error: 'STACK_QTY_EXCEEDED', detail: { ownedQty: ev.ownedQty, maxStackQty: MAX_STACK_QTY } };
+    }
+    if (ev.ownedQty < qty) {
+      return { ok: false, error: 'INSUFFICIENT_INVENTORY', detail: { ownedQty: ev.ownedQty, qty } };
+    }
+    remainingQty = ev.ownedQty - qty;
+  }
+  // 선택권→책 전환 구분: 이전 타입 주장은 전환 영수증과 함께만 허용.
+  const previousItemId = ev.previousItemId;
+  const transitionReceiptId = ev.transitionReceiptId;
+  if (previousItemId === null) {
+    if (transitionReceiptId !== null) return { ok: false, error: 'TRANSITION_RECEIPT_WITHOUT_PREVIOUS_ITEM' };
+  } else {
+    const prevChoice = isStrictString(previousItemId)
+      && Object.prototype.hasOwnProperty.call(SKILL_BOOK_CHOICE_CATALOG, previousItemId)
+      ? SKILL_BOOK_CHOICE_CATALOG[previousItemId] : null;
+    if (prevChoice === null || target.type !== 'skill' || prevChoice.rarity !== target.rarity) {
+      return { ok: false, error: 'INVALID_PREVIOUS_ITEM_ID', detail: previousItemId ?? null };
+    }
+    if (!isStrictString(transitionReceiptId)
+      || transitionReceiptId === binding.txId || itemUids.includes(transitionReceiptId)) {
+      return { ok: false, error: 'MISSING_TRANSITION_RECEIPT' };
+    }
+  }
+  const evidence = Object.freeze({
+    accountId: ev.accountId,
+    characterId: ev.characterId,
+    itemId: ev.itemId,
+    skillId: ev.skillId,
+    kind: ev.kind,
+    itemUid: ev.itemUid,
+    itemUids: Object.freeze([...ownedItemUids]),
+    ownedQty: ev.ownedQty,
+    observedRevision: ev.observedRevision,
+    consumed: false,
+    previousItemId,
+    transitionReceiptId,
+    location: 'inventory',
+  });
+  return { ok: true, evidence, ownedQty: ev.ownedQty, remainingQty };
 }
 
 const PURCHASE_KEYS = Object.freeze([
@@ -816,7 +962,7 @@ export function rollDropBook(rawInput) {
 
 const SELL_KEYS = Object.freeze([
   'itemId', 'skillId', 'rarity', 'qty', 'currentGold',
-  'itemUid', 'itemUids',
+  'itemUid', 'itemUids', 'inventoryEvidence', 'consumedItemUids',
   'txId', 'expectedRevision', 'revision', 'accountId', 'characterId', 'consumedTxIds',
 ]);
 
@@ -854,14 +1000,20 @@ export function sellBookToNpc(rawInput) {
     return FAIL('INVALID_GOLD');
   }
 
-  // 재고 증거: itemUid(단수, qty=1) 또는 itemUids(qty와 개수 일치·유일).
+  // UID 계약 분기 (v1.4.0): 책/선택권은 1 UID = 1권이라 제출 UID
+  // 개수가 qty 와 정확히 같아야 하고, promotion_change_scroll 같은
+  // 스택 소모품은 단일 스택 UID 하나로 qty 만큼 부분 소비한다.
+  const isBook = kind !== 'consumable';
   let itemUids = null;
   if (present(fields, 'itemUids')) {
     const snap = snapshotStringArray(fields.itemUids, MAX_QTY);
     if (!snap.ok) return FAIL(snap.error);
     itemUids = snap.value;
-    if (itemUids.length !== fields.qty) {
+    if (isBook && itemUids.length !== fields.qty) {
       return FAIL('ITEM_UID_COUNT_MISMATCH', { qty: fields.qty, itemUidCount: itemUids.length });
+    }
+    if (!isBook && itemUids.length !== 1) {
+      return FAIL('STACK_SELL_SINGLE_UID_REQUIRED', { qty: fields.qty, itemUidCount: itemUids.length });
     }
   }
   let itemUid = null;
@@ -871,13 +1023,35 @@ export function sellBookToNpc(rawInput) {
     if (itemUids) {
       if (!itemUids.includes(itemUid)) return FAIL('ITEM_UID_MISMATCH');
     } else {
-      if (fields.qty !== 1) return FAIL('ITEM_UID_COUNT_MISMATCH', { qty: fields.qty, itemUidCount: 1 });
+      if (isBook && fields.qty !== 1) {
+        return FAIL('ITEM_UID_COUNT_MISMATCH', { qty: fields.qty, itemUidCount: 1 });
+      }
       itemUids = [itemUid];
     }
   }
   if (!itemUids || itemUids.length === 0) return FAIL('MISSING_ITEM_UID');
   if (itemUid === null) itemUid = itemUids[0];
   const frozenItemUids = Object.freeze([...itemUids]);
+
+  // 이미 소비된 UID 재사용 차단 (현재 타입 기준 소비 원장).
+  if (present(fields, 'consumedItemUids')) {
+    const consumedSnap = snapshotStringArray(fields.consumedItemUids, MAX_CONSUMED_TX);
+    if (!consumedSnap.ok) return FAIL(consumedSnap.error);
+    for (const uid of itemUids) {
+      if (consumedSnap.value.includes(uid)) return FAIL('ITEM_ALREADY_CONSUMED', uid);
+    }
+  }
+
+  // 권위 재고 스냅샷 필수 (v1.4.0): 호출 UID 복사만으로는 후보 불가.
+  if (itemUids.includes(binding.txId)) return FAIL('TX_ID_COLLISION', binding.txId);
+  if (!isBook && fields.qty > MAX_STACK_QTY) {
+    return FAIL('STACK_QTY_EXCEEDED', { qty: fields.qty, maxStackQty: MAX_STACK_QTY });
+  }
+  const evidenceR = validateSellInventoryEvidence(fields, binding, target, itemUids, fields.qty);
+  if (!evidenceR.ok) return FAIL(evidenceR.error, evidenceR.detail ?? null);
+  const inventoryEvidence = evidenceR.evidence;
+  const ownedQty = evidenceR.ownedQty;
+  const remainingQty = evidenceR.remainingQty;
 
   const totalR = checkedTotal(unitPriceGold, fields.qty);
   if (!totalR.ok) return FAIL(totalR.error);
@@ -901,19 +1075,34 @@ export function sellBookToNpc(rawInput) {
     itemUid,
     itemUids: frozenItemUids,
     qty: fields.qty,
+    consumedQty: fields.qty,
+    ownedQty,
+    remainingQty,
+    partialConsumption: remainingQty > 0,
     ...uidContractFields(kind, fields.qty),
     unitPriceGold,
     goldGained,
     goldDelta: goldGained,
     currentGold: fields.currentGold,
     resultingGold: newGold,
-    inventoryEvidence: Object.freeze({
+    inventoryEvidence,
+    previousItemId: inventoryEvidence.previousItemId,
+    transitionReceiptId: inventoryEvidence.transitionReceiptId,
+    // 호스트 CAS: UID 소진/스택 차감 + 금화 증가를 같은 tx 로 원자 적용.
+    consumes: Object.freeze({
       itemUid,
       itemUids: frozenItemUids,
-      expectedRevision: binding.expectedRevision,
-      accountId: binding.accountId,
-      characterId: binding.characterId,
+      itemId,
+      kind,
+      skillId: skill ? skill.id : null,
+      qty: fields.qty,
+      ownedQty,
+      remainingQty,
+      previousItemId: inventoryEvidence.previousItemId,
+      transitionReceiptId: inventoryEvidence.transitionReceiptId,
     }),
+    evidenceComplete: true,
+    expectedCurrentGold: fields.currentGold,
   });
 
   return Object.freeze({
@@ -933,6 +1122,12 @@ export function sellBookToNpc(rawInput) {
     itemUid,
     itemUids: frozenItemUids,
     qty: fields.qty,
+    consumedQty: fields.qty,
+    ownedQty,
+    remainingQty,
+    partialConsumption: remainingQty > 0,
+    inventoryEvidence,
+    evidenceComplete: true,
     ...uidContractFields(kind, fields.qty),
     unitPriceGold,
     goldGained,

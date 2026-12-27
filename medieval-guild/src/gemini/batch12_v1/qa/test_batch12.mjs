@@ -9,6 +9,8 @@ import { createSharedStashState, depositToSharedStash, withdrawFromSharedStash, 
 // host inventory evidence builder: host ledger owned/unconsumed UIDs for one item
 const invEv = (skillId, itemId, itemUids, rev = 0, accountId = 'a1', characterId = 'c1') => ({ accountId, characterId, skillId, itemId, itemUids, ownedQty: itemUids.length, observedRevision: rev });
 const applyOk = (over) => applySkillBook({ accountId: 'a1', characterId: 'c1', expectedRevision: 0, txId: 'tx-apply', ...over });
+// authoritative inventory snapshot builder for sellBookToNpc (v1.4.0)
+const sellEv = (over = {}) => ({ accountId: 'a1', characterId: 'c1', itemId: 'skill_book_choice:common', skillId: null, kind: 'skill_book_choice', itemUid: 'x', itemUids: ['x'], ownedQty: 1, observedRevision: 0, consumed: false, previousItemId: null, transitionReceiptId: null, location: 'inventory', ...over });
 
 // hostContext builder mirroring a host that derives evidence from its own ledger
 const npcEv = (s, fromB, toB, fromT, toT) => ({ npcId: PROMOTION_NPC_IDS[s.baseClass], accountId: s.accountId, characterId: s.characterId, baseClass: s.baseClass, fromBranchId: fromB, targetBranchId: toB, fromTier: fromT, toTier: toT, distanceM: 2, observedRevision: s.revision });
@@ -29,7 +31,7 @@ test('promotion: quest/NPC/host-history evidence bound, DOT counterexamples reje
   const p2 = advanceFinalPromotion(p1.state, { hostContext: questCtx(p1.state, 't2', 'lancer', 1, 2, 'final_lancer', 'r2') });
   assert.equal(p2.ok, true, JSON.stringify(p2)); assert.equal(p2.state.promotionTier, 2);
   // receipt reuse
-  const chCtx = { accountId: 'a1', characterId: 'c1', expectedRevision: 2, txId: 't3', hostRevision: 2, hostBranchId: 'lancer', hostPromotionTier: 2, hostHistory: p2.state.history, scrollItemUid: 'scroll-1', scrollEvidence: { scrollItemUid: 'scroll-1', itemId: 'promotion_change_scroll', accountId: 'a1', characterId: 'c1', baseClass: 'warrior', fromBranchId: 'lancer', targetBranchId: 'berserker', fromTier: 2, toTier: 1, observedRevision: 2, consumed: false }, npcId: PROMOTION_NPC_IDS.warrior, distanceM: 2, npcEvidence: npcEv(p2.state, 'lancer', 'berserker', 2, 1) };
+  const chCtx = { accountId: 'a1', characterId: 'c1', expectedRevision: 2, txId: 't3', hostRevision: 2, hostBranchId: 'lancer', hostPromotionTier: 2, hostHistory: p2.state.history, scrollItemUid: 'scroll-1', scrollEvidence: { scrollItemUid: 'scroll-1', itemId: 'promotion_change_scroll', accountId: 'a1', characterId: 'c1', baseClass: 'warrior', fromBranchId: 'lancer', targetBranchId: 'berserker', fromTier: 2, toTier: 1, observedRevision: 2, consumed: false, ownedQty: 1, consumedQty: 1, remainingQty: 0 }, npcId: PROMOTION_NPC_IDS.warrior, distanceM: 2, npcEvidence: npcEv(p2.state, 'lancer', 'berserker', 2, 1) };
   const ch = changePromotionWithScroll(p2.state, { targetBranchId: 'berserker', hostContext: chCtx });
   assert.equal(ch.ok, true, JSON.stringify(ch)); assert.equal(ch.resetPolicy.preserveSharedAuras, true);
   const { proxy, revoke } = Proxy.revocable({}, {}); revoke();
@@ -71,7 +73,7 @@ test('integration: 65 items purchase/drop -> stash -> withdraw -> learn/sell rou
     if (item.source === 'shop') {
       got = purchaseFromShop({ skillId: item.skillId, qty: 1, currentGold: 100000, txId: `buy-${item.skillId}`, expectedRevision: 0, accountId: 'a1', characterId: 'c1' });
     } else {
-      got = sellBookToNpc({ skillId: item.skillId, qty: 1, itemUid: uid, currentGold: 0, txId: `sell-${item.skillId}`, expectedRevision: 0, accountId: 'a1', characterId: 'c1' });
+      got = sellBookToNpc({ skillId: item.skillId, qty: 1, itemUid: uid, currentGold: 0, txId: `sell-${item.skillId}`, expectedRevision: 0, accountId: 'a1', characterId: 'c1', inventoryEvidence: sellEv({ itemId: item.itemId, skillId: item.skillId, kind: item.kind, itemUid: uid, itemUids: [uid] }) });
     }
     assert.equal(got.ok, true, item.skillId);
     assert.equal(got.itemId, item.itemId); assert.equal(got.kind, item.kind); assert.equal(got.skillId, item.skillId);
@@ -166,7 +168,7 @@ test('P1-1 host class mapping: ranger<->archer single mapping, all modules round
   assert.equal(wd.ok, true); assert.equal(wd.hostTargetClass, 'ranger');
   const learn = applyOk({ skillId: 'sk_ranger_snap_shot', characterClass: 'ranger', characterBranch: 'ranger', currentLevel: 0, storedDuplicates: 0, booksQty: 1, itemUid: 'uid-ranger-book', inventoryEvidence: invEv('sk_ranger_snap_shot', buy.itemId, ['uid-ranger-book']) });
   assert.equal(learn.ok, true, JSON.stringify(learn)); assert.equal(learn.hostCharacterClass, 'ranger');
-  const sell = sellBookToNpc({ skillId: 'sk_ranger_snap_shot', qty: 1, itemUid: 'uid-ranger-2', currentGold: 0, txId: 'sell-ranger', expectedRevision: 0, accountId: 'a1', characterId: 'c1' });
+  const sell = sellBookToNpc({ skillId: 'sk_ranger_snap_shot', qty: 1, itemUid: 'uid-ranger-2', currentGold: 0, txId: 'sell-ranger', expectedRevision: 0, accountId: 'a1', characterId: 'c1', inventoryEvidence: sellEv({ itemId: buy.itemId, skillId: 'sk_ranger_snap_shot', kind: 'skill_book', itemUid: 'uid-ranger-2', itemUids: ['uid-ranger-2'] }) });
   assert.equal(sell.ok, true); assert.equal(sell.hostBaseClass, 'ranger');
 });
 
@@ -258,5 +260,123 @@ test('P1-3 apply: UID count = booksQty, host ledger evidence required, max exces
   const buy3 = purchaseFromShop({ itemId: 'book_common', qty: 3, currentGold: 1000, txId: 'buy-3', expectedRevision: 0, accountId: 'a1', characterId: 'c1' });
   assert.equal(buy3.ok, true); assert.equal(buy3.requiredItemUidCount, 3); assert.equal(buy3.stackAllowed, false);
   assert.equal(sellBookToNpc({ itemId: 'book_common', qty: 3, itemUid: 'only-one', currentGold: 0, txId: 'sell-3', expectedRevision: 0, accountId: 'a1', characterId: 'c1' }).ok, false);
-  assert.equal(sellBookToNpc({ itemId: 'book_common', qty: 3, itemUids: ['s1', 's2', 's3'], currentGold: 0, txId: 'sell-3b', expectedRevision: 0, accountId: 'a1', characterId: 'c1' }).ok, true);
+  assert.equal(sellBookToNpc({ itemId: 'book_common', qty: 3, itemUids: ['s1', 's2', 's3'], currentGold: 0, txId: 'sell-3b', expectedRevision: 0, accountId: 'a1', characterId: 'c1', inventoryEvidence: sellEv({ itemUid: 's1', itemUids: ['s1', 's2', 's3'], ownedQty: 3 }) }).ok, true);
+});
+
+
+test('v1.4.0 P1: scroll stack partial consumption + authoritative sell evidence', () => {
+  // DOT counterexample: no evidence -> no candidate, evidenceComplete never minted
+  const fake = sellBookToNpc({ itemId: 'book_common', qty: 1, itemUid: 'nonexistent', currentGold: 0, txId: 'sale', expectedRevision: 2, accountId: 'a', characterId: 'c' });
+  assert.equal(fake.ok, false); assert.equal(fake.error, 'MISSING_INVENTORY_EVIDENCE');
+  const baseSell = { itemId: 'book_common', qty: 1, itemUid: 'uid-1', currentGold: 0, txId: 'sale-1', expectedRevision: 2, accountId: 'a1', characterId: 'c1' };
+  const goodEv = sellEv({ itemUid: 'uid-1', itemUids: ['uid-1', 'uid-2'], ownedQty: 2, observedRevision: 2 });
+  const sold = sellBookToNpc({ ...baseSell, inventoryEvidence: goodEv });
+  assert.equal(sold.ok, true, JSON.stringify(sold));
+  assert.equal(sold.goldGained, 40); assert.equal(sold.evidenceComplete, true);
+  assert.equal(sold.ownedQty, 2); assert.equal(sold.remainingQty, 1);
+  assert.equal(sold.hostCasCandidate.consumes.qty, 1);
+  assert.equal(sold.hostCasCandidate.expectedCurrentGold, 0);
+  assert.equal(sold.applied, false); assert.equal(sold.verified, false);
+  // forged / mismatched evidence family
+  assert.equal(sellBookToNpc({ ...baseSell, txId: 'sale-2', inventoryEvidence: { ...goodEv, itemUids: ['other'], ownedQty: 1 } }).error, 'INVENTORY_EVIDENCE_ITEM_UID_MISMATCH');
+  assert.equal(sellBookToNpc({ ...baseSell, txId: 'sale-3', inventoryEvidence: { ...goodEv, accountId: 'a2' } }).ok, false);
+  assert.equal(sellBookToNpc({ ...baseSell, txId: 'sale-4', inventoryEvidence: { ...goodEv, characterId: 'c2' } }).ok, false);
+  assert.equal(sellBookToNpc({ ...baseSell, txId: 'sale-5', inventoryEvidence: { ...goodEv, itemId: 'book_common' } }).ok, false);
+  assert.equal(sellBookToNpc({ ...baseSell, txId: 'sale-6', inventoryEvidence: { ...goodEv, kind: 'skill_book' } }).ok, false);
+  assert.equal(sellBookToNpc({ ...baseSell, txId: 'sale-7', inventoryEvidence: { ...goodEv, observedRevision: 1 } }).ok, false);
+  assert.equal(sellBookToNpc({ ...baseSell, txId: 'sale-8', inventoryEvidence: { ...goodEv, consumed: true } }).error, 'ITEM_ALREADY_CONSUMED');
+  assert.equal(sellBookToNpc({ ...baseSell, txId: 'sale-9', inventoryEvidence: { ...goodEv, location: 'stash' } }).ok, false);
+  assert.equal(sellBookToNpc({ ...baseSell, txId: 'sale-10', inventoryEvidence: { ...goodEv, ownedQty: 1 } }).ok, false);
+  assert.equal(sellBookToNpc({ ...baseSell, txId: 'sale-11', inventoryEvidence: { ...goodEv, extra: 1 } }).ok, false);
+  const { location, ...missingLoc } = goodEv;
+  assert.equal(sellBookToNpc({ ...baseSell, txId: 'sale-12', inventoryEvidence: missingLoc }).ok, false);
+  assert.equal(sellBookToNpc({ ...baseSell, txId: 'uid-1', inventoryEvidence: goodEv }).error, 'TX_ID_COLLISION');
+  assert.equal(sellBookToNpc({ ...baseSell, txId: 'sale-13', consumedItemUids: ['uid-1'], inventoryEvidence: goodEv }).error, 'ITEM_ALREADY_CONSUMED');
+  let getterCalled = false;
+  const evilEv = { ...goodEv };
+  Object.defineProperty(evilEv, 'ownedQty', { enumerable: true, get() { getterCalled = true; return 2; } });
+  assert.equal(sellBookToNpc({ ...baseSell, txId: 'sale-14', inventoryEvidence: evilEv }).ok, false);
+  assert.equal(getterCalled, false);
+
+  // scroll stack: buy 2 as one stack, stash, partial withdraw, sell, withdraw rest
+  const buyScroll = purchaseFromShop({ itemId: 'promotion_change_scroll', qty: 2, currentGold: 10000, txId: 'buy-scroll-2', expectedRevision: 0, accountId: 'a1', characterId: 'c1' });
+  assert.equal(buyScroll.ok, true); assert.equal(buyScroll.stackAllowed, true);
+  assert.equal(buyScroll.requiredItemUidCount, 1); assert.deepEqual([...buyScroll.stackQtys], [2]);
+  const buy166 = purchaseFromShop({ itemId: 'promotion_change_scroll', qty: 166, currentGold: 999999, txId: 'buy-scroll-166', expectedRevision: 0, accountId: 'a1', characterId: 'c1' });
+  assert.equal(buy166.ok, true); assert.deepEqual([...buy166.stackQtys], [99, 67]);
+  assert.equal(buy166.requiredItemUidCount, 2);
+  let st = createSharedStashState({ accountId: 'a1', characterIds: ['c1', 'c2'] }).state;
+  const dep = depositToSharedStash(st, { accountId: 'a1', characterId: 'c1', item: { itemUid: 'scroll-stack', itemId: 'promotion_change_scroll', qty: 2 }, txId: 'dep-scroll', expectedRevision: 0 });
+  assert.equal(dep.ok, true, JSON.stringify(dep)); st = dep.state;
+  // partial withdraw needs a fresh host-issued UID for the withdrawn part
+  assert.equal(withdrawFromSharedStash(st, { accountId: 'a1', characterId: 'c1', itemUid: 'scroll-stack', qty: 1, txId: 'wd-x', expectedRevision: 1 }).error, 'MISSING_WITHDRAWN_ITEM_UID');
+  assert.equal(withdrawFromSharedStash(st, { accountId: 'a1', characterId: 'c1', itemUid: 'scroll-stack', qty: 1, withdrawnItemUid: 'scroll-stack', txId: 'wd-y', expectedRevision: 1 }).ok, false);
+  assert.equal(withdrawFromSharedStash(st, { accountId: 'a1', characterId: 'c1', itemUid: 'scroll-stack', qty: 3, withdrawnItemUid: 'out-3', txId: 'wd-z', expectedRevision: 1 }).ok, false);
+  const wd1 = withdrawFromSharedStash(st, { accountId: 'a1', characterId: 'c1', itemUid: 'scroll-stack', qty: 1, withdrawnItemUid: 'scroll-out-1', txId: 'wd-scroll-1', expectedRevision: 1 });
+  assert.equal(wd1.ok, true, JSON.stringify(wd1));
+  assert.equal(wd1.item.qty, 1); assert.equal(wd1.remainingQty, 1); assert.equal(wd1.partial, true);
+  assert.equal(wd1.state.items[0].qty, 1); assert.equal(wd1.state.items[0].itemUid, 'scroll-stack');
+  st = wd1.state;
+  // sell the withdrawn single scroll with authoritative evidence
+  const scrollEv = (uid, owned, rev) => sellEv({ itemId: 'promotion_change_scroll', skillId: null, kind: 'consumable', itemUid: uid, itemUids: [uid], ownedQty: owned, observedRevision: rev });
+  const sellOut = sellBookToNpc({ itemId: 'promotion_change_scroll', qty: 1, itemUid: 'scroll-out-1', currentGold: 0, txId: 'sell-scroll-out', expectedRevision: 2, accountId: 'a1', characterId: 'c1', inventoryEvidence: scrollEv('scroll-out-1', 1, 2) });
+  assert.equal(sellOut.ok, true, JSON.stringify(sellOut)); assert.equal(sellOut.goldGained, 260);
+  // withdraw the remaining 1 (full, keeps UID), merge-deposit back, partial sell
+  const wd2 = withdrawFromSharedStash(st, { accountId: 'a1', characterId: 'c2', itemUid: 'scroll-stack', qty: 1, txId: 'wd-scroll-2', expectedRevision: 2 });
+  assert.equal(wd2.ok, true); assert.equal(wd2.partial, false); st = wd2.state;
+  const depBack = depositToSharedStash(st, { accountId: 'a1', characterId: 'c1', item: { itemUid: 'scroll-stack', itemId: 'promotion_change_scroll', qty: 1 }, txId: 'dep-scroll-back', expectedRevision: 3 });
+  assert.equal(depBack.ok, true); st = depBack.state;
+  const depMerge = depositToSharedStash(st, { accountId: 'a1', characterId: 'c1', item: { itemUid: 'scroll-stack', itemId: 'promotion_change_scroll', qty: 1 }, txId: 'dep-scroll-merge', expectedRevision: 4 });
+  assert.equal(depMerge.ok, true, JSON.stringify(depMerge));
+  assert.equal(depMerge.merged, true); assert.equal(depMerge.state.items[0].qty, 2);
+  assert.equal(depositToSharedStash(depMerge.state, { accountId: 'a1', characterId: 'c1', item: { itemUid: 'scroll-stack', itemId: 'promotion_change_scroll', qty: 98 }, txId: 'dep-scroll-over', expectedRevision: 5 }).error, 'STACK_QTY_EXCEEDED');
+  // direct stack partial sell: qty 1 of owned 2, then qty 2 of owned 2
+  const sellPartial = sellBookToNpc({ itemId: 'promotion_change_scroll', qty: 1, itemUid: 'scroll-stack', currentGold: 0, txId: 'sell-scroll-p', expectedRevision: 5, accountId: 'a1', characterId: 'c1', inventoryEvidence: scrollEv('scroll-stack', 2, 5) });
+  assert.equal(sellPartial.ok, true); assert.equal(sellPartial.remainingQty, 1);
+  assert.equal(sellPartial.partialConsumption, true);
+  const sellBoth = sellBookToNpc({ itemId: 'promotion_change_scroll', qty: 2, itemUid: 'scroll-stack', currentGold: 0, txId: 'sell-scroll-2', expectedRevision: 5, accountId: 'a1', characterId: 'c1', inventoryEvidence: scrollEv('scroll-stack', 2, 5) });
+  assert.equal(sellBoth.ok, true, JSON.stringify(sellBoth)); assert.equal(sellBoth.goldGained, 520);
+  assert.equal(sellBookToNpc({ itemId: 'promotion_change_scroll', qty: 3, itemUid: 'scroll-stack', currentGold: 0, txId: 'sell-scroll-3', expectedRevision: 5, accountId: 'a1', characterId: 'c1', inventoryEvidence: scrollEv('scroll-stack', 2, 5) }).error, 'INSUFFICIENT_INVENTORY');
+  assert.equal(sellBookToNpc({ itemId: 'promotion_change_scroll', qty: 1, itemUids: ['s-a', 's-b'], currentGold: 0, txId: 'sell-scroll-m', expectedRevision: 5, accountId: 'a1', characterId: 'c1', inventoryEvidence: scrollEv('s-a', 2, 5) }).error, 'STACK_SELL_SINGLE_UID_REQUIRED');
+  // books still cannot stack-sell
+  assert.equal(sellBookToNpc({ itemId: 'book_common', qty: 2, itemUid: 'book-stack', currentGold: 0, txId: 'sell-book-stack', expectedRevision: 0, accountId: 'a1', characterId: 'c1', inventoryEvidence: sellEv({ itemUid: 'book-stack', itemUids: ['book-stack'], ownedQty: 2 }) }).error, 'ITEM_UID_COUNT_MISMATCH');
+
+  // choice -> book same UID: sell as book needs transition receipt, then works
+  const redeemedSellEv = sellEv({ itemId: 'skill_book:sk_ranger_snap_shot', skillId: 'sk_ranger_snap_shot', kind: 'skill_book', itemUid: 'uid-choice-1', itemUids: ['uid-choice-1'], observedRevision: 3, previousItemId: 'skill_book_choice:common', transitionReceiptId: 'redeem-receipt-1' });
+  const sellRedeemed = sellBookToNpc({ skillId: 'sk_ranger_snap_shot', qty: 1, itemUid: 'uid-choice-1', currentGold: 0, txId: 'sell-redeemed', expectedRevision: 3, accountId: 'a1', characterId: 'c1', inventoryEvidence: redeemedSellEv });
+  assert.equal(sellRedeemed.ok, true, JSON.stringify(sellRedeemed));
+  assert.equal(sellRedeemed.hostCasCandidate.transitionReceiptId, 'redeem-receipt-1');
+  assert.equal(sellBookToNpc({ skillId: 'sk_ranger_snap_shot', qty: 1, itemUid: 'uid-choice-1', currentGold: 0, txId: 'sell-redeemed-2', expectedRevision: 3, accountId: 'a1', characterId: 'c1', inventoryEvidence: { ...redeemedSellEv, transitionReceiptId: null } }).error, 'MISSING_TRANSITION_RECEIPT');
+  // after transition the UID is no longer a choice
+  assert.equal(sellBookToNpc({ itemId: 'book_common', qty: 1, itemUid: 'uid-choice-1', currentGold: 0, txId: 'sell-redeemed-3', expectedRevision: 3, accountId: 'a1', characterId: 'c1', inventoryEvidence: redeemedSellEv }).ok, false);
+  // redeem with 2 choices owned is allowed (ownedQty >= 1)
+  const redeem2 = redeemSkillBookChoice({
+    itemUid: 'uid-choice-a', txId: 'redeem-tx-a', receiptId: 'redeem-receipt-a',
+    accountId: 'a1', characterId: 'c1', expectedRevision: 0,
+    choiceItemId: 'book_common', selectedSkillId: 'sk_ranger_snap_shot',
+    inventoryEvidence: { accountId: 'a1', characterId: 'c1', itemId: 'skill_book_choice:common', itemUid: 'uid-choice-a', qty: 1, ownedQty: 2, observedRevision: 0, consumed: false },
+  });
+  assert.equal(redeem2.ok, true, JSON.stringify(redeem2));
+
+  // promotion scroll stack: owned 2 -> change -> owned 1 -> change back -> exhausted
+  const init = createCharacterClassState({ accountId: 'a1', characterId: 'c1', baseClass: 'warrior' });
+  const p1 = promoteCharacter(init.state, { branchId: 'lancer', hostContext: questCtx(init.state, 'pt1', 'lancer', 0, 1, 'promotion_lancer', 'pr1') });
+  assert.equal(p1.ok, true);
+  const changeCtx = (s, tx, fromB, toB, owned) => ({ accountId: 'a1', characterId: 'c1', expectedRevision: s.revision, txId: tx, hostRevision: s.revision, hostBranchId: s.branchId, hostPromotionTier: s.promotionTier, hostHistory: s.history, scrollItemUid: 'scroll-stack-2', scrollEvidence: { scrollItemUid: 'scroll-stack-2', itemId: 'promotion_change_scroll', accountId: 'a1', characterId: 'c1', baseClass: 'warrior', fromBranchId: fromB, targetBranchId: toB, fromTier: s.promotionTier, toTier: 1, observedRevision: s.revision, consumed: false, ownedQty: owned, consumedQty: 1, remainingQty: owned - 1 }, npcId: PROMOTION_NPC_IDS.warrior, distanceM: 2, npcEvidence: npcEv(s, fromB, toB, s.promotionTier, 1) });
+  const ch1 = changePromotionWithScroll(p1.state, { targetBranchId: 'berserker', hostContext: changeCtx(p1.state, 'pt2', 'lancer', 'berserker', 2) });
+  assert.equal(ch1.ok, true, JSON.stringify(ch1));
+  assert.equal(ch1.hostCasCandidate.scrollRemainingQty, 1);
+  assert.deepEqual([...ch1.state.consumedScrollItemUids], []);
+  const ch2 = changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: changeCtx(ch1.state, 'pt3', 'berserker', 'lancer', 1) });
+  assert.equal(ch2.ok, true, JSON.stringify(ch2));
+  assert.deepEqual([...ch2.state.consumedScrollItemUids], ['scroll-stack-2']);
+  const ch3 = changePromotionWithScroll(ch2.state, { targetBranchId: 'berserker', hostContext: changeCtx(ch2.state, 'pt4', 'lancer', 'berserker', 1) });
+  assert.equal(ch3.ok, false); assert.equal(ch3.error, 'SCROLL_ALREADY_CONSUMED');
+  // forged owned qty skipping lineage (owned 2 again after remaining 1)
+  const chForged = changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: changeCtx(ch1.state, 'pt5', 'berserker', 'lancer', 2) });
+  assert.equal(chForged.ok, false);
+  // legacy v1.3.0 state/history still validates and upgrades
+  const legacyState = { ...p1.state, version: '1.3.0', history: p1.state.history.map(({ scrollOwnedQty, scrollRemainingQty, ...rest }) => rest) };
+  const p2legacy = advanceFinalPromotion(legacyState, { hostContext: questCtx(legacyState, 'pt6', 'lancer', 1, 2, 'final_lancer', 'pr6') });
+  assert.equal(p2legacy.ok, true, JSON.stringify(p2legacy));
 });

@@ -65,7 +65,7 @@ import {
 } from './job_promotion_tree_v1.mjs';
 
 export const MODULE_ID = 'skill_book_rules_v1';
-export const MODULE_VERSION = '1.3.0';
+export const MODULE_VERSION = '1.4.0';
 export const MAX_REVISION = 1_000_000_000;
 export const MAX_SKILL_LEVEL_DEFAULT = 10;
 export const MAX_SKILL_LEVEL_RARE = 5;
@@ -913,7 +913,7 @@ function resolveChoiceItem(itemId) {
  * 계약 (1 UID · 1권 · 1회):
  * - 입력 itemUid 는 선택권 책 정확히 1권의 UID 다 (스택/qty>1 거부).
  * - 호스트 원장 증거 inventoryEvidence 가 그 UID 의 소유·미소비·
- *   qty=1·ownedQty=1 을 expectedRevision 시점으로 증명해야 한다.
+ *   qty=1·ownedQty>=1 을 expectedRevision 시점으로 증명해야 한다.
  * - 선택 스킬은 선택권 등급과 정확히 같은 등급의 상점 갈래 스킬만
  *   허용한다 (오라/드랍 등급/타 등급 거부). 직업 제한은 학습
  *   (applySkillBook) 단계에서 걸리며, 전환 자체는 계정 단위라
@@ -1057,7 +1057,10 @@ export function redeemSkillBookChoice(rawInput) {
     return FAIL('inventory_evidence_item_mismatch', choice.itemId);
   }
   if (ev.get('itemUid') !== itemUid) return FAIL('inventory_evidence_item_uid_mismatch');
-  if (ev.get('qty') !== 1 || ev.get('ownedQty') !== 1) {
+  // qty=1 은 이 UID 1권, ownedQty 는 소유 선택권 총수라 >=1 이면 된다
+  // (2개 소유 시 전환이 막히던 v1.3.0 경계 수정).
+  if (ev.get('qty') !== 1
+    || !isStrictIntInRange(ev.get('ownedQty'), 1, MAX_OWNED_EVIDENCE_UIDS)) {
     return FAIL('inventory_evidence_qty_mismatch', { qty: ev.get('qty'), ownedQty: ev.get('ownedQty') });
   }
   if (ev.get('observedRevision') !== expectedRevision) {
