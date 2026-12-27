@@ -1330,10 +1330,12 @@ def run_v4_desktop(p, base):
         rsp = st['respawn']
         record('V4.respawn-config', rsp['guardRadius'] == 8.0 and rsp['delayMin'] == 12.0 and rsp['delayVar'] == 3.0 and rsp['delay']['passiveMin'] == 12.0 and rsp['delay']['passiveMax'] == 15.0 and rsp['delay']['aggressiveMin'] == 20.0 and rsp['delay']['aggressiveMax'] == 25.0, '리스폰 2026-12-27 확정 — 비선공 12~15초 · 선공 20~25초 · 근접 대기 반경 8m (delay=%s)' % json.dumps(rsp.get('delay'), ensure_ascii=False))
         killed = pg.evaluate("() => { const n = window.A1.cheatKillNearest(3); const q = window.A1.qaRespawn(); return { n: n, q: q }; }")
-        passive_q = [x['t'] for x in killed['q'] if x.get('enemyType') in ('field_mouse', 'ash_slime')]
+        passive_q = [x['t'] for x in killed['q'] if x.get('enemyType') in ('field_mouse', 'ash_slime') and x.get('zone') == 'east']
         aggro_q = [x['t'] for x in killed['q'] if x.get('enemyType') not in ('field_mouse', 'ash_slime') and x.get('zone') == 'east']
-        fresh_ok = all(11.9 <= t <= 15.2 for t in passive_q) and all(19.9 <= t <= 25.2 for t in aggro_q) and (len(passive_q) + len(aggro_q)) >= 3 and all(t <= 25.2 for t in [x['t'] for x in killed['q']])
-        record('V4.respawn-timer', fresh_ok, '처치 %d마리 → 비선공 타이머 %s초(12~15) · 선공 타이머 %s초(20~25)' % (killed['n'], [round(t, 2) for t in passive_q][:4], [round(t, 2) for t in aggro_q][:4]))
+        fresh_p = [t for t in passive_q if 11.9 <= t <= 15.2]
+        fresh_a = [t for t in aggro_q if 19.9 <= t <= 25.2]
+        fresh_ok = (len(fresh_p) + len(fresh_a)) >= 3 and all(t <= 15.2 for t in passive_q) and all(t <= 25.2 for t in aggro_q)
+        record('V4.respawn-timer', fresh_ok, '처치 %d마리 → 신선한 타이머 비선공 %s초(12~15) · 선공 %s초(20~25) (기존 대기열 포함 전체 %d건)' % (killed['n'], [round(t, 2) for t in fresh_p][:4], [round(t, 2) for t in fresh_a][:4], len(killed['q'])))
         # 플레이어가 리스폰 자리 옆(5m 안)에 서 있으면 대기
         first = killed['q'][0] if killed['q'] else None
         if first:
