@@ -24,7 +24,7 @@
  * ========================================================================== */
 
 export const MODULE_ID = 'act1_hud_v3';
-export const MODULE_VERSION = '1.3.0';
+export const MODULE_VERSION = '1.4.0';
 
 /* ──────────────────────────────────────────────────────────────────────────
  * SVG 아이콘 — 확정 시안 화법
@@ -53,29 +53,46 @@ const SVG_DEFS =
   '<stop offset="0" stop-color="#fff3bc"/><stop offset=".45" stop-color="#e7b550"/>' +
   '<stop offset=".85" stop-color="#a2702a"/><stop offset="1" stop-color="#6b4715"/>' +
   '</radialGradient>' +
+  /* #63 우상단 메뉴 4종 — 다크 에스프레소 메달리온 위 앤틱 골드/웜브론즈 금속 그라데이션 */
+  '<linearGradient id="hv3-gold-metal" x1="0" y1="0" x2="0" y2="1">' +
+  '<stop offset="0" stop-color="#fff6d8"/><stop offset=".26" stop-color="#f7d992"/>' +
+  '<stop offset=".54" stop-color="#d9a857"/><stop offset=".8" stop-color="#9a692d"/>' +
+  '<stop offset="1" stop-color="#5c3a16"/>' +
+  '</linearGradient>' +
+  '<linearGradient id="hv3-gold-hi" x1="0" y1="0" x2="0" y2="1">' +
+  '<stop offset="0" stop-color="#fffbe9"/><stop offset=".5" stop-color="#f3d28a"/>' +
+  '<stop offset="1" stop-color="#b9873f"/>' +
+  '</linearGradient>' +
   '</defs></svg>';
 
-/* 메뉴 4종 — 실버 메탈 글리프 (다크 외곽선 + 그라데이션 은색) */
+/* 메뉴 4종 — #63 앤틱 골드/웜브론즈 금속 글리프 (다크 에스프레소 외곽선 + 금속 그라데이션 + 상단 하이라이트)
+ *  · 평면 흰 실버 라인 → 다크 에스프레소 메달리온(배경·금테·베벨·그림자는 CSS .hv3-mbtn) 위의 입체 금속 아이콘 */
+const MENU_STROKE = '#1a1008';
 const MENU_ICONS = {
   bag:
-    '<path d="M22 22V17c0-5.2 4.2-9 10-9s10 3.8 10 9v5" fill="none" stroke="url(#hv3-silver)" stroke-width="5" stroke-linecap="round"/>' +
-    '<path d="M13 24h38c3.4 0 6 2.7 6 6v21c0 3.4-2.7 6-6 6H13c-3.4 0-6-2.6-6-6V30c0-3.3 2.6-6 6-6z" fill="url(#hv3-silver)" stroke="#15130f" stroke-width="2.6" stroke-linejoin="round"/>' +
-    '<path d="M7 32c7 5.4 16 8.4 25 8.4S50 37.4 57 32" fill="none" stroke="#15130f" stroke-width="2.6" stroke-linecap="round"/>' +
-    '<rect x="27" y="30" width="10" height="11.5" rx="2.6" fill="#f6f2e8" stroke="#15130f" stroke-width="2.4"/>',
+    '<path d="M22 22V17c0-5.2 4.2-9 10-9s10 3.8 10 9v5" fill="none" stroke="' + MENU_STROKE + '" stroke-width="8.4" stroke-linecap="round"/>' +
+    '<path d="M22 22V17c0-5.2 4.2-9 10-9s10 3.8 10 9v5" fill="none" stroke="url(#hv3-gold-hi)" stroke-width="4.6" stroke-linecap="round"/>' +
+    '<path d="M13 24h38c3.4 0 6 2.7 6 6v21c0 3.4-2.7 6-6 6H13c-3.4 0-6-2.6-6-6V30c0-3.3 2.6-6 6-6z" fill="url(#hv3-gold-metal)" stroke="' + MENU_STROKE + '" stroke-width="3" stroke-linejoin="round"/>' +
+    '<path d="M12 29.4c8 2.6 16 3.9 24 3.9s16-1.3 24-3.9" fill="none" stroke="rgba(255,246,214,.62)" stroke-width="2.2" stroke-linecap="round"/>' +
+    '<path d="M7 33c7 5.4 16 8.4 25 8.4S50 38.4 57 33" fill="none" stroke="' + MENU_STROKE + '" stroke-width="2.8" stroke-linecap="round"/>' +
+    '<rect x="27" y="30" width="10" height="11.5" rx="2.6" fill="url(#hv3-gold-hi)" stroke="' + MENU_STROKE + '" stroke-width="2.4"/>',
   helm:
-    '<path d="M12 36C12 18 20.5 6 32 6s20 12 20 30v17l-7 5V35H19v23l-7-5V36z" fill="url(#hv3-silver)" stroke="#15130f" stroke-width="2.6" stroke-linejoin="round"/>' +
-    '<path d="M19 27h26v7H34.6v13h-5.2V34H19v-7z" fill="#15130f"/>' +
-    '<path d="M22 18c2.6-4.4 6-6.8 10-6.8" fill="none" stroke="rgba(255,253,244,.75)" stroke-width="2.4" stroke-linecap="round"/>',
+    '<path d="M12 36C12 18 20.5 6 32 6s20 12 20 30v17l-7 5V35H19v23l-7-5V36z" fill="url(#hv3-gold-metal)" stroke="' + MENU_STROKE + '" stroke-width="3" stroke-linejoin="round"/>' +
+    '<path d="M19 27h26v7H34.6v13h-5.2V34H19v-7z" fill="' + MENU_STROKE + '"/>' +
+    '<path d="M15.4 34.5c1.1-11 4.6-19.6 11.4-24.4" fill="none" stroke="rgba(255,248,222,.72)" stroke-width="2.6" stroke-linecap="round"/>' +
+    '<path d="M40 13.6c3.6 3.4 6.4 9.4 7.4 16" fill="none" stroke="rgba(92,58,22,.62)" stroke-width="2.2" stroke-linecap="round"/>',
   quest:
-    '<path d="M8 15c8-4.4 16-4.4 24 0 8-4.4 16-4.4 24 0v33c-8-4.4-16-4.4-24 0-8-4.4-16-4.4-24 0V15z" fill="url(#hv3-silver)" stroke="#15130f" stroke-width="2.6" stroke-linejoin="round"/>' +
-    '<path d="M32 15.4v32.8" stroke="#15130f" stroke-width="2.6"/>' +
-    '<path d="M14.6 25c0-4.4 3-7.4 6.8-7.4 3.8 0 6.6 2.8 6.6 6.6 0 3.4-3 4.4-4.8 6.2-1 1-1.4 1.8-1.4 3.2" fill="none" stroke="#15130f" stroke-width="3.6" stroke-linecap="round"/>' +
-    '<circle cx="21.6" cy="41" r="2.4" fill="#15130f"/>' +
-    '<path d="M39 22h11M39 28h11M39 34h8" fill="none" stroke="#15130f" stroke-width="2.6" stroke-linecap="round"/>',
+    '<path d="M8 15c8-4.4 16-4.4 24 0 8-4.4 16-4.4 24 0v33c-8-4.4-16-4.4-24 0-8-4.4-16-4.4-24 0V15z" fill="url(#hv3-gold-metal)" stroke="' + MENU_STROKE + '" stroke-width="3" stroke-linejoin="round"/>' +
+    '<path d="M32 15.4v32.8" stroke="' + MENU_STROKE + '" stroke-width="2.8"/>' +
+    '<path d="M11 17.2c7-3.4 14-3.7 21-1.2" fill="none" stroke="rgba(255,248,222,.62)" stroke-width="2" stroke-linecap="round"/>' +
+    '<path d="M14.6 25c0-4.4 3-7.4 6.8-7.4 3.8 0 6.6 2.8 6.6 6.6 0 3.4-3 4.4-4.8 6.2-1 1-1.4 1.8-1.4 3.2" fill="none" stroke="' + MENU_STROKE + '" stroke-width="3.6" stroke-linecap="round"/>' +
+    '<circle cx="21.6" cy="41" r="2.6" fill="' + MENU_STROKE + '"/>' +
+    '<path d="M39 22h11M39 28h11M39 34h8" fill="none" stroke="' + MENU_STROKE + '" stroke-width="2.8" stroke-linecap="round"/>',
   menu:
-    '<rect x="8" y="13" width="48" height="8.4" rx="4.2" fill="url(#hv3-silver)" stroke="#15130f" stroke-width="2.4"/>' +
-    '<rect x="8" y="28" width="48" height="8.4" rx="4.2" fill="url(#hv3-silver)" stroke="#15130f" stroke-width="2.4"/>' +
-    '<rect x="8" y="43" width="48" height="8.4" rx="4.2" fill="url(#hv3-silver)" stroke="#15130f" stroke-width="2.4"/>'
+    '<rect x="8" y="13" width="48" height="8.4" rx="4.2" fill="url(#hv3-gold-metal)" stroke="' + MENU_STROKE + '" stroke-width="2.8"/>' +
+    '<rect x="8" y="28" width="48" height="8.4" rx="4.2" fill="url(#hv3-gold-metal)" stroke="' + MENU_STROKE + '" stroke-width="2.8"/>' +
+    '<rect x="8" y="43" width="48" height="8.4" rx="4.2" fill="url(#hv3-gold-metal)" stroke="' + MENU_STROKE + '" stroke-width="2.8"/>' +
+    '<path d="M13 15.2h34M13 30.2h34M13 45.2h34" fill="none" stroke="rgba(255,246,214,.6)" stroke-width="1.6" stroke-linecap="round"/>'
 };
 
 /* ── 컬러 스킬/물약 아이콘 — 저장소 최신 PNG (medieval-guild/assets/skills/*.png) ──
@@ -92,18 +109,15 @@ function relicAsset(file) {
 }
 const SKILL_ICON = {
   attack:   skillAsset('basic_attack.png'),   /* 기본 공격 — 교차 검 */
-  heavy:    skillAsset('whirlwind.png'),      /* 강공격 — 붉은 회오리 */
+  heavy:    skillAsset('warrior_slam.png'),   /* 강공격 — 내려찍기 붉은·황금 균열 파동 (#61) */
   dodge:    skillAsset('dash.png'),           /* 회피 — 질주 잔상 */
-  skill1:   skillAsset('fireball.png'),       /* 주력 스킬 1 (기본 기술서 해금) */
-  skill2:   skillAsset('multishot.png'),      /* 주력 스킬 2 */
+  skill1:   skillAsset('whirlwind.png'),      /* 주력 스킬 1 (기본 기술서 해금) */
+  skill2:   skillAsset('warrior_charge.png'), /* 주력 스킬 2 — 돌진 강타 (#61) */
   ult:      relicAsset('relic-lantern-stage1.png'),   /* 필살기 — 《여신의 등불》 꺼져가는 불씨 */
   reserve:  skillAsset('poison_dagger.png'),  /* 독 단검(예비) */
   potionHp: skillAsset('hp_potion.png'),      /* HP 물약 */
   potionMp: skillAsset('mp_potion.png')       /* MP 물약 */
 };
-
-/* 잠금 실루엣 배지 — 어두운 윤곽 위에 덮이는 자물쇠 (DOM <svg> 아님 — CSS 배경 데이터 URI) */
-const LOCK_BG = 'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 64 64\'%3E%3Cpath d=\'M20 29V20a12 12 0 0 1 24 0v9\' fill=\'none\' stroke=\'%23d6ccb4\' stroke-width=\'5\' stroke-linecap=\'round\'/%3E%3Crect x=\'13\' y=\'28\' width=\'38\' height=\'27\' rx=\'6\' fill=\'none\' stroke=\'%23d6ccb4\' stroke-width=\'5\'/%3E%3Ccircle cx=\'32\' cy=\'41\' r=\'3.6\' fill=\'%23d6ccb4\'/%3E%3C/svg%3E")';
 
 function pngIcon(src, cls) {
   return '<img class="hv3-cbtn__img' + (cls ? ' ' + cls : '') + '" src="' + src + '" alt="" aria-hidden="true" draggable="false">';
@@ -146,25 +160,26 @@ function lineSvg(inner, cls) {
   return '<svg class="hv3-ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 64 64" aria-hidden="true" focusable="false">' + inner + '</svg>';
 }
 
-/* 부채꼴 배치 — 단일 중심(atkCx, atkCy) + 동일 반경 orbitR 극좌표 (박지훈 님: "스킬부채꼴 배치를봐라")
+/* 공격 스킬 부채꼴 — 단일 중심(atkCx, atkCy) + 동일 반경 orbitR 극좌표 (박지훈 님 확정 2026-12-28: "스킬은 왜저렇게 벌어져있냐")
  *  · 각도는 수학 표기(0°=3시 · 90°=12시 · 180°=9시 · 270°=6시 · 반시계). 화면 y 는 아래로 증가하므로
- *      cx = atkCx + cos(θ)·R · cy = atkCy − sin(θ)·R  (5개 전부 같은 (atkCx, atkCy) · 같은 R).
- *  · 스킬 5개 = 88°(12시 필살기) · 118° · 148° · 178°(9시 주력) · 208°(8시 회피) — 30° 완전 등간격.
+ *      cx = atkCx + cos(θ)·R · cy = atkCy − sin(θ)·R  (4개 전부 같은 (atkCx, atkCy) · 같은 R).
+ *  · 공격 스킬 호에는 4개만: 82°(12시 필살기) · 124° · 166° · 208°(주력 스킬 1) — 42° 등간격.
+ *  · orbitR = 메인 공격 반지름 + 스킬 반지름 + 14px — 메인 공격 외곽 ↔ 스킬 외곽 간격을 14~15px 로 확 당긴 쫀쫀한 호.
+ *  · 회피(tDodge)는 호에서 완전히 분리 — 하단 우측 여백의 슬롯 줄 오른쪽에 AUTO 와 나란히 단독 배치(#52).
  *  · 2026-12-26 1막 3단계 해금 공식(박지훈 님 확정) 유지:
  *      hv3-tSkill3 = 필살기 《등불 각성기》 · hv3-tSkill1 = 주력 스킬(기본 기술서) · tDodge = 회피 구르기.
  *  · 동적 상호작용(tAct)은 부채꼴 바깥 128°(주력 스킬 2 ↔ 강공격 사이 바깥 여백) — 기본 숨김. */
-const ORBIT = [
-  { id: 'hv3-tSkill3', act: 'ult', deg: 88 },
-  { id: 'hv3-tSkill2', act: 'skill2', deg: 118 },
-  { id: 'tHeavy', act: 'heavy', deg: 148 },
-  { id: 'hv3-tSkill1', act: 'skill1', deg: 178 },
-  { id: 'tDodge', act: 'dodge', deg: 208 },
-  { id: 'tAct', act: 'interact', deg: 128, outer: true, hidden: true }
+const FAN = [
+  { id: 'hv3-tSkill3', act: 'ult', deg: 82 },
+  { id: 'hv3-tSkill2', act: 'skill2', deg: 124 },
+  { id: 'tHeavy', act: 'heavy', deg: 166 },
+  { id: 'hv3-tSkill1', act: 'skill1', deg: 208 }
 ];
-const ARC_START_DEG = 88;    /* 12시(필살기) */
-const ARC_STEP_DEG = 30;     /* 5개 완전 등간격 — 88° → 208° (30° × 4) */
-const ARC_END_DEG = 208;     /* 8시(회피) */
-const AUTO_FAN_DEG = 200;    /* AUTO 미니 버튼 — 부채꼴 바깥 8시~9시 여백(탐험 퀵슬롯 ↔ 회피 버튼 사이) */
+const TACT_DEG = 128;        /* 동적 상호작용 버튼 — 부채꼴 바깥 128° (기본 숨김) */
+const ARC_START_DEG = 82;    /* 12시 방향(필살기) */
+const ARC_STEP_DEG = 42;     /* 4개 등간격 — 82° → 208° (42° × 3) */
+const ARC_END_DEG = 208;     /* 8시 방향(주력 스킬 1) */
+const ORBIT_GAP_PX = 14;     /* 메인 공격 외곽 ↔ 스킬 외곽 간격(px) */
 
 const SLOT_COUNT = 8;
 const SLOT_VISIBLE = 6;
@@ -460,7 +475,7 @@ export function mountHudV3(root, callbacks, options) {
       '<span class="hv3-cbtn__thr hv3-cbtn__thr--ult" data-val="0%" aria-hidden="true"></span>' +
       '<span class="hv3-cbtn__lock" aria-hidden="true"></span>' +
     '</button>' +
-    '<button type="button" class="hv3-cbtn" id="tDodge" data-hv3="dodge" aria-label="회피 구르기">' +
+    '<button type="button" class="hv3-cbtn hv3-cbtn--dodge" id="tDodge" data-hv3="dodge" aria-label="회피 구르기">' +
       pngIcon(SKILL_ICON.dodge) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
     '</button>' +
     '<button type="button" class="hv3-cbtn hv3-cbtn--pot" id="pBtnHp" data-hv3="potion-hp" aria-label="체력 물약">' +
@@ -492,7 +507,7 @@ export function mountHudV3(root, callbacks, options) {
     autoHunt: $('hv3AutoHunt'),
     slotRow: $('hv3SlotRow'), slots: [], groups: {}, seps: [],
     ring: $('hv3ClusterRing'),
-    atk: $('tAtk'), potHp: $('pBtnHp'), potMp: $('pBtnMp'),
+    atk: $('tAtk'), dodge: $('tDodge'), potHp: $('pBtnHp'), potMp: $('pBtnMp'),
     exp: $('a1ExpBar'), expFill: dom.querySelector('#barExp > i'), txtExp: $('txtExp'),
     stick: $('a1Stick'), knob: $('a1StickKnob'), toast: $('hv3Toast')
   };
@@ -737,7 +752,7 @@ export function mountHudV3(root, callbacks, options) {
       m.goldGap = Math.round(6 * u);
       m.menuTop = Math.round(s.top + 18 * u);
       m.menuBtn = 44;
-      m.menuSvg = Math.round(34 * u);
+      m.menuSvg = Math.round(m.menuBtn * 0.60);   /* #63 다크 에스프레소 메달리온 안 앤틱 골드 글리프 */
       m.menuGap = Math.max(4, Math.round(59 * u - m.menuBtn));
       m.menuRight = Math.max(6, Math.round(s.right + 45 * u - m.menuBtn / 2));
       m.questTop = Math.round(s.top + 92 * u);
@@ -753,14 +768,17 @@ export function mountHudV3(root, callbacks, options) {
       m.expH = 4;
       m.atk = Math.round(100 * u);
       m.skill = Math.max(44, Math.round(44 * u));
-      /* 엄지 호 반지름 — 30° 완전 등간격(88°~208°)에서 이웃 스킬 간 최소 간격(≈ 12.5px)을 보장.
-       *  R = mainRadius + skillRadius + 여유가 아니라 기하학적 최소값(이웃 30° 현 길이 ≥ skill + 12.5)으로 잡아 휑한 빈틈을 없앤다 */
-      m.orbitR = Math.ceil((m.skill + 12.5) / (2 * Math.sin((ARC_STEP_DEG / 2) * Math.PI / 180)));
+      /* 공격 스킬 호 4개(82°~208° · 42° 등간격) — orbitR = 메인 공격 반지름 + 스킬 반지름 + 14px
+       *  → 메인 공격 외곽 ↔ 스킬 외곽 간격 14~15px 쫀쫀한 호 (2026-12-28 박지훈 님 확정) */
+      m.orbitR = Math.ceil(m.atk / 2 + m.skill / 2 + ORBIT_GAP_PX * u);
       m.atkMarginR = Math.round(20 * u);
       m.atkMarginB = Math.round(46 * u);   /* 퀵슬롯 줄 중심선과 시선 균형(하단 베젤에서 46u 올림) */
       m.clusterInset = m.orbitR + m.skill / 2 + Math.round(10 * u);
       m.pot = Math.round(m.slotSize * 1.06);   /* 물약 1·2 — 퀵슬롯 높이와 균형(≈106%) · 하단 기준선 정렬 */
-      m.autoSize = Math.round(38 * u);         /* 컴팩트 원형 AUTO 미니 버튼 */
+      m.autoSize = Math.round(38 * u);         /* 컴팩트 원형 AUTO 미니 버튼 — 슬롯 줄 오른쪽 */
+      m.autoGap = Math.round(12 * u);          /* 슬롯 줄 ↔ AUTO 간격 */
+      m.dodge = m.skill;                       /* 회피 버튼 — 스킬 버튼과 같은 지름(호에서 분리된 단독 버튼) */
+      m.dodgeGap = Math.round(10 * u);         /* AUTO ↔ 회피 간격 */
       m.potGap = Math.round(12 * u);
       m.potInner = Math.round(10 * u);
       m.slotSep = Math.round(12 * u);
@@ -788,7 +806,7 @@ export function mountHudV3(root, callbacks, options) {
       m.goldGap = Math.round(5 * k);
       m.menuTop = Math.round(s.top + 3 * k);
       m.menuBtn = Math.max(40, Math.round(42 * k));
-      m.menuSvg = Math.round(27 * k);
+      m.menuSvg = Math.round(m.menuBtn * 0.60);   /* #63 다크 에스프레소 메달리온 안 앤틱 골드 글리프 */
       m.menuGap = Math.round(4 * k);
       m.menuRight = Math.round(s.right + 6 * k);
       m.questTop = Math.round(s.top + 50 * k);
@@ -803,16 +821,19 @@ export function mountHudV3(root, callbacks, options) {
       m.slotsBottom = Math.round(8 * k);
       m.expH = 3;
       m.atk = Math.round(68 * k);
-      m.skill = Math.max(44, Math.round(44 * k));
-      /* 엄지 호 — 844×390 실측: 88°~208° 30° 완전 등간격 · 이웃 버튼 간격 ≈ 12.5px · 터치 영역 ≥ 44px
-       *  · 하단 홈바/베젤 위로 52px 올려(기존 30px) 엄지가 편하게 닿는 높이 · 우측은 안전영역 안 12px 여유
-       *  · 8시 회피 버튼이 퀵슬롯·EXP 바와 겹치지 않도록 공격 기준점을 올리고 반경을 조였다 */
-      m.orbitR = Math.ceil((m.skill + 12.5) / (2 * Math.sin((ARC_STEP_DEG / 2) * Math.PI / 180)));
+      m.skill = Math.max(42, Math.round(42 * k));   /* 44→42 — 4개 호(42° 등간격)에서 이웃 스킬 간격 7.5px 확보 */
+      /* 엄지 호 — 공격 스킬 호 4개(82°~208° · 42° 등간격) · orbitR = 34 + 21 + 14 = 69px
+       *  · 메인 공격 외곽 ↔ 스킬 외곽 간격 14px 로 확 당김 · 터치 영역 ≥ 42px
+       *  · 회피는 호에서 분리해 하단 우측 슬롯 줄 오른쪽(AUTO 왼쪽)에 단독 배치 */
+      m.orbitR = Math.ceil(m.atk / 2 + m.skill / 2 + ORBIT_GAP_PX * k);
       m.atkMarginR = Math.round(12 * k);
       m.atkMarginB = Math.round(52 * k);
       m.clusterInset = m.orbitR + m.skill / 2 + Math.round(6 * k);
       m.pot = Math.round(m.slotSize * 1.06);   /* 물약 1·2 — 44→36px(82%) · 요리/비약/탐험 칸과 한 줄 균형 · 하단 기준선 정렬 */
       m.autoSize = Math.round(42 * k);         /* 컴팩트 원형 AUTO 미니 버튼 42px */
+      m.autoGap = Math.round(12 * k);          /* 슬롯 줄 ↔ AUTO 간격 */
+      m.dodge = m.skill;                       /* 회피 버튼 — 스킬 버튼과 같은 지름 42px */
+      m.dodgeGap = Math.round(10 * k);         /* AUTO ↔ 회피 간격 */
       m.potGap = Math.round(12 * k);
       m.potInner = Math.round(10 * k);
       m.slotSep = Math.round(8 * k);
@@ -876,21 +897,7 @@ export function mountHudV3(root, callbacks, options) {
     var back = Math.max(256, Math.round(m.mmSize * hidpi * 1.5));
     if (els.minimapCv.width !== back) { els.minimapCv.width = back; els.minimapCv.height = back; }
 
-    /* ④-2 #26 자동사냥 AUTO 미니 버튼 — 우하단 부채꼴 바깥 8시~9시 여백(탕험 퀵슬롯 ↔ 회피 버튼 사이)
-     *  · 좌하단 미니맵 아래 허공 제거 · 컴팩트 원형(autoSize 42px) · 부채꼴 중심에서 같은 극좌표로 계산해 겹침 0 */
-    if (els.autoHunt) {
-      var autoR = m.autoSize / 2;
-      var autoDist = m.orbitR + m.skill / 2 + Math.round(10 * m.u) + autoR;
-      var autoA = AUTO_FAN_DEG * Math.PI / 180;
-      var autoCx = m.atkCx + Math.cos(autoA) * autoDist;
-      var autoCy = m.atkCy - Math.sin(autoA) * autoDist;
-      placeBtn(els.autoHunt, autoCx, autoCy, m.autoSize);
-      els.autoHunt.style.fontSize = Math.round(Math.max(9, m.autoSize * 0.26)) + 'px';
-      var ahDot = els.autoHunt.querySelector('.hv3-autohunt__dot');
-      if (ahDot) { var ads = Math.round(Math.max(5, m.autoSize * 0.16)); ahDot.style.width = ads + 'px'; ahDot.style.height = ads + 'px'; }
-      m.autoCx = autoCx; m.autoCy = autoCy; m.autoR = autoR;
-    }
-
+    /* ④-2 #26 자동사냥 AUTO · #52 회피 — 하단 슬롯 줄 오른쪽으로 이동(슬롯 줄 계산 뒤에 배치) */
     /* ② 상단 중앙 — 골드 */
     els.gold.style.top = m.goldTop + 'px';
     els.gold.style.height = m.goldH + 'px';
@@ -934,6 +941,30 @@ export function mountHudV3(root, callbacks, options) {
     m.slotRowW = SLOT_VISIBLE * m.slotSize + (SLOT_VISIBLE - SLOT_GROUPS.length) * m.slotGap +
       (SLOT_GROUPS.length - 1) * (1 + 2 * m.slotSep);
     m.slotRowLeft = Math.round(vw / 2 - m.slotRowW / 2);
+    m.slotRowRight = m.slotRowLeft + Math.round(m.slotRowW);
+
+    /* ④-3 하단 슬롯 줄 바로 오른쪽 — AUTO(자동사냥) → 회피(tDodge) 순서로 하단 기준선 정렬 (#52 · #26)
+     *  · 회피는 공격 스킬 호에서 완전히 분리된 단독 버튼 · AUTO 는 그 왼쪽 여백(퀵슬롯과 겹침 0) */
+    var rowBottom = vh - s.bottom - m.slotsBottom;
+    var autoCy = rowBottom - m.autoSize / 2;
+    var autoCx = m.slotRowRight + m.autoGap + m.autoSize / 2;
+    if (els.autoHunt) {
+      placeBtn(els.autoHunt, autoCx, autoCy, m.autoSize);
+      els.autoHunt.style.fontSize = Math.round(Math.max(9, m.autoSize * 0.26)) + 'px';
+      var ahDot = els.autoHunt.querySelector('.hv3-autohunt__dot');
+      if (ahDot) { var ads = Math.round(Math.max(5, m.autoSize * 0.16)); ahDot.style.width = ads + 'px'; ahDot.style.height = ads + 'px'; }
+      m.autoCx = autoCx; m.autoCy = autoCy; m.autoR = m.autoSize / 2;
+    }
+    var dodgeCy = rowBottom - m.dodge / 2;
+    var dodgeCx = autoCx + m.autoSize / 2 + m.dodgeGap + m.dodge / 2;
+    if (els.dodge) {
+      placeBtn(els.dodge, dodgeCx, dodgeCy, m.dodge);
+      els.dodge.setAttribute('data-placement', 'standalone-bottom');
+      els.dodge.removeAttribute('data-deg'); els.dodge.removeAttribute('data-orbit-r');
+      var dcdEl = els.dodge.querySelector('.hv3-cbtn__cd');
+      if (dcdEl) dcdEl.style.fontSize = Math.round(m.dodge * 0.26) + 'px';
+    }
+    m.dodgeCx = dodgeCx; m.dodgeCy = dodgeCy; m.dodgeR = m.dodge / 2;
 
     /* ④-물약 독립 트랙 — 부채꼴 밖 · 퀵슬롯 줄 바로 왼쪽 · 하단 정렬 (HP · MP 2개) */
     var potBottom = vh - s.bottom - m.slotsBottom;
@@ -968,22 +999,22 @@ export function mountHudV3(root, callbacks, options) {
     els.exp.style.bottom = m.safe.bottom + 'px';
     els.exp.style.height = m.expH + 'px';
 
-    /* ④ 우하단 — 파란 발광 공격 + 스킬 5개 극좌표 부채꼴(88°~208° · 30° 등간격 · 모두 같은 R)
-     *    단일 중심 (m.atkCx, m.atkCy) · 같은 반경 m.orbitR · 화면 y 는 아래로 증가 → cy = atkCy − sin(θ)·R */
+    /* ④ 우하단 — 파란 발광 공격 + 공격 스킬 4개 극좌표 호(82°~208° · 42° 등간격 · 모두 같은 R · orbitR = atk/2 + skill/2 + 14px)
+     *    단일 중심 (m.atkCx, m.atkCy) · 같은 반경 m.orbitR · 화면 y 는 아래로 증가 → cy = atkCy − sin(θ)·R
+     *    · 회피(tDodge)는 이 호에 없음 — 하단 슬롯 줄 오른쪽 단독 배치(#52) */
     placeBtn(els.atk, m.atkCx, m.atkCy, m.atk);
     var arcR = m.orbitR;
-    var actR = arcR + m.skill + Math.round(8 * m.u);   /* tAct — 부채꼴 바깥 여백(스킬2·강공격 사이 128°) */
-    for (var oi = 0; oi < ORBIT.length; oi++) {
-      var o = ORBIT[oi];
+    var actR = arcR + m.skill + Math.round(10 * m.u);   /* tAct — 부채꼴 바깥 여백(124°·166° 사이 128°) */
+    for (var oi = 0; oi < FAN.length; oi++) {
+      var o = FAN[oi];
       var node = $(o.id);
       if (!node) continue;
       var a = o.deg * Math.PI / 180;
-      var rr = o.outer ? actR : arcR;
-      var cx = m.atkCx + Math.cos(a) * rr;
-      var cy = m.atkCy - Math.sin(a) * rr;
+      var cx = m.atkCx + Math.cos(a) * arcR;
+      var cy = m.atkCy - Math.sin(a) * arcR;
       placeBtn(node, cx, cy, m.skill);
       node.setAttribute('data-deg', String(o.deg));
-      node.setAttribute('data-orbit-r', String(Math.round(rr * 100) / 100));
+      node.setAttribute('data-orbit-r', String(Math.round(arcR * 100) / 100));
       var cdEl = node.querySelector('.hv3-cbtn__cd');
       if (cdEl) cdEl.style.fontSize = Math.round(m.skill * 0.26) + 'px';
       var cntEl = node.querySelector('.hv3-cbtn__cnt');
@@ -996,7 +1027,18 @@ export function mountHudV3(root, callbacks, options) {
         cntEl.style.bottom = -Math.round(m.skill * 0.09) + 'px';
       }
     }
-    /* 장식 호 — 수학 88°~208°(화면 152°~272°) 구간만 은은한 원호 + 스킬 눈금 5개(30° 등간격) */
+    var actNode = $('tAct');
+    if (actNode) {
+      var actA = TACT_DEG * Math.PI / 180;
+      var actCx = m.atkCx + Math.cos(actA) * actR;
+      var actCy = m.atkCy - Math.sin(actA) * actR;
+      placeBtn(actNode, actCx, actCy, m.skill);
+      actNode.setAttribute('data-deg', String(TACT_DEG));
+      actNode.setAttribute('data-orbit-r', String(Math.round(actR * 100) / 100));
+      var actCd = actNode.querySelector('.hv3-cbtn__cd');
+      if (actCd) actCd.style.fontSize = Math.round(m.skill * 0.26) + 'px';
+    }
+    /* 장식 호 — 수학 82°~208° 구간만 은은한 원호 + 스킬 눈금 4개(42° 등간격) — 회피는 호 밖 단독 버튼 */
     var pad = Math.round(10 * m.u);
     var rs = Math.ceil((arcR + m.skill / 2 + pad) * 2);
     els.ring.style.left = Math.round(m.atkCx - rs / 2) + 'px';
@@ -1012,7 +1054,7 @@ export function mountHudV3(root, callbacks, options) {
     var rp0 = ringPt(ARC_END_DEG, arcR), rp1 = ringPt(ARC_START_DEG, arcR);
     var sw = Math.max(1, Math.round(1.4 * m.u));
     var ringHtml = '<path d="M' + rp0[0].toFixed(1) + ' ' + rp0[1].toFixed(1) + ' A' + arcR + ' ' + arcR + ' 0 0 1 ' + rp1[0].toFixed(1) + ' ' + rp1[1].toFixed(1) + '" fill="none" stroke="rgba(210,204,188,.30)" stroke-width="' + sw + '" stroke-linecap="round"/>';
-    for (var ti = 0; ti < 5; ti++) {
+    for (var ti = 0; ti < FAN.length; ti++) {
       var tdeg = ARC_START_DEG + ARC_STEP_DEG * ti;
       var tt0 = ringPt(tdeg, arcR - m.skill / 2 - 4), tt1 = ringPt(tdeg, arcR - m.skill / 2 - 1);
       ringHtml += '<line x1="' + tt0[0].toFixed(1) + '" y1="' + tt0[1].toFixed(1) + '" x2="' + tt1[0].toFixed(1) + '" y2="' + tt1[1].toFixed(1) + '" stroke="rgba(242,220,166,.55)" stroke-width="' + sw + '" stroke-linecap="round"/>';
@@ -1293,10 +1335,16 @@ export function mountHudV3(root, callbacks, options) {
   function setInteract(on) { state.interact = !!on; renderInteract(); return api; }
 
   /* ── 2026-12-26 1막 3단계 스토리 해금 UI ──
-   *  setSkillLocks({ attack, skill1, ult }) — true = 잠금 실루엣 (수령 전) · false = 해금
+   *  setSkillLocks({ attack, skill1, ult }) — true = 아직 안 배운 자리(잠금) · false = 해금
+   *  #53 2026-12-28 — 미습득 스킬 칸은 자물쇠·검은 소용돌이 아이콘 없이 '조용한 빈 원'(테두리만 은은)으로 자리만 유지(CSS .is-locked)
    *  setUlt(gaugePct 0..100, mode 'locked'|'charging'|'ready') — 12시 필살기 불씨 게이지·발광 */
   var LOCK_LAST = {};
   var ULT_LAST = '';
+  var LOCK_NAMES = {
+    attack: ['기본 공격', '기본 공격 — 아직 무기를 얻지 않음'],
+    skill1: ['주력 스킬', '주력 스킬 — 아직 배우지 않은 빈 자리'],
+    ult: ['필살기 — 등불 각성기', '필살기 — 아직 배우지 않은 빈 자리']
+  };
   function setSkillLocks(map) {
     if (!map || typeof map !== 'object') return api;
     var ids = { attack: 'tAtk', skill1: 'hv3-tSkill1', ult: 'hv3-tSkill3' };
@@ -1308,8 +1356,9 @@ export function mountHudV3(root, callbacks, options) {
       var e = $(ids[k]); if (!e) return;
       e.classList.toggle('is-locked', locked);
       e.setAttribute('aria-disabled', locked ? 'true' : 'false');
+      if (LOCK_NAMES[k]) e.setAttribute('aria-label', LOCK_NAMES[k][locked ? 1 : 0]);
       var lk = e.querySelector('.hv3-cbtn__lock');
-      if (lk) lk.style.backgroundImage = locked ? LOCK_BG : '';
+      if (lk) lk.style.backgroundImage = '';
     });
     return api;
   }

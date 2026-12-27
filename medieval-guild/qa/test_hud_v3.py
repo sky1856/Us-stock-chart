@@ -79,8 +79,13 @@ MEASURE_JS = r"""() => {
   const slotRowR = slotRow ? R(slotRow) : null;
   ['tAtk','tHeavy','tDodge','hv3-tSkill1','hv3-tSkill2','hv3-tSkill3','pBtnHp','pBtnMp','tAct'].forEach(id => add(id, '#' + id));
   add('exp', '#a1ExpBar'); add('stick', '#a1Stick'); add('ring', '#hv3ClusterRing');
+  add('hv3AutoHunt', '#hv3AutoHunt');
 
-  const menuStyle = menuBtns.map(el => { const cs = getComputedStyle(el); return { id: el.id, bg: cs.backgroundColor, bw: cs.borderTopWidth, bt: cs.borderTopStyle, shadow: cs.boxShadow }; });
+  const menuStyle = menuBtns.map(el => { const cs = getComputedStyle(el); const svg = el.querySelector('svg'); const sr = svg ? svg.getBoundingClientRect() : null;
+    return { id: el.id, bg: cs.backgroundColor, bgImg: cs.backgroundImage, bw: cs.borderTopWidth, bt: cs.borderTopStyle, bcol: cs.borderTopColor,
+      radius: cs.borderTopLeftRadius, shadow: cs.boxShadow, svgW: sr ? +sr.width.toFixed(1) : null, svgH: sr ? +sr.height.toFixed(1) : null,
+      svgStroke: svg ? Array.from(svg.querySelectorAll('[stroke]')).map(n => n.getAttribute('stroke')).slice(0, 8) : [],
+      svgFill: svg ? Array.from(svg.querySelectorAll('[fill]')).map(n => n.getAttribute('fill')).slice(0, 8) : [] }; });
   const orbitIds = ['tHeavy','hv3-tSkill1','hv3-tSkill2','hv3-tSkill3','tDodge','pBtnHp','pBtnMp'];
   const orbitTexts = orbitIds.map(id => {
     const el = document.getElementById(id);
@@ -108,6 +113,8 @@ MEASURE_JS = r"""() => {
     return { id, auto: !!(e && e.classList.contains('hv3-auto')), thr: th ? (th.getAttribute('data-val') || '') : null, thrOp: th ? +parseFloat(getComputedStyle(th).opacity).toFixed(2) : null,
       autoAfter: e ? getComputedStyle(e, '::after').content : null }; });
   const atk = document.getElementById('tAtk');
+  const orbitRaw = ['hv3-tSkill3','hv3-tSkill2','tHeavy','hv3-tSkill1','tDodge','tAct'].map(id => { const e = document.getElementById(id);
+    return { id, deg: e ? e.getAttribute('data-deg') : null, orbitR: e ? e.getAttribute('data-orbit-r') : null, placement: e ? e.getAttribute('data-placement') : null }; });
   const atkCs = atk ? getComputedStyle(atk) : null;
   const atkInfo = atk ? { cls: atk.className, border: atkCs.borderTopColor, shadow: atkCs.boxShadow, bg: atkCs.backgroundImage } : null;
   const lvEl = document.getElementById('a1Emblem');
@@ -134,7 +141,7 @@ MEASURE_JS = r"""() => {
   return {
     viewport: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio },
     metrics: m ? { desk: m.desk, u: +m.u.toFixed(3), atk: m.atk, skill: m.skill, orbitR: m.orbitR, clusterInset: m.clusterInset, atkCx: Math.round(m.atkCx), atkCy: Math.round(m.atkCy), lvD: m.lvD, mmSize: m.mmSize, barW: m.barW, menuBtn: m.menuBtn, slotSize: m.slotSize, joyBase: m.joyBase, safe: m.safe } : null,
-    items, slotRow: slotRowR, menuStyle, orbitTexts, atkInfo, atkImg: atkImgInfo, groups, seps, visSlots, totalSlots: slotEls.length, potInfo, topLeft,
+    items, slotRow: slotRowR, menuStyle, orbitTexts, atkInfo, atkImg: atkImgInfo, groups, seps, visSlots, totalSlots: slotEls.length, potInfo, topLeft, orbitRaw,
     menuCount: menuBtns.length, slotCount: slots.length,
     texts: {
       lv: document.getElementById('a1LvBadge').textContent,
@@ -171,6 +178,19 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
     pg.screenshot(path=shot, timeout=60000)
     m = pg.evaluate(MEASURE_JS)
     out[name] = {'path': shot, 'measure': m}
+    if mobile:
+        # 2026-12-28 확정 — 우하단 공격 스킬 호(4개·orbitR = atk/2 + skill/2 + 14px) + 분리된 회피·AUTO 확대 크롭(2× 실측 캡처에서)
+        try:
+            from PIL import Image as _Im
+            _im = _Im.open(shot); _d = _im.width / 844.0
+            _mt = (m.get('metrics') or {})
+            _x0 = int(max(0, (m['items']['hv3AutoHunt']['l'] if 'hv3AutoHunt' in m['items'] else 560) - 14) * _d)
+            _y0 = int(max(0, (m['items']['tAtk']['t'] - (m['items']['tAtk']['w'] / 2) - 52)) * _d)
+            _c = _im.crop((_x0, _y0, _im.width, _im.height))
+            _c = _c.resize((int(_c.width * 1.5), int(_c.height * 1.5)), _Im.LANCZOS)
+            _c.save(os.path.join(DOWNLOADS, 'act1-hud-polish-fan-crop.png'))
+        except Exception as _e:
+            fails.append('[mobile] fan crop: %s' % _e)
 
     def chk(cond, msg):
         if not cond:
@@ -205,7 +225,7 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
     cluster_ids = ['tAtk', 'tHeavy', 'hv3-tSkill1', 'hv3-tSkill2', 'hv3-tSkill3', 'tDodge', 'pBtnHp', 'pBtnMp']
     keys = ['lv', 'minimap', 'gold', 'menu0', 'menu1', 'menu2', 'menu3', 'quest',
             'slot0', 'slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6', 'slot7',
-            'tAtk', 'tHeavy', 'tDodge', 'hv3-tSkill1', 'hv3-tSkill2', 'hv3-tSkill3', 'pBtnHp', 'pBtnMp', 'exp']
+            'tAtk', 'tHeavy', 'tDodge', 'hv3-tSkill1', 'hv3-tSkill2', 'hv3-tSkill3', 'pBtnHp', 'pBtnMp', 'hv3AutoHunt', 'exp']
     overlaps = []
     for i in range(len(keys)):
         a = it.get(keys[i])
@@ -276,10 +296,15 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
     chk(abs(g['cx'] - w / 2) <= 2.0, '골드 뱃지 중앙 정렬 아님 (cx %.1f / %.1f)' % (g['cx'], w / 2))
     chk(g['t'] < 60, '골드 뱃지가 상단이 아님 (t %.1f)' % g['t'])
     chk(m['texts']['gold'] == '23' and m['texts']['lv'] == 'Lv.1', '초기 텍스트 %s / %s' % (m['texts']['gold'], m['texts']['lv']))
-    # ③ 우상단 실버 라인 아이콘 4개(네모 박스 0) + 바로 아래 퀘스트 1줄
+    # ③ 우상단 #63 앤틱 골드 금속 메달리온 4개(다크 에스프레소 배경 + 골드 테 + 베벨·그림자) + 바로 아래 퀘스트 1줄
     chk(m['menuCount'] == 4, '우상단 아이콘 %d개 (4 기대)' % m['menuCount'])
     for ms in m['menuStyle']:
-        chk(ms['bg'] == 'rgba(0, 0, 0, 0)' and (ms['bw'] == '0px' or ms['bt'] == 'none') and ms['shadow'] == 'none', '메뉴 버튼에 네모 박스가 남음: %s' % ms)
+        chk('radial-gradient' in (ms.get('bgImg') or ''), '#63 메뉴 메달리온 배경 그라데이션 없음: %s' % (ms.get('bgImg', ''))[:80])
+        chk(ms['bw'] == '1px' and ms['bt'] == 'solid', '#63 메뉴 메달리온 골드 테 없음: %s %s' % (ms['bw'], ms['bt']))
+        chk(ms['radius'] == '50%', '#63 메뉴 메달리온 원형 아님: %s' % ms['radius'])
+        chk(ms['shadow'] != 'none' and 'inset' in ms['shadow'], '#63 메뉴 메달리온 베벨/그림자 없음: %s' % (ms['shadow'] or '')[:80])
+        chk(ms['svgW'] is not None and 22 <= ms['svgW'] <= 30, '#63 메뉴 글리프 크기 %s (22~30 기대)' % ms['svgW'])
+        chk(any('hv3-gold-metal' in (x or '') or 'hv3-gold-hi' in (x or '') for x in (ms['svgStroke'] + ms['svgFill'])), '#63 메뉴 글리프가 앤틱 골드 그라데이션 아님: %s' % ((ms['svgStroke'] + ms['svgFill'])[:4],))
     mb = [it['menu0'], it['menu1'], it['menu2'], it['menu3']]
     chk(all(mb[i]['r'] <= mb[i + 1]['l'] + 0.5 for i in range(3)), '메뉴 아이콘 가로 순서/간격 겹침')
     chk(abs(mb[3]['r'] - (w - sR)) <= 32, '메뉴 우측 정렬 이탈 (%.1f vs %.1f)' % (mb[3]['r'], w - sR))
@@ -303,19 +328,49 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
         if ot['id'] == 'pBtnHp' or ot['id'] == 'pBtnMp':
             chk(ot['hasCnt'], '%s 물약 수 뱃지 없음' % ot['id'])
     chk(m['atkImg'] and m['atkImg']['ok'] and '/assets/skills/basic_attack.png' in (m['atkImg']['src'] or ''), '기본 공격 컬러 PNG 아님: %s' % (m['atkImg'],))
-    # ① 스킬 부채꼴 — 파란 공격 중심 위·왼·오른쪽 5개만 · 서로 10px+ · 공격과도 8px+
-    fan_ids = ['tHeavy', 'hv3-tSkill1', 'hv3-tSkill2', 'hv3-tSkill3', 'tDodge']
-    for oid in fan_ids:
+    # ① 공격 스킬 호 — 2026-12-28 확정: 4개만(82°·124°·166°·208° · 42° 등간격) · orbitR = atk/2 + skill/2 + 14px
+    #    → 공격↔스킬 외곽 간격 14~22px · 4개 모두 같은 반지름(오차 ≤ 0.5px) · 서로 겹침 0
+    fan_ids = ['hv3-tSkill3', 'hv3-tSkill2', 'tHeavy', 'hv3-tSkill1']
+    fan_degs = [82, 124, 166, 208]
+    fan_r = []
+    for oid, want_deg in zip(fan_ids, fan_degs):
         o = it[oid]
         chk(not o['hidden'], '%s 숨김' % oid)
         d = math.hypot(o['cx'] - atk['cx'], o['cy'] - atk['cy'])
+        fan_r.append(d)
         gap = d - (atk['w'] / 2 + o['w'] / 2)
-        chk(gap >= 8.0, '%s 와 공격 버튼 간격 %.1fpx (<8)' % (oid, gap))
+        chk(13.5 <= gap <= 22.5, '%s ↔ 공격 외곽 간격 %.2fpx (14~22 기대)' % (oid, gap))
+        ang = math.degrees(math.atan2(atk['cy'] - o['cy'], o['cx'] - atk['cx'])) % 360
+        chk(abs(ang - want_deg) <= 0.6, '%s 각도 %.1f° (%.0f° 기대)' % (oid, ang, want_deg))
+    r_avg = sum(fan_r) / len(fan_r)
+    chk(max(abs(r - r_avg) for r in fan_r) <= 0.5, '부채꼴 4개 반지름 오차 >0.5px: %s' % [round(r, 2) for r in fan_r])
+    chk(abs(r_avg - mt['orbitR']) <= 0.5, 'orbitR 실측 %.2f ≠ metrics %s' % (r_avg, mt['orbitR']))
+    want_orbit = math.ceil(atk['w'] / 2 + it['tHeavy']['w'] / 2 + 14 * (1.071 if not mobile else 1.0) - 0.01)
+    chk(abs(mt['orbitR'] - want_orbit) <= 1, 'orbitR %s (atk/2+skill/2+14 = %s 기대)' % (mt['orbitR'], want_orbit))
     for i in range(len(fan_ids)):
         for j in range(i + 1, len(fan_ids)):
             a = it[fan_ids[i]]; b = it[fan_ids[j]]
             gap = math.hypot(a['cx'] - b['cx'], a['cy'] - b['cy']) - (a['w'] / 2 + b['w'] / 2)
-            chk(gap >= 10.0, '스킬 부채꼴 간격 %s~%s %.1fpx (<10)' % (fan_ids[i], fan_ids[j], gap))
+            chk(gap >= 5.0, '스킬 부채꼴 간격 %s~%s %.1fpx (<5)' % (fan_ids[i], fan_ids[j], gap))
+    out[name]['fanRadii'] = [round(r, 2) for r in fan_r]
+    out[name]['orbitRaw'] = m['orbitRaw']
+    # ①-2 #52 회피 — 호에서 완전히 분리된 단독 버튼(하단 슬롯 줄 오른쪽 · AUTO 와 나란히) · AUTO 는 그 왼쪽
+    sr0 = m['slotRow']
+    dod = it['tDodge']; aut = it['hv3AutoHunt']
+    chk(not dod['hidden'] and not aut['hidden'], '회피/AUTO 숨김')
+    chk(m['orbitRaw'][4]['placement'] == 'standalone-bottom' and m['orbitRaw'][4]['deg'] is None, '회피 버튼이 호 좌표(data-deg)에 남아 있음: %s' % (m['orbitRaw'][4],))
+    d_atk = math.hypot(dod['cx'] - atk['cx'], dod['cy'] - atk['cy']) - (atk['w'] / 2 + dod['w'] / 2)
+    chk(d_atk >= 40.0, '회피 ↔ 공격 버튼 간격 %.1fpx (호에서 분리된 단독 버튼 기대 ≥40)' % d_atk)
+    d_fan = min(math.hypot(dod['cx'] - it[fid]['cx'], dod['cy'] - it[fid]['cy']) - (dod['w'] / 2 + it[fid]['w'] / 2) for fid in fan_ids)
+    chk(d_fan >= 6.0, '회피 ↔ 공격 스킬 호 간격 %.1fpx (<6)' % d_fan)
+    chk(abs(dod['b'] - sr0['b']) <= 1.0, '회피가 하단 슬롯 줄 기준선과 정렬 아님 (%.1f vs %.1f)' % (dod['b'], sr0['b']))
+    chk(abs(aut['b'] - sr0['b']) <= 1.0, 'AUTO 가 하단 슬롯 줄 기준선과 정렬 아님 (%.1f vs %.1f)' % (aut['b'], sr0['b']))
+    gap_slot_auto = aut['l'] - sr0['r']
+    chk(8.0 <= gap_slot_auto <= 20.0, '퀵슬롯 줄 ↔ AUTO 간격 %.1fpx (8~20 기대)' % gap_slot_auto)
+    gap_auto_dodge = dod['l'] - aut['r']
+    chk(6.0 <= gap_auto_dodge <= 18.0, 'AUTO ↔ 회피 간격 %.1fpx (6~18 기대)' % gap_auto_dodge)
+    chk(dod['w'] >= 40 and aut['w'] >= 36, '회피 %s / AUTO %s 크기 부족' % (dod['w'], aut['w']))
+    out[name]['standalone'] = {'dodgeAtkGap': round(d_atk, 1), 'dodgeFanGap': round(d_fan, 1), 'slotAutoGap': round(gap_slot_auto, 1), 'autoDodgeGap': round(gap_auto_dodge, 1)}
     # ② 물약 2개 — 부채꼴 밖 독립 트랙(퀵슬롯 줄 바로 왼쪽 · 하단 정렬)
     sr0 = m['slotRow']
     for pid in ('pBtnHp', 'pBtnMp'):
@@ -412,6 +467,31 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
     chk(_sx(st2['expTf']) is not None and abs(_sx(st2['expTf']) - 0.5) < 0.002 and st2['expAria'] == '50', 'EXP 갱신 %s / %s' % (st2['expTf'], st2['expAria']))
     chk('cooling' in st2['cdAtk']['cls'] and st2['cdAtk']['text'] == '1.2' and st2['cdAtk']['cd'] == '0.500', '공격 쿨타임 %s' % (st2['cdAtk'],))
     chk('cooling' in st2['cdHeavy']['cls'] and st2['cdHeavy']['text'] == '0.6', '강공격 쿨타임 %s' % (st2['cdHeavy'],))
+
+    # ── 6-2. #53 미습득 스킬 빈 원(locked) — 자물쇠/검은 소용돌이 아이콘 0 · 테두리만 은은한 조용한 빈 원 ──
+    lock = pg.evaluate("""() => {
+      const h = window.__hud;
+      h.setSkillLocks({ attack: false, skill1: true, ult: true });
+      const q = (id) => document.getElementById(id);
+      const info = (id) => { const e = q(id); const img = e.querySelector('img.hv3-cbtn__img'); const lk = e.querySelector('.hv3-cbtn__lock');
+        const cs = getComputedStyle(e);
+        return { cls: e.className, aria: e.getAttribute('aria-label'), ariaDisabled: e.getAttribute('aria-disabled'),
+          imgOp: img ? +parseFloat(getComputedStyle(img).opacity).toFixed(2) : null,
+          lockDisplay: lk ? getComputedStyle(lk).display : null,
+          borderColor: cs.borderTopColor, bgImg: cs.backgroundImage.slice(0, 80), boxShadow: cs.boxShadow.slice(0, 80) }; };
+      return { skill1: info('hv3-tSkill1'), ult: info('hv3-tSkill3'), attack: info('tAtk') };
+    }""")
+    out[name]['lockedEmpty'] = lock
+    for k2 in ('skill1', 'ult'):
+        L = lock[k2]
+        chk('is-locked' in L['cls'], '#53 %s 잠금 클래스 없음' % k2)
+        chk(L['imgOp'] == 0, '#53 %s 잠금 칸에 아이콘이 남음 opacity %s' % (k2, L['imgOp']))
+        chk(L['lockDisplay'] == 'none', '#53 %s 자물쇠 배지가 남음 display %s' % (k2, L['lockDisplay']))
+        chk('rgba(176, 164, 138' in (L['borderColor'] or ''), '#53 %s 빈 원 테두리 색 %s' % (k2, L['borderColor']))
+        chk(L['ariaDisabled'] == 'true' and '빈 자리' in (L['aria'] or ''), '#53 %s 잠금 aria %r' % (k2, L['aria']))
+    chk('is-locked' not in lock['attack']['cls'] and lock['attack']['imgOp'] == 1, '#53 공격 버튼이 잠금으로 보임(해제 상태여야 함) %s' % (lock['attack'],))
+    pg.evaluate("() => window.__hud.setSkillLocks({ attack: false, skill1: false, ult: false })")
+    pg.wait_for_timeout(80)
 
     # 동적 상호작용 버튼(tAct) + 퀵슬롯 채움 + 초상화
     dyn = pg.evaluate("""() => {

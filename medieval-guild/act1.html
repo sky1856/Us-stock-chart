@@ -59,14 +59,14 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 #a1NotePop.a1-hidden{display:none !important;}
 #a1NotePop .a1-item-card{border-color:rgba(214,190,140,.72);}
 #a1NotePop .a1-item-card p{font-family:var(--serif);white-space:pre-line;}
-/* 카메라 시점 3단 토글 — 좌상단 미니맵 바로 옆 실버 라인 카메라 아이콘 + 짧은 한글 라벨 (위치는 layoutHud 가 미니맵 기준으로 계산) */
-#a1CamToggle{position:fixed;left:0;top:0;z-index:42;display:none;align-items:center;gap:6px;height:30px;padding:0 8px 0 7px;border-radius:16px;border:1px solid rgba(205,214,223,.58);background:linear-gradient(180deg,rgba(32,35,40,.88),rgba(12,14,17,.92));color:#e9eef4;font-family:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-size:12px;font-weight:600;letter-spacing:-.01em;line-height:1;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.09);-webkit-tap-highlight-color:transparent;touch-action:manipulation;user-select:none;}
+/* 카메라 시점 3단 토글 — #62 우상단 아이콘 줄 [가방] 바로 왼쪽의 컴팩트 [📷 2/3] 알약 (다크 에스프레소 + 앤틱 골드) · 위치는 layoutHud→positionCamToggle 이 가방 버튼 기준으로 계산 */
+#a1CamToggle{position:fixed;left:0;top:0;z-index:42;display:none;align-items:center;gap:4px;height:30px;padding:0 9px 0 7px;border-radius:15px;border:1px solid rgba(222,186,116,.82);background:linear-gradient(180deg,rgba(58,44,26,.94),rgba(16,12,8,.96));color:#f6e7c4;font-family:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-size:11.5px;font-weight:800;letter-spacing:-.01em;line-height:1;cursor:pointer;box-shadow:0 0 0 1px rgba(5,4,3,.9),0 2px 8px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,232,180,.24);-webkit-tap-highlight-color:transparent;touch-action:manipulation;user-select:none;}
 #a1CamToggle.is-ready{display:inline-flex;}
-#a1CamToggle svg{width:18px;height:18px;flex:0 0 auto;fill:none;stroke:#cfd8e2;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;}
-#a1CamToggle .a1-cam-toggle__t{white-space:nowrap;}
-#a1CamToggle .a1-cam-toggle__i{font-style:normal;font-size:10.5px;font-weight:600;color:#aab6c2;font-variant-numeric:tabular-nums;padding:2px 5px;border-radius:8px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);}
+#a1CamToggle svg{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:#f0cc7e;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px rgba(0,0,0,.85));}
+#a1CamToggle .a1-cam-toggle__t{display:none;}  /* 컴팩트 [📷 2/3] — 시점 이름은 aria-label 로 유지 */
+#a1CamToggle .a1-cam-toggle__i{font-style:normal;font-size:11px;font-weight:800;color:#ffe9b4;font-variant-numeric:tabular-nums;padding:2px 5px;border-radius:8px;background:rgba(242,220,166,.12);border:1px solid rgba(242,220,166,.35);}
 #a1CamToggle:active{transform:scale(.96);}
-@media (max-width:520px),(max-height:430px){#a1CamToggle{height:26px;font-size:11px;padding:0 6px 0 6px;gap:5px;}#a1CamToggle svg{width:15px;height:15px;}#a1CamToggle .a1-cam-toggle__i{font-size:9.5px;padding:1px 4px;}}
+@media (max-width:520px),(max-height:430px){#a1CamToggle{height:26px;padding:0 8px 0 6px;gap:4px;}#a1CamToggle svg{width:14px;height:14px;}#a1CamToggle .a1-cam-toggle__i{font-size:10px;padding:1px 4px;}}
 #a1Canvas{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:1;}
 .a1-hidden{display:none !important;}
 .a1-sr{position:absolute !important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;opacity:0;pointer-events:none;}
@@ -393,7 +393,7 @@ body.a1-wake-cine #a1Prompt, body.a1-wake-cine #a1Upgrade{opacity:0;}
 body.a1-wake-cine #a1Zone{opacity:0 !important;transition:none;}
 body.a1-wake-cine #a1Toast{opacity:0;}
 </style>
-<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=3">
+<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=4">
 </head>
 <body>
 <div id="a1Village3D" aria-hidden="true"></div>
@@ -832,7 +832,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <script src="./src/act1/act1_world.js?v=7"></script>
 <script src="./src/act1/act1_hero_mixamo.js?v=5"></script>
 <script src="./src/act1/act1_audio.js?v=3"></script>
-<script src="./src/act1/act1_combat.js?v=12"></script>
+<script src="./src/act1/act1_combat.js?v=13"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════════════════════
  * 가방 가운데 실제 3D 주인공 프리뷰 (2026-12-26) — 임시 막대 인형(SVG) 대체
@@ -1092,7 +1092,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <script type="module" src="./src/act1/act1_wired_bridge.js?v=3"></script>
 <!-- 1막 전투 HUD v3(PR #806 act1_hud_v3.js) 실연결 — 버튼·조이스틱 콜백을 act1_combat.js 의 A1 API 로 연결 -->
 <script type="module">
-import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=5';
+import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=6';
 (function () {
   var host = document.getElementById('hud-v3-root') || document.body;
   function call(fn) { var a = window.A1; if (!a || typeof a[fn] !== 'function') return undefined; try { return a[fn].apply(a, Array.prototype.slice.call(arguments, 1)); } catch (e) { return undefined; } }
