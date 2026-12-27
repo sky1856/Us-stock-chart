@@ -81,8 +81,8 @@ def static_scan():
     add('static-hud-menu-png-4x-256-rgba-circular', ok_all, json.dumps(info, ensure_ascii=False)[:500])
 
     html = open(os.path.join(MG, 'act1.html'), encoding='utf-8').read()
-    add('static-cache-busters', all(s in html for s in ['act1_hud_v3.css?v=5', 'act1_hud_v3.js?v=8', 'act1_combat.js?v=16']),
-        'css v5 · hud js v8 · combat v16')
+    add('static-cache-busters', all(s in html for s in ['act1_hud_v3.css?v=5', 'act1_hud_v3.js?v=8', 'act1_combat.js?v=17']),
+        'css v5 · hud js v8 · combat v17')
     hud = open(os.path.join(MG, 'src', 'act1', 'act1_hud_v3.js'), encoding='utf-8').read()
     add('static-hud-menu-png-wired', all(s in hud for s in ['hud-bag.png', 'hud-helm.png', 'hud-codex.png', 'hud-menu.png', "id=\"a1MenuQuests\" data-hv3=\"skills\"", 'aria-label="스킬"', 'title="스킬"']),
         '상단 4번 PNG 연결 + 3번째 책 = 스킬(data-hv3=skills · aria/title=스킬)')
