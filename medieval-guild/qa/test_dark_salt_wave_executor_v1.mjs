@@ -1,3 +1,4 @@
+import * as integration from '../src/dungeon/dark_salt_engine_integration_v1.mjs';
 import {createDarkSaltEngine} from '../src/dungeon/dark_salt_engine_integration_v1.mjs';
 import {createIntegrationWaveExecutor} from '../src/dungeon/dark_salt_wave_executor_v1.mjs';
 export async function runQA(){
@@ -188,6 +189,77 @@ export async function runQA(){
  {
  const f=fixture(),e=createIntegrationWaveExecutor(manifest,f.host,{partitions,now:()=>NaN});
  const r=await e.run();await e.drain();check('invalid clock before host blocked',r.status==='stopped-before-start'&&!r.hostTouched&&!f.events.length);
+ }
+ {
+  const f=fixture();let nested,first=true;
+  const e=createIntegrationWaveExecutor(manifest,f.host,{partitions,now(){
+   if(first){first=false;nested=e.run();}
+   return 0;
+  }});
+  const outer=e.run();
+  check('initial clock reentry shares promise',outer===nested);
+  const r=await outer;
+  check('initial clock one execution',r.status==='applied-isolated'&&f.events.filter(x=>x.startsWith('commit:')).length===3);
+  check('initial clock one drain',r===await e.drain());
+ }
+ {
+  const f=fixture();let accepted;
+  const e=createIntegrationWaveExecutor(manifest,f.host,{partitions,now(){
+   if(accepted===undefined)accepted=e.cancel();
+   return 0;
+  }});
+  const r=await e.run();
+  check('cancel inside initial clock',accepted&&r.status==='stopped-before-start'&&!r.hostTouched);
+  check('initial clock cancellation clean',r===await e.drain()&&!f.events.length);
+ }
+ const bind=integration.registerIntegrationHostAlias;
+ {
+  const f=fixture(),a={...f.host},b={...f.host},other=fixture();
+  check('register host alias',bind(f.host,a)===a&&bind(a,b)===b);
+  check('registration is idempotent',bind(f.host,b)===b);
+  const started=deferred(),gate=deferred(),read=a.inventory;
+  a.inventory=async()=>{started.resolve();await gate.promise;return read();};
+  const e=createIntegrationWaveExecutor(manifest,a,{partitions,timeoutMs:null});
+  const pending=e.run();await started.promise;
+  const blocked=async host=>(await createIntegrationWaveExecutor(manifest,host,{partitions}).run()).incident?.stage;
+  check('alias blocks original',await blocked(f.host)==='host-busy');
+  check('alias blocks sibling',await blocked(b)==='host-busy');
+  const serial=createDarkSaltEngine(manifest,b);
+  const busy=await Promise.allSettled([serial.plan(),serial.run()]);
+  check('serial plan and run excluded',busy.every(x=>x.status==='rejected'&&x.reason.message==='integration busy'));
+  check('independent workspace proceeds',(await createIntegrationWaveExecutor(manifest,other.host,{partitions}).run()).status==='applied-isolated');
+  check('active alias cancellation accepted',e.cancel()&&(await pending).drainRequired);
+  const late=bind(b,{...f.host});
+  check('new alias during drain excluded',await blocked(late)==='host-busy');
+  gate.resolve();await e.drain();
+  check('drained owner held',await blocked(f.host)==='host-reconciliation');
+  check('late alias inherits hold',await blocked(late)==='host-reconciliation'&&serial.diagnostics().fatal);
+  let refused=false;
+  try{bind(other.host,b);}catch{refused=true;}
+  check('cannot rebind quarantined alias',refused&&await blocked(b)==='host-reconciliation');
+  check('no writes during cancellation',!f.events.length);
+ }
+ {
+  const f=fixture(),alias=bind(f.host,{...f.host});
+  const serial=createDarkSaltEngine(manifest,alias).run();
+  const wave=await createIntegrationWaveExecutor(manifest,f.host,{partitions}).run();
+  check('serial alias blocks original wave',wave.incident?.stage==='host-busy');
+  await serial;
+  check('clean release across wrappers',(await createIntegrationWaveExecutor(manifest,f.host,{partitions}).run()).status==='no-work');
+  let refused=false;
+  try{bind(fixture().host,alias);}catch{refused=true;}
+  check('retained serial guard cannot split',refused);
+ }
+ {
+  const f=fixture({stageFail:'base'});
+  await createDarkSaltEngine(manifest,f.host).run();
+  const late=bind(f.host,{...f.host});
+  const r=await createIntegrationWaveExecutor(manifest,late,{partitions}).run();
+  check('serial failed module inherited by new alias',r.incident?.stage==='host-reconciliation');
+  for(const bad of [null,42,{}, {inventory(){}}]){
+   let rejected=false;try{bind(f.host,bad);}catch{rejected=true;}
+   check('reject invalid alias',rejected);
+  }
  }
  return n;
 }

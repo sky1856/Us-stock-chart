@@ -145,11 +145,19 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
  return Object.freeze({
   run(){
    if(!promise){
-    attemptId='local-wave-'+String(++attemptSequence);if(timeoutMs!==null)startedAt=sample();
+    attemptId='local-wave-'+String(++attemptSequence);
     const stopped=new Promise(resolve=>{stopResolve=resolve;});
     work=Promise.resolve().then(execute).finally(()=>{finished=true;clearDeadline();});
     promise=Promise.race([work,stopped]);
-    if(timeoutMs!==null){timer=setTimeout(()=>stop('timeout'),timeoutMs);observeDeadline();}
+    // Publish both promises before calling the host clock. It may reenter
+    // run() or cancel() synchronously, even on the first sample.
+    if(timeoutMs!==null){
+     startedAt=sample();
+     if(!stopReport){
+      timer=setTimeout(()=>stop('timeout'),timeoutMs);
+      observeDeadline();
+     }
+    }
    }
    return promise;
   },

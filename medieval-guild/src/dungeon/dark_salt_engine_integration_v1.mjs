@@ -36,12 +36,27 @@ function inventory(raw,build){
  return {installed,apis,caps,requested};
 }
 // Process-local guard only: the trusted host still needs workspace-wide fencing
-// across wrappers, workers, tabs and independently loaded module instances.
+// across unregistered wrappers, workers, tabs and independently loaded modules.
 const hostGuards=new WeakMap();
 function hostGuard(host){
  let g=hostGuards.get(host);
  if(!g){g={busy:false,quarantined:false,failedModules:new Map()};hostGuards.set(host,g);}
  return g;
+}
+// Trusted host composition only. Register each fresh wrapper before use.
+// All aliases share the same busy flag, quarantine and failed module set.
+// Never replace an existing guard: serial engines retain it in a closure.
+// The caller owns the workspace identity. No inference from build or inventory.
+export function registerIntegrationHostAlias(owner,alias){
+ for(const port of [owner,alias]){
+  if(!port||typeof port.inventory!=='function'||typeof port.begin!=='function')
+   throw Error('host ports');
+ }
+ const guard=hostGuard(owner);
+ const previous=hostGuards.get(alias);
+ if(previous&&previous!==guard)throw Error('host already bound');
+ hostGuards.set(alias,guard);
+ return alias;
 }
 // Wave executor shares this exact module's guard with serial plan/run.
 // No cross-realm or external-host ownership is claimed.
