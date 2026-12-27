@@ -1,4 +1,4 @@
-// glb_toolkit_darkengine.js — 《다크 솔트: 꺼져가는 등불의 순례》 3D .glb 자동 다듬기 통합 툴킷 v2.2 (ES 모듈)
+// glb_toolkit_darkengine.js — 《다크 솔트: 꺼져가는 등불의 순례》 3D .glb 자동 다듬기 통합 툴킷 v2.3 (ES 모듈)
 // ─────────────────────────────────────────────────────────────────────────────
 // · 박지훈 님 승인(2026-12-26): "그래" · "만들어놓고 넣기만하면 편하지" · "다듬기도" → PR #834로 v1.0.0(4종) 완성
 //   → "계속 업그레이드 가능할까" → v2.0.0: UV 경계 고정 스무딩 · 자동 LOD · 소켓 자동 피팅 추가 (기존 API 100% 하위 호환).
@@ -53,6 +53,23 @@
 //        · 명시적 opts(color·emissive·opacity·glowScale …)가 프리셋보다 우선 · rarity 미지정 = v2.1 기본 그대로
 //        · 검증: bowstring-preview.html?view=rarity (8단계 나란히 비교) · qa/capture_glb_toolkit.py ⑧-g~⑧-j
 //
+//   [v2.3.0 신규]
+//   ⑧+ 불꽃 활시위 — GLSL 프레임 쉐이더(AdditiveBlending) + 불씨 스파크(THREE.Points) + update(dt) 애니메이션
+//        · 옵션 flame: true(기본) — 영웅(epic) 부터 신화(mythic)까지 등급에 맞춰 자동 활성, 일반~희귀(common~rare)는 정적 실 유지.
+//          영웅 = 약하고 은은한 퍼플(#A855F7) 마력 일렁임 + 미세 불씨 3개 (노크 PointLight OFF · 세트보다 확실히 절제된 강도)
+//          세트 = 은은한 에메랄드(#10D97E) 마력 불꽃 + 불씨 12개
+//          전설 = 선명한 황금빛 불꽃(#F5C542 → 백금 심 #FFFCEC) + 미세 황금 불씨 28개
+//          유니크 = 강렬한 주황 화염(#FF6D1A → 노란 심 #FFF37A) + 활발한 불씨 스파크 44개
+//          신화 = 진홍빛 지옥불 이중 오라(#E53935 → 백적 심 #FFF1EC · inner+outer+aura 3층) + 맹렬한 불씨 스파크 64개
+//        · 시위 = 2세그먼트 V자, 각 세그먼트에 inner(심) · outer(겉불꽃) · aura(신화 지옥불 바깥 오라) 원통 3D 메시 + 불씨 Points 1개.
+//          GLSL: 3D value-noise fbm 난류 2층 + 사인 물결 + 깜빡임 → 시위 길이(uv.y)를 따라 불혀가 흐르며 타오름.
+//          정점 쉐이더가 반지름을 사인 다중파로 늘렸다 줄여 실루엣이 실제로 일렁이고, 가장자리는 facing 감쇠로 부드럽게.
+//        · update(dt): 불꽃 시간 누적(flameTime) → uTime uniform 갱신(렌더 비용: uniform 1개). 잘못된 dt(NaN·음수)는 무시.
+//        · setDraw(t): 당김에 따라 불꽃 강도(uDraw → +drawBoost×t)와 두께(반지름 ×(1+drawRadiusBoost×t))가 살짝 고조.
+//        · setRarity(rarity): 등급 교체 시 불꽃 색·강도·불씨 개수·오라 레이어도 즉시 교체(일반~희귀 교체 시 불꽃 OFF).
+//        · 검증: bowstring-preview.html?view=rarity (불꽃 켜진 8단계) · ?view=flame (영웅~신화 5종 클로즈업) ·
+//          ↓ 정지 캡처용 피크 타임프레임 t 지정 (?view=flame&t=… 또는 ?shot=1 자동 피크) · qa/capture_glb_toolkit.py ⑧-j~⑧-l
+//
 // · 외부 이미지 0 · 외부 URL 0 · 순수 Three.js r169 로컬 벤더 · 기존 게임 파일(act1.html 등) 무수정
 // · 미리보기: medieval-guild/glb-toolkit-preview.html · QA: qa/capture_glb_toolkit.py
 // ─────────────────────────────────────────────────────────────────────────────
@@ -66,7 +83,7 @@ import {
 export { straightenBladeGLB, measureBladeBend, WEAPON_STRAIGHT_PRESETS, WEAPON_STRAIGHT_STANDARD };
 
 export const MODULE_ID = 'glb_toolkit_darkengine';
-export const MODULE_VERSION = '2.2.0';
+export const MODULE_VERSION = '2.3.0';
 export const REUSED_WEAPON_MODULE = Object.freeze({ id: WEAPON_MODULE_ID, version: WEAPON_MODULE_VERSION });
 
 /* ───────────────────────── 합격 기준선 ───────────────────────── */
@@ -1895,6 +1912,25 @@ export const BOWSTRING_RARITY_STANDARD = Object.freeze({
   nockLightFrom: 'legendary'
 });
 
+/** v2.3 불꽃 쉐이더 합격 기준 — 미리보기(bowstring-preview.html?view=rarity|flame) · QA(capture_glb_toolkit.py) 공용. */
+export const BOWSTRING_FLAME_STANDARD = Object.freeze({
+  flameTiers: ['epic', 'set', 'legendary', 'unique', 'mythic'],   // 영웅(약)부터 불꽃 자동 활성
+  staticTiers: ['common', 'uncommon', 'rare'],                   // 일반~희귀 = 정적 실 (불꽃 OFF)
+  epicMinFlameIntensity: 0.15, epicMaxFlameIntensity: 0.40,      // 영웅 = 약하되 0은 아님 · 확실히 절제된 강도
+  setMinFlameIntensity: 0.55,                                    // 세트 = 영웅보다 뚜렷히 강한 은은한 마력 불꽃
+  epicEmberMin: 2, epicEmberMax: 3,                              // 영웅 = 미세 불씨 2~3개
+  emberLadder: Object.freeze({ epic: 3, set: 12, legendary: 28, unique: 44, mythic: 64 }),
+  legendaryCore: '#FFFCEC',                                      // 전설 = 백금 심
+  uniqueCore: '#FFF37A',                                         // 유니크 = 노란 심
+  mythicCore: '#FFF1EC',                                         // 신화 = 백적 심
+  mythicAuraLayers: 3,                                           // 신화 = inner + outer + aura(지옥불 바깥 오라)
+  mythicMinFlameIntensity: 1.2,
+  additiveBlending: true,
+  updateTol: 1e-6,
+  drawBoostMinPct: 5.0,          // setDraw(1) vs (0) 불꽃 강도 상승 최소 %
+  drawRadiusMinPct: 2.0          // setDraw(1) vs (0) 불꽃 두께(반지름) 상승 최소 %
+});
+
 /**
  * 활시위 8단계 등급 프리셋 — 색 팔레트는 act1_combat.js RARITY 와 동일(일반 #6B6B6B · 고급 #C29B61 · 희귀 #3B82F6 ·
  * 영웅 #A855F7 · 세트 #10D97E · 전설 #F5C542 · 유니크 #FF6D1A · 신화 #E53935).
@@ -1913,7 +1949,8 @@ export const BOWSTRING_RARITIES = Object.freeze({
     glowColor: '#D6D3C9', glowOpacity: 0, glowScale: 1.5,
     glow2Color: '#D6D3C9', glow2Opacity: 0, glow2Scale: 3.2,
     sheenOpacity: 0, sheenScale: 0.4,
-    nockLight: false, nockLightIntensity: 0, nockLightDistance: 0.5, nockGlowScale: 0.9
+    nockLight: false, nockLightIntensity: 0, nockLightDistance: 0.5, nockGlowScale: 0.9,
+    flame: null
   }),
   uncommon: Object.freeze({
     key: 'uncommon', name: '고급', rank: 2, palette: '#C29B61',
@@ -1924,7 +1961,8 @@ export const BOWSTRING_RARITIES = Object.freeze({
     glowColor: '#C29B61', glowOpacity: 0, glowScale: 1.5,
     glow2Color: '#C29B61', glow2Opacity: 0, glow2Scale: 3.2,
     sheenOpacity: 0, sheenScale: 0.4,
-    nockLight: false, nockLightIntensity: 0, nockLightDistance: 0.5, nockGlowScale: 0.9
+    nockLight: false, nockLightIntensity: 0, nockLightDistance: 0.5, nockGlowScale: 0.9,
+    flame: null
   }),
   rare: Object.freeze({
     key: 'rare', name: '희귀', rank: 3, palette: '#3B82F6',
@@ -1935,7 +1973,8 @@ export const BOWSTRING_RARITIES = Object.freeze({
     glowColor: '#9FC1FF', glowOpacity: 0, glowScale: 1.6,
     glow2Color: '#9FC1FF', glow2Opacity: 0, glow2Scale: 3.4,
     sheenOpacity: 0, sheenScale: 0.4,
-    nockLight: false, nockLightIntensity: 0, nockLightDistance: 0.5, nockGlowScale: 1.0
+    nockLight: false, nockLightIntensity: 0, nockLightDistance: 0.5, nockGlowScale: 1.0,
+    flame: null
   }),
   epic: Object.freeze({
     key: 'epic', name: '영웅', rank: 4, palette: '#A855F7',
@@ -1946,7 +1985,23 @@ export const BOWSTRING_RARITIES = Object.freeze({
     glowColor: '#A855F7', glowOpacity: 0.05, glowScale: 1.8,
     glow2Color: '#A855F7', glow2Opacity: 0, glow2Scale: 3.6,
     sheenOpacity: 0.28, sheenScale: 0.40,
-    nockLight: false, nockLightIntensity: 0, nockLightDistance: 0.5, nockGlowScale: 1.2
+    nockLight: false, nockLightIntensity: 0, nockLightDistance: 0.5, nockGlowScale: 1.2,
+    // v2.3 불꽃 — 약하고 은은한 퍼플(#A855F7) 마력 일렁임 + 미세 불씨 3개 (노크 PointLight OFF · 확실히 절제된 강도)
+    flame: Object.freeze({
+      enabled: true, kind: 'mana-violet-weak', label: '약한 퍼플 마력 일렁임 · 미세 불씨 3',
+      coreColor: '#F1E4FF', innerColor: '#C69CFF', outerColor: '#A855F7', tipColor: '#6D28D9',
+      auraColor: null, auraTip: null,
+      intensity: 0.42, innerIntensity: 0.95, outerIntensity: 0.75, auraIntensity: 0,
+      innerOpacity: 0.50, outerOpacity: 0.55, auraOpacity: 0,
+      speed: 0.62, freq: 12.0, innerFreqMul: 1.45, around: 2.0,
+      turb: 0.70, ripple: 0.55, flicker: 0.32, hot: 0.50,
+      innerScale: 1.45, outerScale: 2.5, auraScale: 0,
+      innerEdge: 1.60, outerEdge: 0.85, auraEdge: 0.6,
+      wobbleInner: 0.05, wobbleOuter: 0.16, wobbleAura: 0,
+      drawBoost: 0.22, drawRadiusBoost: 0.10,
+      emberCount: 3, emberSize: 0.72, emberSpeed: 0.55, emberSpread: 0.012, emberIntensity: 1.05,
+      emberColors: Object.freeze(['#F1E4FF', '#A855F7'])
+    })
   }),
   set: Object.freeze({
     key: 'set', name: '세트', rank: 5, palette: '#10D97E',
@@ -1957,7 +2012,23 @@ export const BOWSTRING_RARITIES = Object.freeze({
     glowColor: '#10D97E', glowOpacity: 0.22, glowScale: 2.3,
     glow2Color: '#10D97E', glow2Opacity: 0, glow2Scale: 4.0,
     sheenOpacity: 0.55, sheenScale: 0.42,
-    nockLight: false, nockLightIntensity: 0, nockLightDistance: 0.5, nockGlowScale: 1.5
+    nockLight: false, nockLightIntensity: 0, nockLightDistance: 0.5, nockGlowScale: 1.5,
+    // v2.3 불꽃 — 은은한 에메랄드 마력 불꽃
+    flame: Object.freeze({
+      enabled: true, kind: 'mana-emerald', label: '은은한 에메랄드 마력 불꽃',
+      coreColor: '#EAFFF6', innerColor: '#7CFFC4', outerColor: '#10D97E', tipColor: '#0B8A57',
+      auraColor: null, auraTip: null,
+      intensity: 0.70, innerIntensity: 1.0, outerIntensity: 0.82, auraIntensity: 0,
+      innerOpacity: 0.44, outerOpacity: 0.38, auraOpacity: 0,
+      speed: 0.78, freq: 12.5, innerFreqMul: 1.35, around: 2.0,
+      turb: 0.85, ripple: 0.80, flicker: 0.50, hot: 0.65,
+      innerScale: 1.65, outerScale: 3.2, auraScale: 0,
+      innerEdge: 1.5, outerEdge: 0.85, auraEdge: 0.6,
+      wobbleInner: 0.07, wobbleOuter: 0.18, wobbleAura: 0,
+      drawBoost: 0.32, drawRadiusBoost: 0.16,
+      emberCount: 12, emberSize: 1.00, emberSpeed: 0.72, emberSpread: 0.024, emberIntensity: 1.1,
+      emberColors: Object.freeze(['#D9FFEF', '#10D97E'])
+    })
   }),
   legendary: Object.freeze({
     key: 'legendary', name: '전설', rank: 6, palette: '#F5C542',
@@ -1968,7 +2039,23 @@ export const BOWSTRING_RARITIES = Object.freeze({
     glowColor: '#F5C542', glowOpacity: 0.36, glowScale: 2.9,
     glow2Color: '#F5C542', glow2Opacity: 0, glow2Scale: 4.4,
     sheenOpacity: 0.85, sheenScale: 0.45,
-    nockLight: true, nockLightIntensity: 0.9, nockLightDistance: 0.55, nockGlowScale: 2.2
+    nockLight: true, nockLightIntensity: 0.9, nockLightDistance: 0.55, nockGlowScale: 2.2,
+    // v2.3 불꽃 — 선명한 황금빛 불꽃(#F5C542 → 백금 심) + 미세 황금 불씨
+    flame: Object.freeze({
+      enabled: true, kind: 'gold', label: '선명한 황금빛 불꽃 · 백금 심',
+      coreColor: '#FFFCEC', innerColor: '#FFE27A', outerColor: '#F5C542', tipColor: '#FFB01F',
+      auraColor: null, auraTip: null,
+      intensity: 1.02, innerIntensity: 1.10, outerIntensity: 0.90, auraIntensity: 0,
+      innerOpacity: 0.52, outerOpacity: 0.46, auraOpacity: 0,
+      speed: 0.95, freq: 11.5, innerFreqMul: 1.40, around: 2.2,
+      turb: 1.0, ripple: 0.95, flicker: 0.85, hot: 0.85,
+      innerScale: 1.85, outerScale: 4.0, auraScale: 0,
+      innerEdge: 1.45, outerEdge: 0.82, auraEdge: 0.6,
+      wobbleInner: 0.08, wobbleOuter: 0.22, wobbleAura: 0,
+      drawBoost: 0.45, drawRadiusBoost: 0.20,
+      emberCount: 28, emberSize: 0.90, emberSpeed: 0.95, emberSpread: 0.026, emberIntensity: 1.15,
+      emberColors: Object.freeze(['#FFFCEC', '#F5C542'])
+    })
   }),
   unique: Object.freeze({
     key: 'unique', name: '유니크', rank: 7, palette: '#FF6D1A',
@@ -1979,7 +2066,23 @@ export const BOWSTRING_RARITIES = Object.freeze({
     glowColor: '#FF7A22', glowOpacity: 0.44, glowScale: 3.1,
     glow2Color: '#FF7A22', glow2Opacity: 0, glow2Scale: 4.6,
     sheenOpacity: 0.92, sheenScale: 0.46,
-    nockLight: true, nockLightIntensity: 1.3, nockLightDistance: 0.62, nockGlowScale: 2.4
+    nockLight: true, nockLightIntensity: 1.3, nockLightDistance: 0.62, nockGlowScale: 2.4,
+    // v2.3 불꽃 — 강렬한 주황 화염(#FF6D1A → 노란 심) + 활발한 불씨 스파크
+    flame: Object.freeze({
+      enabled: true, kind: 'orange', label: '강렬한 주황 화염 · 노란 심',
+      coreColor: '#FFF37A', innerColor: '#FFD24A', outerColor: '#FF6D1A', tipColor: '#D94100',
+      auraColor: null, auraTip: null,
+      intensity: 1.32, innerIntensity: 1.18, outerIntensity: 0.98, auraIntensity: 0,
+      innerOpacity: 0.56, outerOpacity: 0.50, auraOpacity: 0,
+      speed: 1.18, freq: 11.0, innerFreqMul: 1.45, around: 2.4,
+      turb: 1.20, ripple: 1.05, flicker: 1.05, hot: 0.90,
+      innerScale: 2.10, outerScale: 4.8, auraScale: 0,
+      innerEdge: 1.40, outerEdge: 0.80, auraEdge: 0.6,
+      wobbleInner: 0.10, wobbleOuter: 0.26, wobbleAura: 0,
+      drawBoost: 0.55, drawRadiusBoost: 0.24,
+      emberCount: 44, emberSize: 1.00, emberSpeed: 1.35, emberSpread: 0.034, emberIntensity: 1.35,
+      emberColors: Object.freeze(['#FFF37A', '#FF6D1A'])
+    })
   }),
   mythic: Object.freeze({
     key: 'mythic', name: '신화', rank: 8, palette: '#E53935',
@@ -1990,7 +2093,23 @@ export const BOWSTRING_RARITIES = Object.freeze({
     glowColor: '#E53935', glowOpacity: 0.46, glowScale: 2.5,
     glow2Color: '#FF5E52', glow2Opacity: 0.24, glow2Scale: 4.8,
     sheenOpacity: 0.96, sheenScale: 0.48,
-    nockLight: true, nockLightIntensity: 1.8, nockLightDistance: 0.70, nockGlowScale: 2.6
+    nockLight: true, nockLightIntensity: 1.8, nockLightDistance: 0.70, nockGlowScale: 2.6,
+    // v2.3 불꽃 — 진홍빛 지옥불 이중 오라(#E53935 → 백적 심) + 맹렬한 불씨 스파크
+    flame: Object.freeze({
+      enabled: true, kind: 'hellfire', label: '진홍빛 지옥불 이중 오라 · 백적 심',
+      coreColor: '#FFF1EC', innerColor: '#FF8B6E', outerColor: '#E53935', tipColor: '#8E0F12',
+      auraColor: '#B31418', auraTip: '#4A0508',
+      intensity: 1.62, innerIntensity: 1.25, outerIntensity: 1.05, auraIntensity: 0.75,
+      innerOpacity: 0.60, outerOpacity: 0.54, auraOpacity: 0.42,
+      speed: 1.42, freq: 10.5, innerFreqMul: 1.45, around: 2.5,
+      turb: 1.35, ripple: 1.10, flicker: 1.20, hot: 0.95,
+      innerScale: 2.30, outerScale: 5.2, auraScale: 7.4,
+      innerEdge: 1.40, outerEdge: 0.78, auraEdge: 0.62,
+      wobbleInner: 0.12, wobbleOuter: 0.30, wobbleAura: 0.20,
+      drawBoost: 0.65, drawRadiusBoost: 0.28,
+      emberCount: 64, emberSize: 1.12, emberSpeed: 1.55, emberSpread: 0.042, emberIntensity: 1.55,
+      emberColors: Object.freeze(['#FFE9E4', '#E53935'])
+    })
   })
 });
 
@@ -2053,12 +2172,273 @@ export const BOWSTRING_DEFAULTS = Object.freeze({
   radialSegments: 10,
   nockBead: true,             // 꺾임 꼭짓점(노크) 구슬
   beadScale: 1.7,
+  // ── 불꽃 쉐이더 (v2.3.0 — 영웅~신화 자동 활성 · AdditiveBlending GLSL + 불씨 스파크) ──
+  flame: true,                // false → 등급과 무관하게 불꽃 OFF (v2.2 정적 발광 그대로)
+  flameTime: 0,               // 초기 불꽃 시간(초) — update(dt) 가 누적
+  flamePointScale: 1.0,       // 불씨 스파크 크기 배율 (DPR·원근 보정용 — 미리보기에서 2~3)
   // ── 배치 ──
   name: 'DarkEngine_Bowstring',
   parent: null,               // null → bowRoot
   addToParent: true,          // true → parent.add(stringGroup)
   renderOrder: 30
 });
+
+/* ───────────────────────── ⑧+ 불꽃 쉐이더 GLSL (v2.3.0 신규) ───────────────────────── */
+
+/** 결정론적 PRNG — 불씨 배치를 고정(캡처 재현성). */
+function bowstringMulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 불꽃 정점 쉐이더 — 사인 다중파로 반지름을 늘렸다 줄여 실루엣이 시위 길이를 따라 실제로 일렁인다. */
+const BOWSTRING_FLAME_VERT = /* glsl */`
+uniform float uTime;
+uniform float uSeed;
+uniform float uWobble;
+uniform float uWaveFreq;
+uniform float uWaveSpeed;
+varying vec2 vUv;
+varying vec2 vCircle;
+varying vec3 vNormalV;
+varying vec3 vViewDirV;
+void main() {
+  vUv = uv;
+  vCircle = normalize(position.xz + vec2(1e-5));
+  float along = uv.y;                       // 0 = 활 팁(앵커) → 1 = 노크
+  float w1 = sin(along * uWaveFreq - uTime * uWaveSpeed + uSeed);
+  float w2 = sin(along * uWaveFreq * 2.37 + uTime * uWaveSpeed * 1.61 + uSeed * 1.7 + 1.3);
+  float w3 = sin(along * uWaveFreq * 4.10 - uTime * uWaveSpeed * 0.73 + uSeed * 2.3);
+  float sway = w1 * 0.55 + w2 * 0.30 + w3 * 0.15;
+  vec3 p = position;
+  p.xz *= 1.0 + uWobble * sway;
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  vNormalV = normalize(normalMatrix * normal);
+  vViewDirV = normalize(-mv.xyz);
+  gl_Position = projectionMatrix * mv;
+}`;
+
+/** 불꽃 단편 쉐이더 — 3D value-noise fbm 난류 2층 + 사인 물결 + 깜빡임 + facing 가장자리 감쇠, AdditiveBlending 전제. */
+const BOWSTRING_FLAME_FRAG = /* glsl */`
+uniform float uTime;
+uniform float uSeed;
+uniform float uIntensity;
+uniform float uOpacity;
+uniform float uDraw;
+uniform float uDrawBoost;
+uniform float uSpeed;
+uniform float uFreq;
+uniform float uAround;
+uniform float uTurb;
+uniform float uRipple;
+uniform float uFlicker;
+uniform float uEdge;
+uniform float uTaper;
+uniform float uHot;
+uniform vec3 uColorCore;
+uniform vec3 uColorMid;
+uniform vec3 uColorTip;
+varying vec2 vUv;
+varying vec2 vCircle;
+varying vec3 vNormalV;
+varying vec3 vViewDirV;
+float hash31(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+float noise3(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash31(i);
+  float b = hash31(i + vec3(1.0, 0.0, 0.0));
+  float c = hash31(i + vec3(0.0, 1.0, 0.0));
+  float d = hash31(i + vec3(1.0, 1.0, 0.0));
+  float e = hash31(i + vec3(0.0, 0.0, 1.0));
+  float g = hash31(i + vec3(1.0, 0.0, 1.0));
+  float h = hash31(i + vec3(0.0, 1.0, 1.0));
+  float k = hash31(i + vec3(1.0, 1.0, 1.0));
+  return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
+}
+float fbm(vec3 p) {
+  float v = 0.0, amp = 0.55;
+  for (int i = 0; i < 3; i++) { v += amp * noise3(p); p = p * 2.03 + vec3(11.7, 5.3, 9.1); amp *= 0.5; }
+  return v;
+}
+void main() {
+  float along = vUv.y;
+  float t = uTime * uSpeed;
+  vec3 q = vec3(along * uFreq, vCircle.x * uAround, vCircle.y * uAround);
+  // 길이를 따라 흐르는 난류 2층 (서로 반대 방향으로 비틀림)
+  float n1 = fbm(q + vec3(uSeed - t * 1.35, uSeed * 0.7, -t * 0.45));
+  float n2 = fbm(q * vec3(2.17, 1.83, 1.83) + vec3(9.2 + uSeed * 1.3 - t * 2.35, -uSeed, t * 0.8));
+  float turb = (n1 - 0.5) * 1.9 + (n2 - 0.5) * 1.5 * (0.45 + 0.55 * uTurb);
+  // 타오름 파동 — 불혀가 시위를 따라 흐름
+  float wave = 0.5 + 0.5 * sin(along * uFreq * 2.15 - t * 3.4 + n1 * 8.0 + uSeed * 2.1);
+  // 깜빡임
+  float flick = 0.5 + 0.5 * sin(t * 11.0 + along * 19.0 + uSeed * 4.7) * sin(t * 6.1 - along * 8.0 + uSeed * 2.9);
+  float body = 0.50 + turb * 0.27 + (wave - 0.5) * 0.42 * uRipple + (flick - 0.5) * 0.30 * uFlicker + uDraw * uDrawBoost * 0.16;
+  float tongue = smoothstep(0.34, 0.90, body);
+  float ends = smoothstep(0.0, uTaper, along) * smoothstep(0.0, uTaper, 1.0 - along);
+  float facing = abs(dot(normalize(vNormalV), normalize(vViewDirV)));
+  float heat = tongue * ends * pow(clamp(facing, 0.0, 1.0), uEdge);
+  vec3 col = mix(uColorTip, uColorMid, smoothstep(0.04, 0.46, heat));
+  col = mix(col, uColorCore, smoothstep(0.58, 0.98, heat) * uHot);
+  float boost = 1.0 + uDraw * uDrawBoost;
+  float amt = heat * uIntensity * boost * uOpacity;
+  if (amt < 0.002) discard;
+  gl_FragColor = vec4(col * amt, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+/** 불씨 스파크 정점 쉐이더 — 시위 A–노크 · B–노크 위를 흘러가며 물러나며 타는 입자 (위치 계산 전부 GPU). */
+const BOWSTRING_EMBER_VERT = /* glsl */`
+uniform float uTime;
+uniform float uSpeed;
+uniform float uCount;
+uniform float uSize;
+uniform float uPointScale;
+uniform float uDraw;
+uniform float uSpread;
+uniform vec3 uA;
+uniform vec3 uB;
+uniform vec3 uNock;
+attribute float aSeg;
+attribute float aS;
+attribute float aPhase;
+attribute float aSpeed;
+attribute float aSize;
+attribute float aIndex;
+attribute vec3 aDrift;
+varying float vLife;
+void main() {
+  vLife = 0.0;
+  if (aIndex >= uCount) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
+  float life = fract(uTime * uSpeed * aSpeed + aPhase);
+  float along = clamp(aS + life * 0.22, 0.0, 1.0);
+  vec3 base = aSeg > 0.5 ? mix(uB, uNock, along) : mix(uA, uNock, along);
+  float drift = (life * life * 0.65 + life * 0.35) * (1.0 + uDraw * 0.5);
+  vec3 p = base + aDrift * uSpread * drift;
+  vLife = life;
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * mv;
+  float fade = smoothstep(0.0, 0.06, life) * (1.0 - smoothstep(0.55, 1.0, life));
+  float twinkle = 0.72 + 0.28 * sin(uTime * 17.0 * aSpeed + aPhase * 40.0);
+  gl_PointSize = uSize * aSize * fade * twinkle * uPointScale * (1.0 + uDraw * 0.35) * (16.0 / max(1.0, -mv.z));
+}`;
+
+/** 불씨 스파크 단편 쉐이더 — 절차적 원형 불꽃광(halo + core), AdditiveBlending 전제. */
+const BOWSTRING_EMBER_FRAG = /* glsl */`
+uniform vec3 uEmberA;
+uniform vec3 uEmberB;
+uniform float uIntensity;
+varying float vLife;
+void main() {
+  vec2 q = gl_PointCoord - 0.5;
+  float r = length(q) * 2.0;
+  float halo = pow(clamp(1.0 - r, 0.0, 1.0), 1.55);
+  float core = pow(clamp(1.0 - r * 1.35, 0.0, 1.0), 1.0);
+  float fade = smoothstep(0.0, 0.08, vLife) * (1.0 - smoothstep(0.55, 1.0, vLife));
+  vec3 col = mix(uEmberA, uEmberB, smoothstep(0.05, 0.80, vLife));
+  float amt = (halo * 0.70 + core) * fade * uIntensity;
+  if (amt < 0.003) discard;
+  gl_FragColor = vec4(col * amt, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+/** 불꽃 레이어 정의 — role 별 머티리얼은 세그먼트 A·B 따로(uSeed 가 달라 좌우 불길이 다름). */
+const BOWSTRING_FLAME_LAYERS = Object.freeze([
+  Object.freeze({ key: 'flameInner', role: 'inner', order: 5, scaleKey: 'innerScale', optional: false }),
+  Object.freeze({ key: 'flameOuter', role: 'outer', order: 4, scaleKey: 'outerScale', optional: false }),
+  Object.freeze({ key: 'flameAura', role: 'aura', order: 3, scaleKey: 'auraScale', optional: true })
+]);
+
+/** 불꽃 ShaderMaterial 1개 — uTime · uDraw 는 공유 uniform 객체(update 1회로 전 레이어 갱신). */
+function createBowstringFlameMaterial(shared, seedOffset) {
+  return new THREE.ShaderMaterial({
+    name: 'DarkEngine_BowstringFlame_' + seedOffset,
+    vertexShader: BOWSTRING_FLAME_VERT,
+    fragmentShader: BOWSTRING_FLAME_FRAG,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthTest: true,
+    toneMapped: true,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: shared.uTime, uDraw: shared.uDraw,
+      uSeed: { value: 1.7 + seedOffset },
+      uIntensity: { value: 0 }, uOpacity: { value: 0 }, uDrawBoost: { value: 0.4 },
+      uSpeed: { value: 1 }, uFreq: { value: 12 }, uAround: { value: 2 },
+      uTurb: { value: 1 }, uRipple: { value: 1 }, uFlicker: { value: 1 },
+      uEdge: { value: 1 }, uTaper: { value: 0.1 }, uHot: { value: 1 },
+      uWobble: { value: 0.1 }, uWaveFreq: { value: 18 }, uWaveSpeed: { value: 4 },
+      uColorCore: { value: new THREE.Color('#ffffff') },
+      uColorMid: { value: new THREE.Color('#ffffff') },
+      uColorTip: { value: new THREE.Color('#ffffff') }
+    }
+  });
+}
+
+/** 불씨 스파크 64개 기하 — 결정론적 PRNG 로 위치·위상·속도·드리프트 방향 생성(실제 위치는 정점 쉐이더). */
+function createBowstringEmberGeometry(count = 64, seed = 0x5EED1234) {
+  const rnd = bowstringMulberry32(seed);
+  const position = new Float32Array(count * 3);
+  const aSeg = new Float32Array(count), aS = new Float32Array(count), aPhase = new Float32Array(count);
+  const aSpeed = new Float32Array(count), aSize = new Float32Array(count), aIndex = new Float32Array(count);
+  const aDrift = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    aIndex[i] = i;
+    aSeg[i] = i % 2;
+    aS[i] = rnd();
+    aPhase[i] = rnd();
+    aSpeed[i] = 0.70 + rnd() * 0.70;
+    aSize[i] = 0.65 + rnd() * 0.70;
+    const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, r = Math.sqrt(Math.max(0, 1 - u * u));
+    aDrift[i * 3] = r * Math.cos(th); aDrift[i * 3 + 1] = r * Math.sin(th); aDrift[i * 3 + 2] = u;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geo.setAttribute('aSeg', new THREE.BufferAttribute(aSeg, 1));
+  geo.setAttribute('aS', new THREE.BufferAttribute(aS, 1));
+  geo.setAttribute('aPhase', new THREE.BufferAttribute(aPhase, 1));
+  geo.setAttribute('aSpeed', new THREE.BufferAttribute(aSpeed, 1));
+  geo.setAttribute('aSize', new THREE.BufferAttribute(aSize, 1));
+  geo.setAttribute('aIndex', new THREE.BufferAttribute(aIndex, 1));
+  geo.setAttribute('aDrift', new THREE.BufferAttribute(aDrift, 3));
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 2.0);
+  return geo;
+}
+
+/** 불씨 스파크 ShaderMaterial — Points 용. uA/uB/uNock 은 그룹 로컬 좌표(실척 m). */
+function createBowstringEmberMaterial(shared, anchorA, anchorB, nock, pointScale) {
+  return new THREE.ShaderMaterial({
+    name: 'DarkEngine_BowstringEmbers',
+    vertexShader: BOWSTRING_EMBER_VERT,
+    fragmentShader: BOWSTRING_EMBER_FRAG,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthTest: true,
+    toneMapped: true,
+    uniforms: {
+      uTime: shared.uTime, uDraw: shared.uDraw,
+      uSpeed: { value: 1 }, uCount: { value: 0 }, uSize: { value: 2.4 },
+      uPointScale: { value: Number.isFinite(Number(pointScale)) ? Number(pointScale) : 1 },
+      uSpread: { value: 0.016 },
+      uA: { value: anchorA.clone() }, uB: { value: anchorB.clone() }, uNock: { value: nock.clone() },
+      uEmberA: { value: new THREE.Color('#ffffff') }, uEmberB: { value: new THREE.Color('#ffffff') },
+      uIntensity: { value: 0 }
+    }
+  });
+}
 
 /** 대칭 3×3 행렬 Jacobi 고유분해 — 고유값 오름차순 + 단위 고유벡터. */
 function symmetricEigen3(a00, a01, a02, a11, a12, a22) {
@@ -2338,7 +2718,9 @@ export function attachBowstring(bowRoot, opts = {}) {
   const initialPreset = opts.rarity == null ? null : resolveBowstringRarity(opts.rarity);
 
   let currentPreset = initialPreset;
+  let currentFlame = null;   // v2.3 활성 불꽃 설정 (영웅~신화 + flame:true 일 때만 · 일반~희귀·기본은 null)
   let o = baseOpts;
+  const flameActive = () => !!currentFlame;
 
   function effectiveFor(preset) {
     const eff = { ...baseOpts };
@@ -2440,10 +2822,18 @@ export function attachBowstring(bowRoot, opts = {}) {
     _mid.addVectors(a, b).multiplyScalar(0.5);
     if (len > 1e-9) _q.setFromUnitVectors(UP, _dir.divideScalar(len));
     for (const s of seg) {
-      s.radius = radiusM * s.def.scale;
+      if (s.def && s.def.flame) {
+        // v2.3 불꽃 레이어 — 등급 설정의 배율 × 당김 두께 고조(1 + drawRadiusBoost × draw)
+        const f = currentFlame;
+        const base = f ? (Number(f[s.def.scaleKey]) || 0) : 0;
+        const rb = f ? 1 + (Number(f.drawRadiusBoost) || 0) * state.draw : 0;
+        s.radius = radiusM * base * rb;
+      } else {
+        s.radius = radiusM * s.def.scale;
+      }
       s.mesh.position.copy(_mid);
       if (len > 1e-9) s.mesh.quaternion.copy(_q);
-      s.mesh.scale.set(s.radius, Math.max(len, 1e-6), s.radius);
+      s.mesh.scale.set(Math.max(s.radius, 1e-5), Math.max(len, 1e-6), Math.max(s.radius, 1e-5));
       s.mesh.updateMatrix();
     }
     return len;
@@ -2452,6 +2842,248 @@ export function attachBowstring(bowRoot, opts = {}) {
   const state = { draw: clamp01(isNum(o.draw) ? Number(o.draw) : 0), nock: new THREE.Vector3(), segLengthsM: [0, 0] };
   const _va = new THREE.Vector3(), _vb = new THREE.Vector3();
   let report = null;
+
+  /* ── v2.3.0 불꽃 쉐이더 · 불씨 스파크 — AdditiveBlending GLSL (영웅~신화 자동 활성) ── */
+  const flameState = { time: isNum(o.flameTime) ? Math.max(0, Number(o.flameTime)) : 0 };
+  const flameUpdateProbe = { ok: false, delta: 0, rejectedInvalid: false };
+  const flameShared = { uTime: { value: flameState.time }, uDraw: { value: 0 } };
+  const unitFlameCyl = new THREE.CylinderGeometry(1, 1, 1, radial, 20, true);
+  const flameMatsByRole = { inner: [], outer: [], aura: [] };
+  const flameMatsList = [];
+  for (const FL of BOWSTRING_FLAME_LAYERS) {
+    for (const seedOff of [0.0, 3.7]) {   // [0] = 세그먼트 A · [1] = 세그먼트 B (uSeed 가 달라 좌우 불길이 다름)
+      const m = createBowstringFlameMaterial(flameShared, seedOff);
+      flameMatsByRole[FL.role].push(m);
+      flameMatsList.push(m);
+    }
+  }
+  const flameEntries = [];
+  for (const side of ['A', 'B']) {
+    const segArr = side === 'A' ? segA : segB;
+    const si = side === 'A' ? 0 : 1;
+    for (const FL of BOWSTRING_FLAME_LAYERS) {
+      const m = new THREE.Mesh(unitFlameCyl, flameMatsByRole[FL.role][si]);
+      m.name = `${stringName}_${side}_${FL.key}`;
+      m.frustumCulled = false;
+      m.renderOrder = o.renderOrder + FL.order;
+      m.visible = false;
+      m.userData.glbToolkitBowstring = { version: MODULE_VERSION, segment: side, layer: FL.key, flame: true };
+      group.add(m);
+      const entry = {
+        mesh: m, layer: FL.key, role: FL.role, radius: 0,
+        def: { flame: true, scale: 1, scaleKey: FL.scaleKey, optional: FL.optional }
+      };
+      segArr.push(entry); flameEntries.push(entry);
+    }
+  }
+  const emberGeo = createBowstringEmberGeometry(64, 0x5EED1234);
+  const matEmbers = createBowstringEmberMaterial(flameShared, A, B, state.nock, o.flamePointScale);
+  const emberPoints = new THREE.Points(emberGeo, matEmbers);
+  emberPoints.name = `${stringName}_embers`;
+  emberPoints.frustumCulled = false;
+  emberPoints.visible = false;
+  emberPoints.renderOrder = o.renderOrder + 6;
+  emberPoints.userData.glbToolkitBowstring = { version: MODULE_VERSION, layer: 'embers', flame: true };
+  group.add(emberPoints);
+
+  function activeFlameLayerKeys() {
+    const out = [];
+    for (const e of flameEntries) if (e.mesh.visible && !out.includes(e.layer)) out.push(e.layer);
+    return out;
+  }
+
+  function emberActive() {
+    const f = currentFlame;
+    return !!(f && Number(f.emberCount) > 0);
+  }
+
+  /** 불꽃 레이어 가시성 · GLSL uniform · 불씨 uniform 을 현재 등급 설정으로 반영한다. */
+  function applyFlameVisuals() {
+    const f = currentFlame;
+    for (const e of flameEntries) {
+      const on = !!f && (e.role !== 'aura' || (Number(f.auraScale) > 0 && !!f.auraColor));
+      e.mesh.visible = on;
+    }
+    emberPoints.visible = emberActive();
+    matEmbers.uniforms.uCount.value = f ? Number(f.emberCount) : 0;
+    for (const FL of BOWSTRING_FLAME_LAYERS) {
+      const auraOn = !!(f && Number(f.auraScale) > 0 && f.auraColor);
+      for (const m of flameMatsByRole[FL.role]) {
+        const u = m.uniforms;
+        if (!f || (FL.role === 'aura' && !auraOn)) {
+          u.uIntensity.value = 0; u.uOpacity.value = 0; u.uDrawBoost.value = 0;
+          continue;
+        }
+        if (FL.role === 'inner') {
+          u.uIntensity.value = f.intensity * f.innerIntensity * 0.95;
+          u.uOpacity.value = f.innerOpacity;
+          u.uSpeed.value = f.speed * 1.22;
+          u.uFreq.value = f.freq * f.innerFreqMul;
+          u.uAround.value = f.around * 1.15;
+          u.uTurb.value = f.turb;
+          u.uRipple.value = f.ripple;
+          u.uFlicker.value = f.flicker * 0.8;
+          u.uEdge.value = f.innerEdge;
+          u.uTaper.value = 0.10;
+          u.uHot.value = 1.0;
+          u.uWobble.value = f.wobbleInner;
+          u.uWaveFreq.value = 22.0;
+          u.uWaveSpeed.value = f.speed * 5.2;
+          u.uDrawBoost.value = f.drawBoost;
+          u.uColorCore.value.set(f.coreColor);
+          u.uColorMid.value.set(f.innerColor);
+          u.uColorTip.value.set(f.innerColor);
+        } else if (FL.role === 'outer') {
+          u.uIntensity.value = f.intensity * f.outerIntensity;
+          u.uOpacity.value = f.outerOpacity;
+          u.uSpeed.value = f.speed;
+          u.uFreq.value = f.freq;
+          u.uAround.value = f.around;
+          u.uTurb.value = f.turb;
+          u.uRipple.value = f.ripple;
+          u.uFlicker.value = f.flicker;
+          u.uEdge.value = f.outerEdge;
+          u.uTaper.value = 0.12;
+          u.uHot.value = f.hot;
+          u.uWobble.value = f.wobbleOuter;
+          u.uWaveFreq.value = 15.0;
+          u.uWaveSpeed.value = f.speed * 4.4;
+          u.uDrawBoost.value = f.drawBoost * 0.8;
+          u.uColorCore.value.set(f.innerColor);
+          u.uColorMid.value.set(f.outerColor);
+          u.uColorTip.value.set(f.tipColor);
+        } else {
+          // 신화 지옥불 바깥 오라 — 더 느리고 무겁게 꿈틀대는 이중 오라 바깥층
+          u.uIntensity.value = f.intensity * f.auraIntensity;
+          u.uOpacity.value = f.auraOpacity;
+          u.uSpeed.value = f.speed * 0.72;
+          u.uFreq.value = f.freq * 0.62;
+          u.uAround.value = f.around * 0.85;
+          u.uTurb.value = f.turb * 1.3;
+          u.uRipple.value = f.ripple * 0.7;
+          u.uFlicker.value = f.flicker * 1.15;
+          u.uEdge.value = f.auraEdge;
+          u.uTaper.value = 0.16;
+          u.uHot.value = 0.32;
+          u.uWobble.value = f.wobbleAura;
+          u.uWaveFreq.value = 9.0;
+          u.uWaveSpeed.value = f.speed * 3.1;
+          u.uDrawBoost.value = f.drawBoost * 0.5;
+          u.uColorCore.value.set(f.outerColor);
+          u.uColorMid.value.set(f.auraColor);
+          u.uColorTip.value.set(f.auraTip);
+        }
+      }
+    }
+    if (f && emberActive()) {
+      matEmbers.uniforms.uSpeed.value = f.emberSpeed;
+      matEmbers.uniforms.uSpread.value = f.emberSpread;
+      matEmbers.uniforms.uSize.value = 6.5 * f.emberSize;
+      matEmbers.uniforms.uIntensity.value = f.emberIntensity;
+      matEmbers.uniforms.uEmberA.value.set(f.emberColors[0]);
+      matEmbers.uniforms.uEmberB.value.set(f.emberColors[1]);
+    } else {
+      matEmbers.uniforms.uIntensity.value = 0;
+    }
+  }
+
+  /** 불꽃 현재 상태 스냅샷 (QA·미리보기·리포트 공용). */
+  function getFlame() {
+    const f = currentFlame;
+    const on = !!f;
+    const innerU = flameMatsByRole.inner[0].uniforms;
+    const outerU = flameMatsByRole.outer[0].uniforms;
+    const auraU = flameMatsByRole.aura[0].uniforms;
+    const outerEntryA = segA.find((s) => s.layer === 'flameOuter');
+    const innerEntryA = segA.find((s) => s.layer === 'flameInner');
+    return {
+      active: on,
+      auto: !!(currentPreset && currentPreset.flame && currentPreset.flame.enabled) && o.flame !== false,
+      tier: currentPreset ? currentPreset.key : null,
+      kind: f ? f.kind : null,
+      label: f ? f.label : null,
+      time: flameState.time,
+      draw: state.draw,
+      layers: on ? activeFlameLayerKeys() : [],
+      baseIntensity: on ? outerU.uIntensity.value : 0,
+      innerBaseIntensity: on ? innerU.uIntensity.value : 0,
+      drawBoost: on ? outerU.uDrawBoost.value : 0,
+      effectiveIntensity: on ? outerU.uIntensity.value * (1 + state.draw * outerU.uDrawBoost.value) : 0,
+      thicknessM: on && outerEntryA ? outerEntryA.radius : 0,
+      innerThicknessM: on && innerEntryA ? innerEntryA.radius : 0,
+      auraIntensity: on ? auraU.uIntensity.value : 0,
+      emberCount: on ? Number(f.emberCount) : 0,
+      emberVisible: !!emberPoints.visible,
+      emberSize: matEmbers.uniforms.uSize.value,
+      emberPointScale: matEmbers.uniforms.uPointScale.value,
+      shader: {
+        type: outerU ? flameMatsByRole.outer[0].type : null,
+        isShaderMaterial: !!flameMatsByRole.outer[0].isShaderMaterial,
+        additive: flameMatsByRole.outer[0].blending === THREE.AdditiveBlending,
+        depthWrite: flameMatsByRole.outer[0].depthWrite,
+        glsl: flameMatsByRole.outer[0].fragmentShader.includes('fbm') && flameMatsByRole.inner[0].fragmentShader.includes('fbm'),
+        layers: on ? activeFlameLayerKeys().length : 0,
+        embers: {
+          type: matEmbers.type, isShaderMaterial: !!matEmbers.isShaderMaterial,
+          additive: matEmbers.blending === THREE.AdditiveBlending, pointSprite: matEmbers.fragmentShader.includes('gl_PointCoord')
+        }
+      },
+      colors: f ? { core: f.coreColor, inner: f.innerColor, outer: f.outerColor, tip: f.tipColor, auraColor: f.auraColor || null, auraTip: f.auraTip || null } : null,
+      timeUniform: flameShared.uTime.value,
+      uDraw: flameShared.uDraw.value
+    };
+  }
+
+  /** 불꽃 시간 진행 — dt(초) 만큼 누적해 모든 레이어의 uTime 을 갱신한다 (uniform 1개 갱신 · CPU 비용 거의 0). */
+  function update(dt) {
+    if (isNum(dt)) {
+      const d = Number(dt);
+      if (d > 0) {
+        flameState.time += d;
+        flameShared.uTime.value = flameState.time;
+      }
+    }
+    return getFlame();
+  }
+
+  /** 불씨 스파크 화면 크기 배율(DPR·원근 보정) — 미리보기 캡처용. */
+  function setFlamePointScale(s) {
+    if (isNum(s)) matEmbers.uniforms.uPointScale.value = Math.max(0, Number(s));
+    return matEmbers.uniforms.uPointScale.value;
+  }
+
+  function flameDynamicPass() {
+    if (!currentFlame) return true;
+    const f = currentFlame;
+    return Number(f.drawBoost) > 0 && Number(f.drawRadiusBoost) > 0
+      && Math.abs(flameShared.uDraw.value - state.draw) <= 1e-9
+      && Math.abs(flameShared.uTime.value - flameState.time) <= 1e-9;
+  }
+
+  function flameTierPass() {
+    const want = !!(currentPreset && currentPreset.flame && currentPreset.flame.enabled) && o.flame !== false;
+    if (want) return flameActive() && flameEntries.some((e) => e.mesh.visible)
+      && flameRequiredLayersVisible() && emberPoints.visible === (Number(currentFlame.emberCount) > 0);
+    return !flameActive() && flameEntries.every((e) => e.mesh.visible === false) && emberPoints.visible === false;
+  }
+  function flameRequiredLayersVisible() {
+    const vis = (layer) => flameEntries.some((e) => e.layer === layer && e.mesh.visible);
+    const needAura = Number(currentFlame.auraScale) > 0 && !!currentFlame.auraColor;
+    return vis('flameInner') && vis('flameOuter') && (vis('flameAura') === needAura);
+  }
+  /** 불꽃 머티리얼이 GLSL ShaderMaterial · AdditiveBlending · depthWrite false 인지. */
+  function flameShaderOk() {
+    const isFlameMat = (m) => !!m && m.isShaderMaterial === true && m.blending === THREE.AdditiveBlending && m.depthWrite === false
+      && typeof m.fragmentShader === 'string' && m.fragmentShader.includes('fbm')
+      && typeof m.vertexShader === 'string' && m.vertexShader.includes('uWobble') && m.vertexShader.includes('uWaveFreq');
+    const isEmberMat = (m) => !!m && m.isShaderMaterial === true && m.blending === THREE.AdditiveBlending && m.depthWrite === false
+      && typeof m.fragmentShader === 'string' && m.fragmentShader.includes('gl_PointCoord')
+      && typeof m.vertexShader === 'string' && m.vertexShader.includes('gl_PointSize');
+    return flameMatsList.length === 6 && flameMatsList.every(isFlameMat) && isEmberMat(matEmbers)
+      && flameMatsList.every((m) => Number.isFinite(m.uniforms.uTime.value) && Number.isFinite(m.uniforms.uIntensity.value))
+      && matEmbers.uniforms.uTime === flameShared.uTime && flameMatsList.every((m) => m.uniforms.uTime === flameShared.uTime);
+  }
+  function flameUpdateOk() { return flameUpdateProbe.ok === true; }
 
   function getState() {
     const nock = state.nock;
@@ -2466,6 +3098,8 @@ export function attachBowstring(bowRoot, opts = {}) {
     return {
       draw: state.draw,
       rarity: o.rarity || null,
+      flame: flameActive() ? currentFlame.kind : null,
+      flameTime: flameState.time,
       nock: [nock.x, nock.y, nock.z],
       displacementM: disp.length(),
       alongDrawDirM: along,
@@ -2480,6 +3114,8 @@ export function attachBowstring(bowRoot, opts = {}) {
     const d = clamp01(isNum(t) ? Number(t) : 0);
     state.draw = d;
     state.nock.copy(chordMid).addScaledVector(drawDir, d * maxDrawM);
+    flameShared.uDraw.value = d;                    // v2.3: 당김 → 불꽃 강도·불씨 확산 고조
+    matEmbers.uniforms.uNock.value.copy(state.nock);
     state.segLengthsM[0] = placeSegment(segA, A, state.nock);
     state.segLengthsM[1] = placeSegment(segB, B, state.nock);
     if (beadCore) {
@@ -2610,6 +3246,9 @@ export function attachBowstring(bowRoot, opts = {}) {
     nockLight.distance = Number(o.nockLightDistance);
     nockLight.intensity = o.nockLight ? Number(o.nockLightIntensity) : 0;
     nockLight.visible = !!o.nockLight && nockLight.intensity > 0;
+    // v2.3 불꽃 — 영웅~신화에서만 자동 활성 (flame:false 또는 일반~희귀·기본은 꺼짐)
+    currentFlame = (o.flame !== false && preset && preset.flame && preset.flame.enabled) ? preset.flame : null;
+    applyFlameVisuals();
     setDraw(state.draw);
     if (report) syncReport();
   }
@@ -2636,6 +3275,11 @@ export function attachBowstring(bowRoot, opts = {}) {
     report.params.nockLight = !!o.nockLight;
     report.pass.rarityTier = !currentPreset ? true : presetTierPass(currentPreset);
     report.pass.rarityRuntime = !currentPreset ? true : runtimeMatches(currentPreset);
+    report.pass.flameTier = flameTierPass();
+    report.pass.flameStatic = flameActive() ? true : (flameEntries.every((e) => e.mesh.visible === false) && emberPoints.visible === false);
+    report.pass.flameShader = flameShaderOk();
+    report.pass.flameAnimate = flameUpdateOk() && flameDynamicPass();
+    report.flame = getFlame();
     report.ok = Object.values(report.pass).every(Boolean);
   }
 
@@ -2662,15 +3306,20 @@ export function attachBowstring(bowRoot, opts = {}) {
     }
     applyVisuals(effectiveFor(preset), preset);
     try {
-      if (group.userData && group.userData.glbToolkitBowstring) group.userData.glbToolkitBowstring.rarity = preset ? preset.key : null;
+      if (group.userData && group.userData.glbToolkitBowstring) {
+        group.userData.glbToolkitBowstring.rarity = preset ? preset.key : null;
+        group.userData.glbToolkitBowstring.flame = flameActive() ? currentFlame.kind : null;
+      }
     } catch (e) { /* 무시 */ }
     return getRarity();
   }
 
   function dispose() {
     if (group.parent) group.parent.remove(group);
-    unitCyl.dispose(); unitSphere.dispose();
+    unitCyl.dispose(); unitSphere.dispose(); unitFlameCyl.dispose(); emberGeo.dispose();
     matCore.dispose(); matSheen.dispose(); matGlow.dispose(); matGlow2.dispose();
+    for (const m of flameMatsList) m.dispose();
+    matEmbers.dispose();
   }
 
   // 실제 메시 변환에서 노크 끝점 역산 (상태 숫자가 아니라 지오메트리가 움직였는지 검증)
@@ -2692,14 +3341,47 @@ export function attachBowstring(bowRoot, opts = {}) {
     const disp = gn.clone().sub(chordMid);
     const along = disp.dot(drawDir);
     const perpMm = disp.clone().addScaledVector(drawDir, -along).length() * 1000;
+    const fl = getFlame();
     drawChecks['d' + String(d).replace('.', '_')] = {
       draw: d, expectedDispM: d * maxDrawM, actualDispM: disp.length(),
       alongDrawDirM: along, straightDeviationMm: perpMm,
       bendAngleDeg: st.bendAngleDeg, lengthM: st.lengthM, stretchPct: st.stretchPct,
-      segRadiusM: radiusM
+      segRadiusM: radiusM,
+      flameActive: fl.active, flameIntensity: fl.effectiveIntensity, flameThicknessM: fl.thicknessM,
+      flameInnerThicknessM: fl.innerThicknessM, flameEmberCount: fl.emberCount
     };
   }
   setDraw(clamp01(isNum(o.draw) ? Number(o.draw) : 0));
+
+  // ── v2.3 불꽃 update(dt) 실측: 시간 진행 · 잘못된 dt 무시 · uniform 동기 ──
+  {
+    const t0 = flameState.time;
+    const u0 = flameShared.uTime.value;
+    update(0.25);
+    const t1 = flameState.time;
+    const advanced = Math.abs((t1 - t0) - 0.25) <= BOWSTRING_FLAME_STANDARD.updateTol
+      && Math.abs(flameShared.uTime.value - u0 - 0.25) <= BOWSTRING_FLAME_STANDARD.updateTol;
+    update(NaN); update('abc'); update(-5); update(undefined);
+    const rejectedInvalid = flameState.time === t1 && flameShared.uTime.value === t1;
+    flameUpdateProbe.ok = advanced && rejectedInvalid;
+    flameUpdateProbe.delta = t1 - t0;
+    flameUpdateProbe.rejectedInvalid = rejectedInvalid;
+    flameUpdateProbe.shaderOk = flameShaderOk();
+    // 초기 시간으로 복원(flameTime 옵션 값)
+    flameState.time = t0; flameShared.uTime.value = t0;
+  }
+  const flameDrawCheck = (() => {
+    const c0 = drawChecks.d0, c1 = drawChecks.d1;
+    if (!c0.flameActive) return { active: false, intensityPct: 0, radiusPct: 0, ok: true };
+    const intensityPct = c0.flameIntensity > 0 ? ((c1.flameIntensity - c0.flameIntensity) / c0.flameIntensity) * 100 : 0;
+    const radiusPct = c0.flameThicknessM > 0 ? ((c1.flameThicknessM - c0.flameThicknessM) / c0.flameThicknessM) * 100 : 0;
+    return {
+      active: true, intensityPct, radiusPct,
+      intensity0: c0.flameIntensity, intensity1: c1.flameIntensity,
+      thickness0M: c0.flameThicknessM, thickness1M: c1.flameThicknessM,
+      ok: intensityPct >= BOWSTRING_FLAME_STANDARD.drawBoostMinPct && radiusPct >= BOWSTRING_FLAME_STANDARD.drawRadiusMinPct
+    };
+  })();
 
   const pass = {
     anchorsDetected: fit.method === 'manual-tips' || (!!fit.tips && fit.tips.top.surfaceVertices > 0 && fit.tips.bottom.surfaceVertices > 0),
@@ -2715,6 +3397,9 @@ export function attachBowstring(bowRoot, opts = {}) {
       && Math.abs(drawChecks.d1.actualDispM - maxDrawM) * 1000 <= BOWSTRING_STANDARD.drawLinearTolMm,
     rarityTier: !initialPreset ? true : presetTierPass(initialPreset),
     rarityRuntime: !initialPreset ? true : runtimeMatches(initialPreset),
+    flameTier: flameTierPass(),
+    flameShader: flameShaderOk(),
+    flameAnimate: flameUpdateProbe.ok === true && flameDrawCheck.ok,
     finite: [radiusM, maxDrawM, chordLen, fit.axisTiltDeg, ...fit.anchorA, ...fit.anchorB].every(Number.isFinite)
   };
   const ok = Object.values(pass).every(Boolean);
@@ -2743,20 +3428,28 @@ export function attachBowstring(bowRoot, opts = {}) {
       }
     },
     material: materialSnapshot(),
+    flame: null,
+    flameChecks: {
+      update: flameUpdateProbe, draw: flameDrawCheck,
+      deltaTol: BOWSTRING_FLAME_STANDARD.updateTol,
+      emberMax: 64
+    },
     restContact: { minVertexDistMm: fit.stats.restContactMm },
     drawChecks,
-    pass, standard: BOWSTRING_STANDARD, rarityStandard: BOWSTRING_RARITY_STANDARD,
+    pass, standard: BOWSTRING_STANDARD, rarityStandard: BOWSTRING_RARITY_STANDARD, flameStandard: BOWSTRING_FLAME_STANDARD,
     params: {
       autoDetect: !(Array.isArray(o.tipA) && Array.isArray(o.tipB)),
       tipBandFrac: o.tipBandFrac, radiusFrac: o.radiusFrac, maxDrawFrac: o.maxDrawFrac,
       anchorSinkFrac: o.anchorSinkFrac, glowScale: o.glowScale, sheenScale: o.sheenScale,
       opacity: o.opacity, glowOpacity: o.glowOpacity, sheenOpacity: o.sheenOpacity, draw: o.draw,
-      rarity: o.rarity || null, emissiveIntensity: Number(o.emissiveIntensity), nockLight: !!o.nockLight
+      rarity: o.rarity || null, emissiveIntensity: Number(o.emissiveIntensity), nockLight: !!o.nockLight,
+      flame: o.flame !== false, flameTime: o.flameTime, flamePointScale: Number(o.flamePointScale)
     },
     notes: [
       '그립(활 몸통) 쪽 = +belly · 당김(궁수) 방향 = −belly → drawDir 로 정규화',
       'setDraw(t): 꼭짓점 = chordMid + drawDir × t × maxDrawM, 시위는 앵커–꼭짓점 2세그먼트 V자(신축 허용)',
       'v2.2: rarity 8단계(일반~신화) — 일반~희귀 무발광 · 세트 중간 오라 · 전설 이상 선명한 발광 + 노크 빛 · 신화 이중 오라',
+      'v2.3: 불꽃 쉐이더(AdditiveBlending GLSL) — 영웅 약한 퍼플(불씨 3) · 세트 에메랄드(12) · 전설 황금(28) · 유니크 주황(44) · 신화 진홍 이중 오라(64) · update(dt) · setDraw 강도/두께 고조 · 일반~희귀 정적 실',
       '모든 좌표는 활 루트 로컬(실척 m) — root 는 bowRoot 자식(기본)이라 소켓·본에 장착해도 함께 따라감'
     ]
   };
@@ -2769,21 +3462,21 @@ export function attachBowstring(bowRoot, opts = {}) {
     group.userData.glbToolkitBowstring = {
       version: MODULE_VERSION, method: fit.method, radiusM: r3(radiusM), maxDrawM: r3(maxDrawM),
       anchors: [fit.anchorA.map(r3), fit.anchorB.map(r3)], drawDir: fit.drawDir.map(r3),
-      rarity: o.rarity || null
+      rarity: o.rarity || null, flame: flameActive() ? currentFlame.kind : null
     };
   } catch (e) { /* 무시 */ }
 
   return {
-    root: group, setDraw, setRarity, getRarity, getState, setVisible, dispose, fit, report,
-    materials: { core: matCore, glow: matGlow, glow2: matGlow2, sheen: matSheen },
-    layers: { segA, segB, beadCore, beadGlow, beadGlow2, nockLight }
+    root: group, setDraw, setRarity, getRarity, getState, setVisible, update, getFlame, setFlamePointScale, dispose, fit, report,
+    materials: { core: matCore, glow: matGlow, glow2: matGlow2, sheen: matSheen, flameInner: flameMatsByRole.inner[0], flameOuter: flameMatsByRole.outer[0], flameAura: flameMatsByRole.aura[0], embers: matEmbers },
+    layers: { segA, segB, beadCore, beadGlow, beadGlow2, nockLight, embers: emberPoints, flameMats: flameMatsList }
   };
 }
 /** 전 기능 합격 기준 묶음 (LOD·SOCKET·BOWSTRING 기준선 정의 후 조립). */
 export const GLB_TOOLKIT_STANDARD = Object.freeze({
   split: SPLIT_STANDARD, normalize: NORMALIZE_STANDARD, smooth: SMOOTH_STANDARD,
   lod: LOD_STANDARD, socket: SOCKET_STANDARD, bowstring: BOWSTRING_STANDARD,
-  bowstringRarity: BOWSTRING_RARITY_STANDARD
+  bowstringRarity: BOWSTRING_RARITY_STANDARD, bowstringFlame: BOWSTRING_FLAME_STANDARD
 });
 
 /* ───────────────────────── 기본 내보내기 ───────────────────────── */
@@ -2791,7 +3484,7 @@ export const GLB_TOOLKIT_STANDARD = Object.freeze({
 export default Object.freeze({
   MODULE_ID, MODULE_VERSION, REUSED_WEAPON_MODULE,
   SPLIT_STANDARD, NORMALIZE_STANDARD, SMOOTH_STANDARD, LOD_STANDARD, SOCKET_STANDARD, BOWSTRING_STANDARD,
-  BOWSTRING_RARITY_STANDARD, GLB_TOOLKIT_STANDARD,
+  BOWSTRING_RARITY_STANDARD, BOWSTRING_FLAME_STANDARD, GLB_TOOLKIT_STANDARD,
   SPLIT_DEFAULTS, NORMALIZE_DEFAULTS, SMOOTH_DEFAULTS, LOD_DEFAULTS, SOCKET_DEFAULTS, BOWSTRING_DEFAULTS,
   BOWSTRING_RARITIES, BOWSTRING_RARITY_ORDER,
   HANDEDNESS_CONVENTION, SOCKET_PRESETS, SOCKET_ALIASES,
