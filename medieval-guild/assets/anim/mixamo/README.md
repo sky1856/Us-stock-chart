@@ -1,14 +1,15 @@
-# Mixamo 모션캡처 리타게팅 데이터 — 전사 「Sword And Shield」 17클립(?v=11) + 궁수 「Pro Longbow Pack」 16클립 + 마법사 「Pro Magic Pack」 16클립 + 도적 「Action Adventure Pack」·단일 7클립 16클립
+# Mixamo 모션캡처 리타게팅 데이터 — 전사 「Sword And Shield」 17클립(?v=11) + 궁수 「Pro Longbow Pack」 16클립 + 마법사 「Pro Magic Pack」 16클립 + 도적 「Action Adventure Pack」·단일 7클립 16클립 + 양손 대검 전사 「Great Sword Pack」 16클립
 
-`viewer-apose.html?v=11` 전용(전사). 궁수는 경량 프리뷰 `archer-anim-preview.html`, 마법사는 `mage-anim-preview.html`, 도적은 `rogue-anim-preview.html`에서 확인한다. GLB(`warrior-apose-rigged.glb`)·기존 46개 UAL 클립·머티리얼/UV/가중치는 손대지 않았고, 아래 JSON만 추가로 읽는다.
+`viewer-apose.html?v=11` 전용(전사). 궁수는 경량 프리뷰 `archer-anim-preview.html`, 마법사는 `mage-anim-preview.html`, 도적은 `rogue-anim-preview.html`, 양손 대검 전사는 `greatsword-anim-preview.html`에서 확인한다. GLB(`warrior-apose-rigged.glb`)·기존 46개 UAL 클립·머티리얼/UV/가중치는 손대지 않았고, 아래 JSON만 추가로 읽는다.
 
 ## 파일
 - `knight-mixamo-retarget.json` — 전사 리타게팅 결과 (30fps, **17클립**, DEF-* 52본 로컬 쿼터니언 + DEF-hips 위치, **int16 base64 양자화**). 뷰어가 `THREE.AnimationClip`으로 만든다. **463,533 B (452.7 KB)** — v10(7클립 534,691 B)보다 작다.
 - `archer-mixamo-retarget.json` — 궁수 리타게팅 결과 (30fps, **16클립**, 같은 형식). **486,698 B (475.3 KB)**. `archer-anim-preview.html`이 읽는다.
 - `mage-mixamo-retarget.json` — 마법사 리타게팅 결과 (30fps, **16클립**, 같은 형식). **690,310 B (674.1 KB)**. `mage-anim-preview.html`이 읽는다.
 - `rogue-mixamo-retarget.json` — 도적 리타게팅 결과 (30fps, **16클립**, 같은 형식). **543,634 B (530.9 KB)**. `rogue-anim-preview.html`이 읽는다.
-- `retarget.py` — 생성 스크립트(재현용). `--pack knight`(기본, 출력은 이전과 **바이트 동일**) / `--pack archer` / `--pack mage` / `--pack rogue`. `fbx_anim.py`(FBX 7.7 바이너리 리더), `glb_rig.py`(GLB 노드 리더) 사용.
-- 원본 FBX: 전사 17종(`SwordAndShield_*.fbx`)은 저장소 밖 `work/mixamo-sword-shield/`, 궁수 39종(Pro Longbow Pack)은 `work/mixamo-packs/longbow/`, 마법사 56종(Pro Magic Pack)은 `work/mixamo-packs/magic/`, 도적은 `work/mixamo-packs/rogue/`(Action Adventure Pack 22클립 + `single/` 단일 7클립)에 보관.
+- `greatsword-mixamo-retarget.json` — 양손 대검 전사 리타게팅 결과 (30fps, **16클립**, 같은 형식). **408,196 B (398.6 KB)**. `greatsword-anim-preview.html`이 읽는다.
+- `retarget.py` — 생성 스크립트(재현용). `--pack knight`(기본, 출력은 이전과 **바이트 동일**) / `--pack archer` / `--pack mage` / `--pack rogue` / `--pack greatsword`. `fbx_anim.py`(FBX 7.7 바이너리 리더), `glb_rig.py`(GLB 노드 리더) 사용.
+- 원본 FBX: 전사 17종(`SwordAndShield_*.fbx`)은 저장소 밖 `work/mixamo-sword-shield/`, 궁수 39종(Pro Longbow Pack)은 `work/mixamo-packs/longbow/`, 마법사 56종(Pro Magic Pack)은 `work/mixamo-packs/magic/`, 도적은 `work/mixamo-packs/rogue/`(Action Adventure Pack 22클립 + `single/` 단일 7클립), 대검 51종(Great Sword Pack)은 `work/mixamo-packs/greatsword/`에 보관.
 
 ## v11 양자화 형식 (JSON)
 - 최상위 `qScale: 32767`, `posScale: 20000`, `enc: "b64-i16le"`.
@@ -66,6 +67,7 @@
 python3 retarget.py                # work/mixamo-sword-shield/*.fbx → knight-mixamo-retarget.json (17클립, 452.7KB · 바이트 동일)
 python3 retarget.py --pack archer  # work/mixamo-packs/longbow/*.fbx → archer-mixamo-retarget.json (16클립, 475.3KB · 바이트 동일)
 python3 retarget.py --pack mage    # work/mixamo-packs/magic/*.fbx   → mage-mixamo-retarget.json (16클립, 674.1KB)
+python3 retarget.py --pack greatsword  # work/mixamo-packs/greatsword/*.fbx → greatsword-mixamo-retarget.json (16클립, 398.6KB)
 ```
 
 ---
@@ -201,3 +203,49 @@ python3 retarget.py --pack rogue    # work/mixamo-packs/rogue/**/*.fbx → rogue
 python3 retarget.py                 # knight — 바이트 동일 유지 확인(추가 프로파일·'roll' 클램프 분기는 다른 프로파일 출력에 영향 없음)
 python3 retarget.py --pack archer   # archer — 바이트 동일 유지 확인
 ```
+
+---
+
+# 양손 대검 전사 — Mixamo 「Great Sword Pack」 16클립 (`greatsword-mixamo-retarget.json`)
+
+`work/mixamo-packs/greatsword/`의 Great Sword Pack 51클립 중 핵심 16클립을 전사·궁수와 **같은 `retarget.py` 파이프라인**(`--pack greatsword`)으로 DEF-* 뼈대에 리타게팅. JSON 형식·양자화(`qScale 32767`, `posScale 20000`, `enc "b64-i16le"`)·본 순서는 `knight-mixamo-retarget.json`·`archer-mixamo-retarget.json`과 동일하다. 기존 JSON·`act1.html`·`viewer-apose.html`은 무수정.
+
+- 파일: **408,196 B (398.6 KB)** · 16클립 · 670프레임(21.8s) · 30fps · sha256 `02a37c9a2bd41e0d147c0b567c50d89da53810333ed576b3e58a718d441e4940`.
+- `greatsword-anim-preview.html` — 경량 프리뷰(공용 GLB + 이 JSON + 뷰어와 같은 분리형 머리 소켓). 클립 버튼 16개(한글 라벨), 드래그 회전·휠 확대, `clean=1`로 HUD 숨김. QA API `__gsPauseAt(clip, frac)` · `__gsSetCam({yaw,pitch,dist,targetY,targetX,targetZ})` · `__gsState` · `__gsBoneY` · `__gsBonePos` · `__gsPlay` · `__gsResume`. (궁수 프리뷰와 달리 카메라 타깃 `targetX/targetZ`를 지원 — 이동 클립을 화면 중앙에 두고 캡처하기 위함.)
+
+## 클립 16종 (원본 FBX → 클립명)
+
+| # | 원본 (`greatsword/`) | 클립명 | 프레임 | 길이 | 루프 | 잠금 | 비고 |
+|---|---|---|---:|---:|---|---|---|
+| 1 | `great sword idle.fbx` | `Gs_Idle` | 61 | 2.000s | 루프 | – | 대기 (원본 in-place) · 첫/끝 dot 1.0000 · 끝 hips Δ0.0mm |
+| 2 | `great sword walk.fbx` | `Gs_Walk` | 42 | 1.367s | 루프 | Z | 걷기 (원본 전방 151.5cm 잠금) · dot 1.0000 · Δ1.1mm |
+| 3 | `great sword run (2).fbx` | `Gs_Run` | 19 | 0.600s | 루프 | Z | 질주 (원본 261.3cm, 전방 달리기 2형 중 +Z 방향) · dot 1.0000 · Δ0.0mm |
+| 4 | `great sword slash.fbx` | `Gs_Slash_1` | 39 | 1.267s | 1회 | Z | **1연타** 수평 베기 (원본 35.5cm) · 끝 = `Gs_Idle` 자세 |
+| 5 | `great sword slash (3).fbx` | `Gs_Slash_2` | 56 | 1.833s | 1회 | Z | **2연타** 내려찍기 (75.0cm) · 끝 = `Gs_Idle` 자세(손 3.1cm 차이) |
+| 6 | `great sword slash (4).fbx` | `Gs_Slash_3` | 55 | 1.800s | 1회 | Z | **3연타** 전진 휘두르기 (115.2cm) · 끝 = `Gs_Idle` 자세 |
+| 7 | `great sword high spin attack.fbx` | `Gs_Spin_Attack` | 57 | 1.867s | 1회 | **XZ** | **회전 베기 특수기** — 360° 회전 후려치기 (원본 238.4cm) |
+| 8 | `great sword jump attack.fbx` | `Gs_Jump_Attack` | 66 | 2.167s | 1회 | **XZ** | **도약 내려치기 강타** — 도약 후 착지 내려찍기 (원본 324.6cm) · 끝 = `Gs_Idle` 자세 |
+| 9 | `great sword blocking (2).fbx` | `Gs_Block_Idle` | 30 | 0.967s | 루프 | – | 방어 유지 (원본 in-place) · dot 1.0000 · Δ0.1mm |
+| 10 | `great sword blocking.fbx` | `Gs_Block_Enter` | 16 | 0.500s | 1회 | **XZ** | 방어 진입: 대기 → 방어 자세 |
+| 11 | `great sword blocking (3).fbx` | `Gs_Block_Exit` | 16 | 0.500s | 1회 | **XZ** | 방어 해제: 방어 자세 → 대기 |
+| 12 | `great sword impact (2).fbx` | `Gs_Impact` | 37 | 1.200s | 1회 | – | 피격(전방) — 뒤로 25cm 밀렸다 복귀(원본 in-place) · 시작/끝 = `Gs_Idle` 자세 |
+| 13 | `great sword impact.fbx` | `Gs_Impact_Blocked` | 27 | 0.867s | 1회 | – | 방어 피격 — 방어 자세로 시작/종료 (원본 in-place) |
+| 14 | `two handed sword death (2).fbx` | `Gs_Death` | 79 | 2.600s | 1회 | Z | 앞으로 무릎 꿇고 엎어져 사망 — Z 잠금 + `prone_death` 지면 클램프(최대 9.4cm), 종료 포즈 유지 |
+| 15 | `great sword strafe.fbx` | `Gs_Strafe_L` | 34 | 1.100s | 루프 | **X** | 좌측 스트레이프 (원본 +X 129.4cm) · dot 1.0000 · Δ0.8mm |
+| 16 | `great sword strafe (2).fbx` | `Gs_Strafe_R` | 36 | 1.167s | 루프 | **X** | 우측 스트레이프 (원본 −X 148.4cm) · dot 1.0000 · Δ2.9mm |
+
+- **3연타 콤보(자세 연속)**: `Gs_Slash_1` → `Gs_Slash_2` → `Gs_Slash_3` → `Gs_Idle`. 세 클립 모두 시작/끝이 기준 대기 자세(양손 그립)와 일치 — DEF 손 위치 차이 `Slash_1` 끝→`Idle` 0.0cm · `Slash_1` 끝→`Slash_2` 0% 0.1cm · `Slash_2` 끝→`Slash_3` 0% 3.1cm · `Slash_3` 끝→`Idle` 0.2cm(크로스페이드 0.08~0.12s 권장).
+- **방어 체인(자세 연속)**: `Gs_Idle` → `Gs_Block_Enter` → `Gs_Block_Idle` → `Gs_Block_Exit` → `Gs_Idle`. `Block_Enter` 끝 ↔ `Block_Idle` 0% 쿼터니언 최대 0.1°·손 0.5cm, `Block_Idle` ↔ `Block_Exit` 0% 0.0°, `Block_Exit` 끝 ↔ `Idle` 손 0.5cm. 방어 피격 `Gs_Impact_Blocked`는 `Block_Idle` 0%와 0.0°로 일치(끝 1.2°·0.7~0.9cm).
+- **특수기 2종은 시작 자세가 대기와 다름**: `Gs_Spin_Attack`·`Gs_Jump_Attack` 0%는 양손을 살짝 든 전투 준비 자세(대기 대비 손 21~27cm)이고, `Gs_Jump_Attack` 끝은 대기 자세(1.2~1.6cm)로 복귀, `Gs_Spin_Attack` 끝은 준비 자세(손 14~23cm·hips 3.6cm)로 끝남 → 재생 시 0.12~0.2s 크로스페이드 권장.
+- **In-Place 잠금**: Great Sword Pack zip에는 In-Place 옵션이 없어 클립마다 루트 모션이 들어 있다. `retarget.py`의 `lock` 규칙대로 **걷기·질주·베기 3연타 Z**, **회전 베기·도약 강타·방어 진입/해제 XZ**, **사망 Z**, **스트레이프 좌/우 X**를 프레임0 값으로 고정. `Gs_Impact`는 원본에서 25cm 밀렸다 제자리로 복귀하는 동작이라 잠그지 않았다(궁수 `Ax_Impact`와 같은 처리). 블록 진입/해제는 원본에서 X가 10cm(왼쪽) 이동하는데, 잠그지 않으면 `Block_Idle` 0%와 10cm 어긋나므로 XZ 잠금으로 자세를 맞췄다.
+- **지면 접지 보정**: 전 클립 발·발끝 클램프(최대 3.6cm — `Gs_Spin_Attack`). `Gs_Death`는 전용 `prone_death` 클램프(최대 9.4cm — 엎어지는 순간 손·가슴). 보정 후 `Gs_Death` 최저 높이: hips 0.160m · spine.003 0.126m · neck 0.133m · head 0.162m · shin.L 0.052m · hand.L 0.042m · foot.L 0.032m · toe 0.022m — 지면 뚫림 없음.
+  - **`prone_death` 클램프 신설 이유**: 엎드린 자세에서는 발목·무릎·손목의 지면 높이가 서 있는 자세 기준값(발 0.10m)보다 낮다. 기존 상수(발 0.10)를 그대로 쓰면 마지막 프레임에서 왼발(발목)이 12cm 관통으로 잡혀 몸 전체가 12cm 떠오른다 → 엎드린 상태 기준값(발목 0.03 · 정강이/무릎 0.05 · 손목 0.04 · hips 0.11 · 척추 0.10~0.105 · 목 0.09 · 머리 0.09 · 발끝 0.02)으로 교체. 기존 `back`/`prone`(전사 v11·궁수)은 그대로.
+- **루프 6종**: `Gs_Idle`·`Gs_Walk`·`Gs_Run`·`Gs_Block_Idle`·`Gs_Strafe_L`·`Gs_Strafe_R` — 첫/끝 쿼터니언 최소 내적 모두 1.0000, hips 끝 차이 0.0~2.9mm.
+- **양자화 오차(q_err)**: 전 클립 max |Δq| 1.7e-5~2.1e-5 (회전각 0.0029~0.0033°), hips 위치 ≤0.025mm. `hips_q_err_mm`가 전 클립 0.02~0.03mm — int16 위치 범위(±1.64m)를 넘는 클립 없음(잠금 덕분).
+- **손가락**: 양손 주먹 그립 모두 모캡 그대로(`l_finger_keep 1.0`). 전사 v11의 방패 팔 완화(0.45)는 미적용.
+- **원본과의 차이(참고)**: `great sword walk (2)`·`great sword run`은 -Z(뒤로) 이동 클립이라 제외 — `run (2)`가 +Z 전방 질주. `great sword blocking`/`blocking (3)`은 각각 방어 진입/해제(0%·끝 자세로 확인). `great sword impact.fbx`가 방어 자세 기반 피격, `impact (2)`가 비방어 피격.
+- **남은 후보(미포함 35클립)**: `great sword attack`(37f in-place 짧은 공격), `great sword slash (2)`(107f 3.53s 전방 316cm 3연속 콤보), `great sword slash (5)`(44f 낮은 자세 베기), `great sword slide attack`(65f 2.13s 돌진 베기 355cm), `great sword jump`/`jump (2)`, `great sword kick`/`kick (2)`, `great sword 180 turn`/`(2)`, `great sword turn`/`(2)`, `great sword walk (2)`(뒤로 걷기), `great sword run`(뒤로 질주), `great sword strafe (3)/(4)`(짧은 스트레이프), `crouching` 6종, `casting`(145f 4.8s), `power up`(106f), `spell cast`, `draw a great sword 1/2`, `idle (2)~(5)`, `impact (3)/(4)/(5)`, `two handed sword death`(옆으로 쓰러짐).
+
+## 공용 파이프라인 변경 (전사·궁수 출력 불변)
+- `retarget.py`: 프로파일 `greatsword` 추가(`GREATSWORD_CLIPS`), `body_clamp` 종류 `prone_death` 추가. 그 외 로직 변경 없음 — `python3 retarget.py` → `knight-mixamo-retarget.json` **`cmp` 바이트 동일**, `--pack archer` → `archer-mixamo-retarget.json` **`cmp` 바이트 동일**, `--pack mage`·`--pack rogue` → 기존 JSON **`cmp` 바이트 동일** 확인.
+- `medieval-guild/assets/anim/mixamo/` + `greatsword-anim-preview.html` 외 파일 변경 없음 — `act1.html`, `viewer-apose.html`, `knight/archer-mixamo-retarget.json`, GLB 모두 무수정.

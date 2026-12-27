@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="ko" data-wide>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="theme-color" content="#120e0b" />
+<title>양손 대검 전사 Mixamo 모션 프리뷰 — Great Sword Pack 리타게팅</title>
+<style>
+  :root {
+    --gold: #e6be75;
+    --gold-dim: rgba(230, 190, 117, 0.34);
+    --bg: #120e0b;
+    --panel: rgba(20, 15, 12, 0.82);
+    --text: #f6efe2;
+    --muted: #b8a890;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font-family: Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+
+  .hud-top { position: fixed; top: max(12px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left)); right: max(14px, env(safe-area-inset-right));
+    display: flex; align-items: flex-start; justify-content: space-between; pointer-events: none; gap: 10px; z-index: 10; }
+  .badge { pointer-events: auto; background: var(--panel); border: 1px solid var(--gold-dim); border-radius: 14px; padding: 9px 13px;
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
+  .title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .title { font-size: 14.5px; font-weight: 700; color: var(--gold); }
+  .pill { font-size: 11px; font-weight: 700; color: #1b120b; background: var(--gold); border-radius: 99px; padding: 2px 8px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
+  .sub b { color: var(--gold); }
+
+  .dock { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(12px, env(safe-area-inset-bottom));
+    width: min(640px, calc(100vw - 20px)); background: var(--panel); border: 1px solid var(--gold-dim); border-radius: 18px; padding: 10px;
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 12px 32px rgba(0,0,0,0.55); z-index: 10; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  @media (min-width: 620px) { .grid { grid-template-columns: repeat(8, 1fr); } }
+  .grid button { appearance: none; border: 1px solid rgba(230, 190, 117, 0.28); background: rgba(255, 240, 210, 0.06); color: var(--text);
+    border-radius: 11px; min-height: 46px; padding: 4px 2px; font-size: 11.5px; font-weight: 700; font-family: inherit; cursor: pointer; line-height: 1.25; }
+  .grid button small { display: block; font-size: 9.5px; font-weight: 500; color: var(--muted); }
+  .grid button:active { transform: scale(0.95); }
+  .grid button.active { background: linear-gradient(180deg, rgba(230,190,117,0.34), rgba(168,118,48,0.38)); border-color: var(--gold); color: #fff6e0; }
+  .grid button.active small { color: #ffe9c2; }
+
+  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(18, 14, 11, 0.92); z-index: 30; }
+  #loading .box { width: min(320px, 84vw); text-align: center; }
+  #loadStatus { font-size: 12.5px; color: var(--gold); margin-bottom: 10px; }
+  .bar { height: 6px; border-radius: 99px; background: rgba(230,190,117,0.16); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0%; background: var(--gold); transition: width 0.15s ease; }
+  #diag { position: fixed; left: 14px; top: 108px; font-size: 10.5px; color: rgba(246,239,226,0.55); z-index: 11; pointer-events: none; max-width: 72vw; }
+  body.clean .hud-top, body.clean .dock, body.clean #diag { display: none !important; }
+</style>
+</head>
+<body>
+<div class="hud-top">
+  <div class="badge">
+    <div class="title-row"><span class="title">🗡️ 양손 대검 전사 Mixamo 모션 프리뷰</span><span class="pill" id="clipPill">Gs_Idle</span></div>
+    <div class="sub" id="subInfo">불러오는 중…</div>
+  </div>
+</div>
+<div id="loading"><div class="box"><div id="loadStatus">모델 · 리타게팅 데이터 불러오는 중…</div><div class="bar"><i id="barFill"></i></div></div></div>
+<div id="diag"></div>
+<div class="dock"><div id="clipGrid" class="grid"></div></div>
+
+<script src="./vendor/viewer-apose/three.min.js"></script>
+<script src="./vendor/viewer-apose/GLTFLoader.r147.js"></script>
+<script>
+(() => {
+  // 경량 프리뷰: 공용 DEF 뼈대(warrior-apose-rigged.glb) + greatsword-mixamo-retarget.json (Great Sword Pack 16클립)
+  //   뷰어(viewer-apose.html)와 동일한 int16 base64 디코더 · THREE.AnimationClip 생성 방식을 쓴다.
+  const V = '1';
+  const MODEL_URL = './assets/models/test/warrior-apose-rigged.glb?v=4';
+  const HEAD_URL = './assets/models/test/warrior-m-head-sf3d.glb?v=4';   // 뷰어와 같은 분리형 머리 소켓
+  const HEAD_ALIGN = { scale: 0.300, x: 0.0, y: 1.645, z: 0.017 };
+  const DATA_URL = './assets/anim/mixamo/greatsword-mixamo-retarget.json?v=' + V;
+  const DEFAULT_CLIP = 'Gs_Idle';
+  const HOLD_LAST = new Set(['Gs_Death']);   // 종료 후 마지막 프레임 유지
+  const LABELS = {
+    Gs_Idle: ['대기', 'loop'], Gs_Walk: ['걷기', 'loop'], Gs_Run: ['질주', 'loop'],
+    Gs_Slash_1: ['1연타', 'slash'], Gs_Slash_2: ['2연타', 'slash'], Gs_Slash_3: ['3연타', 'slash'],
+    Gs_Spin_Attack: ['회전 베기', 'special'], Gs_Jump_Attack: ['도약 강타', 'heavy'],
+    Gs_Block_Idle: ['방어 유지', 'loop'], Gs_Block_Enter: ['방어 진입', 'block'], Gs_Block_Exit: ['방어 해제', 'block'],
+    Gs_Impact: ['피격', 'impact'], Gs_Impact_Blocked: ['방어 피격', 'impact'], Gs_Death: ['사망', 'death'],
+    Gs_Strafe_L: ['좌 스트레이프', 'loop'], Gs_Strafe_R: ['우 스트레이프', 'loop'],
+  };
+  if (/[?&]clean=1/.test(location.search)) document.body.classList.add('clean');
+
+  const $ = (id) => document.getElementById(id);
+  const pill = $('clipPill'), subInfo = $('subInfo'), diag = $('diag'), loading = $('loading'), loadStatus = $('loadStatus'), barFill = $('barFill'), clipGrid = $('clipGrid');
+  function showDiag(t) { diag.textContent = t; }
+
+  let scene, camera, renderer;
+  try {
+    if (typeof THREE === 'undefined' || typeof THREE.GLTFLoader === 'undefined') throw new Error('THREE / GLTFLoader 없음');
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x181310);
+    scene.fog = new THREE.Fog(0x181310, 6.5, 18);
+    camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.05, 50);
+    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.02;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(renderer.domElement);
+  } catch (e) { loadStatus.textContent = 'WebGL 초기화 실패: ' + (e && e.message ? e.message : e); return; }
+
+  scene.add(new THREE.HemisphereLight(0xffe6c2, 0x3b2c26, 1.06));
+  const key = new THREE.DirectionalLight(0xffdfb0, 1.30);
+  key.position.set(2.8, 4.6, 3.2); key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+  key.shadow.camera.near = 0.5; key.shadow.camera.far = 14; key.shadow.camera.left = -3.3; key.shadow.camera.right = 3.3; key.shadow.camera.top = 3.0; key.shadow.camera.bottom = -1.0; key.shadow.bias = -0.0006;
+  scene.add(key);
+  const rim = new THREE.DirectionalLight(0x9fc8ff, 0.85); rim.position.set(-2.8, 2.6, -2.6); scene.add(rim);
+  const fill = new THREE.DirectionalLight(0xffa46a, 0.72); fill.position.set(-2.2, 1.1, 2.4); scene.add(fill);
+
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(2.6, 48), new THREE.MeshStandardMaterial({ color: 0x2b231d, roughness: 0.92, metalness: 0.05 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.65, 48), new THREE.MeshBasicMaterial({ color: 0xe6be75, transparent: true, opacity: 0.42, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.003; scene.add(ring);
+
+  // ---- camera orbit (drag · wheel) ----
+  const orbit = { yaw: 0.32, pitch: 0.14, dist: 4.3, targetX: 0, targetY: 1.0, targetZ: 0 };
+  function applyCamera() {
+    const cy = Math.cos(orbit.pitch);
+    camera.position.set(orbit.targetX + Math.sin(orbit.yaw) * cy * orbit.dist, orbit.targetY + Math.sin(orbit.pitch) * orbit.dist, orbit.targetZ + Math.cos(orbit.yaw) * cy * orbit.dist);
+    camera.lookAt(orbit.targetX, orbit.targetY, orbit.targetZ);
+  }
+  applyCamera();
+  const el = renderer.domElement;
+  let drag = null;
+  el.addEventListener('pointerdown', (e) => { drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; if (el.setPointerCapture) { try { el.setPointerCapture(e.pointerId); } catch (_) {} } });
+  el.addEventListener('pointermove', (e) => {
+    if (!drag || drag.id !== e.pointerId) return;
+    orbit.yaw -= (e.clientX - drag.x) * 0.006;
+    orbit.pitch = Math.max(-0.35, Math.min(1.15, orbit.pitch + (e.clientY - drag.y) * 0.006));
+    drag.x = e.clientX; drag.y = e.clientY; applyCamera();
+  });
+  const endDrag = (e) => { if (drag && drag.id === e.pointerId) drag = null; };
+  el.addEventListener('pointerup', endDrag); el.addEventListener('pointercancel', endDrag);
+  el.addEventListener('wheel', (e) => { e.preventDefault(); orbit.dist = Math.max(1.2, Math.min(8.5, orbit.dist * (1 + Math.sign(e.deltaY) * 0.08))); applyCamera(); }, { passive: false });
+
+  window.addEventListener('resize', () => {
+    camera.aspect = Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight);
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // ---- state ----
+  let heroRoot = null, mixer = null, currentAction = null, currentClipName = DEFAULT_CLIP;
+  let pausedForShot = false, ready = false;
+  let headGltf = null, restHeadWorld = null;
+  const clips = new Map();
+  const meta = { data: null, missingBones: [], bones: 0, meshes: 0 };
+
+  function attachHead() {
+    if (!headGltf || !heroRoot || !restHeadWorld) return;
+    let bone = null; heroRoot.traverse((o) => { if (!bone && o.isBone && o.name === 'DEF-head') bone = o; });
+    if (!bone) return;
+    const headRoot = headGltf.scene;
+    headRoot.traverse((o) => {
+      if (!o.isMesh) return; o.castShadow = true; o.receiveShadow = true;
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      ms.forEach((m) => { if (!m) return; m.roughness = 0.94; m.metalness = 0.0; m.envMapIntensity = 0.3; m.needsUpdate = true; });
+    });
+    const Mhead = new THREE.Matrix4().makeTranslation(HEAD_ALIGN.x, HEAD_ALIGN.y, HEAD_ALIGN.z)
+      .multiply(new THREE.Matrix4().makeRotationY(Math.PI))
+      .multiply(new THREE.Matrix4().makeScale(HEAD_ALIGN.scale, HEAD_ALIGN.scale, HEAD_ALIGN.scale));
+    headRoot.matrixAutoUpdate = false;
+    headRoot.matrix.copy(new THREE.Matrix4().copy(restHeadWorld).invert().multiply(Mhead));
+    bone.add(headRoot);
+  }
+
+  function findBone(name) {
+    let b = null;
+    const plain = name.replace(/\./g, '');   // GLTFLoader 가 노드명의 '.' 을 제거 (DEF-hand.R → DEF-handR)
+    if (heroRoot) heroRoot.traverse((o) => { if (!b && o.isBone && (o.name === name || o.name === plain)) b = o; });
+    return b;
+  }
+  function _decI16(b64, scale) {
+    const bin = atob(b64); const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const i16 = new Int16Array(u8.buffer); const out = new Float32Array(i16.length);
+    for (let i = 0; i < i16.length; i++) out[i] = i16[i] / scale;
+    return out;
+  }
+  function buildClips() {
+    const dat = meta.data; if (!dat || !heroRoot) return 0;
+    const qScale = dat.qScale || 32767, posScale = dat.posScale || 20000;
+    let added = 0;
+    Object.keys(dat.clips).forEach((key) => {
+      const c = dat.clips[key]; const n = c.frames;
+      const times = new Float32Array(n);
+      for (let i = 0; i < n; i++) times[i] = c.duration * i / (n - 1);
+      const tracks = [];
+      c.bones.forEach((t) => {
+        const bone = findBone(t.bone);
+        if (!bone) { meta.missingBones.push(t.bone); return; }
+        const qarr = (typeof t.q === 'string') ? _decI16(t.q, qScale) : new Float32Array(t.q);
+        tracks.push(new THREE.QuaternionKeyframeTrack(bone.name + '.quaternion', times, qarr));
+      });
+      const hips = findBone('DEF-hips');
+      if (hips && c.hips) {
+        const pv = (typeof c.hips === 'string') ? _decI16(c.hips, posScale) : new Float32Array(c.hips);
+        tracks.push(new THREE.VectorKeyframeTrack(hips.name + '.position', times, pv));
+      }
+      const clip = new THREE.AnimationClip(c.name, c.duration, tracks);
+      clip.userData = { mixamo: true, loop: !!c.loop, source: c.source, lock: c.lock };
+      clips.set(c.name, clip); added++;
+    });
+    return added;
+  }
+  function setActiveBtn(name) {
+    clipGrid.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.clip === name));
+  }
+  function updatePill(extra) {
+    const c = clips.get(currentClipName);
+    pill.textContent = currentClipName + (c ? ' · ' + c.duration.toFixed(2) + 's' + (c.userData.loop ? ' · loop' : ' · once') : '') + (extra || '');
+  }
+  function buildButtons() {
+    clipGrid.innerHTML = '';
+    clips.forEach((clip, name) => {
+      const b = document.createElement('button');
+      const lb = LABELS[name] || [name, ''];
+      b.dataset.clip = name;
+      b.innerHTML = lb[0] + '<small>' + lb[1] + '</small>';
+      b.addEventListener('click', () => playClip(name));
+      clipGrid.appendChild(b);
+    });
+  }
+  function playClip(name) {
+    const clip = clips.get(name); if (!clip || !mixer) return false;
+    pausedForShot = false;
+    mixer.stopAllAction();
+    const act = mixer.clipAction(clip);
+    act.reset();
+    if (clip.userData.loop) { act.setLoop(THREE.LoopRepeat, Infinity); act.clampWhenFinished = false; }
+    else { act.setLoop(THREE.LoopOnce, 1); act.clampWhenFinished = true; }
+    act.play();
+    currentAction = act; currentClipName = name;
+    updatePill(); setActiveBtn(name);
+    return true;
+  }
+
+  // ---- load model + data ----
+  const loader = new THREE.GLTFLoader();
+  loader.load(MODEL_URL, (gltf) => {
+    heroRoot = gltf.scene;
+    let bones = 0, meshes = 0;
+    heroRoot.traverse((o) => {
+      if (o.isBone) bones++;
+      if (o.isMesh) {
+        meshes++;
+        o.castShadow = true; o.receiveShadow = true;
+        const ms = Array.isArray(o.material) ? o.material : [o.material];
+        ms.forEach((m) => { if (!m) return; m.roughness = Math.max(m.roughness === undefined ? 0.5 : m.roughness, 0.92); m.metalness = 0.0; m.envMapIntensity = 0.3; m.needsUpdate = true; });
+      }
+    });
+    meta.bones = bones; meta.meshes = meshes;
+    scene.add(heroRoot);
+    heroRoot.updateMatrixWorld(true);
+    heroRoot.traverse((o) => { if (!restHeadWorld && o.isBone && o.name === 'DEF-head') restHeadWorld = o.matrixWorld.clone(); });
+    attachHead();
+    mixer = new THREE.AnimationMixer(heroRoot);
+    mixer.addEventListener('finished', (ev) => {
+      const nm = ev.action && ev.action.getClip ? ev.action.getClip().name : '';
+      if (pausedForShot) return;
+      if (HOLD_LAST.has(nm)) { updatePill(' · hold'); return; }
+      playClip(DEFAULT_CLIP);
+    });
+    const added = buildClips();
+    buildButtons();
+    const dat = meta.data;
+    subInfo.innerHTML = 'Great Sword Pack 리타게팅 · <b>' + added + '</b>클립 · ' + meta.bones + '본 · DEF 뼈대(warrior-apose-rigged.glb) · ' + Math.round((dat ? JSON.stringify(dat).length : 0) / 1024) + 'KB JSON';
+    if (added > 0) { playClip(DEFAULT_CLIP); ready = true; }
+    loading.style.display = 'none';
+    showDiag('greatsword-anim-preview · clips ' + clips.size + ' · missing bones ' + meta.missingBones.length);
+  }, (ev) => {
+    if (ev && ev.total) { const p = Math.min(100, Math.round(ev.loaded / ev.total * 100)); barFill.style.width = p + '%'; loadStatus.textContent = '모델 내려받는 중… ' + p + '%'; }
+  }, (err) => { loadStatus.textContent = 'GLB 로드 실패: ' + (err && err.message ? err.message : err); });
+
+  new THREE.GLTFLoader().load(HEAD_URL, (gltf) => { headGltf = gltf; attachHead(); }, undefined, () => {});
+
+  fetch(DATA_URL).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then((dat) => {
+    meta.data = dat;
+    if (heroRoot) { const added = buildClips(); buildButtons(); if (added && !ready) { playClip(DEFAULT_CLIP); ready = true; } loading.style.display = 'none'; }
+  }).catch((e) => { loadStatus.textContent = '리타게팅 JSON 로드 실패: ' + (e && e.message ? e.message : e); });
+
+  // ---- render loop ----
+  const clock = new THREE.Clock();
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, clock.getDelta());
+    if (mixer && !pausedForShot) mixer.update(dt);
+    if (heroRoot) heroRoot.updateMatrixWorld(true);
+    renderer.render(scene, camera);
+  }
+  animate();
+
+  // ---- QA / 캡처 API ----
+  window.__gsState = () => ({ ready, clips: clips.size, current: currentClipName, paused: pausedForShot, model: 'warrior-apose-rigged.glb', bones: meta.bones, meshes: meta.meshes, missingBones: meta.missingBones.slice(0, 5), clipNames: [...clips.keys()] });
+  window.__gsPauseAt = (name, frac) => {
+    const clip = clips.get(name); if (!clip || !mixer) return false;
+    pausedForShot = true;
+    mixer.stopAllAction();
+    const act = mixer.clipAction(clip);
+    act.reset(); act.setLoop(THREE.LoopOnce, 1); act.clampWhenFinished = true; act.play();
+    currentAction = act; currentClipName = name;
+    let T = clip.duration * Math.max(0, Math.min(1, frac));
+    if (frac >= 1) T = clip.duration - 0.0005;
+    const steps = Math.max(1, Math.round(T / 0.016));
+    for (let i = 0; i < steps; i++) mixer.update(T / steps);
+    heroRoot.updateMatrixWorld(true);
+    updatePill(' ' + Math.round(frac * 100) + '%'); setActiveBtn(name);
+    return true;
+  };
+  window.__gsResume = () => { pausedForShot = false; playClip(DEFAULT_CLIP); };
+  window.__gsSetCam = (o) => {
+    if (typeof o.yaw === 'number') orbit.yaw = o.yaw;
+    if (typeof o.pitch === 'number') orbit.pitch = o.pitch;
+    if (typeof o.dist === 'number') orbit.dist = o.dist;
+    if (typeof o.targetY === 'number') orbit.targetY = o.targetY;
+    if (typeof o.targetX === 'number') orbit.targetX = o.targetX;
+    if (typeof o.targetZ === 'number') orbit.targetZ = o.targetZ;
+    applyCamera();
+  };
+  window.__gsBoneY = (names) => {
+    const out = {};
+    (names || ['DEF-hips', 'DEF-head', 'DEF-foot.L', 'DEF-foot.R', 'DEF-toe.L', 'DEF-toe.R', 'DEF-hand.L', 'DEF-hand.R']).forEach((n) => {
+      const b = findBone(n); if (b) { const v = new THREE.Vector3(); b.getWorldPosition(v); out[n] = +v.y.toFixed(4); }
+    });
+    return out;
+  };
+  window.__gsBonePos = (names) => {
+    const out = {};
+    (names || ['DEF-hips', 'DEF-head', 'DEF-hand.L', 'DEF-hand.R', 'DEF-foot.L', 'DEF-foot.R']).forEach((n) => {
+      const b = findBone(n); if (b) { const v = new THREE.Vector3(); b.getWorldPosition(v); out[n] = [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)]; }
+    });
+    return out;
+  };
+  window.__gsPlay = playClip;
+})();
+</script>
+</body>
+</html>

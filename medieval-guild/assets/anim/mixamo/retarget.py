@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Mixamo (mixamorig:*, 65 bones, FBX 7.7) -> warrior-apose-rigged.glb (DEF-*, 53 joints) real mocap retarget.
 
-Four profiles (`python3 retarget.py` = knight, `--pack archer` = archer, `--pack mage` = mage, `--pack rogue` = rogue):
-  knight  — Mixamo 'Sword And Shield' 17 clips -> knight-mixamo-retarget.json (v11, unchanged output)
-  archer  — Mixamo 'Pro Longbow Pack' 16 clips -> archer-mixamo-retarget.json (same JSON format/quantization)
-  mage    — Mixamo 'Pro Magic Pack' 16 clips -> mage-mixamo-retarget.json (same JSON format/quantization)
-  rogue   — Mixamo 'Action Adventure Pack' + 7 single clips (rogue stealth/dual-dagger/evasion) -> rogue-mixamo-retarget.json
+Five profiles (`python3 retarget.py` = knight, `--pack archer`, `--pack mage`, `--pack rogue`, `--pack greatsword`):
+  knight     — Mixamo 'Sword And Shield' 17 clips -> knight-mixamo-retarget.json (v11, unchanged output)
+  archer     — Mixamo 'Pro Longbow Pack' 16 clips -> archer-mixamo-retarget.json (same JSON format/quantization)
+  mage       — Mixamo 'Pro Magic Pack' 16 clips -> mage-mixamo-retarget.json (same JSON format/quantization)
+  rogue      — Mixamo 'Action Adventure Pack' + 7 single clips (rogue stealth/dual-dagger/evasion) -> rogue-mixamo-retarget.json
+  greatsword — Mixamo 'Great Sword Pack' 16 clips -> greatsword-mixamo-retarget.json (same JSON format/quantization)
 
 Method (same as v10 PR #745 — motion curves of the 7 existing clips are NOT changed):
   For every mapped bone b:
@@ -147,6 +148,28 @@ ROGUE_CLIPS = [
     ('action-adventure-pack/hard landing.fbx', 'Rg_Land', False, 'xz'),           # 착지 (원본 Z 38.5cm + X 17.8cm)
 ]
 
+# ---- greatsword: Mixamo 'Great Sword Pack' (51 clips, work/mixamo-packs/greatsword/) — 16 core clips ----
+# Pack clips carry root motion (no In-Place option in the pack zip) -> walk/run lock Z, spin/jump attack and
+# block transitions lock XZ, death locks Z, strafes lock X (lateral); idle/attack/block-idle/impact are in-place in source.
+GREATSWORD_CLIPS = [
+    ('great sword idle.fbx', 'Gs_Idle', True, ''),                         # 대기 (in-place, loop 0.0°)
+    ('great sword walk.fbx', 'Gs_Walk', True, 'z'),                        # 걷기 (Z +151.5cm root motion locked)
+    ('great sword run (2).fbx', 'Gs_Run', True, 'z'),                      # 질주 (Z +261.3cm locked)
+    ('great sword slash.fbx', 'Gs_Slash_1', False, 'z'),                   # 1연타: 수평 베기 (Z +35.5cm locked)
+    ('great sword slash (3).fbx', 'Gs_Slash_2', False, 'z'),               # 2연타: 내려찍기 (Z +75.0cm locked)
+    ('great sword slash (4).fbx', 'Gs_Slash_3', False, 'z'),               # 3연타: 전진 휘두르기 (Z +115.2cm locked)
+    ('great sword high spin attack.fbx', 'Gs_Spin_Attack', False, 'xz'),   # 회전 베기 특수기 (Z +238.4cm)
+    ('great sword jump attack.fbx', 'Gs_Jump_Attack', False, 'xz'),        # 도약 내려치기 강타 (Z +324.6cm)
+    ('great sword blocking (2).fbx', 'Gs_Block_Idle', True, ''),           # 방어 유지 (in-place, loop 0.0°)
+    ('great sword blocking.fbx', 'Gs_Block_Enter', False, 'xz'),           # 방어 진입: 대기 → 방어 자세
+    ('great sword blocking (3).fbx', 'Gs_Block_Exit', False, 'xz'),        # 방어 해제: 방어 자세 → 대기
+    ('great sword impact (2).fbx', 'Gs_Impact', False, ''),                # 피격 (전방, 뒤로 25cm 밀렸다 복귀, in-place)
+    ('great sword impact.fbx', 'Gs_Impact_Blocked', False, ''),            # 방어 피격 (방어 자세 시작/종료, in-place)
+    ('two handed sword death (2).fbx', 'Gs_Death', False, 'z'),            # 앞으로 쓰러져 사망 (Z 잠금 + 전신 지면 클램프)
+    ('great sword strafe.fbx', 'Gs_Strafe_L', True, 'x'),                  # 좌측 스트레이프 (X +129.4cm locked)
+    ('great sword strafe (2).fbx', 'Gs_Strafe_R', True, 'x'),              # 우측 스트레이프 (X -148.4cm locked)
+]
+
 # ---- profile selection (env RETARGET_PACK or --pack) ----
 _ARGS = sys.argv[1:]
 PACK = _ARGS[_ARGS.index('--pack') + 1] if '--pack' in _ARGS else _os.environ.get('RETARGET_PACK', 'knight')
@@ -196,9 +219,20 @@ PROFILES = {
         'method': 'same as knight v11: world-delta + anatomical rest-frame alignment (A-pose↔T-pose); hips scaled to leg length; ground-contact clamp, roll full-body clamp (head/spine/shoulders/arms/legs/hands), walk/run/sneak Z-XZ lock, rolls/dodge/land XZ lock; int16-quantized quats/hips',
         'pack': 'Mixamo Action Adventure Pack (9 of 22) + single rogue clips (7 of 7)',
     },
+    'greatsword': {
+        'clips': GREATSWORD_CLIPS,
+        'mix': '/workspace/work/mixamo-packs/greatsword/',
+        'out': 'greatsword-mixamo-retarget.json',
+        'version': 1,
+        'l_finger_keep': 1.0,    # 양손 대검: 양손 주먹 그립을 모캡 그대로 유지(양손 모두)
+        'body_clamp': {'Gs_Death': 'prone_death'},
+        'generator': 'retarget.py — Mixamo Great Sword Pack (X Bot 30fps, FBX 7.7) → warrior-apose-rigged.glb (DEF-* 53 joints)',
+        'method': 'same as knight v11: world-delta + anatomical rest-frame alignment (A-pose↔T-pose); hips scaled to leg length; ground-contact clamp, death prone body clamp; walk/run Z lock, spin/jump-attack/block-enter/exit XZ lock, death Z lock, strafe X lock; int16-quantized quats/hips',
+        'pack': 'Mixamo Great Sword Pack (16 of 51 clips)',
+    },
 }
 if PACK not in PROFILES:
-    raise SystemExit('unknown pack %r (knight|archer|mage|rogue)' % PACK)
+    raise SystemExit('unknown pack %r (knight|archer|mage|rogue|greatsword)' % PACK)
 CFG = PROFILES[PACK]
 CLIPS = CFG['clips']
 MIX = _os.environ.get('MIXAMO_FBX_DIR', CFG['mix'])
@@ -367,6 +401,14 @@ def main():
                          ('DEF-neck', 0.13), ('DEF-head', 0.11), ('DEF-shoulder.L', 0.12), ('DEF-shoulder.R', 0.12),
                          ('DEF-upper_arm.L', 0.10), ('DEF-upper_arm.R', 0.10),
                          ('DEF-forearm.L', 0.06), ('DEF-forearm.R', 0.06), ('DEF-hand.L', 0.05), ('DEF-hand.R', 0.05)]
+        elif clamp_kind == 'prone_death':
+            # death falling face down: the body ends lying on the floor, so ankle / knee / wrist rest heights
+            # are the lying ones (not the standing 0.10 foot / 0.02 toe thresholds) — otherwise the whole body
+            # is lifted ~12cm by the stretched foot and floats above the ground.
+            contacts = [('DEF-toe.L', 0.02), ('DEF-toe.R', 0.02), ('DEF-foot.L', 0.03), ('DEF-foot.R', 0.03),
+                        ('DEF-shin.L', 0.05), ('DEF-shin.R', 0.05),
+                        ('DEF-hips', 0.11), ('DEF-spine.002', 0.10), ('DEF-spine.003', 0.105), ('DEF-neck', 0.09), ('DEF-head', 0.09),
+                        ('DEF-hand.L', 0.04), ('DEF-hand.R', 0.04)]
         def fk_worlds(qq, hip_local_world):
             Wt = {}
             def rec(d):
