@@ -24,7 +24,7 @@
  * ========================================================================== */
 
 export const MODULE_ID = 'act1_hud_v3';
-export const MODULE_VERSION = '1.4.0';
+export const MODULE_VERSION = '1.4.1';
 
 /* ──────────────────────────────────────────────────────────────────────────
  * SVG 아이콘 — 확정 시안 화법
@@ -62,6 +62,11 @@ const SVG_DEFS =
   '<linearGradient id="hv3-gold-hi" x1="0" y1="0" x2="0" y2="1">' +
   '<stop offset="0" stop-color="#fffbe9"/><stop offset=".5" stop-color="#f3d28a"/>' +
   '<stop offset="1" stop-color="#b9873f"/>' +
+  '</linearGradient>' +
+  /* 빈 요리 슬롯 워터마크(웜브론즈) — 슬롯 2칸이 같은 그라데이션을 공유(중복 id 0) */
+  '<linearGradient id="hv3wm-bronze" x1="0" y1="0" x2="0" y2="1">' +
+  '<stop offset="0" stop-color="#ffecc2"/><stop offset=".48" stop-color="#d2a866"/>' +
+  '<stop offset="1" stop-color="#7c5a2e"/>' +
   '</linearGradient>' +
   '</defs></svg>';
 
@@ -194,7 +199,6 @@ const SLOT_GROUPS = [
 /* 빈 퀵슬롯 워터마크 — 그룹 용도를 한눈에 알려주는 작은 반투명 실루엣 */
 const SLOT_WM = {
   wmCook: '<svg viewBox="0 0 40 40" aria-hidden="true" focusable="false">'
-    + '<defs><linearGradient id="hv3wm-bronze" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffecc2"/><stop offset=".48" stop-color="#d2a866"/><stop offset="1" stop-color="#7c5a2e"/></linearGradient></defs>'
     + '<ellipse cx="20" cy="33" rx="13.4" ry="3.6" fill="none" stroke="url(#hv3wm-bronze)" stroke-width="1.5"/>'
     + '<ellipse cx="20" cy="32.4" rx="8.4" ry="1.9" fill="none" stroke="#ffe9ba" stroke-opacity=".42" stroke-width=".8"/>'
     + '<g fill="url(#hv3wm-bronze)" stroke="#241608" stroke-width=".5" stroke-linejoin="round">'
