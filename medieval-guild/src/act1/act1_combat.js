@@ -1569,6 +1569,7 @@
     setZone('homestead', '고향 마을 길목', '남서쪽 언덕 — 아버지의 오두막 앞');
     toast('바깥 — 익숙한 흙냄새가 난다');
     A1.updateHud();
+    autosave('zone');   /* #67 — 마지막 저장 위치(밖) 갱신 */
   }
 
   function reenterCabin() {
@@ -1580,6 +1581,7 @@
     sfx('portal');
     setZone('cabin', '외진 오두막', '아버지가 남긴 집 — 등불 하나가 켜져 있다');
     A1.updateHud();
+    autosave('zone');   /* #67 — 마지막 저장 위치(오두막 안) 갱신 */
   }
 
   var INDOOR_STATE = { chestDone: false, cinemaDone: false, doorOpen: false };
@@ -1601,6 +1603,7 @@
     toast(icoSvg('door') + ' 촌장집에 들어섰다');
     sfx('door'); sfx('portal');
     A1.updateHud();
+    autosave('zone');   /* #67 — 마지막 저장 위치(촌장집 안) 갱신 */
   }
   function exitChiefHouse() {
     if (A1.mode !== 'chief') return;
@@ -1613,6 +1616,7 @@
     toast(icoSvg('door') + ' 촌장집 밖으로 나섰다');
     sfx('door'); sfx('portal');
     A1.updateHud();
+    autosave('zone');   /* #67 — 마지막 저장 위치(촌장집 밖) 갱신 */
   }
   var LETTER_POP = { open: false };
   function openLetterPopup() {
@@ -5109,7 +5113,7 @@
    *  · 재접속 시 저장본이 있으면 「이어하기」 복원(직업이 같을 때) — 없으면 새로 시작
    *  · 사망 → 최근 모닥불/오두막 체크포인트 좌표로 HP/MP 풀 회복 복귀 · 장비/유품/골드 손실 0
    * ══════════════════════════════════════════════════════════════════════════ */
-  var SAVE_UI = { last: null, count: 0, resumed: false, resumedAt: null, error: null, saveCount: 0 };
+  var SAVE_UI = { last: null, count: 0, resumed: false, resumedAt: null, error: null, saveCount: 0, location: null };
   function itemByIdForSave(id) {
     if (!id) return null;
     if (id === 'heirloom') return heirloomItem();
@@ -5134,8 +5138,30 @@
       relic: S.relic || null, ultGauge: S.ultGauge || 0,
       equipped: eq, backpack: S.backpack.map(function (it) { return it && it.id || null; }),
       stats: (W && W.stats && W.stats.serialize) ? W.stats.serialize() : null,
-      respawn: (W && W.respawn && W.respawn.serialize) ? W.respawn.serialize() : null
+      respawn: (W && W.respawn && W.respawn.serialize) ? W.respawn.serialize() : null,
+      /* #67 이어하기 — 마지막 저장 위치(존·좌표·방향) + 오두막/촌장집 진행 상태 */
+      location: saveLocationSnapshot(),
+      cabinState: { cinemaDone: !!INDOOR_STATE.cinemaDone, chestDone: !!INDOOR_STATE.chestDone, doorOpen: !!WORLD.INDOOR.doorOpen },
+      chiefLetter: !!CHIEF_STATE.letterDone
     };
+  }
+  /** 현재 진행 위치 스냅샷 — 타이틀 요약(지역) · ?mode=continue 복귀 좌표 단일 기준. */
+  function saveLocationSnapshot() {
+    try {
+      var zid = null;
+      if (A1.mode === 'indoor') zid = 'cabin';
+      else if (A1.mode === 'chief') zid = 'chief_house';
+      else if (A1.mode === 'outdoor') zid = 'village';
+      else if (A1.mode === 'east') zid = 'east_field';
+      else if (A1.mode === 'inn') zid = 'inn';
+      else if (A1.mode === 'well') zid = 'well_secret';
+      else if (A1.mode === 'dungeon') zid = EXT.zoneId || null;
+      return {
+        zoneId: zid, mode: A1.mode || null,
+        x: Math.round(player.x * 1000) / 1000, z: Math.round(player.z * 1000) / 1000, yaw: Math.round(player.yaw * 1000) / 1000,
+        label: S.zoneName || null, zone: S.zone || null
+      };
+    } catch (e) { return null; }
   }
   function autosave(event) {
     var W = wired(); if (!W || !W.save) return null;
@@ -5174,6 +5200,16 @@
       try { W.stats = W.playerStats.restorePlayerStats(p.stats, { maxLevel: CFG.MAX_LEVEL }); } catch (e) { /* noop */ }
     }
     if (W && W.respawn && p.respawn && typeof W.respawn.restore === 'function') { try { W.respawn.restore(p.respawn); } catch (e2) {} }
+    /* 오두막·촌장집 진행 상태 복원(구버전 저장본에 없으면 기존 값 유지) */
+    if (p.cabinState && typeof p.cabinState === 'object') {
+      INDOOR_STATE.cinemaDone = !!p.cabinState.cinemaDone;
+      INDOOR_STATE.chestDone = !!p.cabinState.chestDone;
+      INDOOR_STATE.doorOpen = !!p.cabinState.doorOpen;
+      try { if (WORLD.INDOOR) WORLD.INDOOR.doorOpen = INDOOR_STATE.doorOpen; } catch (e3) {}
+      try { if (WORLD.setCabinChestOpen) WORLD.setCabinChestOpen(INDOOR_STATE.chestDone ? 1 : 0); } catch (e4) {}
+    } else if (p.heirloom) { INDOOR_STATE.chestDone = true; INDOOR_STATE.cinemaDone = true; }
+    if (p.chiefLetter !== undefined) CHIEF_STATE.letterDone = !!p.chiefLetter;
+    else if (p.letter) CHIEF_STATE.letterDone = true;
     recalcStats();
     S.hp = Math.min(S.maxHp, Math.max(1, Number.isFinite(p.hp) ? p.hp : S.maxHp));
     S.mp = Math.min(S.maxMp, Math.max(0, Number.isFinite(p.mp) ? p.mp : S.maxMp));
@@ -5188,6 +5224,7 @@
         var ok = applySavePayload(r.payload);
         if (ok) {
           SAVE_UI.resumed = true; SAVE_UI.resumedAt = r.savedAt || null;
+          SAVE_UI.location = (r.payload && r.payload.location && typeof r.payload.location === 'object') ? r.payload.location : null;
           attachWeapon(); syncHeroEquipment();
           toast(icoSvg('lantern') + ' 이어하기 — 저장된 여정을 이어갑니다 (Lv ' + S.level + ')' + (r.recovered ? ' · 백업 복구' : ''));
           return true;
@@ -5229,7 +5266,9 @@
   A1.saveState = function () {
     var W = wired();
     var st = null; try { st = W && W.save ? W.save.getState() : null; } catch (e) {}
-    return { last: SAVE_UI.last, count: SAVE_UI.count, resumed: SAVE_UI.resumed, resumedAt: SAVE_UI.resumedAt, error: SAVE_UI.error, save: st };
+    return { last: SAVE_UI.last, count: SAVE_UI.count, resumed: SAVE_UI.resumed, resumedAt: SAVE_UI.resumedAt, error: SAVE_UI.error, save: st,
+      bootMode: BOOT_MODE, location: SAVE_UI.location, restored: BOOT_SAVE_META.restored === true,
+      restoredZone: BOOT_SAVE_META.zoneId || null, restoredPos: BOOT_SAVE_META.restored ? { x: BOOT_SAVE_META.x, z: BOOT_SAVE_META.z } : null, restoreReason: BOOT_SAVE_META.reason || null };
   };
   A1.respawnState = function () {
     var W = wired(); var st = null; try { st = W && W.respawn ? W.respawn.getState() : null; } catch (e) {}
@@ -8256,16 +8295,179 @@
     if ((S.frames % 20) === 0) { try { preloadTick(); } catch (e) { PRELOAD.errors.tick = String(e && e.message || e); } }
   }
 
+  /* ══════════════════════════════════════════════════════════════════════════
+   * #67 첫 화면 [이어하기] / [새로 시작하기] — ?mode=continue / ?mode=new 분기
+   *  · mode=continue : 저장본을 실제 위치·레벨·장비·퀘스트 그대로 복원(기상 컷신 Skip → 마지막 저장 위치 복귀)
+   *  · mode=new      : 기존 저장 초기화 후 새 여정 — 오두막 침대 기상부터
+   *  · mode 없음(기존 링크·QA) : 기존 동작 그대로(저장본 적용 후 침대 기상)
+   * ══════════════════════════════════════════════════════════════════════════ */
+  var BOOT_MODE = null;
+  var BOOT_SAVE_META = { mode: null, active: false, restored: false, zoneId: null, x: null, z: null, yaw: null, reason: null };
+  var ZONE_RESTORE_META = {
+    cabin: { name: '외진 오두막', sub: '아버지가 남긴 집 — 등불 하나가 켜져 있다' },
+    village: { name: '작은 고향 마을', sub: '여관 · 대장간 · 우물 · 모닥불 — 언젠가 성채가 될 내 터전' },
+    chief_house: { name: '촌장집', sub: '촌장의 서재 — 벽난로와 아덴 지도가 놓인 방' },
+    east_field: { name: '동쪽 초보 사냥터', sub: '초원 입구 → 소나무 숲 언덕 → 낡은 망루 폐허' },
+    inn: { name: '여관 「잿빛 멧돼지」', sub: '강돌 벽난로 · 긴 참나무 바 · 2층 다락 침대에서 푹 쉬기' },
+    well_secret: { name: '우물 지하 비밀 수로', sub: '젖은 돌벽과 얕은 물결 — 우물 사다리 · 여관 비밀 계단 · 깊숙한 철문' },
+    dungeon_wolf: { name: '버려진 늑대 굴', sub: '천장 채광 구멍 · 지하 개울 · 뿌리 아치' },
+    dungeon_ore: { name: '숨겨진 광맥 굴', sub: '목재 지지대 · 곡선 광차 레일 · 푸른 마석 광맥' },
+    dungeon_crypt: { name: '잊혀진 지하 묘지', sub: '고딕 아치 열주 회랑 · 깨진 석관 · 푸른 달빛 제단' }
+  };
+  var CONTINUE_ZONE_ORDER = ['cabin', 'village', 'chief_house', 'east_field', 'inn', 'well_secret', 'dungeon_wolf', 'dungeon_ore', 'dungeon_crypt'];
+
+  /** [새로 시작하기] — 기존 저장(메인 + .bak + 구 라우터 상태) 초기화 */
+  function clearSaveForNewStart() {
+    var W2 = wired();
+    try { if (W2 && W2.save && typeof W2.save.clear === 'function') W2.save.clear(); } catch (e) {}
+    try {
+      localStorage.removeItem('darksalt_act1.auto.save_envelope_v1');
+      localStorage.removeItem('darksalt_act1.auto.save_envelope_v1.bak');
+      localStorage.removeItem('act1_world_router_state_v1');
+    } catch (e2) {}
+    SAVE_UI.resumed = false; SAVE_UI.resumedAt = null; SAVE_UI.location = null;
+  }
+  function zoneMetaForRestore(zoneId) {
+    var z = null;
+    try { if (EXT.router && EXT.router.getZone) z = EXT.router.getZone(zoneId); } catch (e) {}
+    if (!z) { try { if (EXT.routerMod && EXT.routerMod.getZone) z = EXT.routerMod.getZone(zoneId); } catch (e2) {} }
+    if (z && z.name) return { name: z.name, sub: z.sub || '' };
+    return ZONE_RESTORE_META[zoneId] || ZONE_RESTORE_META.village;
+  }
+  function continueBounds(zoneId) {
+    if (zoneId === 'cabin') return { minX: -2.80, maxX: 2.80, minZ: -2.32, maxZ: 2.32 };
+    if (zoneId === 'chief_house') return { minX: -3.54, maxX: 3.54, minZ: -2.94, maxZ: 2.94 };
+    if (zoneId === 'village') return { minX: -53, maxX: 45, minZ: -41, maxZ: 39 };
+    if (zoneId === 'east_field') return ZONE_BOUNDS.east || { minX: 2.6, maxX: 133, minZ: -30, maxZ: 28 };
+    return ZONE_BOUNDS[zoneId] || null;
+  }
+  function continueDefaultSpawn(zoneId) {
+    if (zoneId === 'cabin') { var wk = wakeSpot(); return { x: wk.x, z: wk.z, yaw: wk.yaw }; }
+    if (zoneId === 'chief_house') {
+      try { var an = WORLD.getChiefAnchors ? WORLD.getChiefAnchors() : null; if (an && an.spawn) return an.spawn; } catch (e) {}
+      return { x: 2.82, z: 1.52, yaw: -2.59 };
+    }
+    if (zoneId === 'village') return { x: 0.0, z: 4.2, yaw: Math.PI };
+    if (zoneId === 'east_field') return { x: 68.6, z: -1.4, yaw: 2.0707963267948966 };
+    try {
+      if (EXT.routerMod && typeof EXT.routerMod.resolveSpawn === 'function') {
+        var sp = EXT.routerMod.resolveSpawn(zoneId, 'default');
+        if (sp && sp.ok) return { x: sp.x, z: sp.z, yaw: sp.yaw || 0 };
+      }
+    } catch (e2) {}
+    return { x: 0, z: 0, yaw: Math.PI };
+  }
+  /** 저장 payload.location(＋구버전 폴백: respawn 체크포인트)으로 복귀 대상 결정 */
+  function resolveContinueTarget() {
+    var loc = SAVE_UI.location;
+    var zoneId = (loc && typeof loc.zoneId === 'string' && CONTINUE_ZONE_ORDER.indexOf(loc.zoneId) !== -1) ? loc.zoneId : null;
+    if (!zoneId) {
+      var cp = null, W2 = wired();
+      try { var rs = W2 && W2.respawn ? W2.respawn.getState() : null; cp = rs && rs.activeCheckpoint ? rs.activeCheckpoint.id : null; } catch (e) {}
+      zoneId = cp === 'village_bonfire' ? 'village' : (cp === 'safe_camp_bonfire' ? 'east_field' : 'cabin');
+    }
+    var x = null, z = null, yaw = null;
+    if (loc && loc.zoneId === zoneId && Number.isFinite(Number(loc.x)) && Number.isFinite(Number(loc.z))) {
+      x = Number(loc.x); z = Number(loc.z);
+      yaw = Number.isFinite(Number(loc.yaw)) ? Number(loc.yaw) : null;
+      var b = continueBounds(zoneId);
+      if (b) { x = clamp(x, b.minX, b.maxX); z = clamp(z, b.minZ, b.maxZ); }
+    }
+    if (x == null || z == null) {
+      var def = continueDefaultSpawn(zoneId); x = def.x; z = def.z;
+      if (yaw == null) yaw = def.yaw;
+    }
+    return { zoneId: zoneId, x: x, z: z, yaw: yaw == null ? Math.PI : yaw };
+  }
+  function finishContinueUi(zoneId, x, z, yaw) {
+    WAKE.active = false; WAKE.done = true; WAKE.skipped = true; WAKE.skipSource = 'continue'; WAKE.phase = 'done';
+    A1.openingState = 'free';
+    setWakeHudHidden(false);
+    var eye = document.getElementById('a1WakeEye'); if (eye) eye.style.opacity = '0';
+    try { if (player.heroRig && player.heroRig.setWakePose) player.heroRig.setWakePose(null); } catch (e) {}
+    var gy = (A1.mode === 'indoor' || A1.mode === 'chief') ? 0 : (WORLD.groundY ? WORLD.groundY(x, z) : 0);
+    player.x = x; player.z = z; player.yaw = yaw;
+    if (player.group) {
+      player.group.rotation.order = 'YXZ';
+      player.group.rotation.set(0, yaw, 0);
+      player.group.position.set(x, gy, z);
+      player.group.rotation.order = 'XYZ';
+    }
+    BOOT_SAVE_META.restored = true; BOOT_SAVE_META.zoneId = zoneId;
+    BOOT_SAVE_META.x = Math.round(x * 100) / 100; BOOT_SAVE_META.z = Math.round(z * 100) / 100; BOOT_SAVE_META.yaw = Math.round(yaw * 100) / 100;
+    zoneTimer = 2.6; var zb = el('a1Zone'); if (zb) zb.style.opacity = '1';
+    A1.updateHud(); if (A1.drawMinimap) A1.drawMinimap();
+    toast(icoSvg('lantern') + ' 이어하기 — 저장된 여정을 이어갑니다 (Lv ' + S.level + ')');
+    A1.continueRestore = { done: true, zoneId: zoneId, x: BOOT_SAVE_META.x, z: BOOT_SAVE_META.z, yaw: BOOT_SAVE_META.yaw };
+  }
+  /** ?mode=continue — 기상 컷신 없이 마지막 저장 위치(존·좌표)로 복귀. 완료 후 done() 호출 */
+  function restoreContinueJourney(done) {
+    var tgt = resolveContinueTarget();
+    var zoneId = tgt.zoneId, meta = zoneMetaForRestore(zoneId);
+    function fallbackVillage(reason) {
+      BOOT_SAVE_META.reason = reason || 'fallback_village';
+      try { WORLD.exitToOutdoor(player.group); } catch (e0) {}
+      if (player.heroRig && player.heroRig.setScene) { try { player.heroRig.setScene(WORLD.scene); } catch (e1) {} }
+      A1.mode = 'outdoor'; A1.doorOpening = false;
+      var vm = zoneMetaForRestore('village');
+      setZone('village', vm.name, vm.sub);
+      finishContinueUi('village', 0.0, 4.2, Math.PI);
+      done();
+    }
+    if (zoneId === 'cabin') {
+      A1.mode = 'indoor';
+      if (player.group && player.group.parent !== WORLD.INDOOR.scene) { try { WORLD.enterIndoor(player.group); } catch (e) {} }
+      if (player.heroRig && player.heroRig.setScene) { try { player.heroRig.setScene(WORLD.INDOOR.scene); } catch (e2) {} }
+      setZone('cabin', meta.name, meta.sub);
+      finishContinueUi('cabin', tgt.x, tgt.z, tgt.yaw);
+      done();
+      return;
+    }
+    if (zoneId === 'chief_house') {
+      try { if (WORLD.enterChiefHouse) WORLD.enterChiefHouse(player.group); } catch (e3) {}
+      if (player.heroRig && player.heroRig.setScene) { try { player.heroRig.setScene(WORLD.INDOOR.scene); } catch (e4) {} }
+      A1.mode = 'chief'; CHIEF_STATE.visits = Math.max(1, CHIEF_STATE.visits);
+      setZone('chiefHouse', meta.name, meta.sub);
+      finishContinueUi('chief_house', tgt.x, tgt.z, tgt.yaw);
+      done();
+      return;
+    }
+    if (zoneId === 'village') {
+      try { WORLD.exitToOutdoor(player.group); } catch (e5) {}
+      if (player.heroRig && player.heroRig.setScene) { try { player.heroRig.setScene(WORLD.scene); } catch (e6) {} }
+      A1.mode = 'outdoor'; A1.doorOpening = false;
+      setZone('village', meta.name, meta.sub);
+      finishContinueUi('village', tgt.x, tgt.z, tgt.yaw);
+      done();
+      return;
+    }
+    /* 동쪽 사냥터 · 여관 · 우물 비밀 수로 · 던전 — 씬 로드 후 단일 파이프라인(enterZoneDirect)으로 복귀 */
+    applyZoneScene(zoneId).then(function (ok) {
+      if (!ok) { fallbackVillage('scene_unavailable'); return; }
+      enterZoneDirect(zoneId, { x: tgt.x, z: tgt.z, yaw: tgt.yaw, spawnTag: 'continue' }, { zoneName: meta.name, zoneSub: meta.sub });
+      finishContinueUi(zoneId, tgt.x, tgt.z, tgt.yaw);
+      done();
+    }, function () { fallbackVillage('scene_error'); });
+  }
+
   /* ------------------------------------------------------ 부트 */
   function boot() {
     try {
       var params = new URLSearchParams(location.search);
-      var cls = (params.get('class') || 'warrior').toLowerCase();
+      var modeParam = (params.get('mode') || '').toLowerCase();
+      BOOT_MODE = (modeParam === 'continue' || modeParam === 'new') ? modeParam : null;
+      BOOT_SAVE_META.mode = BOOT_MODE;
+      if (BOOT_MODE === 'new') clearSaveForNewStart();   /* [새로 시작하기] — 이전 기록 초기화 후 침대 기상 */
+      var savedHint = null;
+      if (BOOT_MODE === 'continue') {
+        try { var rs0 = wired() && wired().save ? wired().save.resume() : null; if (rs0 && rs0.canResume && rs0.payload) savedHint = rs0.payload; } catch (e0) {}
+      }
+      var cls = (params.get('class') || (savedHint && savedHint.classId) || 'warrior').toLowerCase();
       if (!CFG.CLASSES[cls]) cls = 'warrior';
       S.classId = cls;
       /* 노을 절벽에서 고른 성별(m|f) · 이름 — URL 쿼리 그대로 오두막 실내 모험자로 시작 */
-      S.gender = cleanGender(params.get('gender'));
-      S.heroName = cleanHeroName(params.get('name'));
+      S.gender = cleanGender(params.get('gender') || (savedHint && savedHint.gender));
+      S.heroName = cleanHeroName(params.get('name') || (savedHint && savedHint.heroName));
       if (params.get('act1qa') === '1') S.qaFast = true;
 
       var c = CFG.CLASSES[cls];
@@ -8380,17 +8582,31 @@
 
   /* ── 2026-12-26 1탄(IMG_3625) — 부트 로딩 보호: 회색 더미 대신 부트 화면 → 실제 Mixamo 주인공이 ready 인 순간만 오프닝 시작 ── */
   var BOOTWAIT = { active: false, timer: 0, t0: 0, done: false, reason: null, errShown: false };
-  function finishBoot(reason) {
-    if (BOOTWAIT.done) return;
-    BOOTWAIT.done = true; BOOTWAIT.active = false; BOOTWAIT.reason = reason || 'hero-ready';
-    clearInterval(BOOTWAIT.timer); BOOTWAIT.timer = 0;
+  function hideBootScreen() {
     var boot = el('a1Boot');
     if (boot) {
       boot.classList.add('is-leaving');
       setTimeout(function () { boot.classList.add('a1-hidden'); boot.classList.remove('is-leaving'); }, 480);
     }
+  }
+  function finishBoot(reason) {
+    if (BOOTWAIT.done) return;
+    BOOTWAIT.done = true; BOOTWAIT.active = false; BOOTWAIT.reason = reason || 'hero-ready';
+    clearInterval(BOOTWAIT.timer); BOOTWAIT.timer = 0;
     A1.booted = true;
     A1.bootReadyAt = nowMs();
+    if (BOOT_MODE === 'continue' && SAVE_UI.resumed) {
+      /* #67 이어하기 — 저장 위치 복귀가 끝날 때까지 부트 화면을 유지한 뒤 HUD 표시 */
+      var subEl = document.querySelector('#a1Boot .boot-card span');
+      if (subEl) subEl.textContent = '저장된 여정을 불러오는 중…';
+      BOOT_SAVE_META.active = true;
+      restoreContinueJourney(function () {
+        BOOT_SAVE_META.active = false;
+        hideBootScreen();
+      });
+      return;
+    }
+    hideBootScreen();
     startWakeOpening();
     try { preloadKick(); } catch (e) { /* #49 — 오두막 단계에서 마을 준비 시작 */ }
   }

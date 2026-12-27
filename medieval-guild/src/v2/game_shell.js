@@ -4,6 +4,12 @@
 //         → ./act1.html?class=…&gender=m|f&name=… (선택한 직업·성별·이름 그대로 1막 오두막 실내 진입)
 //         → 침대 기상 클로즈업 → 상자 클로즈업 → 20초 회상 → 상자 열기 → 아버지의 유품 수령 → 문 → 고향 마을.
 // · 재방문(트레일러 flag 설정됨): 타이틀 → [여정 시작하기] → 1) 노을 절벽 → 2) 상세 → 3) 오두막 → act1.html.
+// · 저장 분기(체크리스트 #67 — 단일 기준 = act1 save_envelope_v1 `darksalt_act1.auto.save_envelope_v1`):
+//     저장 있음 → 타이틀 [🕯️ 이어하기](직업 · Lv.X · 현재 지역 한 줄 요약 → 트레일러 Skip → act1.html?mode=continue 로 저장 위치·레벨·장비·퀘스트 복귀)
+//              + [새로 시작하기](확인 모달 → 초기화 → 오프닝 트레일러 → 노을 절벽 → 오두막 침대 기상, act1.html?mode=new)
+//     저장 없음 → 기존 [🕯️ 여정 시작하기].
+// · act1.html 로는 항상 `mode=new`(새 여정) 또는 `mode=continue`(이어하기)를 넘긴다. 저장/검증은 save_and_respawn.js(createSaveSystem) 정본을 그대로 쓴다.
+// · 개발 링크: ⚔️ 기사 뷰어(viewer-apose.html) 제거(파일 유지) · 🔥 불꽃·오라 랩(viewer-vfx.html)은 유지.
 // · v2 마을(village_scene)은 QA/레거시 훅(window.__v2.enterVillage)으로만 남아 있다 — 본편 흐름은 act1.html 이다.
 // · 1단계 우상단 [🎬 오프닝 다시 보기] · [📢 공지] / 모바일 세로 「가로로 돌려 주세요」 게이트 — opening.js.
 // · 문 훅(여관·대장간·잡화점): interior3d_v95.js(#727) 병합 전에는 준비 토스트만(404 없음),
@@ -17,14 +23,28 @@ import {
 import { createVillageScene } from './village_scene.js';
 import { initCharSelect } from './charselect.js';
 import { initOpening } from './opening.js';
+import { createSaveSystem } from '../act1/save_and_respawn.js';
 
 const $ = (id) => document.getElementById(id);
+
+/* ── #67 저장 분기 — act1 저장 정본(createSaveSystem, slot 'auto' → darksalt_act1.auto.save_envelope_v1) ── */
+const saveSys = createSaveSystem({ slot: 'auto' });
+const ACT1_ZONE_LABEL = {
+  cabin: '외진 오두막', village: '작은 고향 마을', chief_house: '촌장집', east_field: '동쪽 초보 사냥터',
+  inn: '여관 「잿빛 멧돼지」', well_secret: '우물 지하 비밀 수로',
+  dungeon_wolf: '버려진 늑대 굴', dungeon_ore: '숨겨진 광맥 굴', dungeon_crypt: '잊혀진 지하 묘지',
+};
+const CHECKPOINT_ZONE_LABEL = { cabin: '외진 오두막', village_bonfire: '작은 고향 마을', safe_camp_bonfire: '모닥불 야영지 · 동쪽 초보 사냥터' };
+const CLASS_NAME = { warrior: '전사', mage: '마법사', rogue: '도적', ranger: '궁수' };
+const CLASS_ICON = { warrior: '⚔️', mage: '🔮', rogue: '🗡️', ranger: '🏹' };
 
 const state = {
   phase: 'title',          // 'title' | 'trailer' | 'charselect' | 'cabin' | 'village'
   pickId: 'warrior',
   gender: 'M',
   heroName: '아셀',
+  save: null,              // 타이틀 저장 요약(없으면 null)
+  confirmNewOpen: false,   // [새로 시작하기] 확인 모달
   opening: null,
   charselect: null,
   village: null,
@@ -82,9 +102,102 @@ function renderHudZones() {
   }
 }
 
+/* ── #67 저장 읽기 / 요약 / 초기화 ─────────────────────────────────────── */
+function readTitleSave() {
+  try {
+    const r = saveSys.load();
+    if (!r || !r.ok || !r.payload) return null;
+    const p = r.payload;
+    const classId = CLASS_NAME[p.classId] ? p.classId : 'warrior';
+    const level = Number.isFinite(Number(p.level)) ? Math.max(1, Math.floor(Number(p.level))) : 1;
+    const loc = (p.location && typeof p.location === 'object') ? p.location : null;
+    const zoneId = (loc && typeof loc.zoneId === 'string' && ACT1_ZONE_LABEL[loc.zoneId]) ? loc.zoneId : null;
+    const cpId = (p.respawn && typeof p.respawn.checkpointId === 'string') ? p.respawn.checkpointId : null;
+    const rawLabel = (loc && typeof loc.label === 'string' && loc.label.trim()) ? loc.label.trim().slice(0, 24) : '';
+    const region = (zoneId && ACT1_ZONE_LABEL[zoneId]) || CHECKPOINT_ZONE_LABEL[cpId] || rawLabel || '작은 고향 마을';
+    return {
+      classId, className: CLASS_NAME[classId], classIcon: CLASS_ICON[classId],
+      gender: p.gender === 'f' ? 'f' : 'm',
+      heroName: String(p.heroName || '아셀').replace(/[<>]/g, '').trim().slice(0, 12) || '아셀',
+      level, zoneId, region,
+      savedAt: Number(r.savedAt) || 0, recovered: r.recovered === true,
+    };
+  } catch (e) { return null; }
+}
+
+function clearAct1Save() {
+  try { saveSys.clear(); } catch (e) { /* noop */ }
+  try { localStorage.removeItem('act1_world_router_state_v1'); } catch (e) { /* noop */ }
+}
+
+function refreshTitleSaveUI() {
+  const sv = readTitleSave();
+  state.save = sv;
+  const box = $('ov-save'), line = $('save-summary');
+  const bStart = $('btn-start'), bCont = $('btn-continue'), bNew = $('btn-new');
+  if (sv) {
+    if (line) {
+      line.textContent = '';
+      const b = document.createElement('b'); b.textContent = CLASS_NAME[sv.classId];
+      line.appendChild(b);
+      line.appendChild(document.createTextNode(' · Lv.' + sv.level + ' · ' + sv.region));
+    }
+    box?.classList.remove('hidden');
+    bStart?.classList.add('hidden');
+    bCont?.classList.remove('hidden');
+    bNew?.classList.remove('hidden');
+  } else {
+    box?.classList.add('hidden');
+    bStart?.classList.remove('hidden');
+    bCont?.classList.add('hidden');
+    bNew?.classList.add('hidden');
+  }
+  return sv;
+}
+
+/** [이어하기] — 트레일러 건너뛰고 마지막 저장 위치·레벨·장비·퀘스트 그대로 act1 복귀 */
+function continueJourney() {
+  const sv = readTitleSave();
+  if (!sv) { refreshTitleSaveUI(); return null; }
+  const url = './act1.html?mode=continue&class=' + encodeURIComponent(sv.classId) +
+    '&gender=' + (sv.gender === 'f' ? 'f' : 'm') + '&name=' + encodeURIComponent(sv.heroName);
+  state.continueUrl = url;
+  window.location.assign(url);
+  return url;
+}
+
+/* ── [새로 시작하기] 확인 모달 ── */
+function openConfirmNew() {
+  const m = $('confirmNew'); if (!m || state.confirmNewOpen) return false;
+  state.confirmNewOpen = true;
+  m.hidden = false;
+  requestAnimationFrame(() => { if (state.confirmNewOpen) m.classList.add('is-on'); });
+  try { $('confirmNewCancel')?.focus({ preventScroll: true }); } catch (e) { /* noop */ }
+  return true;
+}
+function closeConfirmNew() {
+  const m = $('confirmNew'); if (!m || !state.confirmNewOpen) return;
+  state.confirmNewOpen = false;
+  m.classList.remove('is-on');
+  setTimeout(() => { if (!state.confirmNewOpen) m.hidden = true; }, 240);
+  try { $('btn-new')?.focus({ preventScroll: true }); } catch (e) { /* noop */ }
+}
+/** 확인 시: 저장 초기화 → 오프닝 트레일러(건너뛰기 포함) → 노을 절벽 직업 선택 → 오두막 침대 기상 */
+function startNewJourney() {
+  clearAct1Save();
+  state.save = null;
+  closeConfirmNew();
+  refreshTitleSaveUI();
+  setPhase('trailer');
+  const shown = state.opening ? state.opening.showTrailer('first') : false;
+  if (!shown) openCharSelect();
+  return { saveCleared: !readTitleSave(), trailerOpen: !!(state.opening && state.opening.trailerOpen) };
+}
+
 /* ── 단계 전환 (타이틀 ↔ 노을 절벽 모험자 선택 ↔ 마을) ── */
 function setPhase(phase) {
   state.phase = phase;
+  if (phase === 'title') refreshTitleSaveUI();
   $('ov-title').classList.toggle('hidden', phase !== 'title');
   if (phase === 'charselect') {
     if (!state.charselect) initCharSelectModule();
@@ -185,10 +298,10 @@ function closeInterior() {
   $('interior-root').classList.add('hidden');
 }
 
-/* ── 3→1막 연결 — 선택한 직업·성별·이름을 그대로 act1.html 로 넘긴다 ── */
+/* ── 3→1막 연결 — 선택한 직업·성별·이름을 그대로 act1.html 로 넘긴다 (새 여정: mode=new → 침대 기상) ── */
 function act1Url() {
   const gender = state.gender === 'F' ? 'f' : 'm';
-  return './act1.html?class=' + encodeURIComponent(state.pickId) +
+  return './act1.html?mode=new&class=' + encodeURIComponent(state.pickId) +
     '&gender=' + gender + '&name=' + encodeURIComponent(state.heroName);
 }
 function goToAct1() {
@@ -255,11 +368,21 @@ function init() {
     onCabinSkip: ({ reason } = {}) => { state.cabinExitReason = reason || 'skip'; return goToAct1(); }, // 자동 7초 / 건너뛰기 › → 페이드아웃 → act1.html
   });
   initCharSelectModule();
-  // 첫 접속(localStorage 플래그 미설정)에만 0단계 트레일러 1회 → 노을 절벽 1단계. 재방문은 타이틀부터.
-  if (state.opening.trailerSeen) setPhase('title');
+  const titleSave = refreshTitleSaveUI();
+  // 첫 접속(localStorage 플래그 미설정)에만 0단계 트레일러 1회 → 노을 절벽 1단계. 재방문·저장 있음은 타이틀부터.
+  if (titleSave || state.opening.trailerSeen) setPhase('title');
   else { setPhase('trailer'); state.opening.showTrailer('first'); }
 
   $('btn-start').addEventListener('click', () => { openCharSelect(); });
+  $('btn-continue').addEventListener('click', () => { continueJourney(); });
+  $('btn-new').addEventListener('click', () => { openConfirmNew(); });
+  $('confirmNewClose').addEventListener('click', () => { closeConfirmNew(); });
+  $('confirmNewCancel').addEventListener('click', () => { closeConfirmNew(); });
+  $('confirmNewOk').addEventListener('click', () => { startNewJourney(); });
+  $('confirmNew').addEventListener('click', (e) => { if (e.target === $('confirmNew')) closeConfirmNew(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.confirmNewOpen) { closeConfirmNew(); e.stopPropagation(); }
+  }, true);
   $('btn-reset-view').addEventListener('click', () => focusZone('center'));
   document.querySelectorAll('.door-btn').forEach((b) => b.addEventListener('click', () => openDoor(b.dataset.door)));
 
@@ -286,6 +409,13 @@ function init() {
     act1Url,
     goToAct1,
     openCabinPrologue,
+    // #67 타이틀 저장 분기 QA 훅
+    getTitleSave: () => readTitleSave(),
+    refreshTitleSaveUI,
+    continueJourney,
+    openConfirmNew,
+    closeConfirmNew,
+    startNewJourney,
     // 오프닝 흐름 QA 훅
     replayTrailer: () => state.opening.showTrailer('replay'),
     skipTrailer: () => state.opening.finishTrailer(true),
@@ -323,6 +453,9 @@ function init() {
         heirloom: FATHER_HEIRLOOMS[state.pickId] || null,
         heirloomTag: HEIRLOOM_TAG,
         act1Url: state.act1Url || null,
+        save: state.save ? Object.assign({}, state.save) : null,
+        confirmNewOpen: state.confirmNewOpen === true,
+        continueUrl: state.continueUrl || null,
         partyIds: computeParty(state.pickId).partyIds,
         uniqueCount: computeParty(state.pickId).uniqueCount, scene: sc,
         assets: state.village ? state.village.assetsReport : null,

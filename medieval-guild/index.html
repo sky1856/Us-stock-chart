@@ -94,6 +94,16 @@
   .btn.ghost:hover { border-color: var(--gold); color: var(--gold-bright); }
   .ov-actions { display: flex; gap: 12px; justify-content: center; align-items: center; margin: 26px 0 0; flex-wrap: wrap; }
   .ov-note { margin: 16px 0 0; font-size: 12px; color: #8d806b; letter-spacing: 0.04em; }
+  /* ── 저장 있음: 이어하기 요약 한 줄 (직업 · Lv.X · 현재 지역) ── */
+  .ov-save { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 20px 0 0; }
+  .ov-save-cap { font-size: 11px; letter-spacing: 0.26em; color: var(--gold); text-shadow: 0 0 14px rgba(217, 179, 106, 0.35); }
+  .ov-save-line { margin: 0; font-family: var(--serif); font-weight: 700; font-size: clamp(14px, 1.5vw, 17px); color: #f3e7cf; letter-spacing: 0.04em; }
+  .ov-save-line b { color: var(--gold-bright); font-weight: 800; }
+  /* ── 저장 초기화 확인 모달 ([새로 시작하기]) ── */
+  .confirm-msg { margin: 0; font: 500 13px/1.6 var(--sans); color: #eadcc2; word-break: keep-all; }
+  .confirm-sub { margin: 8px 0 0; font: 500 11.5px/1.5 var(--sans); color: #a8946f; }
+  .confirm-foot { justify-content: flex-end; gap: 10px; }
+  .confirm-foot .btn { padding: 9px 20px; font-size: 13px; border-radius: 8px; }
   .ov-corner-links { position: absolute; z-index: 3; top: calc(14px + var(--safe-t)); right: calc(16px + var(--safe-r)); display: flex; gap: 8px; }
   .ov-corner-links a {
     text-decoration: none; color: var(--muted); font-size: 12px; padding: 7px 12px; border-radius: 999px;
@@ -204,6 +214,13 @@
     .ov-actions { margin-top: 12px; gap: 8px; }
     .btn { padding: 9px 20px; font-size: 13.5px; border-radius: 8px; }
     .ov-note { margin-top: 8px; font-size: 10px; }
+    .ov-save { margin-top: 8px; gap: 1px; }
+    .ov-save-cap { font-size: 8.5px; letter-spacing: 0.2em; }
+    .ov-save-line { font-size: 12px; }
+    .confirm-msg { font-size: 11.5px; }
+    .confirm-sub { font-size: 10px; margin-top: 5px; }
+    .confirm-foot { margin-top: 8px; }
+    .confirm-foot .btn { padding: 8px 16px; font-size: 12px; min-height: 34px; }
     .ov-corner-links { top: calc(8px + var(--safe-t)); right: calc(10px + var(--safe-r)); }
     .ov-corner-links a { font-size: 10px; padding: 4px 8px; }
 
@@ -298,7 +315,6 @@
   <section id="ov-title" class="overlay" aria-label="타이틀">
     <div class="ov-corner-links">
       <a href="./viewer-vfx.html" target="_blank" rel="noopener">🔥 불꽃·오라 랩</a>
-      <a href="./viewer-apose.html" target="_blank" rel="noopener">⚔️ 기사 뷰어</a>
     </div>
     <div class="ov-inner ov-title">
       <p class="kicker">DARK SALT · 《꺼져가는 등불의 순례》</p>
@@ -309,8 +325,14 @@
         <span class="roster-chip"><span class="dot" style="background:#c3ceff;box-shadow:0 0 8px #c3ceff"></span><i>神</i><b>여신 초코</b> v3 · 달빛 백금</span>
         <span class="roster-chip"><span class="dot" style="background:#6fa8d8;box-shadow:0 0 8px #6fa8d8"></span><i>人</i><b>아르덴 공주</b> v6 · 흑발 · 진주빛 청람</span>
       </div>
+      <div class="ov-save hidden" id="ov-save" aria-live="polite">
+        <span class="ov-save-cap">저장된 여정</span>
+        <p class="ov-save-line" id="save-summary"></p>
+      </div>
       <div class="ov-actions">
         <button class="btn" id="btn-start" type="button">🕯️ 여정 시작하기</button>
+        <button class="btn hidden" id="btn-continue" type="button">🕯️ 이어하기</button>
+        <button class="btn ghost hidden" id="btn-new" type="button">새로 시작하기</button>
       </div>
       <p class="ov-note" id="legacy-note">v93 구버전은 archive/v93-legacy/ 에 안전 보관 · 언제든 복구 가능</p>
     </div>
@@ -446,6 +468,21 @@
     </div>
   </div>
 
+  <!-- ── 저장 초기화 확인 모달 — 타이틀 [새로 시작하기] ── -->
+  <div id="confirmNew" class="notice-modal confirm-modal" hidden role="alertdialog" aria-modal="true" aria-labelledby="confirmNewTitle" aria-describedby="confirmNewMsg">
+    <div class="notice-card" role="document">
+      <button type="button" id="confirmNewClose" class="notice-x" aria-label="닫기">×</button>
+      <p class="notice-kicker">NEW JOURNEY · 새 여정</p>
+      <h2 class="notice-title" id="confirmNewTitle">새로 시작하기</h2>
+      <p class="confirm-msg" id="confirmNewMsg">기존 저장 기록을 초기화하고 새 여정을 시작할까요?</p>
+      <p class="confirm-sub">직업 · 레벨 · 장비 · 퀘스트 진행이 모두 사라집니다.</p>
+      <div class="notice-foot confirm-foot">
+        <button type="button" id="confirmNewCancel" class="btn ghost confirm-cancel">취소</button>
+        <button type="button" id="confirmNewOk" class="btn confirm-ok">초기화하고 새로 시작</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 3D 실내(#727 interior3d_v95.js) 마운트 자리 -->
   <div id="interior-root" class="hidden"></div>
   <div id="toast" role="status" aria-live="polite"></div>
@@ -475,6 +512,6 @@
     </div>
   </div>
 </div>
-<script type="module" src="./src/v2/game_shell.js"></script>
+<script type="module" src="./src/v2/game_shell.js?v=2"></script>
 </body>
 </html>
