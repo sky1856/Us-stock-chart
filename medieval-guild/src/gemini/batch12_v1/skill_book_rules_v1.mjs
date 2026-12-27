@@ -16,6 +16,16 @@
  *   characterId에 결속된 hostCasCandidate만 반환한다
  *   (applied:false · verified:false · requiresHostCas:true).
  *   실제 소비/적용/정확히-한번 보장은 호스트 CAS의 몫이다.
+ * - 도달 불가능 상태 차단: 정상 전이 후에는 (level=max) 이거나
+ *   storedDuplicates < max(1,currentLevel) 이다 (Lv0이면 dup=0).
+ *   이를 어긴 입력(예: Lv0+dup1000)은 위조/불가능 상태로 거부한다.
+ * - 후보는 previousLevel/previousStoredDuplicates/booksQty 를
+ *   expected* CAS 기대값으로 결속한다. 호스트는 권위 상태의 이전
+ *   level/dup 과 실제 재고(책 수량)가 후보 기대값과 정확히 일치할
+ *   때만 적용해야 한다. 호출자가 expectedCurrentLevel/
+ *   expectedStoredDuplicates/expectedBooksQty/inventoryQty 를 주면
+ *   여기서도 대조한다. itemId 를 주면 정본
+ *   skill_book:<skillId>/aura_book:<skillId> 와 일치해야 한다.
  * - storedDuplicates 상한은 1000이다. 초과분은 클램프하고
  *   overflowBooks/booksReturned로 보고하며, 그만큼은 소비하지 않은
  *   것으로 booksConsumed에 반영한다. 반환 state는 상한을 넘지 않아
@@ -29,7 +39,7 @@ import { SKILL_CATALOG } from './skill_catalog_65_v1.mjs';
 import { BASE_CLASSES, PROMOTION_BRANCHES } from './job_promotion_tree_v1.mjs';
 
 export const MODULE_ID = 'skill_book_rules_v1';
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
 export const MAX_REVISION = 1_000_000_000;
 export const MAX_SKILL_LEVEL_DEFAULT = 10;
 export const MAX_SKILL_LEVEL_RARE = 5;
@@ -376,6 +386,35 @@ export function applySkillBook(rawInput) {
     return FAIL('invalid_books_qty');
   }
   if (currentLevel === maxLevel) return FAIL('already_max_level', maxLevel);
+  // 정상 전이 불가능 상태 차단: 자동 강화 루프를 거친 상태는
+  // level<max 인 한 dup < max(1,level) 을 만족한다(Lv0 => dup=0).
+  // Lv0+dup1000 같은 입력은 어떤 정상 전이로도 도달할 수 없다.
+  if (storedDuplicates >= Math.max(1, currentLevel)) {
+    return FAIL('unreachable_level_state', { currentLevel, storedDuplicates, maxLevel });
+  }
+  // 이전 상태/실제 재고 CAS 대조 (호출자가 권위 기대값을 준 경우)
+  if (fields.has('expectedCurrentLevel') && fields.get('expectedCurrentLevel') !== currentLevel) {
+    return FAIL('previous_level_cas_mismatch');
+  }
+  if (fields.has('expectedStoredDuplicates') && fields.get('expectedStoredDuplicates') !== storedDuplicates) {
+    return FAIL('previous_duplicates_cas_mismatch');
+  }
+  if (fields.has('expectedBooksQty') && fields.get('expectedBooksQty') !== booksQty) {
+    return FAIL('books_qty_cas_mismatch');
+  }
+  for (const key of ['inventoryQty', 'actualInventoryQty']) {
+    if (fields.has(key)) {
+      const inv = fields.get(key);
+      if (!isStrictIntInRange(inv, 0, MAX_STORED_DUPLICATES + MAX_BOOKS_QTY)) {
+        return FAIL('invalid_inventory_qty');
+      }
+      if (inv < booksQty) return FAIL('insufficient_inventory', { inventoryQty: inv, booksQty });
+    }
+  }
+  const canonicalItemId = `${skill.isSharedAura ? 'aura_book' : 'skill_book'}:${skill.skillId}`;
+  if (fields.has('itemId') && fields.get('itemId') !== canonicalItemId) {
+    return FAIL('item_id_claim_mismatch', canonicalItemId);
+  }
 
   let level = currentLevel;
   let dup = storedDuplicates;
@@ -413,6 +452,7 @@ export function applySkillBook(rawInput) {
   // 재투입 가능한 상태 (txId/itemUid는 재사용 방지를 위해 포함하지 않음)
   const state = Object.freeze({
     skillId: skill.skillId,
+    itemId: canonicalItemId,
     characterClass,
     characterBranch,
     bookBaseClass: skill.baseClass,
@@ -445,7 +485,13 @@ export function applySkillBook(rawInput) {
     isSharedAura: skill.isSharedAura,
     maxLevel,
     action,
+    itemId: canonicalItemId,
     previousLevel: currentLevel,
+    expectedPreviousLevel: currentLevel,
+    previousStoredDuplicates: storedDuplicates,
+    expectedPreviousStoredDuplicates: storedDuplicates,
+    expectedBooksQty: booksQty,
+    requiresInventoryCas: true,
     newLevel: level,
     leveledUp,
     storedDuplicates: dup,
@@ -468,7 +514,9 @@ export function applySkillBook(rawInput) {
     bookBaseClass: skill.baseClass,
     bookBranchId: skill.branchId,
     isSharedAura: skill.isSharedAura,
+    itemId: canonicalItemId,
     previousLevel: currentLevel,
+    previousStoredDuplicates: storedDuplicates,
     newLevel: level,
     leveledUp,
     maxLevel,

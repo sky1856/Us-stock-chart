@@ -23,22 +23,81 @@
  * - own-descriptor만 읽는다: getter/setter·Symbol 키·알 수 없는 키·
  *   비-plain 객체·Proxy 불일치(revoked 포함)는 전부 fail-closed.
  *   문자열/숫자 강제 변환(toString/valueOf 등)은 절대 호출하지 않는다.
+ * - 단일 canonical item 계약 (v1.2.0): 구매·드랍·매도 결과와
+ *   hostCasCandidate는 카탈로그 정본 itemId/kind만 사용한다.
+ *   갈래책 kind='skill_book' itemId='skill_book:<skillId>',
+ *   오라책 kind='aura_book' itemId='aura_book:<skillId>'이며
+ *   skillId/baseClass/classId/branchId/rarity/category/canonicalItem을
+ *   함께 보존한다 (창고로 넘겨도 소실 없음). 등급만 있는 일반책은
+ *   kind='skill_book_choice', itemId='skill_book_choice:<rarity>'인
+ *   스킬 미지정 선택권으로 구분하고, skillId와 함께 구매하면 그
+ *   스킬의 canonical item으로 확정해 skillId를 보존한다.
+ *   book_common/book_uncommon은 입력 호환용 legacy 별칭이다.
  */
 
-import { SKILL_CATALOG } from './skill_catalog_65_v1.mjs';
+import {
+  SKILL_CATALOG,
+  SKILL_ITEM_CATALOG,
+  SKILL_ITEM_BY_ITEM_ID,
+  SKILL_BOOK_CHOICE_CATALOG,
+  SKILL_BOOK_CHOICE_BY_LEGACY_ITEM_ID,
+  getSkillItem,
+  getSkillItemByItemId,
+  getSkillBookChoiceItem,
+} from './skill_catalog_65_v1.mjs';
+
+/** 카탈로그 canonical item 정본 재노출 (창고 등 소비 모듈용). */
+export {
+  SKILL_ITEM_CATALOG,
+  SKILL_ITEM_BY_ITEM_ID,
+  SKILL_BOOK_CHOICE_CATALOG,
+  SKILL_BOOK_CHOICE_BY_LEGACY_ITEM_ID,
+  getSkillItem,
+  getSkillItemByItemId,
+  getSkillBookChoiceItem,
+};
 
 export const MODULE_ID = 'skill_shop_drop_ledger_v1';
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
 export const MAX_GOLD = 999_999_999;
 export const MAX_QTY = 999;
 export const MAX_TX_GOLD = 250_000;
 export const MAX_REVISION = 1_000_000_000;
 export const MAX_CONSUMED_TX = 2048;
 
+/**
+ * 상점 진열 정본. book_common/book_uncommon 키는 입력 호환용 legacy
+ * 별칭이며, 실제 item은 스킬 미지정 선택권(kind='skill_book_choice',
+ * itemId='skill_book_choice:<rarity>')이다. 특정 스킬책 구매는
+ * skillId 또는 canonical itemId('skill_book:<skillId>')로 하며
+ * 결과 itemId/kind는 카탈로그 canonical item을 따른다.
+ */
 export const SHOP_CATALOG = Object.freeze({
-  book_common: Object.freeze({ id: 'book_common', kind: 'skill_book', rarity: 'common', nameKo: '기본 스킬책 (일반)', priceGold: 120, channel: 'shop' }),
-  book_uncommon: Object.freeze({ id: 'book_uncommon', kind: 'skill_book', rarity: 'uncommon', nameKo: '기본 스킬책 (고급)', priceGold: 320, channel: 'shop' }),
-  promotion_change_scroll: Object.freeze({ id: 'promotion_change_scroll', kind: 'consumable', rarity: 'rare', nameKo: '전직 변경권', priceGold: 1500, channel: 'shop' }),
+  book_common: Object.freeze({
+    id: 'book_common',
+    itemId: SKILL_BOOK_CHOICE_BY_LEGACY_ITEM_ID.book_common.itemId,
+    legacyItemId: 'book_common',
+    kind: SKILL_BOOK_CHOICE_BY_LEGACY_ITEM_ID.book_common.kind,
+    skillId: null,
+    rarity: 'common',
+    nameKo: '기본 스킬책 (일반)',
+    priceGold: 120,
+    channel: 'shop',
+    requiresSkillSelection: true,
+  }),
+  book_uncommon: Object.freeze({
+    id: 'book_uncommon',
+    itemId: SKILL_BOOK_CHOICE_BY_LEGACY_ITEM_ID.book_uncommon.itemId,
+    legacyItemId: 'book_uncommon',
+    kind: SKILL_BOOK_CHOICE_BY_LEGACY_ITEM_ID.book_uncommon.kind,
+    skillId: null,
+    rarity: 'uncommon',
+    nameKo: '기본 스킬책 (고급)',
+    priceGold: 320,
+    channel: 'shop',
+    requiresSkillSelection: true,
+  }),
+  promotion_change_scroll: Object.freeze({ id: 'promotion_change_scroll', itemId: 'promotion_change_scroll', legacyItemId: null, kind: 'consumable', skillId: null, rarity: 'rare', nameKo: '전직 변경권', priceGold: 1500, channel: 'shop', requiresSkillSelection: false }),
 });
 
 /** 상점 스킬책 등급별 정본 가격 (skillId 도출 시 사용). mythic 없음. */
@@ -285,14 +344,123 @@ function lookupSkill(fields) {
   return { skill: SKILL_CATALOG[fields.skillId] };
 }
 
-/** shop itemId 정본 조회. 없으면 null, 형식이 틀리면 error. */
-function lookupShopItem(fields) {
-  if (!present(fields, 'itemId')) return { item: null };
+/**
+ * itemId 입력 해석 (canonical 계약).
+ * - canonical itemId(skill_book:<id>/aura_book:<id>) → 카탈로그 item+skill
+ * - 선택권 canonical(skill_book_choice:<rarity>) 또는 legacy
+ *   book_common/book_uncommon → 선택권 item
+ * - promotion_change_scroll → 상점 소모품
+ * - 그 외/형식 오류 → fail-closed (NOT_SOLD_IN_SHOP/INVALID_ITEM_ID)
+ */
+function lookupItemId(fields) {
+  if (!present(fields, 'itemId')) return { resolved: null };
   if (!isStrictString(fields.itemId)) return { error: 'INVALID_ITEM_ID' };
-  if (!Object.prototype.hasOwnProperty.call(SHOP_CATALOG, fields.itemId)) {
-    return { error: 'NOT_SOLD_IN_SHOP', detail: fields.itemId };
+  const itemId = fields.itemId;
+  if (Object.prototype.hasOwnProperty.call(SKILL_ITEM_BY_ITEM_ID, itemId)) {
+    const canonicalItem = SKILL_ITEM_BY_ITEM_ID[itemId];
+    return { resolved: { type: 'skill', canonicalItem, skill: SKILL_CATALOG[canonicalItem.skillId] } };
   }
-  return { item: SHOP_CATALOG[fields.itemId] };
+  if (Object.prototype.hasOwnProperty.call(SKILL_BOOK_CHOICE_CATALOG, itemId)) {
+    return { resolved: { type: 'choice', canonicalItem: SKILL_BOOK_CHOICE_CATALOG[itemId] } };
+  }
+  if (Object.prototype.hasOwnProperty.call(SKILL_BOOK_CHOICE_BY_LEGACY_ITEM_ID, itemId)) {
+    return { resolved: { type: 'choice', canonicalItem: SKILL_BOOK_CHOICE_BY_LEGACY_ITEM_ID[itemId] } };
+  }
+  if (itemId === 'promotion_change_scroll') {
+    return { resolved: { type: 'promotion', shopItem: SHOP_CATALOG.promotion_change_scroll } };
+  }
+  return { error: 'NOT_SOLD_IN_SHOP', detail: itemId };
+}
+
+/**
+ * skillId 입력과 itemId 입력을 하나의 canonical target으로 합친다.
+ * - skill이 확정되면 itemId/kind는 항상 카탈로그 canonical item이며
+ *   skillId·직업·갈래·등급이 보존된다.
+ * - 선택권만 있으면 skillId=null인 skill_book_choice target이다.
+ * - 서로 다른 스킬/등급/종류를 함께 주면 ITEM_SKILL_MISMATCH.
+ */
+function resolveTarget(skillFromId, resolved) {
+  if (skillFromId && resolved?.type === 'skill' && resolved.skill.id !== skillFromId.id) {
+    return { error: 'ITEM_SKILL_MISMATCH', detail: { itemId: resolved.canonicalItem.itemId, skillId: skillFromId.id } };
+  }
+  if (skillFromId && resolved?.type === 'promotion') {
+    return { error: 'ITEM_SKILL_MISMATCH', detail: { itemId: resolved.shopItem.id, skillId: skillFromId.id } };
+  }
+  if (skillFromId && resolved?.type === 'choice'
+    && (resolved.canonicalItem.rarity !== skillFromId.rarity || skillFromId.source !== 'shop')) {
+    return { error: 'ITEM_SKILL_MISMATCH', detail: { itemId: resolved.canonicalItem.itemId, skillId: skillFromId.id } };
+  }
+  const skill = skillFromId ?? (resolved?.type === 'skill' ? resolved.skill : null);
+  if (skill) {
+    const canonicalItem = SKILL_ITEM_CATALOG[skill.id];
+    return {
+      target: {
+        type: 'skill',
+        skill,
+        canonicalItem,
+        itemId: canonicalItem.itemId,
+        kind: canonicalItem.kind,
+        rarity: skill.rarity,
+        nameKo: skill.nameKo,
+        baseClass: skill.baseClass,
+        branchId: skill.branchId,
+        category: skill.category,
+        legacyItemId: skill.source === 'shop' ? `book_${skill.rarity}` : null,
+        requiresSkillSelection: false,
+      },
+    };
+  }
+  if (resolved?.type === 'choice') {
+    const canonicalItem = resolved.canonicalItem;
+    return {
+      target: {
+        type: 'choice',
+        skill: null,
+        canonicalItem,
+        itemId: canonicalItem.itemId,
+        kind: canonicalItem.kind,
+        rarity: canonicalItem.rarity,
+        nameKo: SHOP_CATALOG[canonicalItem.legacyItemId].nameKo,
+        baseClass: null,
+        branchId: null,
+        category: canonicalItem.category,
+        legacyItemId: canonicalItem.legacyItemId,
+        requiresSkillSelection: true,
+      },
+    };
+  }
+  if (resolved?.type === 'promotion') {
+    const shopItem = resolved.shopItem;
+    return {
+      target: {
+        type: 'promotion',
+        skill: null,
+        canonicalItem: Object.freeze({
+          itemId: shopItem.itemId,
+          kind: shopItem.kind,
+          skillId: null,
+          baseClass: null,
+          classId: null,
+          branchId: null,
+          rarity: shopItem.rarity,
+          category: 'consumable',
+          source: 'shop',
+          nameKo: shopItem.nameKo,
+          sharedAllClasses: false,
+        }),
+        itemId: shopItem.itemId,
+        kind: shopItem.kind,
+        rarity: shopItem.rarity,
+        nameKo: shopItem.nameKo,
+        baseClass: null,
+        branchId: null,
+        category: 'consumable',
+        legacyItemId: null,
+        requiresSkillSelection: false,
+      },
+    };
+  }
+  return { error: 'MISSING_SKILL_OR_ITEM_ID' };
 }
 
 /** 호출자가 준 rarity는 대조용: 정본 등급이 아니거나 도출 등급과 다르면 거부. */
@@ -322,39 +490,28 @@ export function purchaseFromShop(rawInput) {
 
   const skillR = lookupSkill(fields);
   if (skillR.error) return FAIL(skillR.error, skillR.detail ?? null);
-  const itemR = lookupShopItem(fields);
+  const itemR = lookupItemId(fields);
   if (itemR.error) return FAIL(itemR.error, itemR.detail ?? null);
-  const skill = skillR.skill;
-  const item = itemR.item;
-  if (!skill && !item) return FAIL('MISSING_SKILL_OR_ITEM_ID');
+  const targetR = resolveTarget(skillR.skill, itemR.resolved);
+  if (targetR.error) return FAIL(targetR.error, targetR.detail ?? null);
+  const target = targetR.target;
+  const skill = target.skill;
 
-  // 정본 도출: skillId는 shop source 스킬만 구매 가능하고,
-  // itemId와 함께 오면 등급·종류가 서로 일치해야 한다.
-  let itemId;
-  let kind;
-  let rarity;
+  // 정본 도출: 확정 스킬은 shop source만 구매 가능하고 결과 itemId/kind는
+  // canonical item(skill_book:<skillId>)이다. 선택권만 사면
+  // skill_book_choice로 남고, 전직 변경권은 기존 소모품 계약을 유지한다.
   let unitPriceGold;
-  let nameKo;
-  if (skill) {
+  if (target.type === 'skill') {
     if (skill.source !== 'shop' || !Object.prototype.hasOwnProperty.call(SKILL_BOOK_SHOP_PRICES, skill.rarity)) {
       return FAIL('NOT_SOLD_IN_SHOP', skill.id);
     }
-    rarity = skill.rarity;
     unitPriceGold = SKILL_BOOK_SHOP_PRICES[skill.rarity];
-    itemId = `book_${skill.rarity}`;
-    kind = 'skill_book';
-    nameKo = skill.nameKo;
+  } else if (target.type === 'choice') {
+    unitPriceGold = SKILL_BOOK_SHOP_PRICES[target.rarity];
+  } else {
+    unitPriceGold = SHOP_CATALOG.promotion_change_scroll.priceGold;
   }
-  if (item) {
-    if (skill && (item.kind !== 'skill_book' || item.rarity !== skill.rarity)) {
-      return FAIL('ITEM_SKILL_MISMATCH', { itemId: item.id, skillId: skill.id });
-    }
-    itemId = item.id;
-    kind = item.kind;
-    rarity = item.rarity;
-    unitPriceGold = item.priceGold;
-    if (!skill) nameKo = item.nameKo;
-  }
+  const { itemId, kind, rarity, nameKo } = target;
 
   const rarityCheck = checkCallerRarity(fields, rarity);
   if (!rarityCheck.ok) return FAIL(rarityCheck.error, rarityCheck.detail ?? null);
@@ -377,6 +534,13 @@ export function purchaseFromShop(rawInput) {
     skillId: skill ? skill.id : null,
     kind,
     rarity,
+    baseClass: target.baseClass,
+    classId: target.baseClass,
+    branchId: target.branchId,
+    category: target.category,
+    legacyItemId: target.legacyItemId,
+    requiresSkillSelection: target.requiresSkillSelection,
+    canonicalItem: target.canonicalItem,
     qty: fields.qty,
     unitPriceGold,
     totalCostGold,
@@ -392,6 +556,13 @@ export function purchaseFromShop(rawInput) {
     skillId: skill ? skill.id : null,
     kind,
     rarity,
+    baseClass: target.baseClass,
+    classId: target.baseClass,
+    branchId: target.branchId,
+    category: target.category,
+    legacyItemId: target.legacyItemId,
+    requiresSkillSelection: target.requiresSkillSelection,
+    canonicalItem: target.canonicalItem,
     nameKo,
     qty: fields.qty,
     unitPriceGold,
@@ -513,16 +684,23 @@ export function rollDropBook(rawInput) {
   const idx = Math.min(pool.length - 1, Math.floor(u * pool.length));
   const skill = pool[idx];
   const isAura = skill.category === 'shared_aura';
+  const canonicalItem = SKILL_ITEM_CATALOG[skill.id];
   const poolSkillIds = Object.freeze(pool.map((s) => s.id));
 
   const hostCasCandidate = makeHostCasCandidate('drop', binding, {
     channel: 'drop',
     source: fields.source,
+    itemId: canonicalItem.itemId,
+    kind: canonicalItem.kind,
     skillId: skill.id,
     rarity: skill.rarity,
     branchId: skill.branchId,
     baseClass: skill.baseClass,
+    classId: skill.baseClass,
     category: skill.category,
+    legacyItemId: null,
+    requiresSkillSelection: false,
+    canonicalItem,
     auraElement: isAura ? skill.element : null,
     qty: 1,
   });
@@ -536,6 +714,8 @@ export function rollDropBook(rawInput) {
     source: fields.source,
     dropSource: fields.source,
     skillSource: skill.source,
+    itemId: canonicalItem.itemId,
+    kind: canonicalItem.kind,
     skillId: skill.id,
     nameKo: skill.nameKo,
     dropKind: isAura ? 'shared_aura_book' : 'class_skill_book',
@@ -543,7 +723,11 @@ export function rollDropBook(rawInput) {
     rarity: skill.rarity,
     branchId: skill.branchId,
     baseClass: skill.baseClass,
+    classId: skill.baseClass,
     bookBaseClass: skill.baseClass,
+    legacyItemId: null,
+    requiresSkillSelection: false,
+    canonicalItem,
     auraElement: isAura ? skill.element : null,
     poolSize: pool.length,
     poolSkillIds,
@@ -581,30 +765,17 @@ export function sellBookToNpc(rawInput) {
 
   const skillR = lookupSkill(fields);
   if (skillR.error) return FAIL(skillR.error, skillR.detail ?? null);
-  const itemR = lookupShopItem(fields);
+  const itemR = lookupItemId(fields);
   if (itemR.error) return FAIL(itemR.error, itemR.detail ?? null);
-  const skill = skillR.skill;
-  const item = itemR.item;
-  if (!skill && !item) return FAIL('MISSING_SKILL_OR_ITEM_ID');
+  const targetR = resolveTarget(skillR.skill, itemR.resolved);
+  if (targetR.error) return FAIL(targetR.error, targetR.detail ?? null);
+  const target = targetR.target;
+  const skill = target.skill;
 
   // 등급·가격은 정본에서만 도출한다. mythic은 정본·매도표에 없어
-  // 어떤 경로로도 매도 후보가 되지 않는다.
-  let itemId;
-  let kind;
-  let rarity;
-  if (skill) {
-    rarity = skill.rarity;
-    kind = 'skill_book';
-    itemId = skill.source === 'shop' ? `book_${skill.rarity}` : `skill_book:${skill.id}`;
-  }
-  if (item) {
-    if (skill && (item.kind !== 'skill_book' || item.rarity !== skill.rarity)) {
-      return FAIL('ITEM_SKILL_MISMATCH', { itemId: item.id, skillId: skill.id });
-    }
-    itemId = item.id;
-    kind = item.kind;
-    rarity = item.rarity;
-  }
+  // 어떤 경로로도 매도 후보가 되지 않는다. 확정 스킬 매도는 상점/드랍/
+  // 오라 모두 canonical itemId/kind(오라=aura_book)를 사용한다.
+  const { itemId, kind, rarity } = target;
   if (!Object.prototype.hasOwnProperty.call(NPC_SELL_PRICES, rarity)) {
     return FAIL('INVALID_RARITY', rarity);
   }
@@ -656,6 +827,13 @@ export function sellBookToNpc(rawInput) {
     skillId: skill ? skill.id : null,
     kind,
     rarity,
+    baseClass: target.baseClass,
+    classId: target.baseClass,
+    branchId: target.branchId,
+    category: target.category,
+    legacyItemId: target.legacyItemId,
+    requiresSkillSelection: target.requiresSkillSelection,
+    canonicalItem: target.canonicalItem,
     itemUid,
     itemUids: frozenItemUids,
     qty: fields.qty,
@@ -680,6 +858,14 @@ export function sellBookToNpc(rawInput) {
     skillId: skill ? skill.id : null,
     kind,
     rarity,
+    baseClass: target.baseClass,
+    classId: target.baseClass,
+    branchId: target.branchId,
+    category: target.category,
+    legacyItemId: target.legacyItemId,
+    requiresSkillSelection: target.requiresSkillSelection,
+    canonicalItem: target.canonicalItem,
+    nameKo: target.nameKo,
     itemUid,
     itemUids: frozenItemUids,
     qty: fields.qty,

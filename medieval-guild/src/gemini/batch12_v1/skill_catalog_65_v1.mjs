@@ -13,10 +13,22 @@
  *   각 스킬의 nameStatus='draft_unconfirmed' / nameCanon=false 로 명시한다.
  *   id와 종수(65)는 그대로 유지한다.
  * - 순수 ESM · 의존성 0 · import 0 · Object.freeze
+ * - 단일 canonical item 계약 (v1.2.0): 65종 전부에 카탈로그가 정본
+ *   itemId/kind/skillId/baseClass(=classId)/branchId/rarity를 제공한다.
+ *   갈래 스킬책 kind='skill_book', itemId='skill_book:<skillId>';
+ *   공통 오라책 kind='aura_book', itemId='aura_book:<skillId>'.
+ *   상점 구매·드랍·매도·창고는 이 itemId/kind만 사용해야 하며,
+ *   등급만 있는 일반책(book_common/book_uncommon)은 스킬이 정해지지
+ *   않은 선택권(kind='skill_book_choice')으로 별도 구분한다.
+ *   정본 export: SKILL_ITEM_CATALOG(skillId→item), SKILL_ITEMS,
+ *   SKILL_ITEM_BY_ITEM_ID(itemId→item), ALL_SKILL_ITEM_IDS,
+ *   SKILL_BOOK_CHOICE_CATALOG, SKILL_BOOK_CHOICE_BY_LEGACY_ITEM_ID,
+ *   getSkillItem(skillId), getSkillItemByItemId(itemId),
+ *   getSkillBookChoiceItem(itemId).
  */
 
 export const MODULE_ID = 'skill_catalog_65_v1';
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
 export const TOTAL_SKILL_COUNT = 65;
 
 const BRANCH_SKILL_SPECS = Object.freeze([
@@ -140,6 +152,13 @@ export const SKILL_RARITIES = Object.freeze(['common', 'uncommon', 'rare', 'epic
 export const SKILL_SOURCES = Object.freeze(['shop', 'drop']);
 export const SKILL_CATEGORIES = Object.freeze(['branch', 'shared_aura']);
 
+/** canonical item kind 정본: 갈래 스킬책 / 공통 오라책. */
+export const SKILL_ITEM_KINDS = Object.freeze(['skill_book', 'aura_book']);
+export const SKILL_BOOK_KIND = 'skill_book';
+export const AURA_BOOK_KIND = 'aura_book';
+/** 스킬 미지정 등급 선택권 kind (65종 canonical item이 아니다). */
+export const SKILL_BOOK_CHOICE_KIND = 'skill_book_choice';
+
 /** mythic 등급 정본 없음 명시 (조회 시 미지 등급/빈 풀로 fail-closed). */
 export const MYTHIC_RARITY_CANON = Object.freeze({
   rarity: 'mythic',
@@ -163,6 +182,9 @@ function buildCatalog() {
       const id = `sk_${branchId}_${suffix}`;
       map[id] = Object.freeze({
         id,
+        skillId: id,
+        itemId: `${SKILL_BOOK_KIND}:${id}`,
+        kind: SKILL_BOOK_KIND,
         nameKo,
         nameStatus: SKILL_NAME_STATUS,
         nameCanon: false,
@@ -180,6 +202,9 @@ function buildCatalog() {
   for (const [id, nameKo, rarity, element, colorHex] of SHARED_AURA_SPECS) {
     map[id] = Object.freeze({
       id,
+      skillId: id,
+      itemId: `${AURA_BOOK_KIND}:${id}`,
+      kind: AURA_BOOK_KIND,
       nameKo,
       nameStatus: SKILL_NAME_STATUS,
       nameCanon: false,
@@ -209,6 +234,85 @@ export const SHARED_AURA_SKILL_IDS = Object.freeze(
   ALL_SKILL_IDS.filter((id) => SKILL_CATALOG[id].category === 'shared_aura'),
 );
 
+/**
+ * 단일 canonical item 계약의 정본.
+ * item = { itemId, kind, skillId, baseClass, classId(=baseClass),
+ *          branchId, rarity, category, source, nameKo, sharedAllClasses }
+ * - 갈래 60종: kind='skill_book', itemId='skill_book:<skillId>'
+ * - 오라 5종:  kind='aura_book',  itemId='aura_book:<skillId>',
+ *   baseClass/classId/branchId=null, sharedAllClasses=true
+ * itemId는 65종 전부 유일하며 skillId·직업·갈래·등급을 잃지 않는다.
+ * 상점/드랍/매도/창고는 자체 itemId를 만들지 말고 이 정본을 쓴다.
+ */
+function buildSkillItem(skill) {
+  return Object.freeze({
+    itemId: skill.itemId,
+    kind: skill.kind,
+    skillId: skill.id,
+    baseClass: skill.baseClass,
+    classId: skill.baseClass,
+    branchId: skill.branchId,
+    rarity: skill.rarity,
+    category: skill.category,
+    source: skill.source,
+    nameKo: skill.nameKo,
+    sharedAllClasses: skill.sharedAllClasses,
+  });
+}
+
+/** skillId → canonical item (65종). */
+export const SKILL_ITEM_CATALOG = Object.freeze(
+  Object.fromEntries(ALL_SKILL_IDS.map((id) => [id, buildSkillItem(SKILL_CATALOG[id])])),
+);
+/** canonical item 65종 배열 (카탈로그 순서). */
+export const SKILL_ITEMS = Object.freeze(ALL_SKILL_IDS.map((id) => SKILL_ITEM_CATALOG[id]));
+/** itemId → canonical item (65종). 창고 등록 정본으로 쓴다. */
+export const SKILL_ITEM_BY_ITEM_ID = Object.freeze(
+  Object.fromEntries(SKILL_ITEMS.map((item) => [item.itemId, item])),
+);
+export const ALL_SKILL_ITEM_IDS = Object.freeze(SKILL_ITEMS.map((item) => item.itemId));
+
+/**
+ * 등급만 있는 일반책 = 스킬 미지정 선택권. 65종 canonical item이 아니며
+ * kind='skill_book_choice'로 명시 구분한다. skillId/baseClass/branchId는
+ * null이고 requiresSkillSelection=true다. 선택이 확정되면 해당 스킬의
+ * canonical item(skill_book:<skillId>)으로 교체되어야 한다.
+ * legacyItemId(book_common/book_uncommon)는 입력 호환용 별칭일 뿐이다.
+ */
+function buildChoiceItem(rarity, legacyItemId) {
+  return Object.freeze({
+    itemId: `${SKILL_BOOK_CHOICE_KIND}:${rarity}`,
+    kind: SKILL_BOOK_CHOICE_KIND,
+    skillId: null,
+    baseClass: null,
+    classId: null,
+    branchId: null,
+    rarity,
+    category: SKILL_BOOK_CHOICE_KIND,
+    source: 'shop',
+    legacyItemId,
+    requiresSkillSelection: true,
+    sharedAllClasses: false,
+  });
+}
+
+/** canonical 선택권 itemId → 선택권 item (common/uncommon). */
+export const SKILL_BOOK_CHOICE_CATALOG = Object.freeze(
+  Object.fromEntries(
+    [['common', 'book_common'], ['uncommon', 'book_uncommon']]
+      .map(([rarity, legacyItemId]) => {
+        const item = buildChoiceItem(rarity, legacyItemId);
+        return [item.itemId, item];
+      }),
+  ),
+);
+/** legacy itemId(book_common/book_uncommon) → 선택권 item. 입력 호환용. */
+export const SKILL_BOOK_CHOICE_BY_LEGACY_ITEM_ID = Object.freeze(
+  Object.fromEntries(
+    Object.values(SKILL_BOOK_CHOICE_CATALOG).map((item) => [item.legacyItemId, item]),
+  ),
+);
+
 const FAIL = (error, detail = null) => Object.freeze({ ok: false, error, detail });
 
 /**
@@ -229,6 +333,48 @@ export function getSkillById(skillId) {
     return Object.freeze({ ok: true, skill: Object.freeze({ ...SKILL_CATALOG[skillId] }) });
   } catch {
     return FAIL('INVALID_SKILL_ID');
+  }
+}
+
+/** skillId → canonical item. hostile/미지 입력은 fail-closed. */
+export function getSkillItem(skillId) {
+  try {
+    if (!isStrictString(skillId)) return FAIL('INVALID_SKILL_ID');
+    if (!Object.prototype.hasOwnProperty.call(SKILL_ITEM_CATALOG, skillId)) {
+      return FAIL('UNKNOWN_SKILL_ID', skillId);
+    }
+    return Object.freeze({ ok: true, item: Object.freeze({ ...SKILL_ITEM_CATALOG[skillId] }) });
+  } catch {
+    return FAIL('INVALID_SKILL_ID');
+  }
+}
+
+/** canonical itemId → canonical item. skillId를 넣으면 미지 itemId로 거부한다. */
+export function getSkillItemByItemId(itemId) {
+  try {
+    if (!isStrictString(itemId)) return FAIL('INVALID_ITEM_ID');
+    if (!Object.prototype.hasOwnProperty.call(SKILL_ITEM_BY_ITEM_ID, itemId)) {
+      return FAIL('UNKNOWN_ITEM_ID', itemId);
+    }
+    return Object.freeze({ ok: true, item: Object.freeze({ ...SKILL_ITEM_BY_ITEM_ID[itemId] }) });
+  } catch {
+    return FAIL('INVALID_ITEM_ID');
+  }
+}
+
+/** 선택권 조회: canonical(skill_book_choice:<rarity>)과 legacy(book_*) 모두 허용. */
+export function getSkillBookChoiceItem(itemId) {
+  try {
+    if (!isStrictString(itemId)) return FAIL('INVALID_ITEM_ID');
+    const item = Object.prototype.hasOwnProperty.call(SKILL_BOOK_CHOICE_CATALOG, itemId)
+      ? SKILL_BOOK_CHOICE_CATALOG[itemId]
+      : Object.prototype.hasOwnProperty.call(SKILL_BOOK_CHOICE_BY_LEGACY_ITEM_ID, itemId)
+        ? SKILL_BOOK_CHOICE_BY_LEGACY_ITEM_ID[itemId]
+        : null;
+    if (!item) return FAIL('UNKNOWN_ITEM_ID', itemId);
+    return Object.freeze({ ok: true, item: Object.freeze({ ...item }) });
+  } catch {
+    return FAIL('INVALID_ITEM_ID');
   }
 }
 

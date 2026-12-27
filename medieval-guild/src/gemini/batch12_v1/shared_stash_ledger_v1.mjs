@@ -1,22 +1,33 @@
 /**
  * Dark Salt — Batch 12
- * shared_stash_ledger_v1.mjs  (v1.1.0 — 닷 P0 ST-01/03/04 보완)
+ * shared_stash_ledger_v1.mjs  (v1.2.0 — 닷 반례 보완: 권위 digest/내용 기대값, 정본 itemId)
  *
  * 계정 공유 창고(부캐 연계) 순수 원장
  * - 상태 결속: create 입력의 accountId + characterIds 를 state 에 고정.
  *   deposit/withdraw 는 accountId 일치 + 등록 characterId 만 허용.
- * - 아이템 화이트리스트: SKILL_CATALOG 스킬 id + 상점 id 3종만 허용하고
- *   kind·targetClass 는 정본에서 도출한다(입력 불일치 거부, 미등록 id 거부).
+ * - 아이템 화이트리스트: 정본 itemId skill_book:<skillId> /
+ *   aura_book:<skillId> (카탈로그 작업자 합의 형식) + 상점 id 3종만
+ *   허용하고 kind·skillId·targetClass 는 정본에서 도출·보존한다
+ *   (입력 불일치 거부, 접두사-종류 불일치·미등록 skillId 거부,
+ *   접두사 없는 bare skillId 거부).
  * - 동시성: txId + expectedRevision 을 hostCasCandidate 에 결속해 반환한다.
  *   반환은 후보일 뿐 applied:false · verified:false · requiresHostCas:true —
  *   호스트가 expectedRevision CAS 로 단 하나만 적용해야 하며, 같은 원본
  *   상태로 만든 두 번째 출고 후보는 CAS 에서 탈락한다(적용 후 재실행 시
  *   REVISION_MISMATCH / DUPLICATE_TX_ID / ITEM_NOT_FOUND).
- * - 복원: restoreSharedStash(json, { expectedAccountId, expectedRevision })
- *   기대값 불일치·미지 키·revision/tx 정합 위반 거부.
- *   (선택 expectedCharacterIds 를 주면 characterIds 변조도 거부한다.
- *    비밀키 없는 순수 모듈이라 characterIds/maxSlots 변조는 기대값을
- *    주지 않으면 원리상 탐지 불가 — 호스트는 기대값을 넘길 것.)
+ * - 상태 무결성: state 에 전체 내용(accountId/characterIds/maxSlots/
+ *   revision/items[uid·itemId·skillId·kind·qty·targetClass·depositedBy]/
+ *   consumedTxIds)의 stateDigest 를 결속한다. deposit/withdraw/
+ *   serialize/restore 는 digest 불일치 상태를 거부하므로 아이템 교체·
+ *   maxSlots 변조는 그 자체로 탐지된다. 단 digest 는 무키 해시라
+ *   재계산 위조까지 막지는 못한다 — 권위는 호스트가 별도 보관한
+ *   기대값에서 나온다.
+ * - 복원: restoreSharedStash(json, { expectedAccountId, expectedRevision,
+ *   expectedCharacterIds?, expectedStateDigest | (expectedMaxSlots +
+ *   expectedItems) }) — 권위 기대값(expectedStateDigest 또는 정본
+ *   슬롯+아이템 UID/내용 기대값)이 없으면 복원을 거부한다
+ *   (MISSING_AUTHORITY_EXPECTATION). account/revision/characterIds
+ *   기대값만으로는 내용 변조를 검증할 수 없기 때문이다.
  * - own-descriptor 전용 읽기: getter 미실행, Proxy/트랩 fail-closed,
  *   미지 키·심볼 키·희소 배열·커스텀 이터레이터 거부, 수치 상한 강제.
  * - revision 정합 불변식: revision === consumedTxIds.length,
@@ -26,7 +37,7 @@
 import { SKILL_CATALOG } from './skill_catalog_65_v1.mjs';
 
 export const MODULE_ID = 'shared_stash_ledger_v1';
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
 export const DEFAULT_MAX_SLOTS = 24;
 export const HARD_MAX_SLOTS = 60;
 export const MAX_CONSUMED_TX = 2048;
@@ -40,8 +51,8 @@ const BASE_CLASSES = Object.freeze(['warrior', 'archer', 'mage', 'rogue']);
 
 /** 상점 아이템 정본 (가정 id 3종). kind·targetClass·maxQty 는 여기서만 도출. */
 export const SHOP_ITEM_IDS = Object.freeze([
-  'book_common',
-  'book_uncommon',
+  'skill_book_choice:common',
+  'skill_book_choice:uncommon',
   'promotion_change_scroll',
 ]);
 
@@ -51,19 +62,26 @@ function buildItemCatalog() {
     for (const id of Object.keys(SKILL_CATALOG)) {
       const entry = SKILL_CATALOG[id];
       if (!entry || typeof entry !== 'object') continue;
-      if (entry.category === 'shared_aura') {
-        map[id] = Object.freeze({ itemId: id, kind: 'aura_book', targetClass: null, maxQty: 1 });
-      } else if (entry.category === 'branch' && BASE_CLASSES.includes(entry.baseClass)) {
-        map[id] = Object.freeze({ itemId: id, kind: 'skill_book', targetClass: entry.baseClass, maxQty: 1 });
+      // 카탈로그 정본 itemId/kind/skillId 를 그대로 쓰되, 합의 형식
+      // (skill_book:<skillId> / aura_book:<skillId>)과 어긋나면 제외한다.
+      const expectedKind = entry.category === 'shared_aura' ? 'aura_book'
+        : entry.category === 'branch' ? 'skill_book' : null;
+      if (expectedKind === null) continue;
+      if (entry.kind !== expectedKind || entry.skillId !== id) continue;
+      if (entry.itemId !== `${expectedKind}:${id}`) continue;
+      if (expectedKind === 'aura_book') {
+        map[entry.itemId] = Object.freeze({ itemId: entry.itemId, skillId: id, kind: 'aura_book', targetClass: null, maxQty: 1 });
+      } else if (BASE_CLASSES.includes(entry.baseClass)) {
+        map[entry.itemId] = Object.freeze({ itemId: entry.itemId, skillId: id, kind: 'skill_book', targetClass: entry.baseClass, maxQty: 1 });
       }
       // 정본 형태가 아닌 카탈로그 항목은 화이트리스트에 넣지 않는다(fail-closed).
     }
   } catch {
     // 카탈로그 읽기 실패 시 스킬책은 전부 미등록으로 거부된다.
   }
-  map.book_common = Object.freeze({ itemId: 'book_common', kind: 'skill_book', targetClass: null, maxQty: MAX_ITEM_QTY });
-  map.book_uncommon = Object.freeze({ itemId: 'book_uncommon', kind: 'skill_book', targetClass: null, maxQty: MAX_ITEM_QTY });
-  map.promotion_change_scroll = Object.freeze({ itemId: 'promotion_change_scroll', kind: 'consumable', targetClass: null, maxQty: MAX_ITEM_QTY });
+  map['skill_book_choice:common'] = Object.freeze({ itemId: 'skill_book_choice:common', skillId: null, kind: 'skill_book_choice', targetClass: null, maxQty: MAX_ITEM_QTY });
+  map['skill_book_choice:uncommon'] = Object.freeze({ itemId: 'skill_book_choice:uncommon', skillId: null, kind: 'skill_book_choice', targetClass: null, maxQty: MAX_ITEM_QTY });
+  map.promotion_change_scroll = Object.freeze({ itemId: 'promotion_change_scroll', skillId: null, kind: 'consumable', targetClass: null, maxQty: MAX_ITEM_QTY });
   return Object.freeze(map);
 }
 
@@ -187,12 +205,12 @@ function canonicalFor(itemId) {
 
 /**
  * 아이템 검증 + 정본화.
- * exact=true (state 내부): 6필드 전부 필수, kind/targetClass/depositedBy 정본 일치 필수.
- * exact=false (deposit 입력): itemUid/itemId/qty 필수, kind/targetClass/depositedBy 는
+ * exact=true (state 내부): 7필드 전부 필수, kind/skillId/targetClass/depositedBy 정본 일치 필수.
+ * exact=false (deposit 입력): itemUid/itemId/qty 필수, kind/skillId/targetClass/depositedBy 는
  *   생략 시 정본/characterId 로 도출, 있으면 불일치 거부.
  */
 function validateItem(raw, { characterIds, characterId = null, exact = false }) {
-  const allowed = ['itemUid', 'itemId', 'kind', 'qty', 'targetClass', 'depositedBy'];
+  const allowed = ['itemUid', 'itemId', 'skillId', 'kind', 'qty', 'targetClass', 'depositedBy'];
   const required = exact ? allowed : ['itemUid', 'itemId', 'qty'];
   const r = readObject(raw, allowed, required);
   if (!r.ok) return r;
@@ -206,6 +224,9 @@ function validateItem(raw, { characterIds, characterId = null, exact = false }) 
   const canon = canonicalFor(itemId);
   if (!canon) return { ok: false, error: 'UNREGISTERED_ITEM_ID', detail: itemId };
   if (!isStrictPosInt(qty, canon.maxQty)) return { ok: false, error: 'INVALID_ITEM_QTY', detail: canon.maxQty };
+  if (f.has('skillId') && f.get('skillId') !== canon.skillId) {
+    return { ok: false, error: 'SKILL_ID_MISMATCH', detail: canon.skillId };
+  }
   if (f.has('kind') && f.get('kind') !== canon.kind) {
     return { ok: false, error: 'ITEM_KIND_MISMATCH', detail: canon.kind };
   }
@@ -230,6 +251,7 @@ function validateItem(raw, { characterIds, characterId = null, exact = false }) 
     item: Object.freeze({
       itemUid,
       itemId,
+      skillId: canon.skillId,
       kind: canon.kind,
       qty,
       targetClass: canon.targetClass,
@@ -239,8 +261,35 @@ function validateItem(raw, { characterIds, characterId = null, exact = false }) 
 }
 
 const STATE_KEYS = Object.freeze([
-  'moduleId', 'version', 'accountId', 'characterIds', 'maxSlots', 'revision', 'items', 'consumedTxIds',
+  'moduleId', 'version', 'accountId', 'characterIds', 'maxSlots', 'revision', 'items', 'consumedTxIds', 'stateDigest',
 ]);
+
+// 무키 내용 digest (FNV-1a 64bit x2, 정/역방향). 비밀키가 아니므로
+// 재계산 위조 방지는 호스트 보관 expectedStateDigest/내용 기대값의 몫이다.
+function fnv1a64(str, reverse) {
+  let hash = 0xcbf29ce484222325n;
+  const prime = 0x100000001b3n;
+  const mask = (1n << 64n) - 1n;
+  for (let n = 0; n < str.length; n++) {
+    const i = reverse ? str.length - 1 - n : n;
+    hash ^= BigInt(str.charCodeAt(i));
+    hash = (hash * prime) & mask;
+  }
+  return hash.toString(16).padStart(16, '0');
+}
+
+function computeStateDigest(s) {
+  const canonical = JSON.stringify([
+    MODULE_ID, MODULE_VERSION, s.accountId, s.characterIds, s.maxSlots, s.revision,
+    s.items.map((it) => [it.itemUid, it.itemId, it.skillId, it.kind, it.qty, it.targetClass, it.depositedBy]),
+    s.consumedTxIds,
+  ]);
+  return fnv1a64(canonical, false) + fnv1a64(canonical, true);
+}
+
+function isStateDigest(v) {
+  return typeof v === 'string' && /^[0-9a-f]{32}$/.test(v);
+}
 
 function validateState(raw) {
   const r = readObject(raw, STATE_KEYS, STATE_KEYS);
@@ -279,33 +328,45 @@ function validateState(raw) {
     return { ok: false, error: 'REVISION_ITEMS_MISMATCH' };
   }
 
-  return {
-    ok: true,
-    state: {
-      accountId,
-      characterIds,
-      maxSlots,
-      revision,
-      items: items.value,
-      consumedTxIds: tx.value,
-    },
+  const state = {
+    accountId,
+    characterIds,
+    maxSlots,
+    revision,
+    items: items.value,
+    consumedTxIds: tx.value,
   };
+  const claimedDigest = f.get('stateDigest');
+  if (!isStateDigest(claimedDigest) || claimedDigest !== computeStateDigest(state)) {
+    return { ok: false, error: 'STATE_DIGEST_MISMATCH' };
+  }
+  return { ok: true, state: { ...state, stateDigest: claimedDigest } };
 }
 
 function freezeState(s) {
+  const items = s.items.map((it) => Object.freeze({ ...it }));
+  const content = {
+    accountId: s.accountId,
+    characterIds: [...s.characterIds],
+    maxSlots: s.maxSlots,
+    revision: s.revision,
+    items,
+    consumedTxIds: [...s.consumedTxIds],
+  };
   return Object.freeze({
     moduleId: MODULE_ID,
     version: MODULE_VERSION,
     accountId: s.accountId,
-    characterIds: Object.freeze([...s.characterIds]),
+    characterIds: Object.freeze(content.characterIds),
     maxSlots: s.maxSlots,
     revision: s.revision,
-    items: Object.freeze(s.items.map((it) => Object.freeze({ ...it }))),
-    consumedTxIds: Object.freeze([...s.consumedTxIds]),
+    items: Object.freeze(items),
+    consumedTxIds: Object.freeze(content.consumedTxIds),
+    stateDigest: computeStateDigest(content),
   });
 }
 
-function hostCasCandidate({ operation, state, characterId, txId, expectedRevision, itemUid, itemId }) {
+function hostCasCandidate({ operation, state, characterId, txId, expectedRevision, itemUid, itemId, skillId = null, previousStateDigest = null }) {
   return Object.freeze({
     moduleId: MODULE_ID,
     moduleVersion: MODULE_VERSION,
@@ -317,6 +378,11 @@ function hostCasCandidate({ operation, state, characterId, txId, expectedRevisio
     nextRevision: state.revision,
     itemUid,
     itemId,
+    skillId,
+    // 호스트 CAS: 권위 상태 digest 가 expectedStateDigest 와 같을 때만
+    // 적용하고, 적용 후 stateDigest 를 새 권위 기대값으로 보관할 것.
+    expectedStateDigest: previousStateDigest,
+    stateDigest: state.stateDigest,
     state,
     applied: false,
     verified: false,
@@ -366,6 +432,7 @@ export function createSharedStashState(rawInput) {
     moduleId: MODULE_ID,
     moduleVersion: MODULE_VERSION,
     state,
+    stateDigest: state.stateDigest,
     // 호스트는 "없을 때만 생성"(create-if-absent) CAS 로 적용할 것.
     hostCasCandidate: hostCasCandidate({
       operation: 'CREATE', state, characterId: null, txId: null, expectedRevision: null, itemUid: null, itemId: null,
@@ -417,11 +484,16 @@ export function depositToSharedStash(rawState, rawInput) {
     txId: bind.txId,
     expectedRevision: bind.expectedRevision,
     itemUid: vItem.item.itemUid,
+    itemId: vItem.item.itemId,
+    skillId: vItem.item.skillId,
     item: vItem.item,
     state,
+    previousStateDigest: s.stateDigest,
+    stateDigest: state.stateDigest,
     hostCasCandidate: hostCasCandidate({
       operation: 'DEPOSIT', state, characterId, txId: bind.txId,
       expectedRevision: bind.expectedRevision, itemUid: vItem.item.itemUid, itemId: vItem.item.itemId,
+      skillId: vItem.item.skillId, previousStateDigest: s.stateDigest,
     }),
     applied: false,
     verified: false,
@@ -470,10 +542,15 @@ export function withdrawFromSharedStash(rawState, rawInput) {
     txId: bind.txId,
     expectedRevision: bind.expectedRevision,
     item: removed,
+    itemId: removed.itemId,
+    skillId: removed.skillId,
     state,
+    previousStateDigest: s.stateDigest,
+    stateDigest: state.stateDigest,
     hostCasCandidate: hostCasCandidate({
       operation: 'WITHDRAW', state, characterId, txId: bind.txId,
       expectedRevision: bind.expectedRevision, itemUid: removed.itemUid, itemId: removed.itemId,
+      skillId: removed.skillId, previousStateDigest: s.stateDigest,
     }),
     applied: false,
     verified: false,
@@ -491,6 +568,7 @@ export function serializeSharedStash(rawState) {
     moduleVersion: MODULE_VERSION,
     accountId: state.accountId,
     revision: state.revision,
+    stateDigest: state.stateDigest,
     json: JSON.stringify(state),
     applied: false,
     verified: false,
@@ -504,7 +582,8 @@ export function restoreSharedStash(jsonString, rawOptions) {
   }
   const r = readObject(
     rawOptions,
-    ['expectedAccountId', 'expectedRevision', 'expectedCharacterIds'],
+    ['expectedAccountId', 'expectedRevision', 'expectedCharacterIds',
+      'expectedStateDigest', 'expectedMaxSlots', 'expectedItems'],
     ['expectedAccountId', 'expectedRevision'],
   );
   if (!r.ok) return FAIL(r.error === 'INVALID_OBJECT' ? 'MISSING_RESTORE_EXPECTATION' : r.error, r.detail ?? null);
@@ -519,6 +598,46 @@ export function restoreSharedStash(jsonString, rawOptions) {
     if (!chars.ok) return FAIL(chars.error, chars.detail ?? null);
     if (chars.value.length < 1) return FAIL('NO_CHARACTERS');
     expectedCharacterIds = chars.value;
+  }
+
+  // 권위 기대값: expectedStateDigest 단독, 또는 expectedMaxSlots+
+  // expectedItems(정본 슬롯·아이템 UID/내용) 쌍 중 하나는 필수다.
+  let expectedStateDigest = null;
+  if (f.has('expectedStateDigest')) {
+    expectedStateDigest = f.get('expectedStateDigest');
+    if (!isStateDigest(expectedStateDigest)) return FAIL('INVALID_EXPECTED_STATE_DIGEST');
+  }
+  let expectedMaxSlots = null;
+  if (f.has('expectedMaxSlots')) {
+    expectedMaxSlots = f.get('expectedMaxSlots');
+    if (!isStrictPosInt(expectedMaxSlots, HARD_MAX_SLOTS)) return FAIL('INVALID_EXPECTED_MAX_SLOTS');
+  }
+  let expectedItems = null;
+  if (f.has('expectedItems')) {
+    const seenUid = new Set();
+    const snap = snapshotArray(f.get('expectedItems'), HARD_MAX_SLOTS, (value) => {
+      const ir = readObject(
+        value,
+        ['itemUid', 'itemId', 'skillId', 'kind', 'qty', 'targetClass', 'depositedBy'],
+        ['itemUid', 'itemId', 'qty'],
+      );
+      if (!ir.ok) return ir;
+      const g = ir.fields;
+      if (!isStrictString(g.get('itemUid'))) return { ok: false, error: 'INVALID_ITEM_UID' };
+      if (seenUid.has(g.get('itemUid'))) return { ok: false, error: 'DUPLICATE_ITEM_UID', detail: g.get('itemUid') };
+      seenUid.add(g.get('itemUid'));
+      if (!isStrictString(g.get('itemId'))) return { ok: false, error: 'INVALID_ITEM_ID' };
+      if (!isStrictPosInt(g.get('qty'), MAX_ITEM_QTY)) return { ok: false, error: 'INVALID_ITEM_QTY' };
+      return { ok: true, value: g };
+    });
+    if (!snap.ok) return FAIL(snap.error, snap.detail ?? null);
+    expectedItems = snap.value;
+  }
+  const hasDigestAuthority = expectedStateDigest !== null;
+  const hasContentAuthority = expectedMaxSlots !== null && expectedItems !== null;
+  if (!hasDigestAuthority && !hasContentAuthority) {
+    return FAIL('MISSING_AUTHORITY_EXPECTATION',
+      'expectedStateDigest or expectedMaxSlots+expectedItems required');
   }
 
   let parsed;
@@ -539,13 +658,37 @@ export function restoreSharedStash(jsonString, rawOptions) {
       || s.characterIds.some((c, i) => c !== expectedCharacterIds[i]))) {
     return FAIL('CHARACTER_IDS_MISMATCH');
   }
+  // 권위 대조: digest 재계산 위조·내용 교체·슬롯 확장을 여기서 차단한다.
+  if (hasDigestAuthority && s.stateDigest !== expectedStateDigest) {
+    return FAIL('STATE_DIGEST_AUTHORITY_MISMATCH');
+  }
+  if (expectedMaxSlots !== null && s.maxSlots !== expectedMaxSlots) {
+    return FAIL('MAX_SLOTS_MISMATCH', { expectedMaxSlots, actualMaxSlots: s.maxSlots });
+  }
+  if (expectedItems !== null) {
+    if (expectedItems.length !== s.items.length) return FAIL('ITEMS_AUTHORITY_MISMATCH');
+    const byUid = new Map(s.items.map((it) => [it.itemUid, it]));
+    for (const g of expectedItems) {
+      const actual = byUid.get(g.get('itemUid'));
+      if (!actual) return FAIL('ITEMS_AUTHORITY_MISMATCH', g.get('itemUid'));
+      for (const key of ['itemId', 'skillId', 'kind', 'qty', 'targetClass', 'depositedBy']) {
+        if (g.has(key) && g.get(key) !== actual[key]) {
+          return FAIL('ITEMS_AUTHORITY_MISMATCH', { itemUid: actual.itemUid, field: key });
+        }
+      }
+    }
+  }
+  const state = freezeState(s);
   return Object.freeze({
     ok: true,
     moduleId: MODULE_ID,
     moduleVersion: MODULE_VERSION,
     accountId: s.accountId,
     revision: s.revision,
-    state: freezeState(s),
+    state,
+    stateDigest: state.stateDigest,
+    authorityMode: hasDigestAuthority ? 'expected_state_digest' : 'expected_slots_and_items',
+    authorityExpectationMatched: true,
     applied: false,
     verified: false,
     requiresHostCas: true,

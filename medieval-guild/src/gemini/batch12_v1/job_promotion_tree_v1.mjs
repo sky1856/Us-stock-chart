@@ -1,6 +1,6 @@
 /**
  * Dark Salt — Batch 12
- * job_promotion_tree_v1.mjs (v1.1.0)
+ * job_promotion_tree_v1.mjs (v1.2.0)
  *
  * 4직업 → 10갈래 고정 전직 트리 & 전직 변경권 리셋 정책 (순수 ESM · 의존성 0 · import 0)
  * - 전사(warrior): shield_knight(한손검+방패) · berserker(양손 대검/도끼) · lancer(창)
@@ -10,53 +10,126 @@
  *
  * 후보(candidate) 계약 — 이 모듈은 아무것도 적용/검증하지 않는다:
  * - 모든 성공 반환은 applied:false · verified:false · requiresHostCas:true 이며
- *   hostCasCandidate 를 포함한다. 호스트가 자기 저장 상태와 CAS 비교
- *   (accountId/characterId/revision)하고, txId 를 정확히 한 번 소비하고,
- *   증거(퀘스트 영수증 / 변경권 아이템 / NPC 실거리)를 자기 원장에서
- *   검증·소비한 뒤에만 후보 state 를 커밋할 수 있다.
- * - 호출자가 넘긴 boolean(meetsQuestRequirement/hasChangeScroll/atVillageNpc)은
- *   더 이상 증거가 아니다. 해당 필드가 있으면 UNEXPECTED_FIELD 로 거부한다.
- * - 모든 전이는 hostContext 필수:
- *     promote : { accountId, characterId, expectedRevision, txId }
- *     advance : { accountId, characterId, expectedRevision, txId, questReceiptId, questId }
- *     change  : { accountId, characterId, expectedRevision, txId, scrollItemUid, npcId, distanceM }
- *   accountId/characterId 는 state 에 결속된 값과, expectedRevision 은
- *   state.revision 과 정확히 같아야 하고, txId 는 미소비여야 한다.
- *   distanceM 은 유한수이며 0 <= distanceM <= MAX_NPC_DISTANCE_M 이어야 한다.
- * - createCharacterClassState 도 accountId/characterId/baseClass 결속이 필수다.
- * - state 정합: tier0 은 branchId null · locked false · revision 0 · 소비 tx 0 인
- *   초기 상태만 허용한다. tier1 은 revision>=1 · 소비 tx>=1, tier2 는
- *   revision>=2 · 소비 tx>=2 를 요구하므로, 초기 상태에서 tier/locked/branch 만
- *   바꿔 만든 위조 state(revision0/tx0 tier1 등)는 어떤 전이로도 통과하지 못한다.
- *   tier1/2 의 branch 는 baseClass 소속이어야 하고, revision 은 소비 tx 수보다
- *   작을 수 없으며(전이마다 둘 다 +1, 호스트가 오래된 tx 를 가지치기하면
- *   revision 쪽이 더 커질 수만 있다), MAX_REVISION 상한을 지킨다.
- *   성공한 다음 state 는 JSON 직렬화 후 다시 검증(재로드) 가능한 범위 안에 있다.
- * - 입력/state/hostContext 는 own-data-descriptor 스냅샷으로만 읽는다.
- *   getter/Proxy/revoked Proxy/접근자/여분 필드는 예외를 전파하지 않고
- *   fail-closed 로 거부한다. v1.0.0 state(accountId 없음)는 거부되며,
- *   마이그레이션은 호스트 책임이다.
+ *   hostCasCandidate 를 포함한다. 증거가 하나라도 부족하거나 서로 어긋나면
+ *   후보조차 만들지 않는다(fail-closed). 호스트는 자기 저장 원본과 CAS 비교
+ *   (accountId/characterId/revision/history)하고, txId·퀘스트 영수증·변경권을
+ *   자기 원장에서 정확히 한 번 소비한 뒤에만 후보 state 를 커밋할 수 있다.
+ * - hostContext 는 클라이언트 주장이 아니라 호스트가 자기 저장 원본에서
+ *   구성해야 한다. 특히 hostHistory 를 클라이언트가 보낸 state.history 로
+ *   그대로 복사하면 안 된다. 이 모듈은 제출된 증거들의 내부 결속을 검사할
+ *   뿐, 그 출처의 진위를 스스로 증명하지 못하므로 verified 는 항상 false 다.
+ *
+ * v1.2.0 증거 결속 (닷 반례 대응):
+ * - 정본 퀘스트: tier1 전직은 promotion_<branchId>, 최종 전직은
+ *   final_<branchId> 만 허용한다. 예: lancer 최종 전직에 final_archmage 를
+ *   내면 QUEST_ID_BRANCH_MISMATCH 로 거부한다. ctx.questId 와
+ *   questReceipt.questId 가 둘 다 정본과 같아야 한다.
+ * - 퀘스트 영수증 questReceipt 는 { receiptId, questId, accountId,
+ *   characterId, baseClass, branchId, fromTier, toTier, issuedRevision,
+ *   consumed } 정확히 이 필드만 허용한다. receiptId 는 ctx.questReceiptId 와,
+ *   소유 account/character/baseClass/branch/fromTier/toTier 는 현재 전이와,
+ *   issuedRevision 은 현재 revision 과 같아야 하고 consumed 는 false 여야
+ *   한다. receiptId 가 state.consumedReceiptIds 나 history 에 이미 있으면
+ *   재사용으로 거부한다.
+ * - 변경권 scrollEvidence 는 { scrollItemUid, itemId, accountId,
+ *   characterId, baseClass, fromBranchId, targetBranchId, fromTier, toTier,
+ *   consumed, observedRevision } 정확히 이 필드만 허용한다. itemId 는
+ *   정본 promotion_change_scroll, 소유자·출발/목표 branch·tier·현재
+ *   revision 이 모두 현재 전이와 같고 consumed 는 false 여야 한다.
+ *   scrollItemUid 가 state.consumedScrollItemUids 나 history 에 이미 있으면
+ *   재사용으로 거부한다.
+ * - NPC/거리 증거 npcEvidence 는 { npcId, accountId, characterId, baseClass,
+ *   fromBranchId, targetBranchId, fromTier, toTier, distanceM,
+ *   observedRevision } 정확히 이 필드만 허용하며 모든 전이에 필수다.
+ *   npcId 는 baseClass 정본 NPC(PROMOTION_NPC_IDS), distanceM 은 유한수
+ *   0..MAX_NPC_DISTANCE_M, 소유자·branch·tier·observedRevision 은 현재
+ *   전이/revision 과 같아야 하고 ctx.npcId/distanceM 과도 일치해야 한다.
+ * - 원본 이력 재도출: state 는 consumedTxIds·consumedReceiptIds·
+ *   consumedScrollItemUids·history 를 함께 가진다. history 각 레코드는
+ *   { revision, txId, kind, accountId, characterId, fromBranchId,
+ *   toBranchId, fromTier, toTier, questId, questReceiptId, scrollItemUid,
+ *   npcId, distanceM } 이며, 모듈이 처음(tier0)부터 순서대로 재생해
+ *   현재 branch/tier/revision 과 세 소비 원장을 재도출한다. revision 은
+ *   history 길이와 정확히 같아야 하고(임의 revision7 거부), 원장은
+ *   history 에서 도출한 값과 순서까지 같아야 하며, 각 레코드의 퀘스트/
+ *   변경권/NPC 증거도 정본과 맞아야 한다. branch 만 바꾼 state 는
+ *   재도출 결과와 어긋나 거부된다.
+ * - hostContext 는 base { accountId, characterId, expectedRevision, txId }
+ *   에 더해 { hostRevision, hostBranchId, hostPromotionTier, hostHistory }
+ *   를 필수로 가진다. hostHistory 를 같은 방식으로 재도출한 branch/tier 가
+ *   hostBranchId/hostPromotionTier 및 state 와 같아야 하고, hostHistory 는
+ *   state.history 와 레코드 단위로 같아야 하며, hostRevision 과
+ *   expectedRevision 은 state.revision(= history 길이)과 같아야 한다.
+ *   txId 는 미소비여야 하고 영수증/변경권 UID 와도 겹칠 수 없다.
+ * - 전이별 hostContext 추가 필드:
+ *     promote : { questId, questReceiptId, questReceipt, npcId, distanceM, npcEvidence }
+ *     advance : { questId, questReceiptId, questReceipt, npcId, distanceM, npcEvidence }
+ *     change  : { scrollItemUid, scrollEvidence, npcId, distanceM, npcEvidence }
+ *   호출자 boolean(meetsQuestRequirement/hasChangeScroll/atVillageNpc 등)은
+ *   증거가 아니며, 여분 필드는 UNEXPECTED_FIELD 로 거부한다.
+ * - createCharacterClassState 도 accountId/characterId/baseClass 결속이
+ *   필수이며 revision0·빈 history·빈 소비 원장인 tier0 후보만 만든다.
+ * - 입력/state/hostContext/증거/history 는 own-data-descriptor 스냅샷으로만
+ *   읽는다. getter/Proxy/revoked Proxy/접근자/여분·누락 필드는 예외를
+ *   전파하지 않고 fail-closed 로 거부한다. v1.1.0 이하 state 는 거부되며
+ *   마이그레이션은 호스트 책임이다. 성공한 다음 state 는 JSON 직렬화 후
+ *   다시 검증(재로드) 가능한 범위 안에 있다.
  */
 
 export const MODULE_ID = 'job_promotion_tree_v1';
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
 export const MAX_REVISION = 1_000_000_000;
 export const MAX_CONSUMED_TX = 2048;
+export const MAX_HISTORY = 2048;
 export const MAX_NPC_DISTANCE_M = 5;
+export const CHANGE_SCROLL_ITEM_ID = 'promotion_change_scroll';
 
 export const BASE_CLASSES = Object.freeze(['warrior', 'archer', 'mage', 'rogue']);
 
+export const PROMOTION_NPC_IDS = Object.freeze({
+  warrior: 'npc_promotion_warrior',
+  archer: 'npc_promotion_archer',
+  mage: 'npc_promotion_mage',
+  rogue: 'npc_promotion_rogue',
+});
+
+export const PROMOTION_QUEST_IDS = Object.freeze({
+  shield_knight: 'promotion_shield_knight',
+  berserker: 'promotion_berserker',
+  lancer: 'promotion_lancer',
+  ranger: 'promotion_ranger',
+  marksman: 'promotion_marksman',
+  sage: 'promotion_sage',
+  archmage: 'promotion_archmage',
+  assassin: 'promotion_assassin',
+  blood_claw: 'promotion_blood_claw',
+  blademaster: 'promotion_blademaster',
+});
+
+export const FINAL_PROMOTION_QUEST_IDS = Object.freeze({
+  shield_knight: 'final_shield_knight',
+  berserker: 'final_berserker',
+  lancer: 'final_lancer',
+  ranger: 'final_ranger',
+  marksman: 'final_marksman',
+  sage: 'final_sage',
+  archmage: 'final_archmage',
+  assassin: 'final_assassin',
+  blood_claw: 'final_blood_claw',
+  blademaster: 'final_blademaster',
+});
+
 export const PROMOTION_BRANCHES = Object.freeze({
-  shield_knight: Object.freeze({ id: 'shield_knight', baseClass: 'warrior', nameKo: '방패기사', weaponLine: 'one_hand_sword_shield', tier: 1, finalTier: 2, finalNameKo: '성벽 수호기사' }),
-  berserker: Object.freeze({ id: 'berserker', baseClass: 'warrior', nameKo: '광전사', weaponLine: 'greatsword_axe', tier: 1, finalTier: 2, finalNameKo: '혈풍의 파쇄자' }),
-  lancer: Object.freeze({ id: 'lancer', baseClass: 'warrior', nameKo: '창기사', weaponLine: 'spear', tier: 1, finalTier: 2, finalNameKo: '철창의 선봉장' }),
-  ranger: Object.freeze({ id: 'ranger', baseClass: 'archer', nameKo: '레인저', weaponLine: 'shortbow_quiver', tier: 1, finalTier: 2, finalNameKo: '바람추적 사냥꾼' }),
-  marksman: Object.freeze({ id: 'marksman', baseClass: 'archer', nameKo: '명사수', weaponLine: 'longbow_crossbow', tier: 1, finalTier: 2, finalNameKo: '철시위 저격수' }),
-  sage: Object.freeze({ id: 'sage', baseClass: 'mage', nameKo: '현자', weaponLine: 'wand_grimoire', tier: 1, finalTier: 2, finalNameKo: '비전 서고장' }),
-  archmage: Object.freeze({ id: 'archmage', baseClass: 'mage', nameKo: '대마법사', weaponLine: 'staff_orb', tier: 1, finalTier: 2, finalNameKo: '별빛 대현자' }),
-  assassin: Object.freeze({ id: 'assassin', baseClass: 'rogue', nameKo: '암살자', weaponLine: 'twin_dagger', tier: 1, finalTier: 2, finalNameKo: '그림자 송곳니' }),
-  blood_claw: Object.freeze({ id: 'blood_claw', baseClass: 'rogue', nameKo: '혈조', weaponLine: 'battle_claw', tier: 1, finalTier: 2, finalNameKo: '붉은 발톱' }),
-  blademaster: Object.freeze({ id: 'blademaster', baseClass: 'rogue', nameKo: '검무사', weaponLine: 'twinblade', tier: 1, finalTier: 2, finalNameKo: '쌍인 무희' }),
+  shield_knight: Object.freeze({ id: 'shield_knight', baseClass: 'warrior', nameKo: '방패기사', weaponLine: 'one_hand_sword_shield', tier: 1, finalTier: 2, finalNameKo: '성벽 수호기사', promotionQuestId: PROMOTION_QUEST_IDS.shield_knight, finalQuestId: FINAL_PROMOTION_QUEST_IDS.shield_knight, npcId: PROMOTION_NPC_IDS.warrior }),
+  berserker: Object.freeze({ id: 'berserker', baseClass: 'warrior', nameKo: '광전사', weaponLine: 'greatsword_axe', tier: 1, finalTier: 2, finalNameKo: '혈풍의 파쇄자', promotionQuestId: PROMOTION_QUEST_IDS.berserker, finalQuestId: FINAL_PROMOTION_QUEST_IDS.berserker, npcId: PROMOTION_NPC_IDS.warrior }),
+  lancer: Object.freeze({ id: 'lancer', baseClass: 'warrior', nameKo: '창기사', weaponLine: 'spear', tier: 1, finalTier: 2, finalNameKo: '철창의 선봉장', promotionQuestId: PROMOTION_QUEST_IDS.lancer, finalQuestId: FINAL_PROMOTION_QUEST_IDS.lancer, npcId: PROMOTION_NPC_IDS.warrior }),
+  ranger: Object.freeze({ id: 'ranger', baseClass: 'archer', nameKo: '레인저', weaponLine: 'shortbow_quiver', tier: 1, finalTier: 2, finalNameKo: '바람추적 사냥꾼', promotionQuestId: PROMOTION_QUEST_IDS.ranger, finalQuestId: FINAL_PROMOTION_QUEST_IDS.ranger, npcId: PROMOTION_NPC_IDS.archer }),
+  marksman: Object.freeze({ id: 'marksman', baseClass: 'archer', nameKo: '명사수', weaponLine: 'longbow_crossbow', tier: 1, finalTier: 2, finalNameKo: '철시위 저격수', promotionQuestId: PROMOTION_QUEST_IDS.marksman, finalQuestId: FINAL_PROMOTION_QUEST_IDS.marksman, npcId: PROMOTION_NPC_IDS.archer }),
+  sage: Object.freeze({ id: 'sage', baseClass: 'mage', nameKo: '현자', weaponLine: 'wand_grimoire', tier: 1, finalTier: 2, finalNameKo: '비전 서고장', promotionQuestId: PROMOTION_QUEST_IDS.sage, finalQuestId: FINAL_PROMOTION_QUEST_IDS.sage, npcId: PROMOTION_NPC_IDS.mage }),
+  archmage: Object.freeze({ id: 'archmage', baseClass: 'mage', nameKo: '대마법사', weaponLine: 'staff_orb', tier: 1, finalTier: 2, finalNameKo: '별빛 대현자', promotionQuestId: PROMOTION_QUEST_IDS.archmage, finalQuestId: FINAL_PROMOTION_QUEST_IDS.archmage, npcId: PROMOTION_NPC_IDS.mage }),
+  assassin: Object.freeze({ id: 'assassin', baseClass: 'rogue', nameKo: '암살자', weaponLine: 'twin_dagger', tier: 1, finalTier: 2, finalNameKo: '그림자 송곳니', promotionQuestId: PROMOTION_QUEST_IDS.assassin, finalQuestId: FINAL_PROMOTION_QUEST_IDS.assassin, npcId: PROMOTION_NPC_IDS.rogue }),
+  blood_claw: Object.freeze({ id: 'blood_claw', baseClass: 'rogue', nameKo: '혈조', weaponLine: 'battle_claw', tier: 1, finalTier: 2, finalNameKo: '붉은 발톱', promotionQuestId: PROMOTION_QUEST_IDS.blood_claw, finalQuestId: FINAL_PROMOTION_QUEST_IDS.blood_claw, npcId: PROMOTION_NPC_IDS.rogue }),
+  blademaster: Object.freeze({ id: 'blademaster', baseClass: 'rogue', nameKo: '검무사', weaponLine: 'twinblade', tier: 1, finalTier: 2, finalNameKo: '쌍인 무희', promotionQuestId: PROMOTION_QUEST_IDS.blademaster, finalQuestId: FINAL_PROMOTION_QUEST_IDS.blademaster, npcId: PROMOTION_NPC_IDS.rogue }),
 });
 
 const FAIL = (error, detail = null) => Object.freeze({
@@ -121,7 +194,21 @@ function isStrictNonNegInt(v, max = MAX_REVISION) {
   return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= max;
 }
 
-function snapshotStringArray(arr, maxLen = MAX_CONSUMED_TX) {
+function isValidDistance(v) {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= MAX_NPC_DISTANCE_M;
+}
+
+function normalizeDistance(v) {
+  return v === 0 ? 0 : v;
+}
+
+function isKnownBranch(v) {
+  return isStrictString(v)
+    && Object.prototype.hasOwnProperty.call(PROMOTION_BRANCHES, v);
+}
+
+/** 배열 껍데기를 descriptor 로 검사하고 원소 descriptor 값 목록을 돌려준다. */
+function snapshotArrayValues(arr, maxLen) {
   try {
     if (!Array.isArray(arr)) return { ok: false, error: 'INVALID_ARRAY' };
     if (Object.getPrototypeOf(arr) !== Array.prototype) return { ok: false, error: 'INVALID_ARRAY' };
@@ -130,25 +217,171 @@ function snapshotStringArray(arr, maxLen = MAX_CONSUMED_TX) {
     if (!lenDesc || 'get' in lenDesc || 'set' in lenDesc) return { ok: false, error: 'ACCESSOR_PROPERTY_FORBIDDEN' };
     const len = lenDesc.value;
     if (!isStrictNonNegInt(len, maxLen)) return { ok: false, error: 'ARRAY_LENGTH_INVALID' };
-    // own 키가 length + 0..len-1 인덱스뿐인지 확인 (커스텀 프로퍼티/이터레이터 차단)
     const names = Object.getOwnPropertyNames(arr);
     if (names.length !== len + 1) return { ok: false, error: 'UNEXPECTED_ARRAY_FIELD' };
     const out = [];
-    const seen = new Set();
     for (let i = 0; i < len; i++) {
       const desc = Object.getOwnPropertyDescriptor(arr, String(i));
       if (!desc) return { ok: false, error: 'SPARSE_ARRAY_FORBIDDEN' };
       if ('get' in desc || 'set' in desc) return { ok: false, error: 'ACCESSOR_PROPERTY_FORBIDDEN' };
       if (!desc.enumerable) return { ok: false, error: 'NON_ENUMERABLE_FIELD_FORBIDDEN' };
-      if (!isStrictString(desc.value)) return { ok: false, error: 'INVALID_ARRAY_ELEMENT' };
-      if (seen.has(desc.value)) return { ok: false, error: 'DUPLICATE_ARRAY_ELEMENT' };
-      seen.add(desc.value);
       out.push(desc.value);
     }
     return { ok: true, value: out };
   } catch {
     return { ok: false, error: 'PROXY_OR_TRAP_ERROR' };
   }
+}
+
+function snapshotStringArray(arr, maxLen = MAX_CONSUMED_TX) {
+  const snap = snapshotArrayValues(arr, maxLen);
+  if (!snap.ok) return snap;
+  const seen = new Set();
+  for (const value of snap.value) {
+    if (!isStrictString(value)) return { ok: false, error: 'INVALID_ARRAY_ELEMENT' };
+    if (seen.has(value)) return { ok: false, error: 'DUPLICATE_ARRAY_ELEMENT' };
+    seen.add(value);
+  }
+  return snap;
+}
+
+const HISTORY_KEYS = [
+  'revision', 'txId', 'kind', 'accountId', 'characterId',
+  'fromBranchId', 'toBranchId', 'fromTier', 'toTier',
+  'questId', 'questReceiptId', 'scrollItemUid', 'npcId', 'distanceM',
+];
+
+const HISTORY_KINDS = Object.freeze(['PROMOTE_TIER_1', 'ADVANCE_FINAL', 'CHANGE_BRANCH']);
+
+function snapshotHistory(rawHistory) {
+  const snap = snapshotArrayValues(rawHistory, MAX_HISTORY);
+  if (!snap.ok) return snap;
+  const records = [];
+  for (const rawRecord of snap.value) {
+    const recordSnap = snapshotExactObject(rawRecord, HISTORY_KEYS);
+    if (!recordSnap.ok) {
+      return recordSnap.error === 'INVALID_OBJECT'
+        ? { ok: false, error: 'INVALID_HISTORY_RECORD' }
+        : recordSnap;
+    }
+    records.push(recordSnap.value);
+  }
+  return { ok: true, value: records };
+}
+
+/**
+ * history 를 tier0 부터 재생해 현재 branch/tier 와 소비 원장을 재도출한다.
+ * 각 레코드의 증거(정본 questId/영수증/변경권/NPC/거리)까지 검사하므로,
+ * branch·revision·tx 만 바꾼 위조 이력은 여기서 걸린다.
+ */
+function deriveFromHistory(records, identity) {
+  let branchId = null;
+  let tier = 0;
+  const consumedTxIds = [];
+  const consumedReceiptIds = [];
+  const consumedScrollItemUids = [];
+  const seenIds = new Set();
+  const normalized = [];
+
+  for (let i = 0; i < records.length; i++) {
+    const r = records[i];
+    if (!isStrictNonNegInt(r.revision, MAX_REVISION) || r.revision !== i + 1) {
+      return { ok: false, error: 'HISTORY_REVISION_SEQUENCE_MISMATCH', detail: i };
+    }
+    if (!isStrictString(r.txId)) return { ok: false, error: 'INVALID_HISTORY_TX_ID', detail: i };
+    if (r.accountId !== identity.accountId) return { ok: false, error: 'HISTORY_ACCOUNT_MISMATCH', detail: i };
+    if (r.characterId !== identity.characterId) return { ok: false, error: 'HISTORY_CHARACTER_MISMATCH', detail: i };
+    if (!HISTORY_KINDS.includes(r.kind)) return { ok: false, error: 'INVALID_HISTORY_KIND', detail: i };
+    if (r.fromBranchId !== null && !isKnownBranch(r.fromBranchId)) {
+      return { ok: false, error: 'INVALID_HISTORY_FROM_BRANCH', detail: i };
+    }
+    if (!isKnownBranch(r.toBranchId)) return { ok: false, error: 'INVALID_HISTORY_TO_BRANCH', detail: i };
+    if (!isStrictNonNegInt(r.fromTier, 2) || !isStrictNonNegInt(r.toTier, 2)) {
+      return { ok: false, error: 'INVALID_HISTORY_TIER', detail: i };
+    }
+    if (r.fromBranchId !== branchId || r.fromTier !== tier) {
+      return { ok: false, error: 'HISTORY_LINEAGE_MISMATCH', detail: i };
+    }
+    if (r.npcId !== PROMOTION_NPC_IDS[identity.baseClass]) {
+      return { ok: false, error: 'HISTORY_NPC_MISMATCH', detail: i };
+    }
+    if (!isValidDistance(r.distanceM)) return { ok: false, error: 'HISTORY_DISTANCE_INVALID', detail: i };
+    if (seenIds.has(r.txId)) return { ok: false, error: 'DUPLICATE_HISTORY_ID', detail: r.txId };
+    seenIds.add(r.txId);
+
+    const toBranch = PROMOTION_BRANCHES[r.toBranchId];
+    if (toBranch.baseClass !== identity.baseClass) {
+      return { ok: false, error: 'HISTORY_BRANCH_CLASS_MISMATCH', detail: i };
+    }
+
+    if (r.kind === 'PROMOTE_TIER_1') {
+      if (branchId !== null || tier !== 0 || r.toTier !== 1) {
+        return { ok: false, error: 'HISTORY_TRANSITION_MISMATCH', detail: i };
+      }
+      if (r.questId !== PROMOTION_QUEST_IDS[r.toBranchId]) {
+        return { ok: false, error: 'HISTORY_QUEST_ID_MISMATCH', detail: i };
+      }
+      if (!isStrictString(r.questReceiptId)) return { ok: false, error: 'INVALID_HISTORY_QUEST_RECEIPT_ID', detail: i };
+      if (r.scrollItemUid !== null) return { ok: false, error: 'HISTORY_SCROLL_NOT_ALLOWED', detail: i };
+      if (seenIds.has(r.questReceiptId)) return { ok: false, error: 'DUPLICATE_HISTORY_ID', detail: r.questReceiptId };
+      seenIds.add(r.questReceiptId);
+      consumedReceiptIds.push(r.questReceiptId);
+    } else if (r.kind === 'ADVANCE_FINAL') {
+      if (tier !== 1 || r.toBranchId !== branchId || r.toTier !== 2) {
+        return { ok: false, error: 'HISTORY_TRANSITION_MISMATCH', detail: i };
+      }
+      if (r.questId !== FINAL_PROMOTION_QUEST_IDS[r.toBranchId]) {
+        return { ok: false, error: 'HISTORY_QUEST_ID_MISMATCH', detail: i };
+      }
+      if (!isStrictString(r.questReceiptId)) return { ok: false, error: 'INVALID_HISTORY_QUEST_RECEIPT_ID', detail: i };
+      if (r.scrollItemUid !== null) return { ok: false, error: 'HISTORY_SCROLL_NOT_ALLOWED', detail: i };
+      if (seenIds.has(r.questReceiptId)) return { ok: false, error: 'DUPLICATE_HISTORY_ID', detail: r.questReceiptId };
+      seenIds.add(r.questReceiptId);
+      consumedReceiptIds.push(r.questReceiptId);
+    } else {
+      // CHANGE_BRANCH
+      if (tier < 1 || r.toBranchId === branchId || r.toTier !== 1) {
+        return { ok: false, error: 'HISTORY_TRANSITION_MISMATCH', detail: i };
+      }
+      if (r.questId !== null || r.questReceiptId !== null) {
+        return { ok: false, error: 'HISTORY_QUEST_NOT_ALLOWED', detail: i };
+      }
+      if (!isStrictString(r.scrollItemUid)) return { ok: false, error: 'INVALID_HISTORY_SCROLL_ITEM_UID', detail: i };
+      if (seenIds.has(r.scrollItemUid)) return { ok: false, error: 'DUPLICATE_HISTORY_ID', detail: r.scrollItemUid };
+      seenIds.add(r.scrollItemUid);
+      consumedScrollItemUids.push(r.scrollItemUid);
+    }
+
+    consumedTxIds.push(r.txId);
+    branchId = r.toBranchId;
+    tier = r.toTier;
+    normalized.push({ ...r, distanceM: normalizeDistance(r.distanceM) });
+  }
+
+  return {
+    ok: true,
+    branchId,
+    promotionTier: tier,
+    revision: records.length,
+    consumedTxIds,
+    consumedReceiptIds,
+    consumedScrollItemUids,
+    history: normalized,
+  };
+}
+
+function stringArraysEqual(a, b) {
+  return a.length === b.length && a.every((value, i) => value === b[i]);
+}
+
+function historiesEqual(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    for (const key of HISTORY_KEYS) {
+      if (a[i][key] !== b[i][key]) return false;
+    }
+  }
+  return true;
 }
 
 function freezeState(s) {
@@ -163,12 +396,16 @@ function freezeState(s) {
     locked: s.locked,
     revision: s.revision,
     consumedTxIds: Object.freeze([...s.consumedTxIds]),
+    consumedReceiptIds: Object.freeze([...s.consumedReceiptIds]),
+    consumedScrollItemUids: Object.freeze([...s.consumedScrollItemUids]),
+    history: Object.freeze(s.history.map((record) => Object.freeze({ ...record }))),
   });
 }
 
 const STATE_KEYS = [
   'moduleId', 'version', 'accountId', 'characterId', 'baseClass',
-  'branchId', 'promotionTier', 'locked', 'revision', 'consumedTxIds',
+  'branchId', 'promotionTier', 'locked', 'revision',
+  'consumedTxIds', 'consumedReceiptIds', 'consumedScrollItemUids', 'history',
 ];
 
 function validateState(raw) {
@@ -183,38 +420,51 @@ function validateState(raw) {
   if (!isStrictNonNegInt(s.promotionTier, 2)) return { ok: false, error: 'INVALID_PROMOTION_TIER' };
   if (typeof s.locked !== 'boolean') return { ok: false, error: 'INVALID_LOCKED_FLAG' };
   if (!isStrictNonNegInt(s.revision, MAX_REVISION)) return { ok: false, error: 'INVALID_REVISION' };
-  if (s.branchId !== null) {
-    if (!isStrictString(s.branchId) || !Object.prototype.hasOwnProperty.call(PROMOTION_BRANCHES, s.branchId)) {
-      return { ok: false, error: 'INVALID_BRANCH_ID' };
-    }
-    if (PROMOTION_BRANCHES[s.branchId].baseClass !== s.baseClass) {
-      return { ok: false, error: 'BRANCH_CLASS_MISMATCH' };
-    }
-  }
+  if (s.branchId !== null && !isKnownBranch(s.branchId)) return { ok: false, error: 'INVALID_BRANCH_ID' };
+
   const tx = snapshotStringArray(s.consumedTxIds);
   if (!tx.ok) return tx;
-  s.consumedTxIds = tx.value;
+  const receipts = snapshotStringArray(s.consumedReceiptIds);
+  if (!receipts.ok) return receipts;
+  const scrolls = snapshotStringArray(s.consumedScrollItemUids);
+  if (!scrolls.ok) return scrolls;
+  const historySnap = snapshotHistory(s.history);
+  if (!historySnap.ok) return historySnap;
 
-  // 전이 이력과 모순되는 state 는 위조로 보고 차단한다.
-  if (s.revision < s.consumedTxIds.length) return { ok: false, error: 'REVISION_TX_LEDGER_MISMATCH' };
-  if (s.promotionTier === 0) {
-    if (s.branchId !== null || s.locked) return { ok: false, error: 'INCONSISTENT_TIER_0' };
-    if (s.revision !== 0 || s.consumedTxIds.length !== 0) return { ok: false, error: 'INCONSISTENT_TIER_0' };
-  } else {
-    if (s.branchId === null || !s.locked) return { ok: false, error: 'INCONSISTENT_PROMOTED_STATE' };
-    // tier1 도달에는 최소 1회, tier2 도달에는 최소 2회의 전이(revision+tx)가 필요하다.
-    if (s.revision < s.promotionTier || s.consumedTxIds.length < s.promotionTier) {
-      return { ok: false, error: 'INCONSISTENT_PROMOTED_STATE' };
-    }
+  const derived = deriveFromHistory(historySnap.value, s);
+  if (!derived.ok) return derived;
+
+  // 현재 branch/tier/revision/원장은 전부 history 재도출 결과와 같아야 한다.
+  if (s.revision !== derived.revision) return { ok: false, error: 'REVISION_HISTORY_MISMATCH' };
+  if (s.branchId !== derived.branchId) return { ok: false, error: 'BRANCH_HISTORY_MISMATCH' };
+  if (s.promotionTier !== derived.promotionTier) return { ok: false, error: 'TIER_HISTORY_MISMATCH' };
+  if (s.locked !== (derived.promotionTier > 0)) return { ok: false, error: 'LOCKED_HISTORY_MISMATCH' };
+  if (!stringArraysEqual(tx.value, derived.consumedTxIds)) {
+    return { ok: false, error: 'TX_LEDGER_HISTORY_MISMATCH' };
   }
+  if (!stringArraysEqual(receipts.value, derived.consumedReceiptIds)) {
+    return { ok: false, error: 'RECEIPT_LEDGER_HISTORY_MISMATCH' };
+  }
+  if (!stringArraysEqual(scrolls.value, derived.consumedScrollItemUids)) {
+    return { ok: false, error: 'SCROLL_LEDGER_HISTORY_MISMATCH' };
+  }
+
+  s.consumedTxIds = tx.value;
+  s.consumedReceiptIds = receipts.value;
+  s.consumedScrollItemUids = scrolls.value;
+  s.history = derived.history;
   return { ok: true, state: s };
 }
 
-const HOST_CONTEXT_BASE_KEYS = ['accountId', 'characterId', 'expectedRevision', 'txId'];
+const HOST_CONTEXT_BASE_KEYS = [
+  'accountId', 'characterId', 'expectedRevision', 'txId',
+  'hostRevision', 'hostBranchId', 'hostPromotionTier', 'hostHistory',
+];
 
 /**
- * hostContext 를 스냅샷하고 state 결속(계정/캐릭터/revision/미소비 tx)을 검사한다.
- * 여기서 통과해도 증거가 검증된 것은 아니다 — 호스트 CAS/원장 검증이 남는다.
+ * hostContext 를 스냅샷하고 호스트 원본(hostRevision/hostHistory 재도출
+ * branch·tier)과 state 의 결속을 검사한다. 여기서 통과해도 증거 출처가
+ * 검증된 것은 아니다 — 호스트 CAS/원장 검증이 남는다.
  */
 function validateHostContext(rawInput, state, extraKeys) {
   const snap = snapshotExactObject(rawInput, ['hostContext', ...extraKeys.inputKeys]);
@@ -230,13 +480,153 @@ function validateHostContext(rawInput, state, extraKeys) {
   if (!isStrictString(ctx.characterId)) return { ok: false, error: 'INVALID_CHARACTER_ID' };
   if (!isStrictNonNegInt(ctx.expectedRevision, MAX_REVISION)) return { ok: false, error: 'INVALID_EXPECTED_REVISION' };
   if (!isStrictString(ctx.txId)) return { ok: false, error: 'INVALID_TX_ID' };
+  if (!isStrictNonNegInt(ctx.hostRevision, MAX_REVISION)) return { ok: false, error: 'INVALID_HOST_REVISION' };
+  if (ctx.hostBranchId !== null && !isKnownBranch(ctx.hostBranchId)) return { ok: false, error: 'INVALID_HOST_BRANCH_ID' };
+  if (!isStrictNonNegInt(ctx.hostPromotionTier, 2)) return { ok: false, error: 'INVALID_HOST_PROMOTION_TIER' };
   if (ctx.accountId !== state.accountId) return { ok: false, error: 'HOST_ACCOUNT_MISMATCH' };
   if (ctx.characterId !== state.characterId) return { ok: false, error: 'HOST_CHARACTER_MISMATCH' };
+
+  const hostHistorySnap = snapshotHistory(ctx.hostHistory);
+  if (!hostHistorySnap.ok) return hostHistorySnap;
+  const hostDerived = deriveFromHistory(hostHistorySnap.value, state);
+  if (!hostDerived.ok) return hostDerived;
+
+  if (ctx.hostRevision !== hostDerived.revision) return { ok: false, error: 'HOST_REVISION_HISTORY_MISMATCH' };
+  if (ctx.hostBranchId !== hostDerived.branchId) return { ok: false, error: 'HOST_BRANCH_HISTORY_MISMATCH' };
+  if (ctx.hostPromotionTier !== hostDerived.promotionTier) return { ok: false, error: 'HOST_TIER_HISTORY_MISMATCH' };
   if (ctx.expectedRevision !== state.revision) return { ok: false, error: 'EXPECTED_REVISION_MISMATCH' };
+  if (ctx.hostRevision !== state.revision) return { ok: false, error: 'HOST_REVISION_MISMATCH' };
+  if (ctx.hostBranchId !== state.branchId) return { ok: false, error: 'HOST_BRANCH_MISMATCH' };
+  if (ctx.hostPromotionTier !== state.promotionTier) return { ok: false, error: 'HOST_TIER_MISMATCH' };
+  if (!historiesEqual(hostDerived.history, state.history)) return { ok: false, error: 'HOST_HISTORY_MISMATCH' };
+
   if (state.consumedTxIds.includes(ctx.txId)) return { ok: false, error: 'DUPLICATE_TX_ID' };
+  if (state.consumedReceiptIds.includes(ctx.txId)
+    || state.consumedScrollItemUids.includes(ctx.txId)) {
+    return { ok: false, error: 'TX_ID_EVIDENCE_ID_COLLISION' };
+  }
+  if (state.history.length >= MAX_HISTORY) return { ok: false, error: 'HISTORY_FULL' };
   if (state.consumedTxIds.length >= MAX_CONSUMED_TX) return { ok: false, error: 'TX_LEDGER_FULL' };
   if (state.revision >= MAX_REVISION) return { ok: false, error: 'REVISION_EXHAUSTED' };
+
+  ctx.hostHistory = hostDerived.history;
   return { ok: true, input: snap.value, context: ctx };
+}
+
+const NPC_EVIDENCE_KEYS = [
+  'npcId', 'accountId', 'characterId', 'baseClass',
+  'fromBranchId', 'targetBranchId', 'fromTier', 'toTier',
+  'distanceM', 'observedRevision',
+];
+
+/** NPC/거리 증거가 정본 NPC·현재 전이·현재 revision 에 결속됐는지 검사한다. */
+function validateNpcEvidence(ctx, state, transition) {
+  if (!isStrictString(ctx.npcId)) return { ok: false, error: 'INVALID_NPC_ID' };
+  if (typeof ctx.distanceM !== 'number' || !Number.isFinite(ctx.distanceM) || ctx.distanceM < 0) {
+    return { ok: false, error: 'INVALID_NPC_DISTANCE' };
+  }
+  if (ctx.distanceM > MAX_NPC_DISTANCE_M) return { ok: false, error: 'NPC_DISTANCE_TOO_FAR' };
+  if (ctx.npcId !== PROMOTION_NPC_IDS[state.baseClass]) return { ok: false, error: 'NPC_ID_MISMATCH' };
+
+  const snap = snapshotExactObject(ctx.npcEvidence, NPC_EVIDENCE_KEYS);
+  if (!snap.ok) return snap.error === 'INVALID_OBJECT' ? { ok: false, error: 'INVALID_NPC_EVIDENCE' } : snap;
+  const ev = snap.value;
+  if (ev.npcId !== ctx.npcId) return { ok: false, error: 'NPC_EVIDENCE_ID_MISMATCH' };
+  if (ev.accountId !== state.accountId) return { ok: false, error: 'NPC_EVIDENCE_ACCOUNT_MISMATCH' };
+  if (ev.characterId !== state.characterId) return { ok: false, error: 'NPC_EVIDENCE_CHARACTER_MISMATCH' };
+  if (ev.baseClass !== state.baseClass) return { ok: false, error: 'NPC_EVIDENCE_BASE_CLASS_MISMATCH' };
+  if (ev.fromBranchId !== transition.fromBranchId) return { ok: false, error: 'NPC_EVIDENCE_FROM_BRANCH_MISMATCH' };
+  if (ev.targetBranchId !== transition.targetBranchId) return { ok: false, error: 'NPC_EVIDENCE_TARGET_BRANCH_MISMATCH' };
+  if (ev.fromTier !== transition.fromTier) return { ok: false, error: 'NPC_EVIDENCE_FROM_TIER_MISMATCH' };
+  if (ev.toTier !== transition.toTier) return { ok: false, error: 'NPC_EVIDENCE_TO_TIER_MISMATCH' };
+  if (!isValidDistance(ev.distanceM)) return { ok: false, error: 'NPC_EVIDENCE_DISTANCE_INVALID' };
+  if (ev.distanceM !== ctx.distanceM) return { ok: false, error: 'NPC_EVIDENCE_DISTANCE_MISMATCH' };
+  if (ev.observedRevision !== state.revision) return { ok: false, error: 'NPC_EVIDENCE_REVISION_MISMATCH' };
+  return { ok: true, npcId: ctx.npcId, distanceM: normalizeDistance(ctx.distanceM) };
+}
+
+const QUEST_RECEIPT_KEYS = [
+  'receiptId', 'questId', 'accountId', 'characterId', 'baseClass',
+  'branchId', 'fromTier', 'toTier', 'issuedRevision', 'consumed',
+];
+
+/**
+ * 퀘스트 증거 결속: ctx.questId 와 영수증 questId 가 해당 branch/tier
+ * 정본과 같고, 영수증 소유자·branch·tier·발급 revision 이 현재 전이와
+ * 같으며, 아직 소비되지 않았고 소비 원장에도 없어야 한다.
+ */
+function validateQuestEvidence(ctx, state, transition) {
+  if (!isStrictString(ctx.questReceiptId)) return { ok: false, error: 'INVALID_QUEST_RECEIPT_ID' };
+  if (!isStrictString(ctx.questId)) return { ok: false, error: 'INVALID_QUEST_ID' };
+  if (ctx.questId !== transition.canonicalQuestId) {
+    return { ok: false, error: 'QUEST_ID_BRANCH_MISMATCH', detail: transition.canonicalQuestId };
+  }
+
+  const snap = snapshotExactObject(ctx.questReceipt, QUEST_RECEIPT_KEYS);
+  if (!snap.ok) return snap.error === 'INVALID_OBJECT' ? { ok: false, error: 'INVALID_QUEST_RECEIPT' } : snap;
+  const receipt = snap.value;
+  if (receipt.receiptId !== ctx.questReceiptId) return { ok: false, error: 'QUEST_RECEIPT_ID_MISMATCH' };
+  if (receipt.questId !== transition.canonicalQuestId) {
+    return { ok: false, error: 'QUEST_RECEIPT_QUEST_ID_MISMATCH', detail: transition.canonicalQuestId };
+  }
+  if (receipt.accountId !== state.accountId) return { ok: false, error: 'QUEST_RECEIPT_ACCOUNT_MISMATCH' };
+  if (receipt.characterId !== state.characterId) return { ok: false, error: 'QUEST_RECEIPT_CHARACTER_MISMATCH' };
+  if (receipt.baseClass !== state.baseClass) return { ok: false, error: 'QUEST_RECEIPT_BASE_CLASS_MISMATCH' };
+  if (receipt.branchId !== transition.branchId) return { ok: false, error: 'QUEST_RECEIPT_BRANCH_MISMATCH' };
+  if (receipt.fromTier !== transition.fromTier) return { ok: false, error: 'QUEST_RECEIPT_FROM_TIER_MISMATCH' };
+  if (receipt.toTier !== transition.toTier) return { ok: false, error: 'QUEST_RECEIPT_TO_TIER_MISMATCH' };
+  if (receipt.issuedRevision !== state.revision) return { ok: false, error: 'QUEST_RECEIPT_REVISION_MISMATCH' };
+  if (receipt.consumed !== false) return { ok: false, error: 'QUEST_RECEIPT_ALREADY_CONSUMED' };
+  if (state.consumedReceiptIds.includes(ctx.questReceiptId)) {
+    return { ok: false, error: 'QUEST_RECEIPT_ALREADY_CONSUMED' };
+  }
+  if (state.history.some((record) => record.questReceiptId === ctx.questReceiptId)) {
+    return { ok: false, error: 'QUEST_RECEIPT_ALREADY_CONSUMED' };
+  }
+  if (ctx.questReceiptId === ctx.txId
+    || state.consumedTxIds.includes(ctx.questReceiptId)
+    || state.consumedScrollItemUids.includes(ctx.questReceiptId)) {
+    return { ok: false, error: 'QUEST_RECEIPT_ID_COLLISION' };
+  }
+  return { ok: true, questId: ctx.questId, questReceiptId: ctx.questReceiptId };
+}
+
+const SCROLL_EVIDENCE_KEYS = [
+  'scrollItemUid', 'itemId', 'accountId', 'characterId', 'baseClass',
+  'fromBranchId', 'targetBranchId', 'fromTier', 'toTier',
+  'consumed', 'observedRevision',
+];
+
+/** 변경권 증거 결속: 정본 아이템·소유자·전이·revision·미소비·원장 중복 금지. */
+function validateScrollEvidence(ctx, state, transition) {
+  if (!isStrictString(ctx.scrollItemUid)) return { ok: false, error: 'INVALID_SCROLL_ITEM_UID' };
+
+  const snap = snapshotExactObject(ctx.scrollEvidence, SCROLL_EVIDENCE_KEYS);
+  if (!snap.ok) return snap.error === 'INVALID_OBJECT' ? { ok: false, error: 'INVALID_SCROLL_EVIDENCE' } : snap;
+  const ev = snap.value;
+  if (ev.scrollItemUid !== ctx.scrollItemUid) return { ok: false, error: 'SCROLL_EVIDENCE_UID_MISMATCH' };
+  if (ev.itemId !== CHANGE_SCROLL_ITEM_ID) return { ok: false, error: 'SCROLL_EVIDENCE_ITEM_MISMATCH' };
+  if (ev.accountId !== state.accountId) return { ok: false, error: 'SCROLL_EVIDENCE_ACCOUNT_MISMATCH' };
+  if (ev.characterId !== state.characterId) return { ok: false, error: 'SCROLL_EVIDENCE_CHARACTER_MISMATCH' };
+  if (ev.baseClass !== state.baseClass) return { ok: false, error: 'SCROLL_EVIDENCE_BASE_CLASS_MISMATCH' };
+  if (ev.fromBranchId !== transition.fromBranchId) return { ok: false, error: 'SCROLL_EVIDENCE_FROM_BRANCH_MISMATCH' };
+  if (ev.targetBranchId !== transition.targetBranchId) return { ok: false, error: 'SCROLL_EVIDENCE_TARGET_BRANCH_MISMATCH' };
+  if (ev.fromTier !== transition.fromTier) return { ok: false, error: 'SCROLL_EVIDENCE_FROM_TIER_MISMATCH' };
+  if (ev.toTier !== 1) return { ok: false, error: 'SCROLL_EVIDENCE_TO_TIER_MISMATCH' };
+  if (ev.observedRevision !== state.revision) return { ok: false, error: 'SCROLL_EVIDENCE_REVISION_MISMATCH' };
+  if (ev.consumed !== false) return { ok: false, error: 'SCROLL_ALREADY_CONSUMED' };
+  if (state.consumedScrollItemUids.includes(ctx.scrollItemUid)) {
+    return { ok: false, error: 'SCROLL_ALREADY_CONSUMED' };
+  }
+  if (state.history.some((record) => record.scrollItemUid === ctx.scrollItemUid)) {
+    return { ok: false, error: 'SCROLL_ALREADY_CONSUMED' };
+  }
+  if (ctx.scrollItemUid === ctx.txId
+    || state.consumedTxIds.includes(ctx.scrollItemUid)
+    || state.consumedReceiptIds.includes(ctx.scrollItemUid)) {
+    return { ok: false, error: 'SCROLL_UID_COLLISION' };
+  }
+  return { ok: true, scrollItemUid: ctx.scrollItemUid };
 }
 
 function candidateResult(state, event, hostCasCandidate, extra = {}) {
@@ -251,6 +641,61 @@ function candidateResult(state, event, hostCasCandidate, extra = {}) {
     requiresHostCas: true,
   });
 }
+
+/** 전이 레코드를 history/원장에 append 한 다음 후보 state 를 만든다. */
+function nextState(state, ctx, transition) {
+  const record = {
+    revision: state.revision + 1,
+    txId: ctx.txId,
+    kind: transition.kind,
+    accountId: state.accountId,
+    characterId: state.characterId,
+    fromBranchId: transition.fromBranchId,
+    toBranchId: transition.toBranchId,
+    fromTier: transition.fromTier,
+    toTier: transition.toTier,
+    questId: transition.questId ?? null,
+    questReceiptId: transition.questReceiptId ?? null,
+    scrollItemUid: transition.scrollItemUid ?? null,
+    npcId: transition.npcId,
+    distanceM: transition.distanceM,
+  };
+  return {
+    accountId: state.accountId,
+    characterId: state.characterId,
+    baseClass: state.baseClass,
+    branchId: transition.toBranchId,
+    promotionTier: transition.toTier,
+    locked: true,
+    revision: state.revision + 1,
+    consumedTxIds: [...state.consumedTxIds, ctx.txId],
+    consumedReceiptIds: transition.questReceiptId
+      ? [...state.consumedReceiptIds, transition.questReceiptId]
+      : [...state.consumedReceiptIds],
+    consumedScrollItemUids: transition.scrollItemUid
+      ? [...state.consumedScrollItemUids, transition.scrollItemUid]
+      : [...state.consumedScrollItemUids],
+    history: [...state.history, record],
+  };
+}
+
+function hostCasBase(ctx, state, kind) {
+  return {
+    kind,
+    accountId: ctx.accountId,
+    characterId: ctx.characterId,
+    expectedRevision: ctx.expectedRevision,
+    hostRevision: ctx.hostRevision,
+    nextRevision: state.revision + 1,
+    txId: ctx.txId,
+    baseClass: state.baseClass,
+    historyLengthBefore: state.history.length,
+    historyLengthAfter: state.history.length + 1,
+  };
+}
+
+const QUEST_CONTEXT_KEYS = ['questId', 'questReceiptId', 'questReceipt', 'npcId', 'distanceM', 'npcEvidence'];
+const SCROLL_CONTEXT_KEYS = ['scrollItemUid', 'scrollEvidence', 'npcId', 'distanceM', 'npcEvidence'];
 
 export function listBranchesForClass(baseClass) {
   try {
@@ -282,6 +727,9 @@ export function createCharacterClassState(rawInput) {
         locked: false,
         revision: 0,
         consumedTxIds: [],
+        consumedReceiptIds: [],
+        consumedScrollItemUids: [],
+        history: [],
       },
       'CHARACTER_CLASS_CREATED',
       {
@@ -290,10 +738,15 @@ export function createCharacterClassState(rawInput) {
         characterId,
         baseClass,
         expectedRevision: null,
+        hostRevision: null,
         nextRevision: 0,
         txId: null,
+        fromBranchId: null,
+        toBranchId: null,
         fromTier: null,
         toTier: 0,
+        historyLengthBefore: null,
+        historyLengthAfter: 0,
       },
     );
   } catch {
@@ -305,7 +758,7 @@ export function promoteCharacter(rawState, rawInput) {
   try {
     const vs = validateState(rawState);
     if (!vs.ok) return FAIL(vs.error, vs.detail ?? null);
-    const vh = validateHostContext(rawInput, vs.state, { inputKeys: ['branchId'], contextKeys: [] });
+    const vh = validateHostContext(rawInput, vs.state, { inputKeys: ['branchId'], contextKeys: QUEST_CONTEXT_KEYS });
     if (!vh.ok) return FAIL(vh.error, vh.detail ?? null);
     const { branchId } = vh.input;
     const ctx = vh.context;
@@ -317,29 +770,35 @@ export function promoteCharacter(rawState, rawInput) {
     if (branch.baseClass !== s.baseClass) return FAIL('BRANCH_CLASS_MISMATCH', `${s.baseClass}->${branch.id}`);
     if (s.promotionTier !== 0 || s.locked) return FAIL('ALREADY_PROMOTED_USE_CHANGE_SCROLL');
 
+    const quest = validateQuestEvidence(ctx, s, {
+      branchId: branch.id, fromTier: 0, toTier: 1,
+      canonicalQuestId: PROMOTION_QUEST_IDS[branch.id],
+    });
+    if (!quest.ok) return FAIL(quest.error, quest.detail ?? null);
+    const npc = validateNpcEvidence(ctx, s, {
+      fromBranchId: null, targetBranchId: branch.id, fromTier: 0, toTier: 1,
+    });
+    if (!npc.ok) return FAIL(npc.error, npc.detail ?? null);
+
     return candidateResult(
-      {
-        accountId: s.accountId,
-        characterId: s.characterId,
-        baseClass: s.baseClass,
-        branchId: branch.id,
-        promotionTier: 1,
-        locked: true,
-        revision: s.revision + 1,
-        consumedTxIds: [...s.consumedTxIds, ctx.txId],
-      },
+      nextState(s, ctx, {
+        kind: 'PROMOTE_TIER_1',
+        fromBranchId: null, toBranchId: branch.id, fromTier: 0, toTier: 1,
+        questId: quest.questId, questReceiptId: quest.questReceiptId,
+        npcId: npc.npcId, distanceM: npc.distanceM,
+      }),
       'PROMOTED_TIER_1',
       {
-        kind: 'PROMOTE_CHARACTER',
-        accountId: ctx.accountId,
-        characterId: ctx.characterId,
-        expectedRevision: ctx.expectedRevision,
-        nextRevision: s.revision + 1,
-        txId: ctx.txId,
-        baseClass: s.baseClass,
+        ...hostCasBase(ctx, s, 'PROMOTE_CHARACTER'),
         branchId: branch.id,
+        fromBranchId: null,
+        toBranchId: branch.id,
         fromTier: 0,
         toTier: 1,
+        questId: quest.questId,
+        questReceiptId: quest.questReceiptId,
+        npcId: npc.npcId,
+        distanceM: npc.distanceM,
       },
       { weaponLine: branch.weaponLine },
     );
@@ -354,42 +813,44 @@ export function advanceFinalPromotion(rawState, rawInput) {
     if (!vs.ok) return FAIL(vs.error, vs.detail ?? null);
     const vh = validateHostContext(rawInput, vs.state, {
       inputKeys: [],
-      contextKeys: ['questReceiptId', 'questId'],
+      contextKeys: QUEST_CONTEXT_KEYS,
     });
     if (!vh.ok) return FAIL(vh.error, vh.detail ?? null);
     const ctx = vh.context;
-    if (!isStrictString(ctx.questReceiptId)) return FAIL('INVALID_QUEST_RECEIPT_ID');
-    if (!isStrictString(ctx.questId)) return FAIL('INVALID_QUEST_ID');
 
     const s = vs.state;
     if (s.promotionTier !== 1 || !s.branchId) return FAIL('INVALID_CURRENT_TIER', s.promotionTier);
 
+    const quest = validateQuestEvidence(ctx, s, {
+      branchId: s.branchId, fromTier: 1, toTier: 2,
+      canonicalQuestId: FINAL_PROMOTION_QUEST_IDS[s.branchId],
+    });
+    if (!quest.ok) return FAIL(quest.error, quest.detail ?? null);
+    const npc = validateNpcEvidence(ctx, s, {
+      fromBranchId: s.branchId, targetBranchId: s.branchId, fromTier: 1, toTier: 2,
+    });
+    if (!npc.ok) return FAIL(npc.error, npc.detail ?? null);
+
     const branch = PROMOTION_BRANCHES[s.branchId];
     return candidateResult(
-      {
-        accountId: s.accountId,
-        characterId: s.characterId,
-        baseClass: s.baseClass,
-        branchId: s.branchId,
-        promotionTier: branch.finalTier,
-        locked: true,
-        revision: s.revision + 1,
-        consumedTxIds: [...s.consumedTxIds, ctx.txId],
-      },
+      nextState(s, ctx, {
+        kind: 'ADVANCE_FINAL',
+        fromBranchId: s.branchId, toBranchId: s.branchId, fromTier: 1, toTier: 2,
+        questId: quest.questId, questReceiptId: quest.questReceiptId,
+        npcId: npc.npcId, distanceM: npc.distanceM,
+      }),
       'PROMOTED_FINAL_TIER',
       {
-        kind: 'ADVANCE_FINAL_PROMOTION',
-        accountId: ctx.accountId,
-        characterId: ctx.characterId,
-        expectedRevision: ctx.expectedRevision,
-        nextRevision: s.revision + 1,
-        txId: ctx.txId,
-        baseClass: s.baseClass,
+        ...hostCasBase(ctx, s, 'ADVANCE_FINAL_PROMOTION'),
         branchId: s.branchId,
+        fromBranchId: s.branchId,
+        toBranchId: s.branchId,
         fromTier: 1,
         toTier: branch.finalTier,
-        questReceiptId: ctx.questReceiptId,
-        questId: ctx.questId,
+        questId: quest.questId,
+        questReceiptId: quest.questReceiptId,
+        npcId: npc.npcId,
+        distanceM: npc.distanceM,
       },
       { finalNameKo: branch.finalNameKo },
     );
@@ -404,18 +865,12 @@ export function changePromotionWithScroll(rawState, rawInput) {
     if (!vs.ok) return FAIL(vs.error, vs.detail ?? null);
     const vh = validateHostContext(rawInput, vs.state, {
       inputKeys: ['targetBranchId'],
-      contextKeys: ['scrollItemUid', 'npcId', 'distanceM'],
+      contextKeys: SCROLL_CONTEXT_KEYS,
     });
     if (!vh.ok) return FAIL(vh.error, vh.detail ?? null);
     const { targetBranchId } = vh.input;
     const ctx = vh.context;
     if (!isStrictString(targetBranchId)) return FAIL('INVALID_BRANCH_ID');
-    if (!isStrictString(ctx.scrollItemUid)) return FAIL('INVALID_SCROLL_ITEM_UID');
-    if (!isStrictString(ctx.npcId)) return FAIL('INVALID_NPC_ID');
-    if (typeof ctx.distanceM !== 'number' || !Number.isFinite(ctx.distanceM) || ctx.distanceM < 0) {
-      return FAIL('INVALID_NPC_DISTANCE');
-    }
-    if (ctx.distanceM > MAX_NPC_DISTANCE_M) return FAIL('NPC_DISTANCE_TOO_FAR');
     if (!Object.prototype.hasOwnProperty.call(PROMOTION_BRANCHES, targetBranchId)) return FAIL('UNKNOWN_BRANCH_ID');
 
     const s = vs.state;
@@ -424,34 +879,37 @@ export function changePromotionWithScroll(rawState, rawInput) {
     if (target.baseClass !== s.baseClass) return FAIL('BRANCH_CLASS_MISMATCH');
     if (target.id === s.branchId) return FAIL('SAME_BRANCH_NO_CHANGE');
 
-    const distanceM = ctx.distanceM === 0 ? 0 : ctx.distanceM;
+    const scroll = validateScrollEvidence(ctx, s, {
+      fromBranchId: s.branchId, targetBranchId: target.id, fromTier: s.promotionTier,
+    });
+    if (!scroll.ok) return FAIL(scroll.error, scroll.detail ?? null);
+    const npc = validateNpcEvidence(ctx, s, {
+      fromBranchId: s.branchId, targetBranchId: target.id,
+      fromTier: s.promotionTier, toTier: 1,
+    });
+    if (!npc.ok) return FAIL(npc.error, npc.detail ?? null);
+
     return candidateResult(
-      {
-        accountId: s.accountId,
-        characterId: s.characterId,
-        baseClass: s.baseClass,
-        branchId: target.id,
-        promotionTier: 1,
-        locked: true,
-        revision: s.revision + 1,
-        consumedTxIds: [...s.consumedTxIds, ctx.txId],
-      },
+      nextState(s, ctx, {
+        kind: 'CHANGE_BRANCH',
+        fromBranchId: s.branchId, toBranchId: target.id,
+        fromTier: s.promotionTier, toTier: 1,
+        scrollItemUid: scroll.scrollItemUid,
+        npcId: npc.npcId, distanceM: npc.distanceM,
+      }),
       'PROMOTION_CHANGED',
       {
-        kind: 'CHANGE_PROMOTION_WITH_SCROLL',
-        accountId: ctx.accountId,
-        characterId: ctx.characterId,
-        expectedRevision: ctx.expectedRevision,
-        nextRevision: s.revision + 1,
-        txId: ctx.txId,
-        baseClass: s.baseClass,
+        ...hostCasBase(ctx, s, 'CHANGE_PROMOTION_WITH_SCROLL'),
         previousBranchId: s.branchId,
         targetBranchId: target.id,
+        fromBranchId: s.branchId,
+        toBranchId: target.id,
         fromTier: s.promotionTier,
         toTier: 1,
-        scrollItemUid: ctx.scrollItemUid,
-        npcId: ctx.npcId,
-        distanceM,
+        scrollItemUid: scroll.scrollItemUid,
+        scrollItemId: CHANGE_SCROLL_ITEM_ID,
+        npcId: npc.npcId,
+        distanceM: npc.distanceM,
       },
       {
         previousBranchId: s.branchId,

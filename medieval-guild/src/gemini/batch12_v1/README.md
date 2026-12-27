@@ -30,3 +30,10 @@ npm test
 - 5종 MODULE_ID/1.1.0. 전이·구매·매도·창고는 hostCasCandidate(applied:false, verified:false) 후보만 반환, 실제 적용은 호스트 CAS.
 - skillId/itemId 정본 도출, mythic 정본 없음(드랍·매도 제거), 드랍은 실제 skillId 반환.
 - 전직 위조 state, isSharedAura 위조, storedDuplicates 상한, 창고 계정/캐릭터 결속·복원 기대값 검증.
+
+## v1.2.0 (DOT 8122860344 통합 반례 보완)
+- 단일 canonical item 계약: 갈래 60종 `skill_book:<skillId>`, 오라 5종 `aura_book:<skillId>`, 선택권 `skill_book_choice:common|uncommon`(skillId=null, 확정 시 canonical 교체). 구매/드랍/매도/창고/학습 전 구간 itemId·kind·skillId 보존, 65종 왕복 QA.
+- 전직: 정본 questId·영수증 소유/소비·host history 재도출·NPC 거리 증거 결속. 타 갈래 퀘스트·branch/revision 위조 거부.
+- 학습: 도달 불가능 level/dup 상태 거부, 이전 상태·재고 CAS 후보 결속.
+- 창고 복원: 권위 `expectedStateDigest`(또는 슬롯+아이템 기대값) 필수, 내용 변조 거부. 구 스냅샷 마이그레이션은 호스트 책임.
+- 전부 applied:false/verified:false, 실제 host CAS·본편 배선·실기기 미검증.
