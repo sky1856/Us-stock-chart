@@ -3,13 +3,14 @@
  * bowstring_fx_policy_v1.js
  *
  * 활시위 8단계 등급 발광 & 불꽃 쉐이더 정책표 + setDraw(0..1) 곡선 계산기 (순수 ESM · 의존성 0 · import 0)
- * - 일반~영웅: 발광 OFF
- * - 세트: 에메랄드 중간 오라
- * - 전설(#F5C542) · 유니크(#FF6D1A) · 신화(#E53935 이중 오라): 발광 ON + 노크 빛 + 화염 일렁임 파라미터
- * - own data descriptor 검증, getter/Proxy/타입 강제변환 차단, Math.random 미사용
+ * - BW-01 팔레트 정본: 일반 #6B6B6B · 고급 #C29B61 · 희귀 #3B82F6 · 영웅 #A855F7 · 세트 #10D97E · 전설 #F5C542 · 유니크 #FF6D1A · 신화 #E53935
+ * - 일반~영웅: 발광 OFF / 세트: 에메랄드 중간 오라 / 전설·유니크·신화(이중 오라): 발광 ON + 노크 빛 + 화염 일렁임 파라미터
+ * - glowIntensity 는 정책 maxGlowIntensity 상한으로 클램프 (flicker 가산 후에도 초과 금지)
+ * - low perf guard: qualityTier 'low' 는 activeEmbers 를 MAX_EMBER_BUDGET_LOW 로 캡, 캡 적용 시 perfGuardApplied
+ * - own data descriptor 검증, getter/Proxy(해지된 revoked Proxy 포함 전 경계)/타입 강제변환 fail-closed, Math.random 미사용
  */
 
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.1.0';
 export const MAX_EMBER_BUDGET_LOW = 6;
 export const MAX_EMBER_BUDGET_HIGH = 24;
 
@@ -28,7 +29,7 @@ export const BOWSTRING_FX_POLICY = Object.freeze({
   common: Object.freeze({
     rarityId: 'common',
     nameKo: '일반',
-    colorHex: '#9E9E9E',
+    colorHex: '#6B6B6B',
     glowEnabled: false,
     dualAura: false,
     nockLightEnabled: false,
@@ -42,7 +43,7 @@ export const BOWSTRING_FX_POLICY = Object.freeze({
   uncommon: Object.freeze({
     rarityId: 'uncommon',
     nameKo: '고급',
-    colorHex: '#4CAF50',
+    colorHex: '#C29B61',
     glowEnabled: false,
     dualAura: false,
     nockLightEnabled: false,
@@ -56,7 +57,7 @@ export const BOWSTRING_FX_POLICY = Object.freeze({
   rare: Object.freeze({
     rarityId: 'rare',
     nameKo: '희귀',
-    colorHex: '#2196F3',
+    colorHex: '#3B82F6',
     glowEnabled: false,
     dualAura: false,
     nockLightEnabled: false,
@@ -70,7 +71,7 @@ export const BOWSTRING_FX_POLICY = Object.freeze({
   epic: Object.freeze({
     rarityId: 'epic',
     nameKo: '영웅',
-    colorHex: '#9C27B0',
+    colorHex: '#A855F7',
     glowEnabled: false,
     dualAura: false,
     nockLightEnabled: false,
@@ -84,7 +85,7 @@ export const BOWSTRING_FX_POLICY = Object.freeze({
   set: Object.freeze({
     rarityId: 'set',
     nameKo: '세트',
-    colorHex: '#10B981',
+    colorHex: '#10D97E',
     glowEnabled: true,
     dualAura: false,
     nockLightEnabled: false,
@@ -142,8 +143,9 @@ export const BOWSTRING_FX_POLICY = Object.freeze({
 const FAIL = (error, detail = null) => Object.freeze({ ok: false, error, detail });
 
 function safeIsPlainObject(value) {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   try {
+    // Array.isArray 도 try 안에서: 해지된(revoked) Proxy 는 IsArray 에서 TypeError 를 던진다.
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
     const proto = Object.getPrototypeOf(value);
     return proto === Object.prototype || proto === null;
   } catch {
@@ -152,8 +154,8 @@ function safeIsPlainObject(value) {
 }
 
 function safeReadOwnData(obj, key) {
-  if (obj === null || typeof obj !== 'object') return { ok: false, error: 'INVALID_OBJECT' };
   try {
+    if (obj === null || typeof obj !== 'object') return { ok: false, error: 'INVALID_OBJECT' };
     const desc = Object.getOwnPropertyDescriptor(obj, key);
     if (!desc) return { ok: true, exists: false, value: undefined };
     if ('get' in desc || 'set' in desc) return { ok: false, error: 'ACCESSOR_PROPERTY_FORBIDDEN' };
@@ -238,7 +240,7 @@ export function evaluateBowstringDraw(rawInput) {
   const rawGlow = policy.baseGlowIntensity + (policy.maxGlowIntensity - policy.baseGlowIntensity) * drawCurve;
   const flickerWave = Math.sin(elapsedSec * policy.flameFrequencyHz * Math.PI * 2);
   const flameFlicker = Number((0.08 * flickerWave * (0.4 + 0.6 * draw)).toFixed(4));
-  const glowIntensity = Number(Math.max(0, rawGlow + flameFlicker).toFixed(4));
+  const glowIntensity = Number(Math.min(policy.maxGlowIntensity, Math.max(0, rawGlow + flameFlicker)).toFixed(4));
   const nockLightIntensity = policy.nockLightEnabled
     ? Number((0.25 + 1.15 * drawCurve + Math.max(0, flameFlicker * 0.5)).toFixed(4))
     : 0;

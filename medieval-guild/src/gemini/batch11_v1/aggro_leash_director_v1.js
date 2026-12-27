@@ -3,15 +3,23 @@
  * aggro_leash_director_v1.js
  *
  * 선공/비선공 & 몰림 방지 AI 디렉터 (순수 ESM · 의존성 0 · import 0)
- * - 비선공(들쥐 field_rat · 잿빛 슬라임 ash_slime) vs 선공(어린 늑대 young_wolf · 고블린 goblin · 정찰대장 scout_captain · 던전 몹/보스)
- * - 동시 추적 상한: 필드 2마리 · 보스 부하 포함 3마리 · 던전 3~4마리 (기본 3, 허용 최대 4)
- * - 리쉬 거리 12~14m (초과 시 즉시 복귀 leash_reset)
- * - 공격 시차 0.4~0.7s (동시 타격 스파이크 방지)
- * - 마을 목책/야영지 안전지대 진입 시 즉시 어그로 해제
- * - own data descriptor & 배열 인덱스 descriptor 검증, getter/Proxy/타입 강제변환 차단, 시드 기반 시차 계산
+ * - 비선공(들쥐 field_mouse · 잿빛 슬라임 ash_slime) vs 선공(어린 늑대 young_wolf · 떠돌이 고블린 goblin ·
+ *   정찰대장 scout_captain(field_boss) · 던전 정예 dungeon_elite · 던전 보스 dungeon_boss)
+ * - 인식 반경 정본: young_wolf 8.5m · goblin 9m · scout_captain 11m · dungeon_boss 11m (dungeon_elite 9m 유지)
+ * - 동시 추적 상한: 필드 2마리 · 보스 부하 포함 3마리 · 던전 기본 4마리
+ *   (field 라도 보스(field_boss 포함) 후보가 있으면 보스전 상한 3 적용)
+ * - 리쉬는 프로필별 정본 12/12/12/13/14/13/14m (프로필 선언 순서) — 전역 leashDistanceM 입력은
+ *   하위호환 검증만 하고 판정에는 쓰지 않는다(leashMode: 'per_profile').
+ * - provoked 도 인식/리쉬/안전지대를 우회하지 못한다: 피격 인지 범위는 프로필 리쉬 반경까지만
+ *   (distToPlayerM > leashRadiusM 이면 추적 없음 — dist 1000m provoked 추적·즉시 공격 금지),
+ *   distFromHomeM > leashRadiusM 이면 leash_reset, 안전지대면 즉시 해제.
+ * - 공격 시차는 슬롯 균등 분배: 1마리 [400] · 2마리 [400,700] · 3마리 [400,550,700] ·
+ *   4마리 [400,500,600,700]ms (첫 공격도 now+400ms, seed 무관 결정적)
+ * - own data descriptor & 배열 인덱스 descriptor 검증, getter/Proxy(revoked 포함)/타입 강제변환 차단
  */
 
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.1.0';
+// 하위호환 상수(판정에는 프로필별 leashRadiusM 사용). 범위 12~14m 는 프로필 리쉬 최소/최대와 일치.
 export const DEFAULT_LEASH_M = 13;
 export const LEASH_MIN_M = 12;
 export const LEASH_MAX_M = 14;
@@ -23,25 +31,27 @@ export const MAX_TIME_MS = 1_000_000_000_000;
 export const ENCOUNTER_CAPS = Object.freeze({
   field: 2,
   boss_with_adds: 3,
-  dungeon: 3,
+  dungeon: 4,
   dungeon_hard: 4,
 });
 
+// 프로필 선언 순서 = 리쉬 정본 12/12/12/13/14/13/14
 export const ENEMY_AGGRO_PROFILES = Object.freeze({
-  field_rat: Object.freeze({ id: 'field_rat', nameKo: '들쥐', aggressive: false, aggroRangeM: 0, isBoss: false }),
-  ash_slime: Object.freeze({ id: 'ash_slime', nameKo: '잿빛 슬라임', aggressive: false, aggroRangeM: 0, isBoss: false }),
-  young_wolf: Object.freeze({ id: 'young_wolf', nameKo: '어린 늑대', aggressive: true, aggroRangeM: 7.5, isBoss: false }),
-  goblin: Object.freeze({ id: 'goblin', nameKo: '고블린', aggressive: true, aggroRangeM: 8.5, isBoss: false }),
-  scout_captain: Object.freeze({ id: 'scout_captain', nameKo: '정찰대장', aggressive: true, aggroRangeM: 10.0, isBoss: false }),
-  dungeon_skeleton: Object.freeze({ id: 'dungeon_skeleton', nameKo: '던전 해골병', aggressive: true, aggroRangeM: 9.0, isBoss: false }),
-  dungeon_boss: Object.freeze({ id: 'dungeon_boss', nameKo: '던전 보스', aggressive: true, aggroRangeM: 11.5, isBoss: true }),
+  field_mouse: Object.freeze({ id: 'field_mouse', nameKo: '들쥐', aggressive: false, aggroRangeM: 0, leashRadiusM: 12, group: 'field', isBoss: false }),
+  ash_slime: Object.freeze({ id: 'ash_slime', nameKo: '잿빛 슬라임', aggressive: false, aggroRangeM: 0, leashRadiusM: 12, group: 'field', isBoss: false }),
+  young_wolf: Object.freeze({ id: 'young_wolf', nameKo: '어린 늑대', aggressive: true, aggroRangeM: 8.5, leashRadiusM: 12, group: 'field', isBoss: false }),
+  goblin: Object.freeze({ id: 'goblin', nameKo: '떠돌이 고블린', aggressive: true, aggroRangeM: 9.0, leashRadiusM: 13, group: 'field', isBoss: false }),
+  scout_captain: Object.freeze({ id: 'scout_captain', nameKo: '정찰대장', aggressive: true, aggroRangeM: 11.0, leashRadiusM: 14, group: 'field_boss', isBoss: true }),
+  dungeon_elite: Object.freeze({ id: 'dungeon_elite', nameKo: '던전 정예', aggressive: true, aggroRangeM: 9.0, leashRadiusM: 13, group: 'dungeon', isBoss: false }),
+  dungeon_boss: Object.freeze({ id: 'dungeon_boss', nameKo: '던전 보스', aggressive: true, aggroRangeM: 11.0, leashRadiusM: 14, group: 'dungeon_boss', isBoss: true }),
 });
 
 const FAIL = (error, detail = null) => Object.freeze({ ok: false, error, detail });
 
 function safeIsPlainObject(value) {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  // revoked Proxy 는 Array.isArray / getPrototypeOf 모두 throw 하므로 전부 try 안에서 검사한다.
   try {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
     const proto = Object.getPrototypeOf(value);
     return proto === Object.prototype || proto === null;
   } catch {
@@ -73,13 +83,12 @@ function isStrictNonNegInt(v, max = MAX_TIME_MS) {
   return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= max;
 }
 
-function seededStaggerMs(seed, slotIndex) {
-  let h = (seed ^ Math.imul(slotIndex + 1, 0x9e3779b1)) >>> 0;
-  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
-  h = (h ^ (h >>> 16)) >>> 0;
-  const u = h / 0x100000000;
-  return Math.round(STAGGER_MIN_MS + u * (STAGGER_MAX_MS - STAGGER_MIN_MS));
+// 슬롯 균등 분배: 첫 슬롯 +400ms, 마지막 슬롯 +700ms, 사이 균등 간격.
+function staggerOffsetMs(slotIndex, activeCount) {
+  if (activeCount <= 1) return STAGGER_MIN_MS;
+  return Math.round(
+    STAGGER_MIN_MS + (slotIndex * (STAGGER_MAX_MS - STAGGER_MIN_MS)) / (activeCount - 1),
+  );
 }
 
 function snapshotEnemyArray(arr) {
@@ -159,11 +168,12 @@ export function evaluateAggroDirector(rawInput) {
     return FAIL('INVALID_ENCOUNTER_TYPE');
   }
   const encounterType = zoneR.value;
-  const maxActiveChasers = ENCOUNTER_CAPS[encounterType];
+  const baseEncounterCap = ENCOUNTER_CAPS[encounterType];
 
   const inSafeZone = safeZoneR.exists ? safeZoneR.value : false;
   if (typeof inSafeZone !== 'boolean') return FAIL('INVALID_SAFE_ZONE_FLAG');
 
+  // 하위호환: 전역 leashDistanceM 은 범위 검증·에코만 하고 판정에는 프로필별 leashRadiusM 을 쓴다.
   const leashDistanceM = leashR.exists ? leashR.value : DEFAULT_LEASH_M;
   if (!isStrictFiniteNumber(leashDistanceM, LEASH_MIN_M, LEASH_MAX_M)) {
     return FAIL('INVALID_LEASH_DISTANCE');
@@ -172,6 +182,7 @@ export function evaluateAggroDirector(rawInput) {
   const nowMs = nowR.exists ? nowR.value : 0;
   if (!isStrictNonNegInt(nowMs, MAX_TIME_MS)) return FAIL('INVALID_NOW_MS');
 
+  // 하위호환 검증만 유지 — 시차는 슬롯 균등 분배로 seed 무관 결정적이다.
   const seed = seedR.exists ? seedR.value : 1337;
   if (!isStrictNonNegInt(seed, 0xffffffff)) return FAIL('INVALID_SEED');
 
@@ -180,21 +191,37 @@ export function evaluateAggroDirector(rawInput) {
   if (!enemiesSnap.ok) return FAIL(enemiesSnap.error);
   const enemies = enemiesSnap.value;
 
-  // 안전지대(마을 목책/야영지) 즉시 어그로 해제
-  if (inSafeZone) {
-    const decisions = enemies.map((e) => Object.freeze({
+  const profileOf = (e) => ENEMY_AGGRO_PROFILES[e.archetypeId];
+  const decisionBase = (e) => {
+    const profile = profileOf(e);
+    return {
       entityId: e.entityId,
       archetypeId: e.archetypeId,
+      group: profile.group,
+      isBoss: profile.isBoss,
+      aggroRangeM: profile.aggroRangeM,
+      leashRadiusM: profile.leashRadiusM,
+    };
+  };
+
+  // 안전지대(마을 목책/야영지) 즉시 어그로 해제 — provoked·보스도 예외 없음
+  if (inSafeZone) {
+    const decisions = enemies.map((e) => Object.freeze({
+      ...decisionBase(e),
       state: e.alive ? 'leash_reset' : 'dead',
       reason: e.alive ? 'SAFE_ZONE_RELEASE' : 'DEAD',
       attackAtMs: null,
+      staggerOffsetMs: null,
     }));
     return Object.freeze({
       ok: true,
       encounterType,
       inSafeZone: true,
       leashDistanceM,
-      maxActiveChasers,
+      leashMode: 'per_profile',
+      baseEncounterCap,
+      maxActiveChasers: baseEncounterCap,
+      bossEncounterApplied: false,
       activeChasers: Object.freeze([]),
       queuedWaiters: Object.freeze([]),
       leashResetIds: Object.freeze(enemies.filter((e) => e.alive).map((e) => e.entityId)),
@@ -206,20 +233,29 @@ export function evaluateAggroDirector(rawInput) {
   const passiveOrReset = new Map();
 
   for (const e of enemies) {
-    const profile = ENEMY_AGGRO_PROFILES[e.archetypeId];
+    const profile = profileOf(e);
     if (!e.alive) {
       passiveOrReset.set(e.entityId, { state: 'dead', reason: 'DEAD' });
       continue;
     }
-    if (e.distFromHomeM > leashDistanceM) {
+    // 프로필별 리쉬 — provoked 도 우회 불가
+    if (e.distFromHomeM > profile.leashRadiusM) {
       passiveOrReset.set(e.entityId, { state: 'leash_reset', reason: 'EXCEEDED_LEASH' });
       continue;
     }
-    const wantsAggro = e.provoked || (profile.aggressive && e.distToPlayerM <= profile.aggroRangeM);
+    // 인식 반경 정본: 선공 개시는 aggroRangeM 이내, provoked 피격 인지는 리쉬 반경 이내까지만.
+    // (distToPlayerM 1000m provoked 가 추적·즉시 공격으로 이어지지 않는다)
+    const wantsAggro = e.provoked
+      ? e.distToPlayerM <= profile.leashRadiusM
+      : profile.aggressive && e.distToPlayerM <= profile.aggroRangeM;
     if (!wantsAggro) {
       passiveOrReset.set(e.entityId, {
         state: 'idle',
-        reason: profile.aggressive ? 'OUT_OF_AGGRO_RANGE' : 'PASSIVE_NEUTRAL',
+        reason: e.provoked
+          ? 'PROVOKED_OUT_OF_RANGE'
+          : profile.aggressive
+            ? 'OUT_OF_AGGRO_RANGE'
+            : 'PASSIVE_NEUTRAL',
       });
       continue;
     }
@@ -233,42 +269,39 @@ export function evaluateAggroDirector(rawInput) {
     return a.entityId.localeCompare(b.entityId);
   });
 
-  const activeChasers = [];
-  const queuedWaiters = [];
-  const scheduled = new Map();
-  let cumulativeDelayMs = 0;
+  // scout_captain(field_boss) 등 보스 후보가 있으면 field 라도 보스전 상한 3 적용
+  const bossEncounterApplied = candidates.some((c) => c.isBoss);
+  const maxActiveChasers = bossEncounterApplied
+    ? Math.max(baseEncounterCap, ENCOUNTER_CAPS.boss_with_adds)
+    : baseEncounterCap;
 
-  for (let i = 0; i < candidates.length; i++) {
-    const c = candidates[i];
-    if (activeChasers.length < maxActiveChasers) {
-      if (i > 0) {
-        cumulativeDelayMs += seededStaggerMs(seed, i);
-      }
-      const attackAtMs = nowMs + cumulativeDelayMs;
-      activeChasers.push(c.entityId);
-      scheduled.set(c.entityId, {
-        state: 'chase_attack',
-        reason: c.provoked ? 'PROVOKED_ACTIVE' : 'AGGRO_ACTIVE',
-        attackAtMs,
-        staggerOffsetMs: cumulativeDelayMs,
-      });
-    } else {
-      queuedWaiters.push(c.entityId);
-      scheduled.set(c.entityId, {
-        state: 'circle_wait',
-        reason: 'CHASE_CAP_REACHED',
-        attackAtMs: null,
-        staggerOffsetMs: null,
-      });
-    }
+  const active = candidates.slice(0, maxActiveChasers);
+  const queued = candidates.slice(maxActiveChasers);
+  const scheduled = new Map();
+
+  active.forEach((c, slotIndex) => {
+    const offsetMs = staggerOffsetMs(slotIndex, active.length);
+    scheduled.set(c.entityId, {
+      state: 'chase_attack',
+      reason: c.provoked ? 'PROVOKED_ACTIVE' : 'AGGRO_ACTIVE',
+      attackAtMs: nowMs + offsetMs,
+      staggerOffsetMs: offsetMs,
+    });
+  });
+  for (const c of queued) {
+    scheduled.set(c.entityId, {
+      state: 'circle_wait',
+      reason: 'CHASE_CAP_REACHED',
+      attackAtMs: null,
+      staggerOffsetMs: null,
+    });
   }
 
   const decisions = enemies.map((e) => {
     if (passiveOrReset.has(e.entityId)) {
       const p = passiveOrReset.get(e.entityId);
       return Object.freeze({
-        entityId: e.entityId,
-        archetypeId: e.archetypeId,
+        ...decisionBase(e),
         state: p.state,
         reason: p.reason,
         attackAtMs: null,
@@ -277,8 +310,7 @@ export function evaluateAggroDirector(rawInput) {
     }
     const s = scheduled.get(e.entityId);
     return Object.freeze({
-      entityId: e.entityId,
-      archetypeId: e.archetypeId,
+      ...decisionBase(e),
       state: s.state,
       reason: s.reason,
       attackAtMs: s.attackAtMs,
@@ -291,9 +323,12 @@ export function evaluateAggroDirector(rawInput) {
     encounterType,
     inSafeZone: false,
     leashDistanceM,
+    leashMode: 'per_profile',
+    baseEncounterCap,
     maxActiveChasers,
-    activeChasers: Object.freeze(activeChasers),
-    queuedWaiters: Object.freeze(queuedWaiters),
+    bossEncounterApplied,
+    activeChasers: Object.freeze(active.map((c) => c.entityId)),
+    queuedWaiters: Object.freeze(queued.map((c) => c.entityId)),
     leashResetIds: Object.freeze(
       decisions.filter((d) => d.state === 'leash_reset').map((d) => d.entityId)
     ),

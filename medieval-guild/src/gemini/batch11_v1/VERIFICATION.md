@@ -133,3 +133,13 @@ node --test medieval-guild/src/gemini/batch11_v1/qa/test_batch11.mjs # → 6/6 P
 - 본편 미배선이라 브라우저·실기기·WebGL 동작은 해당 없음(미검증).
 - 본편에 야생마 길들이기·활시위 쉐이더 로직 모듈·소품 상호작용 원장이 없어 런타임 대조 불가(정본 상수·표·프리뷰 기준 대조만 수행).
 - 본편 대조 기준은 base `a60a5a8a`(= 코드 `84cfa850`)의 `act1_combat.js`·`enemy_ai_balance.js`·`mount_system.js`·`player_stats_speed.js`·`bowstring-preview.html`·내부 데코 파일이며, 이후 main 변경은 재대조 필요.
+
+
+## MUSE v1.1.0 보완 (DOT 8113981613)
+- 5모듈 revoked Proxy 전 경계 fail-closed, 버전 1.1.0.
+- horse: archetypeId 문자열 선검증, calm 상한 20, mount_system 매핑(175/×1.20/210) 후보 경계 verified/applied=false.
+- bow: BW-01 정본 팔레트, glow 상한 클램프.
+- prop: actorAlive/distanceM·hostContext 필수, CAS 후보 applied/verified=false, 256 상한, scene 교차검증.
+- speed: 중복 modifier 거부, 무기/탑승/등급 정본, 동결 비정본 거부.
+- aggro: field_mouse/dungeon_elite, 정본 반경·프로필 리쉬·던전 cap4·슬롯 시차, provoked 원거리 추적 금지.
+- 실제 host CAS·본편 배선·실기기 미검증.

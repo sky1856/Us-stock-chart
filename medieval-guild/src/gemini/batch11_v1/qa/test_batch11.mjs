@@ -169,24 +169,25 @@ test('detail_prop: catalog tooltips, one-time consumption, clue ledger, range/al
   const init = createPropLedgerState('inn_oak_01');
   assert.equal(init.ok, true);
 
-  const r1 = interactWithProp(init.state, { propId: 'wax_sealed_letter', txId: 'p-1', actorAlive: true, distanceM: 1.2 });
+  const HC=(st,tx)=>({accountId:'acc1',sceneInstanceId:st.sceneId,ownerId:'owner1',receiptId:'rc-'+tx,revision:st.revision});
+  const r1 = interactWithProp(init.state, { propId: 'wax_sealed_letter', txId: 'p-1', actorAlive: true, distanceM: 1.2, hostContext: HC(init.state,'p-1') });
   assert.equal(r1.ok, true);
   assert.equal(r1.applied, false);
   assert.deepEqual(r1.state.discoveredClueIds, ['clue_crow_seal']);
 
   // Cannot consume non-repeatable twice
-  const r2 = interactWithProp(r1.state, { propId: 'wax_sealed_letter', txId: 'p-2', actorAlive: true, distanceM: 1.0 });
+  const r2 = interactWithProp(r1.state, { propId: 'wax_sealed_letter', txId: 'p-2', actorAlive: true, distanceM: 1.0, hostContext: HC(r1.state,'p-2') });
   assert.equal(r2.ok, false);
   assert.equal(r2.error, 'PROP_ALREADY_CONSUMED');
 
   // Out of range / dead blocked
-  assert.equal(interactWithProp(r1.state, { propId: 'beer_mug', txId: 'p-3', actorAlive: true, distanceM: 5.0 }).error, 'OUT_OF_INTERACT_RANGE');
-  assert.equal(interactWithProp(r1.state, { propId: 'beer_mug', txId: 'p-4', actorAlive: false, distanceM: 1.0 }).error, 'ACTOR_DEAD');
+  assert.equal(interactWithProp(r1.state, { propId: 'beer_mug', txId: 'p-3', actorAlive: true, distanceM: 5.0, hostContext: HC(r1.state,'p-3') }).error, 'OUT_OF_INTERACT_RANGE');
+  assert.equal(interactWithProp(r1.state, { propId: 'beer_mug', txId: 'p-4', actorAlive: false, distanceM: 1.0, hostContext: HC(r1.state,'p-4') }).error, 'ACTOR_DEAD');
 
   // Repeatable decor/inspect allowed
-  const d1 = interactWithProp(r1.state, { propId: 'iron_shackles', txId: 'p-5', actorAlive: true, distanceM: 1.5 });
+  const d1 = interactWithProp(r1.state, { propId: 'tallow_candle', txId: 'p-5', actorAlive: true, distanceM: 1.5, hostContext: HC(r1.state,'p-5') });
   assert.equal(d1.ok, true);
-  const d2 = interactWithProp(d1.state, { propId: 'iron_shackles', txId: 'p-6', actorAlive: true, distanceM: 1.5 });
+  const d2 = interactWithProp(d1.state, { propId: 'tallow_candle', txId: 'p-6', actorAlive: true, distanceM: 1.5, hostContext: HC(d1.state,'p-6') });
   assert.equal(d2.ok, true);
 
   // Coercion attack { toString() {} } rejected
@@ -228,7 +229,7 @@ test('combat_speed: canonical walk/mount/attack caps, freeze floor, buff expiry,
   assert.equal(mountSprint.speedMps, 8.82);
 
   const frozenWalk = computeMovementSpeed({ frozen: true, modifiers: [{ id: 'chill', pct: -80, expiresAtMs: 5000 }] });
-  assert.equal(frozenWalk.speedPct, 25);
+  assert.equal(frozenWalk.ok, false); assert.equal(frozenWalk.error, 'FROZEN_NOT_CANONICAL');
 
   const atkCapped = computeAttackSpeed({
     weaponType: 'dagger',
@@ -258,7 +259,7 @@ test('aggro_leash: passive vs aggressive, chase caps, leash 12-14m, stagger 0.4-
     nowMs: 10000,
     seed: 777,
     enemies: [
-      { entityId: 'rat1', archetypeId: 'field_rat', distToPlayerM: 2, distFromHomeM: 1, provoked: false, alive: true },
+      { entityId: 'rat1', archetypeId: 'field_mouse', distToPlayerM: 2, distFromHomeM: 1, provoked: false, alive: true },
       { entityId: 'slime1', archetypeId: 'ash_slime', distToPlayerM: 3, distFromHomeM: 2, provoked: false, alive: true },
       { entityId: 'wolf1', archetypeId: 'young_wolf', distToPlayerM: 4, distFromHomeM: 3, provoked: false, alive: true },
       { entityId: 'gob1', archetypeId: 'goblin', distToPlayerM: 5, distFromHomeM: 3, provoked: false, alive: true },
@@ -276,7 +277,7 @@ test('aggro_leash: passive vs aggressive, chase caps, leash 12-14m, stagger 0.4-
   const d1 = res.decisions.find((d) => d.entityId === 'wolf1');
   const d2 = res.decisions.find((d) => d.entityId === 'gob1');
   const delta = d2.attackAtMs - d1.attackAtMs;
-  assert.ok(delta >= 400 && delta <= 700, `expected stagger 400..700ms, got ${delta}`);
+  assert.equal(d1.attackAtMs, 10400); assert.equal(delta, 300);
 
   // Safe zone releases all alive enemies immediately
   const safeRes = evaluateAggroDirector({
