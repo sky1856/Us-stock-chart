@@ -113,3 +113,12 @@ node --test medieval-guild/src/gemini/batch12_v1/qa/test_batch12.mjs  # → 5/5 
 ## v1.1.0 보완 (MUSE, DOT 8115139547)
 - QA 5/5 (반례 묶음 포함), 모듈별 자체 프로브 promotion 72 · book 68 · shop 43(1500 seed) · stash 98 · catalog 전수.
 - Draft 유지, 본편 미배선, host CAS/실기기 미검증, verified/applied=false.
+
+## v1.3.0 보완 (MUSE, DOT 8124306156 P1 3건 · 로컬 작업)
+- 기준: Draft #868 exact head `d2fa0c334470eb2c0915b5888bc58fb4b7535245` 로컬 사본에서만 작업, 본편 0줄, 머지 금지 유지.
+- 반례 재현(수정 전): `sk_ranger_snap_shot`+`characterClass:'ranger'` → `invalid_character_class` / 선택권 전환 API 없음 / `applySkillBook` itemUid 1개+`booksQty:100` → aura_flame Lv5·dup89·소비 100 후보 생성. 수정 후 셋 다 뒤집힘을 QA로 고정.
+- P1-1: `ranger`↔`archer` 단일 매핑 정본을 `job_promotion_tree_v1.mjs`에 두고 카탈로그·스킬책·상점/드랍·창고가 import. 전직/구매/드랍/매도/창고/학습 왕복 QA + 호스트형 증거·state 표기 프로브 통과.
+- P1-2: `redeemSkillBookChoice` 추가(1 UID·1권·1회, 정본 등급/스킬 선택, 영수증·소비/생산 결속 CAS 후보, `applied:false`). 구매→창고→출고→전환→학습/매도 왕복과 타 등급·오라·스택·증거 위조·재사용 거부 QA.
+- P1-3: 책 전 종류 1 UID=1권 통일(창고 선택권 maxQty 1, 구매 `requiredItemUidCount`). `applySkillBook`은 UID 개수=권수+호스트 원장 `inventoryEvidence` 필수, 미보유/부족/소비 UID 차단, 만렙 초과분 UID 단위 반환(오라 100권 → 소비 11·반환 89·dup 0), 이미 만렙 `already_max_level` 유지.
+- QA: `node --test qa/test_batch12.mjs` 7/7 PASS (기존 4 + P1 3건), 독립 sibling 프로브 29/29 PASS (로컬 /tmp, 커밋 안 함).
+- 미검증: host CAS 실연결·본편 배선·실기기·구 state 마이그레이션. `verified:false`/`applied:false` 유지.

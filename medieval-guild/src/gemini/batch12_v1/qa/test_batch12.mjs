@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PROMOTION_BRANCHES, PROMOTION_NPC_IDS, listBranchesForClass, createCharacterClassState, promoteCharacter, advanceFinalPromotion, changePromotionWithScroll } from '../job_promotion_tree_v1.mjs';
-import { TOTAL_SKILL_COUNT, ALL_SKILL_IDS, SKILL_CATALOG, SKILL_RARITIES, SKILL_ITEMS, getSkillById, listSkillsByBranch, listSharedAuras, listDropPool } from '../skill_catalog_65_v1.mjs';
-import { canUseSkillBook, applySkillBook, booksRequiredForNextLevel, computeSkillPowerMultiplier } from '../skill_book_rules_v1.mjs';
+import { PROMOTION_BRANCHES, PROMOTION_NPC_IDS, HOST_PROMOTION_NPC_IDS, HOST_BASE_CLASSES, HOST_CLASS_TO_MODULE_CLASS, MODULE_CLASS_TO_HOST_CLASS, toModuleClassId, toHostClassId, listBranchesForClass, createCharacterClassState, promoteCharacter, advanceFinalPromotion, changePromotionWithScroll } from '../job_promotion_tree_v1.mjs';
+import { TOTAL_SKILL_COUNT, ALL_SKILL_IDS, SKILL_CATALOG, SKILL_RARITIES, SKILL_ITEMS, HOST_BRANCH_BASE_CLASS, getSkillById, listSkillsByBranch, listSharedAuras, listDropPool } from '../skill_catalog_65_v1.mjs';
+import { canUseSkillBook, applySkillBook, redeemSkillBookChoice, booksRequiredForNextLevel, computeSkillPowerMultiplier } from '../skill_book_rules_v1.mjs';
 import { purchaseFromShop, rollDropBook, sellBookToNpc, DROP_RARITIES } from '../skill_shop_drop_ledger_v1.mjs';
 import { createSharedStashState, depositToSharedStash, withdrawFromSharedStash, serializeSharedStash, restoreSharedStash } from '../shared_stash_ledger_v1.mjs';
+
+// host inventory evidence builder: host ledger owned/unconsumed UIDs for one item
+const invEv = (skillId, itemId, itemUids, rev = 0, accountId = 'a1', characterId = 'c1') => ({ accountId, characterId, skillId, itemId, itemUids, ownedQty: itemUids.length, observedRevision: rev });
+const applyOk = (over) => applySkillBook({ accountId: 'a1', characterId: 'c1', expectedRevision: 0, txId: 'tx-apply', ...over });
 
 // hostContext builder mirroring a host that derives evidence from its own ledger
 const npcEv = (s, fromB, toB, fromT, toT) => ({ npcId: PROMOTION_NPC_IDS[s.baseClass], accountId: s.accountId, characterId: s.characterId, baseClass: s.baseClass, fromBranchId: fromB, targetBranchId: toB, fromTier: fromT, toTier: toT, distanceM: 2, observedRevision: s.revision });
@@ -48,8 +52,9 @@ test('skill book: unreachable state rejected, catalog-derived', () => {
   assert.equal(canUseSkillBook({ skillId: 'aura_flame', characterClass: 'not-class', characterBranch: 'not-branch' }).ok, false);
   // DOT: Lv0 + dup1000 + 1 book must not mint Lv5/dup990
   assert.equal(applySkillBook({ skillId: 'aura_flame', characterClass: 'warrior', currentLevel: 0, storedDuplicates: 1000, booksQty: 1, itemUid: 'u0', txId: 'bt0', expectedRevision: 0, accountId: 'a1', characterId: 'c1' }).ok, false);
-  const a = applySkillBook({ skillId: 'aura_flame', characterClass: 'warrior', currentLevel: 4, storedDuplicates: 3, booksQty: 1, itemUid: 'u1', txId: 'bt1', expectedRevision: 0, accountId: 'a1', characterId: 'c1' });
+  const a = applySkillBook({ skillId: 'aura_flame', characterClass: 'warrior', currentLevel: 4, storedDuplicates: 3, booksQty: 1, itemUid: 'u1', txId: 'bt1', expectedRevision: 0, accountId: 'a1', characterId: 'c1', inventoryEvidence: invEv('aura_flame', 'aura_book:aura_flame', ['u1']) });
   assert.equal(a.ok, true, JSON.stringify(a)); assert.equal(a.applied, false);
+  assert.equal(a.newLevel, 5); assert.equal(a.storedDuplicates, 0); assert.equal(a.booksReturned, 0);
   assert.equal(booksRequiredForNextLevel(0).requiredBooks, 1);
   assert.ok(computeSkillPowerMultiplier(10).multiplier > 1);
 });
@@ -97,4 +102,161 @@ test('integration: 65 items purchase/drop -> stash -> withdraw -> learn/sell rou
   const tampered = json.replace('skill_book_choice:common', 'skill_book_choice:uncommon');
   assert.equal(restoreSharedStash(tampered, { expectedAccountId: 'a1', expectedRevision: rev, expectedStateDigest: ser.stateDigest }).ok, false);
   assert.equal(restoreSharedStash(json, { expectedAccountId: 'a1', expectedRevision: rev, expectedStateDigest: ser.stateDigest }).ok, true);
+});
+
+test('P1-1 host class mapping: ranger<->archer single mapping, all modules roundtrip', () => {
+  assert.deepEqual([...HOST_BASE_CLASSES], ['warrior', 'ranger', 'mage', 'rogue']);
+  assert.equal(HOST_CLASS_TO_MODULE_CLASS.ranger, 'archer');
+  assert.equal(MODULE_CLASS_TO_HOST_CLASS.archer, 'ranger');
+  for (const c of ['warrior', 'mage', 'rogue']) {
+    assert.equal(HOST_CLASS_TO_MODULE_CLASS[c], c);
+    assert.equal(MODULE_CLASS_TO_HOST_CLASS[c], c);
+    assert.equal(toModuleClassId(c).moduleClassId, c);
+    assert.equal(toHostClassId(c).hostClassId, c);
+  }
+  assert.equal(toModuleClassId('ranger').moduleClassId, 'archer');
+  assert.equal(toHostClassId('archer').hostClassId, 'ranger');
+  assert.equal(toModuleClassId('paladin').ok, false);
+  assert.equal(HOST_BRANCH_BASE_CLASS.ranger, 'ranger');
+  assert.equal(HOST_BRANCH_BASE_CLASS.marksman, 'ranger');
+  assert.equal(HOST_PROMOTION_NPC_IDS.ranger, PROMOTION_NPC_IDS.archer);
+  for (const item of SKILL_ITEMS) {
+    if (item.branchId === 'ranger' || item.branchId === 'marksman') {
+      assert.equal(item.baseClass, 'archer'); assert.equal(item.hostBaseClass, 'ranger');
+    } else if (item.baseClass !== null) {
+      assert.equal(item.hostBaseClass, item.baseClass);
+    }
+  }
+  // DOT counterexample: canon ranger + correct branch must be allowed
+  const can = canUseSkillBook({ skillId: 'sk_ranger_snap_shot', characterClass: 'ranger', characterBranch: 'ranger' });
+  assert.equal(can.ok, true, JSON.stringify(can));
+  assert.equal(can.characterClass, 'archer'); assert.equal(can.hostCharacterClass, 'ranger');
+  assert.equal(can.bookBaseClass, 'archer'); assert.equal(can.hostBookBaseClass, 'ranger');
+  assert.equal(canUseSkillBook({ skillId: 'sk_ranger_snap_shot', characterClass: 'ranger', characterBranch: 'marksman' }).ok, false);
+  assert.equal(canUseSkillBook({ skillId: 'sk_ranger_snap_shot', characterClass: 'warrior', characterBranch: 'ranger' }).ok, false);
+  // promotion: create as ranger, promote to ranger branch with host-form evidence
+  assert.deepEqual(listBranchesForClass('ranger').branches.map((b) => b.id), ['ranger', 'marksman']);
+  assert.equal(listBranchesForClass('ranger').hostBaseClass, 'ranger');
+  const init = createCharacterClassState({ accountId: 'a1', characterId: 'c1', baseClass: 'ranger' });
+  assert.equal(init.ok, true, JSON.stringify(init));
+  assert.equal(init.state.baseClass, 'archer'); assert.equal(init.hostBaseClass, 'ranger');
+  const hostState = { ...init.state, baseClass: 'ranger' };
+  const ctx = questCtx(init.state, 'rt1', 'ranger', 0, 1, 'promotion_ranger', 'rr1');
+  ctx.questReceipt = { ...ctx.questReceipt, baseClass: 'ranger' };
+  ctx.npcEvidence = { ...ctx.npcEvidence, baseClass: 'ranger' };
+  const promoted = promoteCharacter(init.state, { branchId: 'ranger', hostContext: ctx });
+  assert.equal(promoted.ok, true, JSON.stringify(promoted));
+  assert.equal(promoted.hostBaseClass, 'ranger'); assert.equal(promoted.state.branchId, 'ranger');
+  // purchase / drop / sell / stash / learn roundtrip in host form
+  const buy = purchaseFromShop({ skillId: 'sk_ranger_snap_shot', qty: 1, currentGold: 1000, txId: 'buy-ranger', expectedRevision: 0, accountId: 'a1', characterId: 'c1' });
+  assert.equal(buy.ok, true); assert.equal(buy.baseClass, 'archer'); assert.equal(buy.hostBaseClass, 'ranger');
+  assert.equal(buy.uidContract, 'one_uid_one_book'); assert.equal(buy.requiredItemUidCount, 1);
+  for (const cls of ['ranger', 'archer']) {
+    const drop = rollDropBook({ source: 'field', seed: 7, baseClass: cls, branchId: 'ranger', txId: 'drop-' + cls, expectedRevision: 0, accountId: 'a1', characterId: 'c1' });
+    assert.equal(drop.ok, true, JSON.stringify(drop));
+    assert.equal(drop.branchId, 'ranger'); assert.equal(drop.hostBaseClass, 'ranger');
+  }
+  assert.equal(listDropPool({ baseClass: 'ranger' }).ok, true);
+  assert.ok(listDropPool({ baseClass: 'ranger' }).skillIds.every((id) => SKILL_CATALOG[id].baseClass === 'archer'));
+  const st = createSharedStashState({ accountId: 'a1', characterIds: ['c1', 'c2'] }).state;
+  const dep = depositToSharedStash(st, { accountId: 'a1', characterId: 'c1', item: { itemUid: 'uid-ranger-book', itemId: buy.itemId, qty: 1, targetClass: 'ranger' }, txId: 'dep-ranger', expectedRevision: 0 });
+  assert.equal(dep.ok, true, JSON.stringify(dep));
+  assert.equal(dep.targetClass, 'archer'); assert.equal(dep.hostTargetClass, 'ranger');
+  const wd = withdrawFromSharedStash(dep.state, { accountId: 'a1', characterId: 'c2', itemUid: 'uid-ranger-book', txId: 'wd-ranger', expectedRevision: 1 });
+  assert.equal(wd.ok, true); assert.equal(wd.hostTargetClass, 'ranger');
+  const learn = applyOk({ skillId: 'sk_ranger_snap_shot', characterClass: 'ranger', characterBranch: 'ranger', currentLevel: 0, storedDuplicates: 0, booksQty: 1, itemUid: 'uid-ranger-book', inventoryEvidence: invEv('sk_ranger_snap_shot', buy.itemId, ['uid-ranger-book']) });
+  assert.equal(learn.ok, true, JSON.stringify(learn)); assert.equal(learn.hostCharacterClass, 'ranger');
+  const sell = sellBookToNpc({ skillId: 'sk_ranger_snap_shot', qty: 1, itemUid: 'uid-ranger-2', currentGold: 0, txId: 'sell-ranger', expectedRevision: 0, accountId: 'a1', characterId: 'c1' });
+  assert.equal(sell.ok, true); assert.equal(sell.hostBaseClass, 'ranger');
+});
+
+test('P1-2 choice redemption: 1 UID 1 book 1 time, grade/skill canon, receipt CAS candidate', () => {
+  const buy = purchaseFromShop({ itemId: 'book_common', qty: 1, currentGold: 1000, txId: 'buy-choice', expectedRevision: 0, accountId: 'a1', characterId: 'c1' });
+  assert.equal(buy.ok, true); assert.equal(buy.itemId, 'skill_book_choice:common');
+  assert.equal(buy.requiredItemUidCount, 1);
+  // stash: choice is one_uid_one_book now (stack qty 2 rejected)
+  const st = createSharedStashState({ accountId: 'a1', characterIds: ['c1'] }).state;
+  assert.equal(depositToSharedStash(st, { accountId: 'a1', characterId: 'c1', item: { itemUid: 'uid-choice-stack', itemId: buy.itemId, qty: 2 }, txId: 'dep-stack', expectedRevision: 0 }).ok, false);
+  const dep = depositToSharedStash(st, { accountId: 'a1', characterId: 'c1', item: { itemUid: 'uid-choice-1', itemId: buy.itemId, qty: 1 }, txId: 'dep-choice-1', expectedRevision: 0 });
+  assert.equal(dep.ok, true, JSON.stringify(dep));
+  const wd = withdrawFromSharedStash(dep.state, { accountId: 'a1', characterId: 'c1', itemUid: 'uid-choice-1', txId: 'wd-choice-1', expectedRevision: 1 });
+  assert.equal(wd.ok, true);
+  const redeemInput = {
+    itemUid: 'uid-choice-1', txId: 'redeem-tx-1', receiptId: 'redeem-receipt-1',
+    accountId: 'a1', characterId: 'c1', expectedRevision: 2,
+    choiceItemId: 'book_common', selectedSkillId: 'sk_ranger_snap_shot',
+    characterClass: 'ranger', characterBranch: 'ranger',
+    inventoryEvidence: { accountId: 'a1', characterId: 'c1', itemId: 'skill_book_choice:common', itemUid: 'uid-choice-1', qty: 1, ownedQty: 1, observedRevision: 2, consumed: false },
+  };
+  const redeemed = redeemSkillBookChoice(redeemInput);
+  assert.equal(redeemed.ok, true, JSON.stringify(redeemed));
+  assert.equal(redeemed.applied, false); assert.equal(redeemed.verified, false);
+  assert.equal(redeemed.itemId, 'skill_book:sk_ranger_snap_shot');
+  assert.equal(redeemed.hostBaseClass, 'ranger');
+  assert.equal(redeemed.receipt.consumedQty, 1); assert.equal(redeemed.receipt.producedQty, 1);
+  assert.equal(redeemed.hostCasCandidate.consumes.itemId, 'skill_book_choice:common');
+  assert.equal(redeemed.hostCasCandidate.produces.itemUid, 'uid-choice-1');
+  assert.equal(redeemed.hostCasCandidate.exactlyOnce, true);
+  // redeemed book can be learned / stashed / sold under the same UID
+  const learn = applyOk({ skillId: 'sk_ranger_snap_shot', characterClass: 'ranger', characterBranch: 'ranger', itemUid: 'uid-choice-1', inventoryEvidence: invEv('sk_ranger_snap_shot', redeemed.itemId, ['uid-choice-1']) });
+  assert.equal(learn.ok, true, JSON.stringify(learn));
+  // counterexamples: wrong grade, aura, qty/stack, missing/forged evidence, reuse
+  assert.equal(redeemSkillBookChoice({ ...redeemInput, txId: 'r2', receiptId: 'rc2', selectedSkillId: 'sk_ranger_twin_nock' }).ok, false); // uncommon skill, common choice
+  assert.equal(redeemSkillBookChoice({ ...redeemInput, txId: 'r3', receiptId: 'rc3', selectedSkillId: 'aura_flame' }).ok, false);
+  assert.equal(redeemSkillBookChoice({ ...redeemInput, txId: 'r4', receiptId: 'rc4', qty: 2 }).ok, false);
+  assert.equal(redeemSkillBookChoice({ ...redeemInput, txId: 'r5', receiptId: 'rc5', stackQty: 99 }).ok, false);
+  const { inventoryEvidence, ...noEvidence } = redeemInput;
+  assert.equal(redeemSkillBookChoice({ ...noEvidence, txId: 'r6', receiptId: 'rc6' }).error, 'missing_inventory_evidence');
+  assert.equal(redeemSkillBookChoice({ ...redeemInput, txId: 'r7', receiptId: 'rc7', inventoryEvidence: { ...redeemInput.inventoryEvidence, consumed: true } }).ok, false);
+  assert.equal(redeemSkillBookChoice({ ...redeemInput, txId: 'r8', receiptId: 'rc8', inventoryEvidence: { ...redeemInput.inventoryEvidence, itemUid: 'other-uid' } }).ok, false);
+  assert.equal(redeemSkillBookChoice({ ...redeemInput, consumedChoiceItemUids: ['uid-choice-1'] }).ok, false);
+  assert.equal(redeemSkillBookChoice({ ...redeemInput, consumedReceiptIds: ['redeem-receipt-1'] }).ok, false);
+  assert.equal(redeemSkillBookChoice({ ...redeemInput, consumedTxIds: ['redeem-tx-1'] }).ok, false);
+  assert.equal(redeemSkillBookChoice({ ...redeemInput, choiceItemId: 'skill_book_choice:uncommon' }).ok, false);
+  // uncommon choice -> uncommon skill works
+  const uncommon = redeemSkillBookChoice({
+    ...redeemInput, itemUid: 'uid-choice-u', txId: 'redeem-tx-u', receiptId: 'redeem-receipt-u',
+    choiceItemId: 'skill_book_choice:uncommon', selectedSkillId: 'sk_ranger_twin_nock',
+    inventoryEvidence: { ...redeemInput.inventoryEvidence, itemId: 'book_uncommon', itemUid: 'uid-choice-u' },
+  });
+  assert.equal(uncommon.ok, true, JSON.stringify(uncommon));
+});
+
+test('P1-3 apply: UID count = booksQty, host ledger evidence required, max excess returned', () => {
+  const uids100 = Array.from({ length: 100 }, (_, i) => 'aura-uid-' + i);
+  // DOT counterexample: one UID + booksQty 100 must not mint a candidate
+  const oneUid = applyOk({ skillId: 'aura_flame', characterClass: 'warrior', currentLevel: 0, storedDuplicates: 0, booksQty: 100, itemUid: 'only-one', inventoryEvidence: invEv('aura_flame', 'aura_book:aura_flame', uids100) });
+  assert.equal(oneUid.ok, false); assert.equal(oneUid.error, 'item_uid_count_mismatch');
+  // missing evidence / not owned / insufficient owned / duplicate UID / consumed reuse
+  assert.equal(applyOk({ skillId: 'aura_flame', characterClass: 'warrior', itemUid: 'x1' }).error, 'missing_inventory_evidence');
+  assert.equal(applyOk({ skillId: 'aura_flame', characterClass: 'warrior', booksQty: 2, itemUids: ['owned-1', 'not-owned'], inventoryEvidence: invEv('aura_flame', 'aura_book:aura_flame', ['owned-1', 'owned-2']) }).error, 'item_not_owned');
+  assert.equal(applyOk({ skillId: 'aura_flame', characterClass: 'warrior', booksQty: 2, itemUids: ['owned-1', 'owned-2'], inventoryEvidence: invEv('aura_flame', 'aura_book:aura_flame', ['owned-1']) }).ok, false);
+  assert.equal(applyOk({ skillId: 'aura_flame', characterClass: 'warrior', booksQty: 2, itemUids: ['dup', 'dup'], inventoryEvidence: invEv('aura_flame', 'aura_book:aura_flame', ['dup', 'other']) }).ok, false);
+  assert.equal(applyOk({ skillId: 'aura_flame', characterClass: 'warrior', itemUid: 'spent', consumedItemUids: ['spent'], inventoryEvidence: invEv('aura_flame', 'aura_book:aura_flame', ['spent']) }).error, 'item_already_consumed');
+  assert.equal(applyOk({ skillId: 'aura_flame', characterClass: 'warrior', itemUid: 'stk', stackQty: 100, inventoryEvidence: invEv('aura_flame', 'aura_book:aura_flame', ['stk']) }).error, 'book_stack_not_allowed');
+  // 100 real UIDs: Lv0 -> Lv5 consumes 11, returns 89 unconsumed, dup closes at 0
+  const bulk = applyOk({ skillId: 'aura_flame', characterClass: 'warrior', currentLevel: 0, storedDuplicates: 0, booksQty: 100, itemUids: uids100, inventoryEvidence: invEv('aura_flame', 'aura_book:aura_flame', uids100) });
+  assert.equal(bulk.ok, true, JSON.stringify(bulk));
+  assert.equal(bulk.newLevel, 5); assert.equal(bulk.storedDuplicates, 0);
+  assert.equal(bulk.booksConsumed, 11); assert.equal(bulk.booksReturned, 89);
+  assert.equal(bulk.returnReason, 'max_level_excess');
+  assert.equal(bulk.consumedItemUids.length, 11); assert.equal(bulk.returnedItemUids.length, 89);
+  assert.deepEqual([...bulk.consumedItemUids, ...bulk.returnedItemUids], uids100);
+  assert.equal(bulk.hostCasCandidate.booksReturned, 89);
+  assert.equal(bulk.applied, false); assert.equal(bulk.verified, false);
+  // already max re-input stays rejected (even with valid evidence)
+  const remax = applyOk({ skillId: 'aura_flame', characterClass: 'warrior', currentLevel: 5, storedDuplicates: 0, booksQty: 1, itemUid: 'aura-uid-50', inventoryEvidence: invEv('aura_flame', 'aura_book:aura_flame', ['aura-uid-50']) });
+  assert.equal(remax.ok, false); assert.equal(remax.error, 'already_max_level');
+  // non-aura max excess + stored-duplicate path still work
+  const warriorUids = ['wb-1', 'wb-2'];
+  const nearMax = applyOk({ skillId: 'sk_shield_knight_shield_bash', characterClass: 'warrior', characterBranch: 'shield_knight', currentLevel: 9, storedDuplicates: 8, booksQty: 2, itemUids: warriorUids, inventoryEvidence: invEv('sk_shield_knight_shield_bash', 'skill_book:sk_shield_knight_shield_bash', warriorUids) });
+  assert.equal(nearMax.ok, true, JSON.stringify(nearMax));
+  assert.equal(nearMax.newLevel, 10); assert.equal(nearMax.booksConsumed, 1); assert.equal(nearMax.booksReturned, 1);
+  const stored = applyOk({ skillId: 'aura_flame', characterClass: 'mage', currentLevel: 2, storedDuplicates: 0, booksQty: 1, itemUid: 'store-1', inventoryEvidence: invEv('aura_flame', 'aura_book:aura_flame', ['store-1']) });
+  assert.equal(stored.ok, true); assert.equal(stored.newLevel, 2); assert.equal(stored.storedDuplicates, 1); assert.equal(stored.booksReturned, 0);
+  // purchase qty>1 declares distinct UID minting; sell qty must match UID count
+  const buy3 = purchaseFromShop({ itemId: 'book_common', qty: 3, currentGold: 1000, txId: 'buy-3', expectedRevision: 0, accountId: 'a1', characterId: 'c1' });
+  assert.equal(buy3.ok, true); assert.equal(buy3.requiredItemUidCount, 3); assert.equal(buy3.stackAllowed, false);
+  assert.equal(sellBookToNpc({ itemId: 'book_common', qty: 3, itemUid: 'only-one', currentGold: 0, txId: 'sell-3', expectedRevision: 0, accountId: 'a1', characterId: 'c1' }).ok, false);
+  assert.equal(sellBookToNpc({ itemId: 'book_common', qty: 3, itemUids: ['s1', 's2', 's3'], currentGold: 0, txId: 'sell-3b', expectedRevision: 0, accountId: 'a1', characterId: 'c1' }).ok, true);
 });

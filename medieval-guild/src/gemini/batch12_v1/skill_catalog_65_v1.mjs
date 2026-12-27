@@ -12,7 +12,16 @@
  * - CT-03/CT-04 관련 명칭(nameKo)은 초안이며 아직 확정 정본이 아니다.
  *   각 스킬의 nameStatus='draft_unconfirmed' / nameCanon=false 로 명시한다.
  *   id와 종수(65)는 그대로 유지한다.
- * - 순수 ESM · 의존성 0 · import 0 · Object.freeze
+ * - 순수 ESM · 외부 의존성 0 · Object.freeze. 직업 매핑 정본은
+ *   job_promotion_tree_v1.mjs 에서 import 한다 (v1.3.0, 아래 참조).
+ * - 호스트 경계 직업 매핑 (v1.3.0, 닷 8124306156 P1-1): 호스트 정본
+ *   직업 id 는 warrior/ranger/mage/rogue, 모듈 내부 id 는
+ *   warrior/archer/mage/rogue 다. ranger↔archer 단일 매핑 정본은
+ *   job_promotion_tree_v1.mjs(HOST_CLASS_TO_MODULE_CLASS 등) 하나뿐이며
+ *   여기서 재노출한다. 카탈로그 항목은 baseClass(모듈형 archer)와
+ *   hostBaseClass/hostClassId(호스트형 ranger)를 함께 실어, 구매/드랍/
+ *   매도/창고/학습 어느 경계에서도 호스트가 변환표 없이 왕복한다.
+ *   갈래 id 'ranger' 와 스킬 id sk_ranger_* 는 그대로다.
  * - 단일 canonical item 계약 (v1.2.0): 65종 전부에 카탈로그가 정본
  *   itemId/kind/skillId/baseClass(=classId)/branchId/rarity를 제공한다.
  *   갈래 스킬책 kind='skill_book', itemId='skill_book:<skillId>';
@@ -27,8 +36,31 @@
  *   getSkillBookChoiceItem(itemId).
  */
 
+import {
+  HOST_BASE_CLASSES,
+  HOST_CLASS_TO_MODULE_CLASS,
+  MODULE_CLASS_TO_HOST_CLASS,
+  CLASS_ID_MAPPING,
+  normalizeModuleClassId,
+  normalizeHostClassId,
+  toModuleClassId,
+  toHostClassId,
+} from './job_promotion_tree_v1.mjs';
+
+/** 호스트 경계 직업 매핑 정본 재노출 (정의는 job_promotion_tree_v1). */
+export {
+  HOST_BASE_CLASSES,
+  HOST_CLASS_TO_MODULE_CLASS,
+  MODULE_CLASS_TO_HOST_CLASS,
+  CLASS_ID_MAPPING,
+  normalizeModuleClassId,
+  normalizeHostClassId,
+  toModuleClassId,
+  toHostClassId,
+};
+
 export const MODULE_ID = 'skill_catalog_65_v1';
-export const MODULE_VERSION = '1.2.0';
+export const MODULE_VERSION = '1.3.0';
 export const TOTAL_SKILL_COUNT = 65;
 
 const BRANCH_SKILL_SPECS = Object.freeze([
@@ -148,6 +180,24 @@ export const BASE_CLASS_BRANCHES = Object.freeze(
     ]),
   ),
 );
+/** 갈래 -> 호스트형 직업 id (ranger/marksman 갈래는 'ranger'). */
+export const HOST_BRANCH_BASE_CLASS = Object.freeze(
+  Object.fromEntries(
+    BRANCH_SKILL_SPECS.map(([branchId, baseClass]) => [
+      branchId,
+      MODULE_CLASS_TO_HOST_CLASS[baseClass],
+    ]),
+  ),
+);
+/** 호스트형 직업 id -> 갈래 목록 (ranger -> [ranger, marksman]). */
+export const HOST_BASE_CLASS_BRANCHES = Object.freeze(
+  Object.fromEntries(
+    HOST_BASE_CLASSES.map((hostClass) => [
+      hostClass,
+      BASE_CLASS_BRANCHES[HOST_CLASS_TO_MODULE_CLASS[hostClass]],
+    ]),
+  ),
+);
 export const SKILL_RARITIES = Object.freeze(['common', 'uncommon', 'rare', 'epic', 'legendary']);
 export const SKILL_SOURCES = Object.freeze(['shop', 'drop']);
 export const SKILL_CATEGORIES = Object.freeze(['branch', 'shared_aura']);
@@ -190,6 +240,9 @@ function buildCatalog() {
         nameCanon: false,
         category: 'branch',
         baseClass,
+        moduleBaseClass: baseClass,
+        hostBaseClass: MODULE_CLASS_TO_HOST_CLASS[baseClass],
+        hostClassId: MODULE_CLASS_TO_HOST_CLASS[baseClass],
         branchId,
         rarity,
         source,
@@ -210,6 +263,9 @@ function buildCatalog() {
       nameCanon: false,
       category: 'shared_aura',
       baseClass: null,
+      moduleBaseClass: null,
+      hostBaseClass: null,
+      hostClassId: null,
       branchId: null,
       rarity,
       // 오라 획득 경로는 drop으로 명시한다 (shop 아님).
@@ -251,6 +307,9 @@ function buildSkillItem(skill) {
     skillId: skill.id,
     baseClass: skill.baseClass,
     classId: skill.baseClass,
+    moduleBaseClass: skill.baseClass,
+    hostBaseClass: skill.hostBaseClass,
+    hostClassId: skill.hostClassId,
     branchId: skill.branchId,
     rarity: skill.rarity,
     category: skill.category,
@@ -286,6 +345,9 @@ function buildChoiceItem(rarity, legacyItemId) {
     skillId: null,
     baseClass: null,
     classId: null,
+    moduleBaseClass: null,
+    hostBaseClass: null,
+    hostClassId: null,
     branchId: null,
     rarity,
     category: SKILL_BOOK_CHOICE_KIND,
@@ -402,7 +464,7 @@ export function listSharedAuras() {
 }
 
 const EMPTY_IDS = Object.freeze([]);
-const POOL_QUERY_KEYS = Object.freeze(['source', 'branchId', 'rarity', 'category']);
+const POOL_QUERY_KEYS = Object.freeze(['source', 'branchId', 'baseClass', 'rarity', 'category']);
 
 function poolFail(error, detail = null, query = null) {
   return Object.freeze({
@@ -427,6 +489,9 @@ function poolFail(error, detail = null, query = null) {
  * - rarity: 생략 시 전체 등급. SKILL_RARITIES 정본만 허용하므로
  *   mythic은 UNKNOWN_RARITY + 빈 풀로 fail-closed 된다 (정본 없음).
  * - category: 생략 시 전체, 'branch'/'shared_aura'만 허용.
+ * - baseClass: 생략 시 전체. 호스트형 'ranger' 와 모듈형 'archer' 를
+ *   모두 받아 단일 매핑으로 정규화한다 (오라는 baseClass=null 이라
+ *   직업 필터 시 제외된다).
  * - 빈 풀(조건 조합에 맞는 스킬 없음)은 ok:false + EMPTY_POOL +
  *   skillIds/pool/skills 빈 배열 + count 0 으로 명시한다.
  * - hostile 입력(toString 객체, Proxy, getter, Symbol 키, 알 수 없는 키,
@@ -481,6 +546,13 @@ export function listDropPool(input = {}) {
       if (!BRANCH_IDS.includes(branchId)) return poolFail('UNKNOWN_BRANCH_ID', branchId);
     }
 
+    let baseClass = null;
+    if (fields.baseClass !== undefined) {
+      if (!isStrictString(fields.baseClass)) return poolFail('INVALID_BASE_CLASS');
+      baseClass = normalizeModuleClassId(fields.baseClass);
+      if (baseClass === null) return poolFail('UNKNOWN_BASE_CLASS', fields.baseClass);
+    }
+
     const rarity = fields.rarity === undefined ? null : fields.rarity;
     if (rarity !== null) {
       if (!isStrictString(rarity)) return poolFail('INVALID_RARITY');
@@ -497,6 +569,9 @@ export function listDropPool(input = {}) {
       source,
       branchId: hasBranch ? branchId : null,
       branchFilter: !hasBranch ? 'any' : branchId === null ? 'shared_aura' : 'branch',
+      baseClass,
+      moduleBaseClass: baseClass,
+      hostBaseClass: baseClass === null ? null : MODULE_CLASS_TO_HOST_CLASS[baseClass],
       rarity,
       category,
     });
@@ -505,6 +580,7 @@ export function listDropPool(input = {}) {
       .map((id) => SKILL_CATALOG[id])
       .filter((s) => s.source === source)
       .filter((s) => !hasBranch || s.branchId === branchId)
+      .filter((s) => baseClass === null || s.baseClass === baseClass)
       .filter((s) => rarity === null || s.rarity === rarity)
       .filter((s) => category === null || s.category === category)
       .map((s) => Object.freeze({ ...s }));

@@ -33,6 +33,17 @@
  *   스킬 미지정 선택권으로 구분하고, skillId와 함께 구매하면 그
  *   스킬의 canonical item으로 확정해 skillId를 보존한다.
  *   book_common/book_uncommon은 입력 호환용 legacy 별칭이다.
+ * - 호스트 경계 직업 매핑 (v1.3.0, 닷 8124306156 P1-1): 드랍 필터
+ *   baseClass/bookBaseClass 는 호스트형 'ranger' 와 모듈형 'archer' 를
+ *   모두 받아 job_promotion_tree_v1 단일 매핑으로 정규화하고, 결과는
+ *   baseClass(모듈형)와 hostBaseClass(호스트형)를 함께 싣는다.
+ * - 책 UID 계약 (v1.3.0 P1-3): 모든 책은 1 UID = 1권, 스택 금지.
+ *   구매 qty>1 후보는 requiredItemUidCount=qty 만큼 서로 다른 UID 를
+ *   호스트가 발행해야 하며, 드랍은 1 UID, 매도는 itemUids 개수가
+ *   qty 와 정확히 같아야 한다.
+ * - 선택권 전환 (v1.3.0 P1-2): 구매한 skill_book_choice 는
+ *   redeemSkillBookChoice(skill_book_rules_v1, 여기서 재노출)로
+ *   1 UID·1권·1회 정본 등급 스킬책으로 전환한다.
  */
 
 import {
@@ -45,6 +56,32 @@ import {
   getSkillItemByItemId,
   getSkillBookChoiceItem,
 } from './skill_catalog_65_v1.mjs';
+import {
+  HOST_BASE_CLASSES,
+  HOST_CLASS_TO_MODULE_CLASS,
+  MODULE_CLASS_TO_HOST_CLASS,
+  normalizeModuleClassId,
+  toModuleClassId,
+  toHostClassId,
+} from './job_promotion_tree_v1.mjs';
+import {
+  BOOK_UID_CONTRACT,
+  redeemSkillBookChoice,
+  convertSkillBookChoice,
+} from './skill_book_rules_v1.mjs';
+
+/** 호스트 경계 직업 매핑·선택권 전환 재노출 (정의는 각 정본 모듈). */
+export {
+  HOST_BASE_CLASSES,
+  HOST_CLASS_TO_MODULE_CLASS,
+  MODULE_CLASS_TO_HOST_CLASS,
+  normalizeModuleClassId,
+  toModuleClassId,
+  toHostClassId,
+  BOOK_UID_CONTRACT,
+  redeemSkillBookChoice,
+  convertSkillBookChoice,
+};
 
 /** 카탈로그 canonical item 정본 재노출 (창고 등 소비 모듈용). */
 export {
@@ -58,7 +95,7 @@ export {
 };
 
 export const MODULE_ID = 'skill_shop_drop_ledger_v1';
-export const MODULE_VERSION = '1.2.0';
+export const MODULE_VERSION = '1.3.0';
 export const MAX_GOLD = 999_999_999;
 export const MAX_QTY = 999;
 export const MAX_TX_GOLD = 250_000;
@@ -475,6 +512,27 @@ function checkCallerRarity(fields, derivedRarity) {
   return { ok: true };
 }
 
+/** 모듈형 baseClass 에 호스트형 표기를 붙인 경계 필드 묶음. */
+function classBoundaryFields(baseClass) {
+  return {
+    baseClass,
+    classId: baseClass,
+    moduleBaseClass: baseClass,
+    hostBaseClass: baseClass === null ? null : MODULE_CLASS_TO_HOST_CLASS[baseClass],
+    hostClassId: baseClass === null ? null : MODULE_CLASS_TO_HOST_CLASS[baseClass],
+  };
+}
+
+/** 책 UID 계약 필드: 책/선택권은 1 UID=1권, 전직 변경권만 스택 소모품. */
+function uidContractFields(kind, qty) {
+  const isBook = kind === 'skill_book' || kind === 'aura_book' || kind === 'skill_book_choice';
+  return {
+    uidContract: isBook ? BOOK_UID_CONTRACT.contract : 'stackable_consumable',
+    stackAllowed: !isBook,
+    requiredItemUidCount: isBook ? qty : null,
+  };
+}
+
 const PURCHASE_KEYS = Object.freeze([
   'itemId', 'skillId', 'rarity', 'qty', 'currentGold',
   'txId', 'expectedRevision', 'revision', 'accountId', 'characterId', 'consumedTxIds',
@@ -534,14 +592,14 @@ export function purchaseFromShop(rawInput) {
     skillId: skill ? skill.id : null,
     kind,
     rarity,
-    baseClass: target.baseClass,
-    classId: target.baseClass,
+    ...classBoundaryFields(target.baseClass),
     branchId: target.branchId,
     category: target.category,
     legacyItemId: target.legacyItemId,
     requiresSkillSelection: target.requiresSkillSelection,
     canonicalItem: target.canonicalItem,
     qty: fields.qty,
+    ...uidContractFields(kind, fields.qty),
     unitPriceGold,
     totalCostGold,
     goldDelta: -totalCostGold,
@@ -556,8 +614,7 @@ export function purchaseFromShop(rawInput) {
     skillId: skill ? skill.id : null,
     kind,
     rarity,
-    baseClass: target.baseClass,
-    classId: target.baseClass,
+    ...classBoundaryFields(target.baseClass),
     branchId: target.branchId,
     category: target.category,
     legacyItemId: target.legacyItemId,
@@ -565,6 +622,7 @@ export function purchaseFromShop(rawInput) {
     canonicalItem: target.canonicalItem,
     nameKo,
     qty: fields.qty,
+    ...uidContractFields(kind, fields.qty),
     unitPriceGold,
     totalCostGold,
     currentGold: fields.currentGold,
@@ -614,13 +672,18 @@ export function rollDropBook(rawInput) {
   // 필터 정규화 (alias 충돌 거부)
   const hasBase = present(fields, 'bookBaseClass');
   const hasBaseAlias = present(fields, 'baseClass');
-  if (hasBase && hasBaseAlias && fields.bookBaseClass !== fields.baseClass) {
-    return hold('BASE_CLASS_CONFLICT');
-  }
-  const baseClass = hasBase ? fields.bookBaseClass : hasBaseAlias ? fields.baseClass : null;
-  if (baseClass !== null && (!isStrictString(baseClass) || !BASE_CLASSES.includes(baseClass))) {
+  // 호스트형 'ranger' 와 모듈형 'archer' 는 같은 직업으로 정규화한다.
+  const normalizedBase = hasBase && isStrictString(fields.bookBaseClass)
+    ? normalizeModuleClassId(fields.bookBaseClass) : null;
+  const normalizedBaseAlias = hasBaseAlias && isStrictString(fields.baseClass)
+    ? normalizeModuleClassId(fields.baseClass) : null;
+  if ((hasBase && normalizedBase === null) || (hasBaseAlias && normalizedBaseAlias === null)) {
     return hold('INVALID_DROP_BOOK_CLASS');
   }
+  if (hasBase && hasBaseAlias && normalizedBase !== normalizedBaseAlias) {
+    return hold('BASE_CLASS_CONFLICT');
+  }
+  const baseClass = hasBase ? normalizedBase : hasBaseAlias ? normalizedBaseAlias : null;
 
   const branchId = present(fields, 'branchId') ? fields.branchId : null;
   if (branchId !== null && (!isStrictString(branchId) || !BRANCH_IDS.includes(branchId))) {
@@ -695,14 +758,14 @@ export function rollDropBook(rawInput) {
     skillId: skill.id,
     rarity: skill.rarity,
     branchId: skill.branchId,
-    baseClass: skill.baseClass,
-    classId: skill.baseClass,
+    ...classBoundaryFields(skill.baseClass),
     category: skill.category,
     legacyItemId: null,
     requiresSkillSelection: false,
     canonicalItem,
     auraElement: isAura ? skill.element : null,
     qty: 1,
+    ...uidContractFields(canonicalItem.kind, 1),
   });
 
   return Object.freeze({
@@ -722,13 +785,15 @@ export function rollDropBook(rawInput) {
     category: skill.category,
     rarity: skill.rarity,
     branchId: skill.branchId,
-    baseClass: skill.baseClass,
-    classId: skill.baseClass,
+    ...classBoundaryFields(skill.baseClass),
     bookBaseClass: skill.baseClass,
+    hostBookBaseClass: skill.baseClass === null ? null : MODULE_CLASS_TO_HOST_CLASS[skill.baseClass],
     legacyItemId: null,
     requiresSkillSelection: false,
     canonicalItem,
     auraElement: isAura ? skill.element : null,
+    qty: 1,
+    ...uidContractFields(canonicalItem.kind, 1),
     poolSize: pool.length,
     poolSkillIds,
     crossClassAllowed: true,
@@ -827,8 +892,7 @@ export function sellBookToNpc(rawInput) {
     skillId: skill ? skill.id : null,
     kind,
     rarity,
-    baseClass: target.baseClass,
-    classId: target.baseClass,
+    ...classBoundaryFields(target.baseClass),
     branchId: target.branchId,
     category: target.category,
     legacyItemId: target.legacyItemId,
@@ -837,6 +901,7 @@ export function sellBookToNpc(rawInput) {
     itemUid,
     itemUids: frozenItemUids,
     qty: fields.qty,
+    ...uidContractFields(kind, fields.qty),
     unitPriceGold,
     goldGained,
     goldDelta: goldGained,
@@ -858,8 +923,7 @@ export function sellBookToNpc(rawInput) {
     skillId: skill ? skill.id : null,
     kind,
     rarity,
-    baseClass: target.baseClass,
-    classId: target.baseClass,
+    ...classBoundaryFields(target.baseClass),
     branchId: target.branchId,
     category: target.category,
     legacyItemId: target.legacyItemId,
@@ -869,6 +933,7 @@ export function sellBookToNpc(rawInput) {
     itemUid,
     itemUids: frozenItemUids,
     qty: fields.qty,
+    ...uidContractFields(kind, fields.qty),
     unitPriceGold,
     goldGained,
     currentGold: fields.currentGold,

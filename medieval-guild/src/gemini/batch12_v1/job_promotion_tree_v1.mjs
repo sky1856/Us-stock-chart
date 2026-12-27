@@ -1,6 +1,6 @@
 /**
  * Dark Salt — Batch 12
- * job_promotion_tree_v1.mjs (v1.2.0)
+ * job_promotion_tree_v1.mjs (v1.3.0)
  *
  * 4직업 → 10갈래 고정 전직 트리 & 전직 변경권 리셋 정책 (순수 ESM · 의존성 0 · import 0)
  * - 전사(warrior): shield_knight(한손검+방패) · berserker(양손 대검/도끼) · lancer(창)
@@ -69,6 +69,17 @@
  *   증거가 아니며, 여분 필드는 UNEXPECTED_FIELD 로 거부한다.
  * - createCharacterClassState 도 accountId/characterId/baseClass 결속이
  *   필수이며 revision0·빈 history·빈 소비 원장인 tier0 후보만 만든다.
+ * v1.3.0 호스트 경계 직업 매핑 (닷 8124306156 P1-1):
+ * - 정본(호스트) 직업 id 는 warrior/ranger/mage/rogue 이고, 이 모듈 내부
+ *   직업 id 는 warrior/archer/mage/rogue 다. ranger↔archer 가 유일한
+ *   차이이며 나머지 3직업은 동일하다. 매핑 정본은 이 파일의
+ *   HOST_CLASS_TO_MODULE_CLASS / MODULE_CLASS_TO_HOST_CLASS 단 하나뿐이고
+ *   batch12 전 모듈(카탈로그·스킬책·상점/드랍·창고)이 여기서 import 한다.
+ * - 경계 입력(create/listBranchesForClass/증거 baseClass)은 호스트형
+ *   'ranger' 와 모듈형 'archer' 를 모두 받아 내부형으로 정규화하고,
+ *   반환은 baseClass(모듈형)와 hostBaseClass(호스트형)를 함께 실어
+ *   호스트가 별도 변환표 없이 왕복할 수 있게 한다. state 내부 저장형은
+ *   모듈형(archer)이며, 갈래 id 'ranger'/'marksman' 은 그대로다.
  * - 입력/state/hostContext/증거/history 는 own-data-descriptor 스냅샷으로만
  *   읽는다. getter/Proxy/revoked Proxy/접근자/여분·누락 필드는 예외를
  *   전파하지 않고 fail-closed 로 거부한다. v1.1.0 이하 state 는 거부되며
@@ -77,7 +88,7 @@
  */
 
 export const MODULE_ID = 'job_promotion_tree_v1';
-export const MODULE_VERSION = '1.2.0';
+export const MODULE_VERSION = '1.3.0';
 export const MAX_REVISION = 1_000_000_000;
 export const MAX_CONSUMED_TX = 2048;
 export const MAX_HISTORY = 2048;
@@ -86,11 +97,73 @@ export const CHANGE_SCROLL_ITEM_ID = 'promotion_change_scroll';
 
 export const BASE_CLASSES = Object.freeze(['warrior', 'archer', 'mage', 'rogue']);
 
+/**
+ * 호스트 경계 단일 매핑 정본 (v1.3.0).
+ * 호스트 정본 직업 id: warrior · ranger · mage · rogue.
+ * 모듈 내부 직업 id:   warrior · archer · mage · rogue.
+ * ranger↔archer 만 다르고 나머지 3직업은 항등이다. 다른 batch12 모듈은
+ * 자체 변환표를 만들지 말고 이 표/함수만 import 해서 쓴다.
+ */
+export const HOST_BASE_CLASSES = Object.freeze(['warrior', 'ranger', 'mage', 'rogue']);
+export const HOST_CLASS_TO_MODULE_CLASS = Object.freeze({
+  warrior: 'warrior',
+  ranger: 'archer',
+  mage: 'mage',
+  rogue: 'rogue',
+});
+export const MODULE_CLASS_TO_HOST_CLASS = Object.freeze({
+  warrior: 'warrior',
+  archer: 'ranger',
+  mage: 'mage',
+  rogue: 'rogue',
+});
+export const CLASS_ID_MAPPING = Object.freeze({
+  hostBaseClasses: HOST_BASE_CLASSES,
+  moduleBaseClasses: BASE_CLASSES,
+  hostToModule: HOST_CLASS_TO_MODULE_CLASS,
+  moduleToHost: MODULE_CLASS_TO_HOST_CLASS,
+  differingPair: Object.freeze({ hostClassId: 'ranger', moduleClassId: 'archer' }),
+});
+
+/**
+ * 경계 입력 직업 id 정규화: 호스트형(ranger)과 모듈형(archer)을 모두
+ * 받아 모듈형으로 돌려준다. 어느 쪽도 아니면 null (fail-closed).
+ * 문자열 강제변환은 하지 않는다.
+ */
+export function normalizeModuleClassId(classId) {
+  try {
+    if (typeof classId !== 'string') return null;
+    if (Object.prototype.hasOwnProperty.call(HOST_CLASS_TO_MODULE_CLASS, classId)) {
+      return HOST_CLASS_TO_MODULE_CLASS[classId];
+    }
+    if (Object.prototype.hasOwnProperty.call(MODULE_CLASS_TO_HOST_CLASS, classId)) {
+      return classId;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** 모듈형/호스트형 어느 쪽이든 받아 호스트형으로 돌려준다. 아니면 null. */
+export function normalizeHostClassId(classId) {
+  const moduleClassId = normalizeModuleClassId(classId);
+  return moduleClassId === null ? null : MODULE_CLASS_TO_HOST_CLASS[moduleClassId];
+}
+
 export const PROMOTION_NPC_IDS = Object.freeze({
   warrior: 'npc_promotion_warrior',
   archer: 'npc_promotion_archer',
   mage: 'npc_promotion_mage',
   rogue: 'npc_promotion_rogue',
+});
+
+/** 호스트형 직업 id 로 조회하는 전직 NPC 정본 (ranger → 궁수 NPC). */
+export const HOST_PROMOTION_NPC_IDS = Object.freeze({
+  warrior: PROMOTION_NPC_IDS.warrior,
+  ranger: PROMOTION_NPC_IDS.archer,
+  mage: PROMOTION_NPC_IDS.mage,
+  rogue: PROMOTION_NPC_IDS.rogue,
 });
 
 export const PROMOTION_QUEST_IDS = Object.freeze({
@@ -120,16 +193,16 @@ export const FINAL_PROMOTION_QUEST_IDS = Object.freeze({
 });
 
 export const PROMOTION_BRANCHES = Object.freeze({
-  shield_knight: Object.freeze({ id: 'shield_knight', baseClass: 'warrior', nameKo: '방패기사', weaponLine: 'one_hand_sword_shield', tier: 1, finalTier: 2, finalNameKo: '성벽 수호기사', promotionQuestId: PROMOTION_QUEST_IDS.shield_knight, finalQuestId: FINAL_PROMOTION_QUEST_IDS.shield_knight, npcId: PROMOTION_NPC_IDS.warrior }),
-  berserker: Object.freeze({ id: 'berserker', baseClass: 'warrior', nameKo: '광전사', weaponLine: 'greatsword_axe', tier: 1, finalTier: 2, finalNameKo: '혈풍의 파쇄자', promotionQuestId: PROMOTION_QUEST_IDS.berserker, finalQuestId: FINAL_PROMOTION_QUEST_IDS.berserker, npcId: PROMOTION_NPC_IDS.warrior }),
-  lancer: Object.freeze({ id: 'lancer', baseClass: 'warrior', nameKo: '창기사', weaponLine: 'spear', tier: 1, finalTier: 2, finalNameKo: '철창의 선봉장', promotionQuestId: PROMOTION_QUEST_IDS.lancer, finalQuestId: FINAL_PROMOTION_QUEST_IDS.lancer, npcId: PROMOTION_NPC_IDS.warrior }),
-  ranger: Object.freeze({ id: 'ranger', baseClass: 'archer', nameKo: '레인저', weaponLine: 'shortbow_quiver', tier: 1, finalTier: 2, finalNameKo: '바람추적 사냥꾼', promotionQuestId: PROMOTION_QUEST_IDS.ranger, finalQuestId: FINAL_PROMOTION_QUEST_IDS.ranger, npcId: PROMOTION_NPC_IDS.archer }),
-  marksman: Object.freeze({ id: 'marksman', baseClass: 'archer', nameKo: '명사수', weaponLine: 'longbow_crossbow', tier: 1, finalTier: 2, finalNameKo: '철시위 저격수', promotionQuestId: PROMOTION_QUEST_IDS.marksman, finalQuestId: FINAL_PROMOTION_QUEST_IDS.marksman, npcId: PROMOTION_NPC_IDS.archer }),
-  sage: Object.freeze({ id: 'sage', baseClass: 'mage', nameKo: '현자', weaponLine: 'wand_grimoire', tier: 1, finalTier: 2, finalNameKo: '비전 서고장', promotionQuestId: PROMOTION_QUEST_IDS.sage, finalQuestId: FINAL_PROMOTION_QUEST_IDS.sage, npcId: PROMOTION_NPC_IDS.mage }),
-  archmage: Object.freeze({ id: 'archmage', baseClass: 'mage', nameKo: '대마법사', weaponLine: 'staff_orb', tier: 1, finalTier: 2, finalNameKo: '별빛 대현자', promotionQuestId: PROMOTION_QUEST_IDS.archmage, finalQuestId: FINAL_PROMOTION_QUEST_IDS.archmage, npcId: PROMOTION_NPC_IDS.mage }),
-  assassin: Object.freeze({ id: 'assassin', baseClass: 'rogue', nameKo: '암살자', weaponLine: 'twin_dagger', tier: 1, finalTier: 2, finalNameKo: '그림자 송곳니', promotionQuestId: PROMOTION_QUEST_IDS.assassin, finalQuestId: FINAL_PROMOTION_QUEST_IDS.assassin, npcId: PROMOTION_NPC_IDS.rogue }),
-  blood_claw: Object.freeze({ id: 'blood_claw', baseClass: 'rogue', nameKo: '혈조', weaponLine: 'battle_claw', tier: 1, finalTier: 2, finalNameKo: '붉은 발톱', promotionQuestId: PROMOTION_QUEST_IDS.blood_claw, finalQuestId: FINAL_PROMOTION_QUEST_IDS.blood_claw, npcId: PROMOTION_NPC_IDS.rogue }),
-  blademaster: Object.freeze({ id: 'blademaster', baseClass: 'rogue', nameKo: '검무사', weaponLine: 'twinblade', tier: 1, finalTier: 2, finalNameKo: '쌍인 무희', promotionQuestId: PROMOTION_QUEST_IDS.blademaster, finalQuestId: FINAL_PROMOTION_QUEST_IDS.blademaster, npcId: PROMOTION_NPC_IDS.rogue }),
+  shield_knight: Object.freeze({ id: 'shield_knight', baseClass: 'warrior', hostBaseClass: 'warrior', nameKo: '방패기사', weaponLine: 'one_hand_sword_shield', tier: 1, finalTier: 2, finalNameKo: '성벽 수호기사', promotionQuestId: PROMOTION_QUEST_IDS.shield_knight, finalQuestId: FINAL_PROMOTION_QUEST_IDS.shield_knight, npcId: PROMOTION_NPC_IDS.warrior }),
+  berserker: Object.freeze({ id: 'berserker', baseClass: 'warrior', hostBaseClass: 'warrior', nameKo: '광전사', weaponLine: 'greatsword_axe', tier: 1, finalTier: 2, finalNameKo: '혈풍의 파쇄자', promotionQuestId: PROMOTION_QUEST_IDS.berserker, finalQuestId: FINAL_PROMOTION_QUEST_IDS.berserker, npcId: PROMOTION_NPC_IDS.warrior }),
+  lancer: Object.freeze({ id: 'lancer', baseClass: 'warrior', hostBaseClass: 'warrior', nameKo: '창기사', weaponLine: 'spear', tier: 1, finalTier: 2, finalNameKo: '철창의 선봉장', promotionQuestId: PROMOTION_QUEST_IDS.lancer, finalQuestId: FINAL_PROMOTION_QUEST_IDS.lancer, npcId: PROMOTION_NPC_IDS.warrior }),
+  ranger: Object.freeze({ id: 'ranger', baseClass: 'archer', hostBaseClass: 'ranger', nameKo: '레인저', weaponLine: 'shortbow_quiver', tier: 1, finalTier: 2, finalNameKo: '바람추적 사냥꾼', promotionQuestId: PROMOTION_QUEST_IDS.ranger, finalQuestId: FINAL_PROMOTION_QUEST_IDS.ranger, npcId: PROMOTION_NPC_IDS.archer }),
+  marksman: Object.freeze({ id: 'marksman', baseClass: 'archer', hostBaseClass: 'ranger', nameKo: '명사수', weaponLine: 'longbow_crossbow', tier: 1, finalTier: 2, finalNameKo: '철시위 저격수', promotionQuestId: PROMOTION_QUEST_IDS.marksman, finalQuestId: FINAL_PROMOTION_QUEST_IDS.marksman, npcId: PROMOTION_NPC_IDS.archer }),
+  sage: Object.freeze({ id: 'sage', baseClass: 'mage', hostBaseClass: 'mage', nameKo: '현자', weaponLine: 'wand_grimoire', tier: 1, finalTier: 2, finalNameKo: '비전 서고장', promotionQuestId: PROMOTION_QUEST_IDS.sage, finalQuestId: FINAL_PROMOTION_QUEST_IDS.sage, npcId: PROMOTION_NPC_IDS.mage }),
+  archmage: Object.freeze({ id: 'archmage', baseClass: 'mage', hostBaseClass: 'mage', nameKo: '대마법사', weaponLine: 'staff_orb', tier: 1, finalTier: 2, finalNameKo: '별빛 대현자', promotionQuestId: PROMOTION_QUEST_IDS.archmage, finalQuestId: FINAL_PROMOTION_QUEST_IDS.archmage, npcId: PROMOTION_NPC_IDS.mage }),
+  assassin: Object.freeze({ id: 'assassin', baseClass: 'rogue', hostBaseClass: 'rogue', nameKo: '암살자', weaponLine: 'twin_dagger', tier: 1, finalTier: 2, finalNameKo: '그림자 송곳니', promotionQuestId: PROMOTION_QUEST_IDS.assassin, finalQuestId: FINAL_PROMOTION_QUEST_IDS.assassin, npcId: PROMOTION_NPC_IDS.rogue }),
+  blood_claw: Object.freeze({ id: 'blood_claw', baseClass: 'rogue', hostBaseClass: 'rogue', nameKo: '혈조', weaponLine: 'battle_claw', tier: 1, finalTier: 2, finalNameKo: '붉은 발톱', promotionQuestId: PROMOTION_QUEST_IDS.blood_claw, finalQuestId: FINAL_PROMOTION_QUEST_IDS.blood_claw, npcId: PROMOTION_NPC_IDS.rogue }),
+  blademaster: Object.freeze({ id: 'blademaster', baseClass: 'rogue', hostBaseClass: 'rogue', nameKo: '검무사', weaponLine: 'twinblade', tier: 1, finalTier: 2, finalNameKo: '쌍인 무희', promotionQuestId: PROMOTION_QUEST_IDS.blademaster, finalQuestId: FINAL_PROMOTION_QUEST_IDS.blademaster, npcId: PROMOTION_NPC_IDS.rogue }),
 });
 
 const FAIL = (error, detail = null) => Object.freeze({
@@ -140,6 +213,37 @@ const FAIL = (error, detail = null) => Object.freeze({
   verified: false,
   requiresHostCas: true,
 });
+
+/**
+ * 호스트→모듈 직업 변환 (경계 단일 매핑). 호스트형/모듈형 모두 받아
+ * 양쪽 표기를 함께 돌려준다. 미지 직업은 fail-closed.
+ */
+export function toModuleClassId(classId) {
+  const moduleClassId = normalizeModuleClassId(classId);
+  if (moduleClassId === null) return FAIL('INVALID_BASE_CLASS');
+  return Object.freeze({
+    ok: true,
+    hostClassId: MODULE_CLASS_TO_HOST_CLASS[moduleClassId],
+    moduleClassId,
+    hostBaseClass: MODULE_CLASS_TO_HOST_CLASS[moduleClassId],
+    moduleBaseClass: moduleClassId,
+    baseClass: moduleClassId,
+  });
+}
+
+/** 모듈→호스트 직업 변환 (경계 단일 매핑). 미지 직업은 fail-closed. */
+export function toHostClassId(classId) {
+  const moduleClassId = normalizeModuleClassId(classId);
+  if (moduleClassId === null) return FAIL('INVALID_BASE_CLASS');
+  return Object.freeze({
+    ok: true,
+    hostClassId: MODULE_CLASS_TO_HOST_CLASS[moduleClassId],
+    moduleClassId,
+    hostBaseClass: MODULE_CLASS_TO_HOST_CLASS[moduleClassId],
+    moduleBaseClass: moduleClassId,
+    baseClass: moduleClassId,
+  });
+}
 
 function safeIsPlainObject(value) {
   try {
@@ -416,7 +520,12 @@ function validateState(raw) {
   if (s.version !== MODULE_VERSION) return { ok: false, error: 'INVALID_VERSION' };
   if (!isStrictString(s.accountId)) return { ok: false, error: 'INVALID_ACCOUNT_ID' };
   if (!isStrictString(s.characterId)) return { ok: false, error: 'INVALID_CHARACTER_ID' };
-  if (!isStrictString(s.baseClass) || !BASE_CLASSES.includes(s.baseClass)) return { ok: false, error: 'INVALID_BASE_CLASS' };
+  // state 경계에서도 호스트형 'ranger' 를 받아 모듈형으로 정규화한다.
+  const normalizedBaseClass = isStrictString(s.baseClass)
+    ? normalizeModuleClassId(s.baseClass)
+    : null;
+  if (normalizedBaseClass === null) return { ok: false, error: 'INVALID_BASE_CLASS' };
+  s.baseClass = normalizedBaseClass;
   if (!isStrictNonNegInt(s.promotionTier, 2)) return { ok: false, error: 'INVALID_PROMOTION_TIER' };
   if (typeof s.locked !== 'boolean') return { ok: false, error: 'INVALID_LOCKED_FLAG' };
   if (!isStrictNonNegInt(s.revision, MAX_REVISION)) return { ok: false, error: 'INVALID_REVISION' };
@@ -534,7 +643,7 @@ function validateNpcEvidence(ctx, state, transition) {
   if (ev.npcId !== ctx.npcId) return { ok: false, error: 'NPC_EVIDENCE_ID_MISMATCH' };
   if (ev.accountId !== state.accountId) return { ok: false, error: 'NPC_EVIDENCE_ACCOUNT_MISMATCH' };
   if (ev.characterId !== state.characterId) return { ok: false, error: 'NPC_EVIDENCE_CHARACTER_MISMATCH' };
-  if (ev.baseClass !== state.baseClass) return { ok: false, error: 'NPC_EVIDENCE_BASE_CLASS_MISMATCH' };
+  if (normalizeModuleClassId(ev.baseClass) !== state.baseClass) return { ok: false, error: 'NPC_EVIDENCE_BASE_CLASS_MISMATCH' };
   if (ev.fromBranchId !== transition.fromBranchId) return { ok: false, error: 'NPC_EVIDENCE_FROM_BRANCH_MISMATCH' };
   if (ev.targetBranchId !== transition.targetBranchId) return { ok: false, error: 'NPC_EVIDENCE_TARGET_BRANCH_MISMATCH' };
   if (ev.fromTier !== transition.fromTier) return { ok: false, error: 'NPC_EVIDENCE_FROM_TIER_MISMATCH' };
@@ -571,7 +680,7 @@ function validateQuestEvidence(ctx, state, transition) {
   }
   if (receipt.accountId !== state.accountId) return { ok: false, error: 'QUEST_RECEIPT_ACCOUNT_MISMATCH' };
   if (receipt.characterId !== state.characterId) return { ok: false, error: 'QUEST_RECEIPT_CHARACTER_MISMATCH' };
-  if (receipt.baseClass !== state.baseClass) return { ok: false, error: 'QUEST_RECEIPT_BASE_CLASS_MISMATCH' };
+  if (normalizeModuleClassId(receipt.baseClass) !== state.baseClass) return { ok: false, error: 'QUEST_RECEIPT_BASE_CLASS_MISMATCH' };
   if (receipt.branchId !== transition.branchId) return { ok: false, error: 'QUEST_RECEIPT_BRANCH_MISMATCH' };
   if (receipt.fromTier !== transition.fromTier) return { ok: false, error: 'QUEST_RECEIPT_FROM_TIER_MISMATCH' };
   if (receipt.toTier !== transition.toTier) return { ok: false, error: 'QUEST_RECEIPT_TO_TIER_MISMATCH' };
@@ -608,7 +717,7 @@ function validateScrollEvidence(ctx, state, transition) {
   if (ev.itemId !== CHANGE_SCROLL_ITEM_ID) return { ok: false, error: 'SCROLL_EVIDENCE_ITEM_MISMATCH' };
   if (ev.accountId !== state.accountId) return { ok: false, error: 'SCROLL_EVIDENCE_ACCOUNT_MISMATCH' };
   if (ev.characterId !== state.characterId) return { ok: false, error: 'SCROLL_EVIDENCE_CHARACTER_MISMATCH' };
-  if (ev.baseClass !== state.baseClass) return { ok: false, error: 'SCROLL_EVIDENCE_BASE_CLASS_MISMATCH' };
+  if (normalizeModuleClassId(ev.baseClass) !== state.baseClass) return { ok: false, error: 'SCROLL_EVIDENCE_BASE_CLASS_MISMATCH' };
   if (ev.fromBranchId !== transition.fromBranchId) return { ok: false, error: 'SCROLL_EVIDENCE_FROM_BRANCH_MISMATCH' };
   if (ev.targetBranchId !== transition.targetBranchId) return { ok: false, error: 'SCROLL_EVIDENCE_TARGET_BRANCH_MISMATCH' };
   if (ev.fromTier !== transition.fromTier) return { ok: false, error: 'SCROLL_EVIDENCE_FROM_TIER_MISMATCH' };
@@ -633,6 +742,9 @@ function candidateResult(state, event, hostCasCandidate, extra = {}) {
   return Object.freeze({
     ok: true,
     state: freezeState(state),
+    baseClass: state.baseClass,
+    moduleBaseClass: state.baseClass,
+    hostBaseClass: MODULE_CLASS_TO_HOST_CLASS[state.baseClass],
     event,
     ...extra,
     hostCasCandidate: Object.freeze({ moduleId: MODULE_ID, ...hostCasCandidate }),
@@ -689,6 +801,8 @@ function hostCasBase(ctx, state, kind) {
     nextRevision: state.revision + 1,
     txId: ctx.txId,
     baseClass: state.baseClass,
+    moduleBaseClass: state.baseClass,
+    hostBaseClass: MODULE_CLASS_TO_HOST_CLASS[state.baseClass],
     historyLengthBefore: state.history.length,
     historyLengthAfter: state.history.length + 1,
   };
@@ -699,11 +813,18 @@ const SCROLL_CONTEXT_KEYS = ['scrollItemUid', 'scrollEvidence', 'npcId', 'distan
 
 export function listBranchesForClass(baseClass) {
   try {
-    if (!isStrictString(baseClass) || !BASE_CLASSES.includes(baseClass)) return FAIL('INVALID_BASE_CLASS');
+    const moduleBaseClass = isStrictString(baseClass) ? normalizeModuleClassId(baseClass) : null;
+    if (moduleBaseClass === null) return FAIL('INVALID_BASE_CLASS');
     const branches = Object.values(PROMOTION_BRANCHES)
-      .filter((b) => b.baseClass === baseClass)
+      .filter((b) => b.baseClass === moduleBaseClass)
       .map((b) => Object.freeze({ ...b }));
-    return Object.freeze({ ok: true, baseClass, branches: Object.freeze(branches) });
+    return Object.freeze({
+      ok: true,
+      baseClass: moduleBaseClass,
+      moduleBaseClass,
+      hostBaseClass: MODULE_CLASS_TO_HOST_CLASS[moduleBaseClass],
+      branches: Object.freeze(branches),
+    });
   } catch {
     return FAIL('FAIL_CLOSED_EXCEPTION');
   }
@@ -713,10 +834,14 @@ export function createCharacterClassState(rawInput) {
   try {
     const snap = snapshotExactObject(rawInput, ['accountId', 'characterId', 'baseClass']);
     if (!snap.ok) return FAIL(snap.error === 'INVALID_OBJECT' ? 'INVALID_INPUT' : snap.error, snap.detail ?? null);
-    const { accountId, characterId, baseClass } = snap.value;
+    const { accountId, characterId } = snap.value;
     if (!isStrictString(accountId)) return FAIL('INVALID_ACCOUNT_ID');
     if (!isStrictString(characterId)) return FAIL('INVALID_CHARACTER_ID');
-    if (!isStrictString(baseClass) || !BASE_CLASSES.includes(baseClass)) return FAIL('INVALID_BASE_CLASS');
+    // 호스트형 'ranger' 도 받아 모듈형 'archer' 로 정규화한다.
+    const baseClass = isStrictString(snap.value.baseClass)
+      ? normalizeModuleClassId(snap.value.baseClass)
+      : null;
+    if (baseClass === null) return FAIL('INVALID_BASE_CLASS');
     return candidateResult(
       {
         accountId,
@@ -737,6 +862,8 @@ export function createCharacterClassState(rawInput) {
         accountId,
         characterId,
         baseClass,
+        moduleBaseClass: baseClass,
+        hostBaseClass: MODULE_CLASS_TO_HOST_CLASS[baseClass],
         expectedRevision: null,
         hostRevision: null,
         nextRevision: 0,
