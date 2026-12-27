@@ -1,0 +1,278 @@
+/* ============================================================================
+ * act1_dog_kitchen.css — 《꺼져가는 등불의 순례》 1막
+ *   #18 동행 강아지(🐾 배지 · 포만감 링 · 반투명 패널 · 첫 만남 3종 선택)
+ *   #58 숨은 비밀상자(발견 알림) · #60 심플 요리(1터치 제작 패널)
+ *   화법: 흑요석 글래스 × 앤틱 골드 1px (act1.html · HUD v3 와 동일)
+ *   모든 클래스 dk- 접두 · 기존 파일 0줄 수정
+ * ========================================================================== */
+.dk-hidden{display:none !important;}
+
+/* ── 공통 버튼 ── */
+.dk-btn{
+  font-family:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  font-size:11.5px; font-weight:700; letter-spacing:.02em; line-height:1;
+  color:#f4ecd8; padding:9px 14px; border-radius:9px; cursor:pointer;
+  background:linear-gradient(180deg,rgba(46,34,22,.94),rgba(18,13,9,.96));
+  border:1px solid rgba(201,164,76,.62);
+  box-shadow:inset 0 1px 0 rgba(255,232,180,.16),0 2px 8px rgba(0,0,0,.42);
+  -webkit-tap-highlight-color:transparent; touch-action:manipulation; user-select:none;
+}
+.dk-btn:hover{border-color:#f2dca6;}
+.dk-btn:active{transform:scale(.97);}
+.dk-btn.primary{
+  color:#1a130a; font-weight:800;
+  background:linear-gradient(180deg,#f6dca0,#c9a44c);
+  border-color:#f6dca0;
+  box-shadow:0 0 14px rgba(242,214,150,.32),inset 0 1px 0 rgba(255,250,230,.5);
+}
+.dk-btn:disabled{opacity:.42; cursor:default; filter:saturate(.4);}
+.dk-x{
+  width:24px; height:24px; flex:none; border-radius:7px; cursor:pointer;
+  border:1px solid rgba(201,164,76,.44); background:rgba(0,0,0,.32);
+  color:#f2dca6; font:700 13px/1 "Noto Sans KR",sans-serif;
+  display:inline-flex; align-items:center; justify-content:center;
+}
+.dk-x:hover{border-color:#f2dca6;}
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * 🐾 배지 — 좌상단 HP/MP 바 바로 오른쪽 원형 메달 (포만감 링 · 좌표는 JS 실측)
+ * ══════════════════════════════════════════════════════════════════════════ */
+#dkBadge{
+  position:fixed; left:0; top:0; z-index:43; width:48px; height:48px;
+  pointer-events:auto; cursor:pointer; touch-action:manipulation;
+  -webkit-tap-highlight-color:transparent; user-select:none;
+  filter:drop-shadow(0 3px 6px rgba(0,0,0,.62));
+}
+#dkBadge .dk-badge__ring{position:absolute; inset:0; width:48px; height:48px; transform:rotate(-90deg); pointer-events:none;}
+#dkBadge .dk-badge__track{fill:none; stroke:rgba(20,14,9,.85); stroke-width:4.2;}
+#dkBadge .dk-badge__arc{fill:none; stroke:#f2c96b; stroke-width:3.4; stroke-linecap:round; stroke-dasharray:131.95; stroke-dashoffset:0; transition:stroke-dashoffset .3s ease, stroke .3s ease;}
+#dkBadge .dk-badge__pic{
+  position:absolute; inset:6px; border-radius:50%; overflow:hidden;
+  border:1px solid rgba(222,186,116,.9);
+  background:radial-gradient(circle at 36% 30%,#4a3820,#140e08 76%);
+  box-shadow:inset 0 0 6px rgba(0,0,0,.8);
+}
+#dkBadge .dk-badge__pic img{width:100%; height:100%; object-fit:cover; display:block;}
+#dkBadge .dk-badge__paw{
+  position:absolute; right:-2px; bottom:-2px; width:18px; height:18px; border-radius:50%;
+  display:flex; align-items:center; justify-content:center;
+  background:linear-gradient(180deg,#3a2c1a,#140e08); border:1px solid #d9b46a; color:#f6dca0;
+}
+#dkBadge .dk-badge__paw svg{width:11px; height:11px; display:block;}
+#dkBadge.is-hungry .dk-badge__arc{stroke:#e2563e;}
+#dkBadge.is-hungry .dk-badge__paw{background:linear-gradient(180deg,#5a2018,#200c08); border-color:#e2563e; color:#ffd9cf; animation:dkHungryPulse 1.4s ease-in-out infinite;}
+#dkBadge .dk-badge__bang{
+  position:absolute; left:-3px; top:-3px; width:15px; height:15px; border-radius:50%;
+  display:none; align-items:center; justify-content:center;
+  background:#c9312a; border:1px solid #ffd9cf; color:#fff; font:800 10px/1 "Noto Sans KR",sans-serif;
+}
+#dkBadge.is-hungry .dk-badge__bang{display:flex;}
+#dkBadge.is-open .dk-badge__pic{border-color:#ffe9ba; box-shadow:0 0 12px rgba(246,220,160,.55),inset 0 0 6px rgba(0,0,0,.8);}
+@keyframes dkHungryPulse{0%,100%{opacity:.7;}50%{opacity:1;}}
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * 동행 강아지 반투명 패널 (mockup: 이름 · 친밀도 Lv · 포만감 바 · 쓰다듬기/음식 주기 · 음식 슬롯)
+ * ══════════════════════════════════════════════════════════════════════════ */
+#dkDog{
+  position:fixed; left:0; top:0; z-index:46; width:238px;
+  padding:8px 9px 8px; border-radius:12px;
+  background:linear-gradient(180deg,rgba(30,22,14,.9) 0%,rgba(14,10,7,.9) 100%);
+  border:1px solid rgba(222,186,116,.78);
+  box-shadow:0 12px 30px rgba(0,0,0,.58),inset 0 1px 0 rgba(246,220,160,.18),inset 0 0 0 1px rgba(0,0,0,.6);
+  -webkit-backdrop-filter:blur(7px); backdrop-filter:blur(7px);
+  color:#f4ecd8; font-family:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  pointer-events:auto;
+}
+#dkDog .dk-dog-head{display:flex; align-items:center; gap:7px; padding-right:20px;}
+#dkDog .dk-dog-pic{
+  width:38px; height:38px; flex:none; border-radius:8px; overflow:hidden;
+  border:1.5px solid #d9b46a; background:radial-gradient(circle at 36% 30%,#4a3820,#140e08 76%);
+  box-shadow:0 2px 6px rgba(0,0,0,.5);
+}
+#dkDog .dk-dog-pic img{width:100%; height:100%; object-fit:cover; display:block;}
+#dkDog .dk-dog-id{flex:1; min-width:0;}
+#dkDog .dk-dog-id b{font-family:"Noto Serif KR",serif; font-size:12.5px; color:#f6dca0; letter-spacing:.02em;}
+#dkDog .dk-dog-id .dk-lv{font-size:9.5px; color:#d6c8ac; margin-left:3px; white-space:nowrap;}
+#dkDog .dk-dog-id .dk-lv em{font-style:normal; color:#ffe9b4; font-weight:800;}
+#dkDog .dk-xp{height:4px; border-radius:3px; background:rgba(0,0,0,.55); border:1px solid rgba(201,164,76,.3); overflow:hidden; margin-top:3px;}
+#dkDog .dk-xp i{display:block; height:100%; width:0; border-radius:3px; background:linear-gradient(90deg,#8b6137,#f2dca6); transition:width .3s ease;}
+#dkDog .dk-dog-title{display:none;}
+#dkDog #dkDogClose{position:absolute; right:6px; top:5px; font-size:11px;}
+
+#dkDog .dk-full{display:flex; align-items:center; gap:5px; margin-top:6px; font-size:9px; color:#d6c8ac;}
+#dkDog .dk-full__lbl{display:none;}
+#dkDog .dk-full__bar{position:relative; flex:1; height:16px; border-radius:8px; background:rgba(0,0,0,.58); border:1px solid rgba(201,164,76,.42); overflow:hidden;}
+#dkDog .dk-full__bar i{display:block; height:100%; width:100%; border-radius:7px; background:linear-gradient(90deg,#b96a3a,#f2c96b); transition:width .25s ease;}
+#dkDog .dk-full__bar i.low{background:linear-gradient(90deg,#7a2a1e,#e2563e);}
+#dkDog #dkFullTxt{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:8.5px; font-weight:700; color:#fff3da; font-variant-numeric:tabular-nums; text-shadow:0 1px 2px rgba(0,0,0,.95); letter-spacing:.02em;}
+#dkDog.is-hungry .dk-full__bar i{background:linear-gradient(90deg,#7a2a1e,#e2563e);}
+#dkDog.is-hungry #dkFullTxt{color:#ffe0d6;}
+
+#dkDog .dk-dog-acts{display:flex; gap:5px; margin-top:6px;}
+#dkDog .dk-dog-acts .dk-btn{flex:1; padding:6px 5px; font-size:10.5px;}
+
+#dkDog .dk-foods{display:grid; grid-template-columns:repeat(3,1fr); gap:5px; margin-top:6px;}
+#dkDog .dk-food{
+  position:relative; display:flex; flex-direction:column; align-items:center; gap:1px;
+  padding:4px 2px 3px; border-radius:8px; cursor:pointer;
+  background:linear-gradient(180deg,rgba(44,33,22,.86),rgba(16,12,8,.9));
+  border:1px solid rgba(201,164,76,.44); color:#f4ecd8;
+  font-family:inherit; -webkit-tap-highlight-color:transparent; touch-action:manipulation;
+}
+#dkDog .dk-food:hover{border-color:#f2dca6;}
+#dkDog .dk-food:active{transform:scale(.96);}
+#dkDog .dk-food__pic{width:26px; height:26px; display:flex; align-items:center; justify-content:center;}
+#dkDog .dk-food__pic img{width:26px; height:26px; object-fit:contain; display:block;}
+#dkDog .dk-food__pic svg{width:26px; height:26px; display:block;}
+#dkDog .dk-food__name{font-size:8px; color:#d6c8ac; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;}
+#dkDog .dk-food__cnt{
+  position:absolute; right:2px; top:2px; min-width:13px; height:13px; padding:0 3px; border-radius:7px;
+  display:flex; align-items:center; justify-content:center;
+  font-size:8px; font-weight:800; color:#17120b; background:linear-gradient(180deg,#f6dca0,#c9a44c);
+  border:1px solid rgba(60,40,10,.6); font-variant-numeric:tabular-nums;
+}
+#dkDog .dk-food__plus{
+  position:absolute; left:3px; top:2px; font-size:7.5px; font-weight:800; color:#9ad08e;
+}
+#dkDog .dk-foods-empty{grid-column:1 / -1; padding:6px 4px; text-align:center; font-size:9px; color:#a5977f; border:1px dashed rgba(201,164,76,.34); border-radius:8px;}
+#dkDog .dk-note{margin-top:5px; font-size:8.5px; color:#a5977f; line-height:1.4; letter-spacing:.01em;}
+#dkDog .dk-note b{color:#f2dca0; font-weight:700;}
+@media (max-height:430px){
+  #dkDog{width:232px; padding:7px 8px 7px;}
+  #dkDog .dk-dog-pic{width:34px; height:34px;}
+  #dkDog .dk-note{display:none;}
+  #dkDog .dk-food{padding:3px 2px 2px;}
+  #dkDog .dk-food__pic, #dkDog .dk-food__pic img{width:24px; height:24px;}
+  #dkDog .dk-full{margin-top:5px;}
+  #dkDog .dk-full__bar{height:15px;}
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * 첫 만남 — 모닥불 곁의 세 마리 강아지 선택 (3종 .glb · 이름 짓기)
+ * ══════════════════════════════════════════════════════════════════════════ */
+#dkMeet{
+  position:fixed; inset:0; z-index:63; display:flex; align-items:center; justify-content:center;
+  background:radial-gradient(ellipse at 50% 45%,rgba(18,12,8,.55),rgba(4,3,2,.82));
+  padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+  font-family:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+}
+#dkMeet .dk-meet__card{
+  width:min(560px,96vw); max-height:96vh; overflow:auto; border-radius:14px; padding:14px 16px 12px;
+  background:linear-gradient(180deg,rgba(32,23,14,.96) 0%,rgba(14,10,7,.97) 100%);
+  border:1px solid rgba(226,186,116,.86);
+  box-shadow:0 0 0 1px rgba(6,4,3,.9),0 18px 46px rgba(0,0,0,.66),inset 0 1px 0 rgba(246,220,160,.2);
+  color:#f4ecd8; text-align:center;
+  animation:dkPop .3s cubic-bezier(.2,1.3,.4,1);
+}
+@keyframes dkPop{from{opacity:0; transform:translateY(10px) scale(.96);}to{opacity:1; transform:none;}}
+#dkMeet .dk-meet__head b{display:block; font-family:"Noto Serif KR",serif; font-size:16px; color:#f6dca0; letter-spacing:.05em;}
+#dkMeet .dk-meet__head small{display:block; margin-top:3px; font-size:10.5px; color:#c9b998; line-height:1.5;}
+#dkMeet .dk-meet__grid{display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:11px;}
+#dkMeet .dk-meet__pick{
+  position:relative; display:flex; flex-direction:column; align-items:center; gap:2px;
+  padding:8px 5px 7px; border-radius:11px; cursor:pointer; color:#f4ecd8;
+  background:linear-gradient(180deg,rgba(46,34,22,.9),rgba(16,12,8,.92));
+  border:1.5px solid rgba(201,164,76,.42); font-family:inherit;
+  -webkit-tap-highlight-color:transparent; touch-action:manipulation;
+}
+#dkMeet .dk-meet__pick img{width:62px; height:62px; object-fit:contain; display:block; filter:drop-shadow(0 3px 5px rgba(0,0,0,.6));}
+#dkMeet .dk-meet__pick b{font-family:"Noto Serif KR",serif; font-size:13px; color:#f6dca0; margin-top:2px;}
+#dkMeet .dk-meet__pick span{font-size:9px; color:#e2b56a; letter-spacing:.04em;}
+#dkMeet .dk-meet__pick small{font-size:8.5px; color:#a5977f; line-height:1.35;}
+#dkMeet .dk-meet__pick.is-pick{border-color:#ffe9ba; background:linear-gradient(180deg,rgba(84,60,30,.94),rgba(26,18,10,.94)); box-shadow:0 0 16px rgba(246,220,160,.38),inset 0 1px 0 rgba(255,240,200,.3);}
+#dkMeet .dk-meet__pick.is-pick::after{
+  content:'함께'; position:absolute; right:5px; top:5px; padding:2px 5px; border-radius:6px;
+  font-size:8px; font-weight:800; color:#17120b; background:linear-gradient(180deg,#f6dca0,#c9a44c);
+  display:none;
+}
+#dkMeet .dk-meet__pick.is-pick::after{display:block;}
+#dkMeet .dk-meet__name{display:flex; align-items:center; justify-content:center; gap:7px; margin-top:10px; font-size:11px; color:#d6c8ac;}
+#dkMeet .dk-meet__name input{
+  width:150px; height:30px; padding:0 10px; border-radius:8px; text-align:center;
+  font:700 12.5px "Noto Serif KR",serif; color:#ffe9b4; background:rgba(0,0,0,.45);
+  border:1px solid rgba(201,164,76,.55); outline:none;
+}
+#dkMeet .dk-meet__name input:focus{border-color:#f6dca0;}
+#dkMeet .dk-meet__acts{display:flex; justify-content:center; gap:8px; margin-top:10px;}
+#dkMeet .dk-meet__acts .dk-btn{min-width:110px; padding:9px 16px;}
+@media (max-height:430px){
+  #dkMeet .dk-meet__card{padding:10px 12px 9px;}
+  #dkMeet .dk-meet__head b{font-size:13.5px;}
+  #dkMeet .dk-meet__head small{font-size:9.5px;}
+  #dkMeet .dk-meet__grid{margin-top:7px; gap:6px;}
+  #dkMeet .dk-meet__pick{padding:6px 4px 5px;}
+  #dkMeet .dk-meet__pick img{width:48px; height:48px;}
+  #dkMeet .dk-meet__pick b{font-size:12px;}
+  #dkMeet .dk-meet__pick small{font-size:8px;}
+  #dkMeet .dk-meet__name{margin-top:7px;}
+  #dkMeet .dk-meet__acts{margin-top:7px;}
+  #dkMeet .dk-meet__acts .dk-btn{padding:7px 14px; font-size:11px;}
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * #60 심플 요리 — 1터치 제작 패널 (모닥불 · 오두막 벽난로 · 여관 화덕)
+ * ══════════════════════════════════════════════════════════════════════════ */
+#dkCook{
+  position:fixed; inset:0; z-index:62; display:flex; align-items:center; justify-content:center;
+  background:radial-gradient(ellipse at 50% 45%,rgba(18,12,8,.42),rgba(4,3,2,.72));
+  padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+  font-family:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+}
+#dkCook .dk-cook__card{
+  width:min(500px,96vw); max-height:96vh; overflow:auto; border-radius:14px; padding:12px 14px 10px;
+  background:linear-gradient(180deg,rgba(30,22,14,.96) 0%,rgba(13,10,7,.97) 100%);
+  border:1px solid rgba(226,186,116,.86);
+  box-shadow:0 0 0 1px rgba(6,4,3,.9),0 18px 46px rgba(0,0,0,.66),inset 0 1px 0 rgba(246,220,160,.2);
+  color:#f4ecd8; animation:dkPop .26s cubic-bezier(.2,1.3,.4,1);
+}
+#dkCook .dk-cook__head{display:flex; align-items:center; gap:9px; padding-bottom:8px; border-bottom:1px solid rgba(201,164,76,.3);}
+#dkCook .dk-cook__ico{
+  width:36px; height:36px; flex:none; border-radius:50%; display:flex; align-items:center; justify-content:center;
+  background:radial-gradient(circle at 50% 60%,rgba(255,150,60,.42),rgba(70,26,10,.4) 62%,rgba(10,6,4,0) 80%);
+  border:1px solid rgba(242,214,150,.6);
+}
+#dkCook .dk-cook__ico svg{width:20px; height:20px; display:block;}
+#dkCook .dk-cook__head b{display:block; font-family:"Noto Serif KR",serif; font-size:15px; color:#f6dca0; letter-spacing:.05em;}
+#dkCook .dk-cook__head small{display:block; font-size:9.5px; color:#c9b998; margin-top:1px;}
+#dkCook .dk-cook__head .dk-x{margin-left:auto;}
+#dkCook .dk-cook__head .dk-x{position:static;}
+#dkCook .dk-cook__rows{display:grid; gap:6px; margin-top:9px;}
+#dkCook .dk-recipe{
+  display:flex; align-items:center; gap:8px; padding:7px 8px; border-radius:10px;
+  background:linear-gradient(180deg,rgba(40,30,20,.72),rgba(14,10,7,.82));
+  border:1px solid rgba(201,164,76,.34);
+}
+#dkCook .dk-recipe.is-ok{border-color:rgba(226,186,116,.66);}
+#dkCook .dk-recipe__pic{width:38px; height:38px; flex:none; display:flex; align-items:center; justify-content:center;}
+#dkCook .dk-recipe__pic img{width:38px; height:38px; object-fit:contain; display:block;}
+#dkCook .dk-recipe__pic svg{width:36px; height:36px; display:block;}
+#dkCook .dk-recipe__info{flex:1; min-width:0;}
+#dkCook .dk-recipe__info b{display:block; font-family:"Noto Serif KR",serif; font-size:12.5px; color:#f6dca0;}
+#dkCook .dk-recipe__info b em{font-style:normal; font-size:9.5px; color:#9ad08e; margin-left:5px; font-family:"Noto Sans KR",sans-serif;}
+#dkCook .dk-recipe__eff{display:block; font-size:9.5px; color:#c9b998; line-height:1.35; margin-top:1px;}
+#dkCook .dk-recipe__ings{display:flex; flex-wrap:wrap; gap:4px; margin-top:3px;}
+#dkCook .dk-ing-chip{
+  display:inline-flex; align-items:center; gap:3px; padding:1px 6px 1px 4px; border-radius:8px;
+  font-size:9px; font-weight:700; color:#f4ecd8; background:rgba(0,0,0,.4);
+  border:1px solid rgba(201,164,76,.42); font-variant-numeric:tabular-nums;
+}
+#dkCook .dk-ing-chip svg{width:12px; height:12px; display:block;}
+#dkCook .dk-ing-chip img{width:13px; height:13px; object-fit:contain; display:block;}
+#dkCook .dk-ing-chip.is-lack{color:#ff9d8a; border-color:rgba(226,86,62,.66);}
+#dkCook .dk-recipe__btn{flex:none; min-width:66px; padding:8px 10px; font-size:11px;}
+#dkCook .dk-cook__foot{display:flex; align-items:center; gap:6px; margin-top:9px; padding-top:8px; border-top:1px solid rgba(201,164,76,.28); font-size:9.5px; color:#c9b998; flex-wrap:wrap;}
+#dkCook .dk-cook__foot > span{flex:none; letter-spacing:.02em;}
+#dkCook .dk-cook__foot #dkCookIng{display:flex; flex-wrap:wrap; gap:4px;}
+#dkCook .dk-cook__hint{margin-top:6px; font-size:9.5px; color:#ffb98a; text-align:center;}
+@media (max-height:430px){
+  #dkCook .dk-cook__card{padding:9px 11px 8px;}
+  #dkCook .dk-cook__head{padding-bottom:6px;}
+  #dkCook .dk-cook__head b{font-size:13px;}
+  #dkCook .dk-recipe{padding:5px 7px; gap:6px;}
+  #dkCook .dk-recipe__pic, #dkCook .dk-recipe__pic img{width:30px; height:30px;}
+  #dkCook .dk-recipe__info b{font-size:11.5px;}
+  #dkCook .dk-recipe__eff{font-size:9px;}
+  #dkCook .dk-recipe__btn{padding:7px 9px; font-size:10.5px; min-width:58px;}
+  #dkCook .dk-cook__rows{gap:4px; margin-top:6px;}
+  #dkCook .dk-cook__foot{margin-top:6px; padding-top:6px;}
+}

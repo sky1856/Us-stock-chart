@@ -31,6 +31,8 @@
   function hudApi() { return (typeof window !== 'undefined' && window.A1Hud) ? window.A1Hud : null; }
   /** 1막 본편 통합 배선 브리지(PR #843·#844 6모듈) — act1_wired_bridge.js 가 window.Act1Wired 로 노출 */
   function wired() { return (typeof window !== 'undefined' && window.Act1Wired) ? window.Act1Wired : null; }
+  /** #18·#58·#60 동행 강아지 · 숨은 비밀상자 · 심플 요리 모듈 — act1_dog_kitchen.js 가 window.Act1DogKitchen 로 노출 */
+  function dogKit() { return (typeof window !== 'undefined' && window.Act1DogKitchen) ? window.Act1DogKitchen : null; }
   var CLASS_WEAPON_TYPE = { warrior: 'one_hand_sword', mage: 'staff', rogue: 'twin_dagger', ranger: 'bow' };
   /* ══════════ 2026-12-27 확정 — 무기 분류 · 공격 사거리/각도 · 보조 슬롯 잠금 단일 기준표 ══════════
    *  · 단검/쌍검 2.2m·85° / 한손검 2.7m·115° / 양손(대검·도끼·망치·창) 3.4m·135° / 활·석궁·완드·지팡이 11~14m
@@ -947,6 +949,8 @@
     syncSkillHud();
     /* #70 안전 구역 전투 버튼 자동 숨김 — 모드·안전지대 변화를 HUD 에 즉시 반영 */
     syncCombatChrome(true);
+    /* #60 요리 퀵슬롯(0·1번) 아이콘·개수 갱신 */
+    var dkh = dogKit(); if (dkh && dkh.onHudUpdated) { try { dkh.onHudUpdated(); } catch (e) {} }
   };
 
   A1.upgradeReady = function () {
@@ -1363,12 +1367,15 @@
     var gbm = goddessBuffActive() ? (CFG.GODDESS_BUFF || { atkMul: 1, defMul: 1 }) : null;
     if (gbm) { S.atk = Math.round(S.atk * gbm.atkMul * 10) / 10; S.def = Math.round(S.def * gbm.defMul * 10) / 10; }
     S.dodge = st ? st.derived.dodgeChancePct : 0;
+    /* #60 요리 버프 — 이동 속도 버프는 moveSpeedInfo 전에 S.walkBuffPct 로 선반영 */
+    var dks = dogKit(); if (dks && dks.preStats) { try { dks.preStats(S); } catch (e) {} }
     var ms = moveSpeedInfo();
     S.speed = ms.speed;
     S.moveSpeed = { speed: ms.speed, percent: ms.percent, multiplier: ms.multiplier, mounted: !!ms.mounted, charging: !!ms.charging };
     var as = attackSpeedInfo();
     S.atkSpeed = { percent: as.percent, effectiveCd: as.effectiveCd, weaponNameKo: as.weaponNameKo, baseCd: as.baseCd, attacksPerSecond: as.attacksPerSecond };
     S.atkCdBase = as.effectiveCd;
+    if (dks && dks.postStats) { try { dks.postStats(S); } catch (e) {} }
   }
   function gainExp(n) {
     if (A1.qaNoExp) return;   /* QA 전용 — 테스트용 몹 처치가 레벨·서임 상태를 건드리지 않게 */
@@ -2343,6 +2350,8 @@
     if (dist(player.x, player.z, WORLD.campfirePos.x, WORLD.campfirePos.z) < 2.2) {
       S.mp = S.maxMp;
       toast(icoSvg('flame') + ' 모닥불 — 마력이 차오른다');
+      /* #60 심플 요리 — 모닥불 곁에서 요리 패널을 연다 */
+      var dkc = dogKit(); if (dkc && dkc.openCook) dkc.openCook('campfire');
       A1.updateHud();
       return;
     }
@@ -2866,7 +2875,11 @@
     'cave:dungeon_crypt': '잊혀진 지하 묘지 들어가기',
     dungeonExit: '동쪽 사냥터로 돌아가기',
     dungeonPortal: '귀환 포탈로 나가기',
-    cryptDoor: '젖은 철문으로 돌아가기'
+    cryptDoor: '젖은 철문으로 돌아가기',
+    /* #58 숨은 비밀상자(강아지가 찾아낸 뒤에만 열기 가능) · #60 요리 불 곁 */
+    secretChest: '숨은 보물상자 열기',
+    innHearth: '벽난로 앞에서 요리하기',
+    cookHearth: '벽난로 앞에서 요리하기'
   };
   var lastInteractKey = '@';
   function outdoorTarget() {
@@ -2905,6 +2918,8 @@
     if (key === 'forge_up') return '연마';
     if (key === 'campfire') return '쉬기';
     if (key === 'wellNote') return '읽기';
+    if (key === 'secretChest') return '열기';
+    if (key === 'innHearth' || key === 'cookHearth') return '요리';   /* #60 요리 불 곁 */
     return '열기';
   }
   A1.interactShortLabel = interactShortLabel;
@@ -3730,6 +3745,8 @@
     });
     if (Math.random() < 0.12) spawnDrop(mob.group.position.x + rnd(-0.5, 0.5), mob.group.position.z + rnd(-0.5, 0.5), 'pot', 'hp');
     else if (Math.random() < 0.09) spawnDrop(mob.group.position.x + rnd(-0.5, 0.5), mob.group.position.z + rnd(-0.5, 0.5), 'pot', 'mp');
+    /* #60 요리 재료 드랍 — 생고기 · 들버섯 · 야생 허브 */
+    var dkKill = dogKit(); if (dkKill && dkKill.onMobKilled) { try { dkKill.onMobKilled(mob); } catch (e0) {} }
     /* #55 4·6단계 — 동쪽 초보 사냥터 들짐승 5마리 · 고블린 야영지 소탕 */
     if (mob.zone === 'east') {
       var et = mob.enemyType || '';
@@ -4724,6 +4741,7 @@
     if (isNewZoneMode(A1.mode)) { zoneInteract(); return; }
     if (A1.mode === 'indoor') {
       var tgt = WORLD.indoorTarget(player.x, player.z, INDOOR_STATE.chestDone);
+      if (!tgt) { var dki = dogKit(); if (dki && dki.indoorTarget(player.x, player.z)) { dki.openCook('cabin'); return; } }   /* #60 오두막 벽난로 */
       if (tgt === 'chest') interactChest();
       else if (tgt === 'door') interactDoor();
       return;
@@ -5075,7 +5093,9 @@
 
     /* 동적 상호작용 — 실내는 상자·문, 촌장집은 촌장님·출구, 실외는 화덕·우물·모닥불·오두막/촌장집 문 근처에서만 버튼 팝업 */
     if (A1.mode === 'indoor') {
-      setInteract(WORLD.indoorTarget(player.x, player.z, INDOOR_STATE.chestDone));
+      var inTgt = WORLD.indoorTarget(player.x, player.z, INDOOR_STATE.chestDone);
+      if (!inTgt) { var dki2 = dogKit(); if (dki2 && dki2.indoorTarget && dki2.indoorTarget(player.x, player.z)) inTgt = 'cookHearth'; }   /* #60 오두막 벽난로 */
+      setInteract(inTgt);
       /* ② 상자 쪽으로 가까이 가며 바라보면 상자 클로즈업 → 회상 시네마 자동 재생 */
       maybeAutoChestCinema();
     } else if (A1.mode === 'chief') {
@@ -5902,6 +5922,8 @@
       else if (!S.quest[9].done && CHM.door) questMark(CHM.door.x, CHM.door.z);
       if (pillarActive()) dot(X(PLM.x), Z(PLM.z), 6.2 * u, '#ffe9ad', '#17120b');
     }
+    /* #58 발견한 숨은 비밀상자 · #18 동행 강아지 마커 */
+    var dkmm = dogKit(); if (dkmm && dkmm.paintMinimap) { try { dkmm.paintMinimap(ctx, X, Z, sc, u, dot, A1.mode, EXT.zoneId); } catch (e) {} }
     /* #71 플레이어 — 흰금색 방향 화살표(은은한 발광 + 어두운 외곽선) + 작은 중심 점 */
     var ppx = Math.max(9 * u, Math.min(SZ - 9 * u, X(player.x)));
     var ppz = Math.max(9 * u, Math.min(SZ - 9 * u, Z(player.z)));
@@ -6225,7 +6247,8 @@
     return {
       v: 1, savedAt: Date.now(), classId: S.classId, gender: S.gender, heroName: S.heroName,
       level: S.level, exp: S.exp, gold: S.gold, hp: Math.ceil(S.hp), mp: Math.floor(S.mp),
-      mats: { rustIron: S.mats.rustIron || 0, roughLeather: S.mats.roughLeather || 0 },
+      /* #60 요리 재료(rawMeat·herb·mushroom)까지 S.mats 전체를 저장 — 구버전 키(rustIron·roughLeather)는 향상 유지 */
+      mats: (function () { var m = { rustIron: S.mats.rustIron || 0, roughLeather: S.mats.roughLeather || 0 }; for (var mk in S.mats) { if (mk !== 'rustIron' && mk !== 'roughLeather' && (S.mats[mk] | 0) > 0) m[mk] = S.mats[mk] | 0; } return m; })(),
       potions: { hp: S.potions.hp || 0, mp: S.potions.mp || 0 },
       heirloom: S.heirloom ? { stage: S.heirloom.stage } : null, upgraded: !!S.upgraded, letter: !!S.letter, kills: S.kills || 0,
       quest: S.quest.map(function (q) { return { count: q.count, done: !!q.done }; }),
@@ -6243,7 +6266,9 @@
       /* #67 이어하기 — 마지막 저장 위치(존·좌표·방향) + 오두막/촌장집 진행 상태 */
       location: saveLocationSnapshot(),
       cabinState: { cinemaDone: !!INDOOR_STATE.cinemaDone, chestDone: !!INDOOR_STATE.chestDone, doorOpen: !!WORLD.INDOOR.doorOpen },
-      chiefLetter: !!CHIEF_STATE.letterDone
+      chiefLetter: !!CHIEF_STATE.letterDone,
+      /* #18·#58·#60 동행 강아지 · 요리 · 비밀상자 진행 */
+      dogKitchen: (function () { var dkd = dogKit(); return dkd ? dkd.serialize() : null; })()
     };
   }
   /** 현재 진행 위치 스냅샷 — 타이틀 요약(지역) · ?mode=continue 복귀 좌표 단일 기준. */
@@ -6280,7 +6305,10 @@
     if (p.level && p.level >= 1 && p.level <= CFG.MAX_LEVEL) S.level = p.level;
     if (Number.isFinite(p.exp)) S.exp = p.exp;
     if (Number.isFinite(p.gold)) S.gold = p.gold;
-    if (p.mats) { S.mats.rustIron = Math.max(0, p.mats.rustIron || 0); S.mats.roughLeather = Math.max(0, p.mats.roughLeather || 0); }
+    if (p.mats) {
+      S.mats.rustIron = Math.max(0, p.mats.rustIron || 0); S.mats.roughLeather = Math.max(0, p.mats.roughLeather || 0);
+      for (var mk2 in p.mats) { if (mk2 !== 'rustIron' && mk2 !== 'roughLeather' && Number.isFinite(p.mats[mk2])) S.mats[mk2] = Math.max(0, p.mats[mk2] | 0); }
+    }
     if (p.potions) { S.potions.hp = Math.max(0, p.potions.hp || 0); S.potions.mp = Math.max(0, p.potions.mp || 0); }
     S.heirloom = p.heirloom && p.heirloom.stage ? { stage: p.heirloom.stage } : null;
     S.upgraded = !!p.upgraded; S.letter = !!p.letter; S.kills = Number.isFinite(p.kills) ? p.kills : 0;
@@ -6342,6 +6370,8 @@
     S.hp = Math.min(S.maxHp, Math.max(1, Number.isFinite(p.hp) ? p.hp : S.maxHp));
     S.mp = Math.min(S.maxMp, Math.max(0, Number.isFinite(p.mp) ? p.mp : S.maxMp));
     refreshHeirloomItem();
+    /* #18·#58·#60 동행 강아지 · 요리 · 비밀상자 복원 (없는 구버전 저장본이면 기존 상태 유지) */
+    if (p.dogKitchen) { var dkr = dogKit(); if (dkr && dkr.restore) { try { dkr.restore(p.dogKitchen); } catch (e6) {} } }
     return true;
   }
   function initSave() {
@@ -7223,6 +7253,8 @@
     if (BAG_ICONS && BAG_ICONS.resolve) { try { g = BAG_ICONS.resolve(it, { classId: S.classId }); } catch (e) { g = null; } }
     if (!g && it && it.glb) g = it.glb;
     if (g) return '<img class="gico" src="' + glbPath(g) + '" alt="" draggable="false">';
+    if (it && it.img) return '<img class="gico" src="' + it.img + '" alt="" draggable="false">';
+    if (it && it.svgHtml) return '<span class="gico-svg">' + it.svgHtml + '</span>';
     if (it && it.kind === 'heirloom') {
       var hg = HEIRLOOM_GLB[S.classId];
       if (hg) return '<img class="gico" src="' + glbPath(hg) + '" alt="" draggable="false">';
@@ -7299,6 +7331,8 @@
     if (S.mats.roughLeather > 0) items.push({ kind: 'mat', id: 'roughLeather', ico: 'leather', glb: (BAG_ICONS && BAG_ICONS.MAT_GLB.roughLeather) || 'b12-cloak-wolf-fur', name: '거친 가죽', qty: S.mats.roughLeather, rarity: 'uncommon', desc: '두께가 고른 거친 가죽. 칼자루를 감거나 유품을 손질할 때 쓴다.', sig: '단조 재료', opt: null });
     if (S.potions.hp > 0) items.push({ kind: 'pot', id: 'hp', ico: 'potion-hp', glb: (BAG_ICONS && BAG_ICONS.POT_GLB.hp) || 'con-hp-potion', name: 'HP 물약', qty: S.potions.hp, rarity: 'rare', desc: '마을 약초로 우려낸 붉은 물약. 마시면 상처가 아물어 HP가 40 회복된다.', sig: 'HP +40', opt: null });
     if (S.potions.mp > 0) items.push({ kind: 'pot', id: 'mp', ico: 'potion-mp', glb: (BAG_ICONS && BAG_ICONS.POT_GLB.mp) || 'con-mp-potion', name: 'MP 물약', qty: S.potions.mp, rarity: 'rare', desc: '푸른 마력 결정을 녹인 물약. 마시면 마력이 30까지 차오른다.', sig: 'MP +30', opt: null });
+    /* #60 요리 재료 · 완성 요리 */
+    var dkBag = dogKit(); if (dkBag && dkBag.bagItems) { try { var dkList = dkBag.bagItems(); for (var dbi = 0; dbi < dkList.length; dbi++) items.push(dkList[dbi]); } catch (e) {} }
     return items;
   }
   function bagSort(a, b) {
@@ -8170,7 +8204,11 @@
     } catch (e2) {}
   }
 
-  A1.onSlot = function (si) { if (si === 4) return portalSummon(); if (si === 5) return mountToggle(); return false; };
+  A1.onSlot = function (si) {
+    var dkSlot = dogKit();
+    if (dkSlot && (si === 0 || si === 1) && dkSlot.onCookSlot) return dkSlot.onCookSlot(si);   /* #60 요리 슬롯 — 먹기 / 빈 칸이면 요리 패널 */
+    if (si === 4) return portalSummon(); if (si === 5) return mountToggle(); return false;
+  };
   A1.mountToggle = mountToggle;
   A1.mountCharge = mountCharge;
   A1.mountState = function () {
@@ -9273,6 +9311,8 @@
   }
   function zoneTarget() {
     var px = player.x, pz = player.z;
+    /* #58 숨은 비밀상자(발견 후) · #60 여관 화덕 — 모듈 단일 기준표 */
+    var dkz = dogKit(); if (dkz && dkz.zoneTarget) { var dkzt = dkz.zoneTarget(A1.mode, EXT.zoneId, px, pz); if (dkzt) return dkzt; }
     if (A1.mode === 'inn') {
       var dh = dist(px, pz, INN_HATCH.x, INN_HATCH.z), de = dist(px, pz, INN_EXIT.x, INN_EXIT.z);
       var hIn = dh < INN_HATCH.r, eIn = de < INN_EXIT.r;
@@ -9315,6 +9355,8 @@
   function zoneInteract() {
     var tgt = zoneTarget();
     if (!tgt) return;
+    if (tgt === 'secretChest') { var dkc0 = dogKit(); if (dkc0 && dkc0.openNearbyChest) dkc0.openNearbyChest(player.x, player.z); return; }   /* #58 숨은 비밀상자 열기 */
+    if (tgt === 'innHearth') { var dkc1 = dogKit(); if (dkc1 && dkc1.openCook) dkc1.openCook('inn'); return; }   /* #60 여관 화덕 요리 */
     if (tgt === 'innHatch' || tgt === 'wellStairs') { zoneTravel('well_secret', A1.mode === 'inn' ? 'fromInnStairs' : 'fromInnStairs', { via: 'secret_stairs' }); return; }
     if (tgt === 'innExit') { zoneTravel('village', 'fromInn', { via: 'inn_door' }); return; }
     if (tgt === 'wellLadder') { zoneTravel('village', 'fromWell', { via: 'well_ladder' }); return; }
@@ -9653,6 +9695,7 @@
         WORLD.updateOutdoorOcclusionFade(WORLD.cam.position, _occP);
       }
     }
+    var dkLoop = dogKit(); if (dkLoop && dkLoop.update) dkLoop.update(dt, rafT);   /* #18·#58·#60 — 동행 강아지 추적·비밀상자 탐지·요리 버프 */
     updateFx(dt);
     updatePortal(dt);        /* PR #821 주인공 귀환 포탈 — 매 프레임 셰이더/진입 판정 */
     WORLD.tick(rafT, dt);
@@ -9939,6 +9982,39 @@
         sl[5] = { icon: whistleIco, count: '' };   /* 탐험 슬롯 5번 — 군마 호루라기(소환·탑승·하차) PR #843-3 */
         h0.setSlots(sl);
       }
+
+      /* #18·#58·#60 동행 강아지 · 숨은 비밀상자 · 심플 요리 모듈 초기화 (act1_dog_kitchen.js — initSave 보다 먼저) */
+      (function initDogKitchen() {
+        var dk = dogKit(); if (!dk || !dk.init) return;
+        try {
+          dk.init({
+            THREE: T,
+            getScene: function () { return WORLD.scene; },
+            groundY: function (x, z) { return (A1.mode === 'outdoor' || isNewZoneMode(A1.mode)) ? WORLD.groundY(x, z) : 0; },
+            getBounds: function () { return zoneBoundsNow(); },
+            getPlayer: function () { return player; },
+            getS: function () { return S; },
+            getMode: function () { return A1.mode; },
+            getZoneId: function () { return EXT.zoneId; },
+            getCampfire: function () { return WORLD.campfirePos || { x: 1.45, z: 0.75 }; },
+            isBusy: function () {
+              try {
+                if (WAKE.active || CHEST_CINE.active || FLASH.active || A1.bagOpen || LETTER_POP.open || NPC_TALK.open || SKILLBOOK_POP.open || RELIC_POP.open || NOTE_POP.open || S.dead) return true;
+                var c0 = (window.ACT1_HOOKS && window.ACT1_HOOKS.cinemaState) ? window.ACT1_HOOKS.cinemaState() : null;
+                if (c0 && c0.active) return true;
+                var pop = el('a1ItemPop'); if (pop && !pop.classList.contains('a1-hidden')) return true;
+              } catch (e) {}
+              return false;
+            },
+            toast: toast, sfx: sfx, floatText: dmgNumber, autosave: autosave, recalc: recalcStats,
+            grantGear: function (id) { var it = cloneCatalog(id); return it ? grantGear(it) : null; },
+            gainExp: gainExp, spawnDrop: spawnDrop,
+            updateHud: function () { A1.updateHud(); },
+            refreshBag: function () { if (A1.bagOpen) renderBag(); },
+            hud: hudApi
+          });
+        } catch (e) { A1._dogKitError = String(e && e.stack || e); }
+      })();
 
       layoutHud();
       A1.updateHud();
