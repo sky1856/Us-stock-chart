@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "revision": 1,
+  "tasks": [
+    {
+      "id": 1,
+      "title": "개발 목록·선점 잠금·닷 최종 승인 보드",
+      "paths": [
+        "tools/dark-salt-board"
+      ],
+      "author": "sky1856/ASTRA",
+      "created": "2026-12-27T23:52:24.774Z",
+      "status": "open",
+      "owner": null,
+      "version": 1,
+      "result": null,
+      "updated": "2026-12-27T23:52:24.774Z"
+    }
+  ]
+}
