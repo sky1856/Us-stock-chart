@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f0d13">
-<title>🏹 다크엔진 활시위 모듈 v2.1 — attachBowstring 검수 (대기 직선 vs 당김 V자)</title>
+<title>🏹 다크엔진 활시위 모듈 v2.2 — attachBowstring 검수 (대기·당김 · 등급별 발광 8단계)</title>
 <style>
   @font-face {
     font-family: 'NanumGothicDE';
@@ -43,7 +43,7 @@
 
   #hud {
     position: fixed; left: 0; right: 0; top: 0; height: 70px; z-index: 5;
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
     padding: 8px 20px 0 20px; pointer-events: none;
   }
   #title {
@@ -55,7 +55,8 @@
   #title > div { min-width: 0; overflow: hidden; }
   #title b { display: block; font-size: 14.5px; font-weight: 700; letter-spacing: -0.3px; color: var(--gold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #title small { display: block; font-size: 10.5px; color: rgba(241, 226, 194, 0.78); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #chips { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; }
+  #chips, #chips-rarity { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; }
+  #chips-rarity { display: none; }
   .chip {
     background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
     padding: 4px 9px; font-size: 10.5px; line-height: 1.34; color: rgba(241, 226, 194, 0.9);
@@ -66,6 +67,14 @@
   .chip.pass b { color: var(--good); }
   .chip.fail { border-color: rgba(255, 138, 106, 0.7); }
   .chip.fail b { color: var(--bad); }
+  #mode-toggle {
+    pointer-events: auto; cursor: pointer; text-decoration: none; flex: 0 0 auto;
+    color: var(--gold); border-color: rgba(255, 216, 140, 0.55); font-weight: 700; font-size: 11px;
+    background: rgba(30, 22, 14, 0.86);
+  }
+  #mode-toggle:hover { background: rgba(52, 38, 22, 0.92); }
+  body.mode-rarity #chips { display: none; }
+  body.mode-rarity #chips-rarity { display: flex; }
 
   #board {
     position: fixed; left: 0; right: 0; top: 72px; bottom: 54px; z-index: 4;
@@ -94,6 +103,47 @@
   .cell .cap b { font-weight: 700; color: var(--gold); }
   .cell .cap.good b { color: var(--good); }
 
+  /* ── 등급별 8단계 비교 보드 (v2.2) ── */
+  #rarity-board {
+    position: fixed; left: 0; right: 0; top: 72px; bottom: 54px; z-index: 4;
+    display: none; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px; padding: 0 20px; pointer-events: none;
+  }
+  body.mode-rarity #board { display: none; }
+  body.mode-rarity #rarity-board { display: grid; }
+  .rcard { position: relative; min-width: 0; min-height: 0; border-radius: 14px; border: 1px solid rgba(214, 168, 92, 0.22); overflow: hidden; }
+  .rcard .raccent { position: absolute; left: 0; right: 0; top: 0; height: 3px; z-index: 2; opacity: 0.92; box-shadow: 0 0 12px currentColor; }
+  .rcard .rhead {
+    position: absolute; left: 10px; top: 9px; z-index: 2; display: flex; align-items: center; gap: 6px;
+    background: rgba(14, 11, 15, 0.78); border: 1px solid rgba(214, 168, 92, 0.30); border-radius: 10px;
+    padding: 4px 9px 4px 5px; line-height: 1;
+  }
+  .rcard .rrank {
+    width: 22px; height: 22px; border-radius: 50%; background: var(--tier); color: #141014;
+    font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  }
+  .rcard .rname { font-size: 19px; font-weight: 700; color: var(--tier); letter-spacing: -0.3px; text-shadow: 0 1px 4px rgba(0,0,0,0.9); }
+  .rcard .ren { font-size: 10.5px; font-weight: 700; color: rgba(241, 226, 194, 0.62); font-family: ui-monospace, Menlo, monospace; margin-top: 3px; }
+  .rcard .rswatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.35); flex: 0 0 auto; margin-left: 1px; }
+  .rcard .rbadge {
+    position: absolute; right: 10px; top: 9px; z-index: 2; text-align: right;
+    background: rgba(14, 11, 15, 0.80); border: 1px solid rgba(180, 175, 165, 0.40); border-radius: 10px;
+    padding: 4px 10px 5px 10px; line-height: 1.2; max-width: 56%;
+  }
+  .rcard .rbadge b { display: block; font-size: 14px; font-weight: 700; letter-spacing: 0.01em; }
+  .rcard .rbadge small { display: block; font-size: 9.5px; color: rgba(241, 226, 194, 0.78); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rcard .rbadge.on b { color: var(--tier); }
+  .rcard .rbadge.off b { color: #b9b3a8; }
+  .rcard .rfoot {
+    position: absolute; left: 50%; transform: translateX(-50%); bottom: 9px; z-index: 2;
+    width: max-content; max-width: calc(100% - 16px); text-align: center;
+    font-size: 10.5px; color: rgba(241, 226, 194, 0.88); letter-spacing: 0.005em; line-height: 1.42;
+    background: rgba(10, 8, 12, 0.78); border: 1px solid rgba(214, 168, 92, 0.24); border-radius: 10px;
+    padding: 4px 10px 5px 10px; text-shadow: 0 1px 2px rgba(0,0,0,0.9); font-variant-numeric: tabular-nums;
+  }
+  .rcard .rfoot .rhex { font-weight: 700; color: var(--tier); font-family: ui-monospace, Menlo, monospace; }
+  .rcard .rfoot .rhex i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; border: 1px solid rgba(255,255,255,0.3); }
+
   #stats {
     position: fixed; left: 0; right: 0; bottom: 0; height: 54px; z-index: 5;
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -117,17 +167,30 @@
   #boot.hide { opacity: 0; pointer-events: none; }
 
   @media (max-width: 900px) {
-    #hud { height: 46px; padding: 4px 10px 0 10px; }
+    #hud { height: 46px; padding: 4px 10px 0 10px; gap: 6px; }
     #title { padding: 5px 10px; }
     #title b { font-size: 11.5px; white-space: normal; line-height: 1.2; }
-    #title small, #chips { display: none; }
+    #title small, #chips, #chips-rarity { display: none !important; }
+    #mode-toggle { font-size: 9.5px; padding: 3px 6px; }
     #board {
       top: 48px; bottom: 0; padding: 0 8px 30px 8px; overflow-y: auto; -webkit-overflow-scrolling: touch;
       grid-template-columns: minmax(0, 1fr); grid-template-rows: 300px 300px; row-gap: 8px; pointer-events: auto;
     }
+    #rarity-board {
+      top: 48px; bottom: 0; padding: 0 8px 30px 8px; overflow-y: auto; -webkit-overflow-scrolling: touch;
+      grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(8, 260px); row-gap: 8px; pointer-events: auto;
+    }
     .cell .tag { font-size: 9px; padding: 2px 6px; left: 6px; top: 5px; }
     .cell .badge { display: none; }
     .cell .cap { font-size: 9px; padding: 2px 6px 3px 6px; bottom: 5px; }
+    .rcard .rhead { left: 6px; top: 6px; padding: 3px 6px 3px 4px; gap: 4px; }
+    .rcard .rrank { width: 18px; height: 18px; font-size: 10px; }
+    .rcard .rname { font-size: 15px; }
+    .rcard .ren { font-size: 9px; }
+    .rcard .rbadge { right: 6px; top: 6px; padding: 3px 6px; max-width: 52%; }
+    .rcard .rbadge b { font-size: 11px; }
+    .rcard .rbadge small { font-size: 8px; }
+    .rcard .rfoot { font-size: 8.5px; padding: 3px 6px; bottom: 5px; }
     #stats { display: none; }
     #boot { font-size: 13px; text-align: center; padding: 0 16px; }
   }
@@ -142,15 +205,15 @@
 </script>
 </head>
 <body>
-<canvas id="gl" aria-label="다크엔진 활시위 모듈 v2.1 — 대기 직선과 당김 V자 비교 3D 화면"></canvas>
+<canvas id="gl" aria-label="다크엔진 활시위 모듈 v2.2 — 대기·당김과 8단계 등급별 발광 비교 3D 화면"></canvas>
 <div id="vignette"></div>
 
 <header id="hud">
   <div id="title">
     <span class="ico" aria-hidden="true">🏹</span>
     <div>
-      <b>다크엔진 활시위 모듈 v2.1 — attachBowstring · setDraw(t)</b>
-      <small>천상의 장궁 b15-wpn-celestial-bow-sf3d.glb · 반투명 발광 시위 · 자동 팁 검출 · 대기(직선) ↔ 당김(V자)</small>
+      <b id="title-main">다크엔진 활시위 모듈 v2.2 — attachBowstring · setDraw(t)</b>
+      <small id="title-sub">천상의 장궁 b15-wpn-celestial-bow-sf3d.glb · 반투명 발광 시위 · 자동 팁 검출 · 대기(직선) ↔ 당김(V자)</small>
     </div>
   </div>
   <div id="chips">
@@ -159,6 +222,13 @@
     <span class="chip" id="chip-3"><b>setDraw(0.85) V자</b><span id="chip-3v">…</span></span>
     <span class="chip" id="chip-4"><b>범용 활 3종</b><span id="chip-4v">…</span></span>
   </div>
+  <div id="chips-rarity">
+    <span class="chip" id="chip-r1"><b>등급 8단계 팔레트</b><span id="chip-r1v">…</span></span>
+    <span class="chip" id="chip-r2"><b>발광 OFF (일반~희귀)</b><span id="chip-r2v">…</span></span>
+    <span class="chip" id="chip-r3"><b>세트 중간 · 전설+ 선명</b><span id="chip-r3v">…</span></span>
+    <span class="chip" id="chip-r4"><b>setRarity 런타임</b><span id="chip-r4v">…</span></span>
+  </div>
+  <a id="mode-toggle" class="chip" href="?view=rarity">🏆 등급 8단계 비교</a>
 </header>
 
 <main id="board">
@@ -174,28 +244,34 @@
   </section>
 </main>
 
+<main id="rarity-board" aria-label="활시위 8단계 등급별 발광 비교 (일반·고급·희귀·영웅·세트·전설·유니크·신화)"></main>
+
 <footer id="stats">
   <div class="box" id="stats-line">활시위 실측을 불러오는 중…</div>
   <div class="box good" id="stats-pass">…</div>
 </footer>
 
-<div id="boot">🏹 다크엔진 활시위 v2.1 — 천상의 장궁에 부착·계측 중…<small>자동 팁 검출 · 반투명 발광 시위 · draw 0.00 / 0.85 비교</small></div>
+<div id="boot">🏹 다크엔진 활시위 v2.2 — 등급별 발광 8단계 준비 중…<small>자동 팁 검출 · setDraw 당김 · 일반~신화 등급 프리셋</small></div>
 
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
-  attachBowstring, computeBowstringFit, MODULE_VERSION, BOWSTRING_STANDARD
+  attachBowstring, computeBowstringFit, resolveBowstringRarity,
+  MODULE_VERSION, BOWSTRING_STANDARD, BOWSTRING_RARITIES, BOWSTRING_RARITY_ORDER, BOWSTRING_RARITY_STANDARD
 } from './src/act1/glb_toolkit_darkengine.js';
 
 const params = new URLSearchParams(location.search);
 const SHOT = params.get('shot') === '1';
+const VIEW0 = params.get('view') === 'rarity' ? 'rarity' : 'default';
 const DRAW_T = (() => { const v = parseFloat(params.get('draw')); return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.85; })();
+const RARITY_DRAW = 0.85;
 
 const probe = {
   ready: false, errors: [], frames: 0, version: MODULE_VERSION, shot: SHOT, drawT: DRAW_T,
-  report: null, fit: null, restState: null, drawState: null, generic: null, viewports: []
+  view: VIEW0, report: null, fit: null, restState: null, drawState: null, generic: null, viewports: [],
+  rarityTiers: [], rarityKorean: null, rarityOverride: null, rarityRuntime: null, rarityChecks: null
 };
 window.__BOWSTRING_PREVIEW__ = probe;
 window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
@@ -239,11 +315,12 @@ const [gltfBow, gltfBone, gltfWood] = await Promise.all([
   loader.loadAsync('./assets/models/weapons/wpn-bow-sf3d.glb')
 ]);
 
-// 두 상태 패널용 클론을 먼저 뜬 뒤(시위 부착 전) 원본에 활시위 v2.1 부착
+// 두 상태 패널용 클론 · 등급 비교용 원본 클론을 먼저 뜬 뒤(시위 부착 전) 원본에 활시위 v2.2 부착
 const cloneRest = gltfBow.scene.clone(true);
 const cloneDraw = gltfBow.scene.clone(true);
+const bowPristine = gltfBow.scene.clone(true);
 
-// 원본 활(천상의 장궁) + 활시위 v2.1 — fit·report 기준
+// 원본 활(천상의 장궁) + 활시위 — fit·report 기준 (rarity 미지정 = v2.1 기본 골드 발광)
 const main = attachBowstring(gltfBow.scene, {});
 probe.report = main.report;
 probe.fit = main.fit;
@@ -291,7 +368,7 @@ const boxDraw = new THREE.Box3().setFromObject(panelDraw.clone);
 const boxAll = boxRest.clone().union(boxDraw);
 const cAll = boxAll.getCenter(new THREE.Vector3());
 const sAll = boxAll.getSize(new THREE.Vector3());
-const VIEW_H = Math.max(sAll.y * 1.10, sAll.x * 0.98) ;
+const VIEW_H = Math.max(sAll.y * 1.10, sAll.x * 0.98);
 const V_CENTER = [cAll.x, cAll.y, cAll.z];
 
 addView('rest', panelRest.layer, V_CENTER, VIEW_H, azDeg, elDeg);
@@ -318,28 +395,267 @@ const C0 = R.drawChecks.d0, C85 = R.drawChecks.d0_85, C1 = R.drawChecks.d1;
 const restSt = probe.restState, drawSt = probe.drawState;
 const genericOk = probe.generic.every((g) => g.ok);
 
-setChip('chip-1', R.pass.anchorsDetected && R.pass.axisAligned && R.pass.anchoredToSurface,
-  `${R.ok ? 'PASS' : 'FAIL'} · 앵커 표면 ${num(R.anchors.gapA_mm)}/${num(R.anchors.gapB_mm)} mm · 축 ${num(R.axisTiltDeg, 2)}°`);
-setChip('chip-2', R.pass.transparentGlow && R.pass.thicknessOk,
-  `${R.pass.transparentGlow && R.pass.thicknessOk ? 'PASS' : 'FAIL'} · 지름 ${num(R.string.diameterMm, 2)} mm · opacity ${num(R.material.core.opacity)}`);
-setChip('chip-3', R.pass.drawStraight && R.pass.drawLinear,
-  `${R.pass.drawStraight && R.pass.drawLinear ? 'PASS' : 'FAIL'} · 이동 ${num(C85.actualDispM * 1000, 1)} mm · 꺾임 ${num(C85.bendAngleDeg, 1)}°`);
-setChip('chip-4', genericOk,
-  `${probe.generic.filter((g) => g.ok).length}/3 PASS · 천상·뼈·사냥꾼`);
+function updateDefaultStats() {
+  setChip('chip-1', R.pass.anchorsDetected && R.pass.axisAligned && R.pass.anchoredToSurface,
+    `${R.ok ? 'PASS' : 'FAIL'} · 앵커 표면 ${num(R.anchors.gapA_mm)}/${num(R.anchors.gapB_mm)} mm · 축 ${num(R.axisTiltDeg, 2)}°`);
+  setChip('chip-2', R.pass.transparentGlow && R.pass.thicknessOk,
+    `${R.pass.transparentGlow && R.pass.thicknessOk ? 'PASS' : 'FAIL'} · 지름 ${num(R.string.diameterMm, 2)} mm · opacity ${num(R.material.core.opacity)}`);
+  setChip('chip-3', R.pass.drawStraight && R.pass.drawLinear,
+    `${R.pass.drawStraight && R.pass.drawLinear ? 'PASS' : 'FAIL'} · 이동 ${num(C85.actualDispM * 1000, 1)} mm · 꺾임 ${num(C85.bendAngleDeg, 1)}°`);
+  setChip('chip-4', genericOk,
+    `${probe.generic.filter((g) => g.ok).length}/3 PASS · 천상·뼈·사냥꾼`);
 
-setText('badge-0', `꺾임 ${num(restSt.bendAngleDeg, 1)}° · 직선 이탈 ${num(restSt.perpMm, 3)} mm`);
-setText('badge-1', `꺾임 ${num(drawSt.bendAngleDeg, 1)}° · 이동 ${num(drawSt.displacementM * 1000, 1)} mm (0.85 × ${num(fit.maxDrawM * 1000, 1)} mm)`);
-document.getElementById('badge-1').classList.toggle('good', R.ok);
+  setText('badge-0', `꺾임 ${num(restSt.bendAngleDeg, 1)}° · 직선 이탈 ${num(restSt.perpMm, 3)} mm`);
+  setText('badge-1', `꺾임 ${num(drawSt.bendAngleDeg, 1)}° · 이동 ${num(drawSt.displacementM * 1000, 1)} mm (0.85 × ${num(fit.maxDrawM * 1000, 1)} mm)`);
+  document.getElementById('badge-1').classList.toggle('good', R.ok);
 
-const anchorA = R.anchors.a.map((v) => num(v, 3)).join(', ');
-const anchorB = R.anchors.b.map((v) => num(v, 3)).join(', ');
-setText('stats-line',
-  `앵커 A(상단) [${anchorA}] · 앵커 B(하단) [${anchorB}] · 현 길이 ${num(R.chordLenM, 3)} m · 축 기울기 ${num(R.axisTiltDeg, 2)}° · ` +
-  `시위 반지름 ${num(R.string.radiusM * 1000, 2)} mm (현×${num(R.string.radiusRatioPct, 2)}%, 오라 ×${main.report.params.glowScale}) · ` +
-  `최대 당김 ${num(R.string.maxDrawM * 1000, 1)} mm · 안정 접촉 ${num(R.restContact.minVertexDistMm, 2)} mm · 신축 ${num(C85.stretchPct, 1)}%`);
-const passCount = Object.values(R.pass).filter(Boolean).length;
-setText('stats-pass', R.ok ? `✔ ALL PASS · ${passCount}/${Object.keys(R.pass).length} · v${MODULE_VERSION}` : `✘ FAIL · ${passCount}/${Object.keys(R.pass).length}`);
-document.getElementById('stats-pass').classList.toggle('good', R.ok);
+  const anchorA = R.anchors.a.map((v) => num(v, 3)).join(', ');
+  const anchorB = R.anchors.b.map((v) => num(v, 3)).join(', ');
+  setText('stats-line',
+    `앵커 A(상단) [${anchorA}] · 앵커 B(하단) [${anchorB}] · 현 길이 ${num(R.chordLenM, 3)} m · 축 기울기 ${num(R.axisTiltDeg, 2)}° · ` +
+    `시위 반지름 ${num(R.string.radiusM * 1000, 2)} mm (현×${num(R.string.radiusRatioPct, 2)}%, 오라 ×${main.report.params.glowScale}) · ` +
+    `최대 당김 ${num(R.string.maxDrawM * 1000, 1)} mm · 안정 접촉 ${num(R.restContact.minVertexDistMm, 2)} mm · 신축 ${num(C85.stretchPct, 1)}%`);
+  const passCount = Object.values(R.pass).filter(Boolean).length;
+  setText('stats-pass', R.ok ? `✔ ALL PASS · ${passCount}/${Object.keys(R.pass).length} · v${MODULE_VERSION}` : `✘ FAIL · ${passCount}/${Object.keys(R.pass).length}`);
+  document.getElementById('stats-pass').classList.toggle('good', R.ok);
+}
+updateDefaultStats();
+
+/* ───────────────────────── 등급별 8단계 비교 보드 (v2.2 · 지연 생성) ───────────────────────── */
+let rarityBuilt = false;
+const rarityEntries = [];
+const hexRgba = (hex, a) => {
+  const h = String(hex).replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+};
+
+function snapshotRuntime(rr) {
+  return {
+    key: rr.report.rarity.key, name: rr.report.rarity.name, ok: rr.report.ok,
+    coreEmissive: rr.materials.core.emissiveIntensity, coreColor: '#' + rr.materials.core.color.getHexString(),
+    opacity: rr.materials.core.opacity,
+    glowOpacity: rr.materials.glow.opacity, glow2Opacity: rr.materials.glow2.opacity,
+    sheenOpacity: rr.materials.sheen.opacity,
+    nockLightVisible: !!rr.layers.nockLight.visible, nockLightIntensity: rr.layers.nockLight.intensity,
+    glow2Visible: rr.layers.segA.filter((s) => s.layer === 'glow2').map((s) => s.mesh.visible),
+    layers: rr.report.string.layers.slice(), passRarity: [rr.report.pass.rarityTier, rr.report.pass.rarityRuntime],
+    stateRarity: rr.getState().rarity, draw: rr.getState().draw
+  };
+}
+
+function runRarityApiChecks() {
+  // 1) 한글 등급명 8종 → 영문 키
+  const koExpected = { '일반': 'common', '고급': 'uncommon', '희귀': 'rare', '영웅': 'epic', '세트': 'set', '전설': 'legendary', '유니크': 'unique', '신화': 'mythic' };
+  const ko = {};
+  for (const [name, key] of Object.entries(koExpected)) {
+    try { ko[name] = resolveBowstringRarity(name).key === key; } catch (e) { ko[name] = false; }
+  }
+  probe.rarityKorean = ko;
+
+  // 2) 명시 옵션 우선 (rarity legendary + color·opacity·glowOpacity override)
+  const cOver = bowPristine.clone(true);
+  const rOver = attachBowstring(cOver, { rarity: 'legendary', color: 0x00ff00, opacity: 0.5, glowOpacity: 0.11 });
+  probe.rarityOverride = {
+    ok: rOver.report.ok, rarity: rOver.report.rarity.key,
+    coreColor: rOver.report.material.core.color, opacity: rOver.report.material.core.opacity,
+    glowOpacity: rOver.report.material.glow.opacity,
+    emissiveIntensity: rOver.report.material.core.emissiveIntensity,
+    presetEmissive: BOWSTRING_RARITIES.legendary.emissiveIntensity,
+    nockLight: rOver.report.rarity.params.nockLight,
+    layers: rOver.report.string.layers.slice()
+  };
+  rOver.dispose();
+
+  // 3) setRarity 런타임 전환 (일반 → 신화 → 전설(한글) → 일반 → 잘못된 이름 예외)
+  const cRt = bowPristine.clone(true);
+  const rr = attachBowstring(cRt, { rarity: 'common' });
+  rr.setDraw(0.85);
+  const rt = { initial: snapshotRuntime(rr) };
+  rt.mythicReturn = rr.setRarity('mythic');
+  rt.afterMythic = snapshotRuntime(rr);
+  rr.setRarity('전설');
+  rt.afterLegendary = snapshotRuntime(rr);
+  rr.setRarity('일반');
+  rt.afterCommon = snapshotRuntime(rr);
+  try { rr.setRarity('bogus'); rt.bogusThrew = false; } catch (e) { rt.bogusThrew = true; rt.bogusMsg = String(e.message).slice(0, 140); }
+  rt.drawPreserved = rr.getState().draw;
+  rr.dispose();
+  probe.rarityRuntime = rt;
+
+  // 4) 등급별 기준선 판정 (8단계)
+  const tiers = probe.rarityTiers || [];
+  const expectedPalette = { common: '#6B6B6B', uncommon: '#C29B61', rare: '#3B82F6', epic: '#A855F7', set: '#10D97E', legendary: '#F5C542', unique: '#FF6D1A', mythic: '#E53935' };
+  const expectedKo = { common: '일반', uncommon: '고급', rare: '희귀', epic: '영웅', set: '세트', legendary: '전설', unique: '유니크', mythic: '신화' };
+  const T = (k) => tiers.find((x) => x.key === k) || {};
+  const checks = {
+    eightTiers: tiers.length === 8 && tiers.every((t, i) => t.key === BOWSTRING_RARITY_ORDER[i]),
+    paletteMatch: tiers.every((t) => t.palette === expectedPalette[t.key]),
+    namesKo: tiers.every((t) => t.name === expectedKo[t.key]),
+    noGlowLow: ['common', 'uncommon', 'rare'].every((k) => {
+      const t = T(k);
+      return t.glowOn === false && t.material.glow.opacity === 0 && t.material.sheen.opacity === 0
+        && t.material.core.emissiveIntensity === 0 && t.nockLightVisible === false && t.material.glow2.opacity === 0;
+    }),
+    epicWeak: (() => {
+      const t = T('epic');
+      return t.glowOn === false && t.material.core.emissiveIntensity > 0
+        && t.material.core.emissiveIntensity <= BOWSTRING_RARITY_STANDARD.epicMaxEmissive
+        && t.material.glow.opacity <= BOWSTRING_RARITY_STANDARD.epicMaxGlowOpacity
+        && t.nockLightVisible === false;
+    })(),
+    setMedium: (() => {
+      const t = T('set');
+      return t.glowOn === true && t.material.glow.opacity >= BOWSTRING_RARITY_STANDARD.setGlowMin
+        && t.material.glow.opacity <= BOWSTRING_RARITY_STANDARD.setGlowMax
+        && t.material.glow2.opacity === 0 && t.nockLightVisible === false;
+    })(),
+    legendaryStrong: (() => {
+      const t = T('legendary');
+      return t.glowOn === true && t.palette === '#F5C542'
+        && t.material.glow.opacity >= BOWSTRING_RARITY_STANDARD.strongGlowMin
+        && t.material.core.emissiveIntensity >= BOWSTRING_RARITY_STANDARD.strongEmissiveMin
+        && t.nockLightVisible === true && t.material.glow2.opacity === 0;
+    })(),
+    uniqueStrong: (() => {
+      const t = T('unique');
+      return t.glowOn === true && t.material.glow.opacity > BOWSTRING_RARITIES.set.glowOpacity
+        && t.material.glow.opacity >= BOWSTRING_RARITY_STANDARD.strongGlowMin
+        && t.nockLightVisible === true && t.material.glow2.opacity === 0;
+    })(),
+    mythicDouble: (() => {
+      const t = T('mythic');
+      return t.glowOn === true && t.doubleAura === true
+        && t.material.glow2.opacity >= BOWSTRING_RARITY_STANDARD.mythicDoubleAuraMin
+        && t.glow2MeshesVisible.every(Boolean) && t.nockLightVisible === true && t.layers.includes('glow2');
+    })(),
+    koreanAliases: Object.values(ko).every(Boolean),
+    overridePrecedence: !!(probe.rarityOverride && probe.rarityOverride.ok && probe.rarityOverride.coreColor === '#00ff00'
+      && probe.rarityOverride.opacity === 0.5 && probe.rarityOverride.glowOpacity === 0.11
+      && probe.rarityOverride.emissiveIntensity === probe.rarityOverride.presetEmissive && probe.rarityOverride.nockLight === true),
+    runtimeMythic: !!(rt.afterMythic && rt.afterMythic.key === 'mythic' && rt.afterMythic.ok
+      && rt.afterMythic.glow2Opacity === BOWSTRING_RARITIES.mythic.glow2Opacity
+      && rt.afterMythic.glow2Visible.every(Boolean) && rt.afterMythic.nockLightVisible
+      && rt.afterMythic.nockLightIntensity === BOWSTRING_RARITIES.mythic.nockLightIntensity
+      && rt.afterMythic.layers.includes('glow2') && rt.afterMythic.stateRarity === 'mythic'),
+    runtimeLegendary: !!(rt.afterLegendary && rt.afterLegendary.key === 'legendary' && rt.afterLegendary.ok
+      && !rt.afterLegendary.glow2Visible.some(Boolean) && rt.afterLegendary.glow2Opacity === 0
+      && rt.afterLegendary.nockLightVisible && !rt.afterLegendary.layers.includes('glow2')),
+    runtimeCommon: !!(rt.afterCommon && rt.afterCommon.key === 'common' && rt.afterCommon.ok
+      && rt.afterCommon.coreEmissive === 0 && rt.afterCommon.glowOpacity === 0
+      && rt.afterCommon.sheenOpacity === 0 && !rt.afterCommon.nockLightVisible),
+    runtimeInvalidThrows: rt.bogusThrew === true,
+    runtimeDrawPreserved: Math.abs(rt.drawPreserved - 0.85) < 1e-9,
+    allReportsOk: tiers.every((t) => t.reportOk === true && t.pass.rarityTier === true && t.pass.rarityRuntime === true
+      && t.reportRarityKey === t.key && t.getRarityKey === t.key)
+  };
+  checks.allPass = Object.values(checks).every(Boolean);
+  probe.rarityChecks = checks;
+
+  const passCount = Object.values(checks).filter(Boolean).length;
+  setChip('chip-r1', checks.eightTiers && checks.paletteMatch && checks.namesKo, checks.eightTiers && checks.paletteMatch && checks.namesKo ? 'PASS · 8/8 팔레트·한글명' : 'FAIL');
+  setChip('chip-r2', checks.noGlowLow && checks.epicWeak, checks.noGlowLow && checks.epicWeak ? `PASS · 일반~희귀 glow 0 · 영웅 ${num(BOWSTRING_RARITIES.epic.emissiveIntensity)}` : 'FAIL');
+  setChip('chip-r3', checks.setMedium && checks.legendaryStrong && checks.uniqueStrong && checks.mythicDouble, checks.setMedium && checks.legendaryStrong && checks.uniqueStrong && checks.mythicDouble ? 'PASS · 세트 중간 · 전설+ 노크 빛 · 신화 이중' : 'FAIL');
+  setChip('chip-r4', checks.runtimeMythic && checks.runtimeLegendary && checks.runtimeCommon && checks.runtimeInvalidThrows && checks.overridePrecedence,
+    (checks.runtimeMythic && checks.runtimeLegendary && checks.runtimeCommon && checks.runtimeInvalidThrows && checks.overridePrecedence) ? 'PASS · setRarity 4단계 + opts 우선' : 'FAIL');
+  setText('stats-pass', checks.allPass ? `✔ ALL PASS · ${passCount}/${Object.keys(checks).length} · 8등급 · v${MODULE_VERSION}` : `✘ FAIL · ${passCount}/${Object.keys(checks).length} · 8등급`);
+  document.getElementById('stats-pass').classList.toggle('good', checks.allPass);
+  setText('stats-line', '일반~희귀 발광 OFF · 영웅 약한 퍼플 윤기 · 세트 중간 오라 · 전설 #F5C542 / 유니크 #FF6D1A 발광+노크 빛 · 신화 #E53935 이중 오라');
+}
+
+function buildRarityBoard() {
+  if (rarityBuilt) return;
+  rarityBuilt = true;
+  const board = document.getElementById('rarity-board');
+  board.innerHTML = BOWSTRING_RARITY_ORDER.map((key) => {
+    const p = BOWSTRING_RARITIES[key];
+    const on = p.glowOn;
+    const badgeStyle = `color:${on ? p.palette : '#b9b3a8'};border-color:${on ? p.palette : 'rgba(180,175,165,0.42)'};box-shadow:${on ? '0 0 14px ' + hexRgba(p.palette, 0.38) : 'none'};`;
+    return `<section class="rcard" id="rcard-${key}" style="--tier:${p.palette}">
+      <div class="raccent" style="background:${p.palette};color:${p.palette}"></div>
+      <div class="rhead"><span class="rrank">${p.rank}</span><span class="rname">${p.name}</span><span class="ren">${p.key}</span><span class="rswatch" style="background:${p.palette}"></span></div>
+      <div class="rbadge ${on ? 'on' : 'off'}" id="rbadge-${key}" style="${badgeStyle}"><b>${on ? '발광 ON' : '발광 OFF'}</b><small>${p.auraLabel}</small></div>
+      <div class="rfoot" id="rfoot-${key}">…</div>
+    </section>`;
+  }).join('');
+
+  for (const key of BOWSTRING_RARITY_ORDER) {
+    const preset = BOWSTRING_RARITIES[key];
+    const clone = bowPristine.clone(true);
+    const layer = nextLayer++;
+    const res = attachBowstring(clone, { rarity: key });
+    res.setDraw(RARITY_DRAW);
+    clone.traverse((o) => o.layers.set(layer));
+    scene.add(clone);
+    views.push({ name: 'rarity-' + key, layer, center: V_CENTER, height: VIEW_H, az: azDeg, el: elDeg });
+    rarityEntries.push({ key, preset, clone, res, layer });
+  }
+  // 늦게 추가된 레이어도 전역 조명이 비추도록
+  for (const l of globalLights) for (const e of rarityEntries) l.layers.enable(e.layer);
+
+  probe.rarityTiers = rarityEntries.map(({ key, res }) => {
+    const Rp = res.report, L = res.layers;
+    return {
+      key, name: Rp.rarity.name, rank: Rp.rarity.rank, palette: Rp.rarity.palette, glowOn: Rp.rarity.glowOn,
+      aura: Rp.rarity.aura, doubleAura: Rp.rarity.doubleAura, glowLabel: Rp.rarity.glowLabel,
+      reportOk: Rp.ok, rarityReport: Rp.rarity, reportRarityKey: Rp.rarity.key,
+      material: Rp.material, layers: Rp.string.layers.slice(), nockLight: Rp.string.nockLight,
+      nockLightVisible: !!L.nockLight && L.nockLight.visible,
+      glow2MeshesVisible: L.segA.filter((s) => s.layer === 'glow2').map((s) => s.mesh.visible),
+      drawState: res.getState(), pass: Rp.pass, getRarityKey: res.getRarity().key
+    };
+  });
+
+  for (const e of rarityEntries) {
+    const Rp = e.res.report, rar = Rp.rarity, m = rar.params;
+    const nock = m.nockLight ? `노크 빛 ON(${num(m.nockLightIntensity, 1)})` : '노크 빛 OFF';
+    const el = document.getElementById('rfoot-' + e.key);
+    if (el) {
+      el.innerHTML = `<span class="rhex"><i style="background:${rar.palette}"></i>${rar.palette}</span> · glow ${num(m.glowOpacity)} · emissive ${num(m.emissiveIntensity)} · sheen ${num(m.sheenOpacity)}<br>` +
+        `${nock}${m.doubleAura ? ' · 이중 오라 ×' + num(m.glow2Scale, 1) : ''} · opacity ${num(m.opacity)} · ${rar.glowOn ? (e.key === 'mythic' ? '발광 ON · 이중 오라' : (e.key === 'set' ? '발광 ON · 중간 오라' : '발광 ON · 선명')) : '발광 OFF'}`;
+    }
+  }
+  runRarityApiChecks();
+}
+
+/* ───────────────────────── 모드 전환 (기본 대기/당김 ↔ 등급 8단계) ───────────────────────── */
+const modeToggle = document.getElementById('mode-toggle');
+function setMode(mode, push) {
+  const isRarity = mode === 'rarity';
+  document.body.classList.toggle('mode-rarity', isRarity);
+  probe.view = isRarity ? 'rarity' : 'default';
+  setText('title-main', isRarity
+    ? '다크엔진 활시위 모듈 v2.2 — 등급별 발광 8단계 (일반 ~ 신화)'
+    : '다크엔진 활시위 모듈 v2.2 — attachBowstring · setDraw(t) (v2.1 회귀)');
+  setText('title-sub', isRarity
+    ? '천상의 장궁 b15-wpn-celestial-bow-sf3d.glb · 8단계 등급 프리셋 · 세트 중간 오라 → 전설 이상 선명한 발광 + 노크 빛 · 신화 이중 오라'
+    : '천상의 장궁 b15-wpn-celestial-bow-sf3d.glb · 반투명 발광 시위 · 자동 팁 검출 · 대기(직선) ↔ 당김(V자) · 등급 8단계 비교는 우측 버튼');
+  if (modeToggle) {
+    modeToggle.textContent = isRarity ? '↩ 대기/당김 비교 (v2.1)' : '🏆 등급 8단계 비교';
+    modeToggle.setAttribute('href', isRarity ? '?view=default' : '?view=rarity');
+  }
+  if (isRarity) buildRarityBoard();
+  layout();
+  if (isRarity && probe.rarityChecks) {
+    const c = probe.rarityChecks;
+    const okCount = Object.values(c).filter(Boolean).length;
+    setText('stats-pass', c.allPass ? `✔ ALL PASS · ${okCount}/${Object.keys(c).length} · 8등급 · v${MODULE_VERSION}` : `✘ FAIL · ${okCount}/${Object.keys(c).length} · 8등급`);
+    document.getElementById('stats-pass').classList.toggle('good', c.allPass);
+    setText('stats-line', '일반~희귀 발광 OFF · 영웅 약한 퍼플 윤기 · 세트 중간 오라 · 전설 #F5C542 / 유니크 #FF6D1A 발광+노크 빛 · 신화 #E53935 이중 오라');
+  } else {
+    updateDefaultStats();
+  }
+  if (push) {
+    const q = new URLSearchParams(location.search);
+    if (isRarity) q.set('view', 'rarity'); else q.delete('view');
+    history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q.toString() : ''));
+  }
+  requestAnimationFrame(() => layout());
+}
+if (modeToggle) modeToggle.addEventListener('click', (ev) => {
+  ev.preventDefault();
+  setMode(probe.view === 'rarity' ? 'default' : 'rarity', true);
+});
 
 /* ───────────────────────── 카메라 · 렌더 ───────────────────────── */
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 60);
@@ -347,12 +663,18 @@ const DIST = 16;
 let viewports = [];
 let viewportMap = {};
 
+function cellIdFor(v) {
+  if (v.name === 'rest') return 'cell-0';
+  if (v.name === 'draw') return 'cell-1';
+  if (v.name.startsWith('rarity-')) return 'rcard-' + v.name.slice(7);
+  return null;
+}
+
 function layout() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   viewports = []; viewportMap = {};
-  const cells = { rest: 'cell-0', draw: 'cell-1' };
   for (const v of views) {
-    const el = document.getElementById(cells[v.name]);
+    const el = document.getElementById(cellIdFor(v));
     if (!el) continue;
     const rc = el.getBoundingClientRect();
     if (rc.width < 4 || rc.height < 4) continue;
@@ -394,6 +716,7 @@ function render() {
 }
 
 /* ───────────────────────── 시작 ───────────────────────── */
+if (VIEW0 === 'rarity') setMode('rarity', false);
 layout();
 window.addEventListener('resize', () => layout());
 
@@ -415,9 +738,17 @@ window.__BOWSTRING_SET_DRAW__ = (t) => {
   const b = panelDraw.stringRes.setDraw(t);
   return { rest: a, draw: b, t };
 };
+window.__BOWSTRING_SET_MODE__ = (mode) => { setMode(mode === 'rarity' ? 'rarity' : 'default', true); return probe.view; };
+window.__BOWSTRING_SET_RARITY__ = (key) => {
+  const e = rarityEntries.find((x) => x.key === key);
+  if (!e) return null;
+  const r = e.res.setRarity(key);
+  return { key: r.key, name: r.name, glowOn: r.glowOn, glowOpacity: r.glowOpacity, glow2Opacity: r.glow2Opacity, nockLight: r.nockLight };
+};
 window.__BOWSTRING_INFO__ = () => ({
   ready: probe.ready, frames: probe.frames, errors: probe.errors.slice(0, 10),
-  version: probe.version, viewports: probe.viewports, fonts: [...document.fonts].map((f) => f.family + ':' + f.weight + ':' + f.status)
+  version: probe.version, view: probe.view, viewports: probe.viewports,
+  fonts: [...document.fonts].map((f) => f.family + ':' + f.weight + ':' + f.status)
 });
 window.__BOWSTRING_RELAYOUT__ = () => { layout(); return viewports.length; };
 </script>

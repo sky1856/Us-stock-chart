@@ -1,4 +1,4 @@
-// glb_toolkit_darkengine.js — 《다크 솔트: 꺼져가는 등불의 순례》 3D .glb 자동 다듬기 통합 툴킷 v2.1 (ES 모듈)
+// glb_toolkit_darkengine.js — 《다크 솔트: 꺼져가는 등불의 순례》 3D .glb 자동 다듬기 통합 툴킷 v2.2 (ES 모듈)
 // ─────────────────────────────────────────────────────────────────────────────
 // · 박지훈 님 승인(2026-12-26): "그래" · "만들어놓고 넣기만하면 편하지" · "다듬기도" → PR #834로 v1.0.0(4종) 완성
 //   → "계속 업그레이드 가능할까" → v2.0.0: UV 경계 고정 스무딩 · 자동 LOD · 소켓 자동 피팅 추가 (기존 API 100% 하위 호환).
@@ -42,6 +42,17 @@
 //        · 두께·최대 당김은 실척(m) — radius = 현 길이 × 0.0032 (0.98m 활 → 3.1mm) · maxDraw = 현 길이 × 0.30 (0.98m 활 → 0.294m).
 //        · 검증: medieval-guild/bowstring-preview.html (대기 vs 당김 비교) · glb-toolkit-preview.html ⑧행 · qa/capture_glb_toolkit.py
 //
+//   [v2.2.0 신규]
+//   ⑧+ 활시위 등급별 발광 — attachBowstring(bowRoot, { rarity }) · setRarity(rarity) 런타임 교체
+//        · 8단계 등급 프리셋 BOWSTRING_RARITIES (기획서 8단계 등급 팔레트 일치):
+//          common 일반 · uncommon 고급(#C29B61) · rare 희귀 · epic 영웅 · set 세트 · legendary 전설(#F5C542) · unique 유니크 · mythic 신화
+//          한글명('일반'~'신화')·영문('common'~'mythic') 모두 허용 · 기존 attachBowstring(bow, opts) 100% 호환
+//        · 일반~희귀 = 발광 OFF(glowOpacity 0 · sheenOpacity 0 · emissiveIntensity 0) · 영웅 = 옅은 퍼플 윤기(매우 약한 emissive)
+//        · 세트 = 에메랄드 중간 오라 · 전설 이상 = 선명한 발광 시위 + 노크 빛(PointLight + 확대 노크 글로우)
+//        · 신화 = 크림슨 레드 이중 오라(glow + glow2 바깥 오라) · setRarity(rarity) 로 즉시 교체
+//        · 명시적 opts(color·emissive·opacity·glowScale …)가 프리셋보다 우선 · rarity 미지정 = v2.1 기본 그대로
+//        · 검증: bowstring-preview.html?view=rarity (8단계 나란히 비교) · qa/capture_glb_toolkit.py ⑧-g~⑧-j
+//
 // · 외부 이미지 0 · 외부 URL 0 · 순수 Three.js r169 로컬 벤더 · 기존 게임 파일(act1.html 등) 무수정
 // · 미리보기: medieval-guild/glb-toolkit-preview.html · QA: qa/capture_glb_toolkit.py
 // ─────────────────────────────────────────────────────────────────────────────
@@ -55,7 +66,7 @@ import {
 export { straightenBladeGLB, measureBladeBend, WEAPON_STRAIGHT_PRESETS, WEAPON_STRAIGHT_STANDARD };
 
 export const MODULE_ID = 'glb_toolkit_darkengine';
-export const MODULE_VERSION = '2.1.0';
+export const MODULE_VERSION = '2.2.0';
 export const REUSED_WEAPON_MODULE = Object.freeze({ id: WEAPON_MODULE_ID, version: WEAPON_MODULE_VERSION });
 
 /* ───────────────────────── 합격 기준선 ───────────────────────── */
@@ -1844,7 +1855,7 @@ export function computeSocketFit(object3D, socketSpec = {}, extraOpts = {}) {
 }
 
 
-/* ───────────────────────── ⑧ 활시위 모듈 (v2.1.0 신규) ───────────────────────── */
+/* ───────────────────────── ⑧ 활시위 모듈 (v2.1.0 신규 · v2.2.0 등급별 발광) ───────────────────────── */
 
 /**
  * ⑧ 활시위 모듈 합격 기준 — 미리보기(glb-toolkit-preview.html ⑧행 · bowstring-preview.html)와
@@ -1862,6 +1873,144 @@ export const BOWSTRING_STANDARD = Object.freeze({
   opacityMin: 0.35, opacityMax: 0.98
 });
 
+/* ───────────────────────── ⑧+ 활시위 등급 프리셋 (v2.2.0 신규) ───────────────────────── */
+
+/** 기획서 8단계 등급 팔레트(act1_combat.js RARITY)와 1:1 일치 — 일반→신화 순. */
+export const BOWSTRING_RARITY_ORDER = Object.freeze(['common', 'uncommon', 'rare', 'epic', 'set', 'legendary', 'unique', 'mythic']);
+
+/** v2.2 활시위 등급 합격 기준 — 미리보기(bowstring-preview.html?view=rarity) · QA(capture_glb_toolkit.py) 공용. */
+export const BOWSTRING_RARITY_STANDARD = Object.freeze({
+  tiers: 8,
+  uncommonPalette: '#C29B61',
+  legendaryPalette: '#F5C542',
+  noGlowMaxGlowOpacity: 0,
+  noGlowMaxSheenOpacity: 0,
+  noGlowMaxEmissive: 0,
+  epicMaxEmissive: 0.8,        // 영웅 = 옅은 퍼플 윤기(매우 약함)
+  epicMaxGlowOpacity: 0.08,    // 강한 오라 없음
+  setGlowMin: 0.12, setGlowMax: 0.30,  // 세트 = 중간 오라
+  strongGlowMin: 0.30,         // 전설 이상 = 선명한 발광
+  strongEmissiveMin: 2.5,
+  mythicDoubleAuraMin: 0.10,   // 신화 = 바깥 오라(glow2Opacity)
+  nockLightFrom: 'legendary'
+});
+
+/**
+ * 활시위 8단계 등급 프리셋 — 색 팔레트는 act1_combat.js RARITY 와 동일(일반 #6B6B6B · 고급 #C29B61 · 희귀 #3B82F6 ·
+ * 영웅 #A855F7 · 세트 #10D97E · 전설 #F5C542 · 유니크 #FF6D1A · 신화 #E53935).
+ *  · glowOn=false 등급(일반~영웅)은 발광 OFF — 일반~희귀는 glowOpacity·sheenOpacity·emissiveIntensity 모두 0,
+ *    영웅은 매우 약한 퍼플 emissive(0.55)와 얇은 윤기만 남긴다.
+ *  · 세트 = 에메랄드 중간 오라(glowOpacity 0.22) · 전설 이상 = 선명한 발광(≥0.36) + 노크 빛(nockLight:true)
+ *  · 신화 = 이중 오라(glow 0.46 ×2.5 + glow2 바깥 0.24 ×4.8) + 노크 빛
+ */
+export const BOWSTRING_RARITIES = Object.freeze({
+  common: Object.freeze({
+    key: 'common', name: '일반', rank: 1, palette: '#6B6B6B',
+    aura: 'none', glowOn: false, doubleAura: false,
+    auraLabel: '무광 회백', glowLabel: '발광 OFF · 무광 회백',
+    color: '#D6D3C9', coreColor: '#ECEAE3', emissive: '#6B6B6B', emissiveIntensity: 0,
+    opacity: 0.94, roughness: 0.95, metalness: 0.0,
+    glowColor: '#D6D3C9', glowOpacity: 0, glowScale: 1.5,
+    glow2Color: '#D6D3C9', glow2Opacity: 0, glow2Scale: 3.2,
+    sheenOpacity: 0, sheenScale: 0.4,
+    nockLight: false, nockLightIntensity: 0, nockLightDistance: 0.5, nockGlowScale: 0.9
+  }),
+  uncommon: Object.freeze({
+    key: 'uncommon', name: '고급', rank: 2, palette: '#C29B61',
+    aura: 'none', glowOn: false, doubleAura: false,
+    auraLabel: '웜 브론즈', glowLabel: '발광 OFF · 웜 브론즈',
+    color: '#C29B61', coreColor: '#EAD1A6', emissive: '#C29B61', emissiveIntensity: 0,
+    opacity: 0.93, roughness: 0.86, metalness: 0.12,
+    glowColor: '#C29B61', glowOpacity: 0, glowScale: 1.5,
+    glow2Color: '#C29B61', glow2Opacity: 0, glow2Scale: 3.2,
+    sheenOpacity: 0, sheenScale: 0.4,
+    nockLight: false, nockLightIntensity: 0, nockLightDistance: 0.5, nockGlowScale: 0.9
+  }),
+  rare: Object.freeze({
+    key: 'rare', name: '희귀', rank: 3, palette: '#3B82F6',
+    aura: 'none', glowOn: false, doubleAura: false,
+    auraLabel: '옅은 코발트·백은', glowLabel: '발광 OFF · 옅은 코발트/백은',
+    color: '#9FC1FF', coreColor: '#F0F5FF', emissive: '#3B82F6', emissiveIntensity: 0,
+    opacity: 0.92, roughness: 0.78, metalness: 0.08,
+    glowColor: '#9FC1FF', glowOpacity: 0, glowScale: 1.6,
+    glow2Color: '#9FC1FF', glow2Opacity: 0, glow2Scale: 3.4,
+    sheenOpacity: 0, sheenScale: 0.4,
+    nockLight: false, nockLightIntensity: 0, nockLightDistance: 0.5, nockGlowScale: 1.0
+  }),
+  epic: Object.freeze({
+    key: 'epic', name: '영웅', rank: 4, palette: '#A855F7',
+    aura: 'weak', glowOn: false, doubleAura: false,
+    auraLabel: '약한 퍼플 윤기', glowLabel: '발광 OFF · 약한 퍼플 윤기',
+    color: '#B88BF0', coreColor: '#EFE2FF', emissive: '#A855F7', emissiveIntensity: 0.55,
+    opacity: 0.90, roughness: 0.55, metalness: 0.10,
+    glowColor: '#A855F7', glowOpacity: 0.05, glowScale: 1.8,
+    glow2Color: '#A855F7', glow2Opacity: 0, glow2Scale: 3.6,
+    sheenOpacity: 0.28, sheenScale: 0.40,
+    nockLight: false, nockLightIntensity: 0, nockLightDistance: 0.5, nockGlowScale: 1.2
+  }),
+  set: Object.freeze({
+    key: 'set', name: '세트', rank: 5, palette: '#10D97E',
+    aura: 'medium', glowOn: true, doubleAura: false,
+    auraLabel: '에메랄드 중간 오라', glowLabel: '발광 ON · 에메랄드 중간 오라',
+    color: '#10D97E', coreColor: '#CFFFE9', emissive: '#10D97E', emissiveIntensity: 1.5,
+    opacity: 0.86, roughness: 0.35, metalness: 0.10,
+    glowColor: '#10D97E', glowOpacity: 0.22, glowScale: 2.3,
+    glow2Color: '#10D97E', glow2Opacity: 0, glow2Scale: 4.0,
+    sheenOpacity: 0.55, sheenScale: 0.42,
+    nockLight: false, nockLightIntensity: 0, nockLightDistance: 0.5, nockGlowScale: 1.5
+  }),
+  legendary: Object.freeze({
+    key: 'legendary', name: '전설', rank: 6, palette: '#F5C542',
+    aura: 'strong', glowOn: true, doubleAura: false,
+    auraLabel: '브라이트 골드 · 노크 빛', glowLabel: '발광 ON · 브라이트 골드 + 노크 빛',
+    color: '#F5C542', coreColor: '#FFF2B8', emissive: '#F5C542', emissiveIntensity: 3.0,
+    opacity: 0.88, roughness: 0.30, metalness: 0.15,
+    glowColor: '#F5C542', glowOpacity: 0.36, glowScale: 2.9,
+    glow2Color: '#F5C542', glow2Opacity: 0, glow2Scale: 4.4,
+    sheenOpacity: 0.85, sheenScale: 0.45,
+    nockLight: true, nockLightIntensity: 0.9, nockLightDistance: 0.55, nockGlowScale: 2.2
+  }),
+  unique: Object.freeze({
+    key: 'unique', name: '유니크', rank: 7, palette: '#FF6D1A',
+    aura: 'strong', glowOn: true, doubleAura: false,
+    auraLabel: '앰버 오렌지 · 노크 빛', glowLabel: '발광 ON · 앰버 오렌지 + 노크 빛',
+    color: '#FF8A2E', coreColor: '#FFE6C4', emissive: '#FF6D1A', emissiveIntensity: 3.4,
+    opacity: 0.88, roughness: 0.28, metalness: 0.15,
+    glowColor: '#FF7A22', glowOpacity: 0.44, glowScale: 3.1,
+    glow2Color: '#FF7A22', glow2Opacity: 0, glow2Scale: 4.6,
+    sheenOpacity: 0.92, sheenScale: 0.46,
+    nockLight: true, nockLightIntensity: 1.3, nockLightDistance: 0.62, nockGlowScale: 2.4
+  }),
+  mythic: Object.freeze({
+    key: 'mythic', name: '신화', rank: 8, palette: '#E53935',
+    aura: 'double', glowOn: true, doubleAura: true,
+    auraLabel: '크림슨 이중 오라 · 노크 빛', glowLabel: '발광 ON · 크림슨 이중 오라 + 노크 빛',
+    color: '#FF413B', coreColor: '#FFD7D2', emissive: '#E53935', emissiveIntensity: 4.0,
+    opacity: 0.90, roughness: 0.25, metalness: 0.15,
+    glowColor: '#E53935', glowOpacity: 0.46, glowScale: 2.5,
+    glow2Color: '#FF5E52', glow2Opacity: 0.24, glow2Scale: 4.8,
+    sheenOpacity: 0.96, sheenScale: 0.48,
+    nockLight: true, nockLightIntensity: 1.8, nockLightDistance: 0.70, nockGlowScale: 2.6
+  })
+});
+
+const BOWSTRING_RARITY_ALIASES = Object.freeze({
+  '일반': 'common', '고급': 'uncommon', '희귀': 'rare', '영웅': 'epic',
+  '세트': 'set', '전설': 'legendary', '유니크': 'unique', '신화': 'mythic',
+  'silver': 'uncommon', 'green': 'set', 'blue': 'rare', 'purple': 'epic', 'gold': 'legendary', 'heirloom': 'legendary'
+});
+
+/** 등급 문자열(영문 키 'common'~'mythic' · 한글명 '일반'~'신화' · 색 별칭) → 프리셋. */
+export function resolveBowstringRarity(rarity) {
+  if (rarity && typeof rarity === 'object' && typeof rarity.key === 'string') rarity = rarity.key;
+  if (typeof rarity !== 'string') throw new Error(`Bowstring rarity: 등급 문자열이 필요합니다 (${BOWSTRING_RARITY_ORDER.join('/')} 또는 일반~신화)`);
+  const raw = rarity.trim();
+  const lower = raw.toLowerCase();
+  const key = BOWSTRING_RARITY_ALIASES[raw] || BOWSTRING_RARITY_ALIASES[lower] || (BOWSTRING_RARITIES[lower] ? lower : null);
+  if (!key) throw new Error(`Bowstring rarity: 알 수 없는 등급 '${rarity}' (사용: ${BOWSTRING_RARITY_ORDER.join('/')} 또는 일반/고급/희귀/영웅/세트/전설/유니크/신화)`);
+  return BOWSTRING_RARITIES[key];
+}
+
 export const BOWSTRING_DEFAULTS = Object.freeze({
   // ── 팁 자동 검출 (PCA 장축 → 양쪽 끝 밴드 → 시위가 닿는 면의 표면 정점) ──
   autoDetect: true,           // false 면 tipA·tipB 필수
@@ -1878,6 +2027,20 @@ export const BOWSTRING_DEFAULTS = Object.freeze({
   maxDraw: null,              // 최대 당김(m) 직접 지정 — null 이면 maxDrawFrac × 현 길이
   maxDrawFrac: 0.30,          // 0.98m 활 → 0.294m
   draw: 0,                    // 초기 당김 t (0..1)
+  // ── 등급 프리셋 (v2.2.0) ──
+  rarity: null,               // null(기본=v2.1 골드) | 'common'~'mythic' | '일반'~'신화' — BOWSTRING_RARITIES
+  // ── 발광·재질 (v2.2.0 — 명시하면 등급 프리셋보다 우선) ──
+  emissiveIntensity: 2.6,     // core 자체발광 (v2.1 고정값과 동일)
+  roughness: 0.32,
+  metalness: 0.15,
+  glowColor: null,            // null → color
+  glow2Color: null,           // null → glowColor (신화 이중 오라 바깥)
+  glow2Opacity: 0,            // 바깥 오라 (0 = 비활성)
+  glow2Scale: 4.6,
+  nockLight: false,           // 노크 빛(PointLight + 확대 노크 글로우) — 전설 이상 ON
+  nockLightIntensity: 0,
+  nockLightDistance: 0.6,
+  nockGlowScale: 1.9,         // 노크 글로우 = radius × beadScale × 이 배율 (v2.1 1.9)
   // ── 반투명 발광 머티리얼 ──
   color: 0xffe2a0,            // 은은한 황금
   coreColor: 0xfff8e6,        // 백은 심선
@@ -2136,46 +2299,89 @@ export function computeBowstringFit(bowRoot, opts = {}) {
 }
 
 /**
- * ⑧-2 반투명 발광 활시위 부착 — 활(.glb)에 다크엔진 표준 활시위(2세그먼트 V자 · 3레이어 발광)를 붙인다.
+ * ⑧-2 반투명 발광 활시위 부착 — 활(.glb)에 다크엔진 표준 활시위(2세그먼트 V자 · 발광 레이어)를 붙인다.
+ *      v2.2.0: 8단계 등급 프리셋(rarity) + setRarity(rarity) 런타임 교체.
  *
- *   const { root, setDraw, getState, dispose, report } = attachBowstring(bowGltf.scene);
- *   setDraw(0);      // 대기 — 앵커 A–B 직선 (draw=0)
- *   setDraw(0.85);   // 당김 — 꼭짓점이 궁수 쪽으로 0.85 × maxDrawM, V자 꺾임
- *   setDraw(1);      // 최대 당김
+ *   const res = attachBowstring(bowGltf.scene, { rarity: 'legendary' });
+ *   res.setDraw(0);            // 대기 — 앵커 A–B 직선 (draw=0)
+ *   res.setDraw(0.85);         // 당김 — 꼭짓점이 궁수 쪽으로 0.85 × maxDrawM, V자 꺾임
+ *   res.setRarity('mythic');   // 런타임 등급 교체 — 크림슨 레드 이중 오라 + 노크 빛 즉시 반영
+ *   res.setRarity('일반');      // 한글 등급명도 허용
  *
- *  · 레이어: glow(가산 오라 ×2.6) → core(황금 발광 · transparent · opacity 0.86) → sheen(백은 심선 가산 ×0.45)
- *  · 꼭짓점에 노크 구슬(bead) — V자 꺾임 이음매를 가리고 실탄 노킹 포인트처럼 보임
- *  · 반환 root 는 bowRoot 자식(기본 addToParent:true) → 손 소켓에 장착해도 함께 따라감
+ *  · 등급 8단계(기획서 8단계 팔레트 일치): common 일반 · uncommon 고급(#C29B61) · rare 희귀 · epic 영웅 ·
+ *    set 세트 · legendary 전설(#F5C542) · unique 유니크 · mythic 신화 — BOWSTRING_RARITIES
+ *  · 일반~희귀 발광 OFF(glowOpacity 0 · sheenOpacity 0 · emissiveIntensity 0) · 영웅 옅은 퍼플 윤기(매우 약한 emissive)
+ *  · 세트 에메랄드 중간 오라 · 전설 이상 선명한 발광 시위 + 노크 빛(PointLight + 확대 노크 글로우) · 신화 이중 오라(glow2)
+ *  · 명시적 옵션(color·emissive·opacity·glowScale·sheenOpacity …)은 등급 프리셋보다 우선.
+ *    rarity 를 주지 않으면 v2.1 기본(황금 발광 · 3레이어) 그대로 — 기존 API 100% 호환.
  *  · setDraw 는 실제 메시 변환(위치·쿼터니언·스케일)을 갱신하고 지오메트리에서 역산한 상태를 돌려준다
  *
  * @param {THREE.Object3D} bowRoot — GLTFLoader 의 gltf.scene (활 .glb)
- * @param {object} [opts] — BOWSTRING_DEFAULTS 참고
- * @returns {{ root: THREE.Group, setDraw: Function, getState: Function, setVisible: Function, dispose: Function, fit: object, report: object, materials: object }}
+ * @param {object} [opts] — BOWSTRING_DEFAULTS 참고 (rarity: 'common'~'mythic' | '일반'~'신화')
+ * @returns {{ root: THREE.Group, setDraw: Function, setRarity: Function, getRarity: Function, getState: Function, setVisible: Function, dispose: Function, fit: object, report: object, materials: object, layers: object }}
  */
 export function attachBowstring(bowRoot, opts = {}) {
   if (!bowRoot || !bowRoot.isObject3D) throw new Error('attachBowstring: THREE.Object3D 가 필요합니다');
-  const o = { ...BOWSTRING_DEFAULTS, ...opts };
+  if (opts == null || typeof opts !== 'object') opts = {};
   const fit = computeBowstringFit(bowRoot, opts);
+
+  const explicitOpts = { ...opts };
+  delete explicitOpts.rarity;
+  const baseOpts = { ...BOWSTRING_DEFAULTS, ...explicitOpts };
+  const hasExplicit = (k) => Object.prototype.hasOwnProperty.call(opts, k) && opts[k] !== undefined;
+  const RARITY_OVERRIDE_KEYS = Object.freeze([
+    'color', 'coreColor', 'emissive', 'emissiveIntensity', 'opacity', 'roughness', 'metalness',
+    'glowColor', 'glowOpacity', 'glowScale', 'glow2Color', 'glow2Opacity', 'glow2Scale',
+    'sheenOpacity', 'sheenScale', 'nockBead', 'beadScale', 'nockLight', 'nockLightIntensity',
+    'nockLightDistance', 'nockGlowScale'
+  ]);
+  const initialPreset = opts.rarity == null ? null : resolveBowstringRarity(opts.rarity);
+
+  let currentPreset = initialPreset;
+  let o = baseOpts;
+
+  function effectiveFor(preset) {
+    const eff = { ...baseOpts };
+    if (preset) {
+      for (const k of RARITY_OVERRIDE_KEYS) {
+        if (!hasExplicit(k) && preset[k] !== undefined) eff[k] = preset[k];
+      }
+      eff.rarity = preset.key;
+    } else {
+      eff.rarity = null;
+    }
+    return eff;
+  }
+  o = effectiveFor(initialPreset);
+
   const A = new THREE.Vector3().fromArray(fit.anchorA);
   const B = new THREE.Vector3().fromArray(fit.anchorB);
   const chordMid = new THREE.Vector3().fromArray(fit.chordMid);
   const drawDir = new THREE.Vector3().fromArray(fit.drawDir);
   const radiusM = fit.radiusM, maxDrawM = fit.maxDrawM;
   const chordLen = fit.chordLenM;
+  const stringName = o.name;
 
   const group = new THREE.Group();
-  group.name = o.name;
+  group.name = stringName;
 
   const matCore = new THREE.MeshStandardMaterial({
-    color: o.color, emissive: o.emissive, emissiveIntensity: 2.6, metalness: 0.15, roughness: 0.32,
-    transparent: true, opacity: o.opacity, depthWrite: false
+    color: o.color, emissive: o.emissive, emissiveIntensity: Number(o.emissiveIntensity),
+    metalness: clamp01(o.metalness), roughness: clamp01(o.roughness),
+    transparent: true, opacity: Number(o.opacity), depthWrite: false
   });
   const matSheen = new THREE.MeshBasicMaterial({
-    color: o.coreColor, transparent: true, opacity: o.sheenOpacity,
+    color: o.coreColor, transparent: true, opacity: Number(o.sheenOpacity),
     blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
   });
+  const initialGlowColor = o.glowColor != null ? o.glowColor : o.color;
   const matGlow = new THREE.MeshBasicMaterial({
-    color: o.color, transparent: true, opacity: o.glowOpacity,
+    color: initialGlowColor, transparent: true, opacity: Number(o.glowOpacity),
+    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
+  });
+  const initialGlow2Color = o.glow2Color != null ? o.glow2Color : initialGlowColor;
+  const matGlow2 = new THREE.MeshBasicMaterial({
+    color: initialGlow2Color, transparent: true, opacity: Number(o.glow2Opacity),
     blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
   });
 
@@ -2183,36 +2389,48 @@ export function attachBowstring(bowRoot, opts = {}) {
   const unitCyl = new THREE.CylinderGeometry(1, 1, 1, radial, 1, true);
   const unitSphere = new THREE.SphereGeometry(1, radial, Math.max(6, radial - 2));
 
-  // 레이어 순서: glow(뒤) → core → sheen(앞)
-  const layers = [
-    { key: 'glow', scale: o.glowScale, mat: matGlow, order: 0 },
-    { key: 'core', scale: 1, mat: matCore, order: 1 },
-    { key: 'sheen', scale: o.sheenScale, mat: matSheen, order: 2 }
+  // 레이어 순서: glow(뒤) → glow2(신화 이중 오라 바깥) → core → sheen(앞)
+  const layerDefs = [
+    { key: 'glow', mat: matGlow, order: 0, scale: Number(o.glowScale), optional: false },
+    { key: 'glow2', mat: matGlow2, order: -1, scale: Number(o.glow2Scale), optional: true },
+    { key: 'core', mat: matCore, order: 1, scale: 1, optional: false },
+    { key: 'sheen', mat: matSheen, order: 2, scale: Number(o.sheenScale), optional: false }
   ];
+  const layerByKey = Object.fromEntries(layerDefs.map((L) => [L.key, L]));
+  const glow2Active = () => Number(o.glow2Opacity) > 0;
+
   function makeSegment(side) {
     const ms = [];
-    for (const L of layers) {
+    for (const L of layerDefs) {
       const m = new THREE.Mesh(unitCyl, L.mat);
-      m.name = `${o.name}_${side}_${L.key}`;
+      m.name = `${stringName}_${side}_${L.key}`;
       m.frustumCulled = false;
       m.renderOrder = o.renderOrder + L.order;
+      m.visible = !L.optional || glow2Active();
       m.userData.glbToolkitBowstring = { version: MODULE_VERSION, segment: side, layer: L.key };
       group.add(m);
-      ms.push({ mesh: m, radius: radiusM * L.scale, layer: L.key });
+      ms.push({ mesh: m, layer: L.key, def: L, radius: radiusM * L.scale });
     }
     return ms;
   }
   const segA = makeSegment('A'); // 앵커 A(top) → 노크
   const segB = makeSegment('B'); // 앵커 B(bottom) → 노크
 
-  let beadCore = null, beadGlow = null;
+  let beadCore = null, beadGlow = null, beadGlow2 = null;
   if (o.nockBead) {
     beadCore = new THREE.Mesh(unitSphere, matCore);
-    beadCore.name = `${o.name}_nock_core`; beadCore.frustumCulled = false; beadCore.renderOrder = o.renderOrder + 1;
+    beadCore.name = `${stringName}_nock_core`; beadCore.frustumCulled = false; beadCore.renderOrder = o.renderOrder + 1;
     beadGlow = new THREE.Mesh(unitSphere, matGlow);
-    beadGlow.name = `${o.name}_nock_glow`; beadGlow.frustumCulled = false; beadGlow.renderOrder = o.renderOrder;
-    group.add(beadGlow); group.add(beadCore);
+    beadGlow.name = `${stringName}_nock_glow`; beadGlow.frustumCulled = false; beadGlow.renderOrder = o.renderOrder;
+    beadGlow2 = new THREE.Mesh(unitSphere, matGlow2);
+    beadGlow2.name = `${stringName}_nock_glow2`; beadGlow2.frustumCulled = false; beadGlow2.renderOrder = o.renderOrder - 1;
+    beadGlow2.visible = glow2Active();
+    group.add(beadGlow2); group.add(beadGlow); group.add(beadCore);
   }
+  const nockLight = new THREE.PointLight(initialGlow2Color, 0, Number(o.nockLightDistance), 2);
+  nockLight.name = `${stringName}_nock_light`;
+  nockLight.visible = false;
+  group.add(nockLight);
 
   const UP = new THREE.Vector3(0, 1, 0);
   const _dir = new THREE.Vector3(), _mid = new THREE.Vector3(), _q = new THREE.Quaternion();
@@ -2222,6 +2440,7 @@ export function attachBowstring(bowRoot, opts = {}) {
     _mid.addVectors(a, b).multiplyScalar(0.5);
     if (len > 1e-9) _q.setFromUnitVectors(UP, _dir.divideScalar(len));
     for (const s of seg) {
+      s.radius = radiusM * s.def.scale;
       s.mesh.position.copy(_mid);
       if (len > 1e-9) s.mesh.quaternion.copy(_q);
       s.mesh.scale.set(s.radius, Math.max(len, 1e-6), s.radius);
@@ -2230,8 +2449,9 @@ export function attachBowstring(bowRoot, opts = {}) {
     return len;
   }
 
-  const state = { draw: 0, nock: new THREE.Vector3(), segLengthsM: [0, 0] };
+  const state = { draw: clamp01(isNum(o.draw) ? Number(o.draw) : 0), nock: new THREE.Vector3(), segLengthsM: [0, 0] };
   const _va = new THREE.Vector3(), _vb = new THREE.Vector3();
+  let report = null;
 
   function getState() {
     const nock = state.nock;
@@ -2245,6 +2465,7 @@ export function attachBowstring(bowRoot, opts = {}) {
     const segLen = state.segLengthsM[0] + state.segLengthsM[1];
     return {
       draw: state.draw,
+      rarity: o.rarity || null,
       nock: [nock.x, nock.y, nock.z],
       displacementM: disp.length(),
       alongDrawDirM: along,
@@ -2262,24 +2483,206 @@ export function attachBowstring(bowRoot, opts = {}) {
     state.segLengthsM[0] = placeSegment(segA, A, state.nock);
     state.segLengthsM[1] = placeSegment(segB, B, state.nock);
     if (beadCore) {
-      beadCore.position.copy(state.nock); beadCore.scale.setScalar(radiusM * o.beadScale); beadCore.updateMatrix();
-      beadGlow.position.copy(state.nock); beadGlow.scale.setScalar(radiusM * o.beadScale * 1.9); beadGlow.updateMatrix();
+      beadCore.position.copy(state.nock); beadCore.scale.setScalar(radiusM * Number(o.beadScale)); beadCore.updateMatrix();
+      beadGlow.position.copy(state.nock); beadGlow.scale.setScalar(radiusM * Number(o.beadScale) * Number(o.nockGlowScale)); beadGlow.updateMatrix();
     }
+    if (beadGlow2) {
+      beadGlow2.position.copy(state.nock); beadGlow2.scale.setScalar(radiusM * Number(o.beadScale) * Number(o.nockGlowScale) * 2.0); beadGlow2.updateMatrix();
+    }
+    nockLight.position.copy(state.nock); nockLight.updateMatrix();
     return getState();
   }
 
   function setVisible(v) { group.visible = !!v; return group.visible; }
+
+  function activeLayerKeys() {
+    return layerDefs.filter((L) => !L.optional || glow2Active()).map((L) => L.key);
+  }
+
+  function materialSnapshot() {
+    return {
+      core: {
+        type: matCore.type, color: '#' + matCore.color.getHexString(), emissive: '#' + matCore.emissive.getHexString(),
+        emissiveIntensity: matCore.emissiveIntensity, roughness: matCore.roughness, metalness: matCore.metalness,
+        transparent: matCore.transparent, opacity: matCore.opacity
+      },
+      glow: { type: matGlow.type, color: '#' + matGlow.color.getHexString(), transparent: matGlow.transparent, opacity: matGlow.opacity, additive: matGlow.blending === THREE.AdditiveBlending },
+      glow2: { type: matGlow2.type, color: '#' + matGlow2.color.getHexString(), transparent: matGlow2.transparent, opacity: matGlow2.opacity, additive: matGlow2.blending === THREE.AdditiveBlending, active: glow2Active() },
+      sheen: { type: matSheen.type, color: '#' + matSheen.color.getHexString(), transparent: matSheen.transparent, opacity: matSheen.opacity, additive: matSheen.blending === THREE.AdditiveBlending }
+    };
+  }
+
+  function raritySnapshot() {
+    const p = currentPreset;
+    const params = {
+      color: '#' + matCore.color.getHexString(),
+      emissive: '#' + matCore.emissive.getHexString(),
+      emissiveIntensity: matCore.emissiveIntensity,
+      opacity: matCore.opacity,
+      glowColor: '#' + matGlow.color.getHexString(),
+      glowOpacity: matGlow.opacity,
+      glowScale: layerByKey.glow.scale,
+      glow2Color: '#' + matGlow2.color.getHexString(),
+      glow2Opacity: matGlow2.opacity,
+      glow2Scale: layerByKey.glow2.scale,
+      sheenOpacity: matSheen.opacity,
+      sheenScale: layerByKey.sheen.scale,
+      nockLight: !!o.nockLight,
+      nockLightIntensity: nockLight.visible ? nockLight.intensity : 0,
+      nockLightDistance: nockLight.distance,
+      nockGlowScale: Number(o.nockGlowScale),
+      doubleAura: glow2Active()
+    };
+    if (!p) {
+      return {
+        key: null, name: '기본(v2.1)', rank: 0, palette: null, aura: 'legacy', glowOn: true,
+        doubleAura: false, glowLabel: 'v2.1 기본 골드 발광', params
+      };
+    }
+    return {
+      key: p.key, name: p.name, rank: p.rank, palette: p.palette, aura: p.aura, glowOn: p.glowOn,
+      doubleAura: !!p.doubleAura, glowLabel: p.glowLabel, params
+    };
+  }
+
+  /** 등급 프리셋 자체가 v2.2 기준선을 지키는지 (일반~희귀 무발광 · 영웅 약한 윤기 · 세트 중간 · 전설+ 선명+노크 빛 · 신화 이중 오라). */
+  function presetTierPass(p) {
+    const std = BOWSTRING_RARITY_STANDARD;
+    if (p.key === 'common' || p.key === 'uncommon' || p.key === 'rare') {
+      return p.glowOpacity === std.noGlowMaxGlowOpacity && p.sheenOpacity === std.noGlowMaxSheenOpacity
+        && p.emissiveIntensity === std.noGlowMaxEmissive && p.nockLight === false && p.glowOn === false;
+    }
+    if (p.key === 'epic') {
+      return p.emissiveIntensity > 0 && p.emissiveIntensity <= std.epicMaxEmissive
+        && p.glowOpacity > 0 && p.glowOpacity <= std.epicMaxGlowOpacity && p.nockLight === false && p.glowOn === false;
+    }
+    if (p.key === 'set') {
+      return p.glowOpacity >= std.setGlowMin && p.glowOpacity <= std.setGlowMax && p.emissiveIntensity > 0
+        && p.nockLight === false && p.glowOn === true && (p.glow2Opacity || 0) === 0;
+    }
+    const strong = p.glowOpacity >= std.strongGlowMin && p.emissiveIntensity >= std.strongEmissiveMin
+      && p.nockLight === true && p.glowOn === true;
+    if (p.key === 'mythic') return strong && (p.glow2Opacity || 0) >= std.mythicDoubleAuraMin && p.doubleAura === true;
+    return strong && (p.glow2Opacity || 0) === 0;
+  }
+
+  /** 현재 머티리얼이 선택한 등급 프리셋과 일치하는지 (명시 옵션 우선 시엔 통과). */
+  function runtimeMatches(p) {
+    if (RARITY_OVERRIDE_KEYS.some((k) => hasExplicit(k))) return true;
+    const colorHex = (c) => '#' + c.getHexString();
+    return matCore.emissiveIntensity === p.emissiveIntensity
+      && Math.abs(matGlow.opacity - p.glowOpacity) < 1e-9
+      && Math.abs(matGlow2.opacity - (p.glow2Opacity || 0)) < 1e-9
+      && Math.abs(matSheen.opacity - p.sheenOpacity) < 1e-9
+      && colorHex(matCore.color) === String(p.color).toLowerCase()
+      && colorHex(matCore.emissive) === String(p.emissive).toLowerCase()
+      && (!!o.nockLight === !!p.nockLight)
+      && (glow2Active() === !!((p.glow2Opacity || 0) > 0));
+  }
+
+  function applyVisuals(eff, preset) {
+    o = eff;
+    currentPreset = preset;
+    matCore.color.set(o.color);
+    matCore.emissive.set(o.emissive);
+    matCore.emissiveIntensity = Number(o.emissiveIntensity);
+    matCore.roughness = clamp01(o.roughness);
+    matCore.metalness = clamp01(o.metalness);
+    matCore.opacity = Number(o.opacity);
+    matCore.transparent = true;
+    matSheen.color.set(o.coreColor);
+    matSheen.opacity = Number(o.sheenOpacity);
+    const gCol = o.glowColor != null ? o.glowColor : o.color;
+    const g2Col = o.glow2Color != null ? o.glow2Color : gCol;
+    matGlow.color.set(gCol);
+    matGlow.opacity = Number(o.glowOpacity);
+    matGlow2.color.set(g2Col);
+    matGlow2.opacity = Number(o.glow2Opacity);
+    layerByKey.glow.scale = Number(o.glowScale);
+    layerByKey.glow2.scale = Number(o.glow2Scale);
+    layerByKey.core.scale = 1;
+    layerByKey.sheen.scale = Number(o.sheenScale);
+    const active2 = glow2Active();
+    for (const s of segA) if (s.layer === 'glow2') s.mesh.visible = active2;
+    for (const s of segB) if (s.layer === 'glow2') s.mesh.visible = active2;
+    if (beadGlow2) beadGlow2.visible = active2;
+    nockLight.color.set(g2Col);
+    nockLight.distance = Number(o.nockLightDistance);
+    nockLight.intensity = o.nockLight ? Number(o.nockLightIntensity) : 0;
+    nockLight.visible = !!o.nockLight && nockLight.intensity > 0;
+    setDraw(state.draw);
+    if (report) syncReport();
+  }
+
+  function syncReport() {
+    if (!report) return;
+    report.rarity = raritySnapshot();
+    report.material = materialSnapshot();
+    report.string.layers = activeLayerKeys();
+    report.string.radiusLayers = {
+      glow: radiusM * layerByKey.glow.scale,
+      glow2: radiusM * layerByKey.glow2.scale,
+      core: radiusM,
+      sheen: radiusM * layerByKey.sheen.scale
+    };
+    report.string.nockLight = {
+      enabled: !!o.nockLight && nockLight.intensity > 0,
+      intensity: nockLight.visible ? nockLight.intensity : 0,
+      distance: nockLight.distance,
+      color: '#' + nockLight.color.getHexString()
+    };
+    report.params.rarity = o.rarity || null;
+    report.params.emissiveIntensity = Number(o.emissiveIntensity);
+    report.params.nockLight = !!o.nockLight;
+    report.pass.rarityTier = !currentPreset ? true : presetTierPass(currentPreset);
+    report.pass.rarityRuntime = !currentPreset ? true : runtimeMatches(currentPreset);
+    report.ok = Object.values(report.pass).every(Boolean);
+  }
+
+  function getRarity() {
+    const snap = raritySnapshot();
+    const p = snap.params;
+    return {
+      key: snap.key, name: snap.name, rank: snap.rank, palette: snap.palette, aura: snap.aura,
+      glowOn: snap.glowOn, doubleAura: snap.doubleAura, glowLabel: snap.glowLabel,
+      color: p.color, emissive: p.emissive, emissiveIntensity: p.emissiveIntensity, opacity: p.opacity,
+      glowColor: p.glowColor, glowOpacity: p.glowOpacity, glowScale: p.glowScale,
+      glow2Color: p.glow2Color, glow2Opacity: p.glow2Opacity, glow2Scale: p.glow2Scale,
+      sheenOpacity: p.sheenOpacity, sheenScale: p.sheenScale,
+      nockLight: p.nockLight, nockLightIntensity: p.nockLightIntensity, nockLightDistance: p.nockLightDistance
+    };
+  }
+
+  /** 런타임 등급 교체 — 장비 등급 교체·프리뷰 즉시 반영. null/'default'/'none'/'기본' 은 v2.2 이전 기본(골드) 복원. */
+  function setRarity(rarity) {
+    let preset = null;
+    if (rarity !== null && rarity !== undefined) {
+      const token = typeof rarity === 'string' ? rarity.trim().toLowerCase() : '';
+      if (!['default', 'none', '기본'].includes(token)) preset = resolveBowstringRarity(rarity);
+    }
+    applyVisuals(effectiveFor(preset), preset);
+    try {
+      if (group.userData && group.userData.glbToolkitBowstring) group.userData.glbToolkitBowstring.rarity = preset ? preset.key : null;
+    } catch (e) { /* 무시 */ }
+    return getRarity();
+  }
+
   function dispose() {
     if (group.parent) group.parent.remove(group);
     unitCyl.dispose(); unitSphere.dispose();
-    matCore.dispose(); matSheen.dispose(); matGlow.dispose();
+    matCore.dispose(); matSheen.dispose(); matGlow.dispose(); matGlow2.dispose();
   }
 
   // 실제 메시 변환에서 노크 끝점 역산 (상태 숫자가 아니라 지오메트리가 움직였는지 검증)
   function nockFromGeometry() {
-    segA[1].mesh.updateMatrix();
-    return new THREE.Vector3(0, 0.5, 0).applyMatrix4(segA[1].mesh.matrix);
+    const coreSeg = segA.find((s) => s.layer === 'core') || segA[0];
+    coreSeg.mesh.updateMatrix();
+    return new THREE.Vector3(0, 0.5, 0).applyMatrix4(coreSeg.mesh.matrix);
   }
+
+  // 초기 등급 시각 상태 반영 (기본이면 v2.1 그대로)
+  applyVisuals(o, initialPreset);
+  if (initialPreset) group.userData.glbToolkitBowstring = { version: MODULE_VERSION, rarity: initialPreset.key };
 
   // ── 검증: draw = 0 · 0.85 · 1 실측 후 초기 draw 복원 ──
   const drawChecks = {};
@@ -2296,7 +2699,7 @@ export function attachBowstring(bowRoot, opts = {}) {
       segRadiusM: radiusM
     };
   }
-  setDraw(o.draw);
+  setDraw(clamp01(isNum(o.draw) ? Number(o.draw) : 0));
 
   const pass = {
     anchorsDetected: fit.method === 'manual-tips' || (!!fit.tips && fit.tips.top.surfaceVertices > 0 && fit.tips.bottom.surfaceVertices > 0),
@@ -2305,77 +2708,94 @@ export function attachBowstring(bowRoot, opts = {}) {
     restContact: fit.stats.restContactMm <= BOWSTRING_STANDARD.restContactMaxMm,
     thicknessOk: radiusM >= BOWSTRING_STANDARD.radiusMinM && radiusM <= BOWSTRING_STANDARD.radiusMaxM
       && radiusM / chordLen <= BOWSTRING_STANDARD.radiusRatioMax,
-    transparentGlow: matCore.transparent === true && matGlow.transparent === true && matSheen.transparent === true
+    transparentGlow: matCore.transparent === true && matGlow.transparent === true && matGlow2.transparent === true && matSheen.transparent === true
       && matCore.opacity >= BOWSTRING_STANDARD.opacityMin && matCore.opacity <= BOWSTRING_STANDARD.opacityMax,
     drawStraight: drawChecks.d0.straightDeviationMm <= BOWSTRING_STANDARD.drawStraightTolMm,
     drawLinear: Math.abs(drawChecks.d0_85.actualDispM - 0.85 * maxDrawM) * 1000 <= BOWSTRING_STANDARD.drawLinearTolMm
       && Math.abs(drawChecks.d1.actualDispM - maxDrawM) * 1000 <= BOWSTRING_STANDARD.drawLinearTolMm,
+    rarityTier: !initialPreset ? true : presetTierPass(initialPreset),
+    rarityRuntime: !initialPreset ? true : runtimeMatches(initialPreset),
     finite: [radiusM, maxDrawM, chordLen, fit.axisTiltDeg, ...fit.anchorA, ...fit.anchorB].every(Number.isFinite)
   };
   const ok = Object.values(pass).every(Boolean);
 
-  const report = {
+  report = {
     id: 'attachBowstring', moduleId: MODULE_ID, version: MODULE_VERSION, ok,
     method: fit.method,
+    rarity: null,
     anchors: { a: fit.anchorA, b: fit.anchorB, gapA_mm: fit.stats.anchorGapAMm, gapB_mm: fit.stats.anchorGapBMm },
     chordLenM: chordLen, chordDir: fit.chordDir, drawDir: fit.drawDir, chordMid: fit.chordMid,
     longAxis: fit.longAxis, planeNormal: fit.planeNormal, axisTiltDeg: fit.axisTiltDeg, heightM: fit.heightM,
     string: {
       radiusM, diameterMm: radiusM * 2000, radiusRatioPct: (radiusM / chordLen) * 100,
-      maxDrawM, segments: 2, layers: layers.map((l) => l.key), nockBead: !!o.nockBead,
-      radiusLayers: { glow: radiusM * o.glowScale, core: radiusM, sheen: radiusM * o.sheenScale }
+      maxDrawM, segments: 2, layers: activeLayerKeys(), nockBead: !!o.nockBead,
+      radiusLayers: {
+        glow: radiusM * layerByKey.glow.scale,
+        glow2: radiusM * layerByKey.glow2.scale,
+        core: radiusM,
+        sheen: radiusM * layerByKey.sheen.scale
+      },
+      nockLight: {
+        enabled: !!o.nockLight && nockLight.intensity > 0,
+        intensity: nockLight.visible ? nockLight.intensity : 0,
+        distance: nockLight.distance,
+        color: '#' + nockLight.color.getHexString()
+      }
     },
-    material: {
-      core: { type: matCore.type, color: '#' + matCore.color.getHexString(), emissive: '#' + matCore.emissive.getHexString(), emissiveIntensity: matCore.emissiveIntensity, transparent: matCore.transparent, opacity: matCore.opacity },
-      glow: { type: matGlow.type, color: '#' + matGlow.color.getHexString(), transparent: matGlow.transparent, opacity: matGlow.opacity, additive: matGlow.blending === THREE.AdditiveBlending },
-      sheen: { type: matSheen.type, color: '#' + matSheen.color.getHexString(), transparent: matSheen.transparent, opacity: matSheen.opacity, additive: matSheen.blending === THREE.AdditiveBlending }
-    },
+    material: materialSnapshot(),
     restContact: { minVertexDistMm: fit.stats.restContactMm },
     drawChecks,
-    pass, standard: BOWSTRING_STANDARD,
+    pass, standard: BOWSTRING_STANDARD, rarityStandard: BOWSTRING_RARITY_STANDARD,
     params: {
       autoDetect: !(Array.isArray(o.tipA) && Array.isArray(o.tipB)),
       tipBandFrac: o.tipBandFrac, radiusFrac: o.radiusFrac, maxDrawFrac: o.maxDrawFrac,
       anchorSinkFrac: o.anchorSinkFrac, glowScale: o.glowScale, sheenScale: o.sheenScale,
-      opacity: o.opacity, glowOpacity: o.glowOpacity, sheenOpacity: o.sheenOpacity, draw: o.draw
+      opacity: o.opacity, glowOpacity: o.glowOpacity, sheenOpacity: o.sheenOpacity, draw: o.draw,
+      rarity: o.rarity || null, emissiveIntensity: Number(o.emissiveIntensity), nockLight: !!o.nockLight
     },
     notes: [
       '그립(활 몸통) 쪽 = +belly · 당김(궁수) 방향 = −belly → drawDir 로 정규화',
       'setDraw(t): 꼭짓점 = chordMid + drawDir × t × maxDrawM, 시위는 앵커–꼭짓점 2세그먼트 V자(신축 허용)',
+      'v2.2: rarity 8단계(일반~신화) — 일반~희귀 무발광 · 세트 중간 오라 · 전설 이상 선명한 발광 + 노크 빛 · 신화 이중 오라',
       '모든 좌표는 활 루트 로컬(실척 m) — root 는 bowRoot 자식(기본)이라 소켓·본에 장착해도 함께 따라감'
     ]
   };
+  syncReport();
+  report.ok = Object.values(report.pass).every(Boolean);
 
   const parent = (o.parent && o.parent.isObject3D) ? o.parent : bowRoot;
   if (o.addToParent && parent) parent.add(group);
   try {
     group.userData.glbToolkitBowstring = {
       version: MODULE_VERSION, method: fit.method, radiusM: r3(radiusM), maxDrawM: r3(maxDrawM),
-      anchors: [fit.anchorA.map(r3), fit.anchorB.map(r3)], drawDir: fit.drawDir.map(r3)
+      anchors: [fit.anchorA.map(r3), fit.anchorB.map(r3)], drawDir: fit.drawDir.map(r3),
+      rarity: o.rarity || null
     };
   } catch (e) { /* 무시 */ }
 
   return {
-    root: group, setDraw, getState, setVisible, dispose, fit, report,
-    materials: { core: matCore, glow: matGlow, sheen: matSheen },
-    layers: { segA, segB, beadCore, beadGlow }
+    root: group, setDraw, setRarity, getRarity, getState, setVisible, dispose, fit, report,
+    materials: { core: matCore, glow: matGlow, glow2: matGlow2, sheen: matSheen },
+    layers: { segA, segB, beadCore, beadGlow, beadGlow2, nockLight }
   };
 }
-
 /** 전 기능 합격 기준 묶음 (LOD·SOCKET·BOWSTRING 기준선 정의 후 조립). */
 export const GLB_TOOLKIT_STANDARD = Object.freeze({
   split: SPLIT_STANDARD, normalize: NORMALIZE_STANDARD, smooth: SMOOTH_STANDARD,
-  lod: LOD_STANDARD, socket: SOCKET_STANDARD, bowstring: BOWSTRING_STANDARD
+  lod: LOD_STANDARD, socket: SOCKET_STANDARD, bowstring: BOWSTRING_STANDARD,
+  bowstringRarity: BOWSTRING_RARITY_STANDARD
 });
 
 /* ───────────────────────── 기본 내보내기 ───────────────────────── */
 
 export default Object.freeze({
   MODULE_ID, MODULE_VERSION, REUSED_WEAPON_MODULE,
-  SPLIT_STANDARD, NORMALIZE_STANDARD, SMOOTH_STANDARD, LOD_STANDARD, SOCKET_STANDARD, BOWSTRING_STANDARD, GLB_TOOLKIT_STANDARD,
+  SPLIT_STANDARD, NORMALIZE_STANDARD, SMOOTH_STANDARD, LOD_STANDARD, SOCKET_STANDARD, BOWSTRING_STANDARD,
+  BOWSTRING_RARITY_STANDARD, GLB_TOOLKIT_STANDARD,
   SPLIT_DEFAULTS, NORMALIZE_DEFAULTS, SMOOTH_DEFAULTS, LOD_DEFAULTS, SOCKET_DEFAULTS, BOWSTRING_DEFAULTS,
+  BOWSTRING_RARITIES, BOWSTRING_RARITY_ORDER,
   HANDEDNESS_CONVENTION, SOCKET_PRESETS, SOCKET_ALIASES,
   splitLeftRightGLB, normalizeEquipGLB, smoothSurfaceGLB, buildLodLevels, computeSocketFit,
-  computeBowstringFit, attachBowstring,
+  computeBowstringFit, attachBowstring, resolveBowstringRarity,
   straightenBladeGLB, measureBladeBend, WEAPON_STRAIGHT_PRESETS, WEAPON_STRAIGHT_STANDARD
 });

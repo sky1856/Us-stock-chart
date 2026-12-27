@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f0d13">
-<title>🧰 glb_toolkit_darkengine.js v2.1 — UV 경계 고정 스무딩 · 자동 LOD · 소켓 자동 피팅 · 활시위 모듈 검수 쇼케이스</title>
+<title>🧰 glb_toolkit_darkengine.js v2.2 — UV 경계 고정 스무딩 · 자동 LOD · 소켓 자동 피팅 · 활시위 등급별 발광 검수 쇼케이스</title>
 <style>
   @font-face {
     font-family: 'NanumGothicDE';
@@ -85,7 +85,7 @@
   .meta .mName { font-size: 15px; font-weight: 800; color: var(--gold); letter-spacing: -0.25px; line-height: 1.16; }
   .meta .mName span { font-size: 11.5px; font-weight: 600; color: rgba(241, 226, 194, 0.72); margin-left: 3px; }
   .meta .mId { font-size: 9px; color: rgba(241, 226, 194, 0.55); font-family: ui-monospace, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .meta .mStats { margin-top: 4px; display: grid; gap: 1px; font-size: 10px; }
+  .meta .mStats { margin-top: 4px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; font-size: 10px; }
   .meta .mStats .r { display: flex; justify-content: space-between; gap: 6px; line-height: 1.42; }
   .meta .mStats .r span { color: rgba(241, 226, 194, 0.62); white-space: nowrap; }
   .meta .mStats .r b { font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
@@ -169,15 +169,15 @@
 </script>
 </head>
 <body>
-<canvas id="gl" aria-label="glb_toolkit_darkengine v2.1 UV 경계 고정 스무딩 · 자동 LOD · 소켓 자동 피팅 · 활시위 모듈 검수 3D 화면"></canvas>
+<canvas id="gl" aria-label="glb_toolkit_darkengine v2.2 UV 경계 고정 스무딩 · 자동 LOD · 소켓 자동 피팅 · 활시위 등급별 발광 검수 3D 화면"></canvas>
 <div id="vignette"></div>
 
 <header id="hud">
   <div id="title">
     <span class="ico" aria-hidden="true">🧰</span>
     <div>
-      <b>glb_toolkit_darkengine.js v2.1 — 경계 고정 스무딩 · 자동 LOD · 소켓 피팅 · 활시위 모듈</b>
-      <small>⑤ 경계 고정 타우빈 · ⑥ buildLodLevels [1.0/0.5/0.25] · ⑦ computeSocketFit 4소켓 · ⑧ attachBowstring 활시위 — v1·v2 API 100% 호환</small>
+      <b>glb_toolkit_darkengine.js v2.2 — 경계 고정 스무딩 · 자동 LOD · 소켓 피팅 · 활시위 등급별 발광</b>
+      <small>⑤ 경계 고정 타우빈 · ⑥ buildLodLevels [1.0/0.5/0.25] · ⑦ computeSocketFit 4소켓 · ⑧ attachBowstring 활시위 + 8단계 등급별 발광(rarity) — v1·v2 API 100% 호환</small>
     </div>
   </div>
   <div id="chips">
@@ -185,7 +185,7 @@
     <span class="chip" id="chip-2"><b>⑥ 자동 LOD 3단계</b><span id="chip-2v">…</span></span>
     <span class="chip" id="chip-3"><b>⑦ 소켓 자동 피팅</b><span id="chip-3v">…</span></span>
     <span class="chip" id="chip-4"><b>v1 4종 호환</b><span id="chip-4v">…</span></span>
-    <span class="chip" id="chip-5"><b>⑧ 활시위 모듈 v2.1</b><span id="chip-5v">…</span></span>
+    <span class="chip" id="chip-5"><b>⑧ 활시위 v2.2 · 등급 8단계</b><span id="chip-5v">…</span></span>
   </div>
 </header>
 
@@ -259,9 +259,9 @@
   <!-- ── Row 3 : ⑧ 활시위 모듈 (v2.1 신규) — 천상의 장궁 b15-wpn-celestial-bow-sf3d.glb ── -->
   <section class="row" id="row-3">
     <div class="meta">
-      <div class="mTag"><i>⑧</i> 활시위 모듈 · attachBowstring (v2.1 신규)</div>
+      <div class="mTag"><i>⑧</i> 활시위 모듈 · attachBowstring (v2.2 등급별 발광)</div>
       <div class="mName">천상의 장궁 <span>b15-wpn-celestial-bow-sf3d.glb</span></div>
-      <div class="mId">auto-pca-tips · 반투명 발광 시위 3레이어 · setDraw(t) V자</div>
+      <div class="mId">auto-pca-tips · 반투명 발광 시위 · setDraw(t) V자 · rarity 8단계</div>
       <div class="mStats">
         <div class="r"><span>팁 앵커 상단 A</span><b class="gold" id="s3-anchorA">–</b></div>
         <div class="r"><span>팁 앵커 하단 B</span><b class="gold" id="s3-anchorB">–</b></div>
@@ -271,6 +271,7 @@
         <div class="r"><span>setDraw(0.85) 이동 · 꺾임</span><b id="s3-draw">–</b></div>
         <div class="r"><span>레이어 · 불투명도</span><b id="s3-mat">–</b></div>
         <div class="r"><span>범용 활 3종</span><b id="s3-generic">–</b></div>
+        <div class="r"><span>등급 8단계 (일반~신화)</span><b id="s3-rarity">–</b></div>
       </div>
       <div class="mPass" id="s3-pass"></div>
     </div>
@@ -283,7 +284,7 @@
 <div id="legend">
   좌표축 = <b class="x">X 빨강</b> · <b class="y">Y 초록</b> · <b class="z">Z 파랑</b> · <b class="gold">금색 상자</b> = 경계 상자 · <b class="gold">금색 치수선</b> = 실척 높이(m) · <b class="gold">점</b> = 피벗 원점 · 왼쪽 = +X(DEF-hand.L) / 오른쪽 = −X(DEF-hand.R) · 정면 = −Z
 </div>
-<div id="boot">glb_toolkit v2.1 — 경계 고정 스무딩 · 자동 LOD · 소켓 피팅 · 활시위를 실행·계측 중…<small>UV seam 틈새 0 · LOD 3단계 [1.0, 0.5, 0.25] · 4소켓 자동 피팅 · ⑧ 활시위 attachBowstring</small></div>
+<div id="boot">glb_toolkit v2.2 — 경계 고정 스무딩 · 자동 LOD · 소켓 피팅 · 활시위 등급별 발광을 실행·계측 중…<small>UV seam 틈새 0 · LOD 3단계 [1.0, 0.5, 0.25] · 4소켓 자동 피팅 · ⑧ 활시위 attachBowstring rarity 8단계</small></div>
 
 <script type="module">
 import * as THREE from 'three';
@@ -291,9 +292,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   splitLeftRightGLB, normalizeEquipGLB, smoothSurfaceGLB, straightenBladeGLB, buildLodLevels, computeSocketFit,
-  attachBowstring, computeBowstringFit,
+  attachBowstring, computeBowstringFit, resolveBowstringRarity,
   MODULE_VERSION, REUSED_WEAPON_MODULE, SPLIT_STANDARD, SMOOTH_STANDARD, NORMALIZE_STANDARD, LOD_STANDARD, SOCKET_STANDARD,
-  BOWSTRING_STANDARD, HANDEDNESS_CONVENTION
+  BOWSTRING_STANDARD, BOWSTRING_RARITIES, BOWSTRING_RARITY_ORDER, BOWSTRING_RARITY_STANDARD, HANDEDNESS_CONVENTION
 } from './src/act1/glb_toolkit_darkengine.js';
 
 const params = new URLSearchParams(location.search);
@@ -304,7 +305,7 @@ const probe = {
   straighten: null, splitGauntlets: null, splitBoots: null, normalize: null,
   smoothLegacy: null, smoothWeld: null, smoothPin: null, smoothPair: null,
   lod: null, sockets: null, handedness: HANDEDNESS_CONVENTION.id,
-  bowstring: null, bowstringGeneric: null, bowManual: null,
+  bowstring: null, bowstringGeneric: null, bowManual: null, bowRarity: null,
   viewports: [], shots: SHOT
 };
 window.__GLB_TOOLKIT__ = probe;
@@ -473,6 +474,7 @@ const bowCloneRest = gltfBow.scene.clone(true);
 const bowCloneDraw = gltfBow.scene.clone(true);
 const bowCloneTip = gltfBow.scene.clone(true);
 const bowCloneManual = gltfBow.scene.clone(true);
+const bowClonePristine = gltfBow.scene.clone(true);   // v2.2 등급 8단계 API 검증용 (시위 부착 전)
 const bowRes = attachBowstring(gltfBow.scene, {});          // 기준 fit·report (원본에 부착)
 const bowRestRes = attachBowstring(bowCloneRest, {});       // 패널 1 — draw 0.00
 bowRestRes.setDraw(0);
@@ -512,6 +514,76 @@ probe.bowstring = {
   drawChecks: bowReport.drawChecks, pass: bowReport.pass, params: bowReport.params,
   restState: bowRestRes.getState(), drawState: bowDrawRes.getState(),
   fitStats: bowFit.stats, tips: bowFit.tips
+};
+
+/* ⑧-b v2.2 등급 프리셋 8단계 — API 레벨 검증 (렌더 미사용 클론) */
+const bowRarityTiers = [];
+for (const key of BOWSTRING_RARITY_ORDER) {
+  const c = bowClonePristine.clone(true);
+  const r = attachBowstring(c, { rarity: key });
+  r.setDraw(0.85);
+  bowRarityTiers.push({
+    key, name: r.report.rarity.name, rank: r.report.rarity.rank, palette: r.report.rarity.palette,
+    glowOn: r.report.rarity.glowOn, aura: r.report.rarity.aura, doubleAura: r.report.rarity.doubleAura,
+    ok: r.report.ok, emissiveIntensity: r.report.material.core.emissiveIntensity,
+    coreColor: r.report.material.core.color, glowOpacity: r.report.material.glow.opacity,
+    glow2Opacity: r.report.material.glow2.opacity, sheenOpacity: r.report.material.sheen.opacity,
+    nockLight: r.report.rarity.params.nockLight, nockLightVisible: !!r.layers.nockLight.visible,
+    glow2Visible: r.layers.segA.filter((s) => s.layer === 'glow2').every((s) => s.mesh.visible),
+    layers: r.report.string.layers.slice(), pass: r.report.pass, getRarityKey: r.getRarity().key
+  });
+  r.dispose();
+}
+const cRt = bowClonePristine.clone(true);
+const rr = attachBowstring(cRt, { rarity: 'common' });
+rr.setDraw(0.85);
+const snapRT = () => ({
+  key: rr.report.rarity.key, ok: rr.report.ok, coreEmissive: rr.materials.core.emissiveIntensity,
+  coreColor: '#' + rr.materials.core.color.getHexString(), opacity: rr.materials.core.opacity,
+  glowOpacity: rr.materials.glow.opacity, glow2Opacity: rr.materials.glow2.opacity, sheenOpacity: rr.materials.sheen.opacity,
+  nockLightVisible: !!rr.layers.nockLight.visible, nockLightIntensity: rr.layers.nockLight.intensity,
+  glow2Visible: rr.layers.segA.filter((s) => s.layer === 'glow2').every((s) => s.mesh.visible),
+  layers: rr.report.string.layers.slice(), stateRarity: rr.getState().rarity
+});
+const rtInitial = snapRT();
+rr.setRarity('신화'); const rtMythic = snapRT();
+rr.setRarity('전설'); const rtLegendary = snapRT();
+rr.setRarity('일반'); const rtCommon = snapRT();
+let rtBogusThrew = false; try { rr.setRarity('bogus'); } catch (e) { rtBogusThrew = true; }
+const rtDraw = rr.getState().draw;
+rr.dispose();
+const cOver = bowClonePristine.clone(true);
+const rOver = attachBowstring(cOver, { rarity: 'legendary', color: 0x00ff00, opacity: 0.5, glowOpacity: 0.11 });
+const over = {
+  ok: rOver.report.ok, rarity: rOver.report.rarity.key, coreColor: rOver.report.material.core.color,
+  opacity: rOver.report.material.core.opacity, glowOpacity: rOver.report.material.glow.opacity,
+  emissiveIntensity: rOver.report.material.core.emissiveIntensity
+};
+rOver.dispose();
+const koOk = ['일반', '고급', '희귀', '영웅', '세트', '전설', '유니크', '신화'].every((n, i) => resolveBowstringRarity(n).key === BOWSTRING_RARITY_ORDER[i]);
+const rT = (k) => bowRarityTiers.find((t) => t.key === k) || {};
+const expectedRarityPalette = { common: '#6B6B6B', uncommon: '#C29B61', rare: '#3B82F6', epic: '#A855F7', set: '#10D97E', legendary: '#F5C542', unique: '#FF6D1A', mythic: '#E53935' };
+const rChecks = {
+  eightTiers: bowRarityTiers.length === 8 && bowRarityTiers.every((t, i) => t.key === BOWSTRING_RARITY_ORDER[i]),
+  palettes: bowRarityTiers.every((t) => t.palette === expectedRarityPalette[t.key]),
+  noGlowLow: ['common', 'uncommon', 'rare'].every((k) => {
+    const t = rT(k);
+    return t.glowOn === false && t.emissiveIntensity === 0 && t.glowOpacity === 0 && t.sheenOpacity === 0 && !t.nockLightVisible;
+  }),
+  epicWeak: (() => { const t = rT('epic'); return t.glowOn === false && t.emissiveIntensity > 0 && t.emissiveIntensity <= BOWSTRING_RARITY_STANDARD.epicMaxEmissive && t.glowOpacity <= BOWSTRING_RARITY_STANDARD.epicMaxGlowOpacity && !t.nockLightVisible; })(),
+  setMedium: (() => { const t = rT('set'); return t.glowOn === true && t.glowOpacity >= BOWSTRING_RARITY_STANDARD.setGlowMin && t.glowOpacity <= BOWSTRING_RARITY_STANDARD.setGlowMax && !t.nockLightVisible; })(),
+  legendaryStrong: (() => { const t = rT('legendary'); return t.glowOn === true && t.palette === '#F5C542' && t.glowOpacity >= BOWSTRING_RARITY_STANDARD.strongGlowMin && t.emissiveIntensity >= BOWSTRING_RARITY_STANDARD.strongEmissiveMin && t.nockLightVisible && t.glow2Opacity === 0; })(),
+  uniqueStrong: (() => { const t = rT('unique'); return t.glowOn === true && t.glowOpacity > BOWSTRING_RARITIES.set.glowOpacity && t.glowOpacity >= BOWSTRING_RARITY_STANDARD.strongGlowMin && t.nockLightVisible && t.glow2Opacity === 0; })(),
+  mythicDouble: (() => { const t = rT('mythic'); return t.glowOn === true && t.doubleAura === true && t.glow2Opacity >= BOWSTRING_RARITY_STANDARD.mythicDoubleAuraMin && t.glow2Visible && t.nockLightVisible && t.layers.includes('glow2'); })(),
+  runtime: rtInitial.key === 'common' && rtInitial.glowOpacity === 0 && rtInitial.coreEmissive === 0 && rtMythic.key === 'mythic' && rtMythic.ok && rtMythic.glow2Visible && rtMythic.glow2Opacity === BOWSTRING_RARITIES.mythic.glow2Opacity && rtMythic.nockLightVisible && rtMythic.layers.includes('glow2') && rtLegendary.key === 'legendary' && rtLegendary.ok && rtLegendary.glow2Opacity === 0 && !rtLegendary.glow2Visible && rtLegendary.nockLightVisible && !rtLegendary.layers.includes('glow2') && rtCommon.key === 'common' && rtCommon.glowOpacity === 0 && !rtCommon.nockLightVisible && rtBogusThrew && Math.abs(rtDraw - 0.85) < 1e-9,
+  override: over.ok && over.rarity === 'legendary' && over.coreColor === '#00ff00' && over.opacity === 0.5 && over.glowOpacity === 0.11 && over.emissiveIntensity === BOWSTRING_RARITIES.legendary.emissiveIntensity,
+  korean: koOk,
+  allOk: bowRarityTiers.every((t) => t.ok && t.pass.rarityTier && t.pass.rarityRuntime && t.getRarityKey === t.key)
+};
+probe.bowRarity = {
+  tiers: bowRarityTiers,
+  runtime: { initial: rtInitial, mythic: rtMythic, legendary: rtLegendary, common: rtCommon, bogusThrew: rtBogusThrew, draw: rtDraw },
+  override: over, korean: koOk, checks: rChecks, allPass: Object.values(rChecks).every(Boolean)
 };
 
 /* ───────────────────────── 행 0 : 스무딩 전/후 근접 ───────────────────────── */
@@ -710,16 +782,20 @@ setChip('chip-4', v1Ok, v1Ok ? `PASS · 직선화 ${num(probe.straighten.afterMa
   const genOk = probe.bowstringGeneric.filter((g) => g.ok).length;
   setText('s3-generic', `${genOk}/3 PASS · 천상·뼈·사냥꾼`);
   document.getElementById('s3-generic').className = genOk === 3 ? 'good' : 'bad';
-  document.getElementById('s3-pass').textContent = R.ok
-    ? `✔ PASS · 9/9 · 자동 팁 검출(${R.method}) · 표면 안착 ${num(R.anchors.gapA_mm)}/${num(R.anchors.gapB_mm)}mm · 직선 이탈 ${num(C0.straightDeviationMm, 3)}mm · draw 0.85 이동 ${num(C85.actualDispM * 1000, 2)}mm(오차 ${num(Math.abs(C85.actualDispM - 0.85 * R.string.maxDrawM) * 1000, 3)}mm) · 수동 오프셋 ${probe.bowManual.ok ? 'PASS' : 'FAIL'}`
+  const rarOk = !!(probe.bowRarity && probe.bowRarity.allPass);
+  setText('s3-rarity', rarOk ? `8/8 PASS · 전설+ 발광 · 신화 이중` : 'FAIL');
+  document.getElementById('s3-rarity').className = rarOk ? 'good' : 'bad';
+  const allPassOk = R.ok && probe.bowManual.ok && genOk === 3 && rarOk;
+  document.getElementById('s3-pass').textContent = allPassOk
+    ? `✔ PASS · ${Object.values(R.pass).filter(Boolean).length}/${Object.keys(R.pass).length} · 자동 팁 검출(${R.method}) · 표면 안착 ${num(R.anchors.gapA_mm)}/${num(R.anchors.gapB_mm)}mm · 직선 이탈 ${num(C0.straightDeviationMm, 3)}mm · draw 0.85 이동 ${num(C85.actualDispM * 1000, 2)}mm(오차 ${num(Math.abs(C85.actualDispM - 0.85 * R.string.maxDrawM) * 1000, 3)}mm) · 등급 8/8 · 수동 오프셋 ${probe.bowManual.ok ? 'PASS' : 'FAIL'}`
     : '✘ 기준선 미달';
-  document.getElementById('s3-pass').classList.toggle('fail', !R.ok);
+  document.getElementById('s3-pass').classList.toggle('fail', !allPassOk);
   setText('badge-3-1', `꺾임 ${num(probe.bowstring.restState.bendAngleDeg, 1)}° · 이탈 ${num(C0.straightDeviationMm, 3)} mm`);
   setText('badge-3-2', `꺾임 ${num(probe.bowstring.drawState.bendAngleDeg, 1)}° · 이동 ${num(probe.bowstring.drawState.displacementM * 1000, 1)} mm`);
   setText('badge-3-3', `앵커 표면거리 ${num(R.anchors.gapA_mm, 2)} mm`);
-  const bowOk = R.ok && probe.bowManual.ok && genOk === 3;
+  const bowOk = allPassOk;
   setChip('chip-5', bowOk, bowOk
-    ? `PASS · 앵커 ${num(R.anchors.gapA_mm)}/${num(R.anchors.gapB_mm)}mm · 지름 ${num(R.string.diameterMm, 2)}mm · V자 ${num(C85.bendAngleDeg, 1)}° · 3/3활`
+    ? `PASS · 앵커 ${num(R.anchors.gapA_mm)}/${num(R.anchors.gapB_mm)}mm · 지름 ${num(R.string.diameterMm, 2)}mm · V자 ${num(C85.bendAngleDeg, 1)}° · 등급 8/8`
     : 'FAIL');
 }
 
