@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Mixamo (mixamorig:*, 65 bones, FBX 7.7) -> warrior-apose-rigged.glb (DEF-*, 53 joints) real mocap retarget.
 
-Three profiles (`python3 retarget.py` = knight, `--pack archer` = archer, `--pack mage` = mage):
+Four profiles (`python3 retarget.py` = knight, `--pack archer` = archer, `--pack mage` = mage, `--pack rogue` = rogue):
   knight  — Mixamo 'Sword And Shield' 17 clips -> knight-mixamo-retarget.json (v11, unchanged output)
   archer  — Mixamo 'Pro Longbow Pack' 16 clips -> archer-mixamo-retarget.json (same JSON format/quantization)
   mage    — Mixamo 'Pro Magic Pack' 16 clips -> mage-mixamo-retarget.json (same JSON format/quantization)
+  rogue   — Mixamo 'Action Adventure Pack' + 7 single clips (rogue stealth/dual-dagger/evasion) -> rogue-mixamo-retarget.json
 
 Method (same as v10 PR #745 — motion curves of the 7 existing clips are NOT changed):
   For every mapped bone b:
@@ -121,6 +122,31 @@ MAGE_CLIPS = [
     ('Standing React Death Forward.fbx', 'Mg_Death', False, 'z'),           # 앞으로 쓰러져 사망 (Z 잠금 + 전신 지면 클램프)
 ]
 
+# ---- rogue: Mixamo 'Action Adventure Pack' 22 clips + 7 single clips (work/mixamo-packs/rogue/) — 16 core clips ----
+# Pack clips carry root motion (no In-Place option in the pack zip) -> walk/run/sneak lock Z/XZ; rolls/dodge/land lock XZ.
+# Single clips: only 'Crouched Walking' was downloaded In-Place; the other 6 carry root motion like the pack.
+# Rolls (Roll / Sprint_Roll / Fall_Roll) flip the whole body over the floor -> 'roll' full-body ground clamp.
+ROGUE_CLIPS = [
+    # ---- 7 single Mixamo clips (single/) ----
+    ('single/Double Dagger Stab.fbx', 'Rg_Dagger_Stab', False, 'z'),              # 쌍단검 찌르기 (Z 23.2cm 반환형 루트모션 잠금)
+    ('single/Stabbing_Knife_RearHand_ReverseGrip.fbx', 'Rg_Reverse_Stab', False, 'z'),  # 역수 칼 찌르기 (Z 25.2cm 잠금)
+    ('single/Crouched Walking.fbx', 'Rg_Crouch_Walk', True, ''),                  # 잠행 걷기 (In-Place 다운로드, 루프)
+    ('single/Stand To Roll.fbx', 'Rg_Roll', False, 'xz'),                         # 서서 앞구르기 회피 (원본 Z 452.5cm)
+    ('single/Sprinting Forward Roll.fbx', 'Rg_Sprint_Roll', False, 'xz'),         # 질주 앞구르기 (원본 Z 580.1cm)
+    ('single/Backflip_Standing.fbx', 'Rg_Backflip', False, ''),                   # 제자리 백플립 (Y 78.5cm 점프 후 원위치)
+    ('single/Dodging Back.fbx', 'Rg_Dodge_Back', False, 'xz'),                    # 뒤로 점프 회피 (원본 Z 233.7cm)
+    # ---- 9 Action Adventure Pack clips (action-adventure-pack/) ----
+    ('action-adventure-pack/idle.fbx', 'Rg_Idle', True, ''),                      # 대기 (4.0s, in-place, 루프)
+    ('action-adventure-pack/walking.fbx', 'Rg_Walk', True, 'z'),                  # 걷기 (Z 184.5cm 잠금, 루프)
+    ('action-adventure-pack/running.fbx', 'Rg_Run', True, 'z'),                   # 달리기 (Z 332.4cm 잠금, 루프)
+    ('action-adventure-pack/idle (4).fbx', 'Rg_Crouch_Idle', True, ''),           # 잠행 대기 (웅크린 idle, in-place, 루프)
+    ('action-adventure-pack/crouched sneaking left.fbx', 'Rg_Sneak_Left', True, 'xz'),   # 잠행 좌측 (X 134.3cm 잠금, 루프)
+    ('action-adventure-pack/crouched sneaking right.fbx', 'Rg_Sneak_Right', True, 'xz'), # 잠행 우측 (X 120.7cm 잠금, 루프)
+    ('action-adventure-pack/falling to roll.fbx', 'Rg_Fall_Roll', False, 'xz'),   # 낙하 후 구르기 (원본 Z 301.6cm)
+    ('action-adventure-pack/jumping up.fbx', 'Rg_Jump', False, ''),               # 점프 도약 (0.233s, in-place)
+    ('action-adventure-pack/hard landing.fbx', 'Rg_Land', False, 'xz'),           # 착지 (원본 Z 38.5cm + X 17.8cm)
+]
+
 # ---- profile selection (env RETARGET_PACK or --pack) ----
 _ARGS = sys.argv[1:]
 PACK = _ARGS[_ARGS.index('--pack') + 1] if '--pack' in _ARGS else _os.environ.get('RETARGET_PACK', 'knight')
@@ -159,9 +185,20 @@ PROFILES = {
         'method': 'same as knight v11: world-delta + anatomical rest-frame alignment (A-pose↔T-pose); hips scaled to leg length; ground-contact clamp, death body clamp; walk/run/sprint/backpedal & attacks/casts/area Z lock, death Z lock; int16-quantized quats/hips',
         'pack': 'Mixamo Pro Magic Pack (16 of 56 clips)',
     },
+    'rogue': {
+        'clips': ROGUE_CLIPS,
+        'mix': '/workspace/work/mixamo-packs/rogue/',
+        'out': 'rogue-mixamo-retarget.json',
+        'version': 1,
+        'l_finger_keep': 1.0,    # 도적: 양손 단검 = 모캡 그립 그대로 유지
+        'body_clamp': {'Rg_Roll': 'roll', 'Rg_Sprint_Roll': 'roll', 'Rg_Fall_Roll': 'roll'},
+        'generator': 'retarget.py — Mixamo Action Adventure Pack + 7 single clips (X Bot 30fps, FBX 7.7) → warrior-apose-rigged.glb (DEF-* 53 joints)',
+        'method': 'same as knight v11: world-delta + anatomical rest-frame alignment (A-pose↔T-pose); hips scaled to leg length; ground-contact clamp, roll full-body clamp (head/spine/shoulders/arms/legs/hands), walk/run/sneak Z-XZ lock, rolls/dodge/land XZ lock; int16-quantized quats/hips',
+        'pack': 'Mixamo Action Adventure Pack (9 of 22) + single rogue clips (7 of 7)',
+    },
 }
 if PACK not in PROFILES:
-    raise SystemExit('unknown pack %r (knight|archer|mage)' % PACK)
+    raise SystemExit('unknown pack %r (knight|archer|mage|rogue)' % PACK)
 CFG = PROFILES[PACK]
 CLIPS = CFG['clips']
 MIX = _os.environ.get('MIXAMO_FBX_DIR', CFG['mix'])
@@ -322,6 +359,14 @@ def main():
             # dive forward: mid-clip the body is horizontal above the ground (chest/head/hands low)
             contacts += [('DEF-hips', 0.115), ('DEF-spine.002', 0.12), ('DEF-spine.003', 0.14), ('DEF-neck', 0.13), ('DEF-head', 0.11),
                          ('DEF-hand.L', 0.05), ('DEF-hand.R', 0.05)]
+        elif clamp_kind == 'roll':
+            # forward roll: the curled body rolls over the floor — shoulders, back, head, knees, forearms and hands all
+            # pass the ground plane (the target DEF torso is longer than Mixamo X Bot, so without this 15~22cm sinks)
+            contacts += [('DEF-thigh.L', 0.12), ('DEF-thigh.R', 0.12), ('DEF-shin.L', 0.12), ('DEF-shin.R', 0.12),
+                         ('DEF-hips', 0.115), ('DEF-spine.001', 0.12), ('DEF-spine.002', 0.12), ('DEF-spine.003', 0.14),
+                         ('DEF-neck', 0.13), ('DEF-head', 0.11), ('DEF-shoulder.L', 0.12), ('DEF-shoulder.R', 0.12),
+                         ('DEF-upper_arm.L', 0.10), ('DEF-upper_arm.R', 0.10),
+                         ('DEF-forearm.L', 0.06), ('DEF-forearm.R', 0.06), ('DEF-hand.L', 0.05), ('DEF-hand.R', 0.05)]
         def fk_worlds(qq, hip_local_world):
             Wt = {}
             def rec(d):
