@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""glb-toolkit-preview.html · bowstring-preview.html 헤드리스 Chromium 실화면 캡처·실측 검증 v2.1 (2026-12-27).
+"""glb-toolkit-preview.html · bowstring-preview.html 헤드리스 Chromium 실화면 캡처·실측 검증 v2.2 (2026-12-27).
 
   python3 qa/capture_glb_toolkit.py            (medieval-guild 폴더에서)
 
@@ -19,12 +19,19 @@
     ⑧-d 범용 활 3종(천상의 장궁 · 뼈 활 · 사냥꾼의 활) 자동 검출 PASS
     ⑧-e 수동 오프셋(tipA·tipB·drawDir · radius · maxDraw) 덮어쓰기 PASS
     ⑧-f bowstring-preview.html — 대기(0) ↔ 당김(0.85) 비교 캡처 · 한글 .ttf 폰트 로드 확인
+  [v2.2 신규 — ⑧+ 활시위 등급별 발광 8단계 (rarity · setRarity)]
+    ⑧-g 등급 프리셋 8단계(일반~신화) 팔레트 일치 · 일반~희귀 무발광 · 영웅 약한 윤기 · 세트 중간 오라 ·
+        전설 #F5C542 선명 발광 + 노크 빛 · 유니크 강한 앰버 + 노크 빛 · 신화 크림슨 이중 오라 + 노크 빛
+    ⑧-h 한글 등급명('일반'~'신화') 별칭 · 명시 옵션(color·opacity·glowOpacity) 우선 ·
+        setRarity 런타임 전환(일반→신화→전설→일반) · 잘못된 이름 예외
+    ⑧-i bowstring-preview.html?view=rarity — 8단계 나란히 비교 캡처(1600×960) · 등급명·발광 ON/OFF 라벨 · 한글 .ttf 폰트
 
 산출(기본 → /workspace/downloads):
-  glb-toolkit-v21-showcase.png       🧰 v2.1 4행 쇼케이스 (1600×1360)
-  glb-toolkit-v21-mobile.png         📱 812×375 가로 모바일 확인(가로 넘침 0)
+  glb-toolkit-v22-showcase.png       🧰 v2.2 4행 쇼케이스 (1600×1360)
+  glb-toolkit-v22-mobile.png         📱 812×375 가로 모바일 확인(가로 넘침 0)
   bowstring-celestial-bow-preview.png 🏹 활시위 대기(직선) vs 당김(V자) 비교 (1600×900)
-  /workspace/work/glb_toolkit_v21_probe.json · /workspace/work/bowstring_preview_probe.json
+  bowstring-rarity-tiers-preview.png  🏆 활시위 등급별 발광 8단계 비교 (1600×960)
+  /workspace/work/glb_toolkit_v22_probe.json · /workspace/work/bowstring_preview_probe.json · /workspace/work/bowstring_rarity_probe.json
 """
 import argparse, functools, http.server, json, os, socketserver, threading, time
 
@@ -101,7 +108,7 @@ PROBE_JS = """() => {
     straighten: P.straighten, splitGauntlets: P.splitGauntlets, splitBoots: P.splitBoots, normalize: P.normalize,
     smoothLegacy: trim(P.smoothLegacy), smoothWeld: trim(P.smoothWeld), smoothPin: trim(P.smoothPin), smoothPair: P.smoothPair,
     lod: P.lod, sockets: P.sockets, socketChecks: P.socketChecks, handedness: P.handedness,
-    bowstring: P.bowstring, bowstringGeneric: P.bowstringGeneric, bowManual: P.bowManual
+    bowstring: P.bowstring, bowstringGeneric: P.bowstringGeneric, bowManual: P.bowManual, bowRarity: P.bowRarity
   };
 }"""
 
@@ -111,11 +118,13 @@ def main():
     ap.add_argument('--root', default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     ap.add_argument('--width', type=int, default=1600)
     ap.add_argument('--height', type=int, default=1360)
-    ap.add_argument('--out', default=f'{DOWNLOADS}/glb-toolkit-v21-showcase.png')
-    ap.add_argument('--mobile-out', default=f'{DOWNLOADS}/glb-toolkit-v21-mobile.png')
+    ap.add_argument('--out', default=f'{DOWNLOADS}/glb-toolkit-v22-showcase.png')
+    ap.add_argument('--mobile-out', default=f'{DOWNLOADS}/glb-toolkit-v22-mobile.png')
     ap.add_argument('--bow-out', default=f'{DOWNLOADS}/bowstring-celestial-bow-preview.png')
-    ap.add_argument('--probe', default='/workspace/work/glb_toolkit_v21_probe.json')
+    ap.add_argument('--rarity-out', default=f'{DOWNLOADS}/bowstring-rarity-tiers-preview.png')
+    ap.add_argument('--probe', default='/workspace/work/glb_toolkit_v22_probe.json')
     ap.add_argument('--bow-probe', default='/workspace/work/bowstring_preview_probe.json')
+    ap.add_argument('--rarity-probe', default='/workspace/work/bowstring_rarity_probe.json')
     ap.add_argument('--wait', type=float, default=240.0)
     ap.add_argument('--no-mobile', action='store_true')
     args = ap.parse_args()
@@ -183,6 +192,43 @@ def main():
         bow['shots'] = [{'name': 'bowstring-preview', 'path': args.bow_out, 'w': 1600, 'h': 900}]
         ctx3.close()
         out['bowstring'] = bow
+
+        # ── ⑧+ 등급별 발광 8단계 비교 페이지 (bowstring-preview.html?view=rarity) ──
+        rar = {'base': base, 'console': [], 'pageerrors': [], 'requestfailed': [], 'http_errors': [], 'info': None, 'ready_seconds': None}
+        ctx4, pg4 = open_page(br, f'{base}/bowstring-preview.html?view=rarity&shot=1', rar, 1600, 960)
+        t4 = time.time()
+        try:
+            pg4.wait_for_function("() => window.__BOWSTRING_PREVIEW__ && window.__BOWSTRING_PREVIEW__.ready === true", timeout=int(args.wait * 1000))
+        except Exception as e:
+            rar['ready_timeout'] = str(e)[:400]
+        rar['ready_seconds'] = round(time.time() - t4, 2)
+        pg4.wait_for_timeout(900)
+        pg4.screenshot(path=args.rarity_out, timeout=180000)
+        rar['info'] = pg4.evaluate("() => window.__BOWSTRING_INFO__()")
+        rar['probe'] = pg4.evaluate("""() => {
+          const P = window.__BOWSTRING_PREVIEW__;
+          return { version: P.version, view: P.view, ready: P.ready, errors: P.errors,
+                   reportOk: P.report && P.report.ok, rarityTiers: P.rarityTiers,
+                   rarityKorean: P.rarityKorean, rarityOverride: P.rarityOverride,
+                   rarityRuntime: P.rarityRuntime, rarityChecks: P.rarityChecks, viewports: P.viewports };
+        }""")
+        rar['labels'] = pg4.evaluate("""() => ({
+          cards: [...document.querySelectorAll('#rarity-board .rcard')].map((el) => ({
+            id: el.id,
+            name: (el.querySelector('.rname') || {}).textContent || '',
+            en: (el.querySelector('.ren') || {}).textContent || '',
+            badge: (el.querySelector('.rbadge b') || {}).textContent || '',
+            badgeClass: (el.querySelector('.rbadge') || {}).className || '',
+            foot: (el.querySelector('.rfoot') || {}).textContent || ''
+          })),
+          statsPass: (document.getElementById('stats-pass') || {}).textContent || '',
+          statsLine: (document.getElementById('stats-line') || {}).textContent || '',
+          titleMain: (document.getElementById('title-main') || {}).textContent || '',
+          modeToggle: (document.getElementById('mode-toggle') || {}).textContent || ''
+        })""")
+        rar['shots'] = [{'name': 'bowstring-rarity-tiers', 'path': args.rarity_out, 'w': 1600, 'h': 960}]
+        ctx4.close()
+        out['rarity'] = rar
         br.close()
     srv.shutdown()
 
@@ -192,6 +238,10 @@ def main():
     if bow:
         with open(args.bow_probe, 'w', encoding='utf-8') as f:
             json.dump(bow, f, ensure_ascii=False, indent=1)
+    rar_out = out.get('rarity') or {}
+    if rar_out:
+        with open(args.rarity_probe, 'w', encoding='utf-8') as f:
+            json.dump(rar_out, f, ensure_ascii=False, indent=1)
 
     p = out.get('probe') or {}
     print(f"ready {out.get('ready_seconds')}s · console {len(out['console'])} · pageerrors {len(out['pageerrors'])} · http4xx {len(out['http_errors'])} · version {p.get('version')}")
@@ -284,7 +334,7 @@ def main():
     print(f"[v2] ⑦ 보강 별칭 'forearm.L' : {'PASS' if al_ok else 'FAIL'}  → {al.get('key')} / {al.get('bone')} · sign {al.get('sign')}")
     fails += 0 if al_ok else 1
 
-    if p.get('version') != '2.1.0':
+    if p.get('version') != '2.2.0':
         print('version mismatch', p.get('version'))
         fails += 1
 
@@ -324,6 +374,19 @@ def main():
     print(f"[v2.1] ⑧-e 수동 오프셋 덮어쓰기 : {'PASS' if bm_ok else 'FAIL'}  method {bm.get('method')} · radius {bm.get('radiusM')}m · maxDraw {bm.get('maxDrawM')}m · draw0.85 이동 {bm.get('d085', 0)*1000:.2f} mm")
     bs_fail += 0 if bm_ok else 1
 
+    # ── ⑧+ v2.2 등급 프리셋 8단계 (toolkit 페이지 API 검증) ──
+    br = p.get('bowRarity') or {}
+    brc = br.get('checks') or {}
+    brt = br.get('tiers') or []
+    br_keys = ['eightTiers', 'palettes', 'noGlowLow', 'epicWeak', 'setMedium', 'legendaryStrong', 'uniqueStrong', 'mythicDouble', 'runtime', 'override', 'korean', 'allOk']
+    br_ok = br.get('allPass') is True and len(brt) == 8 and all(brc.get(k) is True for k in br_keys)
+    print(f"[v2.2] ⑧-g 활시위 등급 프리셋 8단계 : {'PASS' if br_ok else 'FAIL'}  " +
+          ' · '.join(f"{t.get('name')}({t.get('key')}) {t.get('palette')} {'발광ON' if t.get('glowOn') else '발광OFF'} emis{t.get('emissiveIntensity')} glow{t.get('glowOpacity')} nock{'ON' if t.get('nockLightVisible') else 'OFF'}" for t in brt))
+    print(f"   한글 별칭 8/8 {br.get('korean')} · 명시 옵션 우선 {brc.get('override')} · setRarity 런타임 {brc.get('runtime')} (일반→신화→전설→일반 · 잘못된 이름 예외 {((br.get('runtime') or {}).get('bogusThrew'))})")
+    if not br_ok:
+        print('   bowRarity failed checks:', [k for k in br_keys if brc.get(k) is not True])
+    bs_fail += 0 if br_ok else 1
+
     # ── bowstring-preview.html (대기 0 vs 당김 0.85 비교 페이지) ──
     bpage = bow.get('probe') or {}
     brep = bpage.get('report') or {}
@@ -352,6 +415,45 @@ def main():
           f"범용 {sum(1 for g in bgen if g.get('ok'))}/{len(bgen)} · sweep 선형 {'OK' if sw_ok else 'NG'} · .ttf 폰트 {'로드' if ttf_ok else '미로드'} ({', '.join(fonts[:4])})")
     bs_fail += 0 if (bpage_ok and sw_ok and ttf_ok) else 1
     print(f"   산출: {args.bow_out} (1600×900) · probe {args.bow_probe}")
+
+    # ── bowstring-preview.html?view=rarity (등급 8단계 나란히 비교 페이지) ──
+    rar = out.get('rarity') or {}
+    rpage = rar.get('probe') or {}
+    rchk = rpage.get('rarityChecks') or {}
+    rtiers = rpage.get('rarityTiers') or []
+    rlbl = rar.get('labels') or {}
+    rcards = rlbl.get('cards') or []
+    expected_ko = ['일반', '고급', '희귀', '영웅', '세트', '전설', '유니크', '신화']
+    expected_en = ['common', 'uncommon', 'rare', 'epic', 'set', 'legendary', 'unique', 'mythic']
+    expected_pal = ['#6B6B6B', '#C29B61', '#3B82F6', '#A855F7', '#10D97E', '#F5C542', '#FF6D1A', '#E53935']
+    labels_ok = (len(rcards) == 8
+                 and all(c.get('name') == expected_ko[i] and c.get('en') == expected_en[i] for i, c in enumerate(rcards))
+                 and all(c.get('badge') == ('발광 ON' if i >= 4 else '발광 OFF') for i, c in enumerate(rcards))
+                 and all(c.get('badgeClass', '').startswith('rbadge ' + ('on' if i >= 4 else 'off')) for i, c in enumerate(rcards))
+                 and all(expected_pal[i] in (c.get('foot') or '') for i, c in enumerate(rcards))
+                 and '#F5C542' in (rcards[5].get('foot') or '') and '노크 빛 ON' in (rcards[5].get('foot') or '')
+                 and '이중 오라' in (rcards[7].get('foot') or '') and '노크 빛 ON' in (rcards[7].get('foot') or '')
+                 and '발광 OFF' in (rcards[0].get('foot') or ''))
+    rtiers_ok = (len(rtiers) == 8
+                 and all(t.get('key') == expected_en[i] and t.get('name') == expected_ko[i] and t.get('palette') == expected_pal[i] for i, t in enumerate(rtiers))
+                 and all(t.get('reportOk') is True and (t.get('pass') or {}).get('rarityTier') is True and (t.get('pass') or {}).get('rarityRuntime') is True for t in rtiers)
+                 and all(t.get('glowOn') is False for t in rtiers[:4]) and all(t.get('glowOn') is True for t in rtiers[4:]))
+    rfonts = (rar.get('info') or {}).get('fonts') or []
+    rtf_ok = any('NanumGothicDE' in str(f) and 'loaded' in str(f) for f in rfonts)
+    rpage_ok = (rpage.get('version') == '2.2.0' and rpage.get('view') == 'rarity' and rpage.get('reportOk') is True
+                and rchk.get('allPass') is True and rtiers_ok
+                and all(v is True for k, v in rchk.items() if k != 'allPass')
+                and not rar.get('console') and not rar.get('pageerrors') and not rar.get('http_errors')
+                and not (rpage.get('errors') or [])
+                and len(rpage.get('viewports') or []) == 8
+                and labels_ok and rtf_ok)
+    print(f"[v2.2] ⑧-i 등급별 비교 페이지 (view=rarity) : {'PASS' if rpage_ok else 'FAIL'}  ready {rar.get('ready_seconds')}s · cards {len(rcards)}/8 · viewports {len(rpage.get('viewports') or [])} · checks {sum(1 for v in rchk.values() if v)}/{len(rchk)} · labels {'OK' if labels_ok else 'NG'} · .ttf {'로드' if rtf_ok else '미로드'}")
+    print(f"   등급 라벨: " + ' · '.join(f"{(c.get('name') or '')}({c.get('en') or ''})={c.get('badge') or ''}" for c in rcards))
+    print(f"   stats: {(rlbl.get('statsPass') or '')[:70]} · fonts {rfonts[:4]}")
+    if not rpage_ok:
+        print('   rarity debug', json.dumps({'rchk': rchk, 'console': rar.get('console'), 'pageerrors': rar.get('pageerrors'), 'http': rar.get('http_errors'), 'errors': rpage.get('errors'), 'labels': rlbl}, ensure_ascii=False)[:1600])
+    bs_fail += 0 if rpage_ok else 1
+    print(f"   산출: {args.rarity_out} (1600×960) · probe {args.rarity_probe}")
     fails += bs_fail
     if out['console'] or out['pageerrors'] or out['http_errors'] or (p.get('errors') or []):
         print('issues', json.dumps({'console': out['console'][:4], 'pageerrors': out['pageerrors'][:4],
@@ -363,7 +465,7 @@ def main():
         fails += 1
     if fails:
         raise SystemExit(1)
-    print(f"ALL PASS · shots: {args.out} · {args.mobile_out} · {args.bow_out} · probe: {args.probe} · {args.bow_probe}")
+    print(f"ALL PASS · shots: {args.out} · {args.mobile_out} · {args.bow_out} · {args.rarity_out} · probe: {args.probe} · {args.bow_probe} · {args.rarity_probe}")
 
 
 if __name__ == '__main__':
