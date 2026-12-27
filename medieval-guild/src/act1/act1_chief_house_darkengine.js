@@ -1564,25 +1564,32 @@ function buildDoor(ctx) {
   eb.add('beam', bevelBoxGeo(0.22, D.h + 0.06, 0.15, 0.026, 2), m4(xe - 0.01, (D.h + 0.06) / 2 + 0.02, D.z1 + 0.075));
   eb.add('beam', bevelBoxGeo(0.26, 0.17, wD + 0.36, 0.026, 2), m4(xe - 0.02, D.h + 0.085, zc));
   eb.add('beamDark', bevelBoxGeo(0.40, 0.055, wD + 0.16, 0.018, 2), m4(xe - 0.02, 0.032, zc));
-  // 문짝 — 세로 널빤지 4장 + 가로 띠장 2개
+  /* ── #50 문짝(널빤지 4장 + 띠장 + 경첩·고리 손잡이·못) — 별도 피벗(경첩 z0)으로 분리해 열고 닫을 때 스윙한다 ── */
+  const HX = xe + 0.05, HZ = D.z0 + 0.04;
+  const leaf = new THREE.Group(); leaf.name = 'ChiefDoorLeaf';
+  leaf.position.set(HX, 0, HZ);
+  ctx.groups.main.add(leaf);
+  ctx.doorLeaf = leaf; ctx.doorHinge = { x: HX, z: HZ };
+  const lb = createBatch(M);
   const plankKeys = ['oak', 'oakDark', 'oak', 'oakPale'];
   for (let i = 0; i < 4; i++) {
     const z = D.z0 + 0.14 + i * (wD - 0.03) / 4;
-    eb.add(plankKeys[i], bevelBoxGeo(0.062, D.h - 0.16, (wD - 0.04) / 4, 0.016, 2), m4(xe + 0.05, (D.h - 0.16) / 2 + 0.05, z), [rng() * 3, rng() * 3, 1, 1]);
+    lb.add(plankKeys[i], bevelBoxGeo(0.062, D.h - 0.16, (wD - 0.04) / 4, 0.016, 2), m4(xe + 0.05 - HX, (D.h - 0.16) / 2 + 0.05, z - HZ), [rng() * 3, rng() * 3, 1, 1]);
   }
   for (const yy of [0.45, 1.72]) {
-    eb.add('oakDark', bevelBoxGeo(0.052, 0.15, wD - 0.04, 0.018, 2), m4(xe + 0.005, yy, zc));
+    lb.add('oakDark', bevelBoxGeo(0.052, 0.15, wD - 0.04, 0.018, 2), m4(xe + 0.005 - HX, yy, zc - HZ));
     // 철제 경첩 띠 (안쪽 면) + 황동 못
-    eb.add('iron', bevelBoxGeo(0.022, 0.085, 0.78, 0.008, 1), m4(xe - 0.022, yy, D.z0 + 0.46));
-    eb.add('iron', cylMGeo(0.029, 0.029, 0.13, 10), m4(xe + 0.02, yy, D.z0 + 0.04));
-    for (const zz of [D.z0 + 0.16, D.z0 + 0.44, D.z0 + 0.72, D.z0 + 0.96]) eb.add('brass', sphereGeo(0.0135, 6, 5), m4(xe - 0.036, yy, zz));
+    lb.add('iron', bevelBoxGeo(0.022, 0.085, 0.78, 0.008, 1), m4(xe - 0.022 - HX, yy, D.z0 + 0.46 - HZ));
+    lb.add('iron', cylMGeo(0.029, 0.029, 0.13, 10), m4(xe + 0.02 - HX, yy, D.z0 + 0.04 - HZ));
+    for (const zz of [D.z0 + 0.16, D.z0 + 0.44, D.z0 + 0.72, D.z0 + 0.96]) lb.add('brass', sphereGeo(0.0135, 6, 5), m4(xe - 0.036 - HX, yy, zz - HZ));
   }
   // 철제 고리 손잡이 + 백플레이트
-  eb.add('iron', bevelBoxGeo(0.028, 0.20, 0.11, 0.012, 2), m4(xe - 0.005, 1.06, D.z1 - 0.17));
-  eb.add('iron', torusGeo(0.07, 0.016, 7, 16), m4(xe - 0.05, 1.02, D.z1 - 0.17, 0, Math.PI / 2, 0));
-  eb.add('iron', sphereGeo(0.027, 8, 6), m4(xe - 0.005, 1.11, D.z1 - 0.17));
+  lb.add('iron', bevelBoxGeo(0.028, 0.20, 0.11, 0.012, 2), m4(xe - 0.005 - HX, 1.06, D.z1 - 0.17 - HZ));
+  lb.add('iron', torusGeo(0.07, 0.016, 7, 16), m4(xe - 0.05 - HX, 1.02, D.z1 - 0.17 - HZ, 0, Math.PI / 2, 0));
+  lb.add('iron', sphereGeo(0.027, 8, 6), m4(xe - 0.005 - HX, 1.11, D.z1 - 0.17 - HZ));
   // 문 전면 못 장식
-  for (const yy of [0.24, 2.06]) for (let i = 0; i < 4; i++) eb.add('ironDark', sphereGeo(0.0135, 6, 5), m4(xe + 0.014, yy, D.z0 + 0.14 + i * (wD - 0.03) / 4));
+  for (const yy of [0.24, 2.06]) for (let i = 0; i < 4; i++) lb.add('ironDark', sphereGeo(0.0135, 6, 5), m4(xe + 0.014 - HX, yy, D.z0 + 0.14 + i * (wD - 0.03) / 4 - HZ));
+  lb.flush(leaf, 'chiefDoorLeaf');
   // 문틀 위 쇠못 장식
   eb.add('brass', sphereGeo(0.022, 7, 5), m4(xe - 0.13, D.h + 0.085, zc));
 
@@ -2670,7 +2677,7 @@ export function createDarkEngineChiefHouse(a, b) {
   ceilB.flush(groups.ceiling, 'ceiling');
 
   /* ── 상태 · 업데이트 ── */
-  let time = 0, letterHL = 0, disposed = false;
+  let time = 0, letterHL = 0, doorTarget = 0, doorCur = 0, disposed = false;
   const fxRng = mulberry32((seed ^ 0x9e3779b9) >>> 0);
 
   function update(dtRaw) {
@@ -2678,6 +2685,10 @@ export function createDarkEngineChiefHouse(a, b) {
     const dt = clamp(Number(dtRaw) || 0, 0, 0.05);
     time += dt;
     const t = time;
+    /* #50 문짝 스윙 — 경첩 피벗 Y 회전 0(닫힘) → ~107°(바깥으로 열림) */
+    doorCur += (doorTarget - doorCur) * Math.min(1, dt * 7.5);
+    if (ctx.doorLeaf) ctx.doorLeaf.rotation.y = doorCur * 1.87;
+    if (ctx.doorLeakMat) ctx.doorLeakMat.opacity = 0.64 + doorCur * 0.3;
 
     // 3겹 화염 셰이더 시간 · 깜빡임
     for (const m of ctx.flameMats) {
@@ -2796,6 +2807,7 @@ export function createDarkEngineChiefHouse(a, b) {
     groups.west.visible = !(p.x < ROOM.minX - 0.2);
     // 방 밖(디오라마 조감)에서는 천장 들보를 숨겨 내부가 가리지 않게
     groups.ceiling.visible = Math.abs(p.x) <= ROOM.maxX + 0.15 && Math.abs(p.z) <= ROOM.maxZ + 0.15;
+    if (ctx.doorLeaf) ctx.doorLeaf.visible = groups.east.visible || doorCur > 0.02;
   }
 
   function getStats() {
@@ -2845,6 +2857,9 @@ export function createDarkEngineChiefHouse(a, b) {
     update,
     setLetterHighlight,
     getLetterHighlight: () => letterHL,
+    setDoorOpen: (p) => { doorTarget = clamp(Number(p) || 0, 0, 1); return doorTarget; },
+    getDoorOpen: () => doorCur,
+    getDoorTarget: () => doorTarget,
     cullForCamera,
     getStats,
     dispose

@@ -1566,3 +1566,35 @@
   .hv3-cbtn--ult.is-ult-ready .hv3-ult-aura, .hv3-cbtn--ult.is-ult-ready .hv3-ult-ember,
   .hv3-mapmodal__pin{ animation:none; }
 }
+
+/* ═══ #54 《등불의 가호》 15분 버프 링 — 좌상단 HP/MP 바 바로 오른쪽 (평소 숫자 숨김 · 누르면 남은 분 팝오버) ═══ */
+.hv3-buff{
+  position:absolute; z-index:32; border-radius:50%; padding:0; display:flex; align-items:center; justify-content:center;
+  background:radial-gradient(circle at 50% 36%, #2f2314 0%, #140e08 68%, #070605 100%);
+  border:1px solid rgba(226,181,106,.82);
+  box-shadow:0 0 0 1px rgba(5,4,3,.92), 0 4px 10px rgba(0,0,0,.62), inset 0 1px 0 rgba(255,236,190,.2), 0 0 14px rgba(255,196,96,.28);
+  opacity:0; visibility:hidden; pointer-events:none; transition:opacity .28s ease, visibility .28s;
+  filter:drop-shadow(0 3px 5px rgba(0,0,0,.6));
+}
+.hv3-buff.is-on{opacity:1; visibility:visible; pointer-events:auto;}
+.hv3-buff:active{transform:scale(.95);}
+.hv3-buff__ring{position:absolute; left:-4px; top:-4px; width:calc(100% + 8px); height:calc(100% + 8px); transform:rotate(-90deg); pointer-events:none; overflow:visible;}
+.hv3-buff__bg{fill:none; stroke:rgba(74,54,28,.85); stroke-width:2.6;}
+.hv3-buff__fg{fill:none; stroke:#ffd77a; stroke-width:2.9; stroke-linecap:round; filter:drop-shadow(0 0 4px rgba(255,190,90,.9)); transition:stroke-dashoffset .5s linear;}
+.hv3-buff__ico{width:62%; height:62%; display:flex; align-items:center; justify-content:center; pointer-events:none;}
+.hv3-buff__ico svg{width:100%; height:100%; display:block; filter:drop-shadow(0 0 5px rgba(255,200,110,.75));}
+.hv3-buff.is-ending .hv3-buff__fg{animation:hv3BuffBlink .85s ease-in-out infinite;}
+@keyframes hv3BuffBlink{0%,100%{opacity:1;}50%{opacity:.3;}}
+.hv3-buff-pop{
+  position:absolute; z-index:33; pointer-events:none; box-sizing:border-box; padding:9px 12px; border-radius:12px;
+  display:flex; flex-direction:column; gap:3px;
+  background:linear-gradient(180deg, rgba(42,31,18,.72), rgba(12,9,6,.78));
+  border:1px solid rgba(232,192,118,.7);
+  box-shadow:0 8px 22px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,236,190,.22);
+  -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px);
+  opacity:0; transform:translateY(-4px); transition:opacity .18s ease, transform .18s ease;
+}
+.hv3-buff-pop.is-on{opacity:1; transform:none;}
+.hv3-buff-pop__name{font-family:var(--hv3-serif); font-size:13px; color:#ffe6ac; letter-spacing:.02em; line-height:1.2;}
+.hv3-buff-pop__time{font-size:11.5px; font-weight:800; color:#fff4dc; font-variant-numeric:tabular-nums; line-height:1.25;}
+.hv3-buff-pop__fx{font-size:10px; color:#d8c59c; letter-spacing:-.01em; line-height:1.3;}

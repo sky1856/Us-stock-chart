@@ -153,6 +153,10 @@
     subQuest: CFG.SUB_QUESTS.map(function (q) { return { id: q.id, count: 0, done: false }; }),
     tracked: null,            // 명시 추적 키 'm0'|'s1' … null = 자동(QUEST_ORDER 순서 첫 미완료 주 퀘스트 → 서브)
     kills: 0, upgraded: false, letter: false,
+    /* 2026-12-28 #54·#55·#56 — 여신 강림/버프 · 10단계 퀘스트 진행 플래그 · 정찰대장 보상 */
+    goddess: { awakened: false, buffUntil: 0 },
+    q4Accepted: false, q6Accepted: false, pillarNotice: false, act1Done: false,
+    storyClue: null, skillBooks: [], bossReward: null,
     zone: 'cabin', zoneName: '외진 오두막',
     dead: false, deadT: 0,
     frames: 0, fps: 60
@@ -899,6 +903,7 @@
         interact: !!A1.interactVisible,
         interactLabel: A1.interactLabel || ''
       });
+      if (h.setBuff) h.setBuff(goddessBuffHud());
     } else {
       var bhp = el('barHp'), bmp = el('barMp'), bex = el('barExp');
       if (bhp) bhp.querySelector('i').style.transform = 'scaleX(' + clamp(S.hp / S.maxHp, 0, 1) + ')';
@@ -913,8 +918,7 @@
       if (el('pCntMp')) el('pCntMp').textContent = S.potions.mp || 0;
     }
     var expBox = el('a1ExpBar');
-    if (expBox) {
-      expBox.setAttribute('aria-valuenow', String(expPct));
+    if (expBox) {      expBox.setAttribute('aria-valuenow', String(expPct));
       expBox.title = '경험치 ' + S.exp + ' / ' + (S.level >= CFG.MAX_LEVEL ? 'MAX' : expNext) + ' · Lv ' + S.level + ' → ' + Math.min(CFG.MAX_LEVEL, S.level + 1);
     }
     var badge = el('a1HeirBadge');
@@ -947,6 +951,8 @@
 
   A1.upgradeReady = function () {
     if (S.upgraded || !S.heirloom) return false;
+    /* #55 7단계 — 브란의 고블린 야영지 재료 회수(6단계 완료) 뒤에만 화덕에서 연마할 수 있다 */
+    if (!S.quest[5] || !S.quest[5].done) return false;
     var c = CFG.UPGRADE_COSTS[2];
     return S.mats.rustIron >= c.mats.rustIron && S.mats.roughLeather >= c.mats.roughLeather && S.gold >= c.gold;
   };
@@ -1229,17 +1235,38 @@
     } catch (e) {}
   }
 
-  /* ------------------------------------------------------ 퀘스트 */
+  /* ------------------------------------------------------ 퀘스트 (#55 1막 메인 10단계)
+   *  idx 0 상자 → 1 편지 → 2 빛기둥 → 3 들짐승 → 4 화덕 길 → 5 고블린 → 6 유품 연마 → 7 망루 실종 → 8 정찰대장 → 9 최종 보고 */
   function questProgress(idx, n) {
     var q = S.quest[idx], cfg = CFG.QUESTS[idx];
-    if (q.done) return;
+    if (!q || !cfg || q.done) return;
     q.count += (n || 1);
     if (q.count >= cfg.target) {
       q.done = true;
-      toast(icoSvg('scroll') + ' 퀘스트 완료 — ' + cfg.text);
+      toast(icoSvg('scroll') + ' 퀘스트 완료 — ' + cfg.title);
       if (idx === 0) { gainExp(12); }
-      if (idx === 1) { gainExp(30); S.gold += 40; toast(icoSvg('coin') + ' 보상 +40G'); }
-      if (idx === 2) { gainExp(40); }
+      if (idx === 1) { gainExp(20); }
+      if (idx === 2) { gainExp(30); }
+      if (idx === 3) { gainExp(30); S.gold += 40; toast(icoSvg('coin') + ' 보상 +40G'); }
+      if (idx === 4) { gainExp(20); }
+      if (idx === 5) {
+        /* #55 6단계 보상 — 고블린 야영지에서 빼앗긴 재료를 되찾는다 (유품 연마 재료가 반드시 모이도록 보충 · 골드 +80) */
+        var addI = Math.max(0, 8 - (S.mats.rustIron || 0)), addL = Math.max(0, 4 - (S.mats.roughLeather || 0));
+        S.mats.rustIron = (S.mats.rustIron || 0) + addI; S.mats.roughLeather = (S.mats.roughLeather || 0) + addL;
+        S.gold += 80;
+        toast(icoSvg('iron') + ' 빼앗긴 재료를 되찾았다 — 녹슨 철조각 +' + addI + ' · 거친 가죽 +' + addL + ' · ' + icoSvg('coin') + ' +80 G · 브란의 화덕으로 가자');
+        gainExp(60);
+      }
+      if (idx === 6) {
+        gainExp(40);
+        toast(icoSvg('hammer') + ' 브란 — “촌장님이 급하게 찾으시더군. 얼른 가 보게.”');
+      }
+      if (idx === 7) { gainExp(30); }
+      if (idx === 8) { gainExp(60); }
+      if (idx === 9) {
+        S.act1Done = true; gainExp(150); S.gold += 120;
+        toast(icoSvg('lantern') + ' 《아덴성으로 향하는 2막이 열린다》 — 1막 완료 · 보상 ' + icoSvg('coin') + ' +120 G');
+      }
       if (S.tracked === 'm' + idx) S.tracked = null;
       autosave('quest');
     }
@@ -1332,6 +1359,9 @@
     S.maxMp = Math.round(c.base.mp + g.mp * lv + b.mp + sInt * 6);
     S.atk = Math.round((c.base.atk + g.atk * lv + b.atk + sStr * 2.0 + (caster ? sInt * 2.0 : 0)) * 10) / 10;
     S.crit = Math.round((c.base.crit + b.crit + sDex * 0.0025) * 10000) / 10000;
+    /* #54 《등불의 가호》 — 공/방 +10% (15분) */
+    var gbm = goddessBuffActive() ? (CFG.GODDESS_BUFF || { atkMul: 1, defMul: 1 }) : null;
+    if (gbm) { S.atk = Math.round(S.atk * gbm.atkMul * 10) / 10; S.def = Math.round(S.def * gbm.defMul * 10) / 10; }
     S.dodge = st ? st.derived.dodgeChancePct : 0;
     var ms = moveSpeedInfo();
     S.speed = ms.speed;
@@ -1343,6 +1373,7 @@
   function gainExp(n) {
     if (A1.qaNoExp) return;   /* QA 전용 — 테스트용 몹 처치가 레벨·서임 상태를 건드리지 않게 */
     if (S.level >= CFG.MAX_LEVEL) return;
+    n = Math.round(n * (goddessBuffActive() ? ((CFG.GODDESS_BUFF || {}).expMul || 1.15) : 1));   /* #54 경험치 +15% */
     S.exp += n;
     var leveled = false;
     while (S.level < CFG.MAX_LEVEL && S.exp >= CFG.EXP_TO_NEXT[S.level - 1]) {
@@ -2009,10 +2040,25 @@
     });
   }
 
+  /* ── #50 문 출입 고급 연출 (1번 방식) — 문짝 스윙 + 빛줄기 틈 + 주인공 실루엣 0.4s 디졸브 + 문 소리 ── */
+  function playDoorCine(kind) {
+    var d = el('a1DoorCine');
+    DOOR_CINE.active = true; DOOR_CINE.kind = kind || 'door'; DOOR_CINE.t = 0; DOOR_CINE.played++; DOOR_CINE.lastAt = nowMs();
+    if (d) { d.setAttribute('data-kind', DOOR_CINE.kind); d.classList.remove('is-on'); void d.offsetWidth; d.classList.add('is-on'); }
+    clearTimeout(DOOR_CINE.timer);
+    DOOR_CINE.timer = setTimeout(function () { DOOR_CINE.active = false; var x = el('a1DoorCine'); if (x) x.classList.remove('is-on'); }, 560);
+  }
+  function doorSfx() { sfx('door'); layeredSfx('door'); }
+  A1.doorCineState = function () {
+    var d = el('a1DoorCine');
+    var cs = d ? getComputedStyle(d) : null;
+    return { active: DOOR_CINE.active, kind: DOOR_CINE.kind, dur: DOOR_CINE.dur, played: DOOR_CINE.played, lastAt: DOOR_CINE.lastAt, inDom: !!d, cls: d ? d.className : '', opacity: cs ? Number(cs.opacity) : 0 };
+  };
+
   function interactDoor() {
     if (!WORLD.INDOOR.doorOpen) {
       WORLD.INDOOR.doorOpen = true;
-      sfx('door');
+      doorSfx();
       toast(icoSvg('door') + ' 나무 문을 열었다 — 고향 마을이 보인다');
       A1.doorOpening = true;
     }
@@ -2026,9 +2072,12 @@
     player.x = sp.x; player.z = sp.z; player.yaw = sp.yaw;
     A1.mode = 'outdoor';
     A1.doorOpening = false;
+    WORLD.INDOOR.doorOpen = false;
+    playDoorCine('cabin-out');
     sfx('portal');
     setZone('homestead', '고향 마을 길목', '남서쪽 언덕 — 아버지의 오두막 앞');
     toast('바깥 — 익숙한 흙냄새가 난다');
+    syncGoddessWorld();
     A1.updateHud();
     autosave('zone');   /* #67 — 마지막 저장 위치(밖) 갱신 */
   }
@@ -2039,6 +2088,8 @@
     /* 실내 스폰(침대 옆)으로 좌표계도 되돌린다 */
     player.x = W.cabin.spawn.x; player.z = W.cabin.spawn.z; player.yaw = W.cabin.spawn.yaw;
     A1.mode = 'indoor';
+    WORLD.INDOOR.doorOpen = false;
+    playDoorCine('cabin-in');
     sfx('portal');
     setZone('cabin', '외진 오두막', '아버지가 남긴 집 — 등불 하나가 켜져 있다');
     A1.updateHud();
@@ -2047,8 +2098,71 @@
 
   var INDOOR_STATE = { chestDone: false, cinemaDone: false, doorOpen: false };
   var CHIEF_STATE = { letterDone: false, visits: 0 };
+  var CHIEF_MEET = { active: false, t: 0, dur: 1.55, opened: false, done: false, ran: 0, startedAt: 0, finishedAt: 0, glow: 0 };
+  var DOOR_CINE = { active: false, kind: null, t: 0, dur: 0.4, played: 0, lastAt: 0, timer: 0 };
+  var ORDER_POP = { open: false, opens: 0 };
+  var EAST_BOSS = { intro: false, introDone: false, spawned: false, defeated: false, mobId: null, introStartedAt: 0, introEndedAt: 0 };
   Object.defineProperty(A1, 'indoor', { get: function () { return { chestDone: INDOOR_STATE.chestDone, cinemaDone: INDOOR_STATE.cinemaDone, doorOpen: WORLD.INDOOR.doorOpen }; } });
   Object.defineProperty(A1, 'chief', { get: function () { return { letterDone: CHIEF_STATE.letterDone, visits: CHIEF_STATE.visits }; } });
+
+  /* ── #50 촌장집 실내 촌장님 첫 만남 연출 — 시선 줌 · 따뜻한 촛불/등불 빛 번짐 · 부드러운 대사 진입 ── */
+  function finishChiefMeet() {
+    if (!CHIEF_MEET.active) return false;
+    CHIEF_MEET.active = false; CHIEF_MEET.done = true; CHIEF_MEET.finishedAt = nowMs(); CHIEF_MEET.glow = 0;
+    if (WORLD.setChiefMeet) WORLD.setChiefMeet(false);
+    var g = el('a1ChiefGlow'); if (g) { g.classList.remove('is-on'); g.style.opacity = '0'; }
+    if (WORLD.cam) { WORLD.cam.fov = 46; WORLD.cam.updateProjectionMatrix(); }
+    return true;
+  }
+  function startChiefMeet() {
+    if (CHIEF_MEET.active || CHIEF_MEET.done) return false;
+    CHIEF_MEET.active = true; CHIEF_MEET.t = 0; CHIEF_MEET.opened = false; CHIEF_MEET.ran++; CHIEF_MEET.startedAt = nowMs();
+    if (WORLD.setChiefMeet) WORLD.setChiefMeet(true);
+    var g = el('a1ChiefGlow'); if (g) g.classList.add('is-on');
+    sfx('ui');
+    return true;
+  }
+  function _sm01(u) { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); }
+  function chiefMeetCamOverride(dt, px, pz) {
+    if (!CHIEF_MEET.active) return null;
+    var u = _sm01(CHIEF_MEET.t / 0.72);
+    var tx = clamp(px, -2.4, 2.6), tz = clamp(pz, -1.6, 2.2);
+    var gx = tx * 0.40 + 0.85, gz = tz + 3.15 + 1.75;
+    var basePos = [clamp(gx, -1.6, 3.0), 3.45, clamp(gz, 5.2, 6.55)];
+    var baseAim = [tx * 0.46 + 0.22, 0.86, tz * 0.46 - 0.32];
+    var meetPos = [1.62, 1.70, 0.92], meetAim = [0.52, 1.24, -2.55];
+    var pos = _lerp3(basePos, meetPos, u), aim = _lerp3(baseAim, meetAim, u);
+    var fov = 46 + (37 - 46) * u;
+    if (WORLD.cam && Math.abs(WORLD.cam.fov - fov) > 0.01) { WORLD.cam.fov = fov; WORLD.cam.updateProjectionMatrix(); }
+    return { pos: pos, aim: aim, snap: true };
+  }
+  function advanceChiefMeet(dt) {
+    if (!CHIEF_MEET.active) return;
+    CHIEF_MEET.t += dt;
+    var env = Math.sin(Math.min(1, CHIEF_MEET.t / CHIEF_MEET.dur) * Math.PI);
+    CHIEF_MEET.glow = Math.round(env * 1000) / 1000;
+    var g = el('a1ChiefGlow'); if (g) g.style.opacity = String((0.78 * env).toFixed(3));
+    if (!CHIEF_MEET.opened && CHIEF_MEET.t >= 0.95) {
+      CHIEF_MEET.opened = true;
+      finishChiefMeet();
+      openLetterPopup();
+      return;
+    }
+    if (CHIEF_MEET.t >= CHIEF_MEET.dur) finishChiefMeet();
+  }
+  /* QA — #50 촌장 첫 만남 연출을 원하는 시점(t초)에 멈춰 캡처(시간 0 배율과 함께 사용) */
+  A1.qaSeekChiefMeet = function (t) {
+    if (!CHIEF_MEET.active) return null;
+    CHIEF_MEET.t = clamp(Number(t) || 0, 0, 0.94);
+    var env = Math.sin(Math.min(1, CHIEF_MEET.t / CHIEF_MEET.dur) * Math.PI);
+    CHIEF_MEET.glow = Math.round(env * 1000) / 1000;
+    var g = el('a1ChiefGlow'); if (g) g.style.opacity = String((0.78 * env).toFixed(3));
+    return A1.chiefMeetState();
+  };
+  A1.chiefMeetState = function () {
+    var g = el('a1ChiefGlow');
+    return { active: CHIEF_MEET.active, t: Math.round(CHIEF_MEET.t * 100) / 100, dur: CHIEF_MEET.dur, opened: CHIEF_MEET.opened, done: CHIEF_MEET.done, ran: CHIEF_MEET.ran, glow: CHIEF_MEET.glow, glowEl: !!g, glowOn: !!(g && g.classList.contains('is-on')), camFov: WORLD.cam ? Math.round(WORLD.cam.fov * 10) / 10 : null };
+  };
 
   /* ── 촌장집 실내 진입/퇴장 + 「아버지의 편지」 수령 팝업 ── */
   function enterChiefHouse() {
@@ -2060,22 +2174,33 @@
     player.x = an.spawn.x; player.z = an.spawn.z; player.yaw = an.spawn.yaw;
     A1.mode = 'chief';
     CHIEF_STATE.visits++;
+    if (WORLD.kickChiefDoor) WORLD.kickChiefDoor();
+    playDoorCine('chief-in');
     setZone('chiefHouse', '촌장집', '촌장의 서재 — 벽난로와 아덴 지도가 놓인 방');
     toast(icoSvg('door') + ' 촌장집에 들어섰다');
-    sfx('door'); sfx('portal');
+    doorSfx(); sfx('portal');
+    /* #50 촌장님 첫 만남 연출 — 편지 받기 전 첫 방문에서만 */
+    if (!CHIEF_STATE.letterDone && !CHIEF_MEET.done && !LETTER_POP.open) startChiefMeet();
     A1.updateHud();
     autosave('zone');   /* #67 — 마지막 저장 위치(촌장집 안) 갱신 */
   }
   function exitChiefHouse() {
     if (A1.mode !== 'chief') return;
+    if (CHIEF_MEET.active) finishChiefMeet();
     WORLD.exitChiefHouse(player.group);
     if (player.heroRig && player.heroRig.setScene) player.heroRig.setScene(WORLD.scene);
     var sp = (CFG.CHIEF_HOUSE && CFG.CHIEF_HOUSE.exit) || { x: 1.86, z: -10.19, yaw: -0.134 };
     player.x = sp.x; player.z = sp.z; player.yaw = sp.yaw;
     A1.mode = 'outdoor';
+    playDoorCine('chief-out');
     setZone('village', '작은 고향 마을', '촌장집 앞 — 촌장의 서재에서 돌아왔다');
+    if (pillarActive()) {
+      if (!S.pillarNotice) { S.pillarNotice = true; autosave('quest'); }
+      toast(icoSvg('lantern') + ' 광장 중앙에 빛이 보인다 — 촌장님이 말한 알 수 없는 빛이다');
+    }
     toast(icoSvg('door') + ' 촌장집 밖으로 나섰다');
-    sfx('door'); sfx('portal');
+    doorSfx(); sfx('portal');
+    syncGoddessWorld();
     A1.updateHud();
     autosave('zone');   /* #67 — 마지막 저장 위치(촌장집 밖) 갱신 */
   }
@@ -2102,28 +2227,76 @@
     if (CHIEF_STATE.letterDone) return;
     CHIEF_STATE.letterDone = true;
     S.letter = true;
-    questProgress(3, 1);   // 주 퀘스트 4 「촌장님의 편지」 완료
+    questProgress(1, 1);   /* #55 2단계 「촌장님께 온 편지」 완료 */
     if (WORLD.setChiefLetterHighlight) WORLD.setChiefLetterHighlight(1, 9);
     sfx('level');
-    toast(icoSvg('lantern') + ' 「아버지의 편지」를 받았다 — 주 퀘스트 「고향의 아침」을 이어가자');
+    toast(icoSvg('lantern') + ' 「아버지의 편지」를 받았다 — 촌장님의 말씀을 더 들어 보자');
     A1.updateHud();
     /* ② 이어서 촌장님: “아버지가 너에게 남긴 마지막 기술서다” → 기본 기술서 수령 → 9시 주력 스킬 해금·등록 */
     if (!S.unlocked.skillBook) openSkillBookPopup();
   }
+  /* ── #55 1막 메인 10단계 — 촌장 대화 라우팅 (의뢰는 사람에게 · 여신은 등불·축복만) ── */
+  function chiefSay(line) { toast(icoSvg('scroll') + ' 촌장 — ' + line); }
   function chiefInteract() {
     var tgt = WORLD.chiefTarget ? WORLD.chiefTarget(player.x, player.z, CHIEF_STATE.letterDone) : null;
     if (tgt === 'chiefDoor') { exitChiefHouse(); return; }
     if (tgt === 'chief' || tgt === 'chiefAfter') {
       var C = CFG.CHIEF_HOUSE || {};
+      /* 2단계 — 편지 전달 → 기본 기술서 */
       if (!CHIEF_STATE.letterDone) {
-        toast(icoSvg('scroll') + ' 촌장 — ' + (C.greeting || '…자네 왔는가. 네 아버지가 남긴 편지를 맡겨 두었지.'));
-        openLetterPopup();
-      } else if (!S.unlocked.skillBook && !SKILLBOOK_POP.open) {
-        toast(icoSvg('scroll') + ' 촌장 — 아버지가 너에게 남긴 마지막 기술서다. 이제 네 손에 쥐여 주겠네.');
-        openSkillBookPopup();
-      } else {
-        toast(icoSvg('scroll') + ' 촌장 — ' + (C.afterLine || '편지는 잘 보았나? 네 아버지는 끝까지 고향을 지킨 기사였네.'));
+        chiefSay(C.greeting || '…자네 왔는가. 네 아버지가 남긴 편지를 맡겨 두었지. 이제 자네가 찾아왔으니 돌려주겠네.');
+        openLetterPopup(); return;
       }
+      if (!S.unlocked.skillBook && !SKILLBOOK_POP.open) {
+        chiefSay('아버지가 너에게 남긴 마지막 기술서다. 이제 네 손에 쥐여 주겠네.');
+        openSkillBookPopup(); return;
+      }
+      /* 3단계 — 광장의 빛 조사 안내 */
+      if (!S.quest[2].done) {
+        chiefSay('요즘 광장에 알 수 없는 빛이 새어 나오고 있다네. 성소 앞에 빛기둥이 솟았으니 그곳을 살펴봐 주겠나?');
+        return;
+      }
+      /* 4단계 — 들짐승 소식 (수락 → 처치 5) */
+      if (!S.quest[3].done) {
+        if (!S.q4Accepted) {
+          S.q4Accepted = true;
+          chiefSay('마을 앞 들짐승들이 밤마다 울타리를 넘는다네. 아이들이 들길조차 건너지 못하고 있어. 크게 다치기 전에 다섯 마리만 물리쳐 주게. 동쪽 문 밖 초보 사냥터일세.');
+          autosave('quest'); A1.updateHud();
+        } else {
+          chiefSay('마을 앞 들판의 들짐승은 다섯 마리일세. 아직 모자라니 동쪽 문 밖 초보 사냥터를 살펴보게.');
+        }
+        return;
+      }
+      /* 5단계 — 복귀 보고 → 브란 안내 */
+      if (!S.quest[4].done) {
+        chiefSay('덕분에 마을 문을 열어 둘 수 있겠군. 그런데 그 유품은 아직 제 힘을 품지 못했어. 브란의 화덕에 들러 보게. 자네 아버지도 그 사람에게 물건을 맡겼지.');
+        questProgress(4, 1); return;
+      }
+      /* 6·7단계 — 브란의 부탁 진행 중 */
+      if (!S.quest[5].done) {
+        chiefSay('브란의 화덕에 다녀왔나? 고블린 야영지에서 빼앗긴 재료를 되찾아야 유품을 벼릴 수 있다네.');
+        return;
+      }
+      if (!S.quest[6].done) {
+        chiefSay('유품을 아직 벼리지 않았군. 브란의 화덕으로 가서 아버지의 유품을 연마하게.');
+        return;
+      }
+      /* 8단계 — 망루 실종 조사 의뢰 */
+      if (!S.quest[7].done) {
+        chiefSay('얼마 전부터 동쪽 망루에서 사람들이 사라지고 있네. 어젯밤에는 성에서 온 전령도 사라졌지. 누구의 손이 닿았는지 알아봐 주게.');
+        questProgress(7, 1); return;
+      }
+      /* 9단계 진행 중 안내 */
+      if (!S.quest[8].done) {
+        chiefSay('동쪽 망루의 잿빛 깃발… 그 정찰대장을 꺾어야 사람들이 돌아올 수 있네. 조심하게.');
+        return;
+      }
+      /* 10단계 — 최종 보고 → 2막 오픈 */
+      if (!S.quest[9].done) {
+        chiefSay('이 봉랍과 잿빛 깃발… 아덴성 사람들의 일이 틀림없어. 왕께서 모습을 감추셨다는 소문까지 있지. 자네 아버지의 문장과 이 표식이 닮은 건 우연이 아닐 걸세. 성으로 가서 진실을 찾아보게.');
+        questProgress(9, 1); return;
+      }
+      chiefSay(C.afterLine || '편지는 잘 보았나? 네 아버지는 끝까지 고향을 지킨 기사였네.');
     }
   }
   A1.enterChiefNow = function () { if (A1.mode === 'chief') exitChiefHouse(); else if (A1.mode === 'outdoor') enterChiefHouse(); return A1.mode; };
@@ -2136,11 +2309,22 @@
     if (W.chiefHouse && dist(player.x, player.z, W.chiefHouse.doorX, W.chiefHouse.doorZ) < W.chiefHouse.doorR) { enterChiefHouse(); return; }
     if (dist(player.x, player.z, INN_DOOR.x, INN_DOOR.z) < INN_DOOR.r) { zoneTravel('inn', 'fromVillage', { via: 'inn_door' }); return; }
     var G = CFG.GODDESS;
-    if (G && dist(player.x, player.z, G.x, G.z) < G.r) { interactGoddess(); return; }
+    if (goddessAwakened() && G && dist(player.x, player.z, G.x, G.z) < G.r) { interactGoddess(); return; }
+    var PL = CFG.PILLAR;
+    if (pillarActive() && PL && dist(player.x, player.z, PL.x, PL.z) < 2.8) { startPillarDescent('interact'); return; }
     if (dist(player.x, player.z, W.forge.x, W.forge.z) < W.forge.r) {
       subQuestProgress('forge', 1);
       if (A1.upgradeReady()) { doUpgrade(); return; }
       var c = CFG.UPGRADE_COSTS[2];
+      if (!S.quest[4].done) {
+        toast(icoSvg('hammer') + ' 대장간 화덕 — 아직 연마할 수 없다 · 촌장님의 심부름을 먼저 마치고 브란에게 물어보자');
+        return;
+      }
+      if (!S.quest[5].done) {
+        toast(icoSvg('hammer') + ' 대장간 화덕 — 연마할 유품 재료가 없다 · 불 곁에 선 대장장이 브란에게 말을 걸어 보자');
+        return;
+      }
+      if (S.upgraded) { toast(icoSvg('hammer') + ' 대장간 화덕 — 유품은 이미 은빛으로 벼려졌다'); return; }
       toast(icoSvg('hammer') + ' 대장간 화덕 — 연마 재료: ' + icoSvg('iron') + '녹슨 철조각 ' + S.mats.rustIron + '/' + c.mats.rustIron + ' · ' + icoSvg('leather') + '거친 가죽 ' + S.mats.roughLeather + '/' + c.mats.roughLeather + ' · ' + icoSvg('coin') + S.gold + '/' + c.gold);
       return;
     }
@@ -2171,17 +2355,49 @@
     if (npc) { openNpcTalk(npc.id); return; }
   }
 
-  /* ------------------------------------------------------ 여신 초코 (광장 모닥불 곁 사당) — 강림 시네마(@MUSE · 13.5초) · 축복
-   * window.ACT1_HOOKS.playGoddessDescent 는 act1.html 의 공용 시네마 오버레이(#a1FlashVideo · Skip ›)로
-   * assets/video/goddess-descent.mp4 를 재생한다.
-   *  · 광장 중앙 여신 성소 바로 앞(반경 ~4m) 도달 시 자동 1회(maybeAutoGoddessDescent) — 영상 없이 지나치거나 Skip 했으면 사당 상호작용에서 다시 재생
-   *  · 마지막엔 언제나 축복(HP/MP 완전 회복 + 황금 메시지 + 서브 퀘스트 완료). 영상이 실패해도 축복은 그대로.
-   *  · A1.replayGoddessDescent() — 언제든 강림 영상 다시 보기 */
+  /* ------------------------------------------------------ 여신 초코 (광장 성소) — #54 스토리 게이팅 · 13.5초 강림 · 《등불의 가호》
+   *  · 촌장님 대화(2단계) 완료 전: 여신 비노출 (빈 성소 · 은은한 잠든 빛)
+   *  · 2단계 완료 후: 광장 중앙(CFG.PILLAR 0, 0.5)에 빛기둥 → 4m 접근(또는 빛기둥 살펴보기) → 13.5초 강림 시네마
+   *    → 영상 종료 직후 여신 초코 3D 가 광장 성소 자리에 등장 + 《여신의 등불》 지급 + 3단계 완료
+   *  · 이후 여신에게 말 걸기: HP/MP 완전 회복 + 15분 《등불의 가호》 (공/방 +10% · 경험치 +15%)
+   *  · window.ACT1_HOOKS.playGoddessDescent 는 act1.html 의 공용 시네마 오버레이(#a1FlashVideo · Skip ›)로
+   *    assets/video/goddess-descent.mp4 를 재생한다. */
   var GODDESS_FX = {
     active: false, source: null, hookError: null, blessings: 0, lastBlessingAt: 0,
     autoPlayed: false, autoSeen: false, autoSkipped: false, descents: 0, lastDescentSrc: null
   };
+  function goddessAwakened() { return !!(S.goddess && S.goddess.awakened); }
+  function goddessBuffRemainMs() {
+    if (!S.goddess || !S.goddess.buffUntil) return 0;
+    return Math.max(0, S.goddess.buffUntil - Date.now());
+  }
+  function goddessBuffActive() { return goddessBuffRemainMs() > 0; }
+  function pillarActive() { return !!(S.quest[1] && S.quest[1].done && !goddessAwakened()); }
+  function syncGoddessWorld() {
+    var outdoor = A1.mode === 'outdoor';
+    if (WORLD.setGoddessPresence) WORLD.setGoddessPresence({ awakened: goddessAwakened(), outdoor: outdoor });
+    if (WORLD.setLightPillar) WORLD.setLightPillar(pillarActive() && outdoor);
+  }
+  function goddessBuffHud() {
+    var rem = goddessBuffRemainMs();
+    if (!(rem > 0)) return { active: false, remainMs: 0, totalMs: 0 };
+    return { active: true, remainMs: rem, totalMs: (CFG.GODDESS_BUFF || {}).durationMs || 900000, label: (CFG.GODDESS_BUFF || {}).name || '등불의 가호' };
+  }
+  function tickGoddessBuff() {
+    if (S.goddess && S.goddess.buffUntil && Date.now() >= S.goddess.buffUntil) {
+      S.goddess.buffUntil = 0; recalcStats();
+      toast(icoSvg('lantern') + ' 《등불의 가호》가 잦아들었다 — 여신에게 다시 기도하면 다시 받을 수 있다');
+      autosave('quest');
+      A1.updateHud();
+    }
+  }
   function playGoddessDescentCinema(source, onDone) {
+    /* QA 전용 — 헤드리스 저속 환경에서 영상 디코딩 부하 없이 강림 완료 경로를 검증(실기기·일반 브라우저 미설정) */
+    if (window.ACT1_QA_NO_VIDEO && typeof onDone === 'function') {
+      GODDESS_FX.active = true; GODDESS_FX.source = source; GODDESS_FX.descents++; GODDESS_FX.lastDescentSrc = 'qa-no-video';
+      setTimeout(function () { GODDESS_FX.active = false; onDone(true, { skipped: true, qa: true }); }, 80);
+      return true;
+    }
     var hooks = window.ACT1_HOOKS || {};
     var hook = hooks.playGoddessDescent;
     if (typeof hook !== 'function' || GODDESS_FX.active) { if (typeof onDone === 'function') onDone(false); return false; }
@@ -2206,50 +2422,54 @@
       return true;
     } catch (err) { fallback(err); return false; }
   }
-  /* 마을 광장(모닥불·사당 반경)에 처음 들어서면 강림 시네마가 저절로 한 번 재생된다 */
-  function maybeAutoGoddessDescent() {
-    if (GODDESS_FX.autoPlayed || GODDESS_FX.active || FLASH.active || S.dead || A1.bagOpen) return;
-    if (SKILLBOOK_POP.open || RELIC_POP.open) return;
-    if (A1.mode !== 'outdoor') return;
-    var G = CFG.GODDESS; if (!G) return;
-    var pop = el('a1ItemPop'); if (pop && !pop.classList.contains('a1-hidden')) return;
-    var hooks = window.ACT1_HOOKS || {};
-    if (typeof hooks.playGoddessDescent !== 'function') return;
-    /* 2026-12-25 지시: 마을 문(입구)을 들어오자마자 재생하지 않고, 광장 중앙 여신 성소 바로 앞(반경 ~4m)까지 걸어가야 강림 시네마 재생 */
-    var autoR = (G.autoR || 4.0);
-    if (dist(player.x, player.z, G.x, G.z) > autoR) return;
-    GODDESS_FX.autoPlayed = true; GODDESS_FX.autoSeen = true;
-    var played = playGoddessDescentCinema('auto', function (ok) {
-      if (ok) {
-        toast(icoSvg('lantern') + ' 여신 초코가 광장에 내려섰다 — 모닥불 곁 사당');
-        /* 2026-12-26 — 13.5초 강림 시네마 완료 직후: 《여신의 등불》 1단계 하사 → 12시 필살기 불씨 점화·해금
-         * (HP/MP 축복 회복은 기존처럼 사당 기도에서) */
-        grantGoddessLantern();
-      }
-    });
-    if (!played) GODDESS_FX.autoSkipped = true;
+  function finishGoddessDescent(ok) {
+    if (goddessAwakened()) return;
+    S.goddess.awakened = true;
+    syncGoddessWorld();
+    if (ok) toast(icoSvg('lantern') + ' 여신 초코가 광장 성소에 내려섰다 — 이제 여신에게 말을 걸 수 있다');
+    else toast(icoSvg('lantern') + ' 광장에 빛이 내려앉았다 — 여신 초코가 성소에 모습을 드러냈다');
+    sfx('level');
+    grantGoddessLantern();     /* 《여신의 등불》 1단계 하사 → 12시 필살기 점화·해금 */
+    questProgress(2, 1);       /* 3단계 「광장 중앙의 빛」 완료 */
+    autosave('quest');
+    A1.updateHud();
+  }
+  function startPillarDescent(source) {
+    if (GODDESS_FX.active || goddessAwakened() || !pillarActive()) return false;
+    GODDESS_FX.autoPlayed = true; GODDESS_FX.autoSeen = true; GODDESS_FX.autoSkipped = false;
+    syncGoddessWorld();   /* 강림 동안 빛기둥은 잦아든다 */
+    var played = playGoddessDescentCinema(source || 'pillar', function (ok) { finishGoddessDescent(!!ok); });
+    return played || goddessAwakened();
+  }
+  function maybeAutoPillarDescent() {
+    if (A1.mode !== 'outdoor' || GODDESS_FX.active || FLASH.active || S.dead || A1.bagOpen) return false;
+    if (SKILLBOOK_POP.open || RELIC_POP.open || LETTER_POP.open || ORDER_POP.open || CHIEF_MEET.active || WAKE.active || CHEST_CINE.active || NPC_TALK.open) return false;
+    var pop = el('a1ItemPop'); if (pop && !pop.classList.contains('a1-hidden')) return false;
+    if (!pillarActive()) return false;
+    var P = CFG.PILLAR; if (!P) return false;
+    if (dist(player.x, player.z, P.x, P.z) > (P.r || 4.0)) return false;
+    return startPillarDescent('pillar');
   }
   function applyGoddessBlessing() {
     S.hp = S.maxHp; S.mp = S.maxMp;
-    GODDESS_FX.blessings++;
-    GODDESS_FX.lastBlessingAt = nowMs();
+    var B = CFG.GODDESS_BUFF || { durationMs: 900000, name: '등불의 가호' };
+    S.goddess.buffUntil = Date.now() + (B.durationMs || 900000);
+    recalcStats();
+    GODDESS_FX.blessings++; GODDESS_FX.lastBlessingAt = nowMs();
     dmgNumber(player.x, 1.95, player.z, '축복', 'heal');
     var G = CFG.GODDESS || {};
     toast(icoSvg('lantern') + ' 여신 초코 — ' + (G.blessing || '그 등불은 아직 꺼지지 않았어. 내가 네 길을 비춰 줄게.'));
+    toast(icoSvg('lantern') + ' 《' + (B.name || '등불의 가호') + '》 — 15분 · 공격력 +10% · 방어력 +10% · 경험치 +15%');
     sfx('level');
     subQuestProgress('goddess', 1);
-    grantGoddessLantern();     /* 《여신의 등불》 1단계 하사 → 12시 필살기 점화·해금 (1회) */
+    autosave('quest');
     A1.updateHud();
   }
   function interactGoddess() {
     if (S.dead) return;
-    var hooks = window.ACT1_HOOKS || {};
-    var hook = hooks.playGoddessDescent;
-    if (typeof hook === 'function' && !GODDESS_FX.active && (!GODDESS_FX.autoSeen || GODDESS_FX.autoSkipped)) {
-      /* 강림 영상을 아직 보지 않았거나 자동 재생을 Skip 했으면 사당 기도에서 다시 보여 준다(다시보기) */
-      GODDESS_FX.autoSeen = true; GODDESS_FX.autoSkipped = false;
-      var played = playGoddessDescentCinema('shrine', function () { applyGoddessBlessing(); });
-      if (played) return;
+    if (!goddessAwakened()) {
+      toast(icoSvg('lantern') + ' 광장 성소는 고요하다 — 아직 빛은 잠들어 있다');
+      return;
     }
     GODDESS_FX.source = 'direct';
     applyGoddessBlessing();
@@ -2262,18 +2482,30 @@
     return played ? A1.goddessShrine() : null;
   };
   A1.goddessShrine = function () {
-    var G = CFG.GODDESS || {};
+    var G = CFG.GODDESS || {}, P = CFG.PILLAR || {};
     var info = WORLD.goddessInfo ? WORLD.goddessInfo() : {};
+    var br = goddessBuffRemainMs();
+    var pi = (WORLD.pillarInfo ? WORLD.pillarInfo() : {});
     return Object.assign({}, info, {
       active: GODDESS_FX.active, source: GODDESS_FX.source, hookError: GODDESS_FX.hookError,
       blessings: GODDESS_FX.blessings, lastBlessingAt: GODDESS_FX.lastBlessingAt,
       autoPlayed: GODDESS_FX.autoPlayed, autoSeen: GODDESS_FX.autoSeen, autoSkipped: GODDESS_FX.autoSkipped,
       descents: GODDESS_FX.descents, lastDescentSrc: GODDESS_FX.lastDescentSrc,
       subDone: S.subQuest[0] ? S.subQuest[0].done : false,
-      inRange: !!(G.id && dist(player.x, player.z, G.x, G.z) < (G.r || 0))
+      inRange: !!(goddessAwakened() && G.id && dist(player.x, player.z, G.x, G.z) < (G.r || 0)),
+      awakened: goddessAwakened(), presence: goddessAwakened() ? 'indwelt' : (pillarActive() ? 'pillar' : 'locked'),
+      pillar: { active: pillarActive(), visible: !!pi.visible, x: P.x, z: P.z, r: P.r, height: pi.height },
+      buff: { active: br > 0, remainMs: Math.round(br), remainMin: Math.ceil(br / 60000), until: (S.goddess && S.goddess.buffUntil) || 0, name: (CFG.GODDESS_BUFF || {}).name },
+      worldVisible: !!(info.visible)
     });
   };
-
+  /* QA — 버프 남은 시간 직접 설정 (0 = 해제) */
+  A1.qaGoddessBuff = function (remainMs) {
+    S.goddess.buffUntil = (Number(remainMs) > 0) ? (Date.now() + Number(remainMs)) : 0;
+    recalcStats(); A1.updateHud();
+    return Math.round(goddessBuffRemainMs());
+  };
+  A1.qaStartPillarDescent = function () { return startPillarDescent('qa'); };
   /* ══════════════════════════════════════════════════════════════════════════
    * 2026-12-26 1막 3단계 스토리 ↔ 스킬 해금 + 《여신의 등불》 성물
    *  · 촌장집: 촌장님 「아버지가 너에게 남긴 마지막 기술서다」 → 기본 기술서 수령 → 9시 주력 스킬 해금·등록
@@ -2427,32 +2659,90 @@
     }
     return out;
   }
-  function nearestHuntHome() {
+  function nearestEastHome(pred) {
     var best = null, bd = 1e9;
     for (var i = 0; i < mobs.length; i++) {
       var m = mobs[i];
-      if (m.state === 'dead' || (m.type !== 'dog' && m.type !== 'slime')) continue;
+      if (m.state === 'dead' || m.zone !== 'east') continue;
+      if (pred && !pred(m)) continue;
       var d = dist(m.homeX, m.homeZ, player.x, player.z);
       if (d < bd) { bd = d; best = { x: m.homeX, z: m.homeZ }; }
     }
     return best;
   }
+  function nearestHuntHome() {
+    return nearestEastHome(function (m) { return m.enemyType === 'field_mouse' || m.enemyType === 'ash_slime' || m.enemyType === 'young_wolf' || m.type === 'dog' || m.type === 'slime'; });
+  }
+  function nearestGoblinHome() {
+    return nearestEastHome(function (m) { return m.enemyType === 'goblin'; });
+  }
+  /* ── #55 1막 메인 10단계 — 황금 등불 빛줄기 길안내 (단계별 목표) ── */
   function buildGuide() {
     if (isNewZoneMode(A1.mode)) return { mode: 'zone', trail: null, markers: [], key: null };
     var indoor = A1.mode === 'indoor';
     var chiefMode = A1.mode === 'chief';
     var interior = indoor || chiefMode;
     var tr = resolveTracked();
-    var G = CFG.GODDESS || {};
+    var G = CFG.GODDESS || {}, PL = CFG.PILLAR || { x: 0, z: 0.5 };
     var GW = W.guideWays || {};
     var CH = CFG.CHIEF_HOUSE || {};
     var ca = WORLD.getChiefAnchors ? WORLD.getChiefAnchors() : { chief: { x: 0.62, z: -2.60 }, door: { x: 4.0, z: 1.515 } };
     var chiefDoorX = CH.door ? CH.door.x : 2.113, chiefDoorZ = CH.door ? CH.door.z : -12.068;
     var chiefStand = CH.exit ? { x: CH.exit.x, z: CH.exit.z } : { x: 1.86, z: -10.19 };
+    var forgeAp = W.forgeApproach || { x: 5.72, z: -5.15 };
+    var eastGate = { x: 19.5, z: 2.6 };
     var trail = null, markers = [];
     function addM(m) {
       for (var i = 0; i < markers.length; i++) if (Math.abs(markers[i].x - m.x) < 0.4 && Math.abs(markers[i].z - m.z) < 0.4) return;
       markers.push(m);
+    }
+    function exitIndoor() { trail = { pts: [[W.cabin.door.x, W.cabin.door.z]], stop: 0.6 }; addM({ tex: 'bang', x: W.cabin.door.x, y: 2.42, z: W.cabin.door.z }); }
+    function exitChief() { trail = { pts: [[ca.door.x - 0.4, ca.door.z]], stop: 0.45 }; addM({ tex: 'ask', x: ca.door.x - 0.35, y: 2.35, z: ca.door.z }); }
+    function toChief() {
+      if (indoor) exitIndoor();
+      else if (chiefMode) { trail = { pts: [[ca.chief.x, ca.chief.z]], stop: 1.2 }; addM({ tex: 'bang', x: ca.chief.x, y: 2.28, z: ca.chief.z }); }
+      else {
+        var ptsC = waypointFilter(GW.chief || [], player.x, player.z, chiefStand.x, chiefStand.z); ptsC.push([chiefStand.x, chiefStand.z]);
+        trail = { pts: ptsC, stop: 0.7 };
+        addM({ tex: 'bang', x: chiefDoorX, y: 3.0, z: chiefDoorZ });
+      }
+    }
+    function toForge() {
+      if (interior) { if (indoor) exitIndoor(); else exitChief(); }
+      else {
+        var pts2 = waypointFilter(GW.forge || [], player.x, player.z, forgeAp.x, forgeAp.z); pts2.push([forgeAp.x, forgeAp.z]);
+        trail = { pts: pts2, stop: 0.55 };
+        addM({ tex: 'bang', x: W.forge.x, y: 2.9, z: W.forge.z });
+      }
+    }
+    function toEast(tx, tz, markerTex) {
+      if (interior) { if (indoor) exitIndoor(); else exitChief(); }
+      else {
+        var ptsE = waypointFilter(GW.east || [], player.x, player.z, eastGate.x, eastGate.z); ptsE.push([eastGate.x, eastGate.z]);
+        trail = { pts: ptsE, stop: 1.2 };
+        addM({ tex: markerTex || 'bang', x: eastGate.x, y: 2.8, z: eastGate.z });
+      }
+    }
+    function toBrant() {
+      if (indoor) exitIndoor();
+      else if (chiefMode) exitChief();
+      else {
+        var NLP = npcDefs(), bx = 8.143, bz = -6.963;
+        for (var ni = 0; ni < NLP.length; ni++) if (NLP[ni].id === 'blacksmith') { bx = NLP[ni].x; bz = NLP[ni].z; }
+        var ptsB = waypointFilter(GW.forge || [], player.x, player.z, forgeAp.x, forgeAp.z); ptsB.push([forgeAp.x, forgeAp.z]); ptsB.push([bx + 0.9, bz - 0.5]);
+        trail = { pts: ptsB, stop: 0.8 };
+        addM({ tex: 'bang', x: bx, y: 2.55, z: bz });
+      }
+    }
+    function toPillar() {
+      if (indoor) exitIndoor();
+      else if (chiefMode) exitChief();
+      else {
+        var mid = [[1.0, -6.9], [0.1, -1.2], [0.5, 2.2]];
+        var ptsP = waypointFilter(mid, player.x, player.z, PL.x, PL.z); ptsP.push([PL.x, PL.z]);
+        trail = { pts: ptsP, stop: 1.1 };
+        addM({ tex: 'bang', x: PL.x, y: 3.4, z: PL.z });
+      }
     }
     if (indoor) {
       if (!S.quest[0].done) addM({ tex: 'bang', x: W.cabin.chest.x, y: 1.72, z: W.cabin.chest.z });
@@ -2461,79 +2751,64 @@
       if (!CHIEF_STATE.letterDone) addM({ tex: 'bang', x: ca.chief.x, y: 2.28, z: ca.chief.z });
       addM({ tex: 'ask', x: ca.door.x - 0.35, y: 2.35, z: ca.door.z });
     } else {
-      if (G && S.subQuest[0] && !S.subQuest[0].done) addM({ tex: 'ask', x: G.x, y: 3.14, z: G.z });
-      if (!S.quest[2].done) addM({ tex: 'bang', x: W.forge.x, y: 2.9, z: W.forge.z });
-      if (!S.quest[3].done) addM({ tex: 'bang', x: chiefDoorX, y: 3.0, z: chiefDoorZ });
+      if (goddessAwakened() && G && S.subQuest[0] && !S.subQuest[0].done) addM({ tex: 'ask', x: G.x, y: 3.14, z: G.z });
+      if (!S.quest[1].done) addM({ tex: 'bang', x: chiefDoorX, y: 3.0, z: chiefDoorZ });
     }
     if (tr) {
       var kind = tr.kind, idx = tr.idx, quest = tr.quest;
-      var exitIndoor = function () {
-        trail = { pts: [[W.cabin.door.x, W.cabin.door.z]], stop: 0.6 };
-        addM({ tex: 'bang', x: W.cabin.door.x, y: 2.42, z: W.cabin.door.z });
-      };
-      var exitChief = function () {
-        trail = { pts: [[ca.door.x - 0.4, ca.door.z]], stop: 0.45 };
-        addM({ tex: 'ask', x: ca.door.x - 0.35, y: 2.35, z: ca.door.z });
-      };
-      if (kind === 'main' && idx === 0) {
-        if (indoor) { trail = { pts: [[W.cabin.chest.x, W.cabin.chest.z]], stop: 0.75 }; addM({ tex: 'bang', x: W.cabin.chest.x, y: 1.72, z: W.cabin.chest.z }); }
-        else if (chiefMode) { exitChief(); }
-        else { trail = { pts: [[W.cabinExterior.doorX, W.cabinExterior.doorZ]], stop: 1.5 }; addM({ tex: 'bang', x: W.cabinExterior.doorX, y: 2.9, z: W.cabinExterior.doorZ }); }
-      } else if (kind === 'main' && idx === 3) {
-        /* 촌장님의 편지 — 오두막이면 문으로, 마을이면 촌장집 문으로, 촌장집이면 촌장님 앞으로 */
-        if (indoor) exitIndoor();
-        else if (chiefMode) { trail = { pts: [[ca.chief.x, ca.chief.z]], stop: 1.2 }; addM({ tex: 'bang', x: ca.chief.x, y: 2.28, z: ca.chief.z }); }
-        else {
-          var ptsC = waypointFilter(GW.chief || [], player.x, player.z, chiefStand.x, chiefStand.z);
-          ptsC.push([chiefStand.x, chiefStand.z]);
-          trail = { pts: ptsC, stop: 0.7 };
-          addM({ tex: 'bang', x: chiefDoorX, y: 3.0, z: chiefDoorZ });
-        }
-      } else if (kind === 'main' && idx === 1) {
-        if (interior) { if (indoor) exitIndoor(); else exitChief(); }
-        else {
-          var home = nearestHuntHome() || W.eastField || { x: 19.5, z: 2.6 };
-          var pts1 = waypointFilter(GW.east, player.x, player.z, home.x, home.z); pts1.push([home.x, home.z]);
-          trail = { pts: pts1, stop: 1.2 };
-          addM({ tex: 'bang', x: home.x, y: 2.0, z: home.z });
-        }
-      } else if ((kind === 'main' && idx === 2) || (kind === 'sub' && quest.id === 'forge')) {
-        if (interior) { if (indoor) exitIndoor(); else exitChief(); }
-        else {
-          var ap = W.forgeApproach || { x: 5.72, z: -5.15 };
-          var pts2 = waypointFilter(GW.forge, player.x, player.z, ap.x, ap.z); pts2.push([ap.x, ap.z]);
-          trail = { pts: pts2, stop: 0.55 };
-          addM({ tex: 'bang', x: W.forge.x, y: 2.9, z: W.forge.z });
-        }
-      } else if (kind === 'sub' && quest.id === 'goddess') {
-        if (interior) { if (indoor) exitIndoor(); else exitChief(); }
-        else {
-          var pts3 = waypointFilter(GW.west, player.x, player.z, G.x, G.z); pts3.push([G.x, G.z]);
-          trail = { pts: pts3, stop: 1.25 };
-          addM({ tex: 'ask', x: G.x, y: 3.14, z: G.z });
-        }
-      } else if (kind === 'sub' && quest.id === 'well') {
-        if (interior) { if (indoor) exitIndoor(); else exitChief(); }
-        else {
-          var pts4 = waypointFilter(GW.well, player.x, player.z, W.well.x, W.well.z); pts4.push([W.well.x, W.well.z]);
-          trail = { pts: pts4, stop: 2.05 };
-          addM({ tex: 'bang', x: W.well.x, y: 2.5, z: W.well.z });
+      if (kind === 'main') {
+        if (idx === 0) {
+          if (indoor) { trail = { pts: [[W.cabin.chest.x, W.cabin.chest.z]], stop: 0.75 }; addM({ tex: 'bang', x: W.cabin.chest.x, y: 1.72, z: W.cabin.chest.z }); }
+          else if (chiefMode) exitChief();
+          else { trail = { pts: [[W.cabinExterior.doorX, W.cabinExterior.doorZ]], stop: 1.5 }; addM({ tex: 'bang', x: W.cabinExterior.doorX, y: 2.9, z: W.cabinExterior.doorZ }); }
+        } else if (idx === 1) { toChief(); }
+        else if (idx === 2) { toPillar(); }
+        else if (idx === 3) {
+          /* 4단계 — 수락 전이면 촌장님, 수락 후면 동쪽 초보 사냥터 들짐승 */
+          if (!S.q4Accepted) toChief(); else toEast(eastGate.x, eastGate.z, 'bang');
+        } else if (idx === 4) { toChief(); }
+        else if (idx === 5) {
+          /* 6단계 — 수락 전이면 대장장이 브란(화덕 앞이 아닌 브란 앞), 수락 후면 고블린 야영지(동쪽 소나무 숲 언덕) */
+          if (!S.q6Accepted) toBrant(); else toEast(eastGate.x, eastGate.z, 'bang');
+        } else if (idx === 6) { toForge(); }
+        else if (idx === 7) { toChief(); }
+        else if (idx === 8) { toEast(eastGate.x, eastGate.z, 'bang'); }
+        else if (idx === 9) { toChief(); }
+      } else if (kind === 'sub') {
+        if (quest.id === 'goddess') {
+          if (!goddessAwakened()) { if (interior) { if (indoor) exitIndoor(); else exitChief(); } else toPillar(); }
+          else if (interior) { if (indoor) exitIndoor(); else exitChief(); }
+          else {
+            var pts3 = waypointFilter(GW.west || [], player.x, player.z, G.x, G.z); pts3.push([G.x, G.z]);
+            trail = { pts: pts3, stop: 1.25 };
+            addM({ tex: 'ask', x: G.x, y: 3.14, z: G.z });
+          }
+        } else if (quest.id === 'forge') { toForge(); }
+        else if (quest.id === 'well') {
+          if (interior) { if (indoor) exitIndoor(); else exitChief(); }
+          else {
+            var pts4 = waypointFilter(GW.well || [], player.x, player.z, W.well.x, W.well.z); pts4.push([W.well.x, W.well.z]);
+            trail = { pts: pts4, stop: 2.05 };
+            addM({ tex: 'bang', x: W.well.x, y: 2.5, z: W.well.z });
+          }
         }
       }
     }
     return { mode: interior ? 'indoor' : 'outdoor', trail: trail, markers: markers.slice(0, 6), key: tr ? tr.key : null };
   }
-  /* 2026-12-27 — 체크리스트 #7: 동쪽 사냥터에서도 황금 등불 빛줄기 길안내(추적 퀘스트 목표 방향)
-   *  · 사냥 퀘스트 → 가장 가까운 사냥터 몹 홈 · 그 외 → 마을 서쪽 문 방향 */
+  /* 동쪽 사냥터 — 추적 퀘스트 목표 방향(들짐승 · 고블린 · 정찰대장 / 그 외 마을 복귀) */
   function updateEastQuestGuide(t) {
     var tr = resolveTracked();
-    var hunting = !!(tr && tr.kind === 'main' && tr.idx === 1);
-    var target, key;
-    if (hunting) { target = nearestHuntHome() || (W.eastField || { x: 19.5, z: 2.6 }); key = 'east-hunt'; }
-    else { target = { x: 17.4, z: 2.6 }; key = 'east-gate'; }
+    var target = null, key = 'east-gate', tex = 'ask', stop = 1.2;
+    if (tr && tr.kind === 'main') {
+      if (tr.idx === 3 && S.q4Accepted) { target = nearestHuntHome() || { x: 20.5, z: 2.5 }; key = 'east-hunt'; tex = 'bang'; }
+      else if (tr.idx === 5 && S.q6Accepted) { target = nearestGoblinHome() || { x: 69.0, z: 1.0 }; key = 'east-goblin'; tex = 'bang'; }
+      else if (tr.idx === 8) { target = { x: 109.8, z: 1.4 }; key = 'east-boss'; tex = 'bang'; stop = 2.6; }
+    }
+    if (!target) { target = { x: 17.4, z: 2.6 }; key = 'east-gate'; tex = 'ask'; }
     var gy = function (x, z) { return eastGroundY(x, z); };
-    var trail = { pts: [[target.x, target.z]], stop: 1.2 };
-    var markers = [{ tex: hunting ? 'bang' : 'ask', x: target.x, y: 2.0, z: target.z }];
+    var trail = { pts: [[target.x, target.z]], stop: stop };
+    var markers = [{ tex: tex, x: target.x, y: 2.0, z: target.z }];
     WORLD.updateQuestGuide({ mode: 'outdoor', px: player.x, pz: player.z, t: (typeof t === 'number' ? t : rafT), trail: trail, markers: markers, key: key, groundFn: gy });
     A1.guideTarget = { mode: 'zone', trail: trail, markers: markers, key: key, target: { x: Math.round(target.x * 100) / 100, z: Math.round(target.z * 100) / 100 } };
   }
@@ -2554,18 +2829,20 @@
 
   /* ------------------------------------------------------ 동적 상호작용 버튼 (v89)
    * 상호작용 버튼·프롬프트는 상자·문·화덕·우물·모닥불·오두막 문 근처일 때만 팝업. */
+  /* 2026-12-28 #51 — "상호작용 · …" 딱딱한 앞말 제거 → 상황에 맞는 짧은 말로 통일 */
   var INTERACT_TEXT = {
     chest: '참나무 상자 열기',
-    door: '나무 문 열기',
-    exit: '문 밖으로 나가기',
+    door: '문 열기',
+    exit: '문밖으로 나가기',
     forge: '대장간 화덕 살펴보기',
-    forge_up: '유품 연마 · 강화',
-    well: '우물 사다리로 내려가기 — 지하 비밀 수로',
+    forge_up: '유품 연마하기',
+    well: '우물 사다리로 내려가기',
     campfire: '모닥불에 몸 녹이기',
     goddess: '여신 초코에게 기도하기',
-    portal: '차원 귀환 포탈로 들어가기',
-    cabin: '오두막으로 들어가기',
-    chiefDoor: '촌장집에 들어가기',
+    pillar: '빛기둥 살펴보기',
+    portal: '귀환 포탈로 들어가기',
+    cabin: '오두막 들어가기',
+    chiefDoor: '촌장집 들어가기',
     chief: '촌장님과 대화하기',
     chiefAfter: '촌장님과 대화하기',
     chiefDoorOut: '촌장집 밖으로 나가기',
@@ -2575,30 +2852,34 @@
     'npc:innkeeper': '여관 주인 헬레나에게 말 걸기',
     'npc:chief': '촌장님께 말 걸기',
     /* 2026-12-26 1막 본편 개통 — 여관 · 동쪽 사냥터 · 던전 · 우물 지하 비밀 수로 */
-    innDoor: '여관 「잿빛 멧돼지」 문 열고 들어가기',
+    innDoor: '여관 「잿빛 멧돼지」 들어가기',
     innExit: '여관 밖 — 마을로 나가기',
-    innHatch: '지하창고 비밀 계단으로 내려가기 — 우물 지하 비밀 수로',
-    wellLadder: '우물 사다리로 올라가기 — 마을 광장 우물',
-    wellStairs: '비밀 계단으로 올라가기 — 여관 지하창고',
-    wellIronDoor: '깊숙한 철문 열기 — 잊혀진 지하 묘지로',
+    innHatch: '지하창고 비밀 계단으로 내려가기',
+    wellLadder: '우물 사다리로 올라가기',
+    wellStairs: '비밀 계단으로 올라가기',
+    wellIronDoor: '깊숙한 철문 열기 — 지하 묘지로',
     wellChest: '낡은 보물상자 열기',
     wellChestOpen: '빈 보물상자',
     wellNote: '낡은 쪽지 읽기',
-    'cave:dungeon_wolf': '버려진 늑대 굴 입구로 들어가기',
-    'cave:dungeon_ore': '숨겨진 광맥 굴 입구로 들어가기',
-    'cave:dungeon_crypt': '잊혀진 지하 묘지 입구로 들어가기',
+    'cave:dungeon_wolf': '버려진 늑대 굴 들어가기',
+    'cave:dungeon_ore': '숨겨진 광맥 굴 들어가기',
+    'cave:dungeon_crypt': '잊혀진 지하 묘지 들어가기',
     dungeonExit: '동쪽 사냥터로 돌아가기',
-    dungeonPortal: '귀환 포탈로 나가기 — 동쪽 사냥터',
-    cryptDoor: '젖은 철문으로 돌아가기 — 우물 지하 비밀 수로'
+    dungeonPortal: '귀환 포탈로 나가기',
+    cryptDoor: '젖은 철문으로 돌아가기'
   };
   var lastInteractKey = '@';
   function outdoorTarget() {
     /* 주인공 개인 귀환 포탈(PR #821) — 가까이 있으면 상호작용으로 진입 */
     if (PORTAL.obj && PORTAL.mode && PORTAL.at && dist(player.x, player.z, PORTAL.at.x, PORTAL.at.z) < 2.4) return 'portal';
     if (W.chiefHouse && dist(player.x, player.z, W.chiefHouse.doorX, W.chiefHouse.doorZ) < W.chiefHouse.doorR) return 'chiefDoor';
+    /* #55 6단계 — 대장장이 브란은 화덕 반경(2.35m) 안에 서 있으므로, 브란 바로 앞(2.0m 이내)에서는 화덕보다 브란과의 대화를 우선한다 */
+    var npcPre = nearestOutdoorNpc(player.x, player.z);
+    if (npcPre && npcPre.id === 'blacksmith' && npcPre.dist <= 2.0) return 'npc:blacksmith';
     if (dist(player.x, player.z, W.forge.x, W.forge.z) < W.forge.r) return 'forge';
     if (dist(player.x, player.z, W.well.x, W.well.z) < W.well.r) return 'well';
-    if (CFG.GODDESS && dist(player.x, player.z, CFG.GODDESS.x, CFG.GODDESS.z) < CFG.GODDESS.r) return 'goddess';
+    if (CFG.GODDESS && goddessAwakened() && dist(player.x, player.z, CFG.GODDESS.x, CFG.GODDESS.z) < CFG.GODDESS.r) return 'goddess';
+    if (CFG.PILLAR && pillarActive() && dist(player.x, player.z, CFG.PILLAR.x, CFG.PILLAR.z) < 2.8) return 'pillar';
     if (WORLD.campfirePos && dist(player.x, player.z, WORLD.campfirePos.x, WORLD.campfirePos.z) < 2.2) return 'campfire';
     if (dist(player.x, player.z, W.cabinExterior.doorX, W.cabinExterior.doorZ) < W.cabinExterior.doorR) return 'cabin';
     /* 2026-12-26 1막 본편 개통 — 여관 「잿빛 멧돼지」 문 앞 → 여관 실내 */
@@ -2649,7 +2930,9 @@
       var shortLab = interactShortLabel(key);
       A1.interactLabel = shortLab;
       if (h) h.setInteract(true, shortLab); else if (btn) btn.classList.remove('a1-hidden');
-      if (pr) { pr.innerHTML = icoSvg('hand') + '<b>상호작용</b> · ' + label; pr.classList.remove('a1-hidden'); }
+      /* #51 — 딱딱한 "상호작용 · " 앞말 없이 행동 문구만: 아이콘 + 짧은 말 */
+      if (h && h.setInteractLabel) h.setInteractLabel(label);
+      if (pr) { pr.innerHTML = icoSvg('hand') + '<b>' + label + '</b>'; pr.classList.remove('a1-hidden'); }
       A1.interactVisible = true;
     }
     checkLayout();
@@ -2679,18 +2962,38 @@
     if (id === 'blacksmith') {
       var C = CFG.UPGRADE_COSTS[2], mats = S.mats || {};
       var need = '녹슨 철조각 <b>' + (mats.rustIron || 0) + '/' + C.mats.rustIron + '</b> · 거친 가죽 <b>' + (mats.roughLeather || 0) + '/' + C.mats.roughLeather + '</b> · 골드 <b>' + S.gold + '/' + C.gold + '</b>';
-      if (!S.heirloom) {
+      var lineEl = el('npcTalkLine');
+      /* #55 6단계 — 브란 의뢰 : 고블린 야영지의 빼앗긴 재료 · 7단계 유품 연마 → 촌장 급한 호출 */
+      var q5 = !!(S.quest[5] && S.quest[5].done), q6 = !!(S.quest[6] && S.quest[6].done), q4done = !!(S.quest[4] && S.quest[4].done);
+      var brantAccept = q4done && !q5;
+      if (lineEl) {
+        if (brantAccept) lineEl.textContent = '이 낡은 물건은 내가 예전에 손본 적이 있다. 좋은 쇠와 가죽이 있어야 다시 숨을 쉬지. 고블린 야영지에 빼앗긴 재료가 있다네. 가져오면 내가 책임지고 벼려 주지.';
+        else if (q5 && !q6 && !S.upgraded) lineEl.textContent = '보게. 녹 아래 이 문장이 아직 살아 있어. 아버지 이름에 부끄럽지 않을 물건이지. 아, 촌장님이 급히 자네를 찾으시더군. 가 보게.';
+        else if (q6 || S.upgraded) lineEl.textContent = '보게. 녹 아래 이 문장이 아직 살아 있어. 아버지 이름에 부끄럽지 않을 물건이지. 아, 촌장님이 급히 자네를 찾으시더군. 얼른 가 보게.';
+      }
+      if (brantAccept) {
+        if (!S.q6Accepted) {
+          note = '<span class="ok">새 의뢰</span> — 고블린 야영지에서 빼앗긴 재료를 되찾아 오게. · 고블린 처치 <b>' + Math.min(S.quest[5].count || 0, S.quest[5].target) + '/' + S.quest[5].target + '</b>';
+          actions = npcTalkBtn('npcActBrantQuest', true, 'scroll', '고블린 야영지로 — 재료 되찾기', '동쪽 소나무 숲 언덕', false) + npcTalkBtn('npcActSmithBag', false, 'bag', '가방 열기', '', false);
+        } else {
+          note = '<span class="ok">의뢰 진행 중</span> — 고블린 야영지에서 빼앗긴 재료를 되찾아 오게. · 고블린 처치 <b>' + Math.min(S.quest[5].count || 0, S.quest[5].target) + '/' + S.quest[5].target + '</b>';
+          actions = npcTalkBtn('npcActSmithUpgrade', false, 'hammer', '유품 연마 · 강화', '재료 회수 먼저', true) + npcTalkBtn('npcActSmithBag', false, 'bag', '가방 열기', '', false);
+        }
+      } else if (!S.heirloom) {
         note = '<span class="ng">유품 없음</span> — 오두막의 참나무 상자에서 아버지의 유품을 먼저 찾아야 하네. · ' + need;
         actions = npcTalkBtn('npcActSmithUpgrade', false, 'hammer', '유품 연마 · 강화', '유품 없음', true) + npcTalkBtn('npcActSmithBag', false, 'bag', '가방 열기', '', false);
       } else if (S.upgraded) {
         var h2 = CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1];
-        note = '<span class="ok">강화 완료</span> — ' + npcTalkEsc(h2.name) + ' (' + npcTalkEsc(CFG.TIER_LABEL[S.heirloom.stage - 1]) + ' · ' + S.heirloom.stage + '/5단계). 이만하면 수리할 곳도 없군. · ' + need;
+        note = '<span class="ok">연마 완료</span> — ' + npcTalkEsc(h2.name) + ' (' + npcTalkEsc(CFG.TIER_LABEL[S.heirloom.stage - 1]) + ' · ' + S.heirloom.stage + '/5단계). 이만하면 수리할 곳도 없군. · ' + need;
         actions = npcTalkBtn('npcActSmithUpgrade', false, 'hammer', '유품 연마 · 강화', '완료', true) + npcTalkBtn('npcActSmithBag', false, 'bag', '가방 열기', '', false);
       } else if (A1.upgradeReady()) {
-        note = '<span class="ok">강화 가능</span> — 재료가 다 모였군! 지금 바로 유품을 벼려 줄 수 있네. · ' + need;
+        note = '<span class="ok">연마 가능</span> — 재료가 다 모였군! 지금 바로 유품을 벼려 줄 수 있네. · ' + need;
         actions = npcTalkBtn('npcActSmithUpgrade', true, 'hammer', '유품 연마 · 강화', '공격력 +' + CFG.TIER_ATK[1], false) + npcTalkBtn('npcActSmithBag', false, 'bag', '가방 열기', '', false);
+      } else if (!q5) {
+        note = '<span class="ng">의뢰 전</span> — 촌장님의 심부름을 먼저 마치고 오게. · ' + need;
+        actions = npcTalkBtn('npcActSmithUpgrade', false, 'hammer', '유품 연마 · 강화', '촌장님 심부름 먼저', true) + npcTalkBtn('npcActSmithBag', false, 'bag', '가방 열기', '', false);
       } else {
-        note = '<span class="ng">강화 불가 — 재료 부족</span> · ' + need;
+        note = '<span class="ng">연마 불가 — 재료 부족</span> · ' + need;
         actions = npcTalkBtn('npcActSmithUpgrade', false, 'hammer', '유품 연마 · 강화', '재료 부족', true) + npcTalkBtn('npcActSmithBag', false, 'bag', '가방 열기', '', false);
       }
     } else if (id === 'generalMerchant') {
@@ -2715,6 +3018,7 @@
     noteEl.innerHTML = note;
     actEl.innerHTML = actions;
     var b;
+    b = el('npcActBrantQuest'); if (b) b.addEventListener('click', function () { brantAcceptQuest(); });
     b = el('npcActSmithUpgrade'); if (b) b.addEventListener('click', function () { npcUpgrade(); });
     b = el('npcActSmithBag'); if (b) b.addEventListener('click', function () { npcSmithBag(); });
     b = el('npcActBuyHp'); if (b) b.addEventListener('click', function () { npcBuy('hp'); });
@@ -2776,6 +3080,19 @@
     doUpgrade();
     NPC_TALK.upgrades++; NPC_TALK.lastAction = 'upgrade';
     renderNpcTalk();
+    return true;
+  }
+  /* #55 6단계 — 브란 의뢰 수락 */
+  function brantAcceptQuest() {
+    if (!NPC_TALK.open || NPC_TALK.id !== 'blacksmith') return false;
+    if (!(S.quest[4] && S.quest[4].done && S.quest[5] && !S.quest[5].done)) return false;
+    if (!S.q6Accepted) {
+      S.q6Accepted = true;
+      NPC_TALK.lastAction = 'acceptQuest';
+      toast(icoSvg('scroll') + ' 브란 — 동쪽 소나무 숲 언덕의 고블린 야영지에서 빼앗긴 재료를 되찾아 오게.');
+      sfx('ui'); autosave('quest');
+    }
+    renderNpcTalk(); A1.updateHud();
     return true;
   }
   function npcSmithBag() {
@@ -2877,7 +3194,7 @@
     refreshHeirloomItem();   // 장착/보관 중인 유품 아이템을 2단계(공격력 +CFG.TIER_ATK[1])로 교체 → 스탯·3D·가방 단일 경로 갱신
     afterEquipmentChange();
     sfx('forge');
-    questProgress(2, 1);
+    questProgress(6, 1);   /* #55 7단계 「아버지의 문장」 — 유품 연마 완료 → 촌장님이 급히 부른다 */
     var h = CFG.HEIRLOOM[S.classId][1];
     toast(icoSvg('hammer') + ' ' + h.name + ' — 유품이 은빛으로 빛난다! (공격력 +' + CFG.TIER_ATK[1] + ')');
     autosave('upgrade');
@@ -3293,6 +3610,102 @@
     var sd = CFG.SPAWN_DELAY || { passiveMin: 12, passiveMax: 15, aggressiveMin: 20, aggressiveMax: 25 };
     return passive ? rnd(sd.passiveMin, sd.passiveMax) : rnd(sd.aggressiveMin, sd.aggressiveMax);
   }
+  /* ══════════════════════════════════════════════════════════════════════════
+   * #56 1막 최종 보스 「잿빛 깃발 · 정찰대장」 전용 보상 테이블 (Lv.10 밸런스)
+   *  · 고정 금화 240 G + 경험치 420 (《등불의 가호》 경험치 +15% 반영)
+   *  · 직업 맞춤 장비 1점 빛기둥 드랍 — 희귀 확정 · 영웅(epic) 22% 저확률
+   *  · 본인 직업 희귀 스킬책 35% · 공통 보조 오라 책 25% (확률 — skillBooks 에 기록)
+   *  · 유품 연마 재료 녹슨 철조각 ×2 · 거친 가죽 ×2
+   *  · 확정 스토리 단서 《아덴성 인장이 찍힌 명령서》 + 수습 순례 기사 서임 힌트 팝업
+   *  · 1회성(재소환 시에도 중복 지급 금지) */
+  var CAPTAIN_GEAR = {
+    warrior: { rare: 'r_mace', epic: 'e_captain_blade' },
+    mage:    { rare: 'r_wand', epic: 'e_seer_grimoire' },
+    rogue:   { rare: 'r_gauntlets', epic: 'e_nightfang' },
+    ranger:  { rare: 'r_crossbow', epic: 'e_stormbow' }
+  };
+  var CAPTAIN_BOOK = {
+    warrior: '전사의 희귀 스킬책 — 「회전 베기 · 돌진 강타」',
+    mage:    '마법사의 희귀 스킬책 — 「화염 폭발 · 서리 파동」',
+    rogue:   '도적의 희귀 스킬책 — 「그림자 연격 · 독 단검 투척」',
+    ranger:  '궁수의 희귀 스킬책 — 「관통 사격 · 연속 사격」'
+  };
+  var CAPTAIN_AURA_BOOKS = [
+    '공통 보조 오라 책 — 「수호의 등불」', '공통 보조 오라 책 — 「맹세의 불꽃」', '공통 보조 오라 책 — 「바람의 축복」',
+    '공통 보조 오라 책 — 「여명의 가호」', '공통 보조 오라 책 — 「굳건한 의지」'
+  ];
+  var ORDER_CLUE = {
+    id: 'ardens_sealed_order', name: '아덴성 인장이 찍힌 명령서', tier: '찢긴 왕실 봉랍 — 잿빛 깃발의 밀명',
+    desc: '“왕의 이름으로 — 잿빛 깃발대를 동쪽 망루에 배치하고, 고향 마을로 향하는 길을 지켜라. 지나가는 자의 이름을 모두 기록하라.”\n찢긴 봉랍에는 아덴성의 왕실 인장이 찍혀 있지만, 문장 한쪽이 누군가에게 뜯겨 나갔다. 수습 순례 기사 — 정찰대장을 꺾은 자에게 주어지는 첫 서임의 증거이자, 아덴성으로 향하는 단서.'
+  };
+  function openOrderPopup() {
+    var pop = el('a1OrderPop'); if (!pop) return false;
+    if (el('orderTitle')) el('orderTitle').textContent = ORDER_CLUE.name;
+    if (el('orderTier')) el('orderTier').textContent = ORDER_CLUE.tier;
+    if (el('orderDesc')) el('orderDesc').textContent = ORDER_CLUE.desc;
+    pop.classList.remove('a1-hidden');
+    ORDER_POP.open = true; ORDER_POP.opens++; A1.orderOpen = true;
+    sfx('chest');
+    A1.updateHud();
+    return true;
+  }
+  function closeOrderPopup() {
+    if (!ORDER_POP.open) return false;
+    var pop = el('a1OrderPop'); if (pop) pop.classList.add('a1-hidden');
+    ORDER_POP.open = false; A1.orderOpen = false;
+    lastInteractKey = '@';
+    sfx('ui');
+    A1.updateHud();
+    return true;
+  }
+  A1.showOrderPopup = openOrderPopup;
+  A1.closeOrderPopup = closeOrderPopup;
+  A1.orderState = function () {
+    var pop = el('a1OrderPop');
+    return { open: ORDER_POP.open, opens: ORDER_POP.opens, visible: !!(pop && !pop.classList.contains('a1-hidden')),
+      title: el('orderTitle') ? el('orderTitle').textContent : '', clue: S.storyClue, claimed: !!(S.bossReward && S.bossReward.claimed) };
+  };
+  function grantScoutCaptainRewards(mob) {
+    var bx = mob && mob.group ? mob.group.position.x : 109.8, bz = mob && mob.group ? mob.group.position.z : 1.4;
+    EXT.east.bossDefeated = true; EXT.east.bossSpawned = false; EXT.east.bossMobId = null;
+    EAST_BOSS.defeated = true; EAST_BOSS.spawned = false; EAST_BOSS.mobId = null;
+    setDecorativeBossVisible(false);
+    if (EXT.east.ctl && EXT.east.ctl.notifyBossDefeated) { try { EXT.east.ctl.notifyBossDefeated({ source: 'combat' }); } catch (e) {} }
+    var first = !(S.bossReward && S.bossReward.claimed);
+    if (first) {
+      var cls = S.classId || 'warrior';
+      var tbl = CAPTAIN_GEAR[cls] || CAPTAIN_GEAR.warrior;
+      var epicRoll = Math.random() < 0.22;
+      var gearId = epicRoll ? tbl.epic : tbl.rare;
+      var item = CATALOG_BY_ID[gearId] ? cloneCatalog(gearId) : null;
+      var gName = item ? item.name : gearId, gRarity = item ? rarityKey(item.rarity) : 'rare';
+      var gold = 240; S.gold += gold;
+      gainExp(420);
+      S.mats.rustIron = (S.mats.rustIron || 0) + 2; S.mats.roughLeather = (S.mats.roughLeather || 0) + 2;
+      /* 직업 맞춤 장비 1점 — 빛기둥 드랍 (희귀 확정 · 영웅 22%) */
+      spawnDrop(bx + 0.9, bz, 'gear', gearId, gRarity);
+      var book = null, aura = null;
+      if (Math.random() < 0.35) { book = CAPTAIN_BOOK[cls] || CAPTAIN_BOOK.warrior; S.skillBooks.push({ id: 'class_rare_' + cls, name: book, kind: 'class', at: nowMs() }); }
+      if (Math.random() < 0.25) { aura = CAPTAIN_AURA_BOOKS[Math.floor(Math.random() * CAPTAIN_AURA_BOOKS.length)]; S.skillBooks.push({ id: 'aura_common', name: aura, kind: 'aura', at: nowMs() }); }
+      S.storyClue = { id: ORDER_CLUE.id, name: ORDER_CLUE.name, at: nowMs() };
+      S.bossReward = { claimed: true, at: nowMs(), gold: gold, exp: 420, gear: { id: gearId, name: gName, rarity: gRarity, epic: epicRoll }, book: book, aura: aura, mats: { rustIron: 2, roughLeather: 2 }, clue: ORDER_CLUE.name, source: 'scout_captain' };
+      sfx('level'); layeredSfx('ult_ignite');
+      toast(icoSvg('lantern') + ' 「잿빛 깃발 · 정찰대장」 토벌 — ' + icoSvg('coin') + ' +' + gold + ' G · 경험치 +420 · ' + gName + ' (빛기둥)');
+      toast(icoSvg('scroll') + ' 단서 획득 — 《아덴성 인장이 찍힌 명령서》 · 수습 순례 기사의 첫 서임');
+      if (S.quest[8] && !S.quest[8].done) questProgress(8, 1);
+      openOrderPopup();
+      autosave('quest');
+      A1.updateHud();
+    } else if (S.quest[8] && !S.quest[8].done) {
+      questProgress(8, 1);
+    }
+    return S.bossReward;
+  }
+  A1.bossRewardState = function () {
+    return { reward: S.bossReward ? JSON.parse(JSON.stringify(S.bossReward)) : null, clue: S.storyClue, skillBooks: S.skillBooks.slice(),
+      eastBoss: { introActive: !!EXT.east.bossIntroActive, introDone: !!EXT.east.bossIntroDone, spawned: !!EXT.east.bossSpawned, mobId: EXT.east.bossMobId || null, defeated: !!EXT.east.bossDefeated } };
+  };
+
   function killMob(mob) {
     mob.state = 'dead';
     mob.deadT = 1.1;
@@ -3300,6 +3713,12 @@
     if (AI_CTL && mob.aiId) { try { AI_CTL.removeEnemy(mob.aiId); } catch (e) { /* noop */ } }
     mob.deadBaseY = mob.groundY != null ? mob.groundY : WORLD.groundY(mob.group.position.x, mob.group.position.z);
     S.kills++;
+    /* #55·#56 정찰대장 — 전용 보상 테이블 (리스폰 없음 · 일반 드랍 대체) */
+    if (mob.enemyType === 'scout_captain') {
+      grantScoutCaptainRewards(mob);
+      if (mob.deathRing) {}
+      return;
+    }
     /* 드랍 */
     var g = Math.round(rnd(mob.cfg.gold[0], mob.cfg.gold[1]));
     spawnDrop(mob.group.position.x, mob.group.position.z, 'gold', g);
@@ -3311,8 +3730,12 @@
     });
     if (Math.random() < 0.12) spawnDrop(mob.group.position.x + rnd(-0.5, 0.5), mob.group.position.z + rnd(-0.5, 0.5), 'pot', 'hp');
     else if (Math.random() < 0.09) spawnDrop(mob.group.position.x + rnd(-0.5, 0.5), mob.group.position.z + rnd(-0.5, 0.5), 'pot', 'mp');
-    /* 퀘스트 2 — 들개·슬라임만 카운트 */
-    if (mob.type === 'dog' || mob.type === 'slime') questProgress(1, 1);
+    /* #55 4·6단계 — 동쪽 초보 사냥터 들짐승 5마리 · 고블린 야영지 소탕 */
+    if (mob.zone === 'east') {
+      var et = mob.enemyType || '';
+      if (S.q4Accepted && S.quest[3] && !S.quest[3].done && (et === 'field_mouse' || et === 'ash_slime' || et === 'young_wolf')) questProgress(3, 1);
+      if (S.q6Accepted && S.quest[5] && !S.quest[5].done && et === 'goblin') questProgress(5, 1);
+    }
     gainExp(mob.cfg.exp);
     if (isDungeonZone(mob.zone)) {
       /* 2026-12-27 던전 — 진행 중 일반 몹 자동 리스폰 없음 · 대장 격파 시 귀환 포탈 개방 */
@@ -3361,6 +3784,10 @@
       mesh.rotation.x = Math.PI / 2;
     } else if (kind === 'pot') {
       mesh = new T.Mesh(new T.CylinderGeometry(0.09, 0.12, 0.26, 8), new T.MeshLambertMaterial({ color: val === 'hp' ? '#c6483c' : '#4e7fbf', emissive: new T.Color(val === 'hp' ? '#c6483c' : '#4e7fbf'), emissiveIntensity: 0.5 }));
+    } else if (kind === 'gear') {
+      var gi0 = CATALOG_BY_ID[val] || {};
+      var gcol = (RARITY[rarityKey(gi0.rarity)] || { color: '#c9a44c' }).color || '#c9a44c';
+      mesh = new T.Mesh(new T.BoxGeometry(0.26, 0.26, 0.12), new T.MeshLambertMaterial({ color: gcol, emissive: new T.Color(gcol), emissiveIntensity: 0.55 }));
     } else {
       var m = CFG.MATERIALS[val] || { color: '#c9a44c' };
       mesh = new T.Mesh(new T.BoxGeometry(0.18, 0.18, 0.1), new T.MeshLambertMaterial({ color: m.color, emissive: new T.Color(m.color), emissiveIntensity: 0.35 }));
@@ -3393,6 +3820,14 @@
     } else if (d.kind === 'pot') {
       S.potions[d.val] = (S.potions[d.val] || 0) + 1;
       dmgNumber(d.x, dy, d.z, '+ ' + (d.val === 'hp' ? 'HP 물약' : 'MP 물약'), 'heal');
+    } else if (d.kind === 'gear') {
+      var git = cloneCatalog(d.val);
+      if (git) {
+        var gr = grantGear(git);
+        dmgNumber(d.x, dy, d.z, '+ ' + git.name, 'gold');
+        toast(icoSvg('bag') + ' ' + git.name + ' — ' + (gr.equipped ? '자동 장착' : '가방에 보관'));
+        S.lastGearDrop = { id: git.id, name: git.name, rarity: rarityKey(git.rarity), at: nowMs() };
+      }
     } else {
       S.mats[d.val] = (S.mats[d.val] || 0) + 1;
       dmgNumber(d.x, dy, d.z, '+ ' + ((CFG.MATERIALS[d.val] || {}).name || d.val), 'gold');
@@ -3610,7 +4045,10 @@
     young_wolf: { name: '어린 늑대', lv: 2, hp: 34, atk: 11, def: 0, speed: 4.3, radius: 0.55, height: 1.32, aggro: 8.5, attackRange: 1.8, windup: 0.5, recover: 0.62, cd: 1.2, lunge: 0.55, exp: 18, gold: [7, 13],
       drops: [{ id: 'roughLeather', chance: 0.66, qty: [1, 1] }, { id: 'rustIron', chance: 0.18, qty: [1, 1] }], color: '#5b4a3c', accent: '#c9924a', label: '어린 늑대' },
     goblin: { name: '떠돌이 고블린', lv: 5, hp: 86, atk: 19, def: 4, speed: 3.7, radius: 0.56, height: 1.78, aggro: 9.0, attackRange: 1.9, windup: 0.62, recover: 0.8, cd: 1.3, lunge: 0.6, exp: 42, gold: [22, 34],
-      drops: [{ id: 'rustIron', chance: 0.85, qty: [1, 2] }, { id: 'roughLeather', chance: 0.5, qty: [1, 1] }], color: '#3c3a36', accent: '#a3362c', label: '떠돌이 고블린' }
+      drops: [{ id: 'rustIron', chance: 0.85, qty: [1, 2] }, { id: 'roughLeather', chance: 0.5, qty: [1, 1] }], color: '#3c3a36', accent: '#a3362c', label: '떠돌이 고블린' },
+    /* 2026-12-28 #55·#56 — 1막 최종 보스 「잿빛 깃발 · 정찰대장」 (Lv.10 · 망루 폐허 안뜰) */
+    scout_captain: { name: '잿빛 깃발 · 정찰대장', lv: 10, hp: 880, atk: 34, def: 8, speed: 3.8, radius: 0.9, height: 2.92, aggro: 11.0, attackRange: 2.5, windup: 0.72, recover: 0.92, cd: 1.5, lunge: 0.65, exp: 420, gold: [220, 260],
+      drops: [], color: '#3c4450', accent: '#c9a44c', label: '잿빛 깃발 · 정찰대장', aiType: 'scout_captain', boss: true }
   };
   var COMBAT_TO_ENEMY_TYPE = { dog: 'young_wolf', slime: 'ash_slime', bandit: 'goblin' };
   /* ── 2026-12-27 — 던전 3종 전투 몹·대장 기준표 (던전 다크엔진 연출 GLB 를 그대로 전투 몹으로 승계) ──
@@ -4282,7 +4720,7 @@
 
   /* ------------------------------------------------------ 상호작용 라우팅 */
   function doInteract() {
-    if (S.dead || FLASH.active || A1.bagOpen || LETTER_POP.open || WAKE.active || CHEST_CINE.active || NPC_TALK.open || SKILLBOOK_POP.open || RELIC_POP.open || NOTE_POP.open) return;
+    if (S.dead || FLASH.active || A1.bagOpen || LETTER_POP.open || WAKE.active || CHEST_CINE.active || NPC_TALK.open || SKILLBOOK_POP.open || RELIC_POP.open || NOTE_POP.open || ORDER_POP.open || CHIEF_MEET.active) return;
     if (isNewZoneMode(A1.mode)) { zoneInteract(); return; }
     if (A1.mode === 'indoor') {
       var tgt = WORLD.indoorTarget(player.x, player.z, INDOOR_STATE.chestDone);
@@ -4356,6 +4794,10 @@
         if ((e.code === 'Escape' || e.code === 'Enter' || (e.code === 'KeyE' && !e.repeat))) { closeNpcTalk(); e.preventDefault(); }
         return;
       }
+      if (ORDER_POP.open) {
+        if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space' || (e.code === 'KeyE' && !e.repeat)) { closeOrderPopup(); e.preventDefault(); }
+        return;
+      }
       keys[e.code] = true;
       if (e.code === 'Space') { doAttack(false, 'key:Space'); e.preventDefault(); }
       if (e.code === 'KeyQ') { doAttack(true, 'key:Q'); e.preventDefault(); }
@@ -4427,6 +4869,10 @@
     /* ①② 오프닝 컷신 중에는 조작 대신 연출 타임라인만 진행한다 */
     if (WAKE.active) { advanceWake(dt); if (WAKE.active) updateHeroRig(dt, false); return; }
     if (CHEST_CINE.active) { advanceChestCinema(dt); updateHeroRig(dt, false); return; }
+    /* #50 촌장집 첫 만남 연출 — 짧은 시선 줌(1.55초) 동안 조작을 잠근다 */
+    if (CHIEF_MEET.active) { advanceChiefMeet(dt); if (CHIEF_MEET.active) updateHeroRig(dt, false); return; }
+    /* #55·#56 정찰대장 등장씬(3.5초) 동안 조작을 잠근다 */
+    if (A1.mode === 'east' && EXT.east.bossIntroActive) { updateHeroRig(dt, false); return; }
     var c = CFG.CLASSES[S.classId];
     /* 쿨타임 */
     player.atkCd = Math.max(0, player.atkCd - dt);
@@ -4639,6 +5085,8 @@
       setInteract(zoneTarget());
       maybeZoneTrigger();
       zoneZoneLabel();
+      if (A1.mode === 'east') maybeEastBossEvent();
+      tickGoddessBuff();
     } else {
       setInteract(outdoorTarget());
       /* 지역 감지 */
@@ -4647,8 +5095,9 @@
       else if (player.z < -14) setZone('north', '북쪽 숲길 사냥터', '숲 사이 흙길 — 발소리에 귀를 기울여라');
       else if (player.z < -9.5 && Math.abs(player.x - 2) < 6) setZone('chief', '촌장집 앞', '작은 고향 마을 북쪽 — 촌장의 서재');
       else setZone('homestead', '고향 마을 길목', '남서쪽 언덕 — 아버지의 오두막');
-      /* 마을 광장 첫 진입 → 여신 초코 강림 시네마 자동 1회 */
-      maybeAutoGoddessDescent();
+      /* 마을 광장 첫 진입 → #54 촌장 대화 뒤 빛기둥 접근 시 여신 강림 시네마 */
+      maybeAutoPillarDescent();
+      tickGoddessBuff();
       /* 2026-12-26 1막 본편 개통 — 마을 동쪽 문 밖으로 나서면 동쪽 사냥터로 직통 전환 */
       maybeVillageEdgeTrigger();
     }
@@ -5383,9 +5832,7 @@
       dot(X(W.cabin.chest.x), Z(W.cabin.chest.z), 5.8 * u, INDOOR_STATE.chestDone ? '#7c7264' : '#ffd97a', '#17120b');
       dot(X(W.cabin.door.x), Z(W.cabin.door.z), 5.2 * u, WORLD.INDOOR.doorOpen ? '#9ad08e' : '#e2b65a', '#17120b');
       if (!S.quest[0].done) questMark(W.cabin.chest.x, W.cabin.chest.z);
-      else if (!S.quest[3].done) questMark(W.cabin.door.x, W.cabin.door.z);
-      else if (!S.quest[1].done) questMark(W.cabin.door.x, W.cabin.door.z);
-      else if (!S.quest[2].done) questMark(W.cabin.door.x, W.cabin.door.z);
+      else questMark(W.cabin.door.x, W.cabin.door.z);
     } else if (chiefMode) {
       zoneFrame(rminX, rminZ, rmaxX, rmaxZ);
       dot(X(-2.55), Z(-2.8), 5.2 * u, '#ff9a3c', '#3a1a08');
@@ -5393,6 +5840,7 @@
       dot(X(0.62), Z(-2.60), 5.6 * u, CHIEF_STATE.letterDone ? '#9ad08e' : '#ffd97a', '#17120b');
       dot(X(4.0), Z(1.515), 5.2 * u, '#e2b65a', '#17120b');
       if (!CHIEF_STATE.letterDone) questMark(0.62, -2.60);
+      else if (S.quest[1].done && (!S.quest[4].done || !S.quest[7].done || !S.quest[9].done)) questMark(0.62, -2.60);
     } else if (zmode) {
       zoneFrame(rminX, rminZ, rmaxX, rmaxZ);
       zoneMinimap(ctx, X, Z, sc, u, dot, rminX, rmaxX, rminZ, rmaxZ);
@@ -5424,21 +5872,35 @@
         var gx = m.group.position.x, gz = m.group.position.z;
         var col = m.type === 'bandit' ? '#ff6a4f' : (m.type === 'slime' ? '#a9cbe8' : '#e86352');
         dot(X(gx), Z(gz), (m.type === 'bandit' ? 6 : 5) * u, col, '#17120b');
-        if (!S.quest[1].done && (m.type === 'dog' || m.type === 'slime')) {
+        var wantBeast = S.q4Accepted && S.quest[3] && !S.quest[3].done && (m.enemyType === 'field_mouse' || m.enemyType === 'ash_slime' || m.enemyType === 'young_wolf' || m.type === 'dog' || m.type === 'slime');
+        var wantGoblin = S.q6Accepted && S.quest[5] && !S.quest[5].done && m.enemyType === 'goblin';
+        if (wantBeast || wantGoblin) {
           var dd = dist(gx, gz, player.x, player.z);
           if (dd < qd) { qd = dd; questMob = m; }
         }
       });
+      var PLM = CFG.PILLAR || { x: 0, z: 0.5 };
       if (!S.quest[0].done) questMark(W.cabinExterior.doorX, W.cabinExterior.doorZ);
-      else if (!S.quest[3].done && CHM.door) questMark(CHM.door.x, CHM.door.z);
-      else if (!S.quest[1].done) {
-        if (questMob) {
+      else if (!S.quest[1].done && CHM.door) questMark(CHM.door.x, CHM.door.z);
+      else if (pillarActive()) questMark(PLM.x, PLM.z);
+      else if (!S.quest[3].done) {
+        if (S.q4Accepted && questMob) {
           var mgx = questMob.group.position.x, mgz = questMob.group.position.z;
           ctx.strokeStyle = 'rgba(255,230,170,.95)'; ctx.lineWidth = Math.max(1.6, 1.8 * u);
           ctx.beginPath(); ctx.arc(X(mgx), Z(mgz), 11 * u, 0, Math.PI * 2); ctx.stroke();
           questMark(mgx, mgz);
-        } else questMark(26, 0);
-      } else if (!S.quest[2].done) questMark(W.forge.x, W.forge.z);
+        } else if (S.q4Accepted) questMark(26, 0);
+        else if (CHM.door) questMark(CHM.door.x, CHM.door.z);
+      } else if (!S.quest[4].done && CHM.door) questMark(CHM.door.x, CHM.door.z);
+      else if (!S.quest[5].done) {
+        if (S.q6Accepted && questMob) { questMark(questMob.group.position.x, questMob.group.position.z); }
+        else if (!S.q6Accepted) questMark(W.forge.x, W.forge.z);
+        else questMark(69, 1.0);
+      } else if (!S.quest[6].done) questMark(W.forge.x, W.forge.z);
+      else if (!S.quest[7].done && CHM.door) questMark(CHM.door.x, CHM.door.z);
+      else if (!S.quest[8].done) questMark(19.5, 2.6);
+      else if (!S.quest[9].done && CHM.door) questMark(CHM.door.x, CHM.door.z);
+      if (pillarActive()) dot(X(PLM.x), Z(PLM.z), 6.2 * u, '#ffe9ad', '#17120b');
     }
     /* #71 플레이어 — 흰금색 방향 화살표(은은한 발광 + 어두운 외곽선) + 작은 중심 점 */
     var ppx = Math.max(9 * u, Math.min(SZ - 9 * u, X(player.x)));
@@ -5504,6 +5966,7 @@
     CLUSTER_IDS.forEach(function (id) { add(id, id); });
     add('a1Stick', 'a1Stick');
     add('a1ExpBar', 'a1ExpBar');
+    add('hv3Buff', 'hv3Buff');
     return list;
   }
   function checkLayout() {
@@ -5635,6 +6098,8 @@
       armed: !!S.equipped.weapon,
       equipped: A1.equipmentSnapshot(),
       backpack: S.backpack.map(function (it) { return { id: it.id, name: it.name, slot: it.slot }; }),
+      lastGearDrop: S.lastGearDrop || null,
+      storyProgress: { q4Accepted: !!S.q4Accepted, q6Accepted: !!S.q6Accepted, act1Done: !!S.act1Done, storyClue: S.storyClue || null, skillBooks: (S.skillBooks || []).slice(), bossReward: S.bossReward || null },
       equipBonus: equipBonus(),
       def: Math.round((S.def || 0) * 10) / 10,
       weapon: { procVisible: !!(player.weapon && player.weapon.visible), rigArmed: !!(player.heroRig && player.heroRig.isArmed && player.heroRig.isArmed()) },
@@ -5654,7 +6119,7 @@
         chaserCap: (function () { var W = wired(); try { return W && W.enemyAI ? W.enemyAI.resolveChaserCap({ zone: 'field' }).cap : null; } catch (e) { return null; } })(),
         profiles: (function () { var W = wired(); try { return W && W.enemyAI ? W.enemyAI.ENEMY_PROFILES : null; } catch (e) { return null; } })(),
         engine: (function () { try { return AI_CTL ? AI_CTL.getState() : null; } catch (e) { return null; } })(),
-        mobs: mobs.filter(function (m) { return m.state !== 'dead'; }).map(function (m) { return { type: m.type, enemyType: m.enemyType || null, aiType: m.aiType || null, aiId: m.aiId, zone: m.zone, x: Math.round(m.group.position.x * 100) / 100, z: Math.round(m.group.position.z * 100) / 100, state: m.state, hp: Math.round(m.hp), maxHp: m.maxHp, telegraph: !!m.telegraph, boss: !!m.isDungeonBoss, home: [Math.round(m.homeX * 100) / 100, Math.round(m.homeZ * 100) / 100], distHome: Math.round(dist(m.group.position.x, m.group.position.z, m.homeX, m.homeZ) * 100) / 100, engageT: Math.round(m.engageT * 100) / 100, calmT: Math.round(m.calmT * 100) / 100, releasedBy: m.releasedBy || null, glb: !!(m.group.userData && m.group.userData.glb) }; })
+        mobs: mobs.filter(function (m) { return m.state !== 'dead'; }).map(function (m) { return { type: m.type, enemyType: m.enemyType || null, aiType: m.aiType || null, aiId: m.aiId, zone: m.zone, x: Math.round(m.group.position.x * 100) / 100, z: Math.round(m.group.position.z * 100) / 100, state: m.state, hp: Math.round(m.hp), maxHp: m.maxHp, telegraph: !!m.telegraph, boss: !!(m.isDungeonBoss || (m.enemyType === 'scout_captain')), home: [Math.round(m.homeX * 100) / 100, Math.round(m.homeZ * 100) / 100], distHome: Math.round(dist(m.group.position.x, m.group.position.z, m.homeX, m.homeZ) * 100) / 100, engageT: Math.round(m.engageT * 100) / 100, calmT: Math.round(m.calmT * 100) / 100, releasedBy: m.releasedBy || null, glb: !!(m.group.userData && m.group.userData.glb) }; })
       },
       respawn: {
         delayMin: CFG.SPAWN_DELAY_MIN, delayVar: CFG.SPAWN_DELAY_VAR, guardRadius: RESPAWN_GUARD_RADIUS, queued: respawnQueue.length,
@@ -5768,6 +6233,10 @@
       tracked: S.tracked || null,
       unlocked: { attack: !!S.unlocked.attack, skillBook: !!S.unlocked.skillBook, ult: !!S.unlocked.ult },
       relic: S.relic || null, ultGauge: S.ultGauge || 0,
+      /* 2026-12-28 #54·#55·#56 — 여신 각성/가호 버프 · 10단계 퀘스트 플래그 · 단서 · 정찰대장 보상 */
+      goddess: { awakened: !!(S.goddess && S.goddess.awakened), buffUntil: (S.goddess && S.goddess.buffUntil) || 0 },
+      q4Accepted: !!S.q4Accepted, q6Accepted: !!S.q6Accepted, pillarNotice: !!S.pillarNotice, act1Done: !!S.act1Done,
+      storyClue: S.storyClue || null, skillBooks: (S.skillBooks || []).slice(), bossReward: S.bossReward || null,
       equipped: eq, backpack: S.backpack.map(function (it) { return it && it.id || null; }),
       stats: (W && W.stats && W.stats.serialize) ? W.stats.serialize() : null,
       respawn: (W && W.respawn && W.respawn.serialize) ? W.respawn.serialize() : null,
@@ -5815,11 +6284,35 @@
     if (p.potions) { S.potions.hp = Math.max(0, p.potions.hp || 0); S.potions.mp = Math.max(0, p.potions.mp || 0); }
     S.heirloom = p.heirloom && p.heirloom.stage ? { stage: p.heirloom.stage } : null;
     S.upgraded = !!p.upgraded; S.letter = !!p.letter; S.kills = Number.isFinite(p.kills) ? p.kills : 0;
-    if (Array.isArray(p.quest)) p.quest.forEach(function (q, i) { if (S.quest[i] && q) S.quest[i] = { count: q.count || 0, done: !!q.done }; });
+    if (Array.isArray(p.quest)) {
+      if (p.quest.length === 4 && CFG.QUESTS.length === 10) {
+        /* 구 4단계 저장 → #55 10단계 순차 퀘스트 이관 (0→0 · 3→1 · 1→3 · 2→6) */
+        var oldMap = { 0: 0, 3: 1, 1: 3, 2: 6 };
+        var oldQ = p.quest.slice();
+        S.quest = CFG.QUESTS.map(function () { return { count: 0, done: false }; });
+        Object.keys(oldMap).forEach(function (k) { var oi = +k, ni = oldMap[k], oq = oldQ[oi]; if (oq && oq.done) { S.quest[ni].done = true; S.quest[ni].count = CFG.QUESTS[ni].target; } });
+        if (S.quest[0].done) { S.quest[1].done = true; S.quest[1].count = 1; CHIEF_STATE.letterDone = true; CHIEF_MEET.done = true; }
+        if (S.quest[3].done) S.q4Accepted = true;
+      } else {
+        p.quest.forEach(function (q, i) { if (S.quest[i] && q) S.quest[i] = { count: q.count || 0, done: !!q.done }; });
+      }
+    }
     if (Array.isArray(p.subQuest)) p.subQuest.forEach(function (q, i) { if (S.subQuest[i] && q) S.subQuest[i] = { id: S.subQuest[i].id, count: q.count || 0, done: !!q.done }; });
     S.tracked = p.tracked || null;
     if (p.unlocked) S.unlocked = { attack: !!p.unlocked.attack, skillBook: !!p.unlocked.skillBook, ult: !!p.unlocked.ult };
     S.relic = p.relic || null; S.ultGauge = Number.isFinite(p.ultGauge) ? p.ultGauge : 0;
+    /* #54·#55·#56 복원 */
+    if (p.goddess && typeof p.goddess === 'object') S.goddess = { awakened: !!p.goddess.awakened, buffUntil: Number(p.goddess.buffUntil) || 0 };
+    if (S.quest[1] && S.quest[1].done) { CHIEF_STATE.letterDone = true; if (!CHIEF_MEET.done) { CHIEF_MEET.done = true; } }
+    if (S.quest[2] && S.quest[2].done && !S.goddess.awakened) S.goddess.awakened = true;
+    S.q4Accepted = !!p.q4Accepted || !!(S.quest[3] && S.quest[3].done);
+    S.q6Accepted = !!p.q6Accepted || !!(S.quest[5] && (S.quest[5].done || S.quest[5].count > 0));
+    S.pillarNotice = !!p.pillarNotice || !!(S.quest[1] && S.quest[1].done);
+    S.act1Done = !!p.act1Done || !!(S.quest[9] && S.quest[9].done);
+    S.storyClue = p.storyClue || null;
+    S.skillBooks = Array.isArray(p.skillBooks) ? p.skillBooks.slice() : [];
+    S.bossReward = p.bossReward || null;
+    if (S.bossReward && S.bossReward.claimed) { EXT.east.bossIntroDone = true; EXT.east.bossDefeated = true; }
     if (p.equipped) {
       S.equipped = makeEmptyEquipped();
       EQUIP_SLOT_IDS.forEach(function (k) { var it = itemByIdForSave(p.equipped[k]); if (it && it.slot === k) S.equipped[k] = it; });
@@ -5840,8 +6333,11 @@
       try { if (WORLD.INDOOR) WORLD.INDOOR.doorOpen = INDOOR_STATE.doorOpen; } catch (e3) {}
       try { if (WORLD.setCabinChestOpen) WORLD.setCabinChestOpen(INDOOR_STATE.chestDone ? 1 : 0); } catch (e4) {}
     } else if (p.heirloom) { INDOOR_STATE.chestDone = true; INDOOR_STATE.cinemaDone = true; }
-    if (p.chiefLetter !== undefined) CHIEF_STATE.letterDone = !!p.chiefLetter;
+    if (p.chiefLetter !== undefined) CHIEF_STATE.letterDone = CHIEF_STATE.letterDone || !!p.chiefLetter;
     else if (p.letter) CHIEF_STATE.letterDone = true;
+    if (CHIEF_STATE.letterDone && !CHIEF_MEET.done) CHIEF_MEET.done = true;
+    /* #54 복원 직후 10단계 퀘스트 기준으로 여신 각성·빛기둥 상태 보정 */
+    if (S.quest[2] && S.quest[2].done) S.goddess.awakened = true;
     recalcStats();
     S.hp = Math.min(S.maxHp, Math.max(1, Number.isFinite(p.hp) ? p.hp : S.maxHp));
     S.mp = Math.min(S.maxMp, Math.max(0, Number.isFinite(p.mp) ? p.mp : S.maxMp));
@@ -5858,6 +6354,8 @@
           SAVE_UI.resumed = true; SAVE_UI.resumedAt = r.savedAt || null;
           SAVE_UI.location = (r.payload && r.payload.location && typeof r.payload.location === 'object') ? r.payload.location : null;
           attachWeapon(); syncHeroEquipment();
+          if (typeof syncGoddessWorld === 'function') syncGoddessWorld();
+          if (typeof recalcStats === 'function') recalcStats();
           toast(icoSvg('lantern') + ' 이어하기 — 저장된 여정을 이어갑니다 (Lv ' + S.level + ')' + (r.recovered ? ' · 백업 복구' : ''));
           return true;
         }
@@ -5933,6 +6431,14 @@
       afterEquipmentChange();
       if (WORLD.setCabinChestOpen) WORLD.setCabinChestOpen(1);
     }
+    /* #55 10단계 — QA·이관용 플래그 연동 */
+    if (idx === 1) { CHIEF_STATE.letterDone = true; CHIEF_MEET.done = true; S.letter = true; S.unlocked.skillBook = true; }
+    if (idx === 2) { S.goddess.awakened = true; if (!S.relic) { S.relic = { id: 'goddess_lantern', name: '여신의 등불', stage: 1, grantedAt: nowMs() }; S.unlocked.ult = true; } syncGoddessWorld(); }
+    if (idx === 3) S.q4Accepted = true;
+    if (idx === 5) S.q6Accepted = true;
+    if (idx === 6) { if (!S.upgraded) { S.upgraded = true; S.heirloom = { stage: 2 }; refreshHeirloomItem(); afterEquipmentChange(); } }
+    if (idx === 8) { S.bossReward = S.bossReward || { claimed: true, at: nowMs(), gear: null, source: 'qa' }; S.storyClue = S.storyClue || { id: 'ardens_sealed_order', name: '아덴성 인장이 찍힌 명령서', at: nowMs() }; EXT.east.bossIntroDone = true; EXT.east.bossDefeated = true; }
+    if (idx === 9) S.act1Done = true;
     A1.updateHud();
   };
   A1.giveMats = function () {
@@ -6271,7 +6777,7 @@
     html += '<button type="button" class="a1-mp-btn" id="a1MpAutoUltBtn">필살기(12시) 자동 발동 — ' + (AUTO.autoUlt ? '켜짐' : '꺼짐') + '</button>';
     html += '<div class="a1-mp-note">자동사냥 AUTO(미니맵 아래 버튼) — 기본 OFF · 가까운 적 추적 + 주력 스킬(MP 20% 이상) 자동 · HP 35% 이하 물약 자동 · 필살기 자동은 기본 OFF</div>';
     html += '<div class="a1-mp-note">사운드 — ' + (muted ? '꺼짐' : '켜짐') + ' · ' + menuEsc(c.hint) + '</div>';
-    html += '<div class="a1-mp-note">이동 — 조이스틱 / WASD · 공격 — Space · 강공격 — Q · 회피 — Shift · 상호작용 — E · 물약 — 1 · 2 · 카메라 회전 — Z · X · 거리 — 마우스 휠</div>';
+    html += '<div class="a1-mp-note">이동 — 조이스틱 / WASD · 공격 — Space · 강공격 — Q · 회피 — Shift · 말 걸기/열기 — E · 물약 — 1 · 2 · 카메라 회전 — Z · X · 거리 — 마우스 휠</div>';
     return html;
   }
   function menuRankHtml() {
@@ -6301,7 +6807,7 @@
     html += menuRow(muted ? 'mute' : 'sound', '사운드', muted ? '꺼짐' : '켜짐', '우상단 소리');
     html += '<button type="button" class="a1-mp-btn" id="a1MpSoundBtn">' + (muted ? '소리 켜기' : '소리 끄기') + '</button>';
     html += '<button type="button" class="a1-mp-btn" id="a1MpAutoUltBtn">필살기(12시) 자동 발동 — ' + (AUTO.autoUlt ? '켜짐' : '꺼짐') + '</button>';
-    html += '<div class="a1-mp-note">이동 — 조이스틱 / WASD · 공격 — Space · 강공격 — Q · 회피 — Shift · 상호작용 — E · 물약 — 1 · 2 · 카메라 회전 — Z · X · 거리 — 마우스 휠</div>';
+    html += '<div class="a1-mp-note">이동 — 조이스틱 / WASD · 공격 — Space · 강공격 — Q · 회피 — Shift · 말 걸기/열기 — E · 물약 — 1 · 2 · 카메라 회전 — Z · X · 거리 — 마우스 휠</div>';
     return html;
   }
   function renderMenuPop(kind) {
@@ -6638,7 +7144,16 @@
     { id: 'u_quiver', ico: 'bow', glb: 'b21-quiver-leather', offhandKind: 'quiver', name: '가죽 화살통', slot: 'offhand', rarity: 'uncommon', primary: 'atk', stats: { atk: 4, crit: 0.02 }, sig: '공격력 +4 · 치명타 +2%', tagline: '허리와 등에 차는 가죽 화살통 — 단궁 전용 보조',
       desc: '사냥꾼의 가죽 화살통. 같은 화살이라도 손에 감기는 속도가 다르다.', opt: [{ n: '단궁 세트', d: '활을 메기기 전에 화살을 바꿔 드는 속도가 빨라진다.' }] },
     { id: 'r_bolt_case', ico: 'bow', glb: 'b21-ammo-crossbow-bolt-case', offhandKind: 'bolt_case', name: '강철 볼트통', slot: 'offhand', rarity: 'rare', primary: 'atk', stats: { atk: 8, crit: 0.03 }, sig: '공격력 +8 · 치명타 +3%', tagline: '허리에 채는 철테 볼트통 — 석궁 전용 보조',
-      desc: '짧은 쇠화살을 정갈하게 꽂아 둔 볼트통. 석궁 방아쇠를 당기기 좋다.', opt: [{ n: '석궁 세트', d: '볼트를 고르는 시선이 흔들리지 않는다.' }] }
+      desc: '짧은 쇠화살을 정갈하게 꽂아 둔 볼트통. 석궁 방아쇠를 당기기 좋다.', opt: [{ n: '석궁 세트', d: '볼트를 고르는 시선이 흔들리지 않는다.' }] },
+    /* 2026-12-28 #56 정찰대장 보상 — Lv.10급 영웅(epic) 체험 장비 맛보기 4종 (기존 실사 GLB 아이콘 재사용) */
+    { id: 'e_captain_blade', glb: 'wpn-greatsword', name: '정찰대장의 잿빛 대검', slot: 'weapon', rarity: 'epic', primary: 'atk', stats: { atk: 52, def: 6 }, sig: '공격력 +52 · 방어력 +6', tagline: '「잿빛 깃발 · 정찰대장」이 쥐고 있던 대검',
+      desc: '정찰대장의 손에 익은 묵직한 대검. 칼등에 아덴성의 잿빛 깃발 문장이 희미하게 새겨져 있다.', opt: [{ n: '잿빛 위압', d: '강공격이 적의 자세를 꺾는다.' }] },
+    { id: 'e_seer_grimoire', glb: 'wpn-grimoire', name: '잿빛 별의 마법서', slot: 'weapon', rarity: 'epic', element: 'frost', primary: 'atk', stats: { atk: 48, mp: 28 }, sig: '주문력 +48 · 마나 +28', tagline: '정찰대장의 짐 속에서 나온 검은 마법서',
+      desc: '정찰대장이 밀명을 적던 잿빛 표지의 마법서. 펼치면 서늘한 별빛 룬이 손끝을 감싼다.', opt: [{ n: '서리 룬', d: '주문이 적에게 스르르 서리를 남긴다.' }] },
+    { id: 'e_nightfang', glb: 'wpn-dagger', name: '잿빛 송곳니 쌍단검', slot: 'weapon', rarity: 'epic', primary: 'atk', stats: { atk: 48, crit: 0.08 }, sig: '공격력 +48 · 치명타 +8%', tagline: '정찰대장이 품에 숨긴 어두운 쌍단검',
+      desc: '정찰대장이 은밀히 지니고 있던 잿빛 쌍단검. 가로로 그은 칼날이 어둠을 초승달처럼 가른다.', opt: [{ n: '그림자 걸음', d: '치명타가 터지면 잠깐 몸이 가벼워진다.' }] },
+    { id: 'e_stormbow', glb: 'wpn-bow', name: '폭풍의 망루장궁', slot: 'weapon', rarity: 'epic', primary: 'atk', stats: { atk: 46, crit: 0.07 }, sig: '공격력 +46 · 치명타 +7%', tagline: '망루 꼭대기에서 바람을 먹고 자란 장궁',
+      desc: '낡은 망루에 걸려 있던 검은 물푸레 장궁. 시위를 놓으면 바람을 가르는 소리가 성벽까지 닿는다.', opt: [{ n: '바람의 궤적', d: '먼 거리일수록 화살이 곧게 날아간다.' }] }
   ];
   BAG_CATALOG_EXTRA.forEach(function (c) { CATALOG_BY_ID[c.id] = c; });
 
@@ -7694,7 +8209,8 @@
     THREE: null,
     zoneId: null,              // 현재 라우터 존 id (null = 마을/오두막/촌장집 등 기존 모드)
     travel: { busy: false, seq: 0, last: null, lastError: null, history: [], settled: null, settledCount: 0, failures: 0, snapCam: false },
-    east: { ctl: null, loading: false, ready: false, error: null, readyError: null, preset: null, subZone: null, mobsSpawned: false, readyInfo: null, quality: null, renderScale: null },
+    east: { ctl: null, loading: false, ready: false, error: null, readyError: null, preset: null, subZone: null, mobsSpawned: false, readyInfo: null, quality: null, renderScale: null,
+      bossIntroActive: false, bossIntroStarted: 0, bossIntroDone: false, bossSpawned: false, bossMobId: null, bossDefeated: false, bossRewardAt: 0 },
     eastMod: null, dgMod: null, innMod: null, wellMod: null,
     interior: { renderer: null, scene: null, camera: null, container: null, NS: null },
     interiorKind: null, interiorZone: null, forceRender: false,
@@ -7965,6 +8481,57 @@
       var t = EAST_MOB_MAP[sp.type];
       if (t) spawnMob(t, sp.x, sp.z, 'east', sp.type);   /* enemyType 그대로 넘김 — 들쥐·잿빛 슬라임 비선공 / 어린 늑대·고블린 선공 + .glb 실사 몹 */
     });
+  }
+
+  /* ── #55·#56 정찰대장 — 망루 권역 진입 시 3.5초 3D 등장씬 → 전투 보스 스폰 (장식 보스는 숨김) ── */
+  function copyCamFrom(nsCam) {
+    var sc = WORLD.cam; if (!nsCam || !sc) return;
+    sc.position.set(nsCam.position.x, nsCam.position.y, nsCam.position.z);
+    sc.quaternion.set(nsCam.quaternion.x, nsCam.quaternion.y, nsCam.quaternion.z, nsCam.quaternion.w);
+    sc.fov = nsCam.fov;
+    sc.updateProjectionMatrix(); sc.updateMatrixWorld(true);
+  }
+  function eastDecorativeBoss() { return (EXT.east.ctl && EXT.east.ctl.context && EXT.east.ctl.context.boss) ? EXT.east.ctl.context.boss : null; }
+  function setDecorativeBossVisible(v) { var b = eastDecorativeBoss(); if (b && b.root) b.root.visible = !!v; }
+  function eastBossAlive() { for (var i = 0; i < mobs.length; i++) if (mobs[i].enemyType === 'scout_captain' && mobs[i].state !== 'dead') return mobs[i]; return null; }
+  function spawnEastBoss() {
+    EAST_BOSS.intro = false; EAST_BOSS.introDone = true;
+    if (EXT.east.bossSpawned) return eastBossAlive();
+    if (S.quest[8] && S.quest[8].done) { setDecorativeBossVisible(false); return null; }
+    setDecorativeBossVisible(false);
+    var m = spawnMob('bandit', 109.8, 1.4, 'east', 'scout_captain');
+    if (!m) return null;
+    m.isBoss = true; EXT.east.bossSpawned = true; EXT.east.bossMobId = m.aiId; EAST_BOSS.spawned = true; EAST_BOSS.mobId = m.aiId;
+    EXT.forceRender = true;
+    return m;
+  }
+  function startEastBossIntro() {
+    if (!EXT.east.ctl || EXT.east.bossIntroActive || EXT.east.bossSpawned || EXT.east.bossIntroDone) return false;
+    var ctl = EXT.east.ctl;
+    setDecorativeBossVisible(true);
+    EXT.east.bossIntroActive = true; EXT.east.bossIntroStarted = nowMs(); EAST_BOSS.intro = true; EAST_BOSS.introStartedAt = nowMs();
+    var done = function () {
+      if (!EXT.east.bossIntroActive) return;
+      EXT.east.bossIntroActive = false; EXT.east.bossIntroDone = true; EXT.east.bossIntroEndedAt = nowMs();
+      EXT.forceRender = true;
+      spawnEastBoss();
+    };
+    try {
+      var p = ctl.playBossIntro({ video: false, duration: 3.5, onDone: done });
+      if (p && p.catch) p.catch(function () { done(); });
+    } catch (e) { done(); }
+    return true;
+  }
+  function maybeEastBossEvent() {
+    if (A1.mode !== 'east' || !EXT.east.ctl || !EXT.eastMod) return;
+    if (EXT.east.bossIntroActive) return;
+    if (S.quest[8] && S.quest[8].done) { setDecorativeBossVisible(false); return; }
+    /* 9단계(퀘스트 idx 8) 진행 중 — 8번(망루 실종 조사) 완료 뒤 망루 권역 진입 시 등장씬 */
+    if (!(S.quest[7] && S.quest[7].done)) return;
+    if (EXT.east.bossSpawned) return;
+    var z = EXT.eastMod.getZoneAt ? EXT.eastMod.getZoneAt(player.x, player.z) : null;
+    if (z !== 'watchtower') return;
+    startEastBossIntro();
   }
 
   function ensureInterior3D() {
@@ -8265,8 +8832,8 @@
     else if (mode === 'village' && WORLD.village) { WORLD.village.forceRender = true; }
     if (mode === 'village') setZone('village', res.zoneName || '작은 고향 마을', res.zoneSub || '');
     else setZone('zone:' + zoneId, res.zoneName, res.zoneSub);
-    /* r147 오버레이(마을 전용): 여신 초코 사당은 마을 밖(여관·사냥터·던전·비밀 수로)에서 숨긴다 */
-    if (WORLD.goddess3d && WORLD.goddess3d.grp) WORLD.goddess3d.grp.visible = (mode === 'village');
+    /* r147 오버레이(마을 전용): 여신 초코 사당 · 빛기둥은 마을(outdoor)에서만 */
+    syncGoddessWorld();
     /* #4·#5 체크포인트 — 마을 광장 모닥불 / 동쪽 사냥터 모닥불 야영지 · 존 이동 자동 저장 */
     var Wz = wired();
     if (Wz && Wz.respawn) { try { if (zoneId === 'village') Wz.respawn.setCheckpoint('village_bonfire'); else if (zoneId === 'east_field') Wz.respawn.setCheckpoint('safe_camp_bonfire'); } catch (e) { /* noop */ } }
@@ -8873,12 +9440,20 @@
     EXT.frames++;
     if (A1.mode === 'outdoor' || A1.mode === 'indoor' || A1.mode === 'chief') updateChiefNpc(dt, t);
     if (A1.mode === 'east' && EXT.east.ctl) {
-      var due = !navigator.webdriver || (EXT.frames % 3 === 0) || EXT.forceRender;
+      var due = !navigator.webdriver || (EXT.frames % 3 === 0) || EXT.forceRender || EXT.east.bossIntroActive;
       if (due) {
         EXT.forceRender = false;
         var ctl = EXT.east.ctl;
-        copyCamTo(ctl.getCamera(), 0.1, 760);
-        try { ctl.update(dt); } catch (e) { EXT.east.error = String(e && e.message || e); }
+        if (EXT.east.bossIntroActive) {
+          /* #55·#56 정찰대장 등장씬 — 모듈의 3D 인트로 카메라가 r169 레이어와 r147 오버레이를 함께 이끈다
+           * 헤드리스 QA(SwiftShader 저프레임)는 프레임당 여러 스텝(0.05×N)으로 3.5초 인트로를 단축한다 — 실기기·일반 브라우저는 N=1 */
+          var bSteps = (window.__A1_INTRO_STEP != null) ? Math.max(1, Math.floor(Number(window.__A1_INTRO_STEP)) || 1) : (navigator.webdriver ? 5 : 1);
+          try { for (var bi = 0; bi < bSteps && EXT.east.bossIntroActive; bi++) ctl.update(0.05); } catch (e) { EXT.east.error = String(e && e.message || e); }
+          try { copyCamFrom(ctl.getCamera()); } catch (e2) {}
+        } else {
+          copyCamTo(ctl.getCamera(), 0.1, 760);
+          try { ctl.update(dt); } catch (e) { EXT.east.error = String(e && e.message || e); }
+        }
       }
       return;
     }
@@ -9032,6 +9607,9 @@
     if (SKILLBOOK_POP.open || RELIC_POP.open) { LOOP_LOCK = 'skillbook/relic'; WORLD.renderer.render(interiorScene, WORLD.camera); return; }
     if (FLASH.active) { LOOP_LOCK = 'flash'; WORLD.renderer.render(interiorScene, WORLD.camera); return; }
     if (NOTE_POP.open) { LOOP_LOCK = 'note'; WORLD.renderer.render(interiorScene, WORLD.camera); return; }
+    if (ORDER_POP.open) { LOOP_LOCK = 'order'; WORLD.renderer.render(interiorScene, WORLD.camera); return; }
+    /* #50 촌장 첫 만남(CHIEF_MEET.active) 중에는 updatePlayer 가 연출 타임라인만 진행(조작 잠금) —
+     * 아래 chief 모드 브랜치가 카메라·WORLD.tick(다크엔진 촌장집 렌더)·r147 오버레이 렌더를 그대로 이어 간다. */
     /* 2026-12-26 — 마을 NPC 대화창이 열려 있으면 가방과 같은 방식으로 세계를 잠시 멈춘다 */
     if (NPC_TALK.open) { LOOP_LOCK = 'npctalk'; WORLD.renderer.render(interiorScene, WORLD.camera); return; }
     /* 여신 강림 시네마 재생 중 — 풀블리드 영상 오버레이 뒤 세계를 잠시 멈춘다(종료·Skip → 재개) */
@@ -9056,7 +9634,7 @@
         updateProjectiles(dt);
         updateDrops(dt);
         updateAutoAimRing();
-        updateZoneCamera(dt);
+        if (!(A1.mode === 'east' && EXT.east.bossIntroActive)) updateZoneCamera(dt);
         updateZoneEnv(dt, rafT);
         updateQuestGuide(rafT);
       }
@@ -9291,6 +9869,7 @@
       WORLD.INDOOR.scene.add(player.group);
       attachWeapon();
       if (WORLD.setIndoorCamOverride) WORLD.setIndoorCamOverride(indoorCameraOverride);
+      if (WORLD.setChiefMeetCam) WORLD.setChiefMeetCam(chiefMeetCamOverride);
       initHeroRig();   // 실제 3D 기사(Mixamo 17종 · viewer-apose ?v=12) 비동기 장착 — 준비되면 onHeroReady → finishBoot
 
       WORLD.enterIndoor(player.group);
@@ -9322,6 +9901,8 @@
       /* 2026-12-26 — 「아버지의 기본 기술서」(9시 주력 스킬 해금) · 《여신의 등불》(12시 필살기 점화) 팝업 버튼 */
       if (el('skillBookOk')) el('skillBookOk').addEventListener('click', function () { closeSkillBookPopup(true); });
       if (el('a1SkillBookPop')) el('a1SkillBookPop').addEventListener('click', function (e) { if (e.target === el('a1SkillBookPop')) closeSkillBookPopup(true); });
+      if (el('orderOk')) el('orderOk').addEventListener('click', function () { closeOrderPopup(); });
+      if (el('a1OrderPop')) el('a1OrderPop').addEventListener('click', function (e) { if (e.target === el('a1OrderPop')) closeOrderPopup(); });
       if (el('relicOk')) el('relicOk').addEventListener('click', function () { closeRelicPopup(); });
       if (el('a1RelicPop')) el('a1RelicPop').addEventListener('click', function (e) { if (e.target === el('a1RelicPop')) closeRelicPopup(); });
       bindOpeningReplay();   /* #73 — 오프닝 다시 보기 오버레이 버튼 */
@@ -9372,6 +9953,8 @@
 
       /* PR #844 #4 자동 저장 · 이어하기 — 저장본이 있으면(직업 동일) 부트 직후 복원 */
       initSave();
+      /* #54 — 부트 직후 여신/빛기둥 존재 상태를 스토리 기준(잠김 → 비노출 · 잠든 성소)으로 맞춘다 */
+      syncGoddessWorld();
       /* 2026-12-26 1탄 — 실제 Mixamo 주인공이 준비될 때까지 부트 화면을 유지하고, 준비되면 부드럽게 페이드아웃하며 침대 기상 오프닝 */
       beginBootWait();
       requestAnimationFrame(loop);

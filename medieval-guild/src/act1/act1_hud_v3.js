@@ -149,6 +149,15 @@ const INTERACT_ICON = /* 상호작용 — 도는 화살표 + 손가락 점 */ LI
   '<circle cx="32" cy="32" r="5" fill="currentColor" stroke="none"/>' +
   '</g>';
 
+/* #54 《등불의 가호》 버프 링 아이콘 — 앤틱 골드 등불 (라인 에칭 · 글자 0) */
+const LANTERN_ICON =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+  '<path d="M9.2 2.2h5.6M10.2 2.2v2.4M13.8 2.2v2.4M12 1.1v1.1" stroke="#ffe6a8" stroke-width="1.5" stroke-linecap="round" fill="none"/>' +
+  '<path d="M8.3 5.2h7.4l.5 1.9v8.6l-.5 1.9H8.3l-.5-1.9V7.1z" fill="url(#hv3-gold-metal)" stroke="#2a1a0a" stroke-width="1.25" stroke-linejoin="round"/>' +
+  '<path d="M12 7.6c1.8 1.9 2.5 3.3 2.5 4.6a2.5 2.5 0 0 1-5 0c0-1.3.7-2.7 2.5-4.6z" fill="#fff3c4" stroke="#8a5a1c" stroke-width=".8"/>' +
+  '<path d="M7.2 19.3h9.6" stroke="#e2b56a" stroke-width="1.5" stroke-linecap="round"/>' +
+  '</svg>';
+
 const COIN_ICON =
   '<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">' +
   '<circle cx="32" cy="32" r="27" fill="url(#hv3-coin)" stroke="#6b4715" stroke-width="3.4"/>' +
@@ -462,6 +471,7 @@ export function mountHudV3(root, callbacks, options) {
     quest: { index: DEFAULT_STATE.quest.index, total: DEFAULT_STATE.quest.total, title: DEFAULT_STATE.quest.title },
     potions: { hp: DEFAULT_STATE.potions.hp, mp: DEFAULT_STATE.potions.mp },
     portrait: '', interact: false, interactLabel: '',
+    buff: { active: false, remainMs: 0, totalMs: 0, label: '등불의 가호' }, buffPopOpen: false,
     autoHunt: { enabled: false, active: false, state: 'off', reason: 'off', autoUlt: false }
   };
   if (opt.initial && typeof opt.initial === 'object') {
@@ -510,6 +520,28 @@ export function mountHudV3(root, callbacks, options) {
         '</div>' +
       '</div>' +
     '</div>' +
+    /* #54 좌상단 HP/MP 바 바로 오른쪽 — 《등불의 가호》 원형 링 (평소 숫자 없음 · 누르면 남은 분 팝오버) */
+    '<button type="button" class="hv3-buff is-off" id="hv3Buff" data-hv3="buff" aria-label="등불의 가호 — 축복 없음" aria-pressed="false">' +
+      '<svg class="hv3-buff__ring" viewBox="0 0 44 44" aria-hidden="true" focusable="false">' +
+        '<circle class="hv3-buff__bg" cx="22" cy="22" r="18"></circle>' +
+        '<circle class="hv3-buff__fg" id="hv3BuffFg" cx="22" cy="22" r="18"></circle>' +
+      '</svg>' +
+      '<span class="hv3-buff__ico" aria-hidden="true">' + LANTERN_ICON + '</span>' +
+    '</button>' +
+    '<div class="hv3-buff-pop is-hidden" id="hv3BuffPop" role="status" aria-live="polite">' +
+      '<b class="hv3-buff-pop__name" id="hv3BuffName">《등불의 가호》</b>' +
+      '<span class="hv3-buff-pop__time" id="hv3BuffTime">남은 시간 15분</span>' +
+      '<span class="hv3-buff-pop__fx">공격력 +10% · 방어력 +10% · 경험치 +15%</span>' +
+    '</div>' +
+    '<div class="hv3-minimap" id="a1Minimap" data-hv3id="minimap" role="img" aria-label="미니맵">' +
+      '<canvas id="a1MinimapCv" width="256" height="256"></canvas>' +
+      '<span class="hv3-mini-cmp hv3-mini-cmp--n" aria-hidden="true"><i>N</i></span>' +
+      '<span class="hv3-mini-cmp hv3-mini-cmp--e" aria-hidden="true"><i>E</i></span>' +
+      '<span class="hv3-mini-cmp hv3-mini-cmp--s" aria-hidden="true"><i>S</i></span>' +
+      '<span class="hv3-mini-cmp hv3-mini-cmp--w" aria-hidden="true"><i>W</i></span>' +
+      '<span class="hv3-mini-label" aria-hidden="true">작은 고향 마을</span>' +
+    '</div>' +
+    '<button type="button" class="hv3-autohunt" id="hv3AutoHunt" aria-pressed="false" aria-label="자동사냥 AUTO — 켜면 가까운 적을 자동 사냥"><i class="hv3-autohunt__dot" aria-hidden="true"></i><b>AUTO</b><span class="hv3-autohunt__sub">자동사냥</span></button>' +
     /* #71 반투명 둥근 네모 미니맵 — N/E/S/W 알약·라벨 제거 · 누르면 전체 지도(모달) */
     '<button type="button" class="hv3-minimap" id="a1Minimap" data-hv3id="minimap" aria-label="미니맵 — 누르면 전체 지도 열기" aria-haspopup="dialog">' +
       '<canvas id="a1MinimapCv" width="256" height="256" aria-hidden="true"></canvas>' +
@@ -529,7 +561,7 @@ export function mountHudV3(root, callbacks, options) {
       '<button type="button" class="hv3-mbtn" id="a1MenuSettings" data-hv3="menu" aria-label="메뉴">' + menuIcon('menu') + '</button>' +
     '</div>' +
     '<button type="button" class="hv3-quest" id="a1QuestToggle" data-hv3id="quest" aria-label="퀘스트 추적기">' +
-      '<b id="a1QCnt">1/4</b><span id="a1QCur">촌장님의 편지</span>' +
+      '<b id="a1QCnt">1/10</b><span id="a1QCur">오두막의 참나무 상자</span>' +
     '</button>' +
     '<div class="hv3-slots" id="hv3SlotRow" data-hv3id="slots" aria-label="퀵슬롯"></div>' +
     '<svg class="hv3-cluster-ring" id="hv3ClusterRing" aria-hidden="true" focusable="false"></svg>' +
@@ -566,7 +598,7 @@ export function mountHudV3(root, callbacks, options) {
       pngIcon(SKILL_ICON.potionMp, 'hv3-cbtn__img--pot') + '<i class="hv3-cbtn__cnt" id="pCntMp">1</i><span class="hv3-cbtn__thr" aria-hidden="true"></span><span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
     '</button>' +
     /* #70 안전 구역 상황별 원형 메달 버튼 — [대화]/[들어가기]/[나가기]/[열기]/[가호]/[이동] 짧은 라벨 */
-    '<button type="button" class="hv3-cbtn hv3-cbtn--act is-hidden" id="tAct" data-hv3="interact" aria-label="상호작용">' +
+    '<button type="button" class="hv3-cbtn hv3-cbtn--act is-hidden" id="tAct" data-hv3="interact" aria-label="행동">' +
       lineSvg(INTERACT_ICON) + '<span class="hv3-cbtn__label" id="hv3ActLabel" aria-hidden="true"></span><span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
     '</button>' +
     '<div class="hv3-joy" id="a1Stick" data-hv3id="joystick" aria-hidden="true"><div class="hv3-joy__knob" id="a1StickKnob"></div></div>' +
@@ -636,7 +668,8 @@ export function mountHudV3(root, callbacks, options) {
     ring: $('hv3ClusterRing'),
     atk: $('tAtk'), dodge: $('tDodge'), potHp: $('pBtnHp'), potMp: $('pBtnMp'), act: $('tAct'), actLabel: $('hv3ActLabel'),
     exp: $('a1ExpBar'), expFill: dom.querySelector('#barExp > i'), txtExp: $('txtExp'),
-    stick: $('a1Stick'), knob: $('a1StickKnob'), toast: $('hv3Toast')
+    stick: $('a1Stick'), knob: $('a1StickKnob'), toast: $('hv3Toast'),
+    buff: $('hv3Buff'), buffFg: $('hv3BuffFg'), buffPop: $('hv3BuffPop'), buffTime: $('hv3BuffTime'), buffName: $('hv3BuffName')
   };
   ['barHp', 'barMp', 'barExp'].forEach(function (id) {
     var n = $(id); n.querySelector('i').style.transform = 'scaleX(0)';
@@ -920,6 +953,8 @@ export function mountHudV3(root, callbacks, options) {
       m.slotSep = Math.round(12 * u);
       m.slotLabelFont = Math.max(9, Math.round(10 * u));
       m.joyBase = Math.round(Math.max(96, Math.min(136, short * 0.17)));
+      m.buffSize = Math.round(34 * u);
+      m.buffGap = Math.round(14 * u);
     } else {
       var k = Math.max(0.88, Math.min(1.18, short / 390));
       m.u = k;
@@ -979,6 +1014,8 @@ export function mountHudV3(root, callbacks, options) {
       m.slotSep = Math.round(8 * k);
       m.slotLabelFont = Math.max(8, Math.round(8 * k));
       m.joyBase = Math.round(92 * k);
+      m.buffSize = Math.round(Math.max(30, 30 * k));
+      m.buffGap = Math.round(10 * k);
     }
     return m;
   }
@@ -1055,6 +1092,22 @@ export function mountHudV3(root, callbacks, options) {
       if (ic) { var isz = Math.max(10, Math.round((bi === 0 ? m.hpH : m.mpH) * 0.86)); ic.style.width = isz + 'px'; ic.style.height = isz + 'px'; }
     });
 
+    /* ① 오른쪽 — #54 《등불의 가호》 원형 링 (HP/MP 바 끝에서 ~14px · 팝오버는 링 아래) */
+    if (els.buff) {
+      var bsz = m.buffSize;
+      var bl = Math.round(m.stLeft + m.lvD - 3 + m.barW + m.buffGap);
+      var bt = Math.round(m.stTop + (m.lvD - bsz) / 2);
+      m.buffLeft = bl; m.buffTop = bt; m.buffSize = bsz;
+      els.buff.style.left = bl + 'px'; els.buff.style.top = bt + 'px';
+      els.buff.style.width = bsz + 'px'; els.buff.style.height = bsz + 'px';
+      if (els.buffPop) {
+        var pw = 208;
+        var pl = Math.min(Math.max(6, bl), Math.max(6, vw - pw - 6));
+        els.buffPop.style.left = pl + 'px';
+        els.buffPop.style.top = (bt + bsz + 8) + 'px';
+        els.buffPop.style.width = pw + 'px';
+      }
+    }
     /* ① 아래 — 반투명 둥근 네모 미니맵 (HiDPI: devicePixelRatio 최소 2배 · 1.5배 슈퍼샘플 → 흐릿함/계단 제거) */
     els.minimap.style.left = m.mmLeft + 'px';
     els.minimap.style.top = m.mmTop + 'px';
@@ -1305,8 +1358,8 @@ export function mountHudV3(root, callbacks, options) {
     act.classList.toggle('is-hidden', !state.interact);
     var lab = els.actLabel || $('hv3ActLabel');
     if (lab) lab.textContent = state.interactLabel || '';
-    if (state.interact && state.interactLabel) act.setAttribute('aria-label', '상호작용 — ' + state.interactLabel);
-    else act.setAttribute('aria-label', '상호작용');
+    if (state.interact && state.interactLabel) act.setAttribute('aria-label', state.interactLabel);
+    else act.setAttribute('aria-label', '행동');
   }
 
   /* ── 조이스틱 (플로팅 · 평소 숨김 · 터치 지점에 떠오름) ── */
@@ -1402,6 +1455,12 @@ export function mountHudV3(root, callbacks, options) {
   bindClick('hv3-tSkill3', function () { if (cb.onSkill) cb.onSkill(3); });
   bindClick('pBtnHp', function () { if (cb.onPotion) cb.onPotion('hp'); });
   bindClick('pBtnMp', function () { if (cb.onPotion) cb.onPotion('mp'); });
+  bindClick('hv3Buff', function () {
+    if (!state.buff.active) return;
+    state.buffPopOpen = !state.buffPopOpen;
+    if (els.buffPop) { els.buffPop.classList.toggle('is-on', state.buffPopOpen); els.buffPop.classList.toggle('is-hidden', !state.buffPopOpen); }
+    els.buff.setAttribute('aria-pressed', state.buffPopOpen ? 'true' : 'false');
+  });
   bindClick('a1BagBtn', function () { if (cb.onBag) cb.onBag(); });
   bindClick('a1MenuRank', function () { if (cb.onRank) cb.onRank(); });
   /* 2026-12-28 박지훈 님 확정 ("책은 스킬이지" · "스킬 종류 많으니") — 3번째 책 메달리온 = 스킬 패널. 퀘스트는 우측 퀘스트 배너(a1QuestToggle)에서만. */
@@ -1977,6 +2036,52 @@ export function mountHudV3(root, callbacks, options) {
 
   function setPortrait(url) { state.portrait = url ? String(url) : ''; renderPortrait(); return api; }
   function setInteract(on, label) { state.interact = !!on; if (label != null) state.interactLabel = String(label); renderInteract(); return api; }
+  /* #51 — tAct 버튼 aria-label 을 상황에 맞는 행동 문구로 (딱딱한 '상호작용' 제거) */
+  function setInteractLabel(text) {
+    var a = $('tAct'); if (!a) return api;
+    var t = String(text || '').trim();
+    a.setAttribute('aria-label', t || '행동');
+    a.setAttribute('title', t || '');
+    return api;
+  }
+  /* #54 《등불의 가호》 15분 버프 링 — active·remainMs·totalMs·label. 평소 숫자 타이머 숨김, 누르면 남은 분 팝오버 */
+  var BUFF_C = 2 * Math.PI * 18;
+  function setBuff(info) {
+    var act = !!(info && info.active && info.remainMs > 0);
+    var rem = act ? Math.max(0, Number(info.remainMs) || 0) : 0;
+    var total = act ? Math.max(1, Number(info.totalMs) || rem) : 0;
+    var label = (info && info.label) || '등불의 가호';
+    state.buff.active = act; state.buff.remainMs = rem; state.buff.totalMs = total; state.buff.label = label;
+    if (els.buff) {
+      els.buff.classList.toggle('is-on', act);
+      els.buff.classList.toggle('is-off', !act);
+      els.buff.classList.toggle('is-ending', act && rem < 60000);
+      var mins = Math.max(1, Math.ceil(rem / 60000));
+      els.buff.setAttribute('aria-label', act ? ('《' + label + '》 — 남은 시간 ' + mins + '분 · 탭하면 효과 보기') : '등불의 가호 — 축복 없음');
+    }
+    if (els.buffFg) {
+      els.buffFg.style.strokeDasharray = BUFF_C.toFixed(2);
+      els.buffFg.style.strokeDashoffset = act ? (BUFF_C * (1 - Math.min(1, rem / total))).toFixed(2) : BUFF_C.toFixed(2);
+    }
+    if (els.buffName) els.buffName.textContent = '《' + label + '》';
+    if (els.buffTime) els.buffTime.textContent = act ? ('남은 시간 ' + Math.max(0, Math.ceil(rem / 60000)) + '분') : '축복 없음';
+    if (!act && state.buffPopOpen) { state.buffPopOpen = false; if (els.buffPop) { els.buffPop.classList.remove('is-on'); els.buffPop.classList.add('is-hidden'); } if (els.buff) els.buff.setAttribute('aria-pressed', 'false'); }
+    return api;
+  }
+  function buffState() {
+    var r = els.buff ? els.buff.getBoundingClientRect() : null;
+    var pop = els.buffPop ? els.buffPop.getBoundingClientRect() : null;
+    var cs = els.buff ? getComputedStyle(els.buff) : null;
+    return {
+      active: !!state.buff.active, remainMs: Math.round(state.buff.remainMs), remainMin: Math.ceil(state.buff.remainMs / 60000), totalMs: state.buff.totalMs,
+      label: state.buff.label, popOpen: !!state.buffPopOpen, ending: !!(els.buff && els.buff.classList.contains('is-ending')),
+      visible: !!(els.buff && els.buff.classList.contains('is-on')), opacity: cs ? Number(cs.opacity) : 0,
+      rect: r ? { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) } : null,
+      popRect: pop ? { l: Math.round(pop.left), t: Math.round(pop.top), w: Math.round(pop.width), h: Math.round(pop.height) } : null,
+      timeText: els.buffTime ? els.buffTime.textContent : '', ringDashOffset: els.buffFg ? els.buffFg.style.strokeDashoffset : null,
+      aria: els.buff ? els.buff.getAttribute('aria-label') : ''
+    };
+  }
 
   /* ── 2026-12-26 1막 3단계 스토리 해금 UI ──
    *  setSkillLocks({ attack, skill1, ult }) — true = 아직 안 배운 자리(잠금) · false = 해금
@@ -2088,6 +2193,9 @@ export function mountHudV3(root, callbacks, options) {
     setPotions: function (hp, mp) { if (hp != null) state.potions.hp = hp; if (mp != null) state.potions.mp = mp; renderPotions(); return api; },
     setPortrait: setPortrait,
     setInteract: setInteract,
+    setInteractLabel: setInteractLabel,
+    setBuff: setBuff,
+    buffState: buffState,
     setSkillLocks: setSkillLocks,
     setUlt: setUlt,
     setAutoHunt: setAutoHunt,

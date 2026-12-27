@@ -1073,25 +1073,32 @@ function buildArchitecture(ctx) {
     eb.add('oakDark', bevelBoxGeo(0.18, 2.16, 0.15, 0.024, 2), m4(3.21, 1.08, dr.z1 + 0.075));
     eb.add('oakDark', bevelBoxGeo(0.22, 0.15, dr.z1 - dr.z0 + 0.34, 0.024, 2), m4(3.20, 2.085, zc));
     eb.add('oakDark', bevelBoxGeo(0.36, 0.055, 1.34, 0.018, 2), m4(3.21, 0.032, zc));
-    // 문짝 — 세로 널빤지 4장 (톤 변화) + 가로 띠장 2개
+    /* ── #50 문짝(널빤지 4장 + 띠장 2개 + 경첩·고리 손잡이·못) — 별도 피벗(경첩 z0)으로 분리해 열고 닫을 때 스윙한다 ── */
+    const HX = 3.28, HZ = dr.z0 + 0.02;
+    const leaf = new THREE.Group(); leaf.name = 'CabinDoorLeaf';
+    leaf.position.set(HX, 0, HZ);
+    ctx.groups.main.add(leaf);
+    ctx.doorLeaf = leaf; ctx.doorHinge = { x: HX, z: HZ };
+    const lb = createBatch(M);
     const plankKeys = ['oak', 'oakDark', 'oak', 'oakPale'];
     for (let i = 0; i < 4; i++) {
       const z = dr.z0 + 0.125 + i * 0.255;
-      eb.add(plankKeys[i], bevelBoxGeo(0.062, 1.98, 0.247, 0.016, 2), m4(3.30, 1.07, z), [rng() * 3, rng() * 3, 1, 1]);
+      lb.add(plankKeys[i], bevelBoxGeo(0.062, 1.98, 0.247, 0.016, 2), m4(3.30 - HX, 1.07, z - HZ), [rng() * 3, rng() * 3, 1, 1]);
     }
     for (const yy of [0.42, 1.66]) {
-      eb.add('oakDark', bevelBoxGeo(0.052, 0.145, 0.99, 0.018, 2), m4(3.255, yy, zc));
+      lb.add('oakDark', bevelBoxGeo(0.052, 0.145, 0.99, 0.018, 2), m4(3.255 - HX, yy, zc - HZ));
       // 철제 경첩 띠 (안쪽 면) + 황동 못
-      eb.add('iron', bevelBoxGeo(0.02, 0.08, 0.73, 0.008, 1), m4(3.228, yy, 1.55));
-      eb.add('iron', cylMGeo(0.027, 0.027, 0.12, 10), m4(3.268, yy, 0.945));
-      for (const zz of [1.03, 1.32, 1.6, 1.86]) eb.add('brass', sphereGeo(0.0125, 6, 5), m4(3.214, yy, zz));
+      lb.add('iron', bevelBoxGeo(0.02, 0.08, 0.73, 0.008, 1), m4(3.228 - HX, yy, 1.55 - HZ));
+      lb.add('iron', cylMGeo(0.027, 0.027, 0.12, 10), m4(3.268 - HX, yy, 0.945 - HZ));
+      for (const zz of [1.03, 1.32, 1.6, 1.86]) lb.add('brass', sphereGeo(0.0125, 6, 5), m4(3.214 - HX, yy, zz - HZ));
     }
     // 철제 고리 손잡이 + 백플레이트
-    eb.add('iron', bevelBoxGeo(0.026, 0.19, 0.10, 0.012, 2), m4(3.247, 1.04, 1.86));
-    eb.add('iron', torusGeo(0.066, 0.015, 7, 16), m4(3.205, 1.0, 1.86, 0, Math.PI / 2, 0.0));
-    eb.add('iron', sphereGeo(0.026, 8, 6), m4(3.247, 1.085, 1.86));
+    lb.add('iron', bevelBoxGeo(0.026, 0.19, 0.10, 0.012, 2), m4(3.247 - HX, 1.04, 1.86 - HZ));
+    lb.add('iron', torusGeo(0.066, 0.015, 7, 16), m4(3.205 - HX, 1.0, 1.86 - HZ, 0, Math.PI / 2, 0.0));
+    lb.add('iron', sphereGeo(0.026, 8, 6), m4(3.247 - HX, 1.085, 1.86 - HZ));
     // 문 전면 못 장식 2줄
-    for (const yy of [0.24, 1.94]) for (let i = 0; i < 4; i++) eb.add('ironDark', sphereGeo(0.0125, 6, 5), m4(3.262, yy, dr.z0 + 0.125 + i * 0.255));
+    for (const yy of [0.24, 1.94]) for (let i = 0; i < 4; i++) lb.add('ironDark', sphereGeo(0.0125, 6, 5), m4(3.262 - HX, yy, dr.z0 + 0.125 + i * 0.255 - HZ));
+    lb.flush(leaf, 'cabinDoorLeaf');
     // 문틀 위 쇠못 장식
     eb.add('brass', sphereGeo(0.02, 7, 5), m4(3.085, 2.085, zc));
   }
@@ -2169,7 +2176,7 @@ export function createDarkEngineCabinInterior(a, b) {
   ceilB.flush(groups.ceiling, 'ceiling');
 
   /* ── 상태 · 업데이트 ── */
-  let time = 0, chestOpen = 0, disposed = false;
+  let time = 0, chestOpen = 0, doorTarget = 0, doorCur = 0, disposed = false;
   const fxRng = mulberry32((seed ^ 0x9e3779b9) >>> 0);
 
   function update(dtRaw) {
@@ -2177,6 +2184,10 @@ export function createDarkEngineCabinInterior(a, b) {
     const dt = clamp(Number(dtRaw) || 0, 0, 0.05);
     time += dt;
     const t = time;
+    /* #50 문짝 스윙 — 경첩 피벗 Y 회전 0(닫힘) → ~107°(바깥으로 열림) */
+    doorCur += (doorTarget - doorCur) * Math.min(1, dt * 7.5);
+    if (ctx.doorLeaf) ctx.doorLeaf.rotation.y = doorCur * 1.87;
+    if (ctx.doorLeakMat) ctx.doorLeakMat.opacity = 0.64 + doorCur * 0.3;
 
     // 3겹 화염 셰이더 시간 · 깜빡임
     for (const m of ctx.flameMats) {
@@ -2288,6 +2299,7 @@ export function createDarkEngineCabinInterior(a, b) {
     groups.west.visible = !(p.x < ROOM.minX - 0.2);
     // 방 밖(디오라마 조감)에서는 천장 서까래·가로보를 숨겨 내부가 가리지 않게
     groups.ceiling.visible = Math.abs(p.x) <= ROOM.maxX + 0.15 && Math.abs(p.z) <= ROOM.maxZ + 0.15;
+    if (ctx.doorLeaf) ctx.doorLeaf.visible = groups.east.visible || doorCur > 0.02;
   }
 
   function getStats() {
@@ -2337,6 +2349,9 @@ export function createDarkEngineCabinInterior(a, b) {
     update,
     setChestOpen,
     getChestOpen: () => chestOpen,
+    setDoorOpen: (p) => { doorTarget = clamp(Number(p) || 0, 0, 1); return doorTarget; },
+    getDoorOpen: () => doorCur,
+    getDoorTarget: () => doorTarget,
     cullForCamera,
     getStats,
     dispose

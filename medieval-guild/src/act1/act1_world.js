@@ -67,7 +67,7 @@
     letterHi: 0.22, letterHiTarget: 0.22, letterDecayAt: 0,
     chiefSprite: null, chiefGlow: null, chiefLight: null, chiefBaseY: 0.81, chiefTex: null, chiefTexLoaded: false, chiefError: null,
     chiefGroup: null, chiefGlb: null, chiefObj: null, chiefGlbStatus: 'idle', chiefGlbError: null, chiefGlbCount: 0, chiefGlbHeight: null, chiefGlbSource: null,
-    plaque: null, doorGlow: null
+    plaque: null, doorGlow: null, doorPulse: 0, doorOpen: 0, meetOn: 0, camOverride: null
   };
   WORLD.chief3d = CHIEF3D;
   function chiefLive() {
@@ -589,6 +589,8 @@
 
     /* 여신 초코 사당 — 광장 모닥불(1.45, 0.75) 곁, 여신 v3 3파츠 .glb(두상+몸체+다크엔진 헤어) + 광휘 + 바닥 금문양 */
     buildGoddessShrine(scene);
+    /* #54 광장 중앙 빛기둥 — 촌장 대화(2단계) 뒤에만 표시(기본 숨김) */
+    buildLightPillar(scene);
   }
 
   /* ============================================== 다크엔진 3D 마을 부트 (비동기 ES 모듈)
@@ -818,6 +820,17 @@
   function updateChiefCamera(dt, px, pz, t) {
     var cam = INDOOR.cam;
     if (!cam) return;
+    /* #50 촌장 첫 만남 시선 줌 등 외부 카메라 연출(전투 모듈이 매 프레임 제공) */
+    if (CHIEF3D.camOverride) {
+      var ov = null;
+      try { ov = CHIEF3D.camOverride(dt, px, pz, t); } catch (e) { ov = null; }
+      if (ov && ov.pos && ov.aim) {
+        cam.position.set(ov.pos[0], ov.pos[1], ov.pos[2]);
+        cam.lookAt(ov.aim[0], ov.aim[1], ov.aim[2]);
+        if (INDOOR.southWall) INDOOR.southWall.visible = false;
+        return;
+      }
+    }
     var tx = clamp(px, -2.4, 2.6), tz = clamp(pz, -1.6, 2.2);
     var gx = tx * 0.40 + 0.85, gz = tz + 3.15 + 1.75;
     camPos.set(clamp(gx, -1.6, 3.0), 3.45, clamp(gz, 5.2, 6.55));
@@ -828,6 +841,10 @@
     if (INDOOR.southWall) INDOOR.southWall.visible = false;
   }
   WORLD.updateChiefCamera = updateChiefCamera;
+  WORLD.setChiefMeet = function (on) { CHIEF3D.meetOn = on ? 1 : 0; CHIEF3D.camOverride = on ? (WORLD._chiefMeetCam || null) : null; if (CHIEF3D.holdReady === undefined) {} return !!on; };
+  WORLD.setChiefCamOverride = function (fn) { CHIEF3D.camOverride = (typeof fn === 'function') ? fn : null; return !!CHIEF3D.camOverride; };
+  WORLD.kickChiefDoor = function () { CHIEF3D.doorPulse = 0.9; if (CHIEF3D.forceRender !== undefined) CHIEF3D.forceRender = true; return CHIEF3D.doorPulse; };
+  WORLD.setChiefMeetCam = function (fn) { WORLD._chiefMeetCam = (typeof fn === 'function') ? fn : null; if (!CHIEF3D.meetOn && CHIEF3D.camOverride === null) CHIEF3D.camOverride = null; return true; };
   /* 문밖 스폰 좌표 단일 기준 — 모듈 SPAWNS.cabinDoor (로드 전에는 같은 좌표의 대체값) */
   WORLD.getOutdoorSpawn = function () {
     var sp = VILLAGE.api && VILLAGE.api.SPAWNS && VILLAGE.api.SPAWNS.cabinDoor;
@@ -965,13 +982,23 @@
     /* 여신 초코 사당 — 3D 조립체 둥실거림 · 다크엔지 헤어 바람 · 광휘 맥박 · 바닥 금문양 */
     if (GODDESS.grp) {
       var GD = CFG.GODDESS || {};
+      var gaw = !!GODDESS.awakened;
       if (GODDESS.fig) GODDESS.fig.position.y = (GODDESS.fig.userData.baseY || 0) + Math.sin(t * 1.15) * (GD.bob || 0);
       if (GODDESS.hair) GODDESS.hair.update(t);
-      if (GODDESS.aura) GODDESS.aura.material.opacity = 0.42 + 0.12 * Math.sin(t * 1.7);
-      if (GODDESS.ring) GODDESS.ring.material.opacity = 0.36 + 0.14 * Math.sin(t * 2.1);
-      if (GODDESS.ring2) GODDESS.ring2.material.opacity = 0.2 + 0.1 * Math.sin(t * 1.3 + 1.0);
-      if (GODDESS.light) GODDESS.light.intensity = 0.82 + 0.14 * Math.sin(t * 2.3);
+      if (gaw) {
+        if (GODDESS.aura) GODDESS.aura.material.opacity = 0.42 + 0.12 * Math.sin(t * 1.7);
+        if (GODDESS.ring) GODDESS.ring.material.opacity = 0.36 + 0.14 * Math.sin(t * 2.1);
+        if (GODDESS.ring2) GODDESS.ring2.material.opacity = 0.2 + 0.1 * Math.sin(t * 1.3 + 1.0);
+        if (GODDESS.light) GODDESS.light.intensity = 0.82 + 0.14 * Math.sin(t * 2.3);
+      } else {
+        /* 잠든 성소 — 여신 비노출 · 은은한 잠든 빛만 */
+        if (GODDESS.aura) GODDESS.aura.material.opacity = 0.10 + 0.03 * Math.sin(t * 0.9);
+        if (GODDESS.ring) GODDESS.ring.material.opacity = 0.07 + 0.025 * Math.sin(t * 1.1);
+        if (GODDESS.ring2) GODDESS.ring2.material.opacity = 0.045;
+        if (GODDESS.light) GODDESS.light.intensity = 0.22 + 0.04 * Math.sin(t * 1.3);
+      }
     }
+    updateLightPillar(t, dt);
     /* 실내 — 다크엔진 3D 오두막 실내(PR #757)를 r169 렌더러로 그린다(뒤 레이어 #a1Cabin3D).
      * 헤드리스 QA(SwiftShader)는 부담을 줄여 4프레임에 1번만 그린다(실기기·일반 브라우저는 매 프레임). */
     if (WORLD.mode === 'indoor' && cabinLive()) {
@@ -1088,6 +1115,10 @@
     var dTarget = INDOOR.doorOpen ? 1 : 0;
     C.doorGlowT += (dTarget - C.doorGlowT) * Math.min(1, dt * 4.2);
     if (C.doorGlowMat) C.doorGlowMat.opacity = C.doorGlowT * 0.92;
+    /* #50 문짝 스윙(다크엔진 문짝 피벗) + 빛줄기 틈 */
+    if (C.cabin && C.cabin.setDoorOpen) C.cabin.setDoorOpen(dTarget);
+    var cDo = (C.cabin && C.cabin.getDoorOpen) ? C.cabin.getDoorOpen() : 0;
+    CABIN3D.doorOpen = cDo;
     cam.updateMatrixWorld(true);
     var c3 = C.camera;
     c3.position.set(cam.position.x, cam.position.y, cam.position.z);
@@ -1111,7 +1142,7 @@
     var reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     var scaleParam = parseFloat(new URLSearchParams(location.search).get('v3dscale'));
     CABIN3D.renderScale = Number.isFinite(scaleParam) && scaleParam > 0 ? Math.min(1, scaleParam) : (navigator.webdriver ? 0.5 : 1);
-    Promise.all([import('./act1_cabin_interior_darkengine.js'), import('three')]).then(function (mods) {
+    Promise.all([import('./act1_cabin_interior_darkengine.js?v=2'), import('three')]).then(function (mods) {
       var M = mods[0], T3 = mods[1];
       if (!M || typeof M.createDarkEngineCabinInterior !== 'function' || !T3 || !T3.WebGLRenderer) {
         CABIN3D.error = 'module-invalid'; CABIN3D.loading = false; return;
@@ -1268,8 +1299,17 @@
     if (Math.abs(C.letterHiTarget - C.letterHi) < 0.002) C.letterHi = C.letterHiTarget;
     C.house.setLetterHighlight(C.letterHi);
     if (C.chiefSprite) C.chiefSprite.position.y = C.chiefBaseY + Math.sin(t * 1.15) * 0.018;
-    if (C.chiefGlow) C.chiefGlow.material.opacity = 0.30 + 0.08 * Math.sin(t * 1.7);
-    if (C.chiefLight) C.chiefLight.intensity = 0.72 + 0.10 * Math.sin(t * 2.1);
+    var meetK = C.meetOn ? 1 : 0;
+    if (C.meetOnT == null) C.meetOnT = 0;
+    C.meetOnT += ((meetK ? 1 : 0) - C.meetOnT) * Math.min(1, dt * 4.5);
+    if (C.chiefGlow) C.chiefGlow.material.opacity = 0.30 + 0.08 * Math.sin(t * 1.7) + C.meetOnT * 0.34;
+    if (C.chiefLight) C.chiefLight.intensity = 0.72 + 0.10 * Math.sin(t * 2.1) + C.meetOnT * 0.95;
+    /* #50 문짝 스윙 — 진입/이탈 순간 0.9초 열렸다가 닫힌다 + 문틈 빛줄기 */
+    if (C.doorPulse > 0) C.doorPulse = Math.max(0, C.doorPulse - dt);
+    var cDoorT = C.doorPulse > 0 ? 1 : 0;
+    if (C.house && C.house.setDoorOpen) C.house.setDoorOpen(cDoorT);
+    C.doorOpenTarget = cDoorT;
+    if (C.portalMat) { var cdo = (C.house && C.house.getDoorOpen) ? C.house.getDoorOpen() : 0; C.portalMat.opacity = 0.12 + 0.84 * cdo; C.doorOpen = cdo; }
     cam.updateMatrixWorld(true);
     var c3 = C.camera;
     c3.position.set(cam.position.x, cam.position.y, cam.position.z);
@@ -1293,7 +1333,7 @@
     var reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     var scaleParam = parseFloat(new URLSearchParams(location.search).get('v3dscale'));
     CHIEF3D.renderScale = Number.isFinite(scaleParam) && scaleParam > 0 ? Math.min(1, scaleParam) : (navigator.webdriver ? 0.5 : 1);
-    Promise.all([import('./act1_chief_house_darkengine.js'), import('three')]).then(function (mods) {
+    Promise.all([import('./act1_chief_house_darkengine.js?v=2'), import('three')]).then(function (mods) {
       var M = mods[0], T3 = mods[1];
       if (!M || typeof M.createDarkEngineChiefHouse !== 'function' || !T3 || !T3.WebGLRenderer) {
         CHIEF3D.error = 'module-invalid'; CHIEF3D.loading = false; return;
@@ -1328,7 +1368,7 @@
         return;
       }
       CHIEF3D.house = house; CHIEF3D.scene = scene3; CHIEF3D.camera = camera3; CHIEF3D.renderer = renderer3;
-      CHIEF3D.container = container; CHIEF3D.moduleVersion = house.version;
+      CHIEF3D.container = container; CHIEF3D.moduleVersion = house.version; CHIEF3D.portalMat = portalMat;
       CHIEF3D.stats = house.getStats(); CHIEF3D.anchors = house.anchors; CHIEF3D.bounds = house.bounds;
       CHIEF3D.colliderCount = house.colliders ? house.colliders.length : 0;
       buildChiefNpc(T3, scene3);
@@ -1535,6 +1575,83 @@
     return GODDESS;
   }
 
+  /* ══════════════════════════════════════════════════════════════════════════
+   * #54 광장 중앙 빛기둥 (r147 레이어 · CFG.PILLAR (0, 0.5)) — 촌장 대화 완료 후 표시
+   *  · 2겹 가산 빔(외곽 골드 + 안쪽 백열 코어) · 바닥 금문양 링 2겹 · 상승하는 빛 입자 · 포인트 라이트
+   *  · WORLD.setLightPillar(on) / WORLD.pillarInfo() 로 제어·프로브 */
+  var PILLAR3D = { grp: null, on: false, visible: false, outer: null, inner: null, ring: null, ring2: null, light: null, motes: null, moteArr: null, moteSpeed: null, x: 0, z: 0.5, height: 9, radius: 0.72, ground: 0 };
+  function buildLightPillar(scene) {
+    var P = CFG.PILLAR || { x: 0, z: 0.5, height: 9, radius: 0.72 };
+    if (!scene) return null;
+    var gy = worldHeight(P.x, P.z);
+    var H = P.height || 9, R = P.radius || 0.72;
+    var grp = new THREE.Group(); grp.name = 'PlazaLightPillar';
+    grp.position.set(P.x, gy, P.z);
+    var outerMat = new THREE.MeshBasicMaterial({ color: 0xffdf9a, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    var outer = new THREE.Mesh(new THREE.CylinderGeometry(R * 1.35, R * 0.72, H, 20, 1, true), outerMat);
+    outer.position.y = H / 2; outer.renderOrder = 3; grp.add(outer); PILLAR3D.outer = outer;
+    var innerMat = new THREE.MeshBasicMaterial({ color: 0xfff4d2, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    var inner = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.42, R * 0.26, H * 0.94, 14, 1, true), innerMat);
+    inner.position.y = H * 0.47; inner.renderOrder = 4; grp.add(inner); PILLAR3D.inner = inner;
+    var ringMat = new THREE.MeshBasicMaterial({ color: 0xffd77a, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    var ring = new THREE.Mesh(new THREE.RingGeometry(R * 1.15, R * 1.65, 48), ringMat); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.06; ring.renderOrder = 3; grp.add(ring); PILLAR3D.ring = ring;
+    var ring2 = new THREE.Mesh(new THREE.RingGeometry(R * 2.15, R * 2.3, 48), ringMat.clone()); ring2.material.opacity = 0.26; ring2.rotation.x = -Math.PI / 2; ring2.position.y = 0.055; ring2.renderOrder = 3; grp.add(ring2); PILLAR3D.ring2 = ring2;
+    var li = new THREE.PointLight(0xffd58a, 1.5, 10.5, 2); li.position.set(0, 2.4, 0); grp.add(li); PILLAR3D.light = li;
+    var N = 26, arr = new Float32Array(N * 3), spd = new Float32Array(N);
+    for (var i = 0; i < N; i++) {
+      var a = Math.random() * Math.PI * 2, rr = R * (0.35 + Math.random() * 1.25);
+      arr[i * 3] = Math.cos(a) * rr; arr[i * 3 + 1] = Math.random() * H * 0.85; arr[i * 3 + 2] = Math.sin(a) * rr;
+      spd[i] = 0.35 + Math.random() * 0.55;
+    }
+    var pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    var pm = new THREE.PointsMaterial({ color: 0xffe9b0, size: 0.13, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true, fog: false });
+    var motes = new THREE.Points(pg, pm); motes.renderOrder = 5; motes.frustumCulled = false; grp.add(motes);
+    PILLAR3D.motes = motes; PILLAR3D.moteArr = arr; PILLAR3D.moteSpeed = spd;
+    PILLAR3D.x = P.x; PILLAR3D.z = P.z; PILLAR3D.height = H; PILLAR3D.radius = R; PILLAR3D.ground = gy;
+    grp.visible = false;
+    scene.add(grp); PILLAR3D.grp = grp;
+    return PILLAR3D;
+  }
+  function updateLightPillar(t, dt) {
+    if (!PILLAR3D.grp || !PILLAR3D.visible) return;
+    var H = PILLAR3D.height;
+    if (PILLAR3D.outer) { PILLAR3D.outer.material.opacity = 0.17 + 0.07 * Math.sin(t * 2.1); PILLAR3D.outer.rotation.y = t * 0.25; }
+    if (PILLAR3D.inner) { PILLAR3D.inner.material.opacity = 0.36 + 0.12 * Math.sin(t * 3.3 + 0.7); PILLAR3D.inner.scale.x = PILLAR3D.inner.scale.z = 0.92 + 0.1 * Math.sin(t * 2.7); }
+    if (PILLAR3D.ring) { PILLAR3D.ring.material.opacity = 0.42 + 0.18 * Math.sin(t * 2.4); PILLAR3D.ring.rotation.z = t * 0.35; }
+    if (PILLAR3D.ring2) { PILLAR3D.ring2.material.opacity = 0.2 + 0.1 * Math.sin(t * 1.7 + 1); PILLAR3D.ring2.rotation.z = -t * 0.22; }
+    if (PILLAR3D.light) PILLAR3D.light.intensity = 1.35 + 0.3 * Math.sin(t * 2.8);
+    var arr = PILLAR3D.moteArr; if (arr && PILLAR3D.moteSpeed) {
+      var d = Math.min(0.05, dt || 0.016);
+      for (var i = 0; i < PILLAR3D.moteSpeed.length; i++) { arr[i * 3 + 1] += PILLAR3D.moteSpeed[i] * d; if (arr[i * 3 + 1] > H) arr[i * 3 + 1] = 0.05; }
+      PILLAR3D.motes.geometry.attributes.position.needsUpdate = true;
+    }
+  }
+  WORLD.setLightPillar = function (on) {
+    PILLAR3D.on = !!on;
+    PILLAR3D.visible = !!(on && PILLAR3D.grp);
+    if (PILLAR3D.grp) PILLAR3D.grp.visible = PILLAR3D.visible;
+    if (on && VILLAGE.town) VILLAGE.forceRender = true;
+    return PILLAR3D.on;
+  };
+  WORLD.pillarInfo = function () {
+    return { built: !!PILLAR3D.grp, on: PILLAR3D.on, visible: !!(PILLAR3D.grp && PILLAR3D.grp.visible), x: PILLAR3D.x, z: PILLAR3D.z, height: PILLAR3D.height, radius: PILLAR3D.radius,
+      outerOpacity: PILLAR3D.outer ? Math.round(PILLAR3D.outer.material.opacity * 100) / 100 : 0, innerOpacity: PILLAR3D.inner ? Math.round(PILLAR3D.inner.material.opacity * 100) / 100 : 0,
+      motes: PILLAR3D.moteArr ? PILLAR3D.moteArr.length : 0, lightIntensity: PILLAR3D.light ? Math.round(PILLAR3D.light.intensity * 100) / 100 : 0 };
+  };
+  /* #54 여신 존재 상태 — 잠김(비노출·잠든 성소) / 각성(성소 상주) */
+  WORLD.setGoddessPresence = function (o) {
+    o = o || {};
+    var aw = !!o.awakened, out = o.outdoor !== false;
+    GODDESS.awakened = aw; GODDESS.outdoor = out;
+    if (GODDESS.grp) GODDESS.grp.visible = out;
+    if (GODDESS.fig) GODDESS.fig.visible = aw;
+    if (GODDESS.aura) GODDESS.aura.visible = true;
+    if (GODDESS.ring) GODDESS.ring.visible = true;
+    if (GODDESS.ring2) GODDESS.ring2.visible = true;
+    if (VILLAGE.town) VILLAGE.forceRender = true;
+    return { awakened: aw, outdoor: out, grpVisible: !!(GODDESS.grp && GODDESS.grp.visible), figVisible: !!(GODDESS.fig && GODDESS.fig.visible) };
+  };
+
   WORLD.goddessInfo = function () {
     var G = CFG.GODDESS || {};
     var hs = null;
@@ -1546,6 +1663,7 @@
       hair: hs, hairEngine: !!(window.HairDarkEngine),
       scale: GODDESS.scale, heightM: GODDESS.heightM, faceYaw: G.faceYaw,
       texLoaded: false, sprite: false, errors: GODDESS.errors.slice(), error: GODDESS.error,
+      awakened: !!GODDESS.awakened, visible: !!(GODDESS.fig && GODDESS.fig.visible), grpVisible: !!(GODDESS.grp && GODDESS.grp.visible), outdoor: GODDESS.outdoor !== false,
       hookRegistered: !!(window.ACT1_HOOKS && typeof window.ACT1_HOOKS.playGoddessDescent === 'function'),
       hookName: 'playGoddessDescent', videoSrc: (window.ACT1_HOOKS && window.ACT1_HOOKS.goddessDescentVideoSrc) || null
     };

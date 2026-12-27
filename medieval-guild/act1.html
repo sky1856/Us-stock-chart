@@ -427,8 +427,23 @@ body.a1-wake-cine #hud-v3-root .hv3 button{pointer-events:none !important;}
 body.a1-wake-cine #a1Prompt, body.a1-wake-cine #a1Upgrade{opacity:0;}
 body.a1-wake-cine #a1Zone{opacity:0 !important;transition:none;}
 body.a1-wake-cine #a1Toast{opacity:0;}
+/* ═══ #50 문 출입 고급 연출 (1번 방식) — 문짝 스윙 + 빛줄기 틈 + 주인공 실루엣 0.4s 디졸브 ═══ */
+#a1DoorCine{position:fixed;inset:0;z-index:47;pointer-events:none;opacity:0;overflow:hidden;background:radial-gradient(58% 62% at 50% 52%, rgba(255,206,132,.16), rgba(8,6,4,.34) 62%, rgba(4,3,2,.52) 100%);transition:opacity .16s ease;}
+#a1DoorCine.is-on{opacity:1;animation:a1DoorDissolve .56s ease forwards;}
+#a1DoorCine .door-glow{position:absolute;left:50%;top:50%;width:min(34vw,420px);height:min(74vh,620px);transform:translate(-50%,-50%);border-radius:46% 46% 12% 12% / 22% 22% 8% 8%;background:radial-gradient(60% 62% at 50% 50%, rgba(255,232,178,.92) 0%, rgba(255,198,116,.72) 38%, rgba(214,140,62,.32) 68%, rgba(120,70,28,0) 100%);filter:blur(2px);mix-blend-mode:screen;}
+#a1DoorCine .door-sil{position:absolute;left:50%;top:50%;width:min(16vw,170px);height:min(46vh,360px);transform:translate(-50%,-50%);opacity:.94;filter:drop-shadow(0 0 18px rgba(0,0,0,.75));}
+#a1DoorCine .door-sil svg{width:100%;height:100%;display:block;}
+#a1DoorCine .door-sil path,#a1DoorCine .door-sil circle{fill:#0d0a07;}
+@keyframes a1DoorDissolve{0%{opacity:0;}22%{opacity:1;}100%{opacity:0;}}
+/* ═══ #50 촌장집 첫 만남 — 따뜻한 촛불/등불 빛 번짐 ═══ */
+#a1ChiefGlow{position:fixed;inset:0;z-index:24;pointer-events:none;opacity:0;transition:opacity .35s ease;background:radial-gradient(46% 58% at 50% 46%, rgba(255,208,132,.46) 0%, rgba(255,168,86,.24) 40%, rgba(140,80,34,.08) 68%, rgba(0,0,0,0) 86%);mix-blend-mode:screen;}
+#a1ChiefGlow.is-on{opacity:.78;}
+/* ═══ #56 《아덴성 인장이 찍힌 명령서》 단서 팝업 ═══ */
+#a1OrderPop{position:fixed;inset:0;z-index:56;display:flex;align-items:center;justify-content:center;background:rgba(5,4,3,.34);}
+#a1OrderPop .a1-item-card{max-width:min(560px,92vw);}
+#a1OrderPop p{white-space:pre-line;}
 </style>
-<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=6">
+<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=7">
 </head>
 <body>
 <div id="a1Village3D" aria-hidden="true"></div>
@@ -580,6 +595,24 @@ body.a1-wake-cine #a1Toast{opacity:0;}
 <div id="a1PortalTag" aria-hidden="true">고향 마을 귀환 포탈</div>
 <!-- 1막 본편 존 전환 페이드(마을 ↔ 여관 ↔ 동쪽 사냥터 ↔ 던전 ↔ 우물 지하 비밀 수로) -->
 <div id="a1TravelFade" aria-hidden="true"></div>
+<!-- #50 문 출입 실루엣 디졸브(0.4s) · 촌장집 첫 만남 등불 빛 번짐 -->
+<div id="a1DoorCine" aria-hidden="true">
+  <div class="door-glow"></div>
+  <div class="door-sil"><svg viewBox="0 0 120 260" focusable="false" aria-hidden="true"><circle cx="60" cy="34" r="24"/><path d="M30 72c10-10 22-14 30-14s20 4 30 14l10 40-16 8-4 62h-8l-4 68h-16l-4-68h-8l-4-62-16-8z"/></svg></div>
+</div>
+<div id="a1ChiefGlow" aria-hidden="true"></div>
+
+<!-- #56 정찰대장 확정 단서 — 《아덴성 인장이 찍힌 명령서》 -->
+<div id="a1OrderPop" class="a1-hidden" role="dialog" aria-modal="true" aria-label="아덴성 인장이 찍힌 명령서">
+  <div class="a1-item-card a1-glass">
+    <div class="rarity"><span class="lv">1막 단서</span> 정찰대장의 밀명</div>
+    <h2 id="orderTitle">아덴성 인장이 찍힌 명령서</h2>
+    <div class="tier" id="orderTier">찢긴 왕실 봉랍 — 잿빛 깃발의 밀명</div>
+    <p id="orderDesc"></p>
+    <div class="unsell">수습 순례 기사 첫 서임의 증거 · 촌장님께 최종 보고</div><br>
+    <button type="button" class="a1-btn primary" id="orderOk">명령서를 접어 넣다</button>
+  </div>
+</div>
 
 <!-- 우물 지하 비밀 수로 — 낡은 쪽지 읽기 팝업 -->
 <div id="a1NotePop" class="a1-hidden" role="dialog" aria-modal="true" aria-label="낡은 쪽지">
@@ -876,14 +909,14 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 })();
 </script>
 <script src="./hair_darkengine.js?v=1"></script>
-<script src="./src/act1/act1_config.js?v=8"></script>
-<script src="./src/act1/act1_world.js?v=8"></script>
+<script src="./src/act1/act1_config.js?v=9"></script>
+<script src="./src/act1/act1_world.js?v=9"></script>
 <script src="./src/act1/act1_hero_mixamo.js?v=6"></script>
 <!-- #73 — 가방 실사 아이콘 238종 단일 기준표 + 스킬 65종 카탈로그(스킬 선택창 잠긴 미리보기 전용) -->
 <script src="./src/act1/act1_bag_icons.js?v=1"></script>
 <script src="./src/act1/act1_skill_catalog.js?v=1"></script>
 <script src="./src/act1/act1_audio.js?v=4"></script>
-<script src="./src/act1/act1_combat.js?v=19"></script>
+<script src="./src/act1/act1_combat.js?v=20"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════════════════════
  * 가방 가운데 실제 3D 주인공 프리뷰 (2026-12-26) — 임시 막대 인형(SVG) 대체
@@ -1143,7 +1176,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <script type="module" src="./src/act1/act1_wired_bridge.js?v=3"></script>
 <!-- 1막 전투 HUD v3(PR #806 act1_hud_v3.js) 실연결 — 버튼·조이스틱 콜백을 act1_combat.js 의 A1 API 로 연결 -->
 <script type="module">
-import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=9';
+import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=10';
 (function () {
   var host = document.getElementById('hud-v3-root') || document.body;
   function call(fn) { var a = window.A1; if (!a || typeof a[fn] !== 'function') return undefined; try { return a[fn].apply(a, Array.prototype.slice.call(arguments, 1)); } catch (e) { return undefined; } }
@@ -1163,7 +1196,7 @@ import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=9';
     onSlot: function (i) { call('onSlot', i); },
     onJoystick: function (v) { call('onHudJoystick', v); },
     onAutoHuntToggle: function (on) { call('setAutoHunt', !!on); }
-  }, { initial: { level: 1, hp: 100, maxHp: 100, mp: 60, maxMp: 60, gold: 0, expPct: 0, quest: { index: 0, total: 4, title: '오두막의 참나무 상자' }, potions: { hp: 2, mp: 1 }, interact: false } });
+  }, { initial: { level: 1, hp: 100, maxHp: 100, mp: 60, maxMp: 60, gold: 0, expPct: 0, quest: { index: 0, total: 10, title: '오두막의 참나무 상자' }, potions: { hp: 2, mp: 1 }, interact: false } });
   window.A1Hud = hud;
   try { window.dispatchEvent(new CustomEvent('a1-hud-mounted')); } catch (e) {}
 })();
