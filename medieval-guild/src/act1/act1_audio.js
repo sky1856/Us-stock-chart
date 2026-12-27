@@ -38,12 +38,14 @@
     timeOfDayOverride: null,  // null = 실제 시각(19시~05시 밤), 'day' | 'night' 강제
     unlocked: false, unlockPending: false, gestureBound: false,
     muted: false, mutedStored: false,
+    bgmVolume: 1, sfxVolume: 1, volStored: false,
     els: {}, vol: {}, errors: {}, started: {},
     fadeActive: false, fadeLast: 0,
     sfxCount: 0, sfxLast: null, sfxLastAt: 0, sfxCounts: {}, sfxLog: [], sfxEnabled: true,
     ac: null, noiseBuf: null, lastGestureAt: 0, lastToggleAt: 0
   };
   var MUTE_KEY = 'act1_audio_muted';
+  var VOL_KEY = 'act1_audio_vol';      /* #73 — 메뉴 BGM · 효과음 볼륨 슬라이더 (0..1 · localStorage) */
 
   function nowMs() { return Math.round((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()); }
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
@@ -102,6 +104,40 @@
   A.toggleMute = function () { return A.setMuted(!A.muted); };
   A.isMuted = function () { return !!A.muted; };
 
+  /* ------------------------------------------------------------ #73 볼륨 (BGM · 효과음) — localStorage
+   *  · 메뉴 팝오버 슬라이더에서 호출: A.setBgmVolume(0..1) · A.setSfxVolume(0..1)
+   *  · BGM 은 fadeTick 의 el.volume 공식에, SFX 는 합성 피크(o.gain)에 곱한다. */
+  function loadVolumes() {
+    try {
+      var raw = localStorage.getItem(VOL_KEY);
+      if (raw) {
+        var o = JSON.parse(raw);
+        if (o && isFinite(o.bgm)) A.bgmVolume = clamp(Number(o.bgm), 0, 1);
+        if (o && isFinite(o.sfx)) A.sfxVolume = clamp(Number(o.sfx), 0, 1);
+        A.volStored = true;
+      }
+    } catch (e) { /* noop */ }
+  }
+  function storeVolumes() {
+    try { localStorage.setItem(VOL_KEY, JSON.stringify({ bgm: A.bgmVolume, sfx: A.sfxVolume })); A.volStored = true; } catch (e) { /* noop */ }
+  }
+  function applyBgmVolume() {
+    for (var id in A.els) {
+      var el = A.els[id];
+      if (!el) continue;
+      el.volume = clamp(Math.sqrt(Math.max(0, A.vol[id] || 0)) * trackGain(id) * A.bgmVolume, 0, 1);
+    }
+  }
+  A.setBgmVolume = function (v) {
+    A.bgmVolume = clamp(Number(v) || 0, 0, 1); storeVolumes(); applyBgmVolume();
+    return A.bgmVolume;
+  };
+  A.setSfxVolume = function (v) {
+    A.sfxVolume = clamp(Number(v) || 0, 0, 1); storeVolumes();
+    return A.sfxVolume;
+  };
+  A.getVolumes = function () { return { bgm: A.bgmVolume, sfx: A.sfxVolume, muted: !!A.muted }; };
+
   /* ------------------------------------------------------------ BGM 엘리먼트·크로스페이드 */
   function ensureEl(id) {
     if (A.els[id]) return A.els[id];
@@ -155,7 +191,7 @@
       A.vol[id] = v;
       var g = trackGain(id) * v;
       /* 등곱(equal-power) 감각 — 작은 소리 구간을 살짝 올림 */
-      el.volume = clamp(Math.sqrt(Math.max(0, v)) * trackGain(id), 0, 1);
+      el.volume = clamp(Math.sqrt(Math.max(0, v)) * trackGain(id) * A.bgmVolume, 0, 1);
       if (target > 0) {
         if (v > 0.001) tryPlay(id);
         if (v < 1) active = true;
@@ -251,7 +287,7 @@
     osc.type = o.type || 'sine';
     osc.frequency.setValueAtTime(o.f0, t0);
     if (o.f1 && o.f1 !== o.f0) osc.frequency.exponentialRampToValueAtTime(Math.max(1, o.f1), t0 + (o.dur || 0.1));
-    var peak = Math.max(0.0001, o.gain || 0.05), atk = o.attack || 0.004;
+    var peak = Math.max(0.0001, (o.gain || 0.05) * A.sfxVolume), atk = o.attack || 0.004;
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.exponentialRampToValueAtTime(peak, t0 + atk);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + (o.dur || 0.1));
@@ -266,7 +302,7 @@
     flt.frequency.setValueAtTime(o.f0 || 900, t0);
     if (o.f1 && o.f1 !== o.f0) flt.frequency.exponentialRampToValueAtTime(Math.max(20, o.f1), t0 + (o.dur || 0.15));
     var g = ac.createGain();
-    var peak = Math.max(0.0001, o.gain || 0.05), atk = o.attack || 0.004;
+    var peak = Math.max(0.0001, (o.gain || 0.05) * A.sfxVolume), atk = o.attack || 0.004;
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.exponentialRampToValueAtTime(peak, t0 + atk);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + (o.dur || 0.15));
@@ -422,6 +458,7 @@
       zone: A.zone, current: A.current, manual: A.manual, timeOfDay: A.timeOfDay(), timeOfDayOverride: A.timeOfDayOverride,
       unlocked: A.unlocked, unlockPending: A.unlockPending, gestureBound: A.gestureBound,
       muted: A.muted, mutedStored: A.mutedStored,
+      bgmVolume: Math.round(A.bgmVolume * 100) / 100, sfxVolume: Math.round(A.sfxVolume * 100) / 100, volStored: A.volStored,
       fade: { active: A.fadeActive, crossfadeSec: A.CROSSFADE_SEC },
       playing: playing, players: players,
       audioContext: A.ac ? { state: A.ac.state, sampleRate: A.ac.sampleRate } : null,
@@ -440,6 +477,7 @@
   function init() {
     if (A._inited) return A;
     A._inited = true;
+    loadVolumes();
     loadMuted();
     bindGesture();
     ensureContext();
