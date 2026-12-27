@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 1,
+  "revision": 2,
   "tasks": [
     {
       "id": 1,
@@ -10,11 +10,11 @@
       ],
       "author": "sky1856/ASTRA",
       "created": "2026-12-27T23:52:24.774Z",
-      "status": "open",
-      "owner": null,
-      "version": 1,
+      "status": "locked",
+      "owner": "sky1856/ASTRA",
+      "version": 2,
       "result": null,
-      "updated": "2026-12-27T23:52:24.774Z"
+      "updated": "2026-12-27T23:52:26.711Z"
     }
   ]
 }
