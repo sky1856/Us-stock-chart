@@ -2213,6 +2213,141 @@
     };
     rig.isOneShot = function () { return !!oneShotName; };
     rig.clip = function () { return currentClipName; };
+
+    /* ---- 8) 2026-12-27: 오두막 침대 기상 — 관절별 절차 포즈 오버레이 ----------------------------------
+     *  박지훈 님 "침대에서 일어날때 자연스럽게 일어나야지" · "나무작대기처럼 일어나네"
+     *  · root(강체) 회전으로 몸을 통째로 세우지 않는다. 골반(DEF-hips) 위치 + 관절별 회전 델타를
+     *    캐릭터 공간(rig.group 로컬: +X=왼쪽, +Y=위, +Z=정면) 축으로 시간차를 두고 구동한다.
+     *  · 기준 자세 = STAND(직립 대기) 로컬 쿼터니언. 델타 0 = 직립 대기와 완전히 같은 자세라
+     *    종료 순간 Idle(직립 대기)로 이음새 없이 넘어간다.
+     *  · pose = { hips:[x,y,z] (rig.group 원점 기준 캐릭터 공간 골반 위치 m), rot:{ 'DEF-spine.003':[rx,ry,rz], ... } } | null
+     *    rot 은 부모 자세를 이어받은 뼈에 캐릭터 공간 축 회전(Rx: + = 정면으로 굽힘, Ry: + = 왼쪽으로 틀기, Rz: + = 오른쪽으로 기울기)을
+     *    겹쳐 적용한다: q_local = Qp⁻¹ · R · Qp · q_base  (계층 순서대로 누적). */
+    const WAKE = {
+      on: false, ready: false, order: [], base: new Map(), parent: new Map(), charQ: new Map(),
+      rootBone: null, hips: null, rootCharQ: new THREE.Quaternion(), rootCharP: new THREE.Vector3(),
+      rootQ0: new THREE.Quaternion(), pose: null,
+      _r: new THREE.Quaternion(), _qa: new THREE.Quaternion(), _qb: new THREE.Quaternion(), _qc: new THREE.Quaternion(),
+      _e: new THREE.Euler(0, 0, 0, 'XYZ'), _v: new THREE.Vector3(), _qi: new THREE.Quaternion()
+    };
+    const _plain = (n) => String(n || '').replace(/\./g, '');
+    function initWakePose() {
+      WAKE.order.length = 0; WAKE.base.clear(); WAKE.parent.clear(); WAKE.charQ.clear(); WAKE.ready = false;
+      if (!heroRoot) return;
+      const bones = [];
+      heroRoot.traverse((o) => { if (o.isBone) bones.push(o); });
+      WAKE.order = bones;
+      for (let i = 0; i < bones.length; i++) {
+        const b = bones[i];
+        const sq = STAND.standQ.get(b) || b.quaternion;
+        WAKE.base.set(b, sq.clone());
+        WAKE.parent.set(b, (b.parent && b.parent.isBone) ? b.parent : null);
+      }
+      WAKE.hips = findHeroBone('DEF-hips');
+      WAKE.rootBone = (WAKE.hips && WAKE.hips.parent && WAKE.hips.parent.isBone) ? WAKE.hips.parent : null;   // 'root'
+      if (WAKE.rootBone) {
+        rig.group.updateMatrixWorld(true);
+        WAKE.rootQ0.copy(WAKE.rootBone.quaternion);
+        const gq = new THREE.Quaternion(); rig.group.getWorldQuaternion(gq);
+        const rq = new THREE.Quaternion(); WAKE.rootBone.getWorldQuaternion(rq);
+        WAKE.rootCharQ.copy(gq).invert().multiply(rq);        // 캐릭터 공간 기준 root 뼈 회전
+        const gp = new THREE.Vector3(); rig.group.getWorldPosition(gp);
+        const rp = new THREE.Vector3(); WAKE.rootBone.getWorldPosition(rp);
+        WAKE.rootCharP.copy(rp).sub(gp).applyQuaternion(gq.clone().invert());
+      }
+      WAKE.ready = true;
+    }
+    function applyWakePose() {
+      if (!WAKE.ready || !WAKE.pose) return;
+      const rot = WAKE.pose.rot || {};
+      const bones = WAKE.order, base = WAKE.base, par = WAKE.parent, cq = WAKE.charQ, rq = WAKE.rootCharQ;
+      for (let i = 0; i < bones.length; i++) {
+        const b = bones[i];
+        if (b === WAKE.rootBone) { cq.set(b, rq.clone()); continue; }
+        const pb = par.get(b);
+        const qp = pb && cq.has(pb) ? cq.get(pb) : rq;
+        const qb = base.get(b);
+        const d = rot[b.name] || rot[_plain(b.name)];
+        if (d && (d[0] || d[1] || d[2])) {
+          WAKE._e.set(d[0], d[1], d[2], 'XYZ');
+          WAKE._r.setFromEuler(WAKE._e);
+          WAKE._qa.copy(qp).invert().multiply(WAKE._r).multiply(qp);
+          WAKE._qb.copy(WAKE._qa).multiply(qb);
+          b.quaternion.copy(WAKE._qb);
+          WAKE._qc.copy(WAKE._r).multiply(qp).multiply(qb);
+          cq.set(b, WAKE._qc.clone());
+        } else {
+          b.quaternion.copy(qb);
+          WAKE._qc.copy(qp).multiply(qb);
+          cq.set(b, WAKE._qc.clone());
+        }
+      }
+      if (WAKE.hips && WAKE.pose.hips) {
+        WAKE._v.set(WAKE.pose.hips[0], WAKE.pose.hips[1], WAKE.pose.hips[2]).sub(WAKE.rootCharP).applyQuaternion(WAKE._qi.copy(rq).invert());
+        WAKE.hips.position.copy(WAKE._v);
+      }
+      /* 팔 IK(선택) — 손목(DEF-hand)을 월드 목표(매트리스 짚기·앉아 손 얹기)에 붙박는다. w 로 FK↔IK 블렌드 */
+      if (WAKE.pose.armIK) {
+        rig.group.updateWorldMatrix(true, false);
+        heroRoot.updateMatrixWorld(true);
+        ['L', 'R'].forEach((side) => {
+          const k = WAKE.pose.armIK[side];
+          if (!k || !k.t) return;
+          const w = k.w == null ? 1 : Math.max(0, Math.min(1, k.w));
+          if (w <= 0.001) return;
+          const up = findHeroBone('DEF-upper_arm.' + side), fo = findHeroBone('DEF-forearm.' + side), hd = findHeroBone('DEF-hand.' + side);
+          if (!up || !fo || !hd) return;
+          const qUp0 = up.quaternion.clone(), qFo0 = fo.quaternion.clone();
+          const S = new THREE.Vector3(); up.getWorldPosition(S);
+          const E0 = new THREE.Vector3(); fo.getWorldPosition(E0);
+          const H0 = new THREE.Vector3(); hd.getWorldPosition(H0);
+          const L1 = S.distanceTo(E0), L2 = E0.distanceTo(H0);
+          const T = new THREE.Vector3(k.t[0], k.t[1], k.t[2]);
+          const dir = T.clone().sub(S); let D = dir.length();
+          const Dm = Math.min(Math.max(D, 0.05), (L1 + L2) * 0.995); dir.normalize();
+          const P = new THREE.Vector3(k.pole[0], k.pole[1], k.pole[2]).sub(S);
+          const perp = P.clone().sub(dir.clone().multiplyScalar(P.dot(dir)));
+          if (perp.lengthSq() < 1e-6) perp.set(0, 1, 0); perp.normalize();
+          const a = (L1 * L1 - L2 * L2 + Dm * Dm) / (2 * Dm), h2 = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+          const E = S.clone().add(dir.clone().multiplyScalar(a)).add(perp.clone().multiplyScalar(h2));
+          /* 상완 */
+          const qp1 = new THREE.Quaternion(); if (up.parent) up.parent.getWorldQuaternion(qp1);
+          const qw1 = new THREE.Quaternion(); up.getWorldQuaternion(qw1);
+          const v1 = E0.clone().sub(S).normalize(), d1 = E.clone().sub(S).normalize();
+          const qd1 = new THREE.Quaternion().setFromUnitVectors(v1, d1);
+          const qUpIK = qp1.clone().invert().multiply(qd1.clone().multiply(qw1));
+          up.quaternion.copy(qUpIK);
+          up.updateMatrixWorld(true);
+          /* 전완 */
+          const E1 = new THREE.Vector3(); fo.getWorldPosition(E1);
+          const H1 = new THREE.Vector3(); hd.getWorldPosition(H1);
+          const qp2 = new THREE.Quaternion(); if (fo.parent) fo.parent.getWorldQuaternion(qp2);
+          const qw2 = new THREE.Quaternion(); fo.getWorldQuaternion(qw2);
+          const v2 = H1.clone().sub(E1).normalize(), d2 = T.clone().sub(E1).normalize();
+          const qd2 = new THREE.Quaternion().setFromUnitVectors(v2, d2);
+          const qFoIK = qp2.clone().invert().multiply(qd2.clone().multiply(qw2));
+          if (w >= 0.999) { fo.quaternion.copy(qFoIK); }
+          else {
+            up.quaternion.copy(qUp0).slerp(qUpIK, w);
+            fo.quaternion.copy(qFo0).slerp(qFoIK, w);
+          }
+          up.updateMatrixWorld(true);
+        });
+      }
+    }
+    /* 기상 절차 포즈 설정/해제 — act1_combat 의 기상 컷신이 매 프레임 호출 */
+    rig.setWakePose = function (pose) {
+      if (!pose) { WAKE.on = false; WAKE.pose = null; return true; }
+      if (!WAKE.ready) initWakePose();
+      if (!WAKE.ready) return false;
+      const r = {}, src = pose.rot || {};
+      for (const k in src) { if (src[k]) r[_plain(k)] = src[k]; }
+      WAKE.pose = { hips: pose.hips || null, rot: r, armIK: pose.armIK || null };
+      WAKE.on = true;
+      return true;
+    };
+    rig.wakeInfo = function () { return { on: WAKE.on, ready: WAKE.ready, bones: WAKE.order.length, root: WAKE.rootBone ? WAKE.rootBone.name : null }; };
+
     rig.update = function (dt) {
       if (!rig.ready || !heroRoot || !mixer) return;
       dt = Math.min(0.05, Math.max(0.0001, dt || 0.016));
@@ -2221,7 +2356,8 @@
       STAND.blend += (STAND.target - STAND.blend) * sk;
       if (Math.abs(STAND.blend - STAND.target) < 0.002) STAND.blend = STAND.target;
       mixer.update(dt);
-      if (STAND.blend > 0.002 && !oneShotName && STAND.ready) applyStandPose(STAND.blend, STAND.time);
+      if (WAKE.on && WAKE.pose) applyWakePose();
+      else if (STAND.blend > 0.002 && !oneShotName && STAND.ready) applyStandPose(STAND.blend, STAND.time);
       applyArmTwistClamp();
       applyShieldGuard();
       heroRoot.updateMatrixWorld(true);
@@ -2342,6 +2478,7 @@
           }
         });
         captureStandPose();          // 2026-12-26: 평화 구역 직립 대기(standing idle) 기준 포즈 — rest 로컬 쿼터니언 + 팔 내린 자세
+        initWakePose();               // 2026-12-27: 침대 기상 절차 포즈 기준(직립 대기 로컬 쿼터니언·뼈 계층·root 캐릭터 공간 행렬)
         taperBodyNeck(heroRoot);      // v8 목-승모근 접합부 슬림
         softenArmNormals(heroRoot);   // v11 상완·어깨 법선 스무딩
         lastAnimsCount = anims.length;

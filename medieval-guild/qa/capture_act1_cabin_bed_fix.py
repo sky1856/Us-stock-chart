@@ -10,7 +10,7 @@
 
 검증:
   A) 침대 크기 — 기준표 BED(act1_cabin_interior_darkengine) 길이 1.92→2.52(+0.60) · 폭 1.16→1.36(+0.20) · 씬에 반영(A1.cabinBed)
-  B) 누운 자세 — 머리(뼈 DEF-head)가 베개(z −2.30..−1.84 · 상면 y 0.705) 위 · 발·발끝이 발치판(zF −0.04) 안쪽 여유 ≥ 0.30m
+  B) 누운 자세 — 머리(뼈 DEF-head)가 베개(z −2.30..−1.84 · 상면 y 0.705) 위 · 발·발끝이 발치판(zF −0.04) 안쪽 여유 ≥ 0.30m · root 통짜 회전 없음(group rot.x=0, 관절 포즈 rig.setWakePose) — 2026-12-27
   C) 충돌 — 침대 두 원(bed·bedFoot) · 기상 착지(1.20,0.00) 는 어떤 충돌체에도 안 걸림(hit 0) · 침대 발치 영역은 막힘
   D) HUD 숨김 — 기상 컷신 동안 body.a1-wake-cine · #hud-v3-root opacity 0 · #a1Zone opacity 0 ·
      Skip/착지 순간 클래스 해제 → 0.55s 페이드 인 뒤 opacity 1 · overlaps=[]/outOfViewport=[] · 영역 배너 복귀
@@ -135,8 +135,12 @@ def run_desktop(pw, base):
     chk(all(b is not None for b in (fL, fR, tL, tR)) and all(bed.get('zF', -0.04) - b[2] >= 0.30 for b in (fL, fR, tL, tR)),
         '발이 발치판 안쪽 여유 부족 %s %s %s %s' % (fL, fR, tL, tR))
     chk(all(bed.get('x0', 0) + 0.05 <= b[0] <= bed.get('x1', 3) - 0.05 for b in (fL, fR, tL, tR)), '발이 침대 폭 밖 %s %s %s %s' % (fL, fR, tL, tR))
-    chk(abs(w['pos']['x'] - 2.325) < 0.01 and abs(w['pos']['z'] + 0.52) < 0.01 and abs(w['groupPos'][1] - 0.66) < 0.01 and abs(w['rot'][0] + 1.52) < 0.01,
+    hipsB = bones.get('DEF-hips')
+    chk(abs(w['pos']['x'] - 2.325) < 0.01 and abs(w['pos']['z'] + 0.52) < 0.01 and abs(w['groupPos'][1]) < 0.01 and abs(w['rot'][0]) < 0.001 and abs(w['rot'][2]) < 0.001,
         '누운 자세 기준점 불일치 pos=%s gp=%s rot=%s' % (w['pos'], w['groupPos'], w['rot']))
+    chk(bool(hipsB) and 0.60 <= hipsB[1] <= 0.76 and -1.60 <= hipsB[2] <= -1.25,
+        '누운 골반(관절 포즈) 위치 이상 %s' % (hipsB,))
+    chk(abs(w['rot'][1]) < 0.01, '누운 자세 yaw %s' % w['rot'][1])
     # D) HUD 숨김 — 컷신 중
     chk(w['wake']['active'] and w['wake']['hudHidden'] and 'a1-wake-cine' in (w['bodyClass'] or '') and w['hudOpacity'] == 0 and w['hudPE'] == 'none' and w['zoneOpacity'] == 0,
         '기상 컷신 중 HUD 숨김 실패 class=%s hud=%s zone=%s' % (w['bodyClass'], w['hudOpacity'], w['zoneOpacity']))

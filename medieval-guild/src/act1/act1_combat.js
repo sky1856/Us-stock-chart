@@ -1118,7 +1118,74 @@
    *  상자 클로즈업 → ③ 20초 아버지 회상 시네마(father-flashback.mp4 · 건너뛰기 ›) → ④ 상자 앞으로 복귀 →
    *  상자를 열면 유품 설명창 → 확인 시 weapon 슬롯에 자동 장착.
    * ══════════════════════════════════════════════════════════════════════════ */
-  var WAKE = { active: false, t: 0, dur: 2.3, skipped: false, done: false, startedAt: 0, finishedAt: 0, skipSource: null };
+  /* ── 2026-12-27: 오두막 침대 기상 4단계 자연스러운 연출 ────────────────────────────────────────
+   *  박지훈 님 "침대에서 일어날때 자연스럽게 일어나야지" · "나무작대기처럼 일어나네"
+   *  · 기존: player.group 을 root rotation.x(−1.52→0)로 통짜 회전 + xz 순간이동 → 나무작대기처럼 일어섰다.
+   *  · 이제: root(group)는 yaw(방향)만 돌리고, 몸은 DEF-hips(골반) 위치 + 관절별 회전 델타로 구동한다
+   *    (act1_hero_mixamo.js rig.setWakePose — 캐릭터 공간 축: +X=왼쪽, +Y=위, +Z=정면).
+   *    ① 누움(눈뜸·숨쉬기) → ② 머리·목 먼저 들고 척추(.003→.002→.001)를 둥글게 말아 일으키며
+   *    팔꿈치·손으로 매트리스를 짚어 밀기 → ③ 고관절·무릎·발목을 굽혀 몸을 침대 열린 쪽(서쪽)으로 틀며
+   *    다리를 바깥으로 내려 발바닥 착지 → ④ 상체를 앞으로 숙여 무게중심을 발 위로 옮기고 무릎·골반을 펴
+   *    기립 + 두 걸음으로 wake 자리(1.20, 0.00) 안착 + 작은 반동·숨고르기 → Idle(직립 대기).
+   *  · 발은 2본 IK 로 바닥 목표에 붙박고, 걷기 구간은 불규칙하게 오가는 발 스케줄(왼·오·왼·오·왼·오)로 처리한다.
+   *  · 스낵(키·클릭·탭)은 언제든 즉시 wakeSpot 착지로 마무리한다. */
+  var WAKE = { active: false, t: 0, dur: 4.45, skipped: false, done: false, startedAt: 0, finishedAt: 0, skipSource: null, phase: '' };
+  var WAKE_A = {
+    /* 침대 기준표(BED): bx 2.325 · x0 1.645 · x1 3.005 · zH −2.56 · zF −0.04 · 매트리스 상면 0.495 · 누비이불 상면 0.59 · 베개 상면 0.705 */
+    lie: { px: 2.325, pz: -1.40, hipY: 0.69 },                          // 누운 골반 — 머리(베개 z −2.07) · 발끝(발치판 안쪽 z ≈ −0.50)
+    seat: { px: 1.80, pz: -0.88, hipY: 0.70 },                          // 침대 서쪽 가장자리(x0 1.645) 남서쪽에 앉은 골반
+    yawSeat: -Math.PI / 2,                                              // 열린 쪽(서쪽 −X)을 바라보는 방향
+    landT: 2.35,                                                        // 이 시점부터 발 IK(바닥 고정)
+    standY: 0.920
+  };
+  /* 골반(월드) 키 — [t, x, z]. 1.20~2.20s 앉는 자리로 서쪽 이동(+남쪽 0.52), 3.10~4.03s 3걸음으로 wake 자리(1.20, 0.00) */
+  var WAKE_P = [[0.00, 2.325, -1.40], [1.20, 2.325, -1.40], [2.20, 1.80, -0.88], [2.42, 1.80, -0.88], [3.10, 1.48, -0.88],
+    [3.28, 1.432, -0.717], [3.47, 1.376, -0.525], [3.66, 1.322, -0.343], [3.85, 1.272, -0.170], [4.03, 1.2187, 0.0072], [9, 1.2187, 0.0072]];
+  var WAKE_CH = {
+    px: WAKE_P.map(function (k) { return [k[0], k[1]]; }),
+    pz: WAKE_P.map(function (k) { return [k[0], k[2]]; }),
+    /* 그룹(root) 위치 — 0~0.92s 는 기존 누운 앵커(2.325, −0.52) 유지, 이후 골반 자리를 따라간다(종료 (1.20, 0.00)) */
+    gx: [[0.00, 2.325], [0.92, 2.325], [1.40, 2.2667], [2.20, 1.779], [2.42, 1.779], [3.10, 1.459], [3.28, 1.417], [3.47, 1.366], [3.66, 1.315], [3.85, 1.265], [4.03, 1.204], [4.45, 1.200], [9, 1.200]],
+    gz: [[0.00, -0.52], [0.92, -0.52], [1.40, -1.3253], [2.20, -0.88], [2.42, -0.88], [3.10, -0.88], [3.28, -0.703], [3.47, -0.507], [3.66, -0.323], [3.85, -0.150], [4.03, 0.0213], [4.45, 0.000], [9, 0.000]],
+    /* yaw — 앉을 땐 서쪽(−π/2) → 일어서며 걷는 방향(남남서 −0.34)으로 → 마지막에 오른쪽으로 돌아 방 안(서북서 −1.94)을 바라본다 */
+    yaw: [[0.00, 0], [1.22, 0], [2.10, -Math.PI / 2], [3.05, -Math.PI / 2], [3.30, -0.80], [3.52, -0.42], [3.90, -0.34], [4.10, -0.95], [4.27, -1.85], [4.37, -1.94], [9, -1.94]],
+    hipY: [[0.00, 0.690], [0.40, 0.687], [0.90, 0.700], [1.70, 0.700], [2.20, 0.690], [2.42, 0.700], [2.55, 0.712], [2.75, 0.784], [2.95, 0.858], [3.10, 0.882], [3.30, 0.848], [3.70, 0.845], [3.90, 0.848], [4.05, 0.880], [4.20, 0.915], [4.28, 0.905], [4.37, 0.921], [9, 0.920]]
+  };
+  /* 관절 회전 델타 키 — [t, rx, ry, rz] (캐릭터 공간 축: Rx+ = 정면으로 굽힘, Ry+ = 왼쪽으로 틀기, Rz+ = 오른쪽으로 기울기) */
+  var WAKE_BONE = {
+    'DEF-hips': [[0.00, -1.52, 0, 0], [1.02, -1.52, 0, 0], [1.30, -1.12, 0.05, 0.02], [1.58, -0.62, 0.10, 0.04], [1.88, -0.16, 0.04, 0.02], [2.20, 0.02, 0, 0], [2.42, 0.08, 0, 0], [2.75, 0.12, 0, 0], [3.05, 0.04, 0, 0], [3.30, -0.02, 0, 0], [4.05, -0.02, 0, 0], [4.22, 0.01, 0, 0], [4.38, 0, 0, 0], [9, 0, 0, 0]],
+    'DEF-spine.001': [[0.00, -0.02, 0, 0], [0.62, -0.02, 0, 0], [0.84, 0.13, 0, 0], [1.06, 0.36, 0, 0], [1.42, 0.38, 0, 0], [1.82, 0.32, 0, 0], [2.20, 0.18, 0, 0], [2.42, 0.20, 0, 0], [2.62, 0.26, 0, 0], [2.86, 0.20, 0, 0], [3.15, 0.06, 0, 0], [3.40, 0.00, 0, 0], [4.00, 0, 0, 0], [9, 0, 0, 0]],
+    'DEF-spine.002': [[0.00, -0.05, 0, 0], [0.56, -0.05, 0, 0], [0.76, 0.14, 0, 0], [0.96, 0.38, 0, 0], [1.42, 0.40, 0, 0], [1.82, 0.32, 0, 0], [2.20, 0.14, 0, 0], [2.42, 0.17, 0, 0], [2.62, 0.24, 0, 0], [2.88, 0.18, 0, 0], [3.17, 0.05, 0, 0], [3.42, 0.00, 0, 0], [4.00, 0, 0, 0], [9, 0, 0, 0]],
+    'DEF-spine.003': [[0.00, -0.05, 0, 0], [0.50, -0.05, 0, 0], [0.68, 0.15, 0, 0], [0.88, 0.40, 0, 0], [1.42, 0.42, 0, 0], [1.82, 0.30, 0, 0], [2.20, 0.12, 0, 0], [2.42, 0.15, 0, 0], [2.62, 0.22, 0, 0], [2.90, 0.17, 0, 0], [3.19, 0.04, 0, 0], [3.44, 0.00, 0, 0], [3.62, -0.03, 0, 0], [3.80, 0, 0, 0], [4.00, 0, 0, 0], [9, 0, 0, 0]],
+    'DEF-neck': [[0.00, 0.17, 0, 0], [0.40, 0.17, 0, 0], [0.60, 0.42, 0, 0], [0.80, 0.52, 0, 0], [1.42, 0.50, 0, 0], [1.82, 0.38, 0, 0], [2.20, 0.18, 0, 0], [2.42, 0.10, 0, 0], [2.62, 0.22, 0, 0], [2.90, 0.10, 0, 0], [3.20, 0.00, 0, 0], [4.00, 0, 0, 0], [9, 0, 0, 0]],
+    'DEF-head': [[0.00, 0.10, 0, 0], [0.42, 0.10, 0, 0], [0.64, 0.22, 0, 0], [0.84, 0.30, 0, 0], [1.42, 0.28, 0, 0], [1.82, 0.20, 0, 0], [2.20, 0.08, 0, 0], [2.42, 0.04, 0, 0], [2.62, 0.10, 0, 0], [2.90, 0.04, 0, 0], [3.20, 0.00, 0, 0], [3.62, -0.02, 0, 0], [3.85, 0, 0, 0], [9, 0, 0, 0]],
+    /* 왼팔 — 누운 자세 옆에 가지런히 → 매트리스 짚기 → 밀기 → 앉아 손 얹기 → 기립·걷기 스윙 */
+    'DEF-upper_arm.L': [[0.00, 0.36, 0.04, 0], [0.52, 0.36, 0.04, 0], [0.80, -0.05, 0.20, 0], [1.05, -0.05, 0.22, 0], [1.35, 0.08, 0.24, 0], [1.75, 0.22, 0.24, 0], [2.05, 0.30, 0.24, 0], [2.40, 0.04, 0.22, 0], [2.72, 0.10, 0.20, 0], [2.98, -0.06, 0.14, 0], [3.25, 0.02, 0.09, 0], [3.60, 0.03, 0.05, 0], [3.95, 0.02, 0.03, 0], [4.20, 0, 0, 0], [9, 0, 0, 0]],
+    'DEF-forearm.L': [[0.00, 0.06, 0.12, 0], [0.52, 0.06, 0.12, 0], [0.80, 0.32, -0.08, 0], [1.05, 0.34, -0.10, 0], [1.35, 0.34, -0.10, 0], [1.75, 0.20, -0.10, 0], [2.05, -0.18, -0.12, 0], [2.40, -0.04, -0.16, 0], [2.72, -0.10, -0.14, 0], [2.98, -0.22, -0.08, 0], [3.25, -0.14, -0.04, 0], [3.60, -0.09, 0, 0], [3.95, -0.03, 0, 0], [4.20, 0, 0, 0], [9, 0, 0, 0]],
+    /* 오른팔 — 배 위에 손 얹은 누운 자세 → 매트리스 짚기 → 밀기 → 앉아 손 얹기 → 기립·걷기 스윙 */
+    'DEF-upper_arm.R': [[0.00, 0.30, -0.40, 0], [0.42, 0.30, -0.40, 0], [0.78, -0.05, -0.20, 0], [1.05, -0.05, -0.22, 0], [1.35, 0.08, -0.24, 0], [1.75, 0.22, -0.24, 0], [2.05, 0.30, -0.24, 0], [2.40, 0.04, -0.22, 0], [2.72, 0.10, -0.20, 0], [2.98, -0.06, -0.14, 0], [3.25, 0.02, -0.09, 0], [3.60, 0.03, -0.05, 0], [3.95, 0.02, -0.03, 0], [4.20, 0, 0, 0], [9, 0, 0, 0]],
+    'DEF-forearm.R': [[0.00, -0.35, 1.50, 0], [0.42, -0.35, 1.50, 0], [0.78, 0.32, 0.10, 0], [1.05, 0.34, 0.10, 0], [1.35, 0.34, 0.10, 0], [1.75, 0.20, 0.10, 0], [2.05, -0.18, 0.12, 0], [2.40, -0.04, 0.16, 0], [2.72, -0.10, 0.14, 0], [2.98, -0.22, 0.08, 0], [3.25, -0.14, 0.04, 0], [3.60, -0.09, 0, 0], [3.95, -0.03, 0, 0], [4.20, 0, 0, 0], [9, 0, 0, 0]],
+    /* 다리 FK — 2.35s(발 IK 시작)까지. 2.35s 값은 IK 해(허벅지 −1.103·정강이 1.105·발끝 0·외전 ±0.021)와 정확히 이어지도록 맞춘다. */
+    'DEF-thigh.L': [[0.00, -0.22, 0, 0], [1.00, -0.22, 0, 0], [1.20, -1.1535, 0, 0], [1.40, -1.5005, 0, 0], [1.50, -1.8595, 0, 0.01], [1.60, -1.9855, 0, 0.02], [1.70, -2.0595, 0, 0.03], [1.80, -2.2065, 0, 0.03], [1.90, -1.71, 0, 0.03], [2.00, -1.29, 0, 0.025], [2.20, -1.235, 0, -0.02], [2.35, -1.1804, 0, -0.0657]],
+    'DEF-thigh.R': [[0.00, -0.22, 0, 0], [1.00, -0.22, 0, 0], [1.22, -1.1535, 0, 0], [1.42, -1.5005, 0, 0], [1.52, -1.8595, 0, -0.01], [1.62, -1.9855, 0, -0.02], [1.72, -2.0595, 0, -0.03], [1.82, -2.2065, 0, -0.03], [1.92, -1.71, 0, -0.03], [2.02, -1.29, 0, -0.025], [2.20, -1.235, 0, 0.02], [2.35, -1.1804, 0, 0.0657]],
+    'DEF-shin.L': [[0.00, 0.36, 0, 0], [1.00, 0.36, 0, 0], [1.20, 1.572, 0, 0], [1.40, 1.830, 0, 0], [1.50, 2.065, 0, 0], [1.60, 2.121, 0, 0], [1.70, 2.059, 0, 0], [1.80, 2.095, 0, 0], [1.90, 1.88, 0, 0], [2.00, 1.42, 0, 0], [2.20, 1.13, 0, 0], [2.35, 1.0298, 0, 0]],
+    'DEF-shin.R': [[0.00, 0.36, 0, 0], [1.00, 0.36, 0, 0], [1.22, 1.582, 0, 0], [1.42, 1.840, 0, 0], [1.52, 2.075, 0, 0], [1.62, 2.131, 0, 0], [1.71, 2.069, 0, 0], [1.80, 2.095, 0, 0], [1.90, 1.88, 0, 0], [2.00, 1.42, 0, 0], [2.20, 1.13, 0, 0], [2.35, 1.0298, 0, 0]],
+    'DEF-foot.L': [[0.00, -0.06, 0, 0], [1.00, -0.06, 0, 0], [1.20, 0.821, 0, 0], [1.40, 0.645, 0, 0], [1.50, 0.509, 0, 0], [1.60, 0.477, 0, 0], [1.70, 0.458, 0, 0], [1.80, 0.344, 0, 0], [1.90, -0.011, 0, 0], [2.00, -0.03, 0, 0], [2.20, 0.14, 0, 0], [2.35, 0.0836, 0, 0]],
+    'DEF-foot.R': [[0.00, -0.06, 0, 0], [1.00, -0.06, 0, 0], [1.22, 0.821, 0, 0], [1.42, 0.645, 0, 0], [1.52, 0.509, 0, 0], [1.62, 0.477, 0, 0], [1.71, 0.458, 0, 0], [1.80, 0.344, 0, 0], [1.90, -0.011, 0, 0], [2.00, -0.03, 0, 0], [2.20, 0.14, 0, 0], [2.35, 0.0836, 0, 0]],
+  };
+  /* 걷기 발 스케줄 — [발 'L'|'R', t0, t1, 월드 x, 월드 z] (기립 직후 → wake 자리(1.20, 0.00)·최종 yaw −1.94의 STAND 발자리) */
+  var WAKE_STEPS = [
+    ['L', 3.06, 3.27, 1.426, -0.447], ['R', 3.25, 3.46, 1.351, -0.689], ['L', 3.44, 3.65, 1.314, -0.136],
+    ['R', 3.63, 3.84, 1.285, -0.395], ['L', 3.82, 4.02, 1.209, 0.170], ['R', 4.00, 4.20, 1.321, -0.119]
+  ];
+  /* 손 IK 목표(월드 x,y,z) — 매트리스·이불 위에 손을 짚어 몸을 밀어 올린다 (손목 높이 0.635 = 누비이불 상면 0.59 + 손 두께) */
+  var WAKE_HANDL = [[0.70, 2.70, 0.635, -1.43], [1.10, 2.70, 0.635, -1.44], [1.45, 2.56, 0.635, -1.24], [1.80, 2.10, 0.635, -0.82], [2.10, 1.78, 0.635, -0.66], [2.45, 1.76, 0.635, -0.65], [2.76, 1.74, 0.645, -0.65], [3.05, 1.68, 0.68, -0.65]];
+  var WAKE_HANDR = [[0.70, 1.95, 0.635, -1.43], [1.10, 1.95, 0.635, -1.44], [1.45, 2.02, 0.635, -1.40], [1.80, 1.87, 0.635, -1.30], [2.10, 1.79, 0.635, -1.11], [2.45, 1.78, 0.635, -1.12], [2.76, 1.76, 0.645, -1.12], [3.05, 1.70, 0.68, -1.12]];
+  var WAKE_ARM_W = [[0.64, 0], [0.84, 1], [2.92, 1], [3.12, 0]];   // FK↔IK 블렌드 가중치
+  /* 카메라 키 — 기상 흐름을 따라가 플레이 시점(indoorFollowPose)으로 안착 */
+  var WAKE_CAMP = [[0.00, 0.36, 1.38, -1.32], [1.00, 0.42, 1.48, -1.18], [1.45, 0.52, 1.42, -0.62], [1.85, 0.62, 1.46, -0.02], [2.35, 0.82, 1.56, 0.55], [2.75, 0.95, 1.72, 0.68], [3.15, 0.95, 1.95, 1.05], [3.70, 0.86, 2.45, 2.55], [4.05, 0.79, 2.80, 4.15]];
+  var WAKE_CAMA = [[0.00, 2.28, 0.72, -1.38], [1.00, 2.22, 0.80, -1.32], [1.45, 2.05, 0.86, -1.12], [1.85, 1.88, 0.84, -0.84], [2.35, 1.70, 0.84, -0.74], [2.75, 1.62, 0.88, -0.72], [3.15, 1.45, 0.92, -0.70], [3.70, 1.28, 0.95, -0.35], [4.05, 0.72, 0.90, -0.22]];
+  var WAKE_EYE = null;
   var CHEST_CINE = {
     active: false, phase: 'idle', t: 0, camDur: 0.95, auto: false, skipped: false,
     startedAt: 0, endedAt: 0, from: { pos: [0, 0, 0], aim: [0, 0, 0] }, triggeredBy: null
@@ -1145,53 +1212,199 @@
   A1.cabinBed = function () { return CABIN_BED ? JSON.parse(JSON.stringify(CABIN_BED)) : null; };
   function setWakeHudHidden(on) { if (document.body) document.body.classList.toggle('a1-wake-cine', !!on); }
 
+  var WAKE_FT = null;
+  function _wch(keys, t) {
+    var n = keys.length;
+    if (t <= keys[0][0]) return keys[0][1];
+    if (t >= keys[n - 1][0]) return keys[n - 1][1];
+    for (var i = 1; i < n; i++) {
+      if (t <= keys[i][0]) {
+        var a = keys[i - 1], b = keys[i], u = (t - a[0]) / Math.max(1e-6, b[0] - a[0]);
+        u = u * u * (3 - 2 * u);
+        return a[1] + (b[1] - a[1]) * u;
+      }
+    }
+    return keys[n - 1][1];
+  }
+  function _wchRow(row, t) {          // [t, rx, ry, rz] 행 키 → [rx, ry, rz] (행마다 smoothstep)
+    var n = row.length;
+    if (t <= row[0][0]) return [row[0][1], row[0][2], row[0][3]];
+    if (t >= row[n - 1][0]) return [row[n - 1][1], row[n - 1][2], row[n - 1][3]];
+    for (var i = 1; i < n; i++) {
+      if (t <= row[i][0]) {
+        var a = row[i - 1], b = row[i], u = (t - a[0]) / Math.max(1e-6, b[0] - a[0]);
+        u = u * u * (3 - 2 * u);
+        return [a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u, a[3] + (b[3] - a[3]) * u];
+      }
+    }
+    return [row[n - 1][1], row[n - 1][2], row[n - 1][3]];
+  }
+  function _wch3(keys, t) {            // [t, x, y, z] 키 → [x, y, z]
+    var n = keys.length;
+    if (t <= keys[0][0]) return [keys[0][1], keys[0][2], keys[0][3]];
+    if (t >= keys[n - 1][0]) return [keys[n - 1][1], keys[n - 1][2], keys[n - 1][3]];
+    for (var i = 1; i < n; i++) {
+      if (t <= keys[i][0]) {
+        var a = keys[i - 1], b = keys[i], u = (t - a[0]) / Math.max(1e-6, b[0] - a[0]);
+        u = u * u * (3 - 2 * u);
+        return [a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u, a[3] + (b[3] - a[3]) * u];
+      }
+    }
+    return [keys[n - 1][1], keys[n - 1][2], keys[n - 1][3]];
+  }
+  /* 바닥 발자리 — 앉은 자리(A_L0/A_R0) · 최종 STAND 발자리(wake 자리 1.20, 0.00 · yaw −1.94) */
+  function _wakeFeet() {
+    var wk = wakeSpot(), yawE = wk.yaw, cE = Math.cos(yawE), sE = Math.sin(yawE);
+    var seat = WAKE_A.seat, ys = WAKE_A.yawSeat, cs = Math.cos(ys), ss = Math.sin(ys);
+    function lw(lx, lz) { return [lx * cE + lz * sE, -lx * sE + lz * cE]; }
+    function lws(lx, lz) { return [seat.px + lx * cs + lz * ss, seat.pz - lx * ss + lz * cs]; }
+    var hl = lw(0, -0.020), fl = lw(0.155, -0.070), fr = lw(-0.155, -0.070);   /* STAND(rest) hips char (0,0.920,−0.020) · 발목 (±0.155,0.100,−0.070) → 델타 0 */
+    return {
+      AL0: lws(0.115, 0.374), AR0: lws(-0.115, 0.374),
+      ALend: [wk.x + fl[0], wk.z + fl[1]], ARend: [wk.x + fr[0], wk.z + fr[1]],
+      Pend: [wk.x + hl[0], wk.z + hl[1]]
+    };
+  }
+  function _wakeFoot(feet, side, t) {
+    var x = side === 'L' ? feet.AL0[0] : feet.AR0[0], z = side === 'L' ? feet.AL0[1] : feet.AR0[1];
+    for (var i = 0; i < WAKE_STEPS.length; i++) {
+      var st = WAKE_STEPS[i]; if (st[0] !== side) continue;
+      if (t <= st[1]) break;
+      if (t < st[2]) {
+        var u = _smooth((t - st[1]) / (st[2] - st[1]));
+        return { x: x + (st[3] - x) * u, z: z + (st[4] - z) * u, lift: Math.sin(Math.PI * (t - st[1]) / (st[2] - st[1])) * 0.075 };
+      }
+      x = st[3]; z = st[4];
+    }
+    return { x: x, z: z, lift: 0 };
+  }
+  /* 2본 IK — 골반(월드 P·yaw)에서 바닥 발목 목표(fx, fz, lift)까지.
+   *  · restpose 다리 뼈의 시상 기울기(thigh −0.0595 · shin −0.0624 rad)를 기준으로 풀어, STAND 델타 0 이면 정확히 STAND 발자리와 일치.
+   *  · 반환 { thigh:[rx,0,외전], shin:[rx,0,0], foot:[rx,0,0] } — thigh 는 골반 기울기(hx)를 호출부에서 더 뺀다. */
+  function _wakeLegIK(P, yaw, fx, fz, lift, side) {
+    var L1E = 0.4208, L2E = 0.4008, ANK = 0.100, PT0 = -0.0595, PS0 = -0.0624;
+    var dx = fx - P.x, dz = fz - P.z, c = Math.cos(yaw), s = Math.sin(yaw);
+    var lx = dx * c - dz * s, lz = dx * s + dz * c;
+    var down = (P.y - ANK) - (lift || 0);
+    var lat = lx - side * 0.155;                          // rest 발목 옆 오프셋(±0.155) 기준 — 델타 0 = STAND 발자리
+    var abd = Math.atan2(lat, Math.max(0.08, down));
+    var downE = down / Math.sqrt(Math.max(0.55, Math.cos(abd)));   // 외전으로 줄어드는 수직 도달 보정
+    var Ds = Math.sqrt(lz * lz + downE * downE);
+    var D = Math.min(Ds, (L1E + L2E) * 0.9995);
+    var cosK = Math.max(-1, Math.min(1, (D * D - L1E * L1E - L2E * L2E) / (2 * L1E * L2E)));
+    var k = Math.acos(cosK);
+    var phi = Math.atan2(lz, Math.max(0.05, downE));
+    var phit = phi + Math.atan2(L2E * Math.sin(k), L1E + L2E * Math.cos(k));
+    var phis = phit - k;
+    return { thigh: [PT0 - phit, 0, abd], shin: [PS0 - phis - PT0 + phit, 0, 0], foot: [phis - PS0, 0, 0] };
+  }
+  /* 기상 포즈 평가 — 반환 { st(gx,gz,px,pz,yaw,hipY), rot(뼈 델타), hips(골반 캐릭터 공간) } */
+  function _wakeEval(t) {
+    var C = WAKE_CH, B = WAKE_BONE;
+    var st = { gx: _wch(C.gx, t), gz: _wch(C.gz, t), px: _wch(C.px, t), pz: _wch(C.pz, t), yaw: _wch(C.yaw, t), hipY: _wch(C.hipY, t) };
+    var rot = {};
+    for (var name in B) rot[name] = _wchRow(B[name], t);
+    var feet = WAKE_FT || (WAKE_FT = _wakeFeet());
+    if (t >= WAKE_A.landT) {
+      /* 발 IK — 골반 기울기(hips rx)가 다리로 전달되는 몫을 허벅지 델타에서 상쇄한다 */
+      var hx = rot['DEF-hips'] ? rot['DEF-hips'][0] : 0;
+      var P = { x: st.px, y: st.hipY, z: st.pz };
+      var fl = _wakeFoot(feet, 'L', t), fr = _wakeFoot(feet, 'R', t);
+      var ikL = _wakeLegIK(P, st.yaw, fl.x, fl.z, fl.lift, 1), ikR = _wakeLegIK(P, st.yaw, fr.x, fr.z, fr.lift, -1);
+      rot['DEF-thigh.L'] = [ikL.thigh[0] - hx, ikL.thigh[1], ikL.thigh[2]]; rot['DEF-shin.L'] = ikL.shin; rot['DEF-foot.L'] = ikL.foot;
+      rot['DEF-thigh.R'] = [ikR.thigh[0] - hx, ikR.thigh[1], ikR.thigh[2]]; rot['DEF-shin.R'] = ikR.shin; rot['DEF-foot.R'] = ikR.foot;
+    }
+    /* 걷기 팔 스윙 — 왼발 내딛을 때 오른팔이 앞으로 (반대 위상) */
+    var swEnv = _smooth((t - 3.02) / 0.16) * (1 - _smooth((t - 3.78) / 0.14));
+    if (swEnv > 0.001) {
+      var sw = Math.sin(2 * Math.PI * (t - 3.06) / 0.38) * 0.13 * swEnv;
+      rot['DEF-upper_arm.L'][0] += sw; rot['DEF-upper_arm.R'][0] -= sw;
+      rot['DEF-forearm.L'][0] -= sw * 0.6; rot['DEF-forearm.R'][0] += sw * 0.6;
+    }
+    /* 누운 동안 숨쉬기(척추 미세 호흡) · 기립 직후 작은 숨고르기 */
+    var br = Math.sin(t * 2.4) * 0.016 * (t < 1.6 ? 1 : Math.max(0, 1 - (t - 1.6) / 1.0));
+    rot['DEF-spine.003'][0] += br; rot['DEF-spine.002'][0] += br * 0.6;
+    if (t > 4.22) { rot['DEF-spine.003'][0] -= Math.sin(Math.min(1, (t - 4.22) / 0.24) * Math.PI) * 0.02; }
+    var dx = st.px - st.gx, dz = st.pz - st.gz, cy = Math.cos(st.yaw), sy = Math.sin(st.yaw);
+    var hipsC = [dx * cy - dz * sy, st.hipY, dx * sy + dz * cy];
+    /* 마무리 크로스페이드 — 마지막 ~0.19s 동안 델타를 0(STAND 직립 대기)으로 부드럽게 섞어 Idle 전환이 이음새 없게 */
+    var rf = 1 - _smooth((t - 4.26) / Math.max(0.05, (WAKE.dur - 0.01) - 4.26));
+    if (rf < 0.999) {
+      var kf = Math.max(0, rf);
+      for (var kn in rot) { rot[kn][0] *= kf; rot[kn][1] *= kf; rot[kn][2] *= kf; }
+      hipsC = [hipsC[0] * kf, hipsC[1] * kf + 0.920 * (1 - kf), hipsC[2] * kf + (-0.020) * (1 - kf)];
+    }
+    /* 손 IK — 매트리스 짚기/밀기/앉아 손 얹기 구간 */
+    var armIK = null, aw = _wch(WAKE_ARM_W, t);
+    if (aw > 0.001) {
+      var clx = cy, clz = -sy;   // 캐릭터 왼쪽(+X) 월드 방향 = R_y(yaw)·(1,0,0)
+      var tl = _wch3(WAKE_HANDL, t), tr = _wch3(WAKE_HANDR, t);
+      armIK = {
+        L: { t: tl, w: aw, pole: [tl[0] + clx * 0.9, tl[1] + 0.35, tl[2] + clz * 0.9] },
+        R: { t: tr, w: aw, pole: [tr[0] - clx * 0.9, tr[1] + 0.35, tr[2] - clz * 0.9] }
+      };
+    }
+    if (armIK) armIK.L.w *= rf; if (armIK) armIK.R.w *= rf;
+    return { st: st, rot: rot, hips: hipsC, armIK: armIK };
+  }
+  function _wakeApply(t) {
+    var ev = _wakeEval(t), st = ev.st;
+    player.x = st.gx; player.z = st.gz; player.yaw = st.yaw;
+    player.group.rotation.order = 'YXZ';
+    player.group.position.set(st.gx, 0, st.gz);
+    player.group.rotation.set(0, st.yaw, 0);
+    if (player.heroRig && player.heroRig.setWakePose) player.heroRig.setWakePose({ hips: ev.hips, rot: ev.rot, armIK: ev.armIK });
+    if (WAKE_EYE) WAKE_EYE.style.opacity = (0.95 * (1 - _smooth(t / 0.46))).toFixed(3);
+    WAKE.phase = t < 0.45 ? 'wake-lie' : (t < 1.25 ? 'wake-curl' : (t < 2.35 ? 'wake-swing' : (t < 3.10 ? 'wake-rise' : (t < 4.20 ? 'wake-step' : 'wake-settle'))));
+    return ev;
+  }
+  function _wakeEyeInit() {
+    if (WAKE_EYE || !document.body) return;
+    var d = document.getElementById('a1WakeEye');
+    if (!d) {
+      d = document.createElement('div'); d.id = 'a1WakeEye'; d.setAttribute('aria-hidden', 'true');
+      d.style.cssText = 'position:fixed;inset:0;z-index:23;background:#000;opacity:0;pointer-events:none;';
+      document.body.appendChild(d);
+    }
+    WAKE_EYE = d;
+  }
+
   function startWakeOpening() {
-    var wk = wakeSpot(), lie = wakeLie(), wc = wakeCamPose();
+    var wk = wakeSpot();
     WAKE.active = true; WAKE.t = 0; WAKE.skipped = false; WAKE.done = false;
     WAKE.startedAt = nowMs(); WAKE.finishedAt = 0; WAKE.skipSource = null;
-    player.x = lie.x; player.z = lie.z; player.yaw = wk.yaw;
-    player.group.rotation.order = 'YXZ';
-    player.group.position.set(lie.x, lie.y, lie.z);
-    /* 누운 자세는 yaw 0(남쪽을 보고 눕는다) → pitch 가 월드 X 축이라 머리가 베개(-z) 쪽으로 눕는다 */
-    player.group.rotation.set(lie.rotX, 0, 0);
-    if (WORLD.INDOOR.cam && wc) {
-      WORLD.INDOOR.cam.position.set(wc.pos[0], wc.pos[1], wc.pos[2]);
-      WORLD.INDOOR.cam.lookAt(wc.aim[0], wc.aim[1], wc.aim[2]);
+    WAKE_FT = _wakeFeet();
+    _wakeEyeInit();
+    _wakeApply(0);
+    var cp = _wch3(WAKE_CAMP, 0), ca = _wch3(WAKE_CAMA, 0);
+    if (WORLD.INDOOR.cam) {
+      WORLD.INDOOR.cam.position.set(cp[0], cp[1], cp[2]);
+      WORLD.INDOOR.cam.lookAt(ca[0], ca[1], ca[2]);
     }
     /* 2026-12-26 IMG_3634 ③ — 기상 컷신 동안 전투 HUD(조이스틱·부채꼴·퀵슬롯·상태·미니맵·영역 배너)를 숨긴다(착지 순간 페이드 인) */
     setWakeHudHidden(true);
     A1.openingState = 'wake';
   }
-  function _wakePose(t) {
-    var wk = wakeSpot(), lie = wakeLie();
-    /* 0.25s 까지 누운 자세 → 1.35s 까지 상체를 일으켜 침대에서 내려서 → 2.3s 까지 침대 옆에 선다 */
-    var up = _smooth((t - 0.25) / 1.05);
-    var step = _smooth((t - 0.62) / 0.95);
-    var rotX = lie.rotX * (1 - up);
-    var y = lie.y * (1 - up);
-    /* 일어나면서 몸을 상자 쪽(wk.yaw)으로 돌린다 */
-    return { x: lie.x + (wk.x - lie.x) * step, y: y, z: lie.z + (wk.z - lie.z) * step, rotX: rotX, yaw: wk.yaw * up };
-  }
   function advanceWake(dt) {
     if (!WAKE.active) return;
     WAKE.t += dt;
     if (WAKE.t >= WAKE.dur) { finishWake('auto'); return; }
-    var p = _wakePose(WAKE.t);
-    player.x = p.x; player.z = p.z; player.yaw = p.yaw;
-    player.group.position.set(p.x, p.y, p.z);
-    player.group.rotation.set(p.rotX, p.yaw, 0);
+    _wakeApply(WAKE.t);
   }
   function finishWake(source) {
     if (!WAKE.active) return false;
     var wk = wakeSpot();
     WAKE.active = false; WAKE.done = true; WAKE.skipped = source !== 'auto'; WAKE.skipSource = source || 'auto';
     WAKE.finishedAt = nowMs();
+    if (player.heroRig && player.heroRig.setWakePose) player.heroRig.setWakePose(null);
+    if (WAKE_EYE) WAKE_EYE.style.opacity = '0';
     player.x = wk.x; player.z = wk.z; player.yaw = wk.yaw;
     player.group.rotation.order = 'YXZ';
     player.group.rotation.set(0, wk.yaw, 0);
     player.group.position.set(wk.x, 0, wk.z);
     player.group.rotation.order = 'XYZ';
     A1.openingState = 'free';
+    WAKE.phase = 'done';
     /* 착지·조작 시작 순간 전투 HUD 를 부드럽게 페이드 인 (act1.html #hud-v3-root transition) */
     setWakeHudHidden(false);
     /* 컷신 동안 숨겼던 영역 배너("외진 오두막")도 착지와 함께 2.6초 보여 준다 */
@@ -1202,8 +1415,9 @@
   }
   function skipWake(source) { return finishWake(source || 'input'); }
   A1.skipWake = skipWake;
-  /* QA·검수용 — 기상 컷신을 처음부터 다시 재생(누운 자세 스틸 컷 확보) */
-  A1.replayWake = function () { if (A1.mode !== 'indoor') return false; startWakeOpening(); return true; };
+  /* QA·검수용 — 기상 컷신을 처음부터 다시 재생(누운 자세 스틸 컷 확보). t0 를 주면 그 시점으로 시크 */
+  A1.replayWake = function (t0) { if (A1.mode !== 'indoor') return false; startWakeOpening(); if (t0 != null && isFinite(+t0)) { WAKE.t = Math.max(0, Math.min(WAKE.dur - 0.001, +t0)); _wakeApply(WAKE.t); } return true; };
+  A1.wakeSeek = function (t) { if (!WAKE.active) startWakeOpening(); WAKE.t = Math.max(0, Math.min(WAKE.dur - 0.001, +t || 0)); _wakeApply(WAKE.t); return { t: WAKE.t, phase: WAKE.phase }; };
 
   /* ② 상자 클로즈업 → ③ 20초 회상 시네마 → ④ 상자 앞 복귀 */
   function faceToChest(dt) {
@@ -1283,7 +1497,7 @@
   A1.startChestCinema = function (auto) { return startChestCinema(!!auto, 'api'); };
   A1.opening = function () {
     return {
-      wake: { active: WAKE.active, t: Math.round(WAKE.t * 1000) / 1000, dur: WAKE.dur, skipped: WAKE.skipped, done: WAKE.done, skipSource: WAKE.skipSource, startedAt: WAKE.startedAt, finishedAt: WAKE.finishedAt, hudHidden: !!(document.body && document.body.classList.contains('a1-wake-cine')) },
+      wake: { active: WAKE.active, t: Math.round(WAKE.t * 1000) / 1000, dur: WAKE.dur, skipped: WAKE.skipped, done: WAKE.done, skipSource: WAKE.skipSource, startedAt: WAKE.startedAt, finishedAt: WAKE.finishedAt, phase: WAKE.phase || '', hudHidden: !!(document.body && document.body.classList.contains('a1-wake-cine')) },
       chestCinema: { active: CHEST_CINE.active, phase: CHEST_CINE.phase, auto: CHEST_CINE.auto, triggeredBy: CHEST_CINE.triggeredBy, skipped: CHEST_CINE.skipped, t: Math.round(CHEST_CINE.t * 1000) / 1000, startedAt: CHEST_CINE.startedAt, endedAt: CHEST_CINE.endedAt },
       cinemaDone: INDOOR_STATE.cinemaDone, phase: A1.openingState || 'free', state: A1.openingState || 'free'
     };
@@ -1292,10 +1506,12 @@
   /* ①·② 오프닝 카메라 오버라이드 — act1_world.updateIndoorCamera 가 매 프레임 호출 */
   function indoorCameraOverride(dt, px, pz, t) {
     if (WAKE.active) {
-      var wk = wakeSpot(), camCfg = wakeCamPose();
+      /* 2026-12-27 — 기상 4단계를 따라가는 카메라: 옆모습 누움 → 상체 일으킴 → 가장자리 앉음 → 기립·걸음 → 플레이 시점(follow) 안착 */
+      var wk = wakeSpot();
       var follow = WORLD.indoorFollowPose(wk.x, wk.z);
-      var u = _smooth((WAKE.t - 0.8) / (WAKE.dur - 0.8));
-      return { pos: _lerp3(camCfg.pos, follow.pos, u), aim: _lerp3(camCfg.aim, follow.aim, u), snap: true };
+      var cpos = _wch3(WAKE_CAMP, WAKE.t), caim = _wch3(WAKE_CAMA, WAKE.t);
+      var u = _smooth((WAKE.t - 4.05) / Math.max(0.2, WAKE.dur - 0.2 - 4.05));
+      return { pos: _lerp3(cpos, follow.pos, u), aim: _lerp3(caim, follow.aim, u), snap: true };
     }
     if (CHEST_CINE.active && W.cabin.chestCam) {
       var cc = W.cabin.chestCam;
@@ -7896,12 +8112,12 @@
       initHeroRig();   // 실제 3D 기사(Mixamo 17종 · viewer-apose ?v=12) 비동기 장착 — 준비되면 onHeroReady → finishBoot
 
       WORLD.enterIndoor(player.group);
-      /* ① 침대 기상 클로즈업 시작 위치(침대 위 누운 자세) — startWakeOpening 이 잡는다 */
-      var lie0 = wakeLie();
-      player.x = lie0.x; player.z = lie0.z; player.yaw = W.cabin.wake.yaw;
-      player.group.position.set(lie0.x, lie0.y, lie0.z);
+      /* ① 침대 기상 클로즈업 시작 위치(침대 위 누운 자세) — 2026-12-27 부터는 root 강체 회전 없이
+       *    rig.setWakePose(관절 델타 + 골반 위치)로 누운 자세를 만든다. 부트 로딩 동안은 그룹=누운 앵커(2.325, −0.52)·yaw 0 */
+      player.x = WAKE_CH.gx[0][1]; player.z = WAKE_CH.gz[0][1]; player.yaw = 0;
+      player.group.position.set(WAKE_CH.gx[0][1], 0, WAKE_CH.gz[0][1]);
       player.group.rotation.order = 'YXZ';
-      player.group.rotation.set(lie0.rotX, W.cabin.wake.yaw, 0);
+      player.group.rotation.set(0, 0, 0);
       A1.mode = 'indoor';
 
       /* 몬스터 스폰 — 2026-12-26: 마을 안전지대(지붕·하늘 위 공중부양 회색 임시 몹) 스폰 폐지.
