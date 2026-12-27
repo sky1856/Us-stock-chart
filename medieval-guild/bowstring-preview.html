@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f0d13">
+<title>🏹 다크엔진 활시위 모듈 v2.1 — attachBowstring 검수 (대기 직선 vs 당김 V자)</title>
+<style>
+  @font-face {
+    font-family: 'NanumGothicDE';
+    src: url('./assets/fonts/NanumGothic-Regular.ttf') format('truetype');
+    font-weight: 400; font-style: normal; font-display: block;
+  }
+  @font-face {
+    font-family: 'NanumGothicDE';
+    src: url('./assets/fonts/NanumGothic-Bold.ttf') format('truetype');
+    font-weight: 700; font-style: normal; font-display: block;
+  }
+  :root {
+    --gold: #ffd88c;
+    --gold-dim: #c9a45c;
+    --ink: #f1e2c2;
+    --panel: rgba(18, 13, 10, 0.82);
+    --panel-line: rgba(214, 168, 92, 0.42);
+    --bad: #ff8a6a;
+    --good: #7dffb0;
+    --blue: #7fb8ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0d0b11; overflow: hidden; }
+  body {
+    font-family: 'NanumGothicDE', 'NanumGothic', 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
+    color: var(--ink); -webkit-font-smoothing: antialiased;
+    user-select: none; -webkit-user-select: none;
+  }
+  #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none; z-index: 1;
+    background:
+      radial-gradient(120% 95% at 50% 48%, rgba(0,0,0,0) 62%, rgba(8,6,10,0.42) 100%),
+      linear-gradient(180deg, rgba(8,6,10,0.5) 0%, rgba(0,0,0,0) 12%, rgba(0,0,0,0) 90%, rgba(8,6,10,0.5) 100%);
+  }
+
+  #hud {
+    position: fixed; left: 0; right: 0; top: 0; height: 70px; z-index: 5;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 8px 20px 0 20px; pointer-events: none;
+  }
+  #title {
+    display: flex; align-items: center; gap: 11px; min-width: 0; flex: 1 1 auto; overflow: hidden;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 14px;
+    padding: 7px 16px 7px 12px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  #title .ico { font-size: 24px; line-height: 1; filter: drop-shadow(0 1px 3px rgba(0,0,0,0.7)); }
+  #title > div { min-width: 0; overflow: hidden; }
+  #title b { display: block; font-size: 14.5px; font-weight: 700; letter-spacing: -0.3px; color: var(--gold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #title small { display: block; font-size: 10.5px; color: rgba(241, 226, 194, 0.78); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #chips { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; }
+  .chip {
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 4px 9px; font-size: 10.5px; line-height: 1.34; color: rgba(241, 226, 194, 0.9);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); white-space: nowrap;
+  }
+  .chip b { display: block; font-size: 10px; color: var(--gold); letter-spacing: 0.01em; }
+  .chip.pass { border-color: rgba(125, 255, 176, 0.55); }
+  .chip.pass b { color: var(--good); }
+  .chip.fail { border-color: rgba(255, 138, 106, 0.7); }
+  .chip.fail b { color: var(--bad); }
+
+  #board {
+    position: fixed; left: 0; right: 0; top: 72px; bottom: 54px; z-index: 4;
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 14px;
+    padding: 0 20px; pointer-events: none;
+  }
+  .cell { position: relative; min-width: 0; min-height: 0; border-radius: 14px; border: 1px solid rgba(214, 168, 92, 0.2); overflow: hidden; }
+  .cell .tag {
+    position: absolute; left: 12px; top: 10px; z-index: 2; font-size: 12.5px; letter-spacing: 0.01em; color: rgba(241, 226, 194, 0.88);
+    background: rgba(14, 11, 15, 0.72); border: 1px solid rgba(214, 168, 92, 0.34); border-radius: 9px; padding: 4px 10px;
+  }
+  .cell .tag b { color: var(--gold); font-weight: 700; }
+  .cell .badge {
+    position: absolute; right: 12px; top: 10px; z-index: 2; font-size: 12px; letter-spacing: 0.01em; text-align: right;
+    color: var(--gold); background: rgba(14, 11, 15, 0.72); border: 1px solid rgba(214, 168, 92, 0.34);
+    border-radius: 9px; padding: 4px 10px; font-variant-numeric: tabular-nums; line-height: 1.35;
+  }
+  .cell .badge.good { color: var(--good); border-color: rgba(125, 255, 176, 0.45); }
+  .cell .cap {
+    position: absolute; left: 50%; transform: translateX(-50%); bottom: 11px; z-index: 2;
+    width: max-content; max-width: calc(100% - 24px); text-align: center;
+    font-size: 13px; color: rgba(241, 226, 194, 0.86); letter-spacing: 0.01em; line-height: 1.4;
+    background: rgba(10, 8, 12, 0.74); border: 1px solid rgba(214, 168, 92, 0.26); border-radius: 10px;
+    padding: 5px 13px 6px 13px; text-shadow: 0 1px 2px rgba(0,0,0,0.85);
+  }
+  .cell .cap b { font-weight: 700; color: var(--gold); }
+  .cell .cap.good b { color: var(--good); }
+
+  #stats {
+    position: fixed; left: 0; right: 0; bottom: 0; height: 54px; z-index: 5;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 0 20px 6px 20px; pointer-events: none;
+  }
+  #stats .box {
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 5px 12px; font-size: 11px; color: rgba(241, 226, 194, 0.86); line-height: 1.45;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  #stats .box b { color: var(--gold); font-weight: 700; }
+  #stats .box.good { color: var(--good); border-color: rgba(125, 255, 176, 0.5); font-weight: 700; }
+
+  #boot {
+    position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; gap: 8px;
+    align-items: center; justify-content: center; background: #0d0b11; color: var(--gold);
+    font-size: 16px; transition: opacity 260ms ease;
+  }
+  #boot small { color: rgba(241, 226, 194, 0.6); font-size: 12.5px; }
+  #boot.hide { opacity: 0; pointer-events: none; }
+
+  @media (max-width: 900px) {
+    #hud { height: 46px; padding: 4px 10px 0 10px; }
+    #title { padding: 5px 10px; }
+    #title b { font-size: 11.5px; white-space: normal; line-height: 1.2; }
+    #title small, #chips { display: none; }
+    #board {
+      top: 48px; bottom: 0; padding: 0 8px 30px 8px; overflow-y: auto; -webkit-overflow-scrolling: touch;
+      grid-template-columns: minmax(0, 1fr); grid-template-rows: 300px 300px; row-gap: 8px; pointer-events: auto;
+    }
+    .cell .tag { font-size: 9px; padding: 2px 6px; left: 6px; top: 5px; }
+    .cell .badge { display: none; }
+    .cell .cap { font-size: 9px; padding: 2px 6px 3px 6px; bottom: 5px; }
+    #stats { display: none; }
+    #boot { font-size: 13px; text-align: center; padding: 0 16px; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="gl" aria-label="다크엔진 활시위 모듈 v2.1 — 대기 직선과 당김 V자 비교 3D 화면"></canvas>
+<div id="vignette"></div>
+
+<header id="hud">
+  <div id="title">
+    <span class="ico" aria-hidden="true">🏹</span>
+    <div>
+      <b>다크엔진 활시위 모듈 v2.1 — attachBowstring · setDraw(t)</b>
+      <small>천상의 장궁 b15-wpn-celestial-bow-sf3d.glb · 반투명 발광 시위 · 자동 팁 검출 · 대기(직선) ↔ 당김(V자)</small>
+    </div>
+  </div>
+  <div id="chips">
+    <span class="chip" id="chip-1"><b>⑧ 자동 팁 검출</b><span id="chip-1v">…</span></span>
+    <span class="chip" id="chip-2"><b>반투명 발광 시위</b><span id="chip-2v">…</span></span>
+    <span class="chip" id="chip-3"><b>setDraw(0.85) V자</b><span id="chip-3v">…</span></span>
+    <span class="chip" id="chip-4"><b>범용 활 3종</b><span id="chip-4v">…</span></span>
+  </div>
+</header>
+
+<main id="board">
+  <section class="cell" id="cell-0">
+    <div class="tag"><b>draw = 0.00</b> · 대기 — 직선</div>
+    <div class="badge" id="badge-0">…</div>
+    <div class="cap" id="cap-0"><b>대기(직선)</b> · 앵커 A–B를 잇는 반투명 황금 시위 — 팁 표면에 밀착, 공중 부양 0</div>
+  </section>
+  <section class="cell" id="cell-1">
+    <div class="tag"><b>draw = 0.85</b> · 당김 — V자 꺾임</div>
+    <div class="badge good" id="badge-1">…</div>
+    <div class="cap good" id="cap-1"><b>당김(V자)</b> · setDraw(0.85) — 꼭짓점이 궁수 쪽으로 0.85 × 최대 당김, 노크 구슬이 이음매를 감춤</div>
+  </section>
+</main>
+
+<footer id="stats">
+  <div class="box" id="stats-line">활시위 실측을 불러오는 중…</div>
+  <div class="box good" id="stats-pass">…</div>
+</footer>
+
+<div id="boot">🏹 다크엔진 활시위 v2.1 — 천상의 장궁에 부착·계측 중…<small>자동 팁 검출 · 반투명 발광 시위 · draw 0.00 / 0.85 비교</small></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import {
+  attachBowstring, computeBowstringFit, MODULE_VERSION, BOWSTRING_STANDARD
+} from './src/act1/glb_toolkit_darkengine.js';
+
+const params = new URLSearchParams(location.search);
+const SHOT = params.get('shot') === '1';
+const DRAW_T = (() => { const v = parseFloat(params.get('draw')); return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.85; })();
+
+const probe = {
+  ready: false, errors: [], frames: 0, version: MODULE_VERSION, shot: SHOT, drawT: DRAW_T,
+  report: null, fit: null, restState: null, drawState: null, generic: null, viewports: []
+};
+window.__BOWSTRING_PREVIEW__ = probe;
+window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
+window.addEventListener('unhandledrejection', (e) => probe.errors.push('unhandledrejection: ' + String(e.reason)));
+
+/* ───────────────────────── 렌더러 · 장면 ───────────────────────── */
+const canvas = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.14;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setClearColor(0x0d0b11, 1);
+
+const scene = new THREE.Scene();
+try {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.86;
+  pmrem.dispose();
+} catch (e) { probe.errors.push('pmrem: ' + e.message); }
+
+const globalLights = [];
+function addLight(l) { globalLights.push(l); scene.add(l); return l; }
+addLight(new THREE.HemisphereLight(0xdbe6ff, 0x2c2433, 1.05));
+const key = addLight(new THREE.DirectionalLight(0xfff0d8, 2.8)); key.position.set(2.4, 3.3, 4.4);
+const fill = addLight(new THREE.DirectionalLight(0x9db8ff, 1.1)); fill.position.set(-3.4, 1.2, 2.4);
+const rim = addLight(new THREE.DirectionalLight(0xffd9a8, 1.5)); rim.position.set(-4.2, 1.8, -3.2);
+
+const views = [];
+let nextLayer = 1;
+function addView(name, layer, center, height, az, el) { views.push({ name, layer, center, height, az, el }); }
+
+/* ───────────────────────── 로딩 + 활시위 부착 ───────────────────────── */
+await document.fonts.ready;
+const loader = new GLTFLoader();
+const [gltfBow, gltfBone, gltfWood] = await Promise.all([
+  loader.loadAsync('./assets/models/batch15/b15-wpn-celestial-bow-sf3d.glb'),
+  loader.loadAsync('./assets/models/batch11/b11-wpn-bone-bow-sf3d.glb'),
+  loader.loadAsync('./assets/models/weapons/wpn-bow-sf3d.glb')
+]);
+
+// 두 상태 패널용 클론을 먼저 뜬 뒤(시위 부착 전) 원본에 활시위 v2.1 부착
+const cloneRest = gltfBow.scene.clone(true);
+const cloneDraw = gltfBow.scene.clone(true);
+
+// 원본 활(천상의 장궁) + 활시위 v2.1 — fit·report 기준
+const main = attachBowstring(gltfBow.scene, {});
+probe.report = main.report;
+probe.fit = main.fit;
+
+// 다른 활 2종 — 같은 API 로 자동 검출·부착되는지(범용성) 계측
+const genericList = [
+  ['천상의 장궁', 'b15-wpn-celestial-bow-sf3d.glb', main.report],
+  ['뼈 활', 'b11-wpn-bone-bow-sf3d.glb', attachBowstring(gltfBone.scene, {}).report],
+  ['사냥꾼의 활', 'wpn-bow-sf3d.glb', attachBowstring(gltfWood.scene, {}).report]
+];
+probe.generic = genericList.map(([label, file, r]) => ({
+  label, file, ok: r.ok, method: r.method, chordLenM: r.chordLenM, axisTiltDeg: r.axisTiltDeg,
+  anchorGapA_mm: r.anchors.gapA_mm, anchorGapB_mm: r.anchors.gapB_mm, restContactMm: r.restContact.minVertexDistMm,
+  radiusM: r.string.radiusM, maxDrawM: r.string.maxDrawM, pass: r.pass
+}));
+
+/* ───────────────────────── 두 상태 패널 (대기 0.00 ↔ 당김 DRAW_T) ───────────────────────── */
+const fit = main.fit;
+const V3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+const chordMid = V3(fit.chordMid);
+
+// 카메라 = 활 평면 정면(시위가 V자로 휘는 면) — 시선 방향 = −planeNormal → 화면 오른쪽 = +belly(활 몸통), 위 = 장축
+const camDir = V3(fit.planeNormal).negate().normalize();
+const azDeg = THREE.MathUtils.radToDeg(Math.atan2(camDir.x, -camDir.z));
+const elDeg = THREE.MathUtils.radToDeg(Math.asin(THREE.MathUtils.clamp(camDir.y, -1, 1)));
+
+function setupPanel(name, clone, drawT) {
+  const stringRes = attachBowstring(clone, {});
+  stringRes.setDraw(drawT);
+  const layer = nextLayer++;
+  clone.traverse((o) => o.layers.set(layer));
+  scene.add(clone);
+  return { clone, stringRes, layer };
+}
+const panelRest = setupPanel('rest', cloneRest, 0);
+const panelDraw = setupPanel('draw', cloneDraw, DRAW_T);
+probe.restState = panelRest.stringRes.getState();
+probe.drawState = panelDraw.stringRes.getState();
+
+// 두 패널이 같은 카메라(같은 중심·높이)를 쓰도록 합집합 경계로 프레이밍
+panelRest.clone.updateMatrixWorld(true);
+panelDraw.clone.updateMatrixWorld(true);
+const boxRest = new THREE.Box3().setFromObject(panelRest.clone);
+const boxDraw = new THREE.Box3().setFromObject(panelDraw.clone);
+const boxAll = boxRest.clone().union(boxDraw);
+const cAll = boxAll.getCenter(new THREE.Vector3());
+const sAll = boxAll.getSize(new THREE.Vector3());
+const VIEW_H = Math.max(sAll.y * 1.10, sAll.x * 0.98) ;
+const V_CENTER = [cAll.x, cAll.y, cAll.z];
+
+addView('rest', panelRest.layer, V_CENTER, VIEW_H, azDeg, elDeg);
+addView('draw', panelDraw.layer, V_CENTER, VIEW_H, azDeg, elDeg);
+
+/* ───────────────────────── 레이어별 조명 ───────────────────────── */
+for (const l of globalLights) {
+  l.layers.set(0);
+  for (const v of views) l.layers.enable(v.layer);
+}
+
+/* ───────────────────────── DOM 라벨 (나눔고딕 .ttf) ───────────────────────── */
+const num = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '–' : Number(v).toFixed(d));
+const int = (v) => Number(v).toLocaleString('ko-KR');
+function setText(id, text) { const el = document.getElementById(id); if (el) el.textContent = text; }
+function setChip(id, ok, text) {
+  const el = document.getElementById(id); if (!el) return;
+  el.classList.toggle('pass', !!ok); el.classList.toggle('fail', !ok);
+  setText(id + 'v', text);
+}
+
+const R = main.report;
+const C0 = R.drawChecks.d0, C85 = R.drawChecks.d0_85, C1 = R.drawChecks.d1;
+const restSt = probe.restState, drawSt = probe.drawState;
+const genericOk = probe.generic.every((g) => g.ok);
+
+setChip('chip-1', R.pass.anchorsDetected && R.pass.axisAligned && R.pass.anchoredToSurface,
+  `${R.ok ? 'PASS' : 'FAIL'} · 앵커 표면 ${num(R.anchors.gapA_mm)}/${num(R.anchors.gapB_mm)} mm · 축 ${num(R.axisTiltDeg, 2)}°`);
+setChip('chip-2', R.pass.transparentGlow && R.pass.thicknessOk,
+  `${R.pass.transparentGlow && R.pass.thicknessOk ? 'PASS' : 'FAIL'} · 지름 ${num(R.string.diameterMm, 2)} mm · opacity ${num(R.material.core.opacity)}`);
+setChip('chip-3', R.pass.drawStraight && R.pass.drawLinear,
+  `${R.pass.drawStraight && R.pass.drawLinear ? 'PASS' : 'FAIL'} · 이동 ${num(C85.actualDispM * 1000, 1)} mm · 꺾임 ${num(C85.bendAngleDeg, 1)}°`);
+setChip('chip-4', genericOk,
+  `${probe.generic.filter((g) => g.ok).length}/3 PASS · 천상·뼈·사냥꾼`);
+
+setText('badge-0', `꺾임 ${num(restSt.bendAngleDeg, 1)}° · 직선 이탈 ${num(restSt.perpMm, 3)} mm`);
+setText('badge-1', `꺾임 ${num(drawSt.bendAngleDeg, 1)}° · 이동 ${num(drawSt.displacementM * 1000, 1)} mm (0.85 × ${num(fit.maxDrawM * 1000, 1)} mm)`);
+document.getElementById('badge-1').classList.toggle('good', R.ok);
+
+const anchorA = R.anchors.a.map((v) => num(v, 3)).join(', ');
+const anchorB = R.anchors.b.map((v) => num(v, 3)).join(', ');
+setText('stats-line',
+  `앵커 A(상단) [${anchorA}] · 앵커 B(하단) [${anchorB}] · 현 길이 ${num(R.chordLenM, 3)} m · 축 기울기 ${num(R.axisTiltDeg, 2)}° · ` +
+  `시위 반지름 ${num(R.string.radiusM * 1000, 2)} mm (현×${num(R.string.radiusRatioPct, 2)}%, 오라 ×${main.report.params.glowScale}) · ` +
+  `최대 당김 ${num(R.string.maxDrawM * 1000, 1)} mm · 안정 접촉 ${num(R.restContact.minVertexDistMm, 2)} mm · 신축 ${num(C85.stretchPct, 1)}%`);
+const passCount = Object.values(R.pass).filter(Boolean).length;
+setText('stats-pass', R.ok ? `✔ ALL PASS · ${passCount}/${Object.keys(R.pass).length} · v${MODULE_VERSION}` : `✘ FAIL · ${passCount}/${Object.keys(R.pass).length}`);
+document.getElementById('stats-pass').classList.toggle('good', R.ok);
+
+/* ───────────────────────── 카메라 · 렌더 ───────────────────────── */
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 60);
+const DIST = 16;
+let viewports = [];
+let viewportMap = {};
+
+function layout() {
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  viewports = []; viewportMap = {};
+  const cells = { rest: 'cell-0', draw: 'cell-1' };
+  for (const v of views) {
+    const el = document.getElementById(cells[v.name]);
+    if (!el) continue;
+    const rc = el.getBoundingClientRect();
+    if (rc.width < 4 || rc.height < 4) continue;
+    const vp = { v, x: rc.left, yTop: rc.top, w: rc.width, h: rc.height };
+    viewports.push(vp); viewportMap[v.name] = vp;
+  }
+  probe.viewports = viewports.map((vp) => ({ name: vp.v.name, w: Math.round(vp.w), h: Math.round(vp.h) }));
+}
+
+const _dir = new THREE.Vector3();
+const _c = new THREE.Vector3();
+function render() {
+  const W = window.innerWidth, H = window.innerHeight;
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, W, H);
+  renderer.clear();
+  renderer.setScissorTest(true);
+  for (const vp of viewports) {
+    const glY = H - (vp.yTop + vp.h);
+    renderer.setViewport(vp.x, glY, vp.w, vp.h);
+    renderer.setScissor(vp.x, glY, vp.w, vp.h);
+    const v = vp.v;
+    const aspect = vp.w / vp.h;
+    const hWorld = v.height, wWorld = hWorld * aspect;
+    camera.left = -wWorld / 2; camera.right = wWorld / 2;
+    camera.top = hWorld / 2; camera.bottom = -hWorld / 2;
+    camera.near = 0.05; camera.far = 60;
+    const az = (v.az || 0) * Math.PI / 180, el = (v.el || 0) * Math.PI / 180;
+    _dir.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+    _c.set(v.center[0], v.center[1], v.center[2]);
+    camera.position.copy(_c).addScaledVector(_dir, DIST);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(_c);
+    camera.layers.set(v.layer);
+    camera.updateProjectionMatrix();
+    renderer.render(scene, camera);
+  }
+  renderer.setScissorTest(false);
+}
+
+/* ───────────────────────── 시작 ───────────────────────── */
+layout();
+window.addEventListener('resize', () => layout());
+
+let frameCount = 0;
+function loop() {
+  render();
+  frameCount++; probe.frames = frameCount;
+  if (!probe.ready && frameCount >= 3) {
+    probe.ready = true;
+    const b = document.getElementById('boot'); if (b) b.classList.add('hide');
+  }
+  requestAnimationFrame(loop);
+}
+loop();
+
+/* Playwright 검수용 훅 — 임의 draw 값으로 두 패널의 당김을 바꿔 실험 */
+window.__BOWSTRING_SET_DRAW__ = (t) => {
+  const a = panelRest.stringRes.setDraw(0);
+  const b = panelDraw.stringRes.setDraw(t);
+  return { rest: a, draw: b, t };
+};
+window.__BOWSTRING_INFO__ = () => ({
+  ready: probe.ready, frames: probe.frames, errors: probe.errors.slice(0, 10),
+  version: probe.version, viewports: probe.viewports, fonts: [...document.fonts].map((f) => f.family + ':' + f.weight + ':' + f.status)
+});
+window.__BOWSTRING_RELAYOUT__ = () => { layout(); return viewports.length; };
+</script>
+</body>
+</html>

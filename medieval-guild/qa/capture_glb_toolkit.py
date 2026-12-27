@@ -1,22 +1,30 @@
 #!/usr/bin/env python3
-"""glb-toolkit-preview.html 헤드리스 Chromium 실화면 캡처·실측 검증 v2.0 (2026-12-26).
+"""glb-toolkit-preview.html · bowstring-preview.html 헤드리스 Chromium 실화면 캡처·실측 검증 v2.1 (2026-12-27).
 
   python3 qa/capture_glb_toolkit.py            (medieval-guild 폴더에서)
 
-🧰 glb_toolkit_darkengine.js v2.0.0 검수:
+🧰 glb_toolkit_darkengine.js v2.1.0 검수:
   [v1 회귀 — API 100% 하위 호환]
     ① 칼날 직선화(weapon_straightener.js 재사용/re-export) 스모크
     ② 좌/우 X축 자동 분리 — b10-set-gauntlets-sf3d.glb · eq-cloth-boots-sf3d.glb
     ③ 원점·실척 스케일·광택 통일 — normalizeEquipGLB (bottom-center 0.28m · center)
-  [v2.0 신규]
+  [v2.0 회귀]
     ⑤ UV 경계 고정 타우빈 스무딩 — v1(seamMode off) 대비 seam 틈새 0 · 찢어진 그룹 0 (weld · pin)
     ⑥ 자동 LOD 3단계 — buildLodLevels(left, [1.0, 0.5, 0.25]) · THREE.LOD 호환 · 비율/오차
     ⑦ 소켓 자동 피팅 — computeSocketFit 4소켓 (DEF-hand.R · DEF-forearm.L · DEF-head · back)
+  [v2.1 신규 — ⑧ 활시위 모듈 attachBowstring / computeBowstringFit]
+    ⑧-a 팁 자동 검출(PCA 장축 → tipBand → 표면 앵커) · 앵커 표면 안착 · 안정 접촉 · 축 정렬
+    ⑧-b 반투명 발광 시위(transparent · opacity · 3레이어) · 지름/비율 상한 · 최대 당김
+    ⑧-c setDraw(t): 0 직선 이탈 ≤0.05mm · 0.85/1.0 꼭짓점 변위 = t × maxDraw ±0.5mm · V자 꺾임
+    ⑧-d 범용 활 3종(천상의 장궁 · 뼈 활 · 사냥꾼의 활) 자동 검출 PASS
+    ⑧-e 수동 오프셋(tipA·tipB·drawDir · radius · maxDraw) 덮어쓰기 PASS
+    ⑧-f bowstring-preview.html — 대기(0) ↔ 당김(0.85) 비교 캡처 · 한글 .ttf 폰트 로드 확인
 
 산출(기본 → /workspace/downloads):
-  glb-toolkit-v2-showcase.png        🧰 v2.0 쇼케이스 (1600×1120)
-  glb-toolkit-v2-mobile.png          📱 812×375 가로 모바일 확인(가로 넘침 0)
-  /workspace/work/glb_toolkit_v2_probe.json  실측 리포트(수치 · 뷰포트 · 콘솔)
+  glb-toolkit-v21-showcase.png       🧰 v2.1 4행 쇼케이스 (1600×1360)
+  glb-toolkit-v21-mobile.png         📱 812×375 가로 모바일 확인(가로 넘침 0)
+  bowstring-celestial-bow-preview.png 🏹 활시위 대기(직선) vs 당김(V자) 비교 (1600×900)
+  /workspace/work/glb_toolkit_v21_probe.json · /workspace/work/bowstring_preview_probe.json
 """
 import argparse, functools, http.server, json, os, socketserver, threading, time
 
@@ -31,6 +39,9 @@ ARGS = ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader',
         '--disable-dev-shm-usage', '--disable-gpu-watchdog', '--js-flags=--max-old-space-size=1024']
 DESKTOP_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
 DOWNLOADS = '/workspace/downloads'
+# glb_toolkit_darkengine.js BOWSTRING_STANDARD 와 동일 값 (판정 메시지용)
+BOWSTRING_STD = {'chordAxisTiltMaxDeg': 3.0, 'anchorGapMaxMm': 4.0, 'restContactMaxMm': 2.5,
+                 'drawStraightTolMm': 0.05, 'drawLinearTolMm': 0.5}
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -89,7 +100,8 @@ PROBE_JS = """() => {
     version: P.version, reused: P.reused, errors: P.errors,
     straighten: P.straighten, splitGauntlets: P.splitGauntlets, splitBoots: P.splitBoots, normalize: P.normalize,
     smoothLegacy: trim(P.smoothLegacy), smoothWeld: trim(P.smoothWeld), smoothPin: trim(P.smoothPin), smoothPair: P.smoothPair,
-    lod: P.lod, sockets: P.sockets, socketChecks: P.socketChecks, handedness: P.handedness
+    lod: P.lod, sockets: P.sockets, socketChecks: P.socketChecks, handedness: P.handedness,
+    bowstring: P.bowstring, bowstringGeneric: P.bowstringGeneric, bowManual: P.bowManual
   };
 }"""
 
@@ -98,10 +110,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     ap.add_argument('--width', type=int, default=1600)
-    ap.add_argument('--height', type=int, default=1120)
-    ap.add_argument('--out', default=f'{DOWNLOADS}/glb-toolkit-v2-showcase.png')
-    ap.add_argument('--mobile-out', default=f'{DOWNLOADS}/glb-toolkit-v2-mobile.png')
-    ap.add_argument('--probe', default='/workspace/work/glb_toolkit_v2_probe.json')
+    ap.add_argument('--height', type=int, default=1360)
+    ap.add_argument('--out', default=f'{DOWNLOADS}/glb-toolkit-v21-showcase.png')
+    ap.add_argument('--mobile-out', default=f'{DOWNLOADS}/glb-toolkit-v21-mobile.png')
+    ap.add_argument('--bow-out', default=f'{DOWNLOADS}/bowstring-celestial-bow-preview.png')
+    ap.add_argument('--probe', default='/workspace/work/glb_toolkit_v21_probe.json')
+    ap.add_argument('--bow-probe', default='/workspace/work/bowstring_preview_probe.json')
     ap.add_argument('--wait', type=float, default=240.0)
     ap.add_argument('--no-mobile', action='store_true')
     args = ap.parse_args()
@@ -137,11 +151,47 @@ def main():
             out['mobile'] = pg2.evaluate("() => ({ innerW: window.innerWidth, scrollW: document.documentElement.scrollWidth, errors: window.__GLB_TOOLKIT__.errors.slice(0, 6) })")
             out['shots'].append({'name': 'mobile', 'path': args.mobile_out, 'w': 812, 'h': 375})
             ctx2.close()
+
+        # ── ⑧ 활시위 비교 페이지 (bowstring-preview.html) — 대기(0.00) vs 당김(0.85) ──
+        bow = {'base': base, 'console': [], 'pageerrors': [], 'requestfailed': [], 'http_errors': [], 'info': None, 'ready_seconds': None}
+        ctx3, pg3 = open_page(br, f'{base}/bowstring-preview.html?shot=1', bow, 1600, 900)
+        t3 = time.time()
+        try:
+            pg3.wait_for_function("() => window.__BOWSTRING_PREVIEW__ && window.__BOWSTRING_PREVIEW__.ready === true", timeout=int(args.wait * 1000))
+        except Exception as e:
+            bow['ready_timeout'] = str(e)[:400]
+        bow['ready_seconds'] = round(time.time() - t3, 2)
+        pg3.wait_for_timeout(700)
+        pg3.screenshot(path=args.bow_out, timeout=180000)
+        bow['info'] = pg3.evaluate("() => window.__BOWSTRING_INFO__()")
+        bow['probe'] = pg3.evaluate("""() => {
+          const P = window.__BOWSTRING_PREVIEW__;
+          return { version: P.version, ready: P.ready, errors: P.errors, drawT: P.drawT,
+                   report: P.report, restState: P.restState, drawState: P.drawState,
+                   generic: P.generic, viewports: P.viewports };
+        }""")
+        # 추가 실험 — setDraw 곡선(0 → 0.5 → 1)을 페이지에서 직접 바꿔 꼭짓점 이동 실측
+        bow['drawSweep'] = pg3.evaluate("""() => {
+          const out = {};
+          for (const t of [0, 0.25, 0.5, 0.85, 1]) {
+            const r = window.__BOWSTRING_SET_DRAW__(t);
+            out['t' + String(t).replace('.', '_')] = { draw: r.draw.draw, dispM: r.draw.displacementM, bendDeg: r.draw.bendAngleDeg, perpMm: r.draw.perpMm };
+          }
+          window.__BOWSTRING_SET_DRAW__(0.85);
+          return out;
+        }""")
+        bow['shots'] = [{'name': 'bowstring-preview', 'path': args.bow_out, 'w': 1600, 'h': 900}]
+        ctx3.close()
+        out['bowstring'] = bow
         br.close()
     srv.shutdown()
 
     with open(args.probe, 'w', encoding='utf-8') as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
+    bow = out.get('bowstring') or {}
+    if bow:
+        with open(args.bow_probe, 'w', encoding='utf-8') as f:
+            json.dump(bow, f, ensure_ascii=False, indent=1)
 
     p = out.get('probe') or {}
     print(f"ready {out.get('ready_seconds')}s · console {len(out['console'])} · pageerrors {len(out['pageerrors'])} · http4xx {len(out['http_errors'])} · version {p.get('version')}")
@@ -234,9 +284,75 @@ def main():
     print(f"[v2] ⑦ 보강 별칭 'forearm.L' : {'PASS' if al_ok else 'FAIL'}  → {al.get('key')} / {al.get('bone')} · sign {al.get('sign')}")
     fails += 0 if al_ok else 1
 
-    if p.get('version') != '2.0.0':
+    if p.get('version') != '2.1.0':
         print('version mismatch', p.get('version'))
         fails += 1
+
+    # ── ⑧ 활시위 모듈 (v2.1 신규) ──
+    bs = p.get('bowstring') or {}
+    bp = bs.get('pass') or {}
+    bdc = bs.get('drawChecks') or {}
+    bustr = bs.get('string') or {}
+    bmat = bs.get('material') or {}
+    banc = bs.get('anchors') or {}
+    bs_ok = (bs.get('ok') is True and bs.get('method') == 'auto-pca-tips'
+             and all(bp.get(k) is True for k in ['anchorsDetected', 'axisAligned', 'anchoredToSurface', 'restContact',
+                                                  'thicknessOk', 'transparentGlow', 'drawStraight', 'drawLinear', 'finite']))
+    print(f"[v2.1] ⑧-a 활시위 자동 팁 검출 : {'PASS' if bs_ok else 'FAIL'}  method {bs.get('method')} · 앵커 A {banc.get('a')} · B {banc.get('b')}")
+    print(f"   표면 안착 앵커 {banc.get('gapA_mm', 0):.2f} / {banc.get('gapB_mm', 0):.2f} mm (≤{BOWSTRING_STD['anchorGapMaxMm']}mm) · 안정 접촉 {(bs.get('restContact') or {}).get('minVertexDistMm', 0):.2f} mm (≤{BOWSTRING_STD['restContactMaxMm']}mm) · 축 기울기 {bs.get('axisTiltDeg', 0):.2f}° (≤{BOWSTRING_STD['chordAxisTiltMaxDeg']}°)")
+    b_thick = (bustr.get('diameterMm', 0), bustr.get('radiusRatioPct', 0), bustr.get('maxDrawM', 0))
+    print(f"[v2.1] ⑧-b 반투명 발광 시위 : {'PASS' if (bp.get('thicknessOk') and bp.get('transparentGlow')) else 'FAIL'}  지름 {b_thick[0]:.2f} mm (현 {bs.get('chordLenM', 0):.3f}m × {b_thick[1]:.2f}%) · 최대 당김 {b_thick[2]*1000:.1f} mm · "
+          f"레이어 {bustr.get('layers')} · core transparent {(bmat.get('core') or {}).get('transparent')} opacity {(bmat.get('core') or {}).get('opacity')} · glow additive {(bmat.get('glow') or {}).get('additive')}")
+    d0, d85, d1 = bdc.get('d0') or {}, bdc.get('d0_85') or {}, bdc.get('d1') or {}
+    linc = abs(d85.get('actualDispM', 0) - 0.85 * b_thick[2]) * 1000
+    lin1 = abs(d1.get('actualDispM', 0) - b_thick[2]) * 1000
+    print(f"[v2.1] ⑧-c setDraw(t) V자 : {'PASS' if (bp.get('drawStraight') and bp.get('drawLinear')) else 'FAIL'}  draw0 꺾임 {d0.get('bendAngleDeg', 0):.1f}°·직선 이탈 {d0.get('straightDeviationMm', 0):.4f} mm · "
+          f"draw0.85 이동 {d85.get('actualDispM', 0)*1000:.2f} mm (오차 {linc:.3f} mm) 꺾임 {d85.get('bendAngleDeg', 0):.1f}°·신축 {d85.get('stretchPct', 0):.1f}% · draw1 이동 {d1.get('actualDispM', 0)*1000:.2f} mm (오차 {lin1:.3f} mm) 꺾임 {d1.get('bendAngleDeg', 0):.1f}°")
+    bs_fail = 0 if bs_ok else 1
+    bs_fail += 0 if (bp.get('thicknessOk') and bp.get('transparentGlow')) else 1
+    bs_fail += 0 if (bp.get('drawStraight') and bp.get('drawLinear') and d0.get('bendAngleDeg', 0) >= 179.999 and 0 < d85.get('bendAngleDeg', 180) < 180) else 1
+
+    bg = p.get('bowstringGeneric') or []
+    bg_ok = len(bg) == 3 and all(g.get('ok') is True and g.get('method') == 'auto-pca-tips' for g in bg)
+    print(f"[v2.1] ⑧-d 범용 활 3종 자동 검출 : {'PASS' if bg_ok else 'FAIL'}  " +
+          ' · '.join(f"{g.get('label')} {g.get('chordLenM', 0):.3f}m/기울기{g.get('axisTiltDeg', 0):.2f}°/앵커{g.get('anchorGapA_mm', 0):.2f}+{g.get('anchorGapB_mm', 0):.2f}mm" for g in bg))
+    bs_fail += 0 if bg_ok else 1
+
+    bm = p.get('bowManual') or {}
+    bm_ok = (bm.get('ok') is True and bm.get('method') == 'manual-tips' and abs(bm.get('radiusM', 0) - 0.004) < 1e-9
+             and abs(bm.get('maxDrawM', 0) - 0.25) < 1e-9 and abs(bm.get('d085', 0) - 0.85 * 0.25) < 5e-4)
+    print(f"[v2.1] ⑧-e 수동 오프셋 덮어쓰기 : {'PASS' if bm_ok else 'FAIL'}  method {bm.get('method')} · radius {bm.get('radiusM')}m · maxDraw {bm.get('maxDrawM')}m · draw0.85 이동 {bm.get('d085', 0)*1000:.2f} mm")
+    bs_fail += 0 if bm_ok else 1
+
+    # ── bowstring-preview.html (대기 0 vs 당김 0.85 비교 페이지) ──
+    bpage = bow.get('probe') or {}
+    brep = bpage.get('report') or {}
+    brst = bpage.get('restState') or {}
+    bdrw = bpage.get('drawState') or {}
+    bgen = bpage.get('generic') or []
+    sweep = bow.get('drawSweep') or {}
+    bpage_ok = (bpage.get('ready') is True and brep.get('ok') is True and brst.get('draw') == 0
+                and abs(brst.get('bendAngleDeg', 0) - 180) < 1e-6 and abs(brst.get('perpMm', 1)) < 0.05
+                and abs(bdrw.get('draw', 0) - 0.85) < 1e-9
+                and abs(bdrw.get('displacementM', 0) - 0.85 * (brep.get('string') or {}).get('maxDrawM', 0)) * 1000 <= 0.5
+                and len(bgen) == 3 and all(g.get('ok') is True for g in bgen)
+                and not bow.get('console') and not bow.get('pageerrors') and not bow.get('http_errors')
+                and not (bpage.get('errors') or []))
+    # drawSweep 단조·선형성: 이동량 = t × maxDraw
+    sw_ok = True
+    md = (brep.get('string') or {}).get('maxDrawM', 0)
+    for t in [0, 0.25, 0.5, 0.85, 1]:
+        e = sweep.get('t' + str(t).replace('.', '_')) or {}
+        if abs(e.get('dispM', 0) - t * md) * 1000 > 0.5:
+            sw_ok = False
+    fonts = (bow.get('info') or {}).get('fonts') or []
+    ttf_ok = any('NanumGothicDE' in str(f) and 'loaded' in str(f) for f in fonts)
+    print(f"[v2.1] ⑧-f 비교 페이지 bowstring-preview.html : {'PASS' if (bpage_ok and sw_ok and ttf_ok) else 'FAIL'}  ready {bow.get('ready_seconds')}s · console {len(bow.get('console') or [])} · pageerrors {len(bow.get('pageerrors') or [])} · "
+          f"rest 꺾임 {brst.get('bendAngleDeg')}°·이탈 {brst.get('perpMm', 0):.4f}mm · draw0.85 이동 {bdrw.get('displacementM', 0)*1000:.2f} mm·꺾임 {bdrw.get('bendAngleDeg', 0):.1f}° · "
+          f"범용 {sum(1 for g in bgen if g.get('ok'))}/{len(bgen)} · sweep 선형 {'OK' if sw_ok else 'NG'} · .ttf 폰트 {'로드' if ttf_ok else '미로드'} ({', '.join(fonts[:4])})")
+    bs_fail += 0 if (bpage_ok and sw_ok and ttf_ok) else 1
+    print(f"   산출: {args.bow_out} (1600×900) · probe {args.bow_probe}")
+    fails += bs_fail
     if out['console'] or out['pageerrors'] or out['http_errors'] or (p.get('errors') or []):
         print('issues', json.dumps({'console': out['console'][:4], 'pageerrors': out['pageerrors'][:4],
                                     'http_errors': out['http_errors'][:4], 'page_errors': (p.get('errors') or [])[:4]},
@@ -247,7 +363,7 @@ def main():
         fails += 1
     if fails:
         raise SystemExit(1)
-    print(f"ALL PASS · shots: {args.out} · {args.mobile_out} · probe: {args.probe}")
+    print(f"ALL PASS · shots: {args.out} · {args.mobile_out} · {args.bow_out} · probe: {args.probe} · {args.bow_probe}")
 
 
 if __name__ == '__main__':
