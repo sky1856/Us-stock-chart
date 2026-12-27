@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Mixamo (mixamorig:*, 65 bones, FBX 7.7) -> warrior-apose-rigged.glb (DEF-*, 53 joints) real mocap retarget.
 
-Two profiles (`python3 retarget.py` = knight, `python3 retarget.py --pack archer` = archer):
+Three profiles (`python3 retarget.py` = knight, `--pack archer` = archer, `--pack mage` = mage):
   knight  — Mixamo 'Sword And Shield' 17 clips -> knight-mixamo-retarget.json (v11, unchanged output)
   archer  — Mixamo 'Pro Longbow Pack' 16 clips -> archer-mixamo-retarget.json (same JSON format/quantization)
+  mage    — Mixamo 'Pro Magic Pack' 16 clips -> mage-mixamo-retarget.json (same JSON format/quantization)
 
 Method (same as v10 PR #745 — motion curves of the 7 existing clips are NOT changed):
   For every mapped bone b:
@@ -98,6 +99,28 @@ ARCHER_CLIPS = [
     ('standing disarm bow.fbx', 'Ax_Disarm_Bow', False, ''),               # 활 해제 (대기 → 비무장 자세)
 ]
 
+# ---- mage: Mixamo 'Pro Magic Pack' (56 clips, work/mixamo-packs/magic/) — 16 core clips ----
+# Pack clips carry root motion (no In-Place option in the pack zip) -> walk/run/sprint/walk-back lock Z,
+# attacks/casts/area/death lock Z (forward in place); in-place react is unlocked; death adds full-body floor clamp.
+MAGE_CLIPS = [
+    ('standing idle 02.fbx', 'Mg_Idle', True, ''),                          # 대기 (5.2s, 완전 루프 0.0°, in-place)
+    ('Standing Walk Forward.fbx', 'Mg_Walk', True, 'z'),                    # 걷기 (Z 190.5cm root motion locked)
+    ('Standing Run Forward.fbx', 'Mg_Run', True, 'z'),                      # 달리기 (Z 289.2cm locked)
+    ('Standing Sprint Forward.fbx', 'Mg_Sprint', True, 'z'),                # 질주 (Z 321.1cm locked)
+    ('Standing Walk Back.fbx', 'Mg_Walk_Back', True, 'z'),                  # 후퇴 (Z -144.3cm locked)
+    ('standing 1H cast spell 01.fbx', 'Mg_Cast_1H', False, 'z'),            # 1H 시전/버프 (오른손 직상방 제창)
+    ('Standing 2H Cast Spell 01.fbx', 'Mg_Cast_2H', False, 'z'),            # 2H 캐스트/오라 (양팔 거양 버프·소환)
+    ('Standing 1H Magic Attack 01.fbx', 'Mg_1H_Attack1', False, 'z'),       # 1H 마법 공격 1 (오른팔 전방 돌진)
+    ('Standing 1H Magic Attack 02.fbx', 'Mg_1H_Attack2', False, 'z'),       # 1H 마법 공격 2 (전방 런지 투척)
+    ('Standing 2H Magic Attack 01.fbx', 'Mg_2H_Attack1', False, 'z'),       # 2H 마법 공격 1 (양팔 거양 → 전방 발사)
+    ('Standing 2H Magic Attack 02.fbx', 'Mg_2H_Attack2', False, 'z'),       # 2H 마법 공격 2 (측면 전환 후 양손 발사)
+    ('Standing 2H Magic Attack 03.fbx', 'Mg_2H_Attack3', False, 'z'),       # 2H 마법 공격 3 (4.3s 장시간 양손 채널링)
+    ('Standing 2H Magic Area Attack 01.fbx', 'Mg_Area01', False, 'z'),      # 광역 마법 1 (양팔 거양 → 지면 내려찍기)
+    ('Standing 2H Magic Area Attack 02.fbx', 'Mg_Area02', False, 'z'),      # 광역 마법 2 (양팔 확산 → 저자세 휩쓸기)
+    ('Standing React Small From Front.fbx', 'Mg_Impact', False, ''),        # 피격 (전방, in-place 원본)
+    ('Standing React Death Forward.fbx', 'Mg_Death', False, 'z'),           # 앞으로 쓰러져 사망 (Z 잠금 + 전신 지면 클램프)
+]
+
 # ---- profile selection (env RETARGET_PACK or --pack) ----
 _ARGS = sys.argv[1:]
 PACK = _ARGS[_ARGS.index('--pack') + 1] if '--pack' in _ARGS else _os.environ.get('RETARGET_PACK', 'knight')
@@ -125,9 +148,20 @@ PROFILES = {
         'method': 'same as knight v11: world-delta + anatomical rest-frame alignment (A-pose↔T-pose); hips scaled to leg length; ground-contact clamp, death/dive body clamp; walk/run/aim-walk Z lock, dodge/dive XZ lock, death Z lock; int16-quantized quats/hips',
         'pack': 'Mixamo Pro Longbow Pack (16 of 39 clips)',
     },
+    'mage': {
+        'clips': MAGE_CLIPS,
+        'mix': '/workspace/work/mixamo-packs/magic/',
+        'out': 'mage-mixamo-retarget.json',
+        'version': 1,
+        'l_finger_keep': 1.0,    # 마법사: 방패 없음 — 양손 지팡이·대보주 모캡 그립 그대로 유지
+        'body_clamp': {'Mg_Death': 'prone'},
+        'generator': 'retarget.py — Mixamo Pro Magic Pack (X Bot 30fps, FBX 7.7) → warrior-apose-rigged.glb (DEF-* 53 joints)',
+        'method': 'same as knight v11: world-delta + anatomical rest-frame alignment (A-pose↔T-pose); hips scaled to leg length; ground-contact clamp, death body clamp; walk/run/sprint/backpedal & attacks/casts/area Z lock, death Z lock; int16-quantized quats/hips',
+        'pack': 'Mixamo Pro Magic Pack (16 of 56 clips)',
+    },
 }
 if PACK not in PROFILES:
-    raise SystemExit('unknown pack %r (knight|archer)' % PACK)
+    raise SystemExit('unknown pack %r (knight|archer|mage)' % PACK)
 CFG = PROFILES[PACK]
 CLIPS = CFG['clips']
 MIX = _os.environ.get('MIXAMO_FBX_DIR', CFG['mix'])

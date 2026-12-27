@@ -1,12 +1,13 @@
-# Mixamo 모션캡처 리타게팅 데이터 — 전사 「Sword And Shield」 17클립(?v=11) + 궁수 「Pro Longbow Pack」 16클립
+# Mixamo 모션캡처 리타게팅 데이터 — 전사 「Sword And Shield」 17클립(?v=11) + 궁수 「Pro Longbow Pack」 16클립 + 마법사 「Pro Magic Pack」 16클립
 
-`viewer-apose.html?v=11` 전용(전사). 궁수는 경량 프리뷰 `archer-anim-preview.html`에서 확인한다. GLB(`warrior-apose-rigged.glb`)·기존 46개 UAL 클립·머티리얼/UV/가중치는 손대지 않았고, 아래 JSON만 추가로 읽는다.
+`viewer-apose.html?v=11` 전용(전사). 궁수는 경량 프리뷰 `archer-anim-preview.html`, 마법사는 `mage-anim-preview.html`에서 확인한다. GLB(`warrior-apose-rigged.glb`)·기존 46개 UAL 클립·머티리얼/UV/가중치는 손대지 않았고, 아래 JSON만 추가로 읽는다.
 
 ## 파일
 - `knight-mixamo-retarget.json` — 전사 리타게팅 결과 (30fps, **17클립**, DEF-* 52본 로컬 쿼터니언 + DEF-hips 위치, **int16 base64 양자화**). 뷰어가 `THREE.AnimationClip`으로 만든다. **463,533 B (452.7 KB)** — v10(7클립 534,691 B)보다 작다.
 - `archer-mixamo-retarget.json` — 궁수 리타게팅 결과 (30fps, **16클립**, 같은 형식). **486,698 B (475.3 KB)**. `archer-anim-preview.html`이 읽는다.
-- `retarget.py` — 생성 스크립트(재현용). `--pack knight`(기본, 출력은 이전과 **바이트 동일**) / `--pack archer`. `fbx_anim.py`(FBX 7.7 바이너리 리더), `glb_rig.py`(GLB 노드 리더) 사용.
-- 원본 FBX: 전사 17종(`SwordAndShield_*.fbx`)은 저장소 밖 `work/mixamo-sword-shield/`, 궁수 39종(Pro Longbow Pack)은 `work/mixamo-packs/longbow/`에 보관.
+- `mage-mixamo-retarget.json` — 마법사 리타게팅 결과 (30fps, **16클립**, 같은 형식). **690,310 B (674.1 KB)**. `mage-anim-preview.html`이 읽는다.
+- `retarget.py` — 생성 스크립트(재현용). `--pack knight`(기본, 출력은 이전과 **바이트 동일**) / `--pack archer` / `--pack mage`. `fbx_anim.py`(FBX 7.7 바이너리 리더), `glb_rig.py`(GLB 노드 리더) 사용.
+- 원본 FBX: 전사 17종(`SwordAndShield_*.fbx`)은 저장소 밖 `work/mixamo-sword-shield/`, 궁수 39종(Pro Longbow Pack)은 `work/mixamo-packs/longbow/`, 마법사 56종(Pro Magic Pack)은 `work/mixamo-packs/magic/`에 보관.
 
 ## v11 양자화 형식 (JSON)
 - 최상위 `qScale: 32767`, `posScale: 20000`, `enc: "b64-i16le"`.
@@ -62,7 +63,8 @@
 ## 재생성
 ```
 python3 retarget.py                # work/mixamo-sword-shield/*.fbx → knight-mixamo-retarget.json (17클립, 452.7KB · 바이트 동일)
-python3 retarget.py --pack archer  # work/mixamo-packs/longbow/*.fbx → archer-mixamo-retarget.json (16클립, 475.3KB)
+python3 retarget.py --pack archer  # work/mixamo-packs/longbow/*.fbx → archer-mixamo-retarget.json (16클립, 475.3KB · 바이트 동일)
+python3 retarget.py --pack mage    # work/mixamo-packs/magic/*.fbx   → mage-mixamo-retarget.json (16클립, 674.1KB)
 ```
 
 ---
@@ -107,3 +109,47 @@ python3 retarget.py --pack archer  # work/mixamo-packs/longbow/*.fbx → archer-
 - `fbx_anim.py`: Pro Longbow Pack FBX는 **연결된(fbx C OP) 커브가 키프레임 축약**되어 있다(예: `standing idle 01` — 154프레임 클립인데 57키, 키 시각 불규칙; 154키 30fps 원본 커브 156개는 `Objects`에 연결 없는 잔여 객체로 존재). 기존 FbxClip은 노드 순서상 **첫 커브**의 키 시각을 타임라인으로 써서 57프레임(11fps)짜리로 읽었다. → 모든 커브의 끝 시각을 모아 **30fps 균등 그리드**(`np.linspace(0, t_end, round(t_end*30)+1)`)로 각 채널을 보간하도록 수정. 전사 SwordAndShield FBX는 전 커브가 이미 30fps 균등(77/70키)이라 결과가 **바이트 동일**(`knight-mixamo-retarget.json`과 `cmp` 일치 확인).
 - `retarget.py`: 프로파일(`--pack knight|archer`) 추가, 클립별 `q_err`·루프 hips 끝 차이 통계 출력. 기본 실행(knight)은 기존과 동일.
 - `medieval-guild/assets/anim/mixamo/` 외 파일 변경 없음 — `viewer-apose.html`, `act1.html`, `knight-mixamo-retarget.json`, GLB 모두 무수정.
+
+---
+
+# 마법사 — Mixamo 「Pro Magic Pack」 16클립 (`mage-mixamo-retarget.json`)
+
+`work/mixamo-packs/magic/`의 Pro Magic Pack 56클립 중 핵심 16클립을 전사·궁수와 **같은 `retarget.py` 파이프라인**으로 DEF-* 뼈대에 리타게팅. JSON 형식·양자화(`qScale 32767`, `posScale 20000`, `enc "b64-i16le"`)·본 순서(52본)는 `knight-mixamo-retarget.json`과 동일하다. 기존 `knight-mixamo-retarget.json`·`archer-mixamo-retarget.json`·`act1.html`은 무수정.
+
+- 파일: **690,310 B (674.1 KB)**, 16클립 · 합계 1,171프레임(38.5s) · 30fps.
+- `mage-anim-preview.html` — 경량 프리뷰(공용 GLB + 이 JSON + 뷰어와 같은 분리형 머리 소켓). 클립 버튼 16개, 드래그 회전·휠 확대, `clean=1`로 HUD 숨김. QA API `__magePauseAt(clip, frac)` · `__mageSetCam` · `__mageState` · `__mageBoneY` · `__mageBonePos`.
+
+## 클립 16종 (원본 FBX → 클립명)
+
+| # | 원본 (magic/) | 클립명 | 프레임 | 길이 | 루프 | 잠금 | 비고 |
+|---|---|---|---:|---:|---|---|---|
+| 1 | `standing idle 02.fbx` | `Mg_Idle` | 157 | 5.200s | 루프 | – | 대기 (원본 in-place, 첫/끝 dot 1.0000) · 5.2s 절차 대기 |
+| 2 | `Standing Walk Forward.fbx` | `Mg_Walk` | 35 | 1.133s | 루프 | Z | 걷기 (원본 전방 190.5cm 잠금) · dot 1.0000 |
+| 3 | `Standing Run Forward.fbx` | `Mg_Run` | 23 | 0.733s | 루프 | Z | 달리기 (원본 289.2cm) · dot 1.0000 |
+| 4 | `Standing Sprint Forward.fbx` | `Mg_Sprint` | 18 | 0.567s | 루프 | Z | 질주 (원본 321.1cm) · dot 1.0000 |
+| 5 | `Standing Walk Back.fbx` | `Mg_Walk_Back` | 37 | 1.200s | 루프 | Z | 후퇴(카이팅) — 원본 Z −144.3cm 잠금 · dot 0.9999998 |
+| 6 | `standing 1H cast spell 01.fbx` | `Mg_Cast_1H` | 69 | 2.267s | 1회 | Z | 1H 시전/버프 — 오른손 직상방 제창 (원본 in-place) |
+| 7 | `Standing 2H Cast Spell 01.fbx` | `Mg_Cast_2H` | 66 | 2.167s | 1회 | Z | 2H 캐스트/오라 — 양팔 거양·저자세 휘두름 (버프·소환) |
+| 8 | `Standing 1H Magic Attack 01.fbx` | `Mg_1H_Attack1` | 70 | 2.300s | 1회 | Z | 1H 마법 공격 1 — 오른팔 전방 돌진 |
+| 9 | `Standing 1H Magic Attack 02.fbx` | `Mg_1H_Attack2` | 67 | 2.200s | 1회 | Z | 1H 마법 공격 2 — 전방 런지 투척 |
+| 10 | `Standing 2H Magic Attack 01.fbx` | `Mg_2H_Attack1` | 82 | 2.700s | 1회 | Z | 2H 마법 공격 1 — 양팔 거양 → 전방 발사 |
+| 11 | `Standing 2H Magic Attack 02.fbx` | `Mg_2H_Attack2` | 80 | 2.633s | 1회 | Z | 2H 마법 공격 2 — 측면 전환 후 양손 발사 |
+| 12 | `Standing 2H Magic Attack 03.fbx` | `Mg_2H_Attack3` | 130 | 4.300s | 1회 | Z | 2H 마법 공격 3 — 4.3s 장시간 양손 채널링 |
+| 13 | `Standing 2H Magic Area Attack 01.fbx` | `Mg_Area01` | 90 | 2.967s | 1회 | Z | 광역 마법 1 — 양팔 거양 → 지면 내려찍기 |
+| 14 | `Standing 2H Magic Area Attack 02.fbx` | `Mg_Area02` | 99 | 3.267s | 1회 | Z | 광역 마법 2 — 양팔 확산 → 저자세 휩쓸기 |
+| 15 | `Standing React Small From Front.fbx` | `Mg_Impact` | 37 | 1.200s | 1회 | – | 전방 피격 (원본 in-place) |
+| 16 | `Standing React Death Forward.fbx` | `Mg_Death` | 111 | 3.667s | 1회 | Z | 앞으로 쓰러져 사망 — Z 잠금 + 전신 지면 클램프(최대 14.9cm), 종료 포즈 유지 |
+
+- **In-Place 잠금**: Pro Magic Pack zip에는 In-Place 옵션이 없어 모든 클립에 루트 모션이 들어 있다. `retarget.py`의 `lock` 규칙대로 걷기·달리기·질주·후퇴·1H/2H 공격·시전·광역·사망은 Z(전방)를 프레임0 값으로 고정(사후 검증: 잠금 클립 전부 전방 이동폭 0.0cm). `Mg_Impact`는 원본이 in-place라 잠금 없음.
+- **손가락**: 마법사는 방패가 없으므로 전사의 방패 팔 완화(`L_FINGER_KEEP 0.45`)를 쓰지 않고 모캡 그립 그대로(`1.0`).
+- **루프 클립 5종**: `Mg_Idle`·`Mg_Walk`·`Mg_Run`·`Mg_Sprint`·`Mg_Walk_Back` — 첫/끝 프레임 쿼터니언 최소 내적 0.9999998~1.0000(최대 각도차 0.075°), Hips 끝 차이 0.0~0.03mm.
+- **지면 접지 보정**: 모든 클립 발·발끝 클램프(최대 3.8cm — `Mg_Sprint`), `Mg_Death`는 몸통 클램프(골반·척추·목·머리·양손, 최대 14.9cm)로 바닥에 엎드린 자세에서 몸통이 지면을 뚫지 않게 보정. 보정 후 최저 높이: 사망 hips 0.123m·head 0.126m·spine.003 0.160m, 그 외 전 클립 발 최소 0.102m·발끝 0.022m. (사망 손가락 끝이 최대 −3.5cm까지 내려가는 것은 기사 `Mx_Death_Back`(−8.2cm)과 같은 특성.)
+- **양자화 오차(q_err)**: 전 클립 max \|Δq\| 1.8e-5~2.1e-5 (회전각 환산 0.0030~0.0033°), hips 위치 ≤0.025mm.
+- **`Mg_Idle` 스웨이**: 원본이 in-place지만 5.2s 동안 골반이 X 9.7cm·Z 10.0cm 범위로 무게중심을 옮기는 자세(원본 그대로, 잠금 없음). 루프는 첫 프레임과 완전히 일치.
+- **`Mg_2H_Attack3`**은 4.3s로 다른 공격(2.2~2.7s)보다 길다 — 강한 스킬/채널링에 배정하면 좋다.
+- **남은 후보(미포함 40클립)**: `Standing 1H Magic Attack 03`, `Standing 2H Magic Attack 04/05`, `Standing Run Back`(후퇴 달리기), `Standing Run/Walk Left·Right`, `Standing Turn Left/Right 90`, `Standing Jump`·`Jump Running`, `Crouch *` 8종, `Standing Block Start/Idle/End/React Large`, `Standing Idle 03/04`(343f/225f 장시간 대기), `Standing React Death Backward/Left/Right`, `Standing React Large From *`, `Standing React Small From Back/Left/Right`, `Standing Land To Standing Idle`, `Crouch To Standing Idle`, `Standing Idle To Crouch`.
+
+## 파이프라인 메모 (마법사)
+- Pro Magic Pack FBX도 궁수 팩과 같은 **키프레임 축약 연결 커브** 문제를 갖는다. 이미 궁수 작업에서 수정된 `fbx_anim.py`(모든 커브 끝 시각 기준 30fps 균등 그리드)로 56/56클립 프레임 수가 `work/mixamo-packs/MANIFEST.md`와 정확히 일치함을 확인했다(수정 전에는 예: `Standing 1H Magic Attack 01` 70f → 54f·24.5fps로 읽힘).
+- `retarget.py`: `--pack mage` 프로파일 추가(`MAGE_CLIPS` 16종, `l_finger_keep 1.0`, `body_clamp {'Mg_Death': 'prone'}`). 전사(`python3 retarget.py`)·궁수(`--pack archer`) 출력이 기존 커밋 JSON과 `cmp` **바이트 동일**임을 재확인.
+- `medieval-guild/assets/anim/mixamo/`·`mage-anim-preview.html` 외 파일 변경 없음 — `viewer-apose.html`, `act1.html`, `knight-mixamo-retarget.json`, `archer-mixamo-retarget.json`, GLB 모두 무수정.
