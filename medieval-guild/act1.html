@@ -171,7 +171,7 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 #a1SkillBookPop,#a1RelicPop{position:fixed;inset:0;z-index:56;display:flex;align-items:center;justify-content:center;background:rgba(5,4,3,.2);}
 /* 토스트는 수령 팝업 위 — 《여신의 등불》 점화 토스트가 팝업과 함께 읽힌다 */
 #a1Toast{z-index:59;}
-/* 귀환 포탈 한글 명패 — 디아블로 포탈 머리 위에 떠오르는 푸른 빛 이름판 */
+/* 귀환 포탈 한글 명패 — 귀환 포탈 머리 위에 떠오르는 푸른 빛 이름판 */
 #a1PortalTag{position:fixed;left:0;top:0;z-index:26;transform:translate(-50%,-100%);pointer-events:none;padding:5px 12px;border-radius:10px;white-space:nowrap;font:600 12.5px var(--serif);letter-spacing:.01em;color:#e6f5ff;background:rgba(6,14,26,.76);border:1px solid rgba(110,200,255,.6);box-shadow:0 0 16px rgba(70,170,255,.42), inset 0 0 10px rgba(70,170,255,.16);text-shadow:0 0 8px rgba(90,190,255,.8);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);display:none;}
 #a1SkillBookPop.a1-hidden,#a1RelicPop.a1-hidden{display:none !important;}
 .a1-sb-card{width:min(410px,calc(100vw - 48px - var(--safe-left) - var(--safe-right)));border-color:rgba(226,181,106,.82);}
@@ -552,7 +552,7 @@ body.a1-wake-cine #a1Toast{opacity:0;}
   <em class="a1-cam-toggle__i" id="a1CamIdx">2/3</em>
 </button>
 
-<!-- ═══ 장비 가방 — 원조 《다크 솔트》 3단 (디아블로풍) · 6단계 등급 반투명 유리 박스 · GLB 실사 아이콘 28종 ═══ -->
+<!-- ═══ 장비 가방 — 원조 《다크 솔트》 3단 · 6단계 등급 반투명 유리 박스 · GLB 실사 아이콘 28종 ═══ -->
 <div id="a1Bag" class="a1-hidden" role="dialog" aria-modal="true" aria-label="장비 가방">
   <div class="gbag-frame">
     <div class="gbag-sheet">
@@ -829,10 +829,10 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 </script>
 <script src="./hair_darkengine.js?v=1"></script>
 <script src="./src/act1/act1_config.js?v=8"></script>
-<script src="./src/act1/act1_world.js?v=7"></script>
+<script src="./src/act1/act1_world.js?v=8"></script>
 <script src="./src/act1/act1_hero_mixamo.js?v=6"></script>
 <script src="./src/act1/act1_audio.js?v=3"></script>
-<script src="./src/act1/act1_combat.js?v=14"></script>
+<script src="./src/act1/act1_combat.js?v=15"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════════════════════
  * 가방 가운데 실제 3D 주인공 프리뷰 (2026-12-26) — 임시 막대 인형(SVG) 대체

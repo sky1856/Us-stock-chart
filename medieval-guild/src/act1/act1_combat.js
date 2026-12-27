@@ -82,6 +82,8 @@
   }
   /* 소프트 자동 타겟팅 상태 + 발밑 타겟 링 + 적 지상 전조 */
   var AIM = { targetId: null, ring: null, ringMat: null, ringR: 0.8, last: { applied: false, reason: 'idle', targetId: null, dist: null, reach: null }, applies: 0, tries: 0, skips: 0, lastSkip: null };
+  /* #47 (2026-12-28) — 공격 발동 출처 계측(버튼·키·캔버스 클릭·자동사냥). 순수 이동 중 공격 0회 검증용. */
+  var ATK = { attempts: 0, fired: 0, bySource: {}, firedBySource: {}, last: null, log: [] };
   var TELE = { active: 0, seq: 0, made: 0 };
   function aimReachNow() { var r = weaponRuleNow(); return r.reach; }
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
@@ -649,8 +651,12 @@
     try {
       arc = Math.max(0.4, Math.min(Math.PI * 2, arc || 2.2));
       range = Math.max(1.0, range || 2.4);
-      A1.lastSlashFx = { yaw: Math.round(yaw * 1000) / 1000, range: Math.round(range * 100) / 100, arc: Math.round(arc * 1000) / 1000, arcDeg: Math.round(arc * 180 / Math.PI), color: color || '#ffe9b0', meshName: 'slashFx', outerRadius: Math.round(range * 100) / 100, at: nowMs() };
-      var phi = Math.PI / 2 - yaw;                 /* 로컬 링 각도 → 월드 방향 (sin yaw, cos yaw) */
+      /* #45 (2026-12-28) — 부채꼴 궤적 방향 360° 일치: RingGeometry 를 X축 −90° 로 눕히면 로컬 각도 θ → 월드 (cosθ, −sinθ).
+       *   보는 방향 (sin yaw, cos yaw) 과 일치하는 중심각은 θ = yaw − π/2 (기존 π/2 − yaw 는 Z 가 뒤집힌 거울상이라
+       *   아래(yaw π)로 베면 부채꼴이 반대쪽/옆으로 나가는 문제가 있었다). */
+      var phi = yaw - Math.PI / 2;
+      var dirX = Math.round(Math.sin(yaw) * 1000) / 1000, dirZ = Math.round(Math.cos(yaw) * 1000) / 1000;
+      A1.lastSlashFx = { yaw: Math.round(yaw * 1000) / 1000, dirX: dirX, dirZ: dirZ, phi: Math.round(phi * 1000) / 1000, range: Math.round(range * 100) / 100, arc: Math.round(arc * 1000) / 1000, arcDeg: Math.round(arc * 180 / Math.PI), color: color || '#ffe9b0', meshName: 'slashFx', outerRadius: Math.round(range * 100) / 100, at: nowMs() };
       var geo = new T.RingGeometry(range * 0.42, range, 22, 1, phi - arc / 2, arc);
       var mat = new T.MeshBasicMaterial({ color: color || '#ffe9b0', transparent: true, opacity: 0.85, side: T.DoubleSide, blending: T.AdditiveBlending, depthWrite: false });
       var mesh = new T.Mesh(geo, mat);
@@ -3310,7 +3316,9 @@
   };
   A1.weaponRules = function () { return JSON.parse(JSON.stringify({ rules: WEAPON_RULES, heirloomClass: HEIRLOOM_WEAPON_CLASS, classByGlb: WEAPON_CLASS_BY_GLB })); };
 
-  function doAttack(heavy) {
+  function doAttack(heavy, src) {
+    src = src || 'internal';
+    ATK.attempts++; ATK.bySource[src] = (ATK.bySource[src] || 0) + 1;
     if (S.dead || !canFightNow()) return;
     if (!S.unlocked.attack) { toast(icoSvg('sword') + ' 아직 무기가 없다 — 오두막의 참나무 상자를 열어 아버지의 유품을 챙기자'); return; }
     var Wm = wired();
@@ -3321,6 +3329,10 @@
     if (!heavy && player.atkCd > 0) return;
     if (heavy && (player.heavyCd > 0 || player.heavyWindupT > 0)) return;
     if (spec.mpCost && S.mp < spec.mpCost) { toast('마력이 부족하다'); return; }
+    ATK.fired++; ATK.firedBySource[src] = (ATK.firedBySource[src] || 0) + 1;
+    ATK.last = { src: src, heavy: !!heavy, at: nowMs(), yaw: Math.round(player.yaw * 1000) / 1000 };
+    ATK.log.push({ src: src, heavy: !!heavy, at: nowMs() });
+    if (ATK.log.length > 120) ATK.log.shift();
     softAutoAim(spec.range, heavy ? 'heavy' : 'light');   /* 2026-12-27 소프트 자동 타겟팅 — 공격 탭 순간 가장 가까운 적으로 조준 */
     S.mp -= spec.mpCost;
     if (heavy) {
@@ -3543,7 +3555,7 @@
       }
       /* ① 기본 공격 */
       if (player.atkCd <= 0) {
-        doAttack(false);
+        doAttack(false, 'auto');
         AUTO.casts.basic++;
         AUTO.last = { event: 'basic', targetId: m.aiId, dist: AUTO.targetDist, at: tnow };
       }
@@ -3665,9 +3677,13 @@
   };
 
   A1.pressAttack = function (type) {
-    if (type === 'heavy') doAttack(true);
-    else doAttack(false);
+    if (type === 'heavy') doAttack(true, 'button:heavy');
+    else doAttack(false, 'button:attack');
   };
+  A1.attackStats = function () {
+    return { attempts: ATK.attempts, fired: ATK.fired, bySource: Object.assign({}, ATK.bySource), firedBySource: Object.assign({}, ATK.firedBySource), last: ATK.last ? Object.assign({}, ATK.last) : null, log: ATK.log.slice(-40) };
+  };
+  A1.qaResetAttackStats = function () { ATK.attempts = 0; ATK.fired = 0; ATK.bySource = {}; ATK.firedBySource = {}; ATK.last = null; ATK.log.length = 0; return true; };
   A1.pressDodge = function () { doDodge(); };
   A1.interactNow = function () { doInteract(); };
   A1.setMoveVector = function (x, y) { moveVec.x = clamp(x, -1, 1); moveVec.y = clamp(y, -1, 1); };
@@ -3761,6 +3777,10 @@
 
   /* ------------------------------------------------------ 입력 바인딩 */
   function bindInput(canvas) {
+    /* #47 — 마지막 터치 입력 시각(터치 합성 마우스 이벤트 차단용) */
+    var lastTouchInputAt = -1e9;
+    window.addEventListener('pointerdown', function (e) { if (e.pointerType && e.pointerType !== 'mouse') lastTouchInputAt = performance.now(); }, true);
+    window.addEventListener('touchstart', function () { lastTouchInputAt = performance.now(); }, { capture: true, passive: true });
     window.addEventListener('keydown', function (e) {
       /* ① 침대 기상 클로즈업 — 아무 키나 누르면 바로 스킵 */
       if (WAKE.active) { skipWake('key'); e.preventDefault(); return; }
@@ -3778,8 +3798,8 @@
         return;
       }
       keys[e.code] = true;
-      if (e.code === 'Space') { doAttack(false); e.preventDefault(); }
-      if (e.code === 'KeyQ') { doAttack(true); e.preventDefault(); }
+      if (e.code === 'Space') { doAttack(false, 'key:Space'); e.preventDefault(); }
+      if (e.code === 'KeyQ') { doAttack(true, 'key:Q'); e.preventDefault(); }
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { if (player.mounted) mountCharge(); else doDodge(); }
       if (e.code === 'KeyH' && !e.repeat) { mountToggle(); e.preventDefault(); }
       if (e.code === 'KeyE') doInteract();
@@ -3794,8 +3814,15 @@
     canvas.addEventListener('mousedown', function (e) {
       if (e.button !== 0) return;
       if (WAKE.active) { skipWake('click'); return; }
+      /* #47 (2026-12-28) — 의도치 않은 공격 차단:
+       *  ① 터치 기기가 합성한 호환 mousedown(고스트 클릭) — sourceCapabilities.firesTouchEvents 또는 최근 1.2초 내 터치 입력
+       *  ② 조이스틱/키보드로 이동 중인데 캔버스가 눌린 경우 — 순수 이동은 공격을 발동하지 않는다 */
+      if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
+      if (performance.now() - lastTouchInputAt < 1200) return;
+      if (Math.abs(moveVec.x) > 0.08 || Math.abs(moveVec.y) > 0.08) return;
+      if (EXT.travel.busy) return;
       pointerNdc = { x: (e.clientX / window.innerWidth) * 2 - 1, y: -(e.clientY / window.innerHeight) * 2 + 1 };
-      doAttack(false);
+      doAttack(false, 'mouse:canvas');
     });
     window.addEventListener('wheel', function (e) {
       if (!isOutdoorLike(A1.mode)) return;
@@ -4627,11 +4654,8 @@
     if (keys['KeyX'] || keys['Period']) camYaw += 1.4 * dt;
     var cam = WORLD.cam;
     var spec = camViewSpec(A1.mode);
-    if (spec.follow) {
-      /* ① 3인칭 백뷰 — 진행 방향(yaw) 뒤를 자연스럽게 추종 */
-      var tYaw = player.yaw + Math.PI, dYaw = normAngle(tYaw - camYaw);
-      camYaw += dYaw * (navigator.webdriver ? 1 : Math.min(1, dt * 8.5));
-    }
+    /* #48 (2026-12-28) — 3인칭 백뷰 카메라 분리: 조이스틱/방향키 이동에 따라 카메라 yaw 가 같이 돌지 않는다.
+     *   카메라 회전은 화면 드래그(우측 여백 · 데스크톱 우클릭 드래그 · Q/E 회전키)로만 한다. */
     var tx = player.x + Math.sin(camYaw) * spec.dist;
     var tz = player.z + Math.cos(camYaw) * spec.dist;
     var ty = WORLD.groundY(tx, tz) + spec.height;
@@ -5323,7 +5347,7 @@
 
 
   /* ════════════════════════════════════════════════════════════════════════
-   * ⚔️ 가방·유품 — A안 3단 블랙-골드 (디아블로·엘든 링 3단, 박지훈 님 확정)
+   * ⚔️ 가방·유품 — A안 3단 블랙-골드 (3단 블랙-골드, 박지훈 님 확정)
    *  좌측: 캐릭터 전신 실루엣 + 11착용 슬롯(좌5 투구·망토·갑옷·장갑·신발 /
    *        우6 무기(유품)·보조/방패·허리띠·목걸이·반지1·반지2) + 물약 2칸
    *  중앙: 4×4 아이콘 그리드(희귀도 얇은 테두리 + 소형 수량 배지)
@@ -6517,7 +6541,7 @@
   A1.audioZoneNow = audioZoneNow;
 
   /* ══════════════════════════════════════════════════════════════════════════
-   * PR #821 디아블로 스타일 귀환 포탈 (portal_diablo_darkengine.js) 본편 실연결
+   * PR #821 주인공 개인 귀환 포탈 (portal_diablo_darkengine.js) 본편 실연결
    *  · 탐험 퀵슬롯(하단 4·5번칸) 또는 P 키 → 주인공 앞 1.45m에 푸른 차원 균열 소환(portal.open())
    *  · 안으로 걸어 들어가면(isPlayerInside) 또는 상호작용 버튼 → 마을 광장 귀환 / 직전 사냥터 왕복
    *    · 사냥터(마을 안전지대 밖)에서 소환 → 「고향 마을 귀환 포탈」 → 들어가면 광장 모닥불 앞 귀환
@@ -7402,13 +7426,164 @@
     lastInteractKey = '@';
     A1.updateHud();
     drawMinimap();
+    preloadKick();
     return true;
   }
 
-  /* ══════════ 카메라 시점 3단 토글 (12/25 정본 205 · 222행 — 2026-12-26 본편 반영) ══════════
-   *  ① 3인칭 백뷰(진행 방향 뒤 몰입 시점 · 낮은 피치 · 4.0~6.4m) ↔ ② 기본 쿼터뷰(디아블로·로아식 11.5m) ↔
+  /* ══════════ #49 (2026-12-28) — 전 단계 사전 분할 로딩 + renderer.compile() 사전 컴파일 ══════════
+   *  · 오두막(실내)·촌장집에 있을 때 → 마을 r169 씬·r147 오버레이 재질을 미리 컴파일(renderer.compile)
+   *  · 마을에 있을 때 → 다음 구역인 동쪽 사냥터 · 여관을 유휴 시간에 하나씩 미리 생성하고 GLB 로드 완료 후 컴파일
+   *  · 사냥터에 있을 때 → 던전 3종 / 여관 → 지하 비밀 수로 / 수로 → 여관 / 던전 → 사냥터 (현 위치에서 바로 갈 수 있는 ‘다음 구역’만)
+   *  · 구역은 한 번에 하나씩(사이 90ms + 진입 직후 1.2초 안정화 대기) → 로딩 중에도 조작·렌더가 끊기지 않는다.
+   *  · 결과: 마을 진입 · 뷰 전환(1/3↔2/3↔3/3) 첫 프레임에 셰이더 컴파일 지연이 없다. */
+  var PRELOAD = {
+    version: 1, started: false, running: false, queue: [], prepared: {}, compiled: {}, timings: {}, errors: {},
+    startedAt: 0, totalMs: 0, compiledCount: 0, steps: 0, last: null, boosted: 0, lastModeKey: null,
+    enabled: new URLSearchParams(location.search).get('a1preload') !== '0'   /* QA 캡처 전용으로 끌 수 있다(a1preload=0) */
+  };
+  function preloadModeKey() { return A1.mode + '|' + (EXT.zoneId || '') + '|' + (EXT.travel.busy ? 'b' : 'i'); }
+  function preloadDesiredZones() {
+    var m = A1.mode;
+    /* 현 위치에서 바로 갈 수 있는 ‘다음 구역’만 미리 준비한다(한꺼번에 6구역을 올리면 모바일 메모리·발열 부담).
+     *  오두막·촌장집 → 마을 / 마을 → 사냥터·여관 / 여관 → 비밀 수로 / 수로 → 여관 / 사냥터 → 던전 3종 / 던전 → 사냥터 */
+    if (m === 'indoor' || m === 'chief') return ['village'];
+    if (m === 'east') return ['dungeon_wolf', 'dungeon_ore', 'dungeon_crypt'];
+    if (m === 'inn') return ['well_secret'];
+    if (m === 'well') return ['inn'];
+    if (m === 'dungeon') return ['east_field'];
+    return ['east_field', 'inn'];   /* 마을 · 실외 */
+  }
+  function preloadState() {
+    return {
+      version: PRELOAD.version, started: PRELOAD.started, running: PRELOAD.running, queue: PRELOAD.queue.slice(),
+      prepared: Object.assign({}, PRELOAD.prepared), compiled: Object.assign({}, PRELOAD.compiled),
+      timings: Object.assign({}, PRELOAD.timings), errors: Object.assign({}, PRELOAD.errors),
+      steps: PRELOAD.steps, totalMs: Math.round(PRELOAD.totalMs), compiledCount: PRELOAD.compiledCount,
+      boosted: PRELOAD.boosted, last: PRELOAD.last ? Object.assign({}, PRELOAD.last) : null, mode: A1.mode, zoneId: EXT.zoneId || null
+    };
+  }
+  A1.preloadState = preloadState;
+  function preloadWait(fn, timeoutMs) {
+    return new Promise(function (resolve) {
+      var t0 = nowMs();
+      (function tick() {
+        var ok = false; try { ok = !!fn(); } catch (e) {}
+        if (ok || nowMs() - t0 > (timeoutMs || 20000)) return resolve(ok);
+        setTimeout(tick, 80);
+      })();
+    });
+  }
+  /** 마을 r169 다크엔진 렌더러 + r147 오버레이 — 재질·셰이더를 미리 컴파일 */
+  function preloadCompileVillage() {
+    if (PRELOAD.compiled.village) return true;
+    var town = WORLD.village && WORLD.village.town;
+    if (!town || !WORLD.village.ready) return false;
+    var t0 = nowMs();
+    try {
+      var r = town.getRenderer(), sc = town.context && town.context.scene, cam = town.getCamera && town.getCamera();
+      if (r && sc && cam) { r.compile(sc, cam); PRELOAD.compiled.village = true; PRELOAD.compiledCount++; PRELOAD.timings.villageCompileMs = Math.round(nowMs() - t0); PRELOAD.timings.villageCompileAt = Math.round(nowMs()); }
+    } catch (e) { PRELOAD.errors.villageCompile = String(e && e.message || e); return false; }
+    try {
+      if (WORLD.renderer && WORLD.scene && WORLD.cam) {
+        var t1 = nowMs(); WORLD.renderer.compile(WORLD.scene, WORLD.cam); PRELOAD.compiled.overlay = true; PRELOAD.timings.overlayCompileMs = Math.round(nowMs() - t1); PRELOAD.timings.overlayCompileAt = Math.round(nowMs());
+      }
+    } catch (e2) { /* r147 오버레이 컴파일 실패는 치명적이지 않음 */ }
+    return true;
+  }
+  /** 구역 렌더러(사냥터 r169 · 공용 실내 r169) 재질 컴파일 */
+  function preloadCompileZone(zoneId) {
+    if (PRELOAD.compiled[zoneId]) return true;
+    var t0 = nowMs();
+    try {
+      if (zoneId === 'east_field') {
+        var ctl = EXT.east.ctl;
+        if (!ctl || !EXT.east.ready) return false;
+        var r = ctl.getRenderer && ctl.getRenderer(), sc = ctl.getScene && ctl.getScene(), cam = ctl.getCamera && ctl.getCamera();
+        if (!r || !sc || !cam) return false;
+        r.compile(sc, cam);
+      } else {
+        var it = EXT.interior;
+        if (!it || !it.renderer || !it.scene || !it.camera) return false;
+        var inst = zoneId === 'inn' ? (EXT.inn && EXT.inn.inst) : (zoneId === 'well_secret' ? (EXT.well && EXT.well.inst) : (EXT.dungeons[zoneId] && EXT.dungeons[zoneId].inst));
+        if (!inst) return false;
+        it.renderer.compile(it.scene, it.camera);
+      }
+      PRELOAD.compiled[zoneId] = true; PRELOAD.compiledCount++;
+      PRELOAD.timings[zoneId + 'CompileMs'] = Math.round(nowMs() - t0);
+      return true;
+    } catch (e) { PRELOAD.errors['compile:' + zoneId] = String(e && e.message || e); return false; }
+  }
+  function preloadStep(zoneId) {
+    var t0 = nowMs();
+    PRELOAD.last = { zone: zoneId, at: nowMs() };
+    if (zoneId === 'village') {
+      return preloadWait(function () { return WORLD.village && WORLD.village.ready; }, 30000).then(function () {
+        if (!preloadCompileVillage()) throw new Error('village_compile_failed');
+      });
+    }
+    return applyZoneScene(zoneId).then(function (ok) {
+      if (!ok) throw new Error('scene_load_failed');
+      PRELOAD.prepared[zoneId] = true;
+      if (zoneId === 'east_field') {
+        return preloadWait(function () { return EXT.east.ctl && EXT.east.ready; }, 30000);
+      }
+      if (isDungeonZone(zoneId)) {
+        return preloadWait(function () { var rec = EXT.dungeons[zoneId]; return rec && rec.inst && rec.glb && !rec.glbError; }, 30000).catch(function () { return false; });
+      }
+      return true;
+    }).then(function () {
+      if (!preloadCompileZone(zoneId)) throw new Error('zone_compile_failed');
+    }).then(function () { PRELOAD.timings[zoneId + 'TotalMs'] = Math.round(nowMs() - t0); });
+  }
+  function preloadRunNext() {
+    if (PRELOAD.running) return;
+    if (PRELOAD.paused || window.__A1_PRELOAD_OFF) return;   /* QA: 배경 사전 로딩 일시정지 */
+    if (EXT.travel.busy || A1.bagOpen || NPC_TALK.open || FLASH.active || WAKE.active || CHEST_CINE.active) return;   /* 지금 프레임 바쁘면 다음 틱에 */
+    if (nowMs() < (PRELOAD.nextEarliest || 0)) return;   /* 구역 진입 직후 안정화 대기(1.2초) */
+    var zoneId = PRELOAD.queue.shift();
+    if (!zoneId) return;
+    if (zoneId !== 'village' && PRELOAD.prepared[zoneId] && PRELOAD.compiled[zoneId]) return preloadRunNext();
+    PRELOAD.running = true;
+    var t0 = nowMs();
+    preloadStep(zoneId).catch(function (e) { PRELOAD.errors[zoneId] = String(e && e.message || e); })
+      .then(function () {
+        PRELOAD.running = false; PRELOAD.steps++; PRELOAD.totalMs += (nowMs() - t0);
+        setTimeout(function () { preloadRunNext(); }, 90);
+      });
+  }
+  function preloadKick() {
+    if (!PRELOAD.enabled) return;
+    if (!BOOTWAIT.done) return;
+    PRELOAD.started = true; if (!PRELOAD.startedAt) PRELOAD.startedAt = nowMs();
+    var key = preloadModeKey();
+    if (key !== PRELOAD.lastModeKey) PRELOAD.nextEarliest = nowMs() + 1200;
+    PRELOAD.lastModeKey = key;
+    var want = preloadDesiredZones().filter(function (z) { return !(PRELOAD.prepared[z] && PRELOAD.compiled[z]) && PRELOAD.queue.indexOf(z) < 0; });
+    if (want.length) PRELOAD.queue = want.concat(PRELOAD.queue);
+    preloadRunNext();
+  }
+  function preloadTick() {
+    if (!PRELOAD.enabled) return;
+    if (PRELOAD.paused || window.__A1_PRELOAD_OFF) return;
+    if (!BOOTWAIT.done) return;
+    var key = preloadModeKey();
+    if (key !== PRELOAD.lastModeKey) return preloadKick();
+    if (!PRELOAD.running && PRELOAD.queue.length && !EXT.travel.busy) preloadRunNext();
+  }
+  /** QA — 지정 구역을 즉시 준비(대기) */
+  A1.setPreloadPaused = function (paused) { PRELOAD.paused = !!paused; if (!PRELOAD.paused) preloadKick(); return PRELOAD.paused; };
+  A1.preloadNow = function (zoneId) {
+    PRELOAD.started = true;
+    return preloadStep(zoneId).then(function () { return preloadState(); }, function (e) { PRELOAD.errors[zoneId] = String(e && e.message || e); return preloadState(); });
+  };
+  /** QA — 뷰 전환·구역 진입 직후 첫 프레임 비용 실측용 — 마을 씬 강제 컴파일 */
+  A1.qaCompileVillage = function () { PRELOAD.compiled.village = false; return preloadCompileVillage(); };
+
+  /* ══════════ 카메라 시점 3단 토글 (12/25 정본 205 · 222행 — 2026-12-26 본편 반영 · 2026-12-28 #48 개정) ══════════
+   *  ① 3인칭 백뷰(뒤에서 바라보는 몰입 시점 · 낮은 피치 · 4.0~6.4m) ↔ ② 기본 쿼터뷰(11.5m) ↔
    *  ③ 넓은 전체뷰(마을·사냥터 한눈에 조망 22~28m) — 미니맵 바로 옆 1탭 순환 버튼(실버 라인 카메라 아이콘 + 짧은 한글 라벨)
-   *  제스처: 두 손가락 핀치 줌 · 한 손가락 드래그 360° 회전(조이스틱·스킬 버튼 위 제외) · 데스크톱 휠 줌 · 우클릭 드래그 회전
+   *  제스처: 두 손가락 핀치 줌 · 화면 드래그 360° 회전(조이스틱·스킬 버튼 위 제외 = 우측 여백) · 데스크톱 휠 줌 · 우클릭 드래그 회전
+   *  #48 — 3개 시점 모두 카메라 회전은 오직 드래그로만 한다(이동 방향과 카메라가 같이 돌지 않는다) · 시점 설명에 타 게임 이름을 쓰지 않는다
    *  존 전환 시에도 선택한 시점 유지 · 실내/우물 수로는 천장 컷어웨이 + 거리 클램프로 안전 처리 */
   var CAM_VIEWS = [
     { id: 'back', name: '3인칭 백뷰', label: '3인칭 백뷰' },
@@ -7456,13 +7631,16 @@
   }
   function applyCamView(idx, opts) {
     opts = opts || {};
+    var prev = camView;
     camView = ((Number(idx) % 3) + 3) % 3;
     camDist = camViewBaseDist(A1.mode);
+    /* #48 — 백뷰로 들어올 때만 한 번 주인공 등 뒤로 카메라를 세우고, 그 뒤로는 이동·회전에 연동하지 않는다 */
+    if (camView === 0 && prev !== 0) camYaw = player.yaw + Math.PI;
     EXT.travel.snapCam = true;
     syncCamToggleDom();
     if (!opts.silent) {
       var v = CAM_VIEWS[camView];
-      var hint = camView === 0 ? '진행 방향 뒤 몰입 시점' : (camView === 1 ? '디아블로·로아식 기본 시점' : '핀치·드래그로 360° 둘러보기');
+      var hint = camView === 0 ? '뒤에서 바라보는 몰입 시점 · 화면을 드래그해야만 회전' : (camView === 1 ? '기본 쿼터뷰 시점' : '핀치·드래그로 360° 둘러보기');
       toast('시점 ' + (camView + 1) + '/3 — ' + v.name + ' · ' + hint);
     }
     if (A1.updateHud) { try { A1.updateHud(); } catch (e) {} }
@@ -7540,7 +7718,7 @@
           var dx = t.clientX - ts.lastX;
           ts.lastX = t.clientX; ts.lastY = t.clientY; ts.moved += Math.abs(dx);
           var sp = camViewSpec(A1.mode);
-          if (!sp.follow && dx) { camYaw -= dx * 0.0075; EXT.camDragYaw = (EXT.camDragYaw || 0) + dx; EXT.camDragCount = (EXT.camDragCount || 0) + 1; }
+          if (dx) { camYaw -= dx * 0.0075; EXT.camDragYaw = (EXT.camDragYaw || 0) + dx; EXT.camDragCount = (EXT.camDragCount || 0) + 1; }
         }
       }
     }, { passive: false });
@@ -7564,7 +7742,7 @@
       if (!rd.active) return;
       var dx = e.clientX - rd.x; rd.x = e.clientX; rd.moved += Math.abs(dx);
       var sp = camViewSpec(A1.mode);
-      if (!sp.follow && dx) { camYaw -= dx * 0.006; EXT.camDragYaw = (EXT.camDragYaw || 0) + dx; EXT.camDragCount = (EXT.camDragCount || 0) + 1; }
+      if (dx) { camYaw -= dx * 0.006; EXT.camDragYaw = (EXT.camDragYaw || 0) + dx; EXT.camDragCount = (EXT.camDragCount || 0) + 1; }
     });
     window.addEventListener('mouseup', function (e) {
       if (e.button !== 2) return;
@@ -7580,7 +7758,7 @@
     var br = btn ? btn.getBoundingClientRect() : null, mr = mm ? mm.getBoundingClientRect() : null;
     return {
       index: camView + 1, total: 3, id: CAM_VIEWS[camView].id, name: CAM_VIEWS[camView].name, label: CAM_VIEWS[camView].label,
-      follow: !!sp.follow, dist: Math.round(sp.dist * 100) / 100, baseDist: sp.baseDist, height: sp.height, look: sp.look, fov: sp.fov, min: Math.round(sp.min * 100) / 100, max: Math.round(sp.max * 100) / 100, interior: !!sp.interior,
+      follow: !!sp.follow, followYaw: false, yawSource: 'drag-only', dist: Math.round(sp.dist * 100) / 100, baseDist: sp.baseDist, height: sp.height, look: sp.look, fov: sp.fov, min: Math.round(sp.min * 100) / 100, max: Math.round(sp.max * 100) / 100, interior: !!sp.interior,
       yaw: Math.round(camYaw * 1000) / 1000, camPos: WORLD.cam ? [Math.round(WORLD.cam.position.x * 100) / 100, Math.round(WORLD.cam.position.y * 100) / 100, Math.round(WORLD.cam.position.z * 100) / 100] : null,
       button: btn ? { visible: btn.classList.contains('is-ready') && br.width > 1, text: btn.textContent.replace(/\s+/g, ' ').trim(), label: el('a1CamLabel') ? el('a1CamLabel').textContent : null, idx: el('a1CamIdx') ? el('a1CamIdx').textContent : null, rect: br ? { l: Math.round(br.left), r: Math.round(br.right), t: Math.round(br.top), b: Math.round(br.bottom) } : null, minimap: mr ? { l: Math.round(mr.left), r: Math.round(mr.right), t: Math.round(mr.top), b: Math.round(mr.bottom) } : null, aria: btn.getAttribute('aria-label') } : null,
       pinchCount: EXT.camPinchCount || 0, dragCount: EXT.camDragCount || 0, dragYaw: Math.round((EXT.camDragYaw || 0) * 100) / 100
@@ -7598,8 +7776,7 @@
     if (keys['KeyX'] || keys['Period']) camYaw += 1.4 * dt;
     var cam = WORLD.cam;
     if (spec.follow) {
-      var tYaw2 = player.yaw + Math.PI, dYaw2 = normAngle(tYaw2 - camYaw);
-      camYaw += dYaw2 * (navigator.webdriver ? 1 : Math.min(1, dt * 8.5));
+      /* #48 — 백뷰도 카메라 회전을 플레이어 yaw 에 자동 종속시키지 않는다(드래그로만 회전) */
     }
     var tx = player.x + Math.sin(camYaw) * spec.dist;
     var tz = player.z + Math.cos(camYaw) * spec.dist;
@@ -8060,7 +8237,7 @@
       }
     }
     updateFx(dt);
-    updatePortal(dt);        /* PR #821 디아블로 귀환 포탈 — 매 프레임 셰이더/진입 판정 */
+    updatePortal(dt);        /* PR #821 주인공 귀환 포탈 — 매 프레임 셰이더/진입 판정 */
     WORLD.tick(rafT, dt);
     zoneExtTick(dt, rafT);   /* 2026-12-26: 새 존(여관·사냥터·던전·비밀 수로) r169 3D 레이어 갱신·렌더 + 마을 촌장님 NPC */
     updateFanCooldown();   // v3 쿨타임 원형 게이지(--cd) · 잔여 초
@@ -8075,6 +8252,8 @@
     WORLD.renderer.render((A1.mode === 'indoor' || A1.mode === 'chief') ? WORLD.INDOOR.scene : WORLD.scene, WORLD.camera);
     /* 미니맵 — 약 8fps 제한 갱신 */
     if (rafT - mmLastT > 0.12) { mmLastT = rafT; drawMinimap(); }
+    /* #49 사전 로딩·컴파일 — 20프레임마다 상태 점검(모드 변경 감지·대기열 재개) */
+    if ((S.frames % 20) === 0) { try { preloadTick(); } catch (e) { PRELOAD.errors.tick = String(e && e.message || e); } }
   }
 
   /* ------------------------------------------------------ 부트 */
@@ -8213,6 +8392,7 @@
     A1.booted = true;
     A1.bootReadyAt = nowMs();
     startWakeOpening();
+    try { preloadKick(); } catch (e) { /* #49 — 오두막 단계에서 마을 준비 시작 */ }
   }
   A1.bootWait = function () { return { done: BOOTWAIT.done, reason: BOOTWAIT.reason, errShown: BOOTWAIT.errShown, heroReady: !!(player.heroRig && player.heroRig.ready) }; };
   function beginBootWait() {
