@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f0d13">
-<title>🏹 다크엔진 활시위 모듈 v2.2 — attachBowstring 검수 (대기·당김 · 등급별 발광 8단계)</title>
+<title>🏹 다크엔진 활시위 모듈 v2.3 — attachBowstring 검수 (대기·당김 · 등급별 8단계 · 불꽃 쉐이더 5종)</title>
 <style>
   @font-face {
     font-family: 'NanumGothicDE';
@@ -55,8 +55,9 @@
   #title > div { min-width: 0; overflow: hidden; }
   #title b { display: block; font-size: 14.5px; font-weight: 700; letter-spacing: -0.3px; color: var(--gold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #title small { display: block; font-size: 10.5px; color: rgba(241, 226, 194, 0.78); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #chips, #chips-rarity { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; }
+  #chips, #chips-rarity, #chips-flame { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; }
   #chips-rarity { display: none; }
+  #chips-flame { display: none; }
   .chip {
     background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
     padding: 4px 9px; font-size: 10.5px; line-height: 1.34; color: rgba(241, 226, 194, 0.9);
@@ -75,6 +76,15 @@
   #mode-toggle:hover { background: rgba(52, 38, 22, 0.92); }
   body.mode-rarity #chips { display: none; }
   body.mode-rarity #chips-rarity { display: flex; }
+  body.mode-flame #chips, body.mode-flame #chips-rarity { display: none; }
+  body.mode-flame #chips-flame { display: flex; }
+  body.mode-flame #flame-toggle { display: none; }
+  #flame-toggle {
+    pointer-events: auto; cursor: pointer; text-decoration: none; flex: 0 0 auto;
+    color: #ffb37a; border-color: rgba(255, 140, 60, 0.6); font-weight: 700; font-size: 11px;
+    background: rgba(40, 20, 10, 0.88);
+  }
+  #flame-toggle:hover { background: rgba(70, 32, 14, 0.94); }
 
   #board {
     position: fixed; left: 0; right: 0; top: 72px; bottom: 54px; z-index: 4;
@@ -111,6 +121,37 @@
   }
   body.mode-rarity #board { display: none; }
   body.mode-rarity #rarity-board { display: grid; }
+
+  /* ── 불꽃 쉐이더 5종 클로즈업 보드 (v2.3 — 영웅·세트·전설·유니크·신화) ── */
+  #flame-board {
+    position: fixed; left: 0; right: 0; top: 72px; bottom: 54px; z-index: 4;
+    display: none; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px; padding: 0 20px; pointer-events: none;
+  }
+  body.mode-flame #board, body.mode-flame #rarity-board { display: none; }
+  body.mode-flame #flame-board { display: grid; }
+  .fcard .rname { font-size: 22px; }
+  .fcard .rbadge b { font-size: 15px; }
+  .fcard .rfoot { font-size: 10.5px; padding: 5px 12px 6px 12px; }
+  .fcard .rchip {
+    position: absolute; left: 12px; top: 50px; z-index: 2; display: flex; gap: 5px; flex-wrap: wrap; max-width: 58%;
+  }
+  .fcard .rchip span {
+    font-size: 9.5px; padding: 2px 7px; border-radius: 7px; background: rgba(14, 11, 15, 0.78);
+    border: 1px solid rgba(214, 168, 92, 0.30); color: rgba(241, 226, 194, 0.86); white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .fcard .rchip span.on { border-color: var(--tier); color: var(--tier); }
+  .fcard.info { border-style: dashed; border-color: rgba(214, 168, 92, 0.36); background: rgba(12, 9, 12, 0.55); }
+  .fcard.info .ihead { position: absolute; left: 16px; top: 12px; z-index: 2; font-size: 17px; font-weight: 700; color: var(--gold); }
+  .fcard.info .ibody {
+    position: absolute; left: 16px; right: 16px; top: 46px; bottom: 14px; z-index: 2; font-size: 12px; line-height: 1.62;
+    color: rgba(241, 226, 194, 0.9); overflow: hidden;
+  }
+  .fcard.info .ibody b { color: var(--gold); }
+  .fcard.info .ibody .sw { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; border: 1px solid rgba(255,255,255,0.3); }
+  .fcard.info .ibody .row { display: flex; gap: 7px; align-items: baseline; margin-top: 5px; }
+  .fcard.info .ibody .row i { font-style: normal; flex: 0 0 auto; font-weight: 700; font-size: 11.5px; }
   .rcard { position: relative; min-width: 0; min-height: 0; border-radius: 14px; border: 1px solid rgba(214, 168, 92, 0.22); overflow: hidden; }
   .rcard .raccent { position: absolute; left: 0; right: 0; top: 0; height: 3px; z-index: 2; opacity: 0.92; box-shadow: 0 0 12px currentColor; }
   .rcard .rhead {
@@ -180,6 +221,13 @@
       top: 48px; bottom: 0; padding: 0 8px 30px 8px; overflow-y: auto; -webkit-overflow-scrolling: touch;
       grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(8, 260px); row-gap: 8px; pointer-events: auto;
     }
+    #flame-board {
+      top: 48px; bottom: 0; padding: 0 8px 30px 8px; overflow-y: auto; -webkit-overflow-scrolling: touch;
+      grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(6, 260px); row-gap: 8px; pointer-events: auto;
+    }
+    #flame-toggle { font-size: 9.5px; padding: 3px 6px; }
+    .fcard .rchip { display: none; }
+    .fcard.info .ibody { font-size: 10px; top: 38px; }
     .cell .tag { font-size: 9px; padding: 2px 6px; left: 6px; top: 5px; }
     .cell .badge { display: none; }
     .cell .cap { font-size: 9px; padding: 2px 6px 3px 6px; bottom: 5px; }
@@ -205,15 +253,15 @@
 </script>
 </head>
 <body>
-<canvas id="gl" aria-label="다크엔진 활시위 모듈 v2.2 — 대기·당김과 8단계 등급별 발광 비교 3D 화면"></canvas>
+<canvas id="gl" aria-label="다크엔진 활시위 모듈 v2.3 — 대기·당김과 8단계 등급별 발광·불꽃 쉐이더 비교 3D 화면"></canvas>
 <div id="vignette"></div>
 
 <header id="hud">
   <div id="title">
     <span class="ico" aria-hidden="true">🏹</span>
     <div>
-      <b id="title-main">다크엔진 활시위 모듈 v2.2 — attachBowstring · setDraw(t)</b>
-      <small id="title-sub">천상의 장궁 b15-wpn-celestial-bow-sf3d.glb · 반투명 발광 시위 · 자동 팁 검출 · 대기(직선) ↔ 당김(V자)</small>
+      <b id="title-main">다크엔진 활시위 모듈 v2.3 — attachBowstring · setDraw(t) · update(dt)</b>
+      <small id="title-sub">천상의 장궁 b15-wpn-celestial-bow-sf3d.glb · 반투명 발광 시위 · 자동 팁 검출 · 대기(직선) ↔ 당김(V자) · 불꽃 쉐이더는 우측 버튼</small>
     </div>
   </div>
   <div id="chips">
@@ -228,6 +276,13 @@
     <span class="chip" id="chip-r3"><b>세트 중간 · 전설+ 선명</b><span id="chip-r3v">…</span></span>
     <span class="chip" id="chip-r4"><b>setRarity 런타임</b><span id="chip-r4v">…</span></span>
   </div>
+  <div id="chips-flame">
+    <span class="chip" id="chip-f1"><b>GLSL 불꽃 쉐이더</b><span id="chip-f1v">…</span></span>
+    <span class="chip" id="chip-f2"><b>불씨 스파크</b><span id="chip-f2v">…</span></span>
+    <span class="chip" id="chip-f3"><b>update(dt) · 피크 t</b><span id="chip-f3v">…</span></span>
+    <span class="chip" id="chip-f4"><b>setDraw 강도·두께</b><span id="chip-f4v">…</span></span>
+  </div>
+  <a id="flame-toggle" class="chip" href="?view=flame">🔥 불꽃 5종 클로즈업</a>
   <a id="mode-toggle" class="chip" href="?view=rarity">🏆 등급 8단계 비교</a>
 </header>
 
@@ -245,13 +300,14 @@
 </main>
 
 <main id="rarity-board" aria-label="활시위 8단계 등급별 발광 비교 (일반·고급·희귀·영웅·세트·전설·유니크·신화)"></main>
+<main id="flame-board" aria-label="활시위 불꽃 쉐이더 5종 클로즈업 비교 (영웅·세트·전설·유니크·신화)"></main>
 
 <footer id="stats">
   <div class="box" id="stats-line">활시위 실측을 불러오는 중…</div>
   <div class="box good" id="stats-pass">…</div>
 </footer>
 
-<div id="boot">🏹 다크엔진 활시위 v2.2 — 등급별 발광 8단계 준비 중…<small>자동 팁 검출 · setDraw 당김 · 일반~신화 등급 프리셋</small></div>
+<div id="boot">🏹 다크엔진 활시위 v2.3 — 불꽃 쉐이더 · 등급별 발광 8단계 준비 중…<small>자동 팁 검출 · setDraw 당김 · 일반~신화 등급 프리셋 · 영웅~신화 GLSL 불꽃(x2.3)</small></div>
 
 <script type="module">
 import * as THREE from 'three';
@@ -259,19 +315,29 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   attachBowstring, computeBowstringFit, resolveBowstringRarity,
-  MODULE_VERSION, BOWSTRING_STANDARD, BOWSTRING_RARITIES, BOWSTRING_RARITY_ORDER, BOWSTRING_RARITY_STANDARD
+  MODULE_VERSION, BOWSTRING_STANDARD, BOWSTRING_RARITIES, BOWSTRING_RARITY_ORDER, BOWSTRING_RARITY_STANDARD,
+  BOWSTRING_FLAME_STANDARD
 } from './src/act1/glb_toolkit_darkengine.js';
 
 const params = new URLSearchParams(location.search);
 const SHOT = params.get('shot') === '1';
-const VIEW0 = params.get('view') === 'rarity' ? 'rarity' : 'default';
+const VIEW_PARAM = params.get('view');
+const VIEW0 = VIEW_PARAM === 'rarity' ? 'rarity' : (VIEW_PARAM === 'flame' ? 'flame' : 'default');
 const DRAW_T = (() => { const v = parseFloat(params.get('draw')); return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.85; })();
 const RARITY_DRAW = 0.85;
+/* v2.3 불꽃 — 정지 캐처용 픽 타임프레임 t 지정: ?t=1.20 (또는 ?flameT=) · ?shot=1 이면 기본 픽 t 로 고정, 없으면 실시간 update(dt) 루프 */
+const FLAME_PEAK_T = 1.2;
+const FLAME_T_RAW = params.get('t') != null ? params.get('t') : params.get('flameT');
+const FLAME_T_NUM = FLAME_T_RAW != null ? parseFloat(FLAME_T_RAW) : NaN;
+const FLAME_FROZEN_T = Number.isFinite(FLAME_T_NUM) ? Math.max(0, FLAME_T_NUM) : (SHOT ? FLAME_PEAK_T : null);
+const FLAME_POINT_SCALE = 3.0;   // 미리보기 = 직교 카메라 16m 거리 → 불씨 스파크 화면 크기 보정
 
 const probe = {
   ready: false, errors: [], frames: 0, version: MODULE_VERSION, shot: SHOT, drawT: DRAW_T,
   view: VIEW0, report: null, fit: null, restState: null, drawState: null, generic: null, viewports: [],
-  rarityTiers: [], rarityKorean: null, rarityOverride: null, rarityRuntime: null, rarityChecks: null
+  rarityTiers: [], rarityKorean: null, rarityOverride: null, rarityRuntime: null, rarityChecks: null,
+  flamePeakT: FLAME_PEAK_T, flameFrozenT: FLAME_FROZEN_T, flameTime: 0,
+  flameChecks: null, flameView: null, flameTiers: []
 };
 window.__BOWSTRING_PREVIEW__ = probe;
 window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
@@ -424,6 +490,10 @@ updateDefaultStats();
 /* ───────────────────────── 등급별 8단계 비교 보드 (v2.2 · 지연 생성) ───────────────────────── */
 let rarityBuilt = false;
 const rarityEntries = [];
+const flameResList = [];   // v2.3 불꽃 update(dt) 대상 (등급 보드 8종 res 공유)
+let flameBuilt = false;
+const FLAME_KEYS = ['epic', 'set', 'legendary', 'unique', 'mythic'];
+const FLAME_DRAW = RARITY_DRAW;
 const hexRgba = (hex, a) => {
   const h = String(hex).replace('#', '');
   const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16);
@@ -583,18 +653,24 @@ function buildRarityBoard() {
     const preset = BOWSTRING_RARITIES[key];
     const clone = bowPristine.clone(true);
     const layer = nextLayer++;
-    const res = attachBowstring(clone, { rarity: key });
+    const res = attachBowstring(clone, { rarity: key, flame: true, flamePointScale: FLAME_POINT_SCALE });
     res.setDraw(RARITY_DRAW);
     clone.traverse((o) => o.layers.set(layer));
     scene.add(clone);
     views.push({ name: 'rarity-' + key, layer, center: V_CENTER, height: VIEW_H, az: azDeg, el: elDeg });
     rarityEntries.push({ key, preset, clone, res, layer });
+    flameResList.push(res);
+  }
+  // 정지 캐처용 픽 타임프레임 t 고정 (?t= 또는 ?shot=1 기본 피크)
+  if (FLAME_FROZEN_T != null) {
+    for (const e of rarityEntries) e.res.update(FLAME_FROZEN_T);
+    probe.flameTime = FLAME_FROZEN_T;
   }
   // 늦게 추가된 레이어도 전역 조명이 비추도록
   for (const l of globalLights) for (const e of rarityEntries) l.layers.enable(e.layer);
 
   probe.rarityTiers = rarityEntries.map(({ key, res }) => {
-    const Rp = res.report, L = res.layers;
+    const Rp = res.report, L = res.layers, fl = res.getFlame();
     return {
       key, name: Rp.rarity.name, rank: Rp.rarity.rank, palette: Rp.rarity.palette, glowOn: Rp.rarity.glowOn,
       aura: Rp.rarity.aura, doubleAura: Rp.rarity.doubleAura, glowLabel: Rp.rarity.glowLabel,
@@ -602,59 +678,314 @@ function buildRarityBoard() {
       material: Rp.material, layers: Rp.string.layers.slice(), nockLight: Rp.string.nockLight,
       nockLightVisible: !!L.nockLight && L.nockLight.visible,
       glow2MeshesVisible: L.segA.filter((s) => s.layer === 'glow2').map((s) => s.mesh.visible),
-      drawState: res.getState(), pass: Rp.pass, getRarityKey: res.getRarity().key
+      drawState: res.getState(), pass: Rp.pass, getRarityKey: res.getRarity().key,
+      flame: {
+        active: fl.active, kind: fl.kind, label: fl.label, baseIntensity: fl.baseIntensity, effectiveIntensity: fl.effectiveIntensity,
+        emberCount: fl.emberCount, emberVisible: fl.emberVisible, layers: fl.layers.slice(), colors: fl.colors,
+        time: fl.time, auraIntensity: fl.auraIntensity, thicknessM: fl.thicknessM
+      }
     };
   });
+  probe.flameTiers = probe.rarityTiers.filter((t) => t.flame.active);
 
   for (const e of rarityEntries) {
     const Rp = e.res.report, rar = Rp.rarity, m = rar.params;
+    const fl = e.res.getFlame();
     const nock = m.nockLight ? `노크 빛 ON(${num(m.nockLightIntensity, 1)})` : '노크 빛 OFF';
+    const flameTxt = fl.active ? ` · 🔥불꽃(불씨 ${fl.emberCount})` : ' · 불꽃 OFF';
     const el = document.getElementById('rfoot-' + e.key);
     if (el) {
       el.innerHTML = `<span class="rhex"><i style="background:${rar.palette}"></i>${rar.palette}</span> · glow ${num(m.glowOpacity)} · emissive ${num(m.emissiveIntensity)} · sheen ${num(m.sheenOpacity)}<br>` +
-        `${nock}${m.doubleAura ? ' · 이중 오라 ×' + num(m.glow2Scale, 1) : ''} · opacity ${num(m.opacity)} · ${rar.glowOn ? (e.key === 'mythic' ? '발광 ON · 이중 오라' : (e.key === 'set' ? '발광 ON · 중간 오라' : '발광 ON · 선명')) : '발광 OFF'}`;
+        `${nock}${m.doubleAura ? ' · 이중 오라 ×' + num(m.glow2Scale, 1) : ''} · opacity ${num(m.opacity)} · ${rar.glowOn ? (e.key === 'mythic' ? '발광 ON · 이중 오라' : (e.key === 'set' ? '발광 ON · 중간 오라' : '발광 ON · 선명')) : '발광 OFF'}${flameTxt}`;
     }
   }
   runRarityApiChecks();
+  runFlameApiChecks();
 }
 
-/* ───────────────────────── 모드 전환 (기본 대기/당김 ↔ 등급 8단계) ───────────────────────── */
+/* ───────────────────────── v2.3 불꽃 쉐이더 API 검증 (영웅~신화 자동 활성 · update(dt) · setDraw 고조) ───────────────────────── */
+function updateFlameChips() {
+  const fc = probe.flameChecks;
+  if (!fc) return;
+  const c = fc.checks;
+  setChip('chip-f1', c.shaderGlsl && c.colors,
+    c.shaderGlsl && c.colors ? 'PASS · ShaderMaterial×6+Points · Additive · fbm3D' : 'FAIL');
+  setChip('chip-f2', c.emberLadder && c.epicQuiet,
+    c.emberLadder && c.epicQuiet ? `PASS · 영웅 ${fc.emberCounts.epic} → 세트 ${fc.emberCounts.set} → 전설 ${fc.emberCounts.legendary} → 유니크 ${fc.emberCounts.unique} → 신화 ${fc.emberCounts.mythic}` : 'FAIL');
+  setChip('chip-f3', c.update && c.frozen,
+    c.update && c.frozen ? `PASS · update(dt) +0.5s · ${FLAME_FROZEN_T != null ? 't=' + num(FLAME_FROZEN_T) + 's 피크 고정' : '실시간 루프'}` : 'FAIL');
+  setChip('chip-f4', c.drawBoost,
+    c.drawBoost ? `PASS · 강도 +${num(fc.drawCheck.intensityPct, 0)}% · 두께 +${num(fc.drawCheck.radiusPct, 0)}% (draw 0→1)` : 'FAIL');
+}
+
+function runFlameApiChecks() {
+  const std = BOWSTRING_FLAME_STANDARD;
+  const E = (k) => rarityEntries.find((e) => e.key === k);
+  const fl = (k) => E(k).res.getFlame();
+  const tiersAuto = BOWSTRING_RARITY_ORDER.every((k) => fl(k).active === std.flameTiers.includes(k));
+  const shaderGlsl = std.flameTiers.every((k) => {
+    const r = E(k).res, f = fl(k);
+    const mi = r.materials.flameInner, mo = r.materials.flameOuter, ma = r.materials.flameAura, me = r.materials.embers;
+    return mi.isShaderMaterial && mo.isShaderMaterial && ma.isShaderMaterial && me.isShaderMaterial
+      && mi.blending === THREE.AdditiveBlending && mo.blending === THREE.AdditiveBlending && me.blending === THREE.AdditiveBlending && ma.blending === THREE.AdditiveBlending
+      && mo.fragmentShader.includes('fbm') && mo.vertexShader.includes('uWobble') && me.fragmentShader.includes('gl_PointCoord') && me.vertexShader.includes('gl_PointSize')
+      && f.shader.additive === true && f.shader.glsl === true && f.shader.isShaderMaterial === true;
+  });
+  const colors = std.flameTiers.every((k) => {
+    const p = BOWSTRING_RARITIES[k].flame, f = fl(k);
+    return !!f.colors && f.colors.core === p.coreColor && f.colors.inner === p.innerColor && f.colors.outer === p.outerColor
+      && f.colors.tip === p.tipColor && (f.colors.auraColor || null) === (p.auraColor || null);
+  });
+  const I = (k) => fl(k).baseIntensity;
+  const intensityLadder = I('epic') >= std.epicMinFlameIntensity && I('epic') <= std.epicMaxFlameIntensity
+    && I('set') >= std.setMinFlameIntensity && I('set') > I('epic') * 1.5
+    && I('legendary') > I('set') && I('unique') > I('legendary') && I('mythic') > I('unique') && I('mythic') >= std.mythicMinFlameIntensity;
+  const emberLadder = std.flameTiers.every((k) => fl(k).emberCount === std.emberLadder[k]);
+  const staticTiers = std.staticTiers.every((k) => {
+    const r = E(k).res, f = fl(k);
+    return f.active === false && f.emberCount === 0 && r.materials.flameOuter.uniforms.uIntensity.value === 0
+      && r.layers.embers.visible === false
+      && r.layers.segA.filter((s) => s.def && s.def.flame).every((s) => s.mesh.visible === false);
+  });
+  const epicQuiet = (() => {
+    const r = E('epic').res, f = fl('epic');
+    return !r.layers.nockLight.visible && r.layers.nockLight.intensity === 0 && f.layers.length === 2 && f.auraIntensity === 0
+      && f.baseIntensity <= I('set') * 0.6 && f.emberCount >= std.epicEmberMin && f.emberCount <= std.epicEmberMax;
+  })();
+  const mythicAura = fl('mythic').layers.length === std.mythicAuraLayers && fl('mythic').auraIntensity > 0
+    && ['set', 'legendary', 'unique'].every((k) => fl(k).layers.length === 2);
+
+  // update(dt) — 임시 클론(보드 상태 불변)
+  const updateCheck = (() => {
+    const c = bowPristine.clone(true);
+    const r = attachBowstring(c, { rarity: 'legendary', flamePointScale: FLAME_POINT_SCALE });
+    r.setDraw(0.85);
+    const a = r.getFlame(); r.update(0.5); const b = r.getFlame();
+    r.update(NaN); r.update(-3); r.update(undefined); const d = r.getFlame();
+    const ok = Math.abs(b.time - a.time - 0.5) < std.updateTol && Math.abs(b.timeUniform - b.time) < std.updateTol
+      && d.time === b.time && d.timeUniform === b.timeUniform;
+    r.dispose();
+    return { ok, t0: a.time, t1: b.time, uniform: b.timeUniform };
+  })();
+
+  // setDraw 강도·두께 고조 — 임시 클론(unique)
+  const drawCheck = (() => {
+    const c = bowPristine.clone(true);
+    const r = attachBowstring(c, { rarity: 'unique', flamePointScale: FLAME_POINT_SCALE });
+    r.setDraw(0); const a = r.getFlame(); r.setDraw(1); const b = r.getFlame();
+    const intensityPct = a.effectiveIntensity > 0 ? ((b.effectiveIntensity - a.effectiveIntensity) / a.effectiveIntensity) * 100 : 0;
+    const radiusPct = a.thicknessM > 0 ? ((b.thicknessM - a.thicknessM) / a.thicknessM) * 100 : 0;
+    r.dispose();
+    return { ok: intensityPct >= std.drawBoostMinPct && radiusPct >= std.drawRadiusMinPct, intensityPct, radiusPct };
+  })();
+
+  // setRarity 런타임 불꽃 전환 — 임시 클론
+  const runtime = (() => {
+    const c = bowPristine.clone(true);
+    const r = attachBowstring(c, { rarity: 'common', flamePointScale: FLAME_POINT_SCALE });
+    r.setDraw(0.85);
+    const seq = [r.getFlame()];
+    for (const k of ['mythic', '전설', 'epic', '일반', 'default']) { r.setRarity(k); seq.push(r.getFlame()); }
+    const [s0, s1, s2, s3, s4, s5] = seq;
+    const drawPreserved = Math.abs(r.getState().draw - 0.85) < 1e-9;
+    r.dispose();
+    const ok = s0.active === false && s1.active === true && s1.emberCount === std.emberLadder.mythic && s1.layers.length === std.mythicAuraLayers
+      && s2.active === true && s2.emberCount === std.emberLadder.legendary && s2.layers.length === 2 && s2.colors.outer === '#F5C542'
+      && s3.active === true && s3.emberCount === std.epicEmberMax && s3.baseIntensity <= std.epicMaxFlameIntensity
+      && s4.active === false && s5.active === false && drawPreserved;
+    return { ok, drawPreserved, seq: seq.map((s) => ({ tier: s.tier, active: s.active, embers: s.emberCount, intensity: s.baseIntensity, layers: s.layers.length })) };
+  })();
+
+  // flame:false 옵션 — 등급과 무관하게 불꽃 OFF
+  const optOff = (() => {
+    const c = bowPristine.clone(true);
+    const r = attachBowstring(c, { rarity: 'mythic', flame: false });
+    const f = r.getFlame();
+    const ok = f.active === false && r.report.pass.flameTier === true && r.report.ok === true;
+    r.dispose();
+    return { ok, active: f.active };
+  })();
+
+  const allReportsOk = rarityEntries.every((e) => e.res.report.ok === true && e.res.report.pass.flameTier === true
+    && e.res.report.pass.flameShader === true && e.res.report.pass.flameAnimate === true);
+  const frozen = FLAME_FROZEN_T == null ? true : rarityEntries.every((e) => Math.abs(e.res.getFlame().time - FLAME_FROZEN_T) <= std.updateTol);
+  const checks = {
+    tiersAuto, shaderGlsl, colors, intensityLadder, emberLadder, staticTiers, epicQuiet, mythicAura,
+    update: updateCheck.ok, drawBoost: drawCheck.ok, runtimeSwitch: runtime.ok, optOff: optOff.ok, allReportsOk, frozen
+  };
+  checks.allPass = Object.values(checks).every(Boolean);
+  probe.flameChecks = {
+    checks, updateCheck, drawCheck, runtime, optOff,
+    epicIntensity: I('epic'), setIntensity: I('set'),
+    emberCounts: Object.fromEntries(std.flameTiers.map((k) => [k, fl(k).emberCount])),
+    intensities: Object.fromEntries(std.flameTiers.map((k) => [k, I(k)])),
+    allPass: checks.allPass
+  };
+  updateFlameChips();
+}
+
+/* ───────────────────────── v2.3 불꽃 5종 클로즈업 보드 (?view=flame — 영웅·세트·전설·유니크·신화) ───────────────────────── */
+const FLAME_INFO_CARD = `
+  <section class="rcard fcard info" id="fcard-info" style="--tier:#ffd88c">
+    <div class="ihead">🔥 v2.3 불꽃 쉐이더 — 영웅부터 약하게</div>
+    <div class="ibody">
+      <div class="row"><span class="sw" style="background:#A855F7"></span><i style="color:#A855F7">영웅</i><span>약한 퍼플 마력 일렁임 · 미세 불씨 3개 · 노크 PointLight OFF (확실히 절제)</span></div>
+      <div class="row"><span class="sw" style="background:#10D97E"></span><i style="color:#10D97E">세트</i><span>은은한 에메랄드 마력 불꽃 · 불씨 12개</span></div>
+      <div class="row"><span class="sw" style="background:#F5C542"></span><i style="color:#F5C542">전설</i><span>선명한 황금빛 불꽃 #F5C542 → 백금 심 #FFFCEC · 미세 황금 불씨 28개</span></div>
+      <div class="row"><span class="sw" style="background:#FF6D1A"></span><i style="color:#FF6D1A">유니크</i><span>강렬한 주황 화염 #FF6D1A → 노란 심 #FFF37A · 활발한 불씨 44개</span></div>
+      <div class="row"><span class="sw" style="background:#E53935"></span><i style="color:#E53935">신화</i><span>진홍빛 지옥불 이중 오라 #E53935 → 백적 심 #FFF1EC · inner+outer+aura 3층 · 맹렬한 불씨 64개</span></div>
+      <div class="row" style="margin-top:9px"><b>GLSL</b><span>AdditiveBlending · 3D value-noise fbm 난류 2층 + 사인 물결 + 깜빡임 + 정점 실루엣 일렁임</span></div>
+      <div class="row"><b>update(dt)</b><span>uTime 누적(렌더 비용 uniform 1개) · ?t= 피크 프레임 고정 · ?shot=1 자동 피크</span></div>
+      <div class="row"><b>setDraw(t)</b><span>당김에 따라 불꽃 강도·두께가 살짝 고조 (draw 1.0 → 강도 +22~65% · 두께 +10~28%)</span></div>
+      <div class="row"><b>일반~희귀</b><span>불꽃 OFF — 차분한 정적 실 유지</span></div>
+    </div>
+  </section>`;
+
+function flameCardHTML(key) {
+  const p = BOWSTRING_RARITIES[key];
+  return `<section class="rcard fcard" id="fcard-${key}" style="--tier:${p.palette}">
+    <div class="raccent" style="background:${p.palette};color:${p.palette}"></div>
+    <div class="rhead"><span class="rrank">${p.rank}</span><span class="rname">${p.name}</span><span class="ren">${p.key}</span><span class="rswatch" style="background:${p.palette}"></span></div>
+    <div class="rbadge on" id="fbadge-${key}" style="color:${p.palette};border-color:${p.palette};box-shadow:0 0 14px ${hexRgba(p.palette, 0.38)};"><b>🔥 불꽃 ON</b><small>${p.flame.label}</small></div>
+    <div class="rchip" id="fchip-${key}">…</div>
+    <div class="rfoot" id="ffoot-${key}">…</div>
+  </section>`;
+}
+
+function buildFlameBoard() {
+  if (flameBuilt) return;
+  flameBuilt = true;
+  buildRarityBoard();
+  const board = document.getElementById('flame-board');
+  board.innerHTML = FLAME_KEYS.map(flameCardHTML).join('') + FLAME_INFO_CARD;
+  // 클로즈업 카메라 — V자 꼭지점(노크)과 양쪽 불꽃 팔이 크게 보이도록 확대
+  const flameCenter = chordMid.clone().addScaledVector(V3(fit.drawDir), FLAME_DRAW * fit.maxDrawM * 0.52).addScaledVector(V3(fit.bellyDir), 0.03);
+  const FLAME_VIEW_H = 0.46;
+  const cards = [];
+  for (const key of FLAME_KEYS) {
+    const e = rarityEntries.find((x) => x.key === key);
+    const p = BOWSTRING_RARITIES[key];
+    views.push({ name: 'flame-' + key, layer: e.layer, center: [flameCenter.x, flameCenter.y, flameCenter.z], height: FLAME_VIEW_H, az: azDeg, el: elDeg });
+    const f = e.res.getFlame();
+    const chip = document.getElementById('fchip-' + key);
+    if (chip) {
+      chip.innerHTML = `<span class="on">강도 ${num(f.baseIntensity)}</span><span class="on">불씨 ${f.emberCount}개</span><span>${f.layers.map((l) => l.replace('flame', '').toLowerCase()).join(' + ')}</span><span>draw +${num(f.drawBoost * 100, 0)}% / 두께 +${num(p.flame.drawRadiusBoost * 100, 0)}%</span>`;
+    }
+    const foot = document.getElementById('ffoot-' + key);
+    if (foot) {
+      foot.innerHTML = `<span class="rhex"><i style="background:${p.palette}"></i>${p.palette}</span> · 심 ${f.colors.core} → ${f.colors.outer}${f.colors.auraColor ? ' → 오라 ' + f.colors.auraColor : ''}<br>` +
+        `${p.name} · ${p.flame.label} · 불씨 ${f.emberCount}개 · ${f.shader.type} Additive·fbm · t=${num(f.time, 2)}s`;
+    }
+    cards.push({
+      key, name: p.name, palette: p.palette, label: p.flame.label,
+      active: f.active, layers: f.layers.slice(), baseIntensity: f.baseIntensity, effectiveIntensity: f.effectiveIntensity,
+      emberCount: f.emberCount, emberVisible: f.emberVisible, time: f.time, timeUniform: f.timeUniform,
+      colors: f.colors, thicknessM: f.thicknessM, reportOk: e.res.report.ok, pass: e.res.report.pass,
+      badge: (document.querySelector('#fbadge-' + key + ' b') || {}).textContent || '',
+      foot: foot ? foot.textContent : '', chip: chip ? chip.textContent : ''
+    });
+  }
+  const std = BOWSTRING_FLAME_STANDARD;
+  const expectedKo = { epic: '영웅', set: '세트', legendary: '전설', unique: '유니크', mythic: '신화' };
+  const expectedPal = { epic: '#A855F7', set: '#10D97E', legendary: '#F5C542', unique: '#FF6D1A', mythic: '#E53935' };
+  const c = (k) => cards.find((x) => x.key === k) || {};
+  const checks = {
+    fiveCards: cards.length === 5 && cards.every((x, i) => x.key === FLAME_KEYS[i]),
+    namesKo: cards.every((x) => x.name === expectedKo[x.key] && x.foot.includes(expectedKo[x.key])),
+    badges: cards.every((x) => x.badge.includes('불꽃 ON') && x.foot.includes('불씨')),
+    palette: cards.every((x) => x.palette === expectedPal[x.key] && x.foot.includes(expectedPal[x.key]) && x.colors.outer === expectedPal[x.key]),
+    flameActive: cards.every((x) => x.active === true && x.reportOk === true && x.pass.flameTier && x.pass.flameShader && x.pass.flameAnimate),
+    embers: cards.every((x) => x.emberCount === std.emberLadder[x.key]),
+    layers: cards.every((x) => x.layers.length === (x.key === 'mythic' ? std.mythicAuraLayers : 2)),
+    epicWeak: c('epic').baseIntensity >= std.epicMinFlameIntensity && c('epic').baseIntensity <= std.epicMaxFlameIntensity
+      && c('set').baseIntensity >= std.setMinFlameIntensity && c('set').baseIntensity > c('epic').baseIntensity * 1.5
+      && c('epic').emberCount >= std.epicEmberMin && c('epic').emberCount <= std.epicEmberMax
+      && c('legendary').baseIntensity > c('set').baseIntensity && c('unique').baseIntensity > c('legendary').baseIntensity
+      && c('mythic').baseIntensity > c('unique').baseIntensity && c('mythic').baseIntensity >= std.mythicMinFlameIntensity,
+    frozenT: FLAME_FROZEN_T == null ? true : cards.every((x) => Math.abs(x.time - FLAME_FROZEN_T) <= std.updateTol && Math.abs(x.timeUniform - FLAME_FROZEN_T) <= std.updateTol),
+    infoCard: !!document.getElementById('fcard-info') && (document.getElementById('fcard-info').textContent || '').includes('영웅부터 약하게')
+  };
+  checks.allPass = Object.values(checks).every(Boolean);
+  probe.flameView = {
+    view: 'flame', version: MODULE_VERSION, cards, checks, allPass: checks.allPass,
+    frozenT: FLAME_FROZEN_T, peakT: FLAME_PEAK_T, time: cards.length ? cards[0].time : 0,
+    labels: {
+      titleMain: (document.getElementById('title-main') || {}).textContent || '',
+      statsPass: (document.getElementById('stats-pass') || {}).textContent || '',
+      statsLine: (document.getElementById('stats-line') || {}).textContent || '',
+      cards: cards.map((x) => ({ key: x.key, name: x.name, badge: x.badge, foot: x.foot, chip: x.chip }))
+    }
+  };
+  updateFlameViewStats();
+  requestAnimationFrame(() => layout());
+}
+
+function updateFlameViewStats() {
+  const fv = probe.flameView;
+  if (!fv) return;
+  const c = fv.checks;
+  const okCount = Object.values(c).filter(Boolean).length;
+  setText('stats-pass', c.allPass ? `✔ ALL PASS · ${okCount}/${Object.keys(c).length} · 불꽃 5종 · v${MODULE_VERSION}` : `✘ FAIL · ${okCount}/${Object.keys(c).length} · 불꽃 5종`);
+  document.getElementById('stats-pass').classList.toggle('good', c.allPass);
+  setText('stats-line', `영웅 약한 퍼플(불씨 3) → 세트 에메랄드(12) → 전설 황금(28) → 유니크 주황(44) → 신화 진홍 이중 오라(64) · GLSL AdditiveBlending · update(dt)${FLAME_FROZEN_T != null ? ' · t=' + num(FLAME_FROZEN_T, 2) + 's 피크 고정' : ''} · setDraw 강도·두께 고조`);
+}
+
+/* ───────────────────────── 모드 전환 (기본 대기/당김 ↔ 등급 8단계 ↔ 불꽃 5종 클로즈업) ───────────────────────── */
 const modeToggle = document.getElementById('mode-toggle');
+const flameToggle = document.getElementById('flame-toggle');
 function setMode(mode, push) {
   const isRarity = mode === 'rarity';
+  const isFlame = mode === 'flame';
   document.body.classList.toggle('mode-rarity', isRarity);
-  probe.view = isRarity ? 'rarity' : 'default';
-  setText('title-main', isRarity
-    ? '다크엔진 활시위 모듈 v2.2 — 등급별 발광 8단계 (일반 ~ 신화)'
-    : '다크엔진 활시위 모듈 v2.2 — attachBowstring · setDraw(t) (v2.1 회귀)');
-  setText('title-sub', isRarity
-    ? '천상의 장궁 b15-wpn-celestial-bow-sf3d.glb · 8단계 등급 프리셋 · 세트 중간 오라 → 전설 이상 선명한 발광 + 노크 빛 · 신화 이중 오라'
-    : '천상의 장궁 b15-wpn-celestial-bow-sf3d.glb · 반투명 발광 시위 · 자동 팁 검출 · 대기(직선) ↔ 당김(V자) · 등급 8단계 비교는 우측 버튼');
+  document.body.classList.toggle('mode-flame', isFlame);
+  probe.view = isRarity ? 'rarity' : (isFlame ? 'flame' : 'default');
+  setText('title-main', isFlame
+    ? '다크엔진 활시위 모듈 v2.3 — 불꽃 쉐이더 5종 클로즈업 (영웅 ~ 신화)'
+    : (isRarity
+      ? '다크엔진 활시위 모듈 v2.3 — 등급별 발광·불꽃 8단계 (일반 ~ 신화)'
+      : '다크엔진 활시위 모듈 v2.3 — attachBowstring · setDraw(t) · update(dt) (v2.1 회귀)'));
+  setText('title-sub', isFlame
+    ? '천상의 장궁 b15-wpn-celestial-bow-sf3d.glb · 2×3 클로즈업 · 영웅 약한 퍼플(불씨 3) → 세트 → 전설 → 유니크 → 신화 이중 오라(64) · GLSL AdditiveBlending'
+    : (isRarity
+      ? '천상의 장궁 b15-wpn-celestial-bow-sf3d.glb · 8단계 등급 프리셋 · 세트 중간 오라 → 전설 이상 선명한 발광 + 노크 빛 · 신화 이중 오라 · 영웅~신화 불꽃 쉐이더'
+      : '천상의 장궁 b15-wpn-celestial-bow-sf3d.glb · 반투명 발광 시위 · 자동 팁 검출 · 대기(직선) ↔ 당김(V자) · 등급·불꽃 비교는 우측 버튼'));
   if (modeToggle) {
-    modeToggle.textContent = isRarity ? '↩ 대기/당김 비교 (v2.1)' : '🏆 등급 8단계 비교';
-    modeToggle.setAttribute('href', isRarity ? '?view=default' : '?view=rarity');
+    modeToggle.textContent = isRarity || isFlame ? '↩ 대기/당김 비교 (v2.1)' : '🏆 등급 8단계 비교';
+    modeToggle.setAttribute('href', isRarity || isFlame ? '?view=default' : '?view=rarity');
   }
-  if (isRarity) buildRarityBoard();
+  if (flameToggle) {
+    flameToggle.textContent = isFlame ? '🏆 등급 8단계 비교' : '🔥 불꽃 5종 클로즈업';
+    flameToggle.setAttribute('href', isFlame ? '?view=rarity' : '?view=flame');
+  }
+  if (isRarity || isFlame) buildRarityBoard();
+  if (isFlame) buildFlameBoard();
   layout();
-  if (isRarity && probe.rarityChecks) {
+  if (isFlame && probe.flameView) {
+    updateFlameViewStats();
+    updateFlameChips();
+  } else if (isRarity && probe.rarityChecks) {
     const c = probe.rarityChecks;
     const okCount = Object.values(c).filter(Boolean).length;
     setText('stats-pass', c.allPass ? `✔ ALL PASS · ${okCount}/${Object.keys(c).length} · 8등급 · v${MODULE_VERSION}` : `✘ FAIL · ${okCount}/${Object.keys(c).length} · 8등급`);
     document.getElementById('stats-pass').classList.toggle('good', c.allPass);
-    setText('stats-line', '일반~희귀 발광 OFF · 영웅 약한 퍼플 윤기 · 세트 중간 오라 · 전설 #F5C542 / 유니크 #FF6D1A 발광+노크 빛 · 신화 #E53935 이중 오라');
+    setText('stats-line', '일반~희귀 발광 OFF · 영웅 약한 퍼플 윤기 + 약한 불꽃 · 세트 중간 오라 · 전설 #F5C542 / 유니크 #FF6D1A 발광+노크 빛 · 신화 #E53935 이중 오라');
   } else {
     updateDefaultStats();
   }
   if (push) {
     const q = new URLSearchParams(location.search);
-    if (isRarity) q.set('view', 'rarity'); else q.delete('view');
+    if (isRarity) q.set('view', 'rarity'); else if (isFlame) q.set('view', 'flame'); else q.delete('view');
     history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q.toString() : ''));
   }
   requestAnimationFrame(() => layout());
 }
 if (modeToggle) modeToggle.addEventListener('click', (ev) => {
   ev.preventDefault();
-  setMode(probe.view === 'rarity' ? 'default' : 'rarity', true);
+  setMode(probe.view === 'default' ? 'rarity' : 'default', true);
+});
+if (flameToggle) flameToggle.addEventListener('click', (ev) => {
+  ev.preventDefault();
+  setMode(probe.view === 'flame' ? 'rarity' : 'flame', true);
 });
 
 /* ───────────────────────── 카메라 · 렌더 ───────────────────────── */
@@ -667,6 +998,7 @@ function cellIdFor(v) {
   if (v.name === 'rest') return 'cell-0';
   if (v.name === 'draw') return 'cell-1';
   if (v.name.startsWith('rarity-')) return 'rcard-' + v.name.slice(7);
+  if (v.name.startsWith('flame-')) return 'fcard-' + v.name.slice(6);
   return null;
 }
 
@@ -717,11 +1049,19 @@ function render() {
 
 /* ───────────────────────── 시작 ───────────────────────── */
 if (VIEW0 === 'rarity') setMode('rarity', false);
+else if (VIEW0 === 'flame') setMode('flame', false);
 layout();
 window.addEventListener('resize', () => layout());
 
+const flameClock = new THREE.Clock();
 let frameCount = 0;
 function loop() {
+  // v2.3 불꽃 update(dt) — 정지 캐처(FLAME_FROZEN_T 설정)면 고정 t 유지, 아니면 실시간 루프
+  const dt = FLAME_FROZEN_T == null ? Math.min(flameClock.getDelta(), 0.05) : 0;
+  if (dt > 0 && flameResList.length) {
+    for (const r of flameResList) r.update(dt);
+    probe.flameTime = flameResList[0].getFlame().time;
+  }
   render();
   frameCount++; probe.frames = frameCount;
   if (!probe.ready && frameCount >= 3) {
@@ -738,12 +1078,25 @@ window.__BOWSTRING_SET_DRAW__ = (t) => {
   const b = panelDraw.stringRes.setDraw(t);
   return { rest: a, draw: b, t };
 };
-window.__BOWSTRING_SET_MODE__ = (mode) => { setMode(mode === 'rarity' ? 'rarity' : 'default', true); return probe.view; };
+window.__BOWSTRING_SET_MODE__ = (mode) => { setMode(mode === 'rarity' ? 'rarity' : (mode === 'flame' ? 'flame' : 'default'), true); return probe.view; };
+window.__BOWSTRING_SET_FLAME_T__ = (t) => {
+  // 불꽃 시간을 임의 t(초)로 시킹 — 보드의 모든 불꽃 res 를 같은 시각으로 맞춤
+  const tt = Math.max(0, Number(t) || 0);
+  for (const r of flameResList) r.update(tt - r.getFlame().time);
+  probe.flameTime = tt;
+  return { t: tt };
+};
 window.__BOWSTRING_SET_RARITY__ = (key) => {
   const e = rarityEntries.find((x) => x.key === key);
   if (!e) return null;
   const r = e.res.setRarity(key);
   return { key: r.key, name: r.name, glowOn: r.glowOn, glowOpacity: r.glowOpacity, glow2Opacity: r.glow2Opacity, nockLight: r.nockLight };
+};
+window.__BOWSTRING_FLAME__ = (key, pointScale) => {
+  const e = rarityEntries.find((x) => x.key === key);
+  if (!e) return null;
+  if (pointScale != null) e.res.setFlamePointScale(Number(pointScale));
+  return e.res.getFlame();
 };
 window.__BOWSTRING_INFO__ = () => ({
   ready: probe.ready, frames: probe.frames, errors: probe.errors.slice(0, 10),
