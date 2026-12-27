@@ -1,6 +1,25 @@
 // ai_glb_lod_policy_v1.js
 // Pure ES module (0 external dependencies, no unseeded RNG)
-// Per-scene .glb triangle budgets & LOD selection policy — v1.1.0
+// Per-scene .glb triangle budgets & LOD selection policy — v1.2.0
+//
+// v1.2.0 (DOT 8092379964 LOD boundary fix):
+// - Numeric measured sums are preserved separately from policy/asset/load
+//   evidence. A measured number alone never confirms the selected LOD,
+//   its asset existence, or that it loaded.
+// - Confirmation binds, per visual asset: explicit measuredLodLevel equal
+//   to policy, availableLodLevels containing it, measuredIndexCount,
+//   selectedLodAssetId + selectedLodAssetVersion, and loadStatus 'loaded'
+//   + loadReceiptId (assetId already required with measured data).
+//   Missing evidence is HOLD (evidence incomplete); contradictory evidence
+//   (e.g. availableLodLevels excludes the claimed/policy LOD, or a load
+//   receipt without 'loaded') is HOLD with effectiveLodLevel null.
+// - Aggregate verdicts prioritize any row hold over measured-within /
+//   partial / estimate verdicts; measured totals stay reported as numbers.
+// - Empty scene (0 items) is EMPTY_SCENE_NO_ASSETS, distinct from an
+//   accessory-only STAT_ONLY_WITHIN_BUDGET scene.
+// - Note for future #842: real 3-stage LOD material groups / distance
+//   ordering are not checked here; this module only binds declared
+//   evidence, it does not inspect GLB material groups.
 //
 // v1.1.0 (DOT HOLD fix):
 // - Profile triangles are ESTIMATES, never measurements. Example that forced
@@ -38,7 +57,7 @@
 //   / extra own properties / Proxy traps that throw all fail closed.
 
 export const MODULE_ID = 'ai_glb_lod_policy_v1';
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
 export const MAX_SAFE_TRIS = 50000000;
 export const MAX_ASSET_ENTRIES = 100000;
 export const MAX_INSTANCE_COUNT = 10000;
@@ -52,6 +71,7 @@ export const MODULE_META = Object.freeze({
   applied: false,
   estimateOnlyByDefault: true,
   measuredInputRequiredForBudgetConfirmation: true,
+  evidenceBindingRequiredForConfirmation: true,
 });
 
 export const ZERO_TRI_ACCESSORY_SLOTS = Object.freeze(['ring1', 'ring2', 'amulet', 'belt']);
@@ -62,6 +82,25 @@ export const BUDGET_POLICY = Object.freeze({
   callerMustCheck: 'withinBudget',
   unconfirmedWithinBudget: null,
   estimateOnlyWithinBudget: null,
+});
+
+export const EVIDENCE_POLICY = Object.freeze({
+  numericSumSeparateFromEvidence: true,
+  confirmationRequires: Object.freeze([
+    'assetId',
+    'measuredIndexCount',
+    'measuredLodLevelEqualsPolicy',
+    'availableLodLevelsIncludesPolicy',
+    'selectedLodAssetId',
+    'selectedLodAssetVersion',
+    'loadStatusLoaded',
+    'loadReceiptId',
+  ]),
+  missingEvidence: 'hold_evidence_incomplete',
+  contradictoryEvidence: 'hold_effective_lod_null',
+  aggregateHoldPriority: true,
+  emptySceneVerdict: 'EMPTY_SCENE_NO_ASSETS',
+  accessoryOnlyVerdict: 'STAT_ONLY_WITHIN_BUDGET',
 });
 
 export const DISTANCE_POLICY = Object.freeze({
@@ -155,6 +194,7 @@ const REQUEST_FIELDS = Object.freeze([
   'assetId', 'id', 'instanceCount',
   'measuredTris', 'measuredIndexCount', 'measuredLodLevel',
   'availableLodLevels', 'loadStatus',
+  'selectedLodAssetId', 'selectedLodAssetVersion', 'loadReceiptId',
   'textureBytesPerInstance', 'textureBytes',
   'memoryBytesPerInstance', 'memoryBytes',
 ]);
@@ -395,6 +435,20 @@ function resolveAsset(scene, fields, present) {
     if (!LOAD_STATUSES.includes(fields.loadStatus)) return fail('INVALID_LOAD_STATUS');
     loadStatus = fields.loadStatus;
   }
+  const stringField = (name, reason) => {
+    if (!has(name)) return { ok: true, value: null };
+    if (!isSafeString(fields[name])) return { ok: false, reason };
+    return { ok: true, value: fields[name] };
+  };
+  const lodAssetIdR = stringField('selectedLodAssetId', 'INVALID_SELECTED_LOD_ASSET_ID');
+  if (!lodAssetIdR.ok) return fail(lodAssetIdR.reason);
+  const lodAssetVersionR = stringField('selectedLodAssetVersion', 'INVALID_SELECTED_LOD_ASSET_VERSION');
+  if (!lodAssetVersionR.ok) return fail(lodAssetVersionR.reason);
+  const loadReceiptR = stringField('loadReceiptId', 'INVALID_LOAD_RECEIPT_ID');
+  if (!loadReceiptR.ok) return fail(loadReceiptR.reason);
+  const selectedLodAssetId = lodAssetIdR.value;
+  const selectedLodAssetVersion = lodAssetVersionR.value;
+  const loadReceiptId = loadReceiptR.value;
   const byteField = (canonical, alias) => {
     if (has(canonical) && has(alias) && fields[canonical] !== fields[alias]) {
       return { ok: false, reason: 'BYTE_FIELD_MISMATCH' };
@@ -442,17 +496,38 @@ function resolveAsset(scene, fields, present) {
     memoryBytes,
     availableLodLevels,
     availabilityKnown: availableLodLevels !== null,
+    selectedLodAssetId,
+    selectedLodAssetVersion,
+    loadReceiptId,
+    measuredIndexCountProvided: hasMeasuredIndex,
   };
 
   // --- accessory short-circuit, only after all validation above ---
   if (isAccessorySlot) {
+    const accHoldReasons = [];
+    if (measuredLodLevel !== null && measuredLodLevel !== 'NONE_STAT_ONLY') {
+      accHoldReasons.push('MEASURED_LOD_DIFFERS_FROM_POLICY');
+    }
+    if (availableLodLevels !== null && availableLodLevels.length > 0
+      && !availableLodLevels.includes('NONE_STAT_ONLY')) {
+      accHoldReasons.push('AVAILABLE_LOD_CONTRADICTS_MEASURED');
+    }
+    if (loadReceiptId !== null && loadStatus !== 'loaded') {
+      accHoldReasons.push('LOAD_RECEIPT_CONTRADICTS_STATUS');
+    }
+    if (loadStatus === 'failed') accHoldReasons.push('LOAD_FAILED');
+    if (loadStatus === 'pending' || loadStatus === 'not_loaded') accHoldReasons.push('LOAD_PENDING');
+    const accHold = accHoldReasons.length > 0;
     return deepFreeze({
       ...base,
       lodLevel: 'NONE_STAT_ONLY',
       plannedLodLevel: 'NONE_STAT_ONLY',
       effectiveLodLevel: 'NONE_STAT_ONLY',
-      lodAssetStatus: 'stat_only',
-      lodPolicyMet: true,
+      lodAssetStatus: accHold ? 'stat_only_hold' : 'stat_only',
+      evidenceStatus: accHold ? 'contradiction_or_load_hold' : 'stat_only',
+      evidenceComplete: !accHold,
+      confirmed: !accHold,
+      lodPolicyMet: !accHold,
       triangles: 0,
       trianglesPerInstance: 0,
       trianglesBasis: 'stat_only_zero',
@@ -470,8 +545,8 @@ function resolveAsset(scene, fields, present) {
       maxTextureSize: 0,
       attach3dVisual: false,
       statOnly: true,
-      hold: false,
-      holdReasons: [],
+      hold: accHold,
+      holdReasons: accHoldReasons,
       usableForRender: false,
     });
   }
@@ -498,36 +573,79 @@ function resolveAsset(scene, fields, present) {
     return fail('TRI_BUDGET_OVERFLOW');
   }
 
-  // --- does the selected LOD asset actually exist? ---
-  const measuredForPolicyLod = hasMeasured
-    && (measuredLodLevel === null || measuredLodLevel === lodLevel);
+  // --- does the selected LOD asset actually exist, and is it loaded? ---
+  // Numeric measured values above are preserved regardless; they are not
+  // evidence of LOD identity, asset existence, or load state by themselves.
   const declaredAvailable = availableLodLevels !== null && availableLodLevels.includes(lodLevel);
+  // Excluding the policy LOD contradicts only an implied policy claim
+  // (measured number with no explicit measuredLodLevel, or a selected-asset
+  // claim). An explicit measured LOD is checked against availability below
+  // and against policy as a mismatch, not as an availability contradiction.
+  const availabilityContradicts = availableLodLevels !== null && !declaredAvailable
+    && ((hasMeasured && measuredLodLevel === null)
+      || (!hasMeasured && selectedLodAssetId !== null));
+  const measuredAvailabilityContradicts = hasMeasured && measuredLodLevel !== null
+    && availableLodLevels !== null && !availableLodLevels.includes(measuredLodLevel);
+  const receiptContradicts = loadReceiptId !== null && loadStatus !== 'loaded';
+  const contradiction = availabilityContradicts || measuredAvailabilityContradicts || receiptContradicts;
+
+  const missingEvidence = [];
+  if (hasMeasured) {
+    if (measuredLodLevel === null) missingEvidence.push('MEASURED_LOD_LEVEL_MISSING');
+    if (!hasMeasuredIndex) missingEvidence.push('MEASURED_INDEX_COUNT_MISSING');
+    if (availableLodLevels === null) missingEvidence.push('AVAILABLE_LOD_LEVELS_MISSING');
+    if (selectedLodAssetId === null) missingEvidence.push('SELECTED_LOD_ASSET_ID_MISSING');
+    if (selectedLodAssetVersion === null) missingEvidence.push('SELECTED_LOD_ASSET_VERSION_MISSING');
+    if (loadStatus !== 'loaded') missingEvidence.push('LOAD_NOT_CONFIRMED_LOADED');
+    if (loadReceiptId === null) missingEvidence.push('LOAD_RECEIPT_MISSING');
+  }
+  const evidenceComplete = hasMeasured && !contradiction
+    && measuredLodLevel === lodLevel && missingEvidence.length === 0;
+
   let lodAssetStatus;
   let effectiveLodLevel;
+  let evidenceStatus;
   const holdReasons = [];
-  if (hasMeasured && measuredLodLevel !== null && measuredLodLevel !== lodLevel) {
+  if (contradiction) {
+    lodAssetStatus = 'evidence_contradiction_hold';
+    effectiveLodLevel = null;
+    evidenceStatus = 'contradiction';
+    if (measuredAvailabilityContradicts) holdReasons.push('AVAILABLE_LOD_CONTRADICTS_MEASURED');
+    else if (availabilityContradicts) holdReasons.push('AVAILABLE_LOD_EXCLUDES_SELECTED');
+    if (receiptContradicts) holdReasons.push('LOAD_RECEIPT_CONTRADICTS_STATUS');
+  } else if (hasMeasured && measuredLodLevel !== null && measuredLodLevel !== lodLevel) {
     lodAssetStatus = 'measured_different_lod';
     effectiveLodLevel = measuredLodLevel;
+    evidenceStatus = 'policy_mismatch';
     holdReasons.push('MEASURED_LOD_DIFFERS_FROM_POLICY');
-  } else if (measuredForPolicyLod) {
+  } else if (evidenceComplete) {
     lodAssetStatus = 'measured';
     effectiveLodLevel = lodLevel;
+    evidenceStatus = 'complete';
+  } else if (hasMeasured) {
+    lodAssetStatus = 'measured_evidence_incomplete_hold';
+    effectiveLodLevel = measuredLodLevel === lodLevel ? lodLevel : null;
+    evidenceStatus = 'incomplete';
+    holdReasons.push('LOD_EVIDENCE_INCOMPLETE');
   } else if (lodLevel === 'LOD0_ORIGINAL') {
     lodAssetStatus = 'original_unmeasured';
     effectiveLodLevel = lodLevel;
+    evidenceStatus = 'unmeasured';
   } else if (declaredAvailable) {
     lodAssetStatus = 'declared_available_unmeasured';
     effectiveLodLevel = lodLevel;
+    evidenceStatus = 'unmeasured';
   } else {
-    // No verified LOD1/LOD2 asset: HOLD, never a usable lightweight claim.
     lodAssetStatus = 'unsupported_hold';
     effectiveLodLevel = null;
+    evidenceStatus = 'unsupported';
     holdReasons.push('LOD_ASSET_UNSUPPORTED');
   }
   if (loadStatus === 'failed') holdReasons.push('LOAD_FAILED');
   if (loadStatus === 'pending' || loadStatus === 'not_loaded') holdReasons.push('LOAD_PENDING');
   const hold = holdReasons.length > 0;
   const unsupported = lodAssetStatus === 'unsupported_hold';
+  const confirmed = evidenceComplete && !hold;
 
   return deepFreeze({
     ...base,
@@ -535,7 +653,11 @@ function resolveAsset(scene, fields, present) {
     plannedLodLevel: lodLevel,
     effectiveLodLevel,
     lodAssetStatus,
-    lodPolicyMet: effectiveLodLevel === lodLevel,
+    evidenceStatus,
+    evidenceComplete,
+    confirmed,
+    missingEvidence,
+    lodPolicyMet: effectiveLodLevel === lodLevel && !contradiction,
     // triangles = measured total when measured, otherwise the ESTIMATE.
     // trianglesBasis / estimated / estimateOnly always say which.
     triangles: hasMeasured ? measuredTriangles : estimatedTriangles,
@@ -548,7 +670,7 @@ function resolveAsset(scene, fields, present) {
     estimatedIndexCountPerInstance: estimatedTrianglesPerInstance * 3,
     measuredTrianglesPerInstance: hasMeasured ? measuredTrisPerInstance : null,
     measuredTriangles,
-    measuredLodLevel: hasMeasured ? (measuredLodLevel || lodLevel) : null,
+    measuredLodLevel: hasMeasured ? measuredLodLevel : null,
     measuredLodLevelProvided: measuredLodLevel !== null,
     actualIndexCountPerInstance: hasMeasured ? measuredIndexCountPerInstance : null,
     actualIndexCount: hasMeasured ? measuredIndexCountPerInstance * instanceCount : null,
@@ -601,6 +723,10 @@ export function evaluateSceneBudget(sceneId, assets) {
   let loadPendingCount = 0;
   let unsupportedLodCount = 0;
   let holdCount = 0;
+  let confirmedCount = 0;
+  let evidenceIncompleteCount = 0;
+  let evidenceContradictionCount = 0;
+  let policyMismatchCount = 0;
   let totalTextureBytes = null;
   let totalMemoryBytes = null;
   let textureCoverageCount = 0;
@@ -635,6 +761,10 @@ export function evaluateSceneBudget(sceneId, assets) {
     if (pick.loadStatus === 'pending' || pick.loadStatus === 'not_loaded') loadPendingCount += 1;
     if (pick.lodAssetStatus === 'unsupported_hold') unsupportedLodCount += 1;
     if (pick.hold) holdCount += 1;
+    if (pick.confirmed && !pick.statOnly) confirmedCount += 1;
+    if (pick.evidenceStatus === 'incomplete') evidenceIncompleteCount += 1;
+    if (pick.evidenceStatus === 'contradiction') evidenceContradictionCount += 1;
+    if (pick.evidenceStatus === 'policy_mismatch') policyMismatchCount += 1;
     if (pick.textureBytes !== null) {
       totalTextureBytes = (totalTextureBytes || 0) + pick.textureBytes;
       textureCoverageCount += 1;
@@ -651,17 +781,31 @@ export function evaluateSceneBudget(sceneId, assets) {
   const unmeasuredVisualCount = visualCount - measuredCount;
   const estimateOnly = visualCount > 0 && measuredCount === 0;
   const partialMeasured = measuredCount > 0 && unmeasuredVisualCount > 0;
-  const confirmed = unmeasuredVisualCount === 0 && loadFailedCount === 0 && loadPendingCount === 0;
-  const measuredWithinBudget = confirmed ? measuredTotalTris <= scene.maxTotalTris : null;
+  const isEmptyScene = resolved.length === 0;
+  const isAccessoryOnlyScene = visualCount === 0 && accessoryCount > 0;
+  const numericMeasuredWithinBudget = visualCount > 0 && unmeasuredVisualCount === 0
+    ? measuredTotalTris <= scene.maxTotalTris
+    : null;
+  const confirmed = holdCount === 0 && loadFailedCount === 0 && loadPendingCount === 0
+    && (isAccessoryOnlyScene
+      || (visualCount > 0 && confirmedCount === visualCount));
+  const measuredWithinBudget = confirmed
+    ? (isAccessoryOnlyScene ? true : numericMeasuredWithinBudget)
+    : null;
   const estimatedWithinBudget = estimatedTotalTris <= scene.maxTotalTris;
 
   let budgetVerdict;
-  if (loadFailedCount > 0) budgetVerdict = 'HOLD_LOAD_FAILURE';
+  if (isEmptyScene) budgetVerdict = 'EMPTY_SCENE_NO_ASSETS';
+  else if (loadFailedCount > 0) budgetVerdict = 'HOLD_LOAD_FAILURE';
   else if (loadPendingCount > 0) budgetVerdict = 'HOLD_LOAD_PENDING';
-  else if (visualCount === 0) budgetVerdict = 'STAT_ONLY_WITHIN_BUDGET';
+  else if (evidenceContradictionCount > 0) budgetVerdict = 'HOLD_EVIDENCE_CONTRADICTION';
+  else if (policyMismatchCount > 0) budgetVerdict = 'HOLD_MEASURED_LOD_DIFFERS_FROM_POLICY';
+  else if (evidenceIncompleteCount > 0) budgetVerdict = 'HOLD_LOD_EVIDENCE_INCOMPLETE';
+  else if (unsupportedLodCount > 0 && measuredCount === 0) budgetVerdict = 'HOLD_UNSUPPORTED_LOD_ESTIMATE_ONLY';
+  else if (holdCount > 0) budgetVerdict = 'HOLD_UNCONFIRMED';
+  else if (isAccessoryOnlyScene) budgetVerdict = 'STAT_ONLY_WITHIN_BUDGET';
   else if (confirmed) budgetVerdict = measuredWithinBudget ? 'MEASURED_WITHIN_BUDGET' : 'MEASURED_OVER_BUDGET';
   else if (partialMeasured) budgetVerdict = 'PARTIAL_MEASURED_UNCONFIRMED';
-  else if (unsupportedLodCount > 0) budgetVerdict = 'HOLD_UNSUPPORTED_LOD_ESTIMATE_ONLY';
   else budgetVerdict = 'ESTIMATE_ONLY_UNCONFIRMED';
 
   // LD-01 soft flag: ok stays true even on a measured overrun; the caller
@@ -673,14 +817,19 @@ export function evaluateSceneBudget(sceneId, assets) {
     sceneId: scene.sceneId,
     // Compat field: measured total when confirmed, otherwise the estimate.
     // totalTrisBasis always states which; never treat estimate as actual.
-    totalTris: confirmed ? measuredTotalTris : estimatedTotalTris,
-    totalTrisBasis: confirmed ? 'measured' : (partialMeasured ? 'partial_estimated' : 'estimated'),
+    totalTris: confirmed && visualCount > 0 ? measuredTotalTris : estimatedTotalTris,
+    totalTrisBasis: isEmptyScene ? 'empty_no_assets'
+      : (confirmed && visualCount > 0 ? 'measured'
+        : (isAccessoryOnlyScene ? 'stat_only_zero'
+          : (partialMeasured ? 'partial_estimated' : 'estimated'))),
     estimatedTotalTris,
     measuredTotalTris: measuredCount > 0 || visualCount === 0 ? measuredTotalTris : null,
     measuredSubtotalTris: measuredTotalTris,
     budgetMaxTris: scene.maxTotalTris,
     withinBudget: measuredWithinBudget,
     withinBudgetConfirmed: confirmed,
+    numericMeasuredWithinBudget,
+    sceneEvidenceClass: isEmptyScene ? 'empty' : (isAccessoryOnlyScene ? 'accessory_only' : 'visual'),
     estimatedWithinBudget,
     overBudget: confirmed ? !measuredWithinBudget : null,
     estimatedOverBudget: !estimatedWithinBudget,
@@ -695,6 +844,10 @@ export function evaluateSceneBudget(sceneId, assets) {
     measuredAssetCount: measuredCount,
     unmeasuredVisualCount,
     unsupportedLodCount,
+    confirmedAssetCount: confirmedCount,
+    evidenceIncompleteCount,
+    evidenceContradictionCount,
+    policyMismatchCount,
     loadFailedCount,
     loadPendingCount,
     holdCount,

@@ -1,4 +1,4 @@
-// Regression QA for ai_glb_lod_policy_v1 v1.1.0 (DOT HOLD fix).
+// Regression QA for ai_glb_lod_policy_v1 v1.2.0 (DOT 8092379964 LOD boundary fix).
 // Run: node --test qa/test_batch9_lod_fix.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,9 +12,20 @@ import {
   evaluateSceneBudget,
 } from '../ai_glb_lod_policy_v1.js';
 
-test('version/meta: v1.1.0, verified/applied false', () => {
-  assert.equal(MODULE_VERSION, '1.1.0');
-  assert.equal(MODULE_META.version, '1.1.0');
+const fullEvidence = (lodLevel, tris, suffix = '1') => ({
+  measuredTris: tris,
+  measuredIndexCount: tris * 3,
+  measuredLodLevel: lodLevel,
+  availableLodLevels: [lodLevel],
+  selectedLodAssetId: `lod-asset-${suffix}`,
+  selectedLodAssetVersion: 'v-test-1',
+  loadStatus: 'loaded',
+  loadReceiptId: `load-receipt-${suffix}`,
+});
+
+test('version/meta: v1.2.0, verified/applied false', () => {
+  assert.equal(MODULE_VERSION, '1.2.0');
+  assert.equal(MODULE_META.version, '1.2.0');
   assert.equal(MODULE_META.verified, false);
   assert.equal(MODULE_META.applied, false);
   const r = selectLodForAsset({ sceneId: 'act1_small', assetCategory: 'armor', distanceMeters: 5 });
@@ -44,8 +55,7 @@ test('measured input decides budget: 12 armor measured 403,148 over budget, LD-0
     assetId: `armor-${i}`,
     assetCategory: 'armor',
     distanceMeters: 5,
-    measuredTris: i === 0 ? 33592 : 33596,
-    loadStatus: 'loaded',
+    ...fullEvidence('LOD0_ORIGINAL', i === 0 ? 33592 : 33596, String(i)),
   }));
   const b = evaluateSceneBudget('act1_small', assets);
   assert.equal(b.ok, true); // LD-01: overrun is a soft flag, not ok:false
@@ -60,7 +70,9 @@ test('measured input decides budget: 12 armor measured 403,148 over budget, LD-0
   assert.equal(b.resolved[0].assetId, 'armor-0');
   assert.equal(b.resolved[0].trianglesBasis, 'measured');
   assert.equal(b.resolved[0].actualIndexCount, 33592 * 3);
-  assert.equal(b.resolved[0].actualIndexCountBasis, 'derived_from_measured_tris');
+  assert.equal(b.resolved[0].actualIndexCountBasis, 'measured_index_count');
+  assert.equal(b.resolved[0].confirmed, true);
+  assert.equal(b.numericMeasuredWithinBudget, false);
 });
 
 test('measured index count, instance count, texture/memory kept distinct', () => {
@@ -68,8 +80,11 @@ test('measured index count, instance count, texture/memory kept distinct', () =>
     sceneId: 'act1_small', assetId: 'wpn-1', assetCategory: 'weapon',
     distanceMeters: 3, instanceCount: 4,
     measuredIndexCount: 30000, // 10,000 tris per instance
+    measuredLodLevel: 'LOD0_ORIGINAL',
+    availableLodLevels: ['LOD0_ORIGINAL'],
+    selectedLodAssetId: 'wpn-1-lod0', selectedLodAssetVersion: 'v-test-1',
     textureBytesPerInstance: 1024, memoryBytesPerInstance: 2048,
-    loadStatus: 'loaded',
+    loadStatus: 'loaded', loadReceiptId: 'load-wpn-1',
   });
   assert.equal(r.ok, true);
   assert.equal(r.measuredTrianglesPerInstance, 10000);
@@ -82,6 +97,8 @@ test('measured index count, instance count, texture/memory kept distinct', () =>
   assert.equal(r.memoryBytes, 8192);
   assert.equal(r.effectiveLodLevel, 'LOD0_ORIGINAL');
   assert.equal(r.lodAssetStatus, 'measured');
+  assert.equal(r.confirmed, true);
+  assert.equal(r.hold, false);
 
   const mismatch = selectLodForAsset({
     sceneId: 'act1_small', assetId: 'wpn-2', assetCategory: 'weapon',
@@ -99,7 +116,7 @@ test('measured index count, instance count, texture/memory kept distinct', () =>
 
 test('partial measured: withinBudget stays null', () => {
   const b = evaluateSceneBudget('act1_small', [
-    { assetId: 'a1', assetCategory: 'armor', distanceMeters: 5, measuredTris: 33596 },
+    { assetId: 'a1', assetCategory: 'armor', distanceMeters: 5, ...fullEvidence('LOD0_ORIGINAL', 33596) },
     { assetCategory: 'armor', distanceMeters: 5 },
   ]);
   assert.equal(b.ok, true);
@@ -273,7 +290,8 @@ test('load failure distinguished: measured but failed load holds the verdict', (
   assert.equal(b.loadFailedCount, 1);
   assert.equal(b.budgetVerdict, 'HOLD_LOAD_FAILURE');
   assert.equal(b.resolved[0].hold, true);
-  assert.deepEqual(b.resolved[0].holdReasons, ['LOAD_FAILED']);
+  assert.equal(b.resolved[0].holdReasons.includes('LOAD_FAILED'), true);
+  assert.equal(b.resolved[0].confirmed, false);
 
   const bad = selectLodForAsset({
     sceneId: 'act1_small', assetCategory: 'armor', distanceMeters: 5, loadStatus: 'maybe',
@@ -296,7 +314,7 @@ test('measured LOD differing from policy is flagged, budget uses actual measured
   assert.equal(r.triangles, 33596);
 });
 
-test('stat-only / empty scenes confirm within budget; outputs frozen', () => {
+test('stat-only scene confirms; empty scene is distinct and unconfirmed; outputs frozen', () => {
   const b = evaluateSceneBudget('act2_siege', [{ slotId: 'ring1' }, { slotId: 'amulet' }]);
   assert.equal(b.ok, true);
   assert.equal(b.withinBudget, true);
@@ -307,6 +325,128 @@ test('stat-only / empty scenes confirm within budget; outputs frozen', () => {
   assert.equal(Object.isFrozen(b.resolved[0]), true);
   const empty = evaluateSceneBudget('act1_small', []);
   assert.equal(empty.ok, true);
-  assert.equal(empty.withinBudget, true);
   assert.equal(empty.assetCount, 0);
+  assert.equal(empty.budgetVerdict, 'EMPTY_SCENE_NO_ASSETS');
+  assert.equal(empty.sceneEvidenceClass, 'empty');
+  assert.equal(empty.withinBudget, null);
+  assert.equal(empty.withinBudgetConfirmed, false);
+  assert.equal(b.sceneEvidenceClass, 'accessory_only');
+});
+
+test('DOT-1: act2 armor measuredTris=1000 alone does not confirm LOD2/load', () => {
+  const r = selectLodForAsset({
+    sceneId: 'act2_siege', assetId: 'armor-1', assetCategory: 'armor',
+    distanceMeters: 5, measuredTris: 1000,
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.measuredTriangles, 1000);
+  assert.equal(r.lodLevel, 'LOD2_LIGHTWEIGHT');
+  assert.equal(r.effectiveLodLevel, null);
+  assert.equal(r.measuredLodLevel, null);
+  assert.equal(r.confirmed, false);
+  assert.equal(r.hold, true);
+  assert.equal(r.lodAssetStatus, 'measured_evidence_incomplete_hold');
+  for (const m of ['MEASURED_LOD_LEVEL_MISSING', 'MEASURED_INDEX_COUNT_MISSING',
+    'AVAILABLE_LOD_LEVELS_MISSING', 'SELECTED_LOD_ASSET_ID_MISSING',
+    'SELECTED_LOD_ASSET_VERSION_MISSING', 'LOAD_NOT_CONFIRMED_LOADED',
+    'LOAD_RECEIPT_MISSING']) {
+    assert.equal(r.missingEvidence.includes(m), true, m);
+  }
+  const b = evaluateSceneBudget('act2_siege', [
+    { assetId: 'armor-1', assetCategory: 'armor', distanceMeters: 5, measuredTris: 1000 },
+  ]);
+  assert.equal(b.measuredTotalTris, 1000);
+  assert.equal(b.numericMeasuredWithinBudget, true);
+  assert.equal(b.withinBudget, null);
+  assert.equal(b.withinBudgetConfirmed, false);
+  assert.equal(b.hold, true);
+  assert.equal(b.budgetVerdict, 'HOLD_LOD_EVIDENCE_INCOMPLETE');
+});
+
+test('DOT-2: availableLodLevels=[LOD0] or [] contradicts measured LOD2 claim', () => {
+  for (const availableLodLevels of [['LOD0_ORIGINAL'], []]) {
+    const r = selectLodForAsset({
+      sceneId: 'act2_siege', assetId: 'armor-1', assetCategory: 'armor',
+      distanceMeters: 5, measuredTris: 1000, availableLodLevels,
+    });
+    assert.equal(r.ok, true);
+    assert.equal(r.measuredTriangles, 1000);
+    assert.equal(r.effectiveLodLevel, null);
+    assert.equal(r.confirmed, false);
+    assert.equal(r.hold, true);
+    assert.equal(r.lodAssetStatus, 'evidence_contradiction_hold');
+    const b = evaluateSceneBudget('act2_siege', [
+      { assetId: 'armor-1', assetCategory: 'armor', distanceMeters: 5, measuredTris: 1000, availableLodLevels },
+    ]);
+    assert.equal(b.budgetVerdict, 'HOLD_EVIDENCE_CONTRADICTION');
+    assert.equal(b.withinBudget, null);
+    assert.equal(b.measuredTotalTris, 1000);
+  }
+  const explicit = selectLodForAsset({
+    sceneId: 'act2_siege', assetId: 'armor-1', assetCategory: 'armor', distanceMeters: 5,
+    ...fullEvidence('LOD2_LIGHTWEIGHT', 1000), availableLodLevels: ['LOD0_ORIGINAL'],
+  });
+  assert.equal(explicit.effectiveLodLevel, null);
+  assert.equal(explicit.hold, true);
+  assert.equal(explicit.holdReasons.includes('AVAILABLE_LOD_CONTRADICTS_MEASURED'), true);
+});
+
+test('DOT-3: explicit measured LOD0 in act2 holds the aggregate verdict', () => {
+  const asset = {
+    assetId: 'armor-1', assetCategory: 'armor', distanceMeters: 5,
+    ...fullEvidence('LOD0_ORIGINAL', 1000),
+  };
+  const b = evaluateSceneBudget('act2_siege', [asset]);
+  assert.equal(b.resolved[0].hold, true);
+  assert.equal(b.resolved[0].effectiveLodLevel, 'LOD0_ORIGINAL');
+  assert.equal(b.measuredTotalTris, 1000);
+  assert.equal(b.numericMeasuredWithinBudget, true);
+  assert.equal(b.budgetVerdict, 'HOLD_MEASURED_LOD_DIFFERS_FROM_POLICY');
+  assert.equal(b.withinBudget, null);
+  assert.equal(b.withinBudgetConfirmed, false);
+  assert.equal(b.hold, true);
+});
+
+test('DOT-4: empty list is not stat-only; accessory-only is', () => {
+  const empty = evaluateSceneBudget('act2_siege', []);
+  assert.equal(empty.budgetVerdict, 'EMPTY_SCENE_NO_ASSETS');
+  assert.equal(empty.accessoryCount, 0);
+  assert.equal(empty.withinBudget, null);
+  const acc = evaluateSceneBudget('act2_siege', [{ slotId: 'ring1' }]);
+  assert.equal(acc.budgetVerdict, 'STAT_ONLY_WITHIN_BUDGET');
+  assert.equal(acc.accessoryCount, 1);
+  assert.equal(acc.withinBudget, true);
+  assert.equal(acc.withinBudgetConfirmed, true);
+});
+
+test('complete evidence confirms selected LOD; removing any piece holds', () => {
+  const asset = {
+    assetId: 'armor-1', assetCategory: 'armor', distanceMeters: 5,
+    ...fullEvidence('LOD2_LIGHTWEIGHT', 1000),
+  };
+  const b = evaluateSceneBudget('act2_siege', [asset]);
+  assert.equal(b.budgetVerdict, 'MEASURED_WITHIN_BUDGET');
+  assert.equal(b.withinBudget, true);
+  assert.equal(b.withinBudgetConfirmed, true);
+  assert.equal(b.hold, false);
+  assert.equal(b.resolved[0].effectiveLodLevel, 'LOD2_LIGHTWEIGHT');
+  assert.equal(b.resolved[0].selectedLodAssetId, 'lod-asset-1');
+  assert.equal(b.resolved[0].actualIndexCount, 3000);
+  for (const drop of ['measuredIndexCount', 'measuredLodLevel', 'availableLodLevels',
+    'selectedLodAssetId', 'selectedLodAssetVersion', 'loadReceiptId']) {
+    const partial = { ...asset };
+    delete partial[drop];
+    const r = evaluateSceneBudget('act2_siege', [partial]);
+    assert.equal(r.withinBudget, null, drop);
+    assert.equal(r.hold, true, drop);
+    assert.equal(r.measuredTotalTris, 1000, drop);
+  }
+  const notLoaded = evaluateSceneBudget('act2_siege', [{ ...asset, loadStatus: 'unknown' }]);
+  assert.equal(notLoaded.withinBudget, null);
+  assert.equal(notLoaded.hold, true);
+  const receiptOnly = selectLodForAsset({
+    sceneId: 'act2_siege', ...asset, loadStatus: 'unknown',
+  });
+  assert.equal(receiptOnly.effectiveLodLevel, null);
+  assert.equal(receiptOnly.holdReasons.includes('LOAD_RECEIPT_CONTRADICTS_STATUS'), true);
 });

@@ -122,3 +122,15 @@ node --test medieval-guild/src/gemini/batch9_v1/qa/test_batch9_v1.mjs
 - 공통: 배열 own data descriptor snapshot(getter 0회·holes/iterator/Proxy fail-closed), Proxy 예외 전파 없이 {ok:false}, create options silent default 제거.
 
 QA: 원본 9/9(정본 변경 2단언 갱신) + 모듈별 회귀 qa/test_batch9_*_fix.mjs.
+
+## v1.2.0 LOD 보완 (MUSE, DOT 8092379964 LOD 경계 4건 대응)
+
+LOD 모듈만 v1.2.0 (타 4모듈 v1.1.0 유지), `verified/applied=false`, Draft 유지·머지 금지·본편 0줄.
+
+- 수치 합산과 정책/자산/로드 증거 분리: `measuredTris`만으로 선택 LOD·자산 존재·로드를 확정하지 않음. 실측 수치는 `measuredTotalTris`/`numericMeasuredWithinBudget`로 보존하되, 증거 부족 시 `withinBudget=null`·HOLD.
+- 확정 결속: `assetId` + `measuredIndexCount` + 정책과 같은 명시 `measuredLodLevel` + 정책 LOD를 포함하는 `availableLodLevels` + `selectedLodAssetId`/`selectedLodAssetVersion` + `loadStatus:'loaded'` + `loadReceiptId`. 하나라도 없으면 `HOLD_LOD_EVIDENCE_INCOMPLETE`, `availableLodLevels=[LOD0]`/`[]` 등 모순이면 `HOLD_EVIDENCE_CONTRADICTION`·`effectiveLodLevel=null`.
+- 집계 hold 우선: 명시 실측 LOD0가 act2 정책 LOD2와 다르면 행 HOLD가 집계에도 반영돼 `HOLD_MEASURED_LOD_DIFFERS_FROM_POLICY` (기존 `MEASURED_WITHIN_BUDGET` 오확정 제거).
+- 빈 목록은 `EMPTY_SCENE_NO_ASSETS`(`withinBudget=null`)로, 장신구만 있는 `STAT_ONLY_WITHIN_BUDGET`와 구분.
+- 비고: 향후 #842 실 LOD 3단계 재질 그룹/거리 순서 검사는 별도이며, 본 모듈은 선언 증거 결속만 수행하고 GLB 재질 그룹을 검사하지 않음.
+
+QA: Batch9 전체 77/77 (LOD 회귀 20건, DOT 4건 + 완전 증거 확정/조각 제거 HOLD 포함).
