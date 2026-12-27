@@ -11,8 +11,12 @@
     · #9 선공/비선공 & 몰림 방지 AI (enemy_ai_balance) — 들쥐·슬라임 비선공 / 늑대·고블린 선공, 상한 2, 리쉬 12~14m
     · 시각 버그 ①: 마을 안전지대 회색 임시 몹 0 + 사냥터 .glb 몹 지면 접지(minY=0)
     · 시각 버그 ②: 모바일 844×390 유품 팝업 세로 넘침 0
+    · 2026-12-27 수정 검증:
+        - 동쪽 사냥터 전 몹 .glb 부착 · 절차 상자 폴백 숨김(같은 타입 2번째 이후 몹 GLB 로딩 경합 수정)
+        - wolf-2 스폰 (59.0, −2.5) — 안전지대 밖·수관 밖 열린 잔디
+        - 유품 팝업 "1단계 유품 · 공격력 +18" 표기 = 실제 스탯(equipBonus atk +18) 일치
 
-  산출(기본 → /workspace/downloads):
+  산출(기본 → /workspace/downloads · WIRED_PREFIX 로 파일 접두어 변경 가능):
     act1-wired-stats-bag.png       1440×900 — 가방/캐릭터 창 스탯 분배(+버튼) + 이동/공격 속도 표시
     act1-wired-village-clean.png   1440×900 — 마을 3인칭 백뷰 — 지붕·하늘 위 회색 몹 0
     act1-wired-east-field-mobs.png 1440×900 — 동쪽 사냥터 .glb 몹 접지 + 선공 추격
@@ -31,6 +35,8 @@ ARGS = ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '
 ANDROID_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36'
 DESKTOP_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
 DOWNLOADS = os.environ.get('WIRED_OUT', '/workspace/downloads')
+WIRED_PREFIX = os.environ.get('WIRED_PREFIX', 'act1-wired')
+PROBE_JSON = os.environ.get('WIRED_PROBE', os.path.join('/workspace/work', 'act1_wired_probe.json'))
 WORK = '/workspace/work'
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -139,7 +145,7 @@ def main():
                    floating: s.ai.mobs.filter(m => m.zone === 'village' && m.state !== 'dead').length }; }""")
         probe['village_clean'] = vc
         add('village-no-village-mobs', vc['villageMobs'] == 0 and vc['activeGroundMobs'] == 0, json.dumps(vc, ensure_ascii=False)[:220])
-        pg.screenshot(path=os.path.join(DOWNLOADS, 'act1-wired-village-clean.png'), timeout=120000)
+        pg.screenshot(path=os.path.join(DOWNLOADS, WIRED_PREFIX + '-village-clean.png'), timeout=120000)
         pg.evaluate("() => window.A1.setCamView(1)")
 
         # ── ② PR #844 #1-#3 · #5 · #9 · #10 — 동쪽 사냥터 존에서 실배선 검증 ──
@@ -157,6 +163,21 @@ def main():
         add('east-glb-mobs-grounded', len(em['mobs']) == 10 and em['groundN'] == 10 and em['groundErr'] < 0.002 and sum(1 for m in em['mobs'] if m['glb']) >= 6,
             '동쪽 사냥터 몹 %d · glb %d · 접지 maxErr=%.4f' % (len(em['mobs']), sum(1 for m in em['mobs'] if m['glb']), em['groundErr']))
 
+        # 2026-12-27 — 같은 타입 2번째 이후 몹 GLB 로딩 경합 수정: .glb 있는 타입(들쥐·어린 늑대·고블린) 7마리 전부 mobGlb 부착 + 절차 상자 폴백 숨김
+        try:
+            pg.wait_for_function("""() => { const out = []; window.Act1World.scene.traverse(o => { if (!o.isGroup || !o.userData || !o.userData.parts) return; let p = o.parent, inner = false; while (p) { if (p.userData && p.userData.parts) { inner = true; break; } p = p.parent; } if (inner) return; let glb = false; o.children.forEach(c => { if (c.name === 'mobGlb') glb = true; }); out.push(glb); }); return out.length >= 10 && out.filter(Boolean).length >= 7; }""", timeout=15000, polling=250)
+        except Exception:
+            pass
+        gl = pg.evaluate("""() => { const out = []; window.Act1World.scene.traverse(o => { if (!o.isGroup || !o.userData || !o.userData.parts) return; let p = o.parent, inner = false; while (p) { if (p.userData && p.userData.parts) { inner = true; break; } p = p.parent; } if (inner) return; let glb = false, procVis = null; o.children.forEach(c => { if (c.name === 'mobGlb') glb = true; else if (c.type === 'Group') procVis = c.visible; }); const q = o.getWorldPosition(new window.THREE.Vector3()); out.push({ x: Math.round(q.x * 100) / 100, z: Math.round(q.z * 100) / 100, glb: glb, procVisible: procVis }); }); return out; }""")
+        probe['east_glb_attach'] = gl
+        gl_ok = sum(1 for m in gl if m['glb'] and m['procVisible'] is False)
+        gl_proc_ok = sum(1 for m in gl if (not m['glb']) and m['procVisible'] is True)
+        add('east-mobs-all-glb-no-box-fallback', len(gl) == 10 and gl_ok == 7 and gl_proc_ok == 3,
+            '몹 루트 %d · mobGlb 부착+폴백 숨김 %d/7 · GLB 없는 잿빛 슬라임 절차 메쉬 유지 %d/3 · 폴백 잔존 %d' % (len(gl), gl_ok, gl_proc_ok, sum(1 for m in gl if m['glb'] and m['procVisible'] is not False)))
+        w2 = [m for m in gl if abs(m['x'] - 59.0) < 0.05 and abs(m['z'] + 2.5) < 0.05]
+        add('east-wolf2-open-ground-spawn', len(w2) == 1 and w2[0]['glb'] is True,
+            'wolf-2 홈 (59.0, −2.5) 열린 잔디 — 안전지대(68.6, −3.4 r 7.4) 밖 · 수관 밖 · glb=%s' % (w2[0]['glb'] if w2 else None))
+
         # 레벨업(+3점) + 자동 서임 배너 — exp 60(×2 곡선) 바로 앞에서 들쥐 1마리 처치
         lv0 = pg.evaluate("() => { window.A1.S.exp = 55; return { lv: window.A1.S.level, exp: window.A1.S.exp, pts: window.A1.statsState().stats.unspentPoints }; }")
         pg.evaluate("() => window.A1.cheatKillNearest(1)")
@@ -168,7 +189,7 @@ def main():
             'Lv%d · earned=%d · unspent=%d · stats=%s' % (cer['stat']['level'], cer['stat']['earnedPoints'], cer['stat']['unspentPoints'], cer['stat']['stats']))
         add('rank-ceremony-auto', cer['rank']['active'] is True and cer['rank']['bannerVisible'] is True and cer['rank']['title'] == '수습 순례 기사' and cer['rank']['durationMs'] == 2500,
             json.dumps(cer['rank'], ensure_ascii=False)[:200])
-        pg.screenshot(path=os.path.join(DOWNLOADS, 'act1-wired-rank-ceremony.png'), timeout=120000)
+        pg.screenshot(path=os.path.join(DOWNLOADS, WIRED_PREFIX + '-rank-ceremony.png'), timeout=120000)
         pg.wait_for_timeout(2300)
         cer_end = pg.evaluate("() => window.A1.rankCeremonyState()")
         add('rank-ceremony-ends-2.5s', cer_end['active'] is False and cer_end['bannerVisible'] is False, json.dumps(cer_end, ensure_ascii=False)[:160])
@@ -223,7 +244,7 @@ def main():
             '선공 추격 %d/%s · states=%s · stagger=%s · 접지Err=%.4f' % (ef['chasers'], ef['cap'], ef['states'], ef['stagger'], ef['groundErr']))
         pg.evaluate("() => { const p = window.A1.player; p.x = 70.4; p.z = 6.2; p.yaw = 0.4; window.A1.setCamYaw(0.5); }")
         pg.wait_for_timeout(700)
-        pg.screenshot(path=os.path.join(DOWNLOADS, 'act1-wired-east-field-mobs.png'), timeout=120000)
+        pg.screenshot(path=os.path.join(DOWNLOADS, WIRED_PREFIX + '-east-field-mobs.png'), timeout=120000)
 
         # 비선공 — 들쥐 옆에 서 있어도 대기
         pass_target = pg.evaluate("""() => { const s = window.A1.debugState(); const p = s.playerPos; const ms = s.ai.mobs.filter(m => m.zone === 'east' && (m.enemyType === 'field_mouse' || m.enemyType === 'ash_slime'));
@@ -274,7 +295,7 @@ def main():
             '클릭 전 %s → 후 %s · 힘 %s→%s 체력 %s→%s · maxHp %s→%s atk %s→%s' % (bs0['unspent'], bs1['unspent'], bs0['str'], bs1['str'], bs0['st']['stats']['stats']['vit'], bs1['vit'], bs0['st']['maxHp'], bs1['st']['maxHp'], bs0['st']['atk'], bs1['st']['atk']))
         add('stats-speed-display-single-formula', '이동 속도 104%' in bs1['move'] and 'm/s' in bs1['move'] and '공격 속도 100%' in bs1['atk'] and '한손검' in bs1['atk'] and abs(bs1['st']['playerSpeed'] - 4.368) < 0.002 and abs(bs1['st']['atkCdBase'] - 0.58) < 0.002,
             '표시 이속="%s" 공속="%s" · player.speed=%.3f atkCd=%.3f' % (bs1['move'], bs1['atk'], bs1['st']['playerSpeed'], bs1['st']['atkCdBase']))
-        pg.screenshot(path=os.path.join(DOWNLOADS, 'act1-wired-stats-bag.png'), timeout=120000)
+        pg.screenshot(path=os.path.join(DOWNLOADS, WIRED_PREFIX + '-stats-bag.png'), timeout=120000)
         pg.evaluate("() => window.A1.closeBag()")
         pg.wait_for_timeout(200)
         probe['console_all'] = errs_all[:20]
@@ -310,17 +331,27 @@ def main():
         mpg.wait_for_function("() => !document.getElementById('a1ItemPop').classList.contains('a1-hidden')", timeout=6000)
         mpg.wait_for_timeout(450)
         pop = mpg.evaluate("""() => { const p = document.getElementById('a1ItemPop'); const c = p.querySelector('.a1-item-card'); const r = c.getBoundingClientRect();
-          return { name: document.getElementById('popName').textContent.trim(), rect: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)], fits: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1, scroll: c.scrollHeight, client: c.clientHeight, vw: innerWidth, vh: innerHeight, okInView: (() => { const b = document.getElementById('popOk').getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight + 1; })() }; }""")
+          return { name: document.getElementById('popName').textContent.trim(), tier: document.getElementById('popTier').textContent.replace(/\\s+/g, ' ').trim(), rect: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)], fits: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1, scroll: c.scrollHeight, client: c.clientHeight, vw: innerWidth, vh: innerHeight, okInView: (() => { const b = document.getElementById('popOk').getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight + 1; })() }; }""")
         probe['mobile_heirloom'] = pop
         add('mobile-heirloom-fits-844x390', pop['fits'] is True and pop['okInView'] is True and pop['vh'] == 390 and '녹슨 아버지의 쇠검' in pop['name'],
             'rect=%s fits=%s ok버튼 뷰포트 안=%s scroll=%d client=%d' % (pop['rect'], pop['fits'], pop['okInView'], pop['scroll'], pop['client']))
-        mpg.screenshot(path=os.path.join(DOWNLOADS, 'act1-wired-mobile-heirloom.png'), timeout=120000)
+        add('mobile-heirloom-tier-atk-18', '1단계 유품' in pop.get('tier', '') and '+18' in pop.get('tier', '') and '공격력 +0' not in pop.get('tier', ''),
+            '유품 팝업 등급줄="%s" (기획서 1단계 공격력 +18)' % pop.get('tier'))
+        mpg.screenshot(path=os.path.join(DOWNLOADS, WIRED_PREFIX + '-mobile-heirloom.png'), timeout=120000)
+        # 수령 후 실제 스탯 일치 — 공격력 = 기본 + 유품 +18
+        mpg.evaluate("() => document.getElementById('popOk').click()")
+        mpg.wait_for_function("() => window.A1.S.unlocked.attack === true", timeout=8000)
+        mpg.wait_for_timeout(300)
+        st_h = mpg.evaluate("() => { const d = window.A1.debugState(); const w = window.A1.S.equipped.weapon || {}; return { atk: d.atk, base: window.Act1Config.CLASSES[d.classId].base.atk, wStats: w.stats || null, wKind: w.kind || null, tierAtk: Array.prototype.slice.call(window.Act1Config.TIER_ATK) }; }")
+        probe['mobile_heirloom_stat'] = st_h
+        add('heirloom-stage1-atk-18-matches-stats', abs(st_h['atk'] - (st_h['base'] + 18)) < 0.05 and (st_h['wStats'] or {}).get('atk') == 18 and st_h['wKind'] == 'heirloom' and st_h['tierAtk'][0] == 18,
+            '공격력 %.1f = 기본 %s + 유품 %s · TIER_ATK=%s' % (st_h['atk'], st_h['base'], (st_h['wStats'] or {}).get('atk'), st_h['tierAtk']))
         add('mobile-console-errors-zero', len(errs_m) == 0, json.dumps(errs_m[:5], ensure_ascii=False)[:240])
         mctx.close()
         br.close()
     srv.shutdown()
     os.makedirs(WORK, exist_ok=True)
-    json.dump({'results': RESULTS, 'probe': probe}, open(os.path.join(WORK, 'act1_wired_probe.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    json.dump({'results': RESULTS, 'probe': probe}, open(PROBE_JSON, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     passed = sum(1 for r in RESULTS if r['ok'])
     print('\n========== act1 WIRED QA: %d PASS / %d FAIL ==========' % (passed, len(RESULTS) - passed), flush=True)
     for r in RESULTS:
