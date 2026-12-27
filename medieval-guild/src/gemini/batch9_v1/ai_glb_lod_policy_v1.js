@@ -1,6 +1,19 @@
 // ai_glb_lod_policy_v1.js
 // Pure ES module (0 external dependencies, no unseeded RNG)
-// Per-scene .glb triangle budgets & LOD selection policy — v1.2.0
+// Per-scene .glb triangle budgets & LOD selection policy — v1.3.0
+//
+// v1.3.0 (DOT 8107496500 declared-evidence boundary fix):
+// - A loadReceiptId is bound to one evidence tuple: selected asset id +
+//   version, measured LOD, measured index count, and loadRuntimeGeneration.
+//   Reusing one receipt across rows with any differing tuple field holds
+//   every row sharing it (HOLD_EVIDENCE_CONTRADICTION); identical tuples
+//   may share a receipt (shared resource). Missing runtime generation is
+//   incomplete evidence, never confirmed.
+// - Stat-only accessory slots carrying actual visual-load evidence
+//   (loaded status, selected LOD asset/version, load receipt, nonzero
+//   texture/memory bytes) contradict NONE_STAT_ONLY and HOLD instead of
+//   confirming STAT_ONLY. Declared-evidence checks only; real render-host
+//   proof remains verified/applied=false.
 //
 // v1.2.0 (DOT 8092379964 LOD boundary fix):
 // - Numeric measured sums are preserved separately from policy/asset/load
@@ -57,7 +70,7 @@
 //   / extra own properties / Proxy traps that throw all fail closed.
 
 export const MODULE_ID = 'ai_glb_lod_policy_v1';
-export const MODULE_VERSION = '1.2.0';
+export const MODULE_VERSION = '1.3.0';
 export const MAX_SAFE_TRIS = 50000000;
 export const MAX_ASSET_ENTRIES = 100000;
 export const MAX_INSTANCE_COUNT = 10000;
@@ -95,6 +108,8 @@ export const EVIDENCE_POLICY = Object.freeze({
     'selectedLodAssetVersion',
     'loadStatusLoaded',
     'loadReceiptId',
+    'loadRuntimeGeneration',
+    'receiptBoundToSingleEvidenceTuple',
   ]),
   missingEvidence: 'hold_evidence_incomplete',
   contradictoryEvidence: 'hold_effective_lod_null',
@@ -194,7 +209,7 @@ const REQUEST_FIELDS = Object.freeze([
   'assetId', 'id', 'instanceCount',
   'measuredTris', 'measuredIndexCount', 'measuredLodLevel',
   'availableLodLevels', 'loadStatus',
-  'selectedLodAssetId', 'selectedLodAssetVersion', 'loadReceiptId',
+  'selectedLodAssetId', 'selectedLodAssetVersion', 'loadReceiptId', 'loadRuntimeGeneration',
   'textureBytesPerInstance', 'textureBytes',
   'memoryBytesPerInstance', 'memoryBytes',
 ]);
@@ -449,6 +464,9 @@ function resolveAsset(scene, fields, present) {
   const selectedLodAssetId = lodAssetIdR.value;
   const selectedLodAssetVersion = lodAssetVersionR.value;
   const loadReceiptId = loadReceiptR.value;
+  const runtimeGenR = stringField('loadRuntimeGeneration', 'INVALID_LOAD_RUNTIME_GENERATION');
+  if (!runtimeGenR.ok) return fail(runtimeGenR.reason);
+  const loadRuntimeGeneration = runtimeGenR.value;
   const byteField = (canonical, alias) => {
     if (has(canonical) && has(alias) && fields[canonical] !== fields[alias]) {
       return { ok: false, reason: 'BYTE_FIELD_MISMATCH' };
@@ -499,6 +517,7 @@ function resolveAsset(scene, fields, present) {
     selectedLodAssetId,
     selectedLodAssetVersion,
     loadReceiptId,
+    loadRuntimeGeneration,
     measuredIndexCountProvided: hasMeasuredIndex,
   };
 
@@ -515,6 +534,13 @@ function resolveAsset(scene, fields, present) {
     if (loadReceiptId !== null && loadStatus !== 'loaded') {
       accHoldReasons.push('LOAD_RECEIPT_CONTRADICTS_STATUS');
     }
+    if (loadStatus === 'loaded' || selectedLodAssetId !== null
+      || selectedLodAssetVersion !== null || loadReceiptId !== null
+      || loadRuntimeGeneration !== null
+      || (textureBytesPerInstance !== null && textureBytesPerInstance > 0)
+      || (memoryBytesPerInstance !== null && memoryBytesPerInstance > 0)) {
+      accHoldReasons.push('STAT_ONLY_EVIDENCE_CONFLICT');
+    }
     if (loadStatus === 'failed') accHoldReasons.push('LOAD_FAILED');
     if (loadStatus === 'pending' || loadStatus === 'not_loaded') accHoldReasons.push('LOAD_PENDING');
     const accHold = accHoldReasons.length > 0;
@@ -524,7 +550,7 @@ function resolveAsset(scene, fields, present) {
       plannedLodLevel: 'NONE_STAT_ONLY',
       effectiveLodLevel: 'NONE_STAT_ONLY',
       lodAssetStatus: accHold ? 'stat_only_hold' : 'stat_only',
-      evidenceStatus: accHold ? 'contradiction_or_load_hold' : 'stat_only',
+      evidenceStatus: accHold ? 'contradiction' : 'stat_only',
       evidenceComplete: !accHold,
       confirmed: !accHold,
       lodPolicyMet: !accHold,
@@ -586,7 +612,8 @@ function resolveAsset(scene, fields, present) {
       || (!hasMeasured && selectedLodAssetId !== null));
   const measuredAvailabilityContradicts = hasMeasured && measuredLodLevel !== null
     && availableLodLevels !== null && !availableLodLevels.includes(measuredLodLevel);
-  const receiptContradicts = loadReceiptId !== null && loadStatus !== 'loaded';
+  const receiptContradicts = (loadReceiptId !== null && loadStatus !== 'loaded')
+    || (loadRuntimeGeneration !== null && loadReceiptId === null);
   const contradiction = availabilityContradicts || measuredAvailabilityContradicts || receiptContradicts;
 
   const missingEvidence = [];
@@ -598,6 +625,7 @@ function resolveAsset(scene, fields, present) {
     if (selectedLodAssetVersion === null) missingEvidence.push('SELECTED_LOD_ASSET_VERSION_MISSING');
     if (loadStatus !== 'loaded') missingEvidence.push('LOAD_NOT_CONFIRMED_LOADED');
     if (loadReceiptId === null) missingEvidence.push('LOAD_RECEIPT_MISSING');
+    if (loadRuntimeGeneration === null) missingEvidence.push('LOAD_RUNTIME_GENERATION_MISSING');
   }
   const evidenceComplete = hasMeasured && !contradiction
     && measuredLodLevel === lodLevel && missingEvidence.length === 0;
@@ -776,6 +804,48 @@ export function evaluateSceneBudget(sceneId, assets) {
       if (!Number.isSafeInteger(totalMemoryBytes)) return fail('BYTE_TOTAL_OVERFLOW', { index: i });
     }
     resolved.push(pick);
+  }
+
+  // Cross-row receipt binding: one receipt = one evidence tuple. Identical
+  // tuples may share (shared resource); any differing field holds all rows
+  // sharing that receipt. Measured numbers are preserved.
+  {
+    const byReceipt = new Map();
+    resolved.forEach((row, idx) => {
+      if (row.loadReceiptId === null) return;
+      const tuple = JSON.stringify([
+        row.selectedLodAssetId, row.selectedLodAssetVersion,
+        row.measuredLodLevel, row.actualIndexCountPerInstance,
+        row.loadRuntimeGeneration, row.loadStatus,
+      ]);
+      if (!byReceipt.has(row.loadReceiptId)) byReceipt.set(row.loadReceiptId, { tuples: new Set(), idxs: [] });
+      const g = byReceipt.get(row.loadReceiptId);
+      g.tuples.add(tuple); g.idxs.push(idx);
+    });
+    for (const g of byReceipt.values()) {
+      if (g.tuples.size <= 1) continue;
+      for (const idx of g.idxs) {
+        const row = resolved[idx];
+        if (row.holdReasons.includes('LOAD_RECEIPT_TUPLE_CONFLICT')) continue;
+        resolved[idx] = deepFreeze({
+          ...row,
+          confirmed: false,
+          evidenceComplete: false,
+          evidenceStatus: 'contradiction',
+          lodAssetStatus: row.statOnly ? 'stat_only_hold' : 'evidence_contradiction_hold',
+          effectiveLodLevel: row.statOnly ? row.effectiveLodLevel : null,
+          lodPolicyMet: false,
+          hold: true,
+          holdReasons: [...row.holdReasons, 'LOAD_RECEIPT_TUPLE_CONFLICT'],
+          usableForRender: false,
+        });
+      }
+    }
+    holdCount = resolved.filter((r) => r.hold).length;
+    confirmedCount = resolved.filter((r) => r.confirmed && !r.statOnly).length;
+    evidenceContradictionCount = resolved.filter((r) => r.evidenceStatus === 'contradiction').length;
+    evidenceIncompleteCount = resolved.filter((r) => r.evidenceStatus === 'incomplete').length;
+    policyMismatchCount = resolved.filter((r) => r.evidenceStatus === 'policy_mismatch').length;
   }
 
   const unmeasuredVisualCount = visualCount - measuredCount;

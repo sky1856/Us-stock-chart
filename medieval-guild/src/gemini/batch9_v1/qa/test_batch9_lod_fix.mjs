@@ -1,4 +1,4 @@
-// Regression QA for ai_glb_lod_policy_v1 v1.2.0 (DOT 8092379964 LOD boundary fix).
+// Regression QA for ai_glb_lod_policy_v1 v1.3.0 (DOT 8107496500 declared-evidence boundary fix).
 // Run: node --test qa/test_batch9_lod_fix.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,11 +21,12 @@ const fullEvidence = (lodLevel, tris, suffix = '1') => ({
   selectedLodAssetVersion: 'v-test-1',
   loadStatus: 'loaded',
   loadReceiptId: `load-receipt-${suffix}`,
+  loadRuntimeGeneration: 'gen-test-1',
 });
 
-test('version/meta: v1.2.0, verified/applied false', () => {
-  assert.equal(MODULE_VERSION, '1.2.0');
-  assert.equal(MODULE_META.version, '1.2.0');
+test('version/meta: v1.3.0, verified/applied false', () => {
+  assert.equal(MODULE_VERSION, '1.3.0');
+  assert.equal(MODULE_META.version, '1.3.0');
   assert.equal(MODULE_META.verified, false);
   assert.equal(MODULE_META.applied, false);
   const r = selectLodForAsset({ sceneId: 'act1_small', assetCategory: 'armor', distanceMeters: 5 });
@@ -84,7 +85,7 @@ test('measured index count, instance count, texture/memory kept distinct', () =>
     availableLodLevels: ['LOD0_ORIGINAL'],
     selectedLodAssetId: 'wpn-1-lod0', selectedLodAssetVersion: 'v-test-1',
     textureBytesPerInstance: 1024, memoryBytesPerInstance: 2048,
-    loadStatus: 'loaded', loadReceiptId: 'load-wpn-1',
+    loadStatus: 'loaded', loadReceiptId: 'load-wpn-1', loadRuntimeGeneration: 'gen-test-1',
   });
   assert.equal(r.ok, true);
   assert.equal(r.measuredTrianglesPerInstance, 10000);
@@ -433,7 +434,7 @@ test('complete evidence confirms selected LOD; removing any piece holds', () => 
   assert.equal(b.resolved[0].selectedLodAssetId, 'lod-asset-1');
   assert.equal(b.resolved[0].actualIndexCount, 3000);
   for (const drop of ['measuredIndexCount', 'measuredLodLevel', 'availableLodLevels',
-    'selectedLodAssetId', 'selectedLodAssetVersion', 'loadReceiptId']) {
+    'selectedLodAssetId', 'selectedLodAssetVersion', 'loadReceiptId', 'loadRuntimeGeneration']) {
     const partial = { ...asset };
     delete partial[drop];
     const r = evaluateSceneBudget('act2_siege', [partial]);
@@ -449,4 +450,77 @@ test('complete evidence confirms selected LOD; removing any piece holds', () => 
   });
   assert.equal(receiptOnly.effectiveLodLevel, null);
   assert.equal(receiptOnly.holdReasons.includes('LOAD_RECEIPT_CONTRADICTS_STATUS'), true);
+});
+
+test('DOT2-1: one receipt reused with differing evidence tuples holds all sharers', () => {
+  const mk = (id, over) => ({
+    assetId: id, assetCategory: 'armor', distanceMeters: 5,
+    ...fullEvidence('LOD2_LIGHTWEIGHT', 1000, id),
+    loadReceiptId: 'receipt1', ...over,
+  });
+  // Differing selected asset/version/index under one receipt.
+  const b = evaluateSceneBudget('act2_siege', [
+    mk('armor-a', {}),
+    mk('armor-b', { selectedLodAssetVersion: 'v-other', measuredTris: 2000, measuredIndexCount: 6000 }),
+  ]);
+  assert.equal(b.budgetVerdict, 'HOLD_EVIDENCE_CONTRADICTION');
+  assert.equal(b.withinBudget, null);
+  assert.equal(b.withinBudgetConfirmed, false);
+  assert.equal(b.measuredTotalTris, 3000); // numbers preserved
+  for (const row of b.resolved) {
+    assert.equal(row.confirmed, false);
+    assert.equal(row.hold, true);
+    assert.equal(row.holdReasons.includes('LOAD_RECEIPT_TUPLE_CONFLICT'), true);
+    assert.equal(row.effectiveLodLevel, null);
+  }
+  // Differing runtime generation alone also conflicts.
+  const gen = evaluateSceneBudget('act2_siege', [
+    mk('armor-a', {}),
+    mk('armor-b', { selectedLodAssetId: 'lod-asset-armor-a', loadRuntimeGeneration: 'gen-2' }),
+  ]);
+  assert.equal(gen.budgetVerdict, 'HOLD_EVIDENCE_CONTRADICTION');
+  // Identical tuple may share a receipt (shared resource).
+  const shared = evaluateSceneBudget('act2_siege', [
+    mk('armor-a', {}),
+    mk('armor-b', { selectedLodAssetId: 'lod-asset-armor-a' }),
+  ]);
+  assert.equal(shared.budgetVerdict, 'MEASURED_WITHIN_BUDGET');
+  assert.equal(shared.withinBudget, true);
+  // Missing runtime generation is incomplete, never confirmed.
+  const noGen = { ...mk('armor-a', {}) };
+  delete noGen.loadRuntimeGeneration;
+  const r = evaluateSceneBudget('act2_siege', [noGen]);
+  assert.equal(r.withinBudget, null);
+  assert.equal(r.hold, true);
+  assert.equal(r.resolved[0].missingEvidence.includes('LOAD_RUNTIME_GENERATION_MISSING'), true);
+});
+
+test('DOT2-2: stat-only accessory with visual-load evidence holds, not STAT_ONLY pass', () => {
+  const dot = evaluateSceneBudget('act2_siege', [{
+    slotId: 'ring1', assetCategory: 'armor', loadStatus: 'loaded',
+    selectedLodAssetId: 'actual-mesh', selectedLodAssetVersion: 'v1',
+    loadReceiptId: 'r', loadRuntimeGeneration: 'gen-1', textureBytes: 1000000,
+  }]);
+  assert.equal(dot.budgetVerdict, 'HOLD_EVIDENCE_CONTRADICTION');
+  assert.equal(dot.withinBudget, null);
+  assert.equal(dot.withinBudgetConfirmed, false);
+  assert.equal(dot.resolved[0].confirmed, false);
+  assert.equal(dot.resolved[0].hold, true);
+  assert.equal(dot.resolved[0].holdReasons.includes('STAT_ONLY_EVIDENCE_CONFLICT'), true);
+  assert.equal(dot.resolved[0].triangles, 0);
+  // Each visual-evidence piece alone conflicts; plain accessory still passes.
+  for (const over of [
+    { loadStatus: 'loaded' },
+    { selectedLodAssetId: 'actual-mesh' },
+    { selectedLodAssetVersion: 'v1' },
+    { textureBytes: 1 },
+    { memoryBytes: 1 },
+  ]) {
+    const r = selectLodForAsset({ sceneId: 'act2_siege', slotId: 'amulet', ...over });
+    assert.equal(r.hold, true, JSON.stringify(over));
+    assert.equal(r.confirmed, false, JSON.stringify(over));
+  }
+  const plain = evaluateSceneBudget('act2_siege', [{ slotId: 'ring1', textureBytes: 0 }]);
+  assert.equal(plain.budgetVerdict, 'STAT_ONLY_WITHIN_BUDGET');
+  assert.equal(plain.withinBudget, true);
 });

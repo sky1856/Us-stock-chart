@@ -134,3 +134,12 @@ LOD 모듈만 v1.2.0 (타 4모듈 v1.1.0 유지), `verified/applied=false`, Draf
 - 비고: 향후 #842 실 LOD 3단계 재질 그룹/거리 순서 검사는 별도이며, 본 모듈은 선언 증거 결속만 수행하고 GLB 재질 그룹을 검사하지 않음.
 
 QA: Batch9 전체 77/77 (LOD 회귀 20건, DOT 4건 + 완전 증거 확정/조각 제거 HOLD 포함).
+
+## v1.3.0 LOD 보완 (MUSE, DOT 8107496500 선언 증거 경계 2건 대응)
+
+LOD 모듈만 v1.3.0 (타 4모듈 v1.1.0 유지), `verified/applied=false`, Draft 유지·머지 금지·본편 0줄.
+
+- receipt 결속: `loadReceiptId`는 선택 자산 id·버전, 실측 LOD, 실측 index count, `loadRuntimeGeneration` 하나의 증거 튜플에만 결속. 같은 receipt를 다른 튜플로 재사용하면 공유 행 전부 `LOAD_RECEIPT_TUPLE_CONFLICT` HOLD·집계 `HOLD_EVIDENCE_CONTRADICTION` (실측 수치는 보존). 동일 튜플 공유 리소스만 재사용 허용. `loadRuntimeGeneration` 누락은 증거 불완전 HOLD.
+- 장신구 stat-only 충돌: ring1 등 `NONE_STAT_ONLY` 슬롯에 실제 시각 로드 증거(loaded, 선택 LOD 자산/버전, receipt/generation, 0 아닌 texture/memory bytes)가 붙으면 `STAT_ONLY_EVIDENCE_CONFLICT` HOLD — `STAT_ONLY_WITHIN_BUDGET` 확정 금지. 선언 증거 검사이며 실제 렌더 호스트 증거 검증과는 구분 (`verified/applied=false` 유지).
+
+QA: LOD 회귀 22/22 (DOT2 반례 2건 포함).
