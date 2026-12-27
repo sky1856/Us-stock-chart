@@ -257,6 +257,32 @@
     ranger: { heavy: './assets/skills/ranger_slam.png', skill1: './assets/skills/ranger_pierce.png', skill2: './assets/skills/multishot.png' }
   };
   A1.classSkillIcons = function () { return CLASS_SKILL_ICONS[S.classId] || CLASS_SKILL_ICONS.warrior; };
+  /* ── 스킬 패널(우상단 3번째 책 메달리온 = 스킬, 2026-12-28 확정) 데이터 — 현재 직업·장착 스킬 목록 ── */
+  function skillPanelInfo() {
+    var c = CFG.CLASSES[S.classId] || CFG.CLASSES.warrior;
+    var ic = CLASS_SKILL_ICONS[S.classId] || CLASS_SKILL_ICONS.warrior;
+    var sd1 = skillDef(1), sd2 = skillDef(2);
+    return {
+      className: c.name || S.classId, classId: S.classId,
+      skills: [
+        { slot: '기본 공격', name: '기본 공격', desc: '무기로 베어내는 기본 공격', icon: './assets/skills/basic_attack.png', locked: !S.unlocked.attack },
+        { slot: '10시 강공격', name: '강공격', desc: (c.epithet ? c.epithet + '의 강공격' : '한 박자 묵직한 강공격'), icon: ic.heavy, locked: false },
+        { slot: '9시 주력', name: sd1 ? sd1.name : '주력 스킬', desc: sd1 ? sd1.desc : '기본 기술서로 익히는 주력 스킬', icon: ic.skill1, locked: !S.unlocked.skillBook },
+        { slot: '11시 주력 2', name: sd2 ? sd2.name : '주력 스킬 2', desc: sd2 ? sd2.desc : '두 번째 주력 스킬', icon: ic.skill2, locked: false },
+        { slot: '12시 필살기', name: ULT_DEF.name || '등불 각성기', desc: '등불 불씨 100%에서 발동 — ' + (ULT_DEF.castName || '등불 심판의 낙하'), icon: './assets/icons/glb/relic-lantern-stage1.png', locked: !S.unlocked.ult },
+        { slot: '회피', name: '회피 구르기', desc: '빠르게 굴러 공격을 흘린다', icon: './assets/skills/dash.png', locked: false }
+      ]
+    };
+  }
+  var SKILL_INFO_KEY = '';
+  function pushSkillInfo(force) {
+    var h = hudApi(); if (!h || !h.setSkillInfo) return;
+    var key = S.classId + '|' + (S.unlocked.attack ? 1 : 0) + (S.unlocked.skillBook ? 1 : 0) + (S.unlocked.ult ? 1 : 0);
+    if (!force && SKILL_INFO_KEY === key) return;
+    SKILL_INFO_KEY = key;
+    try { h.setSkillInfo(skillPanelInfo()); } catch (e) {}
+  }
+  A1.skillPanelInfo = skillPanelInfo;
   var HFAC = null;
   function hfAudio() {
     if (HFAC) return HFAC;
@@ -538,7 +564,8 @@
         level: S.level, hp: S.hp, maxHp: S.maxHp, mp: S.mp, maxMp: S.maxMp, gold: S.gold, expPct: expFrac * 100,
         quest: questStripState(),
         potions: { hp: S.potions.hp || 0, mp: S.potions.mp || 0 },
-        interact: !!A1.interactVisible
+        interact: !!A1.interactVisible,
+        interactLabel: A1.interactLabel || ''
       });
     } else {
       var bhp = el('barHp'), bmp = el('barMp'), bex = el('barExp');
@@ -582,6 +609,8 @@
     var upBtn = el('a1Upgrade'); if (upBtn) upBtn.classList.toggle('a1-hidden', !ready || NPC_TALK.open);
     /* 1막 3단계 해금 UI — 잠금 실루엣 · 12시 필살기 불씨 게이지/발광 */
     syncSkillHud();
+    /* #70 안전 구역 전투 버튼 자동 숨김 — 모드·안전지대 변화를 HUD 에 즉시 반영 */
+    syncCombatChrome(true);
   };
 
   A1.upgradeReady = function () {
@@ -1837,6 +1866,7 @@
     var h = hudApi(); if (!h) return;
     if (h.setSkillLocks) h.setSkillLocks({ attack: !S.unlocked.attack, skill1: !S.unlocked.skillBook, ult: !S.unlocked.ult });
     if (h.setUlt) h.setUlt(S.ultGauge, S.unlocked.ult ? (S.ultGauge >= HF.gauge.max ? 'ready' : 'charging') : 'locked');
+    pushSkillInfo();   /* 스킬 패널 — 해금 상태가 바뀌면 목록 갱신 */
   }
   /** 등불 불씨 게이지 충전 — 적 타격 시 0 → 100% (100% 도달 시 12시 필살기 발광) */
   function chargeUlt(n) {
@@ -2143,6 +2173,24 @@
     if (npc) return 'npc:' + npc.id;
     return null;
   }
+  /* #70 안전 구역 상황별 메달 라벨 — [대화] / [들어가기] / [나가기] / [열기] / [가호] / [이동] (2~4글자 짧은 말) */
+  function interactShortLabel(key) {
+    if (!key) return '';
+    key = String(key);
+    if (key.indexOf('npc:') === 0) return '대화';
+    if (key.indexOf('cave:') === 0) return '들어가기';
+    if (key === 'chief' || key === 'chiefAfter') return '대화';
+    if (key === 'goddess') return '가호';
+    if (key === 'portal') return '이동';
+    if (key === 'exit' || key === 'chiefDoorOut' || key === 'chiefExit' || key === 'innExit' || key === 'wellLadder' || key === 'wellStairs') return '나가기';
+    if (key === 'cabin' || key === 'chiefDoor' || key === 'innDoor' || key === 'well' || key === 'innHatch') return '들어가기';
+    if (key === 'chest' || key === 'door' || key === 'wellChest' || key === 'wellIronDoor' || key === 'forge') return '열기';
+    if (key === 'forge_up') return '연마';
+    if (key === 'campfire') return '쉬기';
+    if (key === 'wellNote') return '읽기';
+    return '열기';
+  }
+  A1.interactShortLabel = interactShortLabel;
   function setInteract(target) {
     interactTarget = target;
     var key = target || '';
@@ -2156,12 +2204,15 @@
     var btn = el('tAct'), pr = el('a1Prompt');
     var h = hudApi();
     if (!key) {
-      if (h) h.setInteract(false); else if (btn) btn.classList.add('a1-hidden');
+      A1.interactLabel = '';
+      if (h) h.setInteract(false, ''); else if (btn) btn.classList.add('a1-hidden');
       if (pr) pr.classList.add('a1-hidden');
       A1.interactVisible = false;
     } else {
-      if (h) h.setInteract(true); else if (btn) btn.classList.remove('a1-hidden');
       var label = INTERACT_TEXT[key] || (key.indexOf('npc:') === 0 ? '말 걸기' : key);
+      var shortLab = interactShortLabel(key);
+      A1.interactLabel = shortLab;
+      if (h) h.setInteract(true, shortLab); else if (btn) btn.classList.remove('a1-hidden');
       if (pr) { pr.innerHTML = icoSvg('hand') + '<b>상호작용</b> · ' + label; pr.classList.remove('a1-hidden'); }
       A1.interactVisible = true;
     }
@@ -2259,7 +2310,8 @@
     /* 대화 중에는 상호작용 프롬프트·강화 버튼을 가린다(닫으면 closeNpcTalk 가 복원) */
     var pr = el('a1Prompt'); if (pr) pr.classList.add('a1-hidden');
     var up = el('a1Upgrade'); if (up) up.classList.add('a1-hidden');
-    var h = hudApi(); if (h) h.setInteract(false); else { var tb = el('tAct'); if (tb) tb.classList.add('a1-hidden'); }
+    A1.interactLabel = '';
+    var h = hudApi(); if (h) h.setInteract(false, ''); else { var tb = el('tAct'); if (tb) tb.classList.add('a1-hidden'); }
     A1.interactVisible = false;
     renderNpcTalk();
     sfx('ui');
@@ -4097,6 +4149,27 @@
     }
   }
 
+  /* ── #70 안전 구역 전투 버튼 자동 숨김 — 전투 구역 판정 (2026-12-28) ──
+   *  · 전투 구역 = 동쪽 사냥터(east · 마을 안전선/모닥불 야영지 밖) · 던전(dungeon) · 연결 가도(추후 mode 추가 시 여기만 추가)
+   *  · 안전 구역 = 오두막 실내(indoor) · 촌장집(chief) · 여관(inn) · 고향 마을(outdoor) · 우물 지하 수로(well · 몹 0) · 아덴 외성 대도시(추후 안전 mode)
+   *  · HUD 는 setCombatMode(bool) 로 data-combat="combat|safe" 만 갈아 끼운다(버튼 페이드·포인터 차단은 HUD CSS). */
+  var COMBAT_CHROME = { on: null };
+  function combatUiWant() {
+    if (A1.mode === 'dungeon') return true;
+    if (A1.mode === 'east') return !eastSafeNow(player.x, player.z);   /* 사냥터 안의 마을 안전선(x<5)·모닥불 야영지도 안전 구역 */
+    return false;
+  }
+  function syncCombatChrome(force) {
+    var want = combatUiWant();
+    if (!force && COMBAT_CHROME.on === want) return want;
+    COMBAT_CHROME.on = want;
+    var h = hudApi();
+    if (h && h.setCombatMode) h.setCombatMode(want);
+    return want;
+  }
+  A1.combatUiWant = combatUiWant;
+  A1.syncCombatChrome = syncCombatChrome;
+
   /* ------------------------------------------------------ 몬스터 AI (2026-12-26 밸런스: "몹이 너무 달려들더라")
    *  · aggro 반경 축소(들개 8.5→5.2 · 슬라임 7.5→4.2 · 도적 9.5→6.2 = 약 60~65%)
    *  · 동시 추격 상한 AGG.maxChasers(3) — 이미 3마리가 달려들면 나머지는 idle 배회만(개떼 방지)
@@ -4742,6 +4815,7 @@
     if (sd2) h.setCooldown('skill2', player.skill2Cd / Math.max(0.05, sd2.cd), player.skill2Cd);
     /* 12시 필살기 불씨 게이지·발광 상태 — 매 프레임 동기화(HUD 측 변경 감지로 DOM 부담 0) */
     if (h.setUlt) h.setUlt(S.ultGauge, S.unlocked.ult ? (S.ultGauge >= HF.gauge.max ? 'ready' : 'charging') : 'locked');
+    pushSkillInfo();   /* 스킬 패널 — 해금 상태가 바뀌면 목록 갱신 */
   }
 
   /* ------------------------------------------------------ 미니맵 — HUD v3 사각 미니맵 페인터 (hud.setMinimapPainter)
@@ -4789,17 +4863,12 @@
       ctx.restore();
     }
     function zoneFrame(x0, z0, x1, z1) {
-      /* 안전지대·던전·실내 경계 — 또렷한 금색 사각 프레임 + 은은한 내부 틴트 + 모서리 브래킷 */
+      /* #71 벽 실루엣 — 두꺼운 금색 상자·코너 브래킷 제거 → 아주 얇고 은은한 벽 선 + 옅은 내부 틴트 */
       var px = X(x0), pz = Z(z0), pw = (x1 - x0) * sc, ph = (z1 - z0) * sc;
       ctx.save();
-      ctx.fillStyle = 'rgba(242,214,150,.10)'; ctx.fillRect(px, pz, pw, ph);
-      ctx.lineWidth = Math.max(2.2, 2.4 * u); ctx.strokeStyle = 'rgba(16,12,7,.85)'; ctx.strokeRect(px, pz, pw, ph);
-      ctx.lineWidth = Math.max(1.3, 1.5 * u); ctx.strokeStyle = 'rgba(246,222,164,.95)'; ctx.strokeRect(px, pz, pw, ph);
-      var cl = Math.min(pw, ph) * 0.16, bw = Math.max(2.2, 2.4 * u);
-      ctx.strokeStyle = '#fff2cc'; ctx.lineWidth = bw; ctx.lineCap = 'square';
-      [[px, pz, 1, 1], [px + pw, pz, -1, 1], [px, pz + ph, 1, -1], [px + pw, pz + ph, -1, -1]].forEach(function (q) {
-        ctx.beginPath(); ctx.moveTo(q[0] + q[2] * cl, q[1]); ctx.lineTo(q[0], q[1]); ctx.lineTo(q[0], q[1] + q[3] * cl); ctx.stroke();
-      });
+      ctx.fillStyle = 'rgba(242,214,150,.06)'; ctx.fillRect(px, pz, pw, ph);
+      ctx.lineWidth = Math.max(2.2, 2.4 * u); ctx.strokeStyle = 'rgba(10,8,5,.34)'; ctx.strokeRect(px, pz, pw, ph);
+      ctx.lineWidth = Math.max(0.9, 1.05 * u); ctx.strokeStyle = 'rgba(255,236,190,.62)'; ctx.strokeRect(px, pz, pw, ph);
       ctx.restore();
     }
 
@@ -4823,8 +4892,18 @@
       zoneFrame(rminX, rminZ, rmaxX, rmaxZ);
       zoneMinimap(ctx, X, Z, sc, u, dot, rminX, rmaxX, rminZ, rmaxZ);
     } else {
-      /* 야외 — 광장 · 오두막 · 대장간 · 모닥불 · 우물 · 촌장집 · 몬스터 · 퀘스트 마커 */
-      ctx.strokeStyle = 'rgba(246,222,164,.42)'; ctx.lineWidth = Math.max(1.2, 1.3 * u); ctx.setLineDash([4 * u, 3 * u]);
+      /* 야외 — 길(흙길 곡선) · 광장 · 오두막 · 대장간 · 모닥불 · 우물 · 촌장집 · 몬스터 · 퀘스트 마커 */
+      /* #71 길 실루엣 — 오두막 문 → 광장 → 동쪽 문으로 굽이치는 가늘고 은은한 흙길 */
+      ctx.save();
+      ctx.strokeStyle = 'rgba(244,228,190,.36)'; ctx.lineWidth = Math.max(1.4, 1.9 * u); ctx.lineCap = 'round'; ctx.setLineDash([5 * u, 3.5 * u]);
+      ctx.beginPath();
+      ctx.moveTo(X(W.cabinExterior.doorX != null ? W.cabinExterior.doorX : W.cabinExterior.x), Z(W.cabinExterior.doorZ != null ? W.cabinExterior.doorZ : W.cabinExterior.z));
+      ctx.quadraticCurveTo(X(-9), Z(7), X(W.plaza.x), Z(W.plaza.z));
+      ctx.quadraticCurveTo(X(11), Z(2.2), X(19.2), Z(2.56));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(246,222,164,.30)'; ctx.lineWidth = Math.max(1.0, 1.1 * u); ctx.setLineDash([3.5 * u, 3 * u]);
       ctx.beginPath(); ctx.arc(X(W.plaza.x), Z(W.plaza.z), 12.5 * sc, 0, Math.PI * 2); ctx.stroke();
       ctx.setLineDash([]);
       var cf = WORLD.campfirePos || { x: 0, z: 0 };
@@ -4856,21 +4935,36 @@
         } else questMark(26, 0);
       } else if (!S.quest[2].done) questMark(W.forge.x, W.forge.z);
     }
-    /* 플레이어 — 시선 방향 화살표(어두운 외곽선 + 밝은 채움) + 중심 점 */
+    /* #71 플레이어 — 흰금색 방향 화살표(은은한 발광 + 어두운 외곽선) + 작은 중심 점 */
     var ppx = Math.max(9 * u, Math.min(SZ - 9 * u, X(player.x)));
     var ppz = Math.max(9 * u, Math.min(SZ - 9 * u, Z(player.z)));
     ctx.save();
     ctx.translate(ppx, ppz); ctx.rotate(Math.atan2(Math.cos(player.yaw), Math.sin(player.yaw)));
-    ctx.beginPath(); ctx.moveTo(16 * u, 0); ctx.lineTo(5 * u, -6.8 * u); ctx.lineTo(7.2 * u, 0); ctx.lineTo(5 * u, 6.8 * u); ctx.closePath();
-    ctx.fillStyle = '#fff3cf'; ctx.fill();
-    ctx.lineWidth = Math.max(1.2, 1.4 * u); ctx.strokeStyle = '#17120b'; ctx.stroke();
+    ctx.shadowColor = 'rgba(255,226,150,.85)'; ctx.shadowBlur = 6 * u;
+    ctx.beginPath(); ctx.moveTo(17 * u, 0); ctx.lineTo(4.6 * u, -7.2 * u); ctx.lineTo(7.4 * u, 0); ctx.lineTo(4.6 * u, 7.2 * u); ctx.closePath();
+    var arrowGrad = ctx.createLinearGradient(-6 * u, 0, 17 * u, 0);
+    arrowGrad.addColorStop(0, '#ffe7ad'); arrowGrad.addColorStop(0.55, '#fff7df'); arrowGrad.addColorStop(1, '#ffffff');
+    ctx.fillStyle = arrowGrad; ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = Math.max(1.2, 1.45 * u); ctx.strokeStyle = 'rgba(26,18,10,.92)'; ctx.lineJoin = 'round'; ctx.stroke();
     ctx.restore();
-    dot(ppx, ppz, 5.6 * u, '#fff7dd', '#17120b');
+    dot(ppx, ppz, 3.4 * u, '#fffbe8', '#2a1c0c');
     ctx.restore();
+  }
+  function mapPinKeyNow() {
+    if (A1.mode === 'indoor') return 'cabin';
+    if (A1.mode === 'chief') return 'chief';
+    if (A1.mode === 'inn') return 'inn';
+    if (A1.mode === 'well') return 'well';
+    if (A1.mode === 'east') return 'east';
+    if (A1.mode === 'dungeon') return 'dungeon';
+    if (S.zone === 'homestead' || S.zone === 'cabin') return 'cabin';
+    return 'village';
   }
   function drawMinimap() {
     var h = hudApi(); if (!h) return;
     if (h.setMinimapMode) h.setMinimapMode(A1.mode || 'outdoor');   /* 지형 배경 모드(야외≠실내≠던전) 동기화 */
+    if (h.setMapCurrent) h.setMapCurrent(mapPinKeyNow(), S.zoneName || null);   /* #71 전체 지도 현재 위치 핀 */
     h.drawMinimap();
   }
   A1.drawMinimap = drawMinimap;
@@ -5727,7 +5821,7 @@
       bridgeReady: !!B,
       itemIcons: B ? B.itemIconIds.length : 0,
       menuIcons: B ? B.menuIconIds.length : 0,
-      menuButtons: ['a1BagBtn', 'a1MenuRank', 'a1MenuQuests', 'a1MenuSettings'].filter(function (id) { var b = el(id); return !!(b && b.querySelector('svg')); }),
+      menuButtons: ['a1BagBtn', 'a1MenuRank', 'a1MenuQuests', 'a1MenuSettings'].filter(function (id) { var b = el(id); return !!(b && (b.querySelector('svg') || b.querySelector('img.hv3-mbtn__img'))); }),
       portrait: img ? { src: String(img.getAttribute('src') || ''), complete: !!img.complete, w: img.naturalWidth, h: img.naturalHeight } : null,
       rank: snap ? { rankId: snap.rankId, rankLevel: snap.rankLevel, rankNameKo: snap.rankNameKo, tierKo: snap.tierKo, titleCount: snap.titles.length, unlocked: snap.unlockedTitles.length } : null
     };
@@ -8016,6 +8110,10 @@
         dot(X(A.ironDoor.x), Z(A.ironDoor.z), 5.2 * u, '#7fb6ff', '#17120b');
       }
     } else if (A1.mode === 'east') {
+      /* #71 길 실루엣 — 사냥터를 가로지르는 순례길(서쪽 문 → 초원 → 소나무 숲 언덕 → 망루) */
+      ctx.save(); ctx.strokeStyle = 'rgba(244,228,190,.34)'; ctx.lineWidth = Math.max(1.2, 1.6 * u); ctx.lineCap = 'round'; ctx.setLineDash([6 * u, 4.5 * u]);
+      ctx.beginPath(); ctx.moveTo(X(2.6), Z(1.4)); ctx.bezierCurveTo(X(40), Z(3.4), X(84), Z(-2.6), X(122.4), Z(-2.4)); ctx.stroke();
+      ctx.setLineDash([]); ctx.restore();
       for (var i = 0; i < EAST_CAVES.length; i++) dot(X(EAST_CAVES[i].x), Z(EAST_CAVES[i].z), 5.2 * u, '#7b6bd0', '#17120b');
       mobs.forEach(function (m) {
         if (m.state === 'dead' || !mobInActiveZone(m)) return;
@@ -8280,6 +8378,7 @@
     WORLD.tick(rafT, dt);
     zoneExtTick(dt, rafT);   /* 2026-12-26: 새 존(여관·사냥터·던전·비밀 수로) r169 3D 레이어 갱신·렌더 + 마을 촌장님 NPC */
     updateFanCooldown();   // v3 쿨타임 원형 게이지(--cd) · 잔여 초
+    syncCombatChrome();    // #70 안전 구역 전투 버튼 자동 숨김(모드·안전지대 진입 즉시)
     syncAudioZone();       // 2026-12-26: 장소별 BGM 자동 크로스페이드(오두막·마을·사냥터 + 낮/밤)
 
     /* 지역 타이틀 페이드 */
@@ -8543,7 +8642,7 @@
       el('a1Zone').classList.remove('a1-hidden');
       /* HUD v3(PR #806) — 초상화·미니맵 페인터·레이아웃·상태를 mountHudV3 인스턴스(A1Hud)로 일원화 */
       var h0 = hudApi();
-      if (h0) { h0.setMinimapPainter(paintMinimap); h0.setPortrait('./assets/portraits/act1-hero-' + S.classId + '-' + (S.gender === 'f' ? 'f' : 'm') + '.jpg'); if (h0.setSkillIcons) h0.setSkillIcons(CLASS_SKILL_ICONS[S.classId] || CLASS_SKILL_ICONS.warrior); }
+      if (h0) { h0.setMinimapPainter(paintMinimap); h0.setPortrait('./assets/portraits/act1-hero-' + S.classId + '-' + (S.gender === 'f' ? 'f' : 'm') + '.jpg'); if (h0.setSkillIcons) h0.setSkillIcons(CLASS_SKILL_ICONS[S.classId] || CLASS_SKILL_ICONS.warrior); pushSkillInfo(true); }
       /* 탐험 퀵슬롯(4번칸) = 주인공 개인 귀환 포탈(PR #821) — 푸른 차원 균열 문양 */
       if (h0 && h0.setSlots) {
         /* 탐험 퀵슬롯 4·5번 — 2026-12-28:

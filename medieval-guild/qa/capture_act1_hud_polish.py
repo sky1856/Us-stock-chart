@@ -108,8 +108,8 @@ def static_scan():
     add('static-portal-icon-wired', "assets/skills/portal_return.png" in combat and 'b22-wpn-orb-sapphire.png' not in combat,
         '탐험 4번 귀환 포탈 → portal_return.png')
     html = open(os.path.join(MG, 'act1.html'), encoding='utf-8').read()
-    add('static-cache-busters', all(s in html for s in ['act1_hud_v3.css?v=4', 'act1_hud_v3.js?v=7', 'act1_combat.js?v=13']),
-        'css v4 · hud js v7 · combat v13')
+    add('static-cache-busters', all(s in html for s in ['act1_hud_v3.css?v=5', 'act1_hud_v3.js?v=8', 'act1_combat.js?v=16']),
+        'css v5 · hud js v8 · combat v16')
 
 
 def on_console(errs, m):
