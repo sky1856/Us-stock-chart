@@ -1,4 +1,4 @@
-// glb_toolkit_darkengine.js — 《다크 솔트: 꺼져가는 등불의 순례》 3D .glb 자동 다듬기 통합 툴킷 v2.0 (ES 모듈)
+// glb_toolkit_darkengine.js — 《다크 솔트: 꺼져가는 등불의 순례》 3D .glb 자동 다듬기 통합 툴킷 v2.1 (ES 모듈)
 // ─────────────────────────────────────────────────────────────────────────────
 // · 박지훈 님 승인(2026-12-26): "그래" · "만들어놓고 넣기만하면 편하지" · "다듬기도" → PR #834로 v1.0.0(4종) 완성
 //   → "계속 업그레이드 가능할까" → v2.0.0: UV 경계 고정 스무딩 · 자동 LOD · 소켓 자동 피팅 추가 (기존 API 100% 하위 호환).
@@ -32,6 +32,16 @@
 //          (제미나이 Batch 9 ai_glb_pair_slot_map_v1 의 right=x>=0 / left=x<0 는 반대 → 이 규약으로 정렬.)
 //        · bone 부착용 attach { position, quaternion, scale } (viewer-apose SWORD_MOUNT / SHIELD_MOUNT 정렬행렬).
 //
+//   [v2.1.0 신규]
+//   ⑧ 활시위 모듈 — attachBowstring(bowRoot, opts) / computeBowstringFit(bowRoot, opts)
+//        · 모든 활(.glb)에 공통으로 붙이는 다크엔진 반투명 발광 활시위 (기존 v1·v2 API 100% 호환).
+//        · 팁 자동 검출: 정점 PCA 장축 → 양 끝 tipBand(활 길이 × 2%) → 시위가 닿는 면(+belly 표면) 정점 평균 앵커.
+//          SF3D 활 특유의 Y축 주변 틀어짐(천상의 활 ≈ 30°)도 PCA 가 그대로 따라가며, 수동 오프셋(tipA·tipB·drawDir)도 지원.
+//        · 시위 = 2세그먼트 V자(앵커 A–노크–앵커 B) + 노크 구슬 · 3레이어(가산 오라 glow → 황금 발광 core(transparent·opacity) → 백은 심선 sheen).
+//        · setDraw(t): 0.0 대기 직선 → 1.0 최대 당김 V자 꺾임 — 꼭짓점 = chordMid + drawDir × t × maxDrawM (drawDir = 궁수 쪽 = −그립).
+//        · 두께·최대 당김은 실척(m) — radius = 현 길이 × 0.0032 (0.98m 활 → 3.1mm) · maxDraw = 현 길이 × 0.30 (0.98m 활 → 0.294m).
+//        · 검증: medieval-guild/bowstring-preview.html (대기 vs 당김 비교) · glb-toolkit-preview.html ⑧행 · qa/capture_glb_toolkit.py
+//
 // · 외부 이미지 0 · 외부 URL 0 · 순수 Three.js r169 로컬 벤더 · 기존 게임 파일(act1.html 등) 무수정
 // · 미리보기: medieval-guild/glb-toolkit-preview.html · QA: qa/capture_glb_toolkit.py
 // ─────────────────────────────────────────────────────────────────────────────
@@ -45,7 +55,7 @@ import {
 export { straightenBladeGLB, measureBladeBend, WEAPON_STRAIGHT_PRESETS, WEAPON_STRAIGHT_STANDARD };
 
 export const MODULE_ID = 'glb_toolkit_darkengine';
-export const MODULE_VERSION = '2.0.0';
+export const MODULE_VERSION = '2.1.0';
 export const REUSED_WEAPON_MODULE = Object.freeze({ id: WEAPON_MODULE_ID, version: WEAPON_MODULE_VERSION });
 
 /* ───────────────────────── 합격 기준선 ───────────────────────── */
@@ -1833,19 +1843,539 @@ export function computeSocketFit(object3D, socketSpec = {}, extraOpts = {}) {
   return { root, report };
 }
 
-/** 전 기능 합격 기준 묶음 (LOD·SOCKET 기준선 정의 후 조립). */
+
+/* ───────────────────────── ⑧ 활시위 모듈 (v2.1.0 신규) ───────────────────────── */
+
+/**
+ * ⑧ 활시위 모듈 합격 기준 — 미리보기(glb-toolkit-preview.html ⑧행 · bowstring-preview.html)와
+ * QA(qa/capture_glb_toolkit.py)가 이 수치로 판정한다.
+ */
+export const BOWSTRING_STANDARD = Object.freeze({
+  chordAxisTiltMaxDeg: 3.0,   // 시위 현(앵커 A–B)이 활 장축(PCA)과 이루는 각 최대
+  anchorGapMaxMm: 4.0,        // 앵커 ↔ 활 표면 최근접 정점 거리 최대 (공중 부양 금지)
+  restContactMaxMm: 2.5,      // 안정(draw=0) 시위 중심선 ↔ 활 표면 최근접 정점 거리 최대 (접촉 유지)
+  drawStraightTolMm: 0.05,    // setDraw(0) 시위 꼭짓점의 직선(현) 이탈 최대
+  drawLinearTolMm: 0.5,       // setDraw(t) 꼭짓점 변위 = t × maxDrawM 허용 오차
+  radiusMinM: 0.002, radiusMaxM: 0.008,  // 시위 반지름 허용 범위(m)
+  radiusRatioMax: 0.008,      // 반지름 / 현 길이 상한 (과한 두께 금지)
+  transparent: true,          // 반투명(transparent: true) 발광 머티리얼
+  opacityMin: 0.35, opacityMax: 0.98
+});
+
+export const BOWSTRING_DEFAULTS = Object.freeze({
+  // ── 팁 자동 검출 (PCA 장축 → 양쪽 끝 밴드 → 시위가 닿는 면의 표면 정점) ──
+  autoDetect: true,           // false 면 tipA·tipB 필수
+  tipA: null, tipB: null,     // 수동 앵커 [x,y,z] — 활 루트 로컬 좌표 (자동 검출 덮어쓰기)
+  drawDir: null,              // 수동 당김 방향 [x,y,z] — null 이면 자동(활 몸통 반대 = 궁수 쪽)
+  tipBandFrac: 0.02,          // 팁 밴드 두께 = 활 길이 × 비율 (1m 활 → 2cm)
+  anchorInsetFrac: 0.0,       // 앵커를 팁 끝에서 안쪽으로 = 활 길이 × 비율
+  anchorSinkFrac: 0.15,       // 앵커를 활 표면 안쪽으로 = 시위 반지름 × 비율 (시위 끝이 살짝 박혀 끊김 없음)
+  surfaceTolFrac: 0.10,       // 팁 밴드 안 '시위 닿는 면' 판정 두께 = 밴드 × 비율
+  // ── 치수 (실척 m) ──
+  radius: null,               // 시위 반지름(m) 직접 지정 — null 이면 radiusFrac × 현 길이
+  radiusFrac: 0.0032,         // 0.98m 활 → 3.1mm (지름 6.3mm)
+  radiusMinM: 0.0024, radiusMaxM: 0.006,
+  maxDraw: null,              // 최대 당김(m) 직접 지정 — null 이면 maxDrawFrac × 현 길이
+  maxDrawFrac: 0.30,          // 0.98m 활 → 0.294m
+  draw: 0,                    // 초기 당김 t (0..1)
+  // ── 반투명 발광 머티리얼 ──
+  color: 0xffe2a0,            // 은은한 황금
+  coreColor: 0xfff8e6,        // 백은 심선
+  emissive: 0xffc76a,
+  opacity: 0.86,              // 반투명
+  glowOpacity: 0.30,          // 가산 발광 오라
+  glowScale: 2.6,             // 오라 반지름 배율
+  sheenOpacity: 0.80,         // 심선(가산)
+  sheenScale: 0.45,           // 심선 반지름 배율
+  radialSegments: 10,
+  nockBead: true,             // 꺾임 꼭짓점(노크) 구슬
+  beadScale: 1.7,
+  // ── 배치 ──
+  name: 'DarkEngine_Bowstring',
+  parent: null,               // null → bowRoot
+  addToParent: true,          // true → parent.add(stringGroup)
+  renderOrder: 30
+});
+
+/** 대칭 3×3 행렬 Jacobi 고유분해 — 고유값 오름차순 + 단위 고유벡터. */
+function symmetricEigen3(a00, a01, a02, a11, a12, a22) {
+  const A = [[a00, a01, a02], [a01, a11, a12], [a02, a12, a22]];
+  const V = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  for (let sweep = 0; sweep < 40; sweep++) {
+    const off = Math.abs(A[0][1]) + Math.abs(A[0][2]) + Math.abs(A[1][2]);
+    if (off < 1e-16) break;
+    for (let p = 0; p < 2; p++) {
+      for (let q = p + 1; q < 3; q++) {
+        const apq = A[p][q];
+        if (Math.abs(apq) < 1e-18) continue;
+        const theta = (A[q][q] - A[p][p]) / (2 * apq);
+        const t = (theta >= 0 ? 1 : -1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
+        const c = 1 / Math.sqrt(t * t + 1);
+        const s = t * c;
+        for (let k = 0; k < 3; k++) {
+          const akp = A[k][p], akq = A[k][q];
+          A[k][p] = c * akp - s * akq; A[k][q] = s * akp + c * akq;
+        }
+        for (let k = 0; k < 3; k++) {
+          const apk = A[p][k], aqk = A[q][k];
+          A[p][k] = c * apk - s * aqk; A[q][k] = s * apk + c * aqk;
+        }
+        for (let k = 0; k < 3; k++) {
+          const vkp = V[k][p], vkq = V[k][q];
+          V[k][p] = c * vkp - s * vkq; V[k][q] = s * vkp + c * vkq;
+        }
+      }
+    }
+  }
+  const order = [0, 1, 2].sort((i, j) => A[i][i] - A[j][j]);
+  return {
+    values: order.map((i) => A[i][i]),
+    vectors: order.map((i) => new THREE.Vector3(V[0][i], V[1][i], V[2][i]).normalize())
+  };
+}
+
+/** 루트 로컬 좌표 정점 배열(메시 로컬 → 루트 로컬 행렬 적용). */
+function gatherRootLocalPositions(root) {
+  const spaces = collectMeshSpaces(root);
+  if (!spaces.length) throw new Error('bowstring: 메시 지오메트리가 없습니다');
+  let count = 0;
+  for (const sp of spaces) count += sp.geometry.attributes.position.count;
+  const positions = new Float64Array(count * 3);
+  const v = new THREE.Vector3();
+  let o = 0;
+  for (const sp of spaces) {
+    const attr = sp.geometry.attributes.position;
+    for (let i = 0; i < attr.count; i++) {
+      v.fromBufferAttribute(attr, i).applyMatrix4(sp.matrix);
+      positions[o++] = v.x; positions[o++] = v.y; positions[o++] = v.z;
+    }
+  }
+  return { positions, count, spaces };
+}
+
+/** 점 → 정점 집합 최근접 거리(m). */
+function minVertexDistToPoint(P, positions, N) {
+  let best = Infinity;
+  for (let i = 0; i < N; i++) {
+    const dx = P.x - positions[i * 3], dy = P.y - positions[i * 3 + 1], dz = P.z - positions[i * 3 + 2];
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 < best) best = d2;
+  }
+  return Math.sqrt(best);
+}
+
+/** 선분 A–B → 정점 집합 최근접 거리(m). 선분 위 samples+1 점에서 잰 최솟값. */
+function minVertexDistToSegment(A, B, positions, N, samples = 160) {
+  let best = Infinity;
+  for (let s = 0; s <= samples; s++) {
+    const u = s / samples;
+    const px = A.x + (B.x - A.x) * u, py = A.y + (B.y - A.y) * u, pz = A.z + (B.z - A.z) * u;
+    for (let i = 0; i < N; i++) {
+      const dx = px - positions[i * 3], dy = py - positions[i * 3 + 1], dz = pz - positions[i * 3 + 2];
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < best) best = d2;
+    }
+  }
+  return Math.sqrt(best);
+}
+
+/**
+ * ⑧-1 활시위 자동 피팅 — 활(.glb)의 양쪽 끝(tip)과 시위가 닿는 면을 검출해 시위 앵커·현·당김 방향·두께를 계산한다.
+ * 활 루트는 변형하지 않는다. 모든 계산은 활 루트 로컬 좌표(실척 m).
+ *
+ *  · 장축  = 정점 공분산 PCA 최대 고유벡터 (활 길이, SF3D 특유의 Y축 주변 30° 틀어짐도 그대로 따라감)
+ *  · 그립 방향 = PCA 중간 고유벡터를 그립(중앙 밴드) 쪽으로 정렬 → +s = 활 몸통(표적) 쪽, 궁수(당김) = −s
+ *  · 앵커 = 양 끝 tipBand(활 길이 × 2%) 밴드에서 시위가 닿는 면(+s 표면) 정점들의 평균 → 표면에 살짝(sink) 박음
+ *  · 수동 오프셋: opts.tipA · opts.tipB · opts.drawDir ([x,y,z] 루트 로컬) 로 덮어쓰기 가능
+ *
+ * @param {THREE.Object3D} bowRoot — GLTFLoader 의 gltf.scene (활 .glb)
+ * @param {object} [opts] — BOWSTRING_DEFAULTS 참고
+ * @returns {object} fit — anchorA/anchorB · chordLenM · chordDir · drawDir · radiusM · maxDrawM · gap 계측
+ */
+export function computeBowstringFit(bowRoot, opts = {}) {
+  if (!bowRoot || !bowRoot.isObject3D) throw new Error('computeBowstringFit: THREE.Object3D 가 필요합니다');
+  const o = { ...BOWSTRING_DEFAULTS, ...opts };
+  const { positions, count: N } = gatherRootLocalPositions(bowRoot);
+
+  // 1) 무게중심 + 공분산 → PCA
+  let cx = 0, cy = 0, cz = 0;
+  for (let i = 0; i < N; i++) { cx += positions[i * 3]; cy += positions[i * 3 + 1]; cz += positions[i * 3 + 2]; }
+  cx /= N; cy /= N; cz /= N;
+  let cxx = 0, cxy = 0, cxz = 0, cyy = 0, cyz = 0, czz = 0;
+  for (let i = 0; i < N; i++) {
+    const x = positions[i * 3] - cx, y = positions[i * 3 + 1] - cy, z = positions[i * 3 + 2] - cz;
+    cxx += x * x; cxy += x * y; cxz += x * z; cyy += y * y; cyz += y * z; czz += z * z;
+  }
+  cxx /= N; cxy /= N; cxz /= N; cyy /= N; cyz /= N; czz /= N;
+  const eig = symmetricEigen3(cxx, cxy, cxz, cyy, cyz, czz);
+  const eLong = eig.vectors[2].clone();   // 최대 분산 = 활 길이 축
+  const ePlane = eig.vectors[1].clone();  // 중간 = 활 휨(시위↔그립) 면내 축
+  // 장축 방향 규약: Y 성분이 크면 +Y, 아니면 성분 합 양수
+  if (Math.abs(eLong.y) >= 0.5 ? eLong.y < 0 : (eLong.x + eLong.y + eLong.z) < 0) eLong.negate();
+  let eNormal = new THREE.Vector3().crossVectors(eLong, ePlane).normalize();
+
+  // 2) 투영 좌표 t(장축)·s(면내)·n(면 법선)
+  const tArr = new Float64Array(N), sArr = new Float64Array(N), nArr = new Float64Array(N);
+  let tMin = Infinity, tMax = -Infinity;
+  for (let i = 0; i < N; i++) {
+    const x = positions[i * 3] - cx, y = positions[i * 3 + 1] - cy, z = positions[i * 3 + 2] - cz;
+    const t = x * eLong.x + y * eLong.y + z * eLong.z;
+    tArr[i] = t; sArr[i] = x * ePlane.x + y * ePlane.y + z * ePlane.z; nArr[i] = x * eNormal.x + y * eNormal.y + z * eNormal.z;
+    if (t < tMin) tMin = t; if (t > tMax) tMax = t;
+  }
+  const H = tMax - tMin;
+  const band = clamp(o.tipBandFrac, 0.005, 0.12) * H;
+  const tMid = (tMax + tMin) / 2;
+
+  // 3) +s 를 그립(활 몸통) 쪽으로 정렬 — 궁수(당김) 방향은 −s
+  let sTipSum = 0, sTipN = 0, sMidSum = 0, sMidN = 0;
+  for (let i = 0; i < N; i++) {
+    const t = tArr[i];
+    if (t <= tMin + band || t >= tMax - band) { sTipSum += sArr[i]; sTipN++; }
+    if (Math.abs(t - tMid) <= 0.18 * H) { sMidSum += sArr[i]; sMidN++; }
+  }
+  const sTipMean = sTipN ? sTipSum / sTipN : 0;
+  const sMidMean = sMidN ? sMidSum / sMidN : 0;
+  if (sMidMean < sTipMean) {
+    ePlane.negate();
+    eNormal = new THREE.Vector3().crossVectors(eLong, ePlane).normalize();
+    for (let i = 0; i < N; i++) { sArr[i] = -sArr[i]; nArr[i] = -nArr[i]; }
+  }
+
+  // 4) 양 끝 팁 검출 — 밴드 안 '시위가 닿는 면'(최대 s 표면) 정점 평균
+  const surfaceTol = Math.max(1e-4, band * clamp(o.surfaceTolFrac, 0.02, 0.5));
+  const detectTip = (sign) => {
+    const edge = sign > 0 ? tMax : tMin;
+    let sMax = -Infinity, cntBand = 0;
+    for (let i = 0; i < N; i++) {
+      const inBand = sign > 0 ? tArr[i] >= edge - band : tArr[i] <= edge + band;
+      if (!inBand) continue;
+      cntBand++;
+      if (sArr[i] > sMax) sMax = sArr[i];
+    }
+    if (!cntBand) return null;
+    let st = 0, ss = 0, sn = 0, cnt = 0;
+    for (let i = 0; i < N; i++) {
+      const inBand = sign > 0 ? tArr[i] >= edge - band : tArr[i] <= edge + band;
+      if (inBand && sArr[i] >= sMax - surfaceTol) { st += tArr[i]; ss += sArr[i]; sn += nArr[i]; cnt++; }
+    }
+    if (!cnt) return null;
+    const inset = isNum(o.anchorInsetFrac) ? Number(o.anchorInsetFrac) * H : 0;
+    return { t: st / cnt - sign * inset, s: ss / cnt, n: sn / cnt, sMax, surfaceVertices: cnt, bandVertices: cntBand };
+  };
+
+  // 5) 앵커 결정 (수동 tipA·tipB 우선)
+  const manualTips = Array.isArray(o.tipA) && o.tipA.length === 3 && Array.isArray(o.tipB) && o.tipB.length === 3;
+  let anchorA, anchorB, tipTop = null, tipBot = null;
+  if (manualTips) {
+    anchorA = new THREE.Vector3(Number(o.tipA[0]), Number(o.tipA[1]), Number(o.tipA[2]));
+    anchorB = new THREE.Vector3(Number(o.tipB[0]), Number(o.tipB[1]), Number(o.tipB[2]));
+  } else {
+    if (o.autoDetect === false) throw new Error('computeBowstringFit: autoDetect=false 이면 tipA·tipB 를 주어야 합니다');
+    tipTop = detectTip(1); tipBot = detectTip(-1);
+    if (!tipTop || !tipBot) throw new Error('computeBowstringFit: 팁 밴드에서 정점을 찾지 못했습니다 (활 모델 아님?)');
+    const toVec = (tip) => new THREE.Vector3(
+      cx + eLong.x * tip.t + ePlane.x * tip.s + eNormal.x * tip.n,
+      cy + eLong.y * tip.t + ePlane.y * tip.s + eNormal.y * tip.n,
+      cz + eLong.z * tip.t + ePlane.z * tip.s + eNormal.z * tip.n
+    );
+    anchorA = toVec(tipTop); anchorB = toVec(tipBot);
+  }
+
+  // 6) 현·두께·최대 당김 — 앵커를 표면 안쪽으로 살짝(sink) 박음
+  let chord = anchorB.clone().sub(anchorA);
+  let chordLen = chord.length();
+  if (!(chordLen > 1e-6)) throw new Error('computeBowstringFit: 두 앵커가 같은 점입니다');
+  const radiusM = isNum(o.radius) ? Number(o.radius) : clamp(chordLen * o.radiusFrac, o.radiusMinM, o.radiusMaxM);
+  const maxDrawM = isNum(o.maxDraw) ? Number(o.maxDraw) : chordLen * o.maxDrawFrac;
+  if (!manualTips && isNum(o.anchorSinkFrac) && o.anchorSinkFrac !== 0) {
+    anchorA.addScaledVector(ePlane, -o.anchorSinkFrac * radiusM);
+    anchorB.addScaledVector(ePlane, -o.anchorSinkFrac * radiusM);
+    chord = anchorB.clone().sub(anchorA);
+    chordLen = chord.length();
+  }
+  const chordDir = chord.clone().divideScalar(chordLen);
+
+  // 7) 당김 방향 = 궁수 쪽(−그립 방향). 현에 수직으로 투영해 V 꼭짓점이 정확히 수직 이동
+  let drawDir;
+  if (Array.isArray(o.drawDir) && o.drawDir.length === 3) {
+    drawDir = new THREE.Vector3(Number(o.drawDir[0]), Number(o.drawDir[1]), Number(o.drawDir[2]));
+  } else {
+    drawDir = ePlane.clone().negate();
+  }
+  if (drawDir.lengthSq() < 1e-12) drawDir = ePlane.clone().negate();
+  drawDir.addScaledVector(chordDir, -drawDir.dot(chordDir));
+  if (drawDir.lengthSq() < 1e-12) drawDir = new THREE.Vector3().crossVectors(chordDir, eNormal);
+  drawDir.normalize();
+
+  const chordMid = anchorA.clone().add(anchorB).multiplyScalar(0.5);
+  const axisTiltDeg = THREE.MathUtils.radToDeg(Math.acos(clamp(Math.abs(chordDir.dot(eLong)), 0, 1)));
+
+  // 8) 계측 — 앵커–표면 거리(부양 여부) · 안정 시위 중심선–표면 최소 거리(접촉)
+  const gapAnchorAMm = minVertexDistToPoint(anchorA, positions, N) * 1000;
+  const gapAnchorBMm = minVertexDistToPoint(anchorB, positions, N) * 1000;
+  const restContactMm = minVertexDistToSegment(anchorA, anchorB, positions, N, 140) * 1000;
+
+  return {
+    id: 'computeBowstringFit', moduleId: MODULE_ID, version: MODULE_VERSION,
+    method: manualTips ? 'manual-tips' : 'auto-pca-tips',
+    anchorA: anchorA.toArray(), anchorB: anchorB.toArray(),
+    chordLenM: chordLen, chordDir: chordDir.toArray(), drawDir: drawDir.toArray(),
+    chordMid: chordMid.toArray(),
+    longAxis: eLong.toArray(), planeNormal: eNormal.toArray(), bellyDir: ePlane.toArray(),
+    axisTiltDeg, heightM: H,
+    radiusM, maxDrawM,
+    tipBandM: band,
+    tips: manualTips ? null : {
+      top: { t: tipTop.t, s: tipTop.s, n: tipTop.n, surfaceVertices: tipTop.surfaceVertices, bandVertices: tipTop.bandVertices },
+      bottom: { t: tipBot.t, s: tipBot.s, n: tipBot.n, surfaceVertices: tipBot.surfaceVertices, bandVertices: tipBot.bandVertices }
+    },
+    frame: { centroid: [cx, cy, cz], tMin, tMax, eLong: eLong.toArray(), ePlane: ePlane.toArray(), eNormal: eNormal.toArray() },
+    stats: { vertices: N, anchorGapAMm: gapAnchorAMm, anchorGapBMm: gapAnchorBMm, restContactMm }
+  };
+}
+
+/**
+ * ⑧-2 반투명 발광 활시위 부착 — 활(.glb)에 다크엔진 표준 활시위(2세그먼트 V자 · 3레이어 발광)를 붙인다.
+ *
+ *   const { root, setDraw, getState, dispose, report } = attachBowstring(bowGltf.scene);
+ *   setDraw(0);      // 대기 — 앵커 A–B 직선 (draw=0)
+ *   setDraw(0.85);   // 당김 — 꼭짓점이 궁수 쪽으로 0.85 × maxDrawM, V자 꺾임
+ *   setDraw(1);      // 최대 당김
+ *
+ *  · 레이어: glow(가산 오라 ×2.6) → core(황금 발광 · transparent · opacity 0.86) → sheen(백은 심선 가산 ×0.45)
+ *  · 꼭짓점에 노크 구슬(bead) — V자 꺾임 이음매를 가리고 실탄 노킹 포인트처럼 보임
+ *  · 반환 root 는 bowRoot 자식(기본 addToParent:true) → 손 소켓에 장착해도 함께 따라감
+ *  · setDraw 는 실제 메시 변환(위치·쿼터니언·스케일)을 갱신하고 지오메트리에서 역산한 상태를 돌려준다
+ *
+ * @param {THREE.Object3D} bowRoot — GLTFLoader 의 gltf.scene (활 .glb)
+ * @param {object} [opts] — BOWSTRING_DEFAULTS 참고
+ * @returns {{ root: THREE.Group, setDraw: Function, getState: Function, setVisible: Function, dispose: Function, fit: object, report: object, materials: object }}
+ */
+export function attachBowstring(bowRoot, opts = {}) {
+  if (!bowRoot || !bowRoot.isObject3D) throw new Error('attachBowstring: THREE.Object3D 가 필요합니다');
+  const o = { ...BOWSTRING_DEFAULTS, ...opts };
+  const fit = computeBowstringFit(bowRoot, opts);
+  const A = new THREE.Vector3().fromArray(fit.anchorA);
+  const B = new THREE.Vector3().fromArray(fit.anchorB);
+  const chordMid = new THREE.Vector3().fromArray(fit.chordMid);
+  const drawDir = new THREE.Vector3().fromArray(fit.drawDir);
+  const radiusM = fit.radiusM, maxDrawM = fit.maxDrawM;
+  const chordLen = fit.chordLenM;
+
+  const group = new THREE.Group();
+  group.name = o.name;
+
+  const matCore = new THREE.MeshStandardMaterial({
+    color: o.color, emissive: o.emissive, emissiveIntensity: 2.6, metalness: 0.15, roughness: 0.32,
+    transparent: true, opacity: o.opacity, depthWrite: false
+  });
+  const matSheen = new THREE.MeshBasicMaterial({
+    color: o.coreColor, transparent: true, opacity: o.sheenOpacity,
+    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
+  });
+  const matGlow = new THREE.MeshBasicMaterial({
+    color: o.color, transparent: true, opacity: o.glowOpacity,
+    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
+  });
+
+  const radial = clamp(Math.round(o.radialSegments || 10), 6, 24);
+  const unitCyl = new THREE.CylinderGeometry(1, 1, 1, radial, 1, true);
+  const unitSphere = new THREE.SphereGeometry(1, radial, Math.max(6, radial - 2));
+
+  // 레이어 순서: glow(뒤) → core → sheen(앞)
+  const layers = [
+    { key: 'glow', scale: o.glowScale, mat: matGlow, order: 0 },
+    { key: 'core', scale: 1, mat: matCore, order: 1 },
+    { key: 'sheen', scale: o.sheenScale, mat: matSheen, order: 2 }
+  ];
+  function makeSegment(side) {
+    const ms = [];
+    for (const L of layers) {
+      const m = new THREE.Mesh(unitCyl, L.mat);
+      m.name = `${o.name}_${side}_${L.key}`;
+      m.frustumCulled = false;
+      m.renderOrder = o.renderOrder + L.order;
+      m.userData.glbToolkitBowstring = { version: MODULE_VERSION, segment: side, layer: L.key };
+      group.add(m);
+      ms.push({ mesh: m, radius: radiusM * L.scale, layer: L.key });
+    }
+    return ms;
+  }
+  const segA = makeSegment('A'); // 앵커 A(top) → 노크
+  const segB = makeSegment('B'); // 앵커 B(bottom) → 노크
+
+  let beadCore = null, beadGlow = null;
+  if (o.nockBead) {
+    beadCore = new THREE.Mesh(unitSphere, matCore);
+    beadCore.name = `${o.name}_nock_core`; beadCore.frustumCulled = false; beadCore.renderOrder = o.renderOrder + 1;
+    beadGlow = new THREE.Mesh(unitSphere, matGlow);
+    beadGlow.name = `${o.name}_nock_glow`; beadGlow.frustumCulled = false; beadGlow.renderOrder = o.renderOrder;
+    group.add(beadGlow); group.add(beadCore);
+  }
+
+  const UP = new THREE.Vector3(0, 1, 0);
+  const _dir = new THREE.Vector3(), _mid = new THREE.Vector3(), _q = new THREE.Quaternion();
+  function placeSegment(seg, a, b) {
+    _dir.subVectors(b, a);
+    const len = _dir.length();
+    _mid.addVectors(a, b).multiplyScalar(0.5);
+    if (len > 1e-9) _q.setFromUnitVectors(UP, _dir.divideScalar(len));
+    for (const s of seg) {
+      s.mesh.position.copy(_mid);
+      if (len > 1e-9) s.mesh.quaternion.copy(_q);
+      s.mesh.scale.set(s.radius, Math.max(len, 1e-6), s.radius);
+      s.mesh.updateMatrix();
+    }
+    return len;
+  }
+
+  const state = { draw: 0, nock: new THREE.Vector3(), segLengthsM: [0, 0] };
+  const _va = new THREE.Vector3(), _vb = new THREE.Vector3();
+
+  function getState() {
+    const nock = state.nock;
+    _va.subVectors(A, nock); _vb.subVectors(B, nock);
+    const nlen = _va.length(), blen = _vb.length();
+    let bendDeg = 180;
+    if (nlen > 1e-9 && blen > 1e-9) bendDeg = THREE.MathUtils.radToDeg(Math.acos(clamp(_va.dot(_vb) / (nlen * blen), -1, 1)));
+    const disp = nock.clone().sub(chordMid);
+    const along = disp.dot(drawDir);
+    const perp = disp.clone().addScaledVector(drawDir, -along).length();
+    const segLen = state.segLengthsM[0] + state.segLengthsM[1];
+    return {
+      draw: state.draw,
+      nock: [nock.x, nock.y, nock.z],
+      displacementM: disp.length(),
+      alongDrawDirM: along,
+      perpMm: perp * 1000,
+      bendAngleDeg: bendDeg,
+      lengthM: segLen,
+      stretchPct: chordLen > 0 ? (segLen / chordLen - 1) * 100 : 0
+    };
+  }
+
+  function setDraw(t) {
+    const d = clamp01(isNum(t) ? Number(t) : 0);
+    state.draw = d;
+    state.nock.copy(chordMid).addScaledVector(drawDir, d * maxDrawM);
+    state.segLengthsM[0] = placeSegment(segA, A, state.nock);
+    state.segLengthsM[1] = placeSegment(segB, B, state.nock);
+    if (beadCore) {
+      beadCore.position.copy(state.nock); beadCore.scale.setScalar(radiusM * o.beadScale); beadCore.updateMatrix();
+      beadGlow.position.copy(state.nock); beadGlow.scale.setScalar(radiusM * o.beadScale * 1.9); beadGlow.updateMatrix();
+    }
+    return getState();
+  }
+
+  function setVisible(v) { group.visible = !!v; return group.visible; }
+  function dispose() {
+    if (group.parent) group.parent.remove(group);
+    unitCyl.dispose(); unitSphere.dispose();
+    matCore.dispose(); matSheen.dispose(); matGlow.dispose();
+  }
+
+  // 실제 메시 변환에서 노크 끝점 역산 (상태 숫자가 아니라 지오메트리가 움직였는지 검증)
+  function nockFromGeometry() {
+    segA[1].mesh.updateMatrix();
+    return new THREE.Vector3(0, 0.5, 0).applyMatrix4(segA[1].mesh.matrix);
+  }
+
+  // ── 검증: draw = 0 · 0.85 · 1 실측 후 초기 draw 복원 ──
+  const drawChecks = {};
+  for (const d of [0, 0.85, 1]) {
+    const st = setDraw(d);
+    const gn = nockFromGeometry();
+    const disp = gn.clone().sub(chordMid);
+    const along = disp.dot(drawDir);
+    const perpMm = disp.clone().addScaledVector(drawDir, -along).length() * 1000;
+    drawChecks['d' + String(d).replace('.', '_')] = {
+      draw: d, expectedDispM: d * maxDrawM, actualDispM: disp.length(),
+      alongDrawDirM: along, straightDeviationMm: perpMm,
+      bendAngleDeg: st.bendAngleDeg, lengthM: st.lengthM, stretchPct: st.stretchPct,
+      segRadiusM: radiusM
+    };
+  }
+  setDraw(o.draw);
+
+  const pass = {
+    anchorsDetected: fit.method === 'manual-tips' || (!!fit.tips && fit.tips.top.surfaceVertices > 0 && fit.tips.bottom.surfaceVertices > 0),
+    axisAligned: fit.axisTiltDeg <= BOWSTRING_STANDARD.chordAxisTiltMaxDeg,
+    anchoredToSurface: fit.stats.anchorGapAMm <= BOWSTRING_STANDARD.anchorGapMaxMm && fit.stats.anchorGapBMm <= BOWSTRING_STANDARD.anchorGapMaxMm,
+    restContact: fit.stats.restContactMm <= BOWSTRING_STANDARD.restContactMaxMm,
+    thicknessOk: radiusM >= BOWSTRING_STANDARD.radiusMinM && radiusM <= BOWSTRING_STANDARD.radiusMaxM
+      && radiusM / chordLen <= BOWSTRING_STANDARD.radiusRatioMax,
+    transparentGlow: matCore.transparent === true && matGlow.transparent === true && matSheen.transparent === true
+      && matCore.opacity >= BOWSTRING_STANDARD.opacityMin && matCore.opacity <= BOWSTRING_STANDARD.opacityMax,
+    drawStraight: drawChecks.d0.straightDeviationMm <= BOWSTRING_STANDARD.drawStraightTolMm,
+    drawLinear: Math.abs(drawChecks.d0_85.actualDispM - 0.85 * maxDrawM) * 1000 <= BOWSTRING_STANDARD.drawLinearTolMm
+      && Math.abs(drawChecks.d1.actualDispM - maxDrawM) * 1000 <= BOWSTRING_STANDARD.drawLinearTolMm,
+    finite: [radiusM, maxDrawM, chordLen, fit.axisTiltDeg, ...fit.anchorA, ...fit.anchorB].every(Number.isFinite)
+  };
+  const ok = Object.values(pass).every(Boolean);
+
+  const report = {
+    id: 'attachBowstring', moduleId: MODULE_ID, version: MODULE_VERSION, ok,
+    method: fit.method,
+    anchors: { a: fit.anchorA, b: fit.anchorB, gapA_mm: fit.stats.anchorGapAMm, gapB_mm: fit.stats.anchorGapBMm },
+    chordLenM: chordLen, chordDir: fit.chordDir, drawDir: fit.drawDir, chordMid: fit.chordMid,
+    longAxis: fit.longAxis, planeNormal: fit.planeNormal, axisTiltDeg: fit.axisTiltDeg, heightM: fit.heightM,
+    string: {
+      radiusM, diameterMm: radiusM * 2000, radiusRatioPct: (radiusM / chordLen) * 100,
+      maxDrawM, segments: 2, layers: layers.map((l) => l.key), nockBead: !!o.nockBead,
+      radiusLayers: { glow: radiusM * o.glowScale, core: radiusM, sheen: radiusM * o.sheenScale }
+    },
+    material: {
+      core: { type: matCore.type, color: '#' + matCore.color.getHexString(), emissive: '#' + matCore.emissive.getHexString(), emissiveIntensity: matCore.emissiveIntensity, transparent: matCore.transparent, opacity: matCore.opacity },
+      glow: { type: matGlow.type, color: '#' + matGlow.color.getHexString(), transparent: matGlow.transparent, opacity: matGlow.opacity, additive: matGlow.blending === THREE.AdditiveBlending },
+      sheen: { type: matSheen.type, color: '#' + matSheen.color.getHexString(), transparent: matSheen.transparent, opacity: matSheen.opacity, additive: matSheen.blending === THREE.AdditiveBlending }
+    },
+    restContact: { minVertexDistMm: fit.stats.restContactMm },
+    drawChecks,
+    pass, standard: BOWSTRING_STANDARD,
+    params: {
+      autoDetect: !(Array.isArray(o.tipA) && Array.isArray(o.tipB)),
+      tipBandFrac: o.tipBandFrac, radiusFrac: o.radiusFrac, maxDrawFrac: o.maxDrawFrac,
+      anchorSinkFrac: o.anchorSinkFrac, glowScale: o.glowScale, sheenScale: o.sheenScale,
+      opacity: o.opacity, glowOpacity: o.glowOpacity, sheenOpacity: o.sheenOpacity, draw: o.draw
+    },
+    notes: [
+      '그립(활 몸통) 쪽 = +belly · 당김(궁수) 방향 = −belly → drawDir 로 정규화',
+      'setDraw(t): 꼭짓점 = chordMid + drawDir × t × maxDrawM, 시위는 앵커–꼭짓점 2세그먼트 V자(신축 허용)',
+      '모든 좌표는 활 루트 로컬(실척 m) — root 는 bowRoot 자식(기본)이라 소켓·본에 장착해도 함께 따라감'
+    ]
+  };
+
+  const parent = (o.parent && o.parent.isObject3D) ? o.parent : bowRoot;
+  if (o.addToParent && parent) parent.add(group);
+  try {
+    group.userData.glbToolkitBowstring = {
+      version: MODULE_VERSION, method: fit.method, radiusM: r3(radiusM), maxDrawM: r3(maxDrawM),
+      anchors: [fit.anchorA.map(r3), fit.anchorB.map(r3)], drawDir: fit.drawDir.map(r3)
+    };
+  } catch (e) { /* 무시 */ }
+
+  return {
+    root: group, setDraw, getState, setVisible, dispose, fit, report,
+    materials: { core: matCore, glow: matGlow, sheen: matSheen },
+    layers: { segA, segB, beadCore, beadGlow }
+  };
+}
+
+/** 전 기능 합격 기준 묶음 (LOD·SOCKET·BOWSTRING 기준선 정의 후 조립). */
 export const GLB_TOOLKIT_STANDARD = Object.freeze({
   split: SPLIT_STANDARD, normalize: NORMALIZE_STANDARD, smooth: SMOOTH_STANDARD,
-  lod: LOD_STANDARD, socket: SOCKET_STANDARD
+  lod: LOD_STANDARD, socket: SOCKET_STANDARD, bowstring: BOWSTRING_STANDARD
 });
 
 /* ───────────────────────── 기본 내보내기 ───────────────────────── */
 
 export default Object.freeze({
   MODULE_ID, MODULE_VERSION, REUSED_WEAPON_MODULE,
-  SPLIT_STANDARD, NORMALIZE_STANDARD, SMOOTH_STANDARD, LOD_STANDARD, SOCKET_STANDARD, GLB_TOOLKIT_STANDARD,
-  SPLIT_DEFAULTS, NORMALIZE_DEFAULTS, SMOOTH_DEFAULTS, LOD_DEFAULTS, SOCKET_DEFAULTS,
+  SPLIT_STANDARD, NORMALIZE_STANDARD, SMOOTH_STANDARD, LOD_STANDARD, SOCKET_STANDARD, BOWSTRING_STANDARD, GLB_TOOLKIT_STANDARD,
+  SPLIT_DEFAULTS, NORMALIZE_DEFAULTS, SMOOTH_DEFAULTS, LOD_DEFAULTS, SOCKET_DEFAULTS, BOWSTRING_DEFAULTS,
   HANDEDNESS_CONVENTION, SOCKET_PRESETS, SOCKET_ALIASES,
   splitLeftRightGLB, normalizeEquipGLB, smoothSurfaceGLB, buildLodLevels, computeSocketFit,
+  computeBowstringFit, attachBowstring,
   straightenBladeGLB, measureBladeBend, WEAPON_STRAIGHT_PRESETS, WEAPON_STRAIGHT_STANDARD
 });

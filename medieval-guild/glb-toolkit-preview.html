@@ -4,8 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f0d13">
-<title>🧰 glb_toolkit_darkengine.js v2.0 — UV 경계 고정 스무딩 · 자동 LOD · 소켓 자동 피팅 검수 쇼케이스</title>
+<title>🧰 glb_toolkit_darkengine.js v2.1 — UV 경계 고정 스무딩 · 자동 LOD · 소켓 자동 피팅 · 활시위 모듈 검수 쇼케이스</title>
 <style>
+  @font-face {
+    font-family: 'NanumGothicDE';
+    src: url('./assets/fonts/NanumGothic-Regular.ttf') format('truetype');
+    font-weight: 400; font-style: normal; font-display: block;
+  }
+  @font-face {
+    font-family: 'NanumGothicDE';
+    src: url('./assets/fonts/NanumGothic-Bold.ttf') format('truetype');
+    font-weight: 700; font-style: normal; font-display: block;
+  }
   :root {
     --gold: #ffd88c;
     --gold-dim: #c9a45c;
@@ -19,7 +29,7 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: #0d0b11; overflow: hidden; }
   body {
-    font-family: "NanumGothic", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+    font-family: "NanumGothicDE", "NanumGothic", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
     color: var(--ink); -webkit-font-smoothing: antialiased;
     user-select: none; -webkit-user-select: none;
   }
@@ -32,33 +42,34 @@
   }
 
   #hud {
-    position: fixed; left: 0; right: 0; top: 0; height: 60px; z-index: 5;
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    position: fixed; left: 0; right: 0; top: 0; height: 78px; z-index: 5;
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
     padding: 7px 18px 0 18px; pointer-events: none;
   }
   #title {
-    display: flex; align-items: center; gap: 10px; min-width: 0;
+    display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto; overflow: hidden;
     background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
     padding: 6px 14px 6px 11px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
   }
   #title .ico { font-size: 21px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.7)); }
-  #title b { display: block; font-size: 14px; letter-spacing: -0.2px; color: var(--gold); white-space: nowrap; }
+  #title > div { min-width: 0; overflow: hidden; }
+  #title b { display: block; font-size: 13px; letter-spacing: -0.2px; color: var(--gold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #title small { display: block; font-size: 10.5px; color: rgba(241, 226, 194, 0.78); margin-top: 2px; white-space: nowrap; }
-  #chips { display: flex; gap: 6px; align-items: center; }
+  #chips { display: flex; gap: 5px; align-items: center; justify-content: flex-end; flex-wrap: wrap; max-width: 60%; row-gap: 4px; flex: 0 0 auto; }
   .chip {
     background: var(--panel); border: 1px solid var(--panel-line); border-radius: 11px;
-    padding: 4px 9px; font-size: 10px; line-height: 1.32; color: rgba(241, 226, 194, 0.88);
+    padding: 3px 8px; font-size: 9.5px; line-height: 1.3; color: rgba(241, 226, 194, 0.88);
     backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); white-space: nowrap;
   }
-  .chip b { display: block; font-size: 10.5px; color: var(--gold); letter-spacing: 0.01em; }
+  .chip b { display: block; font-size: 9.5px; color: var(--gold); letter-spacing: 0.01em; }
   .chip.pass { border-color: rgba(125, 255, 176, 0.55); }
   .chip.pass b { color: var(--good); }
   .chip.fail { border-color: rgba(255, 138, 106, 0.7); }
   .chip.fail b { color: var(--bad); }
 
   #board {
-    position: fixed; left: 0; right: 0; top: 62px; bottom: 20px; z-index: 4;
-    display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); row-gap: 8px;
+    position: fixed; left: 0; right: 0; top: 80px; bottom: 20px; z-index: 4;
+    display: grid; grid-template-rows: repeat(4, minmax(0, 1fr)); row-gap: 8px;
     padding: 0 18px; pointer-events: none;
   }
   .row { display: grid; grid-template-columns: 302px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr); column-gap: 10px; min-height: 0; }
@@ -158,15 +169,15 @@
 </script>
 </head>
 <body>
-<canvas id="gl" aria-label="glb_toolkit_darkengine v2.0 UV 경계 고정 스무딩 · 자동 LOD · 소켓 자동 피팅 검수 3D 화면"></canvas>
+<canvas id="gl" aria-label="glb_toolkit_darkengine v2.1 UV 경계 고정 스무딩 · 자동 LOD · 소켓 자동 피팅 · 활시위 모듈 검수 3D 화면"></canvas>
 <div id="vignette"></div>
 
 <header id="hud">
   <div id="title">
     <span class="ico" aria-hidden="true">🧰</span>
     <div>
-      <b>glb_toolkit_darkengine.js v2.0 — UV 경계 고정 스무딩 · 자동 LOD 3단계 · 소켓 자동 피팅</b>
-      <small>⑤ 경계 고정 타우빈(틈새 0) · ⑥ buildLodLevels [1.0/0.5/0.25] · ⑦ computeSocketFit 4소켓 — v1 4종 API 100% 호환</small>
+      <b>glb_toolkit_darkengine.js v2.1 — 경계 고정 스무딩 · 자동 LOD · 소켓 피팅 · 활시위 모듈</b>
+      <small>⑤ 경계 고정 타우빈 · ⑥ buildLodLevels [1.0/0.5/0.25] · ⑦ computeSocketFit 4소켓 · ⑧ attachBowstring 활시위 — v1·v2 API 100% 호환</small>
     </div>
   </div>
   <div id="chips">
@@ -174,6 +185,7 @@
     <span class="chip" id="chip-2"><b>⑥ 자동 LOD 3단계</b><span id="chip-2v">…</span></span>
     <span class="chip" id="chip-3"><b>⑦ 소켓 자동 피팅</b><span id="chip-3v">…</span></span>
     <span class="chip" id="chip-4"><b>v1 4종 호환</b><span id="chip-4v">…</span></span>
+    <span class="chip" id="chip-5"><b>⑧ 활시위 모듈 v2.1</b><span id="chip-5v">…</span></span>
   </div>
 </header>
 
@@ -243,12 +255,35 @@
     <div class="cell" id="cell-2-2"><div class="tag good">DEF-forearm.L · +X 왼손</div><div class="badge" id="badge-2-2">–</div><div class="cap gold" id="cap-2-2"><b>천상의 탑 방패</b> · 뒷면 중심=원점 · 0.950 m · 정면 −Z</div></div>
     <div class="cell" id="cell-2-3"><div class="tag good">DEF-head · 중앙</div><div class="badge" id="badge-2-3">–</div><div class="cap gold" id="cap-2-3"><b>용머리 투구</b> · 바닥 중심=원점 · 0.320 m · 정면 −Z</div></div>
   </section>
+
+  <!-- ── Row 3 : ⑧ 활시위 모듈 (v2.1 신규) — 천상의 장궁 b15-wpn-celestial-bow-sf3d.glb ── -->
+  <section class="row" id="row-3">
+    <div class="meta">
+      <div class="mTag"><i>⑧</i> 활시위 모듈 · attachBowstring (v2.1 신규)</div>
+      <div class="mName">천상의 장궁 <span>b15-wpn-celestial-bow-sf3d.glb</span></div>
+      <div class="mId">auto-pca-tips · 반투명 발광 시위 3레이어 · setDraw(t) V자</div>
+      <div class="mStats">
+        <div class="r"><span>팁 앵커 상단 A</span><b class="gold" id="s3-anchorA">–</b></div>
+        <div class="r"><span>팁 앵커 하단 B</span><b class="gold" id="s3-anchorB">–</b></div>
+        <div class="r"><span>현 길이 · 장축 기울기</span><b id="s3-chord">–</b></div>
+        <div class="r"><span>시위 지름 (현×비율)</span><b id="s3-radius">–</b></div>
+        <div class="r"><span>앵커 표면거리 · 안정 접촉</span><b id="s3-contact">–</b></div>
+        <div class="r"><span>setDraw(0.85) 이동 · 꺾임</span><b id="s3-draw">–</b></div>
+        <div class="r"><span>레이어 · 불투명도</span><b id="s3-mat">–</b></div>
+        <div class="r"><span>범용 활 3종</span><b id="s3-generic">–</b></div>
+      </div>
+      <div class="mPass" id="s3-pass"></div>
+    </div>
+    <div class="cell" id="cell-3-1"><div class="tag">draw = 0.00 · 대기</div><div class="badge" id="badge-3-1">–</div><div class="cap" id="cap-3-1"><b>대기(직선)</b> · 앵커 A–B 반투명 황금 시위 — 팁 표면 밀착</div></div>
+    <div class="cell" id="cell-3-2"><div class="tag good">draw = 0.85 · 당김</div><div class="badge good" id="badge-3-2">–</div><div class="cap good" id="cap-3-2"><b>당김(V자)</b> · setDraw(0.85) — 꼭짓점이 궁수 쪽으로 0.85 × 최대 당김</div></div>
+    <div class="cell" id="cell-3-3"><div class="tag">팁 앵커 근접 · 상단</div><div class="badge" id="badge-3-3">–</div><div class="cap" id="cap-3-3"><b>팁 앵커 근접</b> · 시위 끝이 팁 표면에 안착 (공중 부양 0)</div></div>
+  </section>
 </main>
 
 <div id="legend">
   좌표축 = <b class="x">X 빨강</b> · <b class="y">Y 초록</b> · <b class="z">Z 파랑</b> · <b class="gold">금색 상자</b> = 경계 상자 · <b class="gold">금색 치수선</b> = 실척 높이(m) · <b class="gold">점</b> = 피벗 원점 · 왼쪽 = +X(DEF-hand.L) / 오른쪽 = −X(DEF-hand.R) · 정면 = −Z
 </div>
-<div id="boot">glb_toolkit v2.0 — 경계 고정 스무딩 · 자동 LOD · 소켓 피팅을 실행·계측 중…<small>UV seam 틈새 0 · LOD 3단계 [1.0, 0.5, 0.25] · 4소켓 자동 피팅</small></div>
+<div id="boot">glb_toolkit v2.1 — 경계 고정 스무딩 · 자동 LOD · 소켓 피팅 · 활시위를 실행·계측 중…<small>UV seam 틈새 0 · LOD 3단계 [1.0, 0.5, 0.25] · 4소켓 자동 피팅 · ⑧ 활시위 attachBowstring</small></div>
 
 <script type="module">
 import * as THREE from 'three';
@@ -256,8 +291,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   splitLeftRightGLB, normalizeEquipGLB, smoothSurfaceGLB, straightenBladeGLB, buildLodLevels, computeSocketFit,
+  attachBowstring, computeBowstringFit,
   MODULE_VERSION, REUSED_WEAPON_MODULE, SPLIT_STANDARD, SMOOTH_STANDARD, NORMALIZE_STANDARD, LOD_STANDARD, SOCKET_STANDARD,
-  HANDEDNESS_CONVENTION
+  BOWSTRING_STANDARD, HANDEDNESS_CONVENTION
 } from './src/act1/glb_toolkit_darkengine.js';
 
 const params = new URLSearchParams(location.search);
@@ -268,6 +304,7 @@ const probe = {
   straighten: null, splitGauntlets: null, splitBoots: null, normalize: null,
   smoothLegacy: null, smoothWeld: null, smoothPin: null, smoothPair: null,
   lod: null, sockets: null, handedness: HANDEDNESS_CONVENTION.id,
+  bowstring: null, bowstringGeneric: null, bowManual: null,
   viewports: [], shots: SHOT
 };
 window.__GLB_TOOLKIT__ = probe;
@@ -312,14 +349,18 @@ function addView(name, row, col, group, cam) {
 const cloneRoot = (o) => o.clone(true);
 
 /* ───────────────────────── 로딩 + 툴킷 실행 ───────────────────────── */
+await document.fonts.ready;
 const loader = new GLTFLoader();
-const [gltfG, gltfB, gltfW, gltfSh, gltfH, gltfC] = await Promise.all([
+const [gltfG, gltfB, gltfW, gltfSh, gltfH, gltfC, gltfBow, gltfBone, gltfWood] = await Promise.all([
   loader.loadAsync('./assets/models/batch10/b10-set-gauntlets-sf3d.glb'),
   loader.loadAsync('./assets/models/armor/eq-cloth-boots-sf3d.glb'),
   loader.loadAsync('./assets/models/mythic/my-flame-greatsword-sf3d.glb'),
   loader.loadAsync('./assets/models/mythic/my-seraph-tower-shield-sf3d.glb'),
   loader.loadAsync('./assets/models/mythic/my-dragon-helm-sf3d.glb'),
-  loader.loadAsync('./assets/models/mythic/my-shadow-cloak-sf3d.glb')
+  loader.loadAsync('./assets/models/mythic/my-shadow-cloak-sf3d.glb'),
+  loader.loadAsync('./assets/models/batch15/b15-wpn-celestial-bow-sf3d.glb'),
+  loader.loadAsync('./assets/models/batch11/b11-wpn-bone-bow-sf3d.glb'),
+  loader.loadAsync('./assets/models/weapons/wpn-bow-sf3d.glb')
 ]);
 
 const num = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '–' : Number(v).toFixed(d));
@@ -426,6 +467,53 @@ probe.socketChecks = {
   alias: { ok: fitAlias.report.ok, key: fitAlias.report.socket.key, bone: fitAlias.report.socket.bone, sign: fitAlias.report.socket.sign }
 };
 
+/* ⑧ 활시위 모듈 (v2.1 신규) — 천상의 장궁 b15-wpn-celestial-bow-sf3d.glb
+   시위 부착 전 클론을 먼저 뜬다(원본에 시위가 붙으면 다음 클론·계측에 섞임) */
+const bowCloneRest = gltfBow.scene.clone(true);
+const bowCloneDraw = gltfBow.scene.clone(true);
+const bowCloneTip = gltfBow.scene.clone(true);
+const bowCloneManual = gltfBow.scene.clone(true);
+const bowRes = attachBowstring(gltfBow.scene, {});          // 기준 fit·report (원본에 부착)
+const bowRestRes = attachBowstring(bowCloneRest, {});       // 패널 1 — draw 0.00
+bowRestRes.setDraw(0);
+const bowDrawRes = attachBowstring(bowCloneDraw, {});       // 패널 2 — draw 0.85
+bowDrawRes.setDraw(0.85);
+const bowTipRes = attachBowstring(bowCloneTip, {});         // 패널 3 — 팁 앵커 근접(draw 0)
+bowTipRes.setDraw(0);
+const bowReport = bowRes.report;
+const bowFit = bowRes.fit;
+
+// 범용성 — 같은 API 로 뼈 활 · 사냥꾼의 활에도 자동 검출·부착
+const bowGeneric = [
+  ['천상의 장궁', 'b15-wpn-celestial-bow-sf3d.glb', bowReport],
+  ['뼈 활', 'b11-wpn-bone-bow-sf3d.glb', attachBowstring(gltfBone.scene, {}).report],
+  ['사냥꾼의 활', 'wpn-bow-sf3d.glb', attachBowstring(gltfWood.scene, {}).report]
+];
+probe.bowstringGeneric = bowGeneric.map(([label, file, r]) => ({
+  label, file, ok: r.ok, method: r.method, chordLenM: r.chordLenM, axisTiltDeg: r.axisTiltDeg,
+  anchorGapA_mm: r.anchors.gapA_mm, anchorGapB_mm: r.anchors.gapB_mm, restContactMm: r.restContact.minVertexDistMm,
+  radiusM: r.string.radiusM, maxDrawM: r.string.maxDrawM, pass: r.pass
+}));
+
+// 수동 오프셋(tipA·tipB·drawDir) + 수동 반지름·최대 당김 덮어쓰기 검증
+const manualRes = attachBowstring(bowCloneManual, {
+  tipA: bowFit.anchorA, tipB: bowFit.anchorB, drawDir: bowFit.drawDir, radius: 0.004, maxDraw: 0.25
+});
+probe.bowManual = {
+  ok: manualRes.report.ok, method: manualRes.report.method,
+  radiusM: manualRes.report.string.radiusM, maxDrawM: manualRes.report.string.maxDrawM,
+  d085: manualRes.report.drawChecks.d0_85.actualDispM, pass: manualRes.report.pass
+};
+probe.bowstring = {
+  ok: bowReport.ok, method: bowReport.method,
+  anchors: bowReport.anchors, chordLenM: bowReport.chordLenM, axisTiltDeg: bowReport.axisTiltDeg,
+  chordDir: bowReport.chordDir, drawDir: bowReport.drawDir, planeNormal: bowReport.planeNormal, longAxis: bowReport.longAxis,
+  string: bowReport.string, material: bowReport.material, restContact: bowReport.restContact,
+  drawChecks: bowReport.drawChecks, pass: bowReport.pass, params: bowReport.params,
+  restState: bowRestRes.getState(), drawState: bowDrawRes.getState(),
+  fitStats: bowFit.stats, tips: bowFit.tips
+};
+
 /* ───────────────────────── 행 0 : 스무딩 전/후 근접 ───────────────────────── */
 {
   const sc = [repG.left.centroid[0] + 0.01, 0.035, repG.left.centroid[2]];
@@ -494,6 +582,32 @@ function placeFitted(name, row, col, fit, axisLen) {
   placeFitted('sock-handR', 2, 1, fitSword, 0.36);
   placeFitted('sock-forearmL', 2, 2, fitShield, 0.42);
   placeFitted('sock-head', 2, 3, fitHelm, 0.24);
+}
+
+/* ───────────────────────── 행 3 : ⑧ 활시위 모듈 (대기 · 당김 · 팁 앵커 근접) ───────────────────────── */
+{
+  // 카메라 = 활 평면 정면(시위 V자 평면) — 시선 = −planeNormal → 화면 오른쪽 = +belly(활 몸통), 위 = 장축
+  const bDir = new THREE.Vector3(bowFit.planeNormal[0], bowFit.planeNormal[1], bowFit.planeNormal[2]).negate().normalize();
+  const bAz = Math.atan2(bDir.x, -bDir.z) * 180 / Math.PI;
+  const bEl = Math.asin(Math.max(-1, Math.min(1, bDir.y))) * 180 / Math.PI;
+  bowRestRes.root.parent.updateMatrixWorld(true);
+  bowDrawRes.root.parent.updateMatrixWorld(true);
+  const bBoxR = new THREE.Box3().setFromObject(bowRestRes.root.parent);
+  const bBoxD = new THREE.Box3().setFromObject(bowDrawRes.root.parent);
+  const bBox = bBoxR.clone().union(bBoxD);
+  const bC = bBox.getCenter(new THREE.Vector3());
+  const bS = bBox.getSize(new THREE.Vector3());
+  const bH = Math.max(bS.y * 1.10, bS.x * 0.98);
+  const cellRc = document.getElementById('cell-3-1').getBoundingClientRect();
+  const cellAspect = cellRc && cellRc.height > 4 ? cellRc.width / cellRc.height : 1.3;
+  const viewH = Math.max(bH, (bS.x * 1.10) / Math.max(0.5, cellAspect));
+  addView('bow-rest', 3, 1, bowRestRes.root.parent, { center: [bC.x, bC.y, bC.z], height: viewH, az: bAz, el: bEl });
+  addView('bow-draw', 3, 2, bowDrawRes.root.parent, { center: [bC.x, bC.y, bC.z], height: viewH, az: bAz, el: bEl });
+  // 팁 앵커 근접 — 상단 앵커 부근, 살짝 3/4 시점
+  const aA = bowFit.anchorA;
+  bowTipRes.root.parent.updateMatrixWorld(true);
+  const bellyV = new THREE.Vector3(bowFit.bellyDir[0], bowFit.bellyDir[1], bowFit.bellyDir[2]);
+  addView('bow-tip', 3, 3, bowTipRes.root.parent, { center: [aA[0] + bellyV.x * 0.035, aA[1] - 0.075, aA[2] + bellyV.z * 0.035], height: 0.24, az: bAz + 16, el: 10 });
 }
 
 /* ───────────────────────── 레이어별 조명 ───────────────────────── */
@@ -579,6 +693,35 @@ setChip('chip-3', sockOk, `PASS · 4소켓 · hand.R ${num(sR.heightM, 2)}m · f
 /* v1 회귀 칩 */
 const v1Ok = probe.straighten.ok && repG.ok && repB.ok && normTrial.ok;
 setChip('chip-4', v1Ok, v1Ok ? `PASS · 직선화 ${num(probe.straighten.afterMaxMm, 2)}mm · 분리 손실 0 · 부츠 0.280m` : 'FAIL');
+
+/* ⑧ 활시위 모듈 */
+{
+  const R = bowReport, C0 = R.drawChecks.d0, C85 = R.drawChecks.d0_85;
+  setText('s3-anchorA', R.anchors.a.map((v) => num(v, 3)).join(', '));
+  setText('s3-anchorB', R.anchors.b.map((v) => num(v, 3)).join(', '));
+  setText('s3-chord', `${num(R.chordLenM, 3)} m · ${num(R.axisTiltDeg, 2)}°`);
+  setText('s3-radius', `${num(R.string.diameterMm, 2)} mm (r ${num(R.string.radiusM * 1000, 2)} · ${num(R.string.radiusRatioPct, 2)}%)`);
+  document.getElementById('s3-radius').className = R.pass.thicknessOk ? 'good' : 'bad';
+  setText('s3-contact', `${num(R.anchors.gapA_mm)} / ${num(R.anchors.gapB_mm)} mm · ${num(R.restContact.minVertexDistMm, 2)} mm`);
+  document.getElementById('s3-contact').className = (R.pass.anchoredToSurface && R.pass.restContact) ? 'good' : 'bad';
+  setText('s3-draw', `${num(C85.actualDispM * 1000, 1)} mm · ${num(C85.bendAngleDeg, 1)}°`);
+  document.getElementById('s3-draw').className = (R.pass.drawStraight && R.pass.drawLinear) ? 'good' : 'bad';
+  setText('s3-mat', `${R.string.layers.join('→')} · ${num(R.material.core.opacity)} ${R.material.core.transparent ? '✔' : '✘'}`);
+  const genOk = probe.bowstringGeneric.filter((g) => g.ok).length;
+  setText('s3-generic', `${genOk}/3 PASS · 천상·뼈·사냥꾼`);
+  document.getElementById('s3-generic').className = genOk === 3 ? 'good' : 'bad';
+  document.getElementById('s3-pass').textContent = R.ok
+    ? `✔ PASS · 9/9 · 자동 팁 검출(${R.method}) · 표면 안착 ${num(R.anchors.gapA_mm)}/${num(R.anchors.gapB_mm)}mm · 직선 이탈 ${num(C0.straightDeviationMm, 3)}mm · draw 0.85 이동 ${num(C85.actualDispM * 1000, 2)}mm(오차 ${num(Math.abs(C85.actualDispM - 0.85 * R.string.maxDrawM) * 1000, 3)}mm) · 수동 오프셋 ${probe.bowManual.ok ? 'PASS' : 'FAIL'}`
+    : '✘ 기준선 미달';
+  document.getElementById('s3-pass').classList.toggle('fail', !R.ok);
+  setText('badge-3-1', `꺾임 ${num(probe.bowstring.restState.bendAngleDeg, 1)}° · 이탈 ${num(C0.straightDeviationMm, 3)} mm`);
+  setText('badge-3-2', `꺾임 ${num(probe.bowstring.drawState.bendAngleDeg, 1)}° · 이동 ${num(probe.bowstring.drawState.displacementM * 1000, 1)} mm`);
+  setText('badge-3-3', `앵커 표면거리 ${num(R.anchors.gapA_mm, 2)} mm`);
+  const bowOk = R.ok && probe.bowManual.ok && genOk === 3;
+  setChip('chip-5', bowOk, bowOk
+    ? `PASS · 앵커 ${num(R.anchors.gapA_mm)}/${num(R.anchors.gapB_mm)}mm · 지름 ${num(R.string.diameterMm, 2)}mm · V자 ${num(C85.bendAngleDeg, 1)}° · 3/3활`
+    : 'FAIL');
+}
 
 /* ───────────────────────── 카메라 · 렌더 ───────────────────────── */
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 60);
