@@ -2,17 +2,29 @@
 // Pure ES module (0 imports, 0 external URLs, no unseeded RNG)
 // Act 2 ~ Final boss phase FSM: HP 75% / 50% / 25% transitions, non-regressing, pattern cooldowns, enrage, guaranteed drops
 //
-// Hardening notes (닷 #839):
+// Hardening notes (닷 #839 · 8114745497):
+// - Receipt identity is pinned ONLY to the immutable encounter identity
+//   (bossId + encounterId + accountId). saveRevision is deliberately EXCLUDED
+//   from the receipt: it is a host CAS condition (expectedSaveRevision), not
+//   part of the claim identity, so saveRevision 1 -> 2 for the same encounter
+//   yields the SAME receipt and cannot mint a second drop.
+// - A kill returns a DROP CANDIDATE only: guaranteedDrops/actualDrops stay []
+//   and applied/verified stay false until the host persistent ledger claims
+//   the receipt insert-if-absent under the saveRevision CAS. A separate
+//   module instance necessarily re-derives the same receipt/candidate; that
+//   is not a second payment because nothing is paid here.
 // - Clock is capped so pattern readyAt can never overflow MAX_SAFE_INTEGER.
 // - createBossPhaseState has NO silent defaults: bossId/maxHp are required and
 //   invalid input fails closed instead of substituting act2_warlord/10000.
-// - Optional encounter binding (encounterId + accountId + saveRevision, all-or-none)
-//   is bound into the drop receipt. Events may echo expectedRevision / binding;
-//   a mismatch is rejected as stale CAS / binding mismatch before any drop claim.
+// - Optional encounter binding (encounterId + accountId + saveRevision, all-or-none):
+//   encounterId/accountId are bound into the drop receipt; saveRevision is NOT
+//   (CAS condition only). Events may echo expectedRevision / binding; a
+//   mismatch is rejected as stale CAS / binding mismatch before any candidate.
 // - Guaranteed drops are claimed exactly once per receipt in this process:
 //   replaying the same initial state into HP 0 cannot issue the drop twice.
 //   The returned dropCandidate carries receiptId + expectedRevision/nextRevision +
-//   saveRevision so the host can persist it with a single-claim CAS; that host
+//   expectedSaveRevision/casCondition so the host can persist it with a
+//   single-claim CAS; that host
 //   store is the authority across restarts. Hence applied/verified stay false:
 //   this module never applies inventory or verifies host persistence.
 // - Phase/enraged/defeated/cooldown/receipt consistency is validated, and states
@@ -24,7 +36,7 @@
 //   any Proxy trap that throws fails closed instead of propagating.
 
 export const MODULE_ID = 'ai_endgame_boss_phases_v1';
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
 export const MAX_SAFE_INT = 999999999;
 
 export const PHASE_THRESHOLDS = Object.freeze([
@@ -161,12 +173,15 @@ function hashCanonical(parts) {
 
 function receiptFor(draft) {
   const bound = draft.encounterId !== null;
+  // Canonical receipt basis: immutable encounter identity ONLY.
+  // saveRevision must never enter this hash (see header): it changes on every
+  // save, so including it would re-mint the same encounter's drop.
   const identity = bound
-    ? ['boss-drop-receipt-v1', draft.bossId, draft.encounterId, draft.accountId, draft.saveRevision]
+    ? ['boss-drop-receipt-v2', draft.bossId, draft.encounterId, draft.accountId]
     // Unbound legacy states are indistinguishable beyond boss/maxHp, so the
     // receipt deliberately collides for identical inits: fail-closed dedupe.
-    : ['boss-drop-receipt-v1', draft.bossId, draft.maxHp, null, null, null];
-  return `boss-drop:v1:${hashCanonical(identity)}`;
+    : ['boss-drop-receipt-v2', draft.bossId, draft.maxHp, null, null];
+  return `boss-drop:v2:${hashCanonical(identity)}`;
 }
 
 function computeStateTag(draft) {
@@ -233,7 +248,11 @@ function fail(reason, state = null, extra = {}) {
     ok: false,
     reason,
     state,
+    // Never an actual payment from this pure module.
     guaranteedDrops: [],
+    actualDrops: [],
+    candidateDrops: [],
+    dropCandidate: null,
     ...(state ? { phase: state.phase, enraged: state.enraged, defeated: state.defeated } : {}),
     ...extra,
     applied: false,
@@ -417,17 +436,43 @@ function validateEventTime(state, rawTime) {
   return { ok: true, timeMs: nz(rawTime) };
 }
 
-function dropCandidateFor(state, status, expectedRevision) {
+function dropCandidateFor(state, status, expectedRevision, candidateDrops = []) {
   return {
     receiptId: state.dropReceiptId,
     bossId: state.bossId,
     encounterId: state.encounterId,
     accountId: state.accountId,
+    // Receipt basis is the immutable encounter identity; saveRevision is a
+    // separate CAS condition for the host ledger claim, never receipt input.
+    receiptBasis: {
+      bossId: state.bossId,
+      encounterId: state.encounterId,
+      accountId: state.accountId,
+      saveRevisionExcluded: true,
+    },
     saveRevision: state.saveRevision,
+    expectedSaveRevision: state.saveRevision,
+    nextSaveRevision: state.saveRevision === null ? null : state.saveRevision + 1,
+    casCondition: {
+      accountId: state.accountId,
+      encounterId: state.encounterId,
+      bossId: state.bossId,
+      receiptId: state.dropReceiptId,
+      expectedSaveRevision: state.saveRevision,
+      claim: 'INSERT_RECEIPT_IF_ABSENT',
+    },
     expectedRevision,
     nextRevision: state.revision,
     ownership: 'SINGLE_CLAIM',
     status,
+    // Candidate vs payment: drops below are NOT granted. The host must claim
+    // receiptId insert-if-absent in its persistent ledger (under the
+    // expectedSaveRevision CAS) before paying anything; only that host step
+    // may flip applied/verified, which this module never does.
+    candidateDrops: candidateDrops.map((d) => ({ ...d })),
+    actualDrops: [],
+    paymentStatus: 'NOT_PAID_PENDING_HOST_LEDGER',
+    hostLedgerClaimRequired: true,
     applied: false,
     verified: false,
   };
@@ -527,10 +572,16 @@ export function updateBossHp(state, event) {
     next.reachedPhaseMask = (1 << next.phase) - 1;
     next.enraged = next.phase === 4;
 
-    let guaranteedDrops = [];
+    // guaranteedDrops/actualDrops are ALWAYS [] here: this module pays
+    // nothing. A kill only mints a candidate (candidateDrops) that the host
+    // persistent ledger must claim exactly once before any real grant.
+    let candidateDrops = [];
     let dropCandidate = null;
     let dropStatus = 'NONE';
     if (next.currentHp === 0) {
+      if (next.saveRevision !== null && next.saveRevision >= MAX_SAFE_INT) {
+        return fail('SAVE_REVISION_LIMIT_EXCEEDED', v.state);
+      }
       next.defeated = true;
       next.dropIssued = true;
       next.dropReceiptId = receiptFor(next);
@@ -547,13 +598,15 @@ export function updateBossHp(state, event) {
         return fail('DROP_REGISTRY_FULL', v.state);
       }
       issuedDropReceipts.add(next.dropReceiptId);
-      guaranteedDrops = GUARANTEED_REWARD_TABLE[next.bossId].map((d) => ({ ...d }));
-      dropStatus = 'ISSUED_CANDIDATE';
+      candidateDrops = GUARANTEED_REWARD_TABLE[next.bossId].map((d) => ({ ...d }));
+      dropStatus = 'CANDIDATE_PENDING_HOST_LEDGER';
     }
 
     const nextState = finalizeState(next);
-    if (dropStatus === 'ISSUED_CANDIDATE') {
-      dropCandidate = dropCandidateFor(nextState, 'CLAIMED_CANDIDATE', v.state.revision);
+    if (dropStatus === 'CANDIDATE_PENDING_HOST_LEDGER') {
+      dropCandidate = dropCandidateFor(
+        nextState, 'CANDIDATE_PENDING_HOST_LEDGER', v.state.revision, candidateDrops,
+      );
     }
     return deepFreeze({
       ok: true,
@@ -562,7 +615,9 @@ export function updateBossHp(state, event) {
       phaseChanged,
       enraged: nextState.enraged,
       defeated: nextState.defeated,
-      guaranteedDrops,
+      guaranteedDrops: [],
+      actualDrops: [],
+      candidateDrops,
       dropStatus,
       dropCandidate,
       revision: nextState.revision,
@@ -620,6 +675,10 @@ export function triggerBossPattern(state, event) {
     return deepFreeze({
       ok: true,
       triggeredPatternId: spec.id,
+      guaranteedDrops: [],
+      actualDrops: [],
+      candidateDrops: [],
+      dropCandidate: null,
       nextReadyAtMs,
       phase: nextState.phase,
       enraged: nextState.enraged,
