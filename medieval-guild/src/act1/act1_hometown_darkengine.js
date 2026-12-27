@@ -4025,6 +4025,8 @@ async function loadArdenTrees(ctx) {
     ctx.trees = set;
     ctx.treeStats = { trees: defs.length, ...(set.stats || {}) };
     ctx.treeSource = 'arden-kit';
+    /* #46 — 아덴 참나무·소나무도 나무 1그루 단위로 시야 반투명 대상에 등록 */
+    try { if (!ctx.treeOccluders) { ctx.treeOccluders = []; ctx.treeFadeMats = ctx.treeFadeMats || new Map(); } registerArdenTreeOccluders(ctx); } catch (e) { ctx.treeOccluderError = String((e && e.message) || e); }
     return set;
   } catch (e) {
     ctx.treeError = String((e && e.message) || e);
@@ -6296,7 +6298,171 @@ function registerHometownOccluders(ctx) {
   for (let i = 0; i < cloned.length; i++) ctx.track(cloned[i]);
   ctx.occluders = occluders;
   ctx.occluderState = { occluded: [], occludedCount: 0, fades: {} };
+  /* #46 (2026-12-28) — 나무 오클루더(수관·줄기 전체 메쉬 반투명) 별도 목록 — 기존 건물 9개 계약은 그대로 유지 */
+  ctx.treeOccluders = ctx.treeOccluders || [];
+  ctx.treeFadeMats = ctx.treeFadeMats || new Map();
+  ctx.treeOccluderState = { blocked: [], fades: {}, anyFaded: false };
+  ctx.treeOccluderError = null;
+  try { registerScatterTreeOccluders(ctx); } catch (e) { ctx.treeOccluderError = String((e && e.message) || e); }
   return occluders;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   #46 (2026-12-28) — 나무 전체 반투명(수관·줄기 메쉬를 통째로 opacity 0.26)
+   · 아덴 실사 나무(ArdenTrees) · 구릉 자연 산포(HillNatureNorth/South)는 수종별 InstancedMesh 라 인스턴스별 재질 분리가 안 된다.
+     → 인스턴스마다 aFade 속성을 심고, 수종 재질 셰이더에서 알파테스트 컷아웃 모양은 그대로 둔 채
+       출력 알파만 vOccFade 로 덮는다(잎 모양 유지 · 나무 1그루 전체가 균일하게 반투명).
+   · 카메라→주인공 선분이 그 나무 수관 구(sphere)를 지나면 0.26 으로 스르륵 페이드, 벗어나면 1.0 복귀.
+   · 캐릭터 주변만 동그랗게 뚫는 화면 마스크/컷아웃은 쓰지 않는다.
+   ═══════════════════════════════════════════════════════════════════════════ */
+export const TREE_OCCLUSION_FADE_OPACITY = 0.26;
+const TREE_LABEL = { pine: '소나무', oak: '참나무', birch: '자작나무', willow: '버드나무', dead: '고사목' };
+function patchOccFadeMaterial(mat) {
+  if (!mat || (mat.userData && mat.userData.__occFadePatched)) return;
+  mat.userData = mat.userData || {};
+  mat.userData.__occFadePatched = true;
+  const orig = mat.onBeforeCompile;
+  mat.onBeforeCompile = function (sh, renderer) {
+    if (typeof orig === 'function') { try { orig.call(mat, sh, renderer); } catch (e) { /* noop */ } }
+    if (sh.vertexShader.indexOf('aFade') < 0) {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aFade;\nvarying float vOccFade;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vOccFade = 1.0;\n  #ifdef USE_INSTANCING\n    vOccFade = aFade;\n  #endif');
+    }
+    if (sh.fragmentShader.indexOf('vOccFade') < 0) {
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vOccFade;')
+        .replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\n  diffuseColor.a = (vOccFade >= 0.999) ? 1.0 : vOccFade;');
+    }
+  };
+  const prevKey = mat.customProgramCacheKey;
+  mat.customProgramCacheKey = function () { return (typeof prevKey === 'function' ? prevKey.call(mat) : 'mat') + '|occFadeV1'; };
+  mat.needsUpdate = true;
+}
+function ensureOccFadeAttr(ctx, mesh) {
+  let geo = mesh.geometry;
+  if (!geo.userData || !geo.userData.__occFadeGeo) {
+    geo = geo.clone();
+    geo.userData = Object.assign({}, geo.userData || {}, { __occFadeGeo: true });
+    mesh.geometry = geo; ctx.track(geo);
+  }
+  let attr = geo.getAttribute('aFade');
+  if (!attr) {
+    attr = new THREE.InstancedBufferAttribute(new Float32Array(mesh.count).fill(1), 1);
+    attr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aFade', attr);
+  }
+  return attr;
+}
+function registerTreeFadeMaterial(ctx, mat, oc) {
+  if (!mat) return;
+  patchOccFadeMaterial(mat);
+  let rec = ctx.treeFadeMats.get(mat);
+  if (!rec) { rec = { mat, ocs: [], faded: false }; ctx.treeFadeMats.set(mat, rec); }
+  if (rec.ocs.indexOf(oc) < 0) rec.ocs.push(oc);
+}
+function _applyTreeFade(oc, f) {
+  oc.fade = f;
+  for (let i = 0; i < oc.fadeRefs.length; i++) {
+    const r = oc.fadeRefs[i];
+    if (Math.abs(r.attr.array[r.index] - f) > 0.0004) { r.attr.array[r.index] = f; r.attr.needsUpdate = true; }
+  }
+}
+function updateTreeFadeMaterials(ctx) {
+  if (!ctx.treeFadeMats) return;
+  ctx.treeFadeMats.forEach((rec) => {
+    let any = false;
+    for (let i = 0; i < rec.ocs.length; i++) { if (rec.ocs[i].fade < 0.995) { any = true; break; } }
+    if (rec.faded !== any) { rec.faded = any; rec.mat.transparent = any; /* depthWrite=true 유지 — 같은 메쉬 안 인스턴스깰 앞뒤 순서 보존 */ }
+  });
+}
+/** 구릉 자연 산포(소나무·참나무·자작나무·버드나무·고사목) — 나무 1그루 = 수관 구(sphere) + 인스턴스 인덱스 */
+function registerScatterTreeOccluders(ctx) {
+  const scatters = ctx.natureScatters || [];
+  let added = 0;
+  for (let si = 0; si < scatters.length; si++) {
+    const sc = scatters[si];
+    const meshes = sc.meshes || [];
+    const refsByKey = {};
+    for (let mi = 0; mi < meshes.length; mi++) {
+      const m = meshes[mi];
+      if (!m.isInstancedMesh || !m.userData || m.userData.natureKind !== 'tree') continue;
+      const sp = m.userData.species, tier = m.userData.tier || 'near';
+      const part = /:trunk$/.test(m.name || '') ? 'trunk' : 'foliage';
+      const key = sp + '|' + tier;
+      const rec = refsByKey[key] || (refsByKey[key] = {});
+      rec[part] = { mesh: m, attr: ensureOccFadeAttr(ctx, m) };
+    }
+    const trees = (sc.instances && sc.instances.trees) || [];
+    const counts = {};
+    for (let ti = 0; ti < trees.length; ti++) {
+      const t = trees[ti];
+      const key = t.species + '|' + (t.far ? 'far' : 'near');
+      const idx = counts[key] == null ? 0 : counts[key]; counts[key] = idx + 1;
+      const refs = refsByKey[key];
+      if (!refs || !refs.foliage) continue;
+      const spMeta = ctx.natureLibrary && ctx.natureLibrary.species ? ctx.natureLibrary.species[t.species] : null;
+      const crownR = (spMeta && spMeta.meta && spMeta.meta.crownRadius) || 2.4;
+      const sca = t.scale || 1, h = t.height || (spMeta ? spMeta.height : 6);
+      const name = sc.group && sc.group.name ? sc.group.name : ('scatter' + si);
+      const oc = { id: 'tree:' + name + ':' + ti, kind: 'tree', species: t.species, label: TREE_LABEL[t.species] || t.species || '나무', fade: 1, blocked: false,
+        sphere: { cx: t.x, cy: (t.y || 0) + h * 0.58, cz: t.z, r: crownR * sca * 0.95 }, fadeRefs: [{ attr: refs.foliage.attr, index: idx }] };
+      if (refs.trunk) oc.fadeRefs.push({ attr: refs.trunk.attr, index: idx });
+      registerTreeFadeMaterial(ctx, refs.foliage.mesh.material, oc);
+      if (refs.trunk) registerTreeFadeMaterial(ctx, refs.trunk.mesh.material, oc);
+      ctx.treeOccluders.push(oc); added++;
+    }
+  }
+  return added;
+}
+/** 아덴 실사 나무 41그루 — 잎 인스턴스 목록을 가장 가까운 나무(LAYOUT.trees)별로 묶어 나무 1그루 단위로 페이드 */
+function registerArdenTreeOccluders(ctx) {
+  const set = ctx.trees;
+  if (!set || !set.group) return 0;
+  if (set.group.userData.__occTreesRegistered) return 0;
+  set.group.userData.__occTreesRegistered = true;
+  const leafMeshes = [];
+  set.group.traverse((o) => { if (o.isInstancedMesh && o.userData && o.userData.ardenInstances) leafMeshes.push(o); });
+  if (!leafMeshes.length) return 0;
+  const defs = LAYOUT.trees;
+  const clusters = defs.map(() => []);
+  for (let mi = 0; mi < leafMeshes.length; mi++) {
+    const m = leafMeshes[mi];
+    const sp = (m.name || '').indexOf('pine') >= 0 ? 'pine' : 'oak';
+    const attr = ensureOccFadeAttr(ctx, m);
+    const list = m.userData.ardenInstances;
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      let best = -1, bd = Infinity;
+      for (let di = 0; di < defs.length; di++) {
+        const d = defs[di]; if (d.species !== sp) continue;
+        const dd = (it.px - d.x) * (it.px - d.x) + (it.pz - d.z) * (it.pz - d.z);
+        if (dd < bd) { bd = dd; best = di; }
+      }
+      if (best >= 0) clusters[best].push({ attr, index: i, px: it.px, py: it.py, pz: it.pz, mesh: m });
+    }
+  }
+  let added = 0;
+  for (let di = 0; di < clusters.length; di++) {
+    const cl = clusters[di]; if (!cl.length) continue;
+    let cx = 0, cy = 0, cz = 0;
+    for (let k = 0; k < cl.length; k++) { cx += cl[k].px; cy += cl[k].py; cz += cl[k].pz; }
+    cx /= cl.length; cy /= cl.length; cz /= cl.length;
+    let r = 0;
+    for (let k = 0; k < cl.length; k++) { const dd = Math.hypot(cl[k].px - cx, cl[k].py - cy, cl[k].pz - cz); if (dd > r) r = dd; }
+    r += 1.4;
+    const def = defs[di];
+    const oc = { id: 'tree:arden:' + di, kind: 'tree', species: def.species, label: '아덴 ' + (TREE_LABEL[def.species] || '나무'), fade: 1, blocked: false,
+      sphere: { cx, cy, cz, r }, fadeRefs: [] };
+    const seenMats = new Set();
+    for (let k = 0; k < cl.length; k++) {
+      oc.fadeRefs.push({ attr: cl[k].attr, index: cl[k].index });
+      const mat = cl[k].mesh.material;
+      if (mat && !seenMats.has(mat)) { seenMats.add(mat); registerTreeFadeMaterial(ctx, mat, oc); }
+    }
+    ctx.treeOccluders.push(oc); added++;
+  }
+  return added;
 }
 
 /** GLB 슬롯에 딸린 가로등 글로우·점광 — GLB 배치 직후 호출 */
@@ -6505,6 +6671,19 @@ export function createHometown3D(opts = {}) {
         }
       }
     }
+    /* #46 — 나무 오클루더: 카메라→주인공 선분이 수관 구(sphere)를 지나면 그 나무 1그루만 페이드 */
+    const tocs = ctx.treeOccluders || [];
+    if (camOk && plOk && tocs.length) {
+      _occO.set(cameraPos.x, cameraPos.y, cameraPos.z);
+      _occB.set(playerPos.x, playerPos.y, playerPos.z);
+      for (let i = 0; i < tocs.length; i++) {
+        const oc = tocs[i];
+        const sp = oc.sphere;
+        const d2 = _occSegPointDist2(_occO.x, _occO.y, _occO.z, _occB.x, _occB.y, _occB.z, sp.cx, sp.cy, sp.cz);
+        const rr = sp.r + 0.05;
+        if (d2 <= rr * rr) hitIds.add(oc.id);
+      }
+    }
     const blocked = [], fades = {};
     let anyFaded = false;
     for (let i = 0; i < ocs.length; i++) {
@@ -6520,15 +6699,38 @@ export function createHometown3D(opts = {}) {
       fades[oc.id] = +oc.fade.toFixed(3);
     }
     os.occluded = blocked; os.occludedCount = blocked.length; os.fades = fades;
-    return { occluded: blocked, count: blocked.length, opacity: OCC_FADE, anyFaded, fades };
+    /* #46 — 나무 페이드(0.26) · 인스턴스 aFade 갱신 + 수종 재질 transparent 토글 */
+    const tBlocked = [], tFades = {};
+    let tAny = false;
+    for (let i = 0; i < tocs.length; i++) {
+      const oc = tocs[i];
+      const isBlocked = hitIds.has(oc.id);
+      const target = isBlocked ? TREE_OCCLUSION_FADE_OPACITY : 1;
+      let f = oc.fade + (target - oc.fade) * 0.26;
+      if (Math.abs(f - target) < 0.004) f = target;
+      if (f !== oc.fade) _applyTreeFade(oc, f);
+      oc.blocked = isBlocked;
+      if (isBlocked) tBlocked.push(oc.id);
+      if (oc.fade < 0.9) tAny = true;
+      tFades[oc.id] = +oc.fade.toFixed(3);
+    }
+    ctx.treeOccluderState = { blocked: tBlocked, fades: tFades, anyFaded: tAny };
+    updateTreeFadeMaterials(ctx);
+    return { occluded: blocked, count: blocked.length, opacity: OCC_FADE, anyFaded, fades,
+      treeBlocked: tBlocked.slice(), treeCount: tocs.length, treeFades: tFades, treeOpacity: TREE_OCCLUSION_FADE_OPACITY, anyTreeFaded: tAny };
   }
   function getOcclusionState() {
     const ocs = ctx.occluders || [];
     const os = ctx.occluderState;
+    const tocs = ctx.treeOccluders || [];
+    const tos = ctx.treeOccluderState || { blocked: [], fades: {}, anyFaded: false };
     return {
       ids: ocs.map((o) => o.id), labels: ocs.map((o) => o.label), kinds: ocs.map((o) => o.kind),
       blocked: os.occluded.slice(), fades: Object.assign({}, os.fades),
-      opacity: OCC_FADE, occluderCount: ocs.length, anyFaded: (os.occludedCount || 0) > 0 || Object.values(os.fades).some((v) => v < 0.9)
+      opacity: OCC_FADE, occluderCount: ocs.length, anyFaded: (os.occludedCount || 0) > 0 || Object.values(os.fades).some((v) => v < 0.9),
+      /* #46 — 나무 오클루더 계약(건물 9개와 분리 보고) */
+      treeOccluderCount: tocs.length, treeBlocked: (tos.blocked || []).slice(), treeFades: Object.assign({}, tos.fades || {}), treeOpacity: TREE_OCCLUSION_FADE_OPACITY,
+      anyTreeFaded: !!tos.anyFaded, treeError: ctx.treeOccluderError || null
     };
   }
 
